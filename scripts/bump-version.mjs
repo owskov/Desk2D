@@ -64,6 +64,19 @@ if (fs.existsSync(tauriConfPath)) {
   }
 }
 
+const cargoTomlPath = path.join(root, 'src-tauri', 'Cargo.toml');
+if (fs.existsSync(cargoTomlPath)) {
+  const cargoSrc = fs.readFileSync(cargoTomlPath, 'utf8');
+  const updatedCargo = cargoSrc.replace(
+    /(^\[package\][\s\S]*?^version\s*=\s*")([^"]+)(")/m,
+    `$1${next}$3`,
+  );
+  if (updatedCargo !== cargoSrc) {
+    fs.writeFileSync(cargoTomlPath, updatedCargo, 'utf8');
+    console.log(`Updated src-tauri/Cargo.toml: ${cur} -> ${next}`);
+  }
+}
+
 console.log(`
 Next release steps for v${next}:
   1. Update CHANGELOG.md and RELEASE_NOTES.md with changes for v${next}.

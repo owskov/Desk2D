@@ -1,4 +1,4 @@
-// Free2dCad Desktop Core (GPL-3.0-or-later)
+// Desk2D Desktop Core (GPL-3.0-or-later)
 // Multi-instance friendly: each launched process runs an independent CAD window
 // with its own sessionStorage instanceId and isolated per-window autosave slot.
 
@@ -66,5 +66,5 @@ pub fn run() {
         .manage(PendingFilesState(Mutex::new(initial_files)))
         .invoke_handler(tauri::generate_handler![take_pending_open_files])
         .run(tauri::generate_context!())
-        .expect("error while running Free2dCad desktop application");
+        .expect("error while running Desk2D desktop application");
 }

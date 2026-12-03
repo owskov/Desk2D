@@ -1,0 +1,130 @@
+name: Release Desk2D (Windows Installer + Portable ZIP)
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-windows-release:
+    name: Build Windows x64 (.exe, .msi, Portable ZIP)
+    runs-on: windows-latest
+    env:
+      VITE_ENABLE_AI: 'false'
+
+    steps:
+      - name: Checkout Desk2D
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+
+      - name: Install npm dependencies
+        run: npm ci
+
+      - name: Run quality gates (typecheck, tests, licenses, AI sanity build, clean v1 build)
+        shell: pwsh
+        run: |
+          npm run typecheck
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          npm test
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          npm run check-licenses
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          npm run build:ai
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $env:VITE_ENABLE_AI = 'false'
+          npm run build
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Smoke-test Windows desktop launchers (App & Web)
+        shell: pwsh
+        run: |
+          powershell -NoProfile -ExecutionPolicy Bypass -File .\desktop\Launch-Desk2D-App.ps1 -SmokeTest
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          powershell -NoProfile -ExecutionPolicy Bypass -File .\desktop\Launch-Desk2D-App.ps1 -Web -SmokeTest
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Package Portable Windows v1 ZIP (+ GPL v3 source archive)
+        shell: pwsh
+        run: |
+          powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\package-v1-release.ps1 -SkipBuild
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Setup Rust stable toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Rust build artifacts
+        uses: swatinem/rust-cache@v2
+        with:
+          workspaces: './src-tauri -> target'
+
+      - name: Build Native Tauri 2 Windows installers (NSIS .exe & WiX .msi)
+        shell: pwsh
+        run: |
+          $env:VITE_ENABLE_AI = 'false'
+          npx --yes @tauri-apps/cli@2 build
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Collect release artifacts and generate SHA256SUMS.txt
+        shell: pwsh
+        run: |
+          $pkg = Get-Content -LiteralPath package.json -Raw | ConvertFrom-Json
+          $ver = [string]$pkg.version
+          $outDir = Join-Path $PWD 'release-artifacts'
+          New-Item -ItemType Directory -Path $outDir -Force | Out-Null
+
+          # 1. Portable ZIP (+ its .sha256)
+          $portableZip = Join-Path $PWD "release\Desk2D-v$ver-win-x64.zip"
+          if (-not (Test-Path -LiteralPath $portableZip)) {
+            throw "Portable ZIP not found: $portableZip"
+          }
+          Copy-Item -LiteralPath $portableZip -Destination (Join-Path $outDir "Desk2D-v$ver-win-x64-portable.zip") -Force
+
+          # 2. Tauri NSIS Setup .exe
+          $nsisExe = Get-ChildItem -Path 'src-tauri\target\release\bundle\nsis' -Filter '*-setup.exe' -File | Select-Object -First 1
+          if (-not $nsisExe) {
+            throw 'NSIS setup .exe not found under src-tauri/target/release/bundle/nsis'
+          }
+          Copy-Item -LiteralPath $nsisExe.FullName -Destination (Join-Path $outDir "Desk2D-v$ver-win-x64-setup.exe") -Force
+
+          # 3. Tauri WiX .msi
+          $msiFile = Get-ChildItem -Path 'src-tauri\target\release\bundle\msi' -Filter '*.msi' -File | Select-Object -First 1
+          if (-not $msiFile) {
+            throw 'WiX .msi not found under src-tauri/target/release/bundle/msi'
+          }
+          Copy-Item -LiteralPath $msiFile.FullName -Destination (Join-Path $outDir "Desk2D-v$ver-win-x64.msi") -Force
+
+          # 4. Compute SHA256SUMS.txt
+          $lines = @()
+          foreach ($f in (Get-ChildItem -Path $outDir -File | Sort-Object Name)) {
+            $hash = (Get-FileHash -LiteralPath $f.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+            $lines += "$hash  $($f.Name)"
+          }
+          Set-Content -LiteralPath (Join-Path $outDir 'SHA256SUMS.txt') -Value ($lines -join "`n") -Encoding ASCII
+          Get-Content -LiteralPath (Join-Path $outDir 'SHA256SUMS.txt')
+
+      - name: Upload build artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: desk2d-windows-x64-release
+          path: release-artifacts/*
+          retention-days: 14
+
+      - name: Publish GitHub Release (on v* tags)
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          name: Desk2D ${{ github.ref_name }}
+          body_path: RELEASE_NOTES.md
+          draft: false
+          prerelease: ${{ contains(github.ref_name, '-') }}
+          files: |
+            release-artifacts/*
