@@ -1,0 +1,5655 @@
+import {
+  angleBetweenPoints,
+  arcEndpoints,
+  arcLength,
+  arcMidpoint,
+  arcSweepCCW,
+  arcToBulge,
+  BBox,
+  bboxCenter,
+  bboxContainsBBox,
+  bboxContainsPoint,
+  bboxFromArc,
+  bboxFromCircle,
+  bboxFromEllipse,
+  bboxFromPoints,
+  bboxIntersects,
+  bboxUnion,
+  booleanLoops2D,
+  clipArcToPolygons,
+  clipCircleToPolygons,
+  clipSegmentToPolygons,
+  clipTextToPolygons,
+  closestPointOnArc,
+  closestPointOnCircle,
+  closestPointOnSegment,
+  computeMLineOutlines,
+  CurvePrimitive,
+  decomposePolyline,
+  dist,
+  distPointToSegment,
+  ellipsePerimeter,
+  emptyBBox,
+  eqPt,
+  EPS,
+  generateHatchSegments,
+  isArcFullyInsidePolygons,
+  isBBoxValid,
+  isDiskFullyInsidePolygons,
+  isPathFullyInsidePolygons,
+  isSegmentFullyInsidePolygons,
+  matApply,
+  matBlockTransform,
+  matMultiply,
+  Matrix2D,
+  midpoint,
+  mirrorPoint,
+  normalizeAngle,
+  pointInPolygon,
+  pointInsideAllPolygons,
+  pointOnEllipse,
+  Point2D,
+  polarPoint,
+  polygonArea,
+  polygonCentroid,
+  polylineLength,
+  PolylineVertex,
+  projectPointOnLine,
+  RAD2DEG,
+  rotatePoint,
+  sampleArc,
+  sampleCircleWithClipIntersections,
+  sampleEllipse,
+  sampleEllipticalArc,
+  sampleNurbsCurve,
+  samplePolyline,
+  sampleSpline,
+  scalePoint,
+  segmentIntersectsRect,
+  sub,
+  traceEnclosedCycle,
+  TWO_PI,
+  unitDir,
+} from '@geom/index';
+import {
+  ArcEntity,
+  ArcTextEntity,
+  BlockDefinition,
+  CadDocument,
+  CadEntity,
+  DimensionEntity,
+  DimStyle,
+  EllipseEntity,
+  HatchEntity,
+  InsertEntity,
+  Layer,
+  LineEntity,
+  MTextEntity,
+  SplineEntity,
+  PolylineEntity,
+  TextEntity,
+  UcsState,
+  XrefEntity,
+} from './types';
+import { isEntityVisible } from './colors';
+import {
+  CompiledInsert,
+  DocumentSceneIndex,
+  FlatBvh2D,
+  getCachedPolylinePieces,
+  getOrCreateDocumentSceneIndex,
+} from './spatialIndex';
+
+let _idCounter = 1;
+export function createId(prefix = 'e'): string {
+  return `${prefix}_${Date.now().toString(36)}_${(_idCounter++).toString(36)}`;
+}
+
+function fastDeepCloneEntity<T extends CadEntity>(entity: T): T {
+  switch (entity.type) {
+    case 'line':
+      return { ...entity, p1: { x: entity.p1.x, y: entity.p1.y }, p2: { x: entity.p2.x, y: entity.p2.y } };
+    case 'circle':
+    case 'arc':
+    case 'ellipse':
+    case 'donut':
+      return { ...entity, center: { x: entity.center.x, y: entity.center.y } };
+    case 'point':
+    case 'text':
+    case 'mtext':
+    case 'image':
+      return { ...entity, position: { x: entity.position.x, y: entity.position.y } };
+    case 'xline':
+    case 'ray':
+      return {
+        ...entity,
+        origin: { x: entity.origin.x, y: entity.origin.y },
+        dir: { x: entity.dir.x, y: entity.dir.y },
+      };
+    case 'polyline':
+      return {
+        ...entity,
+        vertices: entity.vertices.map((v) => (v.bulge ? { x: v.x, y: v.y, bulge: v.bulge } : { x: v.x, y: v.y })),
+      };
+    case 'spline':
+      return {
+        ...entity,
+        points: entity.points.map((p) => ({ x: p.x, y: p.y })),
+        ...(entity.knots ? { knots: entity.knots.slice() } : {}),
+        ...(entity.weights ? { weights: entity.weights.slice() } : {}),
+      };
+    case 'hatch':
+      return {
+        ...entity,
+        loops: entity.loops.map((loop) => loop.map((p) => ({ x: p.x, y: p.y }))),
+        ...(entity.associativeIds ? { associativeIds: entity.associativeIds.slice() } : {}),
+      };
+    case 'wipeout':
+      return {
+        ...entity,
+        points: entity.points.map((p) => ({ x: p.x, y: p.y })),
+      };
+    case 'mline':
+      return {
+        ...entity,
+        points: entity.points.map((p) => ({ x: p.x, y: p.y })),
+      };
+    case 'leader':
+      return {
+        ...entity,
+        points: entity.points.map((p) => ({ x: p.x, y: p.y })),
+        ...(entity.extraLeaders
+          ? { extraLeaders: entity.extraLeaders.map((b) => b.map((p) => ({ x: p.x, y: p.y }))) }
+          : {}),
+      };
+    case 'dimension':
+      return {
+        ...entity,
+        p1: { x: entity.p1.x, y: entity.p1.y },
+        p2: { x: entity.p2.x, y: entity.p2.y },
+        ...(entity.p3 ? { p3: { x: entity.p3.x, y: entity.p3.y } } : {}),
+        textPos: { x: entity.textPos.x, y: entity.textPos.y },
+        ...(entity.jogPoint ? { jogPoint: { x: entity.jogPoint.x, y: entity.jogPoint.y } } : {}),
+        ...(entity.breaks ? { breaks: entity.breaks.map((p) => ({ x: p.x, y: p.y })) } : {}),
+        ...(entity.inspection ? { inspection: { ...entity.inspection } } : {}),
+        ...(entity.assocRef1 ? { assocRef1: { ...entity.assocRef1 } } : {}),
+        ...(entity.assocRef2 ? { assocRef2: { ...entity.assocRef2 } } : {}),
+        ...(entity.assocRef3 ? { assocRef3: { ...entity.assocRef3 } } : {}),
+      };
+    case 'arctext':
+      return { ...entity, center: { x: entity.center.x, y: entity.center.y } };
+    case 'tolerance':
+      return {
+        ...entity,
+        position: { x: entity.position.x, y: entity.position.y },
+        ...(entity.extraRows ? { extraRows: entity.extraRows.slice() } : {}),
+        ...(entity.rawRows ? { rawRows: entity.rawRows.map((r) => r.slice()) } : {}),
+      };
+    default:
+      if (typeof structuredClone === 'function') {
+        return structuredClone(entity);
+      }
+      return JSON.parse(JSON.stringify(entity)) as T;
+  }
+}
+
+export function cloneEntity<T extends CadEntity>(entity: T, newId = false): T {
+  const copy = fastDeepCloneEntity(entity);
+  if (copy.arrayMeta) {
+    copy.arrayMeta = {
+      ...copy.arrayMeta,
+      ...(copy.arrayMeta.center ? { center: { x: copy.arrayMeta.center.x, y: copy.arrayMeta.center.y } } : {}),
+    };
+  }
+  if (newId) {
+    copy.id = createId();
+    if ('dxfHandle' in copy) delete (copy as { dxfHandle?: string }).dxfHandle;
+  }
+  return copy;
+}
+
+export function makeBaseProps(doc: CadDocument): Omit<CadEntity, 'type'> {
+  return {
+    id: createId(),
+    layer: doc.currentLayer || '0',
+    color: 'BYLAYER',
+    linetype: 'BYLAYER',
+    lineweight: -1,
+    ltscale: 1,
+    visible: true,
+    ...(doc.settings.defaultTransparency && doc.settings.defaultTransparency > 0
+      ? { transparency: doc.settings.defaultTransparency }
+      : {}),
+  } as Omit<CadEntity, 'type'>;
+}
+
+/** Resolve all child entities of a Block Insert into world space (honoring Dynamic Block values!) */
+/**
+ * Compute world-space bottom-left text baseline positions for each line of a top-anchored `MTextEntity`.
+ * Shared across PDF, DWG, clipped DXF, and `clipEntitiesToPolygon` so MTEXT aligns identically to Canvas & SVG!
+ */
+export function mtextLineBaselines(
+  e: Pick<MTextEntity, 'position' | 'text' | 'height' | 'rotation' | 'lineSpacing'>,
+  overrideText?: string,
+): Array<{ text: string; pos: Point2D }> {
+  const lines = (overrideText ?? e.text).split('\n');
+  const step = e.height * (e.lineSpacing || 1.35);
+  const upAngle = e.rotation + Math.PI * 0.5;
+  return lines.map((text, i) => ({
+    text,
+    pos: polarPoint(e.position, -(e.height + i * step), upAngle),
+  }));
+}
+
+/**
+ * Compute world-space glyph positions & tangent rotations for an `ArcTextEntity`.
+ * Shared across `clipEntitiesToPolygon`, DXF, DWG, SVG, and PDF so curved text exports faithfully everywhere!
+ */
+export function arctextGlyphs(
+  e: Pick<ArcTextEntity, 'center' | 'radius' | 'startAngle' | 'endAngle' | 'text' | 'height' | 'side' | 'offsetFromArc'>,
+  overrideText?: string,
+): Array<{ char: string; pos: Point2D; rotation: number }> {
+  const chars = Array.from(overrideText ?? e.text);
+  if (chars.length === 0) return [];
+  const concave = e.side === 'concave';
+  const sweep = arcSweepCCW(e.startAngle, e.endAngle) || TWO_PI;
+  const offset = e.offsetFromArc ?? 0;
+  const r = concave ? e.radius - offset : e.radius + offset;
+  if (!(r > 1e-6)) return [];
+  const out: Array<{ char: string; pos: Point2D; rotation: number }> = [];
+  for (let idx = 0; idx < chars.length; idx++) {
+    const ch = chars[idx];
+    if (ch.trim() === '') continue;
+    const along = sweep * ((idx + 0.5) / chars.length);
+    const a = concave ? e.startAngle + along : e.endAngle - along;
+    out.push({
+      char: ch,
+      pos: { x: e.center.x + r * Math.cos(a), y: e.center.y + r * Math.sin(a) },
+      rotation: normalizeAngle(concave ? a + Math.PI * 0.5 : a - Math.PI * 0.5),
+    });
+  }
+  return out;
+}
+
+/**
+ * Build exact, non-self-intersecting filled ribbon loops for a constant-width polyline.
+ * Unions individual convex segment quads + corner miter/bevel joins via pairwise true Boolean OR
+ * (`booleanLoops2D(A, B, 'union')`) so overlapping segments, acute corners, retraced paths,
+ * small-radius arcs, thin widths (< 0.1), and closed squares NEVER create false even-odd holes!
+ */
+export function buildWidePolylineRibbonLoops(pts: readonly Point2D[], width: number, closed: boolean): Point2D[][] {
+  if (pts.length < 2 || !(width > 1e-9)) return [];
+  const clean: Point2D[] = [];
+  for (const p of pts) {
+    if (clean.length === 0 || dist(clean[clean.length - 1], p) > 1e-8) {
+      clean.push({ x: p.x, y: p.y });
+    }
+  }
+  if (closed && clean.length > 2 && dist(clean[0], clean[clean.length - 1]) <= 1e-8) {
+    clean.pop();
+  }
+  if (clean.length < 2) return [];
+
+  const hw = width * 0.5;
+  const isClosed = closed && clean.length >= 3;
+  const segCount = isClosed ? clean.length : clean.length - 1;
+  interface SegInfo { a: Point2D; b: Point2D; ux: number; uy: number; nx: number; ny: number; }
+  const segs: SegInfo[] = [];
+  for (let i = 0; i < segCount; i++) {
+    const a = clean[i];
+    const b = clean[(i + 1) % clean.length];
+    const len = Math.hypot(b.x - a.x, b.y - a.y);
+    if (len <= 1e-10) continue;
+    const ux = (b.x - a.x) / len;
+    const uy = (b.y - a.y) / len;
+    segs.push({ a, b, ux, uy, nx: -uy, ny: ux });
+  }
+  if (segs.length === 0) return [];
+
+  const pieces: Point2D[][] = [];
+  for (const s of segs) {
+    pieces.push([
+      { x: s.a.x - s.nx * hw, y: s.a.y - s.ny * hw },
+      { x: s.b.x - s.nx * hw, y: s.b.y - s.ny * hw },
+      { x: s.b.x + s.nx * hw, y: s.b.y + s.ny * hw },
+      { x: s.a.x + s.nx * hw, y: s.a.y + s.ny * hw },
+    ]);
+  }
+
+  // Add convex miter/bevel join polygons at every interior corner (and closing corner)
+  const joinCount = isClosed ? segs.length : segs.length - 1;
+  const miterLimit = hw * 4;
+  for (let i = 0; i < joinCount; i++) {
+    const s1 = segs[i];
+    const s2 = segs[(i + 1) % segs.length];
+    const v = s1.b;
+    const cross = s1.ux * s2.uy - s1.uy * s2.ux;
+    if (Math.abs(cross) < 1e-5) {
+      // Collinear continuation or 180° retrace: adjacent segment quads already meet cleanly with butt caps
+      continue;
+    }
+    // Outer side normal sign: left turn (cross > 0) -> outer is -n; right turn (cross < 0) -> outer is +n
+    const side = cross > 0 ? -1 : 1;
+    const p1: Point2D = { x: v.x + side * s1.nx * hw, y: v.y + side * s1.ny * hw };
+    const p2: Point2D = { x: v.x + side * s2.nx * hw, y: v.y + side * s2.ny * hw };
+    // Intersect offset lines p1 + t*u1 and p2 + u*u2 for exact miter point
+    const det = s1.ux * s2.uy - s1.uy * s2.ux;
+    const t = ((p2.x - p1.x) * s2.uy - (p2.y - p1.y) * s2.ux) / det;
+    const miter: Point2D = { x: p1.x + t * s1.ux, y: p1.y + t * s1.uy };
+    const miterDist = Math.hypot(miter.x - v.x, miter.y - v.y);
+    if (Number.isFinite(miterDist) && miterDist <= miterLimit && miterDist > hw * 0.5) {
+      pieces.push(cross > 0 ? [v, p1, miter, p2] : [v, p2, miter, p1]);
+    } else {
+      pieces.push(cross > 0 ? [v, p1, p2] : [v, p2, p1]);
+    }
+  }
+
+  // Pairwise balanced Boolean OR (each piece is simple CCW, so overlaps union cleanly with zero holes!)
+  let acc: Point2D[][][] = pieces.map((p) => [p]);
+  while (acc.length > 1) {
+    const next: Point2D[][][] = [];
+    for (let i = 0; i < acc.length; i += 2) {
+      if (i + 1 < acc.length) {
+        next.push(booleanLoops2D(acc[i], acc[i + 1], 'union'));
+      } else {
+        next.push(acc[i]);
+      }
+    }
+    acc = next;
+  }
+  return acc[0] ?? [];
+}
+
+/**
+ * Sample a `SplineEntity` using its declared evaluation mode:
+ * - `mode: 'cv'` -> exact clamped/periodic B-spline (`sampleBSplineCV`)
+ * - default (`'fit'`) -> Catmull-Rom fit-point spline (`sampleSpline`)
+ */
+export function sampleSplineEntity(
+  e: Pick<SplineEntity, 'points' | 'closed' | 'mode' | 'degree' | 'knots' | 'weights'>,
+  segsPerSpan = 16,
+): Point2D[] {
+  if (e.mode === 'cv') {
+    return sampleNurbsCurve(e.points, e.degree ?? 3, e.knots, e.weights, e.closed, segsPerSpan);
+  }
+  return sampleSpline(e.points, e.closed, segsPerSpan);
+}
+
+/** Build a filled arrowhead triangle from tip, inward direction angle, and arrow size. */
+export function makeArrowTriangle(tip: Point2D, dirAngle: number, size: number): [Point2D, Point2D, Point2D] {
+  return [
+    tip,
+    polarPoint(tip, size, dirAngle + 0.28),
+    polarPoint(tip, size, dirAngle - 0.28),
+  ];
+}
+
+/**
+ * Exact miter-aware test for whether a wide polyline's entire stroked ribbon lies strictly inside
+ * all clip polygons. Returns `{ inside: true }` when safe to keep as a native `LWPOLYLINE`, or
+ * `{ inside: false, ribbon }` with the precomputed exact ribbon loops ready for Boolean clipping.
+ */
+export function testWidePolylineInsidePolygons(
+  sampled: readonly Point2D[],
+  width: number,
+  closed: boolean,
+  polys: readonly (readonly Point2D[])[],
+): { inside: true } | { inside: false; ribbon: Point2D[][] } {
+  const miterMargin = width * 0.5 * 4;
+  if (isPathFullyInsidePolygons(sampled, closed, polys, miterMargin)) {
+    return { inside: true };
+  }
+  const ribbon = buildWidePolylineRibbonLoops(sampled, width, closed);
+  if (ribbon.length > 0 && ribbon.every((loop) => isPathFullyInsidePolygons(loop, true, polys))) {
+    return { inside: true };
+  }
+  return { inside: false, ribbon };
+}
+
+/** Clip already-world-transformed entities (e.g. from a nested clipped INSERT or XATTACH) against a 2D clip polygon. */
+export function clipEntitiesToPolygon(
+  entities: readonly CadEntity[],
+  clipPoly: readonly Point2D[],
+  doc?: CadDocument,
+  depth = 0,
+): CadEntity[] {
+  if (depth > 8 || clipPoly.length < 3) return [...entities];
+  const polys = [clipPoly];
+  const clipLoop = clipPoly.map((p) => ({ x: p.x, y: p.y }));
+  const out: CadEntity[] = [];
+
+  const getBaseStyle = (e: CadEntity) => ({
+    layer: e.layer,
+    color: e.color,
+    linetype: e.linetype,
+    lineweight: e.lineweight,
+    ltscale: e.ltscale,
+    visible: e.visible,
+    ...(e.transparency !== undefined ? { transparency: e.transparency } : {}),
+  });
+
+  const pushClippedPath = (e: CadEntity, pts: readonly Point2D[], closed: boolean, width?: number) => {
+    if (pts.length < 2) return;
+    const baseStyle = getBaseStyle(e);
+    const count = closed ? pts.length : pts.length - 1;
+    const hasWidth = typeof width === 'number' && width > 1e-6;
+    for (let i = 0; i < count; i++) {
+      const segs = clipSegmentToPolygons(pts[i], pts[(i + 1) % pts.length], polys);
+      for (const s of segs) {
+        if (hasWidth) {
+          out.push({
+            ...baseStyle,
+            id: createId(),
+            type: 'polyline',
+            closed: false,
+            width,
+            vertices: [{ x: s.p1.x, y: s.p1.y }, { x: s.p2.x, y: s.p2.y }],
+          });
+        } else {
+          out.push({ ...baseStyle, id: createId(), type: 'line', p1: s.p1, p2: s.p2 });
+        }
+      }
+    }
+  };
+
+  for (const e of entities) {
+    switch (e.type) {
+      case 'line': {
+        const segs = clipSegmentToPolygons(e.p1, e.p2, polys);
+        for (let i = 0; i < segs.length; i++) {
+          out.push({ ...e, id: i === 0 ? e.id : createId(), p1: segs[i].p1, p2: segs[i].p2 });
+        }
+        break;
+      }
+      case 'polyline': {
+        const sampled = samplePolyline(e.vertices, e.closed);
+        const hasWidth = Boolean(e.width && e.width > 1e-6);
+        if (hasWidth) {
+          const check = testWidePolylineInsidePolygons(sampled, e.width!, e.closed, polys);
+          if (check.inside) {
+            out.push(e);
+          } else {
+            const clippedRibbon = check.ribbon.length > 0 ? booleanLoops2D(check.ribbon, [clipLoop], 'intersect') : [];
+            if (clippedRibbon.length > 0) {
+              out.push({
+                ...getBaseStyle(e),
+                id: e.id,
+                type: 'hatch',
+                pattern: 'SOLID',
+                solidOpacity: 1,
+                angle: 0,
+                scale: 1,
+                loops: clippedRibbon,
+              } as HatchEntity);
+            }
+          }
+        } else if (isPathFullyInsidePolygons(sampled, e.closed, polys, 0)) {
+          out.push(e);
+        } else {
+          pushClippedPath(e, sampled, e.closed);
+        }
+        break;
+      }
+      case 'circle': {
+        if (isDiskFullyInsidePolygons(e.center, e.radius, polys)) {
+          out.push(e);
+        } else {
+          const clipped = clipCircleToPolygons(e.center, e.radius, polys);
+          if (clipped.full) {
+            out.push(e);
+          } else {
+            const baseStyle = getBaseStyle(e);
+            for (let i = 0; i < clipped.arcs.length; i++) {
+              const a = clipped.arcs[i];
+              out.push({
+                ...baseStyle,
+                id: i === 0 ? e.id : createId(),
+                type: 'arc',
+                center: { x: e.center.x, y: e.center.y },
+                radius: e.radius,
+                startAngle: a.startAngle,
+                endAngle: a.endAngle,
+                clockwise: false,
+              } as ArcEntity);
+            }
+          }
+        }
+        break;
+      }
+      case 'arc': {
+        if (isArcFullyInsidePolygons(e, polys)) {
+          out.push(e);
+        } else {
+          const clippedArcs = clipArcToPolygons(e, polys);
+          const baseStyle = getBaseStyle(e);
+          for (let i = 0; i < clippedArcs.length; i++) {
+            const a = clippedArcs[i];
+            out.push({
+              ...baseStyle,
+              id: i === 0 ? e.id : createId(),
+              type: 'arc',
+              center: { x: e.center.x, y: e.center.y },
+              radius: e.radius,
+              startAngle: a.startAngle,
+              endAngle: a.endAngle,
+              clockwise: false,
+            } as ArcEntity);
+          }
+        }
+        break;
+      }
+      case 'ellipse': {
+        const sampled = sampleEllipse(e, 96);
+        const closed = e.startAngle === undefined;
+        if (isPathFullyInsidePolygons(sampled, closed, polys)) {
+          out.push(e);
+        } else {
+          pushClippedPath(e, sampled, closed);
+        }
+        break;
+      }
+      case 'spline': {
+        const sampled = sampleSplineEntity(e, 16);
+        if (isPathFullyInsidePolygons(sampled, e.closed, polys)) {
+          out.push(e);
+        } else {
+          pushClippedPath(e, sampled, e.closed);
+        }
+        break;
+      }
+      case 'xline': {
+        const far1 = { x: e.origin.x - e.dir.x * 50000, y: e.origin.y - e.dir.y * 50000 };
+        const far2 = { x: e.origin.x + e.dir.x * 50000, y: e.origin.y + e.dir.y * 50000 };
+        const baseStyle = getBaseStyle(e);
+        for (const s of clipSegmentToPolygons(far1, far2, polys)) {
+          out.push({ ...baseStyle, id: createId(), type: 'line', p1: s.p1, p2: s.p2 });
+        }
+        break;
+      }
+      case 'ray': {
+        const far2 = { x: e.origin.x + e.dir.x * 50000, y: e.origin.y + e.dir.y * 50000 };
+        const baseStyle = getBaseStyle(e);
+        for (const s of clipSegmentToPolygons(e.origin, far2, polys)) {
+          out.push({ ...baseStyle, id: createId(), type: 'line', p1: s.p1, p2: s.p2 });
+        }
+        break;
+      }
+      case 'point':
+        if (pointInsideAllPolygons(e.position, polys)) out.push(e);
+        break;
+      case 'text': {
+        const tStyle = e.styleName
+          ? doc?.textStyles?.find((s) => s.name.toLowerCase() === e.styleName!.toLowerCase())
+          : undefined;
+        const wf = e.widthFactor ?? tStyle?.widthFactor ?? 1;
+        const obl = e.obliqueDeg ?? tStyle?.obliqueDeg ?? 0;
+        const clipped = clipTextToPolygons(e.position, e.text, e.height, e.rotation, polys, e.align, wf, obl);
+        if (clipped) {
+          out.push({
+            ...e,
+            position: clipped.pos,
+            text: clipped.text,
+            align: clipped.trimmed ? 'left' : e.align,
+          });
+        }
+        break;
+      }
+      case 'mtext': {
+        const lineEntries = mtextLineBaselines(e);
+        const clippedLines: TextEntity[] = [];
+        let allUntrimmed = true;
+        for (const entry of lineEntries) {
+          const clipped = clipTextToPolygons(entry.pos, entry.text, e.height, e.rotation, polys, 'left');
+          if (!clipped) {
+            allUntrimmed = false;
+          } else {
+            if (clipped.trimmed) allUntrimmed = false;
+            clippedLines.push({
+              ...getBaseStyle(e),
+              id: createId(),
+              type: 'text',
+              position: clipped.pos,
+              text: clipped.text,
+              height: e.height,
+              rotation: e.rotation,
+              align: 'left',
+              ...(e.styleName ? { styleName: e.styleName } : {}),
+              ...(e.fontFamily ? { fontFamily: e.fontFamily } : {}),
+              ...(e.bold ? { bold: true } : {}),
+              ...(e.italic ? { italic: true } : {}),
+            });
+          }
+        }
+        if (allUntrimmed && clippedLines.length === lineEntries.length) {
+          out.push(e);
+        } else {
+          out.push(...clippedLines);
+        }
+        break;
+      }
+      case 'arctext': {
+        const glyphs = arctextGlyphs(e);
+        if (glyphs.length === 0) break;
+        if (glyphs.every((g) => pointInsideAllPolygons(g.pos, polys))) {
+          out.push(e);
+        } else {
+          const baseStyle = getBaseStyle(e);
+          for (const g of glyphs) {
+            if (pointInsideAllPolygons(g.pos, polys)) {
+              out.push({
+                ...baseStyle,
+                id: createId(),
+                type: 'text',
+                position: g.pos,
+                text: g.char,
+                height: e.height,
+                rotation: g.rotation,
+                align: 'center',
+              });
+            }
+          }
+        }
+        break;
+      }
+      case 'hatch': {
+        if (e.pattern === 'SOLID') {
+          const clippedLoops = booleanLoops2D(e.loops, [clipLoop], 'intersect');
+          if (clippedLoops.length > 0) {
+            out.push({ ...e, loops: clippedLoops });
+          }
+        } else {
+          const allInside = e.loops.every((loop) => isPathFullyInsidePolygons(loop, true, polys));
+          if (allInside) {
+            out.push(e);
+          } else {
+            const segs = generateHatchSegments(e.loops, e.pattern, e.angle, e.scale, 180);
+            const baseStyle = getBaseStyle(e);
+            for (const s of segs) {
+              for (const cSeg of clipSegmentToPolygons(s.p1, s.p2, polys)) {
+                out.push({ ...baseStyle, id: createId(), type: 'line', p1: cSeg.p1, p2: cSeg.p2 });
+              }
+            }
+          }
+        }
+        break;
+      }
+      case 'gradient':
+      case 'region': {
+        const clippedLoops = booleanLoops2D(e.loops, [clipLoop], 'intersect');
+        if (clippedLoops.length > 0) {
+          out.push({ ...e, loops: clippedLoops });
+        }
+        break;
+      }
+      case 'wipeout': {
+        if (e.points.length < 3) break;
+        const clippedLoops = booleanLoops2D([e.points.slice()], [clipLoop], 'intersect');
+        for (let i = 0; i < clippedLoops.length; i++) {
+          out.push({ ...e, id: i === 0 ? e.id : createId(), points: clippedLoops[i] });
+        }
+        break;
+      }
+      case 'donut': {
+        if (isDiskFullyInsidePolygons(e.center, e.outerRadius, polys)) {
+          out.push(e);
+          break;
+        }
+        const outerPts = sampleCircleWithClipIntersections(e.center, e.outerRadius, polys, 64, false);
+        const donutLoops: Point2D[][] = [outerPts];
+        if (e.innerRadius > 1e-6) {
+          donutLoops.push(sampleCircleWithClipIntersections(e.center, e.innerRadius, polys, 64, true));
+        }
+        const clippedLoops = booleanLoops2D(donutLoops, [clipLoop], 'intersect');
+        if (clippedLoops.length > 0) {
+          out.push({
+            ...getBaseStyle(e),
+            id: e.id,
+            type: 'hatch',
+            pattern: 'SOLID',
+            solidOpacity: 1,
+            angle: 0,
+            scale: 1,
+            loops: clippedLoops,
+          } as HatchEntity);
+        }
+        break;
+      }
+      case 'dimension': {
+        if (doc) {
+          const parts = explodeEntity(e, doc);
+          if (parts && parts.length > 0) {
+            const ds = resolveDimStyle(e, doc);
+            const g = computeDimensionGeometry(e, doc);
+            const sc = e.dimScale ?? ds.scale ?? 1;
+            const th = ds.textHeight * sc;
+            const mainInside = g.jogPath
+              ? isPathFullyInsidePolygons(g.jogPath, false, polys)
+              : g.arc
+                ? isArcFullyInsidePolygons({ ...g.arc, clockwise: false }, polys)
+                : isSegmentFullyInsidePolygons(g.dimLineStart, g.dimLineEnd, polys);
+            const ext1Inside = !(g.ext1Start && g.ext1End) || isSegmentFullyInsidePolygons(g.ext1Start, g.ext1End, polys);
+            const ext2Inside = !(g.ext2Start && g.ext2End) || isSegmentFullyInsidePolygons(g.ext2Start, g.ext2End, polys);
+            const ticks = computeDimensionTicks(e, g, doc);
+            const ticksInside = ticks.every((tk) =>
+              tk.kind === 'archtick'
+                ? isSegmentFullyInsidePolygons(tk.p1, tk.p2, polys)
+                : tk.kind === 'dot'
+                  ? isDiskFullyInsidePolygons(tk.tip, tk.radius, polys)
+                  : isPathFullyInsidePolygons(tk.triangle, true, polys),
+            );
+            const tpos = computeDimensionTextPos(g, th);
+            const txtClip = clipTextToPolygons(tpos, g.label, th, g.textAngle, polys, 'center');
+            const txtInside = Boolean(txtClip && !txtClip.trimmed);
+            if (mainInside && ext1Inside && ext2Inside && ticksInside && txtInside) {
+              out.push(e);
+            } else {
+              out.push(...clipEntitiesToPolygon(parts, clipPoly, doc));
+            }
+          }
+        } else {
+          const keyPts = [e.p1, e.p2, e.textPos, ...(e.p3 ? [e.p3] : [])];
+          if (keyPts.every((pt) => pointInsideAllPolygons(pt, polys))) out.push(e);
+        }
+        break;
+      }
+      case 'leader': {
+        const branches = [e.points, ...(e.extraLeaders ?? [])];
+        const arrSz = e.arrowSize ?? doc?.dimStyle?.arrowSize ?? 4;
+        const baseStyle = getBaseStyle(e);
+        for (const branch of branches) {
+          pushClippedPath(e, branch, false);
+          if (branch.length >= 2 && arrSz > 1e-4 && dist(branch[0], branch[1]) > 1e-4) {
+            const tri = makeArrowTriangle(branch[0], angleBetweenPoints(branch[0], branch[1]), arrSz);
+            const clippedArrow = booleanLoops2D([tri], [clipLoop], 'intersect');
+            if (clippedArrow.length > 0) {
+              out.push({
+                ...baseStyle,
+                id: createId(),
+                type: 'hatch',
+                pattern: 'SOLID',
+                solidOpacity: 1,
+                angle: 0,
+                scale: 1,
+                loops: clippedArrow,
+              } as HatchEntity);
+            }
+          }
+        }
+        if (e.text && e.points.length > 0) {
+          const last = e.points[e.points.length - 1];
+          const textPos = { x: last.x + e.textHeight * 0.4, y: last.y };
+          const clipped = clipTextToPolygons(textPos, e.text, e.textHeight, 0, polys, 'left');
+          if (clipped) {
+            out.push({
+              ...baseStyle,
+              id: createId(),
+              type: 'text',
+              position: clipped.pos,
+              text: clipped.text,
+              height: e.textHeight,
+              rotation: 0,
+              align: 'left',
+            });
+          }
+        }
+        break;
+      }
+      case 'mline': {
+        const { left, right } = computeMLineOutlines(e.points, e.width, e.justification, e.closed);
+        pushClippedPath(e, left, e.closed);
+        pushClippedPath(e, right, e.closed);
+        if (!e.closed && e.caps && left.length >= 2 && right.length >= 2) {
+          pushClippedPath(e, [left[0], right[0]], false);
+          pushClippedPath(e, [left[left.length - 1], right[right.length - 1]], false);
+        }
+        break;
+      }
+      case 'table': {
+        const totalW = e.colWidths.reduce((a, b) => a + b, 0);
+        const totalH = e.rowHeights.reduce((a, b) => a + b, 0) + (e.title ? e.textHeight * 2.2 : 0);
+        const corners = [
+          e.position,
+          { x: e.position.x + totalW, y: e.position.y },
+          { x: e.position.x + totalW, y: e.position.y - totalH },
+          { x: e.position.x, y: e.position.y - totalH },
+        ];
+        if (isPathFullyInsidePolygons(corners, true, polys)) {
+          out.push(e);
+        } else {
+          const parts = explodeEntity(e, doc ?? ({} as CadDocument));
+          if (parts && parts.length > 0) {
+            out.push(...clipEntitiesToPolygon(parts, clipPoly, doc));
+          }
+        }
+        break;
+      }
+      case 'image': {
+        const c = Math.cos(e.rotation);
+        const s = Math.sin(e.rotation);
+        const p00 = e.position;
+        const imgCorners: Point2D[] = [
+          p00,
+          { x: p00.x + e.width * c, y: p00.y + e.width * s },
+          { x: p00.x + e.width * c - e.height * s, y: p00.y + e.width * s + e.height * c },
+          { x: p00.x - e.height * s, y: p00.y + e.height * c },
+        ];
+        const baseRegion =
+          e.clipPolygon && e.clipPolygon.length >= 3
+            ? booleanLoops2D([imgCorners], [e.clipPolygon.slice()], 'intersect')
+            : [imgCorners];
+        const clippedLoops = baseRegion.length > 0 ? booleanLoops2D(baseRegion, [clipLoop], 'intersect') : [];
+        for (let i = 0; i < clippedLoops.length; i++) {
+          out.push({ ...e, id: i === 0 ? e.id : createId(), clipPolygon: clippedLoops[i] });
+        }
+        break;
+      }
+      case 'xref': {
+        const nextXref = cloneEntity(e);
+        if (
+          Math.abs(e.position.x) > 1e-9 ||
+          Math.abs(e.position.y) > 1e-9 ||
+          Math.abs(e.rotation) > 1e-9 ||
+          Math.abs(e.scaleX - 1) > 1e-9 ||
+          Math.abs(e.scaleY - 1) > 1e-9
+        ) {
+          const xm = matBlockTransform(e.position, e.rotation, e.scaleX, e.scaleY, { x: 0, y: 0 });
+          const baked = e.entities.map((ch) => transformEntityByMatrix(ch, xm));
+          nextXref.position = { x: 0, y: 0 };
+          nextXref.rotation = 0;
+          nextXref.scaleX = 1;
+          nextXref.scaleY = 1;
+          nextXref.entities = clipEntitiesToPolygon(baked, clipPoly, doc, depth + 1);
+        } else {
+          nextXref.entities = clipEntitiesToPolygon(e.entities, clipPoly, doc, depth + 1);
+        }
+        out.push(nextXref);
+        break;
+      }
+      default: {
+        // Keep remaining annotations whose anchor lies within the clip boundary
+        const anchor: Point2D | null = 'position' in e ? e.position : null;
+        if (anchor && pointInsideAllPolygons(anchor, polys)) out.push(e);
+        break;
+      }
+    }
+  }
+  return out;
+}
+
+/**
+ * Render each `BlockAttributeDef` + `InsertEntity` value into positioned, rotated,
+ * and scaled world-space `TextEntity` objects (handling mirrored, negative-scale,
+ * flipped, and arbitrarily nested inserts via exact 2×3 affine composition).
+ */
+export function resolveBlockAttributeTexts(
+  insert: InsertEntity,
+  blockDef: BlockDefinition,
+  parentMatrix?: Matrix2D,
+): TextEntity[] {
+  const attDefs = blockDef.attDefs;
+  if (!attDefs || attDefs.length === 0) return [];
+
+  const dyn = insert.dynamicValues ?? {};
+  const extraRot = dyn.extraRotation ?? 0;
+  const totalRot = (insert.rotation || 0) + extraRot;
+  const effSx = insert.scaleX * (dyn.flipX ? -1 : 1);
+  const effSy = insert.scaleY * (dyn.flipY ? -1 : 1);
+  // attDef.position is already stored relative to block.basePoint
+  const mLocal = matBlockTransform(insert.position, totalRot, effSx, effSy, { x: 0, y: 0 });
+  const m = parentMatrix ? matMultiply(parentMatrix, mLocal) : mLocal;
+  const absScale = (Math.hypot(m.a, m.b) + Math.hypot(m.c, m.d)) * 0.5 || 1;
+  const flipped = m.a * m.d - m.b * m.c < 0;
+
+  return attDefs.map((def) => {
+    const ov =
+      insert.attributeOverrides && Object.prototype.hasOwnProperty.call(insert.attributeOverrides, def.tag)
+        ? insert.attributeOverrides[def.tag]
+        : undefined;
+    const rawVal =
+      insert.attributes && Object.prototype.hasOwnProperty.call(insert.attributes, def.tag)
+        ? insert.attributes[def.tag]
+        : def.defaultValue;
+
+    const isInvisible = ov?.invisible ?? def.invisible ?? false;
+    const worldPos = ov?.position ? (parentMatrix ? matApply(parentMatrix, ov.position) : ov.position) : matApply(m, def.position);
+    let textRot: number;
+    let align: 'left' | 'center' | 'right';
+    if (ov?.rotation !== undefined) {
+      textRot = normalizeAngle(ov.rotation);
+      align = ov.align ?? def.align ?? 'left';
+    } else {
+      const localRot = def.rotation ?? 0;
+      const dx = m.a * Math.cos(localRot) + m.c * Math.sin(localRot);
+      const dy = m.b * Math.cos(localRot) + m.d * Math.sin(localRot);
+      textRot = normalizeAngle(Math.atan2(dy, dx));
+      align = ov?.align ?? def.align ?? 'left';
+      if (flipped && textRot > Math.PI * 0.5 + 1e-4 && textRot <= Math.PI * 1.5 + 1e-4) {
+        textRot = normalizeAngle(textRot + Math.PI);
+        align = align === 'left' ? 'right' : align === 'right' ? 'left' : 'center';
+      }
+    }
+    const effStyleName = ov?.styleName ?? def.styleName;
+    const effWf = ov?.widthFactor ?? def.widthFactor;
+    const effObl = ov?.obliqueDeg ?? def.obliqueDeg;
+    const effHeight = ov?.height !== undefined ? ov.height * (parentMatrix ? absScale : 1) : def.height * absScale;
+
+    return {
+      id: `${insert.id}_att_${def.tag}`,
+      type: 'text',
+      layer: ov?.layer ?? def.layer ?? insert.layer ?? '0',
+      color: ov?.color ?? def.color ?? insert.color,
+      linetype: insert.linetype,
+      lineweight: insert.lineweight,
+      ltscale: insert.ltscale,
+      visible: !isInvisible && (insert.visible ?? true),
+      position: worldPos,
+      text: rawVal,
+      height: Math.max(1e-4, effHeight),
+      rotation: textRot,
+      align,
+      ...(effStyleName ? { styleName: effStyleName } : {}),
+      ...(effWf !== undefined && effWf > 0 ? { widthFactor: effWf } : {}),
+      ...(effObl !== undefined && Math.abs(effObl) > 1e-4 ? { obliqueDeg: effObl } : {}),
+    };
+  });
+}
+
+function resolveStretchThresholds(
+  block: BlockDefinition,
+  entities: CadEntity[],
+  doc: CadDocument,
+): { thresholdX: number; thresholdY: number } {
+  const params = block.dynamicParams ?? [];
+  const xParam = params.find(
+    (p) =>
+      p.kind === 'stretch' &&
+      (p.axis === 'x' ||
+        (!p.axis &&
+          Math.abs(p.position.x - block.basePoint.x) >=
+            Math.abs(p.position.y - block.basePoint.y))),
+  );
+  const yParam = params.find(
+    (p) =>
+      p.kind === 'stretch' &&
+      (p.axis === 'y' ||
+        (!p.axis &&
+          Math.abs(p.position.y - block.basePoint.y) >
+            Math.abs(p.position.x - block.basePoint.x))),
+  );
+
+  let minX = block.basePoint.x;
+  let maxX = block.basePoint.x;
+  let minY = block.basePoint.y;
+  let maxY = block.basePoint.y;
+  const pts: Point2D[] = [];
+  for (const e of entities) {
+    const bb = entityBBox(e, doc);
+    if (isBBoxValid(bb)) {
+      pts.push({ x: bb.minX, y: bb.minY }, { x: bb.maxX, y: bb.maxY });
+    }
+  }
+  if (pts.length > 0) {
+    const fullBB = bboxFromPoints(pts);
+    minX = fullBB.minX;
+    maxX = fullBB.maxX;
+    minY = fullBB.minY;
+    maxY = fullBB.maxY;
+  }
+
+  const fallbackX = Math.abs(maxX - minX) > 1e-6 ? (minX + maxX) * 0.5 : block.basePoint.x + 1e-4;
+  const fallbackY = Math.abs(maxY - minY) > 1e-6 ? (minY + maxY) * 0.5 : block.basePoint.y + 1e-4;
+
+  const thresholdX =
+    xParam && Math.abs(xParam.position.x - block.basePoint.x) > 1e-6
+      ? xParam.position.x
+      : fallbackX;
+  const thresholdY =
+    yParam && Math.abs(yParam.position.y - block.basePoint.y) > 1e-6
+      ? yParam.position.y
+      : fallbackY;
+
+  return { thresholdX, thresholdY };
+}
+
+function stretchLocalBlockEntity(
+  entity: CadEntity,
+  basePoint: Point2D,
+  dx: number,
+  dy: number,
+  thresholdX: number,
+  thresholdY: number,
+): CadEntity {
+  const e = cloneEntity(entity);
+  const shouldShiftX = (x: number): boolean =>
+    dx !== 0 &&
+    (thresholdX >= basePoint.x ? x >= thresholdX - 1e-6 : x <= thresholdX + 1e-6);
+  const shouldShiftY = (y: number): boolean =>
+    dy !== 0 &&
+    (thresholdY >= basePoint.y ? y >= thresholdY - 1e-6 : y <= thresholdY + 1e-6);
+
+  const shiftPt = (p: Point2D): Point2D => ({
+    x: shouldShiftX(p.x) ? p.x + dx : p.x,
+    y: shouldShiftY(p.y) ? p.y + dy : p.y,
+  });
+
+  switch (e.type) {
+    case 'line':
+      e.p1 = shiftPt(e.p1);
+      e.p2 = shiftPt(e.p2);
+      break;
+    case 'polyline':
+      e.vertices = e.vertices.map((v) => {
+        const np = shiftPt(v);
+        return { ...v, x: np.x, y: np.y };
+      });
+      break;
+    case 'spline':
+      e.points = e.points.map(shiftPt);
+      break;
+    case 'hatch':
+    case 'gradient':
+    case 'region':
+      e.loops = e.loops.map((loop) => loop.map(shiftPt));
+      break;
+    case 'leader':
+    case 'wipeout':
+    case 'mline':
+      e.points = e.points.map(shiftPt);
+      break;
+    case 'dimension':
+      e.p1 = shiftPt(e.p1);
+      e.p2 = shiftPt(e.p2);
+      if (e.p3) e.p3 = shiftPt(e.p3);
+      e.textPos = shiftPt(e.textPos);
+      break;
+    case 'circle':
+    case 'donut':
+    case 'ellipse':
+      e.center = shiftPt(e.center);
+      break;
+    case 'arc': {
+      const centerMoves = shouldShiftX(e.center.x) || shouldShiftY(e.center.y);
+      if (centerMoves) {
+        e.center = shiftPt(e.center);
+      } else {
+        const { start, end } = arcEndpoints(e);
+        if (dx !== 0 && (shouldShiftX(start.x) || shouldShiftX(end.x))) {
+          e.radius = Math.max(1e-3, e.radius + dx);
+        } else if (dy !== 0 && (shouldShiftY(start.y) || shouldShiftY(end.y))) {
+          e.radius = Math.max(1e-3, e.radius + dy);
+        }
+      }
+      break;
+    }
+    case 'xline':
+    case 'ray':
+      e.origin = shiftPt(e.origin);
+      break;
+    case 'arctext':
+      e.center = shiftPt(e.center);
+      break;
+    case 'point':
+    case 'text':
+    case 'mtext':
+    case 'insert':
+    case 'tolerance':
+    case 'table':
+    case 'image':
+    case 'xref':
+      e.position = shiftPt(e.position);
+      break;
+  }
+  return e;
+}
+
+export interface ResolveInsertOptions {
+  /**
+   * When true (default), propagate off/frozen layer state of nested INSERTs onto descendants as
+   * `visible: false` (used for display, SVG/PDF plot, OSNAP, picking, TRIM/EXTEND, HATCH, BBox).
+   * Pass `false` for exporters (DWG/DXF) and converters (EXPLODE, BURST, NCOPY, XATTACH, COMPARE)
+   * so transient view-only layer state never leaks into exported or persisted entity data.
+   * Explicit `child.visible === false` is always preserved.
+   */
+  applyLayerVisibility?: boolean;
+}
+
+/**
+ * Single unified Block Insert resolver used identically across Canvas, DWG, DXF, PDF, SVG,
+ * bounding boxes, hit-testing, snap primitives, EXPLODE, and XATTACH.
+ * Evaluates visibility states, dynamic stretch, flipX/flipY, extraRotation, nested affine
+ * composition, nested clip polygons, and resolved BlockAttributeDef TextEntity objects.
+ */
+function stripAncestorBlockRefs(entities: readonly CadEntity[], ancestors: ReadonlySet<string>, depth = 0): CadEntity[] {
+  if (depth > 8 || ancestors.size === 0) return entities.slice();
+  const out: CadEntity[] = [];
+  for (const e of entities) {
+    if (e.type === 'insert' && ancestors.has(e.blockName)) continue;
+    if (e.type === 'xref') {
+      out.push({ ...e, entities: stripAncestorBlockRefs(e.entities, ancestors, depth + 1) });
+    } else {
+      out.push(e);
+    }
+  }
+  return out;
+}
+
+export const MAX_BLOCK_RECURSION_DEPTH = 32;
+
+export function resolveInsertEntities(
+  ins: InsertEntity,
+  doc: CadDocument,
+  depth = 0,
+  ancestors: ReadonlySet<string> = new Set(),
+  parentMatrix?: Matrix2D,
+  inheritedLayer?: string,
+  options?: ResolveInsertOptions,
+): CadEntity[] {
+  if (depth > MAX_BLOCK_RECURSION_DEPTH || ancestors.has(ins.blockName)) return [];
+  if (!Object.prototype.hasOwnProperty.call(doc.blocks, ins.blockName)) return [];
+  const block = doc.blocks[ins.blockName];
+  if (!block || !Array.isArray(block.entities)) return [];
+  const nextAncestors = new Set(ancestors);
+  nextAncestors.add(ins.blockName);
+
+  const applyLayerVisibility = options?.applyLayerVisibility ?? true;
+  const effParentLayer = ins.layer === '0' && inheritedLayer ? inheritedLayer : ins.layer;
+
+  const dyn = ins.dynamicValues ?? {};
+  const params = block.dynamicParams ?? [];
+
+  // 1. Visibility state filtering
+  let sourceEntities = block.entities;
+  if (dyn.visibilityState !== undefined) {
+    const visParam = params.find((p) => p.kind === 'visibility' && p.states);
+    const stateIndices = visParam?.states?.[dyn.visibilityState];
+    if (Array.isArray(stateIndices)) {
+      const allowed = new Set<number>(stateIndices);
+      sourceEntities = block.entities.filter((_, idx) => allowed.has(idx));
+    }
+  }
+
+  // 2. Stretch vertices past threshold in block space (skip cloning entirely when no dynamic stretch/flip!)
+  const dx = dyn.stretchX ?? 0;
+  const dy = dyn.stretchY ?? 0;
+  const hasStretch = Math.abs(dx) > 1e-9 || Math.abs(dy) > 1e-9;
+  const hasFlip = Boolean(dyn.flipX || dyn.flipY);
+  let localEntities: readonly CadEntity[] = sourceEntities;
+  if (hasStretch || hasFlip) {
+    let working = sourceEntities.map((e) => cloneEntity(e));
+    if (hasStretch) {
+      const { thresholdX, thresholdY } = resolveStretchThresholds(block, working, doc);
+      working = working.map((e) =>
+        stretchLocalBlockEntity(e, block.basePoint, dx, dy, thresholdX, thresholdY),
+      );
+    }
+    // 3. Flip X / Flip Y about block basePoint
+    const bp = block.basePoint;
+    if (dyn.flipX) {
+      const vAxisP2 = { x: bp.x, y: bp.y + 1 };
+      working = working.map((e) => mirrorEntity(e, bp, vAxisP2));
+    }
+    if (dyn.flipY) {
+      const hAxisP2 = { x: bp.x + 1, y: bp.y };
+      working = working.map((e) => mirrorEntity(e, bp, hAxisP2));
+    }
+    localEntities = working;
+  }
+
+  // 4. Extra rotation + standard Insert transform (exact 2x3 affine matrix composition!)
+  const totalRotation = (ins.rotation || 0) + (dyn.extraRotation ?? 0);
+  const mLocal = matBlockTransform(
+    ins.position,
+    totalRotation,
+    ins.scaleX,
+    ins.scaleY,
+    block.basePoint,
+  );
+  const m = parentMatrix ? matMultiply(parentMatrix, mLocal) : mLocal;
+
+  const out: CadEntity[] = [];
+  for (const child of localEntities) {
+    if (child.type === 'insert') {
+      const effChildLayer = child.layer === '0' ? effParentLayer : child.layer;
+      const nestedHidden =
+        child.visible === false ||
+        (applyLayerVisibility && !isEntityVisible({ ...child, layer: effChildLayer }, doc));
+      let nested = resolveInsertEntities(child, doc, depth + 1, nextAncestors, m, effChildLayer, options);
+      nested = nested.map((n) => ({
+        ...n,
+        color: n.color === 'BYBLOCK' ? ins.color : n.color,
+        linetype: (n.linetype as string) === 'BYBLOCK' ? ins.linetype : n.linetype,
+        layer: n.layer === '0' ? effParentLayer : n.layer,
+        ...(nestedHidden ? { visible: false } : {}),
+      }));
+      if (child.clipPolygon && child.clipPolygon.length >= 3) {
+        const transformedClip = child.clipPolygon.map((p) => matApply(m, p));
+        nested = clipEntitiesToPolygon(nested, transformedClip, doc);
+      }
+      out.push(...nested);
+      continue;
+    }
+    const transformed = transformEntityByMatrix(child, m);
+    if (transformed.type === 'xref' && nextAncestors.size > 0) {
+      transformed.entities = stripAncestorBlockRefs(transformed.entities, nextAncestors);
+    }
+    if (transformed.color === 'BYBLOCK') {
+      transformed.color = ins.color;
+    }
+    if ((transformed.linetype as string) === 'BYBLOCK') {
+      transformed.linetype = ins.linetype;
+    }
+    if (transformed.layer === '0') {
+      transformed.layer = effParentLayer;
+    }
+    out.push(transformed);
+  }
+
+  // 5. Resolved BlockAttributeDef TextEntity objects (composed with parentMatrix when nested!)
+  const attTexts = resolveBlockAttributeTexts(ins, block, parentMatrix);
+  for (const at of attTexts) {
+    if (at.layer === '0') {
+      at.layer = effParentLayer;
+    }
+    out.push(at);
+  }
+
+  return out;
+}
+
+// ---------- DIMENSION GEOMETRY HELPER ----------
+
+export interface ComputedDimension {
+  value: number;
+  label: string;
+  dimLineStart: Point2D;
+  dimLineEnd: Point2D;
+  ext1Start?: Point2D;
+  ext1End?: Point2D;
+  ext2Start?: Point2D;
+  ext2End?: Point2D;
+  textPoint: Point2D;
+  textAngle: number;
+  arc?: { center: Point2D; radius: number; startAngle: number; endAngle: number };
+  /** Multi-segment jogged radius leader path when dimType === 'jogged' && jogPoint is set */
+  jogPath?: Point2D[];
+}
+
+/** Resolve the effective DimStyle for a dimension entity (honoring named `dim.styleName` when present). */
+export function resolveDimStyle(dim: DimensionEntity, doc: CadDocument): DimStyle {
+  return (dim.styleName ? doc.dimStyles?.find((s) => s.name === dim.styleName) : undefined) || doc.dimStyle;
+}
+
+/** Compute the jogged radius polyline from rim -> jog legs -> override center (matching Canvas). */
+export function computeJoggedRadiusPath(dim: DimensionEntity, arrowWorld: number): Point2D[] | undefined {
+  if (dim.dimType !== 'jogged' || !dim.jogPoint) return undefined;
+  const { p1, p2, textPos } = dim;
+  const jog = dim.jogPoint;
+  const r = dist(p1, p2);
+  if (!(r > 1e-9)) return undefined;
+  const u = unitDir(p1, p2);
+  const n = { x: -u.y, y: u.x };
+  const at = (t: number, v: number): Point2D => ({
+    x: p1.x + u.x * t + n.x * v,
+    y: p1.y + u.y * t + n.y * v,
+  });
+  const along = (p: Point2D) => (p.x - p1.x) * u.x + (p.y - p1.y) * u.y;
+  const tj = along(jog);
+  const vj = (jog.x - p1.x) * n.x + (jog.y - p1.y) * n.y;
+  const span = r - tj;
+  const dir = span < 0 ? -1 : 1;
+  const inline = Math.abs(vj) < arrowWorld * 0.5;
+  const half = Math.min(inline ? arrowWorld * 0.5 : Math.abs(vj) / 2, Math.abs(span) / 2);
+  const lo = Math.min(tj, r) + half;
+  const hi = Math.max(tj, r) - half;
+  const tm = Math.max(lo, Math.min(hi, along(textPos)));
+
+  const path = [at(r, 0), at(tm + dir * half, 0)];
+  if (inline) {
+    path.push(at(tm + dir * half * 0.35, half * 1.5), at(tm - dir * half * 0.35, -half * 1.5));
+  }
+  path.push(at(tm - dir * half, vj), { x: jog.x, y: jog.y });
+  return path;
+}
+
+function formatNumberWithDimStyle(val: number, ds: CadDocument['dimStyle'], prec: number): string {
+  const unitFmt = ds.unitFormat ?? 2;
+  const zin = ds.zeroSuppression ?? 0;
+  // Scientific (1): AutoCAD-style padded 2-digit exponent (e.g., 1.25E+03)
+  if (unitFmt === 1) {
+    return val
+      .toExponential(Math.max(0, Math.min(8, prec)))
+      .toUpperCase()
+      .replace(/E([+-])(\d)$/, 'E$10$2');
+  }
+  // Fractional (5): reduced 1/2^k inches without feet
+  if (unitFmt === 5) {
+    const neg = val < 0;
+    const absV = Math.abs(val);
+    const sign = neg ? '-' : '';
+    const denom = prec === 0 ? 1 : Math.max(2, Math.min(64, 1 << Math.max(1, Math.min(6, prec))));
+    let whole = Math.floor(absV);
+    let num = Math.round((absV - whole) * denom);
+    if (num >= denom) {
+      whole += 1;
+      num = 0;
+    }
+    if (num === 0) return `${sign}${whole}`;
+    let g = num;
+    let d = denom;
+    while (g % 2 === 0 && d % 2 === 0) {
+      g /= 2;
+      d /= 2;
+    }
+    return whole > 0 ? `${sign}${whole} ${g}/${d}` : `${sign}${g}/${d}`;
+  }
+  // Engineering (3) or Architectural (4): feet'-inches" with exact inch-to-foot carry and AutoCAD DIMZIN (bits 0..1)
+  if (unitFmt === 3 || unitFmt === 4) {
+    const neg = val < 0;
+    const absIn = Math.abs(val);
+    const sign = neg ? '-' : '';
+    const fiMode = zin & 3; // 0=suppress 0ft&0in, 1=keep both, 2=keep 0ft suppress 0in, 3=suppress 0ft keep 0in
+    const suppressZeroFeet = fiMode === 0 || fiMode === 3;
+    const suppressZeroInches = fiMode === 0 || fiMode === 2;
+    if (unitFmt === 3) {
+      const p = Math.max(0, Math.min(8, prec));
+      const scale = Math.pow(10, p);
+      const totalScaled = Math.round(absIn * scale);
+      const perFoot = 12 * scale;
+      const outFeet = Math.floor(totalScaled / perFoot);
+      const remScaled = totalScaled - outFeet * perFoot;
+      const remIn = remScaled / scale;
+      let inStr = remIn.toFixed(p);
+      if (p > 0 && (zin & 8) !== 0) {
+        inStr = inStr.replace(/(\.\d*?[1-9])0+$/, '$1').replace(/\.0+$/, '');
+      }
+      if ((zin & 4) !== 0) {
+        inStr = inStr.replace(/^0\./, '.');
+      }
+      if (outFeet === 0 && suppressZeroFeet) return `${sign}${inStr}"`;
+      if (remScaled === 0 && suppressZeroInches) return `${sign}${outFeet}'`;
+      return `${sign}${outFeet}'-${inStr}"`;
+    }
+    // Architectural (4): nearest 1/2^k fraction with inch-to-foot carry
+    const denom = prec === 0 ? 1 : Math.max(2, Math.min(64, 1 << Math.max(1, Math.min(6, prec))));
+    const totalSteps = Math.round(absIn * denom);
+    const stepsPerFoot = 12 * denom;
+    const outFeet = Math.floor(totalSteps / stepsPerFoot);
+    const remSteps = totalSteps - outFeet * stepsPerFoot;
+    const wholeIn = Math.floor(remSteps / denom);
+    const num = remSteps - wholeIn * denom;
+    let inPart = '';
+    if (num === 0) {
+      inPart = `${wholeIn}"`;
+    } else {
+      let g = num;
+      let d = denom;
+      while (g % 2 === 0 && d % 2 === 0) {
+        g /= 2;
+        d /= 2;
+      }
+      inPart = wholeIn > 0 ? `${wholeIn} ${g}/${d}"` : `${g}/${d}"`;
+    }
+    if (outFeet === 0 && suppressZeroFeet) return `${sign}${inPart}`;
+    if (remSteps === 0 && suppressZeroInches) return `${sign}${outFeet}'`;
+    return `${sign}${outFeet}'-${inPart}`;
+  }
+  let s = val.toFixed(prec);
+  if (prec > 0 && (zin & 8) !== 0) {
+    s = s.replace(/(\.\d*?[1-9])0+$/, '$1').replace(/\.0+$/, '');
+  }
+  if ((zin & 4) !== 0) {
+    s = s.replace(/^(-?)0\./, '$1.');
+  }
+  return s;
+}
+
+function formatDimMeasurement(val: number, ds: CadDocument['dimStyle'], prefix = ''): string {
+  const prec = ds.precision;
+  const lfac = ds.linearFactor !== undefined && Number.isFinite(ds.linearFactor) && Math.abs(ds.linearFactor) > 1e-9 ? ds.linearFactor : 1;
+  let scaled = val * lfac;
+  if (ds.roundOff && ds.roundOff > 1e-9) {
+    scaled = Math.round(scaled / ds.roundOff) * ds.roundOff;
+  }
+  const suffix = ds.unitSuffix ? ` ${ds.unitSuffix}` : '';
+  let main = `${prefix}${formatNumberWithDimStyle(scaled, ds, prec)}${suffix}`;
+  if (ds.toleranceMode === 'symmetrical' && ds.toleranceUpper != null) {
+    main += ` ±${Math.abs(ds.toleranceUpper).toFixed(Math.max(prec, 2))}`;
+  } else if (ds.toleranceMode === 'deviation' && (ds.toleranceUpper != null || ds.toleranceLower != null)) {
+    const u = Math.abs(ds.toleranceUpper ?? 0).toFixed(Math.max(prec, 2));
+    const l = Math.abs(ds.toleranceLower ?? 0).toFixed(Math.max(prec, 2));
+    main += ` +${u}/-${l}`;
+  } else if (ds.toleranceMode === 'limits' && (ds.toleranceUpper != null || ds.toleranceLower != null)) {
+    const hi = (scaled + Math.abs(ds.toleranceUpper ?? 0)).toFixed(Math.max(prec, 2));
+    const lo = (scaled - Math.abs(ds.toleranceLower ?? 0)).toFixed(Math.max(prec, 2));
+    main = `${prefix}${hi}/${lo}${suffix}`;
+  }
+  if (ds.altUnits) {
+    const factor = ds.altScale || (1 / 25.4);
+    const altSuffix = ds.altSuffix ? ` ${ds.altSuffix}` : ' in';
+    main += ` [${(scaled * factor).toFixed(Math.max(prec, 2))}${altSuffix}]`;
+  }
+  return main;
+}
+
+/** Resolve effective measurement axis angle (radians) for a linear dimension. */
+export function effectiveLinearRotation(dim: DimensionEntity): number {
+  if (typeof dim.rotation === 'number' && Number.isFinite(dim.rotation)) {
+    return normalizeAngle(dim.rotation);
+  }
+  const dirMode = dim.linearDir ?? 'auto';
+  if (dirMode === 'horizontal') return 0;
+  if (dirMode === 'vertical') return Math.PI * 0.5;
+  const dx = Math.abs(dim.p2.x - dim.p1.x);
+  const dy = Math.abs(dim.p2.y - dim.p1.y);
+  const mid = midpoint(dim.p1, dim.p2);
+  const tx = Math.abs(dim.textPos.x - mid.x);
+  const ty = Math.abs(dim.textPos.y - mid.y);
+  if (dx < 1e-4) return Math.PI * 0.5;
+  if (dy < 1e-4) return 0;
+  return ty >= tx ? 0 : Math.PI * 0.5;
+}
+
+/** Substitute AutoCAD `<>` measured-value placeholders in a dimension text override (e.g. `<> TYP` -> `100.00 TYP`). */
+function resolveDimLabel(override: string | undefined, computed: string): string {
+  const trimmed = override?.trim();
+  if (!trimmed || trimmed === '<>') return computed;
+  if (trimmed.includes('<>')) return trimmed.replace(/<>/g, computed);
+  return trimmed;
+}
+
+export function computeDimensionGeometry(dim: DimensionEntity, doc: CadDocument): ComputedDimension {
+  const ds = resolveDimStyle(dim, doc);
+  const sc = dim.dimScale ?? ds.scale ?? 1;
+  const extOff = ds.extOffset * sc;
+  const extExt = ds.extExtend * sc;
+
+  if (dim.dimType === 'linear' || dim.dimType === 'aligned') {
+    let dStart: Point2D;
+    let dEnd: Point2D;
+    let val: number;
+    let ang: number;
+
+    if (dim.dimType === 'aligned') {
+      const u = unitDir(dim.p1, dim.p2);
+      const n = { x: -u.y, y: u.x };
+      const offset = (dim.textPos.x - dim.p1.x) * n.x + (dim.textPos.y - dim.p1.y) * n.y;
+      dStart = { x: dim.p1.x + n.x * offset, y: dim.p1.y + n.y * offset };
+      dEnd = { x: dim.p2.x + n.x * offset, y: dim.p2.y + n.y * offset };
+      val = dist(dim.p1, dim.p2);
+      ang = angleBetweenPoints(dStart, dEnd);
+    } else {
+      const rot = effectiveLinearRotation(dim);
+      const ux = Math.cos(rot);
+      const uy = Math.sin(rot);
+      const nx = -uy;
+      const ny = ux;
+      const tOff = dim.textPos.x * nx + dim.textPos.y * ny;
+      const p1Off = dim.p1.x * nx + dim.p1.y * ny;
+      const p2Off = dim.p2.x * nx + dim.p2.y * ny;
+      dStart = { x: dim.p1.x + nx * (tOff - p1Off), y: dim.p1.y + ny * (tOff - p1Off) };
+      dEnd = { x: dim.p2.x + nx * (tOff - p2Off), y: dim.p2.y + ny * (tOff - p2Off) };
+      val = Math.abs((dim.p2.x - dim.p1.x) * ux + (dim.p2.y - dim.p1.y) * uy);
+      ang = rot;
+    }
+
+    // Keep text upright
+    let textAngle = normalizeAngle(ang);
+    if (textAngle > Math.PI * 0.5 + 0.01 && textAngle <= Math.PI * 1.5 + 0.01) {
+      textAngle = normalizeAngle(textAngle + Math.PI);
+    }
+
+    const dirExt1 = unitDir(dim.p1, dStart);
+    const dirExt2 = unitDir(dim.p2, dEnd);
+    const dist1 = dist(dim.p1, dStart);
+    const dist2 = dist(dim.p2, dEnd);
+
+    const ext1Start = dist1 > extOff ? { x: dim.p1.x + dirExt1.x * extOff, y: dim.p1.y + dirExt1.y * extOff } : dim.p1;
+    const ext1End = { x: dStart.x + dirExt1.x * extExt, y: dStart.y + dirExt1.y * extExt };
+    const ext2Start = dist2 > extOff ? { x: dim.p2.x + dirExt2.x * extOff, y: dim.p2.y + dirExt2.y * extOff } : dim.p2;
+    const ext2End = { x: dEnd.x + dirExt2.x * extExt, y: dEnd.y + dirExt2.y * extExt };
+
+    const textPoint = midpoint(dStart, dEnd);
+    const label = resolveDimLabel(dim.textOverride, formatDimMeasurement(val, ds));
+
+    return {
+      value: val,
+      label,
+      dimLineStart: dStart,
+      dimLineEnd: dEnd,
+      ext1Start,
+      ext1End,
+      ext2Start,
+      ext2End,
+      textPoint,
+      textAngle,
+    };
+  }
+
+  if (dim.dimType === 'radius' || dim.dimType === 'diameter' || dim.dimType === 'jogged') {
+    const r = dist(dim.p1, dim.p2);
+    const ang = angleBetweenPoints(dim.p1, dim.textPos);
+    const rim1 = dim.dimType === 'jogged' ? dim.p2 : polarPoint(dim.p1, r, ang);
+    const rim2 = polarPoint(dim.p1, r, ang + Math.PI);
+    const val = dim.dimType === 'diameter' ? r * 2 : r;
+    const prefix = dim.dimType === 'diameter' ? 'Ø' : 'R';
+    const label = resolveDimLabel(dim.textOverride, formatDimMeasurement(val, ds, prefix));
+    const dStart = dim.dimType === 'diameter' ? rim2 : dim.dimType === 'jogged' && dim.jogPoint ? dim.jogPoint : dim.p1;
+    const dEnd = rim1;
+    const jogPath = dim.dimType === 'jogged' && dim.jogPoint ? computeJoggedRadiusPath(dim, ds.arrowSize * sc) : undefined;
+    return {
+      value: val,
+      label,
+      dimLineStart: dStart,
+      dimLineEnd: dEnd,
+      textPoint: dim.textPos,
+      textAngle: 0,
+      ...(jogPath ? { jogPath } : {}),
+    };
+  }
+
+  if (dim.dimType === 'angular' && dim.p3) {
+    const a1 = normalizeAngle(angleBetweenPoints(dim.p1, dim.p2));
+    const a2 = normalizeAngle(angleBetweenPoints(dim.p1, dim.p3));
+    const rawR = dist(dim.p1, dim.textPos);
+    let startAngle = a1;
+    let endAngle = a2;
+    let sweep = arcSweepCCW(a1, a2);
+    if (rawR > 1e-6) {
+      // Pick the sector (minor or reflex > 180°, e.g. 270°) strictly containing dim.textPos;
+      // if dim.textPos lies right on either ray boundary, default to the minor (<= 180°) sector!
+      const aT = normalizeAngle(angleBetweenPoints(dim.p1, dim.textPos));
+      const rel = normalizeAngle(aT - a1);
+      const onRayBoundary =
+        rel < 1e-4 || Math.abs(rel - Math.PI * 2) < 1e-4 || Math.abs(rel - sweep) < 1e-4;
+      if (onRayBoundary) {
+        if (sweep > Math.PI) {
+          startAngle = a2;
+          endAngle = a1;
+          sweep = arcSweepCCW(a2, a1);
+        }
+      } else if (rel > sweep) {
+        startAngle = a2;
+        endAngle = a1;
+        sweep = arcSweepCCW(a2, a1);
+      }
+    } else if (sweep > Math.PI) {
+      startAngle = a2;
+      endAngle = a1;
+      sweep = arcSweepCCW(a2, a1);
+    }
+    const radius = Math.max(1e-3, rawR);
+    const midA = startAngle + sweep * 0.5;
+    const deg = sweep * RAD2DEG;
+    const label = resolveDimLabel(dim.textOverride, `${deg.toFixed(Math.min(ds.precision, 2))}°`);
+    return {
+      value: deg,
+      label,
+      dimLineStart: polarPoint(dim.p1, radius, startAngle),
+      dimLineEnd: polarPoint(dim.p1, radius, endAngle),
+      ext1Start: dim.p1,
+      ext1End: polarPoint(dim.p1, radius + extExt, startAngle),
+      ext2Start: dim.p1,
+      ext2End: polarPoint(dim.p1, radius + extExt, endAngle),
+      textPoint: polarPoint(dim.p1, radius + ds.textHeight * sc * 0.7, midA),
+      textAngle: 0,
+      arc: { center: dim.p1, radius, startAngle, endAngle },
+    };
+  }
+
+  if (dim.dimType === 'arcLength' && dim.p3) {
+    // p1 = arc center, p2 = arc start point, p3 = arc end point
+    const r = dist(dim.p1, dim.p2);
+    const a1 = normalizeAngle(angleBetweenPoints(dim.p1, dim.p2));
+    const a2 = normalizeAngle(angleBetweenPoints(dim.p1, dim.p3));
+    const sweep = arcSweepCCW(a1, a2);
+    const len = r * sweep;
+    const dimR = Math.max(r + extOff, dist(dim.p1, dim.textPos));
+    const midA = a1 + sweep * 0.5;
+    const label = resolveDimLabel(dim.textOverride, formatDimMeasurement(len, ds, '⌒'));
+    return {
+      value: len,
+      label,
+      dimLineStart: polarPoint(dim.p1, dimR, a1),
+      dimLineEnd: polarPoint(dim.p1, dimR, a2),
+      ext1Start: dim.p2,
+      ext1End: polarPoint(dim.p1, dimR + extExt, a1),
+      ext2Start: dim.p3,
+      ext2End: polarPoint(dim.p1, dimR + extExt, a2),
+      textPoint: polarPoint(dim.p1, dimR + ds.textHeight * sc * 0.65, midA),
+      textAngle: 0,
+      arc: { center: dim.p1, radius: dimR, startAngle: a1, endAngle: a2 },
+    };
+  }
+
+  // Ordinate (honoring explicit `ordinateAxis` from AutoCAD DXF group 70 bit 64!)
+  const isY =
+    dim.ordinateAxis === 'y'
+      ? true
+      : dim.ordinateAxis === 'x'
+        ? false
+        : Math.abs(dim.textPos.x - dim.p1.x) > Math.abs(dim.textPos.y - dim.p1.y);
+  const val = isY ? dim.p1.y : dim.p1.x;
+  const label = resolveDimLabel(dim.textOverride, formatDimMeasurement(val, ds, isY ? 'Y=' : 'X='));
+  return {
+    value: val,
+    label,
+    dimLineStart: dim.p1,
+    dimLineEnd: dim.textPos,
+    textPoint: dim.textPos,
+    textAngle: 0,
+  };
+}
+
+/**
+ * Compute all dimension arrowhead tips, directions, and filled triangle loops — including tangent arrowheads
+ * for angular & arcLength dimensions and single rim-only arrow for radius/jogged dimensions.
+ */
+export function computeDimensionArrowheads(
+  dim: DimensionEntity,
+  g: ComputedDimension,
+  arrSize: number,
+): Array<{ tip: Point2D; dirAngle: number; triangle: [Point2D, Point2D, Point2D] }> {
+  if (!(arrSize > 1e-4)) return [];
+  const make = (tip: Point2D, dirAngle: number, sz = arrSize) => ({
+    tip,
+    dirAngle,
+    triangle: makeArrowTriangle(tip, dirAngle, sz),
+  });
+  if (g.arc) {
+    const startTip = polarPoint(g.arc.center, g.arc.radius, g.arc.startAngle);
+    const endTip = polarPoint(g.arc.center, g.arc.radius, g.arc.endAngle);
+    const chordBias = Math.asin(Math.min(0.45, arrSize / (2 * Math.max(g.arc.radius, 1e-3))));
+    return [
+      make(startTip, g.arc.startAngle + Math.PI * 0.5 + chordBias),
+      make(endTip, g.arc.endAngle - Math.PI * 0.5 - chordBias),
+    ];
+  }
+  if (dim.dimType === 'ordinate') return [];
+  if (dim.dimType === 'radius' || dim.dimType === 'jogged') {
+    // Radius & jogged dimensions place ONE arrowhead on the circle rim (never at the circle center!)
+    if (g.jogPath && g.jogPath.length >= 2) {
+      const span = Math.abs(dist(dim.p1, dim.p2) - ((dim.jogPoint ? (dim.jogPoint.x - dim.p1.x) * unitDir(dim.p1, dim.p2).x + (dim.jogPoint.y - dim.p1.y) * unitDir(dim.p1, dim.p2).y : 0)));
+      const sz = Math.min(arrSize, Math.max(1e-3, span * 0.4));
+      return [make(g.jogPath[0], angleBetweenPoints(g.jogPath[0], g.jogPath[1]), sz)];
+    }
+    if (dist(g.dimLineStart, g.dimLineEnd) <= 1e-4) return [];
+    return [make(g.dimLineEnd, angleBetweenPoints(g.dimLineEnd, g.dimLineStart))];
+  }
+  if (dist(g.dimLineStart, g.dimLineEnd) <= 1e-4) return [];
+  return [
+    make(g.dimLineStart, angleBetweenPoints(g.dimLineStart, g.dimLineEnd)),
+    make(g.dimLineEnd, angleBetweenPoints(g.dimLineEnd, g.dimLineStart)),
+  ];
+}
+
+export type DimensionTickShape =
+  | { kind: 'arrow'; tip: Point2D; dirAngle: number; triangle: [Point2D, Point2D, Point2D] }
+  | { kind: 'archtick'; tip: Point2D; dirAngle: number; p1: Point2D; p2: Point2D }
+  | { kind: 'dot'; tip: Point2D; dirAngle: number; radius: number; loop: Point2D[] };
+
+/**
+ * Compute exact tick/terminator geometry respecting `dim.styleName` and `tickStyle` (`arrow`, `archtick`, `dot`).
+ * Shared across Canvas, PDF, SVG, DXF, DWG, and EXPLODE!
+ */
+export function computeDimensionTicks(
+  dim: DimensionEntity,
+  g: ComputedDimension,
+  doc: CadDocument,
+): DimensionTickShape[] {
+  const ds = resolveDimStyle(dim, doc);
+  const sc = dim.dimScale ?? ds.scale ?? 1;
+  const arr = ds.arrowSize * sc;
+  const heads = computeDimensionArrowheads(dim, g, arr);
+  if (ds.tickStyle === 'archtick') {
+    return heads.map((h) => ({
+      kind: 'archtick',
+      tip: h.tip,
+      dirAngle: h.dirAngle,
+      p1: polarPoint(h.tip, arr * 0.5, h.dirAngle + Math.PI * 0.25),
+      p2: polarPoint(h.tip, arr * 0.5, h.dirAngle - Math.PI * 0.75),
+    }));
+  }
+  if (ds.tickStyle === 'dot') {
+    const r = Math.max(1e-4, arr * 0.28);
+    return heads.map((h) => {
+      const loop: Point2D[] = [];
+      for (let i = 0; i < 16; i++) {
+        const a = (i / 16) * TWO_PI;
+        loop.push({ x: h.tip.x + r * Math.cos(a), y: h.tip.y + r * Math.sin(a) });
+      }
+      return { kind: 'dot', tip: h.tip, dirAngle: h.dirAngle, radius: r, loop };
+    });
+  }
+  return heads.map((h) => ({ kind: 'arrow', tip: h.tip, dirAngle: h.dirAngle, triangle: h.triangle }));
+}
+
+/**
+ * Compute world-space dimension text baseline offset perpendicular to the dimension line (`th * 0.35`),
+ * so exported & exploded dimension text sits cleanly above the line without being struck through.
+ */
+export function computeDimensionTextPos(g: ComputedDimension, textHeight: number): Point2D {
+  if (g.arc) return g.textPoint;
+  return polarPoint(g.textPoint, textHeight * 0.35, g.textAngle + Math.PI * 0.5);
+}
+
+/** Convert World point -> active 2D UCS coordinates */
+export function worldToUcs(p: Point2D, ucs?: UcsState): Point2D {
+  if (!ucs || (ucs.origin.x === 0 && ucs.origin.y === 0 && ucs.rotation === 0)) return { ...p };
+  const dx = p.x - ucs.origin.x;
+  const dy = p.y - ucs.origin.y;
+  const c = Math.cos(-ucs.rotation);
+  const s = Math.sin(-ucs.rotation);
+  return { x: dx * c - dy * s, y: dx * s + dy * c };
+}
+
+/** Convert 2D UCS point -> World coordinates */
+export function ucsToWorld(p: Point2D, ucs?: UcsState): Point2D {
+  if (!ucs || (ucs.origin.x === 0 && ucs.origin.y === 0 && ucs.rotation === 0)) return { ...p };
+  const c = Math.cos(ucs.rotation);
+  const s = Math.sin(ucs.rotation);
+  return {
+    x: ucs.origin.x + p.x * c - p.y * s,
+    y: ucs.origin.y + p.x * s + p.y * c,
+  };
+}
+
+// ---------- BOUNDING BOXES ----------
+
+const GDT_SYMBOL_TO_UNICODE_MAP: Record<string, string> = {
+  position: '⌖',
+  perpendicularity: '⊥',
+  parallelism: '∥',
+  concentricity: '◎',
+  flatness: '⏥',
+  straightness: '⎯',
+  circularity: '○',
+  cylindricity: '⌭',
+  profileLine: '⌒',
+  profileSurface: '⌓',
+  angularity: '∠',
+  runout: '↗',
+  totalRunout: '⌰',
+  symmetry: '⌯',
+};
+
+const GDT_MC_TO_UNICODE_MAP: Record<string, string> = { M: 'Ⓜ', L: 'Ⓛ', S: 'Ⓢ', P: 'Ⓟ' };
+
+/**
+ * Returns the exact cell matrix (`row -> cells`) for a GD&T `TOLERANCE` frame, preserving:
+ * - explicit `rawRows` (including empty symbol cell, 2nd tolerance cell, interior/trailing empty cells, and all-empty rows),
+ * - OR structured fields (`symbol`, `toleranceValue`, `datum1..3` with interior datum gaps preserved, plus `extraRows` preserving all cells/rows).
+ */
+export function getToleranceDisplayRows(entity: Extract<CadEntity, { type: 'tolerance' }>): string[][] {
+  if (entity.rawRows && entity.rawRows.length > 0) {
+    return entity.rawRows.map((r) => [...r]);
+  }
+  const mcTxt = entity.materialCondition
+    ? GDT_MC_TO_UNICODE_MAP[entity.materialCondition.toUpperCase()] ?? `(${entity.materialCondition})`
+    : '';
+  const row0: string[] = [
+    GDT_SYMBOL_TO_UNICODE_MAP[entity.symbol] ?? entity.symbol.slice(0, 3).toUpperCase(),
+    `${entity.diameterSymbol ? '⌀' : ''}${entity.toleranceValue}${mcTxt}`,
+  ];
+  const datums = [entity.datum1?.trim() ?? '', entity.datum2?.trim() ?? '', entity.datum3?.trim() ?? ''];
+  while (datums.length > 0 && datums[datums.length - 1] === '') datums.pop();
+  row0.push(...datums);
+
+  const extra = (entity.extraRows ?? []).map((r) => r.split(/%%v|\|/i).map((c) => c.trim()));
+  return [row0, ...extra];
+}
+
+interface CachedSplineEntry {
+  len: number;
+  mode: string | undefined;
+  closed: boolean;
+  degree: number | undefined;
+  x0: number;
+  y0: number;
+  xN: number;
+  yN: number;
+  bySegs: Map<number, Point2D[]>;
+}
+
+const splinePointsCache = new WeakMap<SplineEntity, CachedSplineEntry>();
+
+/** Cached spline sampling (guarded against in-place control-point edits) supporting adaptive LOD segmentsPerSpan. */
+export function getCachedSplinePoints(entity: SplineEntity, segmentsPerSpan = 12): Point2D[] {
+  const cps = entity.points;
+  const len = cps.length;
+  const x0 = len > 0 ? cps[0].x : 0;
+  const y0 = len > 0 ? cps[0].y : 0;
+  const xN = len > 0 ? cps[len - 1].x : 0;
+  const yN = len > 0 ? cps[len - 1].y : 0;
+  let entry = splinePointsCache.get(entity);
+  if (
+    !entry ||
+    entry.len !== len ||
+    entry.mode !== entity.mode ||
+    entry.closed !== entity.closed ||
+    entry.degree !== entity.degree ||
+    entry.x0 !== x0 ||
+    entry.y0 !== y0 ||
+    entry.xN !== xN ||
+    entry.yN !== yN
+  ) {
+    entry = {
+      len,
+      mode: entity.mode,
+      closed: entity.closed,
+      degree: entity.degree,
+      x0,
+      y0,
+      xN,
+      yN,
+      bySegs: new Map(),
+    };
+    splinePointsCache.set(entity, entry);
+  }
+  const segs = Math.max(2, Math.round(segmentsPerSpan));
+  let pts = entry.bySegs.get(segs);
+  if (!pts) {
+    pts = sampleSplineEntity(entity, segs);
+    entry.bySegs.set(segs, pts);
+  }
+  return pts;
+}
+
+export function isLargeDocumentForIndex(doc: CadDocument): boolean {
+  if (doc.entities.length > 128) return true;
+  const blockKeys = Object.keys(doc.blocks);
+  if (blockKeys.length > 32) return true;
+  for (let i = 0; i < blockKeys.length; i++) {
+    const blk = doc.blocks[blockKeys[i]];
+    if (blk && blk.entities && blk.entities.length > 64) return true;
+  }
+  return false;
+}
+
+function buildCompiledInsert(ins: InsertEntity, doc: CadDocument): CompiledInsert {
+  let children = resolveInsertEntities(ins, doc);
+  if (ins.clipPolygon && ins.clipPolygon.length >= 3) {
+    children = clipEntitiesToPolygon(children, ins.clipPolygon, doc);
+  }
+  const leaves: CadEntity[] = [];
+  for (let i = 0; i < children.length; i++) {
+    if (isEntityVisible(children[i], doc)) {
+      leaves.push(children[i]);
+    }
+  }
+  const leafBounds = new Float64Array(leaves.length * 4);
+  const finiteIds: number[] = [];
+  const finiteCoords: number[] = [];
+  const infiniteLeafIndices: number[] = [];
+  let minX = Infinity;
+  let minY = Infinity;
+  let maxX = -Infinity;
+  let maxY = -Infinity;
+
+  for (let i = 0; i < leaves.length; i++) {
+    const ch = leaves[i];
+    const i4 = i * 4;
+    if (ch.type === 'xline' || ch.type === 'ray') {
+      leafBounds[i4] = NaN;
+      leafBounds[i4 + 1] = NaN;
+      leafBounds[i4 + 2] = NaN;
+      leafBounds[i4 + 3] = NaN;
+      infiniteLeafIndices.push(i);
+      continue;
+    }
+    const bb = entityBBox(ch, doc, 1);
+    if (isBBoxValid(bb)) {
+      leafBounds[i4] = bb.minX;
+      leafBounds[i4 + 1] = bb.minY;
+      leafBounds[i4 + 2] = bb.maxX;
+      leafBounds[i4 + 3] = bb.maxY;
+      if (bb.minX < minX) minX = bb.minX;
+      if (bb.minY < minY) minY = bb.minY;
+      if (bb.maxX > maxX) maxX = bb.maxX;
+      if (bb.maxY > maxY) maxY = bb.maxY;
+      finiteIds.push(i);
+      finiteCoords.push(bb.minX, bb.minY, bb.maxX, bb.maxY);
+    } else {
+      leafBounds[i4] = NaN;
+      leafBounds[i4 + 1] = NaN;
+      leafBounds[i4 + 2] = NaN;
+      leafBounds[i4 + 3] = NaN;
+    }
+  }
+
+  const bbox: BBox =
+    leaves.length === 0
+      ? bboxFromPoints([ins.position])
+      : minX <= maxX
+        ? { minX, minY, maxX, maxY }
+        : emptyBBox();
+  const bvh = finiteIds.length > 32 ? new FlatBvh2D(finiteIds, Float64Array.from(finiteCoords)) : null;
+  return { leaves, leafBounds, bbox, bvh, infiniteLeafIndices };
+}
+
+function blockHasCurvedEntity(blockName: string, doc: CadDocument, visited = new Set<string>()): boolean {
+  if (visited.has(blockName)) return false;
+  if (!Object.prototype.hasOwnProperty.call(doc.blocks, blockName)) return false;
+  const blk = doc.blocks[blockName];
+  if (!blk || !Array.isArray(blk.entities)) return false;
+  visited.add(blockName);
+  for (let i = 0; i < blk.entities.length; i++) {
+    const ch = blk.entities[i];
+    if (ch.type === 'circle' || ch.type === 'arc' || ch.type === 'ellipse' || ch.type === 'donut') return true;
+    if (ch.type === 'polyline' && ch.vertices.some((v) => v.bulge && Math.abs(v.bulge) > 1e-6)) return true;
+    if (ch.type === 'insert' && blockHasCurvedEntity(ch.blockName, doc, visited)) return true;
+  }
+  return false;
+}
+
+/**
+ * Lazily build and cache a spatial BVH + flattened INSERT geometry cache for `doc`.
+ * Automatically invalidated if `doc.entities`, `doc.blocks`, or any layer's visibility/freeze state changes.
+ */
+export function getDocumentSceneIndex(doc: CadDocument): DocumentSceneIndex {
+  return getOrCreateDocumentSceneIndex(doc, (d, layerVisSig) => {
+    const entities = d.entities;
+    const n = entities.length;
+    const topBounds = new Float64Array(n * 4);
+    const finiteIds: number[] = [];
+    const finiteCoords: number[] = [];
+    const infiniteIndices: number[] = [];
+    const compiledInserts = new Map<string, CompiledInsert>();
+    const centerOwnerIds: number[] = [];
+    const centerCoords: number[] = [];
+    const curvedCompositeIndices: number[] = [];
+    const insPtOwnerIds: number[] = [];
+    const insPtCoords: number[] = [];
+    const lineIndices: number[] = [];
+    const blockCurvedMemo = new Map<string, boolean>();
+
+    let docMinX = Infinity;
+    let docMinY = Infinity;
+    let docMaxX = -Infinity;
+    let docMaxY = -Infinity;
+    let totalExpandedLeaves = 0;
+
+    for (let i = 0; i < n; i++) {
+      const e = entities[i];
+      const i4 = i * 4;
+      if (!isEntityVisible(e, d)) {
+        topBounds[i4] = NaN;
+        topBounds[i4 + 1] = NaN;
+        topBounds[i4 + 2] = NaN;
+        topBounds[i4 + 3] = NaN;
+        continue;
+      }
+
+      if (e.type === 'xline' || e.type === 'ray') {
+        topBounds[i4] = NaN;
+        topBounds[i4 + 1] = NaN;
+        topBounds[i4 + 2] = NaN;
+        topBounds[i4 + 3] = NaN;
+        infiniteIndices.push(i);
+        totalExpandedLeaves++;
+        continue;
+      }
+
+      let bb: BBox;
+      if (e.type === 'insert') {
+        const compiled = buildCompiledInsert(e, d);
+        compiledInserts.set(e.id, compiled);
+        bb = compiled.bbox;
+        totalExpandedLeaves += compiled.leaves.length;
+        let hasCurve = blockCurvedMemo.get(e.blockName);
+        if (hasCurve === undefined) {
+          hasCurve = blockHasCurvedEntity(e.blockName, d);
+          blockCurvedMemo.set(e.blockName, hasCurve);
+        }
+        if (hasCurve) curvedCompositeIndices.push(i);
+        insPtOwnerIds.push(i);
+        insPtCoords.push(e.position.x, e.position.y, e.position.x, e.position.y);
+      } else {
+        bb = entityBBox(e, d, 0, true);
+        totalExpandedLeaves++;
+        if (e.type === 'line') {
+          lineIndices.push(i);
+        } else if (e.type === 'arc') {
+          centerOwnerIds.push(i);
+          centerCoords.push(e.center.x, e.center.y, e.center.x, e.center.y);
+        } else if (e.type === 'polyline') {
+          const pieces = getCachedPolylinePieces(e);
+          for (let pi = 0; pi < pieces.length; pi++) {
+            const pc = pieces[pi];
+            if (pc.kind === 'arc') {
+              centerOwnerIds.push(i);
+              centerCoords.push(pc.arc.center.x, pc.arc.center.y, pc.arc.center.x, pc.arc.center.y);
+            }
+          }
+        } else if (e.type === 'xref') {
+          if (e.loaded) curvedCompositeIndices.push(i);
+          insPtOwnerIds.push(i);
+          insPtCoords.push(e.position.x, e.position.y, e.position.x, e.position.y);
+        } else if (e.type === 'text' || e.type === 'mtext' || e.type === 'table' || e.type === 'tolerance') {
+          insPtOwnerIds.push(i);
+          insPtCoords.push(e.position.x, e.position.y, e.position.x, e.position.y);
+        }
+      }
+
+      if (isBBoxValid(bb)) {
+        topBounds[i4] = bb.minX;
+        topBounds[i4 + 1] = bb.minY;
+        topBounds[i4 + 2] = bb.maxX;
+        topBounds[i4 + 3] = bb.maxY;
+        if (bb.minX < docMinX) docMinX = bb.minX;
+        if (bb.minY < docMinY) docMinY = bb.minY;
+        if (bb.maxX > docMaxX) docMaxX = bb.maxX;
+        if (bb.maxY > docMaxY) docMaxY = bb.maxY;
+        finiteIds.push(i);
+        finiteCoords.push(bb.minX, bb.minY, bb.maxX, bb.maxY);
+      } else {
+        topBounds[i4] = NaN;
+        topBounds[i4 + 1] = NaN;
+        topBounds[i4 + 2] = NaN;
+        topBounds[i4 + 3] = NaN;
+      }
+    }
+
+    const topBvh = new FlatBvh2D(finiteIds, Float64Array.from(finiteCoords));
+    const centerBvh =
+      centerOwnerIds.length > 0 ? new FlatBvh2D(centerOwnerIds, Float64Array.from(centerCoords)) : null;
+    const insertionPointBvh =
+      insPtOwnerIds.length > 0 ? new FlatBvh2D(insPtOwnerIds, Float64Array.from(insPtCoords)) : null;
+    const docBBox: BBox = docMinX <= docMaxX ? { minX: docMinX, minY: docMinY, maxX: docMaxX, maxY: docMaxY } : emptyBBox();
+
+    return {
+      entitiesRef: entities,
+      entitiesLen: n,
+      firstEnt: n > 0 ? entities[0] : undefined,
+      lastEnt: n > 0 ? entities[n - 1] : undefined,
+      blocksRef: d.blocks,
+      blockCount: Object.keys(d.blocks).length,
+      layerVisSig,
+      topBounds,
+      topBvh,
+      infiniteIndices,
+      docBBox,
+      compiledInserts,
+      centerBvh,
+      curvedCompositeIndices,
+      insertionPointBvh,
+      lineIndices,
+      totalExpandedLeaves,
+    };
+  });
+}
+
+export function entityBBox(entity: CadEntity, doc: CadDocument, depth = 0, skipSceneIndex = false): BBox {
+  if (depth > MAX_BLOCK_RECURSION_DEPTH) return emptyBBox();
+  switch (entity.type) {
+    case 'line':
+      return {
+        minX: entity.p1.x < entity.p2.x ? entity.p1.x : entity.p2.x,
+        minY: entity.p1.y < entity.p2.y ? entity.p1.y : entity.p2.y,
+        maxX: entity.p1.x > entity.p2.x ? entity.p1.x : entity.p2.x,
+        maxY: entity.p1.y > entity.p2.y ? entity.p1.y : entity.p2.y,
+      };
+    case 'polyline': {
+      const pieces = getCachedPolylinePieces(entity);
+      let box = emptyBBox();
+      if (pieces.length === 0) {
+        box = entity.vertices.length > 0 ? bboxFromPoints(entity.vertices) : emptyBBox();
+      } else {
+        for (const pc of pieces) {
+          box = bboxUnion(
+            box,
+            pc.kind === 'line'
+              ? {
+                  minX: pc.p1.x < pc.p2.x ? pc.p1.x : pc.p2.x,
+                  minY: pc.p1.y < pc.p2.y ? pc.p1.y : pc.p2.y,
+                  maxX: pc.p1.x > pc.p2.x ? pc.p1.x : pc.p2.x,
+                  maxY: pc.p1.y > pc.p2.y ? pc.p1.y : pc.p2.y,
+                }
+              : bboxFromArc(pc.arc),
+          );
+        }
+      }
+      if (isBBoxValid(box) && entity.width && entity.width > 1e-6) {
+        const hw = entity.width * 0.5;
+        return { minX: box.minX - hw, minY: box.minY - hw, maxX: box.maxX + hw, maxY: box.maxY + hw };
+      }
+      return box;
+    }
+    case 'circle':
+      return bboxFromCircle(entity);
+    case 'arc':
+      return bboxFromArc(entity);
+    case 'ellipse': {
+      if (entity.startAngle !== undefined && entity.endAngle !== undefined) {
+        const c = Math.cos(entity.rotation);
+        const s = Math.sin(entity.rotation);
+        const tx = Math.atan2(-entity.ry * s, entity.rx * c);
+        const ty = Math.atan2(entity.ry * c, entity.rx * s);
+        const candidates = [
+          entity.startAngle,
+          entity.endAngle,
+          tx,
+          tx + Math.PI,
+          ty,
+          ty + Math.PI,
+        ];
+        const pts: Point2D[] = [];
+        for (let i = 0; i < candidates.length; i++) {
+          const t = candidates[i];
+          if (i < 2 || isAngleOnArcSweep(t, entity.startAngle, entity.endAngle, false)) {
+            pts.push(pointOnEllipse(entity, t));
+          }
+        }
+        return pts.length > 0 ? bboxFromPoints(pts) : bboxFromEllipse(entity);
+      }
+      return bboxFromEllipse(entity);
+    }
+    case 'spline': {
+      return bboxFromPoints(getCachedSplinePoints(entity, 12));
+    }
+    case 'xline':
+    case 'ray':
+      // Infinite entities shouldn't blow up Zoom Extents — report small bbox around origin
+      return bboxFromPoints([entity.origin]);
+    case 'point':
+      return bboxFromPoints([entity.position]);
+    case 'text': {
+      const tStyle = entity.styleName
+        ? doc.textStyles?.find((s) => s.name.toLowerCase() === entity.styleName!.toLowerCase())
+        : undefined;
+      const rawWf = entity.widthFactor ?? tStyle?.widthFactor ?? 1;
+      const wf = Number.isFinite(rawWf) && rawWf > 0 ? rawWf : 1;
+      const w = Math.max(1, Array.from(entity.text.normalize('NFC')).length) * entity.height * 0.62 * wf;
+      const h = entity.height * 1.2;
+      const oblDeg = entity.obliqueDeg ?? tStyle?.obliqueDeg ?? 0;
+      const shearX = Math.abs(oblDeg) > 1e-4 ? Math.tan((Math.max(-85, Math.min(85, oblDeg)) * Math.PI) / 180) * h : 0;
+      const offsetX = entity.align === 'center' ? -w * 0.5 : entity.align === 'right' ? -w : 0;
+      const corners = [
+        { x: entity.position.x + offsetX, y: entity.position.y },
+        { x: entity.position.x + offsetX + w, y: entity.position.y },
+        { x: entity.position.x + offsetX + w + shearX, y: entity.position.y + h },
+        { x: entity.position.x + offsetX + shearX, y: entity.position.y + h },
+      ].map((p) => rotatePoint(p, entity.position, entity.rotation));
+      return bboxFromPoints(corners);
+    }
+    case 'mtext': {
+      const lines = entity.text.split('\n');
+      const w = Math.max(entity.width, entity.height * 3);
+      const h = lines.length * entity.height * (entity.lineSpacing || 1.35);
+      const corners = [
+        { x: entity.position.x, y: entity.position.y },
+        { x: entity.position.x + w, y: entity.position.y },
+        { x: entity.position.x + w, y: entity.position.y - h },
+        { x: entity.position.x, y: entity.position.y - h },
+      ].map((p) => rotatePoint(p, entity.position, entity.rotation));
+      return bboxFromPoints(corners);
+    }
+    case 'hatch':
+    case 'gradient':
+    case 'region': {
+      const pts: Point2D[] = [];
+      for (const loop of entity.loops) pts.push(...loop);
+      return pts.length > 0 ? bboxFromPoints(pts) : emptyBBox();
+    }
+    case 'tolerance': {
+      const rowH = entity.height * 2;
+      const allRows = getToleranceDisplayRows(entity);
+      const rowWidths = allRows.map((cells) =>
+        cells.reduce((acc, cell) => acc + Math.max(rowH, (Array.from(cell).length + 1.2) * entity.height * 0.8), 0),
+      );
+      const maxW = Math.max(entity.height * 9, ...rowWidths);
+      const minY = -(Math.max(1, allRows.length) - 1) * rowH;
+      const maxY = rowH;
+      const rot = entity.rotation ?? 0;
+      const cosR = Math.cos(rot);
+      const sinR = Math.sin(rot);
+      const toW = (lx: number, ly: number): Point2D => ({
+        x: entity.position.x + lx * cosR - ly * sinR,
+        y: entity.position.y + lx * sinR + ly * cosR,
+      });
+      return bboxFromPoints([
+        toW(0, minY),
+        toW(maxW, minY),
+        toW(maxW, maxY),
+        toW(0, maxY),
+      ]);
+    }
+    case 'arctext': {
+      const glyphs = arctextGlyphs(entity);
+      if (glyphs.length > 0) {
+        const pts: Point2D[] = [];
+        const hw = Math.max(entity.height * 0.34, 1e-4);
+        const hDown = -entity.height * 0.12;
+        const hUp = entity.height * 0.95;
+        for (const g of glyphs) {
+          const ux = Math.cos(g.rotation);
+          const uy = Math.sin(g.rotation);
+          const vx = -uy;
+          const vy = ux;
+          pts.push(
+            { x: g.pos.x - hw * ux + hDown * vx, y: g.pos.y - hw * uy + hDown * vy },
+            { x: g.pos.x + hw * ux + hDown * vx, y: g.pos.y + hw * uy + hDown * vy },
+            { x: g.pos.x + hw * ux + hUp * vx, y: g.pos.y + hw * uy + hUp * vy },
+            { x: g.pos.x - hw * ux + hUp * vx, y: g.pos.y - hw * uy + hUp * vy },
+          );
+        }
+        return bboxFromPoints(pts);
+      }
+      const concave = entity.side === 'concave';
+      const offset = entity.offsetFromArc ?? 0;
+      const effR = Math.max(1e-3, concave ? entity.radius - offset : entity.radius + offset);
+      return bboxFromArc({
+        center: entity.center,
+        radius: effR + entity.height,
+        startAngle: entity.startAngle,
+        endAngle: entity.endAngle,
+        clockwise: false,
+      });
+    }
+    case 'xref': {
+      if (!entity.loaded) {
+        const framePts = xrefFrameCorners(entity, doc, depth + 1);
+        return framePts.length >= 3 ? bboxFromPoints(framePts) : bboxFromPoints([entity.position]);
+      }
+      if (entity.clipPolygon && entity.clipPolygon.length >= 3) {
+        return bboxFromPoints(entity.clipPolygon);
+      }
+      if (entity.entities.length === 0) return bboxFromPoints([entity.position]);
+      const m = matBlockTransform(entity.position, entity.rotation, entity.scaleX, entity.scaleY, { x: 0, y: 0 });
+      let bb = emptyBBox();
+      for (const child of entity.entities) {
+        if (!isEntityVisible(child, doc)) continue;
+        const eb = entityBBox(transformEntityByMatrix(child, m), doc, depth + 1);
+        if (isBBoxValid(eb)) bb = bboxUnion(bb, eb);
+      }
+      return isBBoxValid(bb) ? bb : emptyBBox();
+    }
+    case 'dimension': {
+      const ds = resolveDimStyle(entity, doc);
+      const sc = entity.dimScale ?? ds.scale ?? 1;
+      const th = Math.max(0.1, ds.textHeight * sc);
+      const g = computeDimensionGeometry(entity, doc);
+      const tpos = computeDimensionTextPos(g, th);
+      const tw = Math.max(th, g.label.length * th * 0.62);
+      const textCorners = orientedBoxCorners(tpos, g.textAngle, -tw * 0.5, tw * 0.5, -th * 0.12, th * 0.95);
+      const pts: Point2D[] = [
+        entity.p1,
+        entity.p2,
+        entity.textPos,
+        g.dimLineStart,
+        g.dimLineEnd,
+        g.textPoint,
+        ...textCorners,
+      ];
+      if (entity.p3) pts.push(entity.p3);
+      if (g.jogPath) pts.push(...g.jogPath);
+      if (g.ext1Start) pts.push(g.ext1Start);
+      if (g.ext1End) pts.push(g.ext1End);
+      if (g.ext2Start) pts.push(g.ext2Start);
+      if (g.ext2End) pts.push(g.ext2End);
+      if (g.arc) {
+        const ab = bboxFromArc({ ...g.arc, clockwise: false });
+        if (isBBoxValid(ab)) {
+          pts.push({ x: ab.minX, y: ab.minY }, { x: ab.maxX, y: ab.maxY });
+        }
+      }
+      for (const tk of computeDimensionTicks(entity, g, doc)) {
+        if (tk.kind === 'arrow') pts.push(...tk.triangle);
+        else if (tk.kind === 'archtick') pts.push(tk.p1, tk.p2);
+        else pts.push(...tk.loop);
+      }
+      return bboxFromPoints(pts);
+    }
+    case 'leader': {
+      const pts = [...entity.points, ...(entity.extraLeaders?.flat() ?? [])];
+      const arrSize = entity.arrowSize ?? doc.dimStyle.arrowSize;
+      if (arrSize > 1e-6) {
+        for (const branch of [entity.points, ...(entity.extraLeaders ?? [])]) {
+          if (branch.length >= 2 && dist(branch[0], branch[1]) > 1e-6) {
+            pts.push(...makeArrowTriangle(branch[0], angleBetweenPoints(branch[0], branch[1]), arrSize));
+          }
+        }
+      }
+      if (entity.text && entity.points.length > 0) {
+        const last = entity.points[entity.points.length - 1];
+        const th = Math.max(0.1, entity.textHeight || 2.5);
+        const w = Math.max(th, entity.text.length * th * 0.65);
+        pts.push(
+          { x: last.x + w, y: last.y + th * 1.1 },
+          { x: last.x, y: last.y - th * 0.5 },
+        );
+      }
+      return bboxFromPoints(pts);
+    }
+    case 'donut':
+      return bboxFromCircle({ center: entity.center, radius: entity.outerRadius });
+    case 'wipeout':
+      return entity.points.length > 0 ? bboxFromPoints(entity.points) : emptyBBox();
+    case 'table': {
+      const totalW = entity.colWidths.reduce((a, b) => a + b, 0);
+      const totalH = entity.rowHeights.reduce((a, b) => a + b, 0) + (entity.title ? entity.textHeight * 2.2 : 0);
+      return bboxFromPoints([
+        entity.position,
+        { x: entity.position.x + totalW, y: entity.position.y - totalH },
+      ]);
+    }
+    case 'mline': {
+      const { left, right } = computeMLineOutlines(entity.points, entity.width, entity.justification, entity.closed);
+      return bboxFromPoints([...entity.points, ...left, ...right]);
+    }
+    case 'image': {
+      const corners = [
+        entity.position,
+        { x: entity.position.x + entity.width, y: entity.position.y },
+        { x: entity.position.x + entity.width, y: entity.position.y + entity.height },
+        { x: entity.position.x, y: entity.position.y + entity.height },
+      ].map((p) => rotatePoint(p, entity.position, entity.rotation));
+      return bboxFromPoints(corners);
+    }
+    case 'insert': {
+      if (!skipSceneIndex && depth === 0 && isLargeDocumentForIndex(doc)) {
+        const compiled = getDocumentSceneIndex(doc).compiledInserts.get(entity.id);
+        if (compiled) return compiled.bbox;
+      }
+      let children = resolveInsertEntities(entity, doc);
+      if (entity.clipPolygon && entity.clipPolygon.length >= 3) {
+        children = clipEntitiesToPolygon(children, entity.clipPolygon, doc);
+      }
+      if (children.length === 0) return bboxFromPoints([entity.position]);
+      let bb = emptyBBox();
+      for (const c of children) {
+        if (!isEntityVisible(c, doc)) continue;
+        bb = bboxUnion(bb, entityBBox(c, doc, depth + 1, true));
+      }
+      return bb;
+    }
+  }
+}
+
+export function documentBBox(doc: CadDocument): BBox {
+  if (isLargeDocumentForIndex(doc)) {
+    return getDocumentSceneIndex(doc).docBBox;
+  }
+  let bb = emptyBBox();
+  for (const e of doc.entities) {
+    if (!isEntityVisible(e, doc)) continue;
+    if (e.type === 'xline' || e.type === 'ray') continue;
+    const eb = entityBBox(e, doc, 0, true);
+    if (isBBoxValid(eb)) bb = bboxUnion(bb, eb);
+  }
+  return bb;
+}
+
+// ---------- HIT TESTING & SELECTION ----------
+
+function closestDistToEllipse(p: Point2D, entity: EllipseEntity): number {
+  const rx = Math.abs(entity.rx);
+  const ry = Math.abs(entity.ry);
+  if (rx < EPS && ry < EPS) return dist(p, entity.center);
+  const cosR = Math.cos(entity.rotation);
+  const sinR = Math.sin(entity.rotation);
+  const dx = p.x - entity.center.x;
+  const dy = p.y - entity.center.y;
+  const lx = dx * cosR + dy * sinR;
+  const ly = -dx * sinR + dy * cosR;
+
+  const isPartial = entity.startAngle !== undefined && entity.endAngle !== undefined;
+  let tStart = 0;
+  let sweep = TWO_PI;
+  if (isPartial) {
+    tStart = entity.startAngle!;
+    sweep = normalizeAngle(entity.endAngle! - tStart);
+    if (sweep <= 1e-9) sweep = TWO_PI;
+  }
+  const tEnd = tStart + sweep;
+
+  const sqDistAt = (t: number): number => {
+    const ex = rx * Math.cos(t) - lx;
+    const ey = ry * Math.sin(t) - ly;
+    return ex * ex + ey * ey;
+  };
+
+  const N = 64;
+  const dt = sweep / N;
+  let bestT = tStart;
+  let bestSq = sqDistAt(tStart);
+  for (let i = 1; i <= N; i++) {
+    const t = tStart + i * dt;
+    const sq = sqDistAt(t);
+    if (sq < bestSq) {
+      bestSq = sq;
+      bestT = t;
+    }
+  }
+
+  // Golden-section refinement on [lo, hi] around best sample -> sub-1e-10 analytical distance at any zoom!
+  let lo = isPartial ? Math.max(tStart, bestT - dt) : bestT - dt;
+  let hi = isPartial ? Math.min(tEnd, bestT + dt) : bestT + dt;
+  const invPhi = (Math.sqrt(5) - 1) * 0.5;
+  let x1 = hi - invPhi * (hi - lo);
+  let x2 = lo + invPhi * (hi - lo);
+  let f1 = sqDistAt(x1);
+  let f2 = sqDistAt(x2);
+  for (let iter = 0; iter < 40; iter++) {
+    if (f1 < f2) {
+      hi = x2;
+      x2 = x1;
+      f2 = f1;
+      x1 = hi - invPhi * (hi - lo);
+      f1 = sqDistAt(x1);
+    } else {
+      lo = x1;
+      x1 = x2;
+      f1 = f2;
+      x2 = lo + invPhi * (hi - lo);
+      f2 = sqDistAt(x2);
+    }
+  }
+  const finalSq = Math.min(bestSq, f1, f2, sqDistAt((lo + hi) * 0.5));
+  return Math.sqrt(Math.max(0, finalSq));
+}
+
+export function entityDistanceToPoint(entity: CadEntity, p: Point2D, doc: CadDocument, depth = 0): number {
+  if (depth > MAX_BLOCK_RECURSION_DEPTH) return Infinity;
+  switch (entity.type) {
+    case 'line':
+      return distPointToSegment(p, entity.p1, entity.p2);
+    case 'polyline': {
+      const pieces = getCachedPolylinePieces(entity);
+      if (pieces.length === 0) {
+        return entity.vertices[0] ? dist(p, entity.vertices[0]) : Infinity;
+      }
+      let best = Infinity;
+      for (const pc of pieces) {
+        const d = pc.kind === 'line'
+          ? distPointToSegment(p, pc.p1, pc.p2)
+          : closestPointOnArc(p, pc.arc).dist;
+        if (d < best) best = d;
+      }
+      return best;
+    }
+    case 'circle':
+      return closestPointOnCircle(p, entity).dist;
+    case 'arc':
+      return closestPointOnArc(p, entity).dist;
+    case 'ellipse':
+      return closestDistToEllipse(p, entity);
+    case 'spline': {
+      const pts = getCachedSplinePoints(entity, 12);
+      let best = Infinity;
+      for (let i = 0; i < pts.length - 1; i++) {
+        const d = distPointToSegment(p, pts[i], pts[i + 1]);
+        if (d < best) best = d;
+      }
+      return best;
+    }
+    case 'xline': {
+      const p2 = { x: entity.origin.x + entity.dir.x, y: entity.origin.y + entity.dir.y };
+      const proj = projectPointOnLine(p, entity.origin, p2);
+      return dist(p, proj.point);
+    }
+    case 'ray': {
+      const p2 = { x: entity.origin.x + entity.dir.x, y: entity.origin.y + entity.dir.y };
+      const proj = projectPointOnLine(p, entity.origin, p2);
+      if (proj.t < 0) return dist(p, entity.origin);
+      return dist(p, proj.point);
+    }
+    case 'point':
+      return dist(p, entity.position);
+    case 'text':
+    case 'mtext': {
+      const bb = entityBBox(entity, doc);
+      if (bboxContainsPoint(bb, p)) return 0;
+      const cx = Math.max(bb.minX, Math.min(p.x, bb.maxX));
+      const cy = Math.max(bb.minY, Math.min(p.y, bb.maxY));
+      return Math.hypot(p.x - cx, p.y - cy);
+    }
+    case 'hatch': {
+      // Hit if inside outer loop (odd parity across loops) or close to any boundary edge
+      let insideCount = 0;
+      let bestEdge = Infinity;
+      for (const loop of entity.loops) {
+        if (pointInPolygon(p, loop)) insideCount++;
+        for (let i = 0; i < loop.length; i++) {
+          const d = distPointToSegment(p, loop[i], loop[(i + 1) % loop.length]);
+          if (d < bestEdge) bestEdge = d;
+        }
+      }
+      if (insideCount % 2 === 1) return Math.min(bestEdge, 0.5);
+      return bestEdge;
+    }
+    case 'dimension': {
+      const g = computeDimensionGeometry(entity, doc);
+      let best = distPointToSegment(p, g.dimLineStart, g.dimLineEnd);
+      if (g.ext1Start && g.ext1End) {
+        best = Math.min(best, distPointToSegment(p, g.ext1Start, g.ext1End));
+      }
+      if (g.ext2Start && g.ext2End) {
+        best = Math.min(best, distPointToSegment(p, g.ext2Start, g.ext2End));
+      }
+      if (g.arc) {
+        best = Math.min(best, closestPointOnArc(p, g.arc).dist);
+      }
+      best = Math.min(best, dist(p, g.textPoint));
+      return best;
+    }
+    case 'leader': {
+      let best = Infinity;
+      for (const branch of [entity.points, ...(entity.extraLeaders ?? [])]) {
+        for (let i = 0; i < branch.length - 1; i++) {
+          best = Math.min(best, distPointToSegment(p, branch[i], branch[i + 1]));
+        }
+      }
+      return best;
+    }
+    case 'donut': {
+      const d = dist(p, entity.center);
+      if (d >= entity.innerRadius && d <= entity.outerRadius) return 0;
+      return Math.min(Math.abs(d - entity.innerRadius), Math.abs(d - entity.outerRadius));
+    }
+    case 'wipeout': {
+      if (entity.points.length >= 3 && pointInPolygon(p, entity.points)) return 0.5;
+      let best = Infinity;
+      for (let i = 0; i < entity.points.length; i++) {
+        best = Math.min(best, distPointToSegment(p, entity.points[i], entity.points[(i + 1) % entity.points.length]));
+      }
+      return best;
+    }
+    case 'table':
+    case 'image': {
+      const bb = entityBBox(entity, doc);
+      if (bboxContainsPoint(bb, p)) return 0.5;
+      const cx = Math.max(bb.minX, Math.min(p.x, bb.maxX));
+      const cy = Math.max(bb.minY, Math.min(p.y, bb.maxY));
+      return Math.hypot(p.x - cx, p.y - cy);
+    }
+    case 'mline': {
+      const { left, right } = computeMLineOutlines(entity.points, entity.width, entity.justification, entity.closed);
+      let best = Infinity;
+      for (const arr of [left, right]) {
+        const count = entity.closed ? arr.length : arr.length - 1;
+        for (let i = 0; i < count; i++) {
+          best = Math.min(best, distPointToSegment(p, arr[i], arr[(i + 1) % arr.length]));
+        }
+      }
+      if (!entity.closed && entity.caps && left.length >= 2 && right.length >= 2) {
+        best = Math.min(best, distPointToSegment(p, left[0], right[0]));
+        best = Math.min(best, distPointToSegment(p, left[left.length - 1], right[right.length - 1]));
+      }
+      return best;
+    }
+    case 'insert': {
+      let children = resolveInsertEntities(entity, doc);
+      if (entity.clipPolygon && entity.clipPolygon.length >= 3) {
+        children = clipEntitiesToPolygon(children, entity.clipPolygon, doc);
+      }
+      if (children.length === 0) {
+        if (entity.clipPolygon && entity.clipPolygon.length >= 3 && !pointInPolygon(p, entity.clipPolygon)) {
+          return Infinity;
+        }
+        return dist(p, entity.position);
+      }
+      let best = Infinity;
+      for (const c of children) {
+        if (!isEntityVisible(c, doc)) continue;
+        best = Math.min(best, entityDistanceToPoint(c, p, doc, depth + 1));
+      }
+      return best;
+    }
+    case 'gradient':
+    case 'region': {
+      let best = Infinity;
+      for (const loop of entity.loops) {
+        if (loop.length >= 3 && pointInPolygon(p, loop)) return 0;
+        for (let i = 0; i < loop.length; i++) {
+          best = Math.min(best, distPointToSegment(p, loop[i], loop[(i + 1) % loop.length]));
+        }
+      }
+      return best;
+    }
+    case 'tolerance': {
+      const bb = entityBBox(entity, doc);
+      if (p.x >= bb.minX && p.x <= bb.maxX && p.y >= bb.minY && p.y <= bb.maxY) return 0;
+      return dist(p, entity.position);
+    }
+    case 'arctext': {
+      return closestPointOnArc(p, {
+        center: entity.center,
+        radius: entity.radius,
+        startAngle: entity.startAngle,
+        endAngle: entity.endAngle,
+        clockwise: false,
+      }).dist;
+    }
+    case 'xref': {
+      if (entity.loaded && entity.entities.length > 0) {
+        const m = matBlockTransform(entity.position, entity.rotation, entity.scaleX, entity.scaleY, { x: 0, y: 0 });
+        let children = entity.entities.map((ch) => transformEntityByMatrix(ch, m));
+        if (entity.clipPolygon && entity.clipPolygon.length >= 3) {
+          children = clipEntitiesToPolygon(children, entity.clipPolygon, doc);
+        }
+        let best = Infinity;
+        for (const c of children) {
+          if (!isEntityVisible(c, doc)) continue;
+          best = Math.min(best, entityDistanceToPoint(c, p, doc, depth + 1));
+        }
+        if (Number.isFinite(best)) return best;
+        if (entity.clipPolygon && entity.clipPolygon.length >= 3 && !pointInPolygon(p, entity.clipPolygon)) {
+          return Infinity;
+        }
+      }
+      const bb = entityBBox(entity, doc);
+      if (isBBoxValid(bb)) {
+        const edges: [Point2D, Point2D][] = [
+          [{ x: bb.minX, y: bb.minY }, { x: bb.maxX, y: bb.minY }],
+          [{ x: bb.maxX, y: bb.minY }, { x: bb.maxX, y: bb.maxY }],
+          [{ x: bb.maxX, y: bb.maxY }, { x: bb.minX, y: bb.maxY }],
+          [{ x: bb.minX, y: bb.maxY }, { x: bb.minX, y: bb.minY }],
+        ];
+        return Math.min(dist(p, entity.position), ...edges.map(([a, b]) => distPointToSegment(p, a, b)));
+      }
+      return dist(p, entity.position);
+    }
+  }
+}
+
+/**
+ * Origin-invariant geometric crossing tolerance: combines local feature scale (1e-12 * localSize)
+ * with IEEE-754 coordinate representation ULP jitter (16 * Number.EPSILON * absCoord) so large
+ * georeferenced coordinates (e.g. X=1e9, Y=6.2e9) never bloat tolerances into macroscopic hits.
+ */
+function crossingTol(localSize: number, absCoord: number): number {
+  return Math.max(1e-12 * Math.max(1, localSize), 16 * Number.EPSILON * Math.max(1, absCoord));
+}
+
+/**
+ * AutoCAD Box Selection test:
+ * - Window (left-to-right, blue): entity must be COMPLETELY enclosed inside box.
+ * - Crossing (right-to-left, green): entity is enclosed OR crosses the box.
+ */
+function isAngleOnArcSweep(
+  angle: number,
+  startAngle: number,
+  endAngle: number,
+  clockwise?: boolean,
+  tol = 1e-9,
+): boolean {
+  const a = normalizeAngle(angle);
+  const s = normalizeAngle(startAngle);
+  const e = normalizeAngle(endAngle);
+  const from = clockwise ? e : s;
+  const to = clockwise ? s : e;
+  const sweep = arcSweepCCW(from, to);
+  if (sweep < 1e-9 || sweep >= TWO_PI - 1e-9) return true;
+  const da = normalizeAngle(a - from);
+  return da <= sweep + tol || da >= TWO_PI - tol;
+}
+
+function arcIntersectsRect(
+  center: Point2D,
+  radius: number,
+  startAngle: number,
+  endAngle: number,
+  clockwise: boolean | undefined,
+  minX: number,
+  minY: number,
+  maxX: number,
+  maxY: number,
+): boolean {
+  const absCoord = Math.max(
+    1,
+    Math.abs(center.x),
+    Math.abs(center.y),
+    Math.abs(minX),
+    Math.abs(minY),
+    Math.abs(maxX),
+    Math.abs(maxY),
+  );
+  const eps = crossingTol(radius, absCoord);
+  const angTol = Math.max(1e-9, eps / Math.max(radius, 1e-12));
+  const ptInRect = (px: number, py: number) =>
+    px >= minX - eps && px <= maxX + eps && py >= minY - eps && py <= maxY + eps;
+
+  // 1. Arc endpoints inside rect (runs before degenerate checks so start & end endpoints always hit!)
+  const pStart = polarPoint(center, radius, startAngle);
+  const pEnd = polarPoint(center, radius, endAngle);
+  if (ptInRect(pStart.x, pStart.y) || ptInRect(pEnd.x, pEnd.y)) return true;
+
+  // 2. Point-in-rim test at box center (handles 0D zero-area crossing picks cleanly)
+  const midX = (minX + maxX) * 0.5;
+  const midY = (minY + maxY) * 0.5;
+  if (
+    Math.abs(Math.hypot(midX - center.x, midY - center.y) - radius) <= eps &&
+    isAngleOnArcSweep(Math.atan2(midY - center.y, midX - center.x), startAngle, endAngle, clockwise, angTol)
+  ) {
+    return true;
+  }
+  if (maxX === minX && maxY === minY) return false;
+
+  // 3. Cardinal extremes on the arc inside rect
+  for (const ang of [0, Math.PI * 0.5, Math.PI, Math.PI * 1.5]) {
+    if (isAngleOnArcSweep(ang, startAngle, endAngle, clockwise, angTol)) {
+      const cp = polarPoint(center, radius, ang);
+      if (ptInRect(cp.x, cp.y)) return true;
+    }
+  }
+
+  // 4. Exact analytical intersections of the 4 rectangle edges with the true circle
+  for (const ex of [minX, maxX]) {
+    const dx = ex - center.x;
+    const adx = Math.abs(dx);
+    if (adx <= radius + eps) {
+      const dy = adx >= radius ? 0 : Math.sqrt(Math.max(0, (radius - adx) * (radius + adx)));
+      const ys = dy > 1e-12 ? [center.y + dy, center.y - dy] : [center.y];
+      for (const py of ys) {
+        if (py >= minY - eps && py <= maxY + eps) {
+          if (isAngleOnArcSweep(Math.atan2(py - center.y, ex - center.x), startAngle, endAngle, clockwise, angTol)) {
+            return true;
+          }
+        }
+      }
+    }
+  }
+  for (const ey of [minY, maxY]) {
+    const dy = ey - center.y;
+    const ady = Math.abs(dy);
+    if (ady <= radius + eps) {
+      const dx = ady >= radius ? 0 : Math.sqrt(Math.max(0, (radius - ady) * (radius + ady)));
+      const xs = dx > 1e-12 ? [center.x + dx, center.x - dx] : [center.x];
+      for (const px of xs) {
+        if (px >= minX - eps && px <= maxX + eps) {
+          if (isAngleOnArcSweep(Math.atan2(ey - center.y, px - center.x), startAngle, endAngle, clockwise, angTol)) {
+            return true;
+          }
+        }
+      }
+    }
+  }
+  return false;
+}
+
+function ellipseIntersectsRect(
+  entity: Extract<CadEntity, { type: 'ellipse' }>,
+  minX: number,
+  minY: number,
+  maxX: number,
+  maxY: number,
+): boolean {
+  if (entity.rx <= 1e-12 || entity.ry <= 1e-12) return false;
+  const rMax = Math.max(entity.rx, entity.ry);
+  const rMin = Math.min(entity.rx, entity.ry);
+  const absCoord = Math.max(
+    1,
+    Math.abs(entity.center.x),
+    Math.abs(entity.center.y),
+    Math.abs(minX),
+    Math.abs(minY),
+    Math.abs(maxX),
+    Math.abs(maxY),
+  );
+  const eps = crossingTol(rMax, absCoord);
+  const ptInRect = (px: number, py: number) =>
+    px >= minX - eps && px <= maxX + eps && py >= minY - eps && py <= maxY + eps;
+  const isPartial = entity.startAngle !== undefined && entity.endAngle !== undefined;
+  // Exact local angular tolerance at parameter t: d(arcLen)/dt = hypot(rx*sin(t), ry*cos(t))
+  // avoids inflating angle tolerance by rx/ry on high-aspect partial ellipses!
+  const onParam = (t: number) => {
+    if (!isPartial) return true;
+    const speed = Math.hypot(entity.rx * Math.sin(t), entity.ry * Math.cos(t));
+    const localAngTol = Math.max(1e-9, eps / Math.max(speed, 1e-12));
+    return isAngleOnArcSweep(t, entity.startAngle!, entity.endAngle!, false, localAngTol);
+  };
+
+  const cosR = Math.cos(-entity.rotation);
+  const sinR = Math.sin(-entity.rotation);
+  const toUnit = (p: Point2D): Point2D => {
+    const dx = p.x - entity.center.x;
+    const dy = p.y - entity.center.y;
+    return {
+      x: (dx * cosR - dy * sinR) / entity.rx,
+      y: (dx * sinR + dy * cosR) / entity.ry,
+    };
+  };
+  const isUnitPointOnRim = (u: Point2D): boolean => {
+    const gradNorm = 2 * Math.hypot(u.x / entity.rx, u.y / entity.ry);
+    if (gradNorm <= 1e-18) return false;
+    const fVal = u.x * u.x + u.y * u.y - 1;
+    return Math.abs(fVal) / gradNorm <= eps && onParam(Math.atan2(u.y, u.x));
+  };
+
+  // 1. Endpoints (for partial ellipse) + cardinal & rotated X/Y extrema inside rect
+  const cosRot = Math.cos(entity.rotation);
+  const sinRot = Math.sin(entity.rotation);
+  const tx = Math.atan2(-entity.ry * sinRot, entity.rx * cosRot);
+  const ty = Math.atan2(entity.ry * cosRot, entity.rx * sinRot);
+  const testAngles = isPartial
+    ? [entity.startAngle!, entity.endAngle!, 0, Math.PI * 0.5, Math.PI, Math.PI * 1.5, tx, tx + Math.PI, ty, ty + Math.PI]
+    : [0, Math.PI * 0.5, Math.PI, Math.PI * 1.5, tx, tx + Math.PI, ty, ty + Math.PI];
+  for (const t of testAngles) {
+    if (!onParam(t)) continue;
+    const p = pointOnEllipse(entity, t);
+    if (ptInRect(p.x, p.y)) return true;
+  }
+
+  // 2. Center-of-box Euclidean rim distance check (handles 0D zero-area picks cleanly)
+  if (isUnitPointOnRim(toUnit({ x: (minX + maxX) * 0.5, y: (minY + maxY) * 0.5 }))) {
+    return true;
+  }
+  if (maxX === minX && maxY === minY) return false;
+
+  // 3. Exact normalized-direction line-circle intersection on all 4 rect edges (scale-free: never underflows on tiny boxes vs huge ellipses!)
+  const corners: Point2D[] = [
+    { x: minX, y: minY },
+    { x: maxX, y: minY },
+    { x: maxX, y: maxY },
+    { x: minX, y: maxY },
+  ];
+  for (let i = 0; i < 4; i++) {
+    const q0 = toUnit(corners[i]);
+    const q1 = toUnit(corners[(i + 1) % 4]);
+    const dqX = q1.x - q0.x;
+    const dqY = q1.y - q0.y;
+    const segLenU = Math.hypot(dqX, dqY);
+    if (segLenU === 0) continue;
+    const ux = dqX / segLenU;
+    const uy = dqY / segLenU;
+    // Unit-speed line q(s) = q0 + s * u, s in [0, segLenU]; quadratic s^2 + 2*halfB*s + C = 0
+    const halfB = q0.x * ux + q0.y * uy;
+    const C = q0.x * q0.x + q0.y * q0.y - 1;
+    const f1 = q1.x * q1.x + q1.y * q1.y - 1;
+    const disc = halfB * halfB - C;
+    if (disc >= 0) {
+      const sq = Math.sqrt(disc);
+      for (const s of sq > 0 ? [-halfB - sq, -halfB + sq] : [-halfB]) {
+        if (s >= 0 && s <= segLenU) {
+          if (onParam(Math.atan2(q0.y + s * uy, q0.x + s * ux))) return true;
+        } else {
+          // Verify true world-space Euclidean rim distance at clamped edge endpoint (avoids minor-axis tolerance inflation!)
+          const sc = s < 0 ? 0 : segLenU;
+          if (isUnitPointOnRim({ x: q0.x + sc * ux, y: q0.y + sc * uy })) return true;
+        }
+      }
+    } else if ((C <= 0 && f1 >= 0) || (C >= 0 && f1 <= 0)) {
+      const denom = C - f1;
+      const frac = Math.abs(denom) > 0 ? Math.max(0, Math.min(1, C / denom)) : 0.5;
+      const sc = frac * segLenU;
+      if (onParam(Math.atan2(q0.y + sc * uy, q0.x + sc * ux))) return true;
+    } else {
+      // Closest point on edge to ellipse rim within exact Euclidean world tolerance eps
+      const sc = Math.max(0, Math.min(segLenU, -halfB));
+      if (isUnitPointOnRim({ x: q0.x + sc * ux, y: q0.y + sc * uy })) return true;
+    }
+  }
+  return false;
+}
+
+/** Exact local Liang-Barsky crossing test for infinite XLINE (`tMin = -Infinity`) or half-line RAY (`tMin = 0`). */
+function infiniteOrRayIntersectsRect(
+  origin: Point2D,
+  dir: Point2D,
+  isRay: boolean,
+  minX: number,
+  minY: number,
+  maxX: number,
+  maxY: number,
+): boolean {
+  const dLen = Math.hypot(dir.x, dir.y);
+  if (dLen <= 1e-18) {
+    const eps = crossingTol(1, Math.max(1, Math.abs(origin.x), Math.abs(origin.y), Math.abs(minX), Math.abs(maxX), Math.abs(minY), Math.abs(maxY)));
+    return origin.x >= minX - eps && origin.x <= maxX + eps && origin.y >= minY - eps && origin.y <= maxY + eps;
+  }
+  const dx = dir.x / dLen;
+  const dy = dir.y / dLen;
+  const absX = Math.max(1, Math.abs(origin.x), Math.abs(minX), Math.abs(maxX));
+  const absY = Math.max(1, Math.abs(origin.y), Math.abs(minY), Math.abs(maxY));
+  const localSpan = Math.max(1, maxX - minX, maxY - minY);
+  const epsX = Math.max(1e-12 * localSpan, 16 * Number.EPSILON * absX);
+  const epsY = Math.max(1e-12 * localSpan, 16 * Number.EPSILON * absY);
+  const ex0 = minX - origin.x - epsX;
+  const ex1 = maxX - origin.x + epsX;
+  const ey0 = minY - origin.y - epsY;
+  const ey1 = maxY - origin.y + epsY;
+
+  let t0 = isRay ? 0 : -Infinity;
+  let t1 = Infinity;
+  if (dx === 0) {
+    if (0 < ex0 || 0 > ex1) return false;
+  } else {
+    let tx0 = ex0 / dx;
+    let tx1 = ex1 / dx;
+    if (tx0 > tx1) {
+      const tmp = tx0;
+      tx0 = tx1;
+      tx1 = tmp;
+    }
+    if (tx0 > t0) t0 = tx0;
+    if (tx1 < t1) t1 = tx1;
+    if (t0 > t1) return false;
+  }
+  if (dy === 0) {
+    if (0 < ey0 || 0 > ey1) return false;
+  } else {
+    let ty0 = ey0 / dy;
+    let ty1 = ey1 / dy;
+    if (ty0 > ty1) {
+      const tmp = ty0;
+      ty0 = ty1;
+      ty1 = tmp;
+    }
+    if (ty0 > t0) t0 = ty0;
+    if (ty1 < t1) t1 = ty1;
+    if (t0 > t1) return false;
+  }
+  return t0 <= t1;
+}
+
+/** Test whether an even-odd polygon loop collection (HATCH/GRADIENT/REGION/WIPEOUT) crosses or covers any part of `box`. */
+function loopsIntersectRect(loops: readonly Point2D[][], box: BBox): boolean {
+  const validLoops = loops.filter((l) => l.length >= 2);
+  if (validLoops.length === 0) return false;
+  // 1. Any boundary edge crosses or enters the box
+  for (const loop of validLoops) {
+    for (let i = 0; i < loop.length; i++) {
+      if (segmentIntersectsRect(loop[i], loop[(i + 1) % loop.length], box.minX, box.minY, box.maxX, box.maxY)) {
+        return true;
+      }
+    }
+  }
+  // 2. Any box sample point (center or 4 corners) lies inside the filled even-odd region (excluding island holes!)
+  const closedLoops = validLoops.filter((l) => l.length >= 3);
+  if (closedLoops.length === 0) return false;
+  const samples: Point2D[] = [
+    { x: (box.minX + box.maxX) * 0.5, y: (box.minY + box.maxY) * 0.5 },
+    { x: box.minX, y: box.minY },
+    { x: box.maxX, y: box.minY },
+    { x: box.maxX, y: box.maxY },
+    { x: box.minX, y: box.maxY },
+  ];
+  for (const pt of samples) {
+    let insideCount = 0;
+    for (const loop of closedLoops) {
+      if (pointInPolygon(pt, loop)) insideCount++;
+    }
+    if ((insideCount & 1) === 1) return true;
+  }
+  return false;
+}
+
+function orientedBoxCorners(
+  origin: Point2D,
+  angle: number,
+  x0: number,
+  x1: number,
+  y0: number,
+  y1: number,
+): Point2D[] {
+  const c = Math.cos(angle);
+  const s = Math.sin(angle);
+  const toW = (lx: number, ly: number): Point2D => ({
+    x: origin.x + lx * c - ly * s,
+    y: origin.y + lx * s + ly * c,
+  });
+  return [toW(x0, y0), toW(x1, y0), toW(x1, y1), toW(x0, y1)];
+}
+
+/**
+ * Detect whether an entity (or nested unclipped visible INSERT / loaded XREF) contains any
+ * VISIBLE, UNCLIPPED unbounded XLINE/RAY child.
+ * Skips hidden/off/frozen children and stops at any nested `clipPolygon` (since clipping bounds the line!).
+ */
+function entityHasUnboundedDescendant(
+  entity: CadEntity,
+  doc: CadDocument,
+  visitedBlocks = new Set<string>(),
+  parentInsertLayer?: string,
+): boolean {
+  const effectiveEntity =
+    parentInsertLayer && entity.layer === '0' ? { ...entity, layer: parentInsertLayer } : entity;
+  if (!isEntityVisible(effectiveEntity, doc)) return false;
+  if (entity.type === 'xline' || entity.type === 'ray') return true;
+  if (entity.type === 'insert') {
+    if (entity.clipPolygon && entity.clipPolygon.length >= 3) return false;
+    const key = entity.blockName.toLowerCase();
+    if (visitedBlocks.has(key)) return false;
+    const blk =
+      doc.blocks[entity.blockName] ??
+      Object.values(doc.blocks).find((b) => b.name.toLowerCase() === key);
+    if (!blk) return false;
+    const nextVisited = new Set(visitedBlocks);
+    nextVisited.add(key);
+    // Respect dynamic block visibility state (matching resolveInsertEntities) so inactive states' XLINE/RAYs don't poison Window selection!
+    let sourceEntities = blk.entities;
+    const visState = entity.dynamicValues?.visibilityState;
+    if (visState !== undefined) {
+      const visParam = (blk.dynamicParams ?? []).find((p) => p.kind === 'visibility' && p.states);
+      const stateIndices = visParam?.states?.[visState];
+      if (stateIndices) {
+        const allowed = new Set<number>(stateIndices);
+        sourceEntities = blk.entities.filter((_, idx) => allowed.has(idx));
+      }
+    }
+    for (const ch of sourceEntities) {
+      if (entityHasUnboundedDescendant(ch, doc, nextVisited, effectiveEntity.layer)) return true;
+    }
+    return false;
+  }
+  if (entity.type === 'xref') {
+    if (!entity.loaded) return false;
+    if (entity.clipPolygon && entity.clipPolygon.length >= 3) return false;
+    for (const ch of entity.entities) {
+      if (entityHasUnboundedDescendant(ch, doc, visitedBlocks)) return true;
+    }
+  }
+  return false;
+}
+
+/** World-space placeholder/clip frame corners for an XREF (exact match with `drawXrefFrame`). */
+function xrefFrameCorners(entity: XrefEntity, doc: CadDocument, depth = 0): Point2D[] {
+  if (depth > 8) return [];
+  if (entity.clipPolygon && entity.clipPolygon.length >= 3) {
+    return entity.clipPolygon;
+  }
+  if (entity.entities.length === 0) return [];
+  const m = matBlockTransform(entity.position, entity.rotation, entity.scaleX, entity.scaleY, { x: 0, y: 0 });
+  let lbb = emptyBBox();
+  for (const ch of entity.entities) {
+    const cb = entityBBox(ch, doc, depth + 1);
+    if (isBBoxValid(cb)) lbb = bboxUnion(lbb, cb);
+  }
+  if (!isBBoxValid(lbb)) return [];
+  return [
+    { x: lbb.minX, y: lbb.minY },
+    { x: lbb.maxX, y: lbb.minY },
+    { x: lbb.maxX, y: lbb.maxY },
+    { x: lbb.minX, y: lbb.maxY },
+  ].map((p) => matApply(m, p));
+}
+
+export function entityMatchesBox(
+  entity: CadEntity,
+  box: BBox,
+  crossing: boolean,
+  doc: CadDocument,
+  depth = 0,
+): boolean {
+  if (depth > 8) return false;
+  // Handle unbounded XLINE / RAY BEFORE bbox pre-rejection (their entityBBox only stores their origin point!)
+  if (entity.type === 'xline' || entity.type === 'ray') {
+    if (!crossing) return false;
+    return infiniteOrRayIntersectsRect(
+      entity.origin,
+      entity.dir,
+      entity.type === 'ray',
+      box.minX,
+      box.minY,
+      box.maxX,
+      box.maxY,
+    );
+  }
+  // Unbounded XLINE/RAY inside an unclipped INSERT or loaded XREF can never fit inside a finite Window box,
+  // and must bypass finite bbox pre-rejection for Crossing selection!
+  const hasUnclippedUnbounded =
+    (entity.type === 'insert' || (entity.type === 'xref' && entity.loaded)) &&
+    !(entity.clipPolygon && entity.clipPolygon.length >= 3) &&
+    entityHasUnboundedDescendant(entity, doc);
+  if (hasUnclippedUnbounded && !crossing) return false;
+  const bypassBBoxForUnbounded = crossing && hasUnclippedUnbounded;
+
+  const eb = entityBBox(entity, doc);
+  if (!bypassBBoxForUnbounded) {
+    if (!isBBoxValid(eb)) return false;
+    if (!crossing) {
+      return bboxContainsBBox(box, eb);
+    }
+    const bbLocal = Math.max(eb.maxX - eb.minX, eb.maxY - eb.minY, box.maxX - box.minX, box.maxY - box.minY);
+    const bbCoord = Math.max(
+      1,
+      Math.abs(box.minX),
+      Math.abs(box.minY),
+      Math.abs(box.maxX),
+      Math.abs(box.maxY),
+      Math.abs(eb.minX),
+      Math.abs(eb.minY),
+      Math.abs(eb.maxX),
+      Math.abs(eb.maxY),
+    );
+    const bbEps = crossingTol(bbLocal, bbCoord);
+    if (
+      box.maxX < eb.minX - bbEps ||
+      box.minX > eb.maxX + bbEps ||
+      box.maxY < eb.minY - bbEps ||
+      box.minY > eb.maxY + bbEps
+    ) {
+      return false;
+    }
+    if (bboxContainsBBox(box, eb)) return true;
+  }
+  const bbCoord = Math.max(
+    1,
+    Math.abs(box.minX),
+    Math.abs(box.minY),
+    Math.abs(box.maxX),
+    Math.abs(box.maxY),
+    isBBoxValid(eb) ? Math.abs(eb.minX) : 0,
+    isBBoxValid(eb) ? Math.abs(eb.minY) : 0,
+    isBBoxValid(eb) ? Math.abs(eb.maxX) : 0,
+    isBBoxValid(eb) ? Math.abs(eb.maxY) : 0,
+  );
+
+  // Accurate real-geometry crossing test across all entity types
+  switch (entity.type) {
+    case 'point': {
+      const pEps = crossingTol(1, bbCoord);
+      return (
+        entity.position.x >= box.minX - pEps &&
+        entity.position.x <= box.maxX + pEps &&
+        entity.position.y >= box.minY - pEps &&
+        entity.position.y <= box.maxY + pEps
+      );
+    }
+    case 'line':
+      return segmentIntersectsRect(entity.p1, entity.p2, box.minX, box.minY, box.maxX, box.maxY);
+    case 'polyline': {
+      const pieces = decomposePolyline(entity.vertices, entity.closed);
+      for (const pc of pieces) {
+        if (pc.kind === 'line') {
+          if (segmentIntersectsRect(pc.p1, pc.p2, box.minX, box.minY, box.maxX, box.maxY)) return true;
+        } else {
+          if (
+            arcIntersectsRect(
+              pc.arc.center,
+              pc.arc.radius,
+              pc.arc.startAngle,
+              pc.arc.endAngle,
+              pc.arc.clockwise,
+              box.minX,
+              box.minY,
+              box.maxX,
+              box.maxY,
+            )
+          ) {
+            return true;
+          }
+        }
+      }
+      if (entity.width && entity.width > 1e-6 && pieces.length > 0) {
+        const sampled: Point2D[] = [];
+        for (const pc of pieces) {
+          if (pc.kind === 'line') {
+            if (sampled.length === 0) sampled.push(pc.p1);
+            sampled.push(pc.p2);
+          } else {
+            const pts = sampleArc(pc.arc, 12);
+            for (let si = sampled.length > 0 ? 1 : 0; si < pts.length; si++) sampled.push(pts[si]);
+          }
+        }
+        const ribbon = buildWidePolylineRibbonLoops(sampled, entity.width, entity.closed);
+        if (ribbon.length > 0 && loopsIntersectRect(ribbon, box)) return true;
+      }
+      return false;
+    }
+    case 'text': {
+      const tStyle = entity.styleName
+        ? doc.textStyles?.find((s) => s.name.toLowerCase() === entity.styleName!.toLowerCase())
+        : undefined;
+      const rawWf = entity.widthFactor ?? tStyle?.widthFactor ?? 1;
+      const wf = Number.isFinite(rawWf) && rawWf > 0 ? rawWf : 1;
+      const w = Math.max(1, Array.from(entity.text.normalize('NFC')).length) * entity.height * 0.62 * wf;
+      const h = entity.height * 1.2;
+      const oblDeg = entity.obliqueDeg ?? tStyle?.obliqueDeg ?? 0;
+      const shearX = Math.abs(oblDeg) > 1e-4 ? Math.tan((Math.max(-85, Math.min(85, oblDeg)) * Math.PI) / 180) * h : 0;
+      const offsetX = entity.align === 'center' ? -w * 0.5 : entity.align === 'right' ? -w : 0;
+      const corners = [
+        { x: entity.position.x + offsetX, y: entity.position.y },
+        { x: entity.position.x + offsetX + w, y: entity.position.y },
+        { x: entity.position.x + offsetX + w + shearX, y: entity.position.y + h },
+        { x: entity.position.x + offsetX + shearX, y: entity.position.y + h },
+      ].map((p) => rotatePoint(p, entity.position, entity.rotation));
+      return loopsIntersectRect([corners], box);
+    }
+    case 'mtext': {
+      const lines = entity.text.split('\n');
+      const w = Math.max(entity.width, entity.height * 3);
+      const h = lines.length * entity.height * (entity.lineSpacing || 1.35);
+      const corners = [
+        { x: entity.position.x, y: entity.position.y },
+        { x: entity.position.x + w, y: entity.position.y },
+        { x: entity.position.x + w, y: entity.position.y - h },
+        { x: entity.position.x, y: entity.position.y - h },
+      ].map((p) => rotatePoint(p, entity.position, entity.rotation));
+      return loopsIntersectRect([corners], box);
+    }
+    case 'circle': {
+      const cCoord = Math.max(
+        1,
+        Math.abs(entity.center.x),
+        Math.abs(entity.center.y),
+        Math.abs(box.minX),
+        Math.abs(box.minY),
+        Math.abs(box.maxX),
+        Math.abs(box.maxY),
+      );
+      const cEps = crossingTol(entity.radius, cCoord);
+      const rx0 = box.minX - entity.center.x;
+      const rx1 = box.maxX - entity.center.x;
+      const ry0 = box.minY - entity.center.y;
+      const ry1 = box.maxY - entity.center.y;
+      const qx = Math.max(rx0, Math.min(0, rx1));
+      const qy = Math.max(ry0, Math.min(0, ry1));
+      const minD = Math.hypot(qx, qy);
+      if (minD > entity.radius + cEps) return false;
+      // Make sure box isn't strictly inside circle without touching rim
+      const fx = Math.max(Math.abs(rx0), Math.abs(rx1));
+      const fy = Math.max(Math.abs(ry0), Math.abs(ry1));
+      const maxD = Math.hypot(fx, fy);
+      return maxD >= entity.radius - cEps;
+    }
+    case 'donut': {
+      const cCoord = Math.max(
+        1,
+        Math.abs(entity.center.x),
+        Math.abs(entity.center.y),
+        Math.abs(box.minX),
+        Math.abs(box.minY),
+        Math.abs(box.maxX),
+        Math.abs(box.maxY),
+      );
+      const cEps = crossingTol(entity.outerRadius, cCoord);
+      const rx0 = box.minX - entity.center.x;
+      const rx1 = box.maxX - entity.center.x;
+      const ry0 = box.minY - entity.center.y;
+      const ry1 = box.maxY - entity.center.y;
+      const qx = Math.max(rx0, Math.min(0, rx1));
+      const qy = Math.max(ry0, Math.min(0, ry1));
+      const minD = Math.hypot(qx, qy);
+      if (minD > entity.outerRadius + cEps) return false;
+      const fx = Math.max(Math.abs(rx0), Math.abs(rx1));
+      const fy = Math.max(Math.abs(ry0), Math.abs(ry1));
+      const maxD = Math.hypot(fx, fy);
+      return maxD >= entity.innerRadius - cEps;
+    }
+    case 'arc':
+      return arcIntersectsRect(
+        entity.center,
+        entity.radius,
+        entity.startAngle,
+        entity.endAngle,
+        entity.clockwise,
+        box.minX,
+        box.minY,
+        box.maxX,
+        box.maxY,
+      );
+    case 'arctext': {
+      const glyphs = arctextGlyphs(entity);
+      if (glyphs.length === 0) return false;
+      const hw = Math.max(entity.height * 0.34, 1e-4);
+      const hDown = -entity.height * 0.12;
+      const hUp = entity.height * 0.95;
+      for (const g of glyphs) {
+        const obb = orientedBoxCorners(g.pos, g.rotation, -hw, hw, hDown, hUp);
+        if (loopsIntersectRect([obb], box)) return true;
+      }
+      return false;
+    }
+    case 'spline': {
+      const pts = sampleSplineEntity(entity, 10);
+      for (let i = 0; i < pts.length - 1; i++) {
+        if (segmentIntersectsRect(pts[i], pts[i + 1], box.minX, box.minY, box.maxX, box.maxY)) return true;
+      }
+      return false;
+    }
+    case 'ellipse':
+      return ellipseIntersectsRect(entity, box.minX, box.minY, box.maxX, box.maxY);
+    case 'hatch':
+    case 'gradient':
+    case 'region':
+      return loopsIntersectRect(entity.loops, box);
+    case 'wipeout':
+      return loopsIntersectRect([entity.points], box);
+    case 'mline': {
+      const { left, right } = computeMLineOutlines(entity.points, entity.width, entity.justification, entity.closed);
+      for (const arr of [left, right]) {
+        const count = entity.closed ? arr.length : arr.length - 1;
+        for (let i = 0; i < count; i++) {
+          if (segmentIntersectsRect(arr[i], arr[(i + 1) % arr.length], box.minX, box.minY, box.maxX, box.maxY)) {
+            return true;
+          }
+        }
+      }
+      if (!entity.closed && entity.caps && left.length > 0 && right.length > 0) {
+        if (segmentIntersectsRect(left[0], right[0], box.minX, box.minY, box.maxX, box.maxY)) return true;
+        if (segmentIntersectsRect(left[left.length - 1], right[right.length - 1], box.minX, box.minY, box.maxX, box.maxY)) {
+          return true;
+        }
+      }
+      return false;
+    }
+    case 'leader': {
+      const arrSize = entity.arrowSize ?? doc.dimStyle.arrowSize;
+      for (const branch of [entity.points, ...(entity.extraLeaders ?? [])]) {
+        for (let i = 0; i < branch.length - 1; i++) {
+          if (segmentIntersectsRect(branch[i], branch[i + 1], box.minX, box.minY, box.maxX, box.maxY)) return true;
+        }
+        // Include filled leader arrowhead triangle matching canvasRenderer drawDimTick
+        if (branch.length >= 2 && arrSize > 1e-6 && dist(branch[0], branch[1]) > 1e-6) {
+          const arrowTri = makeArrowTriangle(branch[0], angleBetweenPoints(branch[0], branch[1]), arrSize);
+          if (loopsIntersectRect([arrowTri], box)) return true;
+        }
+      }
+      if (entity.text && entity.points.length > 0) {
+        const tip = entity.points[entity.points.length - 1];
+        const th = Math.max(0.1, entity.textHeight || 2.5);
+        const tw = Math.max(th, entity.text.length * th * 0.65);
+        const tb: BBox = { minX: tip.x, minY: tip.y - th * 0.5, maxX: tip.x + tw, maxY: tip.y + th * 1.1 };
+        if (bboxIntersects(box, tb)) return true;
+      }
+      return false;
+    }
+    case 'dimension': {
+      const g = computeDimensionGeometry(entity, doc);
+      if (g.jogPath && g.jogPath.length >= 2) {
+        for (let i = 0; i < g.jogPath.length - 1; i++) {
+          if (segmentIntersectsRect(g.jogPath[i], g.jogPath[i + 1], box.minX, box.minY, box.maxX, box.maxY)) return true;
+        }
+      } else if (g.arc) {
+        if (
+          arcIntersectsRect(
+            g.arc.center,
+            g.arc.radius,
+            g.arc.startAngle,
+            g.arc.endAngle,
+            false,
+            box.minX,
+            box.minY,
+            box.maxX,
+            box.maxY,
+          )
+        ) {
+          return true;
+        }
+      } else if (segmentIntersectsRect(g.dimLineStart, g.dimLineEnd, box.minX, box.minY, box.maxX, box.maxY)) {
+        return true;
+      }
+      if (g.ext1Start && g.ext1End && segmentIntersectsRect(g.ext1Start, g.ext1End, box.minX, box.minY, box.maxX, box.maxY)) {
+        return true;
+      }
+      if (g.ext2Start && g.ext2End && segmentIntersectsRect(g.ext2Start, g.ext2End, box.minX, box.minY, box.maxX, box.maxY)) {
+        return true;
+      }
+      for (const tk of computeDimensionTicks(entity, g, doc)) {
+        if (tk.kind === 'arrow') {
+          if (loopsIntersectRect([tk.triangle], box)) return true;
+        } else if (tk.kind === 'archtick') {
+          if (segmentIntersectsRect(tk.p1, tk.p2, box.minX, box.minY, box.maxX, box.maxY)) return true;
+        } else {
+          if (loopsIntersectRect([tk.loop], box)) return true;
+        }
+      }
+      const ds = resolveDimStyle(entity, doc);
+      const th = Math.max(0.1, ds.textHeight * (entity.dimScale ?? ds.scale ?? 1));
+      const tw = Math.max(th, g.label.length * th * 0.62);
+      // Match canvasRenderer computeDimensionTextPos + textAngle (textAlign='center', textBaseline='alphabetic')!
+      const tp = computeDimensionTextPos(g, th);
+      const tObb = orientedBoxCorners(tp, g.textAngle, -tw * 0.5, tw * 0.5, -th * 0.12, th * 0.95);
+      return loopsIntersectRect([tObb], box);
+    }
+    case 'insert': {
+      let children = resolveInsertEntities(entity, doc);
+      if (entity.clipPolygon && entity.clipPolygon.length >= 3) {
+        children = clipEntitiesToPolygon(children, entity.clipPolygon, doc);
+      }
+      for (const ch of children) {
+        if (isEntityVisible(ch, doc) && entityMatchesBox(ch, box, true, doc, depth + 1)) return true;
+      }
+      if (children.length === 0) {
+        const pEps = crossingTol(1, bbCoord);
+        return (
+          entity.position.x >= box.minX - pEps &&
+          entity.position.x <= box.maxX + pEps &&
+          entity.position.y >= box.minY - pEps &&
+          entity.position.y <= box.maxY + pEps
+        );
+      }
+      return false;
+    }
+    case 'xref': {
+      if (!entity.loaded) {
+        // Unloaded XREF still renders its placeholder frame outline — allow crossing its frame edges!
+        const framePts = xrefFrameCorners(entity, doc, depth + 1);
+        if (framePts.length >= 3) {
+          for (let i = 0; i < framePts.length; i++) {
+            if (segmentIntersectsRect(framePts[i], framePts[(i + 1) % framePts.length], box.minX, box.minY, box.maxX, box.maxY)) {
+              return true;
+            }
+          }
+          return false;
+        }
+        const pEps = crossingTol(1, bbCoord);
+        return (
+          entity.position.x >= box.minX - pEps &&
+          entity.position.x <= box.maxX + pEps &&
+          entity.position.y >= box.minY - pEps &&
+          entity.position.y <= box.maxY + pEps
+        );
+      }
+      if (entity.entities.length === 0) return false;
+      const m = matBlockTransform(entity.position, entity.rotation, entity.scaleX, entity.scaleY, { x: 0, y: 0 });
+      let children = entity.entities.map((ch) => transformEntityByMatrix(ch, m));
+      if (entity.clipPolygon && entity.clipPolygon.length >= 3) {
+        children = clipEntitiesToPolygon(children, entity.clipPolygon, doc);
+      }
+      for (const ch of children) {
+        if (isEntityVisible(ch, doc) && entityMatchesBox(ch, box, true, doc, depth + 1)) return true;
+      }
+      return false;
+    }
+    default:
+      return bboxIntersects(box, eb);
+  }
+}
+
+// ---------- CURVE PRIMITIVES EXTRACTION (for TRIM, EXTEND, INTERSECTION OSNAP) ----------
+
+export function entityToPrimitives(entity: CadEntity, doc: CadDocument, depth = 0): CurvePrimitive[] {
+  if (depth > 8) return [];
+  switch (entity.type) {
+    case 'line':
+      return [{ kind: 'segment', p1: entity.p1, p2: entity.p2 }];
+    case 'xline':
+      return [{ kind: 'xline', origin: entity.origin, dir: entity.dir }];
+    case 'ray':
+      return [{ kind: 'ray', origin: entity.origin, dir: entity.dir }];
+    case 'circle':
+      return [{ kind: 'circle', center: entity.center, radius: entity.radius }];
+    case 'arc':
+      return [
+        {
+          kind: 'arc',
+          center: entity.center,
+          radius: entity.radius,
+          startAngle: entity.startAngle,
+          endAngle: entity.endAngle,
+          clockwise: entity.clockwise,
+        },
+      ];
+    case 'polyline': {
+      const pieces = decomposePolyline(entity.vertices, entity.closed);
+      return pieces.map((pc) =>
+        pc.kind === 'line'
+          ? { kind: 'segment' as const, p1: pc.p1, p2: pc.p2 }
+          : {
+              kind: 'arc' as const,
+              center: pc.arc.center,
+              radius: pc.arc.radius,
+              startAngle: pc.arc.startAngle,
+              endAngle: pc.arc.endAngle,
+              clockwise: pc.arc.clockwise,
+            },
+      );
+    }
+    case 'ellipse': {
+      const pts =
+        entity.startAngle !== undefined && entity.endAngle !== undefined
+          ? sampleEllipticalArc(entity, 96)
+          : sampleEllipse(entity, 96);
+      const out: CurvePrimitive[] = [];
+      for (let i = 0; i < pts.length - 1; i++) {
+        out.push({ kind: 'segment', p1: pts[i], p2: pts[i + 1] });
+      }
+      return out;
+    }
+    case 'spline': {
+      const pts = sampleSplineEntity(entity, 12);
+      const out: CurvePrimitive[] = [];
+      for (let i = 0; i < pts.length - 1; i++) {
+        out.push({ kind: 'segment', p1: pts[i], p2: pts[i + 1] });
+      }
+      return out;
+    }
+    case 'mline': {
+      const { left, right } = computeMLineOutlines(entity.points, entity.width, entity.justification, entity.closed);
+      const out: CurvePrimitive[] = [];
+      for (const arr of [left, right]) {
+        const count = entity.closed ? arr.length : arr.length - 1;
+        for (let i = 0; i < count; i++) {
+          out.push({ kind: 'segment', p1: arr[i], p2: arr[(i + 1) % arr.length] });
+        }
+      }
+      if (!entity.closed && entity.caps && left.length >= 2 && right.length >= 2) {
+        out.push({ kind: 'segment', p1: left[0], p2: right[0] });
+        out.push({ kind: 'segment', p1: left[left.length - 1], p2: right[right.length - 1] });
+      }
+      return out;
+    }
+    case 'insert': {
+      let children = resolveInsertEntities(entity, doc);
+      if (entity.clipPolygon && entity.clipPolygon.length >= 3) {
+        children = clipEntitiesToPolygon(children, entity.clipPolygon, doc);
+      }
+      return children.filter((c) => isEntityVisible(c, doc)).flatMap((c) => entityToPrimitives(c, doc, depth + 1));
+    }
+    case 'xref': {
+      if (!entity.loaded) return [];
+      const xm = matBlockTransform(entity.position, entity.rotation, entity.scaleX, entity.scaleY, { x: 0, y: 0 });
+      let children = entity.entities.map((ch) => transformEntityByMatrix(ch, xm));
+      if (entity.clipPolygon && entity.clipPolygon.length >= 3) {
+        children = clipEntitiesToPolygon(children, entity.clipPolygon, doc);
+      }
+      return children.filter((c) => isEntityVisible(c, doc)).flatMap((c) => entityToPrimitives(c, doc, depth + 1));
+    }
+    default:
+      return [];
+  }
+}
+
+// ---------- TRANSFORMS (MOVE, ROTATE, SCALE, MIRROR, MATRIX, STRETCH) ----------
+
+export function translateEntity<T extends CadEntity>(entity: T, dx: number, dy: number): T {
+  const e = cloneEntity(entity);
+  const mv = (p: Point2D): Point2D => ({ x: p.x + dx, y: p.y + dy });
+  switch (e.type) {
+    case 'line':
+      e.p1 = mv(e.p1);
+      e.p2 = mv(e.p2);
+      break;
+    case 'polyline':
+      e.vertices = e.vertices.map((v) => ({ ...v, x: v.x + dx, y: v.y + dy }));
+      break;
+    case 'circle':
+    case 'arc':
+    case 'ellipse':
+    case 'donut':
+      e.center = mv(e.center);
+      break;
+    case 'spline':
+      e.points = e.points.map(mv);
+      break;
+    case 'xline':
+    case 'ray':
+      e.origin = mv(e.origin);
+      break;
+    case 'point':
+    case 'text':
+    case 'mtext':
+      e.position = mv(e.position);
+      break;
+    case 'insert':
+      e.position = mv(e.position);
+      if (e.clipPolygon) e.clipPolygon = e.clipPolygon.map(mv);
+      break;
+    case 'hatch':
+    case 'gradient':
+    case 'region':
+      e.loops = e.loops.map((loop) => loop.map(mv));
+      break;
+    case 'tolerance':
+      e.position = mv(e.position);
+      break;
+    case 'arctext':
+      e.center = mv(e.center);
+      break;
+    case 'xref':
+      e.position = mv(e.position);
+      if (e.clipPolygon) e.clipPolygon = e.clipPolygon.map(mv);
+      break;
+    case 'dimension':
+      e.p1 = mv(e.p1);
+      e.p2 = mv(e.p2);
+      if (e.p3) e.p3 = mv(e.p3);
+      e.textPos = mv(e.textPos);
+      if (e.jogPoint) e.jogPoint = mv(e.jogPoint);
+      if (e.breaks) e.breaks = e.breaks.map(mv);
+      break;
+    case 'leader':
+      e.points = e.points.map(mv);
+      if (e.extraLeaders) e.extraLeaders = e.extraLeaders.map((b) => b.map(mv));
+      break;
+    case 'wipeout':
+    case 'mline':
+      e.points = e.points.map(mv);
+      break;
+    case 'table':
+      e.position = mv(e.position);
+      break;
+    case 'image':
+      e.position = mv(e.position);
+      if (e.clipPolygon) e.clipPolygon = e.clipPolygon.map(mv);
+      break;
+  }
+  return e;
+}
+
+const AREA_FILL_TYPES = new Set<CadEntity['type']>(['hatch', 'gradient', 'region', 'wipeout', 'image']);
+
+/**
+ * Shared 2-pass CAD object picker used by both canvas selection and interactive commands:
+ * Pass 1: Prioritize curves, boundaries, dimensions, text, blocks & tables (breaking ties toward topmost entity).
+ * Pass 2: Only if no curve/object lies within `pickTol`, pick area fills (hatch/gradient/region/wipeout/image)
+ * using a zoom-scaled interior hit tolerance so hatched boundaries & objects inside hatches are ALWAYS pickable!
+ */
+export function pickBestEntity(
+  doc: CadDocument,
+  worldPt: Point2D,
+  pickTol: number,
+  filter?: (e: CadEntity) => boolean,
+): CadEntity | null {
+  let bestCurve: CadEntity | null = null;
+  let bestCurveD = pickTol;
+  let bestFill: CadEntity | null = null;
+  let bestFillD = pickTol;
+
+  const evaluateCandidate = (e: CadEntity, compiledIns?: CompiledInsert) => {
+    if (filter && !filter(e)) return;
+    const isFill = AREA_FILL_TYPES.has(e.type);
+    let rawD: number;
+    if (compiledIns) {
+      if (compiledIns.leaves.length === 0) {
+        if (e.type === 'insert' && e.clipPolygon && e.clipPolygon.length >= 3 && !pointInPolygon(worldPt, e.clipPolygon)) {
+          rawD = Infinity;
+        } else {
+          rawD = e.type === 'insert' ? dist(worldPt, e.position) : Infinity;
+        }
+      } else {
+        rawD = Infinity;
+        const pad = Math.max(pickTol, 0.5) + 1e-6;
+        const qx0 = worldPt.x - pad;
+        const qy0 = worldPt.y - pad;
+        const qx1 = worldPt.x + pad;
+        const qy1 = worldPt.y + pad;
+        if (compiledIns.bvh) {
+          compiledIns.bvh.forEachIntersecting(qx0, qy0, qx1, qy1, (leafIdx) => {
+            const d = entityDistanceToPoint(compiledIns.leaves[leafIdx], worldPt, doc, 1);
+            if (d < rawD) rawD = d;
+          });
+          for (let k = 0; k < compiledIns.infiniteLeafIndices.length; k++) {
+            const d = entityDistanceToPoint(compiledIns.leaves[compiledIns.infiniteLeafIndices[k]], worldPt, doc, 1);
+            if (d < rawD) rawD = d;
+          }
+        } else {
+          for (let k = 0; k < compiledIns.leaves.length; k++) {
+            const d = entityDistanceToPoint(compiledIns.leaves[k], worldPt, doc, 1);
+            if (d < rawD) rawD = d;
+          }
+        }
+      }
+    } else {
+      rawD = entityDistanceToPoint(e, worldPt, doc);
+    }
+
+    if (!isFill) {
+      // Strictly `<` when iterating back-to-front so exact ties favor the TOPMOST entity!
+      if (rawD <= pickTol && (!bestCurve || rawD < bestCurveD - 1e-6)) {
+        bestCurveD = rawD;
+        bestCurve = e;
+      }
+    } else {
+      // Scale area-fill interior hits with zoom-based pickTol so fills never outrank a nearby curve
+      const d = rawD <= 0.5 ? Math.min(rawD, pickTol * 0.85) : rawD;
+      if (d <= pickTol && (!bestFill || d < bestFillD - 1e-6)) {
+        bestFillD = d;
+        bestFill = e;
+      }
+    }
+  };
+
+  if (isLargeDocumentForIndex(doc)) {
+    const idx = getDocumentSceneIndex(doc);
+    const pad = Math.max(pickTol, 0.5) + 1e-6;
+    const hitIndices = idx.topBvh.query(worldPt.x - pad, worldPt.y - pad, worldPt.x + pad, worldPt.y + pad);
+    for (let k = 0; k < idx.infiniteIndices.length; k++) {
+      hitIndices.push(idx.infiniteIndices[k]);
+    }
+    // Sort descending by index to preserve exact topmost-entity tie-breaking order!
+    hitIndices.sort((a, b) => b - a);
+    for (let k = 0; k < hitIndices.length; k++) {
+      const e = doc.entities[hitIndices[k]];
+      evaluateCandidate(e, e.type === 'insert' ? idx.compiledInserts.get(e.id) : undefined);
+    }
+    return bestCurve ?? bestFill;
+  }
+
+  for (let i = doc.entities.length - 1; i >= 0; i--) {
+    const e = doc.entities[i];
+    if (!isEntityVisible(e, doc)) continue;
+    evaluateCandidate(e);
+  }
+
+  return bestCurve ?? bestFill;
+}
+
+export function rotateEntity<T extends CadEntity>(
+  entity: T,
+  center: Point2D,
+  angleRad: number,
+): T {
+  const e = cloneEntity(entity);
+  const rt = (p: Point2D) => rotatePoint(p, center, angleRad);
+  switch (e.type) {
+    case 'line':
+      e.p1 = rt(e.p1);
+      e.p2 = rt(e.p2);
+      break;
+    case 'polyline':
+      e.vertices = e.vertices.map((v) => {
+        const p = rt(v);
+        return { ...v, x: p.x, y: p.y };
+      });
+      break;
+    case 'circle':
+    case 'donut':
+      e.center = rt(e.center);
+      break;
+    case 'arc':
+      e.center = rt(e.center);
+      e.startAngle = normalizeAngle(e.startAngle + angleRad);
+      e.endAngle = normalizeAngle(e.endAngle + angleRad);
+      break;
+    case 'ellipse':
+      e.center = rt(e.center);
+      e.rotation = normalizeAngle(e.rotation + angleRad);
+      break;
+    case 'spline':
+      e.points = e.points.map(rt);
+      break;
+    case 'xline':
+    case 'ray':
+      e.origin = rt(e.origin);
+      e.dir = rotatePoint(e.dir, { x: 0, y: 0 }, angleRad);
+      break;
+    case 'point':
+      e.position = rt(e.position);
+      break;
+    case 'text':
+    case 'mtext':
+      e.position = rt(e.position);
+      e.rotation = normalizeAngle(e.rotation + angleRad);
+      break;
+    case 'insert':
+      e.position = rt(e.position);
+      e.rotation = normalizeAngle(e.rotation + angleRad);
+      if (e.clipPolygon) e.clipPolygon = e.clipPolygon.map(rt);
+      break;
+    case 'hatch':
+      e.loops = e.loops.map((loop) => loop.map(rt));
+      e.angle = (e.angle + angleRad * RAD2DEG) % 360;
+      break;
+    case 'gradient':
+      e.loops = e.loops.map((loop) => loop.map(rt));
+      e.angle = (e.angle + angleRad * RAD2DEG) % 360;
+      break;
+    case 'region':
+      e.loops = e.loops.map((loop) => loop.map(rt));
+      break;
+    case 'tolerance':
+      e.position = rt(e.position);
+      e.rotation = normalizeAngle((e.rotation ?? 0) + angleRad);
+      break;
+    case 'arctext':
+      e.center = rt(e.center);
+      e.startAngle = normalizeAngle(e.startAngle + angleRad);
+      e.endAngle = normalizeAngle(e.endAngle + angleRad);
+      break;
+    case 'xref':
+      e.position = rt(e.position);
+      e.rotation = normalizeAngle(e.rotation + angleRad);
+      if (e.clipPolygon) e.clipPolygon = e.clipPolygon.map(rt);
+      break;
+    case 'dimension': {
+      const prevRot = e.dimType === 'linear' ? effectiveLinearRotation(e) : undefined;
+      e.p1 = rt(e.p1);
+      e.p2 = rt(e.p2);
+      if (e.p3) e.p3 = rt(e.p3);
+      e.textPos = rt(e.textPos);
+      if (e.jogPoint) e.jogPoint = rt(e.jogPoint);
+      if (e.breaks) e.breaks = e.breaks.map(rt);
+      if (prevRot !== undefined) {
+        const nextRot = normalizeAngle(prevRot + angleRad);
+        e.rotation = nextRot;
+        const modPi = nextRot % Math.PI;
+        e.linearDir =
+          Math.abs(modPi) < 1e-4 || Math.abs(modPi - Math.PI) < 1e-4
+            ? 'horizontal'
+            : Math.abs(modPi - Math.PI * 0.5) < 1e-4
+              ? 'vertical'
+              : 'auto';
+      }
+      if (e.dimType === 'ordinate' && e.ordinateAxis) {
+        const modPi = normalizeAngle(angleRad) % Math.PI;
+        if (Math.abs(modPi - Math.PI * 0.5) < 1e-3) {
+          e.ordinateAxis = e.ordinateAxis === 'x' ? 'y' : 'x';
+        }
+      }
+      if (e.assocRef2?.pointRole === 'rim') {
+        e.assocRef2 = { ...e.assocRef2, angle: angleBetweenPoints(e.p1, e.p2) };
+      }
+      break;
+    }
+    case 'leader':
+      e.points = e.points.map(rt);
+      if (e.extraLeaders) e.extraLeaders = e.extraLeaders.map((b) => b.map(rt));
+      break;
+    case 'wipeout':
+    case 'mline':
+      e.points = e.points.map(rt);
+      break;
+    case 'table':
+      e.position = rt(e.position);
+      break;
+    case 'image':
+      e.position = rt(e.position);
+      e.rotation = normalizeAngle(e.rotation + angleRad);
+      if (e.clipPolygon) e.clipPolygon = e.clipPolygon.map(rt);
+      break;
+  }
+  return e;
+}
+
+export function scaleEntity<T extends CadEntity>(
+  entity: T,
+  center: Point2D,
+  factor: number,
+): T {
+  const f = Math.abs(factor) < 1e-6 ? 1 : factor;
+  const absF = Math.abs(f);
+  const e = cloneEntity(entity);
+  const sc = (p: Point2D) => scalePoint(p, center, f, f);
+  switch (e.type) {
+    case 'line':
+      e.p1 = sc(e.p1);
+      e.p2 = sc(e.p2);
+      break;
+    case 'polyline':
+      e.vertices = e.vertices.map((v) => {
+        const p = sc(v);
+        return { ...v, x: p.x, y: p.y };
+      });
+      if (e.width) e.width *= absF;
+      break;
+    case 'circle':
+    case 'arc':
+      e.center = sc(e.center);
+      e.radius *= absF;
+      break;
+    case 'donut':
+      e.center = sc(e.center);
+      e.innerRadius *= absF;
+      e.outerRadius *= absF;
+      break;
+    case 'ellipse':
+      e.center = sc(e.center);
+      e.rx *= absF;
+      e.ry *= absF;
+      break;
+    case 'spline':
+      e.points = e.points.map(sc);
+      break;
+    case 'xline':
+    case 'ray':
+      e.origin = sc(e.origin);
+      break;
+    case 'point':
+      e.position = sc(e.position);
+      break;
+    case 'text':
+      e.position = sc(e.position);
+      e.height *= absF;
+      break;
+    case 'mtext':
+      e.position = sc(e.position);
+      e.height *= absF;
+      e.width *= absF;
+      break;
+    case 'insert':
+      e.position = sc(e.position);
+      e.scaleX *= f;
+      e.scaleY *= f;
+      if (e.clipPolygon) e.clipPolygon = e.clipPolygon.map(sc);
+      break;
+    case 'hatch':
+      e.loops = e.loops.map((loop) => loop.map(sc));
+      e.scale *= absF;
+      break;
+    case 'gradient':
+    case 'region':
+      e.loops = e.loops.map((loop) => loop.map(sc));
+      break;
+    case 'tolerance':
+      e.position = sc(e.position);
+      e.height *= absF;
+      break;
+    case 'arctext':
+      e.center = sc(e.center);
+      e.radius *= absF;
+      e.height *= absF;
+      break;
+    case 'xref':
+      e.position = sc(e.position);
+      e.scaleX *= f;
+      e.scaleY *= f;
+      if (e.clipPolygon) e.clipPolygon = e.clipPolygon.map(sc);
+      break;
+    case 'dimension':
+      e.p1 = sc(e.p1);
+      e.p2 = sc(e.p2);
+      if (e.p3) e.p3 = sc(e.p3);
+      e.textPos = sc(e.textPos);
+      if (e.jogPoint) e.jogPoint = sc(e.jogPoint);
+      if (e.breaks) e.breaks = e.breaks.map(sc);
+      break;
+    case 'leader':
+      e.points = e.points.map(sc);
+      if (e.extraLeaders) e.extraLeaders = e.extraLeaders.map((b) => b.map(sc));
+      e.textHeight *= absF;
+      if (e.arrowSize) e.arrowSize *= absF;
+      break;
+    case 'wipeout':
+      e.points = e.points.map(sc);
+      break;
+    case 'mline':
+      e.points = e.points.map(sc);
+      e.width *= absF;
+      break;
+    case 'table':
+      e.position = sc(e.position);
+      e.colWidths = e.colWidths.map((w) => w * absF);
+      e.rowHeights = e.rowHeights.map((h) => h * absF);
+      e.textHeight *= absF;
+      break;
+    case 'image':
+      e.position = sc(e.position);
+      e.width *= absF;
+      e.height *= absF;
+      if (e.clipPolygon) e.clipPolygon = e.clipPolygon.map(sc);
+      break;
+  }
+  return e;
+}
+
+/**
+ * Reparameterize an ImageEntity rectangle from its 4 transformed corners `(q00, q10, q11, q01)`.
+ * Under a reflection (`flipped = true`), chooses the right-handed upright corner/axis parameterization
+ * that preserves the EXACT world-space rectangular footprint so mirrored/clipped images never vanish!
+ */
+function reparameterizeImageFromCorners(
+  q00: Point2D,
+  q10: Point2D,
+  q11: Point2D,
+  q01: Point2D,
+  flipped: boolean,
+): { position: Point2D; width: number; height: number; rotation: number } {
+  if (!flipped) {
+    return {
+      position: q00,
+      width: Math.max(1e-6, dist(q00, q10)),
+      height: Math.max(1e-6, dist(q00, q01)),
+      rotation: normalizeAngle(angleBetweenPoints(q00, q10)),
+    };
+  }
+  // Option A: anchor at q10 (+u along q10->q00, +v along q10->q11)
+  const rotA = normalizeAngle(angleBetweenPoints(q10, q00));
+  // Option B: anchor at q01 (+u along q01->q11, +v along q01->q00)
+  const rotB = normalizeAngle(angleBetweenPoints(q01, q11));
+  if (Math.cos(rotA) >= -1e-6) {
+    return {
+      position: q10,
+      width: Math.max(1e-6, dist(q10, q00)),
+      height: Math.max(1e-6, dist(q10, q11)),
+      rotation: rotA,
+    };
+  }
+  return {
+    position: q01,
+    width: Math.max(1e-6, dist(q01, q11)),
+    height: Math.max(1e-6, dist(q01, q00)),
+    rotation: rotB,
+  };
+}
+
+/**
+ * Exact 2×2 SVD principal-axis decomposition of the image of the unit circle under
+ * the linear map `[[a, c], [b, d]]` (`x' = a cos t + c sin t`, `y' = b cos t + d sin t`).
+ * Returns exact orthogonal semiaxes `(rx >= ry)` and major-axis angle `rotation`.
+ */
+function unitCircleImageEllipse(
+  a: number,
+  b: number,
+  c: number,
+  d: number,
+): { rx: number; ry: number; rotation: number } {
+  const E = a * a + c * c;
+  const F = a * b + c * d;
+  const H = b * b + d * d;
+  const tr = E + H;
+  const disc = Math.hypot(E - H, 2 * F);
+  const lam1 = Math.max(0, (tr + disc) * 0.5);
+  const lam2 = Math.max(0, (tr - disc) * 0.5);
+  const rotation =
+    Math.abs(F) < 1e-12 && E >= H
+      ? 0
+      : Math.abs(F) < 1e-12
+        ? Math.PI * 0.5
+        : normalizeAngle(0.5 * Math.atan2(2 * F, E - H));
+  return {
+    rx: Math.max(1e-6, Math.sqrt(lam1)),
+    ry: Math.max(1e-6, Math.sqrt(lam2)),
+    rotation,
+  };
+}
+
+function ellipseParamAngleForPoint(
+  pt: Point2D,
+  center: Point2D,
+  rx: number,
+  ry: number,
+  rotation: number,
+): number {
+  const dx = pt.x - center.x;
+  const dy = pt.y - center.y;
+  const cos = Math.cos(-rotation);
+  const sin = Math.sin(-rotation);
+  const lx = dx * cos - dy * sin;
+  const ly = dx * sin + dy * cos;
+  return normalizeAngle(Math.atan2(ly / Math.max(ry, 1e-9), lx / Math.max(rx, 1e-9)));
+}
+
+export function mirrorEntity<T extends CadEntity>(
+  entity: T,
+  axisP1: Point2D,
+  axisP2: Point2D,
+): T {
+  const e = cloneEntity(entity);
+  const mr = (p: Point2D) => mirrorPoint(p, axisP1, axisP2);
+  const axisAngle = angleBetweenPoints(axisP1, axisP2);
+  const mirrorAngle = (a: number) => normalizeAngle(2 * axisAngle - a);
+
+  switch (e.type) {
+    case 'line':
+      e.p1 = mr(e.p1);
+      e.p2 = mr(e.p2);
+      break;
+    case 'polyline':
+      e.vertices = e.vertices.map((v) => {
+        const p = mr(v);
+        return { x: p.x, y: p.y, bulge: v.bulge ? -v.bulge : 0 };
+      });
+      break;
+    case 'circle':
+    case 'donut':
+      e.center = mr(e.center);
+      break;
+    case 'arc': {
+      e.center = mr(e.center);
+      const ns = mirrorAngle(e.endAngle);
+      const ne = mirrorAngle(e.startAngle);
+      e.startAngle = ns;
+      e.endAngle = ne;
+      break;
+    }
+    case 'ellipse':
+      e.center = mr(e.center);
+      e.rotation = mirrorAngle(e.rotation);
+      if (e.startAngle !== undefined && e.endAngle !== undefined) {
+        const s = e.startAngle;
+        const en = e.endAngle;
+        e.startAngle = normalizeAngle(-en);
+        e.endAngle = normalizeAngle(-s);
+      }
+      break;
+    case 'spline':
+      e.points = e.points.map(mr);
+      break;
+    case 'xline':
+    case 'ray': {
+      const tip = mr({ x: e.origin.x + e.dir.x, y: e.origin.y + e.dir.y });
+      e.origin = mr(e.origin);
+      e.dir = unitDir(e.origin, tip);
+      break;
+    }
+    case 'point':
+      e.position = mr(e.position);
+      break;
+    case 'text': {
+      e.position = mr(e.position);
+      let newRot = mirrorAngle(e.rotation);
+      if (newRot > Math.PI * 0.5 + 1e-4 && newRot <= Math.PI * 1.5 + 1e-4) {
+        newRot = normalizeAngle(newRot + Math.PI);
+        if (e.align === 'left') e.align = 'right';
+        else if (e.align === 'right') e.align = 'left';
+      }
+      e.rotation = newRot;
+      break;
+    }
+    case 'mtext': {
+      const lineCount = Math.max(1, e.text.split('\n').length);
+      const totalH = lineCount * e.height * (e.lineSpacing || 1.35);
+      const p00 = e.position;
+      const p10 = polarPoint(p00, e.width, e.rotation);
+      const p01 = polarPoint(p00, totalH, e.rotation - Math.PI * 0.5);
+      let newRot = mirrorAngle(e.rotation);
+      if (newRot > Math.PI * 0.5 + 1e-4 && newRot <= Math.PI * 1.5 + 1e-4) {
+        newRot = normalizeAngle(newRot + Math.PI);
+        e.position = mr(p10);
+      } else {
+        e.position = mr(p01);
+      }
+      e.rotation = newRot;
+      break;
+    }
+    case 'insert':
+      e.position = mr(e.position);
+      e.scaleY = -e.scaleY;
+      e.rotation = mirrorAngle(e.rotation);
+      if (e.dynamicValues?.extraRotation) {
+        e.dynamicValues = { ...e.dynamicValues, extraRotation: -e.dynamicValues.extraRotation };
+      }
+      if (e.clipPolygon) e.clipPolygon = e.clipPolygon.map(mr);
+      break;
+    case 'hatch':
+    case 'gradient':
+      e.loops = e.loops.map((loop) => loop.map(mr));
+      e.angle = (2 * axisAngle * RAD2DEG - e.angle + 360) % 360;
+      break;
+    case 'region':
+      e.loops = e.loops.map((loop) => loop.map(mr));
+      break;
+    case 'tolerance':
+      e.position = mr(e.position);
+      e.rotation = mirrorAngle(e.rotation ?? 0);
+      break;
+    case 'arctext': {
+      e.center = mr(e.center);
+      const ns = mirrorAngle(e.endAngle);
+      const ne = mirrorAngle(e.startAngle);
+      e.startAngle = ns;
+      e.endAngle = ne;
+      break;
+    }
+    case 'xref':
+      e.position = mr(e.position);
+      e.scaleY = -e.scaleY;
+      e.rotation = mirrorAngle(e.rotation);
+      if (e.clipPolygon) e.clipPolygon = e.clipPolygon.map(mr);
+      break;
+    case 'dimension': {
+      const prevRot = e.dimType === 'linear' ? effectiveLinearRotation(e) : undefined;
+      e.p1 = mr(e.p1);
+      e.p2 = mr(e.p2);
+      if (e.p3) e.p3 = mr(e.p3);
+      e.textPos = mr(e.textPos);
+      if (e.jogPoint) e.jogPoint = mr(e.jogPoint);
+      if (e.breaks) e.breaks = e.breaks.map(mr);
+      if (prevRot !== undefined) {
+        const nextRot = mirrorAngle(prevRot);
+        e.rotation = nextRot;
+        const modPi = nextRot % Math.PI;
+        e.linearDir =
+          Math.abs(modPi) < 1e-4 || Math.abs(modPi - Math.PI) < 1e-4
+            ? 'horizontal'
+            : Math.abs(modPi - Math.PI * 0.5) < 1e-4
+              ? 'vertical'
+              : 'auto';
+      }
+      if (e.dimType === 'arcLength' && e.p3) {
+        // Mirror reverses CCW arc winding; swap p2/p3 so arcLength preserves the same arc sweep!
+        const tmp = e.p2;
+        e.p2 = e.p3;
+        e.p3 = tmp;
+      }
+      if (e.dimType === 'ordinate' && e.ordinateAxis) {
+        const aMod = normalizeAngle(axisAngle) % Math.PI;
+        if (Math.abs(aMod - Math.PI * 0.25) < 1e-3 || Math.abs(aMod - Math.PI * 0.75) < 1e-3) {
+          e.ordinateAxis = e.ordinateAxis === 'x' ? 'y' : 'x';
+        }
+      }
+      if (e.assocRef2?.pointRole === 'rim') {
+        e.assocRef2 = { ...e.assocRef2, angle: angleBetweenPoints(e.p1, e.p2) };
+      }
+      break;
+    }
+    case 'leader':
+      e.points = e.points.map(mr);
+      if (e.extraLeaders) e.extraLeaders = e.extraLeaders.map((b) => b.map(mr));
+      break;
+    case 'wipeout':
+    case 'mline':
+      e.points = e.points.map(mr);
+      break;
+    case 'table': {
+      const totalW = e.colWidths.reduce((a, b) => a + b, 0);
+      const totalH = e.rowHeights.reduce((a, b) => a + b, 0) + (e.title ? e.textHeight * 2.2 : 0);
+      const corners = [
+        e.position,
+        { x: e.position.x + totalW, y: e.position.y },
+        { x: e.position.x + totalW, y: e.position.y - totalH },
+        { x: e.position.x, y: e.position.y - totalH },
+      ].map(mr);
+      e.position = {
+        x: Math.min(...corners.map((c) => c.x)),
+        y: Math.max(...corners.map((c) => c.y)),
+      };
+      break;
+    }
+    case 'image': {
+      const c = Math.cos(e.rotation);
+      const s = Math.sin(e.rotation);
+      const p00 = e.position;
+      const p10 = { x: p00.x + e.width * c, y: p00.y + e.width * s };
+      const p01 = { x: p00.x - e.height * s, y: p00.y + e.height * c };
+      const p11 = { x: p10.x - e.height * s, y: p10.y + e.height * c };
+      const re = reparameterizeImageFromCorners(mr(p00), mr(p10), mr(p11), mr(p01), true);
+      e.position = re.position;
+      e.width = re.width;
+      e.height = re.height;
+      e.rotation = re.rotation;
+      if (e.clipPolygon) e.clipPolygon = e.clipPolygon.map(mr);
+      break;
+    }
+  }
+  return e;
+}
+
+export function transformEntityByMatrix(entity: CadEntity, m: Matrix2D): CadEntity {
+  const e = cloneEntity(entity);
+  const tx = (p: Point2D) => matApply(m, p);
+  const sx = Math.hypot(m.a, m.b);
+  const sy = Math.hypot(m.c, m.d);
+  const avgScale = (sx + sy) * 0.5;
+  const rot = Math.atan2(m.b, m.a);
+  const det = m.a * m.d - m.b * m.c;
+  const flipped = det < 0;
+  const maxS = Math.max(sx, sy);
+  const isConformal =
+    maxS < 1e-12 ||
+    (Math.abs(sx - sy) <= 1e-6 * maxS &&
+      Math.abs(m.a * m.c + m.b * m.d) <= 1e-6 * sx * sy);
+
+  switch (e.type) {
+    case 'line':
+      e.p1 = tx(e.p1);
+      e.p2 = tx(e.p2);
+      break;
+    case 'polyline': {
+      // Under non-uniform scale or shear, a wide polyline's stroke thickness varies by segment direction
+      // (e.g. a horizontal width-2 polyline scaled 2x in X and 1x in Y stays width 2, not 3!).
+      // Convert its exact local-space stroked ribbon by affine matrix `m` into a filled SOLID hatch!
+      if (!isConformal && e.width && e.width > 1e-6) {
+        const localPts = samplePolyline(e.vertices, e.closed);
+        const localRibbon = buildWidePolylineRibbonLoops(localPts, e.width, e.closed);
+        if (localRibbon.length > 0) {
+          const loops = localRibbon.map((loop) => loop.map(tx));
+          const { vertices: _v, closed: _cl, width: _w, ...base } = e;
+          return {
+            ...base,
+            type: 'hatch',
+            pattern: 'SOLID',
+            solidOpacity: 1,
+            angle: 0,
+            scale: 1,
+            loops,
+          } as HatchEntity;
+        }
+      }
+      const hasBulge = e.vertices.some((v) => v.bulge && Math.abs(v.bulge) > 1e-7);
+      if (!isConformal && hasBulge) {
+        // Under non-uniform scale or shear, circular polyline bulges become elliptical arcs;
+        // tessellate curved spans smoothly in local space then map every point by exact affine matrix `m`!
+        const pieces = decomposePolyline(e.vertices, e.closed);
+        const verts: PolylineVertex[] = [];
+        for (let i = 0; i < pieces.length; i++) {
+          const pc = pieces[i];
+          if (pc.kind === 'line') {
+            if (i === 0) {
+              const p = tx(pc.p1);
+              verts.push({ x: p.x, y: p.y, bulge: 0 });
+            }
+            if (!(e.closed && i === pieces.length - 1)) {
+              const p = tx(pc.p2);
+              verts.push({ x: p.x, y: p.y, bulge: 0 });
+            }
+          } else {
+            const sweep = pc.arc.clockwise
+              ? arcSweepCCW(pc.arc.endAngle, pc.arc.startAngle)
+              : arcSweepCCW(pc.arc.startAngle, pc.arc.endAngle);
+            const steps = Math.max(24, Math.ceil((sweep / TWO_PI) * 96));
+            const sampled = sampleArc(pc.arc, undefined, steps);
+            const startIdx = i === 0 ? 0 : 1;
+            const endIdx = e.closed && i === pieces.length - 1 ? sampled.length - 1 : sampled.length;
+            for (let k = startIdx; k < endIdx; k++) {
+              const p = tx(sampled[k]);
+              verts.push({ x: p.x, y: p.y, bulge: 0 });
+            }
+          }
+        }
+        e.vertices = verts;
+      } else {
+        e.vertices = e.vertices.map((v) => {
+          const p = tx(v);
+          return { x: p.x, y: p.y, bulge: v.bulge ? (flipped ? -v.bulge : v.bulge) : 0 };
+        });
+      }
+      if (e.width && e.width > 0) e.width *= avgScale;
+      break;
+    }
+    case 'circle': {
+      const nc = tx(e.center);
+      if (isConformal) {
+        e.center = nc;
+        e.radius *= avgScale;
+        break;
+      }
+      // Exact 2x2 SVD ellipse conversion for non-uniformly scaled / sheared circles!
+      const svd = unitCircleImageEllipse(m.a * e.radius, m.b * e.radius, m.c * e.radius, m.d * e.radius);
+      const { radius: _r, ...base } = e;
+      return {
+        ...base,
+        type: 'ellipse',
+        center: nc,
+        rx: svd.rx,
+        ry: svd.ry,
+        rotation: svd.rotation,
+      } as EllipseEntity;
+    }
+    case 'donut': {
+      const nc = tx(e.center);
+      if (isConformal) {
+        e.center = nc;
+        e.innerRadius *= avgScale;
+        e.outerRadius *= avgScale;
+        break;
+      }
+      // Under non-uniform scale or shear, a circular annulus becomes a filled elliptical ring!
+      const outerLoop: Point2D[] = [];
+      for (let i = 0; i < 64; i++) {
+        const a = (i / 64) * TWO_PI;
+        outerLoop.push(tx({ x: e.center.x + e.outerRadius * Math.cos(a), y: e.center.y + e.outerRadius * Math.sin(a) }));
+      }
+      const loops: Point2D[][] = [outerLoop];
+      if (e.innerRadius > 1e-6) {
+        const innerLoop: Point2D[] = [];
+        for (let i = 63; i >= 0; i--) {
+          const a = (i / 64) * TWO_PI;
+          innerLoop.push(tx({ x: e.center.x + e.innerRadius * Math.cos(a), y: e.center.y + e.innerRadius * Math.sin(a) }));
+        }
+        loops.push(innerLoop);
+      }
+      const { center: _c, innerRadius: _ir, outerRadius: _or, ...base } = e;
+      return {
+        ...base,
+        type: 'hatch',
+        pattern: 'SOLID',
+        angle: 0,
+        scale: 1,
+        loops,
+      } as HatchEntity;
+    }
+    case 'arc': {
+      const { start, end } = arcEndpoints(e);
+      const mid = arcMidpoint(e);
+      const nc = tx(e.center);
+      const ns = tx(start);
+      const nm = tx(mid);
+      const ne = tx(end);
+      if (!isConformal) {
+        // Exact 2x2 SVD elliptical arc conversion for non-uniformly scaled / sheared arcs!
+        const svd = unitCircleImageEllipse(m.a * e.radius, m.b * e.radius, m.c * e.radius, m.d * e.radius);
+        const t1 = ellipseParamAngleForPoint(ns, nc, svd.rx, svd.ry, svd.rotation);
+        const t2 = ellipseParamAngleForPoint(nm, nc, svd.rx, svd.ry, svd.rotation);
+        const t3 = ellipseParamAngleForPoint(ne, nc, svd.rx, svd.ry, svd.rotation);
+        const s13 = arcSweepCCW(t1, t3);
+        const s12 = arcSweepCCW(t1, t2);
+        const { radius: _r, clockwise: _cw, ...base } = e;
+        return {
+          ...base,
+          type: 'ellipse',
+          center: nc,
+          rx: svd.rx,
+          ry: svd.ry,
+          rotation: svd.rotation,
+          startAngle: s12 <= s13 + 1e-4 ? t1 : t3,
+          endAngle: s12 <= s13 + 1e-4 ? t3 : t1,
+        } as EllipseEntity;
+      }
+      e.center = nc;
+      e.radius *= avgScale;
+      const a1 = normalizeAngle(angleBetweenPoints(nc, ns));
+      const a2 = normalizeAngle(angleBetweenPoints(nc, nm));
+      const a3 = normalizeAngle(angleBetweenPoints(nc, ne));
+      // Keep arc passing through transformed midpoint
+      const s13 = arcSweepCCW(a1, a3);
+      const s12 = arcSweepCCW(a1, a2);
+      if (s12 <= s13 + 1e-4) {
+        e.startAngle = a1;
+        e.endAngle = a3;
+      } else {
+        e.startAngle = a3;
+        e.endAngle = a1;
+      }
+      e.clockwise = false;
+      break;
+    }
+    case 'ellipse': {
+      // Transform major & minor axis vectors linearly; use exact 2x2 SVD when sheared / non-uniformly scaled!
+      const ux = e.rx * Math.cos(e.rotation);
+      const uy = e.rx * Math.sin(e.rotation);
+      const vx = -e.ry * Math.sin(e.rotation);
+      const vy = e.ry * Math.cos(e.rotation);
+      const ux2 = m.a * ux + m.c * uy;
+      const uy2 = m.b * ux + m.d * uy;
+      const vx2 = m.a * vx + m.c * vy;
+      const vy2 = m.b * vx + m.d * vy;
+      const nc = tx(e.center);
+      const lenU = Math.hypot(ux2, uy2);
+      const lenV = Math.hypot(vx2, vy2);
+      const axesOrtho =
+        lenU < 1e-12 ||
+        lenV < 1e-12 ||
+        Math.abs(ux2 * vx2 + uy2 * vy2) <= 1e-6 * lenU * lenV;
+      if (axesOrtho) {
+        e.center = nc;
+        e.rx = Math.max(1e-6, lenU);
+        e.ry = Math.max(1e-6, lenV);
+        e.rotation = normalizeAngle(Math.atan2(uy2, ux2));
+        if (flipped && e.startAngle !== undefined && e.endAngle !== undefined) {
+          const s = e.startAngle;
+          const en = e.endAngle;
+          e.startAngle = normalizeAngle(-en);
+          e.endAngle = normalizeAngle(-s);
+        }
+      } else {
+        const svd = unitCircleImageEllipse(ux2, uy2, vx2, vy2);
+        const origArc =
+          e.startAngle !== undefined && e.endAngle !== undefined
+            ? (() => {
+                const sw = arcSweepCCW(e.startAngle, e.endAngle);
+                return {
+                  ns: tx(pointOnEllipse(e, e.startAngle)),
+                  nm: tx(pointOnEllipse(e, e.startAngle + sw * 0.5)),
+                  ne: tx(pointOnEllipse(e, e.endAngle)),
+                };
+              })()
+            : null;
+        e.center = nc;
+        e.rx = svd.rx;
+        e.ry = svd.ry;
+        e.rotation = svd.rotation;
+        if (origArc) {
+          const t1 = ellipseParamAngleForPoint(origArc.ns, nc, svd.rx, svd.ry, svd.rotation);
+          const t2 = ellipseParamAngleForPoint(origArc.nm, nc, svd.rx, svd.ry, svd.rotation);
+          const t3 = ellipseParamAngleForPoint(origArc.ne, nc, svd.rx, svd.ry, svd.rotation);
+          const s13 = arcSweepCCW(t1, t3);
+          const s12 = arcSweepCCW(t1, t2);
+          e.startAngle = s12 <= s13 + 1e-4 ? t1 : t3;
+          e.endAngle = s12 <= s13 + 1e-4 ? t3 : t1;
+        }
+      }
+      break;
+    }
+    case 'spline':
+      e.points = e.points.map(tx);
+      break;
+    case 'xline':
+    case 'ray': {
+      const tip = tx({ x: e.origin.x + e.dir.x, y: e.origin.y + e.dir.y });
+      e.origin = tx(e.origin);
+      e.dir = unitDir(e.origin, tip);
+      break;
+    }
+    case 'point':
+      e.position = tx(e.position);
+      break;
+    case 'text': {
+      e.position = tx(e.position);
+      e.height *= avgScale;
+      const dx = Math.cos(e.rotation);
+      const dy = Math.sin(e.rotation);
+      let newRot = normalizeAngle(Math.atan2(m.b * dx + m.d * dy, m.a * dx + m.c * dy));
+      // AutoCAD MIRRTEXT=0 readable-orientation rule: mirrored text stays upright and flips horizontal alignment!
+      if (flipped && newRot > Math.PI * 0.5 + 1e-4 && newRot <= Math.PI * 1.5 + 1e-4) {
+        newRot = normalizeAngle(newRot + Math.PI);
+        if (e.align === 'left') e.align = 'right';
+        else if (e.align === 'right') e.align = 'left';
+      }
+      e.rotation = newRot;
+      break;
+    }
+    case 'mtext': {
+      const lineCount = Math.max(1, e.text.split('\n').length);
+      const totalH = lineCount * e.height * (e.lineSpacing || 1.35);
+      const p00 = e.position;
+      const p10 = polarPoint(p00, e.width, e.rotation);
+      const p01 = polarPoint(p00, totalH, e.rotation - Math.PI * 0.5);
+      const q00 = tx(p00);
+      const q10 = tx(p10);
+      const q01 = tx(p01);
+      e.height *= avgScale;
+      e.width = Math.max(1e-3, dist(q00, q10));
+      const dx = Math.cos(e.rotation);
+      const dy = Math.sin(e.rotation);
+      let newRot = normalizeAngle(Math.atan2(m.b * dx + m.d * dy, m.a * dx + m.c * dy));
+      if (flipped) {
+        if (newRot > Math.PI * 0.5 + 1e-4 && newRot <= Math.PI * 1.5 + 1e-4) {
+          newRot = normalizeAngle(newRot + Math.PI);
+          e.position = q10;
+        } else {
+          e.position = q01;
+        }
+      } else {
+        e.position = q00;
+      }
+      e.rotation = newRot;
+      break;
+    }
+    case 'hatch': {
+      e.loops = e.loops.map((l) => l.map(tx));
+      e.scale *= avgScale;
+      const ha = (e.angle * Math.PI) / 180;
+      const hx = Math.cos(ha);
+      const hy = Math.sin(ha);
+      e.angle = (normalizeAngle(Math.atan2(m.b * hx + m.d * hy, m.a * hx + m.c * hy)) * RAD2DEG) % 360;
+      break;
+    }
+    case 'dimension': {
+      const prevRot = e.dimType === 'linear' ? effectiveLinearRotation(e) : undefined;
+      e.p1 = tx(e.p1);
+      e.p2 = tx(e.p2);
+      if (e.p3) e.p3 = tx(e.p3);
+      e.textPos = tx(e.textPos);
+      if (e.jogPoint) e.jogPoint = tx(e.jogPoint);
+      if (e.breaks) e.breaks = e.breaks.map(tx);
+      if (prevRot !== undefined) {
+        const ux = Math.cos(prevRot);
+        const uy = Math.sin(prevRot);
+        const vx = m.a * ux + m.c * uy;
+        const vy = m.b * ux + m.d * uy;
+        if (Math.hypot(vx, vy) > 1e-9) {
+          const nextRot = normalizeAngle(Math.atan2(vy, vx));
+          e.rotation = nextRot;
+          const modPi = nextRot % Math.PI;
+          e.linearDir =
+            Math.abs(modPi) < 1e-4 || Math.abs(modPi - Math.PI) < 1e-4
+              ? 'horizontal'
+              : Math.abs(modPi - Math.PI * 0.5) < 1e-4
+                ? 'vertical'
+                : 'auto';
+        }
+      }
+      if (flipped && e.dimType === 'arcLength' && e.p3) {
+        const tmp = e.p2;
+        e.p2 = e.p3;
+        e.p3 = tmp;
+      }
+      if (e.dimType === 'ordinate' && e.ordinateAxis) {
+        const rotMod = normalizeAngle(rot) % Math.PI;
+        if (Math.abs(rotMod - Math.PI * 0.5) < 1e-3) {
+          e.ordinateAxis = e.ordinateAxis === 'x' ? 'y' : 'x';
+        }
+      }
+      if (e.assocRef2?.pointRole === 'rim') {
+        e.assocRef2 = { ...e.assocRef2, angle: angleBetweenPoints(e.p1, e.p2) };
+      }
+      break;
+    }
+    case 'leader':
+      e.points = e.points.map(tx);
+      if (e.extraLeaders) e.extraLeaders = e.extraLeaders.map((b) => b.map(tx));
+      e.textHeight *= avgScale;
+      if (e.arrowSize) e.arrowSize *= avgScale;
+      break;
+    case 'insert':
+      e.position = tx(e.position);
+      e.scaleX *= sx;
+      e.scaleY *= flipped ? -sy : sy;
+      e.rotation = normalizeAngle(flipped ? rot - e.rotation : rot + e.rotation);
+      if (flipped && e.dynamicValues?.extraRotation) {
+        e.dynamicValues = { ...e.dynamicValues, extraRotation: -e.dynamicValues.extraRotation };
+      }
+      if (e.clipPolygon) e.clipPolygon = e.clipPolygon.map(tx);
+      break;
+    case 'xref': {
+      // Compose full 2x3 affine matrix m * mInner directly onto child geometry so mirrored & non-uniformly scaled nested XREFs are exact!
+      const mInner = matBlockTransform(e.position, e.rotation, e.scaleX, e.scaleY, { x: 0, y: 0 });
+      const mTotal = matMultiply(m, mInner);
+      e.entities = e.entities.map((ch) => transformEntityByMatrix(ch, mTotal));
+      if (e.clipPolygon) e.clipPolygon = e.clipPolygon.map(tx);
+      e.position = { x: 0, y: 0 };
+      e.rotation = 0;
+      e.scaleX = 1;
+      e.scaleY = 1;
+      break;
+    }
+    case 'gradient': {
+      e.loops = e.loops.map((l) => l.map(tx));
+      const ga = (e.angle * Math.PI) / 180;
+      const gx = Math.cos(ga);
+      const gy = Math.sin(ga);
+      e.angle = (normalizeAngle(Math.atan2(m.b * gx + m.d * gy, m.a * gx + m.c * gy)) * RAD2DEG) % 360;
+      break;
+    }
+    case 'region':
+      e.loops = e.loops.map((l) => l.map(tx));
+      break;
+    case 'tolerance': {
+      e.position = tx(e.position);
+      e.height *= avgScale;
+      const ra = e.rotation ?? 0;
+      const rx = Math.cos(ra);
+      const ry = Math.sin(ra);
+      const txr = m.a * rx + m.c * ry;
+      const tyr = m.b * rx + m.d * ry;
+      if (Math.hypot(txr, tyr) > 1e-9) {
+        e.rotation = Math.atan2(tyr, txr);
+      }
+      break;
+    }
+    case 'arctext': {
+      const aStart = polarPoint(e.center, e.radius, e.startAngle);
+      const aMid = polarPoint(e.center, e.radius, (e.startAngle + e.endAngle) * 0.5);
+      const aEnd = polarPoint(e.center, e.radius, e.endAngle);
+      const nc = tx(e.center);
+      const ns = tx(aStart);
+      const nm = tx(aMid);
+      const ne = tx(aEnd);
+      e.center = nc;
+      e.radius *= avgScale;
+      e.height *= avgScale;
+      const ang1 = normalizeAngle(angleBetweenPoints(nc, ns));
+      const ang2 = normalizeAngle(angleBetweenPoints(nc, nm));
+      const ang3 = normalizeAngle(angleBetweenPoints(nc, ne));
+      if (arcSweepCCW(ang1, ang2) <= arcSweepCCW(ang1, ang3) + 1e-4) {
+        e.startAngle = ang1;
+        e.endAngle = ang3;
+      } else {
+        e.startAngle = ang3;
+        e.endAngle = ang1;
+      }
+      break;
+    }
+    case 'wipeout':
+      e.points = e.points.map(tx);
+      break;
+    case 'mline':
+      e.points = e.points.map(tx);
+      e.width *= avgScale;
+      break;
+    case 'table': {
+      const totalW = e.colWidths.reduce((a, b) => a + b, 0);
+      const totalH = e.rowHeights.reduce((a, b) => a + b, 0) + (e.title ? e.textHeight * 2.2 : 0);
+      if (flipped) {
+        const corners = [
+          e.position,
+          { x: e.position.x + totalW, y: e.position.y },
+          { x: e.position.x + totalW, y: e.position.y - totalH },
+          { x: e.position.x, y: e.position.y - totalH },
+        ].map(tx);
+        e.position = {
+          x: Math.min(...corners.map((c) => c.x)),
+          y: Math.max(...corners.map((c) => c.y)),
+        };
+      } else {
+        e.position = tx(e.position);
+      }
+      e.colWidths = e.colWidths.map((w) => w * sx);
+      e.rowHeights = e.rowHeights.map((h) => h * sy);
+      e.textHeight *= avgScale;
+      break;
+    }
+    case 'image': {
+      const c = Math.cos(e.rotation);
+      const s = Math.sin(e.rotation);
+      const p00 = e.position;
+      const p10 = { x: p00.x + e.width * c, y: p00.y + e.width * s };
+      const p01 = { x: p00.x - e.height * s, y: p00.y + e.height * c };
+      const p11 = { x: p10.x - e.height * s, y: p10.y + e.height * c };
+      const re = reparameterizeImageFromCorners(tx(p00), tx(p10), tx(p11), tx(p01), flipped);
+      e.position = re.position;
+      e.width = re.width;
+      e.height = re.height;
+      e.rotation = re.rotation;
+      if (e.clipPolygon) e.clipPolygon = e.clipPolygon.map(tx);
+      break;
+    }
+  }
+  return e;
+}
+
+/** AutoCAD STRETCH: move only vertices inside `box` by `delta`, keeping exterior vertices fixed! */
+export function stretchEntity<T extends CadEntity>(
+  entity: T,
+  box: BBox,
+  delta: Point2D,
+): T {
+  const e = cloneEntity(entity);
+  const mvIf = (p: Point2D): Point2D =>
+    bboxContainsPoint(box, p) ? { x: p.x + delta.x, y: p.y + delta.y } : p;
+
+  switch (e.type) {
+    case 'line':
+      e.p1 = mvIf(e.p1);
+      e.p2 = mvIf(e.p2);
+      break;
+    case 'polyline':
+      e.vertices = e.vertices.map((v) => {
+        const np = mvIf(v);
+        return { ...v, x: np.x, y: np.y };
+      });
+      break;
+    case 'spline':
+      e.points = e.points.map(mvIf);
+      break;
+    case 'hatch':
+      e.loops = e.loops.map((loop) => loop.map(mvIf));
+      break;
+    case 'dimension':
+      e.p1 = mvIf(e.p1);
+      e.p2 = mvIf(e.p2);
+      if (e.p3) e.p3 = mvIf(e.p3);
+      e.textPos = mvIf(e.textPos);
+      break;
+    case 'leader':
+      e.points = e.points.map(mvIf);
+      if (e.extraLeaders) e.extraLeaders = e.extraLeaders.map((b) => b.map(mvIf));
+      break;
+    case 'wipeout':
+    case 'mline':
+      e.points = e.points.map(mvIf);
+      break;
+    default:
+      // For circles, arcs, blocks, text: if center/position inside box, move whole entity
+      if (
+        ('center' in e && bboxContainsPoint(box, e.center)) ||
+        ('position' in e && bboxContainsPoint(box, e.position))
+      ) {
+        return translateEntity(e, delta.x, delta.y);
+      }
+  }
+  return e;
+}
+
+// ---------- EXPLODE & JOIN ----------
+
+export function explodeEntity(entity: CadEntity, doc: CadDocument): CadEntity[] | null {
+  const style = {
+    layer: entity.layer,
+    color: entity.color,
+    linetype: entity.linetype,
+    lineweight: entity.lineweight,
+    ltscale: entity.ltscale,
+    visible: entity.visible,
+  };
+
+  if (entity.type === 'polyline') {
+    const pieces = decomposePolyline(entity.vertices, entity.closed);
+    if (pieces.length === 0) return null;
+    return pieces.map((pc) =>
+      pc.kind === 'line'
+        ? ({ ...style, id: createId(), type: 'line', p1: pc.p1, p2: pc.p2 } as LineEntity)
+        : ({
+            ...style,
+            id: createId(),
+            type: 'arc',
+            center: pc.arc.center,
+            radius: pc.arc.radius,
+            startAngle: pc.arc.startAngle,
+            endAngle: pc.arc.endAngle,
+            clockwise: pc.arc.clockwise,
+          } as ArcEntity),
+    );
+  }
+
+  if (entity.type === 'insert') {
+    let children = resolveInsertEntities(entity, doc, 0, new Set(), undefined, undefined, { applyLayerVisibility: false });
+    if (entity.clipPolygon && entity.clipPolygon.length >= 3) {
+      children = clipEntitiesToPolygon(children, entity.clipPolygon, doc);
+    }
+    return children.map((c) => {
+      const next = { ...c, id: createId() } as CadEntity;
+      if ('dxfHandle' in next) delete (next as { dxfHandle?: string }).dxfHandle;
+      return next;
+    });
+  }
+
+  if (entity.type === 'donut') {
+    const midR = (entity.innerRadius + entity.outerRadius) * 0.5;
+    const thick = Math.max(1e-4, entity.outerRadius - entity.innerRadius);
+    if (midR > 1e-5) {
+      return [
+        {
+          ...style,
+          id: createId(),
+          type: 'polyline',
+          closed: true,
+          width: thick,
+          vertices: [
+            { x: entity.center.x + midR, y: entity.center.y, bulge: 1 },
+            { x: entity.center.x - midR, y: entity.center.y, bulge: 1 },
+          ],
+        } as PolylineEntity,
+      ];
+    }
+    return [
+      { ...style, id: createId(), type: 'circle', center: { ...entity.center }, radius: entity.outerRadius },
+    ];
+  }
+
+  if (entity.type === 'dimension') {
+    const ds = resolveDimStyle(entity, doc);
+    const g = computeDimensionGeometry(entity, doc);
+    const sc = entity.dimScale ?? ds.scale ?? 1;
+    const th = ds.textHeight * sc;
+    const out: CadEntity[] = [];
+    if (g.jogPath && g.jogPath.length >= 2) {
+      out.push({
+        ...style,
+        id: createId(),
+        type: 'polyline',
+        vertices: g.jogPath.map((p) => ({ x: p.x, y: p.y })),
+        closed: false,
+      } as PolylineEntity);
+    } else if (g.arc) {
+      out.push({
+        ...style,
+        id: createId(),
+        type: 'arc',
+        center: g.arc.center,
+        radius: g.arc.radius,
+        startAngle: g.arc.startAngle,
+        endAngle: g.arc.endAngle,
+      });
+    } else {
+      out.push({ ...style, id: createId(), type: 'line', p1: g.dimLineStart, p2: g.dimLineEnd });
+    }
+    for (const tk of computeDimensionTicks(entity, g, doc)) {
+      if (tk.kind === 'archtick') {
+        out.push({ ...style, id: createId(), type: 'line', p1: tk.p1, p2: tk.p2 });
+      } else {
+        out.push({
+          ...style,
+          id: createId(),
+          type: 'hatch',
+          pattern: 'SOLID',
+          solidOpacity: 1,
+          angle: 0,
+          scale: 1,
+          loops: [tk.kind === 'dot' ? tk.loop : tk.triangle],
+        } as HatchEntity);
+      }
+    }
+    if (g.ext1Start && g.ext1End) {
+      out.push({ ...style, id: createId(), type: 'line', p1: g.ext1Start, p2: g.ext1End });
+    }
+    if (g.ext2Start && g.ext2End) {
+      out.push({ ...style, id: createId(), type: 'line', p1: g.ext2Start, p2: g.ext2End });
+    }
+    out.push({
+      ...style,
+      id: createId(),
+      type: 'text',
+      position: computeDimensionTextPos(g, th),
+      text: g.label,
+      height: th,
+      rotation: g.textAngle,
+      align: 'center',
+    });
+    return out;
+  }
+
+  if (entity.type === 'hatch') {
+    const out: CadEntity[] = [];
+    for (const loop of entity.loops) {
+      if (loop.length >= 2) {
+        out.push({
+          ...style,
+          id: createId(),
+          type: 'polyline',
+          vertices: loop.map((p) => ({ x: p.x, y: p.y })),
+          closed: true,
+        });
+      }
+    }
+    return out.length > 0 ? out : null;
+  }
+
+  if (entity.type === 'leader') {
+    const out: CadEntity[] = [];
+    const arrSz = entity.arrowSize ?? doc.dimStyle?.arrowSize ?? 4;
+    for (const branch of [entity.points, ...(entity.extraLeaders ?? [])]) {
+      for (let i = 0; i < branch.length - 1; i++) {
+        out.push({ ...style, id: createId(), type: 'line', p1: branch[i], p2: branch[i + 1] });
+      }
+      if (branch.length >= 2 && arrSz > 1e-4 && dist(branch[0], branch[1]) > 1e-4) {
+        out.push({
+          ...style,
+          id: createId(),
+          type: 'hatch',
+          pattern: 'SOLID',
+          solidOpacity: 1,
+          angle: 0,
+          scale: 1,
+          loops: [makeArrowTriangle(branch[0], angleBetweenPoints(branch[0], branch[1]), arrSz)],
+        } as HatchEntity);
+      }
+    }
+    if (entity.text && entity.points.length > 0) {
+      const last = entity.points[entity.points.length - 1];
+      out.push({
+        ...style,
+        id: createId(),
+        type: 'text',
+        position: { x: last.x + entity.textHeight * 0.4, y: last.y },
+        text: entity.text,
+        height: entity.textHeight,
+        rotation: 0,
+        align: 'left',
+      });
+    }
+    return out;
+  }
+
+  if (entity.type === 'mline') {
+    const { left, right } = computeMLineOutlines(entity.points, entity.width, entity.justification, entity.closed);
+    const out: CadEntity[] = [];
+    for (const arr of [left, right]) {
+      const count = entity.closed ? arr.length : arr.length - 1;
+      for (let i = 0; i < count; i++) {
+        out.push({ ...style, id: createId(), type: 'line', p1: arr[i], p2: arr[(i + 1) % arr.length] });
+      }
+    }
+    if (!entity.closed && entity.caps && left.length >= 2 && right.length >= 2) {
+      out.push({ ...style, id: createId(), type: 'line', p1: left[0], p2: right[0] });
+      out.push({ ...style, id: createId(), type: 'line', p1: left[left.length - 1], p2: right[right.length - 1] });
+    }
+    return out;
+  }
+
+  if (entity.type === 'wipeout' && entity.points.length >= 3) {
+    return [{ ...style, id: createId(), type: 'polyline', vertices: entity.points.map((p) => ({ x: p.x, y: p.y })), closed: true }];
+  }
+
+  if (entity.type === 'table') {
+    const out: CadEntity[] = [];
+    const totalW = entity.colWidths.reduce((a, b) => a + b, 0);
+    const titleH = entity.title ? entity.textHeight * 2.2 : 0;
+    const totalH = titleH + entity.rowHeights.reduce((a, b) => a + b, 0);
+    // Horizontal lines
+    let cy = entity.position.y;
+    out.push({ ...style, id: createId(), type: 'line', p1: { x: entity.position.x, y: cy }, p2: { x: entity.position.x + totalW, y: cy } });
+    if (entity.title) {
+      out.push({ ...style, id: createId(), type: 'text', position: { x: entity.position.x + totalW * 0.5, y: cy - titleH * 0.7 }, text: entity.title, height: entity.textHeight * 1.1, rotation: 0, align: 'center', bold: true });
+      cy -= titleH;
+      out.push({ ...style, id: createId(), type: 'line', p1: { x: entity.position.x, y: cy }, p2: { x: entity.position.x + totalW, y: cy } });
+    }
+    for (let r = 0; r < entity.rows; r++) {
+      const rh = entity.rowHeights[r] ?? entity.textHeight * 2;
+      let cx = entity.position.x;
+      for (let c = 0; c < entity.cols; c++) {
+        const cw = entity.colWidths[c] ?? 60;
+        const val = entity.cells[r]?.[c] ?? '';
+        if (val) {
+          out.push({ ...style, id: createId(), type: 'text', position: { x: cx + 4, y: cy - rh * 0.7 }, text: val, height: entity.textHeight, rotation: 0, align: 'left' });
+        }
+        cx += cw;
+      }
+      cy -= rh;
+      out.push({ ...style, id: createId(), type: 'line', p1: { x: entity.position.x, y: cy }, p2: { x: entity.position.x + totalW, y: cy } });
+    }
+    // Vertical lines
+    let vx = entity.position.x;
+    for (let c = 0; c <= entity.cols; c++) {
+      const startY = c === 0 || c === entity.cols ? entity.position.y : entity.position.y - titleH;
+      out.push({ ...style, id: createId(), type: 'line', p1: { x: vx, y: startY }, p2: { x: vx, y: entity.position.y - totalH } });
+      if (c < entity.cols) vx += entity.colWidths[c] ?? 60;
+    }
+    return out;
+  }
+
+  return null;
+}
+
+/** AutoCAD JOIN: connect touching lines, arcs, and open polylines into continuous LWPolylines! */
+export function joinEntities(
+  entities: readonly CadEntity[],
+  tol = 1e-3,
+): { joined: PolylineEntity[]; consumedIds: Set<string> } {
+  interface ChainPiece {
+    sourceId: string;
+    start: Point2D;
+    end: Point2D;
+    bulge: number;
+    template: CadEntity;
+  }
+
+  const pieces: ChainPiece[] = [];
+  for (const e of entities) {
+    if (e.type === 'line') {
+      pieces.push({ sourceId: e.id, start: e.p1, end: e.p2, bulge: 0, template: e });
+    } else if (e.type === 'arc') {
+      const { start, end } = arcEndpoints(e);
+      pieces.push({
+        sourceId: e.id,
+        start,
+        end,
+        bulge: arcToBulge(e.startAngle, e.endAngle, !!e.clockwise),
+        template: e,
+      });
+    } else if (e.type === 'polyline' && !e.closed) {
+      const dec = decomposePolyline(e.vertices, false);
+      for (const pc of dec) {
+        pieces.push({
+          sourceId: e.id,
+          start: pc.p1,
+          end: pc.p2,
+          bulge: pc.kind === 'arc' ? arcToBulge(pc.arc.startAngle, pc.arc.endAngle, !!pc.arc.clockwise) : 0,
+          template: e,
+        });
+      }
+    }
+  }
+
+  if (pieces.length < 2) return { joined: [], consumedIds: new Set() };
+
+  const used = new Array<boolean>(pieces.length).fill(false);
+  const joined: PolylineEntity[] = [];
+  const consumedIds = new Set<string>();
+
+  for (let i = 0; i < pieces.length; i++) {
+    if (used[i]) continue;
+    used[i] = true;
+    const chain: ChainPiece[] = [pieces[i]];
+    const sourceIds = new Set<string>([pieces[i].sourceId]);
+
+    let extended = true;
+    while (extended) {
+      extended = false;
+      const head = chain[0].start;
+      const tail = chain[chain.length - 1].end;
+
+      for (let j = 0; j < pieces.length; j++) {
+        if (used[j]) continue;
+        const cand = pieces[j];
+        if (eqPt(tail, cand.start, tol)) {
+          chain.push(cand);
+          used[j] = true;
+          sourceIds.add(cand.sourceId);
+          extended = true;
+          break;
+        } else if (eqPt(tail, cand.end, tol)) {
+          chain.push({ ...cand, start: cand.end, end: cand.start, bulge: -cand.bulge });
+          used[j] = true;
+          sourceIds.add(cand.sourceId);
+          extended = true;
+          break;
+        } else if (eqPt(head, cand.end, tol)) {
+          chain.unshift(cand);
+          used[j] = true;
+          sourceIds.add(cand.sourceId);
+          extended = true;
+          break;
+        } else if (eqPt(head, cand.start, tol)) {
+          chain.unshift({ ...cand, start: cand.end, end: cand.start, bulge: -cand.bulge });
+          used[j] = true;
+          sourceIds.add(cand.sourceId);
+          extended = true;
+          break;
+        }
+      }
+    }
+
+    if (sourceIds.size >= 2) {
+      const closed = eqPt(chain[0].start, chain[chain.length - 1].end, tol);
+      const vertices: PolylineVertex[] = chain.map((c) => ({
+        x: c.start.x,
+        y: c.start.y,
+        bulge: c.bulge || undefined,
+      }));
+      if (!closed) {
+        const last = chain[chain.length - 1];
+        vertices.push({ x: last.end.x, y: last.end.y });
+      }
+      const tmpl = chain[0].template;
+      joined.push({
+        id: createId(),
+        type: 'polyline',
+        layer: tmpl.layer,
+        color: tmpl.color,
+        linetype: tmpl.linetype,
+        lineweight: tmpl.lineweight,
+        ltscale: tmpl.ltscale,
+        vertices,
+        closed,
+      });
+      for (const sid of sourceIds) consumedIds.add(sid);
+    }
+  }
+
+  return { joined, consumedIds };
+}
+
+// ---------- INTERACTIVE AUTOCAD GRIPS ----------
+
+export interface EntityGrip {
+  entityId: string;
+  gripId: string;
+  point: Point2D;
+  kind: 'vertex' | 'midpoint' | 'center' | 'quadrant';
+}
+
+export function getEntityGrips(entity: CadEntity): EntityGrip[] {
+  switch (entity.type) {
+    case 'line':
+      return [
+        { entityId: entity.id, gripId: 'p1', point: entity.p1, kind: 'vertex' },
+        { entityId: entity.id, gripId: 'mid', point: midpoint(entity.p1, entity.p2), kind: 'midpoint' },
+        { entityId: entity.id, gripId: 'p2', point: entity.p2, kind: 'vertex' },
+      ];
+    case 'polyline':
+      return entity.vertices.map((v, idx) => ({
+        entityId: entity.id,
+        gripId: `v${idx}`,
+        point: { x: v.x, y: v.y },
+        kind: 'vertex' as const,
+      }));
+    case 'circle':
+      return [
+        { entityId: entity.id, gripId: 'center', point: entity.center, kind: 'center' },
+        { entityId: entity.id, gripId: 'q0', point: { x: entity.center.x + entity.radius, y: entity.center.y }, kind: 'quadrant' },
+        { entityId: entity.id, gripId: 'q1', point: { x: entity.center.x, y: entity.center.y + entity.radius }, kind: 'quadrant' },
+        { entityId: entity.id, gripId: 'q2', point: { x: entity.center.x - entity.radius, y: entity.center.y }, kind: 'quadrant' },
+        { entityId: entity.id, gripId: 'q3', point: { x: entity.center.x, y: entity.center.y - entity.radius }, kind: 'quadrant' },
+      ];
+    case 'arc': {
+      const { start, end } = arcEndpoints(entity);
+      const mid = arcMidpoint(entity);
+      return [
+        { entityId: entity.id, gripId: 'center', point: entity.center, kind: 'center' },
+        { entityId: entity.id, gripId: 'start', point: start, kind: 'vertex' },
+        { entityId: entity.id, gripId: 'mid', point: mid, kind: 'midpoint' },
+        { entityId: entity.id, gripId: 'end', point: end, kind: 'vertex' },
+      ];
+    }
+    case 'ellipse':
+      return [
+        { entityId: entity.id, gripId: 'center', point: entity.center, kind: 'center' },
+        { entityId: entity.id, gripId: 'rx', point: polarPoint(entity.center, entity.rx, entity.rotation), kind: 'quadrant' },
+        { entityId: entity.id, gripId: 'ry', point: polarPoint(entity.center, entity.ry, entity.rotation + Math.PI * 0.5), kind: 'quadrant' },
+      ];
+    case 'spline':
+      return entity.points.map((p, idx) => ({
+        entityId: entity.id,
+        gripId: `p${idx}`,
+        point: p,
+        kind: 'vertex' as const,
+      }));
+    case 'point':
+    case 'text':
+    case 'mtext':
+    case 'insert':
+      return [{ entityId: entity.id, gripId: 'pos', point: entity.position, kind: 'center' }];
+    case 'dimension': {
+      const grips: EntityGrip[] = [
+        { entityId: entity.id, gripId: 'p1', point: entity.p1, kind: 'vertex' },
+        { entityId: entity.id, gripId: 'p2', point: entity.p2, kind: 'vertex' },
+        { entityId: entity.id, gripId: 'textPos', point: entity.textPos, kind: 'midpoint' },
+      ];
+      if (entity.p3) grips.push({ entityId: entity.id, gripId: 'p3', point: entity.p3, kind: 'vertex' });
+      return grips;
+    }
+    case 'leader':
+      return entity.points.map((p, idx) => ({
+        entityId: entity.id,
+        gripId: `p${idx}`,
+        point: p,
+        kind: 'vertex' as const,
+      }));
+    case 'donut':
+      return [{ entityId: entity.id, gripId: 'center', point: entity.center, kind: 'center' }];
+    case 'xline':
+    case 'ray':
+      return [
+        { entityId: entity.id, gripId: 'origin', point: entity.origin, kind: 'center' },
+      ];
+    case 'hatch':
+    case 'gradient':
+    case 'region': {
+      const pts = entity.loops[0];
+      if (!pts || pts.length === 0) return [];
+      return [{ entityId: entity.id, gripId: 'centroid', point: polygonCentroid(pts), kind: 'center' }];
+    }
+    case 'tolerance':
+    case 'xref':
+      return [{ entityId: entity.id, gripId: 'pos', point: entity.position, kind: 'center' }];
+    case 'arctext':
+      return [{ entityId: entity.id, gripId: 'center', point: entity.center, kind: 'center' }];
+    case 'wipeout':
+    case 'mline':
+      return entity.points.map((p, idx) => ({ entityId: entity.id, gripId: `p${idx}`, point: p, kind: 'vertex' as const }));
+    case 'table':
+      return [{ entityId: entity.id, gripId: 'pos', point: entity.position, kind: 'center' }];
+    case 'image':
+      return [
+        { entityId: entity.id, gripId: 'pos', point: entity.position, kind: 'center' },
+        { entityId: entity.id, gripId: 'corner', point: rotatePoint({ x: entity.position.x + entity.width, y: entity.position.y + entity.height }, entity.position, entity.rotation), kind: 'vertex' },
+      ];
+  }
+}
+
+export function applyEntityGripMove(entity: CadEntity, gripId: string, newPos: Point2D): CadEntity {
+  const e = cloneEntity(entity);
+  switch (e.type) {
+    case 'line':
+      if (gripId === 'p1') e.p1 = { ...newPos };
+      else if (gripId === 'p2') e.p2 = { ...newPos };
+      else if (gripId === 'mid') {
+        const cur = midpoint(e.p1, e.p2);
+        return translateEntity(e, newPos.x - cur.x, newPos.y - cur.y);
+      }
+      break;
+    case 'polyline': {
+      const idx = Number(gripId.slice(1));
+      if (idx >= 0 && idx < e.vertices.length) {
+        e.vertices[idx] = { ...e.vertices[idx], x: newPos.x, y: newPos.y };
+      }
+      break;
+    }
+    case 'circle':
+      if (gripId === 'center') e.center = { ...newPos };
+      else {
+        const nr = dist(e.center, newPos);
+        if (nr > 1e-4) e.radius = nr;
+      }
+      break;
+    case 'arc':
+      if (gripId === 'center') e.center = { ...newPos };
+      else if (gripId === 'start') {
+        e.startAngle = normalizeAngle(angleBetweenPoints(e.center, newPos));
+      } else if (gripId === 'end') {
+        e.endAngle = normalizeAngle(angleBetweenPoints(e.center, newPos));
+      } else if (gripId === 'mid') {
+        const nr = dist(e.center, newPos);
+        if (nr > 1e-4) e.radius = nr;
+      }
+      break;
+    case 'ellipse':
+      if (gripId === 'center') e.center = { ...newPos };
+      else if (gripId === 'rx') {
+        const d = dist(e.center, newPos);
+        if (d > 1e-4) {
+          e.rx = d;
+          e.rotation = angleBetweenPoints(e.center, newPos);
+        }
+      } else if (gripId === 'ry') {
+        const d = dist(e.center, newPos);
+        if (d > 1e-4) e.ry = d;
+      }
+      break;
+    case 'spline': {
+      const idx = Number(gripId.slice(1));
+      if (idx >= 0 && idx < e.points.length) e.points[idx] = { ...newPos };
+      break;
+    }
+    case 'point':
+    case 'text':
+    case 'mtext':
+    case 'insert':
+      e.position = { ...newPos };
+      break;
+    case 'dimension':
+      if (gripId === 'p1') e.p1 = { ...newPos };
+      else if (gripId === 'p2') e.p2 = { ...newPos };
+      else if (gripId === 'p3') e.p3 = { ...newPos };
+      else if (gripId === 'textPos') e.textPos = { ...newPos };
+      break;
+    case 'leader': {
+      const idx = Number(gripId.slice(1));
+      if (idx >= 0 && idx < e.points.length) e.points[idx] = { ...newPos };
+      break;
+    }
+    case 'donut':
+      e.center = { ...newPos };
+      break;
+    case 'xline':
+    case 'ray':
+      e.origin = { ...newPos };
+      break;
+    case 'hatch':
+    case 'gradient':
+    case 'region': {
+      const c = polygonCentroid(e.loops[0] ?? []);
+      return translateEntity(e, newPos.x - c.x, newPos.y - c.y);
+    }
+    case 'tolerance':
+    case 'xref':
+      e.position = { ...newPos };
+      break;
+    case 'arctext':
+      e.center = { ...newPos };
+      break;
+    case 'wipeout':
+    case 'mline': {
+      const idx = Number(gripId.slice(1));
+      if (idx >= 0 && idx < e.points.length) e.points[idx] = { ...newPos };
+      break;
+    }
+    case 'table':
+      e.position = { ...newPos };
+      break;
+    case 'image':
+      if (gripId === 'pos') e.position = { ...newPos };
+      else if (gripId === 'corner') {
+        const local = rotatePoint(newPos, e.position, -e.rotation);
+        const nw = Math.max(5, local.x - e.position.x);
+        const nh = Math.max(5, local.y - e.position.y);
+        e.width = nw;
+        e.height = nh;
+      }
+      break;
+  }
+  return e;
+}
+
+// ---------- HATCH BOUNDARY HELPERS ----------
+
+export function extractClosedLoop(entity: CadEntity): Point2D[] | null {
+  if (entity.type === 'polyline' && entity.vertices.length >= 3) {
+    const isClosed =
+      entity.closed ||
+      eqPt(entity.vertices[0], entity.vertices[entity.vertices.length - 1], 1e-3);
+    if (!isClosed) return null;
+    return samplePolyline(entity.vertices, true);
+  }
+  if (entity.type === 'circle') {
+    const pts: Point2D[] = [];
+    const n = 64;
+    for (let i = 0; i < n; i++) {
+      const a = (TWO_PI * i) / n;
+      pts.push({ x: entity.center.x + entity.radius * Math.cos(a), y: entity.center.y + entity.radius * Math.sin(a) });
+    }
+    return pts;
+  }
+  if (entity.type === 'ellipse' && entity.startAngle === undefined) {
+    return sampleEllipse(entity, 64);
+  }
+  if (entity.type === 'spline' && entity.closed && entity.points.length >= 3) {
+    return sampleSplineEntity(entity, 12);
+  }
+  if (entity.type === 'wipeout' && entity.points.length >= 3) {
+    return entity.points.map((p) => ({ ...p }));
+  }
+  return null;
+}
+
+/**
+ * Find smallest closed boundary containing `seedPoint` (for HATCH & BOUNDARY!).
+ * Uses BOTH closed single entities AND planar-graph minimal cycle tracing across intersecting
+ * LINEs, ARCs, POLYLINEs, and CIRCLEs — just like real AutoCAD!
+ */
+export function detectEnclosedLoops(doc: CadDocument, seedPoint: Point2D): Point2D[][] | null {
+  const candidates: Array<{ loop: Point2D[]; area: number; isSingleEntity: boolean }> = [];
+  for (const e of doc.entities) {
+    if (!isEntityVisible(e, doc)) continue;
+    const loop = extractClosedLoop(e);
+    if (!loop || loop.length < 3) continue;
+    if (pointInPolygon(seedPoint, loop)) {
+      candidates.push({ loop, area: polygonArea(loop), isSingleEntity: true });
+    }
+  }
+
+  // Also trace planar-graph faces across separate intersecting lines/arcs/polylines!
+  const allPrims: CurvePrimitive[] = [];
+  for (const e of doc.entities) {
+    if (!isEntityVisible(e, doc)) continue;
+    if (e.type === 'hatch' || e.type === 'text' || e.type === 'mtext' || e.type === 'dimension' || e.type === 'image') continue;
+    allPrims.push(...entityToPrimitives(e, doc));
+  }
+  const traced = traceEnclosedCycle(allPrims, seedPoint);
+  if (traced && traced.length >= 3) {
+    const tracedArea = polygonArea(traced);
+    const tracedBB = bboxFromPoints(traced);
+    // Prefer exact single-entity 64-gon loop (circle/ellipse/polyline) over coarser 36-gon traced cycle of the SAME boundary!
+    const duplicatesSingle = candidates.some((c) => {
+      if (!c.isSingleEntity) return false;
+      const areaDiff = Math.abs(c.area - tracedArea) / Math.max(c.area, 1e-6);
+      if (areaDiff > 0.03) return false;
+      const cb = bboxFromPoints(c.loop);
+      const span = Math.max(cb.maxX - cb.minX, cb.maxY - cb.minY, 1);
+      return (
+        Math.abs(cb.minX - tracedBB.minX) <= span * 0.04 &&
+        Math.abs(cb.maxX - tracedBB.maxX) <= span * 0.04 &&
+        Math.abs(cb.minY - tracedBB.minY) <= span * 0.04 &&
+        Math.abs(cb.maxY - tracedBB.maxY) <= span * 0.04
+      );
+    });
+    if (!duplicatesSingle) {
+      candidates.push({ loop: traced, area: tracedArea, isSingleEntity: false });
+    }
+  }
+
+  if (candidates.length === 0) return null;
+  candidates.sort((a, b) => a.area - b.area);
+  const outer = candidates[0];
+
+  // Also detect interior islands (closed loops strictly inside outer and NOT containing seedPoint!)
+  const islands: Point2D[][] = [];
+  const outerBB = bboxFromPoints(outer.loop);
+  for (const e of doc.entities) {
+    if (!isEntityVisible(e, doc)) continue;
+    const loop = extractClosedLoop(e);
+    if (!loop || loop.length < 3) continue;
+    if (pointInPolygon(seedPoint, loop)) continue;
+    const lb = bboxFromPoints(loop);
+    if (bboxContainsBBox(outerBB, lb) && pointInPolygon(loop[0], outer.loop)) {
+      islands.push(loop);
+    }
+  }
+
+  return [outer.loop, ...islands];
+}
+
+// ---------- INQUIRY / LIST SUMMARY ----------
+
+export interface EntityMetrics {
+  length?: number;
+  area?: number;
+  perimeter?: number;
+  angleDeg?: number;
+  radius?: number;
+  diameter?: number;
+  deltaX?: number;
+  deltaY?: number;
+}
+
+export function getEntityMetrics(entity: CadEntity, doc: CadDocument): EntityMetrics {
+  switch (entity.type) {
+    case 'line': {
+      const d = sub(entity.p2, entity.p1);
+      return {
+        length: Math.hypot(d.x, d.y),
+        deltaX: d.x,
+        deltaY: d.y,
+        angleDeg: normalizeAngle(Math.atan2(d.y, d.x)) * RAD2DEG,
+      };
+    }
+    case 'polyline': {
+      const len = polylineLength(entity.vertices, entity.closed);
+      const pts = samplePolyline(entity.vertices, entity.closed);
+      const isClosed =
+        entity.closed ||
+        (entity.vertices.length >= 3 &&
+          eqPt(entity.vertices[0], entity.vertices[entity.vertices.length - 1], 1e-3));
+      return {
+        length: len,
+        perimeter: isClosed ? len : undefined,
+        area: isClosed ? polygonArea(pts) : undefined,
+      };
+    }
+    case 'circle':
+      return {
+        radius: entity.radius,
+        diameter: entity.radius * 2,
+        perimeter: TWO_PI * entity.radius,
+        area: Math.PI * entity.radius * entity.radius,
+      };
+    case 'arc':
+      return {
+        radius: entity.radius,
+        diameter: entity.radius * 2,
+        length: arcLength(entity),
+        angleDeg:
+          (entity.clockwise
+            ? arcSweepCCW(entity.endAngle, entity.startAngle)
+            : arcSweepCCW(entity.startAngle, entity.endAngle)) * RAD2DEG,
+      };
+    case 'ellipse':
+      return {
+        perimeter: ellipsePerimeter(entity.rx, entity.ry),
+        area: Math.PI * entity.rx * entity.ry,
+        angleDeg: entity.rotation * RAD2DEG,
+      };
+    case 'hatch': {
+      const outer = entity.loops[0];
+      if (!outer) return {};
+      let area = polygonArea(outer);
+      for (let i = 1; i < entity.loops.length; i++) area -= polygonArea(entity.loops[i]);
+      return { area: Math.max(0, area) };
+    }
+    case 'dimension': {
+      const g = computeDimensionGeometry(entity, doc);
+      return { length: g.value };
+    }
+    case 'donut':
+      return {
+        area: Math.PI * (entity.outerRadius ** 2 - entity.innerRadius ** 2),
+      };
+    default:
+      return {};
+  }
+}
+
+export function formatEntityListReport(entity: CadEntity, doc: CadDocument): string[] {
+  const m = getEntityMetrics(entity, doc);
+  const p = doc.settings.precision;
+  const lines = [
+    `  ${entity.type.toUpperCase()}  id=${entity.id}  Layer="${entity.layer}"  Color=${entity.color}  Linetype=${entity.linetype}`,
+  ];
+  if (entity.type === 'line') {
+    lines.push(
+      `    From (${entity.p1.x.toFixed(p)}, ${entity.p1.y.toFixed(p)}) to (${entity.p2.x.toFixed(p)}, ${entity.p2.y.toFixed(p)})`,
+      `    Length=${m.length?.toFixed(p)}  Angle=${m.angleDeg?.toFixed(2)}°  dX=${m.deltaX?.toFixed(p)}  dY=${m.deltaY?.toFixed(p)}`,
+    );
+  } else if (entity.type === 'circle') {
+    lines.push(
+      `    Center (${entity.center.x.toFixed(p)}, ${entity.center.y.toFixed(p)})  R=${entity.radius.toFixed(p)}  Ø=${(entity.radius * 2).toFixed(p)}`,
+      `    Circumference=${m.perimeter?.toFixed(p)}  Area=${m.area?.toFixed(p)}`,
+    );
+  } else if (entity.type === 'arc') {
+    lines.push(
+      `    Center (${entity.center.x.toFixed(p)}, ${entity.center.y.toFixed(p)})  R=${entity.radius.toFixed(p)}  ArcLen=${m.length?.toFixed(p)}  Sweep=${m.angleDeg?.toFixed(2)}°`,
+    );
+  } else if (entity.type === 'polyline') {
+    lines.push(
+      `    Vertices=${entity.vertices.length}  Closed=${entity.closed}  Length=${m.length?.toFixed(p)}${m.area !== undefined ? `  Area=${m.area.toFixed(p)}` : ''}`,
+    );
+  } else if (entity.type === 'text' || entity.type === 'mtext') {
+    lines.push(`    At (${entity.position.x.toFixed(p)}, ${entity.position.y.toFixed(p)})  Height=${entity.height.toFixed(p)}  "${entity.text}"`);
+  } else if (entity.type === 'insert') {
+    lines.push(`    Block="${entity.blockName}"  At (${entity.position.x.toFixed(p)}, ${entity.position.y.toFixed(p)})  Scale=(${entity.scaleX}, ${entity.scaleY})  Rot=${(entity.rotation * RAD2DEG).toFixed(1)}°`);
+  } else if (entity.type === 'dimension') {
+    lines.push(
+      `    DimType=${entity.dimType}  Measured=${m.length?.toFixed(p)}${entity.textOverride ? `  Override="${entity.textOverride}"` : ''}`,
+    );
+  } else if (m.area !== undefined) {
+    lines.push(`    Area=${m.area.toFixed(p)}`);
+  }
+  return lines;
+}
+
+/** Compare layer lists on structural fields only (ignoring view-only `visible`/`frozen` toggles). */
+export function layersStructurallyEqual(a: readonly Layer[], b: readonly Layer[]): boolean {
+  if (a === b) return true;
+  if (a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i++) {
+    const la = a[i];
+    const lb = b[i];
+    if (
+      la.name !== lb.name ||
+      la.color !== lb.color ||
+      la.linetype !== lb.linetype ||
+      la.lineweight !== lb.lineweight ||
+      la.locked !== lb.locked ||
+      la.printable !== lb.printable
+    ) {
+      return false;
+    }
+  }
+  return true;
+}
+
+/** Carry current view-only `visible`/`frozen` layer flags onto a restored Undo/Redo snapshot. */
+export function preserveViewLayerFlags(targetLayers: readonly Layer[], currentLayers: readonly Layer[]): Layer[] {
+  const currentByName = new Map(currentLayers.map((l) => [l.name, l]));
+  let changed = false;
+  const merged = targetLayers.map((l) => {
+    const cur = currentByName.get(l.name);
+    if (cur && (cur.visible !== l.visible || cur.frozen !== l.frozen)) {
+      changed = true;
+      return { ...l, visible: cur.visible, frozen: cur.frozen };
+    }
+    return l;
+  });
+  return changed ? merged : (targetLayers as Layer[]);
+}
+
+/**
+ * Route newly added entities into the active Trace overlay AND protect base-model entities
+ * from deletion/mutation while a review Trace is active (non-destructive markup mode).
+ */
+export function routeAndProtectActiveTrace(
+  prevDoc: CadDocument,
+  nextDoc: CadDocument,
+): { doc: CadDocument; blockedBaseEdit: boolean } {
+  const traceId = prevDoc.activeTraceId;
+  if (!traceId || nextDoc.activeTraceId !== traceId) return { doc: nextDoc, blockedBaseEdit: false };
+  const existingTraces = nextDoc.traces ?? [];
+  if (!existingTraces.some((t) => t.id === traceId)) return { doc: nextDoc, blockedBaseEdit: false };
+
+  const prevById = new Map(prevDoc.entities.map((e) => [e.id, e]));
+  const added = nextDoc.entities.filter((e) => !prevById.has(e.id));
+
+  const nextBaseEntities = nextDoc.entities.filter((e) => prevById.has(e.id));
+  const blocksMutated =
+    nextDoc.blocks !== prevDoc.blocks &&
+    (Object.keys(prevDoc.blocks).length !== Object.keys(nextDoc.blocks).length ||
+      Object.keys(prevDoc.blocks).some((k) => nextDoc.blocks[k] !== prevDoc.blocks[k]));
+  let blockedBaseEdit =
+    nextBaseEntities.length !== prevDoc.entities.length ||
+    !layersStructurallyEqual(prevDoc.layers, nextDoc.layers) ||
+    blocksMutated;
+  if (!blockedBaseEdit) {
+    for (let i = 0; i < nextBaseEntities.length; i++) {
+      const nEnt = nextBaseEntities[i];
+      const pEnt = prevById.get(nEnt.id);
+      if (pEnt !== nEnt) {
+        blockedBaseEdit = true;
+        break;
+      }
+    }
+  }
+
+  if (added.length === 0 && !blockedBaseEdit) {
+    return { doc: nextDoc, blockedBaseEdit: false };
+  }
+
+  if (blockedBaseEdit) {
+    return { doc: prevDoc, blockedBaseEdit: true };
+  }
+
+  return {
+    doc: {
+      ...nextDoc,
+      entities: prevDoc.entities,
+      traces: existingTraces.map((t) =>
+        t.id === traceId ? { ...t, visible: true, entities: [...t.entities, ...added] } : t,
+      ),
+    },
+    blockedBaseEdit: false,
+  };
+}

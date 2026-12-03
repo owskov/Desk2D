@@ -1,0 +1,1027 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import type { Point2D } from '@geom/index';
+import {
+  ArcTextEntity,
+  CadDocument,
+  CadEntity,
+  createBlankDocument,
+  DimensionEntity,
+  GdtSymbol,
+  GradientEntity,
+  GradientStyle,
+  LineEntity,
+  ParametricConstraint,
+  RegionEntity,
+  SplineEntity,
+  ToleranceEntity,
+  TraceOverlay,
+  XrefEntity,
+} from '@core/index';
+import {
+  applyClipPolygon,
+  drawArcTextEntity,
+  drawCompareOverlay,
+  drawConstraintBadges,
+  drawDimensionExtras,
+  drawDynamicBlockGrips,
+  drawGradientEntity,
+  drawIsometricGrid,
+  drawQuickMeasureOverlay,
+  drawRegionEntity,
+  drawSelectionLassoOrFence,
+  drawSplineControlPolygon,
+  drawToleranceEntity,
+  drawTraceBannerAndOverlay,
+  drawXrefFrame,
+} from './advancedDraw';
+
+// ---------- MOCK CONTEXT ----------
+
+interface Call {
+  name: string;
+  args: any[];
+  /** Style snapshot at call time */
+  state: Record<string, any>;
+}
+
+const INITIAL_STATE = {
+  fillStyle: '#000000' as any,
+  strokeStyle: '#000000' as any,
+  lineWidth: 1,
+  globalAlpha: 1,
+  lineCap: 'butt',
+  lineJoin: 'miter',
+  font: '10px sans-serif',
+  textAlign: 'start',
+  textBaseline: 'alphabetic',
+  shadowBlur: 0,
+  dash: [] as number[],
+};
+
+const METHODS = [
+  'beginPath', 'moveTo', 'lineTo', 'closePath', 'arc', 'arcTo', 'stroke', 'fill', 'clip', 'rect',
+  'fillRect', 'strokeRect', 'fillText', 'strokeText', 'translate', 'rotate', 'scale',
+] as const;
+
+/** Records calls, keeps a genuine save/restore state stack, and rejects non-finite coordinates. */
+class RecorderCtx {
+  calls: Call[] = [];
+  stops: { offset: number; color: string }[] = [];
+  state: Record<string, any> = { ...INITIAL_STATE };
+  private stack: Record<string, any>[] = [];
+  underflow = false;
+
+  constructor() {
+    for (const key of Object.keys(INITIAL_STATE)) {
+      if (key === 'dash') continue;
+      Object.defineProperty(this, key, {
+        get: () => this.state[key],
+        set: (v) => {
+          this.state[key] = v;
+        },
+      });
+    }
+    for (const m of METHODS) (this as any)[m] = (...args: any[]) => this.record(m, args);
+  }
+
+  private record(name: string, args: any[]): void {
+    for (const a of args) {
+      if (typeof a === 'number' && !Number.isFinite(a)) throw new TypeError(`${name}: non-finite argument`);
+    }
+    this.calls.push({ name, args, state: { ...this.state } });
+  }
+
+  get depth(): number {
+    return this.stack.length;
+  }
+  save(): void {
+    this.record('save', []);
+    this.stack.push({ ...this.state });
+  }
+  restore(): void {
+    this.record('restore', []);
+    const s = this.stack.pop();
+    if (s) this.state = s;
+    else this.underflow = true;
+  }
+  setLineDash(d: number[]): void {
+    this.record('setLineDash', [d]);
+    this.state.dash = [...d];
+  }
+  measureText(t: string): { width: number } {
+    const px = parseFloat(/([\d.]+)px/.exec(this.state.font)?.[1] ?? '10');
+    return { width: Array.from(t).length * px * 0.6 };
+  }
+  private gradient(name: string, args: number[]) {
+    this.record(name, args);
+    return {
+      kind: name,
+      addColorStop: (offset: number, color: string) => {
+        if (color === 'BYLAYER') throw new SyntaxError('bad color');
+        this.stops.push({ offset, color });
+      },
+    };
+  }
+  createLinearGradient(...args: number[]) {
+    return this.gradient('createLinearGradient', args);
+  }
+  createRadialGradient(...args: number[]) {
+    return this.gradient('createRadialGradient', args);
+  }
+
+  named(name: string): Call[] {
+    return this.calls.filter((c) => c.name === name);
+  }
+  count(name: string): number {
+    return this.named(name).length;
+  }
+  texts(): string[] {
+    return this.named('fillText').map((c) => c.args[0]);
+  }
+}
+
+let rec: RecorderCtx;
+let ctx: CanvasRenderingContext2D;
+
+function resetCtx(): void {
+  rec = new RecorderCtx();
+  ctx = rec as unknown as CanvasRenderingContext2D;
+}
+
+beforeEach(resetCtx);
+
+/** Run a draw call and assert it neither throws, nor leaks any canvas state. */
+function run(draw: () => unknown): void {
+  const before = { ...rec.state };
+  expect(draw).not.toThrow();
+  expect(rec.underflow).toBe(false);
+  expect(rec.depth).toBe(0);
+  expect(rec.count('save')).toBe(rec.count('restore'));
+  expect(rec.state).toEqual(before);
+}
+
+// ---------- FIXTURES ----------
+
+const ZOOM = 2;
+const toScreen = (p: Point2D): Point2D => ({ x: 400 + p.x * ZOOM, y: 300 - p.y * ZOOM });
+const NAN = { x: NaN, y: NaN };
+
+const base = (id = 'e1') => ({
+  id,
+  layer: '0',
+  color: 'BYLAYER' as const,
+  linetype: 'BYLAYER' as const,
+  lineweight: -1,
+  ltscale: 1,
+});
+const square = (s: number, o = 0): Point2D[] => [
+  { x: o, y: o },
+  { x: o + s, y: o },
+  { x: o + s, y: o + s },
+  { x: o, y: o + s },
+];
+const line = (id: string, p1: Point2D, p2: Point2D): LineEntity => ({ ...base(id), type: 'line', p1, p2 });
+
+// ---------- 1. GRADIENT ----------
+
+describe('drawGradientEntity', () => {
+  const make = (gradientStyle: GradientStyle, over: Partial<GradientEntity> = {}): GradientEntity => ({
+    ...base(),
+    type: 'gradient',
+    loops: [square(100), square(20, 40)],
+    color1: '#ff0000',
+    color2: '#0000ff',
+    gradientStyle,
+    angle: 0,
+    ...over,
+  });
+
+  it('linear: two stops along the X extent, clipped even-odd through both loops', () => {
+    run(() => drawGradientEntity(ctx, make('linear'), toScreen, ZOOM, false, false));
+    const [x0, y0, x1, y1] = rec.named('createLinearGradient')[0].args;
+    expect([x0, x1]).toEqual([400, 600]);
+    expect(y0).toBeCloseTo(y1);
+    expect(rec.stops).toEqual([{ offset: 0, color: '#ff0000' }, { offset: 1, color: '#0000ff' }]);
+    expect(rec.named('clip')[0].args).toEqual(['evenodd']);
+    expect(rec.count('closePath')).toBe(2);
+    expect(rec.count('fillRect')).toBe(1);
+    expect(rec.count('stroke')).toBe(0);
+  });
+
+  it('rotates CCW in world space: 90° runs bottom-to-top on screen', () => {
+    run(() => drawGradientEntity(ctx, make('linear', { angle: 90 }), toScreen, ZOOM, false, false));
+    const [x0, y0, x1, y1] = rec.named('createLinearGradient')[0].args;
+    expect(x0).toBeCloseTo(x1);
+    expect(y0).toBeCloseTo(300);
+    expect(y1).toBeCloseTo(100);
+  });
+
+  it('cylindrical is a mirrored linear gradient', () => {
+    run(() => drawGradientEntity(ctx, make('cylindrical'), toScreen, ZOOM, false, false));
+    expect(rec.stops.map((s) => [s.offset, s.color])).toEqual([[0, '#ff0000'], [0.5, '#0000ff'], [1, '#ff0000']]);
+  });
+
+  it('radial is concentric; spherical shifts its focus along the angle', () => {
+    run(() => drawGradientEntity(ctx, make('radial'), toScreen, ZOOM, false, false));
+    run(() => drawGradientEntity(ctx, make('spherical', { angle: 90 }), toScreen, ZOOM, false, false));
+    const [radial, spherical] = rec.named('createRadialGradient').map((c) => c.args);
+    expect(radial.slice(0, 2)).toEqual(radial.slice(3, 5));
+    expect(spherical[0]).toBeCloseTo(spherical[3]);
+    expect(spherical[1]).toBeLessThan(spherical[4]);
+    // Focus must stay inside the outer circle or the canvas paints a cone.
+    expect(Math.abs(spherical[1] - spherical[4])).toBeLessThan(spherical[5]);
+  });
+
+  it('multiplies opacity into the caller alpha and outlines selection/hover', () => {
+    rec.state.globalAlpha = 0.5;
+    run(() => drawGradientEntity(ctx, make('linear', { opacity: 0.5 }), toScreen, ZOOM, true, false));
+    expect(rec.named('fillRect')[0].state.globalAlpha).toBeCloseTo(0.25);
+    expect(rec.named('stroke')[0].state).toMatchObject({ strokeStyle: '#60a5fa', dash: [7, 4], globalAlpha: 0.5 });
+    run(() => drawGradientEntity(ctx, make('linear'), toScreen, ZOOM, false, true));
+    expect(rec.named('stroke')[1].state).toMatchObject({ strokeStyle: '#38bdf8', dash: [] });
+  });
+
+  it('survives invalid colors, degenerate loops and NaN', () => {
+    run(() => drawGradientEntity(ctx, make('linear', { color1: 'BYLAYER' }), toScreen, ZOOM, false, false));
+    expect(rec.stops[0].color).toBe('#808080');
+    run(() => drawGradientEntity(ctx, make('radial', { loops: [] }), toScreen, ZOOM, true, true));
+    run(() => drawGradientEntity(ctx, make('radial', { loops: [[NAN, NAN, NAN]] }), toScreen, ZOOM, true, true));
+    run(() => drawGradientEntity(ctx, make('linear', { angle: NaN }), toScreen, ZOOM, true, true));
+  });
+
+  it('still paints the valid loops when another loop is corrupt', () => {
+    run(() => drawGradientEntity(ctx, make('linear', { loops: [square(100), [NAN, NAN, NAN]] }), toScreen, ZOOM, false, false));
+    expect(rec.count('fillRect')).toBe(1);
+  });
+});
+
+// ---------- 2. REGION ----------
+
+describe('drawRegionEntity', () => {
+  const region: RegionEntity = { ...base(), type: 'region', loops: [square(100), square(20, 40)] };
+
+  it('tints even-odd at 0.16 and strokes a full-alpha perimeter', () => {
+    run(() => drawRegionEntity(ctx, region, toScreen, '#abcdef', false, false));
+    const fill = rec.named('fill')[0];
+    expect(fill.args).toEqual(['evenodd']);
+    expect(fill.state).toMatchObject({ fillStyle: '#abcdef', globalAlpha: 0.16 });
+    expect(rec.named('stroke')[0].state).toMatchObject({ strokeStyle: '#abcdef', globalAlpha: 1 });
+  });
+
+  it('keeps BYLAYER line width, and honors custom opacity, hover and selection', () => {
+    rec.state.lineWidth = 5;
+    run(() => drawRegionEntity(ctx, { ...region, fillOpacity: 0.4 }, toScreen, '#fff', false, false));
+    expect(rec.named('fill')[0].state.globalAlpha).toBe(0.4);
+    expect(rec.named('stroke')[0].state.lineWidth).toBe(5);
+    rec.state.lineWidth = 1;
+    run(() => drawRegionEntity(ctx, region, toScreen, '#fff', true, false));
+    expect(rec.named('stroke')[1].state).toMatchObject({ dash: [7, 4], lineWidth: 2.3 });
+    run(() => drawRegionEntity(ctx, region, toScreen, '#fff', false, true));
+    expect(rec.named('stroke')[2].state.lineWidth).toBe(2.25);
+  });
+
+  it('draws nothing for degenerate loops', () => {
+    run(() => drawRegionEntity(ctx, { ...region, loops: [[{ x: 0, y: 0 }]] }, toScreen, '#fff', true, true));
+    expect(rec.calls).toHaveLength(0);
+  });
+});
+
+// ---------- 3. TOLERANCE ----------
+
+describe('drawToleranceEntity', () => {
+  const tol: ToleranceEntity = {
+    ...base(),
+    type: 'tolerance',
+    position: { x: 0, y: 0 },
+    height: 10,
+    symbol: 'position',
+    diameterSymbol: true,
+    toleranceValue: '0.05',
+    materialCondition: 'M',
+    datum1: 'A',
+    datum2: 'B',
+    datum3: 'C',
+  };
+
+  it('draws [ symbol | Ø0.05 Ⓜ | A | B | C ] left-to-right in a frame two heights tall', () => {
+    run(() => drawToleranceEntity(ctx, tol, toScreen, ZOOM, '#fff', false));
+    expect(rec.texts()).toEqual(['Ø0.05', 'M', 'A', 'B', 'C']);
+    const xs = rec.named('fillText').map((c) => c.args[1]);
+    expect([...xs].sort((a, b) => a - b)).toEqual(xs);
+    const [x, y, w, h] = rec.named('strokeRect')[0].args;
+    expect([x, y, h]).toEqual([400, 260, 40]);
+    expect(Math.max(...xs)).toBeLessThan(x + w);
+    // Position symbol circle + modifier circle
+    expect(rec.count('arc')).toBe(2);
+    // 4 full-height cell dividers
+    const dividers = rec.calls.filter(
+      (c, i) => c.name === 'lineTo' && c.args[1] === 300 && rec.calls[i - 1].args[1] === 260,
+    );
+    expect(dividers).toHaveLength(4);
+  });
+
+  it('omits empty modifier and datum cells, and scales with zoom', () => {
+    const bare: ToleranceEntity = {
+      ...tol,
+      symbol: 'flatness',
+      diameterSymbol: false,
+      materialCondition: '',
+      datum1: ' ',
+      datum2: undefined,
+      datum3: undefined,
+    };
+    run(() => drawToleranceEntity(ctx, bare, toScreen, 2, '#fff', false));
+    run(() => drawToleranceEntity(ctx, bare, toScreen, 4, '#fff', false));
+    expect(rec.texts()).toEqual(['0.05', '0.05']);
+    const [a, b] = rec.named('strokeRect').map((c) => c.args);
+    expect(b[2]).toBeCloseTo(a[2] * 2);
+    expect(b[3]).toBeCloseTo(a[3] * 2);
+  });
+
+  it('renders a distinct vector for all 14 characteristics', () => {
+    const symbols: GdtSymbol[] = [
+      'position', 'perpendicularity', 'parallelism', 'concentricity', 'flatness', 'straightness', 'circularity',
+      'cylindricity', 'profileLine', 'profileSurface', 'angularity', 'runout', 'totalRunout', 'symmetry',
+    ];
+    const signatures = symbols.map((symbol) => {
+      resetCtx();
+      run(() => drawToleranceEntity(ctx, { ...tol, symbol }, toScreen, ZOOM, '#fff', false));
+      return JSON.stringify(rec.calls.map((c) => [c.name, c.args]));
+    });
+    expect(new Set(signatures).size).toBe(14);
+  });
+
+  it('adds a dashed selection box, degrades when tiny, and ignores NaN', () => {
+    run(() => drawToleranceEntity(ctx, tol, toScreen, ZOOM, '#fff', true));
+    expect(rec.named('strokeRect')[1].state.dash).toEqual([6, 4]);
+    const texts = rec.count('fillText');
+    run(() => drawToleranceEntity(ctx, tol, toScreen, 0.1, '#fff', false));
+    run(() => drawToleranceEntity(ctx, { ...tol, position: NAN }, toScreen, ZOOM, '#fff', false));
+    run(() => drawToleranceEntity(ctx, tol, toScreen, 0, '#fff', false));
+    expect(rec.count('fillText')).toBe(texts);
+  });
+});
+
+// ---------- 4. ARC TEXT ----------
+
+describe('drawArcTextEntity', () => {
+  const make = (over: Partial<ArcTextEntity> = {}): ArcTextEntity => ({
+    ...base(),
+    type: 'arctext',
+    center: { x: 0, y: 0 },
+    radius: 100,
+    startAngle: Math.PI / 4,
+    endAngle: (3 * Math.PI) / 4,
+    text: 'ABC',
+    height: 10,
+    side: 'convex',
+    ...over,
+  });
+  const positions = () => rec.named('translate').map((c) => ({ x: c.args[0], y: c.args[1] }));
+  const rotations = () => rec.named('rotate').map((c) => c.args[0] as number);
+  const radiusOf = (p: Point2D) => Math.hypot(p.x - 400, p.y - 300) / ZOOM;
+
+  it('convex: reads left-to-right over the top, upright at the crown, tangent elsewhere', () => {
+    run(() => drawArcTextEntity(ctx, make(), toScreen, ZOOM, '#fff'));
+    expect(rec.texts()).toEqual(['A', 'B', 'C']);
+    const [a, b, c] = positions();
+    expect(a.x).toBeLessThan(b.x);
+    expect(b.x).toBeLessThan(c.x);
+    expect(b.x).toBeCloseTo(400);
+    for (const p of [a, b, c]) expect(radiusOf(p)).toBeCloseTo(100);
+    const [ra, rb, rc] = rotations();
+    expect(rb).toBeCloseTo(0);
+    expect(ra).toBeLessThan(0); // climbing on the left
+    expect(rc).toBeCloseTo(-ra);
+    // Rotation is exactly perpendicular to the radius
+    const radial = { x: a.x - 400, y: a.y - 300 };
+    expect(radial.x * Math.cos(ra) + radial.y * Math.sin(ra)).toBeCloseTo(0);
+  });
+
+  it('concave: reads left-to-right and upright in the bottom of a bowl', () => {
+    const e = make({
+      side: 'concave',
+      startAngle: (5 * Math.PI) / 4,
+      endAngle: (7 * Math.PI) / 4,
+      offsetFromArc: 5,
+    });
+    run(() => drawArcTextEntity(ctx, e, toScreen, ZOOM, '#fff'));
+    const [a, b, c] = positions();
+    expect(a.x).toBeLessThan(b.x);
+    expect(b.x).toBeLessThan(c.x);
+    expect(b.y).toBeGreaterThan(300);
+    expect(rotations()[1]).toBeCloseTo(0);
+    expect(radiusOf(b)).toBeCloseTo(95); // offset goes inward
+  });
+
+  it('applies outward offset, wraps through 0°, centers one glyph, skips spaces', () => {
+    run(() => drawArcTextEntity(ctx, make({ offsetFromArc: 8, text: 'X' }), toScreen, ZOOM, '#fff'));
+    expect(radiusOf(positions()[0])).toBeCloseTo(108);
+    expect(positions()[0].x).toBeCloseTo(400);
+    const wrap = make({ text: 'Y', startAngle: -Math.PI / 4, endAngle: Math.PI / 4 });
+    run(() => drawArcTextEntity(ctx, wrap, toScreen, ZOOM, '#fff'));
+    expect(positions()[1].y).toBeCloseTo(300);
+    expect(rotations()[1]).toBeCloseTo(Math.PI / 2);
+    run(() => drawArcTextEntity(ctx, make({ text: 'A B' }), toScreen, ZOOM, '#fff'));
+    expect(rec.texts()).toEqual(['X', 'Y', 'A', 'B']);
+  });
+
+  it('keeps surrogate pairs whole and ignores degenerate input', () => {
+    run(() => drawArcTextEntity(ctx, make({ text: '𝔸' }), toScreen, ZOOM, '#fff'));
+    expect(rec.texts()).toEqual(['𝔸']);
+    run(() => drawArcTextEntity(ctx, make({ text: '' }), toScreen, ZOOM, '#fff'));
+    run(() => drawArcTextEntity(ctx, make({ radius: 0 }), toScreen, ZOOM, '#fff'));
+    run(() => drawArcTextEntity(ctx, make({ center: NAN }), toScreen, ZOOM, '#fff'));
+    run(() => drawArcTextEntity(ctx, make(), toScreen, 0.01, '#fff'));
+    expect(rec.count('fillText')).toBe(1);
+  });
+});
+
+// ---------- 5. XREF ----------
+
+describe('drawXrefFrame / applyClipPolygon', () => {
+  const make = (over: Partial<XrefEntity> = {}): XrefEntity => ({
+    ...base(),
+    type: 'xref',
+    name: 'SITE',
+    fileName: 'site.dwg',
+    position: { x: 10, y: 0 },
+    scaleX: 2,
+    scaleY: 1,
+    rotation: Math.PI / 2,
+    opacity: 1,
+    loaded: true,
+    entities: [line('c', { x: 0, y: 0 }, { x: 50, y: 40 })],
+    ...over,
+  });
+
+  it('frames content extents after scale, rotation and translation', () => {
+    run(() => drawXrefFrame(ctx, make(), toScreen, '#ccc', false, false));
+    const path = rec.calls.filter((c) => c.name === 'moveTo' || c.name === 'lineTo').slice(0, 4).map((c) => c.args);
+    // local (50,0) → scaled (100,0) → rotated (0,100) → moved (10,100) → screen (420,100)
+    expect(path[1][0]).toBeCloseTo(420);
+    expect(path[1][1]).toBeCloseTo(100);
+    expect(path[2][0]).toBeCloseTo(340);
+    expect(rec.texts()).toEqual(['XREF: SITE']);
+    expect(rec.named('stroke')[0].state).toMatchObject({ strokeStyle: '#ccc', globalAlpha: 0.5 });
+  });
+
+  it('uses the world clip polygon, highlights selection, and flags unloaded refs', () => {
+    run(() => drawXrefFrame(ctx, make({ clipPolygon: square(60) }), toScreen, '#ccc', true, false));
+    expect(rec.named('moveTo')[0].args).toEqual([400, 300]);
+    expect(rec.named('stroke')[0].state).toMatchObject({ strokeStyle: '#60a5fa', globalAlpha: 1 });
+    run(() => drawXrefFrame(ctx, make({ loaded: false, entities: [] }), toScreen, '#ccc', false, false));
+    expect(rec.texts()[1]).toContain('(unloaded)');
+    run(() => drawXrefFrame(ctx, make({ entities: [], position: NAN }), toScreen, '#ccc', false, true));
+  });
+
+  it('hides the badge on tiny frames until hovered', () => {
+    const tiny = make({ clipPolygon: square(5) });
+    run(() => drawXrefFrame(ctx, tiny, toScreen, '#ccc', false, false));
+    expect(rec.texts()).toHaveLength(0);
+    run(() => drawXrefFrame(ctx, tiny, toScreen, '#ccc', false, true));
+    expect(rec.texts()).toHaveLength(1);
+  });
+
+  it('applyClipPolygon clips the current state without touching the stack', () => {
+    expect(applyClipPolygon(ctx, square(10), toScreen)).toBe(true);
+    expect(rec.count('clip')).toBe(1);
+    expect(rec.count('lineTo')).toBe(3);
+    expect(rec.count('save') + rec.count('restore')).toBe(0);
+    expect(applyClipPolygon(ctx, square(10).slice(0, 2), toScreen)).toBe(false);
+    expect(applyClipPolygon(ctx, [NAN, NAN, NAN], toScreen)).toBe(false);
+    expect(rec.count('clip')).toBe(1);
+  });
+});
+
+// ---------- 6. SPLINE CV ----------
+
+describe('drawSplineControlPolygon', () => {
+  const spline: SplineEntity = { ...base(), type: 'spline', points: square(50), closed: false, mode: 'cv' };
+
+  it('draws one dashed polygon plus a hollow diamond per CV', () => {
+    run(() => drawSplineControlPolygon(ctx, spline, toScreen));
+    const strokes = rec.named('stroke');
+    expect(strokes).toHaveLength(5);
+    expect(strokes[0].state.dash).toEqual([4, 4]);
+    expect(strokes.slice(1).every((s) => s.state.dash.length === 0)).toBe(true);
+    expect(rec.count('fill')).toBe(0);
+    expect(rec.count('closePath')).toBe(4);
+  });
+
+  it('closes the polygon for closed splines and ignores fit mode / short input', () => {
+    run(() => drawSplineControlPolygon(ctx, { ...spline, closed: true }, toScreen));
+    expect(rec.count('closePath')).toBe(5);
+    const n = rec.calls.length;
+    run(() => drawSplineControlPolygon(ctx, { ...spline, mode: 'fit' }, toScreen));
+    run(() => drawSplineControlPolygon(ctx, { ...spline, mode: undefined }, toScreen));
+    run(() => drawSplineControlPolygon(ctx, { ...spline, points: [] }, toScreen));
+    expect(rec.calls).toHaveLength(n);
+  });
+});
+
+// ---------- 7. DIMENSION EXTRAS ----------
+
+describe('drawDimensionExtras', () => {
+  const make = (over: Partial<DimensionEntity> = {}): DimensionEntity => ({
+    ...base(),
+    type: 'dimension',
+    dimType: 'linear',
+    linearDir: 'horizontal',
+    p1: { x: 0, y: 0 },
+    p2: { x: 100, y: 0 },
+    textPos: { x: 50, y: 30 },
+    ...over,
+  });
+  const draw = (e: DimensionEntity, theme: 'dark' | 'light' = 'dark', doc?: CadDocument) =>
+    run(() => drawDimensionExtras(ctx, e, toScreen, ZOOM, '#0ff', theme, doc));
+  const segmentBefore = (strokeIndex: number) => {
+    const i = rec.calls.indexOf(rec.named('stroke')[strokeIndex]);
+    return [rec.calls[i - 2].args, rec.calls[i - 1].args];
+  };
+
+  it('is a no-op on plain dimensions', () => {
+    draw(make());
+    expect(rec.calls).toHaveLength(0);
+  });
+
+  it('DIMBREAK masks the nearest dimension/extension line in the theme background', () => {
+    draw(make({ breaks: [{ x: 20, y: 31 }, { x: 1, y: 15 }] }));
+    expect(rec.named('stroke')).toHaveLength(2);
+    expect(rec.named('stroke')[0].state).toMatchObject({ strokeStyle: '#141820', lineCap: 'butt' });
+    const [a, b] = segmentBefore(0); // horizontal gap projected onto the dimension line
+    expect(a[1]).toBeCloseTo(240);
+    expect(b[1]).toBeCloseTo(240);
+    expect((a[0] + b[0]) / 2).toBeCloseTo(440);
+    const [c, d] = segmentBefore(1); // vertical gap on extension line 1
+    expect(c[0]).toBeCloseTo(400);
+    expect(d[0]).toBeCloseTo(400);
+    draw(make({ breaks: [{ x: 20, y: 31 }] }), 'light');
+    expect(rec.named('stroke')[2].state.strokeStyle).toBe('#f8fafc');
+  });
+
+  it('DIMBREAK follows the arc of angular dimensions', () => {
+    draw(
+      make({
+        dimType: 'angular',
+        p1: { x: 0, y: 0 },
+        p2: { x: 100, y: 0 },
+        p3: { x: 0, y: 100 },
+        textPos: { x: 50, y: 0 },
+        breaks: [{ x: 35, y: 35 }],
+      }),
+    );
+    const [a, b] = segmentBefore(0);
+    const mid = { x: (a[0] + b[0]) / 2, y: (a[1] + b[1]) / 2 };
+    expect(Math.hypot(mid.x - 400, mid.y - 300)).toBeCloseTo(100); // radius 50 × zoom
+  });
+
+  it('DIMJOGGED / DIMJOGLINE draws mask + 4-point zig-zag centered on the projected jog point', () => {
+    draw(make({ jogPoint: { x: 25, y: 40 } }));
+    expect(rec.named('stroke')).toHaveLength(2);
+    expect(rec.named('stroke')[0].state.strokeStyle).toBe('#141820');
+    expect(rec.named('stroke')[1].state.strokeStyle).toBe('#0ff');
+    const zig = rec.calls.filter((c) => c.name === 'moveTo' || c.name === 'lineTo').slice(-4).map((c) => c.args);
+    expect((zig[0][0] + zig[3][0]) / 2).toBeCloseTo(450);
+    expect(zig[0][1]).toBeCloseTo(240);
+    expect(Math.sign(zig[1][1] - 240)).toBe(-Math.sign(zig[2][1] - 240));
+    draw(make({ dimType: 'jogged', textPos: { x: 80, y: 60 } }));
+    expect(rec.named('stroke')).toHaveLength(4);
+  });
+
+  it('DIMJOGGED with an override center draws rim → 45° jog → override center plus an arrow', () => {
+    const e = make({ dimType: 'jogged', jogPoint: { x: 20, y: 30 }, textPos: { x: 60, y: 10 } });
+    draw(e);
+    const path = rec.calls.filter((c) => c.name === 'moveTo' || c.name === 'lineTo').slice(0, 4).map((c) => c.args);
+    // Radius along +X: rim (100,0) → (75,0) → (45,30) → override center (20,30)
+    expect(path.map(([x, y]) => [Math.round(x), Math.round(y)])).toEqual([
+      [600, 300],
+      [550, 300],
+      [490, 240],
+      [440, 240],
+    ]);
+    expect(rec.count('stroke')).toBe(1);
+    expect(rec.count('fill')).toBe(1);
+    // Override center on the radius: zig-zag adds two points
+    draw({ ...e, jogPoint: { x: 20, y: 0 } });
+    expect(rec.count('lineTo')).toBe(3 + 2 + 5 + 2);
+    draw({ ...e, p2: e.p1 });
+    draw({ ...e, jogPoint: { x: 300, y: 10 } });
+    draw({ ...e, jogPoint: e.p2 });
+  });
+
+  it('DIMINSPECT draws round/angular frames with label, rate and dividers', () => {
+    draw(make({ inspection: { shape: 'round', label: 'A1', rate: '100%' } }));
+    expect(rec.texts()).toEqual(['A1', '100%']);
+    expect(rec.count('arc')).toBe(2);
+    expect(rec.count('stroke')).toBe(3);
+    draw(make({ inspection: { shape: 'angular' } }));
+    expect(rec.count('arc')).toBe(2);
+    expect(rec.count('stroke')).toBe(4);
+    expect(rec.count('fillText')).toBe(2);
+  });
+
+  it('uses the supplied document DimStyle', () => {
+    const doc = createBlankDocument();
+    doc.dimStyle = { ...doc.dimStyle, textHeight: 40 };
+    draw(make({ inspection: { shape: 'round', label: 'A' } }), 'dark', doc);
+    expect(rec.named('fillText')[0].state.font).toContain('84px');
+  });
+
+  it('tolerates zero-length and non-finite dimensions', () => {
+    const all: Partial<DimensionEntity> = {
+      jogPoint: { x: 0, y: 0 },
+      breaks: [{ x: 0, y: 0 }],
+      inspection: { shape: 'round', label: 'x', rate: 'y' },
+    };
+    draw(make({ ...all, p2: { x: 0, y: 0 }, textPos: { x: 0, y: 0 } }));
+    draw(make({ ...all, p1: NAN, p2: NAN, textPos: NAN }));
+    draw(make({ ...all, dimType: 'radius' }));
+    draw(make({ ...all, dimType: 'ordinate' }));
+  });
+});
+
+// ---------- 8. CONSTRAINT BADGES ----------
+
+describe('drawConstraintBadges', () => {
+  let doc: CadDocument;
+  const geo = (kind: ParametricConstraint['kind'], entityIds: string[]): ParametricConstraint => ({
+    id: kind,
+    category: 'geometric',
+    kind,
+    entityIds,
+  });
+  const draw = (zoom = ZOOM) => run(() => drawConstraintBadges(ctx, doc, toScreen, zoom));
+
+  beforeEach(() => {
+    doc = createBlankDocument();
+    doc.entities = [
+      line('a', { x: 0, y: 0 }, { x: 100, y: 0 }),
+      line('b', { x: 0, y: 50 }, { x: 100, y: 50 }),
+      { ...base('c'), type: 'circle', center: { x: 200, y: 0 }, radius: 20 },
+    ];
+  });
+
+  it('draws a glyph pill for every geometric kind, on each constrained entity', () => {
+    doc.constraints = [geo('parallel', ['a', 'b'])];
+    draw();
+    expect(rec.texts()).toEqual(['∥', '∥']);
+    const kinds = [
+      'horizontal', 'vertical', 'perpendicular', 'equal', 'concentric', 'fix',
+      'coincident', 'collinear', 'tangent', 'smooth', 'symmetric',
+    ] as const;
+    doc.constraints = kinds.map((k) => geo(k, ['a']));
+    draw();
+    const glyphs = rec.texts().slice(2);
+    expect(glyphs.slice(0, 6)).toEqual(['H', 'V', '⊥', '=', '◎', '🔒']);
+    expect(new Set(glyphs).size).toBe(11);
+  });
+
+  it('lays badges on the same entity side by side', () => {
+    doc.constraints = [geo('horizontal', ['a']), geo('equal', ['a'])];
+    draw();
+    const [p, q] = rec.named('fillText').map((c) => c.args[1]);
+    expect(q - p).toBeGreaterThanOrEqual(14);
+  });
+
+  it('formats dimensional constraints and places one badge per constraint', () => {
+    const dim = (over: Partial<ParametricConstraint>): ParametricConstraint => ({
+      id: 'x',
+      category: 'dimensional',
+      kind: 'distance',
+      entityIds: ['a', 'b'],
+      ...over,
+    });
+    doc.constraints = [
+      dim({ targetValue: 50 }),
+      dim({ parameterName: 'W', expression: 'H*2', targetValue: 9 }),
+      dim({ kind: 'radius', entityIds: ['c'], expression: '20' }),
+      dim({ kind: 'diameter', entityIds: ['c'] }),
+      dim({ kind: 'angle', entityIds: ['a'], targetValue: 90 }),
+    ];
+    draw();
+    expect(rec.texts()).toEqual(['d=50.00', 'W=H*2', 'R=20.00', 'Ø', '∠=90.00°']);
+  });
+
+  it('respects showConstraints, empty lists, missing/hidden entities and tiny geometry', () => {
+    doc.constraints = [];
+    draw();
+    doc.constraints = undefined;
+    draw();
+    doc.constraints = [geo('horizontal', ['a'])];
+    doc.settings.showConstraints = false;
+    draw();
+    doc.settings.showConstraints = undefined;
+    draw(0.01);
+    doc.constraints = [geo('horizontal', ['missing'])];
+    draw();
+    doc.constraints = [geo('horizontal', ['a'])];
+    doc.layers = doc.layers.map((l) => ({ ...l, frozen: true }));
+    draw();
+    expect(rec.texts()).toEqual([]);
+  });
+
+  it('follows the solver index conventions for points and polyline edges', () => {
+    doc.entities.push({ ...base('pl'), type: 'polyline', vertices: square(100), closed: true });
+    const anchors = (c: ParametricConstraint) => {
+      resetCtx();
+      doc.constraints = [c];
+      draw();
+      // Undo the pill's vertical offset; horizontally it sits just right of the anchor
+      return rec.named('fillText').map(({ args }) => ({ x: args[1], y: args[2] + 12.5 }));
+    };
+    const near = (p: Point2D, w: Point2D) => {
+      expect(Math.abs(p.x - toScreen(w).x)).toBeLessThan(18);
+      expect(p.y).toBeCloseTo(toScreen(w).y);
+    };
+    near(anchors({ ...geo('coincident', ['pl', 'a']), pointIndices: [2, 0] })[0], { x: 100, y: 100 });
+    near(anchors({ ...geo('vertical', ['pl']), pointIndices: [1] })[0], { x: 100, y: 50 });
+    near(anchors({ ...geo('vertical', ['pl']), pointIndices: [3, 0] })[0], { x: 0, y: 50 });
+    near(anchors({ ...geo('parallel', ['a', 'b']), pointIndices: [0, 0] })[1], { x: 50, y: 50 });
+  });
+
+  it('anchors every supported entity type', () => {
+    doc.entities = [
+      { ...base('arc'), type: 'arc', center: { x: 0, y: 0 }, radius: 50, startAngle: 0, endAngle: 2, clockwise: true },
+      { ...base('pl'), type: 'polyline', vertices: square(50), closed: true },
+      { ...base('pl0'), type: 'polyline', vertices: [], closed: false },
+      { ...base('pt'), type: 'point', position: { x: 5, y: 5 } },
+      { ...base('el'), type: 'ellipse', center: { x: 0, y: 0 }, rx: 50, ry: 20, rotation: 0 },
+    ];
+    doc.constraints = [undefined, 0, 1, 2].map((i) => ({
+      ...geo('fix', ['arc', 'pl', 'pl0', 'pt', 'el']),
+      pointIndices: i === undefined ? undefined : [i, i, i, i, i],
+    }));
+    draw();
+    // Four entities × four point modes; the empty polyline has no anchor
+    expect(rec.count('fillText')).toBe(16);
+  });
+});
+
+// ---------- 9. DYNAMIC BLOCK GRIPS ----------
+
+describe('drawDynamicBlockGrips', () => {
+  it('draws a distinct cyan shape for each kind, plus its label', () => {
+    const kinds = ['stretch', 'flip', 'rotate', 'visibility'] as const;
+    const signatures = kinds.map((kind) => {
+      resetCtx();
+      run(() => drawDynamicBlockGrips(ctx, [{ point: { x: 10, y: 10 }, kind, label: kind }], toScreen));
+      expect(rec.named('translate')[0].args).toEqual([420, 280]);
+      expect(rec.texts()).toEqual([kind]);
+      expect(rec.named('fill')[0].state.fillStyle).toBe('#22d3ee');
+      return JSON.stringify(rec.calls.filter((c) => ['moveTo', 'lineTo', 'arc'].includes(c.name)).map((c) => c.args));
+    });
+    expect(new Set(signatures).size).toBe(4);
+  });
+
+  it('handles empty lists, blank labels and non-finite points', () => {
+    run(() => drawDynamicBlockGrips(ctx, [], toScreen));
+    expect(rec.calls).toHaveLength(0);
+    run(() =>
+      drawDynamicBlockGrips(
+        ctx,
+        [
+          { point: NAN, kind: 'flip', label: 'x' },
+          { point: { x: 0, y: 0 }, kind: 'flip', label: '' },
+        ],
+        toScreen,
+      ),
+    );
+    expect(rec.count('fillText')).toBe(0);
+    expect(rec.count('fill')).toBe(1);
+  });
+});
+
+// ---------- 10. QUICK MEASURE ----------
+
+describe('drawQuickMeasureOverlay', () => {
+  it('draws four dashed orange rays, corner boxes, distance badges and the area', () => {
+    run(() =>
+      drawQuickMeasureOverlay(
+        ctx,
+        {
+          cursor: { x: 0, y: 0 },
+          left: { point: { x: -40, y: 0 }, dist: 40 },
+          right: { point: { x: 60, y: 0 }, dist: 60 },
+          up: { point: { x: 0, y: 30 }, dist: 30 },
+          down: { point: { x: 0, y: -20 }, dist: 20 },
+          enclosedArea: 5000,
+        },
+        toScreen,
+        1,
+      ),
+    );
+    expect(rec.texts()).toEqual(['40.0', '60.0', '30.0', '20.0', 'Area 5000.0']);
+    const orange = rec.named('stroke').filter((s) => s.state.strokeStyle === '#f97316');
+    expect(orange.filter((s) => s.state.dash.length > 0)).toHaveLength(4);
+    expect(orange.filter((s) => s.state.dash.length === 0)).toHaveLength(4);
+    // All badges sit above all rays
+    expect(rec.calls.indexOf(rec.named('fillText')[0])).toBeGreaterThan(rec.calls.indexOf(orange[7]));
+  });
+
+  it('skips missing, zero-length and infinite rays and tolerates any precision', () => {
+    run(() =>
+      drawQuickMeasureOverlay(
+        ctx,
+        {
+          cursor: { x: 0, y: 0 },
+          left: { point: { x: 0, y: 0 }, dist: 0 },
+          right: { point: { x: Infinity, y: 0 }, dist: Infinity },
+          up: { point: { x: 0, y: 10 }, dist: 10 },
+        },
+        toScreen,
+        999,
+      ),
+    );
+    expect(rec.texts()).toHaveLength(1);
+    run(() => drawQuickMeasureOverlay(ctx, { cursor: { x: 0, y: 0 } }, toScreen, NaN));
+    run(() => drawQuickMeasureOverlay(ctx, { cursor: NAN }, toScreen, 2));
+    expect(rec.texts()).toHaveLength(1);
+  });
+});
+
+// ---------- 11. COMPARE ----------
+
+describe('drawCompareOverlay', () => {
+  const a = line('a', { x: 0, y: 0 }, { x: 1, y: 1 });
+  const b = line('b', { x: 2, y: 2 }, { x: 3, y: 3 });
+
+  it('recolors clones red/green without mutating the source', () => {
+    const fn = vi.fn();
+    run(() => drawCompareOverlay(ctx, [a], [b], [], toScreen, fn));
+    expect(fn.mock.calls[0]).toEqual([{ ...a, color: '#ef4444' }, '#ef4444']);
+    expect(fn.mock.calls[1]).toEqual([{ ...b, color: '#22c55e' }, '#22c55e']);
+    expect(a.color).toBe('BYLAYER');
+  });
+
+  it('recolors nested xref content', () => {
+    const xref: XrefEntity = {
+      ...base('x'),
+      type: 'xref',
+      name: 'n',
+      fileName: 'f',
+      position: { x: 0, y: 0 },
+      scaleX: 1,
+      scaleY: 1,
+      rotation: 0,
+      opacity: 1,
+      loaded: true,
+      entities: [{ ...a, color: '#123456' }],
+    };
+    const fn = vi.fn();
+    run(() => drawCompareOverlay(ctx, [xref], [], [], toScreen, fn));
+    expect((fn.mock.calls[0][0] as XrefEntity).entities[0].color).toBe('#ef4444');
+    expect(xref.entities[0].color).toBe('#123456');
+  });
+
+  it('scallops plain polygons outward for either winding and strokes magenta then yellow', () => {
+    for (const loop of [square(100), [...square(100)].reverse()]) {
+      resetCtx();
+      run(() => drawCompareOverlay(ctx, [], [], [loop], toScreen, vi.fn()));
+      expect(rec.named('stroke').map((s) => s.state.strokeStyle)).toEqual(['rgba(217, 70, 239, 0.6)', '#facc15']);
+      expect(rec.count('lineTo')).toBeGreaterThan(60);
+      // The square spans x 400..600 / y 100..300 on screen: no scallop may cut inside it
+      for (const { args } of rec.named('lineTo')) {
+        const inside = args[0] > 401 && args[0] < 599 && args[1] > 101 && args[1] < 299;
+        expect(inside).toBe(false);
+      }
+    }
+  });
+
+  it('honors bulges already present (compareDrawings output)', () => {
+    const bulged = square(100).map((p) => ({ ...p, bulge: 0.52 }));
+    run(() => drawCompareOverlay(ctx, [], [], [bulged], toScreen, vi.fn()));
+    const ys = rec.named('lineTo').map((c) => c.args[1]);
+    expect(Math.max(...ys)).toBeGreaterThan(345); // one deep arc per edge: sagitta = 0.52 × 100 px
+  });
+
+  it('skips degenerate clouds and stays balanced when the callback throws', () => {
+    run(() => drawCompareOverlay(ctx, [], [], [[], [{ x: 0, y: 0 }], [NAN, NAN, NAN]], toScreen, vi.fn()));
+    expect(rec.count('stroke')).toBe(0);
+    expect(() =>
+      drawCompareOverlay(ctx, [a], [], [], toScreen, () => {
+        throw new Error('boom');
+      }),
+    ).toThrow('boom');
+    expect(rec.depth).toBe(0);
+  });
+});
+
+// ---------- 12. TRACE ----------
+
+describe('drawTraceBannerAndOverlay', () => {
+  const trace: TraceOverlay = {
+    id: 't',
+    name: 'Review 1',
+    author: 'QA',
+    createdAt: '',
+    visible: true,
+    entities: [line('a', { x: 0, y: 0 }, { x: 1, y: 1 })],
+  };
+
+  it('draws trace entities untouched, then border and banner', () => {
+    const fn = vi.fn((_e: CadEntity) => expect(rec.count('strokeRect')).toBe(0));
+    run(() => drawTraceBannerAndOverlay(ctx, trace, toScreen, 800, 600, fn));
+    expect(fn).toHaveBeenCalledTimes(1);
+    expect(fn.mock.calls[0]).toEqual([trace.entities[0]]);
+    expect(rec.named('strokeRect')[0].args).toEqual([2, 2, 796, 596]);
+    expect(rec.texts()).toEqual(['TRACE: Review 1 — QA']);
+    expect(rec.count('fillRect')).toBe(0); // base drawing is never tinted
+  });
+
+  it('isolates state changes made by the entity callback', () => {
+    run(() =>
+      drawTraceBannerAndOverlay(ctx, trace, toScreen, 800, 600, () => {
+        ctx.globalAlpha = 0.1;
+        ctx.setLineDash([1, 1]);
+      }),
+    );
+    expect(rec.named('strokeRect')[0].state).toMatchObject({ globalAlpha: 1, dash: [] });
+  });
+
+  it('does nothing when hidden and restores when the callback throws', () => {
+    run(() => drawTraceBannerAndOverlay(ctx, { ...trace, visible: false }, toScreen, 800, 600, vi.fn()));
+    expect(rec.calls).toHaveLength(0);
+    expect(() =>
+      drawTraceBannerAndOverlay(ctx, trace, toScreen, 800, 600, () => {
+        throw new Error('boom');
+      }),
+    ).toThrow('boom');
+    expect(rec.depth).toBe(0);
+  });
+});
+
+// ---------- 13. LASSO / FENCE ----------
+
+describe('drawSelectionLassoOrFence', () => {
+  it('window lasso: solid blue closed fill', () => {
+    run(() => drawSelectionLassoOrFence(ctx, square(50), 'lasso-window', toScreen));
+    expect(rec.named('stroke')[0].state).toMatchObject({ strokeStyle: '#38bdf8', dash: [] });
+    expect(rec.count('closePath')).toBe(1);
+    expect(rec.count('fill')).toBe(1);
+  });
+
+  it('crossing lasso: dashed green closed fill', () => {
+    run(() => drawSelectionLassoOrFence(ctx, square(50), 'lasso-crossing', toScreen));
+    expect(rec.named('stroke')[0].state).toMatchObject({ strokeStyle: '#4ade80', dash: [6, 4] });
+    expect(rec.count('fill')).toBe(1);
+  });
+
+  it('fence: dashed open polyline with no fill; needs two points', () => {
+    run(() => drawSelectionLassoOrFence(ctx, square(50), 'fence', toScreen));
+    expect(rec.named('stroke')[0].state.dash).toEqual([6, 4]);
+    expect(rec.count('closePath') + rec.count('fill')).toBe(0);
+    const n = rec.calls.length;
+    run(() => drawSelectionLassoOrFence(ctx, [{ x: 0, y: 0 }, NAN], 'fence', toScreen));
+    expect(rec.calls).toHaveLength(n);
+  });
+});
+
+// ---------- 14. ISOMETRIC GRID ----------
+
+describe('drawIsometricGrid', () => {
+  const segments = () => {
+    const out: { deg: number; a: number[]; b: number[] }[] = [];
+    rec.calls.forEach((c, i) => {
+      if (c.name !== 'lineTo') return;
+      const a = rec.calls[i - 1].args;
+      const b = c.args;
+      const deg = (Math.atan2(-(b[1] - a[1]), b[0] - a[0]) * 180) / Math.PI;
+      out.push({ deg: Math.round(deg), a, b });
+    });
+    return out;
+  };
+
+  it('draws only 30° / 150° / 90° lines in minor + major passes', () => {
+    run(() => drawIsometricGrid(ctx, 800, 600, { x: 0, y: 0, zoom: 2 }, 10, 'dark'));
+    expect(new Set(segments().map((s) => s.deg))).toEqual(new Set([30, 150, 90]));
+    expect(rec.count('stroke')).toBe(2);
+    expect(rec.named('stroke')[0].state.strokeStyle).not.toBe(rec.named('stroke')[1].state.strokeStyle);
+  });
+
+  it('passes one line of each family through the world origin under a panned camera', () => {
+    run(() => drawIsometricGrid(ctx, 800, 600, { x: 37, y: -21, zoom: 2 }, 10, 'light'));
+    const o = { x: 400 - 37 * 2, y: 300 - 21 * 2 };
+    const through = segments().filter(({ a, b }) => {
+      const len = Math.hypot(b[0] - a[0], b[1] - a[1]);
+      return Math.abs((b[0] - a[0]) * (o.y - a[1]) - (b[1] - a[1]) * (o.x - a[0])) / len < 1e-6;
+    });
+    expect(through.map((s) => s.deg).sort((x, y) => x - y)).toEqual([30, 90, 150]);
+    expect(rec.named('stroke')[0].state.strokeStyle).toContain('15, 23, 42');
+  });
+
+  it('adapts density at extreme zooms and rejects invalid input', () => {
+    for (const zoom of [1e-5, 0.01, 50, 1e5]) {
+      resetCtx();
+      run(() => drawIsometricGrid(ctx, 800, 600, { x: 0, y: 0, zoom }, 10, 'dark'));
+      expect(rec.count('lineTo')).toBeGreaterThan(10);
+      expect(rec.count('lineTo')).toBeLessThan(400);
+    }
+    resetCtx();
+    run(() => drawIsometricGrid(ctx, 800, 600, { x: 0, y: 0, zoom: 2 }, 0, 'dark'));
+    run(() => drawIsometricGrid(ctx, 800, 600, { x: 0, y: 0, zoom: 2 }, Infinity, 'dark'));
+    run(() => drawIsometricGrid(ctx, 800, 600, { x: 0, y: 0, zoom: 0 }, 10, 'dark'));
+    run(() => drawIsometricGrid(ctx, 0, 0, { x: NaN, y: 0, zoom: 2 }, 10, 'dark'));
+    expect(rec.calls).toHaveLength(0);
+  });
+});

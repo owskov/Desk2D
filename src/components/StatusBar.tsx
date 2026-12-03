@@ -1,0 +1,282 @@
+import React, { useEffect, useRef, useState } from 'react';
+import { Point2D, RAD2DEG } from '@geom/index';
+import { CadDocument, DrawingSettings, OsnapModes, worldToUcs } from '@core/index';
+
+interface StatusBarProps {
+  doc: CadDocument;
+  cursorWorld?: Point2D;
+  subscribeCursorWorld?: (listener: (pt: Point2D) => void) => () => void;
+  selectedCount: number;
+  activeZoom?: number;
+  onUpdateSettings: (patch: Partial<DrawingSettings>) => void;
+  onUpdateOsnap: (patch: Partial<OsnapModes>) => void;
+  onSwitchSpace: (space: 'model' | string) => void;
+  onOpenUnits: () => void;
+  onResetUcs: () => void;
+  onZoomExtents: () => void;
+}
+
+const ZERO_PT: Point2D = { x: 0, y: 0 };
+
+export const StatusBar: React.FC<StatusBarProps> = React.memo(({
+  doc,
+  cursorWorld,
+  subscribeCursorWorld,
+  selectedCount,
+  activeZoom,
+  onUpdateSettings,
+  onUpdateOsnap,
+  onSwitchSpace,
+  onOpenUnits,
+  onResetUcs,
+  onZoomExtents,
+}) => {
+  const [showOsnapMenu, setShowOsnapMenu] = useState(false);
+  const [showPolarMenu, setShowPolarMenu] = useState(false);
+  const s = doc.settings;
+  const ucsCustom =
+    Math.abs(doc.ucs.origin.x) > 1e-6 ||
+    Math.abs(doc.ucs.origin.y) > 1e-6 ||
+    Math.abs(doc.ucs.rotation) > 1e-6;
+  const safePrec = Number.isFinite(s.precision) ? Math.max(0, Math.min(10, Math.round(s.precision))) : 2;
+  const xSpanRef = useRef<HTMLSpanElement | null>(null);
+  const ySpanRef = useRef<HTMLSpanElement | null>(null);
+  const lastWorldRef = useRef<Point2D>(cursorWorld ?? ZERO_PT);
+  if (cursorWorld) lastWorldRef.current = cursorWorld;
+
+  // Imperatively update X/Y spans directly so moving the cursor triggers ZERO React re-renders!
+  useEffect(() => {
+    const updateDom = (pt: Point2D) => {
+      lastWorldRef.current = pt;
+      const disp = ucsCustom ? worldToUcs(pt, doc.ucs) : pt;
+      if (xSpanRef.current) xSpanRef.current.textContent = `${ucsCustom ? 'uX:' : 'X:'} ${disp.x.toFixed(safePrec)}`;
+      if (ySpanRef.current) ySpanRef.current.textContent = `${ucsCustom ? 'uY:' : 'Y:'} ${disp.y.toFixed(safePrec)}`;
+    };
+    updateDom(lastWorldRef.current);
+    if (!subscribeCursorWorld) return undefined;
+    return subscribeCursorWorld(updateDom);
+  }, [subscribeCursorWorld, ucsCustom, doc.ucs, safePrec]);
+
+  const initialDisp = ucsCustom ? worldToUcs(lastWorldRef.current, doc.ucs) : lastWorldRef.current;
+
+  const osnapItems: Array<{ key: keyof OsnapModes; label: string }> = [
+    { key: 'endpoint', label: 'Endpoint (END)' },
+    { key: 'midpoint', label: 'Midpoint (MID)' },
+    { key: 'center', label: 'Center (CEN)' },
+    { key: 'geometricCenter', label: 'Geometric Center' },
+    { key: 'quadrant', label: 'Quadrant (QUA)' },
+    { key: 'intersection', label: 'Intersection (INT)' },
+    { key: 'perpendicular', label: 'Perpendicular (PER)' },
+    { key: 'tangent', label: 'Tangent (TAN)' },
+    { key: 'extension', label: 'Extension (EXT)' },
+    { key: 'parallel', label: 'Parallel (PAR)' },
+    { key: 'insertion', label: 'Insertion (INS)' },
+    { key: 'node', label: 'Node (NOD)' },
+    { key: 'nearest', label: 'Nearest (NEA)' },
+  ];
+
+  return (
+    <footer className="cad-statusbar">
+      {/* Live World / UCS Coordinates */}
+      <div className="status-coords" title={ucsCustom ? `UCS Coordinates (${(doc.ucs.rotation * RAD2DEG).toFixed(1)}°)` : 'World Coordinates (X, Y)'}>
+        <span ref={xSpanRef}>{ucsCustom ? 'uX:' : 'X:'} {initialDisp.x.toFixed(safePrec)}</span>
+        <span ref={ySpanRef}>{ucsCustom ? 'uY:' : 'Y:'} {initialDisp.y.toFixed(safePrec)}</span>
+        <span className="status-sel-badge">
+          {selectedCount > 0 ? `${selectedCount} sel` : `${doc.entities.length} obj`}
+        </span>
+      </div>
+
+      {/* Model / Paper Space Layout Tabs */}
+      <div className="space-tabs">
+        <button
+          type="button"
+          className={`space-tab ${doc.activeSpace === 'model' ? 'active' : ''}`}
+          onClick={() => onSwitchSpace('model')}
+        >
+          Model
+        </button>
+        {doc.layouts.map((l) => (
+          <button
+            key={l.id}
+            type="button"
+            className={`space-tab ${doc.activeSpace === l.id ? 'active' : ''}`}
+            onClick={() => onSwitchSpace(l.id)}
+          >
+            {l.name}
+          </button>
+        ))}
+      </div>
+
+      {/* AutoCAD Drafting Aid Toggles */}
+      <div className="status-toggles">
+        <button
+          type="button"
+          className={`st-btn ${s.gridVisible ? 'on' : ''}`}
+          onClick={() => onUpdateSettings({ gridVisible: !s.gridVisible })}
+          title="Display Drawing Grid (F7)"
+        >
+          GRID
+        </button>
+        <button
+          type="button"
+          className={`st-btn ${s.snapEnabled ? 'on' : ''}`}
+          onClick={() => onUpdateSettings({ snapEnabled: !s.snapEnabled })}
+          title="Snap to Grid (F9)"
+        >
+          SNAP
+        </button>
+        <button
+          type="button"
+          className={`st-btn ${s.ortho ? 'on' : ''}`}
+          onClick={() => onUpdateSettings({ ortho: !s.ortho, polar: s.ortho ? s.polar : false })}
+          title="Restrict Cursor Orthogonally (F8)"
+        >
+          ORTHO
+        </button>
+
+        {/* Polar Tracking with angle popover */}
+        <div className="st-pop-wrap">
+          <button
+            type="button"
+            className={`st-btn ${s.polar ? 'on' : ''}`}
+            onClick={() => onUpdateSettings({ polar: !s.polar, ortho: s.polar ? s.ortho : false })}
+            title="Polar Tracking (F10)"
+          >
+            POLAR {s.polarAngleDeg}°
+          </button>
+          <button
+            type="button"
+            className="st-caret"
+            onClick={() => {
+              setShowPolarMenu((v) => !v);
+              setShowOsnapMenu(false);
+            }}
+            title="Polar Angle Increment"
+          >
+            ▾
+          </button>
+          {showPolarMenu && (
+            <div className="st-popover">
+              <div className="st-pop-title">Polar Tracking Angle</div>
+              {[15, 30, 45, 90].map((deg) => (
+                <button
+                  key={deg}
+                  type="button"
+                  className={`st-pop-opt ${s.polarAngleDeg === deg ? 'active' : ''}`}
+                  onClick={() => {
+                    onUpdateSettings({ polarAngleDeg: deg, polar: true, ortho: false });
+                    setShowPolarMenu(false);
+                  }}
+                >
+                  {deg}° increments ({deg}, {deg * 2}, {deg * 3}...)
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
+
+        {/* OSNAP with snap mode checklist */}
+        <div className="st-pop-wrap">
+          <button
+            type="button"
+            className={`st-btn ${s.osnapEnabled ? 'on' : ''}`}
+            onClick={() => onUpdateSettings({ osnapEnabled: !s.osnapEnabled })}
+            title="2D Object Snap (F3)"
+          >
+            OSNAP
+          </button>
+          <button
+            type="button"
+            className="st-caret"
+            onClick={() => {
+              setShowOsnapMenu((v) => !v);
+              setShowPolarMenu(false);
+            }}
+            title="Configure Object Snap Modes"
+          >
+            ▾
+          </button>
+          {showOsnapMenu && (
+            <div className="st-popover osnap-pop">
+              <div className="st-pop-title">Object Snap Modes (F3)</div>
+              {osnapItems.map((it) => (
+                <label key={it.key} className="st-check-row">
+                  <input
+                    type="checkbox"
+                    checked={s.osnapModes[it.key]}
+                    onChange={(e) => onUpdateOsnap({ [it.key]: e.target.checked })}
+                  />
+                  <span>{it.label}</span>
+                </label>
+              ))}
+            </div>
+          )}
+        </div>
+
+        <button
+          type="button"
+          className={`st-btn ${s.otrack ? 'on' : ''}`}
+          onClick={() => onUpdateSettings({ otrack: !s.otrack })}
+          title="Object Snap Tracking Alignment Guides (F11)"
+        >
+          OTRACK
+        </button>
+        <button
+          type="button"
+          className={`st-btn ${s.dynInput ? 'on' : ''}`}
+          onClick={() => onUpdateSettings({ dynInput: !s.dynInput })}
+          title="Dynamic Input HUD near Crosshair (F12)"
+        >
+          DYN
+        </button>
+        <button
+          type="button"
+          className={`st-btn ${s.showLineweights ? 'on' : ''}`}
+          onClick={() => onUpdateSettings({ showLineweights: !s.showLineweights })}
+          title="Show/Hide Lineweights"
+        >
+          LWT
+        </button>
+        <button
+          type="button"
+          className={`st-btn ${s.isometricSnap ? 'on' : ''}`}
+          onClick={() => {
+            const order: Array<'top' | 'right' | 'left'> = ['top', 'right', 'left'];
+            const cur = s.isoplane ?? 'top';
+            const next = s.isometricSnap ? order[(order.indexOf(cur) + 1) % 3] : 'top';
+            onUpdateSettings({ isometricSnap: !(s.isometricSnap && cur === 'left'), isoplane: next });
+          }}
+          title="Isometric Grid & Isoplane (ISOPLANE)"
+        >
+          {s.isometricSnap ? `ISO:${(s.isoplane ?? 'top')[0].toUpperCase()}` : 'ISO'}
+        </button>
+        <button
+          type="button"
+          className={`st-btn ${(s.annotativeScale ?? 1) !== 1 ? 'on' : ''}`}
+          onClick={() => {
+            const scales = [1, 10, 20, 50, 100];
+            const cur = s.annotativeScale ?? 1;
+            onUpdateSettings({ annotativeScale: scales[(scales.indexOf(cur) + 1) % scales.length] });
+          }}
+          title="Annotative Scale (CANNOSCALE)"
+        >
+          1:{s.annotativeScale ?? 1}
+        </button>
+        <button
+          type="button"
+          className={`st-btn ${ucsCustom ? 'on' : ''}`}
+          onClick={onResetUcs}
+          title={ucsCustom ? 'Custom UCS active — click to reset to World (WCS)' : 'World Coordinate System (type UCS to move/rotate)'}
+        >
+          {ucsCustom ? `UCS ${(doc.ucs.rotation * RAD2DEG).toFixed(0)}°` : 'WCS'}
+        </button>
+        <button type="button" className="st-btn" onClick={onOpenUnits} title="Drawing Units & DimStyle (UN)">
+          {s.units.toUpperCase()}
+        </button>
+        <button type="button" className="st-btn" onClick={onZoomExtents} title="Click for Zoom Extents">
+          {Math.round((activeZoom ?? doc.camera.zoom) * 100)}%
+        </button>
+      </div>
+    </footer>
+  );
+});

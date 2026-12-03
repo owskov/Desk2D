@@ -1,0 +1,298 @@
+import { describe, expect, it } from 'vitest';
+import { createBlankDocument } from '@core/index';
+import { handleCommandInput, handleCommandPoint, startCommand } from './commandRunner';
+
+describe('Command Engine — Interactive AutoCAD Workflows', () => {
+  it('draws a closed triangle with LINE + @polar + Close', () => {
+    let doc = createBlankDocument();
+    let res = startCommand('LINE', doc, new Set());
+    expect(res.nextState?.name).toBe('LINE');
+
+    res = handleCommandInput(res.nextState!, '0,0', doc, null, 5);
+    res = handleCommandInput(res.nextState!, '@100,0', doc, null, 5);
+    if (res.docPatch) doc = res.docPatch(doc);
+    res = handleCommandInput(res.nextState!, '@100<90', doc, null, 5);
+    if (res.docPatch) doc = res.docPatch(doc);
+    res = handleCommandInput(res.nextState!, 'C', doc, null, 5);
+    if (res.docPatch) doc = res.docPatch(doc);
+
+    expect(res.nextState).toBeNull();
+    expect(doc.entities).toHaveLength(3);
+  });
+
+  it('draws a PLINE with Line + Arc + Close', () => {
+    let doc = createBlankDocument();
+    let st = startCommand('PLINE', doc, new Set()).nextState!;
+    st = handleCommandPoint(st, { x: 0, y: 0 }, doc, 5).nextState!;
+    st = handleCommandPoint(st, { x: 100, y: 0 }, doc, 5).nextState!;
+    st = handleCommandInput(st, 'A', doc, null, 5).nextState!;
+    st = handleCommandPoint(st, { x: 100, y: 50 }, doc, 5).nextState!;
+    const done = handleCommandInput(st, 'C', doc, null, 5);
+    if (done.docPatch) doc = done.docPatch(doc);
+
+    expect(done.nextState).toBeNull();
+    expect(doc.entities).toHaveLength(1);
+    const pl = doc.entities[0];
+    expect(pl.type).toBe('polyline');
+    if (pl.type === 'polyline') {
+      expect(pl.closed).toBe(true);
+      expect(pl.vertices[1].bulge).toBeTruthy();
+    }
+  });
+
+  it('draws CIRCLE by diameter and RECTANG + HATCH + DIST + AREA', () => {
+    let doc = createBlankDocument();
+
+    // Circle center (0,0) Diameter 50 -> Radius 25
+    let st = startCommand('CIRCLE', doc, new Set()).nextState!;
+    st = handleCommandPoint(st, { x: 0, y: 0 }, doc, 5).nextState!;
+    st = handleCommandInput(st, 'D', doc, null, 5).nextState!;
+    const cDone = handleCommandInput(st, '50', doc, null, 5);
+    doc = cDone.docPatch!(doc);
+    expect(doc.entities[0].type).toBe('circle');
+    if (doc.entities[0].type === 'circle') {
+      expect(doc.entities[0].radius).toBeCloseTo(25, 5);
+    }
+
+    // Hatch click inside circle!
+    let hSt = startCommand('HATCH', doc, new Set()).nextState!;
+    const hRes = handleCommandPoint(hSt, { x: 0, y: 0 }, doc, 5);
+    doc = hRes.docPatch!(doc);
+    expect(doc.entities.some((e) => e.type === 'hatch')).toBe(true);
+
+    // DIST inquiry
+    let dSt = startCommand('DIST', doc, new Set()).nextState!;
+    dSt = handleCommandPoint(dSt, { x: 0, y: 0 }, doc, 5).nextState!;
+    const dDone = handleCommandPoint(dSt, { x: 30, y: 40 }, doc, 5);
+    expect(dDone.logs?.[0]).toContain('50.00');
+  });
+
+  it('executes MOVE, MIRROR, and DIMLINEAR accurately', () => {
+    let doc = createBlankDocument();
+    let rSt = startCommand('RECTANG', doc, new Set()).nextState!;
+    rSt = handleCommandPoint(rSt, { x: 0, y: 0 }, doc, 5).nextState!;
+    doc = handleCommandPoint(rSt, { x: 100, y: 50 }, doc, 5).docPatch!(doc);
+
+    const rectId = doc.entities[0].id;
+    let mSt = startCommand('MOVE', doc, new Set([rectId])).nextState!;
+    mSt = handleCommandPoint(mSt, { x: 0, y: 0 }, doc, 5).nextState!;
+    doc = handleCommandPoint(mSt, { x: 50, y: 25 }, doc, 5).docPatch!(doc);
+    const moved = doc.entities[0];
+    if (moved.type === 'polyline') {
+      expect(moved.vertices[0].x).toBeCloseTo(50, 5);
+      expect(moved.vertices[0].y).toBeCloseTo(25, 5);
+    }
+
+    // Mirror keep original
+    let miSt = startCommand('MIRROR', doc, new Set([rectId])).nextState!;
+    miSt = handleCommandPoint(miSt, { x: 0, y: 0 }, doc, 5).nextState!;
+    miSt = handleCommandPoint(miSt, { x: 0, y: 100 }, doc, 5).nextState!;
+    doc = handleCommandInput(miSt, 'N', doc, null, 5).docPatch!(doc);
+    expect(doc.entities).toHaveLength(2);
+
+    // Linear Dimension
+    let dimSt = startCommand('DIMLINEAR', doc, new Set()).nextState!;
+    dimSt = handleCommandPoint(dimSt, { x: 50, y: 25 }, doc, 5).nextState!;
+    dimSt = handleCommandPoint(dimSt, { x: 150, y: 25 }, doc, 5).nextState!;
+    doc = handleCommandPoint(dimSt, { x: 100, y: 10 }, doc, 5).docPatch!(doc);
+    expect(doc.entities.some((e) => e.type === 'dimension')).toBe(true);
+  });
+
+  it('executes v2.0 BOUNDARY, MLINE, WIPEOUT, RECTANG Dimensions, CIRCLE TTR, GROUP & UCS workflows', () => {
+    let doc = createBlankDocument();
+
+    // 4 separate overlapping lines forming a 100x100 enclosed region -> BOUNDARY creates closed PLINE!
+    doc.entities.push(
+      { id: 'b1', type: 'line', layer: '0', color: 'BYLAYER', linetype: 'BYLAYER', lineweight: -1, ltscale: 1, p1: { x: -10, y: 0 }, p2: { x: 110, y: 0 } },
+      { id: 'b2', type: 'line', layer: '0', color: 'BYLAYER', linetype: 'BYLAYER', lineweight: -1, ltscale: 1, p1: { x: -10, y: 100 }, p2: { x: 110, y: 100 } },
+      { id: 'b3', type: 'line', layer: '0', color: 'BYLAYER', linetype: 'BYLAYER', lineweight: -1, ltscale: 1, p1: { x: 0, y: -10 }, p2: { x: 0, y: 110 } },
+      { id: 'b4', type: 'line', layer: '0', color: 'BYLAYER', linetype: 'BYLAYER', lineweight: -1, ltscale: 1, p1: { x: 100, y: -10 }, p2: { x: 100, y: 110 } },
+    );
+    const boSt = startCommand('BOUNDARY', doc, new Set()).nextState!;
+    const boRes = handleCommandPoint(boSt, { x: 50, y: 50 }, doc, 5);
+    doc = boRes.docPatch!(doc);
+    expect(doc.entities.some((e) => e.type === 'polyline' && e.closed)).toBe(true);
+
+    // MLINE double-line wall
+    let mlSt = startCommand('MLINE', doc, new Set()).nextState!;
+    mlSt = handleCommandPoint(mlSt, { x: 200, y: 0 }, doc, 5).nextState!;
+    mlSt = handleCommandPoint(mlSt, { x: 350, y: 0 }, doc, 5).nextState!;
+    mlSt = handleCommandPoint(mlSt, { x: 350, y: 120 }, doc, 5).nextState!;
+    const mlDone = handleCommandInput(mlSt, '', doc, null, 5);
+    doc = mlDone.docPatch!(doc);
+    expect(doc.entities.some((e) => e.type === 'mline')).toBe(true);
+
+    // WIPEOUT polygon mask
+    let wiSt = startCommand('WIPEOUT', doc, new Set()).nextState!;
+    wiSt = handleCommandPoint(wiSt, { x: 10, y: 10 }, doc, 5).nextState!;
+    wiSt = handleCommandPoint(wiSt, { x: 40, y: 10 }, doc, 5).nextState!;
+    wiSt = handleCommandPoint(wiSt, { x: 40, y: 40 }, doc, 5).nextState!;
+    const wiDone = handleCommandInput(wiSt, '', doc, null, 5);
+    doc = wiDone.docPatch!(doc);
+    expect(doc.entities.some((e) => e.type === 'wipeout')).toBe(true);
+
+    // RECTANG by Dimensions (D)
+    let rcSt = startCommand('RECTANG', doc, new Set()).nextState!;
+    rcSt = handleCommandPoint(rcSt, { x: 500, y: 500 }, doc, 5).nextState!;
+    rcSt = handleCommandInput(rcSt, 'D', doc, null, 5).nextState!;
+    rcSt = handleCommandInput(rcSt, '80', doc, null, 5).nextState!;
+    const rcDone = handleCommandInput(rcSt, '40', doc, null, 5);
+    doc = rcDone.docPatch!(doc);
+    const rect = doc.entities[doc.entities.length - 1];
+    expect(rect.type).toBe('polyline');
+    if (rect.type === 'polyline') {
+      expect(rect.vertices[2].x).toBeCloseTo(580, 4);
+      expect(rect.vertices[2].y).toBeCloseTo(540, 4);
+    }
+
+    // CIRCLE TTR between b1 (y=0) and b3 (x=0) with radius 15
+    let ctSt = startCommand('CIRCLE', doc, new Set()).nextState!;
+    ctSt = handleCommandInput(ctSt, 'TTR', doc, null, 5).nextState!;
+    ctSt = handleCommandPoint(ctSt, { x: 25, y: 0 }, doc, 5).nextState!;
+    ctSt = handleCommandPoint(ctSt, { x: 0, y: 25 }, doc, 5).nextState!;
+    const ctDone = handleCommandInput(ctSt, '15', doc, null, 5);
+    doc = ctDone.docPatch!(doc);
+    const ttrCirc = doc.entities[doc.entities.length - 1];
+    expect(ttrCirc.type).toBe('circle');
+    if (ttrCirc.type === 'circle') {
+      expect(ttrCirc.radius).toBeCloseTo(15, 4);
+      expect(ttrCirc.center.x).toBeCloseTo(15, 4);
+      expect(ttrCirc.center.y).toBeCloseTo(15, 4);
+    }
+
+    // GROUP & UNGROUP
+    const grpRes = startCommand('GROUP', doc, new Set(['b1', 'b2']));
+    doc = grpRes.docPatch!(doc);
+    const g1 = doc.entities.find((e) => e.id === 'b1')?.groupId;
+    expect(g1).toBeTruthy();
+    expect(doc.entities.find((e) => e.id === 'b2')?.groupId).toBe(g1);
+
+    const ungrpRes = startCommand('UNGROUP', doc, new Set(['b1']));
+    doc = ungrpRes.docPatch!(doc);
+    expect(doc.entities.find((e) => e.id === 'b1')?.groupId).toBeUndefined();
+
+    // UCS Origin + Rotation + World reset
+    let ucsSt = startCommand('UCS', doc, new Set()).nextState!;
+    ucsSt = handleCommandPoint(ucsSt, { x: 50, y: 50 }, doc, 5).nextState!;
+    const ucsDone = handleCommandPoint(ucsSt, { x: 50, y: 100 }, doc, 5);
+    doc = ucsDone.docPatch!(doc);
+    expect(doc.ucs.origin).toEqual({ x: 50, y: 50 });
+    expect(doc.ucs.rotation).toBeCloseTo(Math.PI / 2, 4);
+
+    let ucsW = startCommand('UCS', doc, new Set()).nextState!;
+    const ucsWRes = handleCommandInput(ucsW, 'W', doc, null, 5);
+    doc = ucsWRes.docPatch!(doc);
+    expect(doc.ucs.origin).toEqual({ x: 0, y: 0 });
+    expect(doc.ucs.rotation).toBe(0);
+  });
+
+  it('executes v3.0 REGION + UNION/SUBTRACT, HELIX, SPLINECV, GRADIENT, AUTOCONSTRAINT, Express Tools & Settings', () => {
+    let doc = createBlankDocument();
+
+    // Two overlapping 100x100 rectangles -> REGION -> UNION (area = 10000 + 10000 - 50*100 = 15000)
+    doc.entities.push(
+      {
+        id: 'r1', type: 'polyline', layer: '0', color: 'BYLAYER', linetype: 'BYLAYER', lineweight: -1, ltscale: 1, closed: true,
+        vertices: [{ x: 0, y: 0 }, { x: 100, y: 0 }, { x: 100, y: 100 }, { x: 0, y: 100 }],
+      },
+      {
+        id: 'r2', type: 'polyline', layer: '0', color: 'BYLAYER', linetype: 'BYLAYER', lineweight: -1, ltscale: 1, closed: true,
+        vertices: [{ x: 50, y: 0 }, { x: 150, y: 0 }, { x: 150, y: 100 }, { x: 50, y: 100 }],
+      },
+    );
+    const regRes = startCommand('REGION', doc, new Set(['r1', 'r2']));
+    doc = regRes.docPatch!(doc);
+    expect(doc.entities.filter((e) => e.type === 'region')).toHaveLength(2);
+    const regIds = new Set(doc.entities.filter((e) => e.type === 'region').map((e) => e.id));
+
+    const unionRes = startCommand('UNION', doc, regIds);
+    doc = unionRes.docPatch!(doc);
+    expect(doc.entities.filter((e) => e.type === 'region')).toHaveLength(1);
+    expect(unionRes.logs?.[0]).toContain('15000.00');
+
+    // HELIX (center 0,0 -> base R=20 -> top R=60)
+    let hx = startCommand('HELIX', doc, new Set()).nextState!;
+    hx = handleCommandPoint(hx, { x: 0, y: 0 }, doc, 5).nextState!;
+    hx = handleCommandInput(hx, '20', doc, null, 5).nextState!;
+    const hxDone = handleCommandInput(hx, '60', doc, null, 5);
+    doc = hxDone.docPatch!(doc);
+    expect(doc.entities.some((e) => e.type === 'polyline' && e.vertices.length > 30)).toBe(true);
+
+    // SPLINECV (NURBS control vertices)
+    let cv = startCommand('SPLINECV', doc, new Set()).nextState!;
+    cv = handleCommandPoint(cv, { x: 0, y: 0 }, doc, 5).nextState!;
+    cv = handleCommandPoint(cv, { x: 40, y: 60 }, doc, 5).nextState!;
+    cv = handleCommandPoint(cv, { x: 80, y: 0 }, doc, 5).nextState!;
+    const cvDone = handleCommandInput(cv, '', doc, null, 5);
+    doc = cvDone.docPatch!(doc);
+    expect(doc.entities.some((e) => e.type === 'spline' && e.mode === 'cv')).toBe(true);
+
+    // GRADIENT inside closed rectangle
+    doc.entities.push({
+      id: 'gbox', type: 'polyline', layer: '0', color: 'BYLAYER', linetype: 'BYLAYER', lineweight: -1, ltscale: 1, closed: true,
+      vertices: [{ x: 300, y: 0 }, { x: 400, y: 0 }, { x: 400, y: 100 }, { x: 300, y: 100 }],
+    });
+    let gr = startCommand('GRADIENT', doc, new Set()).nextState!;
+    gr = handleCommandInput(gr, 'RADIAL', doc, null, 5).nextState!;
+    const grDone = handleCommandPoint(gr, { x: 350, y: 50 }, doc, 5);
+    doc = grDone.docPatch!(doc);
+    expect(doc.entities.some((e) => e.type === 'gradient' && e.gradientStyle === 'radial')).toBe(true);
+
+    // AUTOCONSTRAINT + DELCONSTRAINT on perpendicular horizontal & vertical lines
+    doc.entities.push(
+      { id: 'hl1', type: 'line', layer: '0', color: 'BYLAYER', linetype: 'BYLAYER', lineweight: -1, ltscale: 1, p1: { x: 0, y: 200 }, p2: { x: 80, y: 200.01 } },
+      { id: 'vl1', type: 'line', layer: '0', color: 'BYLAYER', linetype: 'BYLAYER', lineweight: -1, ltscale: 1, p1: { x: 0, y: 200 }, p2: { x: 0.01, y: 280 } },
+    );
+    const acRes = startCommand('AUTOCONSTRAINT', doc, new Set(['hl1', 'vl1']));
+    doc = acRes.docPatch!(doc);
+    expect((doc.constraints ?? []).length).toBeGreaterThan(0);
+
+    const dcRes = startCommand('DELCONSTRAINT', doc, new Set(['hl1', 'vl1']));
+    doc = dcRes.docPatch!(doc);
+    expect(doc.constraints ?? []).toHaveLength(0);
+
+    // Express Tools: TCASE + TXTEXP + REVERSE + QDIM
+    doc.entities.push({
+      id: 'txt1', type: 'text', layer: '0', color: 'BYLAYER', linetype: 'BYLAYER', lineweight: -1, ltscale: 1,
+      position: { x: 10, y: 350 }, text: 'hello cad', height: 10, rotation: 0, align: 'left',
+    });
+    let tc = startCommand('TCASE', doc, new Set(['txt1'])).nextState!;
+    const tcDone = handleCommandInput(tc, 'UPPER', doc, null, 5);
+    doc = tcDone.docPatch!(doc);
+    const txtEnt = doc.entities.find((e) => e.id === 'txt1');
+    expect(txtEnt?.type === 'text' && txtEnt.text).toBe('HELLO CAD');
+
+    const txRes = startCommand('TXTEXP', doc, new Set(['txt1']));
+    doc = txRes.docPatch!(doc);
+    expect(doc.entities.find((e) => e.id === 'txt1')).toBeUndefined();
+    expect(txRes.selection && txRes.selection.size).toBeGreaterThan(5);
+
+    const revRes = startCommand('REVERSE', doc, new Set(['hl1']));
+    doc = revRes.docPatch!(doc);
+    const revLine = doc.entities.find((e) => e.id === 'hl1');
+    if (revLine?.type === 'line') {
+      expect(revLine.p1.x).toBeGreaterThan(revLine.p2.x);
+    }
+
+    const qdRes = startCommand('QDIM', doc, new Set(['hl1', 'gbox']));
+    doc = qdRes.docPatch!(doc);
+    expect(doc.entities.some((e) => e.type === 'dimension')).toBe(true);
+
+    // ISOPLANE, VPORTS, CANNOSCALE, AUDIT
+    const isoRes = startCommand('ISOPLANE', doc, new Set());
+    doc = isoRes.docPatch!(doc);
+    expect(doc.settings.isometricSnap).toBe(true);
+    expect(doc.settings.isoplane).toBe('top');
+
+    const vpRes = startCommand('VPORTS', doc, new Set());
+    doc = vpRes.docPatch!(doc);
+    expect(doc.tiledVports).toBe('2v');
+
+    const scRes = startCommand('CANNOSCALE', doc, new Set());
+    doc = scRes.docPatch!(doc);
+    expect(doc.settings.annotativeScale).toBe(10);
+
+    const audRes = startCommand('AUDIT', doc, new Set());
+    expect(audRes.logs?.[0]).toContain('AUDIT: Checked');
+  });
+});

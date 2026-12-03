@@ -1,0 +1,187 @@
+import React, { useEffect, useRef, useState } from 'react';
+import { CommandMeta, searchCommands } from '@core/index';
+import { ActiveCommandState } from '../engine/commandRunner';
+
+interface CommandBarProps {
+  logs: string[];
+  activeCommand: ActiveCommandState | null;
+  customAliases?: Record<string, string>;
+  inputRef: React.RefObject<HTMLInputElement | null>;
+  onSubmit: (value: string) => void;
+  onOptionClick: (keyword: string) => void;
+  onCancel: () => void;
+}
+
+export const CommandBar: React.FC<CommandBarProps> = ({
+  logs,
+  activeCommand,
+  customAliases,
+  inputRef,
+  onSubmit,
+  onOptionClick,
+  onCancel,
+}) => {
+  const [text, setText] = useState('');
+  const [cmdHistory, setCmdHistory] = useState<string[]>([]);
+  const [histIdx, setHistIdx] = useState(-1);
+  const [selectedAuto, setSelectedAuto] = useState(0);
+  const [userPickedAuto, setUserPickedAuto] = useState(false);
+  const logEndRef = useRef<HTMLDivElement>(null);
+
+  const isLispExpr = !activeCommand && text.trim().startsWith('(');
+  const suggestions: CommandMeta[] =
+    !activeCommand && !isLispExpr && text.trim().length > 0
+      ? searchCommands(text, 7, customAliases)
+      : [];
+
+  useEffect(() => {
+    logEndRef.current?.scrollIntoView({ behavior: 'auto' });
+  }, [logs]);
+
+  useEffect(() => {
+    setSelectedAuto(0);
+    setUserPickedAuto(false);
+  }, [text]);
+
+  const submitValue = (val: string) => {
+    if (val.trim()) {
+      setCmdHistory((prev) => [val.trim(), ...prev.slice(0, 49)]);
+    }
+    setHistIdx(-1);
+    setUserPickedAuto(false);
+    setText('');
+    onSubmit(val);
+  };
+
+  const handleKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
+    if (e.key === 'Escape') {
+      e.preventDefault();
+      e.stopPropagation();
+      setText('');
+      onCancel();
+      return;
+    }
+    const isTextStep =
+      (activeCommand?.name === 'TEXT' && activeCommand.step === 1) ||
+      activeCommand?.name === 'ARCTEXT' ||
+      activeCommand?.name === 'GOTOURL' ||
+      activeCommand?.mode === 'TEXT';
+    if (e.key === 'Enter' || (e.key === ' ' && !isLispExpr && !isTextStep)) {
+      if (e.key === ' ' && isTextStep) return;
+      e.preventDefault();
+      e.stopPropagation();
+      if (isLispExpr) {
+        submitValue(text);
+        return;
+      }
+      // Only accept an autocomplete suggestion on Enter if user explicitly navigated to it via Arrow keys!
+      // Otherwise submit the user's exact typed text so custom aliases & unknown commands are NEVER hijacked!
+      if (userPickedAuto && suggestions.length > 0 && e.key === 'Enter' && text.trim().length > 0) {
+        submitValue(suggestions[selectedAuto]?.name ?? text);
+      } else {
+        submitValue(text);
+      }
+      return;
+    }
+    if (e.key === 'Tab' && suggestions.length > 0) {
+      e.preventDefault();
+      setText(suggestions[selectedAuto]?.name ?? suggestions[0].name);
+      return;
+    }
+    if (e.key === 'ArrowUp') {
+      e.preventDefault();
+      if (suggestions.length > 0) {
+        setUserPickedAuto(true);
+        setSelectedAuto((prev) => (prev - 1 + suggestions.length) % suggestions.length);
+      } else if (cmdHistory.length > 0) {
+        const next = Math.min(cmdHistory.length - 1, histIdx + 1);
+        setHistIdx(next);
+        setText(cmdHistory[next] ?? '');
+      }
+      return;
+    }
+    if (e.key === 'ArrowDown') {
+      e.preventDefault();
+      if (suggestions.length > 0) {
+        setUserPickedAuto(true);
+        setSelectedAuto((prev) => (prev + 1) % suggestions.length);
+      } else if (histIdx > 0) {
+        const next = histIdx - 1;
+        setHistIdx(next);
+        setText(cmdHistory[next] ?? '');
+      } else {
+        setHistIdx(-1);
+        setText('');
+      }
+    }
+  };
+
+  return (
+    <div className="cad-cli">
+      {/* Autocomplete Popup */}
+      {suggestions.length > 0 && (
+        <div className="cli-autocomplete">
+          {suggestions.map((s, idx) => (
+            <button
+              key={s.name}
+              type="button"
+              className={`cli-auto-item ${userPickedAuto && idx === selectedAuto ? 'active' : ''}`}
+              onMouseDown={(e) => {
+                e.preventDefault();
+                submitValue(s.name);
+              }}
+            >
+              <span className="cli-auto-name">{s.name}</span>
+              <span className="cli-auto-alias">({s.aliases.join(', ')})</span>
+              <span className="cli-auto-desc">{s.description}</span>
+            </button>
+          ))}
+        </div>
+      )}
+
+      {/* Command Log History */}
+      <div className="cli-history">
+        {logs.slice(-40).map((line, i) => (
+          <div key={i} className="cli-log-line">
+            {line}
+          </div>
+        ))}
+        <div ref={logEndRef} />
+      </div>
+
+      {/* Prompt + Clickable Option Chips + Input */}
+      <div className="cli-input-row">
+        <span className="cli-prompt">
+          {activeCommand ? activeCommand.prompt : 'Command (type L, C, PL, TR, F, O, (lisp)...):'}
+        </span>
+
+        {activeCommand && activeCommand.options.length > 0 && (
+          <div className="cli-options">
+            {activeCommand.options.map((opt) => (
+              <button
+                key={opt.keyword}
+                type="button"
+                className="cli-opt-chip"
+                onClick={() => onOptionClick(opt.keyword)}
+              >
+                {opt.label}
+              </button>
+            ))}
+          </div>
+        )}
+
+        <input
+          ref={inputRef}
+          type="text"
+          className="cli-input"
+          value={text}
+          onChange={(e) => setText(e.target.value)}
+          onKeyDown={handleKeyDown}
+          placeholder={activeCommand ? 'Enter coordinate, M2P, FROM, distance, or option...' : 'Type a command, alias, or (CAD LISP)...'}
+          spellCheck={false}
+          autoComplete="off"
+        />
+      </div>
+    </div>
+  );
+};

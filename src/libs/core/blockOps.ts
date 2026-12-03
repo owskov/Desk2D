@@ -1,0 +1,846 @@
+import {
+  angleBetweenPoints,
+  matApply,
+  matBlockTransform,
+  matInvert,
+  normalizeAngle,
+  Point2D,
+} from '@geom/index';
+import {
+  BlockAttributeDef,
+  BlockDefinition,
+  CadDocument,
+  CadEntity,
+  createBlankDocument,
+  createDefaultLayers,
+  DynamicBlockParam,
+  ImageEntity,
+  InsertEntity,
+  Layer,
+  XrefEntity,
+} from './types';
+import { isEntityVisible } from './colors';
+import {
+  clipEntitiesToPolygon,
+  cloneEntity,
+  createId,
+  makeBaseProps,
+  resolveInsertEntities,
+  ResolveInsertOptions,
+  transformEntityByMatrix,
+  translateEntity,
+} from './entityOps';
+export { resolveBlockAttributeTexts } from './entityOps';
+
+// ============================================================================
+// 1. BLOCK ATTRIBUTES (ATTDEF, ATTEDIT, BATTMAN, ATTSYNC)
+// ============================================================================
+
+/** Add or replace an attribute definition (`ATTDEF`) on a named `BlockDefinition`. */
+export function addAttributeDefToBlock(
+  doc: CadDocument,
+  blockName: string,
+  attDef: BlockAttributeDef,
+): CadDocument {
+  if (!Object.prototype.hasOwnProperty.call(doc.blocks, blockName)) return doc;
+  const blk = doc.blocks[blockName];
+  if (!blk) return doc;
+
+  const cleanDef: BlockAttributeDef = {
+    ...attDef,
+    position: { x: attDef.position.x, y: attDef.position.y },
+  };
+  const prev = blk.attDefs ?? [];
+  const existingIdx = prev.findIndex((a) => a.tag === cleanDef.tag);
+  const nextAttDefs =
+    existingIdx >= 0
+      ? prev.map((a, idx) => (idx === existingIdx ? cleanDef : a))
+      : [...prev, cleanDef];
+
+  return {
+    ...doc,
+    blocks: {
+      ...doc.blocks,
+      [blockName]: {
+        ...blk,
+        attDefs: nextAttDefs,
+      },
+    },
+    modifiedAt: new Date().toISOString(),
+  };
+}
+
+/** Remove an attribute definition by `tag` (`BATTMAN`) from a named `BlockDefinition`. */
+export function removeAttributeDefFromBlock(
+  doc: CadDocument,
+  blockName: string,
+  tag: string,
+): CadDocument {
+  const blk = doc.blocks[blockName];
+  if (!blk || !blk.attDefs) return doc;
+
+  const nextAttDefs = blk.attDefs.filter((a) => a.tag !== tag);
+  return {
+    ...doc,
+    blocks: {
+      ...doc.blocks,
+      [blockName]: {
+        ...blk,
+        attDefs: nextAttDefs,
+      },
+    },
+    modifiedAt: new Date().toISOString(),
+  };
+}
+
+/**
+ * `ATTSYNC`: Synchronize every `InsertEntity` of `blockName` with the block's `attDefs`,
+ * adding missing tags with their `defaultValue`, removing deleted tags, and preserving
+ * existing customized attribute values.
+ */
+export function syncBlockAttributes(doc: CadDocument, blockName: string): CadDocument {
+  const blk = doc.blocks[blockName];
+  if (!blk) return doc;
+
+  const attDefs = blk.attDefs ?? [];
+  const syncInsert = (entity: CadEntity): CadEntity => {
+    if (entity.type !== 'insert' || entity.blockName !== blockName) return entity;
+    const prevAttrs = entity.attributes ?? {};
+    const nextAttrs: Record<string, string> = {};
+    for (const def of attDefs) {
+      nextAttrs[def.tag] = Object.prototype.hasOwnProperty.call(prevAttrs, def.tag)
+        ? prevAttrs[def.tag]
+        : def.defaultValue;
+    }
+    return {
+      ...cloneEntity(entity),
+      attributes: nextAttrs,
+    };
+  };
+
+  const nextEntities = doc.entities.map(syncInsert);
+  const nextLayouts = doc.layouts.map((layout) =>
+    layout.paperEntities
+      ? { ...layout, paperEntities: layout.paperEntities.map(syncInsert) }
+      : layout,
+  );
+
+  return {
+    ...doc,
+    entities: nextEntities,
+    layouts: nextLayouts,
+    modifiedAt: new Date().toISOString(),
+  };
+}
+
+/** `ATTEDIT`: Update attribute tag values on a specific `InsertEntity` by ID. */
+export function updateInsertAttributes(
+  doc: CadDocument,
+  insertId: string,
+  attrs: Record<string, string>,
+): CadDocument {
+  const updateEntity = (entity: CadEntity): CadEntity => {
+    if (entity.id !== insertId || entity.type !== 'insert') return entity;
+    const blk = doc.blocks[entity.blockName];
+    const defaults: Record<string, string> = {};
+    if (blk?.attDefs) {
+      for (const def of blk.attDefs) {
+        defaults[def.tag] = def.defaultValue;
+      }
+    }
+    return {
+      ...cloneEntity(entity),
+      attributes: {
+        ...defaults,
+        ...(entity.attributes ?? {}),
+        ...attrs,
+      },
+    };
+  };
+
+  return {
+    ...doc,
+    entities: doc.entities.map(updateEntity),
+    layouts: doc.layouts.map((layout) =>
+      layout.paperEntities
+        ? { ...layout, paperEntities: layout.paperEntities.map(updateEntity) }
+        : layout,
+    ),
+    modifiedAt: new Date().toISOString(),
+  };
+}
+
+// ============================================================================
+// 2. DYNAMIC BLOCKS ENGINE
+// ============================================================================
+
+export interface DynamicBlockGrip {
+  entityId: string;
+  gripId: string;
+  point: Point2D;
+  kind: 'stretch' | 'flip' | 'rotate' | 'visibility';
+  label: string;
+}
+
+/**
+ * Evaluate a Dynamic Block `InsertEntity` via the single unified `resolveInsertEntities` engine
+ * (visibility state filtering, stretchX/stretchY, flipX/flipY, extraRotation, nested affine
+ * composition, nested clip polygons, and resolved `BlockAttributeDef` text entities).
+ */
+export function resolveDynamicInsertEntities(
+  insert: InsertEntity,
+  doc: CadDocument,
+  options?: ResolveInsertOptions,
+): CadEntity[] {
+  return resolveInsertEntities(insert, doc, 0, new Set(), undefined, undefined, options);
+}
+
+/**
+ * Remap any `visibility` dynamic parameter entity indices by entity `id` whenever a block's
+ * entity list is edited (`BEDIT`/`BSAVE`) or cleaned (`onDeleteBlock`), so visibility states
+ * stay bound to the same entities instead of shifting or dropping out of range.
+ */
+export function remapDynamicVisibilityIndices(
+  oldEntities: readonly CadEntity[],
+  newEntities: readonly CadEntity[],
+  dynamicParams?: readonly DynamicBlockParam[],
+): DynamicBlockParam[] | undefined {
+  if (!dynamicParams || dynamicParams.length === 0) return undefined;
+  const newIndexById = new Map<string, number>();
+  for (let i = 0; i < newEntities.length; i++) {
+    newIndexById.set(newEntities[i].id, i);
+  }
+  return dynamicParams.map((p) => {
+    if (p.kind !== 'visibility' || !p.states) return p;
+    const nextStates: Record<string, number[]> = {};
+    for (const [stateName, indices] of Object.entries(p.states)) {
+      const remapped: number[] = [];
+      for (const oldIdx of indices) {
+        const oldEnt = oldEntities[oldIdx];
+        if (!oldEnt) continue;
+        const nextIdx = newIndexById.get(oldEnt.id);
+        if (nextIdx !== undefined) remapped.push(nextIdx);
+      }
+      nextStates[stateName] = remapped;
+    }
+    return { ...p, states: nextStates };
+  });
+}
+
+/** Compute world-space interactive Dynamic Block grips for an `InsertEntity`. */
+export function getDynamicBlockGrips(
+  insert: InsertEntity,
+  doc: CadDocument,
+): DynamicBlockGrip[] {
+  if (!Object.prototype.hasOwnProperty.call(doc.blocks, insert.blockName)) return [];
+  const block = doc.blocks[insert.blockName];
+  if (!block || !block.dynamicParams || block.dynamicParams.length === 0) return [];
+
+  const dyn = insert.dynamicValues ?? {};
+  const bp = block.basePoint;
+  const totalRotation = (insert.rotation || 0) + (dyn.extraRotation ?? 0);
+  const m = matBlockTransform(
+    insert.position,
+    totalRotation,
+    insert.scaleX,
+    insert.scaleY,
+    bp,
+  );
+
+  return block.dynamicParams.map((param: DynamicBlockParam) => {
+    let lx = param.position.x;
+    let ly = param.position.y;
+
+    if (param.kind === 'stretch') {
+      if (param.axis === 'y') {
+        ly += dyn.stretchY ?? 0;
+      } else {
+        lx += dyn.stretchX ?? 0;
+      }
+    }
+
+    if (dyn.flipX) lx = 2 * bp.x - lx;
+    if (dyn.flipY) ly = 2 * bp.y - ly;
+
+    const worldPt = matApply(m, { x: lx, y: ly });
+    const label =
+      param.kind === 'visibility' && dyn.visibilityState
+        ? `${param.name}: ${dyn.visibilityState}`
+        : param.name;
+
+    return {
+      entityId: insert.id,
+      gripId: param.id,
+      point: worldPt,
+      kind: param.kind,
+      label,
+    };
+  });
+}
+
+/** Apply an interactive Dynamic Block grip action (stretch, flip, rotate, or visibility cycle). */
+export function applyDynamicGripAction(
+  insert: InsertEntity,
+  gripId: string,
+  newPos: Point2D,
+  doc: CadDocument,
+): InsertEntity {
+  const block = doc.blocks[insert.blockName];
+  const next = cloneEntity(insert);
+  if (!block || !block.dynamicParams) return next;
+
+  const param = block.dynamicParams.find((p) => p.id === gripId || p.name === gripId);
+  if (!param) return next;
+
+  const dyn = { ...(next.dynamicValues ?? {}) };
+  const bp = block.basePoint;
+
+  switch (param.kind) {
+    case 'flip': {
+      if (param.axis === 'y') {
+        dyn.flipY = !dyn.flipY;
+      } else {
+        dyn.flipX = !dyn.flipX;
+      }
+      break;
+    }
+
+    case 'visibility': {
+      const stateKeys = param.states ? Object.keys(param.states) : [];
+      if (stateKeys.length > 0) {
+        const curIdx = dyn.visibilityState ? stateKeys.indexOf(dyn.visibilityState) : -1;
+        dyn.visibilityState = stateKeys[(curIdx + 1) % stateKeys.length];
+      }
+      break;
+    }
+
+    case 'rotate': {
+      const hasOffset =
+        Math.abs(param.position.x - bp.x) > 1e-6 || Math.abs(param.position.y - bp.y) > 1e-6;
+      const baseParamAngle = hasOffset ? angleBetweenPoints(bp, param.position) : 0;
+      const worldAngle = angleBetweenPoints(next.position, newPos);
+      dyn.extraRotation = normalizeAngle(worldAngle - (next.rotation || 0) - baseParamAngle);
+      break;
+    }
+
+    case 'stretch': {
+      const totalRotation = (next.rotation || 0) + (dyn.extraRotation ?? 0);
+      const m = matBlockTransform(
+        next.position,
+        totalRotation,
+        next.scaleX,
+        next.scaleY,
+        bp,
+      );
+      const inv = matInvert(m);
+      if (inv) {
+        const localPos = matApply(inv, newPos);
+        if (dyn.flipX) localPos.x = 2 * bp.x - localPos.x;
+        if (dyn.flipY) localPos.y = 2 * bp.y - localPos.y;
+        if (param.axis === 'y') {
+          dyn.stretchY = localPos.y - param.position.y;
+        } else {
+          dyn.stretchX = localPos.x - param.position.x;
+        }
+      }
+      break;
+    }
+  }
+
+  next.dynamicValues = dyn;
+  return next;
+}
+
+// ============================================================================
+// 3. IN-CANVAS BLOCK EDITOR SESSION HELPERS (BEDIT / BSAVE)
+// ============================================================================
+
+/** `BEDIT`: Enter an isolated in-canvas editing session for `blockName`. */
+export function enterBlockEditorSession(
+  doc: CadDocument,
+  blockName: string,
+): { editingEntities: CadEntity[]; basePoint: Point2D } | null {
+  const blk = doc.blocks[blockName];
+  if (!blk) return null;
+
+  return {
+    editingEntities: blk.entities.map((e) => cloneEntity(e, false)),
+    basePoint: { x: blk.basePoint.x, y: blk.basePoint.y },
+  };
+}
+
+function entityListReferencesTarget(
+  blocks: Readonly<Record<string, BlockDefinition>>,
+  entities: readonly CadEntity[],
+  targetName: string,
+  visited: Set<string>,
+  depth = 0,
+): boolean {
+  if (depth > 16) return false;
+  for (const ent of entities) {
+    if (ent.type === 'insert') {
+      if (blockReferencesTarget(blocks, ent.blockName, targetName, visited)) return true;
+    } else if (ent.type === 'xref') {
+      if (entityListReferencesTarget(blocks, ent.entities, targetName, visited, depth + 1)) return true;
+    }
+  }
+  return false;
+}
+
+/** Check whether block `startName` (directly or transitively, including through embedded XREFs) references `targetName`. */
+export function blockReferencesTarget(
+  blocks: Readonly<Record<string, BlockDefinition>>,
+  startName: string,
+  targetName: string,
+  visited = new Set<string>(),
+): boolean {
+  if (startName === targetName) return true;
+  if (visited.has(startName)) return false;
+  visited.add(startName);
+  if (!Object.prototype.hasOwnProperty.call(blocks, startName)) return false;
+  const blk = blocks[startName];
+  if (!blk) return false;
+  return entityListReferencesTarget(blocks, blk.entities, targetName, visited);
+}
+
+/** Check whether assigning `candidateEntities` to `blockName` would introduce a circular block reference. */
+export function wouldCreateBlockCycle(
+  blocks: Readonly<Record<string, BlockDefinition>>,
+  blockName: string,
+  candidateEntities: readonly CadEntity[],
+): boolean {
+  return entityListReferencesTarget(blocks, candidateEntities, blockName, new Set<string>());
+}
+
+/** `BSAVE`: Commit edited entities, basePoint, and any nested blocks/layers created during BEDIT back into `doc`. */
+export function saveBlockEditorSession(
+  doc: CadDocument,
+  blockName: string,
+  editedEntities: CadEntity[],
+  basePoint: Point2D,
+  editedLayers?: readonly Layer[],
+  editedBlocks?: Readonly<Record<string, BlockDefinition>>,
+): CadDocument {
+  const existing = doc.blocks[blockName];
+  const clonedEntities = editedEntities.map((e) => cloneEntity(e, false));
+  const remappedDynParams = existing?.dynamicParams
+    ? remapDynamicVisibilityIndices(existing.entities, clonedEntities, existing.dynamicParams)
+    : undefined;
+
+  const updatedBlock: BlockDefinition = {
+    ...(existing ?? { name: blockName }),
+    name: blockName,
+    basePoint: { x: basePoint.x, y: basePoint.y },
+    entities: clonedEntities,
+    ...(remappedDynParams ? { dynamicParams: remappedDynParams } : {}),
+  };
+
+  // Merge any nested block definitions created or pasted inside BEDIT (excluding `blockName` itself)
+  const mergedBlocks: Record<string, BlockDefinition> = { ...doc.blocks };
+  if (editedBlocks) {
+    for (const [bName, bDef] of Object.entries(editedBlocks)) {
+      if (bName === blockName) continue;
+      if (!mergedBlocks[bName] || mergedBlocks[bName] !== bDef) {
+        mergedBlocks[bName] = {
+          ...bDef,
+          basePoint: { ...bDef.basePoint },
+          entities: bDef.entities.map((e) => cloneEntity(e, false)),
+        };
+      }
+    }
+  }
+  mergedBlocks[blockName] = updatedBlock;
+
+  // Merge new AND modified layers from BEDIT back into host document (preserving on/off, color, lock edits!)
+  const editedLayerByName = new Map((editedLayers ?? []).map((l) => [l.name, l]));
+  const updatedExistingLayers = doc.layers.map((l) => {
+    const mod = editedLayerByName.get(l.name);
+    return mod ? { ...mod } : l;
+  });
+  const knownLayers = new Set(updatedExistingLayers.map((l) => l.name));
+  const extraLayers: Layer[] = [];
+  for (const el of editedLayers ?? []) {
+    if (!knownLayers.has(el.name)) {
+      knownLayers.add(el.name);
+      extraLayers.push({ ...el });
+    }
+  }
+  for (const e of clonedEntities) {
+    const lname = e.layer || '0';
+    if (!knownLayers.has(lname)) {
+      knownLayers.add(lname);
+      const fromEdited = editedLayerByName.get(lname);
+      extraLayers.push(
+        fromEdited
+          ? { ...fromEdited }
+          : {
+              name: lname,
+              color: '#e6edf3',
+              linetype: 'CONTINUOUS',
+              lineweight: 0.25,
+              visible: true,
+              frozen: false,
+              locked: false,
+              printable: true,
+            },
+      );
+    }
+  }
+
+  return {
+    ...doc,
+    layers: extraLayers.length > 0 ? [...updatedExistingLayers, ...extraLayers] : updatedExistingLayers,
+    blocks: mergedBlocks,
+    modifiedAt: new Date().toISOString(),
+  };
+}
+
+// ============================================================================
+// 4. WBLOCK (WRITE BLOCK / STANDALONE DOCUMENT EXTRACTION)
+// ============================================================================
+
+/**
+ * `WBLOCK`: Extract either a named `BlockDefinition` or a selection of entities into
+ * a clean standalone `CadDocument` shifted to `(0,0)`, keeping only used layers and
+ * referenced nested blocks, ready for `writeDwg()` / `writeDxf()`.
+ */
+export function createWBlockDocument(
+  doc: CadDocument,
+  target:
+    | { kind: 'block'; blockName: string }
+    | { kind: 'selection'; entityIds: Set<string>; basePoint: Point2D; name: string },
+): CadDocument {
+  const docName = target.kind === 'block' ? target.blockName : target.name || 'WBlock';
+  const outDoc = createBlankDocument(docName, doc.settings.units);
+  outDoc.settings = JSON.parse(JSON.stringify(doc.settings));
+  outDoc.dimStyle = { ...doc.dimStyle };
+  if (doc.dimStyles) outDoc.dimStyles = JSON.parse(JSON.stringify(doc.dimStyles));
+  if (doc.textStyles) outDoc.textStyles = JSON.parse(JSON.stringify(doc.textStyles));
+  outDoc.currentTextStyle = doc.currentTextStyle;
+
+  let rawEntities: CadEntity[] = [];
+  let originShift: Point2D = { x: 0, y: 0 };
+
+  if (target.kind === 'block') {
+    const blk = doc.blocks[target.blockName];
+    if (blk) {
+      rawEntities = blk.entities.map((e) => cloneEntity(e, false));
+      originShift = blk.basePoint;
+    }
+  } else {
+    rawEntities = doc.entities
+      .filter((e) => target.entityIds.has(e.id))
+      .map((e) => cloneEntity(e, false));
+    originShift = target.basePoint;
+  }
+
+  const dx = -originShift.x;
+  const dy = -originShift.y;
+  const shiftedEntities =
+    Math.abs(dx) > 1e-9 || Math.abs(dy) > 1e-9
+      ? rawEntities.map((e) => translateEntity(e, dx, dy))
+      : rawEntities;
+
+  const usedLayerNames = new Set<string>(['0']);
+  const referencedBlocks: Record<string, BlockDefinition> = {};
+
+  const collectRefs = (entity: CadEntity, depth = 0): void => {
+    if (depth > 12) return;
+    usedLayerNames.add(entity.layer || '0');
+    if (entity.type === 'insert') {
+      if (entity.attributeOverrides) {
+        for (const ov of Object.values(entity.attributeOverrides)) {
+          if (ov?.layer) usedLayerNames.add(ov.layer);
+        }
+      }
+      const bName = entity.blockName;
+      const refBlk = doc.blocks[bName];
+      if (refBlk && !referencedBlocks[bName]) {
+        referencedBlocks[bName] = JSON.parse(JSON.stringify(refBlk)) as BlockDefinition;
+        for (const ad of refBlk.attDefs ?? []) {
+          if (ad.layer) usedLayerNames.add(ad.layer);
+        }
+        for (const child of refBlk.entities) {
+          collectRefs(child, depth + 1);
+        }
+      }
+    } else if (entity.type === 'xref') {
+      for (const child of entity.entities) {
+        collectRefs(child, depth + 1);
+      }
+    }
+  };
+
+  for (const e of shiftedEntities) {
+    collectRefs(e);
+  }
+
+  const sourceLayerByLower = new Map<string, Layer>();
+  for (const l of doc.layers) {
+    sourceLayerByLower.set(l.name.toLowerCase(), l);
+  }
+  const defaultZeroLayer = createDefaultLayers()[0];
+
+  const finalLayers: Layer[] = [];
+  const emittedLower = new Set<string>();
+  for (const lname of usedLayerNames) {
+    const key = lname.toLowerCase();
+    if (emittedLower.has(key)) continue;
+    emittedLower.add(key);
+    const srcLayer = sourceLayerByLower.get(key);
+    if (srcLayer) {
+      finalLayers.push({ ...srcLayer });
+    } else if (key === '0') {
+      finalLayers.push({ ...defaultZeroLayer });
+    } else {
+      finalLayers.push({
+        name: lname,
+        color: '#e6edf3',
+        linetype: 'CONTINUOUS',
+        lineweight: 0.25,
+        visible: true,
+        frozen: false,
+        locked: false,
+        printable: true,
+      });
+    }
+  }
+
+  outDoc.entities = shiftedEntities;
+  outDoc.layers = finalLayers;
+  outDoc.currentLayer = usedLayerNames.has(doc.currentLayer) ? doc.currentLayer : '0';
+  outDoc.blocks = referencedBlocks;
+  outDoc.ucs = { origin: { x: 0, y: 0 }, rotation: 0 };
+
+  return outDoc;
+}
+
+// ============================================================================
+// 5. EXTERNAL REFERENCES (XREF, XATTACH, XCLIP, XBIND) & IMAGECLIP
+// ============================================================================
+
+function extractXrefBaseName(fileName: string, fallbackName: string): string {
+  const trimmed = fileName.trim();
+  if (!trimmed) return fallbackName || 'XREF';
+  const base = trimmed.replace(/^.*[/\\]/, '').replace(/\.[^.]+$/, '');
+  return base || fallbackName || 'XREF';
+}
+
+function collectSnapshotEntities(
+  entities: readonly CadEntity[],
+  refDoc: CadDocument,
+  depth = 0,
+): CadEntity[] {
+  if (depth > 8) return [];
+  const out: CadEntity[] = [];
+  for (const e of entities) {
+    // Respect the referenced drawing's own layer & entity visibility at EVERY nesting depth
+    // (including block -> XREF -> hidden layer and XREF -> INSERT -> block!), because hostDoc
+    // does not inherit refDoc's layer table or block definitions.
+    if (!isEntityVisible(e, refDoc)) continue;
+    if (e.type === 'insert') {
+      let resolved = resolveDynamicInsertEntities(e, refDoc);
+      if (e.clipPolygon && e.clipPolygon.length >= 3) {
+        resolved = clipEntitiesToPolygon(resolved, e.clipPolygon, refDoc);
+      }
+      out.push(...collectSnapshotEntities(resolved, refDoc, depth + 1));
+    } else if (e.type === 'xref') {
+      if (!e.loaded) continue;
+      const m = matBlockTransform(e.position, e.rotation, e.scaleX, e.scaleY, { x: 0, y: 0 });
+      let resolved = e.entities.map((ch) => transformEntityByMatrix(ch, m));
+      if (e.clipPolygon && e.clipPolygon.length >= 3) {
+        resolved = clipEntitiesToPolygon(resolved, e.clipPolygon, refDoc);
+      }
+      out.push(...collectSnapshotEntities(resolved, refDoc, depth + 1));
+    } else {
+      out.push(cloneEntity(e, true));
+    }
+  }
+  return out;
+}
+
+function snapshotRefDocumentEntities(refDoc: CadDocument): CadEntity[] {
+  return collectSnapshotEntities(refDoc.entities, refDoc, 0);
+}
+
+/** `XATTACH`: Create an `XrefEntity` snapshot referencing an external `CadDocument`. */
+export function createXrefFromDocument(
+  hostDoc: CadDocument,
+  refDoc: CadDocument,
+  fileName: string,
+  position: Point2D,
+  scale = 1,
+  rotation = 0,
+): XrefEntity {
+  const rawName = extractXrefBaseName(fileName, refDoc.name);
+  const existingNames = new Set(
+    hostDoc.entities
+      .filter((e): e is XrefEntity => e.type === 'xref')
+      .map((e) => e.name),
+  );
+  let name = rawName;
+  let suffix = 1;
+  while (existingNames.has(name)) {
+    name = `${rawName}_${suffix++}`;
+  }
+
+  return {
+    ...makeBaseProps(hostDoc),
+    id: createId('xref'),
+    type: 'xref',
+    name,
+    fileName,
+    position: { x: position.x, y: position.y },
+    scaleX: scale,
+    scaleY: scale,
+    rotation,
+    opacity: 0.75,
+    loaded: true,
+    entities: snapshotRefDocumentEntities(refDoc),
+  };
+}
+
+/** `XCLIP`: Apply or clear a world-space polygonal clipping boundary on an `XrefEntity`. */
+export function clipXrefEntity(
+  xref: XrefEntity,
+  clipPolygon: Point2D[] | undefined,
+): XrefEntity {
+  const next = cloneEntity(xref);
+  if (!clipPolygon || clipPolygon.length < 3) {
+    delete next.clipPolygon;
+  } else {
+    next.clipPolygon = clipPolygon.map((p) => ({ x: p.x, y: p.y }));
+  }
+  return next;
+}
+
+/**
+ * `XBIND`: Convert an `XrefEntity` into a permanent `BlockDefinition` + `InsertEntity`,
+ * merging referenced layers cleanly (`'bind'` prefixes `${xrefName}$0$${layer}`, `'insert'` merges directly).
+ */
+export function bindXrefIntoDocument(
+  doc: CadDocument,
+  xrefId: string,
+  mode: 'bind' | 'insert' = 'bind',
+): CadDocument {
+  const xref = doc.entities.find(
+    (e): e is XrefEntity => e.id === xrefId && e.type === 'xref',
+  );
+  if (!xref) return doc;
+
+  const rawBlockName = xref.name || 'XREF';
+  let blockName = rawBlockName;
+  let idx = 1;
+  while (doc.blocks[blockName]) {
+    blockName = `${rawBlockName}_${idx++}`;
+  }
+
+  const mapLayerName = (layerName: string): string => {
+    const clean = layerName || '0';
+    if (clean === '0') return '0';
+    return mode === 'bind' ? `${xref.name}$0$${clean}` : clean;
+  };
+
+  const knownLayers = new Set(doc.layers.map((l) => l.name));
+  const mergedLayers: Layer[] = [...doc.layers];
+
+  const boundEntities = xref.entities.map((child) => {
+    const mappedLayer = mapLayerName(child.layer);
+    if (!knownLayers.has(mappedLayer)) {
+      knownLayers.add(mappedLayer);
+      mergedLayers.push({
+        name: mappedLayer,
+        color: '#94a3b8',
+        linetype: 'CONTINUOUS',
+        lineweight: 0.25,
+        visible: true,
+        frozen: false,
+        locked: false,
+        printable: true,
+        description: `Bound from XREF ${xref.name}`,
+      });
+    }
+    return {
+      ...cloneEntity(child, true),
+      layer: mappedLayer,
+    };
+  });
+
+  const blockDef: BlockDefinition = {
+    name: blockName,
+    basePoint: { x: 0, y: 0 },
+    description: `Bound from external reference ${xref.fileName}`,
+    entities: boundEntities,
+  };
+
+  const replacementInsert: InsertEntity = {
+    id: createId('ins'),
+    type: 'insert',
+    layer: xref.layer || '0',
+    color: xref.color,
+    linetype: xref.linetype,
+    lineweight: xref.lineweight,
+    ltscale: xref.ltscale,
+    visible: xref.visible ?? true,
+    blockName,
+    position: { x: xref.position.x, y: xref.position.y },
+    scaleX: xref.scaleX,
+    scaleY: xref.scaleY,
+    rotation: xref.rotation,
+    ...(xref.clipPolygon && xref.clipPolygon.length >= 3
+      ? { clipPolygon: xref.clipPolygon.map((p) => ({ x: p.x, y: p.y })) }
+      : {}),
+  };
+
+  const nextEntities = doc.entities.map((e) => (e.id === xrefId ? replacementInsert : e));
+
+  return {
+    ...doc,
+    entities: nextEntities,
+    layers: mergedLayers,
+    blocks: {
+      ...doc.blocks,
+      [blockName]: blockDef,
+    },
+    modifiedAt: new Date().toISOString(),
+  };
+}
+
+/** Reload an existing `XrefEntity` in `doc` with fresh entities from `freshRefDoc`. */
+export function reloadXrefEntity(
+  doc: CadDocument,
+  xrefId: string,
+  freshRefDoc: CadDocument,
+): CadDocument {
+  let found = false;
+  const nextEntities = doc.entities.map((e) => {
+    if (e.id !== xrefId || e.type !== 'xref') return e;
+    found = true;
+    return {
+      ...cloneEntity(e),
+      loaded: true,
+      entities: snapshotRefDocumentEntities(freshRefDoc),
+    };
+  });
+
+  if (!found) return doc;
+  return {
+    ...doc,
+    entities: nextEntities,
+    modifiedAt: new Date().toISOString(),
+  };
+}
+
+/** `IMAGECLIP`: Apply or clear a world-space polygonal clipping boundary on an `ImageEntity`. */
+export function clipImageEntity(
+  img: ImageEntity,
+  clipPolygon: Point2D[] | undefined,
+): ImageEntity {
+  const next = cloneEntity(img);
+  if (!clipPolygon || clipPolygon.length < 3) {
+    delete next.clipPolygon;
+  } else {
+    next.clipPolygon = clipPolygon.map((p) => ({ x: p.x, y: p.y }));
+  }
+  return next;
+}

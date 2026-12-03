@@ -1,0 +1,51 @@
+# Versioning & Release Process
+
+Desk2D follows **Semantic Versioning 2.0.0 (`MAJOR.MINOR.PATCH`)** and **Keep a Changelog**.
+
+## Single Source of Truth
+- App release version lives in `package.json` (`"version"`).
+- Vite automatically injects `__FREE2DCAD_APP_VERSION__` from `package.json` into the startup log banner and Help Center footer.
+- `scripts/package-v1-release.ps1` automatically reads the version from `package.json` unless `-Version` is explicitly overridden.
+- Note: `.f2d` document schema version (`3.0.0` in `src/libs/core/types.ts`) is intentionally decoupled from the app release version so saved `.f2d` files remain forward/backward compatible across app releases.
+
+## Version Policy
+- **PATCH (`1.0.1`):** Bug fixes, DWG/DXF import edge cases, rendering/snap fixes, documentation updates.
+- **MINOR (`1.1.0`):** Backward-compatible 2D CAD commands, UI enhancements, performance improvements.
+- **MAJOR (`2.0.0`):** Major product milestones (e.g. rebrand, Pro/AI edition, breaking schema changes).
+
+## Branching & Git Tags
+- `main` — Always releasable; every release is tagged with an annotated Git tag `vX.Y.Z` (e.g. `v1.0.0`).
+- Feature / bugfix work — Use short-lived branches (`feat/...`, `fix/...`, `perf/...`) merged cleanly into `main`.
+
+## Step-by-Step Release Checklist
+1. **Bump version:**
+   ```bash
+   npm run release:bump -- patch   # or minor / major / 1.0.1
+   ```
+2. **Update release documentation:**
+   - Move items from `[Unreleased]` to `[X.Y.Z] - YYYY-MM-DD` in `CHANGELOG.md`.
+   - Update `RELEASE_NOTES.md` with user-facing highlights.
+3. **Run all automated quality gates:**
+   ```bash
+   npm run typecheck
+   npm test
+   npm run check-licenses
+   npm run build:ai    # verify v2 AI build stays healthy
+   npm run build       # ensure dist/ ends on clean v1 build
+   ```
+4. **Run launcher smoke tests (Windows):**
+   ```powershell
+   powershell -NoProfile -ExecutionPolicy Bypass -File .\desktop\Launch-Desk2D-App.ps1 -SmokeTest
+   powershell -NoProfile -ExecutionPolicy Bypass -File .\desktop\Launch-Desk2D-App.ps1 -Web -SmokeTest
+   ```
+5. **Package portable Windows release ZIP (with GPL v3 source archive & SHA-256):**
+   ```bash
+   npm run release:package
+   ```
+   *(Optional: pass `-IncludeThirdPartySource` directly to `scripts/package-v1-release.ps1` to bundle upstream `@mlightcad/libredwg-web` and GNU LibreDWG source tarballs inside `source/third-party/`.)*
+6. **Commit and create annotated Git tag:**
+   ```bash
+   git add -A
+   git commit -m "chore(release): prepare vX.Y.Z"
+   git tag -a vX.Y.Z -m "Release vX.Y.Z"
+   ```

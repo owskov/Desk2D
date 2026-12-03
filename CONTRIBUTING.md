@@ -1,0 +1,33 @@
+# Contributing to Desk2D
+
+Thank you for contributing to Desk2D! This project is strictly focused on fast, reliable, open-source **2D CAD drafting** under `GPL-3.0-or-later`.
+
+## Engineering Rules
+1. **Strictly 2D CAD:** Do not add 3D modeling pipelines or heavy WebGL/Three.js dependencies.
+2. **Zero New Runtime Dependencies (Default):** Keep core geometry, rendering, DXF, PDF, parametric, and scripting libraries dependency-free. Any third-party dependency must pass `npm run check-licenses` (GPL-3.0-compatible).
+3. **v1 Clean Build Discipline:** Experimental v2 AI/MCP features must remain strictly behind `__FREE2DCAD_ENABLE_AI__` so `npm run build` produces a clean, AI-free v1 bundle.
+4. **Performance Guardrails:** Never reintroduce `JSON.parse(JSON.stringify(...))` inside hot render, hit-test, snap, or block traversal loops.
+
+## Development Workflow
+```bash
+npm install
+npm run dev          # Local dev server (clean v1 UI)
+npm run dev:ai       # Local dev server with v2 AI panel enabled
+```
+
+## Required Checks Before Committing
+```bash
+npm run typecheck
+npm test
+npm run check-licenses
+npm run build
+```
+
+For Windows desktop launcher changes, also run:
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File .\desktop\Launch-Desk2D-App.ps1 -SmokeTest
+powershell -NoProfile -ExecutionPolicy Bypass -File .\desktop\Launch-Desk2D-App.ps1 -Web -SmokeTest
+```
+
+## Commit Style
+Use clear Conventional Commits (`feat:`, `fix:`, `perf:`, `docs:`, `test:`, `chore:`). Every user-visible change should include an entry under `[Unreleased]` in `CHANGELOG.md`.

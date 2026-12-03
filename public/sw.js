@@ -1,0 +1,441 @@
+const CACHE_PREFIX = 'free2dcad-offline-';
+const SCOPE_MARKER = `${CACHE_PREFIX}scope:`;
+const CACHE_VERSION = '__FREE2DCAD_SW_VERSION__';
+// Stamped at Vite build time with every emitted `.js` & `.css` chunk under `./assets/`
+const RAW_BUILD_ASSETS = '__FREE2DCAD_BUILD_ASSETS__';
+const BUILD_PRECACHE_ASSETS = Array.isArray(RAW_BUILD_ASSETS) ? RAW_BUILD_ASSETS : [];
+
+const REQUIRED_STATIC_ASSETS = [
+  './wasm/libredwg-web.wasm',
+];
+
+const OPTIONAL_STATIC_ASSETS = [
+  './favicon.svg',
+  './manifest.webmanifest',
+  './icons/icon-192.png',
+  './icons/icon-512.png',
+];
+
+// Exact RFC / Fetch Standard JavaScript MIME essence set (rejects lookalikes like `text/notjavascript` or `application/javascript+json`)
+const VALID_JS_MIMES = new Set([
+  'application/javascript',
+  'text/javascript',
+  'application/ecmascript',
+  'text/ecmascript',
+  'application/x-javascript',
+]);
+
+function resolveSameOrigin(rawUrl, baseUrl) {
+  try {
+    const resolved = new URL(rawUrl, baseUrl);
+    if (resolved.origin !== self.location.origin) return null;
+    return resolved.href;
+  } catch {
+    return null;
+  }
+}
+
+function getNormalizedScopePath(scopeUrl) {
+  const p = new URL(scopeUrl).pathname;
+  return p.endsWith('/') ? p : `${p}/`;
+}
+
+/**
+ * Scope-qualified cache identity using `|` delimiter (never produced by `encodeURIComponent`)
+ * so deployments at `/`, `/-x/`, and `/cad/` on the same origin NEVER collide or purge each other!
+ */
+function getScopeCacheIdentity() {
+  const scopeUrl = self.registration?.scope || self.location.href;
+  const scopePath = getNormalizedScopePath(scopeUrl);
+  const scopePrefix = `${SCOPE_MARKER}${encodeURIComponent(scopePath)}|`;
+  const cacheName = `${scopePrefix}${CACHE_VERSION}`;
+  return { scopeUrl, scopePath, scopePrefix, cacheName };
+}
+
+function isFree2dCadAppShellPath(pathname, scopePath) {
+  return pathname === scopePath || pathname === `${scopePath}index.html`;
+}
+
+function isFree2dCadAssetPath(pathname, scopePath) {
+  if (isFree2dCadAppShellPath(pathname, scopePath)) return true;
+  if (
+    pathname === `${scopePath}favicon.svg` ||
+    pathname === `${scopePath}manifest.webmanifest`
+  ) {
+    return true;
+  }
+  return (
+    pathname.startsWith(`${scopePath}assets/`) ||
+    pathname.startsWith(`${scopePath}wasm/`) ||
+    pathname.startsWith(`${scopePath}icons/`)
+  );
+}
+
+function getMimeEssence(res) {
+  const raw = res.headers.get('content-type') || '';
+  return raw.split(';')[0].trim().toLowerCase();
+}
+
+/**
+ * Rebuild redirected responses as clean non-redirected Response objects so Chromium
+ * never rejects a cached SW navigation or asset response with ERR_FAILED on clean-URL hosts.
+ */
+async function toCleanResponse(res, fallbackContentType) {
+  if (!res.redirected) return res;
+  const body = await res.arrayBuffer();
+  const headers = new Headers(res.headers);
+  if (fallbackContentType && !headers.has('content-type')) {
+    headers.set('content-type', fallbackContentType);
+  }
+  return new Response(body, {
+    status: res.status,
+    statusText: res.statusText,
+    headers,
+  });
+}
+
+function extractAssetsFromHtml(html, baseUrl) {
+  const required = new Set();
+  const optional = new Set();
+  const entryJs = new Set();
+
+  const tagRe = /<(script|link)\b([^>]*)>/gi;
+  let m;
+  while ((m = tagRe.exec(html)) !== null) {
+    const tag = m[1].toLowerCase();
+    const attrs = m[2];
+    const urlMatch = /\b(?:src|href)=["']([^"']+)["']/i.exec(attrs);
+    if (!urlMatch) continue;
+    const href = resolveSameOrigin(urlMatch[1], baseUrl);
+    if (!href) continue;
+
+    if (tag === 'script') {
+      required.add(href);
+      if (new URL(href).pathname.endsWith('.js')) entryJs.add(href);
+    } else {
+      const relMatch = /\brel=["']([^"']+)["']/i.exec(attrs);
+      const rel = relMatch ? relMatch[1].toLowerCase() : '';
+      const isCriticalLink =
+        rel.includes('stylesheet') ||
+        rel.includes('modulepreload') ||
+        new URL(href).pathname.endsWith('.css');
+      if (isCriticalLink) {
+        required.add(href);
+      } else {
+        optional.add(href);
+      }
+    }
+  }
+
+  return {
+    required: Array.from(required),
+    optional: Array.from(optional),
+    entryJs: Array.from(entryJs),
+  };
+}
+
+function extractDynamicChunksFromJs(jsText, scriptUrl, scopeUrl) {
+  const urls = new Set();
+  const assetsRe = /["'](\.?\/?assets\/[A-Za-z0-9._-]+\.(?:js|css))["']/g;
+  let m;
+  while ((m = assetsRe.exec(jsText)) !== null) {
+    const raw = m[1].startsWith('.') || m[1].startsWith('/') ? m[1] : `./${m[1]}`;
+    const href = resolveSameOrigin(raw, scopeUrl);
+    if (href) urls.add(href);
+  }
+  const relChunkRe = /["'](\.\/[A-Za-z0-9._-]+-[A-Za-z0-9_-]{6,}\.(?:js|css))["']/g;
+  while ((m = relChunkRe.exec(jsText)) !== null) {
+    const href = resolveSameOrigin(m[1], scriptUrl);
+    if (href) urls.add(href);
+  }
+  return Array.from(urls);
+}
+
+async function fetchShellHtml(rootUrl, indexUrl) {
+  let htmlRes = null;
+  try {
+    const res = await fetch(rootUrl, { cache: 'reload' });
+    if (res && res.ok) htmlRes = res;
+  } catch {
+    // Fall back to explicit ./index.html
+  }
+  if (!htmlRes) {
+    const res = await fetch(indexUrl, { cache: 'reload' });
+    if (res && res.ok) htmlRes = res;
+  }
+  if (!htmlRes || !htmlRes.ok) {
+    throw new Error('Free2dCad SW install aborted: unable to precache app shell HTML.');
+  }
+  const mime = getMimeEssence(htmlRes);
+  if (mime && mime !== 'text/html') {
+    throw new Error(`Free2dCad SW install aborted: unexpected shell content-type "${mime}".`);
+  }
+  const htmlText = await htmlRes.text();
+  const cleanHtmlRes = new Response(htmlText, {
+    status: 200,
+    headers: { 'content-type': htmlRes.headers.get('content-type') || 'text/html; charset=utf-8' },
+  });
+  return { htmlText, cleanHtmlRes };
+}
+
+/**
+ * Strictly validate required precached asset responses:
+ * - `.wasm`: reject `text/html`, require exact WebAssembly magic bytes (`\0asm`), normalize MIME to `application/wasm`.
+ * - `.js`: REQUIRE exact RFC JS MIME essence (rejecting lookalikes, `application/octet-stream`, `text/html`, etc.) and reject HTML bodies.
+ * - `.css`: REQUIRE exact `text/css` MIME essence and reject HTML bodies.
+ */
+async function validateAndCleanAssetResponse(url, res, isRequired) {
+  const pathname = new URL(url).pathname.toLowerCase();
+  const mime = getMimeEssence(res);
+
+  if (isRequired && pathname.endsWith('.wasm')) {
+    if (mime === 'text/html') {
+      throw new Error(`Free2dCad SW install aborted: WASM asset ${url} returned HTML.`);
+    }
+    const buf = await res.arrayBuffer();
+    const bytes = new Uint8Array(buf);
+    const hasWasmMagic =
+      bytes.byteLength >= 4 &&
+      bytes[0] === 0x00 &&
+      bytes[1] === 0x61 &&
+      bytes[2] === 0x73 &&
+      bytes[3] === 0x6d;
+    if (!hasWasmMagic) {
+      throw new Error(`Free2dCad SW install aborted: WASM asset ${url} failed magic header check.`);
+    }
+    const headers = new Headers(res.headers);
+    if (!mime || mime === 'application/octet-stream') {
+      headers.set('content-type', 'application/wasm');
+    }
+    return new Response(buf, { status: 200, headers });
+  }
+
+  if (isRequired && pathname.endsWith('.js')) {
+    if (!VALID_JS_MIMES.has(mime)) {
+      throw new Error(`Free2dCad SW install aborted: JS asset ${url} has invalid MIME "${mime}".`);
+    }
+    const text = await res.text();
+    const trimmed = text.trimStart().toLowerCase();
+    if (trimmed.startsWith('<!doctype html') || trimmed.startsWith('<html')) {
+      throw new Error(`Free2dCad SW install aborted: JS asset ${url} body is HTML fallback.`);
+    }
+    return new Response(text, { status: 200, headers: new Headers(res.headers) });
+  }
+
+  if (isRequired && pathname.endsWith('.css')) {
+    if (mime !== 'text/css') {
+      throw new Error(`Free2dCad SW install aborted: CSS asset ${url} has invalid MIME "${mime}".`);
+    }
+    const text = await res.text();
+    const trimmed = text.trimStart().toLowerCase();
+    if (trimmed.startsWith('<!doctype html') || trimmed.startsWith('<html')) {
+      throw new Error(`Free2dCad SW install aborted: CSS asset ${url} body is HTML fallback.`);
+    }
+    return new Response(text, { status: 200, headers: new Headers(res.headers) });
+  }
+
+  return toCleanResponse(res);
+}
+
+async function precacheAppShell() {
+  const { scopeUrl, cacheName } = getScopeCacheIdentity();
+  const cache = await caches.open(cacheName);
+  const indexUrl = new URL('./index.html', scopeUrl).href;
+  const rootUrl = new URL('./', scopeUrl).href;
+
+  try {
+    // 1. Fetch & store clean non-redirected app shell HTML (fail-fast if unavailable!)
+    const { htmlText, cleanHtmlRes } = await fetchShellHtml(rootUrl, indexUrl);
+    const { required: htmlRequired, optional: htmlOptional, entryJs } = extractAssetsFromHtml(htmlText, scopeUrl);
+    if (entryJs.length === 0) {
+      throw new Error('Free2dCad SW install aborted: no entry script found in app shell HTML.');
+    }
+
+    // Verify fetched shell belongs to THIS stamped build (prevents mixed-build install during rolling deploys!)
+    if (BUILD_PRECACHE_ASSETS.length > 0) {
+      const stampedAssetUrls = new Set(
+        BUILD_PRECACHE_ASSETS.map((rel) => resolveSameOrigin(rel, scopeUrl)).filter(Boolean),
+      );
+      for (const reqUrl of htmlRequired) {
+        if (!stampedAssetUrls.has(reqUrl)) {
+          throw new Error(
+            `Free2dCad SW install aborted: shell HTML references "${reqUrl}" which is not in this worker's stamped build manifest.`,
+          );
+        }
+      }
+    }
+
+    await cache.put(indexUrl, cleanHtmlRes.clone());
+    await cache.put(rootUrl, cleanHtmlRes.clone());
+
+    const requiredSet = new Set(htmlRequired);
+    for (const rel of [...REQUIRED_STATIC_ASSETS, ...BUILD_PRECACHE_ASSETS]) {
+      const u = resolveSameOrigin(rel, scopeUrl);
+      if (u) requiredSet.add(u);
+    }
+
+    const optionalSet = new Set(htmlOptional);
+    for (const rel of OPTIONAL_STATIC_ASSETS) {
+      const u = resolveSameOrigin(rel, scopeUrl);
+      if (u && !requiredSet.has(u)) optionalSet.add(u);
+    }
+
+    const fetched = new Set();
+    const fetchAndCache = async (url, isRequired) => {
+      if (fetched.has(url)) return null;
+      fetched.add(url);
+      let res;
+      try {
+        res = await fetch(url, { cache: 'reload' });
+      } catch (err) {
+        if (isRequired) {
+          throw new Error(`Free2dCad SW install aborted: failed to fetch required asset ${url}: ${err?.message || err}`);
+        }
+        return null;
+      }
+      if (!res || !res.ok) {
+        if (isRequired) {
+          throw new Error(`Free2dCad SW install aborted: required asset ${url} returned HTTP ${res ? res.status : 'error'}`);
+        }
+        return null;
+      }
+      const cleanRes = await validateAndCleanAssetResponse(url, res, isRequired);
+      await cache.put(url, cleanRes.clone());
+      return cleanRes;
+    };
+
+    // 2. Cache ALL required entry assets + build-manifest chunks + DWG WASM (fail-fast on any failure)
+    const dynamicChunks = new Set();
+    await Promise.all(
+      Array.from(requiredSet).map(async (url) => {
+        const res = await fetchAndCache(url, true);
+        if (BUILD_PRECACHE_ASSETS.length === 0 && res && entryJs.includes(url)) {
+          const jsText = await res.text();
+          for (const chunkUrl of extractDynamicChunksFromJs(jsText, url, scopeUrl)) {
+            if (!requiredSet.has(chunkUrl)) dynamicChunks.add(chunkUrl);
+          }
+        }
+      }),
+    );
+
+    // 3. Cache any discovered fallback dynamic chunks as required
+    await Promise.all(Array.from(dynamicChunks).map((url) => fetchAndCache(url, true)));
+
+    // 4. Cache optional icons/manifest best-effort
+    await Promise.all(Array.from(optionalSet).map((url) => fetchAndCache(url, false)));
+  } catch (err) {
+    // Clean up any partial cache entries so a failed install leaves ZERO half-baked cache behind!
+    await caches.delete(cacheName).catch(() => undefined);
+    throw err;
+  }
+}
+
+self.addEventListener('install', (event) => {
+  event.waitUntil(
+    precacheAppShell().then(() => {
+      // Activate immediately ONLY on first install (no existing active worker).
+      // On updates while an existing worker is controlling open tabs, stay waiting so open tabs'
+      // lazy DWG chunks remain cached offline until those tabs reload or close!
+      if (!self.registration || !self.registration.active) {
+        return self.skipWaiting();
+      }
+      return undefined;
+    }),
+  );
+});
+
+self.addEventListener('activate', (event) => {
+  const { scopePath, scopePrefix, cacheName } = getScopeCacheIdentity();
+  // ONLY remove older Free2dCad caches belonging to THIS exact scope (plus legacy unscoped caches when at root `/`) —
+  // NEVER delete caches belonging to other apps OR sibling subpath Free2dCad deployments on the same origin!
+  event.waitUntil(
+    caches
+      .keys()
+      .then((keys) =>
+        Promise.all(
+          keys
+            .filter((k) => {
+              if (k === cacheName) return false;
+              if (k.startsWith(scopePrefix)) return true;
+              // Clean legacy unscoped `free2dcad-offline-v*` caches ONLY at root `/`
+              // (preserving pre-delimiter `free2dcad-offline-%*` caches that may belong to sibling subpaths)
+              if (
+                scopePath === '/' &&
+                k.startsWith(CACHE_PREFIX) &&
+                !k.startsWith(SCOPE_MARKER) &&
+                !k.startsWith(`${CACHE_PREFIX}%`)
+              ) {
+                return true;
+              }
+              return false;
+            })
+            .map((k) => caches.delete(k)),
+        ),
+      )
+      .then(() => self.clients.claim()),
+  );
+});
+
+self.addEventListener('fetch', (event) => {
+  const req = event.request;
+  if (req.method !== 'GET') return;
+  const url = new URL(req.url);
+  if (url.origin !== self.location.origin) return;
+
+  const { scopeUrl, scopePath, scopePrefix, cacheName } = getScopeCacheIdentity();
+  const indexUrl = new URL('./index.html', scopeUrl).href;
+  const rootUrl = new URL('./', scopeUrl).href;
+
+  if (req.mode === 'navigate') {
+    // ONLY intercept Free2dCad's own app shell paths — never hijack sibling apps on the same origin!
+    if (!isFree2dCadAppShellPath(url.pathname, scopePath)) return;
+    // Serve this active worker's verified, immutable cached app shell FIRST so every tab controlled
+    // by this worker stays 100% consistent with its precached lazy chunks & WASM even while a newer
+    // worker is installed and waiting. The browser still checks sw.js for updates on navigation and
+    // activates the waiting worker as soon as existing controlled tabs close.
+    event.respondWith(
+      caches.open(cacheName).then(async (cache) => {
+        const cached = (await cache.match(indexUrl)) || (await cache.match(rootUrl));
+        if (cached) return cached;
+        try {
+          return await fetch(req);
+        } catch {
+          return Response.error();
+        }
+      }),
+    );
+    return;
+  }
+
+  // ONLY intercept Free2dCad's own static/chunk/wasm assets — leave sibling app routes & APIs untouched!
+  if (!isFree2dCadAssetPath(url.pathname, scopePath)) return;
+
+  const canonicalUrl = `${url.origin}${url.pathname}`;
+  event.respondWith(
+    caches.open(cacheName).then(async (cache) => {
+      const cached =
+        (await cache.match(req)) ||
+        (await cache.match(url.href)) ||
+        (await cache.match(canonicalUrl));
+      if (cached) return cached;
+      // Cache misses pass straight to network WITHOUT mutating the active build's immutable precache!
+      try {
+        return await fetch(req);
+      } catch {
+        // Offline defense-in-depth: if a newer build's waiting cache exists for THIS exact scope
+        // (never sibling scopes or other apps), serve its verified precached chunk offline.
+        const keys = await caches.keys();
+        for (const key of keys) {
+          if (key === cacheName || !key.startsWith(scopePrefix)) continue;
+          const siblingCache = await caches.open(key);
+          const siblingHit =
+            (await siblingCache.match(req)) ||
+            (await siblingCache.match(url.href)) ||
+            (await siblingCache.match(canonicalUrl));
+          if (siblingHit) return siblingHit;
+        }
+        return Response.error();
+      }
+    }),
+  );
+});

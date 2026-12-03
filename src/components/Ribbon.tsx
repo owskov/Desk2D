@@ -1,0 +1,611 @@
+import React, { createContext, useContext, useMemo, useState } from 'react';
+import { CadDocument, CadUnit, DefaultDrawingFormat } from '@core/index';
+import { CadIcon } from './CadIcons';
+import { ActiveDialog } from './Dialogs';
+
+export type RibbonTab = 'home' | 'insert' | 'annotate' | 'parametric' | 'view' | 'tools' | 'output';
+
+interface RibbonToolCtxValue {
+  activeCommand: string | null;
+  onRunCommand: (cmd: string) => void;
+}
+
+const RibbonToolContext = createContext<RibbonToolCtxValue>({
+  activeCommand: null,
+  onRunCommand: () => undefined,
+});
+
+const ToolBtn: React.FC<{
+  cmd: string;
+  label: string;
+  icon?: string;
+  large?: boolean;
+  onClick?: () => void;
+  title?: string;
+}> = React.memo(({ cmd, label, icon, large, onClick, title }) => {
+  const { activeCommand, onRunCommand } = useContext(RibbonToolContext);
+  const active = activeCommand === cmd;
+  return (
+    <button
+      type="button"
+      className={`cad-tool-btn ${large ? 'large' : 'compact'} ${active ? 'active' : ''}`}
+      onClick={onClick ?? (() => onRunCommand(cmd))}
+      title={title ?? `${label} (${cmd})`}
+    >
+      <CadIcon name={icon ?? cmd} size={large ? 20 : 15} />
+      <span>{label}</span>
+    </button>
+  );
+});
+
+interface RibbonProps {
+  doc: CadDocument;
+  activeCommand: string | null;
+  canUndo: boolean;
+  canRedo: boolean;
+  theme: 'dark' | 'light';
+  defaultDrawingFormat: DefaultDrawingFormat;
+  activeSaveFormat: DefaultDrawingFormat;
+  showPropsPanel: boolean;
+  showLayersPanel: boolean;
+  showAiPanel: boolean;
+  aiEnabled?: boolean;
+  quickMeasureActive: boolean;
+  onRunCommand: (cmd: string) => void;
+  onUndo: () => void;
+  onRedo: () => void;
+  onNewBlank: (units?: CadUnit) => void;
+  onLoadSample: (which: 'floorplan' | 'flange') => void;
+  onOpenFile: () => void;
+  onSaveProject: () => void;
+  onSaveF2d: () => void;
+  onExportDwg: () => void;
+  onExportDxf: () => void;
+  onExportSvg: () => void;
+  onExportPng: () => void;
+  onAttachImage: () => void;
+  onImportPdf: () => void;
+  onAttachXref: () => void;
+  onExportETransmit: () => void;
+  onSaveTemplate: () => void;
+  onToggleQuickMeasure: () => void;
+  onOpenDialog: (dlg: Exclude<ActiveDialog, null>) => void;
+  onSetCurrentLayer: (layerName: string) => void;
+  onToggleTheme: () => void;
+  onTogglePropsPanel: () => void;
+  onToggleLayersPanel: () => void;
+  onToggleAiPanel: () => void;
+  onZoomExtents: () => void;
+  onZoomFactor: (factor: number) => void;
+}
+
+const COMPILE_ENABLE_AI = typeof __FREE2DCAD_ENABLE_AI__ !== 'undefined' ? __FREE2DCAD_ENABLE_AI__ : true;
+
+export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
+  const [tab, setTab] = useState<RibbonTab>('home');
+  const { doc, activeCommand, onRunCommand } = props;
+  const aiEnabled = COMPILE_ENABLE_AI && props.aiEnabled !== false;
+  const toolCtx = useMemo(() => ({ activeCommand, onRunCommand }), [activeCommand, onRunCommand]);
+
+  return (
+    <RibbonToolContext.Provider value={toolCtx}>
+    <header className="cad-header">
+      {/* Top Title & Quick Access Bar */}
+      <div className="cad-topbar">
+        <div className="cad-brand">
+          <span className="cad-logo-badge">2D</span>
+          <strong>Desk2D</strong>
+          <span className="cad-license-pill" title="100% Open Source GPLv3 — Native DWG/DXF/SVG/Vector-PDF & Custom 2D Kernel">
+            GPLv3 · DWG/DXF
+          </span>
+        </div>
+
+        <div className="cad-qat">
+          <button
+            type="button"
+            className="qat-btn"
+            onClick={() => props.onNewBlank()}
+            title={`New Blank ${props.defaultDrawingFormat.toUpperCase()} Drawing (Ctrl+N in App · Alt+N in Web)`}
+          >
+            + New
+          </button>
+          <button type="button" className="qat-btn" onClick={props.onOpenFile} title="Open .dwg, .dxf, or .f2d file (Ctrl+O)">
+            <CadIcon name="OPEN" size={14} /> Open DWG/DXF
+          </button>
+          <button
+            type="button"
+            className="qat-btn"
+            onClick={props.onSaveProject}
+            title={`Save .${props.activeSaveFormat} drawing (Ctrl+S)`}
+          >
+            <CadIcon name="SAVE" size={14} /> Save
+          </button>
+          <button type="button" className="qat-btn" onClick={props.onExportDwg} title="Export binary .dwg drawing (DWGOUT)">
+            DWG
+          </button>
+          <button type="button" className="qat-btn" onClick={() => props.onOpenDialog('plot')} title="Plot / Vector PDF (Ctrl+P)">
+            <CadIcon name="PLOT" size={14} /> PDF
+          </button>
+          <span className="qat-sep" />
+          <button type="button" className="qat-btn" disabled={!props.canUndo} onClick={props.onUndo} title="Undo (Ctrl+Z)">
+            <CadIcon name="UNDO" size={14} />
+          </button>
+          <button type="button" className="qat-btn" disabled={!props.canRedo} onClick={props.onRedo} title="Redo (Ctrl+Y)">
+            <CadIcon name="REDO" size={14} />
+          </button>
+        </div>
+
+        {/* Ribbon Tabs */}
+        <nav className="cad-ribbon-tabs" aria-label="Ribbon Tabs">
+          {(['home', 'insert', 'annotate', 'parametric', 'view', 'tools', 'output'] as RibbonTab[]).map((t) => (
+            <button
+              key={t}
+              type="button"
+              className={`ribbon-tab-btn ${tab === t ? 'active' : ''}`}
+              onClick={() => setTab(t)}
+            >
+              {t.charAt(0).toUpperCase() + t.slice(1)}
+            </button>
+          ))}
+        </nav>
+
+        <div className="cad-topbar-right">
+          <select
+            className="sample-select"
+            value=""
+            onChange={(e) => {
+              if (e.target.value === 'floorplan' || e.target.value === 'flange') {
+                props.onLoadSample(e.target.value);
+              } else if (e.target.value === 'blank-mm') {
+                props.onNewBlank('mm');
+              } else if (e.target.value === 'blank-in') {
+                props.onNewBlank('in');
+              }
+            }}
+            title="Open Sample Drawing or Blank Template"
+          >
+            <option value="" disabled>
+              Samples / Templates...
+            </option>
+            <option value="floorplan">Architectural Floor Plan (mm)</option>
+            <option value="flange">Mechanical Mounting Flange (mm)</option>
+            <option value="blank-mm">Blank Metric (mm)</option>
+            <option value="blank-in">Blank Imperial (in)</option>
+          </select>
+          <button type="button" className="qat-btn" onClick={props.onToggleTheme} title="Toggle Dark/Light Canvas Theme">
+            {props.theme === 'dark' ? '☀ Light' : '☾ Dark'}
+          </button>
+          <button
+            type="button"
+            className="qat-btn"
+            onClick={() => props.onOpenDialog('units')}
+            title="Settings: Default DWG/DXF File Type, Units & DimStyle (OPTIONS)"
+          >
+            ⚙ Settings
+          </button>
+          <button type="button" className="qat-btn" onClick={() => props.onOpenDialog('help')} title="Commands & Keyboard Shortcuts (F1)">
+            ? Help
+          </button>
+        </div>
+        {aiEnabled && (
+          <button
+            type="button"
+            className={`qat-btn qat-ai-btn ${props.showAiPanel ? 'active' : ''}`}
+            onClick={props.onToggleAiPanel}
+            title="AI & Voice Drafting Assistant (AICHAT / AI / VOICE)"
+            aria-label="AI and Voice Drafting Assistant"
+          >
+            ✦ AI
+          </button>
+        )}
+      </div>
+
+      {/* Ribbon Content Strip */}
+      <div className="cad-ribbon-strip">
+        {tab === 'home' && (
+          <>
+            <div className="ribbon-group">
+              <div className="ribbon-group-body">
+                <ToolBtn cmd="LINE" label="Line" large />
+                <ToolBtn cmd="PLINE" label="Pline" large />
+                <ToolBtn cmd="CIRCLE" label="Circle" large />
+                <ToolBtn cmd="ARC" label="Arc" large />
+                <div className="ribbon-col">
+                  <ToolBtn cmd="RECTANG" label="Rect" />
+                  <ToolBtn cmd="POLYGON" label="Polygon" />
+                  <ToolBtn cmd="ELLIPSE" label="Ellipse" />
+                </div>
+                <div className="ribbon-col">
+                  <ToolBtn cmd="SPLINE" label="Spline" />
+                  <ToolBtn cmd="HATCH" label="Hatch" />
+                  <ToolBtn cmd="POINT" label="Point" />
+                </div>
+                <div className="ribbon-col">
+                  <ToolBtn cmd="MLINE" label="MLine" icon="PLINE" />
+                  <ToolBtn cmd="BOUNDARY" label="Bound" icon="RECTANG" />
+                  <ToolBtn cmd="WIPEOUT" label="Wipeout" icon="RECTANG" />
+                </div>
+              </div>
+              <div className="ribbon-group-title">Draw</div>
+            </div>
+
+            <div className="ribbon-group">
+              <div className="ribbon-group-body">
+                <div className="ribbon-col">
+                  <ToolBtn cmd="MOVE" label="Move" />
+                  <ToolBtn cmd="COPY" label="Copy" />
+                  <ToolBtn cmd="STRETCH" label="Stretch" />
+                </div>
+                <div className="ribbon-col">
+                  <ToolBtn cmd="ROTATE" label="Rotate" />
+                  <ToolBtn cmd="MIRROR" label="Mirror" />
+                  <ToolBtn cmd="SCALE" label="Scale" />
+                </div>
+                <div className="ribbon-col">
+                  <ToolBtn cmd="TRIM" label="Trim" />
+                  <ToolBtn cmd="EXTEND" label="Extend" />
+                  <ToolBtn cmd="OFFSET" label="Offset" />
+                </div>
+                <div className="ribbon-col">
+                  <ToolBtn cmd="FILLET" label="Fillet" />
+                  <ToolBtn cmd="CHAMFER" label="Chamfer" />
+                  <ToolBtn cmd="ARRAY" label="Array" />
+                </div>
+                <div className="ribbon-col">
+                  <ToolBtn cmd="JOIN" label="Join" />
+                  <ToolBtn cmd="EXPLODE" label="Explode" />
+                  <ToolBtn cmd="LENGTHEN" label="Length" icon="EXTEND" />
+                </div>
+                <div className="ribbon-col">
+                  <ToolBtn cmd="MATCHPROP" label="Match" />
+                  <ToolBtn cmd="OVERKILL" label="Overkill" icon="TRIM" />
+                  <ToolBtn cmd="ERASE" label="Erase" />
+                </div>
+              </div>
+              <div className="ribbon-group-title">Modify</div>
+            </div>
+
+            <div className="ribbon-group">
+              <div className="ribbon-group-body">
+                <ToolBtn cmd="TEXT" label="Text" large />
+                <ToolBtn cmd="DIMLINEAR" label="Dim" large />
+                <div className="ribbon-col">
+                  <ToolBtn cmd="LEADER" label="Leader" />
+                  <ToolBtn cmd="TABLE" label="Table" icon="ARRAY" onClick={() => props.onOpenDialog('table')} />
+                  <ToolBtn cmd="FIND" label="Find" icon="TEXT" onClick={() => props.onOpenDialog('find')} />
+                </div>
+              </div>
+              <div className="ribbon-group-title">Annotate</div>
+            </div>
+
+            <div className="ribbon-group">
+              <div className="ribbon-group-body layer-quick-panel">
+                <button type="button" className={`cad-tool-btn large ${props.showLayersPanel ? 'active' : ''}`} onClick={props.onToggleLayersPanel} title="Layer Properties Manager (LA)">
+                  <CadIcon name="LAYER" size={18} />
+                  <span>Layers</span>
+                </button>
+                <div className="layer-quick-col">
+                  <label className="mini-label">Current Layer</label>
+                  <select
+                    className="layer-dropdown"
+                    value={doc.currentLayer}
+                    onChange={(e) => props.onSetCurrentLayer(e.target.value)}
+                  >
+                    {doc.layers.map((l) => (
+                      <option key={l.name} value={l.name}>
+                        ● {l.name} {l.locked ? '🔒' : ''} {!l.visible ? '(Off)' : ''}
+                      </option>
+                    ))}
+                  </select>
+                  <div className="mini-row">
+                    <button type="button" className="mini-btn" onClick={() => onRunCommand('BLOCK')}>
+                      + Block
+                    </button>
+                    <button type="button" className="mini-btn" onClick={() => onRunCommand('INSERT')}>
+                      Insert
+                    </button>
+                  </div>
+                </div>
+              </div>
+              <div className="ribbon-group-title">Layers & Blocks</div>
+            </div>
+
+            <div className="ribbon-group">
+              <div className="ribbon-group-body">
+                <div className="ribbon-col">
+                  <ToolBtn cmd="DIST" label="Dist" />
+                  <ToolBtn cmd="AREA" label="Area" />
+                  <ToolBtn cmd="CAL" label="Calc" icon="DIST" onClick={() => props.onOpenDialog('calc')} />
+                </div>
+                <div className="ribbon-col">
+                  <ToolBtn cmd="GROUP" label="Group" icon="BLOCK" />
+                  <ToolBtn cmd="UNGROUP" label="Ungrp" icon="EXPLODE" />
+                  <ToolBtn cmd="QSELECT" label="QSelect" />
+                </div>
+              </div>
+              <div className="ribbon-group-title">Utilities</div>
+            </div>
+          </>
+        )}
+
+        {tab === 'insert' && (
+          <>
+            <div className="ribbon-group">
+              <div className="ribbon-group-body">
+                <ToolBtn cmd="TOOLPALETTES" label="Symbol Library" icon="BLOCK" large onClick={() => props.onOpenDialog('palettes')} />
+                <ToolBtn cmd="INSERT" label="Insert Block" large onClick={() => props.onOpenDialog('insert')} />
+                <ToolBtn cmd="BLOCK" label="Create Block" large onClick={() => props.onOpenDialog('block')} />
+                <ToolBtn cmd="BEDIT" label="Block Editor" icon="BLOCK" large onClick={() => props.onOpenDialog('bedit')} />
+                <div className="ribbon-col">
+                  <ToolBtn cmd="ATTDEF" label="Attributes" icon="TEXT" onClick={() => props.onOpenDialog('attributes')} />
+                  <ToolBtn cmd="WBLOCK" label="WBlock" icon="SAVE" />
+                  <ToolBtn cmd="EXPLODE" label="Explode" />
+                </div>
+              </div>
+              <div className="ribbon-group-title">Blocks & Symbols ({Object.keys(doc.blocks).length})</div>
+            </div>
+            <div className="ribbon-group">
+              <div className="ribbon-group-body">
+                <ToolBtn cmd="HATCH" label="Hatch" large />
+                <ToolBtn cmd="GRADIENT" label="Gradient" icon="HATCH" large />
+                <ToolBtn cmd="REGION" label="Region" icon="RECTANG" large />
+                <div className="ribbon-col">
+                  <ToolBtn cmd="UNION" label="Union" icon="JOIN" />
+                  <ToolBtn cmd="SUBTRACT" label="Subtract" icon="TRIM" />
+                  <ToolBtn cmd="INTERSECT" label="Intersect" icon="FILLET" />
+                </div>
+                <div className="ribbon-col">
+                  <ToolBtn cmd="BOUNDARY" label="Boundary" icon="RECTANG" />
+                  <ToolBtn cmd="HELIX" label="2D Helix" icon="ARC" />
+                  <ToolBtn cmd="REVCLOUD" label="RevCloud" />
+                </div>
+              </div>
+              <div className="ribbon-group-title">Fills, Regions & Curves</div>
+            </div>
+            <div className="ribbon-group">
+              <div className="ribbon-group-body">
+                <ToolBtn cmd="XREF" label="Xref Manager" icon="OPEN" large onClick={() => props.onOpenDialog('xref')} />
+                <ToolBtn cmd="PDFIMPORT" label="PDF Import" icon="PLOT" large onClick={props.onImportPdf} />
+                <ToolBtn cmd="IMAGEATTACH" label="Image" icon="OPEN" large onClick={props.onAttachImage} />
+                <div className="ribbon-col">
+                  <ToolBtn cmd="XLINE" label="XLine" />
+                  <ToolBtn cmd="RAY" label="Ray" />
+                  <ToolBtn cmd="DONUT" label="Donut" />
+                </div>
+              </div>
+              <div className="ribbon-group-title">Xref, PDF & Construction</div>
+            </div>
+          </>
+        )}
+
+        {tab === 'annotate' && (
+          <>
+            <div className="ribbon-group">
+              <div className="ribbon-group-body">
+                <ToolBtn cmd="TEXT" label="Single Text" large />
+                <ToolBtn cmd="MTEXT" label="MText" large onClick={() => props.onOpenDialog('mtext')} />
+                <ToolBtn cmd="TABLE" label="Table" icon="ARRAY" large onClick={() => props.onOpenDialog('table')} />
+                <ToolBtn cmd="TOLERANCE" label="GD&T Tol" icon="RECTANG" large onClick={() => props.onOpenDialog('tolerance')} />
+                <div className="ribbon-col">
+                  <ToolBtn cmd="LEADER" label="Leader" />
+                  <ToolBtn cmd="FIELD" label="Field" icon="TEXT" onClick={() => props.onOpenDialog('field')} />
+                  <ToolBtn cmd="ARCTEXT" label="ArcText" icon="ARC" />
+                </div>
+              </div>
+              <div className="ribbon-group-title">Text, Tables & GD&T</div>
+            </div>
+            <div className="ribbon-group">
+              <div className="ribbon-group-body">
+                <ToolBtn cmd="DIMLINEAR" label="Linear" large />
+                <ToolBtn cmd="DIMALIGNED" label="Aligned" large />
+                <ToolBtn cmd="DIMANGULAR" label="Angular" large />
+                <ToolBtn cmd="DIMRADIUS" label="Radius" large />
+                <ToolBtn cmd="DIMDIAMETER" label="Diameter" large />
+                <div className="ribbon-col">
+                  <ToolBtn cmd="QDIM" label="QuickDim" icon="DIMLINEAR" />
+                  <ToolBtn cmd="DIMARC" label="Arc Len" icon="ARC" />
+                  <ToolBtn cmd="DIMORDINATE" label="Ordinate" icon="POINT" />
+                </div>
+                <div className="ribbon-col">
+                  <ToolBtn cmd="DIMCONTINUE" label="Continue" icon="DIMLINEAR" />
+                  <ToolBtn cmd="DIMBASELINE" label="Baseline" icon="DIMLINEAR" />
+                  <ToolBtn cmd="DIMJOGGED" label="Jogged" icon="DIMRADIUS" />
+                </div>
+                <div className="ribbon-col">
+                  <ToolBtn cmd="CENTERMARK" label="CtrMark" icon="POINT" />
+                  <ToolBtn cmd="CENTERLINE" label="CtrLine" icon="LINE" />
+                  <ToolBtn cmd="DIMSPACE" label="DimSpace" icon="DIMLINEAR" />
+                </div>
+              </div>
+              <div className="ribbon-group-title">Dimensions & Centerlines</div>
+            </div>
+            <div className="ribbon-group">
+              <div className="ribbon-group-body">
+                <ToolBtn cmd="STYLE" label="Styles & CTB" icon="UNITS" large onClick={() => props.onOpenDialog('styles')} />
+                <div className="ribbon-col">
+                  <ToolBtn cmd="FIND" label="Find/Repl" icon="TEXT" onClick={() => props.onOpenDialog('find')} />
+                  <ToolBtn cmd="SPELL" label="Spell" icon="TEXT" onClick={() => props.onOpenDialog('spell')} />
+                  <ToolBtn cmd="CANNOSCALE" label={`1:${doc.settings.annotativeScale ?? 1}`} icon="SCALE" />
+                </div>
+              </div>
+              <div className="ribbon-group-title">Styles & QA</div>
+            </div>
+          </>
+        )}
+
+        {tab === 'parametric' && (
+          <>
+            <div className="ribbon-group">
+              <div className="ribbon-group-body">
+                <ToolBtn cmd="GEOMCONSTRAINT" label="Geom Constraint" icon="FILLET" large onClick={() => props.onOpenDialog('constraints')} />
+                <ToolBtn cmd="DIMCONSTRAINT" label="Dim Constraint" icon="DIMLINEAR" large onClick={() => props.onOpenDialog('constraints')} />
+                <ToolBtn cmd="AUTOCONSTRAINT" label="Auto Constrain" icon="JOIN" large />
+                <ToolBtn cmd="DELCONSTRAINT" label="Delete Constr" icon="ERASE" large />
+              </div>
+              <div className="ribbon-group-title">2D Constraints ({doc.constraints?.length ?? 0})</div>
+            </div>
+            <div className="ribbon-group">
+              <div className="ribbon-group-body">
+                <ToolBtn cmd="PARAMETERS" label="Parameters & Solver" icon="UNITS" large onClick={() => props.onOpenDialog('parameters')} />
+              </div>
+              <div className="ribbon-group-title">Variables ({doc.parameters?.length ?? 0})</div>
+            </div>
+          </>
+        )}
+
+        {tab === 'view' && (
+          <>
+            <div className="ribbon-group">
+              <div className="ribbon-group-body">
+                <ToolBtn cmd="ZE" label="Zoom Extents" icon="ZOOM" large onClick={props.onZoomExtents} />
+                <ToolBtn cmd="ZW" label="Zoom Window" icon="ZOOM" large />
+                <ToolBtn cmd="VIEW" label="Named Views" icon="ZOOM" large onClick={() => props.onOpenDialog('views')} />
+                <ToolBtn cmd="UCS" label="2D UCS" icon="MOVE" large />
+                <div className="ribbon-col">
+                  <ToolBtn cmd="ISOPLANE" label={doc.settings.isometricSnap ? `Iso:${doc.settings.isoplane ?? 'top'}` : 'Iso Grid'} icon="GRID" />
+                  <ToolBtn cmd="VPORTS" label={`VP:${doc.tiledVports ?? '1'}`} icon="RECTANG" />
+                  <ToolBtn cmd="REGEN" label="Regen" />
+                </div>
+              </div>
+              <div className="ribbon-group-title">Navigate, UCS & Viewports</div>
+            </div>
+            <div className="ribbon-group">
+              <div className="ribbon-group-body">
+                <button type="button" className={`cad-tool-btn large ${props.showPropsPanel ? 'active' : ''}`} onClick={props.onTogglePropsPanel}>
+                  <CadIcon name="MATCHPROP" size={18} />
+                  <span>Properties</span>
+                </button>
+                <button type="button" className={`cad-tool-btn large ${props.showLayersPanel ? 'active' : ''}`} onClick={props.onToggleLayersPanel}>
+                  <CadIcon name="LAYER" size={18} />
+                  <span>Layers</span>
+                </button>
+                <ToolBtn cmd="TRACE" label="Review Trace" icon="REVCLOUD" large onClick={() => props.onOpenDialog('trace')} />
+                <div className="ribbon-col">
+                  <ToolBtn cmd="ISOLATEOBJECTS" label="Isolate" icon="LAYER" />
+                  <ToolBtn cmd="HIDEOBJECTS" label="Hide Obj" icon="ERASE" />
+                  <ToolBtn cmd="UNISOLATEOBJECTS" label="Show All" icon="LAYER" />
+                </div>
+              </div>
+              <div className="ribbon-group-title">Palettes, Trace & Visibility</div>
+            </div>
+            <div className="ribbon-group">
+              <div className="ribbon-group-body">
+                <button
+                  type="button"
+                  className={`cad-tool-btn large ${props.quickMeasureActive ? 'active' : ''}`}
+                  onClick={props.onToggleQuickMeasure}
+                  title="Quick Measure dynamic hover distances (MEASUREGEOM)"
+                >
+                  <CadIcon name="DIST" size={18} />
+                  <span>Quick Meas</span>
+                </button>
+                <ToolBtn cmd="DIST" label="Distance" large />
+                <ToolBtn cmd="AREA" label="Area" large />
+                <ToolBtn cmd="CAL" label="QuickCalc" icon="DIST" large onClick={() => props.onOpenDialog('calc')} />
+                <div className="ribbon-col">
+                  <ToolBtn cmd="ID" label="ID Point" icon="POINT" />
+                  <ToolBtn cmd="LIST" label="List Info" icon="TEXT" />
+                  <ToolBtn cmd="LAYERSTATE" label="LayerStates" icon="LAYER" onClick={() => props.onOpenDialog('styles')} />
+                </div>
+              </div>
+              <div className="ribbon-group-title">Inquiry & Analysis</div>
+            </div>
+          </>
+        )}
+
+        {tab === 'tools' && (
+          <>
+            <div className="ribbon-group">
+              <div className="ribbon-group-body">
+                {aiEnabled && (
+                  <ToolBtn
+                    cmd="AICHAT"
+                    label="AI & Voice"
+                    icon="TEXT"
+                    large
+                    onClick={props.onToggleAiPanel}
+                    title="AI & Voice Assistant + Live MCP Co-pilot Bridge (AICHAT / AI / VOICE)"
+                  />
+                )}
+                <ToolBtn cmd="APPLOAD" label="CAD LISP & .SCR" icon="TEXT" large onClick={() => props.onOpenDialog('scripting')} />
+                <ToolBtn cmd="DWGCOMPARE" label="DWG Compare" icon="ZOOM" large onClick={() => props.onOpenDialog('compare')} />
+                <ToolBtn cmd="COUNT" label="Count" icon="ARRAY" large onClick={() => props.onOpenDialog('count')} />
+                <ToolBtn cmd="DATAEXTRACTION" label="BOM Extract" icon="ARRAY" large onClick={() => props.onOpenDialog('extract')} />
+                <ToolBtn cmd="AUDIT" label="Audit & Fix" icon="UNITS" large />
+              </div>
+              <div className="ribbon-group-title">Automation, Compare & Data</div>
+            </div>
+            <div className="ribbon-group">
+              <div className="ribbon-group-body">
+                <ToolBtn cmd="BLEND" label="Blend" icon="SPLINE" large />
+                <ToolBtn cmd="SPLINECV" label="CV Spline" icon="SPLINE" large />
+                <ToolBtn cmd="ELLIPSEARC" label="Ellip Arc" icon="ELLIPSE" large />
+                <div className="ribbon-col">
+                  <ToolBtn cmd="BREAKATPOINT" label="Break1Pt" icon="TRIM" />
+                  <ToolBtn cmd="REVERSE" label="Reverse" icon="MIRROR" />
+                  <ToolBtn cmd="OOPS" label="Oops" icon="UNDO" />
+                </div>
+                <div className="ribbon-col">
+                  <ToolBtn cmd="LASSO" label="Lasso" icon="SPLINE" />
+                  <ToolBtn cmd="FENCE" label="Fence" icon="LINE" />
+                  <ToolBtn cmd="SELECTSIMILAR" label="SelSimilar" icon="QSELECT" />
+                </div>
+              </div>
+              <div className="ribbon-group-title">Advanced Edit & Select</div>
+            </div>
+            <div className="ribbon-group">
+              <div className="ribbon-group-body">
+                <div className="ribbon-col">
+                  <ToolBtn cmd="TXTEXP" label="TxtExp" icon="EXPLODE" />
+                  <ToolBtn cmd="BURST" label="Burst" icon="EXPLODE" />
+                  <ToolBtn cmd="TCASE" label="TextCase" icon="TEXT" />
+                </div>
+                <div className="ribbon-col">
+                  <ToolBtn cmd="SUPERHATCH" label="SuperHatch" icon="HATCH" />
+                  <ToolBtn cmd="FLATTEN" label="Flatten" icon="MOVE" />
+                  <ToolBtn cmd="NCOPY" label="NCopy" icon="COPY" />
+                </div>
+                <ToolBtn cmd="ALIASEDIT" label="Aliases" icon="UNITS" large onClick={() => props.onOpenDialog('aliases')} />
+              </div>
+              <div className="ribbon-group-title">Power Tools & Aliases</div>
+            </div>
+          </>
+        )}
+
+        {tab === 'output' && (
+          <>
+            <div className="ribbon-group">
+              <div className="ribbon-group-body">
+                <ToolBtn cmd="LAYOUT" label="Layouts & MVIEW" icon="RECTANG" large onClick={() => props.onOpenDialog('layouts')} />
+                <ToolBtn cmd="PLOT" label="Plot PDF" large onClick={() => props.onOpenDialog('plot')} />
+                <ToolBtn cmd="PUBLISH" label="Publish Set" icon="PLOT" large onClick={() => props.onOpenDialog('layouts')} />
+                <ToolBtn cmd="ETRANSMIT" label="eTransmit ZIP" icon="SAVE" large onClick={props.onExportETransmit} />
+              </div>
+              <div className="ribbon-group-title">Sheets, Publish & Package</div>
+            </div>
+            <div className="ribbon-group">
+              <div className="ribbon-group-body">
+                <ToolBtn cmd="DWGOUT" label="Export DWG" icon="SAVE" large onClick={props.onExportDwg} />
+                <ToolBtn cmd="DXFOUT" label="Export DXF" icon="SAVE" large onClick={props.onExportDxf} />
+                <ToolBtn cmd="SAVE" label="Save .f2d" icon="SAVE" large onClick={props.onSaveF2d} title="Save native Desk2D .f2d project" />
+                <ToolBtn cmd="SVGOUT" label="Export SVG" icon="SAVE" large onClick={props.onExportSvg} />
+                <ToolBtn cmd="PNG" label="Export PNG" icon="SAVE" large onClick={props.onExportPng} />
+                <ToolBtn cmd="TEMPLATE" label="Save .dwt" icon="SAVE" large onClick={props.onSaveTemplate} />
+              </div>
+              <div className="ribbon-group-title">CAD & Vector Export</div>
+            </div>
+            <div className="ribbon-group">
+              <div className="ribbon-group-body">
+                <ToolBtn cmd="PURGE" label="Purge" icon="ERASE" large />
+                <ToolBtn cmd="OVERKILL" label="Overkill" icon="TRIM" large />
+                <ToolBtn cmd="UNITS" label="Units & Scale" large onClick={() => props.onOpenDialog('units')} />
+              </div>
+              <div className="ribbon-group-title">Cleanup & Setup</div>
+            </div>
+          </>
+        )}
+      </div>
+    </header>
+    </RibbonToolContext.Provider>
+  );
+});

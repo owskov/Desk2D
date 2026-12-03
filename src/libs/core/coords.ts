@@ -1,0 +1,235 @@
+import { DEG2RAD, dist, Point2D, polarPoint, sub } from '@geom/index';
+import type { UcsState } from './types';
+
+function ucsLocalToWorld(p: Point2D, ucs?: UcsState | null): Point2D {
+  if (!ucs) return p;
+  const c = Math.cos(ucs.rotation || 0);
+  const s = Math.sin(ucs.rotation || 0);
+  return {
+    x: ucs.origin.x + p.x * c - p.y * s,
+    y: ucs.origin.y + p.x * s + p.y * c,
+  };
+}
+
+export type CoordinateParseResult =
+  | { kind: 'point'; point: Point2D }
+  | { kind: 'number'; value: number }
+  | { kind: 'keyword'; keyword: string }
+  | { kind: 'empty' };
+
+/**
+ * Safely evaluate arithmetic expressions with parentheses, operator precedence, unary signs,
+ * and scientific notation (e.g., "100/2", "(8+4)*3", "-(25.4 + 12.7) / 2") — zero eval().
+ */
+export function parseNumberExpr(raw: string): number | null {
+  const s = raw.trim();
+  if (!s) return null;
+  if (!/^[0-9eE.+\-*/()\s]+$/.test(s)) return null;
+
+  type Tok =
+    | { kind: 'num'; value: number }
+    | { kind: 'op'; value: '+' | '-' | '*' | '/' | '(' | ')' };
+
+  const tokens: Tok[] = [];
+  let idx = 0;
+  while (idx < s.length) {
+    const ch = s[idx];
+    if (/\s/.test(ch)) {
+      idx++;
+      continue;
+    }
+    if (ch === '+' || ch === '-' || ch === '*' || ch === '/' || ch === '(' || ch === ')') {
+      tokens.push({ kind: 'op', value: ch });
+      idx++;
+      continue;
+    }
+    const rest = s.slice(idx);
+    const m = rest.match(/^(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?/);
+    if (!m) return null;
+    const v = Number(m[0]);
+    if (!Number.isFinite(v)) return null;
+    tokens.push({ kind: 'num', value: v });
+    idx += m[0].length;
+  }
+
+  if (tokens.length === 0) return null;
+
+  let pos = 0;
+  const peek = (): Tok | undefined => tokens[pos];
+  const consume = (): Tok => tokens[pos++];
+
+  const parseExpr = (): number | null => {
+    let left = parseTerm();
+    if (left === null) return null;
+    while (true) {
+      const t = peek();
+      if (t?.kind === 'op' && (t.value === '+' || t.value === '-')) {
+        consume();
+        const right = parseTerm();
+        if (right === null) return null;
+        left = t.value === '+' ? left + right : left - right;
+      } else {
+        break;
+      }
+    }
+    return left;
+  };
+
+  const parseTerm = (): number | null => {
+    let left = parseUnary();
+    if (left === null) return null;
+    while (true) {
+      const t = peek();
+      if (t?.kind === 'op' && (t.value === '*' || t.value === '/')) {
+        consume();
+        const right = parseUnary();
+        if (right === null) return null;
+        if (t.value === '/') {
+          if (Math.abs(right) < 1e-12) return null;
+          left = left / right;
+        } else {
+          left = left * right;
+        }
+      } else {
+        break;
+      }
+    }
+    return left;
+  };
+
+  const parseUnary = (): number | null => {
+    const t = peek();
+    if (t?.kind === 'op' && (t.value === '+' || t.value === '-')) {
+      consume();
+      const val = parseUnary();
+      if (val === null) return null;
+      return t.value === '-' ? -val : val;
+    }
+    return parsePrimary();
+  };
+
+  const parsePrimary = (): number | null => {
+    const t = peek();
+    if (!t) return null;
+    if (t.kind === 'num') {
+      consume();
+      return t.value;
+    }
+    if (t.kind === 'op' && t.value === '(') {
+      consume();
+      const inner = parseExpr();
+      if (inner === null) return null;
+      const close = peek();
+      if (!close || close.kind !== 'op' || close.value !== ')') return null;
+      consume();
+      return inner;
+    }
+    return null;
+  };
+
+  const res = parseExpr();
+  if (res === null || pos !== tokens.length || !Number.isFinite(res)) return null;
+  return res;
+}
+
+/**
+ * Parse authentic AutoCAD CLI coordinate / distance / keyword input:
+ * - "100,50" -> absolute point (100, 50)
+ * - "#100,50" -> absolute point (100, 50)
+ * - "@50,25" -> relative to basePoint
+ * - "@100<45" -> relative polar from basePoint (distance 100 at 45 deg CCW)
+ * - "100<45" -> polar from origin (or relative if relativeDefault)
+ * - "50" -> numeric value (also usable as direct distance entry along cursor direction!)
+ * - "C", "U", "A", etc. -> command option keyword
+ */
+export function parseCadInput(
+  raw: string,
+  basePoint?: Point2D | null,
+  cursorPoint?: Point2D | null,
+  ucs?: UcsState | null,
+): CoordinateParseResult {
+  const s = raw.trim();
+  if (!s) return { kind: 'empty' };
+
+  const isRelative = s.startsWith('@');
+  const isAbsoluteForced = s.startsWith('#');
+  const body = isRelative || isAbsoluteForced ? s.slice(1).trim() : s;
+  const origin = isRelative && basePoint ? basePoint : { x: 0, y: 0 };
+  const ucsRot = !isAbsoluteForced && ucs ? ucs.rotation || 0 : 0;
+
+  // Polar: dist<angle (honors UCS rotation when not WCS-forced with '#')
+  if (body.includes('<')) {
+    const parts = body.split('<');
+    if (parts.length === 2) {
+      const d = parseNumberExpr(parts[0]);
+      const angDeg = parseNumberExpr(parts[1]);
+      if (d !== null && angDeg !== null) {
+        if (isRelative && basePoint) {
+          return {
+            kind: 'point',
+            point: polarPoint(basePoint, d, angDeg * DEG2RAD + ucsRot),
+          };
+        }
+        const localPt = polarPoint({ x: 0, y: 0 }, d, angDeg * DEG2RAD);
+        return {
+          kind: 'point',
+          point: isAbsoluteForced ? localPt : ucsLocalToWorld(localPt, ucs),
+        };
+      }
+    }
+  }
+
+  // Cartesian: x,y (UCS when plain, WCS when prefixed with '#', rotated delta when '@')
+  if (body.includes(',')) {
+    const parts = body.split(',');
+    if (parts.length >= 2) {
+      const x = parseNumberExpr(parts[0]);
+      const y = parseNumberExpr(parts[1]);
+      if (x !== null && y !== null) {
+        if (isRelative && basePoint) {
+          const c = Math.cos(ucsRot);
+          const sn = Math.sin(ucsRot);
+          return {
+            kind: 'point',
+            point: {
+              x: origin.x + x * c - y * sn,
+              y: origin.y + x * sn + y * c,
+            },
+          };
+        }
+        return {
+          kind: 'point',
+          point: isAbsoluteForced ? { x, y } : ucsLocalToWorld({ x, y }, ucs),
+        };
+      }
+    }
+  }
+
+  // Plain numeric value (can be radius, distance, angle, OR direct distance entry!)
+  const num = parseNumberExpr(s);
+  if (num !== null) {
+    return { kind: 'number', value: num };
+  }
+
+  // Otherwise keyword / command alias
+  return { kind: 'keyword', keyword: s.toUpperCase() };
+}
+
+/**
+ * Convert a single typed distance into a Direct Distance Entry point along the vector from basePoint -> cursorPoint
+ */
+export function directDistancePoint(
+  distance: number,
+  basePoint: Point2D,
+  cursorPoint: Point2D,
+): Point2D {
+  const d = dist(basePoint, cursorPoint);
+  if (d < 1e-6) {
+    return { x: basePoint.x + distance, y: basePoint.y };
+  }
+  const v = sub(cursorPoint, basePoint);
+  return {
+    x: basePoint.x + (v.x / d) * distance,
+    y: basePoint.y + (v.y / d) * distance,
+  };
+}

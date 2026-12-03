@@ -1,0 +1,362 @@
+import { CadDocument, CadEntity, LinetypeName } from './types';
+
+/**
+ * Standard AutoCAD Color Index (ACI) primary + extended colors.
+ * Written from scratch for DXF interoperability.
+ */
+export const ACI_STANDARD_COLORS: Record<number, string> = {
+  1: '#ff3b30', // Red
+  2: '#ffcc00', // Yellow
+  3: '#34c759', // Green
+  4: '#32d2f2', // Cyan
+  5: '#3b82f6', // Blue
+  6: '#d946ef', // Magenta
+  7: '#e6edf3', // White/Black adaptive
+  8: '#8b949e', // Dark Gray
+  9: '#c9d1d9', // Light Gray
+  10: '#ff0000',
+  20: '#ff3f00',
+  30: '#ff7f00', // Orange
+  40: '#ffbf00',
+  50: '#ffff00',
+  60: '#bfff00',
+  70: '#7fff00',
+  80: '#3fff00',
+  90: '#00ff00',
+  100: '#00ff3f',
+  110: '#00ff7f',
+  120: '#00ffbf',
+  130: '#00ffff',
+  140: '#00bfff',
+  150: '#007fff',
+  160: '#003fff',
+  170: '#0000ff',
+  180: '#3f00ff',
+  190: '#7f00ff',
+  200: '#bf00ff',
+  210: '#ff00ff',
+  220: '#ff00bf',
+  230: '#ff007f',
+  240: '#ff003f',
+  250: '#333333',
+  251: '#505050',
+  252: '#696969',
+  253: '#828282',
+  254: '#bebebe',
+  255: '#ffffff',
+};
+
+export const CAD_SWATCH_PALETTE: Array<{ name: string; hex: string; aci: number }> = [
+  { name: 'White/Default', hex: '#e6edf3', aci: 7 },
+  { name: 'Red', hex: '#ff3b30', aci: 1 },
+  { name: 'Orange', hex: '#f97316', aci: 30 },
+  { name: 'Yellow', hex: '#facc15', aci: 2 },
+  { name: 'Green', hex: '#4ade80', aci: 3 },
+  { name: 'Cyan', hex: '#38bdf8', aci: 4 },
+  { name: 'Blue', hex: '#3b82f6', aci: 5 },
+  { name: 'Violet', hex: '#a78bfa', aci: 190 },
+  { name: 'Magenta', hex: '#e879f9', aci: 6 },
+  { name: 'Gray', hex: '#94a3b8', aci: 8 },
+  { name: 'Light Gray', hex: '#cbd5e1', aci: 9 },
+  { name: 'Dark Slate', hex: '#64748b', aci: 252 },
+];
+
+export function aciToHex(aci: number): string {
+  const n = Math.abs(Math.round(aci));
+  if (ACI_STANDARD_COLORS[n]) return ACI_STANDARD_COLORS[n];
+  if (n >= 10 && n <= 249) {
+    // AutoCAD official ACI ramp for 10..249: even subs are saturated, odd subs are 50%-white pastel tints!
+    const hueIndex = Math.floor((n - 10) / 10); // 0..23 (15° hue steps starting at 0° red)
+    const hue = (hueIndex * 15) % 360;
+    const sub = (n - 10) % 10;
+    const satTable = [1.0, 1.0, 1.0, 0.55, 1.0, 0.55, 1.0, 0.55, 1.0, 0.55];
+    const lightTable = [0.5, 0.75, 0.4, 0.62, 0.3, 0.46, 0.22, 0.34, 0.15, 0.23];
+    return hslToHex(hue, satTable[sub] ?? 1.0, lightTable[sub] ?? 0.5);
+  }
+  return '#e6edf3';
+}
+
+export function hexToRgb(hex: string): [number, number, number] {
+  const clean = hex.replace('#', '');
+  if (clean.length === 3) {
+    return [
+      parseInt(clean[0] + clean[0], 16),
+      parseInt(clean[1] + clean[1], 16),
+      parseInt(clean[2] + clean[2], 16),
+    ];
+  }
+  const n = parseInt(clean.slice(0, 6), 16);
+  if (Number.isNaN(n)) return [230, 237, 243];
+  return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+}
+
+let _aciRgbTable: Array<{ aci: number; r: number; g: number; b: number }> | null = null;
+function getAciRgbTable(): Array<{ aci: number; r: number; g: number; b: number }> {
+  if (_aciRgbTable) return _aciRgbTable;
+  const table: Array<{ aci: number; r: number; g: number; b: number }> = [];
+  // Search full ACI 1..254 range (intentionally excluding 255 pure white so near-white maps to
+  // ACI 7 adaptive white/black rather than plotting white-on-white!)
+  for (let aci = 1; aci <= 254; aci++) {
+    const [r, g, b] = hexToRgb(aciToHex(aci));
+    table.push({ aci, r, g, b });
+  }
+  _aciRgbTable = table;
+  return table;
+}
+
+export function hexToClosestAci(hex: string): number {
+  const [r, g, b] = hexToRgb(hex);
+  const spread = Math.max(r, g, b) - Math.min(r, g, b);
+  // Near-white and near-black neutral foreground colors map cleanly to ACI 7 (adaptive white/black)
+  // rather than ACI 255 (white-on-white) or ACI 18 (dark red)!
+  if (r >= 220 && g >= 220 && b >= 220 && spread <= 22) {
+    return 7;
+  }
+  if (r <= 28 && g <= 28 && b <= 28 && spread <= 15) {
+    return 7;
+  }
+  let bestAci = 7;
+  let bestD = Infinity;
+  for (const entry of getAciRgbTable()) {
+    const d = (r - entry.r) ** 2 + (g - entry.g) ** 2 + (b - entry.b) ** 2;
+    if (d < bestD) {
+      bestD = d;
+      bestAci = entry.aci;
+    }
+  }
+  return bestAci;
+}
+
+export function hexToDxfTrueColor(hex: string): number {
+  const [r, g, b] = hexToRgb(hex);
+  return (r << 16) | (g << 8) | b;
+}
+
+export function dxfTrueColorToHex(val: number): string {
+  const r = (val >> 16) & 255;
+  const g = (val >> 8) & 255;
+  const b = val & 255;
+  return '#' + [r, g, b].map((c) => c.toString(16).padStart(2, '0')).join('');
+}
+
+function hslToHex(h: number, s: number, l: number): string {
+  const a = s * Math.min(l, 1 - l);
+  const f = (n: number) => {
+    const k = (n + h / 30) % 12;
+    const color = l - a * Math.max(Math.min(k - 3, 9 - k, 1), -1);
+    return Math.round(255 * color)
+      .toString(16)
+      .padStart(2, '0');
+  };
+  return `#${f(0)}${f(8)}${f(4)}`;
+}
+
+/**
+ * Dash definitions in screen/paper mm units (scaled by LTSCALE).
+ */
+export const LINETYPE_DASHES: Record<Exclude<LinetypeName, 'BYLAYER'>, number[]> = {
+  CONTINUOUS: [],
+  DASHED: [12, 6],
+  DASHED2: [6, 3],
+  CENTER: [24, 5, 5, 5],
+  CENTER2: [14, 3.5, 3.5, 3.5],
+  HIDDEN: [6, 4],
+  PHANTOM: [24, 4, 4, 4, 4, 4],
+  DOT: [1.5, 4.5],
+  DASHDOT: [12, 4, 1.5, 4],
+  BORDER: [14, 4, 14, 4, 1.5, 4],
+  DIVIDE: [14, 4, 1.5, 4, 1.5, 4],
+};
+
+export const ALL_LINETYPES: Exclude<LinetypeName, 'BYLAYER'>[] = [
+  'CONTINUOUS',
+  'DASHED',
+  'DASHED2',
+  'CENTER',
+  'CENTER2',
+  'HIDDEN',
+  'PHANTOM',
+  'DOT',
+  'DASHDOT',
+  'BORDER',
+  'DIVIDE',
+];
+
+export const STANDARD_LINEWEIGHTS = [0.09, 0.13, 0.18, 0.25, 0.35, 0.5, 0.7, 1.0, 1.4, 2.0];
+
+const layerMapCache = new WeakMap<CadDocument['layers'], { len: number; map: Map<string, CadDocument['layers'][number]> }>();
+
+/** O(1) case-insensitive Layer lookup map cached per `doc.layers` array (safe under in-place layer mutations). */
+export function getLayerMap(doc: CadDocument): Map<string, CadDocument['layers'][number]> {
+  const layers = doc.layers;
+  const cached = layerMapCache.get(layers);
+  if (cached && cached.len === layers.length) {
+    return cached.map;
+  }
+  const map = new Map<string, CadDocument['layers'][number]>();
+  for (let i = 0; i < layers.length; i++) {
+    const l = layers[i];
+    const k = l.name.toLowerCase();
+    if (!map.has(k)) map.set(k, l);
+  }
+  layerMapCache.set(layers, { len: layers.length, map });
+  return map;
+}
+
+export function getLayer(doc: CadDocument, name: string) {
+  const lower = name.toLowerCase();
+  const hit = getLayerMap(doc).get(lower);
+  if (hit && hit.name.toLowerCase() === lower) return hit;
+  for (let i = 0; i < doc.layers.length; i++) {
+    if (doc.layers[i].name.toLowerCase() === lower) {
+      layerMapCache.delete(doc.layers);
+      return doc.layers[i];
+    }
+  }
+  return doc.layers[0];
+}
+
+export function isEntityVisible(entity: CadEntity, doc: CadDocument): boolean {
+  if (entity.visible === false) return false;
+  const layer = getLayer(doc, entity.layer);
+  if (!layer) return true;
+  return layer.visible && !layer.frozen;
+}
+
+export function isEntityLocked(entity: CadEntity, doc: CadDocument): boolean {
+  const layer = getLayer(doc, entity.layer);
+  return layer ? layer.locked : false;
+}
+
+function rgbToHex(r: number, g: number, b: number): string {
+  const c = (v: number) => Math.max(0, Math.min(255, Math.round(v))).toString(16).padStart(2, '0');
+  return `#${c(r)}${c(g)}${c(b)}`;
+}
+
+export function resolveEntityColor(
+  entity: CadEntity,
+  doc: CadDocument,
+  theme: 'dark' | 'light' = 'dark',
+  parentColor?: string,
+): string {
+  let color: string;
+  if (entity.color === 'BYBLOCK' && parentColor) {
+    color = parentColor;
+  } else if (entity.color === 'BYLAYER' || entity.color === 'BYBLOCK') {
+    const layer = getLayer(doc, entity.layer);
+    color = layer ? layer.color : '#e6edf3';
+  } else {
+    color = entity.color;
+  }
+
+  // AutoCAD adaptive dark/light contrast: keep light/pale strokes crisp on white paper & light canvas!
+  if (theme === 'light') {
+    const [r, g, b] = hexToRgb(color);
+    const luma = 0.299 * r + 0.587 * g + 0.114 * b;
+    if (luma > 215) return '#111827';
+    if (luma > 155) {
+      // Darken bright yellows, greens, cyans while preserving their hue cleanly
+      const scale = 128 / luma;
+      return rgbToHex(Math.round(r * scale), Math.round(g * scale), Math.round(b * scale));
+    }
+  }
+  return color;
+}
+
+export function resolveEntityLinetype(
+  entity: CadEntity,
+  doc: CadDocument,
+  parentLinetype?: Exclude<LinetypeName, 'BYLAYER'>,
+): Exclude<LinetypeName, 'BYLAYER'> {
+  let raw: string = entity.linetype;
+  if (raw === 'BYBLOCK') {
+    const pLt: string | undefined = parentLinetype;
+    raw = pLt && pLt !== 'BYBLOCK' ? pLt : 'CONTINUOUS';
+  } else if (raw === 'BYLAYER') {
+    const layer = getLayer(doc, entity.layer);
+    raw = layer ? layer.linetype : 'CONTINUOUS';
+    if (raw === 'BYBLOCK' || raw === 'BYLAYER') raw = 'CONTINUOUS';
+  }
+  return (Object.prototype.hasOwnProperty.call(LINETYPE_DASHES, raw) ? raw : 'CONTINUOUS') as Exclude<LinetypeName, 'BYLAYER'>;
+}
+
+export function resolveEntityLineweight(entity: CadEntity, doc: CadDocument): number {
+  if (entity.lineweight >= 0) return entity.lineweight;
+  const layer = getLayer(doc, entity.layer);
+  return layer ? layer.lineweight : 0.25;
+}
+
+export const LAYER_HANDLE_PREFIX = 'tbl:LAYER:';
+export const STYLE_HANDLE_PREFIX = 'tbl:STYLE:';
+
+/**
+ * Deterministic, two-pass bijective table-record handle resolver.
+ * Pass 1 reserves every explicit `.handle`.
+ * Pass 2 assigns implicit handles strictly in array creation order, registering EVERY derived
+ * `#N` handle into `used` so records never collide even when names like `A#2` are created later.
+ */
+export function resolveAllTableHandles(
+  prefix: string,
+  allRecords: readonly { name: string; handle?: string }[],
+): string[] {
+  const handles = new Array<string>(allRecords.length);
+  const used = new Set<string>();
+  for (let i = 0; i < allRecords.length; i++) {
+    const h = allRecords[i].handle;
+    if (h && !used.has(h.toLowerCase())) {
+      handles[i] = h;
+      used.add(h.toLowerCase());
+    }
+  }
+  for (let i = 0; i < allRecords.length; i++) {
+    if (handles[i]) continue;
+    const base = `${prefix}${allRecords[i].name}`;
+    let cand = base;
+    if (used.has(cand.toLowerCase())) {
+      let suffix = 2;
+      while (used.has(`${base}#${suffix}`.toLowerCase())) {
+        suffix++;
+      }
+      cand = `${base}#${suffix}`;
+    }
+    handles[i] = cand;
+    used.add(cand.toLowerCase());
+  }
+  return handles;
+}
+
+export function allocateUniqueTableHandle(
+  prefix: string,
+  target: { name: string; handle?: string },
+  allRecords: readonly { name: string; handle?: string }[],
+): string {
+  if (target.handle) return target.handle;
+  const idx = allRecords.indexOf(target);
+  if (idx >= 0) {
+    return resolveAllTableHandles(prefix, allRecords)[idx];
+  }
+  const withNew = [...allRecords, target];
+  return resolveAllTableHandles(prefix, withNew)[allRecords.length];
+}
+
+/**
+ * Freeze any implicit non-default derived handle (`#2`, `#3`, ...) onto its record before
+ * deleting/purging another record, so deleting a renamed layer/style can NEVER re-point an
+ * issued handle to a different record!
+ */
+export function freezeNonDefaultTableHandles<T extends { name: string; handle?: string }>(
+  prefix: string,
+  records: readonly T[],
+): T[] {
+  const resolved = resolveAllTableHandles(prefix, records);
+  let changed = false;
+  const out = records.map((rec, i) => {
+    const h = resolved[i];
+    if (!rec.handle && h.toLowerCase() !== `${prefix}${rec.name}`.toLowerCase()) {
+      changed = true;
+      return { ...rec, handle: h };
+    }
+    return rec;
+  });
+  return changed ? out : (records as T[]);
+}

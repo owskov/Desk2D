@@ -1,0 +1,465 @@
+import type { CommandMeta } from './commands';
+
+export type HelpArticleCategory =
+  | 'getting-started'
+  | 'drafting'
+  | 'editing'
+  | 'layers-blocks'
+  | 'files-plot'
+  | 'desktop-tips';
+
+export interface HelpArticle {
+  id: string;
+  category: HelpArticleCategory;
+  categoryLabel: string;
+  title: string;
+  summary: string;
+  keywords: readonly string[];
+  steps: readonly string[];
+  tips?: readonly string[];
+  relatedCommands?: readonly string[];
+}
+
+export interface HelpShortcut {
+  keys: string;
+  action: string;
+  context: string;
+  keywords: readonly string[];
+}
+
+export interface HelpSearchResults {
+  query: string;
+  articles: HelpArticle[];
+  commands: CommandMeta[];
+  shortcuts: HelpShortcut[];
+  totalMatches: number;
+}
+
+export const HELP_CATEGORY_LABELS: Record<HelpArticleCategory, string> = {
+  'getting-started': 'Getting Started',
+  drafting: 'Precision & Drafting',
+  editing: 'Drawing & Editing',
+  'layers-blocks': 'Layers, Blocks & Annotation',
+  'files-plot': 'Files, Layouts & PDF Plot',
+  'desktop-tips': 'Desktop App, Performance & FAQ',
+};
+
+export const HELP_QUICK_TOPICS: readonly string[] = [
+  'DWG',
+  'Zoom',
+  'OSNAP',
+  'Layers',
+  'Blocks',
+  'Dimensions',
+  'PDF Plot',
+  'Shortcuts',
+  'Autosave',
+  'File Associations',
+];
+
+export const HELP_ARTICLES: readonly HelpArticle[] = [
+  {
+    id: 'getting-started-overview',
+    category: 'getting-started',
+    categoryLabel: HELP_CATEGORY_LABELS['getting-started'],
+    title: 'Workspace Overview & Getting Started',
+    summary: 'Learn the main areas of the 2D CAD workspace: Ribbon tabs, drawing tabs, canvas, Properties, Layers, Command Line, and Status Bar.',
+    keywords: ['start', 'overview', 'workspace', 'ribbon', 'ui', 'interface', 'beginner', 'intro', 'tabs', 'command line'],
+    steps: [
+      'Use the top Quick Access bar to create a new blank drawing (+ New), open a DWG/DXF/F2D file, save, export DWG/PDF, or undo/redo.',
+      'Switch Ribbon tabs (Home, Insert, Annotate, Parametric, View, Tools, Output) to access all 2D drafting tools, or type any command or alias directly in the bottom Command Line.',
+      'Open multiple drawings simultaneously in the Drawing Tabs bar above the viewport.',
+      'Inspect or edit selected geometry on the left Properties panel and manage layers on the right Layer Properties Manager.',
+      'Toggle drafting aids (GRID, SNAP, ORTHO, POLAR, OSNAP, OTRACK, DYN, LWT, ISO) and switch between Model Space and Paper Space layouts along the bottom Status Bar.',
+    ],
+    tips: [
+      'Press Enter or Spacebar when idle to repeat your last CAD command.',
+      'Press Esc at any time to cancel the active command or clear the current selection.',
+    ],
+    relatedCommands: ['LINE', 'UNITS', 'LAYER', 'PROPERTIES', 'ZOOM'],
+  },
+  {
+    id: 'new-open-save',
+    category: 'files-plot',
+    categoryLabel: HELP_CATEGORY_LABELS['files-plot'],
+    title: 'Creating, Opening & Saving Drawings (DWG, DXF, F2D, PDF)',
+    summary: 'Open binary AutoCAD .DWG, .DXF, .F2D, .DWT templates, or vector PDFs, configure your default file format, and save cleanly.',
+    keywords: ['new', 'open', 'save', 'dwg', 'dxf', 'f2d', 'dwt', 'template', 'import', 'export', 'pdf', 'drag', 'drop', 'default format', 'ctrl+n', 'ctrl+s', 'ctrl+o'],
+    steps: [
+      'Create a blank drawing with + New, Ctrl+N (App Mode), Alt+N (Web Mode), or the NEW / QNEW command.',
+      'Choose your preferred default file type (.dwg, .dxf, or .f2d) in Settings (⚙ Settings or OPTIONS) -> Default New Drawing File Type.',
+      'Open existing files with Ctrl+O, Open DWG/DXF, or by dragging and dropping .dwg, .dxf, .f2d, .dwt, .pdf, or raster images directly onto the canvas.',
+      'Press Ctrl+S (or Save) to save in the drawing’s active format, or use DWGOUT, DXFOUT, SVGOUT, PNG, and PLOT for explicit exports.',
+    ],
+    tips: [
+      'Native binary DWG import/export runs 100% locally in WebAssembly — your drawings never leave your computer.',
+      'Use TEMPLATE (DWT) to save your company layers, text styles, dim styles, and title blocks as a reusable template.',
+    ],
+    relatedCommands: ['NEW', 'SAVE', 'DWGOUT', 'DXFOUT', 'PDFIMPORT', 'TEMPLATE'],
+  },
+  {
+    id: 'navigation-zoom-pan',
+    category: 'getting-started',
+    categoryLabel: HELP_CATEGORY_LABELS['getting-started'],
+    title: 'Zooming, Panning & Split Viewports',
+    summary: 'Move effortlessly across small mechanical parts and 400-meter factory floor layouts using mouse navigation, Zoom Extents, and tiled VPORTS.',
+    keywords: ['zoom', 'pan', 'extents', 'window', 'scroll', 'wheel', 'middle', 'mouse', 'navigate', 'viewport', 'vports', 'large drawing', 'fit'],
+    steps: [
+      'Scroll the mouse wheel up or down to zoom smoothly around the cursor position.',
+      'Hold the middle mouse button and drag to pan the view (or run the PAN command and drag with the left mouse button).',
+      'Double-click the middle mouse button — or type ZE / click the zoom % button on the Status Bar — to run Zoom Extents and fit the entire drawing.',
+      'Type ZW (Zoom Window) and click two corners to zoom tightly into a specific detail.',
+      'Use VPORTS on the View tab to split Model Space into 2 or 4 independent viewports (e.g. full extents alongside a detail view).',
+    ],
+    tips: [
+      'On very large millimeter layouts (hundreds of meters wide), Zoom Extents automatically scales down to 0.00001x zoom so the full floor plan always fits.',
+      'Use VIEW to save and restore named camera bookmarks inside a drawing.',
+    ],
+    relatedCommands: ['ZOOM', 'PAN', 'VPORTS', 'VIEW', 'REGEN'],
+  },
+  {
+    id: 'selection-modes',
+    category: 'editing',
+    categoryLabel: HELP_CATEGORY_LABELS['editing'],
+    title: 'Selecting Objects: Window, Crossing, Lasso & Quick Select',
+    summary: 'Select single objects, groups, rectangular regions, freehand lassos, or filter objects by layer and type.',
+    keywords: ['select', 'selection', 'window', 'crossing', 'blue', 'green', 'box', 'lasso', 'fence', 'shift', 'group', 'qselect', 'similar', 'deselect'],
+    steps: [
+      'Click any entity directly to select it. Hold Shift while clicking to add or remove items from the selection.',
+      'Click empty space and drag Left-to-Right for a blue Window box (selects only objects completely inside the box).',
+      'Click empty space and drag Right-to-Left for a green Crossing box (selects objects inside or touching the box).',
+      'Use QSELECT to filter entities by type, layer, or color, or SELECTSIMILAR to select matching objects automatically.',
+      'Use LASSO or FENCE for irregular selection boundaries, and GROUP / UNGROUP to lock related objects into a single selectable set.',
+    ],
+    tips: [
+      'Press Ctrl+A to select all visible unlocked entities in Model Space, or Esc to clear selection.',
+    ],
+    relatedCommands: ['QSELECT', 'SELECTSIMILAR', 'LASSO', 'FENCE', 'GROUP'],
+  },
+  {
+    id: 'coordinates-input',
+    category: 'drafting',
+    categoryLabel: HELP_CATEGORY_LABELS['drafting'],
+    title: 'Exact Coordinates, Relative & Polar Input, and Custom UCS',
+    summary: 'Type exact CAD coordinates or distances while drawing lines, circles, arcs, moves, and copies.',
+    keywords: ['coordinates', 'coord', 'absolute', 'relative', 'polar', 'angle', 'distance', 'direct distance', 'ucs', 'wcs', 'origin', 'dynamic input', 'f12'],
+    steps: [
+      'Absolute coordinates: type X,Y (for example 100,50) to place a point relative to the origin (0,0).',
+      'Relative coordinates: prefix with @ (for example @50,25) to measure from the previous point.',
+      'Polar coordinates: type @distance<angle in degrees CCW (for example @120<45).',
+      'Direct Distance Entry: point the cursor along an Ortho or Polar guide and type a single number (for example 250) then press Enter.',
+      'Use UCS to move or rotate the working coordinate origin for angled wings or rotated sub-assemblies; click the UCS button in the Status Bar to reset to WCS.',
+    ],
+    tips: [
+      'Keep DYN (F12) enabled to see live length and angle readouts next to the crosshair.',
+    ],
+    relatedCommands: ['UCS', 'UNITS', 'ID', 'DIST'],
+  },
+  {
+    id: 'osnap-precision',
+    category: 'drafting',
+    categoryLabel: HELP_CATEGORY_LABELS['drafting'],
+    title: 'Object Snaps (OSNAP), Ortho, Polar, Grid & Isometric Mode',
+    summary: 'Snap accurately to endpoints, midpoints, centers, intersections, perpendiculars, tangents, and alignment guides.',
+    keywords: ['osnap', 'snap', 'endpoint', 'midpoint', 'center', 'quadrant', 'intersection', 'perpendicular', 'tangent', 'nearest', 'insertion', 'extension', 'parallel', 'ortho', 'polar', 'otrack', 'grid', 'isometric', 'isoplane', 'f3', 'f7', 'f8', 'f9', 'f10', 'f11'],
+    steps: [
+      'Press F3 (or click OSNAP in the Status Bar) to toggle 2D Object Snaps. Click the caret (▾) beside OSNAP to enable or disable individual snap modes (END, MID, CEN, QUA, INT, PER, TAN, EXT, PAR, INS, NOD, NEA).',
+      'Press F8 for ORTHO (locks movement to 0°/90°/180°/270°) or F10 for POLAR tracking at configurable increments (15°, 30°, 45°, 90°).',
+      'Press F11 for OTRACK to hover over existing snap points and acquire temporary alignment projection lines.',
+      'Press F7 to toggle the visual grid and F9 for Grid Snap.',
+      'Press F5 (or Ctrl+E / ISOPLANE) to toggle Isometric Snap and cycle between Top, Right, and Left isoplanes.',
+    ],
+    tips: [
+      'You can toggle drafting aids transparently mid-command by pressing F3/F7/F8/F9/F10/F11/F12 or typing \'ORTHO / \'OSNAP.',
+    ],
+    relatedCommands: ['OSNAP', 'ORTHO', 'POLAR', 'GRID', 'OTRACK', 'ISOPLANE'],
+  },
+  {
+    id: 'drawing-geometry',
+    category: 'editing',
+    categoryLabel: HELP_CATEGORY_LABELS['editing'],
+    title: 'Drawing 2D Geometry: Lines, Polylines, Arcs, Circles, Splines & Hatches',
+    summary: 'Create technical geometry with standard AutoCAD-style commands and aliases.',
+    keywords: ['draw', 'line', 'polyline', 'pline', 'circle', 'arc', 'rectangle', 'rectang', 'polygon', 'ellipse', 'spline', 'hatch', 'gradient', 'mline', 'wipeout', 'revcloud', 'donut', 'xline', 'ray', 'point'],
+    steps: [
+      'LINE (L) draws individual line segments; PLINE (PL) draws a continuous multi-segment polyline supporting arc bulges and constant width.',
+      'CIRCLE (C) supports Center-Radius, Diameter, 2P, 3P, and TTR; ARC (A) draws 3-point or center-based circular arcs.',
+      'RECTANG (REC), POLYGON (POL), ELLIPSE (EL), and SPLINE / SPLINECV create closed profiles and smooth NURBS curves.',
+      'HATCH (H) and GRADIENT fill closed boundaries with standard CAD patterns (SOLID, ANSI31, ANSI32, ANSI37, CROSS, AR-BRICK, AR-CONC, HEX, etc.) and stay associative when boundaries move.',
+      'Use MLINE for parallel double walls, WIPEOUT to mask underlying geometry, and REVCLOUD for revision markup clouds.',
+    ],
+    relatedCommands: ['LINE', 'PLINE', 'CIRCLE', 'ARC', 'RECTANG', 'SPLINE', 'HATCH', 'MLINE'],
+  },
+  {
+    id: 'editing-modifying',
+    category: 'editing',
+    categoryLabel: HELP_CATEGORY_LABELS['editing'],
+    title: 'Modifying Geometry: Move, Copy, Trim, Extend, Fillet, Offset, Array & Grips',
+    summary: 'Edit existing drawings quickly with full CAD modify commands and live grip dragging.',
+    keywords: ['edit', 'modify', 'move', 'copy', 'rotate', 'mirror', 'scale', 'stretch', 'trim', 'extend', 'fillet', 'chamfer', 'offset', 'break', 'join', 'explode', 'array', 'grip', 'grips', 'erase', 'oops', 'matchprop', 'overkill', 'pedit'],
+    steps: [
+      'Transform selected objects with MOVE (M), COPY (CO), ROTATE (RO), MIRROR (MI), SCALE (SC), ALIGN (AL), and STRETCH (S).',
+      'Clean up intersections with TRIM (TR), EXTEND (EX), FILLET (F), CHAMFER (CHA), BREAK (BR), BREAKATPOINT, and JOIN (J).',
+      'Create parallel geometry with OFFSET (O) or patterned copies with ARRAY (Rectangular, Polar, or Path).',
+      'Select any entity when idle to reveal blue Grips; click a grip to stretch endpoints, centers, radii, or Dynamic Block handles directly.',
+      'Use MATCHPROP (MA) to copy layer/color/linetype between objects, OVERKILL to remove duplicate overlapping lines, and OOPS to restore the last erased objects.',
+    ],
+    relatedCommands: ['MOVE', 'COPY', 'TRIM', 'EXTEND', 'FILLET', 'OFFSET', 'ARRAY', 'OVERKILL', 'MATCHPROP'],
+  },
+  {
+    id: 'layers-properties',
+    category: 'layers-blocks',
+    categoryLabel: HELP_CATEGORY_LABELS['layers-blocks'],
+    title: 'Layers, Colors, Linetypes, Lineweights & Properties',
+    summary: 'Organize drawings cleanly with the Layer Properties Manager, ByLayer inheritance, and Layer States.',
+    keywords: ['layer', 'layers', 'color', 'linetype', 'dashed', 'lineweight', 'lwt', 'freeze', 'thaw', 'lock', 'unlock', 'isolate', 'hide', 'show', 'bylayer', 'properties', 'purge', 'layerstate'],
+    steps: [
+      'Open the Layer Properties Manager (LA or Layers button) to create layers, set the active layer, and assign default color, linetype, lineweight, and plot visibility.',
+      'Use the layer toggles to turn layers On/Off (☀), Freeze/Thaw (❄), Lock/Unlock (🔒), or Isolate a single layer (◎ / LAYISO). Restore isolated layers with LAYUNISO or All On.',
+      'Keep entity color, linetype, and lineweight set to BYLAYER so changing a layer updates all objects on it consistently.',
+      'Toggle LWT on the Status Bar to preview real millimeter lineweights on screen.',
+      'Run PURGE to remove unused layers, blocks, and styles from heavy imported drawings.',
+    ],
+    relatedCommands: ['LAYER', 'LAYISO', 'LAYUNISO', 'PROPERTIES', 'PURGE', 'LAYERSTATE'],
+  },
+  {
+    id: 'blocks-xrefs',
+    category: 'layers-blocks',
+    categoryLabel: HELP_CATEGORY_LABELS['layers-blocks'],
+    title: 'Blocks, Dynamic Blocks, Attributes & External References (XREF)',
+    summary: 'Reuse standard components, edit block definitions in place with BEDIT, and attach external DWG/DXF references.',
+    keywords: ['block', 'blocks', 'insert', 'bedit', 'wblock', 'dynamic block', 'attribute', 'attdef', 'attedit', 'burst', 'explode', 'xref', 'xclip', 'ncopy', 'symbol'],
+    steps: [
+      'Select objects and run BLOCK (B) to store a reusable block definition with a base point, then place instances with INSERT (I).',
+      'Open BEDIT to edit a block definition directly in an isolated canvas session with its own undo stack; click Save Block (BSAVE) to update every instance.',
+      'Use WBLOCK to export a block or selection as a standalone .DWG file.',
+      'Define editable text tags inside blocks using ATTDEF and edit values on placed inserts with ATTEDIT (or explode while keeping attribute text using BURST).',
+      'Attach external DWG/DXF drawings with XREF, clip them to a boundary with XCLIP, or copy nested geometry out of blocks/XREFs with NCOPY.',
+    ],
+    relatedCommands: ['BLOCK', 'INSERT', 'BEDIT', 'WBLOCK', 'XREF', 'XCLIP', 'NCOPY', 'BURST'],
+  },
+  {
+    id: 'dimensions-annotation',
+    category: 'layers-blocks',
+    categoryLabel: HELP_CATEGORY_LABELS['layers-blocks'],
+    title: 'Dimensions, Text, Leaders, Tables & GD&T Tolerances',
+    summary: 'Annotate drawings accurately with associative dimensions, multi-line text, leaders, formula tables, and geometric tolerances.',
+    keywords: ['dimension', 'dim', 'linear', 'aligned', 'angular', 'radius', 'diameter', 'dimstyle', 'text', 'mtext', 'leader', 'mleader', 'table', 'bom', 'formula', 'csv', 'tolerance', 'gdt', 'arctext', 'scale'],
+    steps: [
+      'Create associative dimensions with DIMLINEAR (DLI), DIMALIGNED (DAL), DIMANGULAR (DAN), DIMRADIUS (DRA), DIMDIAMETER (DDI), and DIMORDINATE (DOR).',
+      'Configure text height, arrow size, unit format, and precision in DIMSTYLE or Settings (OPTIONS).',
+      'Place single-line TEXT (DT), wrapped multi-line MTEXT (MT), curved ARCTEXT, or callout leaders with LEADER / MLEADER.',
+      'Insert BOM schedules with TABLE (supports live formulas such as =SUM(C2:C4) and CSV import via DATALINK) and engineering GD&T feature frames with TOLERANCE.',
+    ],
+    relatedCommands: ['DIMLINEAR', 'DIMALIGNED', 'DIMRADIUS', 'DIMSTYLE', 'MTEXT', 'LEADER', 'TABLE', 'TOLERANCE'],
+  },
+  {
+    id: 'parametric-constraints',
+    category: 'drafting',
+    categoryLabel: HELP_CATEGORY_LABELS['drafting'],
+    title: '2D Parametric Constraints, Measurements & BOM Extraction',
+    summary: 'Lock geometric relationships between entities and measure distances, areas, and object counts instantly.',
+    keywords: ['parametric', 'constraint', 'constraints', 'coincident', 'parallel', 'perpendicular', 'equal', 'fix', 'distance', 'dist', 'area', 'measure', 'quick measure', 'measuregeom', 'count', 'bom', 'dataextraction', 'calc', 'calculator'],
+    steps: [
+      'Use the Parametric tab to apply live 2D constraints (Coincident, Parallel, Perpendicular, Horizontal, Vertical, Equal, Concentric, Tangent, Fix) and manage variables in PARAMETERS.',
+      'Toggle Quick Measure (MEASUREGEOM) on the View tab to inspect live clearances and angles simply by hovering inside rooms or gaps.',
+      'Run DIST (DI) for point-to-point distance/angle, AREA (AA) for perimeter and area, ID for point coordinates, and CAL for the built-in QuickCalc expression calculator.',
+      'Use COUNT to tally blocks and geometry across the drawing, or DATAEXTRACTION (DX) to export a structured CSV / BOM table.',
+    ],
+    relatedCommands: ['DIST', 'AREA', 'MEASUREGEOM', 'COUNT', 'DATAEXTRACTION', 'CAL', 'PARAMETERS'],
+  },
+  {
+    id: 'layouts-plotting-pdf',
+    category: 'files-plot',
+    categoryLabel: HELP_CATEGORY_LABELS['files-plot'],
+    title: 'Paper Space Layouts, Viewports (MVIEW) & Vector PDF Plotting',
+    summary: 'Prepare scaled print sheets in Paper Space and export crisp vector PDF, SVG, PNG, or eTransmit packages.',
+    keywords: ['layout', 'paper space', 'pspace', 'mspace', 'mview', 'viewport', 'plot', 'print', 'pdf', 'publish', 'scale', 'monochrome', 'title block', 'svg', 'png', 'etransmit', 'zip'],
+    steps: [
+      'Switch from Model to a Layout tab (e.g. Layout1 / Layout2) in the bottom Status Bar to preview your sheet with borders and title block.',
+      'Use LAYOUT and MVIEW to configure paper size (A4–A0, ANSI/Arch), orientation, scale (1:1, 1:50, 1:100, Fit), monochrome plot style, and multiple scaled viewports.',
+      'Press Ctrl+P or run PLOT to export a crisp, searchable vector PDF directly from the browser or desktop app.',
+      'Use PUBLISH to export multiple layouts together, or ETRANSMIT to bundle DWG, DXF, F2D, raster underlays, and a manifest into one ZIP archive.',
+    ],
+    relatedCommands: ['LAYOUT', 'MVIEW', 'PLOT', 'PUBLISH', 'SVGOUT', 'PNG', 'ETRANSMIT'],
+  },
+  {
+    id: 'scripting-automation',
+    category: 'desktop-tips',
+    categoryLabel: HELP_CATEGORY_LABELS['desktop-tips'],
+    title: 'CAD LISP (.lsp), Batch Scripts (.scr), DWG Compare & Audit',
+    summary: 'Automate repetitive drafting tasks, compare drawing revisions visually, and repair damaged imports.',
+    keywords: ['lisp', 'autolisp', 'appload', 'script', 'scr', 'macro', 'automation', 'compare', 'dwgcompare', 'revision', 'trace', 'audit', 'recover', 'alias', 'aliasedit'],
+    steps: [
+      'Type any AutoLISP expression starting with ( directly in the Command Line, or open APPLOAD (LISP) on the Tools tab to load and run .lsp and .scr files.',
+      'Use DWGCOMPARE to visually overlay two drawings (red/green differences + revision clouds) and inspect changes between revisions.',
+      'Use TRACE to add non-destructive review markups on top of a protected base drawing without modifying original geometry.',
+      'Customize your own command shortcuts with ALIASEDIT and run AUDIT to check and repair drawing database integrity.',
+    ],
+    relatedCommands: ['APPLOAD', 'SCRIPT', 'DWGCOMPARE', 'TRACE', 'ALIASEDIT', 'AUDIT'],
+  },
+  {
+    id: 'autosave-recovery',
+    category: 'desktop-tips',
+    categoryLabel: HELP_CATEGORY_LABELS['desktop-tips'],
+    title: 'Autosave, Crash Recovery & Large DWG Performance',
+    summary: 'Understand how multi-window autosave protects your work and how the 2D engine keeps 140,000+ entity DWGs responsive.',
+    keywords: ['autosave', 'recovery', 'crash', 'restore', 'indexeddb', 'storage', 'quota', 'performance', 'slow', 'lag', 'fps', 'heavy', 'large', 'rds', 'multi-window'],
+    steps: [
+      'Every open window has its own isolated autosave slot (safe for multiple tabs and Windows RDS multi-user servers).',
+      'Small and medium drawings autosave rapidly to browser storage; large drawings (4,000+ top-level entities or 12,000+ block entities) automatically switch to asynchronous IndexedDB autosave so typing and panning never stall.',
+      'If a window closes unexpectedly with unsaved changes, click Restore Autosave in the Drawing Tabs bar on your next launch.',
+      'Large drawings use a 2D spatial BVH index, style-batched Canvas2D rendering, frustum culling, and dual-layer canvas updates so hovering, snapping, panning, and zooming stay smooth.',
+    ],
+    tips: [
+      'Remember to save finished work to disk with Ctrl+S — browser autosave is designed for crash recovery, not permanent archiving.',
+    ],
+    relatedCommands: ['SAVE', 'PURGE', 'OVERKILL', 'REGEN'],
+  },
+  {
+    id: 'desktop-associations-faq',
+    category: 'desktop-tips',
+    categoryLabel: HELP_CATEGORY_LABELS['desktop-tips'],
+    title: 'Windows Desktop App, Web Mode & Default File Associations',
+    summary: 'Switch between dedicated App Mode and Browser Web Mode, install Start Menu shortcuts, and open .DWG/.DXF files by double-clicking in Explorer.',
+    keywords: ['windows', 'desktop', 'app', 'web', 'shortcut', 'start menu', 'default app', 'association', 'associations', 'explorer', 'double click', 'ctrl+n', 'ctrl+w', 'port', 'offline', 'faq', 'troubleshooting'],
+    steps: [
+      'App Mode (Desk2D-App.cmd) opens a frameless dedicated window on local port 42741 where Ctrl+N, Ctrl+W, and Ctrl+S are handled directly by the CAD editor instead of your browser.',
+      'Web Mode (Desk2D-Web.cmd) opens Desk2D as a standard browser tab on local port 42740 (use Alt+N for a new blank drawing tab).',
+      'To open .dwg, .dxf, .f2d, and .dwt files directly from Windows Explorer, open Settings (⚙ Settings or OPTIONS) -> Windows File Associations and click Set as Default App.',
+      'No Administrator rights are required: both Start Menu shortcuts and file associations register cleanly per user under HKCU.',
+      'When you close the last App Mode window, the local loopback backend automatically shuts down after 30 seconds of inactivity.',
+    ],
+    tips: [
+      'If a file opens in another program after registering, click Open Windows Default Apps in Settings to confirm Windows 11 user choice.',
+    ],
+    relatedCommands: ['OPTIONS', 'NEW', 'SAVE', 'DWGOUT'],
+  },
+];
+
+export const HELP_SHORTCUTS: readonly HelpShortcut[] = [
+  { keys: 'F1', action: 'Open Searchable Help Center', context: 'Global', keywords: ['help', 'manual', 'docs', 'search'] },
+  { keys: 'F3', action: 'Toggle 2D Object Snap (OSNAP)', context: 'Drafting', keywords: ['osnap', 'snap', 'endpoint', 'midpoint'] },
+  { keys: 'F5 / Ctrl+E', action: 'Cycle Isometric Plane (Top / Right / Left)', context: 'Drafting', keywords: ['isoplane', 'isometric'] },
+  { keys: 'F7', action: 'Toggle Drawing Grid Display', context: 'Drafting', keywords: ['grid'] },
+  { keys: 'F8', action: 'Toggle Ortho 90° Lock', context: 'Drafting', keywords: ['ortho', 'straight', 'perpendicular'] },
+  { keys: 'F9', action: 'Toggle Grid Snap', context: 'Drafting', keywords: ['snap', 'grid'] },
+  { keys: 'F10', action: 'Toggle Polar Tracking Angles', context: 'Drafting', keywords: ['polar', 'angle', 'tracking'] },
+  { keys: 'F11', action: 'Toggle Object Snap Tracking (OTRACK)', context: 'Drafting', keywords: ['otrack', 'alignment', 'guide'] },
+  { keys: 'F12', action: 'Toggle Dynamic Input HUD near Crosshair', context: 'Drafting', keywords: ['dyn', 'dynamic', 'hud'] },
+  { keys: 'Ctrl+N (App) / Alt+N (Web)', action: 'Create New Blank Drawing Tab', context: 'File', keywords: ['new', 'blank', 'tab', 'dwg', 'dxf'] },
+  { keys: 'Ctrl+O', action: 'Open .DWG / .DXF / .F2D / .PDF File', context: 'File', keywords: ['open', 'import', 'load'] },
+  { keys: 'Ctrl+S', action: 'Save Current Drawing (Active Format)', context: 'File', keywords: ['save', 'export'] },
+  { keys: 'Ctrl+P', action: 'Open Plot / Vector PDF Dialog', context: 'Output', keywords: ['plot', 'print', 'pdf'] },
+  { keys: 'Ctrl+Z / Ctrl+Y', action: 'Undo / Redo (Steps Undo Mid-Command)', context: 'Edit', keywords: ['undo', 'redo', 'history'] },
+  { keys: 'Ctrl+C / Ctrl+V', action: 'Copy / Paste Selected Geometry', context: 'Edit', keywords: ['copy', 'paste', 'clipboard'] },
+  { keys: 'Ctrl+A', action: 'Select All Visible Unlocked Entities', context: 'Selection', keywords: ['select', 'all'] },
+  { keys: 'Delete', action: 'Erase Selected Entities', context: 'Edit', keywords: ['delete', 'erase', 'remove'] },
+  { keys: 'Esc', action: 'Cancel Active Command / Clear Selection', context: 'Global', keywords: ['cancel', 'escape', 'stop', 'clear'] },
+  { keys: 'Enter / Space', action: 'Confirm Input or Repeat Last Command', context: 'Command Line', keywords: ['confirm', 'repeat', 'enter', 'space'] },
+  { keys: 'Scroll Wheel', action: 'Zoom In / Out Around Cursor', context: 'Mouse', keywords: ['zoom', 'wheel', 'mouse'] },
+  { keys: 'Middle Mouse Drag', action: 'Pan Viewport Smoothly', context: 'Mouse', keywords: ['pan', 'move', 'middle', 'mouse'] },
+  { keys: 'Double Middle-Click', action: 'Zoom Extents (Fit Entire Drawing)', context: 'Mouse', keywords: ['zoom', 'extents', 'fit', 'mouse'] },
+  { keys: 'Right-Click', action: 'Finish Command or Open Context Menu', context: 'Mouse', keywords: ['context', 'menu', 'finish', 'mouse'] },
+  { keys: 'Drag L→R / R→L', action: 'Blue Window Select / Green Crossing Select', context: 'Mouse', keywords: ['window', 'crossing', 'select', 'box'] },
+];
+
+function scoreTokens(tokens: string[], weightedFields: Array<{ text: string; weight: number }>): number {
+  if (tokens.length === 0) return 1;
+  let total = 0;
+  for (const tok of tokens) {
+    let bestForToken = 0;
+    for (const field of weightedFields) {
+      if (!field.text) continue;
+      if (field.text === tok) {
+        bestForToken = Math.max(bestForToken, field.weight * 3);
+      } else if (field.text.startsWith(tok)) {
+        bestForToken = Math.max(bestForToken, field.weight * 2);
+      } else if (field.text.includes(tok)) {
+        bestForToken = Math.max(bestForToken, field.weight);
+      }
+    }
+    if (bestForToken === 0) return 0; // All search words must match (AND search)
+    total += bestForToken;
+  }
+  return total;
+}
+
+/**
+ * Multi-word full-text search across English Help guides, CAD commands/aliases, and keyboard/mouse shortcuts.
+ * Ranks exact command/title hits first so queries like "zoom extents", "save dwg", or "f8" jump straight to the answer.
+ */
+export function searchHelpContent(
+  query: string,
+  commands: readonly CommandMeta[],
+): HelpSearchResults {
+  const trimmed = query.trim();
+  const tokens = trimmed
+    .toLowerCase()
+    .split(/[\s,/]+/)
+    .filter((t) => t.length > 0);
+
+  if (tokens.length === 0) {
+    return {
+      query: '',
+      articles: [...HELP_ARTICLES],
+      commands: [...commands],
+      shortcuts: [...HELP_SHORTCUTS],
+      totalMatches: HELP_ARTICLES.length + commands.length + HELP_SHORTCUTS.length,
+    };
+  }
+
+  const scoredArticles: Array<{ item: HelpArticle; score: number }> = [];
+  for (const art of HELP_ARTICLES) {
+    const score = scoreTokens(tokens, [
+      { text: art.title.toLowerCase(), weight: 10 },
+      { text: art.keywords.join(' ').toLowerCase(), weight: 7 },
+      { text: (art.relatedCommands ?? []).join(' ').toLowerCase(), weight: 6 },
+      { text: art.categoryLabel.toLowerCase(), weight: 5 },
+      { text: art.summary.toLowerCase(), weight: 4 },
+      { text: art.steps.join(' ').toLowerCase(), weight: 2 },
+      { text: (art.tips ?? []).join(' ').toLowerCase(), weight: 2 },
+    ]);
+    if (score > 0) scoredArticles.push({ item: art, score });
+  }
+  scoredArticles.sort((a, b) => b.score - a.score);
+
+  const scoredCommands: Array<{ item: CommandMeta; score: number }> = [];
+  for (const cmd of commands) {
+    const aliasFields = cmd.aliases.map((a) => ({ text: a.toLowerCase(), weight: 11 }));
+    const score = scoreTokens(tokens, [
+      { text: cmd.name.toLowerCase(), weight: 12 },
+      ...aliasFields,
+      { text: cmd.label.toLowerCase(), weight: 8 },
+      { text: cmd.category.toLowerCase(), weight: 4 },
+      { text: cmd.description.toLowerCase(), weight: 3 },
+      { text: (cmd.shortcut ?? '').toLowerCase(), weight: 6 },
+    ]);
+    if (score > 0) scoredCommands.push({ item: cmd, score });
+  }
+  scoredCommands.sort((a, b) => b.score - a.score);
+
+  const scoredShortcuts: Array<{ item: HelpShortcut; score: number }> = [];
+  for (const sc of HELP_SHORTCUTS) {
+    const score = scoreTokens(tokens, [
+      { text: sc.keys.toLowerCase(), weight: 10 },
+      { text: sc.action.toLowerCase(), weight: 8 },
+      { text: sc.keywords.join(' ').toLowerCase(), weight: 6 },
+      { text: sc.context.toLowerCase(), weight: 4 },
+    ]);
+    if (score > 0) scoredShortcuts.push({ item: sc, score });
+  }
+  scoredShortcuts.sort((a, b) => b.score - a.score);
+
+  const articles = scoredArticles.map((x) => x.item);
+  const matchedCommands = scoredCommands.map((x) => x.item);
+  const shortcuts = scoredShortcuts.map((x) => x.item);
+
+  return {
+    query: trimmed,
+    articles,
+    commands: matchedCommands,
+    shortcuts,
+    totalMatches: articles.length + matchedCommands.length + shortcuts.length,
+  };
+}

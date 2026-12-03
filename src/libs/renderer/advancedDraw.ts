@@ -1,0 +1,1510 @@
+/**
+ * Free2dCad v3.0 — advanced Canvas2D entity & overlay drawing.
+ *
+ * Every function is self-contained and leaves the canvas state stack balanced, with one deliberate
+ * exception: `applyClipPolygon` installs a clip on the CURRENT state, so its caller must wrap it in
+ * save()/restore().
+ *
+ * Entity functions multiply into the incoming `globalAlpha` so that ghost previews and locked-layer
+ * fading set by the caller keep working.
+ */
+import {
+  angleBetweenPoints,
+  arcSweepCCW,
+  BBox,
+  bboxCenter,
+  bboxFromPoints,
+  closestPointOnSegment,
+  DEG2RAD,
+  dist,
+  generateRevCloudVertices,
+  isAngleOnArc,
+  isBBoxValid,
+  bboxUnion,
+  emptyBBox,
+  midpoint,
+  Point2D,
+  polarPoint,
+  PolylineVertex,
+  samplePolyline,
+} from '@geom/index';
+import {
+  ArcTextEntity,
+  arctextGlyphs,
+  CadDocument,
+  CadEntity,
+  CameraState,
+  computeDimensionGeometry,
+  createBlankDocument,
+  DimensionalConstraintKind,
+  DimensionEntity,
+  entityBBox,
+  GdtSymbol,
+  GeometricConstraintKind,
+  getToleranceDisplayRows,
+  GradientEntity,
+  isEntityVisible,
+  ParametricConstraint,
+  RegionEntity,
+  SplineEntity,
+  ToleranceEntity,
+  TraceOverlay,
+  XrefEntity,
+} from '@core/index';
+
+export type ToScreen = (p: Point2D) => Point2D;
+
+/**
+ * Callback that renders one entity with the host renderer. When `color` is given the entity passed
+ * in has already been recolored with it, so `(e) => drawEntity(ctx, e, doc, dc)` is sufficient.
+ */
+export type OverlayDrawEntityFn = (entity: CadEntity, color?: string) => void;
+
+export interface DynamicBlockGrip {
+  point: Point2D;
+  kind: 'stretch' | 'flip' | 'rotate' | 'visibility';
+  label: string;
+}
+
+export interface QuickMeasureOverlay {
+  cursor: Point2D;
+  left?: { point: Point2D; dist: number };
+  right?: { point: Point2D; dist: number };
+  up?: { point: Point2D; dist: number };
+  down?: { point: Point2D; dist: number };
+  enclosedArea?: number;
+}
+
+export type LassoMode = 'lasso-window' | 'lasso-crossing' | 'fence';
+
+const FONT_SANS = '"Inter", "Segoe UI", Arial, sans-serif';
+const FONT_MONO = 'ui-monospace, SFMono-Regular, Consolas, monospace';
+const SELECT_COLOR = '#60a5fa';
+const HOVER_COLOR = '#38bdf8';
+const TWO_PI = Math.PI * 2;
+
+// ---------- SHARED HELPERS ----------
+
+function isFinitePoint(p: Point2D): boolean {
+  return Number.isFinite(p.x) && Number.isFinite(p.y);
+}
+
+function clamp01(v: number): number {
+  return Number.isFinite(v) ? Math.max(0, Math.min(1, v)) : 1;
+}
+
+/** Append a polygon/polyline subpath (screen space). Returns false when there is nothing to draw. */
+function traceScreen(ctx: CanvasRenderingContext2D, pts: readonly Point2D[], close: boolean): boolean {
+  if (pts.length < 2) return false;
+  ctx.moveTo(pts[0].x, pts[0].y);
+  for (let i = 1; i < pts.length; i++) ctx.lineTo(pts[i].x, pts[i].y);
+  if (close) ctx.closePath();
+  return true;
+}
+
+/** Project loops to screen, dropping degenerate or non-finite ones. */
+function screenLoops(loops: readonly Point2D[][], toScreen: ToScreen): Point2D[][] {
+  const out: Point2D[][] = [];
+  for (const loop of loops) {
+    if (loop.length < 3) continue;
+    const pts = loop.map(toScreen);
+    if (pts.every(isFinitePoint)) out.push(pts);
+  }
+  return out;
+}
+
+function traceLoops(ctx: CanvasRenderingContext2D, loops: readonly Point2D[][]): void {
+  ctx.beginPath();
+  for (const loop of loops) traceScreen(ctx, loop, true);
+}
+
+function strokeSegment(ctx: CanvasRenderingContext2D, a: Point2D, b: Point2D): void {
+  ctx.beginPath();
+  ctx.moveTo(a.x, a.y);
+  ctx.lineTo(b.x, b.y);
+  ctx.stroke();
+}
+
+/** Rounded-rectangle path built from arcTo, so it does not depend on ctx.roundRect support. */
+function roundRectPath(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+  radius: number,
+): void {
+  const r = Math.max(0, Math.min(radius, w / 2, h / 2));
+  ctx.beginPath();
+  ctx.moveTo(x + r, y);
+  ctx.arcTo(x + w, y, x + w, y + h, r);
+  ctx.arcTo(x + w, y + h, x, y + h, r);
+  ctx.arcTo(x, y + h, x, y, r);
+  ctx.arcTo(x, y, x + w, y, r);
+  ctx.closePath();
+}
+
+/** Centered text pill at a screen position. Returns its width in px. */
+function drawPill(
+  ctx: CanvasRenderingContext2D,
+  text: string,
+  cx: number,
+  cy: number,
+  style: { font: string; height: number; fill: string; stroke: string; text: string },
+): number {
+  ctx.save();
+  ctx.font = style.font;
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.setLineDash([]);
+  ctx.lineWidth = 1;
+  const w = Math.max(style.height, ctx.measureText(text).width + style.height * 0.7);
+  roundRectPath(ctx, cx - w / 2, cy - style.height / 2, w, style.height, style.height / 2);
+  ctx.fillStyle = style.fill;
+  ctx.fill();
+  ctx.strokeStyle = style.stroke;
+  ctx.stroke();
+  ctx.fillStyle = style.text;
+  ctx.fillText(text, cx, cy + 0.5);
+  ctx.restore();
+  return w;
+}
+
+/** toFixed that tolerates any precision value (toFixed throws RangeError outside 0..100). */
+function formatNumber(v: number, precision: number): string {
+  const p = Number.isFinite(precision) ? Math.max(0, Math.min(12, Math.round(precision))) : 2;
+  return v.toFixed(p);
+}
+
+function setSolidCrisp(ctx: CanvasRenderingContext2D): void {
+  ctx.setLineDash([]);
+  ctx.shadowBlur = 0;
+}
+
+// ---------- 1. GRADIENT ----------
+
+/** addColorStop throws SyntaxError on non-CSS colors (e.g. a stray 'BYLAYER'); degrade instead. */
+function addStop(grad: CanvasGradient, offset: number, color: string): void {
+  try {
+    grad.addColorStop(offset, color);
+  } catch {
+    grad.addColorStop(offset, '#808080');
+  }
+}
+
+export function drawGradientEntity(
+  ctx: CanvasRenderingContext2D,
+  entity: GradientEntity,
+  toScreen: ToScreen,
+  zoom: number,
+  selected: boolean,
+  hovered: boolean,
+): void {
+  const loops = screenLoops(entity.loops, toScreen);
+  if (loops.length === 0) return;
+
+  // All gradient axes are computed in world space and then projected, so they follow any camera.
+  const worldPts = entity.loops.filter((l) => l.length >= 3 && l.every(isFinitePoint)).flat();
+  const bb = bboxFromPoints(worldPts);
+  const sb = bboxFromPoints(loops.flat());
+  const ang = (Number.isFinite(entity.angle) ? entity.angle : 0) * DEG2RAD;
+  const u = { x: Math.cos(ang), y: Math.sin(ang) };
+  const center = bboxCenter(bb);
+  let tMin = Infinity;
+  let tMax = -Infinity;
+  let rWorld = 0;
+  for (const p of worldPts) {
+    const t = (p.x - center.x) * u.x + (p.y - center.y) * u.y;
+    tMin = Math.min(tMin, t);
+    tMax = Math.max(tMax, t);
+    rWorld = Math.max(rWorld, dist(p, center));
+  }
+  const rPx = Math.max(0.5, rWorld * Math.abs(zoom));
+  if (![tMin, tMax, rPx].every(Number.isFinite)) return;
+
+  ctx.save();
+  setSolidCrisp(ctx);
+
+  ctx.save();
+  traceLoops(ctx, loops);
+  ctx.clip('evenodd');
+  ctx.globalAlpha *= clamp01(entity.opacity ?? 1);
+
+  let grad: CanvasGradient;
+  if (entity.gradientStyle === 'radial' || entity.gradientStyle === 'spherical') {
+    const c = toScreen(center);
+    // Spherical: highlight pulled toward `angle`, giving the lit-ball look; radial is concentric.
+    const focal =
+      entity.gradientStyle === 'spherical'
+        ? toScreen({ x: center.x + u.x * rWorld * 0.4, y: center.y + u.y * rWorld * 0.4 })
+        : c;
+    grad = ctx.createRadialGradient(focal.x, focal.y, 0, c.x, c.y, rPx);
+    addStop(grad, 0, entity.color1);
+    addStop(grad, 1, entity.color2);
+  } else {
+    const a = toScreen({ x: center.x + u.x * tMin, y: center.y + u.y * tMin });
+    const b = toScreen({ x: center.x + u.x * tMax, y: center.y + u.y * tMax });
+    grad = ctx.createLinearGradient(a.x, a.y, b.x, b.y);
+    addStop(grad, 0, entity.color1);
+    if (entity.gradientStyle === 'cylindrical') {
+      addStop(grad, 0.5, entity.color2);
+      addStop(grad, 1, entity.color1);
+    } else {
+      addStop(grad, 1, entity.color2);
+    }
+  }
+  ctx.fillStyle = grad;
+  ctx.fillRect(sb.minX - 1, sb.minY - 1, sb.maxX - sb.minX + 2, sb.maxY - sb.minY + 2);
+  ctx.restore();
+
+  if (selected || hovered) {
+    ctx.strokeStyle = selected ? SELECT_COLOR : HOVER_COLOR;
+    ctx.lineWidth = selected ? 2.3 : 1.6;
+    ctx.setLineDash(selected ? [7, 4] : []);
+    traceLoops(ctx, loops);
+    ctx.stroke();
+  }
+  ctx.restore();
+}
+
+// ---------- 2. REGION ----------
+
+/** Inherits the caller's line width and dash pattern for the perimeter (BYLAYER lineweight/linetype). */
+export function drawRegionEntity(
+  ctx: CanvasRenderingContext2D,
+  entity: RegionEntity,
+  toScreen: ToScreen,
+  color: string,
+  selected: boolean,
+  hovered: boolean,
+): void {
+  const loops = screenLoops(entity.loops, toScreen);
+  if (loops.length === 0) return;
+
+  ctx.save();
+  ctx.save();
+  ctx.shadowBlur = 0;
+  ctx.fillStyle = color;
+  ctx.globalAlpha *= clamp01(entity.fillOpacity ?? 0.16);
+  traceLoops(ctx, loops);
+  ctx.fill('evenodd');
+  ctx.restore();
+
+  ctx.strokeStyle = selected ? SELECT_COLOR : color;
+  ctx.lineWidth = Math.max(ctx.lineWidth || 1, selected ? 2.3 : hovered ? 2.25 : 1);
+  ctx.lineJoin = 'round';
+  if (selected) ctx.setLineDash([7, 4]);
+  traceLoops(ctx, loops);
+  ctx.stroke();
+  ctx.restore();
+}
+
+// ---------- 3. TOLERANCE (GD&T FEATURE CONTROL FRAME) ----------
+
+/**
+ * Draws a geometric-characteristic symbol as vectors in a box of half-size `r` centered on (cx, cy).
+ * Vectors are used because most system fonts lack glyphs such as ⏥ ⌭ ⌰ ⌯.
+ */
+function drawGdtSymbol(ctx: CanvasRenderingContext2D, symbol: GdtSymbol, cx: number, cy: number, r: number): void {
+  const lines = (...segs: [number, number, number, number][]) => {
+    ctx.beginPath();
+    for (const [x1, y1, x2, y2] of segs) {
+      ctx.moveTo(cx + x1 * r, cy + y1 * r);
+      ctx.lineTo(cx + x2 * r, cy + y2 * r);
+    }
+    ctx.stroke();
+  };
+  const circle = (k: number) => {
+    ctx.beginPath();
+    ctx.arc(cx, cy, r * k, 0, TWO_PI);
+    ctx.stroke();
+  };
+  const poly = (close: boolean, fill: boolean, pts: [number, number][]) => {
+    ctx.beginPath();
+    traceScreen(ctx, pts.map(([x, y]) => ({ x: cx + x * r, y: cy + y * r })), close);
+    if (fill) ctx.fill();
+    else ctx.stroke();
+  };
+  /** Runout arrow from lower-left to a filled head at upper-right. */
+  const runoutArrow = (dx: number) => {
+    lines([dx - 0.45, 0.8, dx + 0.3, -0.5]);
+    poly(true, true, [
+      [dx + 0.5, -0.85],
+      [dx + 0.48, -0.33],
+      [dx + 0.08, -0.56],
+    ]);
+  };
+
+  switch (symbol) {
+    case 'position':
+      circle(0.6);
+      lines([-1, 0, 1, 0], [0, -1, 0, 1]);
+      break;
+    case 'perpendicularity':
+      lines([-0.9, 0.8, 0.9, 0.8], [0, 0.8, 0, -0.9]);
+      break;
+    case 'parallelism':
+      lines([-0.65, 0.85, 0.15, -0.85], [-0.15, 0.85, 0.65, -0.85]);
+      break;
+    case 'concentricity':
+      circle(0.9);
+      circle(0.45);
+      break;
+    case 'flatness':
+      poly(true, false, [
+        [-1, 0.55],
+        [-0.4, -0.55],
+        [1, -0.55],
+        [0.4, 0.55],
+      ]);
+      break;
+    case 'straightness':
+      lines([-1, 0, 1, 0]);
+      break;
+    case 'circularity':
+      circle(0.8);
+      break;
+    case 'cylindricity':
+      circle(0.55);
+      lines([-0.95, 0.8, -0.2, -0.8], [0.2, 0.8, 0.95, -0.8]);
+      break;
+    case 'profileLine':
+      ctx.beginPath();
+      ctx.arc(cx, cy + r * 0.45, r * 0.9, Math.PI, 0);
+      ctx.stroke();
+      break;
+    case 'profileSurface':
+      ctx.beginPath();
+      ctx.arc(cx, cy + r * 0.45, r * 0.9, Math.PI, 0);
+      ctx.closePath();
+      ctx.stroke();
+      break;
+    case 'angularity':
+      lines([-0.9, 0.7, 0.9, 0.7], [-0.9, 0.7, 0.7, -0.7]);
+      break;
+    case 'runout':
+      runoutArrow(0);
+      break;
+    case 'totalRunout':
+      runoutArrow(-0.45);
+      runoutArrow(0.45);
+      lines([-0.9, 0.8, 0, 0.8]);
+      break;
+    case 'symmetry':
+      lines([-0.9, 0, 0.9, 0], [-0.55, -0.5, 0.55, -0.5], [-0.55, 0.5, 0.55, 0.5]);
+      break;
+  }
+}
+
+/** `position` is the bottom-left corner of row 0; each stacked row is 2 × height tall (matches entityBBox). */
+const UNICODE_TO_GDT_SYMBOL: Record<string, GdtSymbol> = {
+  '⌖': 'position',
+  '⊥': 'perpendicularity',
+  '∥': 'parallelism',
+  '◎': 'concentricity',
+  '⏥': 'flatness',
+  '⎯': 'straightness',
+  '○': 'circularity',
+  '⌭': 'cylindricity',
+  '⌒': 'profileLine',
+  '⌓': 'profileSurface',
+  '∠': 'angularity',
+  '↗': 'runout',
+  '⌰': 'totalRunout',
+  '⌯': 'symmetry',
+};
+
+export function drawToleranceEntity(
+  ctx: CanvasRenderingContext2D,
+  entity: ToleranceEntity,
+  toScreen: ToScreen,
+  zoom: number,
+  color: string,
+  selected: boolean,
+): void {
+  const p = toScreen(entity.position);
+  const h = entity.height * zoom;
+  const boxH = h * 2;
+  if (!isFinitePoint(p) || !(boxH > 0.5) || !Number.isFinite(boxH)) return;
+  const fontSize = h * 1.15;
+  const pad = h * 0.45;
+  const rot = entity.rotation ?? 0;
+
+  const hasRawRows = Boolean(entity.rawRows && entity.rawRows.length > 0);
+  const displayRows = hasRawRows ? getToleranceDisplayRows(entity) : null;
+  const extraRowsParsed = hasRawRows
+    ? []
+    : (entity.extraRows ?? []).map((r) => r.split(/%%v|\|/i).map((c) => c.trim()));
+  const rowCount = displayRows ? displayRows.length : 1 + extraRowsParsed.length;
+
+  ctx.save();
+  setSolidCrisp(ctx);
+  ctx.strokeStyle = color;
+  ctx.fillStyle = color;
+  ctx.lineWidth = Math.max(1, Math.min(3, h * 0.09));
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'miter';
+  const hasRot = Math.abs(rot) > 1e-6;
+  if (hasRot) {
+    ctx.translate(p.x, p.y);
+    // Canvas screen Y points down while world rotation is CCW
+    ctx.rotate(-rot);
+  }
+  const ox = hasRot ? 0 : p.x;
+  const oy = hasRot ? 0 : p.y;
+
+  // Too small to read: stacked outline boxes keep the annotation visible while zoomed out.
+  if (fontSize < 3) {
+    ctx.strokeRect(ox, oy - boxH, h * 9, boxH * rowCount);
+    ctx.restore();
+    return;
+  }
+
+  ctx.font = `500 ${fontSize}px ${FONT_SANS}`;
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'middle';
+
+  const drawCellRow = (rowCells: string[], rowTop: number): number => {
+    const rowMid = rowTop + h;
+    let rx = ox;
+    ctx.textAlign = 'center';
+    for (const cell of rowCells) {
+      const sym = UNICODE_TO_GDT_SYMBOL[cell];
+      const cw = sym ? boxH : Math.max(boxH, ctx.measureText(cell).width + pad * 2);
+      ctx.strokeRect(rx, rowTop, cw, boxH);
+      if (sym) {
+        drawGdtSymbol(ctx, sym, rx + cw / 2, rowMid, h * 0.62);
+      } else if (cell) {
+        ctx.fillText(cell, rx + cw / 2, rowMid);
+      }
+      rx += cw;
+    }
+    return rx - ox;
+  };
+
+  let maxRowW = 0;
+  if (displayRows) {
+    displayRows.forEach((rowCells, rIdx) => {
+      const rowTop = oy - boxH + rIdx * boxH;
+      const rw = drawCellRow(rowCells, rowTop);
+      if (rw > maxRowW) maxRowW = rw;
+    });
+  } else {
+    const value = `${entity.diameterSymbol ? 'Ø' : ''}${entity.toleranceValue}`;
+    const valueW = ctx.measureText(value).width;
+    const modR = h * 0.7;
+    const modW = entity.materialCondition ? modR * 2 + pad * 0.5 : 0;
+    const datums = [entity.datum1?.trim() ?? '', entity.datum2?.trim() ?? '', entity.datum3?.trim() ?? ''];
+    while (datums.length > 0 && datums[datums.length - 1] === '') datums.pop();
+
+    const symbolW = boxH;
+    const valueCellW = Math.max(boxH, valueW + modW + pad * 2);
+    const datumWs = datums.map((d) => Math.max(boxH * 0.85, (d ? ctx.measureText(d).width : 0) + pad * 2));
+    const primaryW = symbolW + valueCellW + datumWs.reduce((a, b) => a + b, 0);
+
+    // Row 0 (local y in [oy - boxH .. oy])
+    const top0 = oy - boxH;
+    const midY0 = oy - h;
+    ctx.strokeRect(ox, top0, primaryW, boxH);
+    drawGdtSymbol(ctx, entity.symbol, ox + symbolW / 2, midY0, h * 0.62);
+    let x = ox + symbolW;
+    strokeSegment(ctx, { x, y: top0 }, { x, y: oy });
+
+    const contentX = x + (valueCellW - valueW - modW) / 2;
+    if (value) ctx.fillText(value, contentX, midY0);
+    if (entity.materialCondition) {
+      const mx = contentX + valueW + pad * 0.5 + modR;
+      ctx.beginPath();
+      ctx.arc(mx, midY0, modR, 0, TWO_PI);
+      ctx.stroke();
+      ctx.font = `500 ${fontSize * 0.82}px ${FONT_SANS}`;
+      ctx.textAlign = 'center';
+      ctx.fillText(entity.materialCondition, mx, midY0);
+      ctx.font = `500 ${fontSize}px ${FONT_SANS}`;
+    }
+    x += valueCellW;
+
+    ctx.textAlign = 'center';
+    datums.forEach((d, i) => {
+      strokeSegment(ctx, { x, y: top0 }, { x, y: oy });
+      if (d) ctx.fillText(d, x + datumWs[i] / 2, midY0);
+      x += datumWs[i];
+    });
+
+    maxRowW = primaryW;
+    extraRowsParsed.forEach((rowCells, idx) => {
+      const rw = drawCellRow(rowCells, oy + idx * boxH);
+      if (rw > maxRowW) maxRowW = rw;
+    });
+  }
+
+  if (selected) {
+    ctx.strokeStyle = SELECT_COLOR;
+    ctx.lineWidth = 1.5;
+    ctx.setLineDash([6, 4]);
+    ctx.strokeRect(ox - 3, oy - boxH - 3, maxRowW + 6, boxH * rowCount + 6);
+  }
+  ctx.restore();
+}
+
+// ---------- 4. ARC-ALIGNED TEXT ----------
+
+/**
+ * ARCTEXT, using the unified `arctextGlyphs` placement shared across Canvas, crossing selection,
+ * bounding boxes, clipping, PDF, SVG, DXF, and DWG so every glyph aligns identically everywhere.
+ *  - convex:  outside the arc, reads clockwise (end → start angle), glyph tops point outward.
+ *  - concave: inside the arc, reads counter-clockwise (start → end angle), glyph tops point inward.
+ */
+export function drawArcTextEntity(
+  ctx: CanvasRenderingContext2D,
+  entity: ArcTextEntity,
+  toScreen: ToScreen,
+  zoom: number,
+  color: string,
+): void {
+  const fontSize = entity.height * zoom * 1.15;
+  if (!(fontSize >= 2) || !Number.isFinite(fontSize)) return;
+  const glyphs = arctextGlyphs(entity);
+  if (glyphs.length === 0) return;
+
+  ctx.save();
+  setSolidCrisp(ctx);
+  ctx.font = `500 ${fontSize}px ${FONT_SANS}`;
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'alphabetic';
+  ctx.fillStyle = color;
+
+  for (const g of glyphs) {
+    const s = toScreen(g.pos);
+    const t = toScreen(polarPoint(g.pos, entity.height, g.rotation));
+    if (!isFinitePoint(s) || !isFinitePoint(t)) continue;
+    ctx.save();
+    ctx.translate(s.x, s.y);
+    ctx.rotate(Math.atan2(t.y - s.y, t.x - s.x));
+    ctx.fillText(g.char, 0, 0);
+    ctx.restore();
+  }
+  ctx.restore();
+}
+
+// ---------- 5. XREF FRAME & CLIPPING ----------
+
+/**
+ * Intersects the current clip with a world-space polygon (XCLIP / IMAGECLIP).
+ * The caller MUST wrap this in save()/restore(). Returns false (no clip) below three vertices.
+ */
+export function applyClipPolygon(
+  ctx: CanvasRenderingContext2D,
+  clipPoly: Point2D[],
+  toScreen: ToScreen,
+): boolean {
+  if (clipPoly.length < 3) return false;
+  const pts = clipPoly.map(toScreen);
+  if (!pts.every(isFinitePoint)) return false;
+  ctx.beginPath();
+  traceScreen(ctx, pts, true);
+  ctx.clip();
+  return true;
+}
+
+// Style-only fallback document for geometry helpers that need one (DimStyle, blocks).
+let fallbackDoc: CadDocument | null = null;
+function getFallbackDoc(): CadDocument {
+  if (!fallbackDoc) fallbackDoc = createBlankDocument();
+  return fallbackDoc;
+}
+
+// Reference content is an immutable snapshot, so its local extents are cached by array identity.
+const xrefExtentsCache = new WeakMap<CadEntity[], BBox>();
+
+function xrefLocalExtents(entities: CadEntity[]): BBox {
+  const cached = xrefExtentsCache.get(entities);
+  if (cached) return cached;
+  let bb = emptyBBox();
+  for (const child of entities) {
+    const cb = entityBBox(child, getFallbackDoc());
+    if (isBBoxValid(cb)) bb = bboxUnion(bb, cb);
+  }
+  xrefExtentsCache.set(entities, bb);
+  return bb;
+}
+
+/** World-space outline of an Xref: its clip polygon, or its transformed content extents (skipping hidden children when loaded). */
+function xrefOutline(entity: XrefEntity, doc?: CadDocument): Point2D[] {
+  if (entity.clipPolygon && entity.clipPolygon.length >= 3) return entity.clipPolygon;
+  let bb: BBox;
+  if (entity.loaded && doc) {
+    bb = emptyBBox();
+    for (const child of entity.entities) {
+      if (!isEntityVisible(child, doc)) continue;
+      const cb = entityBBox(child, doc);
+      if (isBBoxValid(cb)) bb = bboxUnion(bb, cb);
+    }
+  } else {
+    bb = xrefLocalExtents(entity.entities);
+  }
+  if (!isBBoxValid(bb)) return [];
+  const c = Math.cos(entity.rotation);
+  const s = Math.sin(entity.rotation);
+  return [
+    { x: bb.minX, y: bb.minY },
+    { x: bb.maxX, y: bb.minY },
+    { x: bb.maxX, y: bb.maxY },
+    { x: bb.minX, y: bb.maxY },
+  ].map((p) => {
+    const x = p.x * entity.scaleX;
+    const y = p.y * entity.scaleY;
+    return { x: entity.position.x + x * c - y * s, y: entity.position.y + x * s + y * c };
+  });
+}
+
+export function drawXrefFrame(
+  ctx: CanvasRenderingContext2D,
+  entity: XrefEntity,
+  toScreen: ToScreen,
+  color: string,
+  selected: boolean,
+  hovered: boolean,
+  doc?: CadDocument,
+): void {
+  const pts = xrefOutline(entity, doc).map(toScreen).filter(isFinitePoint);
+  const anchor = toScreen(entity.position);
+  if (pts.length < 3 && !isFinitePoint(anchor)) return;
+  const active = selected || hovered;
+  const clipped = (entity.clipPolygon?.length ?? 0) >= 3;
+  const frameColor = !entity.loaded ? '#f59e0b' : selected ? SELECT_COLOR : hovered ? HOVER_COLOR : color;
+
+  ctx.save();
+  setSolidCrisp(ctx);
+  ctx.strokeStyle = frameColor;
+  ctx.lineWidth = selected ? 1.8 : hovered ? 1.5 : 1;
+
+  let badgeX = anchor.x;
+  let badgeY = anchor.y;
+  let widthPx = 0;
+  if (pts.length >= 3) {
+    const sb = bboxFromPoints(pts);
+    badgeX = sb.minX;
+    badgeY = sb.minY;
+    widthPx = sb.maxX - sb.minX;
+    ctx.save();
+    if (!active) ctx.globalAlpha *= 0.5;
+    ctx.setLineDash(clipped ? [10, 3, 2, 3] : [5, 4]);
+    ctx.beginPath();
+    traceScreen(ctx, pts, true);
+    ctx.stroke();
+    ctx.restore();
+  } else {
+    // No geometry (unloaded / not found): mark the insertion point.
+    strokeSegment(ctx, { x: anchor.x - 6, y: anchor.y }, { x: anchor.x + 6, y: anchor.y });
+    strokeSegment(ctx, { x: anchor.x, y: anchor.y - 6 }, { x: anchor.x, y: anchor.y + 6 });
+  }
+
+  // Badge — suppressed on tiny frames unless interacting, so overview zooms stay clean.
+  if (active || !entity.loaded || widthPx >= 60) {
+    const label = `XREF: ${entity.name || entity.fileName}${entity.loaded ? '' : ' (unloaded)'}${clipped ? ' ✂' : ''}`;
+    ctx.font = `600 10px ${FONT_SANS}`;
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'middle';
+    const w = ctx.measureText(label).width + 10;
+    if (!active) ctx.globalAlpha *= 0.8;
+    roundRectPath(ctx, badgeX, badgeY - 17, w, 15, 3);
+    ctx.fillStyle = 'rgba(15, 23, 42, 0.85)';
+    ctx.fill();
+    ctx.lineWidth = 1;
+    ctx.stroke();
+    ctx.fillStyle = entity.loaded ? '#e2e8f0' : '#fbbf24';
+    ctx.fillText(label, badgeX + 5, badgeY - 9);
+  }
+  ctx.restore();
+}
+
+// ---------- 6. SPLINE CONTROL POLYGON ----------
+
+export function drawSplineControlPolygon(
+  ctx: CanvasRenderingContext2D,
+  entity: SplineEntity,
+  toScreen: ToScreen,
+): void {
+  if (entity.mode !== 'cv' || entity.points.length < 2) return;
+  const pts = entity.points.map(toScreen).filter(isFinitePoint);
+  if (pts.length < 2) return;
+
+  ctx.save();
+  ctx.shadowBlur = 0;
+  ctx.strokeStyle = '#94a3b8';
+  ctx.lineWidth = 1;
+  ctx.setLineDash([4, 4]);
+  ctx.beginPath();
+  traceScreen(ctx, pts, entity.closed);
+  ctx.stroke();
+
+  ctx.setLineDash([]);
+  ctx.strokeStyle = '#0ea5e9';
+  ctx.lineWidth = 1.3;
+  const r = 4.5;
+  for (const p of pts) {
+    ctx.beginPath();
+    traceScreen(
+      ctx,
+      [
+        { x: p.x, y: p.y - r },
+        { x: p.x + r, y: p.y },
+        { x: p.x, y: p.y + r },
+        { x: p.x - r, y: p.y },
+      ],
+      true,
+    );
+    ctx.stroke();
+  }
+  ctx.restore();
+}
+
+// ---------- 7. DIMENSION EXTRAS ----------
+
+interface CurveHit {
+  point: Point2D;
+  /** Unit direction along the dimension curve at `point` */
+  dir: Point2D;
+  dist: number;
+}
+
+function unitOf(a: Point2D, b: Point2D): Point2D {
+  const d = dist(a, b);
+  return d > 1e-12 ? { x: (b.x - a.x) / d, y: (b.y - a.y) / d } : { x: 1, y: 0 };
+}
+
+/**
+ * Full DIMJOGGED leader. p1 = true center, p2 = point on the arc, jog = override center.
+ * The host should skip its straight dimension line and ticks for this dimension type.
+ */
+function drawJoggedRadius(
+  ctx: CanvasRenderingContext2D,
+  entity: DimensionEntity,
+  jog: Point2D,
+  toScreen: ToScreen,
+  arrowWorld: number,
+): void {
+  const { p1, p2, textPos } = entity;
+  const r = dist(p1, p2);
+  if (!(r > 1e-9) || ![p1, p2, jog, textPos].every(isFinitePoint)) return;
+  const u = unitOf(p1, p2);
+  const n = { x: -u.y, y: u.x };
+  const at = (t: number, v: number): Point2D => ({ x: p1.x + u.x * t + n.x * v, y: p1.y + u.y * t + n.y * v });
+  const along = (p: Point2D) => (p.x - p1.x) * u.x + (p.y - p1.y) * u.y;
+
+  // (t, v) frame: t along the radius, v across it. Rim is (r, 0), override center is (tj, vj).
+  const tj = along(jog);
+  const vj = (jog.x - p1.x) * n.x + (jog.y - p1.y) * n.y;
+  const span = r - tj;
+  const dir = span < 0 ? -1 : 1;
+  const inline = Math.abs(vj) < arrowWorld * 0.5;
+  // The transverse runs at 45° unless the legs are too short for it.
+  const half = Math.min(inline ? arrowWorld * 0.5 : Math.abs(vj) / 2, Math.abs(span) / 2);
+  const lo = Math.min(tj, r) + half;
+  const hi = Math.max(tj, r) - half;
+  const tm = Math.max(lo, Math.min(hi, along(textPos)));
+
+  const path = [at(r, 0), at(tm + dir * half, 0)];
+  if (inline) {
+    // Override center lies on the radius: no offset to bridge, so show the classic zig-zag.
+    path.push(at(tm + dir * half * 0.35, half * 1.5), at(tm - dir * half * 0.35, -half * 1.5));
+  }
+  path.push(at(tm - dir * half, vj), jog);
+  ctx.beginPath();
+  traceScreen(ctx, path.map(toScreen), false);
+  ctx.stroke();
+
+  // Arrowhead on the arc, pointing outward along the radial leg
+  const size = Math.min(arrowWorld, Math.abs(span) * 0.4);
+  ctx.beginPath();
+  traceScreen(
+    ctx,
+    [at(r, 0), at(r - dir * size, size * 0.28), at(r - dir * size, -size * 0.28)].map(toScreen),
+    true,
+  );
+  ctx.fill();
+}
+
+/**
+ * Draw AFTER the base dimension. Pass `doc` so DimStyle-driven geometry (text height, extension
+ * offsets) matches the base drawing; the default ISO-25 style is assumed without it.
+ */
+export function drawDimensionExtras(
+  ctx: CanvasRenderingContext2D,
+  entity: DimensionEntity,
+  toScreen: ToScreen,
+  zoom: number,
+  color: string,
+  theme: 'dark' | 'light',
+  doc: CadDocument = getFallbackDoc(),
+): void {
+  const breaks = entity.breaks ?? [];
+  const wantsJog = entity.dimType === 'jogged' || !!entity.jogPoint;
+  if (breaks.length === 0 && !wantsJog && !entity.inspection) return;
+
+  const g = computeDimensionGeometry(entity, doc);
+  const sc = entity.dimScale ?? doc.dimStyle.scale;
+  const background = theme === 'dark' ? '#141820' : '#f8fafc';
+
+  ctx.save();
+  setSolidCrisp(ctx);
+  ctx.strokeStyle = color;
+  ctx.fillStyle = color;
+  ctx.lineWidth = 1.25;
+  ctx.lineJoin = 'round';
+
+  // --- DIMBREAK: erase only the dimension's own line, leaving crossing geometry legible ---
+  if (breaks.length > 0) {
+    const segs: [Point2D, Point2D][] = [];
+    if (!g.arc) segs.push([g.dimLineStart, g.dimLineEnd]);
+    if (g.ext1Start && g.ext1End) segs.push([g.ext1Start, g.ext1End]);
+    if (g.ext2Start && g.ext2End) segs.push([g.ext2Start, g.ext2End]);
+    const gapPx = Math.max(5, doc.dimStyle.arrowSize * sc * 0.75 * zoom);
+    ctx.save();
+    ctx.globalAlpha = 1;
+    ctx.strokeStyle = background;
+    ctx.lineWidth = 5;
+    ctx.lineCap = 'butt';
+    for (const b of breaks) {
+      let best: CurveHit | null = null;
+      for (const [s, e] of segs) {
+        const hit = closestPointOnSegment(b, s, e);
+        if (!best || hit.dist < best.dist) best = { point: hit.point, dir: unitOf(s, e), dist: hit.dist };
+      }
+      if (g.arc) {
+        const a = angleBetweenPoints(g.arc.center, b);
+        const d = Math.abs(dist(g.arc.center, b) - g.arc.radius);
+        if (isAngleOnArc(a, g.arc.startAngle, g.arc.endAngle) && (!best || d < best.dist)) {
+          best = { point: polarPoint(g.arc.center, g.arc.radius, a), dir: { x: -Math.sin(a), y: Math.cos(a) }, dist: d };
+        }
+      }
+      if (!best) continue;
+      const c = toScreen(best.point);
+      const n = toScreen({ x: best.point.x + best.dir.x, y: best.point.y + best.dir.y });
+      const su = unitOf(c, n);
+      if (!isFinitePoint(c) || !isFinitePoint(su)) continue;
+      strokeSegment(
+        ctx,
+        { x: c.x - (su.x * gapPx) / 2, y: c.y - (su.y * gapPx) / 2 },
+        { x: c.x + (su.x * gapPx) / 2, y: c.y + (su.y * gapPx) / 2 },
+      );
+    }
+    ctx.restore();
+  }
+
+  // --- DIMJOGGED with an override center: radial leg + 45° transverse jog + offset parallel leg ---
+  if (entity.dimType === 'jogged' && entity.jogPoint) {
+    drawJoggedRadius(ctx, entity, entity.jogPoint, toScreen, doc.dimStyle.arrowSize * sc);
+  } else if (wantsJog && !g.arc) {
+    // --- DIMJOGLINE zig-zag on the (straight) dimension line ---
+    const a = toScreen(g.dimLineStart);
+    const b = toScreen(g.dimLineEnd);
+    const len = dist(a, b);
+    const at = entity.jogPoint
+      ? toScreen(closestPointOnSegment(entity.jogPoint, g.dimLineStart, g.dimLineEnd).point)
+      : midpoint(a, b);
+    if (isFinitePoint(a) && isFinitePoint(b) && isFinitePoint(at) && len > 4) {
+      const size = Math.min(len * 0.25, Math.max(5, doc.dimStyle.textHeight * sc * zoom * 0.75));
+      const t = unitOf(a, b);
+      const n = { x: -t.y, y: t.x };
+      const local = (along: number, across: number): Point2D => ({
+        x: at.x + (t.x * along + n.x * across) * size,
+        y: at.y + (t.y * along + n.y * across) * size,
+      });
+      ctx.save();
+      ctx.globalAlpha = 1;
+      ctx.strokeStyle = background;
+      ctx.lineWidth = 5;
+      ctx.lineCap = 'butt';
+      strokeSegment(ctx, local(-0.5, 0), local(0.5, 0));
+      ctx.restore();
+      ctx.beginPath();
+      traceScreen(ctx, [local(-0.5, 0), local(-0.18, -0.75), local(0.18, 0.75), local(0.5, 0)], false);
+      ctx.stroke();
+    }
+  }
+
+  // --- DIMINSPECT frame: [ label | value | rate ], laid out in the dimension text's own frame ---
+  if (entity.inspection) {
+    const fontSize = Math.max(6, doc.dimStyle.textHeight * sc * zoom * 1.05);
+    const tp = toScreen(g.textPoint);
+    if (isFinitePoint(tp) && Number.isFinite(fontSize)) {
+      const { shape, label, rate } = entity.inspection;
+      const pad = fontSize * 0.4;
+      ctx.save();
+      ctx.translate(tp.x, tp.y);
+      ctx.rotate(-g.textAngle);
+      ctx.font = `600 ${fontSize}px ${FONT_SANS}`;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'bottom';
+      const valueHalf = ctx.measureText(g.label).width / 2 + pad;
+      const labelW = label ? ctx.measureText(label).width + pad * 2 : 0;
+      const rateW = rate ? ctx.measureText(rate).width + pad * 2 : 0;
+      // The base renderer places the value with its bottom at y = -3.
+      const bottom = -1;
+      const top = -3 - fontSize * 1.2;
+      const h = bottom - top;
+      const cy = (top + bottom) / 2;
+      const left = -valueHalf - labelW;
+      const right = valueHalf + rateW;
+      ctx.beginPath();
+      ctx.moveTo(left, top);
+      ctx.lineTo(right, top);
+      if (shape === 'round') {
+        ctx.arc(right, cy, h / 2, -Math.PI / 2, Math.PI / 2);
+        ctx.lineTo(left, bottom);
+        ctx.arc(left, cy, h / 2, Math.PI / 2, Math.PI * 1.5);
+      } else {
+        ctx.lineTo(right + h / 2, cy);
+        ctx.lineTo(right, bottom);
+        ctx.lineTo(left, bottom);
+        ctx.lineTo(left - h / 2, cy);
+      }
+      ctx.closePath();
+      ctx.stroke();
+      if (label) {
+        strokeSegment(ctx, { x: -valueHalf, y: top }, { x: -valueHalf, y: bottom });
+        ctx.fillText(label, -valueHalf - labelW / 2, -3);
+      }
+      if (rate) {
+        strokeSegment(ctx, { x: valueHalf, y: top }, { x: valueHalf, y: bottom });
+        ctx.fillText(rate, valueHalf + rateW / 2, -3);
+      }
+      ctx.restore();
+    }
+  }
+  ctx.restore();
+}
+
+// ---------- 8. PARAMETRIC CONSTRAINT BADGES ----------
+
+const GEOMETRIC_GLYPHS: Record<GeometricConstraintKind, string> = {
+  coincident: '●',
+  collinear: '╱',
+  concentric: '◎',
+  fix: '🔒',
+  parallel: '∥',
+  perpendicular: '⊥',
+  horizontal: 'H',
+  vertical: 'V',
+  tangent: 'T',
+  smooth: '≈',
+  symmetric: '⋈',
+  equal: '=',
+};
+
+const DIMENSIONAL_PREFIX: Record<DimensionalConstraintKind, string> = {
+  distance: 'd',
+  horizontalDist: 'dx',
+  verticalDist: 'dy',
+  radius: 'R',
+  diameter: 'Ø',
+  angle: '∠',
+};
+
+function constraintLabel(c: ParametricConstraint, precision: number): string {
+  if (c.category === 'geometric') return GEOMETRIC_GLYPHS[c.kind as GeometricConstraintKind] ?? '?';
+  const name = c.parameterName?.trim() || DIMENSIONAL_PREFIX[c.kind as DimensionalConstraintKind] || 'd';
+  const expr = c.expression?.trim();
+  // Show a formula verbatim, but plain numbers with the drawing's precision.
+  if (expr && !Number.isFinite(Number(expr))) return `${name}=${expr}`;
+  const value = c.targetValue ?? (expr ? Number(expr) : undefined);
+  return value !== undefined && Number.isFinite(value) ? `${name}=${formatNumber(value, precision)}${c.kind === 'angle' ? '°' : ''}` : name;
+}
+
+// Kinds whose pointIndices address points; for the others a polyline index addresses an edge.
+const POINT_KINDS = new Set<ParametricConstraint['kind']>([
+  'coincident',
+  'smooth',
+  'fix',
+  'distance',
+  'horizontalDist',
+  'verticalDist',
+]);
+
+/** Anchor of the constraint's `i`-th entity, following the parametric solver's index conventions. */
+function badgeAnchor(c: ParametricConstraint, e: CadEntity, i: number, doc: CadDocument): Point2D | null {
+  const idx = c.pointIndices ?? [];
+  if (c.entityIds.length === 1 && idx.length >= 2) {
+    // One entity, two indices: the constraint spans a pair of its points.
+    const a = constraintAnchor(e, doc, idx[0]);
+    const b = constraintAnchor(e, doc, idx[1]);
+    return a && b ? midpoint(a, b) : a ?? b;
+  }
+  if (POINT_KINDS.has(c.kind)) return constraintAnchor(e, doc, idx[i]);
+  if (e.type === 'polyline' && idx[i] !== undefined) {
+    const p = e.vertices[idx[i]];
+    const q = e.vertices[(idx[i] + 1) % e.vertices.length];
+    if (p && q) return midpoint(p, q);
+  }
+  return constraintAnchor(e, doc);
+}
+
+/** Point on an entity: 0 = start, 1 = end, 2 = center; polylines use a vertex index. */
+function constraintAnchor(e: CadEntity, doc: CadDocument, pointIndex?: number): Point2D | null {
+  switch (e.type) {
+    case 'line':
+      return pointIndex === 0 ? e.p1 : pointIndex === 1 ? e.p2 : midpoint(e.p1, e.p2);
+    case 'circle':
+      return pointIndex === 2 ? e.center : polarPoint(e.center, e.radius, Math.PI / 4);
+    case 'arc': {
+      if (pointIndex === 0) return polarPoint(e.center, e.radius, e.startAngle);
+      if (pointIndex === 1) return polarPoint(e.center, e.radius, e.endAngle);
+      if (pointIndex === 2) return e.center;
+      const from = e.clockwise ? e.endAngle : e.startAngle;
+      const to = e.clockwise ? e.startAngle : e.endAngle;
+      return polarPoint(e.center, e.radius, from + arcSweepCCW(from, to) / 2);
+    }
+    case 'polyline': {
+      const n = e.vertices.length;
+      if (n === 0) return null;
+      if (pointIndex !== undefined && e.vertices[pointIndex]) return e.vertices[pointIndex];
+      if (n === 1) return e.vertices[0];
+      const pts = samplePolyline(e.vertices, e.closed);
+      const i = Math.max(0, Math.floor((pts.length - 2) / 2));
+      return pts.length >= 2 ? midpoint(pts[i], pts[i + 1]) : e.vertices[0];
+    }
+    case 'point':
+      return e.position;
+    default: {
+      const bb = entityBBox(e, doc);
+      return isBBoxValid(bb) ? bboxCenter(bb) : null;
+    }
+  }
+}
+
+export function drawConstraintBadges(
+  ctx: CanvasRenderingContext2D,
+  doc: CadDocument,
+  toScreen: ToScreen,
+  zoom: number,
+): void {
+  const constraints = doc.constraints ?? [];
+  if (doc.settings.showConstraints === false || constraints.length === 0) return;
+
+  const wanted = new Set(constraints.flatMap((c) => c.entityIds));
+  const entities = new Map<string, CadEntity>();
+  for (const e of doc.entities) {
+    if (!wanted.has(e.id) || !isEntityVisible(e, doc)) continue;
+    // Hide badges for geometry that is only a few pixels on screen (points stay eligible).
+    const bb = entityBBox(e, doc);
+    const size = isBBoxValid(bb) ? Math.hypot(bb.maxX - bb.minX, bb.maxY - bb.minY) : 0;
+    if (size > 0 && size * zoom < 8) continue;
+    entities.set(e.id, e);
+  }
+
+  ctx.save();
+  setSolidCrisp(ctx);
+  ctx.globalAlpha = 0.92;
+
+  // Badges sharing an anchor are laid out left-to-right instead of on top of each other.
+  const rowEnd = new Map<string, number>();
+  const place = (anchor: Point2D, text: string, dimensional: boolean) => {
+    const s = toScreen(anchor);
+    if (!isFinitePoint(s)) return;
+    const key = `${Math.round(s.x / 8)}:${Math.round(s.y / 8)}`;
+    const height = 14;
+    const font = `600 10px ${FONT_SANS}`;
+    ctx.font = font;
+    const w = Math.max(height, ctx.measureText(text).width + height * 0.7);
+    const x = rowEnd.get(key) ?? s.x + 8;
+    rowEnd.set(key, x + w + 3);
+    drawPill(ctx, text, x + w / 2, s.y - 13, {
+      font,
+      height,
+      fill: dimensional ? 'rgba(30, 58, 138, 0.9)' : 'rgba(8, 51, 68, 0.9)',
+      stroke: dimensional ? '#60a5fa' : '#22d3ee',
+      text: dimensional ? '#dbeafe' : '#67e8f9',
+    });
+  };
+
+  for (const c of constraints) {
+    const text = constraintLabel(c, doc.settings.precision);
+    const anchors: Point2D[] = [];
+    c.entityIds.forEach((id, i) => {
+      const e = entities.get(id);
+      if (!e) return;
+      const anchor = badgeAnchor(c, e, i, doc);
+      if (anchor) anchors.push(anchor);
+    });
+    if (anchors.length === 0) continue;
+    if (c.category === 'dimensional') {
+      // One badge between the constrained features.
+      place(
+        {
+          x: anchors.reduce((sum, p) => sum + p.x, 0) / anchors.length,
+          y: anchors.reduce((sum, p) => sum + p.y, 0) / anchors.length,
+        },
+        text,
+        true,
+      );
+    } else if (c.kind === 'coincident') {
+      place(anchors[0], text, false);
+    } else {
+      for (const a of anchors) place(a, text, false);
+    }
+  }
+  ctx.restore();
+}
+
+// ---------- 9. DYNAMIC BLOCK GRIPS ----------
+
+export function drawDynamicBlockGrips(
+  ctx: CanvasRenderingContext2D,
+  grips: DynamicBlockGrip[],
+  toScreen: ToScreen,
+): void {
+  if (grips.length === 0) return;
+  ctx.save();
+  setSolidCrisp(ctx);
+  ctx.lineJoin = 'round';
+
+  const shape = (pts: [number, number][]) => {
+    ctx.beginPath();
+    traceScreen(ctx, pts.map(([x, y]) => ({ x, y })), true);
+    ctx.fill();
+    ctx.stroke();
+  };
+
+  for (const grip of grips) {
+    const s = toScreen(grip.point);
+    if (!isFinitePoint(s)) continue;
+    ctx.save();
+    ctx.translate(s.x, s.y);
+    ctx.fillStyle = '#22d3ee';
+    ctx.strokeStyle = '#0e7490';
+    ctx.lineWidth = 1;
+    switch (grip.kind) {
+      case 'stretch':
+        shape([[-5, -6], [7, 0], [-5, 6]]);
+        break;
+      case 'flip':
+        shape([[-9, 0], [-3, -5], [-3, -2], [3, -2], [3, -5], [9, 0], [3, 5], [3, 2], [-3, 2], [-3, 5]]);
+        break;
+      case 'rotate':
+        ctx.strokeStyle = '#22d3ee';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.arc(0, 0, 6, Math.PI * 0.25, Math.PI * 1.75);
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.arc(0, 0, 2, 0, TWO_PI);
+        ctx.fill();
+        // Arrowhead at the arc's end (upper right), following its clockwise tangent.
+        ctx.strokeStyle = '#0e7490';
+        ctx.lineWidth = 1;
+        shape([[7.5, -1], [7.8, -7.4], [1.6, -5.2]]);
+        break;
+      case 'visibility':
+        shape([[-6, -4], [6, -4], [0, 6]]);
+        break;
+    }
+    if (grip.label) {
+      ctx.font = `500 9px ${FONT_SANS}`;
+      ctx.textAlign = 'left';
+      ctx.textBaseline = 'middle';
+      ctx.lineWidth = 2.5;
+      ctx.strokeStyle = 'rgba(15, 23, 42, 0.75)';
+      ctx.strokeText(grip.label, 12, 0);
+      ctx.fillStyle = '#67e8f9';
+      ctx.fillText(grip.label, 12, 0);
+    }
+    ctx.restore();
+  }
+  ctx.restore();
+}
+
+// ---------- 10. QUICK MEASURE ----------
+
+export function drawQuickMeasureOverlay(
+  ctx: CanvasRenderingContext2D,
+  qm: QuickMeasureOverlay,
+  toScreen: ToScreen,
+  precision: number,
+): void {
+  const cur = toScreen(qm.cursor);
+  if (!isFinitePoint(cur)) return;
+  const pill = {
+    font: `600 11px ${FONT_MONO}`,
+    height: 17,
+    fill: 'rgba(124, 45, 18, 0.94)',
+    stroke: '#fb923c',
+    text: '#ffedd5',
+  };
+  const orange = '#f97316';
+
+  ctx.save();
+  setSolidCrisp(ctx);
+  const badges: { text: string; x: number; y: number }[] = [];
+
+  for (const ray of [qm.left, qm.right, qm.up, qm.down]) {
+    if (!ray || !Number.isFinite(ray.dist)) continue;
+    const end = toScreen(ray.point);
+    const len = dist(cur, end);
+    if (!isFinitePoint(end) || len < 1) continue;
+    const u = unitOf(end, cur);
+    const n = { x: -u.y, y: u.x };
+
+    ctx.strokeStyle = orange;
+    ctx.lineWidth = 1.25;
+    ctx.setLineDash([6, 4]);
+    strokeSegment(ctx, cur, end);
+
+    // Right-angle corner box where the ray meets the geometry
+    const k = Math.min(8, len * 0.5);
+    ctx.setLineDash([]);
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    traceScreen(
+      ctx,
+      [
+        { x: end.x + u.x * k, y: end.y + u.y * k },
+        { x: end.x + (u.x + n.x) * k, y: end.y + (u.y + n.y) * k },
+        { x: end.x + n.x * k, y: end.y + n.y * k },
+      ],
+      false,
+    );
+    ctx.stroke();
+    ctx.fillStyle = orange;
+    ctx.beginPath();
+    ctx.arc(end.x, end.y, 2.5, 0, TWO_PI);
+    ctx.fill();
+
+    const mid = midpoint(cur, end);
+    badges.push({ text: formatNumber(ray.dist, precision), x: mid.x, y: mid.y });
+  }
+
+  if (qm.enclosedArea !== undefined && Number.isFinite(qm.enclosedArea) && qm.enclosedArea > 0) {
+    badges.push({ text: `Area ${formatNumber(qm.enclosedArea, precision)}`, x: cur.x, y: cur.y + 22 });
+  }
+  // Badges last, so no ray crosses their text.
+  for (const b of badges) drawPill(ctx, b.text, b.x, b.y, pill);
+  ctx.restore();
+}
+
+// ---------- 11. DWG COMPARE ----------
+
+const COMPARE_ONLY_A = '#ef4444';
+const COMPARE_ONLY_B = '#22c55e';
+
+/** Clone with an explicit color override (recursing into Xref snapshots, which carry own colors). */
+function recolored(entity: CadEntity, color: string): CadEntity {
+  if (entity.type === 'xref') {
+    return { ...entity, color, entities: entity.entities.map((e) => recolored(e, color)) };
+  }
+  return { ...entity, color };
+}
+
+/** Render each entity in an isolated canvas state, restoring it even when the callback throws. */
+function drawIsolated(
+  ctx: CanvasRenderingContext2D,
+  entity: CadEntity,
+  drawEntityFn: OverlayDrawEntityFn,
+  color?: string,
+): void {
+  ctx.save();
+  try {
+    if (color === undefined) drawEntityFn(entity);
+    else drawEntityFn(recolored(entity, color), color);
+  } finally {
+    ctx.restore();
+  }
+}
+
+function signedArea(pts: readonly Point2D[]): number {
+  let a = 0;
+  for (let i = 0; i < pts.length; i++) {
+    const p = pts[i];
+    const q = pts[(i + 1) % pts.length];
+    a += p.x * q.y - q.x * p.y;
+  }
+  return a / 2;
+}
+
+/** Loops already carrying bulges are used as-is; plain polygons get revision-cloud scallops. */
+function revCloudOutline(loop: readonly Point2D[]): Point2D[] {
+  const verts = loop as readonly PolylineVertex[];
+  if (verts.some((v) => v.bulge)) return samplePolyline([...verts], true);
+  const ccw = signedArea(loop) < 0 ? [...loop].reverse() : [...loop];
+  const perimeter = ccw.reduce((sum, p, i) => sum + dist(p, ccw[(i + 1) % ccw.length]), 0);
+  return samplePolyline(generateRevCloudVertices(ccw, perimeter / 32, true), true);
+}
+
+export function drawCompareOverlay(
+  ctx: CanvasRenderingContext2D,
+  onlyInA: CadEntity[],
+  onlyInB: CadEntity[],
+  revClouds: Point2D[][],
+  toScreen: ToScreen,
+  drawEntityFn: OverlayDrawEntityFn,
+): void {
+  ctx.save();
+  try {
+    for (const e of onlyInA) drawIsolated(ctx, e, drawEntityFn, COMPARE_ONLY_A);
+    for (const e of onlyInB) drawIsolated(ctx, e, drawEntityFn, COMPARE_ONLY_B);
+
+    setSolidCrisp(ctx);
+    ctx.globalAlpha = 1;
+    ctx.lineJoin = 'round';
+    for (const loop of revClouds) {
+      if (loop.length < 3 || !loop.every(isFinitePoint)) continue;
+      const pts = revCloudOutline(loop).map(toScreen);
+      if (pts.length < 3 || !pts.every(isFinitePoint)) continue;
+      ctx.beginPath();
+      traceScreen(ctx, pts, true);
+      // Magenta halo keeps the yellow core visible on the light theme.
+      ctx.strokeStyle = 'rgba(217, 70, 239, 0.6)';
+      ctx.lineWidth = 4;
+      ctx.stroke();
+      ctx.strokeStyle = '#facc15';
+      ctx.lineWidth = 1.75;
+      ctx.stroke();
+    }
+  } finally {
+    ctx.restore();
+  }
+}
+
+// ---------- 12. TRACE OVERLAY ----------
+
+export function drawTraceBannerAndOverlay(
+  ctx: CanvasRenderingContext2D,
+  trace: TraceOverlay,
+  _toScreen: ToScreen,
+  width: number,
+  height: number,
+  drawEntityFn: OverlayDrawEntityFn,
+  showPill = true,
+  isActiveTrace = true,
+): void {
+  if (!trace.visible) return;
+  ctx.save();
+  try {
+    for (const e of trace.entities) drawIsolated(ctx, e, drawEntityFn);
+
+    if (isActiveTrace) {
+      setSolidCrisp(ctx);
+      ctx.globalAlpha = 1;
+      ctx.strokeStyle = 'rgba(59, 130, 246, 0.55)';
+      ctx.lineWidth = 4;
+      ctx.strokeRect(2, 2, Math.max(0, width - 4), Math.max(0, height - 4));
+      // Draw bottom canvas pill only when no matching DOM TRACE banner is already shown (prevents triple TRACE labels in split VPORTS!)
+      if (showPill && width >= 260 && height >= 80) {
+        drawPill(ctx, `TRACE: ${trace.name}${trace.author ? ` — ${trace.author}` : ''}`, width / 2, height - 18, {
+          font: `600 11px ${FONT_SANS}`,
+          height: 20,
+          fill: 'rgba(30, 64, 175, 0.88)',
+          stroke: '#60a5fa',
+          text: '#eff6ff',
+        });
+      }
+    }
+  } finally {
+    ctx.restore();
+  }
+}
+
+// ---------- 13. LASSO / FENCE ----------
+
+export function drawSelectionLassoOrFence(
+  ctx: CanvasRenderingContext2D,
+  points: Point2D[],
+  mode: LassoMode,
+  toScreen: ToScreen,
+): void {
+  const pts = points.map(toScreen).filter(isFinitePoint);
+  if (pts.length < 2) return;
+  ctx.save();
+  setSolidCrisp(ctx);
+  ctx.lineWidth = 1.25;
+  ctx.lineJoin = 'round';
+  ctx.beginPath();
+  if (mode === 'fence') {
+    traceScreen(ctx, pts, false);
+    ctx.strokeStyle = '#4ade80';
+    ctx.lineWidth = 1.6;
+    ctx.setLineDash([6, 4]);
+  } else {
+    const crossing = mode === 'lasso-crossing';
+    traceScreen(ctx, pts, true);
+    ctx.fillStyle = crossing ? 'rgba(74, 222, 128, 0.14)' : 'rgba(56, 189, 248, 0.16)';
+    ctx.fill('evenodd');
+    ctx.strokeStyle = crossing ? '#4ade80' : '#38bdf8';
+    ctx.setLineDash(crossing ? [6, 4] : []);
+  }
+  ctx.stroke();
+  ctx.restore();
+}
+
+// ---------- 14. ISOMETRIC GRID ----------
+
+const ISO_MAJOR_EVERY = 5;
+const ISO_AXES_DEG = [30, 150, 90];
+
+/** Lines through the lattice spanned by `spacing`-long steps along the 30° and 150° axes. */
+export function drawIsometricGrid(
+  ctx: CanvasRenderingContext2D,
+  width: number,
+  height: number,
+  cam: CameraState,
+  spacing: number,
+  theme: 'dark' | 'light',
+): void {
+  if (!(spacing > 0) || !(cam.zoom > 1e-12) || cam.zoom > 1e12 || !(width > 0) || !(height > 0)) return;
+  if (![spacing, cam.zoom, width, height, cam.x, cam.y].every(Number.isFinite)) return;
+
+  // Same adaptive stepping as the rectangular grid: 12..90 px between minor lines (bounded iterations).
+  let step = Math.max(1e-4, Math.min(1e9, spacing));
+  let iter = 0;
+  while (step * cam.zoom < 12 && iter++ < 64 && Number.isFinite(step) && step < 1e12) step *= ISO_MAJOR_EVERY;
+  iter = 0;
+  while (step * cam.zoom > 90 && iter++ < 64 && Number.isFinite(step) && step > 1e-12) step /= ISO_MAJOR_EVERY;
+  // All three line families of the lattice share this perpendicular spacing.
+  const d = step * Math.cos(30 * DEG2RAD);
+  if (!Number.isFinite(d) || d <= 0) return;
+  const halfDiag = Math.hypot(width, height) / 2 / cam.zoom;
+  if (!Number.isFinite(halfDiag)) return;
+  const isDark = theme === 'dark';
+
+  ctx.save();
+  setSolidCrisp(ctx);
+  ctx.lineWidth = 1;
+  for (const major of [false, true]) {
+    ctx.strokeStyle = isDark
+      ? `rgba(148, 163, 184, ${major ? 0.18 : 0.08})`
+      : `rgba(15, 23, 42, ${major ? 0.16 : 0.07})`;
+    ctx.beginPath();
+    for (const deg of ISO_AXES_DEG) {
+      const a = deg * DEG2RAD;
+      const ux = Math.cos(a);
+      const uy = Math.sin(a);
+      // Signed distance of the view center from the origin line of this family
+      const camN = -uy * cam.x + ux * cam.y;
+      const kMin = Math.ceil((camN - halfDiag) / d);
+      const kMax = Math.floor((camN + halfDiag) / d);
+      // Guard against IEEE-754 integer precision loss (|k| >= 2^53 where k++ never advances!)
+      if (
+        !Number.isFinite(kMin) ||
+        !Number.isFinite(kMax) ||
+        Math.abs(kMin) > 1e14 ||
+        Math.abs(kMax) > 1e14 ||
+        kMax - kMin > 1000
+      ) {
+        continue;
+      }
+      for (let k = kMin; k <= kMax; k++) {
+        if ((k % ISO_MAJOR_EVERY === 0) !== major) continue;
+        // Nearest point of line k to the view center, in screen px
+        const off = (k * d - camN) * cam.zoom;
+        const sx = width / 2 - uy * off;
+        const sy = height / 2 - ux * off;
+        const far = halfDiag * cam.zoom;
+        ctx.moveTo(sx - ux * far, sy + uy * far);
+        ctx.lineTo(sx + ux * far, sy - uy * far);
+      }
+    }
+    ctx.stroke();
+  }
+  ctx.restore();
+}

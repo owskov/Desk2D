@@ -1,0 +1,80 @@
+#!/usr/bin/env node
+/**
+ * Semantic Versioning bump helper for Desk2D.
+ * Usage:
+ *   npm run release:bump -- patch
+ *   npm run release:bump -- minor
+ *   npm run release:bump -- major
+ *   npm run release:bump -- 1.0.1
+ */
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const arg = (process.argv[2] || '').trim();
+
+if (!arg) {
+  console.error('Usage: npm run release:bump -- <patch|minor|major|X.Y.Z>');
+  process.exit(1);
+}
+
+const pkgPath = path.join(root, 'package.json');
+const pkg = JSON.parse(fs.readFileSync(pkgPath, 'utf8'));
+const cur = String(pkg.version || '1.0.0');
+const match = cur.match(/^(\d+)\.(\d+)\.(\d+)$/);
+if (!match) {
+  console.error(`Current package.json version "${cur}" is not valid X.Y.Z SemVer.`);
+  process.exit(1);
+}
+let [major, minor, patch] = [Number(match[1]), Number(match[2]), Number(match[3])];
+
+let next = '';
+if (arg === 'patch') next = `${major}.${minor}.${patch + 1}`;
+else if (arg === 'minor') next = `${major}.${minor + 1}.0`;
+else if (arg === 'major') next = `${major + 1}.0.0`;
+else if (/^\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?$/.test(arg)) next = arg;
+else {
+  console.error(`Invalid bump argument "${arg}". Use patch, minor, major, or X.Y.Z.`);
+  process.exit(1);
+}
+
+pkg.version = next;
+fs.writeFileSync(pkgPath, JSON.stringify(pkg, null, 2) + '\n', 'utf8');
+console.log(`Updated package.json: ${cur} -> ${next}`);
+
+const lockPath = path.join(root, 'package-lock.json');
+if (fs.existsSync(lockPath)) {
+  const lock = JSON.parse(fs.readFileSync(lockPath, 'utf8'));
+  lock.version = next;
+  if (lock.packages && lock.packages['']) {
+    lock.packages[''].version = next;
+  }
+  fs.writeFileSync(lockPath, JSON.stringify(lock, null, 2) + '\n', 'utf8');
+  console.log(`Updated package-lock.json: ${cur} -> ${next}`);
+}
+
+const tauriConfPath = path.join(root, 'src-tauri', 'tauri.conf.json');
+if (fs.existsSync(tauriConfPath)) {
+  const tauriConf = JSON.parse(fs.readFileSync(tauriConfPath, 'utf8'));
+  if (typeof tauriConf.version === 'string') {
+    tauriConf.version = next;
+    fs.writeFileSync(tauriConfPath, JSON.stringify(tauriConf, null, 2) + '\n', 'utf8');
+    console.log(`Updated src-tauri/tauri.conf.json: ${cur} -> ${next}`);
+  }
+}
+
+console.log(`
+Next release steps for v${next}:
+  1. Update CHANGELOG.md and RELEASE_NOTES.md with changes for v${next}.
+  2. Run verification gates:
+       npm run typecheck
+       npm test
+       npm run check-licenses
+  3. Build & package clean v1 Windows release ZIP:
+       npm run release:package
+  4. Commit and create annotated Git tag:
+       git add -A
+       git commit -m "chore(release): prepare v${next}"
+       git tag -a v${next} -m "Release v${next}"
+`);

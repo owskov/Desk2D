@@ -1,0 +1,366 @@
+/**
+ * Complete AutoCAD-compatible 2D Command Registry & Aliases
+ */
+export type CommandCategory =
+  | 'draw'
+  | 'modify'
+  | 'annotate'
+  | 'parametric'
+  | 'inquiry'
+  | 'blocks'
+  | 'view'
+  | 'layers'
+  | 'file'
+  | 'express'
+  | 'settings';
+
+export interface CommandMeta {
+  name: string;
+  aliases: string[];
+  label: string;
+  category: CommandCategory;
+  description: string;
+  shortcut?: string;
+}
+
+export const COMMAND_CATALOG: CommandMeta[] = [
+  // DRAW
+  { name: 'LINE', aliases: ['L'], label: 'Line', category: 'draw', description: 'Draw straight line segments (continuous chain)' },
+  { name: 'PLINE', aliases: ['PL', 'POLYLINE'], label: 'Polyline', category: 'draw', description: 'Draw connected 2D polyline with Line/Arc segments & Close' },
+  { name: 'CIRCLE', aliases: ['C'], label: 'Circle', category: 'draw', description: 'Draw circle (Center-Radius, Diameter, 2P, 3P)' },
+  { name: 'ARC', aliases: ['A'], label: 'Arc', category: 'draw', description: 'Draw 3-point or Center-Start-End arc' },
+  { name: 'RECTANG', aliases: ['REC', 'RECT', 'RECTANGLE'], label: 'Rectangle', category: 'draw', description: 'Draw rectangular polyline from two opposite corners or Dimensions' },
+  { name: 'POLYGON', aliases: ['POL'], label: 'Polygon', category: 'draw', description: 'Draw regular N-sided polygon (Inscribed/Circumscribed)' },
+  { name: 'ELLIPSE', aliases: ['EL'], label: 'Ellipse', category: 'draw', description: 'Draw ellipse by center, major axis, and minor radius' },
+  { name: 'SPLINE', aliases: ['SPL'], label: 'Spline', category: 'draw', description: 'Draw smooth fit-point cubic spline curve' },
+  { name: 'XLINE', aliases: ['XL'], label: 'XLine', category: 'draw', description: 'Draw infinite construction line (2pt, Hor, Ver, Ang)' },
+  { name: 'RAY', aliases: ['RAY'], label: 'Ray', category: 'draw', description: 'Draw semi-infinite construction ray' },
+  { name: 'POINT', aliases: ['PO'], label: 'Point', category: 'draw', description: 'Place drafting point marker' },
+  { name: 'DONUT', aliases: ['DO'], label: 'Donut', category: 'draw', description: 'Draw filled ring with inner & outer diameter' },
+  { name: 'HATCH', aliases: ['H', 'BHATCH'], label: 'Hatch', category: 'draw', description: 'Fill any closed boundary (or intersecting lines) with CAD hatch pattern or solid fill' },
+  { name: 'BOUNDARY', aliases: ['BO', 'BPOLY'], label: 'Boundary', category: 'draw', description: 'Trace enclosed region from intersecting lines/arcs into a closed Polyline' },
+  { name: 'MLINE', aliases: ['ML'], label: 'MultiLine', category: 'draw', description: 'Draw parallel double-line architectural walls with mitered corners' },
+  { name: 'WIPEOUT', aliases: ['WI'], label: 'Wipeout', category: 'draw', description: 'Create opaque background masking polygon' },
+  { name: 'TABLE', aliases: ['TB'], label: 'Table', category: 'draw', description: 'Insert parametric CAD schedule / BOM data table' },
+  { name: 'IMAGEATTACH', aliases: ['IM', 'IMAGE'], label: 'Image Underlay', category: 'draw', description: 'Attach raster blueprint image underlay for 2D tracing' },
+  { name: 'REVCLOUD', aliases: ['RC'], label: 'RevCloud', category: 'draw', description: 'Draw puffy revision cloud polygon' },
+
+  // MODIFY
+  { name: 'MOVE', aliases: ['M'], label: 'Move', category: 'modify', description: 'Move selected objects by displacement vector' },
+  { name: 'COPY', aliases: ['CO', 'CP'], label: 'Copy', category: 'modify', description: 'Copy selected objects (supports multiple placements)' },
+  { name: 'ROTATE', aliases: ['RO'], label: 'Rotate', category: 'modify', description: 'Rotate selected objects around base point' },
+  { name: 'SCALE', aliases: ['SC'], label: 'Scale', category: 'modify', description: 'Scale selected objects uniformly around base point' },
+  { name: 'MIRROR', aliases: ['MI'], label: 'Mirror', category: 'modify', description: 'Mirror selected objects across 2-point reflection line' },
+  { name: 'OFFSET', aliases: ['O'], label: 'Offset', category: 'modify', description: 'Create parallel/concentric offset copies at exact distance' },
+  { name: 'TRIM', aliases: ['TR'], label: 'Trim', category: 'modify', description: 'Trim lines, arcs, circles & polylines at intersections' },
+  { name: 'EXTEND', aliases: ['EX'], label: 'Extend', category: 'modify', description: 'Extend lines, arcs & polylines to nearest boundary' },
+  { name: 'FILLET', aliases: ['F'], label: 'Fillet', category: 'modify', description: 'Round corner between two lines with tangent arc (or R=0 sharp corner)' },
+  { name: 'CHAMFER', aliases: ['CHA'], label: 'Chamfer', category: 'modify', description: 'Bevel corner between two lines with distances D1 & D2' },
+  { name: 'STRETCH', aliases: ['S'], label: 'Stretch', category: 'modify', description: 'Stretch vertices inside crossing window by displacement' },
+  { name: 'ARRAY', aliases: ['AR', 'ARRAYRECT', 'ARRAYPOLAR', 'ARRAYPATH'], label: 'Array', category: 'modify', description: 'Create Rectangular, Polar, or Path pattern array of selected objects' },
+  { name: 'LENGTHEN', aliases: ['LEN'], label: 'Lengthen', category: 'modify', description: 'Change length of lines & arcs by Delta, Percent, or Total' },
+  { name: 'OVERKILL', aliases: ['OV'], label: 'Overkill', category: 'modify', description: 'Remove duplicate overlapping geometry and merge collinear lines' },
+  { name: 'GROUP', aliases: ['G'], label: 'Group', category: 'modify', description: 'Group selected objects so they select together' },
+  { name: 'UNGROUP', aliases: ['UG'], label: 'Ungroup', category: 'modify', description: 'Ungroup selected grouped objects' },
+  { name: 'BREAK', aliases: ['BR'], label: 'Break', category: 'modify', description: 'Break line, circle, or arc between two picked points' },
+  { name: 'JOIN', aliases: ['J'], label: 'Join', category: 'modify', description: 'Join connected lines, arcs & open polylines into a single polyline' },
+  { name: 'EXPLODE', aliases: ['X'], label: 'Explode', category: 'modify', description: 'Explode polylines, blocks, dimensions, hatches & donuts' },
+  { name: 'ERASE', aliases: ['E', 'DEL', 'DELETE'], label: 'Erase', category: 'modify', description: 'Delete selected objects', shortcut: 'Del' },
+  { name: 'MATCHPROP', aliases: ['MA'], label: 'Match Prop', category: 'modify', description: 'Copy layer, color, linetype & lineweight from source to targets' },
+  { name: 'ALIGN', aliases: ['AL'], label: 'Align', category: 'modify', description: 'Align selected objects using 2 source/destination point pairs' },
+  { name: 'DIVIDE', aliases: ['DIV'], label: 'Divide', category: 'modify', description: 'Place points dividing an object into N equal segments' },
+  { name: 'MEASURE', aliases: ['ME'], label: 'Measure', category: 'modify', description: 'Place points at fixed intervals along an object' },
+  { name: 'PEDIT', aliases: ['PE'], label: 'PEdit', category: 'modify', description: 'Toggle Close/Open or set width on selected polyline' },
+  { name: 'DRAWORDER', aliases: ['DR', 'FRONT', 'BACK'], label: 'Draw Order', category: 'modify', description: 'Bring selected objects to front or send to back' },
+
+  // ANNOTATE
+  { name: 'TEXT', aliases: ['DT', 'DTEXT'], label: 'Single Text', category: 'annotate', description: 'Create single-line CAD text annotation' },
+  { name: 'MTEXT', aliases: ['MT', 'T'], label: 'Multiline Text', category: 'annotate', description: 'Create multiline text annotation block' },
+  { name: 'DIMLINEAR', aliases: ['DLI'], label: 'Linear Dim', category: 'annotate', description: 'Create horizontal or vertical linear dimension' },
+  { name: 'DIMALIGNED', aliases: ['DAL'], label: 'Aligned Dim', category: 'annotate', description: 'Create aligned distance dimension between any two points' },
+  { name: 'DIMANGULAR', aliases: ['DAN'], label: 'Angular Dim', category: 'annotate', description: 'Create angular dimension from vertex and two ray points' },
+  { name: 'DIMRADIUS', aliases: ['DRA', 'DIMRAD'], label: 'Radius Dim', category: 'annotate', description: 'Create radius dimension on circle or arc' },
+  { name: 'DIMDIAMETER', aliases: ['DDI', 'DIMDIA'], label: 'Diameter Dim', category: 'annotate', description: 'Create diameter dimension on circle or arc' },
+  { name: 'DIMARC', aliases: ['DAR'], label: 'Arc Length Dim', category: 'annotate', description: 'Create arc length dimension on an arc' },
+  { name: 'DIMORDINATE', aliases: ['DOR'], label: 'Ordinate Dim', category: 'annotate', description: 'Create X/Y datum ordinate dimension' },
+  { name: 'DIMCONTINUE', aliases: ['DCO'], label: 'Continue Dim', category: 'annotate', description: 'Chain continuous linear dimension from last dimension' },
+  { name: 'DIMBASELINE', aliases: ['DBA'], label: 'Baseline Dim', category: 'annotate', description: 'Chain stacked baseline dimension from last dimension' },
+  { name: 'CENTERMARK', aliases: ['CM'], label: 'Center Mark', category: 'annotate', description: 'Add crosshair center mark to circle or arc' },
+  { name: 'CENTERLINE', aliases: ['CL'], label: 'Centerline', category: 'annotate', description: 'Add bisector centerline between two lines' },
+  { name: 'LEADER', aliases: ['LE', 'MLEADER'], label: 'Leader', category: 'annotate', description: 'Create arrowed callout leader with text note' },
+  { name: 'FIND', aliases: ['REPLACE'], label: 'Find & Replace', category: 'annotate', description: 'Search and replace text across annotations, tables, and dimensions' },
+
+  // BLOCKS
+  { name: 'BLOCK', aliases: ['B'], label: 'Create Block', category: 'blocks', description: 'Define reusable named block from selected objects' },
+  { name: 'INSERT', aliases: ['I'], label: 'Insert Block', category: 'blocks', description: 'Insert block reference with scale & rotation' },
+  { name: 'BEDIT', aliases: ['BE'], label: 'Block Editor', category: 'blocks', description: 'Edit block definition properties, entities & geometry' },
+  { name: 'BSAVE', aliases: ['BS'], label: 'Save Block', category: 'blocks', description: 'Save current in-canvas Block Editor changes back to block definition' },
+  { name: 'BCLOSE', aliases: ['BC'], label: 'Close Block Editor', category: 'blocks', description: 'Close active Block Editor session without saving' },
+
+  // INQUIRY
+  { name: 'DIST', aliases: ['DI'], label: 'Distance', category: 'inquiry', description: 'Measure distance, dX, dY & angle between two points' },
+  { name: 'AREA', aliases: ['AA'], label: 'Area', category: 'inquiry', description: 'Measure enclosed polygon area & perimeter (pick points or object)' },
+  { name: 'ID', aliases: ['ID'], label: 'ID Point', category: 'inquiry', description: 'Display exact X, Y coordinates of picked point' },
+  { name: 'LIST', aliases: ['LI', 'LS'], label: 'List Info', category: 'inquiry', description: 'Print detailed geometric report of selected objects' },
+
+  // VIEW
+  { name: 'PAN', aliases: ['P'], label: 'Pan', category: 'view', description: 'Pan viewport by dragging' },
+  { name: 'ZOOM', aliases: ['Z'], label: 'Zoom', category: 'view', description: 'Zoom Extents (ZE), Window (ZW), All (ZA), In/Out' },
+  { name: 'ZE', aliases: ['ZOOMEXTENTS'], label: 'Zoom Extents', category: 'view', description: 'Fit entire drawing to viewport' },
+  { name: 'ZW', aliases: ['ZOOMWINDOW'], label: 'Zoom Window', category: 'view', description: 'Zoom to a two-corner rectangular window' },
+  { name: 'ZA', aliases: ['ZOOMALL'], label: 'Zoom All', category: 'view', description: 'Zoom to drawing extents and limits' },
+  { name: 'VIEW', aliases: ['V'], label: 'Named Views', category: 'view', description: 'Save and restore named viewport camera bookmarks' },
+  { name: 'UCS', aliases: ['UCS'], label: '2D UCS', category: 'view', description: 'Set custom 2D User Coordinate System origin & rotation (or World)' },
+  { name: 'ISOLATEOBJECTS', aliases: ['ISOLATE'], label: 'Isolate Objects', category: 'view', description: 'Temporarily hide all objects except selected' },
+  { name: 'HIDEOBJECTS', aliases: ['HIDEOBJ'], label: 'Hide Objects', category: 'view', description: 'Temporarily hide selected objects' },
+  { name: 'UNISOLATEOBJECTS', aliases: ['UNISOLATE'], label: 'Unisolate Objects', category: 'view', description: 'Restore all hidden/isolated objects' },
+  { name: 'REGEN', aliases: ['RE'], label: 'Regen', category: 'view', description: 'Regenerate viewport and display caches' },
+
+  // SELECTION / LAYERS / SETTINGS / FILE
+  { name: 'UNDO', aliases: ['U'], label: 'Undo', category: 'settings', description: 'Undo last operation', shortcut: 'Ctrl+Z' },
+  { name: 'REDO', aliases: ['REDO'], label: 'Redo', category: 'settings', description: 'Redo undone operation', shortcut: 'Ctrl+Y' },
+  { name: 'COPYCLIP', aliases: ['COPYCLIP'], label: 'Copy to Clipboard', category: 'modify', description: 'Copy selected objects to clipboard', shortcut: 'Ctrl+C' },
+  { name: 'CUTCLIP', aliases: ['CUT'], label: 'Cut to Clipboard', category: 'modify', description: 'Cut selected objects to clipboard', shortcut: 'Ctrl+X' },
+  { name: 'PASTECLIP', aliases: ['PASTE'], label: 'Paste from Clipboard', category: 'modify', description: 'Paste clipboard objects into drawing or active Trace', shortcut: 'Ctrl+V' },
+  { name: 'SELECT', aliases: ['SEL'], label: 'Select Objects', category: 'settings', description: 'Select objects interactively or via ALL/Last/Previous/Window/Crossing' },
+  { name: 'SELECTALL', aliases: ['ALL'], label: 'Select All', category: 'settings', description: 'Select all unlocked visible objects', shortcut: 'Ctrl+A' },
+  { name: 'QSELECT', aliases: ['QS'], label: 'Quick Select', category: 'settings', description: 'Select objects by type, layer, or color filter' },
+  { name: 'LAYER', aliases: ['LA'], label: 'Layers', category: 'layers', description: 'Open Layer Properties Manager' },
+  { name: 'LAYISO', aliases: ['LI2'], label: 'Layer Isolate', category: 'layers', description: 'Isolate layer of selected object' },
+  { name: 'LAYOFF', aliases: ['LOF'], label: 'Layer Off', category: 'layers', description: 'Turn off layer of selected object' },
+  { name: 'LAYON', aliases: ['LON'], label: 'All Layers On', category: 'layers', description: 'Turn on and thaw all layers' },
+  { name: 'LAYLCK', aliases: ['LLK'], label: 'Layer Lock', category: 'layers', description: 'Lock layer of selected object' },
+  { name: 'LAYULK', aliases: ['LUK'], label: 'Layer Unlock', category: 'layers', description: 'Unlock layer of selected object' },
+  { name: 'PROPERTIES', aliases: ['PR', 'MO', 'CH'], label: 'Properties', category: 'settings', description: 'Toggle Properties Inspector panel', shortcut: 'Ctrl+1' },
+  { name: 'UNITS', aliases: ['UN'], label: 'Units & Styles', category: 'settings', description: 'Configure default drawing format, units, precision, grid & DimStyle' },
+  { name: 'OPTIONS', aliases: ['OP', 'SETTINGS', 'PREFERENCES'], label: 'Settings / Options', category: 'settings', description: 'Configure default new drawing format (DWG/DXF/F2D), file associations, units, grid & DimStyle' },
+  { name: 'DEFAULTAPPS', aliases: ['FILEASSOC', 'ASSOCIATE'], label: 'Default App & File Types', category: 'settings', description: 'Register Free2dCad as default Windows app for .dwg, .dxf, .f2d, and .dwt files' },
+  { name: 'CAL', aliases: ['QC', 'QUICKCALC'], label: 'Calculator', category: 'settings', description: 'Open built-in CAD engineering & unit calculator' },
+  { name: 'PURGE', aliases: ['PU'], label: 'Purge', category: 'layers', description: 'Remove unused layers and block definitions' },
+  { name: 'NEW', aliases: ['QNEW'], label: 'New Drawing', category: 'file', description: 'Open a new blank DWG, DXF, or F2D drawing tab using Settings default format', shortcut: 'Ctrl+N' },
+  { name: 'PLOT', aliases: ['PRINT', 'PDF'], label: 'Plot / PDF', category: 'file', description: 'Export scale vector PDF or print drawing', shortcut: 'Ctrl+P' },
+  { name: 'DWGOUT', aliases: ['EXPORTDWG'], label: 'Export DWG', category: 'file', description: 'Export drawing to binary .dwg file' },
+  { name: 'DXFOUT', aliases: ['EXPORTDXF'], label: 'Export DXF', category: 'file', description: 'Export drawing to ASCII DXF file' },
+  { name: 'SVGOUT', aliases: ['EXPORTSVG'], label: 'Export SVG', category: 'file', description: 'Export drawing to vector SVG file' },
+  { name: 'SAVE', aliases: ['QSAVE'], label: 'Save Drawing', category: 'file', description: 'Save active drawing in its current format (.dwg, .dxf, or .f2d)', shortcut: 'Ctrl+S' },
+  { name: 'HELP', aliases: ['?'], label: 'Help', category: 'settings', description: 'Show command reference and keyboard shortcuts', shortcut: 'F1' },
+
+  // --- v3.0 COMPLETE 2D AUTOCAD COMMANDS ---
+  // DRAW v3
+  { name: 'GRADIENT', aliases: ['GD'], label: 'Gradient Fill', category: 'draw', description: 'Fill closed boundary with 2-color linear/radial gradient' },
+  { name: 'REGION', aliases: ['REG'], label: 'Region', category: 'draw', description: 'Convert closed polyline/circle into 2D boolean Region' },
+  { name: 'UNION', aliases: ['UNI'], label: 'Boolean Union', category: 'modify', description: 'Unite two or more 2D Regions or closed shapes' },
+  { name: 'SUBTRACT', aliases: ['SU'], label: 'Boolean Subtract', category: 'modify', description: 'Subtract second Region/shape from first Region' },
+  { name: 'INTERSECT', aliases: ['IN'], label: 'Boolean Intersect', category: 'modify', description: 'Intersect two 2D Regions or closed shapes' },
+  { name: 'HELIX', aliases: ['SPIRAL'], label: '2D Helix/Spiral', category: 'draw', description: 'Draw 2D Archimedean spiral polyline' },
+  { name: 'SKETCH', aliases: ['FREEHAND'], label: 'Freehand Sketch', category: 'draw', description: 'Draw freehand multi-segment sketch polyline' },
+  { name: 'ELLIPSEARC', aliases: ['ELA'], label: 'Elliptical Arc', category: 'draw', description: 'Draw partial elliptical arc' },
+  { name: 'SPLINECV', aliases: ['SPLCV'], label: 'NURBS CV Spline', category: 'draw', description: 'Draw NURBS Control Vertex (CV) B-spline curve' },
+
+  // MODIFY v3
+  { name: 'BLEND', aliases: ['BLD'], label: 'Blend Curves', category: 'modify', description: 'Create tangent-continuous blend spline between two open curves' },
+  { name: 'BREAKATPOINT', aliases: ['BRP'], label: 'Break at Point', category: 'modify', description: 'Split line, arc, or circle into two at a single point' },
+  { name: 'SPLINEDIT', aliases: ['SPE'], label: 'Spline Edit', category: 'modify', description: 'Toggle spline Fit/CV mode, Close/Open, or add/reverse points' },
+  { name: 'OOPS', aliases: ['OOPS'], label: 'Oops (Restore)', category: 'modify', description: 'Restore last erased objects without undoing later edits' },
+  { name: 'REVERSE', aliases: ['REV'], label: 'Reverse Direction', category: 'modify', description: 'Reverse vertex direction on selected lines, polylines & splines' },
+
+  // ANNOTATE v3
+  { name: 'STYLE', aliases: ['ST'], label: 'Text Styles', category: 'annotate', description: 'Manage named CAD Text Styles (font, width factor, oblique)' },
+  { name: 'DIMSTYLE', aliases: ['D', 'DDIM'], label: 'Dimension Styles', category: 'annotate', description: 'Manage named Dimension Styles, tolerances & alt units' },
+  { name: 'SPELL', aliases: ['SP'], label: 'Spell Check', category: 'annotate', description: 'Check spelling across drawing texts, mtexts, leaders & tables' },
+  { name: 'DIMJOGGED', aliases: ['DJO'], label: 'Jogged Radius Dim', category: 'annotate', description: 'Create jogged radius dimension on circle or arc' },
+  { name: 'DIMSPACE', aliases: ['DSP'], label: 'Dim Space', category: 'annotate', description: 'Evenly space selected parallel linear dimensions' },
+  { name: 'DIMBREAK', aliases: ['DBR'], label: 'Dim Break', category: 'annotate', description: 'Add visual break gap on selected dimension' },
+  { name: 'DIMINSPECT', aliases: ['DIN'], label: 'Dim Inspect', category: 'annotate', description: 'Add inspection tolerance capsule to selected dimension' },
+  { name: 'QDIM', aliases: ['QD'], label: 'Quick Dimension', category: 'annotate', description: 'Automatically generate chained dimensions for selected geometry' },
+  { name: 'TOLERANCE', aliases: ['TOL'], label: 'GD&T Tolerance', category: 'annotate', description: 'Insert ISO/ASME GD&T Feature Control Frame' },
+  { name: 'MLEADERALIGN', aliases: ['MLA'], label: 'Align Leaders', category: 'annotate', description: 'Align text endpoints of selected leaders vertically' },
+  { name: 'FIELD', aliases: ['FLD'], label: 'Dynamic Field', category: 'annotate', description: 'Insert dynamic auto-updating CAD text field (Date, Filename, Area...)' },
+  { name: 'CANNOSCALE', aliases: ['ANNO'], label: 'Annotative Scale', category: 'annotate', description: 'Set active annotative scale denominator (1:1, 1:10, 1:50, 1:100)' },
+
+  // PARAMETRIC CONSTRAINTS
+  { name: 'GEOMCONSTRAINT', aliases: ['GCON', 'GC'], label: 'Geom Constraint', category: 'parametric', description: 'Apply 2D geometric constraints (Horizontal, Vertical, Parallel, Perpendicular, Tangent, Concentric, Equal, Fix...)' },
+  { name: 'DIMCONSTRAINT', aliases: ['DCON', 'DC'], label: 'Dim Constraint', category: 'parametric', description: 'Apply parametric dimensional constraint driven by formula' },
+  { name: 'PARAMETERS', aliases: ['PAR'], label: 'Parameters Manager', category: 'parametric', description: 'Manage parametric variables, equations & live constraint solver' },
+  { name: 'AUTOCONSTRAINT', aliases: ['ACON'], label: 'Auto Constrain', category: 'parametric', description: 'Automatically detect & apply geometric constraints on selection' },
+  { name: 'DELCONSTRAINT', aliases: ['DELCON'], label: 'Delete Constraints', category: 'parametric', description: 'Remove parametric constraints from selected objects (or all)' },
+
+  // PRECISION & SELECTION
+  { name: 'ISOPLANE', aliases: ['ISO'], label: 'Isometric Snap', category: 'settings', description: 'Toggle Isometric grid & cycle Isoplane (Left / Top / Right)' },
+  { name: 'SELECTSIMILAR', aliases: ['SSIM'], label: 'Select Similar', category: 'settings', description: 'Select all objects matching type and layer of current selection' },
+  { name: 'LASSO', aliases: ['LASO'], label: 'Lasso Select', category: 'settings', description: 'Freehand polygon lasso selection mode' },
+  { name: 'FENCE', aliases: ['FS'], label: 'Fence Select', category: 'settings', description: 'Select all objects crossed by a picked fence polyline' },
+
+  // LAYERS v3
+  { name: 'LAYUNISO', aliases: ['LUN'], label: 'Layer Unisolate', category: 'layers', description: 'Restore layers turned off by LAYISO' },
+  { name: 'LAYFRZ', aliases: ['LFRZ'], label: 'Layer Freeze', category: 'layers', description: 'Freeze layer of selected object' },
+  { name: 'LAYTHW', aliases: ['LTHW'], label: 'Layer Thaw All', category: 'layers', description: 'Thaw all frozen layers' },
+  { name: 'LAYMCUR', aliases: ['LMC'], label: 'Make Layer Current', category: 'layers', description: 'Set current layer from selected object' },
+  { name: 'LAYMRG', aliases: ['LMRG'], label: 'Layer Merge', category: 'layers', description: 'Merge selected layer into current layer' },
+  { name: 'LAYDEL', aliases: ['LDEL'], label: 'Layer Delete Force', category: 'layers', description: 'Delete layer and all entities on it' },
+  { name: 'LAYERSTATE', aliases: ['LAS'], label: 'Layer States', category: 'layers', description: 'Save and restore named Layer State snapshots' },
+  { name: 'CETRANSPARENCY', aliases: ['TRANSP'], label: 'Transparency', category: 'layers', description: 'Set default object transparency (0-90%)' },
+
+  // BLOCKS, ATTRIBUTES & XREFS v3
+  { name: 'WBLOCK', aliases: ['W'], label: 'Write Block', category: 'blocks', description: 'Export selected objects or block to standalone .dwg/.dxf file' },
+  { name: 'ATTDEF', aliases: ['ATT'], label: 'Block Attributes', category: 'blocks', description: 'Define and edit block attributes (ATTDEF / BATTMAN / ATTEDIT)' },
+  { name: 'ATTEDIT', aliases: ['ATE', 'EATTEDIT', 'BATTMAN'], label: 'Edit Attributes', category: 'blocks', description: 'Edit block attribute values on inserted blocks' },
+  { name: 'ATTSYNC', aliases: ['ASYN'], label: 'Sync Attributes', category: 'blocks', description: 'Synchronize block attribute definitions across all inserts' },
+  { name: 'COUNT', aliases: ['CNT'], label: 'Count Objects', category: 'inquiry', description: 'Automated block & object count with warning detection & table export' },
+  { name: 'XREF', aliases: ['XR'], label: 'Xref Manager', category: 'blocks', description: 'Manage external DWG/DXF references (Attach, Reload, Clip, Bind)' },
+  { name: 'XATTACH', aliases: ['XA'], label: 'Attach Xref', category: 'blocks', description: 'Attach external .dwg or .dxf drawing as XREF underlay' },
+  { name: 'XCLIP', aliases: ['XC'], label: 'Clip Xref / Image', category: 'blocks', description: 'Clip selected Xref or Image to a rectangular boundary' },
+  { name: 'XBIND', aliases: ['XB'], label: 'Bind Xref', category: 'blocks', description: 'Bind selected Xref permanently into host drawing as a Block' },
+  { name: 'IMAGECLIP', aliases: ['ICL'], label: 'Clip Image', category: 'blocks', description: 'Clip selected raster image to a rectangular boundary' },
+  { name: 'PDFIMPORT', aliases: ['PDFIN', 'PDFATTACH'], label: 'Import Vector PDF', category: 'file', description: 'Import vector PDF geometry & text into editable 2D CAD entities' },
+  { name: 'TOOLPALETTES', aliases: ['TP', 'ADC', 'DESIGNCENTER'], label: 'Tool Palettes', category: 'blocks', description: 'Browse & insert 19 standard Arch/Mech/Elec & Dynamic 2D CAD blocks' },
+
+  // LAYOUTS, VIEWPORTS & PUBLISHING v3
+  { name: 'LAYOUT', aliases: ['LO'], label: 'Layout Manager', category: 'file', description: 'Add, rename, duplicate, or delete Paper Space Layouts & MVIEW viewports' },
+  { name: 'MVIEW', aliases: ['MV'], label: 'Paper Viewports', category: 'file', description: 'Configure multiple scaled Model Space viewports on Paper Space sheets' },
+  { name: 'MSPACE', aliases: ['MS'], label: 'Model Space', category: 'view', description: 'Switch to Model Space' },
+  { name: 'PSPACE', aliases: ['PS'], label: 'Paper Space', category: 'view', description: 'Switch to Paper Space Layout' },
+  { name: 'PAGESETUP', aliases: ['PSET'], label: 'Page Setup', category: 'file', description: 'Configure layout sheet size, orientation, scale & plot style' },
+  { name: 'PUBLISH', aliases: ['PUB', 'SSM'], label: 'Publish Multi-PDF', category: 'file', description: 'Batch plot all or selected layouts into one multi-sheet Vector PDF' },
+  { name: 'PLOTSTYLE', aliases: ['CTB'], label: 'CTB Plot Styles', category: 'file', description: 'Edit color-dependent (.ctb) pen color & lineweight plot styles' },
+
+  // VIEW, INQUIRY & ANALYSIS v3
+  { name: 'VPORTS', aliases: ['VP'], label: 'Tiled Viewports', category: 'view', description: 'Cycle Model Space split-screen viewports (Single / 2V / 2H / 4)' },
+  { name: 'MEASUREGEOM', aliases: ['MEA', 'QMEASURE'], label: 'Quick Measure', category: 'inquiry', description: 'Toggle dynamic hover distance & angle measurement overlay' },
+  { name: 'DWGCOMPARE', aliases: ['COMPARE'], label: 'DWG Compare', category: 'inquiry', description: 'Visually compare current drawing with another DWG/DXF/F2D revision' },
+  { name: 'DATAEXTRACTION', aliases: ['DX', 'ATTEXT'], label: 'Data Extraction', category: 'inquiry', description: 'Extract entity, block & attribute properties to CSV or BOM Table' },
+  { name: 'AUDIT', aliases: ['RECOVER'], label: 'Audit & Recover', category: 'inquiry', description: 'Validate drawing database integrity and auto-repair corrupted geometry' },
+  { name: 'ETRANSMIT', aliases: ['ET'], label: 'eTransmit ZIP', category: 'file', description: 'Package DWG, DXF, F2D, images & manifest into one ZIP archive' },
+  { name: 'TRACE', aliases: ['TRC'], label: 'Trace Overlay', category: 'view', description: 'Manage non-destructive review trace overlays' },
+  { name: 'TEMPLATE', aliases: ['DWT'], label: 'Save .dwt Template', category: 'file', description: 'Save current layers, styles & blocks as reusable .dwt template' },
+
+  // AUTOMATION, AI & POWER TOOLS v3
+  { name: 'SCRIPT', aliases: ['SCR'], label: 'Run .scr Script', category: 'express', description: 'Run CAD batch command script (.scr)' },
+  { name: 'APPLOAD', aliases: ['LISP', 'VLIDE'], label: 'CAD LISP Console', category: 'express', description: 'Load and execute open-source CAD LISP (.lsp) scripts & macros' },
+  ...((typeof __FREE2DCAD_ENABLE_AI__ !== 'undefined' ? __FREE2DCAD_ENABLE_AI__ : true)
+    ? [{ name: 'AICHAT', aliases: ['AI', 'VOICE', 'ASSISTANT'], label: 'AI & Voice Assistant', category: 'express' as const, description: 'Open built-in AI & Voice CAD Assistant panel (local Ollama / OpenAI-compatible / MCP Live Bridge)' }]
+    : []),
+  { name: 'ALIASEDIT', aliases: ['CUI'], label: 'Custom Aliases', category: 'settings', description: 'Customize command aliases and shortcuts' },
+  { name: 'TXTEXP', aliases: ['TEXTEXPLODE'], label: 'Explode Text', category: 'express', description: 'Convert selected TEXT/MTEXT into pure vector polyline strokes' },
+  { name: 'BURST', aliases: ['BURST'], label: 'Burst Block', category: 'express', description: 'Explode block while keeping attribute values as standalone text' },
+  { name: 'TCASE', aliases: ['TC'], label: 'Text Case', category: 'express', description: 'Change case (UPPER/lower/Title) of selected text objects' },
+  { name: 'ARCTEXT', aliases: ['ATXT'], label: 'Arc-Aligned Text', category: 'express', description: 'Place text curved along a selected Arc' },
+  { name: 'SUPERHATCH', aliases: ['SHATCH'], label: 'SuperHatch Block', category: 'express', description: 'Tile a named block inside a selected closed boundary' },
+  { name: 'FLATTEN', aliases: ['FLT'], label: 'Flatten 2D', category: 'express', description: 'Normalize all geometry coordinates to clean 2D plane' },
+  { name: 'NCOPY', aliases: ['NC'], label: 'Copy Nested', category: 'express', description: 'Copy nested geometry out of a selected Block or Xref' },
+  { name: 'GOTOURL', aliases: ['HYPERLINK'], label: 'Attach URL', category: 'express', description: 'Attach or open hyperlink URL on selected object' },
+
+  // DRAFTING TOGGLE COMMANDS (transparently callable mid-command with leading ')
+  { name: 'ORTHO', aliases: ['ORTHOMODE'], label: 'Toggle Ortho', category: 'settings', description: 'Toggle Ortho 90° constraint (F8)', shortcut: 'F8' },
+  { name: 'GRID', aliases: ['GRIDMODE'], label: 'Toggle Grid', category: 'settings', description: 'Toggle background grid display (F7)', shortcut: 'F7' },
+  { name: 'POLAR', aliases: ['POLARTRACKING'], label: 'Toggle Polar', category: 'settings', description: 'Toggle Polar angle tracking (F10)', shortcut: 'F10' },
+  { name: 'OSNAP', aliases: ['OS'], label: 'Toggle OSNAP', category: 'settings', description: 'Toggle Object Snap (F3)', shortcut: 'F3' },
+  { name: 'OTRACK', aliases: ['AUTOSNAP'], label: 'Toggle OTrack', category: 'settings', description: 'Toggle Object Snap Tracking (F11)', shortcut: 'F11' },
+  { name: 'DYNMODE', aliases: ['DYN'], label: 'Toggle Dynamic Input', category: 'settings', description: 'Toggle Dynamic Input HUD (F12)', shortcut: 'F12' },
+  { name: 'LWT', aliases: ['LWEIGHT', 'LWDISPLAY'], label: 'Toggle Lineweight', category: 'settings', description: 'Toggle true lineweight display' },
+];
+
+const ALIAS_MAP = new Map<string, string>();
+for (const cmd of COMMAND_CATALOG) {
+  ALIAS_MAP.set(cmd.name.toUpperCase(), cmd.name);
+  for (const a of cmd.aliases) {
+    ALIAS_MAP.set(a.toUpperCase(), cmd.name);
+  }
+}
+
+export function resolveCommandName(input: string, customAliases?: Record<string, string>): string | null {
+  const raw = input.trim().toUpperCase();
+  if (!raw) return null;
+  // Strip AutoCAD transparent (`'`), international (`_`), built-in (`.`), and command-line (`-`) prefixes (e.g. `'_.ZOOM`, `-LAYER`)
+  const key = raw.replace(/^'+/, '').replace(/^[_.-]+/, '');
+  if (!key) return null;
+  if (customAliases) {
+    const mapped = customAliases[raw] ?? customAliases[key];
+    if (mapped) return resolveCommandName(mapped);
+  }
+  if (ALIAS_MAP.has(key)) return ALIAS_MAP.get(key)!;
+  if (key === 'ZE' || key === 'ZA' || key === 'ZW') return key;
+  if (key === 'LTSCALE' || key === 'LTS' || key === 'SETVAR') return 'UNITS';
+  const parts = key.split(/\s+/);
+  if (parts.length >= 2 && parts.length <= 3) {
+    const first =
+      ALIAS_MAP.get(parts[0]) ??
+      (customAliases?.[parts[0]] ? resolveCommandName(customAliases[parts[0]]) : null);
+    // Accept interactive inline `UNDO <option> [suboption]` (e.g. `UNDO 2`, `UNDO BE`, `UNDO M`, `UNDO B`, `UNDO C NONE`, `UNDO XYZ`)
+    if (parts[0] === 'UNDO' && first === 'UNDO') {
+      return 'UNDO';
+    }
+    if (parts.length === 2) {
+      if (first === 'ZOOM') {
+        if (parts[1] === 'E' || parts[1] === 'EXTENTS') return 'ZE';
+        if (parts[1] === 'A' || parts[1] === 'ALL') return 'ZA';
+        if (parts[1] === 'W' || parts[1] === 'WINDOW') return 'ZW';
+        if (/^\d*\.?\d+(?:XP|X)?$/i.test(parts[1])) return 'ZOOM';
+      }
+      if (
+        first &&
+        (first === 'ORTHO' ||
+          first === 'GRID' ||
+          first === 'POLAR' ||
+          first === 'OSNAP' ||
+          first === 'OTRACK' ||
+          first === 'DYNMODE' ||
+          first === 'LWT') &&
+        /^(ON|OFF|1|0|T|F|TOGGLE)$/i.test(parts[1])
+      ) {
+        return first;
+      }
+    }
+  }
+  return null;
+}
+
+export function searchCommands(
+  query: string,
+  limit = 8,
+  customAliases?: Record<string, string>,
+): CommandMeta[] {
+  const q = query.trim().toUpperCase();
+  if (!q) return [];
+  const exact: CommandMeta[] = [];
+  const starts: CommandMeta[] = [];
+  const contains: CommandMeta[] = [];
+  const addedNames = new Set<string>();
+
+  // Custom aliases take top priority in suggestions
+  if (customAliases) {
+    for (const [alias, target] of Object.entries(customAliases)) {
+      const aUp = alias.toUpperCase();
+      const targetMeta = COMMAND_CATALOG.find((c) => c.name === target.toUpperCase());
+      if (!targetMeta) continue;
+      if (aUp === q) {
+        const entry: CommandMeta = { ...targetMeta, aliases: [aUp, ...targetMeta.aliases.filter((x) => x !== aUp)] };
+        exact.push(entry);
+        addedNames.add(targetMeta.name);
+      } else if (aUp.startsWith(q) && !addedNames.has(targetMeta.name)) {
+        const entry: CommandMeta = { ...targetMeta, aliases: [aUp, ...targetMeta.aliases.filter((x) => x !== aUp)] };
+        starts.push(entry);
+        addedNames.add(targetMeta.name);
+      }
+    }
+  }
+
+  for (const cmd of COMMAND_CATALOG) {
+    if (addedNames.has(cmd.name)) continue;
+    if (cmd.name === q || cmd.aliases.includes(q)) {
+      exact.push(cmd);
+    } else if (
+      cmd.name.startsWith(q) ||
+      cmd.aliases.some((a) => a.startsWith(q))
+    ) {
+      starts.push(cmd);
+    } else if (
+      cmd.name.includes(q) ||
+      cmd.label.toUpperCase().includes(q) ||
+      cmd.description.toUpperCase().includes(q)
+    ) {
+      contains.push(cmd);
+    }
+  }
+  return [...exact, ...starts, ...contains].slice(0, limit);
+}

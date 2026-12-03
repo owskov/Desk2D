@@ -1,0 +1,397 @@
+import { add, dist, dot, EPS, midpoint, scale, sub } from '@geom/index';
+import type { Point2D } from '@geom/index';
+import { computeDimensionGeometry, getEntityGrips, makeBaseProps } from './entityOps';
+import { createDefaultTextStyles } from './types';
+import type { CadDocument, CadEntity, DimensionEntity, DimStyle, GdtSymbol, TextStyle, ToleranceEntity } from './types';
+
+export function createJoggedRadiusDim(
+  doc: CadDocument,
+  center: Point2D,
+  rimPoint: Point2D,
+  jogCenter: Point2D,
+  textPos: Point2D,
+): DimensionEntity {
+  return {
+    ...makeBaseProps(doc),
+    type: 'dimension',
+    dimType: 'jogged',
+    p1: { ...center },
+    p2: { ...rimPoint },
+    jogPoint: { ...jogCenter },
+    textPos: { ...textPos },
+    styleName: doc.dimStyle.name,
+  };
+}
+
+function dimensionNormal(dimension: DimensionEntity, doc: CadDocument): Point2D | undefined {
+  if (dimension.dimType !== 'linear' && dimension.dimType !== 'aligned') return undefined;
+  const { dimLineStart, dimLineEnd } = computeDimensionGeometry(dimension, doc);
+  const direction = sub(dimLineEnd, dimLineStart);
+  const length = Math.hypot(direction.x, direction.y);
+  if (length <= EPS) return undefined;
+  return { x: -direction.y / length, y: direction.x / length };
+}
+
+function moveDimensionAlong(dimension: DimensionEntity, delta: Point2D): DimensionEntity {
+  // Moving an auto-oriented linear dimension can change the axis inferred from textPos.
+  const linearDir = dimension.dimType === 'linear' && (!dimension.linearDir || dimension.linearDir === 'auto')
+    ? Math.abs(delta.y) > Math.abs(delta.x) ? 'horizontal' : 'vertical'
+    : dimension.linearDir;
+  return {
+    ...dimension,
+    textPos: add(dimension.textPos, delta),
+    ...(linearDir && { linearDir }),
+    ...(dimension.breaks && { breaks: dimension.breaks.map((point) => add(point, delta)) }),
+  };
+}
+
+function moveAngularDimension(dimension: DimensionEntity, radius: number, doc: CadDocument): DimensionEntity {
+  const arc = computeDimensionGeometry(dimension, doc).arc;
+  if (!arc || radius <= EPS || Math.abs(radius - arc.radius) <= EPS) return dimension;
+  const radialPoint = (point: Point2D, distance: number) => {
+    const direction = sub(point, dimension.p1);
+    const length = Math.hypot(direction.x, direction.y);
+    return length > EPS ? add(dimension.p1, scale(direction, distance / length)) : point;
+  };
+  const directionPoint = dist(dimension.textPos, dimension.p1) > EPS ? dimension.textPos : dimension.p2;
+  return {
+    ...dimension,
+    textPos: radialPoint(directionPoint, radius),
+    ...(dimension.breaks && {
+      breaks: dimension.breaks.map((point) => radialPoint(point, Math.max(0, dist(point, dimension.p1) + radius - arc.radius))),
+    }),
+  };
+}
+
+export function spaceDimensionsEvenly(doc: CadDocument, dimIds: readonly string[], spacing: number): CadDocument {
+  if (!Number.isFinite(spacing) || spacing < 0) return doc;
+  const dimensionsById = new Map(doc.entities.filter((entity) => entity.type === 'dimension').map((dimension) => [dimension.id, dimension]));
+  const dimensions = [...new Set(dimIds)].flatMap((id) => {
+    const dimension = dimensionsById.get(id);
+    return dimension ? [dimension] : [];
+  });
+  const base = dimensions[0];
+  if (!base || dimensions.length < 2) return doc;
+  const normal = dimensionNormal(base, doc);
+  const baseArc = base.dimType === 'angular' ? computeDimensionGeometry(base, doc).arc : undefined;
+  if (!normal && !baseArc) return doc;
+
+  const position = (dimension: DimensionEntity): number | undefined => {
+    if (normal) {
+      const candidateNormal = dimensionNormal(dimension, doc);
+      if (candidateNormal && Math.abs(normal.x * candidateNormal.y - normal.y * candidateNormal.x) <= 1e-6) {
+        return dot(dimension.textPos, normal);
+      }
+    } else if (dimension.dimType === 'angular' && dist(base.p1, dimension.p1) <= 1e-6) {
+      return computeDimensionGeometry(dimension, doc).arc?.radius;
+    }
+    return undefined;
+  };
+  const ordered = dimensions.flatMap((dimension) => {
+    const offset = position(dimension);
+    return offset === undefined ? [] : [{ dimension, offset }];
+  }).sort((a, b) => a.offset - b.offset);
+  const baseIndex = ordered.findIndex(({ dimension }) => dimension === base);
+  const baseOffset = ordered[baseIndex].offset;
+  const changed = new Map<string, DimensionEntity>();
+  ordered.forEach(({ dimension, offset }, index) => {
+    const target = baseOffset + (index - baseIndex) * spacing;
+    const delta = target - offset;
+    if (dimension === base || Math.abs(delta) <= EPS) return;
+    const updated = normal ? moveDimensionAlong(dimension, scale(normal, delta)) : moveAngularDimension(dimension, target, doc);
+    if (updated !== dimension) changed.set(dimension.id, updated);
+  });
+  return changed.size ? { ...doc, entities: doc.entities.map((entity) => changed.get(entity.id) ?? entity) } : doc;
+}
+
+function updateDimension(
+  doc: CadDocument,
+  dimId: string,
+  update: (dimension: DimensionEntity) => DimensionEntity,
+): CadDocument {
+  const index = doc.entities.findIndex((entity) => entity.id === dimId && entity.type === 'dimension');
+  const dimension = doc.entities[index];
+  if (dimension?.type !== 'dimension') return doc;
+  const updated = update(dimension);
+  if (updated === dimension) return doc;
+  const entities = doc.entities.slice();
+  entities[index] = updated;
+  return { ...doc, entities };
+}
+
+export function addDimensionBreak(doc: CadDocument, dimId: string, breakPoint: Point2D): CadDocument {
+  return updateDimension(doc, dimId, (dimension) => {
+    const breaks = dimension.breaks ?? [];
+    if (breaks.some((point) => dist(point, breakPoint) <= EPS)) return dimension;
+    return { ...dimension, breaks: [...breaks, { ...breakPoint }] };
+  });
+}
+
+export function createQuickDimensions(
+  doc: CadDocument,
+  entityIds: readonly string[],
+  offsetDist: number,
+  orientation: 'horizontal' | 'vertical',
+): DimensionEntity[] {
+  if (!Number.isFinite(offsetDist)) return [];
+  const selected = new Set(entityIds);
+  const measurementAxis = orientation === 'horizontal' ? 'x' : 'y';
+  const offsetAxis = measurementAxis === 'x' ? 'y' : 'x';
+  const side = offsetDist < 0 ? -1 : 1;
+  const points = doc.entities.filter((entity) => selected.has(entity.id))
+    .flatMap((entity) => getEntityGrips(entity).filter((grip) => grip.kind === 'vertex' || grip.kind === 'center').map((grip) => grip.point))
+    .sort((a, b) => a[measurementAxis] - b[measurementAxis] || side * (b[offsetAxis] - a[offsetAxis]));
+  if (points.length < 2) return [];
+  const unique = [points[0]];
+  let edge = points[0][offsetAxis];
+  for (const point of points.slice(1)) {
+    if (side * point[offsetAxis] > side * edge) edge = point[offsetAxis];
+    if (Math.abs(point[measurementAxis] - unique[unique.length - 1][measurementAxis]) > EPS) unique.push(point);
+  }
+
+  return unique.slice(1).map((p2, index) => {
+    const p1 = unique[index];
+    return {
+      ...makeBaseProps(doc),
+      type: 'dimension',
+      dimType: 'linear',
+      linearDir: orientation,
+      p1: { x: p1.x, y: p1.y },
+      p2: { x: p2.x, y: p2.y },
+      textPos: { ...midpoint(p1, p2), [offsetAxis]: edge + offsetDist },
+      styleName: doc.dimStyle.name,
+    };
+  });
+}
+
+export function setDimensionInspection(doc: CadDocument, dimId: string, inspection: DimensionEntity['inspection']): CadDocument {
+  return updateDimension(doc, dimId, (dimension) => ({ ...dimension, inspection: inspection && { ...inspection } }));
+}
+
+export const GDT_SYMBOL_CHAR: Record<GdtSymbol, string> = {
+  position: '⌖',
+  perpendicularity: '⊥',
+  parallelism: '∥',
+  concentricity: '◎',
+  flatness: '⏥',
+  straightness: '⏤',
+  circularity: '○',
+  cylindricity: '⌭',
+  profileLine: '⌒',
+  profileSurface: '⌓',
+  angularity: '∠',
+  runout: '↗',
+  totalRunout: '⌰',
+  symmetry: '⌯',
+};
+
+export function createToleranceEntity(
+  doc: CadDocument,
+  opts: Omit<ToleranceEntity, 'id' | 'type' | 'layer' | 'color' | 'linetype' | 'lineweight' | 'ltscale'>,
+): ToleranceEntity {
+  return { ...makeBaseProps(doc), ...opts, type: 'tolerance', position: { ...opts.position } };
+}
+
+function upsertStyle<T extends { name: string }>(styles: T[], style: T): { styles: T[]; saved: T } {
+  const existing = styles.find((item) => item.name.toLowerCase() === style.name.toLowerCase());
+  const saved = { ...style, name: existing?.name ?? style.name };
+  return { styles: existing ? styles.map((item) => item === existing ? saved : item) : [...styles, saved], saved };
+}
+
+export function applyTextStyleToDoc(doc: CadDocument, style: TextStyle, setCurrent = false): CadDocument {
+  const { styles, saved } = upsertStyle(doc.textStyles ?? createDefaultTextStyles(), style);
+  return { ...doc, textStyles: styles, currentTextStyle: setCurrent ? saved.name : doc.currentTextStyle };
+}
+
+export function upsertDimStyle(doc: CadDocument, style: DimStyle, setCurrent = false): CadDocument {
+  const { styles, saved } = upsertStyle(doc.dimStyles ?? [doc.dimStyle], style);
+  const isCurrent = doc.dimStyle.name.toLowerCase() === saved.name.toLowerCase();
+  return { ...doc, dimStyles: styles, dimStyle: setCurrent || isCurrent ? saved : doc.dimStyle };
+}
+
+export function getAnnotativeScaleFactor(doc: CadDocument, entity: CadEntity): number {
+  let annotative = entity.annotative;
+  if (annotative === undefined && entity.type === 'dimension') {
+    const name = entity.styleName?.toLowerCase();
+    const style = name ? doc.dimStyles?.find((item) => item.name.toLowerCase() === name) : undefined;
+    annotative = (style ?? doc.dimStyle).annotative;
+  }
+  const factor = doc.settings.annotativeScale ?? 1;
+  return annotative && Number.isFinite(factor) && factor > 0 ? factor : 1;
+}
+
+export function alignMultileaders(doc: CadDocument, leaderIds: readonly string[], alignX: number): CadDocument {
+  if (!Number.isFinite(alignX)) return doc;
+  const ids = new Set(leaderIds);
+  let changed = false;
+  const entities = doc.entities.map((entity) => {
+    if (entity.type !== 'leader' || !ids.has(entity.id) || entity.points.length < 2) return entity;
+    const dx = alignX - entity.points[entity.points.length - 1].x;
+    if (dx === 0) return entity;
+    changed = true;
+    const moveLanding = (points: Point2D[]) => points.map((point, index) => (
+      index > 0 && index >= points.length - 2 ? { x: point.x + dx, y: point.y } : point
+    ));
+    return {
+      ...entity,
+      points: moveLanding(entity.points),
+      ...(entity.extraLeaders && { extraLeaders: entity.extraLeaders.map(moveLanding) }),
+    };
+  });
+  return changed ? { ...doc, entities } : doc;
+}
+
+export interface SpellIssue {
+  entityId: string;
+  word: string;
+  context: string;
+  suggestions: string[];
+}
+
+const ENGLISH_WORDS = `
+  a about above across add added after again against all allow allowed along already also always am amount an and another any are area
+  around as at away back be because been before being below beside between beyond both bottom bring build building built but by
+  can cannot carry case change check checked close closed common complete connect connected contact contains continue correct count cover
+  current cut date day define detail did different do does done down draw drawing drawn due during each edge either end enough entire equal
+  every example except existing external face far fast field file fill final finish first fixed flat floor follow following for form found
+  four from front full further get give given good great ground group half has have having here high hold home horizontal how i if in include
+  included inside install installed into is it its join joined keep kind know label large last later layout lead leader left length less level
+  light like line list little local long look lower make mark match material may measure meets middle might more most move must name near
+  need new next no none normal not note now number of off often on once one only open opening or order other our out outer outside over own
+  part pass past path per plan place point position possible prefer press previous print project provide provided put read ready receive
+  record refer reference relative remain remove removed repeat replace report required return review right rise round rule run same save
+  say scale second see select selected send set several shall sheet short should show shown side since small so some standard start step
+  still stop such sure system take test than that the their them then there these they thing this those three through time title to together
+  too top total touch track true turn two under unit until up upon use used using value verify very view visible want was way we well were
+  what when where which while white whole will with within without work working would write written year yes yet you your
+  approved approval available avoid careful clean clear carefully construction drawings engineering manufacturer manufactures manufacturing
+  specified specify specifications approved coordinate coordinates document electrical engineer general maintain maintenance mechanical
+  minimum maximum nominal observe option original owner permission procedure schedule section service technical typical unless warning
+  design studio meeting room archive lab laboratory double glazed single office kitchen bath bathroom bedroom living dining entry lobby
+  hall hallway corridor closet storage utility garage porch veranda author units summary notes qty quantity item north south east west
+  aluminum aluminium glass swing sliding flange circle free2dcad autocad drawing drawings
+  all's don't doesn't isn't it's aren't can't couldn't shouldn't wasn't weren't won't wouldn't that's there's we'll you'll you're
+`;
+
+const CAD_WORDS = `
+  aci access acrylic adapter adjustable adjacent air align aligned alignment alloy anchor anchorage angle angular angularity annotation annotative
+  anodized aperture arc arch architectural architecture array assembly asphalt axis axes axonometric backing balcony band base baseline basement
+  batten bearing beam bevel bill bit blade blemish block bolt bored bore boundary brace bracket brass brazed brake brick bronze bulkhead butt
+  cabinet cable cad cam canopy cantilever cap casing cast casting catwalk ceiling cell cement center centerline centre centreline chamfer channel chase
+  circuit circular circularity clamp clearance clip clockwise cnc coarse coat coating collar column composite concrete concentric concentricity
+  conduit connector constrained constraint contour control copper corner corrosion counterbore countersink counterclockwise coupling cross curvature
+  cylinder cylindrical cylindricity damper datum datums deck deflection depth diagonal diameter diametrical dimension dimensional dimensioning
+  direction displacement distance door dovetail dowel draft drain duct drywall dwg dxf dynamic eccentric elevation ellipse elliptical embed
+  enclosure endpoint equipment escape etch expansion extension extrusion facade fabrication fastener felt fiber fibre fillet finish flange
+  flashing flatness flex floorplan flow fold footing foundation frame framing freeze friction frontgage fulcrum fuse galvanized gap gasket gauge
+  gdt gear geometry girder glazing granite grease grid groove grout gusset gypsum handrail hanger hatch header heat heating hex hexagon hidden
+  hinge hoist hole hollow housing hydraulic i beam insulation insert intersection inverter invert iron isometric jamb joist joint junction keyway
+  knurl laminate landing lasso latch latitude layer lean ledger lever lift limit lintel lining linear linetype lineweight lip load loadbearing
+  locating locked locknut longitudinal loop louver lug machine machined machining manifold markup masonry mating matrix mdf measure mesh meter
+  metre metric midpoint mill milled millimeter millimetre miter mitre model molding moulding mortise motor mount mullion neutral notch nozzle
+  npt nut offset ordinate orientation osnap orthogonal ortho orthographic outlet overlap panel parallel parallelism parapet patio pattern pedestal
+  perimeter perpendicular perpendicularity pier pile pin pitch pivot plate plenum plinth plug plumbing plywood pneumatic pocket polar polymer polygon
+  polyethylene polyline position positional post pour precast precision pressure primer profile projection pulley pump quadrant radius railing ramp
+  recess rectangular reducer rebar relief reinforcement render resistor retaining reveal revision rib ridge riser rivet rod roof roofing rotation
+  roughness router routing rubber runout saddle safety sanitary sash schematic screw seal sealant seam setback section sectional segment seismic
+  shaft shim siding sill sketch slab sleeve slip slot snap socket soffit spacer span spec spline spool sprocket square stainless stair staircase
+  stairwell standard steel stock straight straightness strap stringer structure structural stud substrate surface symmetry tab table tack tangent tank
+  tap tapped taper template tenon terminal termination terrace thaw thickness thread threaded throughhole threshold tile timber tolerance tongue torque
+  torsion tracking transformer transverse tread trench trim truss tube tubing turning undercut undersize unsupported valve vapor vapour vector vent
+  ventilation vertical viewport vinyl wall walls washer waterproof weatherstrip web weld welded weldment weldments width window wire wiring wood xref zinc
+  ansi asme astm bim bom bs cad cfm cl dim din dia elec eps ffl grp hvac id iec ip iso ksi lw max mech min mpa nema od pdf pe pem pex psi pvc rev rms
+  roi rpm sch sds sld svg ucs ul un unf unc upd uv wcs weld wip wll mm cm km ft in lbs lb kg hz kw ac dc xy xyz typ npt fov rcp dwgs
+`;
+
+const DICTIONARY = new Set(`${ENGLISH_WORDS} ${CAD_WORDS}`.trim().split(/\s+/));
+
+function normalizeWord(word: string): string {
+  return word.toLowerCase().replace(/’/g, "'");
+}
+
+function isKnownWord(word: string, dictionary: ReadonlySet<string>): boolean {
+  if (dictionary.has(word)) return true;
+  const stemCandidates = [
+    [/'s$/, ''], [/ies$/, 'y'], [/(s|x|z|ch|sh)es$/, '$1'], [/s$/, ''],
+    [/ied$/, 'y'], [/ed$/, ''], [/ed$/, 'e'], [/ing$/, ''], [/ing$/, 'e'],
+    [/([b-df-hj-np-tv-z])\1(?:ed|ing)$/, '$1'],
+  ] as const;
+  return word.length > 3 && stemCandidates.some(([suffix, replacement]) => {
+    if (!suffix.test(word)) return false;
+    return dictionary.has(word.replace(suffix, replacement));
+  });
+}
+
+function editDistance(a: string, b: string): number {
+  if (Math.abs(a.length - b.length) > 2) return Infinity;
+  let previous = Array.from({ length: b.length + 1 }, (_, index) => index);
+  for (let i = 1; i <= a.length; i++) {
+    const current = [i];
+    let best = i;
+    for (let j = 1; j <= b.length; j++) {
+      current[j] = Math.min(previous[j] + 1, current[j - 1] + 1, previous[j - 1] + Number(a[i - 1] !== b[j - 1]));
+      best = Math.min(best, current[j]);
+    }
+    if (best > 2) return Infinity;
+    previous = current;
+  }
+  return previous[b.length];
+}
+
+function applyWordCase(suggestion: string, original: string): string {
+  if (original === original.toUpperCase()) return suggestion.toUpperCase();
+  if (original[0] === original[0].toUpperCase() && original.slice(1) === original.slice(1).toLowerCase()) {
+    return suggestion[0].toUpperCase() + suggestion.slice(1);
+  }
+  return suggestion;
+}
+
+function textForSpelling(entity: CadEntity): string[] {
+  switch (entity.type) {
+    case 'text':
+    case 'mtext':
+    case 'arctext':
+    case 'leader':
+      return [entity.text];
+    case 'dimension':
+      return [entity.textOverride ?? '', entity.inspection?.label ?? ''];
+    case 'table':
+      return [entity.title ?? '', ...entity.cells.flat()];
+    case 'insert':
+      return Object.values(entity.attributes ?? {});
+    default:
+      return [];
+  }
+}
+
+export function spellCheckDocument(doc: CadDocument, customWords: readonly string[] = []): SpellIssue[] {
+  const dictionary = new Set(DICTIONARY);
+  for (const input of customWords) {
+    const word = normalizeWord(input.trim());
+    if (word) dictionary.add(word);
+  }
+  const issues: SpellIssue[] = [];
+  const suggestions = new Map<string, string[]>();
+  for (const entity of doc.entities) {
+    for (const text of textForSpelling(entity)) {
+      const unformatted = text.replace(/%<[\s\S]*?>%|\\[ACcFfHhQqTtWw][^;]*;|%%[cdop]|\\[LlOoKk~{}]/gi, ' ');
+      for (const context of unformatted.split(/\r?\n|\\P/)) {
+        const tokens = context.matchAll(/(?<![\p{L}\p{N}_])[\p{L}]+(?:['’][\p{L}]+)*(?![\p{L}\p{N}_])/gu);
+        for (const [word] of tokens) {
+          const normalized = normalizeWord(word);
+          if (isKnownWord(normalized, dictionary)) continue;
+          let matches = suggestions.get(normalized);
+          if (!matches) {
+            matches = [...dictionary].map((candidate) => ({ candidate, distance: editDistance(normalized, candidate) }))
+              .filter(({ distance }) => distance <= 2)
+              .sort((a, b) => a.distance - b.distance || a.candidate.localeCompare(b.candidate))
+              .map(({ candidate }) => candidate);
+            suggestions.set(normalized, matches);
+          }
+          issues.push({ entityId: entity.id, word, context, suggestions: matches.map((candidate) => applyWordCase(candidate, word)) });
+        }
+      }
+    }
+  }
+  return issues;
+}

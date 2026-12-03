@@ -1,0 +1,4581 @@
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { bboxCenter, bboxFromRect, bboxSize, DEG2RAD, isBBoxValid, Point2D } from '@geom/index';
+import {
+  acquireInstanceWebLock,
+  allocateUniqueTableHandle,
+  applyDynamicGripAction,
+  applyEntityGripMove,
+  AUTOSAVE_INDEX_KEY,
+  BlockDefinition,
+  blockReferencesTarget,
+  CadAssociationExt,
+  CadDocument,
+  CadEntity,
+  CadUnit,
+  CameraState,
+  cloneEntity,
+  cloneEntitySetWithRemap,
+  createBlankDocument,
+  createFloorPlanSample,
+  createId,
+  createMechanicalFlangeSample,
+  createPathArray,
+  createPolarArray,
+  createRectangularArray,
+  createWBlockDocument,
+  createXrefFromDocument,
+  DEFAULT_APP_PROMPT_SUPPRESSED_KEY,
+  DEFAULT_DRAWING_FORMAT_STORAGE_KEY,
+  DefaultDrawingFormat,
+  deleteAutosaveSlot,
+  deleteLargeAutosaveIdb,
+  detachOwnAutosaveForRecovery,
+  detachOwnLargeAutosaveIdb,
+  DimStyle,
+  documentBBox,
+  DrawingSettings,
+  DwgCompareResult,
+  enterBlockEditorSession,
+  FileAssociationStatusResponse,
+  findAndReplaceText,
+  formatDrawingFileName,
+  freezeNonDefaultTableHandles,
+  getOrCreateInstanceId,
+  heartbeatInstance,
+  ImageEntity,
+  INSTANCE_AUTOSAVE_PREFIX,
+  isEntityLocked,
+  isEntityVisible,
+  isHeavyAutosaveDoc,
+  Layer,
+  LAYER_HANDLE_PREFIX,
+  layerMerge,
+  layersStructurallyEqual,
+  LayoutConfig,
+  LEGACY_AUTOSAVE_KEY,
+  listLargeAutosavesIdb,
+  listRecoverableAutosaves,
+  LIVE_INSTANCES_KEY,
+  makeBaseProps,
+  NamedView,
+  normalizeFileAssociationStatus,
+  OsnapModes,
+  preserveViewLayerFlags,
+  queryWebLockLiveIds,
+  readDefaultDrawingFormat,
+  readLiveInstances,
+  readSuppressDefaultAppPrompt,
+  reconcileLiveInstancesWithLocks,
+  RecoverableAutosave,
+  releaseInstanceAutosave,
+  reloadXrefEntity,
+  remapDynamicVisibilityIndices,
+  resolveCommandName,
+  resolveDrawingFileFormat,
+  rotateInstanceId,
+  routeAndProtectActiveTrace,
+  saveBlockEditorSession,
+  shouldPromptForDefaultApps,
+  TableEntity,
+  translateEntity,
+  unmarkLiveInstance,
+  wouldCreateBlockCycle,
+  writeDefaultDrawingFormat,
+  writeInstanceAutosave,
+  writeLargeAutosaveIdb,
+  writeSuppressDefaultAppPrompt,
+} from '@core/index';
+import { parseDwg, summarizeDwgExportSimplifications, writeDwg } from '@dwg/index';
+import { decodeDxfBytes, parseDxf, parseDxfWithStats, summarizeDxfExportSimplifications, writeDxf } from '@dxf/index';
+import {
+  createETransmitPackage,
+  deserializeProject,
+  deserializeTemplate,
+  exportDocumentToPdf,
+  exportDocumentToSvg,
+  importPdfToCadDocument,
+  serializeProject,
+  serializeTemplate,
+  summarizePdfExportSimplifications,
+} from '@export/index';
+import {
+  repairDimensionVertexRefs,
+  solveConstraints,
+  syncAssociativeDimensions,
+  syncAssociativeHatches,
+} from '@parametric/index';
+import { evaluateTableFormulas, HostHistoryState, runAutoLisp, UndoControlMode } from '@scripting/index';
+import { screenToWorld } from '@renderer/index';
+import {
+  ActiveCommandState,
+  applyDraftingToggle,
+  CommandActionResult,
+  DRAFTING_TOGGLE_COMMANDS,
+  handleCommandInput,
+  handleCommandPoint,
+  startCommand,
+} from './engine/commandRunner';
+import { Ribbon } from './components/Ribbon';
+import { CadCanvas } from './components/CadCanvas';
+import { PropertiesPanel } from './components/PropertiesPanel';
+import { LayerManager } from './components/LayerManager';
+import {
+  AiAssistantPanel,
+  type ApplyAgentDocumentRequest,
+  type ApplyAgentDocumentResult,
+} from './components/AiAssistantPanel';
+import { CommandBar } from './components/CommandBar';
+import { StatusBar } from './components/StatusBar';
+import { ActiveDialog, Dialogs } from './components/Dialogs';
+
+interface BeditTabSession {
+  blockName: string;
+  savedDoc: CadDocument;
+  basePoint: Point2D;
+  undoStack: CadDocument[];
+  redoStack: CadDocument[];
+  undoGroupStarts: number[];
+  undoMarks: number[];
+  undoControl: UndoControlMode;
+  undoAuto: boolean;
+  lastErased: CadEntity[];
+  dirty: boolean;
+}
+
+const EMPTY_ID_SET: ReadonlySet<string> = new Set();
+const ENABLE_AI = typeof __FREE2DCAD_ENABLE_AI__ !== 'undefined' ? __FREE2DCAD_ENABLE_AI__ : true;
+const APP_VERSION = typeof __FREE2DCAD_APP_VERSION__ !== 'undefined' ? __FREE2DCAD_APP_VERSION__ : '1.0.0';
+
+interface DocTabState {
+  tabId: string;
+  doc: CadDocument;
+  /** Original opened/saved filename including extension (e.g. `Plan.dwg`, `Plan.dxf`, `Plan.f2d`). */
+  sourceFileName?: string;
+  undoStack: CadDocument[];
+  redoStack: CadDocument[];
+  undoGroupStarts: number[];
+  undoMarks: number[];
+  undoControl: UndoControlMode;
+  undoAuto: boolean;
+  selectedIds: Set<string>;
+  beditSession: BeditTabSession | null;
+  lastErased: CadEntity[];
+  preIsolateLayers: Layer[] | null;
+  compareOverlay: DwgCompareResult | null;
+  lispCommands: Record<string, string>;
+  lispEnv: Map<string, unknown>;
+  dirty: boolean;
+  /** Incremented ONLY on document edits (never on camera pan/zoom) so autosave debounce stays true. */
+  editRevision: number;
+}
+
+const MAX_UNDO_HISTORY = 80;
+const MAX_OPEN_GROUP_UNDO_HISTORY = 10000;
+
+/** Shift mark/group stack indices when older undo entries are evicted from the front, and drop any indices outside `[0..maxLen]`. */
+function shiftAndPruneUndoIndices(indices: readonly number[], droppedFromFront: number, maxLen: number): number[] {
+  const out: number[] = [];
+  for (const idx of indices) {
+    const shifted = idx - droppedFromFront;
+    if (shifted >= 0 && shifted <= maxLen) out.push(shifted);
+  }
+  return out;
+}
+
+/** Enforce undo history cap & shift/prune marks/groups (never evicting pre-group history while an UNDO BE group is open!). */
+function capUndoStackState(
+  stack: CadDocument[],
+  control: UndoControlMode,
+  groupStarts: readonly number[],
+  marks: readonly number[],
+): { undoStack: CadDocument[]; undoGroupStarts: number[]; undoMarks: number[] } {
+  if (control === 'NONE') {
+    return { undoStack: [], undoGroupStarts: [], undoMarks: [] };
+  }
+  if (groupStarts.length > 0) {
+    const outerStart = groupStarts[0];
+    const maxLen = Math.max(MAX_OPEN_GROUP_UNDO_HISTORY, outerStart + 2);
+    if (stack.length <= maxLen) {
+      return { undoStack: stack, undoGroupStarts: [...groupStarts], undoMarks: [...marks] };
+    }
+    const trimStart = outerStart + 1;
+    const dropped = Math.min(stack.length - maxLen, Math.max(0, stack.length - trimStart - 1));
+    if (dropped <= 0) {
+      return { undoStack: stack, undoGroupStarts: [...groupStarts], undoMarks: [...marks] };
+    }
+    const nextStack = [...stack.slice(0, trimStart), ...stack.slice(trimStart + dropped)];
+    const nextGroups = groupStarts.map((g, i) => (i > 0 && g > outerStart ? Math.max(trimStart, g - dropped) : g));
+    const nextMarks: number[] = [];
+    for (const m of marks) {
+      if (m <= outerStart) nextMarks.push(m);
+      else if (m >= trimStart + dropped) nextMarks.push(m - dropped);
+    }
+    return { undoStack: nextStack, undoGroupStarts: nextGroups, undoMarks: nextMarks };
+  }
+  const maxLen = control === 'ONE' ? 1 : MAX_UNDO_HISTORY;
+  const dropped = Math.max(0, stack.length - maxLen);
+  const nextStack = dropped > 0 ? stack.slice(dropped) : stack;
+  return {
+    undoStack: nextStack,
+    undoGroupStarts: shiftAndPruneUndoIndices(groupStarts, dropped, nextStack.length),
+    undoMarks: shiftAndPruneUndoIndices(marks, dropped, nextStack.length),
+  };
+}
+
+/** Push a document snapshot onto an undo stack while honoring `undoControl`, open UNDO groups, the 80-entry cap, and mark/group index alignment. */
+function pushUndoToStack(
+  stack: CadDocument[],
+  snapshot: CadDocument,
+  control: UndoControlMode,
+  groupStarts: number[],
+  marks: number[],
+): { undoStack: CadDocument[]; undoGroupStarts: number[]; undoMarks: number[] } {
+  if (control === 'NONE') {
+    return { undoStack: stack, undoGroupStarts: [], undoMarks: [] };
+  }
+  return capUndoStackState([...stack, snapshot], control, groupStarts, marks);
+}
+
+const TRANSPARENT_COMMANDS = new Set([
+  'ISOPLANE',
+  'GRID',
+  'ORTHO',
+  'POLAR',
+  'OSNAP',
+  'OTRACK',
+  'DYNMODE',
+  'LWT',
+  'LAYER',
+  '-LAYER',
+  'PROPERTIES',
+  'ZE',
+  'ZA',
+  'ZW',
+  'ZOOM',
+  'PAN',
+  'CAL',
+]);
+
+interface ClipboardPayload {
+  entities: CadEntity[];
+  blocks: Record<string, BlockDefinition>;
+  layers: Layer[];
+  textStyles: NonNullable<CadDocument['textStyles']>;
+  dimStyles: NonNullable<CadDocument['dimStyles']>;
+  pasteCount: number;
+}
+
+function nextUntitledDrawingName(tabs: readonly DocTabState[]): string {
+  const used = new Set(tabs.map((t) => t.doc.name.toLowerCase()));
+  let n = 1;
+  while (used.has(`drawing${n}`)) n++;
+  return `Drawing${n}`;
+}
+
+function makeFreshTab(doc: CadDocument, sourceFileName?: string): DocTabState {
+  return {
+    tabId: createId('tab'),
+    doc,
+    sourceFileName,
+    undoStack: [],
+    redoStack: [],
+    undoGroupStarts: [],
+    undoMarks: [],
+    undoControl: 'ALL',
+    undoAuto: true,
+    selectedIds: new Set(),
+    beditSession: null,
+    lastErased: [],
+    preIsolateLayers: null,
+    compareOverlay: null,
+    lispCommands: {},
+    lispEnv: new Map<string, unknown>(),
+    dirty: false,
+    editRevision: 0,
+  };
+}
+
+function isCadDoc(v: unknown): v is CadDocument {
+  return Boolean(
+    v &&
+      typeof v === 'object' &&
+      Array.isArray((v as CadDocument).entities) &&
+      Array.isArray((v as CadDocument).layers),
+  );
+}
+
+function downloadBlob(blob: Blob, filename: string): void {
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+/** Preserve non-geometric edits (layer/color/visibility) while restoring geometry of a `fix`-constrained entity. */
+function restoreFixedEntityGeometry(prev: CadEntity, next: CadEntity): CadEntity {
+  if (prev.type !== next.type) return prev;
+  return {
+    ...prev,
+    layer: next.layer,
+    color: next.color,
+    linetype: next.linetype,
+    lineweight: next.lineweight,
+    ltscale: next.ltscale,
+    visible: next.visible,
+    transparency: next.transparency,
+    annotative: next.annotative,
+    url: next.url,
+    groupId: next.groupId,
+  };
+}
+
+/** Recalculate live formulas on any TableEntity containing stored formula definitions. */
+function syncDocumentTableFormulas(doc: CadDocument): CadDocument {
+  let changed = false;
+  const nextEntities = doc.entities.map((e) => {
+    if (e.type !== 'table' || !e.formulas || Object.keys(e.formulas).length === 0) return e;
+    const evaled = evaluateTableFormulas(e);
+    if (evaled !== e) changed = true;
+    return evaled;
+  });
+  return changed ? { ...doc, entities: nextEntities } : doc;
+}
+
+/** Isolate canvas rendering errors so open tabs, autosave, and Save/Export controls stay alive. */
+class CanvasErrorBoundary extends React.Component<
+  { resetKey: string; children: React.ReactNode },
+  { error: Error | null; prevResetKey: string }
+> {
+  constructor(props: { resetKey: string; children: React.ReactNode }) {
+    super(props);
+    this.state = { error: null, prevResetKey: props.resetKey };
+  }
+
+  static getDerivedStateFromError(error: Error): Partial<{ error: Error | null }> {
+    return { error };
+  }
+
+  static getDerivedStateFromProps(
+    props: { resetKey: string },
+    state: { error: Error | null; prevResetKey: string },
+  ) {
+    if (props.resetKey !== state.prevResetKey) {
+      return { error: null, prevResetKey: props.resetKey };
+    }
+    return null;
+  }
+
+  render() {
+    if (this.state.error) {
+      return (
+        <div
+          className="cad-canvas-wrap"
+          role="alert"
+          style={{
+            display: 'flex',
+            flexDirection: 'column',
+            alignItems: 'center',
+            justifyContent: 'center',
+            gap: 10,
+            padding: 24,
+            background: '#111827',
+            color: '#e5e7eb',
+            textAlign: 'center',
+          }}
+        >
+          <strong style={{ fontSize: 14 }}>Canvas Render Recovery</strong>
+          <p style={{ margin: 0, maxWidth: 480, fontSize: 12, color: '#9ca3af' }}>
+            The viewport hit an unexpected drawing error ({this.state.error.message}). Your open tabs and unsaved work are still intact—you can Save/Export or reload the viewport.
+          </p>
+          <button
+            type="button"
+            className="mini-btn accent"
+            onClick={() => this.setState({ error: null })}
+          >
+            Reload Viewport
+          </button>
+        </div>
+      );
+    }
+    return this.props.children;
+  }
+}
+
+/** Non-serialized Symbol metadata attached to CadDocument snapshots so Ctrl+Z/Ctrl+Y accurately syncs AI history, units, and layer view-flags without altering .f2d JSON. */
+const AGENT_COMMITS_SYM = Symbol('free2dcadAgentCommits');
+const AGENT_COMMIT_META_SYM = Symbol('free2dcadAgentCommitMeta');
+
+interface AgentCommitMeta {
+  changedUnits: boolean;
+  changedLayerViewFlags: boolean;
+}
+
+type TrackedCadDocument = CadDocument & {
+  [AGENT_COMMITS_SYM]?: readonly string[];
+  [AGENT_COMMIT_META_SYM]?: AgentCommitMeta;
+};
+
+function getActiveAgentCommitIds(d: CadDocument): readonly string[] {
+  return (d as TrackedCadDocument)[AGENT_COMMITS_SYM] ?? [];
+}
+
+function getAgentCommitMeta(d: CadDocument): AgentCommitMeta | undefined {
+  return (d as TrackedCadDocument)[AGENT_COMMIT_META_SYM];
+}
+
+function layersViewFlagsDiffer(prevLayers: readonly Layer[], nextLayers: readonly Layer[]): boolean {
+  const prevByName = new Map(prevLayers.map((l) => [l.name.toLowerCase(), l]));
+  for (const nl of nextLayers) {
+    const pl = prevByName.get(nl.name.toLowerCase());
+    if (pl && (pl.visible !== nl.visible || pl.frozen !== nl.frozen)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+/** Shared Undo transition enforcing BEDIT isolation, active TRACE base protection, and view-only layer flag preservation. */
+function applyUndoOnTab(tab: DocTabState): { tab: DocTabState; outcome: 'ok' | 'empty' | 'blocked_trace' } {
+  // Inside BEDIT: undo ONLY inside the block editor stack (never revert back into main model!)
+  if (tab.beditSession) {
+    if (tab.beditSession.undoStack.length === 0) return { tab, outcome: 'empty' };
+    const previous = tab.beditSession.undoStack[tab.beditSession.undoStack.length - 1];
+    return {
+      outcome: 'ok',
+      tab: {
+        ...tab,
+        doc: {
+          ...previous,
+          camera: tab.doc.camera,
+          settings: tab.doc.settings,
+          activeSpace: tab.doc.activeSpace,
+          tiledVports: tab.doc.tiledVports,
+        },
+        beditSession: {
+          ...tab.beditSession,
+          undoStack: tab.beditSession.undoStack.slice(0, -1),
+          redoStack: [...tab.beditSession.redoStack, tab.doc],
+          undoGroupStarts: shiftAndPruneUndoIndices(tab.beditSession.undoGroupStarts, 0, tab.beditSession.undoStack.length - 1),
+          undoMarks: shiftAndPruneUndoIndices(tab.beditSession.undoMarks, 0, tab.beditSession.undoStack.length - 1),
+          dirty: true,
+        },
+        selectedIds: new Set(),
+      },
+    };
+  }
+
+  if (tab.undoStack.length === 0) return { tab, outcome: 'empty' };
+  const previous = tab.undoStack[tab.undoStack.length - 1];
+  // Protect base model geometry, structural layers, blocks AND active Trace boundary from UNDO while a review TRACE is active!
+  if (tab.doc.activeTraceId) {
+    const altersBaseOrExitsTrace =
+      previous.entities !== tab.doc.entities ||
+      !layersStructurallyEqual(previous.layers, tab.doc.layers) ||
+      previous.blocks !== tab.doc.blocks ||
+      !(previous.traces?.some((t) => t.id === tab.doc.activeTraceId));
+    if (altersBaseOrExitsTrace) {
+      return { tab, outcome: 'blocked_trace' };
+    }
+  }
+  const curCommitMeta = getAgentCommitMeta(tab.doc);
+  const preserveViewFlags =
+    curCommitMeta?.changedLayerViewFlags === true
+      ? false
+      : Boolean(tab.doc.activeTraceId) ||
+        (layersStructurallyEqual(previous.layers, tab.doc.layers) &&
+          (previous.entities !== tab.doc.entities ||
+            previous.traces !== tab.doc.traces ||
+            previous.blocks !== tab.doc.blocks ||
+            previous.layouts !== tab.doc.layouts ||
+            previous.constraints !== tab.doc.constraints));
+  const nextActiveSpace =
+    tab.doc.activeSpace === 'model' || previous.layouts.some((l) => l.id === tab.doc.activeSpace)
+      ? tab.doc.activeSpace
+      : previous.activeSpace === 'model' || previous.layouts.some((l) => l.id === previous.activeSpace)
+        ? previous.activeSpace
+        : 'model';
+  const nextSettings =
+    curCommitMeta?.changedUnits === true
+      ? { ...tab.doc.settings, units: previous.settings.units }
+      : tab.doc.settings;
+  // Always preserve the user's CURRENT activeTraceId (including null!) and view-only layer visibility flags (except when undoing an explicit AI layer-flag edit)!
+  return {
+    outcome: 'ok',
+    tab: {
+      ...tab,
+      doc: {
+        ...previous,
+        layers: preserveViewFlags ? preserveViewLayerFlags(previous.layers, tab.doc.layers) : previous.layers,
+        activeTraceId: tab.doc.activeTraceId ?? null,
+        camera: tab.doc.camera,
+        settings: nextSettings,
+        activeSpace: nextActiveSpace,
+        tiledVports: tab.doc.tiledVports,
+      },
+      undoStack: tab.undoStack.slice(0, -1),
+      redoStack: [...tab.redoStack, tab.doc],
+      undoGroupStarts: shiftAndPruneUndoIndices(tab.undoGroupStarts, 0, tab.undoStack.length - 1),
+      undoMarks: shiftAndPruneUndoIndices(tab.undoMarks, 0, tab.undoStack.length - 1),
+      selectedIds: new Set(),
+      dirty: true,
+      editRevision: tab.editRevision + 1,
+    },
+  };
+}
+
+function fitCameraForDoc(targetDoc: CadDocument, w: number, h: number): CameraState {
+  const bb = documentBBox(targetDoc);
+  if (!isBBoxValid(bb)) return { x: 0, y: 0, zoom: 2 };
+  const sz = bboxSize(bb);
+  const c = bboxCenter(bb);
+  const zoom = Math.max(
+    1e-5,
+    Math.min(10000, Math.min(w / Math.max(sz.width, 10), h / Math.max(sz.height, 10)) * 0.85),
+  );
+  return { x: c.x, y: c.y, zoom };
+}
+
+export const App: React.FC = () => {
+  const [tabs, setTabs] = useState<DocTabState[]>(() => [makeFreshTab(createFloorPlanSample())]);
+  const [activeTabIdx, setActiveTabIdx] = useState(0);
+  const [activeCommand, setActiveCommand] = useState<ActiveCommandState | null>(null);
+  const [suspendedStack, setSuspendedStack] = useState<ActiveCommandState[]>([]);
+  const clearAllCommands = useCallback(() => {
+    setActiveCommand(null);
+    setSuspendedStack([]);
+  }, []);
+  const prevSelectionByTabRef = useRef<Map<string, Set<string>>>(new Map());
+  const [lastCommandName, setLastCommandName] = useState<string>('LINE');
+  const [logs, setLogs] = useState<string[]>(() =>
+    ENABLE_AI
+      ? [
+          `Desk2D v${APP_VERSION} (GPL-3.0-or-later Open Source) — Strictly 2D CAD Studio: Native DWG/DXF/PDF Import, Parametric Constraints, CAD LISP/.SCR, Dynamic Blocks, XREFs, Multi-Viewport Publish, AI/Voice Assistant & 155+ Commands.`,
+          'Loaded sample "Studio_FloorPlan". Drop .DWG / .DXF / .PDF / .F2D / .DWT / Images, type any CAD command or (LISP), open AI Chat (AICHAT), or press F1 for searchable Help.',
+        ]
+      : [
+          `Desk2D v${APP_VERSION} (GPL-3.0-or-later Open Source) — Strictly 2D CAD Studio: Native DWG/DXF/PDF Import, Parametric Constraints, CAD LISP/.SCR, Dynamic Blocks, XREFs, Multi-Viewport Publish & 155+ Commands.`,
+          'Loaded sample "Studio_FloorPlan". Drop .DWG / .DXF / .PDF / .F2D / .DWT / Images, type any CAD command or (LISP), or press F1 for searchable Help.',
+        ],
+  );
+  const [theme, setTheme] = useState<'dark' | 'light'>('dark');
+  const [defaultDrawingFormat, setDefaultDrawingFormat] = useState<DefaultDrawingFormat>(() => readDefaultDrawingFormat());
+  const [suppressDefaultAppPrompt, setSuppressDefaultAppPrompt] = useState<boolean>(() => readSuppressDefaultAppPrompt());
+  const [fileAssocStatus, setFileAssocStatus] = useState<FileAssociationStatusResponse | null>(null);
+  const [fileAssocLoading, setFileAssocLoading] = useState<boolean>(false);
+  const [fileAssocBusy, setFileAssocBusy] = useState<boolean>(false);
+  const [fileAssocMessage, setFileAssocMessage] = useState<string | null>(null);
+  const startupAssocCheckedRef = useRef(false);
+  useEffect(() => {
+    const onStorage = (e: StorageEvent) => {
+      if (e.key === DEFAULT_DRAWING_FORMAT_STORAGE_KEY) {
+        setDefaultDrawingFormat(readDefaultDrawingFormat());
+      } else if (e.key === DEFAULT_APP_PROMPT_SUPPRESSED_KEY) {
+        setSuppressDefaultAppPrompt(readSuppressDefaultAppPrompt());
+      }
+    };
+    window.addEventListener('storage', onStorage);
+    return () => window.removeEventListener('storage', onStorage);
+  }, []);
+  const [showPropsPanel, setShowPropsPanel] = useState(() =>
+    typeof window !== 'undefined' ? window.innerWidth > 720 : true,
+  );
+  const [showLayersPanel, setShowLayersPanel] = useState(() =>
+    typeof window !== 'undefined' ? window.innerWidth > 720 : true,
+  );
+  const [showAiPanel, setShowAiPanel] = useState(false);
+  const openPropsPanel = useCallback(() => {
+    setShowPropsPanel(true);
+    if (typeof window !== 'undefined' && window.innerWidth <= 720) {
+      setShowLayersPanel(false);
+      setShowAiPanel(false);
+    }
+  }, []);
+  const openLayersPanel = useCallback(() => {
+    setShowLayersPanel(true);
+    if (typeof window !== 'undefined' && window.innerWidth <= 1440) setShowAiPanel(false);
+    if (typeof window !== 'undefined' && window.innerWidth <= 720) setShowPropsPanel(false);
+  }, []);
+  const togglePropsPanel = useCallback(() => {
+    setShowPropsPanel((v) => {
+      const next = !v;
+      if (next && typeof window !== 'undefined' && window.innerWidth <= 720) {
+        setShowLayersPanel(false);
+        setShowAiPanel(false);
+      }
+      return next;
+    });
+  }, []);
+  const toggleLayersPanel = useCallback(() => {
+    setShowLayersPanel((v) => {
+      const next = !v;
+      if (next && typeof window !== 'undefined' && window.innerWidth <= 1440) setShowAiPanel(false);
+      if (next && typeof window !== 'undefined' && window.innerWidth <= 720) setShowPropsPanel(false);
+      return next;
+    });
+  }, []);
+  const openAiPanel = useCallback(() => {
+    setShowAiPanel(true);
+    if (typeof window !== 'undefined') {
+      if (window.innerWidth <= 1440) setShowLayersPanel(false);
+      if (window.innerWidth <= 720) setShowPropsPanel(false);
+    }
+  }, []);
+  const toggleAiPanel = useCallback(() => {
+    setShowAiPanel((v) => {
+      const next = !v;
+      if (next && typeof window !== 'undefined') {
+        if (window.innerWidth <= 1440) setShowLayersPanel(false);
+        if (window.innerWidth <= 720) setShowPropsPanel(false);
+      }
+      return next;
+    });
+  }, []);
+  const wasNarrowRef = useRef(typeof window !== 'undefined' ? window.innerWidth <= 720 : false);
+  useEffect(() => {
+    const onResize = () => {
+      const narrow = window.innerWidth <= 720;
+      if (narrow && !wasNarrowRef.current) {
+        setShowPropsPanel(false);
+        setShowLayersPanel(false);
+        setShowAiPanel(false);
+      }
+      wasNarrowRef.current = narrow;
+    };
+    window.addEventListener('resize', onResize);
+    return () => window.removeEventListener('resize', onResize);
+  }, []);
+  const [dialog, setDialog] = useState<ActiveDialog>(null);
+  const [dialogTab, setDialogTab] = useState<string | undefined>(undefined);
+  // Keep live cursor coordinates in a ref + subscriber set so mouse movement triggers ZERO root <App /> re-renders!
+  const cursorWorldRef = useRef<Point2D>({ x: 0, y: 0 });
+  const cursorListenersRef = useRef<Set<(pt: Point2D) => void>>(new Set());
+  const handleCursorMove = useCallback((pt: Point2D) => {
+    cursorWorldRef.current = pt;
+    for (const listener of cursorListenersRef.current) listener(pt);
+  }, []);
+  const subscribeCursorWorld = useCallback((listener: (pt: Point2D) => void) => {
+    cursorListenersRef.current.add(listener);
+    return () => {
+      cursorListenersRef.current.delete(listener);
+    };
+  }, []);
+  const [clipboard, setClipboard] = useState<ClipboardPayload | null>(null);
+  const [quickMeasureActive, setQuickMeasureActive] = useState(false);
+  const [cancelToken, setCancelToken] = useState(0);
+  const [zoomSignal, setZoomSignal] = useState<{ id: number; kind: 'extents' | 'window'; p1?: Point2D; p2?: Point2D } | null>(null);
+  const [activePaneZoom, setActivePaneZoom] = useState<number>(0.54);
+  // Isolated per-window instance ID computed STRICTLY ONCE on mount (never runs on re-renders!).
+  // Also detaches any prior own-window crash snapshot into a separate `rec_...` slot so a second F5,
+  // clean save, or new edit in this window NEVER destroys an unrecovered drawing!
+  const [initialInstanceState] = useState<{ id: string; bootQueue: RecoverableAutosave[] }>(() => {
+    const id = getOrCreateInstanceId();
+    detachOwnAutosaveForRecovery(id);
+    return { id, bootQueue: listRecoverableAutosaves(id) };
+  });
+  const instanceIdRef = useRef<string>(initialInstanceState.id);
+  const [bootRecoveryQueue, setBootRecoveryQueue] = useState<RecoverableAutosave[]>(initialInstanceState.bootQueue);
+  const dismissedRecoveryIdsRef = useRef<Set<string>>(new Set());
+  const quotaWarnedRef = useRef<boolean>(false);
+  const hasAutosave = bootRecoveryQueue.length > 0;
+
+  const cliInputRef = useRef<HTMLInputElement>(null);
+  const fileInputRef = useRef<HTMLInputElement>(null);
+  const imageInputRef = useRef<HTMLInputElement>(null);
+  const pdfImportInputRef = useRef<HTMLInputElement>(null);
+  const xrefInputRef = useRef<HTMLInputElement>(null);
+  const reloadXrefTargetIdRef = useRef<string | null>(null);
+  const canvasRef = useRef<HTMLCanvasElement>(null);
+  const activeTabElRef = useRef<HTMLDivElement>(null);
+
+  const tabsRef = useRef(tabs);
+  tabsRef.current = tabs;
+
+  const safeIdx = Math.min(activeTabIdx, tabs.length - 1);
+  const currentTab = tabs[safeIdx];
+  const doc = currentTab.doc;
+  const selectedIds = currentTab.selectedIds;
+
+  const getTabMutationBlockReason = useCallback((tab: DocTabState): string | null => {
+    if (tab.beditSession) {
+      return `Block Editor (BEDIT: ${tab.beditSession.blockName}) is active — save or close BEDIT before applying AI edits.`;
+    }
+    if (tab.doc.activeTraceId) {
+      return 'TRACE mode is active — exit Trace before applying AI edits to the base drawing.';
+    }
+    if (tab.doc.activeSpace !== 'model') {
+      return 'Paper Space is active — switch to Model Space before applying AI edits.';
+    }
+    return null;
+  }, []);
+
+  const aiMutationBlockReason = getTabMutationBlockReason(currentTab);
+
+  const getAgentTabSnapshot = useCallback(
+    (tabId: string) => {
+      const tab = tabsRef.current.find((t) => t.tabId === tabId);
+      if (!tab) return null;
+      // During BEDIT, NEVER expose the isolated block canvas as the main drawing document!
+      const effectiveDoc = tab.beditSession ? tab.beditSession.savedDoc : tab.doc;
+      return {
+        doc: effectiveDoc,
+        editRevision: tab.editRevision,
+        selectedIds: tab.beditSession ? EMPTY_ID_SET : tab.selectedIds,
+        mutationBlockReason: getTabMutationBlockReason(tab),
+        activeCommitIds: getActiveAgentCommitIds(effectiveDoc),
+      };
+    },
+    [getTabMutationBlockReason],
+  );
+
+  const getVisibleWorldBBox = useCallback((targetDoc: CadDocument) => {
+    const canvas = canvasRef.current;
+    const cw = canvas?.clientWidth || 0;
+    const ch = canvas?.clientHeight || 0;
+    if (cw <= 0 || ch <= 0 || !targetDoc.camera || targetDoc.camera.zoom <= 0) return null;
+    const tl = screenToWorld({ x: 0, y: 0 }, targetDoc.camera, cw, ch);
+    const br = screenToWorld({ x: cw, y: ch }, targetDoc.camera, cw, ch);
+    return {
+      minX: Math.min(tl.x, br.x),
+      minY: Math.min(tl.y, br.y),
+      maxX: Math.max(tl.x, br.x),
+      maxY: Math.max(tl.y, br.y),
+    };
+  }, []);
+
+  const appendLogs = useCallback((lines?: string[]) => {
+    if (!lines || lines.length === 0) return;
+    setLogs((prev) => [...prev.slice(-150), ...lines]);
+  }, []);
+
+  const handleApplyAgentDocument = useCallback(
+    (req: ApplyAgentDocumentRequest): ApplyAgentDocumentResult => {
+      const liveTab = tabsRef.current.find((t) => t.tabId === req.tabId);
+      if (!liveTab) {
+        return { applied: false, reason: 'Original drawing tab was closed.' };
+      }
+      const modeBlock = getTabMutationBlockReason(liveTab);
+      if (modeBlock) {
+        return { applied: false, reason: modeBlock };
+      }
+      // Enforce base-revision check for BOTH built-in AI turns AND Live Bridge updates!
+      if (req.baseRevision !== null && liveTab.editRevision !== req.baseRevision) {
+        return {
+          applied: false,
+          reason:
+            req.source === 'bridge'
+              ? 'Local drawing has unsynced manual edits — skipped stale MCP update to protect your work. Click Push to MCP or Pull to resolve.'
+              : 'Drawing changed while AI was running (concurrent edit detected). Your manual edits were preserved.',
+        };
+      }
+
+      const buildCommittedAgentTab = (tab: DocTabState): DocTabState => {
+        // Preserve live non-geometry user state (camera, drafting settings, tiledVports, and untouched layer/views/layouts)!
+        const agentChangedUnits = req.baseDoc
+          ? req.nextDoc.settings.units !== req.baseDoc.settings.units
+          : req.nextDoc.settings.units !== tab.doc.settings.units;
+        const mergedSettings = agentChangedUnits
+          ? { ...tab.doc.settings, units: req.nextDoc.settings.units }
+          : tab.doc.settings;
+
+        const agentChangedLayer = req.adoptRemoteLayer
+          ? true
+          : req.baseDoc
+            ? req.nextDoc.currentLayer !== req.baseDoc.currentLayer
+            : false;
+        const liveLayerStillExists = req.nextDoc.layers.some((l) => l.name === tab.doc.currentLayer);
+        const mergedCurrentLayer =
+          !agentChangedLayer && liveLayerStillExists ? tab.doc.currentLayer : req.nextDoc.currentLayer;
+
+        const preserveNamedViews =
+          Boolean(req.baseDoc) &&
+          JSON.stringify(req.nextDoc.namedViews) === JSON.stringify(req.baseDoc!.namedViews);
+        const preserveLayouts =
+          Boolean(req.baseDoc) &&
+          JSON.stringify(req.nextDoc.layouts) === JSON.stringify(req.baseDoc!.layouts);
+
+        // Reuse unchanged sub-tree references so view-flag-only AI commits (e.g. layer visible/frozen)
+        // do NOT look like geometry edits to `applyUndoOnTab`'s `preserveViewFlags` heuristic!
+        const entitiesUnchanged = JSON.stringify(req.nextDoc.entities) === JSON.stringify(tab.doc.entities);
+        const blocksUnchanged = JSON.stringify(req.nextDoc.blocks) === JSON.stringify(tab.doc.blocks);
+        const tracesUnchanged = JSON.stringify(req.nextDoc.traces ?? null) === JSON.stringify(tab.doc.traces ?? null);
+        const constraintsUnchanged =
+          JSON.stringify(req.nextDoc.constraints ?? null) === JSON.stringify(tab.doc.constraints ?? null);
+        const layoutsIdentical =
+          preserveLayouts || JSON.stringify(req.nextDoc.layouts) === JSON.stringify(tab.doc.layouts);
+
+        const changedUnits = mergedSettings.units !== tab.doc.settings.units;
+        const changedLayerViewFlags = layersViewFlagsDiffer(tab.doc.layers, req.nextDoc.layers);
+        const prevCommits = getActiveAgentCommitIds(tab.doc);
+        const nextCommits =
+          req.source === 'ai' && req.commitId ? [...prevCommits, req.commitId] : prevCommits;
+
+        let nextDoc: TrackedCadDocument = {
+          ...req.nextDoc,
+          entities: entitiesUnchanged ? tab.doc.entities : req.nextDoc.entities,
+          blocks: blocksUnchanged ? tab.doc.blocks : req.nextDoc.blocks,
+          ...(tracesUnchanged ? { traces: tab.doc.traces } : {}),
+          ...(constraintsUnchanged ? { constraints: tab.doc.constraints } : {}),
+          camera: tab.doc.camera,
+          tiledVports: tab.doc.tiledVports,
+          settings: mergedSettings,
+          currentLayer: mergedCurrentLayer,
+          activeSpace: tab.doc.activeSpace,
+          activeTraceId: tab.doc.activeTraceId,
+          ...(preserveNamedViews ? { namedViews: tab.doc.namedViews } : {}),
+          ...(layoutsIdentical ? { layouts: tab.doc.layouts } : {}),
+          [AGENT_COMMITS_SYM]: nextCommits,
+          [AGENT_COMMIT_META_SYM]: { changedUnits, changedLayerViewFlags },
+        };
+
+        if (!entitiesUnchanged) {
+          const repaired = repairDimensionVertexRefs(tab.doc, nextDoc);
+          const synced = syncDocumentTableFormulas(syncAssociativeHatches(syncAssociativeDimensions(repaired)));
+          nextDoc = {
+            ...synced,
+            [AGENT_COMMITS_SYM]: nextCommits,
+            [AGENT_COMMIT_META_SYM]: { changedUnits, changedLayerViewFlags },
+          };
+        }
+
+        const pushed = pushUndoToStack(
+          tab.undoStack,
+          tab.doc,
+          tab.undoControl,
+          tab.undoGroupStarts,
+          tab.undoMarks,
+        );
+        const nextEntityIds = new Set(nextDoc.entities.map((e) => e.id));
+        const prunedSelected = new Set(Array.from(tab.selectedIds).filter((id) => nextEntityIds.has(id)));
+        return {
+          ...tab,
+          doc: nextDoc,
+          undoStack: pushed.undoStack,
+          undoGroupStarts: pushed.undoGroupStarts,
+          undoMarks: pushed.undoMarks,
+          redoStack: tab.undoControl !== 'NONE' ? [] : tab.redoStack,
+          selectedIds: prunedSelected,
+          dirty: true,
+          editRevision: tab.editRevision + 1,
+        };
+      };
+
+      const committedLiveTab = buildCommittedAgentTab(liveTab);
+      const committedRevision = committedLiveTab.editRevision;
+      // Advance tabsRef synchronously with the COMPLETE merged tab so two commits in the same tick cannot race
+      // and immediate post-commit UI context flushes see the exact merged units, layer, entities, and pruned selection!
+      tabsRef.current = tabsRef.current.map((t) => (t.tabId === req.tabId ? committedLiveTab : t));
+
+      setTabs((prev) =>
+        prev.map((tab) => {
+          if (tab.tabId !== req.tabId) return tab;
+          if (tab.beditSession || tab.doc.activeTraceId || tab.doc.activeSpace !== 'model') return tab;
+          if (req.baseRevision !== null && tab.editRevision !== req.baseRevision) return tab;
+          return tab === liveTab ? committedLiveTab : buildCommittedAgentTab(tab);
+        }),
+      );
+      appendLogs([req.logSummary]);
+      return { applied: true, committedRevision };
+    },
+    [appendLogs, getTabMutationBlockReason],
+  );
+
+  // Auto-scroll newly opened / active drawing tab into view (including after window resizes!)
+  useEffect(() => {
+    const scrollActive = () => {
+      activeTabElRef.current?.scrollIntoView({ behavior: 'auto', inline: 'nearest', block: 'nearest' });
+    };
+    scrollActive();
+    window.addEventListener('resize', scrollActive);
+    return () => window.removeEventListener('resize', scrollActive);
+  }, [safeIdx, tabs.length]);
+
+  // Warn on browser unload when any drawing (or active BEDIT session) has unsaved edits
+  useEffect(() => {
+    const anyDirty = tabs.some((t) => t.dirty || Boolean(t.beditSession?.dirty));
+    if (!anyDirty) return;
+    const onBeforeUnload = (e: BeforeUnloadEvent) => {
+      e.preventDefault();
+      e.returnValue = '';
+    };
+    window.addEventListener('beforeunload', onBeforeUnload);
+    return () => window.removeEventListener('beforeunload', onBeforeUnload);
+  }, [tabs]);
+
+  const mutateTab = useCallback(
+    (updater: (tab: DocTabState) => DocTabState) => {
+      setTabs((prev) => prev.map((t, i) => (i === safeIdx ? updater(t) : t)));
+    },
+    [safeIdx],
+  );
+
+  const openModal = useCallback(
+    (dlg: ActiveDialog, initialSubTab?: string) => {
+      if (dlg === 'trace' && currentTab.beditSession) {
+        appendLogs(['TRACE is not available inside Block Editor (BEDIT). Save or close the block first.']);
+        return;
+      }
+      setDialogTab(initialSubTab);
+      setDialog(dlg);
+    },
+    [currentTab.beditSession, appendLogs],
+  );
+
+  const commitDocChange = useCallback(
+    (patch: (d: CadDocument) => CadDocument, pushUndo = true) => {
+      const warningSet = new Set<string>();
+      mutateTab((tab) => {
+        // Isolated BEDIT undo/redo stack — runs full associative repair & live sync inside block geometry!
+        if (tab.beditSession) {
+          let nextDoc = patch(tab.doc);
+          if (pushUndo) {
+            nextDoc = repairDimensionVertexRefs(tab.doc, nextDoc);
+            nextDoc = syncAssociativeHatches(syncAssociativeDimensions(nextDoc));
+            nextDoc = syncDocumentTableFormulas(nextDoc);
+          }
+          const pushedBedit = pushUndo
+            ? pushUndoToStack(
+                tab.beditSession.undoStack,
+                tab.doc,
+                tab.beditSession.undoControl,
+                tab.beditSession.undoGroupStarts,
+                tab.beditSession.undoMarks,
+              )
+            : null;
+          return {
+            ...tab,
+            doc: nextDoc,
+            beditSession: pushedBedit
+              ? {
+                  ...tab.beditSession,
+                  undoStack: pushedBedit.undoStack,
+                  undoGroupStarts: pushedBedit.undoGroupStarts,
+                  undoMarks: pushedBedit.undoMarks,
+                  redoStack: tab.beditSession.undoControl === 'NONE' ? tab.beditSession.redoStack : [],
+                  dirty: true,
+                }
+              : tab.beditSession,
+          };
+        }
+
+        let nextDoc = patch(tab.doc);
+        if (pushUndo) {
+          // 1. Active Trace non-destructive routing & base-drawing protection (no-op undo prevented on block!)
+          const traceRes = routeAndProtectActiveTrace(tab.doc, nextDoc);
+          if (traceRes.blockedBaseEdit) {
+            warningSet.add('TRACE mode active: base drawing is protected (read-only). Exit Trace to edit base geometry.');
+            return tab;
+          }
+          nextDoc = traceRes.doc;
+
+          // 2. Enforce active `fix` parametric constraints so MOVE/STRETCH/grips cannot displace fixed entities!
+          const prevFixIds = new Set(
+            (tab.doc.constraints ?? []).filter((c) => c.kind === 'fix').flatMap((c) => c.entityIds),
+          );
+          const nextFixIds = new Set(
+            (nextDoc.constraints ?? []).filter((c) => c.kind === 'fix').flatMap((c) => c.entityIds),
+          );
+          if (prevFixIds.size > 0 && nextFixIds.size > 0) {
+            const prevById = new Map(tab.doc.entities.map((e) => [e.id, e]));
+            let blockedFix = false;
+            const pinnedEntities = nextDoc.entities.map((e) => {
+              if (!prevFixIds.has(e.id) || !nextFixIds.has(e.id)) return e;
+              const prevE = prevById.get(e.id);
+              if (!prevE) return e;
+              const restored = restoreFixedEntityGeometry(prevE, e);
+              if (JSON.stringify(restored) !== JSON.stringify(e)) {
+                blockedFix = true;
+                return restored;
+              }
+              return e;
+            });
+            if (blockedFix) {
+              nextDoc = { ...nextDoc, entities: pinnedEntities };
+              warningSet.add('Parametric FIX constraint kept anchored entity fixed.');
+            }
+          }
+
+          // 3. Re-solve active 2D parametric constraints live after every geometry edit!
+          if ((nextDoc.constraints?.length ?? 0) > 0) {
+            const solved = solveConstraints(nextDoc);
+            nextDoc = solved.doc;
+            if (!solved.converged && solved.satisfiedCount < solved.totalCount) {
+              warningSet.add(
+                `Parametric solver: ${solved.satisfiedCount}/${solved.totalCount} constraints satisfied (max err ${solved.maxError.toFixed(3)}).`,
+              );
+            }
+          }
+
+          // 4. Repair polyline/spline vertex refs after FILLET/REVERSE topology changes, then sync associative dims, hatches & table formulas!
+          nextDoc = repairDimensionVertexRefs(tab.doc, nextDoc);
+          nextDoc = syncAssociativeHatches(syncAssociativeDimensions(nextDoc));
+          nextDoc = syncDocumentTableFormulas(nextDoc);
+          // Manual edits inherit cumulative AI commit IDs but clear single-step AI meta so unrelated Undo never reverts UNITS!
+          nextDoc = {
+            ...nextDoc,
+            [AGENT_COMMITS_SYM]: getActiveAgentCommitIds(tab.doc),
+            [AGENT_COMMIT_META_SYM]: undefined,
+          } as TrackedCadDocument;
+        }
+
+        const pushedMain = pushUndo
+          ? pushUndoToStack(tab.undoStack, tab.doc, tab.undoControl, tab.undoGroupStarts, tab.undoMarks)
+          : null;
+        return {
+          ...tab,
+          doc: nextDoc,
+          undoStack: pushedMain ? pushedMain.undoStack : tab.undoStack,
+          undoGroupStarts: pushedMain ? pushedMain.undoGroupStarts : tab.undoGroupStarts,
+          undoMarks: pushedMain ? pushedMain.undoMarks : tab.undoMarks,
+          redoStack: pushUndo && tab.undoControl !== 'NONE' ? [] : tab.redoStack,
+          dirty: pushUndo ? true : tab.dirty,
+          editRevision: pushUndo ? tab.editRevision + 1 : tab.editRevision,
+        };
+      });
+
+      // Flush deduplicated warnings after state updater runs (immune to React StrictMode double-invoke!)
+      queueMicrotask(() => {
+        if (warningSet.size > 0) {
+          appendLogs(Array.from(warningSet));
+        }
+      });
+    },
+    [mutateTab, appendLogs],
+  );
+
+  const handleUndo = useCallback((skipActiveCheck?: unknown) => {
+    const skipActive = skipActiveCheck === true;
+    // Mid-command Ctrl+Z:
+    // - Multi-point commands with placed vertices undo their last point;
+    // - Other in-progress commands with placed points (e.g. MOVE after base point) cancel cleanly WITHOUT undoing earlier work;
+    // - Commands still at step 0 (no points placed) cancel and perform normal document undo!
+    if (activeCommand && skipActive) {
+      clearAllCommands();
+    } else if (activeCommand && !skipActive) {
+      const hasPlacedSteps =
+        activeCommand.points.length > 0 || (activeCommand.polyVerts?.length ?? 0) > 1;
+      const STEP_UNDO_CMDS = new Set([
+        'LINE', 'PLINE', 'SPLINE', 'MLINE', 'LEADER', 'REVCLOUD', 'WIPEOUT', 'AREA', 'SKETCH', 'SPLINECV', 'LASSO', 'FENCE',
+      ]);
+      if (hasPlacedSteps && STEP_UNDO_CMDS.has(activeCommand.name)) {
+        const pickTol = 10 / Math.max(doc.camera.zoom, 1e-6);
+        const res = handleCommandInput(
+          activeCommand,
+          'U',
+          doc,
+          cursorWorldRef.current,
+          pickTol,
+          prevSelectionByTabRef.current.get(currentTab.tabId),
+        );
+        setActiveCommand(res.nextState);
+        let stepOutcome: 'ok' | 'empty' | 'blocked_trace' = 'ok';
+        if (res.undoRedo === 'undo') {
+          mutateTab((tab) => {
+            const applied = applyUndoOnTab(tab);
+            stepOutcome = applied.outcome;
+            return applied.tab;
+          });
+        }
+        queueMicrotask(() => {
+          if (stepOutcome === 'blocked_trace') {
+            appendLogs(['TRACE mode active: base drawing is protected (read-only). Exit Trace to undo base-model edits.']);
+          } else if (res.logs && res.logs.length > 0) {
+            appendLogs(res.logs);
+          } else {
+            appendLogs(['Command step undone.']);
+          }
+        });
+        return;
+      }
+      if (hasPlacedSteps) {
+        clearAllCommands();
+        appendLogs(['*Cancel*']);
+        return;
+      }
+      clearAllCommands();
+      appendLogs(['*Cancel*']);
+    }
+
+    let undoOutcome: 'ok' | 'empty' | 'blocked_trace' = 'empty';
+    mutateTab((tab) => {
+      const applied = applyUndoOnTab(tab);
+      undoOutcome = applied.outcome;
+      return applied.tab;
+    });
+    queueMicrotask(() => {
+      if (undoOutcome === 'blocked_trace') {
+        appendLogs(['TRACE mode active: base drawing is protected (read-only). Exit Trace to undo base-model edits.']);
+      } else if (undoOutcome === 'ok') {
+        appendLogs(['UNDO']);
+      } else {
+        appendLogs(['Nothing to undo.']);
+      }
+    });
+  }, [activeCommand, clearAllCommands, currentTab.tabId, doc, mutateTab, appendLogs]);
+
+  const handleRedo = useCallback(() => {
+    let redoOutcome: 'ok' | 'empty' | 'blocked_trace' = 'empty';
+    mutateTab((tab) => {
+      if (tab.beditSession) {
+        if (tab.beditSession.redoStack.length === 0) return tab;
+        const next = tab.beditSession.redoStack[tab.beditSession.redoStack.length - 1];
+        redoOutcome = 'ok';
+        return {
+          ...tab,
+          doc: {
+            ...next,
+            camera: tab.doc.camera,
+            settings: tab.doc.settings,
+            activeSpace: tab.doc.activeSpace,
+            tiledVports: tab.doc.tiledVports,
+          },
+          beditSession: {
+            ...tab.beditSession,
+            ...pushUndoToStack(
+              tab.beditSession.undoStack,
+              tab.doc,
+              tab.beditSession.undoControl,
+              tab.beditSession.undoGroupStarts,
+              tab.beditSession.undoMarks,
+            ),
+            redoStack: tab.beditSession.redoStack.slice(0, -1),
+            dirty: true,
+          },
+          selectedIds: new Set(),
+        };
+      }
+
+      if (tab.redoStack.length === 0) return tab;
+      const next = tab.redoStack[tab.redoStack.length - 1];
+      if (tab.doc.activeTraceId) {
+        const altersBaseOrExitsTrace =
+          next.entities !== tab.doc.entities ||
+          !layersStructurallyEqual(next.layers, tab.doc.layers) ||
+          next.blocks !== tab.doc.blocks ||
+          !(next.traces?.some((t) => t.id === tab.doc.activeTraceId));
+        if (altersBaseOrExitsTrace) {
+          redoOutcome = 'blocked_trace';
+          return tab;
+        }
+      }
+      redoOutcome = 'ok';
+      const nextCommitMeta = getAgentCommitMeta(next);
+      const preserveViewFlags =
+        nextCommitMeta?.changedLayerViewFlags === true
+          ? false
+          : Boolean(tab.doc.activeTraceId) ||
+            (layersStructurallyEqual(next.layers, tab.doc.layers) &&
+              (next.entities !== tab.doc.entities ||
+                next.traces !== tab.doc.traces ||
+                next.blocks !== tab.doc.blocks ||
+                next.layouts !== tab.doc.layouts ||
+                next.constraints !== tab.doc.constraints));
+      const nextActiveSpace =
+        tab.doc.activeSpace === 'model' || next.layouts.some((l) => l.id === tab.doc.activeSpace)
+          ? tab.doc.activeSpace
+          : next.activeSpace === 'model' || next.layouts.some((l) => l.id === next.activeSpace)
+            ? next.activeSpace
+            : 'model';
+      const nextSettings =
+        nextCommitMeta?.changedUnits === true
+          ? { ...tab.doc.settings, units: next.settings.units }
+          : tab.doc.settings;
+      return {
+        ...tab,
+        doc: {
+          ...next,
+          layers: preserveViewFlags ? preserveViewLayerFlags(next.layers, tab.doc.layers) : next.layers,
+          activeTraceId: tab.doc.activeTraceId ?? null,
+          camera: tab.doc.camera,
+          settings: nextSettings,
+          activeSpace: nextActiveSpace,
+          tiledVports: tab.doc.tiledVports,
+        },
+        ...pushUndoToStack(tab.undoStack, tab.doc, tab.undoControl, tab.undoGroupStarts, tab.undoMarks),
+        redoStack: tab.redoStack.slice(0, -1),
+        selectedIds: new Set(),
+        dirty: true,
+        editRevision: tab.editRevision + 1,
+      };
+    });
+    queueMicrotask(() => {
+      if (redoOutcome === 'blocked_trace') {
+        appendLogs(['TRACE mode active: base drawing is protected (read-only). Exit Trace to redo base-model edits.']);
+      } else if (redoOutcome === 'ok') {
+        appendLogs(['REDO']);
+      } else {
+        appendLogs(['Nothing to redo.']);
+      }
+    });
+  }, [mutateTab, appendLogs]);
+
+  const setSelectedIds = useCallback(
+    (ids: Set<string>) => {
+      if (ids.size > 0) {
+        prevSelectionByTabRef.current.set(currentTab.tabId, new Set(ids));
+      }
+      mutateTab((tab) => ({ ...tab, selectedIds: ids }));
+    },
+    [currentTab.tabId, mutateTab],
+  );
+
+  const handleZoomExtents = useCallback(() => {
+    setZoomSignal((prev) => ({ id: (prev?.id ?? 0) + 1, kind: 'extents' }));
+  }, []);
+
+  const handleZoomWindow = useCallback((p1: Point2D, p2: Point2D) => {
+    setZoomSignal((prev) => ({ id: (prev?.id ?? 0) + 1, kind: 'window', p1, p2 }));
+  }, []);
+
+  const handleZoomFactor = useCallback(
+    (factor: number) => {
+      commitDocChange(
+        (d) => ({ ...d, camera: { ...d.camera, zoom: Math.max(1e-5, Math.min(10000, d.camera.zoom * factor)) } }),
+        false,
+      );
+    },
+    [commitDocChange],
+  );
+
+  // Exporters (during BEDIT, always serialize savedDoc so the main drawing is never corrupted —
+  // even when triggered via scripted `(command "SAVE")` / `.scr SAVE` / `DXFOUT` / `DWGOUT` / `SVGOUT`!)
+  const exportableDoc = currentTab.beditSession ? currentTab.beditSession.savedDoc : doc;
+
+  const updateUndoMeta = useCallback(
+    (undoMeta: { undoGroupStarts?: number[]; undoMarks?: number[]; undoControl?: UndoControlMode; undoAuto?: boolean }) => {
+      mutateTab((tab) => {
+        if (tab.beditSession) {
+          return {
+            ...tab,
+            beditSession: {
+              ...tab.beditSession,
+              ...(undoMeta.undoGroupStarts ? { undoGroupStarts: undoMeta.undoGroupStarts } : {}),
+              ...(undoMeta.undoMarks ? { undoMarks: undoMeta.undoMarks } : {}),
+              ...(undoMeta.undoControl ? { undoControl: undoMeta.undoControl } : {}),
+              ...(undoMeta.undoAuto !== undefined ? { undoAuto: undoMeta.undoAuto } : {}),
+            },
+          };
+        }
+        return {
+          ...tab,
+          ...(undoMeta.undoGroupStarts ? { undoGroupStarts: undoMeta.undoGroupStarts } : {}),
+          ...(undoMeta.undoMarks ? { undoMarks: undoMeta.undoMarks } : {}),
+          ...(undoMeta.undoControl ? { undoControl: undoMeta.undoControl } : {}),
+          ...(undoMeta.undoAuto !== undefined ? { undoAuto: undoMeta.undoAuto } : {}),
+        };
+      });
+    },
+    [mutateTab],
+  );
+
+  const applyScriptHistoryResult = useCallback(
+    (
+      rawNextDoc: CadDocument,
+      nextUndo: CadDocument[],
+      nextRedo: CadDocument[],
+      undoMeta?: { undoGroupStarts?: number[]; undoMarks?: number[]; undoControl?: UndoControlMode; undoAuto?: boolean },
+    ) => {
+      mutateTab((tab) => {
+        const docChanged = rawNextDoc !== tab.doc;
+        if (tab.beditSession) {
+          const nextControl = undoMeta?.undoControl ?? tab.beditSession.undoControl;
+          const nextAuto = undoMeta?.undoAuto ?? tab.beditSession.undoAuto;
+          const rawGroups = undoMeta?.undoGroupStarts ?? tab.beditSession.undoGroupStarts;
+          const rawMarks = undoMeta?.undoMarks ?? tab.beditSession.undoMarks;
+          const capped = capUndoStackState(nextUndo, nextControl, rawGroups, rawMarks);
+          const trimmedRedo =
+            nextControl === 'NONE'
+              ? []
+              : nextRedo.length > MAX_UNDO_HISTORY
+                ? nextRedo.slice(-MAX_UNDO_HISTORY)
+                : nextRedo;
+          return {
+            ...tab,
+            doc: rawNextDoc,
+            beditSession: {
+              ...tab.beditSession,
+              undoStack: capped.undoStack,
+              redoStack: trimmedRedo,
+              undoGroupStarts: capped.undoGroupStarts,
+              undoMarks: capped.undoMarks,
+              undoControl: nextControl,
+              undoAuto: nextAuto,
+              dirty: docChanged ? true : tab.beditSession.dirty,
+            },
+            selectedIds: docChanged ? new Set() : tab.selectedIds,
+          };
+        }
+        let nextDoc = rawNextDoc;
+        if (docChanged) {
+          const prevFixIds = new Set(
+            (tab.doc.constraints ?? []).filter((c) => c.kind === 'fix').flatMap((c) => c.entityIds),
+          );
+          const nextFixIds = new Set(
+            (nextDoc.constraints ?? []).filter((c) => c.kind === 'fix').flatMap((c) => c.entityIds),
+          );
+          if (prevFixIds.size > 0 && nextFixIds.size > 0) {
+            const prevById = new Map(tab.doc.entities.map((e) => [e.id, e]));
+            const pinnedEntities = nextDoc.entities.map((e) => {
+              if (!prevFixIds.has(e.id) || !nextFixIds.has(e.id)) return e;
+              const prevE = prevById.get(e.id);
+              return prevE ? restoreFixedEntityGeometry(prevE, e) : e;
+            });
+            nextDoc = { ...nextDoc, entities: pinnedEntities };
+          }
+          if ((nextDoc.constraints?.length ?? 0) > 0) {
+            nextDoc = solveConstraints(nextDoc).doc;
+          }
+          nextDoc = repairDimensionVertexRefs(tab.doc, nextDoc);
+          nextDoc = syncAssociativeHatches(syncAssociativeDimensions(nextDoc));
+          nextDoc = syncDocumentTableFormulas(nextDoc);
+        }
+        const nextControl = undoMeta?.undoControl ?? tab.undoControl;
+        const nextAuto = undoMeta?.undoAuto ?? tab.undoAuto;
+        const rawGroups = undoMeta?.undoGroupStarts ?? tab.undoGroupStarts;
+        const rawMarks = undoMeta?.undoMarks ?? tab.undoMarks;
+        const capped = capUndoStackState(nextUndo, nextControl, rawGroups, rawMarks);
+        const trimmedRedo =
+          nextControl === 'NONE'
+            ? []
+            : nextRedo.length > MAX_UNDO_HISTORY
+              ? nextRedo.slice(-MAX_UNDO_HISTORY)
+              : nextRedo;
+        return {
+          ...tab,
+          doc: nextDoc,
+          undoStack: capped.undoStack,
+          redoStack: trimmedRedo,
+          undoGroupStarts: capped.undoGroupStarts,
+          undoMarks: capped.undoMarks,
+          undoControl: nextControl,
+          undoAuto: nextAuto,
+          dirty: docChanged ? true : tab.dirty,
+          editRevision: docChanged ? tab.editRevision + 1 : tab.editRevision,
+          selectedIds: docChanged ? new Set() : tab.selectedIds,
+        };
+      });
+    },
+    [mutateTab],
+  );
+
+  const applyInteractiveUndoOption = useCallback(
+    (optRaw: string, opt2Raw?: string) => {
+      const opt = optRaw.trim().toUpperCase().replace(/^[_.]*/, '');
+      const opt2 = opt2Raw?.trim().toUpperCase().replace(/^[_.]*/, '');
+      if (!opt) {
+        handleUndo();
+        return;
+      }
+      if (/^[+-]?\d+$/.test(opt)) {
+        const rawCount = Number(opt);
+        const count = Math.trunc(rawCount);
+        if (!Number.isSafeInteger(rawCount) || !Number.isSafeInteger(count) || count <= 0) {
+          appendLogs([`> UNDO ${optRaw}`, `UNDO: Expected positive integer step count, got "${optRaw}".`]);
+          return;
+        }
+        let undoneCount = 0;
+        let blockedTrace = false;
+        mutateTab((tab) => {
+          // Reset on each updater invocation so React StrictMode double-invocations never double-count!
+          undoneCount = 0;
+          blockedTrace = false;
+          let cur = tab;
+          for (let k = 0; k < count; k++) {
+            const applied = applyUndoOnTab(cur);
+            if (applied.outcome === 'blocked_trace') {
+              blockedTrace = true;
+              break;
+            }
+            if (applied.outcome === 'empty') break;
+            cur = applied.tab;
+            undoneCount++;
+          }
+          return cur;
+        });
+        queueMicrotask(() => {
+          if (blockedTrace) {
+            appendLogs([`> UNDO ${count}`, 'TRACE mode active: base drawing is protected (read-only). Exit Trace to undo base-model edits.']);
+          } else if (undoneCount === 0) {
+            appendLogs([`> UNDO ${count}`, 'Nothing to undo.']);
+          } else {
+            appendLogs([`> UNDO ${count}`, `UNDO: Reverted ${undoneCount} operation(s).`]);
+          }
+        });
+        return;
+      }
+      if (opt === 'BE' || opt === 'BEGIN' || opt === 'G' || opt === 'GROUP') {
+        let disabled = false;
+        mutateTab((tab) => {
+          disabled = false;
+          if (tab.beditSession) {
+            if (tab.beditSession.undoControl === 'NONE') {
+              disabled = true;
+              return tab;
+            }
+            return {
+              ...tab,
+              beditSession: {
+                ...tab.beditSession,
+                undoGroupStarts: [...tab.beditSession.undoGroupStarts, tab.beditSession.undoStack.length],
+              },
+            };
+          }
+          if (tab.undoControl === 'NONE') {
+            disabled = true;
+            return tab;
+          }
+          return { ...tab, undoGroupStarts: [...tab.undoGroupStarts, tab.undoStack.length] };
+        });
+        queueMicrotask(() => {
+          appendLogs([`> UNDO ${opt}`, disabled ? 'UNDO Group is disabled while UNDO Control is NONE.' : 'UNDO Group started.']);
+        });
+        return;
+      }
+      if (opt === 'E' || opt === 'END') {
+        let hadOpenGroup = false;
+        mutateTab((tab) => {
+          hadOpenGroup = false;
+          if (tab.beditSession) {
+            const starts = [...tab.beditSession.undoGroupStarts];
+            if (starts.length === 0) return tab;
+            hadOpenGroup = true;
+            const startLen = starts.pop()!;
+            const collapsed =
+              tab.beditSession.undoStack.length > startLen + 1
+                ? tab.beditSession.undoStack.slice(0, startLen + 1)
+                : tab.beditSession.undoStack;
+            const capped = capUndoStackState(
+              collapsed,
+              tab.beditSession.undoControl,
+              shiftAndPruneUndoIndices(starts, 0, collapsed.length),
+              shiftAndPruneUndoIndices(tab.beditSession.undoMarks, 0, collapsed.length),
+            );
+            return {
+              ...tab,
+              beditSession: {
+                ...tab.beditSession,
+                undoStack: capped.undoStack,
+                undoGroupStarts: capped.undoGroupStarts,
+                undoMarks: capped.undoMarks,
+              },
+            };
+          }
+          const starts = [...tab.undoGroupStarts];
+          if (starts.length === 0) return tab;
+          hadOpenGroup = true;
+          const startLen = starts.pop()!;
+          const collapsed =
+            tab.undoStack.length > startLen + 1
+              ? tab.undoStack.slice(0, startLen + 1)
+              : tab.undoStack;
+          const capped = capUndoStackState(
+            collapsed,
+            tab.undoControl,
+            shiftAndPruneUndoIndices(starts, 0, collapsed.length),
+            shiftAndPruneUndoIndices(tab.undoMarks, 0, collapsed.length),
+          );
+          return {
+            ...tab,
+            undoStack: capped.undoStack,
+            undoGroupStarts: capped.undoGroupStarts,
+            undoMarks: capped.undoMarks,
+          };
+        });
+        queueMicrotask(() => {
+          appendLogs([`> UNDO ${opt}`, hadOpenGroup ? 'UNDO Group ended.' : 'UNDO End: No active UNDO group to end.']);
+        });
+        return;
+      }
+      if (opt === 'M' || opt === 'MARK') {
+        let disabled = false;
+        mutateTab((tab) => {
+          disabled = false;
+          if (tab.beditSession) {
+            if (tab.beditSession.undoControl === 'NONE') {
+              disabled = true;
+              return tab;
+            }
+            return {
+              ...tab,
+              beditSession: {
+                ...tab.beditSession,
+                undoMarks: [...tab.beditSession.undoMarks, tab.beditSession.undoStack.length],
+              },
+            };
+          }
+          if (tab.undoControl === 'NONE') {
+            disabled = true;
+            return tab;
+          }
+          return { ...tab, undoMarks: [...tab.undoMarks, tab.undoStack.length] };
+        });
+        queueMicrotask(() => {
+          appendLogs([`> UNDO ${opt}`, disabled ? 'UNDO Mark is disabled while UNDO Control is NONE.' : 'UNDO Mark placed.']);
+        });
+        return;
+      }
+      if (opt === 'B' || opt === 'BACK') {
+        let undoneCount = 0;
+        let blockedTrace = false;
+        let hadMark = false;
+        mutateTab((tab) => {
+          undoneCount = 0;
+          blockedTrace = false;
+          hadMark = false;
+          const marks = tab.beditSession ? [...tab.beditSession.undoMarks] : [...tab.undoMarks];
+          const targetLen = marks.length > 0 ? ((hadMark = true), marks.pop()!) : 0;
+          let cur: DocTabState = tab.beditSession
+            ? { ...tab, beditSession: { ...tab.beditSession, undoMarks: marks } }
+            : { ...tab, undoMarks: marks };
+          while ((cur.beditSession ? cur.beditSession.undoStack.length : cur.undoStack.length) > targetLen) {
+            const applied = applyUndoOnTab(cur);
+            if (applied.outcome === 'blocked_trace') {
+              blockedTrace = true;
+              break;
+            }
+            if (applied.outcome === 'empty') break;
+            cur = applied.tab;
+            undoneCount++;
+          }
+          return cur;
+        });
+        queueMicrotask(() => {
+          if (blockedTrace) {
+            appendLogs([`> UNDO ${opt}`, 'TRACE mode active: base drawing is protected (read-only). Exit Trace to undo base-model edits.']);
+          } else if (undoneCount === 0) {
+            appendLogs([`> UNDO ${opt}`, hadMark ? 'UNDO Back: Already at mark.' : 'Nothing to undo.']);
+          } else {
+            appendLogs([`> UNDO ${opt}`, `UNDO Back: Reverted ${undoneCount} operation(s)${hadMark ? ' to mark' : ' (no mark set — reverted to start of history)'}.`]);
+          }
+        });
+        return;
+      }
+      if (opt === 'C' || opt === 'CONTROL') {
+        const mode: UndoControlMode = opt2 === 'NONE' || opt2 === 'ONE' || opt2 === 'ALL' ? opt2 : 'ALL';
+        if (opt2 && opt2 !== 'NONE' && opt2 !== 'ONE' && opt2 !== 'ALL') {
+          appendLogs([`> UNDO C ${opt2Raw}`, `UNDO Control: Unrecognized mode "${opt2Raw}". Use ALL, ONE, or NONE.`]);
+          return;
+        }
+        mutateTab((tab) => {
+          if (tab.beditSession) {
+            const bs = tab.beditSession;
+            const dropped = mode === 'ONE' ? Math.max(0, bs.undoStack.length - 1) : 0;
+            const nextStack = mode === 'NONE' ? [] : mode === 'ONE' ? bs.undoStack.slice(-1) : bs.undoStack;
+            return {
+              ...tab,
+              beditSession: {
+                ...bs,
+                undoControl: mode,
+                undoStack: nextStack,
+                redoStack: mode === 'NONE' ? [] : bs.redoStack,
+                undoGroupStarts: mode === 'NONE' ? [] : shiftAndPruneUndoIndices(bs.undoGroupStarts, dropped, nextStack.length),
+                undoMarks: mode === 'NONE' ? [] : shiftAndPruneUndoIndices(bs.undoMarks, dropped, nextStack.length),
+              },
+            };
+          }
+          const dropped = mode === 'ONE' ? Math.max(0, tab.undoStack.length - 1) : 0;
+          const nextStack = mode === 'NONE' ? [] : mode === 'ONE' ? tab.undoStack.slice(-1) : tab.undoStack;
+          return {
+            ...tab,
+            undoControl: mode,
+            undoStack: nextStack,
+            redoStack: mode === 'NONE' ? [] : tab.redoStack,
+            undoGroupStarts: mode === 'NONE' ? [] : shiftAndPruneUndoIndices(tab.undoGroupStarts, dropped, nextStack.length),
+            undoMarks: mode === 'NONE' ? [] : shiftAndPruneUndoIndices(tab.undoMarks, dropped, nextStack.length),
+          };
+        });
+        appendLogs([`> UNDO CONTROL ${mode}`, `UNDO Control set to ${mode}.`]);
+        return;
+      }
+      if (opt === 'A' || opt === 'AUTO') {
+        const mode = opt2 === 'OFF' ? 'OFF' : 'ON';
+        if (opt2 && opt2 !== 'ON' && opt2 !== 'OFF') {
+          appendLogs([`> UNDO A ${opt2Raw}`, `UNDO Auto: Unrecognized mode "${opt2Raw}". Use ON or OFF.`]);
+          return;
+        }
+        const autoVal = mode === 'ON';
+        mutateTab((tab) =>
+          tab.beditSession
+            ? { ...tab, beditSession: { ...tab.beditSession, undoAuto: autoVal } }
+            : { ...tab, undoAuto: autoVal },
+        );
+        appendLogs([`> UNDO AUTO ${mode}`, `UNDO Auto set to ${mode}.`]);
+        return;
+      }
+      appendLogs([`> UNDO ${optRaw}`, `UNDO: Unrecognized option "${optRaw}".`]);
+    },
+    [handleUndo, mutateTab, appendLogs],
+  );
+
+  const handleNewBlankDrawing = useCallback(
+    (units?: CadUnit) => {
+      const targetUnits = units ?? doc.settings.units;
+      const name = nextUntitledDrawingName(tabsRef.current);
+      const blankDoc = createBlankDocument(name, targetUnits);
+      const fileName = formatDrawingFileName(blankDoc.name, defaultDrawingFormat);
+      const nextTabs = [...tabsRef.current, makeFreshTab(blankDoc, fileName)];
+      tabsRef.current = nextTabs;
+      setTabs(nextTabs);
+      setActiveTabIdx(nextTabs.length - 1);
+      clearAllCommands();
+      appendLogs([
+        `NEW: Opened blank ${defaultDrawingFormat.toUpperCase()} drawing "${fileName}" (${targetUnits}).`,
+      ]);
+    },
+    [doc.settings.units, defaultDrawingFormat, clearAllCommands, appendLogs],
+  );
+
+  const handleUpdateDefaultDrawingFormat = useCallback(
+    (nextFormat: DefaultDrawingFormat) => {
+      const saved = writeDefaultDrawingFormat(nextFormat);
+      setDefaultDrawingFormat(saved);
+      mutateTab((tab) => {
+        if (
+          !tab.dirty &&
+          tab.doc.entities.length === 0 &&
+          /^Drawing\d+$/i.test(tab.doc.name) &&
+          (!tab.sourceFileName || /^Drawing\d+\.(dwg|dxf|f2d)$/i.test(tab.sourceFileName))
+        ) {
+          return { ...tab, sourceFileName: formatDrawingFileName(tab.doc.name, saved) };
+        }
+        return tab;
+      });
+      appendLogs([`Settings: Default new drawing file type set to .${saved} (${saved.toUpperCase()}).`]);
+    },
+    [mutateTab, appendLogs],
+  );
+
+  const fetchFileAssociations = useCallback(async (): Promise<FileAssociationStatusResponse | null> => {
+    setFileAssocLoading(true);
+    try {
+      const ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
+      const timer = ctrl ? window.setTimeout(() => ctrl.abort(), 2000) : null;
+      try {
+        const res = await fetch('/__file-associations', {
+          cache: 'no-store',
+          signal: ctrl?.signal,
+        });
+        if (!res.ok) {
+          const fallback: FileAssociationStatusResponse = { supported: false, items: [] };
+          setFileAssocStatus(fallback);
+          return fallback;
+        }
+        const ct = res.headers.get('content-type') || '';
+        if (!ct.toLowerCase().includes('application/json')) {
+          const fallback: FileAssociationStatusResponse = { supported: false, items: [] };
+          setFileAssocStatus(fallback);
+          return fallback;
+        }
+        const parsed = normalizeFileAssociationStatus(await res.json());
+        setFileAssocStatus(parsed);
+        return parsed;
+      } finally {
+        if (timer !== null) window.clearTimeout(timer);
+      }
+    } catch {
+      const fallback: FileAssociationStatusResponse = { supported: false, items: [] };
+      setFileAssocStatus(fallback);
+      return fallback;
+    } finally {
+      setFileAssocLoading(false);
+    }
+  }, []);
+
+  const applyFileAssociations = useCallback(
+    async (
+      extensions: CadAssociationExt[],
+      openWindowsSettingsOnLock = true,
+    ): Promise<FileAssociationStatusResponse | null> => {
+      setFileAssocBusy(true);
+      setFileAssocMessage(null);
+      try {
+        const res = await fetch('/__file-associations', {
+          method: 'POST',
+          cache: 'no-store',
+          headers: {
+            'Content-Type': 'application/json',
+            'X-Free2dCad-Action': '1',
+          },
+          body: JSON.stringify({ extensions, openWindowsSettingsOnLock }),
+        });
+        if (!res.ok) {
+          const errText = await res.text().catch(() => res.statusText);
+          const msg = `Could not update file associations (${res.status}): ${errText}`;
+          setFileAssocMessage(msg);
+          appendLogs([`DEFAULTAPPS: ${msg}`]);
+          return null;
+        }
+        const parsed = normalizeFileAssociationStatus(await res.json());
+        setFileAssocStatus(parsed);
+        const activeList = parsed.items.filter((it) => it.isDefault).map((it) => it.ext);
+        const lockedList = parsed.lockedExtensions ?? [];
+        let msg: string;
+        if (lockedList.length > 0) {
+          msg = `Registered ${lockedList.join(', ')} in Windows. Confirm Desk2D in Windows Default Apps, then click Refresh.`;
+        } else if (activeList.length > 0) {
+          msg = `Desk2D is now the default app for: ${activeList.join(', ')}.`;
+        } else {
+          msg = 'Restored previous Windows default apps for all CAD file types.';
+        }
+        setFileAssocMessage(msg);
+        appendLogs([`DEFAULTAPPS: ${msg}`]);
+        return parsed;
+      } catch (err) {
+        const msg = `Could not update file associations: ${(err as Error).message}`;
+        setFileAssocMessage(msg);
+        appendLogs([`DEFAULTAPPS: ${msg}`]);
+        return null;
+      } finally {
+        setFileAssocBusy(false);
+      }
+    },
+    [appendLogs],
+  );
+
+  const openWindowsDefaultApps = useCallback(() => {
+    void fetch('/__open-default-apps', {
+      method: 'POST',
+      cache: 'no-store',
+      headers: { 'X-Free2dCad-Action': '1' },
+    })
+      .then((r) => {
+        if (r.ok) {
+          setFileAssocMessage(
+            'Opened Windows Default Apps — select Desk2D for your preferred extensions, then click Refresh.',
+          );
+          appendLogs(['DEFAULTAPPS: Opened Windows Settings -> Default Apps.']);
+        }
+      })
+      .catch(() => {
+        setFileAssocMessage(
+          'Could not launch Windows Settings automatically. Open Windows Settings -> Apps -> Default apps -> Desk2D.',
+        );
+      });
+  }, [appendLogs]);
+
+  const handleUpdateSuppressDefaultAppPrompt = useCallback(
+    (suppressed: boolean) => {
+      const saved = writeSuppressDefaultAppPrompt(suppressed);
+      setSuppressDefaultAppPrompt(saved);
+      appendLogs([
+        saved
+          ? 'Settings: Startup default-app prompt disabled (re-enable anytime in Settings).'
+          : 'Settings: Startup default-app prompt enabled.',
+      ]);
+    },
+    [appendLogs],
+  );
+
+  // Prompt on startup to register Free2dCad as default app for CAD files until user checks "Don't ask again"
+  // or all supported CAD file types are already set to Free2dCad.
+  useEffect(() => {
+    if (startupAssocCheckedRef.current) return;
+    startupAssocCheckedRef.current = true;
+    void fetchFileAssociations().then((status) => {
+      if (shouldPromptForDefaultApps(status, readSuppressDefaultAppPrompt())) {
+        setFileAssocMessage(null);
+        setDialog((cur) => (cur === null ? 'defaultApps' : cur));
+      }
+    });
+  }, [fetchFileAssociations]);
+
+  // Refresh live Windows file-association status whenever opening Settings or Default Apps dialog
+  useEffect(() => {
+    if (dialog === 'units' || dialog === 'defaultApps') {
+      setFileAssocMessage(null);
+      void fetchFileAssociations();
+    }
+  }, [dialog, fetchFileAssociations]);
+
+  const handleSaveProject = useCallback(
+    (overrideDoc?: CadDocument, keepDirty = false, forceFormat?: DefaultDrawingFormat) => {
+      const targetDoc = currentTab.beditSession
+        ? currentTab.beditSession.savedDoc
+        : isCadDoc(overrideDoc)
+          ? overrideDoc
+          : exportableDoc;
+      const saveFormat = forceFormat ?? resolveDrawingFileFormat(currentTab.sourceFileName, defaultDrawingFormat);
+      const savedName = formatDrawingFileName(targetDoc.name, saveFormat);
+      let saveLogs: string[];
+      try {
+        if (saveFormat === 'dwg') {
+          const dwgBytes = writeDwg(targetDoc);
+          const simplifications = summarizeDwgExportSimplifications(targetDoc);
+          downloadBlob(
+            new Blob([dwgBytes as unknown as BlobPart], { type: 'application/octet-stream' }),
+            savedName,
+          );
+          saveLogs = [
+            currentTab.beditSession
+              ? `Saved pre-BEDIT binary DWG "${savedName}" (AC1004, ${dwgBytes.length} bytes). (Use BSAVE to commit pending block edits.)`
+              : `Saved binary DWG "${savedName}" (AC1004, ${dwgBytes.length} bytes, ${targetDoc.entities.length} entities, ${targetDoc.layers.length} layers).`,
+            ...(simplifications.length > 0
+              ? [`DWG save notice (AC1004 compatibility): ${simplifications.join('; ')}.`]
+              : []),
+          ];
+        } else if (saveFormat === 'dxf') {
+          const dxf = writeDxf(targetDoc);
+          const simplifications = summarizeDxfExportSimplifications(targetDoc);
+          downloadBlob(new Blob([dxf], { type: 'application/dxf' }), savedName);
+          saveLogs = [
+            currentTab.beditSession
+              ? `Saved pre-BEDIT ASCII DXF "${savedName}". (Use BSAVE to commit pending block edits.)`
+              : `Saved ASCII DXF "${savedName}" (${targetDoc.entities.length} entities, ${targetDoc.layers.length} layers).`,
+            ...(simplifications.length > 0
+              ? [`DXF save notice (AC1015 compatibility): ${simplifications.join('; ')}. Save as .f2d to keep full Free2dCad metadata.`]
+              : []),
+          ];
+        } else {
+          const json = serializeProject(targetDoc);
+          downloadBlob(new Blob([json], { type: 'application/json' }), savedName);
+          saveLogs = [
+            currentTab.beditSession
+              ? `Saved pre-BEDIT drawing "${savedName}". (Use BSAVE to commit pending block edits.)`
+              : `Saved project "${savedName}".`,
+          ];
+        }
+      } catch (err) {
+        appendLogs([`Save error (${savedName}): ${(err as Error).message}`]);
+        return;
+      }
+      mutateTab((tab) => ({ ...tab, dirty: keepDirty ? true : false, sourceFileName: savedName }));
+      // Release or shrink this window's autosave slot when a drawing is cleanly saved (reclaims quota on multi-window RDS)
+      if (!keepDirty) {
+        const remainingDirtyDocs = tabs
+          .filter((t, i) => i !== safeIdx && t.dirty)
+          .map((t) => (t.beditSession ? t.beditSession.savedDoc : t.doc));
+        const otherBeditDirty = tabs.some((t, i) => i !== safeIdx && Boolean(t.beditSession?.dirty));
+        if (remainingDirtyDocs.length === 0 && !otherBeditDirty && !currentTab.beditSession?.dirty) {
+          releaseInstanceAutosave(instanceIdRef.current);
+          void deleteLargeAutosaveIdb(instanceIdRef.current);
+        } else if (remainingDirtyDocs.length > 0) {
+          const heavyRemaining = remainingDirtyDocs.some((d) => isHeavyAutosaveDoc(d));
+          if (heavyRemaining) {
+            releaseInstanceAutosave(instanceIdRef.current);
+            const docsCopy = remainingDirtyDocs;
+            window.setTimeout(() => {
+              const shrunk =
+                docsCopy.length === 1
+                  ? { docName: docsCopy[0].name, serialized: serializeProject(docsCopy[0], true) }
+                  : {
+                      docName: `${docsCopy[0].name} (+${docsCopy.length - 1})`,
+                      serialized: JSON.stringify({
+                        format: 'Free2dCadAutosaveMultiTab',
+                        schemaVersion: 1,
+                        docs: docsCopy.map((d) => serializeProject(d, true)),
+                      }),
+                    };
+              void writeLargeAutosaveIdb(instanceIdRef.current, shrunk.docName, shrunk.serialized);
+            }, 0);
+          } else {
+            const shrunk =
+              remainingDirtyDocs.length === 1
+                ? { docName: remainingDirtyDocs[0].name, serialized: serializeProject(remainingDirtyDocs[0], true) }
+                : {
+                    docName: `${remainingDirtyDocs[0].name} (+${remainingDirtyDocs.length - 1})`,
+                    serialized: JSON.stringify({
+                      format: 'Free2dCadAutosaveMultiTab',
+                      schemaVersion: 1,
+                      docs: remainingDirtyDocs.map((d) => serializeProject(d, true)),
+                    }),
+                  };
+            writeInstanceAutosave(instanceIdRef.current, shrunk.docName, shrunk.serialized);
+          }
+        }
+      }
+      appendLogs(saveLogs);
+    },
+    [
+      exportableDoc,
+      currentTab.beditSession,
+      currentTab.sourceFileName,
+      defaultDrawingFormat,
+      tabs,
+      safeIdx,
+      mutateTab,
+      appendLogs,
+    ],
+  );
+
+  const handleExportDwg = useCallback(
+    (overrideDoc?: CadDocument) => {
+      try {
+        const targetDoc = currentTab.beditSession
+          ? currentTab.beditSession.savedDoc
+          : isCadDoc(overrideDoc)
+            ? overrideDoc
+            : exportableDoc;
+        const dwgBytes = writeDwg(targetDoc);
+        const simplifications = summarizeDwgExportSimplifications(targetDoc);
+        downloadBlob(
+          new Blob([dwgBytes as unknown as BlobPart], { type: 'application/octet-stream' }),
+          `${targetDoc.name}.dwg`,
+        );
+        appendLogs([
+          `Exported binary DWG "${targetDoc.name}.dwg" (AC1004, ${dwgBytes.length} bytes, ${targetDoc.entities.length} entities, ${targetDoc.layers.length} layers).`,
+          `DWG export warning (AC1004 compatibility): ${simplifications.join('; ')}. Use DXFOUT for full AC1015 DXF exchange.`,
+        ]);
+      } catch (err) {
+        appendLogs([`DWG export error: ${(err as Error).message}`]);
+      }
+    },
+    [exportableDoc, currentTab.beditSession, appendLogs],
+  );
+
+  const handleExportDxf = useCallback(
+    (overrideDoc?: CadDocument) => {
+      const targetDoc = currentTab.beditSession
+        ? currentTab.beditSession.savedDoc
+        : isCadDoc(overrideDoc)
+          ? overrideDoc
+          : exportableDoc;
+      const dxf = writeDxf(targetDoc);
+      const simplifications = summarizeDxfExportSimplifications(targetDoc);
+      downloadBlob(new Blob([dxf], { type: 'application/dxf' }), `${targetDoc.name}.dxf`);
+      appendLogs([
+        `Exported ASCII DXF "${targetDoc.name}.dxf" (${targetDoc.entities.length} entities, ${targetDoc.layers.length} layers).`,
+        ...(simplifications.length > 0
+          ? [`DXF export notice (AC1015 compatibility): ${simplifications.join('; ')}. Save as .f2d to keep full Free2dCad metadata.`]
+          : []),
+      ]);
+    },
+    [exportableDoc, currentTab.beditSession, appendLogs],
+  );
+
+  const handleAttachImageFile = useCallback(
+    (file: File) => {
+      if (doc.activeSpace !== 'model') {
+        const layoutName = doc.layouts.find((l) => l.id === doc.activeSpace)?.name ?? 'Paper Space';
+        appendLogs([
+          `Paper Space is active ("${layoutName}"): IMAGEATTACH targets Model Space geometry. Switch to Model Space (click "Model" or type MSPACE) first.`,
+        ]);
+        return;
+      }
+      const reader = new FileReader();
+      reader.onload = () => {
+        const rawDataUrl = String(reader.result || '');
+        if (!rawDataUrl) return;
+        const img = new Image();
+        img.onload = () => {
+          // Normalize WebP/GIF/BMP/SVG attachments to PNG data URLs so Vector PDF export embeds every browser-attached image!
+          let finalDataUrl = rawDataUrl;
+          if (!/^image\/(png|jpe?g)$/i.test(file.type) && img.naturalWidth > 0 && img.naturalHeight > 0) {
+            try {
+              const off = document.createElement('canvas');
+              off.width = img.naturalWidth;
+              off.height = img.naturalHeight;
+              const octx = off.getContext('2d');
+              if (octx) {
+                octx.drawImage(img, 0, 0);
+                const pngUrl = off.toDataURL('image/png');
+                if (pngUrl.startsWith('data:image/png')) finalDataUrl = pngUrl;
+              }
+            } catch {
+              // Keep original data URL if canvas transcode is unavailable
+            }
+          }
+          const aspect = img.naturalHeight > 0 ? img.naturalHeight / img.naturalWidth : 1;
+          const worldW = Math.max(50, Math.round(320 / Math.max(doc.camera.zoom, 0.05)));
+          const worldH = Math.max(10, Math.round(worldW * aspect));
+          const place = { x: Math.round(doc.camera.x - worldW * 0.5), y: Math.round(doc.camera.y - worldH * 0.5) };
+          const ent: ImageEntity = {
+            ...makeBaseProps(doc),
+            type: 'image',
+            position: place,
+            width: worldW,
+            height: worldH,
+            rotation: 0,
+            opacity: 0.85,
+            dataUrl: finalDataUrl,
+            name: file.name,
+          };
+          commitDocChange((d) => ({ ...d, entities: [...d.entities, ent] }), true);
+          setSelectedIds(new Set([ent.id]));
+          appendLogs([`IMAGEATTACH: Placed "${file.name}" (${worldW}×${worldH}) at (${place.x}, ${place.y}).`]);
+        };
+        img.onerror = () => {
+          appendLogs([`IMAGEATTACH error: Could not decode image "${file.name}".`]);
+        };
+        img.src = rawDataUrl;
+      };
+      reader.readAsDataURL(file);
+    },
+    [doc, commitDocChange, setSelectedIds, appendLogs],
+  );
+
+  const handleExportSvg = useCallback(
+    (overrideDoc?: CadDocument) => {
+      const targetDoc = currentTab.beditSession
+        ? currentTab.beditSession.savedDoc
+        : isCadDoc(overrideDoc)
+          ? overrideDoc
+          : exportableDoc;
+      const svg = exportDocumentToSvg(targetDoc, { theme: 'light', background: true });
+      downloadBlob(new Blob([svg], { type: 'image/svg+xml' }), `${targetDoc.name}.svg`);
+      appendLogs([`Exported Vector SVG "${targetDoc.name}.svg".`]);
+    },
+    [exportableDoc, currentTab.beditSession, appendLogs],
+  );
+
+  const handleExportPdf = useCallback(
+    (layout: LayoutConfig) => {
+      // Unified with PUBLISH: full v3 entities (GD&T, Regions, Gradients, ArcText, XREFs), MVIEW, paperEntities, FIELD & .ctb!
+      const pdfBytes = exportDocumentToPdf(exportableDoc, layout);
+      const pdfNotices = summarizePdfExportSimplifications(exportableDoc);
+      downloadBlob(
+        new Blob([pdfBytes as unknown as BlobPart], { type: 'application/pdf' }),
+        `${exportableDoc.name}_${layout.paperSize}.pdf`,
+      );
+      appendLogs([
+        `Plotted Vector PDF "${exportableDoc.name}_${layout.paperSize}.pdf" (${layout.paperSize} ${layout.orientation}).`,
+        ...(pdfNotices.length > 0 ? [`PDF export notice: ${pdfNotices.join('; ')}.`] : []),
+      ]);
+    },
+    [exportableDoc, appendLogs],
+  );
+
+  const handleExportPng = useCallback(() => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    canvas.toBlob((blob) => {
+      if (!blob) return;
+      downloadBlob(blob, `${doc.name}.png`);
+      appendLogs([`Exported viewport snapshot "${doc.name}.png".`]);
+    }, 'image/png');
+  }, [doc.name, appendLogs]);
+
+  const handleExportETransmit = useCallback(() => {
+    try {
+      const zip = createETransmitPackage(exportableDoc);
+      downloadBlob(new Blob([zip as unknown as BlobPart], { type: 'application/zip' }), `${exportableDoc.name}_eTransmit.zip`);
+      appendLogs([`ETRANSMIT: Packaged DWG + DXF + F2D + manifest into "${exportableDoc.name}_eTransmit.zip" (${zip.length} bytes).`]);
+    } catch (err) {
+      appendLogs([`ETRANSMIT error: ${(err as Error).message}`]);
+    }
+  }, [exportableDoc, appendLogs]);
+
+  const handleSaveTemplate = useCallback(() => {
+    const json = serializeTemplate(exportableDoc, exportableDoc.name);
+    downloadBlob(new Blob([json], { type: 'application/json' }), `${exportableDoc.name}.dwt`);
+    appendLogs([`TEMPLATE: Saved reusable drawing template "${exportableDoc.name}.dwt".`]);
+  }, [exportableDoc, appendLogs]);
+
+  const handleExportWBlock = useCallback(() => {
+    try {
+      const selIns = doc.entities.find((e) => selectedIds.has(e.id) && e.type === 'insert');
+      const wdoc =
+        selIns && selIns.type === 'insert'
+          ? createWBlockDocument(doc, { kind: 'block', blockName: selIns.blockName })
+          : selectedIds.size > 0
+            ? createWBlockDocument(doc, { kind: 'selection', entityIds: selectedIds, basePoint: cursorWorldRef.current, name: `${doc.name}_wblock` })
+            : doc;
+      const bytes = writeDwg(wdoc);
+      downloadBlob(new Blob([bytes as unknown as BlobPart], { type: 'application/octet-stream' }), `${wdoc.name}.dwg`);
+      appendLogs([`WBLOCK: Exported "${wdoc.name}.dwg" (${wdoc.entities.length} objects, ${bytes.length} bytes).`]);
+    } catch (err) {
+      appendLogs([`WBLOCK error: ${(err as Error).message}`]);
+    }
+  }, [doc, selectedIds, appendLogs]);
+
+  const handleOops = useCallback(() => {
+    // Isolate BEDIT erase buffer from main Model Space erase buffer so OOPS never leaks block entities into Model!
+    const erasedPool = currentTab.beditSession ? currentTab.beditSession.lastErased : currentTab.lastErased;
+    if (erasedPool.length === 0) {
+      appendLogs([
+        currentTab.beditSession
+          ? 'OOPS: Nothing recently erased in this Block Editor session.'
+          : 'OOPS: Nothing recently erased in this drawing to restore.',
+      ]);
+      return;
+    }
+    const existingIds = new Set(doc.entities.map((e) => e.id));
+    // Preserve original IDs when no collision exists so associative dims/hatches/constraints reconnect!
+    const restore = erasedPool.map((e) => cloneEntity(e, existingIds.has(e.id)));
+    mutateTab((tab) =>
+      tab.beditSession
+        ? { ...tab, beditSession: { ...tab.beditSession, lastErased: [] } }
+        : { ...tab, lastErased: [] },
+    );
+    commitDocChange((d) => ({ ...d, entities: [...d.entities, ...restore] }), true);
+    setSelectedIds(new Set(restore.map((e) => e.id)));
+    appendLogs([`OOPS: Restored ${restore.length} erased object(s).`]);
+  }, [currentTab.beditSession, currentTab.lastErased, doc.entities, mutateTab, commitDocChange, setSelectedIds, appendLogs]);
+
+  const handleEnterBedit = useCallback(
+    (blockName: string) => {
+      if (doc.activeTraceId) {
+        appendLogs(['TRACE mode active: exit Trace before editing block definitions (BEDIT).']);
+        return;
+      }
+      if (currentTab.beditSession) {
+        appendLogs(['BEDIT: Already editing a block in this tab. Save or Close it first.']);
+        return;
+      }
+      const sess = enterBlockEditorSession(doc, blockName);
+      if (!sess) return;
+      const savedDoc = doc;
+      const editingDoc: CadDocument = {
+        ...doc,
+        activeSpace: 'model',
+        entities: sess.editingEntities,
+      };
+      const canvas = canvasRef.current;
+      const w = canvas ? canvas.clientWidth || 900 : 900;
+      const h = canvas ? canvas.clientHeight || 600 : 600;
+      editingDoc.camera = fitCameraForDoc(editingDoc, w, h);
+
+      mutateTab((tab) => ({
+        ...tab,
+        doc: editingDoc,
+        selectedIds: new Set(),
+        beditSession: {
+          blockName,
+          savedDoc,
+          basePoint: sess.basePoint,
+          undoStack: [],
+          redoStack: [],
+          undoGroupStarts: [],
+          undoMarks: [],
+          undoControl: 'ALL',
+          undoAuto: true,
+          lastErased: [],
+          dirty: false,
+        },
+      }));
+      clearAllCommands();
+      appendLogs([`BEDIT: Editing geometry of block "${blockName}" in isolated canvas (${sess.editingEntities.length} entities). Type or click BSAVE when done.`]);
+    },
+    [currentTab.beditSession, doc, mutateTab, clearAllCommands, appendLogs],
+  );
+
+  const handleSaveBedit = useCallback(() => {
+    const sess = currentTab.beditSession;
+    if (!sess) {
+      appendLogs(['BSAVE: Not currently in Block Editor (run BEDIT first).']);
+      return;
+    }
+    if (doc.activeTraceId) {
+      appendLogs(['BSAVE: Exit active TRACE before saving block edits.']);
+      return;
+    }
+    const edited = doc.entities;
+    if (wouldCreateBlockCycle(doc.blocks, sess.blockName, edited)) {
+      appendLogs([`BSAVE: Cannot save block "${sess.blockName}" because it contains a circular block reference.`]);
+      return;
+    }
+    const updatedDoc = saveBlockEditorSession(
+      sess.savedDoc,
+      sess.blockName,
+      edited,
+      sess.basePoint,
+      doc.layers,
+      doc.blocks,
+    );
+    const syncedDoc = syncAssociativeHatches(syncAssociativeDimensions(updatedDoc));
+    mutateTab((tab) => {
+      const pushed = pushUndoToStack(tab.undoStack, sess.savedDoc, tab.undoControl, tab.undoGroupStarts, tab.undoMarks);
+      return {
+        ...tab,
+        doc: syncedDoc,
+        // Single clean undo snapshot holding pre-BEDIT document (honoring tab.undoControl & 80-entry cap!)
+        undoStack: pushed.undoStack,
+        undoGroupStarts: pushed.undoGroupStarts,
+        undoMarks: pushed.undoMarks,
+        redoStack: tab.undoControl === 'NONE' ? tab.redoStack : [],
+        selectedIds: new Set(),
+        beditSession: null,
+        dirty: true,
+        editRevision: tab.editRevision + 1,
+      };
+    });
+    clearAllCommands();
+    appendLogs([`BSAVE: Saved ${edited.length} entities back to block "${sess.blockName}". All inserts updated.`]);
+  }, [currentTab.beditSession, doc.activeTraceId, doc.blocks, doc.entities, doc.layers, mutateTab, clearAllCommands, appendLogs]);
+
+  const handleCloseBedit = useCallback(() => {
+    const sess = currentTab.beditSession;
+    if (!sess) {
+      appendLogs(['BCLOSE: Not currently in Block Editor.']);
+      return;
+    }
+    if (sess.dirty && typeof window.confirm === 'function') {
+      if (!window.confirm(`Discard unsaved changes to block "${sess.blockName}"?`)) {
+        appendLogs([`BCLOSE: Cancelled — kept unsaved edits in block "${sess.blockName}".`]);
+        return;
+      }
+    }
+    mutateTab((tab) => ({
+      ...tab,
+      doc: sess.savedDoc,
+      selectedIds: new Set(),
+      beditSession: null,
+    }));
+    clearAllCommands();
+    appendLogs([`BCLOSE: Cancelled geometry edit for block "${sess.blockName}".`]);
+  }, [currentTab.beditSession, mutateTab, clearAllCommands, appendLogs]);
+
+  const handleImportPdfFile = useCallback(
+    async (file: File) => {
+      try {
+        appendLogs([`PDFIMPORT: Extracting vector paths & text from "${file.name}"...`]);
+        const res = await importPdfToCadDocument(await file.arrayBuffer(), file.name);
+        const canvas = canvasRef.current;
+        res.doc.camera = fitCameraForDoc(res.doc, canvas?.clientWidth || 900, canvas?.clientHeight || 600);
+        setTabs((prev) => {
+          const next = [...prev, makeFreshTab(res.doc, file.name)];
+          setActiveTabIdx(next.length - 1);
+          return next;
+        });
+        clearAllCommands();
+        appendLogs([`PDFIMPORT: Imported "${file.name}" (${res.pageCount} page(s), ${res.vectorCount} vectors, ${res.textCount} texts).`]);
+      } catch (err) {
+        appendLogs([`PDFIMPORT error: ${(err as Error).message}`]);
+      }
+    },
+    [appendLogs, clearAllCommands],
+  );
+
+  const handleAttachOrReloadXrefFile = useCallback(
+    async (file: File) => {
+      try {
+        const lower = file.name.toLowerCase();
+        let refDoc: CadDocument;
+        if (lower.endsWith('.dwg')) {
+          refDoc = (await parseDwg(await file.arrayBuffer(), file.name)).doc;
+        } else if (lower.endsWith('.dxf')) {
+          refDoc = parseDxf(decodeDxfBytes(new Uint8Array(await file.arrayBuffer())), file.name);
+        } else {
+          refDoc = deserializeProject(await file.text(), file.name);
+        }
+
+        const reloadId = reloadXrefTargetIdRef.current;
+        reloadXrefTargetIdRef.current = null;
+
+        if (reloadId) {
+          commitDocChange((d) => reloadXrefEntity(d, reloadId, refDoc), true);
+          appendLogs([`XREF: Reloaded "${file.name}" (${refDoc.entities.length} objects).`]);
+          return;
+        }
+
+        const place = { x: Math.round(doc.camera.x), y: Math.round(doc.camera.y) };
+        const xr = createXrefFromDocument(doc, refDoc, file.name, place);
+        commitDocChange((d) => ({ ...d, entities: [...d.entities, xr] }), true);
+        setSelectedIds(new Set([xr.id]));
+        appendLogs([`XATTACH: Attached Xref "${xr.name}" (${xr.entities.length} objects) at (${place.x}, ${place.y}).`]);
+      } catch (err) {
+        reloadXrefTargetIdRef.current = null;
+        appendLogs([`XREF error: ${(err as Error).message}`]);
+      }
+    },
+    [doc, commitDocChange, setSelectedIds, appendLogs],
+  );
+
+  // Cross-drawing Clipboard operations (preserves referenced blocks, layers, associative links & staggered offset!)
+  const handleCopyClip = useCallback((silent = false) => {
+    const ents = doc.entities.filter((e) => selectedIds.has(e.id));
+    if (ents.length === 0) {
+      if (!silent) appendLogs(['COPYCLIP: No objects selected.']);
+      return;
+    }
+    const neededBlocks: Record<string, BlockDefinition> = {};
+    const neededLayerNames = new Set<string>();
+    const collectBlocks = (list: CadEntity[]) => {
+      for (const e of list) {
+        neededLayerNames.add(e.layer);
+        if (e.type === 'insert' && doc.blocks[e.blockName] && !neededBlocks[e.blockName]) {
+          const blk = doc.blocks[e.blockName];
+          neededBlocks[e.blockName] = JSON.parse(JSON.stringify(blk));
+          collectBlocks(blk.entities);
+        }
+      }
+    };
+    collectBlocks(ents);
+    const neededLayers = doc.layers
+      .filter((l) => neededLayerNames.has(l.name))
+      .map((l) => ({ ...l }));
+    const neededStyleNames = new Set<string>();
+    const neededDimStyleNames = new Set<string>();
+    const collectStyles = (list: CadEntity[]) => {
+      for (const e of list) {
+        if ((e.type === 'text' || e.type === 'mtext') && e.styleName) {
+          neededStyleNames.add(e.styleName.toLowerCase());
+        }
+        if (e.type === 'dimension' && e.styleName) {
+          neededDimStyleNames.add(e.styleName.toLowerCase());
+        }
+        if (e.type === 'insert' && neededBlocks[e.blockName]) {
+          collectStyles(neededBlocks[e.blockName].entities);
+        }
+      }
+    };
+    collectStyles(ents);
+    const neededTextStyles = (doc.textStyles ?? [])
+      .filter((ts) => neededStyleNames.has(ts.name.toLowerCase()))
+      .map((ts) => ({ ...ts }));
+    const neededDimStyles = (doc.dimStyles ?? [])
+      .filter((ds) => neededDimStyleNames.has(ds.name.toLowerCase()))
+      .map((ds) => ({ ...ds }));
+    setClipboard({
+      entities: ents.map((e) => cloneEntity(e)),
+      blocks: neededBlocks,
+      layers: neededLayers,
+      textStyles: neededTextStyles,
+      dimStyles: neededDimStyles,
+      pasteCount: 0,
+    });
+    if (!silent) appendLogs([`Copied ${ents.length} object(s) to clipboard.`]);
+  }, [doc.entities, doc.blocks, doc.layers, doc.textStyles, doc.dimStyles, selectedIds, appendLogs]);
+
+  const handleCutClip = useCallback(() => {
+    if (activeCommand || doc.activeSpace !== 'model') return;
+    if (doc.activeTraceId) {
+      appendLogs(['TRACE mode active: base drawing is protected (read-only). Exit Trace to cut base geometry.']);
+      return;
+    }
+    const ents = doc.entities.filter((e) => selectedIds.has(e.id) && !isEntityLocked(e, doc));
+    if (ents.length === 0) {
+      appendLogs(['CUTCLIP: No unlocked objects selected.']);
+      return;
+    }
+    handleCopyClip(true);
+    const rm = new Set(ents.map((e) => e.id));
+    const erasedClones = ents.map((e) => cloneEntity(e));
+    mutateTab((tab) =>
+      tab.beditSession
+        ? { ...tab, beditSession: { ...tab.beditSession, lastErased: erasedClones } }
+        : { ...tab, lastErased: erasedClones },
+    );
+    commitDocChange((d) => ({ ...d, entities: d.entities.filter((e) => !rm.has(e.id)) }), true);
+    setSelectedIds(new Set());
+    appendLogs([`Cut ${ents.length} object(s) to clipboard.`]);
+  }, [activeCommand, doc, selectedIds, handleCopyClip, mutateTab, commitDocChange, setSelectedIds, appendLogs]);
+
+  const handlePasteClip = useCallback(() => {
+    if (doc.activeSpace !== 'model') {
+      appendLogs(['PASTE: Switch to Model Space to paste geometry.']);
+      return;
+    }
+    if (!clipboard || clipboard.entities.length === 0) {
+      appendLogs(['Clipboard is empty.']);
+      return;
+    }
+    if (currentTab.beditSession) {
+      const combinedBlocks = { ...doc.blocks, ...clipboard.blocks };
+      if (wouldCreateBlockCycle(combinedBlocks, currentTab.beditSession.blockName, clipboard.entities)) {
+        appendLogs([
+          `PASTE: Cannot paste objects referencing "${currentTab.beditSession.blockName}" inside its own Block Editor (circular reference).`,
+        ]);
+        return;
+      }
+    }
+    const missingBlocks = Object.entries(clipboard.blocks).filter(([bName]) => !doc.blocks[bName]);
+    if (doc.activeTraceId && missingBlocks.length > 0) {
+      appendLogs([
+        'TRACE mode active: cannot import new block definitions while in Trace. Exit Trace to paste external blocks.',
+      ]);
+      return;
+    }
+    const nextPasteIdx = clipboard.pasteCount + 1;
+    const step = doc.settings.gridSpacing || 20;
+    const offset = step * nextPasteIdx;
+
+    // Shared clone+remap: remaps associative refs within pasted set, drops refs to unpasted originals, and assigns fresh groupIds!
+    const pasted = cloneEntitySetWithRemap(clipboard.entities, (e) => translateEntity(cloneEntity(e, false), offset, offset));
+
+    setClipboard((prev) => (prev ? { ...prev, pasteCount: nextPasteIdx } : null));
+    commitDocChange((d) => {
+      const existingLayerNames = new Set(d.layers.map((l) => l.name.toLowerCase()));
+      const nextLayers = [...d.layers];
+      let addedAnyLayer = false;
+      if (!d.activeTraceId) {
+        for (const l of clipboard.layers) {
+          if (existingLayerNames.has(l.name.toLowerCase())) continue;
+          existingLayerNames.add(l.name.toLowerCase());
+          // Re-allocate a fresh target-local table handle so cross-tab paste never duplicates an explicit handle!
+          const freshHandle = allocateUniqueTableHandle(LAYER_HANDLE_PREFIX, { name: l.name }, nextLayers);
+          nextLayers.push({ ...l, handle: freshHandle });
+          addedAnyLayer = true;
+        }
+      }
+      let nextBlocks = d.blocks;
+      if (!d.activeTraceId && missingBlocks.length > 0) {
+        nextBlocks = { ...d.blocks };
+        for (const [bName, bDef] of missingBlocks) {
+          if (!nextBlocks[bName]) nextBlocks[bName] = JSON.parse(JSON.stringify(bDef));
+        }
+      }
+      const existingStyleNames = new Set((d.textStyles ?? []).map((s) => s.name.toLowerCase()));
+      const extraStyles = d.activeTraceId
+        ? []
+        : (clipboard.textStyles ?? [])
+            .filter((s) => !existingStyleNames.has(s.name.toLowerCase()))
+            .map(({ handle: _dropHandle, ...rest }) => rest);
+      const existingDimNames = new Set((d.dimStyles ?? []).map((s) => s.name.toLowerCase()));
+      const extraDimStyles = d.activeTraceId
+        ? []
+        : (clipboard.dimStyles ?? []).filter((s) => !existingDimNames.has(s.name.toLowerCase()));
+      return {
+        ...d,
+        layers: addedAnyLayer ? nextLayers : d.layers,
+        textStyles: extraStyles.length > 0 ? [...(d.textStyles ?? []), ...extraStyles] : d.textStyles,
+        dimStyles: extraDimStyles.length > 0 ? [...(d.dimStyles ?? []), ...extraDimStyles] : d.dimStyles,
+        blocks: nextBlocks,
+        entities: [...d.entities, ...pasted],
+      };
+    }, true);
+    if (!doc.activeTraceId) {
+      setSelectedIds(new Set(pasted.map((e) => e.id)));
+      appendLogs([`Pasted ${pasted.length} object(s).`]);
+    } else {
+      appendLogs([`Pasted ${pasted.length} object(s) into active Trace.`]);
+    }
+  }, [
+    clipboard,
+    currentTab.beditSession,
+    doc.activeSpace,
+    doc.activeTraceId,
+    doc.blocks,
+    doc.settings.gridSpacing,
+    commitDocChange,
+    setSelectedIds,
+    appendLogs,
+  ]);
+
+  // Apply CommandActionResult uniformly
+  const applyActionResult = useCallback(
+    (res: CommandActionResult, preserveActiveCommand = false, suppressResume = false) => {
+      if (res.undoRedo === 'undo') handleUndo();
+      else if (res.undoRedo === 'redo') handleRedo();
+
+      let blockedByTrace = false;
+      if (res.docPatch && res.pushUndo && doc.activeTraceId && !currentTab.beditSession) {
+        const previewDoc = res.docPatch(doc);
+        if (routeAndProtectActiveTrace(doc, previewDoc).blockedBaseEdit) {
+          blockedByTrace = true;
+          appendLogs(['TRACE mode active: base drawing is protected (read-only). Exit Trace to edit base geometry.']);
+        }
+      }
+
+      if (!blockedByTrace && res.erasedEntities && res.erasedEntities.length > 0 && !doc.activeTraceId) {
+        const erasedCopy = res.erasedEntities;
+        mutateTab((tab) =>
+          tab.beditSession
+            ? { ...tab, beditSession: { ...tab.beditSession, lastErased: erasedCopy } }
+            : { ...tab, lastErased: erasedCopy },
+        );
+      }
+
+      if (!blockedByTrace && res.docPatch) {
+        commitDocChange(res.docPatch, !!res.pushUndo);
+      }
+      if (!blockedByTrace && res.selection) {
+        setSelectedIds(res.selection);
+      }
+      if (!blockedByTrace && res.logs) {
+        appendLogs(res.logs);
+      }
+      if (res.zoomAction === 'extents' || res.zoomAction === 'all') {
+        handleZoomExtents();
+      } else if (res.zoomAction && 'window' in res.zoomAction) {
+        handleZoomWindow(res.zoomAction.window[0], res.zoomAction.window[1]);
+      } else if (res.zoomAction && 'factor' in res.zoomAction) {
+        handleZoomFactor(res.zoomAction.factor);
+      }
+      if (res.exportAction === 'new') handleNewBlankDrawing();
+      else if (res.exportAction === 'dwg') handleExportDwg();
+      else if (res.exportAction === 'dxf') handleExportDxf();
+      else if (res.exportAction === 'svg') handleExportSvg();
+      else if (res.exportAction === 'save') handleSaveProject();
+      else if (res.exportAction === 'imageAttach') imageInputRef.current?.click();
+      else if (res.exportAction === 'pdfImport') pdfImportInputRef.current?.click();
+      else if (res.exportAction === 'xrefAttach') {
+        reloadXrefTargetIdRef.current = null;
+        xrefInputRef.current?.click();
+      } else if (res.exportAction === 'etransmit') handleExportETransmit();
+      else if (res.exportAction === 'wblock') handleExportWBlock();
+      else if (res.exportAction === 'saveTemplate') handleSaveTemplate();
+      else if (res.exportAction === 'oops') handleOops();
+      else if (res.exportAction === 'copyClip') handleCopyClip();
+      else if (res.exportAction === 'cutClip') handleCutClip();
+      else if (res.exportAction === 'pasteClip') handlePasteClip();
+      else if (res.exportAction === 'toggleQuickMeasure') {
+        const nextVal = !quickMeasureActive;
+        setQuickMeasureActive(nextVal);
+        appendLogs([`MEASUREGEOM (Quick Measure): ${nextVal ? 'ON — hover cursor inside geometry for live distances.' : 'OFF.'}`]);
+      } else if (res.exportAction === 'layUniso') {
+        const isTrace = Boolean(doc.activeTraceId);
+        if (currentTab.preIsolateLayers) {
+          const prevByName = new Map(currentTab.preIsolateLayers.map((l) => [l.name.toLowerCase(), l]));
+          mutateTab((tab) => ({ ...tab, preIsolateLayers: null }));
+          // Restore prior layer visibility/freeze (and lock outside TRACE) while PRESERVING any layers created during isolation!
+          commitDocChange(
+            (d) => ({
+              ...d,
+              layers: d.layers.map((l) => {
+                const saved = prevByName.get(l.name.toLowerCase());
+                return saved
+                  ? {
+                      ...l,
+                      visible: saved.visible,
+                      frozen: saved.frozen,
+                      ...(isTrace ? {} : { locked: saved.locked }),
+                    }
+                  : l;
+              }),
+            }),
+            !isTrace,
+          );
+          appendLogs(['LAYUNISO: Restored layers to pre-isolation state (preserving new layers).']);
+        } else {
+          commitDocChange((d) => ({ ...d, layers: d.layers.map((l) => ({ ...l, visible: true })) }), !isTrace);
+          appendLogs(['LAYUNISO: All layers turned On.']);
+        }
+      }
+
+      // LA / LAYER and PROPERTIES commands always open the panel (enforcing < 720px drawer mutual exclusion)
+      if (res.togglePanel === 'properties') openPropsPanel();
+      else if (res.togglePanel === 'layers') openLayersPanel();
+
+      if (res.openDialog) {
+        if (res.openDialog === 'layers') openLayersPanel();
+        else openModal(res.openDialog, res.dialogTab);
+      }
+
+      if (!preserveActiveCommand) {
+        if (res.nextState === null && !suppressResume && suspendedStack.length > 0) {
+          const resumed = suspendedStack[suspendedStack.length - 1];
+          setSuspendedStack((prev) => prev.slice(0, -1));
+          setActiveCommand(resumed);
+          appendLogs([`Resuming ${resumed.name}: ${resumed.prompt}`]);
+        } else {
+          setActiveCommand(res.nextState);
+        }
+      }
+      if (res.expectText) {
+        setTimeout(() => cliInputRef.current?.focus(), 0);
+      }
+    },
+    [
+      doc,
+      currentTab.beditSession,
+      suspendedStack,
+      handleUndo,
+      handleRedo,
+      mutateTab,
+      commitDocChange,
+      setSelectedIds,
+      appendLogs,
+      handleZoomExtents,
+      handleZoomWindow,
+      handleZoomFactor,
+      handleNewBlankDrawing,
+      handleExportDwg,
+      handleExportDxf,
+      handleExportSvg,
+      handleSaveProject,
+      handleExportETransmit,
+      handleExportWBlock,
+      handleSaveTemplate,
+      handleOops,
+      handleCopyClip,
+      handleCutClip,
+      handlePasteClip,
+      quickMeasureActive,
+      currentTab.preIsolateLayers,
+      openModal,
+      openPropsPanel,
+      openLayersPanel,
+    ],
+  );
+
+  const handleRunHostAction = useCallback(
+    (action: string, overrideDoc?: CadDocument, keepDirty = false) => {
+      if (action === 'save') handleSaveProject(overrideDoc, keepDirty);
+      else if (action === 'dxf') handleExportDxf(overrideDoc);
+      else if (action === 'dwg') handleExportDwg(overrideDoc);
+      else if (action === 'svg') handleExportSvg(overrideDoc);
+      else if (action === 'undo') handleUndo();
+      else if (action === 'redo') handleRedo();
+    },
+    [handleSaveProject, handleExportDxf, handleExportDwg, handleExportSvg, handleUndo, handleRedo],
+  );
+
+  const runCommandByName = useCallback(
+    (rawCmd: string) => {
+      const upper = rawCmd.trim().toUpperCase();
+      if (!upper) return;
+
+      // 1. Check registered AutoLISP c:* commands for this drawing tab (runs against persistent lispEnv — zero side-effect replay!)
+      const lispCmdKey = upper.startsWith('C:') ? upper.slice(2) : upper;
+      const registeredLisp = currentTab.lispCommands[lispCmdKey] ?? currentTab.lispCommands[`C:${lispCmdKey}`];
+      if (registeredLisp) {
+        const invokeExpr = `(c:${registeredLisp.replace(/^c:/i, '')})`;
+        const hostHist: HostHistoryState = currentTab.beditSession
+          ? {
+              undoStack: currentTab.beditSession.undoStack,
+              redoStack: currentTab.beditSession.redoStack,
+              undoGroupStarts: currentTab.beditSession.undoGroupStarts,
+              undoMarks: currentTab.beditSession.undoMarks,
+              undoControl: currentTab.beditSession.undoControl,
+              undoAuto: currentTab.beditSession.undoAuto,
+            }
+          : {
+              undoStack: currentTab.undoStack,
+              redoStack: currentTab.redoStack,
+              undoGroupStarts: currentTab.undoGroupStarts,
+              undoMarks: currentTab.undoMarks,
+              undoControl: currentTab.undoControl,
+              undoAuto: currentTab.undoAuto,
+            };
+        const res = runAutoLisp(invokeExpr, doc, currentTab.lispEnv, hostHist);
+        if (res.error) {
+          appendLogs([`> ${upper}`, `CAD LISP Error: ${res.error}`]);
+        } else {
+          const undoMeta = res.undoMetaMutated
+            ? { undoGroupStarts: res.undoGroupStarts, undoMarks: res.undoMarks, undoControl: res.undoControl, undoAuto: res.undoAuto }
+            : undefined;
+          if (res.hostHistoryMutated && res.undoStack && res.redoStack) {
+            applyScriptHistoryResult(res.doc, res.undoStack, res.redoStack, undoMeta);
+          } else {
+            if (res.doc !== doc) commitDocChange(() => res.doc, true);
+            if (undoMeta) updateUndoMeta(undoMeta);
+          }
+          mutateTab((tab) => ({ ...tab, lispEnv: res.env }));
+          appendLogs([`> ${upper}`, ...res.output, `CAD LISP c:${registeredLisp.replace(/^c:/i, '')} finished.`]);
+          const hostActions =
+            res.requestedHostActions ?? (res.requestedActions ?? []).map((a) => ({ action: a, doc: res.doc, keepDirty: false }));
+          for (const ha of hostActions) handleRunHostAction(ha.action, ha.doc, ha.keepDirty);
+        }
+        return;
+      }
+
+      const isDashLayer = /^'?[_.]*-(LAYER|LA)$/i.test(upper);
+      const resolved = isDashLayer ? '-LAYER' : resolveCommandName(rawCmd, doc.customAliases);
+      if (!resolved) {
+        appendLogs([`> ${upper}`, `Unknown command "${rawCmd.trim()}". Type HELP for all 155+ commands.`]);
+        return;
+      }
+
+      // Only snapshot preIsolateLayers if not already isolated (so double LAYISO keeps original visibility!)
+      if (resolved === 'LAYISO' && !currentTab.preIsolateLayers) {
+        mutateTab((tab) => ({ ...tab, preIsolateLayers: tab.doc.layers.map((l) => ({ ...l })) }));
+      }
+
+      if (resolved === 'BSAVE') {
+        handleSaveBedit();
+        return;
+      }
+      if (resolved === 'BCLOSE') {
+        handleCloseBedit();
+        return;
+      }
+      if (resolved === 'TRACE' && currentTab.beditSession) {
+        appendLogs(['> TRACE', 'TRACE is not available inside Block Editor (BEDIT). Save or close the block first.']);
+        return;
+      }
+      if (resolved === 'PURGE' && doc.activeTraceId) {
+        appendLogs(['> PURGE', 'TRACE mode active: exit Trace before running PURGE on the base drawing.']);
+        return;
+      }
+      if (resolved === 'PURGE' && currentTab.beditSession) {
+        appendLogs(['> PURGE', 'PURGE is not available inside Block Editor (BEDIT). Save or close the block first.']);
+        return;
+      }
+
+      // Protect Model Space geometry whenever Paper Space is active: only allow sheet-safe/navigation/read-only commands,
+      // and NEVER silently switch to Model Space and run destructive edits (e.g. ERASE ALL / EXPLODE ALL) against Model geometry!
+      const paperSpaceSafe = [
+        'PLOT', 'PUBLISH', 'LAYOUT', 'MVIEW', 'PSPACE', 'MSPACE', 'PAGESETUP',
+        'DWGOUT', 'DXFOUT', 'SVGOUT', 'SAVE', 'HELP', 'UNITS', 'LAYER', '-LAYER', 'PROPERTIES', 'CAL',
+        'UNDO', 'REDO', 'ZE', 'ZA', 'ZW', 'ZOOM', 'PAN', 'ISOPLANE',
+        'ORTHO', 'GRID', 'POLAR', 'OSNAP', 'OTRACK', 'DYNMODE', 'LWT',
+        'LIST', 'COUNT', 'DIST', 'ID', 'AREA', 'VIEW', 'REGEN', 'REDRAW',
+        'DIMSTYLE', 'STYLE', 'LAYERSTATE', 'PLOTSTYLE', 'CTB', 'ALIASEDIT', 'CUI',
+        'COMPARE', 'DWGCOMPARE', 'DATAEXTRACTION', 'DX', ...(ENABLE_AI ? ['AICHAT'] : []),
+      ].includes(resolved);
+      if (ENABLE_AI && resolved === 'AICHAT') {
+        openAiPanel();
+        appendLogs(['> AICHAT', 'Opened AI & Voice Drafting Assistant panel.']);
+        return;
+      }
+      if (doc.activeSpace !== 'model' && !paperSpaceSafe) {
+        if (selectedIds.size > 0) setSelectedIds(new Set());
+        const layoutName = doc.layouts.find((l) => l.id === doc.activeSpace)?.name ?? 'Paper Space';
+        appendLogs([
+          `> ${resolved}`,
+          `Paper Space is active ("${layoutName}"): "${resolved}" targets Model Space geometry. Switch to Model Space (click "Model" or type MSPACE) first.`,
+        ]);
+        return;
+      }
+      if (resolved === 'PSPACE' && selectedIds.size > 0) {
+        setSelectedIds(new Set());
+      }
+
+      const isTransparent = TRANSPARENT_COMMANDS.has(resolved) && activeCommand !== null;
+      if (!isTransparent) {
+        setLastCommandName(resolved);
+        if (suspendedStack.length > 0) setSuspendedStack([]);
+      }
+
+      // Direct inline arguments on 2-word commands: `ORTHO ON`, `GRID OFF`, `ZOOM 2x`, `ZOOM 0.5XP`, `'ZOOM 2x`
+      const strippedTokens = upper.replace(/^'+/, '').replace(/^[_.-]+/, '').split(/\s+/);
+      if (DRAFTING_TOGGLE_COMMANDS.has(resolved)) {
+        const argTok = strippedTokens.length >= 2 ? strippedTokens[1] : undefined;
+        appendLogs([`> ${isTransparent ? "'" : ''}${resolved}${argTok ? ` ${argTok}` : ''}`]);
+        const res = applyDraftingToggle(resolved, argTok, doc);
+        applyActionResult(res, isTransparent);
+        return;
+      }
+      if (resolved === 'UNDO') {
+        if (strippedTokens[0] === 'U') {
+          appendLogs(['> U']);
+          handleUndo();
+          return;
+        }
+        if (strippedTokens.length >= 2) {
+          applyInteractiveUndoOption(strippedTokens[1], strippedTokens[2]);
+          return;
+        }
+        appendLogs(['> UNDO']);
+        setActiveCommand({
+          name: 'UNDO',
+          step: 0,
+          prompt: 'UNDO Enter number of operations to undo or [Auto/Control/BEgin/End/Mark/Back] <1>:',
+          options: [
+            { label: 'BEgin', keyword: 'BE' },
+            { label: 'End', keyword: 'E' },
+            { label: 'Mark', keyword: 'M' },
+            { label: 'Back', keyword: 'B' },
+            { label: 'Control', keyword: 'C' },
+            { label: 'Auto', keyword: 'A' },
+          ],
+          points: [],
+        });
+        return;
+      }
+      if (resolved === 'ZOOM' && strippedTokens.length >= 2 && /^\d*\.?\d+(?:XP|X)?$/i.test(strippedTokens[1])) {
+        const f = parseFloat(strippedTokens[1].replace(/(?:XP|X)$/i, ''));
+        if (Number.isFinite(f) && f > 1e-4 && f <= 1000) {
+          handleZoomFactor(f);
+          appendLogs([`> ${isTransparent ? "'" : ''}ZOOM ${strippedTokens[1]}`, `Zoomed by ${f}x.`]);
+          return;
+        }
+      }
+
+      appendLogs([`> ${isTransparent ? "'" : ''}${resolved}`]);
+      const res = startCommand(resolved, doc, selectedIds);
+      if (isTransparent && res.nextState !== null) {
+        // Multi-step transparent command ('ZOOM, 'ZW, 'PAN, '-LAYER): push onto suspendedStack & resume automatically when done!
+        setSuspendedStack((prev) => [...prev, activeCommand!]);
+        applyActionResult(res, false, true);
+        return;
+      }
+      applyActionResult(res, isTransparent, !isTransparent);
+    },
+    [
+      activeCommand,
+      suspendedStack.length,
+      currentTab.beditSession,
+      currentTab.undoStack,
+      currentTab.redoStack,
+      currentTab.undoGroupStarts,
+      currentTab.undoMarks,
+      currentTab.undoControl,
+      currentTab.undoAuto,
+      currentTab.lispCommands,
+      currentTab.lispEnv,
+      currentTab.preIsolateLayers,
+      applyScriptHistoryResult,
+      updateUndoMeta,
+      applyInteractiveUndoOption,
+      handleUndo,
+      doc,
+      selectedIds,
+      mutateTab,
+      appendLogs,
+      applyActionResult,
+      commitDocChange,
+      setSelectedIds,
+      handleSaveBedit,
+      handleCloseBedit,
+      handleZoomFactor,
+      handleRunHostAction,
+    ],
+  );
+
+  const handleCliSubmit = useCallback(
+    (rawInput: string) => {
+      const trimmed = rawInput.trim();
+      if (activeCommand) {
+        if (activeCommand.name === 'UNDO') {
+          if (activeCommand.step === 0) {
+            if (!trimmed) {
+              setActiveCommand(null);
+              handleUndo(true);
+              return;
+            }
+            const parts = trimmed.split(/\s+/);
+            const sub = parts[0].toUpperCase().replace(/^[_.]*/, '');
+            if ((sub === 'C' || sub === 'CONTROL') && parts.length === 1) {
+              setActiveCommand({
+                name: 'UNDO',
+                step: 1,
+                mode: 'CONTROL',
+                prompt: 'UNDO CONTROL Enter an option [All/None/One] <All>:',
+                options: [
+                  { label: 'All', keyword: 'ALL' },
+                  { label: 'None', keyword: 'NONE' },
+                  { label: 'One', keyword: 'ONE' },
+                ],
+                points: [],
+              });
+              return;
+            }
+            if ((sub === 'A' || sub === 'AUTO') && parts.length === 1) {
+              setActiveCommand({
+                name: 'UNDO',
+                step: 1,
+                mode: 'AUTO',
+                prompt: 'UNDO AUTO Enter mode [ON/OFF] <ON>:',
+                options: [
+                  { label: 'ON', keyword: 'ON' },
+                  { label: 'OFF', keyword: 'OFF' },
+                ],
+                points: [],
+              });
+              return;
+            }
+            setActiveCommand(null);
+            applyInteractiveUndoOption(parts[0], parts[1]);
+            return;
+          }
+          if (activeCommand.step === 1) {
+            const subMode = activeCommand.mode === 'AUTO' ? 'A' : 'C';
+            setActiveCommand(null);
+            applyInteractiveUndoOption(subMode, trimmed || (subMode === 'A' ? 'ON' : 'ALL'));
+            return;
+          }
+        }
+        // Skip transparent command interception on literal text-entry steps (TEXT content, LEADER text, ARCTEXT, GOTOURL)
+        const isLiteralTextStep =
+          (activeCommand.name === 'TEXT' && activeCommand.step === 1) ||
+          (activeCommand.name === 'LEADER' && activeCommand.mode === 'TEXT') ||
+          (activeCommand.name === 'ARCTEXT' && activeCommand.step === 0) ||
+          (activeCommand.name === 'GOTOURL' && activeCommand.step === 0);
+        if (!isLiteralTextStep && trimmed.startsWith("'")) {
+          const tUp = trimmed.toUpperCase();
+          const tCmd = /^'[_.]*-(LAYER|LA)$/i.test(tUp) ? '-LAYER' : resolveCommandName(trimmed, doc.customAliases);
+          if (tCmd && TRANSPARENT_COMMANDS.has(tCmd)) {
+            runCommandByName(trimmed);
+            return;
+          }
+        }
+        const pickTol = 10 / Math.max(doc.camera.zoom, 1e-6);
+        const res = handleCommandInput(
+          activeCommand,
+          rawInput,
+          doc,
+          cursorWorldRef.current,
+          pickTol,
+          prevSelectionByTabRef.current.get(currentTab.tabId),
+        );
+        applyActionResult(res);
+        return;
+      }
+      if (!trimmed) {
+        if (lastCommandName) runCommandByName(lastCommandName);
+        return;
+      }
+      // Direct AutoLISP evaluation using persistent tab lispEnv & persistent undo metadata (NEVER replays earlier top-level side effects!)
+      if (trimmed.startsWith('(')) {
+        const hostHist: HostHistoryState = currentTab.beditSession
+          ? {
+              undoStack: currentTab.beditSession.undoStack,
+              redoStack: currentTab.beditSession.redoStack,
+              undoGroupStarts: currentTab.beditSession.undoGroupStarts,
+              undoMarks: currentTab.beditSession.undoMarks,
+              undoControl: currentTab.beditSession.undoControl,
+              undoAuto: currentTab.beditSession.undoAuto,
+            }
+          : {
+              undoStack: currentTab.undoStack,
+              redoStack: currentTab.redoStack,
+              undoGroupStarts: currentTab.undoGroupStarts,
+              undoMarks: currentTab.undoMarks,
+              undoControl: currentTab.undoControl,
+              undoAuto: currentTab.undoAuto,
+            };
+        const res = runAutoLisp(trimmed, doc, currentTab.lispEnv, hostHist);
+        if (res.error) {
+          appendLogs([`> ${trimmed}`, `CAD LISP Error: ${res.error}`]);
+          return;
+        }
+        const undoMeta = res.undoMetaMutated
+          ? { undoGroupStarts: res.undoGroupStarts, undoMarks: res.undoMarks, undoControl: res.undoControl, undoAuto: res.undoAuto }
+          : undefined;
+        if (res.hostHistoryMutated && res.undoStack && res.redoStack) {
+          applyScriptHistoryResult(res.doc, res.undoStack, res.redoStack, undoMeta);
+        } else {
+          if (res.doc !== doc) commitDocChange(() => res.doc, true);
+          if (undoMeta) updateUndoMeta(undoMeta);
+        }
+        mutateTab((tab) => {
+          const nextCmds = { ...tab.lispCommands };
+          for (const c of res.registeredCommands) nextCmds[c.toUpperCase()] = c;
+          return {
+            ...tab,
+            lispCommands: nextCmds,
+            lispEnv: res.env,
+          };
+        });
+        appendLogs([`> ${trimmed}`, ...res.output, `=> ${res.formattedValue}`]);
+        const hostActions =
+          res.requestedHostActions ?? (res.requestedActions ?? []).map((a) => ({ action: a, doc: res.doc, keepDirty: false }));
+        for (const ha of hostActions) handleRunHostAction(ha.action, ha.doc, ha.keepDirty);
+        return;
+      }
+      runCommandByName(trimmed);
+    },
+    [
+      activeCommand,
+      currentTab.tabId,
+      currentTab.beditSession,
+      currentTab.undoStack,
+      currentTab.redoStack,
+      currentTab.undoGroupStarts,
+      currentTab.undoMarks,
+      currentTab.undoControl,
+      currentTab.undoAuto,
+      doc,
+      applyActionResult,
+      applyScriptHistoryResult,
+      updateUndoMeta,
+      applyInteractiveUndoOption,
+      handleUndo,
+      lastCommandName,
+      runCommandByName,
+      currentTab.lispEnv,
+      appendLogs,
+      commitDocChange,
+      mutateTab,
+      handleRunHostAction,
+    ],
+  );
+
+  const handleCanvasPoint = useCallback(
+    (worldPt: Point2D, pickTol: number) => {
+      if (!activeCommand) return;
+      const res = handleCommandPoint(activeCommand, worldPt, doc, pickTol);
+      applyActionResult(res);
+    },
+    [activeCommand, doc, applyActionResult],
+  );
+
+  const handleCancel = useCallback(() => {
+    setCancelToken((n) => n + 1);
+    if (activeCommand) {
+      if (suspendedStack.length > 0) {
+        const resumed = suspendedStack[suspendedStack.length - 1];
+        setSuspendedStack((prev) => prev.slice(0, -1));
+        setActiveCommand(resumed);
+        appendLogs([`*Cancel transparent ${activeCommand.name}* — Resuming ${resumed.name}: ${resumed.prompt}`]);
+      } else {
+        setActiveCommand(null);
+        appendLogs(['*Cancel*']);
+      }
+    } else if (selectedIds.size > 0) {
+      setSelectedIds(new Set());
+    }
+  }, [activeCommand, suspendedStack, selectedIds.size, setSelectedIds, appendLogs]);
+
+  const handleEraseSelected = useCallback(() => {
+    if (activeCommand || doc.activeSpace !== 'model' || selectedIds.size === 0) return;
+    if (doc.activeTraceId) {
+      appendLogs(['TRACE mode active: base drawing is protected (read-only). Exit Trace to erase base geometry.']);
+      return;
+    }
+    const erased = doc.entities.filter((e) => selectedIds.has(e.id) && !isEntityLocked(e, doc));
+    if (erased.length === 0) return;
+    const erasedClones = erased.map((e) => cloneEntity(e));
+    mutateTab((tab) =>
+      tab.beditSession
+        ? { ...tab, beditSession: { ...tab.beditSession, lastErased: erasedClones } }
+        : { ...tab, lastErased: erasedClones },
+    );
+    const rm = new Set(erased.map((e) => e.id));
+    commitDocChange((d) => ({ ...d, entities: d.entities.filter((e) => !rm.has(e.id)) }), true);
+    setSelectedIds(new Set());
+    appendLogs([`ERASE: Deleted ${rm.size} object(s). (Type OOPS to restore.)`]);
+  }, [activeCommand, doc, selectedIds, mutateTab, commitDocChange, setSelectedIds, appendLogs]);
+
+  // Open .dwg, .dxf, .pdf, .dwt, .f2d or dropped raster image
+  const loadImportedFile = useCallback(
+    async (file: File) => {
+      try {
+        const lower = file.name.toLowerCase();
+        if (/\.(png|jpe?g|webp|gif|bmp)$/i.test(lower)) {
+          handleAttachImageFile(file);
+          return;
+        }
+        if (lower.endsWith('.pdf')) {
+          await handleImportPdfFile(file);
+          return;
+        }
+        let opened: CadDocument;
+        let extraMsg = '';
+        if (lower.endsWith('.dwg')) {
+          appendLogs([`Decoding binary DWG "${file.name}" via GNU LibreDWG WebAssembly...`]);
+          const buf = await file.arrayBuffer();
+          const result = await parseDwg(buf, file.name);
+          opened = result.doc;
+          const blockCount = Object.keys(opened.blocks).length;
+          extraMsg = ` [${result.version}${blockCount > 0 ? `, ${blockCount} blocks` : ''}${result.unknownEntityCount > 0 ? `, ${result.unknownEntityCount} skipped non-2D/proxy` : ''}]`;
+        } else if (lower.endsWith('.dxf')) {
+          const text = decodeDxfBytes(new Uint8Array(await file.arrayBuffer()));
+          const dxfRes = parseDxfWithStats(text, file.name);
+          opened = dxfRes.doc;
+          const blockCount = Object.keys(opened.blocks).length;
+          const paperCount = opened.layouts.reduce((acc, l) => acc + (l.paperEntities?.length ?? 0), 0);
+          const parts: string[] = [];
+          if (blockCount > 0) parts.push(`${blockCount} blocks`);
+          if (paperCount > 0) parts.push(`${paperCount} paper space`);
+          if (dxfRes.skippedCount > 0) {
+            parts.push(`${dxfRes.skippedCount} skipped unsupported (${dxfRes.skippedTypes.slice(0, 4).join(', ')})`);
+          }
+          if (parts.length > 0) extraMsg = ` [${parts.join(', ')}]`;
+        } else if (lower.endsWith('.dwt')) {
+          const text = await file.text();
+          opened = deserializeTemplate(text, file.name.replace(/\.dwt$/i, ''));
+          extraMsg = ' [Template .dwt]';
+        } else {
+          const text = await file.text();
+          opened = deserializeProject(text, file.name.replace(/\.f2d$/i, ''));
+        }
+        const canvas = canvasRef.current;
+        opened.camera = fitCameraForDoc(opened, canvas?.clientWidth || 900, canvas?.clientHeight || 600);
+        setTabs((prev) => {
+          const next = [...prev, makeFreshTab(opened, file.name)];
+          setActiveTabIdx(next.length - 1);
+          return next;
+        });
+        clearAllCommands();
+        appendLogs([
+          `Opened "${file.name}" (${opened.entities.length} entities, ${opened.layers.length} layers)${extraMsg}.`,
+        ]);
+      } catch (err) {
+        appendLogs([`Error opening "${file.name}": ${(err as Error).message}`]);
+      }
+    },
+    [appendLogs, clearAllCommands, handleAttachImageFile, handleImportPdfFile],
+  );
+
+  // Desktop / RDS file-association boot hook:
+  // 1) Native Tauri 2 desktop app (`take_pending_open_files` IPC command)
+  // 2) Zero-dependency Windows RDS Edge `--app` launcher (`?openToken=...` one-time loopback endpoint)
+  const desktopBootOpenRanRef = useRef(false);
+  useEffect(() => {
+    if (desktopBootOpenRanRef.current) return;
+    desktopBootOpenRanRef.current = true;
+    const tauriInvoke = (window as unknown as { __TAURI_INTERNALS__?: { invoke?: (cmd: string) => Promise<unknown> } })
+      .__TAURI_INTERNALS__?.invoke;
+    if (typeof tauriInvoke === 'function') {
+      void tauriInvoke('take_pending_open_files')
+        .then(async (items) => {
+          if (!Array.isArray(items)) return;
+          for (const item of items) {
+            if (item && typeof item.name === 'string' && Array.isArray(item.bytes)) {
+              const f = new File([new Uint8Array(item.bytes as number[])], item.name);
+              await loadImportedFile(f);
+            }
+          }
+        })
+        .catch(() => {
+          // Ignore outside desktop shell
+        });
+      return;
+    }
+    try {
+      const params = new URLSearchParams(window.location.search);
+      const token = params.get('openToken');
+      if (token && (window.location.hostname === '127.0.0.1' || window.location.hostname === 'localhost')) {
+        params.delete('openToken');
+        const nextUrl = `${window.location.pathname}${params.toString() ? `?${params.toString()}` : ''}${window.location.hash}`;
+        window.history.replaceState(null, '', nextUrl);
+        void fetch(`/__open_file?token=${encodeURIComponent(token)}`, { cache: 'no-store' })
+          .then(async (res) => {
+            if (!res.ok) return;
+            const rawName = res.headers.get('X-Free2dCad-Filename') || 'drawing.f2d';
+            const decodedName = decodeURIComponent(rawName);
+            const buf = await res.arrayBuffer();
+            await loadImportedFile(new File([buf], decodedName));
+          })
+          .catch(() => {
+            // Ignore when no launcher file endpoint is present
+          });
+      }
+    } catch {
+      // Ignore URL parsing errors
+    }
+  }, [loadImportedFile]);
+
+  // Multi-tab per-window autosave:
+  // 1) Saves ALL dirty tabs in this window (single doc as compact `.f2d`, multiple dirty tabs as a
+  //    `Free2dCadAutosaveMultiTab` bundle) so multi-tab windows never lose any dirty drawing on crash!
+  // 2) Debounced 1.5s ONLY when any dirty tab has un-flushed edits (`editRevision > savedRevision`) — NEVER on pan/zoom!
+  // 3) Flushes ALL dirty tabs on tab switch / pagehide.
+  const tabSnapshotsRef = useRef<Map<string, { dirty: boolean; editRevision: number; doc: CadDocument }>>(new Map());
+  const savedRevisionsRef = useRef<Map<string, number>>(new Map());
+  {
+    const liveTabIds = new Set(tabs.map((t) => t.tabId));
+    for (const k of Array.from(tabSnapshotsRef.current.keys())) {
+      if (!liveTabIds.has(k)) tabSnapshotsRef.current.delete(k);
+    }
+    for (const t of tabs) {
+      const tDoc = t.tabId === currentTab.tabId ? exportableDoc : t.beditSession ? t.beditSession.savedDoc : t.doc;
+      tabSnapshotsRef.current.set(t.tabId, {
+        dirty: t.dirty,
+        editRevision: t.editRevision,
+        doc: tDoc,
+      });
+    }
+  }
+
+  const buildWindowAutosavePayload = useCallback(
+    (extraDocs?: CadDocument[]): { docName: string; serialized: string } | null => {
+      const dirtyDocs: CadDocument[] = [];
+      for (const snap of tabSnapshotsRef.current.values()) {
+        if (snap.dirty) dirtyDocs.push(snap.doc);
+      }
+      if (extraDocs) {
+        for (const d of extraDocs) dirtyDocs.push(d);
+      }
+      if (dirtyDocs.length === 0) return null;
+      if (dirtyDocs.length === 1) {
+        return { docName: dirtyDocs[0].name, serialized: serializeProject(dirtyDocs[0], true) };
+      }
+      const bundle = {
+        format: 'Free2dCadAutosaveMultiTab',
+        schemaVersion: 1,
+        docs: dirtyDocs.map((d) => serializeProject(d, true)),
+      };
+      return {
+        docName: `${dirtyDocs[0].name} (+${dirtyDocs.length - 1})`,
+        serialized: JSON.stringify(bundle),
+      };
+    },
+    [],
+  );
+
+  const idbAutosaveTimerRef = useRef<number | null>(null);
+
+  const writeAutosaveIfNewer = useCallback(
+    (tabId?: string): boolean => {
+      let needsFlush = false;
+      let hasHeavy = false;
+      if (tabId) {
+        const snap = tabSnapshotsRef.current.get(tabId);
+        if (snap && snap.dirty && snap.editRevision > (savedRevisionsRef.current.get(tabId) ?? 0)) {
+          needsFlush = true;
+        }
+      } else {
+        for (const [id, snap] of tabSnapshotsRef.current.entries()) {
+          if (snap.dirty && snap.editRevision > (savedRevisionsRef.current.get(id) ?? 0)) {
+            needsFlush = true;
+            break;
+          }
+        }
+      }
+      if (!needsFlush) return false;
+
+      for (const snap of tabSnapshotsRef.current.values()) {
+        if (snap.dirty && isHeavyAutosaveDoc(snap.doc)) {
+          hasHeavy = true;
+          break;
+        }
+      }
+
+      // Heavy drawings (e.g. 27k+ entities / 80 MB JSON) bypass synchronous localStorage JSON.stringify
+      // (which exceeds 5 MB quota and stalls the UI ~180 ms) and persist asynchronously into IndexedDB!
+      if (hasHeavy) {
+        const snapshotRevs = new Map<string, number>();
+        for (const [id, snap] of tabSnapshotsRef.current.entries()) {
+          if (snap.dirty) snapshotRevs.set(id, snap.editRevision);
+        }
+        if (idbAutosaveTimerRef.current !== null) {
+          window.clearTimeout(idbAutosaveTimerRef.current);
+        }
+        const runAsyncIdbSave = () => {
+          idbAutosaveTimerRef.current = null;
+          const built = buildWindowAutosavePayload();
+          if (!built) return;
+          releaseInstanceAutosave(instanceIdRef.current);
+          void writeLargeAutosaveIdb(instanceIdRef.current, built.docName, built.serialized).then((ok) => {
+            if (ok) {
+              for (const [id, rev] of snapshotRevs.entries()) {
+                const curSaved = savedRevisionsRef.current.get(id) ?? 0;
+                if (rev > curSaved) savedRevisionsRef.current.set(id, rev);
+              }
+              quotaWarnedRef.current = false;
+            }
+          });
+        };
+        const ric = (window as unknown as { requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number })
+          .requestIdleCallback;
+        if (typeof ric === 'function') {
+          ric(runAsyncIdbSave, { timeout: 2000 });
+        } else {
+          idbAutosaveTimerRef.current = window.setTimeout(runAsyncIdbSave, 0);
+        }
+        return true;
+      }
+
+      const built = buildWindowAutosavePayload();
+      if (!built) return false;
+      try {
+        if (writeInstanceAutosave(instanceIdRef.current, built.docName, built.serialized)) {
+          void deleteLargeAutosaveIdb(instanceIdRef.current);
+          for (const [id, snap] of tabSnapshotsRef.current.entries()) {
+            if (snap.dirty) savedRevisionsRef.current.set(id, snap.editRevision);
+          }
+          quotaWarnedRef.current = false;
+          return true;
+        } else if (!quotaWarnedRef.current) {
+          quotaWarnedRef.current = true;
+          appendLogs([
+            'Autosave warning: Browser storage quota exceeded — existing recovery copies were preserved; please save manually (SAVE / Ctrl+S).',
+          ]);
+        }
+      } catch {
+        if (!quotaWarnedRef.current) {
+          quotaWarnedRef.current = true;
+          appendLogs([
+            'Autosave warning: Browser storage unavailable — please save your drawing manually (SAVE / Ctrl+S).',
+          ]);
+        }
+      }
+      return false;
+    },
+    [appendLogs, buildWindowAutosavePayload],
+  );
+
+  // Live window Web Lock + heartbeat + BroadcastChannel duplicate-ID guard + live recovery discovery + clean pagehide release
+  const anyDirtyRef = useRef<boolean>(false);
+  anyDirtyRef.current = tabs.some((t) => t.dirty || Boolean(t.beditSession?.dirty));
+  const refreshRecoveryQueue = useCallback(async () => {
+    const held = await queryWebLockLiveIds();
+    if (held) {
+      reconcileLiveInstancesWithLocks(held, instanceIdRef.current);
+    }
+    const localItems = listRecoverableAutosaves(instanceIdRef.current);
+    const idbItems = await listLargeAutosavesIdb(instanceIdRef.current);
+    const mergedById = new Map<string, RecoverableAutosave>();
+    for (const item of [...localItems, ...idbItems]) {
+      if (dismissedRecoveryIdsRef.current.has(item.id)) continue;
+      const existing = mergedById.get(item.id);
+      if (!existing || item.updatedAt > existing.updatedAt) {
+        mergedById.set(item.id, item);
+      }
+    }
+    const fresh = Array.from(mergedById.values()).sort((a, b) => b.updatedAt - a.updatedAt);
+    setBootRecoveryQueue((prev) => {
+      if (
+        prev.length === fresh.length &&
+        prev.every((p, i) => p.id === fresh[i].id && p.updatedAt === fresh[i].updatedAt)
+      ) {
+        return prev;
+      }
+      return fresh;
+    });
+  }, []);
+
+  useEffect(() => {
+    const bootSeq = (typeof performance !== 'undefined' ? performance.timeOrigin : Date.now()) + Math.random();
+    let releaseWebLock = acquireInstanceWebLock(instanceIdRef.current);
+    heartbeatInstance(instanceIdRef.current);
+    void detachOwnLargeAutosaveIdb(instanceIdRef.current).finally(() => {
+      void refreshRecoveryQueue();
+    });
+    const postGraceTimer = window.setTimeout(() => {
+      void refreshRecoveryQueue();
+    }, 2500);
+
+    const hbTimer = window.setInterval(() => {
+      heartbeatInstance(instanceIdRef.current);
+      void refreshRecoveryQueue();
+    }, 10_000);
+
+    const onVisChange = () => {
+      heartbeatInstance(instanceIdRef.current);
+      if (document.visibilityState === 'visible') {
+        void refreshRecoveryQueue();
+      }
+    };
+    const onStorage = (ev: StorageEvent) => {
+      // Ignore pure sibling heartbeat ticks so they don't re-read multi-MB payloads on every tick!
+      if (ev.key === LIVE_INSTANCES_KEY) return;
+      if (
+        ev.key !== null &&
+        ev.key !== AUTOSAVE_INDEX_KEY &&
+        ev.key !== LEGACY_AUTOSAVE_KEY &&
+        !ev.key.startsWith(INSTANCE_AUTOSAVE_PREFIX)
+      ) {
+        return;
+      }
+      void refreshRecoveryQueue();
+    };
+    const onPageShow = (ev: PageTransitionEvent) => {
+      if (ev.persisted) {
+        releaseWebLock();
+        releaseWebLock = acquireInstanceWebLock(instanceIdRef.current);
+        heartbeatInstance(instanceIdRef.current);
+        void refreshRecoveryQueue();
+      }
+    };
+
+    let bc: BroadcastChannel | null = null;
+    if (typeof BroadcastChannel !== 'undefined') {
+      try {
+        bc = new BroadcastChannel('free2dcad_instances_v1');
+        bc.onmessage = (ev: MessageEvent) => {
+          const msg = ev.data as { type?: string; id?: string; bootSeq?: number } | null;
+          if (!msg) return;
+          if (msg.type === 'WHO_IS_ALIVE') {
+            heartbeatInstance(instanceIdRef.current);
+            bc?.postMessage({ type: 'I_AM_ALIVE', id: instanceIdRef.current, bootSeq });
+            return;
+          }
+          if (msg.id !== instanceIdRef.current) return;
+          if (msg.type === 'HELLO') {
+            bc?.postMessage({ type: 'CLAIM', id: instanceIdRef.current, bootSeq });
+          } else if (msg.type === 'CLAIM' && typeof msg.bootSeq === 'number' && msg.bootSeq < bootSeq) {
+            releaseWebLock();
+            instanceIdRef.current = rotateInstanceId(instanceIdRef.current);
+            releaseWebLock = acquireInstanceWebLock(instanceIdRef.current);
+          }
+        };
+        bc.postMessage({ type: 'HELLO', id: instanceIdRef.current, bootSeq });
+        bc.postMessage({ type: 'WHO_IS_ALIVE', id: instanceIdRef.current, bootSeq });
+      } catch {
+        bc = null;
+      }
+    }
+
+    const onPageHide = () => {
+      if (anyDirtyRef.current) {
+        writeAutosaveIfNewer();
+        unmarkLiveInstance(instanceIdRef.current);
+      } else {
+        // Only releases THIS window's own live slot; any detached `rec_...` boot recovery snapshot stays safe!
+        releaseInstanceAutosave(instanceIdRef.current, undefined, true);
+        void deleteLargeAutosaveIdb(instanceIdRef.current);
+      }
+      releaseWebLock();
+    };
+    window.addEventListener('pagehide', onPageHide);
+    window.addEventListener('pageshow', onPageShow);
+    window.addEventListener('storage', onStorage);
+    document.addEventListener('visibilitychange', onVisChange);
+    return () => {
+      window.clearTimeout(postGraceTimer);
+      window.clearInterval(hbTimer);
+      window.removeEventListener('pagehide', onPageHide);
+      window.removeEventListener('pageshow', onPageShow);
+      window.removeEventListener('storage', onStorage);
+      document.removeEventListener('visibilitychange', onVisChange);
+      releaseWebLock();
+      try {
+        bc?.close();
+      } catch {
+        // ignore
+      }
+    };
+  }, [writeAutosaveIfNewer, refreshRecoveryQueue]);
+
+  useEffect(() => {
+    if (!currentTab.dirty) return;
+    const activeId = currentTab.tabId;
+    const savedRev = savedRevisionsRef.current.get(activeId) ?? 0;
+    if (currentTab.editRevision <= savedRev) return;
+    const timer = window.setTimeout(() => {
+      writeAutosaveIfNewer(activeId);
+    }, 1500);
+    return () => window.clearTimeout(timer);
+  }, [currentTab.tabId, currentTab.dirty, currentTab.editRevision, writeAutosaveIfNewer]);
+
+  useEffect(() => {
+    const leavingTabId = currentTab.tabId;
+    return () => {
+      writeAutosaveIfNewer(leavingTabId);
+    };
+  }, [currentTab.tabId, writeAutosaveIfNewer]);
+
+  // Native PWA File Handling API (`launchQueue`) & Tauri desktop CLI startup file open (`.dwg` / `.dxf` / `.f2d`)
+  const loadImportedFileRef = useRef(loadImportedFile);
+  loadImportedFileRef.current = loadImportedFile;
+  useEffect(() => {
+    const win = window as unknown as {
+      launchQueue?: { setConsumer: (fn: (params: { files?: Array<{ getFile: () => Promise<File> }> }) => void) => void };
+      __TAURI_INTERNALS__?: { invoke?: (cmd: string, args?: Record<string, unknown>) => Promise<unknown> };
+    };
+    if (win.launchQueue?.setConsumer) {
+      win.launchQueue.setConsumer((launchParams) => {
+        const handles = launchParams?.files ?? [];
+        void (async () => {
+          for (const h of handles) {
+            try {
+              const f = await h.getFile();
+              await loadImportedFileRef.current(f);
+            } catch {
+              // ignore unreadable launch handle
+            }
+          }
+        })();
+      });
+    }
+    if (win.__TAURI_INTERNALS__?.invoke) {
+      void win.__TAURI_INTERNALS__
+        .invoke('take_pending_open_files')
+        .then(async (items) => {
+          if (!Array.isArray(items)) return;
+          for (const item of items as Array<{ name?: string; bytes?: number[] }>) {
+            if (typeof item?.name === 'string' && Array.isArray(item?.bytes)) {
+              const f = new File([new Uint8Array(item.bytes)], item.name);
+              await loadImportedFileRef.current(f);
+            }
+          }
+        })
+        .catch(() => undefined);
+    }
+  }, []);
+
+  const handleRestoreAutosave = useCallback(() => {
+    const canvas = canvasRef.current;
+    const cw = canvas?.clientWidth || 900;
+    const ch = canvas?.clientHeight || 600;
+    const prepareDoc = (rawDoc: string, fallbackName: string): CadDocument => {
+      const d = deserializeProject(rawDoc, fallbackName);
+      // Validate display readiness (camera fit / entity bbox traversal) inside per-member salvage try/catch!
+      d.camera = fitCameraForDoc(d, cw, ch);
+      return d;
+    };
+    const parseAutosaveDocs = (
+      raw: string,
+      fallbackName: string,
+    ): { docs: CadDocument[]; corruptMembers: number } => {
+      const parsed = JSON.parse(raw);
+      if (parsed && parsed.format === 'Free2dCadAutosaveMultiTab' && Array.isArray(parsed.docs)) {
+        const docs: CadDocument[] = [];
+        let corruptMembers = 0;
+        for (const item of parsed.docs) {
+          if (typeof item !== 'string') {
+            corruptMembers++;
+            continue;
+          }
+          try {
+            docs.push(prepareDoc(item, fallbackName));
+          } catch {
+            corruptMembers++;
+          }
+        }
+        if (docs.length === 0) throw new Error('Empty or fully corrupt multi-tab autosave bundle.');
+        return { docs, corruptMembers };
+      }
+      return { docs: [prepareDoc(raw, fallbackName)], corruptMembers: 0 };
+    };
+
+    try {
+      const liveNow = readLiveInstances();
+      const queueCopy = [...bootRecoveryQueue];
+      const skippedCorrupt: string[] = [];
+      let skippedMembers = 0;
+      let restoredDocs: CadDocument[] | null = null;
+      let consumedSlot: RecoverableAutosave | null = null;
+
+      // Walk through boot recovery queue, skipping live siblings and deleting completely corrupt slots while salvaging valid members of partial bundles!
+      while (queueCopy.length > 0 && !restoredDocs) {
+        const candidate = queueCopy.shift()!;
+        if (candidate.id in liveNow) continue;
+        try {
+          const parsedRes = parseAutosaveDocs(candidate.raw, candidate.name || 'Autosave_Restored');
+          restoredDocs = parsedRes.docs;
+          skippedMembers = parsedRes.corruptMembers;
+          consumedSlot = candidate;
+        } catch {
+          skippedCorrupt.push(candidate.name || candidate.id);
+          dismissedRecoveryIdsRef.current.add(candidate.id);
+          // Only permanently delete a recovery slot if its JSON itself is unreadable/truncated;
+          // keep valid-JSON snapshots intact in storage so user geometry is never permanently lost.
+          let jsonReadable = false;
+          try {
+            JSON.parse(candidate.raw);
+            jsonReadable = true;
+          } catch {
+            jsonReadable = false;
+          }
+          if (!jsonReadable) {
+            if (candidate.isIdb) {
+              void deleteLargeAutosaveIdb(candidate.id);
+            } else {
+              deleteAutosaveSlot(candidate.id, undefined, candidate.raw);
+            }
+          }
+        }
+      }
+
+      if (!restoredDocs || restoredDocs.length === 0) {
+        const freshAfterCorrupt = listRecoverableAutosaves(instanceIdRef.current).filter(
+          (item) => !dismissedRecoveryIdsRef.current.has(item.id),
+        );
+        setBootRecoveryQueue(freshAfterCorrupt);
+        appendLogs([
+          skippedCorrupt.length > 0
+            ? `Restore Autosave: Skipped ${skippedCorrupt.length} corrupt snapshot(s); no valid autosave found.`
+            : 'Restore Autosave: No unrecovered autosave snapshot found in browser storage.',
+        ]);
+        return;
+      }
+
+      const newTabs = restoredDocs.map((d) => {
+        const rt = makeFreshTab(d);
+        rt.dirty = true;
+        // Start restored tabs at editRevision = 1 so they are immediately tracked for durable autosave!
+        rt.editRevision = 1;
+        return rt;
+      });
+
+      // Persist durable replacement into THIS window's own slot FIRST — preferring `consumedSlot.id` if quota is tight!
+      const restoredHeavy = restoredDocs.some((d) => isHeavyAutosaveDoc(d));
+      const durablePayload = buildWindowAutosavePayload(restoredDocs);
+      let persistedOwn = false;
+      if (durablePayload !== null) {
+        if (restoredHeavy) {
+          persistedOwn = true;
+          void writeLargeAutosaveIdb(instanceIdRef.current, durablePayload.docName, durablePayload.serialized);
+        } else {
+          persistedOwn = writeInstanceAutosave(
+            instanceIdRef.current,
+            durablePayload.docName,
+            durablePayload.serialized,
+            undefined,
+            undefined,
+            consumedSlot?.id ?? null,
+          );
+        }
+      }
+      if (persistedOwn) {
+        for (const [id, snap] of tabSnapshotsRef.current.entries()) {
+          if (snap.dirty) savedRevisionsRef.current.set(id, snap.editRevision);
+        }
+        for (const rt of newTabs) {
+          savedRevisionsRef.current.set(rt.tabId, rt.editRevision);
+        }
+      }
+
+      if (consumedSlot) {
+        dismissedRecoveryIdsRef.current.add(consumedSlot.id);
+        // Only delete the source crash slot if a durable replacement is now stored under this window's slot!
+        if (persistedOwn && consumedSlot.id !== instanceIdRef.current) {
+          if (consumedSlot.isIdb) {
+            void deleteLargeAutosaveIdb(consumedSlot.id);
+          } else {
+            deleteAutosaveSlot(consumedSlot.id, undefined, consumedSlot.raw);
+          }
+        }
+      }
+
+      // Rebuild the recovery queue directly from storage so the reported remaining count is ALWAYS truthful!
+      const remainingLocal = listRecoverableAutosaves(instanceIdRef.current).filter(
+        (item) => !dismissedRecoveryIdsRef.current.has(item.id),
+      );
+      const remainingCount = Math.max(remainingLocal.length, queueCopy.length);
+      void refreshRecoveryQueue();
+
+      setTabs((prev) => {
+        const next = [...prev, ...newTabs];
+        setActiveTabIdx(next.length - 1);
+        return next;
+      });
+      clearAllCommands();
+
+      const summary =
+        restoredDocs.length === 1
+          ? `Restored autosaved drawing "${restoredDocs[0].name}" (${restoredDocs[0].entities.length} objects).`
+          : `Restored ${restoredDocs.length} autosaved drawings (${restoredDocs.map((d) => `"${d.name}"`).join(', ')}).`;
+      const notes: string[] = [];
+      if (skippedCorrupt.length > 0) notes.push(`Skipped ${skippedCorrupt.length} corrupt slot(s).`);
+      if (skippedMembers > 0) notes.push(`Skipped ${skippedMembers} corrupt drawing(s) inside bundle.`);
+      if (consumedSlot && !persistedOwn) {
+        notes.push('Storage quota tight: kept original recovery copy until you save manually.');
+      }
+      if (remainingCount > 0) {
+        notes.push(`${remainingCount} more crash-recovery snapshot(s) available — click Restore Autosave again.`);
+      }
+      appendLogs([notes.length > 0 ? `${summary} (${notes.join(' ')})` : summary]);
+    } catch (err) {
+      appendLogs([`Restore Autosave failed: ${(err as Error).message}`]);
+    }
+  }, [bootRecoveryQueue, buildWindowAutosavePayload, clearAllCommands, appendLogs]);
+
+  // Settings & Layer updaters
+  const updateSettings = useCallback(
+    (patch: Partial<DrawingSettings>) => {
+      commitDocChange((d) => ({ ...d, settings: { ...d.settings, ...patch } }), false);
+    },
+    [commitDocChange],
+  );
+
+  const updateOsnap = useCallback(
+    (patch: Partial<OsnapModes>) => {
+      commitDocChange(
+        (d) => ({ ...d, settings: { ...d.settings, osnapModes: { ...d.settings.osnapModes, ...patch } } }),
+        false,
+      );
+    },
+    [commitDocChange],
+  );
+
+  const updateDimStyle = useCallback(
+    (patch: Partial<DimStyle>) => {
+      commitDocChange((d) => ({ ...d, dimStyle: { ...d.dimStyle, ...patch } }), true);
+    },
+    [commitDocChange],
+  );
+
+  // Global AutoCAD Keyboard Shortcuts & Seamless CLI Capture!
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      const k = e.key.toLowerCase();
+
+      // Always intercept Ctrl+N / Cmd+N before modal/input guards so standalone App windows
+      // (--app / PWA / Tauri) open a new blank DWG/DXF tab instead of spawning a blank browser window!
+      if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && k === 'n') {
+        e.preventDefault();
+        if (!dialog) {
+          handleNewBlankDrawing();
+        }
+        return;
+      }
+
+      if (dialog) {
+        if (e.key === 'Escape') setDialog(null);
+        return;
+      }
+
+      // Browser-safe shortcut for standard browser tabs (where Chromium reserves Ctrl+N): Alt+N
+      if (e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey && k === 'n') {
+        e.preventDefault();
+        handleNewBlankDrawing();
+        return;
+      }
+
+      const target = e.target instanceof Element ? (e.target as HTMLElement) : null;
+      const inAiDock = Boolean(target?.closest('.ai-dock'));
+      const inEditable =
+        target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.tagName === 'SELECT');
+      const onInteractiveControl =
+        target && (target.tagName === 'BUTTON' || target.tagName === 'A' || target.getAttribute('role') === 'button');
+      const inCli = target === cliInputRef.current;
+      // Treat an EMPTY CLI input as non-blocking so Ctrl+Z, Ctrl+Y, Delete, Ctrl+C/V/X/A, Ctrl+E & Space work seamlessly after typing commands!
+      const cliEmpty = inCli && (cliInputRef.current?.value ?? '') === '';
+      const blockedByInput = Boolean(inEditable && !cliEmpty);
+
+      // Keep Escape local to the AI & Voice dock so pressing Escape inside AI inputs/textarea NEVER cancels an active CAD command or selection!
+      if (inAiDock && e.key === 'Escape') {
+        if (target instanceof HTMLElement && inEditable) {
+          target.blur();
+        }
+        return;
+      }
+
+      // Function keys (AutoCAD standards!)
+      if (e.key === 'F1') { e.preventDefault(); openModal('help'); return; }
+      if (e.key === 'F3') { e.preventDefault(); updateSettings({ osnapEnabled: !doc.settings.osnapEnabled }); appendLogs([`OSNAP ${!doc.settings.osnapEnabled ? 'ON' : 'OFF'}`]); return; }
+      if (e.key === 'F5') {
+        e.preventDefault();
+        runCommandByName('ISOPLANE');
+        return;
+      }
+      if (e.key === 'F7') { e.preventDefault(); updateSettings({ gridVisible: !doc.settings.gridVisible }); appendLogs([`GRID ${!doc.settings.gridVisible ? 'ON' : 'OFF'}`]); return; }
+      if (e.key === 'F8') { e.preventDefault(); updateSettings({ ortho: !doc.settings.ortho, polar: doc.settings.ortho ? doc.settings.polar : false }); appendLogs([`ORTHO ${!doc.settings.ortho ? 'ON' : 'OFF'}`]); return; }
+      if (e.key === 'F9') { e.preventDefault(); updateSettings({ snapEnabled: !doc.settings.snapEnabled }); appendLogs([`GRID SNAP ${!doc.settings.snapEnabled ? 'ON' : 'OFF'}`]); return; }
+      if (e.key === 'F10') { e.preventDefault(); updateSettings({ polar: !doc.settings.polar, ortho: doc.settings.polar ? doc.settings.ortho : false }); appendLogs([`POLAR ${!doc.settings.polar ? 'ON' : 'OFF'}`]); return; }
+      if (e.key === 'F11') { e.preventDefault(); updateSettings({ otrack: !doc.settings.otrack }); appendLogs([`OTRACK ${!doc.settings.otrack ? 'ON' : 'OFF'}`]); return; }
+      if (e.key === 'F12') { e.preventDefault(); updateSettings({ dynInput: !doc.settings.dynInput }); appendLogs([`DYNAMIC INPUT ${!doc.settings.dynInput ? 'ON' : 'OFF'}`]); return; }
+
+      // Ctrl shortcuts
+      if (e.ctrlKey || e.metaKey) {
+        const k = e.key.toLowerCase();
+        if (k === 'e' && !blockedByInput) { e.preventDefault(); runCommandByName('ISOPLANE'); return; }
+        if (k === 'z' && !blockedByInput) { e.preventDefault(); e.shiftKey ? handleRedo() : handleUndo(); return; }
+        if (k === 'y' && !blockedByInput) { e.preventDefault(); handleRedo(); return; }
+        if (k === 's') { e.preventDefault(); handleSaveProject(); return; }
+        if (k === 'o') { e.preventDefault(); fileInputRef.current?.click(); return; }
+        if (k === 'p') { e.preventDefault(); openModal('plot'); return; }
+        if (k === 'f') { e.preventDefault(); openModal('find'); return; }
+        if (k === '1') { e.preventDefault(); togglePropsPanel(); return; }
+        if (k === '8') { e.preventDefault(); openModal('calc'); return; }
+        if (k === 'a' && !blockedByInput) {
+          e.preventDefault();
+          if (doc.activeSpace !== 'model') {
+            appendLogs(['SELECTALL: Switch to Model Space to select model geometry.']);
+            return;
+          }
+          setSelectedIds(new Set(doc.entities.filter((ent) => isEntityVisible(ent, doc) && !isEntityLocked(ent, doc)).map((ent) => ent.id)));
+          return;
+        }
+        if (k === 'c' && !blockedByInput) { e.preventDefault(); handleCopyClip(); return; }
+        if (k === 'x' && !blockedByInput) { e.preventDefault(); handleCutClip(); return; }
+        if (k === 'v' && !blockedByInput) { e.preventDefault(); handlePasteClip(); return; }
+      }
+
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        handleCancel();
+        return;
+      }
+
+      if (!blockedByInput) {
+        if (e.key === 'Delete') {
+          if (selectedIds.size > 0) {
+            e.preventDefault();
+            handleEraseSelected();
+          }
+          return;
+        }
+        // Skip Enter/Space when inside CLI since CommandBar's own onKeyDown submits them directly.
+        if ((e.key === ' ' || e.key === 'Enter') && !onInteractiveControl && !inCli) {
+          e.preventDefault();
+          handleCliSubmit('');
+          return;
+        }
+        // Typing any alphanumeric or @ / ( / - symbol focuses the AutoCAD Command Line seamlessly!
+        if (!e.ctrlKey && !e.metaKey && !e.altKey && e.key.length === 1 && !inCli && !onInteractiveControl) {
+          cliInputRef.current?.focus();
+        }
+      }
+    };
+
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [
+    dialog,
+    doc,
+    selectedIds,
+    openModal,
+    updateSettings,
+    runCommandByName,
+    appendLogs,
+    handleUndo,
+    handleRedo,
+    handleNewBlankDrawing,
+    handleSaveProject,
+    setSelectedIds,
+    handleCopyClip,
+    handleCutClip,
+    handlePasteClip,
+    handleCancel,
+    handleEraseSelected,
+    handleCliSubmit,
+    togglePropsPanel,
+  ]);
+
+  // Tab management
+  const addNewTab = (newDoc: CadDocument, sourceFileName?: string) => {
+    const cw = canvasRef.current?.clientWidth || 900;
+    const ch = canvasRef.current?.clientHeight || 600;
+    const fittedDoc =
+      newDoc.entities.length > 0
+        ? { ...newDoc, camera: fitCameraForDoc(newDoc, cw, ch) }
+        : newDoc;
+    const resolvedFileName = sourceFileName ?? formatDrawingFileName(fittedDoc.name, defaultDrawingFormat);
+    setTabs((prev) => {
+      const next = [...prev, makeFreshTab(fittedDoc, resolvedFileName)];
+      setActiveTabIdx(next.length - 1);
+      return next;
+    });
+    clearAllCommands();
+    appendLogs([`Opened drawing "${resolvedFileName}".`]);
+  };
+
+  const closeTab = (idx: number) => {
+    const targetTab = tabs[idx];
+    const hasUnsaved = Boolean(targetTab?.dirty || targetTab?.beditSession?.dirty);
+    if (hasUnsaved && typeof window.confirm === 'function') {
+      const label = targetTab?.beditSession
+        ? `block "${targetTab.beditSession.blockName}" in "${targetTab.doc.name}"`
+        : `"${targetTab?.doc.name}"`;
+      if (!window.confirm(`Close ${label} with unsaved changes?`)) return;
+    }
+    clearAllCommands();
+    if (targetTab) {
+      writeAutosaveIfNewer(targetTab.tabId);
+      tabSnapshotsRef.current.delete(targetTab.tabId);
+      savedRevisionsRef.current.delete(targetTab.tabId);
+      prevSelectionByTabRef.current.delete(targetTab.tabId);
+    }
+    if (tabs.length <= 1) {
+      const freshDoc = createBlankDocument('Drawing1', doc.settings.units);
+      setTabs([makeFreshTab(freshDoc, formatDrawingFileName(freshDoc.name, defaultDrawingFormat))]);
+      setActiveTabIdx(0);
+      return;
+    }
+    setTabs((prev) => prev.filter((_, i) => i !== idx));
+    setActiveTabIdx((prev) => Math.max(0, prev >= idx ? prev - 1 : prev));
+  };
+
+  const activeSaveFormat = resolveDrawingFileFormat(currentTab.sourceFileName, defaultDrawingFormat);
+
+  const activeTrace = doc.activeTraceId ? doc.traces?.find((t) => t.id === doc.activeTraceId) ?? null : null;
+  const canUndo = currentTab.beditSession
+    ? currentTab.beditSession.undoStack.length > 0
+    : currentTab.undoStack.length > 0;
+  const canRedo = currentTab.beditSession
+    ? currentTab.beditSession.redoStack.length > 0
+    : currentTab.redoStack.length > 0;
+
+  return (
+    <div
+      className="cad-app"
+      data-theme={theme}
+      onDragOver={(e) => e.preventDefault()}
+      onDrop={(e) => {
+        e.preventDefault();
+        const file = e.dataTransfer.files?.[0];
+        if (file) void loadImportedFile(file);
+      }}
+    >
+      <input
+        ref={fileInputRef}
+        type="file"
+        accept=".dwg,.dxf,.pdf,.dwt,.f2d,.json"
+        style={{ display: 'none' }}
+        onChange={(e) => {
+          const f = e.target.files?.[0];
+          if (f) void loadImportedFile(f);
+          e.target.value = '';
+        }}
+      />
+      <input
+        ref={imageInputRef}
+        type="file"
+        accept="image/*"
+        style={{ display: 'none' }}
+        onChange={(e) => {
+          const f = e.target.files?.[0];
+          if (f) handleAttachImageFile(f);
+          e.target.value = '';
+        }}
+      />
+      <input
+        ref={pdfImportInputRef}
+        type="file"
+        accept=".pdf,application/pdf"
+        style={{ display: 'none' }}
+        onChange={(e) => {
+          const f = e.target.files?.[0];
+          if (f) void handleImportPdfFile(f);
+          e.target.value = '';
+        }}
+      />
+      <input
+        ref={xrefInputRef}
+        type="file"
+        accept=".dwg,.dxf,.f2d,.json"
+        style={{ display: 'none' }}
+        onChange={(e) => {
+          const f = e.target.files?.[0];
+          if (f) void handleAttachOrReloadXrefFile(f);
+          e.target.value = '';
+        }}
+      />
+
+      <Ribbon
+        doc={doc}
+        activeCommand={activeCommand?.name ?? null}
+        canUndo={canUndo}
+        canRedo={canRedo}
+        theme={theme}
+        defaultDrawingFormat={defaultDrawingFormat}
+        activeSaveFormat={activeSaveFormat}
+        showPropsPanel={showPropsPanel}
+        showLayersPanel={showLayersPanel}
+        showAiPanel={ENABLE_AI && showAiPanel}
+        aiEnabled={ENABLE_AI}
+        quickMeasureActive={quickMeasureActive}
+        onRunCommand={runCommandByName}
+        onUndo={handleUndo}
+        onRedo={handleRedo}
+        onNewBlank={handleNewBlankDrawing}
+        onLoadSample={(which) =>
+          addNewTab(which === 'floorplan' ? createFloorPlanSample() : createMechanicalFlangeSample())
+        }
+        onOpenFile={() => fileInputRef.current?.click()}
+        onSaveProject={() => handleSaveProject()}
+        onSaveF2d={() => handleSaveProject(undefined, false, 'f2d')}
+        onExportDwg={() => handleExportDwg()}
+        onExportDxf={() => handleExportDxf()}
+        onExportSvg={() => handleExportSvg()}
+        onExportPng={handleExportPng}
+        onAttachImage={() => imageInputRef.current?.click()}
+        onImportPdf={() => pdfImportInputRef.current?.click()}
+        onAttachXref={() => {
+          reloadXrefTargetIdRef.current = null;
+          xrefInputRef.current?.click();
+        }}
+        onExportETransmit={handleExportETransmit}
+        onSaveTemplate={handleSaveTemplate}
+        onToggleQuickMeasure={() => {
+          const next = !quickMeasureActive;
+          setQuickMeasureActive(next);
+          appendLogs([`MEASUREGEOM (Quick Measure): ${next ? 'ON' : 'OFF'}.`]);
+        }}
+        onOpenDialog={(dlg) => openModal(dlg)}
+        onSetCurrentLayer={(layerName) => {
+          commitDocChange((d) => ({ ...d, currentLayer: layerName }), false);
+          appendLogs([`Current layer set to "${layerName}".`]);
+        }}
+        onToggleTheme={() => setTheme((t) => (t === 'dark' ? 'light' : 'dark'))}
+        onTogglePropsPanel={togglePropsPanel}
+        onToggleLayersPanel={toggleLayersPanel}
+        onToggleAiPanel={toggleAiPanel}
+        onZoomExtents={handleZoomExtents}
+        onZoomFactor={handleZoomFactor}
+      />
+
+      {/* Multi-Document Tabs (scrollable tabs + pinned '+' and 'Restore Autosave' actions — never pushed off-screen!) */}
+      <div className="cad-doc-tabs">
+        <div className="cad-doc-tabs-scroll">
+          {tabs.map((t, i) => {
+            const tabFileName = t.sourceFileName ?? formatDrawingFileName(t.doc.name, defaultDrawingFormat);
+            const beditSuffix = t.beditSession ? ` [BEDIT: ${t.beditSession.blockName}]` : '';
+            return (
+              <div
+                key={t.tabId}
+                ref={i === safeIdx ? activeTabElRef : null}
+                className={`doc-tab ${i === safeIdx ? 'active' : ''}`}
+                title={`${tabFileName}${t.dirty ? ' *' : ''}${beditSuffix}`}
+                onClick={() => {
+                  setActiveTabIdx(i);
+                  clearAllCommands();
+                }}
+              >
+                <span>
+                  {tabFileName}{t.dirty ? ' *' : ''}
+                  {beditSuffix}
+                </span>
+                <button
+                  type="button"
+                  className="doc-tab-close"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    closeTab(i);
+                  }}
+                  title="Close Drawing Tab"
+                >
+                  ×
+                </button>
+              </div>
+            );
+          })}
+        </div>
+        <div className="cad-doc-tabs-actions">
+          <button
+            type="button"
+            className="doc-tab-add"
+            onClick={() => handleNewBlankDrawing()}
+            title={`New Blank ${defaultDrawingFormat.toUpperCase()} Tab (Ctrl+N in App · Alt+N in Web)`}
+          >
+            +
+          </button>
+          {hasAutosave && (
+            <button
+              type="button"
+              className="mini-btn"
+              style={{ flex: '0 0 auto', fontSize: 10 }}
+              onClick={handleRestoreAutosave}
+              title="Open last autosaved drawing from browser storage"
+            >
+              ↺ Restore Autosave
+            </button>
+          )}
+        </div>
+      </div>
+
+      {/* Main Docked Workspace */}
+      <div className="cad-workspace">
+        {showPropsPanel && (
+          <PropertiesPanel
+            doc={doc}
+            selectedIds={selectedIds}
+            onUpdateEntities={(updater) =>
+              commitDocChange((d) => ({ ...d, entities: d.entities.map(updater) }), true)
+            }
+            onSelectIds={setSelectedIds}
+            onClose={() => setShowPropsPanel(false)}
+          />
+        )}
+
+        <CanvasErrorBoundary resetKey={currentTab.tabId}>
+        <CadCanvas
+          doc={doc}
+          selectedIds={selectedIds}
+          activeCommand={activeCommand}
+          theme={theme}
+          quickMeasureActive={quickMeasureActive}
+          compareOverlay={currentTab.compareOverlay}
+          activeBeditBlock={currentTab.beditSession?.blockName ?? null}
+          activeTraceName={activeTrace?.name ?? null}
+          cancelToken={cancelToken}
+          zoomSignal={zoomSignal}
+          onActiveZoomChange={setActivePaneZoom}
+          onSaveBedit={handleSaveBedit}
+          onCloseBedit={handleCloseBedit}
+          onExitTrace={() => {
+            commitDocChange((d) => ({ ...d, activeTraceId: null }), false);
+            appendLogs(['TRACE: Exited active review trace. New objects now draw on the base model.']);
+          }}
+          onCameraChange={(cam: CameraState) => commitDocChange((d) => ({ ...d, camera: cam }), false)}
+          onSelectChange={setSelectedIds}
+          onCommandPoint={handleCanvasPoint}
+          onFinishOrRepeat={() => handleCliSubmit('')}
+          onCancelCommand={handleCancel}
+          onGripCommit={(entityId, gripId, newPos) => {
+            if (doc.activeTraceId) {
+              appendLogs(['TRACE mode active: base drawing is protected (read-only). Exit Trace to edit base geometry.']);
+              return;
+            }
+            commitDocChange(
+              (d) => ({
+                ...d,
+                entities: d.entities.map((e) =>
+                  e.id === entityId ? applyEntityGripMove(e, gripId, newPos) : e,
+                ),
+              }),
+              true,
+            );
+            appendLogs([`Grip edited on ${entityId}.`]);
+          }}
+          onDynamicGripCommit={(entityId, gripId, newPos) => {
+            if (doc.activeTraceId) {
+              appendLogs(['TRACE mode active: base drawing is protected (read-only). Exit Trace to edit base geometry.']);
+              return;
+            }
+            commitDocChange(
+              (d) => ({
+                ...d,
+                entities: d.entities.map((e) =>
+                  e.id === entityId && e.type === 'insert' ? applyDynamicGripAction(e, gripId, newPos, d) : e,
+                ),
+              }),
+              true,
+            );
+            appendLogs([`Dynamic Block grip updated on ${entityId}.`]);
+          }}
+          onCursorMove={handleCursorMove}
+          onZoomExtents={handleZoomExtents}
+          onCopyClip={handleCopyClip}
+          onPasteClip={handlePasteClip}
+          onEraseSelected={handleEraseSelected}
+          onRunCommand={runCommandByName}
+          canvasRefExternal={canvasRef}
+        />
+        </CanvasErrorBoundary>
+
+        {showLayersPanel && (
+          <LayerManager
+            doc={doc}
+            onSetCurrentLayer={(name) => commitDocChange((d) => ({ ...d, currentLayer: name }), false)}
+            onAddLayer={(layer: Layer) => {
+              if (doc.activeTraceId) {
+                appendLogs(['TRACE mode active: exit Trace before adding layers to the base drawing.']);
+                return;
+              }
+              commitDocChange(
+                (d) => {
+                  const stamped: Layer = {
+                    ...layer,
+                    handle: layer.handle ?? allocateUniqueTableHandle(LAYER_HANDLE_PREFIX, layer, d.layers),
+                  };
+                  return { ...d, layers: [...d.layers, stamped], currentLayer: stamped.name };
+                },
+                true,
+              );
+              appendLogs([`Created layer "${layer.name}".`]);
+            }}
+            onUpdateLayer={(name, patch) => {
+              const isViewOnly = Object.keys(patch).every((k) => k === 'visible' || k === 'frozen');
+              if (doc.activeTraceId && !isViewOnly) {
+                appendLogs(['TRACE mode active: exit Trace before modifying base layer properties (lock/color/linetype).']);
+                return;
+              }
+              commitDocChange(
+                (d) => ({
+                  ...d,
+                  layers: d.layers.map((l) => (l.name === name ? { ...l, ...patch } : l)),
+                }),
+                !doc.activeTraceId,
+              );
+            }}
+            onDeleteLayer={(name) => {
+              if (name === '0') return;
+              if (doc.activeTraceId) {
+                appendLogs(['TRACE mode active: exit Trace before deleting layers from the base drawing.']);
+                return;
+              }
+              commitDocChange((d) => layerMerge(d, name, '0'), true);
+              appendLogs([`Deleted layer "${name}" (all entities moved to layer 0).`]);
+            }}
+            onIsolateLayer={(name) => {
+              if (!currentTab.preIsolateLayers) {
+                mutateTab((tab) => ({ ...tab, preIsolateLayers: tab.doc.layers.map((l) => ({ ...l })) }));
+              }
+              commitDocChange(
+                (d) => ({
+                  ...d,
+                  currentLayer: name,
+                  layers: d.layers.map((l) => ({ ...l, visible: l.name === name })),
+                }),
+                !doc.activeTraceId,
+              );
+              appendLogs([`Isolated layer "${name}". (Use LAYUNISO to restore.)`]);
+            }}
+            onShowAllLayers={() => {
+              mutateTab((tab) => ({ ...tab, preIsolateLayers: null }));
+              commitDocChange(
+                (d) => ({
+                  ...d,
+                  layers: d.layers.map((l) => ({ ...l, visible: true, frozen: false })),
+                }),
+                !doc.activeTraceId,
+              );
+              appendLogs(['All layers turned On and Thawed.']);
+            }}
+            onClose={() => setShowLayersPanel(false)}
+          />
+        )}
+
+        {/* Keep AiAssistantPanel mounted while hidden in AI builds; completely tree-shaken out of v1 builds (ENABLE_AI = false) */}
+        {ENABLE_AI && (
+          <AiAssistantPanel
+            hidden={!showAiPanel}
+            activeTabId={currentTab.tabId}
+            activeTabRevision={currentTab.editRevision}
+            tabCount={tabs.length}
+            activeCommitIds={getActiveAgentCommitIds(exportableDoc)}
+            doc={exportableDoc}
+            selectedIds={currentTab.beditSession ? EMPTY_ID_SET : selectedIds}
+            canUndo={canUndo}
+            mutationBlockReason={aiMutationBlockReason}
+            getTabSnapshot={getAgentTabSnapshot}
+            onGetVisibleBBox={getVisibleWorldBBox}
+            onApplyDocument={handleApplyAgentDocument}
+            onUndo={() => handleUndo(true)}
+            onCaptureCanvasSnapshot={() => {
+              if (currentTab.beditSession) return null;
+              try {
+                return canvasRef.current?.toDataURL('image/png') ?? null;
+              } catch {
+                return null;
+              }
+            }}
+            onLog={appendLogs}
+            onClose={() => setShowAiPanel(false)}
+          />
+        )}
+      </div>
+
+      {/* Interactive Command Line */}
+      <CommandBar
+        logs={logs}
+        activeCommand={activeCommand}
+        customAliases={doc.customAliases}
+        inputRef={cliInputRef}
+        onSubmit={handleCliSubmit}
+        onOptionClick={(kw) => handleCliSubmit(kw)}
+        onCancel={handleCancel}
+      />
+
+      {/* Status Bar */}
+      <StatusBar
+        doc={doc}
+        subscribeCursorWorld={subscribeCursorWorld}
+        selectedCount={selectedIds.size}
+        activeZoom={activePaneZoom}
+        onUpdateSettings={updateSettings}
+        onUpdateOsnap={updateOsnap}
+        onSwitchSpace={(space) => {
+          clearAllCommands();
+          if (space !== 'model') setSelectedIds(new Set());
+          commitDocChange((d) => ({ ...d, activeSpace: space }), false);
+        }}
+        onOpenUnits={() => openModal('units')}
+        onResetUcs={() => {
+          const isCustom =
+            Math.abs(doc.ucs.origin.x) > 1e-6 ||
+            Math.abs(doc.ucs.origin.y) > 1e-6 ||
+            Math.abs(doc.ucs.rotation) > 1e-6;
+          if (isCustom) {
+            commitDocChange((d) => ({ ...d, ucs: { origin: { x: 0, y: 0 }, rotation: 0 } }), true);
+            appendLogs(['UCS reset to World Coordinate System (WCS).']);
+          } else {
+            runCommandByName('UCS');
+          }
+        }}
+        onZoomExtents={handleZoomExtents}
+      />
+
+      {/* Modal Dialogs */}
+      <Dialogs
+        dialog={dialog}
+        dialogTab={dialogTab}
+        doc={doc}
+        otherDocs={tabs.filter((_, i) => i !== safeIdx).map((t) => (t.beditSession ? t.beditSession.savedDoc : t.doc))}
+        selectedIds={selectedIds}
+        cursorWorld={cursorWorldRef.current}
+        onClose={() => {
+          setDialog(null);
+          setDialogTab(undefined);
+        }}
+        onExportPdf={handleExportPdf}
+        onEnterBedit={handleEnterBedit}
+        activeBeditBlock={currentTab.beditSession?.blockName ?? null}
+        onCommitDoc={commitDocChange}
+        onLog={appendLogs}
+        onRunCommand={runCommandByName}
+        onAttachXrefFile={() => {
+          reloadXrefTargetIdRef.current = null;
+          xrefInputRef.current?.click();
+        }}
+        onReloadXrefFile={(xrefId) => {
+          reloadXrefTargetIdRef.current = xrefId;
+          xrefInputRef.current?.click();
+        }}
+        lispEnv={currentTab.lispEnv}
+        undoStack={currentTab.beditSession ? currentTab.beditSession.undoStack : currentTab.undoStack}
+        redoStack={currentTab.beditSession ? currentTab.beditSession.redoStack : currentTab.redoStack}
+        hostHistory={
+          currentTab.beditSession
+            ? {
+                undoStack: currentTab.beditSession.undoStack,
+                redoStack: currentTab.beditSession.redoStack,
+                undoGroupStarts: currentTab.beditSession.undoGroupStarts,
+                undoMarks: currentTab.beditSession.undoMarks,
+                undoControl: currentTab.beditSession.undoControl,
+                undoAuto: currentTab.beditSession.undoAuto,
+              }
+            : {
+                undoStack: currentTab.undoStack,
+                redoStack: currentTab.redoStack,
+                undoGroupStarts: currentTab.undoGroupStarts,
+                undoMarks: currentTab.undoMarks,
+                undoControl: currentTab.undoControl,
+                undoAuto: currentTab.undoAuto,
+              }
+        }
+        onApplyScriptHistory={applyScriptHistoryResult}
+        onUpdateUndoMeta={updateUndoMeta}
+        exportDoc={exportableDoc}
+        onRegisterLispCommands={(cmds, nextEnv) => {
+          mutateTab((tab) => ({
+            ...tab,
+            lispCommands: { ...tab.lispCommands, ...cmds },
+            lispEnv: nextEnv,
+          }));
+        }}
+        onSetCompareOverlay={(ov) => mutateTab((tab) => ({ ...tab, compareOverlay: ov }))}
+        onDownloadBlob={downloadBlob}
+        onRunHostAction={handleRunHostAction}
+        onSaveLayout={(cfg) => {
+          commitDocChange(
+            (d) => ({
+              ...d,
+              layouts: d.layouts.map((l) => (l.id === cfg.id ? cfg : l)),
+            }),
+            false,
+          );
+        }}
+        onApplyRectArray={(rows, cols, rowSp, colSp) => {
+          const src = doc.entities.filter((e) => selectedIds.has(e.id));
+          const created = createRectangularArray(src, rows, cols, rowSp, colSp);
+          commitDocChange((d) => ({ ...d, entities: [...d.entities, ...created] }), true);
+          appendLogs([`ARRAY (Rectangular): Created ${created.length} copies (${rows}×${cols}).`]);
+        }}
+        onApplyPolarArray={(center, count, fillDeg, rotateItems) => {
+          const src = doc.entities.filter((e) => selectedIds.has(e.id));
+          const created = createPolarArray(src, center, count, fillDeg, rotateItems, doc);
+          commitDocChange((d) => ({ ...d, entities: [...d.entities, ...created] }), true);
+          appendLogs([`ARRAY (Polar): Created ${created.length} copies (${count} total items over ${fillDeg}°).`]);
+        }}
+        onApplyPathArray={(pathEntityId, mode, value, align) => {
+          const pathEnt = doc.entities.find((e) => e.id === pathEntityId);
+          const src = doc.entities.filter((e) => selectedIds.has(e.id) && e.id !== pathEntityId);
+          if (!pathEnt || src.length === 0) {
+            appendLogs(['ARRAYPATH: Select source object(s) and a valid path curve.']);
+            return;
+          }
+          const created = createPathArray(src, pathEnt, doc, mode, value, align);
+          commitDocChange((d) => ({ ...d, entities: [...d.entities, ...created] }), true);
+          appendLogs([`ARRAYPATH: Created ${created.length} copies along ${pathEnt.type.toUpperCase()}.`]);
+        }}
+        onCreateBlock={(name, description, basePoint, convertSelection, allowRedefine = false) => {
+          if (doc.activeTraceId) {
+            appendLogs(['TRACE mode active: exit Trace before creating or redefining blocks (BLOCK).']);
+            return;
+          }
+          const src = doc.entities.filter((e) => selectedIds.has(e.id));
+          if (src.length === 0) return;
+          if (currentTab.beditSession && name === currentTab.beditSession.blockName) {
+            appendLogs([`BLOCK: Cannot redefine "${name}" while editing it in BEDIT (circular reference).`]);
+            return;
+          }
+          if (wouldCreateBlockCycle(doc.blocks, name, src)) {
+            appendLogs([`BLOCK: Cannot define "${name}" because selected objects already reference "${name}" (circular block reference).`]);
+            return;
+          }
+          if (doc.blocks[name] && !allowRedefine) {
+            if (typeof window.confirm === 'function' && !window.confirm(`Block "${name}" already exists. Redefine it?`)) {
+              appendLogs([`BLOCK: Cancelled redefinition of existing block "${name}".`]);
+              return;
+            }
+          }
+          const blockEnts = cloneEntitySetWithRemap(src, (e) => cloneEntity(e, false));
+          const blockDef = {
+            name,
+            description,
+            basePoint,
+            entities: blockEnts,
+          };
+          const rmIds = new Set(src.map((e) => e.id));
+          const ins: CadEntity = {
+            ...makeBaseProps(doc),
+            type: 'insert',
+            blockName: name,
+            position: basePoint,
+            scaleX: 1,
+            scaleY: 1,
+            rotation: 0,
+          };
+          commitDocChange(
+            (d) => ({
+              ...d,
+              blocks: { ...d.blocks, [name]: blockDef },
+              entities: convertSelection
+                ? [...d.entities.filter((e) => !rmIds.has(e.id)), ins]
+                : d.entities,
+            }),
+            true,
+          );
+          if (convertSelection) setSelectedIds(new Set([ins.id]));
+          appendLogs([`BLOCK "${name}" defined (${src.length} entities).`]);
+        }}
+        onInsertBlock={(name, pos, scaleX, scaleY, rotDeg) => {
+          if (
+            currentTab.beditSession &&
+            blockReferencesTarget(doc.blocks, name, currentTab.beditSession.blockName)
+          ) {
+            appendLogs([
+              `INSERT: Cannot insert block "${name}" inside "${currentTab.beditSession.blockName}" (circular block reference).`,
+            ]);
+            return;
+          }
+          const ins: CadEntity = {
+            ...makeBaseProps(doc),
+            type: 'insert',
+            blockName: name,
+            position: pos,
+            scaleX,
+            scaleY,
+            rotation: rotDeg * DEG2RAD,
+          };
+          commitDocChange((d) => ({ ...d, entities: [...d.entities, ins] }), true);
+          setSelectedIds(new Set([ins.id]));
+          appendLogs([`INSERT: Placed block "${name}" at (${pos.x}, ${pos.y}).`]);
+        }}
+        onUpdateBlock={(oldName: string, nextBlock: BlockDefinition) => {
+          if (doc.activeTraceId) {
+            appendLogs(['TRACE mode active: exit Trace before modifying block definitions (BEDIT).']);
+            return;
+          }
+          if (oldName !== nextBlock.name && doc.blocks[nextBlock.name]) {
+            appendLogs([`BEDIT: Block "${nextBlock.name}" already exists. Choose a unique name to avoid overwriting it.`]);
+            return;
+          }
+          if (wouldCreateBlockCycle(doc.blocks, nextBlock.name, nextBlock.entities)) {
+            appendLogs([`BEDIT: Cannot save "${nextBlock.name}" because it contains a circular block reference.`]);
+            return;
+          }
+          const remapInsert = (e: CadEntity): CadEntity =>
+            e.type === 'insert' && e.blockName === oldName ? { ...e, blockName: nextBlock.name } : e;
+          commitDocChange((d) => {
+            const nextBlocks: typeof d.blocks = {};
+            for (const [bName, bDef] of Object.entries(d.blocks)) {
+              if (bName === oldName && oldName !== nextBlock.name) continue;
+              nextBlocks[bName] =
+                oldName !== nextBlock.name
+                  ? { ...bDef, entities: bDef.entities.map(remapInsert) }
+                  : bDef;
+            }
+            const prevDef = d.blocks[oldName];
+            const remappedSelfEnts =
+              oldName !== nextBlock.name ? nextBlock.entities.map(remapInsert) : nextBlock.entities;
+            const remappedSelfDyn =
+              prevDef && nextBlock.dynamicParams
+                ? remapDynamicVisibilityIndices(prevDef.entities, remappedSelfEnts, nextBlock.dynamicParams)
+                : nextBlock.dynamicParams;
+            nextBlocks[nextBlock.name] = {
+              ...nextBlock,
+              entities: remappedSelfEnts,
+              ...(remappedSelfDyn ? { dynamicParams: remappedSelfDyn } : {}),
+            };
+            const nextEntities = oldName !== nextBlock.name ? d.entities.map(remapInsert) : d.entities;
+            const nextLayouts =
+              oldName !== nextBlock.name
+                ? d.layouts.map((l) =>
+                    l.paperEntities ? { ...l, paperEntities: l.paperEntities.map(remapInsert) } : l,
+                  )
+                : d.layouts;
+            const nextTraces =
+              oldName !== nextBlock.name && d.traces
+                ? d.traces.map((t) => ({ ...t, entities: t.entities.map(remapInsert) }))
+                : d.traces;
+            return {
+              ...d,
+              blocks: nextBlocks,
+              entities: nextEntities,
+              layouts: nextLayouts,
+              ...(nextTraces ? { traces: nextTraces } : {}),
+            };
+          }, true);
+          appendLogs([`BEDIT: Updated block definition "${nextBlock.name}" (${nextBlock.entities.length} entities).`]);
+        }}
+        onDeleteBlock={(name: string) => {
+          if (doc.activeTraceId) {
+            appendLogs(['TRACE mode active: exit Trace before deleting block definitions (BEDIT).']);
+            return;
+          }
+          if (currentTab.beditSession) {
+            appendLogs(['BEDIT: Save or close the active Block Editor canvas session before deleting blocks.']);
+            return;
+          }
+          if (
+            typeof window.confirm === 'function' &&
+            !window.confirm(`Delete block "${name}" and all its references across model, nested blocks, paper space, and traces?`)
+          ) {
+            appendLogs([`BEDIT: Cancelled deletion of block "${name}".`]);
+            return;
+          }
+          const keepNonDeleted = (e: CadEntity) => !(e.type === 'insert' && e.blockName === name);
+          commitDocChange((d) => {
+            const nextBlocks: typeof d.blocks = {};
+            for (const [bName, bDef] of Object.entries(d.blocks)) {
+              if (bName === name) continue;
+              const filteredEnts = bDef.entities.filter(keepNonDeleted);
+              const remappedDyn = bDef.dynamicParams
+                ? remapDynamicVisibilityIndices(bDef.entities, filteredEnts, bDef.dynamicParams)
+                : undefined;
+              nextBlocks[bName] = {
+                ...bDef,
+                entities: filteredEnts,
+                ...(remappedDyn ? { dynamicParams: remappedDyn } : {}),
+              };
+            }
+            const nextLayouts = d.layouts.map((l) =>
+              l.paperEntities ? { ...l, paperEntities: l.paperEntities.filter(keepNonDeleted) } : l,
+            );
+            const nextTraces = d.traces?.map((t) => ({ ...t, entities: t.entities.filter(keepNonDeleted) }));
+            return {
+              ...d,
+              blocks: nextBlocks,
+              entities: d.entities.filter(keepNonDeleted),
+              layouts: nextLayouts,
+              ...(nextTraces ? { traces: nextTraces } : {}),
+            };
+          }, true);
+          appendLogs([`BEDIT: Deleted block "${name}" and cleaned all references.`]);
+        }}
+        defaultDrawingFormat={defaultDrawingFormat}
+        onUpdateDefaultDrawingFormat={handleUpdateDefaultDrawingFormat}
+        fileAssocStatus={fileAssocStatus}
+        fileAssocLoading={fileAssocLoading}
+        fileAssocBusy={fileAssocBusy}
+        fileAssocMessage={fileAssocMessage}
+        suppressDefaultAppPrompt={suppressDefaultAppPrompt}
+        onRefreshFileAssociations={() => {
+          void fetchFileAssociations();
+        }}
+        onApplyFileAssociations={applyFileAssociations}
+        onOpenWindowsDefaultApps={openWindowsDefaultApps}
+        onUpdateSuppressDefaultAppPrompt={handleUpdateSuppressDefaultAppPrompt}
+        onUpdateSettings={updateSettings}
+        onUpdateDimStyle={updateDimStyle}
+        onSelectIds={setSelectedIds}
+        onCreateMText={(text, pos, height, width, rotDeg) => {
+          const styleName = doc.currentTextStyle;
+          const activeStyle = styleName ? doc.textStyles?.find((s) => s.name === styleName) : undefined;
+          const ent: CadEntity = {
+            ...makeBaseProps(doc),
+            layer: doc.layers.some((l) => l.name === 'TEXT') ? 'TEXT' : doc.currentLayer,
+            type: 'mtext',
+            position: pos,
+            text,
+            height,
+            width,
+            rotation: rotDeg * DEG2RAD,
+            lineSpacing: 1.35,
+            ...(styleName ? { styleName } : {}),
+            ...(activeStyle?.fontFamily ? { fontFamily: activeStyle.fontFamily } : {}),
+            ...(activeStyle?.bold ? { bold: true } : {}),
+            ...(activeStyle?.italic ? { italic: true } : {}),
+            ...(activeStyle?.annotative ? { annotative: true } : {}),
+          };
+          commitDocChange((d) => ({ ...d, entities: [...d.entities, ent] }), true);
+          appendLogs(['MTEXT placed.']);
+        }}
+        onCreateTable={(tableProps: Omit<TableEntity, 'id' | 'type' | 'layer' | 'color' | 'linetype' | 'lineweight' | 'ltscale'>) => {
+          const ent: TableEntity = {
+            ...makeBaseProps(doc),
+            layer: doc.layers.some((l) => l.name === 'TEXT') ? 'TEXT' : doc.currentLayer,
+            type: 'table',
+            ...tableProps,
+          };
+          commitDocChange((d) => ({ ...d, entities: [...d.entities, ent] }), true);
+          setSelectedIds(new Set([ent.id]));
+          appendLogs([`TABLE placed (${ent.rows}×${ent.cols}).`]);
+        }}
+        onFindReplace={(query, replacement, caseSensitive) => {
+          if (doc.activeTraceId) {
+            appendLogs(['TRACE mode active: base drawing is protected (read-only). Exit Trace to run Find & Replace.']);
+            return;
+          }
+          const { doc: nextDoc, matchCount } = findAndReplaceText(doc, query, replacement, caseSensitive);
+          if (matchCount > 0) {
+            commitDocChange(() => nextDoc, true);
+            appendLogs([`FIND: Replaced ${matchCount} occurrence(s) of "${query}" with "${replacement}".`]);
+          } else {
+            appendLogs([`FIND: No matches found for "${query}".`]);
+          }
+        }}
+        onSaveView={(name) => {
+          const nv: NamedView = {
+            id: createId(),
+            name,
+            camera: { ...doc.camera },
+          };
+          commitDocChange((d) => ({ ...d, namedViews: [...d.namedViews, nv] }), false);
+          appendLogs([`VIEW: Saved named view "${name}".`]);
+        }}
+        onRestoreView={(cam) => {
+          commitDocChange((d) => ({ ...d, camera: { ...cam } }), false);
+          appendLogs(['VIEW: Restored saved camera view.']);
+        }}
+        onDeleteView={(id) => {
+          commitDocChange((d) => ({ ...d, namedViews: d.namedViews.filter((v) => v.id !== id) }), false);
+          appendLogs(['VIEW: Deleted saved view.']);
+        }}
+      />
+    </div>
+  );
+};

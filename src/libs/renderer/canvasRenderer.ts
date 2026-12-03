@@ -1,0 +1,2517 @@
+import {
+  angleBetweenPoints,
+  bboxCenter,
+  bboxSize,
+  computeMLineOutlines,
+  decomposePolyline,
+  dist,
+  generateHatchSegments,
+  isBBoxValid,
+  matBlockTransform,
+  Point2D,
+  polarPoint,
+  RAD2DEG,
+  sampleArc,
+  sampleEllipse,
+  sampleEllipticalArc,
+  Segment2D,
+} from '@geom/index';
+import {
+  CadDocument,
+  CadEntity,
+  CameraState,
+  CompiledInsert,
+  computeDimensionArrowheads,
+  computeDimensionGeometry,
+  computeDimensionTextPos,
+  documentBBox,
+  DocumentSceneIndex,
+  EntityGrip,
+  getAnnotativeScaleFactor,
+  getCachedEllipsePoints,
+  getCachedPolylinePieces,
+  getCachedSplinePoints,
+  getDocumentSceneIndex,
+  getDynamicBlockGrips,
+  getEntityGrips,
+  getLayerMap,
+  HatchEntity,
+  isEntityLocked,
+  isEntityVisible,
+  isLargeDocumentForIndex,
+  LayoutConfig,
+  LINETYPE_DASHES,
+  MAX_BLOCK_RECURSION_DEPTH,
+  PAPER_SIZES_MM,
+  resolveDimStyle,
+  resolveDynamicInsertEntities,
+  resolveEntityColor,
+  resolveEntityLinetype,
+  resolveEntityLineweight,
+  SnapResult,
+  transformEntityByMatrix,
+} from '@core/index';
+import { evaluateFieldText } from '@scripting/index';
+import {
+  applyClipPolygon,
+  drawArcTextEntity,
+  drawCompareOverlay,
+  drawConstraintBadges,
+  drawDimensionExtras,
+  drawDynamicBlockGrips,
+  drawGradientEntity,
+  drawIsometricGrid,
+  drawQuickMeasureOverlay,
+  drawRegionEntity,
+  drawSelectionLassoOrFence,
+  drawSplineControlPolygon,
+  drawToleranceEntity,
+  drawTraceBannerAndOverlay,
+  drawXrefFrame,
+  LassoMode,
+  QuickMeasureOverlay,
+} from './advancedDraw';
+
+export interface SelectionBoxState {
+  startWorld: Point2D;
+  endWorld: Point2D;
+  crossing: boolean;
+}
+
+export interface TiledPaneRect {
+  index: number;
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  label: string;
+  isPrimary: boolean;
+  defaultCamera: CameraState;
+  showActiveRect?: boolean;
+}
+
+export interface PaperViewTransform {
+  panX: number;
+  panY: number;
+  zoom: number;
+}
+
+export interface RenderOverlayState {
+  selectedIds: ReadonlySet<string>;
+  hoveredId: string | null;
+  hoveredGrip: EntityGrip | null;
+  activeGrip: EntityGrip | null;
+  previewEntities: readonly CadEntity[];
+  rubberBands: readonly { p1: Point2D; p2: Point2D; color?: string; dashed?: boolean }[];
+  selectionBox: SelectionBoxState | null;
+  snap: SnapResult | null;
+  cursorScreen: Point2D | null;
+  cursorWorld: Point2D | null;
+  basePoint: Point2D | null;
+  activeCommand: string | null;
+  theme: 'dark' | 'light';
+  showCrosshair: boolean;
+  quickMeasure?: QuickMeasureOverlay | null;
+  compareOverlay?: { onlyInA: CadEntity[]; onlyInB: CadEntity[]; revClouds: Point2D[][] } | null;
+  lassoOrFence?: { points: Point2D[]; mode: LassoMode } | null;
+  activePaneIdx?: number;
+  paneCameras?: Record<number, CameraState>;
+  paperView?: PaperViewTransform;
+}
+
+/**
+ * Compute non-overlapping Model Space tiled viewport sub-rectangles for `VPORTS` (`single` | `2v` | `2h` | `4`).
+ * Shared identically between Canvas renderer and `CadCanvas` hit-testing/pan/zoom so every pane is 100% interactive.
+ */
+export function computeTiledViewportRects(
+  mode: CadDocument['tiledVports'],
+  width: number,
+  height: number,
+  doc: CadDocument,
+): TiledPaneRect[] {
+  const m = mode ?? 'single';
+  if (m === 'single') {
+    return [{ index: 0, x: 0, y: 0, w: width, h: height, label: 'VP1', isPrimary: true, defaultCamera: doc.camera }];
+  }
+
+  const bb = documentBBox(doc);
+  const extCenter = isBBoxValid(bb) ? bboxCenter(bb) : { x: 0, y: 0 };
+  const extSize = isBBoxValid(bb) ? bboxSize(bb) : { width: 400, height: 300 };
+  const halfW = Math.floor(width / 2);
+  const halfH = Math.floor(height / 2);
+  const fitCam = (pw: number, ph: number): CameraState => ({
+    x: extCenter.x,
+    y: extCenter.y,
+    zoom: Math.max(
+      1e-5,
+      Math.min((pw * 0.82) / Math.max(10, extSize.width), (ph * 0.82) / Math.max(10, extSize.height)),
+    ),
+  });
+
+  if (m === '2v') {
+    return [
+      { index: 0, x: 0, y: 0, w: halfW, h: height, label: 'VP1 · Model', isPrimary: true, defaultCamera: doc.camera },
+      {
+        index: 1,
+        x: halfW,
+        y: 0,
+        w: width - halfW,
+        h: height,
+        label: 'VP2 · Extents',
+        isPrimary: false,
+        defaultCamera: fitCam(width - halfW, height),
+        showActiveRect: true,
+      },
+    ];
+  }
+  if (m === '2h') {
+    return [
+      { index: 0, x: 0, y: 0, w: width, h: halfH, label: 'VP1 · Model', isPrimary: true, defaultCamera: doc.camera },
+      {
+        index: 1,
+        x: 0,
+        y: halfH,
+        w: width,
+        h: height - halfH,
+        label: 'VP2 · Extents',
+        isPrimary: false,
+        defaultCamera: fitCam(width, height - halfH),
+        showActiveRect: true,
+      },
+    ];
+  }
+  return [
+    { index: 0, x: 0, y: 0, w: halfW, h: halfH, label: 'VP1 · Model', isPrimary: true, defaultCamera: doc.camera },
+    {
+      index: 1,
+      x: halfW,
+      y: 0,
+      w: width - halfW,
+      h: halfH,
+      label: 'VP2 · Extents',
+      isPrimary: false,
+      defaultCamera: fitCam(width - halfW, halfH),
+      showActiveRect: true,
+    },
+    {
+      index: 2,
+      x: 0,
+      y: halfH,
+      w: halfW,
+      h: height - halfH,
+      label: 'VP3 · Detail 2×',
+      isPrimary: false,
+      defaultCamera: { x: doc.camera.x, y: doc.camera.y, zoom: doc.camera.zoom * 2 },
+    },
+    {
+      index: 3,
+      x: halfW,
+      y: halfH,
+      w: width - halfW,
+      h: height - halfH,
+      label: 'VP4 · Origin',
+      isPrimary: false,
+      defaultCamera: { x: 0, y: 0, zoom: Math.max(0.5, doc.camera.zoom) },
+    },
+  ];
+}
+
+export function worldToScreen(
+  p: Point2D,
+  camera: CameraState,
+  width: number,
+  height: number,
+): Point2D {
+  return {
+    x: width * 0.5 + (p.x - camera.x) * camera.zoom,
+    y: height * 0.5 - (p.y - camera.y) * camera.zoom,
+  };
+}
+
+export function screenToWorld(
+  s: Point2D,
+  camera: CameraState,
+  width: number,
+  height: number,
+): Point2D {
+  return {
+    x: camera.x + (s.x - width * 0.5) / camera.zoom,
+    y: camera.y - (s.y - height * 0.5) / camera.zoom,
+  };
+}
+
+// Memoized image cache for attached raster underlays (IMAGEATTACH)
+const imageCache = new Map<string, HTMLImageElement>();
+const EMPTY_SELECTED_SET: ReadonlySet<string> = new Set();
+
+const SAFE_CANVAS_RASTER_DATA_URL_RE =
+  /^data:image\/(png|jpeg|jpg|webp|gif|bmp);base64,[A-Za-z0-9+/=\s]+$/i;
+
+function getCachedImage(dataUrl: string): HTMLImageElement | null {
+  if (typeof Image === 'undefined') return null;
+  if (!dataUrl || !SAFE_CANVAS_RASTER_DATA_URL_RE.test(dataUrl.trim())) return null;
+  let img = imageCache.get(dataUrl);
+  if (!img) {
+    img = new Image();
+    img.src = dataUrl;
+    imageCache.set(dataUrl, img);
+  }
+  return img.complete && img.naturalWidth > 0 ? img : null;
+}
+
+// WeakMap-backed hatch segment cache (no cliff eviction at 400 entries, auto-GC'd when entities change)
+const hatchCache = new WeakMap<HatchEntity, { key: string; segs: Segment2D[] }>();
+
+function getCachedHatchSegments(entity: HatchEntity): Segment2D[] {
+  let geomHash = entity.loops.length * 1315423911;
+  let totalPts = 0;
+  for (let li = 0; li < entity.loops.length; li++) {
+    const loop = entity.loops[li];
+    totalPts += loop.length;
+    geomHash = Math.imul(geomHash ^ loop.length, 2654435761);
+    for (let pi = 0; pi < loop.length; pi++) {
+      const p = loop[pi];
+      const qx = Math.round(p.x * 100);
+      const qy = Math.round(p.y * 100);
+      geomHash = Math.imul(geomHash ^ qx, 2246822519);
+      geomHash = Math.imul(geomHash ^ qy, 3266489917);
+    }
+  }
+  const key = `${entity.pattern}:${entity.scale}:${entity.angle}:${entity.loops.length}:${totalPts}:${geomHash >>> 0}`;
+  const cached = hatchCache.get(entity);
+  if (cached && cached.key === key) return cached.segs;
+  const segs = generateHatchSegments(entity.loops, entity.pattern, entity.angle, entity.scale);
+  hatchCache.set(entity, { key, segs });
+  return segs;
+}
+
+// ---------- HIGH-SPEED STYLE-BATCHED CANVAS2D STROKE PIPELINE ----------
+
+interface StrokeBucket {
+  color: string;
+  lineWidth: number;
+  alpha: number;
+  dashes: number[];
+  /** Flat screen-space segments `[x1, y1, x2, y2, ...]` */
+  segs: number[];
+  /** Flat screen-space arcs `[cx, cy, r, sAngle, eAngle, ccwFlag]` */
+  arcs: number[];
+  ops: number;
+}
+
+const BATCH_FLUSH_THRESHOLD = 4096;
+
+class StrokeBatcher {
+  private buckets = new Map<string, StrokeBucket>();
+  private readonly ox: number;
+  private readonly oy: number;
+  readonly zoom: number;
+  private readonly doc: CadDocument;
+  private readonly theme: 'dark' | 'light';
+  private readonly monochrome: boolean;
+  private readonly layerMap: Map<string, CadDocument['layers'][number]>;
+
+  constructor(
+    ox: number,
+    oy: number,
+    zoom: number,
+    doc: CadDocument,
+    theme: 'dark' | 'light',
+    monochrome = false,
+  ) {
+    this.ox = ox;
+    this.oy = oy;
+    this.zoom = zoom;
+    this.doc = doc;
+    this.theme = theme;
+    this.monochrome = monochrome;
+    this.layerMap = getLayerMap(doc);
+  }
+
+  private getBucket(entity: CadEntity, parentColor?: string, overrideColor?: string, widthBoost = 0): StrokeBucket {
+    const rawColor = resolveEntityColor(entity, this.doc, this.theme, parentColor);
+    const color = overrideColor ?? (this.monochrome ? '#111827' : rawColor);
+    const lt = resolveEntityLinetype(entity, this.doc);
+    const lwMm = resolveEntityLineweight(entity, this.doc);
+    const baseWidth = this.doc.settings.showLineweights ? Math.max(1, lwMm * 4.5) : 1.35;
+    const lineWidth = baseWidth + widthBoost;
+    const layerObj = this.layerMap.get(entity.layer.toLowerCase());
+    const effTransparency = entity.transparency ?? layerObj?.transparency ?? 0;
+    let alpha = effTransparency > 0 ? Math.max(0.08, 1 - effTransparency) : 1;
+    if (layerObj?.locked) alpha *= 0.52;
+
+    const rawDashes = Object.prototype.hasOwnProperty.call(LINETYPE_DASHES, lt) ? LINETYPE_DASHES[lt] : [];
+    let dashKey = '';
+    let dashes: number[] = [];
+    if (rawDashes.length > 0) {
+      const scalePx = Math.max(
+        0.4,
+        this.doc.settings.ltscale * entity.ltscale * Math.min(2.5, Math.max(0.55, this.zoom * 0.45)),
+      );
+      dashes = rawDashes.map((d) => Math.max(1.5, Math.round(d * scalePx * 2) * 0.5));
+      dashKey = dashes.join(',');
+    }
+
+    const key = `${color}|${lineWidth.toFixed(2)}|${alpha.toFixed(2)}|${dashKey}`;
+    let bucket = this.buckets.get(key);
+    if (!bucket) {
+      bucket = { color, lineWidth, alpha, dashes, segs: [], arcs: [], ops: 0 };
+      this.buckets.set(key, bucket);
+    }
+    return bucket;
+  }
+
+  private flushBucket(ctx: CanvasRenderingContext2D, b: StrokeBucket): void {
+    if (b.segs.length === 0 && b.arcs.length === 0) return;
+    ctx.save();
+    ctx.strokeStyle = b.color;
+    ctx.lineWidth = b.lineWidth;
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    if (b.alpha < 0.999) ctx.globalAlpha *= b.alpha;
+    ctx.setLineDash(b.dashes);
+
+    if (b.segs.length > 0) {
+      ctx.beginPath();
+      const s = b.segs;
+      for (let i = 0; i < s.length; i += 4) {
+        ctx.moveTo(s[i], s[i + 1]);
+        ctx.lineTo(s[i + 2], s[i + 3]);
+      }
+      ctx.stroke();
+      s.length = 0;
+    }
+
+    if (b.arcs.length > 0) {
+      ctx.beginPath();
+      const a = b.arcs;
+      for (let i = 0; i < a.length; i += 6) {
+        const cx = a[i];
+        const cy = a[i + 1];
+        const r = a[i + 2];
+        const sa = a[i + 3];
+        const ea = a[i + 4];
+        const ccw = a[i + 5] === 1;
+        ctx.moveTo(cx + r * Math.cos(sa), cy + r * Math.sin(sa));
+        ctx.arc(cx, cy, r, sa, ea, ccw);
+      }
+      ctx.stroke();
+      a.length = 0;
+    }
+
+    b.ops = 0;
+    ctx.restore();
+  }
+
+  flushAll(ctx: CanvasRenderingContext2D): void {
+    if (this.buckets.size === 0) return;
+    for (const b of this.buckets.values()) {
+      if (b.ops > 0) this.flushBucket(ctx, b);
+    }
+  }
+
+  /**
+   * Attempt to enqueue a plain curve primitive (`line`, `circle`, `arc`, `polyline` w/o wide stroke, `ellipse`, `spline`).
+   * Returns `true` if handled by the batcher (including sub-pixel LOD cull); `false` if caller should flush & use `drawEntity`.
+   */
+  tryAddEntity(
+    ctx: CanvasRenderingContext2D,
+    entity: CadEntity,
+    parentColor?: string,
+    bboxMinX?: number,
+    bboxMinY?: number,
+    bboxMaxX?: number,
+    bboxMaxY?: number,
+    overrideColor?: string,
+    widthBoost = 0,
+  ): boolean {
+    const z = this.zoom;
+    const ox = this.ox;
+    const oy = this.oy;
+
+    // Sub-pixel LOD screening when precomputed BBox is available
+    let spanPx = Infinity;
+    if (bboxMinX !== undefined && bboxMinY !== undefined && bboxMaxX !== undefined && bboxMaxY !== undefined) {
+      const wPx = (bboxMaxX - bboxMinX) * z;
+      const hPx = (bboxMaxY - bboxMinY) * z;
+      spanPx = wPx > hPx ? wPx : hPx;
+      if (spanPx < 0.35 && (entity.type === 'line' || entity.type === 'polyline' || entity.type === 'circle' || entity.type === 'arc' || entity.type === 'ellipse' || entity.type === 'spline')) {
+        return true;
+      }
+    }
+
+    switch (entity.type) {
+      case 'line': {
+        const x1 = entity.p1.x * z + ox;
+        const y1 = oy - entity.p1.y * z;
+        const x2 = entity.p2.x * z + ox;
+        const y2 = oy - entity.p2.y * z;
+        if (Math.abs(x2 - x1) < 0.35 && Math.abs(y2 - y1) < 0.35) return true;
+        const b = this.getBucket(entity, parentColor, overrideColor, widthBoost);
+        b.segs.push(x1, y1, x2, y2);
+        b.ops++;
+        if (b.ops >= BATCH_FLUSH_THRESHOLD) this.flushBucket(ctx, b);
+        return true;
+      }
+
+      case 'circle': {
+        const r = entity.radius * z;
+        if (r < 0.3) return true;
+        const b = this.getBucket(entity, parentColor, overrideColor, widthBoost);
+        b.arcs.push(entity.center.x * z + ox, oy - entity.center.y * z, r, 0, Math.PI * 2, 0);
+        b.ops++;
+        if (b.ops >= BATCH_FLUSH_THRESHOLD) this.flushBucket(ctx, b);
+        return true;
+      }
+
+      case 'arc': {
+        const r = entity.radius * z;
+        if (r < 0.3) return true;
+        const b = this.getBucket(entity, parentColor, overrideColor, widthBoost);
+        b.arcs.push(
+          entity.center.x * z + ox,
+          oy - entity.center.y * z,
+          r,
+          -entity.startAngle,
+          -entity.endAngle,
+          entity.clockwise ? 0 : 1,
+        );
+        b.ops++;
+        if (b.ops >= BATCH_FLUSH_THRESHOLD) this.flushBucket(ctx, b);
+        return true;
+      }
+
+      case 'polyline': {
+        if (entity.width && entity.width > 0) return false;
+        const pieces = getCachedPolylinePieces(entity);
+        if (pieces.length === 0) return true;
+        const b = this.getBucket(entity, parentColor, overrideColor, widthBoost);
+        if (spanPx < 1.8 && bboxMinX !== undefined && bboxMinY !== undefined && bboxMaxX !== undefined && bboxMaxY !== undefined) {
+          b.segs.push(bboxMinX * z + ox, oy - bboxMinY * z, bboxMaxX * z + ox, oy - bboxMaxY * z);
+          b.ops++;
+          if (b.ops >= BATCH_FLUSH_THRESHOLD) this.flushBucket(ctx, b);
+          return true;
+        }
+        for (let pi = 0; pi < pieces.length; pi++) {
+          const pc = pieces[pi];
+          if (pc.kind === 'line') {
+            b.segs.push(pc.p1.x * z + ox, oy - pc.p1.y * z, pc.p2.x * z + ox, oy - pc.p2.y * z);
+            b.ops++;
+          } else {
+            const rPx = pc.arc.radius * z;
+            const segCount = rPx < 6 ? 4 : rPx < 24 ? 8 : 14;
+            const pts = sampleArc(pc.arc, undefined, segCount);
+            for (let i = 0; i < pts.length - 1; i++) {
+              b.segs.push(pts[i].x * z + ox, oy - pts[i].y * z, pts[i + 1].x * z + ox, oy - pts[i + 1].y * z);
+              b.ops++;
+            }
+          }
+        }
+        if (b.ops >= BATCH_FLUSH_THRESHOLD) this.flushBucket(ctx, b);
+        return true;
+      }
+
+      case 'ellipse': {
+        const b = this.getBucket(entity, parentColor, overrideColor, widthBoost);
+        const effSpan = Number.isFinite(spanPx) ? spanPx : Math.max(entity.rx, entity.ry) * 2 * z;
+        if (effSpan < 0.35) return true;
+        if (effSpan < 1.8 && bboxMinX !== undefined && bboxMinY !== undefined && bboxMaxX !== undefined && bboxMaxY !== undefined) {
+          b.segs.push(bboxMinX * z + ox, oy - bboxMinY * z, bboxMaxX * z + ox, oy - bboxMaxY * z);
+          b.ops++;
+          if (b.ops >= BATCH_FLUSH_THRESHOLD) this.flushBucket(ctx, b);
+          return true;
+        }
+        const steps = effSpan < 14 ? 12 : effSpan < 60 ? 24 : effSpan < 180 ? 48 : 72;
+        const pts = getCachedEllipsePoints(entity, steps);
+        if (pts.length < 2) return true;
+        const closed = entity.startAngle === undefined || entity.endAngle === undefined;
+        for (let i = 0; i < pts.length - 1; i++) {
+          b.segs.push(pts[i].x * z + ox, oy - pts[i].y * z, pts[i + 1].x * z + ox, oy - pts[i + 1].y * z);
+          b.ops++;
+        }
+        if (closed) {
+          const last = pts[pts.length - 1];
+          const first = pts[0];
+          b.segs.push(last.x * z + ox, oy - last.y * z, first.x * z + ox, oy - first.y * z);
+          b.ops++;
+        }
+        if (b.ops >= BATCH_FLUSH_THRESHOLD) this.flushBucket(ctx, b);
+        return true;
+      }
+
+      case 'spline': {
+        const b = this.getBucket(entity, parentColor, overrideColor, widthBoost);
+        if (spanPx < 1.8 && bboxMinX !== undefined && bboxMinY !== undefined && bboxMaxX !== undefined && bboxMaxY !== undefined) {
+          b.segs.push(bboxMinX * z + ox, oy - bboxMinY * z, bboxMaxX * z + ox, oy - bboxMaxY * z);
+          b.ops++;
+          if (b.ops >= BATCH_FLUSH_THRESHOLD) this.flushBucket(ctx, b);
+          return true;
+        }
+        const segsPerSpan = spanPx < 12 ? 3 : spanPx < 60 ? 6 : 14;
+        const pts = getCachedSplinePoints(entity, segsPerSpan);
+        if (pts.length < 2) return true;
+        for (let i = 0; i < pts.length - 1; i++) {
+          b.segs.push(pts[i].x * z + ox, oy - pts[i].y * z, pts[i + 1].x * z + ox, oy - pts[i + 1].y * z);
+          b.ops++;
+        }
+        if (entity.closed) {
+          const last = pts[pts.length - 1];
+          const first = pts[0];
+          b.segs.push(last.x * z + ox, oy - last.y * z, first.x * z + ox, oy - first.y * z);
+          b.ops++;
+        }
+        if (b.ops >= BATCH_FLUSH_THRESHOLD) this.flushBucket(ctx, b);
+        return true;
+      }
+
+      default:
+        return false;
+    }
+  }
+}
+
+function drawCompiledInsertCulled(
+  ctx: CanvasRenderingContext2D,
+  entity: CadEntity & { type: 'insert' },
+  compiled: CompiledInsert,
+  doc: CadDocument,
+  dc: DrawCtx,
+  batcher: StrokeBatcher,
+  viewMinX: number,
+  viewMinY: number,
+  viewMaxX: number,
+  viewMaxY: number,
+  frozenLayers?: ReadonlySet<string>,
+  printableOnly = false,
+): void {
+  const hasClip = !!entity.clipPolygon && entity.clipPolygon.length >= 3;
+  if (hasClip) {
+    batcher.flushAll(ctx);
+    ctx.save();
+    applyClipPolygon(ctx, entity.clipPolygon!, dc.toScreen);
+  }
+
+  const rawColor = resolveEntityColor(entity, doc, dc.theme, dc.parentColor);
+  const childDc: DrawCtx = { ...dc, parentColor: rawColor };
+  const layerMap = getLayerMap(doc);
+  const canBatch = !dc.selected && !dc.hovered && !dc.ghost;
+  const lb = compiled.leafBounds;
+
+  const drawLeaf = (idx: number) => {
+    const ch = compiled.leaves[idx];
+    if (frozenLayers && frozenLayers.has(ch.layer.toLowerCase())) return;
+    if (printableOnly) {
+      const l = layerMap.get(ch.layer.toLowerCase());
+      if (l && !l.printable) return;
+    }
+    const i4 = idx * 4;
+    const minX = lb[i4];
+    const hasBb = !Number.isNaN(minX);
+    if (canBatch) {
+      if (
+        batcher.tryAddEntity(
+          ctx,
+          ch,
+          rawColor,
+          hasBb ? minX : undefined,
+          hasBb ? lb[i4 + 1] : undefined,
+          hasBb ? lb[i4 + 2] : undefined,
+          hasBb ? lb[i4 + 3] : undefined,
+        )
+      ) {
+        return;
+      }
+      batcher.flushAll(ctx);
+    } else if (dc.hovered && !dc.selected && !dc.ghost) {
+      if (
+        batcher.tryAddEntity(
+          ctx,
+          ch,
+          rawColor,
+          hasBb ? minX : undefined,
+          hasBb ? lb[i4 + 1] : undefined,
+          hasBb ? lb[i4 + 2] : undefined,
+          hasBb ? lb[i4 + 3] : undefined,
+          undefined,
+          0.9,
+        )
+      ) {
+        return;
+      }
+      batcher.flushAll(ctx);
+    }
+    drawEntity(ctx, ch, doc, childDc, 1);
+  };
+
+  if (compiled.bvh) {
+    const visibleLeafIndices = compiled.bvh.query(viewMinX, viewMinY, viewMaxX, viewMaxY);
+    visibleLeafIndices.sort((a, b) => a - b);
+    for (let k = 0; k < visibleLeafIndices.length; k++) {
+      drawLeaf(visibleLeafIndices[k]);
+    }
+    for (let k = 0; k < compiled.infiniteLeafIndices.length; k++) {
+      drawLeaf(compiled.infiniteLeafIndices[k]);
+    }
+  } else {
+    for (let i = 0; i < compiled.leaves.length; i++) {
+      const i4 = i * 4;
+      const minX = lb[i4];
+      if (!Number.isNaN(minX)) {
+        if (lb[i4 + 2] < viewMinX || minX > viewMaxX || lb[i4 + 3] < viewMinY || lb[i4 + 1] > viewMaxY) {
+          continue;
+        }
+      }
+      drawLeaf(i);
+    }
+  }
+
+  if (hasClip) {
+    batcher.flushAll(ctx);
+    ctx.restore();
+  }
+}
+
+function drawDocumentEntitiesFast(
+  ctx: CanvasRenderingContext2D,
+  doc: CadDocument,
+  dcBase: Omit<DrawCtx, 'selected' | 'hovered' | 'ghost'>,
+  ox: number,
+  oy: number,
+  viewMinX: number,
+  viewMinY: number,
+  viewMaxX: number,
+  viewMaxY: number,
+  selectedIds: ReadonlySet<string>,
+  hoveredId: string | null,
+  frozenLayers?: ReadonlySet<string>,
+  printableOnly = false,
+): void {
+  const batcher = new StrokeBatcher(ox, oy, dcBase.zoom, doc, dcBase.theme, Boolean(dcBase.monochrome));
+  const layerMap = getLayerMap(doc);
+  const useIndex = isLargeDocumentForIndex(doc);
+  const sceneIdx: DocumentSceneIndex | null = useIndex ? getDocumentSceneIndex(doc) : null;
+
+  const drawOneTopEntity = (idx: number) => {
+    const entity = doc.entities[idx];
+    if (!useIndex && !isEntityVisible(entity, doc)) return;
+    if (frozenLayers && frozenLayers.has(entity.layer.toLowerCase())) return;
+    if (printableOnly) {
+      const l = layerMap.get(entity.layer.toLowerCase());
+      if (l && !l.printable) return;
+    }
+
+    const isSelected = selectedIds.has(entity.id);
+    const isHovered = hoveredId === entity.id;
+
+    if (entity.type === 'insert' && sceneIdx) {
+      const compiled = sceneIdx.compiledInserts.get(entity.id);
+      if (compiled) {
+        drawCompiledInsertCulled(
+          ctx,
+          entity,
+          compiled,
+          doc,
+          { ...dcBase, selected: isSelected, hovered: isHovered, ghost: false },
+          batcher,
+          viewMinX,
+          viewMinY,
+          viewMaxX,
+          viewMaxY,
+          frozenLayers,
+          printableOnly,
+        );
+        return;
+      }
+    }
+
+    if (!isSelected && !isHovered) {
+      let minX: number | undefined;
+      let minY: number | undefined;
+      let maxX: number | undefined;
+      let maxY: number | undefined;
+      if (sceneIdx) {
+        const i4 = idx * 4;
+        const bx = sceneIdx.topBounds[i4];
+        if (!Number.isNaN(bx)) {
+          minX = bx;
+          minY = sceneIdx.topBounds[i4 + 1];
+          maxX = sceneIdx.topBounds[i4 + 2];
+          maxY = sceneIdx.topBounds[i4 + 3];
+        }
+      }
+      if (batcher.tryAddEntity(ctx, entity, undefined, minX, minY, maxX, maxY)) {
+        return;
+      }
+    }
+
+    batcher.flushAll(ctx);
+    drawEntity(ctx, entity, doc, {
+      ...dcBase,
+      selected: isSelected,
+      hovered: isHovered,
+      ghost: false,
+    });
+  };
+
+  if (sceneIdx) {
+    const pad = 20 / Math.max(dcBase.zoom, 1e-6);
+    const qMinX = viewMinX - pad;
+    const qMinY = viewMinY - pad;
+    const qMaxX = viewMaxX + pad;
+    const qMaxY = viewMaxY + pad;
+    const hitIndices = sceneIdx.topBvh.query(qMinX, qMinY, qMaxX, qMaxY);
+    for (let k = 0; k < sceneIdx.infiniteIndices.length; k++) {
+      hitIndices.push(sceneIdx.infiniteIndices[k]);
+    }
+    // Preserve exact CAD draw order!
+    hitIndices.sort((a, b) => a - b);
+    for (let k = 0; k < hitIndices.length; k++) {
+      drawOneTopEntity(hitIndices[k]);
+    }
+  } else {
+    for (let i = 0; i < doc.entities.length; i++) {
+      drawOneTopEntity(i);
+    }
+  }
+
+  batcher.flushAll(ctx);
+}
+
+/**
+ * Render ONLY the static scene (background, grid, origin, entities, selection highlight, constraints, compare, traces, UCS, pane chrome).
+ * Paired with `renderCadOverlay` for 120 FPS dual-layer canvas interaction where cursor movement never redraws scene geometry!
+ */
+export function renderCadScene(
+  ctx: CanvasRenderingContext2D,
+  width: number,
+  height: number,
+  doc: CadDocument,
+  overlay: RenderOverlayState,
+): void {
+  renderCadInternal(ctx, width, height, doc, overlay, 'scene');
+}
+
+/**
+ * Render ONLY the lightweight interactive overlay (hover highlight, command/grip previews, rubber bands, OSNAP guides/markers,
+ * selected grips, quick measure, lasso/fence, selection box, crosshair, dynamic input HUD).
+ * Caller should clear the transparent overlay canvas before calling.
+ */
+export function renderCadOverlay(
+  ctx: CanvasRenderingContext2D,
+  width: number,
+  height: number,
+  doc: CadDocument,
+  overlay: RenderOverlayState,
+): void {
+  renderCadInternal(ctx, width, height, doc, overlay, 'overlay');
+}
+
+export function renderCadViewport(
+  ctx: CanvasRenderingContext2D,
+  width: number,
+  height: number,
+  doc: CadDocument,
+  overlay: RenderOverlayState,
+): void {
+  renderCadInternal(ctx, width, height, doc, overlay, 'both');
+}
+
+function renderCadInternal(
+  ctx: CanvasRenderingContext2D,
+  width: number,
+  height: number,
+  doc: CadDocument,
+  overlay: RenderOverlayState,
+  pass: 'scene' | 'overlay' | 'both',
+): void {
+  const activeLayout =
+    doc.activeSpace !== 'model'
+      ? doc.layouts.find((l) => l.id === doc.activeSpace) ?? null
+      : null;
+
+  if (activeLayout) {
+    if (pass !== 'overlay') {
+      renderPaperSpaceLayout(ctx, width, height, doc, activeLayout, overlay.paperView);
+    }
+    return;
+  }
+
+  const isDark = overlay.theme === 'dark';
+  const mode = doc.tiledVports ?? 'single';
+  const panes = computeTiledViewportRects(mode, width, height, doc);
+  const activeIdx = Math.min(overlay.activePaneIdx ?? 0, panes.length - 1);
+  const isTiled = panes.length > 1;
+
+  // Compute primary pane visible world bounds for the Extents Overview locator rectangle
+  const activePane = panes[activeIdx] ?? panes[0];
+  const activeCam =
+    activePane.index === 0 ? doc.camera : (overlay.paneCameras?.[activePane.index] ?? activePane.defaultCamera);
+  const activeMinW = screenToWorld({ x: 0, y: activePane.h }, activeCam, activePane.w, activePane.h);
+  const activeMaxW = screenToWorld({ x: activePane.w, y: 0 }, activeCam, activePane.w, activePane.h);
+
+  for (const pane of panes) {
+    const cam = pane.index === 0 ? doc.camera : (overlay.paneCameras?.[pane.index] ?? pane.defaultCamera);
+    const isActivePane = pane.index === activeIdx;
+    const localCursorScreen =
+      isActivePane && overlay.cursorScreen
+        ? { x: overlay.cursorScreen.x - pane.x, y: overlay.cursorScreen.y - pane.y }
+        : null;
+
+    ctx.save();
+    if (isTiled) {
+      ctx.beginPath();
+      ctx.rect(pane.x, pane.y, pane.w, pane.h);
+      ctx.clip();
+      ctx.translate(pane.x, pane.y);
+    }
+
+    if (pass === 'scene' || pass === 'both') {
+      renderModelPaneScene(ctx, pane.w, pane.h, cam, doc, overlay, isDark, isActivePane, pass === 'both');
+    }
+    if (pass === 'overlay' || pass === 'both') {
+      renderModelPaneOverlay(ctx, pane.w, pane.h, cam, doc, overlay, isDark, isActivePane, localCursorScreen, pass === 'overlay');
+    }
+
+    if (isTiled && (pass === 'scene' || pass === 'both')) {
+      if (pane.showActiveRect && !isActivePane) {
+        const toScr = (p: Point2D) => worldToScreen(p, cam, pane.w, pane.h);
+        const a = toScr(activeMinW);
+        const b = toScr(activeMaxW);
+        ctx.save();
+        ctx.strokeStyle = 'rgba(56, 189, 248, 0.78)';
+        ctx.lineWidth = 1.2;
+        ctx.setLineDash([4, 3]);
+        ctx.strokeRect(Math.min(a.x, b.x), Math.min(a.y, b.y), Math.abs(b.x - a.x), Math.abs(b.y - a.y));
+        ctx.restore();
+      }
+
+      // Pane border & active indicator badge
+      ctx.strokeStyle = isActivePane ? '#38bdf8' : isDark ? '#334155' : '#94a3b8';
+      ctx.lineWidth = isActivePane ? 2.5 : 1.5;
+      ctx.strokeRect(0.75, 0.75, pane.w - 1.5, pane.h - 1.5);
+
+      const badgeText = isActivePane ? `${pane.label} · Active` : pane.label;
+      ctx.font = '700 10px ui-monospace, SFMono-Regular, Menlo, monospace';
+      const bw = Math.max(96, ctx.measureText(badgeText).width + 14);
+      ctx.fillStyle = isActivePane
+        ? isDark
+          ? 'rgba(14, 165, 233, 0.28)'
+          : 'rgba(240, 249, 255, 0.96)'
+        : isDark
+          ? 'rgba(15, 23, 42, 0.82)'
+          : 'rgba(255, 255, 255, 0.94)';
+      ctx.fillRect(8, 8, bw, 20);
+      if (isActivePane) {
+        ctx.strokeStyle = '#38bdf8';
+        ctx.lineWidth = 1;
+        ctx.strokeRect(8, 8, bw, 20);
+      }
+      ctx.fillStyle = isActivePane ? (isDark ? '#7dd3fc' : '#0369a1') : isDark ? '#94a3b8' : '#334155';
+      ctx.textAlign = 'left';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(badgeText, 14, 18);
+    }
+
+    ctx.restore();
+  }
+}
+
+function renderModelPaneScene(
+  ctx: CanvasRenderingContext2D,
+  width: number,
+  height: number,
+  camera: CameraState,
+  doc: CadDocument,
+  overlay: RenderOverlayState,
+  isDark: boolean,
+  isActivePane: boolean,
+  includeHoverInScene: boolean,
+): void {
+  // 1. Background
+  ctx.fillStyle = isDark ? (isActivePane ? '#141820' : '#10141c') : isActivePane ? '#f8fafc' : '#f1f5f9';
+  ctx.fillRect(0, 0, width, height);
+
+  // 2. Adaptive CAD Grid (Standard or Isometric) & Origin/UCS Axes
+  if (doc.settings.gridVisible) {
+    if (doc.settings.isometricSnap) {
+      drawIsometricGrid(ctx, width, height, camera, doc.settings.gridSpacing || 10, overlay.theme);
+    } else {
+      drawGrid(ctx, width, height, doc, isDark, camera);
+    }
+  }
+  drawOriginAxes(ctx, width, height, camera, isDark, doc.ucs);
+
+  // 3. Visible Entities (frustum-culled + style-batched + LOD!)
+  const toScreen = (p: Point2D) => worldToScreen(p, camera, width, height);
+  const viewMinWorld = screenToWorld({ x: 0, y: height }, camera, width, height);
+  const viewMaxWorld = screenToWorld({ x: width, y: 0 }, camera, width, height);
+  const viewDiagWorld = Math.hypot(viewMaxWorld.x - viewMinWorld.x, viewMaxWorld.y - viewMinWorld.y);
+  const ox = width * 0.5 - camera.x * camera.zoom;
+  const oy = height * 0.5 + camera.y * camera.zoom;
+
+  drawDocumentEntitiesFast(
+    ctx,
+    doc,
+    {
+      toScreen,
+      zoom: camera.zoom,
+      theme: overlay.theme,
+      viewDiagWorld,
+    },
+    ox,
+    oy,
+    viewMinWorld.x,
+    viewMinWorld.y,
+    viewMaxWorld.x,
+    viewMaxWorld.y,
+    overlay.selectedIds,
+    includeHoverInScene && isActivePane ? overlay.hoveredId : null,
+  );
+
+  // Parametric Constraint Badges, DWG Compare, Trace Overlays & UCS Icon
+  drawConstraintBadges(ctx, doc, toScreen, camera.zoom);
+
+  const drawSimpleEntity = (ent: CadEntity, overrideColor?: string) => {
+    drawEntity(ctx, ent, doc, {
+      toScreen,
+      zoom: camera.zoom,
+      theme: overlay.theme,
+      selected: false,
+      hovered: false,
+      ghost: false,
+      viewDiagWorld,
+      parentColor: overrideColor,
+    });
+  };
+
+  if (overlay.compareOverlay) {
+    drawCompareOverlay(
+      ctx,
+      overlay.compareOverlay.onlyInA,
+      overlay.compareOverlay.onlyInB,
+      overlay.compareOverlay.revClouds,
+      toScreen,
+      drawSimpleEntity,
+    );
+  }
+
+  if (doc.traces && doc.traces.length > 0) {
+    for (const tr of doc.traces) {
+      if (tr.visible) {
+        const isActiveTrace = tr.id === doc.activeTraceId;
+        const showCanvasPill = isActiveTrace && !isActivePane;
+        drawTraceBannerAndOverlay(ctx, tr, toScreen, width, height, drawSimpleEntity, showCanvasPill, isActiveTrace);
+      }
+    }
+  }
+
+  // AutoCAD UCS Icon (bottom-left, rotated with active UCS!)
+  drawUcsIcon(ctx, 42, height - 42, isDark, doc.ucs?.rotation ?? 0);
+}
+
+function renderModelPaneOverlay(
+  ctx: CanvasRenderingContext2D,
+  width: number,
+  height: number,
+  camera: CameraState,
+  doc: CadDocument,
+  overlay: RenderOverlayState,
+  isDark: boolean,
+  isActivePane: boolean,
+  localCursorScreen: Point2D | null,
+  drawHoverHighlight: boolean,
+): void {
+  const toScreen = (p: Point2D) => worldToScreen(p, camera, width, height);
+  const viewMinWorld = screenToWorld({ x: 0, y: height }, camera, width, height);
+  const viewMaxWorld = screenToWorld({ x: width, y: 0 }, camera, width, height);
+  const viewDiagWorld = Math.hypot(viewMaxWorld.x - viewMinWorld.x, viewMaxWorld.y - viewMinWorld.y);
+
+  // 3b. Hovered entity highlight on overlay canvas (never triggers a full scene redraw!)
+  if (drawHoverHighlight && isActivePane && overlay.hoveredId && !overlay.selectedIds.has(overlay.hoveredId)) {
+    const hoveredEnt = doc.entities.find((e) => e.id === overlay.hoveredId);
+    if (hoveredEnt && isEntityVisible(hoveredEnt, doc)) {
+      if (hoveredEnt.type === 'insert' && isLargeDocumentForIndex(doc)) {
+        const compiled = getDocumentSceneIndex(doc).compiledInserts.get(hoveredEnt.id);
+        if (compiled) {
+          const ox = width * 0.5 - camera.x * camera.zoom;
+          const oy = height * 0.5 + camera.y * camera.zoom;
+          const batcher = new StrokeBatcher(ox, oy, camera.zoom, doc, overlay.theme, false);
+          drawCompiledInsertCulled(
+            ctx,
+            hoveredEnt,
+            compiled,
+            doc,
+            {
+              toScreen,
+              zoom: camera.zoom,
+              theme: overlay.theme,
+              selected: false,
+              hovered: true,
+              ghost: false,
+              viewDiagWorld,
+            },
+            batcher,
+            viewMinWorld.x,
+            viewMinWorld.y,
+            viewMaxWorld.x,
+            viewMaxWorld.y,
+          );
+          batcher.flushAll(ctx);
+        }
+      } else {
+        drawEntity(ctx, hoveredEnt, doc, {
+          toScreen,
+          zoom: camera.zoom,
+          theme: overlay.theme,
+          selected: false,
+          hovered: true,
+          ghost: false,
+          viewDiagWorld,
+        });
+      }
+    }
+  }
+
+  // 4. Ghost Preview Entities (during active Draw / Modify command)
+  for (const ghost of overlay.previewEntities) {
+    drawEntity(ctx, ghost, doc, {
+      toScreen,
+      zoom: camera.zoom,
+      theme: overlay.theme,
+      selected: false,
+      hovered: false,
+      ghost: true,
+      viewDiagWorld,
+    });
+  }
+
+  // 5. Rubber-band guide segments
+  for (const rb of overlay.rubberBands) {
+    const a = toScreen(rb.p1);
+    const b = toScreen(rb.p2);
+    ctx.save();
+    ctx.strokeStyle = rb.color ?? '#38bdf8';
+    ctx.lineWidth = 1.25;
+    if (rb.dashed !== false) ctx.setLineDash([6, 4]);
+    ctx.beginPath();
+    ctx.moveTo(a.x, a.y);
+    ctx.lineTo(b.x, b.y);
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  // 6. Polar / Ortho / OTrack / Extension / Parallel / Isoplane Guide Rays
+  if (isActivePane && overlay.snap && overlay.snap.guides.length > 0) {
+    ctx.save();
+    ctx.strokeStyle = '#4ade80';
+    ctx.lineWidth = 1;
+    ctx.setLineDash([5, 5]);
+    const far = Math.max(width, height) * 2;
+    for (const g of overlay.snap.guides) {
+      const o = toScreen(g.origin);
+      const dx = Math.cos(g.angleRad) * far;
+      const dy = -Math.sin(g.angleRad) * far;
+      ctx.beginPath();
+      ctx.moveTo(o.x - dx, o.y - dy);
+      ctx.lineTo(o.x + dx, o.y + dy);
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+
+  // 7. Interactive Blue Grips & Cyan Dynamic Block Grips on Selected Entities
+  if (overlay.selectedIds.size > 0 && overlay.selectedIds.size <= 40 && !overlay.activeCommand) {
+    for (const e of doc.entities) {
+      if (!overlay.selectedIds.has(e.id)) continue;
+      const grips = getEntityGrips(e);
+      for (const g of grips) {
+        const sp = toScreen(g.point);
+        const isActive =
+          overlay.activeGrip?.entityId === g.entityId && overlay.activeGrip?.gripId === g.gripId;
+        const isHov =
+          isActivePane && overlay.hoveredGrip?.entityId === g.entityId && overlay.hoveredGrip?.gripId === g.gripId;
+        const sz = isActive || isHov ? 9 : 7;
+        ctx.save();
+        ctx.fillStyle = isActive ? '#ef4444' : isHov ? '#f59e0b' : '#0ea5e9';
+        ctx.strokeStyle = '#ffffff';
+        ctx.lineWidth = 1.2;
+        ctx.fillRect(sp.x - sz * 0.5, sp.y - sz * 0.5, sz, sz);
+        ctx.strokeRect(sp.x - sz * 0.5, sp.y - sz * 0.5, sz, sz);
+        ctx.restore();
+      }
+      if (e.type === 'insert') {
+        const dynGrips = getDynamicBlockGrips(e, doc);
+        if (dynGrips.length > 0) drawDynamicBlockGrips(ctx, dynGrips, toScreen);
+      }
+    }
+  }
+
+  if (isActivePane && overlay.quickMeasure) {
+    drawQuickMeasureOverlay(ctx, overlay.quickMeasure, toScreen, doc.settings.precision);
+  }
+
+  if (isActivePane && overlay.lassoOrFence && overlay.lassoOrFence.points.length >= 2) {
+    drawSelectionLassoOrFence(ctx, overlay.lassoOrFence.points, overlay.lassoOrFence.mode, toScreen);
+  }
+
+  // 8. Window / Crossing Selection Box
+  if (isActivePane && overlay.selectionBox) {
+    const a = toScreen(overlay.selectionBox.startWorld);
+    const b = toScreen(overlay.selectionBox.endWorld);
+    const x = Math.min(a.x, b.x);
+    const y = Math.min(a.y, b.y);
+    const w = Math.abs(b.x - a.x);
+    const h = Math.abs(b.y - a.y);
+    ctx.save();
+    if (overlay.selectionBox.crossing) {
+      ctx.fillStyle = 'rgba(74, 222, 128, 0.14)';
+      ctx.strokeStyle = '#4ade80';
+      ctx.setLineDash([6, 4]);
+    } else {
+      ctx.fillStyle = 'rgba(56, 189, 248, 0.16)';
+      ctx.strokeStyle = '#38bdf8';
+      ctx.setLineDash([]);
+    }
+    ctx.lineWidth = 1.25;
+    ctx.fillRect(x, y, w, h);
+    ctx.strokeRect(x, y, w, h);
+    ctx.restore();
+  }
+
+  // 9. Neon-Green OSNAP Marker + Tooltip
+  if (isActivePane && overlay.snap && overlay.snap.kind && overlay.snap.kind !== 'grid') {
+    const sp = toScreen(overlay.snap.point);
+    drawOsnapMarker(ctx, sp, overlay.snap.kind, overlay.snap.label);
+  }
+
+  // 11. Full CAD Crosshair + Pickbox + Dynamic Input HUD
+  if (isActivePane && overlay.showCrosshair && localCursorScreen) {
+    const cs = overlay.snap ? toScreen(overlay.snap.point) : localCursorScreen;
+    drawCrosshair(ctx, cs, width, height, !overlay.activeCommand, isDark);
+    if (doc.settings.dynInput && overlay.basePoint && overlay.cursorWorld) {
+      const targetPt = overlay.snap ? overlay.snap.point : overlay.cursorWorld;
+      drawDynamicInputHud(ctx, cs, overlay.basePoint, targetPt, doc.settings.precision, isDark);
+    }
+  }
+}
+
+function drawGrid(
+  ctx: CanvasRenderingContext2D,
+  width: number,
+  height: number,
+  doc: CadDocument,
+  isDark: boolean,
+  camOverride?: CameraState,
+): void {
+  const camera = camOverride ?? doc.camera;
+  if (!Number.isFinite(camera.zoom) || camera.zoom <= 1e-12 || camera.zoom > 1e12) return;
+  if (!Number.isFinite(camera.x) || !Number.isFinite(camera.y)) return;
+  const rawSpacing = doc.settings.gridSpacing;
+  if (!Number.isFinite(rawSpacing) || rawSpacing <= 0) return;
+  let step = Math.max(1e-4, Math.min(1e9, rawSpacing));
+  const rawMajor = doc.settings.gridMajorEvery;
+  const majorEvery = Number.isFinite(rawMajor) && rawMajor >= 2 && rawMajor <= 1000 ? Math.round(rawMajor) : 5;
+
+  // Adaptive zoom step so minor grid stays between 12px and 80px (bounded iterations against extreme inputs)
+  let pxStep = step * camera.zoom;
+  let iter = 0;
+  while (pxStep < 12 && iter++ < 64 && Number.isFinite(step) && step < 1e12) {
+    step *= majorEvery;
+    pxStep = step * camera.zoom;
+  }
+  iter = 0;
+  while (pxStep > 90 && iter++ < 64 && Number.isFinite(step) && step > 1e-12) {
+    step /= majorEvery;
+    pxStep = step * camera.zoom;
+  }
+  if (!Number.isFinite(step) || step <= 0 || !Number.isFinite(pxStep) || pxStep <= 0) return;
+
+  const minW = screenToWorld({ x: 0, y: height }, camera, width, height);
+  const maxW = screenToWorld({ x: width, y: 0 }, camera, width, height);
+
+  const startX = Math.floor(minW.x / step);
+  const endX = Math.ceil(maxW.x / step);
+  const startY = Math.floor(minW.y / step);
+  const endY = Math.ceil(maxW.y / step);
+
+  // Guard against IEEE-754 integer precision loss (|ix| >= 2^53 where ix++ never advances!) and extreme cameras
+  if (
+    !Number.isFinite(startX) ||
+    !Number.isFinite(endX) ||
+    !Number.isFinite(startY) ||
+    !Number.isFinite(endY) ||
+    Math.abs(startX) > 1e14 ||
+    Math.abs(endX) > 1e14 ||
+    Math.abs(startY) > 1e14 ||
+    Math.abs(endY) > 1e14 ||
+    endX - startX > 300 ||
+    endY - startY > 300
+  ) {
+    return;
+  }
+
+  const minorColor = isDark ? 'rgba(148, 163, 184, 0.08)' : 'rgba(15, 23, 42, 0.07)';
+  const majorColor = isDark ? 'rgba(148, 163, 184, 0.18)' : 'rgba(15, 23, 42, 0.16)';
+
+  ctx.save();
+  ctx.lineWidth = 1;
+
+  // Minor lines
+  ctx.strokeStyle = minorColor;
+  ctx.beginPath();
+  for (let ix = startX; ix <= endX; ix++) {
+    if (ix % majorEvery === 0) continue;
+    const sx = Math.round(worldToScreen({ x: ix * step, y: 0 }, camera, width, height).x) + 0.5;
+    ctx.moveTo(sx, 0);
+    ctx.lineTo(sx, height);
+  }
+  for (let iy = startY; iy <= endY; iy++) {
+    if (iy % majorEvery === 0) continue;
+    const sy = Math.round(worldToScreen({ x: 0, y: iy * step }, camera, width, height).y) + 0.5;
+    ctx.moveTo(0, sy);
+    ctx.lineTo(width, sy);
+  }
+  ctx.stroke();
+
+  // Major lines
+  ctx.strokeStyle = majorColor;
+  ctx.beginPath();
+  for (let ix = startX; ix <= endX; ix++) {
+    if (ix % majorEvery !== 0) continue;
+    const sx = Math.round(worldToScreen({ x: ix * step, y: 0 }, camera, width, height).x) + 0.5;
+    ctx.moveTo(sx, 0);
+    ctx.lineTo(sx, height);
+  }
+  for (let iy = startY; iy <= endY; iy++) {
+    if (iy % majorEvery !== 0) continue;
+    const sy = Math.round(worldToScreen({ x: 0, y: iy * step }, camera, width, height).y) + 0.5;
+    ctx.moveTo(0, sy);
+    ctx.lineTo(width, sy);
+  }
+  ctx.stroke();
+  ctx.restore();
+}
+
+function drawOriginAxes(
+  ctx: CanvasRenderingContext2D,
+  width: number,
+  height: number,
+  camera: CameraState,
+  isDark: boolean,
+  ucs?: { origin: Point2D; rotation: number },
+): void {
+  const origin = ucs?.origin ?? { x: 0, y: 0 };
+  const rot = ucs?.rotation ?? 0;
+  const o = worldToScreen(origin, camera, width, height);
+  const far = Math.max(width, height) * 2;
+  ctx.save();
+  ctx.lineWidth = 1;
+
+  // X Axis (Red)
+  ctx.strokeStyle = isDark ? 'rgba(239, 68, 68, 0.45)' : 'rgba(220, 38, 38, 0.35)';
+  ctx.beginPath();
+  ctx.moveTo(o.x - Math.cos(rot) * far, o.y + Math.sin(rot) * far);
+  ctx.lineTo(o.x + Math.cos(rot) * far, o.y - Math.sin(rot) * far);
+  ctx.stroke();
+
+  // Y Axis (Green)
+  ctx.strokeStyle = isDark ? 'rgba(34, 197, 94, 0.45)' : 'rgba(22, 163, 74, 0.35)';
+  ctx.beginPath();
+  ctx.moveTo(o.x + Math.sin(rot) * far, o.y + Math.cos(rot) * far);
+  ctx.lineTo(o.x - Math.sin(rot) * far, o.y - Math.cos(rot) * far);
+  ctx.stroke();
+  ctx.restore();
+}
+
+function drawUcsIcon(ctx: CanvasRenderingContext2D, x: number, y: number, isDark: boolean, rotRad = 0): void {
+  const len = 28;
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.rotate(-rotRad);
+  ctx.lineWidth = 1.6;
+  ctx.font = 'bold 10px ui-monospace, SFMono-Regular, Consolas, monospace';
+
+  // X axis (red)
+  ctx.strokeStyle = '#ef4444';
+  ctx.fillStyle = '#ef4444';
+  ctx.beginPath();
+  ctx.moveTo(0, 0);
+  ctx.lineTo(len, 0);
+  ctx.stroke();
+  ctx.fillText('X', len + 4, 3);
+
+  // Y axis (green)
+  ctx.strokeStyle = '#22c55e';
+  ctx.fillStyle = '#22c55e';
+  ctx.beginPath();
+  ctx.moveTo(0, 0);
+  ctx.lineTo(0, -len);
+  ctx.stroke();
+  ctx.fillText('Y', -3, -len - 5);
+
+  // Origin square
+  ctx.strokeStyle = isDark ? '#94a3b8' : '#475569';
+  ctx.strokeRect(-3.5, -3.5, 7, 7);
+  ctx.restore();
+}
+
+interface DrawCtx {
+  toScreen: (p: Point2D) => Point2D;
+  zoom: number;
+  theme: 'dark' | 'light';
+  selected: boolean;
+  hovered: boolean;
+  ghost: boolean;
+  viewDiagWorld: number;
+  monochrome?: boolean;
+  parentColor?: string;
+  isPaperSpace?: boolean;
+}
+
+function drawEntity(
+  ctx: CanvasRenderingContext2D,
+  entity: CadEntity,
+  doc: CadDocument,
+  dc: DrawCtx,
+  depth = 0,
+): void {
+  if (depth > MAX_BLOCK_RECURSION_DEPTH) return;
+  const { toScreen, zoom } = dc;
+  const rawColor = resolveEntityColor(entity, doc, dc.theme, dc.parentColor);
+  const color = dc.ghost
+    ? '#38bdf8'
+    : dc.selected
+      ? '#60a5fa'
+      : dc.monochrome
+        ? '#111827'
+        : rawColor;
+
+  const lt = resolveEntityLinetype(entity, doc);
+  const lwMm = resolveEntityLineweight(entity, doc);
+  const baseWidth = doc.settings.showLineweights
+    ? Math.max(1, lwMm * 4.5)
+    : 1.35;
+  const strokeWidth = dc.selected ? Math.max(baseWidth + 1.1, 2.3) : dc.hovered ? baseWidth + 0.9 : baseWidth;
+
+  const dashes = Object.prototype.hasOwnProperty.call(LINETYPE_DASHES, lt) ? LINETYPE_DASHES[lt] : [];
+  ctx.save();
+  const layerObj = getLayerMap(doc).get(entity.layer.toLowerCase());
+  const effTransparency = entity.transparency ?? layerObj?.transparency ?? 0;
+  if (!dc.ghost && !dc.selected && effTransparency > 0) {
+    ctx.globalAlpha *= Math.max(0.08, 1 - effTransparency);
+  }
+  if (!dc.ghost && !dc.selected && isEntityLocked(entity, doc)) {
+    ctx.globalAlpha *= 0.52; // AutoCAD locked-layer visual fade!
+  }
+  ctx.strokeStyle = color;
+  ctx.fillStyle = color;
+  ctx.lineWidth = strokeWidth;
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
+
+  if (dc.ghost) {
+    ctx.globalAlpha = 0.78;
+    ctx.setLineDash([6, 4]);
+  } else if (dc.selected) {
+    ctx.setLineDash([7, 4]);
+    ctx.shadowColor = 'rgba(56, 189, 248, 0.45)';
+    ctx.shadowBlur = 4;
+  } else if (dashes.length > 0) {
+    const scalePx = Math.max(0.4, doc.settings.ltscale * entity.ltscale * Math.min(2.5, Math.max(0.55, zoom * 0.45)));
+    ctx.setLineDash(dashes.map((d) => Math.max(1.5, d * scalePx)));
+  } else {
+    ctx.setLineDash([]);
+  }
+
+  switch (entity.type) {
+    case 'line': {
+      const a = toScreen(entity.p1);
+      const b = toScreen(entity.p2);
+      ctx.beginPath();
+      ctx.moveTo(a.x, a.y);
+      ctx.lineTo(b.x, b.y);
+      ctx.stroke();
+      break;
+    }
+
+    case 'polyline': {
+      const pieces = getCachedPolylinePieces(entity);
+      if (pieces.length === 0) break;
+      if (entity.width && entity.width > 0) {
+        ctx.lineWidth = Math.max(strokeWidth, entity.width * zoom);
+      }
+      ctx.beginPath();
+      const first = toScreen(pieces[0].p1);
+      ctx.moveTo(first.x, first.y);
+      for (const pc of pieces) {
+        if (pc.kind === 'line') {
+          const p2 = toScreen(pc.p2);
+          ctx.lineTo(p2.x, p2.y);
+        } else {
+          const pts = sampleArc(pc.arc, undefined, 14);
+          for (let i = 1; i < pts.length; i++) {
+            const sp = toScreen(pts[i]);
+            ctx.lineTo(sp.x, sp.y);
+          }
+        }
+      }
+      if (entity.closed) ctx.closePath();
+      ctx.stroke();
+      break;
+    }
+
+    case 'circle': {
+      const c = toScreen(entity.center);
+      const r = entity.radius * zoom;
+      if (r < 0.3) break;
+      ctx.beginPath();
+      ctx.arc(c.x, c.y, r, 0, Math.PI * 2);
+      ctx.stroke();
+      break;
+    }
+
+    case 'arc': {
+      const c = toScreen(entity.center);
+      const r = entity.radius * zoom;
+      if (r < 0.3) break;
+      // Note: screen Y is inverted -> negate angles and invert anticlockwise flag!
+      const sAngle = -entity.startAngle;
+      const eAngle = -entity.endAngle;
+      const ccwScreen = !entity.clockwise; // CAD CCW = canvas anticlockwise=true!
+      ctx.beginPath();
+      ctx.arc(c.x, c.y, r, sAngle, eAngle, ccwScreen);
+      ctx.stroke();
+      break;
+    }
+
+    case 'ellipse': {
+      const pts = getCachedEllipsePoints(entity, 72);
+      if (pts.length < 2) break;
+      ctx.beginPath();
+      const p0 = toScreen(pts[0]);
+      ctx.moveTo(p0.x, p0.y);
+      for (let i = 1; i < pts.length; i++) {
+        const sp = toScreen(pts[i]);
+        ctx.lineTo(sp.x, sp.y);
+      }
+      if (entity.startAngle === undefined || entity.endAngle === undefined) ctx.closePath();
+      ctx.stroke();
+      break;
+    }
+
+    case 'spline': {
+      const pts = getCachedSplinePoints(entity, 14);
+      if (pts.length < 2) break;
+      ctx.beginPath();
+      const p0 = toScreen(pts[0]);
+      ctx.moveTo(p0.x, p0.y);
+      for (let i = 1; i < pts.length; i++) {
+        const sp = toScreen(pts[i]);
+        ctx.lineTo(sp.x, sp.y);
+      }
+      if (entity.closed) ctx.closePath();
+      ctx.stroke();
+      if (entity.mode === 'cv' && (dc.selected || dc.hovered)) {
+        drawSplineControlPolygon(ctx, entity, toScreen);
+      }
+      break;
+    }
+
+    case 'xline': {
+      const far = Math.max(dc.viewDiagWorld * 2, 10000);
+      const a = toScreen({ x: entity.origin.x - entity.dir.x * far, y: entity.origin.y - entity.dir.y * far });
+      const b = toScreen({ x: entity.origin.x + entity.dir.x * far, y: entity.origin.y + entity.dir.y * far });
+      ctx.beginPath();
+      ctx.moveTo(a.x, a.y);
+      ctx.lineTo(b.x, b.y);
+      ctx.stroke();
+      break;
+    }
+
+    case 'ray': {
+      const far = Math.max(dc.viewDiagWorld * 2, 10000);
+      const a = toScreen(entity.origin);
+      const b = toScreen({ x: entity.origin.x + entity.dir.x * far, y: entity.origin.y + entity.dir.y * far });
+      ctx.beginPath();
+      ctx.moveTo(a.x, a.y);
+      ctx.lineTo(b.x, b.y);
+      ctx.stroke();
+      break;
+    }
+
+    case 'point': {
+      const p = toScreen(entity.position);
+      const sz = Math.max(4, Math.min(14, doc.settings.pdsize * 0.8));
+      const mode = doc.settings.pdmode;
+      ctx.setLineDash([]);
+      if (mode === 0) {
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, 2, 0, Math.PI * 2);
+        ctx.fill();
+      } else if (mode === 2 || mode === 34) {
+        ctx.beginPath();
+        ctx.moveTo(p.x - sz, p.y);
+        ctx.lineTo(p.x + sz, p.y);
+        ctx.moveTo(p.x, p.y - sz);
+        ctx.lineTo(p.x, p.y + sz);
+        ctx.stroke();
+        if (mode === 34) {
+          ctx.beginPath();
+          ctx.arc(p.x, p.y, sz * 0.65, 0, Math.PI * 2);
+          ctx.stroke();
+        }
+      } else if (mode === 3) {
+        ctx.beginPath();
+        ctx.moveTo(p.x - sz, p.y - sz);
+        ctx.lineTo(p.x + sz, p.y + sz);
+        ctx.moveTo(p.x - sz, p.y + sz);
+        ctx.lineTo(p.x + sz, p.y - sz);
+        ctx.stroke();
+      }
+      break;
+    }
+
+    case 'text': {
+      const p = toScreen(entity.position);
+      const tStyle = entity.styleName
+        ? doc.textStyles?.find((s) => s.name.toLowerCase() === entity.styleName!.toLowerCase())
+        : undefined;
+      const annoScale = getAnnotativeScaleFactor(doc, entity);
+      const fontSize = entity.height * annoScale * zoom * 1.15;
+      if (fontSize < 2) break;
+      const effFam = entity.fontFamily ?? tStyle?.fontFamily ?? 'sans';
+      const fam =
+        effFam === 'mono'
+          ? 'ui-monospace, Consolas, monospace'
+          : effFam === 'serif'
+            ? 'Georgia, "Times New Roman", serif'
+            : '"Inter", "Segoe UI", Arial, sans-serif';
+      const weight = (entity.bold ?? tStyle?.bold) ? '700' : '500';
+      const italic = (entity.italic ?? tStyle?.italic) ? 'italic ' : '';
+      const wf = entity.widthFactor ?? tStyle?.widthFactor ?? 1;
+      const obl = ((entity.obliqueDeg ?? tStyle?.obliqueDeg ?? 0) * Math.PI) / 180;
+      const textStr = evaluateFieldText(entity.fieldExpr || entity.text, doc, entity);
+      ctx.save();
+      ctx.translate(p.x, p.y);
+      ctx.rotate(-entity.rotation);
+      if (Math.abs(wf - 1) > 1e-3 || Math.abs(obl) > 1e-3) {
+        ctx.transform(wf, 0, -Math.tan(obl), 1, 0, 0);
+      }
+      ctx.font = `${italic}${weight} ${fontSize}px ${fam}`;
+      ctx.textAlign = entity.align;
+      ctx.textBaseline = 'alphabetic';
+      ctx.setLineDash([]);
+      ctx.fillText(textStr, 0, 0);
+      ctx.restore();
+      break;
+    }
+
+    case 'mtext': {
+      const p = toScreen(entity.position);
+      const tStyle = entity.styleName
+        ? doc.textStyles?.find((s) => s.name.toLowerCase() === entity.styleName!.toLowerCase())
+        : undefined;
+      const annoScale = getAnnotativeScaleFactor(doc, entity);
+      const fontSize = entity.height * annoScale * zoom * 1.15;
+      if (fontSize < 2) break;
+      const effFam = entity.fontFamily ?? tStyle?.fontFamily ?? 'sans';
+      const fam =
+        effFam === 'mono'
+          ? 'ui-monospace, Consolas, monospace'
+          : effFam === 'serif'
+            ? 'Georgia, "Times New Roman", serif'
+            : '"Inter", "Segoe UI", Arial, sans-serif';
+      const weight = (entity.bold ?? tStyle?.bold) ? '700' : '500';
+      const italic = (entity.italic ?? tStyle?.italic) ? 'italic ' : '';
+      const textStr = evaluateFieldText(entity.fieldExpr || entity.text, doc, entity);
+      const lines = textStr.split('\n');
+      const lh = fontSize * (entity.lineSpacing || 1.35);
+      ctx.save();
+      ctx.translate(p.x, p.y);
+      ctx.rotate(-entity.rotation);
+      ctx.font = `${italic}${weight} ${fontSize}px ${fam}`;
+      ctx.textAlign = 'left';
+      ctx.textBaseline = 'top';
+      ctx.setLineDash([]);
+      if (entity.backgroundMask) {
+        const mw = Math.max(entity.width * zoom, ...lines.map((l) => ctx.measureText(l).width)) + 8;
+        const mh = lines.length * lh + 4;
+        ctx.save();
+        ctx.fillStyle = entity.maskColor ?? (dc.theme === 'dark' ? '#141820' : '#ffffff');
+        ctx.fillRect(-4, -2, mw, mh);
+        ctx.restore();
+      }
+      for (let i = 0; i < lines.length; i++) {
+        ctx.fillText(lines[i], 0, i * lh);
+      }
+      ctx.restore();
+      break;
+    }
+
+    case 'hatch': {
+      ctx.setLineDash([]);
+      const densePatternFallback = entity.pattern !== 'SOLID' && entity.scale * zoom * 6 < 1.2;
+      if (entity.pattern === 'SOLID' || densePatternFallback) {
+        ctx.save();
+        ctx.globalAlpha = dc.ghost ? 0.25 : densePatternFallback ? 0.22 : entity.solidOpacity ?? 0.3;
+        ctx.beginPath();
+        for (const loop of entity.loops) {
+          if (loop.length < 3) continue;
+          const p0 = toScreen(loop[0]);
+          ctx.moveTo(p0.x, p0.y);
+          for (let i = 1; i < loop.length; i++) {
+            const sp = toScreen(loop[i]);
+            ctx.lineTo(sp.x, sp.y);
+          }
+          ctx.closePath();
+        }
+        ctx.fill('evenodd');
+        ctx.restore();
+      } else {
+        const segs = getCachedHatchSegments(entity);
+        ctx.lineWidth = Math.max(0.8, strokeWidth * 0.72);
+        ctx.beginPath();
+        for (const s of segs) {
+          const a = toScreen(s.p1);
+          const b = toScreen(s.p2);
+          ctx.moveTo(a.x, a.y);
+          ctx.lineTo(b.x, b.y);
+        }
+        ctx.stroke();
+      }
+      if (dc.selected || dc.hovered) {
+        ctx.beginPath();
+        for (const loop of entity.loops) {
+          if (loop.length < 2) continue;
+          const p0 = toScreen(loop[0]);
+          ctx.moveTo(p0.x, p0.y);
+          for (let i = 1; i < loop.length; i++) {
+            const sp = toScreen(loop[i]);
+            ctx.lineTo(sp.x, sp.y);
+          }
+          ctx.closePath();
+        }
+        ctx.stroke();
+      }
+      break;
+    }
+
+    case 'dimension': {
+      const ds = resolveDimStyle(entity, doc);
+      const g = computeDimensionGeometry(entity, doc);
+      const sc = entity.dimScale ?? ds.scale ?? 1;
+      const th = ds.textHeight * sc;
+      const arr = ds.arrowSize * sc;
+
+      if (!dc.selected) ctx.setLineDash([]);
+      ctx.lineWidth = Math.max(1, strokeWidth * 0.9);
+
+      if (g.ext1Start && g.ext1End) {
+        const a = toScreen(g.ext1Start);
+        const b = toScreen(g.ext1End);
+        ctx.beginPath();
+        ctx.moveTo(a.x, a.y);
+        ctx.lineTo(b.x, b.y);
+        ctx.stroke();
+      }
+      if (g.ext2Start && g.ext2End) {
+        const a = toScreen(g.ext2Start);
+        const b = toScreen(g.ext2End);
+        ctx.beginPath();
+        ctx.moveTo(a.x, a.y);
+        ctx.lineTo(b.x, b.y);
+        ctx.stroke();
+      }
+
+      if (g.arc) {
+        const c = toScreen(g.arc.center);
+        ctx.beginPath();
+        ctx.arc(c.x, c.y, g.arc.radius * zoom, -g.arc.startAngle, -g.arc.endAngle, true);
+        ctx.stroke();
+        for (const ah of computeDimensionArrowheads(entity, g, arr)) {
+          drawDimTick(ctx, ah.tip, ah.dirAngle, arr, ds.tickStyle, toScreen);
+        }
+      } else if (!(entity.dimType === 'jogged' && entity.jogPoint)) {
+        const a = toScreen(g.dimLineStart);
+        const b = toScreen(g.dimLineEnd);
+        ctx.beginPath();
+        ctx.moveTo(a.x, a.y);
+        ctx.lineTo(b.x, b.y);
+        ctx.stroke();
+
+        // Dimension Ticks / Arrows (radius draws rim arrow only; respects named dimStyle & tickStyle)
+        for (const ah of computeDimensionArrowheads(entity, g, arr)) {
+          drawDimTick(ctx, ah.tip, ah.dirAngle, arr, ds.tickStyle, toScreen);
+        }
+      }
+
+      const fontSize = dc.isPaperSpace ? Math.max(2.5, th * zoom * 1.05) : Math.max(6, th * zoom * 1.05);
+      const tp = toScreen(computeDimensionTextPos(g, th));
+      ctx.save();
+      ctx.translate(tp.x, tp.y);
+      ctx.rotate(-g.textAngle);
+      ctx.font = `600 ${fontSize}px "Inter", "Segoe UI", Arial, sans-serif`;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'alphabetic';
+      ctx.fillText(g.label, 0, 0);
+      ctx.restore();
+      drawDimensionExtras(ctx, entity, toScreen, zoom, color, dc.theme, doc);
+      break;
+    }
+
+    case 'leader': {
+      const drawBranch = (pts: Point2D[]) => {
+        if (pts.length < 2) return;
+        ctx.beginPath();
+        const p0 = toScreen(pts[0]);
+        ctx.moveTo(p0.x, p0.y);
+        for (let i = 1; i < pts.length; i++) {
+          const sp = toScreen(pts[i]);
+          ctx.lineTo(sp.x, sp.y);
+        }
+        ctx.stroke();
+        drawDimTick(
+          ctx,
+          pts[0],
+          angleBetweenPoints(pts[0], pts[1]),
+          entity.arrowSize ?? doc.dimStyle.arrowSize,
+          'arrow',
+          toScreen,
+        );
+      };
+      drawBranch(entity.points);
+      if (entity.extraLeaders) {
+        for (const branch of entity.extraLeaders) drawBranch(branch);
+      }
+      if (entity.text && entity.points.length > 0) {
+        const last = toScreen(entity.points[entity.points.length - 1]);
+        const fontSize = dc.isPaperSpace ? Math.max(2.5, entity.textHeight * zoom * 1.1) : Math.max(7, entity.textHeight * zoom * 1.1);
+        ctx.font = `500 ${fontSize}px "Inter", "Segoe UI", Arial, sans-serif`;
+        ctx.textAlign = 'left';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(evaluateFieldText(entity.text, doc, entity), last.x + 6, last.y);
+      }
+      break;
+    }
+
+    case 'donut': {
+      const c = toScreen(entity.center);
+      const rMid = (entity.innerRadius + entity.outerRadius) * 0.5 * zoom;
+      const thick = Math.max(1.5, (entity.outerRadius - entity.innerRadius) * zoom);
+      ctx.lineWidth = thick;
+      ctx.setLineDash([]);
+      ctx.beginPath();
+      ctx.arc(c.x, c.y, Math.max(0.5, rMid), 0, Math.PI * 2);
+      ctx.stroke();
+      break;
+    }
+
+    case 'insert': {
+      const hasClip = !!entity.clipPolygon && entity.clipPolygon.length >= 3;
+      if (hasClip) {
+        ctx.save();
+        applyClipPolygon(ctx, entity.clipPolygon!, toScreen);
+      }
+      const children = resolveDynamicInsertEntities(entity, doc);
+      for (const ch of children) {
+        if (!isEntityVisible(ch, doc)) continue;
+        drawEntity(ctx, ch, doc, { ...dc, parentColor: rawColor }, depth + 1);
+      }
+      if (hasClip) ctx.restore();
+      break;
+    }
+
+    case 'gradient': {
+      drawGradientEntity(ctx, entity, toScreen, zoom, dc.selected, dc.hovered);
+      break;
+    }
+
+    case 'region': {
+      drawRegionEntity(ctx, entity, toScreen, color, dc.selected, dc.hovered);
+      break;
+    }
+
+    case 'tolerance': {
+      drawToleranceEntity(ctx, entity, toScreen, zoom, color, dc.selected);
+      break;
+    }
+
+    case 'arctext': {
+      drawArcTextEntity(ctx, { ...entity, text: evaluateFieldText(entity.text, doc, entity) }, toScreen, zoom, color);
+      break;
+    }
+
+    case 'xref': {
+      ctx.save();
+      ctx.globalAlpha *= Math.max(0.15, entity.opacity ?? 0.65);
+      if (entity.clipPolygon && entity.clipPolygon.length >= 3) {
+        applyClipPolygon(ctx, entity.clipPolygon, toScreen);
+      }
+      if (entity.loaded) {
+        const m = matBlockTransform(entity.position, entity.rotation, entity.scaleX, entity.scaleY, { x: 0, y: 0 });
+        for (const ch of entity.entities) {
+          if (!isEntityVisible(ch, doc)) continue;
+          const t = transformEntityByMatrix(ch, m);
+          drawEntity(ctx, t, doc, { ...dc, selected: false, hovered: false }, depth + 1);
+        }
+      }
+      ctx.restore();
+      drawXrefFrame(ctx, entity, toScreen, color, dc.selected, dc.hovered, doc);
+      break;
+    }
+
+    case 'wipeout': {
+      if (entity.points.length < 3) break;
+      ctx.save();
+      ctx.beginPath();
+      const p0 = toScreen(entity.points[0]);
+      ctx.moveTo(p0.x, p0.y);
+      for (let i = 1; i < entity.points.length; i++) {
+        const sp = toScreen(entity.points[i]);
+        ctx.lineTo(sp.x, sp.y);
+      }
+      ctx.closePath();
+      ctx.fillStyle = dc.theme === 'dark' ? '#141820' : '#ffffff';
+      ctx.fill();
+      if (entity.showFrame || doc.settings.wipeoutFrame || dc.selected || dc.hovered) {
+        ctx.strokeStyle = dc.selected ? '#60a5fa' : color;
+        ctx.setLineDash(dc.selected ? [6, 4] : [3, 3]);
+        ctx.stroke();
+      }
+      ctx.restore();
+      break;
+    }
+
+    case 'mline': {
+      const { left, right } = computeMLineOutlines(entity.points, entity.width, entity.justification, entity.closed);
+      const drawLoop = (pts: Point2D[]) => {
+        if (pts.length < 2) return;
+        ctx.beginPath();
+        const f = toScreen(pts[0]);
+        ctx.moveTo(f.x, f.y);
+        for (let i = 1; i < pts.length; i++) {
+          const sp = toScreen(pts[i]);
+          ctx.lineTo(sp.x, sp.y);
+        }
+        if (entity.closed) ctx.closePath();
+        ctx.stroke();
+      };
+      drawLoop(left);
+      drawLoop(right);
+      if (!entity.closed && entity.caps && left.length >= 2 && right.length >= 2) {
+        const a0 = toScreen(left[0]), b0 = toScreen(right[0]);
+        const a1 = toScreen(left[left.length - 1]), b1 = toScreen(right[right.length - 1]);
+        ctx.beginPath();
+        ctx.moveTo(a0.x, a0.y); ctx.lineTo(b0.x, b0.y);
+        ctx.moveTo(a1.x, a1.y); ctx.lineTo(b1.x, b1.y);
+        ctx.stroke();
+      }
+      break;
+    }
+
+    case 'table': {
+      const totalW = entity.colWidths.reduce((a, b) => a + b, 0);
+      const titleH = entity.title ? entity.textHeight * 2.2 : 0;
+      const totalH = titleH + entity.rowHeights.reduce((a, b) => a + b, 0);
+      const tl = toScreen(entity.position);
+      const br = toScreen({ x: entity.position.x + totalW, y: entity.position.y - totalH });
+      ctx.save();
+      ctx.setLineDash(dc.selected ? [6, 4] : []);
+      ctx.strokeRect(tl.x, tl.y, br.x - tl.x, br.y - tl.y);
+
+      let cy = entity.position.y;
+      if (entity.title) {
+        const sRow = toScreen({ x: entity.position.x, y: cy - titleH });
+        ctx.beginPath();
+        ctx.moveTo(tl.x, sRow.y);
+        ctx.lineTo(br.x, sRow.y);
+        ctx.stroke();
+        const fontSize = Math.max(6, entity.textHeight * zoom * 1.15);
+        ctx.font = `700 ${fontSize}px Inter, Arial, sans-serif`;
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(evaluateFieldText(entity.title, doc, entity), (tl.x + br.x) * 0.5, (tl.y + sRow.y) * 0.5, Math.max(8, br.x - tl.x - 10));
+        cy -= titleH;
+      }
+
+      const fontSize = Math.max(5, entity.textHeight * zoom * 1.05);
+      for (let r = 0; r < entity.rows; r++) {
+        const rh = entity.rowHeights[r] ?? entity.textHeight * 2;
+        const yTop = toScreen({ x: entity.position.x, y: cy }).y;
+        const yBot = toScreen({ x: entity.position.x, y: cy - rh }).y;
+        ctx.beginPath();
+        ctx.moveTo(tl.x, yBot);
+        ctx.lineTo(br.x, yBot);
+        ctx.stroke();
+
+        let cx = entity.position.x;
+        ctx.font = `${r === 0 ? '600' : '400'} ${fontSize}px Inter, Arial, sans-serif`;
+        ctx.textAlign = 'left';
+        ctx.textBaseline = 'middle';
+        for (let c = 0; c < entity.cols; c++) {
+          const cw = entity.colWidths[c] ?? 60;
+          const xL = toScreen({ x: cx, y: cy }).x;
+          const xR = toScreen({ x: cx + cw, y: cy }).x;
+          const maxCellW = Math.max(4, xR - xL - 8);
+          const val = entity.cells[r]?.[c] ?? '';
+          if (val && fontSize >= 5) {
+            ctx.fillText(evaluateFieldText(val, doc, entity), xL + 4, (yTop + yBot) * 0.5, maxCellW);
+          }
+          cx += cw;
+        }
+        cy -= rh;
+      }
+
+      // Vertical borders
+      let vx = entity.position.x;
+      const yStart = toScreen({ x: entity.position.x, y: entity.position.y - titleH }).y;
+      for (let c = 1; c < entity.cols; c++) {
+        vx += entity.colWidths[c - 1] ?? 60;
+        const sx = toScreen({ x: vx, y: entity.position.y }).x;
+        ctx.beginPath();
+        ctx.moveTo(sx, yStart);
+        ctx.lineTo(sx, br.y);
+        ctx.stroke();
+      }
+      ctx.restore();
+      break;
+    }
+
+    case 'image': {
+      const p = toScreen(entity.position);
+      const wPx = entity.width * zoom;
+      const hPx = entity.height * zoom;
+      ctx.save();
+      if (entity.clipPolygon && entity.clipPolygon.length >= 3) {
+        applyClipPolygon(ctx, entity.clipPolygon, toScreen);
+      }
+      ctx.translate(p.x, p.y);
+      ctx.rotate(-entity.rotation);
+      ctx.globalAlpha = entity.opacity ?? 0.65;
+      const img = getCachedImage(entity.dataUrl);
+      if (img) {
+        ctx.drawImage(img, 0, -hPx, wPx, hPx);
+      } else {
+        ctx.strokeRect(0, -hPx, wPx, hPx);
+        ctx.font = '11px Inter, sans-serif';
+        ctx.fillText(entity.name || 'Image', 6, -hPx + 16);
+      }
+      if (dc.selected || dc.hovered) {
+        ctx.globalAlpha = 1;
+        ctx.strokeStyle = '#38bdf8';
+        ctx.lineWidth = 1.5;
+        ctx.strokeRect(0, -hPx, wPx, hPx);
+      }
+      ctx.restore();
+      break;
+    }
+  }
+
+  ctx.restore();
+}
+
+function drawDimTick(
+  ctx: CanvasRenderingContext2D,
+  tip: Point2D,
+  dirAngle: number,
+  sizeWorld: number,
+  style: 'arrow' | 'archtick' | 'dot',
+  toScreen: (p: Point2D) => Point2D,
+): void {
+  const sTip = toScreen(tip);
+  if (style === 'dot') {
+    ctx.beginPath();
+    ctx.arc(sTip.x, sTip.y, 3, 0, Math.PI * 2);
+    ctx.fill();
+    return;
+  }
+  if (style === 'archtick') {
+    const a = toScreen(polarPoint(tip, sizeWorld * 0.5, dirAngle + Math.PI * 0.25));
+    const b = toScreen(polarPoint(tip, sizeWorld * 0.5, dirAngle - Math.PI * 0.75));
+    ctx.beginPath();
+    ctx.moveTo(a.x, a.y);
+    ctx.lineTo(b.x, b.y);
+    ctx.stroke();
+    return;
+  }
+  const p1 = toScreen(polarPoint(tip, sizeWorld, dirAngle + 0.28));
+  const p2 = toScreen(polarPoint(tip, sizeWorld, dirAngle - 0.28));
+  ctx.beginPath();
+  ctx.moveTo(sTip.x, sTip.y);
+  ctx.lineTo(p1.x, p1.y);
+  ctx.lineTo(p2.x, p2.y);
+  ctx.closePath();
+  ctx.fill();
+}
+
+function drawOsnapMarker(
+  ctx: CanvasRenderingContext2D,
+  sp: Point2D,
+  kind: string,
+  label: string,
+): void {
+  const r = 6;
+  ctx.save();
+  ctx.strokeStyle = '#4ade80';
+  ctx.lineWidth = 2;
+  ctx.setLineDash([]);
+
+  switch (kind) {
+    case 'endpoint':
+      ctx.strokeRect(sp.x - r, sp.y - r, r * 2, r * 2);
+      break;
+    case 'midpoint':
+      ctx.beginPath();
+      ctx.moveTo(sp.x, sp.y - r - 1);
+      ctx.lineTo(sp.x + r + 1, sp.y + r);
+      ctx.lineTo(sp.x - r - 1, sp.y + r);
+      ctx.closePath();
+      ctx.stroke();
+      break;
+    case 'center':
+    case 'geometricCenter':
+      ctx.beginPath();
+      ctx.arc(sp.x, sp.y, r, 0, Math.PI * 2);
+      ctx.stroke();
+      break;
+    case 'quadrant':
+      ctx.beginPath();
+      ctx.moveTo(sp.x, sp.y - r - 1);
+      ctx.lineTo(sp.x + r + 1, sp.y);
+      ctx.lineTo(sp.x, sp.y + r + 1);
+      ctx.lineTo(sp.x - r - 1, sp.y);
+      ctx.closePath();
+      ctx.stroke();
+      break;
+    case 'intersection':
+      ctx.beginPath();
+      ctx.moveTo(sp.x - r, sp.y - r);
+      ctx.lineTo(sp.x + r, sp.y + r);
+      ctx.moveTo(sp.x + r, sp.y - r);
+      ctx.lineTo(sp.x - r, sp.y + r);
+      ctx.stroke();
+      break;
+    case 'perpendicular':
+      ctx.beginPath();
+      ctx.moveTo(sp.x - r, sp.y + r);
+      ctx.lineTo(sp.x + r, sp.y + r);
+      ctx.moveTo(sp.x - r, sp.y + r);
+      ctx.lineTo(sp.x - r, sp.y - r);
+      ctx.moveTo(sp.x - r, sp.y);
+      ctx.lineTo(sp.x, sp.y);
+      ctx.lineTo(sp.x, sp.y + r);
+      ctx.stroke();
+      break;
+    case 'tangent':
+      ctx.beginPath();
+      ctx.arc(sp.x, sp.y, r - 1, 0, Math.PI * 2);
+      ctx.moveTo(sp.x - r - 2, sp.y - r + 1);
+      ctx.lineTo(sp.x + r + 2, sp.y - r + 1);
+      ctx.stroke();
+      break;
+    case 'insertion':
+      ctx.beginPath();
+      ctx.strokeRect(sp.x - r, sp.y - r, r * 1.35, r * 1.35);
+      ctx.strokeRect(sp.x - r * 0.35, sp.y - r * 0.35, r * 1.35, r * 1.35);
+      break;
+    case 'extension':
+      ctx.beginPath();
+      ctx.moveTo(sp.x - r - 2, sp.y);
+      ctx.lineTo(sp.x + r + 2, sp.y);
+      ctx.moveTo(sp.x, sp.y - r - 2);
+      ctx.lineTo(sp.x, sp.y + r + 2);
+      ctx.stroke();
+      break;
+    case 'parallel':
+      ctx.beginPath();
+      ctx.moveTo(sp.x - r, sp.y + r * 0.6);
+      ctx.lineTo(sp.x + r * 0.3, sp.y - r);
+      ctx.moveTo(sp.x - r * 0.3, sp.y + r);
+      ctx.lineTo(sp.x + r, sp.y - r * 0.6);
+      ctx.stroke();
+      break;
+    default:
+      ctx.beginPath();
+      ctx.arc(sp.x, sp.y, r - 1, 0, Math.PI * 2);
+      ctx.moveTo(sp.x - r, sp.y - r);
+      ctx.lineTo(sp.x + r, sp.y + r);
+      ctx.moveTo(sp.x + r, sp.y - r);
+      ctx.lineTo(sp.x - r, sp.y + r);
+      ctx.stroke();
+      break;
+  }
+
+  // Tooltip pill
+  if (label) {
+    ctx.font = '600 10px "Inter", sans-serif';
+    const tw = ctx.measureText(label).width;
+    const bx = sp.x + 11;
+    const by = sp.y - 22;
+    ctx.fillStyle = 'rgba(15, 23, 42, 0.9)';
+    ctx.strokeStyle = '#4ade80';
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.roundRect(bx, by, tw + 10, 17, 3);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = '#bbf7d0';
+    ctx.fillText(label, bx + 5, by + 12);
+  }
+  ctx.restore();
+}
+
+function drawCrosshair(
+  ctx: CanvasRenderingContext2D,
+  pos: Point2D,
+  width: number,
+  height: number,
+  showPickbox: boolean,
+  isDark: boolean,
+): void {
+  const x = Math.round(pos.x) + 0.5;
+  const y = Math.round(pos.y) + 0.5;
+  const arm = 36;
+  const pb = 5;
+
+  ctx.save();
+  ctx.strokeStyle = isDark ? 'rgba(226, 232, 240, 0.65)' : 'rgba(15, 23, 42, 0.65)';
+  ctx.lineWidth = 1;
+  ctx.setLineDash([]);
+  ctx.beginPath();
+  ctx.moveTo(x - arm, y);
+  ctx.lineTo(x + arm, y);
+  ctx.moveTo(x, y - arm);
+  ctx.lineTo(x, y + arm);
+  ctx.stroke();
+
+  if (showPickbox) {
+    ctx.strokeStyle = isDark ? '#e2e8f0' : '#0f172a';
+    ctx.strokeRect(x - pb, y - pb, pb * 2, pb * 2);
+  }
+  ctx.restore();
+}
+
+function drawDynamicInputHud(
+  ctx: CanvasRenderingContext2D,
+  cursorScreen: Point2D,
+  basePoint: Point2D,
+  targetPoint: Point2D,
+  precision: number,
+  isDark: boolean,
+): void {
+  const d = dist(basePoint, targetPoint);
+  const ang = ((angleBetweenPoints(basePoint, targetPoint) * RAD2DEG) % 360 + 360) % 360;
+  const text = `${d.toFixed(precision)}  <  ${ang.toFixed(1)}°`;
+  ctx.save();
+  ctx.font = '600 11px ui-monospace, SFMono-Regular, Consolas, monospace';
+  const tw = ctx.measureText(text).width;
+  const x = cursorScreen.x + 16;
+  const y = cursorScreen.y + 18;
+  ctx.fillStyle = isDark ? 'rgba(15, 23, 42, 0.92)' : 'rgba(255, 255, 255, 0.94)';
+  ctx.strokeStyle = '#38bdf8';
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  ctx.roundRect(x, y, tw + 14, 21, 4);
+  ctx.fill();
+  ctx.stroke();
+  ctx.fillStyle = isDark ? '#e0f2fe' : '#0369a1';
+  ctx.fillText(text, x + 7, y + 14);
+  ctx.restore();
+}
+
+/**
+ * Paper Space / Plot Layout WYSIWYG Preview Sheet!
+ */
+function renderPaperSpaceLayout(
+  ctx: CanvasRenderingContext2D,
+  width: number,
+  height: number,
+  doc: CadDocument,
+  layout: LayoutConfig,
+  paperView?: PaperViewTransform,
+): void {
+  // Desk backdrop
+  ctx.fillStyle = '#242933';
+  ctx.fillRect(0, 0, width, height);
+
+  const basePaper = PAPER_SIZES_MM[layout.paperSize] ?? PAPER_SIZES_MM.A3;
+  const pw = layout.orientation === 'landscape' ? Math.max(basePaper.width, basePaper.height) : Math.min(basePaper.width, basePaper.height);
+  const ph = layout.orientation === 'landscape' ? Math.min(basePaper.width, basePaper.height) : Math.max(basePaper.width, basePaper.height);
+
+  // Reserve room at top for Paper Space banner so the sheet's top border is never obscured!
+  const topPad = 54;
+  const sidePad = 36;
+  const bottomPad = 24;
+  const basePxPerMm = Math.min((width - sidePad * 2) / pw, (height - topPad - bottomPad) / ph);
+  const viewZoom = paperView?.zoom ?? 1;
+  const pxPerMm = Math.max(0.2, basePxPerMm * viewZoom);
+  const sheetW = pw * pxPerMm;
+  const sheetH = ph * pxPerMm;
+  const sx = (width - sheetW) * 0.5 + (paperView?.panX ?? 0);
+  const sy = topPad + (height - topPad - bottomPad - sheetH) * 0.5 + (paperView?.panY ?? 0);
+
+  // Sheet shadow & crisp white paper
+  ctx.save();
+  ctx.shadowColor = 'rgba(0,0,0,0.45)';
+  ctx.shadowBlur = 24;
+  ctx.shadowOffsetY = 8;
+  ctx.fillStyle = '#ffffff';
+  ctx.fillRect(sx, sy, sheetW, sheetH);
+  ctx.restore();
+
+  const margin = 10 * pxPerMm;
+  const tbH = layout.showTitleBlock ? Math.max(22 * pxPerMm, 42) : 0;
+
+  // Inner drawing area
+  const drawX = sx + margin + 4;
+  const drawY = sy + margin + 4;
+  const drawW = sheetW - margin * 2 - 8;
+  const drawH = sheetH - margin * 2 - tbH - 8;
+
+  let bb = documentBBox(doc);
+  if (!isBBoxValid(bb)) bb = { minX: -50, minY: -50, maxX: 50, maxY: 50 };
+  const sz = bboxSize(bb);
+  const ctr = bboxCenter(bb);
+
+  let zoom: number;
+  let scaleLabel: string;
+  if (layout.scale > 0) {
+    const unitToMm =
+      doc.settings.units === 'in'
+        ? 25.4
+        : doc.settings.units === 'ft'
+          ? 304.8
+          : doc.settings.units === 'cm'
+            ? 10
+            : doc.settings.units === 'm'
+              ? 1000
+              : 1;
+    zoom = (unitToMm * pxPerMm) / layout.scale;
+    scaleLabel = `1:${layout.scale}`;
+  } else {
+    zoom = Math.min(drawW / Math.max(1e-3, sz.width), drawH / Math.max(1e-3, sz.height)) * 0.9;
+    scaleLabel = 'FIT';
+  }
+
+  const drawCx = drawX + drawW * 0.5;
+  const drawCy = drawY + drawH * 0.5;
+  const toScreen = (p: Point2D) => ({
+    x: drawCx + (p.x - ctr.x) * zoom,
+    y: drawCy - (p.y - ctr.y) * zoom,
+  });
+
+  // Multi-Viewport Paper Space (`MVIEW`) or Default Full-Sheet Viewport
+  if (layout.viewports && layout.viewports.length > 0) {
+    const unitToMm =
+      doc.settings.units === 'in'
+        ? 25.4
+        : doc.settings.units === 'ft'
+          ? 304.8
+          : doc.settings.units === 'cm'
+            ? 10
+            : doc.settings.units === 'm'
+              ? 1000
+              : 1;
+    for (const vp of layout.viewports) {
+      const vx = sx + vp.x * pxPerMm;
+      const vy = sy + sheetH - (vp.y + vp.height) * pxPerMm;
+      const vw = vp.width * pxPerMm;
+      const vh = vp.height * pxPerMm;
+      const vpZoom =
+        vp.scale > 0
+          ? (unitToMm * pxPerMm) / vp.scale
+          : Math.min(vw / Math.max(1e-3, sz.width), vh / Math.max(1e-3, sz.height)) * 0.88;
+      const vpCenter = vp.scale > 0 ? { x: vp.camera.x, y: vp.camera.y } : ctr;
+      const vpToScreen = (p: Point2D) => ({
+        x: vx + vw * 0.5 + (p.x - vpCenter.x) * vpZoom,
+        y: vy + vh * 0.5 - (p.y - vpCenter.y) * vpZoom,
+      });
+      const frozenSet = new Set(vp.frozenLayers.map((n) => n.toLowerCase()));
+      ctx.save();
+      ctx.beginPath();
+      if (vp.clipPolygon && vp.clipPolygon.length >= 3) {
+        ctx.moveTo(sx + vp.clipPolygon[0].x * pxPerMm, sy + sheetH - vp.clipPolygon[0].y * pxPerMm);
+        for (let i = 1; i < vp.clipPolygon.length; i++) {
+          ctx.lineTo(sx + vp.clipPolygon[i].x * pxPerMm, sy + sheetH - vp.clipPolygon[i].y * pxPerMm);
+        }
+        ctx.closePath();
+      } else {
+        ctx.rect(vx, vy, vw, vh);
+      }
+      ctx.clip();
+      const vpOx = vx + vw * 0.5 - vpCenter.x * vpZoom;
+      const vpOy = vy + vh * 0.5 + vpCenter.y * vpZoom;
+      const vpMinW = { x: vpCenter.x - (vw * 0.5) / Math.max(vpZoom, 1e-9), y: vpCenter.y - (vh * 0.5) / Math.max(vpZoom, 1e-9) };
+      const vpMaxW = { x: vpCenter.x + (vw * 0.5) / Math.max(vpZoom, 1e-9), y: vpCenter.y + (vh * 0.5) / Math.max(vpZoom, 1e-9) };
+      drawDocumentEntitiesFast(
+        ctx,
+        doc,
+        {
+          toScreen: vpToScreen,
+          zoom: vpZoom,
+          theme: 'light',
+          viewDiagWorld: Math.hypot(sz.width, sz.height) * 2,
+          monochrome: layout.monochrome,
+          isPaperSpace: true,
+        },
+        vpOx,
+        vpOy,
+        vpMinW.x,
+        vpMinW.y,
+        vpMaxW.x,
+        vpMaxW.y,
+        EMPTY_SELECTED_SET,
+        null,
+        frozenSet,
+        true,
+      );
+      ctx.restore();
+      ctx.save();
+      ctx.strokeStyle = vp.locked ? '#0284c7' : '#64748b';
+      ctx.lineWidth = 1;
+      ctx.setLineDash([4, 2]);
+      ctx.strokeRect(vx, vy, vw, vh);
+      ctx.setLineDash([]);
+      ctx.fillStyle = '#0284c7';
+      ctx.font = '600 9px Inter, sans-serif';
+      ctx.fillText(vp.scale > 0 ? `VP 1:${vp.scale}` : 'VP FIT', vx + 4, vy + 11);
+      ctx.restore();
+    }
+  } else {
+    // Clip & draw default single viewport geometry on paper
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(drawX, drawY, drawW, drawH);
+    ctx.clip();
+
+    const pOx = drawCx - ctr.x * zoom;
+    const pOy = drawCy + ctr.y * zoom;
+    const pMinW = { x: ctr.x - (drawW * 0.5) / Math.max(zoom, 1e-9), y: ctr.y - (drawH * 0.5) / Math.max(zoom, 1e-9) };
+    const pMaxW = { x: ctr.x + (drawW * 0.5) / Math.max(zoom, 1e-9), y: ctr.y + (drawH * 0.5) / Math.max(zoom, 1e-9) };
+    drawDocumentEntitiesFast(
+      ctx,
+      doc,
+      {
+        toScreen,
+        zoom,
+        theme: 'light',
+        viewDiagWorld: Math.hypot(sz.width, sz.height) * 2,
+        monochrome: layout.monochrome,
+        isPaperSpace: true,
+      },
+      pOx,
+      pOy,
+      pMinW.x,
+      pMinW.y,
+      pMaxW.x,
+      pMaxW.y,
+      EMPTY_SELECTED_SET,
+      null,
+      undefined,
+      true,
+    );
+    ctx.restore();
+  }
+
+  // Render paper-space entities (drawn directly on the sheet in mm)
+  if (layout.paperEntities && layout.paperEntities.length > 0) {
+    const paperToScreen = (p: Point2D) => ({ x: sx + p.x * pxPerMm, y: sy + sheetH - p.y * pxPerMm });
+    for (const pe of layout.paperEntities) {
+      drawEntity(ctx, pe, doc, {
+        toScreen: paperToScreen,
+        zoom: pxPerMm,
+        theme: 'light',
+        selected: false,
+        hovered: false,
+        ghost: false,
+        viewDiagWorld: Math.hypot(pw, ph) * 2,
+        monochrome: layout.monochrome,
+      });
+    }
+  }
+
+  // Outer engineering border
+  ctx.save();
+  ctx.strokeStyle = '#1e293b';
+  ctx.lineWidth = 1.4;
+  ctx.strokeRect(sx + margin, sy + margin, sheetW - margin * 2, sheetH - margin * 2);
+
+  // Title Block
+  if (layout.showTitleBlock) {
+    const tbY = sy + sheetH - margin - tbH;
+    const tbW = sheetW - margin * 2;
+    ctx.lineWidth = 1;
+    ctx.strokeRect(sx + margin, tbY, tbW, tbH);
+
+    const c1 = sx + margin + tbW * 0.48;
+    const c2 = sx + margin + tbW * 0.72;
+    const c3 = sx + margin + tbW * 0.88;
+    ctx.beginPath();
+    ctx.moveTo(c1, tbY); ctx.lineTo(c1, tbY + tbH);
+    ctx.moveTo(c2, tbY); ctx.lineTo(c2, tbY + tbH);
+    ctx.moveTo(c3, tbY); ctx.lineTo(c3, tbY + tbH);
+    ctx.moveTo(c1, tbY + tbH * 0.5); ctx.lineTo(sx + margin + tbW, tbY + tbH * 0.5);
+    ctx.stroke();
+
+    const halfRow = tbH * 0.5;
+    const smallPx = Math.max(5.5, Math.min(8, halfRow * 0.32));
+    const valPx = Math.max(7, Math.min(11, halfRow * 0.44));
+    const titlePx = Math.max(9.5, Math.min(15, tbH * 0.34));
+
+    const titleCellW = Math.max(24, c1 - (sx + margin));
+    const titleMaxW = Math.max(16, titleCellW - 14);
+    const titleStr = layout.title || doc.name;
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(sx + margin + 1, tbY + 1, Math.max(4, titleCellW - 2), Math.max(4, tbH - 2));
+    ctx.clip();
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'top';
+    ctx.fillStyle = '#475569';
+    ctx.font = `600 ${smallPx}px Inter, sans-serif`;
+    ctx.fillText('DRAWING TITLE', sx + margin + 7, tbY + 3, titleMaxW);
+    ctx.textBaseline = 'middle';
+    ctx.fillStyle = '#0f172a';
+    ctx.font = `700 ${titlePx}px Inter, sans-serif`;
+    const measuredTitleW = ctx.measureText(titleStr).width;
+    const fittedTitlePx =
+      measuredTitleW > titleMaxW && measuredTitleW > 1e-3
+        ? Math.max(6.5, titlePx * (titleMaxW / measuredTitleW))
+        : titlePx;
+    ctx.font = `700 ${fittedTitlePx}px Inter, sans-serif`;
+    ctx.fillText(titleStr, sx + margin + 7, tbY + tbH * 0.52, titleMaxW);
+    ctx.textBaseline = 'bottom';
+    ctx.fillStyle = '#64748b';
+    ctx.font = `500 ${Math.max(5.5, smallPx * 0.9)}px Inter, sans-serif`;
+    ctx.fillText('Free2dCad Open-Source (GPL-3.0)', sx + margin + 7, tbY + tbH - 2, titleMaxW);
+    ctx.restore();
+
+    const cell = (x: number, y: number, w: number, lbl: string, val: string) => {
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(x + 1, y + 1, Math.max(4, w - 2), Math.max(4, halfRow - 2));
+      ctx.clip();
+      ctx.textAlign = 'left';
+      ctx.textBaseline = 'top';
+      ctx.fillStyle = '#64748b';
+      ctx.font = `600 ${smallPx}px Inter, sans-serif`;
+      ctx.fillText(lbl, x + 5, y + 2, Math.max(4, w - 8));
+      ctx.textBaseline = 'bottom';
+      ctx.fillStyle = '#0f172a';
+      ctx.font = `700 ${valPx}px Inter, sans-serif`;
+      ctx.fillText(val, x + 5, y + halfRow - 2, Math.max(4, w - 8));
+      ctx.restore();
+    };
+
+    const w1 = c2 - c1;
+    const w2 = c3 - c2;
+    const w3 = sx + margin + tbW - c3;
+    cell(c1, tbY, w1, 'DWG NO.', layout.drawingNumber || 'DWG-001');
+    cell(c1, tbY + halfRow, w1, 'AUTHOR', layout.author || 'Free2dCad');
+    cell(c2, tbY, w2, 'SCALE', scaleLabel);
+    cell(c2, tbY + halfRow, w2, 'UNITS', doc.settings.units.toUpperCase());
+    cell(c3, tbY, w3, 'SHEET', `${layout.paperSize} REV ${layout.revision || 'A'}`);
+    cell(c3, tbY + halfRow, w3, 'DATE', new Date().toISOString().slice(0, 10));
+  }
+  ctx.restore();
+}

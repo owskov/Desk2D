@@ -1,0 +1,12 @@
+node_modules/
+dist/
+dist-agent/
+release/
+coverage/
+.vite/
+public/wasm/
+src-tauri/target/
+*.tsbuildinfo
+*.local
+.DS_Store
+Thumbs.db

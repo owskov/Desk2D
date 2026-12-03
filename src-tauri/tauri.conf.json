@@ -1,0 +1,87 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "Desk2D",
+  "version": "1.0.0",
+  "identifier": "com.desk2d.app",
+  "build": {
+    "beforeDevCommand": "npm run dev",
+    "devUrl": "http://localhost:5173",
+    "beforeBuildCommand": "npm run build",
+    "frontendDist": "../dist"
+  },
+  "app": {
+    "withGlobalTauri": false,
+    "windows": [
+      {
+        "label": "main",
+        "title": "Desk2D — 2D CAD Studio",
+        "width": 1440,
+        "height": 900,
+        "minWidth": 960,
+        "minHeight": 640,
+        "resizable": true,
+        "fullscreen": false,
+        "maximized": false
+      }
+    ],
+    "security": {
+      "csp": "default-src 'self' asset: http://asset.localhost https://asset.localhost; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: asset: http://asset.localhost https://asset.localhost; font-src 'self' data:; connect-src 'self' ipc: http://ipc.localhost https://ipc.localhost http://localhost:* http://127.0.0.1:* http://[::1]:* https:"
+    }
+  },
+  "bundle": {
+    "active": true,
+    "targets": ["msi", "nsis"],
+    "icon": [
+      "icons/32x32.png",
+      "icons/128x128.png",
+      "icons/128x128@2x.png",
+      "icons/icon.ico",
+      "icons/icon.png"
+    ],
+    "category": "GraphicsAndDesign",
+    "shortDescription": "Strictly 2D open-source CAD drafting studio",
+    "longDescription": "Desk2D is a strictly 2D, GPL-3.0-or-later open-source CAD studio with local-first DWG/DXF/PDF/SVG support and multi-instance Windows RDS compatibility.",
+    "license": "GPL-3.0-or-later",
+    "fileAssociations": [
+      {
+        "ext": ["f2d"],
+        "name": "Desk2D Drawing",
+        "description": "Desk2D 2D CAD Project (.f2d)",
+        "mimeType": "application/vnd.free2dcad.project+json",
+        "role": "Editor"
+      },
+      {
+        "ext": ["dwt"],
+        "name": "Desk2D Template",
+        "description": "Desk2D Drawing Template (.dwt)",
+        "mimeType": "application/vnd.free2dcad.template+json",
+        "role": "Editor"
+      },
+      {
+        "ext": ["dxf"],
+        "name": "DXF 2D Drawing",
+        "description": "Drawing Exchange Format 2D Drawing (.dxf)",
+        "mimeType": "image/vnd.dxf",
+        "role": "Editor"
+      },
+      {
+        "ext": ["dwg"],
+        "name": "DWG 2D Drawing",
+        "description": "Binary DWG 2D Drawing (.dwg)",
+        "mimeType": "image/vnd.dwg",
+        "role": "Editor"
+      }
+    ],
+    "windows": {
+      "webviewInstallMode": {
+        "type": "downloadBootstrapper"
+      },
+      "nsis": {
+        "installMode": "both"
+      },
+      "wix": {
+        "language": "en-US"
+      }
+    }
+  }
+}

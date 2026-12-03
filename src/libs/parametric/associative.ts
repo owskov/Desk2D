@@ -1,0 +1,364 @@
+import type { CadDocument, CadEntity, DimensionEntity } from '../core/types';
+import { extractClosedLoop } from '../core/entityOps';
+import { add, angleBetweenPoints, arcEndpoints, dist, eqPt, polarPoint, scale, sub, type Point2D } from '../geom/index';
+
+type Ref = NonNullable<DimensionEntity['assocRef1']>;
+type Anchor = { ref: Ref; point: Point2D };
+
+function* anchors(entity: CadEntity): Generator<Anchor> {
+  const anchor = (pointRole: Ref['pointRole'], point: Point2D, vertexIndex?: number): Anchor => ({
+    point, ref: vertexIndex === undefined ? { entityId: entity.id, pointRole } : { entityId: entity.id, pointRole, vertexIndex },
+  });
+  switch (entity.type) {
+    case 'line':
+      yield anchor('p1', entity.p1);
+      yield anchor('p2', entity.p2);
+      break;
+    case 'circle': case 'ellipse':
+      yield anchor('center', entity.center);
+      break;
+    case 'arc': {
+      const ends = arcEndpoints(entity);
+      yield anchor('center', entity.center);
+      yield anchor('start', ends.start);
+      yield anchor('end', ends.end);
+      break;
+    }
+    case 'polyline': case 'spline': {
+      const points = entity.type === 'polyline' ? entity.vertices : entity.points;
+      for (const [i, point] of points.entries()) yield anchor('vertex', point, i);
+      break;
+    }
+    case 'point':
+      yield anchor('vertex', entity.position, 0);
+  }
+}
+
+function attach(dim: DimensionEntity, p1: Point2D, p2: Point2D, p3?: Point2D): DimensionEntity {
+  const p3Same = p3 === undefined ? dim.p3 === undefined : dim.p3 !== undefined && eqPt(p3, dim.p3, 0);
+  if (eqPt(p1, dim.p1, 0) && eqPt(p2, dim.p2, 0) && p3Same) return dim;
+  const shift = scale(add(sub(p1, dim.p1), sub(p2, dim.p2)), 0.5);
+  return {
+    ...dim,
+    p1: { ...p1 },
+    p2: { ...p2 },
+    ...(p3 !== undefined ? { p3: { ...p3 } } : {}),
+    textPos: add(dim.textPos, shift),
+  };
+}
+
+export function bindDimensionAssociations(
+  dim: DimensionEntity,
+  doc: CadDocument,
+  tol = 1e-4,
+  preferredEntityId?: string,
+): DimensionEntity {
+  const block = Object.values(doc.blocks).find(b => b.entities.some(e => e.id === dim.id));
+  const paper = doc.layouts.find(l => l.paperEntities?.some(e => e.id === dim.id))
+    ?? (doc.entities.some(e => e.id === dim.id) ? undefined : doc.layouts.find(l => l.id === doc.activeSpace));
+  const candidates = block?.entities ?? (paper?.paperEntities ? [...paper.paperEntities, ...doc.entities] : doc.entities);
+
+  // Direct binding when caller knows the exact picked circle/arc (prevents concentric circles or lines at center from hijacking!)
+  if (preferredEntityId) {
+    const picked = candidates.find((e) => e.id === preferredEntityId);
+    if (
+      picked &&
+      (picked.type === 'circle' || picked.type === 'arc') &&
+      (dim.dimType === 'radius' || dim.dimType === 'diameter' || dim.dimType === 'jogged')
+    ) {
+      const rimAng = angleBetweenPoints(picked.center, dim.p2);
+      const exactRim = polarPoint(picked.center, picked.radius, rimAng);
+      return {
+        ...attach(dim, picked.center, exactRim),
+        assocRef1: { entityId: picked.id, pointRole: 'center' },
+        assocRef2: { entityId: picked.id, pointRole: 'rim', angle: rimAng },
+      };
+    }
+    if (picked && picked.type === 'arc' && dim.dimType === 'arcLength') {
+      const ends = arcEndpoints(picked);
+      return {
+        ...attach(dim, picked.center, ends.start, ends.end),
+        assocRef1: { entityId: picked.id, pointRole: 'center' },
+        assocRef2: { entityId: picked.id, pointRole: 'start' },
+        assocRef3: { entityId: picked.id, pointRole: 'end' },
+      };
+    }
+  }
+
+  // Fallback for radial/diameter/jogged dimensions when no picked ID was supplied: match BOTH center AND radius!
+  if (dim.dimType === 'radius' || dim.dimType === 'diameter' || dim.dimType === 'jogged') {
+    const dimRad = dist(dim.p1, dim.p2);
+    let bestCircle: Extract<CadEntity, { type: 'circle' | 'arc' }> | undefined;
+    let bestScore = Infinity;
+    for (const entity of candidates) {
+      if (entity.type !== 'circle' && entity.type !== 'arc') continue;
+      const centerErr = dist(dim.p1, entity.center);
+      const radErr = Math.abs(dimRad - entity.radius);
+      if (centerErr <= tol && radErr <= Math.max(tol, 1e-2)) {
+        const score = centerErr + radErr;
+        if (score < bestScore) {
+          bestScore = score;
+          bestCircle = entity;
+        }
+      }
+    }
+    if (bestCircle) {
+      const rimAng = angleBetweenPoints(bestCircle.center, dim.p2);
+      const exactRim = polarPoint(bestCircle.center, bestCircle.radius, rimAng);
+      return {
+        ...attach(dim, bestCircle.center, exactRim),
+        assocRef1: { entityId: bestCircle.id, pointRole: 'center' },
+        assocRef2: { entityId: bestCircle.id, pointRole: 'rim', angle: rimAng },
+      };
+    }
+  }
+
+  const positions: Point2D[] = dim.p3 ? [dim.p1, dim.p2, dim.p3] : [dim.p1, dim.p2];
+  const best: (Anchor | undefined)[] = [];
+  const distances = positions.map(() => tol);
+  for (const entity of candidates) {
+    for (const anchor of anchors(entity)) {
+      positions.forEach((p, i) => {
+        const d = dist(p, anchor.point);
+        if (d <= distances[i] && (!best[i] || d < distances[i])) {
+          best[i] = anchor;
+          distances[i] = d;
+        }
+      });
+    }
+  }
+
+  const ref1 = best[0]?.ref;
+  const ref2 = best[1]?.ref;
+  const ref3 = best[2]?.ref;
+
+  return {
+    ...attach(dim, best[0]?.point ?? dim.p1, best[1]?.point ?? dim.p2, dim.p3 ? (best[2]?.point ?? dim.p3) : undefined),
+    assocRef1: ref1,
+    assocRef2: ref2,
+    ...(ref3 ? { assocRef3: ref3 } : {}),
+  };
+}
+
+/**
+ * Detect geometry topology / endpoint-order changes (e.g., FILLET Polyline, REVERSE on LINE/POLYLINE/SPLINE/ARC,
+ * PEDIT Reverse, or TRIM opening a closed polyline) and re-bind or drop affected dimension references so dimensions
+ * NEVER jump to stale vertices or swapped endpoints!
+ */
+export function repairDimensionVertexRefs(prevDoc: CadDocument, nextDoc: CadDocument): CadDocument {
+  const prevById = new Map(prevDoc.entities.map((e) => [e.id, e]));
+  const topoChanged = new Map<string, Point2D[]>();
+  const swappedLines = new Set<string>();
+  const swappedArcs = new Set<string>();
+
+  for (const nextEnt of nextDoc.entities) {
+    const prevEnt = prevById.get(nextEnt.id);
+    if (!prevEnt || prevEnt.type !== nextEnt.type) continue;
+
+    if (nextEnt.type === 'line' && prevEnt.type === 'line') {
+      if (
+        eqPt(prevEnt.p1, nextEnt.p2, 1e-3) &&
+        eqPt(prevEnt.p2, nextEnt.p1, 1e-3) &&
+        !eqPt(prevEnt.p1, prevEnt.p2, 1e-3)
+      ) {
+        swappedLines.add(nextEnt.id);
+      }
+      continue;
+    }
+
+    if (nextEnt.type === 'arc' && prevEnt.type === 'arc') {
+      const prevEnds = arcEndpoints(prevEnt);
+      const nextEnds = arcEndpoints(nextEnt);
+      if (
+        eqPt(prevEnds.start, nextEnds.end, 1e-3) &&
+        eqPt(prevEnds.end, nextEnds.start, 1e-3) &&
+        !eqPt(prevEnds.start, prevEnds.end, 1e-3)
+      ) {
+        swappedArcs.add(nextEnt.id);
+      }
+      continue;
+    }
+
+    if (nextEnt.type !== 'polyline' && nextEnt.type !== 'spline') continue;
+    const prevPts = prevEnt.type === 'polyline' ? prevEnt.vertices : (prevEnt as typeof nextEnt & { points: Point2D[] }).points;
+    const nextPts = nextEnt.type === 'polyline' ? nextEnt.vertices : nextEnt.points;
+    let changedTopology =
+      prevPts.length !== nextPts.length ||
+      (prevEnt.type === 'polyline' && nextEnt.type === 'polyline' && prevEnt.closed !== nextEnt.closed);
+    if (!changedTopology && prevPts.length >= 2) {
+      // Detect vertex reversal (REVERSE / PEDIT Reverse): every prev[i] matches next[n-1-i] while differing from next[i]
+      const reversed =
+        prevPts.every((p, i) => eqPt(p, nextPts[nextPts.length - 1 - i], 1e-3)) &&
+        prevPts.some((p, i) => !eqPt(p, nextPts[i], 1e-3));
+      if (reversed) changedTopology = true;
+    }
+    if (changedTopology) {
+      topoChanged.set(nextEnt.id, nextPts);
+    }
+  }
+
+  if (topoChanged.size === 0 && swappedLines.size === 0 && swappedArcs.size === 0) return nextDoc;
+
+  const repairScope = (scope: CadEntity[]): { entities: CadEntity[]; changed: boolean } => {
+    let anyUpdated = false;
+    const nextScope = scope.map((ent) => {
+      if (ent.type !== 'dimension') return ent;
+      const fixRef = (ref: Ref | undefined, currentPt: Point2D | undefined): Ref | undefined => {
+        if (!ref) return ref;
+        if (swappedLines.has(ref.entityId)) {
+          if (ref.pointRole === 'p1') {
+            anyUpdated = true;
+            return { ...ref, pointRole: 'p2' };
+          }
+          if (ref.pointRole === 'p2') {
+            anyUpdated = true;
+            return { ...ref, pointRole: 'p1' };
+          }
+        }
+        if (swappedArcs.has(ref.entityId)) {
+          if (ref.pointRole === 'start') {
+            anyUpdated = true;
+            return { ...ref, pointRole: 'end' };
+          }
+          if (ref.pointRole === 'end') {
+            anyUpdated = true;
+            return { ...ref, pointRole: 'start' };
+          }
+        }
+        if (ref.pointRole !== 'vertex' || !currentPt) return ref;
+        const pts = topoChanged.get(ref.entityId);
+        if (!pts) return ref;
+        // Re-bind to the vertex that still sits at the exact old anchor location; otherwise drop the stale index!
+        let bestIdx = -1;
+        let bestD = 1e-2;
+        for (let i = 0; i < pts.length; i++) {
+          const d = dist(currentPt, pts[i]);
+          if (d <= bestD) {
+            bestD = d;
+            bestIdx = i;
+          }
+        }
+        if (bestIdx >= 0) {
+          if (bestIdx === ref.vertexIndex) return ref;
+          anyUpdated = true;
+          return { ...ref, vertexIndex: bestIdx };
+        }
+        anyUpdated = true;
+        return undefined;
+      };
+
+      const r1 = fixRef(ent.assocRef1, ent.p1);
+      const r2 = fixRef(ent.assocRef2, ent.p2);
+      const r3 = fixRef(ent.assocRef3, ent.p3);
+      if (r1 !== ent.assocRef1 || r2 !== ent.assocRef2 || r3 !== ent.assocRef3) {
+        return { ...ent, assocRef1: r1, assocRef2: r2, assocRef3: r3 };
+      }
+      return ent;
+    });
+    return { entities: anyUpdated ? nextScope : scope, changed: anyUpdated };
+  };
+
+  const mainRes = repairScope(nextDoc.entities);
+  let layouts = nextDoc.layouts;
+  let layoutsChanged = false;
+  for (let i = 0; i < nextDoc.layouts.length; i++) {
+    const pe = nextDoc.layouts[i].paperEntities;
+    if (!pe || pe.length === 0) continue;
+    const pRes = repairScope(pe);
+    if (pRes.changed) {
+      if (!layoutsChanged) {
+        layouts = [...nextDoc.layouts];
+        layoutsChanged = true;
+      }
+      layouts[i] = { ...layouts[i], paperEntities: pRes.entities };
+    }
+  }
+
+  return mainRes.changed || layoutsChanged
+    ? { ...nextDoc, entities: mainRes.entities, layouts }
+    : nextDoc;
+}
+
+type Sources = (id: string) => CadEntity | undefined;
+function syncEntities(doc: CadDocument, update: (entity: CadEntity, source: Sources) => CadEntity): CadDocument {
+  const model = new Map(doc.entities.map(e => [e.id, e]));
+  function sync(scope: CadEntity[], source: Sources) {
+    const next = scope.map(e => update(e, source));
+    return next.some((e, i) => e !== scope[i]) ? next : scope;
+  }
+  const entities = sync(doc.entities, id => model.get(id));
+  let blocks = doc.blocks;
+  for (const [name, block] of Object.entries(doc.blocks)) {
+    const local = new Map(block.entities.map(e => [e.id, e]));
+    const members = sync(block.entities, id => local.get(id));
+    if (members !== block.entities) {
+      if (blocks === doc.blocks) blocks = { ...blocks };
+      blocks[name] = { ...block, entities: members };
+    }
+  }
+  let layouts = doc.layouts;
+  for (const [i, layout] of doc.layouts.entries()) {
+    if (!layout.paperEntities?.length) continue;
+    const local = new Map(layout.paperEntities.map(e => [e.id, e]));
+    const members = sync(layout.paperEntities, id => local.get(id) ?? model.get(id));
+    if (members !== layout.paperEntities) {
+      if (layouts === doc.layouts) layouts = [...layouts];
+      layouts[i] = { ...layout, paperEntities: members };
+    }
+  }
+  return entities === doc.entities && blocks === doc.blocks && layouts === doc.layouts ? doc : { ...doc, entities, blocks, layouts };
+}
+
+export function syncAssociativeDimensions(doc: CadDocument): CadDocument {
+  return syncEntities(doc, (entity, get) => {
+    if (entity.type !== 'dimension' || !(entity.assocRef1 || entity.assocRef2 || entity.assocRef3)) return entity;
+    const dim = entity;
+    function follow(ref?: Ref, fallbackPoint?: Point2D): Point2D | undefined {
+      const source = ref && get(ref.entityId);
+      if (!source || !ref) return;
+      if (ref.pointRole === 'rim' && (source.type === 'circle' || source.type === 'arc')) {
+        const ang = ref.angle ?? (fallbackPoint ? angleBetweenPoints(dim.p1, fallbackPoint) : 0);
+        return polarPoint(source.center, source.radius, ang);
+      }
+      for (const a of anchors(source)) {
+        if (a.ref.pointRole === ref.pointRole && a.ref.vertexIndex === ref.vertexIndex) return a.point;
+      }
+    }
+    const nextP1 = follow(entity.assocRef1, entity.p1) ?? entity.p1;
+    let nextP2 = follow(entity.assocRef2, entity.p2);
+    // Back-compat: if a radius/diameter/jogged dim only stored center ref1 without rim ref2, keep p2 locked on the circle rim!
+    if (
+      !nextP2 &&
+      (entity.dimType === 'radius' || entity.dimType === 'diameter' || entity.dimType === 'jogged') &&
+      entity.assocRef1?.pointRole === 'center'
+    ) {
+      const src = get(entity.assocRef1.entityId);
+      if (src && (src.type === 'circle' || src.type === 'arc')) {
+        const ang = angleBetweenPoints(entity.p1, entity.p2);
+        nextP2 = polarPoint(src.center, src.radius, ang);
+      }
+    }
+    const nextP3 = entity.p3 ? (follow(entity.assocRef3, entity.p3) ?? entity.p3) : undefined;
+    return attach(entity, nextP1, nextP2 ?? entity.p2, nextP3);
+  });
+}
+
+export function syncAssociativeHatches(doc: CadDocument): CadDocument {
+  return syncEntities(doc, (entity, get) => {
+    if (entity.type !== 'hatch' || !entity.associativeIds?.length) return entity;
+    // Keep islands and their exact loop index alignment; skip null/empty slots for unmatched loops.
+    const loops = entity.loops.slice();
+    let changed = false;
+    for (const [i, id] of entity.associativeIds.entries()) {
+      if (!id) continue;
+      const source = get(id);
+      const loop = source && extractClosedLoop(source);
+      if (!loop || i > loops.length) continue;
+      const previous = loops[i];
+      if (previous?.length === loop.length && previous.every((p, j) => eqPt(p, loop[j], 0))) continue;
+      loops[i] = loop;
+      changed = true;
+    }
+    return changed ? { ...entity, loops } : entity;
+  });
+}

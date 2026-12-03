@@ -1,0 +1,1057 @@
+/**
+ * Multi-instance / RDS-safe per-window autosave helpers.
+ *
+ * - Isolates every browser tab, opener-created window, duplicated tab, Edge `--app` window,
+ *   and Tauri WebView2 window with a verified unique `instanceId` (detecting cloned
+ *   `sessionStorage` from `window.open()` / Duplicate Tab via `window.name`, `window.opener`,
+ *   in-realm `WeakMap` ownership, Web Locks API, `BroadcastChannel`, and `localStorage` heartbeats).
+ * - Uses 3-minute heartbeat TTL (surviving Chromium's 60s hidden-tab timer throttling) combined
+ *   with Web Locks (`navigator.locks`) for instant crash detection on quick restarts.
+ * - Transactional quota reclamation: NEVER evicts active live siblings, and rolls back ALL
+ *   tentatively evicted inactive slots if an oversized drawing still exceeds browser quota.
+ * - Detaches any own-window crashed snapshot into an immutable recovery slot at boot so clean
+ *   reloads, new edits, or explicit saves never destroy an unrecovered drawing.
+ */
+
+export const LEGACY_AUTOSAVE_KEY = 'free2dcad_autosave_v2';
+export const INSTANCE_ID_SESSION_KEY = 'free2dcad_instance_id_v1';
+export const AUTOSAVE_INDEX_KEY = 'free2dcad_autosave_index_v3';
+export const LIVE_INSTANCES_KEY = 'free2dcad_autosave_live_v3';
+export const INSTANCE_AUTOSAVE_PREFIX = 'free2dcad_autosave_inst_';
+export const WEB_LOCK_PREFIX = 'free2dcad_live_';
+export const MAX_INACTIVE_AUTOSAVE_SLOTS = 8;
+/** 3 minutes — safely 3x longer than Chromium's 1-minute throttled background timer clamp. */
+export const LIVE_HEARTBEAT_TTL_MS = 180_000;
+
+export interface StorageLike {
+  getItem(key: string): string | null;
+  setItem(key: string, value: string): void;
+  removeItem(key: string): void;
+  readonly length?: number;
+  key?: (index: number) => string | null;
+}
+
+export interface AutosaveIndexEntry {
+  id: string;
+  name: string;
+  updatedAt: number;
+}
+
+export interface RecoverableAutosave {
+  id: string;
+  name: string;
+  raw: string;
+  updatedAt: number;
+  isLegacy?: boolean;
+  isIdb?: boolean;
+}
+
+export interface InstanceIdOptions {
+  localStore?: StorageLike | null;
+  hasOpener?: boolean;
+  windowName?: string;
+  setWindowName?: (name: string) => void;
+  nowMs?: number;
+}
+
+const WINDOW_NAME_PREFIX = 'free2dcad:';
+
+const realmStoreToId = new WeakMap<StorageLike, string>();
+const realmClaimedIds = new Set<string>();
+
+function safeLocalStorage(): StorageLike | null {
+  try {
+    return typeof window !== 'undefined' && window.localStorage ? window.localStorage : null;
+  } catch {
+    return null;
+  }
+}
+
+function safeSessionStorage(): StorageLike | null {
+  try {
+    return typeof window !== 'undefined' && window.sessionStorage ? window.sessionStorage : null;
+  } catch {
+    return null;
+  }
+}
+
+function generateFreshInstanceId(): string {
+  const randA = Math.random().toString(36).slice(2, 10);
+  const randB = Math.random().toString(36).slice(2, 6);
+  return `inst_${Date.now().toString(36)}_${randA}${randB}`;
+}
+
+export function instanceAutosaveKey(instanceId: string): string {
+  return `${INSTANCE_AUTOSAVE_PREFIX}${instanceId}`;
+}
+
+export function readLiveInstances(
+  localStore?: StorageLike | null,
+  nowMs = Date.now(),
+): Record<string, number> {
+  const store = localStore === undefined ? safeLocalStorage() : localStore;
+  if (!store) return {};
+  try {
+    const raw = store.getItem(LIVE_INSTANCES_KEY);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw);
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return {};
+    const active: Record<string, number> = {};
+    for (const [k, v] of Object.entries(parsed)) {
+      if (typeof v === 'number' && Number.isFinite(v) && nowMs - v < LIVE_HEARTBEAT_TTL_MS && v <= nowMs + 60_000) {
+        active[k] = v;
+      }
+    }
+    return active;
+  } catch {
+    return {};
+  }
+}
+
+export function heartbeatInstance(
+  instanceId: string,
+  localStore?: StorageLike | null,
+  nowMs = Date.now(),
+): void {
+  const store = localStore === undefined ? safeLocalStorage() : localStore;
+  if (!store) return;
+  try {
+    const active = readLiveInstances(store, nowMs);
+    active[instanceId] = nowMs;
+    store.setItem(LIVE_INSTANCES_KEY, JSON.stringify(active));
+  } catch {
+    // ignore storage errors on tiny heartbeat map
+  }
+}
+
+export function unmarkLiveInstance(
+  instanceId: string,
+  localStore?: StorageLike | null,
+  nowMs = Date.now(),
+): void {
+  const store = localStore === undefined ? safeLocalStorage() : localStore;
+  if (!store) return;
+  try {
+    const active = readLiveInstances(store, nowMs);
+    if (instanceId in active) {
+      delete active[instanceId];
+      store.setItem(LIVE_INSTANCES_KEY, JSON.stringify(active));
+    }
+  } catch {
+    // ignore
+  }
+}
+
+/**
+ * Acquire an exclusive Web Lock for this live window (automatically released by the browser
+ * the instant the process crashes or closes — never throttled when a tab is hidden/minimized!).
+ */
+export function acquireInstanceWebLock(instanceId: string): () => void {
+  let releaseLock: (() => void) | null = null;
+  let releasedEarly = false;
+  try {
+    const locks = typeof navigator !== 'undefined' ? (navigator as Navigator & { locks?: LockManager }).locks : undefined;
+    if (locks?.request) {
+      void locks
+        .request(`${WEB_LOCK_PREFIX}${instanceId}`, { mode: 'exclusive' }, () => {
+          if (releasedEarly) return Promise.resolve();
+          return new Promise<void>((resolve) => {
+            releaseLock = resolve;
+          });
+        })
+        .catch(() => undefined);
+    }
+  } catch {
+    // Web Locks unavailable in non-secure / Node environments
+  }
+  return () => {
+    releasedEarly = true;
+    if (releaseLock) {
+      releaseLock();
+      releaseLock = null;
+    }
+  };
+}
+
+/** Query currently held Free2dCad Web Lock instance IDs (returns null if Web Locks API is unavailable). */
+export async function queryWebLockLiveIds(): Promise<Set<string> | null> {
+  try {
+    const locks = typeof navigator !== 'undefined' ? (navigator as Navigator & { locks?: LockManager }).locks : undefined;
+    if (!locks?.query) return null;
+    const state = await locks.query();
+    const ids = new Set<string>();
+    for (const item of state.held ?? []) {
+      if (item.name && item.name.startsWith(WEB_LOCK_PREFIX)) {
+        ids.add(item.name.slice(WEB_LOCK_PREFIX.length));
+      }
+    }
+    return ids;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Reconcile the `localStorage` heartbeat map against ground-truth Web Locks so a hard-crashed
+ * window's slot becomes immediately recoverable without waiting for the 3-minute heartbeat TTL.
+ */
+export function reconcileLiveInstancesWithLocks(
+  heldLockIds: ReadonlySet<string>,
+  ownInstanceId: string,
+  localStore?: StorageLike | null,
+  nowMs = Date.now(),
+): void {
+  const store = localStore === undefined ? safeLocalStorage() : localStore;
+  if (!store) return;
+  try {
+    const active = readLiveInstances(store, nowMs);
+    let changed = false;
+    for (const [id, ts] of Object.entries(active)) {
+      if (id === ownInstanceId) continue;
+      // Give brand-new booting tabs a 2s grace period to acquire their Web Lock; after that, missing lock => crashed!
+      if (!heldLockIds.has(id) && nowMs - ts > 2000) {
+        delete active[id];
+        changed = true;
+      }
+    }
+    for (const id of heldLockIds) {
+      if (!(id in active)) {
+        active[id] = nowMs;
+        changed = true;
+      }
+    }
+    if (changed) {
+      store.setItem(LIVE_INSTANCES_KEY, JSON.stringify(active));
+    }
+  } catch {
+    // ignore
+  }
+}
+
+/**
+ * Obtain or allocate a globally unique `instanceId` for the current window.
+ * Detects and breaks `sessionStorage` cloning caused by `window.open()` or browser Duplicate Tab.
+ */
+export function getOrCreateInstanceId(
+  sessionStore?: StorageLike | null,
+  opts?: InstanceIdOptions,
+): string {
+  const sess = sessionStore === undefined ? safeSessionStorage() : sessionStore;
+  const local = opts?.localStore === undefined ? safeLocalStorage() : opts.localStore;
+  const nowMs = opts?.nowMs ?? Date.now();
+
+  if (sess) {
+    const realmOwned = realmStoreToId.get(sess);
+    if (realmOwned) {
+      heartbeatInstance(realmOwned, local, nowMs);
+      return realmOwned;
+    }
+  }
+
+  const isOwnBrowserWindow =
+    typeof window !== 'undefined' &&
+    (sessionStore === undefined || (safeSessionStorage() !== null && sess === safeSessionStorage()));
+  const hasOpener = opts?.hasOpener ?? (isOwnBrowserWindow ? Boolean(window.opener) : false);
+  const winName = opts?.windowName ?? (isOwnBrowserWindow ? window.name || '' : '');
+  const setWinName =
+    opts?.setWindowName ??
+    (isOwnBrowserWindow
+      ? (v: string) => {
+          try {
+            window.name = v;
+          } catch {
+            // ignore
+          }
+        }
+      : undefined);
+
+  let candidate: string | null = null;
+  if (sess) {
+    try {
+      const raw = sess.getItem(INSTANCE_ID_SESSION_KEY);
+      if (raw && /^[a-zA-Z0-9_-]{4,64}$/.test(raw)) {
+        candidate = raw;
+      }
+    } catch {
+      // ignore
+    }
+  }
+
+  const liveMap = readLiveInstances(local, nowMs);
+  let canReuse = Boolean(candidate);
+  if (candidate) {
+    const expectedWinName = `${WINDOW_NAME_PREFIX}${candidate}`;
+    const matchesWindowName = winName === expectedWinName;
+    if (realmClaimedIds.has(candidate)) canReuse = false;
+    if (hasOpener && !matchesWindowName) canReuse = false;
+    if (candidate in liveMap && !matchesWindowName) canReuse = false;
+    if (winName.startsWith(WINDOW_NAME_PREFIX) && !matchesWindowName) canReuse = false;
+  }
+
+  let finalId = canReuse && candidate ? candidate : generateFreshInstanceId();
+  while (realmClaimedIds.has(finalId) || (finalId in liveMap && finalId !== candidate)) {
+    finalId = generateFreshInstanceId();
+  }
+
+  if (sess) {
+    realmStoreToId.set(sess, finalId);
+    try {
+      sess.setItem(INSTANCE_ID_SESSION_KEY, finalId);
+    } catch {
+      // ignore
+    }
+  }
+  realmClaimedIds.add(finalId);
+  if (setWinName) {
+    setWinName(`${WINDOW_NAME_PREFIX}${finalId}`);
+  }
+  heartbeatInstance(finalId, local, nowMs);
+  return finalId;
+}
+
+/** Reassign this window to a brand-new `instanceId` (e.g. if BroadcastChannel detects a same-tick collision). */
+export function rotateInstanceId(
+  oldId: string,
+  sessionStore?: StorageLike | null,
+  localStore?: StorageLike | null,
+  nowMs = Date.now(),
+): string {
+  const sess = sessionStore === undefined ? safeSessionStorage() : sessionStore;
+  const local = localStore === undefined ? safeLocalStorage() : localStore;
+  const nextId = generateFreshInstanceId();
+  if (sess) {
+    realmStoreToId.set(sess, nextId);
+    try {
+      sess.setItem(INSTANCE_ID_SESSION_KEY, nextId);
+    } catch {
+      // ignore
+    }
+  }
+  realmClaimedIds.add(nextId);
+  if (typeof window !== 'undefined' && (sessionStore === undefined || sess === safeSessionStorage())) {
+    try {
+      window.name = `${WINDOW_NAME_PREFIX}${nextId}`;
+    } catch {
+      // ignore
+    }
+  }
+  void oldId;
+  heartbeatInstance(nextId, local, nowMs);
+  return nextId;
+}
+
+/**
+ * Detach any pre-existing autosave left under `instanceId` (e.g., from a dirty reload or crash of this
+ * same tab) into an independent non-live recovery slot `rec_...` at boot, so subsequent clean reloads,
+ * explicit saves, or new edits in this window NEVER delete or overwrite the unrecovered snapshot!
+ */
+export function detachOwnAutosaveForRecovery(
+  instanceId: string,
+  localStore?: StorageLike | null,
+  nowMs = Date.now(),
+): string | null {
+  const store = localStore === undefined ? safeLocalStorage() : localStore;
+  if (!store) return null;
+  const ownKey = instanceAutosaveKey(instanceId);
+  let ownRaw: string | null = null;
+  try {
+    ownRaw = store.getItem(ownKey);
+  } catch {
+    return null;
+  }
+  if (!ownRaw) return null;
+
+  const index = readAutosaveIndex(store);
+  const ownEntry = index.find((e) => e.id === instanceId);
+  const recId = `rec_${nowMs.toString(36)}_${Math.random().toString(36).slice(2, 8)}`;
+  const recKey = instanceAutosaveKey(recId);
+  try {
+    // Delete old key first if tight on quota, or write new key first when space allows:
+    let moved = false;
+    try {
+      store.setItem(recKey, ownRaw);
+      store.removeItem(ownKey);
+      moved = true;
+    } catch {
+      // Tight quota: remove ownKey, write recKey (restoring ownKey on failure)
+      store.removeItem(ownKey);
+      try {
+        store.setItem(recKey, ownRaw);
+        moved = true;
+      } catch {
+        try {
+          store.setItem(ownKey, ownRaw);
+        } catch {
+          // ignore
+        }
+      }
+    }
+    if (!moved) return null;
+    const nextIndex: AutosaveIndexEntry[] = [
+      { id: recId, name: ownEntry?.name ?? 'Autosave_Restored', updatedAt: ownEntry?.updatedAt ?? nowMs },
+      ...index.filter((e) => e.id !== instanceId),
+    ];
+    safeWriteIndex(store, nextIndex);
+    return recId;
+  } catch {
+    return null;
+  }
+}
+
+export function readAutosaveIndex(localStore?: StorageLike | null): AutosaveIndexEntry[] {
+  const store = localStore === undefined ? safeLocalStorage() : localStore;
+  if (!store) return [];
+  try {
+    const raw = store.getItem(AUTOSAVE_INDEX_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    return parsed
+      .filter(
+        (e): e is AutosaveIndexEntry =>
+          Boolean(e && typeof e.id === 'string' && typeof e.name === 'string' && typeof e.updatedAt === 'number'),
+      )
+      .sort((a, b) => b.updatedAt - a.updatedAt);
+  } catch {
+    return [];
+  }
+}
+
+function enumeratePrefixedKeys(store: StorageLike): string[] {
+  const out: string[] = [];
+  if (typeof store.length === 'number' && typeof store.key === 'function') {
+    for (let i = 0; i < store.length; i++) {
+      try {
+        const k = store.key(i);
+        if (k && k.startsWith(INSTANCE_AUTOSAVE_PREFIX)) out.push(k);
+      } catch {
+        // ignore
+      }
+    }
+  }
+  return out;
+}
+
+function safeWriteIndex(store: StorageLike, entries: AutosaveIndexEntry[]): boolean {
+  try {
+    store.setItem(AUTOSAVE_INDEX_KEY, JSON.stringify(entries));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Persist an autosave payload into this instance's isolated slot with TRANSACTIONAL quota protection:
+ * - NEVER evicts active live siblings.
+ * - Tracks EVERY eviction (including inactive-slot cap trimming and `replaceSlotId`) in rollback backups
+ *   BEFORE deleting anything, so if the write fails `QuotaExceededError`, ALL evicted slots & the
+ *   original index are restored byte-for-byte!
+ * - When `replaceSlotId` is provided (e.g. during Restore Autosave), evicts that source slot FIRST on
+ *   quota pressure so unrelated crash-recovery drawings are preserved.
+ * - After a successful write, restores any tentatively evicted non-replaced inactive slots that still fit!
+ */
+export function writeInstanceAutosave(
+  instanceId: string,
+  docName: string,
+  serialized: string,
+  localStore?: StorageLike | null,
+  nowMs = Date.now(),
+  replaceSlotId?: string | null,
+): boolean {
+  const store = localStore === undefined ? safeLocalStorage() : localStore;
+  if (!store) return false;
+
+  const liveMap = readLiveInstances(store, nowMs);
+  liveMap[instanceId] = nowMs;
+
+  const origIndexRaw = (() => {
+    try {
+      return store.getItem(AUTOSAVE_INDEX_KEY);
+    } catch {
+      return null;
+    }
+  })();
+  const key = instanceAutosaveKey(instanceId);
+  const origOwnRaw = (() => {
+    try {
+      return store.getItem(key);
+    } catch {
+      return null;
+    }
+  })();
+
+  let others = readAutosaveIndex(store).filter((e) => e.id !== instanceId);
+
+  // Track EVERY item evicted (including cap trims!) so rollback restores the store byte-for-byte on failure!
+  const evictedBackups: Array<{ key: string; value: string; entry?: AutosaveIndexEntry; capped?: boolean; replaced?: boolean }> = [];
+  const rollback = () => {
+    try {
+      if (origOwnRaw !== null) store.setItem(key, origOwnRaw);
+      else store.removeItem(key);
+    } catch {
+      try {
+        store.removeItem(key);
+      } catch {
+        // ignore
+      }
+    }
+    for (let i = evictedBackups.length - 1; i >= 0; i--) {
+      try {
+        store.setItem(evictedBackups[i].key, evictedBackups[i].value);
+      } catch {
+        // ignore
+      }
+    }
+    try {
+      if (origIndexRaw !== null) store.setItem(AUTOSAVE_INDEX_KEY, origIndexRaw);
+      else store.removeItem(AUTOSAVE_INDEX_KEY);
+    } catch {
+      // ignore
+    }
+  };
+
+  const evictKeyWithBackup = (k: string, entry?: AutosaveIndexEntry, capped = false, replaced = false): string | null => {
+    try {
+      const val = store.getItem(k);
+      if (val === null) return null;
+      evictedBackups.push({ key: k, value: val, entry, capped, replaced });
+      store.removeItem(k);
+      return val;
+    } catch {
+      return null;
+    }
+  };
+
+  // Never allow `replaceSlotId` to evict a live sibling (even if a stale recovery queue passed its ID)!
+  const safeReplaceId =
+    replaceSlotId && replaceSlotId !== instanceId && !(replaceSlotId in liveMap) ? replaceSlotId : null;
+
+  // Enforce cap strictly on INACTIVE slots (excluding `safeReplaceId` which Restore is replacing anyway)
+  // — THROUGH evictKeyWithBackup so a failed write rolls them back!
+  const activeOthers = others.filter((e) => e.id in liveMap);
+  const replacedOther = safeReplaceId ? others.filter((e) => !(e.id in liveMap) && e.id === safeReplaceId) : [];
+  const inactiveOthers = others.filter((e) => !(e.id in liveMap) && e.id !== safeReplaceId);
+  if (inactiveOthers.length > MAX_INACTIVE_AUTOSAVE_SLOTS) {
+    const toDrop = inactiveOthers.slice(MAX_INACTIVE_AUTOSAVE_SLOTS);
+    for (const old of toDrop) {
+      evictKeyWithBackup(instanceAutosaveKey(old.id), old, true);
+    }
+    others = [...activeOthers, ...replacedOther, ...inactiveOthers.slice(0, MAX_INACTIVE_AUTOSAVE_SLOTS)].sort(
+      (a, b) => b.updatedAt - a.updatedAt,
+    );
+  }
+
+  const pickOldestInactiveIndex = (list: AutosaveIndexEntry[]): number => {
+    for (let i = list.length - 1; i >= 0; i--) {
+      if (!(list[i].id in liveMap)) return i;
+    }
+    return -1; // NEVER evict active live siblings!
+  };
+
+  let evictedReplaceSlot = false;
+  const tryEvictReplaceSlot = (list: AutosaveIndexEntry[]): boolean => {
+    if (evictedReplaceSlot || !safeReplaceId) return false;
+    evictedReplaceSlot = true;
+    let freedReplace = false;
+    if (safeReplaceId === LEGACY_AUTOSAVE_KEY) {
+      if (evictKeyWithBackup(LEGACY_AUTOSAVE_KEY, undefined, false, true) !== null) freedReplace = true;
+    } else {
+      const rIdx = list.findIndex((e) => e.id === safeReplaceId);
+      const rEntry = rIdx >= 0 ? list.splice(rIdx, 1)[0] : undefined;
+      const evictedRaw = evictKeyWithBackup(instanceAutosaveKey(safeReplaceId), rEntry, false, true);
+      if (evictedRaw !== null) {
+        freedReplace = true;
+        try {
+          if (store.getItem(LEGACY_AUTOSAVE_KEY) === evictedRaw) {
+            evictKeyWithBackup(LEGACY_AUTOSAVE_KEY, undefined, false, true);
+          }
+        } catch {
+          // ignore
+        }
+      }
+    }
+    return freedReplace;
+  };
+
+  // Enumerate unindexed non-live orphan keys + legacy key once, then evict ONE AT A TIME on demand
+  // so small quota deficits don't wipe unrelated unindexed/legacy recovery copies!
+  let unindexedQueue: string[] | null = null;
+  const tryEvictNextOrphanOrLegacy = (list: AutosaveIndexEntry[]): boolean => {
+    if (unindexedQueue === null) {
+      const idxSet = new Set(list.map((e) => e.id));
+      unindexedQueue = [];
+      for (const k of enumeratePrefixedKeys(store)) {
+        const id = k.slice(INSTANCE_AUTOSAVE_PREFIX.length);
+        if (id !== instanceId && !idxSet.has(id) && !(id in liveMap)) {
+          unindexedQueue.push(k);
+        }
+      }
+      if (store.getItem(LEGACY_AUTOSAVE_KEY) !== null) {
+        unindexedQueue.push(LEGACY_AUTOSAVE_KEY);
+      }
+    }
+    while (unindexedQueue.length > 0) {
+      const nextKey = unindexedQueue.shift()!;
+      if (evictKeyWithBackup(nextKey) !== null) return true;
+    }
+    return false;
+  };
+
+  let wrotePayload = false;
+  while (!wrotePayload) {
+    try {
+      store.setItem(key, serialized);
+      wrotePayload = true;
+    } catch {
+      // 1. Prefer evicting the non-live source slot being replaced by Restore Autosave FIRST!
+      if (tryEvictReplaceSlot(others)) continue;
+      // 2. Evict unindexed non-live orphan keys / legacy mirror one at a time
+      if (tryEvictNextOrphanOrLegacy(others)) continue;
+      // 3. Evict oldest inactive slot (never active live siblings)
+      const victimIdx = pickOldestInactiveIndex(others);
+      if (victimIdx < 0) {
+        // Cannot fit without destroying live siblings (or drawing itself exceeds entire quota) -> ROLL BACK cleanly!
+        rollback();
+        return false;
+      }
+      const [victim] = others.splice(victimIdx, 1);
+      evictKeyWithBackup(instanceAutosaveKey(victim.id), victim);
+    }
+  }
+
+  let nextIndex: AutosaveIndexEntry[] = [{ id: instanceId, name: docName, updatedAt: nowMs }, ...others];
+  while (!safeWriteIndex(store, nextIndex)) {
+    const tailOthers = nextIndex.slice(1);
+    // Also prefer evicting `safeReplaceId` FIRST when only the index write exceeds quota!
+    if (tryEvictReplaceSlot(tailOthers)) {
+      nextIndex = [nextIndex[0], ...tailOthers];
+      continue;
+    }
+    if (tryEvictNextOrphanOrLegacy(tailOthers)) {
+      continue;
+    }
+    const victimIdx = pickOldestInactiveIndex(tailOthers);
+    if (victimIdx < 0) {
+      rollback();
+      return false;
+    }
+    const [victim] = tailOthers.splice(victimIdx, 1);
+    evictKeyWithBackup(instanceAutosaveKey(victim.id), victim);
+    nextIndex = [nextIndex[0], ...tailOthers];
+  }
+
+  // Post-write best-effort restore: put back any non-replaced, non-capped evicted slots (indexed, orphan, or legacy) that STILL fit!
+  const replacedKey = safeReplaceId
+    ? safeReplaceId === LEGACY_AUTOSAVE_KEY
+      ? LEGACY_AUTOSAVE_KEY
+      : instanceAutosaveKey(safeReplaceId)
+    : null;
+  const restorableIndexed = evictedBackups
+    .filter((b) => b.entry && !b.capped && b.entry.id !== safeReplaceId && b.entry.id !== instanceId)
+    .sort((a, b) => (b.entry?.updatedAt ?? 0) - (a.entry?.updatedAt ?? 0));
+  for (const b of restorableIndexed) {
+    const inactiveCount = nextIndex.slice(1).filter((e) => !(e.id in liveMap)).length;
+    if (inactiveCount >= MAX_INACTIVE_AUTOSAVE_SLOTS) break;
+    try {
+      store.setItem(b.key, b.value);
+      const candidateIndex = [nextIndex[0], ...[...nextIndex.slice(1), b.entry!].sort((x, y) => y.updatedAt - x.updatedAt)];
+      if (safeWriteIndex(store, candidateIndex)) {
+        nextIndex = candidateIndex;
+      } else {
+        store.removeItem(b.key);
+      }
+    } catch {
+      try {
+        store.removeItem(b.key);
+      } catch {
+        // ignore
+      }
+    }
+  }
+  // Also restore any evicted non-replaced unindexed orphan or legacy keys that still fit!
+  const restorableUnindexed = evictedBackups.filter(
+    (b) => !b.entry && !b.capped && !b.replaced && b.key !== replacedKey && b.key !== key,
+  );
+  for (const b of restorableUnindexed) {
+    try {
+      store.setItem(b.key, b.value);
+    } catch {
+      // doesn't fit — leave evicted
+    }
+  }
+
+  heartbeatInstance(instanceId, store, nowMs);
+  return true;
+}
+
+/** Release this instance's autosave slot (e.g., on explicit Save or clean window close). */
+export function releaseInstanceAutosave(
+  instanceId: string,
+  localStore?: StorageLike | null,
+  alsoUnmarkLive = false,
+  nowMs = Date.now(),
+): void {
+  const store = localStore === undefined ? safeLocalStorage() : localStore;
+  if (!store) return;
+  try {
+    store.removeItem(instanceAutosaveKey(instanceId));
+  } catch {
+    // ignore
+  }
+  const remaining = readAutosaveIndex(store).filter((e) => e.id !== instanceId);
+  safeWriteIndex(store, remaining);
+  if (alsoUnmarkLive) {
+    unmarkLiveInstance(instanceId, store, nowMs);
+  }
+}
+
+/** Remove a consumed recovery slot (either an instance slot or the legacy single-key slot). */
+export function deleteAutosaveSlot(
+  slotId: string,
+  localStore?: StorageLike | null,
+  alsoClearMatchingLegacyRaw?: string,
+): void {
+  const store = localStore === undefined ? safeLocalStorage() : localStore;
+  if (!store) return;
+  if (slotId === LEGACY_AUTOSAVE_KEY) {
+    try {
+      store.removeItem(LEGACY_AUTOSAVE_KEY);
+    } catch {
+      // ignore
+    }
+    return;
+  }
+  releaseInstanceAutosave(slotId, store, false);
+  if (alsoClearMatchingLegacyRaw !== undefined) {
+    try {
+      if (store.getItem(LEGACY_AUTOSAVE_KEY) === alsoClearMatchingLegacyRaw) {
+        store.removeItem(LEGACY_AUTOSAVE_KEY);
+      }
+    } catch {
+      // ignore
+    }
+  }
+}
+
+/**
+ * List all crash-recovery snapshots available (newest first):
+ * - Includes detached/non-live crashed/abandoned sibling slots, PLUS legacy `free2dcad_autosave_v2` if present.
+ * - Strictly excludes `currentInstanceId` (active working slot) AND active live sibling windows!
+ */
+export function listRecoverableAutosaves(
+  currentInstanceId: string,
+  localStore?: StorageLike | null,
+  nowMs = Date.now(),
+): RecoverableAutosave[] {
+  const store = localStore === undefined ? safeLocalStorage() : localStore;
+  if (!store) return [];
+
+  const liveMap = readLiveInstances(store, nowMs);
+  const index = readAutosaveIndex(store);
+  const seen = new Set<string>([currentInstanceId]);
+  const out: RecoverableAutosave[] = [];
+
+  // 1. Non-live crashed/abandoned slots from index (newest first)
+  for (const entry of index) {
+    if (seen.has(entry.id)) continue;
+    if (entry.id in liveMap) continue;
+    try {
+      const raw = store.getItem(instanceAutosaveKey(entry.id));
+      if (raw) {
+        out.push({ id: entry.id, name: entry.name, raw, updatedAt: entry.updatedAt });
+        seen.add(entry.id);
+      }
+    } catch {
+      // ignore
+    }
+  }
+
+  // 2. Any unindexed orphaned non-live slots still in localStorage
+  for (const k of enumeratePrefixedKeys(store)) {
+    const id = k.slice(INSTANCE_AUTOSAVE_PREFIX.length);
+    if (seen.has(id) || id in liveMap) continue;
+    try {
+      const raw = store.getItem(k);
+      if (raw) {
+        out.push({ id, name: 'Autosave_Restored', raw, updatedAt: 0 });
+        seen.add(id);
+      }
+    } catch {
+      // ignore
+    }
+  }
+
+  // 3. Legacy single-key fallback (`free2dcad_autosave_v2`) if no slot already matched its exact payload
+  try {
+    const legacyRaw = store.getItem(LEGACY_AUTOSAVE_KEY);
+    if (legacyRaw && !out.some((item) => item.raw === legacyRaw)) {
+      out.push({
+        id: LEGACY_AUTOSAVE_KEY,
+        name: 'Legacy_Autosave',
+        raw: legacyRaw,
+        updatedAt: 0,
+        isLegacy: true,
+      });
+    }
+  } catch {
+    // ignore
+  }
+
+  return out;
+}
+
+/**
+ * Read the best autosave for `instanceId`:
+ * - Prefers `instanceId`'s own isolated slot first, then newest non-live crashed slot, then legacy key.
+ * - NEVER returns another active live window's working draft!
+ */
+export function readBestAutosave(
+  instanceId: string,
+  localStore?: StorageLike | null,
+  nowMs = Date.now(),
+): { raw: string; sourceInstanceId: string | null } | null {
+  const store = localStore === undefined ? safeLocalStorage() : localStore;
+  if (!store) return null;
+  try {
+    const own = store.getItem(instanceAutosaveKey(instanceId));
+    if (own) return { raw: own, sourceInstanceId: instanceId };
+
+    const recoverable = listRecoverableAutosaves(instanceId, store, nowMs);
+    if (recoverable.length > 0) {
+      return {
+        raw: recoverable[0].raw,
+        sourceInstanceId: recoverable[0].isLegacy ? null : recoverable[0].id,
+      };
+    }
+  } catch {
+    // ignore
+  }
+  return null;
+}
+
+/* ============================================================================
+ * Async IndexedDB Autosave Store for Heavy Drawings (eliminates 80 MB+
+ * synchronous localStorage JSON.stringify stalls and 5 MB quota failures!)
+ * ============================================================================ */
+
+const IDB_NAME = 'free2dcad_autosave_idb_v1';
+const IDB_STORE = 'slots';
+const IDB_VERSION = 1;
+
+interface IdBAutosaveRecord {
+  id: string;
+  name: string;
+  raw: string;
+  updatedAt: number;
+}
+
+/**
+ * Fast O(blocks) check to decide whether a document (or list of dirty documents) is too large
+ * for synchronous 5 MB `localStorage` autosave and should be persisted asynchronously to IndexedDB.
+ */
+export function isHeavyAutosaveDoc(doc: {
+  entities: readonly unknown[];
+  blocks: Record<string, { entities: readonly unknown[] }>;
+}): boolean {
+  if (doc.entities.length > 4000) return true;
+  let blockEnts = 0;
+  for (const blk of Object.values(doc.blocks)) {
+    blockEnts += blk.entities.length;
+    if (blockEnts > 12000) return true;
+  }
+  return false;
+}
+
+function openAutosaveIdb(): Promise<IDBDatabase | null> {
+  if (typeof indexedDB === 'undefined') return Promise.resolve(null);
+  return new Promise((resolve) => {
+    try {
+      const req = indexedDB.open(IDB_NAME, IDB_VERSION);
+      req.onupgradeneeded = () => {
+        const db = req.result;
+        if (!db.objectStoreNames.contains(IDB_STORE)) {
+          db.createObjectStore(IDB_STORE, { keyPath: 'id' });
+        }
+      };
+      req.onsuccess = () => resolve(req.result);
+      req.onerror = () => resolve(null);
+    } catch {
+      resolve(null);
+    }
+  });
+}
+
+export async function writeLargeAutosaveIdb(
+  instanceId: string,
+  docName: string,
+  raw: string,
+  nowMs = Date.now(),
+): Promise<boolean> {
+  const db = await openAutosaveIdb();
+  if (!db) return false;
+  try {
+    const liveMap = readLiveInstances(undefined, nowMs);
+    return await new Promise<boolean>((resolve) => {
+      const tx = db.transaction(IDB_STORE, 'readwrite');
+      const store = tx.objectStore(IDB_STORE);
+      store.put({ id: instanceId, name: docName, raw, updatedAt: nowMs } satisfies IdBAutosaveRecord);
+
+      // Prune oldest inactive IDB recovery slots beyond MAX_INACTIVE_AUTOSAVE_SLOTS
+      const getAllReq = store.getAll();
+      getAllReq.onsuccess = () => {
+        const all = (getAllReq.result as IdBAutosaveRecord[] | undefined) ?? [];
+        const inactive = all
+          .filter((r) => r.id !== instanceId && !(r.id in liveMap))
+          .sort((a, b) => b.updatedAt - a.updatedAt);
+        for (let i = MAX_INACTIVE_AUTOSAVE_SLOTS; i < inactive.length; i++) {
+          store.delete(inactive[i].id);
+        }
+      };
+
+      tx.oncomplete = () => {
+        db.close();
+        resolve(true);
+      };
+      tx.onerror = () => {
+        db.close();
+        resolve(false);
+      };
+      tx.onabort = () => {
+        db.close();
+        resolve(false);
+      };
+    });
+  } catch {
+    try {
+      db.close();
+    } catch {
+      // ignore
+    }
+    return false;
+  }
+}
+
+export async function deleteLargeAutosaveIdb(instanceId: string): Promise<void> {
+  const db = await openAutosaveIdb();
+  if (!db) return;
+  try {
+    await new Promise<void>((resolve) => {
+      const tx = db.transaction(IDB_STORE, 'readwrite');
+      tx.objectStore(IDB_STORE).delete(instanceId);
+      tx.oncomplete = () => {
+        db.close();
+        resolve();
+      };
+      tx.onerror = () => {
+        db.close();
+        resolve();
+      };
+      tx.onabort = () => {
+        db.close();
+        resolve();
+      };
+    });
+  } catch {
+    try {
+      db.close();
+    } catch {
+      // ignore
+    }
+  }
+}
+
+/**
+ * Detach an existing own-window IndexedDB autosave slot on boot into an immutable `rec_idb_*` slot
+ * so a fresh reload or new edit never destroys an unrecovered heavy drawing!
+ */
+export async function detachOwnLargeAutosaveIdb(instanceId: string, nowMs = Date.now()): Promise<boolean> {
+  const db = await openAutosaveIdb();
+  if (!db) return false;
+  try {
+    return await new Promise<boolean>((resolve) => {
+      const tx = db.transaction(IDB_STORE, 'readwrite');
+      const store = tx.objectStore(IDB_STORE);
+      const getReq = store.get(instanceId);
+      let detached = false;
+      getReq.onsuccess = () => {
+        const rec = getReq.result as IdBAutosaveRecord | undefined;
+        if (rec && rec.raw) {
+          const recId = `rec_idb_${nowMs.toString(36)}_${Math.random().toString(36).slice(2, 8)}`;
+          store.put({
+            id: recId,
+            name: rec.name,
+            raw: rec.raw,
+            updatedAt: rec.updatedAt || nowMs,
+          } satisfies IdBAutosaveRecord);
+          store.delete(instanceId);
+          detached = true;
+        }
+      };
+      tx.oncomplete = () => {
+        db.close();
+        resolve(detached);
+      };
+      tx.onerror = () => {
+        db.close();
+        resolve(false);
+      };
+      tx.onabort = () => {
+        db.close();
+        resolve(false);
+      };
+    });
+  } catch {
+    try {
+      db.close();
+    } catch {
+      // ignore
+    }
+    return false;
+  }
+}
+
+/** List recoverable non-live IndexedDB autosaves, newest first. */
+export async function listLargeAutosavesIdb(
+  excludeInstanceId?: string,
+  nowMs = Date.now(),
+): Promise<RecoverableAutosave[]> {
+  const db = await openAutosaveIdb();
+  if (!db) return [];
+  try {
+    const liveMap = readLiveInstances(undefined, nowMs);
+    return await new Promise<RecoverableAutosave[]>((resolve) => {
+      const tx = db.transaction(IDB_STORE, 'readonly');
+      const req = tx.objectStore(IDB_STORE).getAll();
+      req.onsuccess = () => {
+        const rows = (req.result as IdBAutosaveRecord[] | undefined) ?? [];
+        const out: RecoverableAutosave[] = [];
+        for (const r of rows) {
+          if (!r || !r.id || !r.raw) continue;
+          if (r.id === excludeInstanceId || r.id in liveMap) continue;
+          out.push({
+            id: r.id,
+            name: r.name || 'Autosave_Restored',
+            raw: r.raw,
+            updatedAt: r.updatedAt || 0,
+            isIdb: true,
+          });
+        }
+        out.sort((a, b) => b.updatedAt - a.updatedAt);
+        db.close();
+        resolve(out);
+      };
+      req.onerror = () => {
+        db.close();
+        resolve([]);
+      };
+    });
+  } catch {
+    try {
+      db.close();
+    } catch {
+      // ignore
+    }
+    return [];
+  }
+}

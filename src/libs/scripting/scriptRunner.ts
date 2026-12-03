@@ -1,0 +1,1010 @@
+import {
+  CadDocument,
+  layersStructurallyEqual,
+  preserveViewLayerFlags,
+  resolveCommandName,
+  routeAndProtectActiveTrace,
+} from '@core/index';
+import {
+  ActiveCommandState,
+  applyDraftingToggle,
+  CommandActionResult,
+  DRAFTING_TOGGLE_COMMANDS,
+  handleCommandInput,
+  startCommand,
+} from '../../engine/commandRunner';
+import {
+  finalizeScriptDocMutation,
+  HostActionSnapshot,
+  HostHistoryState,
+  LispEnv,
+  runAutoLisp,
+  UndoControlMode,
+} from './lisp';
+
+export interface CadScriptResult {
+  doc: CadDocument;
+  logs: string[];
+  commandsExecuted: number;
+  /** Host-level action names requested by the script (e.g. 'save', 'dxf', 'dwg', 'svg', 'undo', 'redo') */
+  requestedActions?: string[];
+  /** Exact document snapshots captured at the moment each host action executed */
+  requestedHostActions?: HostActionSnapshot[];
+  /** Updated host undo/redo stacks when the script popped entries from hostHistory */
+  hostHistoryMutated?: boolean;
+  undoStack?: CadDocument[];
+  redoStack?: CadDocument[];
+  /** Updated persistent UNDO group/mark/control metadata for the host tab */
+  undoMetaMutated?: boolean;
+  undoGroupStarts?: number[];
+  undoMarks?: number[];
+  undoControl?: UndoControlMode;
+  undoAuto?: boolean;
+  /** User-defined AutoLISP c:* commands registered by inline LISP expressions in this script */
+  registeredCommands?: string[];
+  /** Updated AutoLISP environment after inline LISP expressions */
+  lispEnv?: Map<string, unknown>;
+  error?: string;
+}
+
+const MAX_SCRIPT_STEPS = 250000;
+
+interface ScriptToken {
+  value: string;
+  quoted: boolean;
+  isLisp?: boolean;
+  lineIdx: number;
+  startCol: number;
+}
+
+/**
+ * Tokenize an AutoCAD `.scr` script into ordered command/input tokens.
+ * - Lines whose first non-whitespace character is `;` are comments (skipped, no Enter emitted).
+ * - Whitespace-only lines emit an empty string `""` (Enter / finish command).
+ * - Unquoted `;` outside strings/LISP starts an inline comment to end of line.
+ * - Quoted `"..."` strings preserve spaces and internal escaped quotes (`\"`).
+ * - Balanced top-level `(...)` S-expressions are captured as inline AutoLISP tokens.
+ * - Empty quotes `""` emit an empty string `""` (Enter).
+ */
+function tokenizeScript(scriptText: string): { tokens: ScriptToken[]; lines: string[]; error?: string } {
+  const lines = scriptText.split(/\r?\n/);
+  const tokens: ScriptToken[] = [];
+
+  for (let lineIdx = 0; lineIdx < lines.length; lineIdx++) {
+    let rawLine = lines[lineIdx];
+    const trimmed = rawLine.trim();
+
+    if (trimmed.length === 0) {
+      tokens.push({ value: '', quoted: false, lineIdx, startCol: 0 });
+      continue;
+    }
+
+    if (trimmed.startsWith(';')) {
+      continue;
+    }
+
+    let i = 0;
+    let len = rawLine.length;
+    let lineHadToken = false;
+    while (i < len) {
+      let wsCount = 0;
+      while (i < len && (rawLine[i] === ' ' || rawLine[i] === '\t')) {
+        wsCount++;
+        i++;
+      }
+      if (i >= len) {
+        // AutoCAD .scr convention: a trailing space at end-of-line acts as Enter!
+        if (lineHadToken && wsCount > 0) {
+          tokens.push({ value: '', quoted: false, lineIdx, startCol: i });
+        }
+        break;
+      }
+
+      if (rawLine[i] === ';') {
+        break;
+      }
+
+      // AutoCAD .scr convention: two spaces between tokens (`MOVE L  0,0 10,10`) acts as Enter!
+      if (lineHadToken && wsCount >= 2) {
+        tokens.push({ value: '', quoted: false, lineIdx, startCol: i });
+      }
+
+      // Inline AutoLISP S-expression `(...)`:
+      // - When `(` is the FIRST token on its line (`!lineHadToken`), allow multi-line `(defun ...)` expressions
+      //   (including `;| ... |;` block comments and `;` inline comments).
+      // - When `(` appears MID-LINE (`lineHadToken`, e.g. `TEXT 0,0 5 0 SEE NOTE (REF`), ONLY scan the current line
+      //   so an unclosed parenthesis inside a text note NEVER swallows subsequent script commands!
+      if (rawLine[i] === '(') {
+        const startLineIdx = lineIdx;
+        const startCol = i;
+        const maxScanLine = lineHadToken ? lineIdx : lines.length - 1;
+        let scanLineIdx = lineIdx;
+        let scanPos = i;
+        let depth = 0;
+        let blockCommentDepth = 0;
+        let inStr = false;
+        let buf = '';
+        outer: while (scanLineIdx <= maxScanLine) {
+          const scanLine = lines[scanLineIdx];
+          while (scanPos < scanLine.length) {
+            const ch = scanLine[scanPos];
+            if (blockCommentDepth > 0) {
+              if (ch === ';' && scanPos + 1 < scanLine.length && scanLine[scanPos + 1] === '|') {
+                blockCommentDepth++;
+                buf += ';|';
+                scanPos += 2;
+              } else if (ch === '|' && scanPos + 1 < scanLine.length && scanLine[scanPos + 1] === ';') {
+                blockCommentDepth--;
+                buf += '|;';
+                scanPos += 2;
+              } else {
+                buf += ch;
+                scanPos++;
+              }
+              continue;
+            }
+            if (inStr) {
+              buf += ch;
+              scanPos++;
+              if (ch === '\\' && scanPos < scanLine.length) {
+                buf += scanLine[scanPos++];
+              } else if (ch === '"') {
+                inStr = false;
+              }
+            } else {
+              if (ch === ';' && scanPos + 1 < scanLine.length && scanLine[scanPos + 1] === '|') {
+                blockCommentDepth++;
+                buf += ';|';
+                scanPos += 2;
+                continue;
+              }
+              if (ch === ';') {
+                // AutoLISP inline comment runs to end of line
+                break;
+              }
+              buf += ch;
+              scanPos++;
+              if (ch === '"') inStr = true;
+              else if (ch === '(') depth++;
+              else if (ch === ')') {
+                depth--;
+                if (depth === 0) break outer;
+              }
+            }
+          }
+          if (depth === 0 && blockCommentDepth === 0) break;
+          scanLineIdx++;
+          scanPos = 0;
+          if (scanLineIdx <= maxScanLine) buf += '\n';
+        }
+        if (depth === 0 && blockCommentDepth === 0) {
+          tokens.push({ value: buf, quoted: false, isLisp: true, lineIdx: startLineIdx, startCol });
+          lineHadToken = true;
+          if (scanLineIdx !== lineIdx) {
+            lineIdx = scanLineIdx;
+            rawLine = lines[lineIdx];
+            len = rawLine.length;
+          }
+          i = scanPos;
+          continue;
+        }
+        // Only reject an unclosed `(` as a LISP error when it begins the line!
+        if (!lineHadToken) {
+          return {
+            tokens,
+            lines,
+            error: `Unterminated inline CAD LISP expression starting on script line ${startLineIdx + 1}.`,
+          };
+        }
+      }
+
+      if (rawLine[i] === '"') {
+        const startCol = i;
+        // A standalone `"` followed by whitespace or end-of-line inside an existing command line (e.g. `TEXT 0,0 5 0 PIPE " DIA`)
+        // is a literal inch/ditto mark rather than a quoted-string delimiter!
+        if (lineHadToken && (i + 1 >= len || rawLine[i + 1] === ' ' || rawLine[i + 1] === '\t')) {
+          tokens.push({ value: '"', quoted: false, lineIdx, startCol });
+          i++;
+          continue;
+        }
+        const savedI = i;
+        i++;
+        let buf = '';
+        let closed = false;
+        while (i < len) {
+          const ch = rawLine[i];
+          if (ch === '\\' && i + 1 < len && (rawLine[i + 1] === '"' || rawLine[i + 1] === '\\')) {
+            buf += rawLine[i + 1];
+            i += 2;
+            continue;
+          }
+          if (ch === '"') {
+            closed = true;
+            i++;
+            break;
+          }
+          buf += ch;
+          i++;
+        }
+        if (!closed) {
+          if (lineHadToken) {
+            // Unpaired literal `"` mid-line: preserve as plain unquoted token instead of aborting the script!
+            i = savedI + 1;
+            let plain = '"';
+            while (i < len && rawLine[i] !== ' ' && rawLine[i] !== '\t' && rawLine[i] !== ';') {
+              plain += rawLine[i++];
+            }
+            tokens.push({ value: plain, quoted: false, lineIdx, startCol });
+            continue;
+          }
+          return {
+            tokens,
+            lines,
+            error: `Unterminated quoted string on script line ${lineIdx + 1}.`,
+          };
+        }
+        tokens.push({ value: buf, quoted: true, lineIdx, startCol });
+        lineHadToken = true;
+        continue;
+      }
+
+      const startCol = i;
+      let buf = '';
+      while (
+        i < len &&
+        rawLine[i] !== ' ' &&
+        rawLine[i] !== '\t' &&
+        rawLine[i] !== ';'
+      ) {
+        buf += rawLine[i];
+        i++;
+      }
+      if (buf.length > 0) {
+        tokens.push({ value: buf, quoted: false, lineIdx, startCol });
+        lineHadToken = true;
+      }
+    }
+  }
+
+  return { tokens, lines };
+}
+
+const PAPER_SPACE_SAFE_SCRIPT_COMMANDS = new Set([
+  'PLOT', 'PUBLISH', 'LAYOUT', 'MVIEW', 'PSPACE', 'MSPACE', 'PAGESETUP',
+  'DWGOUT', 'DXFOUT', 'SVGOUT', 'SAVE', 'HELP', 'UNITS', 'LAYER', '-LAYER', 'PROPERTIES', 'CAL',
+  'UNDO', 'REDO', 'ZE', 'ZA', 'ZW', 'ZOOM', 'PAN', 'ISOPLANE',
+  'ORTHO', 'GRID', 'POLAR', 'OSNAP', 'OTRACK', 'DYNMODE', 'LWT',
+  'LIST', 'COUNT', 'DIST', 'ID', 'AREA', 'VIEW', 'REGEN', 'REDRAW',
+  'DIMSTYLE', 'STYLE', 'LAYERSTATE', 'PLOTSTYLE', 'CTB', 'ALIASEDIT', 'CUI',
+  'COMPARE', 'DWGCOMPARE', 'DATAEXTRACTION', 'DX',
+]);
+
+const TRANSPARENT_SCRIPT_COMMANDS = new Set([
+  'ORTHO', 'GRID', 'POLAR', 'OSNAP', 'OTRACK', 'DYNMODE', 'LWT',
+  'ZE', 'ZA', 'ZW', 'ZOOM', 'PAN', 'LAYER', '-LAYER', 'CAL',
+]);
+
+const TOGGLE_ARG_RE = /^(ON|OFF|1|0|T|F|TOGGLE)$/i;
+
+function isPlainNumberToken(tok: ScriptToken | undefined): boolean {
+  if (!tok || tok.quoted || tok.isLisp) return false;
+  return /^[+-]?(\d+\.?\d*|\.\d+)$/.test(tok.value.trim());
+}
+
+function unwrapScriptLispValue(v: unknown): unknown {
+  if (v && typeof v === 'object' && '__real' in v && typeof (v as unknown as { value?: unknown }).value === 'number') {
+    return (v as unknown as { value: number }).value;
+  }
+  if (Array.isArray(v)) return v.map(unwrapScriptLispValue);
+  return v;
+}
+
+function formatScriptLispFeed(raw: unknown): string | null {
+  const val = unwrapScriptLispValue(raw);
+  if (typeof val === 'number' && Number.isFinite(val)) return String(val);
+  if (typeof val === 'string') return val;
+  if (
+    Array.isArray(val) &&
+    val.length >= 2 &&
+    typeof val[0] === 'number' &&
+    Number.isFinite(val[0]) &&
+    typeof val[1] === 'number' &&
+    Number.isFinite(val[1])
+  ) {
+    return `${val[0]},${val[1]}`;
+  }
+  return null;
+}
+
+/**
+ * Execute an AutoCAD `.scr` batch script against Free2dCad's command engine.
+ */
+export function runCadScript(
+  scriptText: string,
+  doc: CadDocument,
+  hostHistory?: HostHistoryState,
+  initialLispEnv?: LispEnv,
+): CadScriptResult {
+  const { tokens, lines, error: lexError } = tokenizeScript(scriptText);
+  if (lexError) {
+    return { doc, logs: [], commandsExecuted: 0, error: lexError };
+  }
+
+  let currentDoc = doc;
+  const undoStack: CadDocument[] = hostHistory ? [...hostHistory.undoStack] : [];
+  const redoStack: CadDocument[] = hostHistory ? [...hostHistory.redoStack] : [];
+  const initialHostUndoLen = undoStack.length;
+  const hostHistoryProvided = Boolean(hostHistory);
+  let hostHistoryMutated = false;
+  let didPushHistory = false;
+  let undoMetaMutated = false;
+  const undoGroupStarts: number[] = hostHistory?.undoGroupStarts ? [...hostHistory.undoGroupStarts] : [];
+  const undoMarks: number[] = hostHistory?.undoMarks ? [...hostHistory.undoMarks] : [];
+  let undoControl: UndoControlMode = hostHistory?.undoControl ?? 'ALL';
+  let undoAuto: boolean = hostHistory?.undoAuto ?? true;
+  const registeredCommands = new Set<string>();
+  let lispEnv: Map<string, unknown> =
+    initialLispEnv instanceof Map
+      ? new Map(initialLispEnv)
+      : initialLispEnv
+        ? new Map(Object.entries(initialLispEnv))
+        : new Map<string, unknown>();
+  const initTblCursors = (initialLispEnv as (LispEnv & { __tblnextCursors?: Map<string, number> }) | undefined)?.__tblnextCursors;
+  if (initTblCursors) {
+    Object.defineProperty(lispEnv, '__tblnextCursors', {
+      value: new Map(initTblCursors),
+      enumerable: false,
+      configurable: true,
+    });
+  }
+  let mutationSeq = 0;
+  const requestedActions: string[] = [];
+  const requestedHostActionsRaw: Array<{ action: string; doc: CadDocument; seq: number }> = [];
+  let activeState: ActiveCommandState | null = null;
+  const suspendedStack: ActiveCommandState[] = [];
+  let selection = new Set<string>();
+  let prevSelection = new Set<string>();
+  const logs: string[] = [];
+  let commandsExecuted = 0;
+  let error: string | undefined;
+
+  const isSameDocAsInitial = (cand: CadDocument): boolean =>
+    cand === doc ||
+    (cand.entities === doc.entities &&
+      cand.layers === doc.layers &&
+      cand.blocks === doc.blocks &&
+      cand.traces === doc.traces &&
+      cand.layouts === doc.layouts &&
+      cand.constraints === doc.constraints &&
+      cand.settings === doc.settings &&
+      cand.dimStyle === doc.dimStyle &&
+      cand.currentLayer === doc.currentLayer);
+
+  const SCRIPT_MAX_UNDO_HISTORY = 80;
+  const SCRIPT_MAX_OPEN_GROUP_HISTORY = 10000;
+
+  const shiftAndPruneIndices = (arr: number[], droppedFromFront: number, maxLen: number) => {
+    const next: number[] = [];
+    for (const idx of arr) {
+      const shifted = idx - droppedFromFront;
+      if (shifted >= 0 && shifted <= maxLen) next.push(shifted);
+    }
+    arr.length = 0;
+    arr.push(...next);
+  };
+
+  const capUndoStack = () => {
+    if (undoControl === 'NONE') {
+      undoStack.length = 0;
+      undoGroupStarts.length = 0;
+      undoMarks.length = 0;
+      return;
+    }
+    if (undoGroupStarts.length > 0) {
+      const outerStart = undoGroupStarts[0];
+      const maxLen = Math.max(SCRIPT_MAX_OPEN_GROUP_HISTORY, outerStart + 2);
+      if (undoStack.length > maxLen) {
+        const trimStart = outerStart + 1;
+        const dropped = Math.min(undoStack.length - maxLen, Math.max(0, undoStack.length - trimStart - 1));
+        if (dropped > 0) {
+          undoStack.splice(trimStart, dropped);
+          for (let i = 1; i < undoGroupStarts.length; i++) {
+            if (undoGroupStarts[i] > outerStart) {
+              undoGroupStarts[i] = Math.max(trimStart, undoGroupStarts[i] - dropped);
+            }
+          }
+          const nextMarks: number[] = [];
+          for (const m of undoMarks) {
+            if (m <= outerStart) nextMarks.push(m);
+            else if (m >= trimStart + dropped) nextMarks.push(m - dropped);
+          }
+          undoMarks.length = 0;
+          undoMarks.push(...nextMarks);
+        }
+      }
+      return;
+    }
+    const maxLen = undoControl === 'ONE' ? 1 : SCRIPT_MAX_UNDO_HISTORY;
+    if (undoStack.length > maxLen) {
+      const dropped = undoStack.length - maxLen;
+      undoStack.splice(0, dropped);
+      shiftAndPruneIndices(undoGroupStarts, dropped, undoStack.length);
+      shiftAndPruneIndices(undoMarks, dropped, undoStack.length);
+    }
+  };
+
+  const pushUndoSnapshot = (prev: CadDocument, clearRedo = true) => {
+    didPushHistory = true;
+    if (undoControl === 'NONE') {
+      undoGroupStarts.length = 0;
+      undoMarks.length = 0;
+      if (clearRedo) redoStack.length = 0;
+      return;
+    }
+    undoStack.push(prev);
+    capUndoStack();
+    if (clearRedo) redoStack.length = 0;
+  };
+
+  const applyUndoOrRedo = (dir: 'undo' | 'redo'): boolean => {
+    const stack = dir === 'undo' ? undoStack : redoStack;
+    if (stack.length === 0) {
+      if (hostHistoryProvided) {
+        logs.push(dir === 'undo' ? 'Nothing to undo.' : 'Nothing to redo.');
+        return false;
+      }
+      requestedActions.push(dir);
+      requestedHostActionsRaw.push({ action: dir, doc: currentDoc, seq: mutationSeq });
+      return false;
+    }
+    const target = stack[stack.length - 1];
+    if (currentDoc.activeTraceId) {
+      const altersBaseOrExitsTrace =
+        target.entities !== currentDoc.entities ||
+        !layersStructurallyEqual(target.layers, currentDoc.layers) ||
+        target.blocks !== currentDoc.blocks ||
+        !(target.traces?.some((t) => t.id === currentDoc.activeTraceId));
+      if (altersBaseOrExitsTrace) {
+        logs.push(`TRACE mode active: base drawing is protected (read-only). Exit Trace to ${dir} base-model edits.`);
+        return false;
+      }
+    }
+    stack.pop();
+    if (dir === 'undo') {
+      redoStack.push(currentDoc);
+      if (redoStack.length > SCRIPT_MAX_UNDO_HISTORY) {
+        redoStack.splice(0, redoStack.length - SCRIPT_MAX_UNDO_HISTORY);
+      }
+      shiftAndPruneIndices(undoGroupStarts, 0, undoStack.length);
+      shiftAndPruneIndices(undoMarks, 0, undoStack.length);
+    } else {
+      pushUndoSnapshot(currentDoc, false);
+    }
+    const preserveView =
+      Boolean(currentDoc.activeTraceId) ||
+      (layersStructurallyEqual(target.layers, currentDoc.layers) &&
+        (target.entities !== currentDoc.entities ||
+          target.traces !== currentDoc.traces ||
+          target.blocks !== currentDoc.blocks ||
+          target.layouts !== currentDoc.layouts ||
+          target.constraints !== currentDoc.constraints));
+    const candidateDoc: CadDocument = {
+      ...target,
+      layers: preserveView ? preserveViewLayerFlags(target.layers, currentDoc.layers) : target.layers,
+      activeTraceId: currentDoc.activeTraceId ?? null,
+      camera: currentDoc.camera,
+      settings: currentDoc.settings,
+      activeSpace:
+        currentDoc.activeSpace === 'model' || target.layouts.some((l) => l.id === currentDoc.activeSpace)
+          ? currentDoc.activeSpace
+          : 'model',
+      tiledVports: currentDoc.tiledVports,
+    };
+    currentDoc = isSameDocAsInitial(candidateDoc) ? doc : candidateDoc;
+    mutationSeq++;
+    if (hostHistoryProvided && (dir === 'redo' || undoStack.length < initialHostUndoLen)) {
+      hostHistoryMutated = true;
+    }
+    logs.push(dir === 'undo' ? 'UNDO: Reverted previous change.' : 'REDO: Restored change.');
+    return true;
+  };
+
+  const applyResult = (res: CommandActionResult, sourceCmdName?: string) => {
+    let blockedByTrace = false;
+    if (res.undoRedo === 'undo') {
+      applyUndoOrRedo('undo');
+    } else if (res.undoRedo === 'redo') {
+      applyUndoOrRedo('redo');
+    } else if (res.docPatch) {
+      const prev = currentDoc;
+      const next = res.docPatch(currentDoc);
+      if (next !== prev) {
+        const traceRes = routeAndProtectActiveTrace(prev, next);
+        if (traceRes.blockedBaseEdit) {
+          blockedByTrace = true;
+          logs.push('TRACE mode active: base drawing is protected (read-only). Exit Trace to edit base geometry.');
+        } else {
+          const finalDoc = finalizeScriptDocMutation(prev, traceRes.doc);
+          if (res.pushUndo !== false) {
+            pushUndoSnapshot(prev);
+            mutationSeq++;
+          }
+          currentDoc = finalDoc;
+        }
+      }
+    }
+    if (!blockedByTrace && res.logs && res.logs.length > 0) logs.push(...res.logs);
+    if (!blockedByTrace && res.selection) {
+      if (res.selection.size > 0) prevSelection = new Set(res.selection);
+      selection = res.selection;
+    }
+    // In AutoCAD scripts, completed commands populate Previous (`P`) without leaving a pickfirst
+    // selection that would prematurely consume the next command's "Select objects:" prompt
+    // (only `SELECTALL` carries pickfirst directly into the next command).
+    if (res.nextState === null && sourceCmdName !== 'SELECTALL') {
+      selection = new Set();
+    }
+    if (res.exportAction) {
+      requestedActions.push(res.exportAction);
+      requestedHostActionsRaw.push({ action: res.exportAction, doc: currentDoc, seq: mutationSeq });
+    }
+    activeState = res.nextState;
+    if (activeState === null && suspendedStack.length > 0) {
+      activeState = suspendedStack.pop()!;
+    }
+  };
+
+  for (let i = 0; i < tokens.length; i++) {
+    if (i >= MAX_SCRIPT_STEPS) {
+      error = `Script step limit (${MAX_SCRIPT_STEPS}) exceeded.`;
+      break;
+    }
+
+    const tok = tokens[i];
+    const token = tok.value;
+
+    // Inline AutoLISP evaluation (persists lispEnv & undo marks/groups across lines AND feeds return value to active commands!)
+    if (tok.isLisp) {
+      const lispHist =
+        hostHistoryProvided || undoStack.length > 0 || redoStack.length > 0 || undoGroupStarts.length > 0 || undoMarks.length > 0 || undoControl !== 'ALL' || !undoAuto
+          ? { undoStack, redoStack, undoGroupStarts, undoMarks, undoControl, undoAuto }
+          : undefined;
+      const lispRes = runAutoLisp(token, currentDoc, lispEnv, lispHist);
+      if (lispRes.error) {
+        error = `CAD LISP Error: ${lispRes.error}`;
+        break;
+      }
+      lispEnv = lispRes.env;
+      for (const rc of lispRes.registeredCommands) registeredCommands.add(rc);
+      if (lispRes.output.length > 0) logs.push(...lispRes.output);
+      if (lispRes.undoMetaMutated) {
+        undoMetaMutated = true;
+        if (lispRes.undoGroupStarts) {
+          undoGroupStarts.length = 0;
+          undoGroupStarts.push(...lispRes.undoGroupStarts);
+        }
+        if (lispRes.undoMarks) {
+          undoMarks.length = 0;
+          undoMarks.push(...lispRes.undoMarks);
+        }
+        if (lispRes.undoControl) undoControl = lispRes.undoControl;
+        if (lispRes.undoAuto !== undefined) undoAuto = lispRes.undoAuto;
+      }
+      if (lispRes.hostHistoryMutated && lispRes.undoStack && lispRes.redoStack) {
+        undoStack.length = 0;
+        undoStack.push(...lispRes.undoStack);
+        redoStack.length = 0;
+        redoStack.push(...lispRes.redoStack);
+        didPushHistory = true;
+        if (hostHistoryProvided) hostHistoryMutated = true;
+        currentDoc = isSameDocAsInitial(lispRes.doc) ? doc : lispRes.doc;
+        mutationSeq++;
+      } else if (lispRes.doc !== currentDoc) {
+        pushUndoSnapshot(currentDoc);
+        mutationSeq++;
+        currentDoc = lispRes.doc;
+      }
+      if (lispRes.requestedActions && lispRes.requestedActions.length > 0) {
+        requestedActions.push(...lispRes.requestedActions);
+      }
+      if (lispRes.requestedHostActions && lispRes.requestedHostActions.length > 0) {
+        for (const ha of lispRes.requestedHostActions) {
+          requestedHostActionsRaw.push({ action: ha.action, doc: ha.doc, seq: ha.keepDirty ? -1 : mutationSeq });
+        }
+      }
+      // If a command is currently waiting for input (e.g. `CIRCLE 0,0 (* 2 5)`), feed non-nil LISP return value into it!
+      if (activeState !== null && lispRes.lastValue !== null && lispRes.lastValue !== undefined) {
+        let feed: string | null = null;
+        if (typeof lispRes.lastValue === 'number' && Number.isFinite(lispRes.lastValue)) {
+          feed = String(lispRes.lastValue);
+        } else if (typeof lispRes.lastValue === 'string') {
+          feed = lispRes.lastValue;
+        } else if (
+          Array.isArray(lispRes.lastValue) &&
+          lispRes.lastValue.length >= 2 &&
+          typeof lispRes.lastValue[0] === 'number' &&
+          typeof lispRes.lastValue[1] === 'number'
+        ) {
+          feed = `${lispRes.lastValue[0]},${lispRes.lastValue[1]}`;
+        }
+        if (feed !== null) {
+          const cur: ActiveCommandState = activeState;
+          const cmdRes = handleCommandInput(cur, feed, currentDoc, null, 5, prevSelection);
+          const inv = cmdRes.logs?.some((l) => l.startsWith('Invalid input'));
+          applyResult(cmdRes, cur.name);
+          if (inv) {
+            error = cmdRes.logs?.find((l) => l.startsWith('Invalid input')) ?? `Invalid input "${feed}".`;
+            break;
+          }
+          continue;
+        }
+      }
+      commandsExecuted++;
+      continue;
+    }
+
+    if (activeState === null) {
+      if (token.trim() === '') {
+        continue;
+      }
+      const rawUp = token.trim().toUpperCase();
+      // Support bare invocation of AutoLISP `c:*` commands defined earlier in the script or session!
+      const lispCmdKey = rawUp.startsWith('C:') ? rawUp : `C:${rawUp}`;
+      if (lispEnv.has(lispCmdKey)) {
+        const lispHist =
+          hostHistoryProvided || undoStack.length > 0 || redoStack.length > 0 || undoGroupStarts.length > 0 || undoMarks.length > 0 || undoControl !== 'ALL' || !undoAuto
+            ? { undoStack, redoStack, undoGroupStarts, undoMarks, undoControl, undoAuto }
+            : undefined;
+        const lispRes = runAutoLisp(`(${lispCmdKey})`, currentDoc, lispEnv, lispHist);
+        if (lispRes.error) {
+          error = `CAD LISP Error: ${lispRes.error}`;
+          break;
+        }
+        lispEnv = lispRes.env;
+        for (const rc of lispRes.registeredCommands) registeredCommands.add(rc);
+        if (lispRes.output.length > 0) logs.push(...lispRes.output);
+        if (lispRes.undoMetaMutated) {
+          undoMetaMutated = true;
+          if (lispRes.undoGroupStarts) { undoGroupStarts.length = 0; undoGroupStarts.push(...lispRes.undoGroupStarts); }
+          if (lispRes.undoMarks) { undoMarks.length = 0; undoMarks.push(...lispRes.undoMarks); }
+          if (lispRes.undoControl) undoControl = lispRes.undoControl;
+          if (lispRes.undoAuto !== undefined) undoAuto = lispRes.undoAuto;
+        }
+        if (lispRes.hostHistoryMutated && lispRes.undoStack && lispRes.redoStack) {
+          undoStack.length = 0;
+          undoStack.push(...lispRes.undoStack);
+          redoStack.length = 0;
+          redoStack.push(...lispRes.redoStack);
+          didPushHistory = true;
+          if (hostHistoryProvided) hostHistoryMutated = true;
+          currentDoc = isSameDocAsInitial(lispRes.doc) ? doc : lispRes.doc;
+          mutationSeq++;
+        } else if (lispRes.doc !== currentDoc) {
+          pushUndoSnapshot(currentDoc);
+          mutationSeq++;
+          currentDoc = lispRes.doc;
+        }
+        if (lispRes.requestedActions && lispRes.requestedActions.length > 0) requestedActions.push(...lispRes.requestedActions);
+        if (lispRes.requestedHostActions && lispRes.requestedHostActions.length > 0) {
+          for (const ha of lispRes.requestedHostActions) {
+            requestedHostActionsRaw.push({ action: ha.action, doc: ha.doc, seq: ha.keepDirty ? -1 : mutationSeq });
+          }
+        }
+        commandsExecuted++;
+        continue;
+      }
+      const isDashLayer = /^'?[_.]*-(LAYER|LA)$/i.test(rawUp);
+      const cmdName = isDashLayer ? '-LAYER' : resolveCommandName(token);
+      if (!cmdName) {
+        error = `Unknown command "${token}".`;
+        break;
+      }
+      if (currentDoc.activeSpace !== 'model' && !PAPER_SPACE_SAFE_SCRIPT_COMMANDS.has(cmdName)) {
+        const layoutName = currentDoc.layouts.find((l) => l.id === currentDoc.activeSpace)?.name ?? 'Paper Space';
+        error = `Paper Space is active ("${layoutName}"): "${cmdName}" targets Model Space geometry. Switch to Model Space (MSPACE) first.`;
+        break;
+      }
+      if (cmdName === 'UNDO') {
+        const rawBase = rawUp.replace(/^'?[_.]*/, '');
+        if (rawBase === 'U') {
+          applyUndoOrRedo('undo');
+          commandsExecuted++;
+          continue;
+        }
+        const nextTok = i + 1 < tokens.length ? tokens[i + 1] : undefined;
+        if (nextTok && !nextTok.quoted && !nextTok.isLisp) {
+          const sameLine = nextTok.lineIdx === tok.lineIdx;
+          const nextTrim = nextTok.value.trim();
+          const sub = nextTrim.toUpperCase().replace(/^[_.]*/, '');
+          const nextAfterTok = i + 2 < tokens.length ? tokens[i + 2] : undefined;
+          const nextHasSameLineSibling = Boolean(
+            nextAfterTok && nextAfterTok.lineIdx === nextTok.lineIdx && nextAfterTok.value.trim() !== '',
+          );
+          if (nextTrim === '') {
+            i++;
+            applyUndoOrRedo('undo');
+            commandsExecuted++;
+            continue;
+          }
+          if (/^[+-]?\d+$/.test(nextTrim)) {
+            const rawCount = Number(nextTrim);
+            const count = Math.trunc(rawCount);
+            i++;
+            if (!Number.isSafeInteger(rawCount) || !Number.isSafeInteger(count) || count <= 0) {
+              error = `UNDO: Expected positive integer step count, got "${nextTrim}".`;
+              break;
+            }
+            for (let k = 0; k < count; k++) {
+              if (!applyUndoOrRedo('undo')) break;
+            }
+            commandsExecuted++;
+            continue;
+          }
+          const isUnambiguousGroupBegin = sub === 'BE' || sub === 'BEGIN' || sub === 'GROUP';
+          const isUnambiguousGroupEnd = sub === 'END';
+          const isUnambiguousMark = sub === 'MARK';
+          const isUnambiguousBack = sub === 'BACK';
+          const isUnambiguousControl = sub === 'CONTROL';
+          const isUnambiguousAuto = sub === 'AUTO';
+          const isSingleLetterOpt =
+            (sameLine || !nextHasSameLineSibling) &&
+            (sub === 'G' || sub === 'E' || sub === 'M' || sub === 'B');
+          const nextAfterSub = nextAfterTok ? nextAfterTok.value.trim().toUpperCase().replace(/^[_.]*/, '') : '';
+          const isSingleLetterControl =
+            sub === 'C' &&
+            (sameLine || !nextHasSameLineSibling || nextAfterSub === 'ALL' || nextAfterSub === 'NONE' || nextAfterSub === 'ONE');
+          const isSingleLetterAuto =
+            sub === 'A' &&
+            (sameLine || !nextHasSameLineSibling || nextAfterSub === 'ON' || nextAfterSub === 'OFF');
+
+          if (isUnambiguousGroupBegin || (isSingleLetterOpt && sub === 'G')) {
+            i++;
+            if (undoControl === 'NONE') {
+              logs.push('UNDO Group is disabled while UNDO Control is NONE.');
+            } else {
+              undoGroupStarts.push(undoStack.length);
+              undoMetaMutated = true;
+              if (hostHistoryProvided) hostHistoryMutated = true;
+            }
+            commandsExecuted++;
+            continue;
+          }
+          if (isUnambiguousGroupEnd || (isSingleLetterOpt && sub === 'E')) {
+            i++;
+            const startLen = undoGroupStarts.pop();
+            undoMetaMutated = true;
+            if (startLen !== undefined && undoStack.length > startLen + 1) {
+              undoStack.splice(startLen + 1);
+              shiftAndPruneIndices(undoGroupStarts, 0, undoStack.length);
+              shiftAndPruneIndices(undoMarks, 0, undoStack.length);
+            }
+            capUndoStack();
+            if (hostHistoryProvided) hostHistoryMutated = true;
+            commandsExecuted++;
+            continue;
+          }
+          if (isUnambiguousMark || (isSingleLetterOpt && sub === 'M')) {
+            i++;
+            if (undoControl === 'NONE') {
+              logs.push('UNDO Mark is disabled while UNDO Control is NONE.');
+            } else {
+              undoMarks.push(undoStack.length);
+              undoMetaMutated = true;
+              if (hostHistoryProvided) hostHistoryMutated = true;
+            }
+            commandsExecuted++;
+            continue;
+          }
+          if (isUnambiguousBack || (isSingleLetterOpt && sub === 'B')) {
+            i++;
+            const targetLen = undoMarks.length > 0 ? undoMarks.pop()! : 0;
+            undoMetaMutated = true;
+            if (hostHistoryProvided) hostHistoryMutated = true;
+            while (undoStack.length > targetLen) {
+              if (!applyUndoOrRedo('undo')) break;
+            }
+            commandsExecuted++;
+            continue;
+          }
+          if (isUnambiguousControl || isSingleLetterControl) {
+            i++;
+            let modeTok = 'ALL';
+            if (i + 1 < tokens.length && !tokens[i + 1].quoted && !tokens[i + 1].isLisp) {
+              const sub2 = tokens[i + 1].value.trim().toUpperCase().replace(/^[_.]*/, '');
+              if (sub2 === 'ALL' || sub2 === 'NONE' || sub2 === 'ONE') {
+                modeTok = sub2;
+                i++;
+              }
+            }
+            undoControl = modeTok as UndoControlMode;
+            undoMetaMutated = true;
+            if (modeTok === 'NONE') {
+              undoStack.length = 0;
+              redoStack.length = 0;
+              undoGroupStarts.length = 0;
+              undoMarks.length = 0;
+            } else if (modeTok === 'ONE' && undoStack.length > 1) {
+              const dropped = undoStack.length - 1;
+              undoStack.splice(0, dropped);
+              shiftAndPruneIndices(undoGroupStarts, dropped, undoStack.length);
+              shiftAndPruneIndices(undoMarks, dropped, undoStack.length);
+            }
+            if (hostHistoryProvided) hostHistoryMutated = true;
+            commandsExecuted++;
+            continue;
+          }
+          if (isUnambiguousAuto || isSingleLetterAuto) {
+            i++;
+            let autoOn = true;
+            if (i + 1 < tokens.length && !tokens[i + 1].quoted && !tokens[i + 1].isLisp) {
+              const sub2 = tokens[i + 1].value.trim().toUpperCase().replace(/^[_.]*/, '');
+              if (sub2 === 'ON' || sub2 === 'OFF') {
+                autoOn = sub2 === 'ON';
+                i++;
+              }
+            }
+            undoAuto = autoOn;
+            undoMetaMutated = true;
+            commandsExecuted++;
+            continue;
+          }
+          const nextIsResolvableCmd =
+            sub !== 'U' &&
+            sub !== 'UNDO' &&
+            (Boolean(resolveCommandName(nextTrim)) || lispEnv.has(nextTrim.toUpperCase().startsWith('C:') ? nextTrim.toUpperCase() : `C:${nextTrim.toUpperCase()}`));
+          if (!nextIsResolvableCmd) {
+            error = `UNDO: Unrecognized option "${nextTrim}".`;
+            break;
+          }
+        }
+        applyUndoOrRedo('undo');
+        commandsExecuted++;
+        continue;
+      }
+      if (DRAFTING_TOGGLE_COMMANDS.has(cmdName)) {
+        let arg: string | undefined;
+        if (i + 1 < tokens.length && !tokens[i + 1].quoted && TOGGLE_ARG_RE.test(tokens[i + 1].value.trim())) {
+          arg = tokens[++i].value.trim();
+        }
+        const res = applyDraftingToggle(cmdName, arg, currentDoc);
+        applyResult(res);
+        commandsExecuted++;
+        continue;
+      }
+      const res = startCommand(cmdName, currentDoc, selection);
+      const unknown = res.logs?.some((l) => l.startsWith('Unknown command'));
+      applyResult(res, cmdName);
+      if (unknown) {
+        error = `Unknown command "${token}".`;
+        break;
+      }
+      commandsExecuted++;
+      continue;
+    }
+
+    // Check transparent `'command` while another command is active (skip on literal text-entry steps!)
+    const curState: ActiveCommandState = activeState;
+    const isLiteralTextStep =
+      (curState.name === 'TEXT' && curState.step === 1) ||
+      (curState.name === 'LEADER' && curState.mode === 'TEXT') ||
+      (curState.name === 'ARCTEXT' && curState.step === 0) ||
+      (curState.name === 'GOTOURL' && curState.step === 0);
+    if (!isLiteralTextStep && !tok.quoted && token.trim().startsWith("'")) {
+      const rawUp = token.trim().toUpperCase();
+      const isDashLayer = /^'[_.]*-(LAYER|LA)$/i.test(rawUp);
+      const tCmd = isDashLayer ? '-LAYER' : resolveCommandName(token);
+      if (tCmd && TRANSPARENT_SCRIPT_COMMANDS.has(tCmd)) {
+        if (DRAFTING_TOGGLE_COMMANDS.has(tCmd)) {
+          let arg: string | undefined;
+          if (i + 1 < tokens.length && !tokens[i + 1].quoted && TOGGLE_ARG_RE.test(tokens[i + 1].value.trim())) {
+            arg = tokens[++i].value.trim();
+          }
+          const saved = curState;
+          const res = applyDraftingToggle(tCmd, arg, currentDoc);
+          applyResult({ ...res, nextState: saved });
+          continue;
+        }
+        suspendedStack.push(curState);
+        const res = startCommand(tCmd, currentDoc, selection);
+        applyResult(res);
+        continue;
+      }
+    }
+
+    // AutoCAD 4-argument `TEXT <pt> <height> <rotDeg> "<text>"` (or unquoted rest-of-line text) compatibility!
+    if (
+      curState.name === 'TEXT' &&
+      curState.step === 1 &&
+      isPlainNumberToken(tok) &&
+      Number(tok.value) > 0 &&
+      isPlainNumberToken(tokens[i + 1]) &&
+      i + 2 < tokens.length &&
+      tokens[i + 2].value.trim() !== ''
+    ) {
+      const h = parseFloat(tok.value);
+      const rotDeg = parseFloat(tokens[i + 1].value);
+      let txtVal = tokens[i + 2].value;
+      const textLine = tokens[i + 2].lineIdx;
+      const wasQuoted = tokens[i + 2].quoted;
+      i += 2;
+      if (!wasQuoted) {
+        // Consume the exact raw remainder of the script line so semicolons and double spaces inside text
+        // (`TEXT 0,0 5 0 Hello; World` or `TEXT 0,0 5 0 A  B`) are preserved verbatim!
+        const rawTail = (lines[textLine] ?? '').slice(tokens[i].startCol);
+        txtVal = rawTail.replace(/\s+$/, '') || txtVal;
+        while (i + 1 < tokens.length && tokens[i + 1].lineIdx === textLine) {
+          i++;
+        }
+      }
+      const tweakedState: ActiveCommandState = { ...curState, numbers: [h, rotDeg] };
+      const res = handleCommandInput(tweakedState, txtVal, currentDoc, null, 5, prevSelection);
+      applyResult(res, 'TEXT');
+      continue;
+    }
+
+    // AutoCAD `.scr` convention: single `POINT x,y` places 1 point and accepts the next command directly (`POINT 1,1\nPOINT 2,2`)!
+    if (curState.name === 'POINT' && !tok.quoted && token.trim() !== '') {
+      const maybeCmd = resolveCommandName(token);
+      if (maybeCmd) {
+        activeState = null;
+        i--;
+        continue;
+      }
+    }
+
+    let resolvedToken = token;
+    if (!isLiteralTextStep && !tok.quoted && /^![A-Za-z_][A-Za-z0-9_$-]*$/.test(token.trim())) {
+      const varName = token.trim().slice(1).toUpperCase();
+      if (lispEnv.has(varName)) {
+        const substituted = formatScriptLispFeed(lispEnv.get(varName));
+        if (substituted !== null) resolvedToken = substituted;
+      }
+    }
+
+    const res = handleCommandInput(curState, resolvedToken, currentDoc, null, 5, prevSelection);
+    const invalid = res.logs?.some((l) => l.startsWith('Invalid input'));
+    applyResult(res, curState.name);
+
+    if (invalid) {
+      error = res.logs?.find((l) => l.startsWith('Invalid input')) ?? `Invalid input "${resolvedToken}".`;
+      break;
+    }
+  }
+
+  // If the script ended while a multi-point command (e.g. PLINE/SPLINE/LINE/-LAYER) was still open,
+  // send a final Enter so accumulated geometry is cleanly committed.
+  if (!error && activeState !== null) {
+    const finalState: ActiveCommandState = activeState;
+    const res = handleCommandInput(finalState, '', currentDoc, null, 5, prevSelection);
+    applyResult(res, finalState.name);
+  }
+
+  const requestedHostActions: HostActionSnapshot[] = requestedHostActionsRaw.map((h) => ({
+    action: h.action,
+    doc: h.doc,
+    keepDirty: h.seq < mutationSeq,
+  }));
+
+  if (
+    hostHistoryProvided &&
+    (undoMetaMutated || (!undoAuto && didPushHistory))
+  ) {
+    hostHistoryMutated = true;
+  }
+  const emitUndoMeta = undoMetaMutated || hostHistoryMutated;
+  const hasTblCursors =
+    ((lispEnv as Map<string, unknown> & { __tblnextCursors?: Map<string, number> }).__tblnextCursors?.size ?? 0) > 0;
+
+  return {
+    doc: currentDoc,
+    logs,
+    commandsExecuted,
+    ...(requestedActions.length > 0 ? { requestedActions } : {}),
+    ...(requestedHostActions.length > 0 ? { requestedHostActions } : {}),
+    ...(hostHistoryMutated ? { hostHistoryMutated: true, undoStack, redoStack } : {}),
+    ...(emitUndoMeta ? { undoMetaMutated: true, undoGroupStarts, undoMarks, undoControl, undoAuto } : {}),
+    ...(registeredCommands.size > 0 ? { registeredCommands: Array.from(registeredCommands) } : {}),
+    ...(lispEnv.size > 0 || hasTblCursors ? { lispEnv } : {}),
+    ...(error ? { error } : {}),
+  };
+}

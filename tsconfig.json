@@ -1,0 +1,32 @@
+{
+  "compilerOptions": {
+    "target": "ES2022",
+    "useDefineForClassFields": true,
+    "lib": ["ES2022", "DOM", "DOM.Iterable"],
+    "module": "ESNext",
+    "skipLibCheck": true,
+    "moduleResolution": "bundler",
+    "allowImportingTsExtensions": true,
+    "isolatedModules": true,
+    "moduleDetection": "force",
+    "noEmit": true,
+    "jsx": "react-jsx",
+    "strict": true,
+    "noUnusedLocals": false,
+    "noUnusedParameters": false,
+    "noFallthroughCasesInSwitch": true,
+    "baseUrl": ".",
+    "paths": {
+      "@geom/*": ["src/libs/geom/*"],
+      "@core/*": ["src/libs/core/*"],
+      "@dxf/*": ["src/libs/dxf/*"],
+      "@dwg/*": ["src/libs/dwg/*"],
+      "@export/*": ["src/libs/export/*"],
+      "@renderer/*": ["src/libs/renderer/*"],
+      "@parametric/*": ["src/libs/parametric/*"],
+      "@scripting/*": ["src/libs/scripting/*"],
+      "@agent/*": ["src/libs/agent/*"]
+    }
+  },
+  "include": ["src"]
+}

@@ -1,0 +1,867 @@
+import { Arc2D, Circle2D, DEG2RAD, EPS, Point2D, PolylineVertex, Segment2D, TWO_PI } from './types';
+import {
+  add,
+  angleBetweenPoints,
+  arcSweepCCW,
+  cross,
+  dist,
+  dot,
+  isAngleOnArc,
+  norm,
+  normalizeAngle,
+  perp,
+  polarPoint,
+  projectPointOnLine,
+  rotatePoint,
+  scale,
+  signedDistPointToLine,
+  sub,
+} from './vec';
+import { intersectInfiniteLineCircle, intersectInfiniteLines } from './intersections';
+import { bboxFromPoints } from './bbox';
+
+export interface FilletResult {
+  seg1: Segment2D;
+  seg2: Segment2D;
+  arc: Arc2D | null;
+}
+
+/**
+ * Compute AutoCAD FILLET between two line segments with radius R >= 0.
+ * Click points pick which side of the intersection corner is kept!
+ */
+export function computeFilletLines(
+  s1: Segment2D,
+  s2: Segment2D,
+  radius: number,
+  click1: Point2D,
+  click2: Point2D,
+): FilletResult | null {
+  const hit = intersectInfiniteLines(s1.p1, s1.p2, s2.p1, s2.p2);
+  if (!hit) return null;
+  const corner = hit.point;
+
+  // Determine direction from corner toward kept side of each line based on clicks
+  const proj1 = projectPointOnLine(click1, s1.p1, s1.p2).point;
+  const proj2 = projectPointOnLine(click2, s2.p1, s2.p2).point;
+
+  const rawDir1 = sub(proj1, corner);
+  const rawDir2 = sub(proj2, corner);
+  const u1 = dist(proj1, corner) > 1e-6 ? norm(rawDir1) : norm(sub(s1.p2, s1.p1));
+  const u2 = dist(proj2, corner) > 1e-6 ? norm(rawDir2) : norm(sub(s2.p2, s2.p1));
+
+  // Keep the far endpoint of each segment on the kept side
+  const keepEnd1 =
+    dot(sub(s1.p1, corner), u1) >= dot(sub(s1.p2, corner), u1) ? s1.p1 : s1.p2;
+  const keepEnd2 =
+    dot(sub(s2.p1, corner), u2) >= dot(sub(s2.p2, corner), u2) ? s2.p1 : s2.p2;
+
+  if (radius <= 1e-7) {
+    // Sharp corner join (Fillet R=0)
+    return {
+      seg1: { p1: keepEnd1, p2: corner },
+      seg2: { p1: keepEnd2, p2: corner },
+      arc: null,
+    };
+  }
+
+  const cosTheta = Math.max(-1, Math.min(1, dot(u1, u2)));
+  const theta = Math.acos(cosTheta);
+  if (theta < 1e-5 || Math.abs(theta - Math.PI) < 1e-5) return null;
+
+  const halfTheta = theta * 0.5;
+  const tanDist = radius / Math.tan(halfTheta);
+  const centerDist = radius / Math.sin(halfTheta);
+
+  // Reject fillet radius when either tangent point falls beyond the kept endpoint of its segment
+  const leg1 = dot(sub(keepEnd1, corner), u1);
+  const leg2 = dot(sub(keepEnd2, corner), u2);
+  if (leg1 < 1e-6 || leg2 < 1e-6 || tanDist > leg1 + 1e-6 || tanDist > leg2 + 1e-6) {
+    return null;
+  }
+
+  const bisector = norm(add(u1, u2));
+  const center = add(corner, scale(bisector, centerDist));
+  const t1 = add(corner, scale(u1, tanDist));
+  const t2 = add(corner, scale(u2, tanDist));
+
+  const a1 = normalizeAngle(angleBetweenPoints(center, t1));
+  const a2 = normalizeAngle(angleBetweenPoints(center, t2));
+
+  // Pick the minor arc between t1 and t2 (sweep < PI)
+  const sweep12 = arcSweepCCW(a1, a2);
+  const arc: Arc2D =
+    sweep12 <= Math.PI + 1e-6
+      ? { center, radius, startAngle: a1, endAngle: a2, clockwise: false }
+      : { center, radius, startAngle: a2, endAngle: a1, clockwise: false };
+
+  return {
+    seg1: { p1: keepEnd1, p2: t1 },
+    seg2: { p1: keepEnd2, p2: t2 },
+    arc,
+  };
+}
+
+export interface FilletLineArcResult {
+  seg: Segment2D;
+  trimmedArc: Arc2D;
+  filletArc: Arc2D | null;
+}
+
+/**
+ * Compute AutoCAD FILLET between a line segment and an arc with radius R >= 0.
+ * Click points pick which candidate tangent/intersection and which sides are kept.
+ */
+export function computeFilletLineArc(
+  seg: Segment2D,
+  arc: Arc2D,
+  radius: number,
+  clickLine: Point2D,
+  clickArc: Point2D,
+): FilletLineArcResult | null {
+  const segLen = dist(seg.p1, seg.p2);
+  if (segLen < EPS || arc.radius < EPS) return null;
+  const aStart = arc.clockwise ? arc.endAngle : arc.startAngle;
+  const aEnd = arc.clockwise ? arc.startAngle : arc.endAngle;
+  const clickArcAngle = normalizeAngle(angleBetweenPoints(arc.center, clickArc));
+  const arcStartPt = polarPoint(arc.center, arc.radius, aStart);
+  const arcEndPt = polarPoint(arc.center, arc.radius, aEnd);
+  const projClickLine = projectPointOnLine(clickLine, seg.p1, seg.p2).point;
+
+  const trimArcToTangent = (tanPt: Point2D): Arc2D | null => {
+    const tAng = normalizeAngle(angleBetweenPoints(arc.center, tanPt));
+    // Decide which endpoint of the original arc to keep based on clickArc position along the arc
+    const sweepStartToClick = arcSweepCCW(aStart, clickArcAngle);
+    const sweepStartToTan = arcSweepCCW(aStart, tAng);
+    const origSweep = arcSweepCCW(aStart, aEnd);
+    const tanOnArc = isAngleOnArc(tAng, aStart, aEnd, false, 1e-5);
+    if (tanOnArc) {
+      if (sweepStartToClick <= sweepStartToTan) {
+        if (arcSweepCCW(aStart, tAng) < 1e-5) return null;
+        return { center: { ...arc.center }, radius: arc.radius, startAngle: aStart, endAngle: tAng, clockwise: false };
+      }
+      if (arcSweepCCW(tAng, aEnd) < 1e-5) return null;
+      return { center: { ...arc.center }, radius: arc.radius, startAngle: tAng, endAngle: aEnd, clockwise: false };
+    }
+    // Tangent lies outside current arc span — extend the closer arc endpoint to tAng
+    const extEnd = arcSweepCCW(aEnd, tAng);
+    const extStart = arcSweepCCW(tAng, aStart);
+    if (extEnd <= extStart) {
+      if (origSweep + extEnd > TWO_PI - 1e-5) return null;
+      return { center: { ...arc.center }, radius: arc.radius, startAngle: aStart, endAngle: tAng, clockwise: false };
+    }
+    if (origSweep + extStart > TWO_PI - 1e-5) return null;
+    return { center: { ...arc.center }, radius: arc.radius, startAngle: tAng, endAngle: aEnd, clockwise: false };
+  };
+
+  const trimLineToTangent = (tanPt: Point2D): Segment2D | null => {
+    // Keep the segment endpoint that puts clickLine between keepEnd and tanPt (or further from tanPt on click side)
+    const dir = norm(sub(seg.p2, seg.p1));
+    const sClick = dot(sub(projClickLine, tanPt), dir);
+    const s1 = dot(sub(seg.p1, tanPt), dir);
+    const s2 = dot(sub(seg.p2, tanPt), dir);
+    const keepEnd = sClick >= 0 ? (s2 >= s1 ? seg.p2 : seg.p1) : s1 <= s2 ? seg.p1 : seg.p2;
+    if (dist(keepEnd, tanPt) < 1e-5) return null;
+    // Reject if tangent point is strictly past keepEnd on the opposite side of clickLine
+    if (sClick > 1e-6 && dot(sub(keepEnd, tanPt), dir) < -1e-6) return null;
+    if (sClick < -1e-6 && dot(sub(keepEnd, tanPt), dir) > 1e-6) return null;
+    return { p1: keepEnd, p2: tanPt };
+  };
+
+  if (radius <= 1e-7) {
+    const hits = intersectInfiniteLineCircle(seg.p1, seg.p2, { center: arc.center, radius: arc.radius });
+    if (hits.length === 0) return null;
+    const midHint = { x: (clickLine.x + clickArc.x) * 0.5, y: (clickLine.y + clickArc.y) * 0.5 };
+    hits.sort((a, b) => dist(a.point, midHint) - dist(b.point, midHint));
+    for (const h of hits) {
+      const trimmedSeg = trimLineToTangent(h.point);
+      const trimmedArc = trimArcToTangent(h.point);
+      if (trimmedSeg && trimmedArc) {
+        return { seg: trimmedSeg, trimmedArc, filletArc: null };
+      }
+    }
+    return null;
+  }
+
+  // Offset the line by ±radius and intersect with concentric circles of radius (R + r) and |R - r|
+  const dir = norm(sub(seg.p2, seg.p1));
+  const nrm = perp(dir);
+  const candidates: Array<{ center: Point2D; tLine: Point2D; tArc: Point2D; score: number }> = [];
+  for (const sgn of [-1, 1]) {
+    const la = add(seg.p1, scale(nrm, sgn * radius));
+    const lb = add(seg.p2, scale(nrm, sgn * radius));
+    for (const rc of [arc.radius + radius, Math.abs(arc.radius - radius)]) {
+      if (rc < 1e-6) continue;
+      for (const h of intersectInfiniteLineCircle(la, lb, { center: arc.center, radius: rc })) {
+        const fc = h.point;
+        const tLine = projectPointOnLine(fc, seg.p1, seg.p2).point;
+        const vecToArc = sub(fc, arc.center);
+        const dCenter = Math.hypot(vecToArc.x, vecToArc.y);
+        if (dCenter < 1e-6) continue;
+        // For external tangency (dCenter = R + r), tangent point is along (fc - C) at distance R;
+        // for internal tangency (dCenter = |R - r|): if r < R, tangent is along (fc - C); if r > R, opposite!
+        const dirSign = rc === arc.radius + radius || arc.radius >= radius ? 1 : -1;
+        const tArc = add(arc.center, scale(vecToArc, (dirSign * arc.radius) / dCenter));
+        // Validate tangency distance to both primitives
+        if (Math.abs(dist(fc, tLine) - radius) > 1e-3 || Math.abs(dist(fc, tArc) - radius) > 1e-3) continue;
+        // Prefer candidates whose tangent points are closest to the user's clicks and near the arc endpoints
+        const onArcBonus = isAngleOnArc(normalizeAngle(angleBetweenPoints(arc.center, tArc)), aStart, aEnd, false, 1e-4)
+          ? 0
+          : Math.min(dist(tArc, arcStartPt), dist(tArc, arcEndPt));
+        const score = dist(tLine, clickLine) + dist(tArc, clickArc) + onArcBonus * 0.5;
+        candidates.push({ center: fc, tLine, tArc, score });
+      }
+    }
+  }
+  candidates.sort((a, b) => a.score - b.score);
+
+  for (const cand of candidates) {
+    const trimmedSeg = trimLineToTangent(cand.tLine);
+    const trimmedArc = trimArcToTangent(cand.tArc);
+    if (!trimmedSeg || !trimmedArc) continue;
+    const fa1 = normalizeAngle(angleBetweenPoints(cand.center, cand.tLine));
+    const fa2 = normalizeAngle(angleBetweenPoints(cand.center, cand.tArc));
+    const sw12 = arcSweepCCW(fa1, fa2);
+    const filletArc: Arc2D =
+      sw12 <= Math.PI + 1e-6
+        ? { center: cand.center, radius, startAngle: fa1, endAngle: fa2, clockwise: false }
+        : { center: cand.center, radius, startAngle: fa2, endAngle: fa1, clockwise: false };
+    return { seg: trimmedSeg, trimmedArc, filletArc };
+  }
+  return null;
+}
+
+export interface ChamferResult {
+  seg1: Segment2D;
+  seg2: Segment2D;
+  chamferLine: Segment2D | null;
+}
+
+/**
+ * Compute AutoCAD CHAMFER between two line segments with distances d1, d2 >= 0.
+ */
+export function computeChamferLines(
+  s1: Segment2D,
+  s2: Segment2D,
+  d1: number,
+  d2: number,
+  click1: Point2D,
+  click2: Point2D,
+): ChamferResult | null {
+  const hit = intersectInfiniteLines(s1.p1, s1.p2, s2.p1, s2.p2);
+  if (!hit) return null;
+  const corner = hit.point;
+
+  const proj1 = projectPointOnLine(click1, s1.p1, s1.p2).point;
+  const proj2 = projectPointOnLine(click2, s2.p1, s2.p2).point;
+  const u1 = dist(proj1, corner) > 1e-6 ? norm(sub(proj1, corner)) : norm(sub(s1.p2, s1.p1));
+  const u2 = dist(proj2, corner) > 1e-6 ? norm(sub(proj2, corner)) : norm(sub(s2.p2, s2.p1));
+
+  const keepEnd1 =
+    dot(sub(s1.p1, corner), u1) >= dot(sub(s1.p2, corner), u1) ? s1.p1 : s1.p2;
+  const keepEnd2 =
+    dot(sub(s2.p1, corner), u2) >= dot(sub(s2.p2, corner), u2) ? s2.p1 : s2.p2;
+
+  if (d1 <= 1e-7 && d2 <= 1e-7) {
+    return {
+      seg1: { p1: keepEnd1, p2: corner },
+      seg2: { p1: keepEnd2, p2: corner },
+      chamferLine: null,
+    };
+  }
+
+  const leg1 = dot(sub(keepEnd1, corner), u1);
+  const leg2 = dot(sub(keepEnd2, corner), u2);
+  if (leg1 < 1e-6 || leg2 < 1e-6 || d1 > leg1 + 1e-6 || d2 > leg2 + 1e-6) {
+    return null;
+  }
+
+  const c1 = add(corner, scale(u1, d1));
+  const c2 = add(corner, scale(u2, d2));
+
+  return {
+    seg1: { p1: keepEnd1, p2: c1 },
+    seg2: { p1: keepEnd2, p2: c2 },
+    chamferLine: { p1: c1, p2: c2 },
+  };
+}
+
+// ---------- OFFSET ----------
+
+export function offsetSegment(seg: Segment2D, distance: number, sidePoint: Point2D): Segment2D {
+  const dir = norm(sub(seg.p2, seg.p1));
+  const leftNormal = perp(dir);
+  const side = signedDistPointToLine(sidePoint, seg.p1, seg.p2);
+  const sign = side >= 0 ? 1 : -1;
+  const delta = scale(leftNormal, sign * Math.abs(distance));
+  return {
+    p1: add(seg.p1, delta),
+    p2: add(seg.p2, delta),
+  };
+}
+
+export function offsetCircle(circle: Circle2D, distance: number, sidePoint: Point2D): Circle2D | null {
+  const d = dist(sidePoint, circle.center);
+  const newR = d >= circle.radius ? circle.radius + Math.abs(distance) : circle.radius - Math.abs(distance);
+  if (newR <= 1e-6) return null;
+  return { center: { ...circle.center }, radius: newR };
+}
+
+export function offsetArc(arc: Arc2D, distance: number, sidePoint: Point2D): Arc2D | null {
+  const d = dist(sidePoint, arc.center);
+  const newR = d >= arc.radius ? arc.radius + Math.abs(distance) : arc.radius - Math.abs(distance);
+  if (newR <= 1e-6) return null;
+  return { ...arc, center: { ...arc.center }, radius: newR };
+}
+
+/**
+ * Mitered parallel offset of an open or closed polyline.
+ * Determines inward/outward side from `sidePoint` relative to the closest edge.
+ */
+export function offsetPolyline(
+  vertices: readonly PolylineVertex[],
+  closed: boolean,
+  distance: number,
+  sidePoint: Point2D,
+): PolylineVertex[] | null {
+  const n = vertices.length;
+  if (n < 2) return null;
+  const edgeCount = closed ? n : n - 1;
+
+  // Find closest edge to sidePoint to determine offset sign
+  let bestDist = Infinity;
+  let bestSign = 1;
+  for (let i = 0; i < edgeCount; i++) {
+    const a = vertices[i];
+    const b = vertices[(i + 1) % n];
+    const proj = projectPointOnLine(sidePoint, a, b);
+    const t = Math.max(0, Math.min(1, proj.t));
+    const cp = { x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t };
+    const d = dist(sidePoint, cp);
+    if (d < bestDist) {
+      bestDist = d;
+      const sd = signedDistPointToLine(sidePoint, a, b);
+      bestSign = sd >= 0 ? 1 : -1;
+    }
+  }
+
+  const off = bestSign * Math.abs(distance);
+
+  // Build offset infinite lines for each edge
+  const offsetEdges: Segment2D[] = [];
+  for (let i = 0; i < edgeCount; i++) {
+    const a = vertices[i];
+    const b = vertices[(i + 1) % n];
+    const dir = norm(sub(b, a));
+    const nrm = perp(dir);
+    const delta = scale(nrm, off);
+    offsetEdges.push({ p1: add(a, delta), p2: add(b, delta) });
+  }
+
+  const out: PolylineVertex[] = [];
+  if (closed) {
+    for (let i = 0; i < n; i++) {
+      const prevEdge = offsetEdges[(i - 1 + edgeCount) % edgeCount];
+      const currEdge = offsetEdges[i];
+      const hit = intersectInfiniteLines(prevEdge.p1, prevEdge.p2, currEdge.p1, currEdge.p2);
+      if (hit) {
+        out.push({ x: hit.point.x, y: hit.point.y, bulge: vertices[i].bulge });
+      } else {
+        out.push({ x: currEdge.p1.x, y: currEdge.p1.y, bulge: vertices[i].bulge });
+      }
+    }
+  } else {
+    out.push({ x: offsetEdges[0].p1.x, y: offsetEdges[0].p1.y, bulge: vertices[0].bulge });
+    for (let i = 1; i < n - 1; i++) {
+      const prevEdge = offsetEdges[i - 1];
+      const currEdge = offsetEdges[i];
+      const hit = intersectInfiniteLines(prevEdge.p1, prevEdge.p2, currEdge.p1, currEdge.p2);
+      if (hit) {
+        out.push({ x: hit.point.x, y: hit.point.y, bulge: vertices[i].bulge });
+      } else {
+        out.push({ x: currEdge.p1.x, y: currEdge.p1.y, bulge: vertices[i].bulge });
+      }
+    }
+    const last = offsetEdges[edgeCount - 1];
+    out.push({ x: last.p2.x, y: last.p2.y });
+  }
+
+  // Reject collapsed or self-inverted offsets (e.g. offsetting a 200x100 rectangle inward by 50 or 60!)
+  for (let i = 0; i < edgeCount; i++) {
+    const oa = vertices[i];
+    const ob = vertices[(i + 1) % n];
+    const na = out[i];
+    const nb = out[(i + 1) % n];
+    const odx = ob.x - oa.x;
+    const ody = ob.y - oa.y;
+    const oldLen = Math.hypot(odx, ody);
+    if (oldLen <= EPS) continue;
+    const ndx = nb.x - na.x;
+    const ndy = nb.y - na.y;
+    const newLen = Math.hypot(ndx, ndy);
+    if (newLen <= EPS || odx * ndx + ody * ndy <= 1e-6) {
+      return null;
+    }
+  }
+  if (closed && n >= 3) {
+    let origArea2 = 0;
+    let newArea2 = 0;
+    for (let i = 0; i < n; i++) {
+      const oa = vertices[i];
+      const ob = vertices[(i + 1) % n];
+      origArea2 += oa.x * ob.y - ob.x * oa.y;
+      const na = out[i];
+      const nb = out[(i + 1) % n];
+      newArea2 += na.x * nb.y - nb.x * na.y;
+    }
+    if (Math.abs(origArea2) > EPS && origArea2 * newArea2 <= EPS) {
+      return null;
+    }
+  }
+
+  return out;
+}
+
+// ---------- TRIM & EXTEND ----------
+
+/**
+ * Trim a segment at sorted cut parameters in (0, 1), removing the sub-interval containing `clickT`.
+ * Returns remaining segments (0, 1, or 2), or null if no cut trims the segment.
+ */
+export function trimSegmentByParams(
+  seg: Segment2D,
+  cutParams: readonly number[],
+  clickT: number,
+): Segment2D[] | null {
+  const cuts = cutParams
+    .filter((t) => t > 1e-5 && t < 1 - 1e-5)
+    .sort((a, b) => a - b);
+
+  // Deduplicate close parameters
+  const uniq: number[] = [];
+  for (const t of cuts) {
+    if (uniq.length === 0 || t - uniq[uniq.length - 1] > 1e-5) {
+      uniq.push(t);
+    }
+  }
+  if (uniq.length === 0) return null;
+
+  const stops = [0, ...uniq, 1];
+  const clampedClick = Math.max(0, Math.min(1, clickT));
+  let removeIdx = stops.length - 2;
+  for (let i = 0; i < stops.length - 1; i++) {
+    if (clampedClick >= stops[i] - 1e-6 && clampedClick <= stops[i + 1] + 1e-6) {
+      removeIdx = i;
+      break;
+    }
+  }
+
+  const remaining: Segment2D[] = [];
+  const pAt = (t: number): Point2D => ({
+    x: seg.p1.x + (seg.p2.x - seg.p1.x) * t,
+    y: seg.p1.y + (seg.p2.y - seg.p1.y) * t,
+  });
+
+  // Merge contiguous kept intervals on left and right of removed interval
+  if (removeIdx > 0) {
+    remaining.push({ p1: pAt(0), p2: pAt(stops[removeIdx]) });
+  }
+  if (removeIdx < stops.length - 2) {
+    remaining.push({ p1: pAt(stops[removeIdx + 1]), p2: pAt(1) });
+  }
+  return remaining;
+}
+
+/**
+ * Trim a Circle using >= 2 intersection angles around the circle, removing the arc containing `clickAngle`.
+ */
+export function trimCircleByAngles(
+  circle: Circle2D,
+  cutAngles: readonly number[],
+  clickAngle: number,
+): Arc2D | null {
+  const normAngles = cutAngles.map(normalizeAngle).sort((a, b) => a - b);
+  const uniq: number[] = [];
+  for (const a of normAngles) {
+    if (uniq.length === 0 || a - uniq[uniq.length - 1] > 1e-5) {
+      uniq.push(a);
+    }
+  }
+  if (uniq.length >= 2 && TWO_PI - (uniq[uniq.length - 1] - uniq[0]) < 1e-5) {
+    uniq.pop();
+  }
+  if (uniq.length < 2) return null;
+
+  const ca = normalizeAngle(clickAngle);
+  // Find interval [uniq[i], uniq[(i+1)%n]] containing ca
+  let hitIdx = uniq.length - 1;
+  for (let i = 0; i < uniq.length; i++) {
+    const start = uniq[i];
+    const end = uniq[(i + 1) % uniq.length];
+    if (isAngleOnArc(ca, start, end, false, 1e-5)) {
+      hitIdx = i;
+      break;
+    }
+  }
+
+  // Remaining arc goes CCW from end of removed interval to start of removed interval
+  const startAngle = uniq[(hitIdx + 1) % uniq.length];
+  const endAngle = uniq[hitIdx];
+  return {
+    center: { ...circle.center },
+    radius: circle.radius,
+    startAngle,
+    endAngle,
+    clockwise: false,
+  };
+}
+
+/**
+ * Trim an Arc (CCW) using intersection angles along its sweep.
+ */
+export function trimArcByAngles(
+  arc: Arc2D,
+  cutAngles: readonly number[],
+  clickAngle: number,
+): Arc2D[] | null {
+  // Normalize to CCW representation
+  const start = arc.clockwise ? normalizeAngle(arc.endAngle) : normalizeAngle(arc.startAngle);
+  const end = arc.clockwise ? normalizeAngle(arc.startAngle) : normalizeAngle(arc.endAngle);
+  const totalSweep = arcSweepCCW(start, end);
+
+  const cutOffsets = cutAngles
+    .map((a) => normalizeAngle(normalizeAngle(a) - start))
+    .filter((o) => o > 1e-5 && o < totalSweep - 1e-5)
+    .sort((a, b) => a - b);
+
+  const uniq: number[] = [];
+  for (const o of cutOffsets) {
+    if (uniq.length === 0 || o - uniq[uniq.length - 1] > 1e-5) {
+      uniq.push(o);
+    }
+  }
+  if (uniq.length === 0) return null;
+
+  const stops = [0, ...uniq, totalSweep];
+  let clickOff = normalizeAngle(normalizeAngle(clickAngle) - start);
+  if (clickOff > totalSweep) {
+    // Clamp to nearest end
+    clickOff = clickOff - totalSweep < TWO_PI - clickOff ? totalSweep : 0;
+  }
+
+  let removeIdx = stops.length - 2;
+  for (let i = 0; i < stops.length - 1; i++) {
+    if (clickOff >= stops[i] - 1e-6 && clickOff <= stops[i + 1] + 1e-6) {
+      removeIdx = i;
+      break;
+    }
+  }
+
+  const out: Arc2D[] = [];
+  if (removeIdx > 0) {
+    out.push({
+      center: { ...arc.center },
+      radius: arc.radius,
+      startAngle: normalizeAngle(start),
+      endAngle: normalizeAngle(start + stops[removeIdx]),
+      clockwise: false,
+    });
+  }
+  if (removeIdx < stops.length - 2) {
+    out.push({
+      center: { ...arc.center },
+      radius: arc.radius,
+      startAngle: normalizeAngle(start + stops[removeIdx + 1]),
+      endAngle: normalizeAngle(start + totalSweep),
+      clockwise: false,
+    });
+  }
+  return out;
+}
+
+/**
+ * Extend one end of a segment (`extendEnd === 1` extends p1 backward t<0, `2` extends p2 forward t>1)
+ * to the nearest intersection parameter.
+ */
+export function extendSegmentByParams(
+  seg: Segment2D,
+  extendEnd: 1 | 2,
+  candidateParams: readonly number[],
+): Segment2D | null {
+  if (extendEnd === 2) {
+    const valid = candidateParams.filter((t) => t > 1 + 1e-5).sort((a, b) => a - b);
+    if (valid.length === 0) return null;
+    const t = valid[0];
+    return {
+      p1: { ...seg.p1 },
+      p2: { x: seg.p1.x + (seg.p2.x - seg.p1.x) * t, y: seg.p1.y + (seg.p2.y - seg.p1.y) * t },
+    };
+  } else {
+    const valid = candidateParams.filter((t) => t < -1e-5).sort((a, b) => b - a);
+    if (valid.length === 0) return null;
+    const t = valid[0];
+    return {
+      p1: { x: seg.p1.x + (seg.p2.x - seg.p1.x) * t, y: seg.p1.y + (seg.p2.y - seg.p1.y) * t },
+      p2: { ...seg.p2 },
+    };
+  }
+}
+
+/**
+ * Extend a CCW arc from either startAngle (backward CW) or endAngle (forward CCW)
+ */
+export function extendArcByAngles(
+  arc: Arc2D,
+  extendStart: boolean,
+  candidateAngles: readonly number[],
+): Arc2D | null {
+  const start = arc.clockwise ? normalizeAngle(arc.endAngle) : normalizeAngle(arc.startAngle);
+  const end = arc.clockwise ? normalizeAngle(arc.startAngle) : normalizeAngle(arc.endAngle);
+  const sweep = arcSweepCCW(start, end);
+  const gap = TWO_PI - sweep;
+  if (gap < 1e-5) return null;
+
+  if (!extendStart) {
+    // Extend endAngle forward CCW into the gap
+    const offsets = candidateAngles
+      .map((a) => normalizeAngle(normalizeAngle(a) - end))
+      .filter((o) => o > 1e-5 && o < gap - 1e-5)
+      .sort((a, b) => a - b);
+    if (offsets.length === 0) return null;
+    return {
+      center: { ...arc.center },
+      radius: arc.radius,
+      startAngle: start,
+      endAngle: normalizeAngle(end + offsets[0]),
+      clockwise: false,
+    };
+  } else {
+    // Extend startAngle backward CW into the gap
+    const offsets = candidateAngles
+      .map((a) => normalizeAngle(start - normalizeAngle(a)))
+      .filter((o) => o > 1e-5 && o < gap - 1e-5)
+      .sort((a, b) => a - b);
+    if (offsets.length === 0) return null;
+    return {
+      center: { ...arc.center },
+      radius: arc.radius,
+      startAngle: normalizeAngle(start - offsets[0]),
+      endAngle: end,
+      clockwise: false,
+    };
+  }
+}
+
+// ---------- HATCH PATTERN ENGINE (100% Custom Scanline Clipping!) ----------
+
+export type HatchPatternName =
+  | 'SOLID'
+  | 'ANSI31'
+  | 'ANSI32'
+  | 'ANSI37'
+  | 'CROSS'
+  | 'NET'
+  | 'DASH'
+  | 'DOTS'
+  | 'AR-BRICK'
+  | 'AR-CONC'
+  | 'HEX'
+  | 'ZIGZAG'
+  | 'GRASS';
+
+interface HatchLineFamily {
+  angleDeg: number;
+  spacing: number;
+  offsetX?: number;
+  offsetY?: number;
+  dash?: number[]; // [dashLen, gapLen, ...]
+}
+
+export const HATCH_DEFINITIONS: Record<Exclude<HatchPatternName, 'SOLID'>, HatchLineFamily[]> = {
+  ANSI31: [{ angleDeg: 45, spacing: 5 }],
+  ANSI32: [
+    { angleDeg: 45, spacing: 10 },
+    { angleDeg: 45, spacing: 10, offsetY: 2.8 },
+  ],
+  ANSI37: [
+    { angleDeg: 45, spacing: 5 },
+    { angleDeg: 135, spacing: 5 },
+  ],
+  CROSS: [
+    { angleDeg: 0, spacing: 6 },
+    { angleDeg: 90, spacing: 6 },
+  ],
+  NET: [
+    { angleDeg: 0, spacing: 4 },
+    { angleDeg: 90, spacing: 4 },
+  ],
+  DASH: [{ angleDeg: 0, spacing: 5, dash: [4, 2.5] }],
+  DOTS: [{ angleDeg: 0, spacing: 4, dash: [0.6, 3.4] }],
+  'AR-BRICK': [
+    { angleDeg: 0, spacing: 5 },
+    { angleDeg: 90, spacing: 10, dash: [5, 5], offsetY: 0 },
+    { angleDeg: 90, spacing: 10, dash: [5, 5], offsetX: 5, offsetY: 5 },
+  ],
+  'AR-CONC': [
+    { angleDeg: 25, spacing: 9, dash: [1.5, 7.5] },
+    { angleDeg: 110, spacing: 11, dash: [1.2, 9.8], offsetX: 3 },
+    { angleDeg: 165, spacing: 13, dash: [2.0, 11], offsetY: 4 },
+  ],
+  HEX: [
+    { angleDeg: 0, spacing: 8.66, dash: [5, 10] },
+    { angleDeg: 60, spacing: 8.66, dash: [5, 10] },
+    { angleDeg: 120, spacing: 8.66, dash: [5, 10] },
+  ],
+  ZIGZAG: [
+    { angleDeg: 45, spacing: 7, dash: [4.95, 4.95] },
+    { angleDeg: 135, spacing: 7, dash: [4.95, 4.95], offsetX: 3.5 },
+  ],
+  GRASS: [
+    { angleDeg: 70, spacing: 10, dash: [3, 9] },
+    { angleDeg: 110, spacing: 10, dash: [3, 9], offsetX: 2.2 },
+  ],
+};
+
+/**
+ * Clip hatch pattern lines inside an arbitrary set of closed polygons (even-odd rule supports islands/holes!).
+ */
+export function generateHatchSegments(
+  loops: readonly (readonly Point2D[])[],
+  pattern: HatchPatternName,
+  userAngleDeg = 0,
+  userScale = 1,
+  maxLinesPerFamily = 600,
+): Segment2D[] {
+  if (pattern === 'SOLID' || loops.length === 0) return [];
+  const defs = Object.prototype.hasOwnProperty.call(HATCH_DEFINITIONS, pattern)
+    ? HATCH_DEFINITIONS[pattern]
+    : HATCH_DEFINITIONS.ANSI31;
+  const s = Math.max(0.05, userScale);
+
+  const allPts: Point2D[] = [];
+  for (const loop of loops) {
+    for (const p of loop) allPts.push(p);
+  }
+  if (allPts.length < 3) return [];
+  const bb = bboxFromPoints(allPts);
+  const center = { x: (bb.minX + bb.maxX) * 0.5, y: (bb.minY + bb.maxY) * 0.5 };
+  const diag = Math.hypot(bb.maxX - bb.minX, bb.maxY - bb.minY);
+  if (diag < EPS) return [];
+
+  const out: Segment2D[] = [];
+
+  for (const fam of defs) {
+    const theta = (fam.angleDeg + userAngleDeg) * DEG2RAD;
+    const spacing = Math.max(diag / maxLinesPerFamily, fam.spacing * s);
+    const ox = (fam.offsetX ?? 0) * s;
+    const oy = (fam.offsetY ?? 0) * s;
+
+    // Rotate polygon vertices into hatch-local space where hatch lines are horizontal (y = const)
+    const rotLoops = loops.map((loop) =>
+      loop.map((p) => {
+        const q = rotatePoint(p, center, -theta);
+        return { x: q.x - center.x - ox, y: q.y - center.y - oy };
+      }),
+    );
+
+    let minY = Infinity, maxY = -Infinity;
+    for (const rl of rotLoops) {
+      for (const p of rl) {
+        if (p.y < minY) minY = p.y;
+        if (p.y > maxY) maxY = p.y;
+      }
+    }
+
+    const startK = Math.floor(minY / spacing);
+    const endK = Math.ceil(maxY / spacing);
+    const dash = fam.dash?.map((v) => v * s);
+
+    for (let k = startK; k <= endK; k++) {
+      const y = k * spacing;
+      const xs: number[] = [];
+
+      // Collect scanline intersections across all loops
+      for (const rl of rotLoops) {
+        const m = rl.length;
+        for (let i = 0; i < m; i++) {
+          const a = rl[i];
+          const b = rl[(i + 1) % m];
+          if ((a.y <= y && b.y > y) || (b.y <= y && a.y > y)) {
+            const t = (y - a.y) / (b.y - a.y);
+            xs.push(a.x + t * (b.x - a.x));
+          }
+        }
+      }
+      if (xs.length < 2) continue;
+      xs.sort((a, b) => a - b);
+
+      for (let i = 0; i + 1 < xs.length; i += 2) {
+        const x1 = xs[i];
+        const x2 = xs[i + 1];
+        if (x2 - x1 < EPS) continue;
+
+        if (!dash || dash.length < 2) {
+          const w1 = rotatePoint({ x: x1 + center.x + ox, y: y + center.y + oy }, center, theta);
+          const w2 = rotatePoint({ x: x2 + center.x + ox, y: y + center.y + oy }, center, theta);
+          out.push({ p1: w1, p2: w2 });
+        } else {
+          const period = dash.reduce((acc, v) => acc + v, 0);
+          if (period < EPS) continue;
+          let cur = Math.floor(x1 / period) * period;
+          let safety = 0;
+          while (cur < x2 && safety++ < 2000) {
+            let subX = cur;
+            for (let dIdx = 0; dIdx < dash.length; dIdx += 2) {
+              const segStart = Math.max(x1, subX);
+              const segEnd = Math.min(x2, subX + dash[dIdx]);
+              if (segEnd > segStart + EPS) {
+                const w1 = rotatePoint({ x: segStart + center.x + ox, y: y + center.y + oy }, center, theta);
+                const w2 = rotatePoint({ x: segEnd + center.x + ox, y: y + center.y + oy }, center, theta);
+                out.push({ p1: w1, p2: w2 });
+              }
+              subX += dash[dIdx] + (dash[dIdx + 1] ?? 0);
+            }
+            cur += period;
+          }
+        }
+      }
+    }
+  }
+
+  return out;
+}
+
+/** Generate revision cloud arcs along a closed/open polygon path */
+export function generateRevCloudVertices(points: readonly Point2D[], arcChord = 15, closed = true): PolylineVertex[] {
+  if (points.length < 2) return [];
+  const out: PolylineVertex[] = [];
+  const count = closed ? points.length : points.length - 1;
+  const bulge = 0.52; // classic puffy revision cloud arc
+  for (let i = 0; i < count; i++) {
+    const a = points[i];
+    const b = points[(i + 1) % points.length];
+    const d = dist(a, b);
+    const steps = Math.max(1, Math.round(d / Math.max(1, arcChord)));
+    for (let s = 0; s < steps; s++) {
+      const t = s / steps;
+      out.push({
+        x: a.x + (b.x - a.x) * t,
+        y: a.y + (b.y - a.y) * t,
+        bulge,
+      });
+    }
+  }
+  if (!closed) {
+    const last = points[points.length - 1];
+    out.push({ x: last.x, y: last.y, bulge: 0 });
+  }
+  return out;
+}
+
+export function crossSign(a: Point2D, b: Point2D, c: Point2D): number {
+  return cross(sub(b, a), sub(c, a));
+}
+
+export function polar(origin: Point2D, r: number, a: number): Point2D {
+  return polarPoint(origin, r, a);
+}

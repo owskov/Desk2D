@@ -1,0 +1,307 @@
+﻿<#
+.SYNOPSIS
+  Packages a self-contained Desk2D v1 Windows release ZIP (clean 2D CAD build without AI UI/agent bundle)
+  with full GNU GPL v3.0 license, launchers, Start Menu & File Association installers, and corresponding source archive.
+
+.PARAMETER Version
+  Release version string used in the output filename (default: 1.0.0 -> Desk2D-v1.0.0-win-x64.zip).
+
+.PARAMETER SkipBuild
+  Skip running `npm.cmd run build` and package the existing `dist/` folder directly (still verifies no AI UI in `dist/`).
+
+.PARAMETER IncludeThirdPartySource
+  Also download upstream source tarballs for `@mlightcad/libredwg-web` and GNU LibreDWG into `source/third-party/`.
+
+.PARAMETER OutDir
+  Output directory for the release ZIP and SHA-256 file (default: `<repo>\release`).
+#>
+[CmdletBinding()]
+param(
+  [string]$Version = '',
+  [switch]$SkipBuild,
+  [switch]$IncludeThirdPartySource,
+  [string]$OutDir = ''
+)
+
+$ErrorActionPreference = 'Stop'
+Set-StrictMode -Version Latest
+
+Add-Type -AssemblyName System.IO.Compression
+Add-Type -AssemblyName System.IO.Compression.FileSystem
+
+$repoRoot = Split-Path -Parent $PSScriptRoot
+if (-not $Version) {
+  $pkgPath = Join-Path $repoRoot 'package.json'
+  if (Test-Path -LiteralPath $pkgPath -PathType Leaf) {
+    $pkgMeta = Get-Content -LiteralPath $pkgPath -Raw -Encoding UTF8 | ConvertFrom-Json
+    if ($pkgMeta.version) { $Version = [string]$pkgMeta.version }
+  }
+  if (-not $Version) { $Version = '1.0.0' }
+}
+if (-not $OutDir) {
+  $OutDir = Join-Path $repoRoot 'release'
+}
+
+Write-Host "=== Desk2D v$Version Release Packager (Windows x64, GPL-3.0-or-later, Clean v1 without AI) ==="
+
+# 1. Build clean v1 production bundle (VITE_ENABLE_AI explicitly disabled)
+if (-not $SkipBuild) {
+  Write-Host '[1/5] Building clean v1 dist/ (AI disabled)...'
+  $prevEnableAi = $env:VITE_ENABLE_AI
+  try {
+    $env:VITE_ENABLE_AI = 'false'
+    Push-Location $repoRoot
+    try {
+      & npm.cmd run build
+      if ($LASTEXITCODE -ne 0) {
+        throw "npm.cmd run build failed with exit code $LASTEXITCODE"
+      }
+    } finally {
+      Pop-Location
+    }
+  } finally {
+    if ($null -eq $prevEnableAi) {
+      Remove-Item Env:VITE_ENABLE_AI -ErrorAction SilentlyContinue
+    } else {
+      $env:VITE_ENABLE_AI = $prevEnableAi
+    }
+  }
+} else {
+  Write-Host '[1/5] Skipping build (-SkipBuild); validating existing dist/...'
+}
+
+$distDir = Join-Path $repoRoot 'dist'
+$distIndex = Join-Path $distDir 'index.html'
+if (-not (Test-Path -LiteralPath $distIndex -PathType Leaf)) {
+  throw "dist/index.html not found at '$distIndex'. Run without -SkipBuild first."
+}
+
+# Hard guardrail: confirm AI panel & agent runtime were completely tree-shaken out of v1 dist/
+$jsBundles = Get-ChildItem -Path (Join-Path $distDir 'assets') -Filter '*.js' -File
+$aiLeakMarkers = @('AI & Voice Drafting Assistant', 'Ollama / OpenAI', 'Live MCP Co-pilot Bridge', 'AICHAT')
+foreach ($jf in $jsBundles) {
+  $content = Get-Content -LiteralPath $jf.FullName -Raw -Encoding UTF8
+  foreach ($marker in $aiLeakMarkers) {
+    if ($content.Contains($marker)) {
+      throw "Clean v1 verification FAILED: found AI marker '$marker' inside $($jf.Name). Rebuild with VITE_ENABLE_AI=false."
+    }
+  }
+}
+Write-Host "    Verified clean v1 dist/: $($jsBundles.Count) JS chunk(s), zero AI/agent UI markers."
+
+# 2. Verify full official GNU GPL v3 LICENSE
+$licenseFile = Join-Path $repoRoot 'LICENSE'
+if (-not (Test-Path -LiteralPath $licenseFile -PathType Leaf)) {
+  throw "LICENSE file not found at '$licenseFile'."
+}
+$licenseText = Get-Content -LiteralPath $licenseFile -Raw -Encoding UTF8
+if ($licenseText.Length -lt 30000 -or -not $licenseText.Contains('GNU GENERAL PUBLIC LICENSE') -or -not $licenseText.Contains('Version 3, 29 June 2007')) {
+  throw "LICENSE does not appear to contain the full official GNU GPL v3.0 text (found $($licenseText.Length) chars)."
+}
+
+# 3. Stage portable package
+$stageRoot = Join-Path ([System.IO.Path]::GetTempPath()) ("desk2d-v1-stage-" + [System.Guid]::NewGuid().ToString('N'))
+$pkgRootName = "Desk2D-v$Version-win-x64"
+$pkgDir = Join-Path $stageRoot $pkgRootName
+New-Item -ItemType Directory -Path $pkgDir -Force | Out-Null
+
+function Add-DirectoryToZip {
+  param(
+    [Parameter(Mandatory = $true)][string]$SourceDir,
+    [Parameter(Mandatory = $true)][string]$ZipPath,
+    [string]$RootPrefix = '',
+    [string[]]$ExcludeDirs = @(),
+    [string[]]$ExcludeExtensions = @()
+  )
+  if (Test-Path -LiteralPath $ZipPath) { Remove-Item -LiteralPath $ZipPath -Force }
+  $srcFull = (Resolve-Path -LiteralPath $SourceDir).Path.TrimEnd('\', '/')
+  $excludeDirSet = @{}
+  foreach ($d in $ExcludeDirs) { $excludeDirSet[$d.ToLowerInvariant()] = $true }
+  $excludeExtSet = @{}
+  foreach ($e in $ExcludeExtensions) { $excludeExtSet[$e.ToLowerInvariant()] = $true }
+
+  $zip = [System.IO.Compression.ZipFile]::Open($ZipPath, [System.IO.Compression.ZipArchiveMode]::Create)
+  try {
+    $stack = New-Object System.Collections.Generic.Stack[string]
+    $stack.Push($srcFull)
+    while ($stack.Count -gt 0) {
+      $cur = $stack.Pop()
+      foreach ($sub in [System.IO.Directory]::GetDirectories($cur)) {
+        $name = [System.IO.Path]::GetFileName($sub).ToLowerInvariant()
+        $relDir = $sub.Substring($srcFull.Length).TrimStart('\', '/').Replace('\', '/').ToLowerInvariant()
+        if ($excludeDirSet.ContainsKey($name) -or $excludeDirSet.ContainsKey($relDir)) { continue }
+        $stack.Push($sub)
+      }
+      foreach ($file in [System.IO.Directory]::GetFiles($cur)) {
+        $ext = [System.IO.Path]::GetExtension($file).ToLowerInvariant()
+        if ($excludeExtSet.ContainsKey($ext)) { continue }
+        $rel = $file.Substring($srcFull.Length).TrimStart('\', '/').Replace('\', '/')
+        $entryName = if ($RootPrefix) { "$RootPrefix/$rel" } else { $rel }
+        [System.IO.Compression.ZipFileExtensions]::CreateEntryFromFile(
+          $zip,
+          $file,
+          $entryName,
+          [System.IO.Compression.CompressionLevel]::Optimal
+        ) | Out-Null
+      }
+    }
+  } finally {
+    $zip.Dispose()
+  }
+}
+
+try {
+  Write-Host '[2/5] Staging dist/, desktop/, icon.ico, and LICENSE...'
+  Copy-Item -LiteralPath $distDir -Destination (Join-Path $pkgDir 'dist') -Recurse -Force
+  Copy-Item -LiteralPath (Join-Path $repoRoot 'desktop') -Destination (Join-Path $pkgDir 'desktop') -Recurse -Force
+
+  $iconSrc = Join-Path $repoRoot 'src-tauri\icons\icon.ico'
+  if (Test-Path -LiteralPath $iconSrc -PathType Leaf) {
+    Copy-Item -LiteralPath $iconSrc -Destination (Join-Path $pkgDir 'desktop\icon.ico') -Force
+  }
+  Copy-Item -LiteralPath $licenseFile -Destination (Join-Path $pkgDir 'LICENSE') -Force
+  foreach ($docFile in @('CHANGELOG.md', 'RELEASE_NOTES.md')) {
+    $docSrc = Join-Path $repoRoot $docFile
+    if (Test-Path -LiteralPath $docSrc -PathType Leaf) {
+      Copy-Item -LiteralPath $docSrc -Destination (Join-Path $pkgDir $docFile) -Force
+    }
+  }
+
+  # Read exact @mlightcad/libredwg-web version installed in package-lock / node_modules
+  $libredwgPkgPath = Join-Path $repoRoot 'node_modules\@mlightcad\libredwg-web\package.json'
+  $libredwgVer = '0.9.5'
+  if (Test-Path -LiteralPath $libredwgPkgPath -PathType Leaf) {
+    $libredwgMeta = Get-Content -LiteralPath $libredwgPkgPath -Raw -Encoding UTF8 | ConvertFrom-Json
+    if ($libredwgMeta.version) { $libredwgVer = [string]$libredwgMeta.version }
+  }
+
+  $readmeInstall = @"
+Desk2D v$Version — Open-Source Strictly 2D CAD Drafting Studio (Windows x64)
+License: GNU General Public License v3.0 or later (see LICENSE)
+
+========================================================================
+QUICK START (NO ADMIN RIGHTS REQUIRED)
+========================================================================
+1. Extract this entire ZIP folder to a permanent location, for example:
+     C:\Tools\Desk2D\
+
+2. Launch Desk2D:
+   - App Mode (dedicated window, Ctrl+N / Ctrl+W / Ctrl+S work directly):
+       Double-click:  desktop\Desk2D-App.cmd
+   - Web Mode (opens in your default web browser):
+       Double-click:  desktop\Desk2D-Web.cmd
+
+3. Optional — Add Start Menu Shortcuts ("Desk2D (App)" & "Desk2D (Web)"):
+   Right-click `desktop\Install-StartMenu-Shortcuts.ps1` -> "Run with PowerShell"
+   (or run in PowerShell:
+     powershell -ExecutionPolicy Bypass -File .\desktop\Install-StartMenu-Shortcuts.ps1 )
+
+4. Optional — Set Desk2D as Default App for .DWG, .DXF, .F2D, .DWT:
+   Open Desk2D -> click "Settings" -> "Windows File Associations",
+   OR run:
+     powershell -ExecutionPolicy Bypass -File .\desktop\Register-FileAssociations.ps1
+
+========================================================================
+HURTIG START (DANSK)
+========================================================================
+1. Udpak hele ZIP-mappen til en fast placering (f.eks. C:\Tools\Desk2D\).
+2. Start App-versionen via desktop\Desk2D-App.cmd (eller Web via Desk2D-Web.cmd).
+3. Tilføj evt. Startmenu-genveje med desktop\Install-StartMenu-Shortcuts.ps1.
+4. Sæt evt. som standardprogram for .dwg/.dxf/.f2d/.dwt inde under Settings.
+
+========================================================================
+GPL v3.0 CORRESPONDING SOURCE CODE
+========================================================================
+- Complete Desk2D source code is bundled in:  source\desk2d-source.zip
+- Third-party open-source dependency provenance: source\THIRD-PARTY-SOURCE.txt
+- Full GNU General Public License v3.0 text:     LICENSE
+"@
+  Set-Content -LiteralPath (Join-Path $pkgDir 'README-INSTALL.txt') -Value $readmeInstall -Encoding UTF8
+
+  Write-Host '[3/5] Bundling GPL v3.0 corresponding source archive (source/desk2d-source.zip)...'
+  $sourceOutDir = Join-Path $pkgDir 'source'
+  New-Item -ItemType Directory -Path $sourceOutDir -Force | Out-Null
+  $sourceZipPath = Join-Path $sourceOutDir 'desk2d-source.zip'
+  Add-DirectoryToZip `
+    -SourceDir $repoRoot `
+    -ZipPath $sourceZipPath `
+    -RootPrefix "desk2d-source-v$Version" `
+    -ExcludeDirs @('.git', 'node_modules', 'dist', 'dist-agent', 'release', 'coverage', '.vite', 'public/wasm', 'src-tauri/target') `
+    -ExcludeExtensions @('.tsbuildinfo')
+
+  $thirdPartyNotes = @"
+Desk2D v$Version — Third-Party Runtime Components & Corresponding Source Provenance
+======================================================================================
+
+1. @mlightcad/libredwg-web (version $libredwgVer)
+   - License: GNU General Public License v3.0 (GPL-3.0)
+   - Purpose: WebAssembly binary .DWG reader/writer bridge (bundled in dist/assets/libredwg-web*.wasm)
+   - Upstream Repository: https://github.com/mlightcad/libredwg-web
+   - npm Package: https://www.npmjs.com/package/@mlightcad/libredwg-web/v/$libredwgVer
+   - Tarball URL: https://registry.npmjs.org/@mlightcad/libredwg-web/-/libredwg-web-$libredwgVer.tgz
+
+2. GNU LibreDWG (compiled into @mlightcad/libredwg-web WASM binary)
+   - License: GNU General Public License v3.0 or later (GPL-3.0-or-later)
+   - Upstream Repository: https://git.savannah.gnu.org/cgit/libredwg.git
+   - Official Releases: https://ftp.gnu.org/gnu/libredwg/
+   - GitHub Mirror: https://github.com/LibreDWG/libredwg
+
+3. React & React DOM (19.x)
+   - License: MIT License
+   - Upstream Repository: https://github.com/facebook/react
+
+4. Build / Rebuild Instructions for Desk2D:
+   Extract source/desk2d-source.zip, then run with Node.js >= 20:
+     npm install
+     npm run build        # Clean v1 2D CAD build (AI disabled)
+     npm test             # Full unit test suite
+"@
+
+  if ($IncludeThirdPartySource) {
+    Write-Host '[3b/5] Downloading third-party GPL source tarballs (-IncludeThirdPartySource)...'
+    $tpDir = Join-Path $sourceOutDir 'third-party'
+    New-Item -ItemType Directory -Path $tpDir -Force | Out-Null
+    $downloads = @(
+      @{
+        Name = "mlightcad-libredwg-web-$libredwgVer.tgz"
+        Url  = "https://registry.npmjs.org/@mlightcad/libredwg-web/-/libredwg-web-$libredwgVer.tgz"
+      },
+      @{
+        Name = 'gnu-libredwg-0.13.3.tar.gz'
+        Url  = 'https://github.com/LibreDWG/libredwg/archive/refs/tags/0.13.3.tar.gz'
+      }
+    )
+    $tpChecksums = @()
+    foreach ($dl in $downloads) {
+      $dest = Join-Path $tpDir $dl.Name
+      Write-Host "    Downloading $($dl.Url)..."
+      Invoke-WebRequest -Uri $dl.Url -OutFile $dest -UseBasicParsing
+      $hash = (Get-FileHash -LiteralPath $dest -Algorithm SHA256).Hash.ToLowerInvariant()
+      $tpChecksums += "$hash  third-party/$($dl.Name)"
+    }
+    $thirdPartyNotes += "`n`nBundled Third-Party Source Tarballs (SHA-256):`n" + ($tpChecksums -join "`n") + "`n"
+  }
+  Set-Content -LiteralPath (Join-Path $sourceOutDir 'THIRD-PARTY-SOURCE.txt') -Value $thirdPartyNotes -Encoding UTF8
+
+  Write-Host '[4/5] Compressing final release ZIP...'
+  New-Item -ItemType Directory -Path $OutDir -Force | Out-Null
+  $finalZip = Join-Path $OutDir "$pkgRootName.zip"
+  Add-DirectoryToZip -SourceDir $stageRoot -ZipPath $finalZip
+
+  Write-Host '[5/5] Computing SHA-256 checksum...'
+  $zipInfo = Get-Item -LiteralPath $finalZip
+  $zipHash = (Get-FileHash -LiteralPath $finalZip -Algorithm SHA256).Hash.ToLowerInvariant()
+  $shaFile = "$finalZip.sha256"
+  Set-Content -LiteralPath $shaFile -Value "$zipHash  $($zipInfo.Name)" -Encoding ASCII
+
+  $mb = [Math]::Round($zipInfo.Length / 1MB, 2)
+  $srcMb = [Math]::Round((Get-Item -LiteralPath $sourceZipPath).Length / 1MB, 2)
+  Write-Host ''
+  Write-Host "SUCCESS: Created $finalZip ($mb MB, source archive $srcMb MB)"
+  Write-Host "SHA-256: $zipHash"
+  Write-Host "Checksum file: $shaFile"
+} finally {
+  if (Test-Path -LiteralPath $stageRoot) {
+    Remove-Item -LiteralPath $stageRoot -Recurse -Force -ErrorAction SilentlyContinue
+  }
+}

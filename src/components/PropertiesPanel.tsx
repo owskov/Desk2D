@@ -1,0 +1,901 @@
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { DEG2RAD, HatchPatternName, RAD2DEG } from '@geom/index';
+import {
+  ALL_LINETYPES,
+  CAD_SWATCH_PALETTE,
+  CadDocument,
+  CadEntity,
+  cloneEntity,
+  GDT_SYMBOL_CHAR,
+  GdtSymbol,
+  getEntityMetrics,
+  isEntityLocked,
+  LinetypeName,
+  STANDARD_LINEWEIGHTS,
+} from '@core/index';
+import { evaluateTableFormulas, exportTableToCsv } from '@scripting/index';
+
+/** Commit numeric property edits on blur / Enter / spinner step so typing "125" creates 1 undo entry, not 3! */
+const DraftNumberInput: React.FC<{
+  value: number;
+  step: number;
+  disabled?: boolean;
+  onCommit: (v: number) => void;
+}> = ({ value, step, disabled, onCommit }) => {
+  const formatted = String(Number(value.toFixed(4)));
+  const [draft, setDraft] = useState(formatted);
+  const [focused, setFocused] = useState(false);
+  const cancelOnBlurRef = useRef(false);
+
+  useEffect(() => {
+    if (!focused) setDraft(formatted);
+  }, [formatted, focused]);
+
+  const commit = (raw: string) => {
+    const v = parseFloat(raw);
+    if (Number.isFinite(v) && Math.abs(v - value) > 1e-9) {
+      onCommit(v);
+    } else {
+      setDraft(formatted);
+    }
+  };
+
+  return (
+    <input
+      type="number"
+      step={step}
+      disabled={disabled}
+      value={draft}
+      onFocus={() => {
+        cancelOnBlurRef.current = false;
+        setFocused(true);
+      }}
+      onChange={(e) => setDraft(e.target.value)}
+      onBlur={() => {
+        setFocused(false);
+        if (cancelOnBlurRef.current) {
+          cancelOnBlurRef.current = false;
+          setDraft(formatted);
+          return;
+        }
+        commit(draft);
+      }}
+      onKeyDown={(e) => {
+        if (e.key === 'Enter') {
+          // Trigger onBlur once so pressing Enter NEVER double-commits two undo entries!
+          cancelOnBlurRef.current = false;
+          (e.currentTarget as HTMLInputElement).blur();
+        } else if (e.key === 'Escape') {
+          e.preventDefault();
+          e.stopPropagation();
+          cancelOnBlurRef.current = true;
+          setDraft(formatted);
+          (e.currentTarget as HTMLInputElement).blur();
+        }
+      }}
+    />
+  );
+};
+
+interface PropertiesPanelProps {
+  doc: CadDocument;
+  selectedIds: Set<string>;
+  onUpdateEntities: (updater: (e: CadEntity) => CadEntity) => void;
+  onSelectIds: (ids: Set<string>) => void;
+  onClose: () => void;
+}
+
+const HATCH_PATTERNS: HatchPatternName[] = [
+  'SOLID',
+  'ANSI31',
+  'ANSI32',
+  'ANSI37',
+  'CROSS',
+  'NET',
+  'DASH',
+  'DOTS',
+  'AR-BRICK',
+  'AR-CONC',
+  'HEX',
+  'ZIGZAG',
+  'GRASS',
+];
+
+export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
+  doc,
+  selectedIds,
+  onUpdateEntities,
+  onSelectIds,
+  onClose,
+}) => {
+  const selected = useMemo(
+    () => (selectedIds.size === 0 ? [] : doc.entities.filter((e) => selectedIds.has(e.id))),
+    [doc.entities, selectedIds],
+  );
+  const single = selected.length === 1 ? selected[0] : null;
+  const prec = doc.settings.precision;
+  const singleLocked = single ? isEntityLocked(single, doc) : false;
+  const allLocked = selected.length > 0 && selected.every((e) => isEntityLocked(e, doc));
+  const anyLocked = selected.some((e) => isEntityLocked(e, doc));
+
+  const commonVal = <T,>(getter: (e: CadEntity) => T): T | '*VARIES*' => {
+    if (selected.length === 0) return '*VARIES*';
+    const first = getter(selected[0]);
+    for (let i = 1; i < selected.length; i++) {
+      if (getter(selected[i]) !== first) return '*VARIES*';
+    }
+    return first;
+  };
+
+  const updateUnlockedSelected = (updater: (e: CadEntity) => CadEntity) => {
+    if (allLocked) return;
+    const anyChanged = selected.some((ent) => {
+      if (isEntityLocked(ent, doc)) return false;
+      const next = updater(ent);
+      return next !== ent && JSON.stringify(next) !== JSON.stringify(ent);
+    });
+    if (!anyChanged) return;
+    onUpdateEntities((ent) => (selectedIds.has(ent.id) && !isEntityLocked(ent, doc) ? updater(ent) : ent));
+  };
+
+  const updateSingle = (fn: (copy: CadEntity) => void) => {
+    if (!single || singleLocked) return;
+    // Probe mutation first so rejected/no-op values (e.g. Radius <= 0) NEVER push phantom undo entries or dirty the doc!
+    const probe = cloneEntity(single);
+    fn(probe);
+    if (JSON.stringify(probe) === JSON.stringify(single)) return;
+    onUpdateEntities((e) => {
+      if (e.id !== single.id || isEntityLocked(e, doc)) return e;
+      const c = cloneEntity(e);
+      fn(c);
+      return c;
+    });
+  };
+
+  const numField = (label: string, val: number, onChange: (n: number) => void, step = 1) => (
+    <div className="prop-row" key={label}>
+      <label>{label}</label>
+      <DraftNumberInput value={val} step={step} disabled={singleLocked} onCommit={onChange} />
+    </div>
+  );
+
+  // Group counts by type when multiple selected
+  const typeCounts = new Map<string, number>();
+  for (const e of selected) typeCounts.set(e.type, (typeCounts.get(e.type) ?? 0) + 1);
+
+  const metrics = single ? getEntityMetrics(single, doc) : null;
+
+  return (
+    <aside className="cad-dock-panel left-dock">
+      <div className="dock-header">
+        <span>Properties Inspector</span>
+        <button type="button" className="dock-close" onClick={onClose} title="Close Properties (Ctrl+1)">
+          ✕
+        </button>
+      </div>
+
+      <div className="dock-body">
+        {selected.length === 0 ? (
+          <div className="prop-empty">
+            <div className="prop-section-title">Drawing Overview</div>
+            <div className="prop-kv"><span>Drawing</span><strong>{doc.name}</strong></div>
+            <div className="prop-kv"><span>Entities</span><strong>{doc.entities.length}</strong></div>
+            <div className="prop-kv"><span>Layers</span><strong>{doc.layers.length}</strong></div>
+            <div className="prop-kv"><span>Blocks</span><strong>{Object.keys(doc.blocks).length}</strong></div>
+            <div className="prop-kv"><span>Constraints</span><strong>{doc.constraints?.length ?? 0}</strong></div>
+            <div className="prop-kv"><span>Parameters</span><strong>{doc.parameters?.length ?? 0}</strong></div>
+            <div className="prop-kv"><span>Units</span><strong>{doc.settings.units}</strong></div>
+            <div className="prop-kv"><span>Grid Spacing</span><strong>{doc.settings.gridSpacing}</strong></div>
+            <p className="prop-hint">
+              Click any object or drag a selection box (Left→Right = Blue Window, Right→Left = Green Crossing) to inspect & edit exact geometry.
+            </p>
+          </div>
+        ) : (
+          <>
+            <div className="prop-selection-header">
+              <strong>
+                {single ? single.type.toUpperCase() : `Selection (${selected.length})`}
+              </strong>
+              {selected.length > 1 && (
+                <select
+                  className="prop-filter"
+                  value="ALL"
+                  onChange={(e) => {
+                    if (e.target.value === 'ALL') return;
+                    onSelectIds(new Set(selected.filter((x) => x.type === e.target.value).map((x) => x.id)));
+                  }}
+                >
+                  <option value="ALL">All ({selected.length})</option>
+                  {Array.from(typeCounts.entries()).map(([t, c]) => (
+                    <option key={t} value={t}>
+                      Filter: {t.toUpperCase()} ({c})
+                    </option>
+                  ))}
+                </select>
+              )}
+            </div>
+
+            {/* GENERAL PROPERTIES */}
+            {anyLocked && (
+              <div className="prop-hint" style={{ color: 'var(--amber)', marginBottom: 6 }}>
+                🔒 {allLocked ? 'Selected object is on a locked layer (read-only).' : 'Some selected objects are on locked layers and will be skipped.'}
+              </div>
+            )}
+            <div className="prop-section">
+              <div className="prop-section-title">General</div>
+
+              <div className="prop-row">
+                <label>Layer</label>
+                <select
+                  disabled={allLocked}
+                  value={String(commonVal((e) => e.layer))}
+                  onChange={(e) => {
+                    const layer = e.target.value;
+                    if (layer === '*VARIES*') return;
+                    updateUnlockedSelected((ent) => ({ ...ent, layer }));
+                  }}
+                >
+                  {commonVal((e) => e.layer) === '*VARIES*' && <option value="*VARIES*">*Varies*</option>}
+                  {doc.layers.map((l) => (
+                    <option key={l.name} value={l.name}>{l.name}</option>
+                  ))}
+                </select>
+              </div>
+
+              <div className="prop-row">
+                <label>Color</label>
+                <select
+                  disabled={allLocked}
+                  value={String(commonVal((e) => e.color))}
+                  onChange={(e) => {
+                    const color = e.target.value;
+                    if (color === '*VARIES*') return;
+                    updateUnlockedSelected((ent) => ({ ...ent, color, colorAci: undefined, colorTrueColor: undefined }));
+                  }}
+                >
+                  {commonVal((e) => e.color) === '*VARIES*' && <option value="*VARIES*">*Varies*</option>}
+                  <option value="BYLAYER">ByLayer</option>
+                  <option value="BYBLOCK">ByBlock</option>
+                  {CAD_SWATCH_PALETTE.map((sw) => (
+                    <option key={sw.hex} value={sw.hex}>{sw.name}</option>
+                  ))}
+                </select>
+              </div>
+
+              <div className="prop-row">
+                <label>Linetype</label>
+                <select
+                  disabled={allLocked}
+                  value={String(commonVal((e) => e.linetype))}
+                  onChange={(e) => {
+                    const lt = e.target.value as LinetypeName;
+                    if ((lt as string) === '*VARIES*') return;
+                    updateUnlockedSelected((ent) => ({ ...ent, linetype: lt }));
+                  }}
+                >
+                  {commonVal((e) => e.linetype) === '*VARIES*' && <option value="*VARIES*">*Varies*</option>}
+                  <option value="BYLAYER">ByLayer</option>
+                  {ALL_LINETYPES.map((lt) => (
+                    <option key={lt} value={lt}>{lt}</option>
+                  ))}
+                </select>
+              </div>
+
+              <div className="prop-row">
+                <label>Lineweight</label>
+                <select
+                  disabled={allLocked}
+                  value={String(commonVal((e) => e.lineweight))}
+                  onChange={(e) => {
+                    const lw = parseFloat(e.target.value);
+                    if (Number.isNaN(lw)) return;
+                    updateUnlockedSelected((ent) => ({ ...ent, lineweight: lw }));
+                  }}
+                >
+                  {commonVal((e) => e.lineweight) === '*VARIES*' && <option value="*VARIES*">*Varies*</option>}
+                  <option value="-1">ByLayer</option>
+                  {STANDARD_LINEWEIGHTS.map((w) => (
+                    <option key={w} value={w}>{w.toFixed(2)} mm</option>
+                  ))}
+                </select>
+              </div>
+
+              {single && numField('LT Scale', single.ltscale, (v) => updateSingle((c) => { c.ltscale = Math.max(0.05, v); }), 0.1)}
+              {single && numField('Transp %', Math.round((single.transparency ?? 0) * 100), (v) => updateSingle((c) => { c.transparency = Math.max(0, Math.min(0.9, v / 100)); }), 5)}
+              {single && (
+                <div className="prop-row">
+                  <label>Annotative</label>
+                  <input
+                    type="checkbox"
+                    disabled={singleLocked}
+                    checked={!!single.annotative}
+                    onChange={(e) => updateSingle((c) => { c.annotative = e.target.checked; })}
+                  />
+                </div>
+              )}
+              {single && single.type === 'insert' && doc.blocks[single.blockName]?.dynamicParams && (
+                <fieldset disabled={singleLocked} className="prop-section" style={{ marginTop: 6, border: 'none', padding: 0 }}>
+                  <div className="prop-section-title">Dynamic Block</div>
+                  {doc.blocks[single.blockName].dynamicParams!.map((param) => {
+                    if (param.kind === 'flip') {
+                      const isY = param.axis === 'y';
+                      return (
+                        <div className="prop-row" key={param.id}>
+                          <label>{param.name}</label>
+                          <input
+                            type="checkbox"
+                            checked={isY ? !!single.dynamicValues?.flipY : !!single.dynamicValues?.flipX}
+                            onChange={(e) =>
+                              updateSingle((c) => {
+                                if (c.type === 'insert') {
+                                  c.dynamicValues = {
+                                    ...(c.dynamicValues ?? {}),
+                                    ...(isY ? { flipY: e.target.checked } : { flipX: e.target.checked }),
+                                  };
+                                }
+                              })
+                            }
+                          />
+                        </div>
+                      );
+                    }
+                    if (param.kind === 'stretch') {
+                      const isY = param.axis === 'y';
+                      return (
+                        <React.Fragment key={param.id}>
+                          {numField(
+                            param.name,
+                            isY ? (single.dynamicValues?.stretchY ?? 0) : (single.dynamicValues?.stretchX ?? 0),
+                            (v) =>
+                              updateSingle((c) => {
+                                if (c.type === 'insert') {
+                                  c.dynamicValues = {
+                                    ...(c.dynamicValues ?? {}),
+                                    ...(isY ? { stretchY: v } : { stretchX: v }),
+                                  };
+                                }
+                              }),
+                            5,
+                          )}
+                        </React.Fragment>
+                      );
+                    }
+                    if (param.kind === 'rotate') {
+                      return (
+                        <React.Fragment key={param.id}>
+                          {numField(
+                            `${param.name} °`,
+                            (single.dynamicValues?.extraRotation ?? 0) * RAD2DEG,
+                            (v) =>
+                              updateSingle((c) => {
+                                if (c.type === 'insert') {
+                                  c.dynamicValues = { ...(c.dynamicValues ?? {}), extraRotation: v * DEG2RAD };
+                                }
+                              }),
+                            15,
+                          )}
+                        </React.Fragment>
+                      );
+                    }
+                    if (param.kind === 'visibility' && param.states) {
+                      const keys = Object.keys(param.states);
+                      return (
+                        <div className="prop-row" key={param.id}>
+                          <label>{param.name}</label>
+                          <select
+                            value={single.dynamicValues?.visibilityState ?? keys[0] ?? ''}
+                            onChange={(e) =>
+                              updateSingle((c) => {
+                                if (c.type === 'insert') {
+                                  c.dynamicValues = { ...(c.dynamicValues ?? {}), visibilityState: e.target.value };
+                                }
+                              })
+                            }
+                          >
+                            {keys.map((k) => (
+                              <option key={k} value={k}>{k}</option>
+                            ))}
+                          </select>
+                        </div>
+                      );
+                    }
+                    return null;
+                  })}
+                </fieldset>
+              )}
+              {single && single.type === 'insert' && (doc.blocks[single.blockName]?.attDefs?.length ?? 0) > 0 && (
+                <fieldset disabled={singleLocked} className="prop-section" style={{ marginTop: 6, border: 'none', padding: 0 }}>
+                  <div className="prop-section-title">Block Attributes</div>
+                  {doc.blocks[single.blockName].attDefs!.map((att) => (
+                    <div className="prop-row" key={att.tag}>
+                      <label>{att.tag}</label>
+                      <input
+                        type="text"
+                        disabled={singleLocked}
+                        value={single.attributes?.[att.tag] ?? att.defaultValue}
+                        onChange={(e) =>
+                          updateSingle((c) => {
+                            if (c.type === 'insert') {
+                              c.attributes = { ...(c.attributes ?? {}), [att.tag]: e.target.value };
+                            }
+                          })
+                        }
+                      />
+                    </div>
+                  ))}
+                </fieldset>
+              )}
+              {single && (
+                <div className="prop-row">
+                  <label>Hyperlink</label>
+                  <div style={{ display: 'flex', gap: 4, flex: 1 }}>
+                    <input
+                      type="text"
+                      disabled={singleLocked}
+                      style={{ flex: 1, minWidth: 0 }}
+                      placeholder="https://..."
+                      value={single.url ?? ''}
+                      onChange={(e) => updateSingle((c) => { c.url = e.target.value.trim() || undefined; })}
+                    />
+                    {single.url && (
+                      <button
+                        type="button"
+                        className="mini-btn"
+                        style={{ flex: '0 0 auto' }}
+                        onClick={() => {
+                          const safeUrl = /^https?:\/\//i.test(single.url!) ? single.url! : `https://${single.url!}`;
+                          window.open(safeUrl, '_blank', 'noopener,noreferrer');
+                        }}
+                        title="Open Hyperlink"
+                      >
+                        ↗
+                      </button>
+                    )}
+                  </div>
+                </div>
+              )}
+            </div>
+
+            {/* GEOMETRY PROPERTIES (SINGLE SELECTION) */}
+            {single && (
+              <div className="prop-section">
+                <div className="prop-section-title">Geometry</div>
+                <fieldset disabled={singleLocked} style={{ border: 'none', padding: 0, margin: 0 }}>
+
+                {single.type === 'line' && (
+                  <>
+                    {numField('Start X', single.p1.x, (v) => updateSingle((c) => { if (c.type === 'line') c.p1.x = v; }))}
+                    {numField('Start Y', single.p1.y, (v) => updateSingle((c) => { if (c.type === 'line') c.p1.y = v; }))}
+                    {numField('End X', single.p2.x, (v) => updateSingle((c) => { if (c.type === 'line') c.p2.x = v; }))}
+                    {numField('End Y', single.p2.y, (v) => updateSingle((c) => { if (c.type === 'line') c.p2.y = v; }))}
+                  </>
+                )}
+
+                {single.type === 'circle' && (
+                  <>
+                    {numField('Center X', single.center.x, (v) => updateSingle((c) => { if (c.type === 'circle') c.center.x = v; }))}
+                    {numField('Center Y', single.center.y, (v) => updateSingle((c) => { if (c.type === 'circle') c.center.y = v; }))}
+                    {numField('Radius', single.radius, (v) => updateSingle((c) => { if (c.type === 'circle' && v > 0) c.radius = v; }))}
+                    {numField('Diameter', single.radius * 2, (v) => updateSingle((c) => { if (c.type === 'circle' && v > 0) c.radius = v * 0.5; }))}
+                  </>
+                )}
+
+                {single.type === 'arc' && (
+                  <>
+                    {numField('Center X', single.center.x, (v) => updateSingle((c) => { if (c.type === 'arc') c.center.x = v; }))}
+                    {numField('Center Y', single.center.y, (v) => updateSingle((c) => { if (c.type === 'arc') c.center.y = v; }))}
+                    {numField('Radius', single.radius, (v) => updateSingle((c) => { if (c.type === 'arc' && v > 0) c.radius = v; }))}
+                    {numField('Start Deg', single.startAngle * RAD2DEG, (v) => updateSingle((c) => { if (c.type === 'arc') c.startAngle = v * DEG2RAD; }))}
+                    {numField('End Deg', single.endAngle * RAD2DEG, (v) => updateSingle((c) => { if (c.type === 'arc') c.endAngle = v * DEG2RAD; }))}
+                  </>
+                )}
+
+                {single.type === 'ellipse' && (
+                  <>
+                    {numField('Center X', single.center.x, (v) => updateSingle((c) => { if (c.type === 'ellipse') c.center.x = v; }))}
+                    {numField('Center Y', single.center.y, (v) => updateSingle((c) => { if (c.type === 'ellipse') c.center.y = v; }))}
+                    {numField('Radius X', single.rx, (v) => updateSingle((c) => { if (c.type === 'ellipse' && v > 0) c.rx = v; }))}
+                    {numField('Radius Y', single.ry, (v) => updateSingle((c) => { if (c.type === 'ellipse' && v > 0) c.ry = v; }))}
+                    {numField('Rotation °', single.rotation * RAD2DEG, (v) => updateSingle((c) => { if (c.type === 'ellipse') c.rotation = v * DEG2RAD; }))}
+                  </>
+                )}
+
+                {single.type === 'polyline' && (
+                  <>
+                    <div className="prop-kv"><span>Vertices</span><strong>{single.vertices.length}</strong></div>
+                    <div className="prop-row">
+                      <label>Closed</label>
+                      <input
+                        type="checkbox"
+                        checked={single.closed}
+                        onChange={(e) => updateSingle((c) => { if (c.type === 'polyline') c.closed = e.target.checked; })}
+                      />
+                    </div>
+                    {numField('Global Width', single.width ?? 0, (v) => updateSingle((c) => { if (c.type === 'polyline') c.width = v > 0 ? v : undefined; }), 0.5)}
+                  </>
+                )}
+
+                {(single.type === 'text' || single.type === 'mtext') && (
+                  <>
+                    <div className="prop-row col">
+                      <label>Content</label>
+                      <textarea
+                        rows={single.type === 'mtext' ? 3 : 2}
+                        value={single.text}
+                        onChange={(e) => updateSingle((c) => { if (c.type === 'text' || c.type === 'mtext') c.text = e.target.value; })}
+                      />
+                    </div>
+                    {numField('Pos X', single.position.x, (v) => updateSingle((c) => { if (c.type === 'text' || c.type === 'mtext') c.position.x = v; }))}
+                    {numField('Pos Y', single.position.y, (v) => updateSingle((c) => { if (c.type === 'text' || c.type === 'mtext') c.position.y = v; }))}
+                    {numField('Height', single.height, (v) => updateSingle((c) => { if ((c.type === 'text' || c.type === 'mtext') && v > 0.2) c.height = v; }))}
+                    {numField('Rotation °', single.rotation * RAD2DEG, (v) => updateSingle((c) => { if (c.type === 'text' || c.type === 'mtext') c.rotation = v * DEG2RAD; }))}
+                    <div className="prop-row">
+                      <label>Font</label>
+                      <select
+                        value={single.fontFamily ?? 'sans'}
+                        onChange={(e) => updateSingle((c) => { if (c.type === 'text' || c.type === 'mtext') c.fontFamily = e.target.value as any; })}
+                      >
+                        <option value="sans">Sans (Inter/Arial)</option>
+                        <option value="mono">Monospace (ISO)</option>
+                        <option value="serif">Serif (Roman)</option>
+                      </select>
+                    </div>
+                    <div className="prop-row">
+                      <label>Bold</label>
+                      <input type="checkbox" checked={!!single.bold} onChange={(e) => updateSingle((c) => { if (c.type === 'text' || c.type === 'mtext') c.bold = e.target.checked; })} />
+                    </div>
+                  </>
+                )}
+
+                {single.type === 'hatch' && (
+                  <>
+                    <div className="prop-row">
+                      <label>Pattern</label>
+                      <select
+                        value={single.pattern}
+                        onChange={(e) => updateSingle((c) => { if (c.type === 'hatch') c.pattern = e.target.value as HatchPatternName; })}
+                      >
+                        {HATCH_PATTERNS.map((p) => <option key={p} value={p}>{p}</option>)}
+                      </select>
+                    </div>
+                    {numField('Scale', single.scale, (v) => updateSingle((c) => { if (c.type === 'hatch' && v > 0.05) c.scale = v; }), 0.25)}
+                    {numField('Angle °', single.angle, (v) => updateSingle((c) => { if (c.type === 'hatch') c.angle = v; }), 15)}
+                  </>
+                )}
+
+                {single.type === 'dimension' && (
+                  <>
+                    <div className="prop-kv"><span>Dim Type</span><strong>{single.dimType.toUpperCase()}</strong></div>
+                    <div className="prop-row">
+                      <label>Override</label>
+                      <input
+                        type="text"
+                        placeholder="Auto value"
+                        value={single.textOverride ?? ''}
+                        onChange={(e) => updateSingle((c) => { if (c.type === 'dimension') c.textOverride = e.target.value || undefined; })}
+                      />
+                    </div>
+                    {numField('Dim Scale', single.dimScale ?? doc.dimStyle.scale, (v) => updateSingle((c) => { if (c.type === 'dimension' && v > 0.05) c.dimScale = v; }), 0.1)}
+                  </>
+                )}
+
+                {single.type === 'leader' && (
+                  <>
+                    <div className="prop-row col">
+                      <label>Callout Text</label>
+                      <input
+                        type="text"
+                        value={single.text}
+                        onChange={(e) => updateSingle((c) => { if (c.type === 'leader') c.text = e.target.value; })}
+                      />
+                    </div>
+                    {numField('Text Height', single.textHeight, (v) => updateSingle((c) => { if (c.type === 'leader' && v > 0.5) c.textHeight = v; }))}
+                  </>
+                )}
+
+                {single.type === 'insert' && (
+                  <>
+                    <div className="prop-kv"><span>Block Name</span><strong>{single.blockName}</strong></div>
+                    {numField('Pos X', single.position.x, (v) => updateSingle((c) => { if (c.type === 'insert') c.position.x = v; }))}
+                    {numField('Pos Y', single.position.y, (v) => updateSingle((c) => { if (c.type === 'insert') c.position.y = v; }))}
+                    {numField('Scale X', single.scaleX, (v) => updateSingle((c) => { if (c.type === 'insert' && v !== 0) c.scaleX = v; }), 0.1)}
+                    {numField('Scale Y', single.scaleY, (v) => updateSingle((c) => { if (c.type === 'insert' && v !== 0) c.scaleY = v; }), 0.1)}
+                    {numField('Rotation °', single.rotation * RAD2DEG, (v) => updateSingle((c) => { if (c.type === 'insert') c.rotation = v * DEG2RAD; }), 15)}
+                  </>
+                )}
+
+                {single.type === 'donut' && (
+                  <>
+                    {numField('Center X', single.center.x, (v) => updateSingle((c) => { if (c.type === 'donut') c.center.x = v; }))}
+                    {numField('Center Y', single.center.y, (v) => updateSingle((c) => { if (c.type === 'donut') c.center.y = v; }))}
+                    {numField('Inner R', single.innerRadius, (v) => updateSingle((c) => { if (c.type === 'donut' && v >= 0) c.innerRadius = v; }))}
+                    {numField('Outer R', single.outerRadius, (v) => updateSingle((c) => { if (c.type === 'donut' && v > 0) c.outerRadius = v; }))}
+                  </>
+                )}
+
+                {single.type === 'mline' && (
+                  <>
+                    {numField('Wall Width', single.width, (v) => updateSingle((c) => { if (c.type === 'mline' && v > 0) c.width = v; }))}
+                    <div className="prop-row">
+                      <label>Justify</label>
+                      <select value={single.justification} onChange={(e) => updateSingle((c) => { if (c.type === 'mline') c.justification = e.target.value as any; })}>
+                        <option value="top">Top</option>
+                        <option value="zero">Zero (Center)</option>
+                        <option value="bottom">Bottom</option>
+                      </select>
+                    </div>
+                    <div className="prop-row">
+                      <label>Closed</label>
+                      <input type="checkbox" checked={single.closed} onChange={(e) => updateSingle((c) => { if (c.type === 'mline') c.closed = e.target.checked; })} />
+                    </div>
+                    <div className="prop-row">
+                      <label>End Caps</label>
+                      <input type="checkbox" checked={single.caps} onChange={(e) => updateSingle((c) => { if (c.type === 'mline') c.caps = e.target.checked; })} />
+                    </div>
+                  </>
+                )}
+
+                {single.type === 'wipeout' && (
+                  <div className="prop-row">
+                    <label>Show Frame</label>
+                    <input type="checkbox" checked={single.showFrame} onChange={(e) => updateSingle((c) => { if (c.type === 'wipeout') c.showFrame = e.target.checked; })} />
+                  </div>
+                )}
+
+                {single.type === 'table' && (
+                  <>
+                    <div className="prop-row">
+                      <label>Title</label>
+                      <input type="text" value={single.title ?? ''} onChange={(e) => updateSingle((c) => { if (c.type === 'table') c.title = e.target.value; })} />
+                    </div>
+                    {numField('Text Height', single.textHeight, (v) => updateSingle((c) => { if (c.type === 'table' && v > 1) c.textHeight = v; }))}
+                    <div className="prop-kv"><span>Grid</span><strong>{single.rows} × {single.cols}</strong></div>
+                    <div style={{ maxHeight: 140, overflow: 'auto', margin: '4px 0', border: '1px solid var(--border)', borderRadius: 4, padding: 3 }}>
+                      {single.cells.slice(0, 8).map((row, ri) => (
+                        <div key={ri} style={{ display: 'flex', gap: 2, marginBottom: 2 }}>
+                          {row.slice(0, 4).map((val, ci) => {
+                            const fKey = `${ri},${ci}`;
+                            const display = single.formulas?.[fKey] ?? val;
+                            return (
+                              <input
+                                key={ci}
+                                type="text"
+                                disabled={singleLocked}
+                                style={{ flex: 1, minWidth: 36, fontSize: 10, padding: '1px 3px' }}
+                                value={display}
+                                onChange={(e) => {
+                                  if (singleLocked) return;
+                                  const nextVal = e.target.value;
+                                  onUpdateEntities((ent) => {
+                                    if (ent.id !== single.id || ent.type !== 'table' || isEntityLocked(ent, doc)) return ent;
+                                    const nextCells = ent.cells.map((r, rIdx) =>
+                                      rIdx === ri ? r.map((cell, cIdx) => (cIdx === ci ? nextVal : cell)) : r,
+                                    );
+                                    const nextFormulas = { ...(ent.formulas ?? {}) };
+                                    if (nextVal.trim().startsWith('=')) nextFormulas[fKey] = nextVal.trim();
+                                    else delete nextFormulas[fKey];
+                                    return evaluateTableFormulas({ ...ent, cells: nextCells, formulas: nextFormulas });
+                                  });
+                                }}
+                              />
+                            );
+                          })}
+                        </div>
+                      ))}
+                    </div>
+                    <button
+                      type="button"
+                      className="mini-btn"
+                      style={{ width: '100%' }}
+                      onClick={() => {
+                        const csv = exportTableToCsv(single);
+                        const blob = new Blob([csv], { type: 'text/csv' });
+                        const url = URL.createObjectURL(blob);
+                        const a = document.createElement('a');
+                        a.href = url;
+                        a.download = `${single.title || 'table'}.csv`;
+                        a.click();
+                        setTimeout(() => URL.revokeObjectURL(url), 1000);
+                      }}
+                    >
+                      Export Table CSV
+                    </button>
+                  </>
+                )}
+
+                {single.type === 'spline' && (
+                  <>
+                    <div className="prop-kv"><span>Points</span><strong>{single.points.length}</strong></div>
+                    <div className="prop-row">
+                      <label>Method</label>
+                      <select
+                        value={single.mode ?? 'fit'}
+                        onChange={(e) => updateSingle((c) => { if (c.type === 'spline') c.mode = e.target.value as 'fit' | 'cv'; })}
+                      >
+                        <option value="fit">Fit Points</option>
+                        <option value="cv">NURBS CV</option>
+                      </select>
+                    </div>
+                    <div className="prop-row">
+                      <label>Closed</label>
+                      <input type="checkbox" checked={single.closed} onChange={(e) => updateSingle((c) => { if (c.type === 'spline') c.closed = e.target.checked; })} />
+                    </div>
+                  </>
+                )}
+
+                {single.type === 'gradient' && (
+                  <>
+                    <div className="prop-row">
+                      <label>Style</label>
+                      <select
+                        value={single.gradientStyle}
+                        onChange={(e) => updateSingle((c) => { if (c.type === 'gradient') c.gradientStyle = e.target.value as any; })}
+                      >
+                        <option value="linear">Linear</option>
+                        <option value="radial">Radial</option>
+                        <option value="cylindrical">Cylindrical</option>
+                        <option value="spherical">Spherical</option>
+                      </select>
+                    </div>
+                    <div className="prop-row">
+                      <label>Color 1</label>
+                      <input type="color" value={single.color1} onChange={(e) => updateSingle((c) => { if (c.type === 'gradient') c.color1 = e.target.value; })} />
+                    </div>
+                    <div className="prop-row">
+                      <label>Color 2</label>
+                      <input type="color" value={single.color2} onChange={(e) => updateSingle((c) => { if (c.type === 'gradient') c.color2 = e.target.value; })} />
+                    </div>
+                    {numField('Angle °', single.angle, (v) => updateSingle((c) => { if (c.type === 'gradient') c.angle = v; }), 15)}
+                    {numField('Opacity', single.opacity ?? 0.65, (v) => updateSingle((c) => { if (c.type === 'gradient') c.opacity = Math.max(0.05, Math.min(1, v)); }), 0.1)}
+                  </>
+                )}
+
+                {single.type === 'region' && (
+                  <>
+                    <div className="prop-kv"><span>Loops</span><strong>{single.loops.length}</strong></div>
+                    {numField('Fill Opacity', single.fillOpacity ?? 0.16, (v) => updateSingle((c) => { if (c.type === 'region') c.fillOpacity = Math.max(0, Math.min(1, v)); }), 0.05)}
+                  </>
+                )}
+
+                {single.type === 'tolerance' && (() => {
+                  const MC_CHAR: Record<string, string> = { M: 'Ⓜ', L: 'Ⓛ', S: 'Ⓢ', P: 'Ⓟ' };
+                  const patchTol = (
+                    mutator: (c: Extract<CadEntity, { type: 'tolerance' }>) => void,
+                    field: 'symbol' | 'tolerance' | 'datum1' | 'datum2' | 'datum3',
+                  ) => {
+                    updateSingle((c) => {
+                      if (c.type !== 'tolerance') return;
+                      mutator(c);
+                      if (c.rawRows && c.rawRows.length > 0) {
+                        const rows = c.rawRows.map((r) => [...r]);
+                        const row0 = rows[0] ?? [];
+                        const datumOffset = row0.length >= 6 ? 3 : 2;
+                        const ensureCell = (idx: number) => {
+                          while (row0.length <= idx) row0.push('');
+                        };
+                        if (field === 'symbol') {
+                          ensureCell(0);
+                          row0[0] = GDT_SYMBOL_CHAR[c.symbol] ?? '';
+                        } else if (field === 'tolerance') {
+                          ensureCell(1);
+                          const mc = c.materialCondition ? (MC_CHAR[c.materialCondition.toUpperCase()] ?? '') : '';
+                          row0[1] = `${c.diameterSymbol ? '⌀' : ''}${c.toleranceValue}${mc}`;
+                        } else if (field === 'datum1') {
+                          ensureCell(datumOffset);
+                          row0[datumOffset] = c.datum1 ?? '';
+                        } else if (field === 'datum2') {
+                          ensureCell(datumOffset + 1);
+                          row0[datumOffset + 1] = c.datum2 ?? '';
+                        } else if (field === 'datum3') {
+                          ensureCell(datumOffset + 2);
+                          row0[datumOffset + 2] = c.datum3 ?? '';
+                        }
+                        rows[0] = row0;
+                        c.rawRows = rows;
+                      }
+                    });
+                  };
+                  return (
+                    <>
+                      <div className="prop-row">
+                        <label>GD&T Symbol</label>
+                        <select
+                          value={single.symbol}
+                          onChange={(e) => patchTol((c) => { c.symbol = e.target.value as GdtSymbol; }, 'symbol')}
+                        >
+                          {(Object.keys(GDT_SYMBOL_CHAR) as GdtSymbol[]).map((sym) => (
+                            <option key={sym} value={sym}>{GDT_SYMBOL_CHAR[sym]} {sym}</option>
+                          ))}
+                        </select>
+                      </div>
+                      <div className="prop-row">
+                        <label>Tolerance</label>
+                        <input type="text" value={single.toleranceValue} onChange={(e) => patchTol((c) => { c.toleranceValue = e.target.value; }, 'tolerance')} />
+                      </div>
+                      <div className="prop-row">
+                        <label>Diameter Ø</label>
+                        <input type="checkbox" checked={single.diameterSymbol} onChange={(e) => patchTol((c) => { c.diameterSymbol = e.target.checked; }, 'tolerance')} />
+                      </div>
+                      <div className="prop-row">
+                        <label>Datum 1</label>
+                        <input type="text" value={single.datum1 ?? ''} onChange={(e) => patchTol((c) => { c.datum1 = e.target.value.toUpperCase() || undefined; }, 'datum1')} />
+                      </div>
+                      <div className="prop-row">
+                        <label>Datum 2</label>
+                        <input type="text" value={single.datum2 ?? ''} onChange={(e) => patchTol((c) => { c.datum2 = e.target.value.toUpperCase() || undefined; }, 'datum2')} />
+                      </div>
+                      <div className="prop-row">
+                        <label>Datum 3</label>
+                        <input type="text" value={single.datum3 ?? ''} onChange={(e) => patchTol((c) => { c.datum3 = e.target.value.toUpperCase() || undefined; }, 'datum3')} />
+                      </div>
+                      {numField('Height', single.height, (v) => updateSingle((c) => { if (c.type === 'tolerance' && v > 1) c.height = v; }))}
+                    </>
+                  );
+                })()}
+
+                {single.type === 'arctext' && (
+                  <>
+                    <div className="prop-row">
+                      <label>Text</label>
+                      <input type="text" value={single.text} onChange={(e) => updateSingle((c) => { if (c.type === 'arctext') c.text = e.target.value; })} />
+                    </div>
+                    <div className="prop-row">
+                      <label>Side</label>
+                      <select value={single.side} onChange={(e) => updateSingle((c) => { if (c.type === 'arctext') c.side = e.target.value as 'convex' | 'concave'; })}>
+                        <option value="convex">Convex (Outside)</option>
+                        <option value="concave">Concave (Inside)</option>
+                      </select>
+                    </div>
+                    {numField('Height', single.height, (v) => updateSingle((c) => { if (c.type === 'arctext' && v > 0.5) c.height = v; }))}
+                    {numField('Offset', single.offsetFromArc ?? 0, (v) => updateSingle((c) => { if (c.type === 'arctext') c.offsetFromArc = v; }))}
+                  </>
+                )}
+
+                {single.type === 'xref' && (
+                  <>
+                    <div className="prop-kv"><span>Xref</span><strong>{single.name}</strong></div>
+                    <div className="prop-kv"><span>File</span><strong>{single.fileName}</strong></div>
+                    <div className="prop-row">
+                      <label>Loaded</label>
+                      <input type="checkbox" checked={single.loaded} onChange={(e) => updateSingle((c) => { if (c.type === 'xref') c.loaded = e.target.checked; })} />
+                    </div>
+                    {numField('Opacity', single.opacity ?? 0.5, (v) => updateSingle((c) => { if (c.type === 'xref') c.opacity = Math.max(0.1, Math.min(1, v)); }), 0.1)}
+                    <div className="prop-kv"><span>Clipped</span><strong>{single.clipPolygon?.length ? 'Yes' : 'No'}</strong></div>
+                  </>
+                )}
+
+                {single.type === 'image' && (
+                  <>
+                    <div className="prop-kv"><span>Image</span><strong>{single.name}</strong></div>
+                    {numField('Width', single.width, (v) => updateSingle((c) => { if (c.type === 'image' && v > 1) c.width = v; }))}
+                    {numField('Height', single.height, (v) => updateSingle((c) => { if (c.type === 'image' && v > 1) c.height = v; }))}
+                    {numField('Rotation °', single.rotation * RAD2DEG, (v) => updateSingle((c) => { if (c.type === 'image') c.rotation = v * DEG2RAD; }))}
+                    {numField('Opacity', single.opacity, (v) => updateSingle((c) => { if (c.type === 'image') c.opacity = Math.max(0.05, Math.min(1, v)); }), 0.1)}
+                  </>
+                )}
+
+                {single.groupId && (
+                  <div className="prop-kv"><span>Group</span><strong>{single.groupId}</strong></div>
+                )}
+                </fieldset>
+              </div>
+            )}
+
+            {/* COMPUTED MEASUREMENTS */}
+            {metrics && Object.keys(metrics).length > 0 && (
+              <div className="prop-section">
+                <div className="prop-section-title">Measurements ({doc.settings.units})</div>
+                {metrics.length !== undefined && <div className="prop-kv"><span>Length</span><strong>{metrics.length.toFixed(prec)}</strong></div>}
+                {metrics.perimeter !== undefined && <div className="prop-kv"><span>Perimeter</span><strong>{metrics.perimeter.toFixed(prec)}</strong></div>}
+                {metrics.area !== undefined && <div className="prop-kv"><span>Area</span><strong>{metrics.area.toFixed(prec)} {doc.settings.units}²</strong></div>}
+                {metrics.angleDeg !== undefined && <div className="prop-kv"><span>Angle</span><strong>{metrics.angleDeg.toFixed(2)}°</strong></div>}
+                {metrics.deltaX !== undefined && <div className="prop-kv"><span>Delta X</span><strong>{metrics.deltaX.toFixed(prec)}</strong></div>}
+                {metrics.deltaY !== undefined && <div className="prop-kv"><span>Delta Y</span><strong>{metrics.deltaY.toFixed(prec)}</strong></div>}
+              </div>
+            )}
+          </>
+        )}
+      </div>
+    </aside>
+  );
+});

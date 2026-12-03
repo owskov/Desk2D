@@ -1,0 +1,1049 @@
+import { HatchPatternName, Point2D, PolylineVertex } from '@geom/index';
+
+export type LinetypeName =
+  | 'BYLAYER'
+  | 'CONTINUOUS'
+  | 'DASHED'
+  | 'DASHED2'
+  | 'CENTER'
+  | 'CENTER2'
+  | 'HIDDEN'
+  | 'PHANTOM'
+  | 'DOT'
+  | 'DASHDOT'
+  | 'BORDER'
+  | 'DIVIDE';
+
+export type EntityColor = 'BYLAYER' | 'BYBLOCK' | string;
+
+export type CadUnit = 'mm' | 'cm' | 'm' | 'in' | 'ft';
+
+export interface Layer {
+  name: string;
+  /** Optional stable DXF/AutoLISP table-record handle preserved across renames */
+  handle?: string;
+  color: string; // hex e.g. '#ffffff'
+  linetype: Exclude<LinetypeName, 'BYLAYER'>;
+  lineweight: number; // in mm e.g. 0.25
+  visible: boolean;
+  frozen: boolean;
+  locked: boolean;
+  printable: boolean;
+  /** Layer transparency 0 (opaque) to 0.9 (90% transparent) */
+  transparency?: number;
+  description?: string;
+}
+
+export interface LayerState {
+  id: string;
+  name: string;
+  layers: Layer[];
+  createdAt: string;
+}
+
+export interface TextStyle {
+  name: string;
+  /** Optional stable DXF/AutoLISP table-record handle preserved across renames */
+  handle?: string;
+  fontFamily: 'sans' | 'mono' | 'serif';
+  height: number; // 0 = variable
+  widthFactor: number; // 1.0 default
+  obliqueDeg: number; // 0 default
+  bold: boolean;
+  italic: boolean;
+  annotative?: boolean;
+}
+
+export interface DimStyle {
+  name: string;
+  textHeight: number;
+  arrowSize: number;
+  extOffset: number;
+  extExtend: number;
+  precision: number;
+  unitSuffix: string;
+  scale: number;
+  tickStyle: 'arrow' | 'archtick' | 'dot';
+  textColor: EntityColor;
+  lineColor: EntityColor;
+  /** Optional alternate unit multiplier (e.g. 1/25.4 for inches in [brackets]) */
+  altUnits?: boolean;
+  altScale?: number;
+  altSuffix?: string;
+  /** Optional plus/minus tolerance display */
+  toleranceMode?: 'none' | 'symmetrical' | 'deviation' | 'limits';
+  toleranceUpper?: number;
+  toleranceLower?: number;
+  /** Linear measurement scale factor ($DIMLFAC / DXF 144, e.g. 2 for 1:2 scaled details) */
+  linearFactor?: number;
+  /** Measurement rounding increment ($DIMRND / DXF 45, 0 = none) */
+  roundOff?: number;
+  /** Linear unit format ($DIMLUNIT / DXF 277: 2=Decimal, 3=Engineering, 4=Architectural, 5=Fractional) */
+  unitFormat?: number;
+  /** Zero suppression bitmask ($DIMZIN / DXF 78: 4=leading, 8=trailing) */
+  zeroSuppression?: number;
+  annotative?: boolean;
+}
+
+export interface OsnapModes {
+  endpoint: boolean;
+  midpoint: boolean;
+  center: boolean;
+  geometricCenter: boolean;
+  quadrant: boolean;
+  intersection: boolean;
+  perpendicular: boolean;
+  tangent: boolean;
+  nearest: boolean;
+  node: boolean;
+  extension?: boolean;
+  parallel?: boolean;
+  insertion?: boolean;
+}
+
+export interface DrawingSettings {
+  units: CadUnit;
+  precision: number;
+  gridVisible: boolean;
+  gridSpacing: number;
+  gridMajorEvery: number;
+  snapEnabled: boolean;
+  snapSpacing: number;
+  /** Isometric snap mode & active isoplane (Ctrl+E / F5) */
+  isometricSnap?: boolean;
+  isoplane?: 'left' | 'top' | 'right';
+  ortho: boolean;
+  polar: boolean;
+  polarAngleDeg: number;
+  osnapEnabled: boolean;
+  osnapModes: OsnapModes;
+  otrack: boolean;
+  dynInput: boolean;
+  showLineweights: boolean;
+  ltscale: number;
+  pdmode: number; // 0=dot, 1=none, 2=plus, 3=X, 34=circle+plus (supports full AutoCAD PDMODE bitmasks)
+  pdsize: number;
+  filletRadius: number;
+  chamferDist1: number;
+  chamferDist2: number;
+  offsetDist: number;
+  hatchPattern: HatchPatternName;
+  hatchScale: number;
+  hatchAngle: number;
+  textHeight: number;
+  polygonSides: number;
+  donutInner: number;
+  donutOuter: number;
+  mlineWidth: number;
+  mlineJustification: 'top' | 'zero' | 'bottom';
+  wipeoutFrame: boolean;
+  /** Current annotation scale denominator (e.g. 1 = 1:1, 50 = 1:50) */
+  annotativeScale?: number;
+  /** Default transparency for newly created objects (0..0.9) */
+  defaultTransparency?: number;
+  /** Show parametric constraint icon badges on canvas */
+  showConstraints?: boolean;
+  /** Exact AutoCAD OSMODE bitmask (0..32767, bit 16384 suppresses running osnaps) */
+  osmode?: number;
+  /** Exact AutoCAD AUTOSNAP bitmask (0..63) */
+  autosnap?: number;
+  /** Exact AutoCAD DYNMODE setting (-3..3) */
+  dynmode?: number;
+  /** Exact AutoCAD CMDECHO setting (0 or 1) */
+  cmdecho?: number;
+}
+
+export interface UcsState {
+  origin: Point2D;
+  /** Rotation in radians CCW */
+  rotation: number;
+}
+
+export interface NamedView {
+  id: string;
+  name: string;
+  camera: CameraState;
+}
+
+export interface AssociativeArrayMeta {
+  arrayId: string;
+  kind: 'rect' | 'polar' | 'path';
+  rows?: number;
+  cols?: number;
+  rowSpacing?: number;
+  colSpacing?: number;
+  center?: Point2D;
+  count?: number;
+  fillAngleDeg?: number;
+  rotateItems?: boolean;
+  pathEntityId?: string;
+}
+
+export interface BaseEntity {
+  id: string;
+  /** Optional preserved DXF object handle (group code 5, uppercase hex) imported from DXF for HANDENT / ENTGET / DXFOUT round-trip. */
+  dxfHandle?: string;
+  type: string;
+  layer: string;
+  color: EntityColor;
+  /** Optional explicit AutoCAD Color Index (1..255) preserved when exact hex collides (e.g. ACI 255 pure white vs ACI 7 adaptive). */
+  colorAci?: number;
+  /** True when the entity color was explicitly assigned as a 24-bit TrueColor (DXF group 420), even if its RGB matches an ACI palette entry. */
+  colorTrueColor?: boolean;
+  linetype: LinetypeName;
+  lineweight: number; // -1 = BYLAYER, otherwise mm
+  ltscale: number;
+  visible?: boolean;
+  groupId?: string;
+  /** Per-object transparency 0..0.9 (undefined = BYLAYER) */
+  transparency?: number;
+  /** Attached hyperlink (GOTOURL) */
+  url?: string;
+  /** Annotative flag — scales automatically with annotativeScale */
+  annotative?: boolean;
+  /** Associative array membership metadata */
+  arrayMeta?: AssociativeArrayMeta;
+}
+
+export interface LineEntity extends BaseEntity {
+  type: 'line';
+  p1: Point2D;
+  p2: Point2D;
+}
+
+export interface PolylineEntity extends BaseEntity {
+  type: 'polyline';
+  vertices: PolylineVertex[];
+  closed: boolean;
+  width?: number;
+}
+
+export interface CircleEntity extends BaseEntity {
+  type: 'circle';
+  center: Point2D;
+  radius: number;
+}
+
+export interface ArcEntity extends BaseEntity {
+  type: 'arc';
+  center: Point2D;
+  radius: number;
+  startAngle: number; // radians CCW
+  endAngle: number;   // radians CCW
+  clockwise?: boolean;
+}
+
+export interface EllipseEntity extends BaseEntity {
+  type: 'ellipse';
+  center: Point2D;
+  rx: number;
+  ry: number;
+  rotation: number; // radians CCW
+  startAngle?: number;
+  endAngle?: number;
+}
+
+export interface SplineEntity extends BaseEntity {
+  type: 'spline';
+  points: Point2D[];
+  closed: boolean;
+  /** 'fit' = Catmull-Rom fit points (default), 'cv' = NURBS Control Vertices */
+  mode?: 'fit' | 'cv';
+  degree?: number;
+  /** Optional explicit NURBS knot vector (length = points.length + degree + 1) */
+  knots?: number[];
+  /** Optional rational NURBS control-point weights (length = points.length) */
+  weights?: number[];
+}
+
+export interface XLineEntity extends BaseEntity {
+  type: 'xline';
+  origin: Point2D;
+  dir: Point2D; // unit vector
+}
+
+export interface RayEntity extends BaseEntity {
+  type: 'ray';
+  origin: Point2D;
+  dir: Point2D; // unit vector
+}
+
+export interface PointEntity extends BaseEntity {
+  type: 'point';
+  position: Point2D;
+  /** Optional DXF group 50 angle in radians */
+  angle?: number;
+}
+
+export interface TextEntity extends BaseEntity {
+  type: 'text';
+  position: Point2D;
+  text: string;
+  height: number;
+  rotation: number; // radians CCW
+  align: 'left' | 'center' | 'right';
+  fontFamily?: 'sans' | 'mono' | 'serif';
+  bold?: boolean;
+  italic?: boolean;
+  styleName?: string;
+  widthFactor?: number;
+  obliqueDeg?: number;
+  /** Dynamic FIELD template string, e.g. "%<\\AcVar Date>%" */
+  fieldExpr?: string;
+}
+
+export interface MTextEntity extends BaseEntity {
+  type: 'mtext';
+  position: Point2D;
+  text: string;
+  height: number;
+  width: number;
+  rotation: number; // radians CCW
+  lineSpacing: number;
+  fontFamily?: 'sans' | 'mono' | 'serif';
+  bold?: boolean;
+  italic?: boolean;
+  styleName?: string;
+  backgroundMask?: boolean;
+  maskColor?: string;
+  fieldExpr?: string;
+}
+
+export interface HatchEntity extends BaseEntity {
+  type: 'hatch';
+  loops: Point2D[][];
+  pattern: HatchPatternName;
+  scale: number;
+  angle: number; // degrees
+  solidOpacity?: number;
+  /** Associative boundary source entity IDs (null/empty entries preserve loop index alignment for unmatched loops) */
+  associativeIds?: (string | null)[];
+}
+
+export type GradientStyle = 'linear' | 'radial' | 'cylindrical' | 'spherical';
+
+export interface GradientEntity extends BaseEntity {
+  type: 'gradient';
+  loops: Point2D[][];
+  color1: string;
+  color2: string;
+  gradientStyle: GradientStyle;
+  angle: number; // degrees
+  opacity?: number;
+}
+
+export interface RegionEntity extends BaseEntity {
+  type: 'region';
+  /** Outer & hole polygon loops (even-odd winding) */
+  loops: Point2D[][];
+  fillOpacity?: number;
+}
+
+export type DimensionKind =
+  | 'linear'
+  | 'aligned'
+  | 'angular'
+  | 'radius'
+  | 'diameter'
+  | 'ordinate'
+  | 'arcLength'
+  | 'jogged';
+
+export interface DimensionEntity extends BaseEntity {
+  type: 'dimension';
+  dimType: DimensionKind;
+  p1: Point2D; // linear/aligned start, angular vertex, circle/arc center
+  p2: Point2D; // linear/aligned end, angular ray1 point, circle rim / arc start
+  p3?: Point2D; // angular ray2 point, arcLength end point
+  textPos: Point2D; // dimension line location
+  linearDir?: 'auto' | 'horizontal' | 'vertical';
+  /** Explicit measurement axis angle in radians for rotated linear dimensions (AutoCAD DXF group 50) */
+  rotation?: number;
+  /** Explicit axis for ordinate dimensions (from AutoCAD DXF group 70 bit 64: 'x' vs 'y') */
+  ordinateAxis?: 'x' | 'y';
+  textOverride?: string;
+  dimScale?: number;
+  styleName?: string;
+  /** Jog center / bend point for DIMJOGGED / DIMJOGLINE */
+  jogPoint?: Point2D;
+  /** Dimension break gap markers (DIMBREAK) */
+  breaks?: Point2D[];
+  /** Inspection pill box (DIMINSPECT) */
+  inspection?: { shape: 'round' | 'angular'; label?: string; rate?: string };
+  /** Associative attachment refs so dimension updates when geometry moves */
+  assocRef1?: { entityId: string; pointRole: 'p1' | 'p2' | 'center' | 'start' | 'end' | 'vertex' | 'rim'; vertexIndex?: number; angle?: number };
+  assocRef2?: { entityId: string; pointRole: 'p1' | 'p2' | 'center' | 'start' | 'end' | 'vertex' | 'rim'; vertexIndex?: number; angle?: number };
+  assocRef3?: { entityId: string; pointRole: 'p1' | 'p2' | 'center' | 'start' | 'end' | 'vertex' | 'rim'; vertexIndex?: number; angle?: number };
+}
+
+export type GdtSymbol =
+  | 'position'
+  | 'perpendicularity'
+  | 'parallelism'
+  | 'concentricity'
+  | 'flatness'
+  | 'straightness'
+  | 'circularity'
+  | 'cylindricity'
+  | 'profileLine'
+  | 'profileSurface'
+  | 'angularity'
+  | 'runout'
+  | 'totalRunout'
+  | 'symmetry';
+
+export interface ToleranceEntity extends BaseEntity {
+  type: 'tolerance';
+  position: Point2D;
+  height: number;
+  symbol: GdtSymbol;
+  diameterSymbol: boolean;
+  toleranceValue: string;
+  materialCondition: '' | 'M' | 'L' | 'S';
+  datum1?: string;
+  datum2?: string;
+  datum3?: string;
+  /** Optional X-direction orientation angle in radians CCW (default 0 = horizontal `(1, 0)`) */
+  rotation?: number;
+  /** Additional stacked control-frame / datum rows below the primary row */
+  extraRows?: string[];
+  /** Lossless cell matrix (row -> cells) preserving empty symbol cells, empty datum slots, 6-cell rows, trailing empty cells & blank rows */
+  rawRows?: string[][];
+}
+
+export interface ArcTextEntity extends BaseEntity {
+  type: 'arctext';
+  center: Point2D;
+  radius: number;
+  startAngle: number;
+  endAngle: number;
+  text: string;
+  height: number;
+  side: 'convex' | 'concave';
+  offsetFromArc?: number;
+}
+
+export interface LeaderEntity extends BaseEntity {
+  type: 'leader';
+  points: Point2D[];
+  /** Optional extra arrow branches for MLEADER */
+  extraLeaders?: Point2D[][];
+  text: string;
+  textHeight: number;
+  arrowSize?: number;
+  blockName?: string;
+}
+
+export interface InsertEntity extends BaseEntity {
+  type: 'insert';
+  blockName: string;
+  position: Point2D;
+  scaleX: number;
+  scaleY: number;
+  rotation: number; // radians CCW
+  attributes?: Record<string, string>;
+  /** Dynamic block parameter overrides */
+  dynamicValues?: {
+    stretchX?: number;
+    stretchY?: number;
+    flipX?: boolean;
+    flipY?: boolean;
+    extraRotation?: number;
+    visibilityState?: string;
+  };
+  /** Optional world-space clip polygon (preserved from XCLIP -> XBIND) */
+  clipPolygon?: Point2D[];
+  /** Optional per-ATTRIB geometry/visibility overrides from imported DXF/DWG INSERT records */
+  attributeOverrides?: Record<
+    string,
+    {
+      position?: Point2D;
+      height?: number;
+      rotation?: number;
+      align?: 'left' | 'center' | 'right';
+      invisible?: boolean;
+      styleName?: string;
+      widthFactor?: number;
+      obliqueDeg?: number;
+      layer?: string;
+      color?: EntityColor;
+    }
+  >;
+}
+
+export interface DonutEntity extends BaseEntity {
+  type: 'donut';
+  center: Point2D;
+  innerRadius: number;
+  outerRadius: number;
+}
+
+export interface WipeoutEntity extends BaseEntity {
+  type: 'wipeout';
+  points: Point2D[];
+  showFrame: boolean;
+}
+
+export interface TableEntity extends BaseEntity {
+  type: 'table';
+  position: Point2D; // top-left corner
+  rows: number;
+  cols: number;
+  colWidths: number[];
+  rowHeights: number[];
+  cells: string[][];
+  textHeight: number;
+  title?: string;
+  /** Merged cell spans: [row, col, rowSpan, colSpan] */
+  mergedCells?: Array<{ row: number; col: number; rowSpan: number; colSpan: number }>;
+  /** Optional raw formula expressions matching cells[r][c] */
+  formulas?: Record<string, string>;
+}
+
+export interface MLineEntity extends BaseEntity {
+  type: 'mline';
+  points: Point2D[];
+  width: number;
+  justification: 'top' | 'zero' | 'bottom';
+  closed: boolean;
+  caps: boolean;
+}
+
+export interface ImageEntity extends BaseEntity {
+  type: 'image';
+  position: Point2D; // bottom-left corner in CAD world
+  width: number;
+  height: number;
+  rotation: number; // radians CCW
+  opacity: number;
+  dataUrl: string;
+  name: string;
+  /** Optional world-space clip polygon (IMAGECLIP) */
+  clipPolygon?: Point2D[];
+}
+
+export interface XrefEntity extends BaseEntity {
+  type: 'xref';
+  name: string;
+  fileName: string;
+  position: Point2D;
+  scaleX: number;
+  scaleY: number;
+  rotation: number;
+  opacity: number;
+  loaded: boolean;
+  /** Embedded snapshot of referenced drawing entities */
+  entities: CadEntity[];
+  /** Optional world-space clipping boundary (XCLIP) */
+  clipPolygon?: Point2D[];
+}
+
+export type CadEntity =
+  | LineEntity
+  | PolylineEntity
+  | CircleEntity
+  | ArcEntity
+  | EllipseEntity
+  | SplineEntity
+  | XLineEntity
+  | RayEntity
+  | PointEntity
+  | TextEntity
+  | MTextEntity
+  | HatchEntity
+  | GradientEntity
+  | RegionEntity
+  | DimensionEntity
+  | ToleranceEntity
+  | ArcTextEntity
+  | LeaderEntity
+  | InsertEntity
+  | DonutEntity
+  | WipeoutEntity
+  | TableEntity
+  | MLineEntity
+  | ImageEntity
+  | XrefEntity;
+
+export type EntityType = CadEntity['type'];
+
+export interface BlockAttributeDef {
+  tag: string;
+  prompt: string;
+  defaultValue: string;
+  position: Point2D; // relative to block basePoint
+  height: number;
+  rotation?: number;
+  align?: 'left' | 'center' | 'right';
+  /** DXF group 70 bit 1: attribute is hidden (does not render or plot) */
+  invisible?: boolean;
+  styleName?: string;
+  widthFactor?: number;
+  obliqueDeg?: number;
+  layer?: string;
+  color?: EntityColor;
+}
+
+export interface DynamicBlockParam {
+  id: string;
+  kind: 'stretch' | 'flip' | 'rotate' | 'visibility';
+  name: string;
+  position: Point2D;
+  axis?: 'x' | 'y';
+  /** For visibility parameters: named visibility states mapping to entity indices */
+  states?: Record<string, number[]>;
+}
+
+export interface BlockDefinition {
+  name: string;
+  basePoint: Point2D;
+  entities: CadEntity[];
+  description?: string;
+  attDefs?: BlockAttributeDef[];
+  dynamicParams?: DynamicBlockParam[];
+}
+
+export type GeometricConstraintKind =
+  | 'coincident'
+  | 'collinear'
+  | 'concentric'
+  | 'fix'
+  | 'parallel'
+  | 'perpendicular'
+  | 'horizontal'
+  | 'vertical'
+  | 'tangent'
+  | 'smooth'
+  | 'symmetric'
+  | 'equal';
+
+export type DimensionalConstraintKind =
+  | 'distance'
+  | 'horizontalDist'
+  | 'verticalDist'
+  | 'radius'
+  | 'diameter'
+  | 'angle';
+
+export interface ParametricConstraint {
+  id: string;
+  category: 'geometric' | 'dimensional';
+  kind: GeometricConstraintKind | DimensionalConstraintKind;
+  entityIds: string[];
+  /** Optional endpoint indices (0=p1/start, 1=p2/end, 2=center) */
+  pointIndices?: number[];
+  /** For dimensional constraints */
+  parameterName?: string;
+  expression?: string;
+  targetValue?: number;
+}
+
+export interface UserParameter {
+  name: string;
+  expression: string;
+  value: number;
+  description?: string;
+}
+
+export interface PaperViewport {
+  id: string;
+  /** Sheet coordinates in mm from bottom-left of paper */
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  camera: CameraState;
+  /** Scale denominator (e.g., 50 means 1:50; 0 = Fit) */
+  scale: number;
+  locked: boolean;
+  frozenLayers: string[];
+  clipPolygon?: Point2D[];
+}
+
+export interface PlotStyleEntry {
+  sourceColor: string;
+  outputColor: string; // 'OBJECT' or hex
+  lineweightMm: number; // -1 = object lineweight
+  screening: number; // 0..100
+}
+
+export interface TraceOverlay {
+  id: string;
+  name: string;
+  author: string;
+  createdAt: string;
+  visible: boolean;
+  entities: CadEntity[];
+}
+
+export type PaperSizeName = 'A4' | 'A3' | 'A2' | 'A1' | 'A0' | 'Letter' | 'ArchD';
+
+export interface LayoutConfig {
+  id: string;
+  name: string;
+  paperSize: PaperSizeName;
+  orientation: 'landscape' | 'portrait';
+  scale: number; // 0 = Fit to paper, otherwise 1:N (e.g. 50 means 1:50)
+  monochrome: boolean;
+  showTitleBlock: boolean;
+  title: string;
+  author: string;
+  drawingNumber: string;
+  revision: string;
+  /** Multiple custom Paper Space viewports (MVIEW) */
+  viewports?: PaperViewport[];
+  /** Entities drawn directly in Paper Space */
+  paperEntities?: CadEntity[];
+  /** Optional CTB plot style table name */
+  plotStyleName?: string;
+}
+
+export interface CameraState {
+  /** World X at viewport center */
+  x: number;
+  /** World Y at viewport center */
+  y: number;
+  /** Pixels per world unit */
+  zoom: number;
+}
+
+export interface CadDocument {
+  id: string;
+  name: string;
+  version: string;
+  entities: CadEntity[];
+  layers: Layer[];
+  currentLayer: string;
+  blocks: Record<string, BlockDefinition>;
+  dimStyle: DimStyle;
+  dimStyles?: DimStyle[];
+  textStyles?: TextStyle[];
+  currentTextStyle?: string;
+  layerStates?: LayerState[];
+  groups?: Record<string, { name: string; description?: string }>;
+  constraints?: ParametricConstraint[];
+  parameters?: UserParameter[];
+  traces?: TraceOverlay[];
+  activeTraceId?: string | null;
+  ctbTable?: PlotStyleEntry[];
+  customAliases?: Record<string, string>;
+  tiledVports?: 'single' | '2v' | '2h' | '4';
+  settings: DrawingSettings;
+  layouts: LayoutConfig[];
+  activeSpace: 'model' | string; // 'model' or layout id
+  camera: CameraState;
+  ucs: UcsState;
+  namedViews: NamedView[];
+  createdAt: string;
+  modifiedAt: string;
+}
+
+export const PAPER_SIZES_MM: Record<PaperSizeName, { width: number; height: number }> = {
+  A4: { width: 210, height: 297 },
+  A3: { width: 297, height: 420 },
+  A2: { width: 420, height: 594 },
+  A1: { width: 594, height: 841 },
+  A0: { width: 841, height: 1189 },
+  Letter: { width: 215.9, height: 279.4 },
+  ArchD: { width: 609.6, height: 914.4 },
+};
+
+export function createDefaultSettings(units: CadUnit = 'mm'): DrawingSettings {
+  const isIn = units === 'in';
+  const isFt = units === 'ft';
+  const isCm = units === 'cm';
+  const isM = units === 'm';
+  const s = isIn ? 0.05 : isFt ? 0.025 : isCm ? 0.1 : isM ? 0.01 : 1;
+  return {
+    units,
+    precision: isIn || isFt || isM ? 3 : 2,
+    gridVisible: true,
+    gridSpacing: isIn ? 1 : isFt ? 1 : isCm ? 1 : isM ? 0.5 : 10,
+    gridMajorEvery: 5,
+    snapEnabled: false,
+    snapSpacing: isIn ? 0.5 : isFt ? 0.25 : isCm ? 0.5 : isM ? 0.1 : 5,
+    ortho: false,
+    polar: true,
+    polarAngleDeg: 45,
+    osnapEnabled: true,
+    osnapModes: {
+      endpoint: true,
+      midpoint: true,
+      center: true,
+      geometricCenter: true,
+      quadrant: true,
+      intersection: true,
+      perpendicular: true,
+      tangent: true,
+      nearest: false,
+      node: true,
+      extension: true,
+      parallel: false,
+      insertion: true,
+    },
+    otrack: true,
+    dynInput: true,
+    showLineweights: false,
+    ltscale: 1,
+    pdmode: 34,
+    pdsize: isIn ? 0.125 : Number((6 * s).toFixed(4)),
+    filletRadius: isIn ? 0.25 : Number((10 * s).toFixed(4)),
+    chamferDist1: isIn ? 0.25 : Number((10 * s).toFixed(4)),
+    chamferDist2: isIn ? 0.25 : Number((10 * s).toFixed(4)),
+    offsetDist: isIn ? 0.5 : Number((10 * s).toFixed(4)),
+    hatchPattern: 'ANSI31',
+    hatchScale: isIn ? 0.25 : isFt ? 0.1 : isCm ? 0.1 : isM ? 0.05 : 1,
+    hatchAngle: 0,
+    textHeight: isIn ? 0.125 : Number((12 * s).toFixed(4)),
+    polygonSides: 6,
+    donutInner: isIn ? 0.25 : Number((10 * s).toFixed(4)),
+    donutOuter: isIn ? 0.5 : Number((20 * s).toFixed(4)),
+    mlineWidth: isIn ? 0.5 : Number((20 * s).toFixed(4)),
+    mlineJustification: 'zero',
+    wipeoutFrame: true,
+  };
+}
+
+export function createDefaultDimStyle(units: CadUnit = 'mm'): DimStyle {
+  if (units === 'in') {
+    return {
+      name: 'ANSI-IN',
+      textHeight: 0.125,
+      arrowSize: 0.125,
+      extOffset: 0.0625,
+      extExtend: 0.125,
+      precision: 3,
+      unitSuffix: '',
+      scale: 1,
+      tickStyle: 'arrow',
+      textColor: 'BYLAYER',
+      lineColor: 'BYLAYER',
+    };
+  }
+  if (units === 'ft') {
+    return {
+      name: 'ANSI-FT',
+      textHeight: 0.25,
+      arrowSize: 0.2,
+      extOffset: 0.1,
+      extExtend: 0.15,
+      precision: 3,
+      unitSuffix: '',
+      scale: 1,
+      tickStyle: 'arrow',
+      textColor: 'BYLAYER',
+      lineColor: 'BYLAYER',
+    };
+  }
+  if (units === 'cm') {
+    return {
+      name: 'ISO-CM',
+      textHeight: 1,
+      arrowSize: 0.6,
+      extOffset: 0.3,
+      extExtend: 0.4,
+      precision: 2,
+      unitSuffix: '',
+      scale: 1,
+      tickStyle: 'arrow',
+      textColor: 'BYLAYER',
+      lineColor: 'BYLAYER',
+    };
+  }
+  if (units === 'm') {
+    return {
+      name: 'ISO-M',
+      textHeight: 0.1,
+      arrowSize: 0.06,
+      extOffset: 0.03,
+      extExtend: 0.04,
+      precision: 3,
+      unitSuffix: '',
+      scale: 1,
+      tickStyle: 'arrow',
+      textColor: 'BYLAYER',
+      lineColor: 'BYLAYER',
+    };
+  }
+  return {
+    name: 'ISO-25',
+    textHeight: 10,
+    arrowSize: 6,
+    extOffset: 3,
+    extExtend: 4,
+    precision: 2,
+    unitSuffix: '',
+    scale: 1,
+    tickStyle: 'arrow',
+    textColor: 'BYLAYER',
+    lineColor: 'BYLAYER',
+  };
+}
+
+export function createDefaultLayers(): Layer[] {
+  return [
+    {
+      name: '0',
+      color: '#e6edf3',
+      linetype: 'CONTINUOUS',
+      lineweight: 0.25,
+      visible: true,
+      frozen: false,
+      locked: false,
+      printable: true,
+      description: 'Default CAD Layer',
+    },
+    {
+      name: 'DIMENSIONS',
+      color: '#38bdf8',
+      linetype: 'CONTINUOUS',
+      lineweight: 0.18,
+      visible: true,
+      frozen: false,
+      locked: false,
+      printable: true,
+      description: 'Dimensions & Annotations',
+    },
+    {
+      name: 'CENTER',
+      color: '#f87171',
+      linetype: 'CENTER',
+      lineweight: 0.18,
+      visible: true,
+      frozen: false,
+      locked: false,
+      printable: true,
+      description: 'Centerlines & Axes',
+    },
+    {
+      name: 'HIDDEN',
+      color: '#fbbf24',
+      linetype: 'HIDDEN',
+      lineweight: 0.18,
+      visible: true,
+      frozen: false,
+      locked: false,
+      printable: true,
+      description: 'Hidden Geometry',
+    },
+    {
+      name: 'HATCH',
+      color: '#94a3b8',
+      linetype: 'CONTINUOUS',
+      lineweight: 0.13,
+      visible: true,
+      frozen: false,
+      locked: false,
+      printable: true,
+      description: 'Section Hatches & Fills',
+    },
+    {
+      name: 'TEXT',
+      color: '#4ade80',
+      linetype: 'CONTINUOUS',
+      lineweight: 0.25,
+      visible: true,
+      frozen: false,
+      locked: false,
+      printable: true,
+      description: 'Labels & Callouts',
+    },
+    {
+      name: 'DEFPOINTS',
+      color: '#64748b',
+      linetype: 'CONTINUOUS',
+      lineweight: 0.13,
+      visible: true,
+      frozen: false,
+      locked: false,
+      printable: false,
+      description: 'Non-printing Construction Geometry',
+    },
+  ];
+}
+
+export function createDefaultLayouts(units: CadUnit = 'mm'): LayoutConfig[] {
+  const isImp = units === 'in' || units === 'ft';
+  const sz1: PaperSizeName = isImp ? 'ArchD' : 'A3';
+  const sz2: PaperSizeName = isImp ? 'Letter' : 'A4';
+  return [
+    {
+      id: 'layout-1',
+      name: `Layout 1 (${sz1})`,
+      paperSize: sz1,
+      orientation: 'landscape',
+      scale: 0,
+      monochrome: false,
+      showTitleBlock: true,
+      title: 'UNTITLED DRAWING',
+      author: 'Free2dCad User',
+      drawingNumber: 'DWG-001',
+      revision: 'A',
+    },
+    {
+      id: 'layout-2',
+      name: `Layout 2 (${sz2})`,
+      paperSize: sz2,
+      orientation: 'landscape',
+      scale: 0,
+      monochrome: true,
+      showTitleBlock: true,
+      title: 'UNTITLED DRAWING',
+      author: 'Free2dCad User',
+      drawingNumber: 'DWG-002',
+      revision: 'A',
+    },
+  ];
+}
+
+export function createDefaultTextStyles(): TextStyle[] {
+  return [
+    { name: 'Standard', fontFamily: 'sans', height: 0, widthFactor: 1, obliqueDeg: 0, bold: false, italic: false },
+    { name: 'Technical', fontFamily: 'mono', height: 0, widthFactor: 0.95, obliqueDeg: 0, bold: false, italic: false },
+    { name: 'Title', fontFamily: 'sans', height: 0, widthFactor: 1.05, obliqueDeg: 0, bold: true, italic: false },
+    { name: 'Architectural', fontFamily: 'serif', height: 0, widthFactor: 1, obliqueDeg: 0, bold: false, italic: false },
+  ];
+}
+
+export function createBlankDocument(name = 'Drawing1', units: CadUnit = 'mm'): CadDocument {
+  const now = new Date().toISOString();
+  const defDim = createDefaultDimStyle(units);
+  const archTextH = units === 'mm' ? 12 : Number((defDim.textHeight * 1.2).toFixed(4));
+  const archArrow = units === 'mm' ? 5 : Number((defDim.arrowSize * 0.85).toFixed(4));
+  const tolUpper = units === 'in' ? 0.005 : units === 'm' ? 0.001 : units === 'cm' ? 0.005 : 0.05;
+  const initZoom = units === 'in' ? 40 : units === 'ft' ? 30 : units === 'm' ? 80 : units === 'cm' ? 15 : 2.0;
+  return {
+    id: `doc-${Math.random().toString(36).slice(2, 10)}`,
+    name,
+    version: '3.0.0',
+    entities: [],
+    layers: createDefaultLayers(),
+    currentLayer: '0',
+    blocks: {},
+    dimStyle: defDim,
+    dimStyles: [
+      defDim,
+      { ...defDim, name: 'ARCH-TICK', tickStyle: 'archtick', textHeight: archTextH, arrowSize: archArrow },
+      { ...defDim, name: 'MECH-TOL', tickStyle: 'arrow', precision: 3, toleranceMode: 'symmetrical', toleranceUpper: tolUpper },
+    ],
+    textStyles: createDefaultTextStyles(),
+    currentTextStyle: 'Standard',
+    layerStates: [],
+    groups: {},
+    constraints: [],
+    parameters: [],
+    traces: [],
+    activeTraceId: null,
+    ctbTable: [],
+    customAliases: {},
+    tiledVports: 'single',
+    settings: createDefaultSettings(units),
+    layouts: createDefaultLayouts(units),
+    activeSpace: 'model',
+    camera: { x: 0, y: 0, zoom: initZoom },
+    ucs: { origin: { x: 0, y: 0 }, rotation: 0 },
+    namedViews: [],
+    createdAt: now,
+    modifiedAt: now,
+  };
+}

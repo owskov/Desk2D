@@ -1,0 +1,9 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "default",
+  "description": "Default capability for Free2dCad multi-instance desktop windows",
+  "windows": ["main"],
+  "permissions": [
+    "core:default"
+  ]
+}

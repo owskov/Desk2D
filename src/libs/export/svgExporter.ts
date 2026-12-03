@@ -1,0 +1,672 @@
+import {
+  angleBetweenPoints,
+  arcEndpoints,
+  arcSweepCCW,
+  BBox,
+  bboxExpand,
+  bboxSize,
+  computeMLineOutlines,
+  decomposePolyline,
+  generateHatchSegments,
+  isBBoxValid,
+  matBlockTransform,
+  Point2D,
+  polarPoint,
+  RAD2DEG,
+  sampleArc,
+  sampleEllipse,
+  sampleEllipticalArc,
+} from '@geom/index';
+import { evaluateFieldText } from '@scripting/index';
+import {
+  arctextGlyphs,
+  CadDocument,
+  CadEntity,
+  computeDimensionGeometry,
+  computeDimensionTextPos,
+  computeDimensionTicks,
+  documentBBox,
+  getToleranceDisplayRows,
+  isEntityVisible,
+  LINETYPE_DASHES,
+  resolveDimStyle,
+  resolveEntityColor,
+  resolveEntityLinetype,
+  resolveEntityLineweight,
+  resolveInsertEntities,
+  sampleSplineEntity,
+  transformEntityByMatrix,
+} from '@core/index';
+
+export interface SvgExportOptions {
+  theme?: 'light' | 'dark';
+  monochrome?: boolean;
+  padding?: number;
+  background?: boolean;
+  /** Optional target world viewport bbox used to scale stroke widths for cropped previews */
+  viewportBBox?: BBox;
+}
+
+const SAFE_SVG_COLOR_RE =
+  /^(#[0-9a-fA-F]{3,8}|[a-zA-Z]{3,24}|rgba?\(\s*\d{1,3}\s*,\s*\d{1,3}\s*,\s*\d{1,3}(?:\s*,\s*(?:0|1|0?\.\d+))?\s*\))$/i;
+const SAFE_SVG_RASTER_DATA_URL_RE =
+  /^data:image\/(png|jpeg|jpg|webp|gif|bmp);base64,[A-Za-z0-9+/=\s]+$/i;
+
+function safeSvgColor(c: string | undefined, fallback = '#e6edf3'): string {
+  if (!c) return fallback;
+  const trimmed = c.trim();
+  return SAFE_SVG_COLOR_RE.test(trimmed) ? trimmed : fallback;
+}
+
+function stripIllegalXmlChars(s: string): string {
+  // Strip XML 1.0 illegal control chars, U+FFFE/U+FFFF noncharacters, and unpaired UTF-16 surrogates
+  let out = '';
+  for (let i = 0; i < s.length; i++) {
+    const code = s.charCodeAt(i);
+    if (
+      (code >= 0x00 && code <= 0x08) ||
+      code === 0x0b ||
+      code === 0x0c ||
+      (code >= 0x0e && code <= 0x1f) ||
+      code === 0x7f ||
+      code === 0xfffe ||
+      code === 0xffff
+    ) {
+      continue;
+    }
+    if (code >= 0xd800 && code <= 0xdbff) {
+      const next = i + 1 < s.length ? s.charCodeAt(i + 1) : 0;
+      if (next >= 0xdc00 && next <= 0xdfff) {
+        out += s[i] + s[i + 1];
+        i++;
+      }
+      continue;
+    }
+    if (code >= 0xdc00 && code <= 0xdfff) {
+      continue;
+    }
+    out += s[i];
+  }
+  return out;
+}
+
+function escXml(s: string): string {
+  return stripIllegalXmlChars(s)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&apos;');
+}
+
+let activeMinDecimals = 4;
+
+function precisionForSpan(span: number): number {
+  if (!Number.isFinite(span) || span <= 0) return 4;
+  return Math.min(12, Math.max(4, Math.ceil(-Math.log10(span)) + 3));
+}
+
+function fmt(n: number, minDecimals = activeMinDecimals): string {
+  if (!Number.isFinite(n) || Math.abs(n) < 1e-12) return '0';
+  const abs = Math.abs(n);
+  const magDecimals = abs >= 1 ? 4 : Math.min(12, Math.max(4, Math.ceil(-Math.log10(abs)) + 3));
+  const decimals = Math.min(12, Math.max(minDecimals, magDecimals));
+  return n.toFixed(decimals).replace(/(\.\d*?[1-9])0+$|\.0+$/, '$1');
+}
+
+function renderEntitySvg(
+  entity: CadEntity,
+  doc: CadDocument,
+  opts: Required<Omit<SvgExportOptions, 'viewportBBox'>>,
+  strokeScale: number,
+  parentColor?: string,
+  clipDefs?: string[],
+  depth = 0,
+): string[] {
+  if (depth > 8) return [];
+  const out: string[] = [];
+  const rawColor = resolveEntityColor(entity, doc, opts.theme, parentColor);
+  const fallbackCol = opts.theme === 'light' ? '#111827' : '#f8fafc';
+  const color = opts.monochrome ? fallbackCol : safeSvgColor(rawColor, fallbackCol);
+  const lt = resolveEntityLinetype(entity, doc);
+  const lw = Math.max(0.15, resolveEntityLineweight(entity, doc)) * strokeScale;
+  const dashes = Object.prototype.hasOwnProperty.call(LINETYPE_DASHES, lt) ? LINETYPE_DASHES[lt] : [];
+  const dashAttr =
+    dashes.length > 0
+      ? ` stroke-dasharray="${dashes.map((d) => fmt(d * doc.settings.ltscale * entity.ltscale * 0.5)).join(' ')}"`
+      : '';
+
+  const strokeAttrs = `stroke="${color}" stroke-width="${fmt(lw)}" fill="none" stroke-linecap="round" stroke-linejoin="round"${dashAttr}`;
+
+  // Note: CAD Y is up; SVG Y is down -> flip Y with -y!
+  const Y = (y: number) => fmt(-y);
+
+  switch (entity.type) {
+    case 'line':
+      out.push(
+        `<line x1="${fmt(entity.p1.x)}" y1="${Y(entity.p1.y)}" x2="${fmt(entity.p2.x)}" y2="${Y(entity.p2.y)}" ${strokeAttrs}/>`,
+      );
+      break;
+
+    case 'polyline': {
+      const pieces = decomposePolyline(entity.vertices, entity.closed);
+      if (pieces.length === 0) break;
+      let d = `M ${fmt(pieces[0].p1.x)} ${Y(pieces[0].p1.y)}`;
+      for (const pc of pieces) {
+        if (pc.kind === 'line') {
+          d += ` L ${fmt(pc.p2.x)} ${Y(pc.p2.y)}`;
+        } else {
+          const pts = sampleArc(pc.arc, undefined, 16);
+          for (let i = 1; i < pts.length; i++) {
+            d += ` L ${fmt(pts[i].x)} ${Y(pts[i].y)}`;
+          }
+        }
+      }
+      if (entity.closed) d += ' Z';
+      const wAttr = entity.width ? `stroke="${color}" stroke-width="${fmt(entity.width)}" fill="none" stroke-linejoin="round"${dashAttr}` : strokeAttrs;
+      out.push(`<path d="${d}" ${wAttr}/>`);
+      break;
+    }
+
+    case 'circle':
+      out.push(
+        `<circle cx="${fmt(entity.center.x)}" cy="${Y(entity.center.y)}" r="${fmt(entity.radius)}" ${strokeAttrs}/>`,
+      );
+      break;
+
+    case 'arc': {
+      const { start, end } = arcEndpoints(entity);
+      const sweep = entity.clockwise
+        ? arcSweepCCW(entity.endAngle, entity.startAngle)
+        : arcSweepCCW(entity.startAngle, entity.endAngle);
+      const largeArc = sweep > Math.PI ? 1 : 0;
+      // Because Y is inverted, CCW in CAD = sweepFlag 0 in SVG!
+      const sweepFlag = entity.clockwise ? 1 : 0;
+      out.push(
+        `<path d="M ${fmt(start.x)} ${Y(start.y)} A ${fmt(entity.radius)} ${fmt(entity.radius)} 0 ${largeArc} ${sweepFlag} ${fmt(end.x)} ${Y(end.y)}" ${strokeAttrs}/>`,
+      );
+      break;
+    }
+
+    case 'ellipse': {
+      const pts =
+        entity.startAngle !== undefined && entity.endAngle !== undefined
+          ? sampleEllipticalArc(entity, 72)
+          : sampleEllipse(entity, 72);
+      if (pts.length < 2) break;
+      const d =
+        `M ${fmt(pts[0].x)} ${Y(pts[0].y)} ` +
+        pts.slice(1).map((p) => `L ${fmt(p.x)} ${Y(p.y)}`).join(' ') +
+        (entity.startAngle === undefined ? ' Z' : '');
+      out.push(`<path d="${d}" ${strokeAttrs}/>`);
+      break;
+    }
+
+    case 'spline': {
+      const pts = sampleSplineEntity(entity, 14);
+      if (pts.length < 2) break;
+      const d =
+        `M ${fmt(pts[0].x)} ${Y(pts[0].y)} ` +
+        pts.slice(1).map((p) => `L ${fmt(p.x)} ${Y(p.y)}`).join(' ') +
+        (entity.closed ? ' Z' : '');
+      out.push(`<path d="${d}" ${strokeAttrs}/>`);
+      break;
+    }
+
+    case 'point': {
+      const sz = doc.settings.pdsize * 0.5;
+      out.push(
+        `<g stroke="${color}" stroke-width="${fmt(lw)}" fill="none">` +
+          `<line x1="${fmt(entity.position.x - sz)}" y1="${Y(entity.position.y)}" x2="${fmt(entity.position.x + sz)}" y2="${Y(entity.position.y)}"/>` +
+          `<line x1="${fmt(entity.position.x)}" y1="${Y(entity.position.y - sz)}" x2="${fmt(entity.position.x)}" y2="${Y(entity.position.y + sz)}"/>` +
+          `</g>`,
+      );
+      break;
+    }
+
+    case 'text': {
+      const anchor = entity.align === 'center' ? 'middle' : entity.align === 'right' ? 'end' : 'start';
+      const tStyle = entity.styleName
+        ? doc.textStyles?.find((s) => s.name.toLowerCase() === entity.styleName!.toLowerCase())
+        : undefined;
+      const effFam = entity.fontFamily ?? tStyle?.fontFamily ?? 'sans';
+      const svgFont =
+        effFam === 'mono'
+          ? 'Consolas, monospace'
+          : effFam === 'serif'
+            ? 'Georgia, Times New Roman, serif'
+            : 'Inter, Arial, sans-serif';
+      const weightAttr = (entity.bold ?? tStyle?.bold) ? ' font-weight="700"' : '';
+      const italicAttr = (entity.italic ?? tStyle?.italic) ? ' font-style="italic"' : '';
+      const rotDeg = -(entity.rotation * RAD2DEG);
+      const rawWf = entity.widthFactor ?? tStyle?.widthFactor ?? 1;
+      const wf = rawWf > 0 ? rawWf : 1;
+      const oblDeg = entity.obliqueDeg ?? tStyle?.obliqueDeg ?? 0;
+      const hasWf = Math.abs(wf - 1) > 1e-4;
+      const hasObl = Math.abs(oblDeg) > 1e-3;
+      const hasRot = Math.abs(rotDeg) > 1e-3;
+      const resolvedText = evaluateFieldText(entity.fieldExpr || entity.text, doc, entity);
+      if (hasWf || hasObl) {
+        const tfParts = [`translate(${fmt(entity.position.x)} ${Y(entity.position.y)})`];
+        if (hasRot) tfParts.push(`rotate(${fmt(rotDeg)})`);
+        if (hasObl) tfParts.push(`skewX(${fmt(-oblDeg)})`);
+        if (hasWf) tfParts.push(`scale(${fmt(wf)} 1)`);
+        out.push(
+          `<text x="0" y="0" fill="${color}" font-family="${svgFont}"${weightAttr}${italicAttr} font-size="${fmt(entity.height * 1.15)}" text-anchor="${anchor}" transform="${tfParts.join(' ')}">${escXml(resolvedText)}</text>`,
+        );
+      } else {
+        const tf = hasRot ? ` transform="rotate(${fmt(rotDeg)} ${fmt(entity.position.x)} ${Y(entity.position.y)})"` : '';
+        out.push(
+          `<text x="${fmt(entity.position.x)}" y="${Y(entity.position.y)}" fill="${color}" font-family="${svgFont}"${weightAttr}${italicAttr} font-size="${fmt(entity.height * 1.15)}" text-anchor="${anchor}"${tf}>${escXml(resolvedText)}</text>`,
+        );
+      }
+      break;
+    }
+
+    case 'mtext': {
+      const resolvedText = evaluateFieldText(entity.fieldExpr || entity.text, doc, entity);
+      const mStyle = entity.styleName
+        ? doc.textStyles?.find((s) => s.name.toLowerCase() === entity.styleName!.toLowerCase())
+        : undefined;
+      const effFam = entity.fontFamily ?? mStyle?.fontFamily ?? 'sans';
+      const svgFont =
+        effFam === 'mono'
+          ? 'Consolas, monospace'
+          : effFam === 'serif'
+            ? 'Georgia, Times New Roman, serif'
+            : 'Inter, Arial, sans-serif';
+      const weightAttr = (entity.bold ?? mStyle?.bold) ? ' font-weight="700"' : '';
+      const italicAttr = (entity.italic ?? mStyle?.italic) ? ' font-style="italic"' : '';
+      const lines = resolvedText.split('\n');
+      const lh = entity.height * (entity.lineSpacing || 1.35);
+      const rotDeg = -(entity.rotation * RAD2DEG);
+      const wf = mStyle?.widthFactor && mStyle.widthFactor > 0 ? mStyle.widthFactor : 1;
+      const oblDeg = mStyle?.obliqueDeg ?? 0;
+      const hasWf = Math.abs(wf - 1) > 1e-4;
+      const hasObl = Math.abs(oblDeg) > 1e-3;
+      const hasRot = Math.abs(rotDeg) > 1e-3;
+      let tf = '';
+      if (hasWf || hasObl) {
+        const parts = [`translate(${fmt(entity.position.x)} ${Y(entity.position.y)})`];
+        if (hasRot) parts.push(`rotate(${fmt(rotDeg)})`);
+        if (hasObl) parts.push(`skewX(${fmt(-oblDeg)})`);
+        if (hasWf) parts.push(`scale(${fmt(wf)} 1)`);
+        tf = ` transform="${parts.join(' ')}"`;
+        out.push(
+          `<text x="0" y="0" fill="${color}" font-family="${svgFont}"${weightAttr}${italicAttr} font-size="${fmt(entity.height * 1.15)}"${tf}>` +
+            lines
+              .map(
+                (line, idx) =>
+                  `<tspan x="0" dy="${fmt(idx === 0 ? entity.height : lh)}">${escXml(line)}</tspan>`,
+              )
+              .join('') +
+            `</text>`,
+        );
+      } else {
+        tf = hasRot ? ` transform="rotate(${fmt(rotDeg)} ${fmt(entity.position.x)} ${Y(entity.position.y)})"` : '';
+        out.push(
+          `<text x="${fmt(entity.position.x)}" y="${Y(entity.position.y)}" fill="${color}" font-family="${svgFont}"${weightAttr}${italicAttr} font-size="${fmt(entity.height * 1.15)}"${tf}>` +
+            lines
+              .map(
+                (line, idx) =>
+                  `<tspan x="${fmt(entity.position.x)}" dy="${fmt(idx === 0 ? entity.height : lh)}">${escXml(line)}</tspan>`,
+              )
+              .join('') +
+            `</text>`,
+        );
+      }
+      break;
+    }
+
+    case 'hatch': {
+      if (entity.pattern === 'SOLID') {
+        const d = entity.loops
+          .filter((l) => l.length >= 3)
+          .map(
+            (l) =>
+              `M ${fmt(l[0].x)} ${Y(l[0].y)} ` +
+              l.slice(1).map((p) => `L ${fmt(p.x)} ${Y(p.y)}`).join(' ') +
+              ' Z',
+          )
+          .join(' ');
+        out.push(`<path d="${d}" fill="${color}" fill-opacity="${entity.solidOpacity ?? 0.35}" fill-rule="evenodd" stroke="none"/>`);
+      } else {
+        const segs = generateHatchSegments(entity.loops, entity.pattern, entity.angle, entity.scale);
+        if (segs.length > 0) {
+          const d = segs
+            .map((s) => `M ${fmt(s.p1.x)} ${Y(s.p1.y)} L ${fmt(s.p2.x)} ${Y(s.p2.y)}`)
+            .join(' ');
+          out.push(`<path d="${d}" stroke="${color}" stroke-width="${fmt(lw * 0.75)}" fill="none"/>`);
+        }
+      }
+      break;
+    }
+
+    case 'dimension': {
+      const ds = resolveDimStyle(entity, doc);
+      const g = computeDimensionGeometry(entity, doc);
+      const sc = entity.dimScale ?? ds.scale ?? 1;
+      const th = ds.textHeight * sc;
+
+      const parts: string[] = [];
+      if (g.jogPath && g.jogPath.length >= 2) {
+        const d = `M ${fmt(g.jogPath[0].x)} ${Y(g.jogPath[0].y)} ` + g.jogPath.slice(1).map((p) => `L ${fmt(p.x)} ${Y(p.y)}`).join(' ');
+        parts.push(`<path d="${d}" ${strokeAttrs}/>`);
+      } else if (g.arc) {
+        const pts = sampleArc(g.arc, undefined, 24);
+        const d = `M ${fmt(pts[0].x)} ${Y(pts[0].y)} ` + pts.slice(1).map((p) => `L ${fmt(p.x)} ${Y(p.y)}`).join(' ');
+        parts.push(`<path d="${d}" ${strokeAttrs}/>`);
+      } else {
+        parts.push(`<line x1="${fmt(g.dimLineStart.x)}" y1="${Y(g.dimLineStart.y)}" x2="${fmt(g.dimLineEnd.x)}" y2="${Y(g.dimLineEnd.y)}" ${strokeAttrs}/>`);
+      }
+      for (const tk of computeDimensionTicks(entity, g, doc)) {
+        if (tk.kind === 'archtick') {
+          parts.push(`<line x1="${fmt(tk.p1.x)}" y1="${Y(tk.p1.y)}" x2="${fmt(tk.p2.x)}" y2="${Y(tk.p2.y)}" ${strokeAttrs}/>`);
+        } else if (tk.kind === 'dot') {
+          parts.push(`<circle cx="${fmt(tk.tip.x)}" cy="${Y(tk.tip.y)}" r="${fmt(tk.radius)}" fill="${color}"/>`);
+        } else {
+          const pts = tk.triangle.map((p) => `${fmt(p.x)},${Y(p.y)}`).join(' ');
+          parts.push(`<polygon points="${pts}" fill="${color}"/>`);
+        }
+      }
+      if (g.ext1Start && g.ext1End) {
+        parts.push(`<line x1="${fmt(g.ext1Start.x)}" y1="${Y(g.ext1Start.y)}" x2="${fmt(g.ext1End.x)}" y2="${Y(g.ext1End.y)}" ${strokeAttrs}/>`);
+      }
+      if (g.ext2Start && g.ext2End) {
+        parts.push(`<line x1="${fmt(g.ext2Start.x)}" y1="${Y(g.ext2Start.y)}" x2="${fmt(g.ext2End.x)}" y2="${Y(g.ext2End.y)}" ${strokeAttrs}/>`);
+      }
+      const rotDeg = -(g.textAngle * RAD2DEG);
+      const tpos = computeDimensionTextPos(g, th);
+      parts.push(
+        `<text x="${fmt(tpos.x)}" y="${Y(tpos.y)}" fill="${color}" font-family="Inter, Arial, sans-serif" font-size="${fmt(th * 1.1)}" text-anchor="middle" transform="rotate(${fmt(rotDeg)} ${fmt(tpos.x)} ${Y(tpos.y)})">${escXml(g.label)}</text>`,
+      );
+      out.push(`<g>${parts.join('')}</g>`);
+      break;
+    }
+
+    case 'leader': {
+      for (const branch of [entity.points, ...(entity.extraLeaders ?? [])]) {
+        if (branch.length >= 2) {
+          const d =
+            `M ${fmt(branch[0].x)} ${Y(branch[0].y)} ` +
+            branch.slice(1).map((p) => `L ${fmt(p.x)} ${Y(p.y)}`).join(' ');
+          out.push(`<path d="${d}" ${strokeAttrs}/>`);
+          out.push(
+            svgArrow(
+              branch[0],
+              angleBetweenPoints(branch[0], branch[1]),
+              entity.arrowSize ?? doc.dimStyle.arrowSize,
+              color,
+            ),
+          );
+        }
+      }
+      if (entity.text && entity.points.length > 0) {
+        const last = entity.points[entity.points.length - 1];
+        const lText = evaluateFieldText(entity.text, doc, entity);
+        out.push(
+          `<text x="${fmt(last.x + entity.textHeight * 0.4)}" y="${Y(last.y - entity.textHeight * 0.3)}" fill="${color}" font-family="Inter, Arial, sans-serif" font-size="${fmt(entity.textHeight * 1.1)}">${escXml(lText)}</text>`,
+        );
+      }
+      break;
+    }
+
+    case 'donut': {
+      const midR = (entity.innerRadius + entity.outerRadius) * 0.5;
+      const thick = Math.max(strokeScale * 0.5, entity.outerRadius - entity.innerRadius);
+      out.push(
+        `<circle cx="${fmt(entity.center.x)}" cy="${Y(entity.center.y)}" r="${fmt(midR)}" stroke="${color}" stroke-width="${fmt(thick)}" fill="none"/>`,
+      );
+      break;
+    }
+
+    case 'insert': {
+      const children = resolveInsertEntities(entity, doc);
+      const childSvg: string[] = [];
+      for (const ch of children) {
+        if (!isEntityVisible(ch, doc)) continue;
+        childSvg.push(...renderEntitySvg(ch, doc, opts, strokeScale, color, clipDefs, depth + 1));
+      }
+      if (entity.clipPolygon && entity.clipPolygon.length >= 3 && clipDefs) {
+        const clipId = `clip-${clipDefs.length + 1}`;
+        const pts = entity.clipPolygon.map((p) => `${fmt(p.x)},${Y(p.y)}`).join(' ');
+        clipDefs.push(`<clipPath id="${clipId}"><polygon points="${pts}"/></clipPath>`);
+        out.push(`<g clip-path="url(#${clipId})">${childSvg.join('')}</g>`);
+      } else {
+        out.push(...childSvg);
+      }
+      break;
+    }
+
+    case 'wipeout': {
+      if (entity.points.length < 3) break;
+      const d = `M ${fmt(entity.points[0].x)} ${Y(entity.points[0].y)} ` + entity.points.slice(1).map((p) => `L ${fmt(p.x)} ${Y(p.y)}`).join(' ') + ' Z';
+      const fill = opts.theme === 'dark' ? '#14171f' : '#ffffff';
+      out.push(`<path d="${d}" fill="${fill}" stroke="${entity.showFrame ? color : 'none'}" stroke-width="${fmt(lw)}"/>`);
+      break;
+    }
+
+    case 'mline': {
+      const { left, right } = computeMLineOutlines(entity.points, entity.width, entity.justification, entity.closed);
+      for (const arr of [left, right]) {
+        if (arr.length < 2) continue;
+        const d = `M ${fmt(arr[0].x)} ${Y(arr[0].y)} ` + arr.slice(1).map((p) => `L ${fmt(p.x)} ${Y(p.y)}`).join(' ') + (entity.closed ? ' Z' : '');
+        out.push(`<path d="${d}" ${strokeAttrs}/>`);
+      }
+      if (!entity.closed && entity.caps && left.length >= 2 && right.length >= 2) {
+        out.push(`<line x1="${fmt(left[0].x)}" y1="${Y(left[0].y)}" x2="${fmt(right[0].x)}" y2="${Y(right[0].y)}" ${strokeAttrs}/>`);
+        out.push(`<line x1="${fmt(left[left.length - 1].x)}" y1="${Y(left[left.length - 1].y)}" x2="${fmt(right[right.length - 1].x)}" y2="${Y(right[right.length - 1].y)}" ${strokeAttrs}/>`);
+      }
+      break;
+    }
+
+    case 'table': {
+      const totalW = entity.colWidths.reduce((a, b) => a + b, 0);
+      const titleH = entity.title ? entity.textHeight * 2.2 : 0;
+      const totalH = titleH + entity.rowHeights.reduce((a, b) => a + b, 0);
+      let cy = entity.position.y;
+      out.push(`<rect x="${fmt(entity.position.x)}" y="${Y(entity.position.y)}" width="${fmt(totalW)}" height="${fmt(totalH)}" ${strokeAttrs}/>`);
+      if (entity.title) {
+        const titleText = evaluateFieldText(entity.title, doc, entity);
+        out.push(`<text x="${fmt(entity.position.x + totalW * 0.5)}" y="${Y(cy - titleH * 0.65)}" fill="${color}" font-family="Inter, Arial, sans-serif" font-weight="700" font-size="${fmt(entity.textHeight * 1.1)}" text-anchor="middle">${escXml(titleText)}</text>`);
+        cy -= titleH;
+        out.push(`<line x1="${fmt(entity.position.x)}" y1="${Y(cy)}" x2="${fmt(entity.position.x + totalW)}" y2="${Y(cy)}" ${strokeAttrs}/>`);
+      }
+      for (let r = 0; r < entity.rows; r++) {
+        const rh = entity.rowHeights[r] ?? entity.textHeight * 2;
+        let cx = entity.position.x;
+        for (let c = 0; c < entity.cols; c++) {
+          const cw = entity.colWidths[c] ?? 60;
+          const rawVal = entity.cells[r]?.[c] ?? '';
+          const val = rawVal ? evaluateFieldText(rawVal, doc, entity) : '';
+          if (val) {
+            out.push(`<text x="${fmt(cx + 4)}" y="${Y(cy - rh * 0.68)}" fill="${color}" font-family="Inter, Arial, sans-serif" font-size="${fmt(entity.textHeight)}">${escXml(val)}</text>`);
+          }
+          cx += cw;
+        }
+        cy -= rh;
+        out.push(`<line x1="${fmt(entity.position.x)}" y1="${Y(cy)}" x2="${fmt(entity.position.x + totalW)}" y2="${Y(cy)}" ${strokeAttrs}/>`);
+      }
+      let vx = entity.position.x;
+      for (let c = 1; c < entity.cols; c++) {
+        vx += entity.colWidths[c - 1] ?? 60;
+        out.push(`<line x1="${fmt(vx)}" y1="${Y(entity.position.y - titleH)}" x2="${fmt(vx)}" y2="${Y(entity.position.y - totalH)}" ${strokeAttrs}/>`);
+      }
+      break;
+    }
+
+    case 'image': {
+      if (!entity.dataUrl || !SAFE_SVG_RASTER_DATA_URL_RE.test(entity.dataUrl.trim()) || entity.width <= 1e-6 || entity.height <= 1e-6) break;
+      const rotDeg = -(entity.rotation * RAD2DEG);
+      const tf =
+        Math.abs(rotDeg) > 1e-3
+          ? ` transform="rotate(${fmt(rotDeg)} ${fmt(entity.position.x)} ${Y(entity.position.y)})"`
+          : '';
+      const opAttr = entity.opacity !== undefined && entity.opacity < 0.999 ? ` opacity="${fmt(entity.opacity)}"` : '';
+      const imgTag = `<image href="${escXml(entity.dataUrl)}" x="${fmt(entity.position.x)}" y="${Y(entity.position.y + entity.height)}" width="${fmt(entity.width)}" height="${fmt(entity.height)}" preserveAspectRatio="none"${opAttr}${tf}/>`;
+      if (entity.clipPolygon && entity.clipPolygon.length >= 3 && clipDefs) {
+        const clipId = `clip-${clipDefs.length + 1}`;
+        const pts = entity.clipPolygon.map((p) => `${fmt(p.x)},${Y(p.y)}`).join(' ');
+        clipDefs.push(`<clipPath id="${clipId}"><polygon points="${pts}"/></clipPath>`);
+        out.push(`<g clip-path="url(#${clipId})">${imgTag}</g>`);
+      } else {
+        out.push(imgTag);
+      }
+      break;
+    }
+
+    case 'gradient':
+    case 'region': {
+      for (const loop of entity.loops) {
+        if (loop.length < 3) continue;
+        const d =
+          `M ${fmt(loop[0].x)} ${Y(loop[0].y)} ` +
+          loop.slice(1).map((p) => `L ${fmt(p.x)} ${Y(p.y)}`).join(' ') +
+          ' Z';
+        const fillCol = entity.type === 'gradient' ? safeSvgColor(entity.color1, color) : color;
+        const op = entity.type === 'gradient' ? entity.opacity ?? 0.45 : entity.fillOpacity ?? 0.16;
+        out.push(`<path d="${d}" fill="${fillCol}" fill-opacity="${fmt(op)}" stroke="${color}" stroke-width="${fmt(lw)}"/>`);
+      }
+      break;
+    }
+
+    case 'tolerance': {
+      const allRows = getToleranceDisplayRows(entity);
+      const h = entity.height * 2;
+      const fontSize = entity.height * 1.15;
+      const rotDeg = -((entity.rotation ?? 0) * RAD2DEG);
+      const cellParts: string[] = [];
+      allRows.forEach((rowCells, rIdx) => {
+        const rowY = entity.position.y - rIdx * h;
+        let cx = entity.position.x;
+        for (const cell of rowCells) {
+          const cw = Math.max(h, Array.from(cell).length * entity.height * 0.72 + entity.height * 0.9);
+          cellParts.push(`<rect x="${fmt(cx)}" y="${Y(rowY + h)}" width="${fmt(cw)}" height="${fmt(h)}" ${strokeAttrs}/>`);
+          if (cell) {
+            cellParts.push(
+              `<text x="${fmt(cx + cw * 0.5)}" y="${Y(rowY + h * 0.32)}" fill="${color}" font-family="Inter, Arial, sans-serif" font-size="${fmt(fontSize)}" text-anchor="middle">${escXml(cell)}</text>`,
+            );
+          }
+          cx += cw;
+        }
+      });
+      if (Math.abs(rotDeg) > 1e-3) {
+        out.push(`<g transform="rotate(${fmt(rotDeg)} ${fmt(entity.position.x)} ${Y(entity.position.y)})">${cellParts.join('')}</g>`);
+      } else {
+        out.push(`<g>${cellParts.join('')}</g>`);
+      }
+      break;
+    }
+
+    case 'arctext': {
+      const aText = evaluateFieldText(entity.text, doc, entity);
+      for (const glyph of arctextGlyphs(entity, aText)) {
+        const rotDeg = -(glyph.rotation * RAD2DEG);
+        const tf = Math.abs(rotDeg) > 1e-3 ? ` transform="rotate(${fmt(rotDeg)} ${fmt(glyph.pos.x)} ${Y(glyph.pos.y)})"` : '';
+        out.push(
+          `<text x="${fmt(glyph.pos.x)}" y="${Y(glyph.pos.y)}" fill="${color}" font-family="Inter, Arial, sans-serif" font-size="${fmt(entity.height * 1.15)}" text-anchor="middle"${tf}>${escXml(glyph.char)}</text>`,
+        );
+      }
+      break;
+    }
+
+    case 'xref': {
+      if (entity.loaded) {
+        const m = matBlockTransform(entity.position, entity.rotation, entity.scaleX, entity.scaleY, { x: 0, y: 0 });
+        const childSvg: string[] = [];
+        for (const ch of entity.entities) {
+          if (!isEntityVisible(ch, doc)) continue;
+          const worldCh = transformEntityByMatrix(ch, m);
+          childSvg.push(...renderEntitySvg(worldCh, doc, opts, strokeScale, color, clipDefs, depth + 1));
+        }
+        const opAttr = entity.opacity < 0.99 ? ` opacity="${fmt(entity.opacity)}"` : '';
+        if (entity.clipPolygon && entity.clipPolygon.length >= 3 && clipDefs) {
+          const clipId = `clip-${clipDefs.length + 1}`;
+          const pts = entity.clipPolygon.map((p) => `${fmt(p.x)},${Y(p.y)}`).join(' ');
+          clipDefs.push(`<clipPath id="${clipId}"><polygon points="${pts}"/></clipPath>`);
+          out.push(`<g clip-path="url(#${clipId})"${opAttr}>${childSvg.join('')}</g>`);
+        } else if (opAttr) {
+          out.push(`<g${opAttr}>${childSvg.join('')}</g>`);
+        } else {
+          out.push(...childSvg);
+        }
+      }
+      break;
+    }
+  }
+
+  return out;
+}
+
+function svgArrow(tip: Point2D, dirAngle: number, size: number, color: string): string {
+  const spread = 0.28;
+  const p1 = polarPoint(tip, size, dirAngle + spread);
+  const p2 = polarPoint(tip, size, dirAngle - spread);
+  return `<polygon points="${fmt(tip.x)},${fmt(-tip.y)} ${fmt(p1.x)},${fmt(-p1.y)} ${fmt(p2.x)},${fmt(-p2.y)}" fill="${color}"/>`;
+}
+
+/**
+ * Export a `CadDocument` as a clean, layered, true-scale Vector SVG string.
+ */
+export function exportDocumentToSvg(doc: CadDocument, options: SvgExportOptions = {}): string {
+  const opts: Required<Omit<SvgExportOptions, 'viewportBBox'>> = {
+    theme: options.theme ?? 'light',
+    monochrome: options.monochrome ?? false,
+    padding: options.padding ?? 20,
+    background: options.background ?? true,
+  };
+
+  let bb = options.viewportBBox && isBBoxValid(options.viewportBBox) ? options.viewportBBox : documentBBox(doc);
+  if (!isBBoxValid(bb)) {
+    bb = { minX: -100, minY: -100, maxX: 100, maxY: 100 };
+  }
+  const sz = bboxSize(bb);
+  const span = Math.max(sz.width, sz.height);
+  const pad = options.viewportBBox
+    ? 0
+    : options.padding !== undefined
+      ? Math.max(options.padding, span * 0.05)
+      : Math.max(1e-6, (span > 0 ? span : 10) * 0.05);
+  const padded = pad > 0 ? bboxExpand(bb, pad) : bb;
+  const w = Math.max(1e-9, padded.maxX - padded.minX);
+  const h = Math.max(1e-9, padded.maxY - padded.minY);
+  const strokeScale = Math.max(1e-9, Math.max(w, h) / 600);
+  const prevMinDecimals = activeMinDecimals;
+  activeMinDecimals = precisionForSpan(Math.min(w, h));
+
+  try {
+    // Group visible entities by layer
+    const byLayer = new Map<string, CadEntity[]>();
+    for (const e of doc.entities) {
+      if (!isEntityVisible(e, doc)) continue;
+      const arr = byLayer.get(e.layer) ?? [];
+      arr.push(e);
+      byLayer.set(e.layer, arr);
+    }
+
+    const bgFill = opts.theme === 'dark' ? '#14171f' : '#ffffff';
+    const layerGroups: string[] = [];
+    const clipDefs: string[] = [];
+
+    for (const [layerName, ents] of byLayer.entries()) {
+      const items = ents.flatMap((e) => renderEntitySvg(e, doc, opts, strokeScale, undefined, clipDefs));
+      layerGroups.push(`  <g id="layer-${escXml(layerName)}">\n    ${items.join('\n    ')}\n  </g>`);
+    }
+
+    return [
+      `<?xml version="1.0" encoding="UTF-8"?>`,
+      `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${fmt(padded.minX)} ${fmt(-padded.maxY)} ${fmt(w)} ${fmt(h)}" width="${fmt(w)}" height="${fmt(h)}">`,
+      `  <!-- Generated by Free2dCad (Open Source GPL-3.0-or-later) -->`,
+      clipDefs.length > 0 ? `  <defs>\n    ${clipDefs.join('\n    ')}\n  </defs>` : '',
+      opts.background
+        ? `  <rect x="${fmt(padded.minX)}" y="${fmt(-padded.maxY)}" width="${fmt(w)}" height="${fmt(h)}" fill="${bgFill}"/>`
+        : '',
+      ...layerGroups,
+      `</svg>`,
+    ]
+      .filter(Boolean)
+      .join('\n');
+  } finally {
+    activeMinDecimals = prevMinDecimals;
+  }
+}

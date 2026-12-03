@@ -1,0 +1,2108 @@
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { HatchPatternName, Point2D } from '@geom/index';
+import {
+  BlockDefinition,
+  blockReferencesTarget,
+  CAD_FILE_ASSOCIATION_DEFAULTS,
+  CadAssociationExt,
+  CadDocument,
+  CadEntity,
+  CadUnit,
+  CameraState,
+  COMMAND_CATALOG,
+  DefaultDrawingFormat,
+  DimStyle,
+  DrawingSettings,
+  DwgCompareResult,
+  EntityType,
+  FileAssociationStatusResponse,
+  HELP_CATEGORY_LABELS,
+  HELP_QUICK_TOPICS,
+  HelpArticleCategory,
+  LayoutConfig,
+  NamedView,
+  PAPER_SIZES_MM,
+  PaperSizeName,
+  parseNumberExpr,
+  searchHelpContent,
+  TableEntity,
+} from '@core/index';
+import { evaluateTableFormulas, HostHistoryState, parseCsvToTableData, UndoControlMode } from '@scripting/index';
+import { V3DialogName, V3Dialogs } from './V3Dialogs';
+
+export type ActiveDialog =
+  | null
+  | 'plot'
+  | 'array'
+  | 'block'
+  | 'insert'
+  | 'bedit'
+  | 'hatch'
+  | 'units'
+  | 'defaultApps'
+  | 'qselect'
+  | 'mtext'
+  | 'table'
+  | 'find'
+  | 'views'
+  | 'calc'
+  | 'help'
+  | V3DialogName;
+
+const V3_DIALOG_SET = new Set<string>([
+  'parameters', 'constraints', 'scripting', 'compare', 'count', 'extract',
+  'palettes', 'tolerance', 'styles', 'xref', 'trace', 'layouts',
+  'spell', 'aliases', 'field', 'attributes',
+]);
+
+interface DialogsProps {
+  dialog: ActiveDialog;
+  dialogTab?: string;
+  doc: CadDocument;
+  otherDocs: CadDocument[];
+  selectedIds: Set<string>;
+  cursorWorld: Point2D;
+  onClose: () => void;
+  onExportPdf: (layout: LayoutConfig) => void;
+  onSaveLayout: (layout: LayoutConfig) => void;
+  onApplyRectArray: (rows: number, cols: number, rowSp: number, colSp: number) => void;
+  onApplyPolarArray: (center: Point2D, count: number, fillDeg: number, rotateItems: boolean) => void;
+  onApplyPathArray: (pathEntityId: string, mode: 'count' | 'distance', value: number, align: boolean) => void;
+  onCreateBlock: (name: string, description: string, basePoint: Point2D, convertSelection: boolean, allowRedefine?: boolean) => void;
+  onInsertBlock: (name: string, pos: Point2D, scaleX: number, scaleY: number, rotDeg: number) => void;
+  onUpdateBlock: (oldName: string, nextBlock: BlockDefinition) => void;
+  onDeleteBlock: (name: string) => void;
+  onEnterBedit: (blockName: string) => void;
+  /** Currently active in-canvas BEDIT block name (used to prevent self-referencing block inserts) */
+  activeBeditBlock?: string | null;
+  defaultDrawingFormat: DefaultDrawingFormat;
+  onUpdateDefaultDrawingFormat: (format: DefaultDrawingFormat) => void;
+  fileAssocStatus: FileAssociationStatusResponse | null;
+  fileAssocLoading: boolean;
+  fileAssocBusy: boolean;
+  fileAssocMessage: string | null;
+  suppressDefaultAppPrompt: boolean;
+  onRefreshFileAssociations: () => void;
+  onApplyFileAssociations: (
+    extensions: CadAssociationExt[],
+    openWindowsSettingsOnLock?: boolean,
+  ) => Promise<FileAssociationStatusResponse | null>;
+  onOpenWindowsDefaultApps: () => void;
+  onUpdateSuppressDefaultAppPrompt: (suppressed: boolean) => void;
+  onUpdateSettings: (patch: Partial<DrawingSettings>) => void;
+  onUpdateDimStyle: (patch: Partial<DimStyle>) => void;
+  onSelectIds: (ids: Set<string>) => void;
+  onCreateMText: (text: string, pos: Point2D, height: number, width: number, rotDeg: number) => void;
+  onCreateTable: (table: Omit<TableEntity, 'id' | 'type' | 'layer' | 'color' | 'linetype' | 'lineweight' | 'ltscale'>) => void;
+  onFindReplace: (query: string, replacement: string, caseSensitive: boolean) => void;
+  onSaveView: (name: string) => void;
+  onRestoreView: (cam: CameraState) => void;
+  onDeleteView: (id: string) => void;
+  onCommitDoc: (patch: (d: CadDocument) => CadDocument, pushUndo?: boolean) => void;
+  onLog: (lines: string[]) => void;
+  onAttachXrefFile: () => void;
+  onReloadXrefFile: (xrefId: string) => void;
+  lispEnv?: Map<string, unknown>;
+  undoStack?: CadDocument[];
+  redoStack?: CadDocument[];
+  hostHistory?: HostHistoryState;
+  onApplyScriptHistory?: (
+    doc: CadDocument,
+    undoStack: CadDocument[],
+    redoStack: CadDocument[],
+    undoMeta?: { undoGroupStarts?: number[]; undoMarks?: number[]; undoControl?: UndoControlMode; undoAuto?: boolean },
+  ) => void;
+  onUpdateUndoMeta?: (undoMeta: { undoGroupStarts?: number[]; undoMarks?: number[]; undoControl?: UndoControlMode; undoAuto?: boolean }) => void;
+  onRegisterLispCommands: (cmds: Record<string, string>, nextEnv: Map<string, unknown>) => void;
+  onSetCompareOverlay: (res: DwgCompareResult | null) => void;
+  onDownloadBlob: (blob: Blob, filename: string) => void;
+  onRunHostAction?: (action: string, overrideDoc?: CadDocument, keepDirty?: boolean) => void;
+  onRunCommand?: (cmd: string) => void;
+  /** Pre-BEDIT exportable document so PUBLISH always exports the real drawing, not temporary block-editor canvas */
+  exportDoc?: CadDocument;
+}
+
+const HATCH_PATTERNS: HatchPatternName[] = [
+  'SOLID', 'ANSI31', 'ANSI32', 'ANSI37', 'CROSS', 'NET', 'DASH', 'DOTS', 'AR-BRICK', 'AR-CONC', 'HEX', 'ZIGZAG', 'GRASS',
+];
+
+const ENTITY_TYPES: EntityType[] = [
+  'line', 'polyline', 'circle', 'arc', 'ellipse', 'spline', 'mline', 'wipeout', 'table', 'image', 'hatch', 'gradient', 'region', 'dimension', 'tolerance', 'arctext', 'text', 'mtext', 'leader', 'insert', 'xref', 'point', 'xline', 'ray', 'donut',
+];
+
+export const Dialogs: React.FC<DialogsProps> = (props) => {
+  const { dialog, doc, selectedIds, cursorWorld, onClose } = props;
+  const cardRef = useRef<HTMLDivElement>(null);
+  const openerRef = useRef<HTMLElement | null>(null);
+
+  // Accessible modal focus management: focus first control inside modal, trap Tab, restore focus on close!
+  useEffect(() => {
+    if (!dialog) {
+      if (openerRef.current && document.contains(openerRef.current)) {
+        openerRef.current.focus();
+      }
+      openerRef.current = null;
+      return;
+    }
+    openerRef.current = document.activeElement as HTMLElement | null;
+    const card = cardRef.current;
+    if (!card) return;
+    const getVisibleFocusable = () =>
+      Array.from(
+        card.querySelectorAll<HTMLElement>(
+          'input:not([type="hidden"]):not([disabled]), select:not([disabled]), textarea:not([disabled]), button:not([disabled])',
+        ),
+      ).filter((el) => {
+        const st = window.getComputedStyle(el);
+        return st.display !== 'none' && st.visibility !== 'hidden' && el.offsetParent !== null;
+      });
+
+    const focusable = getVisibleFocusable();
+    const firstPreferred = focusable.find((el) => el.tagName !== 'BUTTON') ?? focusable[0] ?? card;
+    firstPreferred.focus();
+
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key !== 'Tab') return;
+      const items = getVisibleFocusable();
+      if (items.length === 0) return;
+      const first = items[0];
+      const last = items[items.length - 1];
+      if (e.shiftKey && document.activeElement === first) {
+        e.preventDefault();
+        last.focus();
+      } else if (!e.shiftKey && document.activeElement === last) {
+        e.preventDefault();
+        first.focus();
+      }
+    };
+    card.addEventListener('keydown', onKeyDown);
+    return () => card.removeEventListener('keydown', onKeyDown);
+  }, [dialog]);
+
+  if (!dialog) return null;
+
+  return (
+    <div className="modal-backdrop" onMouseDown={onClose}>
+      <div
+        ref={cardRef}
+        className={`modal-card${dialog === 'help' ? ' modal-help' : ''}`}
+        role="dialog"
+        aria-modal="true"
+        tabIndex={-1}
+        onMouseDown={(e) => e.stopPropagation()}
+      >
+        {dialog === 'plot' && (
+          <PlotModal
+            doc={doc}
+            onClose={onClose}
+            onSaveLayout={props.onSaveLayout}
+            onExportPdf={props.onExportPdf}
+          />
+        )}
+        {dialog === 'array' && (
+          <ArrayModal
+            doc={doc}
+            selectedIds={selectedIds}
+            selectedCount={selectedIds.size}
+            defaultCenter={cursorWorld}
+            onClose={onClose}
+            onRect={props.onApplyRectArray}
+            onPolar={props.onApplyPolarArray}
+            onPath={props.onApplyPathArray}
+          />
+        )}
+        {dialog === 'block' && (
+          <BlockCreateModal
+            selectedCount={selectedIds.size}
+            defaultBase={cursorWorld}
+            existingBlockNames={Object.keys(doc.blocks)}
+            onClose={onClose}
+            onCreate={props.onCreateBlock}
+          />
+        )}
+        {dialog === 'insert' && (
+          <BlockInsertModal
+            doc={doc}
+            defaultPos={cursorWorld}
+            activeBeditBlock={props.activeBeditBlock ?? null}
+            onClose={onClose}
+            onInsert={props.onInsertBlock}
+          />
+        )}
+        {dialog === 'bedit' && (
+          <BlockEditorModal
+            doc={doc}
+            activeBeditBlock={props.activeBeditBlock ?? null}
+            onClose={onClose}
+            onUpdate={props.onUpdateBlock}
+            onDelete={props.onDeleteBlock}
+            onEnterCanvasBedit={props.onEnterBedit}
+          />
+        )}
+        {dialog === 'hatch' && (
+          <HatchModal
+            settings={doc.settings}
+            onClose={onClose}
+            onSave={props.onUpdateSettings}
+          />
+        )}
+        {dialog === 'units' && (
+          <UnitsModal
+            settings={doc.settings}
+            dimStyle={doc.dimStyle}
+            defaultDrawingFormat={props.defaultDrawingFormat}
+            fileAssocStatus={props.fileAssocStatus}
+            fileAssocLoading={props.fileAssocLoading}
+            fileAssocBusy={props.fileAssocBusy}
+            fileAssocMessage={props.fileAssocMessage}
+            suppressDefaultAppPrompt={props.suppressDefaultAppPrompt}
+            onClose={onClose}
+            onSaveDefaultDrawingFormat={props.onUpdateDefaultDrawingFormat}
+            onRefreshFileAssociations={props.onRefreshFileAssociations}
+            onApplyFileAssociations={props.onApplyFileAssociations}
+            onOpenWindowsDefaultApps={props.onOpenWindowsDefaultApps}
+            onSaveSuppressDefaultAppPrompt={props.onUpdateSuppressDefaultAppPrompt}
+            onSaveSettings={props.onUpdateSettings}
+            onSaveDimStyle={props.onUpdateDimStyle}
+          />
+        )}
+        {dialog === 'defaultApps' && (
+          <DefaultAppsModal
+            fileAssocStatus={props.fileAssocStatus}
+            fileAssocLoading={props.fileAssocLoading}
+            fileAssocBusy={props.fileAssocBusy}
+            fileAssocMessage={props.fileAssocMessage}
+            suppressDefaultAppPrompt={props.suppressDefaultAppPrompt}
+            onClose={onClose}
+            onRefreshFileAssociations={props.onRefreshFileAssociations}
+            onApplyFileAssociations={props.onApplyFileAssociations}
+            onOpenWindowsDefaultApps={props.onOpenWindowsDefaultApps}
+            onSaveSuppressDefaultAppPrompt={props.onUpdateSuppressDefaultAppPrompt}
+          />
+        )}
+        {dialog === 'qselect' && (
+          <QSelectModal
+            doc={doc}
+            onClose={onClose}
+            onSelect={props.onSelectIds}
+          />
+        )}
+        {dialog === 'mtext' && (
+          <MTextModal
+            defaultPos={cursorWorld}
+            defaultHeight={doc.settings.textHeight}
+            units={doc.settings.units}
+            onClose={onClose}
+            onCreate={props.onCreateMText}
+          />
+        )}
+        {dialog === 'table' && (
+          <TableModal
+            defaultPos={cursorWorld}
+            defaultHeight={doc.settings.textHeight}
+            onClose={onClose}
+            onCreate={props.onCreateTable}
+          />
+        )}
+        {dialog === 'find' && (
+          <FindReplaceModal
+            doc={doc}
+            onClose={onClose}
+            onApply={props.onFindReplace}
+          />
+        )}
+        {dialog === 'views' && (
+          <NamedViewsModal
+            views={doc.namedViews ?? []}
+            onClose={onClose}
+            onSave={props.onSaveView}
+            onRestore={props.onRestoreView}
+            onDelete={props.onDeleteView}
+          />
+        )}
+        {dialog === 'calc' && <CalculatorModal onClose={onClose} />}
+        {dialog === 'help' && <HelpModal onClose={onClose} onRunCommand={props.onRunCommand} />}
+        {V3_DIALOG_SET.has(dialog) && (
+          <V3Dialogs
+            dialog={dialog as V3DialogName}
+            initialTab={props.dialogTab}
+            doc={doc}
+            otherDocs={props.otherDocs}
+            selectedIds={selectedIds}
+            cursorWorld={cursorWorld}
+            onClose={onClose}
+            onCommitDoc={props.onCommitDoc}
+            onLog={props.onLog}
+            onSelectIds={props.onSelectIds}
+            onAttachXrefFile={props.onAttachXrefFile}
+            onReloadXrefFile={props.onReloadXrefFile}
+            lispEnv={props.lispEnv}
+            undoStack={props.undoStack}
+            redoStack={props.redoStack}
+            hostHistory={props.hostHistory}
+            onApplyScriptHistory={props.onApplyScriptHistory}
+            onUpdateUndoMeta={props.onUpdateUndoMeta}
+            onRegisterLispCommands={props.onRegisterLispCommands}
+            onSetCompareOverlay={props.onSetCompareOverlay}
+            onDownloadBlob={props.onDownloadBlob}
+            onRunHostAction={props.onRunHostAction}
+            onEnterBedit={props.onEnterBedit}
+            exportDoc={props.exportDoc}
+          />
+        )}
+      </div>
+    </div>
+  );
+};
+
+const PlotModal: React.FC<{
+  doc: CadDocument;
+  onClose: () => void;
+  onSaveLayout: (l: LayoutConfig) => void;
+  onExportPdf: (l: LayoutConfig) => void;
+}> = ({ doc, onClose, onSaveLayout, onExportPdf }) => {
+  const initial =
+    doc.layouts.find((l) => l.id === doc.activeSpace) ?? doc.layouts[0];
+  const [cfg, setCfg] = useState<LayoutConfig>({ ...initial });
+
+  return (
+    <>
+      <div className="modal-header">
+        <h3>Plot & Export Vector PDF</h3>
+        <button type="button" onClick={onClose}>✕</button>
+      </div>
+      <div className="modal-body grid-2">
+        <label>
+          Paper Size
+          <select value={cfg.paperSize} onChange={(e) => setCfg({ ...cfg, paperSize: e.target.value as PaperSizeName })}>
+            {(Object.keys(PAPER_SIZES_MM) as PaperSizeName[]).map((sz) => (
+              <option key={sz} value={sz}>
+                {sz} ({PAPER_SIZES_MM[sz].width} × {PAPER_SIZES_MM[sz].height} mm)
+              </option>
+            ))}
+          </select>
+        </label>
+        <label>
+          Orientation
+          <select value={cfg.orientation} onChange={(e) => setCfg({ ...cfg, orientation: e.target.value as 'landscape' | 'portrait' })}>
+            <option value="landscape">Landscape</option>
+            <option value="portrait">Portrait</option>
+          </select>
+        </label>
+        <label>
+          Plot Scale (0 = Fit to Paper, or 1:N)
+          <input
+            type="number"
+            min={0}
+            step={1}
+            value={cfg.scale}
+            onChange={(e) => setCfg({ ...cfg, scale: Math.max(0, parseFloat(e.target.value) || 0) })}
+          />
+        </label>
+        <label>
+          Drawing Title
+          <input type="text" value={cfg.title} onChange={(e) => setCfg({ ...cfg, title: e.target.value })} />
+        </label>
+        <label>
+          Drawing Number
+          <input type="text" value={cfg.drawingNumber} onChange={(e) => setCfg({ ...cfg, drawingNumber: e.target.value })} />
+        </label>
+        <label>
+          Author / Designer
+          <input type="text" value={cfg.author} onChange={(e) => setCfg({ ...cfg, author: e.target.value })} />
+        </label>
+        <label>
+          Revision
+          <input type="text" value={cfg.revision} onChange={(e) => setCfg({ ...cfg, revision: e.target.value })} />
+        </label>
+        <div className="modal-checks">
+          <label className="check-inline">
+            <input type="checkbox" checked={cfg.monochrome} onChange={(e) => setCfg({ ...cfg, monochrome: e.target.checked })} />
+            Monochrome (Black & White CTB)
+          </label>
+          <label className="check-inline">
+            <input type="checkbox" checked={cfg.showTitleBlock} onChange={(e) => setCfg({ ...cfg, showTitleBlock: e.target.checked })} />
+            Include Engineering Title Block
+          </label>
+        </div>
+      </div>
+      <div className="modal-footer">
+        <button type="button" className="btn-secondary" onClick={() => { onSaveLayout(cfg); onClose(); }}>
+          Update Layout Sheet
+        </button>
+        <button type="button" className="btn-primary" onClick={() => { onSaveLayout(cfg); onExportPdf(cfg); onClose(); }}>
+          Download Vector PDF
+        </button>
+      </div>
+    </>
+  );
+};
+
+const ArrayModal: React.FC<{
+  doc: CadDocument;
+  selectedIds: Set<string>;
+  selectedCount: number;
+  defaultCenter: Point2D;
+  onClose: () => void;
+  onRect: (rows: number, cols: number, rowSp: number, colSp: number) => void;
+  onPolar: (center: Point2D, count: number, fillDeg: number, rotateItems: boolean) => void;
+  onPath: (pathEntityId: string, mode: 'count' | 'distance', value: number, align: boolean) => void;
+}> = ({ doc, selectedIds, selectedCount, defaultCenter, onClose, onRect, onPolar, onPath }) => {
+  const defaultArrSp =
+    doc.settings.units === 'in'
+      ? 2
+      : doc.settings.units === 'ft'
+        ? 2
+        : doc.settings.units === 'm'
+          ? 0.5
+          : doc.settings.units === 'cm'
+            ? 5
+            : 50;
+  const [mode, setMode] = useState<'rect' | 'polar' | 'path'>('rect');
+  const [rows, setRows] = useState(3);
+  const [cols, setCols] = useState(4);
+  const [rowSp, setRowSp] = useState(defaultArrSp);
+  const [colSp, setColSp] = useState(defaultArrSp);
+  const [cx, setCx] = useState(Number(defaultCenter.x.toFixed(2)));
+  const [cy, setCy] = useState(Number(defaultCenter.y.toFixed(2)));
+  const [count, setCount] = useState(6);
+  const [fillDeg, setFillDeg] = useState(360);
+  const [rotateItems, setRotateItems] = useState(true);
+
+  const pathCandidates = doc.entities.filter(
+    (e) =>
+      !selectedIds.has(e.id) &&
+      (e.type === 'line' || e.type === 'polyline' || e.type === 'arc' || e.type === 'circle' || e.type === 'spline'),
+  );
+  const [pathId, setPathId] = useState(pathCandidates[0]?.id ?? '');
+  const [pathMode, setPathMode] = useState<'count' | 'distance'>('count');
+  const [pathVal, setPathVal] = useState(8);
+  const [pathAlign, setPathAlign] = useState(true);
+
+  return (
+    <>
+      <div className="modal-header">
+        <h3>Array ({selectedCount} selected object{selectedCount === 1 ? '' : 's'})</h3>
+        <button type="button" onClick={onClose}>✕</button>
+      </div>
+      <div className="modal-tabs">
+        <button type="button" className={mode === 'rect' ? 'active' : ''} onClick={() => setMode('rect')}>
+          Rectangular
+        </button>
+        <button type="button" className={mode === 'polar' ? 'active' : ''} onClick={() => setMode('polar')}>
+          Polar
+        </button>
+        <button type="button" className={mode === 'path' ? 'active' : ''} onClick={() => setMode('path')}>
+          Path Array
+        </button>
+      </div>
+      {mode === 'rect' ? (
+        <div className="modal-body grid-2">
+          <label>Rows<input type="number" min={1} max={100} value={rows} onChange={(e) => setRows(Number(e.target.value))} /></label>
+          <label>Columns<input type="number" min={1} max={100} value={cols} onChange={(e) => setCols(Number(e.target.value))} /></label>
+          <label>Row Spacing (ΔY)<input type="number" step="any" value={rowSp} onChange={(e) => setRowSp(Number(e.target.value))} /></label>
+          <label>Column Spacing (ΔX)<input type="number" step="any" value={colSp} onChange={(e) => setColSp(Number(e.target.value))} /></label>
+        </div>
+      ) : mode === 'polar' ? (
+        <div className="modal-body grid-2">
+          <label>Center X<input type="number" value={cx} onChange={(e) => setCx(Number(e.target.value))} /></label>
+          <label>Center Y<input type="number" value={cy} onChange={(e) => setCy(Number(e.target.value))} /></label>
+          <label>Total Items<input type="number" min={2} max={360} value={count} onChange={(e) => setCount(Number(e.target.value))} /></label>
+          <label>Fill Angle (°)<input type="number" value={fillDeg} onChange={(e) => setFillDeg(Number(e.target.value))} /></label>
+          <label className="check-inline">
+            <input type="checkbox" checked={rotateItems} onChange={(e) => setRotateItems(e.target.checked)} />
+            Rotate items as copied
+          </label>
+        </div>
+      ) : (
+        <div className="modal-body grid-2">
+          <label className="span-2">
+            Path Curve (Line / Polyline / Arc / Circle / Spline)
+            <select value={pathId} onChange={(e) => setPathId(e.target.value)}>
+              {pathCandidates.length === 0 && <option value="">No unselected curve in drawing</option>}
+              {pathCandidates.map((c) => (
+                <option key={c.id} value={c.id}>{c.type.toUpperCase()} ({c.id}) — Layer {c.layer}</option>
+              ))}
+            </select>
+          </label>
+          <label>
+            Distribution Mode
+            <select value={pathMode} onChange={(e) => setPathMode(e.target.value as any)}>
+              <option value="count">Divide (Total Items)</option>
+              <option value="distance">Measure (Fixed Spacing)</option>
+            </select>
+          </label>
+          <label>
+            {pathMode === 'count' ? 'Item Count' : 'Spacing Distance'}
+            <input type="number" min={pathMode === 'count' ? 1 : 0.001} step="any" value={pathVal} onChange={(e) => setPathVal(Number(e.target.value))} />
+          </label>
+          <label className="check-inline span-2">
+            <input type="checkbox" checked={pathAlign} onChange={(e) => setPathAlign(e.target.checked)} />
+            Align items tangent to path curve
+          </label>
+        </div>
+      )}
+      <div className="modal-footer">
+        <button type="button" className="btn-secondary" onClick={onClose}>Cancel</button>
+        <button
+          type="button"
+          className="btn-primary"
+          disabled={mode === 'path' && !pathId}
+          onClick={() => {
+            if (mode === 'rect') onRect(rows, cols, rowSp, colSp);
+            else if (mode === 'polar') onPolar({ x: cx, y: cy }, count, fillDeg, rotateItems);
+            else if (pathId) onPath(pathId, pathMode, pathVal, pathAlign);
+            onClose();
+          }}
+        >
+          Generate Array
+        </button>
+      </div>
+    </>
+  );
+};
+
+const BlockCreateModal: React.FC<{
+  selectedCount: number;
+  defaultBase: Point2D;
+  existingBlockNames: string[];
+  onClose: () => void;
+  onCreate: (name: string, desc: string, base: Point2D, convert: boolean, allowRedefine?: boolean) => void;
+}> = ({ selectedCount, defaultBase, existingBlockNames, onClose, onCreate }) => {
+  const [name, setName] = useState('BLOCK_1');
+  const [desc, setDesc] = useState('');
+  const [bx, setBx] = useState(Number(defaultBase.x.toFixed(2)));
+  const [by, setBy] = useState(Number(defaultBase.y.toFixed(2)));
+  const [convert, setConvert] = useState(true);
+  const [confirmRedefine, setConfirmRedefine] = useState(false);
+
+  const normalizedName = name.trim().toUpperCase();
+  const alreadyExists = normalizedName.length > 0 && existingBlockNames.includes(normalizedName);
+
+  return (
+    <>
+      <div className="modal-header">
+        <h3>Create Block Definition (BLOCK)</h3>
+        <button type="button" onClick={onClose}>✕</button>
+      </div>
+      <div className="modal-body grid-2">
+        <label className="span-2">
+          Block Name
+          <input
+            type="text"
+            value={name}
+            onChange={(e) => {
+              setName(e.target.value);
+              setConfirmRedefine(false);
+            }}
+          />
+        </label>
+        {alreadyExists && (
+          <label className="check-inline span-2" style={{ color: 'var(--amber)' }}>
+            <input
+              type="checkbox"
+              checked={confirmRedefine}
+              onChange={(e) => setConfirmRedefine(e.target.checked)}
+            />
+            Block "{normalizedName}" already exists — confirm to redefine it
+          </label>
+        )}
+        <label className="span-2">
+          Description
+          <input type="text" value={desc} onChange={(e) => setDesc(e.target.value)} placeholder="Optional notes..." />
+        </label>
+        <label>Base Point X<input type="number" step="any" value={bx} onChange={(e) => setBx(Number(e.target.value))} /></label>
+        <label>Base Point Y<input type="number" step="any" value={by} onChange={(e) => setBy(Number(e.target.value))} /></label>
+        <label className="check-inline span-2">
+          <input type="checkbox" checked={convert} onChange={(e) => setConvert(e.target.checked)} />
+          Convert selected {selectedCount} object(s) into a Block Insert
+        </label>
+      </div>
+      <div className="modal-footer">
+        <button type="button" className="btn-secondary" onClick={onClose}>Cancel</button>
+        <button
+          type="button"
+          className="btn-primary"
+          disabled={selectedCount === 0 || !normalizedName || (alreadyExists && !confirmRedefine)}
+          onClick={() => {
+            onCreate(normalizedName, desc, { x: bx, y: by }, convert, alreadyExists && confirmRedefine);
+            onClose();
+          }}
+        >
+          {alreadyExists ? `Redefine Block (${selectedCount} objs)` : `Create Block (${selectedCount} objs)`}
+        </button>
+      </div>
+    </>
+  );
+};
+
+const BlockInsertModal: React.FC<{
+  doc: CadDocument;
+  defaultPos: Point2D;
+  activeBeditBlock: string | null;
+  onClose: () => void;
+  onInsert: (name: string, pos: Point2D, sx: number, sy: number, rotDeg: number) => void;
+}> = ({ doc, defaultPos, activeBeditBlock, onClose, onInsert }) => {
+  // Exclude the active BEDIT block (and any block transitively referencing it) so self-referencing cycles cannot be created!
+  const names = Object.keys(doc.blocks).filter(
+    (n) => !activeBeditBlock || !blockReferencesTarget(doc.blocks, n, activeBeditBlock),
+  );
+  const [selected, setSelected] = useState(names[0] ?? '');
+  const [px, setPx] = useState(Number(defaultPos.x.toFixed(2)));
+  const [py, setPy] = useState(Number(defaultPos.y.toFixed(2)));
+  const [sx, setSx] = useState(1);
+  const [sy, setSy] = useState(1);
+  const [rot, setRot] = useState(0);
+
+  return (
+    <>
+      <div className="modal-header">
+        <h3>Insert Block Reference (INSERT)</h3>
+        <button type="button" onClick={onClose}>✕</button>
+      </div>
+      <div className="modal-body grid-2">
+        {names.length === 0 ? (
+          <p className="span-2 prop-hint">
+            {activeBeditBlock
+              ? `No other blocks available to nest inside "${activeBeditBlock}" (self-referencing inserts are disallowed).`
+              : 'No blocks defined yet. Select objects and click Create Block (BLOCK) first!'}
+          </p>
+        ) : (
+          <>
+            <label className="span-2">
+              Select Block
+              <select value={selected} onChange={(e) => setSelected(e.target.value)}>
+                {names.map((n) => (
+                  <option key={n} value={n}>
+                    {n} ({doc.blocks[n].entities.length} entities){doc.blocks[n].description ? ` — ${doc.blocks[n].description}` : ''}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label>Insert X<input type="number" value={px} onChange={(e) => setPx(Number(e.target.value))} /></label>
+            <label>Insert Y<input type="number" value={py} onChange={(e) => setPy(Number(e.target.value))} /></label>
+            <label>Scale X<input type="number" step={0.1} value={sx} onChange={(e) => setSx(Number(e.target.value))} /></label>
+            <label>Scale Y<input type="number" step={0.1} value={sy} onChange={(e) => setSy(Number(e.target.value))} /></label>
+            <label className="span-2">Rotation (degrees)<input type="number" step={15} value={rot} onChange={(e) => setRot(Number(e.target.value))} /></label>
+          </>
+        )}
+      </div>
+      <div className="modal-footer">
+        <button type="button" className="btn-secondary" onClick={onClose}>Cancel</button>
+        <button
+          type="button"
+          className="btn-primary"
+          disabled={!selected}
+          onClick={() => {
+            onInsert(selected, { x: px, y: py }, sx || 1, sy || 1, rot);
+            onClose();
+          }}
+        >
+          Insert Block
+        </button>
+      </div>
+    </>
+  );
+};
+
+const HatchModal: React.FC<{
+  settings: DrawingSettings;
+  onClose: () => void;
+  onSave: (p: Partial<DrawingSettings>) => void;
+}> = ({ settings, onClose, onSave }) => {
+  const [pattern, setPattern] = useState<HatchPatternName>(settings.hatchPattern);
+  const [scale, setScale] = useState(settings.hatchScale);
+  const [angle, setAngle] = useState(settings.hatchAngle);
+
+  return (
+    <>
+      <div className="modal-header">
+        <h3>Hatch Pattern Settings (HATCH)</h3>
+        <button type="button" onClick={onClose}>✕</button>
+      </div>
+      <div className="modal-body">
+        <div className="hatch-grid">
+          {HATCH_PATTERNS.map((pat) => (
+            <button
+              key={pat}
+              type="button"
+              className={`hatch-tile ${pattern === pat ? 'active' : ''}`}
+              onClick={() => setPattern(pat)}
+            >
+              {pat}
+            </button>
+          ))}
+        </div>
+        <div className="grid-2" style={{ marginTop: 12 }}>
+          <label>Pattern Scale<input type="number" step="any" min={0.001} value={scale} onChange={(e) => setScale(Number(e.target.value))} /></label>
+          <label>Pattern Angle (°)<input type="number" step={15} value={angle} onChange={(e) => setAngle(Number(e.target.value))} /></label>
+        </div>
+      </div>
+      <div className="modal-footer">
+        <button type="button" className="btn-secondary" onClick={onClose}>Cancel</button>
+        <button
+          type="button"
+          className="btn-primary"
+          onClick={() => {
+            onSave({ hatchPattern: pattern, hatchScale: Math.max(0.001, scale), hatchAngle: angle });
+            onClose();
+          }}
+        >
+          Apply Hatch Settings
+        </button>
+      </div>
+    </>
+  );
+};
+
+const FileAssociationChecklist: React.FC<{
+  status: FileAssociationStatusResponse | null;
+  selected: Set<CadAssociationExt>;
+  disabled?: boolean;
+  onToggle: (ext: CadAssociationExt) => void;
+}> = ({ status, selected, disabled, onToggle }) => {
+  const items =
+    status && status.items.length > 0
+      ? status.items
+      : CAD_FILE_ASSOCIATION_DEFAULTS.map((d) => ({
+          ext: d.ext,
+          progId: `Desk2D.${d.ext.slice(1)}`,
+          label: d.label,
+          description: d.description,
+          registered: false,
+          isDefault: false,
+          currentHandler: '',
+          userChoiceLocked: false,
+        }));
+
+  return (
+    <div className="file-assoc-list">
+      {items.map((item) => {
+        const badgeClass = item.isDefault
+          ? 'file-assoc-badge active'
+          : item.userChoiceLocked
+            ? 'file-assoc-badge locked'
+            : 'file-assoc-badge';
+        const badgeText = item.isDefault
+          ? '✓ Default: Desk2D'
+          : item.userChoiceLocked
+            ? `Windows confirm (${item.currentHandler || 'locked'})`
+            : item.currentHandler
+              ? `Current: ${item.currentHandler}`
+              : 'Unassigned';
+        return (
+          <div key={item.ext} className="file-assoc-row">
+            <label>
+              <input
+                type="checkbox"
+                checked={selected.has(item.ext)}
+                disabled={disabled}
+                onChange={() => onToggle(item.ext)}
+              />
+              <span className="file-assoc-ext">{item.ext}</span>
+              <span className="file-assoc-desc">{item.description}</span>
+            </label>
+            <span className={badgeClass} title={badgeText}>
+              {badgeText}
+            </span>
+          </div>
+        );
+      })}
+    </div>
+  );
+};
+
+const DefaultAppsModal: React.FC<{
+  fileAssocStatus: FileAssociationStatusResponse | null;
+  fileAssocLoading: boolean;
+  fileAssocBusy: boolean;
+  fileAssocMessage: string | null;
+  suppressDefaultAppPrompt: boolean;
+  onClose: () => void;
+  onRefreshFileAssociations: () => void;
+  onApplyFileAssociations: (
+    extensions: CadAssociationExt[],
+    openWindowsSettingsOnLock?: boolean,
+  ) => Promise<FileAssociationStatusResponse | null>;
+  onOpenWindowsDefaultApps: () => void;
+  onSaveSuppressDefaultAppPrompt: (suppressed: boolean) => void;
+}> = ({
+  fileAssocStatus,
+  fileAssocLoading,
+  fileAssocBusy,
+  fileAssocMessage,
+  suppressDefaultAppPrompt,
+  onClose,
+  onRefreshFileAssociations,
+  onApplyFileAssociations,
+  onOpenWindowsDefaultApps,
+  onSaveSuppressDefaultAppPrompt,
+}) => {
+  const [selected, setSelected] = useState<Set<CadAssociationExt>>(
+    () => new Set<CadAssociationExt>(CAD_FILE_ASSOCIATION_DEFAULTS.map((d) => d.ext)),
+  );
+  const [dontAskAgain, setDontAskAgain] = useState<boolean>(suppressDefaultAppPrompt);
+  const [appliedWithLock, setAppliedWithLock] = useState<boolean>(false);
+
+  const toggleExt = (ext: CadAssociationExt) => {
+    setSelected((prev) => {
+      const next = new Set(prev);
+      if (next.has(ext)) next.delete(ext);
+      else next.add(ext);
+      return next;
+    });
+  };
+
+  const handleDismiss = () => {
+    if (dontAskAgain !== suppressDefaultAppPrompt) {
+      onSaveSuppressDefaultAppPrompt(dontAskAgain);
+    }
+    onClose();
+  };
+
+  const handleApply = async () => {
+    if (dontAskAgain !== suppressDefaultAppPrompt) {
+      onSaveSuppressDefaultAppPrompt(dontAskAgain);
+    }
+    const res = await onApplyFileAssociations(Array.from(selected), true);
+    if (res && res.supported) {
+      if (res.lockedExtensions && res.lockedExtensions.length > 0) {
+        setAppliedWithLock(true);
+      } else {
+        onClose();
+      }
+    }
+  };
+
+  return (
+    <>
+      <div className="modal-header">
+        <h3>Set Desk2D as Default App for CAD Files</h3>
+        <button type="button" onClick={handleDismiss}>✕</button>
+      </div>
+      <div className="modal-body">
+        <p className="prop-hint" style={{ marginTop: 0, marginBottom: 10 }}>
+          Choose which 2D CAD file types should open directly in Desk2D when double-clicked in Windows Explorer
+          (per-user setting — no administrator rights required; unchecked types keep their existing program).
+        </p>
+
+        {fileAssocStatus && !fileAssocStatus.supported ? (
+          <div className="file-assoc-banner">
+            Automatic Windows file registration is active when launched via <strong>Desk2D (App)</strong> or local{' '}
+            <strong>Desk2D (Web)</strong>. You can also run <code>desktop\Register-FileAssociations.ps1</code> directly.
+          </div>
+        ) : (
+          <>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6 }}>
+              <span style={{ fontSize: 11, color: 'var(--text-dim)' }}>
+                {fileAssocLoading ? 'Checking current Windows associations…' : 'Select file types to associate:'}
+              </span>
+              <div style={{ display: 'flex', gap: 6 }}>
+                <button
+                  type="button"
+                  className="mini-btn"
+                  disabled={fileAssocBusy}
+                  onClick={() => setSelected(new Set(CAD_FILE_ASSOCIATION_DEFAULTS.map((d) => d.ext)))}
+                >
+                  Select All
+                </button>
+                <button
+                  type="button"
+                  className="mini-btn"
+                  disabled={fileAssocBusy}
+                  onClick={() => setSelected(new Set())}
+                >
+                  Clear
+                </button>
+                <button
+                  type="button"
+                  className="mini-btn"
+                  disabled={fileAssocBusy || fileAssocLoading}
+                  onClick={onRefreshFileAssociations}
+                >
+                  ↻ Refresh
+                </button>
+              </div>
+            </div>
+            <FileAssociationChecklist
+              status={fileAssocStatus}
+              selected={selected}
+              disabled={fileAssocBusy}
+              onToggle={toggleExt}
+            />
+          </>
+        )}
+
+        {fileAssocMessage && <div className="file-assoc-banner">{fileAssocMessage}</div>}
+
+        <label className="check-inline" style={{ marginTop: 12 }}>
+          <input
+            type="checkbox"
+            checked={dontAskAgain}
+            onChange={(e) => {
+              const checked = e.target.checked;
+              setDontAskAgain(checked);
+              onSaveSuppressDefaultAppPrompt(checked);
+            }}
+          />
+          <span>Don&apos;t ask again on startup (you can always change this in Settings)</span>
+        </label>
+      </div>
+      <div className="modal-footer">
+        {fileAssocStatus?.supported && (
+          <button
+            type="button"
+            className="btn-secondary"
+            disabled={fileAssocBusy}
+            onClick={onOpenWindowsDefaultApps}
+            title="Open Windows Settings -> Default Apps for Desk2D"
+          >
+            Windows Default Apps…
+          </button>
+        )}
+        <button type="button" className="btn-secondary" disabled={fileAssocBusy} onClick={handleDismiss}>
+          {appliedWithLock ? 'Done' : 'Not Now'}
+        </button>
+        {(!fileAssocStatus || fileAssocStatus.supported) && (
+          <button
+            type="button"
+            className="btn-primary"
+            disabled={fileAssocBusy || selected.size === 0}
+            onClick={() => void handleApply()}
+          >
+            {fileAssocBusy ? 'Applying…' : `Set as Default App (${selected.size})`}
+          </button>
+        )}
+      </div>
+    </>
+  );
+};
+
+const UnitsModal: React.FC<{
+  settings: DrawingSettings;
+  dimStyle: DimStyle;
+  defaultDrawingFormat: DefaultDrawingFormat;
+  fileAssocStatus: FileAssociationStatusResponse | null;
+  fileAssocLoading: boolean;
+  fileAssocBusy: boolean;
+  fileAssocMessage: string | null;
+  suppressDefaultAppPrompt: boolean;
+  onClose: () => void;
+  onSaveDefaultDrawingFormat: (format: DefaultDrawingFormat) => void;
+  onRefreshFileAssociations: () => void;
+  onApplyFileAssociations: (
+    extensions: CadAssociationExt[],
+    openWindowsSettingsOnLock?: boolean,
+  ) => Promise<FileAssociationStatusResponse | null>;
+  onOpenWindowsDefaultApps: () => void;
+  onSaveSuppressDefaultAppPrompt: (suppressed: boolean) => void;
+  onSaveSettings: (p: Partial<DrawingSettings>) => void;
+  onSaveDimStyle: (p: Partial<DimStyle>) => void;
+}> = ({
+  settings,
+  dimStyle,
+  defaultDrawingFormat,
+  fileAssocStatus,
+  fileAssocLoading,
+  fileAssocBusy,
+  fileAssocMessage,
+  suppressDefaultAppPrompt,
+  onClose,
+  onSaveDefaultDrawingFormat,
+  onRefreshFileAssociations,
+  onApplyFileAssociations,
+  onOpenWindowsDefaultApps,
+  onSaveSuppressDefaultAppPrompt,
+  onSaveSettings,
+  onSaveDimStyle,
+}) => {
+  const [s, setS] = useState<DrawingSettings>({ ...settings });
+  const [ds, setDs] = useState<DimStyle>({ ...dimStyle });
+  const [newFileFormat, setNewFileFormat] = useState<DefaultDrawingFormat>(defaultDrawingFormat);
+  const [suppressPrompt, setSuppressPrompt] = useState<boolean>(suppressDefaultAppPrompt);
+  const [assocSelected, setAssocSelected] = useState<Set<CadAssociationExt>>(
+    () =>
+      new Set<CadAssociationExt>(
+        (fileAssocStatus?.items ?? []).filter((it) => it.isDefault).map((it) => it.ext),
+      ),
+  );
+  const assocTouchedRef = useRef(false);
+
+  useEffect(() => {
+    if (!assocTouchedRef.current && fileAssocStatus?.items) {
+      setAssocSelected(new Set(fileAssocStatus.items.filter((it) => it.isDefault).map((it) => it.ext)));
+    }
+  }, [fileAssocStatus]);
+
+  const toggleAssocExt = (ext: CadAssociationExt) => {
+    assocTouchedRef.current = true;
+    setAssocSelected((prev) => {
+      const next = new Set(prev);
+      if (next.has(ext)) next.delete(ext);
+      else next.add(ext);
+      return next;
+    });
+  };
+
+  return (
+    <>
+      <div className="modal-header">
+        <h3>Settings — File Associations, Format, Units & Dimension Style</h3>
+        <button type="button" onClick={onClose}>✕</button>
+      </div>
+      <div className="modal-body grid-2">
+        <div className="span-2 prop-section-title">New Drawing & File Defaults</div>
+        <label className="span-2">
+          Default New Drawing File Type (Ctrl+N / + New / Save)
+          <select
+            value={newFileFormat}
+            onChange={(e) => setNewFileFormat(e.target.value as DefaultDrawingFormat)}
+          >
+            <option value="dwg">DWG (.dwg) — Binary CAD Drawing</option>
+            <option value="dxf">DXF (.dxf) — ASCII DXF Drawing</option>
+            <option value="f2d">F2D (.f2d) — Desk2D Native Project</option>
+          </select>
+        </label>
+        <p className="span-2 prop-hint" style={{ marginTop: -4, marginBottom: 4 }}>
+          Ctrl+N (Desktop App) and Alt+N (Web Browser) open a new blank drawing in this format. Ctrl+S saves each tab in its active format.
+        </p>
+
+        <div className="span-2 prop-section-title" style={{ marginTop: 6 }}>Windows Default App & File Associations</div>
+        <div className="span-2">
+          {fileAssocStatus?.supported ? (
+            <>
+              <FileAssociationChecklist
+                status={fileAssocStatus}
+                selected={assocSelected}
+                disabled={fileAssocBusy}
+                onToggle={toggleAssocExt}
+              />
+              <div className="file-assoc-actions">
+                <button
+                  type="button"
+                  className="mini-btn accent"
+                  disabled={fileAssocBusy}
+                  onClick={() => {
+                    if (suppressPrompt !== suppressDefaultAppPrompt) {
+                      onSaveSuppressDefaultAppPrompt(suppressPrompt);
+                    }
+                    assocTouchedRef.current = false;
+                    void onApplyFileAssociations(Array.from(assocSelected), true);
+                  }}
+                >
+                  {fileAssocBusy ? 'Applying…' : 'Apply File Associations'}
+                </button>
+                <button
+                  type="button"
+                  className="mini-btn"
+                  disabled={fileAssocBusy}
+                  onClick={() => {
+                    assocTouchedRef.current = true;
+                    setAssocSelected(new Set(CAD_FILE_ASSOCIATION_DEFAULTS.map((d) => d.ext)));
+                  }}
+                >
+                  Select All
+                </button>
+                <button
+                  type="button"
+                  className="mini-btn"
+                  disabled={fileAssocBusy}
+                  onClick={onOpenWindowsDefaultApps}
+                  title="Open Windows Settings -> Default Apps for Desk2D"
+                >
+                  Windows Default Apps…
+                </button>
+                <button
+                  type="button"
+                  className="mini-btn"
+                  disabled={fileAssocBusy || fileAssocLoading}
+                  onClick={() => {
+                    assocTouchedRef.current = false;
+                    onRefreshFileAssociations();
+                  }}
+                >
+                  ↻ Refresh
+                </button>
+              </div>
+              {fileAssocMessage && <div className="file-assoc-banner">{fileAssocMessage}</div>}
+            </>
+          ) : (
+            <p className="prop-hint" style={{ margin: '2px 0 6px' }}>
+              {fileAssocLoading
+                ? 'Checking Windows file association service…'
+                : 'Launch Desk2D via the Start Menu App or Web shortcut (or run desktop\\Register-FileAssociations.ps1) to register .dwg, .dxf, .f2d, and .dwt file associations directly in Windows.'}
+            </p>
+          )}
+          <label className="check-inline" style={{ marginTop: 8 }}>
+            <input
+              type="checkbox"
+              checked={!suppressPrompt}
+              onChange={(e) => setSuppressPrompt(!e.target.checked)}
+            />
+            <span>Ask on startup to set Desk2D as default app for CAD files</span>
+          </label>
+        </div>
+
+        <div className="span-2 prop-section-title" style={{ marginTop: 6 }}>Drawing Units & Drafting Aids</div>
+        <label>
+          Units
+          <select value={s.units} onChange={(e) => setS({ ...s, units: e.target.value as CadUnit })}>
+            <option value="mm">Millimeters (mm)</option>
+            <option value="cm">Centimeters (cm)</option>
+            <option value="m">Meters (m)</option>
+            <option value="in">Inches (in)</option>
+            <option value="ft">Feet (ft)</option>
+          </select>
+        </label>
+        <label>Display Precision (decimals)<input type="number" min={0} max={6} value={s.precision} onChange={(e) => { const v = Number(e.target.value); setS({ ...s, precision: Number.isFinite(v) ? Math.max(0, Math.min(6, Math.round(v))) : 2 }); }} /></label>
+        <label>Grid Spacing<input type="number" min={0.001} max={1000000000} step="any" value={s.gridSpacing} onChange={(e) => { const v = Number(e.target.value); setS({ ...s, gridSpacing: Number.isFinite(v) ? Math.max(0.001, Math.min(1e9, v)) : s.gridSpacing }); }} /></label>
+        <label>Grid Snap Spacing<input type="number" min={0.001} max={1000000000} step="any" value={s.snapSpacing} onChange={(e) => { const v = Number(e.target.value); setS({ ...s, snapSpacing: Number.isFinite(v) ? Math.max(0.001, Math.min(1e9, v)) : s.snapSpacing }); }} /></label>
+        <label>Global LTSCALE<input type="number" step="any" min={0.001} max={1000000} value={s.ltscale} onChange={(e) => { const v = Number(e.target.value); setS({ ...s, ltscale: Number.isFinite(v) ? Math.max(0.001, Math.min(1e6, v)) : s.ltscale }); }} /></label>
+        <label>
+          Point Marker Style (PDMODE)
+          <select value={s.pdmode} onChange={(e) => setS({ ...s, pdmode: Math.max(0, Math.min(100, Math.round(Number(e.target.value) || 0))) })}>
+            <option value={0}>Dot (0)</option>
+            <option value={2}>Cross + (2)</option>
+            <option value={3}>X Marker (3)</option>
+            <option value={34}>Circle + Cross (34)</option>
+          </select>
+        </label>
+
+        <div className="span-2 prop-section-title" style={{ marginTop: 8 }}>Dimension Style ({ds.name})</div>
+        <label>Dim Text Height<input type="number" min={0.001} max={1000000000} step="any" value={ds.textHeight} onChange={(e) => { const v = Number(e.target.value); setDs({ ...ds, textHeight: Number.isFinite(v) ? Math.max(0.001, Math.min(1e9, v)) : ds.textHeight }); }} /></label>
+        <label>Arrow / Tick Size<input type="number" min={0.001} max={1000000000} step="any" value={ds.arrowSize} onChange={(e) => { const v = Number(e.target.value); setDs({ ...ds, arrowSize: Number.isFinite(v) ? Math.max(0.001, Math.min(1e9, v)) : ds.arrowSize }); }} /></label>
+        <label>
+          Dimension Tick Style
+          <select value={ds.tickStyle} onChange={(e) => setDs({ ...ds, tickStyle: e.target.value as DimStyle['tickStyle'] })}>
+            <option value="arrow">Closed Filled Arrow</option>
+            <option value="archtick">Architectural Tick</option>
+            <option value="dot">Dot</option>
+          </select>
+        </label>
+        <label>Dim Precision<input type="number" min={0} max={8} value={ds.precision} onChange={(e) => { const v = Number(e.target.value); setDs({ ...ds, precision: Number.isFinite(v) ? Math.max(0, Math.min(8, Math.round(v))) : 2 }); }} /></label>
+        <label>Dim Unit Suffix<input type="text" placeholder={s.units === 'in' ? 'e.g. in' : 'e.g. mm'} value={ds.unitSuffix} onChange={(e) => setDs({ ...ds, unitSuffix: e.target.value })} /></label>
+        <label>Overall Dim Scale<input type="number" step="any" min={0.001} max={1000000} value={ds.scale} onChange={(e) => { const v = Number(e.target.value); setDs({ ...ds, scale: Number.isFinite(v) ? Math.max(0.001, Math.min(1e6, v)) : ds.scale }); }} /></label>
+      </div>
+      <div className="modal-footer">
+        <button type="button" className="btn-secondary" onClick={onClose}>Cancel</button>
+        <button
+          type="button"
+          className="btn-primary"
+          onClick={() => {
+            const safeS = {
+              ...s,
+              precision: Number.isFinite(s.precision) ? Math.max(0, Math.min(6, Math.round(s.precision))) : 2,
+              gridSpacing: Number.isFinite(s.gridSpacing) ? Math.max(0.001, Math.min(1e9, s.gridSpacing)) : 10,
+              snapSpacing: Number.isFinite(s.snapSpacing) ? Math.max(0.001, Math.min(1e9, s.snapSpacing)) : 5,
+              ltscale: Number.isFinite(s.ltscale) ? Math.max(0.001, Math.min(1e6, s.ltscale)) : 1,
+              pdmode: Number.isFinite(s.pdmode) ? Math.max(0, Math.min(100, Math.round(s.pdmode))) : 34,
+            };
+            const dimStyleChanged =
+              ds.textHeight !== dimStyle.textHeight ||
+              ds.arrowSize !== dimStyle.arrowSize ||
+              ds.tickStyle !== dimStyle.tickStyle ||
+              ds.precision !== dimStyle.precision ||
+              ds.unitSuffix !== dimStyle.unitSuffix ||
+              ds.scale !== dimStyle.scale;
+            const safeDs = {
+              ...ds,
+              textHeight: Number.isFinite(ds.textHeight) ? Math.max(0.001, Math.min(1e9, ds.textHeight)) : 10,
+              arrowSize: Number.isFinite(ds.arrowSize) ? Math.max(0, Math.min(1e9, ds.arrowSize)) : 6,
+              precision: Number.isFinite(ds.precision) ? Math.max(0, Math.min(8, Math.round(ds.precision))) : 2,
+              scale: Number.isFinite(ds.scale) ? Math.max(0.001, Math.min(1e6, ds.scale)) : 1,
+            };
+            if (newFileFormat !== defaultDrawingFormat) {
+              onSaveDefaultDrawingFormat(newFileFormat);
+            }
+            if (suppressPrompt !== suppressDefaultAppPrompt) {
+              onSaveSuppressDefaultAppPrompt(suppressPrompt);
+            }
+            onSaveSettings(safeS);
+            if (dimStyleChanged) {
+              onSaveDimStyle(safeDs);
+            }
+            onClose();
+          }}
+        >
+          Save Settings
+        </button>
+      </div>
+    </>
+  );
+};
+
+const QSelectModal: React.FC<{
+  doc: CadDocument;
+  onClose: () => void;
+  onSelect: (ids: Set<string>) => void;
+}> = ({ doc, onClose, onSelect }) => {
+  const [typeFilter, setTypeFilter] = useState<string>('ALL');
+  const [layerFilter, setLayerFilter] = useState<string>('ALL');
+
+  const matches = doc.entities.filter((e: CadEntity) => {
+    if (typeFilter !== 'ALL' && e.type !== typeFilter) return false;
+    if (layerFilter !== 'ALL' && e.layer !== layerFilter) return false;
+    return true;
+  });
+
+  return (
+    <>
+      <div className="modal-header">
+        <h3>Quick Select (QSELECT)</h3>
+        <button type="button" onClick={onClose}>✕</button>
+      </div>
+      <div className="modal-body grid-2">
+        <label>
+          Object Type
+          <select value={typeFilter} onChange={(e) => setTypeFilter(e.target.value)}>
+            <option value="ALL">All Object Types</option>
+            {ENTITY_TYPES.map((t) => <option key={t} value={t}>{t.toUpperCase()}</option>)}
+          </select>
+        </label>
+        <label>
+          Layer
+          <select value={layerFilter} onChange={(e) => setLayerFilter(e.target.value)}>
+            <option value="ALL">All Layers</option>
+            {doc.layers.map((l) => <option key={l.name} value={l.name}>{l.name}</option>)}
+          </select>
+        </label>
+        <p className="span-2 prop-hint">Matching objects in drawing: <strong>{matches.length}</strong></p>
+      </div>
+      <div className="modal-footer">
+        <button type="button" className="btn-secondary" onClick={onClose}>Cancel</button>
+        <button
+          type="button"
+          className="btn-primary"
+          onClick={() => {
+            onSelect(new Set(matches.map((m) => m.id)));
+            onClose();
+          }}
+        >
+          Select {matches.length} Object(s)
+        </button>
+      </div>
+    </>
+  );
+};
+
+const MTextModal: React.FC<{
+  defaultPos: Point2D;
+  defaultHeight: number;
+  units: CadUnit;
+  onClose: () => void;
+  onCreate: (text: string, pos: Point2D, height: number, width: number, rotDeg: number) => void;
+}> = ({ defaultPos, defaultHeight, units, onClose, onCreate }) => {
+  const unitWord =
+    units === 'in'
+      ? 'INCHES'
+      : units === 'ft'
+        ? 'FEET'
+        : units === 'm'
+          ? 'METERS'
+          : units === 'cm'
+            ? 'CENTIMETERS'
+            : 'MILLIMETERS';
+  const initH = defaultHeight > 0 ? defaultHeight : units === 'in' ? 0.125 : 12;
+  const [text, setText] = useState(`NOTE:\nALL DIMENSIONS IN ${unitWord}`);
+  const [px, setPx] = useState(Number(defaultPos.x.toFixed(3)));
+  const [py, setPy] = useState(Number(defaultPos.y.toFixed(3)));
+  const [height, setHeight] = useState(initH);
+  const [width, setWidth] = useState(Number((initH * 15).toFixed(3)));
+  const [rot, setRot] = useState(0);
+
+  return (
+    <>
+      <div className="modal-header">
+        <h3>Multiline Text (MTEXT)</h3>
+        <button type="button" onClick={onClose}>✕</button>
+      </div>
+      <div className="modal-body grid-2">
+        <label className="span-2">
+          Text Content
+          <textarea rows={4} value={text} onChange={(e) => setText(e.target.value)} />
+        </label>
+        <label>Position X<input type="number" step="any" value={px} onChange={(e) => setPx(Number(e.target.value))} /></label>
+        <label>Position Y<input type="number" step="any" value={py} onChange={(e) => setPy(Number(e.target.value))} /></label>
+        <label>Text Height<input type="number" min={0.001} step="any" value={height} onChange={(e) => setHeight(Number(e.target.value))} /></label>
+        <label>Box Width<input type="number" min={0.001} step="any" value={width} onChange={(e) => setWidth(Number(e.target.value))} /></label>
+        <label className="span-2">Rotation (°)<input type="number" step="any" value={rot} onChange={(e) => setRot(Number(e.target.value))} /></label>
+      </div>
+      <div className="modal-footer">
+        <button type="button" className="btn-secondary" onClick={onClose}>Cancel</button>
+        <button
+          type="button"
+          className="btn-primary"
+          disabled={!text.trim()}
+          onClick={() => {
+            onCreate(text, { x: px, y: py }, Math.max(0.001, height), Math.max(0.001, width), rot);
+            onClose();
+          }}
+        >
+          Place MText
+        </button>
+      </div>
+    </>
+  );
+};
+
+const HELP_APP_VERSION = typeof __FREE2DCAD_APP_VERSION__ !== 'undefined' ? __FREE2DCAD_APP_VERSION__ : '1.0.0';
+
+type HelpTabId = 'all' | 'guides' | 'commands' | 'shortcuts';
+
+const HelpModal: React.FC<{ onClose: () => void; onRunCommand?: (cmd: string) => void }> = ({
+  onClose,
+  onRunCommand,
+}) => {
+  const [q, setQ] = useState('');
+  const [activeTab, setActiveTab] = useState<HelpTabId>('guides');
+  const [guideCategory, setGuideCategory] = useState<'all' | HelpArticleCategory>('all');
+  const [cmdCategory, setCmdCategory] = useState<string>('all');
+  const [expandedId, setExpandedId] = useState<string | null>('getting-started-overview');
+
+  const results = useMemo(() => searchHelpContent(q, COMMAND_CATALOG), [q]);
+  const isSearching = q.trim().length > 0;
+  const effectiveTab: HelpTabId = isSearching && activeTab === 'guides' && results.articles.length === 0
+    ? results.commands.length > 0
+      ? 'commands'
+      : results.shortcuts.length > 0
+        ? 'shortcuts'
+        : 'all'
+    : activeTab;
+
+  const visibleArticles = useMemo(
+    () =>
+      guideCategory === 'all' || isSearching
+        ? results.articles
+        : results.articles.filter((a) => a.category === guideCategory),
+    [results.articles, guideCategory, isSearching],
+  );
+
+  const commandCategories = useMemo(() => {
+    const set = new Set<string>();
+    for (const c of COMMAND_CATALOG) set.add(c.category);
+    return Array.from(set).sort();
+  }, []);
+
+  const visibleCommands = useMemo(
+    () =>
+      cmdCategory === 'all' || isSearching
+        ? results.commands
+        : results.commands.filter((c) => c.category === cmdCategory),
+    [results.commands, cmdCategory, isSearching],
+  );
+
+  const launchCmd = (cmdName: string) => {
+    if (!onRunCommand) return;
+    onClose();
+    onRunCommand(cmdName);
+  };
+
+  return (
+    <>
+      <div className="modal-header">
+        <h3>Desk2D Help Center — Guides, Commands & Shortcuts (English)</h3>
+        <button type="button" onClick={onClose} aria-label="Close Help">✕</button>
+      </div>
+
+      {/* Live Search Bar & Quick Topic Chips */}
+      <div className="help-search-bar">
+        <div className="help-search-input-wrap">
+          <input
+            type="text"
+            className="help-search"
+            placeholder="Search guides, CAD commands, aliases, shortcuts, DWG/DXF, plotting, layers..."
+            aria-label="Search Help"
+            value={q}
+            onChange={(e) => {
+              const next = e.target.value;
+              setQ(next);
+              if (next.trim().length > 0 && activeTab !== 'all') {
+                setActiveTab('all');
+              }
+            }}
+          />
+          {q && (
+            <button
+              type="button"
+              className="help-search-clear"
+              onClick={() => {
+                setQ('');
+                setActiveTab('guides');
+              }}
+              title="Clear search"
+            >
+              ✕
+            </button>
+          )}
+        </div>
+        <div className="help-quick-chips">
+          <span className="help-chip-label">Quick topics:</span>
+          {HELP_QUICK_TOPICS.map((topic) => (
+            <button
+              key={topic}
+              type="button"
+              className={`help-chip ${q.toLowerCase() === topic.toLowerCase() ? 'active' : ''}`}
+              onClick={() => {
+                setQ(topic);
+                setActiveTab('all');
+              }}
+            >
+              {topic}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      {/* Section Tabs with Live Match Counts */}
+      <div className="modal-tabs help-tabs">
+        <button
+          type="button"
+          className={effectiveTab === 'all' ? 'active' : ''}
+          onClick={() => setActiveTab('all')}
+        >
+          All ({results.totalMatches})
+        </button>
+        <button
+          type="button"
+          className={effectiveTab === 'guides' ? 'active' : ''}
+          onClick={() => setActiveTab('guides')}
+        >
+          Guides ({results.articles.length})
+        </button>
+        <button
+          type="button"
+          className={effectiveTab === 'commands' ? 'active' : ''}
+          onClick={() => setActiveTab('commands')}
+        >
+          Commands ({results.commands.length})
+        </button>
+        <button
+          type="button"
+          className={effectiveTab === 'shortcuts' ? 'active' : ''}
+          onClick={() => setActiveTab('shortcuts')}
+        >
+          Shortcuts & Mouse ({results.shortcuts.length})
+        </button>
+      </div>
+
+      <div className="modal-body help-body">
+        {results.totalMatches === 0 && (
+          <div className="help-empty">
+            <p>No help guides, commands, or shortcuts matched <strong>&ldquo;{q}&rdquo;</strong>.</p>
+            <p>Try simpler terms like <code>dwg</code>, <code>zoom</code>, <code>osnap</code>, <code>layer</code>, <code>block</code>, <code>pdf</code>, or <code>autosave</code>.</p>
+          </div>
+        )}
+
+        {/* GUIDES & WORKFLOWS */}
+        {(effectiveTab === 'guides' || (effectiveTab === 'all' && visibleArticles.length > 0)) && (
+          <section className="help-section">
+            {effectiveTab === 'all' && <h4 className="help-section-heading">Guides & Workflows ({visibleArticles.length})</h4>}
+            {effectiveTab === 'guides' && !isSearching && (
+              <div className="help-filter-row">
+                <button
+                  type="button"
+                  className={`help-filter-pill ${guideCategory === 'all' ? 'active' : ''}`}
+                  onClick={() => setGuideCategory('all')}
+                >
+                  All Topics
+                </button>
+                {(Object.keys(HELP_CATEGORY_LABELS) as HelpArticleCategory[]).map((cat) => (
+                  <button
+                    key={cat}
+                    type="button"
+                    className={`help-filter-pill ${guideCategory === cat ? 'active' : ''}`}
+                    onClick={() => setGuideCategory(cat)}
+                  >
+                    {HELP_CATEGORY_LABELS[cat]}
+                  </button>
+                ))}
+              </div>
+            )}
+
+            <div className="help-article-list">
+              {visibleArticles.map((art) => {
+                const isOpen = isSearching || expandedId === art.id;
+                return (
+                  <article key={art.id} className={`help-article-card ${isOpen ? 'open' : ''}`}>
+                    <button
+                      type="button"
+                      className="help-article-head"
+                      onClick={() => setExpandedId(isOpen && !isSearching ? null : art.id)}
+                      aria-expanded={isOpen}
+                    >
+                      <div className="help-article-head-main">
+                        <span className="help-cat-badge">{art.categoryLabel}</span>
+                        <strong>{art.title}</strong>
+                      </div>
+                      <span className="help-article-chev">{isOpen ? '▾' : '▸'}</span>
+                    </button>
+                    <p className="help-article-summary">{art.summary}</p>
+                    {isOpen && (
+                      <div className="help-article-details">
+                        <ol className="help-steps">
+                          {art.steps.map((step, i) => (
+                            <li key={i}>{step}</li>
+                          ))}
+                        </ol>
+                        {art.tips && art.tips.length > 0 && (
+                          <div className="help-tip-box">
+                            {art.tips.map((tip, i) => (
+                              <div key={i}><strong>Tip:</strong> {tip}</div>
+                            ))}
+                          </div>
+                        )}
+                        {art.relatedCommands && art.relatedCommands.length > 0 && (
+                          <div className="help-rel-cmds">
+                            <span>Related commands:</span>
+                            {art.relatedCommands.map((cmd) => (
+                              <button
+                                key={cmd}
+                                type="button"
+                                className="help-cmd-chip"
+                                onClick={() => launchCmd(cmd)}
+                                title={onRunCommand ? `Click to run ${cmd}` : cmd}
+                              >
+                                {cmd}
+                              </button>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+                    )}
+                  </article>
+                );
+              })}
+            </div>
+          </section>
+        )}
+
+        {/* COMMANDS & ALIASES */}
+        {(effectiveTab === 'commands' || (effectiveTab === 'all' && visibleCommands.length > 0)) && (
+          <section className="help-section">
+            {effectiveTab === 'all' && <h4 className="help-section-heading">CAD Commands & Aliases ({visibleCommands.length})</h4>}
+            {effectiveTab === 'commands' && !isSearching && (
+              <div className="help-filter-row">
+                <button
+                  type="button"
+                  className={`help-filter-pill ${cmdCategory === 'all' ? 'active' : ''}`}
+                  onClick={() => setCmdCategory('all')}
+                >
+                  All ({COMMAND_CATALOG.length})
+                </button>
+                {commandCategories.map((cat) => (
+                  <button
+                    key={cat}
+                    type="button"
+                    className={`help-filter-pill ${cmdCategory === cat ? 'active' : ''}`}
+                    onClick={() => setCmdCategory(cat)}
+                  >
+                    {cat}
+                  </button>
+                ))}
+              </div>
+            )}
+            <div className="help-table-wrap">
+              <table className="help-table">
+                <thead>
+                  <tr>
+                    <th>Command</th>
+                    <th>Aliases</th>
+                    <th>Category</th>
+                    <th>Description</th>
+                    {onRunCommand && <th style={{ width: 58 }}>Run</th>}
+                  </tr>
+                </thead>
+                <tbody>
+                  {visibleCommands.map((c) => (
+                    <tr key={c.name}>
+                      <td><code>{c.name}</code></td>
+                      <td><code>{c.aliases.join(', ')}</code></td>
+                      <td>{c.category}</td>
+                      <td>{c.description}</td>
+                      {onRunCommand && (
+                        <td>
+                          <button
+                            type="button"
+                            className="mini-btn"
+                            onClick={() => launchCmd(c.name)}
+                            title={`Run ${c.name}`}
+                          >
+                            Run
+                          </button>
+                        </td>
+                      )}
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </section>
+        )}
+
+        {/* KEYBOARD & MOUSE SHORTCUTS */}
+        {(effectiveTab === 'shortcuts' || (effectiveTab === 'all' && results.shortcuts.length > 0)) && (
+          <section className="help-section">
+            {effectiveTab === 'all' && <h4 className="help-section-heading">Keyboard & Mouse Shortcuts ({results.shortcuts.length})</h4>}
+            <div className="help-table-wrap">
+              <table className="help-table">
+                <thead>
+                  <tr>
+                    <th>Shortcut / Input</th>
+                    <th>Action</th>
+                    <th>Context</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {results.shortcuts.map((sc) => (
+                    <tr key={sc.keys}>
+                      <td><kbd className="help-kbd">{sc.keys}</kbd></td>
+                      <td>{sc.action}</td>
+                      <td>{sc.context}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </section>
+        )}
+      </div>
+
+      <div className="modal-footer help-footer">
+        <span className="help-version-meta">
+          Desk2D v{HELP_APP_VERSION} · Strictly 2D CAD · Open Source GNU GPL-3.0-or-later · Press F1 anytime
+        </span>
+        <button type="button" className="btn-primary" onClick={onClose}>Close</button>
+      </div>
+    </>
+  );
+};
+
+const TableModal: React.FC<{
+  defaultPos: Point2D;
+  defaultHeight: number;
+  onClose: () => void;
+  onCreate: (table: Omit<TableEntity, 'id' | 'type' | 'layer' | 'color' | 'linetype' | 'lineweight' | 'ltscale'>) => void;
+}> = ({ defaultPos, defaultHeight, onClose, onCreate }) => {
+  const [title, setTitle] = useState('BILL OF MATERIALS');
+  const [rows, setRows] = useState(4);
+  const [cols, setCols] = useState(3);
+  const [px, setPx] = useState(Number(defaultPos.x.toFixed(3)));
+  const [py, setPy] = useState(Number(defaultPos.y.toFixed(3)));
+  const initTh = defaultHeight > 0 ? Number((defaultHeight * 0.8).toFixed(4)) : 8;
+  const [th, setTh] = useState(initTh);
+  const [cells, setCells] = useState<string[][]>([
+    ['ITEM', 'DESCRIPTION', 'QTY'],
+    ['01', 'Mounting Flange DN80', '1'],
+    ['02', 'Hex Bolt M12x40', '8'],
+    ['03', 'Gasket EPDM', '1'],
+  ]);
+
+  const resizeCells = (r: number, c: number) => {
+    const nr = Math.max(1, Math.min(20, r));
+    const nc = Math.max(1, Math.min(10, c));
+    setRows(nr);
+    setCols(nc);
+    setCells((prev) =>
+      Array.from({ length: nr }, (_, ri) =>
+        Array.from({ length: nc }, (_, ci) => prev[ri]?.[ci] ?? ''),
+      ),
+    );
+  };
+
+  return (
+    <>
+      <div className="modal-header">
+        <h3>Insert CAD Table (TABLE)</h3>
+        <button type="button" onClick={onClose}>✕</button>
+      </div>
+      <div className="modal-body grid-2">
+        <label className="span-2">Title<input type="text" value={title} onChange={(e) => setTitle(e.target.value)} /></label>
+        <label>Rows<input type="number" min={1} max={20} value={rows} onChange={(e) => resizeCells(Number(e.target.value), cols)} /></label>
+        <label>Columns<input type="number" min={1} max={10} value={cols} onChange={(e) => resizeCells(rows, Number(e.target.value))} /></label>
+        <label>Insert X<input type="number" step="any" value={px} onChange={(e) => setPx(Number(e.target.value))} /></label>
+        <label>Insert Y<input type="number" step="any" value={py} onChange={(e) => setPy(Number(e.target.value))} /></label>
+        <label className="span-2">
+          Text Height (cells support formulas like <code>=SUM(C2:C4)</code>)
+          <div style={{ display: 'flex', gap: 6 }}>
+            <input type="number" min={0.001} step="any" style={{ width: 90 }} value={th} onChange={(e) => setTh(Number(e.target.value))} />
+            <label className="mini-btn" style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer' }}>
+              Import CSV (DATALINK)
+              <input
+                type="file"
+                accept=".csv,.txt"
+                style={{ display: 'none' }}
+                onChange={async (e) => {
+                  const f = e.target.files?.[0];
+                  if (!f) return;
+                  const parsed = parseCsvToTableData(await f.text());
+                  if (parsed.rows > 0 && parsed.cols > 0) {
+                    setRows(parsed.rows);
+                    setCols(parsed.cols);
+                    setCells(parsed.cells);
+                  }
+                  e.target.value = '';
+                }}
+              />
+            </label>
+          </div>
+        </label>
+        <div className="span-2" style={{ overflowX: 'auto' }}>
+          <table className="help-table">
+            <tbody>
+              {cells.map((row, ri) => (
+                <tr key={ri}>
+                  {row.map((val, ci) => (
+                    <td key={ci} style={{ padding: 2 }}>
+                      <input
+                        type="text"
+                        style={{ width: '100%', padding: '3px 5px', fontSize: 11 }}
+                        value={val}
+                        onChange={(e) => {
+                          const v = e.target.value;
+                          setCells((prev) => prev.map((r, rIdx) => (rIdx === ri ? r.map((cell, cIdx) => (cIdx === ci ? v : cell)) : r)));
+                        }}
+                      />
+                    </td>
+                  ))}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </div>
+      <div className="modal-footer">
+        <button type="button" className="btn-secondary" onClick={onClose}>Cancel</button>
+        <button
+          type="button"
+          className="btn-primary"
+          onClick={() => {
+            const effTh = Math.max(0.001, th);
+            const rawTbl = {
+              id: 'tmp',
+              type: 'table' as const,
+              layer: '0',
+              color: 'BYLAYER',
+              linetype: 'BYLAYER' as const,
+              lineweight: -1,
+              ltscale: 1,
+              position: { x: px, y: py },
+              rows,
+              cols,
+              colWidths: Array(cols).fill(Number((effTh * 8).toFixed(4))),
+              rowHeights: Array(rows).fill(Number((effTh * 2.2).toFixed(4))),
+              cells,
+              textHeight: effTh,
+              title: title.trim() || undefined,
+            };
+            const evaluated = evaluateTableFormulas(rawTbl);
+            const autoColWidths = Array.from({ length: cols }, (_, ci) => {
+              const maxChars = Math.max(4, ...evaluated.cells.map((row) => (row[ci] ?? '').length));
+              return Number(Math.max(effTh * 6, maxChars * effTh * 0.78 + effTh * 2.2).toFixed(4));
+            });
+            onCreate({
+              position: { x: px, y: py },
+              rows,
+              cols,
+              colWidths: autoColWidths,
+              rowHeights: Array(rows).fill(Number((effTh * 2.2).toFixed(4))),
+              cells: evaluated.cells,
+              formulas: evaluated.formulas,
+              textHeight: effTh,
+              title: title.trim() || undefined,
+            });
+            onClose();
+          }}
+        >
+          Insert Table
+        </button>
+      </div>
+    </>
+  );
+};
+
+const BlockEditorModal: React.FC<{
+  doc: CadDocument;
+  activeBeditBlock?: string | null;
+  onClose: () => void;
+  onUpdate: (oldName: string, nextBlock: BlockDefinition) => void;
+  onDelete: (name: string) => void;
+  onEnterCanvasBedit: (name: string) => void;
+}> = ({ doc, activeBeditBlock, onClose, onUpdate, onDelete, onEnterCanvasBedit }) => {
+  const names = Object.keys(doc.blocks);
+  const [selected, setSelected] = useState(names[0] ?? '');
+  const blk = doc.blocks[selected];
+  const [newName, setNewName] = useState(blk?.name ?? '');
+  const [desc, setDesc] = useState(blk?.description ?? '');
+  const [bx, setBx] = useState(blk?.basePoint.x ?? 0);
+  const [by, setBy] = useState(blk?.basePoint.y ?? 0);
+
+  const pick = (n: string) => {
+    setSelected(n);
+    const b = doc.blocks[n];
+    if (b) {
+      setNewName(b.name);
+      setDesc(b.description ?? '');
+      setBx(b.basePoint.x);
+      setBy(b.basePoint.y);
+    }
+  };
+
+  const insertCount = doc.entities.filter((e) => e.type === 'insert' && e.blockName === selected).length;
+  const normalizedNewName = newName.trim().toUpperCase();
+  const renameCollision =
+    normalizedNewName.length > 0 && normalizedNewName !== selected && Boolean(doc.blocks[normalizedNewName]);
+
+  return (
+    <>
+      <div className="modal-header">
+        <h3>Block Definition Editor (BEDIT)</h3>
+        <button type="button" onClick={onClose}>✕</button>
+      </div>
+      <div className="modal-body grid-2">
+        {names.length === 0 ? (
+          <p className="span-2 prop-hint">No blocks defined in this drawing yet.</p>
+        ) : (
+          <>
+            <label className="span-2">
+              Block to Edit
+              <select value={selected} onChange={(e) => pick(e.target.value)}>
+                {names.map((n) => (
+                  <option key={n} value={n}>{n} ({doc.blocks[n].entities.length} entities)</option>
+                ))}
+              </select>
+            </label>
+            <label className="span-2">Rename Block<input type="text" value={newName} onChange={(e) => setNewName(e.target.value)} /></label>
+            {renameCollision && (
+              <p className="span-2 prop-hint" style={{ color: 'var(--red)' }}>
+                A block named "{normalizedNewName}" already exists. Choose a unique name to avoid overwriting it.
+              </p>
+            )}
+            <label className="span-2">Description<input type="text" value={desc} onChange={(e) => setDesc(e.target.value)} /></label>
+            <label>Base Point X<input type="number" value={bx} onChange={(e) => setBx(Number(e.target.value))} /></label>
+            <label>Base Point Y<input type="number" value={by} onChange={(e) => setBy(Number(e.target.value))} /></label>
+            <p className="span-2 prop-hint">
+              Entities inside block: <strong>{blk?.entities.length ?? 0}</strong> · Active inserts in drawing: <strong>{insertCount}</strong>. Updating base point or name updates all inserts live.
+            </p>
+          </>
+        )}
+      </div>
+      <div className="modal-footer">
+        {blk && (
+          <>
+            <button
+              type="button"
+              className="btn-secondary"
+              style={{ marginRight: 'auto', color: 'var(--red)' }}
+              disabled={Boolean(activeBeditBlock)}
+              title={activeBeditBlock ? 'Close active Block Editor session before deleting blocks' : undefined}
+              onClick={() => {
+                onDelete(selected);
+                onClose();
+              }}
+            >
+              Delete Block
+            </button>
+            <button
+              type="button"
+              className="btn-secondary"
+              style={{ color: 'var(--accent-strong)' }}
+              onClick={() => {
+                onEnterCanvasBedit(selected);
+                onClose();
+              }}
+            >
+              Edit Geometry in Canvas
+            </button>
+          </>
+        )}
+        <button type="button" className="btn-secondary" onClick={onClose}>Cancel</button>
+        <button
+          type="button"
+          className="btn-primary"
+          disabled={!blk || !normalizedNewName || renameCollision}
+          onClick={() => {
+            if (!blk || renameCollision) return;
+            onUpdate(selected, {
+              ...blk,
+              name: normalizedNewName,
+              description: desc,
+              basePoint: { x: bx, y: by },
+            });
+            onClose();
+          }}
+        >
+          Save Block Changes
+        </button>
+      </div>
+    </>
+  );
+};
+
+const FindReplaceModal: React.FC<{
+  doc: CadDocument;
+  onClose: () => void;
+  onApply: (q: string, r: string, cs: boolean) => void;
+}> = ({ doc, onClose, onApply }) => {
+  const [query, setQuery] = useState('');
+  const [replacement, setReplacement] = useState('');
+  const [cs, setCs] = useState(false);
+
+  let matchCount = 0;
+  if (query) {
+    const esc = query.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const re = new RegExp(esc, cs ? 'g' : 'gi');
+    for (const e of doc.entities) {
+      if (e.type === 'text' || e.type === 'mtext' || e.type === 'leader') {
+        matchCount += e.text.match(re)?.length ?? 0;
+      } else if (e.type === 'dimension' && e.textOverride) {
+        matchCount += e.textOverride.match(re)?.length ?? 0;
+      } else if (e.type === 'table') {
+        if (e.title) matchCount += e.title.match(re)?.length ?? 0;
+        for (const r of e.cells) for (const c of r) matchCount += c.match(re)?.length ?? 0;
+      }
+    }
+  }
+
+  return (
+    <>
+      <div className="modal-header">
+        <h3>Find & Replace Text (FIND)</h3>
+        <button type="button" onClick={onClose}>✕</button>
+      </div>
+      <div className="modal-body grid-2">
+        <label className="span-2">Find What<input type="text" value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search TEXT, MTEXT, LEADER, TABLE, DIM..." /></label>
+        <label className="span-2">Replace With<input type="text" value={replacement} onChange={(e) => setReplacement(e.target.value)} /></label>
+        <label className="check-inline span-2">
+          <input type="checkbox" checked={cs} onChange={(e) => setCs(e.target.checked)} />
+          Match Case
+        </label>
+        <p className="span-2 prop-hint">Matches found across drawing: <strong>{matchCount}</strong></p>
+      </div>
+      <div className="modal-footer">
+        <button type="button" className="btn-secondary" onClick={onClose}>Cancel</button>
+        <button
+          type="button"
+          className="btn-primary"
+          disabled={!query || matchCount === 0}
+          onClick={() => {
+            onApply(query, replacement, cs);
+            onClose();
+          }}
+        >
+          Replace All ({matchCount})
+        </button>
+      </div>
+    </>
+  );
+};
+
+const NamedViewsModal: React.FC<{
+  views: NamedView[];
+  onClose: () => void;
+  onSave: (name: string) => void;
+  onRestore: (cam: CameraState) => void;
+  onDelete: (id: string) => void;
+}> = ({ views, onClose, onSave, onRestore, onDelete }) => {
+  const [name, setName] = useState(`View_${views.length + 1}`);
+  return (
+    <>
+      <div className="modal-header">
+        <h3>Named Views Manager (VIEW)</h3>
+        <button type="button" onClick={onClose}>✕</button>
+      </div>
+      <div className="modal-body">
+        <div style={{ display: 'flex', gap: 6, marginBottom: 10 }}>
+          <input type="text" style={{ flex: 1 }} value={name} onChange={(e) => setName(e.target.value)} placeholder="Bookmark name..." />
+          <button
+            type="button"
+            className="btn-primary"
+            disabled={!name.trim()}
+            onClick={() => {
+              onSave(name.trim());
+              setName(`View_${views.length + 2}`);
+            }}
+          >
+            + Save Current View
+          </button>
+        </div>
+        {views.length === 0 ? (
+          <p className="prop-hint">No saved views yet. Save your current pan/zoom position for 1-click navigation.</p>
+        ) : (
+          <div className="layer-list">
+            {views.map((v) => (
+              <div key={v.id} className="layer-card" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+                <div>
+                  <strong>{v.name}</strong>
+                  <div style={{ fontSize: 10, color: '#94a3b8' }}>
+                    Center ({v.camera.x.toFixed(1)}, {v.camera.y.toFixed(1)}) · Zoom {Math.round(v.camera.zoom * 100)}%
+                  </div>
+                </div>
+                <div style={{ display: 'flex', gap: 6 }}>
+                  <button type="button" className="mini-btn accent" onClick={() => { onRestore(v.camera); onClose(); }}>Go To</button>
+                  <button type="button" className="mini-btn" onClick={() => onDelete(v.id)}>×</button>
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+      <div className="modal-footer">
+        <button type="button" className="btn-secondary" onClick={onClose}>Close</button>
+      </div>
+    </>
+  );
+};
+
+const CalculatorModal: React.FC<{ onClose: () => void }> = ({ onClose }) => {
+  const [expr, setExpr] = useState('25.4 * 12');
+  const [uVal, setUVal] = useState(100);
+  const [fromU, setFromU] = useState<CadUnit>('mm');
+  const [toU, setToU] = useState<CadUnit>('in');
+
+  const result = parseNumberExpr(expr);
+  const toMm: Record<CadUnit, number> = { mm: 1, cm: 10, m: 1000, in: 25.4, ft: 304.8 };
+  const converted = (uVal * toMm[fromU]) / toMm[toU];
+
+  return (
+    <>
+      <div className="modal-header">
+        <h3>CAD QuickCalc & Unit Converter (CAL)</h3>
+        <button type="button" onClick={onClose}>✕</button>
+      </div>
+      <div className="modal-body grid-2">
+        <label className="span-2">
+          Arithmetic Expression (e.g. 1250/4 + 32.5)
+          <input type="text" value={expr} onChange={(e) => setExpr(e.target.value)} />
+        </label>
+        <div className="span-2 prop-kv" style={{ background: 'var(--bg-chrome)', padding: '8px 10px', borderRadius: 4 }}>
+          <span>Result</span>
+          <strong style={{ color: 'var(--green)', fontSize: 14 }}>
+            {result !== null ? Number(result.toFixed(6)) : 'Invalid expression'}
+          </strong>
+        </div>
+
+        <div className="span-2 prop-section-title" style={{ marginTop: 8 }}>Engineering Unit Converter</div>
+        <label>Value<input type="number" value={uVal} onChange={(e) => setUVal(Number(e.target.value))} /></label>
+        <label>
+          From
+          <select value={fromU} onChange={(e) => setFromU(e.target.value as CadUnit)}>
+            <option value="mm">mm</option><option value="cm">cm</option><option value="m">m</option><option value="in">in</option><option value="ft">ft</option>
+          </select>
+        </label>
+        <label>
+          To
+          <select value={toU} onChange={(e) => setToU(e.target.value as CadUnit)}>
+            <option value="mm">mm</option><option value="cm">cm</option><option value="m">m</option><option value="in">in</option><option value="ft">ft</option>
+          </select>
+        </label>
+        <div className="prop-kv" style={{ alignSelf: 'end', padding: '6px 8px', background: 'var(--bg-chrome)', borderRadius: 4 }}>
+          <span>Converted</span>
+          <strong style={{ color: 'var(--accent-strong)' }}>{converted.toFixed(4)} {toU}</strong>
+        </div>
+      </div>
+      <div className="modal-footer">
+        <button type="button" className="btn-primary" onClick={onClose}>Close</button>
+      </div>
+    </>
+  );
+};

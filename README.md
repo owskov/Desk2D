@@ -1,0 +1,62 @@
+# Desk2D
+
+**Desk2D** is an open-source, strictly 2D CAD drafting studio (`GPL-3.0-or-later`) — featuring **native binary `.dwg` reading (R9–R2024) & export**, **ASCII `.dxf`**, **pure-TypeScript Vector `PDFIMPORT` & Multi-Page `PUBLISH`**, **high-speed 2D spatial BVH & dual-layer 120 FPS rendering** (verified on 140,000+ entity factory-floor DWGs), **2D Parametric Constraints**, **sandboxed CAD LISP (`.lsp`) & `.scr` Script Runner**, **Dynamic Blocks, Attributes & XREFs**, **searchable English Help Center (`F1`)**, **Windows Desktop App & File Associations**, and **155+ commands & custom aliases**.
+
+> **Build Profiles:**
+> - **Clean v1 Release (default `npm run build`):** Strictly 2D CAD with zero AI UI or agent bundle in `dist/`.
+> - **v2 / AI Edition (`npm run build:ai` / `npm run dev:ai`):** Enables the built-in AI & Voice Assistant + MCP Live Bridge kept ready in the repository.
+>
+> **Trademark Disclaimer:** Desk2D is an independent open-source project (`GPL-3.0-or-later`) and is not affiliated with, sponsored by, or endorsed by Autodesk, Inc. Any third-party file format or industry terms referenced for interoperability remain the property of their respective trademark holders.
+
+---
+
+## Core Architecture
+
+| Internal Library | Path | Purpose | Dependencies |
+| --- | --- | --- | --- |
+| **Geometry & Boolean Kernel** | `src/libs/geom/` | 2D vectors, affine matrices, curve-curve intersections, 2D Polygon Booleans (`UNION`/`SUBTRACT`/`INTERSECT`), NURBS B-Spline CV, tangent `BLEND`, `ARC`/`CIRCLE`/`ELLIPSEARC`/`HELIX`, `BOUNDARY`, scanline `HATCH` | **0** |
+| **Spatial Index & Core Engine** | `src/libs/core/` | STR-packed `FlatBvh2D` & `DocumentSceneIndex`, 25 entity types, Extended OSNAP, Dynamic Blocks & Attributes, `DWGCOMPARE`, `COUNT`, `DATAEXTRACTION`, `AUDIT`, `MEASUREGEOM`, async IndexedDB autosave, searchable English Help Center (`helpContent.ts`), 155+ command registry | **0** |
+| **HiDPI Dual-Layer Renderer** | `src/libs/renderer/` | Style-batched `StrokeBatcher`, viewport frustum culling, sub-pixel LOD, dual-layer Scene + Overlay passes (`renderCadScene` / `renderCadOverlay`), Isometric grids, Tiled `VPORTS`, Multi-Viewport Paper Space, GD&T & Trace overlays | **0** |
+| **Binary DWG Engine** | `src/libs/dwg/` | Binary `.dwg` reader for R9–R2024 (`AC1002`–`AC1032`) via GNU LibreDWG WASM + pure-TS binary `.dwg` writer (`AC1004`) & `WBLOCK` | `@mlightcad/libredwg-web` (GPL-3.0) |
+| **ASCII DXF Engine** | `src/libs/dxf/` | Standards-compliant ASCII DXF parser & writer covering all 2D entities, layers, linetypes, blocks & attributes | **0** |
+| **PDF Import, Publish & ZIP** | `src/libs/export/` | Pure-TS `PDFIMPORT`, Multi-Layout `PUBLISH` Vector PDF 1.4 with `MVIEW` & `.ctb` styles, `ETRANSMIT` ZIP, `.dwt` templates, layered SVG, `.f2d` schema v3 I/O | **0** |
+| **Parametric Engine** | `src/libs/parametric/` | Recursive-descent equation parser (`PARAMETERS`), 2D Geometric & Dimensional Constraint Solver, associative dimension & hatch syncing | **0** |
+| **Scripting & Formulas** | `src/libs/scripting/` | Sandboxed pure-TS CAD LISP (`APPLOAD`), `.scr` Script Runner (`SCRIPT`), dynamic `FIELD`, `TABLE` formulas & CSV `DATALINK` | **0** |
+| **Optional v2 AI / MCP Layer** | `src/libs/agent/`, `mcp-server/`, `cli/` | Tree-shaken out of v1 `dist/` by default; enabled via `npm run build:ai` or standalone `npm run build:agent` | **0** |
+
+Run `npm run check-licenses` at any time to audit all installed packages for GPL-3.0 compatibility.
+
+---
+
+## Quick Start & Scripts
+
+```bash
+npm install
+npm run dev              # Local development server (clean v1 UI)
+```
+
+- `npm run build` — Build clean **v1** production bundle (AI disabled, tree-shaken out of `dist/`)
+- `npm run build:ai` — Build **v2** bundle with AI & Voice Assistant enabled (`VITE_ENABLE_AI=true`)
+- `npm run typecheck` — Strict TypeScript check (`tsc --noEmit`)
+- `npm test` — Run all Vitest unit & integration suites
+- `npm run check-licenses` — Audit all dependencies for GPL-3.0 compatibility
+- `npm run release:bump -- <patch|minor|major|X.Y.Z>` — Bump SemVer version across manifests
+- `npm run release:package` — Build & package portable Windows v1 ZIP + GPL source archive + SHA-256
+
+### Windows Desktop Launchers (Zero Admin Rights)
+- `desktop/Desk2D-App.cmd` — Dedicated frameless App window (loopback port `42741`, auto-shuts down after 30s idle when closed)
+- `desktop/Desk2D-Web.cmd` — Opens in default browser tab (loopback port `42740`)
+- `desktop/Install-StartMenu-Shortcuts.ps1` — Installs per-user Start Menu shortcuts
+- `desktop/Register-FileAssociations.ps1` — Registers `.dwg`, `.dxf`, `.f2d`, `.dwt` per user (`HKCU`)
+
+---
+
+## Documentation & Governance
+
+- [`CHANGELOG.md`](./CHANGELOG.md) — Full version history (Keep a Changelog)
+- [`RELEASE_NOTES.md`](./RELEASE_NOTES.md) — End-user release notes for the current version
+- [`docs/VERSIONING_AND_RELEASES.md`](./docs/VERSIONING_AND_RELEASES.md) — SemVer policy, Git tagging & release checklist
+- [`docs/RDS_DESKTOP_DEPLOYMENT.md`](./docs/RDS_DESKTOP_DEPLOYMENT.md) — Windows desktop & RDS multi-user guide
+- [`CONTRIBUTING.md`](./CONTRIBUTING.md) — Contribution guidelines & PR checks
+- [`SECURITY.md`](./SECURITY.md) — Local-first privacy architecture & vulnerability reporting
+- [`LICENSE`](./LICENSE) — Full official GNU General Public License v3.0 text (`GPL-3.0-or-later`)

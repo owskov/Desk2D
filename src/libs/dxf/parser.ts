@@ -1,0 +1,3206 @@
+import {
+  angleBetweenPoints,
+  arcSweepCCW,
+  bulgeToArc,
+  DEG2RAD,
+  dist,
+  midpoint,
+  normalizeAngle,
+  Point2D,
+  PolylineVertex,
+  sampleArc,
+  sampleEllipse,
+  sampleEllipticalArc,
+  sampleNurbsCurve,
+  sampleSpline,
+  unitDir,
+} from '@geom/index';
+import {
+  aciToHex,
+  ALL_LINETYPES,
+  BlockDefinition,
+  CadDocument,
+  CadEntity,
+  CadUnit,
+  createBlankDocument,
+  createDefaultDimStyle,
+  createDefaultSettings,
+  createId,
+  DimStyle,
+  DrawingSettings,
+  dxfTrueColorToHex,
+  EntityColor,
+  GdtSymbol,
+  Layer,
+  LayoutConfig,
+  LinetypeName,
+  PAPER_SIZES_MM,
+  PaperSizeName,
+  PaperViewport,
+  TextStyle,
+} from '@core/index';
+
+/** Infer font family + bold/italic from a DXF/DWG STYLE font filename and optional ACAD TrueType XDATA (`1000` family / `1071` flags). */
+export function inferTextStyleFontMeta(
+  fontFile: string,
+  ttFamily = '',
+  ttFlags = 0,
+): { fontFamily: TextStyle['fontFamily']; bold: boolean; italic: boolean } {
+  const f = (fontFile || '').trim().toLowerCase();
+  const fam = (ttFamily || '').trim().toLowerCase();
+  const combined = `${f} ${fam}`;
+  const fontFamily: TextStyle['fontFamily'] =
+    combined.includes('mono') ||
+    combined.includes('courier') ||
+    combined.includes('cour') ||
+    combined.includes('consola') ||
+    combined.includes('menlo') ||
+    combined.includes('fira') ||
+    combined.includes('jetbrains')
+      ? 'mono'
+      : combined.includes('roman') ||
+          combined.includes('times') ||
+          combined.includes('serif') ||
+          combined.includes('georgia') ||
+          combined.includes('garamond') ||
+          combined.includes('cambria')
+        ? 'serif'
+        : 'sans';
+  const baseName = f.replace(/\.(ttf|otf|shx)$/i, '');
+  const boldFromFlags = (ttFlags & 0x02000000) !== 0;
+  const italicFromFlags = (ttFlags & 0x01000000) !== 0;
+  const boldFromName =
+    baseName.includes('bold') ||
+    /(?:^|[^a-z])(arialbd|timesbd|consolab|courbd|georgiab|arialbi|timesbi|consolaz|courbi|georgiaz)$/.test(baseName);
+  const italicFromName =
+    baseName.includes('italic') ||
+    baseName.includes('oblique') ||
+    /(?:^|[^a-z])(ariali|timesi|consolai|couri|georgiai|arialbi|timesbi|consolaz|courbi|georgiaz)$/.test(baseName);
+  return {
+    fontFamily,
+    bold: boldFromFlags || boldFromName,
+    italic: italicFromFlags || italicFromName,
+  };
+}
+
+const GDT_CHAR_TO_SYMBOL: Record<string, GdtSymbol> = {
+  j: 'position',
+  b: 'perpendicularity',
+  f: 'parallelism',
+  r: 'concentricity',
+  c: 'flatness',
+  u: 'straightness',
+  e: 'circularity',
+  g: 'cylindricity',
+  k: 'profileLine',
+  d: 'profileSurface',
+  a: 'angularity',
+  h: 'runout',
+  t: 'totalRunout',
+  i: 'symmetry',
+};
+
+const GDT_CHAR_TO_UNICODE: Record<string, string> = {
+  j: '⌖',
+  b: '⊥',
+  f: '∥',
+  r: '◎',
+  c: '⏥',
+  u: '⎯',
+  e: '○',
+  g: '⌭',
+  k: '⌒',
+  d: '⌓',
+  a: '∠',
+  h: '↗',
+  t: '⌰',
+  i: '⌯',
+  n: '⌀',
+  m: 'Ⓜ',
+  l: 'Ⓛ',
+  s: 'Ⓢ',
+  p: 'Ⓟ',
+};
+
+/** Parse an AutoCAD `TOLERANCE` feature control frame string (e.g. `{\Fgdt;j}%%v{\Fgdt;n}0.25{\Fgdt;m}%%vA%%vB%%vC^J10`). */
+export function parseGdtControlFrameText(raw: string): {
+  symbol: GdtSymbol;
+  diameterSymbol: boolean;
+  toleranceValue: string;
+  materialCondition: '' | 'M' | 'L' | 'S';
+  datum1?: string;
+  datum2?: string;
+  datum3?: string;
+  extraRows?: string[];
+  rawRows?: string[][];
+} {
+  // AutoCAD TOLERANCE separates stacked rows with `\P`, caret newline `^J`, or LF/CRLF
+  const splitRows = (raw || '').split(/\\P|\^J|\r?\n/);
+  const firstRow = splitRows[0] ?? '';
+  const cells = firstRow.split(/%%v/i).map((c) => c.trim());
+  const stripFont = (s: string) =>
+    s
+      .replace(/\{\\Fgdt;([^}]*)\}/gi, '$1')
+      .replace(/\{\\f[^;]*;([^}]*)\}/gi, '$1')
+      .replace(/[{}]/g, '')
+      .trim();
+
+  // Cell 0: geometric characteristic symbol (GDT font letter or name)
+  let symbol: GdtSymbol = 'position';
+  const symCell = cells[0] ?? '';
+  const gdtSymMatch = /\{\\Fgdt;([a-z])\}/i.exec(symCell);
+  if (gdtSymMatch && GDT_CHAR_TO_SYMBOL[gdtSymMatch[1].toLowerCase()]) {
+    symbol = GDT_CHAR_TO_SYMBOL[gdtSymMatch[1].toLowerCase()];
+  } else {
+    const cleanSym = stripFont(symCell).toLowerCase();
+    if (cleanSym.length === 1 && GDT_CHAR_TO_SYMBOL[cleanSym]) {
+      symbol = GDT_CHAR_TO_SYMBOL[cleanSym];
+    } else if (cleanSym.includes('perp') || cleanSym === '⊥') symbol = 'perpendicularity';
+    else if (cleanSym.includes('para') || cleanSym === '//' || cleanSym === '∥') symbol = 'parallelism';
+    else if (cleanSym.includes('conc') || cleanSym === '◎') symbol = 'concentricity';
+    else if (cleanSym.includes('flat') || cleanSym === '⏥') symbol = 'flatness';
+    else if (cleanSym.includes('str') || cleanSym === '⎯') symbol = 'straightness';
+    else if (cleanSym.includes('circ') || cleanSym === '○') symbol = 'circularity';
+    else if (cleanSym.includes('cyl') || cleanSym === '⌭') symbol = 'cylindricity';
+    else if (cleanSym.includes('prl') || cleanSym === '⌒') symbol = 'profileLine';
+    else if (cleanSym.includes('prs') || cleanSym === '⌓') symbol = 'profileSurface';
+    else if (cleanSym.includes('ang') || cleanSym === '∠') symbol = 'angularity';
+    else if (cleanSym.includes('trun') || cleanSym === '⌰') symbol = 'totalRunout';
+    else if (cleanSym.includes('run') || cleanSym === '↗') symbol = 'runout';
+    else if (cleanSym.includes('sym') || cleanSym === '⌯') symbol = 'symmetry';
+  }
+
+  // Cell 1: tolerance zone (optional diameter `{\Fgdt;n}` / `%%c` / `Ø`, numeric value, optional MMC/LMC/RFS `{\Fgdt;m/l/s}`)
+  let tolRaw = cells[1] ?? '';
+  let diameterSymbol = /\{\\Fgdt;n\}|%%c|Ø|⌀/i.test(tolRaw);
+  tolRaw = tolRaw.replace(/\{\\Fgdt;n\}|%%c|Ø|⌀/gi, '');
+  let materialCondition: '' | 'M' | 'L' | 'S' = '';
+  const mcMatch = /\{\\Fgdt;([mls])\}|\(([MLS])\)|([ⓂⓁⓈ])/i.exec(tolRaw);
+  if (mcMatch) {
+    const mcChar = mcMatch[1] || mcMatch[2] || (mcMatch[3] === 'Ⓜ' ? 'M' : mcMatch[3] === 'Ⓛ' ? 'L' : 'S');
+    materialCondition = mcChar.toUpperCase() as 'M' | 'L' | 'S';
+    tolRaw = tolRaw.replace(mcMatch[0], '');
+  }
+  const toleranceValue = decodeAutoCadText(stripFont(tolRaw)) || '0.05';
+
+  const cleanDatum = (s?: string): string | undefined => {
+    if (!s) return undefined;
+    const cleaned = decodeAutoCadText(
+      s
+        .replace(/\{\\Fgdt;([a-z]+)\}/gi, (_, chars: string) =>
+          Array.from(chars)
+            .map((ch) => GDT_CHAR_TO_UNICODE[ch.toLowerCase()] ?? ch)
+            .join(''),
+        )
+        .replace(/\{\\f[^;]*;([^}]*)\}/gi, '$1')
+        .replace(/[{}]/g, '')
+        .trim(),
+    );
+    return cleaned || undefined;
+  };
+  const datumOffset = cells.length >= 6 ? 3 : 2;
+  const datum1 = cleanDatum(cells[datumOffset]);
+  const datum2 = cleanDatum(cells[datumOffset + 1]);
+  const datum3 = cleanDatum(cells[datumOffset + 2]);
+  const parsedRawRows: string[][] =
+    raw && raw.length > 0
+      ? splitRows.map((r) => r.split(/%%v/i).map((c) => cleanDatum(c) ?? ''))
+      : [];
+  const extraRows = splitRows
+    .slice(1)
+    .map((r) => {
+      const parsedCells = r.split(/%%v/i).map((c) => cleanDatum(c) ?? '');
+      while (parsedCells.length > 1 && parsedCells[parsedCells.length - 1] === '') {
+        parsedCells.pop();
+      }
+      return parsedCells.some((c) => c.length > 0) ? parsedCells.join(' | ') : '';
+    })
+    .filter((r) => r.length > 0);
+  return {
+    symbol,
+    diameterSymbol,
+    toleranceValue,
+    materialCondition,
+    ...(datum1 ? { datum1 } : {}),
+    ...(datum2 ? { datum2 } : {}),
+    ...(datum3 ? { datum3 } : {}),
+    ...(extraRows.length > 0 ? { extraRows } : {}),
+    ...(parsedRawRows.length > 0 ? { rawRows: parsedRawRows } : {}),
+  };
+}
+
+const DXF_CODEPAGE_MAP: Record<string, string> = {
+  ANSI_1250: 'windows-1250',
+  ANSI_1251: 'windows-1251',
+  ANSI_1252: 'windows-1252',
+  ANSI_1253: 'windows-1253',
+  ANSI_1254: 'windows-1254',
+  ANSI_1255: 'windows-1255',
+  ANSI_1256: 'windows-1256',
+  ANSI_1257: 'windows-1257',
+  ANSI_1258: 'windows-1258',
+  ANSI_874: 'windows-874',
+  ANSI_932: 'shift_jis',
+  ANSI_936: 'gbk',
+  ANSI_949: 'euc-kr',
+  ANSI_950: 'big5',
+  'ISO8859-1': 'windows-1252',
+  'ISO8859-2': 'iso-8859-2',
+  'ISO8859-5': 'iso-8859-5',
+  'ISO8859-7': 'iso-8859-7',
+  'ISO8859-9': 'windows-1254',
+  DOS437: 'cp437',
+  DOS850: 'cp850',
+  DOS852: 'windows-1250',
+  DOS865: 'cp865',
+  DOS866: 'ibm866',
+  MACINTOSH: 'macintosh',
+  BIG5: 'big5',
+  GB2312: 'gb18030',
+  JOHAB: 'euc-kr',
+};
+
+const CP437_HIGH =
+  'ÇüéâäàåçêëèïîìÄÅ' +
+  'ÉæÆôöòûùÿÖÜ¢£¥₧ƒ' +
+  'áíóúñÑªº¿⌐¬½¼¡«»' +
+  '░▒▓│┤╡╢╖╕╣║╗╝╜╛┐' +
+  '└┴┬├─┼╞╟╚╔╩╦╠═╬╧' +
+  '╨╤╥╙╘╒╓╫╪┘┌█▄▌▐▀' +
+  'αßΓπΣσµτΦΘΩδ∞φε∩' +
+  '≡±≥≤⌠⌡÷≈°∙·√ⁿ²■\u00a0';
+
+const CP865_HIGH =
+  'ÇüéâäàåçêëèïîìÄÅ' +
+  'ÉæÆôöòûùÿÖÜø£Ø₧ƒ' +
+  'áíóúñÑªº¿⌐¬½¼¡«¤' +
+  '░▒▓│┤╡╢╖╕╣║╗╝╜╛┐' +
+  '└┴┬├─┼╞╟╚╔╩╦╠═╬╧' +
+  '╨╤╥╙╘╒╓╫╪┘┌█▄▌▐▀' +
+  'αßΓπΣσµτΦΘΩδ∞φε∩' +
+  '≡±≥≤⌠⌡÷≈°∙·√ⁿ²■\u00a0';
+
+const CP850_HIGH =
+  'ÇüéâäàåçêëèïîìÄÅ' +
+  'ÉæÆôöòûùÿÖÜø£Ø×ƒ' +
+  'áíóúñÑªº¿®¬½¼¡«»' +
+  '░▒▓│┤ÁÂÀ©╣║╗╝¢¥┐' +
+  '└┴┬├─┼ãÃ╚╔╩╦╠═╬¤' +
+  'ðÐÊËÈıÍÎÏ┘┌█▄¦Ì▀' +
+  'ÓßÔÒõÕµþÞÚÛÙýÝ¯´' +
+  '\u00ad±‗¾¶§÷¸°¨·¹³²■\u00a0';
+
+function decodeSingleByteTable(bytes: Uint8Array, high128: string): string {
+  const chars = new Array<string>(bytes.length);
+  for (let i = 0; i < bytes.length; i++) {
+    const b = bytes[i];
+    chars[i] = b < 0x80 ? String.fromCharCode(b) : high128[b - 0x80];
+  }
+  return chars.join('');
+}
+
+function decodeWithCodepage(bytes: Uint8Array, encoding: string): string {
+  if (encoding === 'cp437') return decodeSingleByteTable(bytes, CP437_HIGH);
+  if (encoding === 'cp850') return decodeSingleByteTable(bytes, CP850_HIGH);
+  if (encoding === 'cp865') return decodeSingleByteTable(bytes, CP865_HIGH);
+  return new TextDecoder(encoding).decode(bytes);
+}
+
+function detectDxfHeaderEncodingInfo(bytes: Uint8Array): {
+  declaredEncoding: string | null;
+  isPreR2007: boolean;
+} {
+  const sampleLen = Math.min(bytes.length, 32768);
+  let ascii = '';
+  for (let i = 0; i < sampleLen; i++) {
+    const b = bytes[i];
+    ascii += b >= 0x09 && b <= 0x7e ? String.fromCharCode(b) : ' ';
+  }
+  const verMatch = /\$ACADVER\s+\d+\s+AC(\d{4})/i.exec(ascii);
+  const verNum = verMatch ? parseInt(verMatch[1], 10) : NaN;
+  const isPreR2007 = Number.isFinite(verNum) && verNum < 1021;
+  const cpMatch = /\$DWGCODEPAGE\s+\d+\s+([A-Za-z0-9_-]+)/i.exec(ascii);
+  const declaredEncoding = cpMatch ? (DXF_CODEPAGE_MAP[cpMatch[1].toUpperCase()] ?? null) : null;
+  return { declaredEncoding, isPreR2007 };
+}
+
+/**
+ * Decode raw DXF bytes into a JS string:
+ * - Honors UTF-8 BOM when present.
+ * - Per Autodesk DXF specification, pre-R2007 files (`$ACADVER < AC1021`) with a declared legacy `$DWGCODEPAGE`
+ *   (e.g. `ANSI_1252`, `ANSI_1251`) decode directly under that codepage so valid UTF-8 byte pairs like `C3 A9`
+ *   are not misread as UTF-8.
+ * - R2007+ (`AC1021+`) and unversioned files try strict UTF-8 first, falling back to `$DWGCODEPAGE` / `windows-1252`.
+ */
+export function decodeDxfBytes(bytes: Uint8Array): string {
+  const hasUtf8Bom = bytes.length >= 3 && bytes[0] === 0xef && bytes[1] === 0xbb && bytes[2] === 0xbf;
+  if (hasUtf8Bom) {
+    return new TextDecoder('utf-8').decode(bytes.subarray(3));
+  }
+  const { declaredEncoding, isPreR2007 } = detectDxfHeaderEncodingInfo(bytes);
+  if (isPreR2007 && declaredEncoding) {
+    try {
+      return decodeWithCodepage(bytes, declaredEncoding);
+    } catch {
+      // Fall through to UTF-8 / fallback below
+    }
+  }
+  try {
+    return new TextDecoder('utf-8', { fatal: true }).decode(bytes);
+  } catch {
+    const enc = declaredEncoding ?? 'windows-1252';
+    try {
+      return decodeWithCodepage(bytes, enc);
+    } catch {
+      try {
+        return new TextDecoder('windows-1252').decode(bytes);
+      } catch {
+        return new TextDecoder('latin1').decode(bytes);
+      }
+    }
+  }
+}
+
+/** Decode `\U+XXXX` escapes inside DXF symbol identifiers (layer, block, dimstyle, layout names, tags). */
+export function decodeDxfSymbolName(raw: string): string {
+  if (typeof raw !== 'string' || !raw || (!raw.includes('\\U+') && !raw.includes('\\u+'))) {
+    return typeof raw === 'string' ? raw : '';
+  }
+  return raw.replace(/\\[uU]\+([0-9A-Fa-f]{4})/g, (_, hex: string) => {
+    const n = parseInt(hex, 16);
+    return Number.isFinite(n) ? String.fromCharCode(n) : '';
+  });
+}
+
+/** Infer the closest standard Free2dCad `PaperSizeName` and orientation from sheet dimensions in mm. */
+export function inferPaperSizeFromMm(
+  w: number,
+  h: number,
+): { paperSize: PaperSizeName; orientation: 'landscape' | 'portrait' } {
+  if (!(w > 10 && h > 10)) return { paperSize: 'A3', orientation: 'landscape' };
+  const orientation: 'landscape' | 'portrait' = w >= h ? 'landscape' : 'portrait';
+  const shortSide = Math.min(w, h);
+  const longSide = Math.max(w, h);
+  let best: PaperSizeName = 'A3';
+  let bestErr = Infinity;
+  for (const [name, sz] of Object.entries(PAPER_SIZES_MM) as Array<[PaperSizeName, { width: number; height: number }]>) {
+    const err = Math.abs(sz.width - shortSide) + Math.abs(sz.height - longSide);
+    if (err < bestErr) {
+      bestErr = err;
+      best = name;
+    }
+  }
+  return { paperSize: best, orientation };
+}
+
+/**
+ * Unwrap trailing wrapped control points emitted by AutoCAD/Free2dCad for canonical periodic closed B-splines
+ * so editing a single grip or toggling Open/Close in SPLINEDIT preserves exact closed geometry without duplicate CVs.
+ */
+export function unwrapPeriodicSpline(
+  ctrlPts: Point2D[],
+  degree: number,
+  closed: boolean,
+  knots?: number[],
+  weights?: number[],
+): { points: Point2D[]; knots?: number[]; weights?: number[] } {
+  if (!closed || ctrlPts.length <= degree + 2) {
+    return { points: ctrlPts, knots, weights };
+  }
+  const baseN = ctrlPts.length - degree;
+  for (let i = 0; i < degree; i++) {
+    if (dist(ctrlPts[i], ctrlPts[baseN + i]) > 1e-5) {
+      return { points: ctrlPts, knots, weights };
+    }
+    if (weights && weights.length === ctrlPts.length && Math.abs(weights[i] - weights[baseN + i]) > 1e-5) {
+      return { points: ctrlPts, knots, weights };
+    }
+  }
+  if (knots && knots.length >= ctrlPts.length + degree + 1) {
+    const step = knots[1] - knots[0];
+    if (step <= 1e-12) return { points: ctrlPts, knots, weights };
+    for (let k = 1; k < ctrlPts.length + degree; k++) {
+      if (Math.abs(knots[k + 1] - knots[k] - step) > 1e-4 * Math.max(1, Math.abs(step))) {
+        return { points: ctrlPts, knots, weights };
+      }
+    }
+  }
+  return {
+    points: ctrlPts.slice(0, baseN),
+    knots: undefined,
+    weights: weights && weights.length === ctrlPts.length ? weights.slice(0, baseN) : weights,
+  };
+}
+
+function decodeBase64Utf8(b64: string): string {
+  const bin = atob(b64);
+  const bytes = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+  return new TextDecoder('utf-8').decode(bytes);
+}
+
+function decodeMifEscape(codepageNum: string, hex4: string): string {
+  const cpMap: Record<string, string> = {
+    '1': 'shift_jis',
+    '2': 'big5',
+    '3': 'euc-kr',
+    '4': 'euc-kr',
+    '5': 'gbk',
+  };
+  const hi = parseInt(hex4.slice(0, 2), 16);
+  const lo = parseInt(hex4.slice(2, 4), 16);
+  const enc = cpMap[codepageNum];
+  if (enc && Number.isFinite(hi) && Number.isFinite(lo)) {
+    try {
+      return new TextDecoder(enc).decode(new Uint8Array([hi, lo]));
+    } catch {
+      // Fallback below
+    }
+  }
+  const n = parseInt(hex4, 16);
+  return Number.isFinite(n) ? String.fromCharCode(n) : '';
+}
+
+interface DxfPair {
+  code: number;
+  value: string;
+}
+
+function tokenizeDxf(text: string): DxfPair[] {
+  const lines = text.replace(/\r\n/g, '\n').replace(/\r/g, '\n').split('\n');
+  const pairs: DxfPair[] = [];
+  for (let i = 0; i + 1 < lines.length; i += 2) {
+    const code = parseInt(lines[i].trim(), 10);
+    if (Number.isNaN(code)) continue;
+    // Preserve leading/trailing whitespace on text content codes (1, 3, 300..309)
+    const preserveSpaces = code === 1 || code === 3 || (code >= 300 && code <= 309);
+    pairs.push({ code, value: preserveSpaces ? lines[i + 1] : lines[i + 1].trim() });
+  }
+  return pairs;
+}
+
+function parseLinetype(raw?: string): LinetypeName {
+  if (!raw) return 'BYLAYER';
+  const u = raw.toUpperCase();
+  if (u === 'BYLAYER') return 'BYLAYER';
+  if (u === 'BYBLOCK') return 'BYBLOCK' as LinetypeName;
+  if ((ALL_LINETYPES as string[]).includes(u)) return u as LinetypeName;
+  if (u.includes('CENTER')) return 'CENTER';
+  if (u.includes('HIDDEN')) return 'HIDDEN';
+  if (u.includes('DASH')) return 'DASHED';
+  if (u.includes('DOT')) return 'DOT';
+  if (u.includes('PHANTOM')) return 'PHANTOM';
+  return 'CONTINUOUS';
+}
+
+function parseColor(aci?: number, trueColor?: number): EntityColor {
+  if (trueColor !== undefined && trueColor >= 0) {
+    return dxfTrueColorToHex(trueColor);
+  }
+  if (aci === undefined || aci === 256) return 'BYLAYER';
+  if (aci === 0) return 'BYBLOCK';
+  return aciToHex(Math.abs(aci));
+}
+
+/** Decode classic AutoCAD DXF/DWG text escape codes (%%c -> Ø, %%d -> °, %%p -> ±, %%% -> %, %%nnn, \U+XXXX) in single-pass order. */
+export function decodeAutoCadText(raw: string): string {
+  if (typeof raw !== 'string' || !raw) return typeof raw === 'string' ? raw : '';
+  let out = raw;
+  // Decode `%%` BEFORE `\U+XXXX` so encoded literal `\U+0025\U+0025c` -> `%%c` and `\U+005CU+0041` -> `\U+0041`!
+  if (out.includes('%%')) {
+    out = out
+      .replace(/%%%/g, '\u0000PCT\u0000')
+      .replace(/%%[cC]/g, 'Ø')
+      .replace(/%%[dD]/g, '°')
+      .replace(/%%[pP]/g, '±')
+      .replace(/%%[uUoOkK]/g, '')
+      .replace(/%%(\d{3})/g, (_, code: string) => {
+        const n = parseInt(code, 10);
+        return Number.isFinite(n) && n >= 32 ? String.fromCharCode(n) : '';
+      })
+      .replace(/\u0000PCT\u0000/g, '%');
+  }
+  if (out.includes('\\U+') || out.includes('\\u+')) {
+    out = out.replace(/\\[uU]\+([0-9A-Fa-f]{4})/g, (_, hex: string) => {
+      const n = parseInt(hex, 16);
+      return Number.isFinite(n) ? String.fromCharCode(n) : '';
+    });
+  }
+  return out;
+}
+
+/**
+ * Clean AutoCAD MTEXT inline formatting without eating stacked fractions (`\S1/2;`),
+ * underlined runs (`\L...\l`), Unicode escapes (`\U+00B0`), literal braces (`{b}`),
+ * literal backslashes (`\\`), literal `^I`/`^J`/`%%c`, or Free2dCad shorthand fields (`{{LAYER}}`).
+ */
+export function cleanAutoCadMText(raw: string): string {
+  if (!raw) return '';
+  let s = raw
+    .replace(/\\\\/g, '\u0000BSL\u0000')
+    .replace(/\\\{/g, '\u0000LBR\u0000')
+    .replace(/\\\}/g, '\u0000RBR\u0000');
+
+  // Protect Free2dCad shorthand fields `{{FIELD}}` so wrapping MTEXT format braces like `{\L{{LAYER}}\l}` unwrap cleanly!
+  s = s.replace(/\{\{([^{}]+)\}\}/g, '\u0000F2L\u0000$1\u0000F2R\u0000');
+
+  // Paragraph/column breaks, non-breaking spaces, and caret tab/newline escapes (^I, ^J) run BEFORE \U+XXXX
+  // so escaped literal `\U+005EI` / `\U+005EJ` round-trip intact as `^I` / `^J`!
+  s = s
+    .replace(/\\[PN]/g, '\n')
+    .replace(/\\~/g, ' ')
+    .replace(/\^[JM]/g, '\n')
+    .replace(/\^I/g, ' ');
+
+  // Stacked fractions & tolerances: \S<a>/<b>;, \S<a>^<b>;, \S<a>#<b>;
+  // Insert a separating space when a stacked numeric fraction immediately follows a digit (e.g. `3\S1/2;"` -> `3 1/2"`).
+  s = s.replace(/(\d)?\\S([^;]*);/g, (_m, prevDigit: string | undefined, body: string) => {
+    const formatted = body.replace(/[#\^]/g, '/').trim();
+    if (prevDigit) {
+      return /^\d/.test(formatted) ? `${prevDigit} \u0001${formatted}` : `${prevDigit}\u0001${formatted}`;
+    }
+    return `\u0001${formatted}`;
+  });
+
+  // Toggle formatting codes (\L/\l underline, \O/\o overline, \K/\k strikethrough) — NO trailing semicolon!
+  s = s.replace(/\\[LlOoKk]/g, '\u0001');
+
+  // Parameterized MTEXT format codes ending with `;` (upper or lowercase \A,\C,\F,\H,\Q,\T,\W,\p)
+  s = s.replace(/\\(?:[ACFHQTWacfhqtw]|p)[^;]*;/g, '\u0001');
+
+  // Unwrap ONLY `{...}` groups that contained an MTEXT formatting control marker `\u0001`,
+  // preserving literal braces like `{b}` and shorthand fields like `{{LAYER}}` / `{{FILENAME}}`!
+  let prev = '';
+  while (prev !== s) {
+    prev = s;
+    s = s.replace(/\{([^{}]*\u0001[^{}]*)\}/g, '$1');
+  }
+
+  s = s.replace(/\u0001/g, '');
+
+  // Decode \M+nXXXX MIF escapes and %% / \U+XXXX BEFORE stripping empty `{}` grouping breaks
+  // (`\\{}U+0041`, `%{}%c`, `^{}I`, `^{}J`) and restoring protected literal `\\`, `\{`, `\}`, `{{FIELD}}`!
+  s = s.replace(/\\[mM]\+([1-5])([0-9A-Fa-f]{4})/g, (_, cp: string, hex: string) => decodeMifEscape(cp, hex));
+  return decodeAutoCadText(s)
+    .replace(/\{\}/g, '')
+    .replace(/\u0000F2L\u0000/g, '{{')
+    .replace(/\u0000F2R\u0000/g, '}}')
+    .replace(/\u0000LBR\u0000/g, '{')
+    .replace(/\u0000RBR\u0000/g, '}')
+    .replace(/\u0000BSL\u0000/g, '\\');
+}
+
+/**
+ * Convert an AutoCAD MTEXT insertion point with attachment point `71` (1..9: TL/TC/TR/ML/MC/MR/BL/BC/BR)
+ * into Free2dCad's canonical top-left `MTextEntity.position` in world space.
+ */
+export function adjustMTextAnchorToTopLeft(
+  pos: Point2D,
+  attachmentPoint: number,
+  text: string,
+  height: number,
+  boxWidth: number,
+  lineSpacing: number,
+  rotation: number,
+): Point2D {
+  const att = Math.round(attachmentPoint);
+  if (!Number.isFinite(att) || att <= 1 || att > 9) return pos;
+  const col = (att - 1) % 3; // 0=left, 1=center, 2=right
+  const row = Math.floor((att - 1) / 3); // 0=top, 1=middle, 2=bottom
+  const lines = text.split('\n');
+  const maxChars = Math.max(1, ...lines.map((l) => l.length));
+  const estTextW = maxChars * height * 0.62;
+  const w = boxWidth > 0 ? Math.min(boxWidth, estTextW) : estTextW;
+  const h = height + Math.max(0, lines.length - 1) * height * (lineSpacing || 1.35);
+  const dx = col === 1 ? -w * 0.5 : col === 2 ? -w : 0;
+  const dy = row === 1 ? h * 0.5 : row === 2 ? h : 0;
+  const c = Math.cos(rotation);
+  const s = Math.sin(rotation);
+  return {
+    x: pos.x + dx * c - dy * s,
+    y: pos.y + dx * s + dy * c,
+  };
+}
+
+function extractDxfDimPostSuffix(raw: string): string {
+  const trimmed = decodeAutoCadText(raw).trim();
+  if (!trimmed || trimmed === '.') return '';
+  const idx = trimmed.indexOf('<>');
+  if (idx >= 0) {
+    // Only take suffix AFTER `<>` so prefixes like `Ø<>` are never duplicated as trailing suffixes!
+    return trimmed.slice(idx + 2).trim();
+  }
+  return trimmed;
+}
+
+function parseDimScaleFromXdata(pairs: DxfPair[]): number | undefined {
+  let inDstyle = false;
+  let depth = 0;
+  for (let i = 0; i < pairs.length; i++) {
+    const p = pairs[i];
+    if (p.code === 1001) {
+      inDstyle = false;
+      depth = 0;
+      continue;
+    }
+    if (p.code === 1000 && p.value.toUpperCase() === 'DSTYLE') {
+      inDstyle = true;
+      depth = 0;
+      continue;
+    }
+    if (!inDstyle) continue;
+    if (p.code === 1002) {
+      if (p.value === '{') depth++;
+      else if (p.value === '}') {
+        depth = Math.max(0, depth - 1);
+        if (depth === 0) inDstyle = false;
+      }
+      continue;
+    }
+    if (depth > 0 && p.code === 1070 && parseInt(p.value, 10) === 40) {
+      const next = pairs[i + 1];
+      if (next && next.code === 1040) {
+        const sc = parseFloat(next.value);
+        if (Number.isFinite(sc) && sc > 0) return sc;
+      }
+    }
+  }
+  return undefined;
+}
+
+function pushUniqueLoopPts(out: Point2D[], pts: readonly Point2D[]): void {
+  for (const pt of pts) {
+    if (out.length === 0 || dist(out[out.length - 1], pt) > 1e-6) {
+      out.push({ x: pt.x, y: pt.y });
+    }
+  }
+}
+
+function parseDxfHatchLoops(pairs: DxfPair[]): Point2D[][] {
+  const loops: Point2D[][] = [];
+  // Find boundary loop slices: each starts at code 92 and ends at the next 92, 75, 76, or 98.
+  const slices: Array<{ flags: number; body: DxfPair[] }> = [];
+  let i = 0;
+  while (i < pairs.length) {
+    if (pairs[i].code === 92) {
+      const flags = parseInt(pairs[i].value, 10) || 0;
+      i++;
+      const start = i;
+      while (i < pairs.length && pairs[i].code !== 92 && pairs[i].code !== 75 && pairs[i].code !== 76 && pairs[i].code !== 98) {
+        i++;
+      }
+      slices.push({ flags, body: pairs.slice(start, i) });
+    } else if (slices.length > 0 && (pairs[i].code === 75 || pairs[i].code === 76 || pairs[i].code === 98)) {
+      break;
+    } else {
+      i++;
+    }
+  }
+
+  for (const { flags, body } of slices) {
+    const isPolylineLoop = (flags & 2) !== 0;
+    const pts: Point2D[] = [];
+
+    if (isPolylineLoop) {
+      const verts: PolylineVertex[] = [];
+      let cur: PolylineVertex | null = null;
+      let isClosed = true;
+      for (const p of body) {
+        if (p.code === 97) break; // source boundary object handles start here
+        if (p.code === 73) {
+          isClosed = parseInt(p.value, 10) !== 0;
+        } else if (p.code === 10) {
+          if (cur) verts.push(cur);
+          cur = { x: parseFloat(p.value) || 0, y: 0 };
+        } else if (p.code === 20 && cur) {
+          cur.y = parseFloat(p.value) || 0;
+        } else if (p.code === 42 && cur) {
+          const b = parseFloat(p.value);
+          if (Number.isFinite(b) && Math.abs(b) > 1e-7) cur.bulge = b;
+        }
+      }
+      if (cur) verts.push(cur);
+      const n = verts.length;
+      const segCount = isClosed ? n : n - 1;
+      for (let k = 0; k < segCount; k++) {
+        const v1 = verts[k];
+        const v2 = verts[(k + 1) % n];
+        if (v1.bulge && Math.abs(v1.bulge) > 1e-6) {
+          const arc = bulgeToArc(v1, v2, v1.bulge);
+          if (arc) {
+            const ap = sampleArc(arc, undefined, 64);
+            pushUniqueLoopPts(pts, ap);
+            continue;
+          }
+        }
+        pushUniqueLoopPts(pts, [v1, v2]);
+      }
+    } else {
+      // Edge boundary loop: split into individual edges starting at each code 72
+      const edges: Array<{ kind: number; pairs: DxfPair[] }> = [];
+      let ei = 0;
+      while (ei < body.length) {
+        if (body[ei].code === 72) {
+          const kind = parseInt(body[ei].value, 10) || 0;
+          ei++;
+          const eStart = ei;
+          while (ei < body.length && body[ei].code !== 72) {
+            // Stop before loop-level 97/330 source object references (only when NOT a spline edge whose 97 is numFitPts)
+            if (kind !== 4 && body[ei].code === 97) break;
+            if (body[ei].code === 330) break;
+            ei++;
+          }
+          edges.push({ kind, pairs: body.slice(eStart, ei) });
+          if (ei < body.length && body[ei].code !== 72) break;
+        } else {
+          ei++;
+        }
+      }
+
+      for (const edge of edges) {
+        const eNum = (code: number, fallback = 0): number => {
+          const f = edge.pairs.find((p) => p.code === code);
+          if (!f) return fallback;
+          const v = parseFloat(f.value);
+          return Number.isFinite(v) ? v : fallback;
+        };
+
+        if (edge.kind === 1) {
+          // Line edge: (10,20) -> (11,21)
+          pushUniqueLoopPts(pts, [
+            { x: eNum(10), y: eNum(20) },
+            { x: eNum(11), y: eNum(21) },
+          ]);
+        } else if (edge.kind === 2) {
+          // Circular arc edge: center (10,20), radius (40), startDeg (50), endDeg (51), isCCW (73)
+          const center = { x: eNum(10), y: eNum(20) };
+          const radius = eNum(40, 0);
+          if (radius <= 1e-9) continue;
+          const startDeg = eNum(50, 0);
+          const endDeg = eNum(51, 360);
+          const isCCW = Math.round(eNum(73, 1)) !== 0;
+          if (Math.abs(endDeg - startDeg) >= 359.99) {
+            const circ: Point2D[] = [];
+            for (let s = 0; s < 96; s++) {
+              const a = (s / 96) * Math.PI * 2;
+              circ.push({ x: center.x + radius * Math.cos(a), y: center.y + radius * Math.sin(a) });
+            }
+            pushUniqueLoopPts(pts, circ);
+          } else if (isCCW) {
+            const ap = sampleArc(
+              {
+                center,
+                radius,
+                startAngle: normalizeAngle(startDeg * DEG2RAD),
+                endAngle: normalizeAngle(endDeg * DEG2RAD),
+                clockwise: false,
+              },
+              undefined,
+              32,
+            );
+            pushUniqueLoopPts(pts, ap);
+          } else {
+            // CW arc edge: handle both AutoCAD mirrored CW angles (360 - deg) and standard math CW angles
+            const acadStart = normalizeAngle((360 - startDeg) * DEG2RAD);
+            const acadEnd = normalizeAngle((360 - endDeg) * DEG2RAD);
+            const stdStart = normalizeAngle(startDeg * DEG2RAD);
+            const stdEnd = normalizeAngle(endDeg * DEG2RAD);
+            let chosenStart = acadStart;
+            let chosenEnd = acadEnd;
+            if (pts.length > 0) {
+              const prev = pts[pts.length - 1];
+              const pAcad = { x: center.x + radius * Math.cos(acadStart), y: center.y + radius * Math.sin(acadStart) };
+              const pStd = { x: center.x + radius * Math.cos(stdStart), y: center.y + radius * Math.sin(stdStart) };
+              if (dist(prev, pStd) < dist(prev, pAcad)) {
+                chosenStart = stdStart;
+                chosenEnd = stdEnd;
+              }
+            }
+            const ap = sampleArc(
+              {
+                center,
+                radius,
+                startAngle: chosenStart,
+                endAngle: chosenEnd,
+                clockwise: true,
+              },
+              undefined,
+              32,
+            );
+            pushUniqueLoopPts(pts, ap);
+          }
+        } else if (edge.kind === 3) {
+          // Elliptic arc edge: center (10,20), majorAxisEnd (11,21), ratio (40), startDeg (50), endDeg (51), isCCW (73)
+          const center = { x: eNum(10), y: eNum(20) };
+          const mx = eNum(11, 1);
+          const my = eNum(21, 0);
+          const rx = Math.hypot(mx, my);
+          if (rx <= 1e-9) continue;
+          const ry = rx * Math.max(1e-4, eNum(40, 0.5));
+          const rotation = Math.atan2(my, mx);
+          const startDeg = eNum(50, 0);
+          const endDeg = eNum(51, 360);
+          const isCCW = Math.round(eNum(73, 1)) !== 0;
+          if (Math.abs(endDeg - startDeg) >= 359.99) {
+            pushUniqueLoopPts(pts, sampleEllipse({ center, rx, ry, rotation }, 64));
+          } else {
+            const sRad = normalizeAngle((isCCW ? startDeg : 360 - startDeg) * DEG2RAD);
+            const eRad = normalizeAngle((isCCW ? endDeg : 360 - endDeg) * DEG2RAD);
+            const sampled = isCCW
+              ? sampleEllipticalArc({ center, rx, ry, rotation, startAngle: sRad, endAngle: eRad }, 48)
+              : sampleEllipticalArc({ center, rx, ry, rotation, startAngle: eRad, endAngle: sRad }, 48).reverse();
+            pushUniqueLoopPts(pts, sampled);
+          }
+        } else if (edge.kind === 4) {
+          // Spline edge: degree (94), rational (73), periodic (74), knots (40), control points (10,20) + weights (42), fit points (11,21)
+          const degree = Math.max(1, Math.round(eNum(94, 3)));
+          const periodic = Math.round(eNum(74, 0)) !== 0;
+          const knots: number[] = [];
+          const ctrlPts: Point2D[] = [];
+          const weights: number[] = [];
+          const fitPts: Point2D[] = [];
+          let curCtrl: { x: number; y: number; w: number } | null = null;
+          let curFit: Point2D | null = null;
+          for (const p of edge.pairs) {
+            if (p.code === 40) {
+              const kv = parseFloat(p.value);
+              if (Number.isFinite(kv)) knots.push(kv);
+            } else if (p.code === 10) {
+              if (curCtrl) {
+                ctrlPts.push({ x: curCtrl.x, y: curCtrl.y });
+                weights.push(curCtrl.w);
+              }
+              curCtrl = { x: parseFloat(p.value) || 0, y: 0, w: 1 };
+            } else if (p.code === 20 && curCtrl) {
+              curCtrl.y = parseFloat(p.value) || 0;
+            } else if (p.code === 42 && curCtrl) {
+              const wv = parseFloat(p.value);
+              if (Number.isFinite(wv) && wv > 1e-12) curCtrl.w = wv;
+            } else if (p.code === 11) {
+              if (curFit) fitPts.push(curFit);
+              curFit = { x: parseFloat(p.value) || 0, y: 0 };
+            } else if (p.code === 21 && curFit) {
+              curFit.y = parseFloat(p.value) || 0;
+            }
+          }
+          if (curCtrl) {
+            ctrlPts.push({ x: curCtrl.x, y: curCtrl.y });
+            weights.push(curCtrl.w);
+          }
+          if (curFit) fitPts.push(curFit);
+          if (ctrlPts.length >= 2) {
+            pushUniqueLoopPts(pts, sampleNurbsCurve(ctrlPts, degree, knots, weights, periodic, 48));
+          } else if (fitPts.length >= 2) {
+            pushUniqueLoopPts(pts, sampleSpline(fitPts, periodic, 16));
+          }
+        }
+      }
+    }
+
+    if (pts.length > 2 && dist(pts[0], pts[pts.length - 1]) <= 1e-6) {
+      pts.pop();
+    }
+    if (pts.length >= 3) {
+      loops.push(pts);
+    }
+  }
+  return loops;
+}
+
+interface RawEntityBlock {
+  type: string;
+  pairs: DxfPair[];
+}
+
+interface ParseEntityCtx {
+  dimStyles?: Map<string, DimStyle>;
+  defaultDimStyle?: Partial<DimStyle>;
+}
+
+function parseDxfXdataDstyle(pairs: DxfPair[]): { dimTxt?: number; dimScale?: number } {
+  let inAcad = false;
+  let inDstyle = false;
+  let pendingCode: number | null = null;
+  let dimTxt: number | undefined;
+  let dimScale: number | undefined;
+  for (const p of pairs) {
+    if (p.code === 1001) {
+      inAcad = p.value.trim().toUpperCase() === 'ACAD';
+      inDstyle = false;
+      pendingCode = null;
+    } else if (inAcad && p.code === 1000 && p.value.trim().toUpperCase() === 'DSTYLE') {
+      inDstyle = true;
+    } else if (inDstyle && p.code === 1002 && p.value.trim() === '}') {
+      inDstyle = false;
+      pendingCode = null;
+    } else if (inDstyle && p.code === 1070) {
+      pendingCode = parseInt(p.value, 10);
+    } else if (inDstyle && p.code === 1040 && pendingCode !== null) {
+      const v = parseFloat(p.value);
+      if (Number.isFinite(v) && v > 0) {
+        if (pendingCode === 140) dimTxt = v;
+        else if (pendingCode === 40) dimScale = v;
+      }
+      pendingCode = null;
+    }
+  }
+  return { dimTxt, dimScale };
+}
+
+function parseEntityRecord(rec: RawEntityBlock, skipPaperSpace = false, ctx?: ParseEntityCtx): CadEntity | null {
+  const { type, pairs } = rec;
+  let dxfHandle: string | undefined;
+  let layer = '0';
+  let aci: number | undefined;
+  let trueColor: number | undefined;
+  let linetypeRaw: string | undefined;
+  let lineweight = -1;
+  let ltscale = 1;
+  let visible = true;
+  let transparency: number | undefined;
+
+  for (const p of pairs) {
+    if (p.code === 67 && skipPaperSpace && parseInt(p.value, 10) === 1) return null;
+    if (p.code === 5 && !dxfHandle) {
+      const h = p.value.trim().toUpperCase().replace(/^0+(?=[0-9A-F])/, '');
+      if (/^[0-9A-F]{1,16}$/.test(h) && h !== '0' && h !== 'FFFFFFFFFFFFFFFF') dxfHandle = h;
+    } else if (p.code === 8) layer = decodeDxfSymbolName(p.value) || '0';
+    else if (p.code === 62) aci = parseInt(p.value, 10);
+    else if (p.code === 420) trueColor = parseInt(p.value, 10);
+    else if (p.code === 6) linetypeRaw = p.value;
+    else if (p.code === 60) visible = parseInt(p.value, 10) !== 1;
+    else if (p.code === 370) {
+      const lw = parseInt(p.value, 10);
+      if (lw >= 0) lineweight = lw / 100;
+    } else if (p.code === 48) {
+      const sc = parseFloat(p.value);
+      if (sc > 0) ltscale = sc;
+    } else if (p.code === 440) {
+      const rawT = parseInt(p.value, 10);
+      if (Number.isFinite(rawT) && (rawT & 0x02000000) !== 0) {
+        const alpha = rawT & 0xff;
+        const frac = Number(Math.max(0, Math.min(0.95, 1 - alpha / 255)).toFixed(3));
+        if (frac > 0) transparency = frac;
+      }
+    }
+  }
+
+  const absAci = aci !== undefined ? Math.abs(aci) : undefined;
+  const base = {
+    id: createId(),
+    ...(dxfHandle ? { dxfHandle } : {}),
+    layer,
+    color: parseColor(aci, trueColor),
+    ...(trueColor !== undefined
+      ? { colorTrueColor: true }
+      : absAci !== undefined && absAci >= 1 && absAci <= 255
+        ? { colorAci: absAci }
+        : {}),
+    linetype: parseLinetype(linetypeRaw),
+    lineweight,
+    ltscale,
+    visible,
+    ...(transparency !== undefined ? { transparency } : {}),
+  };
+
+  const num = (code: number, fallback = 0): number => {
+    const f = pairs.find((p) => p.code === code);
+    if (!f) return fallback;
+    const v = parseFloat(f.value);
+    return Number.isFinite(v) ? v : fallback;
+  };
+  const str = (code: number, fallback = ''): string => {
+    const f = pairs.find((p) => p.code === code);
+    return f ? f.value : fallback;
+  };
+  const hasCode = (code: number): boolean => pairs.some((p) => p.code === code);
+  // AutoCAD Arbitrary Axis Algorithm: extrusion (0, 0, -1) maps OCS (x, y) -> WCS (-x, y)!
+  const flipOcsX = num(230, 1) < -0.5;
+  const ocsX = (x: number): number => (flipOcsX ? -x : x);
+
+  switch (type) {
+    case 'LINE':
+      return {
+        ...base,
+        type: 'line',
+        p1: { x: num(10), y: num(20) },
+        p2: { x: num(11), y: num(21) },
+      };
+
+    case 'LWPOLYLINE': {
+      const flags = Math.round(num(70, 0));
+      const closed = (flags & 1) === 1;
+      const constWidth = num(43, 0);
+      let vertWidth = 0;
+      const vertices: PolylineVertex[] = [];
+      let cur: PolylineVertex | null = null;
+      for (const p of pairs) {
+        if (p.code === 10) {
+          if (cur) vertices.push(cur);
+          cur = { x: ocsX(parseFloat(p.value) || 0), y: 0 };
+        } else if (p.code === 20 && cur) {
+          cur.y = parseFloat(p.value) || 0;
+        } else if (p.code === 42 && cur) {
+          const b = parseFloat(p.value);
+          if (Number.isFinite(b) && Math.abs(b) > 1e-7) cur.bulge = flipOcsX ? -b : b;
+        } else if ((p.code === 40 || p.code === 41) && cur) {
+          const w = parseFloat(p.value) || 0;
+          if (w > 0 && vertWidth === 0) vertWidth = w;
+        }
+      }
+      if (cur) vertices.push(cur);
+      if (vertices.length < 2) return null;
+      const rawWidth = constWidth > 0 ? constWidth : vertWidth;
+      const width = rawWidth > 0 ? rawWidth : undefined;
+      return { ...base, type: 'polyline', vertices, closed, width };
+    }
+
+    case 'CIRCLE': {
+      const radius = num(40, 1);
+      if (radius <= 0) return null;
+      return {
+        ...base,
+        type: 'circle',
+        center: { x: ocsX(num(10)), y: num(20) },
+        radius,
+      };
+    }
+
+    case 'ARC': {
+      const radius = num(40, 1);
+      if (radius <= 0) return null;
+      const rawStart = num(50, 0) * DEG2RAD;
+      const rawEnd = num(51, 90) * DEG2RAD;
+      return {
+        ...base,
+        type: 'arc',
+        center: { x: ocsX(num(10)), y: num(20) },
+        radius,
+        startAngle: flipOcsX ? normalizeAngle(Math.PI - rawEnd) : rawStart,
+        endAngle: flipOcsX ? normalizeAngle(Math.PI - rawStart) : rawEnd,
+        clockwise: false,
+      };
+    }
+
+    case 'ELLIPSE': {
+      const cx = num(10), cy = num(20);
+      const mx = num(11, 10), my = num(21, 0);
+      const ratio = Math.max(0.01, num(40, 0.5));
+      const rx = Math.hypot(mx, my);
+      if (rx <= 1e-6) return null;
+      const ry = rx * ratio;
+      const rotation = Math.atan2(my, mx);
+      const startParam = num(41, 0);
+      const endParam = num(42, Math.PI * 2);
+      const isFull = Math.abs(endParam - startParam) >= Math.PI * 2 - 1e-4;
+      return {
+        ...base,
+        type: 'ellipse',
+        center: { x: cx, y: cy },
+        rx,
+        ry,
+        rotation,
+        ...(isFull
+          ? {}
+          : flipOcsX
+            ? { startAngle: normalizeAngle(-endParam), endAngle: normalizeAngle(-startParam) }
+            : { startAngle: startParam, endAngle: endParam }),
+      };
+    }
+
+    case 'SPLINE': {
+      const flags = Math.round(num(70, 0));
+      const closed = (flags & 1) === 1;
+      const degree = Math.max(1, Math.round(num(71, 3)));
+      // Always prefer exact NURBS control points (10,20) + knots (40) + weights (41) when present;
+      // fall back to fit points (11,21) only when control points are absent!
+      const fitPts: Point2D[] = [];
+      const ctrlPts: Point2D[] = [];
+      const knots: number[] = [];
+      const weights: number[] = [];
+      let curFit: Point2D | null = null;
+      let curCtrl: Point2D | null = null;
+      for (const p of pairs) {
+        if (p.code === 40) {
+          const kv = parseFloat(p.value);
+          if (Number.isFinite(kv)) knots.push(kv);
+        } else if (p.code === 41) {
+          const wv = parseFloat(p.value);
+          if (Number.isFinite(wv) && wv > 1e-12) weights.push(wv);
+        } else if (p.code === 11) {
+          if (curFit) fitPts.push(curFit);
+          curFit = { x: parseFloat(p.value) || 0, y: 0 };
+        } else if (p.code === 21 && curFit) {
+          curFit.y = parseFloat(p.value) || 0;
+        } else if (p.code === 10) {
+          if (curCtrl) ctrlPts.push(curCtrl);
+          curCtrl = { x: parseFloat(p.value) || 0, y: 0 };
+        } else if (p.code === 20 && curCtrl) {
+          curCtrl.y = parseFloat(p.value) || 0;
+        }
+      }
+      if (curFit) fitPts.push(curFit);
+      if (curCtrl) ctrlPts.push(curCtrl);
+      if (ctrlPts.length >= 2) {
+        const validKnots = knots.length >= ctrlPts.length + degree + 1 ? knots : undefined;
+        const validWeights =
+          weights.length === ctrlPts.length && weights.some((w) => Math.abs(w - 1) > 1e-9)
+            ? weights
+            : undefined;
+        const unwrapped = unwrapPeriodicSpline(ctrlPts, degree, closed, validKnots, validWeights);
+        return {
+          ...base,
+          type: 'spline',
+          points: unwrapped.points,
+          closed,
+          mode: 'cv',
+          degree,
+          ...(unwrapped.knots ? { knots: unwrapped.knots } : {}),
+          ...(unwrapped.weights ? { weights: unwrapped.weights } : {}),
+        };
+      }
+      if (fitPts.length >= 2) {
+        return { ...base, type: 'spline', points: fitPts, closed, mode: 'fit', degree };
+      }
+      return null;
+    }
+
+    case 'POINT': {
+      const angPair = pairs.find((p) => p.code === 50);
+      const angVal = angPair ? parseFloat(angPair.value) : NaN;
+      return {
+        ...base,
+        type: 'point',
+        position: { x: num(10), y: num(20) },
+        ...(Number.isFinite(angVal) ? { angle: angVal * DEG2RAD } : {}),
+      };
+    }
+
+    case 'XLINE': {
+      const dx = num(11, 1), dy = num(21, 0);
+      return {
+        ...base,
+        type: 'xline',
+        origin: { x: num(10), y: num(20) },
+        dir: unitDir({ x: 0, y: 0 }, { x: dx, y: dy }),
+      };
+    }
+
+    case 'RAY': {
+      const dx = num(11, 1), dy = num(21, 0);
+      return {
+        ...base,
+        type: 'ray',
+        origin: { x: num(10), y: num(20) },
+        dir: unitDir({ x: 0, y: 0 }, { x: dx, y: dy }),
+      };
+    }
+
+    case 'TEXT': {
+      const hAlign = Math.round(num(72, 0));
+      const vAlign = Math.round(num(73, 0));
+      const isAlignedOrFit = hAlign === 3 || hAlign === 5;
+      const align =
+        hAlign === 1 || hAlign === 4 ? 'center' : hAlign === 2 ? 'right' : 'left';
+      const hasAlignPt = !isAlignedOrFit && (hAlign !== 0 || vAlign !== 0) && hasCode(11);
+      const p10 = { x: ocsX(num(10)), y: num(20) };
+      const p11 = { x: ocsX(num(11)), y: num(21) };
+      let height = Math.max(1e-4, num(40, 10));
+      const baseWf = num(41, 1);
+      let widthFactor = baseWf > 0 ? baseWf : 1;
+      const styleName = decodeDxfSymbolName(str(7, '').trim()) || undefined;
+      const obliqueDeg = num(51, 0);
+      const rawRot = num(50, 0) * DEG2RAD;
+      let rotation = flipOcsX ? normalizeAngle(-rawRot) : rawRot;
+      const decodedText = decodeAutoCadText(str(1, ''));
+      if (isAlignedOrFit && hasCode(11)) {
+        const span = dist(p10, p11);
+        if (span > 1e-6) {
+          rotation = angleBetweenPoints(p10, p11);
+          const natW = Math.max(1, decodedText.length) * height * 0.62 * widthFactor;
+          if (natW > 1e-6) {
+            if (hAlign === 3) {
+              height = Math.max(1e-4, height * (span / natW));
+            } else {
+              widthFactor = Math.max(1e-9, widthFactor * (span / natW));
+            }
+          }
+        }
+      }
+      const anchor = hasAlignPt ? p11 : p10;
+      const vShift = hAlign === 4 || vAlign === 2 ? -0.5 * height : vAlign === 3 ? -height : 0;
+      const position: Point2D =
+        vShift !== 0
+          ? {
+              x: anchor.x - Math.sin(rotation) * vShift,
+              y: anchor.y + Math.cos(rotation) * vShift,
+            }
+          : anchor;
+      return {
+        ...base,
+        type: 'text',
+        position,
+        text: decodedText,
+        height,
+        rotation,
+        align,
+        ...(styleName ? { styleName } : {}),
+        ...(hasCode(41) || isAlignedOrFit || styleName || Math.abs(widthFactor - 1) > 1e-9
+          ? { widthFactor }
+          : {}),
+        ...(hasCode(51) || styleName || Math.abs(obliqueDeg) > 1e-4 ? { obliqueDeg } : {}),
+      };
+    }
+
+    case 'MTEXT': {
+      // MTEXT may split long text across multiple code 3 + final code 1
+      let content = '';
+      for (const p of pairs) {
+        if (p.code === 3 || p.code === 1) content += p.value;
+      }
+      const cleaned = cleanAutoCadMText(content);
+      const styleName = decodeDxfSymbolName(str(7, '').trim()) || undefined;
+      const mHeight = Math.max(1e-4, num(40, 10));
+      const rawWidth = num(41, 0);
+      const boxWidth = rawWidth > 0 ? rawWidth : Math.max(mHeight * 12, 1e-3);
+      const lineSpacing = num(44, 1.35);
+      // DXF MTEXT rotation can be encoded either as code 50 (degrees) or x-axis direction vector (11, 21)!
+      let rotation = num(50, 0) * DEG2RAD;
+      if (hasCode(11) && (!hasCode(50) || Math.abs(rotation) < 1e-6)) {
+        const dx = num(11, 0);
+        const dy = num(21, 0);
+        if (Math.hypot(dx, dy) > 1e-6) {
+          rotation = Math.atan2(dy, dx);
+        }
+      }
+      const rawPos = { x: num(10), y: num(20) };
+      const attPt = Math.round(num(71, 1));
+      const pos = adjustMTextAnchorToTopLeft(rawPos, attPt, cleaned, mHeight, rawWidth, lineSpacing, rotation);
+      return {
+        ...base,
+        type: 'mtext',
+        position: pos,
+        text: cleaned,
+        height: mHeight,
+        width: boxWidth,
+        rotation,
+        lineSpacing,
+        ...(styleName ? { styleName } : {}),
+      };
+    }
+
+    case 'INSERT': {
+      const blockName = decodeDxfSymbolName(str(2, ''));
+      if (!blockName) return null;
+      const sx = num(41, 1) || 1;
+      const sy = num(42, 1) || 1;
+      const rawRot = num(50, 0) * DEG2RAD;
+      return {
+        ...base,
+        type: 'insert',
+        blockName,
+        position: { x: ocsX(num(10)), y: num(20) },
+        scaleX: flipOcsX ? -sx : sx,
+        scaleY: sy,
+        rotation: flipOcsX ? normalizeAngle(-rawRot) : rawRot,
+      };
+    }
+
+    case 'LEADER': {
+      const pts: Point2D[] = [];
+      let cur: Point2D | null = null;
+      for (const p of pairs) {
+        if (p.code === 10) {
+          if (cur) pts.push(cur);
+          cur = { x: parseFloat(p.value) || 0, y: 0 };
+        } else if (p.code === 20 && cur) {
+          cur.y = parseFloat(p.value) || 0;
+        }
+      }
+      if (cur) pts.push(cur);
+      if (pts.length < 2) return null;
+      const th = num(40, 0);
+      return {
+        ...base,
+        type: 'leader',
+        points: pts,
+        text: '',
+        textHeight: th > 1e-4 ? th : 10,
+      };
+    }
+
+    case 'SOLID':
+    case 'TRACE':
+    case '3DFACE': {
+      const fx = type === '3DFACE' ? (v: number) => v : ocsX;
+      const p1 = { x: fx(num(10)), y: num(20) };
+      const p2 = { x: fx(num(11)), y: num(21) };
+      const p3 = { x: fx(num(12)), y: num(22) };
+      const p4 = { x: fx(num(13, num(12))), y: num(23, num(22)) };
+      // DXF SOLID/TRACE store corners in Z-order (1,2,4,3); 3DFACE stores corners cyclically (1,2,3,4)!
+      const pts: Point2D[] =
+        dist(p3, p4) <= 1e-7
+          ? [p1, p2, p3]
+          : type === '3DFACE'
+            ? [p1, p2, p3, p4]
+            : [p1, p2, p4, p3];
+      return {
+        ...base,
+        type: 'hatch',
+        loops: [pts],
+        pattern: 'SOLID',
+        solidOpacity: 1,
+        scale: 1,
+        angle: 0,
+      };
+    }
+
+    case 'MLINE': {
+      const pts: Point2D[] = [];
+      let cur: Point2D | null = null;
+      for (const p of pairs) {
+        if (p.code === 11) {
+          if (cur) pts.push(cur);
+          cur = { x: parseFloat(p.value) || 0, y: 0 };
+        } else if (p.code === 21 && cur) {
+          cur.y = parseFloat(p.value) || 0;
+        }
+      }
+      if (cur) pts.push(cur);
+      if (pts.length < 2) return null;
+      const just = Math.round(num(70, 1));
+      const flags = Math.round(num(71, 0));
+      return {
+        ...base,
+        type: 'mline',
+        points: pts,
+        width: Math.max(1e-4, Math.abs(num(40, 20))),
+        justification: just === 0 ? 'top' : just === 2 ? 'bottom' : 'zero',
+        closed: (flags & 2) === 2,
+        caps: (flags & 12) === 0,
+      };
+    }
+
+    case 'WIPEOUT': {
+      const px = num(10), py = num(20);
+      const ux = num(11, 1), uy = num(21, 0);
+      const vx = num(12, 0), vy = num(22, 1);
+      const imgW = num(13, 1) || 1;
+      const imgH = num(23, 1) || 1;
+      const clipPts: Point2D[] = [];
+      let cur: Point2D | null = null;
+      for (const p of pairs) {
+        if (p.code === 14) {
+          if (cur) clipPts.push(cur);
+          cur = { x: parseFloat(p.value) || 0, y: 0 };
+        } else if (p.code === 24 && cur) {
+          cur.y = parseFloat(p.value) || 0;
+        }
+      }
+      if (cur) clipPts.push(cur);
+      let rawBoundary = clipPts;
+      // AutoCAD rectangular WIPEOUT (boundary type 1): 2 diagonal vertices -> expand to 4-corner rectangle!
+      if (rawBoundary.length === 2) {
+        const [a, b] = rawBoundary;
+        rawBoundary = [
+          { x: a.x, y: a.y },
+          { x: b.x, y: a.y },
+          { x: b.x, y: b.y },
+          { x: a.x, y: b.y },
+        ];
+      }
+      if (rawBoundary.length < 3) return null;
+      const pts: Point2D[] = rawBoundary.map((bp) => ({
+        x: px + (bp.x + 0.5) * imgW * ux + (0.5 - bp.y) * imgH * vx,
+        y: py + (bp.x + 0.5) * imgW * uy + (0.5 - bp.y) * imgH * vy,
+      }));
+      return {
+        ...base,
+        type: 'wipeout',
+        points: pts,
+        showFrame: true,
+      };
+    }
+
+    case 'HATCH': {
+      const patRaw = str(2, 'ANSI31').toUpperCase();
+      const known = ['SOLID', 'ANSI31', 'ANSI32', 'ANSI37', 'CROSS', 'NET', 'DASH', 'DOTS', 'AR-BRICK', 'AR-CONC', 'HEX', 'ZIGZAG', 'GRASS'];
+      const pattern = (known.includes(patRaw) ? patRaw : num(70, 0) === 1 ? 'SOLID' : 'ANSI31') as any;
+      const scale = Math.max(1e-4, num(41, 1));
+      const angle = num(52, 0);
+
+      let loops = parseDxfHatchLoops(pairs);
+      if (loops.length === 0) return null;
+      if (flipOcsX) {
+        loops = loops.map((loop) => loop.map((pt) => ({ x: -pt.x, y: pt.y })));
+      }
+
+      return {
+        ...base,
+        type: 'hatch',
+        loops,
+        pattern,
+        ...(pattern === 'SOLID' ? { solidOpacity: 1 } : {}),
+        scale,
+        angle,
+      };
+    }
+
+    case 'DIMENSION': {
+      const rawFlags = Math.round(num(70, 0));
+      const dimKind = rawFlags & 0x0f;
+      const rawOverride = str(1, '').trim();
+      const textOverride = rawOverride && rawOverride !== '<>' ? decodeAutoCadText(rawOverride) : undefined;
+      const styleName = decodeDxfSymbolName(str(3, '').trim()) || undefined;
+      const dimScale = parseDimScaleFromXdata(pairs);
+      const dimExtra = {
+        ...(styleName ? { styleName } : {}),
+        ...(dimScale !== undefined ? { dimScale } : {}),
+      };
+      const hasCode = (c: number) => pairs.some((p) => p.code === c);
+
+      if (dimKind === 3) {
+        // AutoCAD DXF kind 3 (Diameter): group 10 and group 15 are opposite rim points!
+        const pt10 = { x: num(10), y: num(20) };
+        const pt15 = { x: num(15, pt10.x), y: num(25, pt10.y) };
+        const center = midpoint(pt10, pt15);
+        return {
+          ...base,
+          ...dimExtra,
+          type: 'dimension',
+          dimType: 'diameter',
+          p1: center,
+          p2: pt15,
+          textPos: hasCode(11) ? { x: num(11), y: num(21) } : pt15,
+          textOverride,
+        };
+      }
+      if (dimKind === 4) {
+        // AutoCAD DXF kind 4 (Radius): group 10 = center, group 15 = rim point
+        return {
+          ...base,
+          ...dimExtra,
+          type: 'dimension',
+          dimType: 'radius',
+          p1: { x: num(10), y: num(20) },
+          p2: { x: num(15), y: num(25) },
+          textPos: hasCode(11) ? { x: num(11), y: num(21) } : { x: num(15), y: num(25) },
+          textOverride,
+        };
+      }
+      if (dimKind === 5) {
+        // AutoCAD DXF kind 5 (3-point Angular): 15 = vertex, 13 = ray1, 14 = ray2, 10 = arc point
+        const vertex = { x: num(15), y: num(25) };
+        const ray1 = { x: num(13), y: num(23) };
+        const ray2 = { x: num(14), y: num(24) };
+        const arcPt = hasCode(10) ? { x: num(10), y: num(20) } : { x: num(11), y: num(21) };
+        return {
+          ...base,
+          ...dimExtra,
+          type: 'dimension',
+          dimType: 'angular',
+          p1: vertex,
+          p2: ray1,
+          p3: ray2,
+          textPos: arcPt,
+          textOverride,
+        };
+      }
+      if (dimKind === 2) {
+        // AutoCAD DXF kind 2 (2-line Angular): line1 = (13,23)->(14,24), line2 = (15,25)->(10,20), arcPt = (16,26)
+        const a1 = { x: num(13), y: num(23) };
+        const a2 = { x: num(14), y: num(24) };
+        const b1 = { x: num(15), y: num(25) };
+        const b2 = { x: num(10), y: num(20) };
+        const arcPt = hasCode(16) ? { x: num(16), y: num(26) } : hasCode(11) ? { x: num(11), y: num(21) } : b2;
+        const d1x = a2.x - a1.x;
+        const d1y = a2.y - a1.y;
+        const d2x = b2.x - b1.x;
+        const d2y = b2.y - b1.y;
+        const det = d1x * d2y - d1y * d2x;
+        const vertex: Point2D =
+          Math.abs(det) > 1e-9
+            ? {
+                x: a1.x + (((b1.x - a1.x) * d2y - (b1.y - a1.y) * d2x) / det) * d1x,
+                y: a1.y + (((b1.x - a1.x) * d2y - (b1.y - a1.y) * d2x) / det) * d1y,
+              }
+            : b1;
+        const u1 = unitDir(a1, a2);
+        const u2 = unitDir(b1, b2);
+        const arcAngle = normalizeAngle(angleBetweenPoints(vertex, arcPt));
+        const rayLen = Math.max(10, dist(vertex, arcPt));
+        let bestS1 = 1;
+        let bestS2 = 1;
+        for (const s1 of [1, -1]) {
+          for (const s2 of [1, -1]) {
+            const ang1 = normalizeAngle(Math.atan2(s1 * u1.y, s1 * u1.x));
+            const ang2 = normalizeAngle(Math.atan2(s2 * u2.y, s2 * u2.x));
+            let sA = ang1;
+            let sweep = arcSweepCCW(ang1, ang2);
+            if (sweep > Math.PI) {
+              sA = ang2;
+              sweep = arcSweepCCW(ang2, ang1);
+            }
+            const rel = normalizeAngle(arcAngle - sA);
+            if (rel <= sweep + 1e-4) {
+              bestS1 = s1;
+              bestS2 = s2;
+            }
+          }
+        }
+        return {
+          ...base,
+          ...dimExtra,
+          type: 'dimension',
+          dimType: 'angular',
+          p1: vertex,
+          p2: { x: vertex.x + bestS1 * u1.x * rayLen, y: vertex.y + bestS1 * u1.y * rayLen },
+          p3: { x: vertex.x + bestS2 * u2.x * rayLen, y: vertex.y + bestS2 * u2.y * rayLen },
+          textPos: arcPt,
+          textOverride,
+        };
+      }
+      if (dimKind === 6) {
+        // AutoCAD DXF kind 6 (Ordinate): bit 64 = X-type ordinate; 13 = feature, 14 = leader endpoint
+        const isXType = (rawFlags & 64) !== 0;
+        const feat = { x: num(13), y: num(23) };
+        const leaderEnd = hasCode(14) ? { x: num(14), y: num(24) } : { x: num(11, feat.x), y: num(21, feat.y) };
+        return {
+          ...base,
+          ...dimExtra,
+          type: 'dimension',
+          dimType: 'ordinate',
+          p1: feat,
+          p2: leaderEnd,
+          textPos: leaderEnd,
+          ordinateAxis: isXType ? 'x' : 'y',
+          textOverride,
+        };
+      }
+
+      // Linear (kind 0, supporting arbitrary DXF code 50 rotation!) or Aligned (kind 1)
+      const p1 = { x: num(13), y: num(23) };
+      const p2 = { x: num(14), y: num(24) };
+      const textPos = hasCode(10) ? { x: num(10), y: num(20) } : { x: num(11), y: num(21) };
+      let linearDir: 'auto' | 'horizontal' | 'vertical' = 'auto';
+      let rotation: number | undefined;
+      if (dimKind === 0) {
+        const hasRot = hasCode(50);
+        const rawRotDeg = num(50, 0);
+        const rotNorm = ((rawRotDeg % 180) + 180) % 180;
+        if (Math.abs(rotNorm - 90) < 1e-3) {
+          linearDir = 'vertical';
+          rotation = Math.PI * 0.5;
+        } else if (Math.abs(rotNorm) < 1e-3 || Math.abs(rotNorm - 180) < 1e-3) {
+          if (!hasRot && Math.abs(p2.x - p1.x) < 1e-4 && Math.abs(p2.y - p1.y) > 1e-4) {
+            linearDir = 'vertical';
+            rotation = Math.PI * 0.5;
+          } else {
+            linearDir = 'horizontal';
+            rotation = 0;
+          }
+        } else {
+          rotation = normalizeAngle(rawRotDeg * DEG2RAD);
+        }
+      }
+      return {
+        ...base,
+        ...dimExtra,
+        type: 'dimension',
+        dimType: dimKind === 1 ? 'aligned' : 'linear',
+        p1,
+        p2,
+        textPos,
+        linearDir,
+        ...(rotation !== undefined ? { rotation } : {}),
+        textOverride,
+      };
+    }
+
+    case 'ARC_DIMENSION': {
+      const center: Point2D = { x: ocsX(num(15, 0)), y: num(25, 0) };
+      const p13: Point2D = { x: ocsX(num(13, 0)), y: num(23, 0) };
+      const p14: Point2D = { x: ocsX(num(14, 0)), y: num(24, 0) };
+      const p10: Point2D = { x: ocsX(num(10, 0)), y: num(20, 0) };
+      const textPos: Point2D = hasCode(11) ? { x: ocsX(num(11, 0)), y: num(21, 0) } : p10;
+      const rawOv = str(1, '').trim();
+      const textOverride = rawOv && rawOv !== '<>' ? decodeAutoCadText(rawOv) : undefined;
+      const styleName = decodeDxfSymbolName(str(3, '').trim()) || undefined;
+      return {
+        ...base,
+        type: 'dimension',
+        dimType: 'arcLength',
+        p1: center,
+        p2: p13,
+        p3: p14,
+        textPos,
+        ...(styleName ? { styleName } : {}),
+        ...(textOverride ? { textOverride } : {}),
+      };
+    }
+
+    case 'TOLERANCE': {
+      const parsed = parseGdtControlFrameText(str(1, ''));
+      const dstyleOv = parseDxfXdataDstyle(pairs);
+      const styleRef = decodeDxfSymbolName(str(3, '').trim()).toUpperCase();
+      const refDs = (styleRef && ctx?.dimStyles?.get(styleRef)) || ctx?.defaultDimStyle;
+      let height: number;
+      if (dstyleOv.dimTxt !== undefined) {
+        height = dstyleOv.dimTxt * (dstyleOv.dimScale ?? refDs?.scale ?? 1);
+      } else if (hasCode(40) && num(40, 0) > 0) {
+        height = num(40, 3.5);
+      } else if (refDs && refDs.textHeight && refDs.textHeight > 0) {
+        height = refDs.textHeight * (dstyleOv.dimScale ?? refDs.scale ?? 1);
+      } else {
+        height = 3.5;
+      }
+      const dirX = num(11, 1);
+      const dirY = num(21, 0);
+      const rot = Math.hypot(dirX, dirY) > 1e-6 ? Math.atan2(dirY, ocsX(dirX)) : 0;
+      return {
+        ...base,
+        type: 'tolerance',
+        position: { x: ocsX(num(10)), y: num(20) },
+        height: Math.max(1e-4, height),
+        ...(Math.abs(rot) > 1e-6 ? { rotation: rot } : {}),
+        ...parsed,
+      };
+    }
+
+    case 'ACAD_TABLE': {
+      // Scope parsing strictly to `AcDbTable` subclass when subclass markers are present so `AcDbEntity` proxy
+      // graphics (`92` byte count, `310` hex data) NEVER overwrite the table's column count (`92`)!
+      const hasSubclassMarkers = pairs.some((p) => p.code === 100);
+      const tablePairs: DxfPair[] = [];
+      let inAcDbTable = !hasSubclassMarkers;
+      let originX: number | null = null;
+      let originY: number | null = null;
+      for (const p of pairs) {
+        if (p.code === 100) {
+          const sub = p.value.trim();
+          if (sub === 'AcDbTable') inAcDbTable = true;
+          else if (sub === 'AcDbEntity' || sub === 'AcDbBlockReference') inAcDbTable = false;
+          continue;
+        }
+        // Origin (10/20) sits in AcDbBlockReference (or directly in minimal records)
+        if (!inAcDbTable && originX === null && p.code === 10) originX = parseFloat(p.value) || 0;
+        if (!inAcDbTable && originY === null && p.code === 20) originY = parseFloat(p.value) || 0;
+        if (inAcDbTable) tablePairs.push(p);
+      }
+      const scanPairs = tablePairs.length > 0 ? tablePairs : pairs;
+      let rows = 1;
+      let cols = 1;
+      let foundRows = false;
+      let foundCols = false;
+      const rowHeights: number[] = [];
+      const colWidths: number[] = [];
+      const cellTexts: string[] = [];
+      let textHeight = 8;
+      let inCell = false;
+      let cur303Chunks: string[] = [];
+      let curPrimaryText = '';
+      let cur302Text = '';
+      let cur301Fallback = '';
+      // Structural DXF delimiter sentinels ONLY occur in metadata codes 301/304 (NEVER drop literal cell text in 1/302/303!)
+      const META_SENTINELS = new Set(['CELL_VALUE', 'ACVALUE_END', 'CONTENT', 'CUSTOMDATA', 'FORMAT', 'DATATYPE', 'FIELD']);
+      const flushCell = () => {
+        const primary = cur303Chunks.join('') + curPrimaryText;
+        const chosen = primary || cur302Text || cur301Fallback;
+        cellTexts.push(cleanAutoCadMText(chosen));
+      };
+      for (const p of scanPairs) {
+        if (!inCell && p.code === 91 && !foundRows) {
+          const v = parseInt(p.value, 10);
+          if (Number.isFinite(v) && v >= 1 && v <= 2000) {
+            rows = v;
+            foundRows = true;
+          }
+        } else if (!inCell && p.code === 92 && !foundCols) {
+          const v = parseInt(p.value, 10);
+          if (Number.isFinite(v) && v >= 1 && v <= 500) {
+            cols = v;
+            foundCols = true;
+          }
+        } else if (!inCell && p.code === 141) {
+          const v = parseFloat(p.value);
+          if (Number.isFinite(v) && v > 0) rowHeights.push(v);
+        } else if (!inCell && p.code === 142) {
+          const v = parseFloat(p.value);
+          if (Number.isFinite(v) && v > 0) colWidths.push(v);
+        } else if (p.code === 140) {
+          const v = parseFloat(p.value);
+          if (Number.isFinite(v) && v > 0 && textHeight === 8) textHeight = v;
+        } else if (p.code === 171) {
+          if (inCell) flushCell();
+          inCell = true;
+          cur303Chunks = [];
+          curPrimaryText = '';
+          cur302Text = '';
+          cur301Fallback = '';
+        } else if (inCell) {
+          if (p.code === 303) {
+            // Multiple 303 chunks precede the final group 1 chunk in exact forward order!
+            cur303Chunks.push(p.value);
+          } else if (p.code === 1 || p.code === 2) {
+            curPrimaryText += p.value;
+          } else if (p.code === 302) {
+            // R2018 cell text fallback (only used when primary 303+1 is empty; preserve literal cell words like FIELD/FORMAT/CONTENT!)
+            if (!cur302Text && p.value.trim().toUpperCase() !== 'CELL_VALUE') {
+              cur302Text = p.value;
+            }
+          } else if (p.code === 301) {
+            if (!META_SENTINELS.has(p.value.trim().toUpperCase()) && !cur301Fallback) {
+              cur301Fallback = p.value;
+            }
+          }
+        }
+      }
+      if (inCell) flushCell();
+      if (cellTexts.length === 0) {
+        for (const p of scanPairs) {
+          if (p.code === 1) {
+            cellTexts.push(cleanAutoCadMText(p.value));
+          }
+        }
+      }
+      const origin: Point2D = {
+        x: ocsX(originX ?? num(10)),
+        y: originY ?? num(20),
+      };
+      const cells: string[][] = [];
+      for (let r = 0; r < rows; r++) {
+        const row: string[] = [];
+        for (let c = 0; c < cols; c++) {
+          row.push(cellTexts[r * cols + c] ?? '');
+        }
+        cells.push(row);
+      }
+      const normCols = Array.from({ length: cols }, (_, ci) => colWidths[ci] ?? colWidths[colWidths.length - 1] ?? 60);
+      const normRows = Array.from({ length: rows }, (_, ri) => rowHeights[ri] ?? rowHeights[rowHeights.length - 1] ?? 20);
+      return {
+        ...base,
+        type: 'table',
+        position: origin,
+        rows,
+        cols,
+        colWidths: normCols,
+        rowHeights: normRows,
+        cells,
+        textHeight,
+      };
+    }
+
+    case 'MULTILEADER': {
+      // Parse DXF MLEADER CONTEXT_DATA / LEADER / LEADER_LINE nested groups (300/302/304/305)
+      const branches: Point2D[][] = [];
+      let inContext = false;
+      let inLeader = false;
+      let inLeaderLine = false;
+      let curLinePts: Point2D[] = [];
+      let curLeaderLastPt: Point2D | null = null;
+      let curLeaderBranches: Point2D[][] = [];
+      let pendingX: number | null = null;
+      let textContent = '';
+      let textHeight = 10;
+      let arrowSize: number | undefined;
+      for (const p of pairs) {
+        const vUpper = p.value.trim().toUpperCase();
+        if (p.code === 300 && vUpper === 'CONTEXT_DATA{') {
+          inContext = true;
+          continue;
+        }
+        if (p.code === 301 && vUpper === '}') {
+          inContext = false;
+          continue;
+        }
+        if (p.code === 302 && vUpper === 'LEADER{') {
+          inLeader = true;
+          curLeaderLastPt = null;
+          curLeaderBranches = [];
+          pendingX = null;
+          continue;
+        }
+        if (p.code === 303 && vUpper === '}') {
+          if (curLeaderLastPt) {
+            for (const br of curLeaderBranches) {
+              const last = br[br.length - 1];
+              if (!last || dist(last, curLeaderLastPt) > 1e-6) br.push(curLeaderLastPt);
+            }
+          }
+          for (const br of curLeaderBranches) {
+            if (br.length >= 2) branches.push(br);
+          }
+          inLeader = false;
+          curLeaderLastPt = null;
+          curLeaderBranches = [];
+          pendingX = null;
+          continue;
+        }
+        if (p.code === 304 && vUpper === 'LEADER_LINE{') {
+          inLeaderLine = true;
+          curLinePts = [];
+          pendingX = null;
+          continue;
+        }
+        if (p.code === 305 && vUpper === '}') {
+          if (curLinePts.length >= 1) curLeaderBranches.push(curLinePts);
+          inLeaderLine = false;
+          curLinePts = [];
+          pendingX = null;
+          continue;
+        }
+        if (inLeaderLine) {
+          if (p.code === 10) {
+            pendingX = parseFloat(p.value) || 0;
+          } else if (p.code === 20 && pendingX !== null) {
+            curLinePts.push({ x: ocsX(pendingX), y: parseFloat(p.value) || 0 });
+            pendingX = null;
+          }
+        } else if (inLeader) {
+          if (p.code === 10) {
+            pendingX = parseFloat(p.value) || 0;
+          } else if (p.code === 20 && pendingX !== null) {
+            curLeaderLastPt = { x: ocsX(pendingX), y: parseFloat(p.value) || 0 };
+            pendingX = null;
+          }
+        } else if (inContext) {
+          if (p.code === 304) textContent += p.value;
+          else if (p.code === 41) {
+            const v = parseFloat(p.value);
+            if (Number.isFinite(v) && v > 0) textHeight = v;
+          }
+        } else {
+          if (p.code === 42) {
+            const v = parseFloat(p.value);
+            if (Number.isFinite(v) && v > 0) arrowSize = v;
+          }
+        }
+      }
+      if (branches.length === 0) {
+        // Fallback for simplified DXF MULTILEADER records without CONTEXT_DATA/LEADER/LEADER_LINE wrappers
+        const flatPts: Point2D[] = [];
+        let fx: number | null = null;
+        let lx: number | null = null;
+        for (const p of pairs) {
+          if (p.code === 10) fx = parseFloat(p.value) || 0;
+          else if (p.code === 20 && fx !== null) {
+            flatPts.push({ x: ocsX(fx), y: parseFloat(p.value) || 0 });
+            fx = null;
+          } else if (p.code === 11) lx = parseFloat(p.value) || 0;
+          else if (p.code === 21 && lx !== null) {
+            flatPts.push({ x: ocsX(lx), y: parseFloat(p.value) || 0 });
+            lx = null;
+          } else if ((p.code === 304 || p.code === 1) && !p.value.trim().endsWith('{')) {
+            textContent += p.value;
+          } else if ((p.code === 40 || p.code === 41) && textHeight === 10) {
+            const v = parseFloat(p.value);
+            if (Number.isFinite(v) && v > 0) textHeight = v;
+          }
+        }
+        if (flatPts.length >= 2) branches.push(flatPts);
+      }
+      if (branches.length === 0) return null;
+      return {
+        ...base,
+        type: 'leader',
+        points: branches[0],
+        ...(branches.length > 1 ? { extraLeaders: branches.slice(1) } : {}),
+        text: cleanAutoCadMText(textContent),
+        textHeight,
+        ...(arrowSize !== undefined ? { arrowSize } : {}),
+      };
+    }
+
+    default:
+      return null;
+  }
+}
+
+interface RawDxfViewport {
+  id: number;
+  status: number;
+  centerX: number;
+  centerY: number;
+  width: number;
+  height: number;
+  dispCenterX: number;
+  dispCenterY: number;
+  targetX: number;
+  targetY: number;
+  viewHeight: number;
+  statusFlags: number;
+  frozenLayerHandles: string[];
+  frozenLayerNames: string[];
+}
+
+interface EntitySeqOptions {
+  /** When set, `67 = 1` Paper Space entities are routed here instead of Model Space. */
+  paperOut?: CadEntity[];
+  /** Optional collector for native Paper Space `VIEWPORT` entities encountered in this sequence. */
+  viewportsOut?: RawDxfViewport[];
+  /** Optional collector for unsupported entity type names encountered in this sequence. */
+  skipped?: { count: number; types: Set<string> };
+  /** Parsed document DIMSTYLE context for TOLERANCE text height resolution. */
+  entityCtx?: ParseEntityCtx;
+}
+
+const IGNORED_AUX_ENTITY_TYPES = new Set([
+  'ATTDEF',
+  'ATTRIB',
+  'SEQEND',
+  'VERTEX',
+  'VIEWPORT',
+  'ENDSEC',
+  'ENDBLK',
+  'EOF',
+]);
+
+/**
+ * Parse a sequence of DXF pairs representing entities (handles legacy POLYLINE..VERTEX..SEQEND, MINSERT, and Paper Space routing).
+ */
+function parseEntitySequence(pairs: DxfPair[], opts: EntitySeqOptions = {}): CadEntity[] {
+  const entities: CadEntity[] = [];
+  const { paperOut, viewportsOut, skipped } = opts;
+  let i = 0;
+
+  while (i < pairs.length) {
+    if (pairs[i].code !== 0) {
+      i++;
+      continue;
+    }
+    const type = pairs[i].value.toUpperCase();
+    i++;
+
+    if (type === 'POLYLINE') {
+      const polyPairs: DxfPair[] = [];
+      while (i < pairs.length && pairs[i].code !== 0) {
+        polyPairs.push(pairs[i++]);
+      }
+      const isPaper = parseInt(polyPairs.find((p) => p.code === 67)?.value ?? '0', 10) === 1;
+      const flipOcsX = parseFloat(polyPairs.find((p) => p.code === 230)?.value ?? '1') < -0.5;
+      const flags = parseInt(polyPairs.find((p) => p.code === 70)?.value ?? '0', 10) || 0;
+      const closed = (flags & 1) === 1;
+      const defaultStartW = parseFloat(polyPairs.find((p) => p.code === 40)?.value ?? '0') || 0;
+      const defaultEndW = parseFloat(polyPairs.find((p) => p.code === 41)?.value ?? '0') || 0;
+      let vertWidth = 0;
+      const vertices: PolylineVertex[] = [];
+      while (i < pairs.length) {
+        if (pairs[i].code === 0 && pairs[i].value.toUpperCase() === 'SEQEND') {
+          i++;
+          while (i < pairs.length && pairs[i].code !== 0) i++;
+          break;
+        }
+        if (pairs[i].code === 0 && pairs[i].value.toUpperCase() === 'VERTEX') {
+          i++;
+          let x = 0, y = 0, bulge = 0, vFlag = 0;
+          while (i < pairs.length && pairs[i].code !== 0) {
+            if (pairs[i].code === 10) x = parseFloat(pairs[i].value) || 0;
+            else if (pairs[i].code === 20) y = parseFloat(pairs[i].value) || 0;
+            else if (pairs[i].code === 42) bulge = parseFloat(pairs[i].value) || 0;
+            else if (pairs[i].code === 70) vFlag = parseInt(pairs[i].value, 10) || 0;
+            else if (pairs[i].code === 40 || pairs[i].code === 41) {
+              const w = parseFloat(pairs[i].value) || 0;
+              if (w > 0 && vertWidth === 0) vertWidth = w;
+            }
+            i++;
+          }
+          // Skip spline-frame control vertices (70 & 16) and polyface mesh face index records ((70 & 128) && !(70 & 64))
+          if ((vFlag & 16) !== 0 || ((vFlag & 128) !== 0 && (vFlag & 64) === 0)) {
+            continue;
+          }
+          const wx = flipOcsX ? -x : x;
+          const wb = flipOcsX ? -bulge : bulge;
+          vertices.push(Math.abs(wb) > 1e-7 ? { x: wx, y, bulge: wb } : { x: wx, y });
+        } else {
+          i++;
+        }
+      }
+      if (vertices.length >= 2) {
+        const layer = decodeDxfSymbolName(polyPairs.find((p) => p.code === 8)?.value || '0') || '0';
+        const aciStr = polyPairs.find((p) => p.code === 62)?.value;
+        const aci = aciStr ? parseInt(aciStr, 10) : undefined;
+        const rawWidth = defaultStartW > 0 ? defaultStartW : defaultEndW > 0 ? defaultEndW : vertWidth;
+        const width = rawWidth > 0 ? rawWidth : undefined;
+        const visFlag = parseInt(polyPairs.find((p) => p.code === 60)?.value ?? '0', 10);
+        const rawPolyHandle = (polyPairs.find((p) => p.code === 5)?.value ?? '').trim().toUpperCase().replace(/^0+(?=[0-9A-F])/, '');
+        const polyDxfHandle =
+          /^[0-9A-F]{1,16}$/.test(rawPolyHandle) && rawPolyHandle !== '0' && rawPolyHandle !== 'FFFFFFFFFFFFFFFF'
+            ? rawPolyHandle
+            : undefined;
+        const plEnt: CadEntity = {
+          id: createId(),
+          ...(polyDxfHandle ? { dxfHandle: polyDxfHandle } : {}),
+          type: 'polyline',
+          layer,
+          color: parseColor(aci),
+          linetype: parseLinetype(polyPairs.find((p) => p.code === 6)?.value),
+          lineweight: -1,
+          ltscale: 1,
+          visible: visFlag !== 1,
+          vertices,
+          closed,
+          ...(width ? { width } : {}),
+        };
+        if (isPaper && paperOut) paperOut.push(plEnt);
+        else entities.push(plEnt);
+      }
+      continue;
+    }
+
+    const body: DxfPair[] = [];
+    while (i < pairs.length && pairs[i].code !== 0) {
+      body.push(pairs[i++]);
+    }
+    if (type === 'VIEWPORT') {
+      if (viewportsOut) {
+        let vpId = 0;
+        let status = 1;
+        let cx = 0;
+        let cy = 0;
+        let w = 0;
+        let h = 0;
+        let dx = 0;
+        let dy = 0;
+        let tx = 0;
+        let ty = 0;
+        let viewH = 0;
+        let statusFlags = 0;
+        const frozenLayerHandles: string[] = [];
+        const frozenLayerNames: string[] = [];
+        let inMviewXdata = false;
+        for (const p of body) {
+          if (p.code === 69) vpId = parseInt(p.value, 10) || 0;
+          else if (p.code === 68) status = parseInt(p.value, 10) || 0;
+          else if (p.code === 10) cx = parseFloat(p.value) || 0;
+          else if (p.code === 20) cy = parseFloat(p.value) || 0;
+          else if (p.code === 40) w = parseFloat(p.value) || 0;
+          else if (p.code === 41) h = parseFloat(p.value) || 0;
+          else if (p.code === 12) dx = parseFloat(p.value) || 0;
+          else if (p.code === 22) dy = parseFloat(p.value) || 0;
+          else if (p.code === 17) tx = parseFloat(p.value) || 0;
+          else if (p.code === 27) ty = parseFloat(p.value) || 0;
+          else if (p.code === 45) viewH = parseFloat(p.value) || 0;
+          else if (p.code === 90) statusFlags = parseInt(p.value, 10) || 0;
+          else if (p.code === 331 || p.code === 341) {
+            // DXF spec & ezdxf use 331 for VP-frozen layer handles (keep 341 as legacy fallback)
+            const lh = p.value.trim().toUpperCase();
+            if (lh) frozenLayerHandles.push(lh);
+          } else if (p.code === 1001) {
+            inMviewXdata = p.value.trim().toUpperCase() === 'ACAD';
+          } else if (inMviewXdata && p.code === 1003) {
+            const ln = decodeDxfSymbolName(p.value.trim());
+            if (ln) frozenLayerNames.push(ln);
+          }
+        }
+        viewportsOut.push({
+          id: vpId,
+          status,
+          centerX: cx,
+          centerY: cy,
+          width: w,
+          height: h,
+          dispCenterX: dx,
+          dispCenterY: dy,
+          targetX: tx,
+          targetY: ty,
+          viewHeight: viewH,
+          statusFlags,
+          frozenLayerHandles,
+          frozenLayerNames,
+        });
+      }
+      continue;
+    }
+    const isPaper = body.some((p) => p.code === 67 && parseInt(p.value, 10) === 1);
+    const targetList = isPaper && paperOut ? paperOut : entities;
+    const ent = parseEntityRecord({ type, pairs: body }, false, opts.entityCtx);
+    if (!ent) {
+      if (skipped && !IGNORED_AUX_ENTITY_TYPES.has(type)) {
+        skipped.count++;
+        skipped.types.add(type);
+      }
+      continue;
+    }
+    if (ent.type === 'insert') {
+      // Consume any following ATTRIB records up to SEQEND and bind values + per-ATTRIB overrides!
+      const hasFollow = body.some((p) => p.code === 66 && parseInt(p.value, 10) === 1);
+      if (hasFollow || (i < pairs.length && pairs[i].code === 0 && pairs[i].value.toUpperCase() === 'ATTRIB')) {
+        const attrs: Record<string, string> = {};
+        const overrides: NonNullable<typeof ent.attributeOverrides> = {};
+        while (i < pairs.length && pairs[i].code === 0) {
+          const subType = pairs[i].value.toUpperCase();
+          if (subType === 'SEQEND') {
+            i++;
+            while (i < pairs.length && pairs[i].code !== 0) i++;
+            break;
+          }
+          if (subType !== 'ATTRIB') break;
+          i++;
+          let tag = '';
+          let val = '';
+          let aFlags = 0;
+          let ax = 0;
+          let ay = 0;
+          let has10 = false;
+          let ax11 = 0;
+          let ay11 = 0;
+          let has11 = false;
+          let hAlign = 0;
+          let vAlign = 0;
+          let aHeight: number | undefined;
+          let aRotDeg: number | undefined;
+          let aWf: number | undefined;
+          let aObl: number | undefined;
+          let aStyle: string | undefined;
+          let aLayer: string | undefined;
+          let aAci: number | undefined;
+          let aTrueCol: number | undefined;
+          let aFlipOcs = false;
+          while (i < pairs.length && pairs[i].code !== 0) {
+            const p = pairs[i++];
+            if (p.code === 2) tag = decodeDxfSymbolName(p.value.trim());
+            else if (p.code === 1) val = decodeAutoCadText(p.value);
+            else if (p.code === 70) aFlags = parseInt(p.value, 10) || 0;
+            else if (p.code === 10) {
+              ax = parseFloat(p.value) || 0;
+              has10 = true;
+            } else if (p.code === 20) ay = parseFloat(p.value) || 0;
+            else if (p.code === 11) {
+              ax11 = parseFloat(p.value) || 0;
+              has11 = true;
+            } else if (p.code === 21) ay11 = parseFloat(p.value) || 0;
+            else if (p.code === 40) {
+              const v = parseFloat(p.value);
+              if (Number.isFinite(v) && v > 0) aHeight = v;
+            } else if (p.code === 50) aRotDeg = parseFloat(p.value) || 0;
+            else if (p.code === 41) {
+              const v = parseFloat(p.value);
+              if (Number.isFinite(v) && v > 0) aWf = v;
+            } else if (p.code === 51) aObl = parseFloat(p.value) || 0;
+            else if (p.code === 7) aStyle = decodeDxfSymbolName(p.value.trim()) || undefined;
+            else if (p.code === 8) aLayer = decodeDxfSymbolName(p.value.trim()) || undefined;
+            else if (p.code === 62) aAci = parseInt(p.value, 10);
+            else if (p.code === 420) aTrueCol = parseInt(p.value, 10);
+            else if (p.code === 72) hAlign = parseInt(p.value, 10) || 0;
+            else if (p.code === 74) vAlign = parseInt(p.value, 10) || 0;
+            else if (p.code === 230) aFlipOcs = (parseFloat(p.value) || 1) < -0.5;
+          }
+          if (tag) {
+            attrs[tag] = val;
+            const ov: NonNullable<typeof ent.attributeOverrides>[string] = {};
+            if ((aFlags & 1) !== 0) ov.invisible = true;
+            const align: 'left' | 'center' | 'right' =
+              hAlign === 1 || hAlign === 4 ? 'center' : hAlign === 2 ? 'right' : 'left';
+            const effRot =
+              aRotDeg !== undefined
+                ? aFlipOcs
+                  ? normalizeAngle(-(aRotDeg * DEG2RAD))
+                  : aRotDeg * DEG2RAD
+                : undefined;
+            if (has10 || has11) {
+              const isAlignedOrFit = hAlign === 3 || hAlign === 5;
+              const use11 = !isAlignedOrFit && (hAlign !== 0 || vAlign !== 0) && has11;
+              const rawX = use11 ? ax11 : ax;
+              const rawY = use11 ? ay11 : ay;
+              const wx = aFlipOcs ? -rawX : rawX;
+              const hEff = aHeight ?? 10;
+              const rot = effRot ?? 0;
+              const vShift = hAlign === 4 || vAlign === 2 ? -0.5 * hEff : vAlign === 3 ? -hEff : 0;
+              ov.position =
+                vShift !== 0
+                  ? { x: wx - Math.sin(rot) * vShift, y: rawY + Math.cos(rot) * vShift }
+                  : { x: wx, y: rawY };
+            }
+            if (aHeight !== undefined) ov.height = aHeight;
+            if (effRot !== undefined) ov.rotation = effRot;
+            if (align !== 'left') ov.align = align;
+            if (aStyle) ov.styleName = aStyle;
+            if (aWf !== undefined) ov.widthFactor = aWf;
+            if (aObl !== undefined) ov.obliqueDeg = aObl;
+            if (aLayer) ov.layer = aLayer;
+            if (aTrueCol !== undefined || aAci !== undefined) ov.color = parseColor(aAci, aTrueCol);
+            if (Object.keys(ov).length > 0) overrides[tag] = ov;
+          }
+        }
+        if (Object.keys(attrs).length > 0) {
+          ent.attributes = attrs;
+        }
+        if (Object.keys(overrides).length > 0) {
+          ent.attributeOverrides = overrides;
+        }
+      }
+      // Handle AutoCAD MINSERT grid arrays (70=cols, 71=rows, 44=colSpacing, 45=rowSpacing)
+      const cols = Math.max(1, parseInt(body.find((p) => p.code === 70)?.value ?? '1', 10) || 1);
+      const rows = Math.max(1, parseInt(body.find((p) => p.code === 71)?.value ?? '1', 10) || 1);
+      if (cols > 1 || rows > 1) {
+        const colSpacing = parseFloat(body.find((p) => p.code === 44)?.value ?? '0') || 0;
+        const rowSpacing = parseFloat(body.find((p) => p.code === 45)?.value ?? '0') || 0;
+        const flipOcsX = parseFloat(body.find((p) => p.code === 230)?.value ?? '1') < -0.5;
+        const cosR = Math.cos(ent.rotation);
+        const sinR = Math.sin(ent.rotation);
+        for (let r = 0; r < rows; r++) {
+          for (let c = 0; c < cols; c++) {
+            const lx = (flipOcsX ? -1 : 1) * c * colSpacing;
+            const ly = r * rowSpacing;
+            targetList.push({
+              ...ent,
+              id: createId(),
+              position: {
+                x: ent.position.x + lx * cosR - ly * sinR,
+                y: ent.position.y + lx * sinR + ly * cosR,
+              },
+            });
+          }
+        }
+        continue;
+      }
+    }
+    targetList.push(ent);
+  }
+
+  return entities;
+}
+
+interface StoredLayoutMeta {
+  primaryLayoutIdx?: number;
+  paperBlockNames?: string[];
+  layouts?: LayoutConfig[];
+}
+
+interface NativeDxfLayoutRecord {
+  name: string;
+  tabOrder: number;
+  plotW: number;
+  plotH: number;
+  plotPaperUnits?: number;
+  plotRot: number;
+  limW: number;
+  limH: number;
+  blockRecHandle: string;
+}
+
+function unitFromInsunitsCode(uCode: number): CadUnit | null {
+  if (uCode === 1) return 'in';
+  if (uCode === 2) return 'ft';
+  if (uCode === 4) return 'mm';
+  if (uCode === 5) return 'cm';
+  if (uCode === 6) return 'm';
+  return null;
+}
+
+/**
+ * Parse a complete ASCII DXF string into a Free2dCad `CadDocument` along with skipped-entity statistics.
+ */
+export function parseDxfWithStats(
+  dxfText: string,
+  fileName = 'Imported_DXF',
+): { doc: CadDocument; skippedCount: number; skippedTypes: string[] } {
+  if (!dxfText || !dxfText.trim()) {
+    throw new Error(`Failed to parse DXF "${fileName}": file is empty.`);
+  }
+  if (dxfText.startsWith('AutoCAD Binary DXF')) {
+    throw new Error(
+      `Failed to parse DXF "${fileName}": Binary DXF format is not supported — please export as ASCII DXF or binary DWG.`,
+    );
+  }
+  const pairs = tokenizeDxf(dxfText);
+  let sectionCount = 0;
+  let endsecCount = 0;
+  let hasEof = false;
+  for (const p of pairs) {
+    if (p.code === 0) {
+      const u = p.value.trim().toUpperCase();
+      if (u === 'SECTION') sectionCount++;
+      else if (u === 'ENDSEC') endsecCount++;
+      else if (u === 'EOF') hasEof = true;
+    }
+  }
+  if (sectionCount === 0 || endsecCount === 0) {
+    throw new Error(`Failed to parse DXF "${fileName}": invalid or non-DXF content (missing SECTION/ENDSEC markers).`);
+  }
+  if (!hasEof || endsecCount < sectionCount) {
+    throw new Error(`Failed to parse DXF "${fileName}": truncated or corrupt DXF file (missing EOF or unclosed SECTION).`);
+  }
+
+  const doc = createBlankDocument(fileName.replace(/\.dxf$/i, ''), 'mm');
+
+  const layersMap = new Map<string, Layer>();
+  for (const l of doc.layers) layersMap.set(l.name.toUpperCase(), l);
+  const layerHandleToName = new Map<string, string>();
+  const dimStylesMap = new Map<string, DimStyle>();
+  const textStylesMap = new Map<string, TextStyle>();
+  for (const ts of doc.textStyles ?? []) {
+    if (ts.name) textStylesMap.set(ts.name.toUpperCase(), { ...ts });
+  }
+  const headerDimPatch: Partial<DimStyle> = {};
+  const headerSettingsPatch: Partial<DrawingSettings> = {};
+  let detectedUnits: CadUnit | null = null;
+  let headerMeasurement: number | undefined;
+  let headerClayer = '';
+  let headerUserI4: number | undefined;
+  let headerUserI5: number | undefined;
+  let headerLunits: number | undefined;
+  let headerDimStyleName = '';
+  let headerDimTol: number | undefined;
+  let headerDimLim: number | undefined;
+  let headerDimTp: number | undefined;
+  let headerDimTm: number | undefined;
+  let headerLuprec: number | undefined;
+  let storedLayoutMeta: StoredLayoutMeta | null = null;
+  const blocks: Record<string, BlockDefinition> = {};
+  let entities: CadEntity[] = [];
+  const primaryPaperEntities: CadEntity[] = [];
+  const primaryPaperViewports: RawDxfViewport[] = [];
+  const paperByBlockName = new Map<string, CadEntity[]>();
+  const viewportsByBlockName = new Map<string, RawDxfViewport[]>();
+  const ac1004PaperByIdx = new Map<number, CadEntity[]>();
+  const blockRecordHandleToName = new Map<string, string>();
+  const nativeLayouts: NativeDxfLayoutRecord[] = [];
+  const skipped = { count: 0, types: new Set<string>() };
+
+  // Scan top-level group 999 comments for Free2dCad layout sheet metadata
+  for (const p of pairs) {
+    if (p.code !== 999) continue;
+    if (p.value.startsWith('FREE2DCAD_LAYOUTS:')) {
+      try {
+        const parsed = JSON.parse(decodeAutoCadText(p.value.slice('FREE2DCAD_LAYOUTS:'.length)));
+        if (parsed && Array.isArray(parsed.layouts) && parsed.layouts.length > 0) {
+          storedLayoutMeta = parsed;
+        }
+      } catch {
+        // Ignore malformed comment metadata
+      }
+    } else if (p.value.startsWith('FREE2DCAD_LAYOUTS_B64:')) {
+      try {
+        const parsed = JSON.parse(decodeBase64Utf8(p.value.slice('FREE2DCAD_LAYOUTS_B64:'.length).trim()));
+        if (parsed && Array.isArray(parsed.layouts) && parsed.layouts.length > 0) {
+          storedLayoutMeta = parsed;
+        }
+      } catch {
+        // Ignore malformed comment metadata
+      }
+    }
+  }
+
+  let i = 0;
+  while (i < pairs.length) {
+    if (pairs[i].code === 0 && pairs[i].value.toUpperCase() === 'SECTION') {
+      i++;
+      const secName = pairs[i]?.code === 2 ? pairs[i].value.toUpperCase() : '';
+      i++;
+      const secStart = i;
+      while (i < pairs.length && !(pairs[i].code === 0 && pairs[i].value.toUpperCase() === 'ENDSEC')) {
+        i++;
+      }
+      const secPairs = pairs.slice(secStart, i);
+
+      if (secName === 'HEADER') {
+        for (let k = 0; k < secPairs.length - 1; k++) {
+          if (secPairs[k].code !== 9) continue;
+          const varName = secPairs[k].value.toUpperCase();
+          const valStr = secPairs[k + 1].value;
+          if (varName === '$INSUNITS') {
+            const u = unitFromInsunitsCode(parseInt(valStr, 10));
+            if (u) detectedUnits = u;
+          } else if (varName === '$MEASUREMENT') {
+            headerMeasurement = parseInt(valStr, 10);
+          } else if (varName === '$CLAYER') {
+            const ln = decodeDxfSymbolName(valStr.trim());
+            if (ln) headerClayer = ln;
+          } else if (varName === '$PDMODE') {
+            const v = parseInt(valStr, 10);
+            if (Number.isFinite(v)) headerSettingsPatch.pdmode = Math.max(0, Math.min(100, v));
+          } else if (varName === '$USERI4') {
+            headerUserI4 = parseInt(valStr, 10);
+          } else if (varName === '$USERI5') {
+            headerUserI5 = parseInt(valStr, 10);
+          } else if (varName === '$LUNITS') {
+            headerLunits = parseInt(valStr, 10);
+          } else if (varName === '$LTSCALE') {
+            const v = parseFloat(valStr);
+            if (Number.isFinite(v) && v > 0) headerSettingsPatch.ltscale = Math.min(1e6, v);
+          } else if (varName === '$TEXTSIZE') {
+            const v = parseFloat(valStr);
+            if (Number.isFinite(v) && v > 0) headerSettingsPatch.textHeight = Math.min(1e9, v);
+          } else if (varName === '$FILLETRAD') {
+            const v = parseFloat(valStr);
+            if (Number.isFinite(v) && v >= 0) headerSettingsPatch.filletRadius = v;
+          } else if (varName === '$CHAMFERA') {
+            const v = parseFloat(valStr);
+            if (Number.isFinite(v) && v >= 0) headerSettingsPatch.chamferDist1 = v;
+          } else if (varName === '$CHAMFERB') {
+            const v = parseFloat(valStr);
+            if (Number.isFinite(v) && v >= 0) headerSettingsPatch.chamferDist2 = v;
+          } else if (varName === '$PDSIZE') {
+            const v = parseFloat(valStr);
+            if (v > 0) headerSettingsPatch.pdsize = v;
+          } else if (varName === '$DIMSTYLE') {
+            const nm = decodeDxfSymbolName(valStr.trim());
+            if (nm) {
+              headerDimStyleName = nm;
+              headerDimPatch.name = nm;
+            }
+          } else if (varName === '$DIMTXT') {
+            const v = parseFloat(valStr);
+            if (v > 0) headerDimPatch.textHeight = v;
+          } else if (varName === '$DIMASZ') {
+            const v = parseFloat(valStr);
+            if (v > 0) headerDimPatch.arrowSize = v;
+          } else if (varName === '$DIMSCALE') {
+            const v = parseFloat(valStr);
+            if (v > 0) headerDimPatch.scale = v;
+          } else if (varName === '$DIMDEC') {
+            const v = parseInt(valStr, 10);
+            if (Number.isFinite(v) && v >= 0 && v <= 8) headerDimPatch.precision = v;
+          } else if (varName === '$LUPREC') {
+            const v = parseInt(valStr, 10);
+            if (Number.isFinite(v) && v >= 0 && v <= 8) {
+              headerLuprec = v;
+              headerSettingsPatch.precision = v;
+            }
+          } else if (varName === '$DIMEXO') {
+            const v = parseFloat(valStr);
+            if (Number.isFinite(v) && v >= 0) headerDimPatch.extOffset = v;
+          } else if (varName === '$DIMEXE') {
+            const v = parseFloat(valStr);
+            if (Number.isFinite(v) && v >= 0) headerDimPatch.extExtend = v;
+          } else if (varName === '$DIMLFAC') {
+            const v = parseFloat(valStr);
+            if (Number.isFinite(v) && Math.abs(v) > 1e-9) headerDimPatch.linearFactor = v;
+          } else if (varName === '$DIMRND') {
+            const v = parseFloat(valStr);
+            if (Number.isFinite(v) && v >= 0) headerDimPatch.roundOff = v;
+          } else if (varName === '$DIMLUNIT') {
+            const v = parseInt(valStr, 10);
+            if (Number.isFinite(v) && v >= 1 && v <= 6) headerDimPatch.unitFormat = v;
+          } else if (varName === '$DIMZIN') {
+            const v = parseInt(valStr, 10);
+            if (Number.isFinite(v) && v >= 0) headerDimPatch.zeroSuppression = v;
+          } else if (varName === '$DIMTSZ') {
+            const v = parseFloat(valStr);
+            if (v > 0) headerDimPatch.tickStyle = 'archtick';
+          } else if (varName === '$DIMBLK') {
+            const blk = valStr.toUpperCase();
+            if (blk.includes('DOT')) headerDimPatch.tickStyle = 'dot';
+            else if (blk.includes('TICK') || blk.includes('OBLIQUE')) headerDimPatch.tickStyle = 'archtick';
+          } else if (varName === '$DIMPOST') {
+            const suf = extractDxfDimPostSuffix(valStr);
+            if (suf) headerDimPatch.unitSuffix = suf;
+          } else if (varName === '$DIMTOL') {
+            headerDimTol = parseInt(valStr, 10) || 0;
+          } else if (varName === '$DIMLIM') {
+            headerDimLim = parseInt(valStr, 10) || 0;
+          } else if (varName === '$DIMTP') {
+            const v = parseFloat(valStr);
+            if (Number.isFinite(v)) headerDimTp = v;
+          } else if (varName === '$DIMTM') {
+            const v = parseFloat(valStr);
+            if (Number.isFinite(v)) headerDimTm = v;
+          } else if (varName === '$DIMALT') {
+            headerDimPatch.altUnits = parseInt(valStr, 10) === 1;
+          } else if (varName === '$DIMALTF') {
+            const v = parseFloat(valStr);
+            if (v > 0) headerDimPatch.altScale = v;
+          } else if (varName === '$DIMAPOST') {
+            const suf = extractDxfDimPostSuffix(valStr);
+            if (suf) headerDimPatch.altSuffix = suf;
+          }
+        }
+        if (headerDimLim === 1) {
+          headerDimPatch.toleranceMode = 'limits';
+        } else if (headerDimTol === 1) {
+          const up = headerDimTp ?? 0;
+          const lo = headerDimTm ?? up;
+          headerDimPatch.toleranceMode = Math.abs(up - lo) < 1e-9 ? 'symmetrical' : 'deviation';
+        } else if (headerDimLim === 0 && headerDimTol === 0) {
+          headerDimPatch.toleranceMode = 'none';
+        }
+        if (headerDimTp !== undefined) headerDimPatch.toleranceUpper = headerDimTp;
+        if (headerDimTm !== undefined) headerDimPatch.toleranceLower = headerDimTm;
+      } else if (secName === 'TABLES') {
+        const resolvedUnitsNow: CadUnit =
+          detectedUnits ??
+          (headerUserI4 === 0x4632 && headerUserI5 !== undefined ? unitFromInsunitsCode(headerUserI5) : null) ??
+          (headerLunits === 3 || headerLunits === 4 ? 'in' : 'mm');
+        let k = 0;
+        while (k < secPairs.length) {
+          if (secPairs[k].code === 0 && secPairs[k].value.toUpperCase() === 'LAYER') {
+            k++;
+            let handle = '';
+            let name = '';
+            let aci = 7;
+            let trueColor: number | undefined;
+            let flags = 0;
+            let lt: Exclude<LinetypeName, 'BYLAYER'> = 'CONTINUOUS';
+            let lw = 0.25;
+            let plotFlag = 1;
+            while (k < secPairs.length && secPairs[k].code !== 0) {
+              const p = secPairs[k++];
+              if (p.code === 5) handle = p.value.trim().toUpperCase();
+              else if (p.code === 2) name = decodeDxfSymbolName(p.value);
+              else if (p.code === 62) aci = parseInt(p.value, 10) || 7;
+              else if (p.code === 420) trueColor = parseInt(p.value, 10);
+              else if (p.code === 70) flags = parseInt(p.value, 10) || 0;
+              else if (p.code === 290) plotFlag = parseInt(p.value, 10);
+              else if (p.code === 6) {
+                const parsed = parseLinetype(p.value);
+                lt = parsed === 'BYLAYER' ? 'CONTINUOUS' : parsed;
+              } else if (p.code === 370) {
+                const w = parseInt(p.value, 10);
+                if (w >= 0) lw = w / 100;
+              }
+            }
+            if (name) {
+              if (handle) layerHandleToName.set(handle, name);
+              layersMap.set(name.toUpperCase(), {
+                name,
+                color: trueColor !== undefined ? dxfTrueColorToHex(trueColor) : aciToHex(Math.abs(aci)),
+                linetype: lt,
+                lineweight: lw,
+                visible: aci >= 0,
+                frozen: (flags & 1) === 1,
+                locked: (flags & 4) === 4,
+                printable: plotFlag !== 0 && name.toUpperCase() !== 'DEFPOINTS',
+              });
+            }
+          } else if (secPairs[k].code === 0 && secPairs[k].value.toUpperCase() === 'DIMSTYLE') {
+            k++;
+            const ds: DimStyle = createDefaultDimStyle(resolvedUnitsNow);
+            let dsName = '';
+            let dsTol = 0;
+            let dsLim = 0;
+            let dsTp: number | undefined;
+            let dsTm: number | undefined;
+            while (k < secPairs.length && secPairs[k].code !== 0) {
+              const p = secPairs[k++];
+              if (p.code === 2) dsName = decodeDxfSymbolName(p.value.trim());
+              else if (p.code === 3) {
+                const suf = extractDxfDimPostSuffix(p.value);
+                if (suf) ds.unitSuffix = suf;
+              } else if (p.code === 4) {
+                const suf = extractDxfDimPostSuffix(p.value);
+                if (suf) ds.altSuffix = suf;
+              } else if (p.code === 5) {
+                const blk = p.value.toUpperCase();
+                if (blk.includes('DOT')) ds.tickStyle = 'dot';
+                else if (blk.includes('TICK') || blk.includes('OBLIQUE')) ds.tickStyle = 'archtick';
+              } else if (p.code === 40) {
+                const v = parseFloat(p.value);
+                if (v > 0) ds.scale = v;
+              } else if (p.code === 41) {
+                const v = parseFloat(p.value);
+                if (v > 0) ds.arrowSize = v;
+              } else if (p.code === 42) {
+                const v = parseFloat(p.value);
+                if (Number.isFinite(v) && v >= 0) ds.extOffset = v;
+              } else if (p.code === 44) {
+                const v = parseFloat(p.value);
+                if (Number.isFinite(v) && v >= 0) ds.extExtend = v;
+              } else if (p.code === 45) {
+                const v = parseFloat(p.value);
+                if (Number.isFinite(v) && v >= 0) ds.roundOff = v;
+              } else if (p.code === 47) {
+                const v = parseFloat(p.value);
+                if (Number.isFinite(v)) dsTp = v;
+              } else if (p.code === 48) {
+                const v = parseFloat(p.value);
+                if (Number.isFinite(v)) dsTm = v;
+              } else if (p.code === 71) {
+                dsTol = parseInt(p.value, 10) || 0;
+              } else if (p.code === 72) {
+                dsLim = parseInt(p.value, 10) || 0;
+              } else if (p.code === 78) {
+                const v = parseInt(p.value, 10);
+                if (Number.isFinite(v) && v >= 0) ds.zeroSuppression = v;
+              } else if (p.code === 140) {
+                const v = parseFloat(p.value);
+                if (v > 0) ds.textHeight = v;
+              } else if (p.code === 142) {
+                const v = parseFloat(p.value);
+                if (v > 0) ds.tickStyle = 'archtick';
+              } else if (p.code === 143) {
+                const v = parseFloat(p.value);
+                if (v > 0) ds.altScale = v;
+              } else if (p.code === 144) {
+                const v = parseFloat(p.value);
+                if (Number.isFinite(v) && Math.abs(v) > 1e-9) ds.linearFactor = v;
+              } else if (p.code === 170) {
+                ds.altUnits = parseInt(p.value, 10) === 1;
+              } else if (p.code === 271) {
+                const v = parseInt(p.value, 10);
+                if (Number.isFinite(v) && v >= 0 && v <= 8) ds.precision = v;
+              } else if (p.code === 277) {
+                const v = parseInt(p.value, 10);
+                if (Number.isFinite(v) && v >= 1 && v <= 6) ds.unitFormat = v;
+              }
+            }
+            if (dsName) {
+              ds.name = dsName;
+              if (dsLim === 1) ds.toleranceMode = 'limits';
+              else if (dsTol === 1) {
+                const up = dsTp ?? 0;
+                const lo = dsTm ?? up;
+                ds.toleranceMode = Math.abs(up - lo) < 1e-9 ? 'symmetrical' : 'deviation';
+              }
+              if (dsTp !== undefined) ds.toleranceUpper = dsTp;
+              if (dsTm !== undefined) ds.toleranceLower = dsTm;
+              dimStylesMap.set(dsName.toUpperCase(), ds);
+            }
+          } else if (secPairs[k].code === 0 && secPairs[k].value.toUpperCase() === 'STYLE') {
+            k++;
+            let sName = '';
+            let sHeight = 0;
+            let sWf = 1;
+            let sObl = 0;
+            let sFlags = 0;
+            let sFont = '';
+            let sTtFamily = '';
+            let sTtFlags = 0;
+            let inAcadXdata = false;
+            while (k < secPairs.length && secPairs[k].code !== 0) {
+              const p = secPairs[k++];
+              if (p.code === 2) sName = decodeDxfSymbolName(p.value.trim());
+              else if (p.code === 40) sHeight = parseFloat(p.value) || 0;
+              else if (p.code === 41) {
+                const v = parseFloat(p.value);
+                if (Number.isFinite(v) && v > 0) sWf = v;
+              } else if (p.code === 50) sObl = parseFloat(p.value) || 0;
+              else if (p.code === 70) sFlags = parseInt(p.value, 10) || 0;
+              else if (p.code === 3) sFont = p.value.trim();
+              else if (p.code === 1001) inAcadXdata = p.value.trim().toUpperCase() === 'ACAD';
+              else if (inAcadXdata && p.code === 1000 && !sTtFamily) sTtFamily = p.value.trim();
+              else if (inAcadXdata && p.code === 1071) sTtFlags = parseInt(p.value, 10) || 0;
+            }
+            // Skip SHX shape-file records (bit 1 in flags) and empty style names
+            if (sName && (sFlags & 1) === 0) {
+              const fontMeta = inferTextStyleFontMeta(sFont, sTtFamily, sTtFlags);
+              textStylesMap.set(sName.toUpperCase(), {
+                name: sName,
+                fontFamily: fontMeta.fontFamily,
+                height: sHeight > 0 ? sHeight : 0,
+                widthFactor: sWf,
+                obliqueDeg: sObl,
+                bold: fontMeta.bold,
+                italic: fontMeta.italic,
+              });
+            }
+          } else if (secPairs[k].code === 0 && secPairs[k].value.toUpperCase() === 'BLOCK_RECORD') {
+            k++;
+            let handle = '';
+            let recName = '';
+            while (k < secPairs.length && secPairs[k].code !== 0) {
+              const p = secPairs[k++];
+              if (p.code === 5) handle = p.value.trim().toUpperCase();
+              else if (p.code === 2) recName = decodeDxfSymbolName(p.value.trim());
+            }
+            if (handle && recName) {
+              blockRecordHandleToName.set(handle, recName.toUpperCase());
+            }
+          } else {
+            k++;
+          }
+        }
+      } else if (secName === 'BLOCKS') {
+        let k = 0;
+        while (k < secPairs.length) {
+          if (secPairs[k].code === 0 && secPairs[k].value.toUpperCase() === 'BLOCK') {
+            k++;
+            let bName = '';
+            let bx = 0, by = 0;
+            while (k < secPairs.length && secPairs[k].code !== 0) {
+              const p = secPairs[k++];
+              if (p.code === 2) bName = decodeDxfSymbolName(p.value);
+              else if (p.code === 10) bx = parseFloat(p.value) || 0;
+              else if (p.code === 20) by = parseFloat(p.value) || 0;
+            }
+            const blkStart = k;
+            while (k < secPairs.length && !(secPairs[k].code === 0 && secPairs[k].value.toUpperCase() === 'ENDBLK')) {
+              k++;
+            }
+            const blkSlice = secPairs.slice(blkStart, k);
+            const upperBlk = bName.toUpperCase();
+            if (upperBlk === '*F2D_LYT') {
+              // AC1004 DWG layout metadata block (chunked TEXT records carrying FREE2DCAD_LAYOUTS_B64:<b64>)
+              const chunks: string[] = [];
+              let bi = 0;
+              while (bi < blkSlice.length) {
+                if (blkSlice[bi].code === 0 && blkSlice[bi].value.toUpperCase() === 'TEXT') {
+                  bi++;
+                  while (bi < blkSlice.length && blkSlice[bi].code !== 0) {
+                    if (blkSlice[bi].code === 1) chunks.push(blkSlice[bi].value);
+                    bi++;
+                  }
+                } else {
+                  bi++;
+                }
+              }
+              const joined = chunks.join('');
+              if (joined.startsWith('FREE2DCAD_LAYOUTS_B64:')) {
+                try {
+                  const parsed = JSON.parse(decodeBase64Utf8(joined.slice('FREE2DCAD_LAYOUTS_B64:'.length).trim()));
+                  if (parsed && Array.isArray(parsed.layouts) && parsed.layouts.length > 0) {
+                    storedLayoutMeta = parsed;
+                  }
+                } catch {
+                  // Ignore malformed block metadata
+                }
+              }
+            } else if (upperBlk === '*PAPER_SPACE' || /^\*PAPER_SPACE(\d+)$/.test(upperBlk)) {
+              const blkVps: RawDxfViewport[] = [];
+              const pEnts = parseEntitySequence(blkSlice, { viewportsOut: blkVps });
+              if (pEnts.length > 0) {
+                const prev = paperByBlockName.get(upperBlk) ?? [];
+                prev.push(...pEnts);
+                paperByBlockName.set(upperBlk, prev);
+              }
+              if (blkVps.length > 0) {
+                const prevVps = viewportsByBlockName.get(upperBlk) ?? [];
+                prevVps.push(...blkVps);
+                viewportsByBlockName.set(upperBlk, prevVps);
+              }
+            } else if (/^\*P(\d+)$/.test(upperBlk)) {
+              const m = /^\*P(\d+)$/.exec(upperBlk);
+              const lIdx = m ? parseInt(m[1], 10) : 0;
+              const pEnts = parseEntitySequence(blkSlice);
+              if (pEnts.length > 0) {
+                const prev = ac1004PaperByIdx.get(lIdx) ?? [];
+                prev.push(...pEnts);
+                ac1004PaperByIdx.set(lIdx, prev);
+              }
+            } else if (bName && !bName.startsWith('*')) {
+              // Extract ATTDEF records inside the block definition into `attDefs`
+              const attDefs: NonNullable<BlockDefinition['attDefs']> = [];
+              let bi = 0;
+              while (bi < blkSlice.length) {
+                if (blkSlice[bi].code === 0 && blkSlice[bi].value.toUpperCase() === 'ATTDEF') {
+                  bi++;
+                  let tag = '';
+                  let prompt = '';
+                  let defVal = '';
+                  let ax = bx;
+                  let ay = by;
+                  let ax11 = bx;
+                  let ay11 = by;
+                  let has11 = false;
+                  let hAlign = 0;
+                  let vAlign = 0;
+                  let attFlags = 0;
+                  let h = 10;
+                  let rotDeg = 0;
+                  let aWf: number | undefined;
+                  let aObl: number | undefined;
+                  let aStyle: string | undefined;
+                  let aLayer: string | undefined;
+                  let aAci: number | undefined;
+                  let aTrueCol: number | undefined;
+                  let flipOcsX = false;
+                  while (bi < blkSlice.length && blkSlice[bi].code !== 0) {
+                    const p = blkSlice[bi++];
+                    if (p.code === 2) tag = decodeDxfSymbolName(p.value.trim());
+                    else if (p.code === 3) prompt = decodeAutoCadText(p.value);
+                    else if (p.code === 1) defVal = decodeAutoCadText(p.value);
+                    else if (p.code === 10) ax = parseFloat(p.value) || 0;
+                    else if (p.code === 20) ay = parseFloat(p.value) || 0;
+                    else if (p.code === 11) {
+                      ax11 = parseFloat(p.value) || 0;
+                      has11 = true;
+                    } else if (p.code === 21) ay11 = parseFloat(p.value) || 0;
+                    else if (p.code === 40) h = parseFloat(p.value) || 10;
+                    else if (p.code === 50) rotDeg = parseFloat(p.value) || 0;
+                    else if (p.code === 41) {
+                      const v = parseFloat(p.value);
+                      if (Number.isFinite(v) && v > 0) aWf = v;
+                    } else if (p.code === 51) aObl = parseFloat(p.value) || 0;
+                    else if (p.code === 7) aStyle = decodeDxfSymbolName(p.value.trim()) || undefined;
+                    else if (p.code === 8) aLayer = decodeDxfSymbolName(p.value.trim()) || undefined;
+                    else if (p.code === 62) aAci = parseInt(p.value, 10);
+                    else if (p.code === 420) aTrueCol = parseInt(p.value, 10);
+                    else if (p.code === 70) attFlags = parseInt(p.value, 10) || 0;
+                    else if (p.code === 72) hAlign = parseInt(p.value, 10) || 0;
+                    else if (p.code === 74) vAlign = parseInt(p.value, 10) || 0;
+                    else if (p.code === 230) flipOcsX = (parseFloat(p.value) || 1) < -0.5;
+                  }
+                  if (tag) {
+                    const effH = Math.max(1e-4, h);
+                    const align: 'left' | 'center' | 'right' =
+                      hAlign === 1 || hAlign === 4 ? 'center' : hAlign === 2 ? 'right' : 'left';
+                    const isAlignedOrFit = hAlign === 3 || hAlign === 5;
+                    const use11 = !isAlignedOrFit && (hAlign !== 0 || vAlign !== 0) && has11;
+                    const rawX = use11 ? ax11 : ax;
+                    const rawY = use11 ? ay11 : ay;
+                    const wx = flipOcsX ? -rawX : rawX;
+                    const rotRad = flipOcsX ? normalizeAngle(-(rotDeg * DEG2RAD)) : rotDeg * DEG2RAD;
+                    const vShift = hAlign === 4 || vAlign === 2 ? -0.5 * effH : vAlign === 3 ? -effH : 0;
+                    const finalX = vShift !== 0 ? wx - Math.sin(rotRad) * vShift : wx;
+                    const finalY = vShift !== 0 ? rawY + Math.cos(rotRad) * vShift : rawY;
+                    const invisible = (attFlags & 1) !== 0;
+                    const attColor = aTrueCol !== undefined || aAci !== undefined ? parseColor(aAci, aTrueCol) : undefined;
+                    attDefs.push({
+                      tag,
+                      prompt: prompt || tag,
+                      defaultValue: defVal,
+                      position: { x: finalX - bx, y: finalY - by },
+                      height: effH,
+                      rotation: rotRad,
+                      ...(align !== 'left' ? { align } : {}),
+                      ...(invisible ? { invisible: true } : {}),
+                      ...(aStyle ? { styleName: aStyle } : {}),
+                      ...(aWf !== undefined && Math.abs(aWf - 1) > 1e-9 ? { widthFactor: aWf } : {}),
+                      ...(aObl !== undefined && Math.abs(aObl) > 1e-4 ? { obliqueDeg: aObl } : {}),
+                      ...(aLayer && aLayer !== '0' ? { layer: aLayer } : {}),
+                      ...(attColor && attColor !== 'BYLAYER' ? { color: attColor } : {}),
+                    });
+                  }
+                } else {
+                  bi++;
+                }
+              }
+              if (bName !== '__proto__' && bName !== 'constructor' && bName !== 'prototype') {
+                blocks[bName] = {
+                  name: bName,
+                  basePoint: { x: bx, y: by },
+                  entities: parseEntitySequence(blkSlice),
+                  ...(attDefs.length > 0 ? { attDefs } : {}),
+                };
+              }
+            }
+          } else {
+            k++;
+          }
+        }
+      } else if (secName === 'ENTITIES') {
+        const entityCtx: ParseEntityCtx = {
+          dimStyles: dimStylesMap,
+          defaultDimStyle: { ...doc.dimStyle, ...headerDimPatch },
+        };
+        entities = parseEntitySequence(secPairs, {
+          paperOut: primaryPaperEntities,
+          viewportsOut: primaryPaperViewports,
+          skipped,
+          entityCtx,
+        });
+      } else if (secName === 'OBJECTS') {
+        let k = 0;
+        while (k < secPairs.length) {
+          if (secPairs[k].code === 0 && secPairs[k].value.toUpperCase() === 'LAYOUT') {
+            k++;
+            let subclass = '';
+            let layoutName = '';
+            let tabOrder = nativeLayouts.length + 1;
+            let plotW = 0;
+            let plotH = 0;
+            let plotPaperUnits: number | undefined;
+            let plotRot = 0;
+            let minX = 0;
+            let minY = 0;
+            let maxX = 0;
+            let maxY = 0;
+            let blockRecHandle = '';
+            while (k < secPairs.length && secPairs[k].code !== 0) {
+              const p = secPairs[k++];
+              if (p.code === 100) {
+                subclass = p.value.trim();
+              } else if (subclass === 'AcDbLayout') {
+                if (p.code === 1) layoutName = decodeDxfSymbolName(p.value.trim());
+                else if (p.code === 71) tabOrder = parseInt(p.value, 10) || 0;
+                else if (p.code === 10) minX = parseFloat(p.value) || 0;
+                else if (p.code === 20) minY = parseFloat(p.value) || 0;
+                else if (p.code === 11) maxX = parseFloat(p.value) || 0;
+                else if (p.code === 21) maxY = parseFloat(p.value) || 0;
+                else if (p.code === 330) blockRecHandle = p.value.trim().toUpperCase();
+              } else if (subclass === 'AcDbPlotSettings') {
+                if (p.code === 44) plotW = parseFloat(p.value) || 0;
+                else if (p.code === 45) plotH = parseFloat(p.value) || 0;
+                else if (p.code === 72) plotPaperUnits = parseInt(p.value, 10);
+                else if (p.code === 73) plotRot = parseInt(p.value, 10) || 0;
+              }
+            }
+            const blkNameUpper = blockRecordHandleToName.get(blockRecHandle) ?? '';
+            const isModel =
+              blkNameUpper === '*MODEL_SPACE' ||
+              (layoutName.toUpperCase() === 'MODEL' && !blkNameUpper.startsWith('*PAPER_SPACE')) ||
+              (tabOrder === 0 && !layoutName);
+            if (!isModel && (layoutName || blockRecHandle)) {
+              nativeLayouts.push({
+                name: layoutName || `Layout ${nativeLayouts.length + 1}`,
+                tabOrder,
+                plotW,
+                plotH,
+                plotPaperUnits,
+                plotRot,
+                limW: Math.abs(maxX - minX),
+                limH: Math.abs(maxY - minY),
+                blockRecHandle,
+              });
+            }
+          } else {
+            k++;
+          }
+        }
+      }
+    }
+    i++;
+  }
+
+  // Merge ENTITIES `67=1` Paper Space records & native VIEWPORTs into canonical `*PAPER_SPACE` bucket
+  if (primaryPaperEntities.length > 0) {
+    const prev = paperByBlockName.get('*PAPER_SPACE') ?? [];
+    paperByBlockName.set('*PAPER_SPACE', [...prev, ...primaryPaperEntities]);
+  }
+  if (primaryPaperViewports.length > 0) {
+    const prev = viewportsByBlockName.get('*PAPER_SPACE') ?? [];
+    viewportsByBlockName.set('*PAPER_SPACE', [...prev, ...primaryPaperViewports]);
+  }
+
+  // Rebuild unit-aware drafting settings & camera defaults from detected $INSUNITS (or AC1004 $USERI4/$USERI5 / $LUNITS / $MEASUREMENT)
+  const finalUnits: CadUnit =
+    detectedUnits ??
+    (headerUserI4 === 0x4632 && headerUserI5 !== undefined ? unitFromInsunitsCode(headerUserI5) : null) ??
+    (headerLunits === 3 || headerLunits === 4 ? 'in' : headerMeasurement === 0 ? 'in' : 'mm');
+  const unitMm =
+    finalUnits === 'in' ? 25.4 : finalUnits === 'ft' ? 304.8 : finalUnits === 'cm' ? 10 : finalUnits === 'm' ? 1000 : 1;
+  doc.settings = {
+    ...createDefaultSettings(finalUnits),
+    ...headerSettingsPatch,
+    units: finalUnits,
+  };
+  doc.camera.zoom =
+    finalUnits === 'in' ? 40 : finalUnits === 'ft' ? 30 : finalUnits === 'm' ? 80 : finalUnits === 'cm' ? 15 : 2.0;
+
+  const convertRawViewports = (rawList: RawDxfViewport[] | undefined, plotPaperUnits?: number): PaperViewport[] => {
+    if (!rawList || rawList.length === 0) return [];
+    const paperScaleToMm = plotPaperUnits === 0 ? 25.4 : 1;
+    const out: PaperViewport[] = [];
+    for (const rv of rawList) {
+      // Skip Paper Space overall viewport (ID === 1) and turned-off or degenerate viewports
+      if (rv.id === 1 || rv.status === 0 || (rv.statusFlags & 131072) !== 0) continue;
+      if (rv.width <= 1e-4 || rv.height <= 1e-4) continue;
+      const wMm = rv.width * paperScaleToMm;
+      const hMm = rv.height * paperScaleToMm;
+      const xMm = rv.centerX * paperScaleToMm - wMm * 0.5;
+      const yMm = rv.centerY * paperScaleToMm - hMm * 0.5;
+      let scale = 0;
+      if (rv.viewHeight > 1e-6) {
+        const rawScale = (rv.viewHeight * unitMm) / hMm;
+        const nearestInt = Math.round(rawScale);
+        scale = Math.abs(rawScale - nearestInt) < 1e-3 && nearestInt > 0 ? nearestInt : Number(rawScale.toFixed(4));
+      }
+      const frozenSet = new Set<string>(rv.frozenLayerNames);
+      for (const lh of rv.frozenLayerHandles) {
+        const nm = layerHandleToName.get(lh);
+        if (nm) frozenSet.add(nm);
+      }
+      out.push({
+        id: createId(),
+        x: Number(xMm.toFixed(3)),
+        y: Number(yMm.toFixed(3)),
+        width: Number(wMm.toFixed(3)),
+        height: Number(hMm.toFixed(3)),
+        camera: { x: rv.targetX + rv.dispCenterX, y: rv.targetY + rv.dispCenterY, zoom: 1 },
+        scale,
+        locked: (rv.statusFlags & 16384) !== 0,
+        frozenLayers: Array.from(frozenSet),
+      });
+    }
+    return out;
+  };
+
+  // Restore custom layout sheets & Paper Space entities cleanly (3-tier priority:
+  // 1) Free2dCad comment metadata, 2) Native AutoCAD OBJECTS/LAYOUT table, 3) External *Paper_Space* block separation)
+  const makeDefaultSheet = (index: number, sheetName?: string, paperW = 420, paperH = 297): LayoutConfig => {
+    const inferred = inferPaperSizeFromMm(paperW, paperH);
+    return {
+      id: `layout-${index + 1}`,
+      name: sheetName || `Layout ${index + 1} (${inferred.paperSize})`,
+      paperSize: inferred.paperSize,
+      orientation: inferred.orientation,
+      scale: 0,
+      monochrome: false,
+      showTitleBlock: true,
+      title: doc.name,
+      author: 'Free2dCad',
+      drawingNumber: `DWG-${String(index + 1).padStart(3, '0')}`,
+      revision: 'A',
+      paperEntities: [],
+    };
+  };
+
+  if (storedLayoutMeta?.layouts && storedLayoutMeta.layouts.length > 0) {
+    doc.layouts = storedLayoutMeta.layouts.map((l, idx) => ({
+      ...l,
+      id: l.id || `layout-${idx + 1}`,
+      paperEntities: [],
+    }));
+    const reqPrimary =
+      storedLayoutMeta.primaryLayoutIdx !== undefined &&
+      storedLayoutMeta.primaryLayoutIdx >= 0 &&
+      storedLayoutMeta.primaryLayoutIdx < doc.layouts.length
+        ? storedLayoutMeta.primaryLayoutIdx
+        : 0;
+    if (
+      Array.isArray(storedLayoutMeta.paperBlockNames) &&
+      storedLayoutMeta.paperBlockNames.length === doc.layouts.length
+    ) {
+      for (let li = 0; li < doc.layouts.length; li++) {
+        const blkKey = String(storedLayoutMeta.paperBlockNames[li] || '').toUpperCase();
+        const pEnts = paperByBlockName.get(blkKey);
+        if (pEnts && pEnts.length > 0) {
+          doc.layouts[li].paperEntities = [...pEnts];
+        }
+      }
+    } else {
+      const primEnts = paperByBlockName.get('*PAPER_SPACE');
+      if (primEnts && primEnts.length > 0 && doc.layouts[reqPrimary]) {
+        doc.layouts[reqPrimary].paperEntities = [...primEnts];
+      }
+      for (const [blkName, pEnts] of paperByBlockName.entries()) {
+        if (blkName === '*PAPER_SPACE') continue;
+        const m = /^\*PAPER_SPACE(\d+)$/.exec(blkName);
+        if (!m) continue;
+        const idx = parseInt(m[1], 10);
+        // Legacy Free2dCad DXFs wrote *Paper_Space{layoutIdx} directly while AutoCAD uses *Paper_Space0 for sheet 2
+        const targetIdx = idx === reqPrimary ? idx + 1 : idx;
+        while (doc.layouts.length <= targetIdx) {
+          doc.layouts.push(makeDefaultSheet(doc.layouts.length));
+        }
+        doc.layouts[targetIdx].paperEntities = [...(doc.layouts[targetIdx].paperEntities ?? []), ...pEnts];
+      }
+    }
+    for (const [lIdx, pEnts] of ac1004PaperByIdx.entries()) {
+      while (doc.layouts.length <= lIdx) {
+        doc.layouts.push(makeDefaultSheet(doc.layouts.length));
+      }
+      doc.layouts[lIdx].paperEntities = [...(doc.layouts[lIdx].paperEntities ?? []), ...pEnts];
+    }
+  } else if (nativeLayouts.length > 0) {
+    const ordered = [...nativeLayouts].sort((a, b) => a.tabOrder - b.tabOrder);
+    doc.layouts = ordered.map((nl, idx) => {
+      // Autodesk AcDbPlotSettings: `44/45` are physical media width/height in mm; `73` rotates 90°/270° CCW (swapping W/H).
+      // Prefer physical `44/45` + `73` over `10/20..11/21` layout limits (which may be in inches or default 12x9)!
+      let w = 420;
+      let h = 297;
+      if (nl.plotW > 10 && nl.plotH > 10) {
+        const swap = nl.plotRot === 1 || nl.plotRot === 3;
+        w = swap ? nl.plotH : nl.plotW;
+        h = swap ? nl.plotW : nl.plotH;
+      } else if (nl.limW > 1 && nl.limH > 1) {
+        const isInchLimits =
+          nl.plotPaperUnits === 0 ||
+          (nl.plotPaperUnits === undefined && finalUnits === 'in' && Math.max(nl.limW, nl.limH) <= 60);
+        const factor = isInchLimits ? 25.4 : 1;
+        w = nl.limW * factor;
+        h = nl.limH * factor;
+      }
+      const sheet = makeDefaultSheet(idx, nl.name, w, h);
+      const blkNameUpper = blockRecordHandleToName.get(nl.blockRecHandle) ?? '';
+      const pEnts = blkNameUpper ? paperByBlockName.get(blkNameUpper) : undefined;
+      if (pEnts && pEnts.length > 0) {
+        sheet.paperEntities = [...pEnts];
+      }
+      const nativeVps = blkNameUpper ? convertRawViewports(viewportsByBlockName.get(blkNameUpper), nl.plotPaperUnits) : [];
+      if (nativeVps.length > 0) {
+        sheet.viewports = nativeVps;
+      }
+      return sheet;
+    });
+  } else {
+    // External DXF without OBJECTS/LAYOUT or comment metadata: order `*Paper_Space` first, then numeric `*Paper_Space{N}`
+    // sequentially so sparse/large suffixes (e.g. `*Paper_Space999`) never allocate hundreds of empty sheets!
+    const allPaperBlkNames = new Set<string>([
+      ...Array.from(paperByBlockName.entries()).filter(([, pEnts]) => pEnts.length > 0).map(([k]) => k),
+      ...Array.from(viewportsByBlockName.entries())
+        .filter(([, vps]) => convertRawViewports(vps).length > 0)
+        .map(([k]) => k),
+    ]);
+    const nonEmptyPaperKeys = Array.from(allPaperBlkNames).sort((a, b) => {
+      if (a === '*PAPER_SPACE') return -1;
+      if (b === '*PAPER_SPACE') return 1;
+      const na = parseInt(/^\*PAPER_SPACE(\d+)$/.exec(a)?.[1] ?? '0', 10);
+      const nb = parseInt(/^\*PAPER_SPACE(\d+)$/.exec(b)?.[1] ?? '0', 10);
+      return na - nb;
+    });
+    let nextExtraSlot = 1;
+    for (const blkName of nonEmptyPaperKeys) {
+      const targetIdx = blkName === '*PAPER_SPACE' ? 0 : nextExtraSlot++;
+      while (doc.layouts.length <= targetIdx) {
+        doc.layouts.push(makeDefaultSheet(doc.layouts.length));
+      }
+      const pEnts = paperByBlockName.get(blkName);
+      if (pEnts && pEnts.length > 0) {
+        doc.layouts[targetIdx].paperEntities = [...(doc.layouts[targetIdx].paperEntities ?? []), ...pEnts];
+      }
+      const nativeVps = convertRawViewports(viewportsByBlockName.get(blkName));
+      if (nativeVps.length > 0) {
+        doc.layouts[targetIdx].viewports = nativeVps;
+      }
+    }
+    const sortedAc1004 = Array.from(ac1004PaperByIdx.entries())
+      .filter(([, pEnts]) => pEnts.length > 0)
+      .sort(([a], [b]) => a - b);
+    for (const [lIdx, pEnts] of sortedAc1004) {
+      const targetIdx = Math.min(lIdx, Math.max(doc.layouts.length, 64));
+      while (doc.layouts.length <= targetIdx) {
+        doc.layouts.push(makeDefaultSheet(doc.layouts.length));
+      }
+      doc.layouts[targetIdx].paperEntities = [...(doc.layouts[targetIdx].paperEntities ?? []), ...pEnts];
+    }
+  }
+
+  // Ensure every layer referenced by a Model Space or Paper Space entity exists
+  const allRefEntities: CadEntity[] = [
+    ...entities,
+    ...doc.layouts.flatMap((l) => l.paperEntities ?? []),
+  ];
+  for (const e of allRefEntities) {
+    if (!layersMap.has(e.layer.toUpperCase())) {
+      layersMap.set(e.layer.toUpperCase(), {
+        name: e.layer,
+        color: '#e6edf3',
+        linetype: 'CONTINUOUS',
+        lineweight: 0.25,
+        visible: true,
+        frozen: false,
+        locked: false,
+        printable: true,
+      });
+    }
+  }
+
+  // Reconcile parsed DIMSTYLE table records and HEADER dimension overrides
+  // (Pre-R13 AC1004/AC1009 files store dimension decimal precision in $LUPREC when $DIMDEC and DIMSTYLE are absent)
+  if (headerDimPatch.precision === undefined && headerLuprec !== undefined && dimStylesMap.size === 0) {
+    headerDimPatch.precision = headerLuprec;
+  }
+  const defaultUnitDim = createDefaultDimStyle(finalUnits);
+  const activeKey = (headerDimStyleName || defaultUnitDim.name || 'ISO-25').toUpperCase();
+  const baseActive =
+    dimStylesMap.get(activeKey) ??
+    (dimStylesMap.size > 0 && !headerDimStyleName ? Array.from(dimStylesMap.values())[0] : undefined) ??
+    defaultUnitDim;
+  doc.dimStyle = { ...baseActive, ...headerDimPatch };
+  dimStylesMap.set((doc.dimStyle.name || defaultUnitDim.name).toUpperCase(), doc.dimStyle);
+  doc.dimStyles = Array.from(dimStylesMap.values());
+  if (textStylesMap.size > 0) {
+    doc.textStyles = Array.from(textStylesMap.values());
+  }
+
+  doc.layers = Array.from(layersMap.values());
+  if (headerClayer) {
+    const matchedLayer = layersMap.get(headerClayer.toUpperCase());
+    if (matchedLayer) doc.currentLayer = matchedLayer.name;
+  }
+  doc.blocks = blocks;
+  doc.entities = entities;
+  return {
+    doc,
+    skippedCount: skipped.count,
+    skippedTypes: Array.from(skipped.types),
+  };
+}
+
+/**
+ * Parse a complete ASCII DXF string into a Free2dCad `CadDocument`.
+ */
+export function parseDxf(dxfText: string, fileName = 'Imported_DXF'): CadDocument {
+  return parseDxfWithStats(dxfText, fileName).doc;
+}
