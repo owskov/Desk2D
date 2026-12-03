@@ -114,6 +114,8 @@ export default defineConfig({
       '@parametric': path.resolve(__dirname, 'src/libs/parametric'),
       '@scripting': path.resolve(__dirname, 'src/libs/scripting'),
       '@agent': path.resolve(__dirname, 'src/libs/agent'),
+      '@cam': path.resolve(__dirname, 'src/libs/cam'),
+      '@niche': path.resolve(__dirname, 'src/libs/niche'),
     },
   },
   test: {

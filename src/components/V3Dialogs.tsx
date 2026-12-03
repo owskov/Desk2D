@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { DEG2RAD, Point2D } from '@geom/index';
+import { compareResultToCsv, filterCompareResult } from '@export/index';
 import {
   addAttributeDefToBlock,
   applyTextStyleToDoc,
@@ -547,14 +548,35 @@ const ScriptingModal: React.FC<V3DialogsProps> = ({ initialTab, doc, lispEnv, un
 const CompareModal: React.FC<V3DialogsProps> = ({ doc, otherDocs, onClose, onCommitDoc, onLog, onSetCompareOverlay }) => {
   const [targetId, setTargetId] = useState(otherDocs[0]?.id ?? '');
   const [res, setRes] = useState<DwgCompareResult | null>(null);
+  const [filterCat, setFilterCat] = useState<'all' | 'geometry' | 'dimensions' | 'text'>('all');
+
+  const applyFilter = (raw: DwgCompareResult, cat: 'all' | 'geometry' | 'dimensions' | 'text') => {
+    const filtered = filterCompareResult(raw, cat);
+    onSetCompareOverlay(filtered);
+  };
 
   const runCompare = () => {
     const target = otherDocs.find((d) => d.id === targetId);
     if (!target) return;
     const cmp = compareDrawings(doc, target);
     setRes(cmp);
-    onSetCompareOverlay(cmp);
+    applyFilter(cmp, filterCat);
     onLog([`DWGCOMPARE: ${cmp.summary}`]);
+  };
+
+  const shownRes = res ? filterCompareResult(res, filterCat) : null;
+
+  const downloadCompareCsv = () => {
+    if (!shownRes) return;
+    const csv = compareResultToCsv(shownRes);
+    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `${doc.name.replace(/\W+/g, '_')}_compare.csv`;
+    a.click();
+    URL.revokeObjectURL(url);
+    onLog(['DWGCOMPARE: Exported revision delta report CSV.']);
   };
 
   return (
@@ -590,24 +612,42 @@ const CompareModal: React.FC<V3DialogsProps> = ({ doc, otherDocs, onClose, onCom
                 Clear Overlay
               </button>
             </div>
-            {res && (
+            {shownRes && res && (
               <div className="span-2" style={{ background: 'var(--bg-chrome)', border: '1px solid var(--border)', padding: 10, borderRadius: 4, fontSize: 12 }}>
-                <div style={{ color: '#f87171' }}>Only in Current (Red): <strong>{res.onlyInA.length}</strong></div>
-                <div style={{ color: '#4ade80' }}>Only in Compared (Green): <strong>{res.onlyInB.length}</strong></div>
-                <div style={{ color: '#94a3b8' }}>Unchanged (Gray): <strong>{res.unchanged.length}</strong> · RevClouds: <strong>{res.revClouds.length}</strong></div>
-                {res.onlyInB.length > 0 && (
+                <div style={{ display: 'flex', gap: 6, marginBottom: 8, flexWrap: 'wrap' }}>
+                  {(['all', 'geometry', 'dimensions', 'text'] as const).map((cat) => (
+                    <button
+                      key={cat}
+                      type="button"
+                      className={`mini-btn ${filterCat === cat ? 'accent' : ''}`}
+                      onClick={() => {
+                        setFilterCat(cat);
+                        applyFilter(res, cat);
+                      }}
+                    >
+                      {cat.toUpperCase()}
+                    </button>
+                  ))}
+                  <button type="button" className="mini-btn" onClick={downloadCompareCsv}>
+                    Export CSV
+                  </button>
+                </div>
+                <div style={{ color: '#f87171' }}>Only in Current (Red): <strong>{shownRes.onlyInA.length}</strong></div>
+                <div style={{ color: '#4ade80' }}>Only in Compared (Green): <strong>{shownRes.onlyInB.length}</strong></div>
+                <div style={{ color: '#94a3b8' }}>Unchanged (Gray): <strong>{shownRes.unchanged.length}</strong> · RevClouds: <strong>{shownRes.revClouds.length}</strong></div>
+                {shownRes.onlyInB.length > 0 && (
                   <button
                     type="button"
                     className="btn-primary"
                     style={{ marginTop: 8 }}
                     onClick={() => {
-                      onCommitDoc((d) => importCompareEntities(d, res.onlyInB), true);
+                      onCommitDoc((d) => importCompareEntities(d, shownRes.onlyInB), true);
                       onSetCompareOverlay(null);
-                      onLog([`DWGCOMPARE: Imported ${res.onlyInB.length} new object(s) from compared revision.`]);
+                      onLog([`DWGCOMPARE: Imported ${shownRes.onlyInB.length} new object(s) from compared revision.`]);
                       onClose();
                     }}
                   >
-                    Import {res.onlyInB.length} New Object(s)
+                    Import {shownRes.onlyInB.length} New Object(s)
                   </button>
                 )}
               </div>

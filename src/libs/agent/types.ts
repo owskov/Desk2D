@@ -450,8 +450,10 @@ export const AGENT_TOOLS: readonly AgentToolDefinition[] = [
         sessionId: { type: 'string' },
         mode: {
           type: 'string',
-          enum: ['distance', 'area', 'intersections', 'audit', 'overkill', 'count', 'compare'],
+          enum: ['distance', 'area', 'intersections', 'audit', 'overkill', 'count', 'compare', 'pre_export_audit', 'nl_batch', 'markup_assist'],
         },
+        instruction: { type: 'string', description: 'For nl_batch mode: natural-language batch command (e.g. "move all circles on layer HOLES to layer CNC").' },
+        notes: { type: 'array', items: { type: 'object' }, description: 'For markup_assist mode: array of { position: {x,y}, text, kind? } notes.' },
         p1: POINT_SCHEMA,
         p2: POINT_SCHEMA,
         entityId: { type: 'string' },

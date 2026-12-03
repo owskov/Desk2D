@@ -10,7 +10,7 @@ import {
 export function serializeProject(doc: CadDocument, compact = false): string {
   const payload = {
     format: 'Free2dCad',
-    schemaVersion: 3,
+    schemaVersion: 4,
     document: { ...doc, modifiedAt: new Date().toISOString() },
   };
   return compact ? JSON.stringify(payload) : JSON.stringify(payload, null, 2);
@@ -108,7 +108,34 @@ function isValidViewportRecord(vp: unknown): boolean {
   return true;
 }
 
-function isValidEntityRecord(e: unknown): boolean {
+const MAX_ENTITY_DEPTH = 16;
+
+function isValidLayerOverrideMap(ov: unknown): boolean {
+  if (ov === undefined) return true;
+  if (!isPlainObject(ov)) return false;
+  for (const [k, v] of Object.entries(ov)) {
+    if (isForbiddenKey(k) || !isPlainObject(v)) return false;
+    if (v.color !== undefined && !isValidColorString(v.color)) return false;
+    if (v.lineweight !== undefined && (!isFiniteNum(v.lineweight) || v.lineweight < -1)) return false;
+    if (v.visible !== undefined && typeof v.visible !== 'boolean') return false;
+  }
+  return true;
+}
+
+function isValidConnectionPin(p: unknown): boolean {
+  return (
+    isPlainObject(p) &&
+    typeof p.id === 'string' &&
+    p.id.length > 0 &&
+    typeof p.name === 'string' &&
+    p.name.length > 0 &&
+    isValidPoint(p.position) &&
+    (p.direction === undefined || p.direction === 'left' || p.direction === 'right' || p.direction === 'up' || p.direction === 'down')
+  );
+}
+
+function isValidEntityRecord(e: unknown, depth = 0): boolean {
+  if (depth > MAX_ENTITY_DEPTH) return false;
   if (!isPlainObject(e)) return false;
   if (
     typeof e.id !== 'string' ||
@@ -123,11 +150,38 @@ function isValidEntityRecord(e: unknown): boolean {
     (e.annotative !== undefined && typeof e.annotative !== 'boolean') ||
     (e.transparency !== undefined && (!isFiniteNum(e.transparency) || e.transparency < 0 || e.transparency > 1)) ||
     (e.dxfHandle !== undefined && typeof e.dxfHandle !== 'string') ||
-    (e.groupId !== undefined && typeof e.groupId !== 'string')
+    (e.groupId !== undefined && typeof e.groupId !== 'string') ||
+    (e.sectionStyleId !== undefined && typeof e.sectionStyleId !== 'string')
   ) {
     return false;
   }
   if (e.clipPolygon !== undefined && !isValidClipPolygon(e.clipPolygon)) return false;
+  if (
+    e.filletMemory !== undefined &&
+    (!isPlainObject(e.filletMemory) ||
+      (e.filletMemory.kind !== 'fillet' && e.filletMemory.kind !== 'chamfer') ||
+      !isValidPoint(e.filletMemory.corner) ||
+      typeof e.filletMemory.line1Id !== 'string' ||
+      typeof e.filletMemory.line2Id !== 'string' ||
+      (e.filletMemory.line1End !== 0 && e.filletMemory.line1End !== 1) ||
+      (e.filletMemory.line2End !== 0 && e.filletMemory.line2End !== 1) ||
+      !isFiniteNum(e.filletMemory.value1) ||
+      (e.filletMemory.value2 !== undefined && !isFiniteNum(e.filletMemory.value2)))
+  ) {
+    return false;
+  }
+  if (
+    e.slotMeta !== undefined &&
+    (!isPlainObject(e.slotMeta) ||
+      !isFiniteNum(e.slotMeta.width) ||
+      e.slotMeta.width <= 0 ||
+      (e.slotMeta.kind !== 'straight' && e.slotMeta.kind !== 'arc') ||
+      !isValidPoint(e.slotMeta.center1) ||
+      !isValidPoint(e.slotMeta.center2) ||
+      (e.slotMeta.arcCenter !== undefined && !isValidPoint(e.slotMeta.arcCenter)))
+  ) {
+    return false;
+  }
 
   switch (e.type) {
     case 'line':
@@ -354,7 +408,19 @@ function isValidEntityRecord(e: unknown): boolean {
         isValidPointArray(e.points) &&
         isFiniteNum(e.width) &&
         typeof e.closed === 'boolean' &&
-        typeof e.caps === 'boolean'
+        typeof e.caps === 'boolean' &&
+        (e.openings === undefined ||
+          (Array.isArray(e.openings) &&
+            e.openings.every(
+              (o: unknown) =>
+                isPlainObject(o) &&
+                typeof o.id === 'string' &&
+                typeof o.insertId === 'string' &&
+                isFiniteNum(o.segmentIndex) &&
+                isFiniteNum(o.offsetAlong) &&
+                isFiniteNum(o.width) &&
+                o.width > 0,
+            )))
       );
     case 'image':
       return (
@@ -381,12 +447,35 @@ function isValidEntityRecord(e: unknown): boolean {
         e.opacity >= 0 &&
         e.opacity <= 1 &&
         typeof e.loaded === 'boolean' &&
+        isValidLayerOverrideMap(e.layerOverrides) &&
         Array.isArray(e.entities) &&
-        e.entities.every(isValidEntityRecord)
+        e.entities.every((child: unknown) => isValidEntityRecord(child, depth + 1))
       );
     default:
       return false;
   }
+}
+
+function isValidBlockDefinitionRecord(k: string, blk: unknown, depth = 0): boolean {
+  if (depth > MAX_ENTITY_DEPTH) return false;
+  return (
+    !isForbiddenKey(k) &&
+    isPlainObject(blk) &&
+    typeof blk.name === 'string' &&
+    blk.name.length > 0 &&
+    !isForbiddenKey(blk.name) &&
+    Array.isArray(blk.entities) &&
+    blk.entities.every((ent: unknown) => isValidEntityRecord(ent, depth + 1)) &&
+    isValidPoint(blk.basePoint) &&
+    (blk.attDefs === undefined || (Array.isArray(blk.attDefs) && blk.attDefs.every(isValidBlockAttDef))) &&
+    (blk.dynamicParams === undefined ||
+      (Array.isArray(blk.dynamicParams) && blk.dynamicParams.every(isValidDynamicParam))) &&
+    (blk.connectionPins === undefined ||
+      (Array.isArray(blk.connectionPins) && blk.connectionPins.every(isValidConnectionPin))) &&
+    (blk.autoWipeout === undefined || typeof blk.autoWipeout === 'boolean') &&
+    (blk.visibilityStates === undefined ||
+      (Array.isArray(blk.visibilityStates) && blk.visibilityStates.every((s: unknown) => typeof s === 'string')))
+  );
 }
 
 function isValidBlockAttDef(ad: unknown): boolean {
@@ -526,8 +615,19 @@ function isValidDrawingSettings(s: unknown): boolean {
 
 export function deserializeProject(jsonText: string, fallbackName = 'Opened_Drawing'): CadDocument {
   const raw = JSON.parse(jsonText);
+  if (isPlainObject(raw) && raw.document !== undefined) {
+    if (
+      raw.schemaVersion !== undefined &&
+      (typeof raw.schemaVersion !== 'number' ||
+        !Number.isInteger(raw.schemaVersion) ||
+        raw.schemaVersion < 1 ||
+        raw.schemaVersion > 4)
+    ) {
+      throw new Error(`Unsupported Free2dCad (.f2d) schemaVersion: ${String(raw.schemaVersion)}.`);
+    }
+  }
   const src = raw?.document ?? raw;
-  if (!isPlainObject(src) || !Array.isArray(src.entities) || !src.entities.every(isValidEntityRecord)) {
+  if (!isPlainObject(src) || !Array.isArray(src.entities) || !src.entities.every((e: unknown) => isValidEntityRecord(e, 0))) {
     throw new Error('Invalid Free2dCad (.f2d) project file.');
   }
   if (src.layers !== undefined && (!Array.isArray(src.layers) || !src.layers.every(isValidLayerRecord))) {
@@ -551,7 +651,7 @@ export function deserializeProject(jsonText: string, fallbackName = 'Opened_Draw
           (lay.drawingNumber !== undefined && typeof lay.drawingNumber !== 'string') ||
           (lay.revision !== undefined && typeof lay.revision !== 'string') ||
           (lay.paperEntities !== undefined &&
-            (!Array.isArray(lay.paperEntities) || !lay.paperEntities.every(isValidEntityRecord))) ||
+            (!Array.isArray(lay.paperEntities) || !lay.paperEntities.every((ent: unknown) => isValidEntityRecord(ent, 0)))) ||
           (lay.viewports !== undefined &&
             (!Array.isArray(lay.viewports) || !lay.viewports.every(isValidViewportRecord))),
       ))
@@ -561,19 +661,7 @@ export function deserializeProject(jsonText: string, fallbackName = 'Opened_Draw
   if (
     src.blocks !== undefined &&
     (!isPlainObject(src.blocks) ||
-      Object.entries(src.blocks).some(
-        ([k, blk]: [string, unknown]) =>
-          isForbiddenKey(k) ||
-          !isPlainObject(blk) ||
-          typeof blk.name !== 'string' ||
-          isForbiddenKey(blk.name) ||
-          !Array.isArray(blk.entities) ||
-          !blk.entities.every(isValidEntityRecord) ||
-          !isValidPoint(blk.basePoint) ||
-          (blk.attDefs !== undefined && (!Array.isArray(blk.attDefs) || !blk.attDefs.every(isValidBlockAttDef))) ||
-          (blk.dynamicParams !== undefined &&
-            (!Array.isArray(blk.dynamicParams) || !blk.dynamicParams.every(isValidDynamicParam))),
-      ))
+      Object.entries(src.blocks).some(([k, blk]: [string, unknown]) => !isValidBlockDefinitionRecord(k, blk, 0)))
   ) {
     throw new Error('Invalid Free2dCad (.f2d) project blocks.');
   }
@@ -595,7 +683,7 @@ export function deserializeProject(jsonText: string, fallbackName = 'Opened_Draw
           (tr.author !== undefined && typeof tr.author !== 'string') ||
           (tr.visible !== undefined && typeof tr.visible !== 'boolean') ||
           !Array.isArray(tr.entities) ||
-          !tr.entities.every(isValidEntityRecord),
+          !tr.entities.every((ent: unknown) => isValidEntityRecord(ent, 0)),
       ))
   ) {
     throw new Error('Invalid Free2dCad (.f2d) project traces.');
@@ -717,6 +805,96 @@ export function deserializeProject(jsonText: string, fallbackName = 'Opened_Draw
     src.tiledVports !== '4'
   ) {
     throw new Error('Invalid Free2dCad (.f2d) project viewport layout.');
+  }
+  // v4 schema validation (sectionStyles, customHatchPatterns, wireNets, paletteFolders, layerOverrides)
+  if (
+    src.sectionStyles !== undefined &&
+    (!Array.isArray(src.sectionStyles) ||
+      src.sectionStyles.some(
+        (s: unknown) =>
+          !isPlainObject(s) ||
+          typeof s.id !== 'string' ||
+          typeof s.name !== 'string' ||
+          !isValidColorString(s.strokeColor) ||
+          !isFiniteNum(s.lineweight) ||
+          (s.fillColor !== undefined && !isValidColorString(s.fillColor)) ||
+          (s.fillOpacity !== undefined && (!isFiniteNum(s.fillOpacity) || s.fillOpacity < 0 || s.fillOpacity > 1)),
+      ))
+  ) {
+    throw new Error('Invalid Free2dCad (.f2d) sectionStyles.');
+  }
+  const isBoundedPatNum = (v: unknown) => isFiniteNum(v) && Math.abs(v) <= 1e7;
+  if (
+    src.customHatchPatterns !== undefined &&
+    (!Array.isArray(src.customHatchPatterns) ||
+      src.customHatchPatterns.length > 256 ||
+      src.customHatchPatterns.some(
+        (p: unknown) =>
+          !isPlainObject(p) ||
+          typeof p.name !== 'string' ||
+          !Array.isArray(p.lines) ||
+          p.lines.length > 256 ||
+          p.lines.some(
+            (l: unknown) =>
+              !isPlainObject(l) ||
+              !isBoundedPatNum(l.angleDeg) ||
+              !isBoundedPatNum(l.originX) ||
+              !isBoundedPatNum(l.originY) ||
+              !isBoundedPatNum(l.deltaX) ||
+              !isBoundedPatNum(l.deltaY) ||
+              Math.abs(l.deltaY as number) < 1e-6 ||
+              !Array.isArray(l.dashes) ||
+              l.dashes.length > 64 ||
+              !l.dashes.every(isBoundedPatNum),
+          ),
+      ))
+  ) {
+    throw new Error('Invalid Free2dCad (.f2d) customHatchPatterns.');
+  }
+  if (
+    src.wireNets !== undefined &&
+    (!Array.isArray(src.wireNets) ||
+      src.wireNets.some(
+        (w: unknown) =>
+          !isPlainObject(w) ||
+          typeof w.id !== 'string' ||
+          typeof w.wireNumber !== 'string' ||
+          typeof w.entityId !== 'string' ||
+          !isPlainObject(w.from) ||
+          typeof w.from.insertId !== 'string' ||
+          typeof w.from.pinId !== 'string' ||
+          !isPlainObject(w.to) ||
+          typeof w.to.insertId !== 'string' ||
+          typeof w.to.pinId !== 'string',
+      ))
+  ) {
+    throw new Error('Invalid Free2dCad (.f2d) wireNets.');
+  }
+  if (src.paletteFolders !== undefined) {
+    if (!Array.isArray(src.paletteFolders) || src.paletteFolders.length > 64) {
+      throw new Error('Invalid Free2dCad (.f2d) paletteFolders.');
+    }
+    for (const f of src.paletteFolders) {
+      if (!isPlainObject(f) || typeof f.id !== 'string' || typeof f.name !== 'string' || !isPlainObject(f.blocks)) {
+        throw new Error('Invalid Free2dCad (.f2d) paletteFolder entry.');
+      }
+      for (const [bName, bDef] of Object.entries(f.blocks)) {
+        if (!isValidBlockDefinitionRecord(bName, bDef, 0)) {
+          throw new Error('Invalid block inside Free2dCad (.f2d) paletteFolders.');
+        }
+      }
+    }
+  }
+  if (Array.isArray(src.layouts)) {
+    for (const lay of src.layouts) {
+      if (isPlainObject(lay) && Array.isArray(lay.viewports)) {
+        for (const vp of lay.viewports) {
+          if (isPlainObject(vp) && !isValidLayerOverrideMap(vp.layerOverrides)) {
+            throw new Error('Invalid viewport layerOverrides in Free2dCad (.f2d).');
+          }
+        }
+      }
+    }
   }
   const blank = createBlankDocument(typeof src.name === 'string' && src.name.trim() ? src.name : fallbackName);
   const validCamera = isValidCamera(src.camera) ? (src.camera as CadDocument['camera']) : blank.camera;

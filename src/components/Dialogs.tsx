@@ -33,6 +33,7 @@ import { V3DialogName, V3Dialogs } from './V3Dialogs';
 export type ActiveDialog =
   | null
   | 'plot'
+  | 'v4Studio'
   | 'array'
   | 'block'
   | 'insert'

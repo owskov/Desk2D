@@ -1,0 +1,1283 @@
+import { bboxExpand, bboxUnion, emptyBBox, isBBoxValid, Point2D, pt } from '@geom/index';
+import {
+  BlockAttrParamLink,
+  BlockDefinition,
+  CadDocument,
+  CadEntity,
+  CadUnit,
+  DimensionEntity,
+  DynamicBlockParam,
+  EntityType,
+  InsertEntity,
+  Layer,
+  LayerSymbologyOverride,
+  TableEntity,
+  WipeoutEntity,
+  XrefEntity,
+} from './types';
+import { createId, entityBBox, getEntityMetrics, makeBaseProps, resolveDimStyle, scaleEntity } from './entityOps';
+
+// ============================================================================
+// FR-020: Intelligent Collision-Free Dimensioning (DIMAUTOSPACE)
+// ============================================================================
+
+export function resolveDimensionCollisions(
+  doc: CadDocument,
+  minSpacing?: number,
+): { doc: CadDocument; adjustedCount: number; unresolvedCount: number } {
+  const dims = doc.entities.filter((e): e is DimensionEntity => e.type === 'dimension');
+  if (dims.length < 2) return { doc, adjustedCount: 0, unresolvedCount: 0 };
+
+  const placed: Array<{ id: string; x: number; y: number; w: number; h: number }> = [];
+  const updates = new Map<string, Point2D>();
+  let adjustedCount = 0;
+  let unresolvedCount = 0;
+
+  for (const d of dims) {
+    const ds = resolveDimStyle(d, doc);
+    const effScale = Math.max(1e-4, d.dimScale ?? ds.scale ?? 1);
+    const th = Math.max(1e-4, ds.textHeight * effScale);
+    const step = minSpacing !== undefined && minSpacing > 0 ? minSpacing : th * 2.2;
+    const charLen = Math.max(3, (d.textOverride ?? '000.00').length);
+    const w = th * Math.max(3.5, charLen * 0.72);
+    const h = th * 1.4;
+
+    let tx = d.textPos.x;
+    let ty = d.textPos.y;
+    const isVert =
+      d.linearDir === 'vertical' ||
+      (d.linearDir !== 'horizontal' && Math.abs(d.p2.y - d.p1.y) > Math.abs(d.p2.x - d.p1.x) * 1.5);
+
+    let moved = false;
+    let resolved = false;
+    for (let guard = 0; guard < 32; guard++) {
+      const collides = placed.some(
+        (p) => Math.abs(tx - p.x) < (w + p.w) * 0.5 && Math.abs(ty - p.y) < (h + p.h) * 0.5,
+      );
+      if (!collides) {
+        resolved = true;
+        break;
+      }
+      moved = true;
+      if (isVert) tx += step;
+      else ty += step;
+    }
+    if (!resolved) unresolvedCount++;
+
+    placed.push({ id: d.id, x: tx, y: ty, w, h });
+    if (moved) {
+      adjustedCount++;
+      updates.set(d.id, pt(tx, ty));
+    }
+  }
+
+  if (adjustedCount === 0) return { doc, adjustedCount: 0, unresolvedCount };
+  const entities = doc.entities.map((e) => {
+    const nextPos = updates.get(e.id);
+    if (nextPos && e.type === 'dimension') {
+      return { ...e, textPos: nextPos };
+    }
+    return e;
+  });
+  return { doc: { ...doc, entities }, adjustedCount, unresolvedCount };
+}
+
+// ============================================================================
+// FR-021: Automatic Object Numbering & Renumbering (TCOUNT / RENUMBER)
+// ============================================================================
+
+export interface AutoNumberOptions {
+  prefix?: string;
+  suffix?: string;
+  start?: number;
+  step?: number;
+  padZeros?: number;
+  order?: 'x' | 'y' | 'select';
+  mode?: 'overwrite' | 'prefix' | 'suffix';
+  attributeTag?: string;
+}
+
+export function autoNumberEntities(
+  doc: CadDocument,
+  entityIds: readonly string[],
+  opts: AutoNumberOptions = {},
+): { doc: CadDocument; numberedCount: number; labels: string[] } {
+  const prefix = opts.prefix ?? '';
+  const suffix = opts.suffix ?? '';
+  const start = opts.start ?? 1;
+  const step = opts.step ?? 1;
+  const pad = Math.min(8, Math.max(0, Math.floor(opts.padZeros ?? 0)));
+  const order = opts.order ?? 'x';
+  const mode = opts.mode ?? 'overwrite';
+
+  const idSet = new Set(entityIds);
+  const targets = doc.entities.filter(
+    (e) => idSet.has(e.id) && (e.type === 'text' || e.type === 'mtext' || e.type === 'leader' || e.type === 'insert'),
+  );
+  if (targets.length === 0) return { doc, numberedCount: 0, labels: [] };
+
+  const ordered = [...targets];
+  if (order === 'x') {
+    ordered.sort((a, b) => {
+      const ba = entityBBox(a, doc);
+      const bb = entityBBox(b, doc);
+      return ba.minX - bb.minX || bb.maxY - ba.maxY;
+    });
+  } else if (order === 'y') {
+    ordered.sort((a, b) => {
+      const ba = entityBBox(a, doc);
+      const bb = entityBBox(b, doc);
+      return bb.maxY - ba.maxY || ba.minX - bb.minX;
+    });
+  } else {
+    const idxMap = new Map(entityIds.map((id, i) => [id, i]));
+    ordered.sort((a, b) => (idxMap.get(a.id) ?? 0) - (idxMap.get(b.id) ?? 0));
+  }
+
+  const labelMap = new Map<string, string>();
+  const labels: string[] = [];
+  ordered.forEach((ent, i) => {
+    const numStr = String(start + i * step).padStart(pad, '0');
+    const lbl = `${prefix}${numStr}${suffix}`;
+    labelMap.set(ent.id, lbl);
+    labels.push(lbl);
+  });
+
+  const entities = doc.entities.map((e) => {
+    const lbl = labelMap.get(e.id);
+    if (lbl === undefined) return e;
+    if (e.type === 'text' || e.type === 'mtext' || e.type === 'leader') {
+      const nextText =
+        mode === 'prefix' ? `${lbl}${e.text}` : mode === 'suffix' ? `${e.text}${lbl}` : lbl;
+      return { ...e, text: nextText };
+    }
+    if (e.type === 'insert') {
+      const tag = opts.attributeTag ?? Object.keys(e.attributes ?? {})[0] ?? 'TAG';
+      const curVal = e.attributes?.[tag] ?? '';
+      const nextVal = mode === 'prefix' ? `${lbl}${curVal}` : mode === 'suffix' ? `${curVal}${lbl}` : lbl;
+      return { ...e, attributes: { ...(e.attributes ?? {}), [tag]: nextVal } };
+    }
+    return e;
+  });
+
+  return { doc: { ...doc, entities }, numberedCount: ordered.length, labels };
+}
+
+// ============================================================================
+// FR-022: Bidirectional Live Worksheets (Vectorworks-style)
+// ============================================================================
+
+export function createLiveWorksheet(
+  doc: CadDocument,
+  position: Point2D,
+  options?: {
+    title?: string;
+    filterTypes?: EntityType[];
+    filterLayer?: string;
+    columns?: string[];
+  },
+): TableEntity {
+  const columns = options?.columns ?? ['ID', 'Type', 'Layer', 'Label', 'Length', 'Area'];
+  const matching = doc.entities.filter((e) => {
+    if (e.type === 'table') return false;
+    if (options?.filterTypes && options.filterTypes.length > 0 && !options.filterTypes.includes(e.type)) return false;
+    if (options?.filterLayer && e.layer.toLowerCase() !== options.filterLayer.toLowerCase()) return false;
+    return true;
+  });
+
+  const rows: string[][] = [columns];
+  const rowEntityIds: string[] = [];
+  for (const e of matching) {
+    rowEntityIds.push(e.id);
+    rows.push(formatWorksheetRow(e, doc, columns));
+  }
+
+  const h = doc.settings.textHeight || 10;
+  return {
+    ...makeBaseProps(doc),
+    type: 'table',
+    position: { ...position },
+    title: options?.title ?? 'LIVE WORKSHEET',
+    rows: rows.length,
+    cols: columns.length,
+    colWidths: columns.map((c) => (c === 'ID' || c === 'Label' ? h * 12 : h * 8)),
+    rowHeights: rows.map(() => h * 2),
+    cells: rows,
+    textHeight: h,
+    worksheetBinding: {
+      filterTypes: options?.filterTypes,
+      filterLayer: options?.filterLayer,
+      columns,
+      bidirectional: true,
+      rowEntityIds,
+    },
+  };
+}
+
+function formatWorksheetRow(e: CadEntity, doc: CadDocument, columns: readonly string[]): string[] {
+  const m = getEntityMetrics(e, doc);
+  return columns.map((col) => {
+    const k = col.toLowerCase();
+    if (k === 'id') return e.id;
+    if (k === 'type') return e.type;
+    if (k === 'layer') return e.layer;
+    if (k === 'color') return e.color;
+    if (k === 'label' || k === 'text') {
+      if (e.type === 'text' || e.type === 'mtext' || e.type === 'leader') return e.text;
+      if (e.type === 'insert') return e.attributes?.TAG ?? e.attributes?.NAME ?? e.blockName;
+      return e.cutListMeta?.partName ?? '';
+    }
+    if (k === 'block' || k === 'blockname') return e.type === 'insert' ? e.blockName : '';
+    if (k === 'length') return Number((m.length ?? m.perimeter ?? 0).toFixed(2)).toString();
+    if (k === 'area') return Number((m.area ?? 0).toFixed(2)).toString();
+    if (e.type === 'insert' && e.attributes && col in e.attributes) return e.attributes[col];
+    return '';
+  });
+}
+
+const FORBIDDEN_OBJECT_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
+
+function isValidCadColorInput(val: string): boolean {
+  const s = val.trim();
+  if (!s) return false;
+  const up = s.toUpperCase();
+  if (up === 'BYLAYER' || up === 'BYBLOCK') return true;
+  if (/^#([0-9a-f]{3}|[0-9a-f]{6})$/i.test(s)) return true;
+  return /^[a-z]{3,20}$/i.test(s);
+}
+
+export function refreshLiveWorksheet(doc: CadDocument, tableId: string): CadDocument {
+  const tbl = doc.entities.find((e): e is TableEntity => e.id === tableId && e.type === 'table');
+  if (!tbl || !tbl.worksheetBinding) return doc;
+  const rebuilt = createLiveWorksheet(doc, tbl.position, {
+    title: tbl.title,
+    filterTypes: tbl.worksheetBinding.filterTypes,
+    filterLayer: tbl.worksheetBinding.filterLayer,
+    columns: tbl.worksheetBinding.columns,
+  });
+  // Preserve custom styling, sizing, merges, and formulas on the existing worksheet table
+  const preservedColWidths =
+    tbl.colWidths.length === rebuilt.colWidths.length ? tbl.colWidths.slice() : rebuilt.colWidths;
+  const preservedRowHeights = rebuilt.rowHeights.map((rh, idx) => tbl.rowHeights[idx] ?? rh);
+  const refreshed: TableEntity = {
+    ...rebuilt,
+    id: tbl.id,
+    layer: tbl.layer,
+    color: tbl.color,
+    linetype: tbl.linetype,
+    lineweight: tbl.lineweight,
+    ltscale: tbl.ltscale,
+    visible: tbl.visible,
+    textHeight: tbl.textHeight,
+    colWidths: preservedColWidths,
+    rowHeights: preservedRowHeights,
+    ...(tbl.mergedCells ? { mergedCells: tbl.mergedCells.map((m) => ({ ...m })) } : {}),
+    ...(tbl.formulas ? { formulas: { ...tbl.formulas } } : {}),
+  };
+  return {
+    ...doc,
+    entities: doc.entities.map((e) => (e.id === tableId ? refreshed : e)),
+  };
+}
+
+/**
+ * FR-022: Edit a cell in a bidirectional Live Worksheet and propagate the change directly to the bound CAD entity!
+ */
+export function editLiveWorksheetCell(
+  doc: CadDocument,
+  tableId: string,
+  rowIdx: number,
+  colIdx: number,
+  newValue: string,
+): { doc: CadDocument; updatedEntityId: string | null } {
+  const tbl = doc.entities.find((e): e is TableEntity => e.id === tableId && e.type === 'table');
+  if (!tbl || !tbl.worksheetBinding || !tbl.worksheetBinding.bidirectional || rowIdx < 1) {
+    return { doc, updatedEntityId: null };
+  }
+  const targetId = tbl.worksheetBinding.rowEntityIds[rowIdx - 1];
+  const colName = tbl.worksheetBinding.columns[colIdx];
+  if (!targetId || !colName || FORBIDDEN_OBJECT_KEYS.has(colName)) return { doc, updatedEntityId: null };
+
+  const k = colName.toLowerCase();
+  const trimmed = newValue.trim();
+  let updated = false;
+  let nextLayers = doc.layers;
+  const entities = doc.entities.map((e) => {
+    if (e.id !== targetId) return e;
+    if (k === 'layer') {
+      if (!trimmed || FORBIDDEN_OBJECT_KEYS.has(trimmed)) return e;
+      updated = true;
+      if (!nextLayers.some((l) => l.name.toLowerCase() === trimmed.toLowerCase())) {
+        nextLayers = [
+          ...nextLayers,
+          {
+            name: trimmed,
+            color: '#e6edf3',
+            linetype: 'CONTINUOUS',
+            lineweight: 0.25,
+            visible: true,
+            frozen: false,
+            locked: false,
+            printable: true,
+          },
+        ];
+      }
+      return { ...e, layer: trimmed };
+    }
+    if (k === 'color') {
+      if (!isValidCadColorInput(trimmed)) return e;
+      updated = true;
+      return { ...e, color: trimmed.toUpperCase() === 'BYLAYER' || trimmed.toUpperCase() === 'BYBLOCK' ? trimmed.toUpperCase() : trimmed };
+    }
+    if (k === 'label' || k === 'text') {
+      if (e.type === 'text' || e.type === 'mtext' || e.type === 'leader') {
+        updated = true;
+        return { ...e, text: newValue };
+      }
+      if (e.type === 'insert') {
+        updated = true;
+        const tag = e.attributes && 'TAG' in e.attributes ? 'TAG' : Object.keys(e.attributes ?? {})[0] ?? 'TAG';
+        return { ...e, attributes: { ...(e.attributes ?? {}), [tag]: newValue } };
+      }
+      updated = true;
+      return { ...e, cutListMeta: { ...(e.cutListMeta ?? {}), partName: newValue } };
+    }
+    if (e.type === 'insert') {
+      updated = true;
+      return { ...e, attributes: { ...(e.attributes ?? {}), [colName]: newValue } };
+    }
+    return e;
+  });
+
+  if (!updated) return { doc, updatedEntityId: null };
+  const nextDoc = refreshLiveWorksheet({ ...doc, layers: nextLayers, entities }, tableId);
+  return { doc: nextDoc, updatedEntityId: targetId };
+}
+
+// ============================================================================
+// FR-024: Seamless Metric <-> Imperial Unit Switcher (UNITSWITCH)
+// ============================================================================
+
+const UNIT_TO_MM: Record<CadUnit, number> = {
+  mm: 1,
+  cm: 10,
+  m: 1000,
+  in: 25.4,
+  ft: 304.8,
+};
+
+export function switchDocumentUnits(
+  doc: CadDocument,
+  targetUnit: CadUnit,
+  rescaleGeometry = true,
+): { doc: CadDocument; scaleFactor: number } {
+  const fromUnit = doc.settings.units;
+  if (fromUnit === targetUnit) return { doc, scaleFactor: 1 };
+  const fromMm = UNIT_TO_MM[fromUnit];
+  const toMm = UNIT_TO_MM[targetUnit];
+  const factor = fromMm / toMm;
+  const origin = pt(0, 0);
+  const scaleNum = (v: number) => Number((v * factor).toFixed(4));
+  const scalePrecise = (v: number) => (v * fromMm) / toMm;
+  const factorStr = String(factor);
+
+  const scaledBlockNames = new Set(Object.keys(doc.blocks));
+
+  // Scale an entity once in its own coordinate space: inserts referencing a rescaled
+  // block definition scale ONLY position & linear dynamic stretch values (NOT scaleX/scaleY,
+  // because the block definition's own geometry is already rescaled by `factor`!).
+  const scaleEntityForUnitSwitch = (e: CadEntity): CadEntity => {
+    if (e.type === 'insert' && scaledBlockNames.has(e.blockName)) {
+      const nextPos = pt(e.position.x * factor, e.position.y * factor);
+      const nextDyn = e.dynamicValues
+        ? {
+            ...e.dynamicValues,
+            ...(e.dynamicValues.stretchX !== undefined ? { stretchX: e.dynamicValues.stretchX * factor } : {}),
+            ...(e.dynamicValues.stretchY !== undefined ? { stretchY: e.dynamicValues.stretchY * factor } : {}),
+          }
+        : undefined;
+      const nextAttOv = e.attributeOverrides
+        ? Object.fromEntries(
+            Object.entries(e.attributeOverrides).map(([k, ov]) => [
+              k,
+              {
+                ...ov,
+                ...(ov.position ? { position: pt(ov.position.x * factor, ov.position.y * factor) } : {}),
+                ...(ov.height !== undefined ? { height: ov.height * factor } : {}),
+              },
+            ]),
+          )
+        : undefined;
+      return {
+        ...e,
+        position: nextPos,
+        ...(nextDyn ? { dynamicValues: nextDyn } : {}),
+        ...(nextAttOv ? { attributeOverrides: nextAttOv } : {}),
+        ...(e.clipPolygon ? { clipPolygon: e.clipPolygon.map((p) => pt(p.x * factor, p.y * factor)) } : {}),
+      };
+    }
+    return scaleEntity(e, origin, factor);
+  };
+
+  const entities = rescaleGeometry ? doc.entities.map(scaleEntityForUnitSwitch) : doc.entities;
+
+  // Rescale block definitions (geometry + basePoint + dynamic params + pins + attDefs) when rescaling geometry
+  const blocks: Record<string, BlockDefinition> = rescaleGeometry
+    ? Object.fromEntries(
+        Object.entries(doc.blocks).map(([bName, blk]) => [
+          bName,
+          {
+            ...blk,
+            basePoint: pt(blk.basePoint.x * factor, blk.basePoint.y * factor),
+            entities: blk.entities.map(scaleEntityForUnitSwitch),
+            ...(blk.attDefs
+              ? {
+                  attDefs: blk.attDefs.map((ad) => ({
+                    ...ad,
+                    position: pt(ad.position.x * factor, ad.position.y * factor),
+                    height: ad.height * factor,
+                  })),
+                }
+              : {}),
+            ...(blk.connectionPins
+              ? {
+                  connectionPins: blk.connectionPins.map((pin) => ({
+                    ...pin,
+                    position: pt(pin.position.x * factor, pin.position.y * factor),
+                  })),
+                }
+              : {}),
+            ...(blk.dynamicParams
+              ? {
+                  dynamicParams: blk.dynamicParams.map((dp) => ({
+                    ...dp,
+                    position: pt(dp.position.x * factor, dp.position.y * factor),
+                  })),
+                }
+              : {}),
+          },
+        ]),
+      )
+    : doc.blocks;
+
+  const isImp = targetUnit === 'in' || targetUnit === 'ft';
+  const scaleDimStyle = <T extends typeof doc.dimStyle>(ds: T): T => ({
+    ...ds,
+    textHeight: scaleNum(ds.textHeight),
+    arrowSize: scaleNum(ds.arrowSize),
+    extOffset: scaleNum(ds.extOffset),
+    extExtend: scaleNum(ds.extExtend),
+    ...(ds.tickExtend !== undefined ? { tickExtend: scaleNum(ds.tickExtend) } : {}),
+    ...(ds.multilineWrapWidth !== undefined ? { multilineWrapWidth: scaleNum(ds.multilineWrapWidth) } : {}),
+    precision: isImp || targetUnit === 'm' ? 3 : 2,
+    unitFormat: targetUnit === 'ft' || targetUnit === 'in' ? 4 : 2,
+  });
+
+  const dimStyle = scaleDimStyle(doc.dimStyle);
+  const dimStyles = doc.dimStyles ? doc.dimStyles.map((ds) => scaleDimStyle(ds)) : doc.dimStyles;
+
+  const linearConstraintKinds = new Set(['distance', 'horizontalDist', 'verticalDist', 'radius', 'diameter']);
+  const RESERVED_EXPR_NAMES = new Set(['pi', 'sin', 'cos', 'tan', 'asin', 'acos', 'atan', 'sinr', 'cosr', 'rad', 'deg', 'sqrt', 'abs', 'round', 'floor', 'ceil', 'min', 'max']);
+  const extractParamRefs = (expr: string): string[] => {
+    const matches = expr.match(/[A-Za-z_]\w*/g) ?? [];
+    return [...new Set(matches.filter((m) => !RESERVED_EXPR_NAMES.has(m.toLowerCase())))];
+  };
+
+  // Identify which user parameters represent linear lengths vs dimensionless/angular/rounding-only quantities
+  type ExprAst =
+    | { k: 'num'; v: number; raw: string }
+    | { k: 'id'; name: string }
+    | { k: 'paren'; inner: ExprAst }
+    | { k: 'unary'; op: string; arg: ExprAst }
+    | { k: 'bin'; op: string; l: ExprAst; r: ExprAst }
+    | { k: 'call'; fn: string; args: ExprAst[] };
+
+  const parseExprAst = (src: string): ExprAst | null => {
+    const trimmed = src.trim();
+    if (!trimmed) return null;
+    const tokens = trimmed.match(/(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?|[A-Za-z_]\w*|[^\s]/g) ?? [];
+    if (tokens.length === 0) return null;
+    let pos = 0;
+    const take = (tok: string) => {
+      if (tokens[pos] !== tok) return false;
+      pos++;
+      return true;
+    };
+    const parsePrimary = (): ExprAst => {
+      if (take('(')) {
+        const inner = parseSum();
+        if (!take(')')) throw new Error('Expected )');
+        return { k: 'paren', inner };
+      }
+      const tok = tokens[pos++];
+      if (!tok) throw new Error('EOF');
+      if (/^[\d.]/.test(tok)) return { k: 'num', v: Number(tok), raw: tok };
+      if (/^[A-Za-z_]/.test(tok)) {
+        if (take('(')) {
+          const args: ExprAst[] = [parseSum()];
+          while (take(',')) args.push(parseSum());
+          if (!take(')')) throw new Error('Expected )');
+          return { k: 'call', fn: tok, args };
+        }
+        return { k: 'id', name: tok };
+      }
+      throw new Error(`Unexpected ${tok}`);
+    };
+    const parseUnary = (): ExprAst => {
+      if (take('+')) return { k: 'unary', op: '+', arg: parseUnary() };
+      if (take('-')) return { k: 'unary', op: '-', arg: parseUnary() };
+      const base = parsePrimary();
+      if (take('^')) return { k: 'bin', op: '^', l: base, r: parseUnary() };
+      return base;
+    };
+    const parseProd = (): ExprAst => {
+      let node = parseUnary();
+      for (;;) {
+        if (take('*')) node = { k: 'bin', op: '*', l: node, r: parseUnary() };
+        else if (take('/')) node = { k: 'bin', op: '/', l: node, r: parseUnary() };
+        else return node;
+      }
+    };
+    const parseSum = (): ExprAst => {
+      let node = parseProd();
+      for (;;) {
+        if (take('+')) node = { k: 'bin', op: '+', l: node, r: parseProd() };
+        else if (take('-')) node = { k: 'bin', op: '-', l: node, r: parseProd() };
+        else return node;
+      }
+    };
+    try {
+      const ast = parseSum();
+      return pos === tokens.length ? ast : null;
+    } catch {
+      return null;
+    }
+  };
+
+  const DEG2RAD_EXPR = Math.PI / 180;
+  const RAD2DEG_EXPR = 180 / Math.PI;
+  const evalAstNumeric = (node: ExprAst, vals: Record<string, number>): number | null => {
+    switch (node.k) {
+      case 'num': return node.v;
+      case 'id':
+        if (node.name.toLowerCase() === 'pi') return Math.PI;
+        return Object.prototype.hasOwnProperty.call(vals, node.name) ? vals[node.name] : null;
+      case 'paren': return evalAstNumeric(node.inner, vals);
+      case 'unary': {
+        const a = evalAstNumeric(node.arg, vals);
+        return a === null ? null : node.op === '-' ? -a : a;
+      }
+      case 'bin': {
+        const l = evalAstNumeric(node.l, vals);
+        const r = evalAstNumeric(node.r, vals);
+        if (l === null || r === null) return null;
+        if (node.op === '+') return l + r;
+        if (node.op === '-') return l - r;
+        if (node.op === '*') return l * r;
+        if (node.op === '/') return r !== 0 ? l / r : null;
+        if (node.op === '^') return l ** r;
+        return null;
+      }
+      case 'call': {
+        const args = node.args.map((a) => evalAstNumeric(a, vals));
+        if (args.some((a) => a === null)) return null;
+        const ns = args as number[];
+        const fn = node.fn.toLowerCase();
+        if (fn === 'min') return Math.min(...ns);
+        if (fn === 'max') return Math.max(...ns);
+        if (ns.length !== 1) return null;
+        const x = ns[0];
+        let out: number;
+        switch (fn) {
+          case 'sin': out = Math.sin(x * DEG2RAD_EXPR); break;
+          case 'cos': out = Math.cos(x * DEG2RAD_EXPR); break;
+          case 'tan': out = Math.tan(x * DEG2RAD_EXPR); break;
+          case 'asin': out = Math.asin(x) * RAD2DEG_EXPR; break;
+          case 'acos': out = Math.acos(x) * RAD2DEG_EXPR; break;
+          case 'atan': out = Math.atan(x) * RAD2DEG_EXPR; break;
+          case 'sinr': out = Math.sin(x); break;
+          case 'cosr': out = Math.cos(x); break;
+          case 'rad': out = x * DEG2RAD_EXPR; break;
+          case 'deg': out = x * RAD2DEG_EXPR; break;
+          case 'abs': out = Math.abs(x); break;
+          case 'round': out = Math.round(x); break;
+          case 'floor': out = Math.floor(x); break;
+          case 'ceil': out = Math.ceil(x); break;
+          case 'sqrt': out = Math.sqrt(x); break;
+          default: return null;
+        }
+        return Number.isFinite(out) ? out : null;
+      }
+    }
+  };
+
+  const NON_LINEAR_CALLS = new Set(['round', 'floor', 'ceil', 'sin', 'cos', 'tan', 'asin', 'acos', 'atan', 'sinr', 'cosr', 'rad', 'deg', 'sqrt']);
+  const collectAllIds = (node: ExprAst, out: Set<string>) => {
+    switch (node.k) {
+      case 'num': return;
+      case 'id':
+        if (node.name.toLowerCase() !== 'pi') out.add(node.name);
+        return;
+      case 'paren': collectAllIds(node.inner, out); return;
+      case 'unary': collectAllIds(node.arg, out); return;
+      case 'bin': collectAllIds(node.l, out); collectAllIds(node.r, out); return;
+      case 'call': for (const a of node.args) collectAllIds(a, out); return;
+    }
+  };
+  const collectRefUsage = (node: ExprAst, insideNonLinear: boolean, linOut: Set<string>, nonLinOut: Set<string>) => {
+    switch (node.k) {
+      case 'num': return;
+      case 'id':
+        // In expressions.ts only `pi` is a reserved bare identifier; bare names like `floor` ARE valid parameter references!
+        if (node.name.toLowerCase() !== 'pi') {
+          if (insideNonLinear) nonLinOut.add(node.name);
+          else linOut.add(node.name);
+        }
+        return;
+      case 'paren':
+        collectRefUsage(node.inner, insideNonLinear, linOut, nonLinOut);
+        return;
+      case 'unary':
+        collectRefUsage(node.arg, insideNonLinear, linOut, nonLinOut);
+        return;
+      case 'bin': {
+        const leftNl = insideNonLinear || node.op === '^';
+        // Also protect division denominators so non-zero denominators can never suffer 1-ULP collapse to 0!
+        const rightNl = insideNonLinear || node.op === '^' || node.op === '/';
+        collectRefUsage(node.l, leftNl, linOut, nonLinOut);
+        collectRefUsage(node.r, rightNl, linOut, nonLinOut);
+        return;
+      }
+      case 'call': {
+        const nextNl = insideNonLinear || NON_LINEAR_CALLS.has(node.fn.toLowerCase());
+        for (const a of node.args) collectRefUsage(a, nextNl, linOut, nonLinOut);
+      }
+    }
+  };
+
+  const angleParamNames = new Set<string>();
+  const linearDirectParamNames = new Set<string>();
+  const nonLinearOnlyParamNames = new Set<string>();
+  for (const c of doc.constraints ?? []) {
+    if (c.expression && c.expression.trim()) {
+      const ast = parseExprAst(c.expression);
+      if (c.kind === 'angle') {
+        if (ast) collectAllIds(ast, angleParamNames);
+        else for (const r of extractParamRefs(c.expression)) angleParamNames.add(r);
+      } else if (linearConstraintKinds.has(c.kind)) {
+        if (ast) collectRefUsage(ast, false, linearDirectParamNames, nonLinearOnlyParamNames);
+        else for (const r of extractParamRefs(c.expression)) linearDirectParamNames.add(r);
+      }
+    }
+    if (c.parameterName) {
+      if (c.kind === 'angle') {
+        angleParamNames.add(c.parameterName);
+      } else if (linearConstraintKinds.has(c.kind)) {
+        linearDirectParamNames.add(c.parameterName);
+      }
+    }
+  }
+
+  // Propagate linear & non-linear usage transitively through ALL parameter definitions so ANY parameter
+  // feeding a discontinuous or domain-sensitive op (round/floor/ceil/sqrt/trig/^/divisor) stays bit-for-bit exact in source units!
+  const paramByName = new Map((doc.parameters ?? []).map((p) => [p.name, p]));
+  for (const p of doc.parameters ?? []) {
+    const ast = p.expression.trim() ? parseExprAst(p.expression) : null;
+    if (ast) collectRefUsage(ast, false, new Set(), nonLinearOnlyParamNames);
+  }
+  let changed = true;
+  while (changed) {
+    changed = false;
+    for (const p of doc.parameters ?? []) {
+      const ast = p.expression.trim() ? parseExprAst(p.expression) : null;
+      if (!ast) continue;
+      const allIds = new Set<string>();
+      collectAllIds(ast, allIds);
+      if (angleParamNames.has(p.name)) {
+        for (const r of allIds) {
+          if (paramByName.has(r) && !angleParamNames.has(r)) {
+            angleParamNames.add(r);
+            changed = true;
+          }
+        }
+      }
+      if (linearDirectParamNames.has(p.name)) {
+        const subLin = new Set<string>();
+        const subNl = new Set<string>();
+        collectRefUsage(ast, false, subLin, subNl);
+        for (const r of subLin) {
+          if (paramByName.has(r) && !linearDirectParamNames.has(r)) {
+            linearDirectParamNames.add(r);
+            changed = true;
+          }
+        }
+        for (const r of subNl) {
+          if (paramByName.has(r) && !nonLinearOnlyParamNames.has(r)) {
+            nonLinearOnlyParamNames.add(r);
+            changed = true;
+          }
+        }
+      }
+      if (nonLinearOnlyParamNames.has(p.name)) {
+        for (const r of allIds) {
+          if (paramByName.has(r) && !nonLinearOnlyParamNames.has(r)) {
+            nonLinearOnlyParamNames.add(r);
+            changed = true;
+          }
+        }
+      }
+    }
+  }
+
+  // Parameters feeding ANY discontinuous rounding/trig/sqrt/power call (directly or transitively, EVEN if also used linearly!)
+  // stay bit-for-bit exact in source units so expressions like `floor((B - 0.5) * 200000)` or `sqrt(B - 0.5)` have ZERO ULP drift!
+  const scaledParamNames = new Set<string>();
+  for (const p of doc.parameters ?? []) {
+    if (angleParamNames.has(p.name)) continue;
+    if (nonLinearOnlyParamNames.has(p.name)) continue;
+    if (linearDirectParamNames.has(p.name) || !/ang|deg|rad|rot|count|qty|ratio|scale|factor/i.test(p.name)) {
+      scaledParamNames.add(p.name);
+    }
+  }
+
+  // Resolve original parameter values accurately from their expressions (matching expressions.ts)
+  const resolveParamMap = (
+    paramsList: ReadonlyArray<{ name: string; expression: string; value: number }>,
+  ): Record<string, number> => {
+    const out: Record<string, number> = Object.create(null);
+    const defs = new Map(paramsList.map((p) => [p.name, p]));
+    const visiting = new Set<string>();
+    const solveOne = (name: string): number => {
+      if (Object.prototype.hasOwnProperty.call(out, name)) return out[name];
+      const def = defs.get(name);
+      if (!def) return NaN;
+      if (visiting.has(name)) return def.value;
+      visiting.add(name);
+      const ast = def.expression.trim() ? parseExprAst(def.expression) : null;
+      let val = def.value;
+      if (ast) {
+        const deps = new Set<string>();
+        collectAllIds(ast, deps);
+        for (const dep of deps) {
+          if (defs.has(dep) && !Object.prototype.hasOwnProperty.call(out, dep)) {
+            solveOne(dep);
+          }
+        }
+        const ev = evalAstNumeric(ast, out);
+        if (ev !== null && Number.isFinite(ev)) val = ev;
+      }
+      visiting.delete(name);
+      out[name] = val;
+      return val;
+    };
+    for (const p of paramsList) solveOne(p.name);
+    return out;
+  };
+  const origParamValues = resolveParamMap(doc.parameters ?? []);
+  const scaledParamValues: Record<string, number> = Object.create(null);
+  for (const p of doc.parameters ?? []) {
+    const orig = origParamValues[p.name] ?? p.value;
+    scaledParamValues[p.name] = scaledParamNames.has(p.name) ? scalePrecise(orig) : orig;
+  }
+
+  // Exact rational multiply/divide helpers in AST form (avoids double rounding from `1 / 25.4`!)
+  const makeScaledNode = (inner: ExprAst): ExprAst => {
+    const wrapped: ExprAst = inner.k === 'id' || inner.k === 'num' || inner.k === 'paren' || inner.k === 'call' ? inner : { k: 'paren', inner };
+    if (fromMm === 1) {
+      return { k: 'paren', inner: { k: 'bin', op: '/', l: wrapped, r: { k: 'num', v: toMm, raw: String(toMm) } } };
+    }
+    if (toMm === 1) {
+      return { k: 'paren', inner: { k: 'bin', op: '*', l: wrapped, r: { k: 'num', v: fromMm, raw: String(fromMm) } } };
+    }
+    return {
+      k: 'paren',
+      inner: {
+        k: 'bin',
+        op: '/',
+        l: { k: 'bin', op: '*', l: wrapped, r: { k: 'num', v: fromMm, raw: String(fromMm) } },
+        r: { k: 'num', v: toMm, raw: String(toMm) },
+      },
+    };
+  };
+  const makeUnscaledNode = (inner: ExprAst): ExprAst => {
+    const wrapped: ExprAst = inner.k === 'id' || inner.k === 'num' || inner.k === 'paren' || inner.k === 'call' ? inner : { k: 'paren', inner };
+    if (fromMm === 1) {
+      return { k: 'paren', inner: { k: 'bin', op: '*', l: wrapped, r: { k: 'num', v: toMm, raw: String(toMm) } } };
+    }
+    if (toMm === 1) {
+      return { k: 'paren', inner: { k: 'bin', op: '/', l: wrapped, r: { k: 'num', v: fromMm, raw: String(fromMm) } } };
+    }
+    return {
+      k: 'paren',
+      inner: {
+        k: 'bin',
+        op: '/',
+        l: { k: 'bin', op: '*', l: wrapped, r: { k: 'num', v: toMm, raw: String(toMm) } },
+        r: { k: 'num', v: fromMm, raw: String(fromMm) },
+      },
+    };
+  };
+
+  const emitAst = (node: ExprAst): string => {
+    switch (node.k) {
+      case 'num': return node.raw;
+      case 'id': return node.name;
+      case 'paren': return `(${emitAst(node.inner)})`;
+      case 'unary': return `${node.op}${emitAst(node.arg)}`;
+      case 'bin': return `${emitAst(node.l)} ${node.op} ${emitAst(node.r)}`;
+      case 'call': return `${node.fn}(${node.args.map(emitAst).join(', ')})`;
+    }
+  };
+
+  // Universal Dimensional Homomorphism:
+  // Reconstruct EVERY expression in exact source units by unscaling all `scaledParamNames` refs via
+  // exact rational ratios, verify every `round`/`floor`/`ceil` argument against BOTH original values and
+  // actual post-rewrite parameter values (catching transitive aliases like `B=0.5; A=B; round(A)`!),
+  // and compensate by exact 2*(origVal - reconVal) ONLY when an IEEE-754 1-ULP flip crosses a discontinuity!
+  const toSourceUnitsAst = (node: ExprAst, reconParamValues: Record<string, number>): ExprAst => {
+    switch (node.k) {
+      case 'num':
+        return node;
+      case 'id':
+        return scaledParamNames.has(node.name) ? makeUnscaledNode(node) : node;
+      case 'paren':
+        return { k: 'paren', inner: toSourceUnitsAst(node.inner, reconParamValues) };
+      case 'unary':
+        return { k: 'unary', op: node.op, arg: toSourceUnitsAst(node.arg, reconParamValues) };
+      case 'bin':
+        return {
+          k: 'bin',
+          op: node.op,
+          l: toSourceUnitsAst(node.l, reconParamValues),
+          r: toSourceUnitsAst(node.r, reconParamValues),
+        };
+      case 'call': {
+        const fnLow = node.fn.toLowerCase();
+        if (fnLow === 'round' || fnLow === 'floor' || fnLow === 'ceil') {
+          const applyFn = fnLow === 'round' ? Math.round : fnLow === 'floor' ? Math.floor : Math.ceil;
+          return {
+            k: 'call',
+            fn: node.fn,
+            args: node.args.map((origArg) => {
+              const srcArg = toSourceUnitsAst(origArg, reconParamValues);
+              const origVal = evalAstNumeric(origArg, origParamValues);
+              const reconVal = evalAstNumeric(srcArg, reconParamValues);
+              if (origVal !== null && reconVal !== null && Number.isFinite(origVal) && Number.isFinite(reconVal)) {
+                if (applyFn(origVal) !== applyFn(reconVal)) {
+                  const diff = origVal - reconVal;
+                  if (Math.abs(diff) > 0 && Math.abs(diff) <= 1e-11 * Math.max(1, Math.abs(origVal))) {
+                    const nudge = diff * 2;
+                    const op = nudge >= 0 ? '+' : '-';
+                    const absNudge = Math.abs(nudge);
+                    return { k: 'bin', op, l: srcArg, r: { k: 'num', v: absNudge, raw: String(absNudge) } };
+                  }
+                }
+              }
+              return srcArg;
+            }),
+          };
+        }
+        return { k: 'call', fn: node.fn, args: node.args.map((a) => toSourceUnitsAst(a, reconParamValues)) };
+      }
+    }
+  };
+
+  const rewriteExprToTarget = (expr: string, reconParamValues: Record<string, number>, scaleResult: boolean): string => {
+    const trimmed = expr.trim();
+    if (!trimmed) return expr;
+    const ast = parseExprAst(trimmed);
+    if (!ast) return scaleResult ? `(${trimmed}) * ${factorStr}` : expr;
+    if (scaleResult) {
+      if (ast.k === 'num') return String(scalePrecise(ast.v));
+      if (ast.k === 'id' && scaledParamNames.has(ast.name)) return ast.name;
+      return emitAst(makeScaledNode(toSourceUnitsAst(ast, reconParamValues)));
+    }
+    return emitAst(toSourceUnitsAst(ast, reconParamValues));
+  };
+
+  // Pass 1: Rewrite parameters using nominal post-scale values, then resolve their EXACT post-rewrite runtime values!
+  const draftParameters = doc.parameters
+    ? doc.parameters.map((p) => {
+        if (!rescaleGeometry) return p;
+        const isScaled = scaledParamNames.has(p.name);
+        const nextExpr = p.expression.trim() ? rewriteExprToTarget(p.expression, scaledParamValues, isScaled) : p.expression;
+        return {
+          ...p,
+          value: isScaled ? scalePrecise(origParamValues[p.name] ?? p.value) : (origParamValues[p.name] ?? p.value),
+          expression: nextExpr,
+        };
+      })
+    : doc.parameters;
+
+  const postDraftParamValues = draftParameters ? resolveParamMap(draftParameters) : scaledParamValues;
+
+  // Pass 2: Re-verify any parameter expression containing rounding calls against the EXACT resolved post-rewrite dependencies!
+  const parameters = doc.parameters
+    ? doc.parameters.map((p, idx) => {
+        if (!rescaleGeometry) return p;
+        if (!/\b(?:round|floor|ceil)\s*\(/i.test(p.expression)) return draftParameters![idx];
+        const isScaled = scaledParamNames.has(p.name);
+        const nextExpr = rewriteExprToTarget(p.expression, postDraftParamValues, isScaled);
+        return { ...draftParameters![idx], expression: nextExpr };
+      })
+    : doc.parameters;
+
+  const finalParamValues = parameters ? resolveParamMap(parameters) : scaledParamValues;
+
+  const constraints = doc.constraints
+    ? doc.constraints.map((c) => {
+        if (!rescaleGeometry) return c;
+        if (linearConstraintKinds.has(c.kind)) {
+          const nextExpr =
+            c.expression && c.expression.trim()
+              ? rewriteExprToTarget(c.expression, finalParamValues, true)
+              : c.parameterName && paramByName.has(c.parameterName) && !scaledParamNames.has(c.parameterName)
+                ? rewriteExprToTarget(c.parameterName, finalParamValues, true)
+                : undefined;
+          return {
+            ...c,
+            ...(c.targetValue !== undefined ? { targetValue: scalePrecise(c.targetValue) } : {}),
+            ...(nextExpr !== undefined ? { expression: nextExpr } : {}),
+          };
+        }
+        if (c.expression && c.expression.trim()) {
+          return { ...c, expression: rewriteExprToTarget(c.expression, finalParamValues, false) };
+        }
+        return c;
+      })
+    : doc.constraints;
+
+  const layouts = rescaleGeometry
+    ? doc.layouts.map((l) =>
+        l.viewports
+          ? {
+              ...l,
+              viewports: l.viewports.map((vp) => ({
+                ...vp,
+                camera: {
+                  x: vp.camera.x * factor,
+                  y: vp.camera.y * factor,
+                  zoom: vp.camera.zoom / factor,
+                },
+              })),
+            }
+          : l,
+      )
+    : doc.layouts;
+
+  return {
+    doc: {
+      ...doc,
+      entities,
+      blocks,
+      dimStyle,
+      ...(dimStyles ? { dimStyles } : {}),
+      ...(constraints ? { constraints } : {}),
+      ...(parameters ? { parameters } : {}),
+      layouts,
+      settings: {
+        ...doc.settings,
+        units: targetUnit,
+        precision: isImp || targetUnit === 'm' ? 3 : 2,
+        gridSpacing: scaleNum(doc.settings.gridSpacing),
+        snapSpacing: scaleNum(doc.settings.snapSpacing),
+        textHeight: scaleNum(doc.settings.textHeight),
+        filletRadius: scaleNum(doc.settings.filletRadius),
+        chamferDist1: scaleNum(doc.settings.chamferDist1),
+        chamferDist2: scaleNum(doc.settings.chamferDist2),
+        offsetDist: scaleNum(doc.settings.offsetDist),
+        mlineWidth: scaleNum(doc.settings.mlineWidth),
+        donutInner: scaleNum(doc.settings.donutInner),
+        donutOuter: scaleNum(doc.settings.donutOuter),
+        ...(doc.settings.pdsize !== undefined && doc.settings.pdsize > 0
+          ? { pdsize: scaleNum(doc.settings.pdsize) }
+          : {}),
+        ...(doc.settings.hatchScale !== undefined ? { hatchScale: scaleNum(doc.settings.hatchScale) } : {}),
+        ...(doc.settings.hatchGapTolerance !== undefined
+          ? { hatchGapTolerance: scaleNum(doc.settings.hatchGapTolerance) }
+          : {}),
+        ...(doc.settings.dimDefaultOffset !== undefined
+          ? { dimDefaultOffset: scaleNum(doc.settings.dimDefaultOffset) }
+          : {}),
+      },
+      camera: rescaleGeometry
+        ? {
+            x: doc.camera.x * factor,
+            y: doc.camera.y * factor,
+            zoom: doc.camera.zoom / factor,
+          }
+        : doc.camera,
+    },
+    scaleFactor: factor,
+  };
+}
+
+// ============================================================================
+// FR-025 & FR-026 & FR-027: Dynamic Block Authoring, Auto-Wipeout, Anon Rename
+// ============================================================================
+
+/**
+ * FR-025: Synchronize linked attributes <-> dynamic block parameters bidirectionally.
+ */
+export function syncBlockAttrParamLinks(
+  insert: InsertEntity,
+  block: BlockDefinition,
+  direction: 'attrToParam' | 'paramToAttr',
+): InsertEntity {
+  const links = block.attrParamLinks;
+  if (!links || links.length === 0) return insert;
+  const dyn = { ...(insert.dynamicValues ?? {}) };
+  const attrs = { ...(insert.attributes ?? {}) };
+
+  for (const link of links) {
+    const base = link.baseValue ?? 0;
+    if (direction === 'attrToParam') {
+      const raw = attrs[link.tag];
+      if (raw === undefined) continue;
+      if (link.prop === 'visibilityState') {
+        dyn.visibilityState = raw;
+      } else {
+        const num = Number(raw);
+        if (Number.isFinite(num)) {
+          if (link.prop === 'stretchX') dyn.stretchX = num - base;
+          else if (link.prop === 'stretchY') dyn.stretchY = num - base;
+          else if (link.prop === 'extraRotation') dyn.extraRotation = (num * Math.PI) / 180;
+        }
+      }
+    } else {
+      if (link.prop === 'visibilityState' && dyn.visibilityState !== undefined) {
+        attrs[link.tag] = dyn.visibilityState;
+      } else if (link.prop === 'stretchX' && dyn.stretchX !== undefined) {
+        attrs[link.tag] = String(Number((base + dyn.stretchX).toFixed(3)));
+      } else if (link.prop === 'stretchY' && dyn.stretchY !== undefined) {
+        attrs[link.tag] = String(Number((base + dyn.stretchY).toFixed(3)));
+      } else if (link.prop === 'extraRotation' && dyn.extraRotation !== undefined) {
+        attrs[link.tag] = String(Number(((dyn.extraRotation * 180) / Math.PI).toFixed(2)));
+      }
+    }
+  }
+
+  return { ...insert, dynamicValues: dyn, attributes: attrs };
+}
+
+export function addDynamicBlockParam(
+  doc: CadDocument,
+  blockName: string,
+  param: Omit<DynamicBlockParam, 'id'>,
+  attrLink?: Omit<BlockAttrParamLink, 'paramId'>,
+): CadDocument {
+  const blk = doc.blocks[blockName];
+  if (!blk) return doc;
+  const id = createId();
+  const nextParams = [...(blk.dynamicParams ?? []), { ...param, id }];
+  const nextLinks = attrLink ? [...(blk.attrParamLinks ?? []), { ...attrLink, paramId: id }] : blk.attrParamLinks;
+  return {
+    ...doc,
+    blocks: {
+      ...doc.blocks,
+      [blockName]: { ...blk, dynamicParams: nextParams, attrParamLinks: nextLinks },
+    },
+  };
+}
+
+/**
+ * FR-026: Compute automatic background WIPEOUT polygon for a block definition when `block.autoWipeout` is enabled.
+ */
+export function computeAutoBlockWipeout(block: BlockDefinition, doc: CadDocument): WipeoutEntity | null {
+  if (!block.autoWipeout || block.entities.length === 0) return null;
+  let bb = emptyBBox();
+  for (const e of block.entities) {
+    if (e.type === 'wipeout') continue;
+    bb = bboxUnion(bb, entityBBox(e, doc));
+  }
+  if (!isBBoxValid(bb)) return null;
+  const pad = Math.max(0, block.wipeoutPadding ?? 1);
+  const exp = bboxExpand(bb, pad);
+  return {
+    id: `autowipe_${block.name}`,
+    type: 'wipeout',
+    layer: '0',
+    color: 'BYLAYER',
+    linetype: 'CONTINUOUS',
+    lineweight: -1,
+    ltscale: 1,
+    visible: true,
+    showFrame: false,
+    points: [
+      pt(exp.minX, exp.minY),
+      pt(exp.maxX, exp.minY),
+      pt(exp.maxX, exp.maxY),
+      pt(exp.minX, exp.maxY),
+    ],
+  };
+}
+
+/**
+ * FR-027: Cleanly rename anonymous blocks (`*U...`, `*D...`, `*X...`) to user-friendly named blocks
+ * and update all referencing INSERT entities across model & paper space.
+ */
+export function renameAnonymousBlocks(
+  doc: CadDocument,
+  prefix = 'BLOCK_',
+): { doc: CadDocument; renamedMap: Record<string, string> } {
+  const renamedMap: Record<string, string> = {};
+  const nextBlocks: Record<string, BlockDefinition> = {};
+  let counter = 1;
+  const existingNames = new Set(Object.keys(doc.blocks));
+
+  for (const [name, def] of Object.entries(doc.blocks)) {
+    if (name.startsWith('*')) {
+      let candidate = `${prefix}${counter++}`;
+      while (existingNames.has(candidate)) candidate = `${prefix}${counter++}`;
+      existingNames.add(candidate);
+      renamedMap[name] = candidate;
+      nextBlocks[candidate] = { ...def, name: candidate };
+    } else {
+      nextBlocks[name] = def;
+    }
+  }
+
+  if (Object.keys(renamedMap).length === 0) return { doc, renamedMap };
+
+  const remapEnt = (e: CadEntity): CadEntity => {
+    if (e.type === 'insert' && renamedMap[e.blockName]) {
+      return { ...e, blockName: renamedMap[e.blockName] };
+    }
+    if (e.type === 'xref') {
+      return { ...e, entities: e.entities.map(remapEnt) };
+    }
+    return e;
+  };
+
+  // Also remap nested INSERT references inside all block definitions!
+  for (const [bName, bDef] of Object.entries(nextBlocks)) {
+    nextBlocks[bName] = { ...bDef, entities: bDef.entities.map(remapEnt) };
+  }
+
+  const entities = doc.entities.map(remapEnt);
+  const layouts = doc.layouts.map((l) =>
+    l.paperEntities ? { ...l, paperEntities: l.paperEntities.map(remapEnt) } : l,
+  );
+  const traces = doc.traces
+    ? doc.traces.map((t) => ({ ...t, entities: t.entities.map(remapEnt) }))
+    : doc.traces;
+  return {
+    doc: { ...doc, blocks: nextBlocks, entities, layouts, ...(traces ? { traces } : {}) },
+    renamedMap,
+  };
+}
+
+// ============================================================================
+// FR-029: Enhanced XREF Path Control, Reload & Per-Viewport Layer Overrides
+// ============================================================================
+
+export function setXrefPathMode(
+  doc: CadDocument,
+  xrefId: string,
+  mode: 'relative' | 'absolute',
+  newPath?: string,
+): CadDocument {
+  return {
+    ...doc,
+    entities: doc.entities.map((e) => {
+      if (e.id !== xrefId || e.type !== 'xref') return e;
+      const base = (newPath ?? e.fileName).replace(/\\/g, '/');
+      const fileOnly = base.split('/').pop() ?? base;
+      return {
+        ...e,
+        pathMode: mode,
+        relativePath: mode === 'relative' ? `./${fileOnly}` : undefined,
+        fileName: mode === 'relative' ? `./${fileOnly}` : base,
+      };
+    }),
+  };
+}
+
+export function reloadXrefEntities(
+  doc: CadDocument,
+  xrefId: string,
+  freshEntities: readonly CadEntity[],
+  modifiedMs = Date.now(),
+): CadDocument {
+  return {
+    ...doc,
+    entities: doc.entities.map((e) => {
+      if (e.id !== xrefId || e.type !== 'xref') return e;
+      return {
+        ...e,
+        loaded: true,
+        lastModifiedMs: modifiedMs,
+        entities: freshEntities.map((c) => structuredClone(c)),
+      };
+    }),
+  };
+}
+
+export function setViewportLayerOverride(
+  doc: CadDocument,
+  layoutId: string,
+  viewportId: string,
+  layerName: string,
+  override: LayerSymbologyOverride | null,
+): CadDocument {
+  if (!layerName || FORBIDDEN_OBJECT_KEYS.has(layerName)) return doc;
+  return {
+    ...doc,
+    layouts: doc.layouts.map((l) => {
+      if (l.id !== layoutId || !l.viewports) return l;
+      return {
+        ...l,
+        viewports: l.viewports.map((vp) => {
+          if (vp.id !== viewportId) return vp;
+          const next: Record<string, LayerSymbologyOverride> = Object.assign(
+            Object.create(null),
+            vp.layerOverrides ?? {},
+          );
+          if (override === null) delete next[layerName];
+          else next[layerName] = override;
+          return { ...vp, layerOverrides: next };
+        }),
+      };
+    }),
+  };
+}
+
+export function setXrefLayerOverride(
+  doc: CadDocument,
+  xrefId: string,
+  layerName: string,
+  override: LayerSymbologyOverride | null,
+): CadDocument {
+  if (!layerName || FORBIDDEN_OBJECT_KEYS.has(layerName)) return doc;
+  return {
+    ...doc,
+    entities: doc.entities.map((e) => {
+      if (e.id !== xrefId || e.type !== 'xref') return e;
+      const next: Record<string, LayerSymbologyOverride> = Object.assign(
+        Object.create(null),
+        e.layerOverrides ?? {},
+      );
+      if (override === null) delete next[layerName];
+      else next[layerName] = override;
+      return { ...e, layerOverrides: next } as XrefEntity;
+    }),
+  };
+}
+
+export function resolveEffectiveLayerStyle(
+  layer: Layer,
+  overrides?: Record<string, LayerSymbologyOverride>,
+): Layer {
+  const ov =
+    overrides && Object.prototype.hasOwnProperty.call(overrides, layer.name)
+      ? overrides[layer.name]
+      : undefined;
+  if (!ov) return layer;
+  return {
+    ...layer,
+    color: ov.color ?? layer.color,
+    linetype: ov.linetype ?? layer.linetype,
+    lineweight: ov.lineweight ?? layer.lineweight,
+    visible: ov.visible ?? layer.visible,
+  };
+}

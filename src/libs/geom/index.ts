@@ -7,3 +7,4 @@ export * from './operations';
 export * from './advanced';
 export * from './boolean2d';
 export * from './curves2d';
+export * from './v4Geom';

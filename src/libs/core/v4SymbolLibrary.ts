@@ -1,0 +1,497 @@
+import { pt } from '@geom/index';
+import type { BlockConnectionPin, BlockDefinition, CadEntity, LinetypeName } from './types';
+import { STANDARD_SYMBOL_LIBRARY, type SymbolLibraryItem } from './symbolLibrary';
+
+export type ExpandedSymbolCategory =
+  | 'Architectural'
+  | 'Interior'
+  | 'Plumbing'
+  | 'Mechanical'
+  | 'Electrical'
+  | 'HVAC'
+  | 'Annotation'
+  | 'Custom';
+
+export interface ExpandedSymbolItem {
+  id: string;
+  category: ExpandedSymbolCategory;
+  name: string;
+  tags: string[];
+  description: string;
+  block: BlockDefinition;
+}
+
+function base(id: string, idx: number, linetype: LinetypeName = 'BYLAYER') {
+  return {
+    id: `v4sym_${id}_${idx}`,
+    layer: '0',
+    color: 'BYBLOCK' as const,
+    linetype,
+    lineweight: -1,
+    ltscale: 1,
+    visible: true,
+  };
+}
+
+function rectEnt(id: string, idx: number, x: number, y: number, w: number, h: number): CadEntity {
+  return {
+    ...base(id, idx),
+    type: 'polyline',
+    closed: true,
+    vertices: [
+      { x, y },
+      { x: x + w, y },
+      { x: x + w, y: y + h },
+      { x, y: y + h },
+    ],
+  };
+}
+
+function lineEnt(id: string, idx: number, x1: number, y1: number, x2: number, y2: number, lt: LinetypeName = 'BYLAYER'): CadEntity {
+  return { ...base(id, idx, lt), type: 'line', p1: pt(x1, y1), p2: pt(x2, y2) };
+}
+
+function circleEnt(id: string, idx: number, cx: number, cy: number, r: number): CadEntity {
+  return { ...base(id, idx), type: 'circle', center: pt(cx, cy), radius: r };
+}
+
+function arcEnt(id: string, idx: number, cx: number, cy: number, r: number, a0: number, a1: number): CadEntity {
+  return { ...base(id, idx), type: 'arc', center: pt(cx, cy), radius: r, startAngle: a0, endAngle: a1 };
+}
+
+function textEnt(id: string, idx: number, x: number, y: number, text: string, height = 5): CadEntity {
+  return { ...base(id, idx), type: 'text', position: pt(x, y), text, height, rotation: 0, align: 'center' };
+}
+
+function makeSym(
+  id: string,
+  category: ExpandedSymbolCategory,
+  name: string,
+  tags: string[],
+  description: string,
+  entities: CadEntity[],
+  extra?: Partial<BlockDefinition>,
+): ExpandedSymbolItem {
+  return {
+    id,
+    category,
+    name,
+    tags,
+    description,
+    block: {
+      name: id,
+      basePoint: pt(0, 0),
+      description,
+      entities,
+      ...extra,
+    },
+  };
+}
+
+function pin(id: string, name: string, x: number, y: number, direction: BlockConnectionPin['direction']): BlockConnectionPin {
+  return { id, name, position: pt(x, y), direction };
+}
+
+const V4_EXTRA_SYMBOLS: ExpandedSymbolItem[] = [
+  // --- INTERIOR & FURNITURE (12) ---
+  makeSym('FURN-SOFA-3', 'Interior', '3-Seat Sofa (210×90)', ['sofa', 'couch', 'living'], '3-seat architectural sofa plan', [
+    rectEnt('SOFA3', 1, 0, 0, 210, 90),
+    rectEnt('SOFA3', 2, 15, 18, 60, 62),
+    rectEnt('SOFA3', 3, 75, 18, 60, 62),
+    rectEnt('SOFA3', 4, 135, 18, 60, 62),
+    rectEnt('SOFA3', 5, 15, 0, 180, 18),
+  ], { autoWipeout: true }),
+  makeSym('FURN-ARMCHAIR', 'Interior', 'Armchair (85×85)', ['chair', 'living'], 'Lounge armchair plan', [
+    rectEnt('ARM', 1, 0, 0, 85, 85),
+    rectEnt('ARM', 2, 14, 16, 57, 58),
+  ], { autoWipeout: true }),
+  makeSym('FURN-BED-QUEEN', 'Interior', 'Queen Bed (160×200)', ['bed', 'bedroom'], 'Queen bed with two pillows', [
+    rectEnt('BEDQ', 1, 0, 0, 160, 200),
+    rectEnt('BEDQ', 2, 14, 145, 58, 40),
+    rectEnt('BEDQ', 3, 88, 145, 58, 40),
+    lineEnt('BEDQ', 4, 0, 125, 160, 125),
+  ], { autoWipeout: true }),
+  makeSym('FURN-BED-SINGLE', 'Interior', 'Single Bed (90×200)', ['bed', 'bedroom'], 'Single bed with pillow', [
+    rectEnt('BEDS', 1, 0, 0, 90, 200),
+    rectEnt('BEDS', 2, 16, 150, 58, 36),
+    lineEnt('BEDS', 3, 0, 130, 90, 130),
+  ], { autoWipeout: true }),
+  makeSym('FURN-DESK-OFFICE', 'Interior', 'Office Desk & Chair (160×80)', ['desk', 'office', 'workstation'], 'Workstation desk with chair', [
+    rectEnt('DESK', 1, 0, 0, 160, 80),
+    circleEnt('DESK', 2, 80, -28, 22),
+    arcEnt('DESK', 3, 80, -28, 27, Math.PI * 1.15, Math.PI * 1.85),
+  ]),
+  makeSym('FURN-TABLE-DINING6', 'Interior', 'Dining Table 6-Seat (180×90)', ['table', 'dining'], '6-person dining table with chairs', [
+    rectEnt('DIN6', 1, 0, 0, 180, 90),
+    rectEnt('DIN6', 2, 20, -22, 36, 18),
+    rectEnt('DIN6', 3, 72, -22, 36, 18),
+    rectEnt('DIN6', 4, 124, -22, 36, 18),
+    rectEnt('DIN6', 5, 20, 94, 36, 18),
+    rectEnt('DIN6', 6, 72, 94, 36, 18),
+    rectEnt('DIN6', 7, 124, 94, 36, 18),
+  ]),
+  makeSym('FURN-TABLE-ROUND4', 'Interior', 'Round Cafe Table (Ø110)', ['table', 'round', 'cafe'], 'Round table with 4 chairs', [
+    circleEnt('RND4', 1, 0, 0, 55),
+    circleEnt('RND4', 2, 0, 74, 16),
+    circleEnt('RND4', 3, 0, -74, 16),
+    circleEnt('RND4', 4, 74, 0, 16),
+    circleEnt('RND4', 5, -74, 0, 16),
+  ]),
+  makeSym('FURN-WARDROBE', 'Interior', 'Wardrobe Cabinet (150×60)', ['closet', 'cabinet', 'storage'], 'Wardrobe with rod & doors', [
+    rectEnt('WARD', 1, 0, 0, 150, 60),
+    lineEnt('WARD', 2, 0, 30, 150, 30, 'DASHED'),
+    lineEnt('WARD', 3, 75, 0, 75, 60),
+  ]),
+  makeSym('FURN-KITCHEN-STOVE', 'Interior', '4-Burner Stove (60×60)', ['kitchen', 'stove', 'cooktop'], '4-burner kitchen range', [
+    rectEnt('STOV', 1, 0, 0, 60, 60),
+    circleEnt('STOV', 2, 18, 18, 9),
+    circleEnt('STOV', 3, 42, 18, 7),
+    circleEnt('STOV', 4, 18, 42, 7),
+    circleEnt('STOV', 5, 42, 42, 10),
+  ]),
+  makeSym('FURN-KITCHEN-FRIDGE', 'Interior', 'Refrigerator (60×65)', ['kitchen', 'fridge', 'appliance'], 'Standard fridge footprint', [
+    rectEnt('FRID', 1, 0, 0, 60, 65),
+    lineEnt('FRID', 2, 0, 58, 60, 58),
+    textEnt('FRID', 3, 30, 26, 'REF', 8),
+  ]),
+  makeSym('FURN-KITCHEN-SINK2', 'Plumbing', 'Double Kitchen Sink (80×50)', ['kitchen', 'sink', 'plumbing'], 'Double basin sink with drains', [
+    rectEnt('KSK2', 1, 0, 0, 80, 50),
+    rectEnt('KSK2', 2, 5, 6, 33, 36),
+    rectEnt('KSK2', 3, 42, 6, 33, 36),
+    circleEnt('KSK2', 4, 21.5, 24, 3),
+    circleEnt('KSK2', 5, 58.5, 24, 3),
+  ]),
+  makeSym('FURN-PLANT', 'Interior', 'Indoor Plant (Ø40)', ['plant', 'decor', 'landscape'], 'Potted plant plan symbol', [
+    circleEnt('PLNT', 1, 0, 0, 20),
+    circleEnt('PLNT', 2, 0, 0, 12),
+    lineEnt('PLNT', 3, -18, 0, 18, 0),
+    lineEnt('PLNT', 4, 0, -18, 0, 18),
+  ]),
+
+  // --- PLUMBING & BATH (6) ---
+  makeSym('PLUMB-TOILET', 'Plumbing', 'WC / Toilet Plan', ['wc', 'toilet', 'bath'], 'Standard floor-mounted toilet', [
+    rectEnt('WC', 1, -20, 46, 40, 20),
+    circleEnt('WC', 2, 0, 22, 18),
+    lineEnt('WC', 3, -18, 22, -16, 46),
+    lineEnt('WC', 4, 18, 22, 16, 46),
+  ]),
+  makeSym('PLUMB-SHOWER-90', 'Plumbing', 'Shower Tray (90×90)', ['shower', 'bath'], '90×90 corner shower enclosure', [
+    rectEnt('SHWR', 1, 0, 0, 90, 90),
+    lineEnt('SHWR', 2, 0, 0, 90, 90),
+    lineEnt('SHWR', 3, 90, 0, 0, 90),
+    circleEnt('SHWR', 4, 45, 45, 5),
+  ]),
+  makeSym('PLUMB-BATHTUB', 'Plumbing', 'Bathtub (170×75)', ['bath', 'tub'], 'Standard recessed bathtub', [
+    rectEnt('TUB', 1, 0, 0, 170, 75),
+    rectEnt('TUB', 2, 8, 8, 154, 59),
+    circleEnt('TUB', 3, 24, 37.5, 4),
+  ]),
+  makeSym('PLUMB-BASIN', 'Plumbing', 'Wash Basin (55×45)', ['sink', 'basin', 'bath'], 'Bathroom vanity sink', [
+    rectEnt('BSN', 1, 0, 0, 55, 45),
+    circleEnt('BSN', 2, 27.5, 22, 14),
+    circleEnt('BSN', 3, 27.5, 24, 2.5),
+  ]),
+  makeSym('PLUMB-VALVE-GATE', 'Plumbing', 'Gate Valve (ISO)', ['valve', 'pipe', 'p&id'], 'ISO gate valve schematic symbol', [
+    lineEnt('VLVG', 1, -12, -8, 12, 8),
+    lineEnt('VLVG', 2, -12, 8, 12, -8),
+    lineEnt('VLVG', 3, -12, -8, -12, 8),
+    lineEnt('VLVG', 4, 12, -8, 12, 8),
+  ], { connectionPins: [pin('in', 'IN', -12, 0, 'left'), pin('out', 'OUT', 12, 0, 'right')] }),
+  makeSym('PLUMB-PUMP', 'Plumbing', 'Centrifugal Pump (ISO)', ['pump', 'pipe', 'p&id'], 'Centrifugal pump schematic symbol', [
+    circleEnt('PUMP', 1, 0, 0, 14),
+    lineEnt('PUMP', 2, -10, -10, 14, 0),
+    lineEnt('PUMP', 3, -10, 10, 14, 0),
+    lineEnt('PUMP', 4, -10, -10, -10, 10),
+  ], { connectionPins: [pin('in', 'SUCTION', -14, 0, 'left'), pin('out', 'DISCHARGE', 14, 0, 'right')] }),
+
+  // --- ARCHITECTURAL EXTRA (5) ---
+  makeSym('ARCH-DOOR-DOUBLE', 'Architectural', 'Double Swing Door (180)', ['door', 'double', 'entrance'], 'Double leaf swing door', [
+    lineEnt('DDR', 1, 0, 0, 0, 90),
+    arcEnt('DDR', 2, 0, 0, 90, 0, Math.PI / 2),
+    lineEnt('DDR', 3, 180, 0, 180, 90),
+    arcEnt('DDR', 4, 180, 0, 90, Math.PI / 2, Math.PI),
+  ], { autoWipeout: true }),
+  makeSym('ARCH-DOOR-SLIDING', 'Architectural', 'Sliding Door (180)', ['door', 'sliding', 'patio'], 'Double sliding glass door', [
+    rectEnt('SLDR', 1, 0, -5, 180, 10),
+    lineEnt('SLDR', 2, 0, 2, 95, 2),
+    lineEnt('SLDR', 3, 85, -2, 180, -2),
+  ], { autoWipeout: true }),
+  makeSym('ARCH-STAIR-RUN', 'Architectural', 'Straight Stair Run (10 Treads)', ['stair', 'stairs', 'circulation'], '10-tread straight stair with direction arrow', [
+    rectEnt('STR', 1, 0, 0, 280, 110),
+    ...Array.from({ length: 9 }, (_, i) => lineEnt('STR', i + 2, (i + 1) * 28, 0, (i + 1) * 28, 110)),
+    lineEnt('STR', 12, 14, 55, 266, 55),
+    lineEnt('STR', 13, 250, 42, 266, 55),
+    lineEnt('STR', 14, 250, 68, 266, 55),
+  ]),
+  makeSym('ARCH-COLUMN-SQ', 'Architectural', 'Structural Column (30×30)', ['column', 'structure'], 'Square structural column with X', [
+    rectEnt('COLS', 1, -15, -15, 30, 30),
+    lineEnt('COLS', 2, -15, -15, 15, 15),
+    lineEnt('COLS', 3, -15, 15, 15, -15),
+  ]),
+  makeSym('ARCH-ELEV-SHAFT', 'Architectural', 'Elevator Shaft (180×180)', ['elevator', 'lift', 'core'], 'Elevator shaft with cross lines', [
+    rectEnt('ELEV', 1, 0, 0, 180, 180),
+    lineEnt('ELEV', 2, 0, 0, 180, 180, 'DASHED'),
+    lineEnt('ELEV', 3, 0, 180, 180, 0, 'DASHED'),
+  ]),
+
+  // --- MECHANICAL & STEEL PROFILES (10) ---
+  makeSym('MECH-BOLT-M6', 'Mechanical', 'ISO Hex Bolt M6 Top', ['bolt', 'fastener', 'm6', 'iso'], 'M6 hex bolt head top view', [
+    circleEnt('BM6', 1, 0, 0, 3),
+    circleEnt('BM6', 2, 0, 0, 5),
+    {
+      ...base('BM6', 3),
+      type: 'polyline',
+      closed: true,
+      vertices: Array.from({ length: 6 }, (_, i) => ({
+        x: Number((5.77 * Math.cos((i * Math.PI) / 3)).toFixed(3)),
+        y: Number((5.77 * Math.sin((i * Math.PI) / 3)).toFixed(3)),
+      })),
+    },
+  ]),
+  makeSym('MECH-BOLT-M10', 'Mechanical', 'ISO Hex Bolt M10 Top', ['bolt', 'fastener', 'm10', 'iso'], 'M10 hex bolt head top view', [
+    circleEnt('BM10', 1, 0, 0, 5),
+    circleEnt('BM10', 2, 0, 0, 8.5),
+    {
+      ...base('BM10', 3),
+      type: 'polyline',
+      closed: true,
+      vertices: Array.from({ length: 6 }, (_, i) => ({
+        x: Number((9.81 * Math.cos((i * Math.PI) / 3)).toFixed(3)),
+        y: Number((9.81 * Math.sin((i * Math.PI) / 3)).toFixed(3)),
+      })),
+    },
+  ]),
+  makeSym('MECH-TAPPED-M8', 'Mechanical', 'ISO Tapped Hole M8', ['hole', 'thread', 'm8', 'iso'], 'M8 tapped hole with 3/4 outer thread arc', [
+    circleEnt('TM8', 1, 0, 0, 3.4),
+    arcEnt('TM8', 2, 0, 0, 4, 0, Math.PI * 1.5),
+    lineEnt('TM8', 3, -6, 0, 6, 0, 'CENTER'),
+    lineEnt('TM8', 4, 0, -6, 0, 6, 'CENTER'),
+  ]),
+  makeSym('MECH-CBORE-M8', 'Mechanical', 'Counterbore Hole M8', ['hole', 'counterbore', 'm8'], 'M8 clearance + counterbore top view', [
+    circleEnt('CBM8', 1, 0, 0, 4.5),
+    circleEnt('CBM8', 2, 0, 0, 7.25),
+    lineEnt('CBM8', 3, -9, 0, 9, 0, 'CENTER'),
+    lineEnt('CBM8', 4, 0, -9, 0, 9, 'CENTER'),
+  ]),
+  makeSym('MECH-BEARING-608', 'Mechanical', 'Ball Bearing 608 (Ø22/Ø8)', ['bearing', 'mechanical'], '608 deep groove ball bearing section', [
+    circleEnt('BRG', 1, 0, 0, 11),
+    circleEnt('BRG', 2, 0, 0, 4),
+    circleEnt('BRG', 3, 0, 0, 7.5),
+    lineEnt('BRG', 4, -14, 0, 14, 0, 'CENTER'),
+    lineEnt('BRG', 5, 0, -14, 0, 14, 'CENTER'),
+  ]),
+  makeSym('MECH-IBEAM-IPE100', 'Mechanical', 'Steel I-Beam IPE100', ['steel', 'ibeam', 'ipe', 'structural'], 'IPE100 H/I-beam cross section', [
+    {
+      ...base('IPE', 1),
+      type: 'polyline',
+      closed: true,
+      vertices: [
+        { x: -27.5, y: -50 }, { x: 27.5, y: -50 }, { x: 27.5, y: -44.3 },
+        { x: 2.05, y: -44.3 }, { x: 2.05, y: 44.3 }, { x: 27.5, y: 44.3 },
+        { x: 27.5, y: 50 }, { x: -27.5, y: 50 }, { x: -27.5, y: 44.3 },
+        { x: -2.05, y: 44.3 }, { x: -2.05, y: -44.3 }, { x: -27.5, y: -44.3 },
+      ],
+    },
+  ]),
+  makeSym('MECH-CHANNEL-UPE', 'Mechanical', 'Steel C-Channel (100×50)', ['steel', 'channel', 'structural'], 'U/C-channel profile cross section', [
+    {
+      ...base('UPE', 1),
+      type: 'polyline',
+      closed: true,
+      vertices: [
+        { x: 0, y: 0 }, { x: 50, y: 0 }, { x: 50, y: 7 }, { x: 6, y: 7 },
+        { x: 6, y: 93 }, { x: 50, y: 93 }, { x: 50, y: 100 }, { x: 0, y: 100 },
+      ],
+    },
+  ]),
+  makeSym('MECH-ANGLE-L50', 'Mechanical', 'Steel Angle L50×50×5', ['steel', 'angle', 'structural'], 'Equal-leg L-angle section', [
+    {
+      ...base('L50', 1),
+      type: 'polyline',
+      closed: true,
+      vertices: [
+        { x: 0, y: 0 }, { x: 50, y: 0 }, { x: 50, y: 5 }, { x: 5, y: 5 },
+        { x: 5, y: 50 }, { x: 0, y: 50 },
+      ],
+    },
+  ]),
+  makeSym('MECH-RHS-60x40', 'Mechanical', 'Hollow Section RHS 60×40×3', ['steel', 'tube', 'rhs'], 'Rectangular hollow tube section', [
+    rectEnt('RHS', 1, -30, -20, 60, 40),
+    rectEnt('RHS', 2, -27, -17, 54, 34),
+  ]),
+  makeSym('MECH-WELD-FILLET', 'Mechanical', 'ISO Fillet Weld Symbol', ['weld', 'iso', 'mechanical'], 'Fillet weld leader callout symbol', [
+    lineEnt('WLD', 1, 0, 0, 24, 0),
+    lineEnt('WLD', 2, 8, 0, 8, 10),
+    lineEnt('WLD', 3, 8, 10, 18, 0),
+  ]),
+
+  // --- ELECTRICAL IEC/IEEE WITH SMART CONNECTION PINS (12) ---
+  makeSym('ELEC-RESISTOR-IEC', 'Electrical', 'Resistor (IEC)', ['resistor', 'iec', 'schematic'], 'IEC rectangular resistor with 2 pins', [
+    rectEnt('RES', 1, -12, -4, 24, 8),
+    lineEnt('RES', 2, -20, 0, -12, 0),
+    lineEnt('RES', 3, 12, 0, 20, 0),
+  ], { connectionPins: [pin('1', '1', -20, 0, 'left'), pin('2', '2', 20, 0, 'right')] }),
+  makeSym('ELEC-CAPACITOR', 'Electrical', 'Capacitor (IEC)', ['capacitor', 'iec', 'schematic'], 'Non-polarized capacitor with 2 pins', [
+    lineEnt('CAP', 1, -16, 0, -3, 0),
+    lineEnt('CAP', 2, -3, -9, -3, 9),
+    lineEnt('CAP', 3, 3, -9, 3, 9),
+    lineEnt('CAP', 4, 3, 0, 16, 0),
+  ], { connectionPins: [pin('1', '1', -16, 0, 'left'), pin('2', '2', 16, 0, 'right')] }),
+  makeSym('ELEC-RELAY-COIL', 'Electrical', 'Relay Coil (IEC)', ['relay', 'coil', 'plc', 'control'], 'IEC relay coil A1/A2 with pins', [
+    rectEnt('COIL', 1, -12, -8, 24, 16),
+    lineEnt('COIL', 2, -20, 0, -12, 0),
+    lineEnt('COIL', 3, 12, 0, 20, 0),
+    textEnt('COIL', 4, 0, -2.5, 'K1', 5),
+  ], { connectionPins: [pin('A1', 'A1', -20, 0, 'left'), pin('A2', 'A2', 20, 0, 'right')] }),
+  makeSym('ELEC-CONTACT-NO', 'Electrical', 'Normally Open Contact (NO)', ['contact', 'switch', 'ladder'], 'NO relay contact with 2 pins', [
+    lineEnt('CNO', 1, -18, 0, -6, 0),
+    lineEnt('CNO', 2, -6, 0, 6, 8),
+    lineEnt('CNO', 3, 6, 0, 18, 0),
+  ], { connectionPins: [pin('13', '13', -18, 0, 'left'), pin('14', '14', 18, 0, 'right')] }),
+  makeSym('ELEC-BREAKER-MCB', 'Electrical', 'Circuit Breaker (MCB)', ['breaker', 'mcb', 'panel'], 'Miniature circuit breaker IEC', [
+    lineEnt('MCB', 1, 0, 20, 0, 8),
+    lineEnt('MCB', 2, -3, 11, 3, 5),
+    lineEnt('MCB', 3, 3, 11, -3, 5),
+    lineEnt('MCB', 4, 0, -8, -8, 8),
+    lineEnt('MCB', 5, 0, -8, 0, -20),
+  ], { connectionPins: [pin('line', '1', 0, 20, 'up'), pin('load', '2', 0, -20, 'down')] }),
+  makeSym('ELEC-MOTOR-3PH', 'Electrical', '3-Phase AC Motor', ['motor', '3ph', 'drive'], '3-phase motor IEC symbol with terminal pin', [
+    circleEnt('MOT3', 1, 0, 0, 15),
+    textEnt('MOT3', 2, 0, -3, '3~M', 6),
+    lineEnt('MOT3', 3, 0, 15, 0, 24),
+  ], { connectionPins: [pin('U1', 'U1', 0, 24, 'up')] }),
+  makeSym('ELEC-GROUND', 'Electrical', 'Protective Earth / Ground (PE)', ['ground', 'earth', 'pe'], 'IEC protective earth ground', [
+    lineEnt('GND', 1, 0, 12, 0, 0),
+    lineEnt('GND', 2, -10, 0, 10, 0),
+    lineEnt('GND', 3, -6, -4, 6, -4),
+    lineEnt('GND', 4, -2, -8, 2, -8),
+  ], { connectionPins: [pin('PE', 'PE', 0, 12, 'up')] }),
+  makeSym('ELEC-TERMINAL', 'Electrical', 'Terminal Block Pin', ['terminal', 'panel', 'wire'], 'Single terminal block connector', [
+    circleEnt('TRM', 1, 0, 0, 4),
+    lineEnt('TRM', 2, -12, 0, -4, 0),
+    lineEnt('TRM', 3, 4, 0, 12, 0),
+  ], { connectionPins: [pin('L', 'L', -12, 0, 'left'), pin('R', 'R', 12, 0, 'right')] }),
+  makeSym('ELEC-FUSE', 'Electrical', 'Fuse (IEC)', ['fuse', 'protection'], 'IEC fuse link with 2 pins', [
+    rectEnt('FUSE', 1, -10, -4, 20, 8),
+    lineEnt('FUSE', 2, -18, 0, 18, 0),
+  ], { connectionPins: [pin('1', '1', -18, 0, 'left'), pin('2', '2', 18, 0, 'right')] }),
+  makeSym('ELEC-PLC-MODULE', 'Electrical', 'PLC I/O Module (4-Ch)', ['plc', 'automation', 'io'], '4-channel PLC I/O block with pins', [
+    rectEnt('PLC', 1, 0, 0, 48, 88),
+    textEnt('PLC', 2, 24, 74, 'PLC', 7),
+    lineEnt('PLC', 3, -8, 12, 0, 12),
+    lineEnt('PLC', 4, -8, 28, 0, 28),
+    lineEnt('PLC', 5, -8, 44, 0, 44),
+    lineEnt('PLC', 6, -8, 60, 0, 60),
+    lineEnt('PLC', 7, 48, 12, 56, 12),
+    lineEnt('PLC', 8, 48, 28, 56, 28),
+    lineEnt('PLC', 9, 48, 44, 56, 44),
+    lineEnt('PLC', 10, 48, 60, 56, 60),
+  ], {
+    connectionPins: [
+      pin('I0', 'I0', -8, 12, 'left'),
+      pin('I1', 'I1', -8, 28, 'left'),
+      pin('I2', 'I2', -8, 44, 'left'),
+      pin('I3', 'I3', -8, 60, 'left'),
+      pin('Q0', 'Q0', 56, 12, 'right'),
+      pin('Q1', 'Q1', 56, 28, 'right'),
+      pin('Q2', 'Q2', 56, 44, 'right'),
+      pin('Q3', 'Q3', 56, 60, 'right'),
+    ],
+  }),
+  makeSym('ELEC-PUSHBUTTON', 'Electrical', 'Pushbutton Switch', ['button', 'switch', 'control'], 'Momentary pushbutton with 2 pins', [
+    lineEnt('PB', 1, -16, 0, -6, 0),
+    lineEnt('PB', 2, 6, 0, 16, 0),
+    lineEnt('PB', 3, -6, 6, 6, 6),
+    lineEnt('PB', 4, 0, 6, 0, 14),
+  ], { connectionPins: [pin('1', '1', -16, 0, 'left'), pin('2', '2', 16, 0, 'right')] }),
+  makeSym('ELEC-LAMP-PILOT', 'Electrical', 'Indicator / Pilot Lamp', ['lamp', 'led', 'indicator'], 'IEC pilot light with 2 pins', [
+    circleEnt('LMP', 1, 0, 0, 9),
+    lineEnt('LMP', 2, -6.36, -6.36, 6.36, 6.36),
+    lineEnt('LMP', 3, -6.36, 6.36, 6.36, -6.36),
+    lineEnt('LMP', 4, -18, 0, -9, 0),
+    lineEnt('LMP', 5, 9, 0, 18, 0),
+  ], { connectionPins: [pin('X1', 'X1', -18, 0, 'left'), pin('X2', 'X2', 18, 0, 'right')] }),
+
+  // --- HVAC & ANNOTATION (5) ---
+  makeSym('HVAC-DIFFUSER-SQ', 'HVAC', 'Ceiling Supply Diffuser (60×60)', ['hvac', 'diffuser', 'ventilation'], '4-way square supply diffuser', [
+    rectEnt('DIFF', 1, -30, -30, 60, 60),
+    lineEnt('DIFF', 2, -30, -30, 30, 30),
+    lineEnt('DIFF', 3, -30, 30, 30, -30),
+  ]),
+  makeSym('HVAC-RETURN-GRILLE', 'HVAC', 'Return Air Grille (60×60)', ['hvac', 'return', 'ventilation'], 'Return air ceiling grille', [
+    rectEnt('RETG', 1, -30, -30, 60, 60),
+    lineEnt('RETG', 2, -30, -30, 30, 30),
+  ]),
+  makeSym('HVAC-THERMOSTAT', 'HVAC', 'Wall Thermostat', ['hvac', 'thermostat', 'sensor'], 'Room temperature thermostat symbol', [
+    circleEnt('THRM', 1, 0, 0, 8),
+    textEnt('THRM', 2, 0, -2.5, 'T', 6),
+  ]),
+  makeSym('ANNO-ROOM-TAG', 'Annotation', 'Room Area Tag Frame', ['room', 'tag', 'area', 'arch'], 'Architectural room name & area tag', [
+    rectEnt('RTAG', 1, -30, -14, 60, 28),
+    lineEnt('RTAG', 2, -30, 0, 30, 0),
+  ], {
+    autoWipeout: true,
+    attDefs: [
+      { tag: 'ROOM', prompt: 'Room Name', defaultValue: 'ROOM 101', position: pt(0, 4), height: 6, align: 'center' },
+      { tag: 'AREA', prompt: 'Area', defaultValue: '0.00 m²', position: pt(0, -9), height: 5, align: 'center' },
+    ],
+  }),
+  makeSym('ANNO-DETAIL-CALLOUT', 'Annotation', 'Detail Section Callout', ['detail', 'section', 'callout'], 'Circular detail reference bubble', [
+    circleEnt('DET', 1, 0, 0, 12),
+    lineEnt('DET', 2, -12, 0, 12, 0),
+  ], {
+    autoWipeout: true,
+    attDefs: [
+      { tag: 'DETAIL', prompt: 'Detail No', defaultValue: '1', position: pt(0, 3), height: 5, align: 'center' },
+      { tag: 'SHEET', prompt: 'Sheet No', defaultValue: 'A101', position: pt(0, -7), height: 4.5, align: 'center' },
+    ],
+  }),
+];
+
+/**
+ * FR-028: Full unified searchable symbol library (19 original + 50 new = 69 built-in symbols).
+ */
+export function getAllBuiltInSymbols(): ExpandedSymbolItem[] {
+  const baseConverted: ExpandedSymbolItem[] = STANDARD_SYMBOL_LIBRARY.map((s: SymbolLibraryItem) => ({
+    id: s.id,
+    category: s.category as ExpandedSymbolCategory,
+    name: s.name,
+    tags: [s.category.toLowerCase(), ...s.name.toLowerCase().split(/\W+/).filter(Boolean)],
+    description: s.description,
+    block: s.block,
+  }));
+  return [...baseConverted, ...V4_EXTRA_SYMBOLS];
+}
+
+export function searchSymbolLibrary(
+  query: string,
+  category?: ExpandedSymbolCategory | 'All',
+  customFolders?: Array<{ id: string; name: string; blocks: Record<string, BlockDefinition> }>,
+): ExpandedSymbolItem[] {
+  const q = query.trim().toLowerCase();
+  const all = getAllBuiltInSymbols();
+  if (customFolders) {
+    for (const folder of customFolders) {
+      for (const [name, blk] of Object.entries(folder.blocks)) {
+        all.push({
+          id: `${folder.id}:${name}`,
+          category: 'Custom',
+          name: `${folder.name} / ${name}`,
+          tags: [folder.name.toLowerCase(), name.toLowerCase(), 'custom'],
+          description: blk.description ?? `Custom block from ${folder.name}`,
+          block: blk,
+        });
+      }
+    }
+  }
+  return all.filter((item) => {
+    if (category && category !== 'All' && item.category !== category) return false;
+    if (!q) return true;
+    return (
+      item.name.toLowerCase().includes(q) ||
+      item.id.toLowerCase().includes(q) ||
+      item.description.toLowerCase().includes(q) ||
+      item.tags.some((t) => t.includes(q))
+    );
+  });
+}

@@ -15,6 +15,8 @@ const aliasMap = {
   '@parametric': path.resolve(root, 'src/libs/parametric'),
   '@scripting': path.resolve(root, 'src/libs/scripting'),
   '@agent': path.resolve(root, 'src/libs/agent'),
+  '@cam': path.resolve(root, 'src/libs/cam'),
+  '@niche': path.resolve(root, 'src/libs/niche'),
   '@engine': path.resolve(root, 'src/engine'),
   '@components': path.resolve(root, 'src/components'),
 };

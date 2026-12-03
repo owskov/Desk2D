@@ -53,6 +53,11 @@ import {
   summarizeEntityCompact,
 } from './inspect';
 import { renderAnnotatedSvgPreview } from './preview';
+import {
+  buildMarkupAssistTrace,
+  executeNaturalSelectionCommand,
+  runPreExportDrawingAudit,
+} from './v4AiAssist';
 
 const VALID_UNITS = new Set<CadUnit>(['mm', 'cm', 'm', 'in', 'ft']);
 const VALID_TEMPLATES = new Set(['blank', 'floorplan', 'flange']);
@@ -2292,8 +2297,56 @@ export async function executeAgentTool(
             const res = runCompareCheck(session.doc, otherDoc, tol);
             return { ok: true, mutated: false, summary: res.summary, data: res.data };
           }
+          case 'pre_export_audit': {
+            const report = runPreExportDrawingAudit(session.doc);
+            return {
+              ok: true,
+              mutated: false,
+              summary: report.summary,
+              data: { passed: report.passed, findings: report.findings, summary: report.summary },
+            };
+          }
+          case 'nl_batch': {
+            const instr = typeof args.instruction === 'string' ? args.instruction.trim() : '';
+            if (!instr) {
+              return { ok: false, summary: 'Missing instruction.', error: 'nl_batch requires a non-empty instruction string.' };
+            }
+            const res = executeNaturalSelectionCommand(session.doc, instr);
+            const mutated = res.applied && res.doc !== session.doc;
+            if (mutated) {
+              sessionMgr.setSessionDocument(sessionId, res.doc, { recordUndo: true });
+            }
+            return await notifyIfMutated({
+              ok: true,
+              mutated,
+              summary: res.actionDescription,
+              data: { matchedIds: res.matchedIds, applied: res.applied, auditTrail: res.auditTrail },
+            });
+          }
+          case 'markup_assist': {
+            const rawNotes = Array.isArray(args.notes) ? args.notes : [];
+            const notes = rawNotes
+              .filter((n): n is Record<string, unknown> => Boolean(n && typeof n === 'object'))
+              .map((n, i) => {
+                const pos = parsePoint(n.position ?? { x: n.x, y: n.y }, `notes[${i}].position`);
+                const comment = typeof n.comment === 'string' ? n.comment : typeof n.text === 'string' ? n.text : '';
+                return { x: pos.x, y: pos.y, comment };
+              })
+              .filter((n) => n.comment.trim().length > 0);
+            if (notes.length === 0) {
+              return { ok: false, summary: 'No valid markup notes provided.', error: 'markup_assist requires a non-empty notes array.' };
+            }
+            const res = buildMarkupAssistTrace(session.doc, notes);
+            sessionMgr.setSessionDocument(sessionId, res.doc, { recordUndo: true });
+            return await notifyIfMutated({
+              ok: true,
+              mutated: true,
+              summary: `Added ${notes.length} review markup(s) to non-destructive TRACE "${res.trace.name}".`,
+              data: { traceId: res.trace.id, addedEntities: res.trace.entities.length, proposals: res.proposals },
+            });
+          }
           default:
-            return { ok: false, summary: `Unsupported mode "${mode}".`, error: 'mode must be distance, area, intersections, audit, overkill, count, or compare.' };
+            return { ok: false, summary: `Unsupported mode "${mode}".`, error: 'mode must be distance, area, intersections, audit, overkill, count, compare, pre_export_audit, nl_batch, or markup_assist.' };
         }
       }
 

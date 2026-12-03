@@ -645,6 +645,7 @@ export function writeDwg(doc: CadDocument): Uint8Array {
     for (const tk of computeDimensionTicks(e, g, doc)) {
       if (tk.kind === 'archtick') {
         writeLine(layerIdx, tk.p1, tk.p2);
+        if (tk.ext) writeLine(layerIdx, tk.ext[0], tk.ext[1]);
       } else {
         writeFilledLoops(layerIdx, [tk.kind === 'dot' ? tk.loop : tk.triangle]);
       }

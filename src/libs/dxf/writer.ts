@@ -753,6 +753,7 @@ function emitDimensionPrimitives(
   for (const tk of computeDimensionTicks(e, g, doc)) {
     if (tk.kind === 'archtick') {
       emitDxfLine(b, e, tk.p1, tk.p2, activeClips, ownerHandle, inPaperSpace);
+      if (tk.ext) emitDxfLine(b, e, tk.ext[0], tk.ext[1], activeClips, ownerHandle, inPaperSpace);
     } else {
       let loops: Point2D[][] = [(tk.kind === 'dot' ? tk.loop : tk.triangle).map((p) => ({ x: p.x, y: p.y }))];
       if (isClipped) {

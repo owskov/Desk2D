@@ -7,6 +7,7 @@ import {
   bboxSize,
   computeMLineOutlines,
   decomposePolyline,
+  generateCustomPatSegments,
   generateHatchSegments,
   isBBoxValid,
   matBlockTransform,
@@ -25,17 +26,21 @@ import {
   computeDimensionGeometry,
   computeDimensionTextPos,
   computeDimensionTicks,
+  computeMLineOutlineSegments,
   documentBBox,
   getToleranceDisplayRows,
   isEntityVisible,
+  layoutStrokeTextSegments,
   LINETYPE_DASHES,
   resolveDimStyle,
+  resolveDynamicInsertEntities,
+  resolveEffectiveLayerStyle,
   resolveEntityColor,
   resolveEntityLinetype,
   resolveEntityLineweight,
-  resolveInsertEntities,
   sampleSplineEntity,
   transformEntityByMatrix,
+  wrapDimLabel,
 } from '@core/index';
 
 export interface SvgExportOptions {
@@ -125,11 +130,14 @@ function renderEntitySvg(
 ): string[] {
   if (depth > 8) return [];
   const out: string[] = [];
-  const rawColor = resolveEntityColor(entity, doc, opts.theme, parentColor);
+  const secStyle = entity.sectionStyleId
+    ? doc.sectionStyles?.find((s) => s.id === entity.sectionStyleId || s.name === entity.sectionStyleId)
+    : undefined;
+  const rawColor = secStyle?.strokeColor ?? resolveEntityColor(entity, doc, opts.theme, parentColor);
   const fallbackCol = opts.theme === 'light' ? '#111827' : '#f8fafc';
   const color = opts.monochrome ? fallbackCol : safeSvgColor(rawColor, fallbackCol);
   const lt = resolveEntityLinetype(entity, doc);
-  const lw = Math.max(0.15, resolveEntityLineweight(entity, doc)) * strokeScale;
+  const lw = Math.max(0.15, secStyle?.lineweight ?? resolveEntityLineweight(entity, doc)) * strokeScale;
   const dashes = Object.prototype.hasOwnProperty.call(LINETYPE_DASHES, lt) ? LINETYPE_DASHES[lt] : [];
   const dashAttr =
     dashes.length > 0
@@ -137,6 +145,11 @@ function renderEntitySvg(
       : '';
 
   const strokeAttrs = `stroke="${color}" stroke-width="${fmt(lw)}" fill="none" stroke-linecap="round" stroke-linejoin="round"${dashAttr}`;
+  const secFillCol = !opts.monochrome && secStyle?.fillColor && (secStyle.fillOpacity ?? 1) > 1e-4 ? safeSvgColor(secStyle.fillColor, color) : null;
+  const secFillOp = secStyle?.fillOpacity !== undefined ? Math.max(0, Math.min(1, secStyle.fillOpacity)) : 1;
+  const closedStrokeAttrs = secFillCol
+    ? `stroke="${color}" stroke-width="${fmt(lw)}" fill="${secFillCol}" fill-opacity="${fmt(secFillOp)}" stroke-linecap="round" stroke-linejoin="round"${dashAttr}`
+    : strokeAttrs;
 
   // Note: CAD Y is up; SVG Y is down -> flip Y with -y!
   const Y = (y: number) => fmt(-y);
@@ -163,14 +176,19 @@ function renderEntitySvg(
         }
       }
       if (entity.closed) d += ' Z';
-      const wAttr = entity.width ? `stroke="${color}" stroke-width="${fmt(entity.width)}" fill="none" stroke-linejoin="round"${dashAttr}` : strokeAttrs;
+      const fillPart = entity.closed && secFillCol ? `fill="${secFillCol}" fill-opacity="${fmt(secFillOp)}"` : 'fill="none"';
+      const wAttr = entity.width
+        ? `stroke="${color}" stroke-width="${fmt(entity.width)}" ${fillPart} stroke-linejoin="round"${dashAttr}`
+        : entity.closed
+          ? closedStrokeAttrs
+          : strokeAttrs;
       out.push(`<path d="${d}" ${wAttr}/>`);
       break;
     }
 
     case 'circle':
       out.push(
-        `<circle cx="${fmt(entity.center.x)}" cy="${Y(entity.center.y)}" r="${fmt(entity.radius)}" ${strokeAttrs}/>`,
+        `<circle cx="${fmt(entity.center.x)}" cy="${Y(entity.center.y)}" r="${fmt(entity.radius)}" ${closedStrokeAttrs}/>`,
       );
       break;
 
@@ -189,16 +207,14 @@ function renderEntitySvg(
     }
 
     case 'ellipse': {
-      const pts =
-        entity.startAngle !== undefined && entity.endAngle !== undefined
-          ? sampleEllipticalArc(entity, 72)
-          : sampleEllipse(entity, 72);
+      const isFull = entity.startAngle === undefined || entity.endAngle === undefined;
+      const pts = !isFull ? sampleEllipticalArc(entity, 72) : sampleEllipse(entity, 72);
       if (pts.length < 2) break;
       const d =
         `M ${fmt(pts[0].x)} ${Y(pts[0].y)} ` +
         pts.slice(1).map((p) => `L ${fmt(p.x)} ${Y(p.y)}`).join(' ') +
-        (entity.startAngle === undefined ? ' Z' : '');
-      out.push(`<path d="${d}" ${strokeAttrs}/>`);
+        (isFull ? ' Z' : '');
+      out.push(`<path d="${d}" ${isFull ? closedStrokeAttrs : strokeAttrs}/>`);
       break;
     }
 
@@ -209,7 +225,7 @@ function renderEntitySvg(
         `M ${fmt(pts[0].x)} ${Y(pts[0].y)} ` +
         pts.slice(1).map((p) => `L ${fmt(p.x)} ${Y(p.y)}`).join(' ') +
         (entity.closed ? ' Z' : '');
-      out.push(`<path d="${d}" ${strokeAttrs}/>`);
+      out.push(`<path d="${d}" ${entity.closed ? closedStrokeAttrs : strokeAttrs}/>`);
       break;
     }
 
@@ -246,6 +262,25 @@ function renderEntitySvg(
       const hasObl = Math.abs(oblDeg) > 1e-3;
       const hasRot = Math.abs(rotDeg) > 1e-3;
       const resolvedText = evaluateFieldText(entity.fieldExpr || entity.text, doc, entity);
+      if (tStyle?.strokeFont && tStyle.strokeFont !== 'none') {
+        const strokes = layoutStrokeTextSegments(
+          resolvedText,
+          entity.position,
+          entity.height,
+          entity.rotation,
+          tStyle.strokeFont,
+          wf,
+          entity.align,
+        );
+        if (strokes.length > 0) {
+          const d = strokes
+            .filter((s) => s.length >= 2)
+            .map((s) => `M ${fmt(s[0].x)} ${Y(s[0].y)} ` + s.slice(1).map((p) => `L ${fmt(p.x)} ${Y(p.y)}`).join(' '))
+            .join(' ');
+          if (d) out.push(`<path d="${d}" stroke="${color}" stroke-width="${fmt(lw)}" fill="none" stroke-linecap="round" stroke-linejoin="round"/>`);
+        }
+        break;
+      }
       if (hasWf || hasObl) {
         const tfParts = [`translate(${fmt(entity.position.x)} ${Y(entity.position.y)})`];
         if (hasRot) tfParts.push(`rotate(${fmt(rotDeg)})`);
@@ -330,6 +365,24 @@ function renderEntitySvg(
           )
           .join(' ');
         out.push(`<path d="${d}" fill="${color}" fill-opacity="${entity.solidOpacity ?? 0.35}" fill-rule="evenodd" stroke="none"/>`);
+      } else if (entity.customPatternName) {
+        const customDef = doc.customHatchPatterns?.find(
+          (p) => p.name.toLowerCase() === entity.customPatternName!.toLowerCase(),
+        );
+        if (customDef) {
+          const segs = generateCustomPatSegments(
+            entity.loops,
+            { name: customDef.name, description: customDef.description ?? '', lines: customDef.lines },
+            entity.scale,
+            entity.angle,
+          );
+          if (segs.length > 0) {
+            const d = segs
+              .map(([p1, p2]) => `M ${fmt(p1.x)} ${Y(p1.y)} L ${fmt(p2.x)} ${Y(p2.y)}`)
+              .join(' ');
+            out.push(`<path d="${d}" stroke="${color}" stroke-width="${fmt(lw * 0.75)}" fill="none"/>`);
+          }
+        }
       } else {
         const segs = generateHatchSegments(entity.loops, entity.pattern, entity.angle, entity.scale);
         if (segs.length > 0) {
@@ -362,6 +415,9 @@ function renderEntitySvg(
       for (const tk of computeDimensionTicks(entity, g, doc)) {
         if (tk.kind === 'archtick') {
           parts.push(`<line x1="${fmt(tk.p1.x)}" y1="${Y(tk.p1.y)}" x2="${fmt(tk.p2.x)}" y2="${Y(tk.p2.y)}" ${strokeAttrs}/>`);
+          if (tk.ext) {
+            parts.push(`<line x1="${fmt(tk.ext[0].x)}" y1="${Y(tk.ext[0].y)}" x2="${fmt(tk.ext[1].x)}" y2="${Y(tk.ext[1].y)}" ${strokeAttrs}/>`);
+          }
         } else if (tk.kind === 'dot') {
           parts.push(`<circle cx="${fmt(tk.tip.x)}" cy="${Y(tk.tip.y)}" r="${fmt(tk.radius)}" fill="${color}"/>`);
         } else {
@@ -377,9 +433,24 @@ function renderEntitySvg(
       }
       const rotDeg = -(g.textAngle * RAD2DEG);
       const tpos = computeDimensionTextPos(g, th);
-      parts.push(
-        `<text x="${fmt(tpos.x)}" y="${Y(tpos.y)}" fill="${color}" font-family="Inter, Arial, sans-serif" font-size="${fmt(th * 1.1)}" text-anchor="middle" transform="rotate(${fmt(rotDeg)} ${fmt(tpos.x)} ${Y(tpos.y)})">${escXml(g.label)}</text>`,
-      );
+      const wrapW = ds.multilineWrapWidth && ds.multilineWrapWidth > 0 ? ds.multilineWrapWidth * sc : undefined;
+      const wrappedLines = wrapDimLabel(g.label, wrapW, th);
+      const lineStep = th * 1.2;
+      if (wrappedLines.length <= 1) {
+        parts.push(
+          `<text x="${fmt(tpos.x)}" y="${Y(tpos.y)}" fill="${color}" font-family="Inter, Arial, sans-serif" font-size="${fmt(th * 1.1)}" text-anchor="middle" transform="rotate(${fmt(rotDeg)} ${fmt(tpos.x)} ${Y(tpos.y)})">${escXml(wrappedLines[0] ?? g.label)}</text>`,
+        );
+      } else {
+        const tspans = wrappedLines
+          .map(
+            (ln, li) =>
+              `<tspan x="${fmt(tpos.x)}" y="${Y(tpos.y + (wrappedLines.length - 1 - li) * lineStep)}">${escXml(ln)}</tspan>`,
+          )
+          .join('');
+        parts.push(
+          `<text fill="${color}" font-family="Inter, Arial, sans-serif" font-size="${fmt(th * 1.1)}" text-anchor="middle" transform="rotate(${fmt(rotDeg)} ${fmt(tpos.x)} ${Y(tpos.y)})">${tspans}</text>`,
+        );
+      }
       out.push(`<g>${parts.join('')}</g>`);
       break;
     }
@@ -421,7 +492,7 @@ function renderEntitySvg(
     }
 
     case 'insert': {
-      const children = resolveInsertEntities(entity, doc);
+      const children = resolveDynamicInsertEntities(entity, doc);
       const childSvg: string[] = [];
       for (const ch of children) {
         if (!isEntityVisible(ch, doc)) continue;
@@ -448,10 +519,16 @@ function renderEntitySvg(
 
     case 'mline': {
       const { left, right } = computeMLineOutlines(entity.points, entity.width, entity.justification, entity.closed);
-      for (const arr of [left, right]) {
-        if (arr.length < 2) continue;
-        const d = `M ${fmt(arr[0].x)} ${Y(arr[0].y)} ` + arr.slice(1).map((p) => `L ${fmt(p.x)} ${Y(p.y)}`).join(' ') + (entity.closed ? ' Z' : '');
-        out.push(`<path d="${d}" ${strokeAttrs}/>`);
+      if (entity.openings && entity.openings.length > 0) {
+        for (const [p1, p2] of computeMLineOutlineSegments(entity)) {
+          out.push(`<line x1="${fmt(p1.x)}" y1="${Y(p1.y)}" x2="${fmt(p2.x)}" y2="${Y(p2.y)}" ${strokeAttrs}/>`);
+        }
+      } else {
+        for (const arr of [left, right]) {
+          if (arr.length < 2) continue;
+          const d = `M ${fmt(arr[0].x)} ${Y(arr[0].y)} ` + arr.slice(1).map((p) => `L ${fmt(p.x)} ${Y(p.y)}`).join(' ') + (entity.closed ? ' Z' : '');
+          out.push(`<path d="${d}" ${strokeAttrs}/>`);
+        }
       }
       if (!entity.closed && entity.caps && left.length >= 2 && right.length >= 2) {
         out.push(`<line x1="${fmt(left[0].x)}" y1="${Y(left[0].y)}" x2="${fmt(right[0].x)}" y2="${Y(right[0].y)}" ${strokeAttrs}/>`);
@@ -572,12 +649,19 @@ function renderEntitySvg(
 
     case 'xref': {
       if (entity.loaded) {
+        const xrefDoc =
+          entity.layerOverrides && Object.keys(entity.layerOverrides).length > 0
+            ? {
+                ...doc,
+                layers: doc.layers.map((l) => resolveEffectiveLayerStyle(l, entity.layerOverrides)),
+              }
+            : doc;
         const m = matBlockTransform(entity.position, entity.rotation, entity.scaleX, entity.scaleY, { x: 0, y: 0 });
         const childSvg: string[] = [];
         for (const ch of entity.entities) {
-          if (!isEntityVisible(ch, doc)) continue;
+          if (!isEntityVisible(ch, xrefDoc)) continue;
           const worldCh = transformEntityByMatrix(ch, m);
-          childSvg.push(...renderEntitySvg(worldCh, doc, opts, strokeScale, color, clipDefs, depth + 1));
+          childSvg.push(...renderEntitySvg(worldCh, xrefDoc, opts, strokeScale, color, clipDefs, depth + 1));
         }
         const opAttr = entity.opacity < 0.99 ? ` opacity="${fmt(entity.opacity)}"` : '';
         if (entity.clipPolygon && entity.clipPolygon.length >= 3 && clipDefs) {

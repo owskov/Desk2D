@@ -5,6 +5,7 @@ import {
   computeMLineOutlines,
   decomposePolyline,
   dist,
+  generateCustomPatSegments,
   generateHatchSegments,
   isBBoxValid,
   matBlockTransform,
@@ -24,6 +25,8 @@ import {
   computeDimensionArrowheads,
   computeDimensionGeometry,
   computeDimensionTextPos,
+  computeDimensionTicks,
+  computeMLineOutlineSegments,
   documentBBox,
   DocumentSceneIndex,
   EntityGrip,
@@ -40,17 +43,21 @@ import {
   isEntityVisible,
   isLargeDocumentForIndex,
   LayoutConfig,
+  layoutStrokeTextSegments,
   LINETYPE_DASHES,
   MAX_BLOCK_RECURSION_DEPTH,
   PAPER_SIZES_MM,
   resolveDimStyle,
   resolveDynamicInsertEntities,
+  resolveEffectiveLayerStyle,
   resolveEntityColor,
   resolveEntityLinetype,
   resolveEntityLineweight,
   SnapResult,
   transformEntityByMatrix,
+  wrapDimLabel,
 } from '@core/index';
+import { analyzeParametricDof, type ParametricDofAnalysis } from '@parametric/index';
 import { evaluateFieldText } from '@scripting/index';
 import {
   applyClipPolygon,
@@ -1368,6 +1375,17 @@ interface DrawCtx {
   isPaperSpace?: boolean;
 }
 
+const DOF_CACHE = new WeakMap<CadDocument, ParametricDofAnalysis>();
+function getCachedDof(doc: CadDocument): ParametricDofAnalysis | null {
+  if (!doc.settings.showConstraints || !doc.constraints || doc.constraints.length === 0) return null;
+  let cached = DOF_CACHE.get(doc);
+  if (!cached) {
+    cached = analyzeParametricDof(doc);
+    DOF_CACHE.set(doc, cached);
+  }
+  return cached;
+}
+
 function drawEntity(
   ctx: CanvasRenderingContext2D,
   entity: CadEntity,
@@ -1377,17 +1395,31 @@ function drawEntity(
 ): void {
   if (depth > MAX_BLOCK_RECURSION_DEPTH) return;
   const { toScreen, zoom } = dc;
-  const rawColor = resolveEntityColor(entity, doc, dc.theme, dc.parentColor);
+  // FR-015: Resolve named Section / Graphic Style if assigned on entity
+  const secStyle = entity.sectionStyleId
+    ? doc.sectionStyles?.find((s) => s.id === entity.sectionStyleId || s.name === entity.sectionStyleId)
+    : undefined;
+  const rawColor = secStyle?.strokeColor ?? resolveEntityColor(entity, doc, dc.theme, dc.parentColor);
+  // FR-019: Color-code constrained entities by parametric DOF status when showConstraints is enabled
+  const dofReport = !dc.ghost && !dc.selected && !dc.monochrome ? getCachedDof(doc)?.entities[entity.id] : undefined;
+  const dofColor =
+    dofReport?.status === 'over'
+      ? '#ef4444'
+      : dofReport?.status === 'full'
+        ? '#22c55e'
+        : dofReport?.status === 'under'
+          ? '#38bdf8'
+          : undefined;
   const color = dc.ghost
     ? '#38bdf8'
     : dc.selected
       ? '#60a5fa'
       : dc.monochrome
         ? '#111827'
-        : rawColor;
+        : dofColor ?? rawColor;
 
   const lt = resolveEntityLinetype(entity, doc);
-  const lwMm = resolveEntityLineweight(entity, doc);
+  const lwMm = secStyle?.lineweight ?? resolveEntityLineweight(entity, doc);
   const baseWidth = doc.settings.showLineweights
     ? Math.max(1, lwMm * 4.5)
     : 1.35;
@@ -1423,6 +1455,17 @@ function drawEntity(
     ctx.setLineDash([]);
   }
 
+  const fillSectionPathIfConfigured = () => {
+    if (!secStyle?.fillColor || dc.ghost || dc.monochrome) return;
+    const op = secStyle.fillOpacity ?? 1;
+    if (op <= 1e-4) return;
+    ctx.save();
+    ctx.fillStyle = secStyle.fillColor;
+    ctx.globalAlpha *= Math.max(0, Math.min(1, op));
+    ctx.fill();
+    ctx.restore();
+  };
+
   switch (entity.type) {
     case 'line': {
       const a = toScreen(entity.p1);
@@ -1455,7 +1498,10 @@ function drawEntity(
           }
         }
       }
-      if (entity.closed) ctx.closePath();
+      if (entity.closed) {
+        ctx.closePath();
+        fillSectionPathIfConfigured();
+      }
       ctx.stroke();
       break;
     }
@@ -1466,6 +1512,7 @@ function drawEntity(
       if (r < 0.3) break;
       ctx.beginPath();
       ctx.arc(c.x, c.y, r, 0, Math.PI * 2);
+      fillSectionPathIfConfigured();
       ctx.stroke();
       break;
     }
@@ -1494,7 +1541,10 @@ function drawEntity(
         const sp = toScreen(pts[i]);
         ctx.lineTo(sp.x, sp.y);
       }
-      if (entity.startAngle === undefined || entity.endAngle === undefined) ctx.closePath();
+      if (entity.startAngle === undefined || entity.endAngle === undefined) {
+        ctx.closePath();
+        fillSectionPathIfConfigured();
+      }
       ctx.stroke();
       break;
     }
@@ -1509,7 +1559,10 @@ function drawEntity(
         const sp = toScreen(pts[i]);
         ctx.lineTo(sp.x, sp.y);
       }
-      if (entity.closed) ctx.closePath();
+      if (entity.closed) {
+        ctx.closePath();
+        fillSectionPathIfConfigured();
+      }
       ctx.stroke();
       if (entity.mode === 'cv' && (dc.selected || dc.hovered)) {
         drawSplineControlPolygon(ctx, entity, toScreen);
@@ -1591,6 +1644,32 @@ function drawEntity(
       const wf = entity.widthFactor ?? tStyle?.widthFactor ?? 1;
       const obl = ((entity.obliqueDeg ?? tStyle?.obliqueDeg ?? 0) * Math.PI) / 180;
       const textStr = evaluateFieldText(entity.fieldExpr || entity.text, doc, entity);
+      if (tStyle?.strokeFont && tStyle.strokeFont !== 'none') {
+        const strokes = layoutStrokeTextSegments(
+          textStr,
+          entity.position,
+          entity.height * annoScale,
+          entity.rotation,
+          tStyle.strokeFont,
+          wf,
+          entity.align,
+        );
+        ctx.save();
+        ctx.setLineDash([]);
+        ctx.beginPath();
+        for (const stroke of strokes) {
+          if (stroke.length < 2) continue;
+          const s0 = toScreen(stroke[0]);
+          ctx.moveTo(s0.x, s0.y);
+          for (let i = 1; i < stroke.length; i++) {
+            const si = toScreen(stroke[i]);
+            ctx.lineTo(si.x, si.y);
+          }
+        }
+        ctx.stroke();
+        ctx.restore();
+        break;
+      }
       ctx.save();
       ctx.translate(p.x, p.y);
       ctx.rotate(-entity.rotation);
@@ -1667,6 +1746,27 @@ function drawEntity(
         }
         ctx.fill('evenodd');
         ctx.restore();
+      } else if (entity.customPatternName) {
+        const customDef = doc.customHatchPatterns?.find(
+          (p) => p.name.toLowerCase() === entity.customPatternName!.toLowerCase(),
+        );
+        if (customDef) {
+          const patSegs = generateCustomPatSegments(
+            entity.loops,
+            { name: customDef.name, description: customDef.description ?? '', lines: customDef.lines },
+            entity.scale,
+            entity.angle,
+          );
+          ctx.lineWidth = Math.max(0.8, strokeWidth * 0.72);
+          ctx.beginPath();
+          for (const [p1, p2] of patSegs) {
+            const a = toScreen(p1);
+            const b = toScreen(p2);
+            ctx.moveTo(a.x, a.y);
+            ctx.lineTo(b.x, b.y);
+          }
+          ctx.stroke();
+        }
       } else {
         const segs = getCachedHatchSegments(entity);
         ctx.lineWidth = Math.max(0.8, strokeWidth * 0.72);
@@ -1723,14 +1823,48 @@ function drawEntity(
         ctx.stroke();
       }
 
+      const drawResolvedTicks = () => {
+        for (const tk of computeDimensionTicks(entity, g, doc)) {
+          if (tk.kind === 'archtick') {
+            const p1 = toScreen(tk.p1);
+            const p2 = toScreen(tk.p2);
+            ctx.beginPath();
+            ctx.moveTo(p1.x, p1.y);
+            ctx.lineTo(p2.x, p2.y);
+            ctx.stroke();
+            if (tk.ext) {
+              const e1 = toScreen(tk.ext[0]);
+              const e2 = toScreen(tk.ext[1]);
+              ctx.beginPath();
+              ctx.moveTo(e1.x, e1.y);
+              ctx.lineTo(e2.x, e2.y);
+              ctx.stroke();
+            }
+          } else if (tk.kind === 'dot') {
+            const tc = toScreen(tk.tip);
+            ctx.beginPath();
+            ctx.arc(tc.x, tc.y, Math.max(1.2, tk.radius * zoom), 0, Math.PI * 2);
+            ctx.fill();
+          } else {
+            const t0 = toScreen(tk.triangle[0]);
+            const t1 = toScreen(tk.triangle[1]);
+            const t2 = toScreen(tk.triangle[2]);
+            ctx.beginPath();
+            ctx.moveTo(t0.x, t0.y);
+            ctx.lineTo(t1.x, t1.y);
+            ctx.lineTo(t2.x, t2.y);
+            ctx.closePath();
+            ctx.fill();
+          }
+        }
+      };
+
       if (g.arc) {
         const c = toScreen(g.arc.center);
         ctx.beginPath();
         ctx.arc(c.x, c.y, g.arc.radius * zoom, -g.arc.startAngle, -g.arc.endAngle, true);
         ctx.stroke();
-        for (const ah of computeDimensionArrowheads(entity, g, arr)) {
-          drawDimTick(ctx, ah.tip, ah.dirAngle, arr, ds.tickStyle, toScreen);
-        }
+        drawResolvedTicks();
       } else if (!(entity.dimType === 'jogged' && entity.jogPoint)) {
         const a = toScreen(g.dimLineStart);
         const b = toScreen(g.dimLineEnd);
@@ -1738,11 +1872,7 @@ function drawEntity(
         ctx.moveTo(a.x, a.y);
         ctx.lineTo(b.x, b.y);
         ctx.stroke();
-
-        // Dimension Ticks / Arrows (radius draws rim arrow only; respects named dimStyle & tickStyle)
-        for (const ah of computeDimensionArrowheads(entity, g, arr)) {
-          drawDimTick(ctx, ah.tip, ah.dirAngle, arr, ds.tickStyle, toScreen);
-        }
+        drawResolvedTicks();
       }
 
       const fontSize = dc.isPaperSpace ? Math.max(2.5, th * zoom * 1.05) : Math.max(6, th * zoom * 1.05);
@@ -1753,7 +1883,12 @@ function drawEntity(
       ctx.font = `600 ${fontSize}px "Inter", "Segoe UI", Arial, sans-serif`;
       ctx.textAlign = 'center';
       ctx.textBaseline = 'alphabetic';
-      ctx.fillText(g.label, 0, 0);
+      const wrapW = ds.multilineWrapWidth && ds.multilineWrapWidth > 0 ? ds.multilineWrapWidth * sc : undefined;
+      const wrappedLines = wrapDimLabel(g.label, wrapW, th);
+      const lineStepPx = fontSize * 1.2;
+      for (let li = 0; li < wrappedLines.length; li++) {
+        ctx.fillText(wrappedLines[li], 0, (li - (wrappedLines.length - 1)) * lineStepPx);
+      }
       ctx.restore();
       drawDimensionExtras(ctx, entity, toScreen, zoom, color, dc.theme, doc);
       break;
@@ -1848,11 +1983,18 @@ function drawEntity(
         applyClipPolygon(ctx, entity.clipPolygon, toScreen);
       }
       if (entity.loaded) {
+        const xrefDoc =
+          entity.layerOverrides && Object.keys(entity.layerOverrides).length > 0
+            ? {
+                ...doc,
+                layers: doc.layers.map((l) => resolveEffectiveLayerStyle(l, entity.layerOverrides)),
+              }
+            : doc;
         const m = matBlockTransform(entity.position, entity.rotation, entity.scaleX, entity.scaleY, { x: 0, y: 0 });
         for (const ch of entity.entities) {
-          if (!isEntityVisible(ch, doc)) continue;
+          if (!isEntityVisible(ch, xrefDoc)) continue;
           const t = transformEntityByMatrix(ch, m);
-          drawEntity(ctx, t, doc, { ...dc, selected: false, hovered: false }, depth + 1);
+          drawEntity(ctx, t, xrefDoc, { ...dc, selected: false, hovered: false }, depth + 1);
         }
       }
       ctx.restore();
@@ -1884,20 +2026,33 @@ function drawEntity(
 
     case 'mline': {
       const { left, right } = computeMLineOutlines(entity.points, entity.width, entity.justification, entity.closed);
-      const drawLoop = (pts: Point2D[]) => {
-        if (pts.length < 2) return;
+      if (entity.openings && entity.openings.length > 0) {
+        // FR-042: True geometric wall-opening split with jamb caps (zero background-color mismatch!)
+        const splitSegs = computeMLineOutlineSegments(entity);
         ctx.beginPath();
-        const f = toScreen(pts[0]);
-        ctx.moveTo(f.x, f.y);
-        for (let i = 1; i < pts.length; i++) {
-          const sp = toScreen(pts[i]);
-          ctx.lineTo(sp.x, sp.y);
+        for (const [p1, p2] of splitSegs) {
+          const a = toScreen(p1);
+          const b = toScreen(p2);
+          ctx.moveTo(a.x, a.y);
+          ctx.lineTo(b.x, b.y);
         }
-        if (entity.closed) ctx.closePath();
         ctx.stroke();
-      };
-      drawLoop(left);
-      drawLoop(right);
+      } else {
+        const drawLoop = (pts: Point2D[]) => {
+          if (pts.length < 2) return;
+          ctx.beginPath();
+          const f = toScreen(pts[0]);
+          ctx.moveTo(f.x, f.y);
+          for (let i = 1; i < pts.length; i++) {
+            const sp = toScreen(pts[i]);
+            ctx.lineTo(sp.x, sp.y);
+          }
+          if (entity.closed) ctx.closePath();
+          ctx.stroke();
+        };
+        drawLoop(left);
+        drawLoop(right);
+      }
       if (!entity.closed && entity.caps && left.length >= 2 && right.length >= 2) {
         const a0 = toScreen(left[0]), b0 = toScreen(right[0]);
         const a1 = toScreen(left[left.length - 1]), b1 = toScreen(right[right.length - 1]);
@@ -2017,6 +2172,7 @@ function drawDimTick(
   sizeWorld: number,
   style: 'arrow' | 'archtick' | 'dot',
   toScreen: (p: Point2D) => Point2D,
+  tickExtend = 0,
 ): void {
   const sTip = toScreen(tip);
   if (style === 'dot') {
@@ -2031,6 +2187,11 @@ function drawDimTick(
     ctx.beginPath();
     ctx.moveTo(a.x, a.y);
     ctx.lineTo(b.x, b.y);
+    if (tickExtend > 1e-5) {
+      const extEnd = toScreen(polarPoint(tip, -tickExtend, dirAngle));
+      ctx.moveTo(sTip.x, sTip.y);
+      ctx.lineTo(extEnd.x, extEnd.y);
+    }
     ctx.stroke();
     return;
   }
@@ -2343,9 +2504,16 @@ function renderPaperSpaceLayout(
       const vpOy = vy + vh * 0.5 + vpCenter.y * vpZoom;
       const vpMinW = { x: vpCenter.x - (vw * 0.5) / Math.max(vpZoom, 1e-9), y: vpCenter.y - (vh * 0.5) / Math.max(vpZoom, 1e-9) };
       const vpMaxW = { x: vpCenter.x + (vw * 0.5) / Math.max(vpZoom, 1e-9), y: vpCenter.y + (vh * 0.5) / Math.max(vpZoom, 1e-9) };
+      const vpDoc =
+        vp.layerOverrides && Object.keys(vp.layerOverrides).length > 0
+          ? {
+              ...doc,
+              layers: doc.layers.map((l) => resolveEffectiveLayerStyle(l, vp.layerOverrides)),
+            }
+          : doc;
       drawDocumentEntitiesFast(
         ctx,
-        doc,
+        vpDoc,
         {
           toScreen: vpToScreen,
           zoom: vpZoom,

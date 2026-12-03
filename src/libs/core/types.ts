@@ -46,12 +46,57 @@ export interface TextStyle {
   /** Optional stable DXF/AutoLISP table-record handle preserved across renames */
   handle?: string;
   fontFamily: 'sans' | 'mono' | 'serif';
+  /** Optional single-line stroke font for CNC engraving / classic SHX/LFF rendering (FR-023) */
+  strokeFont?: 'none' | 'simplex' | 'romans' | 'iso' | 'gothic';
   height: number; // 0 = variable
   widthFactor: number; // 1.0 default
   obliqueDeg: number; // 0 default
   bold: boolean;
   italic: boolean;
   annotative?: boolean;
+}
+
+export interface CustomPatLineDef {
+  angleDeg: number;
+  originX: number;
+  originY: number;
+  deltaX: number;
+  deltaY: number;
+  dashes: number[];
+}
+
+export interface CustomPatDefinition {
+  name: string;
+  description?: string;
+  lines: CustomPatLineDef[];
+}
+
+export interface SectionStyle {
+  id: string;
+  name: string;
+  strokeColor: string;
+  lineweight: number;
+  fillColor?: string;
+  fillOpacity?: number;
+  hatchPattern?: HatchPatternName;
+  hatchScale?: number;
+  hatchAngle?: number;
+  description?: string;
+}
+
+export interface WirePinRef {
+  insertId: string;
+  pinId: string;
+}
+
+export interface WireNet {
+  id: string;
+  wireNumber: string;
+  entityId: string;
+  from: WirePinRef;
+  to: WirePinRef;
+  signalName?: string;
+  gauge?: string;
 }
 
 export interface DimStyle {
@@ -82,6 +127,10 @@ export interface DimStyle {
   unitFormat?: number;
   /** Zero suppression bitmask ($DIMZIN / DXF 78: 4=leading, 8=trailing) */
   zeroSuppression?: number;
+  /** Architectural tick mark extension beyond extension line (FR-024) */
+  tickExtend?: number;
+  /** Auto-wrap width for multiline dimension text (0 = single line) (FR-024) */
+  multilineWrapWidth?: number;
   annotative?: boolean;
 }
 
@@ -151,6 +200,26 @@ export interface DrawingSettings {
   dynmode?: number;
   /** Exact AutoCAD CMDECHO setting (0 or 1) */
   cmdecho?: number;
+  /** HPGAPTOL — boundary gap tolerance for HATCH & BOUNDARY (FR-014) */
+  hatchGapTolerance?: number;
+  /** Hatch island detection mode (FR-014) */
+  hatchIslandMode?: 'normal' | 'outer' | 'ignore';
+  /** Rhino-style persistent selection across chained commands (FR-008) */
+  persistentSelection?: boolean;
+  /** Granular Undo/Redo: preserve camera, active layer & OSNAP when undoing (FR-012) */
+  granularUndo?: boolean;
+  /** Enforce strict Z=0 2D geometry on import/audit (FR-005) */
+  enforcePure2D?: boolean;
+  /** Right-click repeats last command / confirms (FR-013) */
+  rightClickRepeat?: boolean;
+  /** Suppress floating cursor badges during drafting (FR-013) */
+  suppressCursorBadges?: boolean;
+  /** Default uniform offset distance when placing dimensions (FR-020) */
+  dimDefaultOffset?: number;
+  /** Automatically stagger/avoid colliding dimension text (FR-020) */
+  dimAvoidOverlap?: boolean;
+  /** Palm rejection: stylus draws while touch fingers pan/zoom only (FR-018) */
+  stylusOnlyDraw?: boolean;
 }
 
 export interface UcsState {
@@ -203,12 +272,44 @@ export interface BaseEntity {
   annotative?: boolean;
   /** Associative array membership metadata */
   arrayMeta?: AssociativeArrayMeta;
+  /** Optional named SectionStyle override (FR-015) */
+  sectionStyleId?: string;
+  /** Optional woodworking Cut List / BOM part metadata (FR-041) */
+  cutListMeta?: {
+    partName?: string;
+    material?: string;
+    thickness?: number;
+    grainAngleDeg?: number;
+    quantity?: number;
+  };
+}
+
+export interface FilletMemoryMeta {
+  kind: 'fillet' | 'chamfer';
+  line1Id: string;
+  line2Id: string;
+  corner: Point2D;
+  /** Which endpoint of line1/line2 was trimmed (0 = p1, 1 = p2) */
+  line1End: 0 | 1;
+  line2End: 0 | 1;
+  value1: number;
+  value2?: number;
 }
 
 export interface LineEntity extends BaseEntity {
   type: 'line';
   p1: Point2D;
   p2: Point2D;
+  /** Memory metadata when created by CHAMFER (FR-006) */
+  filletMemory?: FilletMemoryMeta;
+}
+
+export interface SlotMeta {
+  kind: 'straight' | 'arc';
+  center1: Point2D;
+  center2: Point2D;
+  width: number;
+  arcCenter?: Point2D;
 }
 
 export interface PolylineEntity extends BaseEntity {
@@ -216,6 +317,8 @@ export interface PolylineEntity extends BaseEntity {
   vertices: PolylineVertex[];
   closed: boolean;
   width?: number;
+  /** Parametric slot metadata for SLOT / SLOTEQUAL (FR-004) */
+  slotMeta?: SlotMeta;
 }
 
 export interface CircleEntity extends BaseEntity {
@@ -231,6 +334,8 @@ export interface ArcEntity extends BaseEntity {
   startAngle: number; // radians CCW
   endAngle: number;   // radians CCW
   clockwise?: boolean;
+  /** Memory metadata when created by FILLET (FR-006) */
+  filletMemory?: FilletMemoryMeta;
 }
 
 export interface EllipseEntity extends BaseEntity {
@@ -318,6 +423,12 @@ export interface HatchEntity extends BaseEntity {
   solidOpacity?: number;
   /** Associative boundary source entity IDs (null/empty entries preserve loop index alignment for unmatched loops) */
   associativeIds?: (string | null)[];
+  /** Gap tolerance used when detecting boundaries (HPGAPTOL, FR-014) */
+  gapTolerance?: number;
+  /** Island detection mode (FR-014) */
+  islandMode?: 'normal' | 'outer' | 'ignore';
+  /** Optional custom imported .PAT pattern name (FR-015) */
+  customPatternName?: string;
 }
 
 export type GradientStyle = 'linear' | 'radial' | 'cylindrical' | 'spherical';
@@ -498,6 +609,22 @@ export interface TableEntity extends BaseEntity {
   mergedCells?: Array<{ row: number; col: number; rowSpan: number; colSpan: number }>;
   /** Optional raw formula expressions matching cells[r][c] */
   formulas?: Record<string, string>;
+  /** Optional bidirectional live worksheet binding (FR-022) */
+  worksheetBinding?: {
+    filterTypes?: EntityType[];
+    filterLayer?: string;
+    columns: string[];
+    bidirectional: boolean;
+    rowEntityIds: string[];
+  };
+}
+
+export interface MLineOpening {
+  id: string;
+  insertId: string;
+  segmentIndex: number;
+  offsetAlong: number;
+  width: number;
 }
 
 export interface MLineEntity extends BaseEntity {
@@ -507,6 +634,8 @@ export interface MLineEntity extends BaseEntity {
   justification: 'top' | 'zero' | 'bottom';
   closed: boolean;
   caps: boolean;
+  /** Smart wall openings auto-cut by door/window inserts (FR-042) */
+  openings?: MLineOpening[];
 }
 
 export interface ImageEntity extends BaseEntity {
@@ -522,10 +651,24 @@ export interface ImageEntity extends BaseEntity {
   clipPolygon?: Point2D[];
 }
 
+export interface LayerSymbologyOverride {
+  color?: string;
+  linetype?: Exclude<LinetypeName, 'BYLAYER'>;
+  lineweight?: number;
+  visible?: boolean;
+}
+
 export interface XrefEntity extends BaseEntity {
   type: 'xref';
   name: string;
   fileName: string;
+  /** Path mode & optional relative/resolved paths (FR-029) */
+  pathMode?: 'relative' | 'absolute';
+  relativePath?: string;
+  autoReload?: boolean;
+  visRetain?: boolean;
+  lastModifiedMs?: number;
+  layerOverrides?: Record<string, LayerSymbologyOverride>;
   position: Point2D;
   scaleX: number;
   scaleY: number;
@@ -582,6 +725,9 @@ export interface BlockAttributeDef {
   obliqueDeg?: number;
   layer?: string;
   color?: EntityColor;
+  /** Multiline attribute support (FR-027) */
+  multiline?: boolean;
+  width?: number;
 }
 
 export interface DynamicBlockParam {
@@ -594,6 +740,21 @@ export interface DynamicBlockParam {
   states?: Record<string, number[]>;
 }
 
+export interface BlockAttrParamLink {
+  tag: string;
+  paramId: string;
+  prop: 'stretchX' | 'stretchY' | 'extraRotation' | 'visibilityState';
+  /** Base numeric offset when converting attribute value <-> stretch delta */
+  baseValue?: number;
+}
+
+export interface BlockConnectionPin {
+  id: string;
+  name: string;
+  position: Point2D; // relative to block basePoint
+  direction?: 'left' | 'right' | 'up' | 'down';
+}
+
 export interface BlockDefinition {
   name: string;
   basePoint: Point2D;
@@ -601,6 +762,13 @@ export interface BlockDefinition {
   description?: string;
   attDefs?: BlockAttributeDef[];
   dynamicParams?: DynamicBlockParam[];
+  /** Auto-generated background wipeout mask behind block (FR-026) */
+  autoWipeout?: boolean;
+  wipeoutPadding?: number;
+  /** Bidirectional attribute <-> dynamic parameter links (FR-025) */
+  attrParamLinks?: BlockAttrParamLink[];
+  /** Electrical / schematic connection pins for smart wires (FR-044) */
+  connectionPins?: BlockConnectionPin[];
 }
 
 export type GeometricConstraintKind =
@@ -658,6 +826,8 @@ export interface PaperViewport {
   locked: boolean;
   frozenLayers: string[];
   clipPolygon?: Point2D[];
+  /** Per-viewport layer symbology overrides (MicroStation-style, FR-029) */
+  layerOverrides?: Record<string, LayerSymbologyOverride>;
 }
 
 export interface PlotStyleEntry {
@@ -734,6 +904,14 @@ export interface CadDocument {
   camera: CameraState;
   ucs: UcsState;
   namedViews: NamedView[];
+  /** Named graphic / section styles (FR-015) */
+  sectionStyles?: SectionStyle[];
+  /** Custom imported .PAT hatch definitions (FR-015) */
+  customHatchPatterns?: CustomPatDefinition[];
+  /** Electrical wire netlist connections (FR-044) */
+  wireNets?: WireNet[];
+  /** User-synced custom symbol palette folders (FR-028) */
+  paletteFolders?: Array<{ id: string; name: string; blocks: Record<string, BlockDefinition> }>;
   createdAt: string;
   modifiedAt: string;
 }
@@ -1015,7 +1193,7 @@ export function createBlankDocument(name = 'Drawing1', units: CadUnit = 'mm'): C
   return {
     id: `doc-${Math.random().toString(36).slice(2, 10)}`,
     name,
-    version: '3.0.0',
+    version: '4.0.0',
     entities: [],
     layers: createDefaultLayers(),
     currentLayer: '0',

@@ -25,7 +25,9 @@
       "@renderer/*": ["src/libs/renderer/*"],
       "@parametric/*": ["src/libs/parametric/*"],
       "@scripting/*": ["src/libs/scripting/*"],
-      "@agent/*": ["src/libs/agent/*"]
+      "@agent/*": ["src/libs/agent/*"],
+      "@cam/*": ["src/libs/cam/*"],
+      "@niche/*": ["src/libs/niche/*"]
     }
   },
   "include": ["src"]

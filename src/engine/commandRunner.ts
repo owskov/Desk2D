@@ -1,7 +1,14 @@
 import {
   angleBetweenPoints,
+  arcContinueFromTangent,
   arcEndpoints,
   arcFrom3Points,
+  arcFromCenterStartAngle,
+  arcFromStartCenterAngle,
+  arcFromStartCenterEnd,
+  arcFromStartCenterLength,
+  arcFromStartEndAngle,
+  arcFromStartEndDirection,
   arcFromStartEndRadius,
   bboxFromRect,
   circleFrom2Points,
@@ -17,8 +24,10 @@ import {
   Point2D,
   pointInPolygon,
   polygonArea,
+  polygonFromEdge,
   PolylineVertex,
   RAD2DEG,
+  rectangAdvancedVertices,
   regularPolygonVertices,
   sub,
   unitDir,
@@ -37,9 +46,11 @@ import {
   createCenterMark,
   createId,
   detectEnclosedLoops,
+  detectEnclosedLoopsWithGapTol,
   DimensionEntity,
   directDistancePoint,
   divideOrMeasureEntity,
+  divideOrMeasureWithBlock,
   effectiveLinearRotation,
   entityBBox,
   entityDistanceToPoint,
@@ -64,14 +75,18 @@ import {
   offsetEntity,
   overkillDocument,
   parseCadInput,
+  peditAdvanced,
   pickBestEntity,
   purgeDocument,
   rotateEntity,
   scaleEntity,
+  smartChamferTwoLines,
+  smartFilletTwoLines,
   stretchEntity,
   translateEntity,
   trimEntityAtPoint,
 } from '@core/index';
+import { healSmartWallOpenings, rerouteConnectedWires } from '@niche/index';
 import { bindDimensionAssociations } from '@parametric/index';
 import {
   tryComputeV3Preview,
@@ -79,6 +94,12 @@ import {
   tryHandleV3CommandPoint,
   tryStartV3Command,
 } from './v3Commands';
+import {
+  tryComputeV4Preview,
+  tryHandleV4CommandInput,
+  tryHandleV4CommandPoint,
+  tryStartV4Command,
+} from './v4Commands';
 
 export interface CommandOptionChip {
   label: string;
@@ -137,8 +158,14 @@ export function isObjectPickStep(state: ActiveCommandState | null): boolean {
     case 'BREAKATPOINT':
     case 'DIMBREAK':
     case 'NCOPY':
-    case 'TCOUNT':
+    case 'SYMOFFSET':
+    case 'RESTORECORNER':
+    case 'WALLOPENING':
+    case 'WIRECONNECT':
       return true;
+    case 'FILLETRAD':
+    case 'ARRAYEDIT':
+      return state.step === 0;
     case 'OFFSET':
       return !state.entityIds || state.entityIds.length === 0;
     case 'FILLET':
@@ -209,20 +236,26 @@ export interface CommandActionResult {
     | 'spell'
     | 'aliases'
     | 'field'
-    | 'attributes';
+    | 'attributes'
+    | 'v4Studio';
   zoomAction?: 'extents' | 'all' | { window: [Point2D, Point2D] } | { factor: number };
   exportAction?:
     | 'new'
     | 'dwg'
+    | 'dwgModern'
     | 'dxf'
     | 'svg'
+    | 'svgImport'
     | 'save'
+    | 'saveCanonicalGit'
     | 'imageAttach'
     | 'pdfImport'
     | 'xrefAttach'
     | 'etransmit'
     | 'wblock'
     | 'saveTemplate'
+    | 'shareViewer'
+    | 'importRedlines'
     | 'oops'
     | 'toggleQuickMeasure'
     | 'layUniso'
@@ -360,6 +393,8 @@ export function startCommand(
   const name = cmdName.toUpperCase();
   const v3Start = tryStartV3Command(name, doc, selectedIds);
   if (v3Start) return v3Start;
+  const v4Start = tryStartV4Command(name, doc, selectedIds);
+  if (v4Start) return v4Start;
   const selEntities = doc.entities.filter((e) => selectedIds.has(e.id) && !isEntityLocked(e, doc));
 
   switch (name) {
@@ -780,7 +815,10 @@ export function startCommand(
         const erased = selEntities.map((e) => cloneEntity(e));
         return {
           nextState: null,
-          docPatch: (d) => ({ ...d, entities: d.entities.filter((e) => !rm.has(e.id)) }),
+          docPatch: (d) => {
+            const cleaned = healSmartWallOpenings({ ...d, entities: d.entities.filter((e) => !rm.has(e.id)) }).doc;
+            return rerouteConnectedWires(cleaned).doc;
+          },
           pushUndo: true,
           selection: new Set(),
           erasedEntities: erased,
@@ -873,10 +911,14 @@ export function startCommand(
         nextState: {
           name: 'PEDIT',
           step: 0,
-          prompt: `PEDIT Enter option [${pl.closed ? 'Open' : 'Close'}/Width/Reverse]:`,
+          prompt: `PEDIT Enter option [${pl.closed ? 'Open' : 'Close'}/Join/Width/Fit/Spline/Decurve/Reverse]:`,
           options: [
             { label: pl.closed ? 'Open' : 'Close', keyword: pl.closed ? 'O' : 'C' },
+            { label: 'Join', keyword: 'J' },
             { label: 'Width', keyword: 'W' },
+            { label: 'Fit', keyword: 'F' },
+            { label: 'Spline', keyword: 'S' },
+            { label: 'Decurve', keyword: 'D' },
             { label: 'Reverse', keyword: 'R' },
           ],
           points: [],
@@ -964,10 +1006,15 @@ export function startCommand(
           name: 'ARC',
           step: 0,
           mode: '3P',
-          prompt: 'ARC Specify start point or [Center/Start-End-Radius]:',
+          prompt: 'ARC Specify start point or [Center/SER/SEA/SED/SCE/SCA/SCL/CSA/CSL/Continue]:',
           options: [
             { label: 'Center', keyword: 'C' },
-            { label: 'Start-End-Rad', keyword: 'SER' },
+            { label: 'SER', keyword: 'SER' },
+            { label: 'SEA', keyword: 'SEA' },
+            { label: 'SED', keyword: 'SED' },
+            { label: 'SCA', keyword: 'SCA' },
+            { label: 'SCL', keyword: 'SCL' },
+            { label: 'Continue', keyword: 'CONT' },
           ],
           points: [],
         },
@@ -978,8 +1025,13 @@ export function startCommand(
         nextState: {
           name: 'RECTANG',
           step: 0,
-          prompt: 'RECTANG Specify first corner point:',
-          options: [],
+          numbers: [0, 0, 0], // [chamfer, fillet, rotDeg]
+          prompt: 'RECTANG Specify first corner point or [Chamfer/Fillet/Rotation]:',
+          options: [
+            { label: 'Chamfer', keyword: 'C' },
+            { label: 'Fillet', keyword: 'F' },
+            { label: 'Rotation', keyword: 'R' },
+          ],
           points: [],
         },
       };
@@ -991,8 +1043,9 @@ export function startCommand(
           step: 0,
           mode: 'I',
           numbers: [doc.settings.polygonSides || 6],
-          prompt: `POLYGON Enter number of sides <${doc.settings.polygonSides || 6}> or click center:`,
+          prompt: `POLYGON Enter number of sides <${doc.settings.polygonSides || 6}>, [Edge], or click center:`,
           options: [
+            { label: 'Edge', keyword: 'E' },
             { label: '3', keyword: '3' },
             { label: '5', keyword: '5' },
             { label: '6', keyword: '6' },
@@ -1106,8 +1159,13 @@ export function startCommand(
         nextState: {
           name: 'HATCH',
           step: 0,
-          prompt: `HATCH Pick internal point inside closed boundary (Pattern=${doc.settings.hatchPattern}, Scale=${doc.settings.hatchScale}) or [Settings]:`,
-          options: [{ label: 'Settings', keyword: 'S' }],
+          prompt: `HATCH Pick internal point (Pattern=${doc.settings.hatchPattern}, Island=${doc.settings.hatchIslandMode ?? 'normal'}, GapTol=${doc.settings.hatchGapTolerance ?? 0}) or [Settings/Normal/Outer/Ignore/Pattern]:`,
+          options: [
+            { label: 'Settings', keyword: 'S' },
+            { label: 'Island: Normal', keyword: 'NORMAL' },
+            { label: 'Island: Outer', keyword: 'OUTER' },
+            { label: 'Island: Ignore', keyword: 'IGNORE' },
+          ],
           points: [],
         },
       };
@@ -1517,6 +1575,8 @@ export function handleCommandPoint(
 
   const v3Pt = tryHandleV3CommandPoint(state, worldPt, doc, pickTol);
   if (v3Pt) return v3Pt;
+  const v4Pt = tryHandleV4CommandPoint(state, worldPt, doc, pickTol);
+  if (v4Pt) return v4Pt;
   const base = () => makeBaseProps(doc);
   const prec = doc.settings.precision;
 
@@ -1738,53 +1798,138 @@ export function handleCommandPoint(
           logs: [`ARC created (R=${arc.radius.toFixed(prec)}).`],
         };
       }
-      if (mode === 'SER') {
+      if (mode === 'CONT') {
+        // Continue tangent from last line or arc endpoint
+        const lastCurve = [...doc.entities].reverse().find((e) => e.type === 'line' || e.type === 'arc');
+        if (!lastCurve) return { nextState: null, logs: ['ARC (Continue): No previous line or arc to continue from.'] };
+        let lastEnd: Point2D;
+        let lastTan: Point2D;
+        if (lastCurve.type === 'line') {
+          lastEnd = lastCurve.p2;
+          lastTan = unitDir(lastCurve.p1, lastCurve.p2);
+        } else {
+          const eps = arcEndpoints(lastCurve);
+          lastEnd = eps.end;
+          const a = lastCurve.endAngle;
+          lastTan = lastCurve.clockwise
+            ? { x: Math.sin(a), y: -Math.cos(a) }
+            : { x: -Math.sin(a), y: Math.cos(a) };
+        }
+        const arc = arcContinueFromTangent(lastEnd, lastTan, worldPt);
+        if (!arc) return { nextState: state, logs: ['ARC (Continue): Could not construct tangent arc to point.'] };
+        return {
+          nextState: null,
+          docPatch: (d) => ({ ...d, entities: [...d.entities, { ...base(), type: 'arc', ...arc }] }),
+          pushUndo: true,
+          logs: [`ARC (Continue) created (R=${arc.radius.toFixed(prec)}).`],
+        };
+      }
+      if (mode === 'SER' || mode === 'SEA' || mode === 'SED') {
         if (state.points.length === 0) {
-          return { nextState: { ...state, step: 1, points: [worldPt], basePoint: worldPt, prompt: 'ARC (SER) Specify end point of arc:', options: [] } };
+          return { nextState: { ...state, step: 1, points: [worldPt], basePoint: worldPt, prompt: `ARC (${mode}) Specify end point of arc:`, options: [] } };
         }
         if (state.points.length === 1) {
+          const prompt =
+            mode === 'SER'
+              ? 'ARC (SER) Enter radius (positive=minor, negative=major) or pick point:'
+              : mode === 'SEA'
+                ? 'ARC (SEA) Enter included angle in degrees (positive=CCW, negative=CW):'
+                : 'ARC (SED) Specify tangent direction point from start:';
           return {
             nextState: {
               ...state,
               step: 2,
               points: [...state.points, worldPt],
               basePoint: state.points[0],
-              prompt: 'ARC (SER) Enter radius (positive=minor, negative=major) and press Enter:',
+              prompt,
               options: [],
             },
           };
         }
-        const r = dist(state.points[0], worldPt);
-        const arc = arcFromStartEndRadius(state.points[0], state.points[1], r);
-        if (!arc) return { nextState: state, logs: ['Radius too small for chord length.'] };
+        const arc =
+          mode === 'SER'
+            ? arcFromStartEndRadius(state.points[0], state.points[1], dist(state.points[0], worldPt))
+            : mode === 'SED'
+              ? arcFromStartEndDirection(state.points[0], state.points[1], sub(worldPt, state.points[0]))
+              : arcFromStartEndAngle(state.points[0], state.points[1], angleBetweenPoints(state.points[0], worldPt));
+        if (!arc) return { nextState: state, logs: [`ARC (${mode}): Invalid arc parameters.`] };
         return {
           nextState: null,
           docPatch: (d) => ({ ...d, entities: [...d.entities, { ...base(), type: 'arc', ...arc }] }),
           pushUndo: true,
+          logs: [`ARC (${mode}) created (R=${arc.radius.toFixed(prec)}).`],
         };
       }
-      // Center-Start-End
+      if (mode === 'SCE' || mode === 'SCA' || mode === 'SCL') {
+        if (state.points.length === 0) {
+          return { nextState: { ...state, step: 1, points: [worldPt], basePoint: worldPt, prompt: `ARC (${mode}) Specify center point:`, options: [] } };
+        }
+        if (state.points.length === 1) {
+          const prompt =
+            mode === 'SCE'
+              ? 'ARC (SCE) Specify end point of arc:'
+              : mode === 'SCA'
+                ? 'ARC (SCA) Enter included angle in degrees (or click angle point):'
+                : 'ARC (SCL) Enter chord length (positive=minor, negative=major):';
+          return { nextState: { ...state, step: 2, points: [...state.points, worldPt], basePoint: worldPt, prompt, options: [] } };
+        }
+        const [startPt, centerPt] = state.points;
+        const arc =
+          mode === 'SCE'
+            ? arcFromStartCenterEnd(startPt, centerPt, worldPt)
+            : mode === 'SCA'
+              ? arcFromStartCenterAngle(startPt, centerPt, angleBetweenPoints(centerPt, worldPt) - angleBetweenPoints(centerPt, startPt))
+              : arcFromStartCenterLength(startPt, centerPt, dist(startPt, worldPt));
+        if (!arc) return { nextState: state, logs: [`ARC (${mode}): Invalid arc parameters.`] };
+        return {
+          nextState: null,
+          docPatch: (d) => ({ ...d, entities: [...d.entities, { ...base(), type: 'arc', ...arc }] }),
+          pushUndo: true,
+          logs: [`ARC (${mode}) created (R=${arc.radius.toFixed(prec)}).`],
+        };
+      }
+      // Center-Start-End / Center-Start-Angle / Center-Start-Length
       if (state.points.length === 0) {
-        return { nextState: { ...state, step: 1, points: [worldPt], basePoint: worldPt, prompt: 'ARC (Center) Specify start point of arc:', options: [] } };
+        return { nextState: { ...state, step: 1, points: [worldPt], basePoint: worldPt, prompt: `ARC (${mode}) Specify start point of arc:`, options: [] } };
       }
       if (state.points.length === 1) {
-        return { nextState: { ...state, step: 2, points: [...state.points, worldPt], basePoint: state.points[0], prompt: 'ARC (Center) Specify end point of arc:', options: [] } };
+        const prompt =
+          mode === 'CSA'
+            ? 'ARC (CSA) Enter included angle in degrees:'
+            : mode === 'CSL'
+              ? 'ARC (CSL) Enter chord length:'
+              : 'ARC (Center) Specify end point of arc:';
+        return { nextState: { ...state, step: 2, points: [...state.points, worldPt], basePoint: state.points[0], prompt, options: [] } };
       }
       const center = state.points[0];
       const radius = dist(center, state.points[1]);
       if (radius < 1e-4) return { nextState: state, logs: ['Radius must be > 0.'] };
-      const startAngle = normalizeAngle(angleBetweenPoints(center, state.points[1]));
-      const endAngle = normalizeAngle(angleBetweenPoints(center, worldPt));
-      const ent: CadEntity = { ...base(), type: 'arc', center, radius, startAngle, endAngle, clockwise: false };
+      const arc =
+        mode === 'CSA'
+          ? arcFromCenterStartAngle(center, state.points[1], angleBetweenPoints(center, worldPt) - angleBetweenPoints(center, state.points[1]))
+          : mode === 'CSL'
+            ? arcFromStartCenterLength(state.points[1], center, dist(state.points[1], worldPt))
+            : {
+                center,
+                radius,
+                startAngle: normalizeAngle(angleBetweenPoints(center, state.points[1])),
+                endAngle: normalizeAngle(angleBetweenPoints(center, worldPt)),
+                clockwise: false,
+              };
+      if (!arc) return { nextState: state, logs: [`ARC (${mode}): Invalid arc parameters.`] };
+      const ent: CadEntity = { ...base(), type: 'arc', ...arc };
       return {
         nextState: null,
         docPatch: (d) => ({ ...d, entities: [...d.entities, ent] }),
         pushUndo: true,
-        logs: [`ARC created (R=${radius.toFixed(prec)}).`],
+        logs: [`ARC (${mode}) created (R=${arc.radius.toFixed(prec)}).`],
       };
     }
 
     case 'RECTANG': {
+      const chamfer = state.numbers?.[0] ?? 0;
+      const fillet = state.numbers?.[1] ?? 0;
+      const rotDeg = state.numbers?.[2] ?? 0;
       if (state.points.length === 0) {
         return {
           nextState: {
@@ -1792,32 +1937,65 @@ export function handleCommandPoint(
             step: 1,
             points: [worldPt],
             basePoint: worldPt,
-            prompt: 'RECTANG Specify opposite corner or [Dimensions]:',
-            options: [{ label: 'Dimensions', keyword: 'D' }],
+            prompt: 'RECTANG Specify opposite corner or [Dimensions/Rotation]:',
+            options: [
+              { label: 'Dimensions', keyword: 'D' },
+              { label: 'Rotation', keyword: 'R' },
+            ],
           },
         };
       }
-      const w = Math.abs(worldPt.x - state.points[0].x);
-      const h = Math.abs(worldPt.y - state.points[0].y);
-      if (w < 1e-6 || h < 1e-6) {
+      const dx = worldPt.x - state.points[0].x;
+      const dy = worldPt.y - state.points[0].y;
+      const rotRad = rotDeg * DEG2RAD;
+      const localW = rotRad !== 0 ? dx * Math.cos(-rotRad) - dy * Math.sin(-rotRad) : dx;
+      const localH = rotRad !== 0 ? dx * Math.sin(-rotRad) + dy * Math.cos(-rotRad) : dy;
+      if (Math.abs(localW) < 1e-6 || Math.abs(localH) < 1e-6) {
         return { nextState: state, logs: ['RECTANG: Width and height must be greater than 0.'] };
       }
+      const verts =
+        chamfer > 0 || fillet > 0 || rotRad !== 0
+          ? rectangAdvancedVertices(state.points[0], localW, localH, { chamfer, fillet, rotationRad: rotRad })
+          : makeRectVerts(state.points[0], worldPt);
       const ent: CadEntity = {
         ...base(),
         type: 'polyline',
-        vertices: makeRectVerts(state.points[0], worldPt),
+        vertices: verts,
         closed: true,
       };
       return {
         nextState: null,
         docPatch: (d) => ({ ...d, entities: [...d.entities, ent] }),
         pushUndo: true,
-        logs: [`RECTANG created (${w.toFixed(prec)} x ${h.toFixed(prec)}).`],
+        logs: [`RECTANG created (${Math.abs(localW).toFixed(prec)} x ${Math.abs(localH).toFixed(prec)}${fillet > 0 ? `, F=${fillet}` : chamfer > 0 ? `, C=${chamfer}` : ''}${rotDeg !== 0 ? `, Rot=${rotDeg}°` : ''}).`],
       };
     }
 
     case 'POLYGON': {
       const sides = state.numbers?.[0] ?? doc.settings.polygonSides ?? 6;
+      if (state.mode === 'EDGE') {
+        if (state.points.length === 0) {
+          return {
+            nextState: {
+              ...state,
+              step: 1,
+              points: [worldPt],
+              basePoint: worldPt,
+              prompt: `POLYGON (${sides} sides, Edge) Specify second endpoint of edge:`,
+              options: [],
+            },
+          };
+        }
+        const edgeVerts = polygonFromEdge(state.points[0], worldPt, sides);
+        if (edgeVerts.length < 3) return { nextState: state, logs: ['POLYGON: Edge length must be > 0.'] };
+        const ent: CadEntity = { ...base(), type: 'polyline', vertices: edgeVerts.map((p) => ({ x: p.x, y: p.y })), closed: true };
+        return {
+          nextState: null,
+          docPatch: (d) => ({ ...d, entities: [...d.entities, ent], settings: { ...d.settings, polygonSides: sides } }),
+          pushUndo: true,
+          logs: [`POLYGON (Edge) created (${sides} sides, edge=${dist(state.points[0], worldPt).toFixed(prec)}).`],
+        };
+      }
       if (state.points.length === 0) {
         return {
           nextState: {
@@ -1950,9 +2128,18 @@ export function handleCommandPoint(
     }
 
     case 'HATCH': {
-      const loops = detectEnclosedLoops(doc, worldPt);
+      const islandMode = doc.settings.hatchIslandMode ?? 'normal';
+      const detected = detectEnclosedLoopsWithGapTol(doc, worldPt, doc.settings.hatchGapTolerance ?? 0, islandMode);
+      const loops = detected.loops;
       if (!loops) {
-        return { nextState: state, logs: ['HATCH: No closed boundary found around click point. Click inside a closed circle, rectangle, or polyline.'] };
+        const leakHint =
+          detected.leakPoints.length > 0
+            ? ` Found ${detected.leakPoints.length} boundary gap(s) near (${detected.leakPoints[0].x.toFixed(2)}, ${detected.leakPoints[0].y.toFixed(2)}). Try HPGAPTOL.`
+            : '';
+        return {
+          nextState: state,
+          logs: [`HATCH: No closed boundary found around click point.${leakHint}`],
+        };
       }
       // Match outer & island loops back to closed source entities while preserving exact loop index alignment!
       const closedSources = doc.entities
@@ -1970,6 +2157,7 @@ export function handleCommandPoint(
         return match ? match.id : null;
       });
       const hasAnyAssoc = assocIds.some((id) => id !== null);
+      const customPatName = state.pendingText;
       const ent: CadEntity = {
         ...base(),
         type: 'hatch',
@@ -1977,13 +2165,19 @@ export function handleCommandPoint(
         pattern: doc.settings.hatchPattern,
         scale: doc.settings.hatchScale,
         angle: doc.settings.hatchAngle,
+        islandMode,
+        ...(customPatName ? { customPatternName: customPatName } : {}),
         ...(hasAnyAssoc ? { associativeIds: assocIds } : {}),
       };
       return {
         nextState: state,
         docPatch: (d) => ({ ...d, entities: [ent, ...d.entities] }),
         pushUndo: true,
-        logs: [`HATCH: Created ${doc.settings.hatchPattern} hatch (${loops.length} loop${loops.length > 1 ? 's' : ''}${hasAnyAssoc ? ', associative' : ''}).`],
+        logs: [
+          `HATCH: Created ${customPatName ?? doc.settings.hatchPattern} hatch (${loops.length} loop${loops.length > 1 ? 's' : ''}${
+            detected.usedGapBridge ? ', gap-bridged' : ''
+          }${hasAnyAssoc ? ', associative' : ''}).`,
+        ],
       };
     }
 
@@ -2008,7 +2202,10 @@ export function handleCommandPoint(
       if (isEntityLocked(hit, doc)) return { nextState: state, logs: ['Object is on a locked layer.'] };
       return {
         nextState: state,
-        docPatch: (d) => ({ ...d, entities: d.entities.filter((e) => e.id !== hit.id) }),
+        docPatch: (d) => {
+          const cleaned = healSmartWallOpenings({ ...d, entities: d.entities.filter((e) => e.id !== hit.id) }).doc;
+          return rerouteConnectedWires(cleaned).doc;
+        },
         pushUndo: true,
         erasedEntities: [cloneEntity(hit)],
       };
@@ -2036,12 +2233,16 @@ export function handleCommandPoint(
       const ids = new Set(state.entityIds ?? []);
       return {
         nextState: null,
-        docPatch: (d) => ({
-          ...d,
-          entities: d.entities.map((e) => (ids.has(e.id) ? translateEntity(e, dx, dy) : e)),
-        }),
+        docPatch: (d) => {
+          const moved: CadDocument = {
+            ...d,
+            entities: d.entities.map((e) => (ids.has(e.id) ? translateEntity(e, dx, dy) : e)),
+          };
+          const healed = healSmartWallOpenings(moved).doc;
+          return rerouteConnectedWires(healed, ids).doc;
+        },
         pushUndo: true,
-        selection: new Set(),
+        selection: doc.settings.persistentSelection ? new Set(ids) : new Set(),
         logs: [`MOVE: Displaced ${ids.size} object(s) by (${dx.toFixed(prec)}, ${dy.toFixed(prec)}).`],
       };
     }
@@ -2065,39 +2266,86 @@ export function handleCommandPoint(
 
     case 'ROTATE': {
       if (state.points.length === 0) {
-        return { nextState: { ...state, step: 1, points: [worldPt], basePoint: worldPt, prompt: 'ROTATE Specify rotation angle (click or type degrees):' } };
+        return {
+          nextState: {
+            ...state,
+            step: 1,
+            points: [worldPt],
+            basePoint: worldPt,
+            prompt: 'ROTATE Specify rotation angle or [Copy/Reference]:',
+            options: [
+              { label: 'Copy', keyword: 'C' },
+              { label: 'Reference', keyword: 'R' },
+            ],
+          },
+        };
       }
       const center = state.points[0];
-      const ang = angleBetweenPoints(center, worldPt);
+      const ang = state.mode === 'REF_NEW'
+        ? angleBetweenPoints(center, worldPt) - (state.numbers?.[0] ?? 0) * DEG2RAD
+        : angleBetweenPoints(center, worldPt);
       const ids = new Set(state.entityIds ?? []);
+      const isCopy = state.pendingText === 'COPY';
       return {
         nextState: null,
-        docPatch: (d) => ({
-          ...d,
-          entities: d.entities.map((e) => (ids.has(e.id) ? rotateEntity(e, center, ang) : e)),
-        }),
+        docPatch: (d) => {
+          if (isCopy) {
+            const src = d.entities.filter((e) => ids.has(e.id));
+            const copies = cloneEntitySetWithRemap(src, (e) => rotateEntity(e, center, ang));
+            return { ...d, entities: [...d.entities, ...copies] };
+          }
+          const rotated: CadDocument = {
+            ...d,
+            entities: d.entities.map((e) => (ids.has(e.id) ? rotateEntity(e, center, ang) : e)),
+          };
+          return rerouteConnectedWires(healSmartWallOpenings(rotated).doc, ids).doc;
+        },
         pushUndo: true,
-        selection: new Set(),
-        logs: [`ROTATE: Rotated ${ids.size} object(s) by ${(ang * RAD2DEG).toFixed(2)}°.`],
+        selection: doc.settings.persistentSelection ? new Set(ids) : new Set(),
+        logs: [`ROTATE: ${isCopy ? 'Copied & rotated' : 'Rotated'} ${ids.size} object(s) by ${(ang * RAD2DEG).toFixed(2)}°.`],
       };
     }
 
     case 'SCALE': {
       if (state.points.length === 0) {
-        return { nextState: { ...state, step: 1, points: [worldPt], basePoint: worldPt, prompt: 'SCALE Specify scale factor (type number or click distance / 100):' } };
+        return {
+          nextState: {
+            ...state,
+            step: 1,
+            points: [worldPt],
+            basePoint: worldPt,
+            prompt: 'SCALE Specify scale factor or [Copy/Reference]:',
+            options: [
+              { label: 'Copy', keyword: 'C' },
+              { label: 'Reference', keyword: 'R' },
+            ],
+          },
+        };
       }
       const center = state.points[0];
-      const factor = Math.max(0.01, dist(center, worldPt) / 100);
+      const factor =
+        state.mode === 'REF_NEW' && (state.numbers?.[0] ?? 0) > 1e-6
+          ? Math.max(0.001, dist(center, worldPt) / state.numbers![0])
+          : Math.max(0.01, dist(center, worldPt) / 100);
       const ids = new Set(state.entityIds ?? []);
+      const isCopy = state.pendingText === 'COPY';
       return {
         nextState: null,
-        docPatch: (d) => ({
-          ...d,
-          entities: d.entities.map((e) => (ids.has(e.id) ? scaleEntity(e, center, factor) : e)),
-        }),
+        docPatch: (d) => {
+          if (isCopy) {
+            const src = d.entities.filter((e) => ids.has(e.id));
+            const copies = cloneEntitySetWithRemap(src, (e) => scaleEntity(e, center, factor));
+            return { ...d, entities: [...d.entities, ...copies] };
+          }
+          const scaled: CadDocument = {
+            ...d,
+            entities: d.entities.map((e) => (ids.has(e.id) ? scaleEntity(e, center, factor) : e)),
+          };
+          return rerouteConnectedWires(healSmartWallOpenings(scaled).doc, ids).doc;
+        },
         pushUndo: true,
-        selection: new Set(),
-        logs: [`SCALE: Scaled ${ids.size} object(s) by ${factor.toFixed(3)}x.`],
+        selection: doc.settings.persistentSelection ? new Set(ids) : new Set(),
+        logs: [`SCALE: ${isCopy ? 'Copied & scaled' : 'Scaled'} ${ids.size} object(s) by ${factor.toFixed(3)}x.`],
       };
     }
 
@@ -2248,7 +2496,7 @@ export function handleCommandPoint(
       const first = doc.entities.find((e) => e.id === state.entityIds![0]);
       if (!first || (first.type !== 'line' && first.type !== 'arc')) return { nextState: null };
       if (first.type === 'line' && hit.type === 'line') {
-        const res = filletTwoLines(first, hit, radius, state.clickPoints![0], worldPt);
+        const res = smartFilletTwoLines(first, hit, radius, state.clickPoints![0], worldPt, doc);
         if (!res) {
           return {
             nextState: { ...state, step: 0, entityIds: [], clickPoints: [] },
@@ -2266,13 +2514,13 @@ export function handleCommandPoint(
           docPatch: (d) => ({
             ...d,
             entities: [
-              ...d.entities.map((e) => (e.id === first.id ? res.updated1 : e.id === hit.id ? res.updated2 : e)),
+              ...d.entities.map((e) => (e.id === first.id ? res.line1 : e.id === hit.id ? res.line2 : e)),
               ...(res.arc ? [res.arc] : []),
             ],
             settings: { ...d.settings, filletRadius: radius },
           }),
           pushUndo: true,
-          logs: [`FILLET: Applied radius ${radius}.`],
+          logs: [`FILLET: Applied smart radius ${radius} (corner memory saved — use RESTORECORNER to undo).`],
         };
       }
       if ((first.type === 'line' && hit.type === 'arc') || (first.type === 'arc' && hit.type === 'line')) {
@@ -2339,7 +2587,7 @@ export function handleCommandPoint(
       if (hit.id === state.entityIds[0]) return { nextState: state };
       const line1 = doc.entities.find((e) => e.id === state.entityIds![0]);
       if (!line1 || line1.type !== 'line') return { nextState: null };
-      const res = chamferTwoLines(line1, hit, d1, d2, state.clickPoints![0], worldPt);
+      const res = smartChamferTwoLines(line1, hit, d1, d2, state.clickPoints![0], worldPt, doc);
       if (!res) {
         const isParallel = Math.abs((line1.p2.x - line1.p1.x) * (hit.p2.y - hit.p1.y) - (line1.p2.y - line1.p1.y) * (hit.p2.x - hit.p1.x)) < 1e-9;
         return {
@@ -2358,8 +2606,8 @@ export function handleCommandPoint(
         docPatch: (d) => ({
           ...d,
           entities: [
-            ...d.entities.map((e) => (e.id === line1.id ? res.updated1 : e.id === hit.id ? res.updated2 : e)),
-            ...(res.chamfer ? [res.chamfer] : []),
+            ...d.entities.map((e) => (e.id === line1.id ? res.line1 : e.id === hit.id ? res.line2 : e)),
+            ...(res.chamferLine ? [res.chamferLine] : []),
           ],
           settings: { ...d.settings, chamferDist1: d1, chamferDist2: d2 },
         }),
@@ -2382,10 +2630,13 @@ export function handleCommandPoint(
       const delta = sub(worldPt, state.points[2]);
       return {
         nextState: null,
-        docPatch: (d) => ({
-          ...d,
-          entities: d.entities.map((e) => (isEntityVisible(e, d) && !isEntityLocked(e, d) ? stretchEntity(e, box, delta) : e)),
-        }),
+        docPatch: (d) => {
+          const stretched: CadDocument = {
+            ...d,
+            entities: d.entities.map((e) => (isEntityVisible(e, d) && !isEntityLocked(e, d) ? stretchEntity(e, box, delta) : e)),
+          };
+          return rerouteConnectedWires(healSmartWallOpenings(stretched).doc).doc;
+        },
         pushUndo: true,
         logs: [`STRETCH: Stretched vertices inside window by (${delta.x.toFixed(prec)}, ${delta.y.toFixed(prec)}).`],
       };
@@ -2485,12 +2736,12 @@ export function handleCommandPoint(
             entityIds: [hit.id],
             prompt:
               state.name === 'DIVIDE'
-                ? 'DIVIDE Enter number of equal segments (e.g. 6):'
-                : 'MEASURE Enter segment length interval (e.g. 25):',
+                ? 'DIVIDE Enter number of equal segments or [Block]:'
+                : 'MEASURE Enter segment length interval or [Block]:',
             options:
               state.name === 'DIVIDE'
-                ? [{ label: '4', keyword: '4' }, { label: '6', keyword: '6' }, { label: '8', keyword: '8' }]
-                : [{ label: '10', keyword: '10' }, { label: '25', keyword: '25' }, { label: '50', keyword: '50' }],
+                ? [{ label: 'Block', keyword: 'B' }, { label: '4', keyword: '4' }, { label: '6', keyword: '6' }, { label: '8', keyword: '8' }]
+                : [{ label: 'Block', keyword: 'B' }, { label: '10', keyword: '10' }, { label: '25', keyword: '25' }, { label: '50', keyword: '50' }],
           },
         };
       }
@@ -2696,9 +2947,14 @@ export function handleCommandPoint(
     }
 
     case 'BOUNDARY': {
-      const loops = detectEnclosedLoops(doc, worldPt);
+      const detected = detectEnclosedLoopsWithGapTol(doc, worldPt, doc.settings.hatchGapTolerance ?? 0, 'ignore');
+      const loops = detected.loops;
       if (!loops || loops.length === 0) {
-        return { nextState: state, logs: ['BOUNDARY: No enclosed region found at click point.'] };
+        const leakHint =
+          detected.leakPoints.length > 0
+            ? ` Open gap near (${detected.leakPoints[0].x.toFixed(2)}, ${detected.leakPoints[0].y.toFixed(2)}).`
+            : '';
+        return { nextState: state, logs: [`BOUNDARY: No enclosed region found at click point.${leakHint}`] };
       }
       const pl: CadEntity = {
         ...base(),
@@ -2710,7 +2966,7 @@ export function handleCommandPoint(
         nextState: state,
         docPatch: (d) => ({ ...d, entities: [...d.entities, pl] }),
         pushUndo: true,
-        logs: [`BOUNDARY: Created closed polyline boundary (${loops[0].length} vertices).`],
+        logs: [`BOUNDARY: Created closed polyline boundary (${loops[0].length} vertices${detected.usedGapBridge ? ', gap-bridged' : ''}).`],
       };
     }
 
@@ -2970,6 +3226,8 @@ export function handleCommandInput(
 ): CommandActionResult {
   const v3In = tryHandleV3CommandInput(state, rawInput, doc);
   if (v3In) return v3In;
+  const v4In = tryHandleV4CommandInput(state, rawInput, doc);
+  if (v4In) return v4In;
   const trimmed = rawInput.trim();
   const upper = trimmed.toUpperCase();
   const base = () => makeBaseProps(doc);
@@ -3788,39 +4046,148 @@ export function handleCommandInput(
     }
   }
 
-  // ARC center / SER modes
+  // ARC all 11 sub-modes (3P, CSE, CSA, CSL, SCE, SCA, SCL, SER, SEA, SED, CONT)
   if (state.name === 'ARC') {
-    if (state.step === 0 && (upper === 'C' || upper === 'CENTER')) {
-      return { nextState: { ...state, mode: 'CSE', prompt: 'ARC (Center) Specify center point:', options: [] } };
+    if (state.step === 0) {
+      if (upper === 'C' || upper === 'CENTER' || upper === 'CSE') {
+        return { nextState: { ...state, mode: 'CSE', prompt: 'ARC (Center-Start-End) Specify center point:', options: [] } };
+      }
+      if (upper === 'CSA' || upper === 'CSL') {
+        return { nextState: { ...state, mode: upper, prompt: `ARC (${upper}) Specify center point:`, options: [] } };
+      }
+      if (upper === 'SER' || upper === 'SEA' || upper === 'SED' || upper === 'SCE' || upper === 'SCA' || upper === 'SCL') {
+        return { nextState: { ...state, mode: upper, prompt: `ARC (${upper}) Specify start point:`, options: [] } };
+      }
+      if (upper === 'CONT' || upper === 'CONTINUE') {
+        return { nextState: { ...state, mode: 'CONT', prompt: 'ARC (Continue) Specify end point tangent to last line/arc:', options: [] } };
+      }
     }
-    if (state.step === 0 && upper === 'SER') {
-      return { nextState: { ...state, mode: 'SER', prompt: 'ARC (SER) Specify start point:', options: [] } };
-    }
-    if (state.mode === 'SER' && state.step === 2 && parsed.kind === 'number' && parsed.value !== 0) {
-      const arc = arcFromStartEndRadius(state.points[0], state.points[1], parsed.value);
-      if (!arc) return { nextState: state, logs: ['ARC (SER): Radius too small for chord distance.'] };
-      return {
-        nextState: null,
-        docPatch: (d) => ({ ...d, entities: [...d.entities, { ...base(), type: 'arc', ...arc }] }),
-        pushUndo: true,
-        logs: [`ARC (SER) created (R=${arc.radius.toFixed(prec)}).`],
-      };
+    if (state.step === 2 && parsed.kind === 'number') {
+      if (state.mode === 'SER' && parsed.value !== 0) {
+        const arc = arcFromStartEndRadius(state.points[0], state.points[1], parsed.value);
+        if (!arc) return { nextState: state, logs: ['ARC (SER): Radius too small for chord distance.'] };
+        return {
+          nextState: null,
+          docPatch: (d) => ({ ...d, entities: [...d.entities, { ...base(), type: 'arc', ...arc }] }),
+          pushUndo: true,
+          logs: [`ARC (SER) created (R=${arc.radius.toFixed(prec)}).`],
+        };
+      }
+      if (state.mode === 'SEA' && parsed.value !== 0) {
+        const arc = arcFromStartEndAngle(state.points[0], state.points[1], parsed.value * DEG2RAD);
+        if (!arc) return { nextState: state, logs: ['ARC (SEA): Invalid included angle.'] };
+        return {
+          nextState: null,
+          docPatch: (d) => ({ ...d, entities: [...d.entities, { ...base(), type: 'arc', ...arc }] }),
+          pushUndo: true,
+          logs: [`ARC (SEA) created (R=${arc.radius.toFixed(prec)}).`],
+        };
+      }
+      if (state.mode === 'SCA' && parsed.value !== 0) {
+        const arc = arcFromStartCenterAngle(state.points[0], state.points[1], parsed.value * DEG2RAD);
+        if (!arc) return { nextState: state, logs: ['ARC (SCA): Invalid included angle.'] };
+        return {
+          nextState: null,
+          docPatch: (d) => ({ ...d, entities: [...d.entities, { ...base(), type: 'arc', ...arc }] }),
+          pushUndo: true,
+          logs: [`ARC (SCA) created (R=${arc.radius.toFixed(prec)}).`],
+        };
+      }
+      if (state.mode === 'SCL' && parsed.value !== 0) {
+        const arc = arcFromStartCenterLength(state.points[0], state.points[1], parsed.value);
+        if (!arc) return { nextState: state, logs: ['ARC (SCL): Chord length exceeds diameter.'] };
+        return {
+          nextState: null,
+          docPatch: (d) => ({ ...d, entities: [...d.entities, { ...base(), type: 'arc', ...arc }] }),
+          pushUndo: true,
+          logs: [`ARC (SCL) created (R=${arc.radius.toFixed(prec)}).`],
+        };
+      }
+      if (state.mode === 'CSA' && parsed.value !== 0) {
+        const arc = arcFromCenterStartAngle(state.points[0], state.points[1], parsed.value * DEG2RAD);
+        if (!arc) return { nextState: state, logs: ['ARC (CSA): Invalid included angle.'] };
+        return {
+          nextState: null,
+          docPatch: (d) => ({ ...d, entities: [...d.entities, { ...base(), type: 'arc', ...arc }] }),
+          pushUndo: true,
+          logs: [`ARC (CSA) created (R=${arc.radius.toFixed(prec)}).`],
+        };
+      }
+      if (state.mode === 'CSL' && parsed.value !== 0) {
+        const arc = arcFromStartCenterLength(state.points[1], state.points[0], parsed.value);
+        if (!arc) return { nextState: state, logs: ['ARC (CSL): Chord length exceeds diameter.'] };
+        return {
+          nextState: null,
+          docPatch: (d) => ({ ...d, entities: [...d.entities, { ...base(), type: 'arc', ...arc }] }),
+          pushUndo: true,
+          logs: [`ARC (CSL) created (R=${arc.radius.toFixed(prec)}).`],
+        };
+      }
     }
   }
 
-  // RECTANG Dimensions mode
+  // RECTANG Chamfer / Fillet / Rotation / Dimensions modes
   if (state.name === 'RECTANG') {
+    const curChamfer = state.numbers?.[0] ?? 0;
+    const curFillet = state.numbers?.[1] ?? 0;
+    const curRot = state.numbers?.[2] ?? 0;
+    if (state.step === 0 && (upper === 'C' || upper === 'CHAMFER')) {
+      return { nextState: { ...state, mode: 'WAIT_C', prompt: 'RECTANG Specify chamfer distance for rectangles:', options: [] } };
+    }
+    if (state.step === 0 && (upper === 'F' || upper === 'FILLET')) {
+      return { nextState: { ...state, mode: 'WAIT_F', prompt: 'RECTANG Specify fillet radius for rectangles:', options: [] } };
+    }
+    if ((state.step === 0 || state.step === 1) && (upper === 'R' || upper === 'ROTATION')) {
+      return { nextState: { ...state, mode: 'WAIT_R', prompt: 'RECTANG Specify rotation angle (degrees):', options: [] } };
+    }
+    if (state.mode === 'WAIT_C' && parsed.kind === 'number' && parsed.value >= 0) {
+      return {
+        nextState: {
+          ...state,
+          mode: undefined,
+          numbers: [parsed.value, 0, curRot],
+          prompt: `RECTANG (Chamfer=${parsed.value}) Specify first corner point:`,
+          options: [{ label: 'Chamfer', keyword: 'C' }, { label: 'Fillet', keyword: 'F' }, { label: 'Rotation', keyword: 'R' }],
+        },
+      };
+    }
+    if (state.mode === 'WAIT_F' && parsed.kind === 'number' && parsed.value >= 0) {
+      return {
+        nextState: {
+          ...state,
+          mode: undefined,
+          numbers: [0, parsed.value, curRot],
+          prompt: `RECTANG (Fillet=${parsed.value}) Specify first corner point:`,
+          options: [{ label: 'Chamfer', keyword: 'C' }, { label: 'Fillet', keyword: 'F' }, { label: 'Rotation', keyword: 'R' }],
+        },
+      };
+    }
+    if (state.mode === 'WAIT_R' && parsed.kind === 'number') {
+      return {
+        nextState: {
+          ...state,
+          mode: undefined,
+          numbers: [curChamfer, curFillet, parsed.value],
+          prompt: state.points.length === 0 ? `RECTANG (Rot=${parsed.value}°) Specify first corner point:` : `RECTANG (Rot=${parsed.value}°) Specify opposite corner or [Dimensions]:`,
+          options: state.points.length === 0 ? [{ label: 'Chamfer', keyword: 'C' }, { label: 'Fillet', keyword: 'F' }] : [{ label: 'Dimensions', keyword: 'D' }],
+        },
+      };
+    }
     if (state.step === 1 && (upper === 'D' || upper === 'DIMENSIONS')) {
       return { nextState: { ...state, mode: 'DIM_W', prompt: 'RECTANG Specify length (width X):', options: [] } };
     }
     if (state.mode === 'DIM_W' && parsed.kind === 'number' && parsed.value !== 0) {
-      return { nextState: { ...state, mode: 'DIM_H', numbers: [parsed.value], prompt: `RECTANG (Width=${parsed.value}) Specify height (Y):` } };
+      return { nextState: { ...state, mode: 'DIM_H', numbers: [curChamfer, curFillet, curRot, parsed.value], prompt: `RECTANG (Width=${parsed.value}) Specify height (Y):` } };
     }
     if (state.mode === 'DIM_H' && parsed.kind === 'number' && parsed.value !== 0) {
-      const w = state.numbers?.[0] ?? 100;
+      const w = state.numbers?.[3] ?? 100;
       const p1 = state.points[0];
-      const p2 = { x: p1.x + w, y: p1.y + parsed.value };
-      const ent: CadEntity = { ...base(), type: 'polyline', vertices: makeRectVerts(p1, p2), closed: true };
+      const rotRad = curRot * DEG2RAD;
+      const verts =
+        curChamfer > 0 || curFillet > 0 || rotRad !== 0
+          ? rectangAdvancedVertices(p1, w, parsed.value, { chamfer: curChamfer, fillet: curFillet, rotationRad: rotRad })
+          : makeRectVerts(p1, { x: p1.x + w, y: p1.y + parsed.value });
+      const ent: CadEntity = { ...base(), type: 'polyline', vertices: verts, closed: true };
       return {
         nextState: null,
         docPatch: (d) => ({ ...d, entities: [...d.entities, ent] }),
@@ -3930,12 +4297,23 @@ export function handleCommandInput(
     }
   }
 
-  // POLYGON sides / inscribed / radius number
+  // POLYGON sides / Edge / inscribed / radius number
   if (state.name === 'POLYGON') {
+    if (state.step === 0 && (upper === 'E' || upper === 'EDGE')) {
+      const sides = state.numbers?.[0] ?? doc.settings.polygonSides ?? 6;
+      return {
+        nextState: { ...state, mode: 'EDGE', prompt: `POLYGON (${sides} sides, Edge) Specify first endpoint of edge:`, options: [] },
+      };
+    }
     if (state.step === 0 && parsed.kind === 'number' && parsed.value >= 3) {
       const sides = Math.min(128, Math.round(parsed.value));
       return {
-        nextState: { ...state, numbers: [sides], prompt: `POLYGON (${sides} sides) Specify center of polygon:`, options: [] },
+        nextState: {
+          ...state,
+          numbers: [sides],
+          prompt: `POLYGON (${sides} sides) Specify center of polygon or [Edge]:`,
+          options: [{ label: 'Edge', keyword: 'E' }],
+        },
       };
     }
     if (state.step === 1 && (upper === 'I' || upper === 'C')) {
@@ -4011,9 +4389,29 @@ export function handleCommandInput(
     }
   }
 
-  // HATCH settings dialog
-  if (state.name === 'HATCH' && upper === 'S') {
-    return { nextState: state, openDialog: 'hatch' };
+  // HATCH settings, island mode (Normal/Outer/Ignore), and custom .PAT pattern name
+  if (state.name === 'HATCH') {
+    if (upper === 'S') return { nextState: state, openDialog: 'hatch' };
+    if (upper === 'NORMAL' || upper === 'OUTER' || upper === 'IGNORE') {
+      const nextIsland = upper.toLowerCase() as 'normal' | 'outer' | 'ignore';
+      return {
+        nextState: { ...state, prompt: `HATCH (Island=${nextIsland}) Pick internal point:` },
+        docPatch: (d) => ({ ...d, settings: { ...d.settings, hatchIslandMode: nextIsland } }),
+        logs: [`HATCH: Island detection mode set to "${nextIsland}".`],
+      };
+    }
+    if (upper === 'P' || upper === 'PATTERN') {
+      return {
+        nextState: { ...state, mode: 'WAIT_PAT', prompt: 'HATCH Enter custom .PAT pattern name:' },
+        expectText: true,
+      };
+    }
+    if (state.mode === 'WAIT_PAT') {
+      return {
+        nextState: { ...state, mode: undefined, pendingText: trimmed, prompt: `HATCH (Pattern=${trimmed}) Pick internal point:` },
+        logs: [`HATCH: Active custom .PAT pattern set to "${trimmed}".`],
+      };
+    }
   }
 
   // ELLIPSE typed semi-minor axis distance at step 2
@@ -4095,40 +4493,96 @@ export function handleCommandInput(
     }
   }
 
-  // ROTATE angle in degrees
-  if (state.name === 'ROTATE' && state.step === 1 && parsed.kind === 'number') {
-    const center = state.points[0];
-    const angRad = parsed.value * DEG2RAD;
-    const ids = new Set(state.entityIds ?? []);
-    return {
-      nextState: null,
-      docPatch: (d) => ({
-        ...d,
-        entities: d.entities.map((e) => (ids.has(e.id) ? rotateEntity(e, center, angRad) : e)),
-      }),
-      pushUndo: true,
-      selection: new Set(),
-      logs: [`ROTATE: Rotated ${ids.size} object(s) by ${parsed.value}°.`],
-    };
+  // ROTATE Copy / Reference / angle in degrees
+  if (state.name === 'ROTATE' && state.step === 1) {
+    if (upper === 'C' || upper === 'COPY') {
+      return {
+        nextState: { ...state, pendingText: 'COPY', prompt: 'ROTATE (Copy) Specify rotation angle or [Reference]:' },
+        logs: ['ROTATE: Copy mode active (originals will be preserved).'],
+      };
+    }
+    if (upper === 'R' || upper === 'REFERENCE') {
+      return {
+        nextState: { ...state, mode: 'REF_BASE', prompt: 'ROTATE (Reference) Enter reference angle in degrees <0>:', options: [] },
+      };
+    }
+    if (state.mode === 'REF_BASE' && parsed.kind === 'number') {
+      return {
+        nextState: { ...state, mode: 'REF_NEW', numbers: [parsed.value], prompt: `ROTATE (Ref=${parsed.value}°) Enter new absolute angle in degrees:` },
+      };
+    }
+    if (parsed.kind === 'number') {
+      const center = state.points[0];
+      const deltaDeg = state.mode === 'REF_NEW' ? parsed.value - (state.numbers?.[0] ?? 0) : parsed.value;
+      const angRad = deltaDeg * DEG2RAD;
+      const ids = new Set(state.entityIds ?? []);
+      const isCopy = state.pendingText === 'COPY';
+      return {
+        nextState: null,
+        docPatch: (d) => {
+          if (isCopy) {
+            const src = d.entities.filter((e) => ids.has(e.id));
+            const copies = cloneEntitySetWithRemap(src, (e) => rotateEntity(e, center, angRad));
+            return { ...d, entities: [...d.entities, ...copies] };
+          }
+          const rotated: CadDocument = {
+            ...d,
+            entities: d.entities.map((e) => (ids.has(e.id) ? rotateEntity(e, center, angRad) : e)),
+          };
+          return rerouteConnectedWires(healSmartWallOpenings(rotated).doc, ids).doc;
+        },
+        pushUndo: true,
+        selection: doc.settings.persistentSelection ? new Set(ids) : new Set(),
+        logs: [`ROTATE: ${isCopy ? 'Copied & rotated' : 'Rotated'} ${ids.size} object(s) by ${deltaDeg.toFixed(2)}°.`],
+      };
+    }
   }
 
-  // SCALE factor (explicitly reject 0 or negative factors instead of falling through to direct-distance!)
-  if (state.name === 'SCALE' && state.step === 1 && parsed.kind === 'number') {
-    if (parsed.value <= 0) {
-      return { nextState: state, logs: ['SCALE: Scale factor must be greater than 0.'] };
+  // SCALE Copy / Reference / factor (explicitly reject 0 or negative factors instead of falling through to direct-distance!)
+  if (state.name === 'SCALE' && state.step === 1) {
+    if (upper === 'C' || upper === 'COPY') {
+      return {
+        nextState: { ...state, pendingText: 'COPY', prompt: 'SCALE (Copy) Specify scale factor or [Reference]:' },
+        logs: ['SCALE: Copy mode active (originals will be preserved).'],
+      };
     }
-    const center = state.points[0];
-    const ids = new Set(state.entityIds ?? []);
-    return {
-      nextState: null,
-      docPatch: (d) => ({
-        ...d,
-        entities: d.entities.map((e) => (ids.has(e.id) ? scaleEntity(e, center, parsed.value) : e)),
-      }),
-      pushUndo: true,
-      selection: new Set(),
-      logs: [`SCALE: Scaled ${ids.size} object(s) by ${parsed.value}x.`],
-    };
+    if (upper === 'R' || upper === 'REFERENCE') {
+      return {
+        nextState: { ...state, mode: 'REF_BASE', prompt: 'SCALE (Reference) Enter reference length:', options: [] },
+      };
+    }
+    if (state.mode === 'REF_BASE' && parsed.kind === 'number' && parsed.value > 0) {
+      return {
+        nextState: { ...state, mode: 'REF_NEW', numbers: [parsed.value], prompt: `SCALE (Ref=${parsed.value}) Enter new length:` },
+      };
+    }
+    if (parsed.kind === 'number') {
+      if (parsed.value <= 0) {
+        return { nextState: state, logs: ['SCALE: Scale factor must be greater than 0.'] };
+      }
+      const center = state.points[0];
+      const factor = state.mode === 'REF_NEW' && (state.numbers?.[0] ?? 0) > 1e-6 ? parsed.value / state.numbers![0] : parsed.value;
+      const ids = new Set(state.entityIds ?? []);
+      const isCopy = state.pendingText === 'COPY';
+      return {
+        nextState: null,
+        docPatch: (d) => {
+          if (isCopy) {
+            const src = d.entities.filter((e) => ids.has(e.id));
+            const copies = cloneEntitySetWithRemap(src, (e) => scaleEntity(e, center, factor));
+            return { ...d, entities: [...d.entities, ...copies] };
+          }
+          const scaled: CadDocument = {
+            ...d,
+            entities: d.entities.map((e) => (ids.has(e.id) ? scaleEntity(e, center, factor) : e)),
+          };
+          return rerouteConnectedWires(healSmartWallOpenings(scaled).doc, ids).doc;
+        },
+        pushUndo: true,
+        selection: doc.settings.persistentSelection ? new Set(ids) : new Set(),
+        logs: [`SCALE: ${isCopy ? 'Copied & scaled' : 'Scaled'} ${ids.size} object(s) by ${factor.toFixed(4)}x.`],
+      };
+    }
   }
 
   // MIRROR confirm erase source
@@ -4141,20 +4595,73 @@ export function handleCommandInput(
     return executeAlign(state, doc, upper === 'Y' || upper === 'YES');
   }
 
-  // DIVIDE / MEASURE value
-  if ((state.name === 'DIVIDE' || state.name === 'MEASURE') && state.step === 1 && parsed.kind === 'number' && parsed.value > 0) {
-    const target = doc.entities.find((e) => e.id === state.entityIds?.[0]);
-    if (!target) return { nextState: null };
-    const pts = divideOrMeasureEntity(target, state.name === 'DIVIDE' ? 'divide' : 'measure', parsed.value, doc.currentLayer);
-    return {
-      nextState: null,
-      docPatch: (d) => ({ ...d, entities: [...d.entities, ...pts] }),
-      pushUndo: pts.length > 0,
-      logs: [`${state.name}: Placed ${pts.length} point node(s).`],
-    };
+  // DIVIDE / MEASURE value or [Block] placement mode
+  if ((state.name === 'DIVIDE' || state.name === 'MEASURE') && state.step === 1) {
+    if (upper === 'B' || upper === 'BLOCK') {
+      const avail = Object.keys(doc.blocks);
+      if (avail.length === 0) {
+        return { nextState: state, logs: [`${state.name}: No blocks defined in drawing yet.`] };
+      }
+      return {
+        nextState: {
+          ...state,
+          mode: 'WAIT_BLK',
+          prompt: `${state.name} Enter block name (${avail.slice(0, 5).join(', ')}):`,
+          options: avail.slice(0, 4).map((b) => ({ label: b, keyword: b })),
+        },
+        expectText: true,
+      };
+    }
+    if (state.mode === 'WAIT_BLK') {
+      const match = Object.keys(doc.blocks).find((k) => k.toLowerCase() === trimmed.toLowerCase());
+      if (!match) {
+        return { nextState: state, logs: [`${state.name}: Block "${trimmed}" not found.`] };
+      }
+      return {
+        nextState: {
+          ...state,
+          mode: 'WAIT_BLK_VAL',
+          pendingText: match,
+          prompt:
+            state.name === 'DIVIDE'
+              ? `DIVIDE (Block=${match}) Enter number of equal segments:`
+              : `MEASURE (Block=${match}) Enter segment length interval:`,
+          options: [],
+        },
+      };
+    }
+    if (state.mode === 'WAIT_BLK_VAL' && parsed.kind === 'number' && parsed.value > 0 && state.pendingText) {
+      const target = doc.entities.find((e) => e.id === state.entityIds?.[0]);
+      if (!target) return { nextState: null };
+      const inserts = divideOrMeasureWithBlock(
+        doc,
+        target,
+        state.name === 'DIVIDE' ? 'divide' : 'measure',
+        parsed.value,
+        state.pendingText,
+        true,
+      );
+      return {
+        nextState: null,
+        docPatch: (d) => ({ ...d, entities: [...d.entities, ...inserts] }),
+        pushUndo: inserts.length > 0,
+        logs: [`${state.name}: Placed ${inserts.length} aligned "${state.pendingText}" block(s).`],
+      };
+    }
+    if (parsed.kind === 'number' && parsed.value > 0) {
+      const target = doc.entities.find((e) => e.id === state.entityIds?.[0]);
+      if (!target) return { nextState: null };
+      const pts = divideOrMeasureEntity(target, state.name === 'DIVIDE' ? 'divide' : 'measure', parsed.value, doc.currentLayer);
+      return {
+        nextState: null,
+        docPatch: (d) => ({ ...d, entities: [...d.entities, ...pts] }),
+        pushUndo: pts.length > 0,
+        logs: [`${state.name}: Placed ${pts.length} point node(s).`],
+      };
+    }
   }
 
-  // PEDIT options
+  // PEDIT options (Close/Open, Join, Width, Fit, Spline, Decurve, Reverse)
   if (state.name === 'PEDIT') {
     const id = state.entityIds?.[0];
     const pl = doc.entities.find((e) => e.id === id);
@@ -4166,6 +4673,53 @@ export function handleCommandInput(
         docPatch: (d) => ({ ...d, entities: d.entities.map((e) => (e.id === id && e.type === 'polyline' ? { ...e, closed } : e)) }),
         pushUndo: true,
         logs: [`PEDIT: Polyline ${closed ? 'closed' : 'opened'}.`],
+      };
+    }
+    if (upper === 'F' || upper === 'FIT') {
+      return {
+        nextState: null,
+        docPatch: (d) => {
+          const cur = d.entities.find((e) => e.id === id);
+          return cur?.type === 'polyline' ? peditAdvanced(d, cur, { kind: 'fit' }).doc : d;
+        },
+        pushUndo: true,
+        logs: ['PEDIT: Applied circular arc Fit curve to polyline.'],
+      };
+    }
+    if (upper === 'S' || upper === 'SPLINE') {
+      return {
+        nextState: null,
+        docPatch: (d) => {
+          const cur = d.entities.find((e) => e.id === id);
+          return cur?.type === 'polyline' ? peditAdvanced(d, cur, { kind: 'spline', subdivisions: 2 }).doc : d;
+        },
+        pushUndo: true,
+        logs: ['PEDIT: Smoothed polyline using Chaikin Spline subdivision.'],
+      };
+    }
+    if (upper === 'D' || upper === 'DECURVE') {
+      return {
+        nextState: null,
+        docPatch: (d) => {
+          const cur = d.entities.find((e) => e.id === id);
+          return cur?.type === 'polyline' ? peditAdvanced(d, cur, { kind: 'decurve' }).doc : d;
+        },
+        pushUndo: true,
+        logs: ['PEDIT: Decurved polyline (removed arc bulges).'],
+      };
+    }
+    if (upper === 'J' || upper === 'JOIN') {
+      const candidateIds = doc.entities
+        .filter((e) => e.id !== id && isEntityVisible(e, doc) && !isEntityLocked(e, doc) && (e.type === 'line' || e.type === 'arc' || (e.type === 'polyline' && !e.closed)))
+        .map((e) => e.id);
+      return {
+        nextState: null,
+        docPatch: (d) => {
+          const cur = d.entities.find((e) => e.id === id);
+          return cur?.type === 'polyline' ? peditAdvanced(d, cur, { kind: 'join', candidateIds }).doc : d;
+        },
+        pushUndo: true,
+        logs: ['PEDIT: Joined touching segments into polyline.'],
       };
     }
     if (upper === 'R') {
@@ -4298,11 +4852,17 @@ function executeMirror(state: ActiveCommandState, doc: CadDocument, eraseSource:
   const mirrored = cloneEntitySetWithRemap(srcEntities, (e) => mirrorEntity(e, p1, p2));
   return {
     nextState: null,
-    docPatch: (d) => ({
-      ...d,
-      entities: [...(eraseSource ? d.entities.filter((e) => !ids.has(e.id)) : d.entities), ...mirrored],
-    }),
+    docPatch: (d) => {
+      const nextDoc: CadDocument = {
+        ...d,
+        entities: [...(eraseSource ? d.entities.filter((e) => !ids.has(e.id)) : d.entities), ...mirrored],
+      };
+      return rerouteConnectedWires(healSmartWallOpenings(nextDoc).doc).doc;
+    },
     pushUndo: true,
+    selection: doc.settings.persistentSelection
+      ? new Set(eraseSource ? mirrored.map((e) => e.id) : ids)
+      : new Set(),
     logs: [`MIRROR: Mirrored ${mirrored.length} object(s)${eraseSource ? ' (source erased)' : ''}.`],
   };
 }
@@ -4315,8 +4875,12 @@ function executeAlign(state: ActiveCommandState, doc: CadDocument, doScale: bool
   const byId = new Map(aligned.map((e) => [e.id, e]));
   return {
     nextState: null,
-    docPatch: (d) => ({ ...d, entities: d.entities.map((e) => byId.get(e.id) ?? e) }),
+    docPatch: (d) => {
+      const nextDoc: CadDocument = { ...d, entities: d.entities.map((e) => byId.get(e.id) ?? e) };
+      return rerouteConnectedWires(healSmartWallOpenings(nextDoc).doc, ids).doc;
+    },
     pushUndo: true,
+    selection: doc.settings.persistentSelection ? new Set(ids) : new Set(),
     logs: [`ALIGN: Aligned ${aligned.length} object(s)${doScale ? ' with scaling' : ''}.`],
   };
 }
@@ -4332,6 +4896,8 @@ export function computeCommandPreview(
   if (!state || !cursor) return { entities: [], rubberBands: [] };
   const v3Prev = tryComputeV3Preview(state, cursor, doc);
   if (v3Prev) return v3Prev;
+  const v4Prev = tryComputeV4Preview(state, cursor, doc);
+  if (v4Prev) return v4Prev;
   const base = () => makeBaseProps(doc);
   const entities: CadEntity[] = [];
   const rubberBands: { p1: Point2D; p2: Point2D; color?: string; dashed?: boolean }[] = [];

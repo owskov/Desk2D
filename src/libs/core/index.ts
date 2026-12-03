@@ -16,3 +16,8 @@ export * from './instanceAutosave';
 export * from './appPreferences';
 export * from './spatialIndex';
 export * from './helpContent';
+export * from './v4ModifyOps';
+export * from './v4BlockAndDataOps';
+export * from './v4StrokeFonts';
+export * from './v4SymbolLibrary';
+export * from './workerPool';

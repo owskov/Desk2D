@@ -84,6 +84,7 @@ import {
   InsertEntity,
   Layer,
   LineEntity,
+  MLineEntity,
   MTextEntity,
   SplineEntity,
   PolylineEntity,
@@ -108,9 +109,23 @@ export function createId(prefix = 'e'): string {
 function fastDeepCloneEntity<T extends CadEntity>(entity: T): T {
   switch (entity.type) {
     case 'line':
-      return { ...entity, p1: { x: entity.p1.x, y: entity.p1.y }, p2: { x: entity.p2.x, y: entity.p2.y } };
-    case 'circle':
+      return {
+        ...entity,
+        p1: { x: entity.p1.x, y: entity.p1.y },
+        p2: { x: entity.p2.x, y: entity.p2.y },
+        ...(entity.filletMemory
+          ? { filletMemory: { ...entity.filletMemory, corner: { ...entity.filletMemory.corner } } }
+          : {}),
+      };
     case 'arc':
+      return {
+        ...entity,
+        center: { x: entity.center.x, y: entity.center.y },
+        ...(entity.filletMemory
+          ? { filletMemory: { ...entity.filletMemory, corner: { ...entity.filletMemory.corner } } }
+          : {}),
+      };
+    case 'circle':
     case 'ellipse':
     case 'donut':
       return { ...entity, center: { x: entity.center.x, y: entity.center.y } };
@@ -130,6 +145,16 @@ function fastDeepCloneEntity<T extends CadEntity>(entity: T): T {
       return {
         ...entity,
         vertices: entity.vertices.map((v) => (v.bulge ? { x: v.x, y: v.y, bulge: v.bulge } : { x: v.x, y: v.y })),
+        ...(entity.slotMeta
+          ? {
+              slotMeta: {
+                ...entity.slotMeta,
+                center1: { ...entity.slotMeta.center1 },
+                center2: { ...entity.slotMeta.center2 },
+                ...(entity.slotMeta.arcCenter ? { arcCenter: { ...entity.slotMeta.arcCenter } } : {}),
+              },
+            }
+          : {}),
       };
     case 'spline':
       return {
@@ -153,6 +178,7 @@ function fastDeepCloneEntity<T extends CadEntity>(entity: T): T {
       return {
         ...entity,
         points: entity.points.map((p) => ({ x: p.x, y: p.y })),
+        ...(entity.openings ? { openings: entity.openings.map((op) => ({ ...op })) } : {}),
       };
     case 'leader':
       return {
@@ -732,7 +758,8 @@ export function clipEntitiesToPolygon(
             const ticks = computeDimensionTicks(e, g, doc);
             const ticksInside = ticks.every((tk) =>
               tk.kind === 'archtick'
-                ? isSegmentFullyInsidePolygons(tk.p1, tk.p2, polys)
+                ? isSegmentFullyInsidePolygons(tk.p1, tk.p2, polys) &&
+                  (!tk.ext || isSegmentFullyInsidePolygons(tk.ext[0], tk.ext[1], polys))
                 : tk.kind === 'dot'
                   ? isDiskFullyInsidePolygons(tk.tip, tk.radius, polys)
                   : isPathFullyInsidePolygons(tk.triangle, true, polys),
@@ -900,7 +927,8 @@ export function resolveBlockAttributeTexts(
   const absScale = (Math.hypot(m.a, m.b) + Math.hypot(m.c, m.d)) * 0.5 || 1;
   const flipped = m.a * m.d - m.b * m.c < 0;
 
-  return attDefs.map((def) => {
+  const out: TextEntity[] = [];
+  for (const def of attDefs) {
     const ov =
       insert.attributeOverrides && Object.prototype.hasOwnProperty.call(insert.attributeOverrides, def.tag)
         ? insert.attributeOverrides[def.tag]
@@ -932,26 +960,111 @@ export function resolveBlockAttributeTexts(
     const effWf = ov?.widthFactor ?? def.widthFactor;
     const effObl = ov?.obliqueDeg ?? def.obliqueDeg;
     const effHeight = ov?.height !== undefined ? ov.height * (parentMatrix ? absScale : 1) : def.height * absScale;
+    const finalHeight = Math.max(1e-4, effHeight);
 
-    return {
-      id: `${insert.id}_att_${def.tag}`,
-      type: 'text',
-      layer: ov?.layer ?? def.layer ?? insert.layer ?? '0',
-      color: ov?.color ?? def.color ?? insert.color,
-      linetype: insert.linetype,
-      lineweight: insert.lineweight,
-      ltscale: insert.ltscale,
-      visible: !isInvisible && (insert.visible ?? true),
-      position: worldPos,
-      text: rawVal,
-      height: Math.max(1e-4, effHeight),
-      rotation: textRot,
-      align,
-      ...(effStyleName ? { styleName: effStyleName } : {}),
-      ...(effWf !== undefined && effWf > 0 ? { widthFactor: effWf } : {}),
-      ...(effObl !== undefined && Math.abs(effObl) > 1e-4 ? { obliqueDeg: effObl } : {}),
-    };
-  });
+    const lines = def.multiline || rawVal.includes('\n') ? rawVal.split(/\r?\n/) : [rawVal];
+    const downAngle = textRot - Math.PI * 0.5;
+    const lineStep = finalHeight * 1.35;
+
+    for (let li = 0; li < lines.length; li++) {
+      const linePos = li === 0 ? worldPos : polarPoint(worldPos, li * lineStep, downAngle);
+      out.push({
+        id: li === 0 ? `${insert.id}_att_${def.tag}` : `${insert.id}_att_${def.tag}_L${li}`,
+        type: 'text',
+        layer: ov?.layer ?? def.layer ?? insert.layer ?? '0',
+        color: ov?.color ?? def.color ?? insert.color,
+        linetype: insert.linetype,
+        lineweight: insert.lineweight,
+        ltscale: insert.ltscale,
+        visible: !isInvisible && (insert.visible ?? true),
+        position: linePos,
+        text: lines[li],
+        height: finalHeight,
+        rotation: textRot,
+        align,
+        ...(effStyleName ? { styleName: effStyleName } : {}),
+        ...(effWf !== undefined && effWf > 0 ? { widthFactor: effWf } : {}),
+        ...(effObl !== undefined && Math.abs(effObl) > 1e-4 ? { obliqueDeg: effObl } : {}),
+      });
+    }
+  }
+  return out;
+}
+
+/**
+ * FR-042: Geometrically split MLINE wall outlines around any smart openings (doors/windows)
+ * and generate crisp jamb end-caps. Shared across Canvas2D, SVG, and PDF!
+ */
+export function computeMLineOutlineSegments(
+  entity: Pick<MLineEntity, 'points' | 'width' | 'justification' | 'closed' | 'openings'>,
+): Array<[Point2D, Point2D]> {
+  const { left, right } = computeMLineOutlines(entity.points, entity.width, entity.justification, entity.closed);
+  const segCount = entity.closed ? entity.points.length : entity.points.length - 1;
+  if (segCount <= 0) return [];
+  const openings = entity.openings ?? [];
+  const out: Array<[Point2D, Point2D]> = [];
+
+  for (let i = 0; i < segCount; i++) {
+    const a = entity.points[i];
+    const b = entity.points[(i + 1) % entity.points.length];
+    const segLen = dist(a, b);
+    const l0 = left[i];
+    const l1 = left[(i + 1) % left.length];
+    const r0 = right[i];
+    const r1 = right[(i + 1) % right.length];
+    if (!l0 || !l1 || !r0 || !r1 || segLen <= 1e-6) continue;
+
+    const segOps = openings
+      .filter((op) => op.segmentIndex === i && op.width > 1e-6)
+      .map((op) => ({
+        start: Math.max(0, Math.min(1, (op.offsetAlong - op.width * 0.5) / segLen)),
+        end: Math.max(0, Math.min(1, (op.offsetAlong + op.width * 0.5) / segLen)),
+      }))
+      .filter((iv) => iv.end - iv.start > 1e-5)
+      .sort((u, v) => u.start - v.start);
+
+    if (segOps.length === 0) {
+      out.push([l0, l1], [r0, r1]);
+      continue;
+    }
+
+    // Merge overlapping intervals
+    const merged: Array<{ start: number; end: number }> = [];
+    for (const iv of segOps) {
+      const prev = merged[merged.length - 1];
+      if (prev && iv.start <= prev.end + 1e-5) {
+        prev.end = Math.max(prev.end, iv.end);
+      } else {
+        merged.push({ ...iv });
+      }
+    }
+
+    const lerp = (p: Point2D, q: Point2D, t: number): Point2D => ({
+      x: p.x + (q.x - p.x) * t,
+      y: p.y + (q.y - p.y) * t,
+    });
+
+    let cursor = 0;
+    for (const iv of merged) {
+      if (iv.start > cursor + 1e-5) {
+        out.push([lerp(l0, l1, cursor), lerp(l0, l1, iv.start)]);
+        out.push([lerp(r0, r1, cursor), lerp(r0, r1, iv.start)]);
+      }
+      // Jamb caps at opening start & end
+      if (iv.start > 1e-5 && iv.start < 1 - 1e-5) {
+        out.push([lerp(l0, l1, iv.start), lerp(r0, r1, iv.start)]);
+      }
+      if (iv.end > 1e-5 && iv.end < 1 - 1e-5) {
+        out.push([lerp(l0, l1, iv.end), lerp(r0, r1, iv.end)]);
+      }
+      cursor = Math.max(cursor, iv.end);
+    }
+    if (cursor < 1 - 1e-5) {
+      out.push([lerp(l0, l1, cursor), l1]);
+      out.push([lerp(r0, r1, cursor), r1]);
+    }
+  }
+  return out;
 }
 
 function resolveStretchThresholds(
@@ -1102,6 +1215,54 @@ function stretchLocalBlockEntity(
   return e;
 }
 
+/** Shared visibility-state entity filter used identically by block rendering and pin deformation. */
+function getVisibleBlockEntities(block: BlockDefinition, ins: InsertEntity): readonly CadEntity[] {
+  const dyn = ins.dynamicValues ?? {};
+  if (dyn.visibilityState !== undefined) {
+    const visParam = (block.dynamicParams ?? []).find((p) => p.kind === 'visibility' && p.states);
+    const stateIndices = visParam?.states?.[dyn.visibilityState];
+    if (Array.isArray(stateIndices)) {
+      const allowed = new Set<number>(stateIndices);
+      return block.entities.filter((_, idx) => allowed.has(idx));
+    }
+  }
+  return block.entities;
+}
+
+/**
+ * Transform a local block point (e.g. a connection pin or anchor) into world space using
+ * the EXACT same visibility-filtered dynamic stretch thresholds, flipX/flipY, extraRotation,
+ * scaleX/scaleY, and affine matrix composition used by `resolveInsertEntities`.
+ */
+export function transformLocalBlockPoint(
+  localPt: Point2D,
+  block: BlockDefinition,
+  ins: InsertEntity,
+  doc: CadDocument,
+): Point2D {
+  const dyn = ins.dynamicValues ?? {};
+  const dx = dyn.stretchX ?? 0;
+  const dy = dyn.stretchY ?? 0;
+  let lx = localPt.x;
+  let ly = localPt.y;
+  if (Math.abs(dx) > 1e-9 || Math.abs(dy) > 1e-9) {
+    const visibleEntities = getVisibleBlockEntities(block, ins);
+    const { thresholdX, thresholdY } = resolveStretchThresholds(block, [...visibleEntities], doc);
+    if (dx !== 0 && (thresholdX >= block.basePoint.x ? lx >= thresholdX - 1e-6 : lx <= thresholdX + 1e-6)) {
+      lx += dx;
+    }
+    if (dy !== 0 && (thresholdY >= block.basePoint.y ? ly >= thresholdY - 1e-6 : ly <= thresholdY + 1e-6)) {
+      ly += dy;
+    }
+  }
+  const bp = block.basePoint;
+  if (dyn.flipX) lx = 2 * bp.x - lx;
+  if (dyn.flipY) ly = 2 * bp.y - ly;
+  const totalRotation = (ins.rotation || 0) + (dyn.extraRotation ?? 0);
+  const m = matBlockTransform(ins.position, totalRotation, ins.scaleX, ins.scaleY, bp);
+  return matApply(m, { x: lx, y: ly });
+}
+
 export interface ResolveInsertOptions {
   /**
    * When true (default), propagate off/frozen layer state of nested INSERTs onto descendants as
@@ -1155,18 +1316,9 @@ export function resolveInsertEntities(
   const effParentLayer = ins.layer === '0' && inheritedLayer ? inheritedLayer : ins.layer;
 
   const dyn = ins.dynamicValues ?? {};
-  const params = block.dynamicParams ?? [];
 
-  // 1. Visibility state filtering
-  let sourceEntities = block.entities;
-  if (dyn.visibilityState !== undefined) {
-    const visParam = params.find((p) => p.kind === 'visibility' && p.states);
-    const stateIndices = visParam?.states?.[dyn.visibilityState];
-    if (Array.isArray(stateIndices)) {
-      const allowed = new Set<number>(stateIndices);
-      sourceEntities = block.entities.filter((_, idx) => allowed.has(idx));
-    }
-  }
+  // 1. Visibility state filtering (shared with transformLocalBlockPoint)
+  const sourceEntities = [...getVisibleBlockEntities(block, ins)];
 
   // 2. Stretch vertices past threshold in block space (skip cloning entirely when no dynamic stretch/flip!)
   const dx = dyn.stretchX ?? 0;
@@ -1684,12 +1836,47 @@ export function computeDimensionArrowheads(
 
 export type DimensionTickShape =
   | { kind: 'arrow'; tip: Point2D; dirAngle: number; triangle: [Point2D, Point2D, Point2D] }
-  | { kind: 'archtick'; tip: Point2D; dirAngle: number; p1: Point2D; p2: Point2D }
+  | { kind: 'archtick'; tip: Point2D; dirAngle: number; p1: Point2D; p2: Point2D; ext?: [Point2D, Point2D] }
   | { kind: 'dot'; tip: Point2D; dirAngle: number; radius: number; loop: Point2D[] };
 
 /**
- * Compute exact tick/terminator geometry respecting `dim.styleName` and `tickStyle` (`arrow`, `archtick`, `dot`).
- * Shared across Canvas, PDF, SVG, DXF, DWG, and EXPLODE!
+ * Shared multiline dimension label wrapper used consistently across Canvas2D, SVG, and PDF.
+ * Estimates character width at ~0.62 * textHeightWorld so wrapping stays identical across backends.
+ */
+export function wrapDimLabel(
+  label: string,
+  wrapWidthWorld: number | undefined,
+  textHeightWorld: number,
+): string[] {
+  const rawLines = label.split(/\r?\n/);
+  if (!wrapWidthWorld || wrapWidthWorld <= 0 || textHeightWorld <= 1e-6) return rawLines;
+  const avgCharW = textHeightWorld * 0.62;
+  const maxChars = Math.max(1, Math.floor(wrapWidthWorld / avgCharW));
+  const out: string[] = [];
+  for (const rl of rawLines) {
+    if (rl.length <= maxChars) {
+      out.push(rl);
+      continue;
+    }
+    const words = rl.split(/\s+/);
+    let cur = '';
+    for (const w of words) {
+      const cand = cur ? `${cur} ${w}` : w;
+      if (cur && cand.length > maxChars) {
+        out.push(cur);
+        cur = w;
+      } else {
+        cur = cand;
+      }
+    }
+    if (cur) out.push(cur);
+  }
+  return out.length > 0 ? out : [''];
+}
+
+/**
+ * Compute exact tick/terminator geometry respecting `dim.styleName`, `tickStyle` (`arrow`, `archtick`, `dot`),
+ * and `tickExtend` (scaled by `dimScale`). Shared across Canvas, PDF, SVG, DXF, DWG, and EXPLODE!
  */
 export function computeDimensionTicks(
   dim: DimensionEntity,
@@ -1699,6 +1886,7 @@ export function computeDimensionTicks(
   const ds = resolveDimStyle(dim, doc);
   const sc = dim.dimScale ?? ds.scale ?? 1;
   const arr = ds.arrowSize * sc;
+  const extLen = ds.tickExtend && ds.tickExtend > 0 ? ds.tickExtend * sc : 0;
   const heads = computeDimensionArrowheads(dim, g, arr);
   if (ds.tickStyle === 'archtick') {
     return heads.map((h) => ({
@@ -1707,6 +1895,7 @@ export function computeDimensionTicks(
       dirAngle: h.dirAngle,
       p1: polarPoint(h.tip, arr * 0.5, h.dirAngle + Math.PI * 0.25),
       p2: polarPoint(h.tip, arr * 0.5, h.dirAngle - Math.PI * 0.75),
+      ...(extLen > 1e-4 ? { ext: [h.tip, polarPoint(h.tip, extLen, h.dirAngle + Math.PI)] as [Point2D, Point2D] } : {}),
     }));
   }
   if (ds.tickStyle === 'dot') {
@@ -2294,8 +2483,10 @@ export function entityBBox(entity: CadEntity, doc: CadDocument, depth = 0, skipS
       }
       for (const tk of computeDimensionTicks(entity, g, doc)) {
         if (tk.kind === 'arrow') pts.push(...tk.triangle);
-        else if (tk.kind === 'archtick') pts.push(tk.p1, tk.p2);
-        else pts.push(...tk.loop);
+        else if (tk.kind === 'archtick') {
+          pts.push(tk.p1, tk.p2);
+          if (tk.ext) pts.push(tk.ext[0], tk.ext[1]);
+        } else pts.push(...tk.loop);
       }
       return bboxFromPoints(pts);
     }
@@ -3381,6 +3572,7 @@ export function entityMatchesBox(
           if (loopsIntersectRect([tk.triangle], box)) return true;
         } else if (tk.kind === 'archtick') {
           if (segmentIntersectsRect(tk.p1, tk.p2, box.minX, box.minY, box.maxX, box.maxY)) return true;
+          if (tk.ext && segmentIntersectsRect(tk.ext[0], tk.ext[1], box.minX, box.minY, box.maxX, box.maxY)) return true;
         } else {
           if (loopsIntersectRect([tk.loop], box)) return true;
         }
@@ -3544,6 +3736,37 @@ export function entityToPrimitives(entity: CadEntity, doc: CadDocument, depth = 
 
 // ---------- TRANSFORMS (MOVE, ROTATE, SCALE, MIRROR, MATRIX, STRETCH) ----------
 
+function transformEntityV4Meta(
+  e: CadEntity,
+  mapPoint: (p: Point2D) => Point2D,
+  scaleFactor = 1,
+): void {
+  if ((e.type === 'arc' || e.type === 'line') && e.filletMemory) {
+    e.filletMemory = {
+      ...e.filletMemory,
+      corner: mapPoint(e.filletMemory.corner),
+      value1: e.filletMemory.value1 * scaleFactor,
+      ...(e.filletMemory.value2 !== undefined ? { value2: e.filletMemory.value2 * scaleFactor } : {}),
+    };
+  }
+  if (e.type === 'polyline' && e.slotMeta) {
+    e.slotMeta = {
+      ...e.slotMeta,
+      center1: mapPoint(e.slotMeta.center1),
+      center2: mapPoint(e.slotMeta.center2),
+      width: e.slotMeta.width * scaleFactor,
+      ...(e.slotMeta.arcCenter ? { arcCenter: mapPoint(e.slotMeta.arcCenter) } : {}),
+    };
+  }
+  if (e.type === 'mline' && e.openings && scaleFactor !== 1) {
+    e.openings = e.openings.map((op) => ({
+      ...op,
+      offsetAlong: op.offsetAlong * scaleFactor,
+      width: op.width * scaleFactor,
+    }));
+  }
+}
+
 export function translateEntity<T extends CadEntity>(entity: T, dx: number, dy: number): T {
   const e = cloneEntity(entity);
   const mv = (p: Point2D): Point2D => ({ x: p.x + dx, y: p.y + dy });
@@ -3616,6 +3839,7 @@ export function translateEntity<T extends CadEntity>(entity: T, dx: number, dy: 
       if (e.clipPolygon) e.clipPolygon = e.clipPolygon.map(mv);
       break;
   }
+  transformEntityV4Meta(e, mv, 1);
   return e;
 }
 
@@ -3841,6 +4065,7 @@ export function rotateEntity<T extends CadEntity>(
       if (e.clipPolygon) e.clipPolygon = e.clipPolygon.map(rt);
       break;
   }
+  transformEntityV4Meta(e, rt, 1);
   return e;
 }
 
@@ -3962,6 +4187,7 @@ export function scaleEntity<T extends CadEntity>(
       if (e.clipPolygon) e.clipPolygon = e.clipPolygon.map(sc);
       break;
   }
+  transformEntityV4Meta(e, sc, absF);
   return e;
 }
 
@@ -4245,6 +4471,7 @@ export function mirrorEntity<T extends CadEntity>(
       break;
     }
   }
+  transformEntityV4Meta(e, mr, 1);
   return e;
 }
 
@@ -4709,6 +4936,7 @@ export function transformEntityByMatrix(entity: CadEntity, m: Matrix2D): CadEnti
       break;
     }
   }
+  transformEntityV4Meta(e, tx, avgScale);
   return e;
 }
 
@@ -4861,6 +5089,7 @@ export function explodeEntity(entity: CadEntity, doc: CadDocument): CadEntity[] 
     for (const tk of computeDimensionTicks(entity, g, doc)) {
       if (tk.kind === 'archtick') {
         out.push({ ...style, id: createId(), type: 'line', p1: tk.p1, p2: tk.p2 });
+        if (tk.ext) out.push({ ...style, id: createId(), type: 'line', p1: tk.ext[0], p2: tk.ext[1] });
       } else {
         out.push({
           ...style,

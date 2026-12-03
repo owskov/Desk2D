@@ -72,6 +72,8 @@ import {
   remapDynamicVisibilityIndices,
   resolveCommandName,
   resolveDrawingFileFormat,
+  enforcePure2DDocument,
+  refreshLiveWorksheet,
   rotateInstanceId,
   routeAndProtectActiveTrace,
   saveBlockEditorSession,
@@ -85,7 +87,7 @@ import {
   writeLargeAutosaveIdb,
   writeSuppressDefaultAppPrompt,
 } from '@core/index';
-import { parseDwg, summarizeDwgExportSimplifications, writeDwg } from '@dwg/index';
+import { exportDocumentToDwgModern, parseDwg, summarizeDwgExportSimplifications, writeDwg } from '@dwg/index';
 import { decodeDxfBytes, parseDxf, parseDxfWithStats, summarizeDxfExportSimplifications, writeDxf } from '@dxf/index';
 import {
   createETransmitPackage,
@@ -94,13 +96,16 @@ import {
   exportDocumentToPdf,
   exportDocumentToSvg,
   importPdfToCadDocument,
+  importSvgToCadDocument,
   serializeProject,
+  serializeProjectCanonical,
   serializeTemplate,
   summarizePdfExportSimplifications,
 } from '@export/index';
+import { exportShareableRedlineHtml, healSmartWallOpenings, importRedlinesToTrace, rerouteConnectedWires } from '@niche/index';
 import {
   repairDimensionVertexRefs,
-  solveConstraints,
+  solveConstraintsSafe,
   syncAssociativeDimensions,
   syncAssociativeHatches,
 } from '@parametric/index';
@@ -127,6 +132,7 @@ import {
 import { CommandBar } from './components/CommandBar';
 import { StatusBar } from './components/StatusBar';
 import { ActiveDialog, Dialogs } from './components/Dialogs';
+import { V4StudioDialog, type V4StudioTab } from './components/V4Dialogs';
 
 interface BeditTabSession {
   blockName: string;
@@ -498,9 +504,30 @@ function applyUndoOnTab(tab: DocTabState): { tab: DocTabState; outcome: 'ok' | '
       : previous.activeSpace === 'model' || previous.layouts.some((l) => l.id === previous.activeSpace)
         ? previous.activeSpace
         : 'model';
-  const nextSettings =
-    curCommitMeta?.changedUnits === true
-      ? { ...tab.doc.settings, units: previous.settings.units }
+  const granular = tab.doc.settings.granularUndo ?? true;
+  const unitsChanged = curCommitMeta?.changedUnits === true || previous.settings.units !== tab.doc.settings.units;
+  const nextSettings = !granular
+    ? previous.settings
+    : unitsChanged
+      ? {
+          ...tab.doc.settings,
+          units: previous.settings.units,
+          precision: previous.settings.precision,
+          gridSpacing: previous.settings.gridSpacing,
+          snapSpacing: previous.settings.snapSpacing,
+          textHeight: previous.settings.textHeight,
+          filletRadius: previous.settings.filletRadius,
+          chamferDist1: previous.settings.chamferDist1,
+          chamferDist2: previous.settings.chamferDist2,
+          offsetDist: previous.settings.offsetDist,
+          mlineWidth: previous.settings.mlineWidth,
+          donutInner: previous.settings.donutInner,
+          donutOuter: previous.settings.donutOuter,
+          pdsize: previous.settings.pdsize,
+          hatchScale: previous.settings.hatchScale,
+          hatchGapTolerance: previous.settings.hatchGapTolerance,
+          dimDefaultOffset: previous.settings.dimDefaultOffset,
+        }
       : tab.doc.settings;
   // Always preserve the user's CURRENT activeTraceId (including null!) and view-only layer visibility flags (except when undoing an explicit AI layer-flag edit)!
   return {
@@ -509,9 +536,13 @@ function applyUndoOnTab(tab: DocTabState): { tab: DocTabState; outcome: 'ok' | '
       ...tab,
       doc: {
         ...previous,
+        currentLayer:
+          granular && previous.layers.some((l) => l.name === tab.doc.currentLayer)
+            ? tab.doc.currentLayer
+            : previous.currentLayer,
         layers: preserveViewFlags ? preserveViewLayerFlags(previous.layers, tab.doc.layers) : previous.layers,
         activeTraceId: tab.doc.activeTraceId ?? null,
-        camera: tab.doc.camera,
+        camera: granular ? tab.doc.camera : previous.camera,
         settings: nextSettings,
         activeSpace: nextActiveSpace,
         tiledVports: tab.doc.tiledVports,
@@ -686,6 +717,8 @@ export const App: React.FC = () => {
   const fileInputRef = useRef<HTMLInputElement>(null);
   const imageInputRef = useRef<HTMLInputElement>(null);
   const pdfImportInputRef = useRef<HTMLInputElement>(null);
+  const svgImportInputRef = useRef<HTMLInputElement>(null);
+  const redlinesInputRef = useRef<HTMLInputElement>(null);
   const xrefInputRef = useRef<HTMLInputElement>(null);
   const reloadXrefTargetIdRef = useRef<string | null>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -924,13 +957,60 @@ export const App: React.FC = () => {
     [currentTab.beditSession, appendLogs],
   );
 
+  const commitSeqRef = useRef(0);
+  const pendingCallbacksRef = useRef<Map<number, ((applied: boolean) => void) | undefined>>(new Map());
+  const computedCommitResultsRef = useRef<Map<number, { applied: boolean; warnings: string[] }>>(new Map());
+  const [settledCommitIds, setSettledCommitIds] = useState<number[]>([]);
+
+  useEffect(() => {
+    if (settledCommitIds.length === 0) return;
+    // Out-of-order safe: an ID is undrained iff it is still registered in `pendingCallbacksRef`
+    // (never skipped if a higher-ID urgent commit drained first while a lower-ID transition was pending!)
+    const ready = settledCommitIds.filter((id) => pendingCallbacksRef.current.has(id));
+    if (ready.length === 0) return;
+    const allWarnings: string[] = [];
+    for (const id of ready) {
+      const res = computedCommitResultsRef.current.get(id);
+      const cb = pendingCallbacksRef.current.get(id);
+      computedCommitResultsRef.current.delete(id);
+      pendingCallbacksRef.current.delete(id);
+      if (res) {
+        allWarnings.push(...res.warnings);
+        cb?.(res.applied);
+      } else {
+        cb?.(false);
+      }
+    }
+    if (allWarnings.length > 0) appendLogs(allWarnings);
+  }, [settledCommitIds, appendLogs]);
+
   const commitDocChange = useCallback(
-    (patch: (d: CadDocument) => CadDocument, pushUndo = true) => {
-      const warningSet = new Set<string>();
-      mutateTab((tab) => {
+    (patch: (d: CadDocument) => CadDocument, pushUndo = true, opts?: { onOutcome?: (applied: boolean) => void }) => {
+      const reqId = ++commitSeqRef.current;
+      const targetTabId = currentTab.tabId;
+      pendingCallbacksRef.current.set(reqId, opts?.onOutcome);
+      const recordOutcome = (applied: boolean, warnings: string[]) => {
+        // Guard against React concurrent transition rebase replaying an already-drained updater!
+        if (!pendingCallbacksRef.current.has(reqId)) return;
+        computedCommitResultsRef.current.set(reqId, { applied, warnings });
+      };
+
+      setTabs((prev) => {
+        const targetIdx = prev.findIndex((t) => t.tabId === targetTabId);
+        if (targetIdx < 0) {
+          recordOutcome(false, []);
+          return prev;
+        }
+        const tab = prev[targetIdx];
+        const warningSet = new Set<string>();
+
         // Isolated BEDIT undo/redo stack — runs full associative repair & live sync inside block geometry!
         if (tab.beditSession) {
           let nextDoc = patch(tab.doc);
+          if (nextDoc === tab.doc) {
+            recordOutcome(false, []);
+            return prev;
+          }
           if (pushUndo) {
             nextDoc = repairDimensionVertexRefs(tab.doc, nextDoc);
             nextDoc = syncAssociativeHatches(syncAssociativeDimensions(nextDoc));
@@ -945,7 +1025,8 @@ export const App: React.FC = () => {
                 tab.beditSession.undoMarks,
               )
             : null;
-          return {
+          recordOutcome(true, []);
+          const nextTab: DocTabState = {
             ...tab,
             doc: nextDoc,
             beditSession: pushedBedit
@@ -959,26 +1040,34 @@ export const App: React.FC = () => {
                 }
               : tab.beditSession,
           };
+          return prev.map((t, i) => (i === targetIdx ? nextTab : t));
         }
 
         let nextDoc = patch(tab.doc);
+        if (nextDoc === tab.doc) {
+          recordOutcome(false, []);
+          return prev;
+        }
         if (pushUndo) {
           // 1. Active Trace non-destructive routing & base-drawing protection (no-op undo prevented on block!)
           const traceRes = routeAndProtectActiveTrace(tab.doc, nextDoc);
           if (traceRes.blockedBaseEdit) {
             warningSet.add('TRACE mode active: base drawing is protected (read-only). Exit Trace to edit base geometry.');
-            return tab;
+            recordOutcome(false, Array.from(warningSet));
+            return prev;
           }
           nextDoc = traceRes.doc;
 
           // 2. Enforce active `fix` parametric constraints so MOVE/STRETCH/grips cannot displace fixed entities!
+          // (Skip during UNITSWITCH because converting document units transforms the coordinate system itself.)
+          const isUnitSwitch = tab.doc.settings.units !== nextDoc.settings.units;
           const prevFixIds = new Set(
             (tab.doc.constraints ?? []).filter((c) => c.kind === 'fix').flatMap((c) => c.entityIds),
           );
           const nextFixIds = new Set(
             (nextDoc.constraints ?? []).filter((c) => c.kind === 'fix').flatMap((c) => c.entityIds),
           );
-          if (prevFixIds.size > 0 && nextFixIds.size > 0) {
+          if (!isUnitSwitch && prevFixIds.size > 0 && nextFixIds.size > 0) {
             const prevById = new Map(tab.doc.entities.map((e) => [e.id, e]));
             let blockedFix = false;
             const pinnedEntities = nextDoc.entities.map((e) => {
@@ -998,20 +1087,36 @@ export const App: React.FC = () => {
             }
           }
 
-          // 3. Re-solve active 2D parametric constraints live after every geometry edit!
+          // 3. Re-solve active 2D parametric constraints safely (auto-rollback on conflict/divergence)
           if ((nextDoc.constraints?.length ?? 0) > 0) {
-            const solved = solveConstraints(nextDoc);
+            const solved = solveConstraintsSafe(nextDoc);
             nextDoc = solved.doc;
-            if (!solved.converged && solved.satisfiedCount < solved.totalCount) {
+            if (solved.warning) {
+              warningSet.add(solved.warning);
+            } else if (!solved.converged && solved.satisfiedCount < solved.totalCount) {
               warningSet.add(
                 `Parametric solver: ${solved.satisfiedCount}/${solved.totalCount} constraints satisfied (max err ${solved.maxError.toFixed(3)}).`,
               );
             }
           }
 
-          // 4. Repair polyline/spline vertex refs after FILLET/REVERSE topology changes, then sync associative dims, hatches & table formulas!
+          // 4. Repair polyline/spline vertex refs after FILLET/REVERSE topology changes, heal smart wall openings & reroute electrical wires, then sync associative dims, hatches, worksheets & table formulas!
           nextDoc = repairDimensionVertexRefs(tab.doc, nextDoc);
+          if (nextDoc.entities !== tab.doc.entities) {
+            if (nextDoc.entities.some((e) => e.type === 'mline' && (e.openings?.length ?? 0) > 0)) {
+              nextDoc = healSmartWallOpenings(nextDoc).doc;
+            }
+            if ((nextDoc.wireNets?.length ?? 0) > 0) {
+              nextDoc = rerouteConnectedWires(nextDoc).doc;
+            }
+          }
           nextDoc = syncAssociativeHatches(syncAssociativeDimensions(nextDoc));
+          if (nextDoc.entities !== tab.doc.entities) {
+            const wsIds = nextDoc.entities.filter((e) => e.type === 'table' && e.worksheetBinding).map((e) => e.id);
+            for (const wsId of wsIds) {
+              nextDoc = refreshLiveWorksheet(nextDoc, wsId);
+            }
+          }
           nextDoc = syncDocumentTableFormulas(nextDoc);
           // Manual edits inherit cumulative AI commit IDs but clear single-step AI meta so unrelated Undo never reverts UNITS!
           nextDoc = {
@@ -1024,7 +1129,8 @@ export const App: React.FC = () => {
         const pushedMain = pushUndo
           ? pushUndoToStack(tab.undoStack, tab.doc, tab.undoControl, tab.undoGroupStarts, tab.undoMarks)
           : null;
-        return {
+        recordOutcome(true, Array.from(warningSet));
+        const nextTab: DocTabState = {
           ...tab,
           doc: nextDoc,
           undoStack: pushedMain ? pushedMain.undoStack : tab.undoStack,
@@ -1034,16 +1140,12 @@ export const App: React.FC = () => {
           dirty: pushUndo ? true : tab.dirty,
           editRevision: pushUndo ? tab.editRevision + 1 : tab.editRevision,
         };
+        return prev.map((t, i) => (i === targetIdx ? nextTab : t));
       });
-
-      // Flush deduplicated warnings after state updater runs (immune to React StrictMode double-invoke!)
-      queueMicrotask(() => {
-        if (warningSet.size > 0) {
-          appendLogs(Array.from(warningSet));
-        }
-      });
+      // Tagged in the EXACT same React lane/transition as setTabs; keeps any still-undrained IDs regardless of commit order!
+      setSettledCommitIds((prev) => [...prev.filter((id) => pendingCallbacksRef.current.has(id)), reqId]);
     },
-    [mutateTab, appendLogs],
+    [currentTab.tabId],
   );
 
   const handleUndo = useCallback((skipActiveCheck?: unknown) => {
@@ -1056,9 +1158,11 @@ export const App: React.FC = () => {
       clearAllCommands();
     } else if (activeCommand && !skipActive) {
       const hasPlacedSteps =
-        activeCommand.points.length > 0 || (activeCommand.polyVerts?.length ?? 0) > 1;
+        activeCommand.points.length > 0 ||
+        (activeCommand.polyVerts?.length ?? 0) > 1 ||
+        (activeCommand.clickPoints?.length ?? 0) > 0;
       const STEP_UNDO_CMDS = new Set([
-        'LINE', 'PLINE', 'SPLINE', 'MLINE', 'LEADER', 'REVCLOUD', 'WIPEOUT', 'AREA', 'SKETCH', 'SPLINECV', 'LASSO', 'FENCE',
+        'LINE', 'PLINE', 'SPLINE', 'MLINE', 'LEADER', 'REVCLOUD', 'WIPEOUT', 'AREA', 'SKETCH', 'SPLINECV', 'LASSO', 'FENCE', 'MSTRETCH',
       ]);
       if (hasPlacedSteps && STEP_UNDO_CMDS.has(activeCommand.name)) {
         const pickTol = 10 / Math.max(doc.camera.zoom, 1e-6);
@@ -1179,17 +1283,42 @@ export const App: React.FC = () => {
           : next.activeSpace === 'model' || next.layouts.some((l) => l.id === next.activeSpace)
             ? next.activeSpace
             : 'model';
-      const nextSettings =
-        nextCommitMeta?.changedUnits === true
-          ? { ...tab.doc.settings, units: next.settings.units }
+      const granularRedo = tab.doc.settings.granularUndo ?? true;
+      const unitsChangedRedo = nextCommitMeta?.changedUnits === true || next.settings.units !== tab.doc.settings.units;
+      const nextSettings = !granularRedo
+        ? next.settings
+        : unitsChangedRedo
+          ? {
+              ...tab.doc.settings,
+              units: next.settings.units,
+              precision: next.settings.precision,
+              gridSpacing: next.settings.gridSpacing,
+              snapSpacing: next.settings.snapSpacing,
+              textHeight: next.settings.textHeight,
+              filletRadius: next.settings.filletRadius,
+              chamferDist1: next.settings.chamferDist1,
+              chamferDist2: next.settings.chamferDist2,
+              offsetDist: next.settings.offsetDist,
+              mlineWidth: next.settings.mlineWidth,
+              donutInner: next.settings.donutInner,
+              donutOuter: next.settings.donutOuter,
+              pdsize: next.settings.pdsize,
+              hatchScale: next.settings.hatchScale,
+              hatchGapTolerance: next.settings.hatchGapTolerance,
+              dimDefaultOffset: next.settings.dimDefaultOffset,
+            }
           : tab.doc.settings;
       return {
         ...tab,
         doc: {
           ...next,
+          currentLayer:
+            granularRedo && next.layers.some((l) => l.name === tab.doc.currentLayer)
+              ? tab.doc.currentLayer
+              : next.currentLayer,
           layers: preserveViewFlags ? preserveViewLayerFlags(next.layers, tab.doc.layers) : next.layers,
           activeTraceId: tab.doc.activeTraceId ?? null,
-          camera: tab.doc.camera,
+          camera: granularRedo ? tab.doc.camera : next.camera,
           settings: nextSettings,
           activeSpace: nextActiveSpace,
           tiledVports: tab.doc.tiledVports,
@@ -1326,7 +1455,7 @@ export const App: React.FC = () => {
             nextDoc = { ...nextDoc, entities: pinnedEntities };
           }
           if ((nextDoc.constraints?.length ?? 0) > 0) {
-            nextDoc = solveConstraints(nextDoc).doc;
+            nextDoc = solveConstraintsSafe(nextDoc).doc;
           }
           nextDoc = repairDimensionVertexRefs(tab.doc, nextDoc);
           nextDoc = syncAssociativeHatches(syncAssociativeDimensions(nextDoc));
@@ -2486,9 +2615,37 @@ export const App: React.FC = () => {
       }
       if (res.exportAction === 'new') handleNewBlankDrawing();
       else if (res.exportAction === 'dwg') handleExportDwg();
+      else if (res.exportAction === 'dwgModern') {
+        void exportDocumentToDwgModern(doc, { version: 'AC1032', includeCompanionDxf: true })
+          .then((out) => {
+            downloadBlob(new Blob([out.bytes as unknown as BlobPart], { type: 'application/octet-stream' }), `${doc.name}.dwg`);
+            if (out.companionDxf) {
+              downloadBlob(new Blob([out.companionDxf], { type: 'application/dxf' }), `${doc.name}_AC1015.dxf`);
+            }
+            appendLogs([
+              `DWGOUTMODERN: Exported ${out.actualVersion} binary DWG (${out.bytes.byteLength} bytes)${out.companionDxf ? ' + AC1015 companion DXF' : ''}.`,
+              ...out.warnings,
+            ]);
+          })
+          .catch((err) => {
+            appendLogs([`DWGOUTMODERN failed: ${err instanceof Error ? err.message : String(err)}`]);
+          });
+      }
       else if (res.exportAction === 'dxf') handleExportDxf();
       else if (res.exportAction === 'svg') handleExportSvg();
+      else if (res.exportAction === 'svgImport') svgImportInputRef.current?.click();
       else if (res.exportAction === 'save') handleSaveProject();
+      else if (res.exportAction === 'saveCanonicalGit') {
+        const canonical = serializeProjectCanonical(doc, { deterministicTimestamp: true });
+        downloadBlob(new Blob([canonical], { type: 'application/json' }), `${doc.name}.f2d`);
+        appendLogs([`SAVEGIT: Saved deterministic Git-friendly "${doc.name}.f2d".`]);
+      }
+      else if (res.exportAction === 'shareViewer') {
+        const html = exportShareableRedlineHtml(doc, doc.name);
+        downloadBlob(new Blob([html], { type: 'text/html' }), `${doc.name}_review.html`);
+        appendLogs([`SHAREVIEWER: Exported standalone offline review viewer "${doc.name}_review.html".`]);
+      }
+      else if (res.exportAction === 'importRedlines') redlinesInputRef.current?.click();
       else if (res.exportAction === 'imageAttach') imageInputRef.current?.click();
       else if (res.exportAction === 'pdfImport') pdfImportInputRef.current?.click();
       else if (res.exportAction === 'xrefAttach') {
@@ -3881,6 +4038,61 @@ export const App: React.FC = () => {
         }}
       />
       <input
+        ref={svgImportInputRef}
+        type="file"
+        accept=".svg,image/svg+xml"
+        style={{ display: 'none' }}
+        onChange={(e) => {
+          const f = e.target.files?.[0];
+          if (f) {
+            const targetUnits = doc.settings.units;
+            void f.text().then((svgText) => {
+              const res = importSvgToCadDocument(svgText, f.name.replace(/\.svg$/i, ''), { targetUnits });
+              commitDocChange((d) => {
+                const merged: CadDocument = {
+                  ...d,
+                  layers: [
+                    ...d.layers,
+                    ...res.doc.layers.filter((nl) => !d.layers.some((el) => el.name === nl.name)),
+                  ],
+                  entities: [...d.entities, ...res.doc.entities],
+                };
+                return d.settings.enforcePure2D ? enforcePure2DDocument(merged).doc : merged;
+              }, true);
+              appendLogs([
+                `SVGIMPORT: Imported "${f.name}" (${res.entityCount} entities, ${res.layersCreated.length} layers).`,
+                ...res.warnings.map((w) => `SVGIMPORT warning: ${w}`),
+              ]);
+            });
+          }
+          e.target.value = '';
+        }}
+      />
+      <input
+        ref={redlinesInputRef}
+        type="file"
+        accept=".json,application/json"
+        style={{ display: 'none' }}
+        onChange={(e) => {
+          const f = e.target.files?.[0];
+          if (f) {
+            void f.text().then((jsonText) => {
+              let outcomeMsg = 'IMPORTREDLINES: Invalid redlines JSON file.';
+              commitDocChange((d) => {
+                const res = importRedlinesToTrace(d, jsonText, f.name.replace(/\.json$/i, ''));
+                if (res.trace) {
+                  outcomeMsg = `IMPORTREDLINES: Imported ${res.importedCount} markup(s) into TRACE "${res.trace.name}".`;
+                  return res.doc;
+                }
+                return d;
+              }, true);
+              queueMicrotask(() => appendLogs([outcomeMsg]));
+            });
+          }
+          e.target.value = '';
+        }}
+      />
+      <input
         ref={xrefInputRef}
         type="file"
         accept=".dwg,.dxf,.f2d,.json"
@@ -4040,6 +4252,7 @@ export const App: React.FC = () => {
           onCameraChange={(cam: CameraState) => commitDocChange((d) => ({ ...d, camera: cam }), false)}
           onSelectChange={setSelectedIds}
           onCommandPoint={handleCanvasPoint}
+          onCommandInput={handleCliSubmit}
           onFinishOrRepeat={() => handleCliSubmit('')}
           onCancelCommand={handleCancel}
           onGripCommit={(entityId, gripId, newPos) => {
@@ -4298,27 +4511,64 @@ export const App: React.FC = () => {
           );
         }}
         onApplyRectArray={(rows, cols, rowSp, colSp) => {
-          const src = doc.entities.filter((e) => selectedIds.has(e.id));
-          const created = createRectangularArray(src, rows, cols, rowSp, colSp);
-          commitDocChange((d) => ({ ...d, entities: [...d.entities, ...created] }), true);
-          appendLogs([`ARRAY (Rectangular): Created ${created.length} copies (${rows}×${cols}).`]);
+          const arrayId = createId('arr');
+          const meta = { arrayId, kind: 'rect' as const, rows, cols, rowSpacing: rowSp, colSpacing: colSp };
+          const srcIds = new Set(selectedIds);
+          const src = doc.entities.filter((e) => srcIds.has(e.id));
+          const created = createRectangularArray(src, rows, cols, rowSp, colSp).map((e) => ({ ...e, arrayMeta: meta }));
+          commitDocChange(
+            (d) => ({
+              ...d,
+              entities: [
+                ...d.entities.map((e) => (srcIds.has(e.id) ? { ...e, arrayMeta: meta } : e)),
+                ...created,
+              ],
+            }),
+            true,
+          );
+          appendLogs([`ARRAY (Rectangular): Created ${created.length} associative copies (${rows}×${cols}). Edit live with ARRAYEDIT (AE).`]);
         }}
         onApplyPolarArray={(center, count, fillDeg, rotateItems) => {
-          const src = doc.entities.filter((e) => selectedIds.has(e.id));
-          const created = createPolarArray(src, center, count, fillDeg, rotateItems, doc);
-          commitDocChange((d) => ({ ...d, entities: [...d.entities, ...created] }), true);
-          appendLogs([`ARRAY (Polar): Created ${created.length} copies (${count} total items over ${fillDeg}°).`]);
+          const arrayId = createId('arr');
+          const meta = { arrayId, kind: 'polar' as const, center: { ...center }, count, fillAngleDeg: fillDeg, rotateItems };
+          const srcIds = new Set(selectedIds);
+          const src = doc.entities.filter((e) => srcIds.has(e.id));
+          const created = createPolarArray(src, center, count, fillDeg, rotateItems, doc).map((e) => ({ ...e, arrayMeta: meta }));
+          commitDocChange(
+            (d) => ({
+              ...d,
+              entities: [
+                ...d.entities.map((e) => (srcIds.has(e.id) ? { ...e, arrayMeta: meta } : e)),
+                ...created,
+              ],
+            }),
+            true,
+          );
+          appendLogs([`ARRAY (Polar): Created ${created.length} associative copies (${count} total items over ${fillDeg}°). Edit live with ARRAYEDIT (AE).`]);
         }}
         onApplyPathArray={(pathEntityId, mode, value, align) => {
           const pathEnt = doc.entities.find((e) => e.id === pathEntityId);
-          const src = doc.entities.filter((e) => selectedIds.has(e.id) && e.id !== pathEntityId);
+          const srcIds = new Set([...selectedIds].filter((id) => id !== pathEntityId));
+          const src = doc.entities.filter((e) => srcIds.has(e.id));
           if (!pathEnt || src.length === 0) {
             appendLogs(['ARRAYPATH: Select source object(s) and a valid path curve.']);
             return;
           }
-          const created = createPathArray(src, pathEnt, doc, mode, value, align);
-          commitDocChange((d) => ({ ...d, entities: [...d.entities, ...created] }), true);
-          appendLogs([`ARRAYPATH: Created ${created.length} copies along ${pathEnt.type.toUpperCase()}.`]);
+          const arrayId = createId('arr');
+          const createdRaw = createPathArray(src, pathEnt, doc, mode, value, align);
+          const meta = { arrayId, kind: 'path' as const, pathEntityId, count: createdRaw.length + 1, rotateItems: align };
+          const created = createdRaw.map((e) => ({ ...e, arrayMeta: meta }));
+          commitDocChange(
+            (d) => ({
+              ...d,
+              entities: [
+                ...d.entities.map((e) => (srcIds.has(e.id) ? { ...e, arrayMeta: meta } : e)),
+                ...created,
+              ],
+            }),
+            true,
+          );
+          appendLogs([`ARRAYPATH: Created ${created.length} associative copies along ${pathEnt.type.toUpperCase()}.`]);
         }}
         onCreateBlock={(name, description, basePoint, convertSelection, allowRedefine = false) => {
           if (doc.activeTraceId) {
@@ -4576,6 +4826,29 @@ export const App: React.FC = () => {
           appendLogs(['VIEW: Deleted saved view.']);
         }}
       />
+      {dialog === 'v4Studio' && (
+        <V4StudioDialog
+          doc={doc}
+          selectedIds={selectedIds}
+          initialTab={(dialogTab as V4StudioTab | undefined) ?? 'cam'}
+          onApplyDoc={(updater, logMsg, nextSel, onOutcome) => {
+            commitDocChange(updater, true, {
+              onOutcome: (applied) => {
+                if (applied) {
+                  if (nextSel) setSelectedIds(nextSel);
+                  appendLogs([logMsg]);
+                }
+                onOutcome?.(applied);
+              },
+            });
+          }}
+          onDownloadText={(fileName, content, mime = 'text/plain') => {
+            downloadBlob(new Blob([content], { type: mime }), fileName);
+            appendLogs([`Exported "${fileName}".`]);
+          }}
+          onClose={() => setDialog(null)}
+        />
+      )}
     </div>
   );
 };

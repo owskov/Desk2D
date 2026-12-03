@@ -79,3 +79,11 @@ export {
   type LiveBridgeSyncOptions,
   type LiveBridgeSyncResult,
 } from './liveBridgeClient';
+export {
+  buildMarkupAssistTrace,
+  executeNaturalSelectionCommand,
+  runPreExportDrawingAudit,
+  type NaturalBatchResult,
+  type PreExportAuditFinding,
+  type PreExportAuditReport,
+} from './v4AiAssist';

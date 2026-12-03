@@ -6,6 +6,7 @@ import {
   computeMLineOutlines,
   decomposePolyline,
   emptyBBox,
+  generateCustomPatSegments,
   generateHatchSegments,
   isBBoxValid,
   matBlockTransform,
@@ -23,6 +24,7 @@ import {
   computeDimensionGeometry,
   computeDimensionTextPos,
   computeDimensionTicks,
+  computeMLineOutlineSegments,
   createDefaultLayouts,
   entityBBox,
   GdtSymbol,
@@ -30,19 +32,23 @@ import {
   hexToRgb,
   isEntityVisible,
   LayoutConfig,
+  layoutStrokeTextSegments,
   LINETYPE_DASHES,
   mtextLineBaselines,
   PAPER_SIZES_MM,
   PaperViewport,
   PlotStyleEntry,
   resolveDimStyle,
+  resolveDynamicInsertEntities,
+  resolveEffectiveLayerStyle,
   resolveEntityColor,
   resolveEntityLinetype,
   resolveEntityLineweight,
-  resolveInsertEntities,
   sampleSplineEntity,
   transformEntityByMatrix,
+  wrapDimLabel,
 } from '@core/index';
+import { resolvePlotColorSafe } from './v4Export';
 import {
   classifyCjkPdfFont,
   classifyUax9CodePoint,
@@ -1706,8 +1712,55 @@ function renderEntity(t: RenderTarget, entity: CadEntity, parentColor?: string, 
   const layerObj = doc.layers.find((l) => l.name.toLowerCase() === layerName);
   if (layerObj && !layerObj.printable) return;
 
-  const objectColor = resolveEntityColor(entity, doc, 'dark', parentColor);
-  const style = plotStyle(ctx, objectColor, resolveEntityLineweight(entity, doc));
+  const secStyle = entity.sectionStyleId
+    ? doc.sectionStyles?.find((s) => s.id === entity.sectionStyleId || s.name === entity.sectionStyleId)
+    : undefined;
+  const rawObjectColor = secStyle?.strokeColor ?? resolveEntityColor(entity, doc, 'dark', parentColor);
+  const objectColor = rawObjectColor;
+  const rawLineweight = secStyle?.lineweight ?? resolveEntityLineweight(entity, doc);
+  const isExplicitTrueColor = Boolean(entity.colorTrueColor);
+  const matchedCtb = ctx.ctb?.find((e) => normalizeHex(e.sourceColor) === normalizeHex(rawObjectColor));
+  let style: { color: string; lineweight: number };
+  if (isExplicitTrueColor && !ctx.monochrome) {
+    // FR-034: Explicit TrueColor (including ACI 255 white -> #fefefe) bypasses CTB color override and luma inversion
+    const safeColor = resolvePlotColorSafe(rawObjectColor, {
+      monochrome: false,
+      explicitTrueColor: true,
+      colorAci: entity.colorAci,
+    });
+    style = {
+      color: ctx.grayscale ? (() => { const l = luma(safeColor); return rgbToHex(l, l, l); })() : safeColor,
+      lineweight: matchedCtb && matchedCtb.lineweightMm >= 0 ? matchedCtb.lineweightMm : rawLineweight,
+    };
+  } else {
+    // Look up CTB table against rawObjectColor FIRST so rules on #ffffff / #e6edf3 still match!
+    style = plotStyle(ctx, rawObjectColor, rawLineweight);
+    // If no CTB color override matched, enforce FR-034 safe paper contrast (e.g. pure #ffffff -> #000000)
+    // while preserving any CTB screening percentage!
+    if (!matchedCtb || matchedCtb.outputColor.toUpperCase() === 'OBJECT') {
+      const normRaw = normalizeHex(rawObjectColor);
+      const safe = resolvePlotColorSafe(normRaw, {
+        monochrome: ctx.monochrome,
+        explicitTrueColor: false,
+        colorAci: entity.colorAci,
+      });
+      if (!ctx.monochrome && normalizeHex(safe) !== normRaw) {
+        let finalColor = safe;
+        if (matchedCtb) {
+          const screen = Math.min(100, Math.max(0, matchedCtb.screening)) / 100;
+          if (screen < 1) {
+            const [r, g, b] = hexToRgb(finalColor);
+            finalColor = rgbToHex(255 - (255 - r) * screen, 255 - (255 - g) * screen, 255 - (255 - b) * screen);
+          }
+        }
+        if (ctx.grayscale) {
+          const l = luma(finalColor);
+          finalColor = rgbToHex(l, l, l);
+        }
+        style = { ...style, color: finalColor };
+      }
+    }
+  }
   const lwPt = Math.max(0.3, style.lineweight * MM_TO_PT);
   const ltKey = resolveEntityLinetype(entity, doc);
   const dashes = Object.prototype.hasOwnProperty.call(LINETYPE_DASHES, ltKey) ? LINETYPE_DASHES[ltKey] : [];
@@ -1720,8 +1773,27 @@ function renderEntity(t: RenderTarget, entity: CadEntity, parentColor?: string, 
   const pen = () => ops.push(colorOps(style.color), `${n(lwPt)} w`, dashOp);
   const solid = () => ops.push('[] 0 d');
 
+  const fillSectionClosed = (pts: readonly Point2D[]) => {
+    if (!secStyle?.fillColor || ctx.monochrome || pts.length < 3) return;
+    const op = Math.max(0, Math.min(1, secStyle.fillOpacity ?? 1));
+    if (op <= 1e-4) return;
+    let fillCol = normalizeHex(secStyle.fillColor);
+    if (ctx.grayscale) {
+      const l = luma(fillCol);
+      fillCol = rgbToHex(l, l, l);
+    }
+    if (op < 0.999 && t.imageRegistry) {
+      const gsName = t.imageRegistry.registerAlpha(op);
+      ops.push('q', `/${gsName} gs`, colorOps(fillCol), `${pathOps(pts.map(tx))} h f`, 'Q');
+    } else {
+      ops.push(colorOps(fillCol), `${pathOps(pts.map(tx))} h f`);
+    }
+    pen();
+  };
+
   const stroke = (pts: readonly Point2D[], closed = false) => {
     if (pts.length < 2) return;
+    if (closed && secStyle?.fillColor) fillSectionClosed(pts);
     ops.push(`${pathOps(pts.map(tx))} ${closed ? 'h S' : 'S'}`);
   };
 
@@ -1827,8 +1899,23 @@ function renderEntity(t: RenderTarget, entity: CadEntity, parentColor?: string, 
       const tStyle = entity.styleName
         ? doc.textStyles?.find((s) => s.name.toLowerCase() === entity.styleName!.toLowerCase())
         : undefined;
+      const textStr = evaluateFieldText(entity.fieldExpr || entity.text, doc, entity);
+      if (tStyle?.strokeFont && tStyle.strokeFont !== 'none') {
+        solid();
+        const strokes = layoutStrokeTextSegments(
+          textStr,
+          entity.position,
+          entity.height,
+          entity.rotation,
+          tStyle.strokeFont,
+          entity.widthFactor ?? tStyle.widthFactor ?? 1,
+          entity.align,
+        );
+        for (const s of strokes) stroke(s);
+        break;
+      }
       text(
-        evaluateFieldText(entity.fieldExpr || entity.text, doc, entity),
+        textStr,
         entity.position,
         entity.height,
         entity.rotation,
@@ -1863,6 +1950,21 @@ function renderEntity(t: RenderTarget, entity: CadEntity, parentColor?: string, 
       solid();
       if (entity.pattern === 'SOLID') {
         if (loopsPath(entity.loops)) ops.push('f*');
+      } else if (entity.customPatternName) {
+        const customDef = doc.customHatchPatterns?.find(
+          (p) => p.name.toLowerCase() === entity.customPatternName!.toLowerCase(),
+        );
+        ops.push(`${n(Math.max(0.25, lwPt * 0.7))} w`);
+        if (customDef) {
+          for (const [p1, p2] of generateCustomPatSegments(
+            entity.loops,
+            { name: customDef.name, description: customDef.description ?? '', lines: customDef.lines },
+            entity.scale,
+            entity.angle,
+          )) {
+            stroke([p1, p2]);
+          }
+        }
       } else {
         ops.push(`${n(Math.max(0.25, lwPt * 0.7))} w`);
         for (const s of generateHatchSegments(entity.loops, entity.pattern, entity.angle, entity.scale)) {
@@ -1902,6 +2004,7 @@ function renderEntity(t: RenderTarget, entity: CadEntity, parentColor?: string, 
       for (const tk of computeDimensionTicks(entity, g, doc)) {
         if (tk.kind === 'archtick') {
           stroke([tk.p1, tk.p2]);
+          if (tk.ext) stroke([tk.ext[0], tk.ext[1]]);
         } else {
           const poly = (tk.kind === 'dot' ? tk.loop : tk.triangle).map(tx);
           ops.push(`${pathOps(poly)} h f`);
@@ -1909,7 +2012,22 @@ function renderEntity(t: RenderTarget, entity: CadEntity, parentColor?: string, 
       }
       if (g.ext1Start && g.ext1End) stroke([g.ext1Start, g.ext1End]);
       if (g.ext2Start && g.ext2End) stroke([g.ext2Start, g.ext2End]);
-      text(g.label, computeDimensionTextPos(g, th), th, g.textAngle, 'center');
+      const basePos = computeDimensionTextPos(g, th);
+      const wrapW = ds.multilineWrapWidth && ds.multilineWrapWidth > 0 ? ds.multilineWrapWidth * sc : undefined;
+      const wrapped = wrapDimLabel(g.label, wrapW, th);
+      const lineStep = th * 1.2;
+      const upX = -Math.sin(g.textAngle);
+      const upY = Math.cos(g.textAngle);
+      for (let li = 0; li < wrapped.length; li++) {
+        const upOffset = (wrapped.length - 1 - li) * lineStep;
+        text(
+          wrapped[li],
+          { x: basePos.x + upX * upOffset, y: basePos.y + upY * upOffset },
+          th,
+          g.textAngle,
+          'center',
+        );
+      }
       break;
     }
 
@@ -1972,7 +2090,7 @@ function renderEntity(t: RenderTarget, entity: CadEntity, parentColor?: string, 
     case 'insert': {
       const clip = entity.clipPolygon;
       if (clip && clip.length >= 3) ops.push('q', `${pathOps(clip.map(tx))} h W n`);
-      for (const c of resolveInsertEntities(entity, doc)) {
+      for (const c of resolveDynamicInsertEntities(entity, doc)) {
         if (c.visible === false) continue;
         child(c);
       }
@@ -1984,8 +2102,18 @@ function renderEntity(t: RenderTarget, entity: CadEntity, parentColor?: string, 
       if (!entity.loaded) break;
       const m = matBlockTransform(entity.position, entity.rotation, entity.scaleX, entity.scaleY);
       const clip = entity.clipPolygon;
+      const xrefTarget =
+        entity.layerOverrides && Object.keys(entity.layerOverrides).length > 0
+          ? {
+              ...t,
+              ctx: {
+                ...ctx,
+                doc: { ...doc, layers: doc.layers.map((l) => resolveEffectiveLayerStyle(l, entity.layerOverrides)) },
+              },
+            }
+          : t;
       if (clip && clip.length >= 3) ops.push('q', `${pathOps(clip.map(tx))} h W n`);
-      for (const e of entity.entities) child(transformEntityByMatrix(e, m));
+      for (const e of entity.entities) renderEntity(xrefTarget, transformEntityByMatrix(e, m), objectColor, depth + 1);
       if (clip && clip.length >= 3) ops.push('Q');
       break;
     }
@@ -1998,8 +2126,14 @@ function renderEntity(t: RenderTarget, entity: CadEntity, parentColor?: string, 
 
     case 'mline': {
       const { left, right } = computeMLineOutlines(entity.points, entity.width, entity.justification, entity.closed);
-      stroke(left, entity.closed);
-      stroke(right, entity.closed);
+      if (entity.openings && entity.openings.length > 0) {
+        for (const [p1, p2] of computeMLineOutlineSegments(entity)) {
+          stroke([p1, p2]);
+        }
+      } else {
+        stroke(left, entity.closed);
+        stroke(right, entity.closed);
+      }
       if (!entity.closed && entity.caps && left.length >= 2 && right.length >= 2) {
         stroke([left[0], right[0]]);
         stroke([left[left.length - 1], right[right.length - 1]]);
@@ -2253,7 +2387,14 @@ function renderLayoutPage(
       if (rect.width <= 0 || rect.height <= 0) continue;
       // VPCLIP boundary is given in sheet millimetres
       const clip = vp.clipPolygon?.map((p) => ({ x: p.x * MM_TO_PT, y: p.y * MM_TO_PT }));
-      renderModelWindow(ctx, ops, rect, vp.scale, vp.camera, vp.frozenLayers ?? [], clip, imageRegistry);
+      const vpCtx =
+        vp.layerOverrides && Object.keys(vp.layerOverrides).length > 0
+          ? {
+              ...ctx,
+              doc: { ...doc, layers: doc.layers.map((l) => resolveEffectiveLayerStyle(l, vp.layerOverrides)) },
+            }
+          : ctx;
+      renderModelWindow(vpCtx, ops, rect, vp.scale, vp.camera, vp.frozenLayers ?? [], clip, imageRegistry);
 
       ops.push('0.55 0.58 0.62 RG [] 0 d 0.35 w');
       ops.push(

@@ -1,10 +1,15 @@
 import {
   angleBetweenPoints,
+  bboxExpand,
+  bboxUnion,
+  emptyBBox,
+  isBBoxValid,
   matApply,
   matBlockTransform,
   matInvert,
   normalizeAngle,
   Point2D,
+  pt,
 } from '@geom/index';
 import {
   BlockAttributeDef,
@@ -24,12 +29,14 @@ import {
   clipEntitiesToPolygon,
   cloneEntity,
   createId,
+  entityBBox,
   makeBaseProps,
   resolveInsertEntities,
   ResolveInsertOptions,
   transformEntityByMatrix,
   translateEntity,
 } from './entityOps';
+import { syncBlockAttrParamLinks } from './v4BlockAndDataOps';
 export { resolveBlockAttributeTexts } from './entityOps';
 
 // ============================================================================
@@ -148,7 +155,7 @@ export function updateInsertAttributes(
         defaults[def.tag] = def.defaultValue;
       }
     }
-    return {
+    const nextInsert: InsertEntity = {
       ...cloneEntity(entity),
       attributes: {
         ...defaults,
@@ -156,6 +163,9 @@ export function updateInsertAttributes(
         ...attrs,
       },
     };
+    return blk?.attrParamLinks?.length
+      ? syncBlockAttrParamLinks(nextInsert, blk, 'attrToParam')
+      : nextInsert;
   };
 
   return {
@@ -192,7 +202,42 @@ export function resolveDynamicInsertEntities(
   doc: CadDocument,
   options?: ResolveInsertOptions,
 ): CadEntity[] {
-  return resolveInsertEntities(insert, doc, 0, new Set(), undefined, undefined, options);
+  const resolved = resolveInsertEntities(insert, doc, 0, new Set(), undefined, undefined, options);
+  const block = Object.prototype.hasOwnProperty.call(doc.blocks, insert.blockName)
+    ? doc.blocks[insert.blockName]
+    : undefined;
+  if (block?.autoWipeout && resolved.length > 0) {
+    // Compute auto-wipeout bounds from the EVALUATED world-space entities (after stretch/flip/visibility!)
+    let bb = emptyBBox();
+    for (const ent of resolved) {
+      if (ent.type === 'wipeout') continue;
+      bb = bboxUnion(bb, entityBBox(ent, doc));
+    }
+    if (isBBoxValid(bb)) {
+      const avgScale = (Math.abs(insert.scaleX) + Math.abs(insert.scaleY)) * 0.5 || 1;
+      const pad = Math.max(0, block.wipeoutPadding ?? 1) * avgScale;
+      const exp = bboxExpand(bb, pad);
+      const worldWipe: CadEntity = {
+        id: `autowipe_${insert.id}`,
+        type: 'wipeout',
+        layer: insert.layer || '0',
+        color: 'BYLAYER',
+        linetype: 'CONTINUOUS',
+        lineweight: -1,
+        ltscale: 1,
+        visible: insert.visible ?? true,
+        showFrame: false,
+        points: [
+          pt(exp.minX, exp.minY),
+          pt(exp.maxX, exp.minY),
+          pt(exp.maxX, exp.maxY),
+          pt(exp.minX, exp.maxY),
+        ],
+      };
+      return [worldWipe, ...resolved];
+    }
+  }
+  return resolved;
 }
 
 /**
@@ -348,7 +393,9 @@ export function applyDynamicGripAction(
   }
 
   next.dynamicValues = dyn;
-  return next;
+  return block.attrParamLinks?.length
+    ? syncBlockAttrParamLinks(next, block, 'paramToAttr')
+    : next;
 }
 
 // ============================================================================
