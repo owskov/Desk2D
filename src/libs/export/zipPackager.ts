@@ -178,7 +178,7 @@ function buildManifest(
   ];
 
   return [
-    'Free2dCad eTransmit Manifest',
+    'Desk2D eTransmit Manifest',
     '============================',
     `Drawing:   ${doc.name}`,
     `Version:   ${doc.version}`,
@@ -205,7 +205,7 @@ function buildManifest(
     ),
     ...section('Images', images),
     '',
-    'Note: DWG and DXF are exchange copies; the .f2d file is the complete Free2dCad drawing.',
+    'Note: DWG and DXF are exchange copies; the .f2d file is the complete Desk2D drawing.',
     '',
   ].join('\r\n');
 }
