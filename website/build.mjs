@@ -800,8 +800,15 @@ for (const file of appFiles) {
     if (COOKIE_ACCESS.test(text)) problems.push(`${name}: uses document.cookie`);
     if (/\bcookieStore\b/.test(text)) problems.push(`${name}: uses cookieStore (the Cookie Store API)`);
     if (text.includes('free2dcad_ai_settings_v1')) problems.push(`${name}: contains the AI assistant (online app must be the clean v1 build)`);
-    for (const m of text.matchAll(/["'`](?:https?:)?\/\/([a-z0-9.-]+\.[a-z]{2,})/gi)) {
-      if (!/^(www\.w3\.org|react\.dev)$/i.test(m[1])) problems.push(`${name}: references ${m[1]}`);
+    for (const m of text.matchAll(/["'`]((?:https?:)?\/\/([a-z0-9.-]+\.[a-z]{2,})[^\s"'`<>]*)/gi)) {
+      const fullUrl = m[1];
+      const host = m[2];
+      // Static ISO/PDF-A XMP XML namespace URIs (never fetched; identical in nature to xmlns="http://www.w3.org/2000/svg")
+      const isStaticXmlNamespace =
+        /^http:\/\/(purl\.org\/dc\/elements\/1\.1\/|ns\.adobe\.com\/(xap\/1\.0|pdf\/1\.3)\/)$/i.test(fullUrl);
+      if (!/^(www\.w3\.org|react\.dev)$/i.test(host) && !isStaticXmlNamespace) {
+        problems.push(`${name}: references ${host}`);
+      }
     }
   }
 }
