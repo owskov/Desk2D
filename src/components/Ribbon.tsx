@@ -535,6 +535,7 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
                 <ToolBtn cmd="DWGCOMPARE" label="DWG Compare" icon="ZOOM" large onClick={() => props.onOpenDialog('compare')} />
                 <ToolBtn cmd="COUNT" label="Count" icon="ARRAY" large onClick={() => props.onOpenDialog('count')} />
                 <ToolBtn cmd="DATAEXTRACTION" label="BOM Extract" icon="ARRAY" large onClick={() => props.onOpenDialog('extract')} />
+                <ToolBtn cmd="NEST" label="2D Nesting" icon="NEST" large onClick={() => props.onOpenDialog('nesting')} title="2D True-Shape Sheet Nesting Studio (NEST)" />
                 <ToolBtn cmd="AUDIT" label="Audit & Fix" icon="UNITS" large />
               </div>
               <div className="ribbon-group-title">Automation, Compare & Data</div>
@@ -597,6 +598,13 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
                 <ToolBtn cmd="TEMPLATE" label="Save .dwt" icon="SAVE" large onClick={props.onSaveTemplate} />
               </div>
               <div className="ribbon-group-title">CAD & Vector Export</div>
+            </div>
+            <div className="ribbon-group">
+              <div className="ribbon-group-body">
+                <ToolBtn cmd="NEST" label="2D Nesting" icon="NEST" large onClick={() => props.onOpenDialog('nesting')} title="2D True-Shape Sheet Nesting Studio (NEST)" />
+                <ToolBtn cmd="GCODEOUT" label="CNC / CAM" icon="UNITS" large onClick={() => props.onOpenDialog('v4Studio')} title="CNC / Laser Kerf, Joinery & G-Code Studio (GCODEOUT)" />
+              </div>
+              <div className="ribbon-group-title">CNC, Laser &amp; Nesting</div>
             </div>
             <div className="ribbon-group">
               <div className="ribbon-group-body">

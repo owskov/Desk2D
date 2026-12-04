@@ -238,7 +238,8 @@ export interface CommandActionResult {
     | 'aliases'
     | 'field'
     | 'attributes'
-    | 'v4Studio';
+    | 'v4Studio'
+    | 'nesting';
   zoomAction?: 'extents' | 'all' | { window: [Point2D, Point2D] } | { factor: number };
   exportAction?:
     | 'new'
