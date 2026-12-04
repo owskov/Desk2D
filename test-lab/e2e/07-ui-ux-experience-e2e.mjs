@@ -414,7 +414,11 @@ export async function runUiUxExperienceSuite({ recordHistory = false, releaseCan
           const m = cards[0];
           if (!m) return null;
           const r = m.getBoundingClientRect();
-          const closeBtn = m.querySelector('.modal-header button');
+          const headerButtons = Array.from(m.querySelectorAll('.modal-header button'));
+          const closeBtn =
+            headerButtons.find((b) => /[✕×]/.test((b.textContent || '').trim())) ||
+            headerButtons[headerButtons.length - 1] ||
+            null;
           return {
             cardCount: cards.length,
             backdropCount: document.querySelectorAll('.modal-backdrop').length,
