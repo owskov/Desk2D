@@ -697,9 +697,14 @@ export async function onRequestPost({ request, env }) {
   const hasR2 = Boolean(env?.FEEDBACK_BUCKET && typeof env.FEEDBACK_BUCKET.put === 'function');
   const hasGithub = Boolean(env?.GITHUB_TOKEN && env?.GITHUB_REPO);
   const hasWebhook = Boolean(env?.FEEDBACK_WEBHOOK_URL);
+  const hasCloudflareMailer = Boolean(
+    env?.FEEDBACK_TO_EMAIL &&
+      ((env?.FEEDBACK_MAILER && typeof env.FEEDBACK_MAILER.fetch === 'function') ||
+        (env?.SEND_EMAIL && typeof env.SEND_EMAIL.send === 'function')),
+  );
   const hasResend = Boolean(env?.RESEND_API_KEY && env?.FEEDBACK_TO_EMAIL);
 
-  if (!hasR2 && !hasGithub && !hasWebhook && !hasResend) {
+  if (!hasR2 && !hasGithub && !hasWebhook && !hasCloudflareMailer && !hasResend) {
     return json(
       503,
       {
@@ -755,40 +760,85 @@ export async function onRequestPost({ request, env }) {
     }
   }
 
-  // 2) Optional Resend Email (3,000/mo free) — private maintainer inbox (delivered BEFORE public GitHub issue
-  //    so the public issue footer accurately reflects whether private archival actually succeeded)
-  if (hasResend) {
-    try {
-      const emailBody = buildPrivateReportMarkdown({
-        id,
-        kind,
-        category,
-        description,
-        contactEmail,
-        source,
-        diagnostics,
-        storedFiles,
-      });
-      const mailRes = await fetch('https://api.resend.com/emails', {
-        method: 'POST',
-        headers: {
-          Authorization: `Bearer ${env.RESEND_API_KEY}`,
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({
-          from: env.FEEDBACK_FROM_EMAIL || 'Desk2D Feedback <feedback@desk2d.com>',
-          to: [env.FEEDBACK_TO_EMAIL],
-          ...(contactEmail ? { reply_to: contactEmail } : {}),
-          subject: `[Desk2D ${kind === 'bug' ? 'Bug' : 'Feature'}] ${finalTitle} (${id})`,
-          text: emailBody,
-        }),
-      });
-      if (mailRes.ok) {
-        delivered.push('email');
-        fullTextDelivered = true;
+  // 2) Optional Private Maintainer Email — delivered BEFORE public GitHub issue so the public
+  //    issue footer accurately reflects whether private archival actually succeeded.
+  //    Supports native Cloudflare Email Sending (via `FEEDBACK_MAILER` Service Binding or `SEND_EMAIL`)
+  //    with fallback to Resend (`RESEND_API_KEY`).
+  if (hasCloudflareMailer || hasResend) {
+    const emailBody = buildPrivateReportMarkdown({
+      id,
+      kind,
+      category,
+      description,
+      contactEmail,
+      source,
+      diagnostics,
+      storedFiles,
+    });
+    const emailFrom = env.FEEDBACK_FROM_EMAIL || 'Desk2D Feedback <feedback@desk2d.com>';
+    const emailSubject = `[Desk2D ${kind === 'bug' ? 'Bug' : 'Feature'}] ${finalTitle} (${id})`;
+
+    if (hasCloudflareMailer) {
+      try {
+        if (env?.FEEDBACK_MAILER && typeof env.FEEDBACK_MAILER.fetch === 'function') {
+          const mailRes = await env.FEEDBACK_MAILER.fetch('https://feedback-mailer.internal/send', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              from: emailFrom,
+              to: env.FEEDBACK_TO_EMAIL,
+              ...(contactEmail ? { replyTo: contactEmail } : {}),
+              subject: emailSubject,
+              text: emailBody,
+            }),
+          });
+          if (mailRes.ok) {
+            delivered.push('email');
+            fullTextDelivered = true;
+          }
+        } else if (env?.SEND_EMAIL && typeof env.SEND_EMAIL.send === 'function') {
+          const addrMatch = /^(.+?)\s*<([^<>\s]+@[^<>\s]+)>$/.exec(emailFrom.trim());
+          const fromField = addrMatch
+            ? { name: addrMatch[1].replace(/^["']|["']$/g, '').trim(), email: addrMatch[2].trim() }
+            : emailFrom.trim();
+          await env.SEND_EMAIL.send({
+            from: fromField,
+            to: env.FEEDBACK_TO_EMAIL,
+            ...(contactEmail ? { replyTo: contactEmail } : {}),
+            subject: emailSubject,
+            text: emailBody,
+          });
+          delivered.push('email');
+          fullTextDelivered = true;
+        }
+      } catch {
+        // Transient Cloudflare Email Sending error — degrade cleanly to remaining configured backends
       }
-    } catch {
-      // Transient Resend network/transport error — degrade cleanly to remaining configured backends
+    }
+
+    if (hasResend && !delivered.includes('email')) {
+      try {
+        const mailRes = await fetch('https://api.resend.com/emails', {
+          method: 'POST',
+          headers: {
+            Authorization: `Bearer ${env.RESEND_API_KEY}`,
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify({
+            from: emailFrom,
+            to: [env.FEEDBACK_TO_EMAIL],
+            ...(contactEmail ? { reply_to: contactEmail } : {}),
+            subject: emailSubject,
+            text: emailBody,
+          }),
+        });
+        if (mailRes.ok) {
+          delivered.push('email');
+          fullTextDelivered = true;
+        }
+      } catch {
+        // Transient Resend network/transport error — degrade cleanly to remaining configured backends
+      }
     }
   }
 

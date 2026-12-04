@@ -21,7 +21,8 @@ Everything in `website/functions/api/feedback.js` is built to stay comfortably i
 | **Cloudflare R2** *(recommended)* | `10 GB storage/mo`, `1M Class A` writes, `10M Class B` reads, `$0 egress` | Privately stores submitted diagnostic `.zip`, `.dwg`, `.dxf`, `.f2d`, and screenshots |
 | **GitHub Issues API** *(optional)* | Free | Automatically opens a labeled `bug` or `enhancement` issue with metadata + R2 key (never posts raw drawings or private email to public repos) |
 | **Webhook** *(optional, Discord/Slack/ntfy)* | Free | Instant ping when a new report arrives |
-| **Resend Email** *(optional)* | `3,000 emails/month` free | Direct maintainer email with description, inline diagnostics JSON, and private R2 attachment keys |
+| **Cloudflare Email Sending** *(recommended, native)* | Unlimited free emails to verified destination addresses (`0 DKK / $0/mo`) | Direct maintainer email with description, inline diagnostics JSON, and private R2 attachment keys (via `FEEDBACK_MAILER` Service Binding to `website/workers/feedback-mailer/`) |
+| **Resend Email** *(optional alternative)* | `3,000 emails/month` free | Direct maintainer email when using `RESEND_API_KEY` |
 
 > **Note on Cloudflare R2:** R2 requires adding a payment method on Cloudflare, while staying `$0/month` within the 10 GB / 1M write free allowance. Add a **90-day Object Lifecycle expiration rule** on the bucket so old diagnostic ZIPs auto-delete and storage never grows past a fraction of 10 GB.
 
@@ -34,10 +35,10 @@ Everything in `website/functions/api/feedback.js` is built to stay comfortably i
    - `GITHUB_PUBLISH_FREE_TEXT` — defaults to `false` (moderated stub); set to `true` only if you want sanitized free-text descriptions published on GitHub issues
 3. *(Optional)* **Webhook notifications** (ntfy.sh / Discord / Slack):
    - `FEEDBACK_WEBHOOK_URL`
-4. *(Optional)* **Direct Email via Resend**:
-   - `RESEND_API_KEY`
-   - `FEEDBACK_TO_EMAIL` (e.g. `maintainers@desk2d.com`)
-   - `FEEDBACK_FROM_EMAIL` (optional, defaults to `Desk2D Feedback <feedback@desk2d.com>`)
+4. *(Optional)* **Direct Email via Cloudflare Email Sending (native, $0/mo, zero external API keys):**
+   - Onboard `desk2d.com` under **Email Service → Email Sending** and verify your destination email under **Email Routing → Destination addresses**.
+   - Deploy the private worker in `website/workers/feedback-mailer/` (`wrangler deploy`), bind it as a Service Binding **`FEEDBACK_MAILER`** on the `desk2d` Pages project, and set the secret **`FEEDBACK_TO_EMAIL`**.
+   - *(Alternative)* **Resend Email:** set `RESEND_API_KEY`, `FEEDBACK_TO_EMAIL`, and optional `FEEDBACK_FROM_EMAIL` (defaults to `Desk2D Feedback <feedback@desk2d.com>`).
 5. *(Optional for Desktop Builds)* Set `VITE_FEEDBACK_ENDPOINT=https://desk2d.com/api/feedback` when building a standalone desktop package if you want direct 1-click upload from the local Windows app too (web `/app/` uses same-origin `/api/feedback` automatically with zero configuration).
 
 ---
