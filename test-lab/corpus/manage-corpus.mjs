@@ -1,4 +1,3 @@
-#!/usr/bin/env node
 /**
  * Desk2D Test Lab — Immutable CAD Test Corpus Manager.
  *
@@ -203,10 +202,72 @@ function walkCadFiles(rootDir, out = []) {
   return out;
 }
 
+const SHA256_HEX_RE = /^[0-9a-f]{64}$/;
+
+export function verifyPinnedManifestIntegrity({
+  publicManifestPath = PUBLIC_MANIFEST_PATH,
+  publicCorpusDir = PUBLIC_CORPUS_DIR,
+  localManifestPath = LOCAL_MANIFEST_PATH,
+  localDropboxDir = LOCAL_DROPBOX_DIR,
+} = {}) {
+  const errors = [];
+  let checkedCount = 0;
+  const checkOne = (manifestPath, baseDir, srcTag) => {
+    if (!fs.existsSync(manifestPath)) return;
+    let raw;
+    try {
+      raw = JSON.parse(fs.readFileSync(manifestPath, 'utf8'));
+    } catch (err) {
+      errors.push(`${srcTag} manifest is not valid JSON: ${err instanceof Error ? err.message : String(err)}`);
+      return;
+    }
+    if (!raw || !Array.isArray(raw.files)) {
+      errors.push(`${srcTag} manifest is missing a files array`);
+      return;
+    }
+    for (const item of raw.files) {
+      checkedCount++;
+      const label = `${srcTag}:${item?.id || item?.relPath || 'unknown'}`;
+      if (!item?.relPath || typeof item.relPath !== 'string') {
+        errors.push(`${label} is missing relPath`);
+        continue;
+      }
+      if (typeof item.sha256 !== 'string' || !SHA256_HEX_RE.test(item.sha256)) {
+        errors.push(`${label} is missing a valid 64-hex sha256`);
+        continue;
+      }
+      const absPath = path.join(baseDir, item.relPath);
+      if (!fs.existsSync(absPath)) {
+        errors.push(`${label} (${item.relPath}) is missing on disk`);
+        continue;
+      }
+      const actual = sha256File(absPath);
+      if (actual !== item.sha256) {
+        errors.push(`${label} (${item.relPath}) SHA-256 mismatch: expected ${item.sha256}, actual ${actual}`);
+      }
+    }
+  };
+
+  checkOne(publicManifestPath, publicCorpusDir, 'public');
+  checkOne(localManifestPath, localDropboxDir, 'local-dropbox');
+  return { ok: errors.length === 0, checkedCount, errors };
+}
+
 /**
  * Load combined verified corpus entries from `manifest.json` (public) and optional `local-manifest.json` (local-dropbox).
  */
-export function loadCorpusEntries({ source = 'all', wave = 'all', format = null, cadVersion = null, verifyHashes = true, policyPath = TRIAGE_POLICY_PATH } = {}) {
+export function loadCorpusEntries({
+  source = 'all',
+  wave = 'all',
+  format = null,
+  cadVersion = null,
+  verifyHashes = true,
+  policyPath = TRIAGE_POLICY_PATH,
+  publicManifestPath = PUBLIC_MANIFEST_PATH,
+  publicCorpusDir = PUBLIC_CORPUS_DIR,
+  localManifestPath = LOCAL_MANIFEST_PATH,
+  localDropboxDir = LOCAL_DROPBOX_DIR,
+} = {}) {
   const policy = loadTriagePolicy(policyPath);
   const requiresDefectId = policy?.roles?.['regression-bug']?.requiresDefectId === true;
   const entries = [];
@@ -218,7 +279,10 @@ export function loadCorpusEntries({ source = 'all', wave = 'all', format = null,
       if (!fs.existsSync(absPath)) {
         throw new Error(`Corpus file missing on disk (${srcTag}): ${absPath}`);
       }
-      if (verifyHashes && item.sha256) {
+      if (verifyHashes) {
+        if (typeof item.sha256 !== 'string' || !SHA256_HEX_RE.test(item.sha256)) {
+          throw new Error(`Corpus entry missing valid 64-hex SHA-256 for ${item.id} (${item.relPath})`);
+        }
         const actual = sha256File(absPath);
         if (actual !== item.sha256) {
           throw new Error(`Corpus SHA-256 mismatch for ${item.id} (${item.relPath}): expected ${item.sha256}, got ${actual}`);
@@ -231,8 +295,8 @@ export function loadCorpusEntries({ source = 'all', wave = 'all', format = null,
     }
   };
 
-  if (source === 'all' || source === 'public') loadOne(PUBLIC_MANIFEST_PATH, PUBLIC_CORPUS_DIR, 'public');
-  if (source === 'all' || source === 'local-dropbox') loadOne(LOCAL_MANIFEST_PATH, LOCAL_DROPBOX_DIR, 'local-dropbox');
+  if (source === 'all' || source === 'public') loadOne(publicManifestPath, publicCorpusDir, 'public');
+  if (source === 'all' || source === 'local-dropbox') loadOne(localManifestPath, localDropboxDir, 'local-dropbox');
 
   return entries.filter((e) => {
     if (wave !== 'all') {
@@ -257,26 +321,49 @@ function assignDefaultWave(meta, seenVersions) {
   return 4;
 }
 
-export function rebuildManifests({ existingPublicMeta = {}, existingLocalMeta = {}, policyPath = TRIAGE_POLICY_PATH } = {}) {
+export function rebuildManifests({
+  existingPublicMeta = {},
+  existingLocalMeta = {},
+  policyPath = TRIAGE_POLICY_PATH,
+  allowRepin = false,
+  publicManifestPath = PUBLIC_MANIFEST_PATH,
+  publicCorpusDir = PUBLIC_CORPUS_DIR,
+  localManifestPath = LOCAL_MANIFEST_PATH,
+  localDropboxDir = LOCAL_DROPBOX_DIR,
+} = {}) {
   const policy = loadTriagePolicy(policyPath);
   const requiresDefectId = policy?.roles?.['regression-bug']?.requiresDefectId === true;
-  fs.mkdirSync(PUBLIC_CORPUS_DIR, { recursive: true });
-  fs.mkdirSync(LOCAL_DROPBOX_DIR, { recursive: true });
+  fs.mkdirSync(publicCorpusDir, { recursive: true });
+  fs.mkdirSync(localDropboxDir, { recursive: true });
+
+  if (!allowRepin) {
+    const integrity = verifyPinnedManifestIntegrity({
+      publicManifestPath,
+      publicCorpusDir,
+      localManifestPath,
+      localDropboxDir,
+    });
+    if (!integrity.ok) {
+      throw new Error(
+        `Immutable corpus integrity violation (refusing to silently re-pin or drop existing fixtures): ${integrity.errors.join('; ')}`,
+      );
+    }
+  }
 
   const prevPubByRel = new Map();
-  if (fs.existsSync(PUBLIC_MANIFEST_PATH)) {
-    const old = JSON.parse(fs.readFileSync(PUBLIC_MANIFEST_PATH, 'utf8'));
+  if (fs.existsSync(publicManifestPath)) {
+    const old = JSON.parse(fs.readFileSync(publicManifestPath, 'utf8'));
     for (const f of old.files || []) prevPubByRel.set(f.relPath, f);
   }
   const prevLocByRel = new Map();
-  if (fs.existsSync(LOCAL_MANIFEST_PATH)) {
-    const old = JSON.parse(fs.readFileSync(LOCAL_MANIFEST_PATH, 'utf8'));
+  if (fs.existsSync(localManifestPath)) {
+    const old = JSON.parse(fs.readFileSync(localManifestPath, 'utf8'));
     for (const f of old.files || []) prevLocByRel.set(f.relPath, f);
   }
 
   const seenPublicVer = new Set();
-  const publicFiles = walkCadFiles(PUBLIC_CORPUS_DIR).map((abs) => {
-    const relPath = path.relative(PUBLIC_CORPUS_DIR, abs).replace(/\\/g, '/');
+  const publicFiles = walkCadFiles(publicCorpusDir).map((abs) => {
+    const relPath = path.relative(publicCorpusDir, abs).replace(/\\/g, '/');
     const prev = { ...(prevPubByRel.get(relPath) || {}), ...(existingPublicMeta[relPath] || {}) };
     const meta = detectCadFileVersion(abs);
     const sha256 = sha256File(abs);
@@ -324,8 +411,8 @@ export function rebuildManifests({ existingPublicMeta = {}, existingLocalMeta = 
 
   const seenLocalVer = new Set();
   let dbxSeq = 1;
-  const localFiles = walkCadFiles(LOCAL_DROPBOX_DIR).map((abs) => {
-    const relPath = path.relative(LOCAL_DROPBOX_DIR, abs).replace(/\\/g, '/');
+  const localFiles = walkCadFiles(localDropboxDir).map((abs) => {
+    const relPath = path.relative(localDropboxDir, abs).replace(/\\/g, '/');
     const prev = { ...(prevLocByRel.get(relPath) || {}), ...(existingLocalMeta[relPath] || {}) };
     const meta = detectCadFileVersion(abs);
     const sha256 = sha256File(abs);
@@ -384,7 +471,7 @@ export function rebuildManifests({ existingPublicMeta = {}, existingLocalMeta = 
     description: 'Desk2D Test Lab Public CAD Test Corpus (open-source / public / synthetic samples, SHA-256 pinned)',
     files: publicFiles,
   };
-  fs.writeFileSync(PUBLIC_MANIFEST_PATH, JSON.stringify(pubManifest, null, 2) + '\n', 'utf8');
+  fs.writeFileSync(publicManifestPath, JSON.stringify(pubManifest, null, 2) + '\n', 'utf8');
 
   const locManifest = {
     schemaVersion: 1,
@@ -392,7 +479,7 @@ export function rebuildManifests({ existingPublicMeta = {}, existingLocalMeta = 
     description: 'Desk2D Test Lab Local Dropbox CAD Test Corpus (gitignored for privacy, SHA-256 pinned)',
     files: localFiles,
   };
-  fs.writeFileSync(LOCAL_MANIFEST_PATH, JSON.stringify(locManifest, null, 2) + '\n', 'utf8');
+  fs.writeFileSync(localManifestPath, JSON.stringify(locManifest, null, 2) + '\n', 'utf8');
 
   return { publicFiles, localFiles };
 }
@@ -434,12 +521,16 @@ export function printCoverageMatrix(publicFiles, localFiles) {
   }
 }
 
-export function verifyRegressionPublicReproducers({ policyPath = TRIAGE_POLICY_PATH } = {}) {
+export function verifyRegressionPublicReproducers({
+  policyPath = TRIAGE_POLICY_PATH,
+  publicManifestPath = PUBLIC_MANIFEST_PATH,
+  localManifestPath = LOCAL_MANIFEST_PATH,
+} = {}) {
   const policy = loadTriagePolicy(policyPath);
   const enforce = policy?.roles?.['regression-bug']?.createSyntheticPublicReproducer === true;
   const repoRoot = path.resolve(CORPUS_DIR, '../..');
-  const pubRaw = fs.existsSync(PUBLIC_MANIFEST_PATH) ? JSON.parse(fs.readFileSync(PUBLIC_MANIFEST_PATH, 'utf8')) : { files: [] };
-  const locRaw = fs.existsSync(LOCAL_MANIFEST_PATH) ? JSON.parse(fs.readFileSync(LOCAL_MANIFEST_PATH, 'utf8')) : { files: [] };
+  const pubRaw = fs.existsSync(publicManifestPath) ? JSON.parse(fs.readFileSync(publicManifestPath, 'utf8')) : { files: [] };
+  const locRaw = fs.existsSync(localManifestPath) ? JSON.parse(fs.readFileSync(localManifestPath, 'utf8')) : { files: [] };
   const publicDefectIds = new Set(
     (pubRaw.files || [])
       .filter((f) => f.corpusRole === 'regression-bug' && f.defectId)
@@ -482,7 +573,8 @@ export function verifyRegressionPublicReproducers({ policyPath = TRIAGE_POLICY_P
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const cmd = process.argv[2] || 'index';
   if (cmd === 'index') {
-    const { publicFiles, localFiles } = rebuildManifests();
+    const allowRepin = process.argv.includes('--allow-repin');
+    const { publicFiles, localFiles } = rebuildManifests({ allowRepin });
     printCoverageMatrix(publicFiles, localFiles);
   } else if (cmd === 'verify') {
     const entries = loadCorpusEntries({ source: 'all', wave: 'all', verifyHashes: true });
