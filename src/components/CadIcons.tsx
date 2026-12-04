@@ -389,6 +389,14 @@ export const CadIcon: React.FC<IconProps> = ({ name, size = 18 }) => {
           <path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" stroke={warn} />
         </svg>
       );
+    case 'NEST':
+      return (
+        <svg {...s}>
+          <rect x="2.5" y="3.5" width="19" height="17" rx="1.5" strokeDasharray="3 1.5" />
+          <polygon points="5,18 5,7 12,7 12,11 9,11 9,18" fill="rgba(56, 189, 248, 0.25)" stroke={accent} />
+          <polygon points="11.5,18 11.5,13 15,13 15,7 19,7 19,18" fill="rgba(74, 222, 128, 0.25)" stroke={hi} />
+        </svg>
+      );
     default:
       return (
         <svg {...s}>

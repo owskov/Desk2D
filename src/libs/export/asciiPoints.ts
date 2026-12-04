@@ -1,0 +1,503 @@
+import {
+  CadDocument,
+  CadEntity,
+  createId,
+  makeBaseProps,
+  PointEntity,
+  PolylineEntity,
+  TextEntity,
+} from '@core/index';
+
+export type AsciiPointImportMode = 'points' | 'polyline' | 'closed-polyline' | 'points-and-labels';
+export type AsciiPointFormat = 'auto' | 'xy' | 'xyz' | 'id-xy' | 'id-xyz' | 'id-xy-label' | 'pnezd' | 'penzd';
+const MAX_ASCII_POINTS = 100_000;
+const MAX_ASCII_INPUT_CHARS = 20 * 1024 * 1024;
+
+export interface ParsedAsciiPoint {
+  index: number;
+  id?: string;
+  x: number;
+  y: number;
+  z?: number;
+  label?: string;
+}
+
+export interface AsciiPointsParseOptions {
+  delimiter?: 'auto' | ',' | ';' | '\t' | 'whitespace';
+  format?: AsciiPointFormat;
+  /** Multiply parsed X/Y coordinates by this scale factor (default 1). */
+  scale?: number;
+  /** Skip the first non-empty non-comment row as a header even if numeric (default 'auto'). */
+  skipHeader?: boolean | 'auto';
+}
+
+export interface AsciiPointsParseResult {
+  points: ParsedAsciiPoint[];
+  skippedLines: number;
+  detectedDelimiter: string;
+  detectedFormat: Exclude<AsciiPointFormat, 'auto'>;
+  warnings: string[];
+}
+
+export interface AsciiPointsImportOptions extends AsciiPointsParseOptions {
+  mode?: AsciiPointImportMode;
+  layer?: string;
+  labelHeight?: number;
+  includeZInLabel?: boolean;
+}
+
+function parseNum(raw: string | undefined): number | null {
+  if (!raw) return null;
+  const cleaned = raw.trim().replace(/^["']|["']$/g, '');
+  if (!cleaned) return null;
+  // Support European decimal comma only when delimiter is NOT comma (handled by caller)
+  if (!/^[+-]?(\d+(\.\d*)?|\.\d+)([eE][+-]?\d+)?$/.test(cleaned)) return null;
+  const v = Number(cleaned);
+  return Number.isFinite(v) ? v : null;
+}
+
+function countUnquotedDelimiter(line: string, delim: ',' | ';' | '\t'): number {
+  let count = 0;
+  let inQuotes = false;
+  for (let i = 0; i < line.length; i++) {
+    const ch = line[i];
+    if (ch === '"') {
+      if (inQuotes && line[i + 1] === '"') i++;
+      else inQuotes = !inQuotes;
+    } else if (!inQuotes && ch === delim) {
+      count++;
+    }
+  }
+  return count;
+}
+
+function detectDelimiter(sampleLines: string[]): ',' | ';' | '\t' | 'whitespace' {
+  const sample = sampleLines.slice(0, 12);
+  const candidates: Array<',' | ';' | '\t'> = ['\t', ';', ','];
+  let bestDelim: ',' | ';' | '\t' | null = null;
+  let bestScore = -1;
+
+  for (const delim of candidates) {
+    const counts = sample.map((l) => countUnquotedDelimiter(l, delim)).filter((c) => c > 0);
+    if (counts.length === 0) continue;
+    // Check consistency: if semicolon or tab splits every row consistently, prefer it over decimal commas
+    const modeCount = counts[0];
+    const consistentRows = counts.filter((c) => c === modeCount).length;
+    // Penalize comma if tokens look like European decimals separated by semicolons/tabs
+    const decCommaPenalty =
+      delim === ',' && sample.some((l) => /[;\t]/.test(l) && /\d,\d/.test(l)) ? 0.1 : 1;
+    const score = (consistentRows * 10 + counts.reduce((a, b) => a + b, 0)) * decCommaPenalty;
+    if (score > bestScore) {
+      bestScore = score;
+      bestDelim = delim;
+    }
+  }
+  return bestDelim ?? 'whitespace';
+}
+
+function splitRow(line: string, delim: ',' | ';' | '\t' | 'whitespace'): string[] {
+  if (delim === 'whitespace') {
+    return line.trim().split(/\s+/).filter(Boolean);
+  }
+  const cols: string[] = [];
+  let cur = '';
+  let inQuotes = false;
+  for (let i = 0; i < line.length; i++) {
+    const ch = line[i];
+    if (ch === '"') {
+      if (inQuotes && line[i + 1] === '"') {
+        cur += '"';
+        i++;
+      } else {
+        inQuotes = !inQuotes;
+      }
+    } else if (!inQuotes && ch === delim) {
+      cols.push(cur.trim());
+      cur = '';
+    } else {
+      cur += ch;
+    }
+  }
+  cols.push(cur.trim());
+  return cols;
+}
+
+function normalizeToken(raw: string, allowDecimalComma: boolean): string {
+  const s = raw.trim().replace(/^["']|["']$/g, '');
+  if (allowDecimalComma && /^[+-]?\d+,\d+$/.test(s)) return s.replace(',', '.');
+  return s;
+}
+
+/**
+ * GAP-04: Parse ASCII / CSV survey & coordinate files (`X,Y`, `X,Y,Z`, `ID,X,Y`, `ID,X,Y,Z,Label`).
+ * Zero dependencies, supports comma/semicolon/tab/whitespace delimiters, comments (`#`, `//`), and headers.
+ */
+export function parseAsciiPoints(
+  text: string,
+  options: AsciiPointsParseOptions = {},
+): AsciiPointsParseResult {
+  const warnings: string[] = [];
+  if (text.length > MAX_ASCII_INPUT_CHARS) {
+    return {
+      points: [],
+      skippedLines: 0,
+      detectedDelimiter: ',',
+      detectedFormat: 'xy',
+      warnings: [`Input exceeds safety size limit (${Math.round(MAX_ASCII_INPUT_CHARS / (1024 * 1024))} MB).`],
+    };
+  }
+  const rawLines = text
+    .replace(/^\uFEFF/, '')
+    .split(/\r?\n/)
+    .map((l) => l.trim())
+    .filter((l) => l.length > 0 && !l.startsWith('#') && !l.startsWith('//'));
+
+  if (rawLines.length === 0) {
+    return { points: [], skippedLines: 0, detectedDelimiter: ',', detectedFormat: 'xy', warnings: ['Input contains no coordinate rows.'] };
+  }
+  if (rawLines.length > MAX_ASCII_POINTS + 1) {
+    return {
+      points: [],
+      skippedLines: 0,
+      detectedDelimiter: ',',
+      detectedFormat: 'xy',
+      warnings: [`Point count (${rawLines.length}) exceeds safety limit (${MAX_ASCII_POINTS} points).`],
+    };
+  }
+
+  const delim = options.delimiter && options.delimiter !== 'auto' ? options.delimiter : detectDelimiter(rawLines);
+  const allowDecComma = delim !== ',';
+  const scale = options.scale && Number.isFinite(options.scale) && options.scale > 0 ? options.scale : 1;
+
+  const tokenized = rawLines.map((line) =>
+    splitRow(line, delim).map((tok) => normalizeToken(tok, allowDecComma)),
+  );
+
+  // Detect header row automatically if first row has no valid numeric pair (and still map recognized column names when skipHeader: true!)
+  let startIdx = 0;
+  let headerHint: Exclude<AsciiPointFormat, 'auto'> | null = null;
+  let headerColMap: { x: number; y: number; z?: number; id?: number; label?: number; headerLen: number } | null = null;
+  if (tokenized.length > 0 && options.skipHeader !== false) {
+    const first = tokenized[0];
+    const numsInFirst = first.filter((c) => parseNum(c) !== null).length;
+    if (options.skipHeader === true || numsInFirst < 2) {
+      startIdx = 1;
+      const cleaned = first.map((c) => c.toLowerCase().trim().replace(/[^a-z0-9_]+/g, ''));
+      const isIdCol = (s: string) =>
+        s === 'p' || s === 'id' || s === 'pt' || s === 'ptid' || s === 'point' || s === 'pointid' ||
+        s === 'pointno' || s === 'pointnum' || s === 'pointnumber' || s === 'ptno' || s === 'ptnum' ||
+        s === 'name' || s === 'nr' || s === 'no' || s === 'num' || s === 'number' || s === 'station';
+      const isNorthCol = (s: string) =>
+        s === 'y' || s === 'n' || s === 'north' || s === 'northing' || s === 'northings' ||
+        s === 'lat' || s === 'latitude' || s === 'coordy' || s === 'ycoord';
+      const isEastCol = (s: string) =>
+        s === 'x' || s === 'e' || s === 'east' || s === 'easting' || s === 'eastings' ||
+        s === 'lon' || s === 'longitude' || s === 'coordx' || s === 'xcoord';
+      const isZCol = (s: string) =>
+        s === 'z' || s === 'el' || s === 'elev' || s === 'elevation' || s === 'height' ||
+        s === 'alt' || s === 'altitude' || s === 'level' || s === 'coordz' || s === 'zcoord';
+      const isLabelCol = (s: string) =>
+        s === 'd' || s === 'desc' || s === 'description' || s === 'label' || s === 'code' ||
+        s === 'note' || s === 'notes' || s === 'remark' || s === 'remarks' || s === 'comment' || s === 'tag';
+
+      let xIdx = -1;
+      let yIdx = -1;
+      let zIdx = -1;
+      let idIdx = -1;
+      let labelIdx = -1;
+      for (let c = 0; c < cleaned.length; c++) {
+        const tok = cleaned[c];
+        if (xIdx < 0 && isEastCol(tok)) xIdx = c;
+        else if (yIdx < 0 && isNorthCol(tok)) yIdx = c;
+        else if (zIdx < 0 && isZCol(tok)) zIdx = c;
+        else if (idIdx < 0 && isIdCol(tok)) idIdx = c;
+        else if (labelIdx < 0 && isLabelCol(tok)) labelIdx = c;
+      }
+
+      if (labelIdx < 0 && xIdx >= 0 && yIdx >= 0) {
+        for (let c = 0; c < cleaned.length; c++) {
+          if (c !== xIdx && c !== yIdx && c !== zIdx && c !== idIdx) {
+            labelIdx = c;
+            break;
+          }
+        }
+      }
+
+      if (xIdx >= 0 && yIdx >= 0 && xIdx !== yIdx) {
+        headerColMap = {
+          x: xIdx,
+          y: yIdx,
+          ...(zIdx >= 0 ? { z: zIdx } : {}),
+          ...(idIdx >= 0 ? { id: idIdx } : {}),
+          ...(labelIdx >= 0 ? { label: labelIdx } : {}),
+          headerLen: cleaned.length,
+        };
+        if (idIdx === 0 && yIdx === 1 && xIdx === 2) {
+          headerHint = 'pnezd';
+        } else if (idIdx === 0 && xIdx === 1 && yIdx === 2) {
+          if (cleaned[xIdx].startsWith('east') || cleaned[xIdx] === 'e') headerHint = 'penzd';
+          else if (zIdx >= 0) headerHint = 'id-xyz';
+          else if (labelIdx >= 0) headerHint = 'id-xy-label';
+          else headerHint = 'id-xy';
+        } else if (zIdx >= 0) {
+          headerHint = 'xyz';
+        } else {
+          headerHint = 'xy';
+        }
+      }
+    }
+  }
+
+  // Determine format from option, header hint, or first data row
+  const explicitFormat = options.format && options.format !== 'auto' ? options.format : null;
+  let detectedFormat: Exclude<AsciiPointFormat, 'auto'> = explicitFormat ?? headerHint ?? 'xy';
+  const activeHeaderMap = explicitFormat ? null : headerColMap;
+  if ((!options.format || options.format === 'auto') && !headerHint && startIdx < tokenized.length) {
+    // Scan ALL headerless data rows before importing any points so mixed-width rows (e.g. `10,20,30` followed by `101,5000,2000,12`) never silently misplace coordinates!
+    for (let r = startIdx; r < tokenized.length; r++) {
+      const row = tokenized[r];
+      if (row.length < 4) continue;
+      const rn0 = parseNum(row[0]);
+      const rn1 = parseNum(row[1]);
+      const rn2 = parseNum(row[2]);
+      if ((rn0 === null && rn1 !== null && rn2 !== null) || (rn0 !== null && rn1 !== null && rn2 !== null)) {
+        warnings.push(
+          `Ambiguous headerless 4+ column survey row on line ${r + 1} (cannot distinguish PNEZD Northing/Easting from PENZD / ID,X,Y,Z without a header). Select an explicit format (PNEZD, PENZD, or ID,X,Y,Z).`,
+        );
+        return {
+          points: [],
+          skippedLines: tokenized.length,
+          detectedDelimiter: delim,
+          detectedFormat: 'pnezd',
+          warnings,
+        };
+      }
+    }
+    const row0 = tokenized[startIdx];
+    const n0 = parseNum(row0[0]);
+    const n1 = parseNum(row0[1]);
+    const n2 = parseNum(row0[2]);
+    if (n0 === null && n1 !== null && n2 !== null) {
+      detectedFormat = 'id-xy';
+    } else if (n0 !== null && n1 !== null && n2 !== null && row0.length >= 3) {
+      detectedFormat = 'xyz';
+    } else {
+      detectedFormat = 'xy';
+    }
+  }
+
+  const points: ParsedAsciiPoint[] = [];
+  let skippedLines = startIdx;
+
+  for (let i = startIdx; i < tokenized.length; i++) {
+    const cols = tokenized[i];
+    if (cols.length < 2) {
+      skippedLines++;
+      continue;
+    }
+
+    let id: string | undefined;
+    let x: number | null = null;
+    let y: number | null = null;
+    let z: number | undefined;
+    let label: string | undefined;
+
+    if (activeHeaderMap) {
+      if (activeHeaderMap.id !== undefined) id = cols[activeHeaderMap.id] || undefined;
+      x = parseNum(cols[activeHeaderMap.x]);
+      y = parseNum(cols[activeHeaderMap.y]);
+      if (activeHeaderMap.z !== undefined) {
+        const zn = parseNum(cols[activeHeaderMap.z]);
+        if (zn !== null) z = zn;
+      }
+      if (activeHeaderMap.label !== undefined && cols[activeHeaderMap.label]) {
+        label =
+          activeHeaderMap.label === activeHeaderMap.headerLen - 1
+            ? cols.slice(activeHeaderMap.label).join(' ')
+            : cols[activeHeaderMap.label];
+      }
+    } else if (detectedFormat === 'pnezd') {
+      // Survey PNEZD: Point#, Northing (Y), Easting (X), Elevation (Z), Description
+      id = cols[0] || undefined;
+      y = parseNum(cols[1]); // Northing -> CAD Y
+      x = parseNum(cols[2]); // Easting  -> CAD X
+      const zn = parseNum(cols[3]);
+      if (zn !== null) z = zn;
+      if (cols[4]) label = cols.slice(4).join(' ');
+    } else if (detectedFormat === 'penzd' || detectedFormat === 'id-xy' || detectedFormat === 'id-xyz' || detectedFormat === 'id-xy-label') {
+      id = cols[0] || undefined;
+      x = parseNum(cols[1]);
+      y = parseNum(cols[2]);
+      if (detectedFormat === 'id-xyz' || detectedFormat === 'penzd') {
+        const zn = parseNum(cols[3]);
+        if (zn !== null) z = zn;
+        if (cols[4]) label = cols.slice(4).join(' ');
+      } else if (cols[3]) {
+        label = cols.slice(3).join(' ');
+      }
+    } else {
+      x = parseNum(cols[0]);
+      y = parseNum(cols[1]);
+      if (cols.length >= 3) {
+        const zn = parseNum(cols[2]);
+        if (zn !== null && detectedFormat === 'xyz') {
+          z = zn;
+          if (cols[3]) label = cols.slice(3).join(' ');
+        } else {
+          label = cols.slice(2).join(' ');
+        }
+      }
+    }
+
+    if (x === null || y === null) {
+      skippedLines++;
+      continue;
+    }
+
+    const sx = x * scale;
+    const sy = y * scale;
+    if (!Number.isFinite(sx) || !Number.isFinite(sy)) {
+      skippedLines++;
+      warnings.push(`Skipped non-finite scaled coordinate on line ${i + 1}.`);
+      continue;
+    }
+
+    points.push({
+      index: points.length + 1,
+      id,
+      x: sx,
+      y: sy,
+      ...(z !== undefined ? { z } : {}),
+      ...(label ? { label } : {}),
+    });
+  }
+
+  if (points.length === 0) {
+    warnings.push('No valid numeric X,Y coordinate rows were parsed.');
+  }
+  return {
+    points,
+    skippedLines,
+    detectedDelimiter: delim,
+    detectedFormat,
+    warnings,
+  };
+}
+
+/**
+ * GAP-04: Import parsed ASCII/CSV points into a `CadDocument` as `POINT`, connected `PLINE`,
+ * or `POINT` + `TEXT` labels (preserving Z as an annotation note while keeping pure 2D Z=0 geometry!).
+ */
+export function importAsciiPointsToDocument(
+  doc: CadDocument,
+  textOrPoints: string | readonly ParsedAsciiPoint[],
+  options: AsciiPointsImportOptions = {},
+): {
+  doc: CadDocument;
+  createdIds: string[];
+  pointCount: number;
+  warnings: string[];
+} {
+  const parsed =
+    typeof textOrPoints === 'string'
+      ? parseAsciiPoints(textOrPoints, options)
+      : { points: [...textOrPoints], warnings: [] as string[] };
+
+  if (parsed.points.length === 0) {
+    return { doc, createdIds: [], pointCount: 0, warnings: parsed.warnings };
+  }
+
+  const mode: AsciiPointImportMode = options.mode ?? 'points';
+  const targetLayer = options.layer?.trim() || 'SURVEY_POINTS';
+  const existingLayer = doc.layers.find((l) => l.name.toLowerCase() === targetLayer.toLowerCase());
+  const layerName = existingLayer ? existingLayer.name : targetLayer;
+  const nextLayers = existingLayer
+    ? doc.layers
+    : [
+        ...doc.layers,
+        {
+          name: targetLayer,
+          color: '#22c55e',
+          linetype: 'CONTINUOUS' as const,
+          lineweight: 0.25,
+          visible: true,
+          frozen: false,
+          locked: false,
+          printable: true,
+        },
+      ];
+
+  const base = makeBaseProps(doc);
+  const created: CadEntity[] = [];
+  const createdIds: string[] = [];
+
+  if (mode === 'polyline' || mode === 'closed-polyline') {
+    if (parsed.points.length >= 2) {
+      const id = createId();
+      createdIds.push(id);
+      const pl: PolylineEntity = {
+        ...base,
+        id,
+        layer: layerName,
+        type: 'polyline',
+        closed: mode === 'closed-polyline' && parsed.points.length >= 3,
+        vertices: parsed.points.map((p) => ({ x: p.x, y: p.y })),
+      };
+      created.push(pl);
+    } else {
+      const id = createId();
+      createdIds.push(id);
+      const ptEnt: PointEntity = {
+        ...base,
+        id,
+        layer: layerName,
+        type: 'point',
+        position: { x: parsed.points[0].x, y: parsed.points[0].y },
+      };
+      created.push(ptEnt);
+    }
+  } else {
+    const textHeight = Math.max(0.1, options.labelHeight ?? doc.settings.textHeight ?? 2.5);
+    const includeZ = options.includeZInLabel ?? true;
+    for (const p of parsed.points) {
+      const pid = createId();
+      createdIds.push(pid);
+      const ptEnt: PointEntity = {
+        ...base,
+        id: pid,
+        layer: layerName,
+        type: 'point',
+        position: { x: p.x, y: p.y },
+      };
+      created.push(ptEnt);
+
+      if (mode === 'points-and-labels') {
+        const parts: string[] = [];
+        parts.push(p.id ? p.id : `P${p.index}`);
+        if (p.label) parts.push(p.label);
+        if (includeZ && p.z !== undefined) parts.push(`Z=${Number(p.z.toFixed(3))}`);
+        const tid = createId();
+        createdIds.push(tid);
+        const txtEnt: TextEntity = {
+          ...base,
+          id: tid,
+          layer: layerName,
+          type: 'text',
+          position: { x: p.x + textHeight * 0.4, y: p.y + textHeight * 0.4 },
+          text: parts.join(' '),
+          height: textHeight,
+          rotation: 0,
+          align: 'left',
+        };
+        created.push(txtEnt);
+      }
+    }
+  }
+
+  return {
+    doc: { ...doc, layers: nextLayers, entities: [...doc.entities, ...created] },
+    createdIds,
+    pointCount: parsed.points.length,
+    warnings: parsed.warnings,
+  };
+}

@@ -58,6 +58,12 @@ export const SUITE07_MODAL_CLI_COMMANDS = [
   'GEOMCONSTRAINT',
   'DIMCONSTRAINT',
   'ATTDEF',
+  'IMAGETRACE',
+  'IMPORTPOINTS',
+  'SHEETSET',
+  'DATALINK',
+  'STDPART',
+  'TILEDPLOT',
 ];
 
 const SUITE07_ALIAS_TO_CANONICAL = { CAM: 'GCODEOUT' };
@@ -288,8 +294,24 @@ export async function runUiUxExperienceSuite({ recordHistory = false, releaseCan
       ]) {
         const { context, page, guards } = await openUiPage(browser, srv.baseUrl, { width: vp.width, height: vp.height });
         const tabs = page.locator('.ribbon-tab-btn');
+        // 1. Verify default clean Core Drafting mode hides non-graduated Preview tabs (Parametric, Tools)
+        const defaultTabCount = await tabs.count();
+        assert(defaultTabCount === 5, `Expected 5 default Core ribbon tabs, got ${defaultTabCount}`);
+        const defaultTabNames = (await tabs.allInnerTexts()).map((t) => t.trim());
+        assert(
+          !defaultTabNames.includes('Parametric') && !defaultTabNames.includes('Tools'),
+          `Preview tabs should be hidden by default, got: ${defaultTabNames.join(', ')}`,
+        );
+
+        // 2. Enable Preview Features via Settings (OPTIONS) so all 7 Ribbon tabs are audited across 2x2 matrix
+        await page.locator('[data-testid="ribbon-settings"]').click();
+        await page.waitForSelector('[data-testid="settings-preview-features-toggle"]', { timeout: 4000 });
+        await page.locator('[data-testid="settings-preview-features-toggle"]').check();
+        await page.locator('.modal-footer .btn-primary').click();
+        await page.waitForFunction(() => !document.querySelector('.modal-card'), null, { timeout: 3000 });
+
         const tabCount = await tabs.count();
-        assert(tabCount === 7, `Expected 7 ribbon tabs, got ${tabCount}`);
+        assert(tabCount === 7, `Expected 7 ribbon tabs with Preview Features enabled, got ${tabCount}`);
 
         for (const theme of ['dark', 'light']) {
           if (theme === 'light') {
@@ -431,7 +453,11 @@ export async function runUiUxExperienceSuite({ recordHistory = false, releaseCan
           const m = cards[0];
           if (!m) return null;
           const r = m.getBoundingClientRect();
-          const closeBtn = m.querySelector('.modal-header button');
+          const headerButtons = Array.from(m.querySelectorAll('.modal-header button'));
+          const closeBtn =
+            headerButtons.find((b) => /[✕×]/.test((b.textContent || '').trim())) ||
+            headerButtons[headerButtons.length - 1] ||
+            null;
           return {
             cardCount: cards.length,
             backdropCount: document.querySelectorAll('.modal-backdrop').length,

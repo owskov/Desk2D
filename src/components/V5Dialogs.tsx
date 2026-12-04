@@ -1,0 +1,1042 @@
+import React, { useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
+import { arcEndpoints, arcSweepCCW, Projection2DMode, pt } from '@geom/index';
+import {
+  AppLanguage,
+  BlockDefinition,
+  CadDocument,
+  CadEntity,
+  ImageEntity,
+  projectEntities2D,
+  TableEntity,
+  tUi,
+} from '@core/index';
+import {
+  addDocumentToSheetSet,
+  applyDataLinkToDocument,
+  AsciiPointFormat,
+  AsciiPointImportMode,
+  autoNumberSheetSet,
+  createSheetSetProject,
+  deserializeProject,
+  generateSheetSetTocTable,
+  importAsciiPointsToDocument,
+  parseAsciiPoints,
+  parseSheetSet,
+  parseXlsxWorkbook,
+  publishSheetSetToPdf,
+  removeSheetSetEntry,
+  reorderSheetSetEntry,
+  serializeSheetSet,
+  SheetSetProject,
+  traceImageUnderlayEntity,
+} from '@export/index';
+import { parseDxf } from '@dxf/index';
+import {
+  buildStandardPartBlock,
+  insertStandardPartInDocument,
+  METRIC_FASTENER_TABLE,
+  MetricSize,
+  StandardPartKind,
+} from '@niche/index';
+
+export type V5StudioTab = 'trace' | 'points' | 'sheetset' | 'datalink' | 'stdpart' | 'isoproject';
+
+interface V5StudioDialogProps {
+  doc: CadDocument;
+  selectedIds: ReadonlySet<string>;
+  initialTab?: V5StudioTab;
+  initialPartKind?: StandardPartKind;
+  uiLang: AppLanguage;
+  onApplyDoc: (
+    updater: (d: CadDocument) => CadDocument,
+    logMsg: string,
+    nextSelection?: Set<string>,
+  ) => boolean;
+  onDownloadText: (fileName: string, content: string, mime?: string) => void;
+  onDownloadBlob: (fileName: string, bytes: Uint8Array, mime: string) => void;
+  onAttachImage?: () => void;
+  onClose: () => void;
+}
+
+const PartSvgPreview: React.FC<{ block: BlockDefinition }> = ({ block }) => {
+  const { viewBox, elements, strokeW } = useMemo(() => {
+    let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+    const expand = (x: number, y: number) => {
+      if (x < minX) minX = x;
+      if (y < minY) minY = y;
+      if (x > maxX) maxX = x;
+      if (y > maxY) maxY = y;
+    };
+    for (const e of block.entities) {
+      if (e.type === 'line') {
+        expand(e.p1.x, -e.p1.y);
+        expand(e.p2.x, -e.p2.y);
+      } else if (e.type === 'circle') {
+        expand(e.center.x - e.radius, -(e.center.y + e.radius));
+        expand(e.center.x + e.radius, -(e.center.y - e.radius));
+      } else if (e.type === 'arc') {
+        expand(e.center.x - e.radius, -(e.center.y + e.radius));
+        expand(e.center.x + e.radius, -(e.center.y - e.radius));
+      } else if (e.type === 'polyline') {
+        for (const v of e.vertices) expand(v.x, -v.y);
+      }
+    }
+    if (!Number.isFinite(minX)) return { viewBox: '-20 -20 40 40', elements: [] as CadEntity[], strokeW: 0.5 };
+    const sx = Math.max(1, maxX - minX);
+    const sy = Math.max(1, maxY - minY);
+    const pad = Math.max(sx, sy) * 0.14;
+    return {
+      viewBox: `${(minX - pad).toFixed(2)} ${(minY - pad).toFixed(2)} ${(sx + pad * 2).toFixed(2)} ${(sy + pad * 2).toFixed(2)}`,
+      elements: block.entities,
+      strokeW: Math.max(sx, sy) * 0.014,
+    };
+  }, [block]);
+
+  return (
+    <svg
+      viewBox={viewBox}
+      style={{
+        width: '100%',
+        height: 150,
+        background: 'var(--bg-canvas)',
+        borderRadius: 6,
+        border: '1px solid var(--border-bright)',
+      }}
+    >
+      {elements.map((e, i) => {
+        const dash =
+          e.linetype === 'CENTER'
+            ? `${strokeW * 4} ${strokeW * 2} ${strokeW} ${strokeW * 2}`
+            : e.linetype === 'HIDDEN'
+              ? `${strokeW * 2.5} ${strokeW * 2}`
+              : undefined;
+        const stroke = e.linetype === 'CENTER' ? '#f59e0b' : e.linetype === 'HIDDEN' ? '#94a3b8' : '#38bdf8';
+        if (e.type === 'line') {
+          return <line key={i} x1={e.p1.x} y1={-e.p1.y} x2={e.p2.x} y2={-e.p2.y} stroke={stroke} strokeWidth={strokeW} strokeDasharray={dash} />;
+        }
+        if (e.type === 'circle') {
+          return <circle key={i} cx={e.center.x} cy={-e.center.y} r={e.radius} fill="none" stroke={stroke} strokeWidth={strokeW} strokeDasharray={dash} />;
+        }
+        if (e.type === 'arc') {
+          const { start, end } = arcEndpoints(e);
+          const ccwSweep = arcSweepCCW(e.startAngle, e.endAngle);
+          const sweep = e.clockwise ? Math.PI * 2 - ccwSweep : ccwSweep;
+          const largeArc = sweep > Math.PI ? 1 : 0;
+          const sweepFlag = e.clockwise ? 1 : 0;
+          const d = `M ${start.x.toFixed(2)} ${(-start.y).toFixed(2)} A ${e.radius.toFixed(2)} ${e.radius.toFixed(2)} 0 ${largeArc} ${sweepFlag} ${end.x.toFixed(2)} ${(-end.y).toFixed(2)}`;
+          return <path key={i} d={d} fill="none" stroke={stroke} strokeWidth={strokeW} strokeDasharray={dash} />;
+        }
+        if (e.type === 'polyline' && e.vertices.length >= 2) {
+          const pts = e.vertices.map((v) => `${v.x.toFixed(2)},${(-v.y).toFixed(2)}`).join(' ');
+          return e.closed
+            ? <polygon key={i} points={pts} fill="none" stroke={stroke} strokeWidth={strokeW} />
+            : <polyline key={i} points={pts} fill="none" stroke={stroke} strokeWidth={strokeW} />;
+        }
+        return null;
+      })}
+    </svg>
+  );
+};
+
+export const V5StudioDialog: React.FC<V5StudioDialogProps> = ({
+  doc,
+  selectedIds,
+  initialTab = 'trace',
+  initialPartKind,
+  uiLang,
+  onApplyDoc,
+  onDownloadText,
+  onDownloadBlob,
+  onAttachImage,
+  onClose,
+}) => {
+  const [tab, setTab] = useState<V5StudioTab>(initialTab);
+  const [statusMsg, setStatusMsg] = useState('');
+  const cardRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    setTab(initialTab);
+  }, [initialTab]);
+
+  // Accessible Tab focus trap & Escape close (matching Dialogs / V4StudioDialog)
+  useEffect(() => {
+    const prev = document.activeElement as HTMLElement | null;
+    const card = cardRef.current;
+    const getFocusable = () =>
+      card
+        ? Array.from(
+            card.querySelectorAll<HTMLElement>(
+              'button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])',
+            ),
+          ).filter((el) => el.offsetParent !== null)
+        : [];
+    const initialList = getFocusable();
+    (initialList[0] ?? card)?.focus();
+
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        e.stopPropagation();
+        onClose();
+        return;
+      }
+      if (e.key === 'Tab' && card) {
+        const list = getFocusable();
+        if (list.length === 0) return;
+        const first = list[0];
+        const last = list[list.length - 1];
+        const active = document.activeElement as HTMLElement | null;
+        if (e.shiftKey) {
+          if (!active || active === first || !card.contains(active)) {
+            e.preventDefault();
+            last.focus();
+          }
+        } else if (!active || active === last || !card.contains(active)) {
+          e.preventDefault();
+          first.focus();
+        }
+      }
+    };
+    window.addEventListener('keydown', onKeyDown, true);
+    return () => {
+      window.removeEventListener('keydown', onKeyDown, true);
+      if (prev && document.contains(prev)) prev.focus();
+    };
+  }, [onClose]);
+
+  // --- GAP-01: Image Tracer state ---
+  const imageEntities = useMemo(
+    () => doc.entities.filter((e): e is ImageEntity => e.type === 'image'),
+    [doc.entities],
+  );
+  const [traceImgId, setTraceImgId] = useState(
+    () => imageEntities.find((e) => selectedIds.has(e.id))?.id ?? imageEntities[0]?.id ?? '',
+  );
+  const [traceThresh, setTraceThresh] = useState(128);
+  const [traceInvert, setTraceInvert] = useState(false);
+  const [traceDespeckle, setTraceDespeckle] = useState(true);
+  const [traceEps, setTraceEps] = useState(1.0);
+  const [traceFitArcs, setTraceFitArcs] = useState(false);
+  const [traceLayer, setTraceLayer] = useState('TRACED_VECTORS');
+  const [tracePixels, setTracePixels] = useState<{ width: number; height: number; rgba: Uint8ClampedArray } | null>(null);
+
+  const deferredThresh = useDeferredValue(traceThresh);
+  const deferredEps = useDeferredValue(traceEps);
+
+  const activeTraceImage = imageEntities.find((e) => e.id === traceImgId) ?? imageEntities[0];
+
+  useEffect(() => {
+    if (tab !== 'trace' || !activeTraceImage?.dataUrl) {
+      setTracePixels(null);
+      return;
+    }
+    let cancelled = false;
+    const img = new Image();
+    img.onload = () => {
+      if (cancelled) return;
+      const maxDim = 512;
+      const ratio = Math.min(1, maxDim / Math.max(1, img.naturalWidth, img.naturalHeight));
+      const w = Math.max(2, Math.round(img.naturalWidth * ratio));
+      const h = Math.max(2, Math.round(img.naturalHeight * ratio));
+      const canvas = document.createElement('canvas');
+      canvas.width = w;
+      canvas.height = h;
+      const ctx = canvas.getContext('2d');
+      if (!ctx) return;
+      ctx.drawImage(img, 0, 0, w, h);
+      const data = ctx.getImageData(0, 0, w, h);
+      setTracePixels({ width: w, height: h, rgba: data.data });
+    };
+    img.onerror = () => {
+      if (!cancelled) {
+        setTracePixels(null);
+        setStatusMsg('Could not decode attached image for tracing.');
+      }
+    };
+    img.src = activeTraceImage.dataUrl;
+    return () => {
+      cancelled = true;
+    };
+  }, [tab, activeTraceImage?.id, activeTraceImage?.dataUrl]);
+
+  const tracePreview = useMemo(() => {
+    if (!activeTraceImage || !tracePixels) return null;
+    return traceImageUnderlayEntity(doc, activeTraceImage, tracePixels, {
+      threshold: deferredThresh,
+      invert: traceInvert,
+      despeckle: traceDespeckle,
+      simplifyEpsilon: deferredEps,
+      fitArcs: traceFitArcs,
+      layer: traceLayer,
+    });
+  }, [doc, activeTraceImage, tracePixels, deferredThresh, traceInvert, traceDespeckle, deferredEps, traceFitArcs, traceLayer]);
+
+  const tracePreviewBlock = useMemo<BlockDefinition | null>(() => {
+    if (!tracePreview || tracePreview.createdEntities.length === 0) return null;
+    return {
+      name: 'TRACE_PREVIEW',
+      basePoint: pt(0, 0),
+      entities: tracePreview.createdEntities,
+    };
+  }, [tracePreview]);
+
+  // --- GAP-04: ASCII / CSV Points state ---
+  const [ptsText, setPtsText] = useState('ID,X,Y,Z\nP1,0,0,10.5\nP2,100,0,10.8\nP3,100,60,11.2\nP4,0,60,10.9');
+  const [ptsFormat, setPtsFormat] = useState<AsciiPointFormat>('auto');
+  const [ptsMode, setPtsMode] = useState<AsciiPointImportMode>('points-and-labels');
+  const [ptsScale, setPtsScale] = useState(1);
+  const [ptsLayer, setPtsLayer] = useState('SURVEY_POINTS');
+  const parsedPts = useMemo(() => parseAsciiPoints(ptsText, { format: ptsFormat, scale: ptsScale }), [ptsText, ptsFormat, ptsScale]);
+
+  // --- GAP-09: Multi-file Sheet Set Manager state ---
+  const [sheetSet, setSheetSet] = useState<SheetSetProject>(() =>
+    createSheetSetProject(doc.name || 'Project Sheet Set', [{ fileName: `${doc.name || 'Drawing1'}.f2d`, doc }]),
+  );
+  const [ssmOcg, setSsmOcg] = useState(true);
+  const [ssmPdfA, setSsmPdfA] = useState(false);
+
+  // --- GAP-11: Data Link state ---
+  const existingTables = useMemo(
+    () => doc.entities.filter((e): e is TableEntity => e.type === 'table'),
+    [doc.entities],
+  );
+  const [dlSourceName, setDlSourceName] = useState('Schedule.csv');
+  const [dlText, setDlText] = useState('Item,Material,Width,Height,Qty\nPanel A,Birch 18mm,600,400,2\nPanel B,Birch 18mm,600,250,4');
+  const [dlBytes, setDlBytes] = useState<Uint8Array | null>(null);
+  const [dlSheetNames, setDlSheetNames] = useState<string[]>([]);
+  const [dlSheetName, setDlSheetName] = useState('');
+  const [dlTargetTableId, setDlTargetTableId] = useState('');
+
+  // --- GAP-14: ISO/DIN Standard Parts state ---
+  const [partKind, setPartKind] = useState<StandardPartKind>(initialPartKind ?? 'iso4017-bolt');
+  const [partSize, setPartSize] = useState<MetricSize>('M8');
+  const [partView, setPartView] = useState<'top' | 'side'>('top');
+  const [partLen, setPartLen] = useState(30);
+  const [gearMod, setGearMod] = useState(2);
+  const [gearTeeth, setGearTeeth] = useState(20);
+  const [gearBore, setGearBore] = useState(10);
+  const [gearKeyway, setGearKeyway] = useState(true);
+  const [partX, setPartX] = useState(() => Number((doc.camera?.x ?? 0).toFixed(2)));
+  const [partY, setPartY] = useState(() => Number((doc.camera?.y ?? 0).toFixed(2)));
+
+  useEffect(() => {
+    if (initialPartKind) setPartKind(initialPartKind);
+  }, [initialPartKind]);
+
+  const previewPartBlock = useMemo(
+    () =>
+      buildStandardPartBlock({
+        kind: partKind,
+        size: partSize,
+        view: partView,
+        lengthMm: partLen,
+        gearModule: gearMod,
+        gearTeeth,
+        boreDiameter: gearBore,
+        includeKeyway: gearKeyway,
+      }),
+    [partKind, partSize, partView, partLen, gearMod, gearTeeth, gearBore, gearKeyway],
+  );
+
+  // --- GAP-10: 2D Projection state ---
+  const [projMode, setProjMode] = useState<Projection2DMode>('iso-top');
+  const [projCylR, setProjCylR] = useState(100);
+  const [projKeepOrig, setProjKeepOrig] = useState(true);
+
+  const handleUploadPointsFile = (file: File) => {
+    const reader = new FileReader();
+    reader.onload = () => {
+      if (typeof reader.result === 'string') {
+        setPtsText(reader.result);
+        setStatusMsg(`Loaded ${file.name}.`);
+      }
+    };
+    reader.onerror = () => {
+      setStatusMsg(`Failed to read ${file.name}.`);
+    };
+    reader.readAsText(file);
+  };
+
+  const handleAddSheetFiles = async (files: FileList | null) => {
+    if (!files || files.length === 0) return;
+    const next: SheetSetProject = { ...sheetSet, sheets: [...sheetSet.sheets] };
+    let added = 0;
+    const failedFiles: string[] = [];
+    for (const f of Array.from(files)) {
+      try {
+        const text = await f.text();
+        const lower = f.name.toLowerCase();
+        const loadedDoc = lower.endsWith('.dxf') ? parseDxf(text, f.name) : deserializeProject(text, f.name);
+        addDocumentToSheetSet(next, f.name, loadedDoc);
+        added++;
+      } catch (err) {
+        failedFiles.push(`${f.name} (${err instanceof Error ? err.message : String(err)})`);
+      }
+    }
+    if (added > 0) {
+      autoNumberSheetSet(next);
+      setSheetSet(next);
+      setStatusMsg(
+        failedFiles.length > 0
+          ? `Added ${added} drawing file(s) -> ${next.sheets.length} total sheet(s); ${failedFiles.length} failed: ${failedFiles.join('; ')}`
+          : `Added ${added} drawing file(s) -> ${next.sheets.length} total sheet(s).`,
+      );
+    } else if (failedFiles.length > 0) {
+      setStatusMsg(`Failed to load ${failedFiles.join('; ')}`);
+    }
+  };
+
+  const handleUploadDataLinkFile = async (file: File) => {
+    setDlSourceName(file.name);
+    try {
+      if (file.name.toLowerCase().endsWith('.xlsx')) {
+        const buf = new Uint8Array(await file.arrayBuffer());
+        const probe = parseXlsxWorkbook(buf);
+        const sheets = probe.sheetNames ?? (probe.sheetName ? [probe.sheetName] : []);
+        if (sheets.length === 0) {
+          setDlBytes(null);
+          setDlSheetNames([]);
+          setDlSheetName('');
+          setStatusMsg(`Excel parse error: ${probe.warnings.join(' ') || 'No readable worksheets found.'}`);
+          return;
+        }
+        setDlBytes(buf);
+        setDlSheetNames(sheets);
+        setDlSheetName(probe.sheetName ?? sheets[0] ?? '');
+        setStatusMsg(
+          probe.rows.length === 0 && sheets.length > 1
+            ? `Loaded ${file.name} (${sheets.length} sheets; "${sheets[0]}" is empty — pick another worksheet below).`
+            : `Loaded Excel workbook ${file.name} (${sheets.length} sheet(s), ${probe.rows.length} rows). Click Apply Data Link.`,
+        );
+      } else {
+        const txt = await file.text();
+        setDlBytes(null);
+        setDlSheetNames([]);
+        setDlSheetName('');
+        setDlText(txt);
+        setStatusMsg(`Loaded delimited table ${file.name}.`);
+      }
+    } catch (err) {
+      setDlBytes(null);
+      setStatusMsg(`Failed to load ${file.name}: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  };
+
+  const tabItems: Array<{ id: V5StudioTab; label: string }> = [
+    { id: 'trace', label: uiLang === 'da' ? 'Billedsporing' : 'Image Tracer' },
+    { id: 'points', label: uiLang === 'da' ? 'ASCII Punkter' : 'ASCII Points' },
+    { id: 'sheetset', label: uiLang === 'da' ? 'Tegningssæt' : 'Sheet Set' },
+    { id: 'datalink', label: uiLang === 'da' ? 'Data Link (.xlsx/.csv)' : 'Data Link (.xlsx/.csv)' },
+    { id: 'stdpart', label: uiLang === 'da' ? 'ISO/DIN Dele & Tandhjul' : 'ISO/DIN Parts & Gears' },
+    { id: 'isoproject', label: uiLang === 'da' ? '2D Projektion' : '2D Projection' },
+  ];
+
+  return (
+    <div className="modal-backdrop" onMouseDown={onClose}>
+      <div
+        ref={cardRef}
+        className="modal-card modal-wide"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="v5-dialog-title"
+        tabIndex={-1}
+        onMouseDown={(e) => e.stopPropagation()}
+        style={{ maxWidth: 820, width: '94vw' }}
+      >
+        <div className="modal-header">
+          <h3 id="v5-dialog-title">
+            {tab === 'trace'
+              ? tUi('dialog.imagetrace.title', uiLang)
+              : tab === 'points'
+                ? tUi('dialog.points.title', uiLang)
+                : tab === 'sheetset'
+                  ? tUi('dialog.sheetset.title', uiLang)
+                  : tab === 'datalink'
+                    ? tUi('dialog.datalink.title', uiLang)
+                    : tab === 'stdpart'
+                      ? tUi('dialog.stdpart.title', uiLang)
+                      : tUi('dialog.isoproj.title', uiLang)}
+          </h3>
+          <button type="button" onClick={onClose} aria-label={tUi('dialog.close', uiLang)} title="Close (Esc)">✕</button>
+        </div>
+
+        <div className="modal-tabs" role="tablist" aria-label="Desk2D v5 Studio" style={{ flexWrap: 'wrap' }}>
+          {tabItems.map((it) => (
+            <button
+              key={it.id}
+              type="button"
+              role="tab"
+              aria-selected={tab === it.id}
+              className={tab === it.id ? 'active' : ''}
+              onClick={() => setTab(it.id)}
+            >
+              {it.label}
+            </button>
+          ))}
+        </div>
+
+        <div className="modal-body" style={{ maxHeight: '64vh', overflowY: 'auto' }}>
+          {tab === 'trace' && (
+            <div className="grid-2">
+              {imageEntities.length === 0 ? (
+                <div style={{ gridColumn: '1 / -1', padding: 12 }}>
+                  No attached raster images in this drawing. Attach a PNG/JPG blueprint first with <code>IMAGEATTACH</code>, then run <code>IMAGETRACE</code>.
+                </div>
+              ) : (
+                <>
+                  {tracePreviewBlock && (
+                    <div style={{ gridColumn: '1 / -1' }}>
+                      <PartSvgPreview block={tracePreviewBlock} />
+                    </div>
+                  )}
+                  <label>
+                    Attached Image
+                    <select value={activeTraceImage?.id ?? ''} onChange={(e) => setTraceImgId(e.target.value)}>
+                      {imageEntities.map((im) => (
+                        <option key={im.id} value={im.id}>{im.name} ({im.width.toFixed(0)} × {im.height.toFixed(0)})</option>
+                      ))}
+                    </select>
+                  </label>
+                  <label>
+                    Target Layer
+                    <input type="text" value={traceLayer} onChange={(e) => setTraceLayer(e.target.value)} />
+                  </label>
+                  <label>
+                    Threshold ({traceThresh})
+                    <input type="range" min={10} max={245} value={traceThresh} onChange={(e) => setTraceThresh(Number(e.target.value))} />
+                  </label>
+                  <label>
+                    Simplify Tolerance ({traceEps.toFixed(1)} px)
+                    <input type="range" min={0.2} max={4} step={0.1} value={traceEps} onChange={(e) => setTraceEps(Number(e.target.value))} />
+                  </label>
+                  <label className="check-inline">
+                    <input type="checkbox" checked={traceInvert} onChange={(e) => setTraceInvert(e.target.checked)} />
+                    Invert (bright lines on dark background)
+                  </label>
+                  <label className="check-inline">
+                    <input type="checkbox" checked={traceDespeckle} onChange={(e) => setTraceDespeckle(e.target.checked)} />
+                    Despeckle noise pixels
+                  </label>
+                  <label className="check-inline">
+                    <input type="checkbox" checked={traceFitArcs} onChange={(e) => setTraceFitArcs(e.target.checked)} />
+                    Fit smooth circular arcs
+                  </label>
+                  <div style={{ gridColumn: '1 / -1', fontSize: 12 }}>
+                    Preview contours detected: <strong>{tracePreview?.contourCount ?? 0}</strong> closed vector polyline(s).
+                  </div>
+                </>
+              )}
+            </div>
+          )}
+
+          {tab === 'points' && (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+              <div className="grid-2">
+                <label>
+                  Upload .CSV / .TXT File
+                  <input
+                    type="file"
+                    accept=".csv,.txt,.xyz,.pts,.tsv"
+                    onChange={(e) => {
+                      const f = e.target.files?.[0];
+                      if (f) handleUploadPointsFile(f);
+                      e.target.value = '';
+                    }}
+                  />
+                </label>
+                <label>
+                  Coordinate Format
+                  <select value={ptsFormat} onChange={(e) => setPtsFormat(e.target.value as AsciiPointFormat)}>
+                    <option value="auto">Auto-detect</option>
+                    <option value="xy">X, Y</option>
+                    <option value="xyz">X, Y, Z</option>
+                    <option value="id-xy">ID, X, Y</option>
+                    <option value="id-xyz">ID, X, Y, Z</option>
+                    <option value="id-xy-label">ID, X, Y, Label</option>
+                    <option value="pnezd">PNEZD (Pt#, Northing→Y, Easting→X, Z, Desc)</option>
+                    <option value="penzd">PENZD (Pt#, Easting→X, Northing→Y, Z, Desc)</option>
+                  </select>
+                </label>
+                <label>
+                  Create Entities As
+                  <select value={ptsMode} onChange={(e) => setPtsMode(e.target.value as AsciiPointImportMode)}>
+                    <option value="points">POINT markers</option>
+                    <option value="points-and-labels">POINT + Text Labels (with ID/Z)</option>
+                    <option value="polyline">Connected Open PLINE</option>
+                    <option value="closed-polyline">Closed Boundary PLINE</option>
+                  </select>
+                </label>
+                <label>
+                  Target Layer
+                  <input type="text" value={ptsLayer} onChange={(e) => setPtsLayer(e.target.value)} />
+                </label>
+                <label>
+                  Coordinate Scale Factor
+                  <input type="number" step="any" min={0.0001} value={ptsScale} onChange={(e) => setPtsScale(Math.max(0.0001, Number(e.target.value) || 1))} />
+                </label>
+                <div style={{ alignSelf: 'end', fontSize: 12 }}>
+                  Parsed: <strong>{parsedPts.points.length}</strong> point(s) · Format: <code>{parsedPts.detectedFormat}</code>
+                </div>
+              </div>
+              {parsedPts.warnings.length > 0 && (
+                <div style={{ fontSize: 12, color: 'var(--amber)' }}>{parsedPts.warnings.join(' ')}</div>
+              )}
+              <label>
+                Coordinate Data (CSV / TSV / Whitespace)
+                <textarea rows={6} value={ptsText} onChange={(e) => setPtsText(e.target.value)} style={{ fontFamily: 'monospace', width: '100%' }} />
+              </label>
+            </div>
+          )}
+
+          {tab === 'sheetset' && (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+              <div className="grid-2">
+                <label>Project Name<input type="text" value={sheetSet.name} onChange={(e) => setSheetSet({ ...sheetSet, name: e.target.value })} /></label>
+                <label>Project Number<input type="text" value={sheetSet.projectNumber} onChange={(e) => setSheetSet({ ...sheetSet, projectNumber: e.target.value })} /></label>
+                <label>Author / Studio<input type="text" value={sheetSet.author} onChange={(e) => setSheetSet({ ...sheetSet, author: e.target.value })} /></label>
+                <label>Sheet Prefix<input type="text" value={sheetSet.numberingPrefix} onChange={(e) => {
+                  const next = { ...sheetSet, sheets: sheetSet.sheets.map((s) => ({ ...s })) };
+                  autoNumberSheetSet(next, e.target.value, next.numberingStart, next.numberingPad);
+                  setSheetSet(next);
+                }} /></label>
+                <label>
+                  Add Drawing Files (.f2d / .dxf)
+                  <input
+                    type="file"
+                    multiple
+                    accept=".f2d,.dxf,.json"
+                    onChange={(e) => {
+                      void handleAddSheetFiles(e.target.files);
+                      e.target.value = '';
+                    }}
+                  />
+                </label>
+                <label>
+                  Load Sheet Set (.f2dst)
+                  <input
+                    type="file"
+                    accept=".f2dst,.json"
+                    onChange={async (e) => {
+                      const inputEl = e.target;
+                      const f = inputEl.files?.[0];
+                      if (!f) return;
+                      try {
+                        setSheetSet(parseSheetSet(await f.text()));
+                        setStatusMsg(`Loaded sheet set ${f.name} (embedded drawing snapshots verified).`);
+                      } catch (err) {
+                        setStatusMsg(err instanceof Error ? err.message : String(err));
+                      } finally {
+                        inputEl.value = '';
+                      }
+                    }}
+                  />
+                </label>
+              </div>
+              <div className="modal-checks">
+                <label className="check-inline">
+                  <input type="checkbox" checked={ssmOcg} onChange={(e) => setSsmOcg(e.target.checked)} />
+                  Include PDF OCG CAD Layers
+                </label>
+                <label className="check-inline">
+                  <input type="checkbox" checked={ssmPdfA} onChange={(e) => setSsmPdfA(e.target.checked)} />
+                  Archival XMP + Embedded sRGB ICC Metadata
+                </label>
+              </div>
+              <div style={{ border: '1px solid var(--border-bright)', borderRadius: 6, padding: 8, background: 'var(--bg-elevated)' }}>
+                <strong>Sheets ({sheetSet.sheets.length})</strong>
+                {sheetSet.sheets.map((sh, idx) => (
+                  <div key={sh.id} style={{ display: 'flex', gap: 8, alignItems: 'center', marginTop: 6, fontSize: 12 }}>
+                    <code style={{ minWidth: 56 }}>{sh.sheetNumber}</code>
+                    <span style={{ flex: 1 }}>{sh.sheetTitle} ({sh.fileName} / {sh.layoutName})</span>
+                    <button
+                      type="button"
+                      className="btn-secondary"
+                      aria-label={`Move ${sh.sheetNumber} up`}
+                      disabled={idx === 0}
+                      onClick={() => {
+                        const next = { ...sheetSet, sheets: [...sheetSet.sheets] };
+                        reorderSheetSetEntry(next, idx, idx - 1);
+                        autoNumberSheetSet(next);
+                        setSheetSet(next);
+                      }}
+                    >
+                      ↑
+                    </button>
+                    <button
+                      type="button"
+                      className="btn-secondary"
+                      aria-label={`Move ${sh.sheetNumber} down`}
+                      disabled={idx === sheetSet.sheets.length - 1}
+                      onClick={() => {
+                        const next = { ...sheetSet, sheets: [...sheetSet.sheets] };
+                        reorderSheetSetEntry(next, idx, idx + 1);
+                        autoNumberSheetSet(next);
+                        setSheetSet(next);
+                      }}
+                    >
+                      ↓
+                    </button>
+                    <button
+                      type="button"
+                      className="btn-secondary"
+                      aria-label={`Remove ${sh.sheetNumber}`}
+                      onClick={() => {
+                        const next = { ...sheetSet, sheets: [...sheetSet.sheets] };
+                        removeSheetSetEntry(next, sh.id);
+                        autoNumberSheetSet(next);
+                        setSheetSet(next);
+                      }}
+                    >
+                      ×
+                    </button>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {tab === 'datalink' && (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+              <div className="grid-2">
+                <label>
+                  Upload .XLSX / .CSV / .TSV
+                  <input
+                    type="file"
+                    accept=".xlsx,.csv,.tsv,.txt"
+                    onChange={(e) => {
+                      const f = e.target.files?.[0];
+                      if (f) void handleUploadDataLinkFile(f);
+                      e.target.value = '';
+                    }}
+                  />
+                </label>
+                <label>
+                  Target Table
+                  <select
+                    value={dlTargetTableId}
+                    onChange={(e) => {
+                      const nextId = e.target.value;
+                      setDlTargetTableId(nextId);
+                      const tb = existingTables.find((t) => t.id === nextId);
+                      if (tb?.dataLinkMeta?.sheetName && !dlSheetName) {
+                        setDlSheetName(tb.dataLinkMeta.sheetName);
+                      }
+                    }}
+                  >
+                    <option value="">Create New Linked Table</option>
+                    {existingTables.map((tb) => (
+                      <option key={tb.id} value={tb.id}>
+                        Update: {tb.title || tb.id}{tb.dataLinkMeta?.sheetName ? ` [${tb.dataLinkMeta.sheetName}]` : ''}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                {dlBytes && dlSheetNames.length > 0 && (
+                  <label className="span-2">
+                    Excel Worksheet
+                    <select value={dlSheetName} onChange={(e) => setDlSheetName(e.target.value)}>
+                      {dlSheetNames.map((sn) => (
+                        <option key={sn} value={sn}>{sn}</option>
+                      ))}
+                    </select>
+                  </label>
+                )}
+              </div>
+              {!dlBytes && (
+                <label>
+                  CSV / TSV Content ({dlSourceName})
+                  <textarea rows={6} value={dlText} onChange={(e) => setDlText(e.target.value)} style={{ fontFamily: 'monospace', width: '100%' }} />
+                </label>
+              )}
+            </div>
+          )}
+
+          {tab === 'stdpart' && (
+            <div className="grid-2">
+              <div style={{ gridColumn: '1 / -1' }}>
+                <PartSvgPreview block={previewPartBlock} />
+                <div style={{ fontSize: 11, marginTop: 4 }}>{previewPartBlock.description} (Block: <code>{previewPartBlock.name}</code>)</div>
+              </div>
+              <label>
+                Part Type
+                <select value={partKind} onChange={(e) => setPartKind(e.target.value as StandardPartKind)}>
+                  <option value="iso4017-bolt">ISO 4017 / DIN 933 Hex Bolt</option>
+                  <option value="iso4032-nut">ISO 4032 / DIN 934 Hex Nut</option>
+                  <option value="iso7089-washer">ISO 7089 / DIN 125 Plain Washer</option>
+                  <option value="iso4762-shcs">ISO 4762 / DIN 912 Socket Head Cap Screw</option>
+                  <option value="iso273-hole">ISO 273 Clearance & Counterbore Hole</option>
+                  <option value="din867-gear">DIN 867 / ISO 53 Involute Spur Gear</option>
+                </select>
+              </label>
+              {partKind !== 'din867-gear' ? (
+                <>
+                  <label>
+                    Metric Thread Size
+                    <select value={partSize} onChange={(e) => setPartSize(e.target.value as MetricSize)}>
+                      {(Object.keys(METRIC_FASTENER_TABLE) as MetricSize[]).map((sz) => (
+                        <option key={sz} value={sz}>{sz} (Ø{METRIC_FASTENER_TABLE[sz].d} mm)</option>
+                      ))}
+                    </select>
+                  </label>
+                  <label>
+                    View
+                    <select value={partView} onChange={(e) => setPartView(e.target.value as 'top' | 'side')}>
+                      <option value="top">Top / Plan View</option>
+                      <option value="side">Side Elevation / Section</option>
+                    </select>
+                  </label>
+                  {partView === 'side' && (partKind === 'iso4017-bolt' || partKind === 'iso4762-shcs' || partKind === 'iso273-hole') && (
+                    <label>
+                      Length / Depth (mm)
+                      <input type="number" min={5} max={500} value={partLen} onChange={(e) => setPartLen(Math.max(5, Number(e.target.value) || 25))} />
+                    </label>
+                  )}
+                </>
+              ) : (
+                <>
+                  <label>Module m (mm)<input type="number" step={0.25} min={0.25} max={20} value={gearMod} onChange={(e) => setGearMod(Math.max(0.25, Number(e.target.value) || 2))} /></label>
+                  <label>Teeth z (8–120)<input type="number" min={8} max={120} value={gearTeeth} onChange={(e) => setGearTeeth(Math.max(8, Math.min(120, Number(e.target.value) || 20)))} /></label>
+                  <label>Bore Ø (mm)<input type="number" min={0} max={500} value={gearBore} onChange={(e) => setGearBore(Math.max(0, Number(e.target.value) || 0))} /></label>
+                  <label className="check-inline">
+                    <input type="checkbox" checked={gearKeyway} onChange={(e) => setGearKeyway(e.target.checked)} />
+                    Include DIN 6885-1 Keyway
+                  </label>
+                </>
+              )}
+              <label>Insert X<input type="number" step="any" value={partX} onChange={(e) => setPartX(Number(e.target.value) || 0)} /></label>
+              <label>Insert Y<input type="number" step="any" value={partY} onChange={(e) => setPartY(Number(e.target.value) || 0)} /></label>
+            </div>
+          )}
+
+          {tab === 'isoproject' && (
+            <div className="grid-2">
+              <div style={{ gridColumn: '1 / -1', fontSize: 12 }}>
+                Selected objects: <strong>{selectedIds.size}</strong> (if 0, projects all visible unlocked objects). Circles, arcs, ellipses, and splines project analytically with zero polygon faceting.
+              </div>
+              <label>
+                Projection Mode
+                <select value={projMode} onChange={(e) => setProjMode(e.target.value as Projection2DMode)}>
+                  <option value="iso-top">Isometric Top (30° / 150°)</option>
+                  <option value="iso-left">Isometric Left (−30° / Vertical)</option>
+                  <option value="iso-right">Isometric Right (30° / Vertical)</option>
+                  <option value="dimetric">DIN 5 Dimetric (7° / 42°)</option>
+                  <option value="cabinet">Cabinet Oblique (45°, 0.5 depth)</option>
+                  <option value="cavalier">Cavalier Oblique (45°, 1.0 depth)</option>
+                  <option value="cylinder">Cylindrical Surface Wrap</option>
+                </select>
+              </label>
+              {projMode === 'cylinder' && (
+                <label>
+                  Cylinder Radius
+                  <input type="number" min={1} step="any" value={projCylR} onChange={(e) => setProjCylR(Math.max(1, Number(e.target.value) || 100))} />
+                </label>
+              )}
+              <label className="check-inline">
+                <input type="checkbox" checked={projKeepOrig} onChange={(e) => setProjKeepOrig(e.target.checked)} />
+                Keep original 2D geometry
+              </label>
+            </div>
+          )}
+
+          {statusMsg && (
+            <div style={{ marginTop: 10, fontSize: 12, color: 'var(--accent)' }}>{statusMsg}</div>
+          )}
+        </div>
+
+        <div className="modal-footer">
+          <button type="button" className="btn-secondary" onClick={onClose}>{tUi('dialog.cancel', uiLang)}</button>
+          {tab === 'trace' && (
+            imageEntities.length === 0 && onAttachImage ? (
+              <button
+                type="button"
+                className="btn-primary"
+                onClick={() => {
+                  onClose();
+                  onAttachImage();
+                }}
+              >
+                Attach Image (PNG/JPG)… →
+              </button>
+            ) : (
+              <button
+                type="button"
+                className="btn-primary"
+                disabled={!tracePreview || tracePreview.contourCount === 0}
+                onClick={() => {
+                  if (!tracePreview || tracePreview.contourCount === 0) return;
+                  const applied = onApplyDoc(
+                    () => tracePreview.doc,
+                    `IMAGETRACE: Traced ${tracePreview.contourCount} vector polyline(s) onto layer ${traceLayer}.`,
+                    new Set(tracePreview.createdIds),
+                  );
+                  if (applied) onClose();
+                  else setStatusMsg('Drawing is currently protected (e.g. active TRACE overlay). Exit TRACE to commit.');
+                }}
+              >
+                Commit Traced Polylines
+              </button>
+            )
+          )}
+          {tab === 'points' && (
+            <button
+              type="button"
+              className="btn-primary"
+              disabled={parsedPts.points.length === 0}
+              onClick={() => {
+                const res = importAsciiPointsToDocument(doc, parsedPts.points, { mode: ptsMode, layer: ptsLayer });
+                const applied = onApplyDoc(
+                  () => res.doc,
+                  `IMPORTPOINTS: Imported ${res.pointCount} point(s) as ${ptsMode} on layer ${ptsLayer}.`,
+                  new Set(res.createdIds),
+                );
+                if (applied) onClose();
+                else setStatusMsg('Drawing is currently protected (e.g. active TRACE overlay). Exit TRACE to import.');
+              }}
+            >
+              Import {parsedPts.points.length} Point(s)
+            </button>
+          )}
+          {tab === 'sheetset' && (
+            <>
+              <button
+                type="button"
+                className="btn-secondary"
+                onClick={() => {
+                  onDownloadText(`${sheetSet.projectNumber || 'SheetSet'}.f2dst`, serializeSheetSet(sheetSet), 'application/json');
+                  setStatusMsg('Saved .f2dst Sheet Set package.');
+                }}
+              >
+                Save .f2dst
+              </button>
+              <button
+                type="button"
+                className="btn-secondary"
+                disabled={doc.activeSpace !== 'model'}
+                title={doc.activeSpace !== 'model' ? 'Switch to Model Space to insert a Sheet Index Table' : 'Insert Sheet Index TOC Table into Model Space'}
+                onClick={() => {
+                  if (doc.activeSpace !== 'model') {
+                    setStatusMsg('Switch to Model Space before inserting a Sheet Index TOC table.');
+                    return;
+                  }
+                  const toc = generateSheetSetTocTable(doc, sheetSet, pt(doc.camera?.x ?? 0, doc.camera?.y ?? 0));
+                  const applied = onApplyDoc(
+                    (d) => ({ ...d, entities: [...d.entities, toc] }),
+                    `SHEETSET: Inserted Sheet Index TOC table (${sheetSet.sheets.length} sheet(s)).`,
+                    new Set([toc.id]),
+                  );
+                  if (applied) setStatusMsg(`Inserted Sheet Index TOC table at (${(doc.camera?.x ?? 0).toFixed(1)}, ${(doc.camera?.y ?? 0).toFixed(1)}).`);
+                  else setStatusMsg('Drawing is currently protected (e.g. active TRACE overlay).');
+                }}
+              >
+                Insert Index Table
+              </button>
+              <button
+                type="button"
+                className="btn-primary"
+                disabled={sheetSet.sheets.length === 0}
+                onClick={() => {
+                  try {
+                    const pdf = publishSheetSetToPdf(sheetSet, { includeLayers: ssmOcg, pdfA: ssmPdfA });
+                    onDownloadBlob(`${sheetSet.projectNumber || 'SheetSet'}.pdf`, pdf, 'application/pdf');
+                    setStatusMsg(`Published combined ${sheetSet.sheets.length}-sheet PDF.`);
+                  } catch (err) {
+                    setStatusMsg(`Publish failed: ${err instanceof Error ? err.message : String(err)}`);
+                  }
+                }}
+              >
+                Publish Combined PDF
+              </button>
+            </>
+          )}
+          {tab === 'datalink' && (
+            <button
+              type="button"
+              className="btn-primary"
+              onClick={() => {
+                const res = applyDataLinkToDocument(doc, dlBytes ?? dlText, {
+                  sourceName: dlSourceName,
+                  sheetName: dlSheetName || undefined,
+                  targetTableId: dlTargetTableId || undefined,
+                  position: pt(doc.camera?.x ?? 0, doc.camera?.y ?? 0),
+                });
+                if (!res.tableId) {
+                  setStatusMsg(res.warnings.join(' ') || 'No rows found.');
+                  return;
+                }
+                const applied = onApplyDoc(
+                  () => res.doc,
+                  `DATALINK: Linked ${res.rows}×${res.cols} table from "${dlSourceName}"${dlSheetName ? ` [${dlSheetName}]` : ''}.`,
+                  new Set([res.tableId]),
+                );
+                if (applied) onClose();
+                else setStatusMsg('Drawing is currently protected (e.g. active TRACE overlay).');
+              }}
+            >
+              Apply Data Link
+            </button>
+          )}
+          {tab === 'stdpart' && (
+            <button
+              type="button"
+              className="btn-primary"
+              onClick={() => {
+                const res = insertStandardPartInDocument(
+                  doc,
+                  {
+                    kind: partKind,
+                    size: partSize,
+                    view: partView,
+                    lengthMm: partLen,
+                    gearModule: gearMod,
+                    gearTeeth,
+                    boreDiameter: gearBore,
+                    includeKeyway: gearKeyway,
+                  },
+                  pt(partX, partY),
+                );
+                const applied = onApplyDoc(
+                  () => res.doc,
+                  `STDPART: Inserted ${res.blockName} at (${partX}, ${partY}).`,
+                  new Set([res.insertId]),
+                );
+                if (applied) onClose();
+                else setStatusMsg('Drawing is currently protected (e.g. active TRACE overlay).');
+              }}
+            >
+              Insert Standard Part
+            </button>
+          )}
+          {tab === 'isoproject' && (
+            <button
+              type="button"
+              className="btn-primary"
+              onClick={() => {
+                const ids = selectedIds.size > 0 ? selectedIds : new Set(doc.entities.map((e) => e.id));
+                const res = projectEntities2D(doc, ids, {
+                  mode: projMode,
+                  cylinderRadius: projCylR,
+                  keepOriginal: projKeepOrig,
+                });
+                if (res.createdIds.length === 0) {
+                  setStatusMsg(
+                    `No projectable entities found${res.skippedTypes.length ? ` (unsupported: ${res.skippedTypes.join(', ')})` : ''}.`,
+                  );
+                  return;
+                }
+                const applied = onApplyDoc(
+                  () => res.doc,
+                  `ISOPROJECT (${projMode}): Projected ${res.projectedCount} entity(ies) -> ${res.createdIds.length} result(s)${res.skippedCount > 0 ? ` (${res.skippedCount} skipped)` : ''}.`,
+                  new Set(res.createdIds),
+                );
+                if (applied) onClose();
+                else setStatusMsg('Drawing is currently protected (e.g. active TRACE overlay).');
+              }}
+            >
+              Project Geometry
+            </button>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+};

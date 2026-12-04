@@ -1,39 +1,38 @@
-# Desk2D v1.0.0-beta.1 — Public Beta Release Notes
+# Desk2D v1.0.0-beta.2 — Stable Core 2D Beta
 
 **Release Date:** 2026-12-04  
-**Channel:** Public Beta (`v1.0.0-beta.1`)  
+**Channel:** Public Beta (`v1.0.0-beta.2`)  
 **License:** GNU General Public License v3.0 or later (`GPL-3.0-or-later`)  
 **Platforms:**
+- **Windows x64 1-Click Installer (NSIS `.exe`, ~2.9 MB):** `Desk2D-v1.0.0-beta.2-win-x64-setup.exe` (also available as `.msi`)
+- **Windows x64 Portable ZIP (zero install):** `Desk2D-v1.0.0-beta.2-win-x64.zip`
 - **Browser Edition (Windows, macOS, Linux — Chromium browsers):** [https://desk2d.com/app/](https://desk2d.com/app/)
-- **Windows x64 Portable Desktop Package (zero Admin rights):** `Desk2D-v1.0.0-beta.1-win-x64.zip`
 
 ---
 
-## Highlights
+## What's New in v1.0.0-beta.2
 
-### 1. Local-First 2D CAD Drafting Studio (No Account, No Subscription)
-- Classic AutoCAD-style command line, Shift+Right-Click one-shot OSNAPs, editable F12 HUD, gap-tolerant hatching with leak detection (`HATCHLEAKS`), and `Z=0` plane lock (`PURE2D`).
-- High-speed 2D spatial BVH (`FlatBvh2D`), compiled block cache, style-batched Canvas2D renderer, dual-layer Scene/Overlay pipeline, and asynchronous IndexedDB autosave for heavy drawings.
-- Native local reading of supported 2D content in binary `.dwg` (R9–R2018 / `AC1004`–`AC1032`), ASCII & binary `.dxf`, editable vector `.pdf` (`PDFIMPORT`), `.svg` (`SVGIMPORT`), `.dwt` templates, and multi-sheet vector PDF export (`PLOT` / `PUBLISH`).
+### 1. Clean, Focused Core 2D Drafting UI (Roadmap Phase 1)
+- Desk2D now launches into a streamlined **Core 2D Drafting** workspace containing only verified, polished everyday CAD tools: Draw, Modify, Dimensions & Text, Basic Blocks, Layers, Properties, Measure/Inquiry, View, and local `.dwg` / `.dxf` / `.f2d` / `.pdf` / `.svg` I/O + Plot.
+- Advanced & specialty modules (Parametric Constraints, CNC/Nesting, Symbol Library, Dynamic Block Editor, XREFs, Scripting, Worksheets, Sheet Sets, Power Edit) are cleanly tucked behind **Settings → Show Preview / Experimental Features** while their UI and automated L3 workflow tests are polished one by one (see `ROADMAP.md` & `docs/FEATURE_GRADUATION.md`).
+- **Zero data loss:** drawings containing preview entities always open, display, and save cleanly even when Preview mode is off.
 
-### 2. CNC, Maker, Parametric & Review Workflows
-- **CNC & Makers:** `GEOMDOCTOR`, `KERFCOMP`, `NEST`, `DOGBONE`, `FINGERJOINT`, `TABSLOT`, `CUTLIST`, `GCODEOUT`.
-- **Parametric & Blocks:** `GEOMCONSTRAINT`, `DIMCONSTRAINT`, `PARAMETERS`, `DOFCHECK`, `DYNBLOCKEDITOR`, and 69+ built-in symbols.
-- **View, Measure & Trades:** `MEASUREGEOM`, `COUNT`, `DWGCOMPARE`, offline HTML `SHAREVIEWER` + `IMPORTREDLINES`, `WALLOPENING`, `ROOMTAG`, `WIRECONNECT`, `WORKSHEET`, and sandboxed JS/LISP scripting (`JSRUN`, `APPLOAD`).
+### 2. True 1-Click Windows Installation (NSIS `.exe` & WiX `.msi`)
+- Native Tauri 2 Windows installers (~2.9 MB `.exe` / ~3.4 MB `.msi`) register Start Menu shortcuts, Desktop shortcut, and `.dwg`/`.dxf`/`.f2d`/`.dwt` file associations automatically — zero PowerShell steps required.
+- Prefer zero install? The Portable ZIP now includes `Desk2D.cmd` and `Setup-Shortcuts-and-FileTypes.cmd` right in the top folder.
 
-### 3. Clean v1 Build & Zero-Admin Windows Desktop Launchers
-- Ships as a clean, distraction-free, strictly 2D CAD workspace (AI UI and test hooks are completely excluded from production builds).
-- **App Mode** (`desktop\Desk2D-App.cmd`, loopback port `42741`) and **Web Mode** (`desktop\Desk2D-Web.cmd`, loopback port `42740`) with per-user Start Menu shortcuts and `.dwg`/`.dxf`/`.f2d`/`.dwt` file associations (`HKCU`).
+### 3. Engine & Quality Improvements
+- Improved true-shape 2D sheet nesting engine and Nesting Studio UI (available in Preview mode).
+- Automatic `featureRegistry.ts` → `desk2d.com` build-time truth sync so the website and comparison matrix always reflect which features are Core vs. Preview.
+- Hardened DWG/DXF/SVG/PDF pipeline verified against the Test Lab Release-Candidate suite (Suites 01–07 + CAD corpus + mutant guards).
 
 ---
 
-## Installation (Windows x64 Portable ZIP)
-1. Download `Desk2D-v1.0.0-beta.1-win-x64.zip` and verify its checksum against `Desk2D-v1.0.0-beta.1-win-x64.zip.sha256`.
-2. Extract the entire ZIP folder to a permanent location (e.g. `C:\Tools\Desk2D\`).
-3. Double-click `desktop\Desk2D-App.cmd` (dedicated window) or `desktop\Desk2D-Web.cmd` (default browser).
-4. Optional: run `desktop\Install-StartMenu-Shortcuts.ps1` for Start Menu shortcuts.
+## Installation (Windows x64)
+- **Recommended (1-Click Installer):** Download `Desk2D-v1.0.0-beta.2-win-x64-setup.exe`, optionally verify against `.exe.sha256`, and double-click to install.
+- **Portable ZIP (No Install):** Download `Desk2D-v1.0.0-beta.2-win-x64.zip`, extract anywhere, and double-click `Desk2D.cmd`.
 
 ## GPL-3.0-or-later Corresponding Source & Feedback
-- **Windows Release Source Archive:** `Desk2D-v1.0.0-beta.1-source.zip` (also bundled inside the Windows ZIP under `source\`, including Desk2D source + pinned `@mlightcad/libredwg-web` & GNU LibreDWG upstream sources).
+- **Windows Release Source Archive:** `Desk2D-v1.0.0-beta.2-source.zip` (Desk2D source + pinned `@mlightcad/libredwg-web` & GNU LibreDWG upstream sources) + `SHA256SUMS.txt`.
 - **Browser Edition Source Archive:** [https://desk2d.com/app/source/](https://desk2d.com/app/source/)
 - **Bug Reports & Feature Requests:** [https://github.com/owskov/Desk2D/issues](https://github.com/owskov/Desk2D/issues) or [https://desk2d.com/feedback/](https://desk2d.com/feedback/)

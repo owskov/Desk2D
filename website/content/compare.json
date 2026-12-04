@@ -17,6 +17,11 @@
       "da": { "label": "Delvis / Pro", "desc": "Delvis, cloud el. betalt udgave" }
     },
     {
+      "level": "exp",
+      "en": { "label": "Preview / Exp.", "desc": "Opt-in via Settings → Preview (UI in polish)" },
+      "da": { "label": "Eksperimentel", "desc": "Slås til i Settings → Preview (UI under arbejde)" }
+    },
+    {
       "level": "auto",
       "en": { "label": "Auto / Full", "desc": "Built-in and direct" },
       "da": { "label": "Auto / Fuld", "desc": "Indbygget & direkte" }
@@ -104,7 +109,7 @@
           "en": {
             "cap": "Platforms",
             "cells": [
-              ["auto", "Web + Win", "Chromium browser (Win/Mac/Linux) + Windows portable"],
+              ["auto", "Web + Win", "Chromium browser (Win/Mac/Linux) + Windows installer & portable ZIP"],
               ["auto", "Desktop", "Win/Mac/Linux desktop"],
               ["auto", "Desktop", "Win/Mac/Linux desktop"],
               ["part", "Win / Mac", "Win/Mac desktop + AutoCAD Web (cloud)"],
@@ -114,7 +119,7 @@
           "da": {
             "cap": "Platforme",
             "cells": [
-              ["auto", "Web + Win", "Chromium-browser (Win/Mac/Linux) + portabel Windows"],
+              ["auto", "Web + Win", "Chromium-browser (Win/Mac/Linux) + Windows-installer & portabel ZIP"],
               ["auto", "Desktop", "Win/Mac/Linux desktop"],
               ["auto", "Desktop", "Win/Mac/Linux desktop"],
               ["part", "Win / Mac", "Win/Mac desktop + AutoCAD Web (cloud)"],
@@ -198,9 +203,9 @@
         },
         {
           "en": {
-            "cap": "Vector SVG import & curve cleanup",
+            "cap": "Vector SVG import (SVGIMPORT)",
             "cells": [
-              ["auto", "Auto", "Built-in SVGIMPORT + SIMPLIFYCURVES"],
+              ["auto", "Auto", "Built-in SVGIMPORT (curve cleanup in Preview)"],
               ["no", "No", "No native SVG import"],
               ["part", "CE / Pro", "CE basic SVG geometry; Pro/CAM add text & images"],
               ["no", "No", "No built-in SVG import"],
@@ -208,9 +213,9 @@
             ]
           },
           "da": {
-            "cap": "Vektor-SVG-import & kurveforenkling",
+            "cap": "Vektor-SVG-import (SVGIMPORT)",
             "cells": [
-              ["auto", "Auto", "Indbygget SVGIMPORT + SIMPLIFYCURVES"],
+              ["auto", "Auto", "Indbygget SVGIMPORT (kurveforenkling i Preview)"],
               ["no", "Nej", "Ingen indbygget SVG-import"],
               ["part", "CE / Pro", "CE basis SVG-geometri; Pro/CAM tilføjer tekst/billeder"],
               ["no", "Nej", "Ingen indbygget SVG-import"],
@@ -219,6 +224,7 @@
           }
         },
         {
+          "featureGroups": ["power_edit_tools"],
           "en": {
             "cap": "2-point image/PDF calibration (CALIBRATE)",
             "cells": [
@@ -241,6 +247,7 @@
           }
         },
         {
+          "featureGroups": ["sheets_publish_packaging", "compare_data_qa"],
           "en": {
             "cap": "Git-diffable saves (SAVEGIT) & revision compare",
             "cells": [
@@ -272,9 +279,9 @@
       "rows": [
         {
           "en": {
-            "cap": "Command line & custom aliases",
+            "cap": "Command line & built-in aliases",
             "cells": [
-              ["auto", "Full", "{{stats.commands}} cmds + {{stats.aliases}} aliases + ALIASEDIT"],
+              ["auto", "Full", "{{stats.commands}} cmds + {{stats.aliases}} aliases (custom alias editor in Preview)"],
               ["part", "Basic", "CLI with coords & command files"],
               ["part", "Basic", "Documented CLI"],
               ["auto", "Full", "AutoCAD CLI & PGP aliases"],
@@ -282,9 +289,9 @@
             ]
           },
           "da": {
-            "cap": "Kommandolinje & egne aliaser",
+            "cap": "Kommandolinje & indbyggede aliaser",
             "cells": [
-              ["auto", "Fuld", "{{stats.commands}} komm. + {{stats.aliases}} aliaser + ALIASEDIT"],
+              ["auto", "Fuld", "{{stats.commands}} komm. + {{stats.aliases}} aliaser (alias-editor i Preview)"],
               ["part", "Basis", "CLI med koordinater & kommandofiler"],
               ["part", "Basis", "Dokumenteret CLI"],
               ["auto", "Fuld", "AutoCAD-kommandolinje & PGP-aliaser"],
@@ -315,6 +322,7 @@
           }
         },
         {
+          "featureGroups": ["power_edit_tools"],
           "en": {
             "cap": "Symmetric offset (SYMOFFSET), MIDLINE & slots (SLOT)",
             "cells": [
@@ -337,6 +345,7 @@
           }
         },
         {
+          "featureGroups": ["power_edit_tools"],
           "en": {
             "cap": "Smart fillet corner memory (FILLETRAD, RESTORECORNER)",
             "cells": [
@@ -359,6 +368,7 @@
           }
         },
         {
+          "featureGroups": ["power_edit_tools"],
           "en": {
             "cap": "Multi-window stretch (MSTRETCH) & Persistent Selection",
             "cells": [
@@ -381,6 +391,7 @@
           }
         },
         {
+          "featureGroups": ["power_edit_tools"],
           "en": {
             "cap": "One-shot selection filters (SELOPENCRV, SELZERO, SELDUPLICATES)",
             "cells": [
@@ -403,6 +414,7 @@
           }
         },
         {
+          "featureGroups": ["power_edit_tools"],
           "en": {
             "cap": "Guaranteed pure 2D / Z=0 lock (PURE2D)",
             "cells": [
@@ -477,6 +489,7 @@
           }
         },
         {
+          "featureGroups": ["advanced_annotate_gdt"],
           "en": {
             "cap": "Section Styles & custom .PAT hatch import (SECTIONSTYLE)",
             "cells": [
@@ -499,6 +512,7 @@
           }
         },
         {
+          "featureGroups": ["advanced_annotate_gdt"],
           "en": {
             "cap": "Auto-spaced dimensions (DIMAUTOSPACE) & numbering (TCOUNT)",
             "cells": [
@@ -521,6 +535,7 @@
           }
         },
         {
+          "featureGroups": ["advanced_annotate_gdt"],
           "en": {
             "cap": "Two-way Live Worksheets / BOM schedules (WORKSHEET)",
             "cells": [
@@ -543,6 +558,7 @@
           }
         },
         {
+          "featureGroups": ["advanced_annotate_gdt"],
           "en": {
             "cap": "Single-line engraving fonts (STROKEFONT) & unit switch (UNITSWITCH)",
             "cells": [
@@ -573,6 +589,7 @@
       "da": "Parametrisk 2D, dynamiske blokke & XREFs",
       "rows": [
         {
+          "featureGroups": ["parametric_constraints"],
           "en": {
             "cap": "Parametric 2D constraints & DOF analysis (DOFCHECK)",
             "cells": [
@@ -595,6 +612,7 @@
           }
         },
         {
+          "featureGroups": ["advanced_blocks_xref"],
           "en": {
             "cap": "Dynamic Block authoring (DYNBLOCKEDITOR) & Auto-Wipeout",
             "cells": [
@@ -617,6 +635,7 @@
           }
         },
         {
+          "featureGroups": ["symbol_library"],
           "en": {
             "cap": "Searchable built-in symbol library (69+ symbols)",
             "cells": [
@@ -639,6 +658,7 @@
           }
         },
         {
+          "featureGroups": ["advanced_blocks_xref", "sheets_publish_packaging"],
           "en": {
             "cap": "XREF path management & per-viewport overrides (VPLAYER)",
             "cells": [
@@ -669,6 +689,7 @@
       "da": "CNC, laser & snedkeriværktøjer",
       "rows": [
         {
+          "featureGroups": ["cam_nesting"],
           "en": {
             "cap": "Duplicate & CNC vector cleanup (OVERKILL + GEOMDOCTOR)",
             "cells": [
@@ -691,6 +712,7 @@
           }
         },
         {
+          "featureGroups": ["cam_nesting"],
           "en": {
             "cap": "Automatic kerf compensation (KERFCOMP)",
             "cells": [
@@ -713,6 +735,7 @@
           }
         },
         {
+          "featureGroups": ["cam_nesting"],
           "en": {
             "cap": "True-shape 2D sheet nesting (NEST)",
             "cells": [
@@ -735,6 +758,7 @@
           }
         },
         {
+          "featureGroups": ["cam_nesting"],
           "en": {
             "cap": "Dog-bones, finger-joints & tab-and-slot (DOGBONE, FINGERJOINT)",
             "cells": [
@@ -757,6 +781,7 @@
           }
         },
         {
+          "featureGroups": ["cam_nesting"],
           "en": {
             "cap": "Grain-aware cut list (CUTLIST) & basic 2D G-code (GCODEOUT)",
             "cells": [
@@ -787,6 +812,7 @@
       "da": "Fagmoduler, kundegennemgang & automatisering",
       "rows": [
         {
+          "featureGroups": ["symbol_library"],
           "en": {
             "cap": "Smart 2D walls (WALLOPENING) & room area tags (ROOMTAG)",
             "cells": [
@@ -809,6 +835,7 @@
           }
         },
         {
+          "featureGroups": ["compare_data_qa"],
           "en": {
             "cap": "Offline HTML client redlines (SHAREVIEWER + IMPORTREDLINES)",
             "cells": [
@@ -831,6 +858,7 @@
           }
         },
         {
+          "featureGroups": ["symbol_library"],
           "en": {
             "cap": "Smart electrical wires (WIRECONNECT, AUTOWIRENUM, WIREREPORT)",
             "cells": [
@@ -853,6 +881,7 @@
           }
         },
         {
+          "featureGroups": ["automation_scripting", "compare_data_qa"],
           "en": {
             "cap": "Scripting (LISP / JS) & pre-export audit (PREEXPORTAUDIT)",
             "cells": [
@@ -871,6 +900,116 @@
               ["auto", "Fuld", "ECMAScript (JS) scripting-API"],
               ["part", "Windows", "AutoLISP (kun Windows)"],
               ["part", "Pro+", "LISP / API (Pro+)"]
+            ]
+          }
+        },
+        {
+          "en": {
+            "cap": "1:1 tiled / poster printing across A4/A3 sheets (TILEDPLOT)",
+            "cells": [
+              ["auto", "Auto", "1:1 multi-sheet tiled PDF with overlap & crop marks (TILEDPLOT)"],
+              ["auto", "Auto", "Built-in multi-page tiled printing"],
+              ["auto", "Auto", "Built-in multi-page poster printing"],
+              ["man", "Manual", "Manual viewport tiling across multiple layouts"],
+              ["man", "Manual", "Manual layout sheet tiling"]
+            ]
+          },
+          "da": {
+            "cap": "1:1 flise-/plakatprint over flere A4/A3-ark (TILEDPLOT)",
+            "cells": [
+              ["auto", "Auto", "1:1 flise-PDF med overlap & pasmærker (TILEDPLOT)"],
+              ["auto", "Auto", "Indbygget flerside-fliseprint"],
+              ["auto", "Auto", "Indbygget flerside-plakatprint"],
+              ["man", "Manuel", "Manuel opdeling via flere layout-viewports"],
+              ["man", "Manuel", "Manuel opdeling i layouts"]
+            ]
+          }
+        },
+        {
+          "en": {
+            "cap": "Import & export AutoCAD .ctb / .stb plot style files (PLOTSTYLE)",
+            "cells": [
+              ["auto", "Auto", "Pure-TS .ctb & named .stb import/export + PDF OCG layers & archival XMP/sRGB ICC"],
+              ["no", "No", "Not supported"],
+              ["no", "No", "Not supported"],
+              ["auto", "Auto", "Native .ctb & .stb support"],
+              ["auto", "Auto", "Native .ctb & .stb support"]
+            ]
+          },
+          "da": {
+            "cap": "Import & eksport af AutoCAD .ctb / .stb plot-filer (PLOTSTYLE)",
+            "cells": [
+              ["auto", "Auto", "Ren-TS .ctb & navngivet .stb import/eksport + PDF OCG-lag & arkiv-XMP/sRGB ICC"],
+              ["no", "Nej", "Ikke understøttet"],
+              ["no", "Nej", "Ikke understøttet"],
+              ["auto", "Auto", "Nativ .ctb & .stb understøttelse"],
+              ["auto", "Auto", "Nativ .ctb & .stb understøttelse"]
+            ]
+          }
+        },
+        {
+          "en": {
+            "cap": "Multi-file Sheet Set Manager (SHEETSET)",
+            "cells": [
+              ["auto", "Auto", "Multi-file .f2dst packages, auto-numbering, TOC & merged PDF"],
+              ["no", "No", "Not supported"],
+              ["no", "No", "Not supported"],
+              ["auto", "Auto", "Built-in Sheet Set Manager (.dst)"],
+              ["auto", "Auto", "Built-in Sheet Set Manager (Pro/Premium)"]
+            ]
+          },
+          "da": {
+            "cap": "Multi-fil Sheet Set Manager (SHEETSET)",
+            "cells": [
+              ["auto", "Auto", "Multi-fil .f2dst-pakker, auto-nummerering, TOC & samlet PDF"],
+              ["no", "Nej", "Ikke understøttet"],
+              ["no", "Nej", "Ikke understøttet"],
+              ["auto", "Auto", "Indbygget Sheet Set Manager (.dst)"],
+              ["auto", "Auto", "Indbygget Sheet Set Manager (Pro/Premium)"]
+            ]
+          }
+        },
+        {
+          "en": {
+            "cap": "Raster-to-vector image tracer (IMAGETRACE)",
+            "cells": [
+              ["auto", "Auto", "Built-in IMAGETRACE with threshold, despeckle & arc fitting"],
+              ["no", "No", "Not supported"],
+              ["part", "Pro", "QCAD Pro Trace Bitmap / bmp2dwg"],
+              ["no", "No", "Requires AutoCAD Raster Design"],
+              ["auto", "Auto", "Built-in Image Tracer"]
+            ]
+          },
+          "da": {
+            "cap": "Raster-til-vektor billedsporing (IMAGETRACE)",
+            "cells": [
+              ["auto", "Auto", "Indbygget IMAGETRACE med tærskel, støjfilter & bue-fitting"],
+              ["no", "Nej", "Ikke understøttet"],
+              ["part", "Pro", "QCAD Pro Trace Bitmap / bmp2dwg"],
+              ["no", "Nej", "Kræver AutoCAD Raster Design"],
+              ["auto", "Auto", "Indbygget Image Tracer"]
+            ]
+          }
+        },
+        {
+          "en": {
+            "cap": "Multilingual UI (incl. Danish & English) (LANGUAGE)",
+            "cells": [
+              ["part", "EN / DA", "Core chrome EN/DA toggle (ribbon tabs, status bar, command bar, v5 dialogs; international CAD commands stay active)"],
+              ["auto", "30+ langs", "Community translated into 30+ languages"],
+              ["auto", "25+ langs", "Translated into 25+ languages"],
+              ["auto", "Multi", "Multiple regional language packs"],
+              ["auto", "Multi", "Multiple regional language packs"]
+            ]
+          },
+          "da": {
+            "cap": "Flersproget brugerflade (inkl. dansk & engelsk) (LANGUAGE)",
+            "cells": [
+              ["part", "EN / DA", "EN/DA-skift i kerne-UI (ribbon-faner, statuslinje, kommandolinje, v5-dialoger; internationale CAD-kommandoer virker altid)"],
+              ["auto", "30+ sprog", "Oversat til 30+ sprog"],
+              ["auto", "25+ sprog", "Oversat til 25+ sprog"],
+              ["auto", "Flere", "Flere regionale sprogpakker"],
+              ["auto", "Flere", "Flere regionale sprogpakker"]
             ]
           }
         }

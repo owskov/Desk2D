@@ -1,6 +1,14 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { DEG2RAD, Point2D } from '@geom/index';
-import { compareResultToCsv, filterCompareResult } from '@export/index';
+import {
+  compareResultToCsv,
+  exportMultiLayoutPdf,
+  filterCompareResult,
+  parseAutoCadPlotStyleFile,
+  serializeCtbFile,
+  serializeStbFile,
+  summarizePdfExportSimplifications,
+} from '@export/index';
 import {
   addAttributeDefToBlock,
   applyTextStyleToDoc,
@@ -58,7 +66,6 @@ import {
   validateConstraintEntities,
 } from '@parametric/index';
 import { evaluateFieldText, HostHistoryState, refreshDocumentFields, runAutoLisp, runCadScript, UndoControlMode } from '@scripting/index';
-import { exportMultiLayoutPdf, summarizePdfExportSimplifications } from '@export/index';
 import { SymbolLibraryBrowser } from './V4Dialogs';
 
 export type V3DialogName =
@@ -1135,7 +1142,7 @@ const ToleranceModal: React.FC<V3DialogsProps> = ({ doc, onClose, onCommitDoc, o
   );
 };
 
-const StylesModal: React.FC<V3DialogsProps> = ({ initialTab, doc, onClose, onCommitDoc, onLog }) => {
+const StylesModal: React.FC<V3DialogsProps> = ({ initialTab, doc, onClose, onCommitDoc, onLog, onDownloadBlob }) => {
   const initTab: 'text' | 'dim' | 'layerState' | 'ctb' =
     initialTab === 'dim' ? 'dim' : initialTab === 'states' ? 'layerState' : initialTab === 'ctb' ? 'ctb' : 'text';
   const [tab, setTab] = useState<'text' | 'dim' | 'layerState' | 'ctb'>(initTab);
@@ -1160,11 +1167,18 @@ const StylesModal: React.FC<V3DialogsProps> = ({ initialTab, doc, onClose, onCom
   const [ctbOut, setCtbOut] = useState('#000000');
   const [ctbLw, setCtbLw] = useState(0.35);
   const [ctbScreen, setCtbScreen] = useState(100);
+  const [stbName, setStbName] = useState('Heavy_Black');
+  const [stbOut, setStbOut] = useState('#000000');
+  const [stbLw, setStbLw] = useState(0.5);
+  const [stbScreen, setStbScreen] = useState(100);
+  const [stbGrayscale, setStbGrayscale] = useState(false);
 
   const dimStyles = doc.dimStyles ?? [doc.dimStyle];
   const textStyles = doc.textStyles ?? [];
   const layerStates = doc.layerStates ?? [];
   const ctbTable = doc.ctbTable ?? [];
+  const stbTable = doc.stbTable ?? [];
+  const isStbMode = doc.plotStyleMode === 'stb';
 
   return (
     <>
@@ -1336,35 +1350,192 @@ const StylesModal: React.FC<V3DialogsProps> = ({ initialTab, doc, onClose, onCom
 
         {tab === 'ctb' && (
           <div className="grid-2">
-            <label>Source Color<input type="color" value={ctbSrc} onChange={(e) => setCtbSrc(e.target.value)} /></label>
-            <label>Plot Output Color<input type="color" value={ctbOut} onChange={(e) => setCtbOut(e.target.value)} /></label>
-            <label>Plot Pen Weight (mm)<input type="number" step={0.05} value={ctbLw} onChange={(e) => setCtbLw(Number(e.target.value) || 0.25)} /></label>
-            <label>Screening (%)<input type="number" min={10} max={100} step={5} value={ctbScreen} onChange={(e) => setCtbScreen(Math.max(10, Math.min(100, Number(e.target.value) || 100)))} /></label>
-            <button
-              type="button"
-              className="btn-primary span-2"
-              onClick={() => {
-                const entry: PlotStyleEntry = { sourceColor: ctbSrc, outputColor: ctbOut, lineweightMm: ctbLw, screening: ctbScreen };
-                onCommitDoc((d) => ({ ...d, ctbTable: [...(d.ctbTable ?? []).filter((e) => e.sourceColor !== ctbSrc), entry] }), true);
-                onLog([`CTB: Mapped ${ctbSrc} -> ${ctbOut} (${ctbLw} mm, ${ctbScreen}% screen).`]);
-              }}
-            >
-              + Add Pen Rule
-            </button>
+            {isStbMode ? (
+              <>
+                <label>Named Style<input type="text" value={stbName} onChange={(e) => setStbName(e.target.value)} /></label>
+                <label>Plot Output Color<input type="color" value={stbOut} onChange={(e) => setStbOut(e.target.value)} /></label>
+                <label>Plot Pen Weight (mm)<input type="number" step={0.05} value={stbLw} onChange={(e) => setStbLw(Number(e.target.value) || 0.25)} /></label>
+                <label>Screening (%)<input type="number" min={0} max={100} step={5} value={stbScreen} onChange={(e) => setStbScreen(Math.max(0, Math.min(100, Number(e.target.value))))} /></label>
+                <label className="check-inline span-2">
+                  <input type="checkbox" checked={stbGrayscale} onChange={(e) => setStbGrayscale(e.target.checked)} />
+                  Convert to Grayscale
+                </label>
+                <button
+                  type="button"
+                  className="btn-primary span-2"
+                  onClick={() => {
+                    const cleanName = stbName.trim() || `Style_${stbTable.length + 1}`;
+                    const entry = {
+                      name: cleanName,
+                      outputColor: stbOut,
+                      lineweightMm: stbLw,
+                      screening: stbScreen,
+                      grayscale: stbGrayscale,
+                    };
+                    onCommitDoc(
+                      (d) => ({
+                        ...d,
+                        plotStyleMode: 'stb',
+                        stbTable: [...(d.stbTable ?? []).filter((x) => x.name.toLowerCase() !== cleanName.toLowerCase()), entry],
+                      }),
+                      true,
+                    );
+                    onLog([`STB: Saved named plot style "${cleanName}" (${stbOut}, ${stbLw} mm, ${stbScreen}% screen).`]);
+                  }}
+                >
+                  + Add / Update Named Style (.STB)
+                </button>
+              </>
+            ) : (
+              <>
+                <label>Source Color<input type="color" value={ctbSrc} onChange={(e) => setCtbSrc(e.target.value)} /></label>
+                <label>Plot Output Color<input type="color" value={ctbOut} onChange={(e) => setCtbOut(e.target.value)} /></label>
+                <label>Plot Pen Weight (mm)<input type="number" step={0.05} value={ctbLw} onChange={(e) => setCtbLw(Number(e.target.value) || 0.25)} /></label>
+                <label>Screening (%)<input type="number" min={0} max={100} step={5} value={ctbScreen} onChange={(e) => setCtbScreen(Math.max(0, Math.min(100, Number(e.target.value))))} /></label>
+                <button
+                  type="button"
+                  className="btn-primary span-2"
+                  onClick={() => {
+                    const entry: PlotStyleEntry = { sourceColor: ctbSrc, outputColor: ctbOut, lineweightMm: ctbLw, screening: ctbScreen };
+                    onCommitDoc((d) => ({ ...d, ctbTable: [...(d.ctbTable ?? []).filter((e) => e.sourceColor !== ctbSrc), entry] }), true);
+                    onLog([`CTB: Mapped ${ctbSrc} -> ${ctbOut} (${ctbLw} mm, ${ctbScreen}% screen).`]);
+                  }}
+                >
+                  + Add Pen Rule (.CTB)
+                </button>
+              </>
+            )}
+            <div className="span-2" style={{ display: 'flex', flexWrap: 'wrap', gap: 6, alignItems: 'center' }}>
+              <label className="mini-btn" style={{ cursor: 'pointer', flex: '0 0 auto' }}>
+                Import .CTB / .STB
+                <input
+                  type="file"
+                  accept=".ctb,.stb"
+                  style={{ display: 'none' }}
+                  onChange={async (ev) => {
+                    const inputEl = ev.target;
+                    const f = inputEl.files?.[0];
+                    if (!f) return;
+                    try {
+                      const bytes = new Uint8Array(await f.arrayBuffer());
+                      const parsed = parseAutoCadPlotStyleFile(bytes, f.name);
+                      if (parsed.warnings.length > 0) {
+                        onLog(parsed.warnings.map((w) => `PLOTSTYLE warning: ${w}`));
+                      }
+                      if (parsed.kind === 'stb') {
+                        if (parsed.stbTable.length === 0) return;
+                        onCommitDoc(
+                          (d) => ({
+                            ...d,
+                            plotStyleMode: 'stb',
+                            stbTable: parsed.stbTable,
+                            activePlotStyleTableName: f.name,
+                          }),
+                          true,
+                        );
+                        onLog([`PLOTSTYLE: Imported ${parsed.stbTable.length} named STB style(s) from "${f.name}".`]);
+                      } else {
+                        if (parsed.ctbTable.length === 0) return;
+                        onCommitDoc(
+                          (d) => ({
+                            ...d,
+                            plotStyleMode: 'ctb',
+                            ctbTable: parsed.ctbTable,
+                            activePlotStyleTableName: f.name,
+                          }),
+                          true,
+                        );
+                        onLog([`PLOTSTYLE: Imported ${parsed.ctbTable.length} CTB pen rule(s) from "${f.name}".`]);
+                      }
+                    } catch (err) {
+                      onLog([`PLOTSTYLE import failed: ${err instanceof Error ? err.message : String(err)}`]);
+                    } finally {
+                      inputEl.value = '';
+                    }
+                  }}
+                />
+              </label>
+              <button
+                type="button"
+                className="mini-btn"
+                style={{ flex: '0 0 auto' }}
+                onClick={() => {
+                  const bytes = serializeCtbFile(ctbTable);
+                  onDownloadBlob?.(new Blob([bytes as BlobPart], { type: 'application/octet-stream' }), `${doc.name.replace(/\W+/g, '_')}.ctb`);
+                  onLog(['PLOTSTYLE: Exported standard .ctb binary plot style table.']);
+                }}
+              >
+                Export .CTB
+              </button>
+              <button
+                type="button"
+                className="mini-btn"
+                style={{ flex: '0 0 auto' }}
+                onClick={() => {
+                  const bytes = serializeStbFile(stbTable);
+                  onDownloadBlob?.(new Blob([bytes as BlobPart], { type: 'application/octet-stream' }), `${doc.name.replace(/\W+/g, '_')}.stb`);
+                  onLog(['PLOTSTYLE: Exported standard .stb named plot style table.']);
+                }}
+              >
+                Export .STB
+              </button>
+              <button
+                type="button"
+                className="mini-btn"
+                style={{ flex: '0 0 auto' }}
+                onClick={() => {
+                  const nextMode = isStbMode ? 'ctb' : 'stb';
+                  onCommitDoc(
+                    (d) => ({
+                      ...d,
+                      plotStyleMode: nextMode,
+                      stbTable:
+                        nextMode === 'stb' && (!d.stbTable || d.stbTable.length === 0)
+                          ? [{ name: 'Normal', outputColor: 'OBJECT', lineweightMm: -1, screening: 100 }]
+                          : d.stbTable,
+                    }),
+                    true,
+                  );
+                  onLog([`PLOTSTYLE: Switched active plot style mode to ${nextMode.toUpperCase()}.`]);
+                }}
+              >
+                Mode: {(doc.plotStyleMode ?? 'ctb').toUpperCase()}
+              </button>
+            </div>
             <div className="span-2">
-              {ctbTable.map((e) => (
-                <div key={e.sourceColor} className="layer-card" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                  <span>{e.sourceColor} → {e.outputColor} ({e.lineweightMm} mm · {e.screening}%)</span>
-                  <button
-                    type="button"
-                    className="mini-btn"
-                    style={{ flex: '0 0 auto' }}
-                    onClick={() => onCommitDoc((d) => ({ ...d, ctbTable: (d.ctbTable ?? []).filter((x) => x.sourceColor !== e.sourceColor) }), true)}
-                  >
-                    ×
-                  </button>
-                </div>
-              ))}
+              {isStbMode ? (
+                stbTable.length === 0 ? (
+                  <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>No named .STB styles yet. Add one above or import a .stb file.</div>
+                ) : (
+                  stbTable.map((st) => (
+                    <div key={st.name} className="layer-card" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 4 }}>
+                      <span><strong>{st.name}</strong> → {st.outputColor} ({st.lineweightMm < 0 ? 'ByObject' : `${st.lineweightMm} mm`} · {st.screening}%{st.grayscale ? ' · Gray' : ''})</span>
+                      <button
+                        type="button"
+                        className="mini-btn"
+                        style={{ flex: '0 0 auto' }}
+                        onClick={() => onCommitDoc((d) => ({ ...d, stbTable: (d.stbTable ?? []).filter((x) => x.name !== st.name) }), true)}
+                      >
+                        ×
+                      </button>
+                    </div>
+                  ))
+                )
+              ) : (
+                ctbTable.map((e) => (
+                  <div key={e.sourceColor} className="layer-card" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 4 }}>
+                    <span>{e.sourceColor} → {e.outputColor} ({e.lineweightMm < 0 ? 'ByObject' : `${e.lineweightMm} mm`} · {e.screening}%)</span>
+                    <button
+                      type="button"
+                      className="mini-btn"
+                      style={{ flex: '0 0 auto' }}
+                      onClick={() => onCommitDoc((d) => ({ ...d, ctbTable: (d.ctbTable ?? []).filter((x) => x.sourceColor !== e.sourceColor) }), true)}
+                    >
+                      ×
+                    </button>
+                  </div>
+                ))
+              )}
             </div>
           </div>
         )}

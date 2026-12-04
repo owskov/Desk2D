@@ -54,6 +54,8 @@ npm run dev              # Local development server (clean v1 UI)
 
 ## Documentation & Governance
 
+- [`ROADMAP.md`](./ROADMAP.md) — Public product rollout roadmap (Core 2D → Videos/YouTube → SoMe Launch → Gradual feature graduation)
+- [`docs/FEATURE_GRADUATION.md`](./docs/FEATURE_GRADUATION.md) — Feature maturity & soft-gate policy (`src/libs/core/featureRegistry.ts`)
 - [`CHANGELOG.md`](./CHANGELOG.md) — Full version history (Keep a Changelog)
 - [`RELEASE_NOTES.md`](./RELEASE_NOTES.md) — End-user release notes for the current version
 - [`docs/VERSIONING_AND_RELEASES.md`](./docs/VERSIONING_AND_RELEASES.md) — SemVer policy, Git tagging & release checklist

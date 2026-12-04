@@ -335,6 +335,25 @@ export const HELP_ARTICLES: readonly HelpArticle[] = [
     ],
     relatedCommands: ['OPTIONS', 'NEW', 'SAVE', 'DWGOUT'],
   },
+  {
+    id: 'v5-studio-production-tools',
+    category: 'files-plot',
+    categoryLabel: HELP_CATEGORY_LABELS['files-plot'],
+    title: 'Image Tracing, 1:1 Tiled Print, PowerTrim, Sheet Sets, ISO Parts & Extended CAM',
+    summary: 'Trace attached blueprints, print 1:1 multi-sheet posters with crop marks, PowerTrim by dragging, import CSV/XLSX tables & points, attach live PDF underlays, import .ctb/.stb plot styles, project 2D views, insert ISO/DIN standard parts, and simulate CNC G-code.',
+    keywords: ['imagetrace', 'tracebitmap', 'tiled', 'poster', 'powertrim', 'importpoints', 'csv', 'ocg', 'pdf/a', 'language', 'danish', 'pdfattach', 'pdfclip', 'ctb', 'stb', 'sheetset', 'isoproject', 'datalink', 'xlsx', 'excel', 'mtext', 'stdpart', 'gear', 'iso', 'din', 'cam', 'g41', 'g81', 'g83', 'simulator'],
+    steps: [
+      'IMAGETRACE (TRACEBITMAP) converts attached IMAGEATTACH raster blueprints into closed vector polylines with live threshold and arc-fitting controls.',
+      'TILEDPLOT (or the 1:1 Tiled Print checkbox in PLOT) splits full-scale drawings across multiple A4/A3/Letter sheets with overlap margins and corner registration marks; enable PDF OCG Layers or Archival XMP + sRGB ICC Profile in the same dialog.',
+      'During TRIM, hold the left mouse button and drag across unwanted segments for PowerTrim freehand trimming (hold Shift to extend instead).',
+      'IMPORTPOINTS loads CSV/TXT survey coordinates as POINT, PLINE, or labeled points; DATALINK links .csv, .tsv, or Excel .xlsx sheets directly into CAD TABLE entities.',
+      'PDFATTACH inserts a live multi-page PDF underlay with OSNAP snapping and PDFCLIP rectangular clipping; PLOTSTYLE imports and exports standard .ctb and named .stb files.',
+      'SHEETSET combines multiple .f2d/.dxf files into one auto-numbered package with TOC index table and merged PDF export.',
+      'ISOPROJECT projects 2D geometry into Isometric, Dimetric, Cabinet, Cavalier, or Cylindrical views with exact circle-to-ellipse conversion; STDPART / GEAR inserts parametric ISO/DIN bolts, nuts, washers, holes, and involute spur gears.',
+      'LANGUAGE toggles the core UI between English and Danish while keeping all international CAD commands active.',
+    ],
+    relatedCommands: ['IMAGETRACE', 'TILEDPLOT', 'TRIM', 'IMPORTPOINTS', 'PDFATTACH', 'PDFCLIP', 'PLOTSTYLE', 'SHEETSET', 'ISOPROJECT', 'DATALINK', 'STDPART', 'GEAR', 'GCODEOUT', 'LANGUAGE'],
+  },
 ];
 
 export const HELP_SHORTCUTS: readonly HelpShortcut[] = [

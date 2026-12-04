@@ -29,6 +29,14 @@ import {
 const PT_TO_MM = 25.4 / 72;
 const BEZIER_STEPS = 8;
 const MAX_FORM_DEPTH = 8;
+const MAX_TOTAL_DECODED_STREAM_BYTES = 64 * 1024 * 1024;
+const MAX_TOTAL_CONTENT_OPS = 2_000_000;
+const MAX_TOTAL_IMPORT_ENTITIES = 100_000;
+const MAX_FONT_MAP_ENTRIES = 262_144;
+const MAX_FONT_MAP_CHARS = 1_000_000;
+const MAX_CMAP_DEST_BYTES = 512;
+const MAX_TOTAL_DECODED_TEXT_CHARS = 2_000_000;
+const MAX_PDF_FONTS = 512;
 const GEOMETRY_LAYER = 'PDF_Geometry';
 const TEXT_LAYER = 'PDF_Text';
 
@@ -228,7 +236,13 @@ function concatBytes(chunks: Uint8Array[]): Uint8Array {
   return out;
 }
 
-async function inflateWithStreamApi(data: Uint8Array): Promise<Uint8Array> {
+const MAX_PDF_STREAM_BYTES = 16 * 1024 * 1024;
+const MAX_PDF_INPUT_BYTES = 50 * 1024 * 1024;
+const MAX_UNDERLAY_PAGES = 200;
+const MAX_UNDERLAY_TOTAL_STREAM_BYTES = 64 * 1024 * 1024;
+const MAX_UNDERLAY_TOTAL_ENTITIES = 100_000;
+
+async function inflateWithStreamApi(data: Uint8Array, maxBytes = MAX_PDF_STREAM_BYTES): Promise<Uint8Array> {
   const ds = new DecompressionStream('deflate');
   const writer = ds.writable.getWriter();
   // Errors surface through the reader below
@@ -236,26 +250,38 @@ async function inflateWithStreamApi(data: Uint8Array): Promise<Uint8Array> {
   writer.close().catch(() => {});
   const reader = ds.readable.getReader();
   const chunks: Uint8Array[] = [];
+  let total = 0;
   for (;;) {
     const { done, value } = await reader.read();
     if (done) break;
-    chunks.push(value as Uint8Array);
+    const chunk = value as Uint8Array;
+    total += chunk.length;
+    if (total > maxBytes) {
+      await reader.cancel().catch(() => {});
+      throw new Error(`PDF stream exceeds safety limit (${Math.round(maxBytes / (1024 * 1024))} MiB).`);
+    }
+    chunks.push(chunk);
   }
   return concatBytes(chunks);
 }
 
-async function inflate(data: Uint8Array): Promise<Uint8Array> {
+async function inflate(data: Uint8Array, maxBytes = MAX_PDF_STREAM_BYTES): Promise<Uint8Array> {
   if (typeof DecompressionStream !== 'undefined') {
     try {
-      return await inflateWithStreamApi(data);
+      return await inflateWithStreamApi(data, maxBytes);
     } catch (err) {
+      if (err instanceof Error && err.message.includes('safety limit')) throw err;
       // Browsers reject trailing junk; Node's zlib is lenient, so try it before giving up
       if (typeof (globalThis as { process?: unknown }).process === 'undefined') throw err;
     }
   }
   const moduleName = 'node:zlib';
   const zlib = await import(/* @vite-ignore */ moduleName);
-  return new Uint8Array(zlib.inflateSync(data));
+  const out = new Uint8Array(zlib.inflateSync(data, { maxOutputLength: maxBytes }));
+  if (out.length > maxBytes) {
+    throw new Error(`PDF stream exceeds safety limit (${Math.round(maxBytes / (1024 * 1024))} MiB).`);
+  }
+  return out;
 }
 
 function decodeAscii85(data: Uint8Array): Uint8Array {
@@ -317,6 +343,36 @@ class PdfFile {
   private objects = new Map<number, PdfObject>();
   private decoded = new Map<PdfObject, Uint8Array | null>();
   encrypted = false;
+  remainingStreamBytes = MAX_TOTAL_DECODED_STREAM_BYTES;
+  remainingOps = MAX_TOTAL_CONTENT_OPS;
+  remainingEntities = MAX_TOTAL_IMPORT_ENTITIES;
+  remainingFontMapEntries = MAX_FONT_MAP_ENTRIES;
+  remainingFontMapChars = MAX_FONT_MAP_CHARS;
+  remainingTextChars = MAX_TOTAL_DECODED_TEXT_CHARS;
+  loadedFontCount = 0;
+  parsedWidthsCache = new WeakMap<object, Map<number, number>>();
+  parsedCmapCache = new WeakMap<PdfObject, Map<number, string>>();
+
+  chargeFontEntries(count = 1, chars = 0): void {
+    this.remainingFontMapEntries -= count;
+    if (this.remainingFontMapEntries < 0) {
+      throw new Error(`PDF font tables exceed aggregate entry budget (${MAX_FONT_MAP_ENTRIES}).`);
+    }
+    if (chars > 0) {
+      this.remainingFontMapChars -= chars;
+      if (this.remainingFontMapChars < 0) {
+        throw new Error(`PDF font ToUnicode tables exceed aggregate character budget (${MAX_FONT_MAP_CHARS}).`);
+      }
+    }
+  }
+
+  chargeTextChars(count: number): void {
+    if (count <= 0) return;
+    this.remainingTextChars -= count;
+    if (this.remainingTextChars < 0) {
+      throw new Error(`PDF expanded text exceeds aggregate character budget (${MAX_TOTAL_DECODED_TEXT_CHARS}).`);
+    }
+  }
 
   private constructor() {}
 
@@ -420,7 +476,18 @@ class PdfFile {
   async streamData(obj: PdfObject | undefined): Promise<Uint8Array | null> {
     if (!obj?.stream || !(obj.value instanceof Map)) return null;
     const cached = this.decoded.get(obj);
-    if (cached !== undefined) return cached;
+    if (cached !== undefined) {
+      if (cached) {
+        // Charge shared budget on EVERY stream consumption (including cache hits!) to block repeated-reference amplification!
+        this.remainingStreamBytes -= cached.byteLength;
+        if (this.remainingStreamBytes < 0) {
+          throw new Error(
+            `PDF decoded stream content exceeds total safety budget (${Math.round(MAX_TOTAL_DECODED_STREAM_BYTES / (1024 * 1024))} MiB).`,
+          );
+        }
+      }
+      return cached;
+    }
 
     const dict = obj.value;
     const filterVal = this.resolve(dict.get('Filter'));
@@ -453,6 +520,14 @@ class PdfFile {
       }
     } catch {
       data = null;
+    }
+    if (data) {
+      this.remainingStreamBytes -= data.byteLength;
+      if (this.remainingStreamBytes < 0) {
+        throw new Error(
+          `PDF decoded stream content exceeds total safety budget (${Math.round(MAX_TOTAL_DECODED_STREAM_BYTES / (1024 * 1024))} MiB).`,
+        );
+      }
     }
     this.decoded.set(obj, data);
     return data;
@@ -541,7 +616,7 @@ function stringCode(raw: string): number {
   return code;
 }
 
-function parseToUnicode(cmap: string): Map<number, string> {
+function parseToUnicode(cmap: string, file: PdfFile): Map<number, string> {
   const map = new Map<number, string>();
   const lexer = new PdfLexer(cmap);
   let operands: PdfValue[] = [];
@@ -555,7 +630,17 @@ function parseToUnicode(cmap: string): Map<number, string> {
       for (let i = 0; i + 1 < operands.length; i += 2) {
         const src = operands[i];
         const dst = operands[i + 1];
-        if (src instanceof PdfString && dst instanceof PdfString) map.set(stringCode(src.value), utf16Hex(dst.value));
+        if (src instanceof PdfString && dst instanceof PdfString) {
+          if (src.value.length === 0 || src.value.length > 4) continue;
+          if (dst.value.length > MAX_CMAP_DEST_BYTES) {
+            throw new Error(`PDF ToUnicode CMap destination exceeds ISO 32000-1 limit (${MAX_CMAP_DEST_BYTES} bytes).`);
+          }
+          const code = stringCode(src.value);
+          if (!Number.isSafeInteger(code) || code < 0 || code > 0x10ffff) continue;
+          const mapped = utf16Hex(dst.value);
+          file.chargeFontEntries(1, mapped.length);
+          map.set(code, mapped);
+        }
       }
     } else if (token.op === 'endbfrange') {
       for (let i = 0; i + 2 < operands.length; i += 3) {
@@ -563,16 +648,37 @@ function parseToUnicode(cmap: string): Map<number, string> {
         const hi = operands[i + 1];
         const dst = operands[i + 2];
         if (!(lo instanceof PdfString && hi instanceof PdfString)) continue;
+        if (lo.value.length === 0 || lo.value.length > 4 || hi.value.length === 0 || hi.value.length > 4) continue;
         const first = stringCode(lo.value);
-        const last = Math.min(stringCode(hi.value), first + 0xffff);
-        for (let code = first; code <= last; code++) {
-          if (Array.isArray(dst)) {
+        const hiCode = stringCode(hi.value);
+        if (!Number.isSafeInteger(first) || !Number.isSafeInteger(hiCode) || first < 0 || hiCode < first || hiCode > 0x10ffff) continue;
+        const effectiveLast = Array.isArray(dst) ? Math.min(hiCode, first + dst.length - 1) : hiCode;
+        if (effectiveLast < first) continue;
+        const span = effectiveLast - first + 1;
+        if (dst instanceof PdfString) {
+          if (dst.value.length > MAX_CMAP_DEST_BYTES) {
+            throw new Error(`PDF ToUnicode CMap destination exceeds ISO 32000-1 limit (${MAX_CMAP_DEST_BYTES} bytes).`);
+          }
+          // Hoist UTF-16BE decoding ONCE per range (not per entry!) and charge both entries + total stored characters upfront in O(1)
+          const base = utf16Hex(dst.value);
+          file.chargeFontEntries(span, span * base.length);
+          const prefix = base.slice(0, -1);
+          const baseTail = base.length > 0 ? base.charCodeAt(base.length - 1) : 0;
+          for (let code = first; code <= effectiveLast; code++) {
+            map.set(code, base.length > 0 ? prefix + String.fromCharCode((baseTail + (code - first)) & 0xffff) : '');
+          }
+        } else if (Array.isArray(dst)) {
+          file.chargeFontEntries(span, 0);
+          for (let code = first; code <= effectiveLast; code++) {
             const item = dst[code - first];
-            if (item instanceof PdfString) map.set(code, utf16Hex(item.value));
-          } else if (dst instanceof PdfString) {
-            const base = utf16Hex(dst.value);
-            const tail = base.charCodeAt(base.length - 1) + (code - first);
-            map.set(code, base.slice(0, -1) + String.fromCharCode(tail));
+            if (item instanceof PdfString) {
+              if (item.value.length > MAX_CMAP_DEST_BYTES) {
+                throw new Error(`PDF ToUnicode CMap destination exceeds ISO 32000-1 limit (${MAX_CMAP_DEST_BYTES} bytes).`);
+              }
+              const mapped = utf16Hex(item.value);
+              file.chargeFontEntries(0, mapped.length);
+              map.set(code, mapped);
+            }
           }
         }
       }
@@ -584,35 +690,94 @@ function parseToUnicode(cmap: string): Map<number, string> {
 
 async function loadFont(file: PdfFile, dict: PdfDict | undefined): Promise<PdfFont> {
   if (!dict) return DEFAULT_FONT;
+  file.loadedFontCount++;
+  if (file.loadedFontCount > MAX_PDF_FONTS) {
+    throw new Error(`PDF exceeds maximum font dictionary budget (${MAX_PDF_FONTS}).`);
+  }
   const baseName = file.nameOf(dict.get('BaseFont')) ?? '';
   const composite = file.nameOf(dict.get('Subtype')) === 'Type0';
-  const cmapData = await file.streamData(file.object(dict.get('ToUnicode')));
-  const toUnicode = cmapData ? parseToUnicode(bytesToLatin1(cmapData)) : null;
+  const cmapObj = file.object(dict.get('ToUnicode'));
+  let toUnicode: Map<number, string> | null = null;
+  if (cmapObj) {
+    const cachedCmap = file.parsedCmapCache.get(cmapObj);
+    if (cachedCmap) {
+      toUnicode = cachedCmap;
+    } else {
+      const cmapData = await file.streamData(cmapObj);
+      if (cmapData) {
+        toUnicode = parseToUnicode(bytesToLatin1(cmapData), file);
+        file.parsedCmapCache.set(cmapObj, toUnicode);
+      }
+    }
+  }
   const family = /courier|mono/i.test(baseName) ? 'mono' : /times|(?<!sans-?)serif/i.test(baseName) ? 'serif' : 'sans';
 
-  const widths = new Map<number, number>();
+  let widths: Map<number, number>;
   let defaultWidth = family === 'mono' ? 600 : 500;
 
   if (composite) {
     const descendant = file.dictOf(file.arrayOf(dict.get('DescendantFonts'))?.[0]);
     defaultWidth = file.numberOf(descendant?.get('DW')) ?? 1000;
-    const w = file.arrayOf(descendant?.get('W')) ?? [];
-    for (let i = 0; i + 1 < w.length; ) {
-      const first = file.numberOf(w[i]) ?? 0;
-      const second = file.resolve(w[i + 1]);
-      if (Array.isArray(second)) {
-        second.forEach((v, k) => widths.set(first + k, file.numberOf(v) ?? defaultWidth));
-        i += 2;
-      } else {
-        const value = file.numberOf(w[i + 2]) ?? defaultWidth;
-        const last = Math.min(typeof second === 'number' ? second : first, first + 0xffff);
-        for (let c = first; c <= last; c++) widths.set(c, value);
-        i += 3;
+    const w = file.arrayOf(descendant?.get('W'));
+    const cachedW = w ? file.parsedWidthsCache.get(w) : undefined;
+    if (cachedW) {
+      widths = cachedW;
+    } else {
+      widths = new Map<number, number>();
+      if (w) {
+        for (let i = 0; i + 1 < w.length; ) {
+          const first = file.numberOf(w[i]) ?? 0;
+          const second = file.resolve(w[i + 1]);
+          if (Array.isArray(second)) {
+            if (Number.isSafeInteger(first) && first >= 0 && first <= 0xffff) {
+              const usableCount = Math.min(second.length, 0x10000 - first);
+              file.chargeFontEntries(usableCount);
+              for (let k = 0; k < usableCount; k++) {
+                widths.set(first + k, file.numberOf(second[k]) ?? defaultWidth);
+              }
+            }
+            i += 2;
+          } else {
+            const value = file.numberOf(w[i + 2]) ?? defaultWidth;
+            const rawLast = typeof second === 'number' ? second : first;
+            if (
+              Number.isSafeInteger(first) &&
+              Number.isSafeInteger(rawLast) &&
+              first >= 0 &&
+              rawLast >= first &&
+              first <= 0xffff
+            ) {
+              const cappedLast = Math.min(rawLast, 0xffff);
+              // Charge full usable 16-bit CID range upfront (counts overwrites & blocks oversized ranges in O(1) without silent truncation)
+              file.chargeFontEntries(cappedLast - first + 1);
+              for (let c = first; c <= cappedLast; c++) {
+                widths.set(c, value);
+              }
+            }
+            i += 3;
+          }
+        }
+        file.parsedWidthsCache.set(w, widths);
       }
     }
   } else {
     const firstChar = file.numberOf(dict.get('FirstChar')) ?? 0;
-    file.arrayOf(dict.get('Widths'))?.forEach((v, k) => widths.set(firstChar + k, file.numberOf(v) ?? defaultWidth));
+    const rawWidths = file.arrayOf(dict.get('Widths'));
+    const cachedW = rawWidths ? file.parsedWidthsCache.get(rawWidths) : undefined;
+    if (cachedW && firstChar === 0) {
+      widths = cachedW;
+    } else {
+      widths = new Map<number, number>();
+      // Simple fonts only address 1-byte character codes (0..255); ignore unreachable entries past 255 so they cannot waste budget.
+      if (rawWidths && Number.isSafeInteger(firstChar) && firstChar >= 0 && firstChar <= 255) {
+        const usableCount = Math.min(rawWidths.length, 256 - firstChar);
+        file.chargeFontEntries(usableCount);
+        for (let k = 0; k < usableCount; k++) {
+          widths.set(firstChar + k, file.numberOf(rawWidths[k]) ?? defaultWidth);
+        }
+        if (firstChar === 0) file.parsedWidthsCache.set(rawWidths, widths);
+      }
+    }
   }
 
   return {
@@ -712,6 +877,14 @@ class ContentInterpreter {
 
   constructor(private file: PdfFile) {}
 
+  private pushEntity(ent: CadEntity): void {
+    this.file.remainingEntities--;
+    if (this.file.remainingEntities < 0) {
+      throw new Error(`PDF geometry exceeds total entity budget (${MAX_TOTAL_IMPORT_ENTITIES}).`);
+    }
+    this.entities.push(ent);
+  }
+
   private baseProps(layer: string, color: string) {
     return {
       id: createId(),
@@ -751,11 +924,11 @@ class ContentInterpreter {
       };
 
       if (path.hasCurves && !path.hasLines && pts.length > 2) {
-        this.entities.push({ ...base, type: 'spline', points: pts, closed });
+        this.pushEntity({ ...base, type: 'spline', points: pts, closed });
       } else if (pts.length === 2) {
-        this.entities.push({ ...base, type: 'line', p1: pts[0], p2: pts[1] });
+        this.pushEntity({ ...base, type: 'line', p1: pts[0], p2: pts[1] });
       } else {
-        this.entities.push({ ...base, type: 'polyline', vertices: pts.map((p) => ({ x: p.x, y: p.y })), closed });
+        this.pushEntity({ ...base, type: 'polyline', vertices: pts.map((p) => ({ x: p.x, y: p.y })), closed });
       }
     }
   }
@@ -841,7 +1014,10 @@ class ContentInterpreter {
         if (typeof item === 'number') {
           advance((-item / 1000) * gs.fontSize * gs.horizScale);
           // A wide kerning gap stands in for a word space
-          if (item < -180 && text && !text.endsWith(' ')) text += ' ';
+          if (item < -180 && text && !text.endsWith(' ')) {
+            this.file.chargeTextChars(1);
+            text += ' ';
+          }
           continue;
         }
         if (!(item instanceof PdfString)) continue;
@@ -849,7 +1025,9 @@ class ContentInterpreter {
         const step = gs.font.codeBytes;
         for (let i = 0; i + step <= item.value.length; i += step) {
           const code = stringCode(item.value.slice(i, i + step));
-          text += gs.font.decode(code);
+          const decodedChar = gs.font.decode(code);
+          this.file.chargeTextChars(decodedChar.length);
+          text += decodedChar;
           const spacing = gs.charSpacing + (step === 1 && code === 32 ? gs.wordSpacing : 0);
           advance(((gs.font.width(code) / 1000) * gs.fontSize + spacing) * gs.horizScale);
         }
@@ -867,7 +1045,7 @@ class ContentInterpreter {
       const position = matApply(origin, { x: 0, y: gs.rise });
       const widthFactor = (xScale * gs.horizScale) / Math.max(1e-9, yScale);
 
-      this.entities.push({
+      this.pushEntity({
         ...this.baseProps(TEXT_LAYER, gs.renderMode === 1 ? gs.strokeColor : gs.fillColor),
         type: 'text',
         position,
@@ -885,6 +1063,10 @@ class ContentInterpreter {
 
     let token: PdfValue | undefined;
     while ((token = lexer.next()) !== undefined) {
+      this.file.remainingOps--;
+      if (this.file.remainingOps < 0) {
+        throw new Error(`PDF content stream exceeds operator safety budget (${MAX_TOTAL_CONTENT_OPS} ops).`);
+      }
       if (!(token instanceof PdfKeyword)) {
         operands.push(token);
         continue;
@@ -1167,4 +1349,87 @@ export async function importPdfToCadDocument(
 
   const textCount = entities.filter((e) => e.type === 'text').length;
   return { doc, pageCount: pages.length, vectorCount: entities.length - textCount, textCount };
+}
+
+/**
+ * GAP-07: Extract per-page vector geometry and physical page dimensions (mm) for a live `PdfUnderlayEntity`
+ * without exploding the PDF into thousands of top-level CAD entities.
+ */
+export async function parsePdfPagesForUnderlay(
+  pdfData: ArrayBuffer | Uint8Array,
+): Promise<{
+  pages: CadEntity[][];
+  pageCount: number;
+  widthMm: number;
+  heightMm: number;
+  pageDimensions: Array<{ width: number; height: number }>;
+}> {
+  const bytes = pdfData instanceof Uint8Array ? pdfData : new Uint8Array(pdfData);
+  if (bytes.byteLength > MAX_PDF_INPUT_BYTES) {
+    throw new Error(`PDF file exceeds safety size limit (${Math.round(MAX_PDF_INPUT_BYTES / (1024 * 1024))} MiB).`);
+  }
+  if (!bytesToLatin1(bytes.subarray(0, 1024)).includes('%PDF-')) {
+    throw new Error('Not a PDF file (missing %PDF header).');
+  }
+  const file = await PdfFile.load(bytes);
+  if (file.encrypted) {
+    throw new Error('Encrypted / password protected PDF files cannot be attached.');
+  }
+  const pdfPages = file.pages();
+  if (pdfPages.length === 0) {
+    throw new Error('No pages found in PDF file.');
+  }
+  if (pdfPages.length > MAX_UNDERLAY_PAGES) {
+    throw new Error(`PDF underlay exceeds page limit (${pdfPages.length} > ${MAX_UNDERLAY_PAGES}).`);
+  }
+
+  const perPage: CadEntity[][] = [];
+  const pageDimensions: Array<{ width: number; height: number }> = [];
+  let widthMm = 210;
+  let heightMm = 297;
+  let totalDecodedBytes = 0;
+  let totalEntities = 0;
+
+  for (let i = 0; i < pdfPages.length; i++) {
+    const page = pdfPages[i];
+    const box = file.arrayOf(page.get('MediaBox'))?.map((v) => file.numberOf(v) ?? 0) ?? [0, 0, 612, 792];
+    const wMm = Math.max(1, Math.abs(box[2] - box[0]) * PT_TO_MM);
+    const hMm = Math.max(1, Math.abs(box[3] - box[1]) * PT_TO_MM);
+    const rotate = (((file.numberOf(page.get('Rotate')) ?? 0) % 360) + 360) % 360;
+    const pageW = rotate === 90 || rotate === 270 ? hMm : wMm;
+    const pageH = rotate === 90 || rotate === 270 ? wMm : hMm;
+    pageDimensions.push({ width: pageW, height: pageH });
+    if (i === 0) {
+      widthMm = pageW;
+      heightMm = pageH;
+    }
+
+    const { ctm } = pageTransform(file, page, 0);
+    const contents = page.get('Contents');
+    const refs = file.arrayOf(contents) ?? (contents !== undefined ? [contents] : []);
+    const chunks: string[] = [];
+    for (const ref of refs) {
+      const data = await file.streamData(file.object(ref));
+      if (data) {
+        totalDecodedBytes += data.byteLength;
+        if (totalDecodedBytes > MAX_UNDERLAY_TOTAL_STREAM_BYTES) {
+          throw new Error(
+            `PDF underlay decoded stream content exceeds safety budget (${Math.round(MAX_UNDERLAY_TOTAL_STREAM_BYTES / (1024 * 1024))} MiB).`,
+          );
+        }
+        chunks.push(bytesToLatin1(data));
+      }
+    }
+    const interpreter = new ContentInterpreter(file);
+    await interpreter.run(chunks.join('\n'), file.dictOf(page.get('Resources')), initialState(ctm));
+    totalEntities += interpreter.entities.length;
+    if (totalEntities > MAX_UNDERLAY_TOTAL_ENTITIES) {
+      throw new Error(
+        `PDF underlay geometry exceeds entity budget (${totalEntities} > ${MAX_UNDERLAY_TOTAL_ENTITIES}).`,
+      );
+    }
+    perPage.push(interpreter.entities);
+  }
+
+  return { pages: perPage, pageCount: pdfPages.length, widthMm, heightMm, pageDimensions };
 }

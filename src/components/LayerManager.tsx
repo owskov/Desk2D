@@ -216,6 +216,19 @@ export const LayerManager: React.FC<LayerManagerProps> = React.memo(({
                     />
                     Plot
                   </label>
+                  {doc.plotStyleMode === 'stb' && (doc.stbTable?.length ?? 0) > 0 && (
+                    <select
+                      value={layer.plotStyleName ?? ''}
+                      onChange={(e) => onUpdateLayer(layer.name, { plotStyleName: e.target.value || undefined })}
+                      title="Named Plot Style (.STB)"
+                      aria-label={`Plot style for layer ${layer.name}`}
+                    >
+                      <option value="">Normal (.STB)</option>
+                      {(doc.stbTable ?? []).map((st) => (
+                        <option key={st.name} value={st.name}>{st.name}</option>
+                      ))}
+                    </select>
+                  )}
                 </div>
               </div>
             );

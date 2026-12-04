@@ -185,12 +185,18 @@ export function sampleNurbsCurve(
 
   const degEff = Math.min(p, Math.max(1, K.length - m - 1));
   const evalHomog = (span: number, u: number): Point2D => {
+    let spanMaxW = 0;
+    for (let j = 0; j <= degEff; j++) {
+      const idx = Math.max(0, Math.min(m - 1, j + span - degEff));
+      if (W[idx] > spanMaxW) spanMaxW = W[idx];
+    }
+    const invSpanMaxW = spanMaxW > 0 ? 1 / spanMaxW : 1;
     const hx: number[] = [];
     const hy: number[] = [];
     const hw: number[] = [];
     for (let j = 0; j <= degEff; j++) {
       const idx = Math.max(0, Math.min(m - 1, j + span - degEff));
-      const w = W[idx];
+      const w = W[idx] * invSpanMaxW;
       hx.push(ptsIn[idx].x * w);
       hy.push(ptsIn[idx].y * w);
       hw.push(w);
@@ -201,13 +207,20 @@ export function sampleNurbsCurve(
         const right = K[j + 1 + span - r];
         const denom = right - left;
         const alpha = Math.abs(denom) > 1e-15 ? (u - left) / denom : 0;
-        hx[j] = hx[j - 1] + (hx[j] - hx[j - 1]) * alpha;
-        hy[j] = hy[j - 1] + (hy[j] - hy[j - 1]) * alpha;
-        hw[j] = hw[j - 1] + (hw[j] - hw[j - 1]) * alpha;
+        const oma = 1 - alpha;
+        hx[j] = hx[j - 1] * oma + hx[j] * alpha;
+        hy[j] = hy[j - 1] * oma + hy[j] * alpha;
+        hw[j] = hw[j - 1] * oma + hw[j] * alpha;
       }
     }
-    const wFinal = Math.abs(hw[degEff]) > 1e-15 ? hw[degEff] : 1;
-    return { x: hx[degEff] / wFinal, y: hy[degEff] / wFinal };
+    const wFinal = hw[degEff];
+    if (Math.abs(wFinal) > 0) {
+      const rx = hx[degEff] / wFinal;
+      const ry = hy[degEff] / wFinal;
+      if (Number.isFinite(rx) && Number.isFinite(ry)) return { x: rx, y: ry };
+    }
+    const fbIdx = Math.max(0, Math.min(m - 1, u <= K[span] ? span - degEff : span));
+    return { x: ptsIn[fbIdx].x, y: ptsIn[fbIdx].y };
   };
 
   const activeSpans: number[] = [];

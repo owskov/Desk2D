@@ -88,7 +88,8 @@ function isValidLayerRecord(l: unknown): boolean {
     typeof l.printable === 'boolean' &&
     (l.transparency === undefined || (isFiniteNum(l.transparency) && l.transparency >= 0 && l.transparency <= 1)) &&
     (l.handle === undefined || typeof l.handle === 'string') &&
-    (l.description === undefined || typeof l.description === 'string')
+    (l.description === undefined || typeof l.description === 'string') &&
+    (l.plotStyleName === undefined || typeof l.plotStyleName === 'string')
   );
 }
 
@@ -161,7 +162,8 @@ function isValidEntityRecord(e: unknown, depth = 0): boolean {
     (e.transparency !== undefined && (!isFiniteNum(e.transparency) || e.transparency < 0 || e.transparency > 1)) ||
     (e.dxfHandle !== undefined && typeof e.dxfHandle !== 'string') ||
     (e.groupId !== undefined && typeof e.groupId !== 'string') ||
-    (e.sectionStyleId !== undefined && typeof e.sectionStyleId !== 'string')
+    (e.sectionStyleId !== undefined && typeof e.sectionStyleId !== 'string') ||
+    (e.plotStyleName !== undefined && typeof e.plotStyleName !== 'string')
   ) {
     return false;
   }
@@ -411,7 +413,15 @@ function isValidEntityRecord(e: unknown, depth = 0): boolean {
         Array.isArray(e.rowHeights) &&
         e.rowHeights.every(isFiniteNum) &&
         Array.isArray(e.cells) &&
-        e.cells.every((row) => Array.isArray(row) && row.every((cell) => typeof cell === 'string'))
+        e.cells.every((row) => Array.isArray(row) && row.every((cell) => typeof cell === 'string')) &&
+        (e.dataLinkMeta === undefined ||
+          (isPlainObject(e.dataLinkMeta) &&
+            typeof e.dataLinkMeta.sourceName === 'string' &&
+            (e.dataLinkMeta.format === 'csv' || e.dataLinkMeta.format === 'tsv' || e.dataLinkMeta.format === 'xlsx') &&
+            (e.dataLinkMeta.sheetName === undefined || typeof e.dataLinkMeta.sheetName === 'string') &&
+            (e.dataLinkMeta.lastSyncedAt === undefined || typeof e.dataLinkMeta.lastSyncedAt === 'string') &&
+            (e.dataLinkMeta.rowCount === undefined || (Number.isInteger(e.dataLinkMeta.rowCount) && (e.dataLinkMeta.rowCount as number) >= 0)) &&
+            (e.dataLinkMeta.colCount === undefined || (Number.isInteger(e.dataLinkMeta.colCount) && (e.dataLinkMeta.colCount as number) >= 0))))
       );
     case 'mline':
       return (
@@ -460,6 +470,48 @@ function isValidEntityRecord(e: unknown, depth = 0): boolean {
         isValidLayerOverrideMap(e.layerOverrides) &&
         Array.isArray(e.entities) &&
         e.entities.every((child: unknown) => isValidEntityRecord(child, depth + 1))
+      );
+    case 'pdfunderlay':
+      return (
+        typeof e.name === 'string' &&
+        typeof e.fileName === 'string' &&
+        isValidPoint(e.position) &&
+        isFiniteNum(e.scale) &&
+        e.scale > 0 &&
+        isFiniteNum(e.rotation) &&
+        (e.mirrored === undefined || typeof e.mirrored === 'boolean') &&
+        isFiniteNum(e.opacity) &&
+        e.opacity >= 0 &&
+        e.opacity <= 1 &&
+        isFiniteNum(e.width) &&
+        e.width >= 0 &&
+        isFiniteNum(e.height) &&
+        e.height >= 0 &&
+        Array.isArray(e.pages) &&
+        e.pages.length >= 1 &&
+        Number.isInteger(e.pageNumber) &&
+        (e.pageNumber as number) >= 1 &&
+        (e.pageNumber as number) <= e.pages.length &&
+        Number.isInteger(e.pageCount) &&
+        e.pageCount === e.pages.length &&
+        (e.pageDimensions === undefined ||
+          (Array.isArray(e.pageDimensions) &&
+            e.pageDimensions.length === e.pages.length &&
+            e.pageDimensions.every(
+              (d: unknown) =>
+                isPlainObject(d) &&
+                isFiniteNum(d.width) &&
+                (d.width as number) > 0 &&
+                isFiniteNum(d.height) &&
+                (d.height as number) > 0,
+            ))) &&
+        typeof e.showFrame === 'boolean' &&
+        typeof e.snapEnabled === 'boolean' &&
+        (e.previewDataUrl === undefined || isValidImageDataUrl(e.previewDataUrl)) &&
+        e.pages.every(
+          (pg: unknown) =>
+            Array.isArray(pg) && pg.every((child: unknown) => isValidEntityRecord(child, depth + 1)),
+        )
       );
     default:
       return false;
@@ -660,6 +712,12 @@ export function deserializeProject(jsonText: string, fallbackName = 'Opened_Draw
           (lay.author !== undefined && typeof lay.author !== 'string') ||
           (lay.drawingNumber !== undefined && typeof lay.drawingNumber !== 'string') ||
           (lay.revision !== undefined && typeof lay.revision !== 'string') ||
+          (lay.includeLayers !== undefined && typeof lay.includeLayers !== 'boolean') ||
+          (lay.pdfA !== undefined && typeof lay.pdfA !== 'boolean') ||
+          (lay.tiledPrint !== undefined && typeof lay.tiledPrint !== 'boolean') ||
+          (lay.tileOverlapMm !== undefined && (!isFiniteNum(lay.tileOverlapMm) || lay.tileOverlapMm < 0 || lay.tileOverlapMm > 100)) ||
+          (lay.tileCropMarks !== undefined && typeof lay.tileCropMarks !== 'boolean') ||
+          (lay.tileScale !== undefined && (!isFiniteNum(lay.tileScale) || lay.tileScale <= 0)) ||
           (lay.paperEntities !== undefined &&
             (!Array.isArray(lay.paperEntities) || !lay.paperEntities.every((ent: unknown) => isValidEntityRecord(ent, 0)))) ||
           (lay.viewports !== undefined &&
@@ -808,6 +866,55 @@ export function deserializeProject(jsonText: string, fallbackName = 'Opened_Draw
     throw new Error('Invalid Free2dCad (.f2d) project plot styles.');
   }
   if (
+    src.stbTable !== undefined &&
+    (!Array.isArray(src.stbTable) ||
+      src.stbTable.some(
+        (p: unknown) =>
+          !isPlainObject(p) ||
+          typeof p.name !== 'string' ||
+          !p.name.trim() ||
+          !(p.outputColor === 'OBJECT' || isValidColorString(p.outputColor)) ||
+          (p.lineweightMm !== undefined && !isFiniteNum(p.lineweightMm)) ||
+          (p.screening !== undefined && (!isFiniteNum(p.screening) || p.screening < 0 || p.screening > 100)) ||
+          (p.description !== undefined && typeof p.description !== 'string'),
+      ))
+  ) {
+    throw new Error('Invalid Free2dCad (.f2d) named plot styles (stbTable).');
+  }
+  if (src.plotStyleMode !== undefined && src.plotStyleMode !== 'ctb' && src.plotStyleMode !== 'stb') {
+    throw new Error('Invalid Free2dCad (.f2d) plotStyleMode.');
+  }
+  if (src.activePlotStyleTableName !== undefined && typeof src.activePlotStyleTableName !== 'string') {
+    throw new Error('Invalid Free2dCad (.f2d) activePlotStyleTableName.');
+  }
+  if (src.dataLinks !== undefined) {
+    if (!isPlainObject(src.dataLinks)) {
+      throw new Error('Invalid Free2dCad (.f2d) dataLinks.');
+    }
+    for (const [k, v] of Object.entries(src.dataLinks)) {
+      if (isForbiddenKey(k) || !isPlainObject(v)) {
+        throw new Error('Invalid Free2dCad (.f2d) dataLinks entry.');
+      }
+      if (
+        typeof v.id !== 'string' ||
+        typeof v.name !== 'string' ||
+        typeof v.sourceName !== 'string' ||
+        (v.sheetName !== undefined && typeof v.sheetName !== 'string') ||
+        !Array.isArray(v.headers) ||
+        v.headers.length > 256 ||
+        !v.headers.every((h: unknown) => typeof h === 'string') ||
+        !Array.isArray(v.rows) ||
+        v.rows.length > 10_000 ||
+        !v.rows.every(
+          (row: unknown) =>
+            Array.isArray(row) && row.length <= 256 && row.every((cell: unknown) => typeof cell === 'string'),
+        )
+      ) {
+        throw new Error('Invalid Free2dCad (.f2d) dataLinks record.');
+      }
+    }
+  }
+  if (
     src.tiledVports !== undefined &&
     src.tiledVports !== 'single' &&
     src.tiledVports !== '2v' &&
@@ -933,6 +1040,9 @@ export function deserializeProject(jsonText: string, fallbackName = 'Opened_Draw
     traces: Array.isArray(src.traces) ? (src.traces as CadDocument['traces']) : [],
     activeTraceId: typeof src.activeTraceId === 'string' ? src.activeTraceId : null,
     ctbTable: Array.isArray(src.ctbTable) ? (src.ctbTable as CadDocument['ctbTable']) : [],
+    stbTable: Array.isArray(src.stbTable) ? (src.stbTable as CadDocument['stbTable']) : undefined,
+    plotStyleMode: src.plotStyleMode === 'stb' ? 'stb' : 'ctb',
+    activePlotStyleTableName: typeof src.activePlotStyleTableName === 'string' ? src.activePlotStyleTableName : undefined,
     customAliases: isPlainObject(src.customAliases) ? (src.customAliases as CadDocument['customAliases']) : {},
     tiledVports: (src.tiledVports as CadDocument['tiledVports']) ?? 'single',
     settings: {

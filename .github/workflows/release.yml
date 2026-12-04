@@ -1,4 +1,4 @@
-name: Release Desk2D (Windows Installer + Portable ZIP)
+name: Release Desk2D (Windows, macOS & Linux + GPL Source)
 
 on:
   push:
@@ -101,15 +101,46 @@ jobs:
           if ($beforeManifest -ne $testedV1Manifest) {
             throw "Frontend dist/ does not match tested test-lab/.builds/dist-v1 byte-for-byte!"
           }
-          npx --yes @tauri-apps/cli@2 build --config '{"build":{"beforeBuildCommand":""}}'
+          function Assert-TauriPatchedExeParity([string]$BaseExePath, [string]$PackagedExePath, [string]$Label) {
+            $baseBytes = [System.IO.File]::ReadAllBytes($BaseExePath)
+            $pkgBytes = [System.IO.File]::ReadAllBytes($PackagedExePath)
+            if ($baseBytes.Length -ne $pkgBytes.Length) {
+              throw "$Label desk2d.exe length ($($pkgBytes.Length)) != built target/release/desk2d.exe length ($($baseBytes.Length))!"
+            }
+            $diffCount = 0
+            for ($idx = 0; $idx -lt $baseBytes.Length; $idx++) {
+              if ($baseBytes[$idx] -ne $pkgBytes[$idx]) {
+                $diffCount++
+                if ($diffCount -gt 64) {
+                  throw "$Label desk2d.exe differs from target/release/desk2d.exe by >64 bytes (beyond Tauri bundle-type marker)!"
+                }
+              }
+            }
+            Write-Host "    Verified $Label desk2d.exe parity ($($pkgBytes.Length) bytes, $diffCount Tauri bundle-type marker byte(s) patched)."
+          }
+
+          $hasCargoLock = Test-Path -LiteralPath 'src-tauri\Cargo.lock' -PathType Leaf
+          $pkgVer = [string](Get-Content -LiteralPath package.json -Raw | ConvertFrom-Json).version
+          # WiX MSI requires numeric-only prerelease identifiers (e.g. 1.0.0-beta.1 -> 1.0.0-1)
+          $msiVer = $pkgVer
+          if ($pkgVer -match '^(\d+\.\d+\.\d+)-.*?(\d+)$') {
+            $msiVer = "$($Matches[1])-$($Matches[2])"
+          } elseif ($pkgVer -match '^(\d+\.\d+\.\d+)-') {
+            $msiVer = $Matches[1]
+          }
+          $msiCfg = (@{ version = $msiVer; build = @{ beforeBuildCommand = '' } } | ConvertTo-Json -Compress)
+          if ($hasCargoLock) {
+            npx --yes @tauri-apps/cli@2 build --bundles msi --config $msiCfg -- --locked
+          } else {
+            npx --yes @tauri-apps/cli@2 build --bundles msi --config $msiCfg
+          }
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           $afterManifest = Get-DirManifestHash 'dist'
-          if ($beforeManifest -ne $afterManifest) { throw "Frontend dist/ whole-directory SHA-256 manifest drifted during Tauri build!" }
+          if ($beforeManifest -ne $afterManifest) { throw "Frontend dist/ whole-directory SHA-256 manifest drifted during Tauri MSI build!" }
 
-          # 2. Verify Tauri built desk2d.exe AND verify unpacked MSI & NSIS installer payloads match desk2d.exe byte-for-byte!
+          # 2a. Verify MSI unpacked desk2d.exe matches target/release/desk2d.exe (+ Tauri bundle-type marker) + WebView2 startup smoke!
           $tauriExe = Get-ChildItem -Path 'src-tauri\target\release' -Filter 'desk2d.exe' -File | Select-Object -First 1
-          if (-not $tauriExe) { throw 'Tauri release executable desk2d.exe missing after build!' }
-          $tauriExeSha = (Get-FileHash -LiteralPath $tauriExe.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+          if (-not $tauriExe) { throw 'Tauri release executable desk2d.exe missing after MSI build!' }
 
           $msiFile = Get-ChildItem -Path 'src-tauri\target\release\bundle\msi' -Filter '*.msi' -File | Select-Object -First 1
           if (-not $msiFile) { throw 'WiX .msi missing after Tauri build!' }
@@ -120,8 +151,7 @@ jobs:
             if ($msiProc.ExitCode -ne 0) { throw "msiexec /a unpack failed with exit code $($msiProc.ExitCode)" }
             $msiExe = Get-ChildItem -Path $msiStage -Recurse -Filter 'desk2d.exe' -File | Select-Object -First 1
             if (-not $msiExe) { throw 'Unpacked MSI installer payload is missing desk2d.exe!' }
-            $msiExeSha = (Get-FileHash -LiteralPath $msiExe.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
-            if ($msiExeSha -ne $tauriExeSha) { throw "MSI desk2d.exe SHA-256 ($msiExeSha) != built target/release/desk2d.exe ($tauriExeSha)!" }
+            Assert-TauriPatchedExeParity -BaseExePath $tauriExe.FullName -PackagedExePath $msiExe.FullName -Label 'MSI'
 
             # Launch the MSI-unpacked WebView2 desktop binary with an isolated user-data dir and verify
             # (1) clean process liveness, (2) real Desk2D native window creation (on interactive sessions), and (3) WebView2 EBWebView initialization!
@@ -158,6 +188,16 @@ jobs:
             Remove-Item -LiteralPath $msiStage -Recurse -Force -ErrorAction SilentlyContinue
           }
 
+          # 2b. Build NSIS setup .exe with full SemVer version and verify unpacked desk2d.exe parity!
+          if ($hasCargoLock) {
+            npx --yes @tauri-apps/cli@2 build --bundles nsis --config '{"build":{"beforeBuildCommand":""}}' -- --locked
+          } else {
+            npx --yes @tauri-apps/cli@2 build --bundles nsis --config '{"build":{"beforeBuildCommand":""}}'
+          }
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $afterNsisManifest = Get-DirManifestHash 'dist'
+          if ($beforeManifest -ne $afterNsisManifest) { throw "Frontend dist/ whole-directory SHA-256 manifest drifted during Tauri NSIS build!" }
+
           $nsisExe = Get-ChildItem -Path 'src-tauri\target\release\bundle\nsis' -Filter '*-setup.exe' -File | Select-Object -First 1
           if (-not $nsisExe) { throw 'NSIS setup .exe missing after Tauri build!' }
           $nsisStage = Join-Path ([System.IO.Path]::GetTempPath()) ("desk2d-nsis-verify-" + [Guid]::NewGuid().ToString('N'))
@@ -167,12 +207,11 @@ jobs:
             if ($LASTEXITCODE -ne 0) { throw "7z unpack of NSIS setup failed with exit code $LASTEXITCODE" }
             $nsisPayloadExe = Get-ChildItem -Path $nsisStage -Recurse -Filter 'desk2d.exe' -File | Select-Object -First 1
             if (-not $nsisPayloadExe) { throw 'Unpacked NSIS installer payload is missing desk2d.exe!' }
-            $nsisExeSha = (Get-FileHash -LiteralPath $nsisPayloadExe.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
-            if ($nsisExeSha -ne $tauriExeSha) { throw "NSIS desk2d.exe SHA-256 ($nsisExeSha) != built target/release/desk2d.exe ($tauriExeSha)!" }
+            Assert-TauriPatchedExeParity -BaseExePath $tauriExe.FullName -PackagedExePath $nsisPayloadExe.FullName -Label 'NSIS'
           } finally {
             Remove-Item -LiteralPath $nsisStage -Recurse -Force -ErrorAction SilentlyContinue
           }
-          Write-Host "Verified dist/ == dist-v1 parity, MSI & NSIS desk2d.exe SHA-256 ($tauriExeSha), and clean WebView2 startup smoke!"
+          Write-Host "Verified dist/ == dist-v1 parity, MSI & NSIS desk2d.exe parity, and clean WebView2 startup smoke!"
 
       - name: Collect release artifacts and generate SHA256SUMS.txt
         shell: pwsh
@@ -193,9 +232,12 @@ jobs:
             Copy-Item -LiteralPath $portableSha -Destination (Join-Path $outDir "Desk2D-v$ver-win-x64.zip.sha256") -Force
           }
           $sourceZip = Join-Path $PWD "release\Desk2D-v$ver-source.zip"
-          if (Test-Path -LiteralPath $sourceZip) {
-            Copy-Item -LiteralPath $sourceZip -Destination (Join-Path $outDir "Desk2D-v$ver-source.zip") -Force
+          if (-not (Test-Path -LiteralPath $sourceZip)) {
+            throw "Mandatory GPL-3.0 corresponding source archive missing: $sourceZip"
           }
+          Copy-Item -LiteralPath $sourceZip -Destination (Join-Path $outDir "Desk2D-v$ver-source.zip") -Force
+          $winCommit = (git rev-parse HEAD).Trim()
+          Set-Content -LiteralPath (Join-Path $outDir 'SOURCE_COMMIT-windows.txt') -Value $winCommit -NoNewline -Encoding ASCII
 
           # 2. Tauri NSIS Setup .exe (+ individual .sha256)
           $nsisExe = Get-ChildItem -Path 'src-tauri\target\release\bundle\nsis' -Filter '*-setup.exe' -File | Select-Object -First 1
@@ -233,8 +275,164 @@ jobs:
           path: release-artifacts/*
           retention-days: 14
 
-      - name: Publish GitHub Release (on v* tags)
-        if: startsWith(github.ref, 'refs/tags/v')
+  build-macos-release:
+    name: Build macOS (.dmg)
+    runs-on: macos-latest
+    env:
+      VITE_ENABLE_AI: 'false'
+      VITE_TEST_HOOKS: 'false'
+    steps:
+      - name: Checkout Desk2D
+        uses: actions/checkout@v4
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+      - name: Install npm dependencies
+        run: npm ci
+      - name: Build clean v1 frontend
+        run: npm run build
+      - name: Smoke-test POSIX macOS/Linux launcher
+        run: bash ./desktop/launch-desk2d.sh --smoke-test
+      - name: Setup Rust stable toolchain
+        uses: dtolnay/rust-toolchain@stable
+      - name: Build Tauri 2 macOS .dmg bundle
+        run: |
+          if [ -f src-tauri/Cargo.lock ]; then
+            npx --yes @tauri-apps/cli@2 build --bundles dmg --config '{"build":{"beforeBuildCommand":""}}' -- --locked
+          else
+            npx --yes @tauri-apps/cli@2 build --bundles dmg --config '{"build":{"beforeBuildCommand":""}}'
+          fi
+      - name: Stage macOS release artifacts + SHA-256 + GPL source
+        run: |
+          set -euo pipefail
+          VER="$(node -p "require('./package.json').version")"
+          mkdir -p release-artifacts-macos
+          DMG="$(ls src-tauri/target/release/bundle/dmg/*.dmg | head -n 1)"
+          cp "$DMG" "release-artifacts-macos/Desk2D-v${VER}-macos.dmg"
+          git archive --format=zip --prefix="Desk2D-v${VER}/" -o "release-artifacts-macos/Desk2D-v${VER}-source-macos.zip" HEAD
+          git rev-parse HEAD > release-artifacts-macos/SOURCE_COMMIT-macos.txt
+          (cd release-artifacts-macos && shasum -a 256 * > SHA256SUMS-macos.txt)
+          cat release-artifacts-macos/SHA256SUMS-macos.txt
+      - name: Upload macOS build artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: desk2d-macos-release
+          path: release-artifacts-macos/*
+          retention-days: 14
+
+  build-linux-release:
+    name: Build Linux (.AppImage & .deb)
+    runs-on: ubuntu-latest
+    env:
+      VITE_ENABLE_AI: 'false'
+      VITE_TEST_HOOKS: 'false'
+    steps:
+      - name: Checkout Desk2D
+        uses: actions/checkout@v4
+      - name: Install Linux Tauri WebKitGTK dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev build-essential curl wget file libxdo-dev libssl-dev libayatana-appindicator3-dev librsvg2-dev
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+      - name: Install npm dependencies
+        run: npm ci
+      - name: Build clean v1 frontend
+        run: npm run build
+      - name: Smoke-test POSIX Linux launcher
+        run: bash ./desktop/launch-desk2d.sh --smoke-test
+      - name: Setup Rust stable toolchain
+        uses: dtolnay/rust-toolchain@stable
+      - name: Build Tauri 2 Linux .deb and .AppImage bundles
+        run: |
+          if [ -f src-tauri/Cargo.lock ]; then
+            npx --yes @tauri-apps/cli@2 build --bundles deb,appimage --config '{"build":{"beforeBuildCommand":""}}' -- --locked
+          else
+            npx --yes @tauri-apps/cli@2 build --bundles deb,appimage --config '{"build":{"beforeBuildCommand":""}}'
+          fi
+      - name: Stage Linux release artifacts + SHA-256 + GPL source
+        run: |
+          set -euo pipefail
+          VER="$(node -p "require('./package.json').version")"
+          mkdir -p release-artifacts-linux
+          DEB="$(ls src-tauri/target/release/bundle/deb/*.deb | head -n 1)"
+          APPIMG="$(ls src-tauri/target/release/bundle/appimage/*.AppImage | head -n 1)"
+          cp "$DEB" "release-artifacts-linux/Desk2D-v${VER}-linux-amd64.deb"
+          cp "$APPIMG" "release-artifacts-linux/Desk2D-v${VER}-linux-x86_64.AppImage"
+          git archive --format=zip --prefix="Desk2D-v${VER}/" -o "release-artifacts-linux/Desk2D-v${VER}-source-linux.zip" HEAD
+          git rev-parse HEAD > release-artifacts-linux/SOURCE_COMMIT-linux.txt
+          (cd release-artifacts-linux && sha256sum * > SHA256SUMS-linux.txt)
+          cat release-artifacts-linux/SHA256SUMS-linux.txt
+      - name: Upload Linux build artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: desk2d-linux-release
+          path: release-artifacts-linux/*
+          retention-days: 14
+
+  publish-release:
+    name: Publish Unified Multi-Platform GitHub Release
+    runs-on: ubuntu-latest
+    needs: [build-windows-release, build-macos-release, build-linux-release]
+    if: startsWith(github.ref, 'refs/tags/v')
+    steps:
+      - name: Checkout Desk2D
+        uses: actions/checkout@v4
+      - name: Download Windows artifacts
+        uses: actions/download-artifact@v4
+        with:
+          name: desk2d-windows-x64-release
+          path: publish-stage
+      - name: Download macOS artifacts
+        uses: actions/download-artifact@v4
+        with:
+          name: desk2d-macos-release
+          path: publish-stage
+      - name: Download Linux artifacts
+        uses: actions/download-artifact@v4
+        with:
+          name: desk2d-linux-release
+          path: publish-stage
+      - name: Verify GPL source archives & build unified SHA256SUMS.txt
+        run: |
+          set -euo pipefail
+          VER="$(node -p "require('./package.json').version")"
+          EXPECTED_SHA="$(git rev-parse HEAD)"
+          # Verify EVERY platform build job produced its GPL corresponding source archive from this exact tagged commit
+          test -f "publish-stage/Desk2D-v${VER}-source.zip"
+          test -f "publish-stage/Desk2D-v${VER}-source-macos.zip"
+          test -f "publish-stage/Desk2D-v${VER}-source-linux.zip"
+          test "$(tr -d '\r\n' < publish-stage/SOURCE_COMMIT-windows.txt)" = "$EXPECTED_SHA"
+          test "$(tr -d '\r\n' < publish-stage/SOURCE_COMMIT-macos.txt)" = "$EXPECTED_SHA"
+          test "$(tr -d '\r\n' < publish-stage/SOURCE_COMMIT-linux.txt)" = "$EXPECTED_SHA"
+          # Verify Windows standalone GPL source ZIP layout using exact full archive entry paths (read pipe to EOF — no `grep -q` SIGPIPE under pipefail!)
+          unzip -Z1 "publish-stage/Desk2D-v${VER}-source.zip" | grep -Fx "Desk2D-v${VER}-source/LICENSE" >/dev/null
+          unzip -Z1 "publish-stage/Desk2D-v${VER}-source.zip" | grep -Fx "Desk2D-v${VER}-source/desk2d-source.zip" >/dev/null
+          TMP_NESTED="$(mktemp -d)"
+          trap 'rm -rf "$TMP_NESTED"' EXIT
+          unzip -p "publish-stage/Desk2D-v${VER}-source.zip" "Desk2D-v${VER}-source/desk2d-source.zip" > "$TMP_NESTED/desk2d-source.zip"
+          unzip -Z1 "$TMP_NESTED/desk2d-source.zip" | grep -Fx "desk2d-source-v${VER}/src-tauri/icons/icon.icns" >/dev/null
+          unzip -Z1 "$TMP_NESTED/desk2d-source.zip" | grep -Fx "desk2d-source-v${VER}/LICENSE" >/dev/null
+          # Verify macOS & Linux git-archive source zips also contain exact icon.icns and LICENSE paths before deduplicating
+          unzip -Z1 "publish-stage/Desk2D-v${VER}-source-macos.zip" | grep -Fx "Desk2D-v${VER}/src-tauri/icons/icon.icns" >/dev/null
+          unzip -Z1 "publish-stage/Desk2D-v${VER}-source-macos.zip" | grep -Fx "Desk2D-v${VER}/LICENSE" >/dev/null
+          unzip -Z1 "publish-stage/Desk2D-v${VER}-source-linux.zip" | grep -Fx "Desk2D-v${VER}/src-tauri/icons/icon.icns" >/dev/null
+          unzip -Z1 "publish-stage/Desk2D-v${VER}-source-linux.zip" | grep -Fx "Desk2D-v${VER}/LICENSE" >/dev/null
+          rm -f publish-stage/SHA256SUMS*.txt publish-stage/SOURCE_COMMIT-*.txt publish-stage/Desk2D-v${VER}-source-macos.zip publish-stage/Desk2D-v${VER}-source-linux.zip
+          test -f "publish-stage/Desk2D-v${VER}-win-x64.zip"
+          test -f "publish-stage/Desk2D-v${VER}-win-x64-setup.exe"
+          test -f "publish-stage/Desk2D-v${VER}-win-x64.msi"
+          test -f "publish-stage/Desk2D-v${VER}-macos.dmg"
+          test -f "publish-stage/Desk2D-v${VER}-linux-amd64.deb"
+          test -f "publish-stage/Desk2D-v${VER}-linux-x86_64.AppImage"
+          (cd publish-stage && sha256sum * | sort -k2 > SHA256SUMS.txt)
+          cat publish-stage/SHA256SUMS.txt
+      - name: Publish GitHub Release (all platforms + GPL source + SHA256SUMS)
         uses: softprops/action-gh-release@v2
         with:
           name: Desk2D ${{ github.ref_name }}
@@ -242,4 +440,4 @@ jobs:
           draft: false
           prerelease: ${{ contains(github.ref_name, '-') }}
           files: |
-            release-artifacts/*
+            publish-stage/*

@@ -1,0 +1,354 @@
+/**
+ * Desk2D Feature Maturity & Graduation Registry
+ *
+ * Controls which feature groups are exposed in the default Core 2D Drafting UI versus
+ * gated behind the opt-in "Preview / Experimental Features" toggle in Settings (OPTIONS).
+ *
+ * IMPORTANT DESIGN INVARIANTS:
+ * 1. Core geometry, file I/O (.dwg/.dxf/.f2d/.svg/.pdf), and rendering NEVER turn off —
+ *    existing drawings containing preview entities (constraints, tables, xrefs, etc.)
+ *    always open, display, and round-trip cleanly.
+ * 2. A `'preview'` feature graduates into the default UI only when it satisfies the active
+ *    `FEATURE_GRADUATION_POLICY`:
+ *      - `'testlab_and_owner'` (current): requires BOTH automated Test Lab L3 flow verification
+ *        (`l3TestLabVerified: true`) AND manual owner sign-off (`ownerApproved: true`).
+ *      - `'testlab_only'` (future): once Test Lab Suite 08 is proven standalone, flip
+ *        `FEATURE_GRADUATION_POLICY` to `'testlab_only'` in this single file.
+ */
+
+export type FeatureTier = 'core' | 'preview';
+
+export type FeatureGraduationPolicy = 'testlab_and_owner' | 'testlab_only';
+
+/**
+ * Active graduation policy.
+ * Flip to `'testlab_only'` once Test Lab L3 flow coverage can stand alone without manual sign-off.
+ */
+export const FEATURE_GRADUATION_POLICY: FeatureGraduationPolicy = 'testlab_and_owner';
+
+export type FeatureGroupId =
+  | 'core_drafting'
+  | 'parametric_constraints'
+  | 'cam_nesting'
+  | 'symbol_library'
+  | 'advanced_blocks_xref'
+  | 'regions_boolean_curves'
+  | 'advanced_annotate_gdt'
+  | 'automation_scripting'
+  | 'compare_data_qa'
+  | 'power_edit_tools'
+  | 'sheets_publish_packaging';
+
+export type RibbonTabId = 'home' | 'insert' | 'annotate' | 'parametric' | 'view' | 'tools' | 'output';
+
+export interface FeatureGroupSpec {
+  readonly id: FeatureGroupId;
+  readonly label: string;
+  readonly summary: string;
+  readonly tier: FeatureTier;
+  /** Verified end-to-end by Test Lab Suite 08 (L3 real mouse-first CAD workflow). */
+  readonly l3TestLabVerified: boolean;
+  /** Manually verified & signed off by product owner. */
+  readonly ownerApproved: boolean;
+  /** Optional ISO date when the feature graduated to default UI. */
+  readonly approvedAt?: string;
+  /** Optional relative path to the documented workflow spec or Test Lab run summary. */
+  readonly flowDoc?: string;
+  /** Canonical uppercase command names belonging to this feature group. */
+  readonly commands: readonly string[];
+  /** Ribbon tabs that exist exclusively for this group (hidden when inactive). */
+  readonly exclusiveRibbonTabs?: readonly RibbonTabId[];
+}
+
+export const FEATURE_REGISTRY: readonly FeatureGroupSpec[] = [
+  {
+    id: 'core_drafting',
+    label: 'Core 2D Drafting',
+    summary: 'Lines, polylines, arcs, circles, hatch, core modify tools, layers, basic blocks, dimensions, text, PDF/DWG/DXF I/O & plot.',
+    tier: 'core',
+    l3TestLabVerified: true,
+    ownerApproved: true,
+    commands: [
+      // Draw
+      'LINE', 'PLINE', 'CIRCLE', 'ARC', 'RECTANG', 'POLYGON', 'ELLIPSE', 'SPLINE',
+      'XLINE', 'RAY', 'POINT', 'DONUT', 'HATCH', 'BOUNDARY', 'MLINE', 'WIPEOUT',
+      'IMAGEATTACH', 'REVCLOUD',
+      // Modify
+      'MOVE', 'COPY', 'ROTATE', 'SCALE', 'MIRROR', 'OFFSET', 'TRIM', 'EXTEND',
+      'FILLET', 'CHAMFER', 'STRETCH', 'ARRAY', 'LENGTHEN', 'OVERKILL', 'GROUP',
+      'UNGROUP', 'BREAK', 'JOIN', 'EXPLODE', 'ERASE', 'MATCHPROP', 'ALIGN',
+      'DIVIDE', 'MEASURE', 'PEDIT', 'DRAWORDER', 'COPYCLIP', 'CUTCLIP', 'PASTECLIP',
+      // Annotate
+      'TEXT', 'MTEXT', 'DIMLINEAR', 'DIMALIGNED', 'DIMANGULAR', 'DIMRADIUS',
+      'DIMDIAMETER', 'DIMARC', 'DIMORDINATE', 'DIMCONTINUE', 'DIMBASELINE',
+      'CENTERMARK', 'CENTERLINE', 'LEADER', 'FIND',
+      // Basic Blocks
+      'BLOCK', 'INSERT',
+      // Inquiry & View
+      'DIST', 'AREA', 'ID', 'LIST', 'MEASUREGEOM',
+      'PAN', 'ZOOM', 'ZE', 'ZW', 'ZA', 'VIEW', 'UCS', 'MSPACE', 'PSPACE',
+      'ISOLATEOBJECTS', 'HIDEOBJECTS', 'UNISOLATEOBJECTS', 'REGEN',
+      // Layers, Selection, Settings & File I/O
+      'UNDO', 'REDO', 'SELECT', 'SELECTALL', 'QSELECT',
+      'LAYER', 'LAYISO', 'LAYUNISO', 'LAYOFF', 'LAYON', 'LAYLCK', 'LAYULK',
+      'LAYFRZ', 'LAYTHW', 'LAYMCUR', 'LAYMRG', 'LAYDEL', 'CETRANSPARENCY', 'PURGE',
+      'PROPERTIES', 'UNITS', 'OPTIONS', 'DEFAULTAPPS', 'LANGUAGE', 'CAL', 'HELP',
+      'ORTHO', 'GRID', 'POLAR', 'OSNAP', 'OTRACK', 'DYNMODE', 'LWT',
+      'PERSISTSEL', 'GRANULARUNDO', 'HPGAPTOL', 'HATCHLEAKS', 'UNITSWITCH',
+      'NEW', 'PLOT', 'TILEDPLOT', 'DWGOUT', 'DXFOUT', 'SVGOUT', 'SAVE',
+      'PDFIMPORT', 'PDFATTACH', 'PDFCLIP', 'SVGIMPORT', 'IMAGETRACE', 'IMPORTPOINTS',
+      'IMAGECLIP', 'STDPART', 'GEAR',
+    ],
+  },
+  {
+    id: 'parametric_constraints',
+    label: 'Parametric & 2D Constraints',
+    summary: 'Geometric & dimensional constraints, auto-constrain, parametric variables and DOF solver.',
+    tier: 'preview',
+    l3TestLabVerified: false,
+    ownerApproved: false,
+    commands: [
+      'GEOMCONSTRAINT', 'DIMCONSTRAINT', 'PARAMETERS', 'AUTOCONSTRAINT', 'DELCONSTRAINT', 'DOFCHECK',
+    ],
+    exclusiveRibbonTabs: ['parametric'],
+  },
+  {
+    id: 'cam_nesting',
+    label: 'CAM, Nesting & Fabrication',
+    summary: '2D sheet nesting, kerf compensation, dog-bone/finger-joint/tab-slot joinery, cut list & G-code export.',
+    tier: 'preview',
+    l3TestLabVerified: false,
+    ownerApproved: true,
+    commands: [
+      'NEST', 'GCODEOUT', 'KERFCOMP', 'DOGBONE', 'FINGERJOINT', 'TABSLOT', 'CUTLIST', 'GEOMDOCTOR',
+    ],
+  },
+  {
+    id: 'symbol_library',
+    label: 'Symbol Library & Smart Domain Tools',
+    summary: 'Tool palettes symbol browser, smart wall openings, room tags & electrical wire routing.',
+    tier: 'preview',
+    l3TestLabVerified: false,
+    ownerApproved: false,
+    commands: [
+      'TOOLPALETTES', 'WALLOPENING', 'ROOMTAG', 'WIRECONNECT', 'AUTOWIRENUM', 'WIREREPORT',
+    ],
+  },
+  {
+    id: 'advanced_blocks_xref',
+    label: 'Block Editor, Attributes & XREFs',
+    summary: 'In-place block editor, dynamic block authoring, block attributes, WBlock & external references.',
+    tier: 'preview',
+    l3TestLabVerified: false,
+    ownerApproved: false,
+    commands: [
+      'BEDIT', 'BSAVE', 'BCLOSE', 'WBLOCK', 'ATTDEF', 'ATTEDIT', 'ATTSYNC',
+      'XREF', 'XATTACH', 'XCLIP', 'XBIND', 'DYNBLOCKEDITOR', 'RENAMEANONBLOCKS',
+    ],
+  },
+  {
+    id: 'regions_boolean_curves',
+    label: 'Regions, 2D Booleans & Specialty Curves',
+    summary: '2D boolean union/subtract/intersect, gradient fills, helix/spiral, freehand sketch & NURBS CV splines.',
+    tier: 'preview',
+    l3TestLabVerified: false,
+    ownerApproved: false,
+    commands: [
+      'GRADIENT', 'REGION', 'UNION', 'SUBTRACT', 'INTERSECT',
+      'HELIX', 'SKETCH', 'ELLIPSEARC', 'SPLINECV', 'BLEND', 'SUPERHATCH',
+    ],
+  },
+  {
+    id: 'advanced_annotate_gdt',
+    label: 'Tables, GD&T, Fields & Styles',
+    summary: 'Schedule tables, GD&T tolerance frames, dynamic fields, spell check, styles/CTB & batch annotation.',
+    tier: 'preview',
+    l3TestLabVerified: false,
+    ownerApproved: false,
+    commands: [
+      'TABLE', 'DATALINK', 'TOLERANCE', 'FIELD', 'SPELL', 'ARCTEXT', 'STYLE', 'DIMSTYLE', 'SECTIONSTYLE',
+      'QDIM', 'DIMJOGGED', 'DIMSPACE', 'DIMBREAK', 'DIMINSPECT', 'MLEADERALIGN',
+      'CANNOSCALE', 'DIMAUTOSPACE', 'TCOUNT', 'WORKSHEET', 'STROKEFONT',
+    ],
+  },
+  {
+    id: 'automation_scripting',
+    label: 'CAD LISP, Scripts & JS Plugins',
+    summary: 'CAD LISP console, .scr batch scripts, sandboxed JS macros and custom command aliases.',
+    tier: 'preview',
+    l3TestLabVerified: false,
+    ownerApproved: false,
+    commands: [
+      'APPLOAD', 'SCRIPT', 'JSRUN', 'ALIASEDIT',
+      ...((typeof __FREE2DCAD_ENABLE_AI__ !== 'undefined' ? __FREE2DCAD_ENABLE_AI__ : true) ? ['AICHAT'] : []),
+    ],
+  },
+  {
+    id: 'compare_data_qa',
+    label: 'Compare, BOM Extraction & Review Trace',
+    summary: 'DWG Compare overlay, automated object count, BOM extraction, review traces & pre-export audits.',
+    tier: 'preview',
+    l3TestLabVerified: false,
+    ownerApproved: false,
+    commands: [
+      'DWGCOMPARE', 'COUNT', 'DATAEXTRACTION', 'TRACE', 'AUDIT',
+      'PREEXPORTAUDIT', 'SHAREVIEWER', 'IMPORTREDLINES',
+    ],
+  },
+  {
+    id: 'power_edit_tools',
+    label: 'Power Edit & CAD Utilities',
+    summary: 'Break-at-point, reverse, oops, lasso/fence selection, text explode/burst/case, slots & curve fitting.',
+    tier: 'preview',
+    l3TestLabVerified: false,
+    ownerApproved: false,
+    commands: [
+      'BREAKATPOINT', 'REVERSE', 'OOPS', 'SPLINEDIT',
+      'LASSO', 'FENCE', 'SELECTSIMILAR', 'SELLAYER', 'SELOPENCRV', 'SELCLOSED', 'SELDUPLICATES', 'SELZERO',
+      'TXTEXP', 'BURST', 'TCASE', 'FLATTEN', 'NCOPY', 'ISOPROJECT', 'GOTOURL', 'PURE2D',
+      'SYMOFFSET', 'MIDLINE', 'SLOT', 'SLOTEQUAL', 'RESTORECORNER', 'FILLETRAD',
+      'MSTRETCH', 'ARRAYEDIT', 'CALIBRATE', 'SIMPLIFYCURVES',
+    ],
+  },
+  {
+    id: 'sheets_publish_packaging',
+    label: 'Sheet Sets, Publish & Packaging',
+    summary: 'Multi-viewport paper space layouts, batch publish, eTransmit ZIP, .dwt templates & layer states.',
+    tier: 'preview',
+    l3TestLabVerified: false,
+    ownerApproved: false,
+    commands: [
+      'LAYOUT', 'MVIEW', 'PAGESETUP', 'PUBLISH', 'SHEETSET', 'PLOTSTYLE', 'ETRANSMIT', 'TEMPLATE',
+      'VPLAYER', 'VPORTS', 'ISOPLANE', 'LAYERSTATE', 'SAVEGIT', 'DWGOUTMODERN',
+    ],
+  },
+];
+
+const FEATURE_BY_ID = new Map<FeatureGroupId, FeatureGroupSpec>();
+const COMMAND_TO_FEATURE = new Map<string, FeatureGroupSpec>();
+
+for (const spec of FEATURE_REGISTRY) {
+  FEATURE_BY_ID.set(spec.id, spec);
+  for (const cmd of spec.commands) {
+    COMMAND_TO_FEATURE.set(cmd.toUpperCase(), spec);
+  }
+}
+
+export function getFeatureSpec(id: FeatureGroupId): FeatureGroupSpec {
+  const spec = FEATURE_BY_ID.get(id);
+  if (!spec) {
+    throw new Error(`Unknown feature group id: ${id}`);
+  }
+  return spec;
+}
+
+/**
+ * Returns `true` if the feature group has graduated to the default Core UI under the given policy.
+ */
+export function isFeatureGraduated(
+  spec: FeatureGroupSpec,
+  policy: FeatureGraduationPolicy = FEATURE_GRADUATION_POLICY,
+): boolean {
+  if (spec.tier === 'core') return true;
+  if (policy === 'testlab_only') return spec.l3TestLabVerified;
+  return spec.l3TestLabVerified && spec.ownerApproved;
+}
+
+/**
+ * Returns `true` if a feature group should be visible in the UI given the user's `showPreviewFeatures` preference.
+ */
+export function isFeatureEnabled(
+  id: FeatureGroupId,
+  showPreviewFeatures: boolean,
+  policy: FeatureGraduationPolicy = FEATURE_GRADUATION_POLICY,
+): boolean {
+  if (showPreviewFeatures) return true;
+  return isFeatureGraduated(getFeatureSpec(id), policy);
+}
+
+/**
+ * Look up the feature group owning a canonical command name.
+ * Commands not explicitly mapped default to `core_drafting` so unknown/new core commands are never silently broken.
+ */
+export function getFeatureForCommand(commandName: string): FeatureGroupSpec {
+  const key = commandName.trim().toUpperCase();
+  return COMMAND_TO_FEATURE.get(key) ?? getFeatureSpec('core_drafting');
+}
+
+/**
+ * Returns `true` if the command should appear in the Ribbon and CommandBar autocomplete.
+ */
+export function isCommandVisibleInUi(
+  commandName: string,
+  showPreviewFeatures: boolean,
+  policy: FeatureGraduationPolicy = FEATURE_GRADUATION_POLICY,
+): boolean {
+  if (showPreviewFeatures) return true;
+  return isFeatureGraduated(getFeatureForCommand(commandName), policy);
+}
+
+/**
+ * Returns `true` if the command is currently still in Preview (not yet graduated to default Core UI).
+ */
+export function isCommandInPreview(
+  commandName: string,
+  policy: FeatureGraduationPolicy = FEATURE_GRADUATION_POLICY,
+): boolean {
+  return !isFeatureGraduated(getFeatureForCommand(commandName), policy);
+}
+
+/**
+ * Returns the ordered list of Ribbon tabs that should currently be rendered.
+ */
+export function getVisibleRibbonTabs(
+  showPreviewFeatures: boolean,
+  policy: FeatureGraduationPolicy = FEATURE_GRADUATION_POLICY,
+): RibbonTabId[] {
+  const tabs: RibbonTabId[] = ['home', 'insert', 'annotate'];
+  if (isFeatureEnabled('parametric_constraints', showPreviewFeatures, policy)) {
+    tabs.push('parametric');
+  }
+  tabs.push('view');
+  // The Tools tab is shown whenever at least one of its feature groups is enabled
+  const hasToolsTabContent =
+    isFeatureEnabled('automation_scripting', showPreviewFeatures, policy) ||
+    isFeatureEnabled('compare_data_qa', showPreviewFeatures, policy) ||
+    isFeatureEnabled('power_edit_tools', showPreviewFeatures, policy) ||
+    isFeatureEnabled('regions_boolean_curves', showPreviewFeatures, policy);
+  if (hasToolsTabContent) {
+    tabs.push('tools');
+  }
+  tabs.push('output');
+  return tabs;
+}
+
+/** Summary stats for Settings UI and release/Test Lab diagnostics. */
+export function getFeatureGraduationSummary(
+  policy: FeatureGraduationPolicy = FEATURE_GRADUATION_POLICY,
+): {
+  policy: FeatureGraduationPolicy;
+  totalGroups: number;
+  coreGroups: number;
+  graduatedPreviewGroups: number;
+  pendingPreviewGroups: number;
+} {
+  let coreGroups = 0;
+  let graduatedPreviewGroups = 0;
+  let pendingPreviewGroups = 0;
+  for (const spec of FEATURE_REGISTRY) {
+    if (spec.tier === 'core') {
+      coreGroups++;
+    } else if (isFeatureGraduated(spec, policy)) {
+      graduatedPreviewGroups++;
+    } else {
+      pendingPreviewGroups++;
+    }
+  }
+  return {
+    policy,
+    totalGroups: FEATURE_REGISTRY.length,
+    coreGroups,
+    graduatedPreviewGroups,
+    pendingPreviewGroups,
+  };
+}

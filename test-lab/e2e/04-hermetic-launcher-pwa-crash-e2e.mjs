@@ -180,9 +180,13 @@ export async function runSuite04({ releaseCandidate = false } = {}) {
       fs.mkdirSync(openTokensDir, { recursive: true });
       const tok = '0123456789abcdef0123456789abcdef';
       fs.writeFileSync(
-        path.join(openTokensDir, `${tok}.json`),
-        JSON.stringify({ name: 'lossless-ac1004.f2d', path: sampleF2d }),
+        path.join(openTokensDir, `app-${tok}.json`),
+        JSON.stringify({ name: 'lossless-ac1004.f2d' }),
         'utf8',
+      );
+      fs.writeFileSync(
+        path.join(openTokensDir, `app-${tok}.bin`),
+        fs.readFileSync(sampleF2d),
       );
       const firstOpen = await fetch(`${base}/__open_file?token=${tok}`);
       assert(firstOpen.status === 200, `First /__open_file returned ${firstOpen.status}`);

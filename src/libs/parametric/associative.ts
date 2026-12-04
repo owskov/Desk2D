@@ -146,7 +146,20 @@ export function bindDimensionAssociations(
  * PEDIT Reverse, or TRIM opening a closed polyline) and re-bind or drop affected dimension references so dimensions
  * NEVER jump to stale vertices or swapped endpoints!
  */
+function isAssociativeDimension(entity: CadEntity): boolean {
+  return entity.type === 'dimension' && Boolean(entity.assocRef1 || entity.assocRef2 || entity.assocRef3);
+}
+
+function isAssociativeHatch(entity: CadEntity): boolean {
+  return entity.type === 'hatch' && Boolean(entity.associativeIds?.length);
+}
+
 export function repairDimensionVertexRefs(prevDoc: CadDocument, nextDoc: CadDocument): CadDocument {
+  // Fast-exit with zero Map/Array allocations when no associative dimensions exist in model or paper scopes
+  const hasModelAssocDim = nextDoc.entities.some(isAssociativeDimension);
+  const hasLayoutAssocDim = nextDoc.layouts.some((l) => Boolean(l.paperEntities?.some(isAssociativeDimension)));
+  if (!hasModelAssocDim && !hasLayoutAssocDim) return nextDoc;
+
   const prevById = new Map(prevDoc.entities.map((e) => [e.id, e]));
   const topoChanged = new Map<string, Point2D[]>();
   const swappedLines = new Set<string>();
@@ -281,17 +294,44 @@ export function repairDimensionVertexRefs(prevDoc: CadDocument, nextDoc: CadDocu
 }
 
 type Sources = (id: string) => CadEntity | undefined;
-function syncEntities(doc: CadDocument, update: (entity: CadEntity, source: Sources) => CadEntity): CadDocument {
-  const model = new Map(doc.entities.map(e => [e.id, e]));
-  function sync(scope: CadEntity[], source: Sources) {
-    const next = scope.map(e => update(e, source));
-    return next.some((e, i) => e !== scope[i]) ? next : scope;
+function syncEntities(
+  doc: CadDocument,
+  hasTarget: (entity: CadEntity) => boolean,
+  update: (entity: CadEntity, source: Sources) => CadEntity,
+): CadDocument {
+  let modelMap: Map<string, CadEntity> | null = null;
+  const getModel = (id: string): CadEntity | undefined => {
+    if (!modelMap) {
+      modelMap = new Map(doc.entities.map((e) => [e.id, e]));
+    }
+    return modelMap.get(id);
+  };
+
+  function sync(scope: CadEntity[], source: Sources): CadEntity[] {
+    let next: CadEntity[] | null = null;
+    for (let i = 0; i < scope.length; i++) {
+      const ent = scope[i];
+      if (!hasTarget(ent)) {
+        if (next) next[i] = ent;
+        continue;
+      }
+      const updated = update(ent, source);
+      if (updated !== ent) {
+        if (!next) {
+          next = scope.slice();
+        }
+        next[i] = updated;
+      }
+    }
+    return next ?? scope;
   }
-  const entities = sync(doc.entities, id => model.get(id));
+
+  const entities = doc.entities.some(hasTarget) ? sync(doc.entities, getModel) : doc.entities;
   let blocks = doc.blocks;
   for (const [name, block] of Object.entries(doc.blocks)) {
-    const local = new Map(block.entities.map(e => [e.id, e]));
-    const members = sync(block.entities, id => local.get(id));
+    if (!block.entities.some(hasTarget)) continue;
+    const local = new Map(block.entities.map((e) => [e.id, e]));
+    const members = sync(block.entities, (id) => local.get(id));
     if (members !== block.entities) {
       if (blocks === doc.blocks) blocks = { ...blocks };
       blocks[name] = { ...block, entities: members };
@@ -299,9 +339,9 @@ function syncEntities(doc: CadDocument, update: (entity: CadEntity, source: Sour
   }
   let layouts = doc.layouts;
   for (const [i, layout] of doc.layouts.entries()) {
-    if (!layout.paperEntities?.length) continue;
-    const local = new Map(layout.paperEntities.map(e => [e.id, e]));
-    const members = sync(layout.paperEntities, id => local.get(id) ?? model.get(id));
+    if (!layout.paperEntities?.length || !layout.paperEntities.some(hasTarget)) continue;
+    const local = new Map(layout.paperEntities.map((e) => [e.id, e]));
+    const members = sync(layout.paperEntities, (id) => local.get(id) ?? getModel(id));
     if (members !== layout.paperEntities) {
       if (layouts === doc.layouts) layouts = [...layouts];
       layouts[i] = { ...layout, paperEntities: members };
@@ -311,7 +351,7 @@ function syncEntities(doc: CadDocument, update: (entity: CadEntity, source: Sour
 }
 
 export function syncAssociativeDimensions(doc: CadDocument): CadDocument {
-  return syncEntities(doc, (entity, get) => {
+  return syncEntities(doc, isAssociativeDimension, (entity, get) => {
     if (entity.type !== 'dimension' || !(entity.assocRef1 || entity.assocRef2 || entity.assocRef3)) return entity;
     if (isEntityLocked(entity, doc)) return entity;
     const dim = entity;
@@ -346,7 +386,7 @@ export function syncAssociativeDimensions(doc: CadDocument): CadDocument {
 }
 
 export function syncAssociativeHatches(doc: CadDocument): CadDocument {
-  return syncEntities(doc, (entity, get) => {
+  return syncEntities(doc, isAssociativeHatch, (entity, get) => {
     if (entity.type !== 'hatch' || !entity.associativeIds?.length) return entity;
     if (isEntityLocked(entity, doc)) return entity;
     // Keep islands and their exact loop index alignment; skip null/empty slots for unmatched loops.

@@ -43,12 +43,24 @@ export const SUITE08_VERIFIED_COMMANDS = [
   'LAYOUT',
 ];
 
+async function ensurePreviewFeaturesEnabled(page) {
+  const hasParametric = (await page.locator('.ribbon-tab-btn', { hasText: /^Parametric$/i }).count()) > 0;
+  if (hasParametric) return;
+  await page.locator('[data-testid="ribbon-settings"]').click();
+  await page.waitForSelector('[data-testid="settings-preview-features-toggle"]', { timeout: 4000 });
+  await page.locator('[data-testid="settings-preview-features-toggle"]').check();
+  await page.locator('.modal-footer .btn-primary').click();
+  await page.waitForFunction(() => !document.querySelector('.modal-card'), null, { timeout: 3000 });
+  await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+}
+
 async function openWorkflowPage(browser, baseUrl, viewport = { width: 1440, height: 900 }) {
   const context = await browser.newContext({ viewport, acceptDownloads: true });
   const page = await context.newPage();
   const guards = await attachDesk2dPageGuards(page);
   await page.goto(baseUrl + '/', { waitUntil: 'load' });
   await waitForDesk2dReady(page, { requireTestHooks: true });
+  await ensurePreviewFeaturesEnabled(page);
   return { context, page, guards };
 }
 
@@ -147,6 +159,7 @@ export async function inspectOpenModalForDeadEnd(page) {
  */
 export const tier1WorkflowChecks = {
   async checkConstraintsNotDeadEnd(page) {
+    await ensurePreviewFeaturesEnabled(page);
     await page.keyboard.press('Escape');
     await waitRaf(page);
     await clickRibbonTab(page, 'Parametric');
@@ -164,6 +177,7 @@ export const tier1WorkflowChecks = {
   },
 
   async checkNestSilentZeroRejected(page) {
+    await ensurePreviewFeaturesEnabled(page);
     await startBlankViaRibbon(page);
     for (const [a, b] of [
       ['0,0', '100,0'],
@@ -175,14 +189,17 @@ export const tier1WorkflowChecks = {
       await submitCli(page, '');
     }
     await clickRibbonTab(page, 'Output');
-    await clickRibbonTool(page, /^Nest & CAM$/i);
-    await page.waitForSelector('[data-testid="nest-run-btn"]', { timeout: 4000 });
-    await page.locator('[data-testid="nest-run-btn"]').click();
-    await waitRaf(page);
+    await clickRibbonTool(page, /^2D Nesting$/i);
+    await page.waitForSelector('[data-testid="nest-apply-btn"]', { timeout: 4000 });
+    await page.waitForTimeout(300);
     const stillOpen = await page.locator('.modal-card').isVisible();
     assert(stillOpen, 'Nesting silently closed on 0 closed profiles instead of showing actionable error!');
     const text = await page.locator('.modal-card').innerText();
-    assert(/Cannot nest|Auto-Join/i.test(text), `Nesting missing actionable 0-profile error: "${text.slice(0, 120)}"`);
+    assert(
+      /No (closed 2D|nestable closed) parts|Cannot nest|Auto-Join/i.test(text),
+      `Nesting missing actionable 0-profile error: "${text.slice(0, 140)}"`,
+    );
+    assert(await page.locator('[data-testid="nest-apply-btn"]').isDisabled(), 'Apply button should stay disabled on 0 parts');
     await page.keyboard.press('Escape');
   },
 };
@@ -310,9 +327,9 @@ export async function runCadWorkflowsSuite({ recordHistory = false, releaseCandi
                 deadEnds.push(`[${drawingLabel}] ${tabName} -> "${label}" opened dead-end modal "${modalInfo.title}" (disabled: ${modalInfo.disabledFooterPrimaryLabels.join(', ')})`);
               }
               if (drawingLabel === 'populated') {
-                if (/^Nest & CAM$/i.test(label)) {
+                if (/^2D Nesting$/i.test(label)) {
                   routingChecks.foundNestInRibbon = true;
-                  assert((await page.locator('[data-testid="nest-run-btn"]').count()) === 1, 'Ribbon "Nest & CAM" did not open CAM/Nesting tab');
+                  assert((await page.locator('[data-testid="nest-apply-btn"]').count()) === 1, 'Ribbon "2D Nesting" did not open Nesting Studio');
                 }
                 if (/^Dim Constraint$/i.test(label)) {
                   routingChecks.dimConstraintOpenedDimTab = (await page.locator('[data-testid="constraint-tab-dim"].accent').count()) === 1;
@@ -641,14 +658,14 @@ export async function runCadWorkflowsSuite({ recordHistory = false, releaseCandi
       return { ok: true };
     });
 
-    // 8.4 CAM / NESTING WORKFLOW (LOCKED LAYER SAFETY, OPEN-LINE ERROR, AUTO-JOIN PRESERVING CLOSED PARTS, COPIES, CAMERA FRAME, RE-NEST)
-    await runner.test('8.4 CAM & Nesting workflow: locked-layer protection, open-line error, Auto-Join, 3 copies, viewport framing & DEFPOINTS skip', async () => {
+    // 8.4 CAM / NESTING WORKFLOW (LOCKED LAYER SAFETY, OPEN-LINE ERROR, AUTO-CHAINING, COPIES, CAMERA FRAME, RE-NEST)
+    await runner.test('8.4 CAM & Nesting workflow: locked-layer protection, open-line error, auto-chaining, 3 copies, viewport framing & DEFPOINTS skip', async () => {
       const { context, page, guards } = await openWorkflowPage(browser, srv.baseUrl);
       await startBlankViaRibbon(page);
 
       let details = {};
-      await recordStep('CAM & 2D True-Shape Nesting', 'Ribbon Output -> Nest & CAM', 'Diagnostic + Safe Auto-Join + Viewport Frame', async () => {
-        // Add a locked layer with an open line to ensure Auto-Join NEVER touches locked geometry!
+      await recordStep('CAM & 2D True-Shape Nesting', 'Ribbon Output -> 2D Nesting', 'Live Preview + Auto-Chain + Viewport Frame', async () => {
+        // Add a locked layer with an open line to ensure Nesting NEVER touches locked geometry!
         await submitCli(page, '-LAYER');
         await submitCli(page, 'M');
         await submitCli(page, 'LOCKED_REF');
@@ -661,10 +678,30 @@ export async function runCadWorkflowsSuite({ recordHistory = false, releaseCandi
         await page.locator('.layer-dropdown').selectOption('0');
         await waitRaf(page);
 
-        // Draw 4 separate unlocked LINEs forming a 100x60 rectangle
+        // Draw 2 open LINEs first -> 2D Nesting must stay open with actionable 0-part message & disabled Apply!
         for (const [a, b] of [
           ['0,0', '100,0'],
           ['100,0', '100,60'],
+        ]) {
+          await submitCli(page, 'LINE');
+          await submitCli(page, a);
+          await submitCli(page, b);
+          await submitCli(page, '');
+        }
+
+        await clickRibbonTab(page, 'Output');
+        await clickRibbonTool(page, /^2D Nesting$/i);
+        await page.waitForSelector('[data-testid="nest-apply-btn"]', { timeout: 4000 });
+        await page.waitForTimeout(300);
+        assert(await page.locator('.modal-card').isVisible(), 'Nesting modal closed silently on 0 closed profiles');
+        const emptyText = await page.locator('.modal-card').innerText();
+        assert(/No (closed 2D|nestable closed) parts|0 part\(s\) detected/i.test(emptyText), `Missing actionable 0-profile error: "${emptyText.slice(0, 140)}"`);
+        assert(await page.locator('[data-testid="nest-apply-btn"]').isDisabled(), 'Apply button must stay disabled on 0 closed profiles');
+        await page.keyboard.press('Escape');
+        await page.waitForFunction(() => !document.querySelector('.modal-card'), null, { timeout: 3000 });
+
+        // Complete the 100x60 rectangle with 2 more open LINEs -> Nesting Studio auto-chains into 1 nestable part while preserving LOCKED_REF untouched!
+        for (const [a, b] of [
           ['100,60', '0,60'],
           ['0,60', '0,0'],
         ]) {
@@ -674,40 +711,31 @@ export async function runCadWorkflowsSuite({ recordHistory = false, releaseCandi
           await submitCli(page, '');
         }
 
-        // Open CAM & Nesting directly from Ribbon Output tab
-        await clickRibbonTab(page, 'Output');
-        await clickRibbonTool(page, /^Nest & CAM$/i);
-        await page.waitForSelector('[data-testid="nest-candidate-status"]', { timeout: 4000 });
-        const statusBefore = await page.locator('[data-testid="nest-candidate-status"]').innerText();
-        assert(/0 closed profiles/i.test(statusBefore) && /4 open/i.test(statusBefore) && /1 locked/i.test(statusBefore), `Unexpected candidate banner: "${statusBefore}"`);
+        await clickRibbonTool(page, /^2D Nesting$/i);
+        await page.waitForSelector('[data-testid="nest-part-qty"]', { timeout: 5000 });
+        const headerMeta = await page.locator('.nest-header-meta').innerText();
+        assert(/1 part\(s\) detected/i.test(headerMeta), `Expected 1 auto-chained part detected, got: "${headerMeta}"`);
 
-        // Clicking Run Nesting BEFORE joining must stay open with actionable error!
-        await page.locator('[data-testid="nest-run-btn"]').click();
-        await waitRaf(page);
-        assert(await page.locator('.modal-card').isVisible(), 'Nesting modal closed silently on 0 closed profiles');
-        assert(/Cannot nest|Auto-Join/i.test(await page.locator('.modal-card').innerText()), 'Missing actionable 0-profile error');
-
-        // 1-click Auto-Join converts the 4 unlocked lines into 1 closed polyline while preserving LOCKED_REF line untouched!
-        await page.locator('[data-testid="nest-auto-join-btn"]').click();
+        // Set quantity = 3 copies -> wait for fresh preview -> Apply 3 Part(s) to Drawing -> modal auto-closes AND viewport frames the sheet!
+        await page.locator('[data-testid="nest-part-qty"]').first().fill('3');
         await page.waitForFunction(
-          () => /Ready to nest\s+1\s+closed profile/i.test(document.querySelector('[data-testid="nest-candidate-status"]')?.textContent || ''),
+          () => {
+            const btn = document.querySelector('[data-testid="nest-apply-btn"]');
+            return btn && !btn.disabled && /Apply 3 Part/i.test(btn.textContent || '');
+          },
           null,
-          { timeout: 4000 },
+          { timeout: 12000 },
         );
-        const afterJoinDoc = await getActiveDoc(page);
-        assert(afterJoinDoc.entities.some((e) => e.layer === 'LOCKED_REF' && e.type === 'line'), 'Auto-Join mutated/deleted a locked-layer line!');
-
-        // Run Nesting with 3 copies -> modal auto-closes AND viewport frames the newly nested sheet!
-        await page.locator('[data-testid="nest-copies-input"]').fill('3');
-        await page.locator('[data-testid="nest-run-btn"]').click();
+        await page.locator('[data-testid="nest-apply-btn"]').click();
         await page.waitForFunction(() => !document.querySelector('.modal-card'), null, { timeout: 12000 });
         await waitRaf(page);
 
         const docAfterNest = await getActiveDoc(page);
+        assert(docAfterNest.entities.some((e) => e.layer === 'LOCKED_REF' && e.type === 'line'), 'Nesting mutated/deleted a locked-layer line!');
         const closedPolys = docAfterNest.entities.filter((e) => e.type === 'polyline' && e.closed);
         const sheetFrames = closedPolys.filter((e) => e.layer === 'DEFPOINTS');
-        const partPolys = closedPolys.filter((e) => e.layer !== 'DEFPOINTS');
-        assert(sheetFrames.length === 1 && partPolys.length === 4, `Expected 1 sheet frame + 4 parts, got frames=${sheetFrames.length}, parts=${partPolys.length}`);
+        const nestedParts = closedPolys.filter((e) => e.nestedOutput);
+        assert(sheetFrames.length === 1 && nestedParts.length === 3, `Expected 1 sheet frame + 3 nested parts, got frames=${sheetFrames.length}, nestedParts=${nestedParts.length}`);
         const frameMinX = Math.min(...sheetFrames[0].vertices.map((v) => v.x));
         const frameMaxX = Math.max(...sheetFrames[0].vertices.map((v) => v.x));
         const frameMinY = Math.min(...sheetFrames[0].vertices.map((v) => v.y));
@@ -732,19 +760,20 @@ export async function runCadWorkflowsSuite({ recordHistory = false, releaseCandi
         // Re-opening Nesting with nothing selected must NOT count DEFPOINTS OR previously nested output copies!
         await page.keyboard.press('Escape');
         await waitRaf(page);
-        await clickRibbonTool(page, /^Nest & CAM$/i);
-        await page.waitForSelector('[data-testid="nest-candidate-status"]', { timeout: 4000 });
-        const statusReopen = await page.locator('[data-testid="nest-candidate-status"]').innerText();
-        assert(/Ready to nest\s+1\s+closed profile/i.test(statusReopen), `Expected 1 original source part (excluding DEFPOINTS & nested output), got: "${statusReopen}"`);
+        await clickRibbonTool(page, /^2D Nesting$/i);
+        await page.waitForSelector('.nest-header-meta', { timeout: 4000 });
+        const reopenMeta = await page.locator('.nest-header-meta').innerText();
+        assert(/1 part\(s\) detected/i.test(reopenMeta), `Expected 1 original source part (excluding DEFPOINTS & nestedOutput), got: "${reopenMeta}"`);
         await page.keyboard.press('Escape');
+        await page.waitForFunction(() => !document.querySelector('.modal-card'), null, { timeout: 3000 });
 
         // Ctrl+Z cleanly removes nested sheet + 3 parts
         await page.keyboard.press('Control+z');
         await waitRaf(page);
-        assert((await getActiveDoc(page)).entities.filter((e) => e.type === 'polyline' && e.closed).length === 1, 'Ctrl+Z did not undo nesting cleanly');
+        assert((await getActiveDoc(page)).entities.filter((e) => e.type === 'polyline' && e.nestedOutput).length === 0, 'Ctrl+Z did not undo nesting cleanly');
 
-        // Partial-nest retry safety WITH EXPLICIT SELECTION: add an oversized 350x350 part, select both parts (Ctrl+A),
-        // run on 250x250 sheet -> stops cleanly WITHOUT adding a duplicate partial sheet & keeps selection -> widen sheet -> nests BOTH!
+        // Partial-nest retry safety WITH EXPLICIT SELECTION: add an oversized 350x350 part, select all (Ctrl+A),
+        // shrink sheet to 250x250 -> live preview reports 1/2 placed without mutating drawing -> widen to 800x600 -> Apply places BOTH!
         await submitCli(page, 'RECTANG');
         await submitCli(page, '0,100');
         await submitCli(page, '350,450');
@@ -752,30 +781,33 @@ export async function runCadWorkflowsSuite({ recordHistory = false, releaseCandi
         await waitRaf(page);
         await page.keyboard.press('Control+a');
         await waitRaf(page);
-        await clickRibbonTool(page, /^Nest & CAM$/i);
-        await page.waitForSelector('[data-testid="nest-candidate-status"]', { timeout: 4000 });
-        const statusSelBoth = await page.locator('[data-testid="nest-candidate-status"]').innerText();
-        assert(/Ready to nest\s+2\s+closed profile.*from selection/i.test(statusSelBoth), `Expected 2 selected profiles, got: "${statusSelBoth}"`);
-        const sheetInputs = page.locator('.modal-card input[type="number"]');
-        await sheetInputs.nth(0).fill('250');
-        await sheetInputs.nth(1).fill('250');
-        await page.locator('[data-testid="nest-copies-input"]').fill('1');
-        await page.locator('[data-testid="nest-run-btn"]').click();
+        await clickRibbonTool(page, /^2D Nesting$/i);
+        await page.waitForSelector('[data-testid="nest-sheet-w"]', { timeout: 4000 });
+        const selMeta = await page.locator('.nest-header-meta').innerText();
+        assert(/2 part\(s\) detected/i.test(selMeta), `Expected 2 selected parts, got: "${selMeta}"`);
+        await page.locator('[data-testid="nest-sheet-w"]').fill('250');
+        await page.locator('[data-testid="nest-sheet-h"]').fill('250');
         await page.waitForFunction(
-          () => /exceeded sheet size/i.test(document.querySelector('.modal-card')?.textContent || ''),
+          () => /Apply 1 Part/i.test(document.querySelector('[data-testid="nest-apply-btn"]')?.textContent || ''),
           null,
           { timeout: 10000 },
         );
-        assert(await page.locator('.modal-card').isVisible(), 'Oversized nest closed modal despite unplaced part!');
         const afterOversizeDoc = await getActiveDoc(page);
         assert(
           afterOversizeDoc.entities.filter((e) => e.type === 'polyline' && e.nestedOutput).length === 0,
-          'Oversized nest leaked a duplicate partial sheet before retry!',
+          'Oversized preview mutated the drawing before Apply!',
         );
-        // Selection must remain intact (2 parts from selection) — widen sheet to 800x600 and retry -> BOTH parts placed cleanly!
-        await sheetInputs.nth(0).fill('800');
-        await sheetInputs.nth(1).fill('600');
-        await page.locator('[data-testid="nest-run-btn"]').click();
+        await page.locator('[data-testid="nest-sheet-w"]').fill('800');
+        await page.locator('[data-testid="nest-sheet-h"]').fill('600');
+        await page.waitForFunction(
+          () => {
+            const btn = document.querySelector('[data-testid="nest-apply-btn"]');
+            return btn && !btn.disabled && /Apply 2 Part/i.test(btn.textContent || '');
+          },
+          null,
+          { timeout: 12000 },
+        );
+        await page.locator('[data-testid="nest-apply-btn"]').click();
         await page.waitForFunction(() => !document.querySelector('.modal-card'), null, { timeout: 12000 });
         await waitRaf(page);
         const docAfterRetry = await getActiveDoc(page);
@@ -790,7 +822,7 @@ export async function runCadWorkflowsSuite({ recordHistory = false, releaseCandi
 
         assert(guards.telemetry.pageErrors.length === 0 && guards.telemetry.consoleErrors.length === 0, 'Errors in Nesting workflow');
         details = { lockedProtected: true, copiesPlaced: 3, sheetOffsetMinX: frameMinX, framedInViewport: true };
-        return `Locked layer protected, open-line error + Auto-Join, 3 copies at x>${frameMinX}, framed in viewport, DEFPOINTS skipped`;
+        return `Locked layer protected, open-line 0-part error, auto-chain, 3 copies at x>${frameMinX}, framed in viewport, DEFPOINTS & nestedOutput skipped`;
       });
 
       await context.close();
