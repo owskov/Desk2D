@@ -73,6 +73,7 @@ import {
   queryWebLockLiveIds,
   readDefaultDrawingFormat,
   readLiveInstances,
+  readShowPreviewFeatures,
   readSuppressDefaultAppPrompt,
   reconcileLiveInstancesWithLocks,
   RecoverableAutosave,
@@ -87,6 +88,7 @@ import {
   routeAndProtectActiveTrace,
   saveBlockEditorSession,
   shouldPromptForDefaultApps,
+  SHOW_PREVIEW_FEATURES_STORAGE_KEY,
   TableEntity,
   translateEntity,
   unmarkLiveInstance,
@@ -94,6 +96,7 @@ import {
   writeDefaultDrawingFormat,
   writeInstanceAutosave,
   writeLargeAutosaveIdb,
+  writeShowPreviewFeatures,
   writeSuppressDefaultAppPrompt,
 } from '@core/index';
 import { exportDocumentToDwgModern, parseDwg, summarizeDwgExportSimplifications, writeDwg } from '@dwg/index';
@@ -597,12 +600,13 @@ export const App: React.FC = () => {
           'Loaded sample "Studio_FloorPlan". Drop .DWG / .DXF / .PDF / .F2D / .DWT / Images, type any CAD command or (LISP), open AI Chat (AICHAT), or press F1 for searchable Help.',
         ]
       : [
-          `Desk2D v${APP_VERSION} (GPL-3.0-or-later Open Source) — Strictly 2D CAD Studio: Native DWG/DXF/PDF Import, Parametric Constraints, CAD LISP/.SCR, Dynamic Blocks, XREFs, Multi-Viewport Publish & 155+ Commands.`,
-          'Loaded sample "Studio_FloorPlan". Drop .DWG / .DXF / .PDF / .F2D / .DWT / Images, type any CAD command or (LISP), or press F1 for searchable Help.',
+          `Desk2D v${APP_VERSION} (GPL-3.0-or-later Open Source) — Strictly 2D CAD Studio: Native DWG/DXF/SVG/Vector-PDF, Layers, Blocks, Dimensions & Precision 2D Drafting.`,
+          'Loaded sample "Studio_FloorPlan". Drop .DWG / .DXF / .PDF / .F2D / .DWT / Images, type any CAD command, press F1 for Help, or open Settings (OPTIONS) to toggle Preview Features.',
         ],
   );
   const [theme, setTheme] = useState<'dark' | 'light'>('dark');
   const [defaultDrawingFormat, setDefaultDrawingFormat] = useState<DefaultDrawingFormat>(() => readDefaultDrawingFormat());
+  const [showPreviewFeatures, setShowPreviewFeatures] = useState<boolean>(() => readShowPreviewFeatures());
   const [suppressDefaultAppPrompt, setSuppressDefaultAppPrompt] = useState<boolean>(() => readSuppressDefaultAppPrompt());
   const [fileAssocStatus, setFileAssocStatus] = useState<FileAssociationStatusResponse | null>(null);
   const [fileAssocLoading, setFileAssocLoading] = useState<boolean>(false);
@@ -613,6 +617,8 @@ export const App: React.FC = () => {
     const onStorage = (e: StorageEvent) => {
       if (e.key === DEFAULT_DRAWING_FORMAT_STORAGE_KEY) {
         setDefaultDrawingFormat(readDefaultDrawingFormat());
+      } else if (e.key === SHOW_PREVIEW_FEATURES_STORAGE_KEY) {
+        setShowPreviewFeatures(readShowPreviewFeatures());
       } else if (e.key === DEFAULT_APP_PROMPT_SUPPRESSED_KEY) {
         setSuppressDefaultAppPrompt(readSuppressDefaultAppPrompt());
       }
@@ -1788,6 +1794,19 @@ export const App: React.FC = () => {
       appendLogs([`Settings: Default new drawing file type set to .${saved} (${saved.toUpperCase()}).`]);
     },
     [mutateTab, appendLogs],
+  );
+
+  const handleUpdateShowPreviewFeatures = useCallback(
+    (enabled: boolean) => {
+      const saved = writeShowPreviewFeatures(enabled);
+      setShowPreviewFeatures(saved);
+      appendLogs([
+        saved
+          ? 'Settings: Preview / Experimental Features ENABLED (Parametric, Tools, CAM/Nesting & Symbol Palettes now visible).'
+          : 'Settings: Preview / Experimental Features DISABLED (showing verified Core 2D Drafting UI only).',
+      ]);
+    },
+    [appendLogs],
   );
 
   const fetchFileAssociations = useCallback(async (): Promise<FileAssociationStatusResponse | null> => {
@@ -4331,6 +4350,7 @@ export const App: React.FC = () => {
         showLayersPanel={showLayersPanel}
         showAiPanel={ENABLE_AI && showAiPanel}
         aiEnabled={ENABLE_AI}
+        showPreviewFeatures={showPreviewFeatures}
         quickMeasureActive={quickMeasureActive}
         onRunCommand={runCommandByName}
         onUndo={handleUndo}
@@ -4621,6 +4641,7 @@ export const App: React.FC = () => {
         logs={logs}
         activeCommand={activeCommand}
         customAliases={doc.customAliases}
+        showPreviewFeatures={showPreviewFeatures}
         inputRef={cliInputRef}
         onSubmit={handleCliSubmit}
         onOptionClick={(kw) => handleCliSubmit(kw)}
@@ -4964,6 +4985,8 @@ export const App: React.FC = () => {
         }}
         defaultDrawingFormat={defaultDrawingFormat}
         onUpdateDefaultDrawingFormat={handleUpdateDefaultDrawingFormat}
+        showPreviewFeatures={showPreviewFeatures}
+        onUpdateShowPreviewFeatures={handleUpdateShowPreviewFeatures}
         fileAssocStatus={fileAssocStatus}
         fileAssocLoading={fileAssocLoading}
         fileAssocBusy={fileAssocBusy}

@@ -4,6 +4,7 @@ export type CadAssociationExt = '.dwg' | '.dxf' | '.f2d' | '.dwt';
 export const DEFAULT_DRAWING_FORMAT_STORAGE_KEY = 'free2dcad_default_drawing_format_v1';
 export const DEFAULT_DRAWING_FORMAT_FALLBACK: DefaultDrawingFormat = 'dwg';
 export const DEFAULT_APP_PROMPT_SUPPRESSED_KEY = 'free2dcad_suppress_default_app_prompt_v1';
+export const SHOW_PREVIEW_FEATURES_STORAGE_KEY = 'desk2d_show_preview_features_v1';
 
 export const CAD_FILE_ASSOCIATION_DEFAULTS: ReadonlyArray<{
   ext: CadAssociationExt;
@@ -131,6 +132,37 @@ export function writeSuppressDefaultAppPrompt(
   if (store) {
     try {
       store.setItem(DEFAULT_APP_PROMPT_SUPPRESSED_KEY, next ? '1' : '0');
+    } catch {
+      // Ignore storage quota / privacy mode errors
+    }
+  }
+  return next;
+}
+
+/**
+ * Read whether opt-in Preview / Experimental CAD features are enabled in the UI.
+ * Defaults strictly to `false` so new users see only the verified Core 2D Drafting workflow.
+ */
+export function readShowPreviewFeatures(storage?: PreferenceStorageLike | null): boolean {
+  const store = storage === undefined ? getDefaultStorage() : storage;
+  if (!store) return false;
+  try {
+    const raw = store.getItem(SHOW_PREVIEW_FEATURES_STORAGE_KEY);
+    return raw === '1' || raw === 'true';
+  } catch {
+    return false;
+  }
+}
+
+export function writeShowPreviewFeatures(
+  enabled: boolean,
+  storage?: PreferenceStorageLike | null,
+): boolean {
+  const next = Boolean(enabled);
+  const store = storage === undefined ? getDefaultStorage() : storage;
+  if (store) {
+    try {
+      store.setItem(SHOW_PREVIEW_FEATURES_STORAGE_KEY, next ? '1' : '0');
     } catch {
       // Ignore storage quota / privacy mode errors
     }

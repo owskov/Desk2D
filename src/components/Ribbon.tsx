@@ -1,9 +1,17 @@
-import React, { createContext, useContext, useMemo, useState } from 'react';
-import { CadDocument, CadUnit, DefaultDrawingFormat } from '@core/index';
+import React, { createContext, useContext, useEffect, useMemo, useState } from 'react';
+import {
+  CadDocument,
+  CadUnit,
+  DefaultDrawingFormat,
+  FeatureGroupId,
+  getVisibleRibbonTabs,
+  isFeatureEnabled,
+  RibbonTabId,
+} from '@core/index';
 import { CadIcon } from './CadIcons';
 import { ActiveDialog } from './Dialogs';
 
-export type RibbonTab = 'home' | 'insert' | 'annotate' | 'parametric' | 'view' | 'tools' | 'output';
+export type RibbonTab = RibbonTabId;
 
 interface RibbonToolCtxValue {
   activeCommand: string | null;
@@ -50,6 +58,7 @@ interface RibbonProps {
   showLayersPanel: boolean;
   showAiPanel: boolean;
   aiEnabled?: boolean;
+  showPreviewFeatures?: boolean;
   quickMeasureActive: boolean;
   onRunCommand: (cmd: string) => void;
   onUndo: () => void;
@@ -85,6 +94,15 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
   const [tab, setTab] = useState<RibbonTab>('home');
   const { doc, activeCommand, onRunCommand } = props;
   const aiEnabled = COMPILE_ENABLE_AI && props.aiEnabled !== false;
+  const showPreview = props.showPreviewFeatures === true;
+  const visibleTabs = useMemo(() => getVisibleRibbonTabs(showPreview), [showPreview]);
+  const activeTab: RibbonTab = visibleTabs.includes(tab) ? tab : 'home';
+  useEffect(() => {
+    if (!visibleTabs.includes(tab)) {
+      setTab('home');
+    }
+  }, [tab, visibleTabs]);
+  const feat = (id: FeatureGroupId) => isFeatureEnabled(id, showPreview);
   const toolCtx = useMemo(() => ({ activeCommand, onRunCommand }), [activeCommand, onRunCommand]);
 
   return (
@@ -139,11 +157,12 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
 
         {/* Ribbon Tabs */}
         <nav className="cad-ribbon-tabs" aria-label="Ribbon Tabs">
-          {(['home', 'insert', 'annotate', 'parametric', 'view', 'tools', 'output'] as RibbonTab[]).map((t) => (
+          {visibleTabs.map((t) => (
             <button
               key={t}
               type="button"
-              className={`ribbon-tab-btn ${tab === t ? 'active' : ''}`}
+              data-ribbon-tab={t}
+              className={`ribbon-tab-btn ${activeTab === t ? 'active' : ''}`}
               onClick={() => setTab(t)}
             >
               {t.charAt(0).toUpperCase() + t.slice(1)}
@@ -206,7 +225,7 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
 
       {/* Ribbon Content Strip */}
       <div className="cad-ribbon-strip">
-        {tab === 'home' && (
+        {activeTab === 'home' && (
           <>
             <div className="ribbon-group">
               <div className="ribbon-group-body">
@@ -275,7 +294,9 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
                 <ToolBtn cmd="DIMLINEAR" label="Dim" large />
                 <div className="ribbon-col">
                   <ToolBtn cmd="LEADER" label="Leader" />
-                  <ToolBtn cmd="TABLE" label="Table" icon="ARRAY" onClick={() => props.onOpenDialog('table')} />
+                  {feat('advanced_annotate_gdt') && (
+                    <ToolBtn cmd="TABLE" label="Table" icon="ARRAY" onClick={() => props.onOpenDialog('table')} />
+                  )}
                   <ToolBtn cmd="FIND" label="Find" icon="TEXT" onClick={() => props.onOpenDialog('find')} />
                 </div>
               </div>
@@ -332,43 +353,61 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
           </>
         )}
 
-        {tab === 'insert' && (
+        {activeTab === 'insert' && (
           <>
             <div className="ribbon-group">
               <div className="ribbon-group-body">
-                <ToolBtn cmd="TOOLPALETTES" label="Symbol Library" icon="BLOCK" large onClick={() => props.onOpenDialog('palettes')} />
+                {feat('symbol_library') && (
+                  <ToolBtn cmd="TOOLPALETTES" label="Symbol Library" icon="BLOCK" large onClick={() => props.onOpenDialog('palettes')} />
+                )}
                 <ToolBtn cmd="INSERT" label="Insert Block" large onClick={() => props.onOpenDialog('insert')} />
                 <ToolBtn cmd="BLOCK" label="Create Block" large onClick={() => props.onOpenDialog('block')} />
-                <ToolBtn cmd="BEDIT" label="Block Editor" icon="BLOCK" large onClick={() => props.onOpenDialog('bedit')} />
+                {feat('advanced_blocks_xref') && (
+                  <ToolBtn cmd="BEDIT" label="Block Editor" icon="BLOCK" large onClick={() => props.onOpenDialog('bedit')} />
+                )}
                 <div className="ribbon-col">
-                  <ToolBtn cmd="ATTDEF" label="Attributes" icon="TEXT" onClick={() => props.onOpenDialog('attributes')} />
-                  <ToolBtn cmd="WBLOCK" label="WBlock" icon="SAVE" />
+                  {feat('advanced_blocks_xref') && (
+                    <>
+                      <ToolBtn cmd="ATTDEF" label="Attributes" icon="TEXT" onClick={() => props.onOpenDialog('attributes')} />
+                      <ToolBtn cmd="WBLOCK" label="WBlock" icon="SAVE" />
+                    </>
+                  )}
                   <ToolBtn cmd="EXPLODE" label="Explode" />
                 </div>
               </div>
-              <div className="ribbon-group-title">Blocks & Symbols ({Object.keys(doc.blocks).length})</div>
+              <div className="ribbon-group-title">
+                {feat('symbol_library') ? `Blocks & Symbols (${Object.keys(doc.blocks).length})` : `Blocks (${Object.keys(doc.blocks).length})`}
+              </div>
             </div>
             <div className="ribbon-group">
               <div className="ribbon-group-body">
                 <ToolBtn cmd="HATCH" label="Hatch" large />
-                <ToolBtn cmd="GRADIENT" label="Gradient" icon="HATCH" large />
-                <ToolBtn cmd="REGION" label="Region" icon="RECTANG" large />
-                <div className="ribbon-col">
-                  <ToolBtn cmd="UNION" label="Union" icon="JOIN" />
-                  <ToolBtn cmd="SUBTRACT" label="Subtract" icon="TRIM" />
-                  <ToolBtn cmd="INTERSECT" label="Intersect" icon="FILLET" />
-                </div>
+                {feat('regions_boolean_curves') && (
+                  <>
+                    <ToolBtn cmd="GRADIENT" label="Gradient" icon="HATCH" large />
+                    <ToolBtn cmd="REGION" label="Region" icon="RECTANG" large />
+                    <div className="ribbon-col">
+                      <ToolBtn cmd="UNION" label="Union" icon="JOIN" />
+                      <ToolBtn cmd="SUBTRACT" label="Subtract" icon="TRIM" />
+                      <ToolBtn cmd="INTERSECT" label="Intersect" icon="FILLET" />
+                    </div>
+                  </>
+                )}
                 <div className="ribbon-col">
                   <ToolBtn cmd="BOUNDARY" label="Boundary" icon="RECTANG" />
-                  <ToolBtn cmd="HELIX" label="2D Helix" icon="ARC" />
+                  {feat('regions_boolean_curves') && <ToolBtn cmd="HELIX" label="2D Helix" icon="ARC" />}
                   <ToolBtn cmd="REVCLOUD" label="RevCloud" />
                 </div>
               </div>
-              <div className="ribbon-group-title">Fills, Regions & Curves</div>
+              <div className="ribbon-group-title">
+                {feat('regions_boolean_curves') ? 'Fills, Regions & Curves' : 'Fills & Boundaries'}
+              </div>
             </div>
             <div className="ribbon-group">
               <div className="ribbon-group-body">
-                <ToolBtn cmd="XREF" label="Xref Manager" icon="OPEN" large onClick={() => props.onOpenDialog('xref')} />
+                {feat('advanced_blocks_xref') && (
+                  <ToolBtn cmd="XREF" label="Xref Manager" icon="OPEN" large onClick={() => props.onOpenDialog('xref')} />
+                )}
                 <ToolBtn cmd="PDFIMPORT" label="PDF Import" icon="PLOT" large onClick={props.onImportPdf} />
                 <ToolBtn cmd="IMAGEATTACH" label="Image" icon="OPEN" large onClick={props.onAttachImage} />
                 <div className="ribbon-col">
@@ -377,26 +416,38 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
                   <ToolBtn cmd="DONUT" label="Donut" />
                 </div>
               </div>
-              <div className="ribbon-group-title">Xref, PDF & Construction</div>
+              <div className="ribbon-group-title">
+                {feat('advanced_blocks_xref') ? 'Xref, PDF & Construction' : 'PDF, Image & Construction'}
+              </div>
             </div>
           </>
         )}
 
-        {tab === 'annotate' && (
+        {activeTab === 'annotate' && (
           <>
             <div className="ribbon-group">
               <div className="ribbon-group-body">
                 <ToolBtn cmd="TEXT" label="Single Text" large />
                 <ToolBtn cmd="MTEXT" label="MText" large onClick={() => props.onOpenDialog('mtext')} />
-                <ToolBtn cmd="TABLE" label="Table" icon="ARRAY" large onClick={() => props.onOpenDialog('table')} />
-                <ToolBtn cmd="TOLERANCE" label="GD&T Tol" icon="RECTANG" large onClick={() => props.onOpenDialog('tolerance')} />
+                {feat('advanced_annotate_gdt') && (
+                  <>
+                    <ToolBtn cmd="TABLE" label="Table" icon="ARRAY" large onClick={() => props.onOpenDialog('table')} />
+                    <ToolBtn cmd="TOLERANCE" label="GD&T Tol" icon="RECTANG" large onClick={() => props.onOpenDialog('tolerance')} />
+                  </>
+                )}
                 <div className="ribbon-col">
                   <ToolBtn cmd="LEADER" label="Leader" />
-                  <ToolBtn cmd="FIELD" label="Field" icon="TEXT" onClick={() => props.onOpenDialog('field')} />
-                  <ToolBtn cmd="ARCTEXT" label="ArcText" icon="ARC" />
+                  {feat('advanced_annotate_gdt') && (
+                    <>
+                      <ToolBtn cmd="FIELD" label="Field" icon="TEXT" onClick={() => props.onOpenDialog('field')} />
+                      <ToolBtn cmd="ARCTEXT" label="ArcText" icon="ARC" />
+                    </>
+                  )}
                 </div>
               </div>
-              <div className="ribbon-group-title">Text, Tables & GD&T</div>
+              <div className="ribbon-group-title">
+                {feat('advanced_annotate_gdt') ? 'Text, Tables & GD&T' : 'Text & Leaders'}
+              </div>
             </div>
             <div className="ribbon-group">
               <div className="ribbon-group-body">
@@ -406,38 +457,46 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
                 <ToolBtn cmd="DIMRADIUS" label="Radius" large />
                 <ToolBtn cmd="DIMDIAMETER" label="Diameter" large />
                 <div className="ribbon-col">
-                  <ToolBtn cmd="QDIM" label="QuickDim" icon="DIMLINEAR" />
+                  {feat('advanced_annotate_gdt') && <ToolBtn cmd="QDIM" label="QuickDim" icon="DIMLINEAR" />}
                   <ToolBtn cmd="DIMARC" label="Arc Len" icon="ARC" />
                   <ToolBtn cmd="DIMORDINATE" label="Ordinate" icon="POINT" />
                 </div>
                 <div className="ribbon-col">
                   <ToolBtn cmd="DIMCONTINUE" label="Continue" icon="DIMLINEAR" />
                   <ToolBtn cmd="DIMBASELINE" label="Baseline" icon="DIMLINEAR" />
-                  <ToolBtn cmd="DIMJOGGED" label="Jogged" icon="DIMRADIUS" />
+                  {feat('advanced_annotate_gdt') && <ToolBtn cmd="DIMJOGGED" label="Jogged" icon="DIMRADIUS" />}
                 </div>
                 <div className="ribbon-col">
                   <ToolBtn cmd="CENTERMARK" label="CtrMark" icon="POINT" />
                   <ToolBtn cmd="CENTERLINE" label="CtrLine" icon="LINE" />
-                  <ToolBtn cmd="DIMSPACE" label="DimSpace" icon="DIMLINEAR" />
+                  {feat('advanced_annotate_gdt') && <ToolBtn cmd="DIMSPACE" label="DimSpace" icon="DIMLINEAR" />}
                 </div>
               </div>
               <div className="ribbon-group-title">Dimensions & Centerlines</div>
             </div>
             <div className="ribbon-group">
               <div className="ribbon-group-body">
-                <ToolBtn cmd="STYLE" label="Styles & CTB" icon="UNITS" large onClick={() => props.onOpenDialog('styles')} />
+                {feat('advanced_annotate_gdt') && (
+                  <ToolBtn cmd="STYLE" label="Styles & CTB" icon="UNITS" large onClick={() => props.onOpenDialog('styles')} />
+                )}
                 <div className="ribbon-col">
                   <ToolBtn cmd="FIND" label="Find/Repl" icon="TEXT" onClick={() => props.onOpenDialog('find')} />
-                  <ToolBtn cmd="SPELL" label="Spell" icon="TEXT" onClick={() => props.onOpenDialog('spell')} />
-                  <ToolBtn cmd="CANNOSCALE" label={`1:${doc.settings.annotativeScale ?? 1}`} icon="SCALE" />
+                  {feat('advanced_annotate_gdt') && (
+                    <>
+                      <ToolBtn cmd="SPELL" label="Spell" icon="TEXT" onClick={() => props.onOpenDialog('spell')} />
+                      <ToolBtn cmd="CANNOSCALE" label={`1:${doc.settings.annotativeScale ?? 1}`} icon="SCALE" />
+                    </>
+                  )}
                 </div>
               </div>
-              <div className="ribbon-group-title">Styles & QA</div>
+              <div className="ribbon-group-title">
+                {feat('advanced_annotate_gdt') ? 'Styles & QA' : 'Text Search'}
+              </div>
             </div>
           </>
         )}
 
-        {tab === 'parametric' && (
+        {activeTab === 'parametric' && feat('parametric_constraints') && (
           <>
             <div className="ribbon-group">
               <div className="ribbon-group-body">
@@ -457,7 +516,7 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
           </>
         )}
 
-        {tab === 'view' && (
+        {activeTab === 'view' && (
           <>
             <div className="ribbon-group">
               <div className="ribbon-group-body">
@@ -466,12 +525,18 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
                 <ToolBtn cmd="VIEW" label="Named Views" icon="ZOOM" large onClick={() => props.onOpenDialog('views')} />
                 <ToolBtn cmd="UCS" label="2D UCS" icon="MOVE" large />
                 <div className="ribbon-col">
-                  <ToolBtn cmd="ISOPLANE" label={doc.settings.isometricSnap ? `Iso:${doc.settings.isoplane ?? 'top'}` : 'Iso Grid'} icon="GRID" />
-                  <ToolBtn cmd="VPORTS" label={`VP:${doc.tiledVports ?? '1'}`} icon="RECTANG" />
+                  {feat('sheets_publish_packaging') && (
+                    <>
+                      <ToolBtn cmd="ISOPLANE" label={doc.settings.isometricSnap ? `Iso:${doc.settings.isoplane ?? 'top'}` : 'Iso Grid'} icon="GRID" />
+                      <ToolBtn cmd="VPORTS" label={`VP:${doc.tiledVports ?? '1'}`} icon="RECTANG" />
+                    </>
+                  )}
                   <ToolBtn cmd="REGEN" label="Regen" />
                 </div>
               </div>
-              <div className="ribbon-group-title">Navigate, UCS & Viewports</div>
+              <div className="ribbon-group-title">
+                {feat('sheets_publish_packaging') ? 'Navigate, UCS & Viewports' : 'Navigate & UCS'}
+              </div>
             </div>
             <div className="ribbon-group">
               <div className="ribbon-group-body">
@@ -483,14 +548,18 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
                   <CadIcon name="LAYER" size={18} />
                   <span>Layers</span>
                 </button>
-                <ToolBtn cmd="TRACE" label="Review Trace" icon="REVCLOUD" large onClick={() => props.onOpenDialog('trace')} />
+                {feat('compare_data_qa') && (
+                  <ToolBtn cmd="TRACE" label="Review Trace" icon="REVCLOUD" large onClick={() => props.onOpenDialog('trace')} />
+                )}
                 <div className="ribbon-col">
                   <ToolBtn cmd="ISOLATEOBJECTS" label="Isolate" icon="LAYER" />
                   <ToolBtn cmd="HIDEOBJECTS" label="Hide Obj" icon="ERASE" />
                   <ToolBtn cmd="UNISOLATEOBJECTS" label="Show All" icon="LAYER" />
                 </div>
               </div>
-              <div className="ribbon-group-title">Palettes, Trace & Visibility</div>
+              <div className="ribbon-group-title">
+                {feat('compare_data_qa') ? 'Palettes, Trace & Visibility' : 'Palettes & Visibility'}
+              </div>
             </div>
             <div className="ribbon-group">
               <div className="ribbon-group-body">
@@ -509,7 +578,9 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
                 <div className="ribbon-col">
                   <ToolBtn cmd="ID" label="ID Point" icon="POINT" />
                   <ToolBtn cmd="LIST" label="List Info" icon="TEXT" />
-                  <ToolBtn cmd="LAYERSTATE" label="LayerStates" icon="LAYER" onClick={() => props.onOpenDialog('styles')} />
+                  {feat('sheets_publish_packaging') && (
+                    <ToolBtn cmd="LAYERSTATE" label="LayerStates" icon="LAYER" onClick={() => props.onOpenDialog('styles')} />
+                  )}
                 </div>
               </div>
               <div className="ribbon-group-title">Inquiry & Analysis</div>
@@ -517,75 +588,113 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
           </>
         )}
 
-        {tab === 'tools' && (
+        {activeTab === 'tools' && (
           <>
-            <div className="ribbon-group">
-              <div className="ribbon-group-body">
-                {aiEnabled && (
-                  <ToolBtn
-                    cmd="AICHAT"
-                    label="AI & Voice"
-                    icon="TEXT"
-                    large
-                    onClick={props.onToggleAiPanel}
-                    title="AI & Voice Assistant + Live MCP Co-pilot Bridge (AICHAT / AI / VOICE)"
-                  />
-                )}
-                <ToolBtn cmd="APPLOAD" label="CAD LISP & .SCR" icon="TEXT" large onClick={() => props.onOpenDialog('scripting')} />
-                <ToolBtn cmd="DWGCOMPARE" label="DWG Compare" icon="ZOOM" large onClick={() => props.onOpenDialog('compare')} />
-                <ToolBtn cmd="COUNT" label="Count" icon="ARRAY" large onClick={() => props.onOpenDialog('count')} />
-                <ToolBtn cmd="DATAEXTRACTION" label="BOM Extract" icon="ARRAY" large onClick={() => props.onOpenDialog('extract')} />
-                <ToolBtn cmd="AUDIT" label="Audit & Fix" icon="UNITS" large />
+            {(feat('automation_scripting') || feat('compare_data_qa')) && (
+              <div className="ribbon-group">
+                <div className="ribbon-group-body">
+                  {aiEnabled && feat('automation_scripting') && (
+                    <ToolBtn
+                      cmd="AICHAT"
+                      label="AI & Voice"
+                      icon="TEXT"
+                      large
+                      onClick={props.onToggleAiPanel}
+                      title="AI & Voice Assistant + Live MCP Co-pilot Bridge (AICHAT / AI / VOICE)"
+                    />
+                  )}
+                  {feat('automation_scripting') && (
+                    <ToolBtn cmd="APPLOAD" label="CAD LISP & .SCR" icon="TEXT" large onClick={() => props.onOpenDialog('scripting')} />
+                  )}
+                  {feat('compare_data_qa') && (
+                    <>
+                      <ToolBtn cmd="DWGCOMPARE" label="DWG Compare" icon="ZOOM" large onClick={() => props.onOpenDialog('compare')} />
+                      <ToolBtn cmd="COUNT" label="Count" icon="ARRAY" large onClick={() => props.onOpenDialog('count')} />
+                      <ToolBtn cmd="DATAEXTRACTION" label="BOM Extract" icon="ARRAY" large onClick={() => props.onOpenDialog('extract')} />
+                      <ToolBtn cmd="AUDIT" label="Audit & Fix" icon="UNITS" large />
+                    </>
+                  )}
+                </div>
+                <div className="ribbon-group-title">Automation, Compare & Data</div>
               </div>
-              <div className="ribbon-group-title">Automation, Compare & Data</div>
-            </div>
-            <div className="ribbon-group">
-              <div className="ribbon-group-body">
-                <ToolBtn cmd="BLEND" label="Blend" icon="SPLINE" large />
-                <ToolBtn cmd="SPLINECV" label="CV Spline" icon="SPLINE" large />
-                <ToolBtn cmd="ELLIPSEARC" label="Ellip Arc" icon="ELLIPSE" large />
-                <div className="ribbon-col">
-                  <ToolBtn cmd="BREAKATPOINT" label="Break1Pt" icon="TRIM" />
-                  <ToolBtn cmd="REVERSE" label="Reverse" icon="MIRROR" />
-                  <ToolBtn cmd="OOPS" label="Oops" icon="UNDO" />
+            )}
+            {(feat('regions_boolean_curves') || feat('power_edit_tools')) && (
+              <div className="ribbon-group">
+                <div className="ribbon-group-body">
+                  {feat('regions_boolean_curves') && (
+                    <>
+                      <ToolBtn cmd="BLEND" label="Blend" icon="SPLINE" large />
+                      <ToolBtn cmd="SPLINECV" label="CV Spline" icon="SPLINE" large />
+                      <ToolBtn cmd="ELLIPSEARC" label="Ellip Arc" icon="ELLIPSE" large />
+                    </>
+                  )}
+                  {feat('power_edit_tools') && (
+                    <>
+                      <div className="ribbon-col">
+                        <ToolBtn cmd="BREAKATPOINT" label="Break1Pt" icon="TRIM" />
+                        <ToolBtn cmd="REVERSE" label="Reverse" icon="MIRROR" />
+                        <ToolBtn cmd="OOPS" label="Oops" icon="UNDO" />
+                      </div>
+                      <div className="ribbon-col">
+                        <ToolBtn cmd="LASSO" label="Lasso" icon="SPLINE" />
+                        <ToolBtn cmd="FENCE" label="Fence" icon="LINE" />
+                        <ToolBtn cmd="SELECTSIMILAR" label="SelSimilar" icon="QSELECT" />
+                      </div>
+                    </>
+                  )}
                 </div>
-                <div className="ribbon-col">
-                  <ToolBtn cmd="LASSO" label="Lasso" icon="SPLINE" />
-                  <ToolBtn cmd="FENCE" label="Fence" icon="LINE" />
-                  <ToolBtn cmd="SELECTSIMILAR" label="SelSimilar" icon="QSELECT" />
-                </div>
+                <div className="ribbon-group-title">Advanced Edit & Select</div>
               </div>
-              <div className="ribbon-group-title">Advanced Edit & Select</div>
-            </div>
-            <div className="ribbon-group">
-              <div className="ribbon-group-body">
-                <div className="ribbon-col">
-                  <ToolBtn cmd="TXTEXP" label="TxtExp" icon="EXPLODE" />
-                  <ToolBtn cmd="BURST" label="Burst" icon="EXPLODE" />
-                  <ToolBtn cmd="TCASE" label="TextCase" icon="TEXT" />
+            )}
+            {(feat('power_edit_tools') || feat('regions_boolean_curves') || feat('automation_scripting')) && (
+              <div className="ribbon-group">
+                <div className="ribbon-group-body">
+                  {feat('power_edit_tools') && (
+                    <div className="ribbon-col">
+                      <ToolBtn cmd="TXTEXP" label="TxtExp" icon="EXPLODE" />
+                      <ToolBtn cmd="BURST" label="Burst" icon="EXPLODE" />
+                      <ToolBtn cmd="TCASE" label="TextCase" icon="TEXT" />
+                    </div>
+                  )}
+                  {(feat('regions_boolean_curves') || feat('power_edit_tools')) && (
+                    <div className="ribbon-col">
+                      {feat('regions_boolean_curves') && <ToolBtn cmd="SUPERHATCH" label="SuperHatch" icon="HATCH" />}
+                      {feat('power_edit_tools') && (
+                        <>
+                          <ToolBtn cmd="FLATTEN" label="Flatten" icon="MOVE" />
+                          <ToolBtn cmd="NCOPY" label="NCopy" icon="COPY" />
+                        </>
+                      )}
+                    </div>
+                  )}
+                  {feat('automation_scripting') && (
+                    <ToolBtn cmd="ALIASEDIT" label="Aliases" icon="UNITS" large onClick={() => props.onOpenDialog('aliases')} />
+                  )}
                 </div>
-                <div className="ribbon-col">
-                  <ToolBtn cmd="SUPERHATCH" label="SuperHatch" icon="HATCH" />
-                  <ToolBtn cmd="FLATTEN" label="Flatten" icon="MOVE" />
-                  <ToolBtn cmd="NCOPY" label="NCopy" icon="COPY" />
-                </div>
-                <ToolBtn cmd="ALIASEDIT" label="Aliases" icon="UNITS" large onClick={() => props.onOpenDialog('aliases')} />
+                <div className="ribbon-group-title">Power Tools & Aliases</div>
               </div>
-              <div className="ribbon-group-title">Power Tools & Aliases</div>
-            </div>
+            )}
           </>
         )}
 
-        {tab === 'output' && (
+        {activeTab === 'output' && (
           <>
             <div className="ribbon-group">
               <div className="ribbon-group-body">
-                <ToolBtn cmd="LAYOUT" label="Layouts & MVIEW" icon="RECTANG" large onClick={() => props.onOpenDialog('layouts')} />
+                {feat('sheets_publish_packaging') && (
+                  <ToolBtn cmd="LAYOUT" label="Layouts & MVIEW" icon="RECTANG" large onClick={() => props.onOpenDialog('layouts')} />
+                )}
                 <ToolBtn cmd="PLOT" label="Plot PDF" large onClick={() => props.onOpenDialog('plot')} />
-                <ToolBtn cmd="PUBLISH" label="Publish Set" icon="PLOT" large onClick={() => props.onOpenDialog('layouts')} />
-                <ToolBtn cmd="ETRANSMIT" label="eTransmit ZIP" icon="SAVE" large onClick={props.onExportETransmit} />
+                {feat('sheets_publish_packaging') && (
+                  <>
+                    <ToolBtn cmd="PUBLISH" label="Publish Set" icon="PLOT" large onClick={() => props.onOpenDialog('layouts')} />
+                    <ToolBtn cmd="ETRANSMIT" label="eTransmit ZIP" icon="SAVE" large onClick={props.onExportETransmit} />
+                  </>
+                )}
               </div>
-              <div className="ribbon-group-title">Sheets, Publish & Package</div>
+              <div className="ribbon-group-title">
+                {feat('sheets_publish_packaging') ? 'Sheets, Publish & Package' : 'Plot & Print'}
+              </div>
             </div>
             <div className="ribbon-group">
               <div className="ribbon-group-body">
@@ -594,7 +703,9 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
                 <ToolBtn cmd="SAVE" label="Save .f2d" icon="SAVE" large onClick={props.onSaveF2d} title="Save native Desk2D .f2d project" />
                 <ToolBtn cmd="SVGOUT" label="Export SVG" icon="SAVE" large onClick={props.onExportSvg} />
                 <ToolBtn cmd="PNG" label="Export PNG" icon="SAVE" large onClick={props.onExportPng} />
-                <ToolBtn cmd="TEMPLATE" label="Save .dwt" icon="SAVE" large onClick={props.onSaveTemplate} />
+                {feat('sheets_publish_packaging') && (
+                  <ToolBtn cmd="TEMPLATE" label="Save .dwt" icon="SAVE" large onClick={props.onSaveTemplate} />
+                )}
               </div>
               <div className="ribbon-group-title">CAD & Vector Export</div>
             </div>

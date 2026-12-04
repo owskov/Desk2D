@@ -15,10 +15,14 @@ import {
   DrawingSettings,
   DwgCompareResult,
   EntityType,
+  FEATURE_GRADUATION_POLICY,
+  FEATURE_REGISTRY,
   FileAssociationStatusResponse,
+  getFeatureGraduationSummary,
   HELP_CATEGORY_LABELS,
   HELP_QUICK_TOPICS,
   HelpArticleCategory,
+  isFeatureGraduated,
   LayoutConfig,
   NamedView,
   PAPER_SIZES_MM,
@@ -78,6 +82,8 @@ interface DialogsProps {
   activeBeditBlock?: string | null;
   defaultDrawingFormat: DefaultDrawingFormat;
   onUpdateDefaultDrawingFormat: (format: DefaultDrawingFormat) => void;
+  showPreviewFeatures: boolean;
+  onUpdateShowPreviewFeatures: (enabled: boolean) => void;
   fileAssocStatus: FileAssociationStatusResponse | null;
   fileAssocLoading: boolean;
   fileAssocBusy: boolean;
@@ -254,6 +260,7 @@ export const Dialogs: React.FC<DialogsProps> = (props) => {
             settings={doc.settings}
             dimStyle={doc.dimStyle}
             defaultDrawingFormat={props.defaultDrawingFormat}
+            showPreviewFeatures={props.showPreviewFeatures}
             fileAssocStatus={props.fileAssocStatus}
             fileAssocLoading={props.fileAssocLoading}
             fileAssocBusy={props.fileAssocBusy}
@@ -261,6 +268,7 @@ export const Dialogs: React.FC<DialogsProps> = (props) => {
             suppressDefaultAppPrompt={props.suppressDefaultAppPrompt}
             onClose={onClose}
             onSaveDefaultDrawingFormat={props.onUpdateDefaultDrawingFormat}
+            onSaveShowPreviewFeatures={props.onUpdateShowPreviewFeatures}
             onRefreshFileAssociations={props.onRefreshFileAssociations}
             onApplyFileAssociations={props.onApplyFileAssociations}
             onOpenWindowsDefaultApps={props.onOpenWindowsDefaultApps}
@@ -985,6 +993,7 @@ const UnitsModal: React.FC<{
   settings: DrawingSettings;
   dimStyle: DimStyle;
   defaultDrawingFormat: DefaultDrawingFormat;
+  showPreviewFeatures: boolean;
   fileAssocStatus: FileAssociationStatusResponse | null;
   fileAssocLoading: boolean;
   fileAssocBusy: boolean;
@@ -992,6 +1001,7 @@ const UnitsModal: React.FC<{
   suppressDefaultAppPrompt: boolean;
   onClose: () => void;
   onSaveDefaultDrawingFormat: (format: DefaultDrawingFormat) => void;
+  onSaveShowPreviewFeatures: (enabled: boolean) => void;
   onRefreshFileAssociations: () => void;
   onApplyFileAssociations: (
     extensions: CadAssociationExt[],
@@ -1005,6 +1015,7 @@ const UnitsModal: React.FC<{
   settings,
   dimStyle,
   defaultDrawingFormat,
+  showPreviewFeatures,
   fileAssocStatus,
   fileAssocLoading,
   fileAssocBusy,
@@ -1012,6 +1023,7 @@ const UnitsModal: React.FC<{
   suppressDefaultAppPrompt,
   onClose,
   onSaveDefaultDrawingFormat,
+  onSaveShowPreviewFeatures,
   onRefreshFileAssociations,
   onApplyFileAssociations,
   onOpenWindowsDefaultApps,
@@ -1022,7 +1034,9 @@ const UnitsModal: React.FC<{
   const [s, setS] = useState<DrawingSettings>({ ...settings });
   const [ds, setDs] = useState<DimStyle>({ ...dimStyle });
   const [newFileFormat, setNewFileFormat] = useState<DefaultDrawingFormat>(defaultDrawingFormat);
+  const [previewEnabled, setPreviewEnabled] = useState<boolean>(showPreviewFeatures);
   const [suppressPrompt, setSuppressPrompt] = useState<boolean>(suppressDefaultAppPrompt);
+  const graduationSummary = useMemo(() => getFeatureGraduationSummary(), []);
   const [assocSelected, setAssocSelected] = useState<Set<CadAssociationExt>>(
     () =>
       new Set<CadAssociationExt>(
@@ -1069,6 +1083,67 @@ const UnitsModal: React.FC<{
         <p className="span-2 prop-hint" style={{ marginTop: -4, marginBottom: 4 }}>
           Ctrl+N (Desktop App) and Alt+N (Web Browser) open a new blank drawing in this format. Ctrl+S saves each tab in its active format.
         </p>
+
+        <div className="span-2 prop-section-title" style={{ marginTop: 6 }}>Workspace &amp; Preview Features</div>
+        <div className="span-2 feature-gate-box">
+          <label className="check-inline">
+            <input
+              type="checkbox"
+              data-testid="settings-preview-features-toggle"
+              checked={previewEnabled}
+              onChange={(e) => setPreviewEnabled(e.target.checked)}
+            />
+            <span>
+              <strong>Show Preview / Experimental Features</strong>{' '}
+              <span className="preview-badge">
+                {graduationSummary.pendingPreviewGroups} pending flow sign-off
+              </span>
+            </span>
+          </label>
+          <p className="prop-hint" style={{ margin: '4px 0 6px' }}>
+            By default Desk2D shows only verified Core 2D Drafting tools. Enable Preview Features to reveal
+            Parametric Constraints, CAM/Nesting, Symbol Palettes, CAD LISP, Compare/BOM, XREFs &amp; Power Tools
+            while their CAD workflows are being verified. Existing DWG/DXF drawings always open and save normally.
+          </p>
+          <details className="feature-gate-details">
+            <summary>
+              Feature graduation status ({FEATURE_GRADUATION_POLICY === 'testlab_and_owner' ? 'Policy: Test Lab L3 + Owner Sign-Off' : 'Policy: Test Lab L3'})
+            </summary>
+            <table className="help-table feature-gate-table">
+              <thead>
+                <tr>
+                  <th>Feature Group</th>
+                  <th>Status</th>
+                  <th>Test Lab L3</th>
+                  <th>Owner</th>
+                </tr>
+              </thead>
+              <tbody>
+                {FEATURE_REGISTRY.map((spec) => {
+                  const graduated = isFeatureGraduated(spec);
+                  return (
+                    <tr key={spec.id}>
+                      <td>
+                        <strong>{spec.label}</strong>
+                      </td>
+                      <td>
+                        {spec.tier === 'core' ? (
+                          <span className="gate-status core">Core</span>
+                        ) : graduated ? (
+                          <span className="gate-status core">Approved</span>
+                        ) : (
+                          <span className="gate-status preview">Preview</span>
+                        )}
+                      </td>
+                      <td>{spec.l3TestLabVerified ? '✓' : '—'}</td>
+                      <td>{spec.ownerApproved ? '✓' : '—'}</td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </details>
+        </div>
 
         <div className="span-2 prop-section-title" style={{ marginTop: 6 }}>Windows Default App & File Associations</div>
         <div className="span-2">
@@ -1216,6 +1291,9 @@ const UnitsModal: React.FC<{
             };
             if (newFileFormat !== defaultDrawingFormat) {
               onSaveDefaultDrawingFormat(newFileFormat);
+            }
+            if (previewEnabled !== showPreviewFeatures) {
+              onSaveShowPreviewFeatures(previewEnabled);
             }
             if (suppressPrompt !== suppressDefaultAppPrompt) {
               onSaveSuppressDefaultAppPrompt(suppressPrompt);

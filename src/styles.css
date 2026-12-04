@@ -2252,3 +2252,68 @@ html, body, #root {
     min-width: 0;
   }
 }
+
+/* ---------- FEATURE MATURITY / PREVIEW GATE ---------- */
+.preview-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 6px;
+  border-radius: 99px;
+  font-size: 10px;
+  font-weight: 600;
+  background: rgba(251, 191, 36, 0.16);
+  color: #fde68a;
+  border: 1px solid rgba(251, 191, 36, 0.4);
+  white-space: nowrap;
+}
+.cad-app[data-theme='light'] .preview-badge {
+  background: #fef3c7;
+  color: #92400e;
+  border-color: #d97706;
+}
+.feature-gate-box {
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--bg-panel-alt);
+}
+.feature-gate-details {
+  margin-top: 6px;
+}
+.feature-gate-details > summary {
+  cursor: pointer;
+  font-size: 11px;
+  color: var(--accent);
+  user-select: none;
+}
+.feature-gate-table {
+  margin-top: 6px;
+  font-size: 11px;
+}
+.gate-status {
+  display: inline-block;
+  padding: 1px 6px;
+  border-radius: 4px;
+  font-size: 10px;
+  font-weight: 600;
+}
+.gate-status.core {
+  background: rgba(74, 222, 128, 0.14);
+  color: var(--green);
+  border: 1px solid rgba(74, 222, 128, 0.35);
+}
+.cad-app[data-theme='light'] .gate-status.core {
+  background: #dcfce7;
+  color: #166534;
+  border-color: #16a34a;
+}
+.gate-status.preview {
+  background: rgba(251, 191, 36, 0.14);
+  color: #fde68a;
+  border: 1px solid rgba(251, 191, 36, 0.35);
+}
+.cad-app[data-theme='light'] .gate-status.preview {
+  background: #fef3c7;
+  color: #92400e;
+  border-color: #d97706;
+}

@@ -21,3 +21,4 @@ export * from './v4BlockAndDataOps';
 export * from './v4StrokeFonts';
 export * from './v4SymbolLibrary';
 export * from './workerPool';
+export * from './featureRegistry';
