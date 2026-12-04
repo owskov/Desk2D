@@ -2,6 +2,42 @@
   "$comment": "Chronological changelog (newest first). Prepend a new release object here and run `npm run build` to publish it on /changelog/ and /da/changelog/. Set per-release `status` ('pre-release' | 'released') and optional `featureId` on highlights to deep-link into /features/.",
   "releases": [
     {
+      "version": "1.0.0-beta.2",
+      "date": "2026-12-04",
+      "status": "released",
+      "headlineEn": "Stable Core 2D workspace, 1-click Windows Installer (.exe/.msi) & opt-in Preview toggle",
+      "headlineDa": "Stabilt Core 2D-arbejdsrum, 1-klik Windows-installer (.exe/.msi) & tilvalgs-Preview",
+      "headlinePreEn": "Stable Core 2D workspace & 1-click Windows Installer (in preparation)",
+      "headlinePreDa": "Stabilt Core 2D-arbejdsrum & 1-klik Windows-installer (under klargøring)",
+      "summaryEn": "Milestone 1 of the Desk2D Roadmap: launches into a clean, focused Core 2D Drafting UI while keeping advanced modules safely opt-in under Settings → Show Preview / Experimental Features until each group completes UI polish and Test Lab L3 verification.",
+      "summaryDa": "Milepæl 1 i Desk2D-roadmappet: åbner i et rent, fokuseret Core 2D-arbejdsrum, mens avancerede moduler ligger sikkert som tilvalg under Settings → Show Preview / Experimental Features, indtil hver gruppe har fået fuld UI-polish og Test Lab L3-godkendelse.",
+      "highlights": [
+        {
+          "tagEn": "Core 2D UI",
+          "tagDa": "Core 2D-UI",
+          "featureId": "lt-workflow-essentials",
+          "commands": ["LINE", "PLINE", "HATCH", "OFFSET", "TRIM", "FILLET", "DIMLINEAR", "LAYER", "PLOT"],
+          "en": "Clean default workspace focused on verified everyday 2D drafting: drawing, editing, dimensions, text, layers, basic blocks, hover inquiry, and local .dwg/.dxf/.f2d/.pdf/.svg I/O.",
+          "da": "Rent standard-arbejdsrum fokuseret på gennemtestet hverdags-2D-tegning: tegning, redigering, målsætning, tekst, lag, basisblokke, opmåling og lokal .dwg/.dxf/.f2d/.pdf/.svg I/O."
+        },
+        {
+          "tagEn": "Windows Installer",
+          "tagDa": "Windows-installer",
+          "commands": ["OPTIONS", "DEFAULTAPPS"],
+          "en": "Native 2.9 MB 1-click Windows x64 Setup (.exe) and .msi installers with automatic Start Menu shortcuts and .dwg/.dxf/.f2d/.dwt file associations, plus an updated Click'n'Run Portable ZIP with Desk2D.cmd in the root folder.",
+          "da": "Nativ 2,9 MB 1-klik Windows x64 Setup (.exe) og .msi-installer med automatiske Start-menu-genveje og .dwg/.dxf/.f2d/.dwt-filtilknytninger, samt opdateret portabel ZIP med Desk2D.cmd direkte i roden."
+        },
+        {
+          "tagEn": "Preview & Nesting",
+          "tagDa": "Preview & Nesting",
+          "featureId": "geomdoctor-kerf-nest",
+          "commands": ["NEST", "GEOMDOCTOR", "KERFCOMP", "DOFCHECK", "DYNBLOCKEDITOR"],
+          "en": "Advanced feature groups (CNC/Nesting, Parametric, Dynamic Blocks, Symbols, Scripting, Compare) are opt-in in Settings → Preview, including the upgraded true-shape 2D nesting engine. Existing drawings with preview entities always open and round-trip cleanly.",
+          "da": "Avancerede funktionsgrupper (CNC/Nesting, Parametrisk, Dynamiske blokke, Symboler, Scripting, Sammenligning) slås til under Settings → Preview, inkl. den opgraderede true-shape 2D nesting-motor. Eksisterende tegninger åbner og gemmer altid tabfrit."
+        }
+      ]
+    },
+    {
       "version": "1.0.0-beta.1",
       "date": "2026-12-04",
       "status": "released",
