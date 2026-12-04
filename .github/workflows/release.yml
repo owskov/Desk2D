@@ -192,23 +192,29 @@ jobs:
             Copy-Item -LiteralPath $sourceZip -Destination (Join-Path $outDir "Desk2D-v$ver-source.zip") -Force
           }
 
-          # 2. Tauri NSIS Setup .exe
+          # 2. Tauri NSIS Setup .exe (+ individual .sha256)
           $nsisExe = Get-ChildItem -Path 'src-tauri\target\release\bundle\nsis' -Filter '*-setup.exe' -File | Select-Object -First 1
           if (-not $nsisExe) {
             throw 'NSIS setup .exe not found under src-tauri/target/release/bundle/nsis'
           }
-          Copy-Item -LiteralPath $nsisExe.FullName -Destination (Join-Path $outDir "Desk2D-v$ver-win-x64-setup.exe") -Force
+          $nsisOut = Join-Path $outDir "Desk2D-v$ver-win-x64-setup.exe"
+          Copy-Item -LiteralPath $nsisExe.FullName -Destination $nsisOut -Force
+          $nsisHash = (Get-FileHash -LiteralPath $nsisOut -Algorithm SHA256).Hash.ToLowerInvariant()
+          Set-Content -LiteralPath "$nsisOut.sha256" -Value "$nsisHash  Desk2D-v$ver-win-x64-setup.exe" -Encoding ASCII
 
-          # 3. Tauri WiX .msi
+          # 3. Tauri WiX .msi (+ individual .sha256)
           $msiFile = Get-ChildItem -Path 'src-tauri\target\release\bundle\msi' -Filter '*.msi' -File | Select-Object -First 1
           if (-not $msiFile) {
             throw 'WiX .msi not found under src-tauri/target/release/bundle/msi'
           }
-          Copy-Item -LiteralPath $msiFile.FullName -Destination (Join-Path $outDir "Desk2D-v$ver-win-x64.msi") -Force
+          $msiOut = Join-Path $outDir "Desk2D-v$ver-win-x64.msi"
+          Copy-Item -LiteralPath $msiFile.FullName -Destination $msiOut -Force
+          $msiHash = (Get-FileHash -LiteralPath $msiOut -Algorithm SHA256).Hash.ToLowerInvariant()
+          Set-Content -LiteralPath "$msiOut.sha256" -Value "$msiHash  Desk2D-v$ver-win-x64.msi" -Encoding ASCII
 
           # 4. Compute SHA256SUMS.txt
           $lines = @()
-          foreach ($f in (Get-ChildItem -Path $outDir -File | Sort-Object Name)) {
+          foreach ($f in (Get-ChildItem -Path $outDir -File | Where-Object { $_.Extension -ne '.sha256' } | Sort-Object Name)) {
             $hash = (Get-FileHash -LiteralPath $f.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
             $lines += "$hash  $($f.Name)"
           }
