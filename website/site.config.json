@@ -24,7 +24,7 @@
       "labelDa": "Windows-installationspakke (x64)",
       "url": "https://github.com/owskov/Desk2D/releases/download/v1.0.0-beta.2/Desk2D-v1.0.0-beta.2-win-x64-setup.exe",
       "fileName": "Desk2D-v1.0.0-beta.2-win-x64-setup.exe",
-      "size": "2.9 MB",
+      "size": "3.1 MB",
       "sha256Url": "https://github.com/owskov/Desk2D/releases/download/v1.0.0-beta.2/Desk2D-v1.0.0-beta.2-win-x64-setup.exe.sha256",
       "sourceUrl": "https://github.com/owskov/Desk2D/releases/download/v1.0.0-beta.2/Desk2D-v1.0.0-beta.2-source.zip",
       "sourceNote": "Corresponding GPL-3.0-or-later source archive for the Windows release (Desk2D source plus the exact LibreDWG fork, bindings and build scripts) is published alongside the installer.",

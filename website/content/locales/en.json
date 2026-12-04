@@ -485,7 +485,7 @@
     "num": "07",
     "tag": "Get Desk2D",
     "titleLiveBoth": "Start in seconds — browser or 1-click Windows install.",
-    "ledeLiveBoth": "Use Desk2D locally in a Chromium browser on Windows, macOS or Linux, or install the 2.9 MB native Windows desktop app with automatic Start menu shortcuts and DWG/DXF file associations.",
+    "ledeLiveBoth": "Use Desk2D locally in a Chromium browser on Windows, macOS or Linux, or install the 3.1 MB native Windows desktop app with automatic Start menu shortcuts and DWG/DXF file associations.",
     "titleLiveDemo": "Start in seconds — locally in your browser.",
     "ledeLiveDemo": "Run Desk2D locally in a Chromium browser on Windows, macOS or Linux with zero installation. Your drawings never leave your machine.",
     "titleLiveDl": "Download the portable Windows package.",
@@ -505,7 +505,7 @@
     "winTitle": "{{downloads.primary.label}}",
     "winBtn": "Download {{downloads.primary.fileName}}",
     "winSteps": [
-      "Download and run the 2.9 MB Windows installer (works per user without admin rights, or for all users).",
+      "Download and run the 3.1 MB Windows installer (works per user without admin rights, or for all users).",
       "Follow the quick installer — Start Menu shortcut and .dwg, .dxf, .f2d & .dwt file associations are registered automatically.",
       "Open Desk2D from the Start Menu or double-click any DWG/DXF drawing (or grab the no-install Portable ZIP below)."
     ],

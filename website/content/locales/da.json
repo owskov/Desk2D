@@ -485,7 +485,7 @@
     "num": "07",
     "tag": "Kom i gang",
     "titleLiveBoth": "Klar på få sekunder — i browseren eller med 1-kliks Windows-installation.",
-    "ledeLiveBoth": "Brug Desk2D lokalt i en Chromium-browser på Windows, macOS eller Linux, eller installér den 2,9 MB Windows desktop-app med automatiske Startmenu-genveje og DWG/DXF-filtilknytninger.",
+    "ledeLiveBoth": "Brug Desk2D lokalt i en Chromium-browser på Windows, macOS eller Linux, eller installér den 3,1 MB Windows desktop-app med automatiske Startmenu-genveje og DWG/DXF-filtilknytninger.",
     "titleLiveDemo": "Klar på få sekunder — lokalt i din browser.",
     "ledeLiveDemo": "Kør Desk2D lokalt i en Chromium-browser på Windows, macOS eller Linux uden installation. Dine tegninger forlader aldrig din computer.",
     "titleLiveDl": "Download den portable Windows-pakke.",
@@ -505,7 +505,7 @@
     "winTitle": "{{downloads.primary.labelDa}}",
     "winBtn": "Download {{downloads.primary.fileName}}",
     "winSteps": [
-      "Hent og kør den 2,9 MB Windows-installationspakke (virker pr. bruger uden admin-rettigheder, eller for alle brugere).",
+      "Hent og kør den 3,1 MB Windows-installationspakke (virker pr. bruger uden admin-rettigheder, eller for alle brugere).",
       "Følg guiden — Startmenu-genvej og filtilknytninger til .dwg, .dxf, .f2d og .dwt opsættes automatisk.",
       "Start Desk2D fra Startmenuen eller dobbeltklik direkte på en DWG-/DXF-tegning (eller brug Portable ZIP nedenfor, hvis du vil køre uden installation)."
     ],
