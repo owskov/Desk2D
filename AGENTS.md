@@ -12,7 +12,7 @@
 2. **Never commit personal machine paths or private user/customer data:**
    - Never hardcode local filesystem paths (e.g. `C:\Users\...`, `C:\Dev\...`, `D:\Dropbox\...`) in code, tests, reports, or docs. Always use relative paths, environment variables, or CLI flags.
    - Never commit private or customer CAD drawings (`.dwg`, `.dxf`, `.f2d`, `.pdf`) or leak their filenames/paths into tracked manifests, test logs, or history ledgers.
-   - `test-lab/corpus/local-dropbox/` and `test-lab/corpus/local-manifest.json` must remain strictly gitignored. Public fixtures under `test-lab/corpus/public/` must be open-source, public-domain, or synthetic with documented provenance/license.
+   - `test-lab/corpus/local-dropbox/`, `test-lab/corpus/local-manifest.json`, and `private/` must remain strictly gitignored. Never commit owner-only launch plans, marketing strategy, or internal audit reports into the public repository — keep them in `private/`. Public fixtures under `test-lab/corpus/public/` must be open-source, public-domain, or synthetic with documented provenance/license.
 3. **Never touch unrelated git worktrees:**
    - Do not modify or delete sibling worktrees created for separate development threads unless the user explicitly asks for branch/worktree cleanup.
 

@@ -33,3 +33,6 @@ test-lab/corpus/local-manifest.json
 playwright-report/
 test-results/
 .wrangler/
+
+# Owner-only private planning, strategy, and internal audit notes (NEVER commit)
+private/
