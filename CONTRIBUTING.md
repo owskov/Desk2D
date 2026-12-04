@@ -1,6 +1,11 @@
 # Contributing to Desk2D
 
-Thank you for contributing to Desk2D! This project is strictly focused on fast, reliable, open-source **2D CAD drafting** under `GPL-3.0-or-later`.
+Thank you for contributing to Desk2D! This is a **public open-source repository** strictly focused on fast, reliable **2D CAD drafting** under `GPL-3.0-or-later`. Please also read [`AGENTS.md`](./AGENTS.md) for repository-wide engineering and public-hygiene rules.
+
+## Public Repository Hygiene
+- **No secrets or credentials:** Never commit tokens, API keys, `.env` files, or private keys.
+- **No local paths or private CAD files:** Use relative paths and open-source/synthetic fixtures only (`test-lab/corpus/local-dropbox/` is gitignored and must never be committed or referenced by personal filename).
+- **Licensing:** All contributions are licensed under `GPL-3.0-or-later`.
 
 ## Engineering Rules
 1. **Strictly 2D CAD:** Do not add 3D modeling pipelines or heavy WebGL/Three.js dependencies.

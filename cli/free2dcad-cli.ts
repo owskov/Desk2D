@@ -2,6 +2,7 @@
 import fs from 'node:fs';
 import fsp from 'node:fs/promises';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import {
   AgentSessionManager,
   executeAgentTool,
@@ -239,7 +240,22 @@ function createCliHostIO(workspace?: string) {
   };
 }
 
-async function runCli(argv: string[]): Promise<number> {
+export class CliParseError extends Error {
+  readonly errorKind = 'parse_error';
+  constructor(message: string) {
+    super(message);
+    this.name = 'CliParseError';
+  }
+}
+
+function extractWarnings(data: unknown): string[] {
+  if (!data || typeof data !== 'object') return [];
+  const rec = data as { warnings?: unknown; openWarnings?: unknown };
+  const raw = Array.isArray(rec.warnings) ? rec.warnings : Array.isArray(rec.openWarnings) ? rec.openWarnings : [];
+  return raw.map((w) => String(w)).filter(Boolean);
+}
+
+export async function runCli(argv: string[]): Promise<number> {
   const { command, positionals, flags } = parseCli(argv);
   const asJson = flags.json === true;
 
@@ -258,22 +274,36 @@ async function runCli(argv: string[]): Promise<number> {
   const hostIO = createCliHostIO(workspace);
   const sessionMgr = new AgentSessionManager();
 
-  const emit = (payload: Record<string, unknown>, textLine: string) => {
+  const emit = (payload: Record<string, unknown>, textLine: string, openWarnings: string[] = []) => {
     if (asJson) {
-      process.stdout.write(`${JSON.stringify(payload, null, 2)}\n`);
+      const merged =
+        openWarnings.length > 0 && !('openWarnings' in payload)
+          ? { ...payload, openWarnings }
+          : payload;
+      process.stdout.write(`${JSON.stringify(merged, null, 2)}\n`);
     } else {
+      for (const w of openWarnings) {
+        process.stderr.write(`Warning: ${w}\n`);
+      }
       process.stdout.write(`${textLine}\n`);
     }
+  };
+
+  const openOrThrowParseError = async (filePath: string) => {
+    const openRes = await executeAgentTool(sessionMgr, 'cad_open', { path: filePath }, hostIO);
+    if (!openRes.ok) {
+      throw new CliParseError(openRes.error || openRes.summary);
+    }
+    return extractWarnings(openRes.data);
   };
 
   switch (command) {
     case 'inspect': {
       const file = positionals[0];
-      const openRes = await executeAgentTool(sessionMgr, 'cad_open', { path: file }, hostIO);
-      if (!openRes.ok) throw new Error(openRes.error || openRes.summary);
+      const openWarnings = await openOrThrowParseError(file);
       const sumRes = await executeAgentTool(sessionMgr, 'cad_inspect_summary', {}, hostIO);
       if (!sumRes.ok) throw new Error(sumRes.error || sumRes.summary);
-      emit(sumRes.data ?? {}, sumRes.summary);
+      emit(sumRes.data ?? {}, sumRes.summary, openWarnings);
       return 0;
     }
 
@@ -294,9 +324,9 @@ async function runCli(argv: string[]): Promise<number> {
 
       const loadedScript = await hostIO.readTextFile!(scriptFile);
 
+      let openWarnings: string[] = [];
       if (typeof flags.in === 'string') {
-        const openRes = await executeAgentTool(sessionMgr, 'cad_open', { path: flags.in }, hostIO);
-        if (!openRes.ok) throw new Error(openRes.error || openRes.summary);
+        openWarnings = await openOrThrowParseError(flags.in);
       } else if (typeof flags.units === 'string') {
         const newRes = await executeAgentTool(sessionMgr, 'cad_new_drawing', { units: flags.units }, hostIO);
         if (!newRes.ok) throw new Error(newRes.error || newRes.summary);
@@ -324,6 +354,7 @@ async function runCli(argv: string[]): Promise<number> {
       emit(
         { ok: true, summary: runRes.summary, ...(saveSummary ? { saved: saveSummary } : {}), data: runRes.data },
         saveSummary ? `${runRes.summary}\n${saveSummary}` : runRes.summary,
+        openWarnings,
       );
       return 0;
     }
@@ -335,8 +366,7 @@ async function runCli(argv: string[]): Promise<number> {
         throw new Error(`Invalid --theme "${flags.theme}". Expected "light" or "dark".`);
       }
       const format = inferExportFormat(outFile, typeof flags.format === 'string' ? flags.format : undefined);
-      const openRes = await executeAgentTool(sessionMgr, 'cad_open', { path: inFile }, hostIO);
-      if (!openRes.ok) throw new Error(openRes.error || openRes.summary);
+      const openWarnings = await openOrThrowParseError(inFile);
       const saveRes = await executeAgentTool(
         sessionMgr,
         'cad_save_or_export',
@@ -350,7 +380,7 @@ async function runCli(argv: string[]): Promise<number> {
         hostIO,
       );
       if (!saveRes.ok) throw new Error(saveRes.error || saveRes.summary);
-      emit({ ok: true, summary: saveRes.summary, data: saveRes.data }, saveRes.summary);
+      emit({ ok: true, summary: saveRes.summary, data: saveRes.data }, saveRes.summary, openWarnings);
       return 0;
     }
 
@@ -358,8 +388,7 @@ async function runCli(argv: string[]): Promise<number> {
       const fileA = positionals[0];
       const fileB = positionals[1];
       const tol = typeof flags.tol === 'string' ? parseStrictFiniteNumber(flags.tol, 'tol', { min: 0 }) : 1e-6;
-      const openRes = await executeAgentTool(sessionMgr, 'cad_open', { path: fileA }, hostIO);
-      if (!openRes.ok) throw new Error(openRes.error || openRes.summary);
+      const warningsA = await openOrThrowParseError(fileA);
       const cmpRes = await executeAgentTool(
         sessionMgr,
         'cad_measure_and_check',
@@ -367,7 +396,21 @@ async function runCli(argv: string[]): Promise<number> {
         hostIO,
       );
       if (!cmpRes.ok) throw new Error(cmpRes.error || cmpRes.summary);
-      emit(cmpRes.data ?? {}, cmpRes.summary);
+      const warningsB = extractWarnings(cmpRes.data);
+      const labelA = path.basename(fileA);
+      const labelB = path.basename(fileB);
+      const taggedA = warningsA.map((w) => `[${labelA}] ${w}`);
+      const taggedB = warningsB.map((w) => `[${labelB}] ${w}`);
+      const allWarnings = [...taggedA, ...taggedB];
+      const cmpData = { ...(cmpRes.data ?? {}) };
+      if (allWarnings.length > 0) {
+        cmpData.openWarnings = allWarnings;
+        cmpData.openWarningsByFile = {
+          ...(taggedA.length > 0 ? { [labelA]: warningsA } : {}),
+          ...(taggedB.length > 0 ? { [labelB]: warningsB } : {}),
+        };
+      }
+      emit(cmpData, cmpRes.summary, allWarnings);
       return 0;
     }
 
@@ -390,8 +433,7 @@ async function runCli(argv: string[]): Promise<number> {
         throw new Error(`Preview output path "${outFile}" must end with .svg or .png.`);
       }
 
-      const openRes = await executeAgentTool(sessionMgr, 'cad_open', { path: inFile }, hostIO);
-      if (!openRes.ok) throw new Error(openRes.error || openRes.summary);
+      const openWarnings = await openOrThrowParseError(inFile);
       const wantPng = lowerOut.endsWith('.png');
       const prevRes = await executeAgentTool(
         sessionMgr,
@@ -426,14 +468,14 @@ async function runCli(argv: string[]): Promise<number> {
       emit(
         { ok: true, summary: prevRes.summary, path: writtenPath, format: prevRes.data?.format },
         `${prevRes.summary} -> ${writtenPath}`,
+        openWarnings,
       );
       return 0;
     }
 
     case 'audit': {
       const inFile = positionals[0];
-      const openRes = await executeAgentTool(sessionMgr, 'cad_open', { path: inFile }, hostIO);
-      if (!openRes.ok) throw new Error(openRes.error || openRes.summary);
+      const openWarnings = await openOrThrowParseError(inFile);
 
       const auditRes = await executeAgentTool(
         sessionMgr,
@@ -475,6 +517,7 @@ async function runCli(argv: string[]): Promise<number> {
           ...(saveSummary ? { saved: saveSummary } : {}),
         },
         [auditRes.summary, overkillRes?.summary, saveSummary].filter(Boolean).join('\n'),
+        openWarnings,
       );
       return 0;
     }
@@ -484,17 +527,24 @@ async function runCli(argv: string[]): Promise<number> {
   }
 }
 
-runCli(process.argv.slice(2))
-  .then((code) => {
-    process.exitCode = code;
-  })
-  .catch((err) => {
-    const msg = err instanceof Error ? err.message : String(err);
-    const wantsJson = process.argv.some((a) => a === '--json' || a.startsWith('--json='));
-    if (wantsJson) {
-      process.stderr.write(`${JSON.stringify({ ok: false, error: msg })}\n`);
-    } else {
-      process.stderr.write(`Error: ${msg}\n`);
-    }
-    process.exitCode = 1;
-  });
+const isCliMain =
+  Boolean(process.argv[1]) &&
+  path.resolve(process.argv[1]) === path.resolve(fileURLToPath(import.meta.url));
+
+if (isCliMain) {
+  runCli(process.argv.slice(2))
+    .then((code) => {
+      process.exitCode = code;
+    })
+    .catch((err) => {
+      const msg = err instanceof Error ? err.message : String(err);
+      const errorKind = err instanceof CliParseError ? err.errorKind : 'runtime_error';
+      const wantsJson = process.argv.some((a) => a === '--json' || a.startsWith('--json='));
+      if (wantsJson) {
+        process.stderr.write(`${JSON.stringify({ ok: false, errorKind, error: msg })}\n`);
+      } else {
+        process.stderr.write(`Error: ${msg}\n`);
+      }
+      process.exitCode = 1;
+    });
+}

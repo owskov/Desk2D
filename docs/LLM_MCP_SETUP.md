@@ -46,7 +46,7 @@ Add Free2dCad to your MCP client configuration (replace paths to match your chec
     "free2dcad": {
       "command": "node",
       "args": [
-        "C:/Dev/OleDev/Free2dCad/dist-agent/mcp-server.mjs",
+        "C:/Tools/Desk2D/dist-agent/mcp-server.mjs",
         "--workspace",
         "C:/Drawings"
       ]

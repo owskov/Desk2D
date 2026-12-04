@@ -32,8 +32,8 @@ import {
   importSvgToCadDocument,
   serializeProject,
 } from '@export/index';
-import { decodeDxfBytes, parseDxf, writeDxf } from '@dxf/index';
-import { parseDwg, writeDwg } from '@dwg/index';
+import { decodeDxfBytes, parseDxfWithStats, writeDxf } from '@dxf/index';
+import * as dwgCodec from '@dwg/index';
 import { runCadLisp, runCadScript } from '@scripting/index';
 import {
   AgentHostIO,
@@ -880,7 +880,10 @@ async function openDocumentFromInputs(
           : new TextEncoder().encode(rawContent!);
     }
     if (isBinaryDwgHeader(bytes)) {
-      const parsed = await parseDwg(bytes, `${displayName}.dwt`, hostIO?.dwgWasmDir);
+      const parsed = await dwgCodec.parseDwg(bytes, `${displayName}.dwt`, hostIO?.dwgWasmDir);
+      if (parsed.recoveredWithError) {
+        warnings.push(`Warning: DWG recovered with LibreDWG error ${parsed.recoveredWithError} — drawing may be incomplete.`);
+      }
       if (parsed.unknownEntityCount > 0) {
         warnings.push(`Skipped ${parsed.unknownEntityCount} unsupported DWG entity record(s).`);
       }
@@ -920,8 +923,11 @@ async function openDocumentFromInputs(
       bytes = loaded.bytes;
       sourcePath = loaded.resolvedPath;
       if (isBinaryDwgHeader(bytes)) {
-        const parsed = await parseDwg(bytes, `${displayName}.dwg`, hostIO?.dwgWasmDir);
+        const parsed = await dwgCodec.parseDwg(bytes, `${displayName}.dwg`, hostIO?.dwgWasmDir);
         warnings.push(`Binary DWG (${parsed.version}) header detected inside .dxf file.`);
+        if (parsed.recoveredWithError) {
+          warnings.push(`Warning: DWG recovered with LibreDWG error ${parsed.recoveredWithError} — drawing may be incomplete.`);
+        }
         if (parsed.unknownEntityCount > 0) {
           warnings.push(`Skipped ${parsed.unknownEntityCount} unsupported DWG entity record(s).`);
         }
@@ -932,8 +938,14 @@ async function openDocumentFromInputs(
       if (args.encoding === 'base64') {
         bytes = base64ToBytes(rawContent!);
         if (isBinaryDwgHeader(bytes)) {
-          const parsed = await parseDwg(bytes, `${displayName}.dwg`, hostIO?.dwgWasmDir);
+          const parsed = await dwgCodec.parseDwg(bytes, `${displayName}.dwg`, hostIO?.dwgWasmDir);
           warnings.push(`Binary DWG (${parsed.version}) header detected inside .dxf content.`);
+          if (parsed.recoveredWithError) {
+            warnings.push(`Warning: DWG recovered with LibreDWG error ${parsed.recoveredWithError} — drawing may be incomplete.`);
+          }
+          if (parsed.unknownEntityCount > 0) {
+            warnings.push(`Skipped ${parsed.unknownEntityCount} unsupported DWG entity record(s).`);
+          }
           return { doc: parsed.doc, format: `dwg (${parsed.version})`, sourcePath, warnings };
         }
         text = decodeDxfBytes(bytes);
@@ -941,8 +953,11 @@ async function openDocumentFromInputs(
         text = rawContent!;
       }
     }
-    const doc = parseDxf(text, displayName);
-    return { doc, format: 'dxf', sourcePath, warnings };
+    const parsedDxf = parseDxfWithStats(text, displayName);
+    if (parsedDxf.skippedCount > 0) {
+      warnings.push(`Skipped ${parsedDxf.skippedCount} unsupported DXF entity record(s).`);
+    }
+    return { doc: parsedDxf.doc, format: 'dxf', sourcePath, warnings };
   }
 
   if (format === 'dwg') {
@@ -956,7 +971,10 @@ async function openDocumentFromInputs(
     } else {
       bytes = base64ToBytes(rawContent!);
     }
-    const parsed = await parseDwg(bytes, `${displayName}.dwg`, hostIO?.dwgWasmDir);
+    const parsed = await dwgCodec.parseDwg(bytes, `${displayName}.dwg`, hostIO?.dwgWasmDir);
+    if (parsed.recoveredWithError) {
+      warnings.push(`Warning: DWG recovered with LibreDWG error ${parsed.recoveredWithError} — drawing may be incomplete.`);
+    }
     if (parsed.unknownEntityCount > 0) {
       warnings.push(`Skipped ${parsed.unknownEntityCount} unsupported DWG entity record(s).`);
     }
@@ -1120,10 +1138,11 @@ export async function executeAgentTool(
           resetLispEnv: true,
           lastSavedPath: opened.sourcePath ?? '',
         });
+        const warningNote = opened.warnings.length > 0 ? ` [Warnings: ${opened.warnings.join(' | ')}]` : '';
         return await notifyIfMutated({
           ok: true,
           mutated: true,
-          summary: `Opened ${opened.format} drawing "${session.doc.name}" (${session.doc.entities.length} entities, ${session.doc.layers.length} layers).`,
+          summary: `Opened ${opened.format} drawing "${session.doc.name}" (${session.doc.entities.length} entities, ${session.doc.layers.length} layers).${warningNote}`,
           data: {
             format: opened.format,
             ...(opened.sourcePath ? { path: opened.sourcePath } : {}),
@@ -1200,7 +1219,7 @@ export async function executeAgentTool(
 
         let bytes: Uint8Array;
         if (format === 'dwg') {
-          bytes = writeDwg(session.doc);
+          bytes = dwgCodec.writeDwg(session.doc);
         } else {
           let layout = session.doc.layouts[0];
           if (args.layoutId !== undefined) {
@@ -2350,6 +2369,7 @@ export async function executeAgentTool(
           }
           case 'compare': {
             let otherDoc: CadDocument | null = null;
+            let otherWarnings: string[] = [];
             if (typeof args.otherSessionId === 'string' && args.otherSessionId.trim()) {
               if (!sessionMgr.hasSession(args.otherSessionId)) {
                 return { ok: false, summary: 'Comparison session not found.', error: `Session "${args.otherSessionId}" does not exist.` };
@@ -2365,6 +2385,7 @@ export async function executeAgentTool(
                 hostIO,
               );
               otherDoc = opened.doc;
+              otherWarnings = opened.warnings;
             }
             if (!otherDoc) {
               return {
@@ -2375,7 +2396,16 @@ export async function executeAgentTool(
             }
             const tol = typeof args.tolerance === 'number' ? args.tolerance : 1e-6;
             const res = runCompareCheck(session.doc, otherDoc, tol);
-            return { ok: true, mutated: false, summary: res.summary, data: res.data };
+            const warnNote = otherWarnings.length > 0 ? ` [Warnings: ${otherWarnings.join(' | ')}]` : '';
+            return {
+              ok: true,
+              mutated: false,
+              summary: `${res.summary}${warnNote}`,
+              data: {
+                ...(res.data ?? {}),
+                ...(otherWarnings.length > 0 ? { openWarnings: otherWarnings } : {}),
+              },
+            };
           }
           case 'pre_export_audit': {
             const report = runPreExportDrawingAudit(session.doc);

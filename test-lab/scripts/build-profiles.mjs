@@ -147,8 +147,13 @@ export function computeWorktreeProvenance() {
       normRel.startsWith('test-lab/runs/') ||
       normRel.startsWith('test-lab/corpus/local-dropbox/') ||
       normRel === 'test-lab/corpus/local-manifest.json' ||
+      normRel === 'test-lab/verified-history.jsonl' ||
+      normRel === 'test-lab/corpus/triage-summary.json' ||
+      normRel === 'docs/TEST_HISTORY.md' ||
       normRel.startsWith('release/') ||
-      normRel.startsWith('dist/')
+      normRel.startsWith('dist/') ||
+      // Standalone marketing website folder (separate package.json, outside Desk2D app/CLI/MCP/Test-Lab build graph)
+      normRel.startsWith('website/')
     ) {
       continue;
     }

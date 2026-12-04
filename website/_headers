@@ -1,0 +1,73 @@
+# Cloudflare Pages response headers for desk2d.com
+# Everything is served from this origin; the CSP blocks any third-party script, style, font, image,
+# media, frame or network connection. No cookies are ever set by this site.
+# Note: Cloudflare applies EVERY matching rule and joins duplicate headers with ", ". A rule that needs a
+# different value must first detach the inherited one with "! Header-Name".
+
+/*
+  Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; media-src 'self'; font-src 'self'; connect-src 'none'; manifest-src 'none'; frame-src 'none'; worker-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'; upgrade-insecure-requests
+  Strict-Transport-Security: max-age=63072000; includeSubDomains
+  X-Content-Type-Options: nosniff
+  X-Frame-Options: DENY
+  Referrer-Policy: no-referrer
+  Permissions-Policy: accelerometer=(), autoplay=(self), browsing-topics=(), camera=(), display-capture=(), geolocation=(), gyroscope=(), hid=(), magnetometer=(), microphone=(), midi=(), payment=(), publickey-credentials-get=(), serial=(), usb=(), xr-spatial-tracking=()
+  Cross-Origin-Opener-Policy: same-origin
+  Cross-Origin-Resource-Policy: same-origin
+
+# The bilingual feedback page (/feedback/ and /da/feedback/) stays cookie-free, storage-free,
+# and zero-third-party, but permits same-origin POSTs to /api/feedback (Cloudflare Pages Function)
+# and blob: downloads for the offline diagnostic ZIP fallback.
+/feedback/
+  ! Content-Security-Policy
+  Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' blob:; media-src 'none'; font-src 'self'; connect-src 'self'; manifest-src 'none'; frame-src 'none'; worker-src 'none'; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'; upgrade-insecure-requests
+
+/feedback/index.html
+  ! Content-Security-Policy
+  Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' blob:; media-src 'none'; font-src 'self'; connect-src 'self'; manifest-src 'none'; frame-src 'none'; worker-src 'none'; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'; upgrade-insecure-requests
+
+/da/feedback/
+  ! Content-Security-Policy
+  Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' blob:; media-src 'none'; font-src 'self'; connect-src 'self'; manifest-src 'none'; frame-src 'none'; worker-src 'none'; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'; upgrade-insecure-requests
+
+/da/feedback/index.html
+  ! Content-Security-Policy
+  Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' blob:; media-src 'none'; font-src 'self'; connect-src 'self'; manifest-src 'none'; frame-src 'none'; worker-src 'none'; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'; upgrade-insecure-requests
+
+# The online app is the unchanged Desk2D web build. It still loads nothing from third parties, but its
+# document and its service worker need WebAssembly (DWG reader), React inline styles, blob: downloads,
+# same-origin fetches and 'unsafe-eval' for LibreDWG's Emscripten glue. Only those two responses get the
+# app policy; every other path under /app/ (including 404s) keeps the strict site policy above.
+/app/
+  ! Content-Security-Policy
+  Content-Security-Policy: default-src 'self'; script-src 'self' 'unsafe-eval' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self' data: blob:; media-src 'self' blob:; worker-src 'self' blob:; frame-src 'self' blob:; manifest-src 'self'; object-src 'none'; base-uri 'self'; form-action 'none'; frame-ancestors 'none'; upgrade-insecure-requests
+
+/app/index.html
+  ! Content-Security-Policy
+  Content-Security-Policy: default-src 'self'; script-src 'self' 'unsafe-eval' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self' data: blob:; media-src 'self' blob:; worker-src 'self' blob:; frame-src 'self' blob:; manifest-src 'self'; object-src 'none'; base-uri 'self'; form-action 'none'; frame-ancestors 'none'; upgrade-insecure-requests
+
+/app/sw.js
+  ! Content-Security-Policy
+  Content-Security-Policy: default-src 'self'; script-src 'self' 'unsafe-eval' 'wasm-unsafe-eval'; connect-src 'self'; object-src 'none'; base-uri 'self'
+  Cache-Control: no-cache
+
+/app/assets/*
+  Cache-Control: public, max-age=31536000, immutable
+
+/assets/*
+  Cache-Control: public, max-age=31536000, immutable
+
+# Font file names are not fingerprinted, so they are revalidated instead of cached forever
+/fonts/*
+  Cache-Control: public, max-age=604800, stale-while-revalidate=2592000
+
+# Media file names carry a content hash (build.mjs) — except the social card
+/media/*
+  Cache-Control: public, max-age=31536000, immutable
+
+/media/og-card.png
+  ! Cache-Control
+  Cache-Control: public, max-age=86400
+
+/media/og-card-da.png
+  ! Cache-Control
+  Cache-Control: public, max-age=86400

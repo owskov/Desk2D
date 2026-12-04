@@ -1,47 +1,39 @@
-# Desk2D v1.0.0 — Release Notes
+# Desk2D v1.0.0-beta.1 — Public Beta Release Notes
 
-**Release Date:** 2026-12-03  
+**Release Date:** 2026-12-04  
+**Channel:** Public Beta (`v1.0.0-beta.1`)  
 **License:** GNU General Public License v3.0 or later (`GPL-3.0-or-later`)  
-**Platform:** Windows x64 (App Mode & Local Web Mode — zero Admin rights required)
+**Platforms:**
+- **Browser Edition (Windows, macOS, Linux — Chromium browsers):** [https://desk2d.com/app/](https://desk2d.com/app/)
+- **Windows x64 Portable Desktop Package (zero Admin rights):** `Desk2D-v1.0.0-beta.1-win-x64.zip`
 
 ---
 
 ## Highlights
 
-### 1. Built for Heavy Real-World 2D DWG Layouts
-Desk2D v1.0.0 introduces a custom zero-dependency 2D spatial index (`FlatBvh2D`), compiled block cache, style-batched Canvas2D renderer, viewport frustum culling, and dual-layer canvas pipeline.
+### 1. Local-First 2D CAD Drafting Studio (No Account, No Subscription)
+- Classic AutoCAD-style command line, Shift+Right-Click one-shot OSNAPs, editable F12 HUD, gap-tolerant hatching with leak detection (`HATCHLEAKS`), and `Z=0` plane lock (`PURE2D`).
+- High-speed 2D spatial BVH (`FlatBvh2D`), compiled block cache, style-batched Canvas2D renderer, dual-layer Scene/Overlay pipeline, and asynchronous IndexedDB autosave for heavy drawings.
+- Native local reading of supported 2D content in binary `.dwg` (R9–R2018 / `AC1004`–`AC1032`), ASCII & binary `.dxf`, editable vector `.pdf` (`PDFIMPORT`), `.svg` (`SVGIMPORT`), `.dwt` templates, and multi-sheet vector PDF export (`PLOT` / `PUBLISH`).
 
-Measured on a real **7.27 MB `AC1032` factory-floor DWG** (27,247 top-level entities, 855 blocks, **142,684 expanded leaf entities**, 396m × 158m):
-- **Hover / Click Hit-Testing:** `~590 ms` → **`0.09 ms`** (~6,800× faster)
-- **Mouse-Move Overlay Redraw:** `~850 ms` → **`0.023 ms`** (1 stroke vs 127,414 strokes)
-- **Model Space Full Fit Redraw:** `~850 ms` → **`28 ms`** (125× fewer Canvas strokes)
-- **Model Space 10× Zoom-In Redraw:** `811 ms` → **`4.65 ms`** (174× faster)
-- **Paper Space Multi-Viewport Redraw:** `2,144 ms` → **`39.7 ms`** (54× faster)
-- **Zoom Extents & Deep Blocks:** Fixed zoom floor (`1e-5`) for huge millimeter layouts and raised block nesting depth from `8` to `32`.
-- **Heavy Autosave:** Automatically saves large drawings asynchronously in IndexedDB during idle time with zero UI freeze.
+### 2. CNC, Maker, Parametric & Review Workflows
+- **CNC & Makers:** `GEOMDOCTOR`, `KERFCOMP`, `NEST`, `DOGBONE`, `FINGERJOINT`, `TABSLOT`, `CUTLIST`, `GCODEOUT`.
+- **Parametric & Blocks:** `GEOMCONSTRAINT`, `DIMCONSTRAINT`, `PARAMETERS`, `DOFCHECK`, `DYNBLOCKEDITOR`, and 69+ built-in symbols.
+- **View, Measure & Trades:** `MEASUREGEOM`, `COUNT`, `DWGCOMPARE`, offline HTML `SHAREVIEWER` + `IMPORTREDLINES`, `WALLOPENING`, `ROOMTAG`, `WIRECONNECT`, `WORKSHEET`, and sandboxed JS/LISP scripting (`JSRUN`, `APPLOAD`).
 
-### 2. Searchable English Help Center (`F1` / `? Help`)
-Press **F1** or click **? Help** to open the built-in English Help Center with instant multi-word search across:
-- **16 practical step-by-step Guides** (getting started, DWG/DXF/PDF I/O, zoom/pan, OSNAP, layers, blocks, dimensions, layouts, plotting, LISP/scripts, autosave, Windows desktop setup)
-- **155+ CAD Commands & Aliases** with category filters and one-click **Run**
-- **24 Keyboard & Mouse Shortcuts**
-
-### 3. Clean, Focused 2D Drafting Build
-- v1.0.0 ships as a distraction-free, strictly 2D CAD workspace (no AI UI or cloud dependencies).
-- Native binary `.dwg` (R9–R2024), `.dxf`, vector `.pdf` import (`PDFIMPORT`), multi-sheet vector PDF plotting (`PLOT` / `PUBLISH`), `.svg`, `.png`, `.f2d`, `.dwt`, and `ETRANSMIT` ZIP export all run **100% locally offline**.
-
-### 4. Zero-Admin Windows Desktop & File Associations
-- **App Mode** (`desktop\Desk2D-App.cmd`, port `42741`): Dedicated frameless window where `Ctrl+N`, `Ctrl+W`, and `Ctrl+S` go straight to the CAD editor. Loopback backend automatically shuts down after 30 seconds once closed.
-- **Web Mode** (`desktop\Desk2D-Web.cmd`, port `42740`): Runs in your default browser tab.
-- **Default File Associations:** Open **Settings (`⚙ Settings` / `OPTIONS`) → Windows File Associations** to register `.dwg`, `.dxf`, `.f2d`, and `.dwt` per user (`HKCU`) without Administrator rights.
+### 3. Clean v1 Build & Zero-Admin Windows Desktop Launchers
+- Ships as a clean, distraction-free, strictly 2D CAD workspace (AI UI and test hooks are completely excluded from production builds).
+- **App Mode** (`desktop\Desk2D-App.cmd`, loopback port `42741`) and **Web Mode** (`desktop\Desk2D-Web.cmd`, loopback port `42740`) with per-user Start Menu shortcuts and `.dwg`/`.dxf`/`.f2d`/`.dwt` file associations (`HKCU`).
 
 ---
 
-## Installation (Portable ZIP)
-1. Extract `Desk2D-v1.0.0-win-x64.zip` to a permanent folder (e.g. `C:\Tools\Desk2D\`).
-2. Double-click `desktop\Desk2D-App.cmd` (or `desktop\Desk2D-Web.cmd`).
-3. Optional: run `desktop\Install-StartMenu-Shortcuts.ps1` to add Start Menu shortcuts.
+## Installation (Windows x64 Portable ZIP)
+1. Download `Desk2D-v1.0.0-beta.1-win-x64.zip` and verify its checksum against `Desk2D-v1.0.0-beta.1-win-x64.zip.sha256`.
+2. Extract the entire ZIP folder to a permanent location (e.g. `C:\Tools\Desk2D\`).
+3. Double-click `desktop\Desk2D-App.cmd` (dedicated window) or `desktop\Desk2D-Web.cmd` (default browser).
+4. Optional: run `desktop\Install-StartMenu-Shortcuts.ps1` for Start Menu shortcuts.
 
-## Source Code & Verification
-- Complete GPL v3.0 corresponding source code is included inside `source\desk2d-source.zip`.
-- Verify download integrity with `Desk2D-v1.0.0-win-x64.zip.sha256`.
+## GPL-3.0-or-later Corresponding Source & Feedback
+- **Windows Release Source Archive:** `Desk2D-v1.0.0-beta.1-source.zip` (also bundled inside the Windows ZIP under `source\`, including Desk2D source + pinned `@mlightcad/libredwg-web` & GNU LibreDWG upstream sources).
+- **Browser Edition Source Archive:** [https://desk2d.com/app/source/](https://desk2d.com/app/source/)
+- **Bug Reports & Feature Requests:** [https://github.com/owskov/Desk2D/issues](https://github.com/owskov/Desk2D/issues) or [https://desk2d.com/feedback/](https://desk2d.com/feedback/)

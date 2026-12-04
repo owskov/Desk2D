@@ -11,7 +11,7 @@
 | `1.x` (clean v1 release line) | Active support & security fixes |
 
 ## Reporting a Vulnerability
-If you discover a security issue (for example in the local loopback launcher, file-association registration, DWG/DXF/PDF parser, or LISP sandbox):
-1. Do **not** publish exploit details publicly before a fix is available.
-2. Document reproduction steps, affected version (`vX.Y.Z`), and impact, and contact the repository maintainer privately.
-3. Security fixes are released as patch versions (`v1.0.x`) and recorded in `CHANGELOG.md`.
+Desk2D is a **public open-source repository** (`GPL-3.0-or-later`). If you discover a security issue (for example in the local loopback launcher, file-association registration, DWG/DXF/PDF parser, website CSP/headers, or LISP sandbox):
+1. Do **not** publish exploit details or open a public issue before a fix is available.
+2. Document reproduction steps, affected version (`vX.Y.Z` or pre-release tag), and impact, and report it privately via GitHub Security Advisories or email to **owskov18@gmail.com**.
+3. Security fixes are released as patch updates and recorded in `CHANGELOG.md`.

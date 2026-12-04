@@ -1,0 +1,17 @@
+WEBVTT
+
+1
+00:00:00.650 --> 00:00:03.950
+DOGBONE (Ø6 mm): Tilføj cirkulære Ø6 mm fræser-udskæringer i CNC-lomme
+
+2
+00:00:03.950 --> 00:00:06.800
+FINGERJOINT: Generér kerf-kompenseret parametrisk finger-joint-panel
+
+3
+00:00:06.800 --> 00:00:08.660
+TABSLOT: Generér matchende tab-kant og 3 låseslidser
+
+4
+00:00:08.660 --> 00:00:12.130
+CUTLIST (BOM): Generér automatisk skæreliste med åreretning og m²-areal

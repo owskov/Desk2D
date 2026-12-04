@@ -1,0 +1,17 @@
+WEBVTT
+
+1
+00:00:00.310 --> 00:00:02.680
+SVGIMPORT: Importér vektor-.svg-stier og cirkler direkte til CAD-lag
+
+2
+00:00:02.680 --> 00:00:06.050
+SIMPLIFYCURVES: Reducér tætte mikro-segmenter og bevar præcis geometri
+
+3
+00:00:06.050 --> 00:00:11.910
+CALIBRATE: 2-punktskalibrering skalerer emne og mål 150 → 200 mm
+
+4
+00:00:11.910 --> 00:00:16.770
+PREEXPORTAUDIT + SAVEGIT: Kør preflight-audit og gem deterministisk Git-venlig .f2d

@@ -1,0 +1,21 @@
+WEBVTT
+
+1
+00:00:00.610 --> 00:00:03.800
+WALLOPENING: Justér dørblok til MLINE-væg og skær automatisk åbning
+
+2
+00:00:03.800 --> 00:00:06.100
+ROOMTAG: Detektér lukket rum og indsæt live 14,79 m² areal-tag
+
+3
+00:00:06.100 --> 00:00:12.580
+WIRECONNECT + Auto-Reroute: Træk ortogonal ledning W001 og omrut automatisk når K1 flyttes
+
+4
+00:00:12.580 --> 00:00:16.200
+JSRUN (Sandboxed AST): Kør CSP-sikker JavaScript-makro i isoleret Web Worker
+
+5
+00:00:16.200 --> 00:00:18.590
+All Modules Live: Vægåbning + 14,79 m² tag + omrutet ledning + JS-flange

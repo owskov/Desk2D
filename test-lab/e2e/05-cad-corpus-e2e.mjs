@@ -74,6 +74,110 @@ function findNonFiniteCoords(obj, pathPrefix = '', hits = []) {
   return hits;
 }
 
+/**
+ * Strict fail-closed classifier for `free2dcad-cli.mjs` child process results (exported for direct verification).
+ * ONLY an explicit JSON `{ ok: false, errorKind: "parse_error", error: "..." }` on stderr/stdout counts as
+ * `cli_parse_error`; signal kills, runtime exceptions, and untyped non-zero exits become `cli_crash_signal` or
+ * `cli_crash_or_exception` (fatal infra failures that NEVER satisfy `expectReject` or `knownDefect`!).
+ */
+export function classifyCliProcessResult(res, ms = 0) {
+  if (res.error) {
+    return { ok: false, ms, category: 'cli_timeout_or_exec', error: res.error.message };
+  }
+  if (res.signal) {
+    return { ok: false, ms, category: 'cli_crash_signal', error: `CLI terminated by signal ${res.signal}` };
+  }
+  if (res.status !== 0) {
+    const rawErr = String(res.stderr || res.stdout || '').trim();
+    let parsedErr = null;
+    if (rawErr) {
+      try {
+        parsedErr = JSON.parse(rawErr);
+      } catch {
+        const lines = rawErr.split(/\r?\n/).reverse();
+        for (const ln of lines) {
+          const t = ln.trim();
+          if (t.startsWith('{') && t.endsWith('}')) {
+            try {
+              parsedErr = JSON.parse(t);
+              break;
+            } catch {
+              // ignore non-JSON line
+            }
+          }
+        }
+      }
+    }
+    if (parsedErr && parsedErr.ok === false && parsedErr.errorKind === 'parse_error' && typeof parsedErr.error === 'string') {
+      return {
+        ok: false,
+        ms,
+        category: 'cli_parse_error',
+        errorKind: 'parse_error',
+        error: parsedErr.error.slice(0, 300),
+      };
+    }
+    return {
+      ok: false,
+      ms,
+      category: 'cli_crash_or_exception',
+      errorKind: parsedErr?.errorKind || 'untyped_crash',
+      error: (parsedErr?.error || rawErr || `exit ${res.status}`).slice(0, 300),
+    };
+  }
+  try {
+    const parsed = JSON.parse(res.stdout);
+    if (parsed.ok === false || typeof parsed.entityCount !== 'number') {
+      return { ok: false, ms, category: 'cli_invalid_summary', error: String(res.stdout || '').trim().slice(0, 300) };
+    }
+    return {
+      ok: true,
+      ms,
+      entityCount: parsed.entityCount,
+      paperEntityCount: Array.isArray(parsed.layouts)
+        ? parsed.layouts.reduce((acc, l) => acc + (Number(l.paperEntityCount) || 0), 0)
+        : 0,
+      layerCount: Array.isArray(parsed.layers) ? parsed.layers.length : parsed.layerCount ?? null,
+      blockCount: Array.isArray(parsed.blocks) ? parsed.blocks.length : parsed.blockCount ?? null,
+      bbox: parsed.bounds || parsed.bbox || null,
+      openWarnings: Array.isArray(parsed.openWarnings) ? parsed.openWarnings : [],
+    };
+  } catch (err) {
+    return { ok: false, ms, category: 'cli_bad_json', error: `${err.message}: ${String(res.stdout || '').slice(0, 200)}` };
+  }
+}
+
+function runCliConvertWarningCheck(file) {
+  const tmpDir = fs.mkdtempSync(path.join(RUNS_DIR, 'suite05-cli-convert-'));
+  try {
+    const base = path.basename(file.absPath);
+    fs.copyFileSync(file.absPath, path.join(tmpDir, base));
+    const res = spawnSync(
+      process.execPath,
+      [CLI_BIN, 'convert', base, 'converted.dxf', '--json', '--workspace', tmpDir],
+      { cwd: REPO_ROOT, encoding: 'utf8', timeout: 30000 },
+    );
+    if (res.error) return { ok: false, error: res.error.message, openWarnings: [] };
+    if (res.signal) return { ok: false, error: `convert signal ${res.signal}`, openWarnings: [] };
+    if (res.status !== 0) {
+      return { ok: false, error: (res.stderr || res.stdout || `exit ${res.status}`).trim().slice(0, 240), openWarnings: [] };
+    }
+    const parsed = JSON.parse(res.stdout);
+    const outPath = path.join(tmpDir, 'converted.dxf');
+    const outBytes = fs.existsSync(outPath) ? fs.statSync(outPath).size : 0;
+    return {
+      ok: parsed.ok === true && outBytes > 0,
+      outBytes,
+      openWarnings: Array.isArray(parsed.openWarnings) ? parsed.openWarnings : [],
+      error: outBytes > 0 ? null : 'CLI convert produced empty output file',
+    };
+  } catch (err) {
+    return { ok: false, error: err?.message || String(err), openWarnings: [] };
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+}
+
 function runCliInspect(file) {
   if (!['dwg', 'dxf', 'f2d', 'dwt', 'svg', 'pdf'].includes(file.format)) {
     return { skipped: true, ok: true };
@@ -87,28 +191,11 @@ function runCliInspect(file) {
     { cwd: REPO_ROOT, encoding: 'utf8', timeout: 30000 },
   );
   const ms = Date.now() - t0;
-  if (res.error) {
-    return { ok: false, ms, category: 'cli_timeout_or_exec', error: res.error.message };
+  const inspected = classifyCliProcessResult(res, ms);
+  if (inspected.ok && file.expectedWarningRegex) {
+    inspected.convertCheck = runCliConvertWarningCheck(file);
   }
-  if (res.status !== 0) {
-    return { ok: false, ms, category: 'cli_parse_error', error: (res.stderr || res.stdout || `exit ${res.status}`).trim().slice(0, 300) };
-  }
-  try {
-    const parsed = JSON.parse(res.stdout);
-    if (parsed.ok === false || typeof parsed.entityCount !== 'number') {
-      return { ok: false, ms, category: 'cli_invalid_summary', error: res.stdout.trim().slice(0, 300) };
-    }
-    return {
-      ok: true,
-      ms,
-      entityCount: parsed.entityCount,
-      layerCount: Array.isArray(parsed.layers) ? parsed.layers.length : parsed.layerCount ?? null,
-      blockCount: parsed.blockCount ?? null,
-      bbox: parsed.bounds || parsed.bbox || null,
-    };
-  } catch (err) {
-    return { ok: false, ms, category: 'cli_bad_json', error: `${err.message}: ${res.stdout.slice(0, 200)}` };
-  }
+  return inspected;
 }
 
 async function runBrowserUiCheck(browser, baseUrl, file) {
@@ -196,15 +283,30 @@ async function runBrowserUiCheck(browser, baseUrl, file) {
       };
     }
 
-    // Serialize active `.f2d` to inspect BOTH Model Space and Paper Space entities + verify zero NaN coordinates!
+    // Check LIVE JS numbers BEFORE JSON.stringify turns NaN/Infinity into null!
+    const liveNanHits = await page.evaluate(() => window.__DESK2D_TEST__.findNonFiniteGeometry());
+    if (Array.isArray(liveNanHits) && liveNanHits.length > 0) {
+      return {
+        ok: false,
+        ms: Date.now() - t0,
+        category: 'ui_nan_geometry',
+        entities: stateAfter.entityCount ?? 0,
+        error: `Live non-finite coordinates detected before serialization: ${liveNanHits.slice(0, 5).map((h) => `${h.scope}:${h.path}=${h.value}`).join(', ')}`,
+      };
+    }
+
+    // Serialize active `.f2d` to inspect BOTH Model Space and Paper Space entities + regression geometry assertions!
     const f2dRaw = await page.evaluate(() => window.__DESK2D_TEST__.serializeActiveProject());
     const parsedDoc = JSON.parse(f2dRaw).document;
     const modelEntities = (parsedDoc.entities || []).length;
     const paperEntities = (parsedDoc.layouts || []).reduce((acc, l) => acc + (l.paperEntities?.length ?? 0), 0);
     const totalEntities = modelEntities + paperEntities;
-    const skippedNon2D = /skipped non-2D\/proxy/i.test(String(openedLog || ''));
+    const skippedMatch = /(\d+)\s+skipped (?:non-2D\/proxy|unsupported)/i.exec(String(openedLog || ''));
+    const skippedNon2DCount = skippedMatch ? Number(skippedMatch[1]) : 0;
+    const skippedNon2D = skippedNon2DCount > 0;
+    const allLogsText = lastLogs.join('\n');
 
-    if (totalEntities === 0 && !skippedNon2D) {
+    if (totalEntities === 0 && !skippedNon2D && !file.allowZeroEntities) {
       return {
         ok: false,
         ms: Date.now() - t0,
@@ -212,6 +314,80 @@ async function runBrowserUiCheck(browser, baseUrl, file) {
         entities: 0,
         error: `Imported 0 model & 0 paper entities (lastLogs=${JSON.stringify(lastLogs.slice(-3))})`,
       };
+    }
+
+    // Specific regression & oracle gates pinned in manifest
+    if (file.expectedExactEntities !== undefined && totalEntities !== file.expectedExactEntities) {
+      return {
+        ok: false,
+        ms: Date.now() - t0,
+        category: 'ui_entity_count_mismatch',
+        entities: totalEntities,
+        error: `Expected exactly ${file.expectedExactEntities} entities, got ${totalEntities} (model=${modelEntities}, paper=${paperEntities})`,
+      };
+    }
+    if (file.expectedMinEntities !== undefined && totalEntities < file.expectedMinEntities) {
+      return {
+        ok: false,
+        ms: Date.now() - t0,
+        category: 'ui_entity_count_low',
+        entities: totalEntities,
+        error: `Expected >= ${file.expectedMinEntities} entities, got ${totalEntities}`,
+      };
+    }
+    if (file.expectedMaxUnknownEntities !== undefined && skippedNon2DCount > file.expectedMaxUnknownEntities) {
+      return {
+        ok: false,
+        ms: Date.now() - t0,
+        category: 'ui_unexpected_skipped_non2d',
+        entities: totalEntities,
+        error: `Expected <= ${file.expectedMaxUnknownEntities} skipped non-2D entities, got ${skippedNon2DCount}`,
+      };
+    }
+    if (file.expectedMinSkippedNon2D !== undefined && skippedNon2DCount < file.expectedMinSkippedNon2D) {
+      return {
+        ok: false,
+        ms: Date.now() - t0,
+        category: 'ui_missing_skipped_non2d',
+        entities: totalEntities,
+        error: `Expected >= ${file.expectedMinSkippedNon2D} skipped non-2D entities, got ${skippedNon2DCount}`,
+      };
+    }
+    if (file.expectedWarningRegex && !new RegExp(file.expectedWarningRegex, 'i').test(allLogsText)) {
+      return {
+        ok: false,
+        ms: Date.now() - t0,
+        category: 'ui_missing_expected_warning',
+        entities: totalEntities,
+        error: `Expected UI warning matching /${file.expectedWarningRegex}/i, got logs: ${allLogsText.slice(0, 220)}`,
+      };
+    }
+    if (file.expectedInsertBlock) {
+      const ins = (parsedDoc.entities || []).find(
+        (e) => e.type === 'insert' && String(e.blockName || '').toUpperCase() === String(file.expectedInsertBlock).toUpperCase(),
+      );
+      if (!ins) {
+        return {
+          ok: false,
+          ms: Date.now() - t0,
+          category: 'ui_missing_expected_insert',
+          entities: totalEntities,
+          error: `Expected INSERT of block "${file.expectedInsertBlock}" not found in imported entities`,
+        };
+      }
+      if (file.expectedInsertPos) {
+        const dx = Math.abs((ins.position?.x ?? NaN) - file.expectedInsertPos.x);
+        const dy = Math.abs((ins.position?.y ?? NaN) - file.expectedInsertPos.y);
+        if (!(dx <= 1e-2 && dy <= 1e-2)) {
+          return {
+            ok: false,
+            ms: Date.now() - t0,
+            category: 'ui_insert_position_mismatch',
+            entities: totalEntities,
+            error: `Expected INSERT "${file.expectedInsertBlock}" at (${file.expectedInsertPos.x},${file.expectedInsertPos.y}), got (${ins.position?.x},${ins.position?.y})`,
+          };
+        }
+      }
     }
 
     // Exercise ZOOM Extents + AUDIT in real browser UI!
@@ -238,29 +414,35 @@ async function runBrowserUiCheck(browser, baseUrl, file) {
     await submitCli(page, 'AUDIT');
     await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
 
+    const postAuditNanHits = await page.evaluate(() => window.__DESK2D_TEST__.findNonFiniteGeometry());
     const nanHits = findNonFiniteCoords(parsedDoc.entities || [], 'entities');
-    if (nanHits.length > 0) {
+    if (postAuditNanHits.length > 0 || nanHits.length > 0) {
       return {
         ok: false,
         ms: Date.now() - t0,
         category: 'ui_nan_geometry',
         entities: totalEntities,
-        error: `Non-finite entity coordinates detected: ${nanHits.join(', ')}`,
+        error: `Non-finite entity coordinates detected: ${[...postAuditNanHits.map((h) => `${h.path}=${h.value}`), ...nanHits].join(', ')}`,
       };
     }
 
-    // Exercise DXF round-trip export on manageable drawings (<= 15,000 entities) to catch export crashes
+    // MANDATORY DXF round-trip export gate on every eligible positive drawing (1 <= totalEntities <= 15,000)
     let dxfExportBytes = null;
     if (totalEntities > 0 && totalEntities <= 15000) {
       const [dl] = await Promise.all([
         page.waitForEvent('download', { timeout: 15000 }).catch(() => null),
         submitCli(page, 'DXFOUT'),
       ]);
-      if (dl) {
-        const p = await dl.path();
-        if (p && fs.existsSync(p)) {
-          dxfExportBytes = fs.statSync(p).size;
-        }
+      const p = dl ? await dl.path() : null;
+      dxfExportBytes = p && fs.existsSync(p) ? fs.statSync(p).size : 0;
+      if (!dl || !dxfExportBytes || dxfExportBytes <= 0) {
+        return {
+          ok: false,
+          ms: Date.now() - t0,
+          category: 'ui_dxf_export_missing',
+          entities: totalEntities,
+          error: `Mandatory DXFOUT download did not produce a non-empty file for ${totalEntities}-entity drawing`,
+        };
       }
     }
 
@@ -280,6 +462,7 @@ async function runBrowserUiCheck(browser, baseUrl, file) {
       entities: totalEntities,
       modelEntities,
       paperEntities,
+      skippedNon2DCount,
       non2dOnly: totalEntities === 0 && skippedNon2D,
       layers: (parsedDoc.layers || []).length,
       blocks: Object.keys(parsedDoc.blocks || {}).length,
@@ -299,6 +482,140 @@ async function runBrowserUiCheck(browser, baseUrl, file) {
   }
 }
 
+const UI_CRASH_CATEGORIES = new Set([
+  'ui_page_error',
+  'ui_console_error',
+  'ui_exception',
+  'ui_import_timeout',
+  'ui_post_action_error',
+]);
+const CLI_INFRA_CATEGORIES = new Set([
+  'cli_timeout_or_exec',
+  'cli_crash_signal',
+  'cli_crash_or_exception',
+  'cli_bad_json',
+  'cli_invalid_summary',
+]);
+
+/**
+ * Pure fail-closed classifier for Suite 05 corpus files (exported for direct verification):
+ * - Crashes / console errors / timeouts ALWAYS fail (never satisfy `expectReject` or `knownDefect`).
+ * - `expectReject` requires clean parser rejection on EVERY enabled surface (and `expectedErrorRegex` match if set).
+ * - `knownDefect` requires BOTH enabled surfaces to reject cleanly AND match `knownDefectMatch` regex.
+ */
+export function classifyCorpusFileOutcome(file, cliRes, uiRes) {
+  const cliEnabled = !cliRes?.skipped;
+  const uiEnabled = !uiRes?.skipped;
+  const uiCrashed = uiEnabled && UI_CRASH_CATEGORIES.has(uiRes?.category);
+  const cliInfra = cliEnabled && CLI_INFRA_CATEGORIES.has(cliRes?.category);
+
+  if (uiCrashed || cliInfra) {
+    const category = uiCrashed ? uiRes.category : cliRes.category;
+    const error = [cliInfra ? `CLI: ${cliRes.error}` : null, uiCrashed ? `UI: ${uiRes.error}` : null]
+      .filter(Boolean)
+      .join(' | ');
+    return { status: 'FAIL', category, error };
+  }
+
+  if (file.expectReject) {
+    const cliRejectedClean = !cliEnabled || (!cliRes.ok && cliRes.category === 'cli_parse_error');
+    const uiRejectedClean = !uiEnabled || (!uiRes.ok && uiRes.category === 'ui_import_rejected');
+    if (!cliRejectedClean || !uiRejectedClean) {
+      return {
+        status: 'FAIL',
+        category: 'expected_reject_but_succeeded',
+        error: `Negative file did not reject cleanly on all enabled surfaces (cliOk=${cliRes?.ok}, cliCat=${cliRes?.category}, uiOk=${uiRes?.ok}, uiCat=${uiRes?.category})`,
+      };
+    }
+    if (file.expectedErrorRegex) {
+      const rx = new RegExp(file.expectedErrorRegex, 'i');
+      const cliMatch = !cliEnabled || rx.test(String(cliRes.error || ''));
+      const uiMatch = !uiEnabled || rx.test(String(uiRes.error || ''));
+      if (!cliMatch || !uiMatch) {
+        return {
+          status: 'FAIL',
+          category: 'expected_reject_error_mismatch',
+          error: `Rejection message did not match /${file.expectedErrorRegex}/i (CLI="${String(cliRes?.error || '').slice(0, 120)}", UI="${String(uiRes?.error || '').slice(0, 120)}")`,
+        };
+      }
+    }
+    return { status: 'PASS', category: null, error: null };
+  }
+
+  if (file.knownDefect) {
+    const bothOk = (!cliEnabled || cliRes.ok) && (!uiEnabled || uiRes.ok);
+    if (bothOk) {
+      return {
+        status: 'XPASS',
+        category: 'xpass_promote_defect',
+        error: `Known defect ${file.knownDefect} now passes! Remove knownDefect from manifest to promote to green gate.`,
+      };
+    }
+    if (!file.knownDefectMatch) {
+      return {
+        status: 'FAIL',
+        category: 'xfail_missing_match_regex',
+        error: `Known defect ${file.knownDefect} lacks mandatory knownDefectMatch regex in manifest`,
+      };
+    }
+    const rx = new RegExp(file.knownDefectMatch, 'i');
+    const cliMatched = !cliEnabled || (!cliRes.ok && cliRes.category === 'cli_parse_error' && rx.test(String(cliRes.error || '')));
+    const uiMatched = !uiEnabled || (!uiRes.ok && uiRes.category === 'ui_import_rejected' && rx.test(String(uiRes.error || '')));
+    if (!cliMatched || !uiMatched) {
+      return {
+        status: 'FAIL',
+        category: 'xfail_error_mismatch',
+        error: `Known defect ${file.knownDefect} failed to match /${file.knownDefectMatch}/i on all enabled surfaces (CLI="${String(cliRes?.error || 'OK').slice(0, 120)}", UI="${String(uiRes?.error || 'OK').slice(0, 120)}")`,
+      };
+    }
+    return {
+      status: 'XFAIL',
+      category: file.knownDefect,
+      error: file.knownDefectReason || `Matched ${file.knownDefect}`,
+    };
+  }
+
+  // Positive file: check CLI + UI success plus CLI-side regression expectations (counts, warnings, convert warnings, skipped non-2D!)
+  let cliExtraErr = null;
+  if (cliEnabled && cliRes.ok) {
+    const cliTotal = (cliRes.entityCount ?? 0) + (cliRes.paperEntityCount ?? 0);
+    const wText = (cliRes.openWarnings || []).join('\n');
+    const cliSkippedMatch = /Skipped\s+(\d+)\s+unsupported (?:DWG|DXF) entity/i.exec(wText);
+    const cliSkippedCount = cliSkippedMatch ? Number(cliSkippedMatch[1]) : 0;
+    if (file.expectedExactEntities !== undefined && cliTotal !== file.expectedExactEntities) {
+      cliExtraErr = `CLI expected ${file.expectedExactEntities} entities, got ${cliTotal}`;
+    } else if (file.expectedMaxUnknownEntities !== undefined && cliSkippedCount > file.expectedMaxUnknownEntities) {
+      cliExtraErr = `CLI expected <= ${file.expectedMaxUnknownEntities} skipped non-2D entities, got ${cliSkippedCount}`;
+    } else if (file.expectedMinSkippedNon2D !== undefined && cliSkippedCount < file.expectedMinSkippedNon2D) {
+      cliExtraErr = `CLI expected >= ${file.expectedMinSkippedNon2D} skipped non-2D entities, got ${cliSkippedCount}`;
+    } else if (file.expectedWarningRegex) {
+      const rx = new RegExp(file.expectedWarningRegex, 'i');
+      if (!rx.test(wText)) {
+        cliExtraErr = `CLI inspect openWarnings did not match /${file.expectedWarningRegex}/i (got "${wText.slice(0, 140)}")`;
+      } else if (cliRes.convertCheck) {
+        const convWarnText = (cliRes.convertCheck.openWarnings || []).join('\n');
+        if (!cliRes.convertCheck.ok) {
+          cliExtraErr = `CLI convert check failed: ${cliRes.convertCheck.error}`;
+        } else if (!rx.test(convWarnText)) {
+          cliExtraErr = `CLI convert openWarnings did not match /${file.expectedWarningRegex}/i (got "${convWarnText.slice(0, 140)}")`;
+        }
+      }
+    }
+  }
+
+  const rawOk = Boolean((!cliEnabled || (cliRes.ok && !cliExtraErr)) && (!uiEnabled || uiRes.ok));
+  if (rawOk) return { status: 'PASS', category: null, error: null };
+  const rawCategory = cliExtraErr ? 'cli_oracle_mismatch' : !cliRes.ok ? cliRes.category : uiRes.category;
+  const rawError = [
+    !cliRes.ok ? `CLI: ${cliRes.error}` : null,
+    cliExtraErr ? `CLI: ${cliExtraErr}` : null,
+    !uiRes.ok ? `UI: ${uiRes.error}` : null,
+  ]
+    .filter(Boolean)
+    .join(' | ');
+  return { status: 'FAIL', category: rawCategory, error: rawError };
+}
+
 export async function runCadCorpusSuite({
   wave = '1',
   source = 'all',
@@ -306,17 +623,32 @@ export async function runCadCorpusSuite({
   cadVersion = null,
   mode = 'both',
   recordHistory = false,
+  releaseCandidate = false,
 } = {}) {
   const entries = loadCorpusEntries({ source, wave, format, cadVersion, verifyHashes: true });
   const verInfo = readAppVersionInfo();
-  const verifiedBuild = verifyBuildManifestArtifacts(['v1-test', 'agent']);
+  const verifiedBuild = verifyBuildManifestArtifacts(['v1-test', 'agent'], {
+    requireLiveWorktreeMatch: releaseCandidate,
+  });
 
   console.log(
     `\n=== Suite 05: Real-World CAD Corpus (wave=${wave}, source=${source}, mode=${mode}, files=${entries.length}) ===`,
   );
   if (entries.length === 0) {
-    console.log('  [WARN] No CAD corpus files matched the filter.');
-    return { ok: true, results: [], outPath: null };
+    const msg = `No CAD corpus files matched filter (wave=${wave}, source=${source}, format=${format || '*'}, cadVersion=${cadVersion || '*'})`;
+    console.error(`  [FAIL] ${msg}`);
+    return {
+      ok: false,
+      results: [],
+      outPath: null,
+      summary: {
+        suite: '05-cad-corpus',
+        ok: false,
+        counts: { PASS: 0, XFAIL: 0, XPASS: 0, FAIL: 1 },
+        totalMs: 0,
+        results: [{ name: '5.0 Corpus filter non-empty gate', status: 'FAIL', ms: 0, error: msg }],
+      },
+    };
   }
 
   let srv = null;
@@ -335,45 +667,7 @@ export async function runCadCorpusSuite({
       const cliRes = mode === 'cli' || mode === 'both' ? runCliInspect(file) : { skipped: true, ok: true };
       const uiRes = mode === 'ui' || mode === 'both' ? await runBrowserUiCheck(browser, srv.baseUrl, file) : { skipped: true, ok: true };
 
-      // Negative test files (e.g. genuine 0-byte corrupt `.dwg`) MUST fail gracefully without uncaught page/console crashes!
-      // Files tagged `knownDefect` follow the same fail-closed xfail/XPASS protocol as Suites 02-04:
-      // expected failure without browser crash -> XFAIL; unexpected pass -> XPASS (fails suite until promoted to PASS!).
-      let status;
-      let category;
-      let error;
-      if (file.expectReject) {
-        const crashed = uiRes.category === 'ui_page_error' || uiRes.category === 'ui_exception' || uiRes.category === 'ui_import_timeout';
-        const ok = !crashed && (!uiRes.ok || uiRes.entities === 0);
-        status = ok ? 'PASS' : 'FAIL';
-        category = ok ? null : crashed ? uiRes.category : 'expected_reject_but_succeeded';
-        error = ok ? null : uiRes.error || 'Corrupt/negative file unexpectedly imported without error';
-      } else {
-        const rawOk = Boolean(cliRes.ok && uiRes.ok);
-        const rawCategory = rawOk ? null : !cliRes.ok ? cliRes.category : uiRes.category;
-        const rawError = rawOk
-          ? null
-          : [!cliRes.ok ? `CLI: ${cliRes.error}` : null, !uiRes.ok ? `UI: ${uiRes.error}` : null].filter(Boolean).join(' | ');
-        if (file.knownDefect) {
-          const crashed = uiRes.category === 'ui_page_error' || uiRes.category === 'ui_exception' || uiRes.category === 'ui_import_timeout';
-          if (rawOk) {
-            status = 'XPASS';
-            category = 'xpass_promote_defect';
-            error = `Known defect ${file.knownDefect} now passes! Remove knownDefect from manifest to promote to green gate.`;
-          } else if (crashed) {
-            status = 'FAIL';
-            category = rawCategory;
-            error = rawError;
-          } else {
-            status = 'XFAIL';
-            category = file.knownDefect;
-            error = file.knownDefectReason || rawError;
-          }
-        } else {
-          status = rawOk ? 'PASS' : 'FAIL';
-          category = rawCategory;
-          error = rawError;
-        }
-      }
+      const { status, category, error } = classifyCorpusFileOutcome(file, cliRes, uiRes);
       if (status === 'FAIL' || status === 'XPASS') {
         failureByCategory[category || 'unknown'] = (failureByCategory[category || 'unknown'] || 0) + 1;
       }
@@ -390,6 +684,7 @@ export async function runCadCorpusSuite({
         cadVersion: file.cadVersion,
         versionLabel: file.versionLabel,
         source: file.source,
+        corpusRole: file.corpusRole || null,
         wave: file.wave,
         sizeBytes: file.sizeBytes,
         sha256Prefix: file.sha256.slice(0, 16),
@@ -397,9 +692,14 @@ export async function runCadCorpusSuite({
         knownDefect: file.knownDefect || null,
         category,
         entities,
+        paperEntities: uiRes.paperEntities ?? cliRes.paperEntityCount ?? 0,
+        totalEntities: entities,
         layers: uiRes.layers ?? cliRes.layerCount ?? null,
         blocks: uiRes.blocks ?? cliRes.blockCount ?? null,
         dxfExportBytes: uiRes.dxfExportBytes ?? null,
+        cliOk: cliRes.skipped ? null : Boolean(cliRes.ok),
+        uiOk: uiRes.skipped ? null : Boolean(uiRes.ok),
+        exportOk: uiRes.dxfExportBytes != null ? uiRes.dxfExportBytes > 0 : null,
         ms: totalMs,
         cli: cliRes,
         ui: uiRes,
@@ -429,6 +729,7 @@ export async function runCadCorpusSuite({
     wave,
     source,
     mode,
+    releaseCandidate: Boolean(releaseCandidate),
     ok: overallOk,
     counts,
     failureByCategory,
@@ -460,23 +761,35 @@ export async function runCadCorpusSuite({
       gitDirty: verifiedBuild.liveProvenance.gitDirty,
       worktreeFingerprint: verifiedBuild.liveProvenance.worktreeFingerprint,
       worktreeMatchesBuild: verifiedBuild.worktreeMatchesBuild,
+      buildManifestSha256: verifiedBuild.buildManifestSha256,
+      releaseCandidate,
       ok: overallOk,
       durationMs: totalMs,
       counts,
       summaryNote: `wave=${wave} source=${source} mode=${mode}`,
       reportFile: outPath,
-      cadFiles: results.map((r) => ({
-        id: r.id,
-        format: r.format,
-        cadVersion: r.cadVersion,
-        source: r.source,
-        wave: r.wave,
-        status: r.status,
-        entities: r.entities,
-        ms: r.ms,
-        category: r.category,
-        error: r.error ? r.error.slice(0, 180) : null,
-      })),
+      cadFiles: results.map((r) => {
+        const isPrivate = r.source === 'local-dropbox';
+        return {
+          id: r.id,
+          format: r.format,
+          cadVersion: r.cadVersion,
+          source: r.source,
+          corpusRole: r.corpusRole,
+          wave: r.wave,
+          status: r.status,
+          entities: r.entities,
+          paperEntities: r.paperEntities,
+          totalEntities: r.totalEntities,
+          cliOk: r.cliOk,
+          uiOk: r.uiOk,
+          exportOk: r.exportOk,
+          ms: r.ms,
+          knownDefect: r.knownDefect,
+          diagnosticCode: r.category || (r.status === 'PASS' ? 'OK' : 'ERROR'),
+          ...(isPrivate ? {} : { error: r.error ? r.error.slice(0, 180) : null }),
+        };
+      }),
     },
     { recordVerified: recordHistory },
   );
@@ -487,7 +800,21 @@ export async function runCadCorpusSuite({
   if (counts.FAIL > 0) {
     console.log('  Failure breakdown:', JSON.stringify(failureByCategory));
   }
-  return { ok: overallOk, report, outPath };
+  const suiteSummary = {
+    suite: `05-cad-corpus-w${wave}-${source}`,
+    ok: overallOk,
+    counts: { PASS: counts.PASS, XFAIL: counts.XFAIL, XPASS: counts.XPASS, FAIL: counts.FAIL },
+    totalMs,
+    results: [
+      {
+        name: `5.1 CAD Corpus (wave=${wave}, source=${source}, ${counts.PASS}/${counts.TOTAL} PASS, ${counts.XFAIL} XFAIL)`,
+        status: overallOk ? 'PASS' : 'FAIL',
+        ms: totalMs,
+        error: overallOk ? null : JSON.stringify(failureByCategory),
+      },
+    ],
+  };
+  return { ok: overallOk, report, outPath, summary: suiteSummary };
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
@@ -497,6 +824,7 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
   const cadVersion = parseArg('--cad-version', null);
   const mode = parseArg('--mode', 'both');
   const recordHistory = process.argv.includes('--record-history');
-  const { ok } = await runCadCorpusSuite({ wave, source, format, cadVersion, mode, recordHistory });
+  const releaseCandidate = process.argv.includes('--release-candidate');
+  const { ok } = await runCadCorpusSuite({ wave, source, format, cadVersion, mode, recordHistory, releaseCandidate });
   process.exit(ok ? 0 : 1);
 }

@@ -1,0 +1,21 @@
+WEBVTT
+
+1
+00:00:00.660 --> 00:00:02.940
+DIMAUTOSPACE: Stabl kolliderende basismål i 3 rene lag (75 / 125 / 180)
+
+2
+00:00:02.940 --> 00:00:06.560
+TCOUNT: Nummerér TAG-labels automatisk til P-01..P-04
+
+3
+00:00:06.560 --> 00:00:09.650
+WORKSHEET: Indsæt tovejs Live Worksheet koblet til tegningens geometri
+
+4
+00:00:09.650 --> 00:00:13.630
+STROKEFONT: Konvertér CNC-01 til CNC single-line gravering
+
+5
+00:00:13.630 --> 00:00:19.020
+UNITSWITCH (mm ↔ in): Skift tegningens enheder sømløst mellem metrisk (mm) og tommer (in)

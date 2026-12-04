@@ -1,0 +1,880 @@
+{
+  "$comment": "Comprehensive 2D CAD comparison matrix (Desk2D vs LibreCAD 2.2, QCAD CE/Pro/CAM, AutoCAD LT 2027, DraftSight 2027 Pro/Prem). Organized into 7 collapsible sections (35 rows), grouped vertically into Free & open source | Free CE / Paid Pro | Paid subscription. Validated by build.mjs.",
+  "legend": [
+    {
+      "level": "no",
+      "en": { "label": "No", "desc": "Not supported" },
+      "da": { "label": "Nej", "desc": "Ikke understøttet" }
+    },
+    {
+      "level": "man",
+      "en": { "label": "Manual", "desc": "Manual or limited" },
+      "da": { "label": "Manuel", "desc": "Manuelt / begrænset" }
+    },
+    {
+      "level": "part",
+      "en": { "label": "Partial / Pro", "desc": "Partial, cloud or paid tier" },
+      "da": { "label": "Delvis / Pro", "desc": "Delvis, cloud el. betalt udgave" }
+    },
+    {
+      "level": "auto",
+      "en": { "label": "Auto / Full", "desc": "Built-in and direct" },
+      "da": { "label": "Auto / Fuld", "desc": "Indbygget & direkte" }
+    }
+  ],
+  "groups": [
+    {
+      "id": "free",
+      "span": 2,
+      "en": "Free & open source",
+      "da": "Gratis & open source"
+    },
+    {
+      "id": "hybrid",
+      "span": 1,
+      "en": "Free CE / Paid Pro",
+      "da": "Gratis CE / Betalt Pro"
+    },
+    {
+      "id": "paid",
+      "span": 2,
+      "en": "Paid subscription",
+      "da": "Betalt abonnement"
+    }
+  ],
+  "products": [
+    { "name": "Desk2D", "sub": "GPL-3.0-or-later" },
+    { "name": "LibreCAD", "sub": "2.2 · GPL-2.0" },
+    { "name": "QCAD", "sub": "CE / Pro / CAM" },
+    { "name": "AutoCAD LT", "sub": "2027" },
+    { "name": "DraftSight", "sub": "2027 Pro / Prem" }
+  ],
+  "sections": [
+    {
+      "id": "licence-platform",
+      "defaultOpen": true,
+      "en": "Licence, account & platform",
+      "da": "Licens, konto & platform",
+      "rows": [
+        {
+          "en": {
+            "cap": "Price & licence",
+            "cells": [
+              ["auto", "Free", "GPL-3.0-or-later"],
+              ["auto", "Free", "GPL-2.0"],
+              ["part", "Split", "CE free (GPL-3.0); Pro/CAM one-time (1 yr updates)"],
+              ["no", "Paid sub", "Paid subscription"],
+              ["no", "Paid sub", "Paid subscription"]
+            ]
+          },
+          "da": {
+            "cap": "Pris & licens",
+            "cells": [
+              ["auto", "Gratis", "GPL-3.0-or-later"],
+              ["auto", "Gratis", "GPL-2.0"],
+              ["part", "Delt", "CE gratis (GPL-3.0); Pro/CAM engangskøb (1 års opdat.)"],
+              ["no", "Abo.", "Betalt abonnement"],
+              ["no", "Abo.", "Betalt abonnement"]
+            ]
+          }
+        },
+        {
+          "en": {
+            "cap": "Account / activation",
+            "cells": [
+              ["auto", "None", "100% local · no account"],
+              ["auto", "None", "No account / offline"],
+              ["auto", "None", "No account / offline"],
+              ["no", "Account", "Autodesk account + periodic check (30d offline)"],
+              ["man", "Online", "Online serial activation"]
+            ]
+          },
+          "da": {
+            "cap": "Konto / aktivering",
+            "cells": [
+              ["auto", "Ingen", "100% lokalt · ingen konto"],
+              ["auto", "Ingen", "Ingen konto / offline"],
+              ["auto", "Ingen", "Ingen konto / offline"],
+              ["no", "Konto", "Autodesk-konto + periodisk tjek (30d offline)"],
+              ["man", "Online", "Online serienummer-aktivering"]
+            ]
+          }
+        },
+        {
+          "en": {
+            "cap": "Platforms",
+            "cells": [
+              ["auto", "Web + Win", "Chromium browser (Win/Mac/Linux) + Windows portable"],
+              ["auto", "Desktop", "Win/Mac/Linux desktop"],
+              ["auto", "Desktop", "Win/Mac/Linux desktop"],
+              ["part", "Win / Mac", "Win/Mac desktop + AutoCAD Web (cloud)"],
+              ["part", "Win / Mac", "Win/Mac desktop (xDraftSight is separate web app)"]
+            ]
+          },
+          "da": {
+            "cap": "Platforme",
+            "cells": [
+              ["auto", "Web + Win", "Chromium-browser (Win/Mac/Linux) + portabel Windows"],
+              ["auto", "Desktop", "Win/Mac/Linux desktop"],
+              ["auto", "Desktop", "Win/Mac/Linux desktop"],
+              ["part", "Win / Mac", "Win/Mac desktop + AutoCAD Web (cloud)"],
+              ["part", "Win / Mac", "Win/Mac desktop (xDraftSight er separat webapp)"]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "files-exchange",
+      "defaultOpen": true,
+      "en": "File formats, import & versioning",
+      "da": "Filformater, import & versionering",
+      "rows": [
+        {
+          "en": {
+            "cap": "Read modern binary DWG",
+            "cells": [
+              ["part", "2D support", "Supported 2D (R9–AC1032 via LibreDWG WASM)"],
+              ["man", "Partial", "Partial (DXF-first)"],
+              ["part", "Pro / CAM", "Pro & CAM only"],
+              ["auto", "Native", "Native DWG"],
+              ["auto", "Native", "Native DWG"]
+            ]
+          },
+          "da": {
+            "cap": "Åbn moderne binær DWG",
+            "cells": [
+              ["part", "2D-støtte", "Understøttet 2D (R9–AC1032 via LibreDWG WASM)"],
+              ["man", "Delvis", "Delvis (DXF-først)"],
+              ["part", "Pro / CAM", "Kun Pro & CAM"],
+              ["auto", "Nativ", "Fuld nativ DWG"],
+              ["auto", "Nativ", "Fuld nativ DWG"]
+            ]
+          }
+        },
+        {
+          "en": {
+            "cap": "Write modern binary R2018 DWG",
+            "cells": [
+              ["no", "No", "R9 DWG; DWGOUTMODERN adds AC1015 DXF"],
+              ["no", "No", "DXF-first in 2.2"],
+              ["part", "Pro / CAM", "Yes (Pro & CAM)"],
+              ["auto", "Auto", "Native R2018"],
+              ["auto", "Auto", "Native R2018"]
+            ]
+          },
+          "da": {
+            "cap": "Gem moderne binær R2018 DWG",
+            "cells": [
+              ["no", "Nej", "R9 DWG; DWGOUTMODERN vedlægger AC1015 DXF"],
+              ["no", "Nej", "DXF-først i 2.2"],
+              ["part", "Pro / CAM", "Ja (Pro & CAM)"],
+              ["auto", "Auto", "Nativ R2018"],
+              ["auto", "Auto", "Nativ R2018"]
+            ]
+          }
+        },
+        {
+          "en": {
+            "cap": "Vector PDF import (PDFIMPORT)",
+            "cells": [
+              ["auto", "Auto", "Built-in PDFIMPORT (unencrypted vectors & editable text)"],
+              ["no", "No", "No built-in vector PDF import"],
+              ["part", "Pro / CAM", "Pro & CAM editions only"],
+              ["auto", "Auto", "Built-in PDFIMPORT"],
+              ["part", "Premium", "Premium PDF import (Windows-only per FAQ; Pro 2027 varies across vendor docs)"]
+            ]
+          },
+          "da": {
+            "cap": "Vektor-PDF-import (PDFIMPORT)",
+            "cells": [
+              ["auto", "Auto", "Indbygget PDFIMPORT (ukrypterede vektorer & redigerbar tekst)"],
+              ["no", "Nej", "Ingen indbygget vektor-PDF-import"],
+              ["part", "Pro / CAM", "Kun i Pro & CAM"],
+              ["auto", "Auto", "Indbygget PDFIMPORT"],
+              ["part", "Premium", "Premium PDF-import (kun Windows ifølge FAQ; Pro 2027 varierer i kilder)"]
+            ]
+          }
+        },
+        {
+          "en": {
+            "cap": "Vector SVG import & curve cleanup",
+            "cells": [
+              ["auto", "Auto", "Built-in SVGIMPORT + SIMPLIFYCURVES"],
+              ["no", "No", "No native SVG import"],
+              ["part", "CE / Pro", "CE basic SVG geometry; Pro/CAM add text & images"],
+              ["no", "No", "No built-in SVG import"],
+              ["auto", "Auto", "Built-in IMPORTSVG"]
+            ]
+          },
+          "da": {
+            "cap": "Vektor-SVG-import & kurveforenkling",
+            "cells": [
+              ["auto", "Auto", "Indbygget SVGIMPORT + SIMPLIFYCURVES"],
+              ["no", "Nej", "Ingen indbygget SVG-import"],
+              ["part", "CE / Pro", "CE basis SVG-geometri; Pro/CAM tilføjer tekst/billeder"],
+              ["no", "Nej", "Ingen indbygget SVG-import"],
+              ["auto", "Auto", "Indbygget IMPORTSVG"]
+            ]
+          }
+        },
+        {
+          "en": {
+            "cap": "2-point image/PDF calibration (CALIBRATE)",
+            "cells": [
+              ["auto", "Auto", "Dedicated 2-point CALIBRATE command"],
+              ["man", "Manual", "Manual Scale calculation"],
+              ["part", "Partial", "Align Reference Points with scaling"],
+              ["part", "Partial", "ALIGN or SCALE Reference"],
+              ["part", "Partial", "ALIGN or SCALE Reference"]
+            ]
+          },
+          "da": {
+            "cap": "2-punkts billed-/PDF-kalibrering (CALIBRATE)",
+            "cells": [
+              ["auto", "Auto", "Dedikeret 2-punkts CALIBRATE-kommando"],
+              ["man", "Manuel", "Manuel skalaberegning"],
+              ["part", "Delvis", "Align Reference Points med skalering"],
+              ["part", "Delvis", "ALIGN eller SCALE Reference"],
+              ["part", "Delvis", "ALIGN eller SCALE Reference"]
+            ]
+          }
+        },
+        {
+          "en": {
+            "cap": "Git-diffable saves (SAVEGIT) & revision compare",
+            "cells": [
+              ["auto", "Full", "Canonical .f2d JSON (SAVEGIT) + DWGCOMPARE clouds & CSV"],
+              ["no", "No", "Plain DXF only; no visual compare"],
+              ["no", "No", "No canonical Git format or visual compare"],
+              ["part", "Partial", "DWGCOMPARE built-in; binary DWG not Git-diffable"],
+              ["part", "Partial", "DRAWINGCOMPARE built-in; binary DWG not Git-diffable"]
+            ]
+          },
+          "da": {
+            "cap": "Git-venlig gem (SAVEGIT) & revisionssammenligning",
+            "cells": [
+              ["auto", "Fuld", "Kanonisk .f2d JSON (SAVEGIT) + DWGCOMPARE med skyer & CSV"],
+              ["no", "Nej", "Almindelig DXF; ingen revisionssammenligning"],
+              ["no", "Nej", "Ingen Git-eksport eller grafisk sammenligning"],
+              ["part", "Delvis", "Indbygget DWGCOMPARE; binær DWG ikke Git-diffbar"],
+              ["part", "Delvis", "Indbygget DRAWINGCOMPARE; binær DWG ikke Git-diffbar"]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "drafting-modify",
+      "defaultOpen": false,
+      "en": "Drafting, precision & smart modify (forum requests)",
+      "da": "Tegneværktøjer, præcision & smart redigering (forumønsker)",
+      "rows": [
+        {
+          "en": {
+            "cap": "Command line & custom aliases",
+            "cells": [
+              ["auto", "Full", "{{stats.commands}} cmds + {{stats.aliases}} aliases + ALIASEDIT"],
+              ["part", "Basic", "CLI with coords & command files"],
+              ["part", "Basic", "Documented CLI"],
+              ["auto", "Full", "AutoCAD CLI & PGP aliases"],
+              ["auto", "Full", "AutoCAD-style CLI & aliases"]
+            ]
+          },
+          "da": {
+            "cap": "Kommandolinje & egne aliaser",
+            "cells": [
+              ["auto", "Fuld", "{{stats.commands}} komm. + {{stats.aliases}} aliaser + ALIASEDIT"],
+              ["part", "Basis", "CLI med koordinater & kommandofiler"],
+              ["part", "Basis", "Dokumenteret CLI"],
+              ["auto", "Fuld", "AutoCAD-kommandolinje & PGP-aliaser"],
+              ["auto", "Fuld", "AutoCAD-lign. CLI & aliaser"]
+            ]
+          }
+        },
+        {
+          "en": {
+            "cap": "Cursor DYNMODE (F12) HUD & Shift+Right-Click OSNAP",
+            "cells": [
+              ["auto", "Auto", "Interactive F12 distance/angle HUD + Shift+Right-Click OSNAP"],
+              ["no", "No", "Command bar + static snap toolbar only"],
+              ["man", "Manual", "Snap toolbar & shortcuts; no cursor HUD"],
+              ["auto", "Auto", "Dynamic Input (F12) + Shift+Right-Click OSNAP"],
+              ["auto", "Auto", "Dynamic Input + Shift+Right-Click OSNAP"]
+            ]
+          },
+          "da": {
+            "cap": "Markør-HUD (DYNMODE F12) & Shift+højreklik OSNAP",
+            "cells": [
+              ["auto", "Auto", "Interaktiv F12 længde/vinkel-HUD + Shift+højreklik OSNAP"],
+              ["no", "Nej", "Kun kommandolinje + fast snap-værktøjslinje"],
+              ["man", "Manuel", "Snap-værktøjslinje & genveje; ingen markør-HUD"],
+              ["auto", "Auto", "Dynamic Input (F12) + Shift+højreklik OSNAP"],
+              ["auto", "Auto", "Dynamic Input + Shift+højreklik OSNAP"]
+            ]
+          }
+        },
+        {
+          "en": {
+            "cap": "Symmetric offset (SYMOFFSET), MIDLINE & slots (SLOT)",
+            "cells": [
+              ["auto", "Auto", "Two-sided SYMOFFSET w/ caps, MIDLINE, straight & arc SLOT"],
+              ["no", "No", "Single-side offset & manual construction"],
+              ["part", "Partial", "Multi-copy Parallel; no capped SYMOFFSET or arc SLOT"],
+              ["man", "Manual", "Single-side OFFSET & manual slot drawing"],
+              ["man", "Manual", "Single-side OFFSET (Slot tools in Mechanical edition)"]
+            ]
+          },
+          "da": {
+            "cap": "Symmetrisk offset (SYMOFFSET), MIDLINE & slidser (SLOT)",
+            "cells": [
+              ["auto", "Auto", "Dobbeltsidet SYMOFFSET m. lukning, MIDLINE, lige & buede SLOT"],
+              ["no", "Nej", "Enkelt offset og manuel konstruktion"],
+              ["part", "Delvis", "Parallel m. kopier; ingen lukket SYMOFFSET el. buet SLOT"],
+              ["man", "Manuel", "Enkelt OFFSET og manuel konstruktion"],
+              ["man", "Manuel", "Enkelt OFFSET (Slot ligger i Mechanical-udgaven)"]
+            ]
+          }
+        },
+        {
+          "en": {
+            "cap": "Smart fillet corner memory (FILLETRAD, RESTORECORNER)",
+            "cells": [
+              ["auto", "Auto", "Live FILLETRAD edit & RESTORECORNER back to sharp corner"],
+              ["man", "Manual", "Permanent trim; no corner memory"],
+              ["man", "Manual", "Optional trim; no live radius edit or restore"],
+              ["man", "Manual", "Permanent trim; manual FILLET R=0 to rebuild corner"],
+              ["man", "Manual", "Permanent trim; manual FILLET R=0"]
+            ]
+          },
+          "da": {
+            "cap": "Smart fillet-hukommelse (FILLETRAD, RESTORECORNER)",
+            "cells": [
+              ["auto", "Auto", "Live FILLETRAD-ændring & RESTORECORNER til skarpt hjørne"],
+              ["man", "Manuel", "Permanent trim; ingen hjørnehukommelse"],
+              ["man", "Manuel", "Valgfrit trim; ingen live radius-ændring el. gendannelse"],
+              ["man", "Manuel", "Permanent trim; manuel FILLET R=0 for at genskabe hjørne"],
+              ["man", "Manuel", "Permanent trim; manuel FILLET R=0"]
+            ]
+          }
+        },
+        {
+          "en": {
+            "cap": "Multi-window stretch (MSTRETCH) & Persistent Selection",
+            "cells": [
+              ["auto", "Auto", "Built-in MSTRETCH + Rhino-style PERSISTSEL"],
+              ["no", "No", "Single-window Stretch; selection clears"],
+              ["no", "No", "Single-window Stretch"],
+              ["man", "Manual", "Single-window STRETCH (MSTRETCH is Express Tools in full AutoCAD)"],
+              ["part", "Partial", "PowerTrim / stretch tools; no Rhino-style PERSISTSEL"]
+            ]
+          },
+          "da": {
+            "cap": "Multi-window stretch (MSTRETCH) & vedvarende markering",
+            "cells": [
+              ["auto", "Auto", "Indbygget MSTRETCH + Rhino-stil PERSISTSEL"],
+              ["no", "Nej", "Kun ét strækvindue; markering ryddes"],
+              ["no", "Nej", "Kun ét strækvindue"],
+              ["man", "Manuel", "Ét krydsvindue ad gangen (MSTRETCH er Express Tools i fuld AutoCAD)"],
+              ["part", "Delvis", "PowerTrim/stretch-værktøjer; ingen Rhino-stil PERSISTSEL"]
+            ]
+          }
+        },
+        {
+          "en": {
+            "cap": "One-shot selection filters (SELOPENCRV, SELZERO, SELDUPLICATES)",
+            "cells": [
+              ["auto", "Auto", "Direct CLI filters for open, closed, duplicates, zero-length & layer"],
+              ["no", "No", "No built-in open-curve or zero-length filters"],
+              ["part", "Pro", "Selection Filter + Pro duplicate / zero-length tools"],
+              ["part", "Partial", "QSELECT for properties/layers; no SELOPENCRV / SELZERO"],
+              ["part", "Partial", "SMARTSELECT for properties/layers; no SELOPENCRV"]
+            ]
+          },
+          "da": {
+            "cap": "Hurtige filterselektioner (SELOPENCRV, SELZERO, SELDUPLICATES)",
+            "cells": [
+              ["auto", "Auto", "Direkte filtre til åbne/lukkede, dubletter, nul-længde & lag"],
+              ["no", "Nej", "Ingen filtre til åbne kurver eller nul-længde"],
+              ["part", "Pro", "Selection Filter + Pro-værktøjer til dubletter/nul-længde"],
+              ["part", "Delvis", "QSELECT til lag/typer; ingen SELOPENCRV / SELZERO"],
+              ["part", "Delvis", "SMARTSELECT til lag/typer; ingen SELOPENCRV"]
+            ]
+          }
+        },
+        {
+          "en": {
+            "cap": "Guaranteed pure 2D / Z=0 lock (PURE2D)",
+            "cells": [
+              ["auto", "Auto", "Pure 2D engine + PURE2D audit & flattening"],
+              ["auto", "Pure 2D", "Pure 2D engine"],
+              ["part", "Pro", "2D-first; Pro adds Flatten Drawing to 2D"],
+              ["part", "Partial", "OSNAPZ locks new snaps; incoming DWGs can keep Z≠0"],
+              ["part", "Partial", "3D-capable engine; requires FLATTEN"]
+            ]
+          },
+          "da": {
+            "cap": "Garanteret ren 2D / Z=0-lås (PURE2D)",
+            "cells": [
+              ["auto", "Auto", "Ren 2D-kerne + PURE2D-audit og fladgøring"],
+              ["auto", "Ren 2D", "Ren 2D-kerne"],
+              ["part", "Pro", "2D-først; Pro tilføjer Flatten Drawing to 2D"],
+              ["part", "Delvis", "OSNAPZ låser nye snaps; indkommende DWG kan have Z≠0"],
+              ["part", "Delvis", "3D-kapabel motor; kræver FLATTEN"]
+            ]
+          }
+        },
+        {
+          "en": {
+            "cap": "Camera-preserving Undo/Redo (GRANULARUNDO)",
+            "cells": [
+              ["auto", "Auto", "GRANULARUNDO preserves zoom, active layer & OSNAP"],
+              ["auto", "Auto", "Undo does not jump camera zoom/pan"],
+              ["auto", "Auto", "Undo does not jump camera zoom/pan"],
+              ["part", "Partial", "Groups zoom/pan in Undo stack; separate ZOOM Previous"],
+              ["part", "Partial", "Standard Undo steps through view changes"]
+            ]
+          },
+          "da": {
+            "cap": "Kamera-bevarende Undo/Redo (GRANULARUNDO)",
+            "cells": [
+              ["auto", "Auto", "GRANULARUNDO bevarer zoom, aktivt lag & OSNAP"],
+              ["auto", "Auto", "Undo påvirker ikke zoom/pan"],
+              ["auto", "Auto", "Undo påvirker ikke zoom/pan"],
+              ["part", "Delvis", "Grupperer zoom/pan i Undo; bruger separat ZOOM Previous"],
+              ["part", "Delvis", "Standard Undo inkluderer visningsændringer"]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "hatch-annotations",
+      "defaultOpen": false,
+      "en": "Hatching, dimensions, worksheets & fonts",
+      "da": "Skravering, mål, tabeller & skrifttyper",
+      "rows": [
+        {
+          "en": {
+            "cap": "Gap-tolerant HATCH (HPGAPTOL) & leak markers (HATCHLEAKS)",
+            "cells": [
+              ["auto", "Auto", "HPGAPTOL gap bridging, island detection & visual HATCHLEAKS"],
+              ["man", "Manual", "Requires watertight loops; no gap tolerance"],
+              ["man", "Manual", "Reports open endpoint; no gap bridging"],
+              ["auto", "Auto", "HPGAPTOL, island detection & gap indicator circles"],
+              ["auto", "Auto", "Gap tolerance & island detection in HATCH"]
+            ]
+          },
+          "da": {
+            "cap": "Hul-tolerant HATCH (HPGAPTOL) & lækager (HATCHLEAKS)",
+            "cells": [
+              ["auto", "Auto", "HPGAPTOL gap-tolerance, ø-detektion & visuel HATCHLEAKS"],
+              ["man", "Manuel", "Kræver helt lukkede konturer; ingen gap-tolerance"],
+              ["man", "Manuel", "Rapporterer åben ende; ingen gap-bridging"],
+              ["auto", "Auto", "HPGAPTOL, ø-detektion & røde lækage-markører"],
+              ["auto", "Auto", "Gap-tolerance & ø-detektion i HATCH"]
+            ]
+          }
+        },
+        {
+          "en": {
+            "cap": "Section Styles & custom .PAT hatch import (SECTIONSTYLE)",
+            "cells": [
+              ["auto", "Full", "Material Section Styles + .PAT import across canvas, SVG & PDF"],
+              ["man", "Basic", "DXF/LFF patterns only; no .PAT or Section Styles"],
+              ["part", "Partial", ".PAT patterns supported; no per-entity Section Styles"],
+              ["part", "Partial", ".PAT hatches supported; no Rhino-style Section Styles"],
+              ["part", "Partial", ".PAT hatches supported; no Section Styles"]
+            ]
+          },
+          "da": {
+            "cap": "Section Styles & .PAT-import (SECTIONSTYLE)",
+            "cells": [
+              ["auto", "Fuld", "Materiale Section Styles + .PAT-import på skærm, SVG & PDF"],
+              ["man", "Basis", "Kun DXF/LFF-mønstre; ingen .PAT el. Section Styles"],
+              ["part", "Delvis", ".PAT-mønstre understøttes; ingen Section Styles"],
+              ["part", "Delvis", ".PAT-skraveringer understøttes; ingen Section Styles"],
+              ["part", "Delvis", ".PAT-skraveringer understøttes; ingen Section Styles"]
+            ]
+          }
+        },
+        {
+          "en": {
+            "cap": "Auto-spaced dimensions (DIMAUTOSPACE) & numbering (TCOUNT)",
+            "cells": [
+              ["auto", "Auto", "Built-in DIMAUTOSPACE + sequential TCOUNT / RENUMBER"],
+              ["no", "No", "Manual dimension spacing & manual numbering"],
+              ["no", "No", "Manual spacing; numbering requires scripting"],
+              ["part", "Partial", "DIMSPACE built-in; TCOUNT is Express Tools (full AutoCAD only)"],
+              ["part", "Partial", "Dimension spacing built-in; numbering tools in Pro/Prem"]
+            ]
+          },
+          "da": {
+            "cap": "Kollisionsfrie mål (DIMAUTOSPACE) & nummerering (TCOUNT)",
+            "cells": [
+              ["auto", "Auto", "Indbygget DIMAUTOSPACE + fortløbende TCOUNT / RENUMBER"],
+              ["no", "Nej", "Manuel målplacering & manuel nummerering"],
+              ["no", "Nej", "Manuel placering; nummerering kræver script"],
+              ["part", "Delvis", "Indbygget DIMSPACE; TCOUNT kun i fuld AutoCAD Express Tools"],
+              ["part", "Delvis", "Indbygget målafstand; nummereringsværktøjer i Pro/Prem"]
+            ]
+          }
+        },
+        {
+          "en": {
+            "cap": "Two-way Live Worksheets / BOM schedules (WORKSHEET)",
+            "cells": [
+              ["auto", "Auto", "Live WORKSHEET tables stay synced with drawing objects"],
+              ["no", "No", "No table or schedule engine"],
+              ["no", "No", "No live schedules; script/CSV export only"],
+              ["part", "Partial", "TABLE + COUNT tables (full DATAEXTRACTION is full AutoCAD)"],
+              ["part", "Partial", "TABLE + DATAEXTRACTION in Pro / Premium"]
+            ]
+          },
+          "da": {
+            "cap": "Tovejs Live Worksheets / styklister (WORKSHEET)",
+            "cells": [
+              ["auto", "Auto", "Live WORKSHEET-tabeller opdateres løbende mod tegningen"],
+              ["no", "Nej", "Ingen tabel- eller styklistemotor"],
+              ["no", "Nej", "Ingen live tabeller; kun script/CSV-eksport"],
+              ["part", "Delvis", "TABLE + COUNT-tabeller (fuld DATAEXTRACTION i fuld AutoCAD)"],
+              ["part", "Delvis", "TABLE + DATAEXTRACTION i Pro / Premium"]
+            ]
+          }
+        },
+        {
+          "en": {
+            "cap": "Single-line engraving fonts (STROKEFONT) & unit switch (UNITSWITCH)",
+            "cells": [
+              ["auto", "Full", "Built-in LFF single-line stroke polylines + atomic UNITSWITCH"],
+              ["part", "Partial", "Built-in LFF stroke fonts; manual rescaling on unit change"],
+              ["auto", "Full", "CXF single-line fonts + Convert Drawing Unit"],
+              ["part", "Partial", "SHX fonts + -DWGUNITS (needs workaround for pure polylines)"],
+              ["part", "Partial", "SHX fonts + unit settings; no native LFF stroke converter"]
+            ]
+          },
+          "da": {
+            "cap": "CNC enkeltlinje-skrift (STROKEFONT) & enhedsskift (UNITSWITCH)",
+            "cells": [
+              ["auto", "Fuld", "Indbygget LFF enkeltlinje-polylinjer + atomisk UNITSWITCH"],
+              ["part", "Delvis", "Indbyggede LFF-stregskrifter; manuel skalering ved enhedsskift"],
+              ["auto", "Fuld", "CXF single-line fonts + Convert Drawing Unit"],
+              ["part", "Delvis", "SHX-fonts + -DWGUNITS (omvej til rene graveringspolylinjer)"],
+              ["part", "Delvis", "SHX-fonts + enhedsskift; ingen indbygget LFF-konverter"]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "parametric-blocks",
+      "defaultOpen": false,
+      "en": "Parametric 2D, dynamic blocks & XREFs",
+      "da": "Parametrisk 2D, dynamiske blokke & XREFs",
+      "rows": [
+        {
+          "en": {
+            "cap": "Parametric 2D constraints & DOF analysis (DOFCHECK)",
+            "cells": [
+              ["auto", "Full", "2D constraints, formula PARAMETERS, live DOF colors & rollback"],
+              ["no", "No", "Not supported"],
+              ["no", "No", "Not supported"],
+              ["part", "View only", "View/edit existing constraints (authoring requires full AutoCAD)"],
+              ["part", "Premium", "2D constraints & parameters in Premium"]
+            ]
+          },
+          "da": {
+            "cap": "Parametriske 2D-bindinger & DOF-analyse (DOFCHECK)",
+            "cells": [
+              ["auto", "Fuld", "2D-bindinger, formler (PARAMETERS), live DOF-farver & rollback"],
+              ["no", "Nej", "Ikke understøttet"],
+              ["no", "Nej", "Ikke understøttet"],
+              ["part", "Kun visning", "Viser/redigerer eksisterende bindinger (oprettelse kræver fuld AutoCAD)"],
+              ["part", "Premium", "2D-bindinger & parametre i Premium"]
+            ]
+          }
+        },
+        {
+          "en": {
+            "cap": "Dynamic Block authoring (DYNBLOCKEDITOR) & Auto-Wipeout",
+            "cells": [
+              ["auto", "Full", "Visual Dynamic Block Editor + automatic block WIPEOUT"],
+              ["no", "No", "Static blocks only"],
+              ["no", "No", "Static blocks only"],
+              ["auto", "Full", "Full Dynamic Block Editor (manual Wipeout inside block)"],
+              ["part", "Premium", "Pro edits dynamic blocks; Premium adds Custom Blocks authoring"]
+            ]
+          },
+          "da": {
+            "cap": "Dynamic Block Editor (DYNBLOCKEDITOR) & Auto-Wipeout",
+            "cells": [
+              ["auto", "Fuld", "Visuel Dynamic Block Editor + automatisk WIPEOUT på blokke"],
+              ["no", "Nej", "Kun statiske blokke"],
+              ["no", "Nej", "Kun statiske blokke"],
+              ["auto", "Fuld", "Fuld Dynamic Block Editor (manuel Wipeout i blok)"],
+              ["part", "Premium", "Pro redigerer dynamiske blokke; Premium tilføjer Custom Blocks"]
+            ]
+          }
+        },
+        {
+          "en": {
+            "cap": "Searchable built-in symbol library (69+ symbols)",
+            "cells": [
+              ["auto", "Full", "69+ built-in vector symbols + custom folders & live Preview Scale"],
+              ["part", "Basic", "Small default library + local folders"],
+              ["part", "Partial", "Part Library Browser + separate downloadable packs"],
+              ["part", "Partial", "Tool Palettes & DesignCenter with sample blocks"],
+              ["part", "Partial", "Design Library / Toolbox in Pro & Premium"]
+            ]
+          },
+          "da": {
+            "cap": "Søgbart indbygget symbolbibliotek (69+ symboler)",
+            "cells": [
+              ["auto", "Fuld", "69+ indbyggede vektor-symboler + bruger-mapper & preview-skalering"],
+              ["part", "Basis", "Lille standardbibliotek + lokale mapper"],
+              ["part", "Delvis", "Part Library Browser + separate symbolpakker"],
+              ["part", "Delvis", "Tool Palettes & DesignCenter med eksempelblokke"],
+              ["part", "Delvis", "Design Library / Toolbox i Pro & Premium"]
+            ]
+          }
+        },
+        {
+          "en": {
+            "cap": "XREF path management & per-viewport overrides (VPLAYER)",
+            "cells": [
+              ["auto", "Full", "XREF reload/path modes + per-viewport VPLAYER overrides"],
+              ["no", "No", "No XREF or Paper Space viewport overrides"],
+              ["part", "Pro", "Layout viewports in Pro; no AutoCAD-style XREF/VPLAYER"],
+              ["auto", "Full", "Full XREF manager + VPLAYER"],
+              ["auto", "Full", "Full References manager + VIEWPORTLAYER"]
+            ]
+          },
+          "da": {
+            "cap": "XREF-stistyring & per-viewport lag-overrides (VPLAYER)",
+            "cells": [
+              ["auto", "Fuld", "XREF-stistyring/genindlæsning + VPLAYER-overrides pr. viewport"],
+              ["no", "Nej", "Ingen XREF eller Paper Space viewport-overrides"],
+              ["part", "Pro", "Layout-viewports i Pro; ingen AutoCAD-stil XREF/VPLAYER"],
+              ["auto", "Fuld", "Fuld XREF-manager + VPLAYER"],
+              ["auto", "Fuld", "Fuld References-manager + VIEWPORTLAYER"]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "cnc-woodworking",
+      "defaultOpen": false,
+      "en": "CNC, laser & woodworking tools",
+      "da": "CNC, laser & snedkeriværktøjer",
+      "rows": [
+        {
+          "en": {
+            "cap": "Duplicate & CNC vector cleanup (OVERKILL + GEOMDOCTOR)",
+            "cells": [
+              ["auto", "Auto", "OVERKILL + GEOMDOCTOR (heals gaps, closes loops, locks Z=0)"],
+              ["man", "Manual", "Manual cleanup"],
+              ["part", "Pro", "Pro duplicate / zero-length tools"],
+              ["auto", "Auto", "Built-in OVERKILL"],
+              ["auto", "Auto", "Built-in DiscardDuplicates"]
+            ]
+          },
+          "da": {
+            "cap": "Dublet- & CNC vektoroprydning (OVERKILL + GEOMDOCTOR)",
+            "cells": [
+              ["auto", "Auto", "OVERKILL + GEOMDOCTOR (healer huller, lukker loops, låser Z=0)"],
+              ["man", "Manuel", "Manuel oprydning"],
+              ["part", "Pro", "Pro-værktøjer til dubletter/nul-længde"],
+              ["auto", "Auto", "Indbygget OVERKILL"],
+              ["auto", "Auto", "Indbygget DiscardDuplicates"]
+            ]
+          }
+        },
+        {
+          "en": {
+            "cap": "Automatic kerf compensation (KERFCOMP)",
+            "cells": [
+              ["auto", "Auto", "Built-in KERFCOMP (outer outward, inner holes inward)"],
+              ["man", "Manual", "Manual OFFSET per contour"],
+              ["part", "CAM", "Toolpath radius compensation in paid QCAD/CAM"],
+              ["man", "Manual", "Manual OFFSET only; LT excludes 3rd-party plug-ins"],
+              ["man", "Manual", "Manual OFFSET only"]
+            ]
+          },
+          "da": {
+            "cap": "Automatisk kerf-kompensation (KERFCOMP)",
+            "cells": [
+              ["auto", "Auto", "Indbygget KERFCOMP (ydre udad, indre huller indad)"],
+              ["man", "Manuel", "Manuel OFFSET pr. kontur"],
+              ["part", "CAM", "Fræserkompensation i betalt QCAD/CAM"],
+              ["man", "Manuel", "Kun manuel OFFSET; LT tillader ikke tredjeparts-plugins"],
+              ["man", "Manuel", "Kun manuel OFFSET"]
+            ]
+          }
+        },
+        {
+          "en": {
+            "cap": "True-shape 2D sheet nesting (NEST)",
+            "cells": [
+              ["auto", "Auto", "Built-in 2D NEST in background Web Worker (preserves holes)"],
+              ["no", "No", "Not supported"],
+              ["part", "Pro / CAM", "dwgnest CLI in Pro/CAM; integrated nesting in CAM edition"],
+              ["no", "No", "Not supported (LT excludes 3rd-party plug-ins)"],
+              ["no", "No", "Nest Manager requires DraftSight Mechanical 2027"]
+            ]
+          },
+          "da": {
+            "cap": "True-shape 2D plade-nesting (NEST)",
+            "cells": [
+              ["auto", "Auto", "Indbygget 2D NEST i baggrunds-worker (bevarer indre huller)"],
+              ["no", "Nej", "Ikke understøttet"],
+              ["part", "Pro / CAM", "dwgnest-CLI i Pro/CAM; integreret nesting i CAM-udgaven"],
+              ["no", "Nej", "Ikke understøttet (LT tillader ikke tredjeparts-plugins)"],
+              ["no", "Nej", "Nest Manager kræver DraftSight Mechanical 2027"]
+            ]
+          }
+        },
+        {
+          "en": {
+            "cap": "Dog-bones, finger-joints & tab-and-slot (DOGBONE, FINGERJOINT)",
+            "cells": [
+              ["auto", "Auto", "Built-in DOGBONE, FINGERJOINT & TABSLOT generators"],
+              ["no", "No", "Not supported"],
+              ["no", "No", "Not supported (manual construction)"],
+              ["no", "No", "Not supported (manual construction)"],
+              ["no", "No", "Not supported (manual construction)"]
+            ]
+          },
+          "da": {
+            "cap": "Dog-bones, fingersamlinger & tap-og-slids (DOGBONE, FINGERJOINT)",
+            "cells": [
+              ["auto", "Auto", "Indbygget DOGBONE, FINGERJOINT & TABSLOT"],
+              ["no", "Nej", "Ikke understøttet"],
+              ["no", "Nej", "Ikke understøttet (manuel tegning)"],
+              ["no", "Nej", "Ikke understøttet (manuel tegning)"],
+              ["no", "Nej", "Ikke understøttet (manuel tegning)"]
+            ]
+          }
+        },
+        {
+          "en": {
+            "cap": "Grain-aware cut list (CUTLIST) & basic 2D G-code (GCODEOUT)",
+            "cells": [
+              ["auto", "Auto", "Woodworking CUTLIST BOM + basic 2D GRBL/ISO GCODEOUT"],
+              ["no", "No", "Not supported"],
+              ["part", "CAM", "G-code export in paid QCAD/CAM (no grain-aware cut list)"],
+              ["no", "No", "Not supported"],
+              ["no", "No", "Not supported"]
+            ]
+          },
+          "da": {
+            "cap": "Snedker-skæreliste (CUTLIST) & enkel 2D G-code (GCODEOUT)",
+            "cells": [
+              ["auto", "Auto", "CUTLIST-skæreliste med åreretning + enkel 2D GRBL/ISO GCODEOUT"],
+              ["no", "Nej", "Ikke understøttet"],
+              ["part", "CAM", "G-code-eksport i betalt QCAD/CAM (ingen snedker-skæreliste)"],
+              ["no", "Nej", "Ikke understøttet"],
+              ["no", "Nej", "Ikke understøttet"]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "trades-automation",
+      "defaultOpen": false,
+      "en": "Trade tools, client review & automation",
+      "da": "Fagmoduler, kundegennemgang & automatisering",
+      "rows": [
+        {
+          "en": {
+            "cap": "Smart 2D walls (WALLOPENING) & room area tags (ROOMTAG)",
+            "cells": [
+              ["auto", "Auto", "Auto-splitting MLINE wall openings + live m² ROOMTAG"],
+              ["no", "No", "Manual trimming & area readout"],
+              ["no", "No", "Manual trimming & polygon area tool"],
+              ["no", "No", "Manual TRIM + FIELD (smart walls require AutoCAD Architecture)"],
+              ["no", "No", "Manual TRIM & area field"]
+            ]
+          },
+          "da": {
+            "cap": "Smarte 2D-vægge (WALLOPENING) & rumareal (ROOMTAG)",
+            "cells": [
+              ["auto", "Auto", "Auto-opsplittede MLINE-vægåbninger + live m² ROOMTAG"],
+              ["no", "Nej", "Manuel trimning & arealmåling"],
+              ["no", "Nej", "Manuel trimning & polygon-arealmåling"],
+              ["no", "Nej", "Manuel TRIM + FIELD (smarte vægge kræver AutoCAD Architecture)"],
+              ["no", "Nej", "Manuel TRIM & arealfelt"]
+            ]
+          }
+        },
+        {
+          "en": {
+            "cap": "Offline HTML client redlines (SHAREVIEWER + IMPORTREDLINES)",
+            "cells": [
+              ["auto", "Offline", "Standalone HTML markup file + JSON import onto TRACE layer"],
+              ["no", "No", "Not supported"],
+              ["no", "No", "Not supported"],
+              ["part", "Cloud", "TRACE & Share require Autodesk account & cloud link"],
+              ["part", "Cloud", "Requires 3DEXPERIENCE / xDraftSight cloud add-on"]
+            ]
+          },
+          "da": {
+            "cap": "Offline HTML kundegennemgang (SHAREVIEWER + IMPORTREDLINES)",
+            "cells": [
+              ["auto", "Offline", "Selvstændig HTML-rettelsesfil + JSON-import på TRACE-lag"],
+              ["no", "Nej", "Ikke understøttet"],
+              ["no", "Nej", "Ikke understøttet"],
+              ["part", "Cloud", "TRACE & Share kræver Autodesk-konto og cloud-link"],
+              ["part", "Cloud", "Kræver 3DEXPERIENCE / xDraftSight cloud-tillæg"]
+            ]
+          }
+        },
+        {
+          "en": {
+            "cap": "Smart electrical wires (WIRECONNECT, AUTOWIRENUM, WIREREPORT)",
+            "cells": [
+              ["auto", "Auto", "Orthogonal wires auto-reroute on MOVE + auto-numbering & report"],
+              ["no", "No", "Plain lines only"],
+              ["no", "No", "Plain lines only"],
+              ["no", "No", "Plain lines only (electrical nets require AutoCAD Electrical)"],
+              ["no", "No", "Plain lines only"]
+            ]
+          },
+          "da": {
+            "cap": "Smarte el-ledninger (WIRECONNECT, AUTOWIRENUM, WIREREPORT)",
+            "cells": [
+              ["auto", "Auto", "Ortogonale ledninger omruter ved MOVE + auto-nummerering & rapport"],
+              ["no", "Nej", "Kun almindelige linjer"],
+              ["no", "Nej", "Kun almindelige linjer"],
+              ["no", "Nej", "Kun almindelige linjer (el-netlists kræver AutoCAD Electrical)"],
+              ["no", "Nej", "Kun almindelige linjer"]
+            ]
+          }
+        },
+        {
+          "en": {
+            "cap": "Scripting (LISP / JS) & pre-export audit (PREEXPORTAUDIT)",
+            "cells": [
+              ["auto", "Full", "Supported CAD LISP + sandboxed JS (JSRUN) + PREEXPORTAUDIT"],
+              ["no", "No", "No built-in user scripting"],
+              ["auto", "Full", "ECMAScript (JS) scripting API"],
+              ["part", "Windows", "AutoLISP (Windows only)"],
+              ["part", "Pro+", "LISP / API (Pro+)"]
+            ]
+          },
+          "da": {
+            "cap": "Scripting (LISP / JS) & eksporttjek (PREEXPORTAUDIT)",
+            "cells": [
+              ["auto", "Fuld", "Understøttet CAD LISP + sandboxed JS (JSRUN) + PREEXPORTAUDIT"],
+              ["no", "Nej", "Ingen bruger-scripting"],
+              ["auto", "Fuld", "ECMAScript (JS) scripting-API"],
+              ["part", "Windows", "AutoLISP (kun Windows)"],
+              ["part", "Pro+", "LISP / API (Pro+)"]
+            ]
+          }
+        }
+      ]
+    }
+  ]
+}

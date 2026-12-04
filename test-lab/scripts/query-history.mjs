@@ -17,9 +17,13 @@ import {
   TEST_HISTORY_MD_PATH,
   VERIFIED_HISTORY_PATH,
   aggregateHistory,
+  assertVerifiedEntryEvidence,
+  assertVerifiedRowCleanOnDisk,
   loadMergedHistory,
   readHistoryLines,
+  readHistoryLinesStrict,
   renderHistoryMarkdown,
+  sanitizeForVerifiedHistory,
 } from '../harness/historyLedger.mjs';
 
 function parseArg(flag) {
@@ -32,28 +36,72 @@ const versionFilter = parseArg('--version');
 const cadVerFilter = parseArg('--cad-version');
 const showFailures = process.argv.includes('--failures');
 const verifiedOnly = process.argv.includes('--verified-only');
+const includeLocalMd = process.argv.includes('--include-local');
 const promoteLatest = process.argv.includes('--promote-latest');
+const verifyLedger = process.argv.includes('--verify-ledger');
 const writeMd = process.argv.includes('--write-md');
 
 if (promoteLatest) {
   const local = readHistoryLines(LOCAL_HISTORY_PATH);
   const existing = readHistoryLines(VERIFIED_HISTORY_PATH);
   const seen = new Set(existing.map((e) => `${e.executedAt}|${e.kind}|${e.reportFile || ''}`));
-  // Promote the latest passing run of each distinct kind (tier0, tier1, mutants, luna_pilot, cad_corpus)
-  const latestByKind = new Map();
+  // Evaluate strictly the LATEST local run per `kind` against full publication evidence invariants:
+  // ok === true, worktreeMatchesBuild === true, valid 64-hex buildManifestSha256 matching live manifest,
+  // existing reportFile on disk whose live SHA-256 equals reportSha256, and zero private path leaks!
+  const latestAnyByKind = new Map();
   for (const e of local) {
-    latestByKind.set(e.kind, e);
+    latestAnyByKind.set(e.kind, e);
   }
   let added = 0;
-  for (const entry of latestByKind.values()) {
+  let skipped = 0;
+  for (const [kind, entry] of latestAnyByKind.entries()) {
+    try {
+      assertVerifiedEntryEvidence(entry, { requireLiveManifestMatch: true });
+    } catch (err) {
+      skipped++;
+      console.log(`[history] Skipping non-verified latest candidate for kind="${kind}": ${err.message}`);
+      continue;
+    }
     const key = `${entry.executedAt}|${entry.kind}|${entry.reportFile || ''}`;
     if (!seen.has(key)) {
-      fs.appendFileSync(VERIFIED_HISTORY_PATH, JSON.stringify(entry) + '\n', 'utf8');
+      const safeEntry = sanitizeForVerifiedHistory(entry);
+      fs.appendFileSync(VERIFIED_HISTORY_PATH, JSON.stringify(safeEntry) + '\n', 'utf8');
       seen.add(key);
       added++;
     }
   }
-  console.log(`[history] Promoted ${added} latest run(s) into ${VERIFIED_HISTORY_PATH}`);
+  console.log(
+    `[history] Promoted ${added} verified fresh passing run(s) into ${VERIFIED_HISTORY_PATH} (skipped=${skipped})`,
+  );
+}
+
+if (verifyLedger) {
+  let verifiedRows;
+  try {
+    verifiedRows = readHistoryLinesStrict(VERIFIED_HISTORY_PATH, {
+      requireExists: true,
+      requireNonEmpty: true,
+    });
+  } catch (err) {
+    console.error(`[history] Verified ledger check FAILED: ${err.message}`);
+    process.exit(1);
+  }
+  let failures = 0;
+  for (let i = 0; i < verifiedRows.length; i++) {
+    const row = verifiedRows[i];
+    try {
+      assertVerifiedRowCleanOnDisk(row, `verified-ledger[${i}]`);
+      assertVerifiedEntryEvidence(row, { requireLiveManifestMatch: false });
+    } catch (err) {
+      failures++;
+      console.error(`[history] Ledger row ${i + 1} (${row.kind} @ ${row.executedAt}) FAILED verification: ${err.message}`);
+    }
+  }
+  if (failures > 0) {
+    console.error(`[history] Verified ledger check FAILED (${failures}/${verifiedRows.length} invalid row(s)).`);
+    process.exit(1);
+  }
+  console.log(`[history] Verified ledger OK (${verifiedRows.length} row(s), 100% evidence & raw-on-disk privacy verified).`);
 }
 
 let entries = loadMergedHistory({ verifiedOnly });
@@ -62,9 +110,13 @@ if (versionFilter) {
 }
 
 if (writeMd) {
-  const md = renderHistoryMarkdown(entries);
+  let mdEntries = loadMergedHistory({ verifiedOnly: !includeLocalMd });
+  if (versionFilter) {
+    mdEntries = mdEntries.filter((e) => String(e.appVersion) === versionFilter.replace(/^v/i, ''));
+  }
+  const md = renderHistoryMarkdown(mdEntries);
   fs.writeFileSync(TEST_HISTORY_MD_PATH, md, 'utf8');
-  console.log(`[history] Wrote ${TEST_HISTORY_MD_PATH} (${entries.length} run(s) indexed)`);
+  console.log(`[history] Wrote ${TEST_HISTORY_MD_PATH} (${mdEntries.length} verified run(s) indexed)`);
 }
 
 if (entries.length === 0) {

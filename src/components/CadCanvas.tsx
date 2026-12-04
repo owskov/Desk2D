@@ -805,6 +805,32 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
     onSelectChange(matched);
   };
 
+  const buildSnapDoc = (baseDoc: CadDocument): CadDocument =>
+    oneShotOsnap
+      ? {
+          ...baseDoc,
+          settings: {
+            ...baseDoc.settings,
+            osnapEnabled: true,
+            osnapModes: {
+              endpoint: oneShotOsnap === 'endpoint',
+              midpoint: oneShotOsnap === 'midpoint',
+              center: oneShotOsnap === 'center',
+              geometricCenter: oneShotOsnap === 'geometricCenter',
+              intersection: oneShotOsnap === 'intersection',
+              quadrant: oneShotOsnap === 'quadrant',
+              perpendicular: oneShotOsnap === 'perpendicular',
+              tangent: oneShotOsnap === 'tangent',
+              nearest: oneShotOsnap === 'nearest',
+              node: oneShotOsnap === 'node',
+              insertion: oneShotOsnap === 'insertion',
+              extension: oneShotOsnap === 'extension',
+              parallel: oneShotOsnap === 'parallel',
+            },
+          },
+        }
+      : baseDoc;
+
   const processMouseMoveRef = useRef<(clientX: number, clientY: number) => void>(() => {});
   processMouseMoveRef.current = (clientX: number, clientY: number) => {
     const rect = containerRef.current?.getBoundingClientRect();
@@ -879,30 +905,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
     if (activeCommand || activeGrip) {
       const basePt = activeGrip ? activeGrip.point : activeCommand?.basePoint ?? null;
       const exclude = activeGrip ? new Set([activeGrip.entityId]) : undefined;
-      const snapDoc: CadDocument = oneShotOsnap
-        ? {
-            ...doc,
-            settings: {
-              ...doc.settings,
-              osnapEnabled: true,
-              osnapModes: {
-                endpoint: oneShotOsnap === 'endpoint',
-                midpoint: oneShotOsnap === 'midpoint',
-                center: oneShotOsnap === 'center',
-                geometricCenter: oneShotOsnap === 'geometricCenter',
-                intersection: oneShotOsnap === 'intersection',
-                quadrant: oneShotOsnap === 'quadrant',
-                perpendicular: oneShotOsnap === 'perpendicular',
-                tangent: oneShotOsnap === 'tangent',
-                nearest: oneShotOsnap === 'nearest',
-                node: oneShotOsnap === 'node',
-                insertion: oneShotOsnap === 'insertion',
-                extension: oneShotOsnap === 'extension',
-                parallel: oneShotOsnap === 'parallel',
-              },
-            },
-          }
-        : doc;
+      const snapDoc = buildSnapDoc(doc);
       const res = resolveSnap(
         wp,
         snapDoc,
@@ -1007,7 +1010,21 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
 
     // Finish active grip move (standard OR Dynamic Block stretch/rotate!)
     if (activeGrip) {
-      const rawTargetPt = snap ? snap.point : wp;
+      // Resolve snap freshly against THIS clicked pane & camera (fixes DEFECT-04 stale frame-coalesced snap race!)
+      const gripSnapDoc = buildSnapDoc(doc);
+      const freshGripSnap =
+        typeof __FREE2DCAD_MUTANT_HARNESS__ !== 'undefined' && __FREE2DCAD_MUTANT_HARNESS__ && isMutantActive('M04_SNAP_DISABLED')
+          ? { point: wp, kind: null }
+          : resolveSnap(
+              wp,
+              gripSnapDoc,
+              paneCam.zoom,
+              activeGrip.point,
+              trackedPoints.current,
+              new Set([activeGrip.entityId]),
+              hoveredLineRef.current,
+            );
+      const rawTargetPt = freshGripSnap.point;
       const targetPt =
         typeof __FREE2DCAD_MUTANT_HARNESS__ !== 'undefined' && __FREE2DCAD_MUTANT_HARNESS__ && isMutantActive('M02_GRIP_DROP_OFFSET')
           ? { x: rawTargetPt.x + 25, y: rawTargetPt.y }
@@ -1018,6 +1035,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
         onGripCommit(activeGrip.entityId, activeGrip.gripId, targetPt);
       }
       setActiveGrip(null);
+      setSnap(null);
       trackedPoints.current = [];
       return;
     }
@@ -1028,13 +1046,14 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
         // Object-pick step: pass raw world click coordinate so OSNAP never hijacks rim picks!
         onCommandPoint(wp, pickTol);
       } else {
-        // Point-entry step: resolve snap freshly against THIS clicked pane's camera (never stale cross-pane snap!)
+        // Point-entry step: resolve snap freshly against THIS clicked pane's camera & honor one-shot OSNAP override!
+        const cmdSnapDoc = buildSnapDoc(doc);
         const freshSnap =
           typeof __FREE2DCAD_MUTANT_HARNESS__ !== 'undefined' && __FREE2DCAD_MUTANT_HARNESS__ && isMutantActive('M04_SNAP_DISABLED')
             ? { point: wp, kind: null }
             : resolveSnap(
               wp,
-              doc,
+              cmdSnapDoc,
               paneCam.zoom,
               activeCommand.basePoint ?? null,
               trackedPoints.current,
@@ -1050,7 +1069,9 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
     // Idle mode: check if finishing a click-click selection box (supports full groups + Shift group toggle!)
     if (selectionBox) {
       const box = bboxFromRect(selectionBox.startWorld, wp);
-      const effCrossing = typeof __FREE2DCAD_MUTANT_HARNESS__ !== 'undefined' && __FREE2DCAD_MUTANT_HARNESS__ && isMutantActive('M01_CROSSING_INVERT') ? !selectionBox.crossing : selectionBox.crossing;
+      const startSp = paneWorldToScreen(selectionBox.startWorld, targetPane);
+      const freshCrossing = sp.x < startSp.x;
+      const effCrossing = typeof __FREE2DCAD_MUTANT_HARNESS__ !== 'undefined' && __FREE2DCAD_MUTANT_HARNESS__ && isMutantActive('M01_CROSSING_INVERT') ? !freshCrossing : freshCrossing;
       applyBoxSelection(box, effCrossing, e.shiftKey);
       setSelectionBox(null);
       return;
@@ -1112,7 +1133,9 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
       if (Math.hypot(sp.x - startSp.x, sp.y - startSp.y) > 12) {
         const wp = paneScreenToWorld(sp, pane);
         const box = bboxFromRect(selectionBox.startWorld, wp);
-        const effCrossing = typeof __FREE2DCAD_MUTANT_HARNESS__ !== 'undefined' && __FREE2DCAD_MUTANT_HARNESS__ && isMutantActive('M01_CROSSING_INVERT') ? !selectionBox.crossing : selectionBox.crossing;
+        // Compute crossing freshly from release point so fast same-frame drags never read stale RAF state (fixes DEFECT-03!)
+        const freshCrossing = sp.x < startSp.x;
+        const effCrossing = typeof __FREE2DCAD_MUTANT_HARNESS__ !== 'undefined' && __FREE2DCAD_MUTANT_HARNESS__ && isMutantActive('M01_CROSSING_INVERT') ? !freshCrossing : freshCrossing;
         applyBoxSelection(box, effCrossing, e.shiftKey);
         setSelectionBox(null);
       }

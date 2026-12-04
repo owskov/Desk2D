@@ -1,0 +1,17 @@
+WEBVTT
+
+1
+00:00:00.660 --> 00:00:06.560
+KERFCOMP (2.0 mm): Offset 5 outer profiles outward & 2 inner holes inward
+
+2
+00:00:06.560 --> 00:00:09.320
+NEST (Web Worker): Pack 5 kerf-compensated parts into compact 320×180 mm sheet with holes locked
+
+3
+00:00:09.320 --> 00:00:11.070
+GCODEOUT (.nc): Export GRBL/ISO G-code with multi-pass depth & holding tabs
+
+4
+00:00:11.070 --> 00:00:13.730
+Nested Sheet Ready: All 5 parts packed cleanly on sheet with bolt holes rigidly preserved

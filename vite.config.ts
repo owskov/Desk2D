@@ -201,6 +201,6 @@ export default defineConfig({
   },
   test: {
     environment: 'node',
-    include: ['src/**/*.test.ts', 'mcp-server/**/*.test.ts'],
+    include: ['src/**/*.test.ts', 'mcp-server/**/*.test.ts', 'test-lab/**/*.test.mjs'],
   },
 });

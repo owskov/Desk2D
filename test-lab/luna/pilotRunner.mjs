@@ -825,6 +825,7 @@ export async function runFullPilot(plan, { openaiUrl = null, openaiApiKey = null
       gitBranch: verInfo.gitBranch,
       model: plan.model || 'gpt-6-luna',
       executionSource: openaiUrl ? 'hybrid_recorded_plan_and_live_openai_mode2c' : planSource,
+      releaseCandidate: false,
       ok: allOk,
       provenance: {
         appVersion: verInfo.appVersion,
@@ -860,6 +861,8 @@ export async function runFullPilot(plan, { openaiUrl = null, openaiApiKey = null
         gitDirty: verifiedBuild.liveProvenance.gitDirty,
         worktreeFingerprint: verifiedBuild.liveProvenance.worktreeFingerprint,
         worktreeMatchesBuild: verifiedBuild.worktreeMatchesBuild,
+        buildManifestSha256: verifiedBuild.buildManifestSha256,
+        releaseCandidate: false,
         ok: allOk,
         summaryNote: `2A:${m2a.replayPasses}/3 2B:${m2b.replayPasses}/3 2C:${m2c.replayPasses}/3 M08:${canaryMatchedExpectedFailure ? 'caught' : 'missed'}`,
         reportFile: outPath,

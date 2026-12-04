@@ -77,6 +77,13 @@ export interface TestStateSummary {
   overlayState: TestOverlayState;
 }
 
+export interface NonFiniteGeometryFinding {
+  scope: string;
+  id?: string;
+  path: string;
+  value: string;
+}
+
 export interface Desk2dTestHookApi {
   readonly version: 1;
   readonly mutantSentinel?: string;
@@ -89,6 +96,7 @@ export interface Desk2dTestHookApi {
   screenToWorld: (sx: number, sy: number, paneIdx?: number) => { x: number; y: number } | null;
   getPaneRects: () => Array<{ index: number; x: number; y: number; w: number; h: number }>;
   getEntityGeometry: (id: string) => unknown;
+  findNonFiniteGeometry: () => NonFiniteGeometryFinding[];
   serializeActiveProject: () => string | null;
   holdBridgeDebounce: () => void;
   releaseBridgeDebounce: () => void;
@@ -106,6 +114,7 @@ export interface TestHookProviders {
   screenToWorld?: (sx: number, sy: number, paneIdx?: number) => { x: number; y: number } | null;
   getPaneRects?: () => Array<{ index: number; x: number; y: number; w: number; h: number }>;
   getEntityGeometry?: (id: string) => unknown;
+  findNonFiniteGeometry?: () => NonFiniteGeometryFinding[];
   serializeActiveProject?: () => string | null;
   getBridgeLiveRefs?: () => {
     serverEpoch: string | null;
@@ -290,6 +299,7 @@ export function ensureWindowTestApi(): void {
     screenToWorld: (sx, sy, paneIdx = 0) => providers.screenToWorld?.(sx, sy, paneIdx) ?? null,
     getPaneRects: () => providers.getPaneRects?.() ?? [],
     getEntityGeometry: (id) => providers.getEntityGeometry?.(id) ?? null,
+    findNonFiniteGeometry: () => providers.findNonFiniteGeometry?.() ?? [],
     serializeActiveProject: () => providers.serializeActiveProject?.() ?? null,
     holdBridgeDebounce() {
       bridgeDebounceHeld = true;

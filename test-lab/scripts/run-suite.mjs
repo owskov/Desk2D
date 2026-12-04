@@ -13,6 +13,9 @@ import { runSuite01 } from '../e2e/01-release-hygiene-and-csp.mjs';
 import { runSuite02 } from '../e2e/02-cad-ui-and-commands-e2e.mjs';
 import { runSuite03 } from '../e2e/03-mcp-and-live-bridge-e2e.mjs';
 import { runSuite04 } from '../e2e/04-hermetic-launcher-pwa-crash-e2e.mjs';
+import { runCadCorpusSuite } from '../e2e/05-cad-corpus-e2e.mjs';
+import { runDeepFeaturesSuite } from '../e2e/06-deep-features-e2e.mjs';
+import { runUiUxExperienceSuite } from '../e2e/07-ui-ux-experience-e2e.mjs';
 import { verifyBuildManifestArtifacts } from './build-profiles.mjs';
 import { runMutantGate } from './run-mutants.mjs';
 import { collectAllPackHashes } from '../fixtures/producer.mjs';
@@ -79,6 +82,9 @@ async function main() {
   suiteSummaries.push((await runSuite03({ tier, releaseCandidate })).summary);
   if (tier >= 1) {
     suiteSummaries.push((await runSuite04({ releaseCandidate })).summary);
+    suiteSummaries.push((await runCadCorpusSuite({ wave: '1', source: 'public', mode: 'both', releaseCandidate })).summary);
+    suiteSummaries.push((await runDeepFeaturesSuite({ releaseCandidate })).summary);
+    suiteSummaries.push((await runUiUxExperienceSuite({ releaseCandidate })).summary);
   }
 
   let mutantReport = null;
@@ -93,47 +99,6 @@ async function main() {
   const overallOk = allSuitesOk && mutantsOk && unresolvedReleaseBlockers.length === 0 && provenanceOk;
 
   const verInfo = readAppVersionInfo();
-  const summary = {
-    tier,
-    executedAt: new Date().toISOString(),
-    appVersion: verInfo.appVersion,
-    gitBranch: verInfo.gitBranch,
-    releaseCandidate,
-    ok: overallOk,
-    unresolvedReleaseBlockers,
-    provenance: {
-      appVersion: verInfo.appVersion,
-      gitBranch: verInfo.gitBranch,
-      commitSha: verifiedBuild.liveProvenance.commitSha,
-      gitDirty: verifiedBuild.liveProvenance.gitDirty,
-      buildWorktreeFingerprint: verifiedBuild.manifest.worktreeFingerprint,
-      liveWorktreeFingerprint: verifiedBuild.liveProvenance.worktreeFingerprint,
-      worktreeMatchesBuild: verifiedBuild.worktreeMatchesBuild,
-      artifactHashesVerified: true,
-      verifiedProfiles: verifiedBuild.verifiedProfiles,
-      buildManifestSha256: verifiedBuild.buildManifestSha256,
-      builtAt: verifiedBuild.manifest.builtAt,
-      fixturePackHashes,
-    },
-    buildMs,
-    testMs,
-    suites: suiteSummaries.map((s) => ({ suite: s.suite, ok: s.ok, counts: s.counts, totalMs: s.totalMs })),
-    mutants: mutantReport
-      ? {
-          ok: mutantReport.ok,
-          killed: mutantReport.killed,
-          total: mutantReport.total,
-          invalidKills: mutantReport.invalidKills,
-          falseAnomalies: mutantReport.baselineFalseAnomalies,
-        }
-      : null,
-  };
-
-  fs.mkdirSync(RUNS_DIR, { recursive: true });
-  const summaryPath = path.join(RUNS_DIR, `${new Date().toISOString().replace(/[:.]/g, '-')}_tier${tier}-summary.json`);
-  fs.writeFileSync(summaryPath, JSON.stringify(summary, null, 2) + '\n', 'utf8');
-
-  // Record structured feature & version history into append-only ledger (`test-lab/runs/history.jsonl`, plus `verified-history.jsonl` if `--record-history`)
   const totalCounts = { PASS: 0, XFAIL: 0, XPASS: 0, FAIL: 0 };
   const featureEntries = [];
   for (const s of suiteSummaries) {
@@ -161,6 +126,54 @@ async function main() {
       ms: null,
     });
   }
+
+  const summary = {
+    tier,
+    executedAt: new Date().toISOString(),
+    appVersion: verInfo.appVersion,
+    gitBranch: verInfo.gitBranch,
+    releaseCandidate,
+    ok: overallOk,
+    counts: totalCounts,
+    unresolvedReleaseBlockers,
+    provenance: {
+      appVersion: verInfo.appVersion,
+      gitBranch: verInfo.gitBranch,
+      commitSha: verifiedBuild.liveProvenance.commitSha,
+      gitDirty: verifiedBuild.liveProvenance.gitDirty,
+      buildWorktreeFingerprint: verifiedBuild.manifest.worktreeFingerprint,
+      liveWorktreeFingerprint: verifiedBuild.liveProvenance.worktreeFingerprint,
+      worktreeMatchesBuild: verifiedBuild.worktreeMatchesBuild,
+      artifactHashesVerified: true,
+      verifiedProfiles: verifiedBuild.verifiedProfiles,
+      buildManifestSha256: verifiedBuild.buildManifestSha256,
+      builtAt: verifiedBuild.manifest.builtAt,
+      fixturePackHashes,
+    },
+    buildMs,
+    testMs,
+    suites: suiteSummaries.map((s) => ({ suite: s.suite, ok: s.ok, counts: s.counts, totalMs: s.totalMs })),
+    features: featureEntries.map((f) => ({
+      id: f.id,
+      status: f.status,
+      ...(f.xfailDefectId ? { xfailDefectId: f.xfailDefectId } : {}),
+    })),
+    mutants: mutantReport
+      ? {
+          ok: mutantReport.ok,
+          killed: mutantReport.killed,
+          total: mutantReport.total,
+          invalidKills: mutantReport.invalidKills,
+          falseAnomalies: mutantReport.baselineFalseAnomalies,
+        }
+      : null,
+  };
+
+  fs.mkdirSync(RUNS_DIR, { recursive: true });
+  const summaryPath = path.join(RUNS_DIR, `${new Date().toISOString().replace(/[:.]/g, '-')}_tier${tier}-summary.json`);
+  fs.writeFileSync(summaryPath, JSON.stringify(summary, null, 2) + '\n', 'utf8');
+
+  // Record structured feature & version history into append-only ledger (`test-lab/runs/history.jsonl`, plus `verified-history.jsonl` if `--record-history`)
   appendHistoryEntry(
     {
       executedAt: summary.executedAt,
@@ -171,6 +184,7 @@ async function main() {
       gitDirty: verifiedBuild.liveProvenance.gitDirty,
       worktreeFingerprint: verifiedBuild.liveProvenance.worktreeFingerprint,
       worktreeMatchesBuild: verifiedBuild.worktreeMatchesBuild,
+      buildManifestSha256: verifiedBuild.buildManifestSha256,
       releaseCandidate,
       ok: overallOk,
       durationMs: testMs,

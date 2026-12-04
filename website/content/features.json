@@ -1,0 +1,312 @@
+{
+  "$comment": "Selected feature catalog for Desk2D (prepend newest items at the top). Each item specifies `persona` ('lt' | 'maker' | 'occasional' | 'studio') so the homepage Highlights band automatically guarantees 1 newest featured item per target group. Run `npm run build` to validate commands against commands.ts and regenerate EN + DA pages.",
+  "categories": [
+    {
+      "id": "inspect",
+      "en": { "label": "View, measure & compare DWGs", "short": "View & measure" },
+      "da": { "label": "Åbn, mål & sammenlign DWG", "short": "Åbn & mål" }
+    },
+    {
+      "id": "cnc",
+      "en": { "label": "CNC, laser & woodworking", "short": "CNC & makers" },
+      "da": { "label": "CNC, laser & snedkeri", "short": "CNC & makers" }
+    },
+    {
+      "id": "draw",
+      "en": { "label": "Drafting & smart modify", "short": "Draw & modify" },
+      "da": { "label": "Tegning & smart redigering", "short": "Tegning" }
+    },
+    {
+      "id": "parametric",
+      "en": { "label": "Parametric 2D & dynamic blocks", "short": "Parametric & blocks" },
+      "da": { "label": "Parametrisk 2D & blokke", "short": "Parametrisk" }
+    },
+    {
+      "id": "trades",
+      "en": { "label": "Architecture, site, mechanical & electrical", "short": "Trades & data" },
+      "da": { "label": "Arkitektur, grund, mekanik & el", "short": "Fagområder" }
+    },
+    {
+      "id": "formats",
+      "en": { "label": "Files, exchange & scripting", "short": "Files & scripting" },
+      "da": { "label": "Filformater & scripting", "short": "Filer & script" }
+    }
+  ],
+  "items": [
+    {
+      "id": "lt-workflow-essentials",
+      "category": "draw",
+      "persona": "lt",
+      "featured": true,
+      "since": "1.0.0-beta.1",
+      "status": "shipped",
+      "commands": ["ALIASEDIT", "XREF", "MVIEW", "VPLAYER", "DXFOUT", "HELP"],
+      "en": {
+        "title": "AutoCAD LT muscle memory, custom aliases, XREFs & Paper Space",
+        "summary": "Keep your keyboard habits with custom command aliases, Model/Paper Space viewports, per-viewport VPLAYER overrides, XREF management, clean DXF output and a searchable offline F1 Help Center.",
+        "audience": "AutoCAD LT switchers"
+      },
+      "da": {
+        "title": "AutoCAD LT-arbejdsgang, egne aliaser, XREFs & Paper Space",
+        "summary": "Behold dine tastaturvaner med egne kommandoaliaser, Model/Paper Space-viewports, VPLAYER-overrides pr. viewport, XREF-styring, ren DXF-eksport og søgbart offline F1 Hjælpecenter.",
+        "audience": "AutoCAD LT-skiftere"
+      }
+    },
+    {
+      "id": "geomdoctor-kerf-nest",
+      "category": "cnc",
+      "persona": "maker",
+      "featured": true,
+      "videoSlug": "v4-cnc-laser-kerf-nest-gcode",
+      "since": "1.0.0-beta.1",
+      "status": "shipped",
+      "commands": ["GEOMDOCTOR", "SELOPENCRV", "KERFCOMP", "NEST", "OVERKILL", "PURE2D"],
+      "en": {
+        "title": "CNC vector cleanup, kerf compensation & 2D nesting",
+        "summary": "Remove duplicate lines and zero-length geometry, close open contours and small gaps (within tolerance), lock Z=0, offset outer/inner contours for kerf width, and pack parts onto sheets using a background Web Worker when available.",
+        "audience": "CNC, laser & sheet metal"
+      },
+      "da": {
+        "title": "Vektoroprydning, kerf-kompensation & 2D nesting",
+        "summary": "Fjern dubletter og nul-længde, luk små huller og åbne konturer inden for tolerance, lås Z=0, læg kerf-kompensation på yder- og inderkonturer og nest emner på plader i en baggrunds-worker, når den er tilgængelig.",
+        "audience": "CNC, laser & plade"
+      }
+    },
+    {
+      "id": "inspect-measure-compare",
+      "category": "inspect",
+      "persona": "occasional",
+      "featured": true,
+      "since": "1.0.0-beta.1",
+      "status": "shipped",
+      "commands": ["MEASUREGEOM", "COUNT", "DWGCOMPARE", "DIST", "AREA", "PLOT"],
+      "en": {
+        "title": "Open, hover-measure, count & compare received DWGs",
+        "summary": "Inspect incoming DWG or DXF files without a CAD seat: measure cursor-to-edge distances and areas on hover with MEASUREGEOM, tally blocks with COUNT, compare two open drawing tabs with DWGCOMPARE, and print scaled single-sheet PDFs with PLOT.",
+        "audience": "Occasional DWG users"
+      },
+      "da": {
+        "title": "Åbn, mål, tæl & sammenlign tilsendte DWG-filer",
+        "summary": "Gennemgå modtagne DWG- eller DXF-filer uden abonnement: mål afstande og arealer ved hover med MEASUREGEOM, tæl blokke med COUNT, sammenlign to åbne tegnefaner med DWGCOMPARE og gem målsatte enkeltark som PDF med PLOT.",
+        "audience": "Lejlighedsvise DWG-brugere"
+      }
+    },
+    {
+      "id": "shareviewer-walls",
+      "category": "trades",
+      "persona": "studio",
+      "featured": true,
+      "videoSlug": "v4-arch-walls-elec-js-plugin",
+      "since": "1.0.0-beta.1",
+      "status": "shipped",
+      "commands": ["SHAREVIEWER", "IMPORTREDLINES", "WALLOPENING", "ROOMTAG", "CALIBRATE"],
+      "en": {
+        "title": "Offline HTML client redlines & smart 2D walls",
+        "summary": "Export a standalone HTML file so clients can sketch markups in their browser and send back a redline JSON file for IMPORTREDLINES onto a TRACE layer — alongside auto-splitting wall openings, room area tags and 2-point PDF calibration.",
+        "audience": "Small studios & architects"
+      },
+      "da": {
+        "title": "Offline HTML-rettelser til kunder & smarte 2D-vægge",
+        "summary": "Eksportér én selvstændig HTML-fil, så kunden kan tegne rettelser i sin browser og sende en redline-JSON tilbage til IMPORTREDLINES på et TRACE-lag — plus vægge der automatisk åbner for døre/vinduer, rum-tags og 2-punkts kalibrering.",
+        "audience": "Små tegnestuer & rådgivere"
+      }
+    },
+    {
+      "id": "dof-constraints",
+      "category": "parametric",
+      "persona": "lt",
+      "featured": false,
+      "videoSlug": "v4-parametric-dof-solver",
+      "since": "1.0.0-beta.1",
+      "status": "shipped",
+      "commands": ["GEOMCONSTRAINT", "DIMCONSTRAINT", "PARAMETERS", "DOFCHECK", "DYNBLOCKEDITOR"],
+      "en": {
+        "title": "2D parametric constraints & visual dynamic blocks",
+        "summary": "Drive 2D geometry with geometric/dimensional constraints and formula parameters backed by a rollback-safe solver and DOFCHECK status, plus visual Dynamic Block authoring and 69+ built-in symbols.",
+        "audience": "AutoCAD LT switchers & engineers"
+      },
+      "da": {
+        "title": "Parametriske 2D-bindinger & visuelle dynamiske blokke",
+        "summary": "Styr 2D-geometri med geometriske/dimensionelle bindinger og formler med rollback-sikker solver og DOFCHECK-status, plus visuel Dynamic Block Editor og 69+ indbyggede symboler.",
+        "audience": "AutoCAD LT-skiftere & ingeniører"
+      }
+    },
+    {
+      "id": "joinery-cutlist",
+      "category": "cnc",
+      "persona": "maker",
+      "featured": false,
+      "videoSlug": "v4-joinery-dogbone-cutlist",
+      "since": "1.0.0-beta.1",
+      "status": "shipped",
+      "commands": ["DOGBONE", "FINGERJOINT", "TABSLOT", "CUTLIST", "GCODEOUT"],
+      "en": {
+        "title": "Dog-bone reliefs, joinery, cut lists & basic 2D G-code",
+        "summary": "Add circular dog-bone/T-bone corner reliefs for milled pockets, generate finger-joints and tab-and-slot pairs, create grain-aware woodworking cut lists, and export basic 2D GRBL/ISO router toolpaths with holding tabs (use DXFOUT for laser/plasma CAM).",
+        "audience": "Woodworking & CNC makers"
+      },
+      "da": {
+        "title": "Dog-bones, samlinger, skæreliste & enkel 2D G-code",
+        "summary": "Tilføj cirkulære dog-bone/T-bone hjørneudfræsninger, generér fingersamlinger og tap-og-slids, dan en skæreliste med åreretning og eksportér simple 2D GRBL/ISO-fræsebaner med holdebroer (brug DXFOUT til laser/plasma-CAM).",
+        "audience": "Snedkeri & makers"
+      }
+    },
+    {
+      "id": "svg-strokefont",
+      "category": "cnc",
+      "persona": "maker",
+      "featured": false,
+      "videoSlug": "v4-interop-svg-calibrate-git",
+      "since": "1.0.0-beta.1",
+      "status": "shipped",
+      "commands": ["SVGIMPORT", "STROKEFONT", "SIMPLIFYCURVES", "PREEXPORTAUDIT"],
+      "en": {
+        "title": "Editable SVG import, single-line engraving fonts & pre-export audit",
+        "summary": "Import supported SVG paths and shapes into editable 2D CAD geometry, engrave labels with built-in single-line (LFF) stroke fonts, simplify dense curve segments, and run a rule-based pre-export audit.",
+        "audience": "Laser & makers"
+      },
+      "da": {
+        "title": "Redigerbar SVG-import, graveringsskrift & eksporttjek",
+        "summary": "Importér understøttede SVG-stier og figurer til redigerbar 2D CAD-geometri, gravér tekst med indbyggede enkeltlinje-skrifttyper (LFF), forenkl tætte kurvesegmenter og kør regelbaseret eksporttjek.",
+        "audience": "Laser & makers"
+      }
+    },
+    {
+      "id": "site-plot-garden",
+      "category": "trades",
+      "persona": "studio",
+      "featured": false,
+      "since": "1.0.0-beta.1",
+      "status": "shipped",
+      "commands": ["IMAGEATTACH", "CALIBRATE", "SPLINE", "PLINE", "AREA", "PLOT"],
+      "en": {
+        "title": "Site plans, plot boundaries & garden layouts",
+        "summary": "Attach raster survey maps or aerial photos with IMAGEATTACH, scale them accurately with 2-point CALIBRATE, trace plot boundaries and curved beds with PLINE and SPLINE, read areas, and plot to scaled PDF.",
+        "audience": "Landscape, plot & small studios"
+      },
+      "da": {
+        "title": "Situationsplaner, matrikelskel & haveplaner",
+        "summary": "Indsæt kortudsnit eller luftfoto som rasterunderlag med IMAGEATTACH, skaler præcist med 2-punkts CALIBRATE, tegn skel, belægninger og buede bede med PLINE og SPLINE, aflæs arealer og plot til målsat PDF.",
+        "audience": "Have, matrikel & små tegnestuer"
+      }
+    },
+    {
+      "id": "smart-draw-modify",
+      "category": "draw",
+      "persona": "lt",
+      "featured": false,
+      "videoSlug": "v4-draw-symoffset-slot",
+      "since": "1.0.0-beta.1",
+      "status": "shipped",
+      "commands": ["SYMOFFSET", "MIDLINE", "SLOT", "MSTRETCH", "RESTORECORNER", "FILLETRAD"],
+      "en": {
+        "title": "Smart drafting, slots & corner memory",
+        "summary": "Double-sided symmetric offset with end closures, midpoint lines, straight & curved slots, multi-window stretch, persistent selection, and smart fillets/chamfers that can restore the original corner.",
+        "audience": "All 2D drafters"
+      },
+      "da": {
+        "title": "Smart tegning, spalter & hjørnehukommelse",
+        "summary": "Dobbeltsidet symmetrisk offset med endelukning, midtpunktslinjer, lige og buede spalter (SLOT), multi-window stretch samt smarte rundinger/affasninger der kan gendanne det oprindelige hjørne.",
+        "audience": "Alle 2D-tegnere"
+      }
+    },
+    {
+      "id": "hatch-osnap-input",
+      "category": "draw",
+      "persona": "lt",
+      "featured": false,
+      "videoSlug": "v4-hatch-leaks-section-styles",
+      "since": "1.0.0-beta.1",
+      "status": "shipped",
+      "commands": ["HATCH", "HATCHLEAKS", "SECTIONSTYLE", "DYNMODE", "DIMAUTOSPACE", "TCOUNT"],
+      "en": {
+        "title": "Gap-tolerant hatching, dynamic HUD & Shift+Right-Click OSNAP",
+        "summary": "Handle small boundary gaps with HPGAPTOL and visual leak markers, import .PAT section styles, enter distance/angle right at the cursor (F12), trigger one-shot OSNAP overrides, and auto-space colliding dimensions.",
+        "audience": "AutoCAD LT switchers"
+      },
+      "da": {
+        "title": "Hul-tolerant skravering, dynamisk HUD & Shift+højreklik OSNAP",
+        "summary": "Håndtér små huller i skravering med HPGAPTOL og visuel lækage-markering, importér .PAT-mønstre, tast længde/vinkel ved markøren (F12), brug engangs-OSNAP med Shift+højreklik og undgå overlappende mål.",
+        "audience": "AutoCAD LT-skiftere"
+      }
+    },
+    {
+      "id": "mech-gdt-detailing",
+      "category": "trades",
+      "persona": "studio",
+      "featured": false,
+      "since": "1.0.0-beta.1",
+      "status": "shipped",
+      "commands": ["TOLERANCE", "CENTERMARK", "DIMDIAMETER", "DIMRADIUS", "PLOT"],
+      "en": {
+        "title": "GD&T tolerance frames & mechanical workshop drawings",
+        "summary": "Create geometric tolerance control frames with datums (editable directly in Properties), add centre marks, diameter/radius chains, hatched sections and plot A3/A4 vector PDFs.",
+        "audience": "Mechanical engineers"
+      },
+      "da": {
+        "title": "GD&T-tolerancer & mekaniske værkstedstegninger",
+        "summary": "Opret geometriske tolerancekasser med referencer (redigerbare direkte i Properties), tilføj centermærker, diameter-/radiusmål, snitskravering og eksportér A3/A4 vektor-PDF.",
+        "audience": "Maskiningeniører"
+      }
+    },
+    {
+      "id": "electrical-worksheets",
+      "category": "trades",
+      "persona": "studio",
+      "featured": false,
+      "videoSlug": "v4-annotations-tcount-worksheet",
+      "since": "1.0.0-beta.1",
+      "status": "shipped",
+      "commands": ["WIRECONNECT", "AUTOWIRENUM", "WIREREPORT", "WORKSHEET", "ATTDEF"],
+      "en": {
+        "title": "Smart electrical wiring & two-way live worksheets",
+        "summary": "Orthogonal wires stay attached and reroute when you move symbol blocks, auto-number wire nets, generate cross-reference reports, and drive auto-updating BOM schedules.",
+        "audience": "Electrical & controls"
+      },
+      "da": {
+        "title": "Smarte el-ledninger & tovejs live-tabeller",
+        "summary": "Ortogonale ledninger følger med når symbolblokke flyttes, nummererer ledningsnet automatisk, danner krydsreferencer og opdaterer styklister (WORKSHEET) løbende.",
+        "audience": "El & styring"
+      }
+    },
+    {
+      "id": "dwg-dxf-pdf",
+      "category": "formats",
+      "persona": "occasional",
+      "featured": false,
+      "since": "1.0.0-beta.1",
+      "status": "partial",
+      "commands": ["PDFIMPORT", "PLOT", "PUBLISH", "DWGOUTMODERN", "UNITSWITCH"],
+      "en": {
+        "title": "DWG R9–2018-format read, vector PDF & honest file exchange",
+        "summary": "Reads supported 2D content in binary DWG from R9 through the 2018 DWG format (AC1004–AC1032, used by AutoCAD 2018–2027) locally via GNU LibreDWG WASM; imports supported vectors and text from unencrypted PDFs (for scanned pages, convert to PNG/JPEG and use IMAGEATTACH + CALIBRATE); exports single-sheet (PLOT) or multi-sheet (PUBLISH) vector PDFs; converts metric ↔ imperial. Binary DWG export writes R9 (AC1004), and DWGOUTMODERN also writes a companion AC1015 ASCII DXF.",
+        "audience": "All 2D CAD users"
+      },
+      "da": {
+        "title": "DWG R9–2018-format læsning, vektor-PDF & ærlig filudveksling",
+        "summary": "Åbner understøttet 2D-indhold i binær DWG fra R9 til 2018-formatet (AC1004–AC1032, som også bruges af AutoCAD 2018–2027) lokalt via GNU LibreDWG WASM; importerer understøttede vektorer og tekst fra ukrypterede PDF'er (scannede sider konverteres til PNG/JPEG og indsættes med IMAGEATTACH + CALIBRATE); plotter ét ark (PLOT) eller flere ark (PUBLISH) som vektor-PDF; konverterer metrisk ↔ imperial (tommer). Binær DWG-eksport gemmer i R9 (AC1004), og DWGOUTMODERN gemmer samtidig en medfølgende AC1015 ASCII DXF.",
+        "audience": "Alle 2D CAD-brugere"
+      }
+    },
+    {
+      "id": "scripting-git-workers",
+      "category": "formats",
+      "persona": "lt",
+      "featured": false,
+      "videoSlug": "v4-arch-walls-elec-js-plugin",
+      "since": "1.0.0-beta.1",
+      "status": "shipped",
+      "commands": ["JSRUN", "APPLOAD", "SCRIPT", "SAVEGIT", "ETRANSMIT"],
+      "en": {
+        "title": "Sandboxed JS & LISP scripting, Git-friendly .f2d & background nesting",
+        "summary": "Automate repetitive tasks with Desk2D's supported sandboxed JavaScript and CAD LISP subsets, save deterministic Git-diffable .f2d project files, bundle references with ETRANSMIT, and run heavy 2D nesting in a background Web Worker when available.",
+        "audience": "Power users & engineers"
+      },
+      "da": {
+        "title": "Sandboxed JS & LISP, Git-venlig .f2d & baggrunds-nesting",
+        "summary": "Automatisér gentagne opgaver med Desk2D's understøttede sandboxed JavaScript- og CAD LISP-funktioner, gem Git-venlige .f2d-projektfiler, saml referencer med ETRANSMIT og kør tung 2D-nesting i en baggrunds-worker, når den er tilgængelig.",
+        "audience": "Superbrugere & ingeniører"
+      }
+    }
+  ]
+}

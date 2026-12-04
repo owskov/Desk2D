@@ -22,10 +22,11 @@ export function loadXfailRegistry() {
 }
 
 export class LabSuiteRunner {
-  constructor(suiteName, { releaseCandidate = false, redactor = new SecretRedactor() } = {}) {
+  constructor(suiteName, { releaseCandidate = false, redactor = new SecretRedactor(), provenance = null } = {}) {
     this.suiteName = suiteName;
     this.releaseCandidate = releaseCandidate;
     this.redactor = redactor;
+    this.provenance = provenance;
     this.registry = loadXfailRegistry();
     this.results = [];
     this.startedAt = Date.now();
@@ -143,6 +144,7 @@ export class LabSuiteRunner {
       ok,
       counts,
       unresolvedReleaseBlockers,
+      ...(this.provenance ? { provenance: this.provenance } : {}),
       totalMs,
       results: this.results,
     };

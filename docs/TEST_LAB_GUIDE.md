@@ -41,7 +41,11 @@ node scripts/check-licenses.mjs --dir test-lab/node_modules
 | **Run Live Mode 2C against OpenAI-compatible `gpt-6-luna` API** | `node test-lab/luna/pilotRunner.mjs --openai-url https://.../v1` (with `OPENAI_API_KEY`) | ~25 s | Capped |
 | **Run Standalone 0-LLM 3× Deterministic Replay** (from any saved pilot report) | `node test-lab/luna/replayRunner.mjs --report test-lab/runs/<ts>_luna-3mode-pilot.json` | ~18 s | $0 |
 | **Verify SHA-256 & print CAD Corpus coverage matrix** | `node test-lab/corpus/manage-corpus.mjs verify` | < 1 s | $0 |
-| **Run Suite 05 — Real-World CAD Corpus (Wave 1 smoke / `all` 73 files)** | `node test-lab/e2e/05-cad-corpus-e2e.mjs --wave all --record-history` | ~15–75 s | $0 |
+| **Scan large local CAD file batches & cluster edge cases** | `npm.cmd run test:lab:hunt -- --root <path-to-cad-folder> --all --workers 6` | ~28 s (13k files) | $0 |
+| **Triage & promote regressions, edge cases & feature donors** | `npm.cmd run test:lab:triage -- --apply` | < 1 s | $0 |
+| **Run Suite 05 — Real-World CAD Corpus (Wave 1 smoke / `all` 94 files)** | `node test-lab/e2e/05-cad-corpus-e2e.mjs --wave all` | ~15–90 s | $0 |
+| **Run Suite 06 — Deep Functional E2E (all 11 categories + feature-donors)** | `npm.cmd run test:lab:features` | ~12 s | $0 |
+| **Run Suite 07 — UI/UX Experience, 23 Modals, Viewports & WCAG Contrast** | `npm.cmd run test:lab:ux` | ~6 s | $0 |
 | **Query Version & Feature Test History / regenerate `docs/TEST_HISTORY.md`** | `npm.cmd run test:lab:history -- --feature FILLET` / `--write-md` | < 1 s | $0 |
 
 Convenience root `npm` scripts (zero root dependencies added):
@@ -51,7 +55,11 @@ Convenience root `npm` scripts (zero root dependencies added):
 - `npm run test:lab:tier0` — fast Tier 0 PR smoke gate (reusing existing builds)
 - `npm run test:lab:tier1` — full Tier 1 E2E + 15-Mutant KPI Gate (reusing existing builds)
 - `npm run test:lab:mutants` — standalone 15-Mutant KPI Gate
-- `npm run test:lab:corpus` — run Suite 05 CAD Corpus Wave 1 smoke across public + local Dropbox samples
+- `npm run test:lab:corpus` — run Suite 05 CAD Corpus Wave 1 smoke (or `--wave all` for all 94 files)
+- `npm run test:lab:features` — run Suite 06 Deep Functional E2E across all 11 feature categories + real feature-donors
+- `npm run test:lab:ux` — run Suite 07 UI/UX Experience, responsive layout, modal & WCAG AA contrast audit
+- `npm run test:lab:hunt` — run multi-worker Batch Hunter across large local CAD directories
+- `npm run test:lab:triage` — evaluate & promote batch findings into `regression-bug` / `edge-case` / `feature-donor`
 - `npm run test:lab:history` — query the version/feature/CAD test history ledger (`--feature`, `--version`, `--cad-version`, `--failures`, `--write-md`)
 
 For the phased stabilization and multi-wave CAD expansion roadmap, see [`docs/TEST_PLAN.md`](./TEST_PLAN.md) and [`docs/TEST_HISTORY.md`](./TEST_HISTORY.md).
@@ -169,14 +177,17 @@ All JSON reports are written to `test-lab/runs/` (gitignored) with automatic cap
 | Gate | Scope | Measured Result |
 |---|---|---|
 | Root TypeScript & Agent Typecheck | `src/` + `mcp-server/` + `cli/` | **0 errors** |
-| Vitest Unit & Integration | 19 test files | **426 / 426 PASS** (~7 s) |
+| Vitest Unit & Integration | 19 test files | **430 / 430 PASS** (~7 s) |
 | Dual GPL-3.0 License Audit | root `node_modules` (104 pkgs) + `test-lab/node_modules` (3 pkgs) | **100% PASS** |
 | Isolated 5-Profile Build + Mutant Guard | `dist-v1`, `dist-v1-test`, `dist-v2`, `dist-v2-test`, `dist-mutants`, `dist-agent` (per-profile & top-level worktree provenance) | **PASS** (~19 s; Vite refused unguarded mutant build; 0 leaked hook/mutant bytes in all 4 prod outputs) |
 | Launcher `-SmokeTest` | `desktop/Launch-Desk2D-App.ps1 -SmokeTest` | **PASS** (`/wasm/`, CSP, CSRF 403, Host 403) |
 | Tier 0 Fast PR Gate | Hygiene/3-phase SW CSP + top-25 UI/DWG/fiducials + Dual MCP/Bridge | **PASS** (~17 s) |
-| Tier 1 Suite 01 (`01-release-hygiene-and-csp`) | 245 v1 / 246 v2 matrix, `_headers`, 4-output purity, Portable ZIP `dist-v1` parity, branding, Tauri CSP, 3-phase SW CSP, split-chunk redaction | **5/5 PASS** (~1.4 s) |
-| Tier 1 Suite 02 (`02-cad-ui-and-commands`) | 225 direct CLI (zero silent no-ops) + 20 dedicated-flow = 245 v1 catalog + 11 strict aliases + v1/v2 `AICHAT`, `<=0.50px` PNG fiducials across DPR `{1.0, 1.25, 1.5}` + 4-VPORTS (DPR 1.0 & 1.25, panes 0 & 1) + Paper Space, raw LibreDWG 1-to-1 oracle (incl. bulge, TEXT height/rotation, extra entities), minor-sweep & quadrant-verified FILLET, OSNAP + `pack-07` bulge explode (all 15/15 mutant probes actively run in Tier 1!), `DEFECT-03`/`04`/`08` | **6 PASS · 3 matched XFAIL (`DEFECT-03`, `DEFECT-04`, `DEFECT-08`) · 0 FAIL** |
+| Tier 1 Suite 01 (`01-release-hygiene-and-csp`) | 245 v1 / 246 v2 matrix, `_headers`, 4-output purity, Portable ZIP `dist-v1` parity & source archive hygiene, branding, Tauri CSP, 3-phase SW CSP, split-chunk redaction | **5/5 PASS** (~1.4 s) |
+| Tier 1 Suite 02 (`02-cad-ui-and-commands`) | 225 direct CLI (zero silent no-ops) + 20 dedicated-flow = 245 v1 catalog + 11 strict aliases + v1/v2 `AICHAT`, `<=0.50px` PNG fiducials across DPR `{1.0, 1.25, 1.5}` + 4-VPORTS (DPR 1.0 & 1.25, panes 0 & 1) + Paper Space, raw LibreDWG 1-to-1 oracle (incl. bulge, TEXT height/rotation, extra entities), minor-sweep & quadrant-verified FILLET, OSNAP + one-shot OSNAP + `pack-07` bulge explode (all 15/15 mutant probes actively run in Tier 1!), `DEFECT-03`/`04`/`08` promoted green | **9/9 PASS · 0 XFAIL · 0 FAIL** |
 | Tier 1 Suite 03 (`03-mcp-and-live-bridge`) | Dual-transport (`stdio` + HTTP tool lifecycle + `resources/read`) 14 MCP tools, causal Bridge Schedules A/B/C1/C2/D + canonical parity, Multi-Peer `pagehide` `/retire-client` + restart `serverEpoch`, security, `AiAssistantPanel` | **5/5 PASS** |
 | Tier 1 Suite 04 (`04-launcher-pwa-crash-perf`) | Hermetic Launcher (CSP + Host 403 + `-PreferredPort 0`), True Offline PWA (DWG + DXF + `/cad/` isolation), CDP `Page.crash` LS + IDB 105k recovery, v1+v2 LNA | **4/4 PASS** |
+| Tier 1 Suite 05 Smoke (`05-cad-corpus`) | Public Wave 1 CAD corpus (DWG AC1004–AC1032, ASCII/Binary DXF, DWT, SVG, PDF, regressions & negative cases; full Wave all runs 90+ public + local files) | **100% PASS (0 FAIL)** |
+| Tier 1 Suite 06 (`06-deep-features`) | All 11 CAD feature categories (`draw`, `modify`, `annotate` assoc dim move, `blocks`/`EXPLODE`, `layers`/`LAYFRZ`, `inquiry`/`UCS`/`PURGE`, `view`, `settings`, `parametric` live solver, `express` LISP/SCRIPT, `file` round-trip + pinned `feature-donor` edit/reimport) | **7/7 PASS** |
+| Tier 1 Suite 07 (`07-ui-ux-experience`) | `1440×900` & `1280×720` layout/clipping, 23 modals (incl. `v4Studio` ghost-modal & ARIA/focus-trap gate), CLI autocomplete/chips, `DEFECT-09` (`Ctrl+F/1/8`, checkbox `Ctrl+Z`, side-dock `Escape`), strict WCAG AA `4.5:1` contrast (Dark & Light) | **5/5 PASS** |
 | Single-Build 15-Mutant Empirical KPI Gate | `dist-mutants` (`M01`–`M15`, 15/15 shared Tier 1 oracles actively executed in Tier 1 suites + strict `expectedErrorRegex` + per-profile worktree provenance) | **15/15 KILLED (100.0%) · 0 Invalid Kills · 0/15 False Anomalies (0.0%)** |
 | 3-Mode `gpt-6-luna` Pilot + Replay | Committed recorded `gpt-6-luna` plan (`executionSource: recorded_gpt6_luna_plan`, incl. non-OSNAP fiducial `pick_world` in Mode 2A), 100% `packs.lock.json`-verified Producer manifests + wired `referenceOracleOk` + live `M08` `FROZEN_NOTES` canary (`product`) + build provenance + standalone 0-LLM 3× replay with canonical `.f2d` parity | **ALL PASS · Canary M08 caught · 2A=3/3, 2B=3/3, 2C=3/3** |

@@ -137,8 +137,10 @@ export const Dialogs: React.FC<DialogsProps> = (props) => {
   const openerRef = useRef<HTMLElement | null>(null);
 
   // Accessible modal focus management: focus first control inside modal, trap Tab, restore focus on close!
+  // Note: 'v4Studio' is rendered exclusively by <V4StudioDialog> (with its own dialog landmark & focus trap).
+  const isOwnedDialog = Boolean(dialog && dialog !== 'v4Studio');
   useEffect(() => {
-    if (!dialog) {
+    if (!isOwnedDialog) {
       if (openerRef.current && document.contains(openerRef.current)) {
         openerRef.current.focus();
       }
@@ -178,9 +180,9 @@ export const Dialogs: React.FC<DialogsProps> = (props) => {
     };
     card.addEventListener('keydown', onKeyDown);
     return () => card.removeEventListener('keydown', onKeyDown);
-  }, [dialog]);
+  }, [dialog, isOwnedDialog]);
 
-  if (!dialog) return null;
+  if (!dialog || dialog === 'v4Studio') return null;
 
   return (
     <div className="modal-backdrop" onMouseDown={onClose}>
@@ -370,7 +372,7 @@ const PlotModal: React.FC<{
     <>
       <div className="modal-header">
         <h3>Plot & Export Vector PDF</h3>
-        <button type="button" onClick={onClose}>✕</button>
+        <button type="button" onClick={onClose} aria-label="Close dialog" title="Close (Esc)">✕</button>
       </div>
       <div className="modal-body grid-2">
         <label>
@@ -484,7 +486,7 @@ const ArrayModal: React.FC<{
     <>
       <div className="modal-header">
         <h3>Array ({selectedCount} selected object{selectedCount === 1 ? '' : 's'})</h3>
-        <button type="button" onClick={onClose}>✕</button>
+        <button type="button" onClick={onClose} aria-label="Close dialog" title="Close (Esc)">✕</button>
       </div>
       <div className="modal-tabs">
         <button type="button" className={mode === 'rect' ? 'active' : ''} onClick={() => setMode('rect')}>
@@ -584,7 +586,7 @@ const BlockCreateModal: React.FC<{
     <>
       <div className="modal-header">
         <h3>Create Block Definition (BLOCK)</h3>
-        <button type="button" onClick={onClose}>✕</button>
+        <button type="button" onClick={onClose} aria-label="Close dialog" title="Close (Esc)">✕</button>
       </div>
       <div className="modal-body grid-2">
         <label className="span-2">
@@ -659,7 +661,7 @@ const BlockInsertModal: React.FC<{
     <>
       <div className="modal-header">
         <h3>Insert Block Reference (INSERT)</h3>
-        <button type="button" onClick={onClose}>✕</button>
+        <button type="button" onClick={onClose} aria-label="Close dialog" title="Close (Esc)">✕</button>
       </div>
       <div className="modal-body grid-2">
         {names.length === 0 ? (
@@ -719,7 +721,7 @@ const HatchModal: React.FC<{
     <>
       <div className="modal-header">
         <h3>Hatch Pattern Settings (HATCH)</h3>
-        <button type="button" onClick={onClose}>✕</button>
+        <button type="button" onClick={onClose} aria-label="Close dialog" title="Close (Esc)">✕</button>
       </div>
       <div className="modal-body">
         <div className="hatch-grid">
@@ -879,7 +881,7 @@ const DefaultAppsModal: React.FC<{
     <>
       <div className="modal-header">
         <h3>Set Desk2D as Default App for CAD Files</h3>
-        <button type="button" onClick={handleDismiss}>✕</button>
+        <button type="button" onClick={handleDismiss} aria-label="Close dialog" title="Close (Esc)">✕</button>
       </div>
       <div className="modal-body">
         <p className="prop-hint" style={{ marginTop: 0, marginBottom: 10 }}>
@@ -1049,7 +1051,7 @@ const UnitsModal: React.FC<{
     <>
       <div className="modal-header">
         <h3>Settings — File Associations, Format, Units & Dimension Style</h3>
-        <button type="button" onClick={onClose}>✕</button>
+        <button type="button" onClick={onClose} aria-label="Close dialog" title="Close (Esc)">✕</button>
       </div>
       <div className="modal-body grid-2">
         <div className="span-2 prop-section-title">New Drawing & File Defaults</div>
@@ -1250,7 +1252,7 @@ const QSelectModal: React.FC<{
     <>
       <div className="modal-header">
         <h3>Quick Select (QSELECT)</h3>
-        <button type="button" onClick={onClose}>✕</button>
+        <button type="button" onClick={onClose} aria-label="Close dialog" title="Close (Esc)">✕</button>
       </div>
       <div className="modal-body grid-2">
         <label>
@@ -1315,7 +1317,7 @@ const MTextModal: React.FC<{
     <>
       <div className="modal-header">
         <h3>Multiline Text (MTEXT)</h3>
-        <button type="button" onClick={onClose}>✕</button>
+        <button type="button" onClick={onClose} aria-label="Close dialog" title="Close (Esc)">✕</button>
       </div>
       <div className="modal-body grid-2">
         <label className="span-2">
@@ -1402,7 +1404,7 @@ const HelpModal: React.FC<{ onClose: () => void; onRunCommand?: (cmd: string) =>
     <>
       <div className="modal-header">
         <h3>Desk2D Help Center — Guides, Commands & Shortcuts (English)</h3>
-        <button type="button" onClick={onClose} aria-label="Close Help">✕</button>
+        <button type="button" onClick={onClose} aria-label="Close Help" title="Close (Esc)">✕</button>
       </div>
 
       {/* Live Search Bar & Quick Topic Chips */}
@@ -1714,7 +1716,7 @@ const TableModal: React.FC<{
     <>
       <div className="modal-header">
         <h3>Insert CAD Table (TABLE)</h3>
-        <button type="button" onClick={onClose}>✕</button>
+        <button type="button" onClick={onClose} aria-label="Close dialog" title="Close (Esc)">✕</button>
       </div>
       <div className="modal-body grid-2">
         <label className="span-2">Title<input type="text" value={title} onChange={(e) => setTitle(e.target.value)} /></label>
@@ -1857,7 +1859,7 @@ const BlockEditorModal: React.FC<{
     <>
       <div className="modal-header">
         <h3>Block Definition Editor (BEDIT)</h3>
-        <button type="button" onClick={onClose}>✕</button>
+        <button type="button" onClick={onClose} aria-label="Close dialog" title="Close (Esc)">✕</button>
       </div>
       <div className="modal-body grid-2">
         {names.length === 0 ? (
@@ -1968,7 +1970,7 @@ const FindReplaceModal: React.FC<{
     <>
       <div className="modal-header">
         <h3>Find & Replace Text (FIND)</h3>
-        <button type="button" onClick={onClose}>✕</button>
+        <button type="button" onClick={onClose} aria-label="Close dialog" title="Close (Esc)">✕</button>
       </div>
       <div className="modal-body grid-2">
         <label className="span-2">Find What<input type="text" value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search TEXT, MTEXT, LEADER, TABLE, DIM..." /></label>
@@ -2009,7 +2011,7 @@ const NamedViewsModal: React.FC<{
     <>
       <div className="modal-header">
         <h3>Named Views Manager (VIEW)</h3>
-        <button type="button" onClick={onClose}>✕</button>
+        <button type="button" onClick={onClose} aria-label="Close dialog" title="Close (Esc)">✕</button>
       </div>
       <div className="modal-body">
         <div style={{ display: 'flex', gap: 6, marginBottom: 10 }}>
@@ -2034,7 +2036,7 @@ const NamedViewsModal: React.FC<{
               <div key={v.id} className="layer-card" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
                 <div>
                   <strong>{v.name}</strong>
-                  <div style={{ fontSize: 10, color: '#94a3b8' }}>
+                  <div style={{ fontSize: 10, color: 'var(--text-muted)' }}>
                     Center ({v.camera.x.toFixed(1)}, {v.camera.y.toFixed(1)}) · Zoom {Math.round(v.camera.zoom * 100)}%
                   </div>
                 </div>
@@ -2068,7 +2070,7 @@ const CalculatorModal: React.FC<{ onClose: () => void }> = ({ onClose }) => {
     <>
       <div className="modal-header">
         <h3>CAD QuickCalc & Unit Converter (CAL)</h3>
-        <button type="button" onClick={onClose}>✕</button>
+        <button type="button" onClick={onClose} aria-label="Close dialog" title="Close (Esc)">✕</button>
       </div>
       <div className="modal-body grid-2">
         <label className="span-2">

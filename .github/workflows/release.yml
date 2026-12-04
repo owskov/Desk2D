@@ -55,7 +55,7 @@ jobs:
       - name: Package Portable Windows v1 ZIP (+ GPL v3 source archive)
         shell: pwsh
         run: |
-          powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\package-v1-release.ps1 -SkipBuild
+          powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\package-v1-release.ps1 -SkipBuild -IncludeThirdPartySource
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Setup Rust stable toolchain
@@ -177,12 +177,20 @@ jobs:
           $outDir = Join-Path $PWD 'release-artifacts'
           New-Item -ItemType Directory -Path $outDir -Force | Out-Null
 
-          # 1. Portable ZIP (+ its .sha256)
+          # 1. Portable ZIP (+ its .sha256) and standalone GPL corresponding source archive
           $portableZip = Join-Path $PWD "release\Desk2D-v$ver-win-x64.zip"
           if (-not (Test-Path -LiteralPath $portableZip)) {
             throw "Portable ZIP not found: $portableZip"
           }
-          Copy-Item -LiteralPath $portableZip -Destination (Join-Path $outDir "Desk2D-v$ver-win-x64-portable.zip") -Force
+          Copy-Item -LiteralPath $portableZip -Destination (Join-Path $outDir "Desk2D-v$ver-win-x64.zip") -Force
+          $portableSha = "$portableZip.sha256"
+          if (Test-Path -LiteralPath $portableSha) {
+            Copy-Item -LiteralPath $portableSha -Destination (Join-Path $outDir "Desk2D-v$ver-win-x64.zip.sha256") -Force
+          }
+          $sourceZip = Join-Path $PWD "release\Desk2D-v$ver-source.zip"
+          if (Test-Path -LiteralPath $sourceZip) {
+            Copy-Item -LiteralPath $sourceZip -Destination (Join-Path $outDir "Desk2D-v$ver-source.zip") -Force
+          }
 
           # 2. Tauri NSIS Setup .exe
           $nsisExe = Get-ChildItem -Path 'src-tauri\target\release\bundle\nsis' -Filter '*-setup.exe' -File | Select-Object -First 1

@@ -1,0 +1,21 @@
+WEBVTT
+
+1
+00:00:00.510 --> 00:00:07.020
+FILLET -> FILLETRAD: Påfør smart R16-fillet og justér radius live til R26
+
+2
+00:00:07.020 --> 00:00:12.630
+RESTORECORNER: Gendan det oprindelige skarpe hjørne og afrund til R18
+
+3
+00:00:12.630 --> 00:00:18.570
+MSTRETCH: Stræk begge ører samtidig med 2 adskilte crossing-vinduer
+
+4
+00:00:18.570 --> 00:00:24.460
+PERSISTSEL + GRANULARUNDO: Behold markering efter MOVE og bevar visning ved Undo
+
+5
+00:00:24.460 --> 00:00:29.230
+ARRAYEDIT: Opdatér associativt 2×2 bolt-array live til 3×3 (9 bolte)

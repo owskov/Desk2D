@@ -1,0 +1,386 @@
+#!/usr/bin/env node
+// Negative test for the build's header & privacy audit: runs build.mjs in throw-away copies of website/
+// with deliberately broken _headers files, site scripts, and media links. Every variant must FAIL the build.
+import { spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const SITE = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const orig = fs.readFileSync(path.join(SITE, '_headers'), 'utf8');
+const cfg = JSON.parse(fs.readFileSync(path.join(SITE, 'site.config.json'), 'utf8'));
+const hasAppDemo = Boolean(cfg.demo && cfg.demo.url);
+
+const siteRuleLast = (t) => {
+  const blocks = t.split(/\n(?=\S)/);
+  const site = blocks.find((b) => b.startsWith('/*\n') || b.startsWith('/*\r\n'));
+  return `${blocks.filter((b) => b !== site).join('\n').trimEnd()}\n\n${site}`;
+};
+const variants = {
+  'duplicate connect-src in site policy': orig.replace("connect-src 'none';", "connect-src 'none'; connect-src *;"),
+  'site script-src unsafe-inline': orig.replace("script-src 'self'; style-src 'self'; img-src 'self'", "script-src 'self' 'unsafe-inline'; style-src 'self'; img-src 'self'"),
+  'Set-Cookie header': orig.replace('X-Content-Type-Options: nosniff', 'X-Content-Type-Options: nosniff\n  Set-Cookie: a=b'),
+  'weaker CSP on one real media file': `${orig.trimEnd()}\n\n/media/og-card.png\n  ! Content-Security-Policy\n  Content-Security-Policy: default-src *\n`,
+  'feedback connect-src widened to another origin': orig.replace("connect-src 'self'; manifest-src 'none';", "connect-src 'self' https://evil.example; manifest-src 'none';"),
+};
+if (hasAppDemo) {
+  variants['/* rule moved to the end'] = siteRuleLast(orig);
+  variants['no "!" detach'] = orig.replace(/^\s*! Content-Security-Policy\r?\n/gm, '');
+  variants['app connect-src to another origin'] = orig.replace("connect-src 'self' data: blob:", "connect-src 'self' https://evil.example data: blob:");
+}
+
+const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'd2d-audit-'));
+let ok = true;
+try {
+  const work = path.join(tmp, 'website');
+  fs.cpSync(SITE, work, { recursive: true, filter: (src) => !/[\\/](dist|_capture|node_modules|\.cache)([\\/]|$)/.test(path.relative(SITE, src) ? `/${path.relative(SITE, src)}` : '') });
+  const repoCmdSrc = path.resolve(SITE, '..', 'src', 'libs', 'core', 'commands.ts');
+  const tmpCmdDst = path.join(tmp, 'src', 'libs', 'core', 'commands.ts');
+  fs.mkdirSync(path.dirname(tmpCmdDst), { recursive: true });
+  fs.copyFileSync(repoCmdSrc, tmpCmdDst);
+  for (const [name, text] of Object.entries(variants)) {
+    if (text === orig) { console.log(`✖ variant "${name}" did not change _headers (test is stale)`); ok = false; continue; }
+    fs.writeFileSync(path.join(work, '_headers'), text);
+    const r = spawnSync(process.execPath, ['build.mjs'], { cwd: work, encoding: 'utf8' });
+    const reason = `${r.stdout}${r.stderr}`.split(/\r?\n/).find((l) => l.includes('_headers:')) || '';
+    console.log(`${r.status !== 0 && reason ? '✔ rejected' : '✖ NOT REJECTED BY THE AUDIT'}: ${name}${reason ? ` — ${reason.trim().slice(0, 100)}` : ''}`);
+    if (r.status === 0 || !reason) ok = false;
+  }
+  fs.writeFileSync(path.join(work, '_headers'), orig);
+
+  const js = path.join(work, 'src', 'assets', 'main.js');
+  const origJs = fs.readFileSync(js, 'utf8');
+  for (const [name, line, word] of [
+    ['document.cookie', 'void document.cookie;', 'uses cookie'],
+    ["document['cookie']", "void document['cookie'];", 'uses cookie'],
+    ['document["cookie"]', 'void document["cookie"];', 'uses cookie'],
+    ['document[`cookie`]', 'void document[`cookie`];', 'uses cookie'],
+    ['self.caches?.open', "void self.caches?.open('x');", 'uses caches'],
+    ["window['fetch']", "void window['fetch']('/x');", 'uses fetch'],
+    ['globalThis.localStorage', 'void globalThis.localStorage;', 'uses localStorage'],
+    ['navigator.storage.getDirectory (OPFS)', "void navigator.storage.getDirectory().then((d) => d.getFileHandle('x', { create: true }));", 'uses getDirectory'],
+    ['same-origin beacon to an unlisted path', "new Image().src = '/collect.gif';", 'not a published file'],
+    ['same-origin beacon with a query string', "new Image().src = '/favicon.svg?visit=1';", 'query string'],
+  ]) {
+    fs.writeFileSync(js, `${origJs}\n${line}\n`);
+    const r = spawnSync(process.execPath, ['build.mjs'], { cwd: work, encoding: 'utf8' });
+    const reason = `${r.stdout}${r.stderr}`.split(/\r?\n/).find((l) => l.includes(word)) || '';
+    console.log(`${r.status !== 0 && reason ? '✔ rejected' : '✖ NOT REJECTED BY THE AUDIT'}: script uses ${name}${reason ? ` — ${reason.trim().slice(0, 100)}` : ''}`);
+    if (r.status === 0 || !reason) ok = false;
+  }
+  fs.writeFileSync(js, origJs);
+
+  const fbJs = path.join(work, 'src', 'assets', 'feedback.js');
+  const origFbJs = fs.readFileSync(fbJs, 'utf8');
+  for (const [name, line, word] of [
+    ['feedback.js localStorage', 'void localStorage;', 'uses localStorage'],
+    ['feedback.js off-site fetch', "fetch('https://evil.example/api');", 'contains an absolute URL'],
+    ['feedback.js unlisted same-origin path', "fetch('/api/other');", 'not a published file'],
+  ]) {
+    fs.writeFileSync(fbJs, `${origFbJs}\n${line}\n`);
+    const r = spawnSync(process.execPath, ['build.mjs'], { cwd: work, encoding: 'utf8' });
+    const reason = `${r.stdout}${r.stderr}`.split(/\r?\n/).find((l) => l.includes(word)) || '';
+    console.log(`${r.status !== 0 && reason ? '✔ rejected' : '✖ NOT REJECTED BY THE AUDIT'}: ${name}${reason ? ` — ${reason.trim().slice(0, 100)}` : ''}`);
+    if (r.status === 0 || !reason) ok = false;
+  }
+  fs.writeFileSync(fbJs, origFbJs);
+
+  // Content variant: lightbox pointing to an unpublished media file
+  const enLocale = path.join(work, 'content', 'locales', 'en.json');
+  const origEn = fs.readFileSync(enLocale, 'utf8');
+  const brokenEn = origEn.replace('/media/ind-sheet-1440.webp', '/media/missing-full.webp');
+  if (brokenEn === origEn) { console.log('✖ lightbox variant did not change en.json (test is stale)'); ok = false; }
+  fs.writeFileSync(enLocale, brokenEn);
+  {
+    const r = spawnSync(process.execPath, ['build.mjs'], { cwd: work, encoding: 'utf8' });
+    const reason = `${r.stdout}${r.stderr}`.split(/\r?\n/).find((l) => l.includes('missing-full.webp')) || '';
+    console.log(`${r.status !== 0 && reason ? '✔ rejected' : '✖ NOT REJECTED BY THE AUDIT'}: lightbox points to unpublished file${reason ? ` — ${reason.trim().slice(0, 100)}` : ''}`);
+    if (r.status === 0 || !reason) ok = false;
+  }
+  fs.writeFileSync(enLocale, origEn);
+
+  // Truth & Go-Live Gate variants
+  const cfgPath = path.join(work, 'site.config.json');
+  const origCfg = fs.readFileSync(cfgPath, 'utf8');
+  const noShaCfg = JSON.parse(origCfg);
+  noShaCfg.downloads.primary.url = 'https://example.com/Desk2D.zip';
+  noShaCfg.downloads.primary.sha256Url = '';
+  fs.writeFileSync(cfgPath, JSON.stringify(noShaCfg, null, 2));
+  {
+    const r = spawnSync(process.execPath, ['build.mjs'], { cwd: work, encoding: 'utf8' });
+    const reason = `${r.stdout}${r.stderr}`.split(/\r?\n/).find((l) => l.includes('sha256Url')) || '';
+    console.log(`${r.status !== 0 && reason ? '✔ rejected' : '✖ NOT REJECTED BY THE AUDIT'}: primary download without sha256Url${reason ? ` — ${reason.trim().slice(0, 100)}` : ''}`);
+    if (r.status === 0 || !reason) ok = false;
+  }
+  fs.writeFileSync(cfgPath, origCfg);
+
+  const noSizeCfg = JSON.parse(origCfg);
+  noSizeCfg.downloads.primary.url = 'https://example.com/Desk2D.zip';
+  noSizeCfg.downloads.primary.sha256Url = 'https://example.com/Desk2D.zip.sha256';
+  noSizeCfg.downloads.primary.sourceUrl = 'https://example.com/Desk2D-src.zip';
+  noSizeCfg.downloads.primary.size = '';
+  noSizeCfg.links.issues = 'https://example.com/issues';
+  fs.writeFileSync(cfgPath, JSON.stringify(noSizeCfg, null, 2));
+  {
+    const r = spawnSync(process.execPath, ['build.mjs'], { cwd: work, encoding: 'utf8' });
+    const reason = `${r.stdout}${r.stderr}`.split(/\r?\n/).find((l) => l.includes('downloads.primary.size')) || '';
+    console.log(`${r.status !== 0 && reason ? '✔ rejected' : '✖ NOT REJECTED BY THE AUDIT'}: primary download without size${reason ? ` — ${reason.trim().slice(0, 100)}` : ''}`);
+    if (r.status === 0 || !reason) ok = false;
+  }
+
+  const noSrcCfg = JSON.parse(origCfg);
+  noSrcCfg.downloads.primary.url = 'https://example.com/Desk2D.zip';
+  noSrcCfg.downloads.primary.sha256Url = 'https://example.com/Desk2D.zip.sha256';
+  noSrcCfg.downloads.primary.size = '42 MB';
+  noSrcCfg.downloads.primary.sourceUrl = '';
+  noSrcCfg.links.issues = 'https://example.com/issues';
+  fs.writeFileSync(cfgPath, JSON.stringify(noSrcCfg, null, 2));
+  {
+    const r = spawnSync(process.execPath, ['build.mjs'], { cwd: work, encoding: 'utf8' });
+    const reason = `${r.stdout}${r.stderr}`.split(/\r?\n/).find((l) => l.includes('downloads.primary.sourceUrl')) || '';
+    console.log(`${r.status !== 0 && reason ? '✔ rejected' : '✖ NOT REJECTED BY THE AUDIT'}: primary download without GPL sourceUrl${reason ? ` — ${reason.trim().slice(0, 100)}` : ''}`);
+    if (r.status === 0 || !reason) ok = false;
+  }
+
+  const noContactCfg = JSON.parse(origCfg);
+  noContactCfg.downloads.primary.url = 'https://example.com/Desk2D.zip';
+  noContactCfg.downloads.primary.sha256Url = 'https://example.com/Desk2D.zip.sha256';
+  noContactCfg.downloads.primary.size = '42 MB';
+  noContactCfg.downloads.primary.sourceUrl = 'https://example.com/Desk2D-src.zip';
+  noContactCfg.links.repository = 'https://example.com/repo';
+  noContactCfg.links.issues = '';
+  noContactCfg.author.contactEmail = '';
+  noContactCfg.author.profileUrl = '';
+  fs.writeFileSync(cfgPath, JSON.stringify(noContactCfg, null, 2));
+  {
+    const r = spawnSync(process.execPath, ['build.mjs'], { cwd: work, encoding: 'utf8' });
+    const reason = `${r.stdout}${r.stderr}`.split(/\r?\n/).find((l) => l.includes('direct feedback/contact path')) || '';
+    console.log(`${r.status !== 0 && reason ? '✔ rejected' : '✖ NOT REJECTED BY THE AUDIT'}: live release with repo only (no contact/issues)${reason ? ` — ${reason.trim().slice(0, 100)}` : ''}`);
+    if (r.status === 0 || !reason) ok = false;
+  }
+
+  const splitBrainCfg = JSON.parse(origCfg);
+  splitBrainCfg.release.publishedDate = splitBrainCfg.release.date;
+  splitBrainCfg.downloads.primary.url = 'https://example.com/Desk2D.zip';
+  splitBrainCfg.downloads.primary.sha256Url = 'https://example.com/Desk2D.zip.sha256';
+  splitBrainCfg.downloads.primary.size = '42 MB';
+  splitBrainCfg.downloads.primary.sourceUrl = 'https://example.com/Desk2D-src.zip';
+  splitBrainCfg.links.issues = 'https://example.com/issues';
+  const relPathEarly = path.join(work, 'content', 'releases.json');
+  const origRelEarly = fs.readFileSync(relPathEarly, 'utf8');
+  fs.writeFileSync(relPathEarly, origRelEarly.replace('"status": "released"', '"status": "pre-release"'));
+  fs.writeFileSync(cfgPath, JSON.stringify(splitBrainCfg, null, 2));
+  {
+    const r = spawnSync(process.execPath, ['build.mjs'], { cwd: work, encoding: 'utf8' });
+    const reason = `${r.stdout}${r.stderr}`.split(/\r?\n/).find((l) => l.includes('releases[0].status must be "released"')) || '';
+    console.log(`${r.status !== 0 && reason ? '✔ rejected' : '✖ NOT REJECTED BY THE AUDIT'}: live release with pre-release changelog status${reason ? ` — ${reason.trim().slice(0, 100)}` : ''}`);
+    if (r.status === 0 || !reason) ok = false;
+  }
+  fs.writeFileSync(relPathEarly, origRelEarly);
+
+  const dupUrlsCfg = JSON.parse(origCfg);
+  dupUrlsCfg.release.publishedDate = '2026-12-04';
+  dupUrlsCfg.downloads.primary.url = '/release/desk.zip';
+  dupUrlsCfg.downloads.primary.sha256Url = 'https://desk2d.com/release/desk.zip#sha';
+  dupUrlsCfg.downloads.primary.sourceUrl = '/x/../release/desk.zip';
+  dupUrlsCfg.downloads.primary.size = '42 MB';
+  dupUrlsCfg.links.issues = 'https://example.com/issues';
+  fs.writeFileSync(cfgPath, JSON.stringify(dupUrlsCfg, null, 2));
+  {
+    const r = spawnSync(process.execPath, ['build.mjs'], { cwd: work, encoding: 'utf8' });
+    const reason = `${r.stdout}${r.stderr}`.split(/\r?\n/).find((l) => l.includes('three distinct resources')) || '';
+    console.log(`${r.status !== 0 && reason ? '✔ rejected' : '✖ NOT REJECTED BY THE AUDIT'}: relative/absolute/dotdot-aliased URLs for ZIP/SHA/source${reason ? ` — ${reason.trim().slice(0, 100)}` : ''}`);
+    if (r.status === 0 || !reason) ok = false;
+  }
+
+  const badEmailCfg = JSON.parse(origCfg);
+  badEmailCfg.author.contactEmail = 'mailto:ole@desk2d.com';
+  fs.writeFileSync(cfgPath, JSON.stringify(badEmailCfg, null, 2));
+  {
+    const r = spawnSync(process.execPath, ['build.mjs'], { cwd: work, encoding: 'utf8' });
+    const reason = `${r.stdout}${r.stderr}`.split(/\r?\n/).find((l) => l.includes('clean email address')) || '';
+    console.log(`${r.status !== 0 && reason ? '✔ rejected' : '✖ NOT REJECTED BY THE AUDIT'}: mailto:-prefixed contactEmail${reason ? ` — ${reason.trim().slice(0, 100)}` : ''}`);
+    if (r.status === 0 || !reason) ok = false;
+  }
+
+  const badDateCfg = JSON.parse(origCfg);
+  badDateCfg.release.publishedDate = '2026-99-99';
+  fs.writeFileSync(cfgPath, JSON.stringify(badDateCfg, null, 2));
+  {
+    const r = spawnSync(process.execPath, ['build.mjs'], { cwd: work, encoding: 'utf8' });
+    const reason = `${r.stdout}${r.stderr}`.split(/\r?\n/).find((l) => l.includes('valid calendar date')) || '';
+    console.log(`${r.status !== 0 && reason ? '✔ rejected' : '✖ NOT REJECTED BY THE AUDIT'}: impossible calendar publishedDate${reason ? ` — ${reason.trim().slice(0, 100)}` : ''}`);
+    if (r.status === 0 || !reason) ok = false;
+  }
+
+  const staleNameCfg = JSON.parse(origCfg);
+  staleNameCfg.downloads.primary.fileName = `Desk2D-v${staleNameCfg.release.version}.1-win-x64.zip`;
+  fs.writeFileSync(cfgPath, JSON.stringify(staleNameCfg, null, 2));
+  {
+    const r = spawnSync(process.execPath, ['build.mjs'], { cwd: work, encoding: 'utf8' });
+    const reason = `${r.stdout}${r.stderr}`.split(/\r?\n/).find((l) => l.includes('must match release.version')) || '';
+    console.log(`${r.status !== 0 && reason ? '✔ rejected' : '✖ NOT REJECTED BY THE AUDIT'}: spoofed ZIP filename version (v${staleNameCfg.release.version}.1)${reason ? ` — ${reason.trim().slice(0, 100)}` : ''}`);
+    if (r.status === 0 || !reason) ok = false;
+  }
+
+  const instAloneCfg = JSON.parse(origCfg);
+  instAloneCfg.downloads.primary.url = '';
+  instAloneCfg.downloads.installer.url = 'https://example.com/setup.exe';
+  instAloneCfg.downloads.installer.sha256Url = 'https://example.com/setup.exe.sha256';
+  instAloneCfg.downloads.installer.sourceUrl = 'https://example.com/setup-src.zip';
+  fs.writeFileSync(cfgPath, JSON.stringify(instAloneCfg, null, 2));
+  {
+    const r = spawnSync(process.execPath, ['build.mjs'], { cwd: work, encoding: 'utf8' });
+    const reason = `${r.stdout}${r.stderr}`.split(/\r?\n/).find((l) => l.includes('cannot be set without "downloads.primary.url"')) || '';
+    console.log(`${r.status !== 0 && reason ? '✔ rejected' : '✖ NOT REJECTED BY THE AUDIT'}: installer set without primary ZIP${reason ? ` — ${reason.trim().slice(0, 100)}` : ''}`);
+    if (r.status === 0 || !reason) ok = false;
+  }
+  fs.writeFileSync(cfgPath, origCfg);
+
+  const relPath = path.join(work, 'content', 'releases.json');
+  const origRel = fs.readFileSync(relPath, 'utf8');
+  const preCfgForRel = JSON.parse(origCfg);
+  preCfgForRel.demo.url = '';
+  preCfgForRel.demo.sourceUrl = '';
+  preCfgForRel.downloads.primary.url = '';
+  preCfgForRel.release.publishedDate = '';
+  fs.writeFileSync(cfgPath, JSON.stringify(preCfgForRel, null, 2));
+  fs.writeFileSync(relPath, origRel.replace('"status": "pre-release"', '"status": "released"'));
+  {
+    const r = spawnSync(process.execPath, ['build.mjs'], { cwd: work, encoding: 'utf8' });
+    const reason = `${r.stdout}${r.stderr}`.split(/\r?\n/).find((l) => l.includes('releases[0].status must be "pre-release"')) || '';
+    console.log(`${r.status !== 0 && reason ? '✔ rejected' : '✖ NOT REJECTED BY THE AUDIT'}: released changelog while pre-release${reason ? ` — ${reason.trim().slice(0, 100)}` : ''}`);
+    if (r.status === 0 || !reason) ok = false;
+  }
+  fs.writeFileSync(cfgPath, origCfg);
+  fs.writeFileSync(relPath, origRel);
+
+  const daLocale = path.join(work, 'content', 'locales', 'da.json');
+  const origDa = fs.readFileSync(daLocale, 'utf8');
+  fs.writeFileSync(daLocale, origDa.replace('"skip": "Spring til indhold"', '"skip": "   "'));
+  {
+    const r = spawnSync(process.execPath, ['build.mjs'], { cwd: work, encoding: 'utf8' });
+    const reason = `${r.stdout}${r.stderr}`.split(/\r?\n/).find((l) => l.includes('Empty string in da.json')) || '';
+    console.log(`${r.status !== 0 && reason ? '✔ rejected' : '✖ NOT REJECTED BY THE AUDIT'}: blank required translation in da.json${reason ? ` — ${reason.trim().slice(0, 100)}` : ''}`);
+    if (r.status === 0 || !reason) ok = false;
+  }
+  fs.writeFileSync(daLocale, origDa);
+
+  const featPath = path.join(work, 'content', 'features.json');
+  const origFeat = fs.readFileSync(featPath, 'utf8');
+  fs.writeFileSync(featPath, origFeat.replace('"MEASUREGEOM"', '"NOT_A_REAL_CMD"'));
+  {
+    const r = spawnSync(process.execPath, ['build.mjs'], { cwd: work, encoding: 'utf8' });
+    const reason = `${r.stdout}${r.stderr}`.split(/\r?\n/).find((l) => l.includes('NOT_A_REAL_CMD')) || '';
+    console.log(`${r.status !== 0 && reason ? '✔ rejected' : '✖ NOT REJECTED BY THE AUDIT'}: unknown command in features.json${reason ? ` — ${reason.trim().slice(0, 100)}` : ''}`);
+    if (r.status === 0 || !reason) ok = false;
+  }
+  fs.writeFileSync(featPath, origFeat.replace(/"since":\s*"[^"]+"/, '"since": "9.9.9"'));
+  {
+    const r = spawnSync(process.execPath, ['build.mjs'], { cwd: work, encoding: 'utf8' });
+    const reason = `${r.stdout}${r.stderr}`.split(/\r?\n/).find((l) => l.includes('9.9.9')) || '';
+    console.log(`${r.status !== 0 && reason ? '✔ rejected' : '✖ NOT REJECTED BY THE AUDIT'}: feature since newer than release.version${reason ? ` — ${reason.trim().slice(0, 100)}` : ''}`);
+    if (r.status === 0 || !reason) ok = false;
+  }
+  fs.writeFileSync(featPath, origFeat);
+
+  // Render & JSON-LD exclusivity matrix across all 4 channel states x 2 languages (EN + DA)
+  const { makeJsonLd, renderHomePage, renderFeaturesPage, renderChangelogPage } = await import('./render-pages.mjs');
+  const featuresData = JSON.parse(origFeat);
+  const releasesData = JSON.parse(origRel);
+  const videosData = JSON.parse(fs.readFileSync(path.join(work, 'content', 'videos.json'), 'utf8'));
+  const compareData = JSON.parse(fs.readFileSync(path.join(work, 'content', 'compare.json'), 'utf8'));
+  const locales = {
+    en: JSON.parse(origEn),
+    da: JSON.parse(origDa),
+  };
+  const clearLive = (c) => {
+    c.release.publishedDate = '';
+    c.demo.url = '';
+    c.demo.sourceUrl = '';
+    c.downloads.primary.url = '';
+    c.downloads.primary.sha256Url = '';
+    c.downloads.primary.size = '';
+    c.downloads.primary.sourceUrl = '';
+    c.downloads.installer.url = '';
+    c.downloads.installer.sha256Url = '';
+    c.downloads.installer.sourceUrl = '';
+    return c;
+  };
+  const matrixStates = [
+    ['pre-release', (c) => clearLive(c)],
+    ['demo-only', (c) => { clearLive(c); c.release.publishedDate = '2026-12-04'; c.demo.url = '/app/'; c.demo.sourceUrl = '/app/source/'; c.links.issues = 'https://example.com/issues'; return c; }],
+    ['zip-only', (c) => { clearLive(c); c.release.publishedDate = '2026-12-04'; c.downloads.primary.url = 'https://example.com/Desk2D.zip'; c.downloads.primary.sha256Url = 'https://example.com/Desk2D.zip.sha256'; c.downloads.primary.size = '42 MB'; c.downloads.primary.sourceUrl = 'https://example.com/Desk2D-src.zip'; c.downloads.installer.url = 'https://example.com/Desk2D-Setup.exe'; c.downloads.installer.sha256Url = 'https://example.com/Desk2D-Setup.exe.sha256'; c.downloads.installer.sourceUrl = 'https://example.com/Desk2D-Setup-src.zip'; c.links.issues = 'https://example.com/issues'; return c; }],
+    ['both-live', (c) => { clearLive(c); c.release.publishedDate = '2026-12-04'; c.demo.url = '/app/'; c.demo.sourceUrl = '/app/source/'; c.downloads.primary.url = 'https://example.com/Desk2D.zip'; c.downloads.primary.sha256Url = 'https://example.com/Desk2D.zip.sha256'; c.downloads.primary.size = '42 MB'; c.downloads.primary.sourceUrl = 'https://example.com/Desk2D-src.zip'; c.downloads.installer.url = 'https://example.com/Desk2D-Setup.exe'; c.downloads.installer.sha256Url = 'https://example.com/Desk2D-Setup.exe.sha256'; c.downloads.installer.sourceUrl = 'https://example.com/Desk2D-Setup-src.zip'; c.links.issues = 'https://example.com/issues'; c.links.repository = 'https://example.com/repo'; return c; }],
+  ];
+  for (const [stateName, mutate] of matrixStates) {
+    const c = mutate(JSON.parse(origCfg));
+    const rels = JSON.parse(JSON.stringify(releasesData));
+    rels.releases[0].status = stateName === 'pre-release' ? 'pre-release' : 'released';
+    const vars = { ...c, stats: { commands: 245, aliases: 282 } };
+    for (const lang of ['en', 'da']) {
+      const t = locales[lang];
+      const hJson = makeJsonLd({ lang, slug: '', t, config: c, vars, featuresData });
+      const fJson = makeJsonLd({ lang, slug: 'features', t, config: c, vars, featuresData });
+      const chJson = makeJsonLd({ lang, slug: 'changelog', t, config: c, vars, featuresData });
+      const h = renderHomePage({ t, lang, config: c, vars, featuresData, videosData, compareData, jsonLdTag: hJson });
+      const f = renderFeaturesPage({ t, lang, config: c, vars, featuresData, jsonLdTag: fJson });
+      const ch = renderChangelogPage({ t, lang, config: c, vars, releasesData: rels, jsonLdTag: chJson });
+      const assert = (cond, msg) => { if (!cond) { console.log(`✖ render matrix (${stateName}/${lang}): ${msg}`); ok = false; } };
+      const unreplaced = (s) => /\{\{(?!count\}\})/.test(s);
+      assert(!unreplaced(h) && !unreplaced(f) && !unreplaced(ch), 'unreplaced template token');
+      assert(h.includes(`<html lang="${lang}">`), 'missing html lang attribute');
+      if (stateName === 'pre-release') {
+        assert(!h.includes('href="/app/"') && !h.includes('download>'), 'pre-release must not expose /app/ or ZIP download');
+        assert(!hJson.includes('"datePublished"') && !hJson.includes('"downloadUrl"') && !hJson.includes('"installUrl"'), 'pre-release JSON-LD must omit live URLs and datePublished');
+        assert(ch.includes(t.changelogPage.releasedLabelPre), 'pre-release changelog missing pre-release label');
+      } else {
+        assert(hJson.includes('"datePublished":"2026-12-04"'), 'live JSON-LD missing datePublished');
+        assert(ch.includes(t.changelogPage.releasedLabelLive), 'live changelog missing released label');
+      }
+      if (stateName === 'demo-only') {
+        assert(h.includes('href="/app/"') && h.includes('/app/source/'), 'demo-only missing /app/ or /app/source/');
+        assert(h.includes(t.s6.busCopyDemoOnly) && !h.includes(c.downloads.primary.fileName), 'demo-only leaked ZIP button or wrong bus copy');
+        assert(hJson.includes('"installUrl"') && !hJson.includes('"downloadUrl"'), 'demo-only JSON-LD URL exclusivity mismatch');
+      }
+      if (stateName === 'zip-only') {
+        assert(h.includes(t.hero.ledeDl.replace(/&/g, '&amp;')) && !h.includes('href="/app/"'), 'zip-only leaked /app/ or wrong hero lede');
+        assert(h.includes('Desk2D-Setup.exe') && h.includes('Desk2D-Setup.exe.sha256') && h.includes('Desk2D-Setup-src.zip'), 'zip-only missing installer SHA-256 or GPL source');
+        assert(h.includes(t.s8.platformFaqDl) && !h.includes('only the portable Windows 10/11 x64 ZIP'), 'zip-only FAQ must cover Windows desktop build including installer');
+        assert(hJson.includes('Windows 10 (x64), Windows 11 (x64)') && hJson.includes('"downloadUrl"') && !hJson.includes('"installUrl"'), 'zip-only JSON-LD exclusivity mismatch');
+      }
+      if (stateName === 'both-live') {
+        assert(h.includes('/app/source/') && h.includes('Desk2D-src.zip') && h.includes('42 MB'), 'both-live missing channel source links or size');
+        assert(h.includes('Desk2D-Setup.exe') && h.includes('Desk2D-Setup.exe.sha256') && h.includes('Desk2D-Setup-src.zip'), 'both-live missing installer SHA-256 or GPL source');
+        assert(hJson.includes('"downloadUrl"') && hJson.includes('"installUrl"'), 'both-live JSON-LD missing downloadUrl or installUrl');
+      }
+    }
+    console.log(`✔ verified render & JSON-LD exclusivity matrix: ${stateName} (EN + DA)`);
+  }
+
+  if (hasAppDemo) {
+    const sw = path.join(work, '.app-build', 'sw.js');
+    const mfFile = path.join(work, '.app-build', 'build-manifest.json');
+    const origSw = fs.readFileSync(sw);
+    const origMf = fs.readFileSync(mfFile, 'utf8');
+    const badSw = Buffer.concat([origSw, Buffer.from('\nvoid self.cookieStore;\n')]);
+    const mf = JSON.parse(origMf);
+    mf.app['sw.js'] = { bytes: badSw.length, sha256: createHash('sha256').update(badSw).digest('hex') };
+    fs.writeFileSync(sw, badSw);
+    fs.writeFileSync(mfFile, JSON.stringify(mf, null, 2));
+    {
+      const r = spawnSync(process.execPath, ['build.mjs'], { cwd: work, encoding: 'utf8' });
+      const reason = `${r.stdout}${r.stderr}`.split(/\r?\n/).find((l) => l.includes('uses cookieStore')) || '';
+      console.log(`${r.status !== 0 && reason ? '✔ rejected' : '✖ NOT REJECTED BY THE AUDIT'}: app service worker uses cookieStore${reason ? ` — ${reason.trim().slice(0, 100)}` : ''}`);
+      if (r.status === 0 || !reason) ok = false;
+    }
+    fs.writeFileSync(sw, origSw);
+    fs.writeFileSync(mfFile, origMf);
+  }
+} finally {
+  fs.rmSync(tmp, { recursive: true, force: true });
+}
+if (!ok) process.exit(1);
+console.log('\n✔ The privacy audit rejects every broken variant');

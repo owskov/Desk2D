@@ -1,0 +1,7 @@
+dist/
+_capture/
+.app-build/
+.cache/
+.dist-staging/
+.build.lock*
+.feedback-inbox/

@@ -1,0 +1,13 @@
+WEBVTT
+
+1
+00:00:00.660 --> 00:00:02.660
+DOFCHECK: Live DOF colors: 3 green fully constrained, 2 blue under-constrained, 0 conflicts
+
+2
+00:00:02.660 --> 00:00:07.600
+PARAMETERS (H = 95): Drive bracket height from H=70 to H=95 mm via formula variable
+
+3
+00:00:07.600 --> 00:00:10.530
+Solved (120 × 95 mm): Closed bracket resized cleanly to 95 mm — 0 over-constrained conflicts

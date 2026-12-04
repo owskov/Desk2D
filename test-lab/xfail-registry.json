@@ -24,18 +24,18 @@
       "id": "DEFECT-03",
       "severity": "P1",
       "releaseBlocking": false,
-      "status": "xfail",
-      "location": "src/components/CadCanvas.tsx:724,890,951",
-      "summary": "Fast right-to-left drags released before the next RAF frame read stale selectionBox.crossing and mis-apply Window selection instead of Crossing.",
+      "status": "fixed",
+      "location": "src/components/CadCanvas.tsx:1088,1147",
+      "summary": "Fixed: compute selectionBox crossing freshly from release coordinates on both click-click and fast drag-release instead of reading stale RAF selectionBox.crossing; promoted to permanent green gate in Suite 2.4.",
       "targetVersion": "1.0.1"
     },
     {
       "id": "DEFECT-04",
       "severity": "P1",
       "releaseBlocking": false,
-      "status": "xfail",
-      "location": "src/components/CadCanvas.tsx:852",
-      "summary": "Grip commit reads frame-coalesced React snap state instead of calling fresh resolveSnap against the clicked pane (same-frame hover-A -> move-B -> click race).",
+      "status": "fixed",
+      "location": "src/components/CadCanvas.tsx:1008",
+      "summary": "Fixed: resolve grip commit snap freshly against the clicked pane and camera instead of stale frame-coalesced React snap state; promoted to permanent green gate in Suite 2.9.",
       "targetVersion": "1.0.1"
     },
     {
@@ -69,19 +69,19 @@
       "id": "DEFECT-08",
       "severity": "P2",
       "releaseBlocking": false,
-      "status": "xfail",
-      "location": "src/libs/dwg/writer.ts:1409",
-      "summary": "summarizeDwgExportSimplifications() emits an unconditional TrueColor/lineweight simplification notice even on 100% lossless AC1004 fixtures.",
+      "status": "fixed",
+      "location": "src/libs/dwg/writer.ts:1411-1427",
+      "summary": "Fixed: summarizeDwgExportSimplifications() now emits TrueColor/lineweight simplification notices only when non-ACI TrueColors or non-default lineweights actually exist; promoted to permanent green gate in Suite 2.6.",
       "targetVersion": "1.0.1"
     },
     {
       "id": "DEFECT-09",
       "severity": "P2",
       "releaseBlocking": false,
-      "status": "tracked",
-      "location": "src/App.tsx:3713-3720",
-      "summary": "Ctrl+S, Ctrl+O, Ctrl+P, Ctrl+F, Ctrl+1, and Ctrl+8 skip blockedByInput inside text inputs; covered explicitly in the keyboard x input-focus matrix.",
-      "targetVersion": "1.1.0"
+      "status": "fixed",
+      "location": "src/App.tsx:4005-4007",
+      "summary": "Fixed: Ctrl+F, Ctrl+1, and Ctrl+8 honor !blockedByInput inside text inputs, non-text controls (checkbox/color/select) allow Ctrl+Z/Y/1/F/8, and side-dock Escape blurs without wiping selection; verified in Suite 07.",
+      "targetVersion": "1.0.1"
     }
   ]
 }

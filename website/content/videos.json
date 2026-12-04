@@ -1,0 +1,499 @@
+{
+  "$comment": "Twelve 1:1 real-time feature videos recorded directly from Desk2D, covering recurring 2D CAD, CNC, laser and woodworking forum requests. Validated by build.mjs against commands.ts and src/media/.",
+  "categories": [
+    {
+      "id": "draw",
+      "en": { "label": "Draw & modify" },
+      "da": { "label": "Tegning & redigering" }
+    },
+    {
+      "id": "cnc",
+      "en": { "label": "CNC, laser & joinery" },
+      "da": { "label": "CNC, laser & snedkeri" }
+    },
+    {
+      "id": "parametric",
+      "en": { "label": "Parametric, dims & blocks" },
+      "da": { "label": "Parametrisk, mål & blokke" }
+    },
+    {
+      "id": "trades",
+      "en": { "label": "Trades & exchange" },
+      "da": { "label": "Fagområder & udveksling" }
+    }
+  ],
+  "videos": [
+    {
+      "slug": "v4-draw-symoffset-slot",
+      "category": "draw",
+      "durationSec": 25,
+      "w": 1280,
+      "h": 720,
+      "mp4": "/media/v4-draw-symoffset-slot.mp4",
+      "poster": "/media/v4-draw-symoffset-slot-poster.webp",
+      "posterSm": "/media/v4-draw-symoffset-slot-poster-640.webp",
+      "vttEn": "/media/v4-draw-symoffset-slot.en.vtt",
+      "vttDa": "/media/v4-draw-symoffset-slot.da.vtt",
+      "commands": ["MIDLINE", "SYMOFFSET", "RECTANG", "SLOT", "SLOTEQUAL", "PURE2D"],
+      "en": {
+        "categoryLabel": "Draw geometry",
+        "title": "Midpoint lines, symmetric offsets, slots & pure 2D (Z=0)",
+        "summary": "Sketch symmetric geometry without temporary construction lines: draw outward from a center point with MIDLINE, offset both sides at once with closed end caps (SYMOFFSET), build filleted rectangles in one step, draw straight or curved slots matched to equal width (SLOT + SLOTEQUAL), and verify zero Z-drift with PURE2D.",
+        "figCap": "Real-time capture (25 s) · MIDLINE, SYMOFFSET, RECTANG F, SLOT, SLOTEQUAL & PURE2D",
+        "aria": "Silent real-time capture of Desk2D drawing a midpoint line, two-sided symmetric offset, filleted rectangle, straight and curved slots, and verifying Z=0 with PURE2D.",
+        "steps": [
+          "MIDLINE: Draw a line symmetrically outward from its center midpoint.",
+          "SYMOFFSET: Apply a two-sided symmetric offset (±10 mm) with closed LINE end-caps.",
+          "RECTANG F: Create a filleted rectangle directly with R=8 mm corner radii.",
+          "SLOT + SLOTEQUAL: Draw straight and curved arc slots and equalize them to 14 mm width.",
+          "PURE2D: Run the Z=0 pure 2D audit to confirm zero accidental 3D elevation drift."
+        ]
+      },
+      "da": {
+        "categoryLabel": "Tegneværktøjer",
+        "title": "Midtpunktslinjer, symmetrisk offset, slidser & ren 2D (Z=0)",
+        "summary": "Tegn symmetrisk geometri uden midlertidige hjælpelinjer: tegn ligeligt ud fra et midtpunkt med MIDLINE, offset til begge sider med lukkede ender (SYMOFFSET), tegn afrundede rektangler i ét hug, lav lige og buede slidser med ens bredde (SLOT + SLOTEQUAL), og tjek for nul Z-drift med PURE2D.",
+        "figCap": "Realtidsoptagelse (25 sek.) · MIDLINE, SYMOFFSET, RECTANG F, SLOT, SLOTEQUAL & PURE2D",
+        "aria": "Lydløs realtidsoptagelse hvor Desk2D tegner midtpunktslinje, dobbeltsidet symmetrisk offset, afrundet rektangel, lige og buede slidser samt verificerer Z=0 med PURE2D.",
+        "steps": [
+          "MIDLINE: Tegn en linje symmetrisk ud til begge sider fra midtpunktet.",
+          "SYMOFFSET: Lav dobbeltsidet symmetrisk offset (±10 mm) med lige endelukninger.",
+          "RECTANG F: Tegn et rektangel direkte med R=8 mm afrundede hjørner.",
+          "SLOT + SLOTEQUAL: Tegn lige og buede slidser og udlign dem til 14 mm bredde.",
+          "PURE2D: Kør Z=0 ren 2D-audit for at bekræfte nul utilsigtet 3D-drift."
+        ]
+      }
+    },
+    {
+      "slug": "v4-modify-smart-fillet-mstretch",
+      "category": "draw",
+      "durationSec": 29,
+      "w": 1280,
+      "h": 720,
+      "mp4": "/media/v4-modify-smart-fillet-mstretch.mp4",
+      "poster": "/media/v4-modify-smart-fillet-mstretch-poster.webp",
+      "posterSm": "/media/v4-modify-smart-fillet-mstretch-poster-640.webp",
+      "vttEn": "/media/v4-modify-smart-fillet-mstretch.en.vtt",
+      "vttDa": "/media/v4-modify-smart-fillet-mstretch.da.vtt",
+      "commands": ["FILLET", "FILLETRAD", "RESTORECORNER", "MSTRETCH", "PERSISTSEL", "ARRAYEDIT", "GRANULARUNDO"],
+      "en": {
+        "categoryLabel": "Smart modify",
+        "title": "Smart fillet memory, multi-stretch, persistent selection & live arrays",
+        "summary": "Edit mechanical parts without redrawing corners or repeating selections: change a fillet radius in place (FILLETRAD) or bring back the sharp intersection (RESTORECORNER), stretch two separate lugs together (MSTRETCH), keep selection across commands (PERSISTSEL), undo without losing zoom (GRANULARUNDO), and resize bolt arrays live (ARRAYEDIT).",
+        "figCap": "Real-time capture (29 s) · FILLETRAD, RESTORECORNER, MSTRETCH, PERSISTSEL & ARRAYEDIT",
+        "aria": "Silent real-time capture of Desk2D editing a fillet radius live, restoring a sharp corner, multi-window stretching two lugs, keeping selection across MOVE, and updating an associative bolt array from 2x2 to 3x3.",
+        "steps": [
+          "FILLET → FILLETRAD: Apply an R16 smart fillet, then update its radius live to R26 in place.",
+          "RESTORECORNER: Restore the original sharp corner intersection, then re-fillet to R18.",
+          "MSTRETCH: Stretch both twin mounting lugs simultaneously across two separate crossing windows.",
+          "PERSISTSEL + GRANULARUNDO: Keep objects selected after MOVE and undo edits without resetting the camera view.",
+          "ARRAYEDIT: Resize an associative 2×2 bolt pattern live into a 3×3 (9-bolt) array."
+        ]
+      },
+      "da": {
+        "categoryLabel": "Smart redigering",
+        "title": "Smart fillet-hukommelse, multi-stretch, vedvarende markering & live arrays",
+        "summary": "Redigér mekaniske emner uden at gentegne hjørner eller markere forfra: justér en eksisterende rundingsradius direkte (FILLETRAD) eller gendan det skarpe hjørne (RESTORECORNER), stræk to adskilte ører på én gang (MSTRETCH), behold markering mellem kommandoer (PERSISTSEL), fortryd uden at miste zoom (GRANULARUNDO) og opdatér bolt-arrays live (ARRAYEDIT).",
+        "figCap": "Realtidsoptagelse (29 sek.) · FILLETRAD, RESTORECORNER, MSTRETCH, PERSISTSEL & ARRAYEDIT",
+        "aria": "Lydløs realtidsoptagelse hvor Desk2D ændrer en fillet-radius live, gendanner det skarpe hjørne, bruger MSTRETCH på to ører samtidig, beholder markering efter MOVE og opdaterer et bolt-array fra 2x2 til 3x3.",
+        "steps": [
+          "FILLET → FILLETRAD: Påfør en smart R16-fillet og ændr radius direkte til R26.",
+          "RESTORECORNER: Gendan det oprindelige skarpe hjørne og afrund derefter til R18.",
+          "MSTRETCH: Stræk begge monteringsører samtidig hen over to adskilte crossing-vinduer.",
+          "PERSISTSEL + GRANULARUNDO: Behold markeringen efter MOVE og fortryd ændringer uden at kameraet hopper tilbage.",
+          "ARRAYEDIT: Opdatér et associativt 2×2 bolt-array live til 3×3 (9 bolte)."
+        ]
+      }
+    },
+    {
+      "slug": "v4-geometry-doctor-filters",
+      "category": "cnc",
+      "durationSec": 12,
+      "w": 1280,
+      "h": 720,
+      "mp4": "/media/v4-geometry-doctor-filters.mp4",
+      "poster": "/media/v4-geometry-doctor-filters-poster.webp",
+      "posterSm": "/media/v4-geometry-doctor-filters-poster-640.webp",
+      "vttEn": "/media/v4-geometry-doctor-filters.en.vtt",
+      "vttDa": "/media/v4-geometry-doctor-filters.da.vtt",
+      "commands": ["SELDUPLICATES", "SELZERO", "SELOPENCRV", "GEOMDOCTOR", "SELCLOSED"],
+      "en": {
+        "categoryLabel": "Cleanup & filters",
+        "title": "Geometry Doctor & one-shot selection filters for CNC and laser",
+        "summary": "Catch bad DXF geometry before it ruins a laser sheet: isolate overlapping duplicates (SELDUPLICATES), zero-length slivers (SELZERO) and open contours (SELOPENCRV) in one command, then run GEOMDOCTOR to clean duplicates, merge collinear segments, heal micro-gaps and close cut loops automatically.",
+        "figCap": "Real-time capture (12 s) · SELDUPLICATES, SELZERO, SELOPENCRV, GEOMDOCTOR & SELCLOSED",
+        "aria": "Silent real-time capture of Desk2D highlighting duplicates, zero-length entities and open curves on a CNC part, then running GEOMDOCTOR until all 6 cut contours verify closed with SELCLOSED.",
+        "steps": [
+          "SELDUPLICATES: Instantly isolate 3 overlapping duplicate entities.",
+          "SELZERO: Detect 2 degenerate zero-length CNC defects.",
+          "SELOPENCRV: Highlight open, unclosed contours before sending to the laser.",
+          "GEOMDOCTOR: Remove duplicates, merge collinear lines, heal small gaps and close loops in one pass.",
+          "SELCLOSED: Confirm all 6 cut contours (holes + L-pocket) are closed with 0 open endpoints."
+        ]
+      },
+      "da": {
+        "categoryLabel": "Oprydning & filtre",
+        "title": "Geometry Doctor & hurtige filterselektioner til CNC og laser",
+        "summary": "Fang fejlbehæftede DXF-filer før laseren skærer dem: isolér overlappende dubletter (SELDUPLICATES), nul-længdestumper (SELZERO) og åbne kurver (SELOPENCRV) med én kommando, og lad GEOMDOCTOR fjerne dubletter, flette kollineære linjer, heale mikro-huller og lukke skærekonturerne automatisk.",
+        "figCap": "Realtidsoptagelse (12 sek.) · SELDUPLICATES, SELZERO, SELOPENCRV, GEOMDOCTOR & SELCLOSED",
+        "aria": "Lydløs realtidsoptagelse hvor Desk2D finder dubletter, nul-længdeobjekter og åbne kurver på et CNC-emne og derefter kører GEOMDOCTOR, så alle 6 skærekonturer står som lukkede med SELCLOSED.",
+        "steps": [
+          "SELDUPLICATES: Isolér straks 3 overlappende dubletter.",
+          "SELZERO: Find 2 nul-længde CNC-fejl i geometrien.",
+          "SELOPENCRV: Fremhæv åbne, ulukkede kurver før laserskæring.",
+          "GEOMDOCTOR: Fjern dubletter, flet kollineære linjer, luk små huller og saml konturer i ét trin.",
+          "SELCLOSED: Bekræft at alle 6 skærekonturer (huller + L-lomme) er lukkede med 0 åbne ender."
+        ]
+      }
+    },
+    {
+      "slug": "v4-hatch-leaks-section-styles",
+      "category": "draw",
+      "durationSec": 16,
+      "w": 1280,
+      "h": 720,
+      "mp4": "/media/v4-hatch-leaks-section-styles.mp4",
+      "poster": "/media/v4-hatch-leaks-section-styles-poster.webp",
+      "posterSm": "/media/v4-hatch-leaks-section-styles-poster-640.webp",
+      "vttEn": "/media/v4-hatch-leaks-section-styles.en.vtt",
+      "vttDa": "/media/v4-hatch-leaks-section-styles.da.vtt",
+      "commands": ["HATCHLEAKS", "HPGAPTOL", "HATCH", "SECTIONSTYLE"],
+      "en": {
+        "categoryLabel": "Hatch & styles",
+        "title": "Hatch leak diagnostics, gap tolerance (HPGAPTOL) & Section Styles",
+        "summary": "Stop hunting blindly for the tiny gap breaking a hatch boundary: pinpoint the exact open endpoint with HATCHLEAKS, set HPGAPTOL to bridge micro-gaps while keeping automatic island detection in HATCH, and apply Rhino-style material Section Styles or custom .PAT hatch patterns.",
+        "figCap": "Real-time capture (16 s) · HATCHLEAKS, HPGAPTOL, HATCH island detection & SECTIONSTYLE",
+        "aria": "Silent real-time capture of Desk2D locating a 1.8 mm hatch boundary gap with HATCHLEAKS, bridging it with HPGAPTOL=2 and island-aware ANSI31 hatching, then applying Concrete Cut Section Style and a custom .PAT pattern.",
+        "steps": [
+          "HATCHLEAKS: Pinpoint an open 1.8 mm boundary leak at coordinates (120.00, 78.20).",
+          "HPGAPTOL = 2: Set a 2.0 mm gap tolerance so HATCH safely bridges the micro-gap.",
+          "HATCH: Fill the wall boundary with ANSI31 hatching while preserving the inner window island.",
+          "SECTIONSTYLE + .PAT: Apply the translucent Concrete Cut section style and register a custom MYDIAG .PAT pattern."
+        ]
+      },
+      "da": {
+        "categoryLabel": "Skravering & stile",
+        "title": "Hatch-lækagediagnostik, gap-tolerance (HPGAPTOL) & Section Styles",
+        "summary": "Slut med at lede i blinde efter det lille hul der ødelægger en skravering: udpeg den præcise åbne ende med HATCHLEAKS, brug HPGAPTOL til at brobygge mikro-huller med automatisk ø-detektion i HATCH, og læg synlige materialestile eller egne .PAT-mønstre på med SECTIONSTYLE.",
+        "figCap": "Realtidsoptagelse (16 sek.) · HATCHLEAKS, HPGAPTOL, HATCH ø-detektion & SECTIONSTYLE",
+        "aria": "Lydløs realtidsoptagelse hvor Desk2D finder en 1,8 mm lækage med HATCHLEAKS, lukker hullet med HPGAPTOL=2 og ANSI31-skravering omkring en indre ø, samt påfører Concrete Cut Section Style og et brugerdefineret .PAT-mønster.",
+        "steps": [
+          "HATCHLEAKS: Udpeg en åben 1,8 mm grænselækage på koordinatet (120,00, 78,20).",
+          "HPGAPTOL = 2: Sæt 2,0 mm gap-tolerance så HATCH sikkert brobygger mikro-hullet.",
+          "HATCH: Udfyld vægsnittet med ANSI31-skravering og automatisk ø-detektion omkring indre åbning.",
+          "SECTIONSTYLE + .PAT: Påfør Concrete Cut fyldstil og registrér eget MYDIAG .PAT-mønster."
+        ]
+      }
+    },
+    {
+      "slug": "v4-precision-dynmode-osnap",
+      "category": "draw",
+      "durationSec": 10,
+      "w": 1280,
+      "h": 720,
+      "mp4": "/media/v4-precision-dynmode-osnap.mp4",
+      "poster": "/media/v4-precision-dynmode-osnap-poster.webp",
+      "posterSm": "/media/v4-precision-dynmode-osnap-poster-640.webp",
+      "vttEn": "/media/v4-precision-dynmode-osnap.en.vtt",
+      "vttDa": "/media/v4-precision-dynmode-osnap.da.vtt",
+      "commands": ["LINE", "DYNMODE", "OSNAP"],
+      "en": {
+        "categoryLabel": "Precision input",
+        "title": "DYNMODE (F12) cursor HUD & Shift+Right-Click one-shot OSNAP",
+        "summary": "Keep your eyes on the geometry instead of looking down at the command bar: type exact distance and angle right next to the crosshair in the F12 DYNMODE HUD with Tab and Enter, then press Shift+Right-Click mid-command to trigger a one-shot Midpoint OSNAP override without changing your running snaps.",
+        "figCap": "Real-time capture (10 s) · DYNMODE (F12) distance/angle HUD & Shift+Right-Click OSNAP",
+        "aria": "Silent real-time capture of Desk2D entering 95 mm and 32 degrees in the cursor DYNMODE HUD, opening the Shift+Right-Click one-shot OSNAP override menu during LINE, and snapping directly onto the top-edge Midpoint.",
+        "steps": [
+          "DYNMODE (F12): Type 95 mm length, press Tab, and enter 32° angle directly beside the cursor.",
+          "Shift+Right-Click: Open the one-shot OSNAP override menu mid-LINE and pick Midpoint.",
+          "Midpoint Snap (80, 90): Hover the top edge — the green Midpoint triangle snaps cleanly on click."
+        ]
+      },
+      "da": {
+        "categoryLabel": "Præcisionsinput",
+        "title": "DYNMODE (F12) markør-HUD & Shift+højreklik engangs-OSNAP",
+        "summary": "Hold blikket på tegningen i stedet for kommandolinjen: tast eksakt længde og vinkel direkte ved markøren i F12 DYNMODE-HUD'en med Tab og Enter, og åbn Shift+højreklik engangs-OSNAP midt i en kommando for at fange Midpoint uden at ændre dine faste snap-indstillinger.",
+        "figCap": "Realtidsoptagelse (10 sek.) · DYNMODE (F12) længde/vinkel-HUD & Shift+højreklik OSNAP",
+        "aria": "Lydløs realtidsoptagelse hvor Desk2D indtaster 95 mm og 32 grader i DYNMODE-HUD ved markøren, åbner Shift+højreklik engangs-OSNAP-menuen midt i LINE og snapper direkte på overkantens Midpoint.",
+        "steps": [
+          "DYNMODE (F12): Tast længde 95 mm, tryk Tab og tast 32° vinkel direkte ved markøren.",
+          "Shift+højreklik: Åbn engangs-OSNAP-menuen midt i LINE og vælg Midpoint.",
+          "Midpoint-snap (80, 90): Hold musen over overkanten — den grønne Midpoint-trekant snapper rent ved klik."
+        ]
+      }
+    },
+    {
+      "slug": "v4-parametric-dof-solver",
+      "category": "parametric",
+      "durationSec": 11,
+      "w": 1280,
+      "h": 720,
+      "mp4": "/media/v4-parametric-dof-solver.mp4",
+      "poster": "/media/v4-parametric-dof-solver-poster.webp",
+      "posterSm": "/media/v4-parametric-dof-solver-poster-640.webp",
+      "vttEn": "/media/v4-parametric-dof-solver.en.vtt",
+      "vttDa": "/media/v4-parametric-dof-solver.da.vtt",
+      "commands": ["DOFCHECK", "PARAMETERS", "GEOMCONSTRAINT", "DIMCONSTRAINT"],
+      "en": {
+        "categoryLabel": "Parametric 2D",
+        "title": "Parametric 2D degrees-of-freedom (DOFCHECK) & live solver",
+        "summary": "See immediately which sketch lines are locked and which can still move: DOFCHECK color-codes fully constrained geometry green and under-constrained geometry blue with conflict reporting, while PARAMETERS lets you change a named variable (H: 70 → 95 mm) and solve the closed bracket cleanly in real time.",
+        "figCap": "Real-time capture (11 s) · DOFCHECK live DOF colors & PARAMETERS (H = 70 → 95 mm)",
+        "aria": "Silent real-time capture of Desk2D running DOFCHECK to display green fully-constrained and blue under-constrained lines, then updating height parameter H from 70 to 95 mm in PARAMETERS so the bracket resizes cleanly.",
+        "steps": [
+          "DOFCHECK: Inspect live DOF color coding — 3 green fully constrained lines, 2 blue under-constrained lines, 0 conflicts.",
+          "PARAMETERS (H = 95): Change the bracket height formula variable from H=70 mm to H=95 mm.",
+          "Solved (120 × 95 mm): The closed bracket updates cleanly to 95 mm height with zero over-constrained conflicts."
+        ]
+      },
+      "da": {
+        "categoryLabel": "Parametrisk 2D",
+        "title": "Parametrisk 2D frihedsgradsanalyse (DOFCHECK) & live solver",
+        "summary": "Se med ét blik hvilke linjer der er låst, og hvilke der stadig kan bevæge sig: DOFCHECK farvekoder fuldt bundne linjer grønne og under-bundne blå med konflikttjek, mens PARAMETERS lader dig ændre en navngivet variabel (H: 70 → 95 mm) så beslaget opdateres rent i realtid.",
+        "figCap": "Realtidsoptagelse (11 sek.) · DOFCHECK live DOF-farver & PARAMETERS (H = 70 → 95 mm)",
+        "aria": "Lydløs realtidsoptagelse hvor Desk2D viser grønne fuldt bundne og blå under-bundne linjer med DOFCHECK og opdaterer højdeparameteren H fra 70 til 95 mm i PARAMETERS, så beslaget ændrer størrelse rent.",
+        "steps": [
+          "DOFCHECK: Aflæs live DOF-farver — 3 grønne fuldt bundne linjer, 2 blå under-bundne linjer, 0 konflikter.",
+          "PARAMETERS (H = 95): Ændr beslagets højdeparameter fra H=70 mm til H=95 mm.",
+          "Løst (120 × 95 mm): Det lukkede beslag opdateres rent til 95 mm højde uden over-bundne konflikter."
+        ]
+      }
+    },
+    {
+      "slug": "v4-annotations-tcount-worksheet",
+      "category": "parametric",
+      "durationSec": 19,
+      "w": 1280,
+      "h": 720,
+      "mp4": "/media/v4-annotations-tcount-worksheet.mp4",
+      "poster": "/media/v4-annotations-tcount-worksheet-poster.webp",
+      "posterSm": "/media/v4-annotations-tcount-worksheet-poster-640.webp",
+      "vttEn": "/media/v4-annotations-tcount-worksheet.en.vtt",
+      "vttDa": "/media/v4-annotations-tcount-worksheet.da.vtt",
+      "commands": ["DIMAUTOSPACE", "SELLAYER", "TCOUNT", "WORKSHEET", "STROKEFONT", "UNITSWITCH"],
+      "en": {
+        "categoryLabel": "Annotations & data",
+        "title": "Auto-spaced dims, TCOUNT numbering, Live Worksheet, stroke fonts & units",
+        "summary": "Turn rough workshop geometry into a clean production sheet fast: stack overlapping dimensions cleanly (DIMAUTOSPACE), auto-number callout tags sequentially (TCOUNT), drop in a live geometry-linked table (WORKSHEET), convert engraving text to CNC single-line polylines (STROKEFONT), and convert mm ↔ in with UNITSWITCH.",
+        "figCap": "Real-time capture (19 s) · DIMAUTOSPACE, TCOUNT, WORKSHEET, STROKEFONT & UNITSWITCH",
+        "aria": "Silent real-time capture of Desk2D staggering colliding dimensions with DIMAUTOSPACE, numbering tags P-01 to P-04 with TCOUNT, placing a Live Worksheet table, generating single-line CNC stroke text, and switching units mm to inches.",
+        "steps": [
+          "DIMAUTOSPACE: Separate colliding baseline dimensions into 3 clean tiers (75 / 125 / 180).",
+          "TCOUNT: Sequentially auto-number selected TAG labels into P-01 through P-04.",
+          "WORKSHEET: Insert a bidirectional Live Worksheet table linked to drawing objects.",
+          "STROKEFONT: Convert CNC-01 engraving text into true single-line stroke polylines.",
+          "UNITSWITCH (mm ↔ in): Switch the drawing seamlessly between Metric (mm) and Imperial (in)."
+        ]
+      },
+      "da": {
+        "categoryLabel": "Mål & tabeller",
+        "title": "Kollisionsfrie mål, TCOUNT, Live Worksheet, graveringsskrift & enhedsskift",
+        "summary": "Gør værkstedstegningen klar til produktion uden manuelt pille-arbejde: adskil overlappende mål automatisk (DIMAUTOSPACE), nummerér tekst-labels fortløbende (TCOUNT), indsæt en live tabel koblet til tegningen (WORKSHEET), lav CNC enkeltlinje-gravering (STROKEFONT) og konvertér mellem mm og tommer med UNITSWITCH.",
+        "figCap": "Realtidsoptagelse (19 sek.) · DIMAUTOSPACE, TCOUNT, WORKSHEET, STROKEFONT & UNITSWITCH",
+        "aria": "Lydløs realtidsoptagelse hvor Desk2D adskiller kolliderende mål med DIMAUTOSPACE, nummererer labels til P-01..P-04 med TCOUNT, indsætter en Live Worksheet-tabel, konverterer graveringstekst til enkeltlinje-polylinjer og skifter enheder mellem mm og tommer.",
+        "steps": [
+          "DIMAUTOSPACE: Stabl kolliderende basismål i 3 rene lag (75 / 125 / 180).",
+          "TCOUNT: Nummerér valgte TAG-labels automatisk til P-01 til P-04.",
+          "WORKSHEET: Indsæt en tovejs Live Worksheet-tabel koblet til tegningens geometri.",
+          "STROKEFONT: Konvertér CNC-01 tekst til ægte CNC single-line graveringsstier.",
+          "UNITSWITCH (mm ↔ in): Skift tegningen sømløst mellem metrisk (mm) og tommer (in)."
+        ]
+      }
+    },
+    {
+      "slug": "v4-dynamic-blocks-symbols",
+      "category": "parametric",
+      "durationSec": 14,
+      "w": 1280,
+      "h": 720,
+      "mp4": "/media/v4-dynamic-blocks-symbols.mp4",
+      "poster": "/media/v4-dynamic-blocks-symbols-poster.webp",
+      "posterSm": "/media/v4-dynamic-blocks-symbols-poster-640.webp",
+      "vttEn": "/media/v4-dynamic-blocks-symbols.en.vtt",
+      "vttDa": "/media/v4-dynamic-blocks-symbols.da.vtt",
+      "commands": ["DYNBLOCKEDITOR", "WIPEOUT", "INSERT"],
+      "en": {
+        "categoryLabel": "Blocks & symbols",
+        "title": "69+ searchable symbol library, Auto-Wipeout & Dynamic Block Editor",
+        "summary": "Find standard symbols without rebuilding them from scratch: browse 69+ built-in vector CAD symbols with scalable live previews, insert a door block over a hatched floor, and open DYNBLOCKEDITOR to turn on automatic WIPEOUT background masking and add dynamic Stretch grip parameters.",
+        "figCap": "Real-time capture (14 s) · 69+ Symbol Library, Preview Scale, Auto-Wipeout & DYNBLOCKEDITOR",
+        "aria": "Silent real-time capture of Desk2D browsing the 69+ vector symbol library with scalable previews, inserting a door block over a hatched floor, and enabling Auto-Wipeout plus a dynamic Stretch parameter in DYNBLOCKEDITOR.",
+        "steps": [
+          "Symbol Library (69+): Browse 69+ built-in vector CAD symbols and resize thumbnails with the Preview Scale slider.",
+          "Insert Symbol: Filter symbols for \"door\" and place the block over a hatched floor.",
+          "DYNBLOCKEDITOR: Turn on Auto-Wipeout masking and add a dynamic Stretch grip parameter visually.",
+          "Auto-Wipeout Live: The hatched floor underneath is automatically masked behind the door block."
+        ]
+      },
+      "da": {
+        "categoryLabel": "Blokke & symboler",
+        "title": "69+ søgbart symbolbibliotek, Auto-Wipeout & Dynamic Block Editor",
+        "summary": "Find standardsymboler uden at tegne dem forfra: gennemse 69+ indbyggede vektor-symboler med skalerbar forhåndsvisning, indsæt en dørblok oven på et skraveret gulv, og åbn DYNBLOCKEDITOR for at slå automatisk WIPEOUT-maskering til og tilføje dynamiske Stretch-greb.",
+        "figCap": "Realtidsoptagelse (14 sek.) · 69+ symbolbibliotek, preview-skalering, Auto-Wipeout & DYNBLOCKEDITOR",
+        "aria": "Lydløs realtidsoptagelse hvor Desk2D gennemser 69+ symbolbiblioteket med skalerbar forhåndsvisning, indsætter en dørblok over skraveret gulv og slår Auto-Wipeout plus dynamisk Stretch-parameter til i DYNBLOCKEDITOR.",
+        "steps": [
+          "Symbolbibliotek (69+): Gennemse 69+ indbyggede vektor-CAD-symboler med skalerbar forhåndsvisning.",
+          "Indsæt symbol: Filtrér på \"door\" og indsæt dørblokken direkte over det skraverede gulv.",
+          "DYNBLOCKEDITOR: Aktivér Auto-Wipeout-maskering og tilføj et dynamisk Stretch-parameter visuelt.",
+          "Auto-Wipeout live: Gulvskraveringen maskeres automatisk væk bag den dynamiske dørblok."
+        ]
+      }
+    },
+    {
+      "slug": "v4-interop-svg-calibrate-git",
+      "category": "trades",
+      "durationSec": 17,
+      "w": 1280,
+      "h": 720,
+      "mp4": "/media/v4-interop-svg-calibrate-git.mp4",
+      "poster": "/media/v4-interop-svg-calibrate-git-poster.webp",
+      "posterSm": "/media/v4-interop-svg-calibrate-git-poster-640.webp",
+      "vttEn": "/media/v4-interop-svg-calibrate-git.en.vtt",
+      "vttDa": "/media/v4-interop-svg-calibrate-git.da.vtt",
+      "commands": ["SVGIMPORT", "SIMPLIFYCURVES", "DIMLINEAR", "CALIBRATE", "PREEXPORTAUDIT", "SAVEGIT"],
+      "en": {
+        "categoryLabel": "Files & Git",
+        "title": "Vector SVG import, curve simplification, 2-point calibration & Git .f2d",
+        "summary": "Bring graphic artwork cleanly into engineering tolerances: import vector .svg paths straight into native CAD layers (SVGIMPORT), strip redundant micro-vertices (SIMPLIFYCURVES), scale to exact real-world size using 2-point CALIBRATE (150 → 200 mm), run a rule-based PREEXPORTAUDIT, and save a canonical diff-friendly .f2d file with SAVEGIT.",
+        "figCap": "Real-time capture (17 s) · SVGIMPORT, SIMPLIFYCURVES, CALIBRATE, PREEXPORTAUDIT & SAVEGIT",
+        "aria": "Silent real-time capture of Desk2D importing a vector SVG bracket, simplifying dense curve segments, scaling from 150 mm to 200.0 mm via 2-point CALIBRATE with a live dimension, running PREEXPORTAUDIT, and saving canonical Git .f2d.",
+        "steps": [
+          "SVGIMPORT: Import vector .svg paths and circles directly into native editable CAD layers.",
+          "SIMPLIFYCURVES: Reduce dense micro-segments while preserving the true curve silhouette.",
+          "CALIBRATE: 2-point calibration rescales the bracket and live dimension from 150 mm to exact 200.0 mm.",
+          "PREEXPORTAUDIT + SAVEGIT: Run a preflight check and write a deterministic, Git-diffable .f2d file."
+        ]
+      },
+      "da": {
+        "categoryLabel": "Filer & Git",
+        "title": "Vektor-SVG-import, kurveforenkling, 2-punktskalibrering & Git .f2d",
+        "summary": "Få grafik og skærefiler rent ind i eksakte CAD-mål: importér vektor-.svg direkte som redigerbare lag (SVGIMPORT), fjern tætte mikro-knudepunkter (SIMPLIFYCURVES), skaler emnet præcist fra 150 til 200 mm med 2-punkts CALIBRATE, kør regelbaseret PREEXPORTAUDIT og gem en deterministisk Git-venlig .f2d-fil med SAVEGIT.",
+        "figCap": "Realtidsoptagelse (17 sek.) · SVGIMPORT, SIMPLIFYCURVES, CALIBRATE, PREEXPORTAUDIT & SAVEGIT",
+        "aria": "Lydløs realtidsoptagelse hvor Desk2D importerer et vektor-SVG-beslag, forenkler tætte kurvesegmenter, kalibrerer fra 150 til 200,0 mm med 2-punkts CALIBRATE og live mål, kører PREEXPORTAUDIT og gemmer kanonisk Git .f2d.",
+        "steps": [
+          "SVGIMPORT: Importér vektor-.svg-stier og cirkler direkte til redigerbare CAD-lag.",
+          "SIMPLIFYCURVES: Reducér tætte mikro-segmenter mens den nøjagtige kurveform bevares.",
+          "CALIBRATE: 2-punktskalibrering skalerer emne og live mål fra 150 mm til eksakt 200,0 mm.",
+          "PREEXPORTAUDIT + SAVEGIT: Kør eksporttjek og gem en deterministisk, Git-venlig .f2d-projektfil."
+        ]
+      }
+    },
+    {
+      "slug": "v4-cnc-laser-kerf-nest-gcode",
+      "category": "cnc",
+      "durationSec": 14,
+      "w": 1280,
+      "h": 720,
+      "mp4": "/media/v4-cnc-laser-kerf-nest-gcode.mp4",
+      "poster": "/media/v4-cnc-laser-kerf-nest-gcode-poster.webp",
+      "posterSm": "/media/v4-cnc-laser-kerf-nest-gcode-poster-640.webp",
+      "vttEn": "/media/v4-cnc-laser-kerf-nest-gcode.en.vtt",
+      "vttDa": "/media/v4-cnc-laser-kerf-nest-gcode.da.vtt",
+      "commands": ["KERFCOMP", "NEST", "GCODEOUT"],
+      "en": {
+        "categoryLabel": "CNC & laser CAM",
+        "title": "Kerf compensation, background 2D true-shape nesting & G-code export",
+        "summary": "Go from 2D parts to a packed cut sheet without paying for separate nesting add-ons: offset outer cut profiles outward and internal holes inward with KERFCOMP, pack all parts onto a 320×180 mm sheet in a background Web Worker while locking bolt holes inside their parent part (NEST), and export basic 2D GRBL/ISO G-code (.nc) with passes and holding tabs via GCODEOUT.",
+        "figCap": "Real-time capture (14 s) · KERFCOMP (2.0 mm), background NEST & GCODEOUT (.nc)",
+        "aria": "Silent real-time capture of Desk2D applying 2.0 mm kerf compensation to 5 sheet parts, running background Web Worker 2D true-shape nesting onto a 320x180 mm sheet with bolt holes kept inside their parent, and exporting GRBL/ISO G-code.",
+        "steps": [
+          "KERFCOMP (2.0 mm): Automatically offset 5 outer profiles outward and 2 inner holes inward.",
+          "NEST (Web Worker): Pack all 5 kerf-compensated parts onto a compact 320×180 mm sheet with internal holes locked to their parent.",
+          "GCODEOUT (.nc): Export basic 2D GRBL/ISO G-code with multi-pass cut depth and holding tabs.",
+          "Nested Sheet Ready: All 5 parts sit cleanly on stock with bolt holes rigidly preserved."
+        ]
+      },
+      "da": {
+        "categoryLabel": "CNC & laser CAM",
+        "title": "Kerf-kompensation, baggrunds-2D nesting & G-code-eksport",
+        "summary": "Gå fra løse 2D-emner til en færdigpakket skæreplade uden ekstra betalte tillægsmoduler: kompensér yderkonturer udad og huller indad med KERFCOMP, pak alle emner på en 320×180 mm plade i en baggrunds-Web Worker med bolthuller låst inde i emnerne (NEST), og eksportér enkel 2D GRBL/ISO G-code (.nc) med dybdepasses og holdebroer via GCODEOUT.",
+        "figCap": "Realtidsoptagelse (14 sek.) · KERFCOMP (2,0 mm), baggrunds-NEST & GCODEOUT (.nc)",
+        "aria": "Lydløs realtidsoptagelse hvor Desk2D lægger 2,0 mm kerf-kompensation på 5 pladeemner, pakker dem med 2D true-shape nesting på en 320x180 mm plade med bevarede bolthuller og eksporterer GRBL/ISO G-code.",
+        "steps": [
+          "KERFCOMP (2,0 mm): Offset automatisk 5 yderkonturer udad og 2 indre huller indad.",
+          "NEST (Web Worker): Pak de 5 kerf-kompenserede emner på en 320×180 mm råplade med hullerne låst fast på plads.",
+          "GCODEOUT (.nc): Eksportér enkel 2D GRBL/ISO G-code med dybdepasses og holdebroer (holding tabs).",
+          "Klar skæreplade: Alle 5 emner ligger rent på pladen med bolthuller stift bevaret."
+        ]
+      }
+    },
+    {
+      "slug": "v4-joinery-dogbone-cutlist",
+      "category": "cnc",
+      "durationSec": 12,
+      "w": 1280,
+      "h": 720,
+      "mp4": "/media/v4-joinery-dogbone-cutlist.mp4",
+      "poster": "/media/v4-joinery-dogbone-cutlist-poster.webp",
+      "posterSm": "/media/v4-joinery-dogbone-cutlist-poster-640.webp",
+      "vttEn": "/media/v4-joinery-dogbone-cutlist.en.vtt",
+      "vttDa": "/media/v4-joinery-dogbone-cutlist.da.vtt",
+      "commands": ["DOGBONE", "FINGERJOINT", "TABSLOT", "CUTLIST"],
+      "en": {
+        "categoryLabel": "Woodworking & CNC",
+        "title": "Dog-bone reliefs, finger-joints, tab-and-slot & woodworking cut list",
+        "summary": "Built directly for plywood furniture, cabinetry and CNC routers: add circular Ø6 mm router-bit corner reliefs to pockets (DOGBONE), generate kerf-compensated parametric finger-joint panels (FINGERJOINT) and interlocking tab-and-slot pairs (TABSLOT), and stamp a grain-aware CUTLIST BOM table with sheet area in m².",
+        "figCap": "Real-time capture (12 s) · DOGBONE (Ø6 mm), FINGERJOINT, TABSLOT & CUTLIST BOM",
+        "aria": "Silent real-time capture of Desk2D adding 6 mm Dog-Bone corner reliefs to a CNC pocket, generating a parametric finger-joint panel and tab-and-slot pair, and inserting an automatic grain-aware woodworking Cut List table.",
+        "steps": [
+          "DOGBONE (Ø6 mm): Add circular Ø6 mm router-bit corner reliefs to an interior CNC pocket.",
+          "FINGERJOINT: Generate a kerf-compensated parametric finger-joint box panel.",
+          "TABSLOT: Generate a matching tab edge with 3 interlocking slots.",
+          "CUTLIST (BOM): Stamp an automatic woodworking cut list with grain direction and m² total area."
+        ]
+      },
+      "da": {
+        "categoryLabel": "Snedkeri & CNC",
+        "title": "Dog-bone-fræsehjørner, fingersamlinger, tap-og-slids & skæreliste",
+        "summary": "Bygget direkte til krydsfinermøbler, inventar og CNC-fræsere: tilføj cirkulære Ø6 mm hjørneudfræsninger i lommer (DOGBONE), generér kerf-kompenserede fingersamlinger (FINGERJOINT) og tap-og-slids-par (TABSLOT), og indsæt en automatisk CUTLIST-skæreliste med åreretning og samlet pladeareal i m².",
+        "figCap": "Realtidsoptagelse (12 sek.) · DOGBONE (Ø6 mm), FINGERJOINT, TABSLOT & CUTLIST-skæreliste",
+        "aria": "Lydløs realtidsoptagelse hvor Desk2D tilføjer Ø6 mm Dog-Bone-hjørner til en CNC-lomme, genererer fingersamling og tap-og-slids og indsætter en automatisk snedker-skæreliste (CUTLIST) med åreretning.",
+        "steps": [
+          "DOGBONE (Ø6 mm): Tilføj cirkulære Ø6 mm fræser-udskæringer i hjørnerne på en CNC-lomme.",
+          "FINGERJOINT: Generér et kerf-kompenseret parametrisk panel med fingersamlinger.",
+          "TABSLOT: Generér en matchende tap-kant og 3 tilhørende låseslidser.",
+          "CUTLIST (BOM): Indsæt automatisk skæreliste med åreretning og samlet m²-areal."
+        ]
+      }
+    },
+    {
+      "slug": "v4-arch-walls-elec-js-plugin",
+      "category": "trades",
+      "durationSec": 19,
+      "w": 1280,
+      "h": 720,
+      "mp4": "/media/v4-arch-walls-elec-js-plugin.mp4",
+      "poster": "/media/v4-arch-walls-elec-js-plugin-poster.webp",
+      "posterSm": "/media/v4-arch-walls-elec-js-plugin-poster-640.webp",
+      "vttEn": "/media/v4-arch-walls-elec-js-plugin.en.vtt",
+      "vttDa": "/media/v4-arch-walls-elec-js-plugin.da.vtt",
+      "commands": ["WALLOPENING", "ROOMTAG", "WIRECONNECT", "AUTOWIRENUM", "MOVE", "JSRUN"],
+      "en": {
+        "categoryLabel": "Arch, elec & JS",
+        "title": "Smart wall openings, room area tags, auto-rerouting wires & JS macros",
+        "summary": "Practical 2D trade tools without bloated BIM suites: cut clean door openings automatically in 2D MLINE walls (WALLOPENING), detect enclosed room area in m² (ROOMTAG), route orthogonal electrical nets that reroute live when you MOVE a symbol (WIRECONNECT + AUTOWIRENUM), and run sandboxed JavaScript macros with JSRUN.",
+        "figCap": "Real-time capture (19 s) · WALLOPENING, ROOMTAG, WIRECONNECT auto-reroute & JSRUN",
+        "aria": "Silent real-time capture of Desk2D cutting a wall door opening, stamping a 14.79 m² room tag, connecting electrical symbols with auto-rerouting orthogonal wire W001 during MOVE, and executing a sandboxed JSRUN macro to generate a 6-bolt flange.",
+        "steps": [
+          "WALLOPENING: Align a door block to an MLINE wall and cut a clean geometric opening automatically.",
+          "ROOMTAG: Detect the enclosed room boundary and stamp a live 14.79 m² area tag.",
+          "WIRECONNECT + Auto-Reroute: Route orthogonal wire net W001 and watch it auto-reroute live when moving relay K1.",
+          "JSRUN (Sandboxed): Run a CSP-safe JavaScript macro in an isolated Web Worker to draw a 6-bolt flange."
+        ]
+      },
+      "da": {
+        "categoryLabel": "Arkitektur, el & JS",
+        "title": "Smarte vægåbninger, rumareal, el-ledninger med auto-reroute & JS-makroer",
+        "summary": "Praktiske fagværktøjer i ren 2D uden tunge BIM-pakker: skær rene døråbninger automatisk i 2D MLINE-vægge (WALLOPENING), mål lukkede rum i m² (ROOMTAG), træk ortogonale el-ledninger der automatisk omruter når du flytter et symbol (WIRECONNECT + AUTOWIRENUM), og kør sandboxed JavaScript-makroer med JSRUN.",
+        "figCap": "Realtidsoptagelse (19 sek.) · WALLOPENING, ROOMTAG, WIRECONNECT auto-reroute & JSRUN",
+        "aria": "Lydløs realtidsoptagelse hvor Desk2D skærer en døråbning i en væg, indsætter 14,79 m² rum-tag, forbinder el-symboler med ortogonal ledning W001 der omrutes ved MOVE, samt kører en sandboxed JSRUN-makro der tegner en 6-bolts flange.",
+        "steps": [
+          "WALLOPENING: Justér en dørblok til en MLINE-væg og skær automatisk en ren åbning.",
+          "ROOMTAG: Detektér det lukkede rum og indsæt et live 14,79 m² areal-tag.",
+          "WIRECONNECT + Auto-Reroute: Træk ortogonalt ledningsnet W001 og se det omrute live når relæ K1 flyttes.",
+          "JSRUN (Sandboxed): Kør en CSP-sikker JavaScript-makro i en isoleret Web Worker, der genererer en 6-bolts flange."
+        ]
+      }
+    }
+  ]
+}

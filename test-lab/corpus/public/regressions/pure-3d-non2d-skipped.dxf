@@ -1,0 +1,28 @@
+  0
+SECTION
+  2
+HEADER
+  9
+$ACADVER
+  1
+AC1018
+  0
+ENDSEC
+  0
+SECTION
+  2
+ENTITIES
+  0
+3DSOLID
+  8
+0
+100
+AcDbEntity
+100
+AcDbModelerGeometry
+  1
+700 0 1 0
+  0
+ENDSEC
+  0
+EOF

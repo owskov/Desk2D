@@ -1,0 +1,691 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import {
+  attachDesk2dPageGuards,
+  launchEdgeBrowser,
+  submitCli,
+  waitForDesk2dReady,
+} from '../harness/browser.mjs';
+import { startStaticAppServer } from '../harness/staticServer.mjs';
+import { LabSuiteRunner, assert } from '../harness/runner.mjs';
+import { verifyBuildManifestArtifacts } from '../scripts/build-profiles.mjs';
+import { appendHistoryEntry, readAppVersionInfo } from '../harness/historyLedger.mjs';
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const REPO_ROOT = path.resolve(__dirname, '../..');
+const BUILDS = path.join(REPO_ROOT, 'test-lab', '.builds');
+const RUNS_DIR = path.join(REPO_ROOT, 'test-lab', 'runs');
+
+async function openUiPage(browser, baseUrl, viewport = { width: 1440, height: 900 }) {
+  const context = await browser.newContext({ viewport });
+  const page = await context.newPage();
+  const guards = await attachDesk2dPageGuards(page);
+  await page.goto(baseUrl + '/', { waitUntil: 'load' });
+  await waitForDesk2dReady(page, { requireTestHooks: true });
+  return { context, page, guards };
+}
+
+/**
+ * Evaluate WCAG relative luminance & contrast ratio inside the browser DOM for key UI selectors.
+ */
+async function auditThemeContrast(page, themeLabel) {
+  return page.evaluate((label) => {
+    const parseRgba = (str) => {
+      const m = /rgba?\(\s*([\d.]+)\s*,\s*([\d.]+)\s*,\s*([\d.]+)(?:\s*,\s*([\d.]+))?\s*\)/i.exec(str || '');
+      if (!m) return null;
+      return { r: Number(m[1]), g: Number(m[2]), b: Number(m[3]), a: m[4] === undefined ? 1 : Number(m[4]) };
+    };
+    const composite = (fg, bg) => ({
+      r: fg.r * fg.a + bg.r * (1 - fg.a),
+      g: fg.g * fg.a + bg.g * (1 - fg.a),
+      b: fg.b * fg.a + bg.b * (1 - fg.a),
+      a: 1,
+    });
+    const effectiveBg = (el) => {
+      const stack = [];
+      let cur = el;
+      while (cur && cur.nodeType === 1) {
+        const c = parseRgba(getComputedStyle(cur).backgroundColor);
+        if (c && c.a > 0) stack.push(c);
+        cur = cur.parentElement;
+      }
+      let out = { r: label === 'light' ? 248 : 13, g: label === 'light' ? 250 : 17, b: label === 'light' ? 252 : 23, a: 1 };
+      for (let i = stack.length - 1; i >= 0; i--) out = composite(stack[i], out);
+      return out;
+    };
+    const lum = (c) => {
+      const ch = [c.r, c.g, c.b].map((v) => {
+        const s = v / 255;
+        return s <= 0.03928 ? s / 12.92 : Math.pow((s + 0.055) / 1.055, 2.4);
+      });
+      return 0.2126 * ch[0] + 0.7152 * ch[1] + 0.0722 * ch[2];
+    };
+    const contrast = (c1, c2) => {
+      const l1 = lum(c1);
+      const l2 = lum(c2);
+      return (Math.max(l1, l2) + 0.05) / (Math.min(l1, l2) + 0.05);
+    };
+
+    const probes = [
+      { name: 'brand_title', sel: '.cad-brand strong', min: 4.5 },
+      { name: 'active_ribbon_tab', sel: '.ribbon-tab-btn.active', min: 4.5 },
+      { name: 'inactive_ribbon_tab', sel: '.ribbon-tab-btn:not(.active)', min: 4.5 },
+      { name: 'ribbon_tool_btn', sel: '.cad-tool-btn', min: 4.5 },
+      { name: 'cli_prompt', sel: '[data-testid="cli-prompt"]', min: 4.5 },
+      { name: 'cli_input', sel: '[data-testid="cli-input"]', min: 4.5 },
+      { name: 'cli_log_line', sel: '.cli-log-line', min: 4.5 },
+      { name: 'statusbar_active_tab', sel: '.space-tab.active', min: 4.5 },
+      { name: 'statusbar_toggle_on', sel: '.st-btn.on', min: 4.5 },
+      { name: 'statusbar_toggle_off', sel: '.st-btn:not(.on)', min: 4.5 },
+      { name: 'statusbar_coords', sel: '.status-coords', min: 4.5 },
+    ];
+
+    const results = [];
+    const failures = [];
+    let elementsChecked = 0;
+    for (const p of probes) {
+      const nodes = Array.from(document.querySelectorAll(p.sel)).filter((el) => {
+        const r = el.getBoundingClientRect();
+        const st = getComputedStyle(el);
+        return r.width > 0 && r.height > 0 && st.visibility !== 'hidden' && st.display !== 'none';
+      });
+      if (nodes.length === 0) {
+        failures.push(`${label}/${p.name}: missing visible contrast probe selector "${p.sel}"`);
+        continue;
+      }
+      let minRaw = Infinity;
+      let worstFg = '';
+      let worstBg = '';
+      for (let idx = 0; idx < nodes.length; idx++) {
+        const el = nodes[idx];
+        elementsChecked++;
+        const fgRaw = parseRgba(getComputedStyle(el).color);
+        if (!fgRaw) {
+          failures.push(`${label}/${p.name}[${idx}]: unparseable computed color "${getComputedStyle(el).color}"`);
+          continue;
+        }
+        const bg = effectiveBg(el);
+        const fg = fgRaw.a < 1 ? composite(fgRaw, bg) : fgRaw;
+        const rawRatio = contrast(fg, bg);
+        if (rawRatio < minRaw) {
+          minRaw = rawRatio;
+          worstFg = getComputedStyle(el).color;
+          worstBg = `rgb(${Math.round(bg.r)},${Math.round(bg.g)},${Math.round(bg.b)})`;
+        }
+        // Compare strictly on unrounded WCAG 2.1 AA contrast ratio for EVERY visible match!
+        if (rawRatio < p.min) {
+          failures.push(`${label}/${p.name}[${idx}] ("${(el.textContent || '').trim().slice(0, 24)}"): contrast ${rawRatio.toFixed(3)}:1 < ${p.min}:1 (fg=${getComputedStyle(el).color}, bg=rgb(${Math.round(bg.r)},${Math.round(bg.g)},${Math.round(bg.b)}))`);
+        }
+      }
+      if (Number.isFinite(minRaw)) {
+        results.push({ name: p.name, matchedCount: nodes.length, ratio: Number(minRaw.toFixed(2)), min: p.min, fg: worstFg, bg: worstBg });
+      }
+    }
+    return { results, failures, elementsChecked };
+  }, themeLabel);
+}
+
+async function auditModalContrast(page, themeLabel, extraSelectors = []) {
+  return page.evaluate(({ label, extra }) => {
+    const parseRgba = (str) => {
+      const m = /rgba?\(\s*([\d.]+)\s*,\s*([\d.]+)\s*,\s*([\d.]+)(?:\s*,\s*([\d.]+))?\s*\)/i.exec(str || '');
+      if (!m) return null;
+      return { r: Number(m[1]), g: Number(m[2]), b: Number(m[3]), a: m[4] === undefined ? 1 : Number(m[4]) };
+    };
+    const composite = (fg, bg) => ({
+      r: fg.r * fg.a + bg.r * (1 - fg.a),
+      g: fg.g * fg.a + bg.g * (1 - fg.a),
+      b: fg.b * fg.a + bg.b * (1 - fg.a),
+      a: 1,
+    });
+    const effectiveBg = (el) => {
+      const stack = [];
+      let cur = el;
+      while (cur && cur.nodeType === 1) {
+        const c = parseRgba(getComputedStyle(cur).backgroundColor);
+        if (c && c.a > 0) stack.push(c);
+        cur = cur.parentElement;
+      }
+      let out = { r: label === 'light' ? 248 : 13, g: label === 'light' ? 250 : 17, b: label === 'light' ? 252 : 23, a: 1 };
+      for (let i = stack.length - 1; i >= 0; i--) out = composite(stack[i], out);
+      return out;
+    };
+    const lum = (c) => {
+      const ch = [c.r, c.g, c.b].map((v) => {
+        const s = v / 255;
+        return s <= 0.03928 ? s / 12.92 : Math.pow((s + 0.055) / 1.055, 2.4);
+      });
+      return 0.2126 * ch[0] + 0.7152 * ch[1] + 0.0722 * ch[2];
+    };
+    const contrast = (c1, c2) => (Math.max(lum(c1), lum(c2)) + 0.05) / (Math.min(lum(c1), lum(c2)) + 0.05);
+    const probes = [
+      { name: 'modal_header_title', sel: '.modal-card .modal-header h3', min: 4.5 },
+      ...extra,
+    ];
+    const results = [];
+    const failures = [];
+    let elementsChecked = 0;
+    for (const p of probes) {
+      const nodes = Array.from(document.querySelectorAll(p.sel)).filter((el) => {
+        const r = el.getBoundingClientRect();
+        const st = getComputedStyle(el);
+        return r.width > 0 && r.height > 0 && st.visibility !== 'hidden' && st.display !== 'none';
+      });
+      if (nodes.length === 0) {
+        failures.push(`${label}/${p.name}: missing visible modal contrast probe "${p.sel}"`);
+        continue;
+      }
+      let minRaw = Infinity;
+      for (let idx = 0; idx < nodes.length; idx++) {
+        const el = nodes[idx];
+        elementsChecked++;
+        const fgRaw = parseRgba(getComputedStyle(el).color);
+        const bg = effectiveBg(el);
+        const fg = fgRaw && fgRaw.a < 1 ? composite(fgRaw, bg) : fgRaw;
+        const rawRatio = fg ? contrast(fg, bg) : 0;
+        if (rawRatio < minRaw) minRaw = rawRatio;
+        if (rawRatio < p.min) {
+          failures.push(`${label}/${p.name}[${idx}]: contrast ${rawRatio.toFixed(3)}:1 < ${p.min}:1`);
+        }
+      }
+      if (Number.isFinite(minRaw)) {
+        results.push({ name: p.name, matchedCount: nodes.length, ratio: Number(minRaw.toFixed(2)), min: p.min });
+      }
+    }
+    return { results, failures, elementsChecked };
+  }, { label: themeLabel, extra: extraSelectors });
+}
+
+export async function runUiUxExperienceSuite({ recordHistory = false, releaseCandidate = false } = {}) {
+  const verifiedBuild = verifyBuildManifestArtifacts(['v1-test'], {
+    requireLiveWorktreeMatch: releaseCandidate,
+  });
+  const verInfo = readAppVersionInfo();
+  const runner = new LabSuiteRunner('07-ui-ux-experience-e2e', {
+    releaseCandidate,
+    provenance: {
+      appVersion: verInfo.appVersion,
+      gitBranch: verInfo.gitBranch,
+      commitSha: verifiedBuild.liveProvenance.commitSha,
+      gitDirty: verifiedBuild.liveProvenance.gitDirty,
+      buildWorktreeFingerprint: verifiedBuild.manifest.worktreeFingerprint,
+      liveWorktreeFingerprint: verifiedBuild.liveProvenance.worktreeFingerprint,
+      worktreeMatchesBuild: verifiedBuild.worktreeMatchesBuild,
+      buildManifestSha256: verifiedBuild.buildManifestSha256,
+    },
+  });
+
+  console.log('\n=== Suite 07: UI / UX Experience, Layout, Accessibility & Contrast Audit ===');
+  const srv = await startStaticAppServer({ distDir: path.join(BUILDS, 'dist-v1-test') });
+  const browser = await launchEdgeBrowser({ headless: true });
+
+  try {
+    // 7.1 Ribbon Tabs, Zero Clipped/Overlapping/Unlabelled Controls & Zero Overflow across full 2x2 (1440x900, 1280x720) x (Dark, Light) Matrix
+    await runner.test('7.1 Ribbon & toolbar ergonomics across 2x2 (1440x900, 1280x720) x (Dark, Light): zero overflow, overlap, clipping or unlabeled controls', async () => {
+      const report = [];
+      for (const vp of [
+        { label: 'desktop-1440x900', width: 1440, height: 900 },
+        { label: 'laptop-1280x720', width: 1280, height: 720 },
+      ]) {
+        const { context, page, guards } = await openUiPage(browser, srv.baseUrl, { width: vp.width, height: vp.height });
+        const tabs = page.locator('.ribbon-tab-btn');
+        const tabCount = await tabs.count();
+        assert(tabCount === 7, `Expected 7 ribbon tabs, got ${tabCount}`);
+
+        for (const theme of ['dark', 'light']) {
+          if (theme === 'light') {
+            await page.locator('.cad-topbar-right .qat-btn', { hasText: /Light|Dark/ }).first().click();
+            await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+          }
+
+          let totalButtonsAudited = 0;
+          const unlabeled = [];
+          const clipped = [];
+          const overlaps = [];
+
+          for (let i = 0; i < tabCount; i++) {
+            await tabs.nth(i).click();
+            await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+            const tabName = (await tabs.nth(i).innerText()).trim();
+
+            const audit = await page.evaluate((tName) => {
+              const overflowX = document.documentElement.scrollWidth - window.innerWidth;
+              const btns = Array.from(document.querySelectorAll('.cad-header button, .cad-statusbar button'));
+              const badLabel = [];
+              const badClip = [];
+              const visibleBoxes = [];
+              let visibleCount = 0;
+              for (const b of btns) {
+                const r = b.getBoundingClientRect();
+                if (r.width === 0 || r.height === 0) continue;
+                visibleCount++;
+                const text = (b.textContent || '').trim();
+                const title = (b.getAttribute('title') || '').trim();
+                const aria = (b.getAttribute('aria-label') || '').trim();
+                const tag = text || title || aria || b.className;
+                if (!text && !title && !aria) {
+                  badLabel.push(`${tName}:${b.className}`);
+                }
+                if (r.left < -2 || r.top < -2 || r.right > window.innerWidth + 2 || r.bottom > window.innerHeight + 2) {
+                  badClip.push(`${tName}:${tag} rect=${JSON.stringify({ l: Math.round(r.left), t: Math.round(r.top), r: Math.round(r.right), b: Math.round(r.bottom), vw: window.innerWidth })}`);
+                }
+                visibleBoxes.push({ tag, l: r.left, t: r.top, r: r.right, b: r.bottom });
+              }
+              // Pairwise control-overlap check (allow <= 1px shared hairline border)
+              const badOverlap = [];
+              for (let a = 0; a < visibleBoxes.length; a++) {
+                for (let c = a + 1; c < visibleBoxes.length; c++) {
+                  const A = visibleBoxes[a];
+                  const B = visibleBoxes[c];
+                  const ox = Math.min(A.r, B.r) - Math.max(A.l, B.l);
+                  const oy = Math.min(A.b, B.b) - Math.max(A.t, B.t);
+                  if (ox > 1.5 && oy > 1.5) {
+                    badOverlap.push(`${tName}:${A.tag}<->${B.tag} (${ox.toFixed(1)}x${oy.toFixed(1)}px)`);
+                  }
+                }
+              }
+              const containerOverflows = [];
+              for (const sel of ['.cad-topbar', '.cad-ribbon-strip', '.cad-statusbar']) {
+                const el = document.querySelector(sel);
+                if (el) {
+                  const st = getComputedStyle(el);
+                  const scrollableX = st.overflowX === 'auto' || st.overflowX === 'scroll';
+                  if (!scrollableX && el.scrollWidth - el.clientWidth > 2) {
+                    containerOverflows.push(`${tName}:${sel} scrollW=${el.scrollWidth} > clientW=${el.clientWidth}`);
+                  }
+                }
+              }
+              const canvas = document.querySelector('[data-testid="cad-scene-canvas"]');
+              const cr = canvas ? canvas.getBoundingClientRect() : null;
+              return {
+                overflowX,
+                visibleCount,
+                badLabel,
+                badClip,
+                badOverlap,
+                containerOverflows,
+                canvasW: cr ? Math.round(cr.width) : 0,
+                canvasH: cr ? Math.round(cr.height) : 0,
+              };
+            }, tabName);
+
+            assert(audit.overflowX <= 2, `${vp.label}/${theme} tab=${tabName} horizontal overflow=${audit.overflowX}px`);
+            assert(audit.containerOverflows.length === 0, `${vp.label}/${theme} container overflow: ${audit.containerOverflows.join('; ')}`);
+            assert(audit.canvasW >= 600 && audit.canvasH >= 320, `${vp.label}/${theme} tab=${tabName} canvas too small (${audit.canvasW}x${audit.canvasH})`);
+            totalButtonsAudited += audit.visibleCount;
+            unlabeled.push(...audit.badLabel);
+            clipped.push(...audit.badClip);
+            overlaps.push(...audit.badOverlap);
+          }
+
+          // Verify clicking 5 real ribbon buttons (Line, Pline, Circle, Arc, Rect) actually invokes their CAD commands!
+          await tabs.nth(0).click();
+          for (const [btnLabel, expectedCmd] of [
+            ['Line', 'LINE'],
+            ['Pline', 'PLINE'],
+            ['Circle', 'CIRCLE'],
+            ['Arc', 'ARC'],
+            ['Rect', 'RECTANG'],
+          ]) {
+            await page.locator('.cad-ribbon-strip .cad-tool-btn', { hasText: new RegExp(`^${btnLabel}$`) }).first().click();
+            await page.waitForFunction((cmd) => window.__DESK2D_TEST__.getStateSummary().activeCommand?.name === cmd, expectedCmd, { timeout: 3000 });
+            await page.keyboard.press('Escape');
+            await page.waitForFunction(() => window.__DESK2D_TEST__.getStateSummary().activeCommand === null, null, { timeout: 3000 });
+          }
+
+          assert(unlabeled.length === 0, `${vp.label}/${theme} unlabeled buttons: ${unlabeled.join(', ')}`);
+          assert(clipped.length === 0, `${vp.label}/${theme} clipped buttons: ${clipped.join(', ')}`);
+          assert(overlaps.length === 0, `${vp.label}/${theme} overlapping controls: ${overlaps.slice(0, 5).join(', ')}`);
+          report.push({ viewport: vp.label, theme, tabCount, totalButtonsAudited, ribbonCommandsVerified: 5 });
+        }
+
+        assert(guards.telemetry.pageErrors.length === 0 && guards.telemetry.consoleErrors.length === 0, `${vp.label} console/page errors`);
+        await context.close();
+      }
+      return { matrixChecks: report };
+    });
+
+    // 7.2 Modals & Side Panels UX: Open, Viewport Fit at 1280x720, F1 Help Search & Clean Escape Dismissal
+    await runner.test('7.2 All primary modals & side panels open cleanly, fit 1280x720 viewport, search F1 Help & close via Escape', async () => {
+      const { context, page, guards } = await openUiPage(browser, srv.baseUrl, { width: 1280, height: 720 });
+
+      // Test F1 Help Center + live search UX
+      await page.keyboard.press('F1');
+      await page.waitForSelector('.modal-card', { timeout: 4000 });
+      const helpSearch = page.locator('.modal-card input[type="search"], .modal-card input[type="text"]').first();
+      await helpSearch.fill('FILLET');
+      await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+      const helpText = await page.locator('.modal-card').innerText();
+      assert(/FILLET/i.test(helpText) && /radius|corner|arc/i.test(helpText), 'F1 Help search for FILLET did not return relevant documentation');
+      await page.keyboard.press('Escape');
+      await page.waitForFunction(() => !document.querySelector('.modal-card'), null, { timeout: 3000 });
+
+      // Open and verify viewport fit, single modal card (zero ghost modal!), ARIA role/aria-modal, focus containment,
+      // accessible close button aria-label, and Escape close across 22 real CAD dialogs (including v4Studio CAM & SYMBOLS!)
+      const modalCommands = [
+        'OPTIONS',
+        'PLOT',
+        'BLOCK',
+        'INSERT',
+        'BEDIT',
+        'MTEXT',
+        'TABLE',
+        'FIND',
+        'VIEW',
+        'CAL',
+        'QSELECT',
+        'PARAMETERS',
+        'DIMSTYLE',
+        'XREF',
+        'DWGCOMPARE',
+        'COUNT',
+        'DATAEXTRACTION',
+        'TOLERANCE',
+        'LAYOUT',
+        'ALIASEDIT',
+        'CAM',
+        'NEST',
+        'JSRUN',
+      ];
+      const testedModals = [];
+      for (const cmd of modalCommands) {
+        await submitCli(page, cmd);
+        await page.waitForSelector('.modal-card', { timeout: 4000 });
+        await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+        const box = await page.evaluate(() => {
+          const cards = Array.from(document.querySelectorAll('.modal-card'));
+          const m = cards[0];
+          if (!m) return null;
+          const r = m.getBoundingClientRect();
+          const closeBtn = m.querySelector('.modal-header button');
+          return {
+            cardCount: cards.length,
+            backdropCount: document.querySelectorAll('.modal-backdrop').length,
+            role: m.getAttribute('role'),
+            ariaModal: m.getAttribute('aria-modal'),
+            focusInsideModal: m.contains(document.activeElement),
+            closeAriaLabel: closeBtn ? (closeBtn.getAttribute('aria-label') || '').trim() : null,
+            w: Math.round(r.width),
+            h: Math.round(r.height),
+            top: Math.round(r.top),
+            bottom: Math.round(r.bottom),
+            left: Math.round(r.left),
+            right: Math.round(r.right),
+            vw: window.innerWidth,
+            vh: window.innerHeight,
+          };
+        });
+        assert(box && box.cardCount === 1 && box.backdropCount === 1, `Modal for ${cmd} mounted ghost/duplicate modal: cards=${box?.cardCount}, backdrops=${box?.backdropCount}`);
+        assert(box.role === 'dialog' && box.ariaModal === 'true', `Modal for ${cmd} missing ARIA dialog attributes: role=${box.role}, aria-modal=${box.ariaModal}`);
+        assert(box.focusInsideModal, `Modal for ${cmd} did not trap/move initial focus inside .modal-card`);
+        assert(Boolean(box.closeAriaLabel), `Modal for ${cmd} header close button lacks aria-label`);
+        assert(box.w >= 200 && box.h >= 120, `Modal for ${cmd} collapsed: ${JSON.stringify(box)}`);
+        assert(
+          box.top >= -2 && box.left >= -2 && box.right <= box.vw + 2 && box.bottom <= box.vh + 2,
+          `Modal for ${cmd} overflows 1280x720 viewport: ${JSON.stringify(box)}`,
+        );
+        await page.keyboard.press('Escape');
+        await page.waitForFunction(() => !document.querySelector('.modal-card'), null, { timeout: 3000 });
+        testedModals.push(cmd);
+      }
+
+      // Verify LayerManager & Properties side panels toggle cleanly
+      await submitCli(page, 'LAYER');
+      await page.waitForSelector('[data-testid="layer-manager"]', { timeout: 4000 });
+      await submitCli(page, 'PROPERTIES');
+      await page.waitForSelector('.cad-dock-panel', { timeout: 4000 });
+      assert(guards.telemetry.pageErrors.length === 0 && guards.telemetry.consoleErrors.length === 0, 'Unexpected console/page errors during modal/panel UX sweep');
+
+      await context.close();
+      return { testedModalsCount: testedModals.length, testedModals };
+    });
+
+    // 7.3 Command-Line Autocomplete, Option Chips, Invalid-Command Feedback & Statusbar Interactivity
+    await runner.test('7.3 Command-line autocomplete, clickable option chips, clear unknown-command feedback & statusbar toggles', async () => {
+      const { context, page, guards } = await openUiPage(browser, srv.baseUrl);
+      const cli = page.locator('[data-testid="cli-input"]');
+
+      // 1. Autocomplete popup + Tab completion
+      await cli.click();
+      await cli.fill('FILL');
+      await page.waitForSelector('.cli-autocomplete', { timeout: 3000 });
+      const acText = await page.locator('.cli-autocomplete').innerText();
+      assert(acText.includes('FILLET'), `Autocomplete for "FILL" missing FILLET: ${acText}`);
+      await page.keyboard.press('Tab');
+      assert((await cli.inputValue()).toUpperCase() === 'FILLET', `Tab completion expected FILLET, got "${await cli.inputValue()}"`);
+      await page.keyboard.press('Escape');
+      assert((await cli.inputValue()) === '', 'Escape failed to clear CLI input');
+
+      // 2. Unknown command emits clear user-facing error (never silent!)
+      await submitCli(page, 'TOTALLY_INVALID_CMD_XYZ');
+      const logs = await page.evaluate(() => window.__DESK2D_TEST__.getStateSummary().lastLogs || []);
+      assert(
+        logs.some((l) => /unknown command/i.test(l)),
+        `Unknown command did not give clear error feedback: ${JSON.stringify(logs.slice(-3))}`,
+      );
+
+      // 3. Multi-step command clickable option chips (PLINE -> Arc chip)
+      await submitCli(page, 'PLINE');
+      await submitCli(page, '0,0');
+      await page.waitForSelector('.cli-opt-chip', { timeout: 3000 });
+      const chipLabels = await page.locator('.cli-opt-chip').allInnerTexts();
+      assert(chipLabels.some((t) => /arc/i.test(t)), `PLINE option chips missing Arc: ${JSON.stringify(chipLabels)}`);
+      await page.locator('.cli-opt-chip', { hasText: /arc/i }).first().click();
+      await page.waitForFunction(() => /arc/i.test(document.querySelector('[data-testid="cli-prompt"]')?.textContent || ''), null, { timeout: 3000 });
+      await page.keyboard.press('Escape');
+      await page.waitForFunction(() => window.__DESK2D_TEST__.getStateSummary().activeCommand === null, null, { timeout: 3000 });
+
+      // 4. Statusbar interactive toggles (ORTHO & GRID) flip visual `.on` state and actual settings
+      const orthoBtn = page.locator('[data-testid="statusbar"] .st-btn', { hasText: /^ORTHO$/ });
+      const wasOn = await orthoBtn.evaluate((el) => el.classList.contains('on'));
+      await orthoBtn.click();
+      const nowOn = await orthoBtn.evaluate((el) => el.classList.contains('on'));
+      assert(nowOn !== wasOn, 'Statusbar ORTHO button click did not toggle .on visual state');
+      await orthoBtn.click(); // restore
+
+      assert(guards.telemetry.pageErrors.length === 0 && guards.telemetry.consoleErrors.length === 0, 'Unexpected browser errors in CLI/Statusbar UX test');
+      await context.close();
+      return { autocompleteOk: true, optionChipsOk: true, statusbarToggleOk: true };
+    });
+
+    // 7.4 Keyboard × Input-Focus Ergonomics (DEFECT-09 + Non-Text Checkbox Undo + Side-Dock Escape Gate!)
+    await runner.test('7.4 Keyboard x Input-Focus safety (DEFECT-09 gate): Ctrl+F/1/8, checkbox Ctrl+Z undo & side-dock Escape', async () => {
+      const { context, page, guards } = await openUiPage(browser, srv.baseUrl);
+
+      // Select all floorplan entities first so we can verify side-dock Escape does NOT wipe canvas selection!
+      await submitCli(page, 'SELECTALL');
+      const selectedBefore = await page.evaluate(() => (window.__DESK2D_TEST__.getStateSummary().selectionIds || []).length);
+      assert(selectedBefore > 0, 'Expected selected entities before side-dock input Escape test');
+
+      // Open LayerManager and focus the add-layer text input
+      await submitCli(page, 'LAYER');
+      await page.waitForSelector('[data-testid="layer-add-input"]', { timeout: 4000 });
+      const propsOpenBefore = await page.evaluate(() => Boolean(document.querySelector('.cad-dock-panel.left-dock')));
+      const layerInput = page.locator('[data-testid="layer-add-input"]');
+      await layerInput.click();
+      await page.keyboard.type('ELECTRICAL_01');
+
+      // Press ALL THREE guarded shortcuts (Ctrl+F, Ctrl+1, Ctrl+8) while typing in layer input ->
+      // MUST NOT open Find / QuickCalc modal AND MUST NOT toggle Properties panel!
+      await page.keyboard.press('Control+f');
+      await page.keyboard.press('Control+1');
+      await page.keyboard.press('Control+8');
+      await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+      const modalOpened = await page.evaluate(() => Boolean(document.querySelector('.modal-card')));
+      const propsOpenAfter = await page.evaluate(() => Boolean(document.querySelector('.cad-dock-panel.left-dock')));
+      assert(!modalOpened, 'DEFECT-09 regressed: Ctrl+F or Ctrl+8 hijacked focused layer input and opened a modal!');
+      assert(propsOpenAfter === propsOpenBefore, `DEFECT-09 regressed: Ctrl+1 toggled Properties panel while typing in layer input (before=${propsOpenBefore}, after=${propsOpenAfter})`);
+      assert((await layerInput.inputValue()) === 'ELECTRICAL_01', `Layer input value corrupted: "${await layerInput.inputValue()}"`);
+
+      // Pressing Escape inside side-dock text input MUST blur locally WITHOUT wiping canvas selection!
+      await page.keyboard.press('Escape');
+      await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+      const inputStillFocused = await layerInput.evaluate((el) => document.activeElement === el);
+      const selectedAfterEsc = await page.evaluate(() => (window.__DESK2D_TEST__.getStateSummary().selectionIds || []).length);
+      assert(!inputStillFocused, 'Escape inside layer-add-input did not blur the text input');
+      assert(selectedAfterEsc === selectedBefore, `Escape in side-dock text input wiped canvas selection (${selectedBefore} -> ${selectedAfterEsc})`);
+
+      // Non-text control focus (checkbox in LayerManager) MUST NOT block Ctrl+Z Undo!
+      await page.keyboard.press('Escape'); // clear selection cleanly
+      const entsBeforeLine = await page.evaluate(() => window.__DESK2D_TEST__.getStateSummary().entityCount);
+      await submitCli(page, 'LINE');
+      await submitCli(page, '0,0');
+      await submitCli(page, '50,50');
+      await submitCli(page, '');
+      const entsAfterLine = await page.evaluate(() => window.__DESK2D_TEST__.getStateSummary().entityCount);
+      assert(entsAfterLine === entsBeforeLine + 1, 'Expected +1 line before checkbox Ctrl+Z test');
+      const plotCheckbox = page.locator('[data-testid="layer-manager"] input[type="checkbox"]').first();
+      await plotCheckbox.focus();
+      await page.keyboard.press('Control+z');
+      await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+      const entsAfterCheckboxUndo = await page.evaluate(() => window.__DESK2D_TEST__.getStateSummary().entityCount);
+      assert(
+        entsAfterCheckboxUndo === entsBeforeLine,
+        `Ctrl+Z Undo was blocked while a LayerManager checkbox was focused (before=${entsAfterLine}, after=${entsAfterCheckboxUndo})`,
+      );
+
+      // Verify ALL THREE shortcuts (Ctrl+F, Ctrl+8, Ctrl+1) work normally when canvas (non-input) is focused!
+      const canvasBox = await page.locator('[data-testid="cad-viewport"]').boundingBox();
+      await page.mouse.click(canvasBox.x + 30, canvasBox.y + 30);
+      await page.keyboard.press('Control+f');
+      await page.waitForSelector('.modal-card', { timeout: 3000 });
+      assert(/Find/i.test(await page.locator('.modal-card').innerText()), 'Ctrl+F on canvas did not open Find & Replace dialog');
+      await page.keyboard.press('Escape');
+      await page.waitForFunction(() => !document.querySelector('.modal-card'), null, { timeout: 3000 });
+
+      await page.mouse.click(canvasBox.x + 30, canvasBox.y + 30);
+      await page.keyboard.press('Control+8');
+      await page.waitForSelector('.modal-card', { timeout: 3000 });
+      assert(/Calc/i.test(await page.locator('.modal-card').innerText()), 'Ctrl+8 on canvas did not open QuickCalc dialog');
+      await page.keyboard.press('Escape');
+      await page.waitForFunction(() => !document.querySelector('.modal-card'), null, { timeout: 3000 });
+
+      await page.mouse.click(canvasBox.x + 30, canvasBox.y + 30);
+      const propsBeforeCanvasCtrl1 = await page.evaluate(() => Boolean(document.querySelector('.cad-dock-panel.left-dock')));
+      await page.keyboard.press('Control+1');
+      await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+      const propsAfterCanvasCtrl1 = await page.evaluate(() => Boolean(document.querySelector('.cad-dock-panel.left-dock')));
+      assert(propsAfterCanvasCtrl1 !== propsBeforeCanvasCtrl1, 'Ctrl+1 on canvas did not toggle Properties panel');
+
+      assert(guards.telemetry.pageErrors.length === 0 && guards.telemetry.consoleErrors.length === 0, 'Unexpected browser errors in Keyboard focus UX test');
+      await context.close();
+      return { inputProtectionOk: true, sideDockEscapeSafe: true, checkboxCtrlZUndoOk: true, canvasCtrlF18Ok: true };
+    });
+
+    // 7.5 Strict Dark & Light Theme Contrast Audit (WCAG AA 4.5:1 unrounded on chrome + modals + v4Studio) & Canvas Pixel Delta
+    await runner.test('7.5 Dark & Light Theme contrast audit (strict WCAG AA 4.5:1 incl. modals & v4Studio) & canvas visual delta', async () => {
+      const { context, page, guards } = await openUiPage(browser, srv.baseUrl);
+
+      // Ensure at least one .cli-log-line is present and at least one .st-btn:not(.on) exists
+      await submitCli(page, 'AUDIT');
+
+      const sampleCanvasPixel = () =>
+        page.evaluate(() => {
+          const c = document.querySelector('[data-testid="cad-scene-canvas"]');
+          const ctx = c.getContext('2d');
+          const d = ctx.getImageData(Math.floor(c.width * 0.1), Math.floor(c.height * 0.1), 1, 1).data;
+          return [d[0], d[1], d[2], d[3]];
+        });
+
+      const auditOneTheme = async (label) => {
+        const chrome = await auditThemeContrast(page, label);
+        // Also audit standard modal header/body (OPTIONS) + V4StudioDialog status text (CAM -> Export G-Code status message)!
+        await submitCli(page, 'OPTIONS');
+        await page.waitForSelector('.modal-card', { timeout: 4000 });
+        const optModal = await auditModalContrast(page, label, [
+          { name: 'modal_body_text', sel: '.modal-card .modal-body label', min: 4.5 },
+        ]);
+        await page.keyboard.press('Escape');
+        await page.waitForFunction(() => !document.querySelector('.modal-card'), null, { timeout: 3000 });
+
+        await submitCli(page, 'CAM');
+        await page.waitForSelector('.modal-card', { timeout: 4000 });
+        // Trigger camMsg by clicking Kerf/Export button or check V4StudioDialog header + accent button/status
+        await page.locator('.modal-card button', { hasText: /Apply Kerf/i }).first().click();
+        await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+        const v4Modal = await auditModalContrast(page, label, [
+          { name: 'v4studio_status_msg', sel: '.modal-card [style*="var(--accent)"]', min: 4.5 },
+        ]);
+        await page.keyboard.press('Escape');
+        await page.waitForFunction(() => !document.querySelector('.modal-card'), null, { timeout: 3000 });
+
+        return {
+          results: [...chrome.results, ...optModal.results, ...v4Modal.results],
+          failures: [...chrome.failures, ...optModal.failures, ...v4Modal.failures],
+          elementsChecked: chrome.elementsChecked + optModal.elementsChecked + v4Modal.elementsChecked,
+        };
+      };
+
+      const darkAudit = await auditOneTheme('dark');
+      const darkPx = await sampleCanvasPixel();
+
+      // Toggle Light theme via topbar theme button
+      await page.locator('.cad-topbar-right .qat-btn', { hasText: /Light|Dark/ }).first().click();
+      await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+
+      const lightAudit = await auditOneTheme('light');
+      const lightPx = await sampleCanvasPixel();
+
+      const pxDelta = Math.abs(darkPx[0] - lightPx[0]) + Math.abs(darkPx[1] - lightPx[1]) + Math.abs(darkPx[2] - lightPx[2]);
+      assert(pxDelta > 150, `Theme toggle Dark->Light did not repaint canvas background (dark=${JSON.stringify(darkPx)}, light=${JSON.stringify(lightPx)})`);
+
+      const allFailures = [...darkAudit.failures, ...lightAudit.failures];
+      assert(allFailures.length === 0, `WCAG AA (4.5:1) contrast failures detected:\n  - ${allFailures.join('\n  - ')}`);
+      assert(guards.telemetry.pageErrors.length === 0 && guards.telemetry.consoleErrors.length === 0, 'Unexpected browser errors in Theme/Contrast audit');
+
+      await context.close();
+      return {
+        darkProbesChecked: darkAudit.results.length,
+        darkElementsChecked: darkAudit.elementsChecked,
+        darkMinContrast: Math.min(...darkAudit.results.map((r) => r.ratio)),
+        lightProbesChecked: lightAudit.results.length,
+        lightElementsChecked: lightAudit.elementsChecked,
+        lightMinContrast: Math.min(...lightAudit.results.map((r) => r.ratio)),
+        canvasThemeDeltaRgb: pxDelta,
+      };
+    });
+  } finally {
+    await browser.close();
+    await srv.close();
+  }
+
+  const out = runner.writeReport('suite07-ui-ux-experience');
+  const overallOk = out.summary.counts.FAIL === 0 && out.summary.counts.XPASS === 0;
+  appendHistoryEntry(
+    {
+      executedAt: out.summary.executedAt,
+      kind: 'suite07_ui_ux',
+      appVersion: verInfo.appVersion,
+      gitBranch: verInfo.gitBranch,
+      commitSha: verifiedBuild.liveProvenance.commitSha,
+      gitDirty: verifiedBuild.liveProvenance.gitDirty,
+      worktreeFingerprint: verifiedBuild.liveProvenance.worktreeFingerprint,
+      worktreeMatchesBuild: verifiedBuild.worktreeMatchesBuild,
+      buildManifestSha256: verifiedBuild.buildManifestSha256,
+      releaseCandidate,
+      ok: overallOk,
+      durationMs: out.summary.totalMs,
+      counts: out.summary.counts,
+      summaryNote: 'UI/UX ergonomics, 23 modals (incl. v4Studio CAM/NEST/JSRUN), 1440x900 & 1280x720, strict WCAG AA 4.5:1 Dark/Light contrast',
+      reportFile: out.outPath,
+      features: out.summary.results.map((r) => ({
+        id: `07:${r.name.split(' ')[0]}`,
+        name: r.name,
+        status: r.status,
+        ms: r.ms,
+        error: r.error || null,
+      })),
+    },
+    { recordVerified: recordHistory },
+  );
+  console.log(`[Suite 07] ${overallOk ? 'PASS' : 'FAIL'} ${JSON.stringify(out.summary.counts)} -> ${out.outPath}`);
+  return { ok: overallOk, ...out };
+}
+
+if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  const recordHistory = process.argv.includes('--record-history');
+  const releaseCandidate = process.argv.includes('--release-candidate');
+  const res = await runUiUxExperienceSuite({ recordHistory, releaseCandidate });
+  process.exit(res.ok ? 0 : 1);
+}

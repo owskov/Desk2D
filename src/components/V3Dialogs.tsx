@@ -168,7 +168,7 @@ const ParametersModal: React.FC<V3DialogsProps> = ({ doc, selectedIds, onClose, 
     <>
       <div className="modal-header">
         <h3>Parameters & 2D Constraints Manager (PAR)</h3>
-        <button type="button" onClick={onClose}>✕</button>
+        <button type="button" onClick={onClose} aria-label="Close dialog" title="Close (Esc)">✕</button>
       </div>
       <div className="modal-body">
         <div className="prop-section-title">User Variables & Equations</div>
@@ -190,7 +190,7 @@ const ParametersModal: React.FC<V3DialogsProps> = ({ doc, selectedIds, onClose, 
           <button type="button" className="btn-primary" onClick={addParam}>+ Set</button>
         </div>
         {(formError || errors.length > 0) && (
-          <div style={{ color: '#f87171', fontSize: 11, marginBottom: 6 }}>
+          <div style={{ color: 'var(--red)', fontSize: 11, marginBottom: 6 }}>
             {[formError, ...errors].filter(Boolean).join(' | ')}
           </div>
         )}
@@ -328,7 +328,7 @@ const ConstraintsModal: React.FC<V3DialogsProps> = ({ initialTab, selectedIds, o
     <>
       <div className="modal-header">
         <h3>Apply 2D Parametric Constraint (GCON / DCON)</h3>
-        <button type="button" onClick={onClose}>✕</button>
+        <button type="button" onClick={onClose} aria-label="Close dialog" title="Close (Esc)">✕</button>
       </div>
       <div className="modal-body grid-2">
         <div className="span-2 mini-row">
@@ -496,7 +496,7 @@ const ScriptingModal: React.FC<V3DialogsProps> = ({ initialTab, doc, lispEnv, un
     <>
       <div className="modal-header">
         <h3>CAD LISP & Batch Script Console (APPLOAD / SCRIPT)</h3>
-        <button type="button" onClick={onClose}>✕</button>
+        <button type="button" onClick={onClose} aria-label="Close dialog" title="Close (Esc)">✕</button>
       </div>
       <div className="modal-body">
         <div className="mini-row" style={{ marginBottom: 8, flexWrap: 'wrap' }}>
@@ -583,7 +583,7 @@ const CompareModal: React.FC<V3DialogsProps> = ({ doc, otherDocs, onClose, onCom
     <>
       <div className="modal-header">
         <h3>DWG Visual Revision Compare (COMPARE)</h3>
-        <button type="button" onClick={onClose}>✕</button>
+        <button type="button" onClick={onClose} aria-label="Close dialog" title="Close (Esc)">✕</button>
       </div>
       <div className="modal-body grid-2">
         {otherDocs.length === 0 ? (
@@ -632,9 +632,9 @@ const CompareModal: React.FC<V3DialogsProps> = ({ doc, otherDocs, onClose, onCom
                     Export CSV
                   </button>
                 </div>
-                <div style={{ color: '#f87171' }}>Only in Current (Red): <strong>{shownRes.onlyInA.length}</strong></div>
-                <div style={{ color: '#4ade80' }}>Only in Compared (Green): <strong>{shownRes.onlyInB.length}</strong></div>
-                <div style={{ color: '#94a3b8' }}>Unchanged (Gray): <strong>{shownRes.unchanged.length}</strong> · RevClouds: <strong>{shownRes.revClouds.length}</strong></div>
+                <div style={{ color: 'var(--red)' }}>Only in Current (Red): <strong>{shownRes.onlyInA.length}</strong></div>
+                <div style={{ color: 'var(--green)' }}>Only in Compared (Green): <strong>{shownRes.onlyInB.length}</strong></div>
+                <div style={{ color: 'var(--text-muted)' }}>Unchanged (Gray): <strong>{shownRes.unchanged.length}</strong> · RevClouds: <strong>{shownRes.revClouds.length}</strong></div>
                 {shownRes.onlyInB.length > 0 && (
                   <button
                     type="button"
@@ -668,7 +668,7 @@ const CountModal: React.FC<V3DialogsProps> = ({ doc, cursorWorld, onClose, onCom
     <>
       <div className="modal-header">
         <h3>Automated Block & Object Counter (COUNT)</h3>
-        <button type="button" onClick={onClose}>✕</button>
+        <button type="button" onClick={onClose} aria-label="Close dialog" title="Close (Esc)">✕</button>
       </div>
       <div className="modal-body">
         <p className="prop-hint">Total visible objects: <strong>{report.totalObjects}</strong></p>
@@ -731,7 +731,7 @@ const ExtractModal: React.FC<V3DialogsProps> = ({ doc, cursorWorld, onClose, onC
     <>
       <div className="modal-header">
         <h3>Data Extraction & BOM Export (DATAEXTRACTION)</h3>
-        <button type="button" onClick={onClose}>✕</button>
+        <button type="button" onClick={onClose} aria-label="Close dialog" title="Close (Esc)">✕</button>
       </div>
       <div className="modal-body">
         <p className="prop-hint">Extracted <strong>{rows.length}</strong> object rows with length, area, layer, block & attribute properties.</p>
@@ -808,7 +808,7 @@ const PalettesModal: React.FC<V3DialogsProps> = ({ doc, onClose, onCommitDoc, on
     <>
       <div className="modal-header">
         <h3>CAD Tool Palettes & Symbol Library (TOOLPALETTES / ADC)</h3>
-        <button type="button" onClick={onClose}>✕</button>
+        <button type="button" onClick={onClose} aria-label="Close dialog" title="Close (Esc)">✕</button>
       </div>
       <div className="modal-body">
         <div className="mini-row" style={{ marginBottom: 8 }}>
@@ -876,7 +876,7 @@ const ToleranceModal: React.FC<V3DialogsProps> = ({ doc, onClose, onCommitDoc, o
     <>
       <div className="modal-header">
         <h3>GD&T Geometric Tolerance Frame (TOLERANCE)</h3>
-        <button type="button" onClick={onClose}>✕</button>
+        <button type="button" onClick={onClose} aria-label="Close dialog" title="Close (Esc)">✕</button>
       </div>
       <div className="modal-body grid-2">
         <div className="span-2" style={{ background: 'var(--bg-chrome)', border: '1px solid var(--border)', padding: 10, borderRadius: 4, textAlign: 'center', fontFamily: 'var(--font-mono)', fontSize: 15 }}>
@@ -976,7 +976,7 @@ const StylesModal: React.FC<V3DialogsProps> = ({ initialTab, doc, onClose, onCom
     <>
       <div className="modal-header">
         <h3>CAD Standards: Text/Dim Styles, Layer States & CTB</h3>
-        <button type="button" onClick={onClose}>✕</button>
+        <button type="button" onClick={onClose} aria-label="Close dialog" title="Close (Esc)">✕</button>
       </div>
       <div className="modal-body">
         <div className="mini-row" style={{ marginBottom: 10 }}>
@@ -1188,7 +1188,7 @@ const XrefModal: React.FC<V3DialogsProps> = ({ doc, onClose, onCommitDoc, onLog,
     <>
       <div className="modal-header">
         <h3>External References Manager (XREF)</h3>
-        <button type="button" onClick={onClose}>✕</button>
+        <button type="button" onClick={onClose} aria-label="Close dialog" title="Close (Esc)">✕</button>
       </div>
       <div className="modal-body">
         <button type="button" className="btn-primary" style={{ marginBottom: 10 }} onClick={() => { onClose(); onAttachXrefFile(); }}>
@@ -1267,7 +1267,7 @@ const TraceModal: React.FC<V3DialogsProps> = ({ doc, onClose, onCommitDoc, onLog
     <>
       <div className="modal-header">
         <h3>Non-Destructive Review Traces (TRACE)</h3>
-        <button type="button" onClick={onClose}>✕</button>
+        <button type="button" onClick={onClose} aria-label="Close dialog" title="Close (Esc)">✕</button>
       </div>
       <div className="modal-body">
         <div style={{ display: 'flex', gap: 6, marginBottom: 8 }}>
@@ -1546,7 +1546,7 @@ const LayoutsModal: React.FC<V3DialogsProps> = ({ doc, exportDoc, onClose, onCom
     <>
       <div className="modal-header">
         <h3>Layouts, MVIEW Viewports & Multi-Sheet Publish (LAYOUT / MV / PUBLISH)</h3>
-        <button type="button" onClick={onClose}>✕</button>
+        <button type="button" onClick={onClose} aria-label="Close dialog" title="Close (Esc)">✕</button>
       </div>
       <div className="modal-body">
         <div style={{ display: 'flex', gap: 6, marginBottom: 10, flexWrap: 'wrap' }}>
@@ -1805,7 +1805,7 @@ const SpellModal: React.FC<V3DialogsProps> = ({ doc, onClose, onCommitDoc, onLog
     <>
       <div className="modal-header">
         <h3>Drawing Spell Checker (SPELL)</h3>
-        <button type="button" onClick={onClose}>✕</button>
+        <button type="button" onClick={onClose} aria-label="Close dialog" title="Close (Esc)">✕</button>
       </div>
       <div className="modal-body">
         {issues.length === 0 ? (
@@ -1856,7 +1856,7 @@ const AliasesModal: React.FC<V3DialogsProps> = ({ doc, onClose, onCommitDoc, onL
     <>
       <div className="modal-header">
         <h3>Custom Command Aliases (ALIASEDIT / CUI)</h3>
-        <button type="button" onClick={onClose}>✕</button>
+        <button type="button" onClick={onClose} aria-label="Close dialog" title="Close (Esc)">✕</button>
       </div>
       <div className="modal-body">
         <div style={{ display: 'flex', gap: 6, marginBottom: 10 }}>
@@ -1919,7 +1919,7 @@ const FieldModal: React.FC<V3DialogsProps> = ({ doc, onClose, onCommitDoc, onLog
     <>
       <div className="modal-header">
         <h3>Insert Dynamic CAD Field (FIELD)</h3>
-        <button type="button" onClick={onClose}>✕</button>
+        <button type="button" onClick={onClose} aria-label="Close dialog" title="Close (Esc)">✕</button>
       </div>
       <div className="modal-body grid-2">
         <div className="span-2 mini-row" style={{ flexWrap: 'wrap' }}>
@@ -2007,7 +2007,7 @@ const AttributesModal: React.FC<V3DialogsProps> = ({ doc, selectedIds, onClose, 
     <>
       <div className="modal-header">
         <h3>Block Attributes Manager (ATTDEF / BATTMAN / ATTEDIT)</h3>
-        <button type="button" onClick={onClose}>✕</button>
+        <button type="button" onClick={onClose} aria-label="Close dialog" title="Close (Esc)">✕</button>
       </div>
       <div className="modal-body grid-2">
         {blockNames.length === 0 ? (

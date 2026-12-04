@@ -1,0 +1,17 @@
+WEBVTT
+
+1
+00:00:00.560 --> 00:00:02.560
+HATCHLEAKS: Pinpoint open 1.8 mm boundary leak at (120.00, 78.20)
+
+2
+00:00:02.560 --> 00:00:04.530
+HPGAPTOL = 2: Enable 2.0 mm gap tolerance so HATCH bridges the micro-gap
+
+3
+00:00:04.530 --> 00:00:07.070
+HATCH: Gap-bridged ANSI31 hatch with automatic inner island detection
+
+4
+00:00:07.070 --> 00:00:15.790
+SECTIONSTYLE + .PAT: Apply Concrete Cut translucent fill & register custom MYDIAG .PAT

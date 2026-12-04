@@ -1,0 +1,316 @@
+#!/usr/bin/env node
+// Browser privacy regression check — zero dependencies. Requires Node 22+ (built-in WebSocket).
+// Drives a real headless Edge/Chrome over the DevTools protocol against the served dist/ folder:
+//   1. the marketing page: scrolls through everything, opens every Industries tab, waits for lazy
+//      media and videos, then requires: only same-origin requests, 0 cookies, 0 web storage
+//      (local/session/IndexedDB/Cache Storage) and 0 Content-Security-Policy violations;
+//   2. the 404 page: same rules;
+//   3. the online app (/app/, if published): same-origin requests only, 0 cookies, 0 CSP violations.
+//      Its own browser storage (autosave, offline copy) is allowed and reported.
+//
+//   npm run serve            (in another terminal)  ->  npm run check:privacy [-- http://127.0.0.1:8788]
+// Set CHROME_PATH to use a specific Chromium-based browser.
+import { spawn } from 'node:child_process';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+if (typeof WebSocket === 'undefined') {
+  console.error(`✖ check-privacy needs Node 22 or newer (built-in WebSocket); this is Node ${process.versions.node}`);
+  process.exit(2);
+}
+const BASE = (process.argv[2] || 'http://127.0.0.1:8788').replace(/\/$/, '');
+const ORIGIN = new URL(BASE).origin;
+const config = JSON.parse(fs.readFileSync(new URL('../site.config.json', import.meta.url), 'utf8'));
+const DEMO = config.demo?.url || '';
+
+const candidates = [
+  process.env.CHROME_PATH,
+  'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe',
+  'C:/Program Files/Microsoft/Edge/Application/msedge.exe',
+  'C:/Program Files/Google/Chrome/Application/chrome.exe',
+  '/usr/bin/google-chrome', '/usr/bin/chromium', '/usr/bin/chromium-browser', '/usr/bin/microsoft-edge',
+  '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
+].filter(Boolean);
+const browserPath = candidates.find((p) => fs.existsSync(p));
+if (!browserPath) {
+  console.error('✖ No Chromium-based browser found — set CHROME_PATH');
+  process.exit(2);
+}
+
+const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'desk2d-privacy-'));
+const browser = spawn(browserPath, [
+  '--headless=new', '--remote-debugging-port=0', `--user-data-dir=${profile}`, '--no-first-run',
+  '--no-default-browser-check', '--autoplay-policy=no-user-gesture-required', '--window-size=1440,900', 'about:blank',
+], { stdio: ['ignore', 'ignore', 'pipe'] });
+
+const wsUrl = await new Promise((resolve, reject) => {
+  let buf = '';
+  const t = setTimeout(() => reject(new Error('browser did not start')), 20000);
+  browser.stderr.on('data', (d) => {
+    buf += d;
+    const m = /DevTools listening on (ws:\/\/\S+)/.exec(buf);
+    if (m) { clearTimeout(t); resolve(m[1]); }
+  });
+});
+
+const ws = new WebSocket(wsUrl);
+await new Promise((r) => ws.addEventListener('open', r, { once: true }));
+let nextId = 1;
+const pending = new Map();
+const listeners = [];
+ws.addEventListener('message', (ev) => {
+  const msg = JSON.parse(ev.data);
+  if (msg.id && pending.has(msg.id)) {
+    const { resolve, reject } = pending.get(msg.id);
+    pending.delete(msg.id);
+    msg.error ? reject(new Error(msg.error.message)) : resolve(msg.result);
+  } else if (msg.method) listeners.forEach((fn) => fn(msg));
+});
+const send = (method, params = {}, sessionId) => new Promise((resolve, reject) => {
+  const id = nextId++;
+  pending.set(id, { resolve, reject });
+  ws.send(JSON.stringify({ id, method, params, ...(sessionId ? { sessionId } : {}) }));
+});
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+const { targetId } = await send('Target.createTarget', { url: 'about:blank' });
+const { sessionId } = await send('Target.attachToTarget', { targetId, flatten: true });
+const s = (method, params) => send(method, params, sessionId);
+
+// Requests and Set-Cookie headers are recorded from EVERY target: the page, its dedicated workers and
+// any service worker (attached automatically below), not just the page itself.
+// Only targets that belong to the site are watched: our page, its own workers, and service workers whose
+// script lives on this origin. (Browser extensions installed on the machine are not part of the site.)
+let requests = [];
+let setCookies = [];
+let loaded = false;
+let lastDocument = null; // headers of the last top-level document response (also when a service worker served it)
+const ours = new Set([sessionId]);
+const isOurs = (url) => { try { return new URL(url).origin === ORIGIN; } catch { return false; } };
+listeners.push(async (m) => {
+  if (m.method === 'Target.targetCreated' && /worker/.test(m.params.targetInfo.type) && isOurs(m.params.targetInfo.url)) {
+    try { await send('Target.attachToTarget', { targetId: m.params.targetInfo.targetId, flatten: true }); } catch { /* already attached */ }
+    return;
+  }
+  if (m.method === 'Target.attachedToTarget' && (ours.has(m.sessionId) || isOurs(m.params.targetInfo.url))) {
+    const child = m.params.sessionId;
+    ours.add(child);
+    try {
+      await send('Network.enable', {}, child);
+      await send('Runtime.runIfWaitingForDebugger', {}, child);
+    } catch { /* target may already be gone */ }
+    return;
+  }
+  if (!ours.has(m.sessionId)) return;
+  if (m.method === 'Network.requestWillBeSent') requests.push(m.params.request.url);
+  if (m.method === 'Network.responseReceivedExtraInfo') {
+    for (const [k, v] of Object.entries(m.params.headers || {})) if (k.toLowerCase() === 'set-cookie') setCookies.push(v);
+  }
+  if (m.method === 'Network.responseReceived' && m.params.type === 'Document' && m.sessionId === sessionId) {
+    const h = Object.fromEntries(Object.entries(m.params.response.headers || {}).map(([k, v]) => [k.toLowerCase(), v]));
+    lastDocument = { url: m.params.response.url, status: m.params.response.status, fromServiceWorker: !!m.params.response.fromServiceWorker, headers: h };
+  }
+  if (m.method === 'Page.loadEventFired' && m.sessionId === sessionId) loaded = true;
+});
+await send('Target.setDiscoverTargets', { discover: true });
+await s('Target.setAutoAttach', { autoAttach: true, waitForDebuggerOnStart: false, flatten: true });
+await s('Network.enable');
+await s('Page.enable');
+await s('Runtime.enable');
+await s('Network.setCacheDisabled', { cacheDisabled: true });
+await s('Page.addScriptToEvaluateOnNewDocument', {
+  source: "window.__csp=[];document.addEventListener('securitypolicyviolation',e=>window.__csp.push(e.violatedDirective+' '+(e.blockedURI||'inline')));",
+});
+
+const evaluate = async (expression) => {
+  const r = await s('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true });
+  if (r.exceptionDetails) throw new Error(r.exceptionDetails.exception?.description || 'evaluate failed');
+  return r.result.value;
+};
+const open = async (url) => {
+  requests = [];
+  setCookies = [];
+  loaded = false;
+  lastDocument = null; // never judge a page by the previous navigation's response
+  await s('Page.navigate', { url });
+  for (let i = 0; i < 200 && !loaded; i++) await sleep(50);
+  if (!loaded) throw new Error(`${url} did not finish loading within 10 s`);
+};
+const storageState = () => evaluate(`(async () => ({
+  csp: window.__csp,
+  cookie: document.cookie,
+  local: localStorage.length,
+  session: sessionStorage.length,
+  idb: indexedDB.databases ? (await indexedDB.databases()).length : 0,
+  caches: self.caches ? (await caches.keys()).length : 0,
+  opfs: await (async () => { // Origin Private File System entries
+    if (!navigator.storage || !navigator.storage.getDirectory) return 0;
+    let n = 0;
+    for await (const k of (await navigator.storage.getDirectory()).keys()) { void k; n++; }
+    return n;
+  })(),
+}))()`);
+
+const failures = [];
+const report = (name, ok, detail) => {
+  console.log(`${ok ? '✔' : '✖'} ${name}${detail ? ` — ${detail}` : ''}`);
+  if (!ok) failures.push(name);
+};
+const foreign = () => [...new Set(requests.filter((u) => !/^(data|blob|about):/.test(u) && new URL(u).origin !== ORIGIN))];
+// The marketing pages may only request files that the build published (dist/), never with a query string:
+// an unlisted same-origin path or ?id=… would work as a first-party tracking beacon.
+const DIST_DIR = new URL('../dist/', import.meta.url);
+if (!fs.existsSync(DIST_DIR)) {
+  console.error('✖ website/dist is missing — build first (npm run build:all), then serve that dist/');
+  process.exit(2);
+}
+const walkDist = (dir) => fs.readdirSync(dir, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? walkDist(path.join(dir, e.name)) : [path.join(dir, e.name)]));
+const published = new Set(walkDist(fileURLToPath(DIST_DIR)).flatMap((f) => {
+  const u = `/${path.relative(fileURLToPath(DIST_DIR), f).replace(/\\/g, '/')}`;
+  return u.endsWith('/index.html') ? [u, u.slice(0, -'index.html'.length)] : [u];
+}));
+const unlisted = (pageUrl) => [...new Set(requests.filter((u) => {
+  if (/^(data|blob|about):/.test(u) || u === pageUrl) return false;
+  const x = new URL(u);
+  return x.origin === ORIGIN && (x.search !== '' || !published.has(decodeURI(x.pathname)));
+}))];
+// The whole browser cookie jar (any path, any origin) plus every Set-Cookie header seen on the wire
+const HOST = new URL(BASE).hostname;
+const cookies = async () => (await send('Storage.getCookies', {})).cookies.filter((c) => c.domain.replace(/^\./, '') === HOST).length + setCookies.length;
+
+// Proves the check ran against the intended page: the document's HTTP status and a page-specific marker
+const expectPage = async (label, url, status, marker) => {
+  const text = await evaluate('document.title + "\\n" + document.body.innerText');
+  const doc = lastDocument || {};
+  const ok = doc.url === url && doc.status === status && text.includes(marker);
+  report(`${label}: is the expected page (${url} → HTTP ${status}, "${marker}")`, ok, `got ${doc.url || 'no document'} → HTTP ${doc.status}`);
+};
+
+try {
+  // 1) Marketing page — walk the whole page so every lazy image, poster and video is requested
+  await open(`${BASE}/`);
+  await evaluate(`(async () => {
+    const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+    for (const tab of document.querySelectorAll('[role="tab"]')) {
+      tab.click();
+      const panel = document.getElementById(tab.getAttribute('aria-controls'));
+      if (panel) panel.scrollIntoView({ block: 'center' });
+      await wait(400);
+    }
+    for (let y = 0; y < document.documentElement.scrollHeight; y += 500) { window.scrollTo(0, y); await wait(120); }
+    document.querySelectorAll('video').forEach((v) => { v.preload = 'auto'; v.play().catch(() => {}); });
+    await wait(2500);
+    window.scrollTo(0, 0);
+  })()`);
+  await expectPage('Site', `${BASE}/`, 200, 'Free, open-source 2D CAD');
+  // Every lightbox opens and shows its full-size image (its requests are part of the checks below)
+  const boxes = await evaluate(`(async () => {
+    const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+    const d = document.querySelector('dialog.lightbox');
+    const img = d.querySelector('img');
+    const bad = [];
+    const all = [...document.querySelectorAll('[data-full]')];
+    for (const b of all) {
+      b.click();
+      try { await img.decode(); } catch { /* reported below */ }
+      if (!d.open || !img.naturalWidth || !img.currentSrc.endsWith(b.dataset.full)) bad.push(b.dataset.full);
+      d.close();
+      await wait(50);
+    }
+    return { total: all.length, bad };
+  })()`);
+  report('Site: every lightbox opens its full-size image', boxes.total > 0 && boxes.bad.length === 0, boxes.bad.join(', ') || `${boxes.total} lightboxes`);
+  let st = await storageState();
+  const pageRequests = requests.length;
+  report('Site: only same-origin requests', foreign().length === 0, foreign().join(', ') || `${pageRequests} requests checked`);
+  report('Site: same-origin requests only to published files, no query strings', unlisted(`${BASE}/`).length === 0, unlisted(`${BASE}/`).join(', '));
+  report('Site: no cookies', (await cookies()) === 0 && st.cookie === '');
+  report('Site: no web storage (local, session, IndexedDB, Cache Storage, OPFS)', !st.local && !st.session && !st.idb && !st.caches && !st.opfs, JSON.stringify({ local: st.local, session: st.session, idb: st.idb, caches: st.caches, opfs: st.opfs }));
+  report('Site: no CSP violations', st.csp.length === 0, st.csp.join('; '));
+
+  // 2) 404 page
+  await open(`${BASE}/this-page-does-not-exist`);
+  await sleep(500);
+  await expectPage('404', `${BASE}/this-page-does-not-exist`, 404, 'This point has no geometry');
+  st = await storageState();
+  report('404: only same-origin requests, no cookies, no CSP violations', foreign().length === 0 && (await cookies()) === 0 && st.csp.length === 0, foreign().concat(st.csp).join(', '));
+  report('404: no web storage', !st.local && !st.session && !st.idb && !st.caches && !st.opfs, JSON.stringify({ local: st.local, session: st.session, idb: st.idb, caches: st.caches, opfs: st.opfs }));
+  if (DEMO) {
+    await open(`${BASE}${DEMO}no-such-file`);
+    await sleep(500);
+    await expectPage('404 under the app path', `${BASE}${DEMO}no-such-file`, 404, 'This point has no geometry');
+    st = await storageState();
+    report('404 under the app path: no cookies, no storage, no CSP violations', foreign().length === 0 && (await cookies()) === 0 && st.csp.length === 0 && !st.local && !st.session && !st.idb && !st.caches && !st.opfs);
+  }
+
+  // 3) GPL source listing — a site page, checked before the app's service worker exists
+  if (DEMO) {
+    await open(`${BASE}${DEMO}source/`);
+    await sleep(500);
+    await expectPage('Source page', `${BASE}${DEMO}source/`, 200, 'complete source of the online app');
+    st = await storageState();
+    report('Source page: only same-origin requests, no cookies, no CSP violations', foreign().length === 0 && (await cookies()) === 0 && st.csp.length === 0, foreign().concat(st.csp).join(', '));
+    report('Source page: no web storage', !st.local && !st.session && !st.idb && !st.caches && !st.opfs, JSON.stringify({ local: st.local, session: st.session, idb: st.idb, caches: st.caches, opfs: st.opfs }));
+  }
+
+  // 4) Online app
+  if (DEMO) {
+    await open(`${BASE}${DEMO}`);
+    await sleep(6000);
+    await expectPage('App', `${BASE}${DEMO}`, 200, 'Open-Source 2D CAD Drafting Studio'); // let the service worker install and precache (its traffic is recorded too)
+    st = await storageState();
+    report('App: only same-origin requests', foreign().length === 0, foreign().join(', ') || `${requests.length} requests checked`);
+    report('App: no cookies', (await cookies()) === 0 && st.cookie === '');
+    report('App: no CSP violations', st.csp.length === 0, st.csp.join('; '));
+    console.log(`  (app storage in the visitor's own browser: local=${st.local}, IndexedDB=${st.idb}, Cache Storage=${st.caches})`);
+
+    // 5) Reload under the service worker: the app shell now comes from its cache (without the server's
+    //    headers), so the CSP must still be enforced — probe it with a request it has to block.
+    await open(`${BASE}${DEMO}`);
+    await sleep(3000);
+    st = await storageState();
+    report('App after service-worker reload: only same-origin requests, no cookies', foreign().length === 0 && (await cookies()) === 0, foreign().join(', '));
+    const probe = await evaluate(`(async () => {
+      const controlled = !!(navigator.serviceWorker && navigator.serviceWorker.controller);
+      const blocked = await new Promise((resolve) => {
+        const t = setTimeout(() => resolve(false), 3000);
+        document.addEventListener('securitypolicyviolation', (e) => { if (/csp-probe/.test(e.blockedURI)) { clearTimeout(t); resolve(true); } });
+        const img = new Image();
+        img.src = 'https://csp-probe.invalid/p.png';
+      });
+      return { controlled, blocked };
+    })()`);
+    const doc = lastDocument || { headers: {} };
+    report('App after service-worker reload: page came from the service worker', doc.fromServiceWorker === true && doc.status === 200, JSON.stringify({ fromServiceWorker: doc.fromServiceWorker, status: doc.status }));
+    report('App after service-worker reload: CSP still enforced', probe.controlled && probe.blocked, JSON.stringify(probe));
+    const framing = doc.fromServiceWorker === true && doc.headers['x-frame-options'] === 'DENY' && /frame-ancestors 'none'/.test(doc.headers['content-security-policy'] || '');
+    report('App after service-worker reload: framing protection kept (X-Frame-Options DENY + frame-ancestors)', framing, JSON.stringify({ fromServiceWorker: doc.fromServiceWorker, xfo: doc.headers['x-frame-options'] || null, csp: !!doc.headers['content-security-policy'] }));
+
+    // 6) Fully offline: the GPL "Source code" link must still be added (its script is precached with the shell)
+    await s('Network.emulateNetworkConditions', { offline: true, latency: 0, downloadThroughput: -1, uploadThroughput: -1 });
+    try {
+      await open(`${BASE}${DEMO}`);
+      await sleep(3000);
+      const link = await evaluate(`(() => { const a = document.getElementById('d2d-source-link'); return a ? a.getAttribute('href') : null; })()`);
+      const off = lastDocument || {};
+      report('App offline (service worker only): "Source code" link shown', off.fromServiceWorker === true && link === 'source/', JSON.stringify({ fromServiceWorker: off.fromServiceWorker, href: link }));
+    } finally {
+      await s('Network.emulateNetworkConditions', { offline: false, latency: 0, downloadThroughput: -1, uploadThroughput: -1 });
+    }
+  }
+} catch (err) {
+  report('Check ran to completion', false, err.message);
+} finally {
+  try { await send('Browser.close'); } catch { /* already gone */ }
+  ws.close();
+  await sleep(300);
+  try { fs.rmSync(profile, { recursive: true, force: true }); } catch { /* temp dir */ }
+}
+
+if (failures.length) {
+  console.error(`\n✖ Privacy check failed (${failures.length})`);
+  process.exit(1);
+}
+console.log('\n✔ Privacy check passed');

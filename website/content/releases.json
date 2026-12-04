@@ -1,0 +1,66 @@
+{
+  "$comment": "Chronological changelog (newest first). Prepend a new release object here and run `npm run build` to publish it on /changelog/ and /da/changelog/. Set per-release `status` ('pre-release' | 'released') and optional `featureId` on highlights to deep-link into /features/.",
+  "releases": [
+    {
+      "version": "1.0.0-beta.1",
+      "date": "2026-12-04",
+      "status": "pre-release",
+      "headlineEn": "First public Beta — familiar 2D drafting, CNC/maker tools, parametric 2D & open formats",
+      "headlineDa": "Første offentlige Beta — velkendt 2D-tegning, CNC/maker-værktøjer, parametrisk 2D & åbne formater",
+      "headlinePreEn": "First public Beta (in preparation) — familiar 2D drafting, CNC/maker tools, parametric 2D & open formats",
+      "headlinePreDa": "Første offentlige Beta (under klargøring) — velkendt 2D-tegning, CNC/maker-værktøjer, parametrisk 2D & åbne formater",
+      "summaryEn": "Built in Denmark by Ole Bisballe Wiedemann as a free, GPL-3.0-or-later, local-first 2D CAD studio for freelancers, small studios, workshops, makers and anyone who just received a DWG — without CAD subscriptions.",
+      "summaryDa": "Bygget i Danmark af Ole Bisballe Wiedemann som et gratis, GPL-3.0-or-later, lokalt 2D CAD-værktøj til freelancere, små tegnestuer, værksteder, makers og alle der lige har fået tilsendt en DWG — uden CAD-abonnement.",
+      "highlights": [
+        {
+          "tagEn": "View & measure",
+          "tagDa": "Åbn & mål",
+          "featureId": "inspect-measure-compare",
+          "commands": ["MEASUREGEOM", "COUNT", "DWGCOMPARE", "PLOT", "PUBLISH"],
+          "en": "Inspect received DWG/DXF files locally without an account: hover-measure cursor-to-edge distances and areas, tally blocks in one click, compare two open drawing tabs with revision clouds, and export single-sheet (PLOT) or multi-sheet (PUBLISH) vector PDFs.",
+          "da": "Gennemgå modtagne DWG/DXF-filer lokalt uden konto: mål afstande og arealer ved hover, tæl blokke på ét klik, sammenlign to åbne tegnefaner med revisionsskyer og eksportér enkeltark (PLOT) eller flere ark (PUBLISH) som vektor-PDF."
+        },
+        {
+          "tagEn": "CNC & makers",
+          "tagDa": "CNC & makers",
+          "featureId": "geomdoctor-kerf-nest",
+          "commands": ["GEOMDOCTOR", "KERFCOMP", "NEST", "DOGBONE", "FINGERJOINT", "TABSLOT", "CUTLIST", "GCODEOUT"],
+          "en": "Cut-file preparation: duplicate & micro-gap cleanup, open-contour selection, kerf compensation, circular dog-bones, finger-joints, true-shape 2D nesting, grain-aware cut lists and basic 2D GRBL/ISO router G-code.",
+          "da": "Klargøring af skærefiler: oprydning af dubletter og små huller, markering af åbne konturer, kerf-kompensation, cirkulære dog-bones, fingersamlinger, 2D nesting, skæreliste med åreretning og enkel 2D GRBL/ISO fræse-G-code."
+        },
+        {
+          "tagEn": "Parametric & blocks",
+          "tagDa": "Parametrisk & blokke",
+          "featureId": "dof-constraints",
+          "commands": ["GEOMCONSTRAINT", "DIMCONSTRAINT", "PARAMETERS", "DOFCHECK", "DYNBLOCKEDITOR"],
+          "en": "2D geometric & dimensional constraints with formula parameters, rollback-safe solver, live Degrees-of-Freedom checks, visual Dynamic Block authoring and 69+ built-in symbols.",
+          "da": "2D geometriske og dimensionelle bindinger med formler, rollback-sikker solver, live frihedsgradstjek (DOFCHECK), visuel Dynamic Block Editor og 69+ indbyggede symboler."
+        },
+        {
+          "tagEn": "Drafting & UX",
+          "tagDa": "Tegning & arbejdsgang",
+          "featureId": "lt-workflow-essentials",
+          "commands": ["SYMOFFSET", "MIDLINE", "SLOT", "MSTRETCH", "HATCHLEAKS", "DYNMODE", "PURE2D"],
+          "en": "Classic AutoCAD-style command line with {{stats.commands}} commands and {{stats.aliases}} aliases, Shift+Right-Click one-shot OSNAPs, editable F12 HUD, gap-tolerant hatching with leak markers and Z=0 plane lock.",
+          "da": "Klassisk kommandolinje med {{stats.commands}} kommandoer og {{stats.aliases}} aliaser, Shift+højreklik engangs-OSNAP, redigerbar F12 HUD, hul-tolerant skravering med lækage-markering og Z=0-lås."
+        },
+        {
+          "tagEn": "Trades & review",
+          "tagDa": "Fagområder & gennemgang",
+          "featureId": "shareviewer-walls",
+          "commands": ["SHAREVIEWER", "IMPORTREDLINES", "WALLOPENING", "ROOMTAG", "WIRECONNECT", "WORKSHEET"],
+          "en": "Standalone offline HTML redline viewer with JSON markup import onto TRACE layers, auto-splitting smart 2D walls, room area tags, smart rerouting electrical wires and live BOM worksheets.",
+          "da": "Selvstændig offline HTML redline-viewer med JSON-import til TRACE-lag, smarte 2D-vægge med automatiske åbninger, rum-tags, smarte ortogonale el-ledninger og live-styklister."
+        },
+        {
+          "tagEn": "Files & scripting",
+          "tagDa": "Filer & scripting",
+          "featureId": "dwg-dxf-pdf",
+          "commands": ["PDFIMPORT", "SVGIMPORT", "CALIBRATE", "DWGOUTMODERN", "UNITSWITCH", "SAVEGIT", "JSRUN"],
+          "en": "Local reading of supported 2D content in binary DWG from R9 through the 2018 DWG format (AC1004–AC1032, used by AutoCAD 2018–2027), editable vector PDF & supported SVG import, 2-point calibration, metric ↔ imperial unit switch, Git-friendly .f2d save and Desk2D's supported sandboxed JS + LISP scripting.",
+          "da": "Lokal læsning af understøttet 2D-indhold i binær DWG fra R9 til 2018-formatet (AC1004–AC1032, brugt af AutoCAD 2018–2027), redigerbar vektor-PDF og understøttet SVG-import, 2-punkts kalibrering, metrisk ↔ imperial enhedsskift, Git-venlig .f2d og Desk2D's understøttede sandboxed JS + LISP."
+        }
+      ]
+    }
+  ]
+}

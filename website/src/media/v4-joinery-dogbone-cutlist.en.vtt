@@ -1,0 +1,17 @@
+WEBVTT
+
+1
+00:00:00.650 --> 00:00:03.950
+DOGBONE (Ø6 mm): Add circular Ø6 mm router-bit corner reliefs to CNC pocket
+
+2
+00:00:03.950 --> 00:00:06.800
+FINGERJOINT: Generate kerf-compensated parametric finger-joint box panel
+
+3
+00:00:06.800 --> 00:00:08.660
+TABSLOT: Generate matching tab edge & 3 interlocking slots
+
+4
+00:00:08.660 --> 00:00:12.130
+CUTLIST (BOM): Auto-generate woodworking Cut List with grain angle & m² area

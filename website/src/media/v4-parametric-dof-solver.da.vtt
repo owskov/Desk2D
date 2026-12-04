@@ -1,0 +1,13 @@
+WEBVTT
+
+1
+00:00:00.660 --> 00:00:02.660
+DOFCHECK: Live DOF-farver: 3 grønne fuldt bundne, 2 blå under-bundne, 0 konflikter
+
+2
+00:00:02.660 --> 00:00:07.600
+PARAMETERS (H = 95): Styr beslaghøjde fra H=70 til H=95 mm via formelvariabel
+
+3
+00:00:07.600 --> 00:00:10.530
+Solved (120 × 95 mm): Lukket beslag opdateret rent til 95 mm — 0 over-bundne konflikter

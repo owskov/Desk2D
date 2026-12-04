@@ -1,0 +1,21 @@
+WEBVTT
+
+1
+00:00:00.260 --> 00:00:03.440
+MIDLINE: Tegn linje symmetrisk ud fra midtpunkt
+
+2
+00:00:03.440 --> 00:00:07.230
+SYMOFFSET: Dobbeltsidet symmetrisk offset (±10 mm) med lige endelukning
+
+3
+00:00:07.230 --> 00:00:11.230
+RECTANG F: Rektangel-konstruktør med afrundede hjørner (R=8 mm)
+
+4
+00:00:11.230 --> 00:00:21.720
+SLOT + SLOTEQUAL: Lige og buede slidser udlignet til 14 mm bredde
+
+5
+00:00:21.720 --> 00:00:24.540
+PURE2D: Garanteret Z=0 ren 2D-audit — nul 3D-drift

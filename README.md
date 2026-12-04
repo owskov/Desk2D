@@ -62,6 +62,7 @@ npm run dev              # Local development server (clean v1 UI)
 - [`docs/TEST_PLAN.md`](./docs/TEST_PLAN.md) — Phased Test & Stabilization Plan (Waves 1–5 CAD corpus scale-up & defect promotion roadmap)
 - [`docs/TEST_HISTORY.md`](./docs/TEST_HISTORY.md) — Auto-generated version, feature & CAD format verification ledger
 - [`docs/TEST_LAB_ARCHITECTURE.md`](./docs/TEST_LAB_ARCHITECTURE.md) — Council-approved Test Lab architecture specification
+- [`AGENTS.md`](./AGENTS.md) — Public repository engineering, privacy & security rules for AI agents and contributors
 - [`CONTRIBUTING.md`](./CONTRIBUTING.md) — Contribution guidelines & PR checks
 - [`SECURITY.md`](./SECURITY.md) — Local-first privacy architecture & vulnerability reporting
 - [`LICENSE`](./LICENSE) — Full official GNU General Public License v3.0 text (`GPL-3.0-or-later`)

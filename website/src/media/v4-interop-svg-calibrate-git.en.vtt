@@ -1,0 +1,17 @@
+WEBVTT
+
+1
+00:00:00.310 --> 00:00:02.680
+SVGIMPORT: Import vector .svg paths & circles into native CAD layers
+
+2
+00:00:02.680 --> 00:00:06.050
+SIMPLIFYCURVES: Reduce dense micro-segments while preserving exact curve geometry
+
+3
+00:00:06.050 --> 00:00:11.910
+CALIBRATE: 2-point scale calibration updates bracket & dim 150 → 200 mm
+
+4
+00:00:11.910 --> 00:00:16.770
+PREEXPORTAUDIT + SAVEGIT: Run preflight drawing audit & save deterministic Git-friendly .f2d

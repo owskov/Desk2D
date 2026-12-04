@@ -528,6 +528,34 @@ export function decodeBinaryDxfToAscii(bytes: Uint8Array): string {
  * - R2007+ (`AC1021+`) and unversioned files try strict UTF-8 first, falling back to `$DWGCODEPAGE` / `windows-1252`.
  */
 export function decodeDxfBytes(bytes: Uint8Array): string {
+  // Detect Bentley MicroStation DGN v7 (2D: 08 09 FE 02, 3D: C8 09 FE 02) and DGN v8 / OLE2 Compound File (D0 CF 11 E0 A1 B1 1A E1)
+  if (
+    bytes.length >= 4 &&
+    (bytes[0] === 0x08 || bytes[0] === 0xc8) &&
+    bytes[1] === 0x09 &&
+    bytes[2] === 0xfe &&
+    bytes[3] === 0x02
+  ) {
+    const dimLabel = bytes[0] === 0xc8 ? '3D' : '2D';
+    throw new Error(
+      `Failed to decode DXF: file is a binary ${dimLabel} DGN (IGDS v7) design file renamed as .dxf — please export as DXF or DWG.`,
+    );
+  }
+  if (
+    bytes.length >= 8 &&
+    bytes[0] === 0xd0 &&
+    bytes[1] === 0xcf &&
+    bytes[2] === 0x11 &&
+    bytes[3] === 0xe0 &&
+    bytes[4] === 0xa1 &&
+    bytes[5] === 0xb1 &&
+    bytes[6] === 0x1a &&
+    bytes[7] === 0xe1
+  ) {
+    throw new Error(
+      'Failed to decode DXF: file is an OLE2 / MicroStation DGN v8 compound binary file renamed as .dxf — please export as DXF or DWG.',
+    );
+  }
   if (isBinaryDxfBytes(bytes)) {
     return decodeBinaryDxfToAscii(bytes);
   }
@@ -667,12 +695,33 @@ interface DxfPair {
 function tokenizeDxf(text: string): DxfPair[] {
   const lines = text.replace(/\r\n/g, '\n').replace(/\r/g, '\n').split('\n');
   const pairs: DxfPair[] = [];
-  for (let i = 0; i + 1 < lines.length; i += 2) {
-    const code = parseInt(lines[i].trim(), 10);
-    if (Number.isNaN(code)) continue;
+  let i = 0;
+  while (i + 1 < lines.length) {
+    const rawCode = lines[i].trim();
+    if (!/^-?\d+$/.test(rawCode)) {
+      // Resynchronize by 1 line on malformed stray lines instead of staying permanently out-of-phase
+      i += 1;
+      continue;
+    }
+    const code = parseInt(rawCode, 10);
+    // Recover from third-party DXF writers that omit an empty HEADER string value line (e.g. `9\n$MENU\n1\n9\n$ELEVATION`)
+    const prevPair = pairs.length > 0 ? pairs[pairs.length - 1] : null;
+    if (
+      (code === 1 || code === 2 || code === 3) &&
+      prevPair?.code === 9 &&
+      prevPair.value.startsWith('$') &&
+      lines[i + 1].trim() === '9' &&
+      i + 2 < lines.length &&
+      lines[i + 2].trim().startsWith('$')
+    ) {
+      pairs.push({ code, value: '' });
+      i += 1;
+      continue;
+    }
     // Preserve leading/trailing whitespace on text content codes (1, 3, 300..309)
     const preserveSpaces = code === 1 || code === 3 || (code >= 300 && code <= 309);
     pairs.push({ code, value: preserveSpaces ? lines[i + 1] : lines[i + 1].trim() });
+    i += 2;
   }
   return pairs;
 }

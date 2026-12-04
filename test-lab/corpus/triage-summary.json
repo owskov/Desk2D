@@ -1,0 +1,351 @@
+{
+  "ok": true,
+  "evaluatedAt": "2026-12-04T13:55:12.335Z",
+  "policyVersion": 1,
+  "reportValidation": {
+    "ok": true,
+    "errors": []
+  },
+  "appliedPolicyLimits": {
+    "maxRegressionsPerCluster": 1,
+    "maxEdgeCasesPerKind": 1,
+    "targetFeatureDonors": 4,
+    "requiresDefectId": true,
+    "createSyntheticPublicReproducer": true
+  },
+  "workerBundleSha256": "c4e8f85d9c5a617340b4318b82407b80d1916b9c61edc42ea9046f3c72dede70",
+  "inputListSha256": "744644ad7547567c3057de832b7ef625d04f2065de8403705301f10dd5c77085",
+  "inputContentSha256": "3949d099475c9e373c9313fb84ba553ff350749d59bbb98458d8f955eabc93c5",
+  "discovery": {
+    "totalFilesSeen": 13181,
+    "eligibleFilesCount": 13178,
+    "excludedOverMaxBytes": 3,
+    "maxBytes": 26214400,
+    "dirReadErrorCount": 0,
+    "statErrorCount": 0,
+    "reconciled": true
+  },
+  "batchDiscoveredTotal": 13178,
+  "batchSampledOut": 0,
+  "batchTestedTotal": 13178,
+  "batchPassCount": 13037,
+  "batchAnomalyCount": 141,
+  "batchPassRatePct": 98.93,
+  "roundTripAttempted": 1927,
+  "roundTripReparsedOk": 1927,
+  "roundTripCountPreserved": 1719,
+  "roundTripCountChanged": 208,
+  "roundTripFailed": 0,
+  "siblingPairsEvaluated": 177,
+  "siblingPairsDivergent": 46,
+  "versionBreakdown": {
+    "DWG:AC1021": {
+      "total": 210,
+      "pass": 209,
+      "fail": 1
+    },
+    "DWG:AC1015": {
+      "total": 480,
+      "pass": 480,
+      "fail": 0
+    },
+    "DWG:AC1018": {
+      "total": 58,
+      "pass": 58,
+      "fail": 0
+    },
+    "DWG:AC1012": {
+      "total": 134,
+      "pass": 134,
+      "fail": 0
+    },
+    "DWG:AC1009": {
+      "total": 25,
+      "pass": 25,
+      "fail": 0
+    },
+    "DWG:AC1032": {
+      "total": 7,
+      "pass": 7,
+      "fail": 0
+    },
+    "DWG:AC1014": {
+      "total": 399,
+      "pass": 399,
+      "fail": 0
+    },
+    "DWG:AC1024": {
+      "total": 236,
+      "pass": 236,
+      "fail": 0
+    },
+    "DWG:AC1027": {
+      "total": 24,
+      "pass": 24,
+      "fail": 0
+    },
+    ".DWG:UNKNOWN": {
+      "total": 1,
+      "pass": 0,
+      "fail": 1
+    },
+    "DWG_DWT:AC1015": {
+      "total": 132,
+      "pass": 120,
+      "fail": 12
+    },
+    "DXF:AC1032": {
+      "total": 6,
+      "pass": 6,
+      "fail": 0
+    },
+    "DXF:AC1015": {
+      "total": 3847,
+      "pass": 3846,
+      "fail": 1
+    },
+    "DXF:AC1009": {
+      "total": 4335,
+      "pass": 4334,
+      "fail": 1
+    },
+    "DXF:AC1018": {
+      "total": 496,
+      "pass": 496,
+      "fail": 0
+    },
+    "DXF:AC1021": {
+      "total": 861,
+      "pass": 861,
+      "fail": 0
+    },
+    "DXF:UNKNOWN": {
+      "total": 83,
+      "pass": 0,
+      "fail": 83
+    },
+    "DXF:AC1012": {
+      "total": 484,
+      "pass": 484,
+      "fail": 0
+    },
+    "DXF:AC1014": {
+      "total": 318,
+      "pass": 318,
+      "fail": 0
+    },
+    "DXF:NO_HEADER_SECTION": {
+      "total": 530,
+      "pass": 530,
+      "fail": 0
+    },
+    "DXF:AC1024": {
+      "total": 441,
+      "pass": 399,
+      "fail": 42
+    },
+    "DXF:AC1027": {
+      "total": 30,
+      "pass": 30,
+      "fail": 0
+    },
+    "DXF:HEADER_NO_ACADVER": {
+      "total": 31,
+      "pass": 31,
+      "fail": 0
+    },
+    "DWG_MISNAMED_DXF:AC1021": {
+      "total": 8,
+      "pass": 8,
+      "fail": 0
+    },
+    "DWG_MISNAMED_DXF:AC1015": {
+      "total": 2,
+      "pass": 2,
+      "fail": 0
+    }
+  },
+  "corpusVerification": {
+    "totalPinnedCorpusFiles": 94,
+    "uniqueSha256Count": 94,
+    "uncoveredPassingBuckets": [],
+    "regressionPublicReproducerCoverage": {
+      "policyEnforced": true,
+      "publicRegressionDefectIds": [
+        "REG-01",
+        "REG-02",
+        "REG-03",
+        "REG-04",
+        "REG-05",
+        "REG-07"
+      ],
+      "localRegressionsChecked": 3,
+      "coveredLocalRegressions": [
+        {
+          "defectId": "REG-01",
+          "guardKind": "public_corpus_file"
+        },
+        {
+          "defectId": "REG-06",
+          "guardKind": "public_unit_guard",
+          "guard": "src/engine/councilFixes.test.ts:R42"
+        },
+        {
+          "defectId": "REG-07",
+          "guardKind": "public_corpus_file"
+        }
+      ],
+      "uncoveredLocalRegressions": [],
+      "ok": true
+    }
+  },
+  "triageCounts": {
+    "selectedCandidates": 13,
+    "promotedVerified": 0,
+    "alreadyInCorpusBySha256": 13,
+    "sourceMissingSkipped": 0,
+    "sourceModifiedSinceScanSkipped": 0,
+    "missingScanSha256Skipped": 0,
+    "unselectedHealthyInCoveredBuckets": 13030,
+    "unselectedHealthyInUncoveredBuckets": 0,
+    "unselectedAnomalyClusterSiblings": 135,
+    "reconciledSum": 13178,
+    "reconciledMatchesBatchTested": true,
+    "byRole": {
+      "edge-case": 9,
+      "feature-donor": 4
+    }
+  },
+  "anonymizedDecisions": [
+    {
+      "role": "edge-case",
+      "clusterCategory": "dxf_parse_error",
+      "clusterCount": 83,
+      "detectedVersion": "UNKNOWN",
+      "sizeBytes": 16384,
+      "action": "already_in_corpus",
+      "corpusId": "dbx-edge-a7adb866-dxf",
+      "sha256Prefix": "a7adb8666b9e"
+    },
+    {
+      "role": "edge-case",
+      "clusterCategory": "silent_zero_entities",
+      "clusterCount": 42,
+      "detectedVersion": "AC1024",
+      "sizeBytes": 274792,
+      "action": "already_in_corpus",
+      "corpusId": "dbx-edge-05337aa8-dxf",
+      "sha256Prefix": "05337aa8a209"
+    },
+    {
+      "role": "edge-case",
+      "clusterCategory": "silent_zero_entities",
+      "clusterCount": 13,
+      "detectedVersion": "AC1015",
+      "sizeBytes": 21977,
+      "action": "already_in_corpus",
+      "corpusId": "dbx-edge-4d773f76-dwt",
+      "sha256Prefix": "4d773f764ca8"
+    },
+    {
+      "role": "edge-case",
+      "clusterCategory": "empty_0b",
+      "clusterCount": 1,
+      "detectedVersion": null,
+      "sizeBytes": 0,
+      "action": "already_in_corpus",
+      "corpusId": "dbx-19-dwg-empty_0b",
+      "sha256Prefix": "e3b0c44298fc"
+    },
+    {
+      "role": "edge-case",
+      "clusterCategory": "libredwg_err64",
+      "clusterCount": 1,
+      "detectedVersion": "AC1021",
+      "sizeBytes": 430624,
+      "action": "already_in_corpus",
+      "corpusId": "dbx-11-dwg-ac1021",
+      "sha256Prefix": "c55c7b35603d"
+    },
+    {
+      "role": "edge-case",
+      "clusterCategory": "silent_zero_entities",
+      "clusterCount": 1,
+      "detectedVersion": "AC1009",
+      "sizeBytes": 7461,
+      "action": "already_in_corpus",
+      "corpusId": "dbx-edge-d90eead4-dxf",
+      "sha256Prefix": "d90eead454cd"
+    },
+    {
+      "role": "edge-case",
+      "clusterCategory": "extreme_coords",
+      "clusterCount": 1,
+      "detectedVersion": "AC1021",
+      "sizeBytes": 151776,
+      "action": "already_in_corpus",
+      "corpusId": "dbx-edge-extreme_coords-d19dcb59",
+      "sha256Prefix": "d19dcb592b50"
+    },
+    {
+      "role": "edge-case",
+      "clusterCategory": "high_entities",
+      "clusterCount": 1,
+      "detectedVersion": "AC1009",
+      "sizeBytes": 4336709,
+      "action": "already_in_corpus",
+      "corpusId": "dbx-edge-high_entities-9f14ed07",
+      "sha256Prefix": "9f14ed070fc6"
+    },
+    {
+      "role": "edge-case",
+      "clusterCategory": "many_layouts",
+      "clusterCount": 1,
+      "detectedVersion": "AC1018",
+      "sizeBytes": 203253,
+      "action": "already_in_corpus",
+      "corpusId": "dbx-edge-many_layouts-6902b332",
+      "sha256Prefix": "6902b332dc33"
+    },
+    {
+      "role": "feature-donor",
+      "clusterCategory": "feature_donor",
+      "clusterCount": 1,
+      "detectedVersion": "AC1018",
+      "sizeBytes": 522545,
+      "action": "already_in_corpus",
+      "corpusId": "dbx-donor-01-dxf-ac1018",
+      "sha256Prefix": "3d36fa76c1ca"
+    },
+    {
+      "role": "feature-donor",
+      "clusterCategory": "feature_donor",
+      "clusterCount": 1,
+      "detectedVersion": "AC1021",
+      "sizeBytes": 571696,
+      "action": "already_in_corpus",
+      "corpusId": "dbx-donor-02-dxf-ac1021",
+      "sha256Prefix": "20486d22c738"
+    },
+    {
+      "role": "feature-donor",
+      "clusterCategory": "feature_donor",
+      "clusterCount": 1,
+      "detectedVersion": "AC1015",
+      "sizeBytes": 492271,
+      "action": "already_in_corpus",
+      "corpusId": "dbx-donor-03-dxf-ac1015",
+      "sha256Prefix": "a1ac5ca4c9bd"
+    },
+    {
+      "role": "feature-donor",
+      "clusterCategory": "feature_donor",
+      "clusterCount": 1,
+      "detectedVersion": "AC1015",
+      "sizeBytes": 501035,
+      "action": "already_in_corpus",
+      "corpusId": "dbx-donor-04-dwg-ac1015",
+      "sha256Prefix": "0f78876de3c7"
+    }
+  ]
+}

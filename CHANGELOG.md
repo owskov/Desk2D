@@ -9,6 +9,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Placeholder for upcoming v1.x bug fixes and drafting improvements (see `docs/VERSIONING_AND_RELEASES.md`).
 
+## [1.0.0-beta.1] - 2026-12-04
+
+First public Beta release of Desk2D (`GPL-3.0-or-later`), available as both a zero-install local browser edition (`https://desk2d.com/app/`) and a portable Windows x64 package.
+
+### Added
+- **Public Beta Distribution & Website (`desk2d.com`):**
+  - Zero-cookie, strict-CSP bilingual website (English `/` and Danish `/da/`) with feature catalog, interactive comparison table, changelog, and privacy-first `/feedback/` workflow.
+  - Clean v1 browser edition published at `/app/` with channel-specific GPL-3.0-or-later corresponding source archive at `/app/source/` and standalone Windows x64 source archive alongside the portable ZIP.
+  - Public open-source repository governance (`AGENTS.md`, `CONTRIBUTING.md`, `SECURITY.md`, `LICENSE`, `LICENSES.md`).
+- **CNC / Maker, Parametric, Trades & Review Toolset:**
+  - Cut-file preparation (`GEOMDOCTOR`, `KERFCOMP`, `NEST`, `DOGBONE`, `FINGERJOINT`, `TABSLOT`, `CUTLIST`, `GCODEOUT`).
+  - 2D geometric & dimensional constraints (`GEOMCONSTRAINT`, `DIMCONSTRAINT`, `PARAMETERS`, `DOFCHECK`) and visual Dynamic Block Editor (`DYNBLOCKEDITOR`).
+  - Drafting & review tools (`MEASUREGEOM`, `COUNT`, `DWGCOMPARE`, `SHAREVIEWER`, `IMPORTREDLINES`, `WALLOPENING`, `ROOMTAG`, `WIRECONNECT`, `WORKSHEET`, `PLOT`, `PUBLISH`).
+- **CAD Format Hardening & Test Lab:**
+  - Hardened binary DWG (R9–R2018 / AC1004–AC1032), ASCII/Binary DXF, Inventor DXF blocks, SVG, and DWT parsing with CSP compliance and regression corpus tests.
+
 ## [1.0.0] - 2026-12-03
 
 First public v1 release of the strictly 2D CAD drafting studio (clean v1 build without AI UI, GPL-3.0-or-later, Windows App + Web modes).

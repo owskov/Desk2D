@@ -22,9 +22,9 @@ if (!arg) {
 const pkgPath = path.join(root, 'package.json');
 const pkg = JSON.parse(fs.readFileSync(pkgPath, 'utf8'));
 const cur = String(pkg.version || '1.0.0');
-const match = cur.match(/^(\d+)\.(\d+)\.(\d+)$/);
+const match = cur.match(/^(\d+)\.(\d+)\.(\d+)(?:-[0-9A-Za-z.-]+)?$/);
 if (!match) {
-  console.error(`Current package.json version "${cur}" is not valid X.Y.Z SemVer.`);
+  console.error(`Current package.json version "${cur}" is not valid SemVer (X.Y.Z or X.Y.Z-prerelease).`);
   process.exit(1);
 }
 let [major, minor, patch] = [Number(match[1]), Number(match[2]), Number(match[3])];

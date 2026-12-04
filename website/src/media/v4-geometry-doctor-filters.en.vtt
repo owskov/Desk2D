@@ -1,0 +1,21 @@
+WEBVTT
+
+1
+00:00:00.560 --> 00:00:02.740
+SELDUPLICATES: Isolate 3 overlapping duplicate entities instantly
+
+2
+00:00:02.740 --> 00:00:04.490
+SELZERO: Detect 2 degenerate zero-length CNC defects
+
+3
+00:00:04.490 --> 00:00:06.460
+SELOPENCRV: Highlight open unclosed curves before laser cutting
+
+4
+00:00:06.460 --> 00:00:08.610
+GEOMDOCTOR: Remove duplicates, merge collinear lines, heal gaps & close loops
+
+5
+00:00:08.610 --> 00:00:11.590
+SELCLOSED: 6 closed cut contours verified (holes + L-pocket) — 0 open endpoints

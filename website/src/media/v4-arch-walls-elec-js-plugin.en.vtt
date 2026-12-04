@@ -1,0 +1,21 @@
+WEBVTT
+
+1
+00:00:00.610 --> 00:00:03.800
+WALLOPENING: Snap door block to MLINE wall & cut clean geometric opening
+
+2
+00:00:03.800 --> 00:00:06.100
+ROOMTAG: Detect enclosed room boundary & stamp live 14.79 m² tag
+
+3
+00:00:06.100 --> 00:00:12.580
+WIRECONNECT + Auto-Reroute: Route orthogonal net W001 & auto-reroute live when moving K1
+
+4
+00:00:12.580 --> 00:00:16.200
+JSRUN (Sandboxed AST): Execute CSP-safe JavaScript macro in isolated Web Worker
+
+5
+00:00:16.200 --> 00:00:18.590
+All Modules Live: Wall opening + 14.79 m² tag + rerouted wire + JS-generated flange

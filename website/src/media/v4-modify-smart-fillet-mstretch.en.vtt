@@ -1,0 +1,21 @@
+WEBVTT
+
+1
+00:00:00.510 --> 00:00:07.020
+FILLET -> FILLETRAD: Apply smart R16 fillet, then live-edit radius to R26 in place
+
+2
+00:00:07.020 --> 00:00:12.630
+RESTORECORNER: Restore exact original sharp corner, then re-fillet to R18
+
+3
+00:00:12.630 --> 00:00:18.570
+MSTRETCH: Stretch both twin lugs simultaneously across 2 crossing windows
+
+4
+00:00:18.570 --> 00:00:24.460
+PERSISTSEL + GRANULARUNDO: Keep selection after MOVE & preserve view during Undo
+
+5
+00:00:24.460 --> 00:00:29.230
+ARRAYEDIT: Live-update associative 2×2 bolt array to 3×3 (9 bolts)

@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import {
   allocateUniqueTableHandle,
   arctextGlyphs,
@@ -93,7 +93,9 @@ import {
 import { repairDimensionVertexRefs, syncAssociativeDimensions, syncAssociativeHatches } from '@parametric/index';
 import { computeFilletLines, dist, generateHatchSegments, intersectCircleCircle, intersectInfiniteLineCircle, intersectSegmentArc, intersectSegments, matBlockTransform, pointInPolygon, polygonArea, polygonBooleanArea, triangulateLoops2D } from '@geom/index';
 import { deserializeProject, exportDocumentToPdf, exportDocumentToSvg, exportMultiLayoutPdf, summarizePdfExportSimplifications } from '@export/index';
-import { convertLibreDwgPtrToCadDocument, dwgDatabaseToCadDocument, getLibreDwg, parseDwg, summarizeDwgExportSimplifications, writeDwg } from '@dwg/index';
+import * as dwgCodec from '@dwg/index';
+import { convertLibreDwgPtrToCadDocument, dwgDatabaseToCadDocument, evaluateDwgReadStatus, getLibreDwg, parseDwg, summarizeDwgExportSimplifications, writeDwg } from '@dwg/index';
+import { AgentSessionManager, executeAgentTool } from '@agent/index';
 import { cleanAutoCadMText, decodeDxfBytes, parseDxf, parseDxfWithStats, summarizeDxfExportSimplifications, writeDxf } from '@dxf/index';
 import {
   classifyCjkPdfFont,
@@ -10776,5 +10778,192 @@ describe('Council R40 Final Hardening Suite — Exclusive Analytical Linear×Ell
       expect(invDoc.entities[0].position).toEqual({ x: 100, y: 200 });
     }
     expect(invDoc.blocks['*I7']?.entities).toHaveLength(1);
+
+    // 5. DGN v7 (2D & 3D IGDS) and OLE2 / DGN v8 binary files misnamed as .dxf give clear format guidance
+    const fakeDgn2d = new Uint8Array([0x08, 0x09, 0xfe, 0x02, 0x01, 0x08, 0x00, 0x00]);
+    expect(() => decodeDxfBytes(fakeDgn2d)).toThrow(/2D DGN \(IGDS/i);
+    const fakeDgn3d = new Uint8Array([0xc8, 0x09, 0xfe, 0x02, 0x01, 0x08, 0x00, 0x00]);
+    expect(() => decodeDxfBytes(fakeDgn3d)).toThrow(/3D DGN \(IGDS/i);
+    const fakeDgnV8 = new Uint8Array([0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1, 0x00, 0x00]);
+    expect(() => decodeDxfBytes(fakeDgnV8)).toThrow(/OLE2 \/ MicroStation DGN v8/i);
+
+    // 6. DEFECT-08: summarizeDwgExportSimplifications emits 0 notices on lossless ACI/default-lineweight docs,
+    // and emits TrueColor/lineweight notice when non-ACI TrueColor or explicit lineweight is present in model OR block definitions
+    const losslessDoc = createBlankDocument('LosslessAc1004', 'mm');
+    losslessDoc.layers = [
+      { name: '0', color: '#e6edf3', linetype: 'CONTINUOUS', lineweight: 0.25, visible: true, frozen: false, locked: false, printable: true },
+    ];
+    losslessDoc.dimStyles = losslessDoc.dimStyles ? [losslessDoc.dimStyles[0]] : [];
+    losslessDoc.entities.push({
+      id: 'l_lossless',
+      type: 'line',
+      layer: '0',
+      color: 'BYLAYER',
+      linetype: 'BYLAYER',
+      lineweight: -1,
+      ltscale: 1,
+      p1: { x: 0, y: 0 },
+      p2: { x: 100, y: 0 },
+    });
+    expect(summarizeDwgExportSimplifications(losslessDoc)).toEqual([]);
+    losslessDoc.entities[0].color = '#123456';
+    expect(summarizeDwgExportSimplifications(losslessDoc).some((s) => /TrueColor/i.test(s))).toBe(true);
+    // Block-only TrueColor & lineweight must ALSO be detected because AC1004 explodes blocks on export!
+    losslessDoc.entities[0].color = 'BYLAYER';
+    losslessDoc.blocks['BLK_TC'] = {
+      name: 'BLK_TC',
+      basePoint: { x: 0, y: 0 },
+      entities: [
+        {
+          id: 'blk_l1',
+          type: 'line',
+          layer: '0',
+          color: '#123456',
+          linetype: 'BYLAYER',
+          lineweight: -1,
+          ltscale: 1,
+          p1: { x: 0, y: 0 },
+          p2: { x: 10, y: 0 },
+        },
+      ],
+    };
+    expect(summarizeDwgExportSimplifications(losslessDoc).some((s) => /TrueColor/i.test(s))).toBe(true);
+    losslessDoc.blocks['BLK_TC'].entities[0].color = 'BYLAYER';
+    losslessDoc.blocks['BLK_TC'].entities[0].lineweight = 0.5;
+    expect(summarizeDwgExportSimplifications(losslessDoc).some((s) => /lineweights/i.test(s))).toBe(true);
+    losslessDoc.blocks['BLK_TC'].entities[0].lineweight = -1;
+    expect(summarizeDwgExportSimplifications(losslessDoc).some((s) => /TrueColor|lineweights/i.test(s))).toBe(false);
+
+    // 7. Third-party DXF omitted HEADER string value resync (e.g. `9/$MENU` -> `1` -> `9/$ELEVATION`)
+    const omittedHeaderDxf = [
+      '0', 'SECTION', '2', 'HEADER',
+      '9', '$ACADVER', '1', 'AC1018',
+      '9', '$MENU', '1',
+      '9', '$ELEVATION', '40', '0.0',
+      '0', 'ENDSEC',
+      '0', 'SECTION', '2', 'ENTITIES',
+      '0', 'LINE', '8', '0', '10', '0', '20', '0', '11', '42', '21', '0',
+      '0', 'ENDSEC', '0', 'EOF',
+    ].join('\n');
+    const resyncDoc = parseDxf(omittedHeaderDxf, 'omitted-menu-val.dxf');
+    expect(resyncDoc.entities).toHaveLength(1);
+    expect(resyncDoc.entities[0].type).toBe('line');
+  });
+
+  it('R41 Council Hardening: POLYLINE_3D is not miscounted, block-def objects are not double-counted, and pre-AC1024 invalid DWGs fail closed', async () => {
+    // Mock LibreDWG dynapi ptr with:
+    // - *Model_Space owning one POLYLINE_3D (converted to POLYLINE3D by convertEx) + one REGION (omitted by convertEx)
+    // - UNUSED_BLK owning one 3DSOLID (inside a block definition, must NOT be counted as an omitted model/paper entity)
+    const objModelHdr = { kind: 'BLOCK_HEADER', name: '*Model_Space' };
+    const objBlkHdr = { kind: 'BLOCK_HEADER', name: 'UNUSED_BLK' };
+    const entPoly3d = { kind: 'POLYLINE_3D' };
+    const entRegion = { kind: 'REGION' };
+    const entSolidInBlk = { kind: '3DSOLID' };
+    const objects = [objModelHdr, objBlkHdr];
+    const mockLd: any = {
+      convertEx: () => ({
+        database: {
+          entities: [
+            {
+              type: 'POLYLINE3D',
+              layer: '0',
+              vertices: [{ x: 0, y: 0, z: 0 }, { x: 10, y: 0, z: 5 }],
+            },
+          ],
+          tables: { BLOCK_RECORD: { entries: [] }, LAYER: { entries: [] } },
+        },
+        stats: { unknownEntityCount: 0 },
+      }),
+      dwg_get_num_objects: () => objects.length,
+      dwg_get_object: (_ptr: number, i: number) => objects[i] ?? null,
+      dwg_object_get_dxfname: (o: any) => o.kind,
+      dwg_object_get_name: (o: any) => o.kind,
+      dwg_object_to_object_tio: (o: any) => o,
+      dwg_dynapi_entity_data: (tio: any, field: string) => (field === 'name' ? tio.name : null),
+      get_first_owned_entity: (hdr: any) =>
+        hdr === objModelHdr ? entPoly3d : hdr === objBlkHdr ? entSolidInBlk : null,
+      get_next_owned_entity: (hdr: any, cur: any) =>
+        hdr === objModelHdr && cur === entPoly3d ? entRegion : null,
+    };
+    const converted = convertLibreDwgPtrToCadDocument(mockLd, 1, 'mock-non2d.dwg', 'AC1024');
+    // POLYLINE_3D was imported as a polyline (not skipped), 3DSOLID inside UNUSED_BLK is excluded, only *Model_Space REGION counts (1)!
+    expect(converted.doc.entities.length).toBe(1);
+    expect(converted.unknownEntityCount).toBe(1);
+
+    // Truncated / zero-filled AC1015 DWG must reject cleanly (never silently recover)
+    const bogusAc1015 = new Uint8Array(256);
+    bogusAc1015.set(new TextEncoder().encode('AC1015'));
+    await expect(parseDwg(bogusAc1015, 'corrupt-ac1015.dwg')).rejects.toThrow(/Failed to decode DWG/i);
+
+    // Direct policy tests on evaluateDwgReadStatus (guards legacy INVALIDDWG fail-closed AND critical >=128 warnings):
+    // 1. Pre-AC1024 (AC1015/AC1018/AC1021) with INVALIDDWG=2048 MUST fail closed EVEN WHEN numObjs > 0!
+    expect(evaluateDwgReadStatus('AC1015', 2048, 123, 50).allow).toBe(false);
+    expect(evaluateDwgReadStatus('AC1018', 2048, 123, 50).allow).toBe(false);
+    expect(evaluateDwgReadStatus('AC1021', 2048, 123, 50).allow).toBe(false);
+    // 2. Modern section-map AC1024/AC1027/AC1032 with INVALIDDWG=2048 & numObjs > 0 recovers WITH recoveredWithError=2048
+    expect(evaluateDwgReadStatus('AC1024', 2048, 123, 50)).toEqual({ allow: true, recoveredWithError: 2048 });
+    expect(evaluateDwgReadStatus('AC1032', 2048, 123, 10)).toEqual({ allow: true, recoveredWithError: 2048 });
+    // 3. Any LibreDWG critical error (>=128, e.g. SECTIONNOTFOUND=256, PAGENOTFOUND=512) ALWAYS sets recoveredWithError!
+    expect(evaluateDwgReadStatus('AC1024', 256, 123, 50)).toEqual({ allow: true, recoveredWithError: 256 });
+    expect(evaluateDwgReadStatus('AC1015', 512, 123, 50)).toEqual({ allow: true, recoveredWithError: 512 });
+    // 4. Hard fatal bits (IOERROR=4096, OUTOFMEM=8192) and error with 0 decoded objects ALWAYS fail closed!
+    expect(evaluateDwgReadStatus('AC1024', 4096, 123, 50).allow).toBe(false);
+    expect(evaluateDwgReadStatus('AC1024', 8192, 123, 50).allow).toBe(false);
+    expect(evaluateDwgReadStatus('AC1024', 64, 123, 0).allow).toBe(false);
+    // 5. Non-critical minor warning (<128) with objects > 0 opens cleanly without partial-recovery error flag
+    expect(evaluateDwgReadStatus('AC1024', 4, 123, 50)).toEqual({ allow: true, recoveredWithError: undefined });
+  });
+
+  it('R42: propagates recoveredWithError=2048 & skipped non-2D warnings through cad_open summary and compare openWarnings (REG-06/REG-07 public guard)', async () => {
+    const sampleDoc = createMechanicalFlangeSample();
+    const dwgSpy = vi.spyOn(dwgCodec, 'parseDwg').mockResolvedValue({
+      doc: sampleDoc,
+      version: 'AC1024',
+      unknownEntityCount: 2,
+      recoveredWithError: 2048,
+    });
+    try {
+      const fakeBytes = new Uint8Array(64);
+      fakeBytes.set(new TextEncoder().encode('AC1024'));
+      const hostIO = {
+        readBinaryFile: async (p: string) => ({ resolvedPath: p, bytes: fakeBytes }),
+        readTextFile: async (p: string) => ({ resolvedPath: p, content: '' }),
+        writeTextFile: async (p: string, c: string) => ({ resolvedPath: p, bytesWritten: c.length }),
+        writeBinaryFile: async (p: string, b: Uint8Array) => ({ resolvedPath: p, bytesWritten: b.length }),
+      };
+      const mgr = new AgentSessionManager();
+      const openRes = await executeAgentTool(mgr, 'cad_open', { path: 'partial-2048.dwg', format: 'dwg' }, hostIO);
+      expect(openRes.ok).toBe(true);
+      expect(openRes.summary).toContain('[Warnings:');
+      expect(openRes.summary).toContain('LibreDWG error 2048');
+      expect(openRes.summary).toContain('Skipped 2 unsupported DWG entity record(s).');
+      const openData = openRes.data as { warnings?: string[] };
+      expect(openData.warnings?.some((w) => /LibreDWG error 2048/i.test(w))).toBe(true);
+      expect(openData.warnings?.some((w) => /Skipped 2 unsupported DWG/i.test(w))).toBe(true);
+
+      const cmpRes = await executeAgentTool(
+        mgr,
+        'cad_measure_and_check',
+        { mode: 'compare', otherPath: 'other-2048.dwg' },
+        hostIO,
+      );
+      expect(cmpRes.ok).toBe(true);
+      expect(cmpRes.summary).toContain('[Warnings:');
+      expect(cmpRes.summary).toContain('LibreDWG error 2048');
+      const cmpData = cmpRes.data as { openWarnings?: string[] };
+      expect(cmpData.openWarnings?.some((w) => /LibreDWG error 2048/i.test(w))).toBe(true);
+    } finally {
+      dwgSpy.mockRestore();
+    }
+
+    // Also verify DXF pure-3D non-2D skipped warning (REG-07) surfaces through cad_open
+    const pure3dDxf = [
+      '0', 'SECTION', '2', 'HEADER', '9', '$ACADVER', '1', 'AC1018', '0', 'ENDSEC',
+      '0', 'SECTION', '2', 'ENTITIES', '0', '3DSOLID', '8', '0', '0', 'ENDSEC', '0', 'EOF',
+    ].join('\n');
+    const mgr2 = new AgentSessionManager();
+    const dxfRes = await executeAgentTool(mgr2, 'cad_open', { content: pure3dDxf, format: 'dxf', name: 'pure3d.dxf' });
+    expect(dxfRes.ok).toBe(true);
+    expect(dxfRes.summary).toContain('Skipped 1 unsupported DXF entity record(s).');
   });
 });

@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import fs from 'node:fs';
 import fsp from 'node:fs/promises';
 import net from 'node:net';
@@ -6,6 +6,9 @@ import os from 'node:os';
 import path from 'node:path';
 import { execFileSync, spawn } from 'node:child_process';
 import { AgentSessionManager, executeAgentTool } from '../src/libs/agent/index';
+import * as dwgCodec from '../src/libs/dwg/index';
+import { createMechanicalFlangeSample } from '../src/libs/core/index';
+import { runCli } from '../cli/free2dcad-cli';
 import { createWorkspaceHostIO, resolveSandboxedPath } from './workspaceFs';
 import { startLiveBridgeServer } from './liveBridgeServer';
 import { createMcpDispatcher } from './protocol';
@@ -2767,6 +2770,91 @@ describe('MCP Workspace Sandbox, Authenticated HTTP MCP, Live Bridge, Stdio, CLI
       expect(withoutImportsOrComments, `Found third-party branding in ${rel}`).not.toMatch(
         /\b(AutoCAD|AutoLISP|Express Tools)\b/i,
       );
+    }
+  });
+
+  it('surfaces openWarnings across all 6 CLI commands (inspect, run --in, convert, diff, preview, audit) for both partial-recovery 2048 and real public DWG', async () => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'desk2d-cli-warn-'));
+    const captureCli = async (argv: string[]) => {
+      let stdout = '';
+      let stderr = '';
+      const origOut = process.stdout.write.bind(process.stdout);
+      const origErr = process.stderr.write.bind(process.stderr);
+      process.stdout.write = ((chunk: string | Uint8Array) => {
+        stdout += typeof chunk === 'string' ? chunk : Buffer.from(chunk).toString('utf8');
+        return true;
+      }) as typeof process.stdout.write;
+      process.stderr.write = ((chunk: string | Uint8Array) => {
+        stderr += typeof chunk === 'string' ? chunk : Buffer.from(chunk).toString('utf8');
+        return true;
+      }) as typeof process.stderr.write;
+      try {
+        const code = await runCli(argv);
+        return { code, stdout, stderr };
+      } finally {
+        process.stdout.write = origOut;
+        process.stderr.write = origErr;
+      }
+    };
+
+    try {
+      const dummyDwgA = path.join(tmpDir, 'partialA.dwg');
+      const dummyDwgB = path.join(tmpDir, 'partialB.dwg');
+      const scriptFile = path.join(tmpDir, 'noop.scr');
+      const hdr = Buffer.alloc(64);
+      hdr.write('AC1024', 0, 'ascii');
+      fs.writeFileSync(dummyDwgA, hdr);
+      fs.writeFileSync(dummyDwgB, hdr);
+      fs.writeFileSync(scriptFile, 'AUDIT\n', 'utf8');
+
+      // 1. Mock parseDwg returning recoveredWithError=2048 -> ALL 6 CLI commands MUST emit openWarnings in JSON and Warning: on stderr!
+      const spy = vi.spyOn(dwgCodec, 'parseDwg').mockResolvedValue({
+        doc: createMechanicalFlangeSample(),
+        version: 'AC1024',
+        unknownEntityCount: 0,
+        recoveredWithError: 2048,
+      });
+      try {
+        const cmds: Array<{ name: string; args: string[] }> = [
+          { name: 'inspect', args: ['inspect', 'partialA.dwg', '--workspace', tmpDir] },
+          { name: 'run', args: ['run', 'noop.scr', '--in', 'partialA.dwg', '--workspace', tmpDir] },
+          { name: 'convert', args: ['convert', 'partialA.dwg', 'out.dxf', '--workspace', tmpDir] },
+          { name: 'diff', args: ['diff', 'partialA.dwg', 'partialB.dwg', '--workspace', tmpDir] },
+          { name: 'preview', args: ['preview', 'partialA.dwg', 'prev.svg', '--workspace', tmpDir] },
+          { name: 'audit', args: ['audit', 'partialA.dwg', '--workspace', tmpDir] },
+        ];
+        for (const c of cmds) {
+          const jsonRun = await captureCli([...c.args, '--json']);
+          expect(jsonRun.code, `${c.name} --json exit`).toBe(0);
+          const parsed = JSON.parse(jsonRun.stdout) as { openWarnings?: string[]; openWarningsByFile?: Record<string, string[]> };
+          expect(
+            Array.isArray(parsed.openWarnings) && parsed.openWarnings.some((w) => /LibreDWG error 2048/i.test(w)),
+            `${c.name} --json missing openWarnings: ${jsonRun.stdout.slice(0, 240)}`,
+          ).toBe(true);
+          if (c.name === 'diff') {
+            expect(parsed.openWarnings?.some((w) => w.startsWith('[partialA.dwg]'))).toBe(true);
+            expect(parsed.openWarnings?.some((w) => w.startsWith('[partialB.dwg]'))).toBe(true);
+            expect(parsed.openWarningsByFile?.['partialA.dwg']?.length).toBeGreaterThan(0);
+            expect(parsed.openWarningsByFile?.['partialB.dwg']?.length).toBeGreaterThan(0);
+          }
+
+          const textRun = await captureCli(c.args);
+          expect(textRun.code, `${c.name} text exit`).toBe(0);
+          expect(textRun.stderr, `${c.name} text stderr missing warning`).toMatch(/LibreDWG error 2048/i);
+        }
+      } finally {
+        spy.mockRestore();
+      }
+
+      // 2. Real unmocked public DWG (r2010-ac1024-example.dwg, 4 skipped non-2D entities) across inspect, convert & diff!
+      const pubDwg = path.join(REPO_ROOT, 'test-lab/corpus/public/dwg/r2010-ac1024-example.dwg');
+      fs.copyFileSync(pubDwg, path.join(tmpDir, 'r2010.dwg'));
+      const realConv = await captureCli(['convert', 'r2010.dwg', 'r2010-out.dxf', '--json', '--workspace', tmpDir]);
+      expect(realConv.code).toBe(0);
+      const realConvJson = JSON.parse(realConv.stdout) as { openWarnings?: string[] };
+      expect(realConvJson.openWarnings?.some((w) => /Skipped 4 unsupported DWG/i.test(w))).toBe(true);
+    } finally {
+      fs.rmSync(tmpDir, { recursive: true, force: true });
     }
   });
 });

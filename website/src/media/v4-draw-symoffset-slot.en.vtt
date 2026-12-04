@@ -1,0 +1,21 @@
+WEBVTT
+
+1
+00:00:00.260 --> 00:00:03.440
+MIDLINE: Draw line symmetrically outward from center midpoint
+
+2
+00:00:03.440 --> 00:00:07.230
+SYMOFFSET: Two-sided symmetric offset (±10 mm) with LINE end-caps
+
+3
+00:00:07.230 --> 00:00:11.230
+RECTANG F: Filleted rectangle constructor (R=8 mm corners)
+
+4
+00:00:11.230 --> 00:00:21.720
+SLOT + SLOTEQUAL: Straight & curved arc slots equalized to 14 mm width
+
+5
+00:00:21.720 --> 00:00:24.540
+PURE2D: Guaranteed Z=0 pure 2D audit — zero 3D drift

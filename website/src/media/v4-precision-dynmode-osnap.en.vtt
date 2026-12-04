@@ -1,0 +1,13 @@
+WEBVTT
+
+1
+00:00:00.450 --> 00:00:05.080
+DYNMODE (F12): Type length 95 mm, press Tab, type 32° angle directly at cursor
+
+2
+00:00:05.080 --> 00:00:06.940
+Shift+Right-Click: Open One-Shot OSNAP Override menu and choose Midpoint
+
+3
+00:00:06.940 --> 00:00:10.370
+Midpoint Snap (80, 90): Hover top edge — green Midpoint triangle snaps cleanly on click

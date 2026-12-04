@@ -24,6 +24,7 @@ import {
   triangulateLoops2D,
 } from '@geom/index';
 import {
+  aciToHex,
   ALL_LINETYPES,
   arctextGlyphs,
   CadDocument,
@@ -1410,6 +1411,26 @@ export function summarizeDwgExportSimplifications(doc: CadDocument): string[] {
   if ((doc.layouts ?? []).some((l) => (l.viewports?.length ?? 0) > 0)) {
     notes.push('Paper Space MVIEW viewports omitted as native DWG VIEWPORT records (AC1004 predates Paper Space viewports; preserved for Free2dCad reopen only)');
   }
-  notes.push('TrueColor snapped to ACI & lineweights reset to default');
+  const isExactAciColor = (color: string | undefined): boolean => {
+    if (!color || color === 'BYLAYER' || color === 'BYBLOCK') return true;
+    const norm = color.trim().toLowerCase();
+    // Neutral adaptive white/black defaults map losslessly to ACI 7
+    if (norm === '#e6edf3' || norm === '#ffffff' || norm === '#000000') return true;
+    const aci = hexToClosestAci(norm);
+    return aciToHex(aci).toLowerCase() === norm;
+  };
+  const allWithBlocks = [
+    ...all,
+    ...Object.values(doc.blocks ?? {}).flatMap((b) => b.entities ?? []),
+  ];
+  const hasNonAciTrueColor =
+    allWithBlocks.some((e) => !isExactAciColor(e.color)) ||
+    doc.layers.some((l) => !isExactAciColor(l.color));
+  const hasNonDefaultLineweight =
+    allWithBlocks.some((e) => typeof e.lineweight === 'number' && e.lineweight >= 0 && Math.abs(e.lineweight - 0.25) > 1e-6) ||
+    doc.layers.some((l) => typeof l.lineweight === 'number' && Math.abs(l.lineweight - 0.25) > 1e-6);
+  if (hasNonAciTrueColor || hasNonDefaultLineweight) {
+    notes.push('TrueColor snapped to ACI & lineweights reset to default');
+  }
   return notes;
 }

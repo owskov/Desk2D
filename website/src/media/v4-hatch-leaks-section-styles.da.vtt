@@ -1,0 +1,17 @@
+WEBVTT
+
+1
+00:00:00.560 --> 00:00:02.560
+HATCHLEAKS: Find åben 1,8 mm grænselækage ved (120.00, 78.20)
+
+2
+00:00:02.560 --> 00:00:04.530
+HPGAPTOL = 2: Aktivér 2,0 mm gap-tolerance så HATCH lukker mikro-hullet
+
+3
+00:00:04.530 --> 00:00:07.070
+HATCH: Gap-tolerant ANSI31-hatch med automatisk indre ø-detektion
+
+4
+00:00:07.070 --> 00:00:15.790
+SECTIONSTYLE + .PAT: Anvend Concrete Cut fyldstil og registrér MYDIAG .PAT-mønster

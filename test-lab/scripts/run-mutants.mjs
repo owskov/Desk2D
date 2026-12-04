@@ -468,6 +468,7 @@ export async function runMutantGate({ releaseCandidate = false } = {}) {
     gitDirty: verifiedBuild.liveProvenance.gitDirty,
     worktreeFingerprint: verifiedBuild.liveProvenance.worktreeFingerprint,
     worktreeMatchesBuild: verifiedBuild.worktreeMatchesBuild,
+    buildManifestSha256: verifiedBuild.buildManifestSha256,
     releaseCandidate,
     ok: report.ok,
     counts: { KILLED: report.killed, TOTAL: report.total, INVALID: report.invalidKills, FALSE_ANOM: report.baselineFalseAnomalies },

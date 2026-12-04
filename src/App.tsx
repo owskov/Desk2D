@@ -3225,6 +3225,7 @@ export const App: React.FC = () => {
           bytes[4] <= 0x39 &&
           bytes[5] >= 0x30 &&
           bytes[5] <= 0x39;
+        let dwgRecoveryWarning: string | null = null;
         if (lower.endsWith('.dwg')) {
           appendLogs([`Decoding binary DWG "${file.name}" via GNU LibreDWG WebAssembly...`]);
           const buf = await file.arrayBuffer();
@@ -3232,7 +3233,10 @@ export const App: React.FC = () => {
           opened = result.doc;
           const blockCount = Object.keys(opened.blocks).length;
           const paperCount = opened.layouts.reduce((acc, l) => acc + (l.paperEntities?.length ?? 0), 0);
-          extraMsg = ` [${result.version}${blockCount > 0 ? `, ${blockCount} blocks` : ''}${paperCount > 0 ? `, ${paperCount} paper space` : ''}${result.unknownEntityCount > 0 ? `, ${result.unknownEntityCount} skipped non-2D/proxy` : ''}]`;
+          if (result.recoveredWithError) {
+            dwgRecoveryWarning = `Warning: DWG "${file.name}" recovered with LibreDWG error ${result.recoveredWithError} — drawing may be incomplete.`;
+          }
+          extraMsg = ` [${result.version}${blockCount > 0 ? `, ${blockCount} blocks` : ''}${paperCount > 0 ? `, ${paperCount} paper space` : ''}${result.unknownEntityCount > 0 ? `, ${result.unknownEntityCount} skipped non-2D/proxy` : ''}${result.recoveredWithError ? `, partial recovery error ${result.recoveredWithError}` : ''}]`;
         } else if (lower.endsWith('.dxf')) {
           const buf = await file.arrayBuffer();
           const bytes = new Uint8Array(buf);
@@ -3242,7 +3246,10 @@ export const App: React.FC = () => {
             opened = result.doc;
             const blockCount = Object.keys(opened.blocks).length;
             const paperCount = opened.layouts.reduce((acc, l) => acc + (l.paperEntities?.length ?? 0), 0);
-            extraMsg = ` [Binary DWG ${result.version} detected inside .dxf${blockCount > 0 ? `, ${blockCount} blocks` : ''}${paperCount > 0 ? `, ${paperCount} paper space` : ''}${result.unknownEntityCount > 0 ? `, ${result.unknownEntityCount} skipped non-2D/proxy` : ''}]`;
+            if (result.recoveredWithError) {
+              dwgRecoveryWarning = `Warning: DWG "${file.name}" recovered with LibreDWG error ${result.recoveredWithError} — drawing may be incomplete.`;
+            }
+            extraMsg = ` [Binary DWG ${result.version} detected inside .dxf${blockCount > 0 ? `, ${blockCount} blocks` : ''}${paperCount > 0 ? `, ${paperCount} paper space` : ''}${result.unknownEntityCount > 0 ? `, ${result.unknownEntityCount} skipped non-2D/proxy` : ''}${result.recoveredWithError ? `, partial recovery error ${result.recoveredWithError}` : ''}]`;
           } else {
             const text = decodeDxfBytes(bytes);
             const dxfRes = parseDxfWithStats(text, file.name);
@@ -3266,7 +3273,10 @@ export const App: React.FC = () => {
             opened = result.doc;
             const blockCount = Object.keys(opened.blocks).length;
             const paperCount = opened.layouts.reduce((acc, l) => acc + (l.paperEntities?.length ?? 0), 0);
-            extraMsg = ` [Binary DWT ${result.version}${blockCount > 0 ? `, ${blockCount} blocks` : ''}${paperCount > 0 ? `, ${paperCount} paper space` : ''}]`;
+            if (result.recoveredWithError) {
+              dwgRecoveryWarning = `Warning: DWG "${file.name}" recovered with LibreDWG error ${result.recoveredWithError} — drawing may be incomplete.`;
+            }
+            extraMsg = ` [Binary DWT ${result.version}${blockCount > 0 ? `, ${blockCount} blocks` : ''}${paperCount > 0 ? `, ${paperCount} paper space` : ''}${result.unknownEntityCount > 0 ? `, ${result.unknownEntityCount} skipped non-2D/proxy` : ''}${result.recoveredWithError ? `, partial recovery error ${result.recoveredWithError}` : ''}]`;
           } else {
             const text = new TextDecoder().decode(bytes);
             opened = deserializeTemplate(text, file.name.replace(/\.dwt$/i, ''));
@@ -3285,6 +3295,7 @@ export const App: React.FC = () => {
         });
         clearAllCommands();
         appendLogs([
+          ...(dwgRecoveryWarning ? [dwgRecoveryWarning] : []),
           `Opened "${file.name}" (${opened.entities.length} entities, ${opened.layers.length} layers)${extraMsg}.`,
         ]);
       } catch (err) {
@@ -3918,18 +3929,50 @@ export const App: React.FC = () => {
 
       const target = e.target instanceof Element ? (e.target as HTMLElement) : null;
       const inAiDock = Boolean(target?.closest('.ai-dock'));
-      const inEditable =
-        target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.tagName === 'SELECT');
+      const inSideDock = Boolean(target?.closest('.cad-dock-panel'));
+      const NON_TEXT_INPUT_TYPES = new Set([
+        'checkbox',
+        'radio',
+        'color',
+        'range',
+        'file',
+        'button',
+        'submit',
+        'reset',
+        'image',
+      ]);
+      const isTextInput = Boolean(
+        target &&
+          (target.tagName === 'TEXTAREA' ||
+            target.isContentEditable ||
+            (target.tagName === 'INPUT' &&
+              !NON_TEXT_INPUT_TYPES.has(((target as HTMLInputElement).type || 'text').toLowerCase()))),
+      );
+      const isNonTextInput = Boolean(
+        target &&
+          target.tagName === 'INPUT' &&
+          NON_TEXT_INPUT_TYPES.has(((target as HTMLInputElement).type || 'text').toLowerCase()),
+      );
+      const isSelectInput = Boolean(target && target.tagName === 'SELECT');
       const onInteractiveControl =
-        target && (target.tagName === 'BUTTON' || target.tagName === 'A' || target.getAttribute('role') === 'button');
+        Boolean(
+          target &&
+            (target.tagName === 'BUTTON' ||
+              target.tagName === 'A' ||
+              target.getAttribute('role') === 'button' ||
+              isNonTextInput),
+        );
       const inCli = target === cliInputRef.current;
       // Treat an EMPTY CLI input as non-blocking so Ctrl+Z, Ctrl+Y, Delete, Ctrl+C/V/X/A, Ctrl+E & Space work seamlessly after typing commands!
+      // Non-text inputs (checkbox/radio/color/range) and <select> NEVER block Ctrl+Z/Y/1/F/8 shortcuts.
       const cliEmpty = inCli && (cliInputRef.current?.value ?? '') === '';
-      const blockedByInput = Boolean(inEditable && !cliEmpty);
+      const blockedByInput = Boolean(isTextInput && !cliEmpty);
 
-      // Keep Escape local to the AI & Voice dock so pressing Escape inside AI inputs/textarea NEVER cancels an active CAD command or selection!
-      if (inAiDock && e.key === 'Escape') {
-        if (target instanceof HTMLElement && inEditable) {
+      // Keep Escape local to AI dock or side-dock text inputs (LayerManager / PropertiesPanel) so pressing Escape
+      // while typing a layer name, attribute, or hyperlink blurs locally WITHOUT wiping canvas selection or commands!
+      if ((inAiDock || (inSideDock && isTextInput && !inCli)) && e.key === 'Escape') {
+        if (target instanceof HTMLElement && (isTextInput || isSelectInput)) {
+          e.preventDefault();
           target.blur();
         }
         return;
@@ -3959,9 +4002,9 @@ export const App: React.FC = () => {
         if (k === 's') { e.preventDefault(); handleSaveProject(); return; }
         if (k === 'o') { e.preventDefault(); fileInputRef.current?.click(); return; }
         if (k === 'p') { e.preventDefault(); openModal('plot'); return; }
-        if (k === 'f') { e.preventDefault(); openModal('find'); return; }
-        if (k === '1') { e.preventDefault(); togglePropsPanel(); return; }
-        if (k === '8') { e.preventDefault(); openModal('calc'); return; }
+        if (k === 'f' && !blockedByInput) { e.preventDefault(); openModal('find'); return; }
+        if (k === '1' && !blockedByInput) { e.preventDefault(); togglePropsPanel(); return; }
+        if (k === '8' && !blockedByInput) { e.preventDefault(); openModal('calc'); return; }
         if (k === 'a' && !blockedByInput) {
           e.preventDefault();
           if (doc.activeSpace !== 'model') {
@@ -3982,7 +4025,7 @@ export const App: React.FC = () => {
         return;
       }
 
-      if (!blockedByInput) {
+      if (!blockedByInput && !isSelectInput) {
         if (e.key === 'Delete') {
           if (selectedIds.size > 0) {
             e.preventDefault();
@@ -4128,6 +4171,38 @@ export const App: React.FC = () => {
         };
       },
       getEntityGeometry: (id: string) => doc.entities.find((e) => e.id === id) ?? null,
+      findNonFiniteGeometry: () => {
+        const bad: Array<{ scope: string; id?: string; path: string; value: string }> = [];
+        const walk = (val: unknown, scope: string, id: string | undefined, path: string, depth: number) => {
+          if (bad.length >= 64 || depth > 8 || val === null || val === undefined) return;
+          if (typeof val === 'number') {
+            if (!Number.isFinite(val)) {
+              bad.push({ scope, id, path, value: String(val) });
+            }
+            return;
+          }
+          if (Array.isArray(val)) {
+            for (let i = 0; i < val.length && bad.length < 64; i++) {
+              walk(val[i], scope, id, `${path}[${i}]`, depth + 1);
+            }
+            return;
+          }
+          if (typeof val === 'object') {
+            for (const [k, v] of Object.entries(val as Record<string, unknown>)) {
+              if (bad.length >= 64) break;
+              walk(v, scope, id, path ? `${path}.${k}` : k, depth + 1);
+            }
+          }
+        };
+        for (const e of doc.entities) walk(e, 'model', e.id, e.type, 0);
+        for (const l of doc.layouts ?? []) {
+          for (const pe of l.paperEntities ?? []) walk(pe, `layout:${l.name}`, pe.id, pe.type, 0);
+        }
+        for (const [bName, blk] of Object.entries(doc.blocks ?? {})) {
+          for (const be of blk?.entities ?? []) walk(be, `block:${bName}`, be.id, be.type, 0);
+        }
+        return bad;
+      },
       serializeActiveProject: () => serializeProject(exportableDoc, false),
     });
   });

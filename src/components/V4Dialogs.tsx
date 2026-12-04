@@ -231,9 +231,50 @@ export const V4StudioDialog: React.FC<V4StudioDialogProps> = ({
   const nestAbortRef = useRef<AbortController | null>(null);
   const jsAbortRef = useRef<AbortController | null>(null);
 
+  const cardRef = useRef<HTMLDivElement>(null);
+  const openerRef = useRef<HTMLElement | null>(null);
+
   useEffect(() => {
     mountedRef.current = true;
+    openerRef.current = document.activeElement as HTMLElement | null;
+    const card = cardRef.current;
+    const getVisibleFocusable = () =>
+      card
+        ? Array.from(
+            card.querySelectorAll<HTMLElement>(
+              'input:not([type="hidden"]):not([disabled]), select:not([disabled]), textarea:not([disabled]), button:not([disabled])',
+            ),
+          ).filter((el) => {
+            const st = window.getComputedStyle(el);
+            return st.display !== 'none' && st.visibility !== 'hidden' && el.offsetParent !== null;
+          })
+        : [];
+    if (card) {
+      const focusable = getVisibleFocusable();
+      const firstPreferred = focusable.find((el) => el.tagName !== 'BUTTON') ?? focusable[0] ?? card;
+      firstPreferred.focus();
+    }
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key !== 'Tab' || !card) return;
+      const items = getVisibleFocusable();
+      if (items.length === 0) return;
+      const first = items[0];
+      const last = items[items.length - 1];
+      if (e.shiftKey && document.activeElement === first) {
+        e.preventDefault();
+        last.focus();
+      } else if (!e.shiftKey && document.activeElement === last) {
+        e.preventDefault();
+        first.focus();
+      }
+    };
+    card?.addEventListener('keydown', onKeyDown);
     return () => {
+      card?.removeEventListener('keydown', onKeyDown);
+      if (openerRef.current && document.contains(openerRef.current)) {
+        openerRef.current.focus();
+      }
+      openerRef.current = null;
       mountedRef.current = false;
       nestJobRef.current++;
       jsJobRef.current++;
@@ -284,15 +325,24 @@ export const V4StudioDialog: React.FC<V4StudioDialogProps> = ({
 
   return (
     <div className="modal-backdrop" onMouseDown={onClose}>
-      <div className="modal-card" style={{ width: 780, maxWidth: '94vw', maxHeight: '86vh', overflow: 'auto' }} onMouseDown={(e) => e.stopPropagation()}>
+      <div
+        ref={cardRef}
+        className="modal-card"
+        role="dialog"
+        aria-modal="true"
+        aria-label="Desk2D Studio"
+        tabIndex={-1}
+        style={{ width: 780, maxWidth: '94vw', maxHeight: '86vh', overflow: 'auto' }}
+        onMouseDown={(e) => e.stopPropagation()}
+      >
         <div className="modal-header">
           <div>
-            <h3 style={{ margin: 0 }}>Desk2D v4.0 Studio</h3>
-            <span style={{ fontSize: 11, opacity: 0.65 }}>
+            <h3 style={{ margin: 0 }}>Desk2D Studio</h3>
+            <span style={{ fontSize: 11, opacity: 0.72 }}>
               {hw.hardwareConcurrency} cores · {hw.workerSupported ? 'Web Worker Pool Ready' : 'Main-Thread Fallback'}
             </span>
           </div>
-          <button type="button" className="icon-btn" onClick={onClose}>✕</button>
+          <button type="button" className="icon-btn" onClick={onClose} aria-label="Close dialog" title="Close (Esc)">✕</button>
         </div>
 
         <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginBottom: 12 }}>
@@ -545,7 +595,7 @@ export const V4StudioDialog: React.FC<V4StudioDialogProps> = ({
             >
               Export 2D CAM G-Code (.nc)
             </button>
-            {camMsg && <div style={{ fontSize: 12, color: '#38bdf8' }}>{camMsg}</div>}
+            {camMsg && <div style={{ fontSize: 12, color: 'var(--accent)' }}>{camMsg}</div>}
           </div>
         )}
 
@@ -817,7 +867,7 @@ export const V4StudioDialog: React.FC<V4StudioDialogProps> = ({
               </button>
             </div>
             <textarea rows={3} value={lffInput} onChange={(e) => setLffInput(e.target.value)} style={{ width: '100%', fontFamily: 'monospace', fontSize: 11 }} />
-            {styleMsg && <div style={{ fontSize: 12, color: '#38bdf8' }}>{styleMsg}</div>}
+            {styleMsg && <div style={{ fontSize: 12, color: 'var(--accent)' }}>{styleMsg}</div>}
           </div>
         )}
 
@@ -1019,7 +1069,7 @@ export const V4StudioDialog: React.FC<V4StudioDialogProps> = ({
                 </button>
               )}
             </div>
-            {jsError && <div style={{ color: '#f87171', fontSize: 12 }}>{jsError}</div>}
+            {jsError && <div style={{ color: 'var(--red)', fontSize: 12 }}>{jsError}</div>}
             {jsLogs.length > 0 && (
               <pre style={{ background: 'rgba(0,0,0,0.25)', padding: 8, fontSize: 11, margin: 0 }}>
                 {jsLogs.join('\n')}

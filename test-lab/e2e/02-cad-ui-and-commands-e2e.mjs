@@ -634,9 +634,9 @@ export async function runSuite02({ tier = 1, releaseCandidate = false } = {}) {
       return { revBeforePaper, fiducialMaxErrPx: Number(cal.maxErrorCssPx.toFixed(3)), nativeDialogsCaptured: guards.telemetry.nativeDialogs.length };
     });
 
-    // 2.4 Tracked xfail DEFECT-03: Same-frame right-to-left drag before RAF commit (with positive slow-drag control!)
+    // 2.4 Promoted green regression gate (DEFECT-03 fixed): Same-frame right-to-left drag before RAF commit
     await runner.test(
-      '2.4 Fast right-to-left crossing drag race (same-frame before RAF vs positive slow control)',
+      '2.4 Fast right-to-left crossing drag before RAF commit (DEFECT-03 regression gate)',
       async () => {
         const pack2Dir = path.join(PACKS_DIR, 'pack-02-arch-fiducials');
         const manifest = verifyPackFixtureHash(pack2Dir);
@@ -652,7 +652,7 @@ export async function runSuite02({ tier = 1, releaseCandidate = false } = {}) {
         await submitCli(page, 'E');
         await waitForPaintRevision(page, pBefore + 1, 0);
         const cal = await calibrateCanvasFiducials(page, manifest.fiducialsWorld, { paneIdx: 0, maxErrorCssPx: 1.0 });
-        assert(cal.ok, 'Fiducial calibration required before DEFECT-03 probe');
+        assert(cal.ok, 'Fiducial calibration required before DEFECT-03 gate');
         const canvasBox = await page.locator('[data-testid="cad-viewport"]').boundingBox();
         const toPagePt = (wx, wy) => {
           const l = cal.transform.worldToCss(wx, wy);
@@ -673,7 +673,7 @@ export async function runSuite02({ tier = 1, releaseCandidate = false } = {}) {
         assert(slowSel.includes('bolthole_1'), 'Slow crossing drag positive control must select bolthole_1');
         await page.keyboard.press('Escape');
 
-        // Same-frame drag + mouseup BEFORE RAF commits selectionBox.crossing = true -> hits DEFECT-03!
+        // Same-frame drag + mouseup BEFORE RAF commits selectionBox.crossing = true -> MUST still apply Crossing!
         await page.mouse.move(pRight.x, pRight.y);
         await page.mouse.down();
         await page.evaluate(({ x, y }) => {
@@ -683,9 +683,8 @@ export async function runSuite02({ tier = 1, releaseCandidate = false } = {}) {
         }, pLeft);
         const sel = await page.evaluate(() => window.__DESK2D_TEST__.getStateSummary().selectionIds);
         await context.close();
-        assert(sel.includes('bolthole_1'), `DEFECT-03 reproduced: fast same-frame right-to-left drag mis-applied Window instead of Crossing (sel=${JSON.stringify(sel)})`);
+        assert(sel.includes('bolthole_1'), `DEFECT-03 regressed: fast same-frame right-to-left drag mis-applied Window instead of Crossing (sel=${JSON.stringify(sel)})`);
       },
-      { xfailDefectId: 'DEFECT-03', xfailMatch: /DEFECT-03 reproduced/ },
     );
 
     // 2.5 Coordinate-Level Raw LibreDWG `dwg_read_data` Round-Trip + 400m Danish Unicode DXF Import
@@ -721,9 +720,9 @@ export async function runSuite02({ tier = 1, releaseCandidate = false } = {}) {
       return { rawDwgCounts: dwgCheck.rawReadback.countsByType, falseAlarmCategories: dwgCheck.falseAlarmInNotice };
     });
 
-    // 2.6 Tracked xfail DEFECT-08: Lossless AC1004 fixture should NOT trigger false-alarm TrueColor/lineweight notice!
+    // 2.6 Promoted green regression gate (DEFECT-08 fixed): Lossless AC1004 fixture emits ZERO false-alarm notices!
     await runner.test(
-      '2.6 Bidirectional DWG category equality on lossless AC1004 fixture (catches writer.ts:1409 unconditional notice)',
+      '2.6 Bidirectional DWG category equality on lossless AC1004 fixture (DEFECT-08 regression gate)',
       async () => {
         const pack1Dir = path.join(PACKS_DIR, 'pack-01-golden-lossless');
         const context = await browser.newContext({ viewport: { width: 1280, height: 800 }, acceptDownloads: true });
@@ -735,10 +734,9 @@ export async function runSuite02({ tier = 1, releaseCandidate = false } = {}) {
         await context.close();
         assert(
           dwgCheck.ok,
-          `DEFECT-08 reproduced: lossless AC1004 fixture emitted false-alarm categories=${JSON.stringify(dwgCheck.falseAlarmInNotice)}`,
+          `DEFECT-08 regressed: lossless AC1004 fixture emitted false-alarm categories=${JSON.stringify(dwgCheck.falseAlarmInNotice)}`,
         );
       },
-      { xfailDefectId: 'DEFECT-08', xfailMatch: /DEFECT-08 reproduced.*truecolor_or_lineweight/ },
     );
 
     // 2.7 Honest Full v1 Command Matrix CLI Resolution + Canonical Aliases (reports executed vs skipped transparently!)
@@ -906,9 +904,9 @@ export async function runSuite02({ tier = 1, releaseCandidate = false } = {}) {
       return res;
     });
 
-    // 2.9 Tracked xfail DEFECT-04: Grip commit same-frame hover-A -> move-B -> click snap race
+    // 2.9 Promoted green regression gate (DEFECT-04 fixed): Grip commit resolves fresh snap against clicked pane
     await runner.test(
-      '2.9 Grip commit stale frame-coalesced snap race (DEFECT-04)',
+      '2.9 Grip commit fresh snap resolution on same-frame hover-A -> move-B -> click (DEFECT-04 regression gate)',
       async () => {
         const pack2Dir = path.join(PACKS_DIR, 'pack-02-arch-fiducials');
         const manifest = verifyPackFixtureHash(pack2Dir);
@@ -924,7 +922,7 @@ export async function runSuite02({ tier = 1, releaseCandidate = false } = {}) {
         await submitCli(page, 'E');
         await waitForPaintRevision(page, pBefore + 1, 0);
         const cal = await calibrateCanvasFiducials(page, manifest.fiducialsWorld, { paneIdx: 0, maxErrorCssPx: 1.0 });
-        assert(cal.ok, 'Fiducial calibration required before DEFECT-04 probe');
+        assert(cal.ok, 'Fiducial calibration required before DEFECT-04 gate');
         const canvasBox = await page.locator('[data-testid="cad-viewport"]').boundingBox();
         const toPagePt = (wx, wy) => {
           const l = cal.transform.worldToCss(wx, wy);
@@ -955,10 +953,9 @@ export async function runSuite02({ tier = 1, releaseCandidate = false } = {}) {
         await context.close();
         assert(
           pointDistance(moved.p1, { x: 100, y: 60 }) <= 2.5,
-          `DEFECT-04 reproduced: grip committed stale snap (${moved.p1.x.toFixed(1)},${moved.p1.y.toFixed(1)}) instead of clicked (100,60)`,
+          `DEFECT-04 regressed: grip committed stale snap (${moved.p1.x.toFixed(1)},${moved.p1.y.toFixed(1)}) instead of clicked (100,60)`,
         );
       },
-      { xfailDefectId: 'DEFECT-04', xfailMatch: /DEFECT-04 reproduced/ },
     );
   } finally {
     await browser.close();

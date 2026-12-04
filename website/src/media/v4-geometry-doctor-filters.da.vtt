@@ -1,0 +1,21 @@
+WEBVTT
+
+1
+00:00:00.560 --> 00:00:02.740
+SELDUPLICATES: Find 3 overlappende dubletter med ét klik
+
+2
+00:00:02.740 --> 00:00:04.490
+SELZERO: Find 2 nul-længde CNC-fejl
+
+3
+00:00:04.490 --> 00:00:06.460
+SELOPENCRV: Fremhæv åbne kurver før laserskæring
+
+4
+00:00:06.460 --> 00:00:08.610
+GEOMDOCTOR: Fjern dubletter, flet kollineære linjer, heal huller og luk loops
+
+5
+00:00:08.610 --> 00:00:11.590
+SELCLOSED: 6 lukkede skærekonturer verificeret (huller + L-lomme) — 0 åbne ender

@@ -2302,25 +2302,109 @@ export function convertLibreDwgPtrToCadDocument(
     styleExtrasMap,
     versionHint,
   );
-  // Count 3D/unsupported entities (such as HELIX) that LibreDWG's convertEx omits from both database.entities and stats.unknownEntityCount
+  // Count 3D/ACIS/proxy entities (such as HELIX, 3DSOLID, REGION, BODY, SURFACE, MESH, OLE2FRAME) owned directly
+  // by *Model_Space or *Paper_Space* that LibreDWG's convertEx omits from both database.entities and stats.unknownEntityCount.
+  // Note: LibreDWG's raw POLYLINE_3D converts to POLYLINE3D and IS imported by Desk2D, so it is intentionally excluded here.
+  const OMITTED_NON2D_NAMES = new Set([
+    'HELIX',
+    '3DSOLID',
+    'REGION',
+    'BODY',
+    'SURFACE',
+    'PLANESURFACE',
+    'EXTRUDEDSURFACE',
+    'LOFTEDSURFACE',
+    'REVOLVEDSURFACE',
+    'SWEPTSURFACE',
+    'MESH',
+    'POLYLINE_MESH',
+    'POLYLINE_PFACE',
+    'OLE2FRAME',
+  ]);
   let rawOmitted3d = 0;
   try {
     const ld = libredwg as any;
+    const dbTypeCounts = new Map<string, number>();
+    const bumpDb = (rawType: unknown) => {
+      const t = String(rawType ?? '').toUpperCase().replace(/_/g, '');
+      if (t) dbTypeCounts.set(t, (dbTypeCounts.get(t) ?? 0) + 1);
+    };
+    for (const e of database.entities ?? []) bumpDb((e as any).type);
+    for (const br of (database?.tables?.BLOCK_RECORD?.entries ?? []) as DwgBlockRecordTableEntry[]) {
+      const bname = String(br?.name ?? '').trim().toUpperCase();
+      if (bname !== '*MODEL_SPACE' && !bname.startsWith('*PAPER_SPACE')) continue;
+      for (const e of (br as any).entities ?? []) bumpDb((e as any).type);
+    }
+    const rawNon2dCounts = new Map<string, number>();
     const numObjs = Number(ld.dwg_get_num_objects?.(dwgPtr) ?? 0);
     for (let i = 0; i < numObjs; i++) {
       const obj = ld.dwg_get_object?.(dwgPtr, i);
       if (!obj) continue;
-      const dxfName = String(ld.dwg_object_get_dxfname?.(obj) ?? ld.dwg_object_get_name?.(obj) ?? '').toUpperCase();
-      if (dxfName === 'HELIX') rawOmitted3d++;
+      const objName = String(ld.dwg_object_get_dxfname?.(obj) ?? ld.dwg_object_get_name?.(obj) ?? '').toUpperCase();
+      if (objName !== 'BLOCK_HEADER') continue;
+      const bhTio = ld.dwg_object_to_object_tio?.(obj);
+      if (!bhTio) continue;
+      const spaceName = String(ld.dwg_dynapi_entity_data?.(bhTio, 'name') ?? '').trim().toUpperCase();
+      if (spaceName !== '*MODEL_SPACE' && !spaceName.startsWith('*PAPER_SPACE')) continue;
+
+      let cur = ld.get_first_owned_entity?.(obj);
+      while (cur) {
+        const dxfName = String(ld.dwg_object_get_dxfname?.(cur) ?? ld.dwg_object_get_name?.(cur) ?? '').toUpperCase();
+        if (OMITTED_NON2D_NAMES.has(dxfName)) {
+          const norm = dxfName.replace(/_/g, '');
+          rawNon2dCounts.set(norm, (rawNon2dCounts.get(norm) ?? 0) + 1);
+        }
+        cur = ld.get_next_owned_entity?.(obj, cur);
+      }
+    }
+    for (const [normType, rawCnt] of rawNon2dCounts.entries()) {
+      const convertedCnt = dbTypeCounts.get(normType) ?? 0;
+      if (rawCnt > convertedCnt) rawOmitted3d += rawCnt - convertedCnt;
     }
   } catch {
     // Ignore optional dynapi probe failure
   }
-  const dbHasHelix = (database.entities ?? []).some((e) => String((e as any).type).toUpperCase() === 'HELIX');
   return {
     doc,
-    unknownEntityCount: (stats?.unknownEntityCount ?? 0) + droppedCount + (dbHasHelix ? 0 : rawOmitted3d),
+    unknownEntityCount: (stats?.unknownEntityCount ?? 0) + droppedCount + rawOmitted3d,
   };
+}
+
+/**
+ * Pure policy evaluator for LibreDWG read status codes (exported for direct unit testing):
+ * - Rejects hard fatal bits (IOERROR=4096 | OUTOFMEM=8192) and any non-zero error with 0 decoded objects.
+ * - Rejects INVALIDDWG (2048) on legacy/pre-AC1024 files (only modern section-map AC1024/AC1027/AC1032
+ *   may attempt partial recovery when objects > 0).
+ * - Surfaces `recoveredWithError` for ALL LibreDWG critical errors (>= 128, including SECTIONNOTFOUND,
+ *   PAGENOTFOUND, VALUEOUTOFBOUNDS, INVALIDDWG) so callers ALWAYS warn the user when partial recovery occurred.
+ */
+export function evaluateDwgReadStatus(
+  version: string,
+  dwgReadError: number,
+  dwgPtr: number,
+  numObjs: number,
+  dwgErrors?: { IOERROR?: number; OUTOFMEM?: number; INVALIDDWG?: number },
+): { allow: boolean; recoveredWithError?: number } {
+  const hardFatalMask = (dwgErrors?.IOERROR ?? 4096) | (dwgErrors?.OUTOFMEM ?? 8192);
+  const invalidDwgBit = dwgErrors?.INVALIDDWG ?? 2048;
+  const isModernSectionMapDwg = version === 'AC1024' || version === 'AC1027' || version === 'AC1032';
+  const hasInvalidDwg = (dwgReadError & invalidDwgBit) !== 0;
+  const allowPartialRecovery =
+    isModernSectionMapDwg &&
+    dwgPtr !== 0 &&
+    numObjs > 0 &&
+    (dwgReadError & hardFatalMask) === 0 &&
+    hasInvalidDwg;
+
+  if (
+    (dwgReadError & hardFatalMask) !== 0 ||
+    (dwgReadError !== 0 && numObjs === 0) ||
+    (hasInvalidDwg && !allowPartialRecovery)
+  ) {
+    return { allow: false };
+  }
+  const recoveredWithError = dwgReadError >= 128 || hasInvalidDwg ? dwgReadError : undefined;
+  return { allow: true, recoveredWithError };
 }
 
 /**
@@ -2333,7 +2417,7 @@ export async function parseDwg(
   fileData: ArrayBuffer | Uint8Array,
   fileName = 'Imported.dwg',
   wasmDir?: string,
-): Promise<{ doc: CadDocument; version: string; unknownEntityCount: number }> {
+): Promise<{ doc: CadDocument; version: string; unknownEntityCount: number; recoveredWithError?: number }> {
   const bytes = fileData instanceof Uint8Array ? fileData : new Uint8Array(fileData);
   const version = detectDwgVersion(bytes);
   if (bytes.length < 32 || !/^(AC10\d\d|MC0\.0)$/.test(version)) {
@@ -2499,6 +2583,7 @@ export async function parseDwg(
   const ldAny = libredwg as any;
   let dwgPtr = 0;
   let dwgReadError = 0;
+  let recoveredWithError: number | undefined;
   if (ldAny.wasmInstance?.dwg_read_file && ldAny.wasmInstance?.FS) {
     const tmpName = `f2d_${Math.random().toString(36).slice(2, 10)}.dwg`;
     try {
@@ -2515,13 +2600,9 @@ export async function parseDwg(
         // Ignore cleanup failure
       }
     }
-    const fatalMask =
-      (Dwg_Error?.INVALIDDWG ?? 2048) |
-      (Dwg_Error?.IOERROR ?? 4096) |
-      (Dwg_Error?.OUTOFMEM ?? 8192);
     const numObjs = dwgPtr ? Number(ldAny.dwg_get_num_objects?.(dwgPtr) ?? 0) : 0;
-    // Reject fatal LibreDWG errors AND any error-flagged file that decoded 0 objects (e.g. zero-filled AC1015 with error=64 WRONGCRC)!
-    if ((dwgReadError & fatalMask) !== 0 || (dwgReadError !== 0 && numObjs === 0)) {
+    const statusEval = evaluateDwgReadStatus(version, dwgReadError, dwgPtr, numObjs, Dwg_Error);
+    if (!statusEval.allow) {
       if (dwgPtr) {
         try {
           libredwg.dwg_free(dwgPtr);
@@ -2533,8 +2614,22 @@ export async function parseDwg(
         `Failed to decode DWG "${fileName}": corrupt or invalid DWG file (header "${version}", LibreDWG error ${dwgReadError}).`,
       );
     }
+    recoveredWithError = statusEval.recoveredWithError;
   } else {
     dwgPtr = libredwg.dwg_read_data(arrayBuffer, Dwg_File_Type.DWG) ?? 0;
+    const numObjs = dwgPtr ? Number(ldAny.dwg_get_num_objects?.(dwgPtr) ?? 1) : 0;
+    const statusEval = evaluateDwgReadStatus(version, dwgReadError, dwgPtr, numObjs, Dwg_Error);
+    if (!statusEval.allow) {
+      if (dwgPtr) {
+        try {
+          libredwg.dwg_free(dwgPtr);
+        } catch {
+          // Ignore free failure on corrupt struct
+        }
+      }
+      throw new Error(`Failed to decode DWG binary data (detected header "${version}").`);
+    }
+    recoveredWithError = statusEval.recoveredWithError;
   }
   if (!dwgPtr) {
     throw new Error(`Failed to decode DWG binary data (detected header "${version}").`);
@@ -2544,6 +2639,11 @@ export async function parseDwg(
     const { doc, unknownEntityCount } = convertLibreDwgPtrToCadDocument(libredwg, dwgPtr, cleanName, version);
     const hasPaperEnts = doc.layouts.some((l) => (l.paperEntities?.length ?? 0) > 0);
     if (doc.entities.length === 0 && !hasPaperEnts) {
+      if (recoveredWithError !== undefined) {
+        throw new Error(
+          `Failed to decode DWG "${fileName}": corrupt or invalid DWG file (header "${version}", LibreDWG error ${dwgReadError}).`,
+        );
+      }
       const fallbackDxf = libredwg.dwg_write_dxf(arrayBuffer);
       if (fallbackDxf && fallbackDxf.length > 0) {
         const dxfDoc = parseDxf(decodeDxfBytes(fallbackDxf), cleanName);
@@ -2556,9 +2656,14 @@ export async function parseDwg(
       doc,
       version,
       unknownEntityCount,
+      ...(recoveredWithError !== undefined ? { recoveredWithError } : {}),
     };
   } finally {
-    libredwg.dwg_free(dwgPtr);
+    try {
+      libredwg.dwg_free(dwgPtr);
+    } catch {
+      // Ignore free failure on corrupt or partially recovered struct
+    }
   }
 }
 

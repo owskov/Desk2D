@@ -24,6 +24,14 @@ export const PUBLIC_CORPUS_DIR = path.join(CORPUS_DIR, 'public');
 export const LOCAL_DROPBOX_DIR = path.join(CORPUS_DIR, 'local-dropbox');
 export const PUBLIC_MANIFEST_PATH = path.join(CORPUS_DIR, 'manifest.json');
 export const LOCAL_MANIFEST_PATH = path.join(CORPUS_DIR, 'local-manifest.json');
+export const TRIAGE_POLICY_PATH = path.join(CORPUS_DIR, 'triage-policy.json');
+
+export function loadTriagePolicy(policyPath = TRIAGE_POLICY_PATH) {
+  if (!fs.existsSync(policyPath)) {
+    throw new Error(`Triage policy missing: ${policyPath}`);
+  }
+  return JSON.parse(fs.readFileSync(policyPath, 'utf8'));
+}
 
 export const DWG_VERSION_LABELS = {
   AC1002: 'R2.5',
@@ -81,6 +89,32 @@ export function detectCadFileVersion(filePath) {
     }
 
     if (ext === 'dxf') {
+      if (buf.length >= 4 && (buf[0] === 0x08 || buf[0] === 0xc8) && buf[1] === 0x09 && buf[2] === 0xfe && buf[3] === 0x02) {
+        return {
+          format: 'dxf',
+          cadVersion: 'DGN_V7_MISNAMED_DXF',
+          versionLabel: `Bentley ${buf[0] === 0xc8 ? '3D' : '2D'} DGN v7 saved as .dxf`,
+          sizeBytes: stat.size,
+        };
+      }
+      if (
+        buf.length >= 8 &&
+        buf[0] === 0xd0 &&
+        buf[1] === 0xcf &&
+        buf[2] === 0x11 &&
+        buf[3] === 0xe0 &&
+        buf[4] === 0xa1 &&
+        buf[5] === 0xb1 &&
+        buf[6] === 0x1a &&
+        buf[7] === 0xe1
+      ) {
+        return {
+          format: 'dxf',
+          cadVersion: 'DGN_V8_MISNAMED_DXF',
+          versionLabel: 'OLE2 / MicroStation DGN v8 saved as .dxf',
+          sizeBytes: stat.size,
+        };
+      }
       const prefix6 = buf.subarray(0, 6).toString('ascii');
       if (/^AC10\d\d$/.test(prefix6)) {
         return {
@@ -172,7 +206,9 @@ function walkCadFiles(rootDir, out = []) {
 /**
  * Load combined verified corpus entries from `manifest.json` (public) and optional `local-manifest.json` (local-dropbox).
  */
-export function loadCorpusEntries({ source = 'all', wave = 'all', format = null, cadVersion = null, verifyHashes = true } = {}) {
+export function loadCorpusEntries({ source = 'all', wave = 'all', format = null, cadVersion = null, verifyHashes = true, policyPath = TRIAGE_POLICY_PATH } = {}) {
+  const policy = loadTriagePolicy(policyPath);
+  const requiresDefectId = policy?.roles?.['regression-bug']?.requiresDefectId === true;
   const entries = [];
   const loadOne = (manifestPath, baseDir, srcTag) => {
     if (!fs.existsSync(manifestPath)) return;
@@ -187,6 +223,9 @@ export function loadCorpusEntries({ source = 'all', wave = 'all', format = null,
         if (actual !== item.sha256) {
           throw new Error(`Corpus SHA-256 mismatch for ${item.id} (${item.relPath}): expected ${item.sha256}, got ${actual}`);
         }
+      }
+      if (requiresDefectId && item.corpusRole === 'regression-bug' && !item.defectId) {
+        throw new Error(`Policy violation (requiresDefectId=true): corpus regression ${item.id} (${srcTag}/${item.relPath}) lacks defectId`);
       }
       entries.push({ ...item, source: srcTag, absPath });
     }
@@ -218,7 +257,9 @@ function assignDefaultWave(meta, seenVersions) {
   return 4;
 }
 
-export function rebuildManifests({ existingPublicMeta = {}, existingLocalMeta = {} } = {}) {
+export function rebuildManifests({ existingPublicMeta = {}, existingLocalMeta = {}, policyPath = TRIAGE_POLICY_PATH } = {}) {
+  const policy = loadTriagePolicy(policyPath);
+  const requiresDefectId = policy?.roles?.['regression-bug']?.requiresDefectId === true;
   fs.mkdirSync(PUBLIC_CORPUS_DIR, { recursive: true });
   fs.mkdirSync(LOCAL_DROPBOX_DIR, { recursive: true });
 
@@ -236,10 +277,14 @@ export function rebuildManifests({ existingPublicMeta = {}, existingLocalMeta = 
   const seenPublicVer = new Set();
   const publicFiles = walkCadFiles(PUBLIC_CORPUS_DIR).map((abs) => {
     const relPath = path.relative(PUBLIC_CORPUS_DIR, abs).replace(/\\/g, '/');
-    const prev = prevPubByRel.get(relPath) || existingPublicMeta[relPath] || {};
+    const prev = { ...(prevPubByRel.get(relPath) || {}), ...(existingPublicMeta[relPath] || {}) };
     const meta = detectCadFileVersion(abs);
     const sha256 = sha256File(abs);
     const id = prev.id || `pub-${meta.format}-${meta.cadVersion.toLowerCase()}-${path.basename(relPath, path.extname(relPath)).replace(/[^a-zA-Z0-9_-]+/g, '_').slice(0, 32)}`;
+    const corpusRole = prev.corpusRole || (relPath.startsWith('regressions/') ? 'regression-bug' : 'core-corpus');
+    if (requiresDefectId && corpusRole === 'regression-bug' && !prev.defectId) {
+      throw new Error(`Policy violation (triage-policy.json requiresDefectId=true): public regression "${relPath}" (${id}) is missing defectId!`);
+    }
     return {
       id,
       relPath,
@@ -249,10 +294,30 @@ export function rebuildManifests({ existingPublicMeta = {}, existingLocalMeta = 
       sizeBytes: meta.sizeBytes,
       sha256,
       wave: prev.wave ?? assignDefaultWave(meta, seenPublicVer),
+      corpusRole,
+      ...(prev.defectId ? { defectId: prev.defectId } : {}),
+      ...(prev.publicUnitGuard ? { publicUnitGuard: prev.publicUnitGuard } : {}),
+      ...(prev.fixedInVersion ? { fixedInVersion: prev.fixedInVersion } : {}),
+      ...(prev.featureDonor ? { featureDonor: true } : {}),
+      ...(prev.expectReject ? { expectReject: true } : {}),
+      ...(prev.expectedErrorRegex ? { expectedErrorRegex: prev.expectedErrorRegex } : {}),
+      ...(prev.expectedExactEntities !== undefined ? { expectedExactEntities: prev.expectedExactEntities } : {}),
+      ...(prev.expectedMinEntities !== undefined ? { expectedMinEntities: prev.expectedMinEntities } : {}),
+      ...(prev.expectedWarningRegex ? { expectedWarningRegex: prev.expectedWarningRegex } : {}),
+      ...(prev.expectedMaxUnknownEntities !== undefined ? { expectedMaxUnknownEntities: prev.expectedMaxUnknownEntities } : {}),
+      ...(prev.expectedMinSkippedNon2D !== undefined ? { expectedMinSkippedNon2D: prev.expectedMinSkippedNon2D } : {}),
+      ...(prev.expectedInsertBlock ? { expectedInsertBlock: prev.expectedInsertBlock } : {}),
+      ...(prev.expectedInsertPos ? { expectedInsertPos: prev.expectedInsertPos } : {}),
       license: prev.license || 'Open-Source / Public Sample',
       sourceRepo: prev.sourceRepo || 'public-sample',
       sourceUrl: prev.sourceUrl || null,
-      ...(prev.knownDefect ? { knownDefect: prev.knownDefect, knownDefectReason: prev.knownDefectReason || null } : {}),
+      ...(prev.knownDefect
+        ? {
+            knownDefect: prev.knownDefect,
+            knownDefectReason: prev.knownDefectReason || null,
+            ...(prev.knownDefectMatch ? { knownDefectMatch: prev.knownDefectMatch } : {}),
+          }
+        : {}),
       notes: prev.notes || null,
     };
   });
@@ -261,10 +326,24 @@ export function rebuildManifests({ existingPublicMeta = {}, existingLocalMeta = 
   let dbxSeq = 1;
   const localFiles = walkCadFiles(LOCAL_DROPBOX_DIR).map((abs) => {
     const relPath = path.relative(LOCAL_DROPBOX_DIR, abs).replace(/\\/g, '/');
-    const prev = prevLocByRel.get(relPath) || existingLocalMeta[relPath] || {};
+    const prev = { ...(prevLocByRel.get(relPath) || {}), ...(existingLocalMeta[relPath] || {}) };
     const meta = detectCadFileVersion(abs);
     const sha256 = sha256File(abs);
     const id = prev.id || `dbx-${String(dbxSeq++).padStart(3, '0')}-${meta.format}-${meta.cadVersion.toLowerCase()}`;
+    const corpusRole =
+      prev.corpusRole ||
+      (relPath.startsWith('regressions/')
+        ? 'regression-bug'
+        : relPath.startsWith('edge-cases/')
+          ? 'edge-case'
+          : relPath.startsWith('feature-donors/')
+            ? 'feature-donor'
+            : meta.cadVersion === 'EMPTY_0B' || meta.cadVersion.startsWith('DWG_MISNAMED') || meta.cadVersion.startsWith('DGN_') || meta.cadVersion.includes('NO_HEADER')
+              ? 'edge-case'
+              : 'core-corpus');
+    if (requiresDefectId && corpusRole === 'regression-bug' && !prev.defectId) {
+      throw new Error(`Policy violation (triage-policy.json requiresDefectId=true): local regression "${relPath}" (${id}) is missing defectId!`);
+    }
     return {
       id,
       relPath,
@@ -274,8 +353,26 @@ export function rebuildManifests({ existingPublicMeta = {}, existingLocalMeta = 
       sizeBytes: meta.sizeBytes,
       sha256,
       wave: prev.wave ?? assignDefaultWave(meta, seenLocalVer),
-      expectReject: prev.expectReject ?? (meta.cadVersion === 'EMPTY_0B'),
-      ...(prev.knownDefect ? { knownDefect: prev.knownDefect, knownDefectReason: prev.knownDefectReason || null } : {}),
+      corpusRole,
+      ...(prev.defectId ? { defectId: prev.defectId } : {}),
+      ...(prev.publicUnitGuard ? { publicUnitGuard: prev.publicUnitGuard } : {}),
+      ...(prev.fixedInVersion ? { fixedInVersion: prev.fixedInVersion } : {}),
+      ...(prev.featureDonor || relPath.startsWith('feature-donors/') ? { featureDonor: true } : {}),
+      expectReject: prev.expectReject ?? (meta.cadVersion === 'EMPTY_0B' || meta.cadVersion.startsWith('DGN_')),
+      ...(prev.expectedErrorRegex ? { expectedErrorRegex: prev.expectedErrorRegex } : {}),
+      ...(prev.expectedExactEntities !== undefined ? { expectedExactEntities: prev.expectedExactEntities } : {}),
+      ...(prev.expectedMinEntities !== undefined ? { expectedMinEntities: prev.expectedMinEntities } : {}),
+      ...(prev.expectedWarningRegex ? { expectedWarningRegex: prev.expectedWarningRegex } : {}),
+      ...(prev.expectedMaxUnknownEntities !== undefined ? { expectedMaxUnknownEntities: prev.expectedMaxUnknownEntities } : {}),
+      ...(prev.expectedMinSkippedNon2D !== undefined ? { expectedMinSkippedNon2D: prev.expectedMinSkippedNon2D } : {}),
+      ...(prev.allowZeroEntities ? { allowZeroEntities: true } : {}),
+      ...(prev.knownDefect
+        ? {
+            knownDefect: prev.knownDefect,
+            knownDefectReason: prev.knownDefectReason || null,
+            ...(prev.knownDefectMatch ? { knownDefectMatch: prev.knownDefectMatch } : {}),
+          }
+        : {}),
       sourceOrigin: 'local-dropbox',
       notes: prev.notes || null,
     };
@@ -337,6 +434,51 @@ export function printCoverageMatrix(publicFiles, localFiles) {
   }
 }
 
+export function verifyRegressionPublicReproducers({ policyPath = TRIAGE_POLICY_PATH } = {}) {
+  const policy = loadTriagePolicy(policyPath);
+  const enforce = policy?.roles?.['regression-bug']?.createSyntheticPublicReproducer === true;
+  const repoRoot = path.resolve(CORPUS_DIR, '../..');
+  const pubRaw = fs.existsSync(PUBLIC_MANIFEST_PATH) ? JSON.parse(fs.readFileSync(PUBLIC_MANIFEST_PATH, 'utf8')) : { files: [] };
+  const locRaw = fs.existsSync(LOCAL_MANIFEST_PATH) ? JSON.parse(fs.readFileSync(LOCAL_MANIFEST_PATH, 'utf8')) : { files: [] };
+  const publicDefectIds = new Set(
+    (pubRaw.files || [])
+      .filter((f) => f.corpusRole === 'regression-bug' && f.defectId)
+      .map((f) => String(f.defectId)),
+  );
+  const covered = [];
+  const uncovered = [];
+  for (const lf of locRaw.files || []) {
+    if (lf.corpusRole !== 'regression-bug') continue;
+    const defId = String(lf.defectId || '');
+    if (defId && publicDefectIds.has(defId)) {
+      covered.push({ defectId: defId, guardKind: 'public_corpus_file' });
+      continue;
+    }
+    if (lf.publicUnitGuard && typeof lf.publicUnitGuard === 'string') {
+      const colonIdx = lf.publicUnitGuard.indexOf(':');
+      const relFile = colonIdx > 0 ? lf.publicUnitGuard.slice(0, colonIdx) : lf.publicUnitGuard;
+      const marker = colonIdx > 0 ? lf.publicUnitGuard.slice(colonIdx + 1) : null;
+      const absGuard = path.resolve(repoRoot, relFile);
+      const ok =
+        fs.existsSync(absGuard) &&
+        (!marker || fs.readFileSync(absGuard, 'utf8').includes(marker));
+      if (ok) {
+        covered.push({ defectId: defId, guardKind: 'public_unit_guard', guard: lf.publicUnitGuard });
+        continue;
+      }
+    }
+    uncovered.push({ defectId: defId || lf.id, localId: lf.id });
+  }
+  return {
+    policyEnforced: enforce,
+    publicRegressionDefectIds: Array.from(publicDefectIds).sort(),
+    localRegressionsChecked: covered.length + uncovered.length,
+    coveredLocalRegressions: covered,
+    uncoveredLocalRegressions: uncovered,
+    ok: !enforce || uncovered.length === 0,
+  };
+}
+
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const cmd = process.argv[2] || 'index';
   if (cmd === 'index') {
@@ -344,7 +486,16 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
     printCoverageMatrix(publicFiles, localFiles);
   } else if (cmd === 'verify') {
     const entries = loadCorpusEntries({ source: 'all', wave: 'all', verifyHashes: true });
-    console.log(`[corpus] Verified SHA-256 of ${entries.length} immutable CAD corpus file(s).`);
+    const regCov = verifyRegressionPublicReproducers();
+    if (!regCov.ok) {
+      console.error(
+        `[corpus] Policy violation (createSyntheticPublicReproducer=true): uncovered local regressions: ${JSON.stringify(regCov.uncoveredLocalRegressions)}`,
+      );
+      process.exit(1);
+    }
+    console.log(
+      `[corpus] Verified SHA-256 of ${entries.length} immutable CAD corpus file(s) and public regression guards (${regCov.coveredLocalRegressions.length}/${regCov.localRegressionsChecked} local regressions covered).`,
+    );
   } else {
     console.error(`Unknown subcommand "${cmd}". Use: index | verify`);
     process.exit(1);
