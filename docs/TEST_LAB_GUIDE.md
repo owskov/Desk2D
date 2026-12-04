@@ -40,6 +40,9 @@ node scripts/check-licenses.mjs --dir test-lab/node_modules
 | **Run 3-Mode `gpt-6-luna` Pilot (committed recorded plan) + `M08` Canary + 3× Replay** | `npm.cmd --prefix test-lab run pilot:luna` | ~20 s | $0 (replay) |
 | **Run Live Mode 2C against OpenAI-compatible `gpt-6-luna` API** | `node test-lab/luna/pilotRunner.mjs --openai-url https://.../v1` (with `OPENAI_API_KEY`) | ~25 s | Capped |
 | **Run Standalone 0-LLM 3× Deterministic Replay** (from any saved pilot report) | `node test-lab/luna/replayRunner.mjs --report test-lab/runs/<ts>_luna-3mode-pilot.json` | ~18 s | $0 |
+| **Verify SHA-256 & print CAD Corpus coverage matrix** | `node test-lab/corpus/manage-corpus.mjs verify` | < 1 s | $0 |
+| **Run Suite 05 — Real-World CAD Corpus (Wave 1 smoke / `all` 73 files)** | `node test-lab/e2e/05-cad-corpus-e2e.mjs --wave all --record-history` | ~15–75 s | $0 |
+| **Query Version & Feature Test History / regenerate `docs/TEST_HISTORY.md`** | `npm.cmd run test:lab:history -- --feature FILLET` / `--write-md` | < 1 s | $0 |
 
 Convenience root `npm` scripts (zero root dependencies added):
 - `npm run test:lab:build` — rebuild all 5 isolated profiles + `dist-agent` with `--verify-mutant-guard`
@@ -48,6 +51,10 @@ Convenience root `npm` scripts (zero root dependencies added):
 - `npm run test:lab:tier0` — fast Tier 0 PR smoke gate (reusing existing builds)
 - `npm run test:lab:tier1` — full Tier 1 E2E + 15-Mutant KPI Gate (reusing existing builds)
 - `npm run test:lab:mutants` — standalone 15-Mutant KPI Gate
+- `npm run test:lab:corpus` — run Suite 05 CAD Corpus Wave 1 smoke across public + local Dropbox samples
+- `npm run test:lab:history` — query the version/feature/CAD test history ledger (`--feature`, `--version`, `--cad-version`, `--failures`, `--write-md`)
+
+For the phased stabilization and multi-wave CAD expansion roadmap, see [`docs/TEST_PLAN.md`](./TEST_PLAN.md) and [`docs/TEST_HISTORY.md`](./TEST_HISTORY.md).
 
 ---
 

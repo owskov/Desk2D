@@ -324,8 +324,203 @@ function detectDxfHeaderEncodingInfo(bytes: Uint8Array): {
   return { declaredEncoding, isPreR2007 };
 }
 
+const BINARY_DXF_SENTINEL = 'AutoCAD Binary DXF\r\n\x1a\x00';
+
+/** Check whether raw DXF bytes begin with the 22-byte Autodesk Binary DXF sentinel. */
+export function isBinaryDxfBytes(bytes: Uint8Array): boolean {
+  if (bytes.length < BINARY_DXF_SENTINEL.length) return false;
+  for (let i = 0; i < BINARY_DXF_SENTINEL.length; i++) {
+    if (bytes[i] !== BINARY_DXF_SENTINEL.charCodeAt(i)) return false;
+  }
+  return true;
+}
+
+/**
+ * Decode an Autodesk Binary DXF byte stream (both R10–R12 1-byte group codes with `0xFF` 2-byte escapes
+ * and R13–R2024 2-byte little-endian `Int16` group codes) into standard ASCII DXF text for `parseDxf`.
+ */
+export function decodeBinaryDxfToAscii(bytes: Uint8Array): string {
+  if (!isBinaryDxfBytes(bytes) || bytes.length <= 24) {
+    throw new Error('Failed to decode Binary DXF: file is truncated or missing Binary DXF header.');
+  }
+  const dv = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  let pos = BINARY_DXF_SENTINEL.length;
+
+  // R10–R12 uses 1-byte group codes (0xFF followed by Int16LE for >= 255); R13+ uses 2-byte Int16LE group codes.
+  let is16BitCode: boolean;
+  if (bytes[pos] === 0 && bytes[pos + 1] === 0) {
+    is16BitCode = true;
+  } else if (bytes[pos] === 0 && bytes[pos + 1] !== 0) {
+    is16BitCode = false;
+  } else if (bytes[pos] === 0xff && pos + 2 < bytes.length && bytes[pos + 1] === 0xe7 && bytes[pos + 2] === 0x03) {
+    is16BitCode = false;
+  } else {
+    is16BitCode = true;
+  }
+
+  const readCode = (): number | null => {
+    if (is16BitCode) {
+      if (pos + 2 > bytes.length) return null;
+      const c = dv.getInt16(pos, true);
+      pos += 2;
+      return c;
+    }
+    if (pos >= bytes.length) return null;
+    const b = bytes[pos++];
+    if (b === 0xff) {
+      if (pos + 2 > bytes.length) return null;
+      const c = dv.getInt16(pos, true);
+      pos += 2;
+      return c;
+    }
+    return b;
+  };
+
+  let isPreR2007 = !is16BitCode;
+  let declaredEncoding: string | null = null;
+  let lastHeaderVar = '';
+  const latin1Dec = new TextDecoder('latin1');
+  const utf8Dec = new TextDecoder('utf-8', { fatal: true });
+  const decodeRawString = (raw: Uint8Array): string => {
+    let allAscii = true;
+    for (let i = 0; i < raw.length; i++) {
+      if (raw[i] >= 0x80) {
+        allAscii = false;
+        break;
+      }
+    }
+    if (allAscii) return latin1Dec.decode(raw);
+    if (isPreR2007 && declaredEncoding) {
+      try {
+        return decodeWithCodepage(raw, declaredEncoding);
+      } catch {
+        // Fall through to UTF-8 / windows-1252
+      }
+    }
+    if (!isPreR2007) {
+      try {
+        return utf8Dec.decode(raw);
+      } catch {
+        // Fall through to codepage fallback
+      }
+    }
+    try {
+      return decodeWithCodepage(raw, declaredEncoding ?? 'windows-1252');
+    } catch {
+      return latin1Dec.decode(raw);
+    }
+  };
+
+  const out: string[] = [];
+  let pairCount = 0;
+  while (pos < bytes.length) {
+    const code = readCode();
+    if (code === null) break;
+    let val: string;
+    if (
+      (code >= 0 && code <= 9) ||
+      (code >= 100 && code <= 109) ||
+      (code >= 300 && code <= 309) ||
+      (code >= 320 && code <= 369) ||
+      (code >= 390 && code <= 399) ||
+      (code >= 410 && code <= 419) ||
+      (code >= 430 && code <= 439) ||
+      (code >= 470 && code <= 481) ||
+      code === 999 ||
+      (code >= 1000 && code <= 1003) ||
+      (code >= 1005 && code <= 1009)
+    ) {
+      const start = pos;
+      while (pos < bytes.length && bytes[pos] !== 0) pos++;
+      val = decodeRawString(bytes.subarray(start, pos));
+      if (pos < bytes.length) pos++; // consume NUL terminator
+      if (code === 9) {
+        lastHeaderVar = val.trim().toUpperCase();
+      } else if (code === 1 && lastHeaderVar === '$ACADVER') {
+        const verMatch = /^AC(\d{4})/i.exec(val.trim());
+        if (verMatch) isPreR2007 = parseInt(verMatch[1], 10) < 1021;
+      } else if (code === 3 && lastHeaderVar === '$DWGCODEPAGE') {
+        declaredEncoding = DXF_CODEPAGE_MAP[val.trim().toUpperCase()] ?? declaredEncoding;
+      }
+    } else if ((code >= 310 && code <= 319) || code === 1004) {
+      if (pos >= bytes.length) {
+        throw new Error(`Failed to decode Binary DXF: truncated binary chunk for group code ${code}.`);
+      }
+      const chunkLen = bytes[pos++];
+      if (pos + chunkLen > bytes.length) {
+        throw new Error(`Failed to decode Binary DXF: binary chunk overflows EOF for group code ${code}.`);
+      }
+      let hex = '';
+      for (let i = 0; i < chunkLen; i++) {
+        hex += bytes[pos++].toString(16).padStart(2, '0').toUpperCase();
+      }
+      val = hex;
+    } else if (
+      (code >= 10 && code <= 59) ||
+      (code >= 110 && code <= 149) ||
+      (code >= 210 && code <= 239) ||
+      (code >= 460 && code <= 469) ||
+      (code >= 1010 && code <= 1059)
+    ) {
+      if (pos + 8 > bytes.length) {
+        throw new Error(`Failed to decode Binary DXF: truncated double value for group code ${code}.`);
+      }
+      val = String(dv.getFloat64(pos, true));
+      pos += 8;
+    } else if (
+      (code >= 60 && code <= 79) ||
+      (code >= 170 && code <= 179) ||
+      (code >= 270 && code <= 289) ||
+      (code >= 370 && code <= 389) ||
+      (code >= 400 && code <= 409) ||
+      (code >= 1060 && code <= 1070)
+    ) {
+      if (pos + 2 > bytes.length) {
+        throw new Error(`Failed to decode Binary DXF: truncated 16-bit integer for group code ${code}.`);
+      }
+      val = String(dv.getInt16(pos, true));
+      pos += 2;
+    } else if (code >= 290 && code <= 299) {
+      if (pos + 1 > bytes.length) {
+        throw new Error(`Failed to decode Binary DXF: truncated boolean value for group code ${code}.`);
+      }
+      val = String(bytes[pos++]);
+    } else if (
+      (code >= 90 && code <= 99) ||
+      (code >= 420 && code <= 429) ||
+      (code >= 440 && code <= 459) ||
+      code === 1071
+    ) {
+      if (pos + 4 > bytes.length) {
+        throw new Error(`Failed to decode Binary DXF: truncated 32-bit integer for group code ${code}.`);
+      }
+      val = String(dv.getInt32(pos, true));
+      pos += 4;
+    } else if (code >= 160 && code <= 169) {
+      if (pos + 8 > bytes.length) {
+        throw new Error(`Failed to decode Binary DXF: truncated 64-bit integer for group code ${code}.`);
+      }
+      const lo = dv.getUint32(pos, true);
+      const hi = dv.getInt32(pos + 4, true);
+      val = String(hi * 4294967296 + lo);
+      pos += 8;
+    } else {
+      throw new Error(`Failed to decode Binary DXF: unsupported group code ${code} at byte offset ${pos}.`);
+    }
+    out.push(String(code), val);
+    pairCount++;
+    if (code === 0 && val === 'EOF') break;
+  }
+
+  if (pairCount === 0) {
+    throw new Error('Failed to decode Binary DXF: no DXF records found.');
+  }
+  return out.join('\n') + '\n';
+}
+
 /**
  * Decode raw DXF bytes into a JS string:
+ * - Transparently decodes Autodesk Binary DXF (`AutoCAD Binary DXF\r\n\x1a\x00`, R10–R2024) into ASCII DXF text.
  * - Honors UTF-8 BOM when present.
  * - Per Autodesk DXF specification, pre-R2007 files (`$ACADVER < AC1021`) with a declared legacy `$DWGCODEPAGE`
  *   (e.g. `ANSI_1252`, `ANSI_1251`) decode directly under that codepage so valid UTF-8 byte pairs like `C3 A9`
@@ -333,6 +528,9 @@ function detectDxfHeaderEncodingInfo(bytes: Uint8Array): {
  * - R2007+ (`AC1021+`) and unversioned files try strict UTF-8 first, falling back to `$DWGCODEPAGE` / `windows-1252`.
  */
 export function decodeDxfBytes(bytes: Uint8Array): string {
+  if (isBinaryDxfBytes(bytes)) {
+    return decodeBinaryDxfToAscii(bytes);
+  }
   const hasUtf8Bom = bytes.length >= 3 && bytes[0] === 0xef && bytes[1] === 0xbb && bytes[2] === 0xbf;
   if (hasUtf8Bom) {
     return new TextDecoder('utf-8').decode(bytes.subarray(3));
@@ -1289,7 +1487,8 @@ function parseEntityRecord(rec: RawEntityBlock, skipPaperSpace = false, ctx?: Pa
       };
     }
 
-    case 'INSERT': {
+    case 'INSERT':
+    case 'ACIDBLOCKREFERENCE': {
       const blockName = decodeDxfSymbolName(str(2, ''));
       if (!blockName) return null;
       const sx = num(41, 1) || 1;
@@ -2767,7 +2966,12 @@ export function parseDxfWithStats(
                 prev.push(...pEnts);
                 ac1004PaperByIdx.set(lIdx, prev);
               }
-            } else if (bName && !bName.startsWith('*')) {
+            } else if (
+              bName &&
+              upperBlk !== '*MODEL_SPACE' &&
+              !upperBlk.startsWith('*D') &&
+              !upperBlk.startsWith('*X')
+            ) {
               // Extract ATTDEF records inside the block definition into `attDefs`
               const attDefs: NonNullable<BlockDefinition['attDefs']> = [];
               let bi = 0;
@@ -2856,12 +3060,15 @@ export function parseDxfWithStats(
                 }
               }
               if (bName !== '__proto__' && bName !== 'constructor' && bName !== 'prototype') {
-                blocks[bName] = {
-                  name: bName,
-                  basePoint: { x: bx, y: by },
-                  entities: parseEntitySequence(blkSlice),
-                  ...(attDefs.length > 0 ? { attDefs } : {}),
-                };
+                const blkEntities = parseEntitySequence(blkSlice);
+                if (blkEntities.length > 0 || attDefs.length > 0 || !upperBlk.startsWith('*')) {
+                  blocks[bName] = {
+                    name: bName,
+                    basePoint: { x: bx, y: by },
+                    entities: blkEntities,
+                    ...(attDefs.length > 0 ? { attDefs } : {}),
+                  };
+                }
               }
             }
           } else {

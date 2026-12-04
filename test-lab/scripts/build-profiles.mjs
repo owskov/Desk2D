@@ -145,6 +145,8 @@ export function computeWorktreeProvenance() {
     if (
       normRel.startsWith('test-lab/.builds/') ||
       normRel.startsWith('test-lab/runs/') ||
+      normRel.startsWith('test-lab/corpus/local-dropbox/') ||
+      normRel === 'test-lab/corpus/local-manifest.json' ||
       normRel.startsWith('release/') ||
       normRel.startsWith('dist/')
     ) {

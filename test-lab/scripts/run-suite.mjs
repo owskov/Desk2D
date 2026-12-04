@@ -16,6 +16,7 @@ import { runSuite04 } from '../e2e/04-hermetic-launcher-pwa-crash-e2e.mjs';
 import { verifyBuildManifestArtifacts } from './build-profiles.mjs';
 import { runMutantGate } from './run-mutants.mjs';
 import { collectAllPackHashes } from '../fixtures/producer.mjs';
+import { appendHistoryEntry, readAppVersionInfo } from '../harness/historyLedger.mjs';
 import { LAB_ROOT, REPO_ROOT, RUNS_DIR, loadXfailRegistry } from '../harness/runner.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -28,6 +29,7 @@ function parseArg(flag, fallback) {
 async function main() {
   const tier = Number(parseArg('--tier', '0'));
   const releaseCandidate = process.argv.includes('--release-candidate');
+  const recordHistory = process.argv.includes('--record-history');
   const skipBuild = process.argv.includes('--skip-build');
   const includeMutants = process.argv.includes('--with-mutants') || tier >= 1;
   const requiredProfiles = includeMutants
@@ -90,12 +92,18 @@ async function main() {
   const provenanceOk = !releaseCandidate || verifiedBuild.worktreeMatchesBuild;
   const overallOk = allSuitesOk && mutantsOk && unresolvedReleaseBlockers.length === 0 && provenanceOk;
 
+  const verInfo = readAppVersionInfo();
   const summary = {
     tier,
+    executedAt: new Date().toISOString(),
+    appVersion: verInfo.appVersion,
+    gitBranch: verInfo.gitBranch,
     releaseCandidate,
     ok: overallOk,
     unresolvedReleaseBlockers,
     provenance: {
+      appVersion: verInfo.appVersion,
+      gitBranch: verInfo.gitBranch,
       commitSha: verifiedBuild.liveProvenance.commitSha,
       gitDirty: verifiedBuild.liveProvenance.gitDirty,
       buildWorktreeFingerprint: verifiedBuild.manifest.worktreeFingerprint,
@@ -124,6 +132,54 @@ async function main() {
   fs.mkdirSync(RUNS_DIR, { recursive: true });
   const summaryPath = path.join(RUNS_DIR, `${new Date().toISOString().replace(/[:.]/g, '-')}_tier${tier}-summary.json`);
   fs.writeFileSync(summaryPath, JSON.stringify(summary, null, 2) + '\n', 'utf8');
+
+  // Record structured feature & version history into append-only ledger (`test-lab/runs/history.jsonl`, plus `verified-history.jsonl` if `--record-history`)
+  const totalCounts = { PASS: 0, XFAIL: 0, XPASS: 0, FAIL: 0 };
+  const featureEntries = [];
+  for (const s of suiteSummaries) {
+    for (const k of Object.keys(totalCounts)) totalCounts[k] += s.counts?.[k] || 0;
+    const prefix = s.suite.split('-')[0];
+    for (const r of s.results || []) {
+      const mId = String(r.name || '').match(/^(\d+\.\d+)/);
+      featureEntries.push({
+        id: mId ? `${prefix}:${mId[1]}` : `${prefix}:${r.name}`,
+        name: r.name,
+        area: s.suite,
+        status: r.status,
+        ms: r.ms,
+        xfailDefectId: r.xfailDefectId || null,
+        error: r.status === 'FAIL' || r.status === 'XFAIL' ? String(r.error || '').split('\n')[0].slice(0, 240) : null,
+      });
+    }
+  }
+  if (mutantReport) {
+    featureEntries.push({
+      id: 'mutants:kpi-gate',
+      name: `15-Mutant Empirical KPI Gate (${mutantReport.killed}/${mutantReport.total} killed, ${mutantReport.invalidKills} invalid, ${mutantReport.baselineFalseAnomalies} false anomalies)`,
+      area: 'mutation-gate',
+      status: mutantReport.ok ? 'PASS' : 'FAIL',
+      ms: null,
+    });
+  }
+  appendHistoryEntry(
+    {
+      executedAt: summary.executedAt,
+      kind: `tier${tier}`,
+      appVersion: verInfo.appVersion,
+      gitBranch: verInfo.gitBranch,
+      commitSha: verifiedBuild.liveProvenance.commitSha,
+      gitDirty: verifiedBuild.liveProvenance.gitDirty,
+      worktreeFingerprint: verifiedBuild.liveProvenance.worktreeFingerprint,
+      worktreeMatchesBuild: verifiedBuild.worktreeMatchesBuild,
+      releaseCandidate,
+      ok: overallOk,
+      durationMs: testMs,
+      counts: totalCounts,
+      reportFile: summaryPath,
+      features: featureEntries,
+    },
+    { recordVerified: recordHistory },
+  );
 
   console.log('\n============================================================');
   console.log(`Desk2D Test Lab Tier ${tier}: ${overallOk ? 'PASS' : 'FAIL'} (build=${buildMs}ms, test=${testMs}ms)`);

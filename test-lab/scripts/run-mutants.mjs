@@ -31,6 +31,7 @@ import {
 import { startBridgeBarrierProxy } from '../harness/bridgeBarrierProxy.mjs';
 import { createIsolatedTempDir, spawnMcpServer } from '../harness/mcpClient.mjs';
 import { LAB_ROOT, RUNS_DIR, assert } from '../harness/runner.mjs';
+import { appendHistoryEntry, readAppVersionInfo } from '../harness/historyLedger.mjs';
 import { startStaticAppServer } from '../harness/staticServer.mjs';
 import { PACKS_DIR, verifyPackFixtureHash } from '../fixtures/producer.mjs';
 import { verifyBuildManifestArtifacts } from './build-profiles.mjs';
@@ -369,10 +370,15 @@ export async function runMutantGate({ releaseCandidate = false } = {}) {
   const verifiedBuild = verifyBuildManifestArtifacts(['mutants', 'agent'], { requireLiveWorktreeMatch: releaseCandidate });
   const srv = await startStaticAppServer({ distDir: path.join(BUILDS, 'dist-mutants') });
   const browser = await launchEdgeBrowser({ headless: true });
+  const verInfo = readAppVersionInfo();
   const report = {
     startedAt: new Date().toISOString(),
+    appVersion: verInfo.appVersion,
+    gitBranch: verInfo.gitBranch,
     releaseCandidate,
     provenance: {
+      appVersion: verInfo.appVersion,
+      gitBranch: verInfo.gitBranch,
       commitSha: verifiedBuild.liveProvenance.commitSha,
       gitDirty: verifiedBuild.liveProvenance.gitDirty,
       buildWorktreeFingerprint: verifiedBuild.manifest.worktreeFingerprint,
@@ -453,6 +459,27 @@ export async function runMutantGate({ releaseCandidate = false } = {}) {
   fs.mkdirSync(RUNS_DIR, { recursive: true });
   const outPath = path.join(RUNS_DIR, `${new Date().toISOString().replace(/[:.]/g, '-')}_mutants-kpi.json`);
   fs.writeFileSync(outPath, JSON.stringify(report, null, 2) + '\n', 'utf8');
+  appendHistoryEntry({
+    executedAt: report.startedAt,
+    kind: 'mutants',
+    appVersion: verInfo.appVersion,
+    gitBranch: verInfo.gitBranch,
+    commitSha: verifiedBuild.liveProvenance.commitSha,
+    gitDirty: verifiedBuild.liveProvenance.gitDirty,
+    worktreeFingerprint: verifiedBuild.liveProvenance.worktreeFingerprint,
+    worktreeMatchesBuild: verifiedBuild.worktreeMatchesBuild,
+    releaseCandidate,
+    ok: report.ok,
+    counts: { KILLED: report.killed, TOTAL: report.total, INVALID: report.invalidKills, FALSE_ANOM: report.baselineFalseAnomalies },
+    reportFile: outPath,
+    features: report.results.map((r) => ({
+      id: `mutant:${r.id}`,
+      name: `${r.id} (${r.family}) via ${r.sharedOracle}`,
+      area: 'mutation-gate',
+      status: r.baseOk && r.killed && !r.invalidKill ? 'PASS' : 'FAIL',
+      error: r.baseErr || (r.invalidKill ? r.killReason : null),
+    })),
+  });
   console.log(
     `[Mutant Gate] ${report.ok ? 'PASS' : 'FAIL'} — Killed ${report.killed}/${report.total} (${(report.killRate * 100).toFixed(1)}%), Invalid Kills: ${report.invalidKills}, False Anomalies: ${report.baselineFalseAnomalies}/${report.total} -> ${outPath}`,
   );

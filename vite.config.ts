@@ -135,6 +135,46 @@ const appVersion: string = (() => {
   }
 })();
 
+/**
+ * Eliminates the two Emscripten embind `newFunc(Function, ...)` dynamic-code-generation helpers inside
+ * `@mlightcad/libredwg-web/wasm/libredwg-web.js` (`craftInvokerFunction` and `__emval_get_method_caller`)
+ * by replacing them with pure JS closure invokers (equivalent to Emscripten `-sDYNAMIC_EXECUTION=0`).
+ *
+ * This enables full native binary DWG decoding (AC1004..AC1032) in the browser under Desk2D's strict
+ * Cloudflare Pages / Tauri CSP (`script-src 'self' 'wasm-unsafe-eval'`) with ZERO `'unsafe-eval'`!
+ */
+function patchLibreDwgNoEval(): Plugin {
+  const TARGET_CRAFT =
+    'function craftInvokerFunction(humanName,argTypes,classType,cppInvokerFunc,cppTargetFunc,isAsync){var argCount=argTypes.length;if(argCount<2){throwBindingError("argTypes array size mismatch! Must at least get return value and \'this\' types!")}var isClassMethodFunc=argTypes[1]!==null&&classType!==null;var needsDestructorStack=usesDestructorStack(argTypes);var returns=argTypes[0].name!=="void";var closureArgs=[humanName,throwBindingError,cppInvokerFunc,cppTargetFunc,runDestructors,argTypes[0],argTypes[1]];for(var i=0;i<argCount-2;++i){closureArgs.push(argTypes[i+2])}if(!needsDestructorStack){for(var i=isClassMethodFunc?1:2;i<argTypes.length;++i){if(argTypes[i].destructorFunction!==null){closureArgs.push(argTypes[i].destructorFunction)}}}let[args,invokerFnBody]=createJsInvoker(argTypes,isClassMethodFunc,returns,isAsync);args.push(invokerFnBody);var invokerFn=newFunc(Function,args)(...closureArgs);return createNamedFunction(humanName,invokerFn)}';
+  const REPLACE_CRAFT =
+    'function craftInvokerFunction(humanName,argTypes,classType,cppInvokerFunc,cppTargetFunc,isAsync){var argCount=argTypes.length;if(argCount<2){throwBindingError("argTypes array size mismatch! Must at least get return value and \'this\' types!")}var isClassMethodFunc=argTypes[1]!==null&&classType!==null;var needsDestructorStack=usesDestructorStack(argTypes);var returns=argTypes[0].name!=="void";var retType=argTypes[0];var classParam=argTypes[1];var expectedArgCount=argCount-2;var invokerFn=function(){var destructors=needsDestructorStack?[]:null;var wired=[cppTargetFunc];if(isClassMethodFunc){wired.push(classParam["toWireType"](destructors,this))}for(var i=0;i<expectedArgCount;++i){wired.push(argTypes[i+2]["toWireType"](destructors,arguments[i]))}var rv=cppInvokerFunc.apply(null,wired);if(needsDestructorStack){runDestructors(destructors)}else{for(var j=isClassMethodFunc?1:2;j<argTypes.length;++j){if(argTypes[j].destructorFunction!==null){argTypes[j].destructorFunction(wired[j-(isClassMethodFunc?0:1)])}}}if(returns){return retType["fromWireType"](rv)}};return createNamedFunction(humanName,invokerFn)}';
+  const TARGET_EMVAL =
+    'function __emval_get_method_caller(argCount,argTypes,kind){argTypes>>>=0;var types=emval_lookupTypes(argCount,argTypes);var retType=types.shift();argCount--;var functionBody=`return function (obj, func, destructorsRef, args) {\\n`;var offset=0;var argsList=[];if(kind===0){argsList.push("obj")}var params=["retType"];var args=[retType];for(var i=0;i<argCount;++i){argsList.push("arg"+i);params.push("argType"+i);args.push(types[i]);functionBody+=`  var arg${i} = argType${i}.readValueFromPointer(args${offset?"+"+offset:""});\\n`;offset+=types[i].argPackAdvance}var invoker=kind===1?"new func":"func.call";functionBody+=`  var rv = ${invoker}(${argsList.join(", ")});\\n`;if(!retType.isVoid){params.push("emval_returnValue");args.push(emval_returnValue);functionBody+="  return emval_returnValue(retType, destructorsRef, rv);\\n"}functionBody+="};\\n";params.push(functionBody);var invokerFunction=newFunc(Function,params)(...args);var functionName=`methodCaller<(${types.map(t=>t.name).join(", ")}) => ${retType.name}>`;return emval_addMethodCaller(createNamedFunction(functionName,invokerFunction))}';
+  const REPLACE_EMVAL =
+    'function __emval_get_method_caller(argCount,argTypes,kind){argTypes>>>=0;var types=emval_lookupTypes(argCount,argTypes);var retType=types.shift();argCount--;var offsets=[];var offset=0;for(var i=0;i<argCount;++i){offsets.push(offset);offset+=types[i].argPackAdvance}var invokerFunction=function(obj,func,destructorsRef,args){var callArgs=new Array(argCount);for(var i=0;i<argCount;++i){callArgs[i]=types[i].readValueFromPointer(args+offsets[i])}var rv=kind===1?Reflect.construct(func,callArgs):kind===0?func.apply(obj,callArgs):func.call.apply(func,callArgs);if(!retType.isVoid){return emval_returnValue(retType,destructorsRef,rv)}};var functionName=`methodCaller<(${types.map(t=>t.name).join(", ")}) => ${retType.name}>`;return emval_addMethodCaller(createNamedFunction(functionName,invokerFunction))}';
+
+  return {
+    name: 'patch-libredwg-no-eval',
+    enforce: 'pre',
+    transform(code, id) {
+      const norm = id.replace(/\\/g, '/');
+      if (!norm.includes('@mlightcad/libredwg-web/') || !norm.endsWith('libredwg-web.js')) return null;
+      if (!code.includes('newFunc(Function,')) return null;
+      let next = code;
+      if (!next.includes(TARGET_CRAFT) || !next.includes(TARGET_EMVAL)) {
+        throw new Error(
+          `patch-libredwg-no-eval: upstream @mlightcad/libredwg-web changed craftInvokerFunction or __emval_get_method_caller; update CSP-safe closure patch in vite.config.ts!`,
+        );
+      }
+      next = next.replace(TARGET_CRAFT, REPLACE_CRAFT).replace(TARGET_EMVAL, REPLACE_EMVAL);
+      if (next.includes('newFunc(Function,')) {
+        throw new Error('patch-libredwg-no-eval: unexpected remaining newFunc(Function,...) call in libredwg-web.js!');
+      }
+      return { code: next, map: null };
+    },
+  };
+}
+
 export default defineConfig({
   base: './',
   define: {
@@ -143,7 +183,7 @@ export default defineConfig({
     __FREE2DCAD_TEST_HOOKS__: JSON.stringify(enableTestHooks),
     __FREE2DCAD_MUTANT_HARNESS__: JSON.stringify(enableMutantHarness),
   },
-  plugins: [gateAiPanelForV1(enableAiBuild), react(), stampSwCacheVersion(), transformV2Headers(enableAiBuild)],
+  plugins: [patchLibreDwgNoEval(), gateAiPanelForV1(enableAiBuild), react(), stampSwCacheVersion(), transformV2Headers(enableAiBuild)],
   resolve: {
     alias: {
       '@geom': path.resolve(__dirname, 'src/libs/geom'),

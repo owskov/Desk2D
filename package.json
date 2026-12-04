@@ -25,6 +25,8 @@
     "test:lab:tier0": "node test-lab/scripts/run-suite.mjs --tier 0 --skip-build",
     "test:lab:tier1": "node test-lab/scripts/run-suite.mjs --tier 1 --skip-build",
     "test:lab:mutants": "node test-lab/scripts/run-mutants.mjs",
+    "test:lab:corpus": "node test-lab/e2e/05-cad-corpus-e2e.mjs",
+    "test:lab:history": "node test-lab/scripts/query-history.mjs",
     "release:bump": "node scripts/bump-version.mjs",
     "release:package": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/package-v1-release.ps1"
   },

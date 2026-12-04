@@ -58,7 +58,9 @@ npm run dev              # Local development server (clean v1 UI)
 - [`RELEASE_NOTES.md`](./RELEASE_NOTES.md) — End-user release notes for the current version
 - [`docs/VERSIONING_AND_RELEASES.md`](./docs/VERSIONING_AND_RELEASES.md) — SemVer policy, Git tagging & release checklist
 - [`docs/RDS_DESKTOP_DEPLOYMENT.md`](./docs/RDS_DESKTOP_DEPLOYMENT.md) — Windows desktop & RDS multi-user guide
-- [`docs/TEST_LAB_GUIDE.md`](./docs/TEST_LAB_GUIDE.md) — Reusable Test Lab operator & contributor guide (Tier 0/1, 15-mutant gate, 3-mode Luna pilot & 0-LLM replay)
+- [`docs/TEST_LAB_GUIDE.md`](./docs/TEST_LAB_GUIDE.md) — Reusable Test Lab operator & contributor guide (Tier 0/1, 15-mutant gate, CAD corpus, history ledger & 3-mode Luna pilot)
+- [`docs/TEST_PLAN.md`](./docs/TEST_PLAN.md) — Phased Test & Stabilization Plan (Waves 1–5 CAD corpus scale-up & defect promotion roadmap)
+- [`docs/TEST_HISTORY.md`](./docs/TEST_HISTORY.md) — Auto-generated version, feature & CAD format verification ledger
 - [`docs/TEST_LAB_ARCHITECTURE.md`](./docs/TEST_LAB_ARCHITECTURE.md) — Council-approved Test Lab architecture specification
 - [`CONTRIBUTING.md`](./CONTRIBUTING.md) — Contribution guidelines & PR checks
 - [`SECURITY.md`](./SECURITY.md) — Local-first privacy architecture & vulnerability reporting

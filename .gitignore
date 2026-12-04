@@ -13,6 +13,8 @@ Thumbs.db
 test-lab/node_modules/
 test-lab/runs/
 test-lab/.builds/
+test-lab/corpus/local-dropbox/
+test-lab/corpus/local-manifest.json
 playwright-report/
 test-results/
 .wrangler/

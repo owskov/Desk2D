@@ -10658,4 +10658,123 @@ describe('Council R40 Final Hardening Suite — Exclusive Analytical Linear×Ell
     expect(badPd.error).toBeDefined();
     expect(badPd.doc.settings.pdmode).toBeLessThanOrEqual(100);
   });
+
+  it('decodes R12 & R2018 Binary DXF via decodeDxfBytes and imports Autodesk Inventor ACIDBLOCKREFERENCE entities', () => {
+    const sentinel = Array.from('AutoCAD Binary DXF\r\n\x1a\x00', (c) => c.charCodeAt(0));
+    const pushStr = (arr: number[], s: string) => {
+      for (let i = 0; i < s.length; i++) arr.push(s.charCodeAt(i));
+      arr.push(0);
+    };
+    const pushF64 = (arr: number[], v: number) => {
+      const b = new ArrayBuffer(8);
+      new DataView(b).setFloat64(0, v, true);
+      arr.push(...new Uint8Array(b));
+    };
+    const pushI16 = (arr: number[], v: number) => {
+      const b = new ArrayBuffer(2);
+      new DataView(b).setInt16(0, v, true);
+      arr.push(...new Uint8Array(b));
+    };
+
+    // 1. R12 Binary DXF (1-byte group codes + 0xFF 2-byte escape for XDATA 1001)
+    const r12: number[] = [...sentinel];
+    const r12PairStr = (code: number, s: string) => {
+      if (code >= 255) {
+        r12.push(0xff);
+        pushI16(r12, code);
+      } else {
+        r12.push(code);
+      }
+      pushStr(r12, s);
+    };
+    const r12PairF64 = (code: number, v: number) => {
+      r12.push(code);
+      pushF64(r12, v);
+    };
+    r12PairStr(0, 'SECTION');
+    r12PairStr(2, 'ENTITIES');
+    r12PairStr(0, 'LINE');
+    r12PairStr(8, '0');
+    r12PairF64(10, 10);
+    r12PairF64(20, 20);
+    r12PairF64(11, 50);
+    r12PairF64(21, 80);
+    r12PairStr(1001, 'DESK2D_APP');
+    r12PairStr(0, 'ENDSEC');
+    r12PairStr(0, 'EOF');
+
+    const r12Doc = parseDxf(decodeDxfBytes(new Uint8Array(r12)), 'r12-bin.dxf');
+    expect(r12Doc.entities).toHaveLength(1);
+    expect(r12Doc.entities[0].type).toBe('line');
+    if (r12Doc.entities[0].type === 'line') {
+      expect(r12Doc.entities[0].p1).toEqual({ x: 10, y: 20 });
+      expect(r12Doc.entities[0].p2).toEqual({ x: 50, y: 80 });
+    }
+
+    // 2. R2018 Binary DXF (2-byte Int16LE group codes, 280 int16, 290 bool, 101 string, 310 binary chunk)
+    const r18: number[] = [...sentinel];
+    const r18Str = (code: number, s: string) => {
+      pushI16(r18, code);
+      pushStr(r18, s);
+    };
+    const r18F64 = (code: number, v: number) => {
+      pushI16(r18, code);
+      pushF64(r18, v);
+    };
+    r18Str(0, 'SECTION');
+    r18Str(2, 'HEADER');
+    r18Str(9, '$ACADVER');
+    r18Str(1, 'AC1032');
+    r18Str(9, '$ENDCAPS');
+    pushI16(r18, 280);
+    pushI16(r18, 0);
+    r18Str(9, '$LWDISPLAY');
+    pushI16(r18, 290);
+    r18.push(1);
+    r18Str(0, 'ENDSEC');
+    r18Str(0, 'SECTION');
+    r18Str(2, 'ENTITIES');
+    r18Str(0, 'CIRCLE');
+    r18Str(8, '0');
+    r18Str(100, 'AcDbCircle');
+    r18Str(101, 'Embedded Object');
+    pushI16(r18, 310);
+    r18.push(2, 0xab, 0xcd);
+    r18F64(10, 12.5);
+    r18F64(20, -4.5);
+    r18F64(40, 25);
+    r18Str(0, 'ENDSEC');
+    r18Str(0, 'EOF');
+
+    const r18Doc = parseDxf(decodeDxfBytes(new Uint8Array(r18)), 'r2018-bin.dxf');
+    expect(r18Doc.entities).toHaveLength(1);
+    expect(r18Doc.entities[0].type).toBe('circle');
+    if (r18Doc.entities[0].type === 'circle') {
+      expect(r18Doc.entities[0].center).toEqual({ x: 12.5, y: -4.5 });
+      expect(r18Doc.entities[0].radius).toBe(25);
+    }
+
+    // 3. Truncated Binary DXF throws clear Binary DXF error
+    expect(() => decodeDxfBytes(new Uint8Array(sentinel))).toThrow(/Binary DXF/i);
+
+    // 4. Autodesk Inventor ACIDBLOCKREFERENCE DXF entity imports identically to INSERT
+    const invDxf = [
+      '0', 'SECTION', '2', 'BLOCKS',
+      '0', 'BLOCK', '8', '0', '2', '*I7', '70', '1', '10', '0', '20', '0',
+      '0', 'LINE', '8', '0', '10', '0', '20', '0', '11', '40', '21', '0',
+      '0', 'ENDBLK', '8', '0',
+      '0', 'ENDSEC',
+      '0', 'SECTION', '2', 'ENTITIES',
+      '0', 'ACIDBLOCKREFERENCE', '8', '*IDW_BlockReferenceLayer', '2', '*I7', '10', '100', '20', '200', '41', '1', '42', '1', '50', '0',
+      '0', 'ENDSEC', '0', 'EOF',
+    ].join('\n');
+    const invDoc = parseDxf(invDxf, 'inventor-view.dxf');
+    expect(invDoc.entities).toHaveLength(1);
+    expect(invDoc.entities[0].type).toBe('insert');
+    if (invDoc.entities[0].type === 'insert') {
+      expect(invDoc.entities[0].blockName).toBe('*I7');
+      expect(invDoc.entities[0].position).toEqual({ x: 100, y: 200 });
+    }
+    expect(invDoc.blocks['*I7']?.entities).toHaveLength(1);
+  });
 });

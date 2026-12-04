@@ -485,7 +485,9 @@ async function runCli(argv: string[]): Promise<number> {
 }
 
 runCli(process.argv.slice(2))
-  .then((code) => process.exit(code))
+  .then((code) => {
+    process.exitCode = code;
+  })
   .catch((err) => {
     const msg = err instanceof Error ? err.message : String(err);
     const wantsJson = process.argv.some((a) => a === '--json' || a.startsWith('--json='));
@@ -494,5 +496,5 @@ runCli(process.argv.slice(2))
     } else {
       process.stderr.write(`Error: ${msg}\n`);
     }
-    process.exit(1);
+    process.exitCode = 1;
   });

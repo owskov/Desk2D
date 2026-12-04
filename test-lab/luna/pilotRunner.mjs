@@ -32,6 +32,7 @@ import {
 } from '../harness/browser.mjs';
 import { createIsolatedTempDir, spawnMcpServer } from '../harness/mcpClient.mjs';
 import { LAB_ROOT, RUNS_DIR, assert } from '../harness/runner.mjs';
+import { appendHistoryEntry, readAppVersionInfo } from '../harness/historyLedger.mjs';
 import { startStaticAppServer } from '../harness/staticServer.mjs';
 import { PACKS_DIR, collectAllPackHashes, verifyPackFixtureHash } from '../fixtures/producer.mjs';
 import { verifyBuildManifestArtifacts } from '../scripts/build-profiles.mjs';
@@ -817,12 +818,17 @@ export async function runFullPilot(plan, { openaiUrl = null, openaiApiKey = null
       m2c.oracleOk &&
       m2c.replayPasses === 3 &&
       canaryCheck.ok;
+    const verInfo = readAppVersionInfo();
     const report = redactor.redactObject({
       executedAt: new Date().toISOString(),
+      appVersion: verInfo.appVersion,
+      gitBranch: verInfo.gitBranch,
       model: plan.model || 'gpt-6-luna',
       executionSource: openaiUrl ? 'hybrid_recorded_plan_and_live_openai_mode2c' : planSource,
       ok: allOk,
       provenance: {
+        appVersion: verInfo.appVersion,
+        gitBranch: verInfo.gitBranch,
         commitSha: verifiedBuild.liveProvenance.commitSha,
         gitDirty: verifiedBuild.liveProvenance.gitDirty,
         buildWorktreeFingerprint: verifiedBuild.manifest.worktreeFingerprint,
@@ -844,6 +850,28 @@ export async function runFullPilot(plan, { openaiUrl = null, openaiApiKey = null
     fs.mkdirSync(RUNS_DIR, { recursive: true });
     const outPath = path.join(RUNS_DIR, `${new Date().toISOString().replace(/[:.]/g, '-')}_luna-3mode-pilot.json`);
     fs.writeFileSync(outPath, JSON.stringify(report, null, 2) + '\n', 'utf8');
+    appendHistoryEntry(
+      {
+        executedAt: report.executedAt,
+        kind: 'luna_pilot',
+        appVersion: verInfo.appVersion,
+        gitBranch: verInfo.gitBranch,
+        commitSha: verifiedBuild.liveProvenance.commitSha,
+        gitDirty: verifiedBuild.liveProvenance.gitDirty,
+        worktreeFingerprint: verifiedBuild.liveProvenance.worktreeFingerprint,
+        worktreeMatchesBuild: verifiedBuild.worktreeMatchesBuild,
+        ok: allOk,
+        summaryNote: `2A:${m2a.replayPasses}/3 2B:${m2b.replayPasses}/3 2C:${m2c.replayPasses}/3 M08:${canaryMatchedExpectedFailure ? 'caught' : 'missed'}`,
+        reportFile: outPath,
+        features: [
+          { id: 'luna:mode2A', name: 'Luna Mode 2A UI Consumer (non-OSNAP fiducial pick_world + 3x replay)', area: 'luna', status: m2a.oracleOk && m2a.replayPasses === 3 ? 'PASS' : 'FAIL' },
+          { id: 'luna:mode2B', name: 'Luna Mode 2B External MCP Co-pilot (Live Bridge parity + Undo + 3x replay)', area: 'luna', status: m2b.oracleOk && m2b.replayPasses === 3 ? 'PASS' : 'FAIL' },
+          { id: 'luna:mode2C', name: 'Luna Mode 2C Built-in AiAssistantPanel (chatProxy + 3x replay)', area: 'luna', status: m2c.oracleOk && m2c.replayPasses === 3 ? 'PASS' : 'FAIL' },
+          { id: 'luna:canaryM08', name: 'Luna Empirical Mutant Canary M08_LAYER_FREEZE_DROP', area: 'luna', status: canaryCheck.ok ? 'PASS' : 'FAIL' },
+        ],
+      },
+      { redactor },
+    );
     console.log(`[Luna Pilot] ${allOk ? 'PASS' : 'FAIL'} -> ${outPath}`);
     return { outPath, report };
   } finally {

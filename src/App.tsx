@@ -3194,32 +3194,84 @@ export const App: React.FC = () => {
           await handleImportPdfFile(file);
           return;
         }
+        if (lower.endsWith('.svg')) {
+          const svgText = await file.text();
+          const res = importSvgToCadDocument(svgText, file.name.replace(/\.svg$/i, ''), {
+            targetUnits: doc.settings.units,
+          });
+          const canvas = canvasRef.current;
+          res.doc.camera = fitCameraForDoc(res.doc, canvas?.clientWidth || 900, canvas?.clientHeight || 600);
+          setTabs((prev) => {
+            const next = [...prev, makeFreshTab(res.doc, file.name)];
+            setActiveTabIdx(next.length - 1);
+            return next;
+          });
+          clearAllCommands();
+          appendLogs([
+            `Opened "${file.name}" (${res.entityCount} entities, ${res.doc.layers.length} layers) [Vector SVG].`,
+            ...res.warnings.map((w) => `SVGIMPORT warning: ${w}`),
+          ]);
+          return;
+        }
         let opened: CadDocument;
         let extraMsg = '';
+        const looksLikeBinaryDwg = (bytes: Uint8Array): boolean =>
+          bytes.length >= 6 &&
+          bytes[0] === 0x41 &&
+          bytes[1] === 0x43 &&
+          bytes[2] === 0x31 &&
+          bytes[3] === 0x30 &&
+          bytes[4] >= 0x30 &&
+          bytes[4] <= 0x39 &&
+          bytes[5] >= 0x30 &&
+          bytes[5] <= 0x39;
         if (lower.endsWith('.dwg')) {
           appendLogs([`Decoding binary DWG "${file.name}" via GNU LibreDWG WebAssembly...`]);
           const buf = await file.arrayBuffer();
           const result = await parseDwg(buf, file.name);
           opened = result.doc;
           const blockCount = Object.keys(opened.blocks).length;
-          extraMsg = ` [${result.version}${blockCount > 0 ? `, ${blockCount} blocks` : ''}${result.unknownEntityCount > 0 ? `, ${result.unknownEntityCount} skipped non-2D/proxy` : ''}]`;
-        } else if (lower.endsWith('.dxf')) {
-          const text = decodeDxfBytes(new Uint8Array(await file.arrayBuffer()));
-          const dxfRes = parseDxfWithStats(text, file.name);
-          opened = dxfRes.doc;
-          const blockCount = Object.keys(opened.blocks).length;
           const paperCount = opened.layouts.reduce((acc, l) => acc + (l.paperEntities?.length ?? 0), 0);
-          const parts: string[] = [];
-          if (blockCount > 0) parts.push(`${blockCount} blocks`);
-          if (paperCount > 0) parts.push(`${paperCount} paper space`);
-          if (dxfRes.skippedCount > 0) {
-            parts.push(`${dxfRes.skippedCount} skipped unsupported (${dxfRes.skippedTypes.slice(0, 4).join(', ')})`);
+          extraMsg = ` [${result.version}${blockCount > 0 ? `, ${blockCount} blocks` : ''}${paperCount > 0 ? `, ${paperCount} paper space` : ''}${result.unknownEntityCount > 0 ? `, ${result.unknownEntityCount} skipped non-2D/proxy` : ''}]`;
+        } else if (lower.endsWith('.dxf')) {
+          const buf = await file.arrayBuffer();
+          const bytes = new Uint8Array(buf);
+          if (looksLikeBinaryDwg(bytes)) {
+            appendLogs([`Decoding binary DWG "${file.name}" via GNU LibreDWG WebAssembly...`]);
+            const result = await parseDwg(buf, file.name);
+            opened = result.doc;
+            const blockCount = Object.keys(opened.blocks).length;
+            const paperCount = opened.layouts.reduce((acc, l) => acc + (l.paperEntities?.length ?? 0), 0);
+            extraMsg = ` [Binary DWG ${result.version} detected inside .dxf${blockCount > 0 ? `, ${blockCount} blocks` : ''}${paperCount > 0 ? `, ${paperCount} paper space` : ''}${result.unknownEntityCount > 0 ? `, ${result.unknownEntityCount} skipped non-2D/proxy` : ''}]`;
+          } else {
+            const text = decodeDxfBytes(bytes);
+            const dxfRes = parseDxfWithStats(text, file.name);
+            opened = dxfRes.doc;
+            const blockCount = Object.keys(opened.blocks).length;
+            const paperCount = opened.layouts.reduce((acc, l) => acc + (l.paperEntities?.length ?? 0), 0);
+            const parts: string[] = [];
+            if (blockCount > 0) parts.push(`${blockCount} blocks`);
+            if (paperCount > 0) parts.push(`${paperCount} paper space`);
+            if (dxfRes.skippedCount > 0) {
+              parts.push(`${dxfRes.skippedCount} skipped unsupported (${dxfRes.skippedTypes.slice(0, 4).join(', ')})`);
+            }
+            if (parts.length > 0) extraMsg = ` [${parts.join(', ')}]`;
           }
-          if (parts.length > 0) extraMsg = ` [${parts.join(', ')}]`;
         } else if (lower.endsWith('.dwt')) {
-          const text = await file.text();
-          opened = deserializeTemplate(text, file.name.replace(/\.dwt$/i, ''));
-          extraMsg = ' [Template .dwt]';
+          const buf = await file.arrayBuffer();
+          const bytes = new Uint8Array(buf);
+          if (looksLikeBinaryDwg(bytes)) {
+            appendLogs([`Decoding binary DWT "${file.name}" via GNU LibreDWG WebAssembly...`]);
+            const result = await parseDwg(buf, file.name);
+            opened = result.doc;
+            const blockCount = Object.keys(opened.blocks).length;
+            const paperCount = opened.layouts.reduce((acc, l) => acc + (l.paperEntities?.length ?? 0), 0);
+            extraMsg = ` [Binary DWT ${result.version}${blockCount > 0 ? `, ${blockCount} blocks` : ''}${paperCount > 0 ? `, ${paperCount} paper space` : ''}]`;
+          } else {
+            const text = new TextDecoder().decode(bytes);
+            opened = deserializeTemplate(text, file.name.replace(/\.dwt$/i, ''));
+            extraMsg = ' [Template .dwt]';
+          }
         } else {
           const text = await file.text();
           opened = deserializeProject(text, file.name.replace(/\.f2d$/i, ''));

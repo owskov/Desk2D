@@ -25,9 +25,11 @@ import {
 } from '@core/index';
 import {
   deserializeProject,
+  deserializeTemplate,
   exportDocumentToPdf,
   exportDocumentToSvg,
   importPdfToCadDocument,
+  importSvgToCadDocument,
   serializeProject,
 } from '@export/index';
 import { decodeDxfBytes, parseDxf, writeDxf } from '@dxf/index';
@@ -212,13 +214,29 @@ function sanitizeLinetype(v: unknown, allowByLayer: boolean, fallback: LinetypeN
   return upper as LinetypeName;
 }
 
-function inferFormatFromPath(filePath: string): 'f2d' | 'dxf' | 'dwg' | 'pdf' | null {
+function inferFormatFromPath(filePath: string): 'f2d' | 'dwt' | 'dxf' | 'dwg' | 'svg' | 'pdf' | null {
   const lower = filePath.toLowerCase().trim();
   if (lower.endsWith('.f2d') || lower.endsWith('.json')) return 'f2d';
+  if (lower.endsWith('.dwt')) return 'dwt';
   if (lower.endsWith('.dxf')) return 'dxf';
   if (lower.endsWith('.dwg')) return 'dwg';
+  if (lower.endsWith('.svg')) return 'svg';
   if (lower.endsWith('.pdf')) return 'pdf';
   return null;
+}
+
+function isBinaryDwgHeader(bytes: Uint8Array): boolean {
+  return (
+    bytes.length >= 6 &&
+    bytes[0] === 0x41 &&
+    bytes[1] === 0x43 &&
+    bytes[2] === 0x31 &&
+    bytes[3] === 0x30 &&
+    bytes[4] >= 0x30 &&
+    bytes[4] <= 0x39 &&
+    bytes[5] >= 0x30 &&
+    bytes[5] <= 0x39
+  );
 }
 
 function fileBasename(filePath: string): string {
@@ -810,8 +828,8 @@ async function openDocumentFromInputs(
     else if (trimmed.includes('SECTION') && trimmed.includes('EOF')) format = 'dxf';
     else if (trimmed.startsWith('%PDF-')) format = 'pdf';
   }
-  if (!format || !['f2d', 'dxf', 'dwg', 'pdf'].includes(format)) {
-    throw new Error('Unable to determine file format. Pass format: "f2d" | "dxf" | "dwg" | "pdf".');
+  if (!format || !['f2d', 'dwt', 'dxf', 'dwg', 'svg', 'pdf'].includes(format)) {
+    throw new Error('Unable to determine file format. Pass format: "f2d" | "dwt" | "dxf" | "dwg" | "svg" | "pdf".');
   }
 
   const displayName =
@@ -847,19 +865,81 @@ async function openDocumentFromInputs(
     return { doc, format: 'f2d', sourcePath, warnings };
   }
 
+  if (format === 'dwt') {
+    let bytes: Uint8Array;
+    let sourcePath: string | undefined;
+    if (rawPath) {
+      if (!hostIO?.readBinaryFile) throw new Error('Workspace file reading is disabled in this environment.');
+      const loaded = await hostIO.readBinaryFile(rawPath);
+      bytes = loaded.bytes;
+      sourcePath = loaded.resolvedPath;
+    } else {
+      bytes =
+        args.encoding === 'base64'
+          ? base64ToBytes(rawContent!)
+          : new TextEncoder().encode(rawContent!);
+    }
+    if (isBinaryDwgHeader(bytes)) {
+      const parsed = await parseDwg(bytes, `${displayName}.dwt`, hostIO?.dwgWasmDir);
+      if (parsed.unknownEntityCount > 0) {
+        warnings.push(`Skipped ${parsed.unknownEntityCount} unsupported DWG entity record(s).`);
+      }
+      return { doc: parsed.doc, format: `dwt (${parsed.version})`, sourcePath, warnings };
+    }
+    const text = new TextDecoder().decode(bytes);
+    const doc = deserializeTemplate(text, displayName);
+    return { doc, format: 'dwt', sourcePath, warnings };
+  }
+
+  if (format === 'svg') {
+    let text: string;
+    let sourcePath: string | undefined;
+    if (rawPath) {
+      if (!hostIO?.readTextFile) throw new Error('Workspace file reading is disabled in this environment.');
+      const loaded = await hostIO.readTextFile(rawPath);
+      text = loaded.content;
+      sourcePath = loaded.resolvedPath;
+    } else {
+      text =
+        args.encoding === 'base64'
+          ? new TextDecoder().decode(base64ToBytes(rawContent!))
+          : rawContent!;
+    }
+    const imported = importSvgToCadDocument(text, displayName);
+    warnings.push(...imported.warnings);
+    return { doc: imported.doc, format: 'svg', sourcePath, warnings };
+  }
+
   if (format === 'dxf') {
+    let bytes: Uint8Array | null = null;
     let text: string;
     let sourcePath: string | undefined;
     if (rawPath) {
       if (!hostIO?.readBinaryFile) throw new Error('Workspace file reading is disabled in this environment.');
       const loaded = await hostIO.readBinaryFile(rawPath);
-      text = decodeDxfBytes(loaded.bytes);
+      bytes = loaded.bytes;
       sourcePath = loaded.resolvedPath;
+      if (isBinaryDwgHeader(bytes)) {
+        const parsed = await parseDwg(bytes, `${displayName}.dwg`, hostIO?.dwgWasmDir);
+        warnings.push(`Binary DWG (${parsed.version}) header detected inside .dxf file.`);
+        if (parsed.unknownEntityCount > 0) {
+          warnings.push(`Skipped ${parsed.unknownEntityCount} unsupported DWG entity record(s).`);
+        }
+        return { doc: parsed.doc, format: `dwg (${parsed.version})`, sourcePath, warnings };
+      }
+      text = decodeDxfBytes(bytes);
     } else {
-      text =
-        args.encoding === 'base64'
-          ? decodeDxfBytes(base64ToBytes(rawContent!))
-          : rawContent!;
+      if (args.encoding === 'base64') {
+        bytes = base64ToBytes(rawContent!);
+        if (isBinaryDwgHeader(bytes)) {
+          const parsed = await parseDwg(bytes, `${displayName}.dwg`, hostIO?.dwgWasmDir);
+          warnings.push(`Binary DWG (${parsed.version}) header detected inside .dxf content.`);
+          return { doc: parsed.doc, format: `dwg (${parsed.version})`, sourcePath, warnings };
+        }
+        text = decodeDxfBytes(bytes);
+      } else {
+        text = rawContent!;
+      }
     }
     const doc = parseDxf(text, displayName);
     return { doc, format: 'dxf', sourcePath, warnings };

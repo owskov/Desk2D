@@ -7,6 +7,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { SecretRedactor } from './browser.mjs';
+import { readAppVersionInfo } from './historyLedger.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 export const LAB_ROOT = path.resolve(__dirname, '..');
@@ -131,8 +132,13 @@ export class LabSuiteRunner {
           .map((d) => `${d.id} (status=${d.status})`)
       : [];
     const ok = counts.FAIL === 0 && counts.XPASS === 0 && unresolvedReleaseBlockers.length === 0;
+    const ver = readAppVersionInfo();
     return {
       suite: this.suiteName,
+      executedAt: new Date(this.startedAt).toISOString(),
+      appVersion: ver.appVersion,
+      gitBranch: ver.gitBranch,
+      commitSha: ver.commitSha,
       releaseCandidate: this.releaseCandidate,
       ok,
       counts,

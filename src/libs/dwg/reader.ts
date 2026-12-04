@@ -2175,9 +2175,109 @@ export function dwgDatabaseToCadDocument(
 }
 
 /**
+ * Autodesk Inventor `.dwg` drawings place 2D sheet views, borders, title blocks, and annotations using
+ * `ACIDBLOCKREFERENCE` (`AcIdBlockReference`, a subclass of `AcDbBlockReference` / `INSERT`), which
+ * `@mlightcad/libredwg-web`'s `convertEx` omits. Recover every `ACIDBLOCKREFERENCE` directly via
+ * LibreDWG's dynapi and inject it as an equivalent `INSERT` into its owning `BLOCK_RECORD` entry.
+ */
+function injectInventorBlockReferences(libredwg: LibreDwg, dwgPtr: number, database: DwgDatabase): void {
+  try {
+    const ld = libredwg as any;
+    const blockRecs = (database?.tables?.BLOCK_RECORD?.entries ?? []) as DwgBlockRecordTableEntry[];
+    if (blockRecs.length === 0) return;
+
+    const blockByHandle = new Map<string, DwgBlockRecordTableEntry>();
+    const blockByUpperName = new Map<string, DwgBlockRecordTableEntry>();
+    for (const br of blockRecs) {
+      const h = String((br as any).handle ?? '').trim().toUpperCase();
+      if (h) blockByHandle.set(h, br);
+      if (br.name) blockByUpperName.set(String(br.name).trim().toUpperCase(), br);
+    }
+
+    const numObjs = Number(ld.dwg_get_num_objects?.(dwgPtr) ?? 0);
+    if (!numObjs) return;
+
+    for (let i = 0; i < numObjs; i++) {
+      const obj = ld.dwg_get_object?.(dwgPtr, i);
+      if (!obj) continue;
+      // Fixed type 49 is DWG_TYPE_BLOCK_HEADER
+      const dxfName = String(ld.dwg_object_get_dxfname?.(obj) ?? ld.dwg_object_get_name?.(obj) ?? '').toUpperCase();
+      if (dxfName !== 'BLOCK_HEADER') continue;
+
+      const bhTio = ld.dwg_object_to_object_tio?.(obj);
+      if (!bhTio) continue;
+      const rawOwnerName = String(ld.dwg_dynapi_entity_data?.(bhTio, 'name') ?? '').trim();
+      const ownerBlk = blockByUpperName.get(rawOwnerName.toUpperCase());
+      if (!ownerBlk) continue;
+
+      let cur = ld.get_first_owned_entity?.(obj);
+      while (cur) {
+        const curName = String(ld.dwg_object_get_dxfname?.(cur) ?? ld.dwg_object_get_name?.(cur) ?? '').toUpperCase();
+        if (curName === 'ACIDBLOCKREFERENCE') {
+          const etio = ld.dwg_object_to_entity_tio?.(cur);
+          if (etio) {
+            const bhRef = ld.dwg_dynapi_entity_data?.(etio, 'block_header');
+            const targetAbs = bhRef ? Number(ld.dwg_ref_get_absref?.(bhRef) ?? 0) : 0;
+            const targetHex = targetAbs > 0 ? targetAbs.toString(16).toUpperCase() : '';
+            const targetBlk = targetHex ? blockByHandle.get(targetHex) : undefined;
+            if (targetBlk?.name) {
+              const insPt = ld.dwg_dynapi_entity_data?.(etio, 'ins_pt') as { x?: number; y?: number; z?: number } | null;
+              const sc = ld.dwg_dynapi_entity_data?.(etio, 'scale') as { x?: number; y?: number; z?: number } | null;
+              const rot = Number(ld.dwg_dynapi_entity_data?.(etio, 'rotation') ?? 0) || 0;
+              const ext = ld.dwg_dynapi_entity_data?.(etio, 'extrusion') as { x?: number; y?: number; z?: number } | null;
+              const layerRef = ld.dwg_dynapi_common_value?.(etio, 'layer')?.data;
+              const layerObj = layerRef ? ld.dwg_ref_object?.(dwgPtr, layerRef) : null;
+              const layerTio = layerObj ? ld.dwg_object_to_object_tio?.(layerObj) : null;
+              const layerName = layerTio
+                ? String(ld.dwg_dynapi_entity_data?.(layerTio, 'name') ?? '0').trim() || '0'
+                : '0';
+              const colorObj = ld.dwg_dynapi_common_value?.(etio, 'color')?.data as
+                | { index?: number; rgb?: number; method?: number }
+                | undefined;
+              const trueColor = colorObj && Number(colorObj.rgb) > 0 && Number(colorObj.method) === 0xc2
+                ? Number(colorObj.rgb) & 0xffffff
+                : undefined;
+              const colorIndex = colorObj && typeof colorObj.index === 'number' ? colorObj.index : 256;
+              const syntheticInsert: DwgInsertEntity = {
+                type: 'INSERT',
+                name: targetBlk.name,
+                layer: layerName,
+                colorIndex,
+                ...(trueColor !== undefined ? { color: trueColor } : {}),
+                insertionPoint: {
+                  x: Number(insPt?.x) || 0,
+                  y: Number(insPt?.y) || 0,
+                  z: Number(insPt?.z) || 0,
+                },
+                xScale: Number(sc?.x) || 1,
+                yScale: Number(sc?.y) || 1,
+                zScale: Number(sc?.z) || 1,
+                rotation: rot,
+                extrusionDirection: {
+                  x: Number(ext?.x) || 0,
+                  y: Number(ext?.y) || 0,
+                  z: ext && Number.isFinite(Number(ext.z)) ? Number(ext.z) : 1,
+                },
+              } as DwgInsertEntity;
+              if (!Array.isArray(ownerBlk.entities)) {
+                (ownerBlk as any).entities = [];
+              }
+              ownerBlk.entities.push(syntheticInsert);
+            }
+          }
+        }
+        cur = ld.get_next_owned_entity?.(obj, cur);
+      }
+    }
+  } catch {
+    // Ignore optional dynapi probe failure so standard DWG imports never break
+  }
+}
+
+/**
  * Convert an already-decoded LibreDWG pointer (R13–R2024 DWG or DXF) into a Free2dCad `CadDocument`,
  * recovering full 2-line angular dimension endpoints, rational spline weights, layout plot settings,
- * raw text strings, and STYLE fixed text heights via dynapi.
+ * raw text strings, STYLE fixed text heights, and Inventor `ACIDBLOCKREFERENCE` views via dynapi.
  */
 export function convertLibreDwgPtrToCadDocument(
   libredwg: LibreDwg,
@@ -2186,6 +2286,7 @@ export function convertLibreDwgPtrToCadDocument(
   versionHint?: string,
 ): { doc: CadDocument; unknownEntityCount: number } {
   const { database, stats } = libredwg.convertEx(dwgPtr);
+  injectInventorBlockReferences(libredwg, dwgPtr, database);
   const ang2lnMap = extractAng2LnMap(libredwg, dwgPtr);
   const splineWeightsMap = extractSplineWeightsMap(libredwg, dwgPtr);
   const layoutPlotMap = extractLayoutPlotSettingsMap(libredwg, dwgPtr);
