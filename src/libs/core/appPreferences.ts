@@ -5,6 +5,8 @@ export const DEFAULT_DRAWING_FORMAT_STORAGE_KEY = 'free2dcad_default_drawing_for
 export const DEFAULT_DRAWING_FORMAT_FALLBACK: DefaultDrawingFormat = 'dwg';
 export const DEFAULT_APP_PROMPT_SUPPRESSED_KEY = 'free2dcad_suppress_default_app_prompt_v1';
 export const SHOW_PREVIEW_FEATURES_STORAGE_KEY = 'desk2d_show_preview_features_v1';
+export const RECENT_SYMBOLS_STORAGE_KEY = 'desk2d_recent_symbols_v1';
+export const MAX_RECENT_SYMBOLS = 16;
 
 export const CAD_FILE_ASSOCIATION_DEFAULTS: ReadonlyArray<{
   ext: CadAssociationExt;
@@ -312,4 +314,63 @@ export function extractDroppedFiles(dt: DataTransferLike | null | undefined): {
   }
 
   return { files, skippedDirectories };
+}
+
+function normalizeRecentSymbolIds(raw: unknown): string[] {
+  if (!Array.isArray(raw)) return [];
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const item of raw) {
+    if (typeof item !== 'string') continue;
+    const trimmed = item.trim();
+    if (!trimmed || seen.has(trimmed)) continue;
+    seen.add(trimmed);
+    out.push(trimmed);
+    if (out.length >= MAX_RECENT_SYMBOLS) break;
+  }
+  return out;
+}
+
+/** Read recently inserted symbol IDs (most recent first) from local storage. */
+export function readRecentSymbolIds(storage?: PreferenceStorageLike | null): string[] {
+  const store = storage === undefined ? getDefaultStorage() : storage;
+  if (!store) return [];
+  try {
+    const raw = store.getItem(RECENT_SYMBOLS_STORAGE_KEY);
+    if (!raw) return [];
+    return normalizeRecentSymbolIds(JSON.parse(raw));
+  } catch {
+    return [];
+  }
+}
+
+/** Prepend one or more inserted symbol IDs to the MRU list, deduplicate, persist, and return the updated list. */
+export function recordRecentSymbolIds(
+  symbolIds: readonly string[],
+  storage?: PreferenceStorageLike | null,
+): string[] {
+  const existing = readRecentSymbolIds(storage);
+  const merged = normalizeRecentSymbolIds([...symbolIds, ...existing]);
+  const store = storage === undefined ? getDefaultStorage() : storage;
+  if (store) {
+    try {
+      store.setItem(RECENT_SYMBOLS_STORAGE_KEY, JSON.stringify(merged));
+    } catch {
+      // Ignore storage quota / privacy mode errors
+    }
+  }
+  return merged;
+}
+
+/** Clear the persisted list of recently inserted symbols. */
+export function clearRecentSymbolIds(storage?: PreferenceStorageLike | null): string[] {
+  const store = storage === undefined ? getDefaultStorage() : storage;
+  if (store) {
+    try {
+      store.setItem(RECENT_SYMBOLS_STORAGE_KEY, '[]');
+    } catch {
+      // Ignore storage quota / privacy mode errors
+    }
+  }
+  return [];
 }

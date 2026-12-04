@@ -4,16 +4,19 @@ import {
   addDynamicBlockParam,
   BlockDefinition,
   CadDocument,
-  CadEntity,
   createId,
   detectHardwareCapabilities,
   dispatchWorkerOrFallback,
   ExpandedSymbolCategory,
+  insertExpandedSymbolsBatch,
   parseLffFont,
+  readRecentSymbolIds,
+  recordRecentSymbolIds,
   searchSymbolLibrary,
   SectionStyle,
   StrokeFontFamily,
 } from '@core/index';
+import { SymbolSvgPreview } from './SymbolPreview';
 import {
   applyKerfCompensation,
   CAM_TOOL_LIBRARY,
@@ -59,129 +62,6 @@ for (let i = 0; i < 6; i++) {
 cad.addCircle(0, 0, r + 15);
 cad.log("Generated 6-bolt flange pattern!");
 `;
-
-/** Lightweight inline SVG vector preview for any built-in or custom CAD symbol block (FR-028). */
-const SymbolSvgPreview: React.FC<{ block: BlockDefinition; zoom: number }> = ({ block, zoom }) => {
-  const { viewBox, elements, strokeW } = useMemo(() => {
-    let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
-    const expand = (x: number, y: number) => {
-      if (x < minX) minX = x;
-      if (y < minY) minY = y;
-      if (x > maxX) maxX = x;
-      if (y > maxY) maxY = y;
-    };
-    for (const e of block.entities) {
-      if (e.type === 'line') {
-        expand(e.p1.x, -e.p1.y);
-        expand(e.p2.x, -e.p2.y);
-      } else if (e.type === 'circle' || e.type === 'arc') {
-        expand(e.center.x - e.radius, -(e.center.y + e.radius));
-        expand(e.center.x + e.radius, -(e.center.y - e.radius));
-      } else if (e.type === 'polyline') {
-        for (const v of e.vertices) expand(v.x, -v.y);
-      } else if (e.type === 'text') {
-        expand(e.position.x - e.height, -(e.position.y + e.height));
-        expand(e.position.x + e.height, -(e.position.y - e.height));
-      }
-    }
-    if (!Number.isFinite(minX)) {
-      return { viewBox: '-10 -10 20 20', elements: [] as CadEntity[], strokeW: 0.8 };
-    }
-    const spanX = Math.max(1, maxX - minX);
-    const spanY = Math.max(1, maxY - minY);
-    const pad = Math.max(spanX, spanY) * 0.14;
-    return {
-      viewBox: `${(minX - pad).toFixed(2)} ${(minY - pad).toFixed(2)} ${(spanX + pad * 2).toFixed(2)} ${(spanY + pad * 2).toFixed(2)}`,
-      elements: block.entities,
-      strokeW: Math.max(spanX, spanY) * 0.022,
-    };
-  }, [block]);
-
-  const h = Math.round(52 * zoom);
-  return (
-    <svg
-      viewBox={viewBox}
-      style={{
-        width: '100%',
-        height: h,
-        background: 'rgba(15,23,42,0.55)',
-        borderRadius: 4,
-        border: '1px solid rgba(148,163,184,0.16)',
-      }}
-    >
-      {elements.map((e, idx) => {
-        if (e.type === 'line') {
-          return (
-            <line
-              key={idx}
-              x1={e.p1.x}
-              y1={-e.p1.y}
-              x2={e.p2.x}
-              y2={-e.p2.y}
-              stroke="#38bdf8"
-              strokeWidth={strokeW}
-              strokeDasharray={e.linetype === 'DASHED' || e.linetype === 'CENTER' ? `${strokeW * 3} ${strokeW * 2}` : undefined}
-            />
-          );
-        }
-        if (e.type === 'circle') {
-          return (
-            <circle
-              key={idx}
-              cx={e.center.x}
-              cy={-e.center.y}
-              r={e.radius}
-              stroke="#38bdf8"
-              strokeWidth={strokeW}
-              fill="none"
-            />
-          );
-        }
-        if (e.type === 'arc') {
-          const sx = e.center.x + e.radius * Math.cos(e.startAngle);
-          const sy = -(e.center.y + e.radius * Math.sin(e.startAngle));
-          const ex = e.center.x + e.radius * Math.cos(e.endAngle);
-          const ey = -(e.center.y + e.radius * Math.sin(e.endAngle));
-          let sweep = e.endAngle - e.startAngle;
-          while (sweep < 0) sweep += Math.PI * 2;
-          const large = sweep > Math.PI ? 1 : 0;
-          return (
-            <path
-              key={idx}
-              d={`M ${sx.toFixed(2)} ${sy.toFixed(2)} A ${e.radius.toFixed(2)} ${e.radius.toFixed(2)} 0 ${large} 0 ${ex.toFixed(2)} ${ey.toFixed(2)}`}
-              stroke="#38bdf8"
-              strokeWidth={strokeW}
-              fill="none"
-            />
-          );
-        }
-        if (e.type === 'polyline' && e.vertices.length >= 2) {
-          const pts = e.vertices.map((v) => `${v.x.toFixed(2)},${(-v.y).toFixed(2)}`).join(' ');
-          return e.closed ? (
-            <polygon key={idx} points={pts} stroke="#38bdf8" strokeWidth={strokeW} fill="rgba(56,189,248,0.08)" />
-          ) : (
-            <polyline key={idx} points={pts} stroke="#38bdf8" strokeWidth={strokeW} fill="none" />
-          );
-        }
-        if (e.type === 'text') {
-          return (
-            <text
-              key={idx}
-              x={e.position.x}
-              y={-e.position.y}
-              fontSize={Math.max(strokeW * 3.5, e.height)}
-              fill="#e2e8f0"
-              textAnchor="middle"
-            >
-              {e.text}
-            </text>
-          );
-        }
-        return null;
-      })}
-    </svg>
-  );
-};
 
 export const V4StudioDialog: React.FC<V4StudioDialogProps> = ({
   doc,
@@ -326,14 +206,34 @@ export const V4StudioDialog: React.FC<V4StudioDialogProps> = ({
 
   // Expanded Symbol Library & Custom Palette state
   const [symQuery, setSymQuery] = useState('');
-  const [symCat, setSymCat] = useState<ExpandedSymbolCategory | 'All'>('All');
+  const [symCat, setSymCat] = useState<ExpandedSymbolCategory | 'All' | 'Recent'>('All');
+  const [symRecentIds, setSymRecentIds] = useState<string[]>(() => readRecentSymbolIds());
+  const [symSelectedIds, setSymSelectedIds] = useState<string[]>([]);
   const [previewZoom, setPreviewZoom] = useState(1);
   const [customFolderName, setCustomFolderName] = useState('My Custom Parts');
 
-  const filteredSymbols = useMemo(
-    () => searchSymbolLibrary(symQuery, symCat, doc.paletteFolders),
-    [symQuery, symCat, doc.paletteFolders],
+  const allSymbols = useMemo(
+    () => searchSymbolLibrary('', 'All', doc.paletteFolders),
+    [doc.paletteFolders],
   );
+  const filteredSymbols = useMemo(() => {
+    if (symCat === 'Recent') {
+      const byId = new Map(allSymbols.map((s) => [s.id, s]));
+      const recentList = symRecentIds
+        .map((id) => byId.get(id))
+        .filter((s): s is NonNullable<typeof s> => Boolean(s));
+      const q = symQuery.trim().toLowerCase();
+      if (!q) return recentList;
+      const tokens = q.split(/\s+/).filter(Boolean);
+      return recentList.filter((item) => {
+        const hay = [item.name, item.id, item.category, item.description, ...item.tags]
+          .join(' ')
+          .toLowerCase();
+        return tokens.every((t) => hay.includes(t));
+      });
+    }
+    return searchSymbolLibrary(symQuery, symCat, doc.paletteFolders);
+  }, [symQuery, symCat, doc.paletteFolders, allSymbols, symRecentIds]);
 
   const activeBlock = selBlock ? doc.blocks[selBlock] : undefined;
 
@@ -1041,8 +941,12 @@ export const V4StudioDialog: React.FC<V4StudioDialogProps> = ({
                 value={symQuery}
                 onChange={(e) => setSymQuery(e.target.value)}
               />
-              <select value={symCat} onChange={(e) => setSymCat(e.target.value as ExpandedSymbolCategory | 'All')}>
+              <select
+                value={symCat}
+                onChange={(e) => setSymCat(e.target.value as ExpandedSymbolCategory | 'All' | 'Recent')}
+              >
                 <option value="All">All Categories</option>
+                <option value="Recent">Recent ({symRecentIds.length})</option>
                 <option value="Architectural">Architectural</option>
                 <option value="Interior">Interior</option>
                 <option value="Plumbing">Plumbing</option>
@@ -1056,92 +960,134 @@ export const V4StudioDialog: React.FC<V4StudioDialogProps> = ({
                 Preview Scale: <input type="range" min={0.8} max={2.0} step={0.2} value={previewZoom} onChange={(e) => setPreviewZoom(Number(e.target.value))} />
               </label>
             </div>
-            <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap', fontSize: 12 }}>
-              <input
-                value={customFolderName}
-                onChange={(e) => setCustomFolderName(e.target.value)}
-                placeholder="Custom palette folder name"
-                style={{ width: 180 }}
-              />
-              <button
-                type="button"
-                className="mini-btn"
-                disabled={Object.keys(doc.blocks).length === 0}
-                onClick={() => {
-                  const name = customFolderName.trim() || 'Custom Folder';
-                  onApplyDoc(
-                    (d) => ({
-                      ...d,
-                      paletteFolders: [
-                        ...(d.paletteFolders ?? []),
-                        { id: createId('pal'), name, blocks: structuredClone(d.blocks) },
-                      ],
-                    }),
-                    `SYMBOLS: Saved ${Object.keys(doc.blocks).length} drawing block(s) into custom palette folder "${name}".`,
-                  );
-                }}
-              >
-                + Save Drawing Blocks to Custom Folder
-              </button>
-            </div>
-            <div style={{ display: 'grid', gridTemplateColumns: `repeat(auto-fill, minmax(${Math.round(168 * previewZoom)}px, 1fr))`, gap: 8, maxHeight: 330, overflow: 'auto' }}>
-              {filteredSymbols.map((sym) => (
-                <div
-                  key={sym.id}
-                  style={{
-                    border: '1px solid rgba(148,163,184,0.25)',
-                    borderRadius: 6,
-                    padding: 8,
-                    display: 'flex',
-                    flexDirection: 'column',
-                    gap: 4,
+            <div style={{ display: 'flex', gap: 8, alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', fontSize: 12 }}>
+              <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+                <input
+                  value={customFolderName}
+                  onChange={(e) => setCustomFolderName(e.target.value)}
+                  placeholder="Custom palette folder name"
+                  style={{ width: 180 }}
+                />
+                <button
+                  type="button"
+                  className="mini-btn"
+                  disabled={Object.keys(doc.blocks).length === 0}
+                  onClick={() => {
+                    const name = customFolderName.trim() || 'Custom Folder';
+                    onApplyDoc(
+                      (d) => ({
+                        ...d,
+                        paletteFolders: [
+                          ...(d.paletteFolders ?? []),
+                          { id: createId('pal'), name, blocks: structuredClone(d.blocks) },
+                        ],
+                      }),
+                      `SYMBOLS: Saved ${Object.keys(doc.blocks).length} drawing block(s) into custom palette folder "${name}".`,
+                    );
                   }}
                 >
-                  <SymbolSvgPreview block={sym.block} zoom={previewZoom} />
-                  <strong style={{ fontSize: 12 }}>{sym.name}</strong>
-                  <span style={{ fontSize: 11, opacity: 0.7 }}>{sym.category}</span>
+                  + Save Drawing Blocks to Custom Folder
+                </button>
+              </div>
+              {symSelectedIds.length > 0 && (
+                <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
+                  <button
+                    type="button"
+                    className="mini-btn"
+                    onClick={() => setSymSelectedIds([])}
+                  >
+                    Clear ({symSelectedIds.length})
+                  </button>
                   <button
                     type="button"
                     className="mini-btn accent"
                     onClick={() => {
+                      const byId = new Map(allSymbols.map((s) => [s.id, s]));
+                      const reqs = symSelectedIds
+                        .map((id) => byId.get(id))
+                        .filter((s): s is NonNullable<typeof s> => Boolean(s))
+                        .map((symbol) => ({ symbol, quantity: 1 }));
+                      if (reqs.length === 0) return;
                       onApplyDoc(
-                        (d) => {
-                          let blockKey = sym.block.name;
-                          if (d.blocks[blockKey] && d.blocks[blockKey].description !== sym.block.description) {
-                            let n = 2;
-                            while (d.blocks[`${blockKey}_${n}`]) n++;
-                            blockKey = `${blockKey}_${n}`;
-                          }
-                          return {
-                            ...d,
-                            blocks: { ...d.blocks, [blockKey]: { ...sym.block, name: blockKey } },
-                            entities: [
-                              ...d.entities,
-                              {
-                                id: createId(),
-                                type: 'insert',
-                                layer: d.currentLayer,
-                                color: 'BYLAYER',
-                                linetype: 'BYLAYER',
-                                lineweight: -1,
-                                ltscale: 1,
-                                blockName: blockKey,
-                                position: pt(d.camera.x, d.camera.y),
-                                scaleX: 1,
-                                scaleY: 1,
-                                rotation: 0,
-                              },
-                            ],
-                          };
-                        },
-                        `SYMBOLS: Inserted "${sym.name}" at viewport center.`,
+                        (d) =>
+                          insertExpandedSymbolsBatch(d, reqs, {
+                            position: pt(d.camera.x, d.camera.y),
+                            scale: 1,
+                            rotationRad: 0,
+                            layout: 'row',
+                          }).doc,
+                        `SYMBOLS: Inserted ${reqs.length} selected symbol(s) at viewport center.`,
                       );
+                      setSymRecentIds(recordRecentSymbolIds(reqs.map((r) => r.symbol.id)));
+                      setSymSelectedIds([]);
                     }}
                   >
-                    Insert Block
+                    Insert Selected ({symSelectedIds.length})
                   </button>
                 </div>
-              ))}
+              )}
+            </div>
+            <div style={{ display: 'grid', gridTemplateColumns: `repeat(auto-fill, minmax(${Math.round(168 * previewZoom)}px, 1fr))`, gap: 8, maxHeight: 330, overflow: 'auto' }}>
+              {filteredSymbols.map((sym) => {
+                const isSelected = symSelectedIds.includes(sym.id);
+                return (
+                  <div
+                    key={sym.id}
+                    onClick={() =>
+                      setSymSelectedIds((prev) =>
+                        prev.includes(sym.id) ? prev.filter((id) => id !== sym.id) : [...prev, sym.id],
+                      )
+                    }
+                    style={{
+                      border: isSelected ? '1px solid var(--accent)' : '1px solid rgba(148,163,184,0.25)',
+                      background: isSelected ? 'var(--bg-active)' : undefined,
+                      borderRadius: 6,
+                      padding: 8,
+                      display: 'flex',
+                      flexDirection: 'column',
+                      gap: 4,
+                      cursor: 'pointer',
+                    }}
+                  >
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 4 }}>
+                      <input
+                        type="checkbox"
+                        checked={isSelected}
+                        onClick={(e) => e.stopPropagation()}
+                        onChange={() =>
+                          setSymSelectedIds((prev) =>
+                            prev.includes(sym.id) ? prev.filter((id) => id !== sym.id) : [...prev, sym.id],
+                          )
+                        }
+                        aria-label={`Select ${sym.name}`}
+                      />
+                      <span style={{ fontSize: 10.5, opacity: 0.7 }}>{sym.category}</span>
+                    </div>
+                    <SymbolSvgPreview block={sym.block} height={Math.round(52 * previewZoom)} />
+                    <strong style={{ fontSize: 12 }}>{sym.name}</strong>
+                    <button
+                      type="button"
+                      className="mini-btn accent"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        onApplyDoc(
+                          (d) =>
+                            insertExpandedSymbolsBatch(d, [{ symbol: sym, quantity: 1 }], {
+                              position: pt(d.camera.x, d.camera.y),
+                              scale: 1,
+                              rotationRad: 0,
+                              layout: 'row',
+                            }).doc,
+                          `SYMBOLS: Inserted "${sym.name}" at viewport center.`,
+                        );
+                        setSymRecentIds(recordRecentSymbolIds([sym.id]));
+                      }}
+                    >
+                      Insert Block
+                    </button>
+                  </div>
+                );
+              })}
             </div>
           </div>
         )}

@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import tauriConf from '../../../src-tauri/tauri.conf.json';
 import installerHooksText from '../../../src-tauri/nsis/installer-hooks.nsh?raw';
 import {
+  clearRecentSymbolIds,
   createBlankDocument,
   DEFAULT_APP_PROMPT_SUPPRESSED_KEY,
   DEFAULT_DRAWING_FORMAT_FALLBACK,
@@ -11,11 +12,15 @@ import {
   formatDrawingFileName,
   getTauriInvoke,
   hasFileDragPayload,
+  MAX_RECENT_SYMBOLS,
   normalizeDefaultDrawingFormat,
   normalizeFileAssociationStatus,
   PreferenceStorageLike,
   readDefaultDrawingFormat,
+  readRecentSymbolIds,
   readSuppressDefaultAppPrompt,
+  RECENT_SYMBOLS_STORAGE_KEY,
+  recordRecentSymbolIds,
   resolveCommandName,
   resolveDrawingFileFormat,
   shouldPromptForDefaultApps,
@@ -227,5 +232,35 @@ describe('appPreferences & NEW / OPTIONS commands', () => {
     const staticExts = tauriConf.bundle.fileAssociations.flatMap((a) => a.ext);
     expect(staticExts).not.toContain('dwg');
     expect(staticExts).toContain('f2d');
+  });
+
+  it('persists, deduplicates, caps, and clears recently inserted symbol IDs', () => {
+    const store = makeMemoryStorage();
+    expect(readRecentSymbolIds(null)).toEqual([]);
+    expect(readRecentSymbolIds(store)).toEqual([]);
+
+    store.setItem(RECENT_SYMBOLS_STORAGE_KEY, '{not-json');
+    expect(readRecentSymbolIds(store)).toEqual([]);
+
+    expect(recordRecentSymbolIds(['DOOR-SINGLE-90', 'WC-TOILET'], store)).toEqual([
+      'DOOR-SINGLE-90',
+      'WC-TOILET',
+    ]);
+    // Re-inserting an existing symbol promotes it to the front without duplicating
+    expect(recordRecentSymbolIds(['WC-TOILET', 'HEX-BOLT-M12'], store)).toEqual([
+      'WC-TOILET',
+      'HEX-BOLT-M12',
+      'DOOR-SINGLE-90',
+    ]);
+    expect(readRecentSymbolIds(store)).toEqual(['WC-TOILET', 'HEX-BOLT-M12', 'DOOR-SINGLE-90']);
+
+    // Enforce MAX_RECENT_SYMBOLS cap
+    const many = Array.from({ length: MAX_RECENT_SYMBOLS + 8 }, (_, i) => `SYM-${i}`);
+    const capped = recordRecentSymbolIds(many, store);
+    expect(capped).toHaveLength(MAX_RECENT_SYMBOLS);
+    expect(capped[0]).toBe('SYM-0');
+
+    expect(clearRecentSymbolIds(store)).toEqual([]);
+    expect(readRecentSymbolIds(store)).toEqual([]);
   });
 });

@@ -205,7 +205,7 @@ export const Dialogs: React.FC<DialogsProps> = (props) => {
     <div className="modal-backdrop" onMouseDown={onClose}>
       <div
         ref={cardRef}
-        className={`modal-card${dialog === 'help' ? ' modal-help' : ''}${dialog === 'feedback' ? ' modal-feedback' : ''}`}
+        className={`modal-card${dialog === 'help' ? ' modal-help' : ''}${dialog === 'feedback' ? ' modal-feedback' : ''}${dialog === 'palettes' ? ' modal-palettes' : ''}`}
         role="dialog"
         aria-modal="true"
         tabIndex={-1}

@@ -1,5 +1,13 @@
-import { pt } from '@geom/index';
-import type { BlockConnectionPin, BlockDefinition, CadEntity, LinetypeName } from './types';
+import { Point2D, pt } from '@geom/index';
+import type {
+  BlockConnectionPin,
+  BlockDefinition,
+  CadDocument,
+  CadEntity,
+  InsertEntity,
+  LinetypeName,
+} from './types';
+import { makeBaseProps } from './entityOps';
 import { STANDARD_SYMBOL_LIBRARY, type SymbolLibraryItem } from './symbolLibrary';
 
 export type ExpandedSymbolCategory =
@@ -469,6 +477,7 @@ export function searchSymbolLibrary(
   customFolders?: Array<{ id: string; name: string; blocks: Record<string, BlockDefinition> }>,
 ): ExpandedSymbolItem[] {
   const q = query.trim().toLowerCase();
+  const tokens = q ? q.split(/\s+/).filter(Boolean) : [];
   const all = getAllBuiltInSymbols();
   if (customFolders) {
     for (const folder of customFolders) {
@@ -486,12 +495,314 @@ export function searchSymbolLibrary(
   }
   return all.filter((item) => {
     if (category && category !== 'All' && item.category !== category) return false;
-    if (!q) return true;
-    return (
-      item.name.toLowerCase().includes(q) ||
-      item.id.toLowerCase().includes(q) ||
-      item.description.toLowerCase().includes(q) ||
-      item.tags.some((t) => t.includes(q))
-    );
+    if (tokens.length === 0) return true;
+    const haystack = [
+      item.name,
+      item.id,
+      item.category,
+      item.description,
+      ...item.tags,
+    ]
+      .join(' ')
+      .toLowerCase();
+    return tokens.every((tok) => haystack.includes(tok));
   });
+}
+
+export interface BlockLocalBounds {
+  minX: number;
+  minY: number;
+  maxX: number;
+  maxY: number;
+  width: number;
+  height: number;
+}
+
+/**
+ * Compute accurate local bounding box of a block definition relative to its `basePoint`,
+ * optionally rotated CCW by `rotationRad` and scaled uniformly by `scale`.
+ */
+export function computeBlockLocalBounds(
+  block: BlockDefinition,
+  rotationRad = 0,
+  scale = 1,
+): BlockLocalBounds {
+  const bx = block.basePoint?.x ?? 0;
+  const by = block.basePoint?.y ?? 0;
+  const cos = Math.cos(rotationRad);
+  const sin = Math.sin(rotationRad);
+  const s = Number.isFinite(scale) && scale > 0 ? scale : 1;
+
+  let minX = Infinity;
+  let minY = Infinity;
+  let maxX = -Infinity;
+  let maxY = -Infinity;
+
+  const expand = (lx: number, ly: number) => {
+    const dx = (lx - bx) * s;
+    const dy = (ly - by) * s;
+    const rx = dx * cos - dy * sin;
+    const ry = dx * sin + dy * cos;
+    if (rx < minX) minX = rx;
+    if (ry < minY) minY = ry;
+    if (rx > maxX) maxX = rx;
+    if (ry > maxY) maxY = ry;
+  };
+
+  for (const e of block.entities) {
+    if (e.type === 'line') {
+      expand(e.p1.x, e.p1.y);
+      expand(e.p2.x, e.p2.y);
+    } else if (e.type === 'circle') {
+      expand(e.center.x - e.radius, e.center.y);
+      expand(e.center.x + e.radius, e.center.y);
+      expand(e.center.x, e.center.y - e.radius);
+      expand(e.center.x, e.center.y + e.radius);
+    } else if (e.type === 'arc') {
+      let sweep = e.endAngle - e.startAngle;
+      while (sweep < 0) sweep += Math.PI * 2;
+      if (sweep === 0) sweep = Math.PI * 2;
+      const steps = Math.max(8, Math.ceil((sweep / (Math.PI * 2)) * 24));
+      for (let i = 0; i <= steps; i++) {
+        const a = e.startAngle + (sweep * i) / steps;
+        expand(e.center.x + e.radius * Math.cos(a), e.center.y + e.radius * Math.sin(a));
+      }
+    } else if (e.type === 'ellipse') {
+      const a0 = e.startAngle ?? 0;
+      const a1 = e.endAngle ?? Math.PI * 2;
+      let sweep = a1 - a0;
+      if (sweep <= 0) sweep += Math.PI * 2;
+      const erCos = Math.cos(e.rotation || 0);
+      const erSin = Math.sin(e.rotation || 0);
+      const steps = 24;
+      for (let i = 0; i <= steps; i++) {
+        const t = a0 + (sweep * i) / steps;
+        const ex = e.rx * Math.cos(t);
+        const ey = e.ry * Math.sin(t);
+        expand(e.center.x + ex * erCos - ey * erSin, e.center.y + ex * erSin + ey * erCos);
+      }
+    } else if (e.type === 'polyline') {
+      for (const v of e.vertices) expand(v.x, v.y);
+    } else if (e.type === 'spline') {
+      for (const p of e.points) expand(p.x, p.y);
+    } else if (e.type === 'text' || e.type === 'mtext') {
+      const halfW = Math.max(e.height * 0.6, (e.text?.length ?? 1) * e.height * 0.32);
+      expand(e.position.x - halfW, e.position.y - e.height * 0.4);
+      expand(e.position.x + halfW, e.position.y + e.height * 1.1);
+    } else if (e.type === 'point') {
+      expand(e.position.x, e.position.y);
+    }
+  }
+
+  if (block.attDefs) {
+    for (const att of block.attDefs) {
+      const halfW = Math.max(att.height * 0.6, (att.defaultValue.length || att.tag.length) * att.height * 0.3);
+      expand(att.position.x - halfW, att.position.y - att.height * 0.4);
+      expand(att.position.x + halfW, att.position.y + att.height * 1.1);
+    }
+  }
+
+  if (!Number.isFinite(minX)) {
+    const half = 10 * s;
+    return { minX: -half, minY: -half, maxX: half, maxY: half, width: half * 2, height: half * 2 };
+  }
+
+  return {
+    minX,
+    minY,
+    maxX,
+    maxY,
+    width: Math.max(1e-3, maxX - minX),
+    height: Math.max(1e-3, maxY - minY),
+  };
+}
+
+export type SymbolBatchLayout = 'row' | 'grid' | 'stack';
+
+export interface BatchSymbolInsertRequest {
+  symbol: ExpandedSymbolItem;
+  quantity?: number;
+}
+
+export interface BatchSymbolInsertOptions {
+  position: Point2D;
+  scale?: number;
+  rotationRad?: number;
+  layout?: SymbolBatchLayout;
+  /** Optional explicit spacing gap between symbols in drawing units. Omit or <= 0 for automatic spacing. */
+  gap?: number;
+  /** Columns per row when `layout === 'grid'`. Defaults to auto (up to 4). */
+  gridColumns?: number;
+}
+
+export interface BatchSymbolInsertResult {
+  doc: CadDocument;
+  insertIds: string[];
+  placedCount: number;
+  nextAnchor: Point2D;
+  blockNames: string[];
+}
+
+/**
+ * Insert one or more symbols (including multiples of the same symbol) in a single atomic
+ * document update with automatic non-overlapping row/grid layout derived from each block's
+ * scaled & rotated bounding box.
+ */
+export function insertExpandedSymbolsBatch(
+  doc: CadDocument,
+  requests: ReadonlyArray<BatchSymbolInsertRequest>,
+  options: BatchSymbolInsertOptions,
+): BatchSymbolInsertResult {
+  const scale = Number.isFinite(options.scale) && (options.scale as number) > 0 ? (options.scale as number) : 1;
+  const rotationRad = Number.isFinite(options.rotationRad) ? (options.rotationRad as number) : 0;
+  const layout: SymbolBatchLayout = options.layout ?? 'row';
+  const startPos: Point2D = { x: options.position.x, y: options.position.y };
+
+  const expanded: ExpandedSymbolItem[] = [];
+  for (const req of requests) {
+    const qty = Math.max(1, Math.min(50, Math.round(req.quantity ?? 1)));
+    for (let i = 0; i < qty; i++) {
+      expanded.push(req.symbol);
+    }
+  }
+
+  if (expanded.length === 0) {
+    return { doc, insertIds: [], placedCount: 0, nextAnchor: startPos, blockNames: [] };
+  }
+
+  const boundsList = expanded.map((sym) => computeBlockLocalBounds(sym.block, rotationRad, scale));
+  const avgSpan =
+    boundsList.reduce((acc, b) => acc + Math.max(b.width, b.height), 0) / boundsList.length;
+  const effectiveGap =
+    typeof options.gap === 'number' && Number.isFinite(options.gap) && options.gap > 0
+      ? options.gap
+      : Math.max(15 * scale, avgSpan * 0.25);
+
+  const placements: Point2D[] = new Array(expanded.length);
+  let nextAnchor: Point2D = { x: startPos.x, y: startPos.y };
+
+  if (layout === 'stack') {
+    for (let i = 0; i < expanded.length; i++) {
+      placements[i] = { x: startPos.x, y: startPos.y };
+    }
+    const lastBounds = boundsList[boundsList.length - 1];
+    nextAnchor = {
+      x: Number((startPos.x + lastBounds.width + effectiveGap).toFixed(2)),
+      y: startPos.y,
+    };
+  } else if (layout === 'row') {
+    let cursorRight = startPos.x;
+    for (let i = 0; i < expanded.length; i++) {
+      const b = boundsList[i];
+      if (i === 0) {
+        placements[i] = { x: startPos.x, y: startPos.y };
+        cursorRight = startPos.x + b.maxX + effectiveGap;
+      } else {
+        const px = cursorRight - b.minX;
+        placements[i] = { x: Number(px.toFixed(4)), y: startPos.y };
+        cursorRight = px + b.maxX + effectiveGap;
+      }
+    }
+    nextAnchor = { x: Number(cursorRight.toFixed(2)), y: startPos.y };
+  } else {
+    const cols =
+      typeof options.gridColumns === 'number' && options.gridColumns >= 1
+        ? Math.round(options.gridColumns)
+        : Math.max(1, Math.min(4, Math.ceil(Math.sqrt(expanded.length))));
+    const numRows = Math.ceil(expanded.length / cols);
+    let currentRowY = startPos.y;
+    let lastRowBottom = startPos.y;
+    let firstRowRight = startPos.x;
+
+    for (let r = 0; r < numRows; r++) {
+      const rowStart = r * cols;
+      const rowEnd = Math.min(expanded.length, rowStart + cols);
+      let rowMaxTop = -Infinity;
+      let rowMinBottom = Infinity;
+      for (let i = rowStart; i < rowEnd; i++) {
+        if (boundsList[i].maxY > rowMaxTop) rowMaxTop = boundsList[i].maxY;
+        if (boundsList[i].minY < rowMinBottom) rowMinBottom = boundsList[i].minY;
+      }
+      if (r > 0) {
+        currentRowY = lastRowBottom - effectiveGap - rowMaxTop;
+      }
+
+      let cursorRight = startPos.x;
+      for (let i = rowStart; i < rowEnd; i++) {
+        const b = boundsList[i];
+        if (i === rowStart) {
+          placements[i] = { x: startPos.x, y: Number(currentRowY.toFixed(4)) };
+          cursorRight = startPos.x + b.maxX + effectiveGap;
+        } else {
+          const px = cursorRight - b.minX;
+          placements[i] = { x: Number(px.toFixed(4)), y: Number(currentRowY.toFixed(4)) };
+          cursorRight = px + b.maxX + effectiveGap;
+        }
+      }
+      if (r === 0) firstRowRight = cursorRight;
+      lastRowBottom = currentRowY + rowMinBottom;
+    }
+
+    nextAnchor = {
+      x: numRows === 1 ? Number(firstRowRight.toFixed(2)) : startPos.x,
+      y: numRows === 1 ? startPos.y : Number((lastRowBottom - effectiveGap).toFixed(2)),
+    };
+  }
+
+  let nextBlocks = doc.blocks;
+  const resolvedKeyBySymbolId = new Map<string, string>();
+  const addedInserts: InsertEntity[] = [];
+  const blockNames: string[] = [];
+
+  for (let i = 0; i < expanded.length; i++) {
+    const sym = expanded[i];
+    let blockKey = resolvedKeyBySymbolId.get(sym.id);
+    if (!blockKey) {
+      blockKey = sym.block.name;
+      const existing = nextBlocks[blockKey];
+      if (existing && existing.description !== sym.block.description) {
+        let n = 2;
+        while (nextBlocks[`${blockKey}_${n}`]) n++;
+        blockKey = `${blockKey}_${n}`;
+      }
+      if (!nextBlocks[blockKey]) {
+        const cloned = structuredClone(sym.block);
+        cloned.name = blockKey;
+        nextBlocks = { ...nextBlocks, [blockKey]: cloned };
+      }
+      resolvedKeyBySymbolId.set(sym.id, blockKey);
+    }
+
+    const def = nextBlocks[blockKey];
+    const attributes =
+      def.attDefs && def.attDefs.length > 0
+        ? Object.fromEntries(def.attDefs.map((a) => [a.tag, a.defaultValue]))
+        : undefined;
+
+    const insertEntity: InsertEntity = {
+      ...makeBaseProps(doc),
+      type: 'insert',
+      blockName: blockKey,
+      position: placements[i],
+      scaleX: scale,
+      scaleY: scale,
+      rotation: rotationRad,
+      ...(attributes ? { attributes } : {}),
+    };
+    addedInserts.push(insertEntity);
+    blockNames.push(blockKey);
+  }
+
+  return {
+    doc: {
+      ...doc,
+      blocks: nextBlocks,
+      entities: [...doc.entities, ...addedInserts],
+      modifiedAt: new Date().toISOString(),
+    },
+    insertIds: addedInserts.map((e) => e.id),
+    placedCount: addedInserts.length,
+    nextAnchor,
+    blockNames,
+  };
 }

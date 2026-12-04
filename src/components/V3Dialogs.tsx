@@ -16,7 +16,9 @@ import {
   BlockAttributeDef,
   CadDocument,
   CadEntity,
+  clearRecentSymbolIds,
   compareDrawings,
+  computeBlockLocalBounds,
   countDrawingObjects,
   createCountTableEntity,
   createId,
@@ -26,12 +28,14 @@ import {
   DimensionalConstraintKind,
   DimStyle,
   DwgCompareResult,
+  ExpandedSymbolCategory,
+  ExpandedSymbolItem,
   extractDrawingData,
   GDT_SYMBOL_CHAR,
   GdtSymbol,
   GeometricConstraintKind,
   importCompareEntities,
-  insertLibrarySymbol,
+  insertExpandedSymbolsBatch,
   LayoutConfig,
   makeBaseProps,
   PAPER_SIZES_MM,
@@ -39,11 +43,14 @@ import {
   PaperViewport,
   ParametricConstraint,
   PlotStyleEntry,
+  readRecentSymbolIds,
+  recordRecentSymbolIds,
   removeAttributeDefFromBlock,
   restoreLayerState,
   saveLayerState,
+  searchSymbolLibrary,
   spellCheckDocument,
-  STANDARD_SYMBOL_LIBRARY,
+  SymbolBatchLayout,
   syncBlockAttributes,
   TextStyle,
   ToleranceEntity,
@@ -52,6 +59,7 @@ import {
   upsertDimStyle,
   UserParameter,
 } from '@core/index';
+import { SymbolSvgPreview } from './SymbolPreview';
 import { autoConstrainEntities, deleteConstraintsForEntities, resolveParameters, solveConstraints } from '@parametric/index';
 import { evaluateFieldText, HostHistoryState, refreshDocumentFields, runAutoLisp, runCadScript, UndoControlMode } from '@scripting/index';
 
@@ -793,7 +801,19 @@ const ExtractModal: React.FC<V3DialogsProps> = ({ doc, cursorWorld, onClose, onC
   );
 };
 
-const PalettesModal: React.FC<V3DialogsProps> = ({ doc, onClose, onCommitDoc, onLog, onSelectIds }) => {
+type PaletteCategoryFilter = 'All' | 'Recent' | ExpandedSymbolCategory;
+
+const PALETTE_BASE_CATEGORIES: ReadonlyArray<ExpandedSymbolCategory> = [
+  'Architectural',
+  'Interior',
+  'Plumbing',
+  'Mechanical',
+  'Electrical',
+  'HVAC',
+  'Annotation',
+];
+
+const PalettesModal: React.FC<V3DialogsProps> = ({ doc, cursorWorld, onClose, onCommitDoc, onLog, onSelectIds }) => {
   const defaultPaletteScale =
     doc.settings.units === 'in'
       ? Number((1 / 25.4).toFixed(4))
@@ -804,62 +824,693 @@ const PalettesModal: React.FC<V3DialogsProps> = ({ doc, onClose, onCommitDoc, on
           : doc.settings.units === 'cm'
             ? 0.1
             : 1;
-  const [cat, setCat] = useState<'All' | 'Architectural' | 'Mechanical' | 'Electrical' | 'Annotation'>('All');
+
+  const [query, setQuery] = useState('');
+  const [cat, setCat] = useState<PaletteCategoryFilter>('All');
+  const [recentIds, setRecentIds] = useState<string[]>(() => readRecentSymbolIds());
+  const [selectedQueue, setSelectedQueue] = useState<Array<{ id: string; quantity: number }>>([]);
+  const [focusedId, setFocusedId] = useState<string | null>(null);
+
   const [scale, setScale] = useState(defaultPaletteScale);
   const [rotDeg, setRotDeg] = useState(0);
   const [insX, setInsX] = useState(Math.round(doc.camera.x));
   const [insY, setInsY] = useState(Math.round(doc.camera.y));
-  const items = STANDARD_SYMBOL_LIBRARY.filter((s) => cat === 'All' || s.category === cat);
+  const [layout, setLayout] = useState<SymbolBatchLayout>('row');
+  const [gapInput, setGapInput] = useState('');
+  const [keepOpen, setKeepOpen] = useState(true);
+  const [sessionInserted, setSessionInserted] = useState(0);
+  const [statusMsg, setStatusMsg] = useState<string | null>(null);
+
+  const allSymbols = useMemo(
+    () => searchSymbolLibrary('', 'All', doc.paletteFolders),
+    [doc.paletteFolders],
+  );
+  const symbolById = useMemo(() => {
+    const map = new Map<string, ExpandedSymbolItem>();
+    for (const s of allSymbols) map.set(s.id, s);
+    return map;
+  }, [allSymbols]);
+
+  const hasCustom = useMemo(
+    () => allSymbols.some((s) => s.category === 'Custom'),
+    [allSymbols],
+  );
+
+  const recentItems = useMemo(() => {
+    const out: ExpandedSymbolItem[] = [];
+    for (const id of recentIds) {
+      const found = symbolById.get(id);
+      if (found) out.push(found);
+    }
+    return out;
+  }, [recentIds, symbolById]);
+
+  const filteredItems = useMemo(() => {
+    if (cat === 'Recent') {
+      const q = query.trim().toLowerCase();
+      if (!q) return recentItems;
+      const tokens = q.split(/\s+/).filter(Boolean);
+      return recentItems.filter((item) => {
+        const hay = [item.name, item.id, item.category, item.description, ...item.tags]
+          .join(' ')
+          .toLowerCase();
+        return tokens.every((t) => hay.includes(t));
+      });
+    }
+    return searchSymbolLibrary(query, cat, doc.paletteFolders);
+  }, [query, cat, doc.paletteFolders, recentItems]);
+
+  const selectedQtyById = useMemo(() => {
+    const map: Record<string, number> = {};
+    for (const entry of selectedQueue) map[entry.id] = entry.quantity;
+    return map;
+  }, [selectedQueue]);
+
+  const selectedEntries = useMemo(() => {
+    const entries: Array<{ symbol: ExpandedSymbolItem; quantity: number }> = [];
+    for (const entry of selectedQueue) {
+      const sym = symbolById.get(entry.id);
+      if (sym && entry.quantity > 0) {
+        entries.push({ symbol: sym, quantity: entry.quantity });
+      }
+    }
+    return entries;
+  }, [selectedQueue, symbolById]);
+
+  const totalSelectedQty = useMemo(
+    () => selectedEntries.reduce((sum, e) => sum + e.quantity, 0),
+    [selectedEntries],
+  );
+
+  const previewItem: ExpandedSymbolItem | null = useMemo(() => {
+    if (focusedId && symbolById.has(focusedId)) return symbolById.get(focusedId)!;
+    if (selectedEntries.length > 0) return selectedEntries[selectedEntries.length - 1].symbol;
+    if (filteredItems.length > 0) return filteredItems[0];
+    return allSymbols[0] ?? null;
+  }, [focusedId, symbolById, selectedEntries, filteredItems, allSymbols]);
+
+  const previewBounds = useMemo(() => {
+    if (!previewItem) return null;
+    const safeScale = Number.isFinite(scale) && scale > 0 ? scale : defaultPaletteScale;
+    return computeBlockLocalBounds(previewItem.block, rotDeg * DEG2RAD, safeScale);
+  }, [previewItem, rotDeg, scale, defaultPaletteScale]);
+
+  const toggleSelect = (id: string) => {
+    setFocusedId(id);
+    setSelectedQueue((prev) => {
+      if (prev.some((x) => x.id === id)) {
+        return prev.filter((x) => x.id !== id);
+      }
+      return [...prev, { id, quantity: 1 }];
+    });
+  };
+
+  const adjustQty = (id: string, delta: number) => {
+    setFocusedId(id);
+    setSelectedQueue((prev) => {
+      const existing = prev.find((x) => x.id === id);
+      if (!existing) {
+        return delta > 0 ? [...prev, { id, quantity: Math.min(50, delta) }] : prev;
+      }
+      const nextVal = Math.max(0, Math.min(50, existing.quantity + delta));
+      if (nextVal === 0) {
+        return prev.filter((x) => x.id !== id);
+      }
+      return prev.map((x) => (x.id === id ? { ...x, quantity: nextVal } : x));
+    });
+  };
+
+  const clearSelection = () => {
+    setSelectedQueue([]);
+  };
+
+  const selectAllVisible = () => {
+    if (filteredItems.length === 0) return;
+    setSelectedQueue((prev) => {
+      const seen = new Set(prev.map((x) => x.id));
+      const next = [...prev];
+      for (const item of filteredItems) {
+        if (!seen.has(item.id)) {
+          seen.add(item.id);
+          next.push({ id: item.id, quantity: 1 });
+        }
+      }
+      return next;
+    });
+    if (!focusedId && filteredItems[0]) setFocusedId(filteredItems[0].id);
+  };
+
+  const performInsert = (
+    requests: ReadonlyArray<{ symbol: ExpandedSymbolItem; quantity: number }>,
+    clearAfterBatch: boolean,
+  ) => {
+    if (requests.length === 0) return;
+    const safeScale = Number.isFinite(scale) && scale > 0 ? scale : defaultPaletteScale;
+    const parsedGap = gapInput.trim() === '' ? undefined : Number(gapInput);
+    const gap = parsedGap !== undefined && Number.isFinite(parsedGap) && parsedGap > 0 ? parsedGap : undefined;
+
+    const res = insertExpandedSymbolsBatch(doc, requests, {
+      position: { x: insX, y: insY },
+      scale: safeScale,
+      rotationRad: rotDeg * DEG2RAD,
+      layout,
+      gap,
+    });
+    if (res.placedCount === 0) return;
+
+    const newEntities = res.doc.entities.slice(doc.entities.length);
+    onCommitDoc((latestDoc) => {
+      const mergedBlocks = { ...latestDoc.blocks };
+      for (const bName of res.blockNames) {
+        if (!mergedBlocks[bName] && res.doc.blocks[bName]) {
+          mergedBlocks[bName] = res.doc.blocks[bName];
+        }
+      }
+      const existingIds = new Set(latestDoc.entities.map((e) => e.id));
+      const fresh = newEntities.filter((e) => !existingIds.has(e.id));
+      return {
+        ...latestDoc,
+        blocks: mergedBlocks,
+        entities: [...latestDoc.entities, ...fresh],
+        modifiedAt: res.doc.modifiedAt,
+      };
+    }, true);
+
+    onSelectIds(new Set(res.insertIds));
+
+    const insertedSymbolIds = requests.map((r) => r.symbol.id);
+    setRecentIds(recordRecentSymbolIds(insertedSymbolIds));
+
+    const summaryNames =
+      requests.length === 1
+        ? `"${requests[0].symbol.name}"${requests[0].quantity > 1 ? ` ×${requests[0].quantity}` : ''}`
+        : `${res.placedCount} symbols (${requests.length} types)`;
+    onLog([
+      `TOOLPALETTES: Inserted ${summaryNames} at (${insX.toFixed(1)}, ${insY.toFixed(1)})${
+        res.placedCount > 1 ? ` [${layout}]` : ''
+      }.`,
+    ]);
+
+    setSessionInserted((prev) => prev + res.placedCount);
+    setInsX(Math.round(res.nextAnchor.x * 100) / 100);
+    setInsY(Math.round(res.nextAnchor.y * 100) / 100);
+    setStatusMsg(`Inserted ${summaryNames}`);
+    if (clearAfterBatch) {
+      clearSelection();
+    }
+    if (!keepOpen) {
+      onClose();
+    }
+  };
+
+  const categories: Array<{ id: PaletteCategoryFilter; label: string }> = [
+    { id: 'All', label: `All (${allSymbols.length})` },
+    { id: 'Recent', label: `Recent (${recentItems.length})` },
+    ...PALETTE_BASE_CATEGORIES.map((c) => ({ id: c as PaletteCategoryFilter, label: c })),
+    ...(hasCustom ? [{ id: 'Custom' as PaletteCategoryFilter, label: 'Custom' }] : []),
+  ];
+
+  const showRecentStrip = cat === 'All' && query.trim() === '' && recentItems.length > 0;
 
   return (
     <>
       <div className="modal-header">
-        <h3>CAD Tool Palettes & Symbol Library (TOOLPALETTES / ADC)</h3>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+          <h3>CAD Tool Palettes & Symbol Library (TOOLPALETTES / ADC)</h3>
+          <span className="palette-badge">{allSymbols.length} symbols</span>
+        </div>
         <button type="button" onClick={onClose} aria-label="Close dialog" title="Close (Esc)">✕</button>
       </div>
-      <div className="modal-body">
-        <div className="mini-row" style={{ marginBottom: 8 }}>
-          {(['All', 'Architectural', 'Mechanical', 'Electrical', 'Annotation'] as const).map((c) => (
-            <button key={c} type="button" className={`mini-btn ${cat === c ? 'accent' : ''}`} onClick={() => setCat(c)}>
-              {c}
+
+      <div className="palette-toolbar">
+        <div className="palette-search-row">
+          <div className="help-search-input-wrap" style={{ flex: 1 }}>
+            <input
+              type="text"
+              className="help-search"
+              placeholder="Search symbols by name, category, tag, or ID (e.g. door, toilet, plc, bolt, hvac)..."
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Escape' && query) {
+                  e.stopPropagation();
+                  setQuery('');
+                }
+              }}
+              aria-label="Search symbols"
+            />
+            {query && (
+              <button
+                type="button"
+                className="help-search-clear"
+                onClick={() => setQuery('')}
+                aria-label="Clear search"
+                title="Clear search"
+              >
+                ✕
+              </button>
+            )}
+          </div>
+          <span className="palette-match-count">
+            {filteredItems.length} {filteredItems.length === 1 ? 'symbol' : 'symbols'}
+          </span>
+        </div>
+
+        <div className="palette-cat-row" role="tablist" aria-label="Symbol categories">
+          {categories.map((c) => (
+            <button
+              key={c.id}
+              type="button"
+              role="tab"
+              aria-selected={cat === c.id}
+              className={`mini-btn ${cat === c.id ? 'accent' : ''}`}
+              onClick={() => setCat(c.id)}
+            >
+              {c.label}
             </button>
           ))}
         </div>
-        <div className="grid-2" style={{ marginBottom: 8 }}>
-          <label>Insert X<input type="number" step="any" value={insX} onChange={(e) => setInsX(Number(e.target.value) || 0)} /></label>
-          <label>Insert Y<input type="number" step="any" value={insY} onChange={(e) => setInsY(Number(e.target.value) || 0)} /></label>
-          <label>Scale<input type="number" step="any" min={0.0001} value={scale} onChange={(e) => setScale(Number(e.target.value) || defaultPaletteScale)} /></label>
-          <label>Rotation (°)<input type="number" value={rotDeg} onChange={(e) => setRotDeg(Number(e.target.value) || 0)} /></label>
-        </div>
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: 6, maxHeight: 230, overflowY: 'auto' }}>
-          {items.map((item) => (
-            <div key={item.id} className="layer-card" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6 }}>
-              <div>
-                <strong style={{ fontSize: 11.5 }}>{item.name}</strong>
-                <div style={{ fontSize: 10, color: 'var(--text-dim)' }}>{item.category} · {item.description}</div>
-              </div>
-              <button
-                type="button"
-                className="mini-btn accent"
-                style={{ flex: '0 0 auto' }}
-                onClick={() => {
-                  const pt = { x: insX, y: insY };
-                  const res = insertLibrarySymbol(doc, item.id, pt, scale, rotDeg * DEG2RAD);
-                  if (!res) return;
-                  onCommitDoc(() => res.doc, true);
-                  onSelectIds(new Set([res.insertId]));
-                  onLog([`TOOLPALETTES: Inserted "${item.name}" at (${pt.x.toFixed(1)}, ${pt.y.toFixed(1)}).`]);
-                  onClose();
-                }}
-              >
-                Insert
-              </button>
-            </div>
-          ))}
-        </div>
       </div>
-      <div className="modal-footer">
-        <button type="button" className="btn-secondary" onClick={onClose}>Close</button>
+
+      <div className="palette-workspace">
+        <div className="palette-catalog-col">
+          {showRecentStrip && (
+            <div className="palette-recent-strip">
+              <div className="palette-recent-header">
+                <span className="palette-section-title">Recently Used</span>
+                <button
+                  type="button"
+                  className="palette-link-btn"
+                  onClick={() => setRecentIds(clearRecentSymbolIds())}
+                >
+                  Clear recent
+                </button>
+              </div>
+              <div className="palette-recent-chips">
+                {recentItems.slice(0, 8).map((item) => {
+                  const qty = selectedQtyById[item.id] ?? 0;
+                  return (
+                    <div
+                      key={item.id}
+                      className={`palette-recent-chip${qty > 0 ? ' selected' : ''}${previewItem?.id === item.id ? ' focused' : ''}`}
+                      onClick={() => toggleSelect(item.id)}
+                      onDoubleClick={() => performInsert([{ symbol: item, quantity: 1 }], false)}
+                      title={`${item.name} — Click to toggle selection, double-click to insert`}
+                    >
+                      <SymbolSvgPreview block={item.block} height={30} className="palette-recent-thumb" />
+                      <span className="palette-recent-name">{item.name}</span>
+                      {qty > 0 && <span className="palette-qty-pill">×{qty}</span>}
+                      <button
+                        type="button"
+                        className="palette-quick-btn"
+                        title={`Quick insert "${item.name}"`}
+                        aria-label={`Quick insert ${item.name}`}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setFocusedId(item.id);
+                          performInsert([{ symbol: item, quantity: 1 }], false);
+                        }}
+                      >
+                        +
+                      </button>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+
+          <div className="palette-catalog-actions">
+            <span className="palette-hint">
+              Click cards to select multiple, or click <strong>+</strong> for instant insert
+            </span>
+            <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
+              {filteredItems.length > 0 && (
+                <button
+                  type="button"
+                  className="palette-link-btn"
+                  onClick={selectAllVisible}
+                >
+                  Select visible ({filteredItems.length})
+                </button>
+              )}
+              {selectedEntries.length > 0 && (
+                <button
+                  type="button"
+                  className="palette-link-btn"
+                  onClick={clearSelection}
+                >
+                  Clear ({totalSelectedQty})
+                </button>
+              )}
+            </div>
+          </div>
+
+          {filteredItems.length === 0 ? (
+            <div className="palette-empty">
+              {cat === 'Recent' && !query.trim() ? (
+                <>
+                  <strong>No recent symbols yet</strong>
+                  <span>Insert any symbol and it will be saved here for quick reuse.</span>
+                  <button type="button" className="mini-btn accent" onClick={() => setCat('All')}>
+                    Browse All Symbols
+                  </button>
+                </>
+              ) : (
+                <>
+                  <strong>No symbols match &ldquo;{query}&rdquo;</strong>
+                  <span>Try another keyword or switch category to All.</span>
+                  <button
+                    type="button"
+                    className="mini-btn"
+                    onClick={() => {
+                      setQuery('');
+                      setCat('All');
+                    }}
+                  >
+                    Reset filters
+                  </button>
+                </>
+              )}
+            </div>
+          ) : (
+            <div className="palette-grid">
+              {filteredItems.map((item) => {
+                const qty = selectedQtyById[item.id] ?? 0;
+                const isSelected = qty > 0;
+                const isFocused = previewItem?.id === item.id;
+                return (
+                  <div
+                    key={item.id}
+                    className={`palette-card${isSelected ? ' selected' : ''}${isFocused ? ' focused' : ''}`}
+                    onClick={() => toggleSelect(item.id)}
+                    onDoubleClick={() => performInsert([{ symbol: item, quantity: 1 }], false)}
+                  >
+                    <div className="palette-card-top">
+                      <label
+                        className="palette-check-wrap"
+                        onClick={(e) => e.stopPropagation()}
+                        title="Select for batch insert"
+                      >
+                        <input
+                          type="checkbox"
+                          checked={isSelected}
+                          onChange={() => toggleSelect(item.id)}
+                          aria-label={`Select ${item.name}`}
+                        />
+                        <span className="palette-card-cat">{item.category}</span>
+                      </label>
+                      <button
+                        type="button"
+                        className="palette-quick-btn"
+                        title={`Quick insert "${item.name}"`}
+                        aria-label={`Insert ${item.name}`}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setFocusedId(item.id);
+                          performInsert([{ symbol: item, quantity: 1 }], false);
+                        }}
+                      >
+                        +
+                      </button>
+                    </div>
+
+                    <div className="palette-card-thumb">
+                      <SymbolSvgPreview block={item.block} height={60} />
+                    </div>
+
+                    <div className="palette-card-title" title={item.name}>
+                      {item.name}
+                    </div>
+
+                    {isSelected && (
+                      <div className="palette-qty-stepper" onClick={(e) => e.stopPropagation()}>
+                        <button
+                          type="button"
+                          className="palette-qty-btn"
+                          onClick={() => adjustQty(item.id, -1)}
+                          aria-label={`Decrease ${item.name} quantity`}
+                        >
+                          −
+                        </button>
+                        <span className="palette-qty-val">×{qty}</span>
+                        <button
+                          type="button"
+                          className="palette-qty-btn"
+                          onClick={() => adjustQty(item.id, 1)}
+                          aria-label={`Increase ${item.name} quantity`}
+                        >
+                          +
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </div>
+
+        <aside className="palette-inspector-col">
+          {previewItem && (
+            <div className="palette-preview-panel">
+              <div className="palette-preview-head">
+                <strong title={previewItem.name}>{previewItem.name}</strong>
+                <span className="palette-badge">{previewItem.category}</span>
+              </div>
+              <SymbolSvgPreview
+                block={previewItem.block}
+                height={136}
+                rotationDeg={rotDeg}
+                showOrigin
+                className="palette-preview-large"
+              />
+              <div className="palette-preview-meta">
+                {previewBounds && (
+                  <span>
+                    {previewBounds.width.toFixed(1)} × {previewBounds.height.toFixed(1)} {doc.settings.units}
+                  </span>
+                )}
+                <span>{previewItem.block.entities.length} entities</span>
+                {previewItem.block.dynamicParams && previewItem.block.dynamicParams.length > 0 && (
+                  <span className="palette-meta-tag">Dynamic</span>
+                )}
+                {previewItem.block.attDefs && previewItem.block.attDefs.length > 0 && (
+                  <span className="palette-meta-tag">Attributes</span>
+                )}
+                {previewItem.block.connectionPins && previewItem.block.connectionPins.length > 0 && (
+                  <span className="palette-meta-tag">Pins</span>
+                )}
+              </div>
+              <div className="palette-preview-desc">{previewItem.description}</div>
+            </div>
+          )}
+
+          <div className="palette-settings-panel">
+            <div className="palette-settings-head">
+              <span className="palette-section-title">Placement</span>
+              <div style={{ display: 'flex', gap: 4 }}>
+                <button
+                  type="button"
+                  className="palette-link-btn"
+                  title="Set coordinates to viewport center"
+                  onClick={() => {
+                    setInsX(Math.round(doc.camera.x));
+                    setInsY(Math.round(doc.camera.y));
+                  }}
+                >
+                  Center
+                </button>
+                <button
+                  type="button"
+                  className="palette-link-btn"
+                  title="Set coordinates to last cursor position"
+                  onClick={() => {
+                    setInsX(Math.round(cursorWorld.x));
+                    setInsY(Math.round(cursorWorld.y));
+                  }}
+                >
+                  Cursor
+                </button>
+              </div>
+            </div>
+
+            <div className="palette-fields-grid">
+              <label>
+                Insert X
+                <input
+                  type="number"
+                  step="any"
+                  value={insX}
+                  onChange={(e) => setInsX(Number(e.target.value) || 0)}
+                />
+              </label>
+              <label>
+                Insert Y
+                <input
+                  type="number"
+                  step="any"
+                  value={insY}
+                  onChange={(e) => setInsY(Number(e.target.value) || 0)}
+                />
+              </label>
+              <label>
+                Scale
+                <input
+                  type="number"
+                  step="any"
+                  min={0.0001}
+                  value={scale}
+                  onChange={(e) => setScale(Number(e.target.value) || defaultPaletteScale)}
+                />
+              </label>
+              <label>
+                Rotation (°)
+                <input
+                  type="number"
+                  step={15}
+                  value={rotDeg}
+                  onChange={(e) => setRotDeg(Number(e.target.value) || 0)}
+                />
+              </label>
+            </div>
+
+            <div className="palette-angle-chips">
+              {[0, 90, 180, 270].map((deg) => (
+                <button
+                  key={deg}
+                  type="button"
+                  className={`mini-btn ${rotDeg === deg ? 'accent' : ''}`}
+                  onClick={() => setRotDeg(deg)}
+                >
+                  {deg}°
+                </button>
+              ))}
+            </div>
+
+            <div className="palette-batch-row">
+              <div className="palette-layout-group">
+                <span className="palette-field-label">Multi-Layout</span>
+                <div className="mini-row">
+                  {(
+                    [
+                      ['row', 'Row'],
+                      ['grid', 'Grid'],
+                      ['stack', 'Same Pt'],
+                    ] as const
+                  ).map(([val, lbl]) => (
+                    <button
+                      key={val}
+                      type="button"
+                      className={`mini-btn ${layout === val ? 'accent' : ''}`}
+                      onClick={() => setLayout(val)}
+                    >
+                      {lbl}
+                    </button>
+                  ))}
+                </div>
+              </div>
+              <label className="palette-gap-field">
+                Gap ({doc.settings.units})
+                <input
+                  type="number"
+                  step="any"
+                  min={0}
+                  placeholder="Auto"
+                  value={gapInput}
+                  onChange={(e) => setGapInput(e.target.value)}
+                />
+              </label>
+            </div>
+          </div>
+
+          {selectedEntries.length > 0 && (
+            <div className="palette-queue-panel">
+              <div className="palette-settings-head">
+                <span className="palette-section-title">
+                  Selected ({selectedEntries.length} · {totalSelectedQty} total)
+                </span>
+                <button type="button" className="palette-link-btn" onClick={clearSelection}>
+                  Clear
+                </button>
+              </div>
+              <div className="palette-queue-list">
+                {selectedEntries.map(({ symbol, quantity }) => (
+                  <div
+                    key={symbol.id}
+                    className={`palette-queue-item${previewItem?.id === symbol.id ? ' focused' : ''}`}
+                    onClick={() => setFocusedId(symbol.id)}
+                  >
+                    <span className="palette-queue-name" title={symbol.name}>
+                      {symbol.name}
+                    </span>
+                    <div className="palette-queue-controls" onClick={(e) => e.stopPropagation()}>
+                      <button
+                        type="button"
+                        className="palette-qty-btn"
+                        onClick={() => adjustQty(symbol.id, -1)}
+                        aria-label={`Decrease ${symbol.name} quantity`}
+                      >
+                        −
+                      </button>
+                      <span className="palette-qty-val">{quantity}</span>
+                      <button
+                        type="button"
+                        className="palette-qty-btn"
+                        onClick={() => adjustQty(symbol.id, 1)}
+                        aria-label={`Increase ${symbol.name} quantity`}
+                      >
+                        +
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+        </aside>
+      </div>
+
+      <div className="modal-footer palette-footer">
+        <div className="palette-footer-left">
+          <label className="check-inline" style={{ fontSize: 11.5, cursor: 'pointer' }}>
+            <input
+              type="checkbox"
+              checked={keepOpen}
+              onChange={(e) => setKeepOpen(e.target.checked)}
+            />
+            Keep open after insert
+          </label>
+          {statusMsg && (
+            <span className="palette-status-pill" role="status">
+              ✓ {statusMsg}
+              {sessionInserted > 1 ? ` (${sessionInserted} in session)` : ''}
+            </span>
+          )}
+        </div>
+        <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+          <button type="button" className="btn-secondary" onClick={onClose}>
+            {sessionInserted > 0 ? 'Done' : 'Close'}
+          </button>
+          <button
+            type="button"
+            className="btn-primary"
+            disabled={selectedEntries.length === 0 && !previewItem}
+            onClick={() => {
+              if (selectedEntries.length > 0) {
+                performInsert(selectedEntries, true);
+              } else if (previewItem) {
+                performInsert([{ symbol: previewItem, quantity: 1 }], false);
+              }
+            }}
+          >
+            {selectedEntries.length > 0
+              ? `Insert Selected (${totalSelectedQty})`
+              : previewItem
+                ? 'Insert Previewed'
+                : 'Insert'}
+          </button>
+        </div>
       </div>
     </>
   );
