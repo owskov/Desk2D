@@ -863,4 +863,39 @@ function makeFormReq(fields, files = [], origin = 'https://desk2d.com') {
   }
 }
 
-console.log('✔ functions/api/feedback.js passed all 18 tests');
+// 19) Native Cloudflare Email Sending via FEEDBACK_MAILER service binding delivers alongside R2
+{
+  const sentEmails = [];
+  const req = makeFormReq({
+    kind: 'bug',
+    category: 'drawing-editing',
+    description: 'Native Cloudflare Email Sending test report',
+    contactEmail: 'reporter@example.com',
+    source: 'in-app',
+  });
+  req.headers.set('CF-Connecting-IP', '203.0.113.199');
+  const res = await onRequestPost({
+    request: req,
+    env: {
+      FEEDBACK_BUCKET: { put: async () => {} },
+      FEEDBACK_TO_EMAIL: 'maintainers@example.com',
+      FEEDBACK_MAILER: {
+        fetch: async (_url, init) => {
+          sentEmails.push(JSON.parse(init.body));
+          return new Response(JSON.stringify({ ok: true, messageId: 'msg-123' }), { status: 200 });
+        },
+      },
+    },
+  });
+  assert.equal(res.status, 200);
+  const body = await res.json();
+  assert.equal(body.ok, true);
+  assert.deepEqual(body.delivered, ['r2', 'email']);
+  assert.equal(sentEmails.length, 1);
+  assert.equal(sentEmails[0].to, 'maintainers@example.com');
+  assert.equal(sentEmails[0].replyTo, 'reporter@example.com');
+  assert.match(sentEmails[0].subject, /^\[Desk2D Bug\] Native Cloudflare Email Sending test report \(D2D-/);
+  assert.match(sentEmails[0].text, /Native Cloudflare Email Sending test report/);
+}
+
+console.log('✔ functions/api/feedback.js passed all 19 tests');

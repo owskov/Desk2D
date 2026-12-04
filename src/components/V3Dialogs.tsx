@@ -1936,7 +1936,7 @@ const LayoutsModal: React.FC<V3DialogsProps> = ({ doc, exportDoc, onClose, onCom
                 monochrome: false,
                 showTitleBlock: true,
                 title: doc.name,
-                author: 'Free2dCad User',
+                author: 'Desk2D User',
                 drawingNumber: `DWG-00${doc.layouts.length + 1}`,
                 revision: 'A',
               };

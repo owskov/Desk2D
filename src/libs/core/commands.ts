@@ -134,7 +134,7 @@ export const COMMAND_CATALOG: CommandMeta[] = [
   { name: 'PROPERTIES', aliases: ['PR', 'MO', 'CH'], label: 'Properties', category: 'settings', description: 'Toggle Properties Inspector panel', shortcut: 'Ctrl+1' },
   { name: 'UNITS', aliases: ['UN'], label: 'Units & Styles', category: 'settings', description: 'Configure default drawing format, units, precision, grid & DimStyle' },
   { name: 'OPTIONS', aliases: ['OP', 'SETTINGS', 'PREFERENCES'], label: 'Settings / Options', category: 'settings', description: 'Configure default new drawing format (DWG/DXF/F2D), file associations, units, grid & DimStyle' },
-  { name: 'DEFAULTAPPS', aliases: ['FILEASSOC', 'ASSOCIATE'], label: 'Default App & File Types', category: 'settings', description: 'Register Free2dCad as default Windows app for .dwg, .dxf, .f2d, and .dwt files' },
+  { name: 'DEFAULTAPPS', aliases: ['FILEASSOC', 'ASSOCIATE'], label: 'Default App & File Types', category: 'settings', description: 'Register Desk2D as default Windows app for .dwg, .dxf, .f2d, and .dwt files' },
   { name: 'CAL', aliases: ['QC', 'QUICKCALC'], label: 'Calculator', category: 'settings', description: 'Open built-in CAD engineering & unit calculator' },
   { name: 'PURGE', aliases: ['PU'], label: 'Purge', category: 'layers', description: 'Remove unused layers and block definitions' },
   { name: 'NEW', aliases: ['QNEW'], label: 'New Drawing', category: 'file', description: 'Open a new blank DWG, DXF, or F2D drawing tab using Settings default format', shortcut: 'Ctrl+N' },
@@ -144,6 +144,7 @@ export const COMMAND_CATALOG: CommandMeta[] = [
   { name: 'SVGOUT', aliases: ['EXPORTSVG'], label: 'Export SVG', category: 'file', description: 'Export drawing to vector SVG file' },
   { name: 'SAVE', aliases: ['QSAVE'], label: 'Save Drawing', category: 'file', description: 'Save active drawing in its current format (.dwg, .dxf, or .f2d)', shortcut: 'Ctrl+S' },
   { name: 'HELP', aliases: ['?'], label: 'Help', category: 'settings', description: 'Show command reference and keyboard shortcuts', shortcut: 'F1' },
+  { name: 'FEEDBACK', aliases: ['BUG', 'BUGREPORT', 'FEATUREREQUEST', 'DIAGNOSTICS'], label: 'Bug / Feature', category: 'settings', description: 'Send a bug report or feature request with optional diagnostics and drawing bundle' },
 
   // --- v3.0 COMPLETE 2D AUTOCAD COMMANDS ---
   // DRAW v3

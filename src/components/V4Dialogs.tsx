@@ -4,7 +4,6 @@ import {
   addDynamicBlockParam,
   BlockDefinition,
   CadDocument,
-  CadEntity,
   createId,
   detectHardwareCapabilities,
   dispatchWorkerOrFallback,
@@ -12,11 +11,13 @@ import {
   ExpandedSymbolCategory,
   joinEntities,
   parseLffFont,
+  recordRecentSymbolIds,
   searchSymbolLibrary,
   SectionStyle,
   StrokeFontFamily,
 } from '@core/index';
 import { isMutantActive } from '@core/testHooks';
+import { SymbolSvgPreview } from './SymbolPreview';
 import {
   analyzeNestCandidates,
   applyKerfCompensation,
@@ -66,131 +67,6 @@ for (let i = 0; i < 6; i++) {
 cad.addCircle(0, 0, r + 15);
 cad.log("Generated 6-bolt flange pattern!");
 `;
-
-/** Lightweight inline SVG vector preview for any built-in or custom CAD symbol block (FR-028). */
-export const SymbolSvgPreview: React.FC<{ block: BlockDefinition; zoom: number }> = ({ block, zoom }) => {
-  const { viewBox, elements, strokeW } = useMemo(() => {
-    let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
-    const expand = (x: number, y: number) => {
-      if (x < minX) minX = x;
-      if (y < minY) minY = y;
-      if (x > maxX) maxX = x;
-      if (y > maxY) maxY = y;
-    };
-    for (const e of block.entities) {
-      if (e.type === 'line') {
-        expand(e.p1.x, -e.p1.y);
-        expand(e.p2.x, -e.p2.y);
-      } else if (e.type === 'circle' || e.type === 'arc') {
-        expand(e.center.x - e.radius, -(e.center.y + e.radius));
-        expand(e.center.x + e.radius, -(e.center.y - e.radius));
-      } else if (e.type === 'polyline') {
-        for (const v of e.vertices) expand(v.x, -v.y);
-      } else if (e.type === 'text') {
-        expand(e.position.x - e.height, -(e.position.y + e.height));
-        expand(e.position.x + e.height, -(e.position.y - e.height));
-      }
-    }
-    if (!Number.isFinite(minX)) {
-      return { viewBox: '-10 -10 20 20', elements: [] as CadEntity[], strokeW: 0.8 };
-    }
-    const spanX = Math.max(1, maxX - minX);
-    const spanY = Math.max(1, maxY - minY);
-    const pad = Math.max(spanX, spanY) * 0.14;
-    return {
-      viewBox: `${(minX - pad).toFixed(2)} ${(minY - pad).toFixed(2)} ${(spanX + pad * 2).toFixed(2)} ${(spanY + pad * 2).toFixed(2)}`,
-      elements: block.entities,
-      strokeW: Math.max(spanX, spanY) * 0.022,
-    };
-  }, [block]);
-
-  const h = Math.round(52 * zoom);
-  return (
-    <svg
-      viewBox={viewBox}
-      aria-hidden="true"
-      focusable="false"
-      style={{
-        width: '100%',
-        height: h,
-        background: 'rgba(15,23,42,0.55)',
-        borderRadius: 4,
-        border: '1px solid rgba(148,163,184,0.16)',
-      }}
-    >
-      {elements.map((e, idx) => {
-        if (e.type === 'line') {
-          return (
-            <line
-              key={idx}
-              x1={e.p1.x}
-              y1={-e.p1.y}
-              x2={e.p2.x}
-              y2={-e.p2.y}
-              stroke="#38bdf8"
-              strokeWidth={strokeW}
-              strokeDasharray={e.linetype === 'DASHED' || e.linetype === 'CENTER' ? `${strokeW * 3} ${strokeW * 2}` : undefined}
-            />
-          );
-        }
-        if (e.type === 'circle') {
-          return (
-            <circle
-              key={idx}
-              cx={e.center.x}
-              cy={-e.center.y}
-              r={e.radius}
-              stroke="#38bdf8"
-              strokeWidth={strokeW}
-              fill="none"
-            />
-          );
-        }
-        if (e.type === 'arc') {
-          const sx = e.center.x + e.radius * Math.cos(e.startAngle);
-          const sy = -(e.center.y + e.radius * Math.sin(e.startAngle));
-          const ex = e.center.x + e.radius * Math.cos(e.endAngle);
-          const ey = -(e.center.y + e.radius * Math.sin(e.endAngle));
-          let sweep = e.endAngle - e.startAngle;
-          while (sweep < 0) sweep += Math.PI * 2;
-          const large = sweep > Math.PI ? 1 : 0;
-          return (
-            <path
-              key={idx}
-              d={`M ${sx.toFixed(2)} ${sy.toFixed(2)} A ${e.radius.toFixed(2)} ${e.radius.toFixed(2)} 0 ${large} 0 ${ex.toFixed(2)} ${ey.toFixed(2)}`}
-              stroke="#38bdf8"
-              strokeWidth={strokeW}
-              fill="none"
-            />
-          );
-        }
-        if (e.type === 'polyline' && e.vertices.length >= 2) {
-          const pts = e.vertices.map((v) => `${v.x.toFixed(2)},${(-v.y).toFixed(2)}`).join(' ');
-          return e.closed ? (
-            <polygon key={idx} points={pts} stroke="#38bdf8" strokeWidth={strokeW} fill="rgba(56,189,248,0.08)" />
-          ) : (
-            <polyline key={idx} points={pts} stroke="#38bdf8" strokeWidth={strokeW} fill="none" />
-          );
-        }
-        if (e.type === 'text') {
-          return (
-            <text
-              key={idx}
-              x={e.position.x}
-              y={-e.position.y}
-              fontSize={Math.max(strokeW * 3.5, e.height)}
-              fill="#e2e8f0"
-              textAnchor="middle"
-            >
-              {e.text}
-            </text>
-          );
-        }
-        return null;
-      })}
-    </svg>
-  );
-};
 
 /**
  * Unified 69+ CAD Symbol Library Browser shared across `TOOLPALETTES` / `SYMBOLS` and `V4StudioDialog`.
@@ -339,7 +215,7 @@ export const SymbolLibraryBrowser: React.FC<{
             className="layer-card"
             style={{ display: 'flex', flexDirection: 'column', gap: 4, padding: 6 }}
           >
-            <SymbolSvgPreview block={item.block} zoom={previewZoom} />
+            <SymbolSvgPreview block={item.block} height={Math.round(52 * previewZoom)} rotationDeg={safeRot} />
             <strong style={{ fontSize: 11.5 }}>{item.name}</strong>
             <div style={{ fontSize: 10, color: 'var(--text-dim)' }}>{item.category}</div>
             <button
@@ -347,7 +223,10 @@ export const SymbolLibraryBrowser: React.FC<{
               data-testid={`symbol-place-${item.id}`}
               aria-label={`Place ${item.name} on canvas`}
               className="mini-btn accent"
-              onClick={() => onPlaceSymbol(item.block, item.name, safeScale, safeRot)}
+              onClick={() => {
+                recordRecentSymbolIds([item.id]);
+                onPlaceSymbol(item.block, item.name, safeScale, safeRot);
+              }}
             >
               Place on Canvas
             </button>

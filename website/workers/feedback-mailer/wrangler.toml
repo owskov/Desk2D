@@ -1,0 +1,7 @@
+name = "desk2d-feedback-mailer"
+main = "src/index.js"
+compatibility_date = "2026-12-03"
+workers_dev = false
+
+[[send_email]]
+name = "SEND_EMAIL"

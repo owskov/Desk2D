@@ -1,9 +1,9 @@
 {
-  "generatedAt": "2026-12-04T22:02:23.854Z",
+  "generatedAt": "2026-12-04T22:16:58.207Z",
   "totals": {
-    "declared": 257,
-    "v1Active": 256,
-    "v2Active": 257,
+    "declared": 258,
+    "v1Active": 257,
+    "v2Active": 258,
     "families": 11,
     "byFamily": {
       "draw": 28,
@@ -12,7 +12,7 @@
       "blocks": 22,
       "inquiry": 14,
       "view": 20,
-      "settings": 29,
+      "settings": 30,
       "layers": 16,
       "file": 23,
       "parametric": 5,
@@ -20,7 +20,7 @@
     },
     "byMaturity": {
       "L0": 1,
-      "L1": 212,
+      "L1": 213,
       "L2": 26,
       "L3": 18
     }
@@ -3064,6 +3064,37 @@
         "level": "L2",
         "l1Engine": true,
         "l2UiChrome": true,
+        "l3Workflow": false
+      }
+    },
+    {
+      "canonicalName": "FEEDBACK",
+      "aliases": [
+        "BUG",
+        "BUGREPORT",
+        "FEATUREREQUEST",
+        "DIAGNOSTICS"
+      ],
+      "label": "Bug / Feature",
+      "category": "settings",
+      "v1Active": true,
+      "v2Active": true,
+      "entryPoints": [
+        "cli",
+        "dialog"
+      ],
+      "spacePolicy": {
+        "model": "supported",
+        "paper": "dialog_or_action"
+      },
+      "inputPaths": [
+        "cli_coords"
+      ],
+      "oracleFamily": "settings",
+      "maturity": {
+        "level": "L1",
+        "l1Engine": true,
+        "l2UiChrome": false,
         "l3Workflow": false
       }
     },

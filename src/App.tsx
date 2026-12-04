@@ -22,6 +22,7 @@ import {
   CadEntity,
   CadUnit,
   CameraState,
+  CapturedSourceFile,
   cloneEntity,
   cloneEntitySetWithRemap,
   createBlankDocument,
@@ -69,6 +70,7 @@ import {
   listRecoverableAutosaves,
   LIVE_INSTANCES_KEY,
   makeBaseProps,
+  MAX_CAPTURED_SOURCE_BYTES,
   NamedView,
   normalizeFileAssociationStatus,
   OsnapModes,
@@ -79,6 +81,8 @@ import {
   readShowPreviewFeatures,
   readSuppressDefaultAppPrompt,
   reconcileLiveInstancesWithLocks,
+  recordDiagnosticCommand,
+  recordDiagnosticError,
   RecoverableAutosave,
   releaseInstanceAutosave,
   reloadXrefEntity,
@@ -715,6 +719,7 @@ export const App: React.FC = () => {
   const [dialog, setDialog] = useState<ActiveDialog>(null);
   const [dialogTab, setDialogTab] = useState<string | undefined>(undefined);
   const [blockCreateDraft, setBlockCreateDraft] = useState<BlockCreateDraft | null>(null);
+  const [lastOpenedSourceFile, setLastOpenedSourceFile] = useState<CapturedSourceFile | null>(null);
   // Keep live cursor coordinates in a ref + subscriber set so mouse movement triggers ZERO root <App /> re-renders!
   const cursorWorldRef = useRef<Point2D>({ x: 0, y: 0 });
   const cursorListenersRef = useRef<Set<(pt: Point2D) => void>>(new Set());
@@ -2113,7 +2118,7 @@ export const App: React.FC = () => {
               ? `Saved pre-BEDIT ASCII DXF "${savedName}". (Use BSAVE to commit pending block edits.)`
               : `Saved ASCII DXF "${savedName}" (${targetDoc.entities.length} entities, ${targetDoc.layers.length} layers).`,
             ...(simplifications.length > 0
-              ? [`DXF save notice (AC1015 compatibility): ${simplifications.join('; ')}. Save as .f2d to keep full Free2dCad metadata.`]
+              ? [`DXF save notice (AC1015 compatibility): ${simplifications.join('; ')}. Save as .f2d to keep full Desk2D metadata.`]
               : []),
           ];
         } else {
@@ -2226,7 +2231,7 @@ export const App: React.FC = () => {
       appendLogs([
         `Exported ASCII DXF "${targetDoc.name}.dxf" (${targetDoc.entities.length} entities, ${targetDoc.layers.length} layers).`,
         ...(simplifications.length > 0
-          ? [`DXF export notice (AC1015 compatibility): ${simplifications.join('; ')}. Save as .f2d to keep full Free2dCad metadata.`]
+          ? [`DXF export notice (AC1015 compatibility): ${simplifications.join('; ')}. Save as .f2d to keep full Desk2D metadata.`]
           : []),
       ]);
     },
@@ -3080,13 +3085,20 @@ export const App: React.FC = () => {
       // and NEVER silently switch to Model Space and run destructive edits (e.g. ERASE ALL / EXPLODE ALL) against Model geometry!
       const paperSpaceSafe = [
         'PLOT', 'PUBLISH', 'TILEDPLOT', 'SHEETSET', 'LANGUAGE', 'LAYOUT', 'MVIEW', 'PSPACE', 'MSPACE', 'PAGESETUP',
-        'DWGOUT', 'DXFOUT', 'SVGOUT', 'SAVE', 'HELP', 'UNITS', 'LAYER', '-LAYER', 'PROPERTIES', 'CAL',
+        'DWGOUT', 'DXFOUT', 'SVGOUT', 'SAVE', 'HELP', 'FEEDBACK', 'UNITS', 'LAYER', '-LAYER', 'PROPERTIES', 'CAL',
         'UNDO', 'REDO', 'ZE', 'ZA', 'ZW', 'ZOOM', 'PAN', 'ISOPLANE',
         'ORTHO', 'GRID', 'POLAR', 'OSNAP', 'OTRACK', 'DYNMODE', 'LWT',
         'LIST', 'COUNT', 'DIST', 'ID', 'AREA', 'VIEW', 'REGEN', 'REDRAW',
         'DIMSTYLE', 'STYLE', 'LAYERSTATE', 'PLOTSTYLE', 'CTB', 'ALIASEDIT', 'CUI',
         'COMPARE', 'DWGCOMPARE', 'DATAEXTRACTION', 'DX', ...(ENABLE_AI ? ['AICHAT'] : []),
       ].includes(resolved);
+      recordDiagnosticCommand(resolved);
+      if (resolved === 'FEEDBACK') {
+        const mode = upper === 'FEATUREREQUEST' ? 'feature' : 'bug';
+        openModal('feedback', mode);
+        appendLogs([`> ${upper}`, 'Opened Bug Report & Feature Request dialog.']);
+        return;
+      }
       if (ENABLE_AI && resolved === 'AICHAT') {
         openAiPanel();
         appendLogs(['> AICHAT', 'Opened AI & Voice Drafting Assistant panel.']);
@@ -3194,6 +3206,7 @@ export const App: React.FC = () => {
       handleCloseBedit,
       handleZoomFactor,
       handleRunHostAction,
+      openModal,
     ],
   );
 
@@ -3410,6 +3423,27 @@ export const App: React.FC = () => {
     async (file: File) => {
       try {
         const lower = file.name.toLowerCase();
+        if (!/\.(png|jpe?g|webp|gif|bmp)$/i.test(lower)) {
+          if (file.size <= MAX_CAPTURED_SOURCE_BYTES) {
+            const rawBytes = new Uint8Array(await file.arrayBuffer());
+            setLastOpenedSourceFile({
+              name: file.name,
+              size: file.size,
+              mimeType: file.type || 'application/octet-stream',
+              capturedAt: new Date().toISOString(),
+              bytes: rawBytes,
+            });
+          } else {
+            setLastOpenedSourceFile({
+              name: file.name,
+              size: file.size,
+              mimeType: file.type || 'application/octet-stream',
+              capturedAt: new Date().toISOString(),
+              bytes: null,
+              truncatedReason: 'File exceeds 12 MB auto-capture limit (attach manually if needed)',
+            });
+          }
+        }
         if (/\.(png|jpe?g|webp|gif|bmp)$/i.test(lower)) {
           handleAttachImageFile(file);
           return;
@@ -3523,7 +3557,9 @@ export const App: React.FC = () => {
           `Opened "${file.name}" (${opened.entities.length} entities, ${opened.layers.length} layers)${extraMsg}.`,
         ]);
       } catch (err) {
-        appendLogs([`Error opening "${file.name}": ${(err as Error).message}`]);
+        const msg = (err as Error).message || String(err);
+        recordDiagnosticError('import', `Error opening "${file.name}": ${msg}`);
+        appendLogs([`Error opening "${file.name}": ${msg} (Type FEEDBACK or click ⚑ Feedback to report with diagnostics.)`]);
       }
     },
     [appendLogs, clearAllCommands, handleAttachImageFile, handleImportPdfFile],
@@ -5003,6 +5039,11 @@ export const App: React.FC = () => {
         onApplyScriptHistory={applyScriptHistoryResult}
         onUpdateUndoMeta={updateUndoMeta}
         exportDoc={exportableDoc}
+        theme={theme}
+        activeCommandName={activeCommand?.name ?? null}
+        lastOpenedSourceFile={lastOpenedSourceFile}
+        onCaptureCanvasPng={() => canvasRef.current?.toDataURL('image/png') ?? null}
+        onOpenFeedback={(mode) => openModal('feedback', mode ?? 'bug')}
         onRegisterLispCommands={(cmds, nextEnv) => {
           mutateTab((tab) => ({
             ...tab,

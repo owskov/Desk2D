@@ -2806,7 +2806,7 @@ function renderPaperSpaceLayout(
     ctx.textBaseline = 'bottom';
     ctx.fillStyle = '#64748b';
     ctx.font = `500 ${Math.max(5.5, smallPx * 0.9)}px Inter, sans-serif`;
-    ctx.fillText('Free2dCad Open-Source (GPL-3.0)', sx + margin + 7, tbY + tbH - 2, titleMaxW);
+    ctx.fillText('Desk2D Open-Source (GPL-3.0)', sx + margin + 7, tbY + tbH - 2, titleMaxW);
     ctx.restore();
 
     const cell = (x: number, y: number, w: number, lbl: string, val: string) => {
@@ -2830,7 +2830,7 @@ function renderPaperSpaceLayout(
     const w2 = c3 - c2;
     const w3 = sx + margin + tbW - c3;
     cell(c1, tbY, w1, 'DWG NO.', layout.drawingNumber || 'DWG-001');
-    cell(c1, tbY + halfRow, w1, 'AUTHOR', layout.author || 'Free2dCad');
+    cell(c1, tbY + halfRow, w1, 'AUTHOR', layout.author || 'Desk2D');
     cell(c2, tbY, w2, 'SCALE', scaleLabel);
     cell(c2, tbY + halfRow, w2, 'UNITS', doc.settings.units.toUpperCase());
     cell(c3, tbY, w3, 'SHEET', `${layout.paperSize} REV ${layout.revision || 'A'}`);

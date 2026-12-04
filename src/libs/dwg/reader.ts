@@ -2120,7 +2120,7 @@ export function dwgDatabaseToCadDocument(
       monochrome: false,
       showTitleBlock: true,
       title: doc.name,
-      author: 'Free2dCad',
+      author: 'Desk2D',
       drawingNumber: `DWG-${String(index + 1).padStart(3, '0')}`,
       revision: 'A',
       paperEntities: [],

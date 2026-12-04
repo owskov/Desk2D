@@ -32,6 +32,13 @@ export {
   type ImageTraceOptions,
 } from './v4Export';
 export {
+  buildFeedbackZipBundle,
+  dataUrlToPngBytes,
+  type FeedbackBundleExtraFile,
+  type BuildFeedbackBundleOptions,
+  type BuiltFeedbackBundle,
+} from './feedbackBundle';
+export {
   parseAsciiPoints,
   importAsciiPointsToDocument,
   type AsciiPointImportMode,
