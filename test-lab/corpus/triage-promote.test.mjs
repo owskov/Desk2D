@@ -1,14 +1,23 @@
-import { describe, it, expect, afterEach } from 'vitest';
+import { describe, it, expect, afterEach, vi } from 'vitest';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import crypto from 'node:crypto';
+import { fileURLToPath } from 'node:url';
 import { execFileSync } from 'node:child_process';
 import {
   validateBatchReport,
   safeCopyToBucket,
   runCorpusTriage,
 } from './triage-promote.mjs';
+import {
+  rebuildManifests,
+  verifyPinnedManifestIntegrity,
+} from './manage-corpus.mjs';
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const TRIAGE_SCRIPT_PATH = path.resolve(__dirname, 'triage-promote.mjs');
+const POLICY_PATH = path.resolve(__dirname, 'triage-policy.json');
 
 const VALID_HEX_A = 'a'.repeat(64);
 const VALID_HEX_B = 'b'.repeat(64);
@@ -24,6 +33,18 @@ function makeTempDir() {
 
 function sha256Buf(buf) {
   return crypto.createHash('sha256').update(buf).digest('hex');
+}
+
+function makeSampleDxfBytes(tag = 'A') {
+  return Buffer.from(
+    [
+      '0', 'SECTION', '2', 'HEADER', '9', '$ACADVER', '1', 'AC1015', '0', 'ENDSEC',
+      '0', 'SECTION', '2', 'ENTITIES',
+      '0', 'LINE', '8', `LAYER_${tag}`, '10', '0', '20', '0', '11', '100', '21', '0',
+      '0', 'ENDSEC', '0', 'EOF', '',
+    ].join('\n'),
+    'utf8',
+  );
 }
 
 function makeMinimalValidReport(sampleFilePath, sampleBytes) {
@@ -101,6 +122,27 @@ function makeMinimalValidReport(sampleFilePath, sampleBytes) {
   };
 }
 
+function makeIsolatedCorpus(tmp) {
+  const publicCorpusDir = path.join(tmp, 'public');
+  const localDropboxDir = path.join(tmp, 'local-dropbox');
+  const publicManifestPath = path.join(tmp, 'manifest.json');
+  const localManifestPath = path.join(tmp, 'local-manifest.json');
+  const publicSummaryPath = path.join(tmp, 'triage-summary.json');
+  const privateDecisionsPath = path.join(tmp, 'triage-decisions-private.json');
+  fs.mkdirSync(publicCorpusDir, { recursive: true });
+  fs.mkdirSync(localDropboxDir, { recursive: true });
+  fs.writeFileSync(publicManifestPath, JSON.stringify({ schemaVersion: 1, files: [] }, null, 2) + '\n', 'utf8');
+  fs.writeFileSync(localManifestPath, JSON.stringify({ schemaVersion: 1, files: [] }, null, 2) + '\n', 'utf8');
+  return {
+    publicCorpusDir,
+    localDropboxDir,
+    publicManifestPath,
+    localManifestPath,
+    publicSummaryPath,
+    privateDecisionsPath,
+  };
+}
+
 afterEach(() => {
   while (tempDirs.length > 0) {
     const dir = tempDirs.pop();
@@ -112,11 +154,11 @@ afterEach(() => {
   }
 });
 
-describe('triage-promote validation, scan-time hash enforcement & fail-closed behavior', () => {
+describe('triage-promote validation, scan-time hash enforcement & immutable corpus integrity', () => {
   it('accepts a valid consistent batch report and rejects empty/corrupt/unreconciled reports', () => {
     const tmp = makeTempDir();
     const dxfPath = path.join(tmp, 'sample.dxf');
-    const dxfBytes = Buffer.from('0\nSECTION\n2\nENTITIES\n0\nENDSEC\n0\nEOF\n', 'utf8');
+    const dxfBytes = makeSampleDxfBytes('VALID');
     fs.writeFileSync(dxfPath, dxfBytes);
 
     const valid = makeMinimalValidReport(dxfPath, dxfBytes);
@@ -138,7 +180,7 @@ describe('triage-promote validation, scan-time hash enforcement & fail-closed be
   it('rejects contradictory counts including roundTripAttempted > PASS and siblingPairs*2 > PASS', () => {
     const tmp = makeTempDir();
     const dxfPath = path.join(tmp, 'sample.dxf');
-    const dxfBytes = Buffer.from('0\nEOF\n', 'utf8');
+    const dxfBytes = makeSampleDxfBytes('COUNTS');
     fs.writeFileSync(dxfPath, dxfBytes);
     const valid = makeMinimalValidReport(dxfPath, dxfBytes);
 
@@ -187,7 +229,7 @@ describe('triage-promote validation, scan-time hash enforcement & fail-closed be
   it('requires valid 64-hex scan-time sha256 on all candidates across clusters, highlights, and smallestPassByBucket', () => {
     const tmp = makeTempDir();
     const dxfPath = path.join(tmp, 'sample.dxf');
-    const dxfBytes = Buffer.from('0\nEOF\n', 'utf8');
+    const dxfBytes = makeSampleDxfBytes('SHA');
     fs.writeFileSync(dxfPath, dxfBytes);
     const valid = makeMinimalValidReport(dxfPath, dxfBytes);
 
@@ -223,10 +265,10 @@ describe('triage-promote validation, scan-time hash enforcement & fail-closed be
     expect(clRes.errors.some((e) => e.includes('clusters[0].smallestFiles[0].sha256'))).toBe(true);
   });
 
-  it('safeCopyToBucket refuses missing/invalid expectedSha256 and refuses modified file bytes without copying', () => {
+  it('safeCopyToBucket refuses missing hash, modified source, and tampered/missing pinned duplicates while allowing verified duplicates', () => {
     const tmp = makeTempDir();
     const src = path.join(tmp, 'drawing.dxf');
-    const origBytes = Buffer.from('0\nSECTION\n0\nEOF\n', 'utf8');
+    const origBytes = makeSampleDxfBytes('COPY');
     const origSha = sha256Buf(origBytes);
     fs.writeFileSync(src, origBytes);
     const destRoot = path.join(tmp, 'local-dropbox');
@@ -243,7 +285,7 @@ describe('triage-promote validation, scan-time hash enforcement & fail-closed be
     });
     expect(fs.existsSync(destRoot)).toBe(false);
 
-    // Mutate file after scan -> shaMismatch, zero files copied
+    // Mutate source after scan -> shaMismatch, zero files copied
     fs.writeFileSync(src, Buffer.from('TAMPERED CONTENT', 'utf8'));
     const mismatch = safeCopyToBucket(src, 'feature-donors', 'donor01', existingHashes, origSha, {
       localDropboxDir: destRoot,
@@ -251,7 +293,7 @@ describe('triage-promote validation, scan-time hash enforcement & fail-closed be
     expect(mismatch.shaMismatch).toBe(true);
     expect(fs.existsSync(destRoot)).toBe(false);
 
-    // Restore original bytes -> succeeds and copied bytes match expectedSha256
+    // Restore original source bytes -> succeeds and copied bytes match expectedSha256
     fs.writeFileSync(src, origBytes);
     const okCopy = safeCopyToBucket(src, 'feature-donors', 'donor01', existingHashes, origSha, {
       localDropboxDir: destRoot,
@@ -260,62 +302,226 @@ describe('triage-promote validation, scan-time hash enforcement & fail-closed be
     expect(okCopy.sha256).toBe(origSha);
     expect(fs.existsSync(okCopy.destAbs)).toBe(true);
     expect(sha256Buf(fs.readFileSync(okCopy.destAbs))).toBe(origSha);
+
+    // Deduplication succeeds when pinned bytes still match expectedSha256
+    existingHashes.set(origSha, { id: 'dbx-donor-01', relPath: okCopy.destRel, corpusRole: 'feature-donor' });
+    const dedupOk = safeCopyToBucket(src, 'feature-donors', 'donor01', existingHashes, origSha, {
+      localDropboxDir: destRoot,
+    });
+    expect(dedupOk.alreadyExists).toBe(true);
+    expect(dedupOk.sha256).toBe(origSha);
+
+    // Tamper ONLY the pinned corpus copy -> duplicate check MUST fail closed with existingPinnedMismatch
+    fs.writeFileSync(okCopy.destAbs, Buffer.from('CORRUPTED_PINNED_COPY', 'utf8'));
+    const tamperedDup = safeCopyToBucket(src, 'feature-donors', 'donor01', existingHashes, origSha, {
+      localDropboxDir: destRoot,
+    });
+    expect(tamperedDup.existingPinnedMismatch).toBe(true);
+    expect(tamperedDup.alreadyExists).toBeUndefined();
+
+    // Delete pinned corpus copy -> duplicate check MUST fail closed with existingPinnedMissing
+    fs.rmSync(okCopy.destAbs);
+    const missingDup = safeCopyToBucket(src, 'feature-donors', 'donor01', existingHashes, origSha, {
+      localDropboxDir: destRoot,
+    });
+    expect(missingDup.existingPinnedMissing).toBe(true);
   });
 
-  it('runCorpusTriage fails closed with ok:false, exit 1, zero disk writes on invalid reports, and zero path leaks', () => {
+  it('runCorpusTriage succeeds end-to-end on --apply, deduplicates cleanly on rerun, and blocks silent re-pinning if a pinned fixture is altered', () => {
     const tmp = makeTempDir();
+    const corpus = makeIsolatedCorpus(tmp);
+    const srcDxf = path.join(tmp, 'donor.dxf');
+    const origBytes = makeSampleDxfBytes('DONOR');
+    const origSha = sha256Buf(origBytes);
+    fs.writeFileSync(srcDxf, origBytes);
+
+    const reportPath = path.join(tmp, 'batch-report.json');
+    fs.writeFileSync(reportPath, JSON.stringify(makeMinimalValidReport(srcDxf, origBytes), null, 2), 'utf8');
+
+    // 1. Initial --apply promotion succeeds end-to-end
+    const first = runCorpusTriage({ reportPath, policyPath: POLICY_PATH, apply: true, ...corpus });
+    expect(first.ok).toBe(true);
+    expect(first.reportValidation.ok).toBe(true);
+    expect(first.existingCorpusIntegrity.ok).toBe(true);
+    expect(first.triageCounts.promotedVerified).toBe(1);
+    expect(first.triageCounts.reconciledMatchesBatchTested).toBe(true);
+
+    const manifestAfterPromote = fs.readFileSync(corpus.localManifestPath, 'utf8');
+    const parsedManifest = JSON.parse(manifestAfterPromote);
+    expect(parsedManifest.files).toHaveLength(1);
+    expect(parsedManifest.files[0].sha256).toBe(origSha);
+
+    // 2. Second --apply rerun with unchanged pinned copy deduplicates cleanly
+    const second = runCorpusTriage({ reportPath, policyPath: POLICY_PATH, apply: true, ...corpus });
+    expect(second.ok).toBe(true);
+    expect(second.triageCounts.alreadyInCorpusBySha256).toBe(1);
+    expect(second.triageCounts.promotedVerified).toBe(0);
+    const manifestBeforeTamper = fs.readFileSync(corpus.localManifestPath, 'utf8');
+
+    // 3. Tamper ONLY the pinned copy while keeping source & report unchanged (Sol R9 P1 repro)
+    const pinnedAbs = path.join(corpus.localDropboxDir, parsedManifest.files[0].relPath);
+    fs.writeFileSync(pinnedAbs, makeSampleDxfBytes('TAMPERED_PINNED'));
+
+    // verifyPinnedManifestIntegrity catches the mismatch
+    const integrity = verifyPinnedManifestIntegrity(corpus);
+    expect(integrity.ok).toBe(false);
+
+    // rebuildManifests refuses to silently re-pin without explicit allowRepin: true
+    expect(() => rebuildManifests({ policyPath: POLICY_PATH, ...corpus })).toThrow(/Immutable corpus integrity violation/i);
+    expect(fs.readFileSync(corpus.localManifestPath, 'utf8')).toBe(manifestBeforeTamper);
+
+    // Rerun --apply MUST fail closed with ok: false and MUST NOT rewrite local-manifest.json
+    const afterTamper = runCorpusTriage({ reportPath, policyPath: POLICY_PATH, apply: true, ...corpus });
+    expect(afterTamper.ok).toBe(false);
+    expect(afterTamper.existingCorpusIntegrity.ok).toBe(false);
+    expect(afterTamper.triageCounts.existingPinnedIntegrityFailed).toBeGreaterThan(0);
+    expect(fs.readFileSync(corpus.localManifestPath, 'utf8')).toBe(manifestBeforeTamper);
+    expect(JSON.parse(fs.readFileSync(corpus.localManifestPath, 'utf8')).files[0].sha256).toBe(origSha);
+  });
+
+  it('runCorpusTriage rejects single-defect invalid reports, prevents private path leaks, and exits 1 via CLI without touching output paths', () => {
+    const tmp = makeTempDir();
+    const corpus = makeIsolatedCorpus(tmp);
     const dxfPath = path.join(tmp, 'sample.dxf');
-    const dxfBytes = Buffer.from('0\nSECTION\n2\nENTITIES\n0\nENDSEC\n0\nEOF\n', 'utf8');
+    const dxfBytes = makeSampleDxfBytes('NEG');
     fs.writeFileSync(dxfPath, dxfBytes);
 
-    const outSummary = path.join(tmp, 'out-summary.json');
-    const outPrivate = path.join(tmp, 'out-private.json');
+    // Single defect A: discovery.reconciled = false alone
+    const unrec = makeMinimalValidReport(dxfPath, dxfBytes);
+    unrec.discovery.reconciled = false;
+    const unrecPath = path.join(tmp, 'unrec.json');
+    fs.writeFileSync(unrecPath, JSON.stringify(unrec), 'utf8');
+    const unrecRes = runCorpusTriage({ reportPath: unrecPath, policyPath: POLICY_PATH, apply: false, ...corpus });
+    expect(unrecRes.ok).toBe(false);
+    expect(unrecRes.reportValidation.errors).toEqual(['discovery.reconciled must be true']);
+    expect(fs.existsSync(corpus.publicSummaryPath)).toBe(false);
 
-    // Hostile report with private path injected into bucket key & discovery.reconciled = false
-    const hostile = makeMinimalValidReport(dxfPath, dxfBytes);
-    hostile.discovery.reconciled = false;
-    hostile.versionBreakdown['D:\\Dropbox\\SecretClient\\Plan.dwg'] = { total: 'bad', pass: 0, fail: 0 };
-    const hostileReportPath = path.join(tmp, 'hostile-report.json');
-    fs.writeFileSync(hostileReportPath, JSON.stringify(hostile), 'utf8');
+    // Single defect B: hostile private path injected into bucket key alone (no path leak in errors!)
+    const hostileBucket = makeMinimalValidReport(dxfPath, dxfBytes);
+    const hostileKey = ['D:', 'Dropbox', 'SecretClient', 'Plan.dwg'].join('\\');
+    hostileBucket.versionBreakdown[hostileKey] = { total: 'bad', pass: 0, fail: 0 };
+    const hostilePath = path.join(tmp, 'hostile-bucket.json');
+    fs.writeFileSync(hostilePath, JSON.stringify(hostileBucket), 'utf8');
+    const hostileRes = runCorpusTriage({ reportPath: hostilePath, policyPath: POLICY_PATH, apply: false, ...corpus });
+    expect(hostileRes.ok).toBe(false);
+    expect(JSON.stringify(hostileRes)).not.toContain('SecretClient');
+    expect(JSON.stringify(hostileRes)).not.toContain('Dropbox');
+    expect(fs.existsSync(corpus.publicSummaryPath)).toBe(false);
 
-    const res = runCorpusTriage({
-      reportPath: hostileReportPath,
-      apply: false,
-      privateDecisionsPath: outPrivate,
-      publicSummaryPath: outSummary,
-    });
-    expect(res.ok).toBe(false);
-    expect(res.reportValidation.ok).toBe(false);
-    expect(JSON.stringify(res)).not.toContain('SecretClient');
-    expect(JSON.stringify(res)).not.toContain('Dropbox');
-    expect(fs.existsSync(outSummary)).toBe(false);
-    expect(fs.existsSync(outPrivate)).toBe(false);
-
-    // CLI subprocess exits with code 1 and does not modify repo triage-summary.json
-    const repoSummaryPath = path.resolve(process.cwd(), 'test-lab/corpus/triage-summary.json');
-    const beforeRepoSummary = fs.readFileSync(repoSummaryPath, 'utf8');
+    // CLI subprocess with absolute script path and temp output paths exits 1 with zero file writes
+    const cliSummary = path.join(tmp, 'cli-summary.json');
+    const cliPrivate = path.join(tmp, 'cli-private.json');
     let exitCode = 0;
     try {
-      execFileSync(process.execPath, ['test-lab/corpus/triage-promote.mjs', '--report', hostileReportPath], {
-        stdio: 'pipe',
-      });
+      execFileSync(
+        process.execPath,
+        [TRIAGE_SCRIPT_PATH, '--report', hostilePath, '--public-summary', cliSummary, '--private-decisions', cliPrivate],
+        { stdio: 'pipe', cwd: tmp },
+      );
     } catch (err) {
       exitCode = err.status ?? 1;
     }
     expect(exitCode).toBe(1);
-    expect(fs.readFileSync(repoSummaryPath, 'utf8')).toBe(beforeRepoSummary);
+    expect(fs.existsSync(cliSummary)).toBe(false);
+    expect(fs.existsSync(cliPrivate)).toBe(false);
 
     // Valid report with modified source file on disk -> dry-run returns ok:false (sourceModifiedSinceScanSkipped: 1)
     const validReportPath = path.join(tmp, 'valid-report.json');
     fs.writeFileSync(validReportPath, JSON.stringify(makeMinimalValidReport(dxfPath, dxfBytes)), 'utf8');
     fs.writeFileSync(dxfPath, Buffer.from('CHANGED_AFTER_SCAN', 'utf8'));
-    const modRes = runCorpusTriage({
-      reportPath: validReportPath,
-      apply: false,
-      privateDecisionsPath: outPrivate,
-      publicSummaryPath: outSummary,
-    });
+    const modRes = runCorpusTriage({ reportPath: validReportPath, policyPath: POLICY_PATH, apply: false, ...corpus });
     expect(modRes.ok).toBe(false);
     expect(modRes.triageCounts.sourceModifiedSinceScanSkipped).toBe(1);
+  });
+
+  it('assigns unique content-addressed donor IDs across consecutive batches and preserves deduplication (Sol R10 P1-2)', () => {
+    const tmp = makeTempDir();
+    const corpus = makeIsolatedCorpus(tmp);
+
+    const dxfA = path.join(tmp, 'donorA.dxf');
+    const bytesA = makeSampleDxfBytes('BATCH_A');
+    const shaA = sha256Buf(bytesA);
+    fs.writeFileSync(dxfA, bytesA);
+
+    const dxfB = path.join(tmp, 'donorB.dxf');
+    const bytesB = makeSampleDxfBytes('BATCH_B');
+    const shaB = sha256Buf(bytesB);
+    fs.writeFileSync(dxfB, bytesB);
+
+    const reportA = path.join(tmp, 'reportA.json');
+    const reportB = path.join(tmp, 'reportB.json');
+    fs.writeFileSync(reportA, JSON.stringify(makeMinimalValidReport(dxfA, bytesA)), 'utf8');
+    fs.writeFileSync(reportB, JSON.stringify(makeMinimalValidReport(dxfB, bytesB)), 'utf8');
+
+    const resA = runCorpusTriage({ reportPath: reportA, policyPath: POLICY_PATH, apply: true, ...corpus });
+    expect(resA.ok).toBe(true);
+    expect(resA.triageCounts.promotedVerified).toBe(1);
+
+    const resB = runCorpusTriage({ reportPath: reportB, policyPath: POLICY_PATH, apply: true, ...corpus });
+    expect(resB.ok).toBe(true);
+    expect(resB.triageCounts.promotedVerified).toBe(1);
+
+    const manifest = JSON.parse(fs.readFileSync(corpus.localManifestPath, 'utf8'));
+    expect(manifest.files).toHaveLength(2);
+    const ids = manifest.files.map((f) => f.id);
+    expect(new Set(ids).size).toBe(2);
+    expect(ids).toContain(`dbx-donor-${shaA.slice(0, 8)}-dxf-ac1015`);
+    expect(ids).toContain(`dbx-donor-${shaB.slice(0, 8)}-dxf-ac1015`);
+
+    // Reapplying the FIRST report MUST succeed cleanly via deduplication with zero integrity errors
+    const rerunA = runCorpusTriage({ reportPath: reportA, policyPath: POLICY_PATH, apply: true, ...corpus });
+    expect(rerunA.ok).toBe(true);
+    expect(rerunA.triageCounts.alreadyInCorpusBySha256).toBe(1);
+    expect(rerunA.triageCounts.existingPinnedIntegrityFailed).toBe(0);
+  });
+
+  it('blocks TOCTOU mid-rebuild fixture tampering and keeps local-dropbox error messages anonymized (Sol R10 P1-1 + Carbon P3-1)', () => {
+    const tmp = makeTempDir();
+    const corpus = makeIsolatedCorpus(tmp);
+
+    // Seed one pinned public fixture and one pinned local fixture with a legacy customer-style filename
+    const pubFile = path.join(corpus.publicCorpusDir, 'pinned.dxf');
+    const pubBytes = makeSampleDxfBytes('PUB_PINNED');
+    const pubSha = sha256Buf(pubBytes);
+    fs.writeFileSync(pubFile, pubBytes);
+
+    const localLegacyRel = 'dxf/01_CustomerSecretDrawing.dxf';
+    const localFile = path.join(corpus.localDropboxDir, localLegacyRel);
+    fs.mkdirSync(path.dirname(localFile), { recursive: true });
+    const locBytes = makeSampleDxfBytes('LOC_PINNED');
+    fs.writeFileSync(localFile, locBytes);
+
+    rebuildManifests({ policyPath: POLICY_PATH, ...corpus });
+    const pubManifestBefore = fs.readFileSync(corpus.publicManifestPath, 'utf8');
+
+    // Verify local-dropbox integrity errors omit legacy relPath filenames when id is present (Carbon P3-1)
+    fs.writeFileSync(localFile, makeSampleDxfBytes('LOC_TAMPERED'));
+    const locCheck = verifyPinnedManifestIntegrity(corpus);
+    expect(locCheck.ok).toBe(false);
+    expect(JSON.stringify(locCheck.errors)).not.toContain('CustomerSecretDrawing');
+    fs.writeFileSync(localFile, locBytes);
+
+    // Simulate TOCTOU: flip the public fixture on disk RIGHT AFTER the preflight integrity read finishes!
+    const origReadFileSync = fs.readFileSync.bind(fs);
+    let pubReads = 0;
+    const spy = vi.spyOn(fs, 'readFileSync').mockImplementation((p, ...rest) => {
+      const data = origReadFileSync(p, ...rest);
+      if (typeof p === 'string' && path.resolve(p) === path.resolve(pubFile)) {
+        pubReads++;
+        if (pubReads >= 2) {
+          return makeSampleDxfBytes('PUB_TOCTOU_SWAPPED');
+        }
+      }
+      return data;
+    });
+    try {
+      expect(() => rebuildManifests({ policyPath: POLICY_PATH, ...corpus })).toThrow(
+        /Immutable corpus integrity violation \(TOCTOU\)/i,
+      );
+    } finally {
+      spy.mockRestore();
+    }
+    expect(fs.readFileSync(corpus.publicManifestPath, 'utf8')).toBe(pubManifestBefore);
+    expect(JSON.parse(fs.readFileSync(corpus.publicManifestPath, 'utf8')).files[0].sha256).toBe(pubSha);
   });
 });

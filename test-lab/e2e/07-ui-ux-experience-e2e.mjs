@@ -362,7 +362,7 @@ export async function runUiUxExperienceSuite({ recordHistory = false, releaseCan
       await page.waitForFunction(() => !document.querySelector('.modal-card'), null, { timeout: 3000 });
 
       // Open and verify viewport fit, single modal card (zero ghost modal!), ARIA role/aria-modal, focus containment,
-      // accessible close button aria-label, and Escape close across 22 real CAD dialogs (including v4Studio CAM & SYMBOLS!)
+      // accessible close button aria-label, and Escape close across 23 real CAD dialogs (including v4Studio CAM & SYMBOLS!)
       const modalCommands = [
         'OPTIONS',
         'PLOT',

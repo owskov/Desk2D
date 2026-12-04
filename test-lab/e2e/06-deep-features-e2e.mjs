@@ -859,8 +859,9 @@ export async function runDeepFeaturesSuite({ recordHistory = false, releaseCandi
     });
 
     // 6.7 FILE EXPORTS (with re-import geometry oracles!) & LIVE PINNED `feature-donor` WORKFLOWS
-    await runner.test('6.7 File Exports (.f2d/DXF/DWG/SVG/Vector-PDF re-import) & Live Editing on Hash-Verified Feature-Donor Drawings', async () => {
+    await runner.test('6.7 File Exports (.f2d/DXF/DWG/SVG/Vector-PDF export) & Live Editing on Hash-Verified Feature-Donor Drawings', async () => {
       const { context, page, guards } = await newCleanPage(browser, srv.baseUrl, { acceptDownloads: true });
+      fs.mkdirSync(RUNS_DIR, { recursive: true });
       const tmpExportDir = fs.mkdtempSync(path.join(RUNS_DIR, 'suite06-rt-'));
       try {
         await startBlank(page);

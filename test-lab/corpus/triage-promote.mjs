@@ -5,6 +5,7 @@ import { fileURLToPath } from 'node:url';
 import {
   LOCAL_DROPBOX_DIR,
   LOCAL_MANIFEST_PATH,
+  PUBLIC_CORPUS_DIR,
   PUBLIC_MANIFEST_PATH,
   TRIAGE_POLICY_PATH,
   detectCadFileVersion,
@@ -12,6 +13,7 @@ import {
   loadTriagePolicy,
   rebuildManifests,
   sha256File,
+  verifyPinnedManifestIntegrity,
   verifyRegressionPublicReproducers,
 } from './manage-corpus.mjs';
 import { assertNoPrivatePathLeak } from '../harness/historyLedger.mjs';
@@ -58,10 +60,10 @@ function parseArg(name, fallback = null) {
   return eq ? eq.slice(name.length + 1) : fallback;
 }
 
-function loadExistingLocalHashes() {
+function loadExistingLocalHashes(localManifestPath = LOCAL_MANIFEST_PATH) {
   const byHash = new Map();
-  if (!fs.existsSync(LOCAL_MANIFEST_PATH)) return byHash;
-  const manifest = JSON.parse(fs.readFileSync(LOCAL_MANIFEST_PATH, 'utf8'));
+  if (!fs.existsSync(localManifestPath)) return byHash;
+  const manifest = JSON.parse(fs.readFileSync(localManifestPath, 'utf8'));
   for (const f of manifest.files || []) {
     if (f.sha256) byHash.set(f.sha256, f);
   }
@@ -420,7 +422,16 @@ export function safeCopyToBucket(
     return { shaMismatch: true, expectedSha256, sha256: hash };
   }
   if (existingHashes.has(hash)) {
-    return { alreadyExists: true, existing: existingHashes.get(hash), sha256: hash };
+    const existing = existingHashes.get(hash);
+    const existingAbs = existing?.relPath ? path.join(localDropboxDir, existing.relPath) : null;
+    if (!existingAbs || !fs.existsSync(existingAbs)) {
+      return { existingPinnedMissing: true, existing, expectedSha256, sha256: hash };
+    }
+    const actualPinnedSha256 = sha256File(existingAbs);
+    if (actualPinnedSha256 !== expectedSha256) {
+      return { existingPinnedMismatch: true, existing, expectedSha256, actualPinnedSha256, sha256: hash };
+    }
+    return { alreadyExists: true, existing, sha256: hash };
   }
   const ext = path.extname(srcPath).toLowerCase() || '.dwg';
   const shortHash = hash.slice(0, 10);
@@ -459,6 +470,10 @@ export function runCorpusTriage({
   targetFeatureDonors = null,
   privateDecisionsPath = PRIVATE_DECISIONS_PATH,
   publicSummaryPath = PUBLIC_SUMMARY_PATH,
+  publicManifestPath = PUBLIC_MANIFEST_PATH,
+  publicCorpusDir = PUBLIC_CORPUS_DIR,
+  localManifestPath = LOCAL_MANIFEST_PATH,
+  localDropboxDir = LOCAL_DROPBOX_DIR,
 } = {}) {
   if (!fs.existsSync(reportPath)) {
     throw new Error(`Batch hunter report not found: ${reportPath}. Run batch-hunter.mjs first.`);
@@ -499,6 +514,7 @@ export function runCorpusTriage({
         sourceMissingSkipped: 0,
         sourceModifiedSinceScanSkipped: 0,
         missingScanSha256Skipped: 0,
+        existingPinnedIntegrityFailed: 0,
         unselectedHealthyInCoveredBuckets: 0,
         unselectedHealthyInUncoveredBuckets: 0,
         unselectedAnomalyClusterSiblings: 0,
@@ -511,7 +527,53 @@ export function runCorpusTriage({
     assertNoPrivatePathLeak(rejectedSummary, 'triage-summary');
     return rejectedSummary;
   }
-  const existingHashes = loadExistingLocalHashes();
+
+  // Layer 1 defense against silent re-pinning: verify ALL existing pinned corpus fixtures on disk before copying or rebuilding!
+  const existingCorpusIntegrity = verifyPinnedManifestIntegrity({
+    publicManifestPath,
+    publicCorpusDir,
+    localManifestPath,
+    localDropboxDir,
+  });
+  if (!existingCorpusIntegrity.ok) {
+    console.error(
+      `[triage-promote] EXISTING CORPUS INTEGRITY ERROR (${existingCorpusIntegrity.errors.length} error(s) — refusing to promote or rebuild manifests):`,
+    );
+    for (const err of existingCorpusIntegrity.errors) {
+      console.error(`  - ${err}`);
+    }
+    const integrityRejectedSummary = {
+      ok: false,
+      evaluatedAt: new Date().toISOString(),
+      policyVersion: policy.schemaVersion ?? 1,
+      reportValidation,
+      existingCorpusIntegrity,
+      discovery: sanitizeDiscoveryForPublic(report.discovery),
+      batchDiscoveredTotal: report.totalDiscoveredInRoot,
+      batchSampledOut: report.sampledOutCount ?? 0,
+      batchTestedTotal: report.batchTested,
+      triageCounts: {
+        selectedCandidates: 0,
+        promotedVerified: 0,
+        alreadyInCorpusBySha256: 0,
+        sourceMissingSkipped: 0,
+        sourceModifiedSinceScanSkipped: 0,
+        missingScanSha256Skipped: 0,
+        existingPinnedIntegrityFailed: existingCorpusIntegrity.errors.length,
+        unselectedHealthyInCoveredBuckets: 0,
+        unselectedHealthyInUncoveredBuckets: 0,
+        unselectedAnomalyClusterSiblings: 0,
+        reconciledSum: 0,
+        reconciledMatchesBatchTested: false,
+        byRole: {},
+      },
+      anonymizedDecisions: [],
+    };
+    assertNoPrivatePathLeak(integrityRejectedSummary, 'triage-summary');
+    return integrityRejectedSummary;
+  }
+
+  const existingHashes = loadExistingLocalHashes(localManifestPath);
   const decisions = [];
   const expectedShaByDecisionIndex = new Map();
   const newLocalMeta = {};
@@ -537,11 +599,25 @@ export function runCorpusTriage({
         action = 'source_missing_skipped';
       } else if (sha256File(cand.filePath) !== cand.sha256) {
         action = 'source_modified_since_scan_skipped';
+      } else if (existingHashes.has(cand.sha256)) {
+        const existing = existingHashes.get(cand.sha256);
+        const existingAbs = existing?.relPath ? path.join(localDropboxDir, existing.relPath) : null;
+        if (!existingAbs || !fs.existsSync(existingAbs) || sha256File(existingAbs) !== cand.sha256) {
+          action = 'existing_pinned_integrity_failed';
+          corpusId = existing?.id || null;
+        } else {
+          action = 'recommended';
+          corpusId = existing?.id || null;
+        }
       } else {
         action = 'recommended';
       }
     } else if (!hasValidScanSha || promoted?.missingExpectedSha256) {
       action = 'missing_scan_sha256_skipped';
+    } else if (promoted?.existingPinnedMissing || promoted?.existingPinnedMismatch) {
+      action = 'existing_pinned_integrity_failed';
+      corpusId = promoted.existing?.id || null;
+      sha256 = promoted.actualPinnedSha256 || promoted.sha256 || null;
     } else if (!promoted) {
       action = 'source_missing_skipped';
     } else if (promoted.shaMismatch) {
@@ -614,12 +690,14 @@ export function runCorpusTriage({
       let promoted = null;
       let pendingEntry = null;
       if (apply && cand?.filePath) {
-        promoted = safeCopyToBucket(cand.filePath, subDir, prefix, existingHashes, cand.sha256);
+        promoted = safeCopyToBucket(cand.filePath, subDir, prefix, existingHashes, cand.sha256, { localDropboxDir });
         if (
           promoted &&
           !promoted.alreadyExists &&
           !promoted.shaMismatch &&
           !promoted.missingExpectedSha256 &&
+          !promoted.existingPinnedMissing &&
+          !promoted.existingPinnedMismatch &&
           !promoted.copyVerifyFailed &&
           fs.existsSync(promoted.destAbs)
         ) {
@@ -666,12 +744,14 @@ export function runCorpusTriage({
       let promoted = null;
       let pendingEntry = null;
       if (apply) {
-        promoted = safeCopyToBucket(item.filePath, 'edge-cases', prefix, existingHashes, item.sha256);
+        promoted = safeCopyToBucket(item.filePath, 'edge-cases', prefix, existingHashes, item.sha256, { localDropboxDir });
         if (
           promoted &&
           !promoted.alreadyExists &&
           !promoted.shaMismatch &&
           !promoted.missingExpectedSha256 &&
+          !promoted.existingPinnedMissing &&
+          !promoted.existingPinnedMismatch &&
           !promoted.copyVerifyFailed &&
           fs.existsSync(promoted.destAbs)
         ) {
@@ -706,16 +786,18 @@ export function runCorpusTriage({
     let promoted = null;
     let pendingEntry = null;
     if (apply) {
-      promoted = safeCopyToBucket(item.filePath, 'feature-donors', prefix, existingHashes, item.sha256);
+      promoted = safeCopyToBucket(item.filePath, 'feature-donors', prefix, existingHashes, item.sha256, { localDropboxDir });
       if (
         promoted &&
         !promoted.alreadyExists &&
         !promoted.shaMismatch &&
         !promoted.missingExpectedSha256 &&
+        !promoted.existingPinnedMissing &&
+        !promoted.existingPinnedMismatch &&
         !promoted.copyVerifyFailed &&
         fs.existsSync(promoted.destAbs)
       ) {
-        const anonId = `dbx-donor-${String(donorCount + 1).padStart(2, '0')}-${promoted.meta.format}-${promoted.meta.cadVersion.toLowerCase()}`;
+        const anonId = `dbx-donor-${promoted.sha256.slice(0, 8)}-${promoted.meta.format}-${promoted.meta.cadVersion.toLowerCase()}`;
         pendingEntry = {
           id: anonId,
           wave: 2,
@@ -733,7 +815,16 @@ export function runCorpusTriage({
   }
 
   // 3b. Ensure 100% passing format/version bucket coverage using ONLY positive passing corpus representatives!
-  const preCorpusEntries = loadCorpusEntries({ source: 'all', wave: 'all', verifyHashes: false, policyPath });
+  const preCorpusEntries = loadCorpusEntries({
+    source: 'all',
+    wave: 'all',
+    verifyHashes: false,
+    policyPath,
+    publicManifestPath,
+    publicCorpusDir,
+    localManifestPath,
+    localDropboxDir,
+  });
   const preBuckets = new Set();
   for (const e of preCorpusEntries) {
     if (!isPositiveBucketRepresentative(e)) continue;
@@ -755,12 +846,14 @@ export function runCorpusTriage({
     let promoted = null;
     let pendingEntry = null;
     if (apply) {
-      promoted = safeCopyToBucket(sample.filePath, 'edge-cases', prefix, existingHashes, sample.sha256);
+      promoted = safeCopyToBucket(sample.filePath, 'edge-cases', prefix, existingHashes, sample.sha256, { localDropboxDir });
       if (
         promoted &&
         !promoted.alreadyExists &&
         !promoted.shaMismatch &&
         !promoted.missingExpectedSha256 &&
+        !promoted.existingPinnedMissing &&
+        !promoted.existingPinnedMismatch &&
         !promoted.copyVerifyFailed &&
         fs.existsSync(promoted.destAbs)
       ) {
@@ -779,18 +872,33 @@ export function runCorpusTriage({
     recordCandidate('edge-case', `bucket_${safeBucket}`, Number(stats.pass), sample, promoted, pendingEntry);
   }
 
-  // 4. Rebuild & readback-verify every promoted entry on disk + in manifest against full scan-time SHA-256!
-  if (apply) {
-    rebuildManifests({ existingLocalMeta: newLocalMeta, policyPath });
-    const readback = fs.existsSync(LOCAL_MANIFEST_PATH)
-      ? JSON.parse(fs.readFileSync(LOCAL_MANIFEST_PATH, 'utf8'))
+  // 4. Rebuild (with allowRepin=false) & readback-verify EVERY promoted AND already_in_corpus entry against full scan-time SHA-256!
+  const existingPinnedFailedBeforeRebuild = decisions.filter((d) => d.action === 'existing_pinned_integrity_failed').length;
+  if (apply && existingPinnedFailedBeforeRebuild === 0) {
+    rebuildManifests({
+      existingLocalMeta: newLocalMeta,
+      policyPath,
+      allowRepin: false,
+      publicManifestPath,
+      publicCorpusDir,
+      localManifestPath,
+      localDropboxDir,
+    });
+    const readback = fs.existsSync(localManifestPath)
+      ? JSON.parse(fs.readFileSync(localManifestPath, 'utf8'))
       : { files: [] };
-    const byId = new Map((readback.files || []).map((f) => [f.id, f]));
+    const byId = new Map();
+    const duplicateReadbackIds = new Set();
+    for (const f of readback.files || []) {
+      if (!f?.id) continue;
+      if (byId.has(f.id)) duplicateReadbackIds.add(f.id);
+      else byId.set(f.id, f);
+    }
     for (let i = 0; i < decisions.length; i++) {
       const d = decisions[i];
-      if (d.action === 'promoted_pending_verify') {
-        const entry = d.corpusId ? byId.get(d.corpusId) : null;
-        const abs = entry ? path.join(LOCAL_DROPBOX_DIR, entry.relPath) : null;
+      if (d.action === 'promoted_pending_verify' || d.action === 'already_in_corpus') {
+        const entry = d.corpusId && !duplicateReadbackIds.has(d.corpusId) ? byId.get(d.corpusId) : null;
+        const abs = entry ? path.join(localDropboxDir, entry.relPath) : null;
         const expectedSha = expectedShaByDecisionIndex.get(i);
         if (
           entry &&
@@ -800,16 +908,25 @@ export function runCorpusTriage({
           entry.sha256 === expectedSha &&
           sha256File(abs) === expectedSha
         ) {
-          d.action = 'promoted';
+          if (d.action === 'promoted_pending_verify') d.action = 'promoted';
         } else {
-          d.action = 'promotion_readback_failed';
+          d.action = d.action === 'already_in_corpus' ? 'existing_pinned_integrity_failed' : 'promotion_readback_failed';
         }
       }
     }
   }
 
   // 5. Verify actual permanent-corpus POSITIVE bucket coverage & exact per-bucket reconciliation (zero double-counting!)
-  const corpusEntries = loadCorpusEntries({ source: 'all', wave: 'all', verifyHashes: false, policyPath });
+  const corpusEntries = loadCorpusEntries({
+    source: 'all',
+    wave: 'all',
+    verifyHashes: false,
+    policyPath,
+    publicManifestPath,
+    publicCorpusDir,
+    localManifestPath,
+    localDropboxDir,
+  });
   const corpusBuckets = new Set();
   const corpusShaSet = new Set();
   for (const e of corpusEntries) {
@@ -848,6 +965,7 @@ export function runCorpusTriage({
   const missingSourceCount = decisions.filter((d) => d.action === 'source_missing_skipped').length;
   const modifiedSourceCount = decisions.filter((d) => d.action === 'source_modified_since_scan_skipped').length;
   const missingScanShaCount = decisions.filter((d) => d.action === 'missing_scan_sha256_skipped').length;
+  const existingPinnedFailedCount = decisions.filter((d) => d.action === 'existing_pinned_integrity_failed').length;
   const copyFailedCount = decisions.filter((d) => d.action === 'copy_failed').length;
   const readbackFailedCount = decisions.filter((d) => d.action === 'promotion_readback_failed').length;
   const anomalyOverSelection = anomalyDecisionsCount > report.counts.FAIL;
@@ -863,7 +981,11 @@ export function runCorpusTriage({
     'utf8',
   );
 
-  const regPublicCoverage = verifyRegressionPublicReproducers({ policyPath });
+  const regPublicCoverage = verifyRegressionPublicReproducers({
+    policyPath,
+    publicManifestPath,
+    localManifestPath,
+  });
   const reconciledMatchesBatchTested =
     isPosInt(report.batchTested) &&
     reconciledSum === report.batchTested &&
@@ -871,6 +993,8 @@ export function runCorpusTriage({
     !anomalyOverSelection;
   const allPassingBucketsCovered = uncoveredBuckets.length === 0;
   const promotionIntegrityOk =
+    existingCorpusIntegrity.ok &&
+    existingPinnedFailedCount === 0 &&
     missingScanShaCount === 0 &&
     copyFailedCount === 0 &&
     readbackFailedCount === 0 &&
@@ -889,6 +1013,7 @@ export function runCorpusTriage({
     evaluatedAt: new Date().toISOString(),
     policyVersion: policy.schemaVersion ?? 1,
     reportValidation,
+    existingCorpusIntegrity,
     appliedPolicyLimits: {
       maxRegressionsPerCluster: effectiveMaxRegressionsPerCluster,
       maxEdgeCasesPerKind: effectiveMaxEdgeCasesPerKind,
@@ -927,6 +1052,7 @@ export function runCorpusTriage({
       sourceMissingSkipped: missingSourceCount,
       sourceModifiedSinceScanSkipped: modifiedSourceCount,
       missingScanSha256Skipped: missingScanShaCount,
+      existingPinnedIntegrityFailed: existingPinnedFailedCount,
       unselectedHealthyInCoveredBuckets: unselectedHealthyCovered,
       unselectedHealthyInUncoveredBuckets: unselectedHealthyUncovered,
       unselectedAnomalyClusterSiblings: unselectedAnomalySiblings,
@@ -943,7 +1069,7 @@ export function runCorpusTriage({
   fs.writeFileSync(publicSummaryPath, JSON.stringify(publicSummary, null, 2) + '\n', 'utf8');
 
   console.log(
-    `[triage-promote] Evaluated ${report.batchTested} files -> selected=${decisions.length} (promoted=${promotedCount}, alreadyInCorpus=${alreadyCount}, missingSource=${missingSourceCount}, modifiedSkipped=${modifiedSourceCount}, missingScanSha=${missingScanShaCount}), coveredHealthy=${unselectedHealthyCovered}, uncoveredHealthy=${unselectedHealthyUncovered}, anomalySiblings=${unselectedAnomalySiblings}`,
+    `[triage-promote] Evaluated ${report.batchTested} files -> selected=${decisions.length} (promoted=${promotedCount}, alreadyInCorpus=${alreadyCount}, missingSource=${missingSourceCount}, modifiedSkipped=${modifiedSourceCount}, missingScanSha=${missingScanShaCount}, existingPinnedFailed=${existingPinnedFailedCount}), coveredHealthy=${unselectedHealthyCovered}, uncoveredHealthy=${unselectedHealthyUncovered}, anomalySiblings=${unselectedAnomalySiblings}`,
   );
   if (!regPublicCoverage.ok) {
     console.error(
@@ -962,7 +1088,7 @@ export function runCorpusTriage({
   }
   if (!promotionIntegrityOk) {
     console.error(
-      `[triage-promote] PROMOTION INTEGRITY ERROR: missingScanSha=${missingScanShaCount}, copyFailed=${copyFailedCount}, readbackFailed=${readbackFailedCount}, missingSource=${missingSourceCount}, modifiedSource=${modifiedSourceCount}`,
+      `[triage-promote] PROMOTION INTEGRITY ERROR: existingPinnedFailed=${existingPinnedFailedCount}, missingScanSha=${missingScanShaCount}, copyFailed=${copyFailedCount}, readbackFailed=${readbackFailedCount}, missingSource=${missingSourceCount}, modifiedSource=${modifiedSourceCount}`,
     );
   }
   console.log(`  Public anonymized summary: ${publicSummaryPath}`);
@@ -972,6 +1098,8 @@ export function runCorpusTriage({
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const apply = process.argv.includes('--apply');
   const reportPath = parseArg('--report', DEFAULT_BATCH_REPORT);
-  const summary = runCorpusTriage({ reportPath, apply });
+  const publicSummaryPath = parseArg('--public-summary', PUBLIC_SUMMARY_PATH);
+  const privateDecisionsPath = parseArg('--private-decisions', PRIVATE_DECISIONS_PATH);
+  const summary = runCorpusTriage({ reportPath, apply, publicSummaryPath, privateDecisionsPath });
   process.exit(summary.ok ? 0 : 1);
 }

@@ -1,9 +1,14 @@
 {
   "ok": true,
-  "evaluatedAt": "2026-12-04T13:55:12.335Z",
+  "evaluatedAt": "2026-12-04T14:45:53.564Z",
   "policyVersion": 1,
   "reportValidation": {
     "ok": true,
+    "errors": []
+  },
+  "existingCorpusIntegrity": {
+    "ok": true,
+    "checkedCount": 94,
     "errors": []
   },
   "appliedPolicyLimits": {
@@ -206,6 +211,7 @@
     "sourceMissingSkipped": 0,
     "sourceModifiedSinceScanSkipped": 0,
     "missingScanSha256Skipped": 0,
+    "existingPinnedIntegrityFailed": 0,
     "unselectedHealthyInCoveredBuckets": 13030,
     "unselectedHealthyInUncoveredBuckets": 0,
     "unselectedAnomalyClusterSiblings": 135,
