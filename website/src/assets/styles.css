@@ -667,6 +667,8 @@ kbd {
 .card__top { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size: 11.5px; }
 .pill { display: inline-flex; align-items: center; max-width: 100%; padding: 2px 8px; border-radius: 999px; border: 1px solid rgba(63, 224, 255, 0.28); background: rgba(63, 224, 255, 0.08); color: #bff4ff; font-size: 11.5px; overflow-wrap: anywhere; }
 .pill--warn { border-color: rgba(251, 191, 36, 0.35); background: rgba(251, 191, 36, 0.1); color: #fde68a; }
+.pill--exp { border-color: rgba(192, 132, 252, 0.45); background: rgba(168, 85, 247, 0.16); color: #e9d5ff; }
+.ind__cmds li.is-preview-cmd { border-color: rgba(192, 132, 252, 0.42); color: #e9d5ff; }
 .ver-tag { margin-left: auto; color: var(--text-3); max-width: 100%; overflow-wrap: anywhere; }
 
 /* Collapsible silent-video text description (WCAG 1.2.1 A) */
@@ -797,6 +799,7 @@ tbody[hidden] { display: none; }
 .cmp-badge--no { background: rgba(239, 68, 68, 0.16); border-color: rgba(248, 113, 113, 0.48); color: #fca5a5; }
 .cmp-badge--man { background: rgba(245, 158, 11, 0.15); border-color: rgba(251, 191, 36, 0.46); color: #fde68a; }
 .cmp-badge--part { background: rgba(56, 189, 248, 0.14); border-color: rgba(56, 189, 248, 0.44); color: #bae6fd; }
+.cmp-badge--exp { background: rgba(168, 85, 247, 0.16); border-color: rgba(192, 132, 252, 0.48); color: #e9d5ff; }
 .cmp-badge--auto { background: rgba(34, 197, 94, 0.15); border-color: rgba(74, 222, 128, 0.46); color: #bbf7d0; }
 .cmp-sources { margin-top: 14px; line-height: 1.7; }
 

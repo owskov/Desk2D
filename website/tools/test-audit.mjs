@@ -40,6 +40,9 @@ try {
   const tmpCmdDst = path.join(tmp, 'src', 'libs', 'core', 'commands.ts');
   fs.mkdirSync(path.dirname(tmpCmdDst), { recursive: true });
   fs.copyFileSync(repoCmdSrc, tmpCmdDst);
+  const repoRegSrc = path.resolve(SITE, '..', 'src', 'libs', 'core', 'featureRegistry.ts');
+  const tmpRegDst = path.join(tmp, 'src', 'libs', 'core', 'featureRegistry.ts');
+  fs.copyFileSync(repoRegSrc, tmpRegDst);
   for (const [name, text] of Object.entries(variants)) {
     if (text === orig) { console.log(`✖ variant "${name}" did not change _headers (test is stale)`); ok = false; continue; }
     fs.writeFileSync(path.join(work, '_headers'), text);
@@ -245,6 +248,12 @@ try {
   preCfgForRel.demo.url = '';
   preCfgForRel.demo.sourceUrl = '';
   preCfgForRel.downloads.primary.url = '';
+  preCfgForRel.downloads.primary.sha256Url = '';
+  preCfgForRel.downloads.primary.size = '';
+  preCfgForRel.downloads.primary.sourceUrl = '';
+  preCfgForRel.downloads.installer.url = '';
+  preCfgForRel.downloads.installer.sha256Url = '';
+  preCfgForRel.downloads.installer.sourceUrl = '';
   preCfgForRel.release.publishedDate = '';
   fs.writeFileSync(cfgPath, JSON.stringify(preCfgForRel, null, 2));
   fs.writeFileSync(relPath, origRel.replace('"status": "pre-release"', '"status": "released"'));
@@ -285,6 +294,18 @@ try {
     if (r.status === 0 || !reason) ok = false;
   }
   fs.writeFileSync(featPath, origFeat);
+
+  // Verify featureRegistry.ts single-source-of-truth gate rejects unflagged preview command in compare.json
+  const cmpPath = path.join(work, 'content', 'compare.json');
+  const origCmp = fs.readFileSync(cmpPath, 'utf8');
+  fs.writeFileSync(cmpPath, origCmp.replace('"featureGroups": ["cam_nesting"],', ''));
+  {
+    const r = spawnSync(process.execPath, ['build.mjs'], { cwd: work, encoding: 'utf8' });
+    const reason = `${r.stdout}${r.stderr}`.split(/\r?\n/).find((l) => l.includes('preview-gated command')) || '';
+    console.log(`${r.status !== 0 && reason ? '✔ rejected' : '✖ NOT REJECTED BY THE AUDIT'}: unflagged preview command in compare.json${reason ? ` — ${reason.trim().slice(0, 100)}` : ''}`);
+    if (r.status === 0 || !reason) ok = false;
+  }
+  fs.writeFileSync(cmpPath, origCmp);
 
   // Render & JSON-LD exclusivity matrix across all 4 channel states x 2 languages (EN + DA)
   const { makeJsonLd, renderHomePage, renderFeaturesPage, renderChangelogPage } = await import('./render-pages.mjs');
