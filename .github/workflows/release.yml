@@ -17,6 +17,10 @@ jobs:
       VITE_ENABLE_AI: 'false'
 
     steps:
+      - name: Preserve exact LF/binary bytes on Windows checkout (for SHA-256 fixture locks)
+        shell: pwsh
+        run: git config --global core.autocrlf false
+
       - name: Checkout Desk2D
         uses: actions/checkout@v4
 

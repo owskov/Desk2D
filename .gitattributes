@@ -1,0 +1,4 @@
+# Preserve exact byte-for-byte SHA-256 on pinned test fixtures and CAD corpus samples across all OSes
+test-lab/fixtures/packs/** -text
+test-lab/corpus/public/** -text
+.githooks/* text eol=lf
