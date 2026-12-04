@@ -366,6 +366,27 @@ function parseDwgXdataDstyle(xdata: unknown): { dimTxt?: number; dimScale?: numb
   return { dimTxt, dimScale };
 }
 
+const RESERVED_DWG_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
+const MAX_DWG_MINSERT_INSTANCES = 50_000;
+const MAX_DWG_TABLE_ROWS = 5_000;
+const MAX_DWG_TABLE_COLS = 2_000;
+const MAX_DWG_TABLE_CELLS = 100_000;
+const MAX_DWG_TABLE_BLOCK_EXPANSION = 250_000;
+
+interface DwgExpansionBudget {
+  minsertRemaining: number;
+  tableCellsRemaining: number;
+  tableBlockEntsRemaining: number;
+}
+
+function createDwgExpansionBudget(): DwgExpansionBudget {
+  return {
+    minsertRemaining: MAX_DWG_MINSERT_INSTANCES,
+    tableCellsRemaining: MAX_DWG_TABLE_CELLS,
+    tableBlockEntsRemaining: MAX_DWG_TABLE_BLOCK_EXPANSION,
+  };
+}
+
 function convertDwgEntity(
   ent: DwgEntity,
   ang2lnMap?: ReadonlyMap<string, Ang2LnRawData>,
@@ -375,6 +396,7 @@ function convertDwgEntity(
   anonTableBlocks?: ReadonlyMap<string, CadEntity[]>,
   isPreR2007 = false,
   dimCtx?: { dimStyles?: Map<string, DimStyle>; defaultDimStyle?: DimStyle },
+  budget?: DwgExpansionBudget,
 ): CadEntity[] {
   const base = {
     id: createId(),
@@ -715,8 +737,22 @@ function convertDwgEntity(
     case 'INSERT': {
       const e = ent as DwgInsertEntity;
       if (!e.name || !e.insertionPoint) return [];
-      const rows = Math.max(1, e.rowCount || 1);
-      const cols = Math.max(1, e.columnCount || 1);
+      const blockName = decodeDxfSymbolName(e.name);
+      if (!blockName || RESERVED_DWG_KEYS.has(blockName)) return [];
+      const rawCols = Math.max(1, Math.trunc(Number(e.columnCount) || 1));
+      const rawRows = Math.max(1, Math.trunc(Number(e.rowCount) || 1));
+      if (rawCols > 1 || rawRows > 1) {
+        const needed = rawCols * rawRows;
+        const remaining = budget ? budget.minsertRemaining : MAX_DWG_MINSERT_INSTANCES;
+        if (!Number.isSafeInteger(needed) || needed > remaining) {
+          throw new Error(
+            `DWG import aborted: MINSERT expansion (${rawCols}x${rawRows}) exceeds document safety budget (${MAX_DWG_MINSERT_INSTANCES} instances).`,
+          );
+        }
+        if (budget) budget.minsertRemaining -= needed;
+      }
+      const cols = rawCols;
+      const rows = rawRows;
       const out: CadEntity[] = [];
       const rawRot = e.rotation ?? 0;
       const rot = flipOcsX ? normalizeAngle(-rawRot) : rawRot;
@@ -758,6 +794,7 @@ function convertDwgEntity(
                 ? String((rawVal as { text?: string }).text ?? '')
                 : '');
           const tag = decodeDxfSymbolName(a?.tag || 'ATTR') || 'ATTR';
+          if (tag === '__proto__' || tag === 'constructor' || tag === 'prototype') continue;
           attrs[tag] = decodeAutoCadText(val);
           const ov: NonNullable<typeof attrOverrides>[string] = {};
           const aFlags = Number(a?.flags ?? 0);
@@ -805,7 +842,6 @@ function convertDwgEntity(
         }
         if (Object.keys(ovs).length > 0) attrOverrides = ovs;
       }
-      const blockName = decodeDxfSymbolName(e.name);
       for (let r = 0; r < rows; r++) {
         for (let c = 0; c < cols; c++) {
           const lx = (flipOcsX ? -1 : 1) * c * (e.columnSpacing || 0);
@@ -1345,14 +1381,29 @@ function convertDwgEntity(
 
     case 'ACAD_TABLE': {
       const e = ent as DwgTableEntity as any;
-      const rows = Math.max(1, e.rowCount || 1);
-      const cols = Math.max(1, e.columnCount || 1);
+      const rawCols = Math.max(1, Math.trunc(Number(e.columnCount) || 1));
+      const rawRows = Math.max(1, Math.trunc(Number(e.rowCount) || 1));
+      const neededCells = rawCols * rawRows;
+      const remainingCells = budget ? budget.tableCellsRemaining : MAX_DWG_TABLE_CELLS;
+      if (
+        rawCols > MAX_DWG_TABLE_COLS ||
+        rawRows > MAX_DWG_TABLE_ROWS ||
+        !Number.isSafeInteger(neededCells) ||
+        neededCells > remainingCells
+      ) {
+        throw new Error(
+          `DWG import aborted: ACAD_TABLE (${rawRows}x${rawCols}) exceeds document safety budget (${MAX_DWG_TABLE_CELLS} cells).`,
+        );
+      }
+      if (budget) budget.tableCellsRemaining -= neededCells;
+      const cols = rawCols;
+      const rows = rawRows;
       const cells: string[][] = [];
       let hasAnyCellText = false;
       for (let r = 0; r < rows; r++) {
         const row: string[] = [];
         for (let c = 0; c < cols; c++) {
-          const cell = e.cells?.[r * cols + c];
+          const cell = e.cells?.[r * rawCols + c];
           const rawCell = cell?.text || '';
           const txt = cleanMTextContent(isPreR2007 ? repairGarbledUtf16Ascii(rawCell) : rawCell);
           if (txt.trim().length > 0) hasAnyCellText = true;
@@ -1369,6 +1420,14 @@ function convertDwgEntity(
           (blkKeyName ? anonTableBlocks.get(blkKeyName) : undefined) ??
           (blkKeyHandle ? anonTableBlocks.get(`#${blkKeyHandle}`) : undefined);
         if (blkEnts && blkEnts.length > 0) {
+          if (budget) {
+            if (blkEnts.length > budget.tableBlockEntsRemaining) {
+              throw new Error(
+                `DWG import aborted: ACAD_TABLE block expansion exceeds document safety budget (${MAX_DWG_TABLE_BLOCK_EXPANSION} entities).`,
+              );
+            }
+            budget.tableBlockEntsRemaining -= blkEnts.length;
+          }
           const ox = Number(e.startPoint?.x ?? 0);
           const oy = Number(e.startPoint?.y ?? 0);
           return blkEnts.map((ch) => ({
@@ -1385,12 +1444,12 @@ function convertDwgEntity(
           rows,
           cols,
           colWidths:
-            e.columnWidthArr && e.columnWidthArr.length === cols
-              ? e.columnWidthArr.map((w: number) => Math.max(1e-3, w))
+            Array.isArray(e.columnWidthArr) && e.columnWidthArr.length >= cols
+              ? e.columnWidthArr.slice(0, cols).map((w: number) => Math.max(1e-3, w))
               : Array(cols).fill(60),
           rowHeights:
-            e.rowHeightArr && e.rowHeightArr.length === rows
-              ? e.rowHeightArr.map((h: number) => Math.max(1e-3, h))
+            Array.isArray(e.rowHeightArr) && e.rowHeightArr.length >= rows
+              ? e.rowHeightArr.slice(0, rows).map((h: number) => Math.max(1e-3, h))
               : Array(rows).fill(20),
           cells,
           textHeight: e.cells?.[0]?.textHeight && e.cells[0].textHeight > 0 ? e.cells[0].textHeight : 8,
@@ -1883,7 +1942,11 @@ export function dwgDatabaseToCadDocument(
 
   // Pre-collect anonymous `*T*` table blocks BEFORE converting Model Space so R2000–R2018 ACAD_TABLE
   // records with empty `cells` can recover their full gridlines and cell texts cleanly!
+  const pushAll = <T>(target: T[], items: readonly T[]): void => {
+    for (let i = 0; i < items.length; i++) target.push(items[i]);
+  };
   const dimCtx = { dimStyles: dimStylesMap, defaultDimStyle: doc.dimStyle };
+  const dwgBudget = createDwgExpansionBudget();
   const anonTableBlocks = new Map<string, CadEntity[]>();
   const allBlockRecs = (db.tables?.BLOCK_RECORD?.entries ?? []) as DwgBlockRecordTableEntry[];
   for (const blk of allBlockRecs) {
@@ -1892,7 +1955,7 @@ export function dwgDatabaseToCadDocument(
     if (!upper.startsWith('*T')) continue;
     const ents: CadEntity[] = [];
     for (const ce of blk.entities ?? []) {
-      ents.push(...convertDwgEntity(ce, ang2lnMap, splineWeightsMap, rawTextMap, isPreR2000, undefined, isPreR2007, dimCtx));
+      pushAll(ents, convertDwgEntity(ce, ang2lnMap, splineWeightsMap, rawTextMap, isPreR2000, undefined, isPreR2007, dimCtx, dwgBudget));
     }
     if (ents.length > 0) {
       anonTableBlocks.set(upper, ents);
@@ -1903,7 +1966,17 @@ export function dwgDatabaseToCadDocument(
 
   let droppedCount = 0;
   const convertAndTrack = (ce: DwgEntity): CadEntity[] => {
-    const out = convertDwgEntity(ce, ang2lnMap, splineWeightsMap, rawTextMap, isPreR2000, anonTableBlocks, isPreR2007, dimCtx);
+    const out = convertDwgEntity(
+      ce,
+      ang2lnMap,
+      splineWeightsMap,
+      rawTextMap,
+      isPreR2000,
+      anonTableBlocks,
+      isPreR2007,
+      dimCtx,
+      dwgBudget,
+    );
     if (out.length === 0 && ce?.type && !DWG_AUX_ENTITY_TYPES.has(String(ce.type).toUpperCase())) {
       droppedCount++;
     }
@@ -1933,7 +2006,7 @@ export function dwgDatabaseToCadDocument(
         if (ce.type === 'VIEWPORT') {
           rawVps.push(ce);
         } else {
-          pEnts.push(...convertAndTrack(ce));
+          pushAll(pEnts, convertAndTrack(ce));
         }
       }
       paperByName.set(upper, pEnts);
@@ -1949,7 +2022,8 @@ export function dwgDatabaseToCadDocument(
     if (upper.startsWith('*D') || upper === '*F2D_LYT') continue;
     const basePt = { x: blk.basePoint?.x ?? 0, y: blk.basePoint?.y ?? 0 };
     const attDefs: NonNullable<BlockDefinition['attDefs']> = [];
-    const childEntities: CadEntity[] = [];
+    const preconvertedAnon = upper.startsWith('*T') ? anonTableBlocks.get(upper) : undefined;
+    const childEntities: CadEntity[] = preconvertedAnon ? [...preconvertedAnon] : [];
     for (const ce of blk.entities ?? []) {
       if (ce.type === 'ATTDEF') {
         const ae = ce as any;
@@ -2012,9 +2086,12 @@ export function dwgDatabaseToCadDocument(
         }
         continue;
       }
-      childEntities.push(...convertAndTrack(ce));
+      if (!preconvertedAnon) {
+        pushAll(childEntities, convertAndTrack(ce));
+      }
     }
     if (childEntities.length === 0 && attDefs.length === 0 && upper.startsWith('*')) continue;
+    if (decodedBlkName === '__proto__' || decodedBlkName === 'constructor' || decodedBlkName === 'prototype') continue;
     blocks[decodedBlkName] = {
       name: decodedBlkName,
       basePoint: basePt,
@@ -2275,6 +2352,74 @@ function injectInventorBlockReferences(libredwg: LibreDwg, dwgPtr: number, datab
 }
 
 /**
+ * Pre-conversion safety scanner that checks raw LibreDWG `DWG_TYPE_TABLE` (722) and
+ * `DWG_TYPE_MINSERT` (8) row/column counts via dynapi BEFORE `libredwg.convertEx(dwgPtr)`
+ * materializes potentially huge rowHeight/colWidth/cell arrays in JS/WASM memory.
+ */
+export function validateDwgPtrBudgets(libredwg: LibreDwg, dwgPtr: number): void {
+  const ld = libredwg as any;
+  if (
+    typeof ld?.dwg_get_num_objects !== 'function' ||
+    typeof ld?.dwg_get_object !== 'function' ||
+    typeof ld?.dwg_object_get_fixedtype !== 'function' ||
+    typeof ld?.dwg_object_to_entity_tio !== 'function' ||
+    typeof ld?.dwg_dynapi_entity_data !== 'function'
+  ) {
+    return;
+  }
+  const DWG_TYPE_MINSERT = 8;
+  const DWG_TYPE_TABLE = 722;
+  let tableCellsRemaining = MAX_DWG_TABLE_CELLS;
+  let minsertRemaining = MAX_DWG_MINSERT_INSTANCES;
+
+  const numObjs = Number(ld.dwg_get_num_objects(dwgPtr) ?? 0);
+  if (!Number.isFinite(numObjs) || numObjs <= 0) return;
+
+  for (let i = 0; i < numObjs; i++) {
+    const obj = ld.dwg_get_object(dwgPtr, i);
+    if (!obj) continue;
+    const fixedtype = Number(ld.dwg_object_get_fixedtype(obj));
+    const dxfname =
+      typeof ld.dwg_object_get_dxfname === 'function'
+        ? String(ld.dwg_object_get_dxfname(obj) ?? '').toUpperCase()
+        : '';
+
+    if (fixedtype === DWG_TYPE_TABLE || dxfname === 'ACAD_TABLE') {
+      const tio = ld.dwg_object_to_entity_tio(obj);
+      if (!tio) continue;
+      const rawRows = Math.max(1, Math.trunc(Number(ld.dwg_dynapi_entity_data(tio, 'num_rows')) || 1));
+      const rawCols = Math.max(1, Math.trunc(Number(ld.dwg_dynapi_entity_data(tio, 'num_cols')) || 1));
+      const needed = rawRows * rawCols;
+      if (
+        rawCols > MAX_DWG_TABLE_COLS ||
+        rawRows > MAX_DWG_TABLE_ROWS ||
+        !Number.isSafeInteger(needed) ||
+        needed > tableCellsRemaining
+      ) {
+        throw new Error(
+          `DWG import aborted [ERR_DWG_TABLE_BUDGET]: ACAD_TABLE (${rawRows}x${rawCols}) exceeds document safety budget (${MAX_DWG_TABLE_CELLS} cells).`,
+        );
+      }
+      tableCellsRemaining -= needed;
+    } else if (fixedtype === DWG_TYPE_MINSERT) {
+      const tio = ld.dwg_object_to_entity_tio(obj);
+      if (!tio) continue;
+      const rawRows = Math.max(1, Math.trunc(Number(ld.dwg_dynapi_entity_data(tio, 'num_rows')) || 1));
+      const rawCols = Math.max(1, Math.trunc(Number(ld.dwg_dynapi_entity_data(tio, 'num_cols')) || 1));
+      if (rawCols > 1 || rawRows > 1) {
+        const needed = rawRows * rawCols;
+        if (!Number.isSafeInteger(needed) || needed > minsertRemaining) {
+          throw new Error(
+            `DWG import aborted [ERR_DWG_MINSERT_BUDGET]: MINSERT (${rawCols}x${rawRows}) exceeds document safety budget (${MAX_DWG_MINSERT_INSTANCES} instances).`,
+          );
+        }
+        minsertRemaining -= needed;
+      }
+    }
+  }
+}
+
+/**
  * Convert an already-decoded LibreDWG pointer (R13–R2024 DWG or DXF) into a Free2dCad `CadDocument`,
  * recovering full 2-line angular dimension endpoints, rational spline weights, layout plot settings,
  * raw text strings, STYLE fixed text heights, and Inventor `ACIDBLOCKREFERENCE` views via dynapi.
@@ -2285,6 +2430,7 @@ export function convertLibreDwgPtrToCadDocument(
   name: string,
   versionHint?: string,
 ): { doc: CadDocument; unknownEntityCount: number } {
+  validateDwgPtrBudgets(libredwg, dwgPtr);
   const { database, stats } = libredwg.convertEx(dwgPtr);
   injectInventorBlockReferences(libredwg, dwgPtr, database);
   const ang2lnMap = extractAng2LnMap(libredwg, dwgPtr);
@@ -2446,7 +2592,7 @@ export async function parseDwg(
         }
       }
       if (truncated) {
-        throw new Error(`Failed to decode DWG "${fileName}": truncated or corrupt AC1004 DWG file.`);
+        throw new Error('Failed to decode DWG [ERR_DWG_AC1004_CORRUPT]: truncated or corrupt AC1004 DWG file.');
       }
     }
     const dxfBytes = libredwg.dwg_write_dxf(arrayBuffer);
@@ -2611,7 +2757,7 @@ export async function parseDwg(
         }
       }
       throw new Error(
-        `Failed to decode DWG "${fileName}": corrupt or invalid DWG file (header "${version}", LibreDWG error ${dwgReadError}).`,
+        `Failed to decode DWG [ERR_DWG_CORRUPT]: corrupt or invalid DWG file (header "${version}", LibreDWG error ${dwgReadError}).`,
       );
     }
     recoveredWithError = statusEval.recoveredWithError;
@@ -2641,7 +2787,7 @@ export async function parseDwg(
     if (doc.entities.length === 0 && !hasPaperEnts) {
       if (recoveredWithError !== undefined) {
         throw new Error(
-          `Failed to decode DWG "${fileName}": corrupt or invalid DWG file (header "${version}", LibreDWG error ${dwgReadError}).`,
+          `Failed to decode DWG [ERR_DWG_CORRUPT]: corrupt or invalid DWG file (header "${version}", LibreDWG error ${dwgReadError}).`,
         );
       }
       const fallbackDxf = libredwg.dwg_write_dxf(arrayBuffer);

@@ -1,0 +1,93 @@
+name: CI (PR & Main Verification)
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    name: Verify (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+
+    steps:
+      - name: Checkout Desk2D
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+
+      - name: Install root dependencies
+        run: npm ci
+
+      - name: Install test-lab dependencies
+        run: npm --prefix test-lab ci
+
+      - name: Secret hygiene scan
+        run: npm run check-secrets
+
+      - name: Typecheck app (src/)
+        run: npm run typecheck
+
+      - name: Typecheck CLI & MCP server
+        run: node test-lab/scripts/typecheck-agent.mjs
+
+      - name: Run Vitest suite
+        run: npm test
+
+      - name: Verify GPL-3.0-compatible licenses (root & test-lab)
+        run: |
+          npm run check-licenses
+          node scripts/check-licenses.mjs --dir test-lab/node_modules
+
+      - name: Build experimental v2 AI bundle sanity check
+        run: npm run build:ai
+
+      - name: Build clean v1 production bundle
+        env:
+          VITE_ENABLE_AI: 'false'
+          VITE_TEST_HOOKS: 'false'
+        run: npm run build
+
+      - name: Verify website feedback API
+        run: npm --prefix website run test:feedback
+
+      - name: Cache website third-party GPL source archives (Linux)
+        if: runner.os == 'Linux'
+        uses: actions/cache@v4
+        with:
+          path: website/.cache/third-party
+          key: ${{ runner.os }}-website-third-party-${{ hashFiles('package-lock.json', 'website/tools/build-app.mjs') }}
+
+      - name: Verify website online app build & privacy/CSP audit (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          npm --prefix website run build:app
+          npm --prefix website run test:audit
+
+      - name: Smoke-test Windows desktop launchers (App & Web)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          powershell -NoProfile -ExecutionPolicy Bypass -File .\desktop\Launch-Desk2D-App.ps1 -SmokeTest
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          powershell -NoProfile -ExecutionPolicy Bypass -File .\desktop\Launch-Desk2D-App.ps1 -Web -SmokeTest
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }

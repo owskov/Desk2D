@@ -910,11 +910,21 @@ tbody[hidden] { display: none; }
   border: 1px solid var(--line-2);
   background: var(--panel);
   max-width: 760px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
 }
 .fb-form {
   display: flex;
   flex-direction: column;
   gap: 18px;
+}
+.fb-form[hidden],
+.fb-file-list[hidden],
+.fb-error[hidden],
+.fb-fallback[hidden],
+.fb-success[hidden] {
+  display: none;
 }
 .fb-field {
   display: flex;

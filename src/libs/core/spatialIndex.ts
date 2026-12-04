@@ -344,16 +344,35 @@ export interface DocumentSceneIndex {
   totalExpandedLeaves: number;
 }
 
-const sceneIndexCache = new WeakMap<CadDocument, DocumentSceneIndex>();
+export const SCENE_INDEX_LRU_MAX = 8;
+
+interface SceneIndexLruEntry {
+  index: DocumentSceneIndex;
+  textStylesRef: CadDocument['textStyles'];
+  dimStyleRef: CadDocument['dimStyle'];
+  dimStylesRef: CadDocument['dimStyles'];
+  settingsRef: CadDocument['settings'];
+}
+
+const sceneIndexLru: SceneIndexLruEntry[] = [];
 
 export function computeLayerVisSignature(doc: CadDocument): string {
   const layers = doc.layers;
-  let sig = `${layers.length}:`;
+  let sig = `${layers.length};`;
   for (let i = 0; i < layers.length; i++) {
     const l = layers[i];
-    sig += l.visible && !l.frozen ? '1' : '0';
+    // Length-prefix layer names so Xref names containing `|` or `:` can never collide
+    sig += `${l.name.length}:${l.name}:${l.visible && !l.frozen ? '1' : '0'};`;
   }
   return sig;
+}
+
+export function clearDocumentSceneIndexCache(): void {
+  sceneIndexLru.length = 0;
+}
+
+export function getDocumentSceneIndexCacheSize(): number {
+  return sceneIndexLru.length;
 }
 
 export function getOrCreateDocumentSceneIndex(
@@ -367,21 +386,47 @@ export function getOrCreateDocumentSceneIndex(
   const blockCount = Object.keys(doc.blocks).length;
   const layerVisSig = computeLayerVisSignature(doc);
 
-  const cached = sceneIndexCache.get(doc);
-  if (
-    cached &&
-    cached.entitiesRef === entities &&
-    cached.entitiesLen === entitiesLen &&
-    cached.firstEnt === firstEnt &&
-    cached.lastEnt === lastEnt &&
-    cached.blocksRef === doc.blocks &&
-    cached.blockCount === blockCount &&
-    cached.layerVisSig === layerVisSig
-  ) {
-    return cached;
+  // Bounded structural LRU lookup:
+  // 1. Shallow document clones (e.g. buildSnapDoc, pan/zoom renderDoc, Paper Space vpDoc) share
+  //    geometry & style refs and hit cache directly instead of rebuilding BVH per frame/mousemove.
+  // 2. Edits to textStyles, dimStyle, dimStyles, settings, or layers always invalidate stale BBoxes.
+  // 3. Historical undoStack snapshots are evicted automatically past SCENE_INDEX_LRU_MAX instead of
+  //    retaining up to 80+ full BVHs and expanded blocks in RAM.
+  for (let i = sceneIndexLru.length - 1; i >= 0; i--) {
+    const slot = sceneIndexLru[i];
+    const entry = slot.index;
+    if (
+      entry.entitiesRef === entities &&
+      entry.entitiesLen === entitiesLen &&
+      entry.firstEnt === firstEnt &&
+      entry.lastEnt === lastEnt &&
+      entry.blocksRef === doc.blocks &&
+      entry.blockCount === blockCount &&
+      entry.layerVisSig === layerVisSig &&
+      slot.textStylesRef === doc.textStyles &&
+      slot.dimStyleRef === doc.dimStyle &&
+      slot.dimStylesRef === doc.dimStyles &&
+      slot.settingsRef === doc.settings
+    ) {
+      if (i !== sceneIndexLru.length - 1) {
+        sceneIndexLru.splice(i, 1);
+        sceneIndexLru.push(slot);
+      }
+      return entry;
+    }
   }
+
   const built = builder(doc, layerVisSig);
-  sceneIndexCache.set(doc, built);
+  sceneIndexLru.push({
+    index: built,
+    textStylesRef: doc.textStyles,
+    dimStyleRef: doc.dimStyle,
+    dimStylesRef: doc.dimStyles,
+    settingsRef: doc.settings,
+  });
+  if (sceneIndexLru.length > SCENE_INDEX_LRU_MAX) {
+    sceneIndexLru.shift();
+  }
   return built;
 }
 
