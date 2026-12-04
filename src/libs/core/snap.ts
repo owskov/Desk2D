@@ -43,6 +43,8 @@ import {
   entityToPrimitives,
   getCachedSplinePoints,
   getDocumentSceneIndex,
+  getPdfUnderlayFrameCorners,
+  getPdfUnderlayWorldEntities,
   isLargeDocumentForIndex,
   transformEntityByMatrix,
 } from './entityOps';
@@ -734,6 +736,28 @@ function collectEntitySnapCandidates(
           { x: entity.position.x, y: entity.position.y + entity.height },
         ].map((p) => rotatePoint(p, entity.position, entity.rotation));
         for (const c of corners) push(c, 'endpoint', 2);
+      }
+      break;
+    }
+    case 'pdfunderlay': {
+      if (!entity.snapEnabled) break;
+      if (m.endpoint) {
+        const corners = getPdfUnderlayFrameCorners(entity);
+        for (const c of corners) push(c, 'endpoint', 1);
+      }
+      if (m.node) push(entity.position, 'node', 2);
+      if (depth < 3) {
+        const cachedChildren = getPdfUnderlayWorldEntities(entity, true, doc);
+        const pad = aperture * 1.5;
+        const cMinX = cursor.x - pad;
+        const cMaxX = cursor.x + pad;
+        const cMinY = cursor.y - pad;
+        const cMaxY = cursor.y + pad;
+        for (const item of cachedChildren) {
+          const bb = item.bbox;
+          if (bb.maxX < cMinX || bb.minX > cMaxX || bb.maxY < cMinY || bb.minY > cMaxY) continue;
+          collectEntitySnapCandidates(item.entity, cursor, basePoint, doc, aperture, out, depth + 1);
+        }
       }
       break;
     }

@@ -92,11 +92,12 @@ export const FEATURE_REGISTRY: readonly FeatureGroupSpec[] = [
       'UNDO', 'REDO', 'SELECT', 'SELECTALL', 'QSELECT',
       'LAYER', 'LAYISO', 'LAYUNISO', 'LAYOFF', 'LAYON', 'LAYLCK', 'LAYULK',
       'LAYFRZ', 'LAYTHW', 'LAYMCUR', 'LAYMRG', 'LAYDEL', 'CETRANSPARENCY', 'PURGE',
-      'PROPERTIES', 'UNITS', 'OPTIONS', 'DEFAULTAPPS', 'CAL', 'HELP', 'FEEDBACK',
+      'PROPERTIES', 'UNITS', 'OPTIONS', 'DEFAULTAPPS', 'LANGUAGE', 'CAL', 'HELP', 'FEEDBACK',
       'ORTHO', 'GRID', 'POLAR', 'OSNAP', 'OTRACK', 'DYNMODE', 'LWT',
       'PERSISTSEL', 'GRANULARUNDO', 'HPGAPTOL', 'HATCHLEAKS', 'UNITSWITCH',
-      'NEW', 'PLOT', 'DWGOUT', 'DXFOUT', 'SVGOUT', 'SAVE', 'PDFIMPORT', 'SVGIMPORT',
-      'IMAGECLIP',
+      'NEW', 'PLOT', 'TILEDPLOT', 'DWGOUT', 'DXFOUT', 'SVGOUT', 'SAVE',
+      'PDFIMPORT', 'PDFATTACH', 'PDFCLIP', 'SVGIMPORT', 'IMAGETRACE', 'IMPORTPOINTS',
+      'IMAGECLIP', 'STDPART', 'GEAR',
     ],
   },
   {
@@ -165,7 +166,7 @@ export const FEATURE_REGISTRY: readonly FeatureGroupSpec[] = [
     l3TestLabVerified: false,
     ownerApproved: false,
     commands: [
-      'TABLE', 'TOLERANCE', 'FIELD', 'SPELL', 'ARCTEXT', 'STYLE', 'DIMSTYLE', 'SECTIONSTYLE',
+      'TABLE', 'DATALINK', 'TOLERANCE', 'FIELD', 'SPELL', 'ARCTEXT', 'STYLE', 'DIMSTYLE', 'SECTIONSTYLE',
       'QDIM', 'DIMJOGGED', 'DIMSPACE', 'DIMBREAK', 'DIMINSPECT', 'MLEADERALIGN',
       'CANNOSCALE', 'DIMAUTOSPACE', 'TCOUNT', 'WORKSHEET', 'STROKEFONT',
     ],
@@ -178,7 +179,8 @@ export const FEATURE_REGISTRY: readonly FeatureGroupSpec[] = [
     l3TestLabVerified: false,
     ownerApproved: false,
     commands: [
-      'APPLOAD', 'SCRIPT', 'JSRUN', 'ALIASEDIT', 'AICHAT',
+      'APPLOAD', 'SCRIPT', 'JSRUN', 'ALIASEDIT',
+      ...((typeof __FREE2DCAD_ENABLE_AI__ !== 'undefined' ? __FREE2DCAD_ENABLE_AI__ : true) ? ['AICHAT'] : []),
     ],
   },
   {
@@ -195,7 +197,7 @@ export const FEATURE_REGISTRY: readonly FeatureGroupSpec[] = [
   },
   {
     id: 'power_edit_tools',
-    label: 'Power Edit & Express Tools',
+    label: 'Power Edit & CAD Utilities',
     summary: 'Break-at-point, reverse, oops, lasso/fence selection, text explode/burst/case, slots & curve fitting.',
     tier: 'preview',
     l3TestLabVerified: false,
@@ -203,7 +205,7 @@ export const FEATURE_REGISTRY: readonly FeatureGroupSpec[] = [
     commands: [
       'BREAKATPOINT', 'REVERSE', 'OOPS', 'SPLINEDIT',
       'LASSO', 'FENCE', 'SELECTSIMILAR', 'SELLAYER', 'SELOPENCRV', 'SELCLOSED', 'SELDUPLICATES', 'SELZERO',
-      'TXTEXP', 'BURST', 'TCASE', 'FLATTEN', 'NCOPY', 'GOTOURL', 'PURE2D',
+      'TXTEXP', 'BURST', 'TCASE', 'FLATTEN', 'NCOPY', 'ISOPROJECT', 'GOTOURL', 'PURE2D',
       'SYMOFFSET', 'MIDLINE', 'SLOT', 'SLOTEQUAL', 'RESTORECORNER', 'FILLETRAD',
       'MSTRETCH', 'ARRAYEDIT', 'CALIBRATE', 'SIMPLIFYCURVES',
     ],
@@ -216,7 +218,7 @@ export const FEATURE_REGISTRY: readonly FeatureGroupSpec[] = [
     l3TestLabVerified: false,
     ownerApproved: false,
     commands: [
-      'LAYOUT', 'MVIEW', 'PAGESETUP', 'PUBLISH', 'PLOTSTYLE', 'ETRANSMIT', 'TEMPLATE',
+      'LAYOUT', 'MVIEW', 'PAGESETUP', 'PUBLISH', 'SHEETSET', 'PLOTSTYLE', 'ETRANSMIT', 'TEMPLATE',
       'VPLAYER', 'VPORTS', 'ISOPLANE', 'LAYERSTATE', 'SAVEGIT', 'DWGOUTMODERN',
     ],
   },

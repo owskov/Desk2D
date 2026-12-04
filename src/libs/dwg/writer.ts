@@ -40,6 +40,7 @@ import {
   makeArrowTriangle,
   mtextLineBaselines,
   resolveDimStyle,
+  getPdfUnderlayWorldEntities,
   resolveDynamicInsertEntities,
   sampleSplineEntity,
   testWidePolylineInsidePolygons,
@@ -1105,6 +1106,19 @@ export function writeDwg(doc: CadDocument): Uint8Array {
           if (hasClip) activeClips.push(e.clipPolygon!);
           try {
             for (const ch of e.entities) emitEntity(transformEntityByMatrix(ch, m), depth + 1);
+          } finally {
+            if (hasClip) activeClips.pop();
+          }
+        }
+        break;
+      }
+      case 'pdfunderlay': {
+        const cached = getPdfUnderlayWorldEntities(e, false, doc);
+        if (cached.length > 0) {
+          const hasClip = Boolean(e.clipPolygon && e.clipPolygon.length >= 3);
+          if (hasClip) activeClips.push(e.clipPolygon!);
+          try {
+            for (const item of cached) emitEntity(item.entity, depth + 1);
           } finally {
             if (hasClip) activeClips.pop();
           }

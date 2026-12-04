@@ -86,6 +86,7 @@ import {
   LineEntity,
   MLineEntity,
   MTextEntity,
+  PdfUnderlayEntity,
   SplineEntity,
   PolylineEntity,
   TextEntity,
@@ -93,6 +94,7 @@ import {
   XrefEntity,
 } from './types';
 import { isEntityVisible } from './colors';
+import { parseRichMText } from './richMtext';
 import {
   CompiledInsert,
   DocumentSceneIndex,
@@ -132,8 +134,22 @@ function fastDeepCloneEntity<T extends CadEntity>(entity: T): T {
     case 'point':
     case 'text':
     case 'mtext':
-    case 'image':
       return { ...entity, position: { x: entity.position.x, y: entity.position.y } };
+    case 'image':
+      return {
+        ...entity,
+        position: { x: entity.position.x, y: entity.position.y },
+        ...(entity.clipPolygon ? { clipPolygon: entity.clipPolygon.map((p) => ({ x: p.x, y: p.y })) } : {}),
+      };
+    case 'pdfunderlay':
+      return {
+        ...entity,
+        position: { x: entity.position.x, y: entity.position.y },
+        // Immutable structural sharing: never deep-clone every PDF page on MOVE/ROTATE/SCALE/MIRROR preview or undo!
+        pages: entity.pages,
+        ...(entity.pageDimensions ? { pageDimensions: entity.pageDimensions } : {}),
+        ...(entity.clipPolygon ? { clipPolygon: entity.clipPolygon.map((p) => ({ x: p.x, y: p.y })) } : {}),
+      };
     case 'xline':
     case 'ray':
       return {
@@ -258,13 +274,116 @@ export function mtextLineBaselines(
   e: Pick<MTextEntity, 'position' | 'text' | 'height' | 'rotation' | 'lineSpacing'>,
   overrideText?: string,
 ): Array<{ text: string; pos: Point2D }> {
-  const lines = (overrideText ?? e.text).split('\n');
+  const richLines = parseRichMText(overrideText ?? e.text, { height: e.height });
   const step = e.height * (e.lineSpacing || 1.35);
   const upAngle = e.rotation + Math.PI * 0.5;
-  return lines.map((text, i) => ({
-    text,
-    pos: polarPoint(e.position, -(e.height + i * step), upAngle),
-  }));
+  return richLines.map((rl, i) => {
+    const plain = rl.spans
+      .map((sp) => (sp.stack ? `${sp.stack.top}${sp.stack.divider}${sp.stack.bottom}` : sp.text))
+      .join('');
+    const indent = (rl.indentEm ?? 0) * e.height;
+    const basePos = polarPoint(e.position, -(e.height + i * step), upAngle);
+    return {
+      text: plain,
+      pos: indent !== 0 ? polarPoint(basePos, indent, e.rotation) : basePos,
+    };
+  });
+}
+
+// ---------- PDF UNDERLAY CACHED WORLD GEOMETRY HELPERS (GAP-07) ----------
+
+export interface CachedPdfUnderlayChild {
+  entity: CadEntity;
+  bbox: BBox;
+}
+
+interface PdfUnderlayCacheEntry {
+  key: string;
+  unclipped: CachedPdfUnderlayChild[];
+  clipped?: CachedPdfUnderlayChild[];
+}
+
+const pdfUnderlayWorldCache = new WeakMap<PdfUnderlayEntity, PdfUnderlayCacheEntry>();
+
+export function getPdfUnderlayPageSize(entity: PdfUnderlayEntity): { width: number; height: number } {
+  const idx = Math.max(0, Math.min(entity.pages.length - 1, (entity.pageNumber || 1) - 1));
+  const dim = entity.pageDimensions?.[idx];
+  if (dim && Number.isFinite(dim.width) && dim.width > 0 && Number.isFinite(dim.height) && dim.height > 0) {
+    return dim;
+  }
+  return { width: entity.width, height: entity.height };
+}
+
+export function getPdfUnderlayMatrix(entity: PdfUnderlayEntity): Matrix2D {
+  const sx = entity.scale;
+  const sy = entity.mirrored ? -entity.scale : entity.scale;
+  return matBlockTransform(entity.position, entity.rotation, sx, sy, { x: 0, y: 0 });
+}
+
+export function getPdfUnderlayFrameCorners(entity: PdfUnderlayEntity): Point2D[] {
+  const { width, height } = getPdfUnderlayPageSize(entity);
+  const m = getPdfUnderlayMatrix(entity);
+  return [
+    matApply(m, { x: 0, y: 0 }),
+    matApply(m, { x: width, y: 0 }),
+    matApply(m, { x: width, y: height }),
+    matApply(m, { x: 0, y: height }),
+  ];
+}
+
+const PDF_UNDERLAY_FALLBACK_DOC = {
+  blocks: {},
+  textStyles: [],
+  dimStyles: [],
+  layers: [],
+  entities: [],
+  dimStyle: { textHeight: 2.5, arrowSize: 2.5, extLineOffset: 1, extLineExtend: 1.5, precision: 2, scaleFactor: 1 },
+} as unknown as CadDocument;
+
+/**
+ * Return WeakMap-cached world-space child entities + precomputed BBoxes for a `PdfUnderlayEntity`'s
+ * active page. Zero per-frame or per-mousemove deep clones!
+ */
+export function getPdfUnderlayWorldEntities(
+  entity: PdfUnderlayEntity,
+  applyClip = false,
+  doc?: CadDocument,
+): readonly CachedPdfUnderlayChild[] {
+  const bboxDoc = doc ?? PDF_UNDERLAY_FALLBACK_DOC;
+  const pageIdx = Math.max(0, Math.min(Math.max(0, entity.pages.length - 1), (entity.pageNumber || 1) - 1));
+  const clipSig =
+    entity.clipPolygon && entity.clipPolygon.length >= 3
+      ? entity.clipPolygon.map((p) => `${p.x.toFixed(4)},${p.y.toFixed(4)}`).join(';')
+      : '';
+  const key = `${pageIdx}|${entity.position.x}|${entity.position.y}|${entity.rotation}|${entity.scale}|${entity.mirrored ? 1 : 0}|${entity.layer}|${clipSig}`;
+
+  let entry = pdfUnderlayWorldCache.get(entity);
+  if (!entry || entry.key !== key) {
+    const pageEnts = entity.pages[pageIdx] ?? [];
+    const xm = getPdfUnderlayMatrix(entity);
+    const unclipped: CachedPdfUnderlayChild[] = [];
+    for (const ch of pageEnts) {
+      const wCh = transformEntityByMatrix(ch, xm);
+      wCh.layer = entity.layer;
+      const bb = entityBBox(wCh, bboxDoc);
+      unclipped.push({ entity: wCh, bbox: bb });
+    }
+    entry = { key, unclipped };
+    pdfUnderlayWorldCache.set(entity, entry);
+  }
+
+  if (!applyClip || !entity.clipPolygon || entity.clipPolygon.length < 3) {
+    return entry.unclipped;
+  }
+  if (!entry.clipped) {
+    const clippedEnts = clipEntitiesToPolygon(
+      entry.unclipped.map((c) => c.entity),
+      entity.clipPolygon,
+      doc,
+    );
+    entry.clipped = clippedEnts.map((ce) => ({ entity: ce, bbox: entityBBox(ce, bboxDoc) }));
+  }
+  return entry.clipped;
 }
 
 /**
@@ -870,6 +989,17 @@ export function clipEntitiesToPolygon(
         }
         break;
       }
+      case 'pdfunderlay': {
+        const nextClips =
+          e.clipPolygon && e.clipPolygon.length >= 3
+            ? booleanLoops2D([e.clipPolygon.slice()], [clipLoop], 'intersect')
+            : [clipLoop.slice()];
+        for (let i = 0; i < nextClips.length; i++) {
+          if (nextClips[i].length < 3) continue;
+          out.push({ ...e, id: i === 0 ? e.id : createId(), clipPolygon: nextClips[i] });
+        }
+        break;
+      }
       case 'xref': {
         const nextXref = cloneEntity(e);
         if (
@@ -1207,9 +1337,13 @@ function stretchLocalBlockEntity(
     case 'insert':
     case 'tolerance':
     case 'table':
+      e.position = shiftPt(e.position);
+      break;
     case 'image':
     case 'xref':
+    case 'pdfunderlay':
       e.position = shiftPt(e.position);
+      if (e.clipPolygon) e.clipPolygon = e.clipPolygon.map(shiftPt);
       break;
   }
   return e;
@@ -2361,9 +2495,13 @@ export function entityBBox(entity: CadEntity, doc: CadDocument, depth = 0, skipS
       return bboxFromPoints(corners);
     }
     case 'mtext': {
-      const lines = entity.text.split('\n');
-      const w = Math.max(entity.width, entity.height * 3);
-      const h = lines.length * entity.height * (entity.lineSpacing || 1.35);
+      const richLines = parseRichMText(entity.text, { height: entity.height });
+      const maxPlainLen = richLines.reduce((acc, rl) => {
+        const len = rl.spans.reduce((s, sp) => s + (sp.stack ? Math.max(sp.stack.top.length, sp.stack.bottom.length) + 1 : sp.text.length) * sp.heightScale, 0);
+        return Math.max(acc, len + (rl.indentEm ?? 0));
+      }, 0);
+      const w = Math.max(entity.width, maxPlainLen * entity.height * 0.62, entity.height * 3);
+      const h = Math.max(1, richLines.length) * entity.height * (entity.lineSpacing || 1.35);
       const corners = [
         { x: entity.position.x, y: entity.position.y },
         { x: entity.position.x + w, y: entity.position.y },
@@ -2535,6 +2673,12 @@ export function entityBBox(entity: CadEntity, doc: CadDocument, depth = 0, skipS
         { x: entity.position.x, y: entity.position.y + entity.height },
       ].map((p) => rotatePoint(p, entity.position, entity.rotation));
       return bboxFromPoints(corners);
+    }
+    case 'pdfunderlay': {
+      if (entity.clipPolygon && entity.clipPolygon.length >= 3) {
+        return bboxFromPoints(entity.clipPolygon);
+      }
+      return bboxFromPoints(getPdfUnderlayFrameCorners(entity));
     }
     case 'insert': {
       if (!skipSceneIndex && depth === 0 && isLargeDocumentForIndex(doc)) {
@@ -2746,7 +2890,8 @@ export function entityDistanceToPoint(entity: CadEntity, p: Point2D, doc: CadDoc
       return best;
     }
     case 'table':
-    case 'image': {
+    case 'image':
+    case 'pdfunderlay': {
       const bb = entityBBox(entity, doc);
       if (bboxContainsPoint(bb, p)) return 0.5;
       const cx = Math.max(bb.minX, Math.min(p.x, bb.maxX));
@@ -3398,9 +3543,13 @@ export function entityMatchesBox(
       return loopsIntersectRect([corners], box);
     }
     case 'mtext': {
-      const lines = entity.text.split('\n');
-      const w = Math.max(entity.width, entity.height * 3);
-      const h = lines.length * entity.height * (entity.lineSpacing || 1.35);
+      const richLines = parseRichMText(entity.text, { height: entity.height });
+      const maxPlainLen = richLines.reduce((acc, rl) => {
+        const len = rl.spans.reduce((s, sp) => s + (sp.stack ? Math.max(sp.stack.top.length, sp.stack.bottom.length) + 1 : sp.text.length) * sp.heightScale, 0);
+        return Math.max(acc, len + (rl.indentEm ?? 0));
+      }, 0);
+      const w = Math.max(entity.width, maxPlainLen * entity.height * 0.62, entity.height * 3);
+      const h = Math.max(1, richLines.length) * entity.height * (entity.lineSpacing || 1.35);
       const corners = [
         { x: entity.position.x, y: entity.position.y },
         { x: entity.position.x + w, y: entity.position.y },
@@ -3729,6 +3878,11 @@ export function entityToPrimitives(entity: CadEntity, doc: CadDocument, depth = 
       }
       return children.filter((c) => isEntityVisible(c, doc)).flatMap((c) => entityToPrimitives(c, doc, depth + 1));
     }
+    case 'pdfunderlay': {
+      if (!entity.snapEnabled) return [];
+      const cached = getPdfUnderlayWorldEntities(entity, true, doc);
+      return cached.flatMap((c) => entityToPrimitives(c.entity, doc, depth + 1));
+    }
     default:
       return [];
   }
@@ -3835,6 +3989,7 @@ export function translateEntity<T extends CadEntity>(entity: T, dx: number, dy: 
       e.position = mv(e.position);
       break;
     case 'image':
+    case 'pdfunderlay':
       e.position = mv(e.position);
       if (e.clipPolygon) e.clipPolygon = e.clipPolygon.map(mv);
       break;
@@ -3843,7 +3998,7 @@ export function translateEntity<T extends CadEntity>(entity: T, dx: number, dy: 
   return e;
 }
 
-const AREA_FILL_TYPES = new Set<CadEntity['type']>(['hatch', 'gradient', 'region', 'wipeout', 'image']);
+const AREA_FILL_TYPES = new Set<CadEntity['type']>(['hatch', 'gradient', 'region', 'wipeout', 'image', 'pdfunderlay']);
 
 /**
  * Shared 2-pass CAD object picker used by both canvas selection and interactive commands:
@@ -4060,6 +4215,7 @@ export function rotateEntity<T extends CadEntity>(
       e.position = rt(e.position);
       break;
     case 'image':
+    case 'pdfunderlay':
       e.position = rt(e.position);
       e.rotation = normalizeAngle(e.rotation + angleRad);
       if (e.clipPolygon) e.clipPolygon = e.clipPolygon.map(rt);
@@ -4184,6 +4340,11 @@ export function scaleEntity<T extends CadEntity>(
       e.position = sc(e.position);
       e.width *= absF;
       e.height *= absF;
+      if (e.clipPolygon) e.clipPolygon = e.clipPolygon.map(sc);
+      break;
+    case 'pdfunderlay':
+      e.position = sc(e.position);
+      e.scale *= absF;
       if (e.clipPolygon) e.clipPolygon = e.clipPolygon.map(sc);
       break;
   }
@@ -4393,6 +4554,12 @@ export function mirrorEntity<T extends CadEntity>(
     case 'xref':
       e.position = mr(e.position);
       e.scaleY = -e.scaleY;
+      e.rotation = mirrorAngle(e.rotation);
+      if (e.clipPolygon) e.clipPolygon = e.clipPolygon.map(mr);
+      break;
+    case 'pdfunderlay':
+      e.position = mr(e.position);
+      e.mirrored = !e.mirrored;
       e.rotation = mirrorAngle(e.rotation);
       if (e.clipPolygon) e.clipPolygon = e.clipPolygon.map(mr);
       break;
@@ -4844,6 +5011,64 @@ export function transformEntityByMatrix(entity: CadEntity, m: Matrix2D): CadEnti
       e.scaleY = 1;
       break;
     }
+    case 'pdfunderlay': {
+      const mInner = getPdfUnderlayMatrix(e);
+      const mTotal = matMultiply(m, mInner);
+      const len1 = Math.hypot(mTotal.a, mTotal.b);
+      const len2 = Math.hypot(mTotal.c, mTotal.d);
+      const dot = mTotal.a * mTotal.c + mTotal.b * mTotal.d;
+      const isSimilarity =
+        len1 > 1e-9 &&
+        Math.abs(len1 - len2) / len1 < 1e-4 &&
+        Math.abs(dot) / (len1 * len2) < 1e-4;
+      if (isSimilarity) {
+        const det = mTotal.a * mTotal.d - mTotal.b * mTotal.c;
+        e.position = { x: mTotal.e, y: mTotal.f };
+        e.scale = len1;
+        e.rotation = normalizeAngle(Math.atan2(mTotal.b, mTotal.a));
+        e.mirrored = det < 0;
+        if (e.clipPolygon) e.clipPolygon = e.clipPolygon.map(tx);
+      } else {
+        // Non-uniform / sheared transform: compute exact transformed AABB per page (supports mixed page sizes!)
+        const curIdx = Math.max(0, Math.min(Math.max(0, e.pages.length - 1), (e.pageNumber || 1) - 1));
+        const pageBounds = e.pages.map((_pg, idx) => {
+          const dim = e.pageDimensions?.[idx] ?? { width: e.width, height: e.height };
+          const c0 = matApply(mTotal, { x: 0, y: 0 });
+          const c1 = matApply(mTotal, { x: dim.width, y: 0 });
+          const c2 = matApply(mTotal, { x: dim.width, y: dim.height });
+          const c3 = matApply(mTotal, { x: 0, y: dim.height });
+          const minX = Math.min(c0.x, c1.x, c2.x, c3.x);
+          const maxX = Math.max(c0.x, c1.x, c2.x, c3.x);
+          const minY = Math.min(c0.y, c1.y, c2.y, c3.y);
+          const maxY = Math.max(c0.y, c1.y, c2.y, c3.y);
+          return { minX, minY, width: Math.max(1e-3, maxX - minX), height: Math.max(1e-3, maxY - minY) };
+        });
+        const activeBound = pageBounds[curIdx] ?? { minX: mTotal.e, minY: mTotal.f, width: e.width, height: e.height };
+        e.pages = e.pages.map((pg, idx) => {
+          const b = pageBounds[idx] ?? activeBound;
+          const mShift: Matrix2D = {
+            a: mTotal.a,
+            b: mTotal.b,
+            c: mTotal.c,
+            d: mTotal.d,
+            e: mTotal.e - b.minX,
+            f: mTotal.f - b.minY,
+          };
+          return pg.map((ch) => transformEntityByMatrix(ch, mShift));
+        });
+        e.position = { x: activeBound.minX, y: activeBound.minY };
+        e.width = activeBound.width;
+        e.height = activeBound.height;
+        if (e.pageDimensions) {
+          e.pageDimensions = pageBounds.map((b) => ({ width: b.width, height: b.height }));
+        }
+        e.rotation = 0;
+        e.scale = 1;
+        e.mirrored = false;
+        if (e.clipPolygon) e.clipPolygon = e.clipPolygon.map(tx);
+      }
+      break;
+    }
     case 'gradient': {
       e.loops = e.loops.map((l) => l.map(tx));
       const ga = (e.angle * Math.PI) / 180;
@@ -5194,6 +5419,16 @@ export function explodeEntity(entity: CadEntity, doc: CadDocument): CadEntity[] 
     return [{ ...style, id: createId(), type: 'polyline', vertices: entity.points.map((p) => ({ x: p.x, y: p.y })), closed: true }];
   }
 
+  if (entity.type === 'pdfunderlay') {
+    const cached = getPdfUnderlayWorldEntities(entity, true, doc);
+    if (cached.length === 0) return null;
+    return cached.map((c) => ({
+      ...cloneEntity(c.entity),
+      id: createId(),
+      layer: entity.layer,
+    }));
+  }
+
   if (entity.type === 'table') {
     const out: CadEntity[] = [];
     const totalW = entity.colWidths.reduce((a, b) => a + b, 0);
@@ -5445,6 +5680,7 @@ export function getEntityGrips(entity: CadEntity): EntityGrip[] {
     }
     case 'tolerance':
     case 'xref':
+    case 'pdfunderlay':
       return [{ entityId: entity.id, gripId: 'pos', point: entity.position, kind: 'center' }];
     case 'arctext':
       return [{ entityId: entity.id, gripId: 'center', point: entity.center, kind: 'center' }];
@@ -5546,9 +5782,16 @@ export function applyEntityGripMove(entity: CadEntity, gripId: string, newPos: P
       return translateEntity(e, newPos.x - c.x, newPos.y - c.y);
     }
     case 'tolerance':
-    case 'xref':
       e.position = { ...newPos };
       break;
+    case 'xref':
+    case 'pdfunderlay': {
+      const dx = newPos.x - e.position.x;
+      const dy = newPos.y - e.position.y;
+      e.position = { ...newPos };
+      if (e.clipPolygon) e.clipPolygon = e.clipPolygon.map((p) => ({ x: p.x + dx, y: p.y + dy }));
+      break;
+    }
     case 'arctext':
       e.center = { ...newPos };
       break;
@@ -5562,8 +5805,12 @@ export function applyEntityGripMove(entity: CadEntity, gripId: string, newPos: P
       e.position = { ...newPos };
       break;
     case 'image':
-      if (gripId === 'pos') e.position = { ...newPos };
-      else if (gripId === 'corner') {
+      if (gripId === 'pos') {
+        const dx = newPos.x - e.position.x;
+        const dy = newPos.y - e.position.y;
+        e.position = { ...newPos };
+        if (e.clipPolygon) e.clipPolygon = e.clipPolygon.map((p) => ({ x: p.x + dx, y: p.y + dy }));
+      } else if (gripId === 'corner') {
         const local = rotatePoint(newPos, e.position, -e.rotation);
         const nw = Math.max(5, local.x - e.position.x);
         const nh = Math.max(5, local.y - e.position.y);

@@ -16,11 +16,17 @@ import {
 } from '@core/index';
 import {
   applyKerfCompensation,
+  CAM_TOOL_LIBRARY,
+  CamCutterComp,
+  CamDrillCycle,
+  CamPostProcessor,
   exportDocumentToGcode,
+  GcodeSimulationResult,
   generateFingerJointPanel,
   generateTabAndSlotPair,
   getDefaultCamParamsForUnits,
   nestParts2D,
+  simulateGcodeToolpath,
 } from '@cam/index';
 import { generateElectricalCrossRefReport } from '@niche/index';
 import { applyJsPluginDelta, runSandboxedJsPlugin, tryApplyJsPluginDelta } from '@scripting/index';
@@ -199,6 +205,12 @@ export const V4StudioDialog: React.FC<V4StudioDialogProps> = ({
   const [sheetH, setSheetH] = useState(initialCam.sheetH);
   const [partSpacing, setPartSpacing] = useState(initialCam.partSpacing);
   const [kerfW, setKerfW] = useState(initialCam.kerfW);
+  const [camToolId, setCamToolId] = useState<string>(CAM_TOOL_LIBRARY[0].id);
+  const [camPost, setCamPost] = useState<CamPostProcessor>('grbl');
+  const [camComp, setCamComp] = useState<CamCutterComp>('none');
+  const [camDrill, setCamDrill] = useState<CamDrillCycle>('none');
+  const [camSim, setCamSim] = useState<GcodeSimulationResult | null>(null);
+  const [camSimStep, setCamSimStep] = useState(0);
   const [cutDepth, setCutDepth] = useState(initialCam.cutDepth);
   const [stepDown, setStepDown] = useState(initialCam.stepDown);
   const [feedRate, setFeedRate] = useState(initialCam.feedRate);
@@ -578,38 +590,172 @@ export const V4StudioDialog: React.FC<V4StudioDialogProps> = ({
 
             <hr style={{ opacity: 0.2 }} />
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 8 }}>
+              <label>
+                Tool Library
+                <select
+                  value={camToolId}
+                  onChange={(e) => {
+                    setCamToolId(e.target.value);
+                    const tool = CAM_TOOL_LIBRARY.find((t) => t.id === e.target.value);
+                    if (tool) {
+                      const k = camGcodeUnit === 'in' ? 1 / 25.4 : 1;
+                      setStepDown(Number((tool.stepDownMm * k).toFixed(3)));
+                      setFeedRate(Math.round(tool.feedRateMmMin * k));
+                    }
+                  }}
+                >
+                  {CAM_TOOL_LIBRARY.map((t) => (
+                    <option key={t.id} value={t.id}>T{t.toolNumber}: {t.name}</option>
+                  ))}
+                </select>
+              </label>
+              <label>
+                Post-Processor
+                <select value={camPost} onChange={(e) => setCamPost(e.target.value as CamPostProcessor)}>
+                  <option value="grbl">GRBL (ISO)</option>
+                  <option value="linuxcnc">LinuxCNC</option>
+                  <option value="mach3">Mach3 / Mach4</option>
+                  <option value="fanuc">Fanuc (O-prog)</option>
+                  <option value="marlin">Marlin CNC</option>
+                </select>
+              </label>
+              <label>
+                Radius Comp
+                <select value={camComp} onChange={(e) => setCamComp(e.target.value as CamCutterComp)}>
+                  <option value="none">None (Centerline)</option>
+                  <option value="G41">G41 (Left)</option>
+                  <option value="G42">G42 (Right)</option>
+                </select>
+              </label>
+              <label>
+                Drill Cycle
+                <select value={camDrill} onChange={(e) => setCamDrill(e.target.value as CamDrillCycle)}>
+                  <option value="none">None</option>
+                  <option value="G81">G81 (Standard Drill)</option>
+                  <option value="G83">G83 (Peck Drill)</option>
+                </select>
+              </label>
               <label>Cut Depth ({camGcodeUnit})<input type="number" step={camGcodeUnit === 'in' ? '0.025' : '0.5'} value={cutDepth} onChange={(e) => setCutDepth(Number(e.target.value))} /></label>
               <label>Step Down ({camGcodeUnit})<input type="number" step={camGcodeUnit === 'in' ? '0.01' : '0.25'} value={stepDown} onChange={(e) => setStepDown(Number(e.target.value))} /></label>
               <label>Feed Rate ({camGcodeUnit}/min)<input type="number" step={camGcodeUnit === 'in' ? '5' : '50'} value={feedRate} onChange={(e) => setFeedRate(Number(e.target.value))} /></label>
               <label>Holding Tabs (0 = off)<input type="number" min={0} max={16} step={1} value={holdingTabs} onChange={(e) => setHoldingTabs(Math.min(16, Math.max(0, Math.floor(Number(e.target.value) || 0))))} /></label>
             </div>
-            <button
-              type="button"
-              className="mini-btn accent"
-              disabled={camBusy}
-              onClick={() => {
-                const ids = selectedIds.size > 0 ? [...selectedIds] : undefined;
-                const res = exportDocumentToGcode(doc, ids, {
-                  cutDepth,
-                  stepDown,
-                  feedRate,
-                  holdingTabs,
-                  units: camGcodeUnit,
-                });
-                if (res.error) {
-                  setCamMsg(`G-code export blocked: ${res.error}`);
-                  return;
-                }
-                onDownloadText(`${doc.name.replace(/\W+/g, '_')}.nc`, res.gcode, 'text/plain');
-                setCamMsg(
-                  `Exported GRBL/ISO G-code (${res.pathCount} paths, ${res.passCount} passes${
-                    res.skippedCount > 0 ? `, ${res.skippedCount} non-cut entity/entities skipped` : ''
-                  }).`,
-                );
-              }}
-            >
-              Export 2D CAM G-Code (.nc)
-            </button>
+            <div style={{ display: 'flex', gap: 8 }}>
+              <button
+                type="button"
+                className="mini-btn"
+                disabled={camBusy}
+                onClick={() => {
+                  const ids = selectedIds.size > 0 ? [...selectedIds] : undefined;
+                  const tool = CAM_TOOL_LIBRARY.find((t) => t.id === camToolId);
+                  const res = exportDocumentToGcode(doc, ids, {
+                    cutDepth,
+                    stepDown,
+                    feedRate,
+                    holdingTabs,
+                    units: camGcodeUnit,
+                    postProcessor: camPost,
+                    toolNumber: tool?.toolNumber ?? 1,
+                    toolDiameter: tool ? (camGcodeUnit === 'in' ? tool.diameterMm / 25.4 : tool.diameterMm) : undefined,
+                    spindleRpm: tool?.spindleRpm ?? 12000,
+                    cutterComp: camComp,
+                    drillCycle: camDrill,
+                  });
+                  if (res.error) {
+                    setCamSim(null);
+                    setCamMsg(`Simulation blocked: ${res.error}`);
+                    return;
+                  }
+                  const sim = simulateGcodeToolpath(res.gcode);
+                  setCamSim(sim);
+                  setCamSimStep(sim.segments.length);
+                  setCamMsg(
+                    `Simulated [${camPost.toUpperCase()}]: ${sim.segments.length} moves, cut ${sim.totalCutDistance.toFixed(1)} ${sim.units}, rapid ${sim.totalRapidDistance.toFixed(1)} ${sim.units}, drills=${sim.drillCount}, est. ${sim.estimatedTimeSec.toFixed(1)}s.`,
+                  );
+                }}
+              >
+                Simulate 2D Toolpath
+              </button>
+              <button
+                type="button"
+                className="mini-btn accent"
+                disabled={camBusy}
+                onClick={() => {
+                  const ids = selectedIds.size > 0 ? [...selectedIds] : undefined;
+                  const tool = CAM_TOOL_LIBRARY.find((t) => t.id === camToolId);
+                  const res = exportDocumentToGcode(doc, ids, {
+                    cutDepth,
+                    stepDown,
+                    feedRate,
+                    holdingTabs,
+                    units: camGcodeUnit,
+                    postProcessor: camPost,
+                    toolNumber: tool?.toolNumber ?? 1,
+                    toolDiameter: tool ? (camGcodeUnit === 'in' ? tool.diameterMm / 25.4 : tool.diameterMm) : undefined,
+                    spindleRpm: tool?.spindleRpm ?? 12000,
+                    cutterComp: camComp,
+                    drillCycle: camDrill,
+                  });
+                  if (res.error) {
+                    setCamMsg(`G-code export blocked: ${res.error}`);
+                    return;
+                  }
+                  onDownloadText(`${doc.name.replace(/\W+/g, '_')}.nc`, res.gcode, 'text/plain');
+                  setCamMsg(
+                    `Exported ${camPost.toUpperCase()} G-code (${res.pathCount} paths, ${res.passCount} passes${
+                      res.skippedCount > 0 ? `, ${res.skippedCount} non-cut entity/entities skipped` : ''
+                    }).`,
+                  );
+                }}
+              >
+                Export 2D CAM G-Code (.nc)
+              </button>
+            </div>
+            {camSim && camSim.segments.length > 0 && (() => {
+              const spanX = Math.max(1e-3, camSim.bbox.maxX - camSim.bbox.minX);
+              const spanY = Math.max(1e-3, camSim.bbox.maxY - camSim.bbox.minY);
+              const span = Math.max(spanX, spanY);
+              const pad = span * 0.08;
+              const sw = span * 0.008;
+              return (
+                <div style={{ border: '1px solid var(--border-bright)', borderRadius: 6, padding: 8, background: 'var(--bg-elevated)' }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: 11, marginBottom: 4 }}>
+                    <span>2D Toolpath Preview (step {camSimStep}/{camSim.segments.length}) — Cyan: Cut · Amber: Rapid · Green: Drill</span>
+                    <input
+                      type="range"
+                      aria-label="Simulation step"
+                      min={1}
+                      max={camSim.segments.length}
+                      value={Math.min(camSimStep, camSim.segments.length)}
+                      onChange={(e) => setCamSimStep(Number(e.target.value))}
+                      style={{ width: 150 }}
+                    />
+                  </div>
+                  <svg
+                    viewBox={`${camSim.bbox.minX - pad} ${-camSim.bbox.maxY - pad} ${spanX + pad * 2} ${spanY + pad * 2}`}
+                    style={{ width: '100%', height: 140, background: 'var(--bg-canvas)', borderRadius: 4, border: '1px solid var(--border)' }}
+                  >
+                    {camSim.segments.slice(0, camSimStep).map((seg, idx) => {
+                      if (seg.kind === 'drill') {
+                        return <circle key={idx} cx={seg.to.x} cy={-seg.to.y} r={sw * 2.5} fill="#22c55e" />;
+                      }
+                      return (
+                        <line
+                          key={idx}
+                          x1={seg.from.x}
+                          y1={-seg.from.y}
+                          x2={seg.to.x}
+                          y2={-seg.to.y}
+                          stroke={seg.kind === 'rapid' ? '#f59e0b' : '#38bdf8'}
+                          strokeWidth={sw}
+                          strokeDasharray={seg.kind === 'rapid' ? `${sw * 3} ${sw * 2}` : undefined}
+                        />
+                      );
+                    })}
+                  </svg>
+                </div>
+              );
+            })()}
             {camMsg && <div style={{ fontSize: 12, color: 'var(--accent)' }}>{camMsg}</div>}
           </div>
         )}

@@ -749,6 +749,32 @@ export function getDefaultCamParamsForUnits(units: CadUnit): CamUnitDefaults {
   }
 }
 
+export type CamPostProcessor = 'grbl' | 'linuxcnc' | 'mach3' | 'fanuc' | 'marlin';
+export type CamCutterComp = 'none' | 'G41' | 'G42';
+export type CamDrillCycle = 'none' | 'G81' | 'G83';
+
+export interface CamToolPreset {
+  id: string;
+  toolNumber: number;
+  name: string;
+  kind: 'endmill' | 'vbit' | 'drill' | 'laser';
+  diameterMm: number;
+  flutes: number;
+  spindleRpm: number;
+  feedRateMmMin: number;
+  plungeRateMmMin: number;
+  stepDownMm: number;
+}
+
+export const CAM_TOOL_LIBRARY: readonly CamToolPreset[] = [
+  { id: 'em-3mm', toolNumber: 1, name: '3.0mm 2F Flat Endmill (Wood/Alu)', kind: 'endmill', diameterMm: 3.0, flutes: 2, spindleRpm: 16000, feedRateMmMin: 900, plungeRateMmMin: 300, stepDownMm: 1.5 },
+  { id: 'em-6mm', toolNumber: 2, name: '6.0mm 2F Flat Endmill (Plywood/MDF)', kind: 'endmill', diameterMm: 6.0, flutes: 2, spindleRpm: 14000, feedRateMmMin: 1400, plungeRateMmMin: 400, stepDownMm: 3.0 },
+  { id: 'em-1.5mm', toolNumber: 3, name: '1.5mm 2F Detail Endmill (PCB/Acrylic)', kind: 'endmill', diameterMm: 1.5, flutes: 2, spindleRpm: 20000, feedRateMmMin: 450, plungeRateMmMin: 150, stepDownMm: 0.6 },
+  { id: 'dr-5mm', toolNumber: 4, name: '5.0mm Twist Drill (HSS)', kind: 'drill', diameterMm: 5.0, flutes: 2, spindleRpm: 3000, feedRateMmMin: 200, plungeRateMmMin: 180, stepDownMm: 2.0 },
+  { id: 'vb-60', toolNumber: 5, name: '60° V-Bit Engraving Cutter', kind: 'vbit', diameterMm: 6.0, flutes: 2, spindleRpm: 18000, feedRateMmMin: 600, plungeRateMmMin: 200, stepDownMm: 1.0 },
+  { id: 'laser-10w', toolNumber: 6, name: '10W Diode / CO2 Laser (0.2mm Kerf)', kind: 'laser', diameterMm: 0.2, flutes: 0, spindleRpm: 1000, feedRateMmMin: 1200, plungeRateMmMin: 1200, stepDownMm: 1.0 },
+];
+
 export interface GcodeExportOptions {
   cutDepth: number;
   stepDown?: number;
@@ -762,6 +788,24 @@ export interface GcodeExportOptions {
   tabHeight?: number;
   units?: 'mm' | 'in';
   includeNonPrintableLayers?: boolean;
+  /** Target CNC controller post-processor (default 'grbl') (GAP-13) */
+  postProcessor?: CamPostProcessor;
+  /** Tool number for T<n> M6 tool-change header (default 1) (GAP-13) */
+  toolNumber?: number;
+  /** Tool diameter in output units (used for drill recognition & header comment) (GAP-13) */
+  toolDiameter?: number;
+  /** Controller-side cutter radius compensation G41 (left) / G42 (right) with G40 cancel (GAP-13) */
+  cutterComp?: CamCutterComp;
+  /** Canned drilling cycle for POINT entities & small drill circles (G81 standard / G83 peck) (GAP-13) */
+  drillCycle?: CamDrillCycle;
+  /** Peck increment Q for G83 peck drilling (default = stepDown) (GAP-13) */
+  peckDepth?: number;
+  /** Retract plane R for G81/G83 canned cycles (default = safeZ * 0.5) (GAP-13) */
+  retractZ?: number;
+  /** Enable flood coolant M8 / M9 (default false) (GAP-13) */
+  coolant?: boolean;
+  /** Program number O<n> for Fanuc post-processor (default 1001) */
+  programNumber?: number;
 }
 
 function subdivideLoopWithTabs(
@@ -897,12 +941,54 @@ export function exportDocumentToGcode(
   noPrintLayers.add('DEFPOINTS');
 
   const paths: Array<{ pts: Point2D[]; closed: boolean; area: number; isOuter: boolean; depth: number }> = [];
+  const drillHoles: Point2D[] = [];
   let skippedCount = 0;
+
+  const postProcessor: CamPostProcessor = options.postProcessor ?? 'grbl';
+  const postCaps: Record<
+    CamPostProcessor,
+    { supportsCutterComp: boolean; supportsCannedDrill: boolean; requireDecimal: boolean; parenComments: boolean }
+  > = {
+    grbl: { supportsCutterComp: false, supportsCannedDrill: false, requireDecimal: false, parenComments: false },
+    marlin: { supportsCutterComp: false, supportsCannedDrill: false, requireDecimal: false, parenComments: false },
+    linuxcnc: { supportsCutterComp: true, supportsCannedDrill: true, requireDecimal: false, parenComments: true },
+    mach3: { supportsCutterComp: true, supportsCannedDrill: true, requireDecimal: true, parenComments: true },
+    fanuc: { supportsCutterComp: true, supportsCannedDrill: true, requireDecimal: true, parenComments: true },
+  };
+  const caps = postCaps[postProcessor];
+  const toolNumber = Math.max(1, Math.floor(options.toolNumber ?? 1));
+  const requestedCutterComp: CamCutterComp = options.cutterComp ?? 'none';
+  const effectiveCutterComp: CamCutterComp = caps.supportsCutterComp ? requestedCutterComp : 'none';
+  const drillCycle: CamDrillCycle = options.drillCycle ?? 'none';
+  const toolDia = options.toolDiameter && options.toolDiameter > 0 ? options.toolDiameter : undefined;
+  const compMargin = outUnits === 'in' ? 0.01 : 0.25;
+  const minCompLead =
+    effectiveCutterComp !== 'none' && toolDia
+      ? Math.max(minUnitClamp, toolDia * 0.5 + compMargin)
+      : 0;
+  const effectiveLeadIn =
+    effectiveCutterComp !== 'none'
+      ? Math.max(leadIn, minCompLead)
+      : leadIn;
 
   for (const e of doc.entities) {
     if (idSet && !idSet.has(e.id)) continue;
     if (!isEntityVisible(e, doc)) continue;
     if (!options.includeNonPrintableLayers && noPrintLayers.has(e.layer.toUpperCase())) continue;
+
+    if (drillCycle !== 'none' && e.type === 'point') {
+      drillHoles.push(scalePt(e.position));
+      continue;
+    }
+    if (
+      drillCycle !== 'none' &&
+      e.type === 'circle' &&
+      toolDia !== undefined &&
+      e.radius * 2 * docToOut <= toolDia * 1.15
+    ) {
+      drillHoles.push(scalePt(e.center));
+      continue;
+    }
 
     const closedPts = entityToClosedPoints(e);
     if (closedPts) {
@@ -927,7 +1013,7 @@ export function exportDocumentToGcode(
     }
   }
 
-  if (paths.length === 0) {
+  if (paths.length === 0 && drillHoles.length === 0) {
     return {
       gcode: '',
       pathCount: 0,
@@ -954,6 +1040,43 @@ export function exportDocumentToGcode(
 
   // Cut open scribe/engraving paths & deepest nested contours FIRST, working outward to outer profiles LAST
   paths.sort((a, b) => b.depth - a.depth || a.area - b.area);
+
+  // Normalize closed loop winding when cutter radius compensation (G41/G42) is active so the
+  // compensated tool center ALWAYS offsets onto the waste side (never gouging the part!):
+  // - G41 (tool LEFT of motion): Outer profile -> CW (waste on left/outside), Inner cutout -> CCW (waste on left/inside)
+  // - G42 (tool RIGHT of motion): Outer profile -> CCW (waste on right/outside), Inner cutout -> CW (waste on right/inside)
+  if (effectiveCutterComp !== 'none') {
+    for (const p of paths) {
+      if (!p.closed || p.pts.length < 3) continue;
+      const isCCW = signedPolygonArea(p.pts) >= 0;
+      const wantCCW = effectiveCutterComp === 'G41' ? !p.isOuter : p.isOuter;
+      if (isCCW !== wantCCW) {
+        p.pts = [p.pts[0], ...p.pts.slice(1).reverse()];
+      }
+    }
+  }
+
+  // Nearest-neighbor sort on drill holes to minimize rapid travel
+  if (drillHoles.length > 2) {
+    const remaining = drillHoles.slice();
+    const sorted: Point2D[] = [];
+    let cur = pt(0, 0);
+    while (remaining.length > 0) {
+      let bestIdx = 0;
+      let bestD = Infinity;
+      for (let i = 0; i < remaining.length; i++) {
+        const d = dist(cur, remaining[i]);
+        if (d < bestD) {
+          bestD = d;
+          bestIdx = i;
+        }
+      }
+      const next = remaining.splice(bestIdx, 1)[0];
+      sorted.push(next);
+      cur = next;
+    }
+    drillHoles.splice(0, drillHoles.length, ...sorted);
+  }
 
   // Euclidean integer-thousandths distribution: EVERY emitted Z increment <= maxStepMils / 1000 <= rawStepDown!
   const passes: number[] = [];
@@ -991,17 +1114,54 @@ export function exportDocumentToGcode(
     };
   }
 
-  const fmt = (n: number) => Number(n.toFixed(3)).toString();
+  const fmt = (n: number) => {
+    const s = Number(n.toFixed(3)).toString();
+    if (caps.requireDecimal && !s.includes('.')) return `${s}.`;
+    return s;
+  };
   const qPt = (p: Point2D): Point2D => pt(Number(p.x.toFixed(3)), Number(p.y.toFixed(3)));
   const qAllPaths = paths.map((p) => ({ ref: p, pts: p.pts.map(qPt) }));
-  const lines: string[] = [
-    `; Desk2D v4.0 2D CAM G-Code (${paths.length} paths, ${passes.length} pass(es), skipped=${skippedCount})`,
-    'G17 G94 ; XY plane, units/min feed',
-    outUnits === 'in' ? 'G20 ; Inches' : 'G21 ; Millimeters',
-    'G90 ; Absolute positioning',
-    `G0 Z${fmt(safeZ)}`,
-    `M3 S${Math.round(rpm)}`,
-  ];
+  const comment = (txt: string) => (caps.parenComments ? `(${txt.replace(/[()]/g, '')})` : `; ${txt}`);
+  const withComment = (code: string, txt: string) =>
+    caps.parenComments ? `${code} (${txt.replace(/[()]/g, '')})` : `${code} ; ${txt}`;
+  const lines: string[] = [];
+  if (postProcessor === 'fanuc') {
+    lines.push('%');
+    lines.push(`O${String(Math.max(1, Math.min(9999, Math.floor(options.programNumber ?? 1001)))).padStart(4, '0')}`);
+  } else if (postProcessor === 'linuxcnc') {
+    lines.push('%');
+  }
+  lines.push(
+    comment(
+      `Desk2D 2D CAM G-Code [${postProcessor.toUpperCase()}] (${paths.length} paths, ${drillHoles.length} drill(s), ${passes.length} pass(es), skipped=${skippedCount})`,
+    ),
+  );
+  if (requestedCutterComp !== 'none' && !caps.supportsCutterComp) {
+    lines.push(
+      comment(`WARNING: ${postProcessor.toUpperCase()} does not support ${requestedCutterComp} cutter compensation; omitted for controller safety`),
+    );
+  }
+  if (drillCycle !== 'none' && drillHoles.length > 0 && !caps.supportsCannedDrill) {
+    lines.push(
+      comment(`NOTE: ${postProcessor.toUpperCase()} does not support canned ${drillCycle}; expanded to portable G0/G1 moves`),
+    );
+  }
+  if (postProcessor === 'fanuc' || postProcessor === 'linuxcnc' || postProcessor === 'mach3') {
+    lines.push('G17 G40 G80 G94');
+  } else if (postProcessor === 'marlin') {
+    lines.push(withComment('G17', 'XY plane'));
+  } else {
+    lines.push(withComment('G17 G94', 'XY plane, units/min feed'));
+  }
+  lines.push(outUnits === 'in' ? withComment('G20', 'Inches') : withComment('G21', 'Millimeters'));
+  lines.push(withComment('G90', 'Absolute positioning'));
+  if (postProcessor === 'fanuc' || postProcessor === 'linuxcnc' || postProcessor === 'mach3') {
+    lines.push(`T${toolNumber} M6`);
+    lines.push(`G43 H${toolNumber}`);
+  }
+  lines.push(`G0 Z${fmt(safeZ)}`);
+  lines.push(`M3 S${Math.round(rpm)}`);
+  if (options.coolant) lines.push('M8');
 
   const planned: Array<{
     pIdx: number;
@@ -1020,7 +1180,8 @@ export function exportDocumentToGcode(
     // Waste-side perpendicular lead-in verified at BOTH exact and 3-decimal output precision against ALL contours in the job!
     let leadPt = startPt;
     let hasLeadMove = false;
-    if (leadIn > 0 && path.pts.length >= 2) {
+    const pathLeadIn = path.closed ? effectiveLeadIn : leadIn;
+    if (pathLeadIn > 0 && path.pts.length >= 2) {
       const segDir = sub(path.pts[1], startPt);
       const sl = len(segDir);
       if (sl > 1e-6) {
@@ -1028,8 +1189,10 @@ export function exportDocumentToGcode(
         const isCCW = path.closed ? signedPolygonArea(path.pts) >= 0 : true;
         const outwardN = isCCW ? scale(leftN, -1) : leftN;
         const wasteN = path.isOuter ? outwardN : scale(outwardN, -1);
-        let effLead = leadIn;
+        let effLead = pathLeadIn;
+        const pathMinCompLead = path.closed ? minCompLead : 0;
         for (let attempt = 0; attempt < 8; attempt++) {
+          if (pathMinCompLead > 0 && effLead < pathMinCompLead) break;
           const cand = add(startPt, scale(wasteN, effLead));
           const midPt = pt((cand.x + startPt.x) * 0.5, (cand.y + startPt.y) * 0.5);
           const qCand = qPt(cand);
@@ -1267,15 +1430,68 @@ export function exportDocumentToGcode(
     }
   }
 
+  // Optional drilling cycle (native G81/G83 on Fanuc/LinuxCNC/Mach3; expanded portable G0/G1 on Grbl/Marlin)
+  if (drillHoles.length > 0 && drillCycle !== 'none') {
+    const retractZ = Math.max(0.5, Math.min(safeZ, options.retractZ ?? safeZ * 0.5));
+    const peckQ = Math.max(0.1, options.peckDepth ?? rawStepDown);
+    const drillZ = -cutDepth;
+    lines.push(comment(`Drilling Cycle ${drillCycle} (${drillHoles.length} hole(s))`));
+    lines.push(`G0 Z${fmt(safeZ)}`);
+    if (caps.supportsCannedDrill) {
+      const first = drillHoles[0];
+      if (drillCycle === 'G83') {
+        lines.push(`G98 G83 X${fmt(first.x)} Y${fmt(first.y)} Z${fmt(drillZ)} R${fmt(retractZ)} Q${fmt(peckQ)} F${fmt(plunge)}`);
+      } else {
+        lines.push(`G98 G81 X${fmt(first.x)} Y${fmt(first.y)} Z${fmt(drillZ)} R${fmt(retractZ)} F${fmt(plunge)}`);
+      }
+      for (let hi = 1; hi < drillHoles.length; hi++) {
+        lines.push(`X${fmt(drillHoles[hi].x)} Y${fmt(drillHoles[hi].y)}`);
+      }
+      lines.push('G80');
+      lines.push(`G0 Z${fmt(safeZ)}`);
+    } else {
+      // Expand G81/G83 into portable G0/G1 moves for controllers without canned cycles (Grbl/Marlin)
+      for (const hole of drillHoles) {
+        lines.push(`G0 X${fmt(hole.x)} Y${fmt(hole.y)}`);
+        lines.push(`G0 Z${fmt(retractZ)}`);
+        if (drillCycle === 'G83') {
+          let curDepth = 0;
+          while (curDepth < cutDepth - 1e-6) {
+            curDepth = Math.min(cutDepth, curDepth + peckQ);
+            lines.push(`G1 Z${fmt(-curDepth)} F${fmt(plunge)}`);
+            lines.push(`G0 Z${fmt(retractZ)}`);
+          }
+        } else {
+          lines.push(`G1 Z${fmt(drillZ)} F${fmt(plunge)}`);
+          lines.push(`G0 Z${fmt(retractZ)}`);
+        }
+        lines.push(`G0 Z${fmt(safeZ)}`);
+      }
+    }
+  }
+
   for (const { pIdx, path, startPt, leadPt, hasLeadMove, moves } of planned) {
-    lines.push(`; Path ${pIdx + 1} (${path.closed ? (path.isOuter ? 'Outer Profile' : 'Inner Cutout') : 'Open'})`);
+    lines.push(comment(`Path ${pIdx + 1} (${path.closed ? (path.isOuter ? 'Outer Profile' : 'Inner Cutout') : 'Open'})`));
+    const canApplyComp = effectiveCutterComp !== 'none' && path.closed && hasLeadMove && Boolean(toolDia && toolDia > 0);
+    if (effectiveCutterComp !== 'none' && !canApplyComp) {
+      const reason = !path.closed
+        ? 'open path has no closed side orientation'
+        : !(toolDia && toolDia > 0)
+          ? 'tool diameter is unknown'
+          : 'could not place safe lead-in >= tool radius';
+      lines.push(comment(`WARNING: ${effectiveCutterComp} skipped for Path ${pIdx + 1} (${reason}) to prevent controller alarm`));
+    }
     for (let passIdx = 0; passIdx < passes.length; passIdx++) {
       const zMils = -Math.round(passes[passIdx] * 1000);
       const z = zMils / 1000;
       lines.push(`G0 Z${fmt(safeZ)}`);
       lines.push(`G0 X${fmt(leadPt.x)} Y${fmt(leadPt.y)}`);
       lines.push(`G1 Z${fmt(z)} F${fmt(plunge)}`);
-      if (hasLeadMove) lines.push(`G1 X${fmt(startPt.x)} Y${fmt(startPt.y)} F${fmt(feed)}`);
+      if (canApplyComp) {
+        lines.push(`${effectiveCutterComp} D${toolNumber} G1 X${fmt(startPt.x)} Y${fmt(startPt.y)} F${fmt(feed)}`);
+      } else if (hasLeadMove) {
+        lines.push(`G1 X${fmt(startPt.x)} Y${fmt(startPt.y)} F${fmt(feed)}`);
+      }
 
       let curMils = zMils;
       for (const mv of moves) {
@@ -1289,17 +1505,308 @@ export function exportDocumentToGcode(
               lines.push(`G1 Z${fmt(stepMils / 1000)} F${fmt(plunge)}`);
             }
           }
-          lines.push(`G1 Z${fmt(targetMils / 1000)} F${fmt(plunge)}${mv.isTab ? ' ; Holding tab' : ''}`);
+          const zMove = `G1 Z${fmt(targetMils / 1000)} F${fmt(plunge)}`;
+          lines.push(mv.isTab ? withComment(zMove, 'Holding tab') : zMove);
           curMils = targetMils;
         }
         lines.push(`G1 X${fmt(mv.p.x)} Y${fmt(mv.p.y)} F${fmt(feed)}`);
+      }
+      if (canApplyComp) {
+        lines.push(`G40 G1 X${fmt(leadPt.x)} Y${fmt(leadPt.y)} F${fmt(feed)}`);
       }
     }
     lines.push(`G0 Z${fmt(safeZ)}`);
   }
 
-  lines.push('M5 ; Spindle stop', 'G0 X0 Y0', 'M2 ; End program');
-  return { gcode: lines.join('\n') + '\n', pathCount: paths.length, passCount: passes.length, skippedCount };
+  if (options.coolant) lines.push('M9');
+  lines.push(withComment('M5', 'Spindle stop'), `G0 X${fmt(0)} Y${fmt(0)}`);
+  if (postProcessor === 'fanuc' || postProcessor === 'mach3') {
+    lines.push('M30');
+    if (postProcessor === 'fanuc') lines.push('%');
+  } else if (postProcessor === 'linuxcnc') {
+    lines.push('M2');
+    lines.push('%');
+  } else {
+    lines.push(withComment('M2', 'End program'));
+  }
+  return {
+    gcode: lines.join('\n') + '\n',
+    pathCount: paths.length + drillHoles.length,
+    passCount: passes.length,
+    skippedCount,
+  };
+}
+
+// ============================================================================
+// GAP-13: 2D G-Code Toolpath Simulator
+// ============================================================================
+
+export interface GcodeSimSegment {
+  kind: 'rapid' | 'cut' | 'plunge' | 'drill';
+  from: Point2D;
+  to: Point2D;
+  zFrom: number;
+  zTo: number;
+  feedRate: number;
+  lineIndex: number;
+}
+
+export interface GcodeSimulationResult {
+  segments: GcodeSimSegment[];
+  units: 'mm' | 'in';
+  totalCutDistance: number;
+  totalRapidDistance: number;
+  drillCount: number;
+  estimatedTimeSec: number;
+  bbox: { minX: number; minY: number; maxX: number; maxY: number };
+}
+
+/**
+ * GAP-13: Parse standard 2D CNC G-Code (`G0`, `G1`, `G81`, `G83`, `G80`, `G20`/`G21`, `G90`/`G91`, `F`)
+ * into ordered 2D simulation segments with accurate travel metrics & cycle-time estimate.
+ */
+export function simulateGcodeToolpath(gcode: string, rapidRate?: number): GcodeSimulationResult {
+  const segments: GcodeSimSegment[] = [];
+  let units: 'mm' | 'in' = 'mm';
+  let absolute = true;
+  let modalMotion: 'G0' | 'G1' | 'G2' | 'G3' | 'G81' | 'G83' = 'G0';
+  let retractMode: 'G98' | 'G99' = 'G98';
+  let x = 0;
+  let y = 0;
+  let z = 0;
+  let initialZ = 0;
+  let feed = 800;
+  let drillZ = -3;
+  let drillR = 2;
+  let drillQ = 1;
+  let totalCutDistance = 0;
+  let totalRapidDistance = 0;
+  let drillCount = 0;
+  let estimatedTimeSec = 0;
+
+  const effRapidRate = () => {
+    if (rapidRate !== undefined && rapidRate > 0) return rapidRate;
+    return units === 'in' ? 120 : 3000;
+  };
+
+  let minX = Infinity;
+  let minY = Infinity;
+  let maxX = -Infinity;
+  let maxY = -Infinity;
+  const expand = (px: number, py: number) => {
+    if (px < minX) minX = px;
+    if (py < minY) minY = py;
+    if (px > maxX) maxX = px;
+    if (py > maxY) maxY = py;
+  };
+
+  const rawLines = gcode.split(/\r?\n/);
+  for (let lineIndex = 0; lineIndex < rawLines.length; lineIndex++) {
+    const stripped = rawLines[lineIndex]
+      .replace(/;.*$/, '')
+      .replace(/\([^)]*\)/g, '')
+      .trim()
+      .toUpperCase();
+    if (!stripped || stripped === '%') continue;
+
+    const tokens = stripped.match(/[A-Z][+-]?(?:\d+\.?\d*|\.\d+)/g);
+    if (!tokens) continue;
+
+    let nextX: number | null = null;
+    let nextY: number | null = null;
+    let nextZ: number | null = null;
+    let arcI: number | null = null;
+    let arcJ: number | null = null;
+    let wordR: number | null = null;
+    let wordQ: number | null = null;
+    let enteredCannedCycle = false;
+
+    for (const tok of tokens) {
+      const code = tok[0];
+      const val = parseFloat(tok.slice(1));
+      if (!Number.isFinite(val)) continue;
+      if (code === 'G') {
+        const g = Math.round(val);
+        if (g === 0) modalMotion = 'G0';
+        else if (g === 1) modalMotion = 'G1';
+        else if (g === 2) modalMotion = 'G2';
+        else if (g === 3) modalMotion = 'G3';
+        else if (g === 20) units = 'in';
+        else if (g === 21) units = 'mm';
+        else if (g === 90) absolute = true;
+        else if (g === 91) absolute = false;
+        else if (g === 98) retractMode = 'G98';
+        else if (g === 99) retractMode = 'G99';
+        else if (g === 81) {
+          modalMotion = 'G81';
+          enteredCannedCycle = true;
+        } else if (g === 83) {
+          modalMotion = 'G83';
+          enteredCannedCycle = true;
+        } else if (g === 80) modalMotion = 'G0';
+      } else if (code === 'X') nextX = absolute ? val : x + val;
+      else if (code === 'Y') nextY = absolute ? val : y + val;
+      else if (code === 'Z') nextZ = absolute ? val : z + val;
+      else if (code === 'I') arcI = val;
+      else if (code === 'J') arcJ = val;
+      else if (code === 'R') wordR = val;
+      else if (code === 'Q' && val > 0) wordQ = val;
+      else if (code === 'F' && val > 0) feed = val;
+    }
+
+    const rRate = effRapidRate();
+
+    if (modalMotion === 'G81' || modalMotion === 'G83') {
+      if (enteredCannedCycle) initialZ = z;
+      if (wordR !== null) drillR = wordR;
+      if (wordQ !== null) drillQ = wordQ;
+      if (nextZ !== null) drillZ = nextZ;
+      if (nextX !== null || nextY !== null) {
+        const tx = nextX ?? x;
+        const ty = nextY ?? y;
+        const rapidD = Math.hypot(tx - x, ty - y);
+        if (rapidD > 1e-6) {
+          segments.push({ kind: 'rapid', from: pt(x, y), to: pt(tx, ty), zFrom: z, zTo: z, feedRate: rRate, lineIndex });
+          totalRapidDistance += rapidD;
+          estimatedTimeSec += (rapidD / Math.max(1, rRate)) * 60;
+        }
+        const holeDepth = Math.max(0, drillR - drillZ);
+        let cutTravel = holeDepth;
+        let rapidVertical = Math.abs(z - drillR) + holeDepth;
+        if (modalMotion === 'G83' && drillQ > 1e-6 && holeDepth > drillQ) {
+          const pecks = Math.ceil(holeDepth / drillQ);
+          // Each peck plunges to new depth and retracts to R-plane
+          cutTravel = 0;
+          rapidVertical = Math.abs(z - drillR);
+          for (let pk = 1; pk <= pecks; pk++) {
+            const dPk = Math.min(holeDepth, pk * drillQ);
+            cutTravel += pk === 1 ? dPk : drillQ + Math.min(0.5, drillQ * 0.25);
+            rapidVertical += dPk * 2;
+          }
+        }
+        const finalZ = retractMode === 'G98' ? Math.max(initialZ, drillR) : drillR;
+        rapidVertical += Math.abs(finalZ - drillR);
+        segments.push({ kind: 'drill', from: pt(tx, ty), to: pt(tx, ty), zFrom: drillR, zTo: drillZ, feedRate: feed, lineIndex });
+        drillCount++;
+        totalCutDistance += cutTravel;
+        totalRapidDistance += rapidVertical;
+        estimatedTimeSec += (cutTravel / Math.max(1, feed)) * 60 + (rapidVertical / Math.max(1, rRate)) * 60;
+        expand(x, y);
+        expand(tx, ty);
+        x = tx;
+        y = ty;
+        z = finalZ;
+      }
+      continue;
+    }
+
+    if ((modalMotion === 'G2' || modalMotion === 'G3') && (nextX !== null || nextY !== null || arcI !== null || arcJ !== null)) {
+      const tx = nextX ?? x;
+      const ty = nextY ?? y;
+      const tz = nextZ ?? z;
+      const cw = modalMotion === 'G2';
+      let cx = x;
+      let cy = y;
+      let radius = 0;
+      let validArc = false;
+
+      if (arcI !== null || arcJ !== null) {
+        cx = x + (arcI ?? 0);
+        cy = y + (arcJ ?? 0);
+        radius = Math.hypot(x - cx, y - cy);
+        validArc = radius > 1e-6;
+      } else if (wordR !== null && Math.abs(wordR) > 1e-6) {
+        const dx = tx - x;
+        const dy = ty - y;
+        const chord = Math.hypot(dx, dy);
+        const absR = Math.abs(wordR);
+        if (chord > 1e-6 && absR >= chord * 0.5 - 1e-6) {
+          const h = Math.sqrt(Math.max(0, absR * absR - (chord * 0.5) * (chord * 0.5)));
+          const mx = (x + tx) * 0.5;
+          const my = (y + ty) * 0.5;
+          const nx = -dy / chord;
+          const ny = dx / chord;
+          // Choose center side matching CW/CCW and sign of R (R > 0 => minor arc <= 180°, R < 0 => major arc > 180°)
+          const leftSide = (cw ? -1 : 1) * (wordR > 0 ? 1 : -1);
+          cx = mx + nx * h * leftSide;
+          cy = my + ny * h * leftSide;
+          radius = absR;
+          validArc = true;
+        }
+      }
+
+      if (validArc) {
+        const startAng = Math.atan2(y - cy, x - cx);
+        const endAng = Math.atan2(ty - cy, tx - cx);
+        const isFullCircle = Math.hypot(tx - x, ty - y) < 1e-5;
+        let sweep: number;
+        if (isFullCircle) {
+          sweep = cw ? -Math.PI * 2 : Math.PI * 2;
+        } else if (cw) {
+          sweep = endAng - startAng;
+          if (sweep >= 0) sweep -= Math.PI * 2;
+        } else {
+          sweep = endAng - startAng;
+          if (sweep <= 0) sweep += Math.PI * 2;
+        }
+        const steps = Math.max(4, Math.min(72, Math.ceil(Math.abs(sweep) / (Math.PI / 18))));
+        let px = x;
+        let py = y;
+        let pz = z;
+        for (let s = 1; s <= steps; s++) {
+          const frac = s / steps;
+          const ang = startAng + sweep * frac;
+          const nx = s === steps ? tx : cx + radius * Math.cos(ang);
+          const ny = s === steps ? ty : cy + radius * Math.sin(ang);
+          const nz = z + (tz - z) * frac;
+          segments.push({ kind: 'cut', from: pt(px, py), to: pt(nx, ny), zFrom: pz, zTo: nz, feedRate: feed, lineIndex });
+          expand(px, py);
+          expand(nx, ny);
+          px = nx;
+          py = ny;
+          pz = nz;
+        }
+        const arcLen = Math.hypot(Math.abs(sweep) * radius, tz - z);
+        totalCutDistance += arcLen;
+        estimatedTimeSec += (arcLen / Math.max(1, feed)) * 60;
+        x = tx;
+        y = ty;
+        z = tz;
+        continue;
+      }
+    }
+
+    if (nextX === null && nextY === null && nextZ === null) continue;
+    const tx = nextX ?? x;
+    const ty = nextY ?? y;
+    const tz = nextZ ?? z;
+    const d3 = Math.hypot(tx - x, ty - y, tz - z);
+    if (d3 > 1e-6) {
+      const xyD = Math.hypot(tx - x, ty - y);
+      const isRapid = modalMotion === 'G0';
+      const kind: GcodeSimSegment['kind'] = isRapid ? 'rapid' : xyD <= 1e-6 && tz < z ? 'plunge' : 'cut';
+      const rate = isRapid ? rRate : feed;
+      segments.push({ kind, from: pt(x, y), to: pt(tx, ty), zFrom: z, zTo: tz, feedRate: rate, lineIndex });
+      if (isRapid) totalRapidDistance += d3;
+      else totalCutDistance += d3;
+      estimatedTimeSec += (d3 / Math.max(1, rate)) * 60;
+      expand(x, y);
+      expand(tx, ty);
+    }
+    x = tx;
+    y = ty;
+    z = tz;
+  }
+
+  return {
+    segments,
+    units,
+    totalCutDistance,
+    totalRapidDistance,
+    drillCount,
+    estimatedTimeSec,
+    bbox: Number.isFinite(minX) ? { minX, minY, maxX, maxY } : { minX: 0, minY: 0, maxX: 100, maxY: 100 },
+  };
 }
 
 export { translateEntity };

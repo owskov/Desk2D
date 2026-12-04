@@ -403,6 +403,12 @@ export async function runUiUxExperienceSuite({ recordHistory = false, releaseCan
         'CAM',
         'NEST',
         'JSRUN',
+        'IMAGETRACE',
+        'IMPORTPOINTS',
+        'SHEETSET',
+        'DATALINK',
+        'STDPART',
+        'TILEDPLOT',
       ];
       const testedModals = [];
       for (const cmd of modalCommands) {

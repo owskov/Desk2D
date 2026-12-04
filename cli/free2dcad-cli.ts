@@ -1,14 +1,58 @@
 #!/usr/bin/env node
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import fsp from 'node:fs/promises';
+import os from 'node:os';
 import path from 'node:path';
+import { execFile } from 'node:child_process';
+import { promisify } from 'node:util';
 import { fileURLToPath } from 'node:url';
 import {
   AgentSessionManager,
   executeAgentTool,
   base64ToBytes,
 } from '../src/libs/agent/index';
-import { createWorkspaceHostIO, MAX_WORKSPACE_FILE_BYTES } from '../mcp-server/workspaceFs';
+import { exportDocumentToPdf, exportTiledPdf } from '../src/libs/export/index';
+import { exportDocumentToDwgModern, type DwgExportVersion } from '../src/libs/dwg/index';
+import { createDefaultLayouts } from '../src/libs/core/index';
+import { createWorkspaceHostIO, MAX_WORKSPACE_FILE_BYTES, resolveSandboxedPath } from '../mcp-server/workspaceFs';
+
+const execFileAsync = promisify(execFile);
+
+/**
+ * GAP-12: Optional native GNU LibreDWG `dxf2dwg` bridge for true binary R2010/R2018 DWG export in Node/CLI.
+ * Uses `execFile` (zero shell invocation, zero command injection) inside an isolated temp directory.
+ */
+async function tryNativeDxf2DwgEncode(
+  dxfText: string,
+  targetVersion: DwgExportVersion,
+): Promise<Uint8Array | null> {
+  const versionFlag = targetVersion === 'AC1032' ? 'r2018' : targetVersion === 'AC1024' ? 'r2010' : 'r2000';
+  const tmpDir = await fsp.mkdtemp(path.join(os.tmpdir(), 'desk2d-dxf2dwg-'));
+  try {
+    const inPath = path.join(tmpDir, 'input.dxf');
+    const outPath = path.join(tmpDir, 'output.dwg');
+    await fsp.writeFile(inPath, dxfText, 'utf8');
+    await execFileAsync('dxf2dwg', [`--as=${versionFlag}`, '-y', '-o', outPath, inPath], {
+      timeout: 30000,
+      windowsHide: true,
+    });
+    const st = await fsp.stat(outPath);
+    if (!st.isFile() || st.size < 64 || st.size > MAX_WORKSPACE_FILE_BYTES) {
+      return null;
+    }
+    const outBytes = await fsp.readFile(outPath);
+    const hdr = outBytes.subarray(0, 6).toString('ascii');
+    if (hdr !== 'AC1032' && hdr !== 'AC1024' && hdr !== 'AC1015' && hdr !== 'AC1004') {
+      return null;
+    }
+    return new Uint8Array(outBytes);
+  } catch {
+    return null;
+  } finally {
+    await fsp.rm(tmpDir, { recursive: true, force: true }).catch(() => undefined);
+  }
+}
 
 function printUsage(): void {
   process.stdout.write(
@@ -24,8 +68,16 @@ function printUsage(): void {
       '  run <script.scr | code.lsp> [--in <file>] [--out <file>] [--format f2d|dxf|dwg|svg|pdf] [--units mm|cm|m|in|ft] [--json]',
       '      Run a CAD script (.scr) or CAD LISP (.lsp) file headlessly and optionally save output.',
       '',
-      '  convert <inFile> <outFile> [--format f2d|dxf|dwg|svg|pdf] [--theme light|dark] [--monochrome] [--json]',
+      '  convert <inFile> <outFile> [--format f2d|dxf|dwg|svg|pdf] [--theme light|dark] [--monochrome] [--pdf-layers] [--pdf-a] [--tiled] [--dwg-version AC1004|AC1024|AC1032] [--json]',
       '      Convert between .f2d, .dxf, .dwg, .pdf (input) and .f2d, .dxf, .dwg, .svg, .pdf (output).',
+      '',
+      '  dwg2pdf <inFile> [out.pdf] [--monochrome] [--pdf-layers] [--pdf-a] [--tiled] [--json]',
+      '  dwg2svg <inFile> [out.svg] [--theme light|dark] [--json]',
+      '  dwg2dxf <inFile> [out.dxf] [--json]',
+      '      Direct headless conversion shortcuts (QCAD-compatible ergonomics).',
+      '',
+      '  batch <inputDir> --out-dir <dir> --format pdf|svg|dxf|dwg|f2d [--recursive] [--monochrome] [--pdf-layers] [--pdf-a] [--tiled] [--json]',
+      '      Batch-convert all .dwg/.dxf/.f2d drawings in a directory headlessly.',
       '',
       '  diff <fileA> <fileB> [--tol 1e-6] [--json]',
       '      Compare two 2D CAD drawings and report removed, added, and unchanged entities.',
@@ -55,6 +107,11 @@ interface ParsedCli {
 const BOOLEAN_FLAGS = new Set([
   'json',
   'monochrome',
+  'pdf-layers',
+  'pdf-a',
+  'tiled',
+  'recursive',
+  'overwrite',
   'ids',
   'no-grid',
   'no-axes',
@@ -70,7 +127,9 @@ const VALUE_FLAGS = new Set([
   'workspace',
   'in',
   'out',
+  'out-dir',
   'format',
+  'dwg-version',
   'units',
   'tol',
   'width',
@@ -81,7 +140,31 @@ const VALUE_FLAGS = new Set([
 const COMMAND_SPECS: Record<string, { minPos: number; maxPos: number; allowedFlags: ReadonlySet<string> }> = {
   inspect: { minPos: 1, maxPos: 1, allowedFlags: new Set(['workspace', 'json']) },
   run: { minPos: 1, maxPos: 1, allowedFlags: new Set(['workspace', 'json', 'in', 'out', 'format', 'units']) },
-  convert: { minPos: 2, maxPos: 2, allowedFlags: new Set(['workspace', 'json', 'format', 'theme', 'monochrome']) },
+  convert: {
+    minPos: 2,
+    maxPos: 2,
+    allowedFlags: new Set(['workspace', 'json', 'format', 'theme', 'monochrome', 'pdf-layers', 'pdf-a', 'tiled', 'dwg-version']),
+  },
+  dwg2pdf: {
+    minPos: 1,
+    maxPos: 2,
+    allowedFlags: new Set(['workspace', 'json', 'monochrome', 'pdf-layers', 'pdf-a', 'tiled']),
+  },
+  dwg2svg: {
+    minPos: 1,
+    maxPos: 2,
+    allowedFlags: new Set(['workspace', 'json', 'theme']),
+  },
+  dwg2dxf: {
+    minPos: 1,
+    maxPos: 2,
+    allowedFlags: new Set(['workspace', 'json']),
+  },
+  batch: {
+    minPos: 1,
+    maxPos: 1,
+    allowedFlags: new Set(['workspace', 'json', 'out-dir', 'format', 'recursive', 'overwrite', 'theme', 'monochrome', 'pdf-layers', 'pdf-a', 'tiled']),
+  },
   diff: { minPos: 2, maxPos: 2, allowedFlags: new Set(['workspace', 'json', 'tol']) },
   preview: {
     minPos: 2,
@@ -188,7 +271,7 @@ function inferExportFormat(filePath: string, explicit?: string): 'f2d' | 'dxf' |
   throw new Error(`Unsupported output format "${candidate}". Use f2d, dxf, dwg, svg, or pdf.`);
 }
 
-function createCliHostIO(workspace?: string) {
+function createCliHostIO(workspace?: string, exclusiveWrite = false) {
   if (workspace) {
     const resolvedRoot = path.resolve(workspace);
     let st: fs.Stats;
@@ -200,9 +283,9 @@ function createCliHostIO(workspace?: string) {
     if (!st.isDirectory()) {
       throw new Error(`Workspace path "${resolvedRoot}" is not a directory.`);
     }
-    return createWorkspaceHostIO({ workspaceRoot: resolvedRoot, allowWrite: true, allowPngRaster: true });
+    return createWorkspaceHostIO({ workspaceRoot: resolvedRoot, allowWrite: true, allowPngRaster: true, exclusiveWrite });
   }
-  const defaultIO = createWorkspaceHostIO({ workspaceRoot: process.cwd(), allowWrite: true, allowPngRaster: true });
+  const defaultIO = createWorkspaceHostIO({ workspaceRoot: process.cwd(), allowWrite: true, allowPngRaster: true, exclusiveWrite });
   return {
     dwgWasmDir: defaultIO.dwgWasmDir,
     rasterizeSvgToPng: defaultIO.rasterizeSvgToPng,
@@ -227,14 +310,14 @@ function createCliHostIO(workspace?: string) {
       if (bytesWritten > MAX_WORKSPACE_FILE_BYTES) throw new Error('Output exceeds 32 MiB write limit.');
       const resolvedPath = path.resolve(filePath);
       await fsp.mkdir(path.dirname(resolvedPath), { recursive: true });
-      await fsp.writeFile(resolvedPath, content, 'utf8');
+      await fsp.writeFile(resolvedPath, content, { encoding: 'utf8', flag: exclusiveWrite ? 'wx' : 'w' });
       return { resolvedPath, bytesWritten };
     },
     async writeBinaryFile(filePath: string, bytes: Uint8Array) {
       if (bytes.length > MAX_WORKSPACE_FILE_BYTES) throw new Error('Output exceeds 32 MiB write limit.');
       const resolvedPath = path.resolve(filePath);
       await fsp.mkdir(path.dirname(resolvedPath), { recursive: true });
-      await fsp.writeFile(resolvedPath, bytes);
+      await fsp.writeFile(resolvedPath, bytes, { flag: exclusiveWrite ? 'wx' : 'w' });
       return { resolvedPath, bytesWritten: bytes.length };
     },
   };
@@ -359,14 +442,72 @@ export async function runCli(argv: string[]): Promise<number> {
       return 0;
     }
 
-    case 'convert': {
+    case 'convert':
+    case 'dwg2pdf':
+    case 'dwg2svg':
+    case 'dwg2dxf': {
       const inFile = positionals[0];
-      const outFile = positionals[1];
+      const shortcutExt = command === 'dwg2pdf' ? 'pdf' : command === 'dwg2svg' ? 'svg' : command === 'dwg2dxf' ? 'dxf' : undefined;
+      const outFile =
+        positionals[1] ??
+        `${inFile.replace(/\.[^.]+$/, '')}.${shortcutExt ?? 'pdf'}`;
       if (typeof flags.theme === 'string' && flags.theme !== 'light' && flags.theme !== 'dark') {
         throw new Error(`Invalid --theme "${flags.theme}". Expected "light" or "dark".`);
       }
-      const format = inferExportFormat(outFile, typeof flags.format === 'string' ? flags.format : undefined);
+      const format = inferExportFormat(outFile, shortcutExt ?? (typeof flags.format === 'string' ? flags.format : undefined));
       const openWarnings = await openOrThrowParseError(inFile);
+
+      // GAP-02 / GAP-05: Direct PDF export when --pdf-layers, --pdf-a, or --tiled is requested
+      if (format === 'pdf' && (flags['pdf-layers'] === true || flags['pdf-a'] === true || flags.tiled === true)) {
+        const doc = sessionMgr.getOrCreateSession('default').doc;
+        const baseLayout = doc.layouts[0] ?? createDefaultLayouts()[0];
+        const pdfBytes = flags.tiled === true
+          ? exportTiledPdf(doc, {
+              paperSize: baseLayout.paperSize,
+              orientation: baseLayout.orientation,
+              scale: baseLayout.scale > 0 ? baseLayout.scale : 1,
+              monochrome: flags.monochrome === true,
+              includeLayers: flags['pdf-layers'] === true,
+              pdfA: flags['pdf-a'] === true,
+            })
+          : exportDocumentToPdf(
+              doc,
+              {
+                ...baseLayout,
+                monochrome: flags.monochrome === true || baseLayout.monochrome,
+                includeLayers: flags['pdf-layers'] === true,
+                pdfA: flags['pdf-a'] === true,
+              },
+              { includeLayers: flags['pdf-layers'] === true, pdfA: flags['pdf-a'] === true },
+            );
+        const written = await hostIO.writeBinaryFile!(outFile, pdfBytes);
+        const summary = `Exported PDF (${written.bytesWritten} bytes${flags.tiled ? ', tiled 1:1' : ''}${flags['pdf-layers'] ? ', OCG layers' : ''}${flags['pdf-a'] ? ', archival XMP+sRGB' : ''}) -> ${written.resolvedPath}`;
+        emit({ ok: true, summary, path: written.resolvedPath, bytesWritten: written.bytesWritten }, summary, openWarnings);
+        return 0;
+      }
+
+      // GAP-12: Optional --dwg-version with native GNU LibreDWG `dxf2dwg` bridge fallback
+      if (format === 'dwg' && typeof flags['dwg-version'] === 'string') {
+        const ver = flags['dwg-version'].toUpperCase() as DwgExportVersion;
+        if (ver !== 'AC1004' && ver !== 'AC1024' && ver !== 'AC1032') {
+          throw new Error(`Invalid --dwg-version "${flags['dwg-version']}". Expected AC1004, AC1024, or AC1032.`);
+        }
+        const doc = sessionMgr.getOrCreateSession('default').doc;
+        const dwgRes = await exportDocumentToDwgModern(doc, {
+          version: ver,
+          includeCompanionDxf: false,
+          nativeEncoder: tryNativeDxf2DwgEncode,
+        });
+        const written = await hostIO.writeBinaryFile!(outFile, dwgRes.bytes);
+        const summary = `Exported ${dwgRes.actualVersion} DWG via ${dwgRes.encoderBackend} (${written.bytesWritten} bytes) -> ${written.resolvedPath}`;
+        emit(
+          { ok: true, summary, path: written.resolvedPath, actualVersion: dwgRes.actualVersion, encoderBackend: dwgRes.encoderBackend, warnings: dwgRes.warnings },
+          summary,
+          [...openWarnings, ...dwgRes.warnings],
+        );
+        return 0;
+      }
+
       const saveRes = await executeAgentTool(
         sessionMgr,
         'cad_save_or_export',
@@ -382,6 +523,301 @@ export async function runCli(argv: string[]): Promise<number> {
       if (!saveRes.ok) throw new Error(saveRes.error || saveRes.summary);
       emit({ ok: true, summary: saveRes.summary, data: saveRes.data }, saveRes.summary, openWarnings);
       return 0;
+    }
+
+    case 'batch': {
+      const workspaceRootReal =
+        typeof flags.workspace === 'string' ? fs.realpathSync(path.resolve(flags.workspace)) : null;
+      const canonicalizePath = (candidatePath: string, allowMissingLeaf = false): string => {
+        const resolved = workspaceRootReal
+          ? path.resolve(workspaceRootReal, candidatePath)
+          : path.resolve(candidatePath);
+        if (allowMissingLeaf) {
+          let cur = resolved;
+          while (!fs.existsSync(cur)) {
+            const parent = path.dirname(cur);
+            if (parent === cur) break;
+            cur = parent;
+          }
+          const realAncestor = fs.realpathSync(cur);
+          const relFromAncestor = path.relative(cur, resolved);
+          return path.resolve(realAncestor, relFromAncestor);
+        }
+        return fs.realpathSync(resolved);
+      };
+      const getFileIdentityKey = (candidatePath: string): string | null => {
+        try {
+          const st = fs.statSync(candidatePath, { bigint: true });
+          return st.ino !== 0n ? `${st.dev}:${st.ino}` : null;
+        } catch {
+          return null;
+        }
+      };
+      const assertWithinWorkspace = (candidatePath: string, allowMissingLeaf = false): string => {
+        const checkTarget = canonicalizePath(candidatePath, allowMissingLeaf);
+        if (!workspaceRootReal) return checkTarget;
+        const relCheck = path.relative(workspaceRootReal, checkTarget);
+        if (relCheck.startsWith('..') || path.isAbsolute(relCheck)) {
+          throw new Error(`Path "${candidatePath}" escapes --workspace "${workspaceRootReal}".`);
+        }
+        return checkTarget;
+      };
+
+      const inDir = assertWithinWorkspace(positionals[0], false);
+      const outDirArg = typeof flags['out-dir'] === 'string' ? flags['out-dir'] : null;
+      if (!outDirArg) throw new Error('Command "batch" requires --out-dir <dir>.');
+      // Reject --out-dir itself (and any existing segment inside workspace or relative outDirArg) if it is a symlink/junction BEFORE realpath dereferencing!
+      const rawOutDir = workspaceRootReal ? path.resolve(workspaceRootReal, outDirArg) : path.resolve(outDirArg);
+      try {
+        if (fs.lstatSync(rawOutDir).isSymbolicLink()) {
+          throw new Error(`Batch refuses to use symlink/junction as --out-dir "${rawOutDir}".`);
+        }
+      } catch (err) {
+        if (err instanceof Error && /refuses to use symlink/i.test(err.message)) throw err;
+      }
+      const outDirAnchor = workspaceRootReal ?? (path.isAbsolute(outDirArg) ? path.dirname(rawOutDir) : process.cwd());
+      const outDirRel = path.relative(outDirAnchor, rawOutDir);
+      if (!outDirRel.startsWith('..') && !path.isAbsolute(outDirRel)) {
+        let curSeg = outDirAnchor;
+        for (const seg of outDirRel.split(path.sep).filter(Boolean)) {
+          curSeg = path.join(curSeg, seg);
+          let st: fs.Stats | null = null;
+          try {
+            st = fs.lstatSync(curSeg);
+          } catch {
+            break;
+          }
+          if (st.isSymbolicLink()) {
+            throw new Error(`Batch refuses to use symlink/junction in --out-dir path "${curSeg}".`);
+          }
+        }
+      }
+      const outDir = assertWithinWorkspace(outDirArg, true);
+      const format = inferExportFormat(`file.${typeof flags.format === 'string' ? flags.format : 'pdf'}`, typeof flags.format === 'string' ? flags.format : 'pdf');
+      const recursive = flags.recursive === true;
+      const allowOverwrite = flags.overwrite === true;
+      const CAD_EXTS = new Set(['.dwg', '.dxf', '.f2d', '.pdf']);
+      const collected: string[] = [];
+      const visitedDirs = new Set<string>();
+      const walk = async (dir: string) => {
+        const realDir = assertWithinWorkspace(dir, false);
+        if (visitedDirs.has(realDir)) return;
+        visitedDirs.add(realDir);
+        const entries = await fsp.readdir(realDir, { withFileTypes: true });
+        for (const ent of entries) {
+          const full = path.join(realDir, ent.name);
+          if (ent.isSymbolicLink()) continue;
+          if (ent.isDirectory() && recursive) {
+            await walk(full);
+          } else if (ent.isFile() && CAD_EXTS.has(path.extname(ent.name).toLowerCase())) {
+            collected.push(assertWithinWorkspace(full, false));
+          }
+        }
+      };
+      await walk(inDir);
+      collected.sort();
+
+      // Preflight canonical output targets + file identities (dev:ino) to prevent stem collisions or source overwrites via symlinks, junctions, or hardlinks!
+      const caseInsensitiveFs = process.platform === 'win32' || process.platform === 'darwin';
+      const normKey = (p: string) => (caseInsensitiveFs ? p.toLowerCase() : p);
+      const sourceSet = new Set(collected.map((p) => normKey(p)));
+      const sourceIdSet = new Set<string>();
+      for (const p of collected) {
+        const idKey = getFileIdentityKey(p);
+        if (idKey) sourceIdSet.add(idKey);
+      }
+      const assertNoSymlinkSegments = (baseDir: string, targetPath: string): void => {
+        const rel = path.relative(baseDir, targetPath);
+        if (rel.startsWith('..') || path.isAbsolute(rel)) {
+          throw new Error(`Batch destination "${targetPath}" escapes --out-dir "${baseDir}".`);
+        }
+        let cur = baseDir;
+        const segments = rel ? rel.split(path.sep).filter(Boolean) : [];
+        for (const seg of segments) {
+          cur = path.join(cur, seg);
+          let st: fs.Stats | null = null;
+          try {
+            st = fs.lstatSync(cur);
+          } catch {
+            break;
+          }
+          if (st.isSymbolicLink()) {
+            throw new Error(`Batch refuses to write through symlink/junction destination "${cur}".`);
+          }
+        }
+      };
+
+      const targetSeen = new Map<string, string>();
+      const targetIdSeen = new Map<string, string>();
+      const plan: Array<{ input: string; output: string }> = [];
+      for (const filePath of collected) {
+        const rel = path.relative(inDir, filePath);
+        const rawOutPath = path.join(outDir, rel.replace(/\.[^.]+$/, `.${format}`));
+        // Check EVERY segment from outDir -> rawOutPath with lstat BEFORE any realpath dereferencing!
+        assertNoSymlinkSegments(outDir, rawOutPath);
+        const canonicalOut = workspaceRootReal
+          ? resolveSandboxedPath(workspaceRootReal, rawOutPath, { forWrite: true })
+          : assertWithinWorkspace(rawOutPath, true);
+        const key = normKey(canonicalOut);
+        const outId = fs.existsSync(rawOutPath) ? getFileIdentityKey(rawOutPath) : null;
+        if (targetSeen.has(key) || (outId && targetIdSeen.has(outId))) {
+          throw new Error(
+            `Batch output collision: "${filePath}" and "${targetSeen.get(key) ?? targetIdSeen.get(outId!)}" both map to "${rawOutPath}".`,
+          );
+        }
+        if (sourceSet.has(key) || (outId && sourceIdSet.has(outId))) {
+          throw new Error(
+            `Batch refuses to overwrite input source "${rawOutPath}" (matches an input file by path, symlink, junction, or hardlink). Choose a separate --out-dir.`,
+          );
+        }
+        if (!allowOverwrite && fs.existsSync(rawOutPath)) {
+          throw new Error(
+            `Batch destination already exists: "${rawOutPath}". Pass --overwrite to replace existing files.`,
+          );
+        }
+        targetSeen.set(key, filePath);
+        if (outId) targetIdSeen.set(outId, filePath);
+        // Keep the non-dereferenced rawOutPath so write-time lstat checks always see the actual destination entry!
+        plan.push({ input: filePath, output: rawOutPath });
+      }
+
+      // Use the EXACT shared HostIO (with .git/ADS/device-name/32 MiB/hardlink guards + atomic O_EXCL `wx` when !allowOverwrite!)
+      // Wrap batch writes so even with --overwrite:
+      //  1) every segment from pinned outDir -> rawTarget is verified with lstat (zero symlinks/junctions)
+      //  2) output targets & parent dir identity (dev:ino) are re-validated right before write AND right before atomic rename()
+      //  3) writes go to a fresh exclusive sibling temp file (`wx`) and atomically `rename()` into place, never truncating an existing inode!
+      const baseBatchHostIO = allowOverwrite ? hostIO : createCliHostIO(workspace, true);
+      const writtenPathSet = new Set<string>();
+      const writtenIdSet = new Set<string>();
+      let pinnedOutDirId: string | null = null;
+      const assertSafeBatchTarget = (rawCandidate: string): string => {
+        if (pinnedOutDirId !== null) {
+          const curOutDirId = getFileIdentityKey(outDir);
+          if (curOutDirId !== pinnedOutDirId) {
+            throw new Error(`Batch --out-dir "${outDir}" changed identity during execution.`);
+          }
+        }
+        assertNoSymlinkSegments(outDir, rawCandidate);
+        const canonical = workspaceRootReal
+          ? resolveSandboxedPath(workspaceRootReal, rawCandidate, { forWrite: true })
+          : assertWithinWorkspace(rawCandidate, true);
+        let lstat: fs.Stats | null = null;
+        try {
+          lstat = fs.lstatSync(rawCandidate);
+        } catch {
+          lstat = null;
+        }
+        if (lstat?.isSymbolicLink()) {
+          throw new Error(`Batch refuses to overwrite symlink destination "${rawCandidate}".`);
+        }
+        if (lstat?.isDirectory()) {
+          throw new Error(`Batch destination "${rawCandidate}" is a directory.`);
+        }
+        const liveKey = normKey(canonical);
+        const liveId = lstat ? getFileIdentityKey(rawCandidate) : null;
+        if (sourceSet.has(liveKey) || (liveId && sourceIdSet.has(liveId))) {
+          throw new Error(
+            `Batch refuses to overwrite input source "${rawCandidate}" (matches an input file by path, symlink, junction, or hardlink).`,
+          );
+        }
+        if (writtenPathSet.has(liveKey) || (liveId && writtenIdSet.has(liveId))) {
+          throw new Error(`Batch output collision detected at write time for "${rawCandidate}".`);
+        }
+        return rawCandidate;
+      };
+      const atomicWriteBatchFile = async (
+        targetPath: string,
+        payload: string | Uint8Array,
+      ): Promise<{ resolvedPath: string; bytesWritten: number }> => {
+        const bytesWritten = typeof payload === 'string' ? Buffer.byteLength(payload, 'utf8') : payload.length;
+        if (bytesWritten > MAX_WORKSPACE_FILE_BYTES) throw new Error('Output exceeds 32 MiB write limit.');
+        const safeTarget = assertSafeBatchTarget(targetPath);
+        if (!allowOverwrite) {
+          const res =
+            typeof payload === 'string'
+              ? await baseBatchHostIO.writeTextFile!(safeTarget, payload)
+              : await baseBatchHostIO.writeBinaryFile!(safeTarget, payload);
+          writtenPathSet.add(normKey(canonicalizePath(res.resolvedPath, true)));
+          const wid = getFileIdentityKey(res.resolvedPath);
+          if (wid) writtenIdSet.add(wid);
+          return res;
+        }
+        const parentDir = path.dirname(safeTarget);
+        await fsp.mkdir(parentDir, { recursive: true });
+        assertSafeBatchTarget(safeTarget);
+        const pinnedParentId = getFileIdentityKey(parentDir);
+        const tmpPath = path.join(
+          parentDir,
+          `.desk2d-batch-${process.pid}-${crypto.randomBytes(6).toString('hex')}.tmp`,
+        );
+        try {
+          if (typeof payload === 'string') {
+            await fsp.writeFile(tmpPath, payload, { encoding: 'utf8', flag: 'wx' });
+          } else {
+            await fsp.writeFile(tmpPath, payload, { flag: 'wx' });
+          }
+          // Re-verify target, ancestor dir identity, and absence of symlinks right before atomic rename!
+          assertSafeBatchTarget(safeTarget);
+          if (pinnedParentId !== null && getFileIdentityKey(parentDir) !== pinnedParentId) {
+            throw new Error(`Batch destination parent directory "${parentDir}" changed before rename.`);
+          }
+          await fsp.rename(tmpPath, safeTarget);
+        } catch (err) {
+          await fsp.unlink(tmpPath).catch(() => {});
+          throw err;
+        }
+        const resolvedPath = canonicalizePath(safeTarget, true);
+        writtenPathSet.add(normKey(resolvedPath));
+        const wid = getFileIdentityKey(safeTarget);
+        if (wid) writtenIdSet.add(wid);
+        return { resolvedPath, bytesWritten };
+      };
+      const batchHostIO = {
+        ...baseBatchHostIO,
+        writeTextFile: (p: string, content: string) => atomicWriteBatchFile(p, content),
+        writeBinaryFile: (p: string, bytes: Uint8Array) => atomicWriteBatchFile(p, bytes),
+      };
+
+      if (plan.length > 0) {
+        await fsp.mkdir(outDir, { recursive: true });
+        pinnedOutDirId = getFileIdentityKey(outDir);
+      }
+      const results: Array<{ input: string; output: string; ok: boolean; error?: string }> = [];
+      for (const { input: filePath, output: outPath } of plan) {
+        await fsp.mkdir(path.dirname(outPath), { recursive: true });
+        assertSafeBatchTarget(outPath);
+        const subMgr = new AgentSessionManager();
+        try {
+          const openRes = await executeAgentTool(subMgr, 'cad_open', { path: filePath }, hostIO);
+          if (!openRes.ok) throw new Error(openRes.error || openRes.summary);
+          if (format === 'pdf' && (flags['pdf-layers'] === true || flags['pdf-a'] === true || flags.tiled === true)) {
+            const d = subMgr.getOrCreateSession('default').doc;
+            const lay = d.layouts[0] ?? createDefaultLayouts()[0];
+            const bytes = flags.tiled === true
+              ? exportTiledPdf(d, { paperSize: lay.paperSize, orientation: lay.orientation, monochrome: flags.monochrome === true, includeLayers: flags['pdf-layers'] === true, pdfA: flags['pdf-a'] === true })
+              : exportDocumentToPdf(d, { ...lay, monochrome: flags.monochrome === true || lay.monochrome, includeLayers: flags['pdf-layers'] === true, pdfA: flags['pdf-a'] === true });
+            await batchHostIO.writeBinaryFile!(outPath, bytes);
+          } else {
+            const saveRes = await executeAgentTool(
+              subMgr,
+              'cad_save_or_export',
+              { format, path: outPath, returnInline: false, theme: flags.theme === 'dark' ? 'dark' : 'light', monochrome: flags.monochrome === true },
+              batchHostIO,
+            );
+            if (!saveRes.ok) throw new Error(saveRes.error || saveRes.summary);
+          }
+          results.push({ input: filePath, output: outPath, ok: true });
+        } catch (err) {
+          results.push({ input: filePath, output: outPath, ok: false, error: err instanceof Error ? err.message : String(err) });
+        }
+      }
+      const passed = results.filter((r) => r.ok).length;
+      const failed = results.length - passed;
+      emit(
+        { ok: failed === 0, total: results.length, passed, failed, format, outDir, results },
+        `Batch converted ${passed}/${results.length} file(s) to .${format} in ${outDir}${failed > 0 ? ` (${failed} failed)` : ''}.`,
+      );
+      return failed === 0 ? 0 : 1;
     }
 
     case 'diff': {

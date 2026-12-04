@@ -13,4 +13,4 @@ export {
   parseGdtControlFrameText,
   unwrapPeriodicSpline,
 } from './parser';
-export { writeDxf, summarizeDxfExportSimplifications } from './writer';
+export { writeDxf, summarizeDxfExportSimplifications, type DxfExportVersion } from './writer';

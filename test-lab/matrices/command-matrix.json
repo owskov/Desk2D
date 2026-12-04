@@ -1,22 +1,22 @@
 {
-  "generatedAt": "2026-12-04T21:31:50.533Z",
+  "generatedAt": "2026-12-04T22:06:36.709Z",
   "totals": {
-    "declared": 247,
-    "v1Active": 246,
-    "v2Active": 247,
+    "declared": 258,
+    "v1Active": 257,
+    "v2Active": 258,
     "families": 11,
     "byFamily": {
       "draw": 28,
-      "modify": 45,
-      "annotate": 33,
-      "blocks": 18,
+      "modify": 46,
+      "annotate": 34,
+      "blocks": 22,
       "inquiry": 14,
       "view": 20,
-      "settings": 29,
+      "settings": 30,
       "layers": 16,
-      "file": 20,
+      "file": 23,
       "parametric": 5,
-      "express": 19
+      "express": 20
     }
   },
   "commands": [
@@ -3568,8 +3568,7 @@
     {
       "canonicalName": "PDFIMPORT",
       "aliases": [
-        "PDFIN",
-        "PDFATTACH"
+        "PDFIN"
       ],
       "label": "Import Vector PDF",
       "category": "file",
@@ -3587,6 +3586,48 @@
         "cli_coords"
       ],
       "oracleFamily": "file"
+    },
+    {
+      "canonicalName": "PDFATTACH",
+      "aliases": [
+        "PDFUNDERLAY"
+      ],
+      "label": "Attach PDF Underlay",
+      "category": "blocks",
+      "v1Active": true,
+      "v2Active": true,
+      "entryPoints": [
+        "cli"
+      ],
+      "spacePolicy": {
+        "model": "supported",
+        "paper": "pan_no_op"
+      },
+      "inputPaths": [
+        "cli_coords"
+      ],
+      "oracleFamily": "blocks"
+    },
+    {
+      "canonicalName": "PDFCLIP",
+      "aliases": [
+        "PCLIP"
+      ],
+      "label": "Clip PDF Underlay",
+      "category": "blocks",
+      "v1Active": true,
+      "v2Active": true,
+      "entryPoints": [
+        "cli"
+      ],
+      "spacePolicy": {
+        "model": "supported",
+        "paper": "pan_no_op"
+      },
+      "inputPaths": [
+        "cli_coords"
+      ],
+      "oracleFamily": "blocks"
     },
     {
       "canonicalName": "TOOLPALETTES",
@@ -3722,8 +3763,7 @@
     {
       "canonicalName": "PUBLISH",
       "aliases": [
-        "PUB",
-        "SSM"
+        "PUB"
       ],
       "label": "Publish Multi-PDF",
       "category": "file",
@@ -3743,11 +3783,34 @@
       "oracleFamily": "file"
     },
     {
+      "canonicalName": "SHEETSET",
+      "aliases": [
+        "SSM",
+        "SHEETSETMGR"
+      ],
+      "label": "Sheet Set Manager",
+      "category": "file",
+      "v1Active": true,
+      "v2Active": true,
+      "entryPoints": [
+        "cli"
+      ],
+      "spacePolicy": {
+        "model": "supported",
+        "paper": "pan_no_op"
+      },
+      "inputPaths": [
+        "cli_coords"
+      ],
+      "oracleFamily": "file"
+    },
+    {
       "canonicalName": "PLOTSTYLE",
       "aliases": [
-        "CTB"
+        "CTB",
+        "STB"
       ],
-      "label": "CTB Plot Styles",
+      "label": "CTB / STB Plot Styles",
       "category": "file",
       "v1Active": true,
       "v2Active": true,
@@ -5396,6 +5459,180 @@
         "cli_coords"
       ],
       "oracleFamily": "inquiry"
+    },
+    {
+      "canonicalName": "IMAGETRACE",
+      "aliases": [
+        "TRACEBITMAP",
+        "VECTORIZE"
+      ],
+      "label": "Image Tracer",
+      "category": "express",
+      "v1Active": true,
+      "v2Active": true,
+      "entryPoints": [
+        "cli"
+      ],
+      "spacePolicy": {
+        "model": "supported",
+        "paper": "pan_no_op"
+      },
+      "inputPaths": [
+        "cli_coords"
+      ],
+      "oracleFamily": "express"
+    },
+    {
+      "canonicalName": "TILEDPLOT",
+      "aliases": [
+        "POSTERPLOT"
+      ],
+      "label": "1:1 Tiled Plot",
+      "category": "file",
+      "v1Active": true,
+      "v2Active": true,
+      "entryPoints": [
+        "cli"
+      ],
+      "spacePolicy": {
+        "model": "supported",
+        "paper": "pan_no_op"
+      },
+      "inputPaths": [
+        "cli_coords"
+      ],
+      "oracleFamily": "file"
+    },
+    {
+      "canonicalName": "IMPORTPOINTS",
+      "aliases": [
+        "ASCIMPORT",
+        "CSVPOINTS"
+      ],
+      "label": "Import ASCII Points",
+      "category": "file",
+      "v1Active": true,
+      "v2Active": true,
+      "entryPoints": [
+        "cli"
+      ],
+      "spacePolicy": {
+        "model": "supported",
+        "paper": "pan_no_op"
+      },
+      "inputPaths": [
+        "cli_coords"
+      ],
+      "oracleFamily": "file"
+    },
+    {
+      "canonicalName": "LANGUAGE",
+      "aliases": [
+        "LANG",
+        "I18N"
+      ],
+      "label": "UI Language (EN/DA)",
+      "category": "settings",
+      "v1Active": true,
+      "v2Active": true,
+      "entryPoints": [
+        "cli"
+      ],
+      "spacePolicy": {
+        "model": "supported",
+        "paper": "pan_no_op"
+      },
+      "inputPaths": [
+        "cli_coords"
+      ],
+      "oracleFamily": "settings"
+    },
+    {
+      "canonicalName": "ISOPROJECT",
+      "aliases": [
+        "ISOPROJ",
+        "PROJ2D"
+      ],
+      "label": "2D Projection",
+      "category": "modify",
+      "v1Active": true,
+      "v2Active": true,
+      "entryPoints": [
+        "cli"
+      ],
+      "spacePolicy": {
+        "model": "supported",
+        "paper": "pan_no_op"
+      },
+      "inputPaths": [
+        "cli_coords"
+      ],
+      "oracleFamily": "modify"
+    },
+    {
+      "canonicalName": "DATALINK",
+      "aliases": [
+        "XLSXLINK"
+      ],
+      "label": "CSV / Excel Data Link",
+      "category": "annotate",
+      "v1Active": true,
+      "v2Active": true,
+      "entryPoints": [
+        "cli",
+        "dialog"
+      ],
+      "spacePolicy": {
+        "model": "supported",
+        "paper": "pan_no_op"
+      },
+      "inputPaths": [
+        "cli_coords"
+      ],
+      "oracleFamily": "annotate"
+    },
+    {
+      "canonicalName": "STDPART",
+      "aliases": [
+        "ISOFASTENER",
+        "TOOLBOX"
+      ],
+      "label": "ISO / DIN Parts & Gears",
+      "category": "blocks",
+      "v1Active": true,
+      "v2Active": true,
+      "entryPoints": [
+        "cli"
+      ],
+      "spacePolicy": {
+        "model": "supported",
+        "paper": "pan_no_op"
+      },
+      "inputPaths": [
+        "cli_coords"
+      ],
+      "oracleFamily": "blocks"
+    },
+    {
+      "canonicalName": "GEAR",
+      "aliases": [
+        "SPURGEAR"
+      ],
+      "label": "Involute Spur Gear",
+      "category": "blocks",
+      "v1Active": true,
+      "v2Active": true,
+      "entryPoints": [
+        "cli"
+      ],
+      "spacePolicy": {
+        "model": "supported",
+        "paper": "pan_no_op"
+      },
+      "inputPaths": [
+        "cli_coords"
+      ],
+      "oracleFamily": "blocks"
     }
   ]
 }

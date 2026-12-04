@@ -1,5 +1,6 @@
 import React, { createContext, useContext, useEffect, useMemo, useState } from 'react';
 import {
+  AppLanguage,
   CadDocument,
   CadUnit,
   DefaultDrawingFormat,
@@ -52,6 +53,7 @@ interface RibbonProps {
   canUndo: boolean;
   canRedo: boolean;
   theme: 'dark' | 'light';
+  uiLang?: AppLanguage;
   defaultDrawingFormat: DefaultDrawingFormat;
   activeSaveFormat: DefaultDrawingFormat;
   showPropsPanel: boolean;
@@ -157,17 +159,29 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
 
         {/* Ribbon Tabs */}
         <nav className="cad-ribbon-tabs" aria-label="Ribbon Tabs">
-          {visibleTabs.map((t) => (
-            <button
-              key={t}
-              type="button"
-              data-ribbon-tab={t}
-              className={`ribbon-tab-btn ${activeTab === t ? 'active' : ''}`}
-              onClick={() => setTab(t)}
-            >
-              {t.charAt(0).toUpperCase() + t.slice(1)}
-            </button>
-          ))}
+          {visibleTabs.map((t) => {
+            const daTabLabels: Record<RibbonTab, string> = {
+              home: 'Start',
+              insert: 'Indsæt',
+              annotate: 'Annotation',
+              parametric: 'Parametrisk',
+              view: 'Visning',
+              tools: 'Værktøjer',
+              output: 'Output',
+            };
+            const lbl = props.uiLang === 'da' ? daTabLabels[t] : t.charAt(0).toUpperCase() + t.slice(1);
+            return (
+              <button
+                key={t}
+                type="button"
+                data-ribbon-tab={t}
+                className={`ribbon-tab-btn ${activeTab === t ? 'active' : ''}`}
+                onClick={() => setTab(t)}
+              >
+                {lbl}
+              </button>
+            );
+          })}
         </nav>
 
         <div className="cad-topbar-right">
@@ -203,10 +217,10 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
             onClick={() => props.onOpenDialog('units')}
             title="Settings: Default DWG/DXF File Type, Units & DimStyle (OPTIONS)"
           >
-            ⚙ Settings
+            {props.uiLang === 'da' ? '⚙ Indstillinger' : '⚙ Settings'}
           </button>
           <button type="button" data-testid="ribbon-help" className="qat-btn" onClick={() => props.onOpenDialog('help')} title="Commands & Keyboard Shortcuts (F1)">
-            ? Help
+            {props.uiLang === 'da' ? '? Hjælp' : '? Help'}
           </button>
           <button
             type="button"
@@ -420,13 +434,22 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
                 <ToolBtn cmd="PDFIMPORT" label="PDF Import" icon="PLOT" large onClick={props.onImportPdf} />
                 <ToolBtn cmd="IMAGEATTACH" label="Image" icon="OPEN" large onClick={props.onAttachImage} />
                 <div className="ribbon-col">
+                  <ToolBtn cmd="PDFATTACH" label="PDF Attach" icon="PLOT" />
+                  <ToolBtn cmd="PDFCLIP" label="PDF Clip" icon="TRIM" />
+                  <ToolBtn cmd="IMAGETRACE" label="Img Trace" icon="SPLINE" />
+                </div>
+                <div className="ribbon-col">
+                  <ToolBtn cmd="IMPORTPOINTS" label="ASCII Pts" icon="POINT" />
+                  <ToolBtn cmd="STDPART" label="ISO Parts" icon="INSERT" />
                   <ToolBtn cmd="XLINE" label="XLine" />
+                </div>
+                <div className="ribbon-col">
                   <ToolBtn cmd="RAY" label="Ray" />
                   <ToolBtn cmd="DONUT" label="Donut" />
                 </div>
               </div>
               <div className="ribbon-group-title">
-                {feat('advanced_blocks_xref') ? 'Xref, PDF & Construction' : 'PDF, Image & Construction'}
+                {feat('advanced_blocks_xref') ? 'Xref, PDF, Trace & Parts' : 'PDF, Image, Trace & Parts'}
               </div>
             </div>
           </>
@@ -449,6 +472,7 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
                   {feat('advanced_annotate_gdt') && (
                     <>
                       <ToolBtn cmd="FIELD" label="Field" icon="TEXT" onClick={() => props.onOpenDialog('field')} />
+                      <ToolBtn cmd="DATALINK" label="Data Link" icon="ARRAY" />
                       <ToolBtn cmd="ARCTEXT" label="ArcText" icon="ARC" />
                     </>
                   )}
@@ -677,6 +701,7 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
                         <>
                           <ToolBtn cmd="FLATTEN" label="Flatten" icon="MOVE" />
                           <ToolBtn cmd="NCOPY" label="NCopy" icon="COPY" />
+                          <ToolBtn cmd="ISOPROJECT" label="IsoProj" icon="GRID" />
                         </>
                       )}
                     </div>
@@ -699,11 +724,17 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
                   <ToolBtn cmd="LAYOUT" label="Layouts & MVIEW" icon="RECTANG" large onClick={() => props.onOpenDialog('layouts')} />
                 )}
                 <ToolBtn cmd="PLOT" label="Plot PDF" large onClick={() => props.onOpenDialog('plot')} />
+                <div className="ribbon-col">
+                  <ToolBtn cmd="TILEDPLOT" label="Tiled 1:1" icon="GRID" />
+                  {feat('sheets_publish_packaging') && (
+                    <>
+                      <ToolBtn cmd="SHEETSET" label="Sheet Set" icon="PLOT" />
+                      <ToolBtn cmd="ETRANSMIT" label="eTransmit" icon="SAVE" onClick={props.onExportETransmit} />
+                    </>
+                  )}
+                </div>
                 {feat('sheets_publish_packaging') && (
-                  <>
-                    <ToolBtn cmd="PUBLISH" label="Publish Set" icon="PLOT" large onClick={() => props.onOpenDialog('layouts')} />
-                    <ToolBtn cmd="ETRANSMIT" label="eTransmit ZIP" icon="SAVE" large onClick={props.onExportETransmit} />
-                  </>
+                  <ToolBtn cmd="PUBLISH" label="Publish Set" icon="PLOT" large onClick={() => props.onOpenDialog('layouts')} />
                 )}
               </div>
               <div className="ribbon-group-title">

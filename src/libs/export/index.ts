@@ -1,8 +1,19 @@
 export { exportDocumentToSvg, type SvgExportOptions } from './svgExporter';
 export { exportDocumentToPdf } from './pdfExporter';
 export { serializeProject, deserializeProject } from './projectIO';
-export { importPdfToCadDocument } from './pdfImporter';
-export { exportMultiLayoutPdf, resolveCtbStyle, summarizePdfExportSimplifications } from './multiPagePdf';
+export { importPdfToCadDocument, parsePdfPagesForUnderlay } from './pdfImporter';
+export {
+  exportMultiLayoutPdf,
+  exportMultiDocumentPdf,
+  exportTiledPdf,
+  computeTiledPdfGrid,
+  resolveCtbStyle,
+  resolveStbStyle,
+  summarizePdfExportSimplifications,
+  type PdfExportOptions,
+  type TiledPdfOptions,
+  type TiledPdfGrid,
+} from './multiPagePdf';
 export { createZipArchive, createETransmitPackage, crc32 } from './zipPackager';
 export { serializeTemplate, deserializeTemplate } from './templateIO';
 export { importSvgToCadDocument, type SvgImportOptions, type SvgImportResult } from './svgImporter';
@@ -10,11 +21,15 @@ export {
   calibrateEntitiesBy2Points,
   simplifyImportedMicroSegments,
   vectorizeRasterMaskToDocument,
+  rgbaToBinaryMask,
+  decodeRasterDataUrlToRgbaSync,
+  traceImageUnderlayEntity,
   serializeProjectCanonical,
   filterCompareResult,
   compareResultToCsv,
   resolvePlotColorSafe,
   type CompareFilterKind,
+  type ImageTraceOptions,
 } from './v4Export';
 export {
   buildFeedbackZipBundle,
@@ -23,3 +38,39 @@ export {
   type BuildFeedbackBundleOptions,
   type BuiltFeedbackBundle,
 } from './feedbackBundle';
+export {
+  parseAsciiPoints,
+  importAsciiPointsToDocument,
+  type AsciiPointImportMode,
+  type AsciiPointFormat,
+  type ParsedAsciiPoint,
+  type AsciiPointsParseOptions,
+  type AsciiPointsParseResult,
+  type AsciiPointsImportOptions,
+} from './asciiPoints';
+export {
+  parseAutoCadPlotStyleFile,
+  serializeCtbFile,
+  serializeStbFile,
+  type ParsedPlotStyleFile,
+} from './plotStyleIO';
+export {
+  readZipArchiveEntries,
+  parseXlsxWorkbook,
+  parseDelimitedTable,
+  applyDataLinkToDocument,
+  type ParsedDataLinkResult,
+} from './dataLinkOps';
+export {
+  createSheetSetProject,
+  addDocumentToSheetSet,
+  autoNumberSheetSet,
+  reorderSheetSetEntry,
+  removeSheetSetEntry,
+  generateSheetSetTocTable,
+  publishSheetSetToPdf,
+  serializeSheetSet,
+  parseSheetSet,
+  type SheetSetEntry,
+  type SheetSetProject,
+} from './sheetSetOps';

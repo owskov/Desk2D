@@ -1,0 +1,142 @@
+import type { PreferenceStorageLike } from './appPreferences';
+
+export type AppLanguage = 'en' | 'da';
+
+export const APP_LANGUAGE_STORAGE_KEY = 'desk2d_ui_language_v1';
+export const DEFAULT_APP_LANGUAGE: AppLanguage = 'en';
+
+export const UI_TRANSLATIONS: Record<AppLanguage, Record<string, string>> = {
+  en: {
+    'app.subtitle': '2D CAD Studio',
+    'tab.home': 'Home',
+    'tab.annotate': 'Annotate',
+    'tab.parametric': 'Parametric',
+    'tab.blocks': 'Blocks',
+    'tab.view': 'View',
+    'tab.manage': 'Manage',
+    'tab.express': 'Express',
+    'tab.file': 'File',
+    'group.draw': 'Draw',
+    'group.modify': 'Modify',
+    'group.annotation': 'Annotation',
+    'group.layers': 'Layers',
+    'group.blocks': 'Blocks & XREF',
+    'group.cam': 'CAM & Niche',
+    'panel.layers': 'Layers',
+    'panel.properties': 'Properties',
+    'panel.noSelection': 'No objects selected',
+    'cli.placeholder': 'Type command or coordinates (e.g. LINE, CIRCLE, @100,0, @50<45)...',
+    'cli.ready': 'Command:',
+    'status.model': 'Model',
+    'status.grid': 'GRID',
+    'status.snap': 'SNAP',
+    'status.ortho': 'ORTHO',
+    'status.polar': 'POLAR',
+    'status.osnap': 'OSNAP',
+    'status.otrack': 'OTRACK',
+    'status.dyn': 'DYN',
+    'status.lwt': 'LWT',
+    'status.lang': 'Language',
+    'dialog.close': 'Close dialog',
+    'dialog.cancel': 'Cancel',
+    'dialog.apply': 'Apply',
+    'dialog.plot.title': 'Plot & Export Vector PDF',
+    'dialog.plot.tiled': '1:1 Tiled / Poster Print (multi-sheet)',
+    'dialog.plot.ocg': 'Include toggleable CAD Layers (PDF OCG)',
+    'dialog.plot.pdfa': 'Archival Metadata (XMP + sRGB ICC)',
+    'dialog.plot.overlap': 'Sheet Overlap (mm)',
+    'dialog.plot.cropMarks': 'Registration & Cut Marks',
+    'dialog.plot.download': 'Download Vector PDF',
+    'dialog.imagetrace.title': 'Image Tracer — Raster to Vector (IMAGETRACE)',
+    'dialog.points.title': 'Import ASCII / CSV Points (IMPORTPOINTS)',
+    'dialog.sheetset.title': 'Multi-File Sheet Set Manager (SHEETSET)',
+    'dialog.stdpart.title': 'ISO / DIN Standard Parts & Gears (STDPART)',
+    'dialog.datalink.title': 'CSV / Excel Data Link (DATALINK)',
+    'dialog.isoproj.title': '2D Isometric / Oblique / Cylinder Projection (ISOPROJECT)',
+    'lang.switched': 'UI language switched to English (international CAD commands remain active).',
+  },
+  da: {
+    'app.subtitle': '2D CAD-studie',
+    'tab.home': 'Start',
+    'tab.annotate': 'Annotation',
+    'tab.parametric': 'Parametrisk',
+    'tab.blocks': 'Blokke',
+    'tab.view': 'Visning',
+    'tab.manage': 'Styring',
+    'tab.express': 'Ekspres',
+    'tab.file': 'Filer',
+    'group.draw': 'Tegn',
+    'group.modify': 'Rediger',
+    'group.annotation': 'Mål & Tekst',
+    'group.layers': 'Lag',
+    'group.blocks': 'Blokke & XREF',
+    'group.cam': 'CAM & Niche',
+    'panel.layers': 'Lagstyring',
+    'panel.properties': 'Egenskaber',
+    'panel.noSelection': 'Ingen objekter valgt',
+    'cli.placeholder': 'Skriv kommando eller koordinater (f.eks. LINE, CIRCLE, @100,0, @50<45)...',
+    'cli.ready': 'Kommando:',
+    'status.model': 'Model',
+    'status.grid': 'GITTER',
+    'status.snap': 'SNAP',
+    'status.ortho': 'ORTO',
+    'status.polar': 'POLAR',
+    'status.osnap': 'OSNAP',
+    'status.otrack': 'OTRACK',
+    'status.dyn': 'DYN',
+    'status.lwt': 'LWT',
+    'status.lang': 'Sprog',
+    'dialog.close': 'Luk dialog',
+    'dialog.cancel': 'Annuller',
+    'dialog.apply': 'Anvend',
+    'dialog.plot.title': 'Plot & Eksportér Vektor-PDF',
+    'dialog.plot.tiled': '1:1 Plakat- / Fliseprint (flere ark)',
+    'dialog.plot.ocg': 'Medtag tænd/sluk CAD-lag (PDF OCG)',
+    'dialog.plot.pdfa': 'Arkiv-metadata (XMP + sRGB ICC)',
+    'dialog.plot.overlap': 'Ark-overlap (mm)',
+    'dialog.plot.cropMarks': 'Pasmærker & skæremærker',
+    'dialog.plot.download': 'Hent Vektor-PDF',
+    'dialog.imagetrace.title': 'Billedsporing — Raster til Vektor (IMAGETRACE)',
+    'dialog.points.title': 'Importér ASCII / CSV-punkter (IMPORTPOINTS)',
+    'dialog.sheetset.title': 'Multi-fil Sheet Set Manager (SHEETSET)',
+    'dialog.stdpart.title': 'ISO / DIN-normdele & Tandhjul (STDPART)',
+    'dialog.datalink.title': 'CSV / Excel Data Link (DATALINK)',
+    'dialog.isoproj.title': '2D Isometrisk / Skrå / Cylinder-projektion (ISOPROJECT)',
+    'lang.switched': 'Brugerfladesprog skiftet til Dansk (internationale CAD-kommandoer virker fortsat).',
+  },
+};
+
+export function normalizeAppLanguage(raw: unknown): AppLanguage {
+  if (typeof raw === 'string') {
+    const clean = raw.trim().toLowerCase();
+    if (clean === 'da' || clean === 'dk' || clean === 'dansk' || clean === 'danish') return 'da';
+    if (clean === 'en' || clean === 'english' || clean === 'engelsk') return 'en';
+  }
+  return DEFAULT_APP_LANGUAGE;
+}
+
+export function tUi(key: string, lang: AppLanguage = 'en', fallback?: string): string {
+  const dict = UI_TRANSLATIONS[lang] ?? UI_TRANSLATIONS.en;
+  return dict[key] ?? UI_TRANSLATIONS.en[key] ?? fallback ?? key;
+}
+
+export function readAppLanguage(storage?: PreferenceStorageLike | null): AppLanguage {
+  try {
+    const store = storage === undefined ? (typeof window !== 'undefined' ? window.localStorage : null) : storage;
+    if (!store) return DEFAULT_APP_LANGUAGE;
+    return normalizeAppLanguage(store.getItem(APP_LANGUAGE_STORAGE_KEY));
+  } catch {
+    return DEFAULT_APP_LANGUAGE;
+  }
+}
+
+export function writeAppLanguage(lang: AppLanguage, storage?: PreferenceStorageLike | null): AppLanguage {
+  const norm = normalizeAppLanguage(lang);
+  try {
+    const store = storage === undefined ? (typeof window !== 'undefined' ? window.localStorage : null) : storage;
+    store?.setItem(APP_LANGUAGE_STORAGE_KEY, norm);
+  } catch {
+    // ignore storage errors
+  }
+  return norm;
+}

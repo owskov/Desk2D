@@ -1,10 +1,12 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
+  AppLanguage,
   CommandMeta,
   isCommandInPreview,
   isCommandVisibleInUi,
   isFeatureEnabled,
   searchCommands,
+  tUi,
 } from '@core/index';
 import { ActiveCommandState } from '../engine/commandRunner';
 
@@ -12,6 +14,7 @@ interface CommandBarProps {
   logs: string[];
   activeCommand: ActiveCommandState | null;
   customAliases?: Record<string, string>;
+  uiLang?: AppLanguage;
   showPreviewFeatures?: boolean;
   inputRef: React.RefObject<HTMLInputElement | null>;
   onSubmit: (value: string) => void;
@@ -23,6 +26,7 @@ export const CommandBar: React.FC<CommandBarProps> = ({
   logs,
   activeCommand,
   customAliases,
+  uiLang = 'en',
   showPreviewFeatures = false,
   inputRef,
   onSubmit,
@@ -168,9 +172,13 @@ export const CommandBar: React.FC<CommandBarProps> = ({
         <span className="cli-prompt" data-testid="cli-prompt">
           {activeCommand
             ? activeCommand.prompt
-            : scriptingVisible
-              ? 'Command (type L, C, PL, TR, F, O, (lisp)...):'
-              : 'Command (type L, C, PL, TR, F, O...):'}
+            : uiLang === 'da'
+              ? scriptingVisible
+                ? 'Kommando (skriv L, C, PL, TR, F, O, (lisp)...):'
+                : 'Kommando (skriv L, C, PL, TR, F, O...):'
+              : scriptingVisible
+                ? 'Command (type L, C, PL, TR, F, O, (lisp)...):'
+                : 'Command (type L, C, PL, TR, F, O...):'}
         </span>
 
         {activeCommand && activeCommand.options.length > 0 && (
@@ -198,10 +206,14 @@ export const CommandBar: React.FC<CommandBarProps> = ({
           onKeyDown={handleKeyDown}
           placeholder={
             activeCommand
-              ? 'Enter coordinate, M2P, FROM, distance, or option...'
-              : scriptingVisible
-                ? 'Type a command, alias, or (CAD LISP)...'
-                : 'Type a drawing command or alias...'
+              ? uiLang === 'da'
+                ? 'Indtast koordinat, M2P, FROM, afstand eller valgmulighed...'
+                : 'Enter coordinate, M2P, FROM, distance, or option...'
+              : uiLang === 'da'
+                ? tUi('cli.placeholder', 'da')
+                : scriptingVisible
+                  ? 'Type a command, alias, or (CAD LISP)...'
+                  : 'Type a drawing command or alias...'
           }
           spellCheck={false}
           autoComplete="off"

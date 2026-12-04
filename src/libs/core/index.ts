@@ -23,3 +23,6 @@ export * from './v4SymbolLibrary';
 export * from './workerPool';
 export * from './featureRegistry';
 export * from './diagnostics';
+export * from './i18n';
+export * from './richMtext';
+export * from './v5Ops';
