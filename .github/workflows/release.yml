@@ -27,7 +27,9 @@ jobs:
           cache: 'npm'
 
       - name: Install npm dependencies
-        run: npm ci
+        run: |
+          npm ci
+          npm --prefix test-lab ci
 
       - name: Run quality gates (typecheck, tests, licenses, AI sanity build, clean v1 build)
         shell: pwsh
@@ -69,7 +71,6 @@ jobs:
       - name: Run Desk2D Test Lab Release-Candidate Hygiene & CSP Gate
         shell: pwsh
         run: |
-          npm --prefix test-lab ci
           node test-lab/scripts/build-profiles.mjs --verify-mutant-guard
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           node test-lab/scripts/run-suite.mjs --tier 1 --skip-build --release-candidate
