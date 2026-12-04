@@ -1318,6 +1318,18 @@ ${renderHeader({ t, lang, slug: 'feedback', config })}
             <button type="button" id="fb-another" class="btn btn--ghost">${esc(fp.successAnother)}</button>
           </div>
 
+          <div id="fb-fallback" class="fb-fallback" hidden>
+            <h3>${esc(fp.fallbackTitle)}</h3>
+            <p id="fb-fallback-msg"></p>
+            <p>${esc(fp.fallbackHint)}</p>
+            <div class="fb-actions">
+              <button type="button" id="fb-fallback-download" class="btn btn--primary">${esc(fp.downloadFallbackBtn)}</button>
+              <button type="button" id="fb-fallback-copy" class="btn btn--ghost">${esc(fp.copySummaryBtn)}</button>
+            </div>
+          </div>
+
+          <div id="fb-error" class="fb-error" role="alert" hidden></div>
+
           <form id="fb-form" class="fb-form" novalidate>
             <div class="fb-field">
               <span class="fb-label mono">${esc(fp.modeLabel)}</span>
@@ -1373,18 +1385,6 @@ ${renderHeader({ t, lang, slug: 'feedback', config })}
             </div>
 
             <p class="fb-privacy">${esc(fp.privacyNote)}</p>
-
-            <div id="fb-error" class="fb-error" role="alert" hidden></div>
-
-            <div id="fb-fallback" class="fb-fallback" hidden>
-              <h3>${esc(fp.fallbackTitle)}</h3>
-              <p id="fb-fallback-msg"></p>
-              <p>${esc(fp.fallbackHint)}</p>
-              <div class="fb-actions">
-                <button type="button" id="fb-fallback-download" class="btn btn--primary">${esc(fp.downloadFallbackBtn)}</button>
-                <button type="button" id="fb-fallback-copy" class="btn btn--ghost">${esc(fp.copySummaryBtn)}</button>
-              </div>
-            </div>
 
             <div class="fb-actions fb-actions--bar">
               <button type="submit" id="fb-submit" class="btn btn--primary">${esc(fp.submitBug)}</button>

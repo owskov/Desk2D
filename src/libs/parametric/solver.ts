@@ -32,7 +32,8 @@ function point(e: CadEntity, index: number): Point2D | undefined {
     case 'line': return [e.p1, e.p2][index];
     case 'polyline': return e.vertices[index];
     case 'spline': return [e.points[0], e.points.at(-1)][index];
-    case 'circle': return index === 2 ? e.center : undefined;
+    case 'circle':
+    case 'ellipse': return index === 2 ? e.center : undefined;
     case 'arc':
       if (index === 2) return e.center;
       return [arcEndpoints(e).start, arcEndpoints(e).end][index];
@@ -42,7 +43,8 @@ function point(e: CadEntity, index: number): Point2D | undefined {
 
 function indices(e: CadEntity, includeCenter = true): number[] {
   switch (e.type) {
-    case 'circle': return includeCenter ? [2] : [];
+    case 'circle':
+    case 'ellipse': return includeCenter ? [2] : [];
     case 'arc': return includeCenter ? [0, 1, 2] : [0, 1];
     case 'polyline': return e.vertices.map((_, i) => i);
     case 'line': case 'spline': return [0, 1];
@@ -57,7 +59,8 @@ function withPoint(e: CadEntity, index: number, p: Point2D): CadEntity {
     case 'polyline': return { ...e, vertices: e.vertices.map((v, i) => i === index ? { ...v, ...p } : v) };
     case 'spline': return { ...e, points: e.points.map((v, i) => i === (index === 0 ? 0 : e.points.length - 1) ? p : v) };
     case 'point': return { ...e, position: p };
-    case 'circle': return { ...e, center: p };
+    case 'circle':
+    case 'ellipse': return { ...e, center: p };
     case 'arc': {
       if (index === 2) return { ...e, center: p };
       // Translate the whole arc when attaching an endpoint so its radius and sweep survive.
@@ -82,8 +85,11 @@ function withEdge(e: CadEntity, s: Edge, p: Point2D, q: Point2D) {
   return withPoint(withPoint(e, s.i, p), s.j, q);
 }
 
+type Centered = CircleEntity | ArcEntity | Extract<CadEntity, { type: 'ellipse' }>;
+const centered = (e: CadEntity): e is Centered => e.type === 'circle' || e.type === 'arc' || e.type === 'ellipse';
+
 function centroid(e: CadEntity): Point2D | undefined {
-  if (round(e)) return e.center;
+  if (centered(e)) return e.center;
   const pts = indices(e).map(i => point(e, i)).filter((p): p is Point2D => !!p);
   if (pts.length) return scale(pts.reduce(add, origin), 1 / pts.length);
 }
@@ -293,8 +299,8 @@ function compile(c: ParametricConstraint, entities: Map<string, CadEntity>, fixe
     switch (c.kind) {
       case 'horizontal': case 'vertical':
       case 'horizontalDist': case 'verticalDist': case 'distance': case 'coincident': {
-        const i = b ? ia ?? (round(a) ? 2 : 0) : s?.i ?? ia ?? 0;
-        const j = b ? ib ?? (round(b) ? 2 : 0) : s?.j ?? ib ?? 1;
+        const i = b ? ia ?? (centered(a) ? 2 : 0) : s?.i ?? ia ?? 0;
+        const j = b ? ib ?? (centered(b) ? 2 : 0) : s?.j ?? ib ?? 1;
         const p = point(a, i), q = point(b ?? a, j);
         if (!p || !q || ((b ?? a).id === a.id && i === j)) return Infinity;
         const v = sub(q, p);
@@ -325,7 +331,7 @@ function compile(c: ParametricConstraint, entities: Map<string, CadEntity>, fixe
         return Math.abs(a.radius * factor - n);
       }
       case 'concentric': {
-        if (!b || !round(a) || !round(b)) return Infinity;
+        if (!b || !centered(a) || !centered(b)) return Infinity;
         const delta = sub(a.center, b.center);
         if (put !== measure) {
           if (share) put({ ...a, center: sub(a.center, scale(delta, share)) });

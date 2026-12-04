@@ -822,7 +822,7 @@ for (const p of strictPaths) {
 if (demoUrl) {
   const S = ["'self'"], N = ["'none'"];
   const APP_ALLOW = {
-    'default-src': S, 'script-src': [...S, "'unsafe-eval'", "'wasm-unsafe-eval'"], 'style-src': [...S, "'unsafe-inline'"],
+    'default-src': S, 'script-src': [...S, "'wasm-unsafe-eval'"], 'style-src': [...S, "'unsafe-inline'"],
     'img-src': [...S, 'data:', 'blob:'], 'font-src': [...S, 'data:'], 'connect-src': [...S, 'data:', 'blob:'], 'media-src': [...S, 'blob:'],
     'worker-src': [...S, 'blob:'], 'frame-src': [...S, 'blob:'], 'manifest-src': S, 'object-src': N, 'base-uri': S, 'form-action': N, 'frame-ancestors': N,
   };

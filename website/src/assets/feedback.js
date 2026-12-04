@@ -6,6 +6,7 @@
 
   const MAX_FILES = 5;
   const MAX_BYTES = 14 * 1024 * 1024;
+  const MAX_DESC_CHARS = 10_000;
   const ALLOWED_EXTS = new Set([
     '.zip', '.f2d', '.dwg', '.dxf', '.dwt', '.svg', '.pdf',
     '.png', '.jpg', '.jpeg', '.webp', '.txt', '.json', '.log',
@@ -37,11 +38,21 @@
   const fallbackCopyBtn = document.getElementById('fb-fallback-copy');
 
   const ds = root.dataset;
+  // Ensure fallbackCard and errBox are siblings of form/successCard so hiding form on partial HTTP 200 never hides them
+  if (fallbackCard && form && successCard && form.contains(fallbackCard) && successCard.parentElement) {
+    successCard.insertAdjacentElement('afterend', fallbackCard);
+  }
+  if (errBox && form && fallbackCard && form.contains(errBox) && fallbackCard.parentElement) {
+    fallbackCard.insertAdjacentElement('afterend', errBox);
+  }
   let mode = window.location.hash === '#feature' ? 'feature' : 'bug';
   let selectedCategory = mode === 'bug' ? 'dwg-dxf-import' : 'cad-command';
   /** @type {File[]} */
   let attachedFiles = [];
   let lastFallbackSummary = '';
+  let lastSubmittedSnapshot = null;
+  const copyBtnDefaultLabel = fallbackCopyBtn ? fallbackCopyBtn.textContent : '';
+  let copyResetTimer = null;
 
   const formatBytes = (n) => {
     if (!Number.isFinite(n) || n <= 0) return '0 B';
@@ -154,12 +165,15 @@
     }
     errBox.textContent = msg;
     errBox.hidden = false;
+    if (typeof errBox.scrollIntoView === 'function') {
+      errBox.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    }
   };
 
-  const deriveTitle = (desc) => {
+  const deriveTitle = (desc, category = selectedCategory, currentMode = mode) => {
     const first = String(desc || '').split(/\r?\n/).map((l) => l.trim()).find(Boolean) || '';
     const sent = first.split(/(?<=[.!?])\s+/)[0] || first;
-    return sent ? (sent.length > 84 ? `${sent.slice(0, 83)}…` : sent) : `${selectedCategory} ${mode}`;
+    return sent ? (sent.length > 84 ? `${sent.slice(0, 83)}…` : sent) : `${category} ${currentMode}`;
   };
 
   const updateDiagnosticsPreview = () => {
@@ -204,6 +218,10 @@
         showError(`${ds.errBadType || 'Unsupported file type.'} (${ext || f.name})`);
         continue;
       }
+      if (f.size <= 0) {
+        showError(`"${f.name}" is empty (0 B) and cannot be uploaded.`);
+        continue;
+      }
       const curTotal = attachedFiles.reduce((s, x) => s + x.size, 0);
       if (curTotal + f.size > MAX_BYTES) {
         showError(ds.errTooLarge || 'Files exceed 14 MB.');
@@ -243,6 +261,8 @@
     syncChips();
     showError('');
     fallbackCard.hidden = true;
+    lastFallbackSummary = '';
+    lastSubmittedSnapshot = null;
   };
 
   for (const btn of modeBtns) {
@@ -277,17 +297,28 @@
     fileInput.value = '';
   });
 
-  const buildLocalBundle = async () => {
-    const desc = descInput.value.trim();
-    const title = deriveTitle(desc);
-    const diag = diagCheck.checked ? collectBrowserDiagnostics() : null;
-    const email = emailInput.value.trim();
+  const captureFormSnapshot = () => ({
+    mode,
+    category: selectedCategory,
+    desc: descInput.value.replace(/\r\n/g, '\n').trim(),
+    email: emailInput.value.trim(),
+    diag: diagCheck.checked ? collectBrowserDiagnostics() : null,
+    files: attachedFiles.slice(),
+  });
+
+  const buildReportSummary = (snapshot = null) => {
+    const snap = snapshot || captureFormSnapshot();
+    const desc = snap.desc;
+    const title = deriveTitle(desc, snap.category, snap.mode);
+    const diag = snap.diag;
+    const email = snap.email;
+    const files = snap.files;
     const createdAt = new Date().toISOString();
     const summaryLines = [
-      `# [${mode === 'bug' ? 'Bug Report' : 'Feature Request'}] ${title}`,
+      `# [${snap.mode === 'bug' ? 'Bug Report' : 'Feature Request'}] ${title}`,
       '',
-      `- **Type:** ${mode}`,
-      `- **Category:** ${selectedCategory}`,
+      `- **Type:** ${snap.mode}`,
+      `- **Category:** ${snap.category}`,
       `- **Source:** website`,
       `- **Submitted:** ${createdAt}`,
       ...(email ? [`- **Contact:** ${email}`] : []),
@@ -296,9 +327,9 @@
       desc || '(none)',
       '',
     ];
-    if (attachedFiles.length) {
+    if (files.length) {
       summaryLines.push('## Attached Files');
-      for (const f of attachedFiles) summaryLines.push(`- \`${f.name}\` (${formatBytes(f.size)})`);
+      for (const f of files) summaryLines.push(`- \`${f.name}\` (${formatBytes(f.size)})`);
       summaryLines.push('');
     }
     if (diag) {
@@ -306,24 +337,28 @@
     }
     const summaryMd = summaryLines.join('\n');
     const reportJson = JSON.stringify({
-      kind: mode, category: selectedCategory, title, description: desc,
+      kind: snap.mode, category: snap.category, title, description: desc,
       contactEmail: email || null, source: 'website', createdAt,
-      files: attachedFiles.map((f) => ({ name: f.name, size: f.size })),
+      files: files.map((f) => ({ name: f.name, size: f.size })),
     }, null, 2);
+    return { snap, createdAt, summaryMd, reportJson };
+  };
 
+  const buildLocalBundle = async (snapshot = null) => {
+    const { snap, createdAt, summaryMd, reportJson } = buildReportSummary(snapshot);
     const entries = [
       { name: 'summary.md', data: summaryMd },
       { name: 'report.json', data: reportJson },
     ];
-    if (diag) entries.push({ name: 'diagnostics.json', data: JSON.stringify(diag, null, 2) });
-    for (let i = 0; i < attachedFiles.length; i++) {
-      const f = attachedFiles[i];
+    if (snap.diag) entries.push({ name: 'diagnostics.json', data: JSON.stringify(snap.diag, null, 2) });
+    for (let i = 0; i < snap.files.length; i++) {
+      const f = snap.files[i];
       const bytes = new Uint8Array(await f.arrayBuffer());
       entries.push({ name: `attachment-${i + 1}-${sanitizeName(f.name)}`, data: bytes });
     }
     const zipBytes = makeZip(entries);
     const stamp = createdAt.replace(/[:.]/g, '-').slice(0, 19);
-    return { fileName: `Desk2D-${mode}-${stamp}.zip`, zipBytes, summaryMd };
+    return { fileName: `Desk2D-${snap.mode}-${stamp}.zip`, zipBytes, summaryMd };
   };
 
   const triggerDownload = (bytes, fileName) => {
@@ -339,59 +374,91 @@
   };
 
   downloadZipBtn.addEventListener('click', async () => {
-    const b = await buildLocalBundle();
-    triggerDownload(b.zipBytes, b.fileName);
+    showError('');
+    try {
+      const b = await buildLocalBundle();
+      triggerDownload(b.zipBytes, b.fileName);
+    } catch {
+      showError('Could not read one or more attached files to build the ZIP bundle. Remove unreadable files or copy your report text manually.');
+    }
   });
 
   fallbackDownloadBtn.addEventListener('click', async () => {
-    const b = await buildLocalBundle();
-    triggerDownload(b.zipBytes, b.fileName);
+    showError('');
+    try {
+      const b = await buildLocalBundle(lastSubmittedSnapshot);
+      triggerDownload(b.zipBytes, b.fileName);
+    } catch {
+      showError('Could not read one or more attached files to build the ZIP bundle. Use "Copy summary" instead.');
+    }
   });
 
   fallbackCopyBtn.addEventListener('click', async () => {
+    showError('');
     try {
-      const text = lastFallbackSummary || (await buildLocalBundle()).summaryMd;
+      const text = lastFallbackSummary || buildReportSummary(lastSubmittedSnapshot).summaryMd;
       await navigator.clipboard.writeText(text);
-      const prev = fallbackCopyBtn.textContent;
+      if (copyResetTimer) clearTimeout(copyResetTimer);
       fallbackCopyBtn.textContent = ds.copiedSummaryBtn || 'Copied ✓';
-      setTimeout(() => { fallbackCopyBtn.textContent = prev; }, 2200);
+      copyResetTimer = setTimeout(() => {
+        fallbackCopyBtn.textContent = copyBtnDefaultLabel;
+        copyResetTimer = null;
+      }, 2200);
     } catch {
-      showError(ds.errNetwork || 'Copy failed — download the ZIP instead.');
+      showError('Could not copy to the clipboard — download the ZIP bundle or copy your report text manually.');
     }
   });
 
   anotherBtn.addEventListener('click', () => {
     form.reset();
     attachedFiles = [];
+    lastFallbackSummary = '';
+    lastSubmittedSnapshot = null;
     updateFilesUi();
     successCard.hidden = true;
     fallbackCard.hidden = true;
+    showError('');
     form.hidden = false;
     setMode(mode);
   });
+
+  const showFallbackForSnapshot = (snapshot, msg) => {
+    lastSubmittedSnapshot = snapshot;
+    lastFallbackSummary = buildReportSummary(snapshot).summaryMd;
+    fallbackMsg.textContent = msg;
+    fallbackCard.hidden = false;
+    if (typeof fallbackCard.scrollIntoView === 'function') {
+      fallbackCard.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    }
+  };
 
   form.addEventListener('submit', async (e) => {
     e.preventDefault();
     showError('');
     fallbackCard.hidden = true;
 
-    const desc = descInput.value.trim();
-    if (!desc) {
+    const snapshot = captureFormSnapshot();
+    if (!snapshot.desc) {
       showError(ds.errEmpty || 'Please write a short description.');
+      descInput.focus();
+      return;
+    }
+    if (snapshot.desc.length > MAX_DESC_CHARS) {
+      showError(`Description exceeds the ${MAX_DESC_CHARS}-character limit (${snapshot.desc.length} characters). Please shorten it or download the local ZIP bundle instead.`);
       descInput.focus();
       return;
     }
 
     const fd = new FormData();
-    fd.append('kind', mode);
-    fd.append('category', selectedCategory);
-    fd.append('title', deriveTitle(desc));
-    fd.append('description', desc);
+    fd.append('kind', snapshot.mode);
+    fd.append('category', snapshot.category);
+    // Let the server redact the full untruncated first line of description BEFORE deriving/truncating any public title
+    fd.append('description', snapshot.desc);
     fd.append('source', 'website');
     fd.append('website', hpInput ? hpInput.value : '');
-    if (emailInput.value.trim()) fd.append('contactEmail', emailInput.value.trim());
-    if (diagCheck.checked) fd.append('diagnostics', JSON.stringify(collectBrowserDiagnostics()));
-    for (const f of attachedFiles) fd.append('file', f, f.name);
+    if (snapshot.email) fd.append('contactEmail', snapshot.email);
+    if (snapshot.diag) fd.append('diagnostics', JSON.stringify(snapshot.diag));
+    for (const f of snapshot.files) fd.append('file', f, f.name);
 
     submitBtn.disabled = true;
     submitBtn.textContent = ds.submitting || 'Sending…';
@@ -403,19 +470,16 @@
         form.hidden = true;
         successRef.textContent = payload.id || 'D2D-RECEIVED';
         successCard.hidden = false;
+        if (payload.partial || payload.fallback) {
+          showFallbackForSnapshot(snapshot, payload.warning || payload.error || ds.errNetwork);
+        }
       } else if (res.status === 404 || res.status === 405 || res.status === 502 || res.status === 503 || payload?.fallback) {
-        const b = await buildLocalBundle();
-        lastFallbackSummary = b.summaryMd;
-        fallbackMsg.textContent = (payload && payload.error) || ds.errNetwork;
-        fallbackCard.hidden = false;
+        showFallbackForSnapshot(snapshot, (payload && (payload.warning || payload.error)) || ds.errNetwork);
       } else {
         showError((payload && payload.error) || `HTTP ${res.status}`);
       }
     } catch {
-      const b = await buildLocalBundle();
-      lastFallbackSummary = b.summaryMd;
-      fallbackMsg.textContent = ds.errNetwork;
-      fallbackCard.hidden = false;
+      showFallbackForSnapshot(snapshot, ds.errNetwork);
     } finally {
       submitBtn.disabled = false;
       submitBtn.textContent = mode === 'bug' ? ds.submitBug : ds.submitFeature;
