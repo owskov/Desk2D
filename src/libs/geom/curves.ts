@@ -12,7 +12,7 @@ import {
 
 /** Convert DXF polyline bulge between p1 and p2 into an Arc2D (or null if straight) */
 export function bulgeToArc(p1: Point2D, p2: Point2D, bulge: number): Arc2D | null {
-  if (!bulge || Math.abs(bulge) < 1e-7) return null;
+  if (!bulge || Math.abs(bulge) < EPS) return null;
   const flipBulge =
     typeof __FREE2DCAD_MUTANT_HARNESS__ !== 'undefined' &&
     __FREE2DCAD_MUTANT_HARNESS__ &&
@@ -35,6 +35,7 @@ export function bulgeToArc(p1: Point2D, p2: Point2D, bulge: number): Arc2D | nul
   const dy = (p2.y - p1.y) / chord;
   // Left unit normal: (-dy, dx)
   const apothem = (chord / 2) * ((1 - effBulge * effBulge) / (2 * effBulge));
+  if (!Number.isFinite(radius) || !Number.isFinite(apothem)) return null;
   const cx = midX - dy * apothem;
   const cy = midY + dx * apothem;
   const center = { x: cx, y: cy };
@@ -307,15 +308,17 @@ export function polylineLength(vertices: readonly PolylineVertex[], closed: bool
   return total;
 }
 
-/** Signed polygon area (positive for CCW, negative for CW) */
+/** Signed polygon area (positive for CCW, negative for CW), shifted to points[0] for large-coordinate precision */
 export function polygonSignedArea(points: readonly Point2D[]): number {
   const n = points.length;
   if (n < 3) return 0;
+  const ox = points[0].x;
+  const oy = points[0].y;
   let sum = 0;
   for (let i = 0; i < n; i++) {
     const a = points[i];
     const b = points[(i + 1) % n];
-    sum += a.x * b.y - b.x * a.y;
+    sum += (a.x - ox) * (b.y - oy) - (b.x - ox) * (a.y - oy);
   }
   return sum * 0.5;
 }

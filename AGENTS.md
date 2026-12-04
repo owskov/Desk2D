@@ -80,3 +80,23 @@ npm --prefix website run test:feedback
 - Use **Conventional Commits** (`feat:`, `fix:`, `perf:`, `docs:`, `test:`, `chore:`).
 - Every public binary/web release must include its **GPL-3.0-or-later corresponding source** and **SHA-256 checksums** (see `docs/VERSIONING_AND_RELEASES.md`).
 - Pushing a `v*` tag triggers `.github/workflows/release.yml` — verify version parity across `package.json`, `package-lock.json`, `website/site.config.json`, `website/content/releases.json`, `CHANGELOG.md`, and `RELEASE_NOTES.md` before tagging.
+
+---
+
+## 6. CAD Interaction Contract & L3 Workflow Gate (Mandatory for User-Facing Features)
+
+Every new or modified user-facing CAD feature must satisfy these ergonomics invariants (enforced automatically by `Suite 08: 08-cad-workflows-e2e.mjs`):
+
+1. **Zero Dead-End Modals (Verb-First + Noun-First):**
+   - Tools must work whether the user selects geometry first (*noun-first*) OR clicks the Ribbon button with 0 entities selected (*verb-first*).
+   - Never open a blocking modal whose only primary CTA is `disabled` without an enabled interactive escape hatch (e.g., *"Pick Objects on Canvas →"*, *"Select Objects on Canvas →"*, or *"Browse Symbol Library →"*).
+2. **Canvas-First Placement with Ghost Preview & OSNAP:**
+   - Symbol, block, and geometry insertion tools must default to interactive canvas placement (`PLACEBLOCK`) with live vector ghost preview, full OSNAP, quick rotation/scale controls, and continuous stamping until `Esc`/`Enter` — never forcing raw X/Y coordinate inputs or dumping blocks blindly at viewport center behind an open modal.
+3. **Visible Outcome & Actionable Error Guidance:**
+   - After committing an operation (e.g., 2D Nesting, Constraint Solving), do not leave a large blocking modal obscuring the generated geometry — close/zoom to reveal the result and offset generated sheets cleanly away from source parts.
+   - When 0 eligible objects exist (e.g., open lines passed to Nesting), always show a clear actionable explanation and 1-click remediation where possible (never silent 0-part success).
+4. **Single Source of Truth & Ribbon Discoverability:**
+   - Every core user workflow must be reachable directly from the Ribbon (not CLI-only), and each user task must have a single unified library/UI rather than competing duplicate modals.
+5. **L3 Maturity Definition of Done:**
+   - A user-facing feature is only complete when it passes **L1** (engine/CLI unit + Suite 06), **L2** (WCAG/layout/Escape in Suite 07), and **L3** (mouse-first real-user workflow in `npm run test:lab:workflows` / Suite 08).
+

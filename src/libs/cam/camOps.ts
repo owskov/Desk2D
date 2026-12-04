@@ -27,6 +27,7 @@ import {
   CadEntity,
   CadUnit,
   createId,
+  isEntityLocked,
   isEntityVisible,
   makeBaseProps,
   PolylineEntity,
@@ -42,13 +43,16 @@ const UNIT_TO_MM: Record<CadUnit, number> = {
   ft: 304.8,
 };
 
-/** Signed polygon area (>0 CCW, <0 CW) */
+/** Signed polygon area (>0 CCW, <0 CW), shifted to pts[0] for large-coordinate precision */
 function signedPolygonArea(pts: readonly Point2D[]): number {
+  if (pts.length < 3) return 0;
+  const ox = pts[0].x;
+  const oy = pts[0].y;
   let sum = 0;
   for (let i = 0; i < pts.length; i++) {
     const a = pts[i];
     const b = pts[(i + 1) % pts.length];
-    sum += a.x * b.y - b.x * a.y;
+    sum += (a.x - ox) * (b.y - oy) - (b.x - ox) * (a.y - oy);
   }
   return sum * 0.5;
 }
@@ -74,7 +78,8 @@ function entityToClosedPoints(ent: CadEntity): Point2D[] | null {
   }
   if (
     ent.type === 'polyline' &&
-    ent.vertices.length >= 3 &&
+    (ent.vertices.length >= 3 ||
+      (ent.vertices.length === 2 && ent.closed && ent.vertices.some((v) => Math.abs(v.bulge ?? 0) > 1e-12))) &&
     (ent.closed || dist(ent.vertices[0], ent.vertices[ent.vertices.length - 1]) < 1e-3)
   ) {
     const pts = dedupeRing(samplePolyline(ent.vertices, true));
@@ -308,6 +313,57 @@ export interface NestOptions {
   quantities?: Record<string, number>;
   drawSheetFrames?: boolean;
   sheetGap?: number;
+  /** Optional world-space origin offset for generated sheets (defaults to 0,0) */
+  originOffset?: Point2D;
+}
+
+export interface NestCandidateSummary {
+  closedIds: string[];
+  openIds: string[];
+  unsupportedIds: string[];
+  skippedLockedOrHidden: number;
+  totalChecked: number;
+}
+
+/**
+ * Inspect candidate entities before nesting so the UI can warn clearly about open lines
+ * or unsupported entity types instead of silently packing 0 parts.
+ * Automatically ignores invisible/frozen layers, locked layers, and DEFPOINTS sheet frames.
+ */
+export function analyzeNestCandidates(
+  doc: CadDocument,
+  entityIds: readonly string[],
+  options?: { excludeNestedOutput?: boolean },
+): NestCandidateSummary {
+  const idSet = new Set(entityIds);
+  const excludeNested = options?.excludeNestedOutput ?? false;
+  const closedIds: string[] = [];
+  const openIds: string[] = [];
+  const unsupportedIds: string[] = [];
+  let skippedLockedOrHidden = 0;
+  for (const e of doc.entities) {
+    if (!idSet.has(e.id)) continue;
+    if (e.layer.toUpperCase() === 'DEFPOINTS') continue;
+    if (excludeNested && e.type === 'polyline' && e.nestedOutput) continue;
+    if (!isEntityVisible(e, doc) || isEntityLocked(e, doc)) {
+      skippedLockedOrHidden++;
+      continue;
+    }
+    if (entityToClosedPoints(e)) {
+      closedIds.push(e.id);
+    } else if (e.type === 'line' || e.type === 'arc' || (e.type === 'polyline' && !e.closed) || e.type === 'spline') {
+      openIds.push(e.id);
+    } else {
+      unsupportedIds.push(e.id);
+    }
+  }
+  return {
+    closedIds,
+    openIds,
+    unsupportedIds,
+    skippedLockedOrHidden,
+    totalChecked: closedIds.length + openIds.length + unsupportedIds.length,
+  };
 }
 
 export interface NestedPartPlacement {
@@ -475,9 +531,11 @@ export function nestParts2D(
           sheet.candidateYs.sort((a, b) => a - b);
         }
 
-        const sheetOffsetX = sIdx * (sheetW + sheetGap);
+        const oxBase = Number.isFinite(options.originOffset?.x) ? options.originOffset!.x : 0;
+        const oyBase = Number.isFinite(options.originOffset?.y) ? options.originOffset!.y : 0;
+        const sheetOffsetX = oxBase + sIdx * (sheetW + sheetGap);
         const placedId = createId();
-        const worldPts = best.poly.map((p) => pt(p.x + sheetOffsetX, p.y));
+        const worldPts = best.poly.map((p) => pt(p.x + sheetOffsetX, p.y + oyBase));
         placedEntities.push({
           ...base,
           id: placedId,
@@ -485,6 +543,7 @@ export function nestParts2D(
           color: job.ent.color,
           type: 'polyline',
           closed: true,
+          nestedOutput: true,
           vertices: worldPts.map((p) => ({ x: p.x, y: p.y })),
         });
         placements.push({
@@ -492,7 +551,7 @@ export function nestParts2D(
           placedEntityId: placedId,
           sheetIndex: sIdx,
           x: best.x + sheetOffsetX,
-          y: best.y,
+          y: best.y + oyBase,
           rotationDeg: best.v.deg,
         });
         totalPartArea += job.area;
@@ -505,8 +564,10 @@ export function nestParts2D(
 
   const frames: CadEntity[] = [];
   if (options.drawSheetFrames ?? true) {
+    const oxBase = Number.isFinite(options.originOffset?.x) ? options.originOffset!.x : 0;
+    const oyBase = Number.isFinite(options.originOffset?.y) ? options.originOffset!.y : 0;
     for (let s = 0; s < sheets.length; s++) {
-      const ox = s * (sheetW + sheetGap);
+      const ox = oxBase + s * (sheetW + sheetGap);
       frames.push({
         ...base,
         id: createId(),
@@ -516,10 +577,10 @@ export function nestParts2D(
         type: 'polyline',
         closed: true,
         vertices: [
-          { x: ox, y: 0 },
-          { x: ox + sheetW, y: 0 },
-          { x: ox + sheetW, y: sheetH },
-          { x: ox, y: sheetH },
+          { x: ox, y: oyBase },
+          { x: ox + sheetW, y: oyBase },
+          { x: ox + sheetW, y: oyBase + sheetH },
+          { x: ox, y: oyBase + sheetH },
         ],
       });
     }

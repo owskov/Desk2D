@@ -29,6 +29,7 @@
     "test:lab:corpus": "node test-lab/e2e/05-cad-corpus-e2e.mjs",
     "test:lab:features": "node test-lab/e2e/06-deep-features-e2e.mjs",
     "test:lab:ux": "node test-lab/e2e/07-ui-ux-experience-e2e.mjs",
+    "test:lab:workflows": "node test-lab/e2e/08-cad-workflows-e2e.mjs",
     "test:lab:hunt": "node test-lab/corpus/batch-hunter.mjs",
     "test:lab:triage": "node test-lab/corpus/triage-promote.mjs",
     "test:lab:history": "node test-lab/scripts/query-history.mjs",

@@ -319,6 +319,8 @@ export interface PolylineEntity extends BaseEntity {
   width?: number;
   /** Parametric slot metadata for SLOT / SLOTEQUAL (FR-004) */
   slotMeta?: SlotMeta;
+  /** Marks generated 2D true-shape nesting output so whole-drawing re-nesting ignores prior packed copies */
+  nestedOutput?: boolean;
 }
 
 export interface CircleEntity extends BaseEntity {

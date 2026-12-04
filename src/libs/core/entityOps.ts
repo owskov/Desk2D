@@ -16,6 +16,7 @@ import {
   bboxIntersects,
   bboxUnion,
   booleanLoops2D,
+  bulgeToArc,
   clipArcToPolygons,
   clipCircleToPolygons,
   clipSegmentToPolygons,
@@ -33,6 +34,7 @@ import {
   eqPt,
   EPS,
   generateHatchSegments,
+  isAngleOnArc,
   isArcFullyInsidePolygons,
   isBBoxValid,
   isDiskFullyInsidePolygons,
@@ -5238,43 +5240,568 @@ export function explodeEntity(entity: CadEntity, doc: CadDocument): CadEntity[] 
 export function joinEntities(
   entities: readonly CadEntity[],
   tol = 1e-3,
+  closedOnly = false,
 ): { joined: PolylineEntity[]; consumedIds: Set<string> } {
+  interface ChainSeg {
+    start: Point2D;
+    end: Point2D;
+    bulge: number;
+  }
   interface ChainPiece {
     sourceId: string;
     start: Point2D;
     end: Point2D;
-    bulge: number;
+    segs: ChainSeg[];
     template: CadEntity;
   }
+
+  const reversePiece = (p: ChainPiece): ChainPiece => ({
+    ...p,
+    start: p.end,
+    end: p.start,
+    segs: p.segs
+      .slice()
+      .reverse()
+      .map((s) => ({ start: s.end, end: s.start, bulge: -s.bulge })),
+  });
 
   const pieces: ChainPiece[] = [];
   for (const e of entities) {
     if (e.type === 'line') {
-      pieces.push({ sourceId: e.id, start: e.p1, end: e.p2, bulge: 0, template: e });
+      pieces.push({
+        sourceId: e.id,
+        start: e.p1,
+        end: e.p2,
+        segs: [{ start: e.p1, end: e.p2, bulge: 0 }],
+        template: e,
+      });
     } else if (e.type === 'arc') {
       const { start, end } = arcEndpoints(e);
+      const bulge = arcToBulge(e.startAngle, e.endAngle, !!e.clockwise);
       pieces.push({
         sourceId: e.id,
         start,
         end,
-        bulge: arcToBulge(e.startAngle, e.endAngle, !!e.clockwise),
+        segs: [{ start, end, bulge }],
         template: e,
       });
     } else if (e.type === 'polyline' && !e.closed) {
       const dec = decomposePolyline(e.vertices, false);
-      for (const pc of dec) {
-        pieces.push({
-          sourceId: e.id,
-          start: pc.p1,
-          end: pc.p2,
-          bulge: pc.kind === 'arc' ? arcToBulge(pc.arc.startAngle, pc.arc.endAngle, !!pc.arc.clockwise) : 0,
-          template: e,
-        });
-      }
+      if (dec.length === 0) continue;
+      // Keep an open polyline as ONE atomic chain piece (connecting only at its outer endpoints)
+      // so JOIN / Auto-Join never tears a multi-segment polyline apart or drops unconsumed branches!
+      const segs: ChainSeg[] = dec.map((pc) => ({
+        start: pc.p1,
+        end: pc.p2,
+        bulge: pc.kind === 'arc' ? arcToBulge(pc.arc.startAngle, pc.arc.endAngle, !!pc.arc.clockwise) : 0,
+      }));
+      pieces.push({
+        sourceId: e.id,
+        start: segs[0].start,
+        end: segs[segs.length - 1].end,
+        segs,
+        template: e,
+      });
     }
   }
 
   if (pieces.length < 2) return { joined: [], consumedIds: new Set() };
+
+  const emitJoinedPolyline = (chain: ChainPiece[], closed: boolean, joinedOut: PolylineEntity[], consumedOut: Set<string>) => {
+    const allSegs: ChainSeg[] = chain.flatMap((c) => c.segs);
+    const vertices: PolylineVertex[] = allSegs.map((s) => ({
+      x: s.start.x,
+      y: s.start.y,
+      bulge: s.bulge || undefined,
+    }));
+    if (!closed) {
+      const last = allSegs[allSegs.length - 1];
+      vertices.push({ x: last.end.x, y: last.end.y });
+    }
+    const tmpl = chain[0].template;
+    joinedOut.push({
+      id: createId(),
+      type: 'polyline',
+      layer: tmpl.layer,
+      color: tmpl.color,
+      linetype: tmpl.linetype,
+      lineweight: tmpl.lineweight,
+      ltscale: tmpl.ltscale,
+      vertices,
+      closed,
+    });
+    for (const c of chain) consumedOut.add(c.sourceId);
+  };
+
+  if (closedOnly) {
+    // O(N log N) planar exterior-boundary cycle extraction:
+    // 1. O(N) quantized spatial clustering of endpoints within `tol`
+    // 2. Canonical duplicate-edge filtering
+    // 3. O(N) queue-based 2-core spur peeling
+    // 4. Canonical geometric (x, y) seed order + CCW exterior-hug angle sweep with path-compressed live-slot pointers
+    //    so shared-corner figure-8s, shared-edge diagonals, high-degree hubs, and large coordinates are 100% deterministic & fast!
+    const cellSize = Math.max(tol, 1e-6);
+    const nodeCoords: Point2D[] = [];
+    const grid = new Map<string, number[]>();
+    const internNode = (p: Point2D): number => {
+      const gx = Math.round(p.x / cellSize);
+      const gy = Math.round(p.y / cellSize);
+      for (let dx = -1; dx <= 1; dx++) {
+        for (let dy = -1; dy <= 1; dy++) {
+          const bucket = grid.get(`${gx + dx},${gy + dy}`);
+          if (!bucket) continue;
+          for (const nid of bucket) {
+            if (eqPt(p, nodeCoords[nid], tol)) return nid;
+          }
+        }
+      }
+      const nid = nodeCoords.length;
+      nodeCoords.push(p);
+      const key = `${gx},${gy}`;
+      const list = grid.get(key);
+      if (list) list.push(nid);
+      else grid.set(key, [nid]);
+      return nid;
+    };
+
+    const startNodes = new Array<number>(pieces.length);
+    const endNodes = new Array<number>(pieces.length);
+    for (let i = 0; i < pieces.length; i++) {
+      startNodes[i] = internNode(pieces[i].start);
+      endNodes[i] = internNode(pieces[i].end);
+    }
+
+    const qNum = (v: number) => Math.round(v / cellSize);
+    const qSegBulge = (s: ChainSeg) => {
+      if (!s.bulge || Math.abs(s.bulge) <= 1e-12) return '0';
+      const chord = Math.hypot(s.end.x - s.start.x, s.end.y - s.start.y);
+      const sagittaQ = Math.round((0.5 * chord * s.bulge) / cellSize);
+      const bulgeQ = Math.round(s.bulge * 1e9);
+      return `${sagittaQ}:${bulgeQ}`;
+    };
+    const segSeqKey = (segs: readonly ChainSeg[]) =>
+      segs
+        .map((s) => `${qNum(s.start.x)},${qNum(s.start.y)}>${qNum(s.end.x)},${qNum(s.end.y)}:${qSegBulge(s)}`)
+        .join('|');
+    const canonicalPieceKey = (p: ChainPiece, u: number, v: number): string => {
+      if (p.segs.length === 1) {
+        const s0 = p.segs[0];
+        if (u < v) return `1:${u}-${v}:${qSegBulge(s0)}`;
+        if (v < u) return `1:${v}-${u}:${qSegBulge({ start: s0.end, end: s0.start, bulge: -s0.bulge })}`;
+        const fwd = qSegBulge(s0);
+        const rev = qSegBulge({ start: s0.end, end: s0.start, bulge: -s0.bulge });
+        return fwd < rev ? `1:${u}-${v}:${fwd}` : `1:${u}-${v}:${rev}`;
+      }
+      const fwd = segSeqKey(p.segs);
+      const rev = segSeqKey(reversePiece(p).segs);
+      if (u < v) return `m:${u}-${v}:${fwd}`;
+      if (v < u) return `m:${v}-${u}:${rev}`;
+      return fwd < rev ? `m:${u}-${v}:${fwd}` : `m:${u}-${v}:${rev}`;
+    };
+
+    // Deduplicate identical overlapping edges so a duplicated edge on a square never collapses into a 2-point zero-area loop!
+    const eligible = new Array<boolean>(pieces.length).fill(true);
+    const seenPieceKeys = new Set<string>();
+    for (let i = 0; i < pieces.length; i++) {
+      const key = canonicalPieceKey(pieces[i], startNodes[i], endNodes[i]);
+      if (seenPieceKeys.has(key)) {
+        eligible[i] = false;
+      } else {
+        seenPieceKeys.add(key);
+      }
+    }
+
+    const TWO_PI = Math.PI * 2;
+    const normAng = (a: number): number => {
+      let r = a % TWO_PI;
+      if (r < 0) r += TWO_PI;
+      if (r >= TWO_PI - 1e-12) r = 0;
+      return r;
+    };
+    const outgoingTangent = (seg: ChainSeg): number => {
+      const chord = Math.atan2(seg.end.y - seg.start.y, seg.end.x - seg.start.x);
+      return normAng(seg.bulge ? chord - 2 * Math.atan(seg.bulge) : chord);
+    };
+    const incomingRevTangent = (seg: ChainSeg): number => {
+      const chordRev = Math.atan2(seg.start.y - seg.end.y, seg.start.x - seg.end.x);
+      return normAng(seg.bulge ? chordRev + 2 * Math.atan(seg.bulge) : chordRev);
+    };
+    // Exact signed curvature κ = (4 * bulge) / (chord * (1 + bulge²)):
+    // negative = curves RIGHT (CW / exterior-hugging), 0 = straight line, positive = curves LEFT (CCW / inward).
+    const outgoingCurvature = (seg: ChainSeg): number => {
+      if (!seg.bulge || Math.abs(seg.bulge) <= 1e-12) return 0;
+      const chord = Math.hypot(seg.end.x - seg.start.x, seg.end.y - seg.start.y);
+      if (chord <= 1e-12) return 0;
+      return (4 * seg.bulge) / (chord * (1 + seg.bulge * seg.bulge));
+    };
+
+    interface AdjEntry {
+      pieceIdx: number;
+      otherNode: number;
+      forward: boolean;
+      angle: number;
+      curvature: number;
+      chordLen: number;
+      /** Exact local departure direction φ(s) = θ + 0.5·κ·s at micro-step s (strictly transitive, beats float64 ULP at 1e8!) */
+      effAngle: number;
+    }
+
+    const adj: AdjEntry[][] = Array.from({ length: nodeCoords.length }, () => []);
+    const deg = new Array<number>(nodeCoords.length).fill(0);
+    for (let i = 0; i < pieces.length; i++) {
+      if (!eligible[i]) continue;
+      const u = startNodes[i];
+      const v = endNodes[i];
+      const p = pieces[i];
+      const s0 = p.segs[0];
+      const fwdAng = outgoingTangent(s0);
+      const fwdCurv = outgoingCurvature(s0);
+      const fwdChord = Math.hypot(s0.end.x - s0.start.x, s0.end.y - s0.start.y);
+      adj[u].push({ pieceIdx: i, otherNode: v, forward: true, angle: fwdAng, curvature: fwdCurv, chordLen: fwdChord, effAngle: fwdAng });
+      deg[u]++;
+      if (v !== u) {
+        const revSeg0 = reversePiece(p).segs[0];
+        const revAng = outgoingTangent(revSeg0);
+        const revCurv = outgoingCurvature(revSeg0);
+        const revChord = Math.hypot(revSeg0.end.x - revSeg0.start.x, revSeg0.end.y - revSeg0.start.y);
+        adj[v].push({ pieceIdx: i, otherNode: u, forward: false, angle: revAng, curvature: revCurv, chordLen: revChord, effAngle: revAng });
+        deg[v]++;
+      } else {
+        deg[u]++;
+      }
+    }
+
+    const used = new Array<boolean>(pieces.length).fill(false);
+    const peelSpurs = (seedNodes?: Iterable<number>) => {
+      const queue: number[] = [];
+      if (seedNodes) {
+        for (const n of seedNodes) {
+          if (deg[n] === 1) queue.push(n);
+        }
+      } else {
+        for (let n = 0; n < deg.length; n++) {
+          if (deg[n] === 1) queue.push(n);
+        }
+      }
+      let head = 0;
+      while (head < queue.length) {
+        const n = queue[head++];
+        if (deg[n] !== 1) continue;
+        for (const entry of adj[n]) {
+          const pi = entry.pieceIdx;
+          if (!eligible[pi] || used[pi]) continue;
+          eligible[pi] = false;
+          const u = startNodes[pi];
+          const v = endNodes[pi];
+          deg[u]--;
+          if (v !== u) {
+            deg[v]--;
+            if (deg[v] === 1) queue.push(v);
+          } else {
+            deg[u]--;
+          }
+          if (deg[u] === 1) queue.push(u);
+        }
+      }
+    };
+    // Peel dead-end spurs FIRST so tiny open spurs cannot shrink `minChord`/`stepS` at a tangency node!
+    peelSpurs();
+
+    // Compute per-node micro-step s ONLY over surviving 2-core eligible edges so curved tangent edges separate cleanly
+    // above float64 ULP noise (even at 1e8 coords!) while straight lines (κ = 0) retain exact float64 angular precision!
+    const nodeStepS = new Float64Array(adj.length);
+    for (let n = 0; n < adj.length; n++) {
+      const list = adj[n].filter((e) => eligible[e.pieceIdx]);
+      adj[n] = list;
+      if (list.length === 0) continue;
+      let minChord = Infinity;
+      for (const e of list) {
+        if (e.chordLen > 1e-12 && e.chordLen < minChord) minChord = e.chordLen;
+      }
+      if (!Number.isFinite(minChord)) minChord = 1;
+      const nc = nodeCoords[n];
+      const coordScale = Math.max(Math.abs(nc.x), Math.abs(nc.y), 1);
+      const ulpAng = (64 * Number.EPSILON * coordScale) / Math.max(minChord, 1e-9);
+      const stepS = Math.min(minChord * 1e-4, Math.max(1e-6, ulpAng * 200));
+      nodeStepS[n] = stepS;
+      for (const e of list) {
+        e.effAngle = e.curvature !== 0 ? normAng(e.angle + 0.5 * e.curvature * stepS) : e.angle;
+      }
+      list.sort((a, b) => {
+        if (a.effAngle !== b.effAngle) return a.effAngle - b.effAngle;
+        if (a.angle !== b.angle) return a.angle - b.angle;
+        if (a.curvature !== b.curvature) return a.curvature - b.curvature;
+        const pa = nodeCoords[a.otherNode];
+        const pb = nodeCoords[b.otherNode];
+        if (pa.x !== pb.x) return pa.x - pb.x;
+        return pa.y - pb.y;
+      });
+    }
+
+    // Path-compressed circular skip table per node: permanently dead (`!eligible || used`) slots are skipped in amortized O(1)!
+    const nextSlot: Int32Array[] = adj.map((list) => {
+      const arr = new Int32Array(list.length);
+      for (let k = 0; k < list.length; k++) arr[k] = k;
+      return arr;
+    });
+    const findLiveSlot = (node: number, startSlot: number): number => {
+      const list = adj[node];
+      const len = list.length;
+      if (len === 0) return -1;
+      const nxt = nextSlot[node];
+      let cur = startSlot % len;
+      if (cur < 0) cur += len;
+      let steps = 0;
+      const visited: number[] = [];
+      let seen: Set<number> | null = null;
+      while (steps < len) {
+        const pi = list[cur].pieceIdx;
+        if (eligible[pi] && !used[pi]) {
+          for (const v of visited) nxt[v] = cur;
+          return cur;
+        }
+        const jump = nxt[cur];
+        if (jump === -1) break;
+        if (steps === 4) seen = new Set(visited);
+        if (seen) {
+          if (seen.has(cur)) break;
+          seen.add(cur);
+        }
+        visited.push(cur);
+        const nextIdx = jump === cur ? (cur + 1) % len : jump;
+        if (nextIdx === cur) break;
+        cur = nextIdx;
+        steps++;
+      }
+      // Entire adjacency list is exhausted
+      for (const v of visited) nxt[v] = -1;
+      return -1;
+    };
+
+    const pickNextCcwEdge = (
+      node: number,
+      refAngle: number,
+      inclusive: boolean,
+      inStack: Set<number>,
+    ): AdjEntry | null => {
+      const list = adj[node];
+      const len = list.length;
+      if (len === 0) return null;
+      // Binary search first slot with effAngle > refAngle (or >= refAngle for seed)
+      let lo = 0;
+      let hi = len;
+      const eps = 1e-12;
+      while (lo < hi) {
+        const mid = (lo + hi) >>> 1;
+        const ok = inclusive ? list[mid].effAngle >= refAngle - eps : list[mid].effAngle > refAngle + eps;
+        if (ok) hi = mid;
+        else lo = mid + 1;
+      }
+      let slot = lo === len ? 0 : lo;
+      // At most 2 incident edges can be in `inStack` (since stack is a simple path), so skipping them is O(1)!
+      for (let tries = 0; tries < 4; tries++) {
+        const live = findLiveSlot(node, slot);
+        if (live === -1) return null;
+        const entry = list[live];
+        if (!inStack.has(entry.pieceIdx)) return entry;
+        slot = (live + 1) % len;
+      }
+      return null;
+    };
+
+    // Coordinate-shifted exact area (chord + circular-segment bulge area) so coordinates at 1e8+ retain full float64 precision!
+    const closedChainArea = (chain: readonly ChainPiece[]): number => {
+      if (chain.length === 0 || chain[0].segs.length === 0) return 0;
+      const ox = chain[0].segs[0].start.x;
+      const oy = chain[0].segs[0].start.y;
+      let area = 0;
+      for (const c of chain) {
+        for (const s of c.segs) {
+          const ax = s.start.x - ox;
+          const ay = s.start.y - oy;
+          const bx = s.end.x - ox;
+          const by = s.end.y - oy;
+          area += 0.5 * (ax * by - bx * ay);
+          if (Math.abs(s.bulge) > 1e-9) {
+            const chord = Math.hypot(bx - ax, by - ay);
+            if (chord > 1e-9) {
+              const theta = 4 * Math.atan(s.bulge);
+              const sinHalf = Math.sin(Math.abs(theta) / 2);
+              if (sinHalf > 1e-9) {
+                const r = chord / (2 * sinHalf);
+                area += 0.5 * r * r * (theta - Math.sin(theta));
+              }
+            }
+          }
+        }
+      }
+      return Math.abs(area);
+    };
+    const minLoopArea = tol * tol;
+
+    // Unified strict (minX, minY) exterior seed queue:
+    // Includes interior arc leftmost extrema (θ = π) and interior open-polyline vertices alongside all endpoint nodes,
+    // so curved outer contours (e.g., 90°+270° circle + chord) and near-collinear interior vertices ALWAYS seed on the true exterior!
+    type SeedCandidate =
+      | { kind: 'pieceExtreme'; pieceIdx: number; forward: boolean; minX: number; minY: number }
+      | { kind: 'node'; node: number; minX: number; minY: number };
+    const seeds: SeedCandidate[] = [];
+    for (let n = 0; n < nodeCoords.length; n++) {
+      seeds.push({ kind: 'node', node: n, minX: nodeCoords[n].x, minY: nodeCoords[n].y });
+    }
+    for (let i = 0; i < pieces.length; i++) {
+      if (!eligible[i]) continue;
+      const p = pieces[i];
+      let bestX = Math.min(p.start.x, p.end.x);
+      let bestY = p.start.x <= p.end.x ? p.start.y : p.end.y;
+      let hasInterior = false;
+      let bestForward = true;
+
+      for (let k = 0; k < p.segs.length; k++) {
+        const s = p.segs[k];
+        // Check interior arc leftmost extreme (θ = π)
+        if (Math.abs(s.bulge) > 1e-9) {
+          const arc = bulgeToArc(s.start, s.end, s.bulge);
+          if (arc && isAngleOnArc(Math.PI, arc.startAngle, arc.endAngle, arc.clockwise)) {
+            const lx = arc.center.x - arc.radius;
+            const ly = arc.center.y;
+            if (lx < bestX - 1e-9 || (Math.abs(lx - bestX) <= 1e-9 && ly < bestY - 1e-9)) {
+              bestX = lx;
+              bestY = ly;
+              hasInterior = true;
+              // At θ = π, CCW (bulge > 0) travels DOWN (-Y) keeping exterior (-X) on the RIGHT!
+              bestForward = s.bulge > 0;
+            }
+          }
+        }
+        // Check interior polyline vertex (s.end when k < p.segs.length - 1)
+        if (k < p.segs.length - 1) {
+          const v = s.end;
+          if (v.x < bestX - 1e-9 || (Math.abs(v.x - bestX) <= 1e-9 && v.y < bestY - 1e-9)) {
+            const nextSeg = p.segs[k + 1];
+            const d1x = v.x - s.start.x;
+            const d1y = v.y - s.start.y;
+            const d2x = nextSeg.end.x - v.x;
+            const d2y = nextSeg.end.y - v.y;
+            const cross = d1x * d2y - d1y * d2x;
+            bestX = v.x;
+            bestY = v.y;
+            hasInterior = true;
+            // Positive cross product = CCW turn (exterior on RIGHT); tie-break by outgoing Y downward
+            bestForward = Math.abs(cross) > 1e-12 ? cross > 0 : d2y < d1y;
+          }
+        }
+      }
+      if (hasInterior) {
+        seeds.push({ kind: 'pieceExtreme', pieceIdx: i, forward: bestForward, minX: bestX, minY: bestY });
+      }
+    }
+    seeds.sort((a, b) => {
+      if (a.minX !== b.minX) return a.minX - b.minX;
+      if (a.minY !== b.minY) return a.minY - b.minY;
+      return a.kind === b.kind ? 0 : a.kind === 'pieceExtreme' ? -1 : 1;
+    });
+
+    const joined: PolylineEntity[] = [];
+    const consumedIds = new Set<string>();
+    const SOUTH_ANGLE = (3 * Math.PI) / 2;
+
+    const runWalkFromSeed = (seedIdx: number, startNode: number, endNode: number, forward: boolean) => {
+      if (!eligible[seedIdx] || used[seedIdx]) return;
+      if (endNode === startNode) {
+        eligible[seedIdx] = false;
+        return;
+      }
+      const inStack = new Set<number>([seedIdx]);
+      const seedPiece = forward ? pieces[seedIdx] : reversePiece(pieces[seedIdx]);
+      const stack: { pieceIdx: number; piece: ChainPiece; fromNode: number; toNode: number }[] = [
+        { pieceIdx: seedIdx, piece: seedPiece, fromNode: startNode, toNode: endNode },
+      ];
+      const nodePos = new Map<number, number>([
+        [startNode, 0],
+        [endNode, 1],
+      ]);
+
+      while (stack.length > 0) {
+        const top = stack[stack.length - 1];
+        const cur = top.toNode;
+        const lastSeg = top.piece.segs[top.piece.segs.length - 1];
+        const revAngle = incomingRevTangent(lastSeg);
+        const revCurv = -outgoingCurvature(lastSeg);
+        const revEffAngle = revCurv !== 0 ? normAng(revAngle + 0.5 * revCurv * nodeStepS[cur]) : revAngle;
+        const nextEntry = pickNextCcwEdge(cur, revEffAngle, false, inStack);
+
+        if (!nextEntry) {
+          const popped = stack.pop()!;
+          nodePos.delete(popped.toNode);
+          inStack.delete(popped.pieceIdx);
+          if (stack.length === 0) nodePos.delete(popped.fromNode);
+          eligible[popped.pieceIdx] = false;
+          continue;
+        }
+
+        const nextIdx = nextEntry.pieceIdx;
+        const nextNode = nextEntry.otherNode;
+        const nextPiece = nextEntry.forward ? pieces[nextIdx] : reversePiece(pieces[nextIdx]);
+        inStack.add(nextIdx);
+        stack.push({ pieceIdx: nextIdx, piece: nextPiece, fromNode: cur, toNode: nextNode });
+
+        const hitPos = nodePos.get(nextNode);
+        if (hitPos !== undefined) {
+          const cycleEntries = stack.splice(hitPos);
+          for (const ce of cycleEntries) {
+            inStack.delete(ce.pieceIdx);
+            if (ce.toNode !== nextNode) nodePos.delete(ce.toNode);
+          }
+          if (stack.length === 0) nodePos.delete(nextNode);
+
+          const cyclePieces = cycleEntries.map((ce) => ce.piece);
+          const uniqueSources = new Set(cyclePieces.map((cp) => cp.sourceId));
+          const touchedNodes = new Set<number>();
+          if (uniqueSources.size >= 2 && closedChainArea(cyclePieces) > minLoopArea) {
+            emitJoinedPolyline(cyclePieces, true, joined, consumedIds);
+            for (const ce of cycleEntries) {
+              used[ce.pieceIdx] = true;
+              const pu = startNodes[ce.pieceIdx];
+              const pv = endNodes[ce.pieceIdx];
+              deg[pu]--;
+              touchedNodes.add(pu);
+              if (pv !== pu) {
+                deg[pv]--;
+                touchedNodes.add(pv);
+              } else {
+                deg[pu]--;
+              }
+            }
+            peelSpurs(touchedNodes);
+          } else {
+            // Degenerate zero-area cycle: disable closing edge so the walk cannot loop infinitely
+            eligible[nextIdx] = false;
+          }
+        } else {
+          nodePos.set(nextNode, stack.length);
+        }
+      }
+    };
+
+    for (const seedCand of seeds) {
+      if (seedCand.kind === 'pieceExtreme') {
+        const pi = seedCand.pieceIdx;
+        if (!eligible[pi] || used[pi]) continue;
+        const fromN = seedCand.forward ? startNodes[pi] : endNodes[pi];
+        const toN = seedCand.forward ? endNodes[pi] : startNodes[pi];
+        runWalkFromSeed(pi, fromN, toN, seedCand.forward);
+      } else {
+        for (;;) {
+          const seedEntry = pickNextCcwEdge(seedCand.node, SOUTH_ANGLE, true, new Set<number>());
+          if (!seedEntry) break;
+          runWalkFromSeed(seedEntry.pieceIdx, seedCand.node, seedEntry.otherNode, seedEntry.forward);
+        }
+      }
+    }
+
+    return { joined, consumedIds };
+  }
 
   const used = new Array<boolean>(pieces.length).fill(false);
   const joined: PolylineEntity[] = [];
@@ -5288,65 +5815,61 @@ export function joinEntities(
 
     let extended = true;
     while (extended) {
+      if (chain.length >= 2 && eqPt(chain[0].start, chain[chain.length - 1].end, tol)) {
+        break;
+      }
       extended = false;
       const head = chain[0].start;
       const tail = chain[chain.length - 1].end;
 
+      let bestJ = -1;
+      let bestAction: 'push' | 'pushRev' | 'unshift' | 'unshiftRev' | null = null;
       for (let j = 0; j < pieces.length; j++) {
         if (used[j]) continue;
         const cand = pieces[j];
+        let action: 'push' | 'pushRev' | 'unshift' | 'unshiftRev' | null = null;
+        let closesNow = false;
         if (eqPt(tail, cand.start, tol)) {
-          chain.push(cand);
-          used[j] = true;
-          sourceIds.add(cand.sourceId);
-          extended = true;
-          break;
+          action = 'push';
+          closesNow = eqPt(cand.end, head, tol);
         } else if (eqPt(tail, cand.end, tol)) {
-          chain.push({ ...cand, start: cand.end, end: cand.start, bulge: -cand.bulge });
-          used[j] = true;
-          sourceIds.add(cand.sourceId);
-          extended = true;
-          break;
+          action = 'pushRev';
+          closesNow = eqPt(cand.start, head, tol);
         } else if (eqPt(head, cand.end, tol)) {
-          chain.unshift(cand);
-          used[j] = true;
-          sourceIds.add(cand.sourceId);
-          extended = true;
-          break;
+          action = 'unshift';
+          closesNow = eqPt(cand.start, tail, tol);
         } else if (eqPt(head, cand.start, tol)) {
-          chain.unshift({ ...cand, start: cand.end, end: cand.start, bulge: -cand.bulge });
-          used[j] = true;
-          sourceIds.add(cand.sourceId);
-          extended = true;
-          break;
+          action = 'unshiftRev';
+          closesNow = eqPt(cand.end, tail, tol);
         }
+        if (action) {
+          if (closesNow) {
+            bestJ = j;
+            bestAction = action;
+            break;
+          }
+          if (bestJ === -1) {
+            bestJ = j;
+            bestAction = action;
+          }
+        }
+      }
+
+      if (bestJ !== -1 && bestAction) {
+        const cand = pieces[bestJ];
+        if (bestAction === 'push') chain.push(cand);
+        else if (bestAction === 'pushRev') chain.push(reversePiece(cand));
+        else if (bestAction === 'unshift') chain.unshift(cand);
+        else chain.unshift(reversePiece(cand));
+        used[bestJ] = true;
+        sourceIds.add(cand.sourceId);
+        extended = true;
       }
     }
 
     if (sourceIds.size >= 2) {
       const closed = eqPt(chain[0].start, chain[chain.length - 1].end, tol);
-      const vertices: PolylineVertex[] = chain.map((c) => ({
-        x: c.start.x,
-        y: c.start.y,
-        bulge: c.bulge || undefined,
-      }));
-      if (!closed) {
-        const last = chain[chain.length - 1];
-        vertices.push({ x: last.end.x, y: last.end.y });
-      }
-      const tmpl = chain[0].template;
-      joined.push({
-        id: createId(),
-        type: 'polyline',
-        layer: tmpl.layer,
-        color: tmpl.color,
-        linetype: tmpl.linetype,
-        lineweight: tmpl.lineweight,
-        ltscale: tmpl.ltscale,
-        vertices,
-        closed,
-      });
-      for (const sid of sourceIds) consumedIds.add(sid);
+      emitJoinedPolyline(chain, closed, joined, consumedIds);
     }
   }
 
@@ -5848,10 +6371,22 @@ export function routeAndProtectActiveTrace(
     nextDoc.blocks !== prevDoc.blocks &&
     (Object.keys(prevDoc.blocks).length !== Object.keys(nextDoc.blocks).length ||
       Object.keys(prevDoc.blocks).some((k) => nextDoc.blocks[k] !== prevDoc.blocks[k]));
+  const constraintsMutated =
+    nextDoc.constraints !== prevDoc.constraints &&
+    JSON.stringify(nextDoc.constraints ?? []) !== JSON.stringify(prevDoc.constraints ?? []);
+  const parametersMutated =
+    nextDoc.parameters !== prevDoc.parameters &&
+    JSON.stringify(nextDoc.parameters ?? []) !== JSON.stringify(prevDoc.parameters ?? []);
+  const paletteFoldersMutated =
+    nextDoc.paletteFolders !== prevDoc.paletteFolders &&
+    JSON.stringify(nextDoc.paletteFolders ?? []) !== JSON.stringify(prevDoc.paletteFolders ?? []);
   let blockedBaseEdit =
     nextBaseEntities.length !== prevDoc.entities.length ||
     !layersStructurallyEqual(prevDoc.layers, nextDoc.layers) ||
-    blocksMutated;
+    blocksMutated ||
+    constraintsMutated ||
+    parametersMutated ||
+    paletteFoldersMutated;
   if (!blockedBaseEdit) {
     for (let i = 0; i < nextBaseEntities.length; i++) {
       const nEnt = nextBaseEntities[i];

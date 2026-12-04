@@ -28,7 +28,16 @@ import {
   TableEntity,
 } from '@core/index';
 import { evaluateTableFormulas, HostHistoryState, parseCsvToTableData, UndoControlMode } from '@scripting/index';
+import type { InteractiveConstraintPickSpec } from '@parametric/index';
 import { V3DialogName, V3Dialogs } from './V3Dialogs';
+
+export interface BlockCreateDraft {
+  name: string;
+  desc: string;
+  bx: number;
+  by: number;
+  convert: boolean;
+}
 
 export type ActiveDialog =
   | null
@@ -71,6 +80,13 @@ interface DialogsProps {
   onApplyPathArray: (pathEntityId: string, mode: 'count' | 'distance', value: number, align: boolean) => void;
   onCreateBlock: (name: string, description: string, basePoint: Point2D, convertSelection: boolean, allowRedefine?: boolean) => void;
   onInsertBlock: (name: string, pos: Point2D, scaleX: number, scaleY: number, rotDeg: number) => void;
+  onStartPlaceBlock?: (name: string, scaleX: number, scaleY: number, rotDeg: number) => void;
+  onStartPlaceSymbol?: (block: BlockDefinition, displayName: string, scale: number, rotDeg: number) => void;
+  onStartConstrainPick?: (spec: InteractiveConstraintPickSpec, preselectedIds?: readonly string[]) => void;
+  onStartBlockPick?: (draft?: BlockCreateDraft) => void;
+  blockCreateDraft?: BlockCreateDraft | null;
+  onOpenSymbolLibrary?: () => void;
+  onOpenCreateBlock?: () => void;
   onUpdateBlock: (oldName: string, nextBlock: BlockDefinition) => void;
   onDeleteBlock: (name: string) => void;
   onEnterBedit: (blockName: string) => void;
@@ -219,8 +235,10 @@ export const Dialogs: React.FC<DialogsProps> = (props) => {
             selectedCount={selectedIds.size}
             defaultBase={cursorWorld}
             existingBlockNames={Object.keys(doc.blocks)}
+            initialDraft={props.blockCreateDraft ?? null}
             onClose={onClose}
             onCreate={props.onCreateBlock}
+            onStartPick={props.onStartBlockPick}
           />
         )}
         {dialog === 'insert' && (
@@ -230,6 +248,8 @@ export const Dialogs: React.FC<DialogsProps> = (props) => {
             activeBeditBlock={props.activeBeditBlock ?? null}
             onClose={onClose}
             onInsert={props.onInsertBlock}
+            onStartPlace={props.onStartPlaceBlock}
+            onOpenSymbolLibrary={props.onOpenSymbolLibrary}
           />
         )}
         {dialog === 'bedit' && (
@@ -240,6 +260,8 @@ export const Dialogs: React.FC<DialogsProps> = (props) => {
             onUpdate={props.onUpdateBlock}
             onDelete={props.onDeleteBlock}
             onEnterCanvasBedit={props.onEnterBedit}
+            onOpenSymbolLibrary={props.onOpenSymbolLibrary}
+            onOpenCreateBlock={props.onOpenCreateBlock}
           />
         )}
         {dialog === 'hatch' && (
@@ -350,6 +372,11 @@ export const Dialogs: React.FC<DialogsProps> = (props) => {
             onDownloadBlob={props.onDownloadBlob}
             onRunHostAction={props.onRunHostAction}
             onEnterBedit={props.onEnterBedit}
+            onStartPlaceSymbol={props.onStartPlaceSymbol}
+            onStartConstrainPick={props.onStartConstrainPick}
+            onOpenSymbolLibrary={props.onOpenSymbolLibrary}
+            onOpenCreateBlock={props.onOpenCreateBlock}
+            activeBeditBlock={props.activeBeditBlock ?? null}
             exportDoc={props.exportDoc}
           />
         )}
@@ -569,14 +596,16 @@ const BlockCreateModal: React.FC<{
   selectedCount: number;
   defaultBase: Point2D;
   existingBlockNames: string[];
+  initialDraft?: BlockCreateDraft | null;
   onClose: () => void;
   onCreate: (name: string, desc: string, base: Point2D, convert: boolean, allowRedefine?: boolean) => void;
-}> = ({ selectedCount, defaultBase, existingBlockNames, onClose, onCreate }) => {
-  const [name, setName] = useState('BLOCK_1');
-  const [desc, setDesc] = useState('');
-  const [bx, setBx] = useState(Number(defaultBase.x.toFixed(2)));
-  const [by, setBy] = useState(Number(defaultBase.y.toFixed(2)));
-  const [convert, setConvert] = useState(true);
+  onStartPick?: (draft: BlockCreateDraft) => void;
+}> = ({ selectedCount, defaultBase, existingBlockNames, initialDraft, onClose, onCreate, onStartPick }) => {
+  const [name, setName] = useState(initialDraft?.name ?? 'BLOCK_1');
+  const [desc, setDesc] = useState(initialDraft?.desc ?? '');
+  const [bx, setBx] = useState(initialDraft?.bx ?? Number(defaultBase.x.toFixed(2)));
+  const [by, setBy] = useState(initialDraft?.by ?? Number(defaultBase.y.toFixed(2)));
+  const [convert, setConvert] = useState(initialDraft?.convert ?? true);
   const [confirmRedefine, setConfirmRedefine] = useState(false);
 
   const normalizedName = name.trim().toUpperCase();
@@ -589,6 +618,11 @@ const BlockCreateModal: React.FC<{
         <button type="button" onClick={onClose} aria-label="Close dialog" title="Close (Esc)">✕</button>
       </div>
       <div className="modal-body grid-2">
+        {selectedCount === 0 && (
+          <p className="span-2 prop-hint" style={{ margin: 0 }}>
+            No objects selected yet. Click <strong>Select Objects on Canvas</strong> below to pick geometry directly on your drawing.
+          </p>
+        )}
         <label className="span-2">
           Block Name
           <input
@@ -623,17 +657,31 @@ const BlockCreateModal: React.FC<{
       </div>
       <div className="modal-footer">
         <button type="button" className="btn-secondary" onClick={onClose}>Cancel</button>
-        <button
-          type="button"
-          className="btn-primary"
-          disabled={selectedCount === 0 || !normalizedName || (alreadyExists && !confirmRedefine)}
-          onClick={() => {
-            onCreate(normalizedName, desc, { x: bx, y: by }, convert, alreadyExists && confirmRedefine);
-            onClose();
-          }}
-        >
-          {alreadyExists ? `Redefine Block (${selectedCount} objs)` : `Create Block (${selectedCount} objs)`}
-        </button>
+        {selectedCount === 0 && onStartPick ? (
+          <button
+            type="button"
+            data-testid="block-pick-objects-btn"
+            className="btn-primary"
+            onClick={() => {
+              onClose();
+              onStartPick({ name, desc, bx, by, convert });
+            }}
+          >
+            Select Objects on Canvas →
+          </button>
+        ) : (
+          <button
+            type="button"
+            className="btn-primary"
+            disabled={selectedCount === 0 || !normalizedName || (alreadyExists && !confirmRedefine)}
+            onClick={() => {
+              onCreate(normalizedName, desc, { x: bx, y: by }, convert, alreadyExists && confirmRedefine);
+              onClose();
+            }}
+          >
+            {alreadyExists ? `Redefine Block (${selectedCount} objs)` : `Create Block (${selectedCount} objs)`}
+          </button>
+        )}
       </div>
     </>
   );
@@ -645,7 +693,9 @@ const BlockInsertModal: React.FC<{
   activeBeditBlock: string | null;
   onClose: () => void;
   onInsert: (name: string, pos: Point2D, sx: number, sy: number, rotDeg: number) => void;
-}> = ({ doc, defaultPos, activeBeditBlock, onClose, onInsert }) => {
+  onStartPlace?: (name: string, sx: number, sy: number, rotDeg: number) => void;
+  onOpenSymbolLibrary?: () => void;
+}> = ({ doc, defaultPos, activeBeditBlock, onClose, onInsert, onStartPlace, onOpenSymbolLibrary }) => {
   // Exclude the active BEDIT block (and any block transitively referencing it) so self-referencing cycles cannot be created!
   const names = Object.keys(doc.blocks).filter(
     (n) => !activeBeditBlock || !blockReferencesTarget(doc.blocks, n, activeBeditBlock),
@@ -668,7 +718,7 @@ const BlockInsertModal: React.FC<{
           <p className="span-2 prop-hint">
             {activeBeditBlock
               ? `No other blocks available to nest inside "${activeBeditBlock}" (self-referencing inserts are disallowed).`
-              : 'No blocks defined yet. Select objects and click Create Block (BLOCK) first!'}
+              : 'No custom blocks defined in this drawing yet. Browse the Symbol Library (69+ ready blocks) or create a block with BLOCK.'}
           </p>
         ) : (
           <>
@@ -682,8 +732,8 @@ const BlockInsertModal: React.FC<{
                 ))}
               </select>
             </label>
-            <label>Insert X<input type="number" value={px} onChange={(e) => setPx(Number(e.target.value))} /></label>
-            <label>Insert Y<input type="number" value={py} onChange={(e) => setPy(Number(e.target.value))} /></label>
+            <label>Insert X (for X,Y mode)<input type="number" value={px} onChange={(e) => setPx(Number(e.target.value))} /></label>
+            <label>Insert Y (for X,Y mode)<input type="number" value={py} onChange={(e) => setPy(Number(e.target.value))} /></label>
             <label>Scale X<input type="number" step={0.1} value={sx} onChange={(e) => setSx(Number(e.target.value))} /></label>
             <label>Scale Y<input type="number" step={0.1} value={sy} onChange={(e) => setSy(Number(e.target.value))} /></label>
             <label className="span-2">Rotation (degrees)<input type="number" step={15} value={rot} onChange={(e) => setRot(Number(e.target.value))} /></label>
@@ -692,17 +742,49 @@ const BlockInsertModal: React.FC<{
       </div>
       <div className="modal-footer">
         <button type="button" className="btn-secondary" onClick={onClose}>Cancel</button>
-        <button
-          type="button"
-          className="btn-primary"
-          disabled={!selected}
-          onClick={() => {
-            onInsert(selected, { x: px, y: py }, sx || 1, sy || 1, rot);
-            onClose();
-          }}
-        >
-          Insert Block
-        </button>
+        {names.length === 0 && onOpenSymbolLibrary ? (
+          <button
+            type="button"
+            data-testid="insert-browse-symbols-btn"
+            className="btn-primary"
+            onClick={() => {
+              onClose();
+              onOpenSymbolLibrary();
+            }}
+          >
+            Browse Symbol Library →
+          </button>
+        ) : (
+          <>
+            {selected && onStartPlace && (
+              <button
+                type="button"
+                className="btn-secondary"
+                onClick={() => {
+                  onInsert(selected, { x: px, y: py }, sx || 1, sy || 1, rot);
+                  onClose();
+                }}
+              >
+                Insert Block at X,Y
+              </button>
+            )}
+            <button
+              type="button"
+              className="btn-primary"
+              disabled={!selected}
+              onClick={() => {
+                if (onStartPlace && selected) {
+                  onStartPlace(selected, sx || 1, sy || 1, rot);
+                } else {
+                  onInsert(selected, { x: px, y: py }, sx || 1, sy || 1, rot);
+                }
+                onClose();
+              }}
+            >
+              {onStartPlace ? 'Place on Canvas →' : 'Insert Block'}
+            </button>
+          </>
+        )}
       </div>
     </>
   );
@@ -1830,7 +1912,9 @@ const BlockEditorModal: React.FC<{
   onUpdate: (oldName: string, nextBlock: BlockDefinition) => void;
   onDelete: (name: string) => void;
   onEnterCanvasBedit: (name: string) => void;
-}> = ({ doc, activeBeditBlock, onClose, onUpdate, onDelete, onEnterCanvasBedit }) => {
+  onOpenSymbolLibrary?: () => void;
+  onOpenCreateBlock?: () => void;
+}> = ({ doc, activeBeditBlock, onClose, onUpdate, onDelete, onEnterCanvasBedit, onOpenSymbolLibrary, onOpenCreateBlock }) => {
   const names = Object.keys(doc.blocks);
   const [selected, setSelected] = useState(names[0] ?? '');
   const blk = doc.blocks[selected];
@@ -1919,23 +2003,43 @@ const BlockEditorModal: React.FC<{
           </>
         )}
         <button type="button" className="btn-secondary" onClick={onClose}>Cancel</button>
-        <button
-          type="button"
-          className="btn-primary"
-          disabled={!blk || !normalizedNewName || renameCollision}
-          onClick={() => {
-            if (!blk || renameCollision) return;
-            onUpdate(selected, {
-              ...blk,
-              name: normalizedNewName,
-              description: desc,
-              basePoint: { x: bx, y: by },
-            });
-            onClose();
-          }}
-        >
-          Save Block Changes
-        </button>
+        {names.length === 0 && onOpenCreateBlock && (
+          <button
+            type="button"
+            className="btn-secondary"
+            onClick={() => { onClose(); onOpenCreateBlock(); }}
+          >
+            Create Block →
+          </button>
+        )}
+        {names.length === 0 && onOpenSymbolLibrary ? (
+          <button
+            type="button"
+            data-testid="bedit-browse-symbols-btn"
+            className="btn-primary"
+            onClick={() => { onClose(); onOpenSymbolLibrary(); }}
+          >
+            Browse Symbol Library →
+          </button>
+        ) : (
+          <button
+            type="button"
+            className="btn-primary"
+            disabled={!blk || !normalizedNewName || renameCollision}
+            onClick={() => {
+              if (!blk || renameCollision) return;
+              onUpdate(selected, {
+                ...blk,
+                name: normalizedNewName,
+                description: desc,
+                basePoint: { x: bx, y: by },
+              });
+              onClose();
+            }}
+          >
+            Save Block Changes
+          </button>
+        )}
       </div>
     </>
   );

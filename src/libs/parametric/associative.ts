@@ -1,4 +1,5 @@
 import type { CadDocument, CadEntity, DimensionEntity } from '../core/types';
+import { isEntityLocked } from '../core/colors';
 import { extractClosedLoop } from '../core/entityOps';
 import { add, angleBetweenPoints, arcEndpoints, dist, eqPt, polarPoint, scale, sub, type Point2D } from '../geom/index';
 
@@ -312,6 +313,7 @@ function syncEntities(doc: CadDocument, update: (entity: CadEntity, source: Sour
 export function syncAssociativeDimensions(doc: CadDocument): CadDocument {
   return syncEntities(doc, (entity, get) => {
     if (entity.type !== 'dimension' || !(entity.assocRef1 || entity.assocRef2 || entity.assocRef3)) return entity;
+    if (isEntityLocked(entity, doc)) return entity;
     const dim = entity;
     function follow(ref?: Ref, fallbackPoint?: Point2D): Point2D | undefined {
       const source = ref && get(ref.entityId);
@@ -346,6 +348,7 @@ export function syncAssociativeDimensions(doc: CadDocument): CadDocument {
 export function syncAssociativeHatches(doc: CadDocument): CadDocument {
   return syncEntities(doc, (entity, get) => {
     if (entity.type !== 'hatch' || !entity.associativeIds?.length) return entity;
+    if (isEntityLocked(entity, doc)) return entity;
     // Keep islands and their exact loop index alignment; skip null/empty slots for unmatched loops.
     const loops = entity.loops.slice();
     let changed = false;

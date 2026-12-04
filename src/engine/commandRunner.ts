@@ -37,6 +37,7 @@ import {
   aciToHex,
   alignEntities2Point,
   allocateUniqueTableHandle,
+  BlockDefinition,
   breakEntityAtPoints,
   CadDocument,
   CadEntity,
@@ -48,6 +49,7 @@ import {
   createId,
   detectEnclosedLoops,
   detectEnclosedLoopsWithGapTol,
+  DimensionalConstraintKind,
   DimensionEntity,
   directDistancePoint,
   divideOrMeasureEntity,
@@ -65,6 +67,8 @@ import {
   filletTwoLines,
   formatEntityListReport,
   fromOffsetPoint,
+  GeometricConstraintKind,
+  InsertEntity,
   isEntityLocked,
   isEntityVisible,
   joinEntities,
@@ -75,6 +79,7 @@ import {
   mirrorEntity,
   offsetEntity,
   overkillDocument,
+  ParametricConstraint,
   parseCadInput,
   peditAdvanced,
   pickBestEntity,
@@ -86,9 +91,26 @@ import {
   stretchEntity,
   translateEntity,
   trimEntityAtPoint,
+  UserParameter,
 } from '@core/index';
 import { healSmartWallOpenings, rerouteConnectedWires } from '@niche/index';
-import { bindDimensionAssociations } from '@parametric/index';
+import {
+  bindDimensionAssociations,
+  getConstraintEntityBounds,
+  getRequiredConstraintEntityCount,
+  type InteractiveConstraintPickSpec,
+  tryApplyConstraintSafely,
+  upsertParametricConstraint,
+  validateConstraintEntities,
+} from '@parametric/index';
+export {
+  getConstraintEntityBounds,
+  getRequiredConstraintEntityCount,
+  type InteractiveConstraintPickSpec,
+  tryApplyConstraintSafely,
+  upsertParametricConstraint,
+  validateConstraintEntities,
+};
 import {
   tryComputeV3Preview,
   tryHandleV3CommandInput,
@@ -125,6 +147,8 @@ export interface ActiveCommandState {
   numbers?: number[];
   /** Pending text content for TEXT/LEADER */
   pendingText?: string;
+  /** Deferred block definition for live PLACEBLOCK ghost preview (registered atomically on first stamp!) */
+  pendingBlockDef?: BlockDefinition;
   /** Base point for rubber-band / ortho / polar / direct-distance */
   basePoint?: Point2D | null;
   /** Transparent point modifier (M2P / FROM) active during point picking */
@@ -140,6 +164,93 @@ export interface CommandPreview {
   rubberBands: { p1: Point2D; p2: Point2D; color?: string; dashed?: boolean }[];
 }
 
+function formatScaleLabel(sx: number, sy: number): string {
+  const fx = Number(sx.toPrecision(4)).toString();
+  const fy = Number(sy.toPrecision(4)).toString();
+  return Math.abs(sx) === Math.abs(sy) && sx > 0 && sy > 0 ? fx : `${fx}×${fy}`;
+}
+
+export function createPlaceBlockCommandState(
+  blockName: string,
+  scaleX = 1,
+  scaleY = 1,
+  rotDeg = 0,
+  pendingBlockDef?: BlockDefinition,
+): ActiveCommandState {
+  const sx = Number.isFinite(scaleX) && scaleX !== 0 ? scaleX : 1;
+  const sy = Number.isFinite(scaleY) && scaleY !== 0 ? scaleY : 1;
+  const rot = Number.isFinite(rotDeg) ? rotDeg : 0;
+  return {
+    name: 'PLACEBLOCK',
+    step: 0,
+    mode: 'PLACE',
+    pendingText: blockName,
+    ...(pendingBlockDef ? { pendingBlockDef } : {}),
+    numbers: [sx, sy, rot],
+    points: [],
+    prompt: `PLACEBLOCK "${blockName}" (scale ${formatScaleLabel(sx, sy)}, rot ${rot}°) — Click point to place [Rotate +90°/Scale/Flip/Done]:`,
+    options: [
+      { label: 'Rotate +90°', keyword: 'R90' },
+      { label: 'Angle…', keyword: 'R' },
+      { label: 'Scale…', keyword: 'S' },
+      { label: 'Flip X', keyword: 'F' },
+      { label: 'Done', keyword: 'DONE' },
+    ],
+  };
+}
+
+export function createConstrainPickCommandState(
+  spec: InteractiveConstraintPickSpec,
+  preselectedIds: readonly string[] = [],
+): ActiveCommandState {
+  const bounds = getConstraintEntityBounds(spec.category, spec.kind);
+  const label = `${spec.category === 'geometric' ? 'GEOMCONSTRAINT' : 'DIMCONSTRAINT'} (${String(spec.kind).toUpperCase()})`;
+  const existing = [...preselectedIds].slice(0, bounds.max);
+  const canApplyNow = existing.length >= bounds.min;
+  const targetDesc =
+    existing.length === 0
+      ? bounds.max === 1
+        ? 'target object'
+        : '1st object'
+      : existing.length === 1
+        ? '2nd object'
+        : spec.kind === 'symmetric'
+          ? 'optional 3rd axis line'
+          : 'optional 3rd object';
+  return {
+    name: 'CONSTRAIN_PICK',
+    step: existing.length,
+    mode: spec.category,
+    pendingText: JSON.stringify(spec),
+    entityIds: existing,
+    points: [],
+    prompt: canApplyNow
+      ? `${label}: ${existing.length} object(s) picked — click ${targetDesc} or press Enter to apply:`
+      : `${label}: Click ${targetDesc} on canvas (${existing.length}/${bounds.min}):`,
+    options: canApplyNow
+      ? [
+          { label: 'Apply Now', keyword: 'APPLY' },
+          { label: 'Cancel', keyword: 'CANCEL' },
+        ]
+      : [{ label: 'Cancel', keyword: 'CANCEL' }],
+  };
+}
+
+export function createBlockPickCommandState(): ActiveCommandState {
+  return {
+    name: 'BLOCK_PICK',
+    step: -1,
+    mode: 'SELECT',
+    prompt: 'BLOCK Select objects to include in block (click to pick, Enter when done):',
+    options: [
+      { label: 'All', keyword: 'ALL' },
+      { label: 'Done', keyword: 'DONE' },
+    ],
+    points: [],
+    entityIds: [],
+  };
+}
+
 /**
  * Returns true when the active command step expects the user to PICK an existing object on canvas
  * rather than specify a geometric coordinate. In object-pick steps, OSNAP/Polar/Ortho/Grid snap
@@ -149,6 +260,7 @@ export function isObjectPickStep(state: ActiveCommandState | null): boolean {
   if (!state || state.pointModifier) return false;
   if (state.mode === 'SELECT') return true;
   switch (state.name) {
+    case 'CONSTRAIN_PICK':
     case 'TRIM':
     case 'EXTEND':
     case 'ERASE':
@@ -1515,7 +1627,156 @@ export function handleCommandPoint(
   doc: CadDocument,
   pickTol: number,
 ): CommandActionResult {
-  // Verb-noun object selection step for MOVE/COPY/ROTATE/SCALE/MIRROR/ALIGN/JOIN/ARRAY!
+  // Interactive Symbol & Block Canvas Placement (click to stamp, OSNAP + live ghost preview!)
+  if (state.name === 'PLACEBLOCK') {
+    if (doc.activeSpace !== 'model') {
+      return { nextState: null, logs: ['PLACEBLOCK: Switch to Model Space before placing blocks or symbols.'] };
+    }
+    const blockName = state.pendingText ?? '';
+    const blockDef = doc.blocks[blockName] ?? state.pendingBlockDef;
+    if (!blockName || !blockDef) {
+      return { nextState: null, logs: [`PLACEBLOCK: Block "${blockName}" no longer exists in drawing.`] };
+    }
+    const sx = state.numbers?.[0] ?? 1;
+    const sy = state.numbers?.[1] ?? sx;
+    const rotDeg = state.numbers?.[2] ?? 0;
+    const attributes =
+      blockDef.attDefs && blockDef.attDefs.length > 0
+        ? Object.fromEntries(blockDef.attDefs.map((a) => [a.tag, a.defaultValue]))
+        : undefined;
+    const ins: InsertEntity = {
+      ...makeBaseProps(doc),
+      type: 'insert',
+      blockName,
+      position: { x: worldPt.x, y: worldPt.y },
+      scaleX: sx,
+      scaleY: sy,
+      rotation: rotDeg * DEG2RAD,
+      ...(attributes ? { attributes } : {}),
+    };
+    const placedCount = (state.step ?? 0) + 1;
+    const pendingDef = state.pendingBlockDef;
+    return {
+      nextState: {
+        ...state,
+        step: placedCount,
+        mode: 'PLACE',
+        basePoint: worldPt,
+        prompt: `PLACEBLOCK "${blockName}" (${placedCount} placed · scale ${formatScaleLabel(sx, sy)}, rot ${rotDeg}°) — Click next point or press Esc/Enter:`,
+      },
+      docPatch: (d) => ({
+        ...d,
+        // Register symbol block definition atomically with first stamp so Esc never leaks orphan blocks & Ctrl+Z undoes cleanly!
+        blocks: d.blocks[blockName]
+          ? d.blocks
+          : { ...d.blocks, [blockName]: { ...(pendingDef ?? blockDef), name: blockName } },
+        entities: [...d.entities, ins],
+      }),
+      pushUndo: true,
+      selection: new Set([ins.id]),
+      logs: [`PLACEBLOCK: Placed "${blockName}" at (${worldPt.x.toFixed(2)}, ${worldPt.y.toFixed(2)}), rot ${rotDeg}°, scale ${formatScaleLabel(sx, sy)}.`],
+    };
+  }
+
+  // Verb-first Interactive 2D Constraint Object Picking on Canvas (GEOMCONSTRAINT / DIMCONSTRAINT)
+  if (state.name === 'CONSTRAIN_PICK') {
+    if (doc.activeSpace !== 'model') {
+      return { nextState: null, logs: ['CONSTRAINT: Switch to Model Space before applying 2D constraints.'] };
+    }
+    if (doc.activeTraceId) {
+      return { nextState: null, logs: ['CONSTRAINT: Exit TRACE review mode before adding parametric constraints.'] };
+    }
+    let spec: InteractiveConstraintPickSpec | null = null;
+    try {
+      spec = state.pendingText ? (JSON.parse(state.pendingText) as InteractiveConstraintPickSpec) : null;
+    } catch {
+      spec = null;
+    }
+    if (!spec) return { nextState: null, logs: ['CONSTRAINT: Cancelled (invalid constraint state).'] };
+    const bounds = getConstraintEntityBounds(spec.category, spec.kind);
+    const label = `${spec.category === 'geometric' ? 'GEOMCONSTRAINT' : 'DIMCONSTRAINT'} (${String(spec.kind).toUpperCase()})`;
+    const hit = pickEntityAt(doc, worldPt, pickTol);
+    if (!hit) {
+      return {
+        nextState: state,
+        logs: [`${label}: No object found at click point — click directly on a compatible entity.`],
+      };
+    }
+    if (isEntityLocked(hit, doc)) {
+      return { nextState: state, logs: [`${label}: Object is on a locked layer.`] };
+    }
+    const existing = state.entityIds ?? [];
+    if (existing.includes(hit.id)) {
+      return { nextState: state, logs: [`${label}: Object already picked — click a different object.`] };
+    }
+    const nextIds = [...existing, hit.id];
+    const byId = new Map(doc.entities.map((e) => [e.id, e]));
+    const pickedEntities = nextIds.map((id) => byId.get(id)).filter((e): e is CadEntity => Boolean(e));
+    const partialCheck = validateConstraintEntities(pickedEntities, spec.category, spec.kind, false);
+    if (!partialCheck.ok) {
+      return {
+        nextState: state,
+        logs: [`${label}: ${partialCheck.reason ?? 'Incompatible object.'} Pick a valid target instead.`],
+      };
+    }
+    if (nextIds.length < bounds.max) {
+      const canApplyNow = nextIds.length >= bounds.min && validateConstraintEntities(pickedEntities, spec.category, spec.kind, true).ok;
+      const nextSlot =
+        nextIds.length === 1
+          ? '2nd object'
+          : spec.kind === 'symmetric'
+            ? 'optional 3rd axis line'
+            : 'optional 3rd object';
+      return {
+        nextState: {
+          ...state,
+          step: nextIds.length,
+          entityIds: nextIds,
+          prompt: canApplyNow
+            ? `${label}: ${nextIds.length} object(s) picked (${hit.type.toUpperCase()}) — click ${nextSlot} or press Enter to apply:`
+            : `${label}: Picked ${hit.type.toUpperCase()} — click ${nextSlot} on canvas (${nextIds.length}/${bounds.min}):`,
+          options: canApplyNow
+            ? [
+                { label: 'Apply Now', keyword: 'APPLY' },
+                { label: 'Cancel', keyword: 'CANCEL' },
+              ]
+            : [{ label: 'Cancel', keyword: 'CANCEL' }],
+        },
+        selection: new Set(nextIds),
+        logs: [
+          canApplyNow
+            ? `${label}: Picked ${hit.type.toUpperCase()}. Click ${nextSlot} or press Enter to apply immediately.`
+            : `${label}: Picked ${hit.type.toUpperCase()}. Now click ${nextSlot}.`,
+        ],
+      };
+    }
+    const outcome = tryApplyConstraintSafely(doc, {
+      category: spec.category,
+      kind: spec.kind,
+      entityIds: nextIds,
+      expression: spec.expression,
+      parameterName: spec.parameterName,
+      overwriteExistingParam: spec.overwriteExistingParam,
+    });
+    if (!outcome.ok) {
+      return {
+        nextState: null,
+        logs: [`${label}: ${outcome.warning ?? 'Constraint could not be solved; drawing left unchanged.'}`],
+      };
+    }
+    const solvedDoc = outcome.doc;
+    return {
+      nextState: null,
+      docPatch: () => solvedDoc,
+      pushUndo: true,
+      selection: new Set(nextIds),
+      logs: [
+        `${label}: Applied to ${nextIds.length} object(s) and solved (${outcome.solveResult?.satisfiedCount ?? 0}/${outcome.solveResult?.totalCount ?? 0} satisfied).`,
+      ],
+    };
+  }
+
+  // Verb-noun object selection step for MOVE/COPY/ROTATE/SCALE/MIRROR/ALIGN/JOIN/ARRAY/BLOCK_PICK!
   if (state.mode === 'SELECT') {
     const hit = pickEntityAt(doc, worldPt, pickTol);
     if (!hit) return { nextState: state, logs: [`${state.name}: No object at click point. Click object or press Enter when done.`] };
@@ -3633,6 +3894,20 @@ export function handleCommandInput(
           logs: [`SELECT: ${chosen.size} object(s) selected.`],
         };
       }
+      if (state.name === 'BLOCK_PICK') {
+        if (chosen.size === 0) {
+          return {
+            nextState: null,
+            logs: ['BLOCK: Cancelled (select at least 1 object to create a block).'],
+          };
+        }
+        return {
+          nextState: null,
+          selection: chosen,
+          openDialog: 'block',
+          logs: [`BLOCK: Selected ${chosen.size} object(s) — enter block name and base point.`],
+        };
+      }
       const minNeeded = state.name === 'JOIN' ? 2 : 1;
       if (chosen.size < minNeeded) {
         return {
@@ -3647,6 +3922,134 @@ export function handleCommandInput(
       return handleCommandPoint(state, pickCoord.point, doc, pickTol);
     }
     return { nextState: state, logs: [`${state.name}: Click objects, type x,y / ALL / L / P / W / C, then press Enter.`] };
+  }
+
+  // Interactive Symbol & Block Canvas Placement keyboard / chip options
+  if (state.name === 'PLACEBLOCK') {
+    if (doc.activeSpace !== 'model') {
+      return { nextState: null, logs: ['PLACEBLOCK: Switch to Model Space before placing blocks or symbols.'] };
+    }
+    const blockName = state.pendingText ?? '';
+    const sx = state.numbers?.[0] ?? 1;
+    const sy = state.numbers?.[1] ?? sx;
+    const rotDeg = state.numbers?.[2] ?? 0;
+    const makePrompt = (nsx: number, nsy: number, nrot: number, count: number) =>
+      `PLACEBLOCK "${blockName}" (${count > 0 ? `${count} placed · ` : ''}scale ${formatScaleLabel(nsx, nsy)}, rot ${nrot}°) — Click point to place [Rotate +90°/Scale/Flip/Done]:`;
+
+    if (state.mode === 'ROTATE_INPUT') {
+      const parsedAng = parseFloat(trimmed);
+      if (!Number.isFinite(parsedAng)) {
+        return { nextState: { ...state, mode: 'PLACE', prompt: makePrompt(sx, sy, rotDeg, state.step) }, logs: ['PLACEBLOCK: Kept current rotation.'] };
+      }
+      const nextRot = ((parsedAng % 360) + 360) % 360;
+      return {
+        nextState: { ...state, mode: 'PLACE', numbers: [sx, sy, nextRot], prompt: makePrompt(sx, sy, nextRot, state.step) },
+        logs: [`PLACEBLOCK: Rotation set to ${nextRot}°.`],
+      };
+    }
+    if (state.mode === 'SCALE_INPUT') {
+      const parsedSc = parseFloat(trimmed);
+      if (!Number.isFinite(parsedSc) || parsedSc <= 0) {
+        return { nextState: { ...state, mode: 'PLACE', prompt: makePrompt(sx, sy, rotDeg, state.step) }, logs: ['PLACEBLOCK: Kept current scale.'] };
+      }
+      const signX = sx < 0 ? -1 : 1;
+      return {
+        nextState: { ...state, mode: 'PLACE', numbers: [signX * parsedSc, parsedSc, rotDeg], prompt: makePrompt(signX * parsedSc, parsedSc, rotDeg, state.step) },
+        logs: [`PLACEBLOCK: Scale set to ${parsedSc}.`],
+      };
+    }
+    if (!trimmed || upper === 'DONE' || upper === 'D') {
+      return {
+        nextState: null,
+        logs: [state.step > 0 ? `PLACEBLOCK: Finished placing ${state.step} "${blockName}" instance(s).` : 'PLACEBLOCK: Cancelled.'],
+      };
+    }
+    if (upper === 'R90') {
+      const nextRot = (rotDeg + 90) % 360;
+      return {
+        nextState: { ...state, numbers: [sx, sy, nextRot], prompt: makePrompt(sx, sy, nextRot, state.step) },
+        logs: [`PLACEBLOCK: Rotated to ${nextRot}°.`],
+      };
+    }
+    if (upper === 'R' || upper === 'ROTATE') {
+      return {
+        nextState: { ...state, mode: 'ROTATE_INPUT', prompt: `PLACEBLOCK: Enter rotation angle in degrees <${rotDeg}>:` },
+        expectText: true,
+      };
+    }
+    if (upper === 'S' || upper === 'SCALE') {
+      return {
+        nextState: { ...state, mode: 'SCALE_INPUT', prompt: `PLACEBLOCK: Enter uniform scale factor <${Math.abs(sx)}>:` },
+        expectText: true,
+      };
+    }
+    if (upper === 'F' || upper === 'FLIP') {
+      const nextSx = -sx;
+      return {
+        nextState: { ...state, numbers: [nextSx, sy, rotDeg], prompt: makePrompt(nextSx, sy, rotDeg, state.step) },
+        logs: [`PLACEBLOCK: Flipped horizontally (scale ${formatScaleLabel(nextSx, sy)}).`],
+      };
+    }
+    const coord = parseCadInput(trimmed, state.basePoint, cursorWorld, doc.ucs);
+    if (coord.kind === 'point') {
+      return handleCommandPoint(state, coord.point, doc, pickTol);
+    }
+    return { nextState: state, logs: ['PLACEBLOCK: Click on canvas, type x,y, or use [R90/R/S/F/Done].'] };
+  }
+
+  // Interactive Constraint Pick keyboard handling (supports Enter/APPLY for variable-count kinds like 1-line DISTANCE/ANGLE or 2-obj SYMMETRIC!)
+  if (state.name === 'CONSTRAIN_PICK') {
+    if (upper === 'CANCEL' || upper === 'C') {
+      return { nextState: null, logs: ['CONSTRAINT: Cancelled object selection.'] };
+    }
+    if (!trimmed || upper === 'APPLY' || upper === 'DONE' || upper === 'D') {
+      let spec: InteractiveConstraintPickSpec | null = null;
+      try {
+        spec = state.pendingText ? (JSON.parse(state.pendingText) as InteractiveConstraintPickSpec) : null;
+      } catch {
+        spec = null;
+      }
+      const pickedIds = state.entityIds ?? [];
+      if (!spec || pickedIds.length === 0) {
+        return { nextState: null, logs: ['CONSTRAINT: Cancelled object selection.'] };
+      }
+      if (doc.activeSpace !== 'model') {
+        return { nextState: null, logs: ['CONSTRAINT: Switch to Model Space before applying 2D constraints.'] };
+      }
+      if (doc.activeTraceId) {
+        return { nextState: null, logs: ['CONSTRAINT: Exit TRACE review mode before adding parametric constraints.'] };
+      }
+      const label = `${spec.category === 'geometric' ? 'GEOMCONSTRAINT' : 'DIMCONSTRAINT'} (${String(spec.kind).toUpperCase()})`;
+      const outcome = tryApplyConstraintSafely(doc, {
+        category: spec.category,
+        kind: spec.kind,
+        entityIds: pickedIds,
+        expression: spec.expression,
+        parameterName: spec.parameterName,
+        overwriteExistingParam: spec.overwriteExistingParam,
+      });
+      if (!outcome.ok) {
+        return {
+          nextState: null,
+          logs: [`${label}: ${outcome.warning ?? 'Constraint could not be solved; drawing left unchanged.'}`],
+        };
+      }
+      const solvedDoc = outcome.doc;
+      return {
+        nextState: null,
+        docPatch: () => solvedDoc,
+        pushUndo: true,
+        selection: new Set(pickedIds),
+        logs: [
+          `${label}: Applied to ${pickedIds.length} object(s) and solved (${outcome.solveResult?.satisfiedCount ?? 0}/${outcome.solveResult?.totalCount ?? 0} satisfied).`,
+        ],
+      };
+    }
+    const coord = parseCadInput(trimmed, state.basePoint, cursorWorld, doc.ucs);
+    if (coord.kind === 'point') {
+      return handleCommandPoint(state, coord.point, doc, pickTol);
+    }
+    return { nextState: state, logs: ['CONSTRAINT: Click target object(s) on canvas, press Enter to apply when ready, or Esc to cancel.'] };
   }
 
   // Direct AutoCAD `ALL`, `L`/`LAST`, `P`/`PREVIOUS`, `W`/`WINDOW`, `C`/`CROSSING` keywords for ERASE & EXPLODE
@@ -5304,6 +5707,25 @@ export function computeCommandPreview(
         });
       }
       break;
+
+    case 'PLACEBLOCK': {
+      const blockName = state.pendingText ?? '';
+      if (blockName && (doc.blocks[blockName] || state.pendingBlockDef)) {
+        const sx = state.numbers?.[0] ?? 1;
+        const sy = state.numbers?.[1] ?? sx;
+        const rotDeg = state.numbers?.[2] ?? 0;
+        entities.push({
+          ...base(),
+          type: 'insert',
+          blockName,
+          position: { x: cursor.x, y: cursor.y },
+          scaleX: sx,
+          scaleY: sy,
+          rotation: rotDeg * DEG2RAD,
+        });
+      }
+      break;
+    }
 
     case 'UCS':
       if (state.points.length === 1) {

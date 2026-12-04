@@ -1,6 +1,7 @@
 import type {
   ArcEntity, CadDocument, CadEntity, CircleEntity, GeometricConstraintKind, ParametricConstraint,
 } from '../core/types';
+import { isEntityLocked, isEntityVisible } from '../core/colors';
 import { createId, mirrorEntity, rotateEntity, translateEntity } from '../core/entityOps';
 import {
   add, angleOf, arcEndpoints, closestPointOnSegment, DEG2RAD, dist, dot, isAngleOnArc, len,
@@ -408,6 +409,9 @@ export function solveConstraints(doc: CadDocument, maxIter = 160, tol = 1e-6): S
   const { resolved, values } = resolveParameters(doc.parameters ?? []);
   const constraints = doc.constraints ?? [];
   const fixed = new Set(constraints.filter(c => c.kind === 'fix').flatMap(c => c.entityIds));
+  for (const e of doc.entities) {
+    if (isEntityLocked(e, doc)) fixed.add(e.id);
+  }
   const entities = new Map(doc.entities.map(e => [e.id, e]));
   const rules = constraints.map(c => compile(c, entities, fixed, values));
   const tolerance = Number.isFinite(tol) ? Math.max(0, tol) : 1e-6;
@@ -446,7 +450,7 @@ export function solveConstraints(doc: CadDocument, maxIter = 160, tol = 1e-6): S
  * a document that already contains the suggestions is idempotent. */
 export function autoConstrainEntities(doc: CadDocument, entityIds: readonly string[], tol = 1e-5): ParametricConstraint[] {
   const requested = new Set(entityIds);
-  const entities = doc.entities.filter(e => requested.has(e.id));
+  const entities = doc.entities.filter(e => requested.has(e.id) && isEntityVisible(e, doc) && !isEntityLocked(e, doc));
   const lookup = new Map(entities.map(e => [e.id, e]));
   const result: ParametricConstraint[] = [];
   function key(c: Pick<ParametricConstraint, 'kind' | 'entityIds' | 'pointIndices'>) {

@@ -516,7 +516,15 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
       lassoOrFence = { points: pts, mode: lMode };
     }
 
-    renderCadOverlay(ctx, size.width, size.height, renderDoc, {
+    const overlayDoc =
+      activeCommand?.pendingBlockDef && activeCommand.pendingText && !renderDoc.blocks[activeCommand.pendingText]
+        ? {
+            ...renderDoc,
+            blocks: { ...renderDoc.blocks, [activeCommand.pendingText]: activeCommand.pendingBlockDef },
+          }
+        : renderDoc;
+
+    renderCadOverlay(ctx, size.width, size.height, overlayDoc, {
       selectedIds,
       hoveredId,
       hoveredGrip,

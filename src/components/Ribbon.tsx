@@ -336,12 +336,12 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
           <>
             <div className="ribbon-group">
               <div className="ribbon-group-body">
-                <ToolBtn cmd="TOOLPALETTES" label="Symbol Library" icon="BLOCK" large onClick={() => props.onOpenDialog('palettes')} />
-                <ToolBtn cmd="INSERT" label="Insert Block" large onClick={() => props.onOpenDialog('insert')} />
-                <ToolBtn cmd="BLOCK" label="Create Block" large onClick={() => props.onOpenDialog('block')} />
-                <ToolBtn cmd="BEDIT" label="Block Editor" icon="BLOCK" large onClick={() => props.onOpenDialog('bedit')} />
+                <ToolBtn cmd="TOOLPALETTES" label="Symbol Library" icon="BLOCK" large />
+                <ToolBtn cmd="INSERT" label="Insert Block" large />
+                <ToolBtn cmd="BLOCK" label="Create Block" large />
+                <ToolBtn cmd="BEDIT" label="Block Editor" icon="BLOCK" large />
                 <div className="ribbon-col">
-                  <ToolBtn cmd="ATTDEF" label="Attributes" icon="TEXT" onClick={() => props.onOpenDialog('attributes')} />
+                  <ToolBtn cmd="ATTDEF" label="Attributes" icon="TEXT" />
                   <ToolBtn cmd="WBLOCK" label="WBlock" icon="SAVE" />
                   <ToolBtn cmd="EXPLODE" label="Explode" />
                 </div>
@@ -441,8 +441,8 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
           <>
             <div className="ribbon-group">
               <div className="ribbon-group-body">
-                <ToolBtn cmd="GEOMCONSTRAINT" label="Geom Constraint" icon="FILLET" large onClick={() => props.onOpenDialog('constraints')} />
-                <ToolBtn cmd="DIMCONSTRAINT" label="Dim Constraint" icon="DIMLINEAR" large onClick={() => props.onOpenDialog('constraints')} />
+                <ToolBtn cmd="GEOMCONSTRAINT" label="Geom Constraint" icon="FILLET" large />
+                <ToolBtn cmd="DIMCONSTRAINT" label="Dim Constraint" icon="DIMLINEAR" large />
                 <ToolBtn cmd="AUTOCONSTRAINT" label="Auto Constrain" icon="JOIN" large />
                 <ToolBtn cmd="DELCONSTRAINT" label="Delete Constr" icon="ERASE" large />
               </div>
@@ -600,11 +600,12 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
             </div>
             <div className="ribbon-group">
               <div className="ribbon-group-body">
+                <ToolBtn cmd="NEST" label="Nest & CAM" icon="ARRAY" large />
                 <ToolBtn cmd="PURGE" label="Purge" icon="ERASE" large />
                 <ToolBtn cmd="OVERKILL" label="Overkill" icon="TRIM" large />
                 <ToolBtn cmd="UNITS" label="Units & Scale" large onClick={() => props.onOpenDialog('units')} />
               </div>
-              <div className="ribbon-group-title">Cleanup & Setup</div>
+              <div className="ribbon-group-title">CAM, Nesting & Setup</div>
             </div>
           </>
         )}

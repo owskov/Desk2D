@@ -17,6 +17,64 @@ const REPO_ROOT = path.resolve(__dirname, '../..');
 const BUILDS = path.join(REPO_ROOT, 'test-lab', '.builds');
 const RUNS_DIR = path.join(REPO_ROOT, 'test-lab', 'runs');
 
+/**
+ * Single source of truth for Suite 07 UI-verified Ribbon tools and modal dialogs.
+ * `SUITE07_UI_VERIFIED_COMMANDS` is derived directly from these exact runtime arrays (mapping alias `CAM` -> `GCODEOUT`).
+ */
+export const SUITE07_RIBBON_HOME_TOOLS = [
+  ['Line', 'LINE'],
+  ['Pline', 'PLINE'],
+  ['Circle', 'CIRCLE'],
+  ['Arc', 'ARC'],
+  ['Rect', 'RECTANG'],
+  ['Array', 'ARRAY'],
+];
+
+export const SUITE07_MODAL_CLI_COMMANDS = [
+  'OPTIONS',
+  'PLOT',
+  'BLOCK',
+  'INSERT',
+  'BEDIT',
+  'MTEXT',
+  'TABLE',
+  'FIND',
+  'VIEW',
+  'CAL',
+  'QSELECT',
+  'PARAMETERS',
+  'DIMSTYLE',
+  'XREF',
+  'DWGCOMPARE',
+  'COUNT',
+  'DATAEXTRACTION',
+  'TOLERANCE',
+  'LAYOUT',
+  'ALIASEDIT',
+  'CAM',
+  'NEST',
+  'JSRUN',
+  'TOOLPALETTES',
+  'GEOMCONSTRAINT',
+  'DIMCONSTRAINT',
+  'ATTDEF',
+];
+
+const SUITE07_ALIAS_TO_CANONICAL = { CAM: 'GCODEOUT' };
+
+export const SUITE07_UI_VERIFIED_COMMANDS = Array.from(
+  new Set([
+    ...SUITE07_RIBBON_HOME_TOOLS.map(([, cmd]) => cmd),
+    // View -> Zoom Window ribbon click (7.1) + Side panels / F1 Help / CLI options (7.2 / 7.3 / 7.4)
+    'ZOOM',
+    'LAYER',
+    'PROPERTIES',
+    'FILLET',
+    'HELP',
+    ...SUITE07_MODAL_CLI_COMMANDS.map((cmd) => SUITE07_ALIAS_TO_CANONICAL[cmd] ?? cmd),
+  ]),
+);
+
 async function openUiPage(browser, baseUrl, viewport = { width: 1440, height: 900 }) {
   const context = await browser.newContext({ viewport });
   const page = await context.newPage();
@@ -319,25 +377,25 @@ export async function runUiUxExperienceSuite({ recordHistory = false, releaseCan
             overlaps.push(...audit.badOverlap);
           }
 
-          // Verify clicking 5 real ribbon buttons (Line, Pline, Circle, Arc, Rect) actually invokes their CAD commands!
+          // Verify clicking real ribbon buttons (Line, Pline, Circle, Arc, Rect, Array) actually invokes their CAD commands!
           await tabs.nth(0).click();
-          for (const [btnLabel, expectedCmd] of [
-            ['Line', 'LINE'],
-            ['Pline', 'PLINE'],
-            ['Circle', 'CIRCLE'],
-            ['Arc', 'ARC'],
-            ['Rect', 'RECTANG'],
-          ]) {
+          for (const [btnLabel, expectedCmd] of SUITE07_RIBBON_HOME_TOOLS) {
             await page.locator('.cad-ribbon-strip .cad-tool-btn', { hasText: new RegExp(`^${btnLabel}$`) }).first().click();
             await page.waitForFunction((cmd) => window.__DESK2D_TEST__.getStateSummary().activeCommand?.name === cmd, expectedCmd, { timeout: 3000 });
             await page.keyboard.press('Escape');
             await page.waitForFunction(() => window.__DESK2D_TEST__.getStateSummary().activeCommand === null, null, { timeout: 3000 });
           }
+          // Verify View -> Zoom Window ribbon button activates ZOOM
+          await page.locator('.ribbon-tab-btn', { hasText: /^View$/ }).click();
+          await page.locator('.cad-ribbon-strip .cad-tool-btn', { hasText: /^Zoom Window$/ }).first().click();
+          await page.waitForFunction(() => window.__DESK2D_TEST__.getStateSummary().activeCommand?.name === 'ZOOM', null, { timeout: 3000 });
+          await page.keyboard.press('Escape');
+          await page.waitForFunction(() => window.__DESK2D_TEST__.getStateSummary().activeCommand === null, null, { timeout: 3000 });
 
           assert(unlabeled.length === 0, `${vp.label}/${theme} unlabeled buttons: ${unlabeled.join(', ')}`);
           assert(clipped.length === 0, `${vp.label}/${theme} clipped buttons: ${clipped.join(', ')}`);
           assert(overlaps.length === 0, `${vp.label}/${theme} overlapping controls: ${overlaps.slice(0, 5).join(', ')}`);
-          report.push({ viewport: vp.label, theme, tabCount, totalButtonsAudited, ribbonCommandsVerified: 5 });
+          report.push({ viewport: vp.label, theme, tabCount, totalButtonsAudited, ribbonCommandsVerified: SUITE07_RIBBON_HOME_TOOLS.length + 1 });
         }
 
         assert(guards.telemetry.pageErrors.length === 0 && guards.telemetry.consoleErrors.length === 0, `${vp.label} console/page errors`);
@@ -362,34 +420,9 @@ export async function runUiUxExperienceSuite({ recordHistory = false, releaseCan
       await page.waitForFunction(() => !document.querySelector('.modal-card'), null, { timeout: 3000 });
 
       // Open and verify viewport fit, single modal card (zero ghost modal!), ARIA role/aria-modal, focus containment,
-      // accessible close button aria-label, and Escape close across 23 real CAD dialogs (including v4Studio CAM & SYMBOLS!)
-      const modalCommands = [
-        'OPTIONS',
-        'PLOT',
-        'BLOCK',
-        'INSERT',
-        'BEDIT',
-        'MTEXT',
-        'TABLE',
-        'FIND',
-        'VIEW',
-        'CAL',
-        'QSELECT',
-        'PARAMETERS',
-        'DIMSTYLE',
-        'XREF',
-        'DWGCOMPARE',
-        'COUNT',
-        'DATAEXTRACTION',
-        'TOLERANCE',
-        'LAYOUT',
-        'ALIASEDIT',
-        'CAM',
-        'NEST',
-        'JSRUN',
-      ];
+      // accessible close button aria-label, and Escape close across all real CAD dialogs (derived from SUITE07_MODAL_CLI_COMMANDS!)
       const testedModals = [];
-      for (const cmd of modalCommands) {
+      for (const cmd of SUITE07_MODAL_CLI_COMMANDS) {
         await submitCli(page, cmd);
         await page.waitForSelector('.modal-card', { timeout: 4000 });
         await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));

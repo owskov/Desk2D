@@ -124,11 +124,15 @@ import {
   ActiveCommandState,
   applyDraftingToggle,
   CommandActionResult,
+  createBlockPickCommandState,
+  createConstrainPickCommandState,
+  createPlaceBlockCommandState,
   DRAFTING_TOGGLE_COMMANDS,
   handleCommandInput,
   handleCommandPoint,
   startCommand,
 } from './engine/commandRunner';
+import type { InteractiveConstraintPickSpec } from '@parametric/index';
 import { Ribbon } from './components/Ribbon';
 import { CadCanvas } from './components/CadCanvas';
 import { PropertiesPanel } from './components/PropertiesPanel';
@@ -140,7 +144,7 @@ import {
 } from './components/AiAssistantPanel';
 import { CommandBar } from './components/CommandBar';
 import { StatusBar } from './components/StatusBar';
-import { ActiveDialog, Dialogs } from './components/Dialogs';
+import { ActiveDialog, type BlockCreateDraft, Dialogs } from './components/Dialogs';
 import { V4StudioDialog, type V4StudioTab } from './components/V4Dialogs';
 
 interface BeditTabSession {
@@ -690,6 +694,7 @@ export const App: React.FC = () => {
   }, []);
   const [dialog, setDialog] = useState<ActiveDialog>(null);
   const [dialogTab, setDialogTab] = useState<string | undefined>(undefined);
+  const [blockCreateDraft, setBlockCreateDraft] = useState<BlockCreateDraft | null>(null);
   // Keep live cursor coordinates in a ref + subscriber set so mouse movement triggers ZERO root <App /> re-renders!
   const cursorWorldRef = useRef<Point2D>({ x: 0, y: 0 });
   const cursorListenersRef = useRef<Set<(pt: Point2D) => void>>(new Set());
@@ -1362,6 +1367,73 @@ export const App: React.FC = () => {
       mutateTab((tab) => ({ ...tab, selectedIds: ids }));
     },
     [currentTab.tabId, mutateTab],
+  );
+
+  const handleStartPlaceSymbol = useCallback(
+    (block: BlockDefinition, displayName: string, scale: number, rotDeg: number) => {
+      if (doc.activeSpace !== 'model') {
+        appendLogs(['SYMBOLS: Switch to Model Space before placing symbols on canvas.']);
+        return;
+      }
+      if (doc.activeTraceId) {
+        appendLogs(['TRACE mode active: exit Trace before placing new symbol block definitions.']);
+        return;
+      }
+      const stableStringify = (value: unknown): string => {
+        if (value === null || typeof value !== 'object') return JSON.stringify(value);
+        if (Array.isArray(value)) return `[${value.map((v) => stableStringify(v)).join(',')}]`;
+        const entries = Object.entries(value as Record<string, unknown>)
+          .filter(([, v]) => v !== undefined)
+          .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
+        return `{${entries.map(([k, v]) => `${JSON.stringify(k)}:${stableStringify(v)}`).join(',')}}`;
+      };
+      const blockSignature = (def: BlockDefinition) => {
+        const { name: _name, entities, ...meta } = def;
+        return stableStringify({
+          ...meta,
+          description: def.description ?? '',
+          basePoint: def.basePoint,
+          attDefs: def.attDefs ?? [],
+          dynamicParams: def.dynamicParams ?? [],
+          autoWipeout: Boolean(def.autoWipeout),
+          // Match resolveDynamicInsertEntities (`Math.max(0, block.wipeoutPadding ?? 1)`) so omitted vs explicit 0 never collide!
+          wipeoutPadding: Math.max(0, def.wipeoutPadding ?? 1),
+          attrParamLinks: def.attrParamLinks ?? [],
+          connectionPins: def.connectionPins ?? [],
+          entities: entities.map(({ id: _id, ...rest }) => rest),
+        });
+      };
+      const targetSig = blockSignature(block);
+      const isMatchingDef = (existing: BlockDefinition | undefined) =>
+        Boolean(existing && blockSignature(existing) === targetSig);
+      let blockKey = block.name;
+      if (doc.blocks[blockKey] && !isMatchingDef(doc.blocks[blockKey])) {
+        let n = 2;
+        while (doc.blocks[`${block.name}_${n}`] && !isMatchingDef(doc.blocks[`${block.name}_${n}`])) n++;
+        blockKey = `${block.name}_${n}`;
+      }
+      const candidateDef: BlockDefinition = { ...block, name: blockKey };
+      if (
+        currentTab.beditSession &&
+        (blockKey === currentTab.beditSession.blockName ||
+          blockReferencesTarget({ ...doc.blocks, [blockKey]: candidateDef }, blockKey, currentTab.beditSession.blockName))
+      ) {
+        appendLogs([`SYMBOLS: Cannot place "${displayName}" inside "${currentTab.beditSession.blockName}" (circular block reference).`]);
+        return;
+      }
+      // Defer block registration until the first actual stamp so Esc never leaks orphan blocks & Ctrl+Z undoes atomically!
+      setActiveCommand(
+        createPlaceBlockCommandState(
+          blockKey,
+          scale,
+          scale,
+          rotDeg,
+          doc.blocks[blockKey] ? undefined : candidateDef,
+        ),
+      );
+      appendLogs([`SYMBOLS: Click on canvas to place "${displayName}" with live preview & OSNAP (R90 to rotate +90°, Esc to finish).`]);
+    },
+    [doc.activeSpace, doc.activeTraceId, doc.blocks, currentTab.beditSession, appendLogs],
   );
 
   const handleZoomExtents = useCallback(() => {
@@ -2715,6 +2787,9 @@ export const App: React.FC = () => {
       }
 
       if (!preserveActiveCommand) {
+        if (res.nextState === null && res.openDialog !== 'block') {
+          setBlockCreateDraft(null);
+        }
         if (res.nextState === null && !suppressResume && suspendedStack.length > 0) {
           const resumed = suspendedStack[suspendedStack.length - 1];
           setSuspendedStack((prev) => prev.slice(0, -1));
@@ -3147,6 +3222,9 @@ export const App: React.FC = () => {
   const handleCancel = useCallback(() => {
     setCancelToken((n) => n + 1);
     if (activeCommand) {
+      if (activeCommand.name === 'BLOCK_PICK') {
+        setBlockCreateDraft(null);
+      }
       if (suspendedStack.length > 0) {
         const resumed = suspendedStack[suspendedStack.length - 1];
         setSuspendedStack((prev) => prev.slice(0, -1));
@@ -4665,6 +4743,7 @@ export const App: React.FC = () => {
         selectedIds={selectedIds}
         cursorWorld={cursorWorldRef.current}
         onClose={() => {
+          if (dialog === 'block') setBlockCreateDraft(null);
           setDialog(null);
           setDialogTab(undefined);
         }}
@@ -4835,9 +4914,14 @@ export const App: React.FC = () => {
             true,
           );
           if (convertSelection) setSelectedIds(new Set([ins.id]));
+          setBlockCreateDraft(null);
           appendLogs([`BLOCK "${name}" defined (${src.length} entities).`]);
         }}
         onInsertBlock={(name, pos, scaleX, scaleY, rotDeg) => {
+          if (doc.activeSpace !== 'model') {
+            appendLogs(['INSERT: Switch to Model Space before inserting blocks.']);
+            return;
+          }
           if (
             currentTab.beditSession &&
             blockReferencesTarget(doc.blocks, name, currentTab.beditSession.blockName)
@@ -4847,6 +4931,11 @@ export const App: React.FC = () => {
             ]);
             return;
           }
+          const blockDef = doc.blocks[name];
+          const attributes =
+            blockDef?.attDefs && blockDef.attDefs.length > 0
+              ? Object.fromEntries(blockDef.attDefs.map((a) => [a.tag, a.defaultValue]))
+              : undefined;
           const ins: CadEntity = {
             ...makeBaseProps(doc),
             type: 'insert',
@@ -4855,11 +4944,60 @@ export const App: React.FC = () => {
             scaleX,
             scaleY,
             rotation: rotDeg * DEG2RAD,
+            ...(attributes ? { attributes } : {}),
           };
           commitDocChange((d) => ({ ...d, entities: [...d.entities, ins] }), true);
           setSelectedIds(new Set([ins.id]));
           appendLogs([`INSERT: Placed block "${name}" at (${pos.x}, ${pos.y}).`]);
         }}
+        onStartPlaceBlock={(name, scaleX, scaleY, rotDeg) => {
+          if (doc.activeSpace !== 'model') {
+            appendLogs(['INSERT: Switch to Model Space before placing blocks on canvas.']);
+            return;
+          }
+          if (
+            currentTab.beditSession &&
+            blockReferencesTarget(doc.blocks, name, currentTab.beditSession.blockName)
+          ) {
+            appendLogs([
+              `INSERT: Cannot insert block "${name}" inside "${currentTab.beditSession.blockName}" (circular block reference).`,
+            ]);
+            return;
+          }
+          setActiveCommand(createPlaceBlockCommandState(name, scaleX, scaleY, rotDeg));
+          appendLogs([`PLACEBLOCK: Click on canvas to place "${name}" (R90 to rotate +90°, Esc to finish).`]);
+        }}
+        onStartPlaceSymbol={handleStartPlaceSymbol}
+        onStartConstrainPick={(spec: InteractiveConstraintPickSpec, preselectedIds?: readonly string[]) => {
+          if (doc.activeSpace !== 'model') {
+            appendLogs(['CONSTRAINT: Switch to Model Space before applying 2D constraints.']);
+            return;
+          }
+          if (doc.activeTraceId) {
+            appendLogs(['TRACE mode active: exit Trace before applying parametric constraints.']);
+            return;
+          }
+          if (currentTab.beditSession) {
+            appendLogs([`BEDIT active ("${currentTab.beditSession.blockName}"): close Block Editor before adding drawing-level constraints.`]);
+            return;
+          }
+          const nextCmd = createConstrainPickCommandState(spec, preselectedIds);
+          setActiveCommand(nextCmd);
+          appendLogs([nextCmd.prompt]);
+        }}
+        onStartBlockPick={(draft?: BlockCreateDraft) => {
+          if (doc.activeSpace !== 'model') {
+            appendLogs(['BLOCK: Switch to Model Space before selecting objects for a block.']);
+            return;
+          }
+          setBlockCreateDraft(draft ?? null);
+          const nextCmd = createBlockPickCommandState();
+          setActiveCommand(nextCmd);
+          appendLogs([nextCmd.prompt]);
+        }}
+        blockCreateDraft={blockCreateDraft}
+        onOpenSymbolLibrary={() => runCommandByName('TOOLPALETTES')}
+        onOpenCreateBlock={() => runCommandByName('BLOCK')}
         onUpdateBlock={(oldName: string, nextBlock: BlockDefinition) => {
           if (doc.activeTraceId) {
             appendLogs(['TRACE mode active: exit Trace before modifying block definitions (BEDIT).']);
@@ -5058,6 +5196,9 @@ export const App: React.FC = () => {
               },
             });
           }}
+          onStartPlaceSymbol={handleStartPlaceSymbol}
+          onZoomExtents={handleZoomExtents}
+          onZoomWindow={handleZoomWindow}
           onDownloadText={(fileName, content, mime = 'text/plain') => {
             downloadBlob(new Blob([content], { type: mime }), fileName);
             appendLogs([`Exported "${fileName}".`]);

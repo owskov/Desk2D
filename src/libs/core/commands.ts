@@ -213,7 +213,7 @@ export const COMMAND_CATALOG: CommandMeta[] = [
   { name: 'XBIND', aliases: ['XB'], label: 'Bind Xref', category: 'blocks', description: 'Bind selected Xref permanently into host drawing as a Block' },
   { name: 'IMAGECLIP', aliases: ['ICL'], label: 'Clip Image', category: 'blocks', description: 'Clip selected raster image to a rectangular boundary' },
   { name: 'PDFIMPORT', aliases: ['PDFIN', 'PDFATTACH'], label: 'Import Vector PDF', category: 'file', description: 'Import vector PDF geometry & text into editable 2D CAD entities' },
-  { name: 'TOOLPALETTES', aliases: ['TP', 'ADC', 'DESIGNCENTER'], label: 'Tool Palettes', category: 'blocks', description: 'Browse & insert 19 standard Arch/Mech/Elec & Dynamic 2D CAD blocks' },
+  { name: 'TOOLPALETTES', aliases: ['TP', 'ADC', 'DESIGNCENTER', 'SYMBOLS'], label: 'Symbol Library', category: 'blocks', description: 'Browse & interactively place 69+ Arch/Mech/Elec/Plumbing/HVAC & custom 2D CAD symbols' },
 
   // LAYOUTS, VIEWPORTS & PUBLISHING v3
   { name: 'LAYOUT', aliases: ['LO'], label: 'Layout Manager', category: 'file', description: 'Add, rename, duplicate, or delete Paper Space Layouts & MVIEW viewports' },

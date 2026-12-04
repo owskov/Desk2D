@@ -16,6 +16,7 @@ import { runSuite04 } from '../e2e/04-hermetic-launcher-pwa-crash-e2e.mjs';
 import { runCadCorpusSuite } from '../e2e/05-cad-corpus-e2e.mjs';
 import { runDeepFeaturesSuite } from '../e2e/06-deep-features-e2e.mjs';
 import { runUiUxExperienceSuite } from '../e2e/07-ui-ux-experience-e2e.mjs';
+import { runCadWorkflowsSuite } from '../e2e/08-cad-workflows-e2e.mjs';
 import { verifyBuildManifestArtifacts } from './build-profiles.mjs';
 import { runMutantGate } from './run-mutants.mjs';
 import { collectAllPackHashes } from '../fixtures/producer.mjs';
@@ -85,6 +86,7 @@ async function main() {
     suiteSummaries.push((await runCadCorpusSuite({ wave: '1', source: 'public', mode: 'both', releaseCandidate })).summary);
     suiteSummaries.push((await runDeepFeaturesSuite({ releaseCandidate })).summary);
     suiteSummaries.push((await runUiUxExperienceSuite({ releaseCandidate })).summary);
+    suiteSummaries.push((await runCadWorkflowsSuite({ releaseCandidate })).summary);
   }
 
   let mutantReport = null;
@@ -120,7 +122,7 @@ async function main() {
   if (mutantReport) {
     featureEntries.push({
       id: 'mutants:kpi-gate',
-      name: `15-Mutant Empirical KPI Gate (${mutantReport.killed}/${mutantReport.total} killed, ${mutantReport.invalidKills} invalid, ${mutantReport.baselineFalseAnomalies} false anomalies)`,
+      name: `${mutantReport.total}-Mutant Empirical KPI Gate (${mutantReport.killed}/${mutantReport.total} killed, ${mutantReport.invalidKills} invalid, ${mutantReport.baselineFalseAnomalies} false anomalies)`,
       area: 'mutation-gate',
       status: mutantReport.ok ? 'PASS' : 'FAIL',
       ms: null,
@@ -202,7 +204,7 @@ async function main() {
   }
   if (summary.mutants) {
     console.log(
-      `  - 15-Mutant Gate: ${summary.mutants.ok ? 'PASS' : 'FAIL'} killed=${summary.mutants.killed}/${summary.mutants.total}, invalidKills=${summary.mutants.invalidKills}, falseAnomalies=${summary.mutants.falseAnomalies}`,
+      `  - ${summary.mutants.total}-Mutant Gate: ${summary.mutants.ok ? 'PASS' : 'FAIL'} killed=${summary.mutants.killed}/${summary.mutants.total}, invalidKills=${summary.mutants.invalidKills}, falseAnomalies=${summary.mutants.falseAnomalies}`,
     );
   }
   console.log(`Report: ${summaryPath}`);
