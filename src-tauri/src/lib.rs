@@ -3,6 +3,7 @@
 // with its own sessionStorage instanceId and isolated per-window autosave slot.
 
 use serde::Serialize;
+use std::io::Read;
 use std::path::PathBuf;
 use std::sync::Mutex;
 use tauri::State;
@@ -668,6 +669,30 @@ mod win_assoc {
     }
 }
 
+fn read_bounded_cad_file(path: &std::path::Path) -> Option<PendingOpenFile> {
+    if !is_supported_cad_file(path) {
+        return None;
+    }
+    let file = std::fs::File::open(path).ok()?;
+    let meta = file.metadata().ok()?;
+    if !meta.is_file() || meta.len() > MAX_OPEN_FILE_BYTES {
+        return None;
+    }
+    let name = path.file_name().and_then(|n| n.to_str())?.to_string();
+    if name.is_empty() {
+        return None;
+    }
+    // Bounded single-handle read prevents TOCTOU growth past MAX_OPEN_FILE_BYTES
+    let mut bytes = Vec::new();
+    file.take(MAX_OPEN_FILE_BYTES + 1)
+        .read_to_end(&mut bytes)
+        .ok()?;
+    if bytes.len() as u64 > MAX_OPEN_FILE_BYTES {
+        return None;
+    }
+    Some(PendingOpenFile { name, bytes })
+}
+
 #[tauri::command]
 fn take_pending_open_files(state: State<'_, PendingFilesState>) -> Vec<PendingOpenFile> {
     let paths = {
@@ -680,17 +705,8 @@ fn take_pending_open_files(state: State<'_, PendingFilesState>) -> Vec<PendingOp
 
     let mut out = Vec::new();
     for path in paths {
-        let meta = match std::fs::metadata(&path) {
-            Ok(m) if m.is_file() && m.len() <= MAX_OPEN_FILE_BYTES => m,
-            _ => continue,
-        };
-        let _ = meta;
-        let name = match path.file_name().and_then(|n| n.to_str()) {
-            Some(s) if !s.is_empty() => s.to_string(),
-            _ => continue,
-        };
-        if let Ok(bytes) = std::fs::read(&path) {
-            out.push(PendingOpenFile { name, bytes });
+        if let Some(item) = read_bounded_cad_file(&path) {
+            out.push(item);
         }
     }
     out
@@ -732,4 +748,39 @@ pub fn run() {
         ])
         .run(tauri::generate_context!())
         .expect("error while running Desk2D desktop application");
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::path::Path;
+
+    #[test]
+    fn supported_cad_extensions_match_allowlist() {
+        for ok in ["plan.f2d", "tpl.DWT", "floor.dxf", "site.DWG", "sheet.pdf", "cut.svg"] {
+            assert!(is_supported_cad_file(Path::new(ok)), "expected allowed: {ok}");
+        }
+        for bad in ["script.ps1", "app.exe", "notes.txt", "noext", ".hidden"] {
+            assert!(!is_supported_cad_file(Path::new(bad)), "expected rejected: {bad}");
+        }
+    }
+
+    #[test]
+    fn bounded_read_rejects_disallowed_and_loads_valid_file() {
+        let dir = std::env::temp_dir().join(format!("desk2d-tauri-test-{}", std::process::id()));
+        let _ = std::fs::create_dir_all(&dir);
+        let good = dir.join("sample.dxf");
+        let bad = dir.join("blocked.exe");
+        std::fs::write(&good, b"0\nEOF\n").expect("write good");
+        std::fs::write(&bad, b"MZ").expect("write bad");
+
+        let loaded = read_bounded_cad_file(&good).expect("expected valid DXF");
+        assert_eq!(loaded.name, "sample.dxf");
+        assert_eq!(loaded.bytes, b"0\nEOF\n");
+        assert!(read_bounded_cad_file(&bad).is_none());
+
+        let _ = std::fs::remove_file(&good);
+        let _ = std::fs::remove_file(&bad);
+        let _ = std::fs::remove_dir(&dir);
+    }
 }

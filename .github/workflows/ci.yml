@@ -44,6 +44,10 @@ jobs:
       - name: Secret hygiene scan
         run: npm run check-secrets
 
+      - name: Verify release manifest version parity
+        run: |
+          node -e "const fs=require('fs');const v=JSON.parse(fs.readFileSync('package.json','utf8')).version;const lock=JSON.parse(fs.readFileSync('package-lock.json','utf8')).version;const tauri=JSON.parse(fs.readFileSync('src-tauri/tauri.conf.json','utf8')).version;const site=JSON.parse(fs.readFileSync('website/site.config.json','utf8')).release.version;const cargo=fs.readFileSync('src-tauri/Cargo.toml','utf8').match(/^version\s*=\s*\"([^\"]+)\"/m)[1];const all={pkg:v,lock,tauri,site,cargo};if(new Set(Object.values(all)).size!==1){console.error('Version mismatch:',all);process.exit(1);}console.log('Version parity OK:',v);"
+
       - name: Typecheck app (src/)
         run: npm run typecheck
 
@@ -90,4 +94,21 @@ jobs:
           powershell -NoProfile -ExecutionPolicy Bypass -File .\desktop\Launch-Desk2D-App.ps1 -SmokeTest
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           powershell -NoProfile -ExecutionPolicy Bypass -File .\desktop\Launch-Desk2D-App.ps1 -Web -SmokeTest
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Setup Rust stable toolchain & run Tauri host unit tests (Windows)
+        if: runner.os == 'Windows'
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Rust build artifacts (Windows)
+        if: runner.os == 'Windows'
+        uses: swatinem/rust-cache@v2
+        with:
+          workspaces: './src-tauri -> target'
+
+      - name: Run Rust unit tests (src-tauri)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          cargo test --manifest-path src-tauri/Cargo.toml
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }

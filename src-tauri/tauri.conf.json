@@ -47,6 +47,10 @@
     "shortDescription": "Strictly 2D open-source CAD drafting studio",
     "longDescription": "Desk2D is a strictly 2D, GPL-3.0-or-later open-source CAD studio with local-first DWG/DXF/PDF/SVG support and multi-instance Windows RDS compatibility.",
     "license": "GPL-3.0-or-later",
+    "resources": {
+      "../LICENSE": "LICENSE",
+      "../LICENSES.md": "LICENSES.md"
+    },
     "fileAssociations": [
       {
         "ext": [
