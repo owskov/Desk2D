@@ -38,6 +38,7 @@ export type ActiveDialog =
   | null
   | 'plot'
   | 'v4Studio'
+  | 'nesting'
   | 'array'
   | 'block'
   | 'insert'
@@ -143,8 +144,8 @@ export const Dialogs: React.FC<DialogsProps> = (props) => {
   const openerRef = useRef<HTMLElement | null>(null);
 
   // Accessible modal focus management: focus first control inside modal, trap Tab, restore focus on close!
-  // Note: 'v4Studio' is rendered exclusively by <V4StudioDialog> (with its own dialog landmark & focus trap).
-  const isOwnedDialog = Boolean(dialog && dialog !== 'v4Studio');
+  // Note: 'v4Studio' and 'nesting' are rendered exclusively by their own dedicated dialog components.
+  const isOwnedDialog = Boolean(dialog && dialog !== 'v4Studio' && dialog !== 'nesting');
   useEffect(() => {
     if (!isOwnedDialog) {
       if (openerRef.current && document.contains(openerRef.current)) {
@@ -188,7 +189,7 @@ export const Dialogs: React.FC<DialogsProps> = (props) => {
     return () => card.removeEventListener('keydown', onKeyDown);
   }, [dialog, isOwnedDialog]);
 
-  if (!dialog || dialog === 'v4Studio') return null;
+  if (!dialog || dialog === 'v4Studio' || dialog === 'nesting') return null;
 
   return (
     <div className="modal-backdrop" onMouseDown={onClose}>

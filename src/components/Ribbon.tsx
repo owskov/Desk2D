@@ -590,7 +590,7 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
 
         {activeTab === 'tools' && (
           <>
-            {(feat('automation_scripting') || feat('compare_data_qa')) && (
+            {(feat('automation_scripting') || feat('compare_data_qa') || feat('cam_nesting')) && (
               <div className="ribbon-group">
                 <div className="ribbon-group-body">
                   {aiEnabled && feat('automation_scripting') && (
@@ -611,8 +611,13 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
                       <ToolBtn cmd="DWGCOMPARE" label="DWG Compare" icon="ZOOM" large onClick={() => props.onOpenDialog('compare')} />
                       <ToolBtn cmd="COUNT" label="Count" icon="ARRAY" large onClick={() => props.onOpenDialog('count')} />
                       <ToolBtn cmd="DATAEXTRACTION" label="BOM Extract" icon="ARRAY" large onClick={() => props.onOpenDialog('extract')} />
-                      <ToolBtn cmd="AUDIT" label="Audit & Fix" icon="UNITS" large />
                     </>
+                  )}
+                  {feat('cam_nesting') && (
+                    <ToolBtn cmd="NEST" label="2D Nesting" icon="NEST" large onClick={() => props.onOpenDialog('nesting')} title="2D True-Shape Sheet Nesting Studio (NEST)" />
+                  )}
+                  {feat('compare_data_qa') && (
+                    <ToolBtn cmd="AUDIT" label="Audit & Fix" icon="UNITS" large />
                   )}
                 </div>
                 <div className="ribbon-group-title">Automation, Compare & Data</div>
@@ -709,6 +714,15 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
               </div>
               <div className="ribbon-group-title">CAD & Vector Export</div>
             </div>
+            {feat('cam_nesting') && (
+              <div className="ribbon-group">
+                <div className="ribbon-group-body">
+                  <ToolBtn cmd="NEST" label="2D Nesting" icon="NEST" large onClick={() => props.onOpenDialog('nesting')} title="2D True-Shape Sheet Nesting Studio (NEST)" />
+                  <ToolBtn cmd="GCODEOUT" label="CNC / CAM" icon="UNITS" large onClick={() => props.onOpenDialog('v4Studio')} title="CNC / Laser Kerf, Joinery & G-Code Studio (GCODEOUT)" />
+                </div>
+                <div className="ribbon-group-title">CNC, Laser &amp; Nesting</div>
+              </div>
+            )}
             <div className="ribbon-group">
               <div className="ribbon-group-body">
                 <ToolBtn cmd="PURGE" label="Purge" icon="ERASE" large />

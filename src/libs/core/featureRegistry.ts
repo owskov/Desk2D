@@ -117,7 +117,7 @@ export const FEATURE_REGISTRY: readonly FeatureGroupSpec[] = [
     summary: '2D sheet nesting, kerf compensation, dog-bone/finger-joint/tab-slot joinery, cut list & G-code export.',
     tier: 'preview',
     l3TestLabVerified: false,
-    ownerApproved: false,
+    ownerApproved: true,
     commands: [
       'NEST', 'GCODEOUT', 'KERFCOMP', 'DOGBONE', 'FINGERJOINT', 'TABSLOT', 'CUTLIST', 'GEOMDOCTOR',
     ],

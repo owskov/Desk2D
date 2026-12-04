@@ -145,6 +145,7 @@ import { CommandBar } from './components/CommandBar';
 import { StatusBar } from './components/StatusBar';
 import { ActiveDialog, Dialogs } from './components/Dialogs';
 import { V4StudioDialog, type V4StudioTab } from './components/V4Dialogs';
+import { NestingDialog } from './components/NestingDialog';
 
 interface BeditTabSession {
   blockName: string;
@@ -5076,6 +5077,30 @@ export const App: React.FC = () => {
                 if (applied) {
                   if (nextSel) setSelectedIds(nextSel);
                   appendLogs([logMsg]);
+                }
+                onOutcome?.(applied);
+              },
+            });
+          }}
+          onDownloadText={(fileName, content, mime = 'text/plain') => {
+            downloadBlob(new Blob([content], { type: mime }), fileName);
+            appendLogs([`Exported "${fileName}".`]);
+          }}
+          onOpenNesting={() => openModal('nesting')}
+          onClose={() => setDialog(null)}
+        />
+      )}
+      {dialog === 'nesting' && (
+        <NestingDialog
+          doc={doc}
+          selectedIds={selectedIds}
+          onApplyDoc={(updater, logMsg, nextSel, onOutcome, zoomExtents) => {
+            commitDocChange(updater, true, {
+              onOutcome: (applied) => {
+                if (applied) {
+                  if (nextSel) setSelectedIds(nextSel);
+                  appendLogs([logMsg]);
+                  if (zoomExtents) handleZoomExtents();
                 }
                 onOutcome?.(applied);
               },
