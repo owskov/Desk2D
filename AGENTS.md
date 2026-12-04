@@ -47,11 +47,17 @@
 Run the relevant checks before committing to `main` or tagging a release:
 
 ```bash
+npm run check-secrets
 npm run typecheck
 npm test
 npm run check-licenses
 npm run build:ai
 npm run build
+```
+
+Enable the repository's pre-commit secret guard once per clone:
+```bash
+git config core.hooksPath .githooks
 ```
 
 For Windows desktop launcher changes:

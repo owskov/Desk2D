@@ -19,6 +19,7 @@
     "test:watch": "vitest",
     "typecheck": "tsc --noEmit",
     "check-licenses": "node scripts/check-licenses.mjs",
+    "check-secrets": "node scripts/check-secrets.mjs",
     "test:lab:build": "node test-lab/scripts/build-profiles.mjs --verify-mutant-guard",
     "test:lab:matrices": "node test-lab/matrices/generate-matrices.mjs",
     "test:lab:packs": "node test-lab/fixtures/producer.mjs",
