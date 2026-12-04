@@ -280,6 +280,7 @@ export async function rasterizeSvgWithLocalBrowser(
         browserBin,
         [
           '--headless=new',
+          '--no-sandbox',
           '--disable-gpu',
           '--disable-crash-reporter',
           '--disable-extensions',
@@ -294,7 +295,7 @@ export async function rasterizeSvgWithLocalBrowser(
           `--screenshot=${pngPath}`,
           fileUrl,
         ],
-        { timeout: 15000, windowsHide: true },
+        { timeout: 30000, windowsHide: true },
         (err) => {
           if (err) reject(err);
           else resolve();
