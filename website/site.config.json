@@ -11,7 +11,7 @@
   "release": {
     "version": "1.0.0-beta.1",
     "date": "2026-12-04",
-    "publishedDate": "",
+    "publishedDate": "2026-12-04",
     "platform": "Windows 10/11 (x64)",
     "platformDa": "Windows 10/11 (x64)",
     "browserPlatform": "Chromium browsers (Windows, macOS, Linux)",
@@ -22,11 +22,11 @@
     "primary": {
       "label": "Portable ZIP for Windows x64",
       "labelDa": "Portabel ZIP til Windows x64",
-      "url": "",
+      "url": "https://github.com/owskov/Desk2D/releases/download/v1.0.0-beta.1/Desk2D-v1.0.0-beta.1-win-x64.zip",
       "fileName": "Desk2D-v1.0.0-beta.1-win-x64.zip",
-      "size": "",
-      "sha256Url": "",
-      "sourceUrl": "",
+      "size": "47.5 MB",
+      "sha256Url": "https://github.com/owskov/Desk2D/releases/download/v1.0.0-beta.1/Desk2D-v1.0.0-beta.1-win-x64.zip.sha256",
+      "sourceUrl": "https://github.com/owskov/Desk2D/releases/download/v1.0.0-beta.1/Desk2D-v1.0.0-beta.1-source.zip",
       "sourceNote": "Corresponding GPL-3.0-or-later source archive for the Windows package (Desk2D source plus the exact LibreDWG fork, bindings and build scripts) is published alongside the ZIP.",
       "sourceNoteDa": "Tilhørende GPL-3.0-or-later-kildearkiv til Windows-pakken (Desk2D-kildekode samt præcis LibreDWG-fork, bindings og byggescripts) udgives sammen med ZIP-filen."
     },
@@ -42,8 +42,8 @@
   },
   "demo": {
     "$comment": "Set url to '/app/' once main is committed and `npm run build:all` builds the clean browser edition + its channel-specific GPL source archive at /app/source/.",
-    "url": "",
-    "sourceUrl": "",
+    "url": "/app/",
+    "sourceUrl": "/app/source/",
     "sourceNote": "Corresponding GPL-3.0-or-later source archive for the browser build (Desk2D source plus LibreDWG/WASM build sources) is published at /app/source/ alongside the browser edition.",
     "sourceNoteDa": "Tilhørende GPL-3.0-or-later-kildearkiv til browser-udgaven (Desk2D-kildekode samt LibreDWG/WASM-kilder) udgives sammen med browser-udgaven."
   },

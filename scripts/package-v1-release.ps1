@@ -408,7 +408,7 @@ Desk2D v$Version — Third-Party Runtime Components & Corresponding Source Prove
   # (distinct download asset for GitHub Releases and website Go-Live Gate #2)
   $standaloneSourceStage = Join-Path $stageRoot "Desk2D-v$Version-source"
   New-Item -ItemType Directory -Path $standaloneSourceStage -Force | Out-Null
-  Copy-Item -LiteralPath (Join-Path $sourceOutDir '*') -Destination $standaloneSourceStage -Recurse -Force
+  Copy-Item -Path (Join-Path $sourceOutDir '*') -Destination $standaloneSourceStage -Recurse -Force
   Copy-Item -LiteralPath $licenseFile -Destination (Join-Path $standaloneSourceStage 'LICENSE') -Force
   $standaloneSourceZip = Join-Path $OutDir "Desk2D-v$Version-source.zip"
   Add-DirectoryToZip -SourceDir $standaloneSourceStage -ZipPath $standaloneSourceZip -RootPrefix "Desk2D-v$Version-source"
