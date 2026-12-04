@@ -28,6 +28,11 @@ const commonOptions = {
   format: 'esm',
   sourcemap: false,
   minify: false,
+  define: {
+    __FREE2DCAD_ENABLE_AI__: 'true',
+    __FREE2DCAD_TEST_HOOKS__: 'false',
+    __FREE2DCAD_MUTANT_HARNESS__: 'false',
+  },
   alias: aliasMap,
   // Keep LibreDWG WASM external so Node resolves `node_modules/@mlightcad/libredwg-web/wasm` cleanly
   external: ['@mlightcad/libredwg-web'],

@@ -1,0 +1,87 @@
+{
+  "version": 1,
+  "policy": "Any entry with status='xfail' MUST fail today; if it passes, the runner emits XPASS and fails the suite so the xfail is removed and promoted to a permanent green gate. Entries with releaseBlocking=true CANNOT remain xfail on any release candidate.",
+  "defects": [
+    {
+      "id": "DEFECT-01",
+      "severity": "P0",
+      "releaseBlocking": true,
+      "status": "fixed",
+      "location": "public/sw.js:173-190",
+      "summary": "Service Worker fetchShellHtml previously stripped Content-Security-Policy and security headers on controlled/offline reloads. Fixed in Phase 1; enforced as mandatory green gate across first load, SW-controlled reload, and offline reload.",
+      "targetVersion": "1.0.1"
+    },
+    {
+      "id": "DEFECT-02",
+      "severity": "P1",
+      "releaseBlocking": false,
+      "status": "fixed",
+      "location": "vite.config.ts:transformV2Headers",
+      "summary": "v2 build:ai previously copied strict v1 connect-src 'self' into dist/_headers, blocking loopback Live Bridge & local LLM ports. Fixed in Phase 1 via Vite closeBundle transform for VITE_ENABLE_AI=true.",
+      "targetVersion": "1.0.1"
+    },
+    {
+      "id": "DEFECT-03",
+      "severity": "P1",
+      "releaseBlocking": false,
+      "status": "xfail",
+      "location": "src/components/CadCanvas.tsx:724,890,951",
+      "summary": "Fast right-to-left drags released before the next RAF frame read stale selectionBox.crossing and mis-apply Window selection instead of Crossing.",
+      "targetVersion": "1.0.1"
+    },
+    {
+      "id": "DEFECT-04",
+      "severity": "P1",
+      "releaseBlocking": false,
+      "status": "xfail",
+      "location": "src/components/CadCanvas.tsx:852",
+      "summary": "Grip commit reads frame-coalesced React snap state instead of calling fresh resolveSnap against the clicked pane (same-frame hover-A -> move-B -> click race).",
+      "targetVersion": "1.0.1"
+    },
+    {
+      "id": "DEFECT-05",
+      "severity": "P2",
+      "releaseBlocking": false,
+      "status": "fixed",
+      "location": "desktop/Launch-Desk2D-App.ps1:457,477",
+      "summary": "Launcher previously rewrote explicit -PreferredPort 0 back to 42741 and SmokeTest only checked /assets/*.wasm instead of /wasm/libredwg-web.wasm. Fixed in Phase 1.",
+      "targetVersion": "1.0.1"
+    },
+    {
+      "id": "DEFECT-06",
+      "severity": "P2",
+      "releaseBlocking": true,
+      "status": "fixed",
+      "location": ".github/workflows/release.yml:69-145 & src-tauri/tauri.conf.json:28",
+      "summary": "Fixed: removed bare wildcard https: & invalid [::1]:* from tauri.conf.json CSP; Suite 1.3 verifies Portable ZIP dist/ == tested dist-v1 SHA-256 parity locally, and release.yml gates publishing on Test Lab Tier 1 RC + dist/ == dist-v1 parity + msiexec /a & 7z NSIS desk2d.exe binary SHA-256 parity + unpacked WebView2 startup smoke.",
+      "targetVersion": "1.0.1"
+    },
+    {
+      "id": "DEFECT-07",
+      "severity": "P2",
+      "releaseBlocking": false,
+      "status": "tracked",
+      "location": "src/App.tsx:2205,3810,4339,4465",
+      "summary": "4 native window.confirm() calls invisible to DOM/screenshots; covered via nativeDialogPolicy now and tracked for migration to accessible DOM modals.",
+      "targetVersion": "1.1.0"
+    },
+    {
+      "id": "DEFECT-08",
+      "severity": "P2",
+      "releaseBlocking": false,
+      "status": "xfail",
+      "location": "src/libs/dwg/writer.ts:1409",
+      "summary": "summarizeDwgExportSimplifications() emits an unconditional TrueColor/lineweight simplification notice even on 100% lossless AC1004 fixtures.",
+      "targetVersion": "1.0.1"
+    },
+    {
+      "id": "DEFECT-09",
+      "severity": "P2",
+      "releaseBlocking": false,
+      "status": "tracked",
+      "location": "src/App.tsx:3713-3720",
+      "summary": "Ctrl+S, Ctrl+O, Ctrl+P, Ctrl+F, Ctrl+1, and Ctrl+8 skip blockedByInput inside text inputs; covered explicitly in the keyboard x input-focus matrix.",
+      "targetVersion": "1.1.0"
+    }
+  ]
+}

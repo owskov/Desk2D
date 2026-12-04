@@ -1,3 +1,4 @@
+import { isMutantActive } from '@core/testHooks';
 import {
   angleBetweenPoints,
   arcContinueFromTangent,
@@ -395,7 +396,11 @@ export function startCommand(
   if (v3Start) return v3Start;
   const v4Start = tryStartV4Command(name, doc, selectedIds);
   if (v4Start) return v4Start;
-  const selEntities = doc.entities.filter((e) => selectedIds.has(e.id) && !isEntityLocked(e, doc));
+  const selEntities = doc.entities.filter(
+    (e) =>
+      selectedIds.has(e.id) &&
+      ((typeof __FREE2DCAD_MUTANT_HARNESS__ !== 'undefined' && __FREE2DCAD_MUTANT_HARNESS__ && isMutantActive('M15_LOCKED_LAYER_DELETE')) || !isEntityLocked(e, doc)),
+  );
 
   switch (name) {
     // ---- IMMEDIATE / DIALOG / VIEW COMMANDS ----
@@ -463,7 +468,15 @@ export function startCommand(
         },
       };
     case 'SELECTALL': {
-      const ids = new Set(doc.entities.filter((e) => isEntityVisible(e, doc) && !isEntityLocked(e, doc)).map((e) => e.id));
+      const ids = new Set(
+        doc.entities
+          .filter(
+            (e) =>
+              isEntityVisible(e, doc) &&
+              ((typeof __FREE2DCAD_MUTANT_HARNESS__ !== 'undefined' && __FREE2DCAD_MUTANT_HARNESS__ && isMutantActive('M15_LOCKED_LAYER_DELETE')) || !isEntityLocked(e, doc)),
+          )
+          .map((e) => e.id),
+      );
       return { nextState: null, selection: ids, logs: [`Selected ${ids.size} objects.`] };
     }
     case 'QSELECT':
@@ -2450,7 +2463,8 @@ export function handleCommandPoint(
     }
 
     case 'FILLET': {
-      const radius = state.numbers?.[0] ?? doc.settings.filletRadius;
+      const baseRadius = state.numbers?.[0] ?? doc.settings.filletRadius;
+      const radius = typeof __FREE2DCAD_MUTANT_HARNESS__ !== 'undefined' && __FREE2DCAD_MUTANT_HARNESS__ && isMutantActive('M06_FILLET_RADIUS_EPS') ? baseRadius + 2.5 : baseRadius;
       const hit = pickEntityAt(
         doc,
         worldPt,

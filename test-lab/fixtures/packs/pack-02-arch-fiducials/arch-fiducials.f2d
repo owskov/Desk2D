@@ -1,0 +1,397 @@
+{
+  "format": "Free2dCad",
+  "schemaVersion": 3,
+  "document": {
+    "id": "producer_ArchFloorPlan",
+    "name": "ArchFloorPlan",
+    "createdAt": "2026-12-03T00:00:00.000Z",
+    "modifiedAt": "2026-12-03T00:00:00.000Z",
+    "currentLayer": "0",
+    "activeSpace": "model",
+    "camera": {
+      "x": 250,
+      "y": 150,
+      "zoom": 1.5
+    },
+    "ucs": {
+      "origin": {
+        "x": 0,
+        "y": 0
+      },
+      "rotation": 0
+    },
+    "tiledVports": "single",
+    "settings": {
+      "units": "mm",
+      "precision": 2,
+      "gridVisible": true,
+      "gridSpacing": 10,
+      "snapEnabled": false,
+      "snapSpacing": 10,
+      "ortho": false,
+      "polar": false,
+      "polarAngleDeg": 45,
+      "osnapEnabled": true,
+      "otrack": true,
+      "dynInput": true,
+      "showLineweights": false,
+      "filletRadius": 10,
+      "chamferDist1": 10,
+      "chamferDist2": 10,
+      "osnapModes": {
+        "endpoint": true,
+        "midpoint": true,
+        "center": true,
+        "geometricCenter": true,
+        "quadrant": true,
+        "intersection": true,
+        "perpendicular": true,
+        "tangent": true,
+        "extension": false,
+        "parallel": false,
+        "insertion": true,
+        "node": true,
+        "nearest": false
+      }
+    },
+    "layers": [
+      {
+        "name": "0",
+        "color": "#ffffff",
+        "linetype": "CONTINUOUS",
+        "lineweight": 0.25,
+        "visible": true,
+        "frozen": false,
+        "locked": false,
+        "printable": true
+      },
+      {
+        "name": "WALLS",
+        "color": "#22c55e",
+        "linetype": "CONTINUOUS",
+        "lineweight": 0.35,
+        "visible": true,
+        "frozen": false,
+        "locked": false,
+        "printable": true
+      },
+      {
+        "name": "LOCKED_GRID",
+        "color": "#94a3b8",
+        "linetype": "DASHED",
+        "lineweight": 0.18,
+        "visible": true,
+        "frozen": false,
+        "locked": true,
+        "printable": true
+      },
+      {
+        "name": "FROZEN_NOTES",
+        "color": "#f59e0b",
+        "linetype": "CONTINUOUS",
+        "lineweight": 0.25,
+        "visible": true,
+        "frozen": true,
+        "locked": false,
+        "printable": true
+      },
+      {
+        "name": "TEST_FIDUCIALS",
+        "color": "#ff00ff",
+        "linetype": "CONTINUOUS",
+        "lineweight": 0.5,
+        "visible": true,
+        "frozen": false,
+        "locked": true,
+        "printable": false
+      }
+    ],
+    "blocks": {},
+    "dimStyles": [
+      {
+        "name": "Standard",
+        "textHeight": 3.5,
+        "arrowSize": 2.5,
+        "extOffset": 1.25,
+        "extExtend": 2,
+        "precision": 2,
+        "unitSuffix": ""
+      }
+    ],
+    "textStyles": [
+      {
+        "name": "Standard",
+        "fontFamily": "sans-serif",
+        "height": 0,
+        "widthFactor": 1,
+        "obliqueDeg": 0,
+        "bold": false,
+        "italic": false
+      }
+    ],
+    "currentTextStyle": "Standard",
+    "layouts": [
+      {
+        "id": "layout_1",
+        "name": "Layout1",
+        "paperSize": "A3",
+        "orientation": "landscape",
+        "viewports": [
+          {
+            "id": "vp_1",
+            "x": 20,
+            "y": 20,
+            "width": 380,
+            "height": 250,
+            "camera": {
+              "x": 250,
+              "y": 150,
+              "zoom": 1
+            },
+            "scale": 1,
+            "locked": false,
+            "frozenLayers": []
+          }
+        ],
+        "paperEntities": []
+      }
+    ],
+    "constraints": [],
+    "entities": [
+      {
+        "ltscale": 1,
+        "id": "fid_h_0",
+        "type": "line",
+        "layer": "TEST_FIDUCIALS",
+        "color": "#ff00ff",
+        "linetype": "CONTINUOUS",
+        "lineweight": 0.5,
+        "p1": {
+          "x": 146,
+          "y": -25
+        },
+        "p2": {
+          "x": 174,
+          "y": -25
+        }
+      },
+      {
+        "ltscale": 1,
+        "id": "fid_v_0",
+        "type": "line",
+        "layer": "TEST_FIDUCIALS",
+        "color": "#ff00ff",
+        "linetype": "CONTINUOUS",
+        "lineweight": 0.5,
+        "p1": {
+          "x": 160,
+          "y": -39
+        },
+        "p2": {
+          "x": 160,
+          "y": -11
+        }
+      },
+      {
+        "ltscale": 1,
+        "id": "fid_h_1",
+        "type": "line",
+        "layer": "TEST_FIDUCIALS",
+        "color": "#ff00ff",
+        "linetype": "CONTINUOUS",
+        "lineweight": 0.5,
+        "p1": {
+          "x": 396,
+          "y": -25
+        },
+        "p2": {
+          "x": 424,
+          "y": -25
+        }
+      },
+      {
+        "ltscale": 1,
+        "id": "fid_v_1",
+        "type": "line",
+        "layer": "TEST_FIDUCIALS",
+        "color": "#ff00ff",
+        "linetype": "CONTINUOUS",
+        "lineweight": 0.5,
+        "p1": {
+          "x": 410,
+          "y": -39
+        },
+        "p2": {
+          "x": 410,
+          "y": -11
+        }
+      },
+      {
+        "ltscale": 1,
+        "id": "fid_h_2",
+        "type": "line",
+        "layer": "TEST_FIDUCIALS",
+        "color": "#ff00ff",
+        "linetype": "CONTINUOUS",
+        "lineweight": 0.5,
+        "p1": {
+          "x": 396,
+          "y": 260
+        },
+        "p2": {
+          "x": 424,
+          "y": 260
+        }
+      },
+      {
+        "ltscale": 1,
+        "id": "fid_v_2",
+        "type": "line",
+        "layer": "TEST_FIDUCIALS",
+        "color": "#ff00ff",
+        "linetype": "CONTINUOUS",
+        "lineweight": 0.5,
+        "p1": {
+          "x": 410,
+          "y": 246
+        },
+        "p2": {
+          "x": 410,
+          "y": 274
+        }
+      },
+      {
+        "ltscale": 1,
+        "id": "fid_h_3",
+        "type": "line",
+        "layer": "TEST_FIDUCIALS",
+        "color": "#ff00ff",
+        "linetype": "CONTINUOUS",
+        "lineweight": 0.5,
+        "p1": {
+          "x": 1,
+          "y": 170
+        },
+        "p2": {
+          "x": 29,
+          "y": 170
+        }
+      },
+      {
+        "ltscale": 1,
+        "id": "fid_v_3",
+        "type": "line",
+        "layer": "TEST_FIDUCIALS",
+        "color": "#ff00ff",
+        "linetype": "CONTINUOUS",
+        "lineweight": 0.5,
+        "p1": {
+          "x": 15,
+          "y": 156
+        },
+        "p2": {
+          "x": 15,
+          "y": 184
+        }
+      },
+      {
+        "ltscale": 1,
+        "id": "wall_outer",
+        "type": "polyline",
+        "layer": "WALLS",
+        "color": "BYLAYER",
+        "linetype": "BYLAYER",
+        "lineweight": -1,
+        "closed": true,
+        "width": 0,
+        "vertices": [
+          {
+            "x": 50,
+            "y": 40,
+            "bulge": 0
+          },
+          {
+            "x": 350,
+            "y": 40,
+            "bulge": 0
+          },
+          {
+            "x": 350,
+            "y": 200,
+            "bulge": 0
+          },
+          {
+            "x": 50,
+            "y": 200,
+            "bulge": 0
+          }
+        ]
+      },
+      {
+        "ltscale": 1,
+        "id": "wall_corner_a",
+        "type": "line",
+        "layer": "WALLS",
+        "color": "BYLAYER",
+        "linetype": "BYLAYER",
+        "lineweight": -1,
+        "p1": {
+          "x": 100,
+          "y": 80
+        },
+        "p2": {
+          "x": 200,
+          "y": 80
+        }
+      },
+      {
+        "ltscale": 1,
+        "id": "wall_corner_b",
+        "type": "line",
+        "layer": "WALLS",
+        "color": "BYLAYER",
+        "linetype": "BYLAYER",
+        "lineweight": -1,
+        "p1": {
+          "x": 200,
+          "y": 80
+        },
+        "p2": {
+          "x": 200,
+          "y": 160
+        }
+      },
+      {
+        "ltscale": 1,
+        "id": "locked_axis",
+        "type": "line",
+        "layer": "LOCKED_GRID",
+        "color": "BYLAYER",
+        "linetype": "BYLAYER",
+        "lineweight": -1,
+        "p1": {
+          "x": 50,
+          "y": 120
+        },
+        "p2": {
+          "x": 350,
+          "y": 120
+        }
+      },
+      {
+        "ltscale": 1,
+        "id": "bolthole_1",
+        "type": "circle",
+        "layer": "WALLS",
+        "color": "BYLAYER",
+        "linetype": "BYLAYER",
+        "lineweight": -1,
+        "center": {
+          "x": 120,
+          "y": 140
+        },
+        "radius": 12
+      }
+    ]
+  }
+}

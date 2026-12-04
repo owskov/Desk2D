@@ -1,0 +1,60 @@
+{
+  "taskId": "pack-01-golden-lossless",
+  "fixture": {
+    "file": "lossless-ac1004.f2d",
+    "sha256": "88cb74ae3af808eaddcd7b91e4559f38a4e0c6877d23b5f4717267c716ec1f8c"
+  },
+  "preconditions": {
+    "space": "model",
+    "vports": 1,
+    "dpr": 1,
+    "osnapModes": [
+      "END",
+      "MID",
+      "CEN"
+    ]
+  },
+  "intent": "Open lossless-ac1004.f2d, draw a closing line from (100,60) to (0,60) and from (0,60) to (0,0), add a circle at (80,30) with radius 8, then verify geometry.",
+  "nativeDialogPolicy": {
+    "default": "dismiss"
+  },
+  "oracle": {
+    "postconditions": [
+      {
+        "kind": "entityCount",
+        "type": "line",
+        "layer": "0",
+        "eq": 4
+      },
+      {
+        "kind": "entityCount",
+        "type": "circle",
+        "layer": "0",
+        "eq": 2
+      },
+      {
+        "kind": "geom",
+        "select": {
+          "type": "circle",
+          "layer": "0"
+        },
+        "predicate": "radius",
+        "value": 8,
+        "tol": 0.001
+      }
+    ],
+    "exports": [
+      "f2d",
+      "dwg"
+    ],
+    "consoleErrors": 0,
+    "cspViolations": 0
+  },
+  "budget": {
+    "maxActions": 30,
+    "maxImages": 6,
+    "maxTokens": 25000,
+    "maxWallSec": 180
+  },
+  "seed": 101
+}

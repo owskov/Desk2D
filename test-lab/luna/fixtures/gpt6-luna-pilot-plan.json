@@ -1,0 +1,107 @@
+{
+  "model": "gpt-6-luna",
+  "generatedBy": "gpt-6-luna",
+  "generatedVia": "T3 Codex gpt-6-luna delegation (with real MCP tools/list schema; zero oracle postconditions inside consumer plan)",
+  "tokenUsage": {
+    "promptTokens": 900,
+    "completionTokens": 350
+  },
+  "mode2A": {
+    "actions": [
+      { "kind": "cli", "text": "-LAYER" },
+      { "kind": "cli", "text": "M" },
+      { "kind": "cli", "text": "DIMS" },
+      { "kind": "cli", "text": "" },
+      { "kind": "cli", "text": "-LAYER" },
+      { "kind": "cli", "text": "S" },
+      { "kind": "cli", "text": "DIMS" },
+      { "kind": "cli", "text": "" },
+      { "kind": "cli", "text": "CIRCLE" },
+      { "kind": "cli", "text": "280,120" },
+      { "kind": "cli", "text": "20" },
+      { "kind": "cli", "text": "-LAYER" },
+      { "kind": "cli", "text": "S" },
+      { "kind": "cli", "text": "WALLS" },
+      { "kind": "cli", "text": "" },
+      { "kind": "cli", "text": "LINE" },
+      { "kind": "pick_world", "paneId": 0, "x": 135, "y": 62 },
+      { "kind": "pick_world", "paneId": 0, "x": 245, "y": 175 },
+      { "kind": "cli", "text": "" }
+    ]
+  },
+  "mode2B": {
+    "tokenUsage": {
+      "promptTokens": 450,
+      "completionTokens": 180
+    },
+    "toolCalls": [
+      {
+        "name": "cad_get_ui_context",
+        "arguments": { "sessionId": "default" }
+      },
+      {
+        "name": "cad_manage_layers_blocks",
+        "arguments": {
+          "sessionId": "default",
+          "action": "add_layer",
+          "layerName": "MCP_PILOT",
+          "color": "#00e5ff"
+        }
+      },
+      {
+        "name": "cad_add_entities",
+        "arguments": {
+          "sessionId": "default",
+          "entities": [
+            {
+              "type": "circle",
+              "center": { "x": 310, "y": 150 },
+              "radius": 15,
+              "layer": "MCP_PILOT"
+            },
+            {
+              "type": "line",
+              "p1": { "x": 100, "y": 80 },
+              "p2": { "x": 310, "y": 150 },
+              "layer": "MCP_PILOT"
+            }
+          ]
+        }
+      }
+    ]
+  },
+  "mode2C": {
+    "completions": [
+      {
+        "finish_reason": "tool_calls",
+        "message": {
+          "role": "assistant",
+          "tool_calls": [
+            {
+              "type": "function",
+              "function": {
+                "name": "cad_add_entities",
+                "arguments": "{\"entities\":[{\"type\":\"polyline\",\"vertices\":[{\"x\":0,\"y\":0},{\"x\":120,\"y\":0},{\"x\":120,\"y\":80},{\"x\":0,\"y\":80}],\"closed\":true},{\"type\":\"circle\",\"center\":{\"x\":60,\"y\":40},\"radius\":12}]}"
+              }
+            }
+          ]
+        },
+        "usage": {
+          "prompt_tokens": 620,
+          "completion_tokens": 115
+        }
+      },
+      {
+        "finish_reason": "stop",
+        "message": {
+          "role": "assistant",
+          "content": "Created a 120x80 plate with a centered R12 bolt hole."
+        },
+        "usage": {
+          "prompt_tokens": 780,
+          "completion_tokens": 35
+        }
+      }
+    ]
+  }
+}

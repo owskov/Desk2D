@@ -1,0 +1,344 @@
+/**
+ * Playwright-Core Microsoft Edge launcher & causal wait helpers for Desk2D Test Lab.
+ *
+ * Uses pre-installed Windows Microsoft Edge (`msedge.exe`) via `channel: 'msedge'`
+ * (zero 200 MB Chromium download!), captures console errors, uncaught page errors,
+ * CSP `securitypolicyviolation` events, native `window.confirm` dialogs, and performs
+ * capture-time redaction of ephemeral MCP / Live Bridge tokens!
+ */
+import fs from 'node:fs';
+import path from 'node:path';
+import { chromium } from 'playwright-core';
+
+export const EDGE_CANDIDATES = [
+  'C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe',
+  'C:\\Program Files\\Microsoft\\Edge\\Application\\msedge.exe',
+];
+
+export function resolveEdgeExecutable() {
+  for (const p of EDGE_CANDIDATES) {
+    if (fs.existsSync(p)) return p;
+  }
+  return null;
+}
+
+/**
+ * Redact any registered ephemeral secret tokens (including `?token=...` SSE query strings)
+ * AT CAPTURE TIME before strings reach logs, JSON reports, or error artifacts.
+ */
+export class SecretRedactor {
+  constructor() {
+    this.secrets = new Set();
+  }
+  register(secret) {
+    if (typeof secret === 'string' && secret.trim().length >= 8) {
+      this.secrets.add(secret.trim());
+    }
+  }
+  redact(text) {
+    if (typeof text !== 'string' || !text) return text;
+    let out = text.replace(/([?&]token=)[^&\s"'<>]+/gi, '$1[REDACTED_TOKEN]');
+    out = out.replace(/(Bearer\s+)[A-Za-z0-9._~+/=-]{8,}/gi, '$1[REDACTED_TOKEN]');
+    out = out.replace(/(\btoken:\s*)[A-Za-z0-9._~+/=-]{8,}/gi, '$1[REDACTED_TOKEN]');
+    for (const s of this.secrets) {
+      if (out.includes(s)) out = out.split(s).join('[REDACTED_TOKEN]');
+    }
+    return out;
+  }
+  redactObject(obj) {
+    return JSON.parse(this.redact(JSON.stringify(obj)));
+  }
+}
+
+export async function launchEdgeBrowser({ headless = true, extraArgs = [] } = {}) {
+  const executablePath = resolveEdgeExecutable();
+  const launchOpts = {
+    headless,
+    args: [
+      '--disable-background-timer-throttling',
+      '--disable-renderer-backgrounding',
+      '--disable-backgrounding-occluded-windows',
+      ...extraArgs,
+    ],
+  };
+  if (executablePath) {
+    launchOpts.executablePath = executablePath;
+  } else {
+    launchOpts.channel = 'msedge';
+  }
+  return chromium.launch(launchOpts);
+}
+
+export async function launchPersistentEdgeContext(userDataDir, { headless = true, viewport = { width: 1366, height: 860 }, deviceScaleFactor = 1, extraArgs = [] } = {}) {
+  fs.mkdirSync(userDataDir, { recursive: true });
+  const executablePath = resolveEdgeExecutable();
+  const opts = {
+    headless,
+    viewport,
+    deviceScaleFactor,
+    acceptDownloads: true,
+    serviceWorkers: 'allow',
+    args: [
+      '--disable-background-timer-throttling',
+      '--disable-renderer-backgrounding',
+      ...extraArgs,
+    ],
+  };
+  if (executablePath) opts.executablePath = executablePath;
+  else opts.channel = 'msedge';
+  return chromium.launchPersistentContext(userDataDir, opts);
+}
+
+/**
+ * Attach full Desk2D observability (CSP violations, console errors, pageerrors,
+ * native dialog policy, and optional safety mocks for `/__file-associations` and `/__open-default-apps`).
+ */
+export async function attachDesk2dPageGuards(page, {
+  redactor = new SecretRedactor(),
+  nativeDialogPolicy = { default: 'dismiss' },
+  mockHostFileAssocEndpoints = true,
+} = {}) {
+  const telemetry = {
+    consoleErrors: [],
+    pageErrors: [],
+    cspViolations: [],
+    nativeDialogs: [],
+    pendingNativeDialog: null,
+    thirdPartyRequests: [],
+    allRequests: [],
+  };
+
+  if (mockHostFileAssocEndpoints) {
+    await page.route('**/__file-associations', async (route) => {
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({ supported: false, mockedByTestLab: true, items: [] }),
+      });
+    });
+    await page.route('**/__open-default-apps', async (route) => {
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({ ok: true, mockedByTestLab: true }),
+      });
+    });
+  }
+
+  await page.addInitScript(() => {
+    window.__DESK2D_CSP_VIOLATIONS__ = [];
+    window.addEventListener('securitypolicyviolation', (ev) => {
+      window.__DESK2D_CSP_VIOLATIONS__.push({
+        violatedDirective: ev.violatedDirective,
+        effectiveDirective: ev.effectiveDirective,
+        blockedURI: ev.blockedURI,
+        sourceFile: ev.sourceFile,
+        lineNumber: ev.lineNumber,
+        ts: Date.now(),
+      });
+    });
+  });
+
+  page.on('console', (msg) => {
+    if (msg.type() === 'error') {
+      telemetry.consoleErrors.push(redactor.redact(msg.text()));
+    }
+  });
+
+  page.on('pageerror', (err) => {
+    telemetry.pageErrors.push(redactor.redact(err?.stack || String(err)));
+  });
+
+  page.on('request', (req) => {
+    const rawUrl = req.url();
+    const safeUrl = redactor.redact(rawUrl);
+    telemetry.allRequests.push({ method: req.method(), url: safeUrl, resourceType: req.resourceType() });
+    try {
+      const u = new URL(rawUrl);
+      if (
+        (u.protocol === 'http:' || u.protocol === 'https:') &&
+        u.hostname !== '127.0.0.1' &&
+        u.hostname !== 'localhost' &&
+        u.hostname !== '[::1]'
+      ) {
+        telemetry.thirdPartyRequests.push({ method: req.method(), url: safeUrl });
+      }
+    } catch {
+      // ignore data:/blob:/about:
+    }
+  });
+
+  let nextDialogDecision = null;
+  page.on('dialog', async (dialog) => {
+    const entry = {
+      type: dialog.type(),
+      message: redactor.redact(dialog.message()),
+      ts: Date.now(),
+      decision: 'dismiss',
+    };
+    telemetry.pendingNativeDialog = entry;
+    const decision = nextDialogDecision ?? nativeDialogPolicy.default ?? 'dismiss';
+    nextDialogDecision = null;
+    entry.decision = decision;
+    telemetry.nativeDialogs.push(entry);
+    if (decision === 'accept') {
+      await dialog.accept();
+    } else {
+      await dialog.dismiss();
+    }
+    telemetry.pendingNativeDialog = null;
+  });
+
+  return {
+    telemetry,
+    setNextNativeDialogDecision(decision) {
+      nextDialogDecision = decision;
+    },
+    async collectCspViolations() {
+      const list = await page.evaluate(() => window.__DESK2D_CSP_VIOLATIONS__ || []);
+      telemetry.cspViolations = list.map((v) => redactor.redactObject(v));
+      return telemetry.cspViolations;
+    },
+  };
+}
+
+/**
+ * Causal post-commit predicate waits (never `waitForIdle` or `page.clock.install()`!).
+ */
+export async function waitForDesk2dReady(page, { requireTestHooks = false, timeoutMs = 20000 } = {}) {
+  await page.waitForSelector('[data-testid="cli-input"], .cli-input', { timeout: timeoutMs });
+  await page.waitForSelector('[data-testid="cad-scene-canvas"], canvas.cad-canvas', { timeout: timeoutMs });
+  if (requireTestHooks) {
+    await page.waitForFunction(() => Boolean(window.__DESK2D_TEST__ && window.__DESK2D_TEST__.getPaintRevision(0) > 0), {
+      timeout: timeoutMs,
+    });
+  }
+}
+
+export async function submitCli(page, text) {
+  const input = page.locator('[data-testid="cli-input"], .cli-input').first();
+  await input.click();
+  await input.fill(text);
+  await input.press('Enter');
+}
+
+export async function waitForDocRevision(page, minRev, timeoutMs = 10000) {
+  await page.waitForFunction(
+    (target) => (window.__DESK2D_TEST__?.getStateSummary().docRevision ?? 0) >= target,
+    minRev,
+    { timeout: timeoutMs },
+  );
+}
+
+export async function waitForCmdRevision(page, minRev, timeoutMs = 6000) {
+  await page.waitForFunction(
+    (target) => (window.__DESK2D_TEST__?.getStateSummary().cmdRevision ?? 0) >= target,
+    minRev,
+    { timeout: timeoutMs },
+  );
+}
+
+export async function waitForOverlayPaintRevision(page, minRev, timeoutMs = 5000) {
+  await page.waitForFunction(
+    (target) => (window.__DESK2D_TEST__?.getStateSummary().overlayPaintRevision ?? 0) >= target,
+    minRev,
+    { timeout: timeoutMs },
+  );
+}
+
+export async function waitForOverlayRevision(page, minRev, timeoutMs = 5000) {
+  await page.waitForFunction(
+    (target) => (window.__DESK2D_TEST__?.getStateSummary().overlayRevision ?? 0) >= target,
+    minRev,
+    { timeout: timeoutMs },
+  );
+}
+
+export async function waitForPaintRevision(page, minRev, paneIdx = 0, timeoutMs = 10000) {
+  await page.waitForFunction(
+    ({ target, pane }) => (window.__DESK2D_TEST__?.getPaintRevision(pane) ?? 0) >= target,
+    { target: minRev, pane: paneIdx },
+    { timeout: timeoutMs },
+  );
+}
+
+export async function waitForAutosaveRevision(page, minRev, expectedBackend = null, timeoutMs = 15000) {
+  await page.waitForFunction(
+    ({ target, backend }) => {
+      const a = window.__DESK2D_TEST__?.getAutosaveRevision();
+      if (!a || a.rev < target) return false;
+      if (backend && a.backend !== backend) return false;
+      return true;
+    },
+    { target: minRev, backend: expectedBackend },
+    { timeout: timeoutMs },
+  );
+  return page.evaluate(() => window.__DESK2D_TEST__.getAutosaveRevision());
+}
+
+export async function waitForBridgeSseConnected(page, timeoutMs = 15000) {
+  await page.waitForFunction(
+    () => Boolean(window.__DESK2D_TEST__?.getBridgeState().sseConnected === true),
+    null,
+    { timeout: timeoutMs },
+  );
+}
+
+/**
+ * Desk2D boots on the 32-entity starter floorplan. Any test that expects a clean
+ * 0-entity drawing MUST open a fresh blank drawing tab via the real `New` ribbon button.
+ */
+export async function startBlankDrawing(page, { requireTestHooks = true, timeoutMs = 8000 } = {}) {
+  await page.click('[data-testid="ribbon-new"]');
+  if (requireTestHooks) {
+    await page.waitForFunction(
+      () => (window.__DESK2D_TEST__?.getStateSummary().entityCount ?? -1) === 0,
+      null,
+      { timeout: timeoutMs },
+    );
+  } else {
+    await page.waitForFunction(
+      () => {
+        const txt = document.querySelector('[data-testid="status-sel-badge"]')?.textContent || '';
+        return /\b0 obj\b/.test(txt);
+      },
+      null,
+      { timeout: timeoutMs },
+    );
+  }
+}
+
+/**
+ * Windows-safe recursive directory removal with retry/backoff for Edge profile handles.
+ */
+export async function safeRmDir(dirPath, { maxAttempts = 12, delayMs = 250 } = {}) {
+  if (!dirPath || !fs.existsSync(dirPath)) return;
+  for (let i = 0; i < maxAttempts; i++) {
+    try {
+      fs.rmSync(dirPath, { recursive: true, force: true });
+      return;
+    } catch (err) {
+      if (i === maxAttempts - 1) return;
+      await new Promise((r) => setTimeout(r, delayMs));
+    }
+  }
+}
+
+/**
+ * Build a Windows-safe isolated process.env without duplicate case-colliding keys
+ * (e.g., `LocalAppData` vs `LOCALAPPDATA`, `Temp` vs `TEMP`) which can otherwise
+ * leak host user paths into child PowerShell/Node processes!
+ */
+export function buildIsolatedWindowsEnv(overrides = {}) {
+  const overrideLower = new Set(Object.keys(overrides).map((k) => k.toLowerCase()));
+  const out = {};
+  for (const [k, v] of Object.entries(process.env)) {
+    if (!overrideLower.has(k.toLowerCase())) {
+      out[k] = v;
+    }
+  }
+  for (const [k, v] of Object.entries(overrides)) {
+    out[k] = v;
+  }
+  return out;
+}

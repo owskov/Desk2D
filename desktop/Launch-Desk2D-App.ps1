@@ -242,6 +242,11 @@ function Handle-SingleHttpClient(
     }
     $method = $parts[0].ToUpperInvariant()
 
+    if ($boundPort -gt 0 -and -not (Test-AllowedLoopbackHost $headers $boundPort)) {
+      Send-HttpResponse $stream 403 'Forbidden' 'text/plain; charset=utf-8' ([System.Text.Encoding]::UTF8.GetBytes('Forbidden Host'))
+      return
+    }
+
     $rawTarget = $parts[1]
     $qIndex = $rawTarget.IndexOf('?')
     $urlPath = if ($qIndex -ge 0) { $rawTarget.Substring(0, $qIndex) } else { $rawTarget }
@@ -386,8 +391,19 @@ function Handle-SingleHttpClient(
     $ext = [System.IO.Path]::GetExtension($candidateFull)
     $mime = Get-MimeType $ext
     $bytes = [System.IO.File]::ReadAllBytes($candidateFull)
-    $cacheCtrl = if ($decodedPath.StartsWith('/assets/')) { 'public, max-age=31536000, immutable' } else { 'no-cache' }
-    Send-HttpResponse $stream 200 'OK' $mime $(if ($method -eq 'HEAD') { [byte[]]@() } else { $bytes }) @{ 'Cache-Control' = $cacheCtrl }
+    $cacheCtrl = if ($decodedPath -eq '/sw.js') { 'no-cache, no-store, must-revalidate' } elseif ($decodedPath.StartsWith('/assets/')) { 'public, max-age=31536000, immutable' } else { 'no-cache, must-revalidate' }
+    $respHeaders = @{
+      'Cache-Control'               = $cacheCtrl
+      'X-Frame-Options'             = 'DENY'
+      'Referrer-Policy'             = 'no-referrer'
+      'Permissions-Policy'          = 'camera=(), geolocation=(), payment=(), usb=(), microphone=(), interest-cohort=()'
+      'Cross-Origin-Opener-Policy'  = 'same-origin'
+      'Content-Security-Policy'     = $script:LauncherCsp
+    }
+    if ($decodedPath -eq '/sw.js') {
+      $respHeaders['Service-Worker-Allowed'] = '/'
+    }
+    Send-HttpResponse $stream 200 'OK' $mime $(if ($method -eq 'HEAD') { [byte[]]@() } else { $bytes }) $respHeaders
   } catch {
     # Ignore aborted client connections
   } finally {
@@ -454,11 +470,21 @@ function Has-ActiveWebBrowser([string]$defaultProcName) {
 if ($IdleTimeoutSeconds -le 0) {
   $IdleTimeoutSeconds = if ($Web) { 300 } else { 30 }
 }
-if ($PreferredPort -le 0) {
+if (-not $PSBoundParameters.ContainsKey('PreferredPort') -or $PreferredPort -lt 0) {
   $PreferredPort = if ($Web) { 42740 } else { 42741 }
 }
 
 $distFull = Resolve-DistPath
+$script:LauncherCsp = "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self' data: blob:; worker-src 'self' blob:; manifest-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'"
+$distHeadersFile = Join-Path $distFull '_headers'
+if (Test-Path -LiteralPath $distHeadersFile -PathType Leaf) {
+  foreach ($hdrLine in (Get-Content -LiteralPath $distHeadersFile)) {
+    if ($hdrLine -match '^\s*Content-Security-Policy:\s*(.+)$') {
+      $script:LauncherCsp = $Matches[1].Trim()
+      break
+    }
+  }
+}
 $userAppDir = Join-Path $env:LOCALAPPDATA 'Desk2D'
 $profileDir = Join-Path $userAppDir 'EdgeApp'
 $openTokensDir = Join-Path $userAppDir 'open-tokens'
@@ -474,15 +500,19 @@ if ($SmokeTest) {
   $pending = @{}
   try {
     # Verify index.html, manifest.webmanifest, /__health, /__file-associations, and libredwg WASM over loopback HTTP!
-    $wasmFile = Get-ChildItem -Path (Join-Path $distFull 'assets') -Filter '*.wasm' | Select-Object -First 1
+    $wasmPublic = Join-Path $distFull 'wasm\libredwg-web.wasm'
+    $wasmAsset = Get-ChildItem -Path (Join-Path $distFull 'assets') -Filter '*.wasm' -ErrorAction SilentlyContinue | Select-Object -First 1
     $checks = @(
       @{ Path = '/'; ExpectMime = 'text/html'; ExpectPrefix = '' },
       @{ Path = '/manifest.webmanifest'; ExpectMime = 'application/manifest+json'; ExpectPrefix = '' },
       @{ Path = '/__health'; ExpectMime = 'application/json'; ExpectPrefix = '' },
       @{ Path = '/__file-associations'; ExpectMime = 'application/json'; ExpectPrefix = 'ASSOC' }
     )
-    if ($wasmFile) {
-      $checks += @{ Path = "/assets/$($wasmFile.Name)"; ExpectMime = 'application/wasm'; ExpectPrefix = 'WASM' }
+    if (Test-Path -LiteralPath $wasmPublic -PathType Leaf) {
+      $checks += @{ Path = '/wasm/libredwg-web.wasm'; ExpectMime = 'application/wasm'; ExpectPrefix = 'WASM' }
+    }
+    if ($wasmAsset) {
+      $checks += @{ Path = "/assets/$($wasmAsset.Name)"; ExpectMime = 'application/wasm'; ExpectPrefix = 'WASM' }
     }
 
     foreach ($chk in $checks) {
@@ -506,6 +536,12 @@ if ($SmokeTest) {
           $parsedAssoc = ([System.Text.Encoding]::UTF8.GetString($data)) | ConvertFrom-Json
           if (-not $parsedAssoc.supported -or $parsedAssoc.items.Count -lt 4) {
             throw "Unexpected /__file-associations payload"
+          }
+        }
+        if ($chk.Path -eq '/') {
+          $cspHdr = $wc.ResponseHeaders['Content-Security-Policy']
+          if (-not $cspHdr -or -not $cspHdr.Contains("default-src 'self'")) {
+            throw "Missing or invalid Content-Security-Policy header on /: $cspHdr"
           }
         }
         Write-Output "SMOKE PASS: $($chk.Path) -> $ct ($($data.Length) bytes)"
@@ -533,6 +569,27 @@ if ($SmokeTest) {
       Write-Output "SMOKE PASS: CSRF guard rejected cross-origin POST /__file-associations ($statusLine)"
     } finally {
       $csrfClient.Close()
+    }
+
+    # Verify Host header DNS-rebinding guard blocks non-loopback Host (403 Forbidden)
+    $hostClient = New-Object System.Net.Sockets.TcpClient
+    try {
+      $hostClient.Connect([System.Net.IPAddress]::Loopback, $port)
+      $serverSideH = $listener.AcceptTcpClient()
+      $hostStream = $hostClient.GetStream()
+      $badHostReq = "GET / HTTP/1.1`r`nHost: evil.example:$port`r`nConnection: close`r`n`r`n"
+      $badHostBytes = [System.Text.Encoding]::ASCII.GetBytes($badHostReq)
+      $hostStream.Write($badHostBytes, 0, $badHostBytes.Length)
+      $hostStream.Flush()
+      Handle-SingleHttpClient $serverSideH $distFull $pending $port $openTokensDir
+      $hostReader = New-Object System.IO.StreamReader($hostStream, [System.Text.Encoding]::ASCII)
+      $hostStatus = $hostReader.ReadLine()
+      if (-not $hostStatus -or -not $hostStatus.Contains('403')) {
+        throw "Expected 403 Forbidden for non-loopback Host header, got: $hostStatus"
+      }
+      Write-Output "SMOKE PASS: Host guard rejected evil.example ($hostStatus)"
+    } finally {
+      $hostClient.Close()
     }
 
     $modeLabel = if ($Web) { 'WEB' } else { 'APP' }

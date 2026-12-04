@@ -109,6 +109,7 @@ export async function connectLiveBridge(options: {
   retiredClientIds?: readonly string[];
   signal?: AbortSignal;
   onConnected?: (meta: { serverEpoch: string | null; serverVersion: number | null; isReconnect: boolean }) => void;
+  onSseStateChange?: (sseConnected: boolean) => void;
   onDocUpdate: (doc: CadDocument, summary: string, sessionId: string, meta: LiveBridgeDocUpdateMeta) => void;
   onStatusChange: (status: LiveBridgeStatus, detail?: string) => void;
 }): Promise<LiveBridgeClientHandle> {
@@ -229,6 +230,7 @@ export async function connectLiveBridge(options: {
     }
     const isReconnect = hasConnectedOnce;
     hasConnectedOnce = true;
+    options.onSseStateChange?.(true);
     options.onStatusChange('connected', `Connected to ${baseUrl} (session "${expectedSessionId}")`);
     options.onConnected?.({ serverEpoch: evEpoch, serverVersion: evVersion, isReconnect });
   });
@@ -275,6 +277,7 @@ export async function connectLiveBridge(options: {
   });
 
   es.onerror = () => {
+    options.onSseStateChange?.(false);
     if (es.readyState === EventSource.CLOSED) {
       options.onStatusChange('disconnected', 'Bridge disconnected.');
     } else {
@@ -435,6 +438,7 @@ export async function connectLiveBridge(options: {
       });
     },
     disconnect() {
+      options.onSseStateChange?.(false);
       es.close();
       options.onStatusChange('disconnected', 'Disconnected.');
     },

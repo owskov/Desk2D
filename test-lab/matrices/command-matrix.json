@@ -1,0 +1,5376 @@
+{
+  "generatedAt": "2026-12-03T18:59:50.575Z",
+  "totals": {
+    "declared": 246,
+    "v1Active": 245,
+    "v2Active": 246,
+    "families": 11,
+    "byFamily": {
+      "draw": 28,
+      "modify": 45,
+      "annotate": 33,
+      "blocks": 18,
+      "inquiry": 14,
+      "view": 20,
+      "settings": 28,
+      "layers": 16,
+      "file": 20,
+      "parametric": 5,
+      "express": 19
+    }
+  },
+  "commands": [
+    {
+      "canonicalName": "LINE",
+      "aliases": [
+        "L"
+      ],
+      "label": "Line",
+      "category": "draw",
+      "v1Active": true,
+      "v2Active": true,
+      "entryPoints": [
+        "cli",
+        "ribbon",
+        "canvas"
+      ],
+      "spacePolicy": {
+        "model": "supported",
+        "paper": "pan_no_op"
+      },
+      "inputPaths": [
+        "cli_coords",
+        "raw_pick",
+        "osnap_pick"
+      ],
+      "oracleFamily": "draw"
+    },
+    {
+      "canonicalName": "PLINE",
+      "aliases": [
+        "PL",
+        "POLYLINE"
+      ],
+      "label": "Polyline",
+      "category": "draw",
+      "v1Active": true,
+      "v2Active": true,
+      "entryPoints": [
+        "cli",
+        "ribbon",
+        "canvas"
+      ],
+      "spacePolicy": {
+        "model": "supported",
+        "paper": "pan_no_op"
+      },
+      "inputPaths": [
+        "cli_coords",
+        "raw_pick",
+        "osnap_pick"
+      ],
+      "oracleFamily": "draw"
+    },
+    {
+      "canonicalName": "CIRCLE",
+      "aliases": [
+        "C"
+      ],
+      "label": "Circle",
+      "category": "draw",
+      "v1Active": true,
+      "v2Active": true,
+      "entryPoints": [
+        "cli",
+        "ribbon",
+        "canvas"
+      ],
+      "spacePolicy": {
+        "model": "supported",
+        "paper": "pan_no_op"
+      },
+      "inputPaths": [
+        "cli_coords",
+        "raw_pick",
+        "osnap_pick"
+      ],
+      "oracleFamily": "draw"
+    },
+    {
+      "canonicalName": "ARC",
+      "aliases": [
+        "A"
+      ],
+      "label": "Arc",
+      "category": "draw",
+      "v1Active": true,
+      "v2Active": true,
+      "entryPoints": [
+        "cli",
+        "ribbon",
+        "canvas"
+      ],
+      "spacePolicy": {
+        "model": "supported",
+        "paper": "pan_no_op"
+      },
+      "inputPaths": [
+        "cli_coords",
+        "raw_pick",
+        "osnap_pick"
+      ],
+      "oracleFamily": "draw"
+    },
+    {
+      "canonicalName": "RECTANG",
+      "aliases": [
+        "REC",
+        "RECT",
+        "RECTANGLE"
+      ],
+      "label": "Rectangle",
+      "category": "draw",
+      "v1Active": true,
+      "v2Active": true,
+      "entryPoints": [
+        "cli",
+        "ribbon",
+        "canvas"
+      ],
+      "spacePolicy": {
+        "model": "supported",
+        "paper": "pan_no_op"
+      },
+      "inputPaths": [
+        "cli_coords",
+        "raw_pick",
+        "osnap_pick"
+      ],
+      "oracleFamily": "draw"
+    },
+    {
+      "canonicalName": "POLYGON",
+      "aliases": [
+        "POL"
+      ],
+      "label": "Polygon",
+      "category": "draw",
+      "v1Active": true,
+      "v2Active": true,
+      "entryPoints": [
+        "cli",
+        "ribbon",
+        "canvas"
+      ],
+      "spacePolicy": {
+        "model": "supported",
+        "paper": "pan_no_op"
+      },
+      "inputPaths": [
+        "cli_coords",
+        "raw_pick",
+        "osnap_pick"
+      ],
+      "oracleFamily": "draw"
+    },
+    {
+      "canonicalName": "ELLIPSE",
+      "aliases": [
+        "EL"
+      ],
+      "label": "Ellipse",
+      "category": "draw",
+      "v1Active": true,
+      "v2Active": true,
+      "entryPoints": [
+        "cli",
+        "ribbon",
+        "canvas"
+      ],
+      "spacePolicy": {
+        "model": "supported",
+        "paper": "pan_no_op"
+      },
+      "inputPaths": [
+        "cli_coords",
+        "raw_pick",
+        "osnap_pick"
+      ],
+      "oracleFamily": "draw"
+    },
+    {
+      "canonicalName": "SPLINE",
+      "aliases": [
+        "SPL"
+      ],
+      "label": "Spline",
+      "category": "draw",
+      "v1Active": true,
+      "v2Active": true,
+      "entryPoints": [
+        "cli",
+        "ribbon",
+        "canvas"
+      ],
+      "spacePolicy": {
+        "model": "supported",
+        "paper": "pan_no_op"
+      },
+      "inputPaths": [
+        "cli_coords",
+        "raw_pick",
+        "osnap_pick"
+      ],
+      "oracleFamily": "draw"
+    },
+    {
+      "canonicalName": "XLINE",
+      "aliases": [
+        "XL"
+      ],
+      "label": "XLine",
+      "category": "draw",
+      "v1Active": true,
+      "v2Active": true,
+      "entryPoints": [
+        "cli"
+      ],
+      "spacePolicy": {
+        "model": "supported",
+        "paper": "pan_no_op"
+      },
+      "inputPaths": [
+        "cli_coords"
+      ],
+      "oracleFamily": "draw"
+    },
+    {
+      "canonicalName": "RAY",
+      "aliases": [
+        "RAY"
+      ],
+      "label": "Ray",
+      "category": "draw",
+      "v1Active": true,
+      "v2Active": true,
+      "entryPoints": [
+        "cli"
+      ],
+      "spacePolicy": {
+        "model": "supported",
+        "paper": "pan_no_op"
+      },
+      "inputPaths": [
+        "cli_coords"
+      ],
+      "oracleFamily": "draw"
+    },
+    {
+      "canonicalName": "POINT",
+      "aliases": [
+        "PO"
+      ],
+      "label": "Point",
+      "category": "draw",
+      "v1Active": true,
+      "v2Active": true,
+      "entryPoints": [
+        "cli"
+      ],
+      "spacePolicy": {
+        "model": "supported",
+        "paper": "pan_no_op"
+      },
+      "inputPaths": [
+        "cli_coords"
+      ],
+      "oracleFamily": "draw"
+    },
+    {
+      "canonicalName": "DONUT",
+      "aliases": [
+        "DO"
+      ],
+      "label": "Donut",
+      "category": "draw",
+      "v1Active": true,
+      "v2Active": true,
+      "entryPoints": [
+        "cli"
+      ],
+      "spacePolicy": {
+        "model": "supported",
+        "paper": "pan_no_op"
+      },
+      "inputPaths": [
+        "cli_coords"
+      ],
+      "oracleFamily": "draw"
+    },
+    {
+      "canonicalName": "HATCH",
+      "aliases": [
+        "H",
+        "BHATCH"
+      ],
+      "label": "Hatch",
+      "category": "draw",
+      "v1Active": true,
+      "v2Active": true,
+      "entryPoints": [
+        "cli",
+        "ribbon",
+        "canvas"
+      ],
+      "spacePolicy": {
+        "model": "supported",
+        "paper": "pan_no_op"
+      },
+      "inputPaths": [
+        "cli_coords",
+        "raw_pick",
+        "osnap_pick"
+      ],
+      "oracleFamily": "draw"
+    },
+    {
+      "canonicalName": "BOUNDARY",
+      "aliases": [
+        "BO",
+        "BPOLY"
+      ],
+      "label": "Boundary",
+      "category": "draw",
+      "v1Active": true,
+      "v2Active": true,
+      "entryPoints": [
+        "cli"
+      ],
+      "spacePolicy": {
+        "model": "supported",
+        "paper": "pan_no_op"
+      },
+      "inputPaths": [
+        "cli_coords"
+      ],
+      "oracleFamily": "draw"
+    },
+    {
+      "canonicalName": "MLINE",
+      "aliases": [
+        "ML"
+      ],
+      "label": "MultiLine",
+      "category": "draw",
+      "v1Active": true,
+      "v2Active": true,
+      "entryPoints": [
+        "cli"
+      ],
+      "spacePolicy": {
+        "model": "supported",
+        "paper": "pan_no_op"
+      },
+      "inputPaths": [
+        "cli_coords"
+      ],
+      "oracleFamily": "draw"
+    },
+    {
+      "canonicalName": "WIPEOUT",
+      "aliases": [
+        "WI"
+      ],
+      "label": "Wipeout",
+      "category": "draw",
+      "v1Active": true,
+      "v2Active": true,
+      "entryPoints": [
+        "cli"
+      ],
+      "spacePolicy": {
+        "model": "supported",
+        "paper": "pan_no_op"
+      },
+      "inputPaths": [
+        "cli_coords"
+      ],
+      "oracleFamily": "draw"
+    },
+    {
+      "canonicalName": "TABLE",
+      "aliases": [
+        "TB"
+      ],
+      "label": "Table",
+      "category": "draw",
+      "v1Active": true,
+      "v2Active": true,
+      "entryPoints": [
+        "cli",
+        "dialog"
+      ],
+      "spacePolicy": {
+        "model": "supported",
+        "paper": "pan_no_op"
+      },
+      "inputPaths": [
+        "cli_coords"
+      ],
+      "oracleFamily": "draw"
+    },
+    {
+      "canonicalName": "IMAGEATTACH",
+      "aliases": [
+        "IM",
+        "IMAGE"
+      ],
+      "label": "Image Underlay",
+      "category": "draw",
+      "v1Active": true,
+      "v2Active": true,
+      "entryPoints": [
+        "cli",
+        "dialog"
+      ],
+      "spacePolicy": {
+        "model": "supported",
+        "paper": "pan_no_op"
+      },
+      "inputPaths": [
+        "cli_coords"
+      ],
+      "oracleFamily": "draw"
+    },
+    {
+      "canonicalName": "REVCLOUD",
+      "aliases": [
+        "RC"
+      ],
+      "label": "RevCloud",
+      "category": "draw",
+      "v1Active": true,
+      "v2Active": true,
+      "entryPoints": [
+        "cli"
+      ],
+      "spacePolicy": {
+        "model": "supported",
+        "paper": "pan_no_op"
+      },
+      "inputPaths": [
+        "cli_coords"
+      ],
+      "oracleFamily": "draw"
+    },
+    {
+      "canonicalName": "MOVE",
+      "aliases": [
+        "M"
+      ],
+      "label": "Move",
+      "category": "modify",
+      "v1Active": true,
+      "v2Active": true,
+      "entryPoints": [
+        "cli",
+        "ribbon",
+        "canvas"
+      ],
+      "spacePolicy": {
+        "model": "supported",
+        "paper": "pan_no_op"
+      },
+      "inputPaths": [
+        "cli_coords",
+        "raw_pick",
+        "osnap_pick"
+      ],
+      "oracleFamily": "modify"
+    },
+    {
+      "canonicalName": "COPY",
+      "aliases": [
+        "CO",
+        "CP"
+      ],
+      "label": "Copy",
+      "category": "modify",
+      "v1Active": true,
+      "v2Active": true,
+      "entryPoints": [
+        "cli",
+        "ribbon",
+        "canvas"
+      ],
+      "spacePolicy": {
+        "model": "supported",
+        "paper": "pan_no_op"
+      },
+      "inputPaths": [
+        "cli_coords",
+        "raw_pick",
+        "osnap_pick"
+      ],
+      "oracleFamily": "modify"
+    },
+    {
+      "canonicalName": "ROTATE",
+      "aliases": [
+        "RO"
+      ],
+      "label": "Rotate",
+      "category": "modify",
+      "v1Active": true,
+      "v2Active": true,
+      "entryPoints": [
+        "cli",
+        "ribbon",
+        "canvas"
+      ],
+      "spacePolicy": {
+        "model": "supported",
+        "paper": "pan_no_op"
+      },
+      "inputPaths": [
+        "cli_coords",
+        "raw_pick",
+        "osnap_pick"
+      ],
+      "oracleFamily": "modify"
+    },
+    {
+      "canonicalName": "SCALE",
+      "aliases": [
+        "SC"
+      ],
+      "label": "Scale",
+      "category": "modify",
+      "v1Active": true,
+      "v2Active": true,
+      "entryPoints": [
+        "cli",
+        "ribbon",
+        "canvas"
+      ],
+      "spacePolicy": {
+        "model": "supported",
+        "paper": "pan_no_op"
+      },
+      "inputPaths": [
+        "cli_coords",
+        "raw_pick",
+        "osnap_pick"
+      ],
+      "oracleFamily": "modify"
+    },
+    {
+      "canonicalName": "MIRROR",
+      "aliases": [
+        "MI"
+      ],
+      "label": "Mirror",
+      "category": "modify",
+      "v1Active": true,
+      "v2Active": true,
+      "entryPoints": [
+        "cli",
+        "ribbon",
+        "canvas"
+      ],
+      "spacePolicy": {
+        "model": "supported",
+        "paper": "pan_no_op"
+      },
+      "inputPaths": [
+        "cli_coords",
+        "raw_pick",
+        "osnap_pick"
+      ],
+      "oracleFamily": "modify"
+    },
+    {
+      "canonicalName": "OFFSET",
+      "aliases": [
+        "O"
+      ],
+      "label": "Offset",
+      "category": "modify",
+      "v1Active": true,
+      "v2Active": true,
+      "entryPoints": [
+        "cli",
+        "ribbon",
+        "canvas"
+      ],
+      "spacePolicy": {
+        "model": "supported",
+        "paper": "pan_no_op"
+      },
+      "inputPaths": [
+        "cli_coords",
+        "raw_pick",
+        "osnap_pick",
+        "rim_pick"
+      ],
+      "oracleFamily": "modify"
+    },
+    {
+      "canonicalName": "TRIM",
+      "aliases": [
+        "TR"
+      ],
+      "label": "Trim",
+      "category": "modify",
+      "v1Active": true,
+      "v2Active": true,
+      "entryPoints": [
+        "cli",
+        "ribbon",
+        "canvas"
+      ],
+      "spacePolicy": {
+        "model": "supported",
+        "paper": "pan_no_op"
+      },
+      "inputPaths": [
+        "cli_coords",
+        "raw_pick",
+        "osnap_pick",
+        "rim_pick"
+      ],
+      "oracleFamily": "modify"
+    },
+    {
+      "canonicalName": "EXTEND",
+      "aliases": [
+        "EX"
+      ],
+      "label": "Extend",
+      "category": "modify",
+      "v1Active": true,
+      "v2Active": true,
+      "entryPoints": [
+        "cli",
+        "ribbon",
+        "canvas"
+      ],
+      "spacePolicy": {
+        "model": "supported",
+        "paper": "pan_no_op"
+      },
+      "inputPaths": [
+        "cli_coords",
+        "raw_pick",
+        "osnap_pick",
+        "rim_pick"
+      ],
+      "oracleFamily": "modify"
+    },
+    {
+      "canonicalName": "FILLET",
+      "aliases": [
+        "F"
+      ],
+      "label": "Fillet",
+      "category": "modify",
+      "v1Active": true,
+      "v2Active": true,
+      "entryPoints": [
+        "cli",
+        "ribbon",
+        "canvas"
+      ],
+      "spacePolicy": {
+        "model": "supported",
+        "paper": "pan_no_op"
+      },
+      "inputPaths": [
+        "cli_coords",
+        "raw_pick",
+        "osnap_pick"
+      ],
+      "oracleFamily": "modify"
+    },
+    {
+      "canonicalName": "CHAMFER",
+      "aliases": [
+        "CHA"
+      ],
+      "label": "Chamfer",
+      "category": "modify",
+      "v1Active": true,
+      "v2Active": true,
+      "entryPoints": [
+        "cli",
+        "ribbon",
+        "canvas"
+      ],
+      "spacePolicy": {
+        "model": "supported",
+        "paper": "pan_no_op"
+      },
+      "inputPaths": [
+        "cli_coords",
+        "raw_pick",
+        "osnap_pick"
+      ],
+      "oracleFamily": "modify"
+    },
+    {
+      "canonicalName": "STRETCH",
+      "aliases": [
+        "S"
+      ],
+      "label": "Stretch",
+      "category": "modify",
+      "v1Active": true,
+      "v2Active": true,
+      "entryPoints": [
+        "cli",
+        "ribbon",
+        "canvas"
+      ],
+      "spacePolicy": {
+        "model": "supported",
+        "paper": "pan_no_op"
+      },
+      "inputPaths": [
+        "cli_coords",
+        "raw_pick",
+        "osnap_pick"
+      ],
+      "oracleFamily": "modify"
+    },
+    {
+      "canonicalName": "ARRAY",
+      "aliases": [
+        "AR",
+        "ARRAYRECT",
+        "ARRAYPOLAR",
+        "ARRAYPATH"
+      ],
+      "label": "Array",
+      "category": "modify",
+      "v1Active": true,
+      "v2Active": true,
+      "entryPoints": [
+        "cli"
+      ],
+      "spacePolicy": {
+        "model": "supported",
+        "paper": "pan_no_op"
+      },
+      "inputPaths": [
+        "cli_coords"
+      ],
+      "oracleFamily": "modify"
+    },
+    {
+      "canonicalName": "LENGTHEN",
+      "aliases": [
+        "LEN"
+      ],
+      "label": "Lengthen",
+      "category": "modify",
+      "v1Active": true,
+      "v2Active": true,
+      "entryPoints": [
+        "cli"
+      ],
+      "spacePolicy": {
+        "model": "supported",
+        "paper": "pan_no_op"
+      },
+      "inputPaths": [
+        "cli_coords"
+      ],
+      "oracleFamily": "modify"
+    },
+    {
+      "canonicalName": "OVERKILL",
+      "aliases": [
+        "OV"
+      ],
+      "label": "Overkill",
+      "category": "modify",
+      "v1Active": true,
+      "v2Active": true,
+      "entryPoints": [
+        "cli"
+      ],
+      "spacePolicy": {
+        "model": "supported",
+        "paper": "pan_no_op"
+      },
+      "inputPaths": [
+        "cli_coords"
+      ],
+      "oracleFamily": "modify"
+    },
+    {
+      "canonicalName": "GROUP",
+      "aliases": [
+        "G"
+      ],
+      "label": "Group",
+      "category": "modify",
+      "v1Active": true,
+      "v2Active": true,
+      "entryPoints": [
+        "cli"
+      ],
+      "spacePolicy": {
+        "model": "supported",
+        "paper": "pan_no_op"
+      },
+      "inputPaths": [
+        "cli_coords"
+      ],
+      "oracleFamily": "modify"
+    },
+    {
+      "canonicalName": "UNGROUP",
+      "aliases": [
+        "UG"
+      ],
+      "label": "Ungroup",
+      "category": "modify",
+      "v1Active": true,
+      "v2Active": true,
+      "entryPoints": [
+        "cli"
+      ],
+      "spacePolicy": {
+        "model": "supported",
+        "paper": "pan_no_op"
+      },
+      "inputPaths": [
+        "cli_coords"
+      ],
+      "oracleFamily": "modify"
+    },
+    {
+      "canonicalName": "BREAK",
+      "aliases": [
+        "BR"
+      ],
+      "label": "Break",
+      "category": "modify",
+      "v1Active": true,
+      "v2Active": true,
+      "entryPoints": [
+        "cli"
+      ],
+      "spacePolicy": {
+        "model": "supported",
+        "paper": "pan_no_op"
+      },
+      "inputPaths": [
+        "cli_coords"
+      ],
+      "oracleFamily": "modify"
+    },
+    {
+      "canonicalName": "JOIN",
+      "aliases": [
+        "J"
+      ],
+      "label": "Join",
+      "category": "modify",
+      "v1Active": true,
+      "v2Active": true,
+      "entryPoints": [
+        "cli"
+      ],
+      "spacePolicy": {
+        "model": "supported",
+        "paper": "pan_no_op"
+      },
+      "inputPaths": [
+        "cli_coords"
+      ],
+      "oracleFamily": "modify"
+    },
+    {
+      "canonicalName": "EXPLODE",
+      "aliases": [
+        "X"
+      ],
+      "label": "Explode",
+      "category": "modify",
+      "v1Active": true,
+      "v2Active": true,
+      "entryPoints": [
+        "cli"
+      ],
+      "spacePolicy": {
+        "model": "supported",
+        "paper": "pan_no_op"
+      },
+      "inputPaths": [
+        "cli_coords"
+      ],
+      "oracleFamily": "modify"
+    },
+    {
+      "canonicalName": "ERASE",
+      "aliases": [
+        "E",
+        "DEL",
+        "DELETE"
+      ],
+      "label": "Erase",
+      "category": "modify",
+      "v1Active": true,
+      "v2Active": true,
+      "entryPoints": [
+        "cli",
+        "ribbon",
+        "canvas"
+      ],
+      "spacePolicy": {
+        "model": "supported",
+        "paper": "pan_no_op"
+      },
+      "inputPaths": [
+        "cli_coords",
+        "raw_pick",
+        "osnap_pick"
+      ],
+      "oracleFamily": "modify"
+    },
+    {
+      "canonicalName": "MATCHPROP",
+      "aliases": [
+        "MA"
+      ],
+      "label": "Match Prop",
+      "category": "modify",
+      "v1Active": true,
+      "v2Active": true,
+      "entryPoints": [
+        "cli"
+      ],
+      "spacePolicy": {
+        "model": "supported",
+        "paper": "pan_no_op"
+      },
+      "inputPaths": [
+        "cli_coords"
+      ],
+      "oracleFamily": "modify"
+    },
+    {
+      "canonicalName": "ALIGN",
+      "aliases": [
+        "AL"
+      ],
+      "label": "Align",
+      "category": "modify",
+      "v1Active": true,
+      "v2Active": true,
+      "entryPoints": [
+        "cli"
+      ],
+      "spacePolicy": {
+        "model": "supported",
+        "paper": "pan_no_op"
+      },
+      "inputPaths": [
+        "cli_coords"
+      ],
+      "oracleFamily": "modify"
+    },
+    {
+      "canonicalName": "DIVIDE",
+      "aliases": [
+        "DIV"
+      ],
+      "label": "Divide",
+      "category": "modify",
+      "v1Active": true,
+      "v2Active": true,
+      "entryPoints": [
+        "cli"
+      ],
+      "spacePolicy": {
+        "model": "supported",
+        "paper": "pan_no_op"
+      },
+      "inputPaths": [
+        "cli_coords"
+      ],
+      "oracleFamily": "modify"
+    },
+    {
+      "canonicalName": "MEASURE",
+      "aliases": [
+        "ME"
+      ],
+      "label": "Measure",
+      "category": "modify",
+      "v1Active": true,
+      "v2Active": true,
+      "entryPoints": [
+        "cli"
+      ],
+      "spacePolicy": {
+        "model": "supported",
+        "paper": "pan_no_op"
+      },
+      "inputPaths": [
+        "cli_coords"
+      ],
+      "oracleFamily": "modify"
+    },
+    {
+      "canonicalName": "PEDIT",
+      "aliases": [
+        "PE"
+      ],
+      "label": "PEdit",
+      "category": "modify",
+      "v1Active": true,
+      "v2Active": true,
+      "entryPoints": [
+        "cli"
+      ],
+      "spacePolicy": {
+        "model": "supported",
+        "paper": "pan_no_op"
+      },
+      "inputPaths": [
+        "cli_coords"
+      ],
+      "oracleFamily": "modify"
+    },
+    {
+      "canonicalName": "DRAWORDER",
+      "aliases": [
+        "DR",
+        "FRONT",
+        "BACK"
+      ],
+      "label": "Draw Order",
+      "category": "modify",
+      "v1Active": true,
+      "v2Active": true,
+      "entryPoints": [
+        "cli"
+      ],
+      "spacePolicy": {
+        "model": "supported",
+        "paper": "pan_no_op"
+      },
+      "inputPaths": [
+        "cli_coords"
+      ],
+      "oracleFamily": "modify"
+    },
+    {
+      "canonicalName": "TEXT",
+      "aliases": [
+        "DT",
+        "DTEXT"
+      ],
+      "label": "Single Text",
+      "category": "annotate",
+      "v1Active": true,
+      "v2Active": true,
+      "entryPoints": [
+        "cli",
+        "ribbon",
+        "canvas"
+      ],
+      "spacePolicy": {
+        "model": "supported",
+        "paper": "pan_no_op"
+      },
+      "inputPaths": [
+        "cli_coords",
+        "raw_pick",
+        "osnap_pick"
+      ],
+      "oracleFamily": "annotate"
+    },
+    {
+      "canonicalName": "MTEXT",
+      "aliases": [
+        "MT",
+        "T"
+      ],
+      "label": "Multiline Text",
+      "category": "annotate",
+      "v1Active": true,
+      "v2Active": true,
+      "entryPoints": [
+        "cli",
+        "ribbon",
+        "canvas"
+      ],
+      "spacePolicy": {
+        "model": "supported",
+        "paper": "pan_no_op"
+      },
+      "inputPaths": [
+        "cli_coords",
+        "raw_pick",
+        "osnap_pick"
+      ],
+      "oracleFamily": "annotate"
+    },
+    {
+      "canonicalName": "DIMLINEAR",
+      "aliases": [
+        "DLI"
+      ],
+      "label": "Linear Dim",
+      "category": "annotate",
+      "v1Active": true,
+      "v2Active": true,
+      "entryPoints": [
+        "cli",
+        "ribbon",
+        "canvas"
+      ],
+      "spacePolicy": {
+        "model": "supported",
+        "paper": "pan_no_op"
+      },
+      "inputPaths": [
+        "cli_coords",
+        "raw_pick",
+        "osnap_pick"
+      ],
+      "oracleFamily": "annotate"
+    },
+    {
+      "canonicalName": "DIMALIGNED",
+      "aliases": [
+        "DAL"
+      ],
+      "label": "Aligned Dim",
+      "category": "annotate",
+      "v1Active": true,
+      "v2Active": true,
+      "entryPoints": [
+        "cli",
+        "ribbon",
+        "canvas"
+      ],
+      "spacePolicy": {
+        "model": "supported",
+        "paper": "pan_no_op"
+      },
+      "inputPaths": [
+        "cli_coords",
+        "raw_pick",
+        "osnap_pick"
+      ],
+      "oracleFamily": "annotate"
+    },
+    {
+      "canonicalName": "DIMANGULAR",
+      "aliases": [
+        "DAN"
+      ],
+      "label": "Angular Dim",
+      "category": "annotate",
+      "v1Active": true,
+      "v2Active": true,
+      "entryPoints": [
+        "cli"
+      ],
+      "spacePolicy": {
+        "model": "supported",
+        "paper": "pan_no_op"
+      },
+      "inputPaths": [
+        "cli_coords"
+      ],
+      "oracleFamily": "annotate"
+    },
+    {
+      "canonicalName": "DIMRADIUS",
+      "aliases": [
+        "DRA",
+        "DIMRAD"
+      ],
+      "label": "Radius Dim",
+      "category": "annotate",
+      "v1Active": true,
+      "v2Active": true,
+      "entryPoints": [
+        "cli",
+        "ribbon",
+        "canvas"
+      ],
+      "spacePolicy": {
+        "model": "supported",
+        "paper": "pan_no_op"
+      },
+      "inputPaths": [
+        "cli_coords",
+        "raw_pick",
+        "osnap_pick",
+        "rim_pick"
+      ],
+      "oracleFamily": "annotate"
+    },
+    {
+      "canonicalName": "DIMDIAMETER",
+      "aliases": [
+        "DDI",
+        "DIMDIA"
+      ],
+      "label": "Diameter Dim",
+      "category": "annotate",
+      "v1Active": true,
+      "v2Active": true,
+      "entryPoints": [
+        "cli"
+      ],
+      "spacePolicy": {
+        "model": "supported",
+        "paper": "pan_no_op"
+      },
+      "inputPaths": [
+        "cli_coords",
+        "rim_pick"
+      ],
+      "oracleFamily": "annotate"
+    },
+    {
+      "canonicalName": "DIMARC",
+      "aliases": [
+        "DAR"
+      ],
+      "label": "Arc Length Dim",
+      "category": "annotate",
+      "v1Active": true,
+      "v2Active": true,
+      "entryPoints": [
+        "cli"
+      ],
+      "spacePolicy": {
+        "model": "supported",
+        "paper": "pan_no_op"
+      },
+      "inputPaths": [
+        "cli_coords"
+      ],
+      "oracleFamily": "annotate"
+    },
+    {
+      "canonicalName": "DIMORDINATE",
+      "aliases": [
+        "DOR"
+      ],
+      "label": "Ordinate Dim",
+      "category": "annotate",
+      "v1Active": true,
+      "v2Active": true,
+      "entryPoints": [
+        "cli"
+      ],
+      "spacePolicy": {
+        "model": "supported",
+        "paper": "pan_no_op"
+      },
+      "inputPaths": [
+        "cli_coords"
+      ],
+      "oracleFamily": "annotate"
+    },
+    {
+      "canonicalName": "DIMCONTINUE",
+      "aliases": [
+        "DCO"
+      ],
+      "label": "Continue Dim",
+      "category": "annotate",
+      "v1Active": true,
+      "v2Active": true,
+      "entryPoints": [
+        "cli"
+      ],
+      "spacePolicy": {
+        "model": "supported",
+        "paper": "pan_no_op"
+      },
+      "inputPaths": [
+        "cli_coords"
+      ],
+      "oracleFamily": "annotate"
+    },
+    {
+      "canonicalName": "DIMBASELINE",
+      "aliases": [
+        "DBA"
+      ],
+      "label": "Baseline Dim",
+      "category": "annotate",
+      "v1Active": true,
+      "v2Active": true,
+      "entryPoints": [
+        "cli"
+      ],
+      "spacePolicy": {
+        "model": "supported",
+        "paper": "pan_no_op"
+      },
+      "inputPaths": [
+        "cli_coords"
+      ],
+      "oracleFamily": "annotate"
+    },
+    {
+      "canonicalName": "CENTERMARK",
+      "aliases": [
+        "CM"
+      ],
+      "label": "Center Mark",
+      "category": "annotate",
+      "v1Active": true,
+      "v2Active": true,
+      "entryPoints": [
+        "cli"
+      ],
+      "spacePolicy": {
+        "model": "supported",
+        "paper": "pan_no_op"
+      },
+      "inputPaths": [
+        "cli_coords",
+        "rim_pick"
+      ],
+      "oracleFamily": "annotate"
+    },
+    {
+      "canonicalName": "CENTERLINE",
+      "aliases": [
+        "CL"
+      ],
+      "label": "Centerline",
+      "category": "annotate",
+      "v1Active": true,
+      "v2Active": true,
+      "entryPoints": [
+        "cli"
+      ],
+      "spacePolicy": {
+        "model": "supported",
+        "paper": "pan_no_op"
+      },
+      "inputPaths": [
+        "cli_coords"
+      ],
+      "oracleFamily": "annotate"
+    },
+    {
+      "canonicalName": "LEADER",
+      "aliases": [
+        "LE",
+        "MLEADER"
+      ],
+      "label": "Leader",
+      "category": "annotate",
+      "v1Active": true,
+      "v2Active": true,
+      "entryPoints": [
+        "cli"
+      ],
+      "spacePolicy": {
+        "model": "supported",
+        "paper": "pan_no_op"
+      },
+      "inputPaths": [
+        "cli_coords"
+      ],
+      "oracleFamily": "annotate"
+    },
+    {
+      "canonicalName": "FIND",
+      "aliases": [
+        "REPLACE"
+      ],
+      "label": "Find & Replace",
+      "category": "annotate",
+      "v1Active": true,
+      "v2Active": true,
+      "entryPoints": [
+        "cli",
+        "dialog"
+      ],
+      "spacePolicy": {
+        "model": "supported",
+        "paper": "pan_no_op"
+      },
+      "inputPaths": [
+        "cli_coords"
+      ],
+      "oracleFamily": "annotate"
+    },
+    {
+      "canonicalName": "BLOCK",
+      "aliases": [
+        "B"
+      ],
+      "label": "Create Block",
+      "category": "blocks",
+      "v1Active": true,
+      "v2Active": true,
+      "entryPoints": [
+        "cli",
+        "dialog"
+      ],
+      "spacePolicy": {
+        "model": "supported",
+        "paper": "pan_no_op"
+      },
+      "inputPaths": [
+        "cli_coords"
+      ],
+      "oracleFamily": "blocks"
+    },
+    {
+      "canonicalName": "INSERT",
+      "aliases": [
+        "I"
+      ],
+      "label": "Insert Block",
+      "category": "blocks",
+      "v1Active": true,
+      "v2Active": true,
+      "entryPoints": [
+        "cli",
+        "dialog"
+      ],
+      "spacePolicy": {
+        "model": "supported",
+        "paper": "pan_no_op"
+      },
+      "inputPaths": [
+        "cli_coords"
+      ],
+      "oracleFamily": "blocks"
+    },
+    {
+      "canonicalName": "BEDIT",
+      "aliases": [
+        "BE"
+      ],
+      "label": "Block Editor",
+      "category": "blocks",
+      "v1Active": true,
+      "v2Active": true,
+      "entryPoints": [
+        "cli",
+        "dialog"
+      ],
+      "spacePolicy": {
+        "model": "supported",
+        "paper": "pan_no_op"
+      },
+      "inputPaths": [
+        "cli_coords"
+      ],
+      "oracleFamily": "blocks"
+    },
+    {
+      "canonicalName": "BSAVE",
+      "aliases": [
+        "BS"
+      ],
+      "label": "Save Block",
+      "category": "blocks",
+      "v1Active": true,
+      "v2Active": true,
+      "entryPoints": [
+        "cli"
+      ],
+      "spacePolicy": {
+        "model": "supported",
+        "paper": "pan_no_op"
+      },
+      "inputPaths": [
+        "cli_coords"
+      ],
+      "oracleFamily": "blocks"
+    },
+    {
+      "canonicalName": "BCLOSE",
+      "aliases": [
+        "BC"
+      ],
+      "label": "Close Block Editor",
+      "category": "blocks",
+      "v1Active": true,
+      "v2Active": true,
+      "entryPoints": [
+        "cli"
+      ],
+      "spacePolicy": {
+        "model": "supported",
+        "paper": "pan_no_op"
+      },
+      "inputPaths": [
+        "cli_coords"
+      ],
+      "oracleFamily": "blocks"
+    },
+    {
+      "canonicalName": "DIST",
+      "aliases": [
+        "DI"
+      ],
+      "label": "Distance",
+      "category": "inquiry",
+      "v1Active": true,
+      "v2Active": true,
+      "entryPoints": [
+        "cli"
+      ],
+      "spacePolicy": {
+        "model": "supported",
+        "paper": "pan_no_op"
+      },
+      "inputPaths": [
+        "cli_coords"
+      ],
+      "oracleFamily": "inquiry"
+    },
+    {
+      "canonicalName": "AREA",
+      "aliases": [
+        "AA"
+      ],
+      "label": "Area",
+      "category": "inquiry",
+      "v1Active": true,
+      "v2Active": true,
+      "entryPoints": [
+        "cli"
+      ],
+      "spacePolicy": {
+        "model": "supported",
+        "paper": "pan_no_op"
+      },
+      "inputPaths": [
+        "cli_coords"
+      ],
+      "oracleFamily": "inquiry"
+    },
+    {
+      "canonicalName": "ID",
+      "aliases": [
+        "ID"
+      ],
+      "label": "ID Point",
+      "category": "inquiry",
+      "v1Active": true,
+      "v2Active": true,
+      "entryPoints": [
+        "cli"
+      ],
+      "spacePolicy": {
+        "model": "supported",
+        "paper": "pan_no_op"
+      },
+      "inputPaths": [
+        "cli_coords"
+      ],
+      "oracleFamily": "inquiry"
+    },
+    {
+      "canonicalName": "LIST",
+      "aliases": [
+        "LI",
+        "LS"
+      ],
+      "label": "List Info",
+      "category": "inquiry",
+      "v1Active": true,
+      "v2Active": true,
+      "entryPoints": [
+        "cli"
+      ],
+      "spacePolicy": {
+        "model": "supported",
+        "paper": "pan_no_op"
+      },
+      "inputPaths": [
+        "cli_coords"
+      ],
+      "oracleFamily": "inquiry"
+    },
+    {
+      "canonicalName": "PAN",
+      "aliases": [
+        "P"
+      ],
+      "label": "Pan",
+      "category": "view",
+      "v1Active": true,
+      "v2Active": true,
+      "entryPoints": [
+        "cli"
+      ],
+      "spacePolicy": {
+        "model": "supported",
+        "paper": "dialog_or_action"
+      },
+      "inputPaths": [
+        "cli_coords"
+      ],
+      "oracleFamily": "view"
+    },
+    {
+      "canonicalName": "ZOOM",
+      "aliases": [
+        "Z"
+      ],
+      "label": "Zoom",
+      "category": "view",
+      "v1Active": true,
+      "v2Active": true,
+      "entryPoints": [
+        "cli"
+      ],
+      "spacePolicy": {
+        "model": "supported",
+        "paper": "supported_pick"
+      },
+      "inputPaths": [
+        "cli_coords"
+      ],
+      "oracleFamily": "view"
+    },
+    {
+      "canonicalName": "ZE",
+      "aliases": [
+        "ZOOMEXTENTS"
+      ],
+      "label": "Zoom Extents",
+      "category": "view",
+      "v1Active": true,
+      "v2Active": true,
+      "entryPoints": [
+        "cli"
+      ],
+      "spacePolicy": {
+        "model": "supported",
+        "paper": "pan_no_op"
+      },
+      "inputPaths": [
+        "cli_coords"
+      ],
+      "oracleFamily": "view"
+    },
+    {
+      "canonicalName": "ZW",
+      "aliases": [
+        "ZOOMWINDOW"
+      ],
+      "label": "Zoom Window",
+      "category": "view",
+      "v1Active": true,
+      "v2Active": true,
+      "entryPoints": [
+        "cli"
+      ],
+      "spacePolicy": {
+        "model": "supported",
+        "paper": "pan_no_op"
+      },
+      "inputPaths": [
+        "cli_coords"
+      ],
+      "oracleFamily": "view"
+    },
+    {
+      "canonicalName": "ZA",
+      "aliases": [
+        "ZOOMALL"
+      ],
+      "label": "Zoom All",
+      "category": "view",
+      "v1Active": true,
+      "v2Active": true,
+      "entryPoints": [
+        "cli"
+      ],
+      "spacePolicy": {
+        "model": "supported",
+        "paper": "pan_no_op"
+      },
+      "inputPaths": [
+        "cli_coords"
+      ],
+      "oracleFamily": "view"
+    },
+    {
+      "canonicalName": "VIEW",
+      "aliases": [
+        "V"
+      ],
+      "label": "Named Views",
+      "category": "view",
+      "v1Active": true,
+      "v2Active": true,
+      "entryPoints": [
+        "cli"
+      ],
+      "spacePolicy": {
+        "model": "supported",
+        "paper": "pan_no_op"
+      },
+      "inputPaths": [
+        "cli_coords"
+      ],
+      "oracleFamily": "view"
+    },
+    {
+      "canonicalName": "UCS",
+      "aliases": [
+        "UCS"
+      ],
+      "label": "2D UCS",
+      "category": "view",
+      "v1Active": true,
+      "v2Active": true,
+      "entryPoints": [
+        "cli"
+      ],
+      "spacePolicy": {
+        "model": "supported",
+        "paper": "pan_no_op"
+      },
+      "inputPaths": [
+        "cli_coords"
+      ],
+      "oracleFamily": "view"
+    },
+    {
+      "canonicalName": "ISOLATEOBJECTS",
+      "aliases": [
+        "ISOLATE"
+      ],
+      "label": "Isolate Objects",
+      "category": "view",
+      "v1Active": true,
+      "v2Active": true,
+      "entryPoints": [
+        "cli"
+      ],
+      "spacePolicy": {
+        "model": "supported",
+        "paper": "pan_no_op"
+      },
+      "inputPaths": [
+        "cli_coords"
+      ],
+      "oracleFamily": "view"
+    },
+    {
+      "canonicalName": "HIDEOBJECTS",
+      "aliases": [
+        "HIDEOBJ"
+      ],
+      "label": "Hide Objects",
+      "category": "view",
+      "v1Active": true,
+      "v2Active": true,
+      "entryPoints": [
+        "cli"
+      ],
+      "spacePolicy": {
+        "model": "supported",
+        "paper": "pan_no_op"
+      },
+      "inputPaths": [
+        "cli_coords"
+      ],
+      "oracleFamily": "view"
+    },
+    {
+      "canonicalName": "UNISOLATEOBJECTS",
+      "aliases": [
+        "UNISOLATE"
+      ],
+      "label": "Unisolate Objects",
+      "category": "view",
+      "v1Active": true,
+      "v2Active": true,
+      "entryPoints": [
+        "cli"
+      ],
+      "spacePolicy": {
+        "model": "supported",
+        "paper": "pan_no_op"
+      },
+      "inputPaths": [
+        "cli_coords"
+      ],
+      "oracleFamily": "view"
+    },
+    {
+      "canonicalName": "REGEN",
+      "aliases": [
+        "RE"
+      ],
+      "label": "Regen",
+      "category": "view",
+      "v1Active": true,
+      "v2Active": true,
+      "entryPoints": [
+        "cli"
+      ],
+      "spacePolicy": {
+        "model": "supported",
+        "paper": "dialog_or_action"
+      },
+      "inputPaths": [
+        "cli_coords"
+      ],
+      "oracleFamily": "view"
+    },
+    {
+      "canonicalName": "UNDO",
+      "aliases": [
+        "U"
+      ],
+      "label": "Undo",
+      "category": "settings",
+      "v1Active": true,
+      "v2Active": true,
+      "entryPoints": [
+        "cli"
+      ],
+      "spacePolicy": {
+        "model": "supported",
+        "paper": "dialog_or_action"
+      },
+      "inputPaths": [
+        "cli_coords"
+      ],
+      "oracleFamily": "settings"
+    },
+    {
+      "canonicalName": "REDO",
+      "aliases": [
+        "REDO"
+      ],
+      "label": "Redo",
+      "category": "settings",
+      "v1Active": true,
+      "v2Active": true,
+      "entryPoints": [
+        "cli"
+      ],
+      "spacePolicy": {
+        "model": "supported",
+        "paper": "dialog_or_action"
+      },
+      "inputPaths": [
+        "cli_coords"
+      ],
+      "oracleFamily": "settings"
+    },
+    {
+      "canonicalName": "COPYCLIP",
+      "aliases": [
+        "COPYCLIP"
+      ],
+      "label": "Copy to Clipboard",
+      "category": "modify",
+      "v1Active": true,
+      "v2Active": true,
+      "entryPoints": [
+        "cli"
+      ],
+      "spacePolicy": {
+        "model": "supported",
+        "paper": "pan_no_op"
+      },
+      "inputPaths": [
+        "cli_coords"
+      ],
+      "oracleFamily": "modify"
+    },
+    {
+      "canonicalName": "CUTCLIP",
+      "aliases": [
+        "CUT"
+      ],
+      "label": "Cut to Clipboard",
+      "category": "modify",
+      "v1Active": true,
+      "v2Active": true,
+      "entryPoints": [
+        "cli"
+      ],
+      "spacePolicy": {
+        "model": "supported",
+        "paper": "pan_no_op"
+      },
+      "inputPaths": [
+        "cli_coords"
+      ],
+      "oracleFamily": "modify"
+    },
+    {
+      "canonicalName": "PASTECLIP",
+      "aliases": [
+        "PASTE"
+      ],
+      "label": "Paste from Clipboard",
+      "category": "modify",
+      "v1Active": true,
+      "v2Active": true,
+      "entryPoints": [
+        "cli"
+      ],
+      "spacePolicy": {
+        "model": "supported",
+        "paper": "pan_no_op"
+      },
+      "inputPaths": [
+        "cli_coords"
+      ],
+      "oracleFamily": "modify"
+    },
+    {
+      "canonicalName": "SELECT",
+      "aliases": [
+        "SEL"
+      ],
+      "label": "Select Objects",
+      "category": "settings",
+      "v1Active": true,
+      "v2Active": true,
+      "entryPoints": [
+        "cli"
+      ],
+      "spacePolicy": {
+        "model": "supported",
+        "paper": "pan_no_op"
+      },
+      "inputPaths": [
+        "cli_coords"
+      ],
+      "oracleFamily": "settings"
+    },
+    {
+      "canonicalName": "SELECTALL",
+      "aliases": [
+        "ALL"
+      ],
+      "label": "Select All",
+      "category": "settings",
+      "v1Active": true,
+      "v2Active": true,
+      "entryPoints": [
+        "cli"
+      ],
+      "spacePolicy": {
+        "model": "supported",
+        "paper": "pan_no_op"
+      },
+      "inputPaths": [
+        "cli_coords"
+      ],
+      "oracleFamily": "settings"
+    },
+    {
+      "canonicalName": "QSELECT",
+      "aliases": [
+        "QS"
+      ],
+      "label": "Quick Select",
+      "category": "settings",
+      "v1Active": true,
+      "v2Active": true,
+      "entryPoints": [
+        "cli"
+      ],
+      "spacePolicy": {
+        "model": "supported",
+        "paper": "pan_no_op"
+      },
+      "inputPaths": [
+        "cli_coords"
+      ],
+      "oracleFamily": "settings"
+    },
+    {
+      "canonicalName": "LAYER",
+      "aliases": [
+        "LA"
+      ],
+      "label": "Layers",
+      "category": "layers",
+      "v1Active": true,
+      "v2Active": true,
+      "entryPoints": [
+        "cli",
+        "dialog"
+      ],
+      "spacePolicy": {
+        "model": "supported",
+        "paper": "dialog_or_action"
+      },
+      "inputPaths": [
+        "cli_coords"
+      ],
+      "oracleFamily": "layers"
+    },
+    {
+      "canonicalName": "LAYISO",
+      "aliases": [
+        "LI2"
+      ],
+      "label": "Layer Isolate",
+      "category": "layers",
+      "v1Active": true,
+      "v2Active": true,
+      "entryPoints": [
+        "cli"
+      ],
+      "spacePolicy": {
+        "model": "supported",
+        "paper": "pan_no_op"
+      },
+      "inputPaths": [
+        "cli_coords"
+      ],
+      "oracleFamily": "layers"
+    },
+    {
+      "canonicalName": "LAYOFF",
+      "aliases": [
+        "LOF"
+      ],
+      "label": "Layer Off",
+      "category": "layers",
+      "v1Active": true,
+      "v2Active": true,
+      "entryPoints": [
+        "cli"
+      ],
+      "spacePolicy": {
+        "model": "supported",
+        "paper": "pan_no_op"
+      },
+      "inputPaths": [
+        "cli_coords"
+      ],
+      "oracleFamily": "layers"
+    },
+    {
+      "canonicalName": "LAYON",
+      "aliases": [
+        "LON"
+      ],
+      "label": "All Layers On",
+      "category": "layers",
+      "v1Active": true,
+      "v2Active": true,
+      "entryPoints": [
+        "cli"
+      ],
+      "spacePolicy": {
+        "model": "supported",
+        "paper": "pan_no_op"
+      },
+      "inputPaths": [
+        "cli_coords"
+      ],
+      "oracleFamily": "layers"
+    },
+    {
+      "canonicalName": "LAYLCK",
+      "aliases": [
+        "LLK"
+      ],
+      "label": "Layer Lock",
+      "category": "layers",
+      "v1Active": true,
+      "v2Active": true,
+      "entryPoints": [
+        "cli"
+      ],
+      "spacePolicy": {
+        "model": "supported",
+        "paper": "pan_no_op"
+      },
+      "inputPaths": [
+        "cli_coords"
+      ],
+      "oracleFamily": "layers"
+    },
+    {
+      "canonicalName": "LAYULK",
+      "aliases": [
+        "LUK"
+      ],
+      "label": "Layer Unlock",
+      "category": "layers",
+      "v1Active": true,
+      "v2Active": true,
+      "entryPoints": [
+        "cli"
+      ],
+      "spacePolicy": {
+        "model": "supported",
+        "paper": "pan_no_op"
+      },
+      "inputPaths": [
+        "cli_coords"
+      ],
+      "oracleFamily": "layers"
+    },
+    {
+      "canonicalName": "PROPERTIES",
+      "aliases": [
+        "PR",
+        "MO",
+        "CH"
+      ],
+      "label": "Properties",
+      "category": "settings",
+      "v1Active": true,
+      "v2Active": true,
+      "entryPoints": [
+        "cli"
+      ],
+      "spacePolicy": {
+        "model": "supported",
+        "paper": "pan_no_op"
+      },
+      "inputPaths": [
+        "cli_coords"
+      ],
+      "oracleFamily": "settings"
+    },
+    {
+      "canonicalName": "UNITS",
+      "aliases": [
+        "UN"
+      ],
+      "label": "Units & Styles",
+      "category": "settings",
+      "v1Active": true,
+      "v2Active": true,
+      "entryPoints": [
+        "cli",
+        "dialog"
+      ],
+      "spacePolicy": {
+        "model": "supported",
+        "paper": "dialog_or_action"
+      },
+      "inputPaths": [
+        "cli_coords"
+      ],
+      "oracleFamily": "settings"
+    },
+    {
+      "canonicalName": "OPTIONS",
+      "aliases": [
+        "OP",
+        "SETTINGS",
+        "PREFERENCES"
+      ],
+      "label": "Settings / Options",
+      "category": "settings",
+      "v1Active": true,
+      "v2Active": true,
+      "entryPoints": [
+        "cli",
+        "dialog"
+      ],
+      "spacePolicy": {
+        "model": "supported",
+        "paper": "dialog_or_action"
+      },
+      "inputPaths": [
+        "cli_coords"
+      ],
+      "oracleFamily": "settings"
+    },
+    {
+      "canonicalName": "DEFAULTAPPS",
+      "aliases": [
+        "FILEASSOC",
+        "ASSOCIATE"
+      ],
+      "label": "Default App & File Types",
+      "category": "settings",
+      "v1Active": true,
+      "v2Active": true,
+      "entryPoints": [
+        "cli",
+        "dialog"
+      ],
+      "spacePolicy": {
+        "model": "supported",
+        "paper": "pan_no_op"
+      },
+      "inputPaths": [
+        "cli_coords"
+      ],
+      "oracleFamily": "settings"
+    },
+    {
+      "canonicalName": "CAL",
+      "aliases": [
+        "QC",
+        "QUICKCALC"
+      ],
+      "label": "Calculator",
+      "category": "settings",
+      "v1Active": true,
+      "v2Active": true,
+      "entryPoints": [
+        "cli"
+      ],
+      "spacePolicy": {
+        "model": "supported",
+        "paper": "pan_no_op"
+      },
+      "inputPaths": [
+        "cli_coords"
+      ],
+      "oracleFamily": "settings"
+    },
+    {
+      "canonicalName": "PURGE",
+      "aliases": [
+        "PU"
+      ],
+      "label": "Purge",
+      "category": "layers",
+      "v1Active": true,
+      "v2Active": true,
+      "entryPoints": [
+        "cli"
+      ],
+      "spacePolicy": {
+        "model": "supported",
+        "paper": "dialog_or_action"
+      },
+      "inputPaths": [
+        "cli_coords"
+      ],
+      "oracleFamily": "layers"
+    },
+    {
+      "canonicalName": "NEW",
+      "aliases": [
+        "QNEW"
+      ],
+      "label": "New Drawing",
+      "category": "file",
+      "v1Active": true,
+      "v2Active": true,
+      "entryPoints": [
+        "cli"
+      ],
+      "spacePolicy": {
+        "model": "supported",
+        "paper": "dialog_or_action"
+      },
+      "inputPaths": [
+        "cli_coords"
+      ],
+      "oracleFamily": "file"
+    },
+    {
+      "canonicalName": "PLOT",
+      "aliases": [
+        "PRINT",
+        "PDF"
+      ],
+      "label": "Plot / PDF",
+      "category": "file",
+      "v1Active": true,
+      "v2Active": true,
+      "entryPoints": [
+        "cli",
+        "dialog"
+      ],
+      "spacePolicy": {
+        "model": "supported",
+        "paper": "dialog_or_action"
+      },
+      "inputPaths": [
+        "cli_coords"
+      ],
+      "oracleFamily": "file"
+    },
+    {
+      "canonicalName": "DWGOUT",
+      "aliases": [
+        "EXPORTDWG"
+      ],
+      "label": "Export DWG",
+      "category": "file",
+      "v1Active": true,
+      "v2Active": true,
+      "entryPoints": [
+        "cli"
+      ],
+      "spacePolicy": {
+        "model": "supported",
+        "paper": "dialog_or_action"
+      },
+      "inputPaths": [
+        "cli_coords"
+      ],
+      "oracleFamily": "file"
+    },
+    {
+      "canonicalName": "DXFOUT",
+      "aliases": [
+        "EXPORTDXF"
+      ],
+      "label": "Export DXF",
+      "category": "file",
+      "v1Active": true,
+      "v2Active": true,
+      "entryPoints": [
+        "cli"
+      ],
+      "spacePolicy": {
+        "model": "supported",
+        "paper": "dialog_or_action"
+      },
+      "inputPaths": [
+        "cli_coords"
+      ],
+      "oracleFamily": "file"
+    },
+    {
+      "canonicalName": "SVGOUT",
+      "aliases": [
+        "EXPORTSVG"
+      ],
+      "label": "Export SVG",
+      "category": "file",
+      "v1Active": true,
+      "v2Active": true,
+      "entryPoints": [
+        "cli"
+      ],
+      "spacePolicy": {
+        "model": "supported",
+        "paper": "dialog_or_action"
+      },
+      "inputPaths": [
+        "cli_coords"
+      ],
+      "oracleFamily": "file"
+    },
+    {
+      "canonicalName": "SAVE",
+      "aliases": [
+        "QSAVE"
+      ],
+      "label": "Save Drawing",
+      "category": "file",
+      "v1Active": true,
+      "v2Active": true,
+      "entryPoints": [
+        "cli"
+      ],
+      "spacePolicy": {
+        "model": "supported",
+        "paper": "dialog_or_action"
+      },
+      "inputPaths": [
+        "cli_coords"
+      ],
+      "oracleFamily": "file"
+    },
+    {
+      "canonicalName": "HELP",
+      "aliases": [
+        "?"
+      ],
+      "label": "Help",
+      "category": "settings",
+      "v1Active": true,
+      "v2Active": true,
+      "entryPoints": [
+        "cli",
+        "dialog"
+      ],
+      "spacePolicy": {
+        "model": "supported",
+        "paper": "dialog_or_action"
+      },
+      "inputPaths": [
+        "cli_coords"
+      ],
+      "oracleFamily": "settings"
+    },
+    {
+      "canonicalName": "GRADIENT",
+      "aliases": [
+        "GD"
+      ],
+      "label": "Gradient Fill",
+      "category": "draw",
+      "v1Active": true,
+      "v2Active": true,
+      "entryPoints": [
+        "cli"
+      ],
+      "spacePolicy": {
+        "model": "supported",
+        "paper": "pan_no_op"
+      },
+      "inputPaths": [
+        "cli_coords"
+      ],
+      "oracleFamily": "draw"
+    },
+    {
+      "canonicalName": "REGION",
+      "aliases": [
+        "REG"
+      ],
+      "label": "Region",
+      "category": "draw",
+      "v1Active": true,
+      "v2Active": true,
+      "entryPoints": [
+        "cli"
+      ],
+      "spacePolicy": {
+        "model": "supported",
+        "paper": "pan_no_op"
+      },
+      "inputPaths": [
+        "cli_coords"
+      ],
+      "oracleFamily": "draw"
+    },
+    {
+      "canonicalName": "UNION",
+      "aliases": [
+        "UNI"
+      ],
+      "label": "Boolean Union",
+      "category": "modify",
+      "v1Active": true,
+      "v2Active": true,
+      "entryPoints": [
+        "cli"
+      ],
+      "spacePolicy": {
+        "model": "supported",
+        "paper": "pan_no_op"
+      },
+      "inputPaths": [
+        "cli_coords"
+      ],
+      "oracleFamily": "modify"
+    },
+    {
+      "canonicalName": "SUBTRACT",
+      "aliases": [
+        "SU"
+      ],
+      "label": "Boolean Subtract",
+      "category": "modify",
+      "v1Active": true,
+      "v2Active": true,
+      "entryPoints": [
+        "cli"
+      ],
+      "spacePolicy": {
+        "model": "supported",
+        "paper": "pan_no_op"
+      },
+      "inputPaths": [
+        "cli_coords"
+      ],
+      "oracleFamily": "modify"
+    },
+    {
+      "canonicalName": "INTERSECT",
+      "aliases": [
+        "IN"
+      ],
+      "label": "Boolean Intersect",
+      "category": "modify",
+      "v1Active": true,
+      "v2Active": true,
+      "entryPoints": [
+        "cli"
+      ],
+      "spacePolicy": {
+        "model": "supported",
+        "paper": "pan_no_op"
+      },
+      "inputPaths": [
+        "cli_coords"
+      ],
+      "oracleFamily": "modify"
+    },
+    {
+      "canonicalName": "HELIX",
+      "aliases": [
+        "SPIRAL"
+      ],
+      "label": "2D Helix/Spiral",
+      "category": "draw",
+      "v1Active": true,
+      "v2Active": true,
+      "entryPoints": [
+        "cli"
+      ],
+      "spacePolicy": {
+        "model": "supported",
+        "paper": "pan_no_op"
+      },
+      "inputPaths": [
+        "cli_coords"
+      ],
+      "oracleFamily": "draw"
+    },
+    {
+      "canonicalName": "SKETCH",
+      "aliases": [
+        "FREEHAND"
+      ],
+      "label": "Freehand Sketch",
+      "category": "draw",
+      "v1Active": true,
+      "v2Active": true,
+      "entryPoints": [
+        "cli"
+      ],
+      "spacePolicy": {
+        "model": "supported",
+        "paper": "pan_no_op"
+      },
+      "inputPaths": [
+        "cli_coords"
+      ],
+      "oracleFamily": "draw"
+    },
+    {
+      "canonicalName": "ELLIPSEARC",
+      "aliases": [
+        "ELA"
+      ],
+      "label": "Elliptical Arc",
+      "category": "draw",
+      "v1Active": true,
+      "v2Active": true,
+      "entryPoints": [
+        "cli"
+      ],
+      "spacePolicy": {
+        "model": "supported",
+        "paper": "pan_no_op"
+      },
+      "inputPaths": [
+        "cli_coords"
+      ],
+      "oracleFamily": "draw"
+    },
+    {
+      "canonicalName": "SPLINECV",
+      "aliases": [
+        "SPLCV"
+      ],
+      "label": "NURBS CV Spline",
+      "category": "draw",
+      "v1Active": true,
+      "v2Active": true,
+      "entryPoints": [
+        "cli"
+      ],
+      "spacePolicy": {
+        "model": "supported",
+        "paper": "pan_no_op"
+      },
+      "inputPaths": [
+        "cli_coords"
+      ],
+      "oracleFamily": "draw"
+    },
+    {
+      "canonicalName": "BLEND",
+      "aliases": [
+        "BLD"
+      ],
+      "label": "Blend Curves",
+      "category": "modify",
+      "v1Active": true,
+      "v2Active": true,
+      "entryPoints": [
+        "cli"
+      ],
+      "spacePolicy": {
+        "model": "supported",
+        "paper": "pan_no_op"
+      },
+      "inputPaths": [
+        "cli_coords"
+      ],
+      "oracleFamily": "modify"
+    },
+    {
+      "canonicalName": "BREAKATPOINT",
+      "aliases": [
+        "BRP"
+      ],
+      "label": "Break at Point",
+      "category": "modify",
+      "v1Active": true,
+      "v2Active": true,
+      "entryPoints": [
+        "cli"
+      ],
+      "spacePolicy": {
+        "model": "supported",
+        "paper": "pan_no_op"
+      },
+      "inputPaths": [
+        "cli_coords"
+      ],
+      "oracleFamily": "modify"
+    },
+    {
+      "canonicalName": "SPLINEDIT",
+      "aliases": [
+        "SPE"
+      ],
+      "label": "Spline Edit",
+      "category": "modify",
+      "v1Active": true,
+      "v2Active": true,
+      "entryPoints": [
+        "cli"
+      ],
+      "spacePolicy": {
+        "model": "supported",
+        "paper": "pan_no_op"
+      },
+      "inputPaths": [
+        "cli_coords"
+      ],
+      "oracleFamily": "modify"
+    },
+    {
+      "canonicalName": "OOPS",
+      "aliases": [
+        "OOPS"
+      ],
+      "label": "Oops (Restore)",
+      "category": "modify",
+      "v1Active": true,
+      "v2Active": true,
+      "entryPoints": [
+        "cli"
+      ],
+      "spacePolicy": {
+        "model": "supported",
+        "paper": "pan_no_op"
+      },
+      "inputPaths": [
+        "cli_coords"
+      ],
+      "oracleFamily": "modify"
+    },
+    {
+      "canonicalName": "REVERSE",
+      "aliases": [
+        "REV"
+      ],
+      "label": "Reverse Direction",
+      "category": "modify",
+      "v1Active": true,
+      "v2Active": true,
+      "entryPoints": [
+        "cli"
+      ],
+      "spacePolicy": {
+        "model": "supported",
+        "paper": "pan_no_op"
+      },
+      "inputPaths": [
+        "cli_coords"
+      ],
+      "oracleFamily": "modify"
+    },
+    {
+      "canonicalName": "STYLE",
+      "aliases": [
+        "ST"
+      ],
+      "label": "Text Styles",
+      "category": "annotate",
+      "v1Active": true,
+      "v2Active": true,
+      "entryPoints": [
+        "cli",
+        "dialog"
+      ],
+      "spacePolicy": {
+        "model": "supported",
+        "paper": "pan_no_op"
+      },
+      "inputPaths": [
+        "cli_coords"
+      ],
+      "oracleFamily": "annotate"
+    },
+    {
+      "canonicalName": "DIMSTYLE",
+      "aliases": [
+        "D",
+        "DDIM"
+      ],
+      "label": "Dimension Styles",
+      "category": "annotate",
+      "v1Active": true,
+      "v2Active": true,
+      "entryPoints": [
+        "cli",
+        "dialog"
+      ],
+      "spacePolicy": {
+        "model": "supported",
+        "paper": "pan_no_op"
+      },
+      "inputPaths": [
+        "cli_coords"
+      ],
+      "oracleFamily": "annotate"
+    },
+    {
+      "canonicalName": "SPELL",
+      "aliases": [
+        "SP"
+      ],
+      "label": "Spell Check",
+      "category": "annotate",
+      "v1Active": true,
+      "v2Active": true,
+      "entryPoints": [
+        "cli"
+      ],
+      "spacePolicy": {
+        "model": "supported",
+        "paper": "pan_no_op"
+      },
+      "inputPaths": [
+        "cli_coords"
+      ],
+      "oracleFamily": "annotate"
+    },
+    {
+      "canonicalName": "DIMJOGGED",
+      "aliases": [
+        "DJO"
+      ],
+      "label": "Jogged Radius Dim",
+      "category": "annotate",
+      "v1Active": true,
+      "v2Active": true,
+      "entryPoints": [
+        "cli"
+      ],
+      "spacePolicy": {
+        "model": "supported",
+        "paper": "pan_no_op"
+      },
+      "inputPaths": [
+        "cli_coords"
+      ],
+      "oracleFamily": "annotate"
+    },
+    {
+      "canonicalName": "DIMSPACE",
+      "aliases": [
+        "DSP"
+      ],
+      "label": "Dim Space",
+      "category": "annotate",
+      "v1Active": true,
+      "v2Active": true,
+      "entryPoints": [
+        "cli"
+      ],
+      "spacePolicy": {
+        "model": "supported",
+        "paper": "pan_no_op"
+      },
+      "inputPaths": [
+        "cli_coords"
+      ],
+      "oracleFamily": "annotate"
+    },
+    {
+      "canonicalName": "DIMBREAK",
+      "aliases": [
+        "DBR"
+      ],
+      "label": "Dim Break",
+      "category": "annotate",
+      "v1Active": true,
+      "v2Active": true,
+      "entryPoints": [
+        "cli"
+      ],
+      "spacePolicy": {
+        "model": "supported",
+        "paper": "pan_no_op"
+      },
+      "inputPaths": [
+        "cli_coords"
+      ],
+      "oracleFamily": "annotate"
+    },
+    {
+      "canonicalName": "DIMINSPECT",
+      "aliases": [
+        "DIN"
+      ],
+      "label": "Dim Inspect",
+      "category": "annotate",
+      "v1Active": true,
+      "v2Active": true,
+      "entryPoints": [
+        "cli"
+      ],
+      "spacePolicy": {
+        "model": "supported",
+        "paper": "pan_no_op"
+      },
+      "inputPaths": [
+        "cli_coords"
+      ],
+      "oracleFamily": "annotate"
+    },
+    {
+      "canonicalName": "QDIM",
+      "aliases": [
+        "QD"
+      ],
+      "label": "Quick Dimension",
+      "category": "annotate",
+      "v1Active": true,
+      "v2Active": true,
+      "entryPoints": [
+        "cli"
+      ],
+      "spacePolicy": {
+        "model": "supported",
+        "paper": "pan_no_op"
+      },
+      "inputPaths": [
+        "cli_coords"
+      ],
+      "oracleFamily": "annotate"
+    },
+    {
+      "canonicalName": "TOLERANCE",
+      "aliases": [
+        "TOL"
+      ],
+      "label": "GD&T Tolerance",
+      "category": "annotate",
+      "v1Active": true,
+      "v2Active": true,
+      "entryPoints": [
+        "cli"
+      ],
+      "spacePolicy": {
+        "model": "supported",
+        "paper": "pan_no_op"
+      },
+      "inputPaths": [
+        "cli_coords"
+      ],
+      "oracleFamily": "annotate"
+    },
+    {
+      "canonicalName": "MLEADERALIGN",
+      "aliases": [
+        "MLA"
+      ],
+      "label": "Align Leaders",
+      "category": "annotate",
+      "v1Active": true,
+      "v2Active": true,
+      "entryPoints": [
+        "cli"
+      ],
+      "spacePolicy": {
+        "model": "supported",
+        "paper": "pan_no_op"
+      },
+      "inputPaths": [
+        "cli_coords"
+      ],
+      "oracleFamily": "annotate"
+    },
+    {
+      "canonicalName": "FIELD",
+      "aliases": [
+        "FLD"
+      ],
+      "label": "Dynamic Field",
+      "category": "annotate",
+      "v1Active": true,
+      "v2Active": true,
+      "entryPoints": [
+        "cli"
+      ],
+      "spacePolicy": {
+        "model": "supported",
+        "paper": "pan_no_op"
+      },
+      "inputPaths": [
+        "cli_coords"
+      ],
+      "oracleFamily": "annotate"
+    },
+    {
+      "canonicalName": "CANNOSCALE",
+      "aliases": [
+        "ANNO"
+      ],
+      "label": "Annotative Scale",
+      "category": "annotate",
+      "v1Active": true,
+      "v2Active": true,
+      "entryPoints": [
+        "cli"
+      ],
+      "spacePolicy": {
+        "model": "supported",
+        "paper": "pan_no_op"
+      },
+      "inputPaths": [
+        "cli_coords"
+      ],
+      "oracleFamily": "annotate"
+    },
+    {
+      "canonicalName": "GEOMCONSTRAINT",
+      "aliases": [
+        "GCON",
+        "GC"
+      ],
+      "label": "Geom Constraint",
+      "category": "parametric",
+      "v1Active": true,
+      "v2Active": true,
+      "entryPoints": [
+        "cli"
+      ],
+      "spacePolicy": {
+        "model": "supported",
+        "paper": "pan_no_op"
+      },
+      "inputPaths": [
+        "cli_coords"
+      ],
+      "oracleFamily": "parametric"
+    },
+    {
+      "canonicalName": "DIMCONSTRAINT",
+      "aliases": [
+        "DCON",
+        "DC"
+      ],
+      "label": "Dim Constraint",
+      "category": "parametric",
+      "v1Active": true,
+      "v2Active": true,
+      "entryPoints": [
+        "cli"
+      ],
+      "spacePolicy": {
+        "model": "supported",
+        "paper": "pan_no_op"
+      },
+      "inputPaths": [
+        "cli_coords"
+      ],
+      "oracleFamily": "parametric"
+    },
+    {
+      "canonicalName": "PARAMETERS",
+      "aliases": [
+        "PAR"
+      ],
+      "label": "Parameters Manager",
+      "category": "parametric",
+      "v1Active": true,
+      "v2Active": true,
+      "entryPoints": [
+        "cli",
+        "dialog"
+      ],
+      "spacePolicy": {
+        "model": "supported",
+        "paper": "pan_no_op"
+      },
+      "inputPaths": [
+        "cli_coords"
+      ],
+      "oracleFamily": "parametric"
+    },
+    {
+      "canonicalName": "AUTOCONSTRAINT",
+      "aliases": [
+        "ACON"
+      ],
+      "label": "Auto Constrain",
+      "category": "parametric",
+      "v1Active": true,
+      "v2Active": true,
+      "entryPoints": [
+        "cli"
+      ],
+      "spacePolicy": {
+        "model": "supported",
+        "paper": "pan_no_op"
+      },
+      "inputPaths": [
+        "cli_coords"
+      ],
+      "oracleFamily": "parametric"
+    },
+    {
+      "canonicalName": "DELCONSTRAINT",
+      "aliases": [
+        "DELCON"
+      ],
+      "label": "Delete Constraints",
+      "category": "parametric",
+      "v1Active": true,
+      "v2Active": true,
+      "entryPoints": [
+        "cli"
+      ],
+      "spacePolicy": {
+        "model": "supported",
+        "paper": "pan_no_op"
+      },
+      "inputPaths": [
+        "cli_coords"
+      ],
+      "oracleFamily": "parametric"
+    },
+    {
+      "canonicalName": "ISOPLANE",
+      "aliases": [
+        "ISO"
+      ],
+      "label": "Isometric Snap",
+      "category": "settings",
+      "v1Active": true,
+      "v2Active": true,
+      "entryPoints": [
+        "cli"
+      ],
+      "spacePolicy": {
+        "model": "supported",
+        "paper": "pan_no_op"
+      },
+      "inputPaths": [
+        "cli_coords"
+      ],
+      "oracleFamily": "settings"
+    },
+    {
+      "canonicalName": "SELECTSIMILAR",
+      "aliases": [
+        "SSIM"
+      ],
+      "label": "Select Similar",
+      "category": "settings",
+      "v1Active": true,
+      "v2Active": true,
+      "entryPoints": [
+        "cli"
+      ],
+      "spacePolicy": {
+        "model": "supported",
+        "paper": "pan_no_op"
+      },
+      "inputPaths": [
+        "cli_coords"
+      ],
+      "oracleFamily": "settings"
+    },
+    {
+      "canonicalName": "LASSO",
+      "aliases": [
+        "LASO"
+      ],
+      "label": "Lasso Select",
+      "category": "settings",
+      "v1Active": true,
+      "v2Active": true,
+      "entryPoints": [
+        "cli"
+      ],
+      "spacePolicy": {
+        "model": "supported",
+        "paper": "pan_no_op"
+      },
+      "inputPaths": [
+        "cli_coords"
+      ],
+      "oracleFamily": "settings"
+    },
+    {
+      "canonicalName": "FENCE",
+      "aliases": [
+        "FS"
+      ],
+      "label": "Fence Select",
+      "category": "settings",
+      "v1Active": true,
+      "v2Active": true,
+      "entryPoints": [
+        "cli"
+      ],
+      "spacePolicy": {
+        "model": "supported",
+        "paper": "pan_no_op"
+      },
+      "inputPaths": [
+        "cli_coords"
+      ],
+      "oracleFamily": "settings"
+    },
+    {
+      "canonicalName": "LAYUNISO",
+      "aliases": [
+        "LUN"
+      ],
+      "label": "Layer Unisolate",
+      "category": "layers",
+      "v1Active": true,
+      "v2Active": true,
+      "entryPoints": [
+        "cli"
+      ],
+      "spacePolicy": {
+        "model": "supported",
+        "paper": "pan_no_op"
+      },
+      "inputPaths": [
+        "cli_coords"
+      ],
+      "oracleFamily": "layers"
+    },
+    {
+      "canonicalName": "LAYFRZ",
+      "aliases": [
+        "LFRZ"
+      ],
+      "label": "Layer Freeze",
+      "category": "layers",
+      "v1Active": true,
+      "v2Active": true,
+      "entryPoints": [
+        "cli"
+      ],
+      "spacePolicy": {
+        "model": "supported",
+        "paper": "pan_no_op"
+      },
+      "inputPaths": [
+        "cli_coords"
+      ],
+      "oracleFamily": "layers"
+    },
+    {
+      "canonicalName": "LAYTHW",
+      "aliases": [
+        "LTHW"
+      ],
+      "label": "Layer Thaw All",
+      "category": "layers",
+      "v1Active": true,
+      "v2Active": true,
+      "entryPoints": [
+        "cli"
+      ],
+      "spacePolicy": {
+        "model": "supported",
+        "paper": "pan_no_op"
+      },
+      "inputPaths": [
+        "cli_coords"
+      ],
+      "oracleFamily": "layers"
+    },
+    {
+      "canonicalName": "LAYMCUR",
+      "aliases": [
+        "LMC"
+      ],
+      "label": "Make Layer Current",
+      "category": "layers",
+      "v1Active": true,
+      "v2Active": true,
+      "entryPoints": [
+        "cli"
+      ],
+      "spacePolicy": {
+        "model": "supported",
+        "paper": "pan_no_op"
+      },
+      "inputPaths": [
+        "cli_coords"
+      ],
+      "oracleFamily": "layers"
+    },
+    {
+      "canonicalName": "LAYMRG",
+      "aliases": [
+        "LMRG"
+      ],
+      "label": "Layer Merge",
+      "category": "layers",
+      "v1Active": true,
+      "v2Active": true,
+      "entryPoints": [
+        "cli"
+      ],
+      "spacePolicy": {
+        "model": "supported",
+        "paper": "pan_no_op"
+      },
+      "inputPaths": [
+        "cli_coords"
+      ],
+      "oracleFamily": "layers"
+    },
+    {
+      "canonicalName": "LAYDEL",
+      "aliases": [
+        "LDEL"
+      ],
+      "label": "Layer Delete Force",
+      "category": "layers",
+      "v1Active": true,
+      "v2Active": true,
+      "entryPoints": [
+        "cli"
+      ],
+      "spacePolicy": {
+        "model": "supported",
+        "paper": "pan_no_op"
+      },
+      "inputPaths": [
+        "cli_coords"
+      ],
+      "oracleFamily": "layers"
+    },
+    {
+      "canonicalName": "LAYERSTATE",
+      "aliases": [
+        "LAS"
+      ],
+      "label": "Layer States",
+      "category": "layers",
+      "v1Active": true,
+      "v2Active": true,
+      "entryPoints": [
+        "cli"
+      ],
+      "spacePolicy": {
+        "model": "supported",
+        "paper": "pan_no_op"
+      },
+      "inputPaths": [
+        "cli_coords"
+      ],
+      "oracleFamily": "layers"
+    },
+    {
+      "canonicalName": "CETRANSPARENCY",
+      "aliases": [
+        "TRANSP"
+      ],
+      "label": "Transparency",
+      "category": "layers",
+      "v1Active": true,
+      "v2Active": true,
+      "entryPoints": [
+        "cli"
+      ],
+      "spacePolicy": {
+        "model": "supported",
+        "paper": "pan_no_op"
+      },
+      "inputPaths": [
+        "cli_coords"
+      ],
+      "oracleFamily": "layers"
+    },
+    {
+      "canonicalName": "WBLOCK",
+      "aliases": [
+        "W"
+      ],
+      "label": "Write Block",
+      "category": "blocks",
+      "v1Active": true,
+      "v2Active": true,
+      "entryPoints": [
+        "cli",
+        "dialog"
+      ],
+      "spacePolicy": {
+        "model": "supported",
+        "paper": "pan_no_op"
+      },
+      "inputPaths": [
+        "cli_coords"
+      ],
+      "oracleFamily": "blocks"
+    },
+    {
+      "canonicalName": "ATTDEF",
+      "aliases": [
+        "ATT"
+      ],
+      "label": "Block Attributes",
+      "category": "blocks",
+      "v1Active": true,
+      "v2Active": true,
+      "entryPoints": [
+        "cli"
+      ],
+      "spacePolicy": {
+        "model": "supported",
+        "paper": "pan_no_op"
+      },
+      "inputPaths": [
+        "cli_coords"
+      ],
+      "oracleFamily": "blocks"
+    },
+    {
+      "canonicalName": "ATTEDIT",
+      "aliases": [
+        "ATE",
+        "EATTEDIT",
+        "BATTMAN"
+      ],
+      "label": "Edit Attributes",
+      "category": "blocks",
+      "v1Active": true,
+      "v2Active": true,
+      "entryPoints": [
+        "cli"
+      ],
+      "spacePolicy": {
+        "model": "supported",
+        "paper": "pan_no_op"
+      },
+      "inputPaths": [
+        "cli_coords"
+      ],
+      "oracleFamily": "blocks"
+    },
+    {
+      "canonicalName": "ATTSYNC",
+      "aliases": [
+        "ASYN"
+      ],
+      "label": "Sync Attributes",
+      "category": "blocks",
+      "v1Active": true,
+      "v2Active": true,
+      "entryPoints": [
+        "cli"
+      ],
+      "spacePolicy": {
+        "model": "supported",
+        "paper": "pan_no_op"
+      },
+      "inputPaths": [
+        "cli_coords"
+      ],
+      "oracleFamily": "blocks"
+    },
+    {
+      "canonicalName": "COUNT",
+      "aliases": [
+        "CNT"
+      ],
+      "label": "Count Objects",
+      "category": "inquiry",
+      "v1Active": true,
+      "v2Active": true,
+      "entryPoints": [
+        "cli",
+        "dialog"
+      ],
+      "spacePolicy": {
+        "model": "supported",
+        "paper": "pan_no_op"
+      },
+      "inputPaths": [
+        "cli_coords"
+      ],
+      "oracleFamily": "inquiry"
+    },
+    {
+      "canonicalName": "XREF",
+      "aliases": [
+        "XR"
+      ],
+      "label": "Xref Manager",
+      "category": "blocks",
+      "v1Active": true,
+      "v2Active": true,
+      "entryPoints": [
+        "cli",
+        "dialog"
+      ],
+      "spacePolicy": {
+        "model": "supported",
+        "paper": "pan_no_op"
+      },
+      "inputPaths": [
+        "cli_coords"
+      ],
+      "oracleFamily": "blocks"
+    },
+    {
+      "canonicalName": "XATTACH",
+      "aliases": [
+        "XA"
+      ],
+      "label": "Attach Xref",
+      "category": "blocks",
+      "v1Active": true,
+      "v2Active": true,
+      "entryPoints": [
+        "cli"
+      ],
+      "spacePolicy": {
+        "model": "supported",
+        "paper": "pan_no_op"
+      },
+      "inputPaths": [
+        "cli_coords"
+      ],
+      "oracleFamily": "blocks"
+    },
+    {
+      "canonicalName": "XCLIP",
+      "aliases": [
+        "XC"
+      ],
+      "label": "Clip Xref / Image",
+      "category": "blocks",
+      "v1Active": true,
+      "v2Active": true,
+      "entryPoints": [
+        "cli"
+      ],
+      "spacePolicy": {
+        "model": "supported",
+        "paper": "pan_no_op"
+      },
+      "inputPaths": [
+        "cli_coords"
+      ],
+      "oracleFamily": "blocks"
+    },
+    {
+      "canonicalName": "XBIND",
+      "aliases": [
+        "XB"
+      ],
+      "label": "Bind Xref",
+      "category": "blocks",
+      "v1Active": true,
+      "v2Active": true,
+      "entryPoints": [
+        "cli"
+      ],
+      "spacePolicy": {
+        "model": "supported",
+        "paper": "pan_no_op"
+      },
+      "inputPaths": [
+        "cli_coords"
+      ],
+      "oracleFamily": "blocks"
+    },
+    {
+      "canonicalName": "IMAGECLIP",
+      "aliases": [
+        "ICL"
+      ],
+      "label": "Clip Image",
+      "category": "blocks",
+      "v1Active": true,
+      "v2Active": true,
+      "entryPoints": [
+        "cli"
+      ],
+      "spacePolicy": {
+        "model": "supported",
+        "paper": "pan_no_op"
+      },
+      "inputPaths": [
+        "cli_coords"
+      ],
+      "oracleFamily": "blocks"
+    },
+    {
+      "canonicalName": "PDFIMPORT",
+      "aliases": [
+        "PDFIN",
+        "PDFATTACH"
+      ],
+      "label": "Import Vector PDF",
+      "category": "file",
+      "v1Active": true,
+      "v2Active": true,
+      "entryPoints": [
+        "cli",
+        "dialog"
+      ],
+      "spacePolicy": {
+        "model": "supported",
+        "paper": "pan_no_op"
+      },
+      "inputPaths": [
+        "cli_coords"
+      ],
+      "oracleFamily": "file"
+    },
+    {
+      "canonicalName": "TOOLPALETTES",
+      "aliases": [
+        "TP",
+        "ADC",
+        "DESIGNCENTER"
+      ],
+      "label": "Tool Palettes",
+      "category": "blocks",
+      "v1Active": true,
+      "v2Active": true,
+      "entryPoints": [
+        "cli"
+      ],
+      "spacePolicy": {
+        "model": "supported",
+        "paper": "pan_no_op"
+      },
+      "inputPaths": [
+        "cli_coords"
+      ],
+      "oracleFamily": "blocks"
+    },
+    {
+      "canonicalName": "LAYOUT",
+      "aliases": [
+        "LO"
+      ],
+      "label": "Layout Manager",
+      "category": "file",
+      "v1Active": true,
+      "v2Active": true,
+      "entryPoints": [
+        "cli",
+        "dialog"
+      ],
+      "spacePolicy": {
+        "model": "supported",
+        "paper": "dialog_or_action"
+      },
+      "inputPaths": [
+        "cli_coords"
+      ],
+      "oracleFamily": "file"
+    },
+    {
+      "canonicalName": "MVIEW",
+      "aliases": [
+        "MV"
+      ],
+      "label": "Paper Viewports",
+      "category": "file",
+      "v1Active": true,
+      "v2Active": true,
+      "entryPoints": [
+        "cli",
+        "dialog"
+      ],
+      "spacePolicy": {
+        "model": "supported",
+        "paper": "dialog_or_action"
+      },
+      "inputPaths": [
+        "cli_coords"
+      ],
+      "oracleFamily": "file"
+    },
+    {
+      "canonicalName": "MSPACE",
+      "aliases": [
+        "MS"
+      ],
+      "label": "Model Space",
+      "category": "view",
+      "v1Active": true,
+      "v2Active": true,
+      "entryPoints": [
+        "cli"
+      ],
+      "spacePolicy": {
+        "model": "supported",
+        "paper": "pan_no_op"
+      },
+      "inputPaths": [
+        "cli_coords"
+      ],
+      "oracleFamily": "view"
+    },
+    {
+      "canonicalName": "PSPACE",
+      "aliases": [
+        "PS"
+      ],
+      "label": "Paper Space",
+      "category": "view",
+      "v1Active": true,
+      "v2Active": true,
+      "entryPoints": [
+        "cli"
+      ],
+      "spacePolicy": {
+        "model": "supported",
+        "paper": "pan_no_op"
+      },
+      "inputPaths": [
+        "cli_coords"
+      ],
+      "oracleFamily": "view"
+    },
+    {
+      "canonicalName": "PAGESETUP",
+      "aliases": [
+        "PSET"
+      ],
+      "label": "Page Setup",
+      "category": "file",
+      "v1Active": true,
+      "v2Active": true,
+      "entryPoints": [
+        "cli",
+        "dialog"
+      ],
+      "spacePolicy": {
+        "model": "supported",
+        "paper": "dialog_or_action"
+      },
+      "inputPaths": [
+        "cli_coords"
+      ],
+      "oracleFamily": "file"
+    },
+    {
+      "canonicalName": "PUBLISH",
+      "aliases": [
+        "PUB",
+        "SSM"
+      ],
+      "label": "Publish Multi-PDF",
+      "category": "file",
+      "v1Active": true,
+      "v2Active": true,
+      "entryPoints": [
+        "cli",
+        "dialog"
+      ],
+      "spacePolicy": {
+        "model": "supported",
+        "paper": "dialog_or_action"
+      },
+      "inputPaths": [
+        "cli_coords"
+      ],
+      "oracleFamily": "file"
+    },
+    {
+      "canonicalName": "PLOTSTYLE",
+      "aliases": [
+        "CTB"
+      ],
+      "label": "CTB Plot Styles",
+      "category": "file",
+      "v1Active": true,
+      "v2Active": true,
+      "entryPoints": [
+        "cli"
+      ],
+      "spacePolicy": {
+        "model": "supported",
+        "paper": "pan_no_op"
+      },
+      "inputPaths": [
+        "cli_coords"
+      ],
+      "oracleFamily": "file"
+    },
+    {
+      "canonicalName": "VPORTS",
+      "aliases": [
+        "VP"
+      ],
+      "label": "Tiled Viewports",
+      "category": "view",
+      "v1Active": true,
+      "v2Active": true,
+      "entryPoints": [
+        "cli"
+      ],
+      "spacePolicy": {
+        "model": "supported",
+        "paper": "pan_no_op"
+      },
+      "inputPaths": [
+        "cli_coords"
+      ],
+      "oracleFamily": "view"
+    },
+    {
+      "canonicalName": "MEASUREGEOM",
+      "aliases": [
+        "MEA",
+        "QMEASURE"
+      ],
+      "label": "Quick Measure",
+      "category": "inquiry",
+      "v1Active": true,
+      "v2Active": true,
+      "entryPoints": [
+        "cli"
+      ],
+      "spacePolicy": {
+        "model": "supported",
+        "paper": "pan_no_op"
+      },
+      "inputPaths": [
+        "cli_coords"
+      ],
+      "oracleFamily": "inquiry"
+    },
+    {
+      "canonicalName": "DWGCOMPARE",
+      "aliases": [
+        "COMPARE"
+      ],
+      "label": "DWG Compare",
+      "category": "inquiry",
+      "v1Active": true,
+      "v2Active": true,
+      "entryPoints": [
+        "cli",
+        "dialog"
+      ],
+      "spacePolicy": {
+        "model": "supported",
+        "paper": "pan_no_op"
+      },
+      "inputPaths": [
+        "cli_coords"
+      ],
+      "oracleFamily": "inquiry"
+    },
+    {
+      "canonicalName": "DATAEXTRACTION",
+      "aliases": [
+        "DX",
+        "ATTEXT"
+      ],
+      "label": "Data Extraction",
+      "category": "inquiry",
+      "v1Active": true,
+      "v2Active": true,
+      "entryPoints": [
+        "cli",
+        "dialog"
+      ],
+      "spacePolicy": {
+        "model": "supported",
+        "paper": "pan_no_op"
+      },
+      "inputPaths": [
+        "cli_coords"
+      ],
+      "oracleFamily": "inquiry"
+    },
+    {
+      "canonicalName": "AUDIT",
+      "aliases": [
+        "RECOVER"
+      ],
+      "label": "Audit & Recover",
+      "category": "inquiry",
+      "v1Active": true,
+      "v2Active": true,
+      "entryPoints": [
+        "cli"
+      ],
+      "spacePolicy": {
+        "model": "supported",
+        "paper": "dialog_or_action"
+      },
+      "inputPaths": [
+        "cli_coords"
+      ],
+      "oracleFamily": "inquiry"
+    },
+    {
+      "canonicalName": "ETRANSMIT",
+      "aliases": [
+        "ET"
+      ],
+      "label": "eTransmit ZIP",
+      "category": "file",
+      "v1Active": true,
+      "v2Active": true,
+      "entryPoints": [
+        "cli",
+        "dialog"
+      ],
+      "spacePolicy": {
+        "model": "supported",
+        "paper": "dialog_or_action"
+      },
+      "inputPaths": [
+        "cli_coords"
+      ],
+      "oracleFamily": "file"
+    },
+    {
+      "canonicalName": "TRACE",
+      "aliases": [
+        "TRC"
+      ],
+      "label": "Trace Overlay",
+      "category": "view",
+      "v1Active": true,
+      "v2Active": true,
+      "entryPoints": [
+        "cli",
+        "dialog"
+      ],
+      "spacePolicy": {
+        "model": "supported",
+        "paper": "pan_no_op"
+      },
+      "inputPaths": [
+        "cli_coords"
+      ],
+      "oracleFamily": "view"
+    },
+    {
+      "canonicalName": "TEMPLATE",
+      "aliases": [
+        "DWT"
+      ],
+      "label": "Save .dwt Template",
+      "category": "file",
+      "v1Active": true,
+      "v2Active": true,
+      "entryPoints": [
+        "cli"
+      ],
+      "spacePolicy": {
+        "model": "supported",
+        "paper": "pan_no_op"
+      },
+      "inputPaths": [
+        "cli_coords"
+      ],
+      "oracleFamily": "file"
+    },
+    {
+      "canonicalName": "SCRIPT",
+      "aliases": [
+        "SCR"
+      ],
+      "label": "Run .scr Script",
+      "category": "express",
+      "v1Active": true,
+      "v2Active": true,
+      "entryPoints": [
+        "cli",
+        "dialog"
+      ],
+      "spacePolicy": {
+        "model": "supported",
+        "paper": "pan_no_op"
+      },
+      "inputPaths": [
+        "cli_coords"
+      ],
+      "oracleFamily": "express"
+    },
+    {
+      "canonicalName": "APPLOAD",
+      "aliases": [
+        "LISP",
+        "VLIDE"
+      ],
+      "label": "CAD LISP Console",
+      "category": "express",
+      "v1Active": true,
+      "v2Active": true,
+      "entryPoints": [
+        "cli",
+        "dialog"
+      ],
+      "spacePolicy": {
+        "model": "supported",
+        "paper": "pan_no_op"
+      },
+      "inputPaths": [
+        "cli_coords"
+      ],
+      "oracleFamily": "express"
+    },
+    {
+      "canonicalName": "AICHAT",
+      "aliases": [
+        "AI",
+        "VOICE",
+        "ASSISTANT"
+      ],
+      "label": "AI & Voice Assistant",
+      "category": "express",
+      "v1Active": false,
+      "v2Active": true,
+      "entryPoints": [
+        "cli",
+        "dialog"
+      ],
+      "spacePolicy": {
+        "model": "supported",
+        "paper": "dialog_or_action"
+      },
+      "inputPaths": [
+        "cli_coords"
+      ],
+      "oracleFamily": "express"
+    },
+    {
+      "canonicalName": "ALIASEDIT",
+      "aliases": [
+        "CUI"
+      ],
+      "label": "Custom Aliases",
+      "category": "settings",
+      "v1Active": true,
+      "v2Active": true,
+      "entryPoints": [
+        "cli"
+      ],
+      "spacePolicy": {
+        "model": "supported",
+        "paper": "pan_no_op"
+      },
+      "inputPaths": [
+        "cli_coords"
+      ],
+      "oracleFamily": "settings"
+    },
+    {
+      "canonicalName": "TXTEXP",
+      "aliases": [
+        "TEXTEXPLODE"
+      ],
+      "label": "Explode Text",
+      "category": "express",
+      "v1Active": true,
+      "v2Active": true,
+      "entryPoints": [
+        "cli"
+      ],
+      "spacePolicy": {
+        "model": "supported",
+        "paper": "pan_no_op"
+      },
+      "inputPaths": [
+        "cli_coords"
+      ],
+      "oracleFamily": "express"
+    },
+    {
+      "canonicalName": "BURST",
+      "aliases": [
+        "BURST"
+      ],
+      "label": "Burst Block",
+      "category": "express",
+      "v1Active": true,
+      "v2Active": true,
+      "entryPoints": [
+        "cli"
+      ],
+      "spacePolicy": {
+        "model": "supported",
+        "paper": "pan_no_op"
+      },
+      "inputPaths": [
+        "cli_coords"
+      ],
+      "oracleFamily": "express"
+    },
+    {
+      "canonicalName": "TCASE",
+      "aliases": [
+        "TC"
+      ],
+      "label": "Text Case",
+      "category": "express",
+      "v1Active": true,
+      "v2Active": true,
+      "entryPoints": [
+        "cli"
+      ],
+      "spacePolicy": {
+        "model": "supported",
+        "paper": "pan_no_op"
+      },
+      "inputPaths": [
+        "cli_coords"
+      ],
+      "oracleFamily": "express"
+    },
+    {
+      "canonicalName": "ARCTEXT",
+      "aliases": [
+        "ATXT"
+      ],
+      "label": "Arc-Aligned Text",
+      "category": "express",
+      "v1Active": true,
+      "v2Active": true,
+      "entryPoints": [
+        "cli"
+      ],
+      "spacePolicy": {
+        "model": "supported",
+        "paper": "pan_no_op"
+      },
+      "inputPaths": [
+        "cli_coords"
+      ],
+      "oracleFamily": "express"
+    },
+    {
+      "canonicalName": "SUPERHATCH",
+      "aliases": [
+        "SHATCH"
+      ],
+      "label": "SuperHatch Block",
+      "category": "express",
+      "v1Active": true,
+      "v2Active": true,
+      "entryPoints": [
+        "cli"
+      ],
+      "spacePolicy": {
+        "model": "supported",
+        "paper": "pan_no_op"
+      },
+      "inputPaths": [
+        "cli_coords"
+      ],
+      "oracleFamily": "express"
+    },
+    {
+      "canonicalName": "FLATTEN",
+      "aliases": [
+        "FLT"
+      ],
+      "label": "Flatten 2D",
+      "category": "express",
+      "v1Active": true,
+      "v2Active": true,
+      "entryPoints": [
+        "cli"
+      ],
+      "spacePolicy": {
+        "model": "supported",
+        "paper": "pan_no_op"
+      },
+      "inputPaths": [
+        "cli_coords"
+      ],
+      "oracleFamily": "express"
+    },
+    {
+      "canonicalName": "NCOPY",
+      "aliases": [
+        "NC"
+      ],
+      "label": "Copy Nested",
+      "category": "express",
+      "v1Active": true,
+      "v2Active": true,
+      "entryPoints": [
+        "cli"
+      ],
+      "spacePolicy": {
+        "model": "supported",
+        "paper": "pan_no_op"
+      },
+      "inputPaths": [
+        "cli_coords"
+      ],
+      "oracleFamily": "express"
+    },
+    {
+      "canonicalName": "GOTOURL",
+      "aliases": [
+        "HYPERLINK"
+      ],
+      "label": "Attach URL",
+      "category": "express",
+      "v1Active": true,
+      "v2Active": true,
+      "entryPoints": [
+        "cli"
+      ],
+      "spacePolicy": {
+        "model": "supported",
+        "paper": "pan_no_op"
+      },
+      "inputPaths": [
+        "cli_coords"
+      ],
+      "oracleFamily": "express"
+    },
+    {
+      "canonicalName": "ORTHO",
+      "aliases": [
+        "ORTHOMODE"
+      ],
+      "label": "Toggle Ortho",
+      "category": "settings",
+      "v1Active": true,
+      "v2Active": true,
+      "entryPoints": [
+        "cli"
+      ],
+      "spacePolicy": {
+        "model": "supported",
+        "paper": "pan_no_op"
+      },
+      "inputPaths": [
+        "cli_coords"
+      ],
+      "oracleFamily": "settings"
+    },
+    {
+      "canonicalName": "GRID",
+      "aliases": [
+        "GRIDMODE"
+      ],
+      "label": "Toggle Grid",
+      "category": "settings",
+      "v1Active": true,
+      "v2Active": true,
+      "entryPoints": [
+        "cli"
+      ],
+      "spacePolicy": {
+        "model": "supported",
+        "paper": "pan_no_op"
+      },
+      "inputPaths": [
+        "cli_coords"
+      ],
+      "oracleFamily": "settings"
+    },
+    {
+      "canonicalName": "POLAR",
+      "aliases": [
+        "POLARTRACKING"
+      ],
+      "label": "Toggle Polar",
+      "category": "settings",
+      "v1Active": true,
+      "v2Active": true,
+      "entryPoints": [
+        "cli"
+      ],
+      "spacePolicy": {
+        "model": "supported",
+        "paper": "pan_no_op"
+      },
+      "inputPaths": [
+        "cli_coords"
+      ],
+      "oracleFamily": "settings"
+    },
+    {
+      "canonicalName": "OSNAP",
+      "aliases": [
+        "OS"
+      ],
+      "label": "Toggle OSNAP",
+      "category": "settings",
+      "v1Active": true,
+      "v2Active": true,
+      "entryPoints": [
+        "cli"
+      ],
+      "spacePolicy": {
+        "model": "supported",
+        "paper": "pan_no_op"
+      },
+      "inputPaths": [
+        "cli_coords"
+      ],
+      "oracleFamily": "settings"
+    },
+    {
+      "canonicalName": "OTRACK",
+      "aliases": [
+        "AUTOSNAP"
+      ],
+      "label": "Toggle OTrack",
+      "category": "settings",
+      "v1Active": true,
+      "v2Active": true,
+      "entryPoints": [
+        "cli"
+      ],
+      "spacePolicy": {
+        "model": "supported",
+        "paper": "pan_no_op"
+      },
+      "inputPaths": [
+        "cli_coords"
+      ],
+      "oracleFamily": "settings"
+    },
+    {
+      "canonicalName": "DYNMODE",
+      "aliases": [
+        "DYN"
+      ],
+      "label": "Toggle Dynamic Input",
+      "category": "settings",
+      "v1Active": true,
+      "v2Active": true,
+      "entryPoints": [
+        "cli"
+      ],
+      "spacePolicy": {
+        "model": "supported",
+        "paper": "pan_no_op"
+      },
+      "inputPaths": [
+        "cli_coords"
+      ],
+      "oracleFamily": "settings"
+    },
+    {
+      "canonicalName": "LWT",
+      "aliases": [
+        "LWEIGHT",
+        "LWDISPLAY"
+      ],
+      "label": "Toggle Lineweight",
+      "category": "settings",
+      "v1Active": true,
+      "v2Active": true,
+      "entryPoints": [
+        "cli"
+      ],
+      "spacePolicy": {
+        "model": "supported",
+        "paper": "pan_no_op"
+      },
+      "inputPaths": [
+        "cli_coords"
+      ],
+      "oracleFamily": "settings"
+    },
+    {
+      "canonicalName": "SYMOFFSET",
+      "aliases": [
+        "SO",
+        "OFFSET2"
+      ],
+      "label": "Symmetric Offset",
+      "category": "modify",
+      "v1Active": true,
+      "v2Active": true,
+      "entryPoints": [
+        "cli"
+      ],
+      "spacePolicy": {
+        "model": "supported",
+        "paper": "pan_no_op"
+      },
+      "inputPaths": [
+        "cli_coords"
+      ],
+      "oracleFamily": "modify"
+    },
+    {
+      "canonicalName": "MIDLINE",
+      "aliases": [
+        "MLN"
+      ],
+      "label": "Midpoint Line",
+      "category": "draw",
+      "v1Active": true,
+      "v2Active": true,
+      "entryPoints": [
+        "cli"
+      ],
+      "spacePolicy": {
+        "model": "supported",
+        "paper": "pan_no_op"
+      },
+      "inputPaths": [
+        "cli_coords"
+      ],
+      "oracleFamily": "draw"
+    },
+    {
+      "canonicalName": "SLOT",
+      "aliases": [
+        "SLT"
+      ],
+      "label": "Slot",
+      "category": "draw",
+      "v1Active": true,
+      "v2Active": true,
+      "entryPoints": [
+        "cli"
+      ],
+      "spacePolicy": {
+        "model": "supported",
+        "paper": "pan_no_op"
+      },
+      "inputPaths": [
+        "cli_coords"
+      ],
+      "oracleFamily": "draw"
+    },
+    {
+      "canonicalName": "SLOTEQUAL",
+      "aliases": [
+        "SLTEQ"
+      ],
+      "label": "Equalize Slots",
+      "category": "modify",
+      "v1Active": true,
+      "v2Active": true,
+      "entryPoints": [
+        "cli"
+      ],
+      "spacePolicy": {
+        "model": "supported",
+        "paper": "pan_no_op"
+      },
+      "inputPaths": [
+        "cli_coords"
+      ],
+      "oracleFamily": "modify"
+    },
+    {
+      "canonicalName": "PURE2D",
+      "aliases": [
+        "Z0"
+      ],
+      "label": "Enforce Pure 2D",
+      "category": "express",
+      "v1Active": true,
+      "v2Active": true,
+      "entryPoints": [
+        "cli"
+      ],
+      "spacePolicy": {
+        "model": "supported",
+        "paper": "pan_no_op"
+      },
+      "inputPaths": [
+        "cli_coords"
+      ],
+      "oracleFamily": "express"
+    },
+    {
+      "canonicalName": "RESTORECORNER",
+      "aliases": [
+        "UNFILLET"
+      ],
+      "label": "Restore Corner",
+      "category": "modify",
+      "v1Active": true,
+      "v2Active": true,
+      "entryPoints": [
+        "cli"
+      ],
+      "spacePolicy": {
+        "model": "supported",
+        "paper": "pan_no_op"
+      },
+      "inputPaths": [
+        "cli_coords"
+      ],
+      "oracleFamily": "modify"
+    },
+    {
+      "canonicalName": "FILLETRAD",
+      "aliases": [
+        "FRAD"
+      ],
+      "label": "Edit Fillet Radius",
+      "category": "modify",
+      "v1Active": true,
+      "v2Active": true,
+      "entryPoints": [
+        "cli"
+      ],
+      "spacePolicy": {
+        "model": "supported",
+        "paper": "pan_no_op"
+      },
+      "inputPaths": [
+        "cli_coords"
+      ],
+      "oracleFamily": "modify"
+    },
+    {
+      "canonicalName": "MSTRETCH",
+      "aliases": [
+        "MST"
+      ],
+      "label": "Multi-Stretch",
+      "category": "modify",
+      "v1Active": true,
+      "v2Active": true,
+      "entryPoints": [
+        "cli"
+      ],
+      "spacePolicy": {
+        "model": "supported",
+        "paper": "pan_no_op"
+      },
+      "inputPaths": [
+        "cli_coords"
+      ],
+      "oracleFamily": "modify"
+    },
+    {
+      "canonicalName": "ARRAYEDIT",
+      "aliases": [
+        "AE"
+      ],
+      "label": "Edit Associative Array",
+      "category": "modify",
+      "v1Active": true,
+      "v2Active": true,
+      "entryPoints": [
+        "cli"
+      ],
+      "spacePolicy": {
+        "model": "supported",
+        "paper": "pan_no_op"
+      },
+      "inputPaths": [
+        "cli_coords"
+      ],
+      "oracleFamily": "modify"
+    },
+    {
+      "canonicalName": "PERSISTSEL",
+      "aliases": [
+        "PSEL"
+      ],
+      "label": "Persistent Selection",
+      "category": "settings",
+      "v1Active": true,
+      "v2Active": true,
+      "entryPoints": [
+        "cli"
+      ],
+      "spacePolicy": {
+        "model": "supported",
+        "paper": "pan_no_op"
+      },
+      "inputPaths": [
+        "cli_coords"
+      ],
+      "oracleFamily": "settings"
+    },
+    {
+      "canonicalName": "SELLAYER",
+      "aliases": [
+        "SL"
+      ],
+      "label": "Select Layer",
+      "category": "view",
+      "v1Active": true,
+      "v2Active": true,
+      "entryPoints": [
+        "cli"
+      ],
+      "spacePolicy": {
+        "model": "supported",
+        "paper": "pan_no_op"
+      },
+      "inputPaths": [
+        "cli_coords"
+      ],
+      "oracleFamily": "view"
+    },
+    {
+      "canonicalName": "SELOPENCRV",
+      "aliases": [
+        "SOPEN"
+      ],
+      "label": "Select Open Curves",
+      "category": "view",
+      "v1Active": true,
+      "v2Active": true,
+      "entryPoints": [
+        "cli"
+      ],
+      "spacePolicy": {
+        "model": "supported",
+        "paper": "pan_no_op"
+      },
+      "inputPaths": [
+        "cli_coords"
+      ],
+      "oracleFamily": "view"
+    },
+    {
+      "canonicalName": "SELCLOSED",
+      "aliases": [
+        "SCLOSED"
+      ],
+      "label": "Select Closed Curves",
+      "category": "view",
+      "v1Active": true,
+      "v2Active": true,
+      "entryPoints": [
+        "cli"
+      ],
+      "spacePolicy": {
+        "model": "supported",
+        "paper": "pan_no_op"
+      },
+      "inputPaths": [
+        "cli_coords"
+      ],
+      "oracleFamily": "view"
+    },
+    {
+      "canonicalName": "SELDUPLICATES",
+      "aliases": [
+        "SDUP"
+      ],
+      "label": "Select Duplicates",
+      "category": "view",
+      "v1Active": true,
+      "v2Active": true,
+      "entryPoints": [
+        "cli"
+      ],
+      "spacePolicy": {
+        "model": "supported",
+        "paper": "pan_no_op"
+      },
+      "inputPaths": [
+        "cli_coords"
+      ],
+      "oracleFamily": "view"
+    },
+    {
+      "canonicalName": "SELZERO",
+      "aliases": [
+        "SZERO"
+      ],
+      "label": "Select Zero-Length",
+      "category": "view",
+      "v1Active": true,
+      "v2Active": true,
+      "entryPoints": [
+        "cli"
+      ],
+      "spacePolicy": {
+        "model": "supported",
+        "paper": "pan_no_op"
+      },
+      "inputPaths": [
+        "cli_coords"
+      ],
+      "oracleFamily": "view"
+    },
+    {
+      "canonicalName": "GEOMDOCTOR",
+      "aliases": [
+        "GDOC",
+        "DOCTOR"
+      ],
+      "label": "Geometry Doctor",
+      "category": "express",
+      "v1Active": true,
+      "v2Active": true,
+      "entryPoints": [
+        "cli"
+      ],
+      "spacePolicy": {
+        "model": "supported",
+        "paper": "pan_no_op"
+      },
+      "inputPaths": [
+        "cli_coords"
+      ],
+      "oracleFamily": "express"
+    },
+    {
+      "canonicalName": "GRANULARUNDO",
+      "aliases": [
+        "GUNDO"
+      ],
+      "label": "Granular Undo",
+      "category": "settings",
+      "v1Active": true,
+      "v2Active": true,
+      "entryPoints": [
+        "cli"
+      ],
+      "spacePolicy": {
+        "model": "supported",
+        "paper": "pan_no_op"
+      },
+      "inputPaths": [
+        "cli_coords"
+      ],
+      "oracleFamily": "settings"
+    },
+    {
+      "canonicalName": "HPGAPTOL",
+      "aliases": [
+        "GAPTOL"
+      ],
+      "label": "Hatch Gap Tolerance",
+      "category": "settings",
+      "v1Active": true,
+      "v2Active": true,
+      "entryPoints": [
+        "cli"
+      ],
+      "spacePolicy": {
+        "model": "supported",
+        "paper": "pan_no_op"
+      },
+      "inputPaths": [
+        "cli_coords"
+      ],
+      "oracleFamily": "settings"
+    },
+    {
+      "canonicalName": "HATCHLEAKS",
+      "aliases": [
+        "LEAKS"
+      ],
+      "label": "Hatch Leak Check",
+      "category": "inquiry",
+      "v1Active": true,
+      "v2Active": true,
+      "entryPoints": [
+        "cli"
+      ],
+      "spacePolicy": {
+        "model": "supported",
+        "paper": "pan_no_op"
+      },
+      "inputPaths": [
+        "cli_coords"
+      ],
+      "oracleFamily": "inquiry"
+    },
+    {
+      "canonicalName": "SECTIONSTYLE",
+      "aliases": [
+        "SSTYLE"
+      ],
+      "label": "Section & Graphic Styles",
+      "category": "settings",
+      "v1Active": true,
+      "v2Active": true,
+      "entryPoints": [
+        "cli"
+      ],
+      "spacePolicy": {
+        "model": "supported",
+        "paper": "pan_no_op"
+      },
+      "inputPaths": [
+        "cli_coords"
+      ],
+      "oracleFamily": "settings"
+    },
+    {
+      "canonicalName": "DOFCHECK",
+      "aliases": [
+        "DOF"
+      ],
+      "label": "Parametric DOF Check",
+      "category": "inquiry",
+      "v1Active": true,
+      "v2Active": true,
+      "entryPoints": [
+        "cli"
+      ],
+      "spacePolicy": {
+        "model": "supported",
+        "paper": "pan_no_op"
+      },
+      "inputPaths": [
+        "cli_coords"
+      ],
+      "oracleFamily": "inquiry"
+    },
+    {
+      "canonicalName": "DIMAUTOSPACE",
+      "aliases": [
+        "DAS"
+      ],
+      "label": "Auto-Space Dimensions",
+      "category": "annotate",
+      "v1Active": true,
+      "v2Active": true,
+      "entryPoints": [
+        "cli"
+      ],
+      "spacePolicy": {
+        "model": "supported",
+        "paper": "pan_no_op"
+      },
+      "inputPaths": [
+        "cli_coords"
+      ],
+      "oracleFamily": "annotate"
+    },
+    {
+      "canonicalName": "TCOUNT",
+      "aliases": [
+        "RENUMBER"
+      ],
+      "label": "Auto-Number Objects",
+      "category": "annotate",
+      "v1Active": true,
+      "v2Active": true,
+      "entryPoints": [
+        "cli"
+      ],
+      "spacePolicy": {
+        "model": "supported",
+        "paper": "pan_no_op"
+      },
+      "inputPaths": [
+        "cli_coords"
+      ],
+      "oracleFamily": "annotate"
+    },
+    {
+      "canonicalName": "WORKSHEET",
+      "aliases": [
+        "WS"
+      ],
+      "label": "Live Worksheet",
+      "category": "annotate",
+      "v1Active": true,
+      "v2Active": true,
+      "entryPoints": [
+        "cli"
+      ],
+      "spacePolicy": {
+        "model": "supported",
+        "paper": "pan_no_op"
+      },
+      "inputPaths": [
+        "cli_coords"
+      ],
+      "oracleFamily": "annotate"
+    },
+    {
+      "canonicalName": "STROKEFONT",
+      "aliases": [
+        "SHX",
+        "LFF"
+      ],
+      "label": "Stroke Font Explode",
+      "category": "annotate",
+      "v1Active": true,
+      "v2Active": true,
+      "entryPoints": [
+        "cli"
+      ],
+      "spacePolicy": {
+        "model": "supported",
+        "paper": "pan_no_op"
+      },
+      "inputPaths": [
+        "cli_coords"
+      ],
+      "oracleFamily": "annotate"
+    },
+    {
+      "canonicalName": "UNITSWITCH",
+      "aliases": [
+        "USW"
+      ],
+      "label": "Switch Metric/Imperial",
+      "category": "settings",
+      "v1Active": true,
+      "v2Active": true,
+      "entryPoints": [
+        "cli"
+      ],
+      "spacePolicy": {
+        "model": "supported",
+        "paper": "pan_no_op"
+      },
+      "inputPaths": [
+        "cli_coords"
+      ],
+      "oracleFamily": "settings"
+    },
+    {
+      "canonicalName": "DYNBLOCKEDITOR",
+      "aliases": [
+        "DBEDIT"
+      ],
+      "label": "Visual Dynamic Block Editor",
+      "category": "blocks",
+      "v1Active": true,
+      "v2Active": true,
+      "entryPoints": [
+        "cli"
+      ],
+      "spacePolicy": {
+        "model": "supported",
+        "paper": "pan_no_op"
+      },
+      "inputPaths": [
+        "cli_coords"
+      ],
+      "oracleFamily": "blocks"
+    },
+    {
+      "canonicalName": "RENAMEANONBLOCKS",
+      "aliases": [
+        "RENANON"
+      ],
+      "label": "Rename Anon Blocks",
+      "category": "blocks",
+      "v1Active": true,
+      "v2Active": true,
+      "entryPoints": [
+        "cli"
+      ],
+      "spacePolicy": {
+        "model": "supported",
+        "paper": "pan_no_op"
+      },
+      "inputPaths": [
+        "cli_coords"
+      ],
+      "oracleFamily": "blocks"
+    },
+    {
+      "canonicalName": "DWGOUTMODERN",
+      "aliases": [
+        "DWG2018"
+      ],
+      "label": "Modern DWG Export",
+      "category": "file",
+      "v1Active": true,
+      "v2Active": true,
+      "entryPoints": [
+        "cli"
+      ],
+      "spacePolicy": {
+        "model": "supported",
+        "paper": "pan_no_op"
+      },
+      "inputPaths": [
+        "cli_coords"
+      ],
+      "oracleFamily": "file"
+    },
+    {
+      "canonicalName": "SVGIMPORT",
+      "aliases": [
+        "SVGIN"
+      ],
+      "label": "Import SVG",
+      "category": "file",
+      "v1Active": true,
+      "v2Active": true,
+      "entryPoints": [
+        "cli"
+      ],
+      "spacePolicy": {
+        "model": "supported",
+        "paper": "pan_no_op"
+      },
+      "inputPaths": [
+        "cli_coords"
+      ],
+      "oracleFamily": "file"
+    },
+    {
+      "canonicalName": "CALIBRATE",
+      "aliases": [
+        "CAL2P"
+      ],
+      "label": "2-Point Calibrate",
+      "category": "modify",
+      "v1Active": true,
+      "v2Active": true,
+      "entryPoints": [
+        "cli"
+      ],
+      "spacePolicy": {
+        "model": "supported",
+        "paper": "pan_no_op"
+      },
+      "inputPaths": [
+        "cli_coords"
+      ],
+      "oracleFamily": "modify"
+    },
+    {
+      "canonicalName": "SIMPLIFYCURVES",
+      "aliases": [
+        "FITARCS"
+      ],
+      "label": "Simplify & Fit Arcs",
+      "category": "modify",
+      "v1Active": true,
+      "v2Active": true,
+      "entryPoints": [
+        "cli"
+      ],
+      "spacePolicy": {
+        "model": "supported",
+        "paper": "pan_no_op"
+      },
+      "inputPaths": [
+        "cli_coords"
+      ],
+      "oracleFamily": "modify"
+    },
+    {
+      "canonicalName": "SAVEGIT",
+      "aliases": [
+        "F2DGIT"
+      ],
+      "label": "Save Canonical .f2d",
+      "category": "file",
+      "v1Active": true,
+      "v2Active": true,
+      "entryPoints": [
+        "cli"
+      ],
+      "spacePolicy": {
+        "model": "supported",
+        "paper": "pan_no_op"
+      },
+      "inputPaths": [
+        "cli_coords"
+      ],
+      "oracleFamily": "file"
+    },
+    {
+      "canonicalName": "KERFCOMP",
+      "aliases": [
+        "KERF"
+      ],
+      "label": "Kerf Compensation",
+      "category": "express",
+      "v1Active": true,
+      "v2Active": true,
+      "entryPoints": [
+        "cli"
+      ],
+      "spacePolicy": {
+        "model": "supported",
+        "paper": "pan_no_op"
+      },
+      "inputPaths": [
+        "cli_coords"
+      ],
+      "oracleFamily": "express"
+    },
+    {
+      "canonicalName": "NEST",
+      "aliases": [
+        "NESTING"
+      ],
+      "label": "2D Sheet Nesting",
+      "category": "express",
+      "v1Active": true,
+      "v2Active": true,
+      "entryPoints": [
+        "cli"
+      ],
+      "spacePolicy": {
+        "model": "supported",
+        "paper": "pan_no_op"
+      },
+      "inputPaths": [
+        "cli_coords"
+      ],
+      "oracleFamily": "express"
+    },
+    {
+      "canonicalName": "DOGBONE",
+      "aliases": [
+        "TBONE"
+      ],
+      "label": "Dog-Bone / T-Bone",
+      "category": "express",
+      "v1Active": true,
+      "v2Active": true,
+      "entryPoints": [
+        "cli"
+      ],
+      "spacePolicy": {
+        "model": "supported",
+        "paper": "pan_no_op"
+      },
+      "inputPaths": [
+        "cli_coords"
+      ],
+      "oracleFamily": "express"
+    },
+    {
+      "canonicalName": "FINGERJOINT",
+      "aliases": [
+        "FJOINT"
+      ],
+      "label": "Finger-Joint Panel",
+      "category": "express",
+      "v1Active": true,
+      "v2Active": true,
+      "entryPoints": [
+        "cli"
+      ],
+      "spacePolicy": {
+        "model": "supported",
+        "paper": "pan_no_op"
+      },
+      "inputPaths": [
+        "cli_coords"
+      ],
+      "oracleFamily": "express"
+    },
+    {
+      "canonicalName": "TABSLOT",
+      "aliases": [
+        "TSLOT"
+      ],
+      "label": "Tab-and-Slot Pair",
+      "category": "express",
+      "v1Active": true,
+      "v2Active": true,
+      "entryPoints": [
+        "cli"
+      ],
+      "spacePolicy": {
+        "model": "supported",
+        "paper": "pan_no_op"
+      },
+      "inputPaths": [
+        "cli_coords"
+      ],
+      "oracleFamily": "express"
+    },
+    {
+      "canonicalName": "GCODEOUT",
+      "aliases": [
+        "GCODE",
+        "CAM"
+      ],
+      "label": "Export G-Code",
+      "category": "file",
+      "v1Active": true,
+      "v2Active": true,
+      "entryPoints": [
+        "cli"
+      ],
+      "spacePolicy": {
+        "model": "supported",
+        "paper": "pan_no_op"
+      },
+      "inputPaths": [
+        "cli_coords"
+      ],
+      "oracleFamily": "file"
+    },
+    {
+      "canonicalName": "CUTLIST",
+      "aliases": [
+        "CLIST"
+      ],
+      "label": "Woodworking Cut List",
+      "category": "inquiry",
+      "v1Active": true,
+      "v2Active": true,
+      "entryPoints": [
+        "cli"
+      ],
+      "spacePolicy": {
+        "model": "supported",
+        "paper": "pan_no_op"
+      },
+      "inputPaths": [
+        "cli_coords"
+      ],
+      "oracleFamily": "inquiry"
+    },
+    {
+      "canonicalName": "WALLOPENING",
+      "aliases": [
+        "WOPEN"
+      ],
+      "label": "Smart Wall Opening",
+      "category": "blocks",
+      "v1Active": true,
+      "v2Active": true,
+      "entryPoints": [
+        "cli"
+      ],
+      "spacePolicy": {
+        "model": "supported",
+        "paper": "pan_no_op"
+      },
+      "inputPaths": [
+        "cli_coords"
+      ],
+      "oracleFamily": "blocks"
+    },
+    {
+      "canonicalName": "ROOMTAG",
+      "aliases": [
+        "RTAG"
+      ],
+      "label": "Room Area Tag",
+      "category": "annotate",
+      "v1Active": true,
+      "v2Active": true,
+      "entryPoints": [
+        "cli"
+      ],
+      "spacePolicy": {
+        "model": "supported",
+        "paper": "pan_no_op"
+      },
+      "inputPaths": [
+        "cli_coords"
+      ],
+      "oracleFamily": "annotate"
+    },
+    {
+      "canonicalName": "SHAREVIEWER",
+      "aliases": [
+        "SHAREHTML"
+      ],
+      "label": "Export Review HTML",
+      "category": "file",
+      "v1Active": true,
+      "v2Active": true,
+      "entryPoints": [
+        "cli"
+      ],
+      "spacePolicy": {
+        "model": "supported",
+        "paper": "pan_no_op"
+      },
+      "inputPaths": [
+        "cli_coords"
+      ],
+      "oracleFamily": "file"
+    },
+    {
+      "canonicalName": "IMPORTREDLINES",
+      "aliases": [
+        "REDLINES"
+      ],
+      "label": "Import Redlines",
+      "category": "file",
+      "v1Active": true,
+      "v2Active": true,
+      "entryPoints": [
+        "cli"
+      ],
+      "spacePolicy": {
+        "model": "supported",
+        "paper": "pan_no_op"
+      },
+      "inputPaths": [
+        "cli_coords"
+      ],
+      "oracleFamily": "file"
+    },
+    {
+      "canonicalName": "WIRECONNECT",
+      "aliases": [
+        "WIRE"
+      ],
+      "label": "Smart Wire Connect",
+      "category": "draw",
+      "v1Active": true,
+      "v2Active": true,
+      "entryPoints": [
+        "cli"
+      ],
+      "spacePolicy": {
+        "model": "supported",
+        "paper": "pan_no_op"
+      },
+      "inputPaths": [
+        "cli_coords"
+      ],
+      "oracleFamily": "draw"
+    },
+    {
+      "canonicalName": "AUTOWIRENUM",
+      "aliases": [
+        "WNUM"
+      ],
+      "label": "Auto Wire Number",
+      "category": "annotate",
+      "v1Active": true,
+      "v2Active": true,
+      "entryPoints": [
+        "cli"
+      ],
+      "spacePolicy": {
+        "model": "supported",
+        "paper": "pan_no_op"
+      },
+      "inputPaths": [
+        "cli_coords"
+      ],
+      "oracleFamily": "annotate"
+    },
+    {
+      "canonicalName": "WIREREPORT",
+      "aliases": [
+        "WREP"
+      ],
+      "label": "Electrical Wire Report",
+      "category": "inquiry",
+      "v1Active": true,
+      "v2Active": true,
+      "entryPoints": [
+        "cli"
+      ],
+      "spacePolicy": {
+        "model": "supported",
+        "paper": "pan_no_op"
+      },
+      "inputPaths": [
+        "cli_coords"
+      ],
+      "oracleFamily": "inquiry"
+    },
+    {
+      "canonicalName": "VPLAYER",
+      "aliases": [
+        "VPL"
+      ],
+      "label": "Viewport Layer Override",
+      "category": "layers",
+      "v1Active": true,
+      "v2Active": true,
+      "entryPoints": [
+        "cli"
+      ],
+      "spacePolicy": {
+        "model": "supported",
+        "paper": "pan_no_op"
+      },
+      "inputPaths": [
+        "cli_coords"
+      ],
+      "oracleFamily": "layers"
+    },
+    {
+      "canonicalName": "JSRUN",
+      "aliases": [
+        "JSPLUGIN"
+      ],
+      "label": "JS Plugin Console",
+      "category": "express",
+      "v1Active": true,
+      "v2Active": true,
+      "entryPoints": [
+        "cli"
+      ],
+      "spacePolicy": {
+        "model": "supported",
+        "paper": "pan_no_op"
+      },
+      "inputPaths": [
+        "cli_coords"
+      ],
+      "oracleFamily": "express"
+    },
+    {
+      "canonicalName": "PREEXPORTAUDIT",
+      "aliases": [
+        "PREFLIGHT"
+      ],
+      "label": "Pre-Export Audit",
+      "category": "inquiry",
+      "v1Active": true,
+      "v2Active": true,
+      "entryPoints": [
+        "cli"
+      ],
+      "spacePolicy": {
+        "model": "supported",
+        "paper": "pan_no_op"
+      },
+      "inputPaths": [
+        "cli_coords"
+      ],
+      "oracleFamily": "inquiry"
+    }
+  ]
+}

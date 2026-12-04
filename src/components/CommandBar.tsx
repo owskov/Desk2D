@@ -140,7 +140,7 @@ export const CommandBar: React.FC<CommandBarProps> = ({
       )}
 
       {/* Command Log History */}
-      <div className="cli-history">
+      <div className="cli-history" data-testid="cli-history">
         {logs.slice(-40).map((line, i) => (
           <div key={i} className="cli-log-line">
             {line}
@@ -151,7 +151,7 @@ export const CommandBar: React.FC<CommandBarProps> = ({
 
       {/* Prompt + Clickable Option Chips + Input */}
       <div className="cli-input-row">
-        <span className="cli-prompt">
+        <span className="cli-prompt" data-testid="cli-prompt">
           {activeCommand ? activeCommand.prompt : 'Command (type L, C, PL, TR, F, O, (lisp)...):'}
         </span>
 
@@ -172,6 +172,7 @@ export const CommandBar: React.FC<CommandBarProps> = ({
 
         <input
           ref={inputRef}
+          data-testid="cli-input"
           type="text"
           className="cli-input"
           value={text}

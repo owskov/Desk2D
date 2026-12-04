@@ -1,4 +1,13 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import {
+  bumpTestCmdRevision,
+  bumpTestDocRevision,
+  isMutantActive,
+  recordTestAutosaveCommit,
+  registerTestHookProviders,
+  TEST_HOOKS_ENABLED,
+  updateTestBridgeState,
+} from '@core/testHooks';
 import { bboxCenter, bboxFromRect, bboxSize, DEG2RAD, isBBoxValid, Point2D } from '@geom/index';
 import {
   acquireInstanceWebLock,
@@ -1205,6 +1214,10 @@ export const App: React.FC = () => {
 
     let undoOutcome: 'ok' | 'empty' | 'blocked_trace' = 'empty';
     mutateTab((tab) => {
+      if (typeof __FREE2DCAD_MUTANT_HARNESS__ !== 'undefined' && __FREE2DCAD_MUTANT_HARNESS__ && isMutantActive('M10_UNDO_SKIP')) {
+        undoOutcome = 'ok';
+        return tab;
+      }
       const applied = applyUndoOnTab(tab);
       undoOutcome = applied.outcome;
       return applied.tab;
@@ -2858,7 +2871,7 @@ export const App: React.FC = () => {
         appendLogs(['> AICHAT', 'Opened AI & Voice Drafting Assistant panel.']);
         return;
       }
-      if (doc.activeSpace !== 'model' && !paperSpaceSafe) {
+      if (doc.activeSpace !== 'model' && !paperSpaceSafe && !(typeof __FREE2DCAD_MUTANT_HARNESS__ !== 'undefined' && __FREE2DCAD_MUTANT_HARNESS__ && isMutantActive('M14_PAPER_SPACE_ALLOW_DRAW'))) {
         if (selectedIds.size > 0) setSelectedIds(new Set());
         const layoutName = doc.layouts.find((l) => l.id === doc.activeSpace)?.name ?? 'Paper Space';
         appendLogs([
@@ -3369,6 +3382,7 @@ export const App: React.FC = () => {
           const built = buildWindowAutosavePayload();
           if (!built) return;
           releaseInstanceAutosave(instanceIdRef.current);
+          if (typeof __FREE2DCAD_MUTANT_HARNESS__ !== 'undefined' && __FREE2DCAD_MUTANT_HARNESS__ && isMutantActive('M13_AUTOSAVE_CORRUPT')) return;
           void writeLargeAutosaveIdb(instanceIdRef.current, built.docName, built.serialized).then((ok) => {
             if (ok) {
               for (const [id, rev] of snapshotRevs.entries()) {
@@ -3376,6 +3390,11 @@ export const App: React.FC = () => {
                 if (rev > curSaved) savedRevisionsRef.current.set(id, rev);
               }
               quotaWarnedRef.current = false;
+              if (TEST_HOOKS_ENABLED) {
+                const targetTabId = tabId ?? Array.from(snapshotRevs.keys())[0] ?? '';
+                const activeRev = snapshotRevs.get(targetTabId) ?? 0;
+                recordTestAutosaveCommit('idb', instanceIdRef.current, targetTabId, activeRev);
+              }
             }
           });
         };
@@ -3392,12 +3411,29 @@ export const App: React.FC = () => {
       const built = buildWindowAutosavePayload();
       if (!built) return false;
       try {
-        if (writeInstanceAutosave(instanceIdRef.current, built.docName, built.serialized)) {
+        const payloadToStore =
+          typeof __FREE2DCAD_MUTANT_HARNESS__ !== 'undefined' && __FREE2DCAD_MUTANT_HARNESS__ && isMutantActive('M13_AUTOSAVE_CORRUPT')
+            ? '{"corrupt_autosave_truncated":true'
+            : built.serialized;
+        if (writeInstanceAutosave(instanceIdRef.current, built.docName, payloadToStore)) {
           void deleteLargeAutosaveIdb(instanceIdRef.current);
           for (const [id, snap] of tabSnapshotsRef.current.entries()) {
             if (snap.dirty) savedRevisionsRef.current.set(id, snap.editRevision);
           }
           quotaWarnedRef.current = false;
+          if (TEST_HOOKS_ENABLED) {
+            const targetTabId =
+              tabId ??
+              Array.from(tabSnapshotsRef.current.entries()).find(([, s]) => s.dirty)?.[0] ??
+              '';
+            const activeSnap = tabSnapshotsRef.current.get(targetTabId);
+            recordTestAutosaveCommit(
+              'localStorage',
+              instanceIdRef.current,
+              targetTabId,
+              activeSnap?.editRevision ?? 0,
+            );
+          }
           return true;
         } else if (!quotaWarnedRef.current) {
           quotaWarnedRef.current = true;
@@ -3993,6 +4029,57 @@ export const App: React.FC = () => {
     ? currentTab.beditSession.redoStack.length > 0
     : currentTab.redoStack.length > 0;
 
+  // Post-commit test probe registration & revision bumps (100% dead-code-eliminated in production builds!)
+  useLayoutEffect(() => {
+    if (!TEST_HOOKS_ENABLED) return;
+    bumpTestDocRevision();
+  }, [currentTab.tabId, currentTab.editRevision, doc.activeSpace, doc.currentLayer, doc.entities.length]);
+
+  useLayoutEffect(() => {
+    if (!TEST_HOOKS_ENABLED) return;
+    bumpTestCmdRevision();
+  }, [activeCommand?.name, activeCommand?.step, activeCommand?.prompt, dialog]);
+
+  useLayoutEffect(() => {
+    if (!TEST_HOOKS_ENABLED) return;
+    registerTestHookProviders({
+      getStateSummary: () => {
+        const entityCountsByType: Record<string, number> = {};
+        const entityCountsByLayer: Record<string, number> = {};
+        for (const ent of doc.entities) {
+          entityCountsByType[ent.type] = (entityCountsByType[ent.type] ?? 0) + 1;
+          entityCountsByLayer[ent.layer] = (entityCountsByLayer[ent.layer] ?? 0) + 1;
+        }
+        return {
+          activeTabId: currentTab.tabId,
+          activeTabName: doc.name,
+          tabCount: tabs.length,
+          activeSpace: doc.activeSpace,
+          activeLayer: doc.currentLayer,
+          entityCount: doc.entities.length,
+          entityCountsByType,
+          entityCountsByLayer,
+          selectionIds: Array.from(selectedIds),
+          activeCommand: activeCommand
+            ? { name: activeCommand.name, step: activeCommand.step, prompt: activeCommand.prompt }
+            : null,
+          openModal: dialog ?? null,
+          dirty: currentTab.dirty,
+          undoDepth: currentTab.beditSession
+            ? currentTab.beditSession.undoStack.length
+            : currentTab.undoStack.length,
+          redoDepth: currentTab.beditSession
+            ? currentTab.beditSession.redoStack.length
+            : currentTab.redoStack.length,
+          camera: { ...doc.camera },
+          lastLogs: logs.slice(-10),
+        };
+      },
+      getEntityGeometry: (id: string) => doc.entities.find((e) => e.id === id) ?? null,
+      serializeActiveProject: () => serializeProject(exportableDoc, false),
+    });
+  });
+
   return (
     <div
       className="cad-app"
@@ -4006,6 +4093,7 @@ export const App: React.FC = () => {
     >
       <input
         ref={fileInputRef}
+        data-testid="file-open-input"
         type="file"
         accept=".dwg,.dxf,.pdf,.dwt,.f2d,.json"
         style={{ display: 'none' }}
@@ -4395,6 +4483,7 @@ export const App: React.FC = () => {
               }
             }}
             onLog={appendLogs}
+            onTestBridgeState={TEST_HOOKS_ENABLED ? updateTestBridgeState : undefined}
             onClose={() => setShowAiPanel(false)}
           />
         )}

@@ -1,0 +1,48 @@
+{
+  "taskId": "pack-03-interop-adversarial",
+  "fixture": {
+    "file": "large-unicode.dxf",
+    "sha256": "bfa8498f19402bc024c597f1f5150eb30406e3853f7fa6ccbfbc00966e18bd8c"
+  },
+  "preconditions": {
+    "space": "model",
+    "vports": 1,
+    "dpr": 1
+  },
+  "intent": "Import large-unicode.dxf (400m x 160m with Danish layer VÆGGE_ÅØ), run Zoom Extents, run AUDIT, and verify circle radius 25000.",
+  "nativeDialogPolicy": {
+    "default": "dismiss"
+  },
+  "oracle": {
+    "postconditions": [
+      {
+        "kind": "entityCount",
+        "type": "line",
+        "eq": 2
+      },
+      {
+        "kind": "entityCount",
+        "type": "circle",
+        "eq": 1
+      },
+      {
+        "kind": "geom",
+        "select": {
+          "type": "circle"
+        },
+        "predicate": "radius",
+        "value": 25000,
+        "tol": 0.01
+      }
+    ],
+    "consoleErrors": 0,
+    "cspViolations": 0
+  },
+  "budget": {
+    "maxActions": 25,
+    "maxImages": 4,
+    "maxTokens": 20000,
+    "maxWallSec": 180
+  },
+  "seed": 303
+}

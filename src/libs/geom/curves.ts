@@ -13,22 +13,28 @@ import {
 /** Convert DXF polyline bulge between p1 and p2 into an Arc2D (or null if straight) */
 export function bulgeToArc(p1: Point2D, p2: Point2D, bulge: number): Arc2D | null {
   if (!bulge || Math.abs(bulge) < 1e-7) return null;
+  const flipBulge =
+    typeof __FREE2DCAD_MUTANT_HARNESS__ !== 'undefined' &&
+    __FREE2DCAD_MUTANT_HARNESS__ &&
+    (globalThis as { __DESK2D_TEST__?: { getMutant?: () => string | null } }).__DESK2D_TEST__?.getMutant?.() ===
+      'M05_GEOM_BULGE_SIGN';
+  const effBulge = flipBulge ? -bulge : bulge;
   const chord = dist(p1, p2);
   if (chord < EPS) return null;
 
-  const theta = 4 * Math.atan(Math.abs(bulge));
+  const theta = 4 * Math.atan(Math.abs(effBulge));
   const sinHalf = Math.sin(theta / 2);
   if (Math.abs(sinHalf) < EPS) return null;
 
   const radius = chord / (2 * sinHalf);
-  const s = Math.sign(bulge); // +1 = CCW, -1 = CW
+  const s = Math.sign(effBulge); // +1 = CCW, -1 = CW
   // Signed sagitta distance from midpoint along left normal
   const midX = (p1.x + p2.x) * 0.5;
   const midY = (p1.y + p2.y) * 0.5;
   const dx = (p2.x - p1.x) / chord;
   const dy = (p2.y - p1.y) / chord;
   // Left unit normal: (-dy, dx)
-  const apothem = (chord / 2) * ((1 - bulge * bulge) / (2 * bulge));
+  const apothem = (chord / 2) * ((1 - effBulge * effBulge) / (2 * effBulge));
   const cx = midX - dy * apothem;
   const cy = midY + dx * apothem;
   const center = { x: cx, y: cy };

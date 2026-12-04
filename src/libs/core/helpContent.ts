@@ -83,7 +83,7 @@ export const HELP_ARTICLES: readonly HelpArticle[] = [
     category: 'files-plot',
     categoryLabel: HELP_CATEGORY_LABELS['files-plot'],
     title: 'Creating, Opening & Saving Drawings (DWG, DXF, F2D, PDF)',
-    summary: 'Open binary AutoCAD .DWG, .DXF, .F2D, .DWT templates, or vector PDFs, configure your default file format, and save cleanly.',
+    summary: 'Open binary .DWG, .DXF, .F2D, .DWT templates, or vector PDFs, configure your default file format, and save cleanly.',
     keywords: ['new', 'open', 'save', 'dwg', 'dxf', 'f2d', 'dwt', 'template', 'import', 'export', 'pdf', 'drag', 'drop', 'default format', 'ctrl+n', 'ctrl+s', 'ctrl+o'],
     steps: [
       'Create a blank drawing with + New, Ctrl+N (App Mode), Alt+N (Web Mode), or the NEW / QNEW command.',
@@ -179,7 +179,7 @@ export const HELP_ARTICLES: readonly HelpArticle[] = [
     category: 'editing',
     categoryLabel: HELP_CATEGORY_LABELS['editing'],
     title: 'Drawing 2D Geometry: Lines, Polylines, Arcs, Circles, Splines & Hatches',
-    summary: 'Create technical geometry with standard AutoCAD-style commands and aliases.',
+    summary: 'Create technical geometry with standard 2D CAD commands and aliases.',
     keywords: ['draw', 'line', 'polyline', 'pline', 'circle', 'arc', 'rectangle', 'rectang', 'polygon', 'ellipse', 'spline', 'hatch', 'gradient', 'mline', 'wipeout', 'revcloud', 'donut', 'xline', 'ray', 'point'],
     steps: [
       'LINE (L) draws individual line segments; PLINE (PL) draws a continuous multi-segment polyline supporting arc bulges and constant width.',
@@ -289,9 +289,9 @@ export const HELP_ARTICLES: readonly HelpArticle[] = [
     categoryLabel: HELP_CATEGORY_LABELS['desktop-tips'],
     title: 'CAD LISP (.lsp), Batch Scripts (.scr), DWG Compare & Audit',
     summary: 'Automate repetitive drafting tasks, compare drawing revisions visually, and repair damaged imports.',
-    keywords: ['lisp', 'autolisp', 'appload', 'script', 'scr', 'macro', 'automation', 'compare', 'dwgcompare', 'revision', 'trace', 'audit', 'recover', 'alias', 'aliasedit'],
+    keywords: ['lisp', 'cadlisp', 'appload', 'script', 'scr', 'macro', 'automation', 'compare', 'dwgcompare', 'revision', 'trace', 'audit', 'recover', 'alias', 'aliasedit'],
     steps: [
-      'Type any AutoLISP expression starting with ( directly in the Command Line, or open APPLOAD (LISP) on the Tools tab to load and run .lsp and .scr files.',
+      'Type any CAD LISP expression starting with ( directly in the Command Line, or open APPLOAD (LISP) on the Tools tab to load and run .lsp and .scr files.',
       'Use DWGCOMPARE to visually overlay two drawings (red/green differences + revision clouds) and inspect changes between revisions.',
       'Use TRACE to add non-destructive review markups on top of a protected base drawing without modifying original geometry.',
       'Customize your own command shortcuts with ALIASEDIT and run AUDIT to check and repair drawing database integrity.',

@@ -84,7 +84,7 @@ export const LayerManager: React.FC<LayerManagerProps> = React.memo(({
   }, [doc.entities, doc.layouts, doc.blocks, doc.traces]);
 
   return (
-    <aside className="cad-dock-panel right-dock">
+    <aside className="cad-dock-panel right-dock" data-testid="layer-manager">
       <div className="dock-header">
         <span>Layer Properties Manager</span>
         <button type="button" className="dock-close" onClick={onClose} title="Close Layers">
@@ -96,11 +96,12 @@ export const LayerManager: React.FC<LayerManagerProps> = React.memo(({
         <form className="layer-add-form" onSubmit={handleCreate}>
           <input
             type="text"
+            data-testid="layer-add-input"
             placeholder="New layer name..."
             value={newName}
             onChange={(e) => setNewName(e.target.value)}
           />
-          <button type="submit" className="mini-btn accent">+ Add</button>
+          <button type="submit" data-testid="layer-add-btn" className="mini-btn accent">+ Add</button>
           <button type="button" className="mini-btn" onClick={onShowAllLayers} title="Turn On & Thaw All Layers">
             All On
           </button>

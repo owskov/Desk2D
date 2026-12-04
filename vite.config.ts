@@ -86,7 +86,46 @@ function gateAiPanelForV1(enableAi: boolean): Plugin {
   };
 }
 
+/**
+ * When `VITE_ENABLE_AI === 'true'` (v2 local AI & Live Bridge build), extends `connect-src` inside
+ * emitted `<outDir>/_headers` to permit loopback ports (`127.0.0.1`, `localhost`) while
+ * keeping clean v1 (`public/_headers`) strictly `'self' data: blob:`.
+ */
+function transformV2Headers(enableAi: boolean): Plugin {
+  let outDir = 'dist';
+  let rootDir = __dirname;
+  return {
+    name: 'transform-v2-headers',
+    apply: 'build',
+    configResolved(config) {
+      rootDir = config.root;
+      outDir = config.build.outDir;
+    },
+    closeBundle() {
+      if (!enableAi) return;
+      const resolvedOut = path.isAbsolute(outDir) ? outDir : path.resolve(rootDir, outDir);
+      const headersPath = path.join(resolvedOut, '_headers');
+      if (!fs.existsSync(headersPath)) return;
+      const src = fs.readFileSync(headersPath, 'utf8');
+      const next = src.replace(
+        /connect-src 'self' data: blob:;/g,
+        "connect-src 'self' data: blob: http://127.0.0.1:* http://localhost:*;",
+      );
+      if (next !== src) {
+        fs.writeFileSync(headersPath, next, 'utf8');
+      }
+    },
+  };
+}
+
 const enableAiBuild = Boolean(process.env.VITEST) || process.env.VITE_ENABLE_AI === 'true';
+const enableTestHooks = !process.env.VITEST && process.env.VITE_TEST_HOOKS === 'true';
+const enableMutantHarness = !process.env.VITEST && process.env.VITE_MUTANT_HARNESS === 'true';
+if (enableMutantHarness && !enableTestHooks) {
+  throw new Error(
+    'Build refused: VITE_MUTANT_HARNESS=true requires VITE_TEST_HOOKS=true so mutants can never compile into release artifacts.',
+  );
+}
 const appVersion: string = (() => {
   try {
     const pkg = JSON.parse(fs.readFileSync(path.resolve(__dirname, 'package.json'), 'utf8')) as { version?: string };
@@ -101,8 +140,10 @@ export default defineConfig({
   define: {
     __FREE2DCAD_ENABLE_AI__: JSON.stringify(enableAiBuild),
     __FREE2DCAD_APP_VERSION__: JSON.stringify(appVersion),
+    __FREE2DCAD_TEST_HOOKS__: JSON.stringify(enableTestHooks),
+    __FREE2DCAD_MUTANT_HARNESS__: JSON.stringify(enableMutantHarness),
   },
-  plugins: [gateAiPanelForV1(enableAiBuild), react(), stampSwCacheVersion()],
+  plugins: [gateAiPanelForV1(enableAiBuild), react(), stampSwCacheVersion(), transformV2Headers(enableAiBuild)],
   resolve: {
     alias: {
       '@geom': path.resolve(__dirname, 'src/libs/geom'),

@@ -21,6 +21,7 @@ const ALLOWED_LICENSES = new Set([
   'GPL-3.0-only',
   'GPL-3.0-or-later',
   'LGPL-3.0-or-later',
+  'MPL-2.0',
   'MIT OR Apache-2.0',
   '(MIT OR CC0-1.0)',
   '(MIT OR Apache-2.0)',
@@ -48,7 +49,11 @@ function isAllowed(lic) {
   return false;
 }
 
-const nodeModulesDir = path.resolve(process.cwd(), 'node_modules');
+const dirIdx = process.argv.indexOf('--dir');
+const customDir = dirIdx >= 0 && process.argv[dirIdx + 1] ? process.argv[dirIdx + 1] : null;
+const nodeModulesDir = customDir
+  ? path.resolve(process.cwd(), customDir)
+  : path.resolve(process.cwd(), 'node_modules');
 const found = [];
 const violations = [];
 

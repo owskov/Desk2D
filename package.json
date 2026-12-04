@@ -19,6 +19,12 @@
     "test:watch": "vitest",
     "typecheck": "tsc --noEmit",
     "check-licenses": "node scripts/check-licenses.mjs",
+    "test:lab:build": "node test-lab/scripts/build-profiles.mjs --verify-mutant-guard",
+    "test:lab:matrices": "node test-lab/matrices/generate-matrices.mjs",
+    "test:lab:packs": "node test-lab/fixtures/producer.mjs",
+    "test:lab:tier0": "node test-lab/scripts/run-suite.mjs --tier 0 --skip-build",
+    "test:lab:tier1": "node test-lab/scripts/run-suite.mjs --tier 1 --skip-build",
+    "test:lab:mutants": "node test-lab/scripts/run-mutants.mjs",
     "release:bump": "node scripts/bump-version.mjs",
     "release:package": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/package-v1-release.ps1"
   },

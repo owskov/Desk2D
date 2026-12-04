@@ -771,7 +771,7 @@ export const V4StudioDialog: React.FC<V4StudioDialogProps> = ({
             </div>
 
             <label>
-              Import Custom AutoCAD `.PAT` Hatch Pattern:
+              Import Custom `.PAT` Hatch Pattern:
               <textarea rows={3} value={patInput} onChange={(e) => setPatInput(e.target.value)} style={{ width: '100%', fontFamily: 'monospace' }} />
             </label>
             <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>

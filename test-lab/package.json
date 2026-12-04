@@ -1,0 +1,23 @@
+{
+  "name": "desk2d-test-lab",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "license": "GPL-3.0-or-later",
+  "description": "Isolated Desk2D Test Lab — Playwright/Edge E2E, Independent CAD/DWG Oracles, MCP & Live Bridge Barrier Proxy, Seeded Mutants, and 3-Mode Luna Producer->Consumer Harness.",
+  "scripts": {
+    "build:profiles": "node scripts/build-profiles.mjs",
+    "typecheck:agent": "node scripts/typecheck-agent.mjs",
+    "test:tier0": "node scripts/run-suite.mjs --tier 0",
+    "test:tier1": "node scripts/run-suite.mjs --tier 1",
+    "test:mutants": "node scripts/run-mutants.mjs",
+    "pilot:luna": "node luna/pilotRunner.mjs",
+    "replay": "node luna/replayRunner.mjs"
+  },
+  "dependencies": {
+    "playwright-core": "^1.52.0"
+  },
+  "devDependencies": {
+    "@types/node": "^22.15.0"
+  }
+}

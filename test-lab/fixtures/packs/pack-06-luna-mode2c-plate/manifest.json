@@ -1,0 +1,81 @@
+{
+  "taskId": "pack-06-luna-mode2c-plate",
+  "mode": "2C_BuiltIn_AiAssistantPanel",
+  "fixture": null,
+  "preconditions": {
+    "space": "model",
+    "startBlank": true
+  },
+  "intent": "Create a rectangular plate 120x80 at origin with a center bolt hole radius 12.",
+  "expectedMinEntities": 2,
+  "oracle": {
+    "postconditions": [
+      {
+        "kind": "entityCount",
+        "type": "polyline",
+        "eq": 1
+      },
+      {
+        "kind": "entityCount",
+        "type": "circle",
+        "eq": 1
+      },
+      {
+        "kind": "geom",
+        "select": {
+          "type": "polyline"
+        },
+        "predicate": "area",
+        "value": 9600,
+        "tol": 0.05,
+        "quantifier": "all"
+      },
+      {
+        "kind": "geom",
+        "select": {
+          "type": "polyline"
+        },
+        "predicate": "bbox",
+        "value": {
+          "minX": 0,
+          "minY": 0,
+          "maxX": 120,
+          "maxY": 80
+        },
+        "tol": 0.01,
+        "quantifier": "all"
+      },
+      {
+        "kind": "geom",
+        "select": {
+          "type": "circle"
+        },
+        "predicate": "radius",
+        "value": 12,
+        "tol": 0.001,
+        "quantifier": "all"
+      },
+      {
+        "kind": "geom",
+        "select": {
+          "type": "circle"
+        },
+        "predicate": "center",
+        "value": {
+          "x": 60,
+          "y": 40
+        },
+        "tol": 0.01,
+        "quantifier": "all"
+      }
+    ],
+    "consoleErrors": 0,
+    "cspViolations": 0
+  },
+  "budget": {
+    "maxActions": 20,
+    "maxTokens": 20000,
+    "maxWallSec": 180
+  },
+  "seed": 606
+}

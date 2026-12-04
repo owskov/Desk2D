@@ -1,0 +1,23 @@
+{
+  "version": 1,
+  "generatedBy": "test-lab/fixtures/producer.mjs",
+  "manifests": {
+    "pack-01-golden-lossless/manifest.json": "fac559deacf969008b735c262d2ca0e826f16c5d13fb9fb873daeba7b8c49ea2",
+    "pack-02-arch-fiducials/manifest-mode2b.json": "a870c33beec4141feb711eb9801773e592d931618d3c06e06d29a5843a2bad96",
+    "pack-02-arch-fiducials/manifest.json": "bedb7522fca6a48436e998b289e08f7558dbf3433522eb51dc263861c0873a74",
+    "pack-03-interop-adversarial/manifest.json": "bafcb5ee1f6a44395b23d080c0e572559d148d3d6b514d18cae492947d353fe3",
+    "pack-04-scripting-parametric/manifest.json": "24e836c785af5a627b0885854e2492aa2fbc40f92be735bf689107a7cf7a6eaf",
+    "pack-05-heavy-stress/manifest.json": "ce330526226ba60e9b6c314b37ac091ccf77e7c8d53c097749878edbdd2d8955",
+    "pack-06-luna-mode2c-plate/manifest.json": "f93b5cfef63b5f97a257a15fb87098716ff909c2581b4db0cdfcb6d57985a28d",
+    "pack-07-bulge-explode/manifest.json": "5aaa98ffbd488e48b904e111884b7b4c641493b96080014bf315e1352ba65f8a"
+  },
+  "fixtures": {
+    "pack-01-golden-lossless/lossless-ac1004.f2d": "88cb74ae3af808eaddcd7b91e4559f38a4e0c6877d23b5f4717267c716ec1f8c",
+    "pack-02-arch-fiducials/arch-fiducials.f2d": "294b066be8586131af806591eee1e4b1bb1598ccfdccd64814e7ad6a57eabe9d",
+    "pack-03-interop-adversarial/large-unicode.dxf": "bfa8498f19402bc024c597f1f5150eb30406e3853f7fa6ccbfbc00966e18bd8c",
+    "pack-04-scripting-parametric/plate.scr": "a02fef9275279b266f18bcf32988231e10ff50cdfb206053f2e59b1160181d30",
+    "pack-04-scripting-parametric/cross.lsp": "8f988906b3ca220ea9e798a6dc2169912639e4c5c224b3a86765f2f3def5e3ef",
+    "pack-05-heavy-stress/heavy-105k.f2d": "9634fae39535c60e25e978018b17a72af156c0dbf5837323342cd32e31a93c97",
+    "pack-07-bulge-explode/bulge-explode.f2d": "f29b62f6bd31ef69e3f4a28f8a0d71c7a4af343bb8326cc64524da2c0b19d1ca"
+  }
+}

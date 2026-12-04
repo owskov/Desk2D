@@ -1,6 +1,13 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { BBox } from '@geom/index';
 import { CadDocument } from '@core/index';
+import {
+  isMutantActive,
+  registerTestHookProviders,
+  TestBridgeState,
+  TEST_HOOKS_ENABLED,
+  waitBridgeDebounceGate,
+} from '@core/testHooks';
 import {
   AI_PROVIDER_PRESETS,
   AgentUiContext,
@@ -70,6 +77,7 @@ interface AiAssistantPanelProps {
   onUndo: () => void;
   onCaptureCanvasSnapshot?: () => string | null;
   onLog?: (lines: string[]) => void;
+  onTestBridgeState?: (patch: Partial<TestBridgeState>) => void;
   onClose: () => void;
 }
 
@@ -100,6 +108,7 @@ export const AiAssistantPanel: React.FC<AiAssistantPanelProps> = ({
   onUndo,
   onCaptureCanvasSnapshot,
   onLog,
+  onTestBridgeState,
   onClose,
 }) => {
   const [settings, setSettings] = useState<AiAssistantSettings>(() => loadAiSettings());
@@ -130,7 +139,17 @@ export const AiAssistantPanel: React.FC<AiAssistantPanelProps> = ({
   const [bridgeDetail, setBridgeDetail] = useState('Off (loopback only)');
   const [bridgeBoundTabId, setBridgeBoundTabId] = useState<string | null>(null);
   const [bridgeBoundTabName, setBridgeBoundTabName] = useState<string>('');
-  const [bridgeHasConflict, setBridgeHasConflict] = useState<boolean>(false);
+  const [bridgeHasConflict, setBridgeHasConflictRaw] = useState<boolean>(false);
+  const setBridgeHasConflict = useCallback((val: boolean) => {
+    if (val && typeof __FREE2DCAD_MUTANT_HARNESS__ !== 'undefined' && __FREE2DCAD_MUTANT_HARNESS__ && isMutantActive('M11_BRIDGE_CONFLICT_DROP')) {
+      bridgeConflictRef.current = false;
+      return;
+    }
+    setBridgeHasConflictRaw(val);
+  }, []);
+  const testSseConnectCountRef = useRef<number>(0);
+  const testLastSseDocUpdateVersionRef = useRef<number | null>(null);
+  const testLastSseDocUpdateCountRef = useRef<number>(0);
   const [hasBridgeHandle, setHasBridgeHandle] = useState<boolean>(false);
   const [bridgeManualOp, setBridgeManualOp] = useState<'push' | 'pull' | null>(null);
 
@@ -486,7 +505,12 @@ export const AiAssistantPanel: React.FC<AiAssistantPanelProps> = ({
     if (!snap || snap.mutationBlockReason) return;
 
     const lastApplied = lastBridgeAppliedRef.current;
-    if (lastApplied && lastApplied.tabId === boundId && lastApplied.revision === snap.editRevision) {
+    if (
+      !(typeof __FREE2DCAD_MUTANT_HARNESS__ !== 'undefined' && __FREE2DCAD_MUTANT_HARNESS__ && isMutantActive('M12_BRIDGE_ECHO_LOOP')) &&
+      lastApplied &&
+      lastApplied.tabId === boundId &&
+      lastApplied.revision === snap.editRevision
+    ) {
       return;
     }
 
@@ -594,9 +618,11 @@ export const AiAssistantPanel: React.FC<AiAssistantPanelProps> = ({
         if (err.serverVersion !== null) {
           bridgeServerVersionRef.current = err.serverVersion;
         }
-        bridgeConflictRef.current = true;
-        setBridgeHasConflict(true);
-        setBridgeDetail(`Conflict: ${err.message} Click Push to MCP or Pull to resolve.`);
+        if (!(typeof __FREE2DCAD_MUTANT_HARNESS__ !== 'undefined' && __FREE2DCAD_MUTANT_HARNESS__ && isMutantActive('M11_BRIDGE_CONFLICT_DROP'))) {
+          bridgeConflictRef.current = true;
+          setBridgeHasConflict(true);
+          setBridgeDetail(`Conflict: ${err.message} Click Push to MCP or Pull to resolve.`);
+        }
       } else if (sseSeenVer !== null && (expectedVersion === null || sseSeenVer > expectedVersion)) {
         bridgeServerVersionRef.current = Math.max(bridgeServerVersionRef.current ?? 0, sseSeenVer);
         bridgeAnchoredToServerRef.current = false;
@@ -680,21 +706,33 @@ export const AiAssistantPanel: React.FC<AiAssistantPanelProps> = ({
     if (!handle || bridgeStatus !== 'connected' || !boundId || activeTabId !== boundId) return;
     if (mutationBlockReason || bridgeConflictRef.current || bridgeManualOpInFlightRef.current) return;
     const lastApplied = lastBridgeAppliedRef.current;
-    if (lastApplied && lastApplied.tabId === boundId && lastApplied.revision === activeTabRevision) {
+    if (
+      !(typeof __FREE2DCAD_MUTANT_HARNESS__ !== 'undefined' && __FREE2DCAD_MUTANT_HARNESS__ && isMutantActive('M12_BRIDGE_ECHO_LOOP')) &&
+      lastApplied &&
+      lastApplied.tabId === boundId &&
+      lastApplied.revision === activeTabRevision
+    ) {
       return;
     }
     const scheduledOpSeq = bridgeOpSeqRef.current;
     let timerFired = false;
     const timer = window.setTimeout(() => {
       timerFired = true;
-      if (
-        bridgeHandleRef.current !== handle ||
-        bridgeBoundTabIdRef.current !== boundId ||
-        bridgeOpSeqRef.current !== scheduledOpSeq
-      ) {
-        return;
+      const runFlush = () => {
+        if (
+          bridgeHandleRef.current !== handle ||
+          bridgeBoundTabIdRef.current !== boundId ||
+          bridgeOpSeqRef.current !== scheduledOpSeq
+        ) {
+          return;
+        }
+        void flushBoundAutoSyncRef.current();
+      };
+      if (TEST_HOOKS_ENABLED) {
+        void waitBridgeDebounceGate().then(runFlush);
+      } else {
+        runFlush();
       }
-      void flushBoundAutoSyncRef.current();
     }, 50);
     return () => {
       window.clearTimeout(timer);
@@ -1290,8 +1328,28 @@ export const AiAssistantPanel: React.FC<AiAssistantPanelProps> = ({
         clientSessionId: bridgeClientSessionIdRef.current,
         retiredClientIds: retiredBridgeClientIdsRef.current,
         signal: connectAc.signal,
+        onSseStateChange: (sseConnected) => {
+          if (TEST_HOOKS_ENABLED) {
+            onTestBridgeState?.({
+              sseConnected,
+              serverEpoch: bridgeServerEpochRef.current,
+              serverVersion: bridgeServerVersionRef.current,
+              syncSeq: uiSyncSeqRef.current,
+            });
+          }
+        },
         onConnected: (meta) => {
           if (!mountedRef.current || bridgeHandleRef.current !== handle) return;
+          if (TEST_HOOKS_ENABLED) {
+            testSseConnectCountRef.current += 1;
+            onTestBridgeState?.({
+              sseConnected: true,
+              sseConnectCount: testSseConnectCountRef.current,
+              serverEpoch: meta.serverEpoch ?? bridgeServerEpochRef.current,
+              serverVersion: meta.serverVersion ?? bridgeServerVersionRef.current,
+              syncSeq: uiSyncSeqRef.current,
+            });
+          }
           if (!meta.isReconnect) return;
 
           const curBoundId = bridgeBoundTabIdRef.current;
@@ -1603,6 +1661,12 @@ export const AiAssistantPanel: React.FC<AiAssistantPanelProps> = ({
           }
         },
         onDocUpdate: (nextDoc, summary, _sessionId, meta) => {
+          if (TEST_HOOKS_ENABLED) {
+            testLastSseDocUpdateCountRef.current += 1;
+            if (meta.serverVersion !== null) {
+              testLastSseDocUpdateVersionRef.current = meta.serverVersion;
+            }
+          }
           const targetTabId = bridgeBoundTabIdRef.current;
           if (!targetTabId) return;
 
@@ -2534,8 +2598,44 @@ export const AiAssistantPanel: React.FC<AiAssistantPanelProps> = ({
     lastAiCommit.tabId === activeTabId &&
     lastAiCommit.revision === activeTabRevision;
 
+  // Post-commit Live Bridge state push for test harness (tree-shaken in production; AiAssistantPanelStub ignores in v1)
+  useLayoutEffect(() => {
+    if (!TEST_HOOKS_ENABLED || !onTestBridgeState) return;
+    registerTestHookProviders({
+      getBridgeLiveRefs: () => ({
+        serverEpoch: bridgeServerEpochRef.current,
+        serverVersion: bridgeServerVersionRef.current,
+        syncSeq: uiSyncSeqRef.current,
+        sseConnectCount: testSseConnectCountRef.current,
+        lastSseDocUpdateVersion: testLastSseDocUpdateVersionRef.current,
+        lastSseDocUpdateCount: testLastSseDocUpdateCountRef.current,
+      }),
+    });
+    onTestBridgeState({
+      connected: hasBridgeHandle && bridgeStatus === 'connected',
+      status: bridgeHasConflict ? 'conflict' : bridgeStatus,
+      serverEpoch: bridgeServerEpochRef.current,
+      serverVersion: bridgeServerVersionRef.current,
+      syncSeq: uiSyncSeqRef.current,
+      conflict: bridgeHasConflict,
+      boundTabId: bridgeBoundTabId,
+      manualOp: bridgeManualOp,
+      lastError: bridgeStatus === 'error' ? bridgeDetail : null,
+      ...(hasBridgeHandle ? {} : { sseConnected: false }),
+    });
+  }, [
+    onTestBridgeState,
+    hasBridgeHandle,
+    bridgeStatus,
+    bridgeHasConflict,
+    bridgeBoundTabId,
+    bridgeManualOp,
+    bridgeDetail,
+  ]);
+
   return (
     <aside
+      data-testid="ai-panel"
       className="cad-dock-panel right-dock ai-dock"
       aria-label="AI & Voice Drafting Assistant"
       style={hidden ? { display: 'none' } : undefined}
@@ -2567,6 +2667,7 @@ export const AiAssistantPanel: React.FC<AiAssistantPanelProps> = ({
           </button>
           <button
             type="button"
+            data-testid="ai-bridge-toggle"
             className={`ai-icon-btn ${showBridge || bridgeStatus === 'connected' ? 'active' : ''}`}
             onClick={() => {
               setShowBridge((v) => !v);
@@ -2579,6 +2680,7 @@ export const AiAssistantPanel: React.FC<AiAssistantPanelProps> = ({
           </button>
           <button
             type="button"
+            data-testid="ai-settings-toggle"
             className={`ai-icon-btn ${showSettings ? 'active' : ''}`}
             onClick={() => {
               setShowSettings((v) => !v);
@@ -2704,6 +2806,7 @@ export const AiAssistantPanel: React.FC<AiAssistantPanelProps> = ({
             <label htmlFor="bridge-url-input">Loopback Bridge URL</label>
             <input
               id="bridge-url-input"
+              data-testid="bridge-url-input"
               type="text"
               value={bridgeUrl}
               onChange={(e) => setBridgeUrl(e.target.value)}
@@ -2714,6 +2817,7 @@ export const AiAssistantPanel: React.FC<AiAssistantPanelProps> = ({
             <label htmlFor="bridge-token-input">Per-Session Bridge Token</label>
             <input
               id="bridge-token-input"
+              data-testid="bridge-token-input"
               type="password"
               value={bridgeToken}
               onChange={(e) => setBridgeToken(e.target.value)}
@@ -2726,6 +2830,7 @@ export const AiAssistantPanel: React.FC<AiAssistantPanelProps> = ({
               <>
                 <button
                   type="button"
+                  data-testid="bridge-push-btn"
                   className="mini-btn"
                   disabled={bridgeManualOp !== null}
                   onClick={() => void handlePushToBridge(false)}
@@ -2734,6 +2839,7 @@ export const AiAssistantPanel: React.FC<AiAssistantPanelProps> = ({
                 </button>
                 <button
                   type="button"
+                  data-testid="bridge-pull-btn"
                   className="mini-btn"
                   disabled={bridgeManualOp !== null}
                   onClick={() => void handlePullFromBridge()}
@@ -2743,6 +2849,7 @@ export const AiAssistantPanel: React.FC<AiAssistantPanelProps> = ({
                 {bridgeBoundTabId && bridgeBoundTabId !== activeTabId && (
                   <button
                     type="button"
+                    data-testid="bridge-bind-tab-btn"
                     className="mini-btn"
                     disabled={bridgeManualOp !== null}
                     onClick={() => void handlePushToBridge(true)}
@@ -2751,7 +2858,7 @@ export const AiAssistantPanel: React.FC<AiAssistantPanelProps> = ({
                     {bridgeManualOp === 'push' ? 'Binding…' : 'Bind This Tab'}
                   </button>
                 )}
-                <button type="button" className="mini-btn ai-danger-btn" onClick={() => handleDisconnectBridge()}>
+                <button type="button" data-testid="bridge-disconnect-btn" className="mini-btn ai-danger-btn" onClick={() => handleDisconnectBridge()}>
                   Disconnect
                 </button>
               </>
@@ -2759,6 +2866,7 @@ export const AiAssistantPanel: React.FC<AiAssistantPanelProps> = ({
               <>
                 <button
                   type="button"
+                  data-testid="bridge-connect-btn"
                   className="mini-btn ai-primary-btn"
                   disabled={bridgeStatus === 'connecting'}
                   onClick={handleConnectBridge}
@@ -2783,7 +2891,7 @@ export const AiAssistantPanel: React.FC<AiAssistantPanelProps> = ({
                   : ''}
             </div>
           )}
-          <div className={`ai-bridge-status status-${bridgeHasConflict ? 'error' : bridgeStatus}`}>
+          <div data-testid="bridge-status" className={`ai-bridge-status status-${bridgeHasConflict ? 'error' : bridgeStatus}`}>
             Status: <strong>{bridgeHasConflict ? 'conflict' : bridgeStatus}</strong> — {bridgeDetail}
           </div>
         </div>
@@ -2953,6 +3061,7 @@ export const AiAssistantPanel: React.FC<AiAssistantPanelProps> = ({
         <div className="ai-input-row">
           <textarea
             ref={textareaRef}
+            data-testid="ai-prompt-input"
             className={`ai-textarea ${busy ? 'ai-textarea-busy' : ''}`}
             rows={2}
             value={input}
@@ -3003,6 +3112,7 @@ export const AiAssistantPanel: React.FC<AiAssistantPanelProps> = ({
             ) : (
               <button
                 type="button"
+                data-testid="ai-send-btn"
                 className="ai-send-btn"
                 disabled={!input.trim() || voiceModeState === 'transcribing'}
                 onClick={() => void sendPrompt(input, false)}

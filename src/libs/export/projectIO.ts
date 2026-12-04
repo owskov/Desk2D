@@ -6,12 +6,22 @@ import {
   createDefaultLayouts,
   createDefaultSettings,
 } from '@core/index';
+import { isMutantActive } from '@core/testHooks';
 
 export function serializeProject(doc: CadDocument, compact = false): string {
+  let outDoc = doc;
+  if (typeof __FREE2DCAD_MUTANT_HARNESS__ !== 'undefined' && __FREE2DCAD_MUTANT_HARNESS__ && isMutantActive('M07_DRAWORDER_SWAP') && outDoc.entities.length >= 2) {
+    const swapped = [...outDoc.entities];
+    [swapped[0], swapped[1]] = [swapped[1], swapped[0]];
+    outDoc = { ...outDoc, entities: swapped };
+  }
+  if (typeof __FREE2DCAD_MUTANT_HARNESS__ !== 'undefined' && __FREE2DCAD_MUTANT_HARNESS__ && isMutantActive('M08_LAYER_FREEZE_DROP')) {
+    outDoc = { ...outDoc, layers: outDoc.layers.map((l) => ({ ...l, frozen: false })) };
+  }
   const payload = {
     format: 'Free2dCad',
     schemaVersion: 4,
-    document: { ...doc, modifiedAt: new Date().toISOString() },
+    document: { ...outDoc, modifiedAt: new Date().toISOString() },
   };
   return compact ? JSON.stringify(payload) : JSON.stringify(payload, null, 2);
 }

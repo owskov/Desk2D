@@ -36,7 +36,7 @@ export async function exportDocumentToDwgModern(
   const warnings: string[] = [];
   if (requestedVersion !== 'AC1004') {
     warnings.push(
-      `Binary ${requestedVersion} DWG encoding requires a native write-enabled DWG library; exported universal AC1004 binary .dwg${options.includeCompanionDxf ? ' + AC1015 (AutoCAD 2000) companion .dxf (note: v4-only metadata such as section fills/worksheets is simplified in DXF)' : ''}.`,
+      `Binary ${requestedVersion} DWG encoding requires a native write-enabled DWG library; exported universal AC1004 binary .dwg${options.includeCompanionDxf ? ' + AC1015 (R2000) companion .dxf (note: v4-only metadata such as section fills/worksheets is simplified in DXF)' : ''}.`,
     );
   }
   const bytes = writeDwg(doc);

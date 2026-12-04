@@ -103,31 +103,33 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
         <div className="cad-qat">
           <button
             type="button"
+            data-testid="ribbon-new"
             className="qat-btn"
             onClick={() => props.onNewBlank()}
             title={`New Blank ${props.defaultDrawingFormat.toUpperCase()} Drawing (Ctrl+N in App · Alt+N in Web)`}
           >
             + New
           </button>
-          <button type="button" className="qat-btn" onClick={props.onOpenFile} title="Open .dwg, .dxf, or .f2d file (Ctrl+O)">
+          <button type="button" data-testid="ribbon-open" className="qat-btn" onClick={props.onOpenFile} title="Open .dwg, .dxf, or .f2d file (Ctrl+O)">
             <CadIcon name="OPEN" size={14} /> Open DWG/DXF
           </button>
           <button
             type="button"
+            data-testid="ribbon-save"
             className="qat-btn"
             onClick={props.onSaveProject}
             title={`Save .${props.activeSaveFormat} drawing (Ctrl+S)`}
           >
             <CadIcon name="SAVE" size={14} /> Save
           </button>
-          <button type="button" className="qat-btn" onClick={props.onExportDwg} title="Export binary .dwg drawing (DWGOUT)">
+          <button type="button" data-testid="ribbon-dwg" className="qat-btn" onClick={props.onExportDwg} title="Export binary .dwg drawing (DWGOUT)">
             DWG
           </button>
-          <button type="button" className="qat-btn" onClick={() => props.onOpenDialog('plot')} title="Plot / Vector PDF (Ctrl+P)">
+          <button type="button" data-testid="ribbon-pdf" className="qat-btn" onClick={() => props.onOpenDialog('plot')} title="Plot / Vector PDF (Ctrl+P)">
             <CadIcon name="PLOT" size={14} /> PDF
           </button>
           <span className="qat-sep" />
-          <button type="button" className="qat-btn" disabled={!props.canUndo} onClick={props.onUndo} title="Undo (Ctrl+Z)">
+          <button type="button" data-testid="ribbon-undo" className="qat-btn" disabled={!props.canUndo} onClick={props.onUndo} title="Undo (Ctrl+Z)">
             <CadIcon name="UNDO" size={14} />
           </button>
           <button type="button" className="qat-btn" disabled={!props.canRedo} onClick={props.onRedo} title="Redo (Ctrl+Y)">
@@ -177,19 +179,21 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
           </button>
           <button
             type="button"
+            data-testid="ribbon-settings"
             className="qat-btn"
             onClick={() => props.onOpenDialog('units')}
             title="Settings: Default DWG/DXF File Type, Units & DimStyle (OPTIONS)"
           >
             ⚙ Settings
           </button>
-          <button type="button" className="qat-btn" onClick={() => props.onOpenDialog('help')} title="Commands & Keyboard Shortcuts (F1)">
+          <button type="button" data-testid="ribbon-help" className="qat-btn" onClick={() => props.onOpenDialog('help')} title="Commands & Keyboard Shortcuts (F1)">
             ? Help
           </button>
         </div>
         {aiEnabled && (
           <button
             type="button"
+            data-testid="ribbon-ai"
             className={`qat-btn qat-ai-btn ${props.showAiPanel ? 'active' : ''}`}
             onClick={props.onToggleAiPanel}
             title="AI & Voice Drafting Assistant (AICHAT / AI / VOICE)"

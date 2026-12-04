@@ -1,0 +1,51 @@
+{
+  "format": "AC1004",
+  "description": "Independently reviewed AC1004 binary DWG allowed simplification categories (never sourced from writer.ts!).",
+  "allowedCategories": {
+    "blocks_exploded": {
+      "trigger": "Document contains INSERT entities or BLOCK definitions",
+      "noticePattern": "blocks/inserts exploded"
+    },
+    "splines_ellipses_tessellated": {
+      "trigger": "Document contains SPLINE or ELLIPSE entities",
+      "noticePattern": "splines/ellipses tessellated"
+    },
+    "mtext_split": {
+      "trigger": "Document contains MTEXT entities",
+      "noticePattern": "MTEXT split"
+    },
+    "pattern_hatch_to_lines": {
+      "trigger": "Document contains non-SOLID HATCH entities",
+      "noticePattern": "pattern hatches exported as lines"
+    },
+    "xline_ray_finite": {
+      "trigger": "Document contains XLINE or RAY entities",
+      "noticePattern": "XLINE/RAY converted"
+    },
+    "image_outlined": {
+      "trigger": "Document contains IMAGE entities",
+      "noticePattern": "raster IMAGEs converted"
+    },
+    "tolerance_flattened": {
+      "trigger": "Document contains GD&T TOLERANCE entities",
+      "noticePattern": "TOLERANCE frames flattened"
+    },
+    "non_ascii_or_noplot_layers": {
+      "trigger": "Layer name has non-ASCII chars, >31 chars, or printable=false",
+      "noticePattern": "non-ASCII layer names"
+    },
+    "extra_dimstyles_flattened": {
+      "trigger": "Document has >1 dimStyle",
+      "noticePattern": "extra dimstyles flattened"
+    },
+    "mview_omitted": {
+      "trigger": "Paper Space layout has MVIEW viewports",
+      "noticePattern": "MVIEW viewports omitted"
+    },
+    "truecolor_or_lineweight": {
+      "trigger": "Any entity/layer uses non-ACI TrueColor hex or non-default lineweight != 0.25",
+      "noticePattern": "TrueColor snapped to ACI"
+    }
+  },
+  "neverAllowedLossTypes": ["line", "circle", "arc", "polyline", "point", "text"]
+}

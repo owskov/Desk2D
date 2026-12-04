@@ -1,0 +1,143 @@
+#!/usr/bin/env node
+/**
+ * Unified Desk2D Test Lab CLI Runner (Tier 0 < 90s p95 | Tier 1 full deterministic + mutants).
+ * Enforces RC release-blocker preflight BEFORE suites, re-verifies every built artifact SHA-256
+ * against `.builds/manifest.json` (even on `--skip-build`!), separates build time from test time,
+ * and reports first-attempt flakes transparently (`retries = 0`).
+ */
+import fs from 'node:fs';
+import path from 'node:path';
+import { spawnSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
+import { runSuite01 } from '../e2e/01-release-hygiene-and-csp.mjs';
+import { runSuite02 } from '../e2e/02-cad-ui-and-commands-e2e.mjs';
+import { runSuite03 } from '../e2e/03-mcp-and-live-bridge-e2e.mjs';
+import { runSuite04 } from '../e2e/04-hermetic-launcher-pwa-crash-e2e.mjs';
+import { verifyBuildManifestArtifacts } from './build-profiles.mjs';
+import { runMutantGate } from './run-mutants.mjs';
+import { collectAllPackHashes } from '../fixtures/producer.mjs';
+import { LAB_ROOT, REPO_ROOT, RUNS_DIR, loadXfailRegistry } from '../harness/runner.mjs';
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+
+function parseArg(flag, fallback) {
+  const idx = process.argv.indexOf(flag);
+  return idx >= 0 && process.argv[idx + 1] ? process.argv[idx + 1] : fallback;
+}
+
+async function main() {
+  const tier = Number(parseArg('--tier', '0'));
+  const releaseCandidate = process.argv.includes('--release-candidate');
+  const skipBuild = process.argv.includes('--skip-build');
+  const includeMutants = process.argv.includes('--with-mutants') || tier >= 1;
+  const requiredProfiles = includeMutants
+    ? ['v1', 'v1-test', 'v2', 'v2-test', 'mutants', 'agent']
+    : ['v1', 'v1-test', 'v2', 'v2-test', 'agent'];
+
+  // 1. Fail-fast RC Release-Blocker Preflight BEFORE running suites!
+  const registry = loadXfailRegistry();
+  const unresolvedReleaseBlockers = releaseCandidate
+    ? Array.from(registry.byId.values())
+        .filter((d) => d.releaseBlocking === true && d.status !== 'fixed')
+        .map((d) => `${d.id} (status=${d.status})`)
+    : [];
+  if (releaseCandidate && unresolvedReleaseBlockers.length > 0) {
+    console.error(`[run-suite] RC PREFLIGHT BLOCKED — unresolved releaseBlocking defects: ${unresolvedReleaseBlockers.join(', ')}`);
+    process.exit(1);
+  }
+
+  // 2. Build (or re-verify exact SHA-256 of every built artifact on --skip-build!)
+  const tBuild0 = Date.now();
+  if (!skipBuild) {
+    console.log(`[run-suite] Building isolated profiles for Tier ${tier}...`);
+    const b = spawnSync(
+      process.execPath,
+      [path.join(LAB_ROOT, 'scripts', 'build-profiles.mjs'), '--profiles', requiredProfiles.join(',')],
+      { cwd: REPO_ROOT, stdio: 'inherit' },
+    );
+    if (b.status !== 0) process.exit(b.status ?? 1);
+  }
+  const buildMs = Date.now() - tBuild0;
+
+  // Always verify EVERY built file hash on disk against `.builds/manifest.json` + compute live content-aware worktree fingerprint!
+  // On `--release-candidate`, stale build provenance (any profile or top-level worktree mismatch) fails fast immediately!
+  const verifiedBuild = verifyBuildManifestArtifacts(requiredProfiles, { requireLiveWorktreeMatch: releaseCandidate });
+  const fixturePackHashes = collectAllPackHashes();
+
+  const tTest0 = Date.now();
+  const agentTc = spawnSync(process.execPath, [path.join(LAB_ROOT, 'scripts', 'typecheck-agent.mjs')], {
+    cwd: REPO_ROOT,
+    stdio: 'inherit',
+  });
+  if (agentTc.status !== 0) process.exit(agentTc.status ?? 1);
+
+  const suiteSummaries = [];
+  suiteSummaries.push((await runSuite01({ releaseCandidate })).summary);
+  suiteSummaries.push((await runSuite02({ tier, releaseCandidate })).summary);
+  suiteSummaries.push((await runSuite03({ tier, releaseCandidate })).summary);
+  if (tier >= 1) {
+    suiteSummaries.push((await runSuite04({ releaseCandidate })).summary);
+  }
+
+  let mutantReport = null;
+  if (includeMutants) {
+    mutantReport = (await runMutantGate({ releaseCandidate })).report;
+  }
+
+  const testMs = Date.now() - tTest0;
+  const allSuitesOk = suiteSummaries.every((s) => s.ok);
+  const mutantsOk = !mutantReport || mutantReport.ok;
+  const provenanceOk = !releaseCandidate || verifiedBuild.worktreeMatchesBuild;
+  const overallOk = allSuitesOk && mutantsOk && unresolvedReleaseBlockers.length === 0 && provenanceOk;
+
+  const summary = {
+    tier,
+    releaseCandidate,
+    ok: overallOk,
+    unresolvedReleaseBlockers,
+    provenance: {
+      commitSha: verifiedBuild.liveProvenance.commitSha,
+      gitDirty: verifiedBuild.liveProvenance.gitDirty,
+      buildWorktreeFingerprint: verifiedBuild.manifest.worktreeFingerprint,
+      liveWorktreeFingerprint: verifiedBuild.liveProvenance.worktreeFingerprint,
+      worktreeMatchesBuild: verifiedBuild.worktreeMatchesBuild,
+      artifactHashesVerified: true,
+      verifiedProfiles: verifiedBuild.verifiedProfiles,
+      buildManifestSha256: verifiedBuild.buildManifestSha256,
+      builtAt: verifiedBuild.manifest.builtAt,
+      fixturePackHashes,
+    },
+    buildMs,
+    testMs,
+    suites: suiteSummaries.map((s) => ({ suite: s.suite, ok: s.ok, counts: s.counts, totalMs: s.totalMs })),
+    mutants: mutantReport
+      ? {
+          ok: mutantReport.ok,
+          killed: mutantReport.killed,
+          total: mutantReport.total,
+          invalidKills: mutantReport.invalidKills,
+          falseAnomalies: mutantReport.baselineFalseAnomalies,
+        }
+      : null,
+  };
+
+  fs.mkdirSync(RUNS_DIR, { recursive: true });
+  const summaryPath = path.join(RUNS_DIR, `${new Date().toISOString().replace(/[:.]/g, '-')}_tier${tier}-summary.json`);
+  fs.writeFileSync(summaryPath, JSON.stringify(summary, null, 2) + '\n', 'utf8');
+
+  console.log('\n============================================================');
+  console.log(`Desk2D Test Lab Tier ${tier}: ${overallOk ? 'PASS' : 'FAIL'} (build=${buildMs}ms, test=${testMs}ms)`);
+  for (const s of summary.suites) {
+    console.log(`  - ${s.suite}: ${s.ok ? 'PASS' : 'FAIL'} ${JSON.stringify(s.counts)} (${s.totalMs}ms)`);
+  }
+  if (summary.mutants) {
+    console.log(
+      `  - 15-Mutant Gate: ${summary.mutants.ok ? 'PASS' : 'FAIL'} killed=${summary.mutants.killed}/${summary.mutants.total}, invalidKills=${summary.mutants.invalidKills}, falseAnomalies=${summary.mutants.falseAnomalies}`,
+    );
+  }
+  console.log(`Report: ${summaryPath}`);
+  console.log('============================================================');
+  process.exit(overallOk ? 0 : 1);
+}
+
+main();

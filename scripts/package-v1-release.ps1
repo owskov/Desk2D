@@ -44,12 +44,16 @@ if (-not $OutDir) {
 
 Write-Host "=== Desk2D v$Version Release Packager (Windows x64, GPL-3.0-or-later, Clean v1 without AI) ==="
 
-# 1. Build clean v1 production bundle (VITE_ENABLE_AI explicitly disabled)
+# 1. Build clean v1 production bundle (VITE_ENABLE_AI, VITE_TEST_HOOKS, VITE_MUTANT_HARNESS explicitly disabled)
 if (-not $SkipBuild) {
-  Write-Host '[1/5] Building clean v1 dist/ (AI disabled)...'
+  Write-Host '[1/5] Building clean v1 dist/ (AI & test hooks disabled)...'
   $prevEnableAi = $env:VITE_ENABLE_AI
+  $prevTestHooks = $env:VITE_TEST_HOOKS
+  $prevMutantHarness = $env:VITE_MUTANT_HARNESS
   try {
     $env:VITE_ENABLE_AI = 'false'
+    $env:VITE_TEST_HOOKS = 'false'
+    Remove-Item Env:VITE_MUTANT_HARNESS -ErrorAction SilentlyContinue
     Push-Location $repoRoot
     try {
       & npm.cmd run build
@@ -60,11 +64,9 @@ if (-not $SkipBuild) {
       Pop-Location
     }
   } finally {
-    if ($null -eq $prevEnableAi) {
-      Remove-Item Env:VITE_ENABLE_AI -ErrorAction SilentlyContinue
-    } else {
-      $env:VITE_ENABLE_AI = $prevEnableAi
-    }
+    if ($null -eq $prevEnableAi) { Remove-Item Env:VITE_ENABLE_AI -ErrorAction SilentlyContinue } else { $env:VITE_ENABLE_AI = $prevEnableAi }
+    if ($null -eq $prevTestHooks) { Remove-Item Env:VITE_TEST_HOOKS -ErrorAction SilentlyContinue } else { $env:VITE_TEST_HOOKS = $prevTestHooks }
+    if ($null -eq $prevMutantHarness) { Remove-Item Env:VITE_MUTANT_HARNESS -ErrorAction SilentlyContinue } else { $env:VITE_MUTANT_HARNESS = $prevMutantHarness }
   }
 } else {
   Write-Host '[1/5] Skipping build (-SkipBuild); validating existing dist/...'
@@ -76,18 +78,31 @@ if (-not (Test-Path -LiteralPath $distIndex -PathType Leaf)) {
   throw "dist/index.html not found at '$distIndex'. Run without -SkipBuild first."
 }
 
-# Hard guardrail: confirm AI panel & agent runtime were completely tree-shaken out of v1 dist/
+# Hard guardrail: confirm AI panel, Live Bridge, test hooks & mutants were completely tree-shaken out of v1 dist/
 $jsBundles = Get-ChildItem -Path (Join-Path $distDir 'assets') -Filter '*.js' -File
-$aiLeakMarkers = @('AI & Voice Drafting Assistant', 'Ollama / OpenAI', 'Live MCP Co-pilot Bridge', 'AICHAT')
+$forbiddenMarkers = @(
+  'AI & Voice Drafting Assistant',
+  'Ollama / OpenAI',
+  'Live MCP Co-pilot Bridge',
+  'AICHAT',
+  'sync-from-ui',
+  'EventSource',
+  '__DESK2D_TEST__',
+  '__DESK2D_MUTANT_ACTIVE__'
+)
+$forbiddenRegex = '\b(?:M01_CROSSING_INVERT|M02_GRIP_DROP_OFFSET|M03_DPR_WRONG_DIVISOR|M04_SNAP_DISABLED|M05_GEOM_BULGE_SIGN|M06_FILLET_RADIUS_EPS|M07_DRAWORDER_SWAP|M08_LAYER_FREEZE_DROP|M09_DWG_UNDECLARED_DROP|M10_UNDO_SKIP|M11_BRIDGE_CONFLICT_DROP|M12_BRIDGE_ECHO_LOOP|M13_AUTOSAVE_CORRUPT|M14_PAPER_SPACE_ALLOW_DRAW|M15_LOCKED_LAYER_DELETE|isMutantActive)\b'
 foreach ($jf in $jsBundles) {
   $content = Get-Content -LiteralPath $jf.FullName -Raw -Encoding UTF8
-  foreach ($marker in $aiLeakMarkers) {
+  foreach ($marker in $forbiddenMarkers) {
     if ($content.Contains($marker)) {
-      throw "Clean v1 verification FAILED: found AI marker '$marker' inside $($jf.Name). Rebuild with VITE_ENABLE_AI=false."
+      throw "Clean v1 verification FAILED: found forbidden marker '$marker' inside $($jf.Name). Rebuild with VITE_ENABLE_AI=false and VITE_TEST_HOOKS=false."
     }
   }
+  if ($content -match $forbiddenRegex) {
+    throw "Clean v1 verification FAILED: found forbidden mutant identifier '$($Matches[0])' inside $($jf.Name)."
+  }
 }
-Write-Host "    Verified clean v1 dist/: $($jsBundles.Count) JS chunk(s), zero AI/agent UI markers."
+Write-Host "    Verified clean v1 dist/: $($jsBundles.Count) JS chunk(s), zero AI/Bridge/test-hook/mutant markers."
 
 # 2. Verify full official GNU GPL v3 LICENSE
 $licenseFile = Join-Path $repoRoot 'LICENSE'
@@ -116,7 +131,15 @@ function Add-DirectoryToZip {
   if (Test-Path -LiteralPath $ZipPath) { Remove-Item -LiteralPath $ZipPath -Force }
   $srcFull = (Resolve-Path -LiteralPath $SourceDir).Path.TrimEnd('\', '/')
   $excludeDirSet = @{}
-  foreach ($d in $ExcludeDirs) { $excludeDirSet[$d.ToLowerInvariant()] = $true }
+  $excludeDirGlobs = @()
+  foreach ($d in $ExcludeDirs) {
+    $dl = $d.ToLowerInvariant()
+    if ($dl.Contains('*') -or $dl.Contains('?')) {
+      $excludeDirGlobs += $dl
+    } else {
+      $excludeDirSet[$dl] = $true
+    }
+  }
   $excludeExtSet = @{}
   foreach ($e in $ExcludeExtensions) { $excludeExtSet[$e.ToLowerInvariant()] = $true }
 
@@ -130,6 +153,11 @@ function Add-DirectoryToZip {
         $name = [System.IO.Path]::GetFileName($sub).ToLowerInvariant()
         $relDir = $sub.Substring($srcFull.Length).TrimStart('\', '/').Replace('\', '/').ToLowerInvariant()
         if ($excludeDirSet.ContainsKey($name) -or $excludeDirSet.ContainsKey($relDir)) { continue }
+        $matchedGlob = $false
+        foreach ($g in $excludeDirGlobs) {
+          if ($name -like $g -or $relDir -like $g) { $matchedGlob = $true; break }
+        }
+        if ($matchedGlob) { continue }
         $stack.Push($sub)
       }
       foreach ($file in [System.IO.Directory]::GetFiles($cur)) {
@@ -226,7 +254,7 @@ GPL v3.0 CORRESPONDING SOURCE CODE
     -SourceDir $repoRoot `
     -ZipPath $sourceZipPath `
     -RootPrefix "desk2d-source-v$Version" `
-    -ExcludeDirs @('.git', 'node_modules', 'dist', 'dist-agent', 'release', 'coverage', '.vite', 'public/wasm', 'src-tauri/target') `
+    -ExcludeDirs @('.git', 'node_modules', 'dist', 'dist-agent', 'dist-v*', 'dist-mutants', 'release', 'coverage', '.vite', 'public/wasm', 'src-tauri/target', 'test-lab', 'playwright-report', 'test-results', '.playwright*', '.wrangler') `
     -ExcludeExtensions @('.tsbuildinfo')
 
   $thirdPartyNotes = @"

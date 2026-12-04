@@ -1,0 +1,295 @@
+{
+  "format": "Free2dCad",
+  "schemaVersion": 3,
+  "document": {
+    "id": "producer_LosslessAC1004",
+    "name": "LosslessAC1004",
+    "createdAt": "2026-12-03T00:00:00.000Z",
+    "modifiedAt": "2026-12-03T00:00:00.000Z",
+    "currentLayer": "0",
+    "activeSpace": "model",
+    "camera": {
+      "x": 250,
+      "y": 150,
+      "zoom": 1.5
+    },
+    "ucs": {
+      "origin": {
+        "x": 0,
+        "y": 0
+      },
+      "rotation": 0
+    },
+    "tiledVports": "single",
+    "settings": {
+      "units": "mm",
+      "precision": 2,
+      "gridVisible": true,
+      "gridSpacing": 10,
+      "snapEnabled": false,
+      "snapSpacing": 10,
+      "ortho": false,
+      "polar": false,
+      "polarAngleDeg": 45,
+      "osnapEnabled": true,
+      "otrack": true,
+      "dynInput": true,
+      "showLineweights": false,
+      "filletRadius": 10,
+      "chamferDist1": 10,
+      "chamferDist2": 10,
+      "osnapModes": {
+        "endpoint": true,
+        "midpoint": true,
+        "center": true,
+        "geometricCenter": true,
+        "quadrant": true,
+        "intersection": true,
+        "perpendicular": true,
+        "tangent": true,
+        "extension": false,
+        "parallel": false,
+        "insertion": true,
+        "node": true,
+        "nearest": false
+      }
+    },
+    "layers": [
+      {
+        "name": "0",
+        "color": "#ffffff",
+        "linetype": "CONTINUOUS",
+        "lineweight": 0.25,
+        "visible": true,
+        "frozen": false,
+        "locked": false,
+        "printable": true
+      }
+    ],
+    "blocks": {},
+    "dimStyles": [
+      {
+        "name": "Standard",
+        "textHeight": 3.5,
+        "arrowSize": 2.5,
+        "extOffset": 1.25,
+        "extExtend": 2,
+        "precision": 2,
+        "unitSuffix": ""
+      }
+    ],
+    "textStyles": [
+      {
+        "name": "Standard",
+        "fontFamily": "sans-serif",
+        "height": 0,
+        "widthFactor": 1,
+        "obliqueDeg": 0,
+        "bold": false,
+        "italic": false
+      }
+    ],
+    "currentTextStyle": "Standard",
+    "layouts": [
+      {
+        "id": "layout_empty",
+        "name": "Layout1",
+        "paperSize": "A4",
+        "orientation": "landscape",
+        "viewports": [],
+        "paperEntities": []
+      }
+    ],
+    "constraints": [],
+    "entities": [
+      {
+        "ltscale": 1,
+        "id": "e_line1",
+        "type": "line",
+        "layer": "0",
+        "color": "BYLAYER",
+        "linetype": "CONTINUOUS",
+        "lineweight": 0.25,
+        "p1": {
+          "x": 0,
+          "y": 0
+        },
+        "p2": {
+          "x": 100,
+          "y": 0
+        }
+      },
+      {
+        "ltscale": 1,
+        "id": "e_line2",
+        "type": "line",
+        "layer": "0",
+        "color": "BYLAYER",
+        "linetype": "CONTINUOUS",
+        "lineweight": 0.25,
+        "p1": {
+          "x": 100,
+          "y": 0
+        },
+        "p2": {
+          "x": 100,
+          "y": 60
+        }
+      },
+      {
+        "ltscale": 1,
+        "id": "e_cir1",
+        "type": "circle",
+        "layer": "0",
+        "color": "BYLAYER",
+        "linetype": "CONTINUOUS",
+        "lineweight": 0.25,
+        "center": {
+          "x": 50,
+          "y": 30
+        },
+        "radius": 15
+      },
+      {
+        "ltscale": 1,
+        "id": "e_arc_ccw",
+        "type": "arc",
+        "layer": "0",
+        "color": "BYLAYER",
+        "linetype": "CONTINUOUS",
+        "lineweight": 0.25,
+        "center": {
+          "x": 20,
+          "y": 30
+        },
+        "radius": 10,
+        "startAngle": 0,
+        "endAngle": 1.5707963267948966,
+        "clockwise": false
+      },
+      {
+        "ltscale": 1,
+        "id": "e_arc_cw",
+        "type": "arc",
+        "layer": "0",
+        "color": "BYLAYER",
+        "linetype": "CONTINUOUS",
+        "lineweight": 0.25,
+        "center": {
+          "x": 80,
+          "y": 30
+        },
+        "radius": 8,
+        "startAngle": 3.141592653589793,
+        "endAngle": 1.5707963267948966,
+        "clockwise": true
+      },
+      {
+        "ltscale": 1,
+        "id": "e_poly1",
+        "type": "polyline",
+        "layer": "0",
+        "color": "BYLAYER",
+        "linetype": "CONTINUOUS",
+        "lineweight": 0.25,
+        "closed": true,
+        "width": 0,
+        "vertices": [
+          {
+            "x": 10,
+            "y": 5,
+            "bulge": 0
+          },
+          {
+            "x": 35,
+            "y": 5,
+            "bulge": 0
+          },
+          {
+            "x": 35,
+            "y": 15,
+            "bulge": 0
+          },
+          {
+            "x": 10,
+            "y": 15,
+            "bulge": 0
+          }
+        ]
+      },
+      {
+        "ltscale": 1,
+        "id": "e_poly_bulge",
+        "type": "polyline",
+        "layer": "0",
+        "color": "BYLAYER",
+        "linetype": "CONTINUOUS",
+        "lineweight": 0.25,
+        "closed": false,
+        "width": 0,
+        "vertices": [
+          {
+            "x": 10,
+            "y": 25,
+            "bulge": 0.5
+          },
+          {
+            "x": 40,
+            "y": 25,
+            "bulge": 0
+          },
+          {
+            "x": 40,
+            "y": 40,
+            "bulge": 0
+          }
+        ]
+      },
+      {
+        "ltscale": 1,
+        "id": "e_pt1",
+        "type": "point",
+        "layer": "0",
+        "color": "BYLAYER",
+        "linetype": "CONTINUOUS",
+        "lineweight": 0.25,
+        "position": {
+          "x": 50,
+          "y": 5
+        }
+      },
+      {
+        "ltscale": 1,
+        "id": "e_txt1",
+        "type": "text",
+        "layer": "0",
+        "color": "BYLAYER",
+        "linetype": "CONTINUOUS",
+        "lineweight": 0.25,
+        "position": {
+          "x": 12,
+          "y": 50
+        },
+        "text": "AC1004_OK",
+        "height": 4,
+        "rotation": 0
+      },
+      {
+        "ltscale": 1,
+        "id": "e_txt_rot",
+        "type": "text",
+        "layer": "0",
+        "color": "BYLAYER",
+        "linetype": "CONTINUOUS",
+        "lineweight": 0.25,
+        "position": {
+          "x": 60,
+          "y": 50
+        },
+        "text": "ROT30",
+        "height": 4,
+        "rotation": 0.5235987755982988
+      }
+    ]
+  }
+}

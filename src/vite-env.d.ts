@@ -7,3 +7,5 @@
  */
 declare const __FREE2DCAD_ENABLE_AI__: boolean;
 declare const __FREE2DCAD_APP_VERSION__: string;
+declare const __FREE2DCAD_TEST_HOOKS__: boolean;
+declare const __FREE2DCAD_MUTANT_HARNESS__: boolean;

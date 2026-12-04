@@ -1,0 +1,142 @@
+{
+  "generatedAt": "2026-12-03T18:59:50.575Z",
+  "totalTools": 14,
+  "protocolMethods": [
+    "initialize",
+    "ping",
+    "tools/list",
+    "tools/call",
+    "resources/list",
+    "resources/read",
+    "prompts/list",
+    "prompts/get"
+  ],
+  "tools": [
+    {
+      "name": "cad_new_drawing",
+      "transports": [
+        "stdio",
+        "http"
+      ],
+      "testedInLiveBridge": false,
+      "requiresWorkspaceForDisk": false
+    },
+    {
+      "name": "cad_open",
+      "transports": [
+        "stdio",
+        "http"
+      ],
+      "testedInLiveBridge": false,
+      "requiresWorkspaceForDisk": true
+    },
+    {
+      "name": "cad_save_or_export",
+      "transports": [
+        "stdio",
+        "http"
+      ],
+      "testedInLiveBridge": false,
+      "requiresWorkspaceForDisk": true
+    },
+    {
+      "name": "cad_undo_redo",
+      "transports": [
+        "stdio",
+        "http"
+      ],
+      "testedInLiveBridge": true,
+      "requiresWorkspaceForDisk": false
+    },
+    {
+      "name": "cad_run_script",
+      "transports": [
+        "stdio",
+        "http"
+      ],
+      "testedInLiveBridge": false,
+      "requiresWorkspaceForDisk": false
+    },
+    {
+      "name": "cad_run_lisp",
+      "transports": [
+        "stdio",
+        "http"
+      ],
+      "testedInLiveBridge": false,
+      "requiresWorkspaceForDisk": false
+    },
+    {
+      "name": "cad_add_entities",
+      "transports": [
+        "stdio",
+        "http"
+      ],
+      "testedInLiveBridge": true,
+      "requiresWorkspaceForDisk": false
+    },
+    {
+      "name": "cad_modify_entities",
+      "transports": [
+        "stdio",
+        "http"
+      ],
+      "testedInLiveBridge": true,
+      "requiresWorkspaceForDisk": false
+    },
+    {
+      "name": "cad_manage_layers_blocks",
+      "transports": [
+        "stdio",
+        "http"
+      ],
+      "testedInLiveBridge": false,
+      "requiresWorkspaceForDisk": false
+    },
+    {
+      "name": "cad_inspect_summary",
+      "transports": [
+        "stdio",
+        "http"
+      ],
+      "testedInLiveBridge": true,
+      "requiresWorkspaceForDisk": false
+    },
+    {
+      "name": "cad_query_entities",
+      "transports": [
+        "stdio",
+        "http"
+      ],
+      "testedInLiveBridge": false,
+      "requiresWorkspaceForDisk": false
+    },
+    {
+      "name": "cad_measure_and_check",
+      "transports": [
+        "stdio",
+        "http"
+      ],
+      "testedInLiveBridge": false,
+      "requiresWorkspaceForDisk": false
+    },
+    {
+      "name": "cad_render_preview",
+      "transports": [
+        "stdio",
+        "http"
+      ],
+      "testedInLiveBridge": false,
+      "requiresWorkspaceForDisk": true
+    },
+    {
+      "name": "cad_get_ui_context",
+      "transports": [
+        "stdio",
+        "http"
+      ],
+      "testedInLiveBridge": true,
+      "requiresWorkspaceForDisk": false
+    }
+  ]
+}

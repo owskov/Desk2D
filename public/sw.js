@@ -171,9 +171,23 @@ async function fetchShellHtml(rootUrl, indexUrl) {
     throw new Error(`Free2dCad SW install aborted: unexpected shell content-type "${mime}".`);
   }
   const htmlText = await htmlRes.text();
+  const cleanHeaders = new Headers({
+    'content-type': htmlRes.headers.get('content-type') || 'text/html; charset=utf-8',
+  });
+  for (const hName of [
+    'content-security-policy',
+    'x-content-type-options',
+    'x-frame-options',
+    'referrer-policy',
+    'permissions-policy',
+    'cross-origin-opener-policy',
+  ]) {
+    const val = htmlRes.headers.get(hName);
+    if (val) cleanHeaders.set(hName, val);
+  }
   const cleanHtmlRes = new Response(htmlText, {
     status: 200,
-    headers: { 'content-type': htmlRes.headers.get('content-type') || 'text/html; charset=utf-8' },
+    headers: cleanHeaders,
   });
   return { htmlText, cleanHtmlRes };
 }

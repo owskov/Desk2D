@@ -1,0 +1,38 @@
+{
+  "taskId": "pack-05-heavy-stress",
+  "fixture": {
+    "file": "heavy-105k.f2d",
+    "sha256": "9634fae39535c60e25e978018b17a72af156c0dbf5837323342cd32e31a93c97"
+  },
+  "stats": {
+    "topLevelEntities": 4200,
+    "expandedLeaves": 105000
+  },
+  "preconditions": {
+    "space": "model",
+    "vports": 1,
+    "dpr": 1
+  },
+  "intent": "Load heavy-105k.f2d (4,200 inserts / 105,000 expanded leaf entities), add one marker line, confirm IndexedDB heavy autosave completes without UI freeze.",
+  "nativeDialogPolicy": {
+    "default": "dismiss"
+  },
+  "oracle": {
+    "postconditions": [
+      {
+        "kind": "entityCount",
+        "type": "insert",
+        "eq": 4200
+      }
+    ],
+    "consoleErrors": 0,
+    "cspViolations": 0
+  },
+  "budget": {
+    "maxActions": 15,
+    "maxImages": 2,
+    "maxTokens": 15000,
+    "maxWallSec": 180
+  },
+  "seed": 505
+}

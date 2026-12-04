@@ -1,4 +1,12 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import {
+  bumpTestOverlayPaintRevision,
+  bumpTestPaintRevision,
+  isMutantActive,
+  recordTestOverlayCommit,
+  registerTestHookProviders,
+  TEST_HOOKS_ENABLED,
+} from '@core/testHooks';
 import { BBox, bboxCenter, bboxFromRect, bboxSize, dist, isBBoxValid, Point2D } from '@geom/index';
 import {
   applyDynamicGripAction,
@@ -51,7 +59,8 @@ function ensureCanvasSize(
   }
   const ctx = canvas.getContext('2d');
   if (!ctx) return null;
-  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  const effDpr = typeof __FREE2DCAD_MUTANT_HARNESS__ !== 'undefined' && __FREE2DCAD_MUTANT_HARNESS__ && isMutantActive('M03_DPR_WRONG_DIVISOR') ? 1 : dpr;
+  ctx.setTransform(effDpr, 0, 0, effDpr, 0, 0);
   return ctx;
 }
 
@@ -397,13 +406,63 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
     return panes[Math.min(activePaneIdx, panes.length - 1)] ?? panes[0];
   };
 
-  const paneScreenToWorld = (sp: Point2D, pane: TiledPaneRect): Point2D =>
-    screenToWorld({ x: sp.x - pane.x, y: sp.y - pane.y }, getPaneCamera(pane), pane.w, pane.h);
+  const paneScreenToWorld = (sp: Point2D, pane: TiledPaneRect): Point2D => {
+    const scaleFix = typeof __FREE2DCAD_MUTANT_HARNESS__ !== 'undefined' && __FREE2DCAD_MUTANT_HARNESS__ && isMutantActive('M03_DPR_WRONG_DIVISOR') ? Math.max(window.devicePixelRatio || 1, 1.25) : 1;
+    return screenToWorld(
+      { x: (sp.x - pane.x) / scaleFix, y: (sp.y - pane.y) / scaleFix },
+      getPaneCamera(pane),
+      pane.w,
+      pane.h,
+    );
+  };
 
   const paneWorldToScreen = (wp: Point2D, pane: TiledPaneRect): Point2D => {
     const local = worldToScreen(wp, getPaneCamera(pane), pane.w, pane.h);
     return { x: local.x + pane.x, y: local.y + pane.y };
   };
+
+  // Post-commit test probe registration (stripped completely in production builds!)
+  useLayoutEffect(() => {
+    if (!TEST_HOOKS_ENABLED) return;
+    recordTestOverlayCommit({
+      snap: snap ? { kind: String(snap.kind ?? 'none'), point: { ...snap.point } } : null,
+      selectionBox: selectionBox
+        ? {
+            startWorld: { ...selectionBox.startWorld },
+            endWorld: { ...selectionBox.endWorld },
+            crossing: selectionBox.crossing,
+          }
+        : null,
+      activeGrip: activeGrip
+        ? {
+            entityId: activeGrip.entityId,
+            gripIndex: Number(activeGrip.gripId) || 0,
+            kind: activeGrip.isDynamic ? String(activeGrip.dynKind ?? 'dynamic') : 'standard',
+            point: { ...activeGrip.point },
+          }
+        : null,
+      hoveredId,
+    });
+  }, [snap, selectionBox, activeGrip, hoveredId]);
+
+  useLayoutEffect(() => {
+    if (!TEST_HOOKS_ENABLED) return;
+    registerTestHookProviders({
+      worldToScreen: (wx: number, wy: number, paneIdx = 0) => {
+        const panes = getPanes();
+        const pane = panes.find((p) => p.index === paneIdx) ?? panes[0];
+        if (!pane) return null;
+        return paneWorldToScreen({ x: wx, y: wy }, pane);
+      },
+      screenToWorld: (sx: number, sy: number, paneIdx = 0) => {
+        const panes = getPanes();
+        const pane = panes.find((p) => p.index === paneIdx) ?? panes[0];
+        if (!pane) return null;
+        return paneScreenToWorld({ x: sx, y: sy }, pane);
+      },
+      getPaneRects: () => getPanes().map((p) => ({ index: p.index, x: p.x, y: p.y, w: p.w, h: p.h })),
+    });
+  });
 
   // Overlay drawing helper — renders ONLY the lightweight interactive overlay canvas (< 0.3 ms!)
   const drawOverlayRef = useRef<(camOverride?: CameraState | null) => void>(() => {});
@@ -624,6 +683,9 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
     } else {
       sceneSnapshotMetaRef.current = null;
     }
+    if (TEST_HOOKS_ENABLED) {
+      bumpTestPaintRevision(activePaneIdx);
+    }
   }, [
     size,
     doc,
@@ -645,6 +707,9 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
     overlayRafRef.current = window.requestAnimationFrame(() => {
       overlayRafRef.current = null;
       drawOverlayRef.current();
+      if (TEST_HOOKS_ENABLED) {
+        bumpTestOverlayPaintRevision();
+      }
     });
   }, [
     size,
@@ -897,7 +962,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
     const sp = getLocalScreenPt(e);
 
     // Paper Space interaction: route ZW (Zoom Window) clicks to the active ZOOM command; otherwise pan!
-    if (doc.activeSpace !== 'model') {
+    if (doc.activeSpace !== 'model' && !(typeof __FREE2DCAD_MUTANT_HARNESS__ !== 'undefined' && __FREE2DCAD_MUTANT_HARNESS__ && isMutantActive('M14_PAPER_SPACE_ALLOW_DRAW'))) {
       if (e.button === 0 && activeCommand?.name === 'ZOOM') {
         onCommandPoint(sp, 1);
         return;
@@ -942,7 +1007,11 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
 
     // Finish active grip move (standard OR Dynamic Block stretch/rotate!)
     if (activeGrip) {
-      const targetPt = snap ? snap.point : wp;
+      const rawTargetPt = snap ? snap.point : wp;
+      const targetPt =
+        typeof __FREE2DCAD_MUTANT_HARNESS__ !== 'undefined' && __FREE2DCAD_MUTANT_HARNESS__ && isMutantActive('M02_GRIP_DROP_OFFSET')
+          ? { x: rawTargetPt.x + 25, y: rawTargetPt.y }
+          : rawTargetPt;
       if (activeGrip.isDynamic) {
         onDynamicGripCommit(activeGrip.entityId, activeGrip.gripId, targetPt);
       } else {
@@ -960,15 +1029,18 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
         onCommandPoint(wp, pickTol);
       } else {
         // Point-entry step: resolve snap freshly against THIS clicked pane's camera (never stale cross-pane snap!)
-        const freshSnap = resolveSnap(
-          wp,
-          doc,
-          paneCam.zoom,
-          activeCommand.basePoint ?? null,
-          trackedPoints.current,
-          undefined,
-          hoveredLineRef.current,
-        );
+        const freshSnap =
+          typeof __FREE2DCAD_MUTANT_HARNESS__ !== 'undefined' && __FREE2DCAD_MUTANT_HARNESS__ && isMutantActive('M04_SNAP_DISABLED')
+            ? { point: wp, kind: null }
+            : resolveSnap(
+              wp,
+              doc,
+              paneCam.zoom,
+              activeCommand.basePoint ?? null,
+              trackedPoints.current,
+              undefined,
+              hoveredLineRef.current,
+            );
         onCommandPoint(freshSnap.point, pickTol);
       }
       trackedPoints.current = [];
@@ -978,7 +1050,8 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
     // Idle mode: check if finishing a click-click selection box (supports full groups + Shift group toggle!)
     if (selectionBox) {
       const box = bboxFromRect(selectionBox.startWorld, wp);
-      applyBoxSelection(box, selectionBox.crossing, e.shiftKey);
+      const effCrossing = typeof __FREE2DCAD_MUTANT_HARNESS__ !== 'undefined' && __FREE2DCAD_MUTANT_HARNESS__ && isMutantActive('M01_CROSSING_INVERT') ? !selectionBox.crossing : selectionBox.crossing;
+      applyBoxSelection(box, effCrossing, e.shiftKey);
       setSelectionBox(null);
       return;
     }
@@ -1039,7 +1112,8 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
       if (Math.hypot(sp.x - startSp.x, sp.y - startSp.y) > 12) {
         const wp = paneScreenToWorld(sp, pane);
         const box = bboxFromRect(selectionBox.startWorld, wp);
-        applyBoxSelection(box, selectionBox.crossing, e.shiftKey);
+        const effCrossing = typeof __FREE2DCAD_MUTANT_HARNESS__ !== 'undefined' && __FREE2DCAD_MUTANT_HARNESS__ && isMutantActive('M01_CROSSING_INVERT') ? !selectionBox.crossing : selectionBox.crossing;
+        applyBoxSelection(box, effCrossing, e.shiftKey);
         setSelectionBox(null);
       }
     }
@@ -1211,6 +1285,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
   return (
     <div
       ref={containerRef}
+      data-testid="cad-viewport"
       className={`cad-viewport ${doc.activeSpace === 'model' && activeCommand?.name !== 'PAN' ? 'crosshair-hidden' : ''}`}
       onPointerDown={(e) => {
         lastPointerTypeRef.current = e.pointerType || 'mouse';
@@ -1240,8 +1315,8 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
       }}
       onContextMenu={handleContextMenu}
     >
-      <canvas ref={canvasRefExternal} className="cad-canvas" />
-      <canvas ref={overlayCanvasRef} className="cad-canvas cad-canvas-overlay" />
+      <canvas ref={canvasRefExternal} data-testid="cad-scene-canvas" className="cad-canvas" />
+      <canvas ref={overlayCanvasRef} data-testid="cad-overlay-canvas" className="cad-canvas cad-canvas-overlay" />
 
       {/* Stacked Canvas Banners (BEDIT / TRACE / Active Command / Paper Space) — shifts to bottom-center in split VPORTS so VP1/VP2 badges are never covered! */}
       <div

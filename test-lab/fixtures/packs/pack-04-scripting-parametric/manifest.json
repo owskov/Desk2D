@@ -1,0 +1,50 @@
+{
+  "taskId": "pack-04-scripting-parametric",
+  "fixture": {
+    "file": "plate.scr",
+    "sha256": "a02fef9275279b266f18bcf32988231e10ff50cdfb206053f2e59b1160181d30",
+    "lispFile": "cross.lsp",
+    "lispSha256": "8f988906b3ca220ea9e798a6dc2169912639e4c5c224b3a86765f2f3def5e3ef"
+  },
+  "preconditions": {
+    "space": "model",
+    "vports": 1,
+    "dpr": 1
+  },
+  "intent": "Run plate.scr and cross.lsp to produce a 200x100 plate with 4 R10 bolt holes and center cross lines.",
+  "nativeDialogPolicy": {
+    "default": "dismiss"
+  },
+  "oracle": {
+    "postconditions": [
+      {
+        "kind": "entityCount",
+        "type": "circle",
+        "eq": 4
+      },
+      {
+        "kind": "entityCount",
+        "type": "line",
+        "gte": 2
+      },
+      {
+        "kind": "geom",
+        "select": {
+          "type": "circle"
+        },
+        "predicate": "radius",
+        "value": 10,
+        "tol": 0.001
+      }
+    ],
+    "consoleErrors": 0,
+    "cspViolations": 0
+  },
+  "budget": {
+    "maxActions": 25,
+    "maxImages": 4,
+    "maxTokens": 20000,
+    "maxWallSec": 180
+  },
+  "seed": 404
+}

@@ -76,12 +76,12 @@ export const StatusBar: React.FC<StatusBarProps> = React.memo(({
   ];
 
   return (
-    <footer className="cad-statusbar">
+    <footer className="cad-statusbar" data-testid="statusbar">
       {/* Live World / UCS Coordinates */}
       <div className="status-coords" title={ucsCustom ? `UCS Coordinates (${(doc.ucs.rotation * RAD2DEG).toFixed(1)}°)` : 'World Coordinates (X, Y)'}>
         <span ref={xSpanRef}>{ucsCustom ? 'uX:' : 'X:'} {initialDisp.x.toFixed(safePrec)}</span>
         <span ref={ySpanRef}>{ucsCustom ? 'uY:' : 'Y:'} {initialDisp.y.toFixed(safePrec)}</span>
-        <span className="status-sel-badge">
+        <span className="status-sel-badge" data-testid="status-sel-badge">
           {selectedCount > 0 ? `${selectedCount} sel` : `${doc.entities.length} obj`}
         </span>
       </div>
@@ -90,6 +90,7 @@ export const StatusBar: React.FC<StatusBarProps> = React.memo(({
       <div className="space-tabs">
         <button
           type="button"
+          data-testid="space-tab-model"
           className={`space-tab ${doc.activeSpace === 'model' ? 'active' : ''}`}
           onClick={() => onSwitchSpace('model')}
         >
@@ -99,6 +100,7 @@ export const StatusBar: React.FC<StatusBarProps> = React.memo(({
           <button
             key={l.id}
             type="button"
+            data-testid={`space-tab-${l.name}`}
             className={`space-tab ${doc.activeSpace === l.id ? 'active' : ''}`}
             onClick={() => onSwitchSpace(l.id)}
           >

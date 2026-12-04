@@ -1,0 +1,17 @@
+{
+  "extends": "../tsconfig.json",
+  "compilerOptions": {
+    "noEmit": true,
+    "lib": ["ES2022", "DOM", "DOM.Iterable"],
+    "types": ["node"],
+    "typeRoots": ["./node_modules/@types", "../node_modules/@types"]
+  },
+  "include": [
+    "../mcp-server/server.ts",
+    "../mcp-server/liveBridgeServer.ts",
+    "../mcp-server/protocol.ts",
+    "../mcp-server/workspaceFs.ts",
+    "../cli/free2dcad-cli.ts",
+    "../src/vite-env.d.ts"
+  ]
+}

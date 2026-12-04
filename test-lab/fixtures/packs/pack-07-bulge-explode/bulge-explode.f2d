@@ -1,0 +1,146 @@
+{
+  "format": "Free2dCad",
+  "schemaVersion": 3,
+  "document": {
+    "id": "producer_BulgeExplode",
+    "name": "BulgeExplode",
+    "createdAt": "2026-12-03T00:00:00.000Z",
+    "modifiedAt": "2026-12-03T00:00:00.000Z",
+    "currentLayer": "0",
+    "activeSpace": "model",
+    "camera": {
+      "x": 250,
+      "y": 150,
+      "zoom": 1.5
+    },
+    "ucs": {
+      "origin": {
+        "x": 0,
+        "y": 0
+      },
+      "rotation": 0
+    },
+    "tiledVports": "single",
+    "settings": {
+      "units": "mm",
+      "precision": 2,
+      "gridVisible": true,
+      "gridSpacing": 10,
+      "snapEnabled": false,
+      "snapSpacing": 10,
+      "ortho": false,
+      "polar": false,
+      "polarAngleDeg": 45,
+      "osnapEnabled": true,
+      "otrack": true,
+      "dynInput": true,
+      "showLineweights": false,
+      "filletRadius": 10,
+      "chamferDist1": 10,
+      "chamferDist2": 10,
+      "osnapModes": {
+        "endpoint": true,
+        "midpoint": true,
+        "center": true,
+        "geometricCenter": true,
+        "quadrant": true,
+        "intersection": true,
+        "perpendicular": true,
+        "tangent": true,
+        "extension": false,
+        "parallel": false,
+        "insertion": true,
+        "node": true,
+        "nearest": false
+      }
+    },
+    "layers": [
+      {
+        "name": "0",
+        "color": "#ffffff",
+        "linetype": "CONTINUOUS",
+        "lineweight": 0.25,
+        "visible": true,
+        "frozen": false,
+        "locked": false,
+        "printable": true
+      }
+    ],
+    "blocks": {},
+    "dimStyles": [
+      {
+        "name": "Standard",
+        "textHeight": 3.5,
+        "arrowSize": 2.5,
+        "extOffset": 1.25,
+        "extExtend": 2,
+        "precision": 2,
+        "unitSuffix": ""
+      }
+    ],
+    "textStyles": [
+      {
+        "name": "Standard",
+        "fontFamily": "sans-serif",
+        "height": 0,
+        "widthFactor": 1,
+        "obliqueDeg": 0,
+        "bold": false,
+        "italic": false
+      }
+    ],
+    "currentTextStyle": "Standard",
+    "layouts": [
+      {
+        "id": "layout_1",
+        "name": "Layout1",
+        "paperSize": "A3",
+        "orientation": "landscape",
+        "viewports": [
+          {
+            "id": "vp_1",
+            "x": 20,
+            "y": 20,
+            "width": 380,
+            "height": 250,
+            "camera": {
+              "x": 250,
+              "y": 150,
+              "zoom": 1
+            },
+            "scale": 1,
+            "locked": false,
+            "frozenLayers": []
+          }
+        ],
+        "paperEntities": []
+      }
+    ],
+    "constraints": [],
+    "entities": [
+      {
+        "ltscale": 1,
+        "id": "pl_bulge_1",
+        "type": "polyline",
+        "layer": "0",
+        "color": "BYLAYER",
+        "linetype": "CONTINUOUS",
+        "lineweight": 0.25,
+        "closed": false,
+        "width": 0,
+        "vertices": [
+          {
+            "x": 0,
+            "y": 0,
+            "bulge": 0.5
+          },
+          {
+            "x": 100,
+            "y": 0,
+            "bulge": 0
+          }
+        ]
+      }
+    ]
+  }
+}

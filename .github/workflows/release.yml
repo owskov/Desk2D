@@ -66,12 +66,108 @@ jobs:
         with:
           workspaces: './src-tauri -> target'
 
-      - name: Build Native Tauri 2 Windows installers (NSIS .exe & WiX .msi)
+      - name: Run Desk2D Test Lab Release-Candidate Hygiene & CSP Gate
+        shell: pwsh
+        run: |
+          npm --prefix test-lab ci
+          node test-lab/scripts/build-profiles.mjs --verify-mutant-guard
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          node test-lab/scripts/run-suite.mjs --tier 1 --skip-build --release-candidate
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Build Native Tauri 2 Windows installers (NSIS .exe & WiX .msi — reusing exact verified dist/)
         shell: pwsh
         run: |
           $env:VITE_ENABLE_AI = 'false'
-          npx --yes @tauri-apps/cli@2 build
+          $env:VITE_TEST_HOOKS = 'false'
+          Remove-Item Env:VITE_MUTANT_HARNESS -ErrorAction SilentlyContinue
+          function Get-DirManifestHash([string]$DirPath) {
+            $root = (Resolve-Path $DirPath).Path
+            $lines = Get-ChildItem -Path $root -Recurse -File | Sort-Object FullName | ForEach-Object {
+              $rel = $_.FullName.Substring($root.Length + 1).Replace('\', '/')
+              $h = (Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+              "$rel=$h"
+            }
+            return ($lines -join "`n")
+          }
+          # 1. Prove root dist/ matches tested test-lab/.builds/dist-v1 byte-for-byte BEFORE bundling!
+          $beforeManifest = Get-DirManifestHash 'dist'
+          $testedV1Manifest = Get-DirManifestHash 'test-lab/.builds/dist-v1'
+          if ($beforeManifest -ne $testedV1Manifest) {
+            throw "Frontend dist/ does not match tested test-lab/.builds/dist-v1 byte-for-byte!"
+          }
+          npx --yes @tauri-apps/cli@2 build --config '{"build":{"beforeBuildCommand":""}}'
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $afterManifest = Get-DirManifestHash 'dist'
+          if ($beforeManifest -ne $afterManifest) { throw "Frontend dist/ whole-directory SHA-256 manifest drifted during Tauri build!" }
+
+          # 2. Verify Tauri built desk2d.exe AND verify unpacked MSI & NSIS installer payloads match desk2d.exe byte-for-byte!
+          $tauriExe = Get-ChildItem -Path 'src-tauri\target\release' -Filter 'desk2d.exe' -File | Select-Object -First 1
+          if (-not $tauriExe) { throw 'Tauri release executable desk2d.exe missing after build!' }
+          $tauriExeSha = (Get-FileHash -LiteralPath $tauriExe.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+
+          $msiFile = Get-ChildItem -Path 'src-tauri\target\release\bundle\msi' -Filter '*.msi' -File | Select-Object -First 1
+          if (-not $msiFile) { throw 'WiX .msi missing after Tauri build!' }
+          $msiStage = Join-Path ([System.IO.Path]::GetTempPath()) ("desk2d-msi-verify-" + [Guid]::NewGuid().ToString('N'))
+          New-Item -ItemType Directory -Path $msiStage -Force | Out-Null
+          try {
+            $msiProc = Start-Process -FilePath 'msiexec.exe' -ArgumentList "/a `"$($msiFile.FullName)`" /qn TARGETDIR=`"$msiStage`"" -Wait -PassThru
+            if ($msiProc.ExitCode -ne 0) { throw "msiexec /a unpack failed with exit code $($msiProc.ExitCode)" }
+            $msiExe = Get-ChildItem -Path $msiStage -Recurse -Filter 'desk2d.exe' -File | Select-Object -First 1
+            if (-not $msiExe) { throw 'Unpacked MSI installer payload is missing desk2d.exe!' }
+            $msiExeSha = (Get-FileHash -LiteralPath $msiExe.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+            if ($msiExeSha -ne $tauriExeSha) { throw "MSI desk2d.exe SHA-256 ($msiExeSha) != built target/release/desk2d.exe ($tauriExeSha)!" }
+
+            # Launch the MSI-unpacked WebView2 desktop binary with an isolated user-data dir and verify
+            # (1) clean process liveness, (2) real Desk2D native window creation (on interactive sessions), and (3) WebView2 EBWebView initialization!
+            $wvDir = Join-Path $msiStage 'webview2-smoke'
+            New-Item -ItemType Directory -Path $wvDir -Force | Out-Null
+            $prevWv = $env:WEBVIEW2_USER_DATA_FOLDER
+            $env:WEBVIEW2_USER_DATA_FOLDER = $wvDir
+            $appProc = $null
+            try {
+              $appProc = Start-Process -FilePath $msiExe.FullName -PassThru
+              $isSession0 = ((Get-Process -Id $PID).SessionId -eq 0)
+              $windowReady = $isSession0
+              $ebReady = $false
+              for ($i = 0; $i -lt 40; $i++) {
+                Start-Sleep -Milliseconds 500
+                $appProc.Refresh()
+                if ($appProc.HasExited) {
+                  throw "MSI-unpacked desk2d.exe exited prematurely during WebView2 startup smoke check (exit $($appProc.ExitCode))!"
+                }
+                if ($appProc.MainWindowTitle -like '*Desk2D*') { $windowReady = $true }
+                if (Test-Path -LiteralPath (Join-Path $wvDir 'EBWebView')) { $ebReady = $true }
+                if ($windowReady -and $ebReady) { break }
+              }
+              if (-not $windowReady) { throw "MSI-unpacked desk2d.exe did not present a Desk2D window within 20s (title='$($appProc.MainWindowTitle)')" }
+              if (-not $ebReady) { throw "MSI-unpacked desk2d.exe did not initialize WebView2 runtime under $wvDir!" }
+            } finally {
+              if ($appProc -and -not $appProc.HasExited) {
+                & taskkill.exe /F /T /PID $appProc.Id 2>$null | Out-Null
+                $appProc.WaitForExit(3000) | Out-Null
+              }
+              if ($null -eq $prevWv) { Remove-Item Env:WEBVIEW2_USER_DATA_FOLDER -ErrorAction SilentlyContinue } else { $env:WEBVIEW2_USER_DATA_FOLDER = $prevWv }
+            }
+          } finally {
+            Remove-Item -LiteralPath $msiStage -Recurse -Force -ErrorAction SilentlyContinue
+          }
+
+          $nsisExe = Get-ChildItem -Path 'src-tauri\target\release\bundle\nsis' -Filter '*-setup.exe' -File | Select-Object -First 1
+          if (-not $nsisExe) { throw 'NSIS setup .exe missing after Tauri build!' }
+          $nsisStage = Join-Path ([System.IO.Path]::GetTempPath()) ("desk2d-nsis-verify-" + [Guid]::NewGuid().ToString('N'))
+          New-Item -ItemType Directory -Path $nsisStage -Force | Out-Null
+          try {
+            & 7z x -y "-o$nsisStage" $nsisExe.FullName | Out-Null
+            if ($LASTEXITCODE -ne 0) { throw "7z unpack of NSIS setup failed with exit code $LASTEXITCODE" }
+            $nsisPayloadExe = Get-ChildItem -Path $nsisStage -Recurse -Filter 'desk2d.exe' -File | Select-Object -First 1
+            if (-not $nsisPayloadExe) { throw 'Unpacked NSIS installer payload is missing desk2d.exe!' }
+            $nsisExeSha = (Get-FileHash -LiteralPath $nsisPayloadExe.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+            if ($nsisExeSha -ne $tauriExeSha) { throw "NSIS desk2d.exe SHA-256 ($nsisExeSha) != built target/release/desk2d.exe ($tauriExeSha)!" }
+          } finally {
+            Remove-Item -LiteralPath $nsisStage -Recurse -Force -ErrorAction SilentlyContinue
+          }
+          Write-Host "Verified dist/ == dist-v1 parity, MSI & NSIS desk2d.exe SHA-256 ($tauriExeSha), and clean WebView2 startup smoke!"
 
       - name: Collect release artifacts and generate SHA256SUMS.txt
         shell: pwsh

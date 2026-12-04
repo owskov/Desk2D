@@ -1,0 +1,88 @@
+{
+  "taskId": "pack-02-arch-fiducials-mode2b",
+  "mode": "2B_External_MCP_Copilot",
+  "fixture": {
+    "file": "arch-fiducials.f2d",
+    "sha256": "294b066be8586131af806591eee1e4b1bb1598ccfdccd64814e7ad6a57eabe9d"
+  },
+  "intent": "Read live browser selection via cad_get_ui_context, add layer MCP_PILOT (#00e5ff), and add a circle at (310,150) radius 15 plus a line from (100,80) to (310,150) on layer MCP_PILOT.",
+  "oracle": {
+    "postconditions": [
+      {
+        "kind": "layerExists",
+        "name": "MCP_PILOT",
+        "frozen": false,
+        "locked": false,
+        "visible": true
+      },
+      {
+        "kind": "layerExists",
+        "name": "FROZEN_NOTES",
+        "frozen": true
+      },
+      {
+        "kind": "entityCount",
+        "type": "circle",
+        "layer": "MCP_PILOT",
+        "eq": 1
+      },
+      {
+        "kind": "entityCount",
+        "type": "line",
+        "layer": "MCP_PILOT",
+        "eq": 1
+      },
+      {
+        "kind": "geom",
+        "select": {
+          "type": "circle",
+          "layer": "MCP_PILOT"
+        },
+        "predicate": "radius",
+        "value": 15,
+        "tol": 0.001,
+        "quantifier": "all"
+      },
+      {
+        "kind": "geom",
+        "select": {
+          "type": "circle",
+          "layer": "MCP_PILOT"
+        },
+        "predicate": "center",
+        "value": {
+          "x": 310,
+          "y": 150
+        },
+        "tol": 0.01,
+        "quantifier": "all"
+      },
+      {
+        "kind": "geom",
+        "select": {
+          "type": "line",
+          "layer": "MCP_PILOT"
+        },
+        "predicate": "endpoints",
+        "value": {
+          "p1": {
+            "x": 100,
+            "y": 80
+          },
+          "p2": {
+            "x": 310,
+            "y": 150
+          }
+        },
+        "tol": 0.01,
+        "quantifier": "all"
+      }
+    ]
+  },
+  "budget": {
+    "maxActions": 30,
+    "maxTokens": 25000,
+    "maxWallSec": 180
+  },
+  "seed": 203
+}

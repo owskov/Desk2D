@@ -10,3 +10,9 @@ src-tauri/target/
 *.local
 .DS_Store
 Thumbs.db
+test-lab/node_modules/
+test-lab/runs/
+test-lab/.builds/
+playwright-report/
+test-results/
+.wrangler/

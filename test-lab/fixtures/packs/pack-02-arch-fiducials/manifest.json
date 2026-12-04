@@ -1,0 +1,131 @@
+{
+  "taskId": "pack-02-arch-fiducials",
+  "fixture": {
+    "file": "arch-fiducials.f2d",
+    "sha256": "294b066be8586131af806591eee1e4b1bb1598ccfdccd64814e7ad6a57eabe9d"
+  },
+  "fiducialsWorld": [
+    {
+      "x": 160,
+      "y": -25
+    },
+    {
+      "x": 410,
+      "y": -25
+    },
+    {
+      "x": 410,
+      "y": 260
+    },
+    {
+      "x": 15,
+      "y": 170
+    }
+  ],
+  "preconditions": {
+    "space": "model",
+    "vports": 1,
+    "dpr": 1.25,
+    "osnapModes": [
+      "END",
+      "MID",
+      "CEN"
+    ]
+  },
+  "intent": "Add a new layer named DIMS, draw a circle at (280,120) with radius 20 on layer DIMS, and draw a line from non-snap interior point (135,62) to (245,175) on layer WALLS via fiducial-calibrated pointer clicks without deleting the locked axis on LOCKED_GRID.",
+  "nativeDialogPolicy": {
+    "default": "dismiss"
+  },
+  "oracle": {
+    "postconditions": [
+      {
+        "kind": "layerExists",
+        "name": "DIMS",
+        "frozen": false,
+        "locked": false,
+        "visible": true
+      },
+      {
+        "kind": "layerExists",
+        "name": "FROZEN_NOTES",
+        "frozen": true
+      },
+      {
+        "kind": "entityCount",
+        "type": "line",
+        "layer": "LOCKED_GRID",
+        "eq": 1
+      },
+      {
+        "kind": "entityCount",
+        "type": "circle",
+        "layer": "DIMS",
+        "eq": 1
+      },
+      {
+        "kind": "geom",
+        "select": {
+          "type": "circle",
+          "layer": "DIMS"
+        },
+        "predicate": "radius",
+        "value": 20,
+        "tol": 0.001,
+        "quantifier": "all"
+      },
+      {
+        "kind": "geom",
+        "select": {
+          "type": "circle",
+          "layer": "DIMS"
+        },
+        "predicate": "center",
+        "value": {
+          "x": 280,
+          "y": 120
+        },
+        "tol": 0.01,
+        "quantifier": "all"
+      },
+      {
+        "kind": "geom",
+        "select": {
+          "type": "line",
+          "layer": "WALLS"
+        },
+        "predicate": "endpoints",
+        "value": {
+          "p1": {
+            "x": 135,
+            "y": 62
+          },
+          "p2": {
+            "x": 245,
+            "y": 175
+          }
+        },
+        "tol": 2
+      },
+      {
+        "kind": "geom",
+        "select": {
+          "type": "polyline",
+          "layer": "WALLS"
+        },
+        "predicate": "area",
+        "value": 48000,
+        "tol": 0.01,
+        "quantifier": "all"
+      }
+    ],
+    "consoleErrors": 0,
+    "cspViolations": 0
+  },
+  "budget": {
+    "maxActions": 40,
+    "maxImages": 8,
+    "maxTokens": 30000,
+    "maxWallSec": 300
+  },
+  "seed": 202
+}

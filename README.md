@@ -40,6 +40,7 @@ npm run dev              # Local development server (clean v1 UI)
 - `npm run typecheck` — Strict TypeScript check (`tsc --noEmit`)
 - `npm test` — Run all Vitest unit & integration suites
 - `npm run check-licenses` — Audit all dependencies for GPL-3.0 compatibility
+- `npm run test:lab:build` / `test:lab:tier0` / `test:lab:tier1` / `test:lab:mutants` — Isolated Playwright/Edge E2E Test Lab, 15-mutant oracle gate & 3-mode Luna pilot (see [`docs/TEST_LAB_GUIDE.md`](./docs/TEST_LAB_GUIDE.md))
 - `npm run release:bump -- <patch|minor|major|X.Y.Z>` — Bump SemVer version across manifests
 - `npm run release:package` — Build & package portable Windows v1 ZIP + GPL source archive + SHA-256
 
@@ -57,6 +58,8 @@ npm run dev              # Local development server (clean v1 UI)
 - [`RELEASE_NOTES.md`](./RELEASE_NOTES.md) — End-user release notes for the current version
 - [`docs/VERSIONING_AND_RELEASES.md`](./docs/VERSIONING_AND_RELEASES.md) — SemVer policy, Git tagging & release checklist
 - [`docs/RDS_DESKTOP_DEPLOYMENT.md`](./docs/RDS_DESKTOP_DEPLOYMENT.md) — Windows desktop & RDS multi-user guide
+- [`docs/TEST_LAB_GUIDE.md`](./docs/TEST_LAB_GUIDE.md) — Reusable Test Lab operator & contributor guide (Tier 0/1, 15-mutant gate, 3-mode Luna pilot & 0-LLM replay)
+- [`docs/TEST_LAB_ARCHITECTURE.md`](./docs/TEST_LAB_ARCHITECTURE.md) — Council-approved Test Lab architecture specification
 - [`CONTRIBUTING.md`](./CONTRIBUTING.md) — Contribution guidelines & PR checks
 - [`SECURITY.md`](./SECURITY.md) — Local-first privacy architecture & vulnerability reporting
 - [`LICENSE`](./LICENSE) — Full official GNU General Public License v3.0 text (`GPL-3.0-or-later`)
