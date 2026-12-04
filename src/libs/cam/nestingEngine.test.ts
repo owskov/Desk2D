@@ -503,10 +503,11 @@ describe('True-Shape 2D Nesting Engine (nestingEngine.ts)', () => {
       quantities: { [small.id]: 500, [med.id]: 40 },
     });
 
+    const isCi = Boolean((globalThis as { process?: { env?: { CI?: string } } }).process?.env?.CI);
     expect(res.placedCount).toBe(540);
     // Area lower bound = (500*851 + 40*9600)/500000 = 1.62 sheets -> MUST pack into <= 4 sheets (NEVER 278 sheets!)
     expect(res.sheetsUsed).toBeLessThanOrEqual(4);
-    expect(res.durationMs).toBeLessThan(process.env.CI ? 5500 : 3500);
+    expect(res.durationMs).toBeLessThan(isCi ? 5500 : 3500);
     assertSheetInvariants(res, 1000, 500, 2, 2);
 
     // 2. GPT High #3 probe: 32 copies with 72 rotation steps (5°) and 500ms budget finishes cleanly near budget!
@@ -532,7 +533,7 @@ describe('True-Shape 2D Nesting Engine (nestingEngine.ts)', () => {
     });
     const elapsed = Date.now() - t0;
     expect(resRot.placedCount).toBe(32);
-    expect(elapsed).toBeLessThan(process.env.CI ? 3500 : 2000);
+    expect(elapsed).toBeLessThan(isCi ? 3500 : 2000);
   }, 15000);
 
   it('Council R1-B4: multi-loop INSERT blocks drawn from lines get globally unique part IDs', () => {
