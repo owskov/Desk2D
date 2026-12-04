@@ -230,7 +230,7 @@ async function runBrowserUiCheck(browser, baseUrl, file) {
           return (s.entityCount ?? 0) > 0 || s.docRevision > b.docRev || isFinalLog;
         },
         before,
-        { timeout: 30000 },
+        { timeout: process.env.CI ? 90000 : 30000 },
       )
       .then(() => true)
       .catch(() => false);
@@ -430,7 +430,7 @@ async function runBrowserUiCheck(browser, baseUrl, file) {
     let dxfExportBytes = null;
     if (totalEntities > 0 && totalEntities <= 15000) {
       const [dl] = await Promise.all([
-        page.waitForEvent('download', { timeout: 15000 }).catch(() => null),
+        page.waitForEvent('download', { timeout: process.env.CI ? 60000 : 15000 }).catch(() => null),
         submitCli(page, 'DXFOUT'),
       ]);
       const p = dl ? await dl.path() : null;

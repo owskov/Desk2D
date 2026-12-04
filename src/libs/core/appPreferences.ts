@@ -4,6 +4,7 @@ export type CadAssociationExt = '.dwg' | '.dxf' | '.f2d' | '.dwt';
 export const DEFAULT_DRAWING_FORMAT_STORAGE_KEY = 'free2dcad_default_drawing_format_v1';
 export const DEFAULT_DRAWING_FORMAT_FALLBACK: DefaultDrawingFormat = 'dwg';
 export const DEFAULT_APP_PROMPT_SUPPRESSED_KEY = 'free2dcad_suppress_default_app_prompt_v1';
+export const SHOW_PREVIEW_FEATURES_STORAGE_KEY = 'desk2d_show_preview_features_v1';
 
 export const CAD_FILE_ASSOCIATION_DEFAULTS: ReadonlyArray<{
   ext: CadAssociationExt;
@@ -12,7 +13,7 @@ export const CAD_FILE_ASSOCIATION_DEFAULTS: ReadonlyArray<{
 }> = [
   { ext: '.dwg', label: 'DWG Drawing', description: 'Binary 2D CAD Drawing (.dwg)' },
   { ext: '.dxf', label: 'DXF Drawing', description: 'ASCII DXF 2D Drawing (.dxf)' },
-  { ext: '.f2d', label: 'Free2dCad Project', description: 'Free2dCad Native Project (.f2d)' },
+  { ext: '.f2d', label: 'Desk2D Project', description: 'Desk2D Native Project (.f2d)' },
   { ext: '.dwt', label: 'CAD Template', description: '2D CAD Drawing Template (.dwt)' },
 ];
 
@@ -35,6 +36,7 @@ export interface FileAssociationStatusResponse {
   items: FileAssociationItem[];
   lockedExtensions?: string[];
   openedWindowsSettings?: boolean;
+  installerDeclined?: boolean;
 }
 
 export interface PreferenceStorageLike {
@@ -139,6 +141,37 @@ export function writeSuppressDefaultAppPrompt(
 }
 
 /**
+ * Read whether opt-in Preview / Experimental CAD features are enabled in the UI.
+ * Defaults strictly to `false` so new users see only the verified Core 2D Drafting workflow.
+ */
+export function readShowPreviewFeatures(storage?: PreferenceStorageLike | null): boolean {
+  const store = storage === undefined ? getDefaultStorage() : storage;
+  if (!store) return false;
+  try {
+    const raw = store.getItem(SHOW_PREVIEW_FEATURES_STORAGE_KEY);
+    return raw === '1' || raw === 'true';
+  } catch {
+    return false;
+  }
+}
+
+export function writeShowPreviewFeatures(
+  enabled: boolean,
+  storage?: PreferenceStorageLike | null,
+): boolean {
+  const next = Boolean(enabled);
+  const store = storage === undefined ? getDefaultStorage() : storage;
+  if (store) {
+    try {
+      store.setItem(SHOW_PREVIEW_FEATURES_STORAGE_KEY, next ? '1' : '0');
+    } catch {
+      // Ignore storage quota / privacy mode errors
+    }
+  }
+  return next;
+}
+
+/**
  * Decide whether the startup Default App prompt should be displayed.
  * Keeps prompting on every startup until EITHER:
  * 1) The user explicitly ticked "Don't ask again" (`suppressed === true`), OR
@@ -150,13 +183,13 @@ export function shouldPromptForDefaultApps(
   suppressed: boolean,
 ): boolean {
   if (suppressed) return false;
-  if (!status || !status.supported || !Array.isArray(status.items) || status.items.length === 0) {
+  if (!status || !status.supported || status.installerDeclined || !Array.isArray(status.items) || status.items.length === 0) {
     return false;
   }
   return status.items.some((item) => !item.isDefault);
 }
 
-/** Normalize raw JSON returned from `/__file-associations` into a strictly typed response object. */
+/** Normalize raw JSON returned from `/__file-associations` or Tauri IPC into a strictly typed response object. */
 export function normalizeFileAssociationStatus(raw: unknown): FileAssociationStatusResponse {
   if (!raw || typeof raw !== 'object') {
     return { supported: false, items: [] };
@@ -174,7 +207,7 @@ export function normalizeFileAssociationStatus(raw: unknown): FileAssociationSta
       const meta = CAD_FILE_ASSOCIATION_DEFAULTS.find((d) => d.ext === extRaw)!;
       items.push({
         ext: meta.ext,
-        progId: typeof rec.progId === 'string' ? rec.progId : `Free2dCad.${meta.ext.slice(1)}`,
+        progId: typeof rec.progId === 'string' ? rec.progId : `Desk2D.${meta.ext.slice(1)}`,
         label: typeof rec.label === 'string' && rec.label ? rec.label : meta.label,
         description: typeof rec.description === 'string' && rec.description ? rec.description : meta.description,
         registered: Boolean(rec.registered),
@@ -196,5 +229,87 @@ export function normalizeFileAssociationStatus(raw: unknown): FileAssociationSta
     ...(typeof obj.openedWindowsSettings === 'boolean'
       ? { openedWindowsSettings: obj.openedWindowsSettings }
       : {}),
+    ...(typeof obj.installerDeclined === 'boolean'
+      ? { installerDeclined: obj.installerDeclined }
+      : {}),
   };
+}
+
+export type TauriInvokeFn = (cmd: string, args?: Record<string, unknown>) => Promise<unknown>;
+
+/** Return the Tauri v2 IPC invoke function when running inside the native Desk2D desktop app, or `null` otherwise. */
+export function getTauriInvoke(win?: unknown): TauriInvokeFn | null {
+  const target = (win !== undefined ? win : typeof window !== 'undefined' ? window : null) as {
+    __TAURI_INTERNALS__?: { invoke?: unknown };
+  } | null;
+  const invoke = target?.__TAURI_INTERNALS__?.invoke;
+  return typeof invoke === 'function' ? (invoke as TauriInvokeFn) : null;
+}
+
+export interface DataTransferItemLike {
+  kind?: string;
+  getAsFile?: () => File | null;
+  webkitGetAsEntry?: () => { isDirectory?: boolean; name?: string } | null;
+}
+
+export interface DataTransferLike {
+  types?: ArrayLike<string> | Iterable<string> | null;
+  files?: ArrayLike<File> | null;
+  items?: ArrayLike<DataTransferItemLike> | null;
+}
+
+/** Check whether a drag event's `DataTransfer` carries OS files from Explorer/Finder. */
+export function hasFileDragPayload(dt: DataTransferLike | null | undefined): boolean {
+  if (!dt) return false;
+  if (dt.files && dt.files.length > 0) return true;
+  if (dt.types) {
+    const typesArr = Array.from(dt.types);
+    if (typesArr.some((t) => t === 'Files' || t === 'application/x-moz-file')) return true;
+  }
+  if (dt.items && dt.items.length > 0) {
+    for (let i = 0; i < dt.items.length; i++) {
+      if (dt.items[i]?.kind === 'file') return true;
+    }
+  }
+  return false;
+}
+
+/**
+ * Extract all dropped `File` objects from an HTML5 `DataTransfer` (including WebView2/Explorer drops).
+ * Uses `items` first so dropped folders can be detected and skipped cleanly, falling back to `files`.
+ */
+export function extractDroppedFiles(dt: DataTransferLike | null | undefined): {
+  files: File[];
+  skippedDirectories: string[];
+} {
+  const files: File[] = [];
+  const skippedDirectories: string[] = [];
+  if (!dt) return { files, skippedDirectories };
+
+  if (dt.items && dt.items.length > 0) {
+    for (let i = 0; i < dt.items.length; i++) {
+      const item = dt.items[i];
+      if (!item || item.kind !== 'file') continue;
+      try {
+        const entry = typeof item.webkitGetAsEntry === 'function' ? item.webkitGetAsEntry() : null;
+        if (entry?.isDirectory) {
+          skippedDirectories.push(entry.name || 'folder');
+          continue;
+        }
+      } catch {
+        // Ignore environments without webkitGetAsEntry support
+      }
+      const f = typeof item.getAsFile === 'function' ? item.getAsFile() : null;
+      if (f) files.push(f);
+    }
+  }
+
+  if (files.length === 0 && skippedDirectories.length === 0 && dt.files && dt.files.length > 0) {
+    for (let i = 0; i < dt.files.length; i++) {
+      const f = dt.files[i];
+      if (f) files.push(f);
+    }
+  }
+
+  return { files, skippedDirectories };
 }

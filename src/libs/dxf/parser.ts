@@ -15,6 +15,22 @@ import {
   sampleSpline,
   unitDir,
 } from '@geom/index';
+
+const RESERVED_OBJECT_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
+const MAX_DOC_MINSERT_INSTANCES = 50_000;
+const MAX_DOC_TABLE_CELLS = 100_000;
+
+interface DxfExpansionBudget {
+  minsertRemaining: number;
+  tableCellsRemaining: number;
+}
+
+function createDxfExpansionBudget(): DxfExpansionBudget {
+  return {
+    minsertRemaining: MAX_DOC_MINSERT_INSTANCES,
+    tableCellsRemaining: MAX_DOC_TABLE_CELLS,
+  };
+}
 import {
   aciToHex,
   ALL_LINETYPES,
@@ -1162,6 +1178,7 @@ interface RawEntityBlock {
 interface ParseEntityCtx {
   dimStyles?: Map<string, DimStyle>;
   defaultDimStyle?: Partial<DimStyle>;
+  budget?: DxfExpansionBudget;
 }
 
 function parseDxfXdataDstyle(pairs: DxfPair[]): { dimTxt?: number; dimScale?: number } {
@@ -1539,7 +1556,7 @@ function parseEntityRecord(rec: RawEntityBlock, skipPaperSpace = false, ctx?: Pa
     case 'INSERT':
     case 'ACIDBLOCKREFERENCE': {
       const blockName = decodeDxfSymbolName(str(2, ''));
-      if (!blockName) return null;
+      if (!blockName || RESERVED_OBJECT_KEYS.has(blockName)) return null;
       const sx = num(41, 1) || 1;
       const sy = num(42, 1) || 1;
       const rawRot = num(50, 0) * DEG2RAD;
@@ -2015,6 +2032,17 @@ function parseEntityRecord(rec: RawEntityBlock, skipPaperSpace = false, ctx?: Pa
         x: ocsX(originX ?? num(10)),
         y: originY ?? num(20),
       };
+      const tableCellsNeeded = rows * cols;
+      const budget = ctx?.budget;
+      if (
+        tableCellsNeeded > MAX_DOC_TABLE_CELLS ||
+        (budget && tableCellsNeeded > budget.tableCellsRemaining)
+      ) {
+        throw new Error(
+          `DXF import aborted: ACAD_TABLE cell count (${rows}x${cols}) exceeds document safety budget (${MAX_DOC_TABLE_CELLS} cells).`,
+        );
+      }
+      if (budget) budget.tableCellsRemaining -= tableCellsNeeded;
       const cells: string[][] = [];
       for (let r = 0; r < rows; r++) {
         const row: string[] = [];
@@ -2190,6 +2218,8 @@ interface EntitySeqOptions {
   skipped?: { count: number; types: Set<string> };
   /** Parsed document DIMSTYLE context for TOLERANCE text height resolution. */
   entityCtx?: ParseEntityCtx;
+  /** Shared document-wide expansion budget for MINSERT arrays and tables. */
+  budget?: DxfExpansionBudget;
 }
 
 const IGNORED_AUX_ENTITY_TYPES = new Set([
@@ -2361,7 +2391,10 @@ function parseEntitySequence(pairs: DxfPair[], opts: EntitySeqOptions = {}): Cad
     }
     const isPaper = body.some((p) => p.code === 67 && parseInt(p.value, 10) === 1);
     const targetList = isPaper && paperOut ? paperOut : entities;
-    const ent = parseEntityRecord({ type, pairs: body }, false, opts.entityCtx);
+    const effectiveCtx: ParseEntityCtx | undefined = opts.budget
+      ? { ...(opts.entityCtx ?? {}), budget: opts.budget }
+      : opts.entityCtx;
+    const ent = parseEntityRecord({ type, pairs: body }, false, effectiveCtx);
     if (!ent) {
       if (skipped && !IGNORED_AUX_ENTITY_TYPES.has(type)) {
         skipped.count++;
@@ -2433,7 +2466,7 @@ function parseEntitySequence(pairs: DxfPair[], opts: EntitySeqOptions = {}): Cad
             else if (p.code === 74) vAlign = parseInt(p.value, 10) || 0;
             else if (p.code === 230) aFlipOcs = (parseFloat(p.value) || 1) < -0.5;
           }
-          if (tag) {
+          if (tag && tag !== '__proto__' && tag !== 'constructor' && tag !== 'prototype') {
             attrs[tag] = val;
             const ov: NonNullable<typeof ent.attributeOverrides>[string] = {};
             if ((aFlags & 1) !== 0) ov.invisible = true;
@@ -2478,9 +2511,20 @@ function parseEntitySequence(pairs: DxfPair[], opts: EntitySeqOptions = {}): Cad
         }
       }
       // Handle AutoCAD MINSERT grid arrays (70=cols, 71=rows, 44=colSpacing, 45=rowSpacing)
-      const cols = Math.max(1, parseInt(body.find((p) => p.code === 70)?.value ?? '1', 10) || 1);
-      const rows = Math.max(1, parseInt(body.find((p) => p.code === 71)?.value ?? '1', 10) || 1);
-      if (cols > 1 || rows > 1) {
+      const rawCols = Math.max(1, parseInt(body.find((p) => p.code === 70)?.value ?? '1', 10) || 1);
+      const rawRows = Math.max(1, parseInt(body.find((p) => p.code === 71)?.value ?? '1', 10) || 1);
+      if (rawCols > 1 || rawRows > 1) {
+        const needed = rawCols * rawRows;
+        const budget = opts.budget;
+        const remaining = budget ? budget.minsertRemaining : MAX_DOC_MINSERT_INSTANCES;
+        if (!Number.isSafeInteger(needed) || needed > remaining) {
+          throw new Error(
+            `DXF import aborted: MINSERT expansion (${rawCols}x${rawRows}) exceeds document safety budget (${MAX_DOC_MINSERT_INSTANCES} instances).`,
+          );
+        }
+        if (budget) budget.minsertRemaining -= needed;
+        const cols = rawCols;
+        const rows = rawRows;
         const colSpacing = parseFloat(body.find((p) => p.code === 44)?.value ?? '0') || 0;
         const rowSpacing = parseFloat(body.find((p) => p.code === 45)?.value ?? '0') || 0;
         const flipOcsX = parseFloat(body.find((p) => p.code === 230)?.value ?? '1') < -0.5;
@@ -2605,6 +2649,7 @@ export function parseDxfWithStats(
   const blockRecordHandleToName = new Map<string, string>();
   const nativeLayouts: NativeDxfLayoutRecord[] = [];
   const skipped = { count: 0, types: new Set<string>() };
+  const docBudget = createDxfExpansionBudget();
 
   // Scan top-level group 999 comments for Free2dCad layout sheet metadata
   for (const p of pairs) {
@@ -2995,24 +3040,24 @@ export function parseDxfWithStats(
               }
             } else if (upperBlk === '*PAPER_SPACE' || /^\*PAPER_SPACE(\d+)$/.test(upperBlk)) {
               const blkVps: RawDxfViewport[] = [];
-              const pEnts = parseEntitySequence(blkSlice, { viewportsOut: blkVps });
+              const pEnts = parseEntitySequence(blkSlice, { viewportsOut: blkVps, budget: docBudget });
               if (pEnts.length > 0) {
                 const prev = paperByBlockName.get(upperBlk) ?? [];
-                prev.push(...pEnts);
+                for (let k = 0; k < pEnts.length; k++) prev.push(pEnts[k]);
                 paperByBlockName.set(upperBlk, prev);
               }
               if (blkVps.length > 0) {
                 const prevVps = viewportsByBlockName.get(upperBlk) ?? [];
-                prevVps.push(...blkVps);
+                for (let k = 0; k < blkVps.length; k++) prevVps.push(blkVps[k]);
                 viewportsByBlockName.set(upperBlk, prevVps);
               }
             } else if (/^\*P(\d+)$/.test(upperBlk)) {
               const m = /^\*P(\d+)$/.exec(upperBlk);
               const lIdx = m ? parseInt(m[1], 10) : 0;
-              const pEnts = parseEntitySequence(blkSlice);
+              const pEnts = parseEntitySequence(blkSlice, { budget: docBudget });
               if (pEnts.length > 0) {
                 const prev = ac1004PaperByIdx.get(lIdx) ?? [];
-                prev.push(...pEnts);
+                for (let k = 0; k < pEnts.length; k++) prev.push(pEnts[k]);
                 ac1004PaperByIdx.set(lIdx, prev);
               }
             } else if (
@@ -3108,8 +3153,8 @@ export function parseDxfWithStats(
                   bi++;
                 }
               }
-              if (bName !== '__proto__' && bName !== 'constructor' && bName !== 'prototype') {
-                const blkEntities = parseEntitySequence(blkSlice);
+              if (!RESERVED_OBJECT_KEYS.has(bName)) {
+                const blkEntities = parseEntitySequence(blkSlice, { budget: docBudget });
                 if (blkEntities.length > 0 || attDefs.length > 0 || !upperBlk.startsWith('*')) {
                   blocks[bName] = {
                     name: bName,
@@ -3128,12 +3173,14 @@ export function parseDxfWithStats(
         const entityCtx: ParseEntityCtx = {
           dimStyles: dimStylesMap,
           defaultDimStyle: { ...doc.dimStyle, ...headerDimPatch },
+          budget: docBudget,
         };
         entities = parseEntitySequence(secPairs, {
           paperOut: primaryPaperEntities,
           viewportsOut: primaryPaperViewports,
           skipped,
           entityCtx,
+          budget: docBudget,
         });
       } else if (secName === 'OBJECTS') {
         let k = 0;

@@ -2,7 +2,6 @@ import {
   add,
   angleBetweenPoints,
   bboxFromPoints,
-  bboxSize,
   dist,
   distPointToSegment,
   len,
@@ -14,7 +13,6 @@ import {
   polygonArea,
   PolylineVertex,
   pt,
-  rotatePoint,
   sampleArc,
   sampleEllipse,
   sampleEllipticalArc,
@@ -69,12 +67,18 @@ function entityToClosedPoints(ent: CadEntity): Point2D[] | null {
       48,
     ).slice(0, -1);
   }
-  if (ent.type === 'ellipse' && (ent.startAngle === undefined || ent.endAngle === undefined)) {
-    return dedupeRing(sampleEllipse(ent, 48));
+  if (
+    ent.type === 'ellipse' &&
+    (ent.startAngle === undefined ||
+      ent.endAngle === undefined ||
+      Math.abs(ent.endAngle - ent.startAngle) < 1e-6 ||
+      Math.abs(Math.abs(ent.endAngle - ent.startAngle) - Math.PI * 2) < 1e-3)
+  ) {
+    return dedupeRing(sampleEllipse(ent, 72));
   }
   if (
     ent.type === 'polyline' &&
-    ent.vertices.length >= 3 &&
+    ent.vertices.length >= 2 &&
     (ent.closed || dist(ent.vertices[0], ent.vertices[ent.vertices.length - 1]) < 1e-3)
   ) {
     const pts = dedupeRing(samplePolyline(ent.vertices, true));
@@ -85,13 +89,6 @@ function entityToClosedPoints(ent: CadEntity): Point2D[] | null {
     return pts.length >= 3 ? pts : null;
   }
   return null;
-}
-
-function polygonCentroid(pts: readonly Point2D[]): Point2D {
-  let sx = 0, sy = 0;
-  for (const p of pts) { sx += p.x; sy += p.y; }
-  const n = Math.max(1, pts.length);
-  return pt(sx / n, sy / n);
 }
 
 function segmentsIntersectInclusive(a1: Point2D, a2: Point2D, b1: Point2D, b2: Point2D, eps = 1e-9): boolean {
@@ -297,249 +294,28 @@ export function applyKerfCompensation(
 }
 
 // ============================================================================
-// FR-038: True-Shape 2D Nesting (Bounded Multi-Sheet Packing with True Clearance)
+// FR-038: True-Shape 2D Nesting (Re-exported from dedicated nestingEngine.ts)
 // ============================================================================
-
-export interface NestOptions {
-  sheetWidth: number;
-  sheetHeight: number;
-  spacing?: number;
-  allowedRotationsDeg?: number[];
-  quantities?: Record<string, number>;
-  drawSheetFrames?: boolean;
-  sheetGap?: number;
-}
-
-export interface NestedPartPlacement {
-  sourceId: string;
-  placedEntityId: string;
-  sheetIndex: number;
-  x: number;
-  y: number;
-  rotationDeg: number;
-}
-
-export interface NestResult {
-  doc: CadDocument;
-  sheetsUsed: number;
-  utilizationPct: number;
-  placedCount: number;
-  unplacedIds: string[];
-  placements: NestedPartPlacement[];
-  addedEntities: CadEntity[];
-}
-
-function polygonsOverlapOrTooClose(a: readonly Point2D[], b: readonly Point2D[], minClearance: number): boolean {
-  const ba = bboxFromPoints(a);
-  const bb = bboxFromPoints(b);
-  const pad = Math.max(0, minClearance) - 1e-6;
-  if (ba.maxX + pad < bb.minX || bb.maxX + pad < ba.minX || ba.maxY + pad < bb.minY || bb.maxY + pad < ba.minY) {
-    return false;
-  }
-  // Centroid containment catches identical overlapping polygons immediately
-  if (pointInPolygon(polygonCentroid(a), b) || pointInPolygon(polygonCentroid(b), a)) return true;
-  for (const p of a) if (pointInPolygon(p, b)) return true;
-  for (const p of b) if (pointInPolygon(p, a)) return true;
-  // Edge midpoints + inclusive edge intersections
-  for (let i = 0; i < a.length; i++) {
-    const a1 = a[i], a2 = a[(i + 1) % a.length];
-    if (pointInPolygon(pt((a1.x + a2.x) * 0.5, (a1.y + a2.y) * 0.5), b)) return true;
-    for (let j = 0; j < b.length; j++) {
-      const b1 = b[j], b2 = b[(j + 1) % b.length];
-      if (segmentsIntersectInclusive(a1, a2, b1, b2)) return true;
-      if (pad > 1e-6) {
-        if (
-          distPointToSegment(a1, b1, b2) < pad ||
-          distPointToSegment(b1, a1, a2) < pad
-        ) {
-          return true;
-        }
-      }
-    }
-  }
-  return false;
-}
-
-export function nestParts2D(
-  doc: CadDocument,
-  entityIds: readonly string[],
-  options: NestOptions,
-): NestResult {
-  const mmToDoc = (mm: number) => mm / (UNIT_TO_MM[doc.settings.units] ?? 1);
-  const minSheet = mmToDoc(1);
-  const sheetW = Number.isFinite(options.sheetWidth) ? Math.max(minSheet, options.sheetWidth) : mmToDoc(600);
-  const sheetH = Number.isFinite(options.sheetHeight) ? Math.max(minSheet, options.sheetHeight) : mmToDoc(400);
-  const defaultSpacing = mmToDoc(5);
-  const spacing = Number.isFinite(options.spacing ?? defaultSpacing) ? Math.max(0, options.spacing ?? defaultSpacing) : defaultSpacing;
-  const rotations = options.allowedRotationsDeg?.length ? options.allowedRotationsDeg : [0, 90];
-  const sheetGap = options.sheetGap ?? Math.max(mmToDoc(20), sheetW * 0.08);
-
-  const idSet = new Set(entityIds);
-  const jobs: Array<{ ent: CadEntity; pts: Point2D[]; area: number }> = [];
-  for (const e of doc.entities) {
-    if (!idSet.has(e.id)) continue;
-    const pts = entityToClosedPoints(e);
-    if (!pts) continue;
-    const rawQty = options.quantities?.[e.id] ?? 1;
-    const qty = Math.min(500, Math.max(1, Math.floor(Number.isFinite(rawQty) ? rawQty : 1)));
-    const area = Math.abs(polygonArea(pts));
-    for (let q = 0; q < qty; q++) jobs.push({ ent: e, pts, area });
-  }
-  jobs.sort((a, b) => b.area - a.area);
-
-  interface SheetState {
-    placedPolys: Point2D[][];
-    placedBoxes: Array<{ minX: number; minY: number; maxX: number; maxY: number }>;
-    candidateXs: number[];
-    candidateYs: number[];
-  }
-  const sheets: SheetState[] = [];
-  const makeSheet = (): SheetState => ({
-    placedPolys: [],
-    placedBoxes: [],
-    candidateXs: [spacing],
-    candidateYs: [spacing],
-  });
-
-  const placements: NestedPartPlacement[] = [];
-  const unplacedIds: string[] = [];
-  const placedEntities: CadEntity[] = [];
-  let totalPartArea = 0;
-  const base = makeBaseProps(doc);
-
-  for (const job of jobs) {
-    const origBox = bboxFromPoints(job.pts);
-    const center = pt((origBox.minX + origBox.maxX) / 2, (origBox.minY + origBox.maxY) / 2);
-
-    const rotVariants = rotations
-      .map((deg) => {
-        const rad = (deg * Math.PI) / 180;
-        const rPts = job.pts.map((p) => rotatePoint(p, center, rad));
-        const rBox = bboxFromPoints(rPts);
-        const normPts = rPts.map((p) => pt(p.x - rBox.minX, p.y - rBox.minY));
-        const sz = bboxSize(rBox);
-        return { deg, rad, normPts, w: sz.width, h: sz.height };
-      })
-      .filter((v) => v.w + spacing * 2 <= sheetW + 1e-6 && v.h + spacing * 2 <= sheetH + 1e-6);
-
-    // Pre-check: if no rotation can physically fit on a blank sheet, mark unplaced immediately (no infinite loop!)
-    if (rotVariants.length === 0) {
-      unplacedIds.push(job.ent.id);
-      continue;
-    }
-
-    let placed = false;
-    // Bounded loop: try existing sheets plus AT MOST ONE new sheet for this part!
-    const maxSheetIdx = sheets.length;
-    for (let sIdx = 0; sIdx <= maxSheetIdx && !placed; sIdx++) {
-      const isNewSheet = sIdx === sheets.length;
-      const sheet = isNewSheet ? makeSheet() : sheets[sIdx];
-      let best: { x: number; y: number; v: (typeof rotVariants)[number]; score: number; poly: Point2D[] } | null = null;
-
-      for (const v of rotVariants) {
-        for (const cy of sheet.candidateYs) {
-          if (cy + v.h + spacing > sheetH + 1e-6) continue;
-          for (const cx of sheet.candidateXs) {
-            if (cx + v.w + spacing > sheetW + 1e-6) continue;
-            const candPoly = v.normPts.map((p) => pt(p.x + cx, p.y + cy));
-            let collides = false;
-            for (let k = 0; k < sheet.placedPolys.length; k++) {
-              if (polygonsOverlapOrTooClose(candPoly, sheet.placedPolys[k], spacing)) {
-                collides = true;
-                break;
-              }
-            }
-            if (!collides) {
-              const score = cy * 10000 + cx;
-              if (!best || score < best.score) {
-                best = { x: cx, y: cy, v, score, poly: candPoly };
-              }
-            }
-          }
-        }
-      }
-
-      if (best) {
-        if (isNewSheet) sheets.push(sheet);
-        sheet.placedPolys.push(best.poly);
-        sheet.placedBoxes.push({ minX: best.x, minY: best.y, maxX: best.x + best.v.w, maxY: best.y + best.v.h });
-        // Retain full floating-point precision so tight exact-fit parts pack onto the same sheet
-        const nextX = best.x + best.v.w + spacing;
-        const nextY = best.y + best.v.h + spacing;
-        if (!sheet.candidateXs.some((cx) => Math.abs(cx - nextX) < 1e-9)) {
-          sheet.candidateXs.push(nextX);
-          sheet.candidateXs.sort((a, b) => a - b);
-        }
-        if (!sheet.candidateYs.some((cy) => Math.abs(cy - nextY) < 1e-9)) {
-          sheet.candidateYs.push(nextY);
-          sheet.candidateYs.sort((a, b) => a - b);
-        }
-
-        const sheetOffsetX = sIdx * (sheetW + sheetGap);
-        const placedId = createId();
-        const worldPts = best.poly.map((p) => pt(p.x + sheetOffsetX, p.y));
-        placedEntities.push({
-          ...base,
-          id: placedId,
-          layer: job.ent.layer,
-          color: job.ent.color,
-          type: 'polyline',
-          closed: true,
-          vertices: worldPts.map((p) => ({ x: p.x, y: p.y })),
-        });
-        placements.push({
-          sourceId: job.ent.id,
-          placedEntityId: placedId,
-          sheetIndex: sIdx,
-          x: best.x + sheetOffsetX,
-          y: best.y,
-          rotationDeg: best.v.deg,
-        });
-        totalPartArea += job.area;
-        placed = true;
-      }
-    }
-
-    if (!placed) unplacedIds.push(job.ent.id);
-  }
-
-  const frames: CadEntity[] = [];
-  if (options.drawSheetFrames ?? true) {
-    for (let s = 0; s < sheets.length; s++) {
-      const ox = s * (sheetW + sheetGap);
-      frames.push({
-        ...base,
-        id: createId(),
-        layer: 'DEFPOINTS',
-        color: '#64748b',
-        linetype: 'DASHED',
-        type: 'polyline',
-        closed: true,
-        vertices: [
-          { x: ox, y: 0 },
-          { x: ox + sheetW, y: 0 },
-          { x: ox + sheetW, y: sheetH },
-          { x: ox, y: sheetH },
-        ],
-      });
-    }
-  }
-
-  const sheetsUsed = sheets.length;
-  const totalSheetArea = Math.max(1e-12, sheetsUsed * sheetW * sheetH);
-  const utilizationPct = sheetsUsed === 0 ? 0 : Number(((totalPartArea / totalSheetArea) * 100).toFixed(2));
-  const addedEntities = [...frames, ...placedEntities];
-
-  return {
-    doc: { ...doc, entities: [...doc.entities, ...addedEntities] },
-    sheetsUsed,
-    utilizationPct,
-    placedCount: placements.length,
-    unplacedIds,
-    placements,
-    addedEntities,
-  };
-}
+export {
+  buildSheetLocalExportDocument,
+  extractNestableParts,
+  getSheetPresetsForUnits,
+  nestParts2D,
+  type ExtractedNestHole,
+  type ExtractedNestPart,
+  type NestedPartPlacement,
+  type NestFillStopReason,
+  type NestGravity,
+  type NestOptions,
+  type NestPlacementMode,
+  type NestQuality,
+  type NestResult,
+  type NestSheetPreset,
+  type NestSheetSummary,
+  type PartExtractionResult,
+  type SheetExportDocumentResult,
+  type SkippedNestEntity,
+} from './nestingEngine';
 
 // ============================================================================
 // FR-039: True Circular-Arc Dog-Bone / T-Bone Fillets, Finger-Joints & Tab-and-Slot
@@ -1164,7 +940,7 @@ export function exportDocumentToGcode(
   const noPrintLayers = new Set(doc.layers.filter((l) => !l.printable).map((l) => l.name.toUpperCase()));
   noPrintLayers.add('DEFPOINTS');
 
-  const paths: Array<{ pts: Point2D[]; closed: boolean; area: number; isOuter: boolean }> = [];
+  const paths: Array<{ pts: Point2D[]; closed: boolean; area: number; isOuter: boolean; depth: number }> = [];
   const drillHoles: Point2D[] = [];
   let skippedCount = 0;
 
@@ -1217,21 +993,21 @@ export function exportDocumentToGcode(
     const closedPts = entityToClosedPoints(e);
     if (closedPts) {
       const sp = closedPts.map(scalePt);
-      paths.push({ pts: sp, closed: true, area: Math.abs(polygonArea(sp)), isOuter: true });
+      paths.push({ pts: sp, closed: true, area: Math.abs(polygonArea(sp)), isOuter: true, depth: 0 });
     } else if (e.type === 'line') {
-      paths.push({ pts: [scalePt(e.p1), scalePt(e.p2)], closed: false, area: 0, isOuter: false });
+      paths.push({ pts: [scalePt(e.p1), scalePt(e.p2)], closed: false, area: 0, isOuter: false, depth: Number.POSITIVE_INFINITY });
     } else if (e.type === 'arc') {
       const sp = sampleArc(e, 32).map(scalePt);
-      paths.push({ pts: sp, closed: false, area: 0, isOuter: false });
+      paths.push({ pts: sp, closed: false, area: 0, isOuter: false, depth: Number.POSITIVE_INFINITY });
     } else if (e.type === 'ellipse') {
       const sp = sampleEllipticalArc(e, 32).map(scalePt);
-      paths.push({ pts: sp, closed: false, area: 0, isOuter: false });
+      paths.push({ pts: sp, closed: false, area: 0, isOuter: false, depth: Number.POSITIVE_INFINITY });
     } else if (e.type === 'spline' && e.points.length >= 2) {
       const sp = sampleSplineEntity(e, 32).map(scalePt);
-      paths.push({ pts: sp, closed: false, area: 0, isOuter: false });
+      paths.push({ pts: sp, closed: false, area: 0, isOuter: false, depth: Number.POSITIVE_INFINITY });
     } else if (e.type === 'polyline' && e.vertices.length >= 2) {
       const sp = samplePolyline(e.vertices, false).map(scalePt);
-      paths.push({ pts: sp, closed: false, area: 0, isOuter: false });
+      paths.push({ pts: sp, closed: false, area: 0, isOuter: false, depth: Number.POSITIVE_INFINITY });
     } else {
       skippedCount++;
     }
@@ -1247,7 +1023,10 @@ export function exportDocumentToGcode(
     };
   }
 
-  // Classify closed contours into outer vs inner cutouts so lead-ins stay on the waste side and tabs only go on outer profiles
+  // Classify closed contours by nesting containment depth:
+  // - even depth (0, 2, ...) = outer profile (tabs & outside lead-in)
+  // - odd depth (1, 3, ...)  = interior cutout hole (inside lead-in, no tabs)
+  // Cutting strictly deepest-first guarantees parts nested inside a hole are cut BEFORE the enclosing hole detaches them!
   const closedPaths = paths.filter((p) => p.closed);
   for (let i = 0; i < closedPaths.length; i++) {
     let depth = 0;
@@ -1255,11 +1034,12 @@ export function exportDocumentToGcode(
       if (i === j || closedPaths[j].area <= closedPaths[i].area + 1e-6) continue;
       if (ringStrictlyInside(closedPaths[i].pts, closedPaths[j].pts)) depth++;
     }
+    closedPaths[i].depth = depth;
     closedPaths[i].isOuter = depth % 2 === 0;
   }
 
-  // Cut inner cutouts BEFORE outer profiles
-  paths.sort((a, b) => Number(a.isOuter) - Number(b.isOuter) || a.area - b.area);
+  // Cut open scribe/engraving paths & deepest nested contours FIRST, working outward to outer profiles LAST
+  paths.sort((a, b) => b.depth - a.depth || a.area - b.area);
 
   // Normalize closed loop winding when cutter radius compensation (G41/G42) is active so the
   // compensated tool center ALWAYS offsets onto the waste side (never gouging the part!):

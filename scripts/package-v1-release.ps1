@@ -271,39 +271,64 @@ try {
     if ($libredwgMeta.version) { $libredwgVer = [string]$libredwgMeta.version }
   }
 
+  # Root-level Click-and-Run launchers (no need to dig into desktop\ or run .ps1 manually)
+  $rootLaunchCmd = "@echo off`r`ncall `"%~dp0desktop\Desk2D-App.cmd`" %*`r`n"
+  Set-Content -LiteralPath (Join-Path $pkgDir 'Desk2D.cmd') -Value $rootLaunchCmd -Encoding ASCII
+
+  $rootSetupCmd = @"
+@echo off
+echo ============================================================
+echo Desk2D v$Version - Start Menu Shortcuts ^& File Associations
+echo ============================================================
+echo.
+powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0desktop\Install-StartMenu-Shortcuts.ps1"
+if errorlevel 1 (
+  echo.
+  echo [Warning] Start Menu shortcut setup returned an error.
+)
+echo.
+choice /C YN /M "Associate .DWG, .DXF, .F2D, and .DWT files with Desk2D"
+if errorlevel 2 (
+  echo Skipped Windows file associations ^(you can change this anytime in Desk2D Settings^).
+) else (
+  powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0desktop\Register-FileAssociations.ps1" -Extensions .dwg,.dxf,.f2d,.dwt -OpenWindowsSettings
+  if errorlevel 1 (
+    echo.
+    echo [Warning] File association setup returned an error.
+  )
+)
+echo.
+echo Done! You can now launch Desk2D from the Start Menu.
+pause
+"@
+  Set-Content -LiteralPath (Join-Path $pkgDir 'Setup-Shortcuts-and-FileTypes.cmd') -Value $rootSetupCmd -Encoding ASCII
+
   $readmeInstall = @"
 Desk2D v$Version — Open-Source Strictly 2D CAD Drafting Studio (Windows x64)
 License: GNU General Public License v3.0 or later (see LICENSE)
 
 ========================================================================
-QUICK START (NO ADMIN RIGHTS REQUIRED)
+QUICK START (CLICK & RUN — NO ADMIN RIGHTS REQUIRED)
 ========================================================================
 1. Extract this entire ZIP folder to a permanent location, for example:
      C:\Tools\Desk2D\
 
-2. Launch Desk2D:
-   - App Mode (dedicated window, Ctrl+N / Ctrl+W / Ctrl+S work directly):
-       Double-click:  desktop\Desk2D-App.cmd
-   - Web Mode (opens in your default web browser):
-       Double-click:  desktop\Desk2D-Web.cmd
+2. Double-click:  Desk2D.cmd
+   (Dedicated app window — Ctrl+N / Ctrl+W / Ctrl+S work directly.
+    Or double-click desktop\Desk2D-Web.cmd to open in your default browser.)
 
-3. Optional — Add Start Menu Shortcuts ("Desk2D (App)" & "Desk2D (Web)"):
-   Right-click `desktop\Install-StartMenu-Shortcuts.ps1` -> "Run with PowerShell"
-   (or run in PowerShell:
-     powershell -ExecutionPolicy Bypass -File .\desktop\Install-StartMenu-Shortcuts.ps1 )
-
-4. Optional — Set Desk2D as Default App for .DWG, .DXF, .F2D, .DWT:
-   Open Desk2D -> click "Settings" -> "Windows File Associations",
-   OR run:
-     powershell -ExecutionPolicy Bypass -File .\desktop\Register-FileAssociations.ps1
+3. Optional — One-Click Start Menu Shortcuts + .DWG/.DXF/.F2D/.DWT File Types:
+   Double-click:  Setup-Shortcuts-and-FileTypes.cmd
+   (Or click "Settings" -> "Windows File Associations" inside Desk2D.)
 
 ========================================================================
 HURTIG START (DANSK)
 ========================================================================
 1. Udpak hele ZIP-mappen til en fast placering (f.eks. C:\Tools\Desk2D\).
-2. Start App-versionen via desktop\Desk2D-App.cmd (eller Web via Desk2D-Web.cmd).
-3. Tilføj evt. Startmenu-genveje med desktop\Install-StartMenu-Shortcuts.ps1.
-4. Sæt evt. som standardprogram for .dwg/.dxf/.f2d/.dwt inde under Settings.
+2. Dobbeltklik på:  Desk2D.cmd
+3. Valgfrit — Startmenu-genveje + standardprogram for .dwg/.dxf/.f2d/.dwt:
+   Dobbeltklik på:  Setup-Shortcuts-and-FileTypes.cmd
+   (Eller slå det til med ét klik inde i Desk2D under Settings -> Windows File Associations.)
 
 ========================================================================
 GPL v3.0 CORRESPONDING SOURCE CODE

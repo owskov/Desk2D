@@ -2,7 +2,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 
 /**
- * Licenses compatible with Free2dCad's open-source freeware distribution (GPL-3.0-or-later).
+ * Licenses compatible with Desk2D's open-source distribution (source: GPL-3.0-or-later;
+ * combined distributions linking GPL-3.0-only LibreDWG are distributed under GPL-3.0-only).
  * All listed permissive licenses (MIT, Apache-2.0, BSD, ISC, etc.) are FSF-verified GPLv3-compatible.
  */
 const ALLOWED_LICENSES = new Set([
@@ -16,17 +17,13 @@ const ALLOWED_LICENSES = new Set([
   'CC0-1.0',
   'CC-BY-4.0',
   'Unlicense',
+  'Zlib',
   'Python-2.0',
   'GPL-3.0',
   'GPL-3.0-only',
   'GPL-3.0-or-later',
   'LGPL-3.0-or-later',
   'MPL-2.0',
-  'MIT OR Apache-2.0',
-  '(MIT OR CC0-1.0)',
-  '(MIT OR Apache-2.0)',
-  '(BSD-2-Clause OR MIT OR Apache-2.0)',
-  '(MIT AND Zlib)',
   'Apache-2.0 WITH LLVM-exception',
 ]);
 
@@ -37,16 +34,96 @@ function normalizeLicense(lic) {
   return 'UNKNOWN';
 }
 
+/**
+ * Recursive-descent SPDX expression evaluator honoring parentheses, AND, OR, and WITH.
+ * Rejects malformed or unknown expressions conservatively (fail-closed).
+ */
 function isAllowed(lic) {
-  if (ALLOWED_LICENSES.has(lic)) return true;
-  const cleaned = lic.replace(/[()]/g, '');
-  if (cleaned.includes(' OR ')) {
-    return cleaned.split(' OR ').some((part) => ALLOWED_LICENSES.has(part.trim()));
+  const src = String(lic || '').trim();
+  if (!src) return false;
+  if (ALLOWED_LICENSES.has(src)) return true;
+
+  // Tokenize parentheses, operators (AND / OR / WITH), and SPDX identifiers
+  const tokens = src.match(/\(|\)|[^\s()]+/g);
+  if (!tokens || tokens.length === 0) return false;
+  let pos = 0;
+
+  function parseOr() {
+    let val = parseAnd();
+    while (pos < tokens.length && tokens[pos] === 'OR') {
+      pos++;
+      const rhs = parseAnd();
+      val = val || rhs;
+    }
+    return val;
   }
-  if (cleaned.includes(' AND ')) {
-    return cleaned.split(' AND ').every((part) => ALLOWED_LICENSES.has(part.trim()));
+
+  function parseAnd() {
+    let val = parseAtom();
+    while (pos < tokens.length && tokens[pos] === 'AND') {
+      pos++;
+      const rhs = parseAtom();
+      val = val && rhs;
+    }
+    return val;
   }
-  return false;
+
+  function isSpdxLicenseIdToken(tok) {
+    return (
+      typeof tok === 'string' &&
+      tok !== '(' &&
+      tok !== ')' &&
+      tok !== 'AND' &&
+      tok !== 'OR' &&
+      tok !== 'WITH' &&
+      /^[A-Za-z0-9.-]+\+?$/.test(tok)
+    );
+  }
+
+  function isSpdxExceptionIdToken(tok) {
+    // Per SPDX 2.3.1 ABNF, exception identifiers (`idstring`) MUST NOT carry a trailing `+`
+    return (
+      typeof tok === 'string' &&
+      tok !== '(' &&
+      tok !== ')' &&
+      tok !== 'AND' &&
+      tok !== 'OR' &&
+      tok !== 'WITH' &&
+      /^[A-Za-z0-9.-]+$/.test(tok)
+    );
+  }
+
+  function parseAtom() {
+    if (pos >= tokens.length) throw new Error('Unexpected end of SPDX expression');
+    if (tokens[pos] === '(') {
+      pos++;
+      const val = parseOr();
+      if (pos >= tokens.length || tokens[pos] !== ')') {
+        throw new Error('Unmatched parenthesis in SPDX expression');
+      }
+      pos++;
+      return val;
+    }
+    if (!isSpdxLicenseIdToken(tokens[pos])) {
+      throw new Error(`Unexpected token "${tokens[pos]}" in SPDX expression`);
+    }
+    let id = tokens[pos++];
+    if (pos < tokens.length && tokens[pos] === 'WITH') {
+      pos++;
+      if (pos >= tokens.length || !isSpdxExceptionIdToken(tokens[pos])) {
+        throw new Error('Invalid or missing exception identifier after WITH');
+      }
+      id = `${id} WITH ${tokens[pos++]}`;
+    }
+    return ALLOWED_LICENSES.has(id);
+  }
+
+  try {
+    const ok = parseOr();
+    return pos === tokens.length && ok;
+  } catch {
+    return false;
+  }
 }
 
 const dirIdx = process.argv.indexOf('--dir');
@@ -84,13 +161,50 @@ function scanDir(dir) {
   }
 }
 
+if (!fs.existsSync(nodeModulesDir)) {
+  console.error(`License scan FAILED: directory does not exist (${nodeModulesDir}). Run npm ci first.`);
+  process.exit(1);
+}
+
 scanDir(nodeModulesDir);
 
-console.log(`Scanned ${found.length} installed packages.`);
+if (found.length === 0) {
+  console.error(`License scan FAILED: 0 installed npm packages found in ${nodeModulesDir}.`);
+  process.exit(1);
+}
+
+// Verify declared workspace license in src-tauri/Cargo.toml (note: full transitive Rust crate
+// audit requires cargo/Cargo.lock when building native installers)
+const gpl3OnlyPackages = found.filter((p) => p.license === 'GPL-3.0' || p.license === 'GPL-3.0-only');
+let cargoManifestChecked = false;
+if (!customDir) {
+  const cargoTomlPath = path.resolve(process.cwd(), 'src-tauri', 'Cargo.toml');
+  if (fs.existsSync(cargoTomlPath)) {
+    const cargoText = fs.readFileSync(cargoTomlPath, 'utf8');
+    const licMatch = cargoText.match(/^\s*license\s*=\s*"([^"]+)"/m);
+    const cargoLic = licMatch ? licMatch[1].trim() : 'UNKNOWN';
+    cargoManifestChecked = true;
+    if (!isAllowed(cargoLic)) {
+      violations.push({ name: 'src-tauri/Cargo.toml', version: 'workspace', license: cargoLic });
+    }
+  }
+}
+
+console.log(
+  `Scanned ${found.length} installed npm packages${cargoManifestChecked ? ' + src-tauri/Cargo.toml manifest license' : ''}.`,
+);
 const counts = {};
 for (const p of found) counts[p.license] = (counts[p.license] || 0) + 1;
 for (const [k, v] of Object.entries(counts).sort((a, b) => b[1] - a[1])) {
   console.log(`  ${k}: ${v}`);
+}
+
+if (gpl3OnlyPackages.length > 0) {
+  console.log(
+    `\nCompliance note: ${gpl3OnlyPackages.map((p) => `${p.name}@${p.version} (${p.license})`).join(', ')} ` +
+      'is GPL-3.0-only. Combined builds bundling it are redistributed under GPL-3.0 terms as a whole; ' +
+      'Desk2D original source files remain GPL-3.0-or-later.',
+  );
 }
 
 if (violations.length > 0) {
@@ -101,4 +215,4 @@ if (violations.length > 0) {
   process.exit(1);
 }
 
-console.log('\nAll dependencies use GPL-3.0-compatible open-source / freeware licenses!');
+console.log('\nAll dependencies use GPL-3.0-compatible open-source licenses!');

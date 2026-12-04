@@ -478,12 +478,18 @@ export function renderHomePage({ t, lang, config, vars, featuresData, videosData
 
   const featuredCards = featured.map((item) => {
     const loc = item[lang];
+    const previewSet = new Set(item._previewCommands || []);
+    const maturityBadge = item._maturity === 'preview'
+      ? `<span class="pill pill--exp">${esc(t.featuresPage.statusPreview)}</span>`
+      : (item._maturity === 'mixed'
+          ? `<span class="pill pill--exp">${esc(t.featuresPage.statusMixed)}</span>`
+          : '');
     return `
           <article class="card card--feature">
-            <div class="card__top mono"><span class="pill">${esc(loc.audience)}</span><span class="ver-tag">v${esc(item.since)}</span></div>
+            <div class="card__top mono"><span class="pill">${esc(loc.audience)}</span>${maturityBadge}<span class="ver-tag">v${esc(item.since)}</span></div>
             <h3><a class="card__link" href="${esc(featuresHref)}#feat-${esc(item.id)}">${esc(loc.title)}</a></h3>
             <p>${esc(loc.summary)}</p>
-            <ul class="ind__cmds mono" aria-label="${esc(t.a11y.commands)}">${item.commands.map((c) => `<li>${esc(c)}</li>`).join('')}</ul>
+            <ul class="ind__cmds mono" aria-label="${esc(t.a11y.commands)}">${item.commands.map((c) => `<li${previewSet.has(c) ? ' class="is-preview-cmd"' : ''}>${esc(c)}</li>`).join('')}</ul>
           </article>`;
   }).join('');
 
@@ -571,6 +577,7 @@ export function renderHomePage({ t, lang, config, vars, featuresData, videosData
     no: '<svg class="cmp-ico" viewBox="0 0 12 12" width="12" height="12" aria-hidden="true"><circle cx="6" cy="6" r="5.2" fill="none" stroke="currentColor" stroke-width="1.4"/><line x1="3.4" y1="6" x2="8.6" y2="6" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>',
     man: '<svg class="cmp-ico" viewBox="0 0 12 12" width="12" height="12" aria-hidden="true"><circle cx="6" cy="6" r="5.2" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="M3.2 6.3c.8-1.1 1.7-1.1 2.8 0s2 1.1 2.8 0" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg>',
     part: '<svg class="cmp-ico" viewBox="0 0 12 12" width="12" height="12" aria-hidden="true"><circle cx="6" cy="6" r="5.2" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="M6 1.2a4.8 4.8 0 0 1 0 9.6z" fill="currentColor"/></svg>',
+    exp: '<svg class="cmp-ico" viewBox="0 0 12 12" width="12" height="12" aria-hidden="true"><circle cx="6" cy="6" r="5.2" fill="none" stroke="currentColor" stroke-width="1.4" stroke-dasharray="2.2 1.4"/><circle cx="6" cy="6" r="1.8" fill="currentColor"/></svg>',
     auto: '<svg class="cmp-ico" viewBox="0 0 12 12" width="12" height="12" aria-hidden="true"><circle cx="6" cy="6" r="5.2" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="M3.4 6.2 5.2 8l3.5-3.8" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>',
   };
   const renderCmpBadge = (level, label) => {
@@ -1123,15 +1130,21 @@ export function renderFeaturesPage({ t, lang, config, vars, featuresData, jsonLd
     const partialBadge = item.status === 'partial'
       ? `<span class="pill pill--warn">${esc(t.featuresPage.statusPartial)}</span>`
       : '';
+    const previewSet = new Set(item._previewCommands || []);
+    const maturityBadge = (item.status === 'preview' || item._maturity === 'preview')
+      ? `<span class="pill pill--exp">${esc(t.featuresPage.statusPreview)}</span>`
+      : (item._maturity === 'mixed'
+          ? `<span class="pill pill--exp">${esc(t.featuresPage.statusMixed)}</span>`
+          : '');
     const videoLink = item.videoSlug
       ? `<p class="card__video mono"><a href="${esc(home)}#video-${esc(item.videoSlug)}">${esc(t.featuresPage.watchVideo)}</a></p>`
       : '';
     return `
         <article class="card card--feature" id="feat-${esc(item.id)}" data-cat="${esc(item.category)}" data-search="${esc(searchBlob)}">
-          <div class="card__top mono"><span class="pill">${esc(loc.audience)}</span>${partialBadge}<span class="ver-tag">${esc(t.featuresPage.sincePrefix)}${esc(item.since)}</span></div>
+          <div class="card__top mono"><span class="pill">${esc(loc.audience)}</span>${partialBadge}${maturityBadge}<span class="ver-tag">${esc(t.featuresPage.sincePrefix)}${esc(item.since)}</span></div>
           <h2>${esc(loc.title)}</h2>
           <p>${esc(loc.summary)}</p>
-          <ul class="ind__cmds mono" aria-label="${esc(t.a11y.commands)}">${item.commands.map((c) => `<li>${esc(c)}</li>`).join('')}</ul>
+          <ul class="ind__cmds mono" aria-label="${esc(t.a11y.commands)}">${item.commands.map((c) => `<li${previewSet.has(c) ? ' class="is-preview-cmd"' : ''}>${esc(c)}</li>`).join('')}</ul>
           ${videoLink}
         </article>`;
   }).join('');
@@ -1318,6 +1331,18 @@ ${renderHeader({ t, lang, slug: 'feedback', config })}
             <button type="button" id="fb-another" class="btn btn--ghost">${esc(fp.successAnother)}</button>
           </div>
 
+          <div id="fb-fallback" class="fb-fallback" hidden>
+            <h3>${esc(fp.fallbackTitle)}</h3>
+            <p id="fb-fallback-msg"></p>
+            <p>${esc(fp.fallbackHint)}</p>
+            <div class="fb-actions">
+              <button type="button" id="fb-fallback-download" class="btn btn--primary">${esc(fp.downloadFallbackBtn)}</button>
+              <button type="button" id="fb-fallback-copy" class="btn btn--ghost">${esc(fp.copySummaryBtn)}</button>
+            </div>
+          </div>
+
+          <div id="fb-error" class="fb-error" role="alert" hidden></div>
+
           <form id="fb-form" class="fb-form" novalidate>
             <div class="fb-field">
               <span class="fb-label mono">${esc(fp.modeLabel)}</span>
@@ -1373,18 +1398,6 @@ ${renderHeader({ t, lang, slug: 'feedback', config })}
             </div>
 
             <p class="fb-privacy">${esc(fp.privacyNote)}</p>
-
-            <div id="fb-error" class="fb-error" role="alert" hidden></div>
-
-            <div id="fb-fallback" class="fb-fallback" hidden>
-              <h3>${esc(fp.fallbackTitle)}</h3>
-              <p id="fb-fallback-msg"></p>
-              <p>${esc(fp.fallbackHint)}</p>
-              <div class="fb-actions">
-                <button type="button" id="fb-fallback-download" class="btn btn--primary">${esc(fp.downloadFallbackBtn)}</button>
-                <button type="button" id="fb-fallback-copy" class="btn btn--ghost">${esc(fp.copySummaryBtn)}</button>
-              </div>
-            </div>
 
             <div class="fb-actions fb-actions--bar">
               <button type="submit" id="fb-submit" class="btn btn--primary">${esc(fp.submitBug)}</button>

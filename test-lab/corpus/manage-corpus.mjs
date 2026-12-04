@@ -212,6 +212,7 @@ export function verifyPinnedManifestIntegrity({
 } = {}) {
   const errors = [];
   let checkedCount = 0;
+  const seenIds = new Set();
   const checkOne = (manifestPath, baseDir, srcTag) => {
     if (!fs.existsSync(manifestPath)) return;
     let raw;
@@ -227,7 +228,16 @@ export function verifyPinnedManifestIntegrity({
     }
     for (const item of raw.files) {
       checkedCount++;
-      const label = `${srcTag}:${item?.id || item?.relPath || 'unknown'}`;
+      const anonId = typeof item?.id === 'string' && item.id.trim() ? item.id.trim() : null;
+      const label = `${srcTag}:${anonId || (srcTag === 'local-dropbox' ? 'unidentified-entry' : item?.relPath || 'unknown')}`;
+      const detailTag = srcTag === 'local-dropbox' && anonId ? '' : item?.relPath ? ` (${item.relPath})` : '';
+      if (!anonId) {
+        errors.push(`${label} is missing id`);
+      } else if (seenIds.has(anonId)) {
+        errors.push(`${label} duplicates an existing corpus id`);
+      } else {
+        seenIds.add(anonId);
+      }
       if (!item?.relPath || typeof item.relPath !== 'string') {
         errors.push(`${label} is missing relPath`);
         continue;
@@ -238,12 +248,12 @@ export function verifyPinnedManifestIntegrity({
       }
       const absPath = path.join(baseDir, item.relPath);
       if (!fs.existsSync(absPath)) {
-        errors.push(`${label} (${item.relPath}) is missing on disk`);
+        errors.push(`${label}${detailTag} is missing on disk`);
         continue;
       }
       const actual = sha256File(absPath);
       if (actual !== item.sha256) {
-        errors.push(`${label} (${item.relPath}) SHA-256 mismatch: expected ${item.sha256}, actual ${actual}`);
+        errors.push(`${label}${detailTag} SHA-256 mismatch: expected ${item.sha256}, actual ${actual}`);
       }
     }
   };
@@ -361,13 +371,26 @@ export function rebuildManifests({
     for (const f of old.files || []) prevLocByRel.set(f.relPath, f);
   }
 
+  const seenIds = new Set();
+  const seenPublicRels = new Set();
   const seenPublicVer = new Set();
   const publicFiles = walkCadFiles(publicCorpusDir).map((abs) => {
     const relPath = path.relative(publicCorpusDir, abs).replace(/\\/g, '/');
-    const prev = { ...(prevPubByRel.get(relPath) || {}), ...(existingPublicMeta[relPath] || {}) };
+    seenPublicRels.add(relPath);
+    const prevEntry = prevPubByRel.get(relPath) || null;
+    const prev = { ...(prevEntry || {}), ...(existingPublicMeta[relPath] || {}) };
     const meta = detectCadFileVersion(abs);
     const sha256 = sha256File(abs);
     const id = prev.id || `pub-${meta.format}-${meta.cadVersion.toLowerCase()}-${path.basename(relPath, path.extname(relPath)).replace(/[^a-zA-Z0-9_-]+/g, '_').slice(0, 32)}`;
+    if (!allowRepin && prevEntry?.sha256 && sha256 !== prevEntry.sha256) {
+      throw new Error(
+        `Immutable corpus integrity violation (TOCTOU): public fixture ${id} (${relPath}) changed during rebuild (expected ${prevEntry.sha256}, actual ${sha256})`,
+      );
+    }
+    if (seenIds.has(id)) {
+      throw new Error(`Corpus integrity violation: duplicate corpus id "${id}" detected during manifest rebuild`);
+    }
+    seenIds.add(id);
     const corpusRole = prev.corpusRole || (relPath.startsWith('regressions/') ? 'regression-bug' : 'core-corpus');
     if (requiresDefectId && corpusRole === 'regression-bug' && !prev.defectId) {
       throw new Error(`Policy violation (triage-policy.json requiresDefectId=true): public regression "${relPath}" (${id}) is missing defectId!`);
@@ -409,14 +432,34 @@ export function rebuildManifests({
     };
   });
 
+  if (!allowRepin) {
+    for (const [relPath, prevEntry] of prevPubByRel.entries()) {
+      if (!seenPublicRels.has(relPath)) {
+        throw new Error(`Immutable corpus integrity violation (TOCTOU): public fixture ${prevEntry.id || relPath} vanished during rebuild`);
+      }
+    }
+  }
+
+  const seenLocalRels = new Set();
   const seenLocalVer = new Set();
   let dbxSeq = 1;
   const localFiles = walkCadFiles(localDropboxDir).map((abs) => {
     const relPath = path.relative(localDropboxDir, abs).replace(/\\/g, '/');
-    const prev = { ...(prevLocByRel.get(relPath) || {}), ...(existingLocalMeta[relPath] || {}) };
+    seenLocalRels.add(relPath);
+    const prevEntry = prevLocByRel.get(relPath) || null;
+    const prev = { ...(prevEntry || {}), ...(existingLocalMeta[relPath] || {}) };
     const meta = detectCadFileVersion(abs);
     const sha256 = sha256File(abs);
-    const id = prev.id || `dbx-${String(dbxSeq++).padStart(3, '0')}-${meta.format}-${meta.cadVersion.toLowerCase()}`;
+    const id = prev.id || `dbx-${String(dbxSeq++).padStart(3, '0')}-${sha256.slice(0, 8)}-${meta.format}-${meta.cadVersion.toLowerCase()}`;
+    if (!allowRepin && prevEntry?.sha256 && sha256 !== prevEntry.sha256) {
+      throw new Error(
+        `Immutable corpus integrity violation (TOCTOU): local fixture ${id} changed during rebuild (expected ${prevEntry.sha256}, actual ${sha256})`,
+      );
+    }
+    if (seenIds.has(id)) {
+      throw new Error(`Corpus integrity violation: duplicate corpus id "${id}" detected during manifest rebuild`);
+    }
+    seenIds.add(id);
     const corpusRole =
       prev.corpusRole ||
       (relPath.startsWith('regressions/')
@@ -464,6 +507,14 @@ export function rebuildManifests({
       notes: prev.notes || null,
     };
   });
+
+  if (!allowRepin) {
+    for (const [relPath, prevEntry] of prevLocByRel.entries()) {
+      if (!seenLocalRels.has(relPath)) {
+        throw new Error(`Immutable corpus integrity violation (TOCTOU): local fixture ${prevEntry.id || 'unknown'} vanished during rebuild`);
+      }
+    }
+  }
 
   const pubManifest = {
     schemaVersion: 1,

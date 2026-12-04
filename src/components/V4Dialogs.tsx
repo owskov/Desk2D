@@ -44,6 +44,7 @@ interface V4StudioDialogProps {
     onOutcome?: (applied: boolean) => void,
   ) => void;
   onDownloadText: (fileName: string, content: string, mime?: string) => void;
+  onOpenNesting?: () => void;
   onClose: () => void;
 }
 
@@ -188,6 +189,7 @@ export const V4StudioDialog: React.FC<V4StudioDialogProps> = ({
   initialTab = 'cam',
   onApplyDoc,
   onDownloadText,
+  onOpenNesting,
   onClose,
 }) => {
   const [tab, setTab] = useState<V4StudioTab>(initialTab);
@@ -380,12 +382,24 @@ export const V4StudioDialog: React.FC<V4StudioDialogProps> = ({
 
         {tab === 'cam' && (
           <div style={{ display: 'grid', gap: 12 }}>
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 8 }}>
-              <label>Sheet Width ({doc.settings.units})<input type="number" step={docStep} value={sheetW} onChange={(e) => setSheetW(Number(e.target.value))} /></label>
-              <label>Sheet Height ({doc.settings.units})<input type="number" step={docStep} value={sheetH} onChange={(e) => setSheetH(Number(e.target.value))} /></label>
-              <label>Part Spacing ({doc.settings.units})<input type="number" step={thkStep} value={partSpacing} onChange={(e) => setPartSpacing(Number(e.target.value))} /></label>
-            </div>
+            {onOpenNesting ? (
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10, padding: '10px 12px', borderRadius: 6, border: '1px solid var(--border)', background: 'var(--bg-panel-alt)' }}>
+                <span style={{ fontSize: 12 }}>
+                  <strong>2D True-Shape Nesting Studio</strong> — Interactive sheet preview, presets, part quantities, holes, part-in-hole packing &amp; bed-zeroed DXF/G-code export.
+                </span>
+                <button type="button" className="mini-btn accent" onClick={onOpenNesting}>
+                  Open Nesting Studio ↗
+                </button>
+              </div>
+            ) : (
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 8 }}>
+                <label>Sheet Width ({doc.settings.units})<input type="number" step={docStep} value={sheetW} onChange={(e) => setSheetW(Number(e.target.value))} /></label>
+                <label>Sheet Height ({doc.settings.units})<input type="number" step={docStep} value={sheetH} onChange={(e) => setSheetH(Number(e.target.value))} /></label>
+                <label>Part Spacing ({doc.settings.units})<input type="number" step={thkStep} value={partSpacing} onChange={(e) => setPartSpacing(Number(e.target.value))} /></label>
+              </div>
+            )}
             <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+              {!onOpenNesting && (
               <button
                 type="button"
                 className="mini-btn accent"
@@ -454,6 +468,7 @@ export const V4StudioDialog: React.FC<V4StudioDialogProps> = ({
               >
                 {camBusy ? 'Nesting...' : 'Run 2D True-Shape Nesting (Worker)'}
               </button>
+              )}
               <label style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
                 Kerf ({doc.settings.units}): <input type="number" step={kerfStep} style={{ width: 72 }} value={kerfW} onChange={(e) => setKerfW(Number(e.target.value))} />
               </label>

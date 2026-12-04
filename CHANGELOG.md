@@ -9,6 +9,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Placeholder for upcoming v1.x bug fixes and drafting improvements (see `docs/VERSIONING_AND_RELEASES.md`).
 
+## [1.0.0-beta.2] - 2026-12-04
+
+Focused Core 2D Drafting milestone (Phase 1 of `ROADMAP.md`) with clean default UI, 1-click native Windows installers, and automatic website feature-maturity sync.
+
+### Added
+- **Feature Maturity & Graduation Registry (`src/libs/core/featureRegistry.ts`, `docs/FEATURE_GRADUATION.md`):**
+  - Default UI now opens into a clean, focused **Core 2D Drafting** workspace (Draw, Modify, Annotate, Basic Blocks, Layers, Properties, Inquiry, View, and `.dwg`/`.dxf`/`.f2d`/`.pdf`/`.svg` I/O + Plot).
+  - Unverified or UI-in-polish advanced toolsets (Parametric, CAM/Nesting, Symbol Library, Dynamic Blocks/XREF, Regions/Booleans, Advanced Tables/GD&T, Scripting, Compare/QA, Power Edit, Sheet Sets) are soft-gated behind **Settings → Show Preview / Experimental Features** and graduate one group at a time once Test Lab L3 and owner sign-off pass.
+  - Existing drawings containing preview entities always open, render, and round-trip cleanly regardless of toggle state.
+- **Native 1-Click Windows Installers & Click'n'Run Portable ZIP:**
+  - Ships signed-free native Tauri 2 **NSIS Setup `.exe`** (`Desk2D-v1.0.0-beta.2-win-x64-setup.exe`, ~2.9 MB) and **WiX `.msi`** (`Desk2D-v1.0.0-beta.2-win-x64.msi`) alongside the zero-install Portable ZIP featuring root-level `Desk2D.cmd` and `Setup-Shortcuts-and-FileTypes.cmd`.
+- **Automatic Website Truth Sync & Public Roadmap (`ROADMAP.md`):**
+  - `website/build.mjs` reads `src/libs/core/featureRegistry.ts` directly so `desk2d.com` feature cards and the 35-row comparison matrix automatically mark gated features as **Preview / Experimental** (`Eksperimentel`) until graduated.
+- **True-Shape 2D Nesting & Hardening:**
+  - Improved true-shape 2D sheet nesting engine, worker, and Nesting Studio UX (available under Preview), plus public repo governance (`ARCHITECTURE.md`, `CODE_OF_CONDUCT.md`, GitHub CI workflow & Issue/PR templates).
+
 ## [1.0.0-beta.1] - 2026-12-04
 
 First public Beta release of Desk2D (`GPL-3.0-or-later`), available as both a zero-install local browser edition (`https://desk2d.com/app/`) and a portable Windows x64 package.

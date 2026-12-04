@@ -244,7 +244,8 @@ export interface CommandActionResult {
     | 'field'
     | 'attributes'
     | 'v4Studio'
-    | 'v5Studio';
+    | 'v5Studio'
+    | 'nesting';
   zoomAction?: 'extents' | 'all' | { window: [Point2D, Point2D] } | { factor: number };
   exportAction?:
     | 'new'

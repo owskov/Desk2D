@@ -602,7 +602,7 @@ export function tryStartV4Command(
       };
     }
     case 'NEST':
-      return { nextState: null, openDialog: 'v4Studio', dialogTab: 'cam', logs: ['NEST: Opened 2D True-Shape Nesting & CAM Studio.'] };
+      return { nextState: null, openDialog: 'nesting', logs: ['NEST: Opened 2D True-Shape Nesting Studio.'] };
     case 'DOGBONE': {
       const ids = [...selectedIds].filter((id) => doc.entities.find((e) => e.id === id)?.type === 'polyline');
       if (ids.length === 0) {

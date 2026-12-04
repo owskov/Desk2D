@@ -1,6 +1,6 @@
 {
   "name": "desk2d",
-  "version": "1.0.0-beta.1",
+  "version": "1.0.0-beta.2",
   "private": false,
   "license": "GPL-3.0-or-later",
   "description": "Desk2D — Open-source strictly 2D CAD drafting studio with native DWG/DXF/SVG/Vector-PDF support and custom 2D geometry kernel.",
@@ -19,6 +19,7 @@
     "test:watch": "vitest",
     "typecheck": "tsc --noEmit",
     "check-licenses": "node scripts/check-licenses.mjs",
+    "check-secrets": "node scripts/check-secrets.mjs",
     "test:lab:build": "node test-lab/scripts/build-profiles.mjs --verify-mutant-guard",
     "test:lab:matrices": "node test-lab/matrices/generate-matrices.mjs",
     "test:lab:packs": "node test-lab/fixtures/producer.mjs",

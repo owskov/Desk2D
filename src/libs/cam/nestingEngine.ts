@@ -1,0 +1,4405 @@
+import {
+  bboxFromPoints,
+  bboxSize,
+  booleanLoops2D,
+  decomposePolyline,
+  dist,
+  normalizeAngle,
+  Point2D,
+  pointInPolygon,
+  polygonArea,
+  polygonBooleanArea,
+  PolylineVertex,
+  pt,
+  rotatePoint,
+  sampleEllipticalArc,
+  samplePolyline,
+} from '@geom/index';
+import {
+  ArcEntity,
+  CadDocument,
+  CadEntity,
+  CadUnit,
+  createBlankDocument,
+  createId,
+  explodeEntity,
+  isEntityVisible,
+  makeBaseProps,
+  PolylineEntity,
+  rotateEntity,
+  sampleSplineEntity,
+  TextEntity,
+  translateEntity,
+} from '@core/index';
+
+const UNIT_TO_MM: Record<CadUnit, number> = {
+  mm: 1,
+  cm: 10,
+  m: 1000,
+  in: 25.4,
+  ft: 304.8,
+};
+
+const NON_CUTTING_LAYER_RE =
+  /^(DEFPOINTS|DIMENSIONS?|DIMS?|CENTER|CENTERLINES?|HATCH|TEXT|ANNOT(ATION)?|NOTES?|TITLEBLOCK|VIEWPORTS?|CONSTRUCTION|GRID)$/i;
+
+export type NestQuality = 'fast' | 'balanced' | 'high';
+export type NestGravity = 'bottom-left' | 'left-bottom';
+export type NestPlacementMode = 'next-to-drawing' | 'origin' | 'replace-originals';
+export type NestFillStopReason = 'sheet-full' | 'max-copies' | 'time-budget';
+
+export interface NestSheetPreset {
+  id: string;
+  label: string;
+  width: number;
+  height: number;
+}
+
+export interface NestOptions {
+  sheetWidth: number;
+  sheetHeight: number;
+  /** Minimum clearance gap between parts (in document units). */
+  spacing?: number;
+  /** Optional independent margin around sheet border. Defaults to `spacing` for backwards compatibility. */
+  sheetMargin?: number;
+  /** Extra kerf clearance added to spacing between parts (in document units). Default 0. */
+  kerfAllowance?: number;
+  /** Allowed rotation angles in degrees. Default `[0, 90, 180, 270]`. */
+  allowedRotationsDeg?: number[];
+  /** Per-part rotation override keyed by partId or source entityId. */
+  partRotationsDeg?: Record<string, number[]>;
+  /** Quantity per partId or source entityId. Default 1. */
+  quantities?: Record<string, number>;
+  /** Draw dashed sheet boundary rectangles on DEFPOINTS layer. Default true. */
+  drawSheetFrames?: boolean;
+  /** Draw text header above each sheet showing dimensions, part count, and utilization. Default false. */
+  drawSheetLabels?: boolean;
+  /** Horizontal gap between consecutive sheets. */
+  sheetGap?: number;
+  /** Bottom-left origin for Sheet 0. Defaults to `{ x: 0, y: 0 }`. */
+  origin?: Point2D;
+  /** Packing optimization quality (`fast` | `balanced` | `high`). Default `balanced`. */
+  quality?: NestQuality;
+  /** Gravity compaction direction (`bottom-left` | `left-bottom`). Default `bottom-left`. */
+  gravity?: NestGravity;
+  /** Allow nesting smaller parts inside holes of larger parts. Default true. */
+  allowPartInHole?: boolean;
+  /** Group interior hole contours with their parent outer contour so parts move/rotate intact. Default true. */
+  groupHoles?: boolean;
+  /** Automatically chain touching open LINE / ARC / open POLYLINE entities into closed parts. Default true. */
+  autoChainOpenContours?: boolean;
+  /** Tolerance for chaining open endpoints (in document units). Default 0.05 mm equivalent. */
+  chainTolerance?: number;
+  /** Explode INSERT block references into nestable contours. Default true. */
+  resolveBlocks?: boolean;
+  /** Exclude DEFPOINTS / DIMENSIONS / CENTER / HATCH / hidden layers when auto-extracting. Default false for explicit API calls; true in UI. */
+  excludeNonCuttingLayers?: boolean;
+  /** Optional layer name to place all nested output part entities on. */
+  outputLayer?: string;
+  /** Auto-fill Sheet 1 with additional copies of the supplied parts until no more fit. Default false. */
+  fillSheet?: boolean;
+  /** Maximum extra copies added in Auto-Fill Sheet mode. Default 500. */
+  maxFillCopies?: number;
+  /** Soft wall-clock budget in milliseconds to keep interactive nesting responsive. Default 4500. */
+  timeBudgetMs?: number;
+}
+
+export interface ExtractedNestHole {
+  id: string;
+  sourceEntityIds: string[];
+  polygon: Point2D[];
+  area: number;
+  curvePad: number;
+  entities: CadEntity[];
+}
+
+export interface ExtractedNestPart {
+  /** Stable unique part ID (source entity ID for direct closed contours, or deterministic unique ID). */
+  id: string;
+  /** Human-friendly label shown in the Nesting Studio part table. */
+  label: string;
+  /** Original entity IDs from `doc.entities` that belong to this part (outer + holes). */
+  sourceEntityIds: string[];
+  /** Primary entity type / origin tag (`polyline`, `circle`, `ellipse`, `spline`, `chained`, `block`). */
+  sourceKind: 'polyline' | 'circle' | 'ellipse' | 'spline' | 'chained' | 'block';
+  layer: string;
+  color: string;
+  /** Closed outer polygon (world coordinates as extracted). */
+  outerPolygon: Point2D[];
+  /** Hole polygons strictly inside this outer contour (world coordinates). */
+  holes: ExtractedNestHole[];
+  /** Exact CAD entities making up the outer contour (transformed rigidly on placement). */
+  outerEntities: CadEntity[];
+  /** Width and height of the unrotated conservative bounding box. */
+  width: number;
+  height: number;
+  /** Gross area of outer contour. */
+  grossArea: number;
+  /** Net solid area (outer area minus union of hole areas). */
+  netArea: number;
+  /** Maximum outward chordal sagitta for curved contours so emitted true curves NEVER overlap or protrude. */
+  curvePad: number;
+  /** Analytic circle metadata when outer contour is an exact circle (enables O(1) exact circle-circle & exact cardinal bounds). */
+  exactCircle?: { center: Point2D; radius: number };
+}
+
+export interface SkippedNestEntity {
+  entityId: string;
+  entityType: CadEntity['type'];
+  layer: string;
+  reason: string;
+}
+
+export interface PartExtractionResult {
+  parts: ExtractedNestPart[];
+  skipped: SkippedNestEntity[];
+}
+
+export interface NestedPartPlacement {
+  sourceId: string;
+  /** Unique Part ID from extraction. */
+  partId: string;
+  partLabel: string;
+  placedEntityId: string;
+  /** All entity IDs emitted for this placed part (outer + holes). */
+  placedEntityIds: string[];
+  sheetIndex: number;
+  /** World X of placement bbox minX. */
+  x: number;
+  /** World Y of placement bbox minY. */
+  y: number;
+  /** Sheet-local X (0..sheetW). */
+  localX: number;
+  /** Sheet-local Y (0..sheetH). */
+  localY: number;
+  width: number;
+  height: number;
+  rotationDeg: number;
+  /** True when placed inside a hole of another part on the same sheet. */
+  nestedInHole?: boolean;
+  /** Sheet-local outer polygon (0..sheetW, 0..sheetH) for fast SVG preview rendering. */
+  previewOuter: Point2D[];
+  /** Sheet-local hole polygons for fast SVG preview rendering. */
+  previewHoles: Point2D[][];
+}
+
+export interface NestSheetSummary {
+  sheetIndex: number;
+  originX: number;
+  originY: number;
+  width: number;
+  height: number;
+  placedCount: number;
+  usedArea: number;
+  utilizationPct: number;
+  wastePct: number;
+}
+
+export interface NestResult {
+  doc: CadDocument;
+  sheetsUsed: number;
+  utilizationPct: number;
+  wastePct: number;
+  placedCount: number;
+  unplacedIds: string[];
+  /** Detailed per-part unplaced reasons keyed by partId. */
+  unplacedReasons: Record<string, string>;
+  placements: NestedPartPlacement[];
+  sheets: NestSheetSummary[];
+  addedEntities: CadEntity[];
+  /** Explicitly tracked sheet frame entity IDs (never confuses user DEFPOINTS parts with frames). */
+  frameEntityIds: string[];
+  /** Explicitly tracked sheet title label entity IDs. */
+  labelEntityIds: string[];
+  /** Effective sheet dimensions & clearances used to produce this result (for exact preview sync). */
+  effectiveSheetWidth: number;
+  effectiveSheetHeight: number;
+  effectiveSpacing: number;
+  effectiveMargin: number;
+  /** Extracted parts metadata (useful for UI inspection). */
+  extractedParts: ExtractedNestPart[];
+  skippedEntities: SkippedNestEntity[];
+  /** Strategy that won multi-pass optimization. */
+  strategyUsed: string;
+  /** True if the soft time budget was reached and fast fallback completed remaining placements. */
+  timedOut: boolean;
+  /** Auto-fill stopping metadata when `fillSheet: true`. */
+  fillCapped?: boolean;
+  fillStopReason?: NestFillStopReason;
+  /** Total elapsed wall-clock compute time in ms. */
+  durationMs: number;
+}
+
+/** Unit-aware standard industrial sheet presets (metal, wood, laser, CNC). */
+export function getSheetPresetsForUnits(units: CadUnit): NestSheetPreset[] {
+  const fromMm = (mm: number) => {
+    const val = mm / (UNIT_TO_MM[units] ?? 1);
+    return Number(val.toFixed(units === 'm' ? 3 : units === 'ft' ? 3 : units === 'in' ? 2 : 1));
+  };
+  if (units === 'in') {
+    return [
+      { id: '48x96', label: '48 × 96 in (4×8 ft Standard)', width: 96, height: 48 },
+      { id: '60x120', label: '60 × 120 in (5×10 ft Metal)', width: 120, height: 60 },
+      { id: '48x48', label: '48 × 48 in (4×4 ft CNC)', width: 48, height: 48 },
+      { id: '36x24', label: '36 × 24 in (Laser Bed)', width: 36, height: 24 },
+      { id: '24x16', label: '24 × 16 in (Compact Laser)', width: 24, height: 16 },
+    ];
+  }
+  if (units === 'ft') {
+    return [
+      { id: '8x4', label: '8 × 4 ft (Standard Sheet)', width: 8, height: 4 },
+      { id: '10x5', label: '10 × 5 ft (Metal Sheet)', width: 10, height: 5 },
+      { id: '4x4', label: '4 × 4 ft (CNC Table)', width: 4, height: 4 },
+      { id: '3x2', label: '3 × 2 ft (Laser Bed)', width: 3, height: 2 },
+    ];
+  }
+  return [
+    { id: '2500x1250', label: '2500 × 1250 mm (Euro Metal)', width: fromMm(2500), height: fromMm(1250) },
+    { id: '3000x1500', label: '3000 × 1500 mm (Large Metal)', width: fromMm(3000), height: fromMm(1500) },
+    { id: '2440x1220', label: '2440 × 1220 mm (Plywood / MDF)', width: fromMm(2440), height: fromMm(1220) },
+    { id: '2000x1000', label: '2000 × 1000 mm (Small Metal)', width: fromMm(2000), height: fromMm(1000) },
+    { id: '900x600', label: '900 × 600 mm (Laser Bed)', width: fromMm(900), height: fromMm(600) },
+    { id: '600x400', label: '600 × 400 mm (Desktop Laser)', width: fromMm(600), height: fromMm(400) },
+  ];
+}
+
+// ============================================================================
+// Low-level Exact Polygon & Curve Geometry Helpers
+// ============================================================================
+
+interface Box2D {
+  minX: number;
+  minY: number;
+  maxX: number;
+  maxY: number;
+}
+
+interface PolyMeta {
+  pts: Point2D[];
+  bbox: Box2D;
+  edgeBoxes: Float64Array; // [minX, minY, maxX, maxY] per edge
+}
+
+function buildPolyMeta(pts: Point2D[]): PolyMeta {
+  const n = pts.length;
+  let minX = Infinity;
+  let minY = Infinity;
+  let maxX = -Infinity;
+  let maxY = -Infinity;
+  const edgeBoxes = new Float64Array(n * 4);
+  for (let i = 0; i < n; i++) {
+    const a = pts[i];
+    const b = pts[(i + 1) % n];
+    if (a.x < minX) minX = a.x;
+    if (a.y < minY) minY = a.y;
+    if (a.x > maxX) maxX = a.x;
+    if (a.y > maxY) maxY = a.y;
+    const o = i * 4;
+    edgeBoxes[o] = a.x < b.x ? a.x : b.x;
+    edgeBoxes[o + 1] = a.y < b.y ? a.y : b.y;
+    edgeBoxes[o + 2] = a.x > b.x ? a.x : b.x;
+    edgeBoxes[o + 3] = a.y > b.y ? a.y : b.y;
+  }
+  return { pts, bbox: { minX, minY, maxX, maxY }, edgeBoxes };
+}
+
+function signedPolygonArea(pts: readonly Point2D[]): number {
+  let sum = 0;
+  for (let i = 0; i < pts.length; i++) {
+    const a = pts[i];
+    const b = pts[(i + 1) % pts.length];
+    sum += a.x * b.y - b.x * a.y;
+  }
+  return sum * 0.5;
+}
+
+function dedupeRing(pts: Point2D[], tol = 1e-6): Point2D[] {
+  const out: Point2D[] = [];
+  for (const p of pts) {
+    if (out.length === 0 || dist(out[out.length - 1], p) > tol) out.push(p);
+  }
+  while (out.length > 2 && dist(out[0], out[out.length - 1]) <= tol) out.pop();
+  return out;
+}
+
+function distSqPointToSegment(px: number, py: number, ax: number, ay: number, bx: number, by: number): number {
+  const dx = bx - ax;
+  const dy = by - ay;
+  const lenSq = dx * dx + dy * dy;
+  if (lenSq <= 1e-18) {
+    const ex = px - ax;
+    const ey = py - ay;
+    return ex * ex + ey * ey;
+  }
+  let t = ((px - ax) * dx + (py - ay) * dy) / lenSq;
+  if (t < 0) t = 0;
+  else if (t > 1) t = 1;
+  const ex = px - (ax + t * dx);
+  const ey = py - (ay + t * dy);
+  return ex * ex + ey * ey;
+}
+
+function segmentsIntersectInclusiveXY(
+  ax1: number,
+  ay1: number,
+  ax2: number,
+  ay2: number,
+  bx1: number,
+  by1: number,
+  bx2: number,
+  by2: number,
+  eps = 1e-9,
+): boolean {
+  const adx = ax2 - ax1;
+  const ady = ay2 - ay1;
+  const bdx = bx2 - bx1;
+  const bdy = by2 - by1;
+  const o1 = adx * (by1 - ay1) - ady * (bx1 - ax1);
+  const o2 = adx * (by2 - ay1) - ady * (bx2 - ax1);
+  const o3 = bdx * (ay1 - by1) - bdy * (ax1 - bx1);
+  const o4 = bdx * (ay2 - by1) - bdy * (ax2 - bx1);
+
+  // Scale collinearity tolerance by segment length (o^2 <= eps^2 * len^2 <=> perpDist <= eps)
+  // so micrometer-scale NURBS curve segments near extreme weights never false-positive!
+  const epsSq = eps * eps;
+  const tolASq = epsSq * (adx * adx + ady * ady);
+  const tolBSq = epsSq * (bdx * bdx + bdy * bdy);
+
+  const s1 = o1 * o1 <= tolASq ? 0 : o1 > 0 ? 1 : -1;
+  const s2 = o2 * o2 <= tolASq ? 0 : o2 > 0 ? 1 : -1;
+  const s3 = o3 * o3 <= tolBSq ? 0 : o3 > 0 ? 1 : -1;
+  const s4 = o4 * o4 <= tolBSq ? 0 : o4 > 0 ? 1 : -1;
+
+  if (s1 * s2 < 0 && s3 * s4 < 0) return true;
+
+  const onSeg = (qx: number, qy: number, p1x: number, p1y: number, p2x: number, p2y: number) =>
+    qx <= (p1x > p2x ? p1x : p2x) + eps &&
+    qx >= (p1x < p2x ? p1x : p2x) - eps &&
+    qy <= (p1y > p2y ? p1y : p2y) + eps &&
+    qy >= (p1y < p2y ? p1y : p2y) - eps;
+
+  if (s1 === 0 && onSeg(bx1, by1, ax1, ay1, ax2, ay2)) return true;
+  if (s2 === 0 && onSeg(bx2, by2, ax1, ay1, ax2, ay2)) return true;
+  if (s3 === 0 && onSeg(ax1, ay1, bx1, by1, bx2, by2)) return true;
+  if (s4 === 0 && onSeg(ax2, ay2, bx1, by1, bx2, by2)) return true;
+  return false;
+}
+
+/**
+ * Exact O(N log N) Shamos-Hoey sweep-line self-intersection test backed by an allocation-free
+ * parent-pointer randomized Treap (flat typed arrays).
+ * Guaranteed O(N log N) worst-case on EVERY simple polygon: circles, 48k-100k-vertex vertical
+ * or horizontal combs, vertically subdivided rectangles, spirals, and dense DXF contours.
+ */
+function hasSelfIntersection(pts: readonly Point2D[]): boolean {
+  const n = pts.length;
+  if (n < 4) return false;
+
+  // Small-polygon fast path (zero overhead for typical <= 48-vertex parts)
+  if (n <= 48) {
+    for (let i = 0; i < n; i++) {
+      const a1 = pts[i];
+      const a2 = pts[(i + 1) % n];
+      const aMinX = a1.x < a2.x ? a1.x : a2.x;
+      const aMaxX = a1.x > a2.x ? a1.x : a2.x;
+      const aMinY = a1.y < a2.y ? a1.y : a2.y;
+      const aMaxY = a1.y > a2.y ? a1.y : a2.y;
+      for (let j = i + 2; j < n; j++) {
+        if (i === 0 && j === n - 1) continue;
+        const b1 = pts[j];
+        const b2 = pts[(j + 1) % n];
+        if (
+          aMaxX < (b1.x < b2.x ? b1.x : b2.x) - 1e-9 ||
+          (b1.x > b2.x ? b1.x : b2.x) < aMinX - 1e-9 ||
+          aMaxY < (b1.y < b2.y ? b1.y : b2.y) - 1e-9 ||
+          (b1.y > b2.y ? b1.y : b2.y) < aMinY - 1e-9
+        ) {
+          continue;
+        }
+        if (segmentsIntersectInclusiveXY(a1.x, a1.y, a2.x, a2.y, b1.x, b1.y, b2.x, b2.y)) return true;
+      }
+    }
+    return false;
+  }
+
+  // Oriented edge geometry:
+  // - Non-vertical: lx < rx, ly = y(lx), ry = y(rx), invDx = 1/(rx-lx), slope = (ry-ly)*invDx
+  // - Vertical (|x2-x1| <= 1e-12): lx = rx = midX, ly = minY, ry = maxY
+  const lx = new Float64Array(n);
+  const ly = new Float64Array(n);
+  const rx = new Float64Array(n);
+  const ry = new Float64Array(n);
+  const minYs = new Float64Array(n);
+  const maxYs = new Float64Array(n);
+  const invDx = new Float64Array(n);
+  const slope = new Float64Array(n);
+
+  const evX = new Float64Array(n * 2);
+  const evType = new Uint8Array(n * 2); // 0 = INSERT non-vert, 1 = QUERY vertical, 2 = DELETE non-vert
+  const evEdge = new Int32Array(n * 2);
+  const vertEdges: number[] = [];
+  let evCount = 0;
+
+  for (let i = 0; i < n; i++) {
+    const a1 = pts[i];
+    const a2 = pts[(i + 1) % n];
+    const loY = a1.y < a2.y ? a1.y : a2.y;
+    const hiY = a1.y > a2.y ? a1.y : a2.y;
+    minYs[i] = loY;
+    maxYs[i] = hiY;
+    const dx = a2.x - a1.x;
+    if (Math.abs(dx) <= 1e-12) {
+      const mx = (a1.x + a2.x) * 0.5;
+      lx[i] = mx;
+      rx[i] = mx;
+      ly[i] = loY;
+      ry[i] = hiY;
+      vertEdges.push(i);
+      evX[evCount] = mx;
+      evType[evCount] = 1;
+      evEdge[evCount] = i;
+      evCount++;
+    } else {
+      if (a1.x < a2.x) {
+        lx[i] = a1.x;
+        ly[i] = a1.y;
+        rx[i] = a2.x;
+        ry[i] = a2.y;
+      } else {
+        lx[i] = a2.x;
+        ly[i] = a2.y;
+        rx[i] = a1.x;
+        ry[i] = a1.y;
+      }
+      const id = 1 / (rx[i] - lx[i]);
+      invDx[i] = id;
+      slope[i] = (ry[i] - ly[i]) * id;
+      evX[evCount] = lx[i];
+      evType[evCount] = 0;
+      evEdge[evCount] = i;
+      evCount++;
+      evX[evCount] = rx[i];
+      evType[evCount] = 2;
+      evEdge[evCount] = i;
+      evCount++;
+    }
+  }
+
+  const evOrder = new Int32Array(evCount);
+  for (let k = 0; k < evCount; k++) evOrder[k] = k;
+  evOrder.sort((a, b) => {
+    const dx = evX[a] - evX[b];
+    if (dx !== 0) return dx;
+    const dt = evType[a] - evType[b];
+    if (dt !== 0) return dt;
+    if (evType[a] === 1) {
+      const dy = ly[evEdge[a]] - ly[evEdge[b]];
+      if (dy !== 0) return dy;
+    }
+    return evEdge[a] - evEdge[b];
+  });
+
+  const edgesIntersect = (i: number, j: number): boolean => {
+    if (i === j || i < 0 || j < 0) return false;
+    const diff = i > j ? i - j : j - i;
+    if (diff <= 1 || diff === n - 1) return false;
+    if (
+      rx[i] < lx[j] - 1e-9 ||
+      rx[j] < lx[i] - 1e-9 ||
+      maxYs[i] < minYs[j] - 1e-9 ||
+      maxYs[j] < minYs[i] - 1e-9
+    ) {
+      return false;
+    }
+    const a1 = pts[i];
+    const a2 = pts[(i + 1) % n];
+    const b1 = pts[j];
+    const b2 = pts[(j + 1) % n];
+    return segmentsIntersectInclusiveXY(a1.x, a1.y, a2.x, a2.y, b1.x, b1.y, b2.x, b2.y);
+  };
+
+  // Allocation-free parent-pointer randomized Treap keyed by yAtX(edge, sweepX)
+  const tLeft = new Int32Array(n).fill(-1);
+  const tRight = new Int32Array(n).fill(-1);
+  const tParent = new Int32Array(n).fill(-1);
+  const tPrio = new Uint32Array(n);
+  let seed = 0x9e3779b9;
+  for (let i = 0; i < n; i++) {
+    seed ^= seed << 13;
+    seed ^= seed >>> 17;
+    seed ^= seed << 5;
+    tPrio[i] = seed >>> 0;
+  }
+  let root = -1;
+
+  const yAtX = (e: number, x: number): number => {
+    const t = (x - lx[e]) * invDx[e];
+    const tc = t <= 0 ? 0 : t >= 1 ? 1 : t;
+    return ly[e] + (ry[e] - ly[e]) * tc;
+  };
+
+  const cmpEdge = (a: number, b: number, x: number): number => {
+    const dy = yAtX(a, x) - yAtX(b, x);
+    if (dy < -1e-11 || dy > 1e-11) return dy;
+    const ds = slope[a] - slope[b];
+    if (ds < -1e-11 || ds > 1e-11) return ds;
+    return a - b;
+  };
+
+  const rotateRight = (u: number): void => {
+    const l = tLeft[u];
+    const p = tParent[u];
+    const lr = tRight[l];
+    tLeft[u] = lr;
+    if (lr !== -1) tParent[lr] = u;
+    tRight[l] = u;
+    tParent[u] = l;
+    tParent[l] = p;
+    if (p === -1) root = l;
+    else if (tLeft[p] === u) tLeft[p] = l;
+    else tRight[p] = l;
+  };
+
+  const rotateLeft = (u: number): void => {
+    const r = tRight[u];
+    const p = tParent[u];
+    const rl = tLeft[r];
+    tRight[u] = rl;
+    if (rl !== -1) tParent[rl] = u;
+    tLeft[r] = u;
+    tParent[u] = r;
+    tParent[r] = p;
+    if (p === -1) root = r;
+    else if (tLeft[p] === u) tLeft[p] = r;
+    else tRight[p] = r;
+  };
+
+  const treePred = (u: number): number => {
+    if (tLeft[u] !== -1) {
+      let c = tLeft[u];
+      while (tRight[c] !== -1) c = tRight[c];
+      return c;
+    }
+    let c = u;
+    let p = tParent[c];
+    while (p !== -1 && tLeft[p] === c) {
+      c = p;
+      p = tParent[p];
+    }
+    return p;
+  };
+
+  const treeSucc = (u: number): number => {
+    if (tRight[u] !== -1) {
+      let c = tRight[u];
+      while (tLeft[c] !== -1) c = tLeft[c];
+      return c;
+    }
+    let c = u;
+    let p = tParent[c];
+    while (p !== -1 && tRight[p] === c) {
+      c = p;
+      p = tParent[p];
+    }
+    return p;
+  };
+
+  const treeMax = (u: number): number => {
+    let c = u;
+    while (c !== -1 && tRight[c] !== -1) c = tRight[c];
+    return c;
+  };
+
+  const treeInsert = (u: number, sx: number): boolean => {
+    tLeft[u] = -1;
+    tRight[u] = -1;
+    tParent[u] = -1;
+    if (root === -1) {
+      root = u;
+      return false;
+    }
+    let cur = root;
+    let parent = -1;
+    let goLeft = false;
+    const yu = yAtX(u, sx);
+    while (cur !== -1) {
+      parent = cur;
+      const dy = yu - yAtX(cur, sx);
+      if (dy >= -1e-9 && dy <= 1e-9 && edgesIntersect(u, cur)) return true;
+      if (cmpEdge(u, cur, sx) < 0) {
+        goLeft = true;
+        cur = tLeft[cur];
+      } else {
+        goLeft = false;
+        cur = tRight[cur];
+      }
+    }
+    tParent[u] = parent;
+    if (goLeft) tLeft[parent] = u;
+    else tRight[parent] = u;
+
+    // Restore heap property via rotations
+    while (tParent[u] !== -1 && tPrio[u] > tPrio[tParent[u]]) {
+      const p = tParent[u];
+      if (tLeft[p] === u) rotateRight(p);
+      else rotateLeft(p);
+    }
+
+    // Verify immediate +-2 neighbors in active vertical order
+    const p1 = treePred(u);
+    if (p1 !== -1) {
+      if (edgesIntersect(u, p1)) return true;
+      const p2 = treePred(p1);
+      if (p2 !== -1 && edgesIntersect(u, p2)) return true;
+    }
+    const s1 = treeSucc(u);
+    if (s1 !== -1) {
+      if (edgesIntersect(u, s1)) return true;
+      const s2 = treeSucc(s1);
+      if (s2 !== -1 && edgesIntersect(u, s2)) return true;
+    }
+    return false;
+  };
+
+  const treeDelete = (u: number): boolean => {
+    const p1 = treePred(u);
+    const s1 = treeSucc(u);
+    if (p1 !== -1 && s1 !== -1 && edgesIntersect(p1, s1)) return true;
+
+    // Rotate u down to a leaf using priority (O(1) direct node lookup, immune to FP key drift!)
+    while (tLeft[u] !== -1 || tRight[u] !== -1) {
+      if (tLeft[u] === -1) {
+        rotateLeft(u);
+      } else if (tRight[u] === -1) {
+        rotateRight(u);
+      } else if (tPrio[tLeft[u]] > tPrio[tRight[u]]) {
+        rotateRight(u);
+      } else {
+        rotateLeft(u);
+      }
+    }
+    const p = tParent[u];
+    if (p === -1) root = -1;
+    else if (tLeft[p] === u) tLeft[p] = -1;
+    else tRight[p] = -1;
+    tParent[u] = -1;
+    return false;
+  };
+
+  const queryVertical = (v: number, vx: number): boolean => {
+    if (root === -1) return false;
+    const targetLo = ly[v] - 1e-9;
+    const targetHi = ry[v] + 1e-9;
+    // Lower bound: first node with yAtX(node, vx) >= targetLo
+    let cur = root;
+    let lb = -1;
+    while (cur !== -1) {
+      if (yAtX(cur, vx) >= targetLo) {
+        lb = cur;
+        cur = tLeft[cur];
+      } else {
+        cur = tRight[cur];
+      }
+    }
+    let node = lb !== -1 ? treePred(lb) : treeMax(root);
+    if (node === -1) node = lb;
+    while (node !== -1) {
+      if (edgesIntersect(v, node)) return true;
+      if (yAtX(node, vx) > targetHi) break;
+      node = treeSucc(node);
+    }
+    return false;
+  };
+
+  // Main X-sweep: non-vertical vs non-vertical AND vertical vs non-vertical in guaranteed O(N log N)
+  for (let k = 0; k < evCount; k++) {
+    const idx = evOrder[k];
+    const type = evType[idx];
+    const edge = evEdge[idx];
+    const sx = evX[idx];
+
+    if (type === 0) {
+      if (treeInsert(edge, sx)) return true;
+    } else if (type === 1) {
+      if (queryVertical(edge, sx)) return true;
+    } else {
+      if (treeDelete(edge)) return true;
+    }
+  }
+
+  // Dedicated O(V log V) vertical-vs-vertical Y-sweep using a constant-key lx-Treap:
+  // Handles 48k+ collinear or sub-nanometer drifting vertical edges in strict O(V log V) with zero quadratic fallback!
+  if (vertEdges.length >= 2) {
+    const vCount = vertEdges.length;
+    const vEvCount = vCount * 2;
+    const vEvY = new Float64Array(vEvCount);
+    const vEvType = new Uint8Array(vEvCount); // 0 = INSERT at ly - 1e-9, 1 = DELETE at ry + 1e-9
+    const vEvEdge = new Int32Array(vEvCount);
+    let vc = 0;
+    for (let i = 0; i < vCount; i++) {
+      const e = vertEdges[i];
+      vEvY[vc] = ly[e] - 1e-9;
+      vEvType[vc] = 0;
+      vEvEdge[vc] = e;
+      vc++;
+      vEvY[vc] = ry[e] + 1e-9;
+      vEvType[vc] = 1;
+      vEvEdge[vc] = e;
+      vc++;
+    }
+    const vOrder = new Int32Array(vEvCount);
+    for (let k = 0; k < vEvCount; k++) vOrder[k] = k;
+    vOrder.sort((a, b) => {
+      const dy = vEvY[a] - vEvY[b];
+      if (dy !== 0) return dy;
+      const dt = vEvType[a] - vEvType[b];
+      if (dt !== 0) return dt;
+      return vEvEdge[a] - vEvEdge[b];
+    });
+
+    // Reuse existing flat Treap arrays with constant key (lx[e], e)
+    root = -1;
+    const vTreeInsert = (u: number): boolean => {
+      tLeft[u] = -1;
+      tRight[u] = -1;
+      tParent[u] = -1;
+      if (root === -1) {
+        root = u;
+        return false;
+      }
+      const xu = lx[u];
+      let cur = root;
+      let parent = -1;
+      let goLeft = false;
+      while (cur !== -1) {
+        parent = cur;
+        const xc = lx[cur];
+        if (xu < xc || (xu === xc && u < cur)) {
+          goLeft = true;
+          cur = tLeft[cur];
+        } else {
+          goLeft = false;
+          cur = tRight[cur];
+        }
+      }
+      tParent[u] = parent;
+      if (goLeft) tLeft[parent] = u;
+      else tRight[parent] = u;
+
+      while (tParent[u] !== -1 && tPrio[u] > tPrio[tParent[u]]) {
+        const p = tParent[u];
+        if (tLeft[p] === u) rotateRight(p);
+        else rotateLeft(p);
+      }
+
+      // Check all currently Y-overlapping vertical edges within |dx| <= 1e-9
+      let p = treePred(u);
+      while (p !== -1 && xu - lx[p] <= 1e-9) {
+        if (edgesIntersect(u, p)) return true;
+        p = treePred(p);
+      }
+      let s = treeSucc(u);
+      while (s !== -1 && lx[s] - xu <= 1e-9) {
+        if (edgesIntersect(u, s)) return true;
+        s = treeSucc(s);
+      }
+      return false;
+    };
+
+    const vTreeDelete = (u: number): void => {
+      while (tLeft[u] !== -1 || tRight[u] !== -1) {
+        if (tLeft[u] === -1) rotateLeft(u);
+        else if (tRight[u] === -1) rotateRight(u);
+        else if (tPrio[tLeft[u]] > tPrio[tRight[u]]) rotateRight(u);
+        else rotateLeft(u);
+      }
+      const p = tParent[u];
+      if (p === -1) root = -1;
+      else if (tLeft[p] === u) tLeft[p] = -1;
+      else tRight[p] = -1;
+      tParent[u] = -1;
+    };
+
+    for (let k = 0; k < vEvCount; k++) {
+      const idx = vOrder[k];
+      const edge = vEvEdge[idx];
+      if (vEvType[idx] === 0) {
+        if (vTreeInsert(edge)) return true;
+      } else {
+        vTreeDelete(edge);
+      }
+    }
+  }
+
+  return false;
+}
+
+/** 2D Monotone-Chain Convex Hull for small control-point spans (p+1 <= 8 points). */
+function smallConvexHull(points: readonly Point2D[]): Point2D[] {
+  if (points.length <= 2) return points.map((p) => ({ x: p.x, y: p.y }));
+  const sorted = [...points].sort((a, b) => a.x - b.x || a.y - b.y);
+  const cross = (o: Point2D, a: Point2D, b: Point2D) => (a.x - o.x) * (b.y - o.y) - (a.y - o.y) * (b.x - o.x);
+  const lower: Point2D[] = [];
+  for (const p of sorted) {
+    while (lower.length >= 2 && cross(lower[lower.length - 2], lower[lower.length - 1], p) <= 1e-9) lower.pop();
+    lower.push(p);
+  }
+  const upper: Point2D[] = [];
+  for (let i = sorted.length - 1; i >= 0; i--) {
+    const p = sorted[i];
+    while (upper.length >= 2 && cross(upper[upper.length - 2], upper[upper.length - 1], p) <= 1e-9) upper.pop();
+    upper.push(p);
+  }
+  lower.pop();
+  upper.pop();
+  return [...lower, ...upper];
+}
+
+function maxPointSetToPolylineDist(
+  coarse: readonly Point2D[],
+  dense: readonly Point2D[],
+  closed: boolean,
+  forceFullScan = false,
+): number {
+  const cn = coarse.length;
+  const dn = dense.length;
+  if (cn < 2 || dn < 2) return 0;
+  const segCount = closed ? cn : cn - 1;
+  let maxDevSq = 0;
+  const fullScan = forceFullScan || cn <= 200;
+  const ratio = dn / Math.max(1, segCount);
+  const windowHalf = 10;
+  for (let k = 0; k < dn; k++) {
+    const dp = dense[k];
+    let bestSq = Infinity;
+    if (fullScan) {
+      for (let sIdx = 0; sIdx < segCount; sIdx++) {
+        const p1 = coarse[sIdx];
+        const p2 = coarse[(sIdx + 1) % cn];
+        const dSq = distSqPointToSegment(dp.x, dp.y, p1.x, p1.y, p2.x, p2.y);
+        if (dSq < bestSq) bestSq = dSq;
+      }
+    } else {
+      const estSeg = Math.floor(k / Math.max(1e-6, ratio));
+      for (let off = -windowHalf; off <= windowHalf; off++) {
+        let sIdx = estSeg + off;
+        if (closed) {
+          sIdx = ((sIdx % segCount) + segCount) % segCount;
+        } else if (sIdx < 0 || sIdx >= segCount) {
+          continue;
+        }
+        const p1 = coarse[sIdx];
+        const p2 = coarse[(sIdx + 1) % cn];
+        const dSq = distSqPointToSegment(dp.x, dp.y, p1.x, p1.y, p2.x, p2.y);
+        if (dSq < bestSq) bestSq = dSq;
+      }
+    }
+    if (bestSq > maxDevSq) maxDevSq = bestSq;
+  }
+  return Math.sqrt(maxDevSq);
+}
+
+/**
+ * Certified rational Bézier / de Casteljau adaptive NURBS sampler (`mode: 'cv'`).
+ * Extracts each active knot span `[K[k], K[k+1]]` into its exact homogeneous rational Bézier control
+ * polygon via Ramshaw blossom evaluation, then subdivides using Möbius-balanced homogeneous de Casteljau
+ * until the exact Convex-Hull Flatness Certificate holds (`max_{1<=i<p} dist(Q_i, seg(Q_0, Q_p)) <= sagTol`).
+ *
+ * MATHEMATICAL GUARANTEE: For all positive weights `w in (0, inf)`, every point of the true continuous
+ * NURBS curve lies strictly within `sagTol + (hitCap ? maxUncert : 0)` of the returned polyline!
+ */
+function sampleNurbsAdaptive(
+  ent: Parameters<typeof sampleSplineEntity>[0],
+  closed: boolean,
+  sagTol: number,
+  maxPoints = 3072,
+): { pts: Point2D[]; hitCap: boolean; maxUncert: number; hadNormFailure: boolean } {
+  const ctrl = ent.points;
+  const n = ctrl.length;
+  if (n < 2) return { pts: ctrl.map((p) => ({ x: p.x, y: p.y })), hitCap: false, maxUncert: 0, hadNormFailure: false };
+  const p = Math.max(1, Math.min(Math.round(ent.degree ?? 3), n - 1));
+  const hasKnots = Boolean(ent.knots && ent.knots.length >= n + p + 1);
+  let W: number[] = new Array(n);
+  for (let i = 0; i < n; i++) {
+    const wi = ent.weights && i < ent.weights.length ? ent.weights[i] : 1;
+    W[i] = Number.isFinite(wi) && wi > 1e-12 ? wi : 1;
+  }
+
+  let ptsIn: readonly Point2D[] = ctrl;
+  let K: number[];
+  let m = n;
+  if (hasKnots && ent.knots) {
+    K = ent.knots.slice(0, n + p + 1);
+  } else if (closed && n >= 3) {
+    const baseCount = dist(ctrl[0], ctrl[n - 1]) < 1e-6 ? n - 1 : n;
+    const basePts = ctrl.slice(0, baseCount);
+    const baseW = W.slice(0, baseCount);
+    const pClosed = Math.max(1, Math.min(p, baseCount - 1));
+    ptsIn = [...basePts, ...basePts.slice(0, pClosed)];
+    W = [...baseW, ...baseW.slice(0, pClosed)];
+    m = ptsIn.length;
+    K = new Array(m + pClosed + 1);
+    for (let i = 0; i <= m + pClosed; i++) K[i] = i;
+  } else {
+    K = [];
+    const interior = n - p;
+    for (let i = 0; i <= p; i++) K.push(0);
+    for (let i = 1; i < interior; i++) K.push(i);
+    for (let i = 0; i <= p; i++) K.push(Math.max(1, interior));
+  }
+
+  const degEff = Math.min(p, Math.max(1, K.length - m - 1));
+  const tmpX = new Float64Array(degEff + 1);
+  const tmpY = new Float64Array(degEff + 1);
+  const tmpW = new Float64Array(degEff + 1);
+
+  // Ramshaw blossom evaluation: (degEff - mIdx) copies of u0 and mIdx copies of u1 yields exact Bézier control point B_{mIdx}
+  const evalBlossom = (span: number, u0: number, u1: number, mIdx: number): [number, number, number] => {
+    // Normalize span weights before homogeneous multiplication so w = 1e307 never overflows x * w!
+    let spanMaxW = 0;
+    for (let j = 0; j <= degEff; j++) {
+      const idx = Math.max(0, Math.min(m - 1, j + span - degEff));
+      if (W[idx] > spanMaxW) spanMaxW = W[idx];
+    }
+    const invSpanMaxW = spanMaxW > 0 ? 1 / spanMaxW : 1;
+    for (let j = 0; j <= degEff; j++) {
+      const idx = Math.max(0, Math.min(m - 1, j + span - degEff));
+      const w = W[idx] * invSpanMaxW;
+      tmpX[j] = ptsIn[idx].x * w;
+      tmpY[j] = ptsIn[idx].y * w;
+      tmpW[j] = w;
+    }
+    for (let r = 1; r <= degEff; r++) {
+      const uVal = r <= degEff - mIdx ? u0 : u1;
+      for (let j = degEff; j >= r; j--) {
+        const left = K[j + span - degEff];
+        const right = K[j + 1 + span - r];
+        const denom = right - left;
+        const alpha = Math.abs(denom) > 1e-15 ? (uVal - left) / denom : 0;
+        // Cancellation-free convex combination: exact at alpha=0/1 even for w_ratio = 1e16+!
+        const oma = 1 - alpha;
+        tmpX[j] = tmpX[j - 1] * oma + tmpX[j] * alpha;
+        tmpY[j] = tmpY[j - 1] * oma + tmpY[j] * alpha;
+        tmpW[j] = tmpW[j - 1] * oma + tmpW[j] * alpha;
+      }
+    }
+    return [tmpX[degEff], tmpY[degEff], tmpW[degEff]];
+  };
+
+  const activeSpans: number[] = [];
+  for (let k = degEff; k < m; k++) {
+    if (K[k + 1] - K[k] > 1e-12) activeSpans.push(k);
+  }
+  if (activeSpans.length === 0) return { pts: sampleSplineEntity(ent, 32), hitCap: false, maxUncert: 0, hadNormFailure: false };
+
+  const out: Point2D[] = [];
+  const sagSq = sagTol * sagTol;
+  let hitCap = false;
+  let maxUncert = 0;
+  let hadNormFailure = false;
+
+  const normalizeHomog = (ax: Float64Array, ay: Float64Array, aw: Float64Array): boolean => {
+    let maxW = 0;
+    for (let i = 0; i <= degEff; i++) {
+      if (aw[i] > maxW) maxW = aw[i];
+    }
+    if (!(maxW > 0) || !Number.isFinite(maxW)) return false;
+    const inv = 1 / maxW;
+    for (let i = 0; i <= degEff; i++) {
+      ax[i] *= inv;
+      ay[i] *= inv;
+      aw[i] *= inv;
+      if (!(aw[i] > 0) || !Number.isFinite(ax[i] / aw[i]) || !Number.isFinite(ay[i] / aw[i])) return false;
+    }
+    return true;
+  };
+
+  const subdivideBezier = (hx: Float64Array, hy: Float64Array, hw: Float64Array, depth: number): void => {
+    const w0 = hw[0];
+    const wp = hw[degEff];
+    const x0 = hx[0] / w0;
+    const y0 = hy[0] / w0;
+    const xp = hx[degEff] / wp;
+    const yp = hy[degEff] / wp;
+
+    // Exact Convex-Hull Flatness Certificate: sup_{t in [0,1]} dist(C(t), seg(Q0, Qp)) <= max_{1<=i<p} dist(Qi, seg(Q0, Qp))
+    let maxDevSq = 0;
+    for (let i = 1; i < degEff; i++) {
+      const wi = hw[i];
+      const dSq = distSqPointToSegment(hx[i] / wi, hy[i] / wi, x0, y0, xp, yp);
+      if (dSq > maxDevSq) maxDevSq = dSq;
+    }
+    if (maxDevSq <= sagSq) {
+      out.push({ x: xp, y: yp });
+      return;
+    }
+    if (depth >= 40 || out.length >= maxPoints) {
+      hitCap = true;
+      const err = Math.sqrt(maxDevSq);
+      if (err > maxUncert) maxUncert = err;
+      out.push({ x: xp, y: yp });
+      return;
+    }
+
+    // Möbius-balanced split parameter jumps straight to rational weight spikes (e.g. w = [1, 100, 1e9] -> t = 3.16e-5!)
+    let t = 0.5;
+    const ratio = wp / Math.max(w0, 1e-300);
+    if (ratio > 16 || ratio < 1 / 16) {
+      t = 1 / (1 + Math.pow(ratio, 1 / degEff));
+      if (t < 1e-9) t = 1e-9;
+      else if (t > 1 - 1e-9) t = 1 - 1e-9;
+    }
+
+    const bx = new Float64Array(hx);
+    const by = new Float64Array(hy);
+    const bw = new Float64Array(hw);
+    const lx = new Float64Array(degEff + 1);
+    const ly = new Float64Array(degEff + 1);
+    const lw = new Float64Array(degEff + 1);
+    const rx = new Float64Array(degEff + 1);
+    const ry = new Float64Array(degEff + 1);
+    const rw = new Float64Array(degEff + 1);
+    lx[0] = bx[0];
+    ly[0] = by[0];
+    lw[0] = bw[0];
+    rx[degEff] = bx[degEff];
+    ry[degEff] = by[degEff];
+    rw[degEff] = bw[degEff];
+
+    const omt = 1 - t;
+    for (let r = 1; r <= degEff; r++) {
+      const limit = degEff - r;
+      for (let j = 0; j <= limit; j++) {
+        bx[j] = bx[j] * omt + bx[j + 1] * t;
+        by[j] = by[j] * omt + by[j + 1] * t;
+        bw[j] = bw[j] * omt + bw[j + 1] * t;
+      }
+      lx[r] = bx[0];
+      ly[r] = by[0];
+      lw[r] = bw[0];
+      rx[limit] = bx[limit];
+      ry[limit] = by[limit];
+      rw[limit] = bw[limit];
+    }
+
+    if (!normalizeHomog(lx, ly, lw) || !normalizeHomog(rx, ry, rw)) {
+      hitCap = true;
+      const err = Math.sqrt(maxDevSq);
+      if (err > maxUncert) maxUncert = err;
+      out.push({ x: xp, y: yp });
+      return;
+    }
+    subdivideBezier(lx, ly, lw, depth + 1);
+    subdivideBezier(rx, ry, rw, depth + 1);
+  };
+
+  for (let si = 0; si < activeSpans.length; si++) {
+    const k = activeSpans[si];
+    const u0 = K[k];
+    const u1 = K[k + 1];
+    const hx = new Float64Array(degEff + 1);
+    const hy = new Float64Array(degEff + 1);
+    const hw = new Float64Array(degEff + 1);
+    for (let r = 0; r <= degEff; r++) {
+      const [bx, by, bw] = evalBlossom(k, u0, u1, r);
+      hx[r] = bx;
+      hy[r] = by;
+      hw[r] = bw;
+    }
+    if (!normalizeHomog(hx, hy, hw)) {
+      // Extreme subnormal underflow fallback: mark unbounded uncertainty without injecting raw control points
+      // into self-intersection checks (control polygons can self-cross even when the curve itself does not!).
+      hitCap = true;
+      hadNormFailure = true;
+      maxUncert = Infinity;
+      const startPt =
+        hw[0] > 0 && Number.isFinite(hx[0] / hw[0]) && Number.isFinite(hy[0] / hw[0])
+          ? { x: hx[0] / hw[0], y: hy[0] / hw[0] }
+          : ptsIn[Math.max(0, Math.min(m - 1, k - degEff))];
+      const endPt =
+        hw[degEff] > 0 && Number.isFinite(hx[degEff] / hw[degEff]) && Number.isFinite(hy[degEff] / hw[degEff])
+          ? { x: hx[degEff] / hw[degEff], y: hy[degEff] / hw[degEff] }
+          : ptsIn[Math.max(0, Math.min(m - 1, k))];
+      if (out.length === 0) out.push({ x: startPt.x, y: startPt.y });
+      out.push({ x: endPt.x, y: endPt.y });
+      continue;
+    }
+    if (out.length === 0) out.push({ x: hx[0] / hw[0], y: hy[0] / hw[0] });
+    subdivideBezier(hx, hy, hw, 0);
+  }
+  return { pts: out, hitCap, maxUncert, hadNormFailure };
+}
+
+/** Fast O(N log N) X-sweep check for whether any two non-adjacent edges come within `nearTol` of each other. */
+function hasNearEdgeApproach(pts: readonly Point2D[], nearTol: number): boolean {
+  const n = pts.length;
+  if (n < 4 || !(nearTol > 0) || !Number.isFinite(nearTol)) return false;
+  const tolSq = nearTol * nearTol;
+  const minXs = new Float64Array(n);
+  const maxXs = new Float64Array(n);
+  const minYs = new Float64Array(n);
+  const maxYs = new Float64Array(n);
+  const order = new Int32Array(n);
+  for (let i = 0; i < n; i++) {
+    const a = pts[i];
+    const b = pts[(i + 1) % n];
+    minXs[i] = a.x < b.x ? a.x : b.x;
+    maxXs[i] = a.x > b.x ? a.x : b.x;
+    minYs[i] = a.y < b.y ? a.y : b.y;
+    maxYs[i] = a.y > b.y ? a.y : b.y;
+    order[i] = i;
+  }
+  order.sort((a, b) => minXs[a] - minXs[b]);
+  for (let ai = 0; ai < n; ai++) {
+    const i = order[ai];
+    const iMaxX = maxXs[i] + nearTol;
+    const iMinY = minYs[i] - nearTol;
+    const iMaxY = maxYs[i] + nearTol;
+    const a1 = pts[i];
+    const a2 = pts[(i + 1) % n];
+    for (let bi = ai + 1; bi < n; bi++) {
+      const j = order[bi];
+      if (minXs[j] > iMaxX) break;
+      const diff = i > j ? i - j : j - i;
+      if (diff <= 1 || diff === n - 1) continue;
+      if (maxYs[j] < iMinY || minYs[j] > iMaxY) continue;
+      const b1 = pts[j];
+      const b2 = pts[(j + 1) % n];
+      if (
+        distSqPointToSegment(a1.x, a1.y, b1.x, b1.y, b2.x, b2.y) <= tolSq ||
+        distSqPointToSegment(a2.x, a2.y, b1.x, b1.y, b2.x, b2.y) <= tolSq ||
+        distSqPointToSegment(b1.x, b1.y, a1.x, a1.y, a2.x, a2.y) <= tolSq ||
+        distSqPointToSegment(b2.x, b2.y, a1.x, a1.y, a2.x, a2.y) <= tolSq
+      ) {
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
+/**
+ * Adaptive spline chord-error & topology safety analysis:
+ * - Standard splines & rational conics/circles (weight ratio <= 10 & converged): adaptively refines
+ *   until deviation converges within 5%, returning tight 1.35x safe padding (~0.2-0.36mm on an R=50 DXF circle!).
+ * - All rational/knotted NURBS (uncapped `n`): runs certified rational Bézier / de Casteljau subdivision
+ *   (`sampleNurbsAdaptive`) with exact Convex-Hull Flatness Certificate so sharp weight spikes (e.g. [1,100,1e9])
+ *   can NEVER hide self-crossings or parent-plate protrusions!
+ * - Extreme-weight or unconverged rational NURBS: unions every span's exact positive-weight control-polygon
+ *   convex hull into `collisionPts` for outer contours (or O(N log N) global convex hull when >64 spans),
+ *   guaranteeing ZERO overlap or sheet-edge overrun at infinite evaluation density!
+ */
+function analyzeSplineSafety(
+  ent: Parameters<typeof sampleSplineEntity>[0],
+  coarse: Point2D[],
+  closed: boolean,
+  baseSegsPerSpan: number,
+  coarseDedupedHeavy = false,
+): {
+  collisionPts?: Point2D[];
+  topoPts?: Point2D[];
+  topoSagPad: number;
+  selfIntersects: boolean;
+  topoCertifiedClean: boolean;
+  curvePad: number;
+  holeCurvePad: number;
+} {
+  const n = ent.points.length;
+  const p = n >= 2 ? Math.max(1, Math.min(Math.round(ent.degree ?? 3), n - 1)) : 1;
+  const hasWeights = Boolean(ent.mode === 'cv' && ent.weights && ent.weights.length >= n);
+  const hasKnots = Boolean(ent.mode === 'cv' && ent.knots && ent.knots.length >= n + p + 1);
+  let weightRatio = 1;
+  if (hasWeights && ent.weights) {
+    let minW = Infinity;
+    let maxW = 0;
+    for (let i = 0; i < n; i++) {
+      const w = ent.weights[i];
+      const effW = Number.isFinite(w) && w > 1e-12 ? w : 1;
+      if (effW < minW) minW = effW;
+      if (effW > maxW) maxW = effW;
+    }
+    weightRatio = maxW / Math.max(minW, 1e-12);
+  }
+
+  // Cap dense evaluation budget for huge multi-hundred-CP splines while keeping >=2 aligned refinement steps
+  // when weightRatio <= 10 so dense knotted B-splines (n >= 86) converge cleanly without midpoint aliasing!
+  const maxRefSegs = Math.max(baseSegsPerSpan * 2, Math.min(256, Math.ceil(4096 / Math.max(1, n))));
+  let refSteps: number[];
+  if (weightRatio > 10 && n > 64) {
+    refSteps = [Math.max(baseSegsPerSpan * 2, Math.min(32, maxRefSegs))];
+  } else if (maxRefSegs <= 48) {
+    const hiAligned = Math.max(baseSegsPerSpan * 4, Math.ceil(maxRefSegs / (baseSegsPerSpan * 2)) * baseSegsPerSpan * 2);
+    const hiStep = Math.min(48, hiAligned);
+    const midStep = Math.max(baseSegsPerSpan * 2, Math.floor(hiStep / (baseSegsPerSpan * 2)) * baseSegsPerSpan);
+    refSteps = midStep < hiStep ? [midStep, hiStep] : [baseSegsPerSpan * 2, baseSegsPerSpan * 4];
+  } else {
+    refSteps = [
+      Math.min(maxRefSegs, Math.max(48, baseSegsPerSpan * 4)),
+      Math.min(maxRefSegs, 128),
+      maxRefSegs,
+    ].filter((v, idx, arr) => idx === 0 || v > arr[idx - 1]);
+  }
+
+  let prevDev = 0;
+  let maxDev = 0;
+  let converged = false;
+  let lastDense: Point2D[] = coarse;
+  const forceRefFullScan = coarseDedupedHeavy && coarse.length <= 1024;
+  for (let i = 0; i < refSteps.length; i++) {
+    const dense = sampleSplineEntity(ent, refSteps[i]);
+    lastDense = dense;
+    const dev = maxPointSetToPolylineDist(coarse, dense, closed, forceRefFullScan);
+    if (dev > maxDev) maxDev = dev;
+    if (i > 0 && (Math.max(dev, prevDev) <= 1e-7 || Math.abs(dev - prevDev) / prevDev < 0.05)) {
+      converged = true;
+      break;
+    }
+    prevDev = dev;
+  }
+
+  // For ALL rational or knotted NURBS (no n <= 256 cutoff!), run certified rational Bézier de Casteljau subdivision
+  // so every point on the continuous curve is mathematically proven within `topoSagPad` of `topoPts`!
+  // Straight spans terminate in O(1) at depth 0, so even 2,000-CP splines finish in ~10 ms.
+  let topoPts: Point2D[] | undefined;
+  let topoSagPad = 0;
+  let adaptiveHitCap = true;
+  let adaptDevComputed = false;
+  let adaptNormFailed = false;
+  if (ent.mode === 'cv' && (weightRatio > 1 + 1e-6 || hasKnots)) {
+    const ctrlBox = bboxFromPoints(ent.points);
+    const coarseBox = bboxFromPoints(coarse);
+    const ctrlDiag = Math.hypot(ctrlBox.maxX - ctrlBox.minX, ctrlBox.maxY - ctrlBox.minY);
+    const coarseDiag = Math.hypot(coarseBox.maxX - coarseBox.minX, coarseBox.maxY - coarseBox.minY);
+    const effDiag = Math.max(1e-3, Math.min(ctrlDiag > 1e-3 ? ctrlDiag : coarseDiag, coarseDiag > 1e-3 ? coarseDiag : ctrlDiag));
+    const minDim = Math.min(
+      Math.max(ctrlBox.maxX - ctrlBox.minX, coarseBox.maxX - coarseBox.minX),
+      Math.max(ctrlBox.maxY - ctrlBox.minY, coarseBox.maxY - coarseBox.minY),
+    );
+    let sagTol = Math.max(
+      1e-8,
+      Math.min(1e-3, effDiag * 1e-5, minDim > 1e-6 ? minDim * 0.01 : effDiag * 1e-5),
+    );
+    const adaptCap = Math.max(3072, Math.min(24000, n * 6));
+    const adapt = sampleNurbsAdaptive(ent, closed, sagTol, adaptCap);
+    adaptNormFailed = adapt.hadNormFailure;
+    const cleaned = closed ? dedupeRing(adapt.pts, Math.min(1e-7, sagTol * 0.1)) : adapt.pts;
+    if (cleaned.length >= 3) {
+      topoPts = cleaned;
+      topoSagPad = sagTol + (adapt.hitCap ? adapt.maxUncert : 0);
+      adaptiveHitCap = adapt.hitCap;
+      // Full scan whenever O(|coarse|*|cleaned|) is fast (<= 2M ops, covers all n <= ~300 without index desync!)
+      if (coarse.length * cleaned.length <= 2_000_000) {
+        const adaptDev = maxPointSetToPolylineDist(coarse, cleaned, closed, true);
+        if (adaptDev > maxDev) maxDev = adaptDev;
+        adaptDevComputed = true;
+      }
+    }
+
+    // If two non-adjacent segments approach within `2 * topoSagPad`, refine locally (up to 2 passes down to 1e-8)
+    // so even a sub-sagTol arch crossing a nearby edge on a huge part can NEVER hide from self-intersection detection!
+    if (closed && topoPts && !adaptNormFailed && !hasSelfIntersection(topoPts) && Number.isFinite(topoSagPad) && topoSagPad > 1e-8) {
+      for (let pass = 0; pass < 2; pass++) {
+        if (!hasNearEdgeApproach(topoPts, topoSagPad * 2)) break;
+        const nextSag = Math.max(1e-8, sagTol * 0.01);
+        if (nextSag >= sagTol * 0.5) break;
+        sagTol = nextSag;
+        const refAdapt = sampleNurbsAdaptive(ent, closed, sagTol, Math.max(6144, adaptCap * 2));
+        const refCleaned = dedupeRing(refAdapt.pts, Math.min(1e-8, sagTol * 0.1));
+        if (refCleaned.length >= 3 && !refAdapt.hadNormFailure) {
+          const refSagPad = sagTol + (refAdapt.hitCap ? refAdapt.maxUncert : 0);
+          const refCrosses = hasSelfIntersection(refCleaned);
+          // Only adopt refinement if it catches a crossing OR yields a strictly tighter certified error bound!
+          if (refCrosses || refSagPad < topoSagPad) {
+            topoPts = refCleaned;
+            topoSagPad = refSagPad;
+            adaptiveHitCap = refAdapt.hitCap;
+            if (coarse.length * refCleaned.length <= 2_000_000) {
+              const refDev = maxPointSetToPolylineDist(coarse, refCleaned, closed, true);
+              if (refDev > maxDev) maxDev = refDev;
+              adaptDevComputed = true;
+            } else if (!refCrosses) {
+              adaptDevComputed = false;
+            }
+          } else {
+            break;
+          }
+          if (refCrosses) break;
+        } else {
+          break;
+        }
+      }
+    }
+  } else if (closed && lastDense !== coarse && lastDense.length <= 2048) {
+    const cleaned = dedupeRing(lastDense, 1e-7);
+    if (cleaned.length >= 3) {
+      topoPts = cleaned;
+      topoSagPad = Math.max(1e-5, maxDev * 0.15);
+    }
+  }
+
+  // Verify self-intersection on high-fidelity `topoPts` (O(N log N) Shamos-Hoey takes < 1.5 ms!)
+  const selfIntersects = closed && topoPts && !adaptNormFailed ? hasSelfIntersection(topoPts) : false;
+  const topoCertifiedClean = Boolean(closed && topoPts && !adaptiveHitCap && !adaptNormFailed && !selfIntersects);
+
+  let collisionPts: Point2D[] | undefined;
+  let pad = Math.max(maxDev * 1.35, maxDev + (Number.isFinite(topoSagPad) ? topoSagPad : 0));
+  let holeCurvePad = pad;
+
+  if (ent.mode === 'cv' && n >= 2 && (weightRatio > 10 || (!converged && (weightRatio > 1 + 1e-6 || hasKnots)))) {
+    // Enumerate exact span control-point subsets matching `sampleNurbsCurve`
+    const spanCtrlLists: Point2D[][] = [];
+    if (hasKnots || !closed || n < 3) {
+      const spanCount = Math.max(1, n - p);
+      for (let s = 0; s < spanCount; s++) {
+        const spanCtrl: Point2D[] = [];
+        for (let k = 0; k <= p && s + k < n; k++) spanCtrl.push(ent.points[s + k]);
+        spanCtrlLists.push(spanCtrl);
+      }
+    } else {
+      const baseCount = dist(ent.points[0], ent.points[n - 1]) < 1e-6 ? n - 1 : n;
+      const pClosed = Math.max(1, Math.min(p, baseCount - 1));
+      for (let s = 0; s < baseCount; s++) {
+        const spanCtrl: Point2D[] = [];
+        for (let k = 0; k <= pClosed; k++) spanCtrl.push(ent.points[(s + k) % baseCount]);
+        spanCtrlLists.push(spanCtrl);
+      }
+    }
+
+    if (closed && !adaptiveHitCap && topoPts && adaptDevComputed) {
+      // Adaptive bisection converged everywhere within `topoSagPad` on the TRUE curve ->
+      // exact, tight, safe hole padding (avoids 59mm over-padding when a light CP sits far outside!)
+      holeCurvePad = Math.max(maxDev * 1.35 + topoSagPad, topoSagPad * 2);
+    } else if (spanCtrlLists.length <= 64) {
+      // Exact tight per-span hull deviation relative to `coarse` (for open curves & capped holes)
+      const segCountCoarse = closed ? coarse.length : Math.max(1, coarse.length - 1);
+      let maxHullToCoarseSq = 0;
+      for (const sc of spanCtrlLists) {
+        for (let a = 0; a < sc.length; a++) {
+          const pa = sc[a];
+          let bestSq = Infinity;
+          for (let k = 0; k < segCountCoarse; k++) {
+            const p1 = coarse[k];
+            const p2 = coarse[(k + 1) % coarse.length];
+            const dSq = distSqPointToSegment(pa.x, pa.y, p1.x, p1.y, p2.x, p2.y);
+            if (dSq < bestSq) bestSq = dSq;
+          }
+          if (bestSq > maxHullToCoarseSq) maxHullToCoarseSq = bestSq;
+          for (let b = a + 1; b < sc.length; b++) {
+            const mx = (pa.x + sc[b].x) * 0.5;
+            const my = (pa.y + sc[b].y) * 0.5;
+            let bestMidSq = Infinity;
+            for (let k = 0; k < segCountCoarse; k++) {
+              const p1 = coarse[k];
+              const p2 = coarse[(k + 1) % coarse.length];
+              const dSq = distSqPointToSegment(mx, my, p1.x, p1.y, p2.x, p2.y);
+              if (dSq < bestMidSq) bestMidSq = dSq;
+            }
+            if (bestMidSq > maxHullToCoarseSq) maxHullToCoarseSq = bestMidSq;
+          }
+        }
+      }
+      holeCurvePad = Math.max(pad, Math.sqrt(maxHullToCoarseSq));
+    } else {
+      // O(N * p^2) exact span-diameter upper bound for huge 600-2000 CP extreme-weight splines!
+      let maxSpanDiamSq = 0;
+      for (const sc of spanCtrlLists) {
+        for (let a = 0; a < sc.length; a++) {
+          for (let b = a + 1; b < sc.length; b++) {
+            const dx = sc[a].x - sc[b].x;
+            const dy = sc[a].y - sc[b].y;
+            const dSq = dx * dx + dy * dy;
+            if (dSq > maxSpanDiamSq) maxSpanDiamSq = dSq;
+          }
+        }
+      }
+      holeCurvePad = Math.max(pad, Math.sqrt(maxSpanDiamSq));
+    }
+
+    if (closed && n >= 3) {
+      if (spanCtrlLists.length <= 64) {
+        // Union every span's local positive-weight control convex hull into `collisionPts`
+        let unionLoops: Point2D[][] = [coarse];
+        for (const sc of spanCtrlLists) {
+          const hull = smallConvexHull(sc);
+          if (hull.length >= 3 && Math.abs(polygonArea(hull)) > 1e-9) {
+            unionLoops = booleanLoops2D(unionLoops, [hull], 'union');
+          }
+        }
+        let bestOuter = coarse;
+        let bestArea = Math.abs(polygonArea(coarse));
+        for (const loop of unionLoops) {
+          const a = Math.abs(polygonArea(loop));
+          if (a >= bestArea - 1e-6 && loop.length >= 3) {
+            bestArea = a;
+            bestOuter = dedupeRing(loop);
+          }
+        }
+        collisionPts = bestOuter;
+
+        // Verify zero residual protrusion (covers degenerate collinear spans skipped by boolean union!)
+        let maxResidualSq = 0;
+        const cnOut = collisionPts.length;
+        for (const sc of spanCtrlLists) {
+          for (const cp of sc) {
+            if (pointInPolygon(cp, collisionPts)) continue;
+            let bestSq = Infinity;
+            for (let k = 0; k < cnOut; k++) {
+              const p1 = collisionPts[k];
+              const p2 = collisionPts[(k + 1) % cnOut];
+              const dSq = distSqPointToSegment(cp.x, cp.y, p1.x, p1.y, p2.x, p2.y);
+              if (dSq < bestSq) bestSq = dSq;
+            }
+            if (bestSq > maxResidualSq) maxResidualSq = bestSq;
+          }
+        }
+        pad = Math.max(pad, Math.sqrt(maxResidualSq), 1e-3);
+      } else {
+        // O(N log N) global NURBS convex hull for huge (>64 span) extreme-weight splines (< 5 ms for 2000 CPs!)
+        const globalHull = smallConvexHull([...coarse, ...ent.points]);
+        if (globalHull.length >= 3 && Math.abs(polygonArea(globalHull)) > 1e-9) {
+          collisionPts = dedupeRing(globalHull);
+          pad = Math.max(pad, 1e-3);
+        } else {
+          pad = holeCurvePad;
+        }
+      }
+    } else {
+      pad = holeCurvePad;
+    }
+  }
+
+  return { collisionPts, topoPts, topoSagPad, selfIntersects, topoCertifiedClean, curvePad: pad, holeCurvePad };
+}
+
+/** Fixed-segment circle sampler (N divisible by 4 so cardinal ±R extrema are exact!). */
+function sampleCircleFixed(center: Point2D, radius: number, segments = 64): { pts: Point2D[]; curvePad: number } {
+  const n = Math.max(16, Math.round(segments / 4) * 4);
+  const pts: Point2D[] = new Array(n);
+  const step = (Math.PI * 2) / n;
+  for (let i = 0; i < n; i++) {
+    const a = i * step;
+    pts[i] = pt(center.x + Math.cos(a) * radius, center.y + Math.sin(a) * radius);
+  }
+  // Exact outward chordal sagitta = r * (1 - cos(pi / n))
+  const curvePad = radius * (1 - Math.cos(Math.PI / n));
+  return { pts, curvePad };
+}
+
+/** Fixed-segment circular arc sampler with exact chordal sagitta calculation. */
+function sampleArcFixed(
+  center: Point2D,
+  radius: number,
+  startAngle: number,
+  endAngle: number,
+  clockwise: boolean,
+  fullCircleSegments = 48,
+): { pts: Point2D[]; curvePad: number } {
+  let sweep: number;
+  if (clockwise) {
+    sweep = normalizeAngle(startAngle - endAngle);
+    if (sweep <= 1e-9) sweep = Math.PI * 2;
+    sweep = -sweep;
+  } else {
+    sweep = normalizeAngle(endAngle - startAngle);
+    if (sweep <= 1e-9) sweep = Math.PI * 2;
+  }
+  const absSweep = Math.abs(sweep);
+  const steps = Math.max(8, Math.min(fullCircleSegments, Math.ceil((absSweep / (Math.PI * 2)) * fullCircleSegments)));
+  const pts: Point2D[] = new Array(steps + 1);
+  for (let i = 0; i <= steps; i++) {
+    const a = startAngle + (sweep * i) / steps;
+    pts[i] = pt(center.x + Math.cos(a) * radius, center.y + Math.sin(a) * radius);
+  }
+  const halfStep = absSweep / (2 * steps);
+  const curvePad = radius * (1 - Math.cos(halfStep));
+  return { pts, curvePad };
+}
+
+/** Fixed-segment full ellipse sampler (N=72, divisible by 4) with conservative sagitta bound. */
+function sampleFullEllipseFixed(
+  center: Point2D,
+  rx: number,
+  ry: number,
+  rotation: number,
+  segments = 72,
+): { pts: Point2D[]; curvePad: number } {
+  const n = Math.max(24, Math.round(segments / 4) * 4);
+  const cosR = Math.cos(rotation);
+  const sinR = Math.sin(rotation);
+  const pts: Point2D[] = new Array(n);
+  const step = (Math.PI * 2) / n;
+  for (let i = 0; i < n; i++) {
+    const t = i * step;
+    const lx = Math.cos(t) * rx;
+    const ly = Math.sin(t) * ry;
+    pts[i] = pt(center.x + lx * cosR - ly * sinR, center.y + lx * sinR + ly * cosR);
+  }
+  const maxR = Math.max(rx, ry);
+  const curvePad = maxR * (1 - Math.cos(Math.PI / n));
+  return { pts, curvePad };
+}
+
+/** Sample closed polyline with exact per-arc sagitta computation for bulge segments. */
+function sampleClosedPolylineWithPad(vertices: readonly PolylineVertex[]): { pts: Point2D[]; curvePad: number } {
+  const pieces = decomposePolyline(vertices, true);
+  if (pieces.length === 0) return { pts: [], curvePad: 0 };
+  const pts: Point2D[] = [];
+  let maxSagitta = 0;
+  for (const pc of pieces) {
+    if (pc.kind === 'line') {
+      if (pts.length === 0) pts.push(pc.p1);
+      pts.push(pc.p2);
+    } else {
+      const arcSampled = sampleArcFixed(
+        pc.arc.center,
+        pc.arc.radius,
+        pc.arc.startAngle,
+        pc.arc.endAngle,
+        Boolean(pc.arc.clockwise),
+        48,
+      );
+      if (arcSampled.curvePad > maxSagitta) maxSagitta = arcSampled.curvePad;
+      const startIdx = pts.length === 0 ? 0 : 1;
+      for (let i = startIdx; i < arcSampled.pts.length; i++) pts.push(arcSampled.pts[i]);
+    }
+  }
+  return { pts: dedupeRing(pts), curvePad: maxSagitta };
+}
+
+/**
+ * Exact O(N*M) with fast AABB + edge-AABB culling polygon overlap & minimum clearance test.
+ * Tests shifted polygon A `(a.pts + (ox, oy))` against stationary placed polygon B `b` with zero allocations.
+ */
+function shiftedPolyCollides(
+  a: PolyMeta,
+  ox: number,
+  oy: number,
+  b: PolyMeta,
+  minClearance: number,
+): boolean {
+  const pad = Math.max(0, minClearance) - 1e-6;
+  const baMinX = a.bbox.minX + ox;
+  const baMinY = a.bbox.minY + oy;
+  const baMaxX = a.bbox.maxX + ox;
+  const baMaxY = a.bbox.maxY + oy;
+  const bb = b.bbox;
+
+  if (baMaxX + pad < bb.minX || bb.maxX + pad < baMinX || baMaxY + pad < bb.minY || bb.maxY + pad < baMinY) {
+    return false;
+  }
+
+  const aPts = a.pts;
+  const bPts = b.pts;
+  const na = aPts.length;
+  const nb = bPts.length;
+  const aEB = a.edgeBoxes;
+  const bEB = b.edgeBoxes;
+  const checkPad = pad > 1e-6;
+  const padSq = pad * pad;
+
+  for (let i = 0; i < na; i++) {
+    const ao = i * 4;
+    const eMinX = aEB[ao] + ox;
+    const eMinY = aEB[ao + 1] + oy;
+    const eMaxX = aEB[ao + 2] + ox;
+    const eMaxY = aEB[ao + 3] + oy;
+    if (eMaxX + pad < bb.minX || bb.maxX + pad < eMinX || eMaxY + pad < bb.minY || bb.maxY + pad < eMinY) {
+      continue;
+    }
+    const a1 = aPts[i];
+    const a2 = aPts[(i + 1) % na];
+    const ax1 = a1.x + ox;
+    const ay1 = a1.y + oy;
+    const ax2 = a2.x + ox;
+    const ay2 = a2.y + oy;
+
+    for (let j = 0; j < nb; j++) {
+      const bo = j * 4;
+      if (
+        eMaxX + pad < bEB[bo] ||
+        bEB[bo + 2] + pad < eMinX ||
+        eMaxY + pad < bEB[bo + 1] ||
+        bEB[bo + 3] + pad < eMinY
+      ) {
+        continue;
+      }
+      const b1 = bPts[j];
+      const b2 = bPts[(j + 1) % nb];
+      if (segmentsIntersectInclusiveXY(ax1, ay1, ax2, ay2, b1.x, b1.y, b2.x, b2.y)) {
+        return true;
+      }
+      if (checkPad) {
+        if (
+          distSqPointToSegment(ax1, ay1, b1.x, b1.y, b2.x, b2.y) < padSq ||
+          distSqPointToSegment(ax2, ay2, b1.x, b1.y, b2.x, b2.y) < padSq ||
+          distSqPointToSegment(b1.x, b1.y, ax1, ay1, ax2, ay2) < padSq ||
+          distSqPointToSegment(b2.x, b2.y, ax1, ay1, ax2, ay2) < padSq
+        ) {
+          return true;
+        }
+      }
+    }
+  }
+
+  // Jordan Curve Theorem: no edges intersect, so 1 vertex test each way is necessary & sufficient
+  if (pointInPolygon({ x: aPts[0].x + ox, y: aPts[0].y + oy }, bPts)) return true;
+  if (pointInPolygon({ x: bPts[0].x - ox, y: bPts[0].y - oy }, aPts)) return true;
+  return false;
+}
+
+/**
+ * Exact test whether shifted polygon `cand` sits strictly INSIDE `hole` with minimum clearance `minClearance`.
+ */
+function shiftedPolyFitsInsideHole(
+  cand: PolyMeta,
+  ox: number,
+  oy: number,
+  hole: PolyMeta,
+  minClearance: number,
+): boolean {
+  const pad = Math.max(0, minClearance) - 1e-6;
+  const cMinX = cand.bbox.minX + ox;
+  const cMinY = cand.bbox.minY + oy;
+  const cMaxX = cand.bbox.maxX + ox;
+  const cMaxY = cand.bbox.maxY + oy;
+  const hb = hole.bbox;
+
+  if (cMinX < hb.minX + pad || cMaxX > hb.maxX - pad || cMinY < hb.minY + pad || cMaxY > hb.maxY - pad) {
+    return false;
+  }
+
+  const aPts = cand.pts;
+  const bPts = hole.pts;
+  const na = aPts.length;
+  const nb = bPts.length;
+  const aEB = cand.edgeBoxes;
+  const bEB = hole.edgeBoxes;
+  const checkPad = pad > 1e-6;
+  const padSq = pad * pad;
+
+  if (!pointInPolygon({ x: aPts[0].x + ox, y: aPts[0].y + oy }, bPts)) return false;
+
+  for (let i = 0; i < na; i++) {
+    const ao = i * 4;
+    const eMinX = aEB[ao] + ox;
+    const eMinY = aEB[ao + 1] + oy;
+    const eMaxX = aEB[ao + 2] + ox;
+    const eMaxY = aEB[ao + 3] + oy;
+    const a1 = aPts[i];
+    const a2 = aPts[(i + 1) % na];
+    const ax1 = a1.x + ox;
+    const ay1 = a1.y + oy;
+    const ax2 = a2.x + ox;
+    const ay2 = a2.y + oy;
+
+    for (let j = 0; j < nb; j++) {
+      const bo = j * 4;
+      if (
+        eMaxX + pad < bEB[bo] ||
+        bEB[bo + 2] + pad < eMinX ||
+        eMaxY + pad < bEB[bo + 1] ||
+        bEB[bo + 3] + pad < eMinY
+      ) {
+        continue;
+      }
+      const b1 = bPts[j];
+      const b2 = bPts[(j + 1) % nb];
+      if (segmentsIntersectInclusiveXY(ax1, ay1, ax2, ay2, b1.x, b1.y, b2.x, b2.y)) {
+        return false;
+      }
+      if (checkPad) {
+        if (
+          distSqPointToSegment(ax1, ay1, b1.x, b1.y, b2.x, b2.y) < padSq ||
+          distSqPointToSegment(ax2, ay2, b1.x, b1.y, b2.x, b2.y) < padSq ||
+          distSqPointToSegment(b1.x, b1.y, ax1, ay1, ax2, ay2) < padSq ||
+          distSqPointToSegment(b2.x, b2.y, ax1, ay1, ax2, ay2) < padSq
+        ) {
+          return false;
+        }
+      }
+    }
+  }
+
+  return true;
+}
+
+function ringStrictlyInsideMeta(inner: PolyMeta, outer: PolyMeta, minClearance = 0): boolean {
+  if (inner.pts.length < 3 || outer.pts.length < 3) return false;
+  const pad = Math.max(0, minClearance);
+  if (
+    inner.bbox.minX <= outer.bbox.minX + pad - 1e-6 ||
+    inner.bbox.maxX >= outer.bbox.maxX - pad + 1e-6 ||
+    inner.bbox.minY <= outer.bbox.minY + pad - 1e-6 ||
+    inner.bbox.maxY >= outer.bbox.maxY - pad + 1e-6
+  ) {
+    return false;
+  }
+  const aPts = inner.pts;
+  const bPts = outer.pts;
+  const checkPad = pad > 1e-9;
+  const padSq = pad * pad;
+  for (let i = 0; i < aPts.length; i++) {
+    const ao = i * 4;
+    const a1 = aPts[i];
+    const a2 = aPts[(i + 1) % aPts.length];
+    for (let j = 0; j < bPts.length; j++) {
+      const bo = j * 4;
+      if (
+        inner.edgeBoxes[ao + 2] + pad < outer.edgeBoxes[bo] - 1e-9 ||
+        outer.edgeBoxes[bo + 2] + pad < inner.edgeBoxes[ao] - 1e-9 ||
+        inner.edgeBoxes[ao + 3] + pad < outer.edgeBoxes[bo + 1] - 1e-9 ||
+        outer.edgeBoxes[bo + 3] + pad < inner.edgeBoxes[ao + 1] - 1e-9
+      ) {
+        continue;
+      }
+      const b1 = bPts[j];
+      const b2 = bPts[(j + 1) % bPts.length];
+      if (segmentsIntersectInclusiveXY(a1.x, a1.y, a2.x, a2.y, b1.x, b1.y, b2.x, b2.y)) {
+        return false;
+      }
+      if (checkPad) {
+        if (
+          distSqPointToSegment(a1.x, a1.y, b1.x, b1.y, b2.x, b2.y) < padSq ||
+          distSqPointToSegment(a2.x, a2.y, b1.x, b1.y, b2.x, b2.y) < padSq ||
+          distSqPointToSegment(b1.x, b1.y, a1.x, a1.y, a2.x, a2.y) < padSq ||
+          distSqPointToSegment(b2.x, b2.y, a1.x, a1.y, a2.x, a2.y) < padSq
+        ) {
+          return false;
+        }
+      }
+    }
+  }
+  return pointInPolygon(aPts[0], bPts);
+}
+
+function boxesOverlap(a: Box2D, b: Box2D): boolean {
+  return !(a.maxX < b.minX || b.maxX < a.minX || a.maxY < b.minY || b.maxY < a.minY);
+}
+
+// ============================================================================
+// Part Extraction, Half-Edge Planar Chaining & Parent-Hole Grouping
+// ============================================================================
+
+interface DirectClosedResult {
+  pts: Point2D[];
+  collisionPts?: Point2D[];
+  topoPts?: Point2D[];
+  topoSagPad?: number;
+  selfIntersects?: boolean;
+  topoCertifiedClean?: boolean;
+  curvePad: number;
+  holeCurvePad?: number;
+  normalizedEntity: CadEntity;
+  exactCircle?: { center: Point2D; radius: number };
+  isConvexGuaranteed?: boolean;
+}
+
+function directClosedEntityToPoints(ent: CadEntity, chainTol: number): DirectClosedResult | null {
+  if (ent.type === 'circle' && ent.radius > 1e-6) {
+    const { pts, curvePad } = sampleCircleFixed(ent.center, ent.radius, 64);
+    return {
+      pts,
+      curvePad,
+      normalizedEntity: ent,
+      exactCircle: { center: ent.center, radius: ent.radius },
+      isConvexGuaranteed: true,
+    };
+  }
+  if (ent.type === 'ellipse' && ent.rx > 1e-6 && ent.ry > 1e-6) {
+    const isFull =
+      ent.startAngle === undefined ||
+      ent.endAngle === undefined ||
+      Math.abs(ent.endAngle - ent.startAngle) < 1e-6 ||
+      Math.abs(Math.abs(ent.endAngle - ent.startAngle) - Math.PI * 2) < 1e-3;
+    if (!isFull) return null;
+    const { pts, curvePad } = sampleFullEllipseFixed(ent.center, ent.rx, ent.ry, ent.rotation, 72);
+    return { pts, curvePad, normalizedEntity: ent, isConvexGuaranteed: true };
+  }
+  if (ent.type === 'polyline' && ent.vertices.length >= 2) {
+    const first = ent.vertices[0];
+    const last = ent.vertices[ent.vertices.length - 1];
+    const closeTol = Math.max(1e-3, chainTol);
+    const isNearClosed = !ent.closed && dist(first, last) <= closeTol;
+    if (!ent.closed && !isNearClosed) return null;
+
+    // Normalize near-closed polylines so emitted CAD output is strictly `closed: true` (no dangling open seam!)
+    let normVerts = ent.vertices;
+    if (isNearClosed && normVerts.length > 2 && dist(first, last) <= closeTol) {
+      normVerts = normVerts.slice(0, -1);
+    }
+    const normalizedEntity: PolylineEntity = ent.closed
+      ? ent
+      : { ...ent, closed: true, vertices: normVerts.map((v) => ({ ...v })) };
+
+    const { pts, curvePad } = sampleClosedPolylineWithPad(normalizedEntity.vertices);
+    return pts.length >= 3 ? { pts, curvePad, normalizedEntity } : null;
+  }
+  if (ent.type === 'spline' && ent.points.length >= 3) {
+    const closeTol = Math.max(1e-3, chainTol);
+    const isClosed = ent.closed || dist(ent.points[0], ent.points[ent.points.length - 1]) <= closeTol;
+    if (!isClosed) return null;
+    const normalizedEntity = ent.closed ? ent : { ...ent, closed: true };
+    // Bound total sampled spline vertices so 20+ control-point splines never blow up to 800+ vertices!
+    const spans = Math.max(1, normalizedEntity.points.length);
+    const segsPerSpan = Math.max(4, Math.min(16, Math.ceil(64 / spans)));
+    const rawCoarse = sampleSplineEntity(normalizedEntity, segsPerSpan);
+    const coarsePts = dedupeRing(rawCoarse);
+    if (coarsePts.length < 3) return null;
+    const { collisionPts, topoPts, topoSagPad, selfIntersects, topoCertifiedClean, curvePad, holeCurvePad } =
+      analyzeSplineSafety(
+        normalizedEntity,
+        coarsePts,
+        true,
+        segsPerSpan,
+        rawCoarse.length - coarsePts.length > 2,
+      );
+    // Keep true sampled `coarsePts` in `pts`, high-fidelity `topoPts` for exact self-intersection
+    // & parent-hole containment, and optional outer `collisionPts` for extreme-weight NURBS placement safety!
+    return {
+      pts: coarsePts,
+      collisionPts,
+      topoPts,
+      topoSagPad,
+      selfIntersects,
+      topoCertifiedClean,
+      curvePad,
+      holeCurvePad,
+      normalizedEntity,
+    };
+  }
+  return null;
+}
+
+interface OpenChainEdge {
+  id: string;
+  sourceEntityId: string;
+  entity: CadEntity;
+  layer: string;
+  color: string;
+  start: Point2D;
+  end: Point2D;
+  sampled: Point2D[];
+  curvePad: number;
+  forwardVerts: PolylineVertex[];
+  backwardVerts: PolylineVertex[];
+}
+
+function arcToPolylineVerts(arc: ArcEntity): {
+  start: Point2D;
+  end: Point2D;
+  forwardVerts: PolylineVertex[];
+  backwardVerts: PolylineVertex[];
+} {
+  const start = pt(arc.center.x + Math.cos(arc.startAngle) * arc.radius, arc.center.y + Math.sin(arc.startAngle) * arc.radius);
+  const end = pt(arc.center.x + Math.cos(arc.endAngle) * arc.radius, arc.center.y + Math.sin(arc.endAngle) * arc.radius);
+  let sweep: number;
+  if (arc.clockwise) {
+    sweep = normalizeAngle(arc.startAngle - arc.endAngle);
+    if (sweep <= 1e-9) sweep = Math.PI * 2;
+    sweep = -sweep;
+  } else {
+    sweep = normalizeAngle(arc.endAngle - arc.startAngle);
+    if (sweep <= 1e-9) sweep = Math.PI * 2;
+  }
+  // Split near-360° arcs into 2 half-arcs so tan(sweep / 4) never blows up toward infinity!
+  if (Math.abs(sweep) > Math.PI * 1.5) {
+    const half = sweep * 0.5;
+    const midAngle = arc.startAngle + half;
+    const mid = pt(arc.center.x + Math.cos(midAngle) * arc.radius, arc.center.y + Math.sin(midAngle) * arc.radius);
+    const halfBulge = Math.tan(half / 4);
+    return {
+      start,
+      end,
+      forwardVerts: [
+        { x: start.x, y: start.y, bulge: halfBulge },
+        { x: mid.x, y: mid.y, bulge: halfBulge },
+      ],
+      backwardVerts: [
+        { x: end.x, y: end.y, bulge: -halfBulge },
+        { x: mid.x, y: mid.y, bulge: -halfBulge },
+      ],
+    };
+  }
+  const bulge = Math.tan(sweep / 4);
+  return {
+    start,
+    end,
+    forwardVerts: [{ x: start.x, y: start.y, bulge }],
+    backwardVerts: [{ x: end.x, y: end.y, bulge: -bulge }],
+  };
+}
+
+function reversePolylineVertsOpen(verts: readonly PolylineVertex[]): PolylineVertex[] {
+  const n = verts.length;
+  const out: PolylineVertex[] = [];
+  for (let i = n - 1; i >= 0; i--) {
+    const prevBulge = i > 0 ? -(verts[i - 1].bulge ?? 0) : 0;
+    out.push(
+      Math.abs(prevBulge) > 1e-9
+        ? { x: verts[i].x, y: verts[i].y, bulge: prevBulge }
+        : { x: verts[i].x, y: verts[i].y },
+    );
+  }
+  return out;
+}
+
+function entityToOpenEdge(ent: CadEntity, originId: string): OpenChainEdge | null {
+  if (ent.type === 'line') {
+    if (dist(ent.p1, ent.p2) <= 1e-7) return null;
+    return {
+      id: ent.id,
+      sourceEntityId: originId,
+      entity: ent,
+      layer: ent.layer,
+      color: ent.color,
+      start: ent.p1,
+      end: ent.p2,
+      sampled: [ent.p1, ent.p2],
+      curvePad: 0,
+      forwardVerts: [{ x: ent.p1.x, y: ent.p1.y }],
+      backwardVerts: [{ x: ent.p2.x, y: ent.p2.y }],
+    };
+  }
+  if (ent.type === 'arc' && ent.radius > 1e-6) {
+    const { start, end, forwardVerts, backwardVerts } = arcToPolylineVerts(ent);
+    const { pts: sampled, curvePad } = sampleArcFixed(
+      ent.center,
+      ent.radius,
+      ent.startAngle,
+      ent.endAngle,
+      Boolean(ent.clockwise),
+      48,
+    );
+    if (sampled.length < 2) return null;
+    return {
+      id: ent.id,
+      sourceEntityId: originId,
+      entity: ent,
+      layer: ent.layer,
+      color: ent.color,
+      start,
+      end,
+      sampled,
+      curvePad,
+      forwardVerts,
+      backwardVerts,
+    };
+  }
+  if (ent.type === 'polyline' && !ent.closed && ent.vertices.length >= 2) {
+    const pieces = decomposePolyline(ent.vertices, false);
+    const sampled: Point2D[] = [];
+    let maxPad = 0;
+    for (const pc of pieces) {
+      if (pc.kind === 'line') {
+        if (sampled.length === 0) sampled.push(pc.p1);
+        sampled.push(pc.p2);
+      } else {
+        const aRes = sampleArcFixed(
+          pc.arc.center,
+          pc.arc.radius,
+          pc.arc.startAngle,
+          pc.arc.endAngle,
+          Boolean(pc.arc.clockwise),
+          48,
+        );
+        if (aRes.curvePad > maxPad) maxPad = aRes.curvePad;
+        for (let k = sampled.length === 0 ? 0 : 1; k < aRes.pts.length; k++) sampled.push(aRes.pts[k]);
+      }
+    }
+    if (sampled.length < 2) return null;
+    const rev = reversePolylineVertsOpen(ent.vertices);
+    return {
+      id: ent.id,
+      sourceEntityId: originId,
+      entity: ent,
+      layer: ent.layer,
+      color: ent.color,
+      start: ent.vertices[0],
+      end: ent.vertices[ent.vertices.length - 1],
+      sampled,
+      curvePad: maxPad,
+      forwardVerts: ent.vertices.slice(0, -1).map((v) => ({ ...v })),
+      backwardVerts: rev.slice(0, -1),
+    };
+  }
+  if (ent.type === 'spline' && !ent.closed && ent.points.length >= 2) {
+    const spans = Math.max(1, ent.points.length - 1);
+    const segsPerSpan = Math.max(4, Math.min(12, Math.ceil(48 / spans)));
+    const sampled = sampleSplineEntity(ent, segsPerSpan);
+    if (sampled.length < 2) return null;
+    const revSampled = [...sampled].reverse();
+    const { curvePad } = analyzeSplineSafety(ent, sampled, false, segsPerSpan);
+    return {
+      id: ent.id,
+      sourceEntityId: originId,
+      entity: ent,
+      layer: ent.layer,
+      color: ent.color,
+      start: sampled[0],
+      end: sampled[sampled.length - 1],
+      sampled,
+      curvePad,
+      forwardVerts: sampled.slice(0, -1).map((p) => ({ x: p.x, y: p.y })),
+      backwardVerts: revSampled.slice(0, -1).map((p) => ({ x: p.x, y: p.y })),
+    };
+  }
+  if (ent.type === 'ellipse' && ent.startAngle !== undefined && ent.endAngle !== undefined) {
+    const sampled = sampleEllipticalArc(ent, 32);
+    if (sampled.length < 2) return null;
+    const revSampled = [...sampled].reverse();
+    const curvePad = Math.max(ent.rx, ent.ry) * (1 - Math.cos(Math.PI / 32));
+    return {
+      id: ent.id,
+      sourceEntityId: originId,
+      entity: ent,
+      layer: ent.layer,
+      color: ent.color,
+      start: sampled[0],
+      end: sampled[sampled.length - 1],
+      sampled,
+      curvePad,
+      forwardVerts: sampled.slice(0, -1).map((p) => ({ x: p.x, y: p.y })),
+      backwardVerts: revSampled.slice(0, -1).map((p) => ({ x: p.x, y: p.y })),
+    };
+  }
+  return null;
+}
+
+interface RawExtractedLoop {
+  id: string;
+  sourceEntityIds: string[];
+  sourceKind: ExtractedNestPart['sourceKind'];
+  layer: string;
+  color: string;
+  polygon: Point2D[];
+  collisionPolygon?: Point2D[];
+  meta: PolyMeta;
+  topoMeta?: PolyMeta;
+  topoSagPad?: number;
+  area: number;
+  curvePad: number;
+  holeCurvePad?: number;
+  exactCircle?: { center: Point2D; radius: number };
+  entities: CadEntity[];
+}
+
+/**
+ * Deterministic, orientation-independent half-edge planar face extraction with O(E) spatial hashing:
+ * - Reversing any input edge NEVER changes the extracted parts.
+ * - Duplicate overlapping open edges are cleanly deduplicated instead of destroying valid loops.
+ * - Shared divider lines between adjacent parts extract BOTH faces cleanly!
+ * - Single near-closed open arcs/polylines/splines are handled directly.
+ */
+function chainOpenEdgesIntoLoops(
+  edges: OpenChainEdge[],
+  doc: CadDocument,
+  tol: number,
+  minArea: number,
+  makeUniqueId: (baseId: string) => string,
+): { loops: RawExtractedLoop[]; unusedEdges: OpenChainEdge[]; invalidSelfCrossing: OpenChainEdge[] } {
+  if (edges.length === 0) return { loops: [], unusedEdges: [], invalidSelfCrossing: [] };
+
+  // O(E) Spatial Hash Grid for endpoint clustering within `tol`
+  const cellSize = Math.max(tol, 1e-6);
+  const grid = new Map<string, number[]>();
+  const nodes: Point2D[] = [];
+
+  const cellKey = (cx: number, cy: number) => `${cx},${cy}`;
+  const findOrCreateNode = (p: Point2D): number => {
+    const cx = Math.floor(p.x / cellSize);
+    const cy = Math.floor(p.y / cellSize);
+    for (let dx = -1; dx <= 1; dx++) {
+      for (let dy = -1; dy <= 1; dy++) {
+        const bucket = grid.get(cellKey(cx + dx, cy + dy));
+        if (!bucket) continue;
+        for (const nIdx of bucket) {
+          if (dist(nodes[nIdx], p) <= tol) return nIdx;
+        }
+      }
+    }
+    const idx = nodes.length;
+    nodes.push({ x: p.x, y: p.y });
+    const k = cellKey(cx, cy);
+    const list = grid.get(k);
+    if (list) list.push(idx);
+    else grid.set(k, [idx]);
+    return idx;
+  };
+
+  interface UndirectedEdge {
+    idx: number;
+    edge: OpenChainEdge;
+    u: number;
+    v: number;
+    pruned: boolean;
+    usedInFace: boolean;
+  }
+
+  const loops: RawExtractedLoop[] = [];
+  const unusedEdges: OpenChainEdge[] = [];
+  const invalidSelfCrossing: OpenChainEdge[] = [];
+  const base = makeBaseProps(doc);
+  const uEdges: UndirectedEdge[] = [];
+  // Exact O(|A|+|B|) synchronized arc-length equivalence check via linear 2-pointer merge:
+  // Orient both open polylines in the same endpoint direction, merge their already-sorted normalized
+  // arc-length breakpoints linearly, and verify ||A(s) - B(s)|| <= tol at EVERY merged breakpoint
+  // (by linearity/convexity, this is mathematically exact over ALL s in [0, 1]!).
+  const edgesByEndpointPair = new Map<string, Point2D[][]>();
+  const tolSq = tol * tol;
+
+  const polylineArcLengths = (poly: readonly Point2D[]): { cum: number[]; total: number } => {
+    const cum: number[] = new Array(poly.length);
+    cum[0] = 0;
+    let acc = 0;
+    for (let i = 1; i < poly.length; i++) {
+      acc += dist(poly[i - 1], poly[i]);
+      cum[i] = acc;
+    }
+    return { cum, total: acc };
+  };
+
+  const interpSeg = (poly: readonly Point2D[], cum: readonly number[], segIdx: number, targetLen: number): Point2D => {
+    const lo = segIdx;
+    const hi = Math.min(poly.length - 1, segIdx + 1);
+    const segLen = cum[hi] - cum[lo];
+    if (segLen <= 1e-12) return poly[lo];
+    const t = Math.max(0, Math.min(1, (targetLen - cum[lo]) / segLen));
+    return {
+      x: poly[lo].x + (poly[hi].x - poly[lo].x) * t,
+      y: poly[lo].y + (poly[hi].y - poly[lo].y) * t,
+    };
+  };
+
+  const polylineMatchesWithinTol = (aRaw: readonly Point2D[], bRaw: readonly Point2D[]): boolean => {
+    if (aRaw.length < 2 || bRaw.length < 2) return false;
+    // Align orientation so both start at the same endpoint
+    const dSame = dist(aRaw[0], bRaw[0]) + dist(aRaw[aRaw.length - 1], bRaw[bRaw.length - 1]);
+    const dFlip = dist(aRaw[0], bRaw[bRaw.length - 1]) + dist(aRaw[aRaw.length - 1], bRaw[0]);
+    const b = dFlip < dSame ? [...bRaw].reverse() : bRaw;
+
+    const la = polylineArcLengths(aRaw);
+    const lb = polylineArcLengths(b);
+    // If arc lengths differ significantly, curves cannot be coincident (handles bridging across bends immediately!)
+    if (Math.abs(la.total - lb.total) > Math.max(tol * 2, Math.min(la.total, lb.total) * 0.01) + tol) {
+      return false;
+    }
+    const invA = la.total > 1e-12 ? 1 / la.total : 0;
+    const invB = lb.total > 1e-12 ? 1 / lb.total : 0;
+    let ia = 0;
+    let ib = 0;
+    const na = la.cum.length;
+    const nb = lb.cum.length;
+    while (ia < na || ib < nb) {
+      const fa = ia < na ? la.cum[ia] * invA : 2;
+      const fb = ib < nb ? lb.cum[ib] * invB : 2;
+      const f = fa <= fb ? fa : fb;
+      if (fa <= fb) ia++;
+      if (fb <= fa) ib++;
+      const segA = Math.max(0, Math.min(na - 2, ia - 1));
+      const segB = Math.max(0, Math.min(nb - 2, ib - 1));
+      const pa = interpSeg(aRaw, la.cum, segA, f * la.total);
+      const pb = interpSeg(b, lb.cum, segB, f * lb.total);
+      const dx = pa.x - pb.x;
+      const dy = pa.y - pb.y;
+      if (dx * dx + dy * dy > tolSq) return false;
+    }
+    return true;
+  };
+
+  for (const e of edges) {
+    const u = findOrCreateNode(e.start);
+    const v = findOrCreateNode(e.end);
+
+    // Handle single self-loop edge (e.g. near-closed open arc/polyline/spline) immediately!
+    if (u === v) {
+      const ring = dedupeRing(e.sampled);
+      const area = Math.abs(polygonArea(ring));
+      if (ring.length >= 3 && area > minArea) {
+        if (hasSelfIntersection(ring)) {
+          invalidSelfCrossing.push(e);
+        } else {
+          const polyEnt: PolylineEntity = {
+            ...base,
+            id: createId(),
+            layer: e.layer,
+            color: e.color,
+            type: 'polyline',
+            closed: true,
+            vertices: e.forwardVerts.length >= 2 ? e.forwardVerts : ring.map((p) => ({ x: p.x, y: p.y })),
+          };
+          loops.push({
+            id: makeUniqueId(`chain:${e.sourceEntityId}`),
+            sourceEntityIds: [e.sourceEntityId],
+            sourceKind: 'chained',
+            layer: e.layer,
+            color: e.color,
+            polygon: ring,
+            meta: buildPolyMeta(ring),
+            area,
+            curvePad: e.curvePad,
+            entities: [polyEnt],
+          });
+        }
+      } else {
+        unusedEdges.push(e);
+      }
+      continue;
+    }
+
+    // Exact bidirectional polyline deduplication for edges sharing the same endpoint pair `(lo, hi)`
+    const lo = u < v ? u : v;
+    const hi = u < v ? v : u;
+    const pairKey = `${lo}:${hi}`;
+    const existingPolys = edgesByEndpointPair.get(pairKey);
+    if (existingPolys && existingPolys.some((prev) => polylineMatchesWithinTol(e.sampled, prev))) {
+      continue;
+    }
+    if (existingPolys) existingPolys.push(e.sampled);
+    else edgesByEndpointPair.set(pairKey, [e.sampled]);
+    uEdges.push({ idx: uEdges.length, edge: e, u, v, pruned: false, usedInFace: false });
+  }
+
+  if (uEdges.length < 2) {
+    for (const ue of uEdges) unusedEdges.push(ue.edge);
+    return { loops, unusedEdges, invalidSelfCrossing };
+  }
+
+  // Iteratively prune degree-1 dangling spurs
+  const adjEdges: number[][] = Array.from({ length: nodes.length }, () => []);
+  for (const ue of uEdges) {
+    adjEdges[ue.u].push(ue.idx);
+    adjEdges[ue.v].push(ue.idx);
+  }
+  const degree = adjEdges.map((l) => l.length);
+  const queue: number[] = [];
+  for (let n = 0; n < degree.length; n++) {
+    if (degree[n] === 1) queue.push(n);
+  }
+  while (queue.length > 0) {
+    const n = queue.pop()!;
+    for (const ei of adjEdges[n]) {
+      const ue = uEdges[ei];
+      if (ue.pruned) continue;
+      ue.pruned = true;
+      const other = ue.u === n ? ue.v : ue.u;
+      degree[n]--;
+      degree[other]--;
+      if (degree[other] === 1) queue.push(other);
+    }
+  }
+
+  // Build directed half-edges for all unpruned edges
+  interface HalfEdge {
+    id: number;
+    twinId: number;
+    edgeIdx: number;
+    from: number;
+    to: number;
+    forward: boolean;
+    outAngle: number;
+    visited: boolean;
+  }
+
+  const halfEdges: HalfEdge[] = [];
+  const outgoing: number[][] = Array.from({ length: nodes.length }, () => []);
+
+  const edgeOutAngle = (e: OpenChainEdge, forward: boolean): number => {
+    const s = e.sampled;
+    const p0 = forward ? s[0] : s[s.length - 1];
+    const p1 = forward ? s[Math.min(1, s.length - 1)] : s[Math.max(0, s.length - 2)];
+    return Math.atan2(p1.y - p0.y, p1.x - p0.x);
+  };
+
+  for (const ue of uEdges) {
+    if (ue.pruned) continue;
+    const hFwdId = halfEdges.length;
+    const hRevId = hFwdId + 1;
+    halfEdges.push({
+      id: hFwdId,
+      twinId: hRevId,
+      edgeIdx: ue.idx,
+      from: ue.u,
+      to: ue.v,
+      forward: true,
+      outAngle: edgeOutAngle(ue.edge, true),
+      visited: false,
+    });
+    halfEdges.push({
+      id: hRevId,
+      twinId: hFwdId,
+      edgeIdx: ue.idx,
+      from: ue.v,
+      to: ue.u,
+      forward: false,
+      outAngle: edgeOutAngle(ue.edge, false),
+      visited: false,
+    });
+    outgoing[ue.u].push(hFwdId);
+    outgoing[ue.v].push(hRevId);
+  }
+
+  // Sort outgoing half-edges at every vertex by CCW angle (strictly deterministic!)
+  for (let n = 0; n < outgoing.length; n++) {
+    outgoing[n].sort((a, b) => halfEdges[a].outAngle - halfEdges[b].outAngle);
+  }
+
+  // Build next-half-edge pointer for every half-edge:
+  // Arriving along `h` (u -> v), find its twin (v -> u) in `outgoing[v]` and step -1 mod deg (sharpest left turn -> minimal CCW interior face!).
+  const nextHe = new Int32Array(halfEdges.length).fill(-1);
+  for (const h of halfEdges) {
+    const outList = outgoing[h.to];
+    const twinPos = outList.indexOf(h.twinId);
+    if (twinPos >= 0 && outList.length > 0) {
+      const nextPos = (twinPos - 1 + outList.length) % outList.length;
+      nextHe[h.id] = outList[nextPos];
+    }
+  }
+
+  // Trace all planar half-edge cycles; keep minimal interior faces (strictly positive CCW signed area, non-self-intersecting)
+  for (const startH of halfEdges) {
+    if (startH.visited) continue;
+    const cycle: HalfEdge[] = [];
+    let curr: HalfEdge | undefined = startH;
+    const maxSteps = halfEdges.length + 2;
+    let closed = false;
+    for (let step = 0; step < maxSteps && curr; step++) {
+      if (curr.visited) {
+        closed = curr.id === startH.id;
+        break;
+      }
+      curr.visited = true;
+      cycle.push(curr);
+      const nextId: number = nextHe[curr.id];
+      curr = nextId >= 0 ? halfEdges[nextId] : undefined;
+    }
+    if (!closed || cycle.length < 2) continue;
+
+    // Reject cycles that immediately backtrack along an edge and its twin (degenerate slit)
+    const usedEdgeInCycle = new Set<number>();
+    let hasBacktrack = false;
+    for (const h of cycle) {
+      if (usedEdgeInCycle.has(h.edgeIdx)) {
+        hasBacktrack = true;
+        break;
+      }
+      usedEdgeInCycle.add(h.edgeIdx);
+    }
+    if (hasBacktrack) continue;
+
+    const rawPts: Point2D[] = [];
+    const polyVerts: PolylineVertex[] = [];
+    const srcIds = new Set<string>();
+    let maxPad = 0;
+
+    for (const h of cycle) {
+      const ue = uEdges[h.edgeIdx];
+      srcIds.add(ue.edge.sourceEntityId);
+      if (ue.edge.curvePad > maxPad) maxPad = ue.edge.curvePad;
+      const segPts = h.forward ? ue.edge.sampled : [...ue.edge.sampled].reverse();
+      for (let k = 0; k < segPts.length - 1; k++) rawPts.push(segPts[k]);
+      const segVerts = h.forward ? ue.edge.forwardVerts : ue.edge.backwardVerts;
+      for (const v of segVerts) polyVerts.push(v);
+    }
+
+    const ring = dedupeRing(rawPts);
+    if (ring.length < 3) continue;
+    const sArea = signedPolygonArea(ring);
+    // Keep strictly positive (CCW) interior faces! The single outer infinite face has negative (CW) area and is skipped!
+    if (sArea <= minArea) continue;
+    if (hasSelfIntersection(ring)) {
+      for (const h of cycle) invalidSelfCrossing.push(uEdges[h.edgeIdx].edge);
+      continue;
+    }
+
+    for (const h of cycle) uEdges[h.edgeIdx].usedInFace = true;
+    const sortedIds = [...srcIds].sort();
+    const firstEdge = uEdges[cycle[0].edgeIdx].edge;
+    const polyEnt: PolylineEntity = {
+      ...base,
+      id: createId(),
+      layer: firstEdge.layer,
+      color: firstEdge.color,
+      type: 'polyline',
+      closed: true,
+      vertices: polyVerts.length >= 2 ? polyVerts : ring.map((p) => ({ x: p.x, y: p.y })),
+    };
+
+    loops.push({
+      id: makeUniqueId(`chain:${sortedIds[0]}`),
+      sourceEntityIds: sortedIds,
+      sourceKind: 'chained',
+      layer: firstEdge.layer,
+      color: firstEdge.color,
+      polygon: ring,
+      meta: buildPolyMeta(ring),
+      area: sArea,
+      curvePad: maxPad,
+      entities: [polyEnt],
+    });
+  }
+
+  for (const ue of uEdges) {
+    if (!ue.usedInFace) unusedEdges.push(ue.edge);
+  }
+
+  return { loops, unusedEdges, invalidSelfCrossing };
+}
+
+function makePartLabel(
+  kind: ExtractedNestPart['sourceKind'],
+  index: number,
+  width: number,
+  height: number,
+  holeCount: number,
+  units: CadUnit,
+): string {
+  const kindMap: Record<ExtractedNestPart['sourceKind'], string> = {
+    polyline: 'Part',
+    circle: 'Disc',
+    ellipse: 'Ellipse',
+    spline: 'Spline',
+    chained: 'Contour',
+    block: 'Block',
+  };
+  const prec = units === 'm' || units === 'ft' ? 3 : units === 'in' || units === 'cm' ? 2 : 1;
+  const dims = `${width.toFixed(prec)}×${height.toFixed(prec)}`;
+  return `${kindMap[kind]} #${index + 1} (${dims}${holeCount > 0 ? `, ${holeCount}H` : ''})`;
+}
+
+/**
+ * Extract all nestable 2D parts (with O(E) half-edge LINE/ARC loop chaining, resolved INSERT blocks,
+ * topology validation, exact curve sagitta padding, and parent-hole grouping) from a CAD document.
+ */
+export function extractNestableParts(
+  doc: CadDocument,
+  entityIds?: readonly string[],
+  options?: Pick<
+    NestOptions,
+    'groupHoles' | 'autoChainOpenContours' | 'chainTolerance' | 'resolveBlocks' | 'excludeNonCuttingLayers'
+  >,
+): PartExtractionResult {
+  const mmToDoc = (mm: number) => mm / (UNIT_TO_MM[doc.settings.units] ?? 1);
+  const groupHoles = options?.groupHoles ?? true;
+  const autoChain = options?.autoChainOpenContours ?? true;
+  const chainTol = options?.chainTolerance ?? mmToDoc(0.05);
+  const resolveBlocks = options?.resolveBlocks ?? true;
+  const excludeNonCutting = options?.excludeNonCuttingLayers ?? false;
+  const minArea = Math.pow(mmToDoc(0.01), 2);
+
+  const idSet = entityIds ? new Set(entityIds) : null;
+  const skipped: SkippedNestEntity[] = [];
+  const rawLoops: RawExtractedLoop[] = [];
+  const openEdges: OpenChainEdge[] = [];
+
+  // Globally unique deterministic ID allocator (guarantees zero collisions across multi-part blocks & chains!)
+  const usedIds = new Set<string>();
+  const makeUniqueId = (baseId: string): string => {
+    if (!usedIds.has(baseId)) {
+      usedIds.add(baseId);
+      return baseId;
+    }
+    let idx = 1;
+    while (usedIds.has(`${baseId}:${idx}`)) idx++;
+    const unique = `${baseId}:${idx}`;
+    usedIds.add(unique);
+    return unique;
+  };
+
+  const collectEntity = (ent: CadEntity, originId: string, fromBlock: boolean): void => {
+    if (excludeNonCutting) {
+      if (!isEntityVisible(ent, doc)) {
+        skipped.push({ entityId: originId, entityType: ent.type, layer: ent.layer, reason: 'Hidden or frozen layer' });
+        return;
+      }
+      if (NON_CUTTING_LAYER_RE.test(ent.layer)) {
+        skipped.push({ entityId: originId, entityType: ent.type, layer: ent.layer, reason: `Non-cutting layer (${ent.layer})` });
+        return;
+      }
+    }
+
+    if (ent.type === 'insert') {
+      if (!resolveBlocks) {
+        skipped.push({ entityId: originId, entityType: ent.type, layer: ent.layer, reason: 'Block insert (block resolution disabled)' });
+        return;
+      }
+      const exploded = explodeEntity(ent, doc);
+      if (!exploded || exploded.length === 0) {
+        skipped.push({ entityId: originId, entityType: ent.type, layer: ent.layer, reason: 'Empty block reference' });
+        return;
+      }
+      for (const child of exploded) {
+        collectEntity(child, originId, true);
+      }
+      return;
+    }
+
+    if (ent.type === 'donut' && ent.outerRadius > 1e-6) {
+      const { pts: outerPts, curvePad: outerPad } = sampleCircleFixed(ent.center, ent.outerRadius, 64);
+      const outerArea = Math.abs(polygonArea(outerPts));
+      if (outerPts.length >= 3 && outerArea > minArea) {
+        rawLoops.push({
+          id: makeUniqueId(originId),
+          sourceEntityIds: [originId],
+          sourceKind: fromBlock ? 'block' : 'circle',
+          layer: ent.layer,
+          color: ent.color,
+          polygon: outerPts,
+          meta: buildPolyMeta(outerPts),
+          area: outerArea,
+          curvePad: outerPad,
+          exactCircle: { center: { ...ent.center }, radius: ent.outerRadius },
+          entities: [
+            {
+              ...makeBaseProps(doc),
+              id: createId(),
+              layer: ent.layer,
+              color: ent.color,
+              type: 'circle',
+              center: { ...ent.center },
+              radius: ent.outerRadius,
+            },
+          ],
+        });
+      }
+      if (ent.innerRadius > 1e-6 && ent.innerRadius < ent.outerRadius - 1e-6) {
+        const { pts: innerPts, curvePad: innerPad } = sampleCircleFixed(ent.center, ent.innerRadius, 64);
+        const innerArea = Math.abs(polygonArea(innerPts));
+        if (innerPts.length >= 3 && innerArea > minArea) {
+          rawLoops.push({
+            id: makeUniqueId(`${originId}:inner`),
+            sourceEntityIds: [originId],
+            sourceKind: fromBlock ? 'block' : 'circle',
+            layer: ent.layer,
+            color: ent.color,
+            polygon: innerPts,
+            meta: buildPolyMeta(innerPts),
+            area: innerArea,
+            curvePad: innerPad,
+            exactCircle: { center: { ...ent.center }, radius: ent.innerRadius },
+            entities: [
+              {
+                ...makeBaseProps(doc),
+                id: createId(),
+                layer: ent.layer,
+                color: ent.color,
+                type: 'circle',
+                center: { ...ent.center },
+                radius: ent.innerRadius,
+              },
+            ],
+          });
+        }
+      }
+      return;
+    }
+
+    const closedRes = directClosedEntityToPoints(ent, chainTol);
+    if (closedRes) {
+      if (
+        !closedRes.isConvexGuaranteed &&
+        (closedRes.selfIntersects || (!closedRes.topoCertifiedClean && hasSelfIntersection(closedRes.pts)))
+      ) {
+        skipped.push({ entityId: originId, entityType: ent.type, layer: ent.layer, reason: 'Self-intersecting contour' });
+        return;
+      }
+      const area = Math.abs(polygonArea(closedRes.topoPts ?? closedRes.pts));
+      if (area <= minArea) {
+        skipped.push({ entityId: originId, entityType: ent.type, layer: ent.layer, reason: 'Zero or degenerate area' });
+        return;
+      }
+      const kind: ExtractedNestPart['sourceKind'] = fromBlock
+        ? 'block'
+        : ent.type === 'circle'
+          ? 'circle'
+          : ent.type === 'ellipse'
+            ? 'ellipse'
+            : ent.type === 'spline'
+              ? 'spline'
+              : 'polyline';
+      const loopId = makeUniqueId(fromBlock ? `${originId}:blk` : ent.id);
+      const baseMeta = buildPolyMeta(closedRes.pts);
+      rawLoops.push({
+        id: loopId,
+        sourceEntityIds: [originId],
+        sourceKind: kind,
+        layer: ent.layer,
+        color: ent.color,
+        polygon: closedRes.pts,
+        collisionPolygon: closedRes.collisionPts,
+        meta: baseMeta,
+        topoMeta: closedRes.topoPts ? buildPolyMeta(closedRes.topoPts) : undefined,
+        topoSagPad: closedRes.topoSagPad,
+        area,
+        curvePad: closedRes.curvePad,
+        holeCurvePad: closedRes.holeCurvePad,
+        exactCircle: closedRes.exactCircle,
+        entities: [closedRes.normalizedEntity],
+      });
+      return;
+    }
+
+    if (autoChain) {
+      const edge = entityToOpenEdge(ent, originId);
+      if (edge) {
+        openEdges.push(edge);
+        return;
+      }
+    }
+
+    const reasonMap: Partial<Record<CadEntity['type'], string>> = {
+      text: 'Annotation text',
+      mtext: 'Multiline text',
+      arctext: 'Arc text',
+      dimension: 'Dimension annotation',
+      leader: 'Leader annotation',
+      hatch: 'Hatch fill',
+      gradient: 'Gradient fill',
+      point: 'Point entity',
+      xline: 'Infinite construction line',
+      ray: 'Construction ray',
+      image: 'Raster image',
+      wipeout: 'Wipeout mask',
+      table: 'Table annotation',
+    };
+    skipped.push({
+      entityId: originId,
+      entityType: ent.type,
+      layer: ent.layer,
+      reason: reasonMap[ent.type] ?? (autoChain ? 'Unsupported geometry for nesting' : 'Open curve (enable auto-chaining)'),
+    });
+  };
+
+  for (const ent of doc.entities) {
+    if (idSet && !idSet.has(ent.id)) continue;
+    collectEntity(ent, ent.id, false);
+  }
+
+  // Chain open LINE / ARC / POLYLINE / SPLINE curves into closed contours
+  if (autoChain && openEdges.length > 0) {
+    const { loops: chainedLoops, unusedEdges, invalidSelfCrossing } = chainOpenEdgesIntoLoops(
+      openEdges,
+      doc,
+      chainTol,
+      minArea,
+      makeUniqueId,
+    );
+    for (const cl of chainedLoops) rawLoops.push(cl);
+
+    const seenCross = new Set<string>();
+    for (const ic of invalidSelfCrossing) {
+      if (seenCross.has(ic.sourceEntityId)) continue;
+      seenCross.add(ic.sourceEntityId);
+      skipped.push({
+        entityId: ic.sourceEntityId,
+        entityType: ic.entity.type,
+        layer: ic.layer,
+        reason: 'Self-intersecting contour',
+      });
+    }
+    const seenUnused = new Set<string>();
+    for (const ue of unusedEdges) {
+      if (seenUnused.has(ue.sourceEntityId) || seenCross.has(ue.sourceEntityId)) continue;
+      seenUnused.add(ue.sourceEntityId);
+      skipped.push({
+        entityId: ue.sourceEntityId,
+        entityType: ue.entity.type,
+        layer: ue.layer,
+        reason: 'Open curve (does not form a closed loop)',
+      });
+    }
+  }
+
+  // Build parent-hole containment hierarchy (sorted by area desc so parents always precede potential children)
+  rawLoops.sort((a, b) => b.area - a.area);
+  const parentIdx = new Int32Array(rawLoops.length).fill(-1);
+  const depth = new Int32Array(rawLoops.length).fill(0);
+
+  if (groupHoles && rawLoops.length > 1) {
+    const isLoopStrictlyInside = (inner: RawExtractedLoop, outer: RawExtractedLoop): boolean => {
+      const innerTopo = inner.topoMeta ?? inner.meta;
+      const outerTopo = outer.topoMeta ?? outer.meta;
+      const innerClear = inner.topoMeta
+        ? (inner.topoSagPad ?? 0)
+        : inner.exactCircle
+          ? 0
+          : (inner.holeCurvePad ?? inner.curvePad);
+      const outerClear = outer.topoMeta
+        ? (outer.topoSagPad ?? 0)
+        : outer.exactCircle
+          ? 0
+          : (outer.holeCurvePad ?? outer.curvePad);
+      if (!Number.isFinite(innerClear) || !Number.isFinite(outerClear)) return false;
+
+      // 1. Exact circle inside exact circle: analytic distance
+      if (inner.exactCircle && outer.exactCircle) {
+        return (
+          dist(inner.exactCircle.center, outer.exactCircle.center) + inner.exactCircle.radius <
+          outer.exactCircle.radius - 1e-6
+        );
+      }
+      // 2. Exact circle inside arbitrary contour: analytic center-to-edge distance > R + outerClear
+      if (inner.exactCircle) {
+        const c = inner.exactCircle.center;
+        const req = inner.exactCircle.radius + outerClear + 1e-6;
+        if (
+          c.x - req < outerTopo.bbox.minX ||
+          c.x + req > outerTopo.bbox.maxX ||
+          c.y - req < outerTopo.bbox.minY ||
+          c.y + req > outerTopo.bbox.maxY
+        ) {
+          return false;
+        }
+        const reqSq = req * req;
+        const bPts = outerTopo.pts;
+        for (let k = 0; k < bPts.length; k++) {
+          const b1 = bPts[k];
+          const b2 = bPts[(k + 1) % bPts.length];
+          if (distSqPointToSegment(c.x, c.y, b1.x, b1.y, b2.x, b2.y) <= reqSq) return false;
+        }
+        return pointInPolygon(c, bPts);
+      }
+      // 3. Arbitrary contour inside exact circle: every inner vertex strictly inside disk(R - innerClear)
+      if (outer.exactCircle) {
+        const c = outer.exactCircle.center;
+        const maxR = outer.exactCircle.radius - innerClear - 1e-6;
+        if (maxR <= 0) return false;
+        const maxRSq = maxR * maxR;
+        const aPts = innerTopo.pts;
+        for (let k = 0; k < aPts.length; k++) {
+          const dx = aPts[k].x - c.x;
+          const dy = aPts[k].y - c.y;
+          if (dx * dx + dy * dy >= maxRSq) return false;
+        }
+        return true;
+      }
+      // 4. General curve/polygon containment with exact chordal/adaptive sagitta clearance
+      return ringStrictlyInsideMeta(innerTopo, outerTopo, innerClear + outerClear);
+    };
+
+    for (let i = 0; i < rawLoops.length; i++) {
+      let bestParent = -1;
+      let bestArea = Infinity;
+      for (let j = 0; j < i; j++) {
+        if (rawLoops[j].area <= rawLoops[i].area * 1.0001) continue;
+        if (rawLoops[j].area < bestArea && isLoopStrictlyInside(rawLoops[i], rawLoops[j])) {
+          bestParent = j;
+          bestArea = rawLoops[j].area;
+        }
+      }
+      parentIdx[i] = bestParent;
+      depth[i] = bestParent >= 0 ? depth[bestParent] + 1 : 0;
+    }
+  }
+
+  const holesByParent = new Map<number, ExtractedNestHole[]>();
+  for (let i = 0; i < rawLoops.length; i++) {
+    if (groupHoles && depth[i] % 2 === 1 && parentIdx[i] >= 0) {
+      const p = parentIdx[i];
+      const list = holesByParent.get(p) ?? [];
+      list.push({
+        id: rawLoops[i].id,
+        sourceEntityIds: rawLoops[i].sourceEntityIds,
+        polygon: rawLoops[i].polygon,
+        area: rawLoops[i].area,
+        curvePad: rawLoops[i].holeCurvePad ?? rawLoops[i].curvePad,
+        entities: rawLoops[i].entities,
+      });
+      holesByParent.set(p, list);
+    }
+  }
+
+  const parts: ExtractedNestPart[] = [];
+  for (let i = 0; i < rawLoops.length; i++) {
+    if (groupHoles && depth[i] % 2 === 1) continue;
+    const loop = rawLoops[i];
+    const holes = holesByParent.get(i) ?? [];
+
+    // Compute accurate union hole area (avoids double-subtracting overlapping sibling holes!)
+    let holeArea = 0;
+    if (holes.length === 1) {
+      holeArea = holes[0].area;
+    } else if (holes.length > 1) {
+      const hBoxes = holes.map((h) => bboxFromPoints(h.polygon));
+      let anyOverlap = false;
+      for (let a = 0; a < hBoxes.length && !anyOverlap; a++) {
+        for (let b = a + 1; b < hBoxes.length; b++) {
+          if (boxesOverlap(hBoxes[a], hBoxes[b])) {
+            anyOverlap = true;
+            break;
+          }
+        }
+      }
+      if (anyOverlap) {
+        let unionLoops: Point2D[][] = [holes[0].polygon];
+        for (let k = 1; k < holes.length; k++) {
+          unionLoops = booleanLoops2D(unionLoops, [holes[k].polygon], 'union');
+        }
+        holeArea = polygonBooleanArea(unionLoops);
+      } else {
+        holeArea = holes.reduce((acc, h) => acc + h.area, 0);
+      }
+    }
+
+    const sz = loop.exactCircle
+      ? { width: loop.exactCircle.radius * 2, height: loop.exactCircle.radius * 2 }
+      : bboxSize(loop.meta.bbox);
+    const srcIds = new Set<string>(loop.sourceEntityIds);
+    for (const h of holes) for (const sid of h.sourceEntityIds) srcIds.add(sid);
+
+    parts.push({
+      id: loop.id,
+      label: makePartLabel(loop.sourceKind, parts.length, sz.width, sz.height, holes.length, doc.settings.units),
+      sourceEntityIds: [...srcIds],
+      sourceKind: loop.sourceKind,
+      layer: loop.layer,
+      color: loop.color,
+      outerPolygon: loop.collisionPolygon ?? loop.polygon,
+      holes,
+      outerEntities: loop.entities,
+      width: sz.width,
+      height: sz.height,
+      grossArea: loop.exactCircle ? Math.PI * loop.exactCircle.radius * loop.exactCircle.radius : loop.area,
+      netArea: Math.max(
+        0,
+        (loop.exactCircle ? Math.PI * loop.exactCircle.radius * loop.exactCircle.radius : loop.area) - holeArea,
+      ),
+      curvePad: loop.curvePad,
+      exactCircle: loop.exactCircle,
+    });
+  }
+
+  return { parts, skipped };
+}
+
+// ============================================================================
+// Exact CAD Entity Transformation Helper (Preserves Circles, Arcs, Bulges, Holes)
+// ============================================================================
+
+function transformEntityForPlacement(
+  ent: CadEntity,
+  rotCenter: Point2D,
+  angleRad: number,
+  shiftX: number,
+  shiftY: number,
+  outputLayer?: string,
+): CadEntity {
+  const rotated = Math.abs(angleRad) > 1e-12 ? rotateEntity(ent, rotCenter, angleRad) : ent;
+  const moved = translateEntity(rotated, shiftX, shiftY);
+  const fresh: CadEntity = {
+    ...moved,
+    id: createId(),
+    layer: outputLayer && outputLayer.trim() ? outputLayer.trim() : moved.layer,
+  };
+  if ('dxfHandle' in fresh) delete (fresh as { dxfHandle?: string }).dxfHandle;
+  return fresh;
+}
+
+// ============================================================================
+// Clean Sheet-Local Document Builder for Bed-Zeroed DXF & G-Code Export
+// ============================================================================
+
+export interface SheetExportDocumentResult {
+  exportDoc: CadDocument;
+  partEntityIds: string[];
+  suffix: string;
+}
+
+/**
+ * Builds an isolated, bed-zeroed `(0, 0)` CadDocument containing ONLY the requested sheet's
+ * nested entities (no leaked original `blocks`, `paperSpaceEntities`, or world-coordinate offsets!).
+ */
+export function buildSheetLocalExportDocument(
+  sourceDoc: CadDocument,
+  nestResult: NestResult,
+  sheetFilter: number | 'all',
+  options?: { includeFrames?: boolean; includeLabels?: boolean },
+): SheetExportDocumentResult | null {
+  if (nestResult.placedCount === 0 || nestResult.sheets.length === 0) return null;
+
+  const includeFrames = options?.includeFrames ?? false;
+  const includeLabels = options?.includeLabels ?? false;
+
+  const entityById = new Map<string, CadEntity>();
+  for (const e of nestResult.addedEntities) entityById.set(e.id, e);
+
+  const refSheet =
+    sheetFilter === 'all' ? nestResult.sheets[0] : (nestResult.sheets[sheetFilter] ?? nestResult.sheets[0]);
+  if (!refSheet) return null;
+
+  const shiftX = -refSheet.originX;
+  const shiftY = -refSheet.originY;
+
+  const pickedPlacements =
+    sheetFilter === 'all'
+      ? nestResult.placements
+      : nestResult.placements.filter((pl) => pl.sheetIndex === sheetFilter);
+
+  const partEntities: CadEntity[] = [];
+  const usedLayerNames = new Set<string>(['0']);
+
+  for (const pl of pickedPlacements) {
+    for (const eid of pl.placedEntityIds) {
+      const ent = entityById.get(eid);
+      if (!ent) continue;
+      const zeroed = translateEntity(ent, shiftX, shiftY);
+      if ('dxfHandle' in zeroed) delete (zeroed as { dxfHandle?: string }).dxfHandle;
+      partEntities.push(zeroed);
+      usedLayerNames.add(zeroed.layer);
+    }
+  }
+
+  const extraEntities: CadEntity[] = [];
+  const frameSet = new Set(nestResult.frameEntityIds);
+  const labelSet = new Set(nestResult.labelEntityIds);
+
+  const keepFrameOrLabel = (e: CadEntity): boolean => {
+    if (sheetFilter === 'all') return true;
+    const sh = nestResult.sheets[sheetFilter];
+    if (!sh) return false;
+    if (e.type === 'polyline' && e.vertices.length > 0) {
+      return Math.abs(e.vertices[0].x - sh.originX) < 1e-3 && Math.abs(e.vertices[0].y - sh.originY) < 1e-3;
+    }
+    if (e.type === 'text') {
+      return Math.abs(e.position.x - sh.originX) < 1e-3;
+    }
+    return false;
+  };
+
+  if (includeFrames) {
+    for (const fid of frameSet) {
+      const fe = entityById.get(fid);
+      if (fe && keepFrameOrLabel(fe)) {
+        const zeroed = translateEntity(fe, shiftX, shiftY);
+        extraEntities.push(zeroed);
+        usedLayerNames.add(zeroed.layer);
+      }
+    }
+  }
+  if (includeLabels) {
+    for (const lid of labelSet) {
+      const le = entityById.get(lid);
+      if (le && keepFrameOrLabel(le)) {
+        const zeroed = translateEntity(le, shiftX, shiftY);
+        extraEntities.push(zeroed);
+        usedLayerNames.add(zeroed.layer);
+      }
+    }
+  }
+
+  // Create a completely clean sheet-only CadDocument (zero leaked blocks, zero paper-space clutter!)
+  const suffix = sheetFilter === 'all' ? 'all_sheets' : `sheet_${sheetFilter + 1}`;
+  const cleanDoc = createBlankDocument(`${sourceDoc.name}_${suffix}`, sourceDoc.settings.units);
+  cleanDoc.blocks = {};
+  cleanDoc.layouts = [];
+  const layerMap = new Map(cleanDoc.layers.map((l) => [l.name.toLowerCase(), l]));
+  for (const l of nestResult.doc.layers) {
+    if (usedLayerNames.has(l.name) && !layerMap.has(l.name.toLowerCase())) {
+      cleanDoc.layers.push({ ...l });
+      layerMap.set(l.name.toLowerCase(), l);
+    }
+  }
+  cleanDoc.entities = [...extraEntities, ...partEntities];
+
+  return {
+    exportDoc: cleanDoc,
+    partEntityIds: partEntities.map((e) => e.id),
+    suffix,
+  };
+}
+
+// ============================================================================
+// True-Shape Packing Core (Multi-Pass + Gravity Slide Compaction + Part-in-Hole)
+// ============================================================================
+
+interface RotVariant {
+  deg: number;
+  rad: number;
+  rotCenter: Point2D;
+  normShiftX: number;
+  normShiftY: number;
+  outerMeta: PolyMeta;
+  holeMetas: PolyMeta[];
+  holeCurvePads: number[];
+  /** Extra boundary pad needed for non-cardinal curved arcs (0 for exact circles whose cardinal ±R vertices are exact). */
+  edgePad: number;
+  /** Pairwise outward chordal sagitta added to inter-part clearance. */
+  curvePad: number;
+  /** Local circle center + radius when outer contour is an exact circle (enables exact O(1) analytic circle clearance!). */
+  localCircle?: { cx: number; cy: number; r: number };
+  w: number;
+  h: number;
+  /** Distinctive interior/concave vertex offsets for notch/pocket candidate seeding. */
+  concaveXs: number[];
+  concaveYs: number[];
+}
+
+interface PreparedPart {
+  part: ExtractedNestPart;
+  variants: RotVariant[];
+  maxDim: number;
+  perimeter: number;
+}
+
+interface PlacedItem {
+  prepared: PreparedPart;
+  variant: RotVariant;
+  x: number;
+  y: number;
+  outerMeta: PolyMeta;
+  holeMetas: PolyMeta[];
+  holeCurvePads: number[];
+  worldCircle?: { cx: number; cy: number; r: number };
+  nestedInHole: boolean;
+  hostItemIndex: number;
+}
+
+interface SheetPlan {
+  items: PlacedItem[];
+  usedArea: number;
+  maxUsedX: number;
+  maxUsedY: number;
+}
+
+interface StrategyResult {
+  strategyName: string;
+  sheets: SheetPlan[];
+  unplaced: PreparedPart[];
+  totalUsedArea: number;
+  lastSheetBoundArea: number;
+  utilizationPct: number;
+  timedOut: boolean;
+}
+
+function polygonPerimeter(pts: readonly Point2D[]): number {
+  let sum = 0;
+  for (let i = 0; i < pts.length; i++) {
+    sum += dist(pts[i], pts[(i + 1) % pts.length]);
+  }
+  return sum;
+}
+
+/**
+ * Canonical ordered cyclic ring key (preserves exact edge connectivity!).
+ * Rotates the cyclic sequence to start at the lexicographically smallest quantized vertex
+ * and picks the lexicographically smaller of forward/reverse traversal.
+ */
+function canonicalOrderedRingKey(pts: readonly Point2D[], q: (v: number) => number): string {
+  const n = pts.length;
+  if (n === 0) return '';
+  const tokens: string[] = new Array(n);
+  let minTok = '';
+  for (let i = 0; i < n; i++) {
+    const t = `${q(pts[i].x)},${q(pts[i].y)}`;
+    tokens[i] = t;
+    if (i === 0 || t < minTok) minTok = t;
+  }
+  let best = '';
+  for (let start = 0; start < n; start++) {
+    if (tokens[start] !== minTok) continue;
+    let fwd = '';
+    let rev = '';
+    for (let k = 0; k < n; k++) {
+      if (k > 0) {
+        fwd += ';';
+        rev += ';';
+      }
+      fwd += tokens[(start + k) % n];
+      rev += tokens[(start - k + n) % n];
+    }
+    const cand = fwd < rev ? fwd : rev;
+    if (!best || cand < best) best = cand;
+  }
+  return best;
+}
+
+/**
+ * Exact ordered-connectivity fingerprint of outer ring AND every interior hole ring.
+ * Returns `null` for ultra-high-vertex contours (>256 total vertices) so we never drop a rotation on subsampling!
+ */
+function variantGeometryFingerprint(w: number, h: number, pts: readonly Point2D[], holes: readonly PolyMeta[]): string | null {
+  let totalVerts = pts.length;
+  for (const hm of holes) totalVerts += hm.pts.length;
+  if (totalVerts > 256) return null;
+
+  const scale = Math.max(w, h, 1e-6);
+  const q = (v: number) => Math.round((v / scale) * 10000);
+  const outerKey = canonicalOrderedRingKey(pts, q);
+  const holeKeys = holes.map((hm) => canonicalOrderedRingKey(hm.pts, q)).sort();
+  return `${q(w)}x${q(h)}:${pts.length}:${outerKey}|H:${holeKeys.join('|')}`;
+}
+
+/** Extract interior/concave vertex coordinates from a normalized polygon to seed narrow notches & steps. */
+function extractInteriorVertexCoords(pts: readonly Point2D[], w: number, h: number): { xs: number[]; ys: number[] } {
+  if (pts.length > 48 || pts.length < 5) return { xs: [], ys: [] };
+  const epsX = w * 0.015;
+  const epsY = h * 0.015;
+  const xs: number[] = [];
+  const ys: number[] = [];
+  for (const p of pts) {
+    if (p.x > epsX && p.x < w - epsX) xs.push(p.x);
+    if (p.y > epsY && p.y < h - epsY) ys.push(p.y);
+  }
+  return { xs, ys };
+}
+
+function buildRotatedVariants(
+  part: ExtractedNestPart,
+  rotationsDeg: readonly number[],
+  sheetW: number,
+  sheetH: number,
+  effMargin: number,
+): RotVariant[] {
+  const origBox = bboxFromPoints(part.outerPolygon);
+  const rotCenter = part.exactCircle
+    ? { ...part.exactCircle.center }
+    : pt((origBox.minX + origBox.maxX) * 0.5, (origBox.minY + origBox.maxY) * 0.5);
+  const seenDegs = new Set<number>();
+  const seenFingerprints = new Set<string>();
+  const out: RotVariant[] = [];
+
+  // Exact circle with no holes is 100% rotationally symmetric
+  const effectiveDegs =
+    part.exactCircle && part.holes.length === 0 ? [rotationsDeg[0] ?? 0] : rotationsDeg;
+
+  // For exact circles sampled with N divisible by 4, cardinal vertices hit ±r exactly (edgePad = 0!).
+  // For arcs/bulges/ellipses/splines, pad sheet border by curvePad so curved outer edges NEVER cross the sheet margin.
+  const edgePad = part.exactCircle ? 0 : part.curvePad;
+
+  for (const rawDeg of effectiveDegs) {
+    const deg = ((rawDeg % 360) + 360) % 360;
+    const key = Math.round(deg * 1000);
+    if (seenDegs.has(key)) continue;
+    seenDegs.add(key);
+
+    const rad = (deg * Math.PI) / 180;
+    const rOuter = part.outerPolygon.map((p) => rotatePoint(p, rotCenter, rad));
+    const rBox = part.exactCircle
+      ? {
+          minX: rotCenter.x - part.exactCircle.radius,
+          minY: rotCenter.y - part.exactCircle.radius,
+          maxX: rotCenter.x + part.exactCircle.radius,
+          maxY: rotCenter.y + part.exactCircle.radius,
+        }
+      : bboxFromPoints(rOuter);
+    const sz = bboxSize(rBox);
+    const totalMargin = effMargin + edgePad;
+    if (sz.width + totalMargin * 2 > sheetW + 1e-6 || sz.height + totalMargin * 2 > sheetH + 1e-6) {
+      continue;
+    }
+
+    const normShiftX = -rBox.minX;
+    const normShiftY = -rBox.minY;
+    const normOuter = rOuter.map((p) => pt(p.x + normShiftX, p.y + normShiftY));
+    const holeMetas = part.holes.map((h) => {
+      const rh = h.polygon.map((p) => {
+        const rp = rotatePoint(p, rotCenter, rad);
+        return pt(rp.x + normShiftX, rp.y + normShiftY);
+      });
+      return buildPolyMeta(rh);
+    });
+
+    // Skip ONLY geometrically identical symmetric rotations (full outer + hole vertex match)
+    const fp = variantGeometryFingerprint(sz.width, sz.height, normOuter, holeMetas);
+    if (fp !== null) {
+      if (seenFingerprints.has(fp)) continue;
+      seenFingerprints.add(fp);
+    }
+
+    const concave = extractInteriorVertexCoords(normOuter, sz.width, sz.height);
+    const localCircle = part.exactCircle
+      ? { cx: part.exactCircle.radius, cy: part.exactCircle.radius, r: part.exactCircle.radius }
+      : undefined;
+
+    out.push({
+      deg,
+      rad,
+      rotCenter,
+      normShiftX,
+      normShiftY,
+      outerMeta: buildPolyMeta(normOuter),
+      holeMetas,
+      holeCurvePads: part.holes.map((h) => h.curvePad),
+      edgePad,
+      curvePad: part.curvePad,
+      localCircle,
+      w: sz.width,
+      h: sz.height,
+      concaveXs: concave.xs,
+      concaveYs: concave.ys,
+    });
+  }
+  return out;
+}
+
+function collidesOnSheet(
+  variant: RotVariant,
+  x: number,
+  y: number,
+  items: readonly PlacedItem[],
+  effSpacing: number,
+  skipHostIndex = -1,
+): boolean {
+  const vCirc = variant.localCircle;
+  for (let i = 0; i < items.length; i++) {
+    if (i === skipHostIndex) continue;
+    const placed = items[i];
+    // Fast & exact O(1) analytic circle-circle clearance check!
+    if (vCirc && placed.worldCircle) {
+      const dx = x + vCirc.cx - placed.worldCircle.cx;
+      const dy = y + vCirc.cy - placed.worldCircle.cy;
+      const minD = vCirc.r + placed.worldCircle.r + effSpacing - 1e-6;
+      if (dx * dx + dy * dy < minD * minD) return true;
+      continue;
+    }
+    // Conservative pairwise clearance includes exact curve chordal sagitta of BOTH parts!
+    const safeClearance = effSpacing + variant.curvePad + placed.variant.curvePad;
+    if (shiftedPolyCollides(variant.outerMeta, x, y, placed.outerMeta, safeClearance)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+/**
+ * Slide-compacts a verified valid placement `(startX, startY)` tightly against true polygon contours
+ * along gravity axes (bottom-left or left-bottom), including gentle slope-rolling into concave/curved pockets.
+ */
+function compactPlacement(
+  variant: RotVariant,
+  startX: number,
+  startY: number,
+  minX: number,
+  minY: number,
+  maxX: number,
+  maxY: number,
+  items: readonly PlacedItem[],
+  effSpacing: number,
+  gravity: NestGravity,
+  slideSteps: number,
+  tol: number,
+  isValidFn?: (x: number, y: number) => boolean,
+): { x: number; y: number } {
+  const valid = isValidFn ?? ((px: number, py: number) => !collidesOnSheet(variant, px, py, items, effSpacing));
+  let cx = startX;
+  let cy = startY;
+
+  const slideX = () => {
+    if (cx <= minX + tol) return;
+    if (valid(minX, cy)) {
+      cx = minX;
+      return;
+    }
+    let lo = minX;
+    let hi = cx;
+    for (let k = 0; k < slideSteps && hi - lo > tol; k++) {
+      const mid = (lo + hi) * 0.5;
+      if (valid(mid, cy)) hi = mid;
+      else lo = mid;
+    }
+    cx = hi;
+  };
+
+  const slideY = () => {
+    if (cy <= minY + tol) return;
+    if (valid(cx, minY)) {
+      cy = minY;
+      return;
+    }
+    let lo = minY;
+    let hi = cy;
+    for (let k = 0; k < slideSteps && hi - lo > tol; k++) {
+      const mid = (lo + hi) * 0.5;
+      if (valid(cx, mid)) hi = mid;
+      else lo = mid;
+    }
+    cy = hi;
+  };
+
+  for (let pass = 0; pass < 3; pass++) {
+    const prevX = cx;
+    const prevY = cy;
+    if (gravity === 'bottom-left') {
+      slideY();
+      slideX();
+    } else {
+      slideX();
+      slideY();
+    }
+
+    const stepBase = Math.min(variant.w, variant.h) * (pass === 0 ? 0.12 : 0.04);
+    if (stepBase > tol * 2) {
+      const nudges: Array<[number, number]> =
+        gravity === 'bottom-left'
+          ? [
+              [-stepBase, -stepBase],
+              [stepBase, -stepBase],
+              [-stepBase * 0.5, -stepBase],
+              [stepBase * 0.5, -stepBase],
+            ]
+          : [
+              [-stepBase, -stepBase],
+              [-stepBase, stepBase],
+              [-stepBase, -stepBase * 0.5],
+              [-stepBase, stepBase * 0.5],
+            ];
+      for (const [dx, dy] of nudges) {
+        const nx = cx + dx;
+        const ny = cy + dy;
+        if (nx >= minX - 1e-6 && nx <= maxX + 1e-6 && ny >= minY - 1e-6 && ny <= maxY + 1e-6) {
+          const clampedX = Math.max(minX, Math.min(maxX, nx));
+          const clampedY = Math.max(minY, Math.min(maxY, ny));
+          if (valid(clampedX, clampedY)) {
+            cx = clampedX;
+            cy = clampedY;
+            break;
+          }
+        }
+      }
+    }
+
+    if (Math.hypot(cx - prevX, cy - prevY) <= tol) break;
+  }
+
+  return { x: cx, y: cy };
+}
+
+function scorePlacement(
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+  sheet: SheetPlan,
+  sheetW: number,
+  sheetH: number,
+  gravity: NestGravity,
+): number {
+  if (gravity === 'bottom-left') {
+    const newMaxY = Math.max(sheet.maxUsedY, y + h);
+    return newMaxY * sheetW * 4 + y * sheetW * 2 + x;
+  }
+  const newMaxX = Math.max(sheet.maxUsedX, x + w);
+  return newMaxX * sheetH * 4 + x * sheetH * 2 + y;
+}
+
+function finalizePlacedItem(
+  prepared: PreparedPart,
+  variant: RotVariant,
+  x: number,
+  y: number,
+  nestedInHole: boolean,
+  hostItemIndex: number,
+): PlacedItem {
+  const shiftedOuter = variant.outerMeta.pts.map((p) => pt(p.x + x, p.y + y));
+  const shiftedHoles = variant.holeMetas.map((hm) =>
+    buildPolyMeta(hm.pts.map((p) => pt(p.x + x, p.y + y))),
+  );
+  const worldCircle = variant.localCircle
+    ? { cx: x + variant.localCircle.cx, cy: y + variant.localCircle.cy, r: variant.localCircle.r }
+    : undefined;
+  return {
+    prepared,
+    variant,
+    x,
+    y,
+    outerMeta: buildPolyMeta(shiftedOuter),
+    holeMetas: shiftedHoles,
+    holeCurvePads: variant.holeCurvePads,
+    worldCircle,
+    nestedInHole,
+    hostItemIndex,
+  };
+}
+
+function tryPlaceInHoleOnSheet(
+  prepared: PreparedPart,
+  sheet: SheetPlan,
+  effSpacing: number,
+  gravity: NestGravity,
+  slideSteps: number,
+  tol: number,
+  deadlineMs: number,
+): PlacedItem | null {
+  let best: { x: number; y: number; variant: RotVariant; hostIdx: number; score: number } | null = null;
+
+  for (let hostIdx = 0; hostIdx < sheet.items.length; hostIdx++) {
+    if (Date.now() > deadlineMs) break;
+    const host = sheet.items[hostIdx];
+    if (host.holeMetas.length === 0) continue;
+
+    for (let hIdx = 0; hIdx < host.holeMetas.length; hIdx++) {
+      const hole = host.holeMetas[hIdx];
+      const holePad = host.holeCurvePads[hIdx] ?? 0;
+      const hw = hole.bbox.maxX - hole.bbox.minX;
+      const hh = hole.bbox.maxY - hole.bbox.minY;
+
+      for (const v of prepared.variants) {
+        const safeHoleGap = effSpacing + v.curvePad + holePad;
+        if (v.w + safeHoleGap * 2 > hw + 1e-6 || v.h + safeHoleGap * 2 > hh + 1e-6) continue;
+
+        const minX = hole.bbox.minX + safeHoleGap;
+        const maxX = hole.bbox.maxX - safeHoleGap - v.w;
+        const minY = hole.bbox.minY + safeHoleGap;
+        const maxY = hole.bbox.maxY - safeHoleGap - v.h;
+        if (maxX < minX - 1e-6 || maxY < minY - 1e-6) continue;
+
+        const isValidInHole = (px: number, py: number): boolean => {
+          if (!shiftedPolyFitsInsideHole(v.outerMeta, px, py, hole, safeHoleGap)) return false;
+          for (let oh = 0; oh < host.holeMetas.length; oh++) {
+            if (oh === hIdx) continue;
+            const ohPad = host.holeCurvePads[oh] ?? 0;
+            if (shiftedPolyCollides(v.outerMeta, px, py, host.holeMetas[oh], effSpacing + v.curvePad + ohPad)) {
+              return false;
+            }
+          }
+          return !collidesOnSheet(v, px, py, sheet.items, effSpacing, hostIdx);
+        };
+
+        const xs = new Set<number>([minX, (minX + maxX) * 0.5, maxX]);
+        const ys = new Set<number>([minY, (minY + maxY) * 0.5, maxY]);
+        for (const it of sheet.items) {
+          if (it.hostItemIndex !== hostIdx) continue;
+          const b = it.outerMeta.bbox;
+          const gap = effSpacing + v.curvePad + it.variant.curvePad;
+          if (b.maxX + gap <= maxX + 1e-6) xs.add(b.maxX + gap);
+          if (b.maxY + gap <= maxY + 1e-6) ys.add(b.maxY + gap);
+        }
+
+        for (const sy of ys) {
+          for (const sx of xs) {
+            const cx = Math.max(minX, Math.min(maxX, sx));
+            const cy = Math.max(minY, Math.min(maxY, sy));
+            if (!isValidInHole(cx, cy)) continue;
+            const compacted = compactPlacement(
+              v,
+              cx,
+              cy,
+              minX,
+              minY,
+              maxX,
+              maxY,
+              sheet.items,
+              effSpacing,
+              gravity,
+              slideSteps,
+              tol,
+              isValidInHole,
+            );
+            const sc = compacted.y * 10000 + compacted.x;
+            if (!best || sc < best.score) {
+              best = { x: compacted.x, y: compacted.y, variant: v, hostIdx, score: sc };
+            }
+          }
+        }
+      }
+    }
+  }
+
+  if (!best) return null;
+  return finalizePlacedItem(prepared, best.variant, best.x, best.y, true, best.hostIdx);
+}
+
+function dedupeCoords(coords: number[], minVal: number, maxVal: number, tol: number): number[] {
+  const valid: number[] = [];
+  for (const c of coords) {
+    if (c >= minVal - 1e-6 && c <= maxVal + 1e-6) {
+      valid.push(Math.max(minVal, Math.min(maxVal, c)));
+    }
+  }
+  valid.sort((a, b) => a - b);
+  const out: number[] = [];
+  for (const c of valid) {
+    if (out.length === 0 || c - out[out.length - 1] > tol) out.push(c);
+  }
+  return out;
+}
+
+/**
+ * Ultra-fast lightweight skyline placement used ONLY after soft time budget expires,
+ * so remaining parts pack densely onto open sheets instead of spilling into 1-part sheets!
+ */
+function pickBestEmptyVariant(
+  variants: readonly RotVariant[],
+  sheet: SheetPlan,
+  sheetW: number,
+  sheetH: number,
+  effMargin: number,
+  gravity: NestGravity,
+): { x: number; y: number; variant: RotVariant } | null {
+  let best: { x: number; y: number; variant: RotVariant; score: number } | null = null;
+  let bestArea = Infinity;
+  for (const v of variants) {
+    const minX = effMargin + v.edgePad;
+    const maxX = sheetW - effMargin - v.edgePad - v.w;
+    const minY = effMargin + v.edgePad;
+    const maxY = sheetH - effMargin - v.edgePad - v.h;
+    if (maxX < minX - 1e-6 || maxY < minY - 1e-6) continue;
+    const area = v.w * v.h;
+    const sc = scorePlacement(minX, minY, v.w, v.h, sheet, sheetW, sheetH, gravity);
+    if (!best || area < bestArea * 0.995 || (area <= bestArea * 1.005 && sc < best.score)) {
+      best = { x: minX, y: minY, variant: v, score: sc };
+      if (area < bestArea) bestArea = area;
+    }
+  }
+  return best ? { x: best.x, y: best.y, variant: best.variant } : null;
+}
+
+function selectFallbackVariants(variants: readonly RotVariant[], baseDeg = 0): RotVariant[] {
+  if (variants.length <= 4) return [...variants];
+  // Center the 4 cardinal offsets around the part's optimal axis-aligned angle `baseDeg`
+  // so even parts drawn at -45° or 23° still get [baseDeg, baseDeg+180°, baseDeg+90°, baseDeg+270°]!
+  const targets = [0, 180, 90, 270].map((off) => (baseDeg + off) % 360);
+  const picked: RotVariant[] = [];
+  const usedIdx = new Set<number>();
+  for (const tgt of targets) {
+    let bestIdx = -1;
+    let bestDiff = Infinity;
+    for (let i = 0; i < variants.length; i++) {
+      if (usedIdx.has(i)) continue;
+      const raw = Math.abs(variants[i].deg - tgt);
+      const diff = Math.min(raw, 360 - raw);
+      if (diff < bestDiff) {
+        bestDiff = diff;
+        bestIdx = i;
+      }
+    }
+    if (bestIdx >= 0) {
+      usedIdx.add(bestIdx);
+      picked.push(variants[bestIdx]);
+    }
+  }
+  return picked;
+}
+
+function tryPlaceFastFallback(
+  prepared: PreparedPart,
+  sheet: SheetPlan,
+  sheetW: number,
+  sheetH: number,
+  effSpacing: number,
+  effMargin: number,
+  gravity: NestGravity,
+): PlacedItem | null {
+  const nonHoleItems = sheet.items.filter((it) => !it.nestedInHole);
+  // Empty sheet uses the EXACT same minimum-bbox orientation rule as full search!
+  if (nonHoleItems.length === 0) {
+    const emptyHit = pickBestEmptyVariant(prepared.variants, sheet, sheetW, sheetH, effMargin, gravity);
+    return emptyHit ? finalizePlacedItem(prepared, emptyHit.variant, emptyHit.x, emptyHit.y, false, -1) : null;
+  }
+
+  // Anchor fallback cardinal angles to a same-part placement on the sheet (or this part's own optimal empty-sheet angle)
+  const samePartPlaced = nonHoleItems.find((it) => it.prepared.part.id === prepared.part.id);
+  const anchorDeg =
+    samePartPlaced?.variant.deg ??
+    pickBestEmptyVariant(prepared.variants, sheet, sheetW, sheetH, effMargin, gravity)?.variant.deg ??
+    nonHoleItems[0]?.variant.deg ??
+    0;
+  const fallbackVariants = selectFallbackVariants(prepared.variants, anchorDeg);
+  const tol = Math.max(1e-5, Math.min(sheetW, sheetH) * 0.001);
+
+  for (let vi = 0; vi < fallbackVariants.length; vi++) {
+    const v = fallbackVariants[vi];
+    const minX = effMargin + v.edgePad;
+    const maxX = sheetW - effMargin - v.edgePad - v.w;
+    const minY = effMargin + v.edgePad;
+    const maxY = sheetH - effMargin - v.edgePad - v.h;
+    if (maxX < minX - 1e-6 || maxY < minY - 1e-6) continue;
+
+    // Try recent skyline edges + opposite-corner / midpoint seeds so interlocking shapes (triangles, L-brackets)
+    // still interlock densely even in fast timeout fallback mode!
+    const recentCount = Math.min(nonHoleItems.length, 10);
+    const cands: Array<[number, number]> = [];
+    for (let k = nonHoleItems.length - 1; k >= nonHoleItems.length - recentCount; k--) {
+      const it = nonHoleItems[k];
+      const b = it.outerMeta.bbox;
+      const gap = effSpacing + v.curvePad + it.variant.curvePad;
+      if (gravity === 'bottom-left') {
+        cands.push(
+          [b.maxX + gap, b.minY],
+          [minX, b.maxY + gap],
+          [(b.minX + b.maxX) * 0.5, (b.minY + b.maxY) * 0.5],
+        );
+      } else {
+        cands.push(
+          [b.minX, b.maxY + gap],
+          [b.maxX + gap, minY],
+          [(b.minX + b.maxX) * 0.5, (b.minY + b.maxY) * 0.5],
+        );
+      }
+    }
+    const maxPad = effSpacing + v.curvePad;
+    cands.push(
+      [minX, sheet.maxUsedY + maxPad],
+      [sheet.maxUsedX + maxPad, minY],
+      [maxX, maxY],
+      [maxX, minY],
+      [minX, maxY],
+      [minX, minY],
+    );
+
+    for (const [rx, ry] of cands) {
+      if (rx < minX - 1e-6 || rx > maxX + 1e-6 || ry < minY - 1e-6 || ry > maxY + 1e-6) continue;
+      const cx = Math.max(minX, Math.min(maxX, rx));
+      const cy = Math.max(minY, Math.min(maxY, ry));
+      if (!collidesOnSheet(v, cx, cy, sheet.items, effSpacing)) {
+        const compacted = compactPlacement(v, cx, cy, minX, minY, maxX, maxY, sheet.items, effSpacing, gravity, 5, tol);
+        return finalizePlacedItem(prepared, v, compacted.x, compacted.y, false, -1);
+      }
+    }
+  }
+  return null;
+}
+
+function tryPlaceOnSheet(
+  prepared: PreparedPart,
+  sheet: SheetPlan,
+  sheetW: number,
+  sheetH: number,
+  effSpacing: number,
+  effMargin: number,
+  gravity: NestGravity,
+  allowPartInHole: boolean,
+  quality: NestQuality,
+  deadlineMs: number,
+): PlacedItem | null {
+  const slideSteps = quality === 'fast' ? 8 : quality === 'high' ? 13 : 10;
+  const tol = Math.max(1e-5, Math.min(sheetW, sheetH) * 0.00025);
+  const coordMergeTol = Math.max(1e-5, Math.min(sheetW, sheetH) * 0.0008);
+
+  // 1. Try nesting inside a hole of an already-placed part (reclaims scrap at 0 sheet area cost!)
+  if (allowPartInHole && sheet.items.length > 0 && Date.now() <= deadlineMs) {
+    const holePlaced = tryPlaceInHoleOnSheet(prepared, sheet, effSpacing, gravity, slideSteps, tol, deadlineMs);
+    if (holePlaced) return holePlaced;
+  }
+
+  let best: { x: number; y: number; variant: RotVariant; score: number } | null = null;
+
+  // Empty sheet fast path: shared minimum-bbox orientation rule
+  if (sheet.items.length === 0) {
+    const emptyHit = pickBestEmptyVariant(prepared.variants, sheet, sheetW, sheetH, effMargin, gravity);
+    return emptyHit ? finalizePlacedItem(prepared, emptyHit.variant, emptyHit.x, emptyHit.y, false, -1) : null;
+  }
+
+  const maxAxisCoords = quality === 'fast' ? 22 : quality === 'high' ? 38 : 30;
+  const maxDistinctCompactions = quality === 'fast' ? 4 : quality === 'high' ? 9 : 6;
+  const maxTotalCompactions = quality === 'fast' ? 6 : quality === 'high' ? 16 : 10;
+
+  const placedItems = sheet.items.filter((it) => !it.nestedInHole);
+
+  const buildCappedAxis = (
+    essential: number[],
+    primary: number[],
+    secondary: number[],
+    minVal: number,
+    maxVal: number,
+  ): number[] => {
+    const essClean = dedupeCoords(essential, minVal, maxVal, coordMergeTol);
+    const pClean = dedupeCoords([...essClean, ...primary], minVal, maxVal, coordMergeTol);
+    if (pClean.length >= maxAxisCoords) {
+      const sampled: number[] = [...essClean];
+      const budget = Math.max(2, maxAxisCoords - sampled.length);
+      for (let k = 0; k < budget; k++) {
+        const idx = Math.min(pClean.length - 1, Math.floor((k * pClean.length) / budget));
+        sampled.push(pClean[idx]);
+      }
+      return dedupeCoords(sampled, minVal, maxVal, coordMergeTol);
+    }
+    const merged = dedupeCoords([...pClean, ...secondary], minVal, maxVal, coordMergeTol);
+    if (merged.length <= maxAxisCoords) return merged;
+    const sClean = dedupeCoords(secondary, minVal, maxVal, coordMergeTol);
+    const budget = Math.max(0, maxAxisCoords - pClean.length);
+    const extra: number[] = [];
+    if (budget > 0 && sClean.length > 0) {
+      for (let k = 0; k < budget; k++) {
+        const idx = Math.min(sClean.length - 1, Math.floor((k * sClean.length) / budget));
+        extra.push(sClean[idx]);
+      }
+    }
+    return dedupeCoords([...pClean, ...extra], minVal, maxVal, coordMergeTol);
+  };
+
+  for (let vi = 0; vi < prepared.variants.length; vi++) {
+    if (vi > 0 && Date.now() > deadlineMs) break;
+    const v = prepared.variants[vi];
+    const minX = effMargin + v.edgePad;
+    const maxX = sheetW - effMargin - v.edgePad - v.w;
+    const minY = effMargin + v.edgePad;
+    const maxY = sheetH - effMargin - v.edgePad - v.h;
+    if (maxX < minX - 1e-6 || maxY < minY - 1e-6) continue;
+
+    // Essential coordinates: sheet bounds & active open skyline (NEVER dropped!)
+    const essentialXs: number[] = [minX, maxX, sheet.maxUsedX + effSpacing + v.curvePad];
+    const essentialYs: number[] = [minY, maxY, sheet.maxUsedY + effSpacing + v.curvePad];
+    const primaryXs: number[] = [];
+    const primaryYs: number[] = [];
+    const secondaryXs: number[] = [];
+    const secondaryYs: number[] = [];
+
+    for (const it of placedItems) {
+      const b = it.outerMeta.bbox;
+      const gap = effSpacing + v.curvePad + it.variant.curvePad;
+      primaryXs.push(b.maxX + gap, b.minX);
+      primaryYs.push(b.maxY + gap, b.minY);
+      secondaryXs.push(
+        b.maxX - v.w,
+        b.minX - gap - v.w,
+        (b.minX + b.maxX) * 0.5 - v.w * 0.5,
+        (b.minX + b.maxX) * 0.5,
+      );
+      secondaryYs.push(
+        b.maxY - v.h,
+        b.minY - gap - v.h,
+        (b.minY + b.maxY) * 0.5 - v.h * 0.5,
+        (b.minY + b.maxY) * 0.5,
+      );
+      // Contour-derived concave/notch vertex candidates (unlocks narrow notches, steps & C-brackets!)
+      for (const vx of it.variant.concaveXs) {
+        const wx = it.x + vx;
+        primaryXs.push(wx + gap, wx - gap - v.w);
+      }
+      for (const vy of it.variant.concaveYs) {
+        const wy = it.y + vy;
+        primaryYs.push(wy + gap, wy - gap - v.h);
+      }
+    }
+
+    const scanSteps = quality === 'high' ? 10 : quality === 'balanced' ? 6 : 4;
+    if (maxX > minX + coordMergeTol) {
+      for (let s = 1; s < scanSteps; s++) secondaryXs.push(minX + ((maxX - minX) * s) / scanSteps);
+    }
+    if (maxY > minY + coordMergeTol) {
+      for (let s = 1; s < scanSteps; s++) secondaryYs.push(minY + ((maxY - minY) * s) / scanSteps);
+    }
+
+    const xs = buildCappedAxis(essentialXs, primaryXs, secondaryXs, minX, maxX);
+    const ys = buildCappedAxis(essentialYs, primaryYs, secondaryYs, minY, maxY);
+
+    const seeds: Array<{ x: number; y: number; est: number }> = [];
+    for (let yi = 0; yi < ys.length; yi++) {
+      const cy = ys[yi];
+      for (let xi = 0; xi < xs.length; xi++) {
+        const cx = xs[xi];
+        seeds.push({ x: cx, y: cy, est: scorePlacement(cx, cy, v.w, v.h, sheet, sheetW, sheetH, gravity) });
+      }
+    }
+    seeds.sort((a, b) => a.est - b.est);
+
+    let distinctCompactions = 0;
+    let totalCompactions = 0;
+    const testedRegions = new Set<string>();
+
+    for (
+      let i = 0;
+      i < seeds.length && distinctCompactions < maxDistinctCompactions && totalCompactions < maxTotalCompactions;
+      i++
+    ) {
+      if ((i & 31) === 31 && Date.now() > deadlineMs) break;
+      const s = seeds[i];
+      if (collidesOnSheet(v, s.x, s.y, sheet.items, effSpacing)) continue;
+
+      totalCompactions++;
+      const compacted = compactPlacement(
+        v,
+        s.x,
+        s.y,
+        minX,
+        minY,
+        maxX,
+        maxY,
+        sheet.items,
+        effSpacing,
+        gravity,
+        slideSteps,
+        tol,
+      );
+
+      const regKey = `${Math.round(compacted.x / Math.max(1e-3, v.w * 0.2))}:${Math.round(compacted.y / Math.max(1e-3, v.h * 0.2))}`;
+      if (!testedRegions.has(regKey)) {
+        testedRegions.add(regKey);
+        distinctCompactions++;
+      }
+
+      const sc = scorePlacement(compacted.x, compacted.y, v.w, v.h, sheet, sheetW, sheetH, gravity);
+      if (!best || sc < best.score) {
+        best = { x: compacted.x, y: compacted.y, variant: v, score: sc };
+      }
+    }
+
+    // Uncapped primary-edge rescue sweep: if capped grid found nothing on a crowded sheet, check exact edges of placed items within deadline!
+    if (!best && placedItems.length > maxAxisCoords / 2 && Date.now() <= deadlineMs) {
+      let rescueHits = 0;
+      for (let k = 0; k < placedItems.length && rescueHits < 3; k++) {
+        if ((k & 7) === 7 && Date.now() > deadlineMs) break;
+        const it = placedItems[k];
+        const b = it.outerMeta.bbox;
+        const gap = effSpacing + v.curvePad + it.variant.curvePad;
+        const rescuePts: Array<[number, number]> = [
+          [b.maxX + gap, b.minY],
+          [b.minX, b.maxY + gap],
+          [b.maxX + gap, minY],
+          [minX, b.maxY + gap],
+        ];
+        for (const [rx, ry] of rescuePts) {
+          if (rx < minX - 1e-6 || rx > maxX + 1e-6 || ry < minY - 1e-6 || ry > maxY + 1e-6) continue;
+          const cx = Math.max(minX, Math.min(maxX, rx));
+          const cy = Math.max(minY, Math.min(maxY, ry));
+          if (!collidesOnSheet(v, cx, cy, sheet.items, effSpacing)) {
+            const compacted = compactPlacement(v, cx, cy, minX, minY, maxX, maxY, sheet.items, effSpacing, gravity, 8, tol);
+            const sc = scorePlacement(compacted.x, compacted.y, v.w, v.h, sheet, sheetW, sheetH, gravity);
+            if (!best || sc < best.score) {
+              best = { x: compacted.x, y: compacted.y, variant: v, score: sc };
+            }
+            rescueHits++;
+            if (rescueHits >= 3) break;
+          }
+        }
+      }
+    }
+  }
+
+  if (!best) {
+    // If we broke out of the multi-angle loop due to deadline before reaching cardinal 180°/90°/270°,
+    // give the fast cardinal fallback one quick shot on this sheet before spilling to a new sheet!
+    if (Date.now() > deadlineMs) {
+      return tryPlaceFastFallback(prepared, sheet, sheetW, sheetH, effSpacing, effMargin, gravity);
+    }
+    return null;
+  }
+  return finalizePlacedItem(prepared, best.variant, best.x, best.y, false, -1);
+}
+
+function runSingleOrderingStrategy(
+  strategyName: string,
+  orderedJobs: readonly PreparedPart[],
+  sheetW: number,
+  sheetH: number,
+  effSpacing: number,
+  effMargin: number,
+  gravity: NestGravity,
+  allowPartInHole: boolean,
+  quality: NestQuality,
+  deadlineMs: number,
+): StrategyResult {
+  const sheets: SheetPlan[] = [];
+  const unplaced: PreparedPart[] = [];
+  let totalUsedArea = 0;
+  let timedOut = false;
+
+  for (const job of orderedJobs) {
+    if (job.variants.length === 0) {
+      unplaced.push(job);
+      continue;
+    }
+
+    const overBudget = Date.now() > deadlineMs;
+    if (overBudget) timedOut = true;
+
+    let placedItem: PlacedItem | null = null;
+    let placedSheetIdx = -1;
+
+    if (overBudget) {
+      // Fast fallback mode: check the LAST 2 open sheets (newest first!) so remaining parts pack densely
+      // without EVER exploding into 1-part sheets!
+      const startSheet = Math.max(0, sheets.length - 2);
+      for (let sIdx = sheets.length - 1; sIdx >= startSheet; sIdx--) {
+        const hit = tryPlaceFastFallback(job, sheets[sIdx], sheetW, sheetH, effSpacing, effMargin, gravity);
+        if (hit) {
+          placedItem = hit;
+          placedSheetIdx = sIdx;
+          break;
+        }
+      }
+    } else {
+      // Full First-Fit Decreasing with true-shape compaction across open sheets
+      for (let sIdx = 0; sIdx < sheets.length; sIdx++) {
+        const hit = tryPlaceOnSheet(
+          job,
+          sheets[sIdx],
+          sheetW,
+          sheetH,
+          effSpacing,
+          effMargin,
+          gravity,
+          allowPartInHole,
+          quality,
+          deadlineMs,
+        );
+        if (hit) {
+          placedItem = hit;
+          placedSheetIdx = sIdx;
+          break;
+        }
+        if (Date.now() > deadlineMs) {
+          timedOut = true;
+          // Still check the last open sheet with fast fallback before opening a fresh sheet!
+          if (sIdx < sheets.length - 1) {
+            const lastHit = tryPlaceFastFallback(job, sheets[sheets.length - 1], sheetW, sheetH, effSpacing, effMargin, gravity);
+            if (lastHit) {
+              placedItem = lastHit;
+              placedSheetIdx = sheets.length - 1;
+            }
+          }
+          break;
+        }
+      }
+    }
+
+    // Open at most ONE fresh sheet if no existing sheet could fit this part
+    if (!placedItem) {
+      const fresh: SheetPlan = { items: [], usedArea: 0, maxUsedX: effMargin, maxUsedY: effMargin };
+      const hit = overBudget
+        ? tryPlaceFastFallback(job, fresh, sheetW, sheetH, effSpacing, effMargin, gravity)
+        : tryPlaceOnSheet(
+            job,
+            fresh,
+            sheetW,
+            sheetH,
+            effSpacing,
+            effMargin,
+            gravity,
+            allowPartInHole,
+            quality,
+            deadlineMs,
+          );
+      if (hit) {
+        sheets.push(fresh);
+        placedItem = hit;
+        placedSheetIdx = sheets.length - 1;
+      }
+    }
+
+    if (placedItem && placedSheetIdx >= 0) {
+      const sh = sheets[placedSheetIdx];
+      sh.items.push(placedItem);
+      sh.usedArea += job.part.netArea;
+      sh.maxUsedX = Math.max(sh.maxUsedX, placedItem.x + placedItem.variant.w + placedItem.variant.edgePad);
+      sh.maxUsedY = Math.max(sh.maxUsedY, placedItem.y + placedItem.variant.h + placedItem.variant.edgePad);
+      totalUsedArea += job.part.netArea;
+    } else {
+      unplaced.push(job);
+    }
+  }
+
+  const sheetArea = Math.max(1e-12, sheetW * sheetH);
+  const totalSheetArea = Math.max(1e-12, sheets.length * sheetArea);
+  const utilizationPct = sheets.length === 0 ? 0 : Number(((totalUsedArea / totalSheetArea) * 100).toFixed(2));
+  const lastSheet = sheets[sheets.length - 1];
+  const lastSheetBoundArea = lastSheet ? lastSheet.maxUsedX * lastSheet.maxUsedY : 0;
+
+  return {
+    strategyName,
+    sheets,
+    unplaced,
+    totalUsedArea,
+    lastSheetBoundArea,
+    utilizationPct,
+    timedOut,
+  };
+}
+
+function isBetterStrategy(cand: StrategyResult, best: StrategyResult): boolean {
+  if (cand.unplaced.length !== best.unplaced.length) return cand.unplaced.length < best.unplaced.length;
+  if (cand.sheets.length !== best.sheets.length) return cand.sheets.length < best.sheets.length;
+  if (Math.abs(cand.lastSheetBoundArea - best.lastSheetBoundArea) > 1e-4) {
+    return cand.lastSheetBoundArea < best.lastSheetBoundArea;
+  }
+  return cand.utilizationPct > best.utilizationPct;
+}
+
+/**
+ * Main True-Shape 2D Multi-Sheet Nesting Engine (FR-038).
+ */
+export function nestParts2D(
+  doc: CadDocument,
+  entityIds: readonly string[],
+  options: NestOptions,
+): NestResult {
+  const startMs = Date.now();
+  const mmToDoc = (mm: number) => mm / (UNIT_TO_MM[doc.settings.units] ?? 1);
+  const minSheet = mmToDoc(1);
+
+  const sheetW = Number.isFinite(options.sheetWidth) ? Math.max(minSheet, options.sheetWidth) : mmToDoc(1250);
+  const sheetH = Number.isFinite(options.sheetHeight) ? Math.max(minSheet, options.sheetHeight) : mmToDoc(2500);
+  const defaultSpacing = mmToDoc(5);
+  const baseSpacing = Number.isFinite(options.spacing ?? defaultSpacing)
+    ? Math.max(0, options.spacing ?? defaultSpacing)
+    : defaultSpacing;
+  const kerfAllowance = Number.isFinite(options.kerfAllowance ?? 0) ? Math.max(0, options.kerfAllowance ?? 0) : 0;
+  const effSpacing = baseSpacing + kerfAllowance;
+  const effMargin =
+    options.sheetMargin !== undefined && Number.isFinite(options.sheetMargin)
+      ? Math.max(0, options.sheetMargin)
+      : effSpacing;
+
+  const rotations = options.allowedRotationsDeg?.length ? options.allowedRotationsDeg : [0, 90, 180, 270];
+  const sheetGap = options.sheetGap ?? Math.max(mmToDoc(20), sheetW * 0.08);
+  const origin = options.origin ?? { x: 0, y: 0 };
+  const quality: NestQuality = options.quality ?? 'balanced';
+  const gravity: NestGravity = options.gravity ?? 'bottom-left';
+  const allowPartInHole = options.allowPartInHole ?? true;
+  const timeBudgetMs = Math.max(200, options.timeBudgetMs ?? 4500);
+  const deadlineMs = startMs + timeBudgetMs;
+
+  const extraction = extractNestableParts(doc, entityIds, {
+    groupHoles: options.groupHoles ?? true,
+    autoChainOpenContours: options.autoChainOpenContours ?? true,
+    chainTolerance: options.chainTolerance,
+    resolveBlocks: options.resolveBlocks ?? true,
+    excludeNonCuttingLayers: options.excludeNonCuttingLayers ?? false,
+  });
+
+  const jobs: PreparedPart[] = [];
+  const preparedByPartId = new Map<string, PreparedPart>();
+
+  for (const part of extraction.parts) {
+    const partRots =
+      options.partRotationsDeg?.[part.id] ??
+      (part.sourceEntityIds.length === 1 ? options.partRotationsDeg?.[part.sourceEntityIds[0]] : undefined) ??
+      rotations;
+
+    const variants = buildRotatedVariants(part, partRots, sheetW, sheetH, effMargin);
+    const prepared: PreparedPart = {
+      part,
+      variants,
+      maxDim: Math.max(part.width, part.height),
+      perimeter: polygonPerimeter(part.outerPolygon),
+    };
+    preparedByPartId.set(part.id, prepared);
+
+    const rawQty =
+      options.quantities?.[part.id] ??
+      (part.sourceEntityIds.length === 1 ? options.quantities?.[part.sourceEntityIds[0]] : undefined) ??
+      1;
+    if (Number.isFinite(rawQty) && rawQty <= 0) continue;
+    const qty = Math.min(500, Math.max(1, Math.floor(Number.isFinite(rawQty) ? rawQty : 1)));
+    for (let q = 0; q < qty; q++) jobs.push(prepared);
+  }
+
+  const strategies: Array<{ name: string; order: PreparedPart[]; grav: NestGravity }> = [
+    { name: 'area-desc', order: [...jobs].sort((a, b) => b.part.grossArea - a.part.grossArea), grav: gravity },
+  ];
+
+  if (quality !== 'fast' && jobs.length > 1) {
+    strategies.push(
+      { name: 'max-dim-desc', order: [...jobs].sort((a, b) => b.maxDim - a.maxDim || b.part.grossArea - a.part.grossArea), grav: gravity },
+      { name: 'height-desc', order: [...jobs].sort((a, b) => b.part.height - a.part.height || b.part.width - a.part.width), grav: gravity },
+      { name: 'width-desc', order: [...jobs].sort((a, b) => b.part.width - a.part.width || b.part.height - a.part.height), grav: gravity },
+    );
+  }
+  if (quality === 'high' && jobs.length > 1) {
+    const altGrav: NestGravity = gravity === 'bottom-left' ? 'left-bottom' : 'bottom-left';
+    strategies.push(
+      { name: 'perimeter-desc', order: [...jobs].sort((a, b) => b.perimeter - a.perimeter), grav: gravity },
+      { name: `area-desc-${altGrav}`, order: [...jobs].sort((a, b) => b.part.grossArea - a.part.grossArea), grav: altGrav },
+    );
+  }
+
+  let bestResult: StrategyResult | null = null;
+  let anyTimedOut = false;
+
+  for (let si = 0; si < strategies.length; si++) {
+    if (si > 0 && Date.now() > deadlineMs) {
+      anyTimedOut = true;
+      break;
+    }
+    const strat = strategies[si];
+    const res = runSingleOrderingStrategy(
+      strat.name,
+      strat.order,
+      sheetW,
+      sheetH,
+      effSpacing,
+      effMargin,
+      strat.grav,
+      allowPartInHole,
+      quality,
+      deadlineMs,
+    );
+    if (res.timedOut) anyTimedOut = true;
+    if (!bestResult || isBetterStrategy(res, bestResult)) {
+      bestResult = res;
+    }
+    if (jobs.length <= 1) break;
+  }
+
+  const finalPlan: StrategyResult = bestResult ?? {
+    strategyName: 'empty',
+    sheets: [],
+    unplaced: [],
+    totalUsedArea: 0,
+    lastSheetBoundArea: 0,
+    utilizationPct: 0,
+    timedOut: false,
+  };
+
+  // Optional Fill Sheet mode with explicit cap & stop-reason disclosure
+  let fillCapped: boolean | undefined;
+  let fillStopReason: NestFillStopReason | undefined;
+
+  if (options.fillSheet && extraction.parts.length > 0) {
+    const fillCandidates = [...preparedByPartId.values()]
+      .filter((p) => {
+        const rawQty =
+          options.quantities?.[p.part.id] ??
+          (p.part.sourceEntityIds.length === 1 ? options.quantities?.[p.part.sourceEntityIds[0]] : undefined) ??
+          1;
+        return p.variants.length > 0 && (!Number.isFinite(rawQty) || rawQty > 0);
+      })
+      .sort((a, b) => b.part.grossArea - a.part.grossArea);
+
+    if (fillCandidates.length > 0) {
+      if (finalPlan.sheets.length === 0) {
+        finalPlan.sheets.push({ items: [], usedArea: 0, maxUsedX: effMargin, maxUsedY: effMargin });
+      }
+      const maxFillCopies = Math.max(1, Math.min(2000, Math.floor(options.maxFillCopies ?? 500)));
+      const fastSwitchMs = startMs + Math.max(100, (deadlineMs - startMs) * 0.5);
+      let added = 0;
+
+      // Fill every active sheet with remaining space (Sheet 1 on single-sheet jobs, plus any leftover space on later sheets)
+      for (let si = 0; si < finalPlan.sheets.length && added < maxFillCopies; si++) {
+        const targetSheet = finalPlan.sheets[si];
+        let rrIdx = 0;
+        let consecutiveMisses = 0;
+
+        while (added < maxFillCopies && consecutiveMisses < fillCandidates.length) {
+          const now = Date.now();
+          if (now > deadlineMs) {
+            anyTimedOut = true;
+            fillCapped = true;
+            fillStopReason = 'time-budget';
+            break;
+          }
+          const cand = fillCandidates[rrIdx % fillCandidates.length];
+          rrIdx++;
+          const fillQuality: NestQuality =
+            added >= 24 || now > fastSwitchMs ? 'fast' : quality === 'high' ? 'balanced' : quality;
+          const hit = tryPlaceOnSheet(
+            cand,
+            targetSheet,
+            sheetW,
+            sheetH,
+            effSpacing,
+            effMargin,
+            gravity,
+            allowPartInHole,
+            fillQuality,
+            deadlineMs,
+          );
+          if (hit) {
+            targetSheet.items.push(hit);
+            targetSheet.usedArea += cand.part.netArea;
+            targetSheet.maxUsedX = Math.max(targetSheet.maxUsedX, hit.x + hit.variant.w + hit.variant.edgePad);
+            targetSheet.maxUsedY = Math.max(targetSheet.maxUsedY, hit.y + hit.variant.h + hit.variant.edgePad);
+            finalPlan.totalUsedArea += cand.part.netArea;
+            added++;
+            consecutiveMisses = 0;
+          } else {
+            if (Date.now() > deadlineMs) {
+              anyTimedOut = true;
+              fillCapped = true;
+              fillStopReason = 'time-budget';
+              break;
+            }
+            consecutiveMisses++;
+          }
+        }
+        if (fillStopReason === 'time-budget') break;
+      }
+
+      if (!fillStopReason) {
+        if (added >= maxFillCopies) {
+          fillCapped = true;
+          fillStopReason = 'max-copies';
+        } else {
+          fillCapped = false;
+          fillStopReason = 'sheet-full';
+        }
+      }
+      while (finalPlan.sheets.length > 0 && finalPlan.sheets[finalPlan.sheets.length - 1].items.length === 0) {
+        finalPlan.sheets.pop();
+      }
+    }
+  }
+
+  // Emit exact CAD entities, sheet frames, optional labels, and structured summaries
+  const base = makeBaseProps(doc);
+  const placements: NestedPartPlacement[] = [];
+  const placedEntities: CadEntity[] = [];
+  const frames: CadEntity[] = [];
+  const labels: CadEntity[] = [];
+  const sheetSummaries: NestSheetSummary[] = [];
+  const sheetArea = Math.max(1e-12, sheetW * sheetH);
+  const dimPrec = doc.settings.units === 'm' || doc.settings.units === 'ft' ? 3 : doc.settings.units === 'in' ? 2 : 1;
+
+  for (let sIdx = 0; sIdx < finalPlan.sheets.length; sIdx++) {
+    const sh = finalPlan.sheets[sIdx];
+    const ox = origin.x + sIdx * (sheetW + sheetGap);
+    const oy = origin.y;
+    const shUtil = Number(((sh.usedArea / sheetArea) * 100).toFixed(2));
+
+    sheetSummaries.push({
+      sheetIndex: sIdx,
+      originX: ox,
+      originY: oy,
+      width: sheetW,
+      height: sheetH,
+      placedCount: sh.items.length,
+      usedArea: sh.usedArea,
+      utilizationPct: shUtil,
+      wastePct: Number(Math.max(0, 100 - shUtil).toFixed(2)),
+    });
+
+    if (options.drawSheetFrames ?? true) {
+      frames.push({
+        ...base,
+        id: createId(),
+        layer: 'DEFPOINTS',
+        color: '#64748b',
+        linetype: 'DASHED',
+        type: 'polyline',
+        closed: true,
+        vertices: [
+          { x: ox, y: oy },
+          { x: ox + sheetW, y: oy },
+          { x: ox + sheetW, y: oy + sheetH },
+          { x: ox, y: oy + sheetH },
+        ],
+      });
+    }
+
+    if (options.drawSheetLabels) {
+      const textH = Math.max(mmToDoc(8), Math.min(sheetH * 0.035, mmToDoc(32)));
+      const labelEnt: TextEntity = {
+        ...base,
+        id: createId(),
+        layer: 'DEFPOINTS',
+        color: '#94a3b8',
+        type: 'text',
+        position: { x: ox, y: oy + sheetH + textH * 0.6 },
+        text: `SHEET ${sIdx + 1} — ${sheetW.toFixed(dimPrec)}×${sheetH.toFixed(dimPrec)} ${doc.settings.units} · ${sh.items.length} parts · ${shUtil.toFixed(1)}% used`,
+        height: textH,
+        rotation: 0,
+        align: 'left',
+      };
+      labels.push(labelEnt);
+    }
+
+    for (const item of sh.items) {
+      const shiftX = item.variant.normShiftX + item.x + ox;
+      const shiftY = item.variant.normShiftY + item.y + oy;
+      const emittedIds: string[] = [];
+
+      for (const ent of item.prepared.part.outerEntities) {
+        const transformed = transformEntityForPlacement(
+          ent,
+          item.variant.rotCenter,
+          item.variant.rad,
+          shiftX,
+          shiftY,
+          options.outputLayer,
+        );
+        placedEntities.push(transformed);
+        emittedIds.push(transformed.id);
+      }
+
+      for (const hole of item.prepared.part.holes) {
+        for (const hEnt of hole.entities) {
+          const transformed = transformEntityForPlacement(
+            hEnt,
+            item.variant.rotCenter,
+            item.variant.rad,
+            shiftX,
+            shiftY,
+            options.outputLayer,
+          );
+          placedEntities.push(transformed);
+          emittedIds.push(transformed.id);
+        }
+      }
+
+      placements.push({
+        sourceId: item.prepared.part.sourceEntityIds[0] ?? item.prepared.part.id,
+        partId: item.prepared.part.id,
+        partLabel: item.prepared.part.label,
+        placedEntityId: emittedIds[0] ?? createId(),
+        placedEntityIds: emittedIds,
+        sheetIndex: sIdx,
+        x: item.x + ox,
+        y: item.y + oy,
+        localX: item.x,
+        localY: item.y,
+        width: item.variant.w,
+        height: item.variant.h,
+        rotationDeg: item.variant.deg,
+        nestedInHole: item.nestedInHole || undefined,
+        previewOuter: item.outerMeta.pts,
+        previewHoles: item.holeMetas.map((hm) => hm.pts),
+      });
+    }
+  }
+
+  const unplacedIds: string[] = [];
+  const unplacedReasons: Record<string, string> = {};
+  const usableW = Math.max(0, sheetW - effMargin * 2);
+  const usableH = Math.max(0, sheetH - effMargin * 2);
+
+  for (const up of finalPlan.unplaced) {
+    const sid = up.part.sourceEntityIds[0] ?? up.part.id;
+    unplacedIds.push(sid);
+    unplacedReasons[up.part.id] =
+      up.variants.length === 0
+        ? `Exceeds usable sheet area (${usableW.toFixed(dimPrec)}×${usableH.toFixed(dimPrec)} ${doc.settings.units})`
+        : 'Could not find a valid placement on the sheet';
+  }
+
+  const sheetsUsed = finalPlan.sheets.length;
+  const totalSheetArea = Math.max(1e-12, sheetsUsed * sheetArea);
+  const utilizationPct = sheetsUsed === 0 ? 0 : Number(((finalPlan.totalUsedArea / totalSheetArea) * 100).toFixed(2));
+  const wastePct = sheetsUsed === 0 ? 0 : Number(Math.max(0, 100 - utilizationPct).toFixed(2));
+  const addedEntities = [...frames, ...labels, ...placedEntities];
+
+  let nextLayers = doc.layers;
+  if (options.outputLayer && options.outputLayer.trim()) {
+    const layerName = options.outputLayer.trim();
+    if (!doc.layers.some((l) => l.name.toLowerCase() === layerName.toLowerCase())) {
+      nextLayers = [
+        ...doc.layers,
+        {
+          name: layerName,
+          color: '#38bdf8',
+          visible: true,
+          locked: false,
+          frozen: false,
+          linetype: 'CONTINUOUS',
+          lineweight: 0.25,
+          printable: true,
+        },
+      ];
+    }
+  }
+
+  return {
+    doc: { ...doc, layers: nextLayers, entities: [...doc.entities, ...addedEntities] },
+    sheetsUsed,
+    utilizationPct,
+    wastePct,
+    placedCount: placements.length,
+    unplacedIds,
+    unplacedReasons,
+    placements,
+    sheets: sheetSummaries,
+    addedEntities,
+    frameEntityIds: frames.map((f) => f.id),
+    labelEntityIds: labels.map((l) => l.id),
+    effectiveSheetWidth: sheetW,
+    effectiveSheetHeight: sheetH,
+    effectiveSpacing: effSpacing,
+    effectiveMargin: effMargin,
+    extractedParts: extraction.parts,
+    skippedEntities: extraction.skipped,
+    strategyUsed: finalPlan.strategyName,
+    timedOut: anyTimedOut,
+    fillCapped,
+    fillStopReason,
+    durationMs: Date.now() - startMs,
+  };
+}

@@ -10,6 +10,21 @@ src-tauri/target/
 *.local
 .DS_Store
 Thumbs.db
+
+# Secrets, environment files & private keys (NEVER commit)
+.env
+.env.*
+!.env.example
+.dev.vars
+.dev.vars.*
+*.pem
+*.key
+*.pfx
+*.p12
+*credentials*.json
+*secrets*.json
+
+# Test Lab local/private corpus & run outputs
 test-lab/node_modules/
 test-lab/runs/
 test-lab/.builds/
