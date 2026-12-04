@@ -5,35 +5,35 @@
       "version": "1.0.0-beta.2",
       "date": "2026-12-04",
       "status": "released",
-      "headlineEn": "Stable Core 2D workspace, 1-click Windows Installer (.exe/.msi) & opt-in Preview toggle",
-      "headlineDa": "Stabilt Core 2D-arbejdsrum, 1-klik Windows-installer (.exe/.msi) & tilvalgs-Preview",
+      "headlineEn": "Stable Core 2D workspace, 1-click installers, tiled 1:1 PDF, image trace, EN/DA UI & in-app feedback",
+      "headlineDa": "Stabilt Core 2D-arbejdsrum, 1-klik installer, 1:1 flise-PDF, billedsporing, DA/EN-UI & indbygget feedback",
       "headlinePreEn": "Stable Core 2D workspace & 1-click Windows Installer (in preparation)",
       "headlinePreDa": "Stabilt Core 2D-arbejdsrum & 1-klik Windows-installer (under klargøring)",
-      "summaryEn": "Milestone 1 of the Desk2D Roadmap: launches into a clean, focused Core 2D Drafting UI while keeping advanced modules safely opt-in under Settings → Show Preview / Experimental Features until each group completes UI polish and Test Lab L3 verification.",
-      "summaryDa": "Milepæl 1 i Desk2D-roadmappet: åbner i et rent, fokuseret Core 2D-arbejdsrum, mens avancerede moduler ligger sikkert som tilvalg under Settings → Show Preview / Experimental Features, indtil hver gruppe har fået fuld UI-polish og Test Lab L3-godkendelse.",
+      "summaryEn": "Milestone 1 of the Desk2D Roadmap: launches into a clean, focused Core 2D Drafting UI verified end-to-end by Test Lab Suites 01–08 and 17/17 mutant guards, while keeping advanced modules safely opt-in under Settings → Show Preview / Experimental Features.",
+      "summaryDa": "Milepæl 1 i Desk2D-roadmappet: åbner i et rent, fokuseret Core 2D-arbejdsrum verificeret end-to-end af Test Lab Suites 01–08 og 17/17 mutanter, mens avancerede moduler ligger sikkert som tilvalg under Settings → Show Preview / Experimental Features.",
       "highlights": [
         {
-          "tagEn": "Core 2D UI",
-          "tagDa": "Core 2D-UI",
-          "featureId": "lt-workflow-essentials",
-          "commands": ["LINE", "PLINE", "HATCH", "OFFSET", "TRIM", "FILLET", "DIMLINEAR", "LAYER", "PLOT"],
-          "en": "Clean default workspace focused on verified everyday 2D drafting: drawing, editing, dimensions, text, layers, basic blocks, hover inquiry, and local .dwg/.dxf/.f2d/.pdf/.svg I/O.",
-          "da": "Rent standard-arbejdsrum fokuseret på gennemtestet hverdags-2D-tegning: tegning, redigering, målsætning, tekst, lag, basisblokke, opmåling og lokal .dwg/.dxf/.f2d/.pdf/.svg I/O."
+          "tagEn": "Core 2D & new tools",
+          "tagDa": "Core 2D & nye værktøjer",
+          "featureId": "core-drafting-v2-essentials",
+          "commands": ["TILEDPLOT", "IMAGETRACE", "PDFATTACH", "STDPART", "GEAR", "IMPORTPOINTS", "LANGUAGE", "FEEDBACK"],
+          "en": "Clean default workspace focused on verified everyday 2D drafting, plus 1:1 tiled PDF poster printing (TILEDPLOT), raster-to-vector tracing (IMAGETRACE), PDF underlays, ISO standard parts & involute gears, ASCII point import, English/Danish UI switch, and privacy-first in-app bug/feature reporting (FEEDBACK).",
+          "da": "Rent standard-arbejdsrum fokuseret på gennemtestet 2D-tegning, plus 1:1 fliseprint til PDF (TILEDPLOT), raster-til-vektor-sporing (IMAGETRACE), PDF-underlag, ISO-standarddele & tandhjul, punktimport, dansk/engelsk brugerflade og indbygget privatlivsvenlig fejlrapportering (FEEDBACK)."
         },
         {
-          "tagEn": "Windows Installer",
-          "tagDa": "Windows-installer",
+          "tagEn": "Desktop & installers",
+          "tagDa": "Desktop & installationspakker",
           "commands": ["OPTIONS", "DEFAULTAPPS"],
-          "en": "Native 2.9 MB 1-click Windows x64 Setup (.exe) and .msi installers with automatic Start Menu shortcuts and .dwg/.dxf/.f2d/.dwt file associations, plus an updated Click'n'Run Portable ZIP with Desk2D.cmd in the root folder.",
-          "da": "Nativ 2,9 MB 1-klik Windows x64 Setup (.exe) og .msi-installer med automatiske Start-menu-genveje og .dwg/.dxf/.f2d/.dwt-filtilknytninger, samt opdateret portabel ZIP med Desk2D.cmd direkte i roden."
+          "en": "Native 1-click Windows x64 Setup (.exe) and .msi installers (plus macOS .dmg and Linux .deb/.AppImage) with DWG drag-and-drop, automatic Start Menu shortcuts and .dwg/.dxf/.f2d/.dwt file associations, alongside the updated Click'n'Run Portable ZIP.",
+          "da": "Nativ 1-klik Windows x64 Setup (.exe) og .msi-installer (samt macOS .dmg og Linux .deb/.AppImage) med DWG drag-and-drop, automatiske Start-menu-genveje og .dwg/.dxf/.f2d/.dwt-filtilknytninger, samt opdateret portabel ZIP med Desk2D.cmd i roden."
         },
         {
-          "tagEn": "Preview & Nesting",
-          "tagDa": "Preview & Nesting",
+          "tagEn": "Preview & Test Lab L3",
+          "tagDa": "Preview & Test Lab L3",
           "featureId": "geomdoctor-kerf-nest",
-          "commands": ["NEST", "GEOMDOCTOR", "KERFCOMP", "DOFCHECK", "DYNBLOCKEDITOR"],
-          "en": "Advanced feature groups (CNC/Nesting, Parametric, Dynamic Blocks, Symbols, Scripting, Compare) are opt-in in Settings → Preview, including the upgraded true-shape 2D nesting engine. Existing drawings with preview entities always open and round-trip cleanly.",
-          "da": "Avancerede funktionsgrupper (CNC/Nesting, Parametrisk, Dynamiske blokke, Symboler, Scripting, Sammenligning) slås til under Settings → Preview, inkl. den opgraderede true-shape 2D nesting-motor. Eksisterende tegninger åbner og gemmer altid tabfrit."
+          "commands": ["NEST", "TOOLPALETTES", "GEOMDOCTOR", "DOFCHECK", "DYNBLOCKEDITOR"],
+          "en": "Advanced modules (CNC/Nesting, searchable Symbol Library with live preview/favorites/multi-insert, Parametric Constraints, Dynamic Blocks, Scripting, Sheet Sets) are safely opt-in in Settings → Preview. Verified by Test Lab Suites 01–08 (0 dead-ends) and 17/17 mutants; existing drawings always open and save losslessly.",
+          "da": "Avancerede moduler (CNC/Nesting, søgbart symbolbibliotek med live preview/favoritter/multi-insert, Parametriske bindinger, Dynamiske blokke, Scripting, Sheet Sets) slås til under Settings → Preview. Verificeret af Test Lab Suites 01–08 (0 blindgyder) og 17/17 mutanter; eksisterende tegninger åbner og gemmer altid tabfrit."
         }
       ]
     },
