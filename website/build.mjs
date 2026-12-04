@@ -656,11 +656,19 @@ if (appDir) {
   const swFile = path.join(appDir, 'sw.js');
   let swSrc = fs.readFileSync(swFile, 'utf8');
   const shellHeaders = "headers: { 'content-type': htmlRes.headers.get('content-type') || 'text/html; charset=utf-8' },";
-  if (swSrc.split(shellHeaders).length !== 2) fail('app sw.js: app-shell response headers not found');
-  swSrc = swSrc.replace(
-    shellHeaders,
-    "headers: Object.fromEntries([['content-type', htmlRes.headers.get('content-type') || 'text/html; charset=utf-8'], ...['content-security-policy', 'x-frame-options', 'x-content-type-options', 'referrer-policy', 'permissions-policy', 'cross-origin-opener-policy', 'cross-origin-resource-policy'].map((k) => [k, htmlRes.headers.get(k)]).filter(([, v]) => v)]), // desk2d.com build: keep security headers",
-  );
+  const nativeSecLoop = "'cross-origin-opener-policy',";
+  if (swSrc.split(shellHeaders).length === 2) {
+    swSrc = swSrc.replace(
+      shellHeaders,
+      "headers: Object.fromEntries([['content-type', htmlRes.headers.get('content-type') || 'text/html; charset=utf-8'], ...['content-security-policy', 'x-frame-options', 'x-content-type-options', 'referrer-policy', 'permissions-policy', 'cross-origin-opener-policy', 'cross-origin-resource-policy'].map((k) => [k, htmlRes.headers.get(k)]).filter(([, v]) => v)]), // desk2d.com build: keep security headers",
+    );
+  } else if (swSrc.includes('cleanHeaders') && swSrc.includes("'content-security-policy'") && swSrc.includes(nativeSecLoop)) {
+    if (!swSrc.includes("'cross-origin-resource-policy'")) {
+      swSrc = swSrc.replace(nativeSecLoop, `${nativeSecLoop}\n    'cross-origin-resource-policy',`);
+    }
+  } else {
+    fail('app sw.js: app-shell response headers not found');
+  }
   const stamped = swSrc.match(/const RAW_BUILD_ASSETS = (\[[^\]]*\]);/);
   if (!stamped) fail('app sw.js: RAW_BUILD_ASSETS not found');
   swSrc = swSrc.replace(stamped[0], `const RAW_BUILD_ASSETS = ${JSON.stringify([...JSON.parse(stamped[1]), `./${linkAsset}`])};`);
