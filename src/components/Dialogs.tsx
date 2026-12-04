@@ -900,8 +900,8 @@ const DefaultAppsModal: React.FC<{
 
         {fileAssocStatus && !fileAssocStatus.supported ? (
           <div className="file-assoc-banner">
-            Automatic Windows file registration is active when launched via <strong>Desk2D (App)</strong> or local{' '}
-            <strong>Desk2D (Web)</strong>. You can also run <code>desktop\Register-FileAssociations.ps1</code> directly.
+            Automatic Windows file registration is active in the <strong>Desk2D Desktop App</strong> or local{' '}
+            <strong>Desk2D (Web)</strong> launcher. You can also run <code>desktop\Register-FileAssociations.ps1</code> directly.
           </div>
         ) : (
           <>
@@ -1209,7 +1209,7 @@ const UnitsModal: React.FC<{
             <p className="prop-hint" style={{ margin: '2px 0 6px' }}>
               {fileAssocLoading
                 ? 'Checking Windows file association service…'
-                : 'Launch Desk2D via the Start Menu App or Web shortcut (or run desktop\\Register-FileAssociations.ps1) to register .dwg, .dxf, .f2d, and .dwt file associations directly in Windows.'}
+                : 'Open the Desk2D Desktop App (or run desktop\\Register-FileAssociations.ps1) to register .dwg, .dxf, .f2d, and .dwt file associations directly in Windows.'}
             </p>
           )}
           <label className="check-inline" style={{ marginTop: 8 }}>

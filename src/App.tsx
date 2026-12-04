@@ -45,11 +45,14 @@ import {
   DrawingSettings,
   DwgCompareResult,
   enterBlockEditorSession,
+  extractDroppedFiles,
   FileAssociationStatusResponse,
   findAndReplaceText,
   formatDrawingFileName,
   freezeNonDefaultTableHandles,
   getOrCreateInstanceId,
+  getTauriInvoke,
+  hasFileDragPayload,
   heartbeatInstance,
   ImageEntity,
   INSTANCE_AUTOSAVE_PREFIX,
@@ -613,6 +616,8 @@ export const App: React.FC = () => {
   const [fileAssocLoading, setFileAssocLoading] = useState<boolean>(false);
   const [fileAssocBusy, setFileAssocBusy] = useState<boolean>(false);
   const [fileAssocMessage, setFileAssocMessage] = useState<string | null>(null);
+  const [isFileDragActive, setIsFileDragActive] = useState<boolean>(false);
+  const fileDragDepthRef = useRef(0);
   const startupAssocCheckedRef = useRef(false);
   useEffect(() => {
     const onStorage = (e: StorageEvent) => {
@@ -1813,6 +1818,13 @@ export const App: React.FC = () => {
   const fetchFileAssociations = useCallback(async (): Promise<FileAssociationStatusResponse | null> => {
     setFileAssocLoading(true);
     try {
+      const tauriInvoke = getTauriInvoke();
+      if (tauriInvoke) {
+        const raw = await tauriInvoke('get_file_association_status');
+        const parsed = normalizeFileAssociationStatus(raw);
+        setFileAssocStatus(parsed);
+        return parsed;
+      }
       const ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
       const timer = ctrl ? window.setTimeout(() => ctrl.abort(), 2000) : null;
       try {
@@ -1854,23 +1866,33 @@ export const App: React.FC = () => {
       setFileAssocBusy(true);
       setFileAssocMessage(null);
       try {
-        const res = await fetch('/__file-associations', {
-          method: 'POST',
-          cache: 'no-store',
-          headers: {
-            'Content-Type': 'application/json',
-            'X-Free2dCad-Action': '1',
-          },
-          body: JSON.stringify({ extensions, openWindowsSettingsOnLock }),
-        });
-        if (!res.ok) {
-          const errText = await res.text().catch(() => res.statusText);
-          const msg = `Could not update file associations (${res.status}): ${errText}`;
-          setFileAssocMessage(msg);
-          appendLogs([`DEFAULTAPPS: ${msg}`]);
-          return null;
+        const tauriInvoke = getTauriInvoke();
+        let rawPayload: unknown;
+        if (tauriInvoke) {
+          rawPayload = await tauriInvoke('set_file_associations', {
+            extensions,
+            openWindowsSettingsOnLock,
+          });
+        } else {
+          const res = await fetch('/__file-associations', {
+            method: 'POST',
+            cache: 'no-store',
+            headers: {
+              'Content-Type': 'application/json',
+              'X-Free2dCad-Action': '1',
+            },
+            body: JSON.stringify({ extensions, openWindowsSettingsOnLock }),
+          });
+          if (!res.ok) {
+            const errText = await res.text().catch(() => res.statusText);
+            const msg = `Could not update file associations (${res.status}): ${errText}`;
+            setFileAssocMessage(msg);
+            appendLogs([`DEFAULTAPPS: ${msg}`]);
+            return null;
+          }
+          rawPayload = await res.json();
         }
-        const parsed = normalizeFileAssociationStatus(await res.json());
+        const parsed = normalizeFileAssociationStatus(rawPayload);
         setFileAssocStatus(parsed);
         const activeList = parsed.items.filter((it) => it.isDefault).map((it) => it.ext);
         const lockedList = parsed.lockedExtensions ?? [];
@@ -1898,6 +1920,28 @@ export const App: React.FC = () => {
   );
 
   const openWindowsDefaultApps = useCallback(() => {
+    const tauriInvoke = getTauriInvoke();
+    if (tauriInvoke) {
+      void tauriInvoke('open_windows_default_apps')
+        .then((opened) => {
+          if (opened) {
+            setFileAssocMessage(
+              'Opened Windows Default Apps — select Desk2D for your preferred extensions, then click Refresh.',
+            );
+            appendLogs(['DEFAULTAPPS: Opened Windows Settings -> Default Apps.']);
+          } else {
+            setFileAssocMessage(
+              'Could not launch Windows Settings automatically. Open Windows Settings -> Apps -> Default apps -> Desk2D.',
+            );
+          }
+        })
+        .catch(() => {
+          setFileAssocMessage(
+            'Could not launch Windows Settings automatically. Open Windows Settings -> Apps -> Default apps -> Desk2D.',
+          );
+        });
+      return;
+    }
     void fetch('/__open-default-apps', {
       method: 'POST',
       cache: 'no-store',
@@ -3688,13 +3732,12 @@ export const App: React.FC = () => {
     };
   }, [currentTab.tabId, writeAutosaveIfNewer]);
 
-  // Native PWA File Handling API (`launchQueue`) & Tauri desktop CLI startup file open (`.dwg` / `.dxf` / `.f2d`)
+  // Native PWA File Handling API (`launchQueue`) startup file open (`.dwg` / `.dxf` / `.f2d`)
   const loadImportedFileRef = useRef(loadImportedFile);
   loadImportedFileRef.current = loadImportedFile;
   useEffect(() => {
     const win = window as unknown as {
       launchQueue?: { setConsumer: (fn: (params: { files?: Array<{ getFile: () => Promise<File> }> }) => void) => void };
-      __TAURI_INTERNALS__?: { invoke?: (cmd: string, args?: Record<string, unknown>) => Promise<unknown> };
     };
     if (win.launchQueue?.setConsumer) {
       win.launchQueue.setConsumer((launchParams) => {
@@ -3711,20 +3754,35 @@ export const App: React.FC = () => {
         })();
       });
     }
-    if (win.__TAURI_INTERNALS__?.invoke) {
-      void win.__TAURI_INTERNALS__
-        .invoke('take_pending_open_files')
-        .then(async (items) => {
-          if (!Array.isArray(items)) return;
-          for (const item of items as Array<{ name?: string; bytes?: number[] }>) {
-            if (typeof item?.name === 'string' && Array.isArray(item?.bytes)) {
-              const f = new File([new Uint8Array(item.bytes)], item.name);
-              await loadImportedFileRef.current(f);
-            }
-          }
-        })
-        .catch(() => undefined);
-    }
+  }, []);
+
+  // Guard window-level dragover/drop so WebView2 / browsers never navigate away when files are dropped anywhere on the window
+  useEffect(() => {
+    const onWindowDragOver = (e: DragEvent) => {
+      if (hasFileDragPayload(e.dataTransfer)) {
+        e.preventDefault();
+        if (e.dataTransfer) e.dataTransfer.dropEffect = 'copy';
+      }
+    };
+    const onWindowDrop = (e: DragEvent) => {
+      if (hasFileDragPayload(e.dataTransfer)) {
+        e.preventDefault();
+      }
+      fileDragDepthRef.current = 0;
+      setIsFileDragActive(false);
+    };
+    const onWindowBlur = () => {
+      fileDragDepthRef.current = 0;
+      setIsFileDragActive(false);
+    };
+    window.addEventListener('dragover', onWindowDragOver);
+    window.addEventListener('drop', onWindowDrop);
+    window.addEventListener('blur', onWindowBlur);
+    return () => {
+      window.removeEventListener('dragover', onWindowDragOver);
+      window.removeEventListener('drop', onWindowDrop);
+      window.removeEventListener('blur', onWindowBlur);
+    };
   }, []);
 
   const handleRestoreAutosave = useCallback(() => {
@@ -4231,13 +4289,49 @@ export const App: React.FC = () => {
     <div
       className="cad-app"
       data-theme={theme}
-      onDragOver={(e) => e.preventDefault()}
+      onDragEnter={(e) => {
+        if (!hasFileDragPayload(e.dataTransfer)) return;
+        e.preventDefault();
+        fileDragDepthRef.current += 1;
+        setIsFileDragActive(true);
+      }}
+      onDragOver={(e) => {
+        if (!hasFileDragPayload(e.dataTransfer)) return;
+        e.preventDefault();
+        if (e.dataTransfer) e.dataTransfer.dropEffect = 'copy';
+      }}
+      onDragLeave={(e) => {
+        if (!hasFileDragPayload(e.dataTransfer)) return;
+        fileDragDepthRef.current = Math.max(0, fileDragDepthRef.current - 1);
+        if (fileDragDepthRef.current === 0) setIsFileDragActive(false);
+      }}
       onDrop={(e) => {
         e.preventDefault();
-        const file = e.dataTransfer.files?.[0];
-        if (file) void loadImportedFile(file);
+        fileDragDepthRef.current = 0;
+        setIsFileDragActive(false);
+        const { files, skippedDirectories } = extractDroppedFiles(e.dataTransfer);
+        if (skippedDirectories.length > 0) {
+          appendLogs([
+            `Skipped dropped folder(s): ${skippedDirectories.join(', ')} — drop individual .DWG, .DXF, .F2D, .DWT, .PDF, .SVG, or image files.`,
+          ]);
+        }
+        if (files.length > 0) {
+          void (async () => {
+            for (const file of files) {
+              await loadImportedFile(file);
+            }
+          })();
+        }
       }}
     >
+      {isFileDragActive && (
+        <div className="cad-drop-overlay" aria-live="polite">
+          <div className="cad-drop-overlay-card">
+            <div className="cad-drop-overlay-title">Drop drawing file to open in Desk2D</div>
+            <div className="cad-drop-overlay-sub">.DWG · .DXF · .F2D · .DWT · .PDF · .SVG · Images</div>
+          </div>
+        </div>
+      )}
       <input
         ref={fileInputRef}
         data-testid="file-open-input"

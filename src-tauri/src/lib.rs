@@ -16,6 +16,35 @@ pub struct PendingOpenFile {
     pub bytes: Vec<u8>,
 }
 
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FileAssociationItem {
+    pub ext: String,
+    pub prog_id: String,
+    pub label: String,
+    pub description: String,
+    pub registered: bool,
+    pub is_default: bool,
+    pub current_handler: String,
+    pub user_choice_locked: bool,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FileAssociationStatus {
+    pub supported: bool,
+    pub platform: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub launcher_path: Option<String>,
+    pub items: Vec<FileAssociationItem>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub locked_extensions: Option<Vec<String>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub opened_windows_settings: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub installer_declined: Option<bool>,
+}
+
 struct PendingFilesState(Mutex<Vec<PathBuf>>);
 
 fn is_supported_cad_file(path: &std::path::Path) -> bool {
@@ -23,7 +52,620 @@ fn is_supported_cad_file(path: &std::path::Path) -> bool {
         Some(s) => s.to_ascii_lowercase(),
         None => return false,
     };
-    matches!(ext.as_str(), "f2d" | "dwt" | "dxf" | "dwg" | "pdf")
+    matches!(ext.as_str(), "f2d" | "dwt" | "dxf" | "dwg" | "pdf" | "svg")
+}
+
+#[cfg(windows)]
+mod win_assoc {
+    use super::{FileAssociationItem, FileAssociationStatus};
+    use std::collections::HashSet;
+    use std::ffi::OsStr;
+    use std::os::windows::ffi::OsStrExt;
+    use std::ptr;
+
+    type HKEY = isize;
+    type LSTATUS = i32;
+    type DWORD = u32;
+    type REGSAM = u32;
+
+    // Predefined Win32 registry root handles must be sign-extended from 32-bit LONG on 64-bit Windows.
+    const HKEY_CURRENT_USER: HKEY = (0x8000_0001u32 as i32) as isize;
+    const HKEY_LOCAL_MACHINE: HKEY = (0x8000_0002u32 as i32) as isize;
+    const KEY_READ: REGSAM = 0x0002_0019;
+    const KEY_WRITE: REGSAM = 0x0002_0006;
+    const KEY_SET_VALUE: REGSAM = 0x0002;
+    const REG_SZ: DWORD = 1;
+    const REG_EXPAND_SZ: DWORD = 2;
+    const ERROR_SUCCESS: LSTATUS = 0;
+    const SHCNE_ASSOCCHANGED: i32 = 0x0800_0000;
+    const SHCNF_IDLIST: u32 = 0x0000;
+    const SW_SHOWNORMAL: i32 = 1;
+
+    struct AssocSpec {
+        ext: &'static str,
+        prog_id: &'static str,
+        label: &'static str,
+        description: &'static str,
+        content_type: &'static str,
+    }
+
+    const ASSOC_CATALOG: &[AssocSpec] = &[
+        AssocSpec {
+            ext: ".dwg",
+            prog_id: "Desk2D.dwg",
+            label: "DWG Drawing",
+            description: "Binary 2D CAD Drawing (.dwg)",
+            content_type: "image/vnd.dwg",
+        },
+        AssocSpec {
+            ext: ".dxf",
+            prog_id: "Desk2D.dxf",
+            label: "DXF Drawing",
+            description: "ASCII DXF 2D Drawing (.dxf)",
+            content_type: "image/vnd.dxf",
+        },
+        AssocSpec {
+            ext: ".f2d",
+            prog_id: "Desk2D.f2d",
+            label: "Desk2D Project",
+            description: "Desk2D Native Project (.f2d)",
+            content_type: "application/vnd.free2dcad.project+json",
+        },
+        AssocSpec {
+            ext: ".dwt",
+            prog_id: "Desk2D.dwt",
+            label: "CAD Template",
+            description: "2D CAD Drawing Template (.dwt)",
+            content_type: "application/vnd.free2dcad.template+json",
+        },
+    ];
+
+    #[link(name = "advapi32")]
+    extern "system" {
+        fn RegOpenKeyExW(
+            hkey: HKEY,
+            sub_key: *const u16,
+            options: DWORD,
+            sam_desired: REGSAM,
+            phk_result: *mut HKEY,
+        ) -> LSTATUS;
+
+        fn RegCreateKeyExW(
+            hkey: HKEY,
+            sub_key: *const u16,
+            reserved: DWORD,
+            class: *mut u16,
+            options: DWORD,
+            sam_desired: REGSAM,
+            security_attributes: *const core::ffi::c_void,
+            phk_result: *mut HKEY,
+            disposition: *mut DWORD,
+        ) -> LSTATUS;
+
+        fn RegQueryValueExW(
+            hkey: HKEY,
+            value_name: *const u16,
+            reserved: *mut DWORD,
+            value_type: *mut DWORD,
+            data: *mut u8,
+            cb_data: *mut DWORD,
+        ) -> LSTATUS;
+
+        fn RegSetValueExW(
+            hkey: HKEY,
+            value_name: *const u16,
+            reserved: DWORD,
+            value_type: DWORD,
+            data: *const u8,
+            cb_data: DWORD,
+        ) -> LSTATUS;
+
+        fn RegDeleteValueW(hkey: HKEY, value_name: *const u16) -> LSTATUS;
+
+        fn RegCloseKey(hkey: HKEY) -> LSTATUS;
+    }
+
+    #[link(name = "shell32")]
+    extern "system" {
+        fn SHChangeNotify(
+            w_event_id: i32,
+            u_flags: u32,
+            dw_item1: *const core::ffi::c_void,
+            dw_item2: *const core::ffi::c_void,
+        );
+
+        fn ShellExecuteW(
+            hwnd: isize,
+            operation: *const u16,
+            file: *const u16,
+            parameters: *const u16,
+            directory: *const u16,
+            show_cmd: i32,
+        ) -> isize;
+    }
+
+    fn to_wide(s: &str) -> Vec<u16> {
+        OsStr::new(s).encode_wide().chain(std::iter::once(0)).collect()
+    }
+
+    fn reg_key_exists(root: HKEY, subkey: &str) -> bool {
+        let sub_w = to_wide(subkey);
+        let mut hkey: HKEY = 0;
+        let rc = unsafe { RegOpenKeyExW(root, sub_w.as_ptr(), 0, KEY_READ, &mut hkey) };
+        if rc == ERROR_SUCCESS {
+            unsafe {
+                RegCloseKey(hkey);
+            }
+            true
+        } else {
+            false
+        }
+    }
+
+    fn reg_read_string(root: HKEY, subkey: &str, value_name: Option<&str>) -> Option<String> {
+        let sub_w = to_wide(subkey);
+        let mut hkey: HKEY = 0;
+        let rc = unsafe { RegOpenKeyExW(root, sub_w.as_ptr(), 0, KEY_READ, &mut hkey) };
+        if rc != ERROR_SUCCESS {
+            return None;
+        }
+        let val_w = value_name.map(to_wide);
+        let val_ptr = val_w.as_ref().map_or(ptr::null(), |v| v.as_ptr());
+
+        let mut val_type: DWORD = 0;
+        let mut byte_len: DWORD = 0;
+        let rc_size = unsafe {
+            RegQueryValueExW(
+                hkey,
+                val_ptr,
+                ptr::null_mut(),
+                &mut val_type,
+                ptr::null_mut(),
+                &mut byte_len,
+            )
+        };
+        if rc_size != ERROR_SUCCESS
+            || (val_type != REG_SZ && val_type != REG_EXPAND_SZ)
+            || byte_len == 0
+        {
+            unsafe {
+                RegCloseKey(hkey);
+            }
+            return None;
+        }
+
+        let u16_len = ((byte_len as usize) + 1) / 2;
+        let mut buf: Vec<u16> = vec![0u16; u16_len];
+        let mut actual_bytes: DWORD = (buf.len() * 2) as DWORD;
+        let rc_data = unsafe {
+            RegQueryValueExW(
+                hkey,
+                val_ptr,
+                ptr::null_mut(),
+                &mut val_type,
+                buf.as_mut_ptr() as *mut u8,
+                &mut actual_bytes,
+            )
+        };
+        unsafe {
+            RegCloseKey(hkey);
+        }
+        if rc_data != ERROR_SUCCESS {
+            return None;
+        }
+        let read_u16 = (actual_bytes as usize) / 2;
+        buf.truncate(read_u16);
+        while buf.last() == Some(&0) {
+            buf.pop();
+        }
+        Some(String::from_utf16_lossy(&buf))
+    }
+
+    fn reg_write_string(root: HKEY, subkey: &str, value_name: Option<&str>, value: &str) -> bool {
+        let sub_w = to_wide(subkey);
+        let mut hkey: HKEY = 0;
+        let mut disp: DWORD = 0;
+        let rc = unsafe {
+            RegCreateKeyExW(
+                root,
+                sub_w.as_ptr(),
+                0,
+                ptr::null_mut(),
+                0,
+                KEY_WRITE,
+                ptr::null(),
+                &mut hkey,
+                &mut disp,
+            )
+        };
+        if rc != ERROR_SUCCESS {
+            return false;
+        }
+        let val_w = value_name.map(to_wide);
+        let val_ptr = val_w.as_ref().map_or(ptr::null(), |v| v.as_ptr());
+        let data_w = to_wide(value);
+        let rc_set = unsafe {
+            RegSetValueExW(
+                hkey,
+                val_ptr,
+                0,
+                REG_SZ,
+                data_w.as_ptr() as *const u8,
+                (data_w.len() * 2) as DWORD,
+            )
+        };
+        unsafe {
+            RegCloseKey(hkey);
+        }
+        rc_set == ERROR_SUCCESS
+    }
+
+    fn reg_delete_value(root: HKEY, subkey: &str, value_name: Option<&str>) {
+        let sub_w = to_wide(subkey);
+        let mut hkey: HKEY = 0;
+        let rc = unsafe { RegOpenKeyExW(root, sub_w.as_ptr(), 0, KEY_SET_VALUE, &mut hkey) };
+        if rc != ERROR_SUCCESS {
+            return;
+        }
+        let val_w = value_name.map(to_wide);
+        let val_ptr = val_w.as_ref().map_or(ptr::null(), |v| v.as_ptr());
+        unsafe {
+            RegDeleteValueW(hkey, val_ptr);
+            RegCloseKey(hkey);
+        }
+    }
+
+    fn notify_shell_assoc_changed() {
+        unsafe {
+            SHChangeNotify(SHCNE_ASSOCCHANGED, SHCNF_IDLIST, ptr::null(), ptr::null());
+        }
+    }
+
+    pub fn open_windows_default_apps() -> bool {
+        let open_w = to_wide("open");
+        let primary_w = to_wide("ms-settings:defaultapps?registeredAppUser=Desk2D");
+        let rc = unsafe {
+            ShellExecuteW(
+                0,
+                open_w.as_ptr(),
+                primary_w.as_ptr(),
+                ptr::null(),
+                ptr::null(),
+                SW_SHOWNORMAL,
+            )
+        };
+        if rc > 32 {
+            return true;
+        }
+        let fallback_w = to_wide("ms-settings:defaultapps");
+        let rc2 = unsafe {
+            ShellExecuteW(
+                0,
+                open_w.as_ptr(),
+                fallback_w.as_ptr(),
+                ptr::null(),
+                ptr::null(),
+                SW_SHOWNORMAL,
+            )
+        };
+        rc2 > 32
+    }
+
+    fn is_desk2d_handler(handler: &str, prog_id: &str, ext_no_dot: &str) -> bool {
+        let trimmed = handler.trim();
+        if trimmed.is_empty() {
+            return false;
+        }
+        if trimmed.eq_ignore_ascii_case(prog_id) {
+            return true;
+        }
+        let tauri_prog_id = format!("com.desk2d.app.{}", ext_no_dot);
+        if trimmed.eq_ignore_ascii_case(&tauri_prog_id) {
+            return true;
+        }
+        if trimmed.eq_ignore_ascii_case("Applications\\desk2d.exe") {
+            return true;
+        }
+        // Also inspect the ProgID's open command in HKCU / HKLM so MSI/Explorer-generated ProgIDs match accurately.
+        let cmd_subkey = format!("Software\\Classes\\{}\\shell\\open\\command", trimmed);
+        for root in [HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE] {
+            if let Some(cmd) = reg_read_string(root, &cmd_subkey, None) {
+                if cmd.to_ascii_lowercase().contains("desk2d.exe") {
+                    return true;
+                }
+            }
+        }
+        false
+    }
+
+    fn read_installer_declined() -> bool {
+        if let Some(v) = reg_read_string(
+            HKEY_CURRENT_USER,
+            "Software\\Desk2D",
+            Some("InstallerDeclinedAssoc"),
+        ) {
+            return v.trim() == "1";
+        }
+        if let Some(v) = reg_read_string(
+            HKEY_LOCAL_MACHINE,
+            "Software\\Desk2D",
+            Some("InstallerDeclinedAssoc"),
+        ) {
+            return v.trim() == "1";
+        }
+        false
+    }
+
+    pub fn get_status() -> FileAssociationStatus {
+        let exe_path = std::env::current_exe()
+            .ok()
+            .map(|p| p.to_string_lossy().into_owned());
+        let mut items = Vec::with_capacity(ASSOC_CATALOG.len());
+
+        for spec in ASSOC_CATALOG {
+            let ext_no_dot = spec.ext.trim_start_matches('.');
+            let uc_latest_key = format!(
+                "Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\FileExts\\{}\\UserChoiceLatest\\ProgId",
+                spec.ext
+            );
+            let uc_key = format!(
+                "Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\FileExts\\{}\\UserChoice",
+                spec.ext
+            );
+            let ext_class_key = format!("Software\\Classes\\{}", spec.ext);
+            let prog_cmd_key = format!("Software\\Classes\\{}\\shell\\open\\command", spec.prog_id);
+
+            let uc_prog_id = reg_read_string(HKEY_CURRENT_USER, &uc_latest_key, Some("ProgId"))
+                .filter(|s| !s.is_empty())
+                .or_else(|| {
+                    reg_read_string(HKEY_CURRENT_USER, &uc_key, Some("ProgId"))
+                        .filter(|s| !s.is_empty())
+                })
+                .unwrap_or_default();
+
+            let hkcu_prog_id =
+                reg_read_string(HKEY_CURRENT_USER, &ext_class_key, None).unwrap_or_default();
+            let hklm_prog_id =
+                reg_read_string(HKEY_LOCAL_MACHINE, &ext_class_key, None).unwrap_or_default();
+
+            let registered = reg_key_exists(HKEY_CURRENT_USER, &prog_cmd_key)
+                || reg_key_exists(HKEY_LOCAL_MACHINE, &prog_cmd_key);
+
+            let effective_handler = if !uc_prog_id.is_empty() {
+                uc_prog_id.clone()
+            } else if !hkcu_prog_id.is_empty() {
+                hkcu_prog_id
+            } else {
+                hklm_prog_id
+            };
+
+            let is_default = is_desk2d_handler(&effective_handler, spec.prog_id, ext_no_dot);
+            let user_choice_locked = !uc_prog_id.is_empty() && !is_default;
+
+            items.push(FileAssociationItem {
+                ext: spec.ext.to_string(),
+                prog_id: spec.prog_id.to_string(),
+                label: spec.label.to_string(),
+                description: spec.description.to_string(),
+                registered,
+                is_default,
+                current_handler: effective_handler,
+                user_choice_locked,
+            });
+        }
+
+        let declined = read_installer_declined();
+
+        FileAssociationStatus {
+            supported: true,
+            platform: "windows".to_string(),
+            launcher_path: exe_path,
+            items,
+            locked_extensions: None,
+            opened_windows_settings: None,
+            installer_declined: if declined { Some(true) } else { None },
+        }
+    }
+
+    pub fn set_associations(
+        selected_exts: Vec<String>,
+        open_windows_settings_on_lock: bool,
+    ) -> FileAssociationStatus {
+        let mut selected_set: HashSet<String> = HashSet::new();
+        for raw in selected_exts {
+            let trimmed = raw.trim().to_ascii_lowercase();
+            if trimmed.is_empty() {
+                continue;
+            }
+            let norm = if trimmed.starts_with('.') {
+                trimmed
+            } else {
+                format!(".{}", trimmed)
+            };
+            if ASSOC_CATALOG.iter().any(|s| s.ext == norm) {
+                selected_set.insert(norm);
+            }
+        }
+
+        // User explicitly acted on file associations in-app; override any installer-time decline flag (including HKLM).
+        reg_write_string(
+            HKEY_CURRENT_USER,
+            "Software\\Desk2D",
+            Some("InstallerDeclinedAssoc"),
+            "0",
+        );
+
+        let exe_path = std::env::current_exe()
+            .ok()
+            .map(|p| p.to_string_lossy().into_owned())
+            .unwrap_or_default();
+        let open_command = format!("\"{}\" \"%1\"", exe_path);
+        let icon_value = format!("\"{}\",0", exe_path);
+
+        let cap_key = "Software\\Desk2D\\Capabilities";
+        let cap_assoc_key = "Software\\Desk2D\\Capabilities\\FileAssociations";
+        let prev_key = "Software\\Desk2D\\PreviousHandlers";
+        let reg_apps_key = "Software\\RegisteredApplications";
+
+        if !selected_set.is_empty() && !exe_path.is_empty() {
+            reg_write_string(HKEY_CURRENT_USER, cap_key, Some("ApplicationName"), "Desk2D");
+            reg_write_string(
+                HKEY_CURRENT_USER,
+                cap_key,
+                Some("ApplicationDescription"),
+                "Desk2D - Strictly 2D Open-Source CAD Studio (DWG, DXF, F2D, DWT)",
+            );
+            reg_write_string(
+                HKEY_CURRENT_USER,
+                cap_key,
+                Some("ApplicationIcon"),
+                &icon_value,
+            );
+            reg_write_string(HKEY_CURRENT_USER, reg_apps_key, Some("Desk2D"), cap_key);
+        }
+
+        for spec in ASSOC_CATALOG {
+            let prog_key = format!("Software\\Classes\\{}", spec.prog_id);
+            let ext_key = format!("Software\\Classes\\{}", spec.ext);
+            let open_with_key = format!("{}\\OpenWithProgids", ext_key);
+            let ext_no_dot = spec.ext.trim_start_matches('.');
+
+            if selected_set.contains(spec.ext) && !exe_path.is_empty() {
+                reg_write_string(HKEY_CURRENT_USER, &prog_key, None, spec.description);
+                reg_write_string(
+                    HKEY_CURRENT_USER,
+                    &prog_key,
+                    Some("FriendlyTypeName"),
+                    spec.description,
+                );
+                reg_write_string(
+                    HKEY_CURRENT_USER,
+                    &format!("{}\\DefaultIcon", prog_key),
+                    None,
+                    &icon_value,
+                );
+                reg_write_string(
+                    HKEY_CURRENT_USER,
+                    &format!("{}\\shell\\open", prog_key),
+                    None,
+                    "Open with Desk2D",
+                );
+                reg_write_string(
+                    HKEY_CURRENT_USER,
+                    &format!("{}\\shell\\open", prog_key),
+                    Some("Icon"),
+                    &icon_value,
+                );
+                reg_write_string(
+                    HKEY_CURRENT_USER,
+                    &format!("{}\\shell\\open\\command", prog_key),
+                    None,
+                    &open_command,
+                );
+
+                reg_write_string(
+                    HKEY_CURRENT_USER,
+                    cap_assoc_key,
+                    Some(spec.ext),
+                    spec.prog_id,
+                );
+
+                // Backup previous HKCU default handler once so unchecking restores it cleanly.
+                let already_backed_up =
+                    reg_read_string(HKEY_CURRENT_USER, prev_key, Some(spec.ext)).is_some();
+                if !already_backed_up {
+                    let existing_hkcu =
+                        reg_read_string(HKEY_CURRENT_USER, &ext_key, None).unwrap_or_default();
+                    if !existing_hkcu.is_empty()
+                        && !is_desk2d_handler(&existing_hkcu, spec.prog_id, ext_no_dot)
+                    {
+                        reg_write_string(
+                            HKEY_CURRENT_USER,
+                            prev_key,
+                            Some(spec.ext),
+                            &existing_hkcu,
+                        );
+                    } else if existing_hkcu.is_empty() {
+                        reg_write_string(HKEY_CURRENT_USER, prev_key, Some(spec.ext), "__NONE__");
+                    }
+                }
+
+                reg_write_string(HKEY_CURRENT_USER, &ext_key, None, spec.prog_id);
+                reg_write_string(
+                    HKEY_CURRENT_USER,
+                    &ext_key,
+                    Some("Content Type"),
+                    spec.content_type,
+                );
+                reg_write_string(HKEY_CURRENT_USER, &open_with_key, Some(spec.prog_id), "");
+            } else {
+                // Unselected: if HKCU default currently points to Desk2D, cleanly restore previous handler.
+                let existing_hkcu =
+                    reg_read_string(HKEY_CURRENT_USER, &ext_key, None).unwrap_or_default();
+                if is_desk2d_handler(&existing_hkcu, spec.prog_id, ext_no_dot) {
+                    let backup = reg_read_string(HKEY_CURRENT_USER, prev_key, Some(spec.ext));
+                    match backup {
+                        Some(prev) if !prev.is_empty() && prev != "__NONE__" => {
+                            reg_write_string(HKEY_CURRENT_USER, &ext_key, None, &prev);
+                        }
+                        _ => {
+                            reg_delete_value(HKEY_CURRENT_USER, &ext_key, None);
+                        }
+                    }
+                }
+                reg_delete_value(HKEY_CURRENT_USER, cap_assoc_key, Some(spec.ext));
+                reg_delete_value(HKEY_CURRENT_USER, &open_with_key, Some(spec.prog_id));
+            }
+        }
+
+        notify_shell_assoc_changed();
+
+        let mut status_after = get_status();
+        let locked_selected: Vec<String> = status_after
+            .items
+            .iter()
+            .filter(|it| selected_set.contains(&it.ext) && it.user_choice_locked)
+            .map(|it| it.ext.clone())
+            .collect();
+
+        let opened_settings = if open_windows_settings_on_lock && !locked_selected.is_empty() {
+            open_windows_default_apps()
+        } else {
+            false
+        };
+
+        status_after.locked_extensions = Some(locked_selected);
+        status_after.opened_windows_settings = Some(opened_settings);
+        status_after
+    }
+}
+
+#[cfg(not(windows))]
+mod win_assoc {
+    use super::FileAssociationStatus;
+
+    pub fn get_status() -> FileAssociationStatus {
+        FileAssociationStatus {
+            supported: false,
+            platform: std::env::consts::OS.to_string(),
+            launcher_path: None,
+            items: Vec::new(),
+            locked_extensions: None,
+            opened_windows_settings: None,
+            installer_declined: None,
+        }
+    }
+
+    pub fn set_associations(
+        _selected_exts: Vec<String>,
+        _open_windows_settings_on_lock: bool,
+    ) -> FileAssociationStatus {
+        get_status()
+    }
+
+    pub fn open_windows_default_apps() -> bool {
+        false
+    }
 }
 
 #[tauri::command]
@@ -54,6 +696,24 @@ fn take_pending_open_files(state: State<'_, PendingFilesState>) -> Vec<PendingOp
     out
 }
 
+#[tauri::command]
+fn get_file_association_status() -> FileAssociationStatus {
+    win_assoc::get_status()
+}
+
+#[tauri::command]
+fn set_file_associations(
+    extensions: Vec<String>,
+    open_windows_settings_on_lock: Option<bool>,
+) -> FileAssociationStatus {
+    win_assoc::set_associations(extensions, open_windows_settings_on_lock.unwrap_or(true))
+}
+
+#[tauri::command]
+fn open_windows_default_apps() -> bool {
+    win_assoc::open_windows_default_apps()
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     let initial_files: Vec<PathBuf> = std::env::args_os()
@@ -64,7 +724,12 @@ pub fn run() {
 
     tauri::Builder::default()
         .manage(PendingFilesState(Mutex::new(initial_files)))
-        .invoke_handler(tauri::generate_handler![take_pending_open_files])
+        .invoke_handler(tauri::generate_handler![
+            take_pending_open_files,
+            get_file_association_status,
+            set_file_associations,
+            open_windows_default_apps
+        ])
         .run(tauri::generate_context!())
         .expect("error while running Desk2D desktop application");
 }

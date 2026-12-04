@@ -1,11 +1,16 @@
 import { describe, expect, it } from 'vitest';
+import tauriConf from '../../../src-tauri/tauri.conf.json';
+import installerHooksText from '../../../src-tauri/nsis/installer-hooks.nsh?raw';
 import {
   createBlankDocument,
   DEFAULT_APP_PROMPT_SUPPRESSED_KEY,
   DEFAULT_DRAWING_FORMAT_FALLBACK,
   DEFAULT_DRAWING_FORMAT_STORAGE_KEY,
+  extractDroppedFiles,
   FileAssociationStatusResponse,
   formatDrawingFileName,
+  getTauriInvoke,
+  hasFileDragPayload,
   normalizeDefaultDrawingFormat,
   normalizeFileAssociationStatus,
   PreferenceStorageLike,
@@ -152,5 +157,75 @@ describe('appPreferences & NEW / OPTIONS commands', () => {
       items: partial.items.map((it) => ({ ...it, isDefault: true })),
     };
     expect(shouldPromptForDefaultApps(allDefault, false)).toBe(false);
+
+    // Respects installer-time decline so first launch does not immediately re-prompt
+    const declined = normalizeFileAssociationStatus({
+      supported: true,
+      platform: 'windows',
+      installerDeclined: true,
+      items: [{ ext: '.dwg', isDefault: false, registered: true, currentHandler: 'AutoCAD', userChoiceLocked: false }],
+    });
+    expect(declined.installerDeclined).toBe(true);
+    expect(shouldPromptForDefaultApps(declined, false)).toBe(false);
+  });
+
+  it('detects Tauri IPC invoke bridge cleanly and returns null in browser contexts', () => {
+    const fakeInvoke = async () => ({ supported: true, items: [] });
+    expect(getTauriInvoke({ __TAURI_INTERNALS__: { invoke: fakeInvoke } })).toBe(fakeInvoke);
+    expect(getTauriInvoke({})).toBeNull();
+    expect(getTauriInvoke(null)).toBeNull();
+  });
+
+  it('extracts dropped DWG/CAD files cleanly and skips dropped folders', () => {
+    const dwgFile = new File([new Uint8Array([0x41, 0x43, 0x31, 0x30, 0x33, 0x32])], 'Plan.dwg');
+    const dxfFile = new File(['0\nEOF\n'], 'Detail.dxf');
+
+    // Standard DataTransfer.files fallback
+    expect(hasFileDragPayload({ types: ['Files'], files: [dwgFile] })).toBe(true);
+    expect(hasFileDragPayload({ types: ['text/plain'], files: [] })).toBe(false);
+    expect(extractDroppedFiles({ files: [dwgFile, dxfFile] })).toEqual({
+      files: [dwgFile, dxfFile],
+      skippedDirectories: [],
+    });
+
+    // DataTransfer.items with a mix of a DWG file and a dropped folder
+    const mixed = extractDroppedFiles({
+      types: ['Files'],
+      items: [
+        {
+          kind: 'file',
+          webkitGetAsEntry: () => ({ isDirectory: true, name: 'DrawingsFolder' }),
+          getAsFile: () => new File([], 'DrawingsFolder'),
+        },
+        {
+          kind: 'file',
+          webkitGetAsEntry: () => ({ isDirectory: false, name: 'Plan.dwg' }),
+          getAsFile: () => dwgFile,
+        },
+        {
+          kind: 'string',
+          getAsFile: () => null,
+        },
+      ],
+    });
+    expect(mixed.files).toEqual([dwgFile]);
+    expect(mixed.skippedDirectories).toEqual(['DrawingsFolder']);
+  });
+
+  it('keeps Tauri desktop config configured for HTML5 file drag-drop and interactive NSIS DWG association prompt', () => {
+    // Main window must disable Tauri's native drag-drop interceptor so WebView2 delivers Explorer .dwg drops to HTML5 onDrop
+    expect(tauriConf.app.windows[0]?.dragDropEnabled).toBe(false);
+
+    // NSIS installer must wire custom hooks that ask the user about .DWG/.DXF association instead of silently skipping/forcing
+    expect(tauriConf.bundle.windows.nsis.installerHooks).toBe('./nsis/installer-hooks.nsh');
+    expect(installerHooksText).toContain('NSIS_HOOK_POSTINSTALL');
+    expect(installerHooksText).toContain('NSIS_HOOK_PREUNINSTALL');
+    expect(installerHooksText).toContain('MessageBox MB_YESNO');
+    expect(installerHooksText).toContain('Desk2D.dwg');
+
+    // .dwg should not be unconditionally hijacked via bundle.fileAssociations without asking
+    const staticExts = tauriConf.bundle.fileAssociations.flatMap((a) => a.ext);
+    expect(staticExts).not.toContain('dwg');
+    expect(staticExts).toContain('f2d');
   });
 });

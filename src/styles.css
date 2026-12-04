@@ -1342,6 +1342,35 @@ html, body, #root {
   color: var(--text-main);
   margin-top: 6px;
 }
+.cad-drop-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 9999;
+  pointer-events: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(15, 23, 42, 0.62);
+  backdrop-filter: blur(2px);
+}
+.cad-drop-overlay-card {
+  padding: 24px 36px;
+  border-radius: 10px;
+  border: 2px dashed var(--accent);
+  background: var(--bg-panel);
+  color: var(--text-main);
+  text-align: center;
+  box-shadow: 0 12px 36px rgba(0, 0, 0, 0.45);
+}
+.cad-drop-overlay-title {
+  font-size: 16px;
+  font-weight: 700;
+  margin-bottom: 6px;
+}
+.cad-drop-overlay-sub {
+  font-size: 12px;
+  color: var(--text-dim);
+}
 .modal-footer {
   display: flex;
   justify-content: flex-end;

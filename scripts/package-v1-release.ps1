@@ -287,13 +287,18 @@ if errorlevel 1 (
   echo [Warning] Start Menu shortcut setup returned an error.
 )
 echo.
-powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0desktop\Register-FileAssociations.ps1"
-if errorlevel 1 (
-  echo.
-  echo [Warning] File association setup returned an error.
+choice /C YN /M "Associate .DWG, .DXF, .F2D, and .DWT files with Desk2D"
+if errorlevel 2 (
+  echo Skipped Windows file associations ^(you can change this anytime in Desk2D Settings^).
+) else (
+  powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0desktop\Register-FileAssociations.ps1" -Extensions .dwg,.dxf,.f2d,.dwt -OpenWindowsSettings
+  if errorlevel 1 (
+    echo.
+    echo [Warning] File association setup returned an error.
+  )
 )
 echo.
-echo Done! You can now launch Desk2D from the Start Menu or double-click .dwg/.dxf/.f2d/.dwt files.
+echo Done! You can now launch Desk2D from the Start Menu.
 pause
 "@
   Set-Content -LiteralPath (Join-Path $pkgDir 'Setup-Shortcuts-and-FileTypes.cmd') -Value $rootSetupCmd -Encoding ASCII

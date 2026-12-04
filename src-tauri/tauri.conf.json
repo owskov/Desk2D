@@ -21,7 +21,8 @@
         "minHeight": 640,
         "resizable": true,
         "fullscreen": false,
-        "maximized": false
+        "maximized": false,
+        "dragDropEnabled": false
       }
     ],
     "security": {
@@ -63,24 +64,6 @@
         "description": "Desk2D Drawing Template (.dwt)",
         "mimeType": "application/vnd.free2dcad.template+json",
         "role": "Editor"
-      },
-      {
-        "ext": [
-          "dxf"
-        ],
-        "name": "DXF 2D Drawing",
-        "description": "Drawing Exchange Format 2D Drawing (.dxf)",
-        "mimeType": "image/vnd.dxf",
-        "role": "Editor"
-      },
-      {
-        "ext": [
-          "dwg"
-        ],
-        "name": "DWG 2D Drawing",
-        "description": "Binary DWG 2D Drawing (.dwg)",
-        "mimeType": "image/vnd.dwg",
-        "role": "Editor"
       }
     ],
     "windows": {
@@ -88,7 +71,8 @@
         "type": "downloadBootstrapper"
       },
       "nsis": {
-        "installMode": "both"
+        "installMode": "both",
+        "installerHooks": "./nsis/installer-hooks.nsh"
       },
       "wix": {
         "language": "en-US"
