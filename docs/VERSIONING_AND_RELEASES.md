@@ -49,3 +49,5 @@ Desk2D follows **Semantic Versioning 2.0.0 (`MAJOR.MINOR.PATCH`)** and **Keep a 
    git commit -m "chore(release): prepare vX.Y.Z"
    git tag -a vX.Y.Z -m "Release vX.Y.Z"
    ```
+7. **Post-launch live verification:**
+   - Complete the live production checks in [`docs/POST_LAUNCH_TEST_CHECKLIST.md`](./POST_LAUNCH_TEST_CHECKLIST.md) (including `/api/feedback` in-app + website, Cloudflare R2/headers/CSP, `/app/` PWA & WASM, Windows ZIP SHA-256, and bilingual SEO).

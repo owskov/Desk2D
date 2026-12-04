@@ -221,6 +221,7 @@ export interface CommandActionResult {
     | 'views'
     | 'calc'
     | 'help'
+    | 'feedback'
     | 'layers'
     | 'parameters'
     | 'constraints'
@@ -507,6 +508,8 @@ export function startCommand(
       return { nextState: null, exportAction: 'imageAttach' };
     case 'HELP':
       return { nextState: null, openDialog: 'help' };
+    case 'FEEDBACK':
+      return { nextState: null, openDialog: 'feedback' };
     case 'BLOCK':
       return { nextState: null, openDialog: 'block' };
     case 'INSERT':

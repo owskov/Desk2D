@@ -9,6 +9,7 @@ import {
   CadEntity,
   CadUnit,
   CameraState,
+  CapturedSourceFile,
   COMMAND_CATALOG,
   DefaultDrawingFormat,
   DimStyle,
@@ -33,6 +34,7 @@ import {
 } from '@core/index';
 import { evaluateTableFormulas, HostHistoryState, parseCsvToTableData, UndoControlMode } from '@scripting/index';
 import { V3DialogName, V3Dialogs } from './V3Dialogs';
+import { FeedbackDialog } from './FeedbackDialog';
 
 export type ActiveDialog =
   | null
@@ -53,6 +55,7 @@ export type ActiveDialog =
   | 'views'
   | 'calc'
   | 'help'
+  | 'feedback'
   | V3DialogName;
 
 const V3_DIALOG_SET = new Set<string>([
@@ -128,6 +131,11 @@ interface DialogsProps {
   onRunCommand?: (cmd: string) => void;
   /** Pre-BEDIT exportable document so PUBLISH always exports the real drawing, not temporary block-editor canvas */
   exportDoc?: CadDocument;
+  theme?: 'dark' | 'light';
+  activeCommandName?: string | null;
+  lastOpenedSourceFile?: CapturedSourceFile | null;
+  onCaptureCanvasPng?: () => string | null;
+  onOpenFeedback?: (mode?: 'bug' | 'feature') => void;
 }
 
 const HATCH_PATTERNS: HatchPatternName[] = [
@@ -195,7 +203,7 @@ export const Dialogs: React.FC<DialogsProps> = (props) => {
     <div className="modal-backdrop" onMouseDown={onClose}>
       <div
         ref={cardRef}
-        className={`modal-card${dialog === 'help' ? ' modal-help' : ''}`}
+        className={`modal-card${dialog === 'help' ? ' modal-help' : ''}${dialog === 'feedback' ? ' modal-feedback' : ''}`}
         role="dialog"
         aria-modal="true"
         tabIndex={-1}
@@ -333,7 +341,30 @@ export const Dialogs: React.FC<DialogsProps> = (props) => {
           />
         )}
         {dialog === 'calc' && <CalculatorModal onClose={onClose} />}
-        {dialog === 'help' && <HelpModal onClose={onClose} onRunCommand={props.onRunCommand} />}
+        {dialog === 'help' && (
+          <HelpModal
+            onClose={onClose}
+            onRunCommand={props.onRunCommand}
+            onOpenFeedback={props.onOpenFeedback}
+          />
+        )}
+        {dialog === 'feedback' && (
+          <FeedbackDialog
+            initialMode={props.dialogTab === 'feature' ? 'feature' : 'bug'}
+            doc={props.exportDoc ?? doc}
+            selectedCount={selectedIds.size}
+            undoDepth={props.undoStack?.length ?? 0}
+            redoDepth={props.redoStack?.length ?? 0}
+            theme={props.theme ?? 'dark'}
+            defaultSaveFormat={props.defaultDrawingFormat}
+            activeCommand={props.activeCommandName ?? null}
+            sourceFile={props.lastOpenedSourceFile ?? null}
+            onCaptureCanvasPng={props.onCaptureCanvasPng ?? (() => null)}
+            onDownloadBlob={props.onDownloadBlob}
+            onLog={props.onLog}
+            onClose={onClose}
+          />
+        )}
         {V3_DIALOG_SET.has(dialog) && (
           <V3Dialogs
             dialog={dialog as V3DialogName}
@@ -1431,9 +1462,14 @@ const HELP_APP_VERSION = typeof __FREE2DCAD_APP_VERSION__ !== 'undefined' ? __FR
 
 type HelpTabId = 'all' | 'guides' | 'commands' | 'shortcuts';
 
-const HelpModal: React.FC<{ onClose: () => void; onRunCommand?: (cmd: string) => void }> = ({
+const HelpModal: React.FC<{
+  onClose: () => void;
+  onRunCommand?: (cmd: string) => void;
+  onOpenFeedback?: (mode?: 'bug' | 'feature') => void;
+}> = ({
   onClose,
   onRunCommand,
+  onOpenFeedback,
 }) => {
   const [q, setQ] = useState('');
   const [activeTab, setActiveTab] = useState<HelpTabId>('guides');
@@ -1753,7 +1789,18 @@ const HelpModal: React.FC<{ onClose: () => void; onRunCommand?: (cmd: string) =>
         <span className="help-version-meta">
           Desk2D v{HELP_APP_VERSION} · Strictly 2D CAD · Open Source GNU GPL-3.0-or-later · Press F1 anytime
         </span>
-        <button type="button" className="btn-primary" onClick={onClose}>Close</button>
+        <div style={{ display: 'flex', gap: 8 }}>
+          {onOpenFeedback && (
+            <button
+              type="button"
+              className="btn-secondary"
+              onClick={() => onOpenFeedback('bug')}
+            >
+              ⚑ Report Bug / Feature
+            </button>
+          )}
+          <button type="button" className="btn-primary" onClick={onClose}>Close</button>
+        </div>
       </div>
     </>
   );

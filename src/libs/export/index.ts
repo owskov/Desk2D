@@ -16,3 +16,10 @@ export {
   resolvePlotColorSafe,
   type CompareFilterKind,
 } from './v4Export';
+export {
+  buildFeedbackZipBundle,
+  dataUrlToPngBytes,
+  type FeedbackBundleExtraFile,
+  type BuildFeedbackBundleOptions,
+  type BuiltFeedbackBundle,
+} from './feedbackBundle';

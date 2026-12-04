@@ -208,6 +208,15 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
           <button type="button" data-testid="ribbon-help" className="qat-btn" onClick={() => props.onOpenDialog('help')} title="Commands & Keyboard Shortcuts (F1)">
             ? Help
           </button>
+          <button
+            type="button"
+            data-testid="ribbon-feedback"
+            className="qat-btn"
+            onClick={() => props.onOpenDialog('feedback')}
+            title="Report a Bug or Request a Feature with Diagnostics (FEEDBACK / BUG)"
+          >
+            ⚑ Feedback
+          </button>
         </div>
         {aiEnabled && (
           <button

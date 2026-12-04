@@ -1,9 +1,9 @@
 {
-  "generatedAt": "2026-12-03T18:59:50.575Z",
+  "generatedAt": "2026-12-04T21:31:50.533Z",
   "totals": {
-    "declared": 246,
-    "v1Active": 245,
-    "v2Active": 246,
+    "declared": 247,
+    "v1Active": 246,
+    "v2Active": 247,
     "families": 11,
     "byFamily": {
       "draw": 28,
@@ -12,7 +12,7 @@
       "blocks": 18,
       "inquiry": 14,
       "view": 20,
-      "settings": 28,
+      "settings": 29,
       "layers": 16,
       "file": 20,
       "parametric": 5,
@@ -2400,6 +2400,31 @@
         "?"
       ],
       "label": "Help",
+      "category": "settings",
+      "v1Active": true,
+      "v2Active": true,
+      "entryPoints": [
+        "cli",
+        "dialog"
+      ],
+      "spacePolicy": {
+        "model": "supported",
+        "paper": "dialog_or_action"
+      },
+      "inputPaths": [
+        "cli_coords"
+      ],
+      "oracleFamily": "settings"
+    },
+    {
+      "canonicalName": "FEEDBACK",
+      "aliases": [
+        "BUG",
+        "BUGREPORT",
+        "FEATUREREQUEST",
+        "DIAGNOSTICS"
+      ],
+      "label": "Bug / Feature",
       "category": "settings",
       "v1Active": true,
       "v2Active": true,

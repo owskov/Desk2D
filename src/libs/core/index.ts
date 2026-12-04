@@ -22,3 +22,4 @@ export * from './v4StrokeFonts';
 export * from './v4SymbolLibrary';
 export * from './workerPool';
 export * from './featureRegistry';
+export * from './diagnostics';

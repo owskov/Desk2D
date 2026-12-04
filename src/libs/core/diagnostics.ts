@@ -1,12 +1,16 @@
 /**
- * Strictly local, zero-telemetry diagnostic ring-buffer and crash report builder.
+ * Strictly local, zero-telemetry diagnostic ring-buffer, crash report builder,
+ * and opt-in bug-report / feature-request metadata helpers.
  *
  * Privacy guarantee:
- * - Zero network calls, zero cookies, zero drawing content or entity payloads.
+ * - Zero background network calls, zero cookies, zero drawing content or entity payloads in diagnostics.
  * - Extracts only allowlisted primitive error fields (never serializes arbitrary thrown objects).
- * - Scrubs local user directory paths, Windows drive paths, UNC paths, and query/Bearer tokens.
- * - Reports are exported ONLY when the user explicitly clicks Download or Copy.
+ * - Scrubs local user directory paths, Windows drive paths, UNC paths, drawing filenames, and query/Bearer tokens.
+ * - Reports are exported or submitted ONLY when the user explicitly clicks Download, Copy, or Send.
  */
+
+import { CadDocument } from './types';
+import { DefaultDrawingFormat } from './appPreferences';
 
 export type DiagnosticEventKind = 'error' | 'unhandledrejection' | 'react-boundary' | 'info';
 
@@ -122,6 +126,11 @@ export function recordDiagnosticEvent(
   eventRing.push(entry);
   if (eventRing.length > MAX_DIAGNOSTIC_EVENTS) {
     eventRing.splice(0, eventRing.length - MAX_DIAGNOSTIC_EVENTS);
+  }
+  if (kind === 'error' || kind === 'unhandledrejection' || kind === 'react-boundary') {
+    const mappedSource: DiagnosticErrorSource =
+      kind === 'unhandledrejection' ? 'promise' : kind === 'error' ? 'window' : 'app';
+    recordDiagnosticError(mappedSource, entry.message, entry.detail);
   }
   return entry;
 }
@@ -335,4 +344,458 @@ export async function copyLocalDiagnosticReport(
     }
   }
   return false;
+}
+
+// ==================== IN-APP BUG REPORT & FEATURE REQUEST DIAGNOSTICS ====================
+
+export type FeedbackKind = 'bug' | 'feature';
+
+export type BugCategory =
+  | 'dwg-dxf-import'
+  | 'export-pdf'
+  | 'drawing-editing'
+  | 'snap-selection'
+  | 'performance'
+  | 'ui-crash'
+  | 'other';
+
+export type FeatureCategory =
+  | 'cad-command'
+  | 'file-format'
+  | 'cnc-laser-cam'
+  | 'parametric-blocks'
+  | 'ui-shortcuts'
+  | 'other';
+
+export type FeedbackCategory = BugCategory | FeatureCategory;
+
+export interface FeedbackCategoryOption {
+  id: FeedbackCategory;
+  label: string;
+}
+
+export const BUG_CATEGORIES: FeedbackCategoryOption[] = [
+  { id: 'dwg-dxf-import', label: 'DWG / DXF Import' },
+  { id: 'export-pdf', label: 'Export / PDF / Save' },
+  { id: 'drawing-editing', label: 'Drawing / Editing' },
+  { id: 'snap-selection', label: 'Snap / Selection' },
+  { id: 'performance', label: 'Performance / Freeze' },
+  { id: 'ui-crash', label: 'UI / Crash' },
+  { id: 'other', label: 'Other' },
+];
+
+export const FEATURE_CATEGORIES: FeedbackCategoryOption[] = [
+  { id: 'cad-command', label: 'CAD Command / Tool' },
+  { id: 'file-format', label: 'File Format (DWG/DXF/PDF)' },
+  { id: 'cnc-laser-cam', label: 'CNC / Laser / CAM' },
+  { id: 'parametric-blocks', label: 'Parametric / Blocks' },
+  { id: 'ui-shortcuts', label: 'UI / Shortcuts' },
+  { id: 'other', label: 'Other' },
+];
+
+export type DiagnosticErrorSource = 'window' | 'promise' | 'import' | 'export' | 'command' | 'app';
+
+export interface DiagnosticErrorEntry {
+  ts: string;
+  source: DiagnosticErrorSource;
+  message: string;
+  detail?: string;
+}
+
+export interface DiagnosticCommandEntry {
+  ts: string;
+  command: string;
+  outcome?: string;
+}
+
+export interface CapturedSourceFile {
+  name: string;
+  size: number;
+  mimeType: string;
+  capturedAt: string;
+  /** Raw bytes kept in memory only when size <= MAX_CAPTURED_SOURCE_BYTES */
+  bytes: Uint8Array | null;
+  truncatedReason?: string;
+}
+
+export interface DiagnosticSnapshot {
+  schemaVersion: 1;
+  capturedAt: string;
+  app: {
+    name: 'Desk2D';
+    version: string;
+    buildProfile: 'v1-clean' | 'v2-ai';
+    runtime: 'tauri' | 'desktop-loopback' | 'web' | 'unknown';
+  };
+  environment: {
+    userAgent: string;
+    platform: string;
+    language: string;
+    screen: string;
+    viewport: string;
+    dpr: number;
+    theme: 'dark' | 'light';
+    hardwareConcurrency: number | null;
+    deviceMemoryGb: number | null;
+  };
+  document: {
+    units: string;
+    activeSpace: 'model' | 'paper';
+    layoutCount: number;
+    layerCount: number;
+    blockCount: number;
+    entityCount: number;
+    entityCountsByType: Record<string, number>;
+    selectedCount: number;
+    constraintCount: number;
+    parameterCount: number;
+    xrefCount: number;
+    imageCount: number;
+    undoDepth: number;
+    redoDepth: number;
+    defaultSaveFormat: DefaultDrawingFormat;
+    activeCommand: string | null;
+    sourceFile?: {
+      ext: string;
+      sizeBytes: number;
+    };
+  };
+  recentCommands: DiagnosticCommandEntry[];
+  recentErrors: DiagnosticErrorEntry[];
+}
+
+export interface FeedbackReportMeta {
+  kind: FeedbackKind;
+  category: FeedbackCategory;
+  title: string;
+  description: string;
+  contactEmail?: string;
+  source: 'in-app' | 'website';
+  includeDiagnostics: boolean;
+  attachedFiles: Array<{ name: string; size: number; kind: 'current-drawing' | 'original-file' | 'screenshot' | 'extra' | 'bundle' }>;
+  createdAt: string;
+}
+
+export interface FeedbackSubmitResult {
+  ok: boolean;
+  id?: string;
+  delivered?: string[];
+  partial?: boolean;
+  warning?: string;
+  error?: string;
+  fallbackRequired?: boolean;
+  status?: number;
+}
+
+export const MAX_CAPTURED_SOURCE_BYTES = 12 * 1024 * 1024; // 12 MiB in-memory cap
+export const MAX_FEEDBACK_UPLOAD_BYTES = 14 * 1024 * 1024; // 14 MiB total payload cap (Cloudflare Free Tier friendly)
+const MAX_ERROR_BUFFER = 25;
+const MAX_COMMAND_BUFFER = 25;
+
+let errorBuffer: DiagnosticErrorEntry[] = [];
+let commandBuffer: DiagnosticCommandEntry[] = [];
+
+function truncateInline(raw: string, maxLen: number): string {
+  const cleaned = String(raw ?? '').replace(/\s+/g, ' ').trim();
+  return cleaned.length > maxLen ? `${cleaned.slice(0, maxLen - 1)}…` : cleaned;
+}
+
+/**
+ * Scrub local OS paths, UNC shares, drawing filenames, and secrets from diagnostic text
+ * using the hardened 7-rule PII scrubber in `sanitizeDiagnosticText`.
+ */
+export function redactLocalPaths(raw: string): string {
+  return sanitizeDiagnosticText(String(raw ?? ''), MAX_FIELD_CHARS);
+}
+
+export function recordDiagnosticError(source: DiagnosticErrorSource, message: string, detail?: string): void {
+  const entry: DiagnosticErrorEntry = {
+    ts: new Date().toISOString(),
+    source,
+    message: truncateInline(redactLocalPaths(message), 240),
+    ...(detail ? { detail: truncateInline(redactLocalPaths(detail), 300) } : {}),
+  };
+  errorBuffer.push(entry);
+  if (errorBuffer.length > MAX_ERROR_BUFFER) {
+    errorBuffer = errorBuffer.slice(errorBuffer.length - MAX_ERROR_BUFFER);
+  }
+}
+
+export function recordDiagnosticCommand(command: string, outcome?: string): void {
+  const cmd = truncateInline(command.toUpperCase(), 48);
+  if (!cmd) return;
+  const entry: DiagnosticCommandEntry = {
+    ts: new Date().toISOString(),
+    command: cmd,
+    ...(outcome ? { outcome: truncateInline(redactLocalPaths(outcome), 120) } : {}),
+  };
+  commandBuffer.push(entry);
+  if (commandBuffer.length > MAX_COMMAND_BUFFER) {
+    commandBuffer = commandBuffer.slice(commandBuffer.length - MAX_COMMAND_BUFFER);
+  }
+}
+
+export function getDiagnosticErrors(): DiagnosticErrorEntry[] {
+  return [...errorBuffer];
+}
+
+export function getDiagnosticCommands(): DiagnosticCommandEntry[] {
+  return [...commandBuffer];
+}
+
+export function resetDiagnosticsForTests(): void {
+  errorBuffer = [];
+  commandBuffer = [];
+  clearDiagnosticEvents();
+}
+
+export function installGlobalDiagnosticHooks(): void {
+  installGlobalDiagnosticHandlers();
+}
+
+export function formatBytes(bytes: number): string {
+  if (!Number.isFinite(bytes) || bytes <= 0) return '0 B';
+  if (bytes < 1024) return `${Math.round(bytes)} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(bytes < 10 * 1024 ? 1 : 0)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
+}
+
+export function sanitizeAttachmentFilename(raw: string, fallback = 'attachment.bin'): string {
+  const base = String(raw || '').split(/[\\/]/).pop() || fallback;
+  const safe = base.replace(/[^a-zA-Z0-9._-]+/g, '_').replace(/^\.+/, '').slice(0, 96);
+  return safe || fallback;
+}
+
+export function deriveReportTitle(kind: FeedbackKind, category: FeedbackCategory, description: string, customTitle?: string): string {
+  const trimmedCustom = String(customTitle ?? '').trim();
+  if (trimmedCustom) return truncateInline(trimmedCustom, 90);
+  const firstLine = String(description ?? '')
+    .split(/\r?\n/)
+    .map((l) => l.trim())
+    .find((l) => l.length > 0);
+  if (firstLine) {
+    const firstSentence = firstLine.split(/(?<=[.!?])\s+/)[0] || firstLine;
+    return truncateInline(firstSentence, 84);
+  }
+  const catList = kind === 'bug' ? BUG_CATEGORIES : FEATURE_CATEGORIES;
+  const catLabel = catList.find((c) => c.id === category)?.label ?? category;
+  return kind === 'bug' ? `${catLabel} bug report` : `${catLabel} feature request`;
+}
+
+export function detectRuntimeMode(): DiagnosticSnapshot['app']['runtime'] {
+  if (typeof window === 'undefined') return 'unknown';
+  const w = window as unknown as { __TAURI_INTERNALS__?: unknown };
+  if (w.__TAURI_INTERNALS__) return 'tauri';
+  const host = window.location?.hostname || '';
+  if (host === '127.0.0.1' || host === 'localhost') return 'desktop-loopback';
+  return 'web';
+}
+
+export function collectDiagnosticSnapshot(opts: {
+  doc: CadDocument;
+  selectedCount: number;
+  undoDepth: number;
+  redoDepth: number;
+  theme: 'dark' | 'light';
+  defaultSaveFormat: DefaultDrawingFormat;
+  activeCommand: string | null;
+  sourceFile?: CapturedSourceFile | null;
+}): DiagnosticSnapshot {
+  const { doc, selectedCount, undoDepth, redoDepth, theme, defaultSaveFormat, activeCommand, sourceFile } = opts;
+  const entityCountsByType: Record<string, number> = {};
+  let xrefCount = 0;
+  let imageCount = 0;
+  for (const e of doc.entities) {
+    entityCountsByType[e.type] = (entityCountsByType[e.type] || 0) + 1;
+    if (e.type === 'xref') xrefCount++;
+    if (e.type === 'image') imageCount++;
+  }
+
+  const version = typeof __FREE2DCAD_APP_VERSION__ !== 'undefined' ? __FREE2DCAD_APP_VERSION__ : '1.0.0';
+  const enableAi = typeof __FREE2DCAD_ENABLE_AI__ !== 'undefined' ? __FREE2DCAD_ENABLE_AI__ : false;
+  const nav = typeof navigator !== 'undefined' ? navigator : null;
+  const win = typeof window !== 'undefined' ? window : null;
+  const scr = typeof screen !== 'undefined' ? screen : null;
+  const navMem = nav as (Navigator & { deviceMemory?: number }) | null;
+
+  const sourceExt = sourceFile?.name?.includes('.')
+    ? `.${sourceFile.name.split('.').pop()?.toLowerCase()}`
+    : undefined;
+
+  return {
+    schemaVersion: 1,
+    capturedAt: new Date().toISOString(),
+    app: {
+      name: 'Desk2D',
+      version,
+      buildProfile: enableAi ? 'v2-ai' : 'v1-clean',
+      runtime: detectRuntimeMode(),
+    },
+    environment: {
+      userAgent: nav?.userAgent ? truncateInline(sanitizeDiagnosticText(nav.userAgent, 400), 220) : 'unknown',
+      platform: nav?.platform || 'unknown',
+      language: nav?.language || 'unknown',
+      screen: scr ? `${scr.width}x${scr.height}` : 'unknown',
+      viewport: win ? `${win.innerWidth}x${win.innerHeight}` : 'unknown',
+      dpr: win?.devicePixelRatio ?? 1,
+      theme,
+      hardwareConcurrency: typeof nav?.hardwareConcurrency === 'number' ? nav.hardwareConcurrency : null,
+      deviceMemoryGb: typeof navMem?.deviceMemory === 'number' ? navMem.deviceMemory : null,
+    },
+    document: {
+      units: doc.settings.units,
+      activeSpace: doc.activeSpace === 'model' ? 'model' : 'paper',
+      layoutCount: doc.layouts.length,
+      layerCount: doc.layers.length,
+      blockCount: Object.keys(doc.blocks).length,
+      entityCount: doc.entities.length,
+      entityCountsByType,
+      selectedCount,
+      constraintCount: doc.constraints?.length ?? 0,
+      parameterCount: Object.keys(doc.parameters ?? {}).length,
+      xrefCount,
+      imageCount,
+      undoDepth,
+      redoDepth,
+      defaultSaveFormat,
+      activeCommand,
+      ...(sourceFile && sourceExt ? { sourceFile: { ext: sourceExt, sizeBytes: sourceFile.size } } : {}),
+    },
+    recentCommands: getDiagnosticCommands(),
+    recentErrors: getDiagnosticErrors(),
+  };
+}
+
+export function formatFeedbackSummaryMarkdown(
+  meta: FeedbackReportMeta,
+  diagnostics: DiagnosticSnapshot | null,
+): string {
+  const lines: string[] = [];
+  const kindLabel = meta.kind === 'bug' ? 'Bug Report' : 'Feature Request';
+  lines.push(`# [${kindLabel}] ${meta.title}`);
+  lines.push('');
+  lines.push(`- **Type:** ${meta.kind}`);
+  lines.push(`- **Category:** ${meta.category}`);
+  lines.push(`- **Source:** ${meta.source}`);
+  lines.push(`- **Submitted:** ${meta.createdAt}`);
+  if (meta.contactEmail) lines.push(`- **Contact:** ${meta.contactEmail}`);
+  lines.push('');
+  lines.push('## Description');
+  lines.push(meta.description.trim() || '(No description provided)');
+  lines.push('');
+
+  if (meta.attachedFiles.length > 0) {
+    lines.push('## Attached Files');
+    for (const f of meta.attachedFiles) {
+      lines.push(`- \`${f.name}\` (${formatBytes(f.size)}, ${f.kind})`);
+    }
+    lines.push('');
+  }
+
+  if (diagnostics) {
+    lines.push('## Technical Diagnostics (Privacy-Safe Metadata)');
+    lines.push(`- **Desk2D:** v${diagnostics.app.version} (${diagnostics.app.buildProfile}, ${diagnostics.app.runtime})`);
+    lines.push(`- **Environment:** ${diagnostics.environment.platform} · ${diagnostics.environment.viewport} @ ${diagnostics.environment.dpr}x · ${diagnostics.environment.theme} theme`);
+    lines.push(`- **User-Agent:** ${diagnostics.environment.userAgent}`);
+    lines.push(
+      `- **Drawing:** ${diagnostics.document.entityCount} entities, ${diagnostics.document.layerCount} layers, ${diagnostics.document.blockCount} blocks, ${diagnostics.document.layoutCount} layouts (${diagnostics.document.units}, ${diagnostics.document.activeSpace} space)`,
+    );
+    if (diagnostics.document.sourceFile) {
+      lines.push(
+        `- **Opened Source Format:** ${diagnostics.document.sourceFile.ext} (${formatBytes(diagnostics.document.sourceFile.sizeBytes)})`,
+      );
+    }
+    if (diagnostics.recentCommands.length > 0) {
+      const cmds = diagnostics.recentCommands.slice(-10).map((c) => c.command).join(' → ');
+      lines.push(`- **Recent Commands:** ${cmds}`);
+    }
+    if (diagnostics.recentErrors.length > 0) {
+      lines.push('');
+      lines.push('### Recent Errors / Warnings');
+      for (const err of diagnostics.recentErrors.slice(-10)) {
+        lines.push(`- \`${err.ts}\` [${err.source}] ${err.message}${err.detail ? ` (${err.detail})` : ''}`);
+      }
+    }
+    lines.push('');
+  }
+  return lines.join('\n');
+}
+
+export function resolveFeedbackEndpoint(): string {
+  const configured =
+    typeof import.meta !== 'undefined' &&
+    typeof (import.meta as ImportMeta & { env?: Record<string, string | undefined> }).env?.VITE_FEEDBACK_ENDPOINT === 'string'
+      ? (import.meta as ImportMeta & { env?: Record<string, string | undefined> }).env?.VITE_FEEDBACK_ENDPOINT?.trim()
+      : '';
+  return configured || '/api/feedback';
+}
+
+export async function submitFeedbackMultipart(opts: {
+  endpoint?: string;
+  meta: FeedbackReportMeta;
+  diagnostics: DiagnosticSnapshot | null;
+  bundleZip?: { name: string; bytes: Uint8Array } | null;
+  timeoutMs?: number;
+}): Promise<FeedbackSubmitResult> {
+  const endpoint = opts.endpoint || resolveFeedbackEndpoint();
+  const form = new FormData();
+  form.append('kind', opts.meta.kind);
+  form.append('category', opts.meta.category);
+  form.append('title', opts.meta.title);
+  form.append('description', opts.meta.description);
+  form.append('source', opts.meta.source);
+  form.append('website', ''); // honeypot must remain empty
+  if (opts.meta.contactEmail) form.append('contactEmail', opts.meta.contactEmail);
+  if (opts.diagnostics) form.append('diagnostics', JSON.stringify(opts.diagnostics));
+  if (opts.bundleZip) {
+    const ab = opts.bundleZip.bytes.buffer.slice(
+      opts.bundleZip.bytes.byteOffset,
+      opts.bundleZip.bytes.byteOffset + opts.bundleZip.bytes.byteLength,
+    ) as ArrayBuffer;
+    form.append('bundle', new Blob([ab], { type: 'application/zip' }), opts.bundleZip.name);
+  }
+
+  const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+  const timer = controller ? setTimeout(() => controller.abort(), opts.timeoutMs ?? 20000) : null;
+  try {
+    const res = await fetch(endpoint, {
+      method: 'POST',
+      body: form,
+      signal: controller?.signal,
+    });
+    const contentType = res.headers.get('content-type') || '';
+    const payload = contentType.includes('application/json') ? ((await res.json()) as Record<string, unknown>) : null;
+    if (!res.ok || !payload || payload.ok !== true) {
+      const errMsg =
+        (payload && typeof payload.error === 'string' && payload.error) ||
+        (res.status === 404 || res.status === 405 || res.status === 503
+          ? 'Online submission endpoint is unavailable in this environment.'
+          : `Submission failed (HTTP ${res.status}).`);
+      return {
+        ok: false,
+        status: res.status,
+        error: errMsg,
+        fallbackRequired:
+          Boolean(payload?.fallback) || res.status === 404 || res.status === 405 || res.status === 502 || res.status === 503,
+      };
+    }
+    return {
+      ok: true,
+      id: typeof payload.id === 'string' ? payload.id : undefined,
+      delivered: Array.isArray(payload.delivered) ? payload.delivered.map(String) : undefined,
+      partial: payload.partial === true,
+      warning: typeof payload.warning === 'string' ? payload.warning : undefined,
+      fallbackRequired: payload.fallback === true,
+      status: res.status,
+    };
+  } catch (err) {
+    const isAbort = err instanceof Error && err.name === 'AbortError';
+    return {
+      ok: false,
+      error: isAbort ? 'Request timed out. You can download the diagnostic ZIP instead.' : 'Could not reach the feedback server (offline or local desktop mode).',
+      fallbackRequired: true,
+    };
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
 }

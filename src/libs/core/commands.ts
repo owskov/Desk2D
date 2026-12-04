@@ -144,6 +144,7 @@ export const COMMAND_CATALOG: CommandMeta[] = [
   { name: 'SVGOUT', aliases: ['EXPORTSVG'], label: 'Export SVG', category: 'file', description: 'Export drawing to vector SVG file' },
   { name: 'SAVE', aliases: ['QSAVE'], label: 'Save Drawing', category: 'file', description: 'Save active drawing in its current format (.dwg, .dxf, or .f2d)', shortcut: 'Ctrl+S' },
   { name: 'HELP', aliases: ['?'], label: 'Help', category: 'settings', description: 'Show command reference and keyboard shortcuts', shortcut: 'F1' },
+  { name: 'FEEDBACK', aliases: ['BUG', 'BUGREPORT', 'FEATUREREQUEST', 'DIAGNOSTICS'], label: 'Bug / Feature', category: 'settings', description: 'Send a bug report or feature request with optional diagnostics and drawing bundle' },
 
   // --- v3.0 COMPLETE 2D AUTOCAD COMMANDS ---
   // DRAW v3
