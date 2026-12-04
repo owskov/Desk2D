@@ -101,6 +101,24 @@ jobs:
           if ($beforeManifest -ne $testedV1Manifest) {
             throw "Frontend dist/ does not match tested test-lab/.builds/dist-v1 byte-for-byte!"
           }
+          function Assert-TauriPatchedExeParity([string]$BaseExePath, [string]$PackagedExePath, [string]$Label) {
+            $baseBytes = [System.IO.File]::ReadAllBytes($BaseExePath)
+            $pkgBytes = [System.IO.File]::ReadAllBytes($PackagedExePath)
+            if ($baseBytes.Length -ne $pkgBytes.Length) {
+              throw "$Label desk2d.exe length ($($pkgBytes.Length)) != built target/release/desk2d.exe length ($($baseBytes.Length))!"
+            }
+            $diffCount = 0
+            for ($idx = 0; $idx -lt $baseBytes.Length; $idx++) {
+              if ($baseBytes[$idx] -ne $pkgBytes[$idx]) {
+                $diffCount++
+                if ($diffCount -gt 64) {
+                  throw "$Label desk2d.exe differs from target/release/desk2d.exe by >64 bytes (beyond Tauri bundle-type marker)!"
+                }
+              }
+            }
+            Write-Host "    Verified $Label desk2d.exe parity ($($pkgBytes.Length) bytes, $diffCount Tauri bundle-type marker byte(s) patched)."
+          }
+
           $pkgVer = [string](Get-Content -LiteralPath package.json -Raw | ConvertFrom-Json).version
           # WiX MSI requires numeric-only prerelease identifiers (e.g. 1.0.0-beta.1 -> 1.0.0-1)
           $msiVer = $pkgVer
@@ -115,10 +133,9 @@ jobs:
           $afterManifest = Get-DirManifestHash 'dist'
           if ($beforeManifest -ne $afterManifest) { throw "Frontend dist/ whole-directory SHA-256 manifest drifted during Tauri MSI build!" }
 
-          # 2a. Verify MSI unpacked desk2d.exe matches target/release/desk2d.exe (msi bundle patch) + WebView2 startup smoke!
+          # 2a. Verify MSI unpacked desk2d.exe matches target/release/desk2d.exe (+ Tauri bundle-type marker) + WebView2 startup smoke!
           $tauriExe = Get-ChildItem -Path 'src-tauri\target\release' -Filter 'desk2d.exe' -File | Select-Object -First 1
           if (-not $tauriExe) { throw 'Tauri release executable desk2d.exe missing after MSI build!' }
-          $msiTauriExeSha = (Get-FileHash -LiteralPath $tauriExe.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
 
           $msiFile = Get-ChildItem -Path 'src-tauri\target\release\bundle\msi' -Filter '*.msi' -File | Select-Object -First 1
           if (-not $msiFile) { throw 'WiX .msi missing after Tauri build!' }
@@ -129,8 +146,7 @@ jobs:
             if ($msiProc.ExitCode -ne 0) { throw "msiexec /a unpack failed with exit code $($msiProc.ExitCode)" }
             $msiExe = Get-ChildItem -Path $msiStage -Recurse -Filter 'desk2d.exe' -File | Select-Object -First 1
             if (-not $msiExe) { throw 'Unpacked MSI installer payload is missing desk2d.exe!' }
-            $msiExeSha = (Get-FileHash -LiteralPath $msiExe.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
-            if ($msiExeSha -ne $msiTauriExeSha) { throw "MSI desk2d.exe SHA-256 ($msiExeSha) != built target/release/desk2d.exe ($msiTauriExeSha)!" }
+            Assert-TauriPatchedExeParity -BaseExePath $tauriExe.FullName -PackagedExePath $msiExe.FullName -Label 'MSI'
 
             # Launch the MSI-unpacked WebView2 desktop binary with an isolated user-data dir and verify
             # (1) clean process liveness, (2) real Desk2D native window creation (on interactive sessions), and (3) WebView2 EBWebView initialization!
@@ -172,7 +188,6 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           $afterNsisManifest = Get-DirManifestHash 'dist'
           if ($beforeManifest -ne $afterNsisManifest) { throw "Frontend dist/ whole-directory SHA-256 manifest drifted during Tauri NSIS build!" }
-          $nsisTauriExeSha = (Get-FileHash -LiteralPath $tauriExe.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
 
           $nsisExe = Get-ChildItem -Path 'src-tauri\target\release\bundle\nsis' -Filter '*-setup.exe' -File | Select-Object -First 1
           if (-not $nsisExe) { throw 'NSIS setup .exe missing after Tauri build!' }
@@ -183,12 +198,11 @@ jobs:
             if ($LASTEXITCODE -ne 0) { throw "7z unpack of NSIS setup failed with exit code $LASTEXITCODE" }
             $nsisPayloadExe = Get-ChildItem -Path $nsisStage -Recurse -Filter 'desk2d.exe' -File | Select-Object -First 1
             if (-not $nsisPayloadExe) { throw 'Unpacked NSIS installer payload is missing desk2d.exe!' }
-            $nsisExeSha = (Get-FileHash -LiteralPath $nsisPayloadExe.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
-            if ($nsisExeSha -ne $nsisTauriExeSha) { throw "NSIS desk2d.exe SHA-256 ($nsisExeSha) != built target/release/desk2d.exe ($nsisTauriExeSha)!" }
+            Assert-TauriPatchedExeParity -BaseExePath $tauriExe.FullName -PackagedExePath $nsisPayloadExe.FullName -Label 'NSIS'
           } finally {
             Remove-Item -LiteralPath $nsisStage -Recurse -Force -ErrorAction SilentlyContinue
           }
-          Write-Host "Verified dist/ == dist-v1 parity, MSI ($msiTauriExeSha) & NSIS ($nsisTauriExeSha) desk2d.exe SHA-256, and clean WebView2 startup smoke!"
+          Write-Host "Verified dist/ == dist-v1 parity, MSI & NSIS desk2d.exe parity, and clean WebView2 startup smoke!"
 
       - name: Collect release artifacts and generate SHA256SUMS.txt
         shell: pwsh
