@@ -101,6 +101,11 @@ import {
   tryHandleV4CommandPoint,
   tryStartV4Command,
 } from './v4Commands';
+import {
+  tryHandleV5CommandInput,
+  tryHandleV5CommandPoint,
+  tryStartV5Command,
+} from './v5Commands';
 
 export interface CommandOptionChip {
   label: string;
@@ -238,7 +243,8 @@ export interface CommandActionResult {
     | 'aliases'
     | 'field'
     | 'attributes'
-    | 'v4Studio';
+    | 'v4Studio'
+    | 'v5Studio';
   zoomAction?: 'extents' | 'all' | { window: [Point2D, Point2D] } | { factor: number };
   exportAction?:
     | 'new'
@@ -251,12 +257,14 @@ export interface CommandActionResult {
     | 'saveCanonicalGit'
     | 'imageAttach'
     | 'pdfImport'
+    | 'pdfAttach'
     | 'xrefAttach'
     | 'etransmit'
     | 'wblock'
     | 'saveTemplate'
     | 'shareViewer'
     | 'importRedlines'
+    | 'toggleLanguage'
     | 'oops'
     | 'toggleQuickMeasure'
     | 'layUniso'
@@ -396,6 +404,8 @@ export function startCommand(
   if (v3Start) return v3Start;
   const v4Start = tryStartV4Command(name, doc, selectedIds);
   if (v4Start) return v4Start;
+  const v5Start = tryStartV5Command(name, doc, selectedIds);
+  if (v5Start) return v5Start;
   const selEntities = doc.entities.filter(
     (e) =>
       selectedIds.has(e.id) &&
@@ -1590,6 +1600,8 @@ export function handleCommandPoint(
   if (v3Pt) return v3Pt;
   const v4Pt = tryHandleV4CommandPoint(state, worldPt, doc, pickTol);
   if (v4Pt) return v4Pt;
+  const v5Pt = tryHandleV5CommandPoint(state, worldPt, doc);
+  if (v5Pt) return v5Pt;
   const base = () => makeBaseProps(doc);
   const prec = doc.settings.precision;
 
@@ -3242,6 +3254,8 @@ export function handleCommandInput(
   if (v3In) return v3In;
   const v4In = tryHandleV4CommandInput(state, rawInput, doc);
   if (v4In) return v4In;
+  const v5In = tryHandleV5CommandInput(state, rawInput, doc);
+  if (v5In) return v5In;
   const trimmed = rawInput.trim();
   const upper = trimmed.toUpperCase();
   const base = () => makeBaseProps(doc);
@@ -4998,6 +5012,7 @@ export function computeCommandPreview(
 
     case 'RECTANG':
     case 'ZOOM':
+    case 'PDFCLIP':
       if (state.points.length === 1) {
         entities.push({ ...base(), type: 'polyline', vertices: makeRectVerts(state.points[0], cursor), closed: true });
       }

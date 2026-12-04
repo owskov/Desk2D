@@ -1406,18 +1406,30 @@ const DIST_BASE = [
 const DIST_EXT = [0, 0, 0, 0, 1, 1, 2, 2, 3, 3, 4, 4, 5, 5, 6, 6, 7, 7, 8, 8, 9, 9, 10, 10, 11, 11, 12, 12, 13, 13];
 const CL_ORDER = [16, 17, 18, 0, 8, 7, 9, 6, 10, 5, 11, 4, 12, 3, 13, 2, 14, 1, 15];
 
-function inflateZlibSync(zbytes: Uint8Array): Uint8Array | null {
-  if (zbytes.length < 6) return null;
-  const cmf = zbytes[0];
-  const flg = zbytes[1];
-  if ((cmf & 0x0f) !== 8 || ((cmf << 8) + flg) % 31 !== 0) return null;
-  let bytePos = (flg & 0x20) !== 0 ? 6 : 2;
+const MAX_INFLATE_BYTES = 64 * 1024 * 1024;
+
+interface InflateDetailedResult {
+  data: Uint8Array;
+  endOffset: number;
+}
+
+function inflateRawDetailedSync(
+  rawBytes: Uint8Array,
+  startOffset = 0,
+  maxOutBytes = MAX_INFLATE_BYTES,
+): InflateDetailedResult | null {
+  let bytePos = startOffset;
   let bitBuf = 0;
   let bitCnt = 0;
+  let truncated = false;
+
   const readBits = (n: number): number => {
     while (bitCnt < n) {
-      if (bytePos >= zbytes.length) return 0;
-      bitBuf |= zbytes[bytePos++] << bitCnt;
+      if (bytePos >= rawBytes.length) {
+        truncated = true;
+        return -1;
+      }
+      bitBuf |= rawBytes[bytePos++] << bitCnt;
       bitCnt += 8;
     }
     const v = bitBuf & ((1 << n) - 1);
@@ -1430,7 +1442,9 @@ function inflateZlibSync(zbytes: Uint8Array): Uint8Array | null {
     let first = 0;
     let idx = 0;
     for (let len = 1; len <= 15; len++) {
-      code |= readBits(1);
+      const bit = readBits(1);
+      if (bit < 0) return -1;
+      code |= bit;
       const count = t.counts[len];
       if (code - count < first) return t.symbols[idx + (code - first)];
       idx += count;
@@ -1440,30 +1454,36 @@ function inflateZlibSync(zbytes: Uint8Array): Uint8Array | null {
     return -1;
   };
 
-  let outCap = Math.max(256, zbytes.length * 4);
+  let outCap = Math.max(256, Math.min(maxOutBytes, Math.max(1, rawBytes.length - startOffset) * 4));
   let out = new Uint8Array(outCap);
   let outLen = 0;
-  const ensure = (extra: number) => {
-    if (outLen + extra <= outCap) return;
-    while (outLen + extra > outCap) outCap *= 2;
+  const ensure = (extra: number): boolean => {
+    if (outLen + extra > maxOutBytes) return false;
+    if (outLen + extra <= outCap) return true;
+    while (outLen + extra > outCap) outCap = Math.min(maxOutBytes, outCap * 2);
     const next = new Uint8Array(outCap);
     next.set(out.subarray(0, outLen));
     out = next;
+    return true;
   };
 
   let bfinal = 0;
   while (!bfinal) {
     bfinal = readBits(1);
     const btype = readBits(2);
+    if (truncated || bfinal < 0 || btype < 0) return null;
     if (btype === 0) {
       bitBuf = 0;
       bitCnt = 0;
-      if (bytePos + 4 > zbytes.length) return null;
-      const len = zbytes[bytePos] | (zbytes[bytePos + 1] << 8);
+      if (bytePos + 4 > rawBytes.length) return null;
+      const len = rawBytes[bytePos] | (rawBytes[bytePos + 1] << 8);
+      const nlen = rawBytes[bytePos + 2] | (rawBytes[bytePos + 3] << 8);
+      // RFC 1951 section 3.2.4: NLEN must be the one's complement of LEN
+      if (((len ^ nlen) & 0xffff) !== 0xffff) return null;
       bytePos += 4;
-      if (bytePos + len > zbytes.length) return null;
-      ensure(len);
-      out.set(zbytes.subarray(bytePos, bytePos + len), outLen);
+      if (bytePos + len > rawBytes.length) return null;
+      if (!ensure(len)) return null;
+      out.set(rawBytes.subarray(bytePos, bytePos + len), outLen);
       outLen += len;
       bytePos += len;
     } else if (btype === 1 || btype === 2) {
@@ -1480,11 +1500,19 @@ function inflateZlibSync(zbytes: Uint8Array): Uint8Array | null {
         litTree = buildHuff(ll, 288);
         distTree = buildHuff(dl, 32);
       } else {
-        const hlit = readBits(5) + 257;
-        const hdist = readBits(5) + 1;
-        const hclen = readBits(4) + 4;
+        const hlitR = readBits(5);
+        const hdistR = readBits(5);
+        const hclenR = readBits(4);
+        if (truncated || hlitR < 0 || hdistR < 0 || hclenR < 0) return null;
+        const hlit = hlitR + 257;
+        const hdist = hdistR + 1;
+        const hclen = hclenR + 4;
         const clLens = new Uint8Array(19);
-        for (let i = 0; i < hclen; i++) clLens[CL_ORDER[i]] = readBits(3);
+        for (let i = 0; i < hclen; i++) {
+          const b = readBits(3);
+          if (b < 0) return null;
+          clLens[CL_ORDER[i]] = b;
+        }
         const clTree = buildHuff(clLens, 19);
         const allLens = new Uint8Array(hlit + hdist);
         let idx = 0;
@@ -1494,15 +1522,25 @@ function inflateZlibSync(zbytes: Uint8Array): Uint8Array | null {
           if (sym < 16) {
             allLens[idx++] = sym;
           } else if (sym === 16) {
-            const rep = readBits(2) + 3;
-            const prev = idx > 0 ? allLens[idx - 1] : 0;
-            for (let r = 0; r < rep && idx < allLens.length; r++) allLens[idx++] = prev;
+            if (idx === 0) return null;
+            const repR = readBits(2);
+            if (repR < 0) return null;
+            const rep = repR + 3;
+            const prev = allLens[idx - 1];
+            if (idx + rep > allLens.length) return null;
+            for (let r = 0; r < rep; r++) allLens[idx++] = prev;
           } else if (sym === 17) {
-            const rep = readBits(3) + 3;
-            idx = Math.min(allLens.length, idx + rep);
+            const repR = readBits(3);
+            if (repR < 0) return null;
+            const rep = repR + 3;
+            if (idx + rep > allLens.length) return null;
+            idx += rep;
           } else if (sym === 18) {
-            const rep = readBits(7) + 11;
-            idx = Math.min(allLens.length, idx + rep);
+            const repR = readBits(7);
+            if (repR < 0) return null;
+            const rep = repR + 11;
+            if (idx + rep > allLens.length) return null;
+            idx += rep;
           }
         }
         litTree = buildHuff(allLens.subarray(0, hlit), hlit);
@@ -1512,20 +1550,25 @@ function inflateZlibSync(zbytes: Uint8Array): Uint8Array | null {
         const sym = decodeSym(litTree);
         if (sym < 0) return null;
         if (sym < 256) {
-          ensure(1);
+          if (!ensure(1)) return null;
           out[outLen++] = sym;
         } else if (sym === 256) {
           break;
         } else {
           const li = sym - 257;
           if (li >= LEN_BASE.length) return null;
-          const length = LEN_BASE[li] + readBits(LEN_EXT[li]);
+          const lenExt = LEN_EXT[li] > 0 ? readBits(LEN_EXT[li]) : 0;
+          if (lenExt < 0) return null;
+          const length = LEN_BASE[li] + lenExt;
           const di = decodeSym(distTree);
           if (di < 0 || di >= DIST_BASE.length) return null;
-          const distance = DIST_BASE[di] + readBits(DIST_EXT[di]);
-          ensure(length);
+          const distExt = DIST_EXT[di] > 0 ? readBits(DIST_EXT[di]) : 0;
+          if (distExt < 0) return null;
+          const distance = DIST_BASE[di] + distExt;
+          if (distance <= 0 || distance > outLen) return null;
+          if (!ensure(length)) return null;
           for (let k = 0; k < length; k++) {
-            out[outLen] = outLen >= distance ? out[outLen - distance] : 0;
+            out[outLen] = out[outLen - distance];
             outLen++;
           }
         }
@@ -1534,7 +1577,90 @@ function inflateZlibSync(zbytes: Uint8Array): Uint8Array | null {
       return null;
     }
   }
-  return out.subarray(0, outLen);
+  // Rewind any whole unread bytes remaining in bitBuf so endOffset points exactly after the DEFLATE stream
+  const unreadWholeBytes = Math.floor(bitCnt / 8);
+  const endOffset = bytePos - unreadWholeBytes;
+  return { data: out.subarray(0, outLen), endOffset };
+}
+
+export function inflateRawSync(
+  rawBytes: Uint8Array,
+  startOffset = 0,
+  maxOutBytes = MAX_INFLATE_BYTES,
+  requireExactConsumption = false,
+): Uint8Array | null {
+  const res = inflateRawDetailedSync(rawBytes, startOffset, maxOutBytes);
+  if (!res) return null;
+  if (requireExactConsumption && res.endOffset !== rawBytes.length) return null;
+  return res.data;
+}
+
+export function inflateZlibSync(zbytes: Uint8Array, maxOutBytes = MAX_INFLATE_BYTES): Uint8Array | null {
+  if (zbytes.length < 6) return null;
+  const cmf = zbytes[0];
+  const flg = zbytes[1];
+  // RFC 1950 §2.2: CM must be 8 (DEFLATE), CINFO must be <= 7 (max 32K window), and (CMF*256 + FLG) % 31 === 0
+  if ((cmf & 0x0f) !== 8 || ((cmf >>> 4) & 0x0f) > 7 || ((cmf << 8) + flg) % 31 !== 0) return null;
+  // RFC 1950: reject unsupported preset dictionary (FDICT)
+  if ((flg & 0x20) !== 0) return null;
+  const res = inflateRawDetailedSync(zbytes, 2, maxOutBytes);
+  if (!res) return null;
+  // Verify exact 4-byte Adler-32 trailer and reject trailing garbage bytes after the zlib stream
+  if (res.endOffset + 4 !== zbytes.length) return null;
+  const expectedAdler =
+    ((zbytes[res.endOffset] << 24) |
+      (zbytes[res.endOffset + 1] << 16) |
+      (zbytes[res.endOffset + 2] << 8) |
+      zbytes[res.endOffset + 3]) >>>
+    0;
+  if (adler32(res.data) !== expectedAdler) return null;
+  return res.data;
+}
+
+export function adler32(bytes: Uint8Array): number {
+  let a = 1;
+  let b = 0;
+  for (let i = 0; i < bytes.length; i++) {
+    a = (a + bytes[i]) % 65521;
+    b = (b + a) % 65521;
+  }
+  return ((b << 16) | a) >>> 0;
+}
+
+/**
+ * Pure-TS synchronous RFC 1950 zlib wrapper using valid uncompressed (stored) DEFLATE blocks.
+ * Readable by every standard zlib decoder (AutoCAD, Node zlib, Python zlib, browser DecompressionStream).
+ */
+export function deflateZlibStoredSync(bytes: Uint8Array): Uint8Array {
+  const MAX_BLOCK = 65535;
+  const blockCount = Math.max(1, Math.ceil(bytes.length / MAX_BLOCK));
+  const out = new Uint8Array(2 + bytes.length + blockCount * 5 + 4);
+  let pos = 0;
+  out[pos++] = 0x78; // CMF: DEFLATE, 32K window
+  out[pos++] = 0x01; // FLG: no preset dict, check bits valid ((0x78<<8)+0x01) % 31 === 0
+  let offset = 0;
+  for (let b = 0; b < blockCount; b++) {
+    const remaining = bytes.length - offset;
+    const len = Math.min(MAX_BLOCK, remaining);
+    const isFinal = b === blockCount - 1 ? 1 : 0;
+    out[pos++] = isFinal; // BFINAL | BTYPE=00 (stored)
+    out[pos++] = len & 0xff;
+    out[pos++] = (len >>> 8) & 0xff;
+    const nlen = (~len) & 0xffff;
+    out[pos++] = nlen & 0xff;
+    out[pos++] = (nlen >>> 8) & 0xff;
+    if (len > 0) {
+      out.set(bytes.subarray(offset, offset + len), pos);
+      pos += len;
+      offset += len;
+    }
+  }
+  const sum = adler32(bytes);
+  out[pos++] = (sum >>> 24) & 0xff;
+  out[pos++] = (sum >>> 16) & 0xff;
+  out[pos++] = (sum >>> 8) & 0xff;
+  out[pos++] = sum & 0xff;
+  return out;
 }
 
 function paethPredictor(a: number, b: number, c: number): number {

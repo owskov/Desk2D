@@ -873,6 +873,116 @@
               ["part", "Pro+", "LISP / API (Pro+)"]
             ]
           }
+        },
+        {
+          "en": {
+            "cap": "1:1 tiled / poster printing across A4/A3 sheets (TILEDPLOT)",
+            "cells": [
+              ["auto", "Auto", "1:1 multi-sheet tiled PDF with overlap & crop marks (TILEDPLOT)"],
+              ["auto", "Auto", "Built-in multi-page tiled printing"],
+              ["auto", "Auto", "Built-in multi-page poster printing"],
+              ["man", "Manual", "Manual viewport tiling across multiple layouts"],
+              ["man", "Manual", "Manual layout sheet tiling"]
+            ]
+          },
+          "da": {
+            "cap": "1:1 flise-/plakatprint over flere A4/A3-ark (TILEDPLOT)",
+            "cells": [
+              ["auto", "Auto", "1:1 flise-PDF med overlap & pasmærker (TILEDPLOT)"],
+              ["auto", "Auto", "Indbygget flerside-fliseprint"],
+              ["auto", "Auto", "Indbygget flerside-plakatprint"],
+              ["man", "Manuel", "Manuel opdeling via flere layout-viewports"],
+              ["man", "Manuel", "Manuel opdeling i layouts"]
+            ]
+          }
+        },
+        {
+          "en": {
+            "cap": "Import & export AutoCAD .ctb / .stb plot style files (PLOTSTYLE)",
+            "cells": [
+              ["auto", "Auto", "Pure-TS .ctb & named .stb import/export + PDF OCG layers & archival XMP/sRGB ICC"],
+              ["no", "No", "Not supported"],
+              ["no", "No", "Not supported"],
+              ["auto", "Auto", "Native .ctb & .stb support"],
+              ["auto", "Auto", "Native .ctb & .stb support"]
+            ]
+          },
+          "da": {
+            "cap": "Import & eksport af AutoCAD .ctb / .stb plot-filer (PLOTSTYLE)",
+            "cells": [
+              ["auto", "Auto", "Ren-TS .ctb & navngivet .stb import/eksport + PDF OCG-lag & arkiv-XMP/sRGB ICC"],
+              ["no", "Nej", "Ikke understøttet"],
+              ["no", "Nej", "Ikke understøttet"],
+              ["auto", "Auto", "Nativ .ctb & .stb understøttelse"],
+              ["auto", "Auto", "Nativ .ctb & .stb understøttelse"]
+            ]
+          }
+        },
+        {
+          "en": {
+            "cap": "Multi-file Sheet Set Manager (SHEETSET)",
+            "cells": [
+              ["auto", "Auto", "Multi-file .f2dst packages, auto-numbering, TOC & merged PDF"],
+              ["no", "No", "Not supported"],
+              ["no", "No", "Not supported"],
+              ["auto", "Auto", "Built-in Sheet Set Manager (.dst)"],
+              ["auto", "Auto", "Built-in Sheet Set Manager (Pro/Premium)"]
+            ]
+          },
+          "da": {
+            "cap": "Multi-fil Sheet Set Manager (SHEETSET)",
+            "cells": [
+              ["auto", "Auto", "Multi-fil .f2dst-pakker, auto-nummerering, TOC & samlet PDF"],
+              ["no", "Nej", "Ikke understøttet"],
+              ["no", "Nej", "Ikke understøttet"],
+              ["auto", "Auto", "Indbygget Sheet Set Manager (.dst)"],
+              ["auto", "Auto", "Indbygget Sheet Set Manager (Pro/Premium)"]
+            ]
+          }
+        },
+        {
+          "en": {
+            "cap": "Raster-to-vector image tracer (IMAGETRACE)",
+            "cells": [
+              ["auto", "Auto", "Built-in IMAGETRACE with threshold, despeckle & arc fitting"],
+              ["no", "No", "Not supported"],
+              ["part", "Pro", "QCAD Pro Trace Bitmap / bmp2dwg"],
+              ["no", "No", "Requires AutoCAD Raster Design"],
+              ["auto", "Auto", "Built-in Image Tracer"]
+            ]
+          },
+          "da": {
+            "cap": "Raster-til-vektor billedsporing (IMAGETRACE)",
+            "cells": [
+              ["auto", "Auto", "Indbygget IMAGETRACE med tærskel, støjfilter & bue-fitting"],
+              ["no", "Nej", "Ikke understøttet"],
+              ["part", "Pro", "QCAD Pro Trace Bitmap / bmp2dwg"],
+              ["no", "Nej", "Kræver AutoCAD Raster Design"],
+              ["auto", "Auto", "Indbygget Image Tracer"]
+            ]
+          }
+        },
+        {
+          "en": {
+            "cap": "Multilingual UI (incl. Danish & English) (LANGUAGE)",
+            "cells": [
+              ["part", "EN / DA", "Core chrome EN/DA toggle (ribbon tabs, status bar, command bar, v5 dialogs; international CAD commands stay active)"],
+              ["auto", "30+ langs", "Community translated into 30+ languages"],
+              ["auto", "25+ langs", "Translated into 25+ languages"],
+              ["auto", "Multi", "Multiple regional language packs"],
+              ["auto", "Multi", "Multiple regional language packs"]
+            ]
+          },
+          "da": {
+            "cap": "Flersproget brugerflade (inkl. dansk & engelsk) (LANGUAGE)",
+            "cells": [
+              ["part", "EN / DA", "EN/DA-skift i kerne-UI (ribbon-faner, statuslinje, kommandolinje, v5-dialoger; internationale CAD-kommandoer virker altid)"],
+              ["auto", "30+ sprog", "Oversat til 30+ sprog"],
+              ["auto", "25+ sprog", "Oversat til 25+ sprog"],
+              ["auto", "Flere", "Flere regionale sprogpakker"],
+              ["auto", "Flere", "Flere regionale sprogpakker"]
+            ]
+          }
         }
       ]
     }

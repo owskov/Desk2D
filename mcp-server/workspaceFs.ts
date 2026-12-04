@@ -17,6 +17,8 @@ export interface WorkspaceSandboxOptions {
   allowWrite?: boolean;
   allowPngRaster?: boolean;
   dwgWasmDir?: string;
+  /** When true, refuse to overwrite existing files atomically via O_EXCL (`flag: 'wx'`) */
+  exclusiveWrite?: boolean;
 }
 
 function normalizeForComparison(p: string): string {
@@ -320,6 +322,7 @@ export function createWorkspaceHostIO(options: WorkspaceSandboxOptions): AgentHo
   const root = path.resolve(options.workspaceRoot);
   const allowWrite = options.allowWrite !== false;
   const allowPngRaster = options.allowPngRaster !== false;
+  const exclusiveWrite = options.exclusiveWrite === true;
   const dwgWasmDir = options.dwgWasmDir ?? locateDefaultDwgWasmDir();
 
   return {
@@ -360,7 +363,7 @@ export function createWorkspaceHostIO(options: WorkspaceSandboxOptions): AgentHo
         if (err instanceof Error && err.message.startsWith('Access denied:')) throw err;
       }
       await fsp.mkdir(path.dirname(resolvedPath), { recursive: true });
-      await fsp.writeFile(resolvedPath, content, 'utf8');
+      await fsp.writeFile(resolvedPath, content, { encoding: 'utf8', flag: exclusiveWrite ? 'wx' : 'w' });
       return { resolvedPath, bytesWritten: bytes };
     },
     async writeBinaryFile(filePath: string, bytes: Uint8Array) {
@@ -378,7 +381,7 @@ export function createWorkspaceHostIO(options: WorkspaceSandboxOptions): AgentHo
         if (err instanceof Error && err.message.startsWith('Access denied:')) throw err;
       }
       await fsp.mkdir(path.dirname(resolvedPath), { recursive: true });
-      await fsp.writeFile(resolvedPath, bytes);
+      await fsp.writeFile(resolvedPath, bytes, { flag: exclusiveWrite ? 'wx' : 'w' });
       return { resolvedPath, bytesWritten: bytes.length };
     },
     ...(allowPngRaster

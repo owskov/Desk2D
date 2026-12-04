@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Point2D, RAD2DEG } from '@geom/index';
-import { CadDocument, DrawingSettings, OsnapModes, worldToUcs } from '@core/index';
+import { AppLanguage, CadDocument, DrawingSettings, OsnapModes, tUi, worldToUcs } from '@core/index';
 
 interface StatusBarProps {
   doc: CadDocument;
@@ -8,6 +8,8 @@ interface StatusBarProps {
   subscribeCursorWorld?: (listener: (pt: Point2D) => void) => () => void;
   selectedCount: number;
   activeZoom?: number;
+  uiLang?: AppLanguage;
+  onToggleLanguage?: () => void;
   onUpdateSettings: (patch: Partial<DrawingSettings>) => void;
   onUpdateOsnap: (patch: Partial<OsnapModes>) => void;
   onSwitchSpace: (space: 'model' | string) => void;
@@ -24,6 +26,8 @@ export const StatusBar: React.FC<StatusBarProps> = React.memo(({
   subscribeCursorWorld,
   selectedCount,
   activeZoom,
+  uiLang = 'en',
+  onToggleLanguage,
   onUpdateSettings,
   onUpdateOsnap,
   onSwitchSpace,
@@ -117,7 +121,7 @@ export const StatusBar: React.FC<StatusBarProps> = React.memo(({
           onClick={() => onUpdateSettings({ gridVisible: !s.gridVisible })}
           title="Display Drawing Grid (F7)"
         >
-          GRID
+          {tUi('status.grid', uiLang)}
         </button>
         <button
           type="button"
@@ -133,7 +137,7 @@ export const StatusBar: React.FC<StatusBarProps> = React.memo(({
           onClick={() => onUpdateSettings({ ortho: !s.ortho, polar: s.ortho ? s.polar : false })}
           title="Restrict Cursor Orthogonally (F8)"
         >
-          ORTHO
+          {tUi('status.ortho', uiLang)}
         </button>
 
         {/* Polar Tracking with angle popover */}
@@ -275,6 +279,17 @@ export const StatusBar: React.FC<StatusBarProps> = React.memo(({
         <button type="button" className="st-btn" onClick={onOpenUnits} title="Drawing Units & DimStyle (UN)">
           {s.units.toUpperCase()}
         </button>
+        {onToggleLanguage && (
+          <button
+            type="button"
+            className="st-btn"
+            data-testid="lang-toggle-btn"
+            onClick={onToggleLanguage}
+            title={`${tUi('status.lang', uiLang)} (LANGUAGE: EN / DA)`}
+          >
+            {uiLang.toUpperCase()}
+          </button>
+        )}
         <button type="button" className="st-btn" onClick={onZoomExtents} title="Click for Zoom Extents">
           {Math.round((activeZoom ?? doc.camera.zoom) * 100)}%
         </button>

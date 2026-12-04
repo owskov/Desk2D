@@ -28,12 +28,14 @@ import {
   TableEntity,
 } from '@core/index';
 import { evaluateTableFormulas, HostHistoryState, parseCsvToTableData, UndoControlMode } from '@scripting/index';
+import { computeTiledPdfGrid } from '@export/index';
 import { V3DialogName, V3Dialogs } from './V3Dialogs';
 
 export type ActiveDialog =
   | null
   | 'plot'
   | 'v4Studio'
+  | 'v5Studio'
   | 'array'
   | 'block'
   | 'insert'
@@ -128,7 +130,7 @@ const HATCH_PATTERNS: HatchPatternName[] = [
 ];
 
 const ENTITY_TYPES: EntityType[] = [
-  'line', 'polyline', 'circle', 'arc', 'ellipse', 'spline', 'mline', 'wipeout', 'table', 'image', 'hatch', 'gradient', 'region', 'dimension', 'tolerance', 'arctext', 'text', 'mtext', 'leader', 'insert', 'xref', 'point', 'xline', 'ray', 'donut',
+  'line', 'polyline', 'circle', 'arc', 'ellipse', 'spline', 'mline', 'wipeout', 'table', 'image', 'pdfunderlay', 'hatch', 'gradient', 'region', 'dimension', 'tolerance', 'arctext', 'text', 'mtext', 'leader', 'insert', 'xref', 'point', 'xline', 'ray', 'donut',
 ];
 
 export const Dialogs: React.FC<DialogsProps> = (props) => {
@@ -137,8 +139,8 @@ export const Dialogs: React.FC<DialogsProps> = (props) => {
   const openerRef = useRef<HTMLElement | null>(null);
 
   // Accessible modal focus management: focus first control inside modal, trap Tab, restore focus on close!
-  // Note: 'v4Studio' is rendered exclusively by <V4StudioDialog> (with its own dialog landmark & focus trap).
-  const isOwnedDialog = Boolean(dialog && dialog !== 'v4Studio');
+  // Note: 'v4Studio' and 'v5Studio' render their own accessible dialog landmark & focus trap.
+  const isOwnedDialog = Boolean(dialog && dialog !== 'v4Studio' && dialog !== 'v5Studio');
   useEffect(() => {
     if (!isOwnedDialog) {
       if (openerRef.current && document.contains(openerRef.current)) {
@@ -182,7 +184,7 @@ export const Dialogs: React.FC<DialogsProps> = (props) => {
     return () => card.removeEventListener('keydown', onKeyDown);
   }, [dialog, isOwnedDialog]);
 
-  if (!dialog || dialog === 'v4Studio') return null;
+  if (!dialog || dialog === 'v4Studio' || dialog === 'v5Studio') return null;
 
   return (
     <div className="modal-backdrop" onMouseDown={onClose}>
@@ -197,6 +199,7 @@ export const Dialogs: React.FC<DialogsProps> = (props) => {
         {dialog === 'plot' && (
           <PlotModal
             doc={doc}
+            initialTiled={props.dialogTab === 'tiled'}
             onClose={onClose}
             onSaveLayout={props.onSaveLayout}
             onExportPdf={props.onExportPdf}
@@ -360,13 +363,35 @@ export const Dialogs: React.FC<DialogsProps> = (props) => {
 
 const PlotModal: React.FC<{
   doc: CadDocument;
+  initialTiled?: boolean;
   onClose: () => void;
   onSaveLayout: (l: LayoutConfig) => void;
   onExportPdf: (l: LayoutConfig) => void;
-}> = ({ doc, onClose, onSaveLayout, onExportPdf }) => {
+}> = ({ doc, initialTiled = false, onClose, onSaveLayout, onExportPdf }) => {
   const initial =
     doc.layouts.find((l) => l.id === doc.activeSpace) ?? doc.layouts[0];
-  const [cfg, setCfg] = useState<LayoutConfig>({ ...initial });
+  const [cfg, setCfg] = useState<LayoutConfig>({
+    ...initial,
+    includeLayers: initial.includeLayers ?? false,
+    pdfA: initial.pdfA ?? false,
+    tiledPrint: initialTiled ? true : Boolean(initial.tiledPrint),
+    tileOverlapMm: initial.tileOverlapMm ?? 10,
+    tileCropMarks: initial.tileCropMarks ?? true,
+    tileScale: initial.tileScale ?? 1,
+  });
+
+  const tileGrid = useMemo(
+    () =>
+      cfg.tiledPrint
+        ? computeTiledPdfGrid(doc, {
+            paperSize: cfg.paperSize,
+            orientation: cfg.orientation,
+            scale: cfg.tileScale && cfg.tileScale > 0 ? cfg.tileScale : 1,
+            overlapMm: cfg.tileOverlapMm ?? 10,
+          })
+        : null,
+    [doc, cfg.tiledPrint, cfg.paperSize, cfg.orientation, cfg.tileScale, cfg.tileOverlapMm],
+  );
 
   return (
     <>
@@ -427,14 +452,60 @@ const PlotModal: React.FC<{
             <input type="checkbox" checked={cfg.showTitleBlock} onChange={(e) => setCfg({ ...cfg, showTitleBlock: e.target.checked })} />
             Include Engineering Title Block
           </label>
+          <label className="check-inline">
+            <input type="checkbox" checked={Boolean(cfg.includeLayers)} onChange={(e) => setCfg({ ...cfg, includeLayers: e.target.checked })} />
+            Include Toggleable CAD Layers (PDF OCG)
+          </label>
+          <label className="check-inline">
+            <input type="checkbox" checked={Boolean(cfg.pdfA)} onChange={(e) => setCfg({ ...cfg, pdfA: e.target.checked })} />
+            Archival XMP + Embedded sRGB ICC Metadata (unembedded Base14 fonts)
+          </label>
+          <label className="check-inline">
+            <input type="checkbox" checked={Boolean(cfg.tiledPrint)} onChange={(e) => setCfg({ ...cfg, tiledPrint: e.target.checked })} />
+            1:1 Tiled / Poster Print (multi-sheet)
+          </label>
         </div>
+        {cfg.tiledPrint && (
+          <>
+            <label>
+              Tiled Scale (1:N, 1 = true 1:1)
+              <input
+                type="number"
+                min={0.1}
+                step={0.5}
+                value={cfg.tileScale ?? 1}
+                onChange={(e) => setCfg({ ...cfg, tileScale: Math.max(0.1, parseFloat(e.target.value) || 1) })}
+              />
+            </label>
+            <label>
+              Tile Overlap (mm)
+              <input
+                type="number"
+                min={0}
+                max={40}
+                step={1}
+                value={cfg.tileOverlapMm ?? 10}
+                onChange={(e) => setCfg({ ...cfg, tileOverlapMm: Math.max(0, Math.min(40, parseFloat(e.target.value) || 0)) })}
+              />
+            </label>
+            <label className="check-inline span-2">
+              <input type="checkbox" checked={cfg.tileCropMarks ?? true} onChange={(e) => setCfg({ ...cfg, tileCropMarks: e.target.checked })} />
+              Print Registration Crosshairs, Cut Marks & Tile Labels
+            </label>
+            {tileGrid && (
+              <div className="span-2" style={{ fontSize: 12 }}>
+                Tiled Poster Grid: <strong>{tileGrid.cols} × {tileGrid.rows} = {tileGrid.totalSheets} {cfg.paperSize} sheet(s)</strong> (1:{tileGrid.scale}, overlap {tileGrid.overlapMm} mm).
+              </div>
+            )}
+          </>
+        )}
       </div>
       <div className="modal-footer">
         <button type="button" className="btn-secondary" onClick={() => { onSaveLayout(cfg); onClose(); }}>
           Update Layout Sheet
         </button>
         <button type="button" className="btn-primary" onClick={() => { onSaveLayout(cfg); onExportPdf(cfg); onClose(); }}>
-          Download Vector PDF
+          {cfg.tiledPrint ? 'Download Tiled PDF' : 'Download Vector PDF'}
         </button>
       </div>
     </>
@@ -1307,11 +1378,31 @@ const MTextModal: React.FC<{
             : 'MILLIMETERS';
   const initH = defaultHeight > 0 ? defaultHeight : units === 'in' ? 0.125 : 12;
   const [text, setText] = useState(`NOTE:\nALL DIMENSIONS IN ${unitWord}`);
+  const textareaRef = useRef<HTMLTextAreaElement | null>(null);
   const [px, setPx] = useState(Number(defaultPos.x.toFixed(3)));
   const [py, setPy] = useState(Number(defaultPos.y.toFixed(3)));
   const [height, setHeight] = useState(initH);
   const [width, setWidth] = useState(Number((initH * 15).toFixed(3)));
   const [rot, setRot] = useState(0);
+
+  const wrapSelection = (before: string, after: string, fallbackInner: string) => {
+    const el = textareaRef.current;
+    if (!el) {
+      setText((v) => `${v}${before}${fallbackInner}${after}`);
+      return;
+    }
+    const start = el.selectionStart ?? text.length;
+    const end = el.selectionEnd ?? text.length;
+    const selected = text.slice(start, end);
+    const inner = selected.length > 0 ? selected : fallbackInner;
+    const next = `${text.slice(0, start)}${before}${inner}${after}${text.slice(end)}`;
+    setText(next);
+    requestAnimationFrame(() => {
+      el.focus();
+      const caret = start + before.length + inner.length + after.length;
+      el.setSelectionRange(caret, caret);
+    });
+  };
 
   return (
     <>
@@ -1320,9 +1411,16 @@ const MTextModal: React.FC<{
         <button type="button" onClick={onClose} aria-label="Close dialog" title="Close (Esc)">✕</button>
       </div>
       <div className="modal-body grid-2">
+        <div className="span-2" style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+          <button type="button" className="mini-btn" onClick={() => wrapSelection('{\\fInter|b1;', '}', 'Bold')}><b>B</b> Bold</button>
+          <button type="button" className="mini-btn" onClick={() => wrapSelection('{\\fInter|i1;', '}', 'Italic')}><i>I</i> Italic</button>
+          <button type="button" className="mini-btn" onClick={() => wrapSelection('\\L', '\\l', 'Underlined')}><u>U</u> Underline</button>
+          <button type="button" className="mini-btn" onClick={() => wrapSelection('\\S', ';', '1/2')}>½ Fraction</button>
+          <button type="button" className="mini-btn" onClick={() => wrapSelection('\n- ', '', 'Bullet item')}>• Bullet</button>
+        </div>
         <label className="span-2">
-          Text Content
-          <textarea rows={4} value={text} onChange={(e) => setText(e.target.value)} />
+          Text Content (supports CAD \L, \f|b1|i1;, \Snum/den; & bullets)
+          <textarea ref={textareaRef} rows={4} value={text} onChange={(e) => setText(e.target.value)} />
         </label>
         <label>Position X<input type="number" step="any" value={px} onChange={(e) => setPx(Number(e.target.value))} /></label>
         <label>Position Y<input type="number" step="any" value={py} onChange={(e) => setPy(Number(e.target.value))} /></label>

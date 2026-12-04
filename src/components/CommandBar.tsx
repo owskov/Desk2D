@@ -1,11 +1,12 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { CommandMeta, searchCommands } from '@core/index';
+import { AppLanguage, CommandMeta, searchCommands, tUi } from '@core/index';
 import { ActiveCommandState } from '../engine/commandRunner';
 
 interface CommandBarProps {
   logs: string[];
   activeCommand: ActiveCommandState | null;
   customAliases?: Record<string, string>;
+  uiLang?: AppLanguage;
   inputRef: React.RefObject<HTMLInputElement | null>;
   onSubmit: (value: string) => void;
   onOptionClick: (keyword: string) => void;
@@ -16,6 +17,7 @@ export const CommandBar: React.FC<CommandBarProps> = ({
   logs,
   activeCommand,
   customAliases,
+  uiLang = 'en',
   inputRef,
   onSubmit,
   onOptionClick,
@@ -152,7 +154,11 @@ export const CommandBar: React.FC<CommandBarProps> = ({
       {/* Prompt + Clickable Option Chips + Input */}
       <div className="cli-input-row">
         <span className="cli-prompt" data-testid="cli-prompt">
-          {activeCommand ? activeCommand.prompt : 'Command (type L, C, PL, TR, F, O, (lisp)...):'}
+          {activeCommand
+            ? activeCommand.prompt
+            : uiLang === 'da'
+              ? 'Kommando (skriv L, C, PL, TR, F, O, (lisp)...):'
+              : 'Command (type L, C, PL, TR, F, O, (lisp)...):'}
         </span>
 
         {activeCommand && activeCommand.options.length > 0 && (
@@ -178,7 +184,15 @@ export const CommandBar: React.FC<CommandBarProps> = ({
           value={text}
           onChange={(e) => setText(e.target.value)}
           onKeyDown={handleKeyDown}
-          placeholder={activeCommand ? 'Enter coordinate, M2P, FROM, distance, or option...' : 'Type a command, alias, or (CAD LISP)...'}
+          placeholder={
+            activeCommand
+              ? uiLang === 'da'
+                ? 'Indtast koordinat, M2P, FROM, afstand eller valgmulighed...'
+                : 'Enter coordinate, M2P, FROM, distance, or option...'
+              : uiLang === 'da'
+                ? tUi('cli.placeholder', 'da')
+                : 'Type a command, alias, or (CAD LISP)...'
+          }
           spellCheck={false}
           autoComplete="off"
         />

@@ -1,8 +1,10 @@
 import {
+  booleanLoops2D,
   dist,
   fitArcsToMicroSegments,
   Point2D,
   pt,
+  rotatePoint,
   simplifyPolylineDP,
   traceBinaryMaskToPolygons,
 } from '@geom/index';
@@ -12,9 +14,11 @@ import {
   createId,
   DwgCompareResult,
   hexToRgb,
+  ImageEntity,
   makeBaseProps,
   scaleEntity,
 } from '@core/index';
+import { decodeImageDataUrlForPdf } from './pdfUnicodeAndImages';
 
 /**
  * FR-032: 2-Point Calibration for imported PDFs, images, or arbitrary entity selections.
@@ -98,6 +102,208 @@ export function vectorizeRasterMaskToDocument(
     vertices: loop.map((p) => ({ x: p.x + origin.x, y: p.y + origin.y })),
   }));
   return { doc: { ...doc, entities: [...doc.entities, ...added] }, createdCount: added.length };
+}
+
+export interface ImageTraceOptions {
+  /** Grayscale luminance threshold 0..255 (default 128). Pixels darker than threshold become foreground (unless invert=true). */
+  threshold?: number;
+  /** Invert foreground/background selection (trace bright lines on dark background). */
+  invert?: boolean;
+  /** Remove isolated 1-pixel speckles before marching squares (default true). */
+  despeckle?: boolean;
+  /** Douglas-Peucker simplification tolerance in pixels (default 1.0). */
+  simplifyEpsilon?: number;
+  /** Minimum polygon area in square pixels to keep (default 4). */
+  minAreaPx?: number;
+  /** Fit smooth circular arcs to traced micro-segments (default false). */
+  fitArcs?: boolean;
+  /** Target CAD layer for traced polylines (default 'TRACED_VECTORS'). */
+  layer?: string;
+}
+
+/**
+ * GAP-01: Convert RGBA pixel buffer into a binary foreground mask with optional inversion & despeckle.
+ */
+export function rgbaToBinaryMask(
+  rgba: Uint8ClampedArray | Uint8Array,
+  width: number,
+  height: number,
+  options?: Pick<ImageTraceOptions, 'threshold' | 'invert' | 'despeckle'>,
+): Uint8Array {
+  const count = width * height;
+  const mask = new Uint8Array(count);
+  if (width < 2 || height < 2 || rgba.length < count * 4) return mask;
+  const thresh = Math.max(0, Math.min(255, options?.threshold ?? 128));
+  const invert = Boolean(options?.invert);
+  for (let i = 0; i < count; i++) {
+    const off = i * 4;
+    const alpha = rgba[off + 3];
+    if (alpha < 16) {
+      mask[i] = 0;
+      continue;
+    }
+    const lum = 0.299 * rgba[off] + 0.587 * rgba[off + 1] + 0.114 * rgba[off + 2];
+    const fg = invert ? lum >= thresh : lum < thresh;
+    mask[i] = fg ? 1 : 0;
+  }
+  if (options?.despeckle ?? true) {
+    const cleaned = new Uint8Array(mask);
+    for (let y = 1; y < height - 1; y++) {
+      for (let x = 1; x < width - 1; x++) {
+        const idx = y * width + x;
+        const n =
+          mask[idx - 1] +
+          mask[idx + 1] +
+          mask[idx - width] +
+          mask[idx + width] +
+          mask[idx - width - 1] +
+          mask[idx - width + 1] +
+          mask[idx + width - 1] +
+          mask[idx + width + 1];
+        if (mask[idx] === 1 && n <= 1) cleaned[idx] = 0;
+        else if (mask[idx] === 0 && n >= 7) cleaned[idx] = 1;
+      }
+    }
+    return cleaned;
+  }
+  return mask;
+}
+
+/**
+ * GAP-01: Headless synchronous PNG data-URL decoder to RGBA buffer (for CLI / Vitest / non-DOM raster tracing).
+ * For JPEG/WebP in browsers, the UI decodes onto an offscreen canvas and passes the RGBA buffer directly.
+ */
+export function decodeRasterDataUrlToRgbaSync(
+  dataUrl: string,
+): { width: number; height: number; rgba: Uint8ClampedArray } | null {
+  const decoded = decodeImageDataUrlForPdf(dataUrl);
+  if (!decoded || decoded.filter) return null; // JPEG (DCTDecode) uses browser canvas decoding
+  const { width, height, data, colorSpace, softMask } = decoded;
+  const count = width * height;
+  const rgba = new Uint8ClampedArray(count * 4);
+  if (colorSpace === '/DeviceRGB' && data.length >= count * 3) {
+    for (let i = 0; i < count; i++) {
+      rgba[i * 4] = data[i * 3];
+      rgba[i * 4 + 1] = data[i * 3 + 1];
+      rgba[i * 4 + 2] = data[i * 3 + 2];
+      rgba[i * 4 + 3] = softMask && i < softMask.data.length ? softMask.data[i] : 255;
+    }
+    return { width, height, rgba };
+  }
+  if (colorSpace === '/DeviceGray' && data.length >= count) {
+    for (let i = 0; i < count; i++) {
+      const g = data[i];
+      rgba[i * 4] = g;
+      rgba[i * 4 + 1] = g;
+      rgba[i * 4 + 2] = g;
+      rgba[i * 4 + 3] = softMask && i < softMask.data.length ? softMask.data[i] : 255;
+    }
+    return { width, height, rgba };
+  }
+  return null;
+}
+
+/**
+ * GAP-01: Trace an attached `ImageEntity` into world-space CAD polylines aligned to the image's
+ * position, width, height, and rotation. Accepts an explicit RGBA pixel buffer (browser canvas)
+ * or synchronously decodes PNG data URLs headlessly.
+ */
+export function traceImageUnderlayEntity(
+  doc: CadDocument,
+  image: ImageEntity,
+  pixels?: { width: number; height: number; rgba: Uint8ClampedArray | Uint8Array } | null,
+  options?: ImageTraceOptions,
+): { doc: CadDocument; createdIds: string[]; createdEntities: CadEntity[]; contourCount: number } {
+  const source = pixels ?? decodeRasterDataUrlToRgbaSync(image.dataUrl);
+  if (!source || source.width < 2 || source.height < 2) {
+    return { doc, createdIds: [], createdEntities: [], contourCount: 0 };
+  }
+
+  const mask = rgbaToBinaryMask(source.rgba, source.width, source.height, options);
+  const eps = Math.max(0.1, options?.simplifyEpsilon ?? 1.0);
+  const minAreaPx = Math.max(0, options?.minAreaPx ?? 4);
+  const rawPolys = traceBinaryMaskToPolygons(source.width, source.height, mask, 1, eps);
+  if (rawPolys.length === 0) {
+    return { doc, createdIds: [], createdEntities: [], contourCount: 0 };
+  }
+
+  const targetLayer = options?.layer?.trim() || 'TRACED_VECTORS';
+  const hasLayer = doc.layers.some((l) => l.name.toLowerCase() === targetLayer.toLowerCase());
+  const nextLayers = hasLayer
+    ? doc.layers
+    : [
+        ...doc.layers,
+        {
+          name: targetLayer,
+          color: '#38bdf8',
+          linetype: 'CONTINUOUS' as const,
+          lineweight: 0.25,
+          visible: true,
+          frozen: false,
+          locked: false,
+          printable: true,
+        },
+      ];
+
+  const base = makeBaseProps(doc);
+  const scaleX = image.width / source.width;
+  const scaleY = image.height / source.height;
+  const rot = image.rotation || 0;
+  const createdEntities: CadEntity[] = [];
+  const createdIds: string[] = [];
+
+  for (const loop of rawPolys) {
+    if (loop.length < 3) continue;
+    // Signed shoelace area in pixel space for noise filtering
+    let area2 = 0;
+    for (let i = 0; i < loop.length; i++) {
+      const a = loop[i];
+      const b = loop[(i + 1) % loop.length];
+      area2 += a.x * b.y - b.x * a.y;
+    }
+    if (Math.abs(area2) * 0.5 < minAreaPx) continue;
+
+    const rawWorldPts = loop.map((p) => {
+      // Marching squares puts pixel centers at integer indices; shift (+0.5, -0.5) so pixel (x,y) aligns to [0..W, 0..H]
+      const pxX = Math.max(0, Math.min(source.width, p.x + 0.5));
+      const pxY = Math.max(0, Math.min(source.height, p.y - 0.5));
+      const local = pt(pxX * scaleX, pxY * scaleY);
+      const rotated = Math.abs(rot) > 1e-9 ? rotatePoint(local, pt(0, 0), rot) : local;
+      return { x: image.position.x + rotated.x, y: image.position.y + rotated.y };
+    });
+
+    const clippedLoops =
+      image.clipPolygon && image.clipPolygon.length >= 3
+        ? booleanLoops2D([rawWorldPts], [image.clipPolygon.map((p) => ({ x: p.x, y: p.y }))], 'intersect')
+        : [rawWorldPts];
+
+    for (const worldPts of clippedLoops) {
+      if (worldPts.length < 3) continue;
+      const vertices = options?.fitArcs
+        ? fitArcsToMicroSegments(worldPts, Math.max(0.05, eps * Math.max(scaleX, scaleY)))
+        : worldPts;
+      const id = createId();
+      createdIds.push(id);
+      createdEntities.push({
+        ...base,
+        id,
+        layer: hasLayer ? doc.layers.find((l) => l.name.toLowerCase() === targetLayer.toLowerCase())!.name : targetLayer,
+        type: 'polyline',
+        closed: true,
+        vertices,
+      });
+    }
+  }
+
+  if (createdEntities.length === 0) {
+    return { doc, createdIds: [], createdEntities: [], contourCount: 0 };
+  }
+  return {
+    doc: { ...doc, layers: nextLayers, entities: [...doc.entities, ...createdEntities] },
+    createdIds,
+    createdEntities,
+    contourCount: createdEntities.length,
+  };
 }
 
 // ============================================================================

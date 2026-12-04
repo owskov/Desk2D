@@ -1,0 +1,313 @@
+import {
+  CadDocument,
+  createDefaultLayouts,
+  createId,
+  LayoutConfig,
+  makeBaseProps,
+  TableEntity,
+} from '@core/index';
+import { exportMultiDocumentPdf, PdfExportOptions } from './multiPagePdf';
+import { deserializeProject } from './projectIO';
+
+/**
+ * GAP-09: Multi-File Sheet Set Manager (`.f2dst` project package).
+ * Organizes layouts across multiple separate `.f2d`/`.dxf` drawings with shared project metadata,
+ * automatic sheet numbering, Table-of-Contents generation, and combined multi-file Vector PDF publishing.
+ */
+
+export interface SheetSetEntry {
+  id: string;
+  sheetNumber: string;
+  sheetTitle: string;
+  fileName: string;
+  layoutId: string;
+  layoutName: string;
+  revision: string;
+  /** Embedded CadDocument snapshot so multi-file publish works 100% offline in browsers & desktop */
+  doc: CadDocument;
+}
+
+export interface SheetSetProject {
+  format: 'Desk2DSheetSet';
+  version: 1;
+  name: string;
+  projectNumber: string;
+  client: string;
+  author: string;
+  numberingPrefix: string;
+  numberingStart: number;
+  numberingPad: number;
+  customFields: Record<string, string>;
+  sheets: SheetSetEntry[];
+  updatedAt: string;
+}
+
+export function createSheetSetProject(
+  name = 'Untitled Sheet Set',
+  initialDocs?: ReadonlyArray<{ fileName: string; doc: CadDocument }>,
+): SheetSetProject {
+  const project: SheetSetProject = {
+    format: 'Desk2DSheetSet',
+    version: 1,
+    name,
+    projectNumber: 'PRJ-001',
+    client: '',
+    author: 'Desk2D',
+    numberingPrefix: 'A-',
+    numberingStart: 1,
+    numberingPad: 3,
+    customFields: {},
+    sheets: [],
+    updatedAt: new Date().toISOString(),
+  };
+
+  if (initialDocs) {
+    for (const item of initialDocs) {
+      addDocumentToSheetSet(project, item.fileName, item.doc);
+    }
+    autoNumberSheetSet(project);
+  }
+  return project;
+}
+
+export function addDocumentToSheetSet(
+  project: SheetSetProject,
+  fileName: string,
+  doc: CadDocument,
+): SheetSetProject {
+  const layouts = doc.layouts.length > 0 ? doc.layouts : [createDefaultLayouts()[0]];
+  for (const lay of layouts) {
+    const seq = project.numberingStart + project.sheets.length;
+    const sheetNumber = `${project.numberingPrefix}${String(seq).padStart(project.numberingPad, '0')}`;
+    project.sheets.push({
+      id: createId(),
+      sheetNumber,
+      sheetTitle: lay.title || doc.name || lay.name,
+      fileName,
+      layoutId: lay.id,
+      layoutName: lay.name,
+      revision: lay.revision || 'A',
+      doc,
+    });
+  }
+  project.updatedAt = new Date().toISOString();
+  return project;
+}
+
+export function autoNumberSheetSet(
+  project: SheetSetProject,
+  prefix = project.numberingPrefix,
+  start = project.numberingStart,
+  pad = project.numberingPad,
+): SheetSetProject {
+  project.numberingPrefix = prefix;
+  project.numberingStart = Math.max(1, Math.floor(start));
+  project.numberingPad = Math.max(1, Math.min(6, Math.floor(pad)));
+  project.sheets.forEach((s, idx) => {
+    s.sheetNumber = `${project.numberingPrefix}${String(project.numberingStart + idx).padStart(project.numberingPad, '0')}`;
+  });
+  project.updatedAt = new Date().toISOString();
+  return project;
+}
+
+export function reorderSheetSetEntry(
+  project: SheetSetProject,
+  fromIndex: number,
+  toIndex: number,
+): SheetSetProject {
+  if (
+    fromIndex < 0 ||
+    toIndex < 0 ||
+    fromIndex >= project.sheets.length ||
+    toIndex >= project.sheets.length ||
+    fromIndex === toIndex
+  ) {
+    return project;
+  }
+  const [moved] = project.sheets.splice(fromIndex, 1);
+  project.sheets.splice(toIndex, 0, moved);
+  project.updatedAt = new Date().toISOString();
+  return project;
+}
+
+export function removeSheetSetEntry(project: SheetSetProject, entryId: string): SheetSetProject {
+  project.sheets = project.sheets.filter((s) => s.id !== entryId);
+  project.updatedAt = new Date().toISOString();
+  return project;
+}
+
+function expandSheetFields(raw: string, project: SheetSetProject, sheet: SheetSetEntry, idx: number): string {
+  const map: Record<string, string> = {
+    SheetNumber: sheet.sheetNumber,
+    SheetTitle: sheet.sheetTitle,
+    SheetIndex: String(idx + 1),
+    TotalSheets: String(project.sheets.length),
+    ProjectName: project.name,
+    ProjectNumber: project.projectNumber,
+    Client: project.client,
+    Author: project.author,
+    Revision: sheet.revision,
+    ...project.customFields,
+  };
+  return raw.replace(/%([A-Za-z0-9_]+)%/g, (full, key) =>
+    Object.prototype.hasOwnProperty.call(map, key) ? map[key] : full,
+  );
+}
+
+/**
+ * Generate a CAD `TABLE` entity containing the Sheet Set Table of Contents (Index Sheet).
+ */
+export function generateSheetSetTocTable(
+  targetDoc: CadDocument,
+  project: SheetSetProject,
+  position: { x: number; y: number } = { x: 0, y: 0 },
+): TableEntity {
+  const th = Math.max(2.5, targetDoc.settings.textHeight || 3);
+  const cells: string[][] = [
+    ['SHEET NO.', 'SHEET TITLE', 'DRAWING FILE', 'LAYOUT', 'REV'],
+    ...project.sheets.map((s) => [s.sheetNumber, s.sheetTitle, s.fileName, s.layoutName, s.revision]),
+  ];
+  const base = makeBaseProps(targetDoc);
+  return {
+    ...base,
+    id: createId(),
+    type: 'table',
+    position,
+    rows: cells.length,
+    cols: 5,
+    colWidths: [th * 12, th * 24, th * 20, th * 12, th * 7],
+    rowHeights: Array.from({ length: cells.length }, () => th * 2.5),
+    cells,
+    textHeight: th,
+    title: `${project.name} — SHEET INDEX (${project.projectNumber})`,
+  };
+}
+
+/**
+ * Publish all sheets across all drawings in the Sheet Set into a single combined multi-page Vector PDF.
+ */
+export function publishSheetSetToPdf(
+  project: SheetSetProject,
+  options?: PdfExportOptions,
+): Uint8Array {
+  if (project.sheets.length === 0) {
+    throw new Error('SHEETSET: add at least one sheet before publishing.');
+  }
+  const resolved = project.sheets.map((entry, idx) => {
+    const baseLayouts =
+      entry.doc.layouts.length > 0 ? entry.doc.layouts : [createDefaultLayouts()[0]];
+    const foundLayout = baseLayouts.find((l) => l.id === entry.layoutId);
+    if (!foundLayout) {
+      throw new Error(
+        `SHEETSET: layout "${entry.layoutName || entry.layoutId}" (id=${entry.layoutId}) was not found in "${entry.fileName}".`,
+      );
+    }
+    const patchedLayout: LayoutConfig = {
+      ...foundLayout,
+      title: expandSheetFields(entry.sheetTitle || foundLayout.title, project, entry, idx),
+      drawingNumber: entry.sheetNumber,
+      author: project.author || foundLayout.author,
+      revision: entry.revision || foundLayout.revision,
+    };
+    return { doc: entry.doc, layout: patchedLayout };
+  });
+
+  return exportMultiDocumentPdf(resolved, {
+    includeLayers: options?.includeLayers,
+    pdfA: options?.pdfA,
+    title: options?.title ?? `${project.projectNumber} - ${project.name}`,
+  });
+}
+
+export function serializeSheetSet(project: SheetSetProject): string {
+  return JSON.stringify(project, null, 2) + '\n';
+}
+
+const FORBIDDEN_SHEET_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
+
+export function parseSheetSet(jsonText: string): SheetSetProject {
+  const parsed = JSON.parse(jsonText) as Record<string, unknown>;
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+    throw new Error('Invalid Desk2D Sheet Set (.f2dst) file.');
+  }
+  if (parsed.format !== 'Desk2DSheetSet') {
+    throw new Error('Invalid Desk2D Sheet Set (.f2dst) format identifier.');
+  }
+  if (parsed.version !== 1) {
+    throw new Error(`Unsupported Desk2D Sheet Set (.f2dst) version: ${String(parsed.version)}.`);
+  }
+  if (!Array.isArray(parsed.sheets) || parsed.sheets.length > 500) {
+    throw new Error('Invalid Desk2D Sheet Set (.f2dst) sheets list.');
+  }
+  const numStartRaw = Number(parsed.numberingStart ?? 1);
+  const numPadRaw = Number(parsed.numberingPad ?? 3);
+  if (!Number.isInteger(numStartRaw) || numStartRaw < 1 || numStartRaw > 999999) {
+    throw new Error('Invalid numberingStart in .f2dst file.');
+  }
+  if (!Number.isInteger(numPadRaw) || numPadRaw < 1 || numPadRaw > 6) {
+    throw new Error('Invalid numberingPad in .f2dst file.');
+  }
+
+  const customFields: Record<string, string> = {};
+  if (parsed.customFields !== undefined) {
+    if (!parsed.customFields || typeof parsed.customFields !== 'object' || Array.isArray(parsed.customFields)) {
+      throw new Error('Invalid customFields in .f2dst file.');
+    }
+    for (const [k, v] of Object.entries(parsed.customFields as Record<string, unknown>)) {
+      if (FORBIDDEN_SHEET_KEYS.has(k) || typeof v !== 'string') {
+        throw new Error(`Invalid customFields entry "${k}" in .f2dst file.`);
+      }
+      customFields[k] = v;
+    }
+  }
+
+  const validatedSheets: SheetSetEntry[] = parsed.sheets.map((rawItem, idx) => {
+    if (!rawItem || typeof rawItem !== 'object' || Array.isArray(rawItem)) {
+      throw new Error(`Invalid sheet entry #${idx + 1} in .f2dst file.`);
+    }
+    const item = rawItem as Record<string, unknown>;
+    if (
+      typeof item.id !== 'string' ||
+      !item.id.trim() ||
+      typeof item.sheetNumber !== 'string' ||
+      typeof item.sheetTitle !== 'string' ||
+      typeof item.fileName !== 'string' ||
+      !item.fileName.trim() ||
+      typeof item.layoutId !== 'string' ||
+      !item.layoutId.trim() ||
+      typeof item.layoutName !== 'string' ||
+      typeof item.revision !== 'string' ||
+      !item.doc ||
+      typeof item.doc !== 'object' ||
+      Array.isArray(item.doc)
+    ) {
+      throw new Error(`Malformed sheet entry #${idx + 1} in .f2dst file.`);
+    }
+    const validatedDoc = deserializeProject(JSON.stringify(item.doc), item.fileName);
+    return {
+      id: item.id,
+      sheetNumber: item.sheetNumber,
+      sheetTitle: item.sheetTitle,
+      fileName: item.fileName,
+      layoutId: item.layoutId,
+      layoutName: item.layoutName,
+      revision: item.revision,
+      doc: validatedDoc,
+    };
+  });
+
+  return {
+    format: 'Desk2DSheetSet',
+    version: 1,
+    name: typeof parsed.name === 'string' && parsed.name.trim() ? parsed.name : 'Sheet Set',
+    projectNumber: typeof parsed.projectNumber === 'string' ? parsed.projectNumber : 'PRJ-001',
+    client: typeof parsed.client === 'string' ? parsed.client : '',
+    author: typeof parsed.author === 'string' ? parsed.author : 'Desk2D',
+    numberingPrefix: typeof parsed.numberingPrefix === 'string' ? parsed.numberingPrefix : 'A-',
+    numberingStart: numStartRaw,
+    numberingPad: numPadRaw,
+    customFields,
+    sheets: validatedSheets,
+    updatedAt: typeof parsed.updatedAt === 'string' ? parsed.updatedAt : new Date().toISOString(),
+  };
+}

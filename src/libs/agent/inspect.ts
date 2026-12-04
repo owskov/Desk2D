@@ -249,6 +249,19 @@ export function summarizeEntityCompact(entity: CadEntity, doc: CadDocument): Com
         childCount: entity.entities.length,
       };
       break;
+    case 'pdfunderlay':
+      geometry = {
+        name: entity.name,
+        fileName: entity.fileName,
+        position: compactPoint(entity.position),
+        pageNumber: entity.pageNumber,
+        pageCount: entity.pageCount,
+        scale: round4(entity.scale),
+        width: round4(entity.width),
+        height: round4(entity.height),
+        snapEnabled: entity.snapEnabled,
+      };
+      break;
   }
 
   return {

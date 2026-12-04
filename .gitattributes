@@ -1,0 +1,5 @@
+# Preserve exact byte-for-byte SHA-256 hashes for public Test Lab corpus fixtures & producer packs on all OSes
+test-lab/corpus/public/** -text
+test-lab/fixtures/packs/** -text
+# Keep POSIX shell launcher LF-only so macOS/Linux /bin/sh never fails on CRLF
+desktop/launch-desk2d.sh text eol=lf
