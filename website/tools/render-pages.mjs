@@ -737,6 +737,7 @@ export function renderHomePage({ t, lang, config, vars, featuresData, videosData
             <div><a class="btn btn--primary btn--lg" href="${esc(config.demo.url)}">${APP_ICON} ${esc(t.s7.browserBtn)}</a></div>
           </div>`
       : '';
+    const primaryHref = config.downloads?.primary?.redirectPath || config.downloads?.primary?.url || '';
     const winBlock = hasDl
       ? `<div class="download-card">
             <div class="download-card__head">
@@ -745,7 +746,7 @@ export function renderHomePage({ t, lang, config, vars, featuresData, videosData
                 <h3>${I(t.s7.winTitle)}</h3>
                 <p class="download-card__meta mono">${esc(lang === 'da' ? config.release.platformDa : config.release.platform)} · ${esc(config.release.license)}</p>
               </div>
-              <a class="btn btn--primary btn--lg" href="${esc(config.downloads.primary.url)}" download>${DL_ICON} ${I(t.s7.winBtn)}</a>
+              <a class="btn btn--primary btn--lg" href="${esc(primaryHref)}" download>${DL_ICON} ${I(t.s7.winBtn)}</a>
             </div>
             ${shaLine}
             <ol class="step-list">
@@ -770,8 +771,9 @@ export function renderHomePage({ t, lang, config, vars, featuresData, videosData
         : '';
       moreCells.push(`<div><h4 class="label mono">${esc(t.s7.winSourceLabel)}</h4><p>${winSrcLink}${esc(winSourceNote)}</p></div>`);
       const inst = config.downloads.installer;
+      const instHref = inst?.redirectPath || inst?.url || '';
       const instHtml = inst?.url
-        ? `<a href="${esc(inst.url)}" download>${esc(t.s7.installerLink)}</a> · <a href="${esc(inst.sha256Url)}">${esc(t.a11y.sha256)}</a> · <a href="${esc(inst.sourceUrl)}"${inst.sourceUrl.startsWith('http') ? ' rel="noopener"' : ''}>${esc(t.s7.sourceLink)}</a>`
+        ? `<a href="${esc(instHref)}" download>${esc(t.s7.installerLink)}</a> · <a href="${esc(inst.sha256Url)}">${esc(t.a11y.sha256)}</a> · <a href="${esc(inst.sourceUrl)}"${inst.sourceUrl.startsWith('http') ? ' rel="noopener"' : ''}>${esc(t.s7.sourceLink)}</a>`
         : esc(installerNote);
       moreCells.push(`<div><h4 class="label mono">${I(t.s7.installerLabel)}</h4><p>${instHtml}</p></div>`);
     } else {

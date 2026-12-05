@@ -232,6 +232,7 @@ try {
 
   const instAloneCfg = JSON.parse(origCfg);
   instAloneCfg.downloads.primary.url = '';
+  instAloneCfg.downloads.primary.redirectPath = '';
   instAloneCfg.downloads.installer.url = 'https://example.com/setup.exe';
   instAloneCfg.downloads.installer.sha256Url = 'https://example.com/setup.exe.sha256';
   instAloneCfg.downloads.installer.sourceUrl = 'https://example.com/setup-src.zip';
@@ -242,6 +243,16 @@ try {
     console.log(`${r.status !== 0 && reason ? '✔ rejected' : '✖ NOT REJECTED BY THE AUDIT'}: installer set without primary ZIP${reason ? ` — ${reason.trim().slice(0, 100)}` : ''}`);
     if (r.status === 0 || !reason) ok = false;
   }
+
+  const badDlRedirectCfg = JSON.parse(origCfg);
+  badDlRedirectCfg.downloads.primary.redirectPath = 'https://evil.example/redirect';
+  fs.writeFileSync(cfgPath, JSON.stringify(badDlRedirectCfg, null, 2));
+  {
+    const r = spawnSync(process.execPath, ['build.mjs'], { cwd: work, encoding: 'utf8' });
+    const reason = `${r.stdout}${r.stderr}`.split(/\r?\n/).find((l) => l.includes('must match /dl/<slug>')) || '';
+    console.log(`${r.status !== 0 && reason ? '✔ rejected' : '✖ NOT REJECTED BY THE AUDIT'}: non-/dl/ download redirectPath${reason ? ` — ${reason.trim().slice(0, 100)}` : ''}`);
+    if (r.status === 0 || !reason) ok = false;
+  }
   fs.writeFileSync(cfgPath, origCfg);
 
   const relPath = path.join(work, 'content', 'releases.json');
@@ -250,10 +261,12 @@ try {
   preCfgForRel.demo.url = '';
   preCfgForRel.demo.sourceUrl = '';
   preCfgForRel.downloads.primary.url = '';
+  preCfgForRel.downloads.primary.redirectPath = '';
   preCfgForRel.downloads.primary.sha256Url = '';
   preCfgForRel.downloads.primary.size = '';
   preCfgForRel.downloads.primary.sourceUrl = '';
   preCfgForRel.downloads.installer.url = '';
+  preCfgForRel.downloads.installer.redirectPath = '';
   preCfgForRel.downloads.installer.sha256Url = '';
   preCfgForRel.downloads.installer.sourceUrl = '';
   preCfgForRel.release.publishedDate = '';
@@ -336,10 +349,12 @@ try {
     c.demo.url = '';
     c.demo.sourceUrl = '';
     c.downloads.primary.url = '';
+    c.downloads.primary.redirectPath = '';
     c.downloads.primary.sha256Url = '';
     c.downloads.primary.size = '';
     c.downloads.primary.sourceUrl = '';
     c.downloads.installer.url = '';
+    c.downloads.installer.redirectPath = '';
     c.downloads.installer.sha256Url = '';
     c.downloads.installer.sourceUrl = '';
     return c;

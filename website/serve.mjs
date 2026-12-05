@@ -8,6 +8,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { effectiveHeaders, parseHeaders } from './tools/headers.mjs';
 import { onRequestOptions as feedbackOptions, onRequestPost as feedbackPost } from './functions/api/feedback.js';
+import { onRequest as dlRequest } from './functions/dl/[target].js';
 
 const SITE_DIR = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.join(SITE_DIR, 'dist');
@@ -24,6 +25,15 @@ const rules = parseHeaders(fs.readFileSync(path.join(ROOT, '_headers'), 'utf8'))
 
 http.createServer(async (req, res) => {
   const url = new URL(req.url, `http://127.0.0.1:${PORT}`);
+  const dlMatch = url.pathname.match(/^\/dl\/([^/]+)$/);
+  if (dlMatch) {
+    const webReq = new Request(url.href, { method: req.method });
+    const webRes = dlRequest({ request: webReq, params: { target: decodeURIComponent(dlMatch[1]) } });
+    const outHeaders = Object.fromEntries(webRes.headers.entries());
+    res.writeHead(webRes.status, outHeaders);
+    res.end(req.method === 'HEAD' ? undefined : Buffer.from(await webRes.arrayBuffer()));
+    return;
+  }
   if (url.pathname === '/api/feedback' && (req.method === 'POST' || req.method === 'OPTIONS')) {
     try {
       const chunks = [];
