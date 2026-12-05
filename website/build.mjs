@@ -806,7 +806,9 @@ for (const file of appFiles) {
       // Static ISO/PDF-A XMP XML namespace URIs (never fetched; identical in nature to xmlns="http://www.w3.org/2000/svg")
       const isStaticXmlNamespace =
         /^http:\/\/(purl\.org\/dc\/elements\/1\.1\/|ns\.adobe\.com\/(xap\/1\.0|pdf\/1\.3)\/)$/i.test(fullUrl);
-      if (!/^(www\.w3\.org|react\.dev)$/i.test(host) && !isStaticXmlNamespace) {
+      // First-party opt-in feedback endpoint used by packaged Tauri desktop builds (never called on web /app/ or in the background)
+      const isFirstPartyFeedbackEndpoint = fullUrl === 'https://desk2d.com/api/feedback';
+      if (!/^(www\.w3\.org|react\.dev)$/i.test(host) && !isStaticXmlNamespace && !isFirstPartyFeedbackEndpoint) {
         problems.push(`${name}: references ${host}`);
       }
     }

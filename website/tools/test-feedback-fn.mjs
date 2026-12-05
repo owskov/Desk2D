@@ -898,4 +898,57 @@ function makeFormReq(fields, files = [], origin = 'https://desk2d.com') {
   assert.match(sentEmails[0].text, /Native Cloudflare Email Sending test report/);
 }
 
-console.log('✔ functions/api/feedback.js passed all 19 tests');
+// 20) Packaged Tauri desktop origins (Windows/macOS/Linux) are allowed while spoofed lookalikes remain rejected
+{
+  const allowedDesktopOrigins = [
+    'http://tauri.localhost',
+    'https://tauri.localhost',
+    'tauri://localhost',
+  ];
+  for (let i = 0; i < allowedDesktopOrigins.length; i++) {
+    const desktopOrigin = allowedDesktopOrigins[i];
+    const optRes = await onRequestOptions({
+      request: new Request('https://desk2d.com/api/feedback', {
+        method: 'OPTIONS',
+        headers: { Origin: desktopOrigin },
+      }),
+      env: {},
+    });
+    assert.equal(optRes.status, 204);
+    assert.equal(optRes.headers.get('Access-Control-Allow-Origin'), desktopOrigin);
+
+    const postReq = makeFormReq(
+      { kind: 'bug', category: 'drawing-editing', description: `Desktop report from ${desktopOrigin}`, source: 'in-app' },
+      [],
+      desktopOrigin,
+    );
+    postReq.headers.set('CF-Connecting-IP', `203.0.113.${210 + i}`);
+    const postRes = await onRequestPost({
+      request: postReq,
+      env: { FEEDBACK_BUCKET: { put: async () => {} } },
+    });
+    assert.equal(postRes.status, 200);
+    assert.equal(postRes.headers.get('Access-Control-Allow-Origin'), desktopOrigin);
+    const body = await postRes.json();
+    assert.equal(body.ok, true);
+  }
+
+  for (const spoofed of ['http://tauri.localhost.evil.example', 'https://tauri.localhost:8443', 'tauri://evil.example']) {
+    const optRes = await onRequestOptions({
+      request: new Request('https://desk2d.com/api/feedback', {
+        method: 'OPTIONS',
+        headers: { Origin: spoofed },
+      }),
+      env: {},
+    });
+    assert.equal(optRes.headers.get('Access-Control-Allow-Origin'), null);
+
+    const postRes = await onRequestPost({
+      request: makeFormReq({ kind: 'bug', description: 'spoofed origin test' }, [], spoofed),
+      env: { FEEDBACK_BUCKET: { put: async () => {} } },
+    });
+    assert.equal(postRes.status, 403);
+  }
+}
+
+console.log('✔ functions/api/feedback.js passed all 20 tests');
