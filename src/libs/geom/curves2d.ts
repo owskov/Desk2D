@@ -1,4 +1,4 @@
-import { Arc2D, Circle2D, CurvePrimitive, Ellipse2D, EPS, Point2D, PolylineVertex, TWO_PI } from './types';
+import { Arc2D, Circle2D, CurvePrimitive, DEG2RAD, Ellipse2D, EPS, Point2D, PolylineVertex, TWO_PI } from './types';
 import {
   add,
   angleBetweenPoints,
@@ -612,6 +612,49 @@ export function rectangAdvancedVertices(
   }
   if (rot === 0) return verts;
   return verts.map((v) => ({ ...rotatePoint(v, corner, rot), bulge: v.bulge }));
+}
+
+export interface RectangBuildResult {
+  vertices: PolylineVertex[];
+  localW: number;
+  localH: number;
+  rotRad: number;
+  hasCornerCut: boolean;
+  hasExplicitNonCardinalRot: boolean;
+}
+
+/**
+ * Shared RECTANG corner-to-corner geometry builder & validator used identically by
+ * live rubber-band preview, live constraint inference, and final command commit.
+ */
+export function buildRectangFromCorners(
+  corner1: Point2D,
+  corner2: Point2D,
+  opts: { chamfer?: number; fillet?: number; rotationDeg?: number } = {},
+): RectangBuildResult | null {
+  const chamfer = opts.chamfer ?? 0;
+  const fillet = opts.fillet ?? 0;
+  const rotDeg = opts.rotationDeg ?? 0;
+  const rotRad = rotDeg * DEG2RAD;
+  const dx = corner2.x - corner1.x;
+  const dy = corner2.y - corner1.y;
+  const localW = rotRad !== 0 ? dx * Math.cos(-rotRad) - dy * Math.sin(-rotRad) : dx;
+  const localH = rotRad !== 0 ? dx * Math.sin(-rotRad) + dy * Math.cos(-rotRad) : dy;
+  if (Math.abs(localW) < 1e-6 || Math.abs(localH) < 1e-6) return null;
+  const vertices: PolylineVertex[] =
+    chamfer > 0 || fillet > 0 || rotRad !== 0
+      ? rectangAdvancedVertices(corner1, localW, localH, { chamfer, fillet, rotationRad: rotRad })
+      : [
+          { x: corner1.x, y: corner1.y, bulge: 0 },
+          { x: corner2.x, y: corner1.y, bulge: 0 },
+          { x: corner2.x, y: corner2.y, bulge: 0 },
+          { x: corner1.x, y: corner2.y, bulge: 0 },
+        ];
+  const hasCornerCut =
+    (chamfer > 0 || fillet > 0) && (vertices.length !== 4 || dist(vertices[0], corner1) > 1e-6);
+  const hasExplicitNonCardinalRot =
+    rotRad !== 0 && Math.abs(Math.sin(rotRad)) > 1e-9 && Math.abs(Math.cos(rotRad)) > 1e-9;
+  return { vertices, localW, localH, rotRad, hasCornerCut, hasExplicitNonCardinalRot };
 }
 
 /** POLYGON Edge: regular polygon on the left of edge p1 -> p2 (CCW, starting at p1, p2). */

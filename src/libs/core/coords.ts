@@ -12,7 +12,7 @@ function ucsLocalToWorld(p: Point2D, ucs?: UcsState | null): Point2D {
 }
 
 export type CoordinateParseResult =
-  | { kind: 'point'; point: Point2D }
+  | { kind: 'point'; point: Point2D; isRelativePolar?: boolean }
   | { kind: 'number'; value: number }
   | { kind: 'keyword'; keyword: string }
   | { kind: 'empty' };
@@ -168,6 +168,7 @@ export function parseCadInput(
           return {
             kind: 'point',
             point: polarPoint(basePoint, d, angDeg * DEG2RAD + ucsRot),
+            isRelativePolar: true,
           };
         }
         const localPt = polarPoint({ x: 0, y: 0 }, d, angDeg * DEG2RAD);

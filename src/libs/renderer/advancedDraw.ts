@@ -52,6 +52,8 @@ import {
   XrefEntity,
 } from '@core/index';
 
+import type { InferredConstraintPreview } from '@parametric/index';
+
 export type ToScreen = (p: Point2D) => Point2D;
 
 /**
@@ -78,6 +80,7 @@ export interface QuickMeasureOverlay {
 export type LassoMode = 'lasso-window' | 'lasso-crossing' | 'fence';
 
 const FONT_SANS = '"Inter", "Segoe UI", Arial, sans-serif';
+export const BADGE_FONT_SANS = `600 10px ${FONT_SANS}`;
 const FONT_MONO = 'ui-monospace, SFMono-Regular, Consolas, monospace';
 const SELECT_COLOR = '#60a5fa';
 const HOVER_COLOR = '#38bdf8';
@@ -1074,14 +1077,109 @@ function constraintAnchor(e: CadEntity, doc: CadDocument, pointIndex?: number): 
   }
 }
 
-export function drawConstraintBadges(
-  ctx: CanvasRenderingContext2D,
+export interface ConstraintBadgeHit {
+  constraint: ParametricConstraint;
+  text: string;
+  dimensional: boolean;
+  cx: number;
+  cy: number;
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  anchorWorld: Point2D;
+}
+
+export interface DrawConstraintBadgesOptions {
+  hoveredConstraintId?: string | null;
+  selectedConstraintId?: string | null;
+  conflictIds?: ReadonlySet<string> | null;
+  precomputedHits?: readonly ConstraintBadgeHit[];
+}
+
+interface CachedBadgeEntry {
+  entities: CadDocument['entities'];
+  layers: CadDocument['layers'];
+  constraints: CadDocument['constraints'];
+  showConstraints: boolean | undefined;
+  precision: number;
+  camX: number;
+  camY: number;
+  zoom: number;
+  width: number;
+  height: number;
+  hasMeasure: boolean;
+  hits: ConstraintBadgeHit[];
+}
+
+const BADGE_LAYOUT_CACHE: CachedBadgeEntry[] = [];
+const MAX_BADGE_CACHE_ENTRIES = 6;
+
+/**
+ * Cached wrapper around `layoutConstraintBadges` keyed by document geometry/constraint/layer refs
+ * and viewport camera+size. Eliminates per-rAF bbox & text-width recomputation on hover/overlay frames
+ * while supporting tiled VPORTS panes cleanly.
+ */
+export function getCachedConstraintBadges(
+  doc: CadDocument,
+  camera: CameraState,
+  width: number,
+  height: number,
+  toScreen: ToScreen,
+  measureWidth?: (text: string) => number,
+): ConstraintBadgeHit[] {
+  const hasMeasure = Boolean(measureWidth);
+  for (let i = 0; i < BADGE_LAYOUT_CACHE.length; i++) {
+    const entry = BADGE_LAYOUT_CACHE[i];
+    if (
+      entry.entities === doc.entities &&
+      entry.layers === doc.layers &&
+      entry.constraints === doc.constraints &&
+      entry.showConstraints === doc.settings.showConstraints &&
+      entry.precision === doc.settings.precision &&
+      entry.camX === camera.x &&
+      entry.camY === camera.y &&
+      entry.zoom === camera.zoom &&
+      entry.width === width &&
+      entry.height === height &&
+      entry.hasMeasure === hasMeasure
+    ) {
+      return entry.hits;
+    }
+  }
+  const hits = layoutConstraintBadges(doc, toScreen, camera.zoom, measureWidth);
+  BADGE_LAYOUT_CACHE.unshift({
+    entities: doc.entities,
+    layers: doc.layers,
+    constraints: doc.constraints,
+    showConstraints: doc.settings.showConstraints,
+    precision: doc.settings.precision,
+    camX: camera.x,
+    camY: camera.y,
+    zoom: camera.zoom,
+    width,
+    height,
+    hasMeasure,
+    hits,
+  });
+  if (BADGE_LAYOUT_CACHE.length > MAX_BADGE_CACHE_ENTRIES) {
+    BADGE_LAYOUT_CACHE.length = MAX_BADGE_CACHE_ENTRIES;
+  }
+  return hits;
+}
+
+/**
+ * Compute screen-space bounding boxes for all visible parametric constraint badges.
+ * Shared identically between `drawConstraintBadges` and interactive Canvas hit-testing.
+ */
+export function layoutConstraintBadges(
   doc: CadDocument,
   toScreen: ToScreen,
   zoom: number,
-): void {
+  measureWidth?: (text: string) => number,
+): ConstraintBadgeHit[] {
   const constraints = doc.constraints ?? [];
-  if (doc.settings.showConstraints === false || constraints.length === 0) return;
+  if (doc.settings.showConstraints === false || constraints.length === 0) return [];
 
   const wanted = new Set(constraints.flatMap((c) => c.entityIds));
   const entities = new Map<string, CadEntity>();
@@ -1094,28 +1192,30 @@ export function drawConstraintBadges(
     entities.set(e.id, e);
   }
 
-  ctx.save();
-  setSolidCrisp(ctx);
-  ctx.globalAlpha = 0.92;
-
-  // Badges sharing an anchor are laid out left-to-right instead of on top of each other.
+  const hits: ConstraintBadgeHit[] = [];
   const rowEnd = new Map<string, number>();
-  const place = (anchor: Point2D, text: string, dimensional: boolean) => {
+  const height = 14;
+  const estimateW = measureWidth ?? ((txt: string) => txt.length * 6.2);
+
+  const place = (c: ParametricConstraint, anchor: Point2D, text: string, dimensional: boolean) => {
     const s = toScreen(anchor);
     if (!isFinitePoint(s)) return;
     const key = `${Math.round(s.x / 8)}:${Math.round(s.y / 8)}`;
-    const height = 14;
-    const font = `600 10px ${FONT_SANS}`;
-    ctx.font = font;
-    const w = Math.max(height, ctx.measureText(text).width + height * 0.7);
+    const w = Math.max(height, estimateW(text) + height * 0.7);
     const x = rowEnd.get(key) ?? s.x + 8;
     rowEnd.set(key, x + w + 3);
-    drawPill(ctx, text, x + w / 2, s.y - 13, {
-      font,
-      height,
-      fill: dimensional ? 'rgba(30, 58, 138, 0.9)' : 'rgba(8, 51, 68, 0.9)',
-      stroke: dimensional ? '#60a5fa' : '#22d3ee',
-      text: dimensional ? '#dbeafe' : '#67e8f9',
+    const cy = s.y - 13;
+    hits.push({
+      constraint: c,
+      text,
+      dimensional,
+      cx: x + w / 2,
+      cy,
+      x,
+      y: cy - height / 2,
+      w,
+      h: height,
+      anchorWorld: anchor,
     });
   };
 
@@ -1132,6 +1232,7 @@ export function drawConstraintBadges(
     if (c.category === 'dimensional') {
       // One badge between the constrained features.
       place(
+        c,
         {
           x: anchors.reduce((sum, p) => sum + p.x, 0) / anchors.length,
           y: anchors.reduce((sum, p) => sum + p.y, 0) / anchors.length,
@@ -1140,10 +1241,120 @@ export function drawConstraintBadges(
         true,
       );
     } else if (c.kind === 'coincident') {
-      place(anchors[0], text, false);
+      place(c, anchors[0], text, false);
     } else {
-      for (const a of anchors) place(a, text, false);
+      for (const a of anchors) place(c, a, text, false);
     }
+  }
+  return hits;
+}
+
+export function drawConstraintBadges(
+  ctx: CanvasRenderingContext2D,
+  doc: CadDocument,
+  toScreen: ToScreen,
+  zoom: number,
+  options?: DrawConstraintBadgesOptions,
+): void {
+  const constraints = doc.constraints ?? [];
+  if (doc.settings.showConstraints === false || constraints.length === 0) return;
+
+  const font = BADGE_FONT_SANS;
+  ctx.save();
+  setSolidCrisp(ctx);
+  ctx.globalAlpha = 0.92;
+  ctx.font = font;
+
+  const hits = options?.precomputedHits ?? layoutConstraintBadges(doc, toScreen, zoom, (txt) => ctx.measureText(txt).width);
+  for (const h of hits) {
+    const isConflict = Boolean(options?.conflictIds?.has(h.constraint.id));
+    const isActive =
+      options?.selectedConstraintId === h.constraint.id || options?.hoveredConstraintId === h.constraint.id;
+    drawPill(ctx, h.text, h.cx, h.cy, {
+      font,
+      height: h.h,
+      fill: isConflict
+        ? 'rgba(127, 29, 29, 0.95)'
+        : h.dimensional
+          ? 'rgba(30, 58, 138, 0.9)'
+          : 'rgba(8, 51, 68, 0.9)',
+      stroke: isActive ? '#facc15' : isConflict ? '#f87171' : h.dimensional ? '#60a5fa' : '#22d3ee',
+      text: isConflict ? '#fee2e2' : h.dimensional ? '#dbeafe' : '#67e8f9',
+    });
+  }
+  ctx.restore();
+}
+
+/**
+ * Draw real-time live inferred constraint preview badges & dashed guides on the interactive overlay canvas.
+ */
+export function drawInferredConstraintOverlay(
+  ctx: CanvasRenderingContext2D,
+  inferred: readonly InferredConstraintPreview[],
+  toScreen: ToScreen,
+  width: number,
+  height: number,
+): void {
+  if (inferred.length === 0) return;
+  ctx.save();
+  setSolidCrisp(ctx);
+
+  // Draw crisp cyan/emerald inference guide rays first
+  const far = Math.max(width, height) * 1.5;
+  ctx.strokeStyle = 'rgba(34, 211, 238, 0.65)';
+  ctx.lineWidth = 1;
+  ctx.setLineDash([4, 4]);
+  for (const item of inferred) {
+    if (!item.guideRay) continue;
+    const o = toScreen(item.guideRay.origin);
+    if (!isFinitePoint(o)) continue;
+    const dx = Math.cos(item.guideRay.angleRad) * far;
+    const dy = -Math.sin(item.guideRay.angleRad) * far;
+    ctx.beginPath();
+    ctx.moveTo(o.x - dx, o.y - dy);
+    ctx.lineTo(o.x + dx, o.y + dy);
+    ctx.stroke();
+  }
+
+  // Draw glowing live constraint pills at each inferred anchor (laid out left-to-right if sharing an anchor)
+  ctx.setLineDash([]);
+  const font = `700 10.5px ${FONT_SANS}`;
+  ctx.font = font;
+  const pillH = 16;
+  const rowEnd = new Map<string, number>();
+
+  for (const item of inferred) {
+    const s = toScreen(item.anchorWorld);
+    if (!isFinitePoint(s)) continue;
+    const key = `${Math.round(s.x / 10)}:${Math.round(s.y / 10)}`;
+    const w = Math.max(pillH, ctx.measureText(item.glyph).width + pillH * 0.75);
+    const x = rowEnd.get(key) ?? s.x + 10;
+    rowEnd.set(key, x + w + 4);
+    const cy = s.y - 16;
+
+    // Subtle anchor ring at coincident / concentric / tangent / perpendicular point
+    if (
+      item.kind === 'coincident' ||
+      item.kind === 'concentric' ||
+      item.kind === 'tangent' ||
+      item.kind === 'perpendicular'
+    ) {
+      ctx.save();
+      ctx.strokeStyle = '#34d399';
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.arc(s.x, s.y, 6, 0, TWO_PI);
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    drawPill(ctx, item.glyph, x + w / 2, cy, {
+      font,
+      height: pillH,
+      fill: 'rgba(6, 78, 59, 0.94)',
+      stroke: '#34d399',
+      text: '#d1fae5',
+    });
   }
   ctx.restore();
 }

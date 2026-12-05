@@ -69,6 +69,7 @@ import {
   NamedView,
   normalizeFileAssociationStatus,
   OsnapModes,
+  ParametricConstraint,
   preserveViewLayerFlags,
   queryWebLockLiveIds,
   readDefaultDrawingFormat,
@@ -76,6 +77,7 @@ import {
   readSuppressDefaultAppPrompt,
   reconcileLiveInstancesWithLocks,
   RecoverableAutosave,
+  pruneStalePolylineTopologyConstraints,
   releaseInstanceAutosave,
   reloadXrefEntity,
   remapDynamicVisibilityIndices,
@@ -113,7 +115,16 @@ import {
 } from '@export/index';
 import { exportShareableRedlineHtml, healSmartWallOpenings, importRedlinesToTrace, rerouteConnectedWires } from '@niche/index';
 import {
+  type ConstraintKind,
+  computeSolveScope,
+  evalParamExpr,
+  hasCollapsedConstrainedEntity,
+  hasCollapsedEntityGeometry,
+  pruneOrphanedConstraints,
   repairDimensionVertexRefs,
+  resolveCoincidentPointIndices,
+  resolveGeometryEditRollback,
+  resolveParameters,
   solveConstraintsSafe,
   syncAssociativeDimensions,
   syncAssociativeHatches,
@@ -123,12 +134,16 @@ import { screenToWorld } from '@renderer/index';
 import {
   ActiveCommandState,
   applyDraftingToggle,
+  clearCommandPointModifier,
   CommandActionResult,
+  CommandPointMeta,
   DRAFTING_TOGGLE_COMMANDS,
   handleCommandInput,
   handleCommandPoint,
   startCommand,
+  syncCommandStateWithDoc,
 } from './engine/commandRunner';
+import { DIRECT_DIM_CONSTRAINT_NAMES, DIRECT_GEOM_CONSTRAINT_NAMES } from './engine/v3Commands';
 import { Ribbon } from './components/Ribbon';
 import { CadCanvas } from './components/CadCanvas';
 import { PropertiesPanel } from './components/PropertiesPanel';
@@ -154,6 +169,7 @@ interface BeditTabSession {
   undoControl: UndoControlMode;
   undoAuto: boolean;
   lastErased: CadEntity[];
+  lastErasedConstraints: ParametricConstraint[];
   dirty: boolean;
 }
 
@@ -175,6 +191,7 @@ interface DocTabState {
   selectedIds: Set<string>;
   beditSession: BeditTabSession | null;
   lastErased: CadEntity[];
+  lastErasedConstraints: ParametricConstraint[];
   preIsolateLayers: Layer[] | null;
   compareOverlay: DwgCompareResult | null;
   lispCommands: Record<string, string>;
@@ -260,6 +277,7 @@ const TRANSPARENT_COMMANDS = new Set([
   'OTRACK',
   'DYNMODE',
   'LWT',
+  'CONSTRAINTINFER',
   'LAYER',
   '-LAYER',
   'PROPERTIES',
@@ -301,6 +319,7 @@ function makeFreshTab(doc: CadDocument, sourceFileName?: string): DocTabState {
     selectedIds: new Set(),
     beditSession: null,
     lastErased: [],
+    lastErasedConstraints: [],
     preIsolateLayers: null,
     compareOverlay: null,
     lispCommands: {},
@@ -583,6 +602,8 @@ export const App: React.FC = () => {
   const [tabs, setTabs] = useState<DocTabState[]>(() => [makeFreshTab(createFloorPlanSample())]);
   const [activeTabIdx, setActiveTabIdx] = useState(0);
   const [activeCommand, setActiveCommand] = useState<ActiveCommandState | null>(null);
+  const activeCommandRef = useRef<ActiveCommandState | null>(null);
+  activeCommandRef.current = activeCommand;
   const [suspendedStack, setSuspendedStack] = useState<ActiveCommandState[]>([]);
   const clearAllCommands = useCallback(() => {
     setActiveCommand(null);
@@ -967,8 +988,8 @@ export const App: React.FC = () => {
   );
 
   const commitSeqRef = useRef(0);
-  const pendingCallbacksRef = useRef<Map<number, ((applied: boolean) => void) | undefined>>(new Map());
-  const computedCommitResultsRef = useRef<Map<number, { applied: boolean; warnings: string[] }>>(new Map());
+  const pendingCallbacksRef = useRef<Map<number, ((applied: boolean, rejected?: boolean, finalDoc?: CadDocument) => void) | undefined>>(new Map());
+  const computedCommitResultsRef = useRef<Map<number, { applied: boolean; rejected: boolean; warnings: string[]; finalDoc?: CadDocument }>>(new Map());
   const [settledCommitIds, setSettledCommitIds] = useState<number[]>([]);
 
   useEffect(() => {
@@ -985,29 +1006,38 @@ export const App: React.FC = () => {
       pendingCallbacksRef.current.delete(id);
       if (res) {
         allWarnings.push(...res.warnings);
-        cb?.(res.applied);
+        cb?.(res.applied, res.rejected, res.finalDoc);
       } else {
-        cb?.(false);
+        cb?.(false, false);
       }
     }
     if (allWarnings.length > 0) appendLogs(allWarnings);
   }, [settledCommitIds, appendLogs]);
 
   const commitDocChange = useCallback(
-    (patch: (d: CadDocument) => CadDocument, pushUndo = true, opts?: { onOutcome?: (applied: boolean) => void }) => {
+    (
+      patch: (d: CadDocument) => CadDocument,
+      pushUndo = true,
+      opts?: {
+        onOutcome?: (applied: boolean, rejected?: boolean, finalDoc?: CadDocument) => void;
+        priorityEntityIds?: ReadonlySet<string>;
+        skipConstraintSolve?: boolean;
+        preFinalized?: boolean;
+      },
+    ) => {
       const reqId = ++commitSeqRef.current;
       const targetTabId = currentTab.tabId;
       pendingCallbacksRef.current.set(reqId, opts?.onOutcome);
-      const recordOutcome = (applied: boolean, warnings: string[]) => {
+      const recordOutcome = (applied: boolean, warnings: string[], rejected = false, finalDoc?: CadDocument) => {
         // Guard against React concurrent transition rebase replaying an already-drained updater!
         if (!pendingCallbacksRef.current.has(reqId)) return;
-        computedCommitResultsRef.current.set(reqId, { applied, warnings });
+        computedCommitResultsRef.current.set(reqId, { applied, rejected, warnings, finalDoc });
       };
 
       setTabs((prev) => {
         const targetIdx = prev.findIndex((t) => t.tabId === targetTabId);
         if (targetIdx < 0) {
-          recordOutcome(false, []);
+          recordOutcome(false, [], true);
           return prev;
         }
         const tab = prev[targetIdx];
@@ -1062,71 +1092,146 @@ export const App: React.FC = () => {
           const traceRes = routeAndProtectActiveTrace(tab.doc, nextDoc);
           if (traceRes.blockedBaseEdit) {
             warningSet.add('TRACE mode active: base drawing is protected (read-only). Exit Trace to edit base geometry.');
-            recordOutcome(false, Array.from(warningSet));
+            recordOutcome(false, Array.from(warningSet), true);
             return prev;
           }
           nextDoc = traceRes.doc;
 
           // 2. Enforce active `fix` parametric constraints so MOVE/STRETCH/grips cannot displace fixed entities!
-          // (Skip during UNITSWITCH because converting document units transforms the coordinate system itself.)
+          // (Skip during UNITSWITCH or active TRACE mode, where base geometry is strictly read-only.)
           const isUnitSwitch = tab.doc.settings.units !== nextDoc.settings.units;
-          const prevFixIds = new Set(
-            (tab.doc.constraints ?? []).filter((c) => c.kind === 'fix').flatMap((c) => c.entityIds),
-          );
-          const nextFixIds = new Set(
-            (nextDoc.constraints ?? []).filter((c) => c.kind === 'fix').flatMap((c) => c.entityIds),
-          );
-          if (!isUnitSwitch && prevFixIds.size > 0 && nextFixIds.size > 0) {
-            const prevById = new Map(tab.doc.entities.map((e) => [e.id, e]));
-            let blockedFix = false;
-            const pinnedEntities = nextDoc.entities.map((e) => {
-              if (!prevFixIds.has(e.id) || !nextFixIds.has(e.id)) return e;
-              const prevE = prevById.get(e.id);
-              if (!prevE) return e;
-              const restored = restoreFixedEntityGeometry(prevE, e);
-              if (JSON.stringify(restored) !== JSON.stringify(e)) {
-                blockedFix = true;
-                return restored;
+          const isTraceActive = Boolean(nextDoc.activeTraceId);
+          const isPreFinalized = Boolean(opts?.preFinalized);
+          if (!isPreFinalized) {
+            const prevFixIds = new Set(
+              (tab.doc.constraints ?? []).filter((c) => c.kind === 'fix').flatMap((c) => c.entityIds),
+            );
+            const nextFixIds = new Set(
+              (nextDoc.constraints ?? []).filter((c) => c.kind === 'fix').flatMap((c) => c.entityIds),
+            );
+            if (!isTraceActive && !isUnitSwitch && prevFixIds.size > 0 && nextFixIds.size > 0) {
+              const prevById = new Map(tab.doc.entities.map((e) => [e.id, e]));
+              let blockedFix = false;
+              const pinnedEntities = nextDoc.entities.map((e) => {
+                if (!prevFixIds.has(e.id) || !nextFixIds.has(e.id)) return e;
+                const prevE = prevById.get(e.id);
+                if (!prevE || prevE === e) return e;
+                const restored = restoreFixedEntityGeometry(prevE, e);
+                if (JSON.stringify(restored) !== JSON.stringify(e)) {
+                  blockedFix = true;
+                  return restored;
+                }
+                return e;
+              });
+              if (blockedFix) {
+                nextDoc = { ...nextDoc, entities: pinnedEntities };
+                warningSet.add('Parametric FIX constraint kept anchored entity fixed.');
               }
-              return e;
-            });
-            if (blockedFix) {
-              nextDoc = { ...nextDoc, entities: pinnedEntities };
-              warningSet.add('Parametric FIX constraint kept anchored entity fixed.');
             }
-          }
 
-          // 3. Re-solve active 2D parametric constraints safely (auto-rollback on conflict/divergence)
-          if ((nextDoc.constraints?.length ?? 0) > 0) {
-            const solved = solveConstraintsSafe(nextDoc);
-            nextDoc = solved.doc;
-            if (solved.warning) {
-              warningSet.add(solved.warning);
-            } else if (!solved.converged && solved.satisfiedCount < solved.totalCount) {
-              warningSet.add(
-                `Parametric solver: ${solved.satisfiedCount}/${solved.totalCount} constraints satisfied (max err ${solved.maxError.toFixed(3)}).`,
+            // 2.5. Centrally prune stale polyline-topology indices BEFORE orphaned constraints whenever base entities changed (skip in TRACE!)
+            if (!isTraceActive && nextDoc.entities !== tab.doc.entities && (nextDoc.constraints?.length ?? 0) > 0) {
+              nextDoc = pruneStalePolylineTopologyConstraints(tab.doc, nextDoc, (a, b, inc) =>
+                resolveCoincidentPointIndices(a, b, undefined, undefined, undefined, inc),
               );
+              nextDoc = pruneOrphanedConstraints(nextDoc);
+            }
+
+            // 2.6. Reject edits that collapse any CONSTRAINED line, polyline edge, circle, or arc to zero length/radius
+            // BEFORE solving (catches STRETCH/grip collapse even when constraints like `coincident` would still converge,
+            // while skipping UNITSWITCH scaling and leaving unconstrained geometry untouched!).
+            if (!isTraceActive && !isUnitSwitch && hasCollapsedConstrainedEntity(tab.doc, nextDoc, true)) {
+              warningSet.add('Edit rejected: constrained geometry cannot collapse to zero length or radius.');
+              recordOutcome(false, Array.from(warningSet), true);
+              return prev;
+            }
+
+            // 3. Re-solve active 2D parametric constraints safely (skip in TRACE so markup NEVER alters base entities!)
+            if (!isTraceActive && !opts?.skipConstraintSolve && (nextDoc.constraints?.length ?? 0) > 0) {
+              const solveScope = computeSolveScope(tab.doc, nextDoc, opts?.priorityEntityIds);
+              if (solveScope.fullSolve || solveScope.priorityEntityIds || solveScope.scopeEntityIds) {
+                const solved = solveConstraintsSafe(
+                  nextDoc,
+                  solveScope.priorityEntityIds || solveScope.scopeEntityIds ? solveScope : undefined,
+                );
+                let mergedHealthyComponents = false;
+                let keptEditWithBrokenConstraints = false;
+                if (solved.rolledBack) {
+                  // If the edit (or the solver pass responding to it, e.g. MOVE onto fixed anchor) collapsed a constrained entity,
+                  // abort the commit cleanly (no undo entry, no dirty flag, no broken constraints left behind).
+                  if (
+                    !isUnitSwitch &&
+                    (solved.collapsedDuringSolve || hasCollapsedConstrainedEntity(tab.doc, nextDoc, false))
+                  ) {
+                    warningSet.add('Edit rejected: constrained geometry cannot collapse to zero length or radius.');
+                    recordOutcome(false, Array.from(warningSet), true);
+                    return prev;
+                  }
+                  // Evaluate each touched component independently: reject if any previously-satisfied component fails,
+                  // or merge solved healthy components when rollback was caused solely by a pre-existing broken component.
+                  if (!isUnitSwitch) {
+                    const resolved = resolveGeometryEditRollback(tab.doc, nextDoc, solveScope.priorityEntityIds);
+                    if (resolved.reject) {
+                      warningSet.add(solved.warning ?? 'Edit rejected: constrained geometry could not be satisfied.');
+                      recordOutcome(false, Array.from(warningSet), true);
+                      return prev;
+                    }
+                    const isPureGeomEdit =
+                      nextDoc.constraints === tab.doc.constraints &&
+                      nextDoc.parameters === tab.doc.parameters &&
+                      Boolean(solveScope.priorityEntityIds && solveScope.priorityEntityIds.size > 0);
+                    mergedHealthyComponents = resolved.merged;
+                    keptEditWithBrokenConstraints = isPureGeomEdit && !resolved.merged;
+                    nextDoc = resolved.doc;
+                  } else {
+                    nextDoc = solved.doc;
+                  }
+                } else {
+                  if (!isUnitSwitch && hasCollapsedConstrainedEntity(nextDoc, solved.doc, true)) {
+                    warningSet.add('Edit rejected: constrained geometry cannot collapse to zero length or radius.');
+                    recordOutcome(false, Array.from(warningSet), true);
+                    return prev;
+                  }
+                  nextDoc = solved.doc;
+                }
+                if (mergedHealthyComponents) {
+                  warningSet.add('Healthy constrained components solved; pre-existing broken constraints were left unchanged.');
+                } else if (keptEditWithBrokenConstraints) {
+                  warningSet.add('Edit applied; pre-existing broken constraints were left unsolved.');
+                } else if (solved.warning) {
+                  warningSet.add(solved.warning);
+                } else if (!solved.converged && solved.satisfiedCount < solved.totalCount) {
+                  warningSet.add(
+                    `Parametric solver: ${solved.satisfiedCount}/${solved.totalCount} constraints satisfied (max err ${solved.maxError.toFixed(3)}).`,
+                  );
+                }
+              }
             }
           }
 
           // 4. Repair polyline/spline vertex refs after FILLET/REVERSE topology changes, heal smart wall openings & reroute electrical wires, then sync associative dims, hatches, worksheets & table formulas!
-          nextDoc = repairDimensionVertexRefs(tab.doc, nextDoc);
-          if (nextDoc.entities !== tab.doc.entities) {
-            if (nextDoc.entities.some((e) => e.type === 'mline' && (e.openings?.length ?? 0) > 0)) {
-              nextDoc = healSmartWallOpenings(nextDoc).doc;
+          // (Skipped while active TRACE mode is enabled so markup commits NEVER alter base-drawing entities or dimensions!)
+          if (!isTraceActive) {
+            if (!isPreFinalized) {
+              nextDoc = repairDimensionVertexRefs(tab.doc, nextDoc);
             }
-            if ((nextDoc.wireNets?.length ?? 0) > 0) {
-              nextDoc = rerouteConnectedWires(nextDoc).doc;
+            if (nextDoc.entities !== tab.doc.entities) {
+              if (nextDoc.entities.some((e) => e.type === 'mline' && (e.openings?.length ?? 0) > 0)) {
+                nextDoc = healSmartWallOpenings(nextDoc).doc;
+              }
+              if ((nextDoc.wireNets?.length ?? 0) > 0) {
+                nextDoc = rerouteConnectedWires(nextDoc).doc;
+              }
             }
+            nextDoc = syncAssociativeHatches(syncAssociativeDimensions(nextDoc));
+            if (nextDoc.entities !== tab.doc.entities) {
+              const wsIds = nextDoc.entities.filter((e) => e.type === 'table' && e.worksheetBinding).map((e) => e.id);
+              for (const wsId of wsIds) {
+                nextDoc = refreshLiveWorksheet(nextDoc, wsId);
+              }
+            }
+            nextDoc = syncDocumentTableFormulas(nextDoc);
           }
-          nextDoc = syncAssociativeHatches(syncAssociativeDimensions(nextDoc));
-          if (nextDoc.entities !== tab.doc.entities) {
-            const wsIds = nextDoc.entities.filter((e) => e.type === 'table' && e.worksheetBinding).map((e) => e.id);
-            for (const wsId of wsIds) {
-              nextDoc = refreshLiveWorksheet(nextDoc, wsId);
-            }
-          }
-          nextDoc = syncDocumentTableFormulas(nextDoc);
           // Manual edits inherit cumulative AI commit IDs but clear single-step AI meta so unrelated Undo never reverts UNITS!
           nextDoc = {
             ...nextDoc,
@@ -1138,7 +1243,7 @@ export const App: React.FC = () => {
         const pushedMain = pushUndo
           ? pushUndoToStack(tab.undoStack, tab.doc, tab.undoControl, tab.undoGroupStarts, tab.undoMarks)
           : null;
-        recordOutcome(true, Array.from(warningSet));
+        recordOutcome(true, Array.from(warningSet), false, nextDoc);
         const nextTab: DocTabState = {
           ...tab,
           doc: nextDoc,
@@ -1183,7 +1288,11 @@ export const App: React.FC = () => {
           pickTol,
           prevSelectionByTabRef.current.get(currentTab.tabId),
         );
-        setActiveCommand(res.nextState);
+        let nextActive = res.nextState;
+        if (res.undoRedo === 'undo' && nextActive && !currentTab.beditSession && currentTab.undoStack.length > 0) {
+          nextActive = syncCommandStateWithDoc(nextActive, currentTab.undoStack[currentTab.undoStack.length - 1]);
+        }
+        setActiveCommand(nextActive);
         let stepOutcome: 'ok' | 'empty' | 'blocked_trace' = 'ok';
         if (res.undoRedo === 'undo') {
           mutateTab((tab) => {
@@ -1231,7 +1340,7 @@ export const App: React.FC = () => {
         appendLogs(['Nothing to undo.']);
       }
     });
-  }, [activeCommand, clearAllCommands, currentTab.tabId, doc, mutateTab, appendLogs]);
+  }, [activeCommand, clearAllCommands, currentTab.beditSession, currentTab.tabId, currentTab.undoStack, doc, mutateTab, appendLogs]);
 
   const handleRedo = useCallback(() => {
     let redoOutcome: 'ok' | 'empty' | 'blocked_trace' = 'empty';
@@ -1450,28 +1559,10 @@ export const App: React.FC = () => {
             selectedIds: docChanged ? new Set() : tab.selectedIds,
           };
         }
+        // Script/AutoLISP steps already ran finalizeScriptDocMutation per command and UNDO/REDO restores exact
+        // historical snapshots — do not re-prune or re-solve against the aggregate pre-script -> post-script delta!
         let nextDoc = rawNextDoc;
-        if (docChanged) {
-          const prevFixIds = new Set(
-            (tab.doc.constraints ?? []).filter((c) => c.kind === 'fix').flatMap((c) => c.entityIds),
-          );
-          const nextFixIds = new Set(
-            (nextDoc.constraints ?? []).filter((c) => c.kind === 'fix').flatMap((c) => c.entityIds),
-          );
-          if (prevFixIds.size > 0 && nextFixIds.size > 0) {
-            const prevById = new Map(tab.doc.entities.map((e) => [e.id, e]));
-            const pinnedEntities = nextDoc.entities.map((e) => {
-              if (!prevFixIds.has(e.id) || !nextFixIds.has(e.id)) return e;
-              const prevE = prevById.get(e.id);
-              return prevE ? restoreFixedEntityGeometry(prevE, e) : e;
-            });
-            nextDoc = { ...nextDoc, entities: pinnedEntities };
-          }
-          if ((nextDoc.constraints?.length ?? 0) > 0) {
-            nextDoc = solveConstraintsSafe(nextDoc).doc;
-          }
-          nextDoc = repairDimensionVertexRefs(tab.doc, nextDoc);
-          nextDoc = syncAssociativeHatches(syncAssociativeDimensions(nextDoc));
+        if (docChanged && !nextDoc.activeTraceId) {
           nextDoc = syncDocumentTableFormulas(nextDoc);
         }
         const nextControl = undoMeta?.undoControl ?? tab.undoControl;
@@ -2225,6 +2316,9 @@ export const App: React.FC = () => {
   const handleOops = useCallback(() => {
     // Isolate BEDIT erase buffer from main Model Space erase buffer so OOPS never leaks block entities into Model!
     const erasedPool = currentTab.beditSession ? currentTab.beditSession.lastErased : currentTab.lastErased;
+    const erasedConsPool = currentTab.beditSession
+      ? currentTab.beditSession.lastErasedConstraints
+      : currentTab.lastErasedConstraints;
     if (erasedPool.length === 0) {
       appendLogs([
         currentTab.beditSession
@@ -2238,13 +2332,57 @@ export const App: React.FC = () => {
     const restore = erasedPool.map((e) => cloneEntity(e, existingIds.has(e.id)));
     mutateTab((tab) =>
       tab.beditSession
-        ? { ...tab, beditSession: { ...tab.beditSession, lastErased: [] } }
-        : { ...tab, lastErased: [] },
+        ? { ...tab, beditSession: { ...tab.beditSession, lastErased: [], lastErasedConstraints: [] } }
+        : { ...tab, lastErased: [], lastErasedConstraints: [] },
     );
-    commitDocChange((d) => ({ ...d, entities: [...d.entities, ...restore] }), true);
+    let restoredConstraintCount = 0;
+    commitDocChange(
+      (d) => {
+        const nextEntities = [...d.entities, ...restore];
+        const allIds = new Set(nextEntities.map((e) => e.id));
+        const existingConIds = new Set((d.constraints ?? []).map((c) => c.id));
+        const eligibleCons = (erasedConsPool ?? []).filter(
+          (c) => !existingConIds.has(c.id) && c.entityIds.every((id) => allIds.has(id)),
+        );
+        if (eligibleCons.length === 0) return { ...d, entities: nextEntities };
+        // Restore constraints individually so one conflicting constraint never drops unrelated valid constraints!
+        let running: CadDocument = { ...d, entities: nextEntities };
+        let restoredCons = 0;
+        for (const c of eligibleCons) {
+          const trialDoc: CadDocument = { ...running, constraints: [...(running.constraints ?? []), c] };
+          const solved = solveConstraintsSafe(trialDoc, { scopeEntityIds: new Set(c.entityIds) });
+          if (!solved.rolledBack) {
+            running = trialDoc;
+            restoredCons++;
+          }
+        }
+        restoredConstraintCount = restoredCons;
+        return running;
+      },
+      true,
+      {
+        onOutcome: (applied) => {
+          if (applied) {
+            appendLogs([
+              `OOPS: Restored ${restore.length} erased object(s)${
+                restoredConstraintCount > 0 ? ` and ${restoredConstraintCount} constraint(s)` : ''
+              }.`,
+            ]);
+          }
+        },
+      },
+    );
     setSelectedIds(new Set(restore.map((e) => e.id)));
-    appendLogs([`OOPS: Restored ${restore.length} erased object(s).`]);
-  }, [currentTab.beditSession, currentTab.lastErased, doc.entities, mutateTab, commitDocChange, setSelectedIds, appendLogs]);
+  }, [
+    currentTab.beditSession,
+    currentTab.lastErased,
+    currentTab.lastErasedConstraints,
+    doc.entities,
+    mutateTab,
+    commitDocChange,
+    setSelectedIds,
+    appendLogs,
+  ]);
 
   const handleEnterBedit = useCallback(
     (blockName: string) => {
@@ -2263,6 +2401,9 @@ export const App: React.FC = () => {
         ...doc,
         activeSpace: 'model',
         entities: sess.editingEntities,
+        // Isolate block geometry from model-space parametric constraints (BSAVE persists block geometry separately)
+        constraints: [],
+        settings: { ...doc.settings, inferConstraints: false },
       };
       const canvas = canvasRef.current;
       const w = canvas ? canvas.clientWidth || 900 : 900;
@@ -2284,6 +2425,7 @@ export const App: React.FC = () => {
           undoControl: 'ALL',
           undoAuto: true,
           lastErased: [],
+          lastErasedConstraints: [],
           dirty: false,
         },
       }));
@@ -2485,12 +2627,19 @@ export const App: React.FC = () => {
     handleCopyClip(true);
     const rm = new Set(ents.map((e) => e.id));
     const erasedClones = ents.map((e) => cloneEntity(e));
+    const erasedCons = (doc.constraints ?? []).filter((c) => c.entityIds.some((id) => rm.has(id)));
     mutateTab((tab) =>
       tab.beditSession
-        ? { ...tab, beditSession: { ...tab.beditSession, lastErased: erasedClones } }
-        : { ...tab, lastErased: erasedClones },
+        ? {
+            ...tab,
+            beditSession: { ...tab.beditSession, lastErased: erasedClones, lastErasedConstraints: erasedCons },
+          }
+        : { ...tab, lastErased: erasedClones, lastErasedConstraints: erasedCons },
     );
-    commitDocChange((d) => ({ ...d, entities: d.entities.filter((e) => !rm.has(e.id)) }), true);
+    commitDocChange(
+      (d) => pruneOrphanedConstraints({ ...d, entities: d.entities.filter((e) => !rm.has(e.id)) }),
+      true,
+    );
     setSelectedIds(new Set());
     appendLogs([`Cut ${ents.length} object(s) to clipboard.`]);
   }, [activeCommand, doc, selectedIds, handleCopyClip, mutateTab, commitDocChange, setSelectedIds, appendLogs]);
@@ -2603,21 +2752,52 @@ export const App: React.FC = () => {
 
       if (!blockedByTrace && res.erasedEntities && res.erasedEntities.length > 0 && !doc.activeTraceId) {
         const erasedCopy = res.erasedEntities;
+        const erasedConsCopy = res.erasedConstraints ?? [];
         mutateTab((tab) =>
           tab.beditSession
-            ? { ...tab, beditSession: { ...tab.beditSession, lastErased: erasedCopy } }
-            : { ...tab, lastErased: erasedCopy },
+            ? {
+                ...tab,
+                beditSession: {
+                  ...tab.beditSession,
+                  lastErased: erasedCopy,
+                  lastErasedConstraints: erasedConsCopy,
+                },
+              }
+            : { ...tab, lastErased: erasedCopy, lastErasedConstraints: erasedConsCopy },
         );
       }
 
       if (!blockedByTrace && res.docPatch) {
-        commitDocChange(res.docPatch, !!res.pushUndo);
-      }
-      if (!blockedByTrace && res.selection) {
-        setSelectedIds(res.selection);
-      }
-      if (!blockedByTrace && res.logs) {
-        appendLogs(res.logs);
+        const pendingLogs = res.logs;
+        const pendingSelection = res.selection;
+        const restoredPrevCmd = clearCommandPointModifier(activeCommandRef.current);
+        commitDocChange(res.docPatch, !!res.pushUndo, {
+          onOutcome: (applied, rejected, finalDoc) => {
+            if (rejected) {
+              // Keep active command state unchanged when a chained edit (e.g. LINE segment) is rejected
+              // so a subsequent `U` (Undo) cannot undo an earlier unrelated history step!
+              if (!preserveActiveCommand && res.nextState !== null) {
+                setActiveCommand((cur) => (cur === res.nextState ? restoredPrevCmd : cur));
+              }
+              return;
+            }
+            if (applied && !preserveActiveCommand && res.nextState !== null && finalDoc) {
+              const synced = syncCommandStateWithDoc(res.nextState, finalDoc);
+              if (synced !== res.nextState) {
+                setActiveCommand((cur) => (cur === res.nextState ? synced : cur));
+              }
+            }
+            if (pendingSelection) setSelectedIds(pendingSelection);
+            if (pendingLogs) appendLogs(pendingLogs);
+          },
+        });
+      } else {
+        if (!blockedByTrace && res.selection) {
+          setSelectedIds(res.selection);
+        }
+        if (!blockedByTrace && res.logs) {
+          appendLogs(res.logs);
+        }
       }
       if (res.zoomAction === 'extents' || res.zoomAction === 'all') {
         handleZoomExtents();
@@ -2720,8 +2900,14 @@ export const App: React.FC = () => {
           setSuspendedStack((prev) => prev.slice(0, -1));
           setActiveCommand(resumed);
           appendLogs([`Resuming ${resumed.name}: ${resumed.prompt}`]);
-        } else {
-          setActiveCommand(res.nextState);
+        } else if (!blockedByTrace || res.nextState === null) {
+          let nextActive = res.nextState;
+          if (res.undoRedo === 'undo' && nextActive && !currentTab.beditSession && currentTab.undoStack.length > 0) {
+            nextActive = syncCommandStateWithDoc(nextActive, currentTab.undoStack[currentTab.undoStack.length - 1]);
+          }
+          setActiveCommand(nextActive);
+        } else if (activeCommandRef.current?.pointModifier) {
+          setActiveCommand(clearCommandPointModifier(activeCommandRef.current));
         }
       }
       if (res.expectText) {
@@ -2731,6 +2917,7 @@ export const App: React.FC = () => {
     [
       doc,
       currentTab.beditSession,
+      currentTab.undoStack,
       suspendedStack,
       handleUndo,
       handleRedo,
@@ -2810,7 +2997,7 @@ export const App: React.FC = () => {
           if (res.hostHistoryMutated && res.undoStack && res.redoStack) {
             applyScriptHistoryResult(res.doc, res.undoStack, res.redoStack, undoMeta);
           } else {
-            if (res.doc !== doc) commitDocChange(() => res.doc, true);
+            if (res.doc !== doc) commitDocChange(() => res.doc, true, { preFinalized: true });
             if (undoMeta) updateUndoMeta(undoMeta);
           }
           mutateTab((tab) => ({ ...tab, lispEnv: res.env }));
@@ -2854,6 +3041,22 @@ export const App: React.FC = () => {
         appendLogs(['> PURGE', 'PURGE is not available inside Block Editor (BEDIT). Save or close the block first.']);
         return;
       }
+      if (
+        currentTab.beditSession &&
+        (resolved === 'CONSTRAINTINFER' ||
+          resolved === 'GEOMCONSTRAINT' ||
+          resolved === 'DIMCONSTRAINT' ||
+          resolved === 'AUTOCONSTRAINT' ||
+          resolved === 'DELCONSTRAINT' ||
+          DIRECT_GEOM_CONSTRAINT_NAMES.has(resolved) ||
+          DIRECT_DIM_CONSTRAINT_NAMES.has(resolved))
+      ) {
+        appendLogs([
+          `> ${resolved}`,
+          `${resolved} is not available inside Block Editor (BEDIT) — save or close the block first.`,
+        ]);
+        return;
+      }
 
       // Protect Model Space geometry whenever Paper Space is active: only allow sheet-safe/navigation/read-only commands,
       // and NEVER silently switch to Model Space and run destructive edits (e.g. ERASE ALL / EXPLODE ALL) against Model geometry!
@@ -2861,7 +3064,7 @@ export const App: React.FC = () => {
         'PLOT', 'PUBLISH', 'LAYOUT', 'MVIEW', 'PSPACE', 'MSPACE', 'PAGESETUP',
         'DWGOUT', 'DXFOUT', 'SVGOUT', 'SAVE', 'HELP', 'UNITS', 'LAYER', '-LAYER', 'PROPERTIES', 'CAL',
         'UNDO', 'REDO', 'ZE', 'ZA', 'ZW', 'ZOOM', 'PAN', 'ISOPLANE',
-        'ORTHO', 'GRID', 'POLAR', 'OSNAP', 'OTRACK', 'DYNMODE', 'LWT',
+        'ORTHO', 'GRID', 'POLAR', 'OSNAP', 'OTRACK', 'DYNMODE', 'LWT', 'CONSTRAINTINFER',
         'LIST', 'COUNT', 'DIST', 'ID', 'AREA', 'VIEW', 'REGEN', 'REDRAW',
         'DIMSTYLE', 'STYLE', 'LAYERSTATE', 'PLOTSTYLE', 'CTB', 'ALIASEDIT', 'CUI',
         'COMPARE', 'DWGCOMPARE', 'DATAEXTRACTION', 'DX', ...(ENABLE_AI ? ['AICHAT'] : []),
@@ -2977,7 +3180,7 @@ export const App: React.FC = () => {
   );
 
   const handleCliSubmit = useCallback(
-    (rawInput: string) => {
+    (rawInput: string, inputMeta?: CommandPointMeta) => {
       const trimmed = rawInput.trim();
       if (activeCommand) {
         if (activeCommand.name === 'UNDO') {
@@ -3051,6 +3254,7 @@ export const App: React.FC = () => {
           cursorWorldRef.current,
           pickTol,
           prevSelectionByTabRef.current.get(currentTab.tabId),
+          inputMeta,
         );
         applyActionResult(res);
         return;
@@ -3089,7 +3293,7 @@ export const App: React.FC = () => {
         if (res.hostHistoryMutated && res.undoStack && res.redoStack) {
           applyScriptHistoryResult(res.doc, res.undoStack, res.redoStack, undoMeta);
         } else {
-          if (res.doc !== doc) commitDocChange(() => res.doc, true);
+          if (res.doc !== doc) commitDocChange(() => res.doc, true, { preFinalized: true });
           if (undoMeta) updateUndoMeta(undoMeta);
         }
         mutateTab((tab) => {
@@ -3136,9 +3340,9 @@ export const App: React.FC = () => {
   );
 
   const handleCanvasPoint = useCallback(
-    (worldPt: Point2D, pickTol: number) => {
+    (worldPt: Point2D, pickTol: number, pointMeta?: CommandPointMeta) => {
       if (!activeCommand) return;
-      const res = handleCommandPoint(activeCommand, worldPt, doc, pickTol);
+      const res = handleCommandPoint(activeCommand, worldPt, doc, pickTol, pointMeta);
       applyActionResult(res);
     },
     [activeCommand, doc, applyActionResult],
@@ -3169,17 +3373,235 @@ export const App: React.FC = () => {
     }
     const erased = doc.entities.filter((e) => selectedIds.has(e.id) && !isEntityLocked(e, doc));
     if (erased.length === 0) return;
+    const rm = new Set(erased.map((e) => e.id));
     const erasedClones = erased.map((e) => cloneEntity(e));
+    const erasedCons = (doc.constraints ?? []).filter((c) => c.entityIds.some((id) => rm.has(id)));
     mutateTab((tab) =>
       tab.beditSession
-        ? { ...tab, beditSession: { ...tab.beditSession, lastErased: erasedClones } }
-        : { ...tab, lastErased: erasedClones },
+        ? {
+            ...tab,
+            beditSession: {
+              ...tab.beditSession,
+              lastErased: erasedClones,
+              lastErasedConstraints: erasedCons,
+            },
+          }
+        : { ...tab, lastErased: erasedClones, lastErasedConstraints: erasedCons },
     );
-    const rm = new Set(erased.map((e) => e.id));
-    commitDocChange((d) => ({ ...d, entities: d.entities.filter((e) => !rm.has(e.id)) }), true);
+    commitDocChange(
+      (d) => pruneOrphanedConstraints({ ...d, entities: d.entities.filter((e) => !rm.has(e.id)) }),
+      true,
+    );
     setSelectedIds(new Set());
     appendLogs([`ERASE: Deleted ${rm.size} object(s). (Type OOPS to restore.)`]);
   }, [activeCommand, doc, selectedIds, mutateTab, commitDocChange, setSelectedIds, appendLogs]);
+
+  const handleUpdateConstraint = useCallback(
+    (
+      constraintId: string,
+      patch: { expression?: string; targetValue?: number; parameterName?: string },
+    ): boolean => {
+      if (currentTab.beditSession) {
+        appendLogs(['CONSTRAINT: Parametric constraints are not available inside Block Editor (BEDIT).']);
+        return false;
+      }
+      if (doc.activeTraceId) {
+        appendLogs(['TRACE mode active: exit Trace to edit parametric constraints.']);
+        return false;
+      }
+      const existing = (doc.constraints ?? []).find((c) => c.id === constraintId);
+      if (!existing) return false;
+      const expr = patch.expression?.trim();
+      if (expr !== undefined) {
+        const paramVals = resolveParameters(doc.parameters ?? []).values;
+        const evalVal = evalParamExpr(expr, paramVals);
+        if (evalVal === null || !Number.isFinite(evalVal)) {
+          appendLogs([`CONSTRAINT: Invalid expression "${expr}" (check syntax or parameter name).`]);
+          return false;
+        }
+        if (existing.kind !== 'angle' && evalVal <= 0) {
+          appendLogs([`CONSTRAINT: Value for ${existing.kind} must be greater than 0 (got ${evalVal}).`]);
+          return false;
+        }
+      }
+      // Validate synchronously against current doc so solver conflicts immediately return `false` and keep the badge editor open!
+      const preTrial: CadDocument = {
+        ...doc,
+        constraints: (doc.constraints ?? []).map((c) => (c.id === constraintId ? { ...c, ...patch } : c)),
+      };
+      const preSolved = solveConstraintsSafe(preTrial, { scopeEntityIds: new Set(existing.entityIds) });
+      if (preSolved.rolledBack) {
+        appendLogs([`CONSTRAINT: ${preSolved.warning ?? 'Constraint value conflicts with existing constraints — kept previous value.'}`]);
+        return false;
+      }
+      let warningMsg: string | null = null;
+      commitDocChange(
+        (d) => {
+          const targetCon = (d.constraints ?? []).find((c) => c.id === constraintId);
+          const nextConstraints = (d.constraints ?? []).map((c) =>
+            c.id === constraintId ? { ...c, ...patch } : c,
+          );
+          const trial = { ...d, constraints: nextConstraints };
+          const solved = solveConstraintsSafe(
+            trial,
+            targetCon ? { scopeEntityIds: new Set(targetCon.entityIds) } : undefined,
+          );
+          if (solved.rolledBack) {
+            warningMsg = solved.warning ?? 'Constraint value invalid or conflicting — kept previous value.';
+            return d;
+          }
+          return solved.doc;
+        },
+        true,
+        {
+          skipConstraintSolve: true,
+          onOutcome: (applied) => {
+            if (warningMsg) appendLogs([`CONSTRAINT: ${warningMsg}`]);
+            else if (applied) {
+              appendLogs([`CONSTRAINT: Updated value to ${patch.expression ?? patch.targetValue} and solved.`]);
+            }
+          },
+        },
+      );
+      return true;
+    },
+    [currentTab.beditSession, doc, commitDocChange, appendLogs],
+  );
+
+  const handleDeleteConstraint = useCallback(
+    (constraintId: string) => {
+      if (currentTab.beditSession) {
+        appendLogs(['CONSTRAINT: Parametric constraints are not available inside Block Editor (BEDIT).']);
+        return;
+      }
+      if (doc.activeTraceId) {
+        appendLogs(['TRACE mode active: exit Trace to delete parametric constraints.']);
+        return;
+      }
+      commitDocChange(
+        (d) => ({
+          ...d,
+          constraints: (d.constraints ?? []).filter((c) => c.id !== constraintId),
+        }),
+        true,
+      );
+      appendLogs(['CONSTRAINT: Removed constraint.']);
+    },
+    [currentTab.beditSession, doc.activeTraceId, commitDocChange, appendLogs],
+  );
+
+  const handleQuickApplyConstraint = useCallback(
+    (category: 'geometric' | 'dimensional', kind: ConstraintKind, entityIds: string[], expression?: string): boolean => {
+      if (currentTab.beditSession) {
+        appendLogs(['CONSTRAINT: Parametric constraints are not available inside Block Editor (BEDIT).']);
+        return false;
+      }
+      if (doc.activeTraceId) {
+        appendLogs(['TRACE mode active: exit Trace to add parametric constraints.']);
+        return false;
+      }
+      const num = expression !== undefined ? Number(expression) : undefined;
+      const isPlainNum = num !== undefined && Number.isFinite(num);
+      if (category === 'dimensional' && expression !== undefined) {
+        const paramVals = resolveParameters(doc.parameters ?? []).values;
+        const evalVal = evalParamExpr(expression.trim(), paramVals);
+        if (evalVal === null || !Number.isFinite(evalVal)) {
+          appendLogs([`CONSTRAINT: Invalid expression "${expression}".`]);
+          return false;
+        }
+        if (kind !== 'angle' && evalVal <= 0) {
+          appendLogs([`CONSTRAINT: Enter a positive value for ${kind}.`]);
+          return false;
+        }
+      }
+      const isDupIn = (list: readonly ParametricConstraint[] | undefined) =>
+        (list ?? []).some((c) => {
+          if (c.kind !== kind || c.entityIds.length !== entityIds.length) return false;
+          if (entityIds.length === 1 && c.pointIndices && c.pointIndices.length > 0) {
+            // Quick-apply creates entity-level / default-segment (seg 0) constraints.
+            // Treat seg-0 pointIndices (`[0, 1]`, `[1, 0]`, `[0]`) as equivalent to default seg-0,
+            // while keeping non-default segments (e.g. `[1, 2]`) and vertex-specific `fix` distinct!
+            if (kind === 'fix') return false;
+            const pts = c.pointIndices;
+            const isSeg0 =
+              (pts.length === 1 && pts[0] === 0) ||
+              (pts.length >= 2 &&
+                ((pts[0] === 0 && pts[1] === 1) ||
+                  ((kind === 'horizontal' || kind === 'vertical' || kind === 'distance') &&
+                    pts[0] === 1 &&
+                    pts[1] === 0)));
+            if (!isSeg0) return false;
+          }
+          if (kind === 'symmetric' || kind === 'angle') {
+            return c.entityIds.every((id, idx) => id === entityIds[idx]);
+          }
+          const a = [...c.entityIds].sort().join('|');
+          const b = [...entityIds].sort().join('|');
+          return a === b;
+        });
+      if (isDupIn(doc.constraints)) {
+        appendLogs([`CONSTRAINT: Duplicate ${kind} constraint already exists on these object(s).`]);
+        return false;
+      }
+      const newConstraint: ParametricConstraint = {
+        id: createId('con'),
+        category,
+        kind,
+        entityIds,
+        ...(category === 'dimensional' && expression
+          ? { expression: expression.trim(), ...(isPlainNum ? { targetValue: num } : {}) }
+          : {}),
+      };
+      // Validate synchronously against current doc so conflicts return `false` and keep Quick-Dim input open!
+      const quickScope = { scopeEntityIds: new Set(entityIds) };
+      const preSolved = solveConstraintsSafe(
+        {
+          ...doc,
+          constraints: [...(doc.constraints ?? []), newConstraint],
+          settings: { ...doc.settings, showConstraints: true },
+        },
+        quickScope,
+      );
+      if (preSolved.rolledBack) {
+        appendLogs([`CONSTRAINT: ${preSolved.warning ?? 'Constraint conflict — not applied.'}`]);
+        return false;
+      }
+      let warningMsg: string | null = null;
+      commitDocChange(
+        (d) => {
+          if (isDupIn(d.constraints)) {
+            warningMsg = `Duplicate ${kind} constraint already exists on these object(s).`;
+            return d;
+          }
+          const trial: CadDocument = {
+            ...d,
+            constraints: [...(d.constraints ?? []), newConstraint],
+            settings: { ...d.settings, showConstraints: true },
+          };
+          const solved = solveConstraintsSafe(trial, quickScope);
+          if (solved.rolledBack) {
+            warningMsg = solved.warning ?? 'Constraint conflict — not applied.';
+            return d;
+          }
+          return solved.doc;
+        },
+        true,
+        {
+          skipConstraintSolve: true,
+          onOutcome: (applied) => {
+            if (warningMsg) appendLogs([`CONSTRAINT: ${warningMsg}`]);
+            else if (applied) {
+              appendLogs([
+                `CONSTRAINT: Applied ${kind}${expression ? ` = ${expression}` : ''} to ${entityIds.length} object(s) and solved.`,
+              ]);
+            }
+          },
+        },
+      );
+      return true;
+    },
+    [currentTab.beditSession, doc, commitDocChange, appendLogs],
+  );
 
   // Open .dwg, .dxf, .pdf, .dwt, .f2d or dropped raster image
   const loadImportedFile = useCallback(
@@ -3907,6 +4329,7 @@ export const App: React.FC = () => {
 
       // Always intercept Ctrl+N / Cmd+N before modal/input guards so standalone App windows
       // (--app / PWA / Tauri) open a new blank DWG/DXF tab instead of spawning a blank browser window!
+      if (e.defaultPrevented) return;
       if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && k === 'n') {
         e.preventDefault();
         if (!dialog) {
@@ -3984,6 +4407,11 @@ export const App: React.FC = () => {
       if (e.key === 'F5') {
         e.preventDefault();
         runCommandByName('ISOPLANE');
+        return;
+      }
+      if (e.key === 'F6') {
+        e.preventDefault();
+        runCommandByName('CONSTRAINTINFER');
         return;
       }
       if (e.key === 'F7') { e.preventDefault(); updateSettings({ gridVisible: !doc.settings.gridVisible }); appendLogs([`GRID ${!doc.settings.gridVisible ? 'ON' : 'OFF'}`]); return; }
@@ -4360,6 +4788,7 @@ export const App: React.FC = () => {
           appendLogs([`MEASUREGEOM (Quick Measure): ${next ? 'ON' : 'OFF'}.`]);
         }}
         onOpenDialog={(dlg) => openModal(dlg)}
+        onUpdateSettings={updateSettings}
         onSetCurrentLayer={(layerName) => {
           commitDocChange((d) => ({ ...d, currentLayer: layerName }), false);
           appendLogs([`Current layer set to "${layerName}".`]);
@@ -4475,6 +4904,22 @@ export const App: React.FC = () => {
               appendLogs(['TRACE mode active: base drawing is protected (read-only). Exit Trace to edit base geometry.']);
               return;
             }
+            const hasWholeFix = (doc.constraints ?? []).some(
+              (c) => c.kind === 'fix' && c.entityIds.includes(entityId),
+            );
+            if (hasWholeFix) {
+              appendLogs(['Parametric FIX constraint kept anchored entity fixed.']);
+              return;
+            }
+            const hasAnyConstraint = (doc.constraints ?? []).some((c) => c.entityIds.includes(entityId));
+            const origEnt = hasAnyConstraint ? doc.entities.find((e) => e.id === entityId) : undefined;
+            if (origEnt) {
+              const movedPreview = applyEntityGripMove(origEnt, gripId, newPos);
+              if (hasCollapsedEntityGeometry(origEnt, movedPreview, true)) {
+                appendLogs(['Grip edit ignored: constrained geometry cannot collapse to zero length or radius.']);
+                return;
+              }
+            }
             commitDocChange(
               (d) => ({
                 ...d,
@@ -4483,8 +4928,13 @@ export const App: React.FC = () => {
                 ),
               }),
               true,
+              {
+                priorityEntityIds: new Set([entityId]),
+                onOutcome: (applied) => {
+                  if (applied) appendLogs([`Grip edited on ${entityId}.`]);
+                },
+              },
             );
-            appendLogs([`Grip edited on ${entityId}.`]);
           }}
           onDynamicGripCommit={(entityId, gripId, newPos) => {
             if (doc.activeTraceId) {
@@ -4502,6 +4952,9 @@ export const App: React.FC = () => {
             );
             appendLogs([`Dynamic Block grip updated on ${entityId}.`]);
           }}
+          onUpdateConstraint={handleUpdateConstraint}
+          onDeleteConstraint={handleDeleteConstraint}
+          onQuickApplyConstraint={handleQuickApplyConstraint}
           onCursorMove={handleCursorMove}
           onZoomExtents={handleZoomExtents}
           onCopyClip={handleCopyClip}
@@ -4635,6 +5088,7 @@ export const App: React.FC = () => {
         activeZoom={activePaneZoom}
         onUpdateSettings={updateSettings}
         onUpdateOsnap={updateOsnap}
+        onRunCommand={runCommandByName}
         onSwitchSpace={(space) => {
           clearAllCommands();
           if (space !== 'model') setSelectedIds(new Set());

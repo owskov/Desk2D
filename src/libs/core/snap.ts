@@ -78,6 +78,10 @@ export interface SnapResult {
   kind: SnapKind | null;
   label: string;
   guides: GuideRay[];
+  /** Optional top-level entity ID that produced this OSNAP (used for live constraint inference) */
+  entityId?: string;
+  /** Optional solver-compatible point/edge index on `entityId` (0=p1/start, 1=p2/end, 2=center, or polyline vertex index) */
+  pointIndex?: number;
 }
 
 interface SnapCandidate {
@@ -86,6 +90,8 @@ interface SnapCandidate {
   priority: number; // lower is higher priority
   dist: number;
   guides?: GuideRay[];
+  entityId?: string;
+  pointIndex?: number;
 }
 
 const SNAP_LABELS: Record<SnapKind, string> = {
@@ -420,16 +426,17 @@ function collectEntitySnapCandidates(
 ): void {
   if (depth > 8) return;
   const m = doc.settings.osnapModes;
-  const push = (point: Point2D, kind: SnapKind, priority: number) => {
+  const topId = depth === 0 ? entity.id : undefined;
+  const push = (point: Point2D, kind: SnapKind, priority: number, pointIndex?: number) => {
     const d = dist(cursor, point);
-    if (d <= aperture) out.push({ point, kind, priority, dist: d });
+    if (d <= aperture) out.push({ point, kind, priority, dist: d, entityId: topId, pointIndex });
   };
 
   switch (entity.type) {
     case 'line': {
       if (m.endpoint) {
-        push(entity.p1, 'endpoint', 1);
-        push(entity.p2, 'endpoint', 1);
+        push(entity.p1, 'endpoint', 1, 0);
+        push(entity.p2, 'endpoint', 1, 1);
       }
       if (m.midpoint) {
         push(midpoint(entity.p1, entity.p2), 'midpoint', 2);
@@ -437,7 +444,7 @@ function collectEntitySnapCandidates(
       if (m.perpendicular && basePoint) {
         const proj = projectPointOnLine(basePoint, entity.p1, entity.p2);
         if (proj.t >= -0.05 && proj.t <= 1.05) {
-          push(proj.point, 'perpendicular', 4);
+          push(proj.point, 'perpendicular', 4, 0);
         }
       }
       if (m.nearest) {
@@ -448,28 +455,31 @@ function collectEntitySnapCandidates(
     }
     case 'polyline': {
       const pieces = decomposePolyline(entity.vertices, entity.closed);
+      const vLen = entity.vertices.length;
       for (const pc of pieces) {
+        const vIdx = pc.index;
+        const nextIdx = (vIdx + 1) % Math.max(1, vLen);
         if (m.endpoint) {
-          push(pc.p1, 'endpoint', 1);
-          push(pc.p2, 'endpoint', 1);
+          push(pc.p1, 'endpoint', 1, vIdx);
+          push(pc.p2, 'endpoint', 1, nextIdx);
         }
         if (m.midpoint) {
-          if (pc.kind === 'line') push(midpoint(pc.p1, pc.p2), 'midpoint', 2);
-          else push(arcMidpoint(pc.arc), 'midpoint', 2);
+          if (pc.kind === 'line') push(midpoint(pc.p1, pc.p2), 'midpoint', 2, vIdx);
+          else push(arcMidpoint(pc.arc), 'midpoint', 2, vIdx);
         }
         if (pc.kind === 'arc' && m.center) {
-          push(pc.arc.center, 'center', 3);
+          push(pc.arc.center, 'center', 3, vIdx);
         }
         if (pc.kind === 'line' && m.perpendicular && basePoint) {
           const proj = projectPointOnLine(basePoint, pc.p1, pc.p2);
-          if (proj.t >= 0 && proj.t <= 1) push(proj.point, 'perpendicular', 4);
+          if (proj.t >= 0 && proj.t <= 1) push(proj.point, 'perpendicular', 4, vIdx);
         }
         if (m.nearest) {
           const cp =
             pc.kind === 'line'
               ? closestPointOnSegment(cursor, pc.p1, pc.p2).point
               : closestPointOnArc(cursor, pc.arc).point;
-          push(cp, 'nearest', 9);
+          push(cp, 'nearest', 9, vIdx);
         }
       }
       if (m.geometricCenter && entity.closed && entity.vertices.length >= 3) {
@@ -485,7 +495,7 @@ function collectEntitySnapCandidates(
         const dCenter = dist(cursor, entity.center);
         const dRim = Math.abs(dCenter - r);
         if (dCenter <= aperture || dRim <= aperture * 0.8) {
-          out.push({ point: entity.center, kind: 'center', priority: 3, dist: Math.min(dCenter, dRim) });
+          out.push({ point: entity.center, kind: 'center', priority: 3, dist: Math.min(dCenter, dRim), entityId: topId, pointIndex: 2 });
         }
       }
       if (m.quadrant) {
@@ -511,8 +521,8 @@ function collectEntitySnapCandidates(
     case 'arc': {
       const { start, end } = arcEndpoints(entity);
       if (m.endpoint) {
-        push(start, 'endpoint', 1);
-        push(end, 'endpoint', 1);
+        push(start, 'endpoint', 1, 0);
+        push(end, 'endpoint', 1, 1);
       }
       if (m.midpoint) {
         push(arcMidpoint(entity), 'midpoint', 2);
@@ -521,7 +531,7 @@ function collectEntitySnapCandidates(
         const dCenter = dist(cursor, entity.center);
         const dRim = closestPointOnArc(cursor, entity).dist;
         if (dCenter <= aperture || dRim <= aperture * 0.8) {
-          out.push({ point: entity.center, kind: 'center', priority: 3, dist: Math.min(dCenter, dRim) });
+          out.push({ point: entity.center, kind: 'center', priority: 3, dist: Math.min(dCenter, dRim), entityId: topId, pointIndex: 2 });
         }
       }
       if (m.quadrant) {
@@ -603,7 +613,7 @@ function collectEntitySnapCandidates(
       break;
     }
     case 'point': {
-      if (m.node || m.endpoint) push(entity.position, 'node', 1);
+      if (m.node || m.endpoint) push(entity.position, 'node', 1, 0);
       break;
     }
     case 'text':
@@ -910,6 +920,7 @@ export function resolveSnap(
         priority: prio,
         dist: dist(rawCursor, extSnap.point),
         guides: extSnap.guides,
+        entityId: extSnap.kind === 'parallel' ? hoveredLine?.id : undefined,
       });
     }
 
@@ -1096,6 +1107,8 @@ export function resolveSnap(
         kind: best.kind,
         label: SNAP_LABELS[best.kind],
         guides: best.guides && best.guides.length > 0 ? best.guides : guides,
+        ...(best.entityId !== undefined ? { entityId: best.entityId } : {}),
+        ...(best.pointIndex !== undefined ? { pointIndex: best.pointIndex } : {}),
       };
     }
   }

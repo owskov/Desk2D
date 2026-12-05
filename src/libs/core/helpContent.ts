@@ -335,12 +335,34 @@ export const HELP_ARTICLES: readonly HelpArticle[] = [
     ],
     relatedCommands: ['OPTIONS', 'NEW', 'SAVE', 'DWGOUT'],
   },
+  {
+    id: 'dynamic-parametric-constraints',
+    category: 'drafting',
+    categoryLabel: HELP_CATEGORY_LABELS.drafting,
+    title: 'Dynamic Parametric Constraints While Drawing (CONSTR / F6)',
+    summary: 'Infer geometric & dimensional constraints live as you sketch, drag grips with real-time solving, and click badges directly on canvas to edit or remove constraints.',
+    keywords: ['constraint', 'constraints', 'parametric', 'infer', 'dynamic', 'dof', 'horizontal', 'vertical', 'perpendicular', 'parallel', 'tangent', 'coincident', 'concentric', 'equal', 'fix', 'f6'],
+    steps: [
+      'Toggle Live Constraints (CONSTR) on the Status Bar, the Parametric Ribbon tab, or press F6 (or type CONSTRAINTINFER).',
+      'Draw with LINE, PLINE, RECTANG, CIRCLE, or ARC — live inference badges (H, V, ⊥, ∥, T, ●, ◎) preview and magnetically align geometry as you move the cursor.',
+      'Hold Ctrl while drawing to temporarily suspend constraint inference for a single pick.',
+      'Type an exact length, radius, diameter, or rectangle dimensions to auto-attach a driving dimensional constraint (toggle Auto-Dim in the CONSTR popover).',
+      'Click any dimensional constraint badge on canvas to edit its value or formula inline, or click a geometric badge to inspect or delete it.',
+      'Select 1–3 entities while CONSTR is ON to use the floating Quick Constrain bar, or pick tools directly from the Parametric tab.',
+    ],
+    tips: [
+      'Constrained geometry is color-coded by degrees of freedom: blue = under-constrained, green = fully constrained, red = over-constrained/conflict.',
+      'Drag grips on constrained shapes to watch connected lines and arcs flex in real time.',
+    ],
+    relatedCommands: ['CONSTRAINTINFER', 'GCHORIZONTAL', 'GCVERTICAL', 'GCPERPENDICULAR', 'DCDISTANCE', 'PARAMETERS', 'AUTOCONSTRAINT'],
+  },
 ];
 
 export const HELP_SHORTCUTS: readonly HelpShortcut[] = [
   { keys: 'F1', action: 'Open Searchable Help Center', context: 'Global', keywords: ['help', 'manual', 'docs', 'search'] },
   { keys: 'F3', action: 'Toggle 2D Object Snap (OSNAP)', context: 'Drafting', keywords: ['osnap', 'snap', 'endpoint', 'midpoint'] },
   { keys: 'F5 / Ctrl+E', action: 'Cycle Isometric Plane (Top / Right / Left)', context: 'Drafting', keywords: ['isoplane', 'isometric'] },
+  { keys: 'F6', action: 'Toggle Dynamic Live Constraints (CONSTR)', context: 'Drafting', keywords: ['constraint', 'parametric', 'infer', 'constr'] },
   { keys: 'F7', action: 'Toggle Drawing Grid Display', context: 'Drafting', keywords: ['grid'] },
   { keys: 'F8', action: 'Toggle Ortho 90° Lock', context: 'Drafting', keywords: ['ortho', 'straight', 'perpendicular'] },
   { keys: 'F9', action: 'Toggle Grid Snap', context: 'Drafting', keywords: ['snap', 'grid'] },

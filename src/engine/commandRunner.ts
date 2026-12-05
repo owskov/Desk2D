@@ -1,6 +1,8 @@
 import { isMutantActive } from '@core/testHooks';
 import {
   angleBetweenPoints,
+  angleOf,
+  Arc2D,
   arcContinueFromTangent,
   arcEndpoints,
   arcFrom3Points,
@@ -12,6 +14,7 @@ import {
   arcFromStartEndDirection,
   arcFromStartEndRadius,
   bboxFromRect,
+  buildRectangFromCorners,
   circleFrom2Points,
   circleFrom3Points,
   circleFromTTR,
@@ -22,6 +25,7 @@ import {
   generateRevCloudVertices,
   isBBoxValid,
   normalizeAngle,
+  normalizeAngleSigned,
   Point2D,
   pointInPolygon,
   polygonArea,
@@ -30,6 +34,7 @@ import {
   RAD2DEG,
   rectangAdvancedVertices,
   regularPolygonVertices,
+  reversePolylineVertices,
   sub,
   unitDir,
 } from '@geom/index';
@@ -71,25 +76,46 @@ import {
   lengthenEntity,
   LineEntity,
   makeBaseProps,
+  maxFiniteTangentError,
   midBetween2Points,
   mirrorEntity,
   offsetEntity,
   overkillDocument,
+  ParametricConstraint,
   parseCadInput,
   peditAdvanced,
   pickBestEntity,
+  pruneInvalidatedCurveEndpointConstraints,
   purgeDocument,
+  remapConstraintsAfterCurveSplitTrim,
+  remapPolylineConstraintsAfterSplitTrim,
+  remapPolylineConstraintsAfterTopologyChange,
+  remapPolylineConstraintsByGeometryMatch,
   rotateEntity,
   scaleEntity,
   smartChamferTwoLines,
   smartFilletTwoLines,
+  SnapResult,
   stretchEntity,
   translateEntity,
   trimEntityAtPoint,
 } from '@core/index';
 import { healSmartWallOpenings, rerouteConnectedWires } from '@niche/index';
-import { bindDimensionAssociations } from '@parametric/index';
 import {
+  AutoDimHint,
+  bindDimensionAssociations,
+  createInferredConstraintsForNewEntity,
+  curveEditPreflightFails,
+  findCoincidentTarget,
+  InferredConstraintPreview,
+  pruneOrphanedConstraints,
+  remapConstraintsAfterReverse,
+  resolveCoincidentPointIndices,
+  solveConstraintsSafe,
+} from '@parametric/index';
+import {
+  DIRECT_DIM_CONSTRAINT_NAMES,
+  DIRECT_GEOM_CONSTRAINT_NAMES,
   tryComputeV3Preview,
   tryHandleV3CommandInput,
   tryHandleV3CommandPoint,
@@ -127,17 +153,425 @@ export interface ActiveCommandState {
   pendingText?: string;
   /** Base point for rubber-band / ortho / polar / direct-distance */
   basePoint?: Point2D | null;
+  /** Snap metadata captured at command start (for >400 entity coincident/concentric parity) */
+  startSnap?: SnapResult | null;
+  /** Snap metadata captured at intermediate endpoint step (e.g. ARC SER/SEA/SED step 1) */
+  endSnap?: SnapResult | null;
+  /** Snap metadata captured at center-point pick (e.g. ARC CSE/CSA/CSL step 0 or SCE/SCA/SCL step 1) */
+  centerSnap?: SnapResult | null;
+  /** Accumulated live inferred constraint previews across multi-step commands (PLINE/RECTANG) */
+  inferredPreviews?: InferredConstraintPreview[];
+  /** Polyline segment indices where user held Ctrl to suppress constraint inference */
+  suppressedSegments?: number[];
+  /** Vertex indices (0=start, etc.) where user held Ctrl to suppress coincidence inference */
+  suppressedVertices?: number[];
+  /** Per-point Ctrl-suppression history for chained LINE segments so `U` (Undo) restores start-point suppression */
+  lineStartSuppressedHistory?: boolean[];
+  /** Per-point start-snap history for chained LINE segments so `U` (Undo) restores start-point snap metadata */
+  lineStartSnapHistory?: (SnapResult | null)[];
+  /** Committed segment entity IDs for chained LINE so post-solve coordinates stay synchronized across segments */
+  lineSegmentIds?: string[];
+  /** Original step-0 start point for chained LINE so undoing all segments restores the exact picked origin */
+  lineOriginPoint?: Point2D;
+  /** Polyline segment explicit typed lengths/angles for Auto-Dim and non-cardinal angle preservation */
+  plineSegDims?: Array<{ segIndex: number; length?: number; angleDeg?: number }>;
+  /** Polyline segment indices entered via explicit typed coordinates (exact 0°/90° H/V only) */
+  plineExactAxisSegments?: number[];
+  /** Polyline vertex indices entered via explicit typed coordinates (line or arc mode; exact 1e-6 ambient tolerance) */
+  plineTypedVertices?: number[];
+  /** True when the initial start/center point was entered via explicit typed coordinates (tightens ambient start coincidence to 1e-6). */
+  startWasTyped?: boolean;
+  /** True when an explicit ARC center pick was entered via typed coordinates. */
+  centerWasTyped?: boolean;
+  /** True when an intermediate ARC end pick (SER/SEA/SED) was entered via typed coordinates. */
+  endWasTyped?: boolean;
+  /** Per-segment history of startWasTyped for chained LINE Undo */
+  lineStartTypedHistory?: boolean[];
   /** Transparent point modifier (M2P / FROM) active during point picking */
   pointModifier?: {
     kind: 'm2p' | 'from';
     firstPoint?: Point2D;
     savedPrompt: string;
+    savedBasePoint: Point2D | null;
+  };
+}
+
+/** Clear an active transparent point modifier (M2P / FROM) and restore the command's saved prompt and basePoint. */
+export function clearCommandPointModifier(state: ActiveCommandState | null): ActiveCommandState | null {
+  if (!state?.pointModifier) return state;
+  return {
+    ...state,
+    prompt: state.pointModifier.savedPrompt,
+    basePoint: state.pointModifier.savedBasePoint,
+    pointModifier: undefined,
+  };
+}
+
+/**
+ * Synchronize chained command coordinates (currently `LINE`) with post-solve committed entity coordinates
+ * so subsequent segments, relative `@` offsets, chain snaps, and `C` (Close) never leave a gap when the
+ * parametric solver adjusts a newly committed segment.
+ */
+export function syncCommandStateWithDoc(
+  state: ActiveCommandState | null,
+  doc: CadDocument,
+): ActiveCommandState | null {
+  if (!state || state.name !== 'LINE' || !state.lineSegmentIds || state.lineSegmentIds.length === 0) {
+    return state;
+  }
+  const lineById = new Map<string, LineEntity>();
+  for (const e of doc.entities) {
+    if (e.type === 'line') lineById.set(e.id, e);
+  }
+  let changed = false;
+  const nextPoints = state.points.slice();
+  for (let i = 0; i < state.lineSegmentIds.length; i++) {
+    const seg = lineById.get(state.lineSegmentIds[i]);
+    if (!seg) continue;
+    if (i === 0 && nextPoints[0] && (nextPoints[0].x !== seg.p1.x || nextPoints[0].y !== seg.p1.y)) {
+      nextPoints[0] = { x: seg.p1.x, y: seg.p1.y };
+      changed = true;
+    }
+    const endIdx = i + 1;
+    if (nextPoints[endIdx] && (nextPoints[endIdx].x !== seg.p2.x || nextPoints[endIdx].y !== seg.p2.y)) {
+      nextPoints[endIdx] = { x: seg.p2.x, y: seg.p2.y };
+      changed = true;
+    }
+  }
+  if (!changed) return state;
+  const lastPt = nextPoints[nextPoints.length - 1];
+  const nextBase = lastPt ? { x: lastPt.x, y: lastPt.y } : state.basePoint;
+  const nextStartSnap =
+    state.startSnap && lastPt
+      ? { ...state.startSnap, point: { x: lastPt.x, y: lastPt.y } }
+      : state.startSnap;
+  const nextSnapHist = state.lineStartSnapHistory
+    ? state.lineStartSnapHistory.map((s, idx) =>
+        s && nextPoints[idx] ? { ...s, point: { x: nextPoints[idx].x, y: nextPoints[idx].y } } : s,
+      )
+    : state.lineStartSnapHistory;
+  return {
+    ...state,
+    points: nextPoints,
+    basePoint: nextBase,
+    startSnap: nextStartSnap,
+    lineStartSnapHistory: nextSnapHist,
   };
 }
 
 export interface CommandPreview {
   entities: CadEntity[];
   rubberBands: { p1: Point2D; p2: Point2D; color?: string; dashed?: boolean }[];
+}
+
+/**
+ * Shared geometry builder & validation for center-based ARC click modes (SCE, SCA, SCL, CSE, CSA, CSL)
+ * so live rubber-band preview and final commit always agree 1:1 across all radius/angle/endpoint boundaries.
+ */
+function buildCenterBasedArcFromPoint(
+  mode: string,
+  points: readonly Point2D[],
+  targetPt: Point2D,
+): { arc: Arc2D | null; error?: string; center: Point2D } {
+  const isStartFirst = mode === 'SCE' || mode === 'SCA' || mode === 'SCL';
+  const center = isStartFirst ? points[1] : points[0];
+  const startPt = isStartFirst ? points[0] : points[1];
+  const radius = dist(center, startPt);
+  if (!isStartFirst && radius < 1e-4) {
+    return { arc: null, error: 'Radius must be > 0.', center };
+  }
+  if (mode === 'SCE' || mode === 'CSE') {
+    return { arc: arcFromStartCenterEnd(startPt, center, targetPt), center };
+  }
+  if (mode === 'SCA' || mode === 'CSA') {
+    if (dist(center, targetPt) < 1e-9) return { arc: null, center };
+    // Normalize signed included angle to (-PI, PI] so dragging across the negative X axis never jumps by 360°.
+    const includedAngle = normalizeAngleSigned(
+      angleBetweenPoints(center, targetPt) - angleBetweenPoints(center, startPt),
+    );
+    const arc =
+      mode === 'SCA'
+        ? arcFromStartCenterAngle(startPt, center, includedAngle)
+        : arcFromCenterStartAngle(center, startPt, includedAngle);
+    return { arc, center };
+  }
+  return { arc: arcFromStartCenterLength(startPt, center, dist(startPt, targetPt)), center };
+}
+
+export interface CommandPointMeta {
+  startSnap?: SnapResult | null;
+  endSnap?: SnapResult | null;
+  centerSnap?: SnapResult | null;
+  inferredPreviews?: readonly InferredConstraintPreview[];
+  suppressedSegmentIndices?: ReadonlySet<number>;
+  suppressedVertexIndices?: ReadonlySet<number>;
+  autoDim?: AutoDimHint | null;
+  suppressConstraints?: boolean;
+  /** Explicit RECTANG classification so commit never treats closed 4-vertex PLINE as RECTANG or attaches cut corners. */
+  rectangMode?: 'sharp' | 'cut';
+  /** Skip center coincidence/tangent fallbacks for circles/arcs whose center is derived from rim picks. */
+  skipCenterCoincident?: boolean;
+  /** Restrict LINE/RECTANG H/V inference to exact 0°/90° edges (1e-9) so explicit typed coordinates or non-cardinal rotations are never flattened. */
+  exactAxisHVOnly?: boolean;
+  /** Polyline segment indices entered via explicit typed coordinates (restricted to exact 0°/90° H/V at 1e-9). */
+  exactAxisSegIndices?: ReadonlySet<number>;
+  /** Point was entered via explicit typed coordinates (tightens ambient coincidence tolerance to 1e-6). */
+  typedPoint?: boolean;
+  /** Start/center point was typed (forwarded to inference as 1e-6 ambient start tolerance). */
+  startExactTol?: boolean;
+  /** End/opposite-corner point was typed (forwarded to inference as 1e-6 ambient end tolerance). */
+  endExactTol?: boolean;
+  /** Explicit ARC center point was typed (forwarded to inference as 1e-6 ambient concentric tolerance). */
+  centerExactTol?: boolean;
+  /** True when ARC endpoint normalization swapped clicked start (0) and clicked end (1). */
+  swappedEndpoints?: boolean;
+  /** Dynamic Input hint: omit cursor-derived length from Auto-Dim when user only typed angle. */
+  skipAutoDimLength?: boolean;
+  /** Dynamic Input hint: omit cursor-derived angle from Auto-Dim when user did not type angle. */
+  skipAutoDimAngle?: boolean;
+}
+
+function buildArcPointMeta(
+  arc: { center: Point2D; radius: number; startAngle: number; endAngle: number; clockwise?: boolean },
+  clickedStartPt: Point2D | undefined,
+  state: ActiveCommandState,
+  pointMeta?: CommandPointMeta,
+  extraAutoDim?: AutoDimHint,
+  finalPickIsEnd = true,
+): CommandPointMeta {
+  const ends = arcEndpoints(arc);
+  const swapped = Boolean(clickedStartPt && dist(ends.end, clickedStartPt) + 1e-6 < dist(ends.start, clickedStartPt));
+  const finalCtrl = Boolean(pointMeta?.suppressConstraints);
+  const arcMode = state.mode ?? '3P';
+  const sup = new Set<number>(state.suppressedVertices ?? []);
+  if (finalCtrl && finalPickIsEnd) sup.add(1);
+  if (!finalPickIsEnd && (arcMode === 'CSA' || arcMode === 'CSL' || arcMode === 'SCA' || arcMode === 'SCL')) {
+    // End point is derived from typed angle or chord length (never clicked or previewed); suppress ambient attachment.
+    sup.add(1);
+  }
+  const rawStartSnap = pointMeta?.startSnap ?? state.startSnap ?? null;
+  const rawEndSnap = finalPickIsEnd
+    ? (finalCtrl ? null : (pointMeta?.endSnap ?? state.endSnap ?? null))
+    : (state.endSnap ?? null);
+  const rawCenterSnap = pointMeta?.centerSnap ?? state.centerSnap ?? null;
+  const rawStartTyped = Boolean(state.startWasTyped);
+  const rawEndTyped = finalPickIsEnd ? Boolean(pointMeta?.typedPoint) : Boolean(state.endWasTyped);
+  const rawCenterTyped = Boolean(state.centerWasTyped);
+  const hasExplicitCenterPick =
+    arcMode === 'CSE' ||
+    arcMode === 'CSA' ||
+    arcMode === 'CSL' ||
+    arcMode === 'SCE' ||
+    arcMode === 'SCA' ||
+    arcMode === 'SCL';
+  const suppressedVertexIndices =
+    sup.size > 0
+      ? new Set(Array.from(sup, (idx) => (swapped && (idx === 0 || idx === 1) ? 1 - idx : idx)))
+      : undefined;
+  return {
+    ...pointMeta,
+    // Final-step Ctrl suppresses only the final endpoint (when finalPickIsEnd) instead of wiping earlier center/start snaps.
+    suppressConstraints: false,
+    startSnap: swapped ? rawEndSnap : rawStartSnap,
+    endSnap: swapped ? rawStartSnap : rawEndSnap,
+    centerSnap: rawCenterSnap,
+    startExactTol: swapped ? rawEndTyped : rawStartTyped,
+    endExactTol: swapped ? rawStartTyped : rawEndTyped,
+    centerExactTol: rawCenterTyped,
+    skipCenterCoincident: !hasExplicitCenterPick,
+    swappedEndpoints: swapped,
+    suppressedVertexIndices,
+    ...(extraAutoDim ? { autoDim: extraAutoDim } : {}),
+  };
+}
+
+function attachValidatedConstraints(
+  doc: CadDocument,
+  candidates: ParametricConstraint[],
+  scopeIds: ReadonlySet<string>,
+): CadDocument {
+  if (candidates.length === 0) return doc;
+  const existing = doc.constraints ?? [];
+  const filtered = candidates.filter((cand) => {
+    const k = cand.kind;
+    return !existing.some((ex) => {
+      if (ex.kind !== k || ex.entityIds.length !== cand.entityIds.length) return false;
+      const sameOrder = ex.entityIds.every((id, i) => id === cand.entityIds[i]);
+      const revOrder =
+        cand.entityIds.length === 2 &&
+        ex.entityIds[0] === cand.entityIds[1] &&
+        ex.entityIds[1] === cand.entityIds[0];
+      if (!sameOrder && !revOrder) return false;
+      if (k === 'coincident') {
+        const ep = ex.pointIndices ?? [0, 0];
+        const cp = cand.pointIndices ?? [0, 0];
+        return sameOrder ? ep[0] === cp[0] && ep[1] === cp[1] : ep[0] === cp[1] && ep[1] === cp[0];
+      }
+      return true;
+    });
+  });
+  if (filtered.length === 0) return doc;
+
+  // Fast batch check first
+  const batchDoc: CadDocument = { ...doc, constraints: [...existing, ...filtered] };
+  const batchRes = solveConstraintsSafe(batchDoc, {
+    scopeEntityIds: scopeIds,
+    priorityEntityIds: scopeIds,
+  });
+  if (!batchRes.rolledBack && batchRes.maxError <= 1e-3) {
+    return batchDoc;
+  }
+
+  // Fallback: accept individually in priority order
+  let curDoc = doc;
+  for (const cand of filtered) {
+    const tryDoc: CadDocument = { ...curDoc, constraints: [...(curDoc.constraints ?? []), cand] };
+    const r = solveConstraintsSafe(tryDoc, {
+      scopeEntityIds: scopeIds,
+      priorityEntityIds: scopeIds,
+    });
+    if (!r.rolledBack && r.maxError <= 1e-3) {
+      curDoc = tryDoc;
+    }
+  }
+  return curDoc;
+}
+
+function findCurveEndpointDist(
+  ent: LineEntity | Extract<CadEntity, { type: 'arc' }>,
+  targetPt: Point2D,
+): { idx: number; dist: number } {
+  if (ent.type === 'line') {
+    const d0 = dist(ent.p1, targetPt);
+    const d1 = dist(ent.p2, targetPt);
+    return d0 <= d1 ? { idx: 0, dist: d0 } : { idx: 1, dist: d1 };
+  }
+  const { start, end } = arcEndpoints(ent);
+  const d0 = dist(start, targetPt);
+  const d1 = dist(end, targetPt);
+  return d0 <= d1 ? { idx: 0, dist: d0 } : { idx: 1, dist: d1 };
+}
+
+function inferCornerTransitionConstraints(
+  doc: CadDocument,
+  e1: LineEntity | Extract<CadEntity, { type: 'arc' }>,
+  e2: LineEntity | Extract<CadEntity, { type: 'arc' }>,
+  bridge: LineEntity | Extract<CadEntity, { type: 'arc' }> | null | undefined,
+  addTangency: boolean,
+): CadDocument {
+  if (!doc.settings.inferConstraints || doc.activeTraceId) return doc;
+  const candidates: ParametricConstraint[] = [];
+  if (bridge) {
+    const bp0 = bridge.type === 'line' ? bridge.p1 : arcEndpoints(bridge).start;
+    const bp1 = bridge.type === 'line' ? bridge.p2 : arcEndpoints(bridge).end;
+    const bridgeSpan = dist(bp0, bp1);
+    const tol = Math.min(1e-2, Math.max(1e-6, bridgeSpan * 0.45));
+    // Choose the best DISJOINT bridge-endpoint assignment (bp0->e1, bp1->e2) vs (bp1->e1, bp0->e2)
+    // so small fillets/chamfers (R <= 1e-2) never bind both source curves to bridge endpoint 0!
+    const m0_e1 = findCurveEndpointDist(e1, bp0);
+    const m1_e2 = findCurveEndpointDist(e2, bp1);
+    const m1_e1 = findCurveEndpointDist(e1, bp1);
+    const m0_e2 = findCurveEndpointDist(e2, bp0);
+    const costA = m0_e1.dist + m1_e2.dist;
+    const costB = m1_e1.dist + m0_e2.dist;
+    const useA = costA <= costB;
+    const pair1: [number, number] | null = useA
+      ? m0_e1.dist <= tol
+        ? [0, m0_e1.idx]
+        : null
+      : m1_e1.dist <= tol
+        ? [1, m1_e1.idx]
+        : null;
+    const pair2: [number, number] | null = useA
+      ? m1_e2.dist <= tol
+        ? [1, m1_e2.idx]
+        : null
+      : m0_e2.dist <= tol
+        ? [0, m0_e2.idx]
+        : null;
+    if (pair1) {
+      candidates.push({
+        id: createId(),
+        category: 'geometric',
+        kind: 'coincident',
+        entityIds: [bridge.id, e1.id],
+        pointIndices: pair1,
+      });
+    }
+    if (pair2) {
+      candidates.push({
+        id: createId(),
+        category: 'geometric',
+        kind: 'coincident',
+        entityIds: [bridge.id, e2.id],
+        pointIndices: pair2,
+      });
+    }
+    if (addTangency) {
+      candidates.push(
+        { id: createId(), category: 'geometric', kind: 'tangent', entityIds: [bridge.id, e1.id] },
+        { id: createId(), category: 'geometric', kind: 'tangent', entityIds: [bridge.id, e2.id] },
+      );
+    }
+    return attachValidatedConstraints(doc, candidates, new Set([bridge.id, e1.id, e2.id]));
+  }
+
+  // Sharp corner (R=0 fillet or D1=D2=0 chamfer): attach coincident at the meeting endpoints if they touch.
+  const pts1 = e1.type === 'line' ? [e1.p1, e1.p2] : [arcEndpoints(e1).start, arcEndpoints(e1).end];
+  const pts2 = e2.type === 'line' ? [e2.p1, e2.p2] : [arcEndpoints(e2).start, arcEndpoints(e2).end];
+  let bestPair: [number, number] | null = null;
+  let bestDist = 1e-2;
+  for (let i = 0; i < 2; i++) {
+    for (let j = 0; j < 2; j++) {
+      const dd = dist(pts1[i], pts2[j]);
+      if (dd <= bestDist) {
+        bestDist = dd;
+        bestPair = [i, j];
+      }
+    }
+  }
+  if (bestPair) {
+    candidates.push({
+      id: createId(),
+      category: 'geometric',
+      kind: 'coincident',
+      entityIds: [e1.id, e2.id],
+      pointIndices: bestPair,
+    });
+    return attachValidatedConstraints(doc, candidates, new Set([e1.id, e2.id]));
+  }
+  return doc;
+}
+
+function appendEntityWithInferredConstraints(
+  d: CadDocument,
+  ent: CadEntity,
+  pointMeta?: CommandPointMeta,
+): CadDocument {
+  const withEnt: CadDocument = { ...d, entities: [...d.entities, ent] };
+  if (!d.settings.inferConstraints || d.activeTraceId || pointMeta?.suppressConstraints) return withEnt;
+  const inferred = createInferredConstraintsForNewEntity(withEnt, ent, {
+    startSnap: pointMeta?.startSnap,
+    endSnap: pointMeta?.endSnap,
+    centerSnap: pointMeta?.centerSnap,
+    inferredPreviews: pointMeta?.inferredPreviews,
+    suppressedSegmentIndices: pointMeta?.suppressedSegmentIndices,
+    suppressedVertexIndices: pointMeta?.suppressedVertexIndices,
+    autoDim: pointMeta?.autoDim,
+    rectangMode: pointMeta?.rectangMode,
+    skipCenterCoincident: pointMeta?.skipCenterCoincident,
+    exactAxisHVOnly: pointMeta?.exactAxisHVOnly,
+    exactAxisSegIndices: pointMeta?.exactAxisSegIndices,
+    startExactTol: pointMeta?.startExactTol,
+    endExactTol: pointMeta?.endExactTol,
+    centerExactTol: pointMeta?.centerExactTol,
+    swappedEndpoints: pointMeta?.swappedEndpoints,
+  });
+  if (inferred.length === 0) return withEnt;
+  return {
+    ...withEnt,
+    constraints: [...(withEnt.constraints ?? []), ...inferred],
+  };
 }
 
 /**
@@ -148,6 +582,15 @@ export interface CommandPreview {
 export function isObjectPickStep(state: ActiveCommandState | null): boolean {
   if (!state || state.pointModifier) return false;
   if (state.mode === 'SELECT') return true;
+  if (DIRECT_GEOM_CONSTRAINT_NAMES.has(state.name) && state.mode === 'PICK') {
+    return true;
+  }
+  if (
+    DIRECT_DIM_CONSTRAINT_NAMES.has(state.name) &&
+    (state.mode === 'PICK' || state.mode === 'PICK_OR_VALUE')
+  ) {
+    return true;
+  }
   switch (state.name) {
     case 'TRIM':
     case 'EXTEND':
@@ -203,6 +646,8 @@ export interface CommandActionResult {
   logs?: string[];
   /** Entities deleted by ERASE so OOPS can restore them per-tab */
   erasedEntities?: CadEntity[];
+  /** Constraints pruned by ERASE so OOPS can restore them when entities return */
+  erasedConstraints?: ParametricConstraint[];
   /** Optional initial sub-tab when opening tabbed dialogs like styles / constraints */
   dialogTab?: string;
   openDialog?:
@@ -295,6 +740,7 @@ export const DRAFTING_TOGGLE_COMMANDS = new Set([
   'OTRACK',
   'DYNMODE',
   'LWT',
+  'CONSTRAINTINFER',
 ]);
 
 /**
@@ -376,6 +822,31 @@ export function applyDraftingToggle(
         nextState: null,
         docPatch: (d) => ({ ...d, settings: { ...d.settings, showLineweights: next } }),
         logs: [`LWT: ${next ? 'ON' : 'OFF'}.`],
+      };
+    }
+    case 'CONSTRAINTINFER': {
+      const next = resolveBool(Boolean(doc.settings.inferConstraints));
+      if (next === null) return { nextState: null, logs: [`Invalid input "${rawArg}" for CONSTRAINTINFER (use ON or OFF).`] };
+      return {
+        nextState: null,
+        docPatch: (d) => ({
+          ...d,
+          settings: {
+            ...d.settings,
+            inferConstraints: next,
+            ...(next
+              ? {
+                  showConstraints: true,
+                  autoDimConstraints: d.settings.autoDimConstraints ?? true,
+                }
+              : {}),
+          },
+        }),
+        logs: [
+          next
+            ? 'CONSTRAINTINFER: ON — live constraint inference, auto-dimensioning, and constraint badges active (hold Ctrl while drawing to skip).'
+            : 'CONSTRAINTINFER: OFF.',
+        ],
       };
     }
     default:
@@ -826,15 +1297,19 @@ export function startCommand(
       if (selEntities.length > 0) {
         const rm = new Set(selEntities.map((e) => e.id));
         const erased = selEntities.map((e) => cloneEntity(e));
+        const erasedCons = (doc.constraints ?? []).filter((c) => c.entityIds.some((id) => rm.has(id)));
         return {
           nextState: null,
           docPatch: (d) => {
-            const cleaned = healSmartWallOpenings({ ...d, entities: d.entities.filter((e) => !rm.has(e.id)) }).doc;
+            const cleaned = healSmartWallOpenings(
+              pruneOrphanedConstraints({ ...d, entities: d.entities.filter((e) => !rm.has(e.id)) }),
+            ).doc;
             return rerouteConnectedWires(cleaned).doc;
           },
           pushUndo: true,
           selection: new Set(),
           erasedEntities: erased,
+          erasedConstraints: erasedCons,
           logs: [`ERASE: Deleted ${rm.size} object(s). (Type OOPS to restore.)`],
         };
       }
@@ -875,10 +1350,11 @@ export function startCommand(
       }
       return {
         nextState: null,
-        docPatch: (d) => ({
-          ...d,
-          entities: [...d.entities.filter((e) => !removeIds.has(e.id)), ...added],
-        }),
+        docPatch: (d) =>
+          pruneOrphanedConstraints({
+            ...d,
+            entities: [...d.entities.filter((e) => !removeIds.has(e.id)), ...added],
+          }),
         pushUndo: true,
         selection: new Set(added.filter((e) => isEntityVisible(e, doc)).map((e) => e.id)),
         logs: [`EXPLODE: Exploded ${removeIds.size} object(s) into ${added.length} entities.`],
@@ -905,10 +1381,11 @@ export function startCommand(
       }
       return {
         nextState: null,
-        docPatch: (d) => ({
-          ...d,
-          entities: [...d.entities.filter((e) => !consumedIds.has(e.id)), ...joined],
-        }),
+        docPatch: (d) =>
+          pruneOrphanedConstraints({
+            ...d,
+            entities: [...d.entities.filter((e) => !consumedIds.has(e.id)), ...joined],
+          }),
         pushUndo: true,
         selection: new Set(joined.map((e) => e.id)),
         logs: [`JOIN: Merged ${consumedIds.size} objects into ${joined.length} polyline(s).`],
@@ -1499,6 +1976,7 @@ export function startCommand(
     case 'OTRACK':
     case 'DYNMODE':
     case 'LWT':
+    case 'CONSTRAINTINFER':
       return applyDraftingToggle(name, undefined, doc);
 
     default:
@@ -1514,6 +1992,7 @@ export function handleCommandPoint(
   worldPt: Point2D,
   doc: CadDocument,
   pickTol: number,
+  pointMeta?: CommandPointMeta,
 ): CommandActionResult {
   // Verb-noun object selection step for MOVE/COPY/ROTATE/SCALE/MIRROR/ALIGN/JOIN/ARRAY!
   if (state.mode === 'SELECT') {
@@ -1558,12 +2037,13 @@ export function handleCommandPoint(
         };
       }
       const mid = midBetween2Points(mod.firstPoint, worldPt);
-      const restored: ActiveCommandState = {
-        ...state,
-        prompt: mod.savedPrompt,
-        pointModifier: undefined,
-      };
-      return handleCommandPoint(restored, mid, doc, pickTol);
+      const restored = clearCommandPointModifier(state)!;
+      return handleCommandPoint(restored, mid, doc, pickTol, {
+        inferredPreviews: [],
+        suppressConstraints: pointMeta?.suppressConstraints,
+        exactAxisHVOnly: true,
+        typedPoint: true,
+      });
     }
     if (mod.kind === 'from') {
       if (!mod.firstPoint) {
@@ -1577,12 +2057,12 @@ export function handleCommandPoint(
           logs: [`FROM base point: (${worldPt.x.toFixed(doc.settings.precision)}, ${worldPt.y.toFixed(doc.settings.precision)})`],
         };
       }
-      const restored: ActiveCommandState = {
-        ...state,
-        prompt: mod.savedPrompt,
-        pointModifier: undefined,
-      };
-      return handleCommandPoint(restored, worldPt, doc, pickTol);
+      const restored = clearCommandPointModifier(state)!;
+      return handleCommandPoint(restored, worldPt, doc, pickTol, {
+        inferredPreviews: [],
+        suppressConstraints: pointMeta?.suppressConstraints,
+        ...(pointMeta?.exactAxisHVOnly || pointMeta?.typedPoint ? { exactAxisHVOnly: true, typedPoint: true } : {}),
+      });
     }
   }
 
@@ -1609,12 +2089,23 @@ export function handleCommandPoint(
 
     case 'LINE': {
       if (state.points.length === 0) {
+        const startSnap0 = pointMeta?.suppressConstraints ? null : (pointMeta?.endSnap ?? null);
+        const sup0 = Boolean(pointMeta?.suppressConstraints);
+        const typed0 = Boolean(pointMeta?.typedPoint);
         return {
           nextState: {
             ...state,
             step: 1,
             points: [worldPt],
             basePoint: worldPt,
+            startSnap: startSnap0,
+            startWasTyped: typed0,
+            suppressedVertices: sup0 ? [0] : [],
+            lineStartSuppressedHistory: [sup0],
+            lineStartSnapHistory: [startSnap0],
+            lineStartTypedHistory: [typed0],
+            lineSegmentIds: [],
+            lineOriginPoint: { x: worldPt.x, y: worldPt.y },
             prompt: 'LINE Specify next point or [Undo]:',
             options: [{ label: 'Undo', keyword: 'U' }],
           },
@@ -1626,19 +2117,46 @@ export function handleCommandPoint(
       }
       const seg: LineEntity = { ...base(), type: 'line', p1: prev, p2: worldPt };
       const pts = [...state.points, worldPt];
+      const segMeta: CommandPointMeta = {
+        ...pointMeta,
+        startSnap: pointMeta?.startSnap ?? state.startSnap ?? null,
+        startExactTol: Boolean(state.startWasTyped),
+        endExactTol: Boolean(pointMeta?.typedPoint),
+        suppressedVertexIndices: state.suppressedVertices?.length ? new Set(state.suppressedVertices) : undefined,
+      };
+      // For the next chained segment, propagate direct endpoint snap to this newly created segment (scales past >400 entities)
+      const nextChainSnap: SnapResult | null = pointMeta?.suppressConstraints
+        ? null
+        : {
+            kind: 'endpoint',
+            point: worldPt,
+            label: 'Endpoint',
+            guides: [],
+            entityId: seg.id,
+            pointIndex: 1,
+          };
+      const supNext = Boolean(pointMeta?.suppressConstraints);
+      const typedNext = Boolean(pointMeta?.typedPoint);
       return {
         nextState: {
           ...state,
           step: pts.length,
           points: pts,
           basePoint: worldPt,
+          startSnap: nextChainSnap,
+          startWasTyped: typedNext,
+          suppressedVertices: supNext ? [0] : [],
+          lineStartSuppressedHistory: [...(state.lineStartSuppressedHistory ?? [false]), supNext],
+          lineStartSnapHistory: [...(state.lineStartSnapHistory ?? [null]), nextChainSnap],
+          lineStartTypedHistory: [...(state.lineStartTypedHistory ?? [false]), typedNext],
+          lineSegmentIds: [...(state.lineSegmentIds ?? []), seg.id],
           prompt: 'LINE Specify next point or [Close/Undo]:',
           options: [
             ...(pts.length >= 3 ? [{ label: 'Close', keyword: 'C' }] : []),
             { label: 'Undo', keyword: 'U' },
           ],
         },
-        docPatch: (d) => ({ ...d, entities: [...d.entities, seg] }),
+        docPatch: (d) => appendEntityWithInferredConstraints(d, seg, segMeta),
         pushUndo: true,
       };
     }
@@ -1653,6 +2171,15 @@ export function handleCommandPoint(
             mode: 'line',
             polyVerts: [{ x: worldPt.x, y: worldPt.y }],
             basePoint: worldPt,
+            startSnap: pointMeta?.suppressConstraints ? null : (pointMeta?.endSnap ?? null),
+            startWasTyped: Boolean(pointMeta?.typedPoint),
+            inferredPreviews:
+              !pointMeta?.suppressConstraints && pointMeta?.inferredPreviews ? [...pointMeta.inferredPreviews] : [],
+            suppressedSegments: [],
+            suppressedVertices: pointMeta?.suppressConstraints ? [0] : [],
+            plineSegDims: [],
+            plineExactAxisSegments: [],
+            plineTypedVertices: pointMeta?.typedPoint ? [0] : [],
             prompt: 'PLINE Specify next point or [Arc/Undo]:',
             options: [
               { label: 'Arc', keyword: 'A' },
@@ -1676,17 +2203,104 @@ export function handleCommandPoint(
           while (delta < -Math.PI) delta += Math.PI * 2;
           bulge = Math.tan(delta * 0.5);
           if (!Number.isFinite(bulge) || Math.abs(bulge) > 10) bulge = 0.41421356;
+          if (Math.abs(bulge) < 1e-6) bulge = 0;
         }
         verts[lastIdx] = { ...prev, bulge };
       }
       verts.push({ x: worldPt.x, y: worldPt.y });
+      const newVertIdx = verts.length - 1;
       const nextMode = state.mode ?? 'line';
+      const nextPreviews = [
+        ...(state.inferredPreviews ?? []),
+        ...(pointMeta?.suppressConstraints ? [] : (pointMeta?.inferredPreviews ?? [])),
+      ];
+      // Also preserve explicit endpoint/node/center snap at intermediate/final vertex if preview wasn't passed (e.g. scripted/direct click)
+      if (
+        !pointMeta?.suppressConstraints &&
+        pointMeta?.endSnap?.entityId &&
+        (pointMeta.endSnap.kind === 'endpoint' || pointMeta.endSnap.kind === 'node' || pointMeta.endSnap.kind === 'center') &&
+        !nextPreviews.some(
+          (p) =>
+            p.kind === 'coincident' &&
+            p.targetEntityId === pointMeta.endSnap?.entityId &&
+            p.sourcePointIndex === newVertIdx,
+        )
+      ) {
+        nextPreviews.push({
+          kind: 'coincident',
+          glyph: '◎',
+          label: 'Coincident',
+          anchorWorld: worldPt,
+          targetEntityId: pointMeta.endSnap.entityId,
+          targetPointIndex: pointMeta.endSnap.kind === 'center' ? 2 : pointMeta.endSnap.pointIndex,
+          sourcePointIndex: newVertIdx,
+        });
+      } else if (
+        !pointMeta?.suppressConstraints &&
+        pointMeta?.typedPoint &&
+        !pointMeta.endSnap &&
+        doc.settings.inferConstraints
+      ) {
+        // When a typed PLINE vertex lands on an existing endpoint/node within exact 1e-6, attach coincidence matching LINE 1:1!
+        const exactHit = findCoincidentTarget(doc, worldPt, 1e-6);
+        if (
+          exactHit &&
+          !nextPreviews.some(
+            (p) =>
+              p.kind === 'coincident' &&
+              p.targetEntityId === exactHit.entity.id &&
+              p.sourcePointIndex === newVertIdx,
+          )
+        ) {
+          nextPreviews.push({
+            kind: 'coincident',
+            glyph: '◎',
+            label: 'Coincident',
+            anchorWorld: worldPt,
+            targetEntityId: exactHit.entity.id,
+            targetPointIndex: exactHit.pointIndex,
+            sourcePointIndex: newVertIdx,
+          });
+        }
+      }
+      const nextSuppressed = pointMeta?.suppressConstraints
+        ? [...(state.suppressedSegments ?? []), lastIdx]
+        : [...(state.suppressedSegments ?? [])];
+      const nextSuppressedVerts = pointMeta?.suppressConstraints
+        ? [...(state.suppressedVertices ?? []), newVertIdx]
+        : [...(state.suppressedVertices ?? [])];
+      const hasTypedLen = pointMeta?.autoDim?.length !== undefined && pointMeta.autoDim.length > 1e-6;
+      const hasTypedAng = pointMeta?.autoDim?.angleDeg !== undefined;
+      const nextDims =
+        !pointMeta?.suppressConstraints && (hasTypedLen || hasTypedAng) && state.mode !== 'arc'
+          ? [
+              ...(state.plineSegDims ?? []),
+              {
+                segIndex: lastIdx,
+                ...(hasTypedLen ? { length: pointMeta!.autoDim!.length } : {}),
+                ...(hasTypedAng ? { angleDeg: pointMeta!.autoDim!.angleDeg } : {}),
+              },
+            ]
+          : [...(state.plineSegDims ?? [])];
+      const nextExactAxisSegs =
+        pointMeta?.exactAxisHVOnly && state.mode !== 'arc'
+          ? [...(state.plineExactAxisSegments ?? []), lastIdx]
+          : [...(state.plineExactAxisSegments ?? [])];
+      const nextTypedVerts = pointMeta?.typedPoint
+        ? [...(state.plineTypedVertices ?? []), newVertIdx]
+        : [...(state.plineTypedVertices ?? [])];
       return {
         nextState: {
           ...state,
           step: verts.length,
           polyVerts: verts,
           basePoint: worldPt,
+          inferredPreviews: nextPreviews,
+          suppressedSegments: nextSuppressed,
+          suppressedVertices: nextSuppressedVerts,
+          plineSegDims: nextDims,
+          plineExactAxisSegments: nextExactAxisSegs,
+          plineTypedVertices: nextTypedVerts,
           prompt: `PLINE (${nextMode === 'arc' ? 'ARC' : 'LINE'}) Specify next point or [${nextMode === 'arc' ? 'Line' : 'Arc'}/Close/Undo]:`,
           options: [
             { label: nextMode === 'arc' ? 'Line' : 'Arc', keyword: nextMode === 'arc' ? 'L' : 'A' },
@@ -1707,6 +2321,9 @@ export function handleCommandPoint(
               step: 1,
               points: [worldPt],
               basePoint: worldPt,
+              startSnap: pointMeta?.suppressConstraints ? null : (pointMeta?.endSnap ?? null),
+              startWasTyped: Boolean(pointMeta?.typedPoint),
+              suppressedVertices: pointMeta?.suppressConstraints ? [0] : [],
               prompt: 'CIRCLE Specify radius or [Diameter]:',
               options: [{ label: 'Diameter', keyword: 'D' }],
             },
@@ -1716,9 +2333,15 @@ export function handleCommandPoint(
         const radius = mode === 'CD' ? rawD * 0.5 : rawD;
         if (radius < 1e-4) return { nextState: state, logs: ['Radius must be > 0.'] };
         const ent: CadEntity = { ...base(), type: 'circle', center: state.points[0], radius };
+        const circleMeta: CommandPointMeta = {
+          ...pointMeta,
+          startSnap: pointMeta?.startSnap ?? state.startSnap ?? null,
+          startExactTol: Boolean(state.startWasTyped),
+          suppressedVertexIndices: state.suppressedVertices?.length ? new Set(state.suppressedVertices) : undefined,
+        };
         return {
           nextState: null,
-          docPatch: (d) => ({ ...d, entities: [...d.entities, ent] }),
+          docPatch: (d) => appendEntityWithInferredConstraints(d, ent, circleMeta),
           pushUndo: true,
           logs: [`CIRCLE created (R=${radius.toFixed(prec)}).`],
         };
@@ -1734,7 +2357,7 @@ export function handleCommandPoint(
         const ent: CadEntity = { ...base(), type: 'circle', center: c.center, radius: c.radius };
         return {
           nextState: null,
-          docPatch: (d) => ({ ...d, entities: [...d.entities, ent] }),
+          docPatch: (d) => appendEntityWithInferredConstraints(d, ent, { ...pointMeta, skipCenterCoincident: true }),
           pushUndo: true,
           logs: [`CIRCLE (2P) created (Ø=${(c.radius * 2).toFixed(prec)}).`],
         };
@@ -1786,7 +2409,7 @@ export function handleCommandPoint(
       const ent: CadEntity = { ...base(), type: 'circle', center: c.center, radius: c.radius };
       return {
         nextState: null,
-        docPatch: (d) => ({ ...d, entities: [...d.entities, ent] }),
+        docPatch: (d) => appendEntityWithInferredConstraints(d, ent, { ...pointMeta, skipCenterCoincident: true }),
         pushUndo: true,
         logs: [`CIRCLE (3P) created (R=${c.radius.toFixed(prec)}).`],
       };
@@ -1796,7 +2419,19 @@ export function handleCommandPoint(
       const mode = state.mode ?? '3P';
       if (mode === '3P') {
         if (state.points.length === 0) {
-          return { nextState: { ...state, step: 1, points: [worldPt], basePoint: worldPt, prompt: 'ARC Specify second point on arc:', options: [] } };
+          return {
+            nextState: {
+              ...state,
+              step: 1,
+              points: [worldPt],
+              basePoint: worldPt,
+              startSnap: pointMeta?.suppressConstraints ? null : (pointMeta?.endSnap ?? null),
+              startWasTyped: Boolean(pointMeta?.typedPoint),
+              suppressedVertices: pointMeta?.suppressConstraints ? [0] : [],
+              prompt: 'ARC Specify second point on arc:',
+              options: [],
+            },
+          };
         }
         if (state.points.length === 1) {
           return { nextState: { ...state, step: 2, points: [...state.points, worldPt], basePoint: worldPt, prompt: 'ARC Specify end point of arc:', options: [] } };
@@ -1804,9 +2439,10 @@ export function handleCommandPoint(
         const arc = arcFrom3Points(state.points[0], state.points[1], worldPt);
         if (!arc) return { nextState: state, logs: ['Arc points are collinear.'] };
         const ent: CadEntity = { ...base(), type: 'arc', ...arc };
+        const arcMeta = buildArcPointMeta(arc, state.points[0], state, pointMeta);
         return {
           nextState: null,
-          docPatch: (d) => ({ ...d, entities: [...d.entities, ent] }),
+          docPatch: (d) => appendEntityWithInferredConstraints(d, ent, arcMeta),
           pushUndo: true,
           logs: [`ARC created (R=${arc.radius.toFixed(prec)}).`],
         };
@@ -1830,16 +2466,30 @@ export function handleCommandPoint(
         }
         const arc = arcContinueFromTangent(lastEnd, lastTan, worldPt);
         if (!arc) return { nextState: state, logs: ['ARC (Continue): Could not construct tangent arc to point.'] };
+        const ent: CadEntity = { ...base(), type: 'arc', ...arc };
+        const arcMeta = buildArcPointMeta(arc, lastEnd, state, pointMeta, undefined, true);
         return {
           nextState: null,
-          docPatch: (d) => ({ ...d, entities: [...d.entities, { ...base(), type: 'arc', ...arc }] }),
+          docPatch: (d) => appendEntityWithInferredConstraints(d, ent, arcMeta),
           pushUndo: true,
           logs: [`ARC (Continue) created (R=${arc.radius.toFixed(prec)}).`],
         };
       }
       if (mode === 'SER' || mode === 'SEA' || mode === 'SED') {
         if (state.points.length === 0) {
-          return { nextState: { ...state, step: 1, points: [worldPt], basePoint: worldPt, prompt: `ARC (${mode}) Specify end point of arc:`, options: [] } };
+          return {
+            nextState: {
+              ...state,
+              step: 1,
+              points: [worldPt],
+              basePoint: worldPt,
+              startSnap: pointMeta?.suppressConstraints ? null : (pointMeta?.endSnap ?? null),
+              startWasTyped: Boolean(pointMeta?.typedPoint),
+              suppressedVertices: pointMeta?.suppressConstraints ? [0] : [],
+              prompt: `ARC (${mode}) Specify end point of arc:`,
+              options: [],
+            },
+          };
         }
         if (state.points.length === 1) {
           const prompt =
@@ -1854,6 +2504,11 @@ export function handleCommandPoint(
               step: 2,
               points: [...state.points, worldPt],
               basePoint: state.points[0],
+              endSnap: pointMeta?.suppressConstraints ? null : (pointMeta?.endSnap ?? null),
+              endWasTyped: Boolean(pointMeta?.typedPoint),
+              suppressedVertices: pointMeta?.suppressConstraints
+                ? [...(state.suppressedVertices ?? []), 1]
+                : (state.suppressedVertices ?? []),
               prompt,
               options: [],
             },
@@ -1866,16 +2521,30 @@ export function handleCommandPoint(
               ? arcFromStartEndDirection(state.points[0], state.points[1], sub(worldPt, state.points[0]))
               : arcFromStartEndAngle(state.points[0], state.points[1], angleBetweenPoints(state.points[0], worldPt));
         if (!arc) return { nextState: state, logs: [`ARC (${mode}): Invalid arc parameters.`] };
+        const ent: CadEntity = { ...base(), type: 'arc', ...arc };
+        const arcMeta = buildArcPointMeta(arc, state.points[0], state, pointMeta, undefined, false);
         return {
           nextState: null,
-          docPatch: (d) => ({ ...d, entities: [...d.entities, { ...base(), type: 'arc', ...arc }] }),
+          docPatch: (d) => appendEntityWithInferredConstraints(d, ent, arcMeta),
           pushUndo: true,
           logs: [`ARC (${mode}) created (R=${arc.radius.toFixed(prec)}).`],
         };
       }
       if (mode === 'SCE' || mode === 'SCA' || mode === 'SCL') {
         if (state.points.length === 0) {
-          return { nextState: { ...state, step: 1, points: [worldPt], basePoint: worldPt, prompt: `ARC (${mode}) Specify center point:`, options: [] } };
+          return {
+            nextState: {
+              ...state,
+              step: 1,
+              points: [worldPt],
+              basePoint: worldPt,
+              startSnap: pointMeta?.suppressConstraints ? null : (pointMeta?.endSnap ?? null),
+              startWasTyped: Boolean(pointMeta?.typedPoint),
+              suppressedVertices: pointMeta?.suppressConstraints ? [0] : [],
+              prompt: `ARC (${mode}) Specify center point:`,
+              options: [],
+            },
+          };
         }
         if (state.points.length === 1) {
           const prompt =
@@ -1884,26 +2553,50 @@ export function handleCommandPoint(
               : mode === 'SCA'
                 ? 'ARC (SCA) Enter included angle in degrees (or click angle point):'
                 : 'ARC (SCL) Enter chord length (positive=minor, negative=major):';
-          return { nextState: { ...state, step: 2, points: [...state.points, worldPt], basePoint: worldPt, prompt, options: [] } };
+          return {
+            nextState: {
+              ...state,
+              step: 2,
+              points: [...state.points, worldPt],
+              basePoint: worldPt,
+              centerSnap: pointMeta?.suppressConstraints ? null : (pointMeta?.endSnap ?? null),
+              centerWasTyped: Boolean(pointMeta?.typedPoint),
+              suppressedVertices: pointMeta?.suppressConstraints
+                ? [...(state.suppressedVertices ?? []), 2]
+                : (state.suppressedVertices ?? []),
+              prompt,
+              options: [],
+            },
+          };
         }
-        const [startPt, centerPt] = state.points;
-        const arc =
-          mode === 'SCE'
-            ? arcFromStartCenterEnd(startPt, centerPt, worldPt)
-            : mode === 'SCA'
-              ? arcFromStartCenterAngle(startPt, centerPt, angleBetweenPoints(centerPt, worldPt) - angleBetweenPoints(centerPt, startPt))
-              : arcFromStartCenterLength(startPt, centerPt, dist(startPt, worldPt));
-        if (!arc) return { nextState: state, logs: [`ARC (${mode}): Invalid arc parameters.`] };
+        const [startPt] = state.points;
+        const { arc, error } = buildCenterBasedArcFromPoint(mode, state.points, worldPt);
+        if (!arc) return { nextState: state, logs: [error ?? `ARC (${mode}): Invalid arc parameters.`] };
+        const ent: CadEntity = { ...base(), type: 'arc', ...arc };
+        const arcMeta = buildArcPointMeta(arc, startPt, state, pointMeta, undefined, mode === 'SCE');
         return {
           nextState: null,
-          docPatch: (d) => ({ ...d, entities: [...d.entities, { ...base(), type: 'arc', ...arc }] }),
+          docPatch: (d) => appendEntityWithInferredConstraints(d, ent, arcMeta),
           pushUndo: true,
           logs: [`ARC (${mode}) created (R=${arc.radius.toFixed(prec)}).`],
         };
       }
       // Center-Start-End / Center-Start-Angle / Center-Start-Length
       if (state.points.length === 0) {
-        return { nextState: { ...state, step: 1, points: [worldPt], basePoint: worldPt, prompt: `ARC (${mode}) Specify start point of arc:`, options: [] } };
+        return {
+          nextState: {
+            ...state,
+            step: 1,
+            points: [worldPt],
+            basePoint: worldPt,
+            startSnap: null,
+            centerSnap: pointMeta?.suppressConstraints ? null : (pointMeta?.endSnap ?? null),
+            centerWasTyped: Boolean(pointMeta?.typedPoint),
+            suppressedVertices: pointMeta?.suppressConstraints ? [2] : [],
+            prompt: `ARC (${mode}) Specify start point of arc:`,
+            options: [],
+          },
+        };
       }
       if (state.points.length === 1) {
         const prompt =
@@ -1912,28 +2605,29 @@ export function handleCommandPoint(
             : mode === 'CSL'
               ? 'ARC (CSL) Enter chord length:'
               : 'ARC (Center) Specify end point of arc:';
-        return { nextState: { ...state, step: 2, points: [...state.points, worldPt], basePoint: state.points[0], prompt, options: [] } };
+        return {
+          nextState: {
+            ...state,
+            step: 2,
+            points: [...state.points, worldPt],
+            basePoint: state.points[0],
+            startSnap: pointMeta?.suppressConstraints ? null : (pointMeta?.endSnap ?? null),
+            startWasTyped: Boolean(pointMeta?.typedPoint),
+            suppressedVertices: pointMeta?.suppressConstraints
+              ? [...(state.suppressedVertices ?? []), 0]
+              : (state.suppressedVertices ?? []),
+            prompt,
+            options: [],
+          },
+        };
       }
-      const center = state.points[0];
-      const radius = dist(center, state.points[1]);
-      if (radius < 1e-4) return { nextState: state, logs: ['Radius must be > 0.'] };
-      const arc =
-        mode === 'CSA'
-          ? arcFromCenterStartAngle(center, state.points[1], angleBetweenPoints(center, worldPt) - angleBetweenPoints(center, state.points[1]))
-          : mode === 'CSL'
-            ? arcFromStartCenterLength(state.points[1], center, dist(state.points[1], worldPt))
-            : {
-                center,
-                radius,
-                startAngle: normalizeAngle(angleBetweenPoints(center, state.points[1])),
-                endAngle: normalizeAngle(angleBetweenPoints(center, worldPt)),
-                clockwise: false,
-              };
-      if (!arc) return { nextState: state, logs: [`ARC (${mode}): Invalid arc parameters.`] };
+      const { arc, error } = buildCenterBasedArcFromPoint(mode, state.points, worldPt);
+      if (!arc) return { nextState: state, logs: [error ?? `ARC (${mode}): Invalid arc parameters.`] };
       const ent: CadEntity = { ...base(), type: 'arc', ...arc };
+      const arcMeta = buildArcPointMeta(arc, state.points[1], state, pointMeta, undefined, mode === 'CSE');
       return {
         nextState: null,
-        docPatch: (d) => ({ ...d, entities: [...d.entities, ent] }),
+        docPatch: (d) => appendEntityWithInferredConstraints(d, ent, arcMeta),
         pushUndo: true,
         logs: [`ARC (${mode}) created (R=${arc.radius.toFixed(prec)}).`],
       };
@@ -1950,6 +2644,9 @@ export function handleCommandPoint(
             step: 1,
             points: [worldPt],
             basePoint: worldPt,
+            startSnap: pointMeta?.suppressConstraints ? null : (pointMeta?.endSnap ?? null),
+            startWasTyped: Boolean(pointMeta?.typedPoint),
+            suppressedVertices: pointMeta?.suppressConstraints ? [0] : [],
             prompt: 'RECTANG Specify opposite corner or [Dimensions/Rotation]:',
             options: [
               { label: 'Dimensions', keyword: 'D' },
@@ -1958,27 +2655,38 @@ export function handleCommandPoint(
           },
         };
       }
-      const dx = worldPt.x - state.points[0].x;
-      const dy = worldPt.y - state.points[0].y;
-      const rotRad = rotDeg * DEG2RAD;
-      const localW = rotRad !== 0 ? dx * Math.cos(-rotRad) - dy * Math.sin(-rotRad) : dx;
-      const localH = rotRad !== 0 ? dx * Math.sin(-rotRad) + dy * Math.cos(-rotRad) : dy;
-      if (Math.abs(localW) < 1e-6 || Math.abs(localH) < 1e-6) {
+      const built = buildRectangFromCorners(state.points[0], worldPt, {
+        chamfer,
+        fillet,
+        rotationDeg: rotDeg,
+      });
+      if (!built) {
         return { nextState: state, logs: ['RECTANG: Width and height must be greater than 0.'] };
       }
-      const verts =
-        chamfer > 0 || fillet > 0 || rotRad !== 0
-          ? rectangAdvancedVertices(state.points[0], localW, localH, { chamfer, fillet, rotationRad: rotRad })
-          : makeRectVerts(state.points[0], worldPt);
+      const { vertices: verts, localW, localH, rotRad, hasCornerCut, hasExplicitNonCardinalRot } = built;
       const ent: CadEntity = {
         ...base(),
         type: 'polyline',
         vertices: verts,
         closed: true,
       };
+      const plainTypedRect =
+        Boolean(pointMeta?.typedPoint) && chamfer === 0 && fillet === 0 && rotRad === 0;
+      const rectMeta: CommandPointMeta = {
+        ...pointMeta,
+        startSnap: pointMeta?.startSnap ?? state.startSnap ?? null,
+        startExactTol: Boolean(state.startWasTyped),
+        endExactTol: Boolean(pointMeta?.typedPoint),
+        suppressedVertexIndices: state.suppressedVertices?.length ? new Set(state.suppressedVertices) : undefined,
+        rectangMode: hasCornerCut ? 'cut' : 'sharp',
+        ...(hasExplicitNonCardinalRot ? { exactAxisHVOnly: true } : {}),
+        ...(plainTypedRect && !pointMeta?.autoDim
+          ? { autoDim: { rectWidth: Math.abs(localW), rectHeight: Math.abs(localH) } }
+          : {}),
+      };
       return {
         nextState: null,
-        docPatch: (d) => ({ ...d, entities: [...d.entities, ent] }),
+        docPatch: (d) => appendEntityWithInferredConstraints(d, ent, rectMeta),
         pushUndo: true,
         logs: [`RECTANG created (${Math.abs(localW).toFixed(prec)} x ${Math.abs(localH).toFixed(prec)}${fillet > 0 ? `, F=${fillet}` : chamfer > 0 ? `, C=${chamfer}` : ''}${rotDeg !== 0 ? `, Rot=${rotDeg}°` : ''}).`],
       };
@@ -2213,14 +2921,18 @@ export function handleCommandPoint(
       const hit = pickEntityAt(doc, worldPt, pickTol);
       if (!hit) return { nextState: state };
       if (isEntityLocked(hit, doc)) return { nextState: state, logs: ['Object is on a locked layer.'] };
+      const erasedCons = (doc.constraints ?? []).filter((c) => c.entityIds.includes(hit.id));
       return {
         nextState: state,
         docPatch: (d) => {
-          const cleaned = healSmartWallOpenings({ ...d, entities: d.entities.filter((e) => e.id !== hit.id) }).doc;
+          const cleaned = healSmartWallOpenings(
+            pruneOrphanedConstraints({ ...d, entities: d.entities.filter((e) => e.id !== hit.id) }),
+          ).doc;
           return rerouteConnectedWires(cleaned).doc;
         },
         pushUndo: true,
         erasedEntities: [cloneEntity(hit)],
+        erasedConstraints: erasedCons,
       };
     }
 
@@ -2231,7 +2943,11 @@ export function handleCommandPoint(
       if (!res) return { nextState: state, logs: ['Cannot explode this entity type.'] };
       return {
         nextState: null,
-        docPatch: (d) => ({ ...d, entities: [...d.entities.filter((e) => e.id !== hit.id), ...res] }),
+        docPatch: (d) =>
+          pruneOrphanedConstraints({
+            ...d,
+            entities: [...d.entities.filter((e) => e.id !== hit.id), ...res],
+          }),
         pushUndo: true,
         logs: [`Exploded into ${res.length} objects.`],
       };
@@ -2424,6 +3140,9 @@ export function handleCommandPoint(
       if (isEntityLocked(hit, doc)) {
         return { nextState: state, logs: ['TRIM: Object is on a locked layer.'] };
       }
+      if ((doc.constraints ?? []).some((c) => c.kind === 'fix' && c.entityIds.includes(hit.id))) {
+        return { nextState: state, logs: ['TRIM: Parametric FIX constraint prevents trimming anchored object.'] };
+      }
       if (hit.type === 'ellipse' || hit.type === 'spline') {
         return {
           nextState: state,
@@ -2437,28 +3156,163 @@ export function handleCommandPoint(
       const res = trimEntityAtPoint(doc, hit, worldPt);
       if (!res) return { nextState: state, logs: ['TRIM: No cutting intersections found on clicked entity.'] };
       const rm = new Set(res.removeIds);
+      const resolvePairFast = (a: CadEntity, b: CadEntity, includeCenter: boolean): [number, number] =>
+        resolveCoincidentPointIndices(a, b, undefined, undefined, undefined, includeCenter);
+      const applyTrim = (d: CadDocument): CadDocument => {
+        const beforeHit = d.entities.find((e) => e.id === hit.id);
+        let prunedDoc = d;
+        const survivingEnt = res.addEntities.find((e) => e.id === hit.id);
+        if (beforeHit && survivingEnt) {
+          if (
+            (beforeHit.type === 'line' && survivingEnt.type === 'line') ||
+            (beforeHit.type === 'arc' && survivingEnt.type === 'arc')
+          ) {
+            const curvePieces = res.addEntities.filter(
+              (e): e is LineEntity | Extract<CadEntity, { type: 'arc' }> => e.type === beforeHit.type,
+            );
+            prunedDoc =
+              curvePieces.length >= 2
+                ? remapConstraintsAfterCurveSplitTrim(prunedDoc, beforeHit, curvePieces, resolvePairFast)
+                : pruneInvalidatedCurveEndpointConstraints(prunedDoc, beforeHit, survivingEnt, resolvePairFast);
+          } else if (beforeHit.type === 'circle' && survivingEnt.type === 'arc' && (prunedDoc.constraints?.length ?? 0) > 0) {
+            // Converting circle -> arc under the same ID shifts center point index from 0 to 2, pins unindexed
+            // center coincidences explicitly to index 2, drops symmetry, and prunes tangent if contact was trimmed off!
+            const nextCons: ParametricConstraint[] = [];
+            for (const c of prunedDoc.constraints ?? []) {
+              if (!c.entityIds.includes(hit.id)) {
+                nextCons.push(c);
+                continue;
+              }
+              if (c.kind === 'symmetric' && (c.entityIds[0] === hit.id || c.entityIds[1] === hit.id)) {
+                continue;
+              }
+              if (c.kind === 'tangent' && c.entityIds.length === 2) {
+                const slot = c.entityIds[0] === hit.id ? 0 : 1;
+                const otherEnt = prunedDoc.entities.find((e) => e.id === c.entityIds[1 - slot]);
+                if (otherEnt) {
+                  const idx0 = c.pointIndices?.[0] ?? 0;
+                  const idx1 = c.pointIndices?.[1] ?? 0;
+                  const beforeErr = maxFiniteTangentError(
+                    slot === 0 ? beforeHit : otherEnt,
+                    slot === 0 ? otherEnt : beforeHit,
+                    idx0,
+                    idx1,
+                  );
+                  const afterErr = maxFiniteTangentError(
+                    slot === 0 ? survivingEnt : otherEnt,
+                    slot === 0 ? otherEnt : survivingEnt,
+                    idx0,
+                    idx1,
+                  );
+                  if (afterErr > 1e-3 && afterErr > beforeErr + 1e-4) continue;
+                }
+              }
+              if (c.pointIndices && c.pointIndices.length > 0) {
+                const remappedPts = c.pointIndices.map((idx, slot) =>
+                  c.entityIds[slot] === hit.id && idx === 0 ? 2 : idx,
+                );
+                nextCons.push({ ...c, pointIndices: remappedPts });
+              } else if (c.kind === 'coincident' && c.entityIds.length === 2) {
+                const slot = c.entityIds[0] === hit.id ? 0 : 1;
+                const otherEnt = prunedDoc.entities.find((e) => e.id === c.entityIds[1 - slot]);
+                if (otherEnt) {
+                  const [iA, iB] = resolvePairFast(
+                    slot === 0 ? beforeHit : otherEnt,
+                    slot === 0 ? otherEnt : beforeHit,
+                    true,
+                  );
+                  const pinned = slot === 0 ? [2, iB] : [iA, 2];
+                  nextCons.push({ ...c, pointIndices: pinned });
+                } else {
+                  nextCons.push(c);
+                }
+              } else {
+                nextCons.push(c);
+              }
+            }
+            prunedDoc = { ...prunedDoc, constraints: nextCons };
+          }
+        }
+        let nextDoc: CadDocument = {
+          ...prunedDoc,
+          // Replace trimmed target in-place to preserve original draw order!
+          entities: prunedDoc.entities.flatMap((e) => (e.id === hit.id ? res.addEntities : rm.has(e.id) ? [] : [e])),
+        };
+        if (beforeHit?.type === 'polyline') {
+          const polyPieces = res.addEntities.filter((e): e is typeof beforeHit => e.type === 'polyline');
+          if (polyPieces.length >= 2) {
+            nextDoc = remapPolylineConstraintsAfterSplitTrim(nextDoc, beforeHit, polyPieces, resolvePairFast);
+          } else if (polyPieces.length === 1 && polyPieces[0].id === hit.id && polyPieces[0] !== beforeHit) {
+            nextDoc = remapPolylineConstraintsByGeometryMatch(nextDoc, beforeHit, polyPieces[0], resolvePairFast);
+          }
+        }
+        return nextDoc;
+      };
+      const previewTrimDoc = applyTrim(doc);
+      const trimTouchedIds = res.addEntities.map((e) => e.id);
+      if (curveEditPreflightFails(doc, previewTrimDoc, trimTouchedIds)) {
+        return { nextState: state, logs: ['TRIM: Rejected because retained parametric constraints could not be satisfied.'] };
+      }
+      const nextTrimConIds = new Set((previewTrimDoc.constraints ?? []).map((c) => c.id));
+      const removedCons = (doc.constraints ?? []).reduce((acc, c) => acc + (nextTrimConIds.has(c.id) ? 0 : 1), 0);
       return {
         nextState: state,
-        docPatch: (d) => ({
-          ...d,
-          // Replace trimmed target in-place to preserve original draw order!
-          entities: d.entities.flatMap((e) => (e.id === hit.id ? res.addEntities : rm.has(e.id) ? [] : [e])),
-        }),
+        docPatch: applyTrim,
         pushUndo: true,
-        logs: ['TRIM: Trimmed object.'],
+        logs: [
+          removedCons > 0
+            ? `TRIM: Trimmed object (removed ${removedCons} invalidated constraint(s)).`
+            : 'TRIM: Trimmed object.',
+        ],
       };
     }
 
     case 'EXTEND': {
       const hit = pickEntityAt(doc, worldPt, pickTol);
       if (!hit) return { nextState: state };
+      if (isEntityLocked(hit, doc)) {
+        return { nextState: state, logs: ['EXTEND: Object is on a locked layer.'] };
+      }
+      if ((doc.constraints ?? []).some((c) => c.kind === 'fix' && c.entityIds.includes(hit.id))) {
+        return { nextState: state, logs: ['EXTEND: Parametric FIX constraint prevents extending anchored object.'] };
+      }
       const updated = extendEntityAtPoint(doc, hit, worldPt);
       if (!updated) return { nextState: state, logs: ['EXTEND: No boundary edge found along extension path.'] };
+      const resolvePairFast = (a: CadEntity, b: CadEntity, includeCenter: boolean): [number, number] =>
+        resolveCoincidentPointIndices(a, b, undefined, undefined, undefined, includeCenter);
+      const applyExtend = (d: CadDocument): CadDocument => {
+        const beforeHit = d.entities.find((e) => e.id === hit.id);
+        let prunedDoc = d;
+        if (
+          beforeHit &&
+          ((beforeHit.type === 'line' && updated.type === 'line') ||
+            (beforeHit.type === 'arc' && updated.type === 'arc'))
+        ) {
+          prunedDoc = pruneInvalidatedCurveEndpointConstraints(prunedDoc, beforeHit, updated, resolvePairFast);
+        }
+        let nextDoc: CadDocument = {
+          ...prunedDoc,
+          entities: prunedDoc.entities.map((e) => (e.id === hit.id ? updated : e)),
+        };
+        if (beforeHit?.type === 'polyline' && updated.type === 'polyline') {
+          nextDoc = remapPolylineConstraintsByGeometryMatch(nextDoc, beforeHit, updated, resolvePairFast);
+        }
+        return nextDoc;
+      };
+      const previewExtendDoc = applyExtend(doc);
+      if (curveEditPreflightFails(doc, previewExtendDoc, [hit.id])) {
+        return { nextState: state, logs: ['EXTEND: Rejected because retained parametric constraints could not be satisfied.'] };
+      }
+      const removedCons = (doc.constraints?.length ?? 0) - (previewExtendDoc.constraints?.length ?? 0);
       return {
         nextState: state,
-        docPatch: (d) => ({ ...d, entities: d.entities.map((e) => (e.id === hit.id ? updated : e)) }),
+        docPatch: applyExtend,
         pushUndo: true,
-        logs: ['EXTEND: Extended object to boundary.'],
+        logs: [
+          removedCons > 0
+            ? `EXTEND: Extended object to boundary (removed ${removedCons} invalidated constraint(s)).`
+            : 'EXTEND: Extended object to boundary.',
+        ],
       };
     }
 
@@ -2478,6 +3332,12 @@ export function handleCommandPoint(
         if (!hit || hit.type !== 'polyline') {
           return { nextState: state, logs: ['FILLET (Polyline): Click a Polyline to round all corners.'] };
         }
+        if ((doc.constraints ?? []).some((c) => c.kind === 'fix' && c.entityIds.includes(hit.id))) {
+          return {
+            nextState: null,
+            logs: ['FILLET (Polyline): Parametric FIX constraint prevents filleting anchored polyline.'],
+          };
+        }
         const rounded = filletPolylineEntity(hit, radius);
         if (JSON.stringify(rounded.vertices) === JSON.stringify(hit.vertices)) {
           return {
@@ -2485,11 +3345,33 @@ export function handleCommandPoint(
             logs: [`FILLET (Polyline): Radius ${radius} is too large for polyline segments — no corners modified.`],
           };
         }
+        const resolvePairFast = (a: CadEntity, b: CadEntity, includeCenter: boolean): [number, number] =>
+          resolveCoincidentPointIndices(a, b, undefined, undefined, undefined, includeCenter);
+        const applyFilletPoly = (d: CadDocument): CadDocument => {
+          const beforeHit = d.entities.find((e) => e.id === hit.id);
+          const nextDoc: CadDocument = { ...d, entities: d.entities.map((e) => (e.id === hit.id ? rounded : e)) };
+          if (beforeHit?.type === 'polyline') {
+            return remapPolylineConstraintsByGeometryMatch(nextDoc, beforeHit, rounded, resolvePairFast);
+          }
+          return nextDoc;
+        };
+        const previewFilletDoc = applyFilletPoly(doc);
+        if (curveEditPreflightFails(doc, previewFilletDoc, [hit.id])) {
+          return {
+            nextState: null,
+            logs: ['FILLET (Polyline): Rejected because retained parametric constraints could not be satisfied.'],
+          };
+        }
+        const removedCons = (doc.constraints?.length ?? 0) - (previewFilletDoc.constraints?.length ?? 0);
         return {
           nextState: null,
-          docPatch: (d) => ({ ...d, entities: d.entities.map((e) => (e.id === hit.id ? rounded : e)) }),
+          docPatch: applyFilletPoly,
           pushUndo: true,
-          logs: [`FILLET (Polyline): Rounded polyline corners with radius ${radius}.`],
+          logs: [
+            removedCons > 0
+              ? `FILLET (Polyline): Rounded polyline corners with radius ${radius} (removed ${removedCons} invalidated constraint(s)).`
+              : `FILLET (Polyline): Rounded polyline corners with radius ${radius}.`,
+          ],
         };
       }
       if (!hit || (hit.type !== 'line' && hit.type !== 'arc')) {
@@ -2510,6 +3392,12 @@ export function handleCommandPoint(
       const first = doc.entities.find((e) => e.id === state.entityIds![0]);
       if (!first || (first.type !== 'line' && first.type !== 'arc')) return { nextState: null };
       if (first.type === 'line' && hit.type === 'line') {
+        if ((doc.constraints ?? []).some((c) => c.kind === 'fix' && (c.entityIds.includes(first.id) || c.entityIds.includes(hit.id)))) {
+          return {
+            nextState: { ...state, step: 0, entityIds: [], clickPoints: [] },
+            logs: ['FILLET: Parametric FIX constraint prevents filleting anchored line.'],
+          };
+        }
         const res = smartFilletTwoLines(first, hit, radius, state.clickPoints![0], worldPt, doc);
         if (!res) {
           return {
@@ -2517,6 +3405,39 @@ export function handleCommandPoint(
             logs: [`FILLET: Cannot apply radius ${radius} (radius too large for segments or lines are parallel).`],
           };
         }
+        const resolvePairFast = (a: CadEntity, b: CadEntity, includeCenter: boolean): [number, number] =>
+          resolveCoincidentPointIndices(a, b, undefined, undefined, undefined, includeCenter);
+        const applyFilletBase = (d: CadDocument): CadDocument => {
+          const beforeFirst = d.entities.find((e): e is LineEntity => e.id === first.id && e.type === 'line');
+          const beforeSecond = d.entities.find((e): e is LineEntity => e.id === hit.id && e.type === 'line');
+          let prunedDoc = d;
+          if (beforeFirst) {
+            prunedDoc = pruneInvalidatedCurveEndpointConstraints(prunedDoc, beforeFirst, res.line1, resolvePairFast);
+          }
+          if (beforeSecond) {
+            prunedDoc = pruneInvalidatedCurveEndpointConstraints(prunedDoc, beforeSecond, res.line2, resolvePairFast);
+          }
+          return {
+            ...prunedDoc,
+            entities: [
+              ...prunedDoc.entities.map((e) => (e.id === first.id ? res.line1 : e.id === hit.id ? res.line2 : e)),
+              ...(res.arc ? [res.arc] : []),
+            ],
+            settings: { ...prunedDoc.settings, filletRadius: radius },
+          };
+        };
+        const previewFilletBase = applyFilletBase(doc);
+        if (curveEditPreflightFails(doc, previewFilletBase, [first.id, hit.id])) {
+          return {
+            nextState: { ...state, step: 0, entityIds: [], clickPoints: [] },
+            logs: ['FILLET: Rejected because retained parametric constraints could not be satisfied.'],
+          };
+        }
+        const removedCons = (doc.constraints?.length ?? 0) - (previewFilletBase.constraints?.length ?? 0);
+        const applyFillet = (d: CadDocument): CadDocument =>
+          pointMeta?.suppressConstraints
+            ? applyFilletBase(d)
+            : inferCornerTransitionConstraints(applyFilletBase(d), res.line1, res.line2, res.arc, true);
         return {
           nextState: {
             ...state,
@@ -2525,19 +3446,22 @@ export function handleCommandPoint(
             clickPoints: [],
             prompt: `FILLET (R=${radius}) Select first line or arc [Radius/Polyline]:`,
           },
-          docPatch: (d) => ({
-            ...d,
-            entities: [
-              ...d.entities.map((e) => (e.id === first.id ? res.line1 : e.id === hit.id ? res.line2 : e)),
-              ...(res.arc ? [res.arc] : []),
-            ],
-            settings: { ...d.settings, filletRadius: radius },
-          }),
+          docPatch: applyFillet,
           pushUndo: true,
-          logs: [`FILLET: Applied smart radius ${radius} (corner memory saved — use RESTORECORNER to undo).`],
+          logs: [
+            removedCons > 0
+              ? `FILLET: Applied smart radius ${radius} (removed ${removedCons} invalidated constraint(s); corner memory saved — use RESTORECORNER to undo).`
+              : `FILLET: Applied smart radius ${radius} (corner memory saved — use RESTORECORNER to undo).`,
+          ],
         };
       }
       if ((first.type === 'line' && hit.type === 'arc') || (first.type === 'arc' && hit.type === 'line')) {
+        if ((doc.constraints ?? []).some((c) => c.kind === 'fix' && (c.entityIds.includes(first.id) || c.entityIds.includes(hit.id)))) {
+          return {
+            nextState: { ...state, step: 0, entityIds: [], clickPoints: [] },
+            logs: ['FILLET: Parametric FIX constraint prevents filleting anchored object.'],
+          };
+        }
         const lineEnt = first.type === 'line' ? first : hit;
         const arcEnt = first.type === 'arc' ? first : hit;
         const clickLine = first.type === 'line' ? state.clickPoints![0] : worldPt;
@@ -2549,6 +3473,41 @@ export function handleCommandPoint(
             logs: [`FILLET: Cannot apply radius ${radius} between selected line and arc.`],
           };
         }
+        const resolvePairFast = (a: CadEntity, b: CadEntity, includeCenter: boolean): [number, number] =>
+          resolveCoincidentPointIndices(a, b, undefined, undefined, undefined, includeCenter);
+        const applyFilletLineArcBase = (d: CadDocument): CadDocument => {
+          const beforeLine = d.entities.find((e): e is LineEntity => e.id === lineEnt.id && e.type === 'line');
+          const beforeArc = d.entities.find((e): e is Extract<CadEntity, { type: 'arc' }> => e.id === arcEnt.id && e.type === 'arc');
+          let prunedDoc = d;
+          if (beforeLine) {
+            prunedDoc = pruneInvalidatedCurveEndpointConstraints(prunedDoc, beforeLine, res.updatedLine, resolvePairFast);
+          }
+          if (beforeArc) {
+            prunedDoc = pruneInvalidatedCurveEndpointConstraints(prunedDoc, beforeArc, res.updatedArc, resolvePairFast);
+          }
+          return {
+            ...prunedDoc,
+            entities: [
+              ...prunedDoc.entities.map((e) =>
+                e.id === lineEnt.id ? res.updatedLine : e.id === arcEnt.id ? res.updatedArc : e,
+              ),
+              ...(res.filletArc ? [res.filletArc] : []),
+            ],
+            settings: { ...prunedDoc.settings, filletRadius: radius },
+          };
+        };
+        const previewFilletLABase = applyFilletLineArcBase(doc);
+        if (curveEditPreflightFails(doc, previewFilletLABase, [lineEnt.id, arcEnt.id])) {
+          return {
+            nextState: { ...state, step: 0, entityIds: [], clickPoints: [] },
+            logs: ['FILLET: Rejected because retained parametric constraints could not be satisfied.'],
+          };
+        }
+        const removedCons = (doc.constraints?.length ?? 0) - (previewFilletLABase.constraints?.length ?? 0);
+        const applyFilletLA = (d: CadDocument): CadDocument =>
+          pointMeta?.suppressConstraints
+            ? applyFilletLineArcBase(d)
+            : inferCornerTransitionConstraints(applyFilletLineArcBase(d), res.updatedLine, res.updatedArc, res.filletArc, true);
         return {
           nextState: {
             ...state,
@@ -2557,18 +3516,13 @@ export function handleCommandPoint(
             clickPoints: [],
             prompt: `FILLET (R=${radius}) Select first line or arc [Radius/Polyline]:`,
           },
-          docPatch: (d) => ({
-            ...d,
-            entities: [
-              ...d.entities.map((e) =>
-                e.id === lineEnt.id ? res.updatedLine : e.id === arcEnt.id ? res.updatedArc : e,
-              ),
-              ...(res.filletArc ? [res.filletArc] : []),
-            ],
-            settings: { ...d.settings, filletRadius: radius },
-          }),
+          docPatch: applyFilletLA,
           pushUndo: true,
-          logs: [`FILLET: Applied radius ${radius} between line and arc.`],
+          logs: [
+            removedCons > 0
+              ? `FILLET: Applied radius ${radius} between line and arc (removed ${removedCons} invalidated constraint(s)).`
+              : `FILLET: Applied radius ${radius} between line and arc.`,
+          ],
         };
       }
       return {
@@ -2601,6 +3555,12 @@ export function handleCommandPoint(
       if (hit.id === state.entityIds[0]) return { nextState: state };
       const line1 = doc.entities.find((e) => e.id === state.entityIds![0]);
       if (!line1 || line1.type !== 'line') return { nextState: null };
+      if ((doc.constraints ?? []).some((c) => c.kind === 'fix' && (c.entityIds.includes(line1.id) || c.entityIds.includes(hit.id)))) {
+        return {
+          nextState: { ...state, step: 0, entityIds: [], clickPoints: [] },
+          logs: ['CHAMFER: Parametric FIX constraint prevents chamfering anchored line.'],
+        };
+      }
       const res = smartChamferTwoLines(line1, hit, d1, d2, state.clickPoints![0], worldPt, doc);
       if (!res) {
         const isParallel = Math.abs((line1.p2.x - line1.p1.x) * (hit.p2.y - hit.p1.y) - (line1.p2.y - line1.p1.y) * (hit.p2.x - hit.p1.x)) < 1e-9;
@@ -2609,6 +3569,39 @@ export function handleCommandPoint(
           logs: [isParallel ? 'CHAMFER: Lines are parallel.' : `CHAMFER: Distance (${d1}, ${d2}) exceeds segment length.`],
         };
       }
+      const resolvePairFast = (a: CadEntity, b: CadEntity, includeCenter: boolean): [number, number] =>
+        resolveCoincidentPointIndices(a, b, undefined, undefined, undefined, includeCenter);
+      const applyChamferBase = (d: CadDocument): CadDocument => {
+        const beforeFirst = d.entities.find((e): e is LineEntity => e.id === line1.id && e.type === 'line');
+        const beforeSecond = d.entities.find((e): e is LineEntity => e.id === hit.id && e.type === 'line');
+        let prunedDoc = d;
+        if (beforeFirst) {
+          prunedDoc = pruneInvalidatedCurveEndpointConstraints(prunedDoc, beforeFirst, res.line1, resolvePairFast);
+        }
+        if (beforeSecond) {
+          prunedDoc = pruneInvalidatedCurveEndpointConstraints(prunedDoc, beforeSecond, res.line2, resolvePairFast);
+        }
+        return {
+          ...prunedDoc,
+          entities: [
+            ...prunedDoc.entities.map((e) => (e.id === line1.id ? res.line1 : e.id === hit.id ? res.line2 : e)),
+            ...(res.chamferLine ? [res.chamferLine] : []),
+          ],
+          settings: { ...prunedDoc.settings, chamferDist1: d1, chamferDist2: d2 },
+        };
+      };
+      const previewChamferBase = applyChamferBase(doc);
+      if (curveEditPreflightFails(doc, previewChamferBase, [line1.id, hit.id])) {
+        return {
+          nextState: { ...state, step: 0, entityIds: [], clickPoints: [] },
+          logs: ['CHAMFER: Rejected because retained parametric constraints could not be satisfied.'],
+        };
+      }
+      const removedCons = (doc.constraints?.length ?? 0) - (previewChamferBase.constraints?.length ?? 0);
+      const applyChamfer = (d: CadDocument): CadDocument =>
+        pointMeta?.suppressConstraints
+          ? applyChamferBase(d)
+          : inferCornerTransitionConstraints(applyChamferBase(d), res.line1, res.line2, res.chamferLine, false);
       return {
         nextState: {
           ...state,
@@ -2617,16 +3610,13 @@ export function handleCommandPoint(
           clickPoints: [],
           prompt: `CHAMFER (D1=${d1}, D2=${d2}) Select first line or [Distance]:`,
         },
-        docPatch: (d) => ({
-          ...d,
-          entities: [
-            ...d.entities.map((e) => (e.id === line1.id ? res.line1 : e.id === hit.id ? res.line2 : e)),
-            ...(res.chamferLine ? [res.chamferLine] : []),
-          ],
-          settings: { ...d.settings, chamferDist1: d1, chamferDist2: d2 },
-        }),
+        docPatch: applyChamfer,
         pushUndo: true,
-        logs: [`CHAMFER: Applied distances (${d1}, ${d2}).`],
+        logs: [
+          removedCons > 0
+            ? `CHAMFER: Applied distances (${d1}, ${d2}) (removed ${removedCons} invalidated constraint(s)).`
+            : `CHAMFER: Applied distances (${d1}, ${d2}).`,
+        ],
       };
     }
 
@@ -2665,6 +3655,9 @@ export function handleCommandPoint(
         if (!hit || (hit.type !== 'line' && hit.type !== 'polyline' && hit.type !== 'circle' && hit.type !== 'arc')) {
           return { nextState: state, logs: ['BREAK: Select a line, polyline, circle, or arc.'] };
         }
+        if ((doc.constraints ?? []).some((c) => c.kind === 'fix' && c.entityIds.includes(hit.id))) {
+          return { nextState: state, logs: ['BREAK: Parametric FIX constraint prevents breaking anchored object.'] };
+        }
         return {
           nextState: {
             ...state,
@@ -2682,7 +3675,11 @@ export function handleCommandPoint(
       if (!pieces) return { nextState: null, logs: ['BREAK: Could not break entity.'] };
       return {
         nextState: null,
-        docPatch: (d) => ({ ...d, entities: [...d.entities.filter((e) => e.id !== target.id), ...pieces] }),
+        docPatch: (d) =>
+          pruneOrphanedConstraints({
+            ...d,
+            entities: [...d.entities.filter((e) => e.id !== target.id), ...pieces],
+          }),
         pushUndo: true,
         logs: [`BREAK: Resulting pieces: ${pieces.length}.`],
       };
@@ -3045,15 +4042,44 @@ export function handleCommandPoint(
       if (isEntityLocked(hit, doc)) {
         return { nextState: state, logs: ['LENGTHEN: Object is on a locked layer.'] };
       }
+      if ((doc.constraints ?? []).some((c) => c.kind === 'fix' && c.entityIds.includes(hit.id))) {
+        return { nextState: state, logs: ['LENGTHEN: Parametric FIX constraint prevents lengthening anchored object.'] };
+      }
       const mode = (state.mode as 'delta' | 'percent' | 'total') ?? 'delta';
       const val = state.numbers?.[0] ?? 25;
       const updated = lengthenEntity(hit, mode, val, worldPt);
       if (!updated) return { nextState: state, logs: ['LENGTHEN: Click a Line or Arc.'] };
+      const resolvePairFast = (a: CadEntity, b: CadEntity, includeCenter: boolean): [number, number] =>
+        resolveCoincidentPointIndices(a, b, undefined, undefined, undefined, includeCenter);
+      const applyLengthen = (d: CadDocument): CadDocument => {
+        const beforeHit = d.entities.find((e) => e.id === hit.id);
+        let prunedDoc = d;
+        if (
+          beforeHit &&
+          ((beforeHit.type === 'line' && updated.type === 'line') ||
+            (beforeHit.type === 'arc' && updated.type === 'arc'))
+        ) {
+          prunedDoc = pruneInvalidatedCurveEndpointConstraints(prunedDoc, beforeHit, updated, resolvePairFast);
+        }
+        return {
+          ...prunedDoc,
+          entities: prunedDoc.entities.map((e) => (e.id === hit.id ? updated : e)),
+        };
+      };
+      const previewLengthenDoc = applyLengthen(doc);
+      if (curveEditPreflightFails(doc, previewLengthenDoc, [hit.id])) {
+        return { nextState: state, logs: ['LENGTHEN: Rejected because retained parametric constraints could not be satisfied.'] };
+      }
+      const removedCons = (doc.constraints?.length ?? 0) - (previewLengthenDoc.constraints?.length ?? 0);
       return {
         nextState: state,
-        docPatch: (d) => ({ ...d, entities: d.entities.map((e) => (e.id === hit.id ? updated : e)) }),
+        docPatch: applyLengthen,
         pushUndo: true,
-        logs: [`LENGTHEN (${mode}=${val}): Updated ${hit.type}.`],
+        logs: [
+          removedCons > 0
+            ? `LENGTHEN (${mode}=${val}): Updated ${hit.type} (removed ${removedCons} invalidated constraint(s)).`
+            : `LENGTHEN (${mode}=${val}): Updated ${hit.type}.`,
+        ],
       };
     }
 
@@ -3237,6 +4263,7 @@ export function handleCommandInput(
   cursorWorld: Point2D | null,
   pickTol: number,
   prevSelectionIds?: Set<string>,
+  inputMeta?: CommandPointMeta,
 ): CommandActionResult {
   const v3In = tryHandleV3CommandInput(state, rawInput, doc);
   if (v3In) return v3In;
@@ -3750,9 +4777,19 @@ export function handleCommandInput(
       const verts = state.polyVerts ?? [];
       if (verts.length >= 2) {
         const ent: CadEntity = { ...base(), type: 'polyline', vertices: verts, closed: false };
+        const plineMeta: CommandPointMeta = {
+          startSnap: state.startSnap ?? null,
+          startExactTol: Boolean(state.startWasTyped),
+          endExactTol: Boolean(state.plineTypedVertices?.includes(verts.length - 1)),
+          inferredPreviews: state.inferredPreviews,
+          suppressedSegmentIndices: state.suppressedSegments?.length ? new Set(state.suppressedSegments) : undefined,
+          suppressedVertexIndices: state.suppressedVertices?.length ? new Set(state.suppressedVertices) : undefined,
+          autoDim: state.plineSegDims?.length ? { plineSegmentDims: state.plineSegDims } : undefined,
+          exactAxisSegIndices: state.plineExactAxisSegments?.length ? new Set(state.plineExactAxisSegments) : undefined,
+        };
         return {
           nextState: null,
-          docPatch: (d) => ({ ...d, entities: [...d.entities, ent] }),
+          docPatch: (d) => appendEntityWithInferredConstraints(d, ent, plineMeta),
           pushUndo: true,
           logs: [`PLINE created (${verts.length} vertices).`],
         };
@@ -3830,7 +4867,7 @@ export function handleCommandInput(
     return {
       nextState: {
         ...state,
-        pointModifier: { kind: 'm2p', savedPrompt: state.prompt },
+        pointModifier: { kind: 'm2p', savedPrompt: state.prompt, savedBasePoint: state.basePoint ?? null },
         prompt: 'M2P Specify first point of midpoint:',
       },
       logs: ['M2P: Mid Between 2 Points — pick or type two points.'],
@@ -3840,7 +4877,7 @@ export function handleCommandInput(
     return {
       nextState: {
         ...state,
-        pointModifier: { kind: 'from', savedPrompt: state.prompt },
+        pointModifier: { kind: 'from', savedPrompt: state.prompt, savedBasePoint: state.basePoint ?? null },
         prompt: 'FROM Specify base point:',
       },
       logs: ['FROM: Pick base point, then enter relative offset @dx,dy.'],
@@ -3853,12 +4890,13 @@ export function handleCommandInput(
     const modParsed = parseCadInput(trimmed.startsWith('@') || trimmed.startsWith('#') ? trimmed : `@${trimmed}`, baseFrom, cursorWorld, doc.ucs);
     if (modParsed.kind === 'point') {
       const targetPt = fromOffsetPoint({ x: 0, y: 0 }, modParsed.point.x, modParsed.point.y);
-      const restored: ActiveCommandState = {
-        ...state,
-        prompt: state.pointModifier.savedPrompt,
-        pointModifier: undefined,
-      };
-      return handleCommandPoint(restored, targetPt, doc, pickTol);
+      const restored = clearCommandPointModifier(state)!;
+      return handleCommandPoint(restored, targetPt, doc, pickTol, {
+        inferredPreviews: [],
+        exactAxisHVOnly: true,
+        typedPoint: true,
+        ...(inputMeta?.suppressConstraints ? { suppressConstraints: true } : {}),
+      });
     }
   }
 
@@ -3893,23 +4931,79 @@ export function handleCommandInput(
   // LINE options
   if (state.name === 'LINE') {
     if (upper === 'U') {
-      if (state.points.length >= 2) {
-        const pts = state.points.slice(0, -1);
+      const cleanState = clearCommandPointModifier(state)!;
+      if (cleanState.points.length >= 2) {
+        const pts = cleanState.points.slice(0, -1);
+        const segIds = cleanState.lineSegmentIds ? cleanState.lineSegmentIds.slice(0, -1) : [];
+        const supHist = cleanState.lineStartSuppressedHistory ? cleanState.lineStartSuppressedHistory.slice(0, -1) : [];
+        const snapHist = cleanState.lineStartSnapHistory ? cleanState.lineStartSnapHistory.slice(0, -1) : [];
+        const typedHist = cleanState.lineStartTypedHistory ? cleanState.lineStartTypedHistory.slice(0, -1) : [];
+        if (pts.length === 1 && cleanState.lineOriginPoint) {
+          pts[0] = { x: cleanState.lineOriginPoint.x, y: cleanState.lineOriginPoint.y };
+          if (snapHist[0]) {
+            snapHist[0] = { ...snapHist[0], point: { x: cleanState.lineOriginPoint.x, y: cleanState.lineOriginPoint.y } };
+          }
+        }
+        const restoredSup = supHist.length > 0 && supHist[supHist.length - 1];
+        const restoredSnap = snapHist.length > 0 ? snapHist[snapHist.length - 1] : null;
+        const restoredTyped = typedHist.length > 0 && typedHist[typedHist.length - 1];
         return {
-          nextState: { ...state, points: pts, basePoint: pts[pts.length - 1] },
+          nextState: {
+            ...cleanState,
+            step: pts.length,
+            points: pts,
+            basePoint: pts[pts.length - 1],
+            startSnap: restoredSnap,
+            startWasTyped: restoredTyped,
+            suppressedVertices: restoredSup ? [0] : [],
+            lineStartSuppressedHistory: supHist,
+            lineStartSnapHistory: snapHist,
+            lineStartTypedHistory: typedHist,
+            lineSegmentIds: segIds,
+            prompt: pts.length >= 3 ? 'LINE Specify next point or [Close/Undo]:' : 'LINE Specify next point or [Undo]:',
+            options: [
+              ...(pts.length >= 3 ? [{ label: 'Close', keyword: 'C' }] : []),
+              { label: 'Undo', keyword: 'U' },
+            ],
+          },
           undoRedo: 'undo',
         };
       }
       return {
-        nextState: state,
+        nextState: cleanState,
         logs: ['All segments already undone.'],
       };
     }
     if (upper === 'C' && state.points.length >= 3) {
       const seg: LineEntity = { ...base(), type: 'line', p1: state.points[state.points.length - 1], p2: state.points[0] };
+      const closeSup = new Set<number>();
+      if (state.suppressedVertices?.includes(0)) closeSup.add(0);
+      if (state.lineStartSuppressedHistory?.[0]) closeSup.add(1);
+      const firstSegId = state.lineSegmentIds?.[0];
+      const fallbackStartSnap: SnapResult | null =
+        !closeSup.has(1) && firstSegId
+          ? {
+              kind: 'endpoint',
+              point: state.points[0],
+              label: 'Endpoint',
+              guides: [],
+              entityId: firstSegId,
+              pointIndex: 0,
+            }
+          : null;
+      const closeMeta: CommandPointMeta = inputMeta?.suppressConstraints
+        ? { suppressConstraints: true }
+        : {
+            startSnap: state.startSnap ?? null,
+            endSnap: fallbackStartSnap ?? state.lineStartSnapHistory?.[0] ?? null,
+            startExactTol: Boolean(state.startWasTyped),
+            endExactTol: Boolean(state.lineStartTypedHistory?.[0]),
+            exactAxisHVOnly: true,
+            suppressedVertexIndices: closeSup.size > 0 ? closeSup : undefined,
+          };
       return {
         nextState: null,
-        docPatch: (d) => ({ ...d, entities: [...d.entities, seg] }),
+        docPatch: (d) => appendEntityWithInferredConstraints(d, seg, closeMeta),
         pushUndo: true,
         logs: ['LINE closed.'],
       };
@@ -3947,15 +5041,61 @@ export function handleCommandInput(
         },
       };
     }
-    if (upper === 'U' && verts.length > 1) {
-      const nextV = verts.slice(0, -1);
-      return { nextState: { ...state, polyVerts: nextV, basePoint: nextV[nextV.length - 1] } };
+    if (upper === 'U') {
+      const cleanState = clearCommandPointModifier(state)!;
+      if (verts.length > 1) {
+        const nextV = verts.slice(0, -1);
+        const removedSegIdx = nextV.length - 1;
+        const removedVertIdx = nextV.length;
+        const nextSuppressed = (cleanState.suppressedSegments ?? []).filter((idx) => idx < removedSegIdx);
+        const nextSuppressedVerts = (cleanState.suppressedVertices ?? []).filter((idx) => idx < removedVertIdx);
+        const nextDims = (cleanState.plineSegDims ?? []).filter((d) => d.segIndex < removedSegIdx);
+        const nextExactAxisSegs = (cleanState.plineExactAxisSegments ?? []).filter((idx) => idx < removedSegIdx);
+        const nextTypedVerts = (cleanState.plineTypedVertices ?? []).filter((idx) => idx < removedVertIdx);
+        const nextPreviews = (cleanState.inferredPreviews ?? []).filter((p) => {
+          if (p.kind === 'coincident') return (p.sourcePointIndex ?? 0) < removedVertIdx;
+          return (p.sourcePointIndex ?? 0) < removedSegIdx;
+        });
+        return {
+          nextState: {
+            ...cleanState,
+            polyVerts: nextV,
+            basePoint: nextV[nextV.length - 1],
+            suppressedSegments: nextSuppressed,
+            suppressedVertices: nextSuppressedVerts,
+            plineSegDims: nextDims,
+            plineExactAxisSegments: nextExactAxisSegs,
+            plineTypedVertices: nextTypedVerts,
+            inferredPreviews: nextPreviews,
+          },
+        };
+      }
+      return {
+        nextState: cleanState,
+        logs: ['All polyline segments already undone.'],
+      };
     }
     if (upper === 'C' && verts.length >= 3) {
       const ent: CadEntity = { ...base(), type: 'polyline', vertices: verts, closed: true };
+      const closeExactSegs = new Set<number>(state.plineExactAxisSegments ?? []);
+      // Closing segment connects two already-placed vertices (matches LINE Close 1:1): only infer H/V on exact cardinal angles (1e-9).
+      closeExactSegs.add(verts.length - 1);
+      const closeSupSegs = new Set<number>(state.suppressedSegments ?? []);
+      if (inputMeta?.suppressConstraints) {
+        closeSupSegs.add(verts.length - 1);
+      }
+      const plineMeta: CommandPointMeta = {
+        startSnap: state.startSnap ?? null,
+        startExactTol: Boolean(state.startWasTyped),
+        inferredPreviews: state.inferredPreviews,
+        suppressedSegmentIndices: closeSupSegs.size > 0 ? closeSupSegs : undefined,
+        suppressedVertexIndices: state.suppressedVertices?.length ? new Set(state.suppressedVertices) : undefined,
+        autoDim: state.plineSegDims?.length ? { plineSegmentDims: state.plineSegDims } : undefined,
+        exactAxisSegIndices: closeExactSegs,
+      };
       return {
         nextState: null,
-        docPatch: (d) => ({ ...d, entities: [...d.entities, ent] }),
+        docPatch: (d) => appendEntityWithInferredConstraints(d, ent, plineMeta),
         pushUndo: true,
         logs: [`PLINE closed (${verts.length} vertices).`],
       };
@@ -4035,25 +5175,41 @@ export function handleCommandInput(
       const ent: CadEntity = { ...base(), type: 'circle', center: c.center, radius: c.radius };
       return {
         nextState: null,
-        docPatch: (d) => ({ ...d, entities: [...d.entities, ent] }),
+        docPatch: (d) =>
+          appendEntityWithInferredConstraints(
+            d,
+            ent,
+            inputMeta?.suppressConstraints
+              ? { suppressConstraints: true }
+              : { autoDim: { radius: c.radius }, skipCenterCoincident: true },
+          ),
         pushUndo: true,
         logs: [`CIRCLE (TTR) created (R=${c.radius.toFixed(prec)}).`],
       };
     }
-    if (state.step === 1 && (upper === 'D' || upper === 'DIAMETER')) {
+    if (state.step === 1 && (!state.mode || state.mode === 'CR' || state.mode === 'CD') && (upper === 'D' || upper === 'DIAMETER')) {
       return {
         nextState: { ...state, mode: 'CD', prompt: 'CIRCLE Specify diameter of circle:', options: [] },
       };
     }
-    if (state.step === 1 && parsed.kind === 'number') {
+    if (state.step === 1 && (!state.mode || state.mode === 'CR' || state.mode === 'CD') && parsed.kind === 'number') {
       if (parsed.value <= 0) {
         return { nextState: state, logs: ['CIRCLE: Radius/diameter must be greater than 0.'] };
       }
-      const radius = state.mode === 'CD' ? parsed.value * 0.5 : parsed.value;
+      const isDia = state.mode === 'CD';
+      const radius = isDia ? parsed.value * 0.5 : parsed.value;
       const ent: CadEntity = { ...base(), type: 'circle', center: state.points[0], radius };
       return {
         nextState: null,
-        docPatch: (d) => ({ ...d, entities: [...d.entities, ent] }),
+        docPatch: (d) =>
+          appendEntityWithInferredConstraints(d, ent, {
+            startSnap: state.startSnap ?? null,
+            startExactTol: Boolean(state.startWasTyped),
+            suppressedVertexIndices: state.suppressedVertices?.length ? new Set(state.suppressedVertices) : undefined,
+            ...(inputMeta?.suppressConstraints
+              ? { suppressConstraints: true }
+              : { autoDim: isDia ? { diameter: parsed.value } : { radius } }),
+          }),
         pushUndo: true,
         logs: [`CIRCLE created (R=${radius.toFixed(prec)}).`],
       };
@@ -4077,12 +5233,22 @@ export function handleCommandInput(
       }
     }
     if (state.step === 2 && parsed.kind === 'number') {
+      const arcSupMeta = inputMeta?.suppressConstraints ? { suppressConstraints: true } : undefined;
       if (state.mode === 'SER' && parsed.value !== 0) {
         const arc = arcFromStartEndRadius(state.points[0], state.points[1], parsed.value);
         if (!arc) return { nextState: state, logs: ['ARC (SER): Radius too small for chord distance.'] };
+        const ent: CadEntity = { ...base(), type: 'arc', ...arc };
+        const arcMeta = buildArcPointMeta(
+          arc,
+          state.points[0],
+          state,
+          arcSupMeta,
+          arcSupMeta ? undefined : { radius: Math.abs(parsed.value) },
+          false,
+        );
         return {
           nextState: null,
-          docPatch: (d) => ({ ...d, entities: [...d.entities, { ...base(), type: 'arc', ...arc }] }),
+          docPatch: (d) => appendEntityWithInferredConstraints(d, ent, arcMeta),
           pushUndo: true,
           logs: [`ARC (SER) created (R=${arc.radius.toFixed(prec)}).`],
         };
@@ -4090,9 +5256,11 @@ export function handleCommandInput(
       if (state.mode === 'SEA' && parsed.value !== 0) {
         const arc = arcFromStartEndAngle(state.points[0], state.points[1], parsed.value * DEG2RAD);
         if (!arc) return { nextState: state, logs: ['ARC (SEA): Invalid included angle.'] };
+        const ent: CadEntity = { ...base(), type: 'arc', ...arc };
+        const arcMeta = buildArcPointMeta(arc, state.points[0], state, arcSupMeta, undefined, false);
         return {
           nextState: null,
-          docPatch: (d) => ({ ...d, entities: [...d.entities, { ...base(), type: 'arc', ...arc }] }),
+          docPatch: (d) => appendEntityWithInferredConstraints(d, ent, arcMeta),
           pushUndo: true,
           logs: [`ARC (SEA) created (R=${arc.radius.toFixed(prec)}).`],
         };
@@ -4100,9 +5268,11 @@ export function handleCommandInput(
       if (state.mode === 'SCA' && parsed.value !== 0) {
         const arc = arcFromStartCenterAngle(state.points[0], state.points[1], parsed.value * DEG2RAD);
         if (!arc) return { nextState: state, logs: ['ARC (SCA): Invalid included angle.'] };
+        const ent: CadEntity = { ...base(), type: 'arc', ...arc };
+        const arcMeta = buildArcPointMeta(arc, state.points[0], state, arcSupMeta, undefined, false);
         return {
           nextState: null,
-          docPatch: (d) => ({ ...d, entities: [...d.entities, { ...base(), type: 'arc', ...arc }] }),
+          docPatch: (d) => appendEntityWithInferredConstraints(d, ent, arcMeta),
           pushUndo: true,
           logs: [`ARC (SCA) created (R=${arc.radius.toFixed(prec)}).`],
         };
@@ -4110,9 +5280,11 @@ export function handleCommandInput(
       if (state.mode === 'SCL' && parsed.value !== 0) {
         const arc = arcFromStartCenterLength(state.points[0], state.points[1], parsed.value);
         if (!arc) return { nextState: state, logs: ['ARC (SCL): Chord length exceeds diameter.'] };
+        const ent: CadEntity = { ...base(), type: 'arc', ...arc };
+        const arcMeta = buildArcPointMeta(arc, state.points[0], state, arcSupMeta, undefined, false);
         return {
           nextState: null,
-          docPatch: (d) => ({ ...d, entities: [...d.entities, { ...base(), type: 'arc', ...arc }] }),
+          docPatch: (d) => appendEntityWithInferredConstraints(d, ent, arcMeta),
           pushUndo: true,
           logs: [`ARC (SCL) created (R=${arc.radius.toFixed(prec)}).`],
         };
@@ -4120,9 +5292,11 @@ export function handleCommandInput(
       if (state.mode === 'CSA' && parsed.value !== 0) {
         const arc = arcFromCenterStartAngle(state.points[0], state.points[1], parsed.value * DEG2RAD);
         if (!arc) return { nextState: state, logs: ['ARC (CSA): Invalid included angle.'] };
+        const ent: CadEntity = { ...base(), type: 'arc', ...arc };
+        const arcMeta = buildArcPointMeta(arc, state.points[1], state, arcSupMeta, undefined, false);
         return {
           nextState: null,
-          docPatch: (d) => ({ ...d, entities: [...d.entities, { ...base(), type: 'arc', ...arc }] }),
+          docPatch: (d) => appendEntityWithInferredConstraints(d, ent, arcMeta),
           pushUndo: true,
           logs: [`ARC (CSA) created (R=${arc.radius.toFixed(prec)}).`],
         };
@@ -4130,9 +5304,11 @@ export function handleCommandInput(
       if (state.mode === 'CSL' && parsed.value !== 0) {
         const arc = arcFromStartCenterLength(state.points[1], state.points[0], parsed.value);
         if (!arc) return { nextState: state, logs: ['ARC (CSL): Chord length exceeds diameter.'] };
+        const ent: CadEntity = { ...base(), type: 'arc', ...arc };
+        const arcMeta = buildArcPointMeta(arc, state.points[1], state, arcSupMeta, undefined, false);
         return {
           nextState: null,
-          docPatch: (d) => ({ ...d, entities: [...d.entities, { ...base(), type: 'arc', ...arc }] }),
+          docPatch: (d) => appendEntityWithInferredConstraints(d, ent, arcMeta),
           pushUndo: true,
           logs: [`ARC (CSL) created (R=${arc.radius.toFixed(prec)}).`],
         };
@@ -4190,10 +5366,10 @@ export function handleCommandInput(
     if (state.step === 1 && (upper === 'D' || upper === 'DIMENSIONS')) {
       return { nextState: { ...state, mode: 'DIM_W', prompt: 'RECTANG Specify length (width X):', options: [] } };
     }
-    if (state.mode === 'DIM_W' && parsed.kind === 'number' && parsed.value !== 0) {
+    if (state.mode === 'DIM_W' && parsed.kind === 'number' && Math.abs(parsed.value) >= 1e-6) {
       return { nextState: { ...state, mode: 'DIM_H', numbers: [curChamfer, curFillet, curRot, parsed.value], prompt: `RECTANG (Width=${parsed.value}) Specify height (Y):` } };
     }
-    if (state.mode === 'DIM_H' && parsed.kind === 'number' && parsed.value !== 0) {
+    if (state.mode === 'DIM_H' && parsed.kind === 'number' && Math.abs(parsed.value) >= 1e-6) {
       const w = state.numbers?.[3] ?? 100;
       const p1 = state.points[0];
       const rotRad = curRot * DEG2RAD;
@@ -4202,9 +5378,31 @@ export function handleCommandInput(
           ? rectangAdvancedVertices(p1, w, parsed.value, { chamfer: curChamfer, fillet: curFillet, rotationRad: rotRad })
           : makeRectVerts(p1, { x: p1.x + w, y: p1.y + parsed.value });
       const ent: CadEntity = { ...base(), type: 'polyline', vertices: verts, closed: true };
+      const plainRect = curChamfer === 0 && curFillet === 0 && rotRad === 0;
+      const hasCornerCut =
+        (curChamfer > 0 || curFillet > 0) && (verts.length !== 4 || dist(verts[0], p1) > 1e-6);
+      const hasExplicitNonCardinalRot =
+        rotRad !== 0 && Math.abs(Math.sin(rotRad)) > 1e-9 && Math.abs(Math.cos(rotRad)) > 1e-9;
+      // Opposite corner (vertex 2) is derived from typed width/height, never clicked — suppress ambient coincidence.
+      const dimSuppressedVerts = new Set<number>(state.suppressedVertices ?? []);
+      dimSuppressedVerts.add(2);
       return {
         nextState: null,
-        docPatch: (d) => ({ ...d, entities: [...d.entities, ent] }),
+        docPatch: (d) =>
+          appendEntityWithInferredConstraints(
+            d,
+            ent,
+            inputMeta?.suppressConstraints
+              ? { suppressConstraints: true }
+              : {
+                  startSnap: state.startSnap ?? null,
+                  startExactTol: Boolean(state.startWasTyped),
+                  suppressedVertexIndices: dimSuppressedVerts,
+                  rectangMode: hasCornerCut ? 'cut' : 'sharp',
+                  ...(hasExplicitNonCardinalRot ? { exactAxisHVOnly: true } : {}),
+                  ...(plainRect ? { autoDim: { rectWidth: Math.abs(w), rectHeight: Math.abs(parsed.value) } } : {}),
+                },
+          ),
         pushUndo: true,
         logs: [`RECTANG created (${w} x ${parsed.value}).`],
       };
@@ -4680,73 +5878,202 @@ export function handleCommandInput(
     const id = state.entityIds?.[0];
     const pl = doc.entities.find((e) => e.id === id);
     if (!pl || pl.type !== 'polyline') return { nextState: null };
+    const fixedEntityIds = new Set<string>();
+    for (const c of doc.constraints ?? []) {
+      if (c.kind === 'fix') {
+        for (const eid of c.entityIds) fixedEntityIds.add(eid);
+      }
+    }
+    const isFixed = fixedEntityIds.has(pl.id);
+    const resolvePairFast = (a: CadEntity, b: CadEntity, includeCenter: boolean): [number, number] =>
+      resolveCoincidentPointIndices(a, b, undefined, undefined, undefined, includeCenter);
+    const retainedConstraintsFail = (beforeDoc: CadDocument, afterDoc: CadDocument): boolean =>
+      curveEditPreflightFails(beforeDoc, afterDoc, [pl.id]);
     if (upper === 'C' || upper === 'O') {
+      if (isFixed) {
+        return {
+          nextState: null,
+          logs: ['PEDIT: Parametric FIX constraint prevents modifying anchored polyline.'],
+        };
+      }
       const closed = upper === 'C';
+      if (pl.closed === closed) {
+        return {
+          nextState: null,
+          logs: [closed ? 'PEDIT: Polyline is already closed.' : 'PEDIT: Polyline is already open.'],
+        };
+      }
+      const buildClosedDoc = (d: CadDocument): CadDocument => {
+        const cur = d.entities.find((e) => e.id === id);
+        if (!cur || cur.type !== 'polyline') return d;
+        const updated: typeof cur = { ...cur, closed };
+        const nextDoc: CadDocument = { ...d, entities: d.entities.map((e) => (e.id === id ? updated : e)) };
+        if (cur.closed !== closed) {
+          const vMap = new Map<number, number>();
+          const eMap = new Map<number, number>();
+          for (let i = 0; i < cur.vertices.length; i++) vMap.set(i, i);
+          for (let e = 0; e < cur.vertices.length - 1; e++) eMap.set(e, e);
+          return remapPolylineConstraintsAfterTopologyChange(nextDoc, cur, updated, vMap, eMap, resolvePairFast);
+        }
+        return nextDoc;
+      };
+      const previewDoc = buildClosedDoc(doc);
+      if (retainedConstraintsFail(doc, previewDoc)) {
+        return {
+          nextState: null,
+          logs: ['PEDIT: Operation rejected because retained parametric constraints could not be satisfied.'],
+        };
+      }
+      const removedCount = (doc.constraints?.length ?? 0) - (previewDoc.constraints?.length ?? 0);
       return {
         nextState: null,
-        docPatch: (d) => ({ ...d, entities: d.entities.map((e) => (e.id === id && e.type === 'polyline' ? { ...e, closed } : e)) }),
+        docPatch: buildClosedDoc,
         pushUndo: true,
-        logs: [`PEDIT: Polyline ${closed ? 'closed' : 'opened'}.`],
+        logs: [
+          removedCount > 0
+            ? `PEDIT: Polyline ${closed ? 'closed' : 'opened'} (removed ${removedCount} invalidated constraint(s)).`
+            : `PEDIT: Polyline ${closed ? 'closed' : 'opened'}.`,
+        ],
       };
     }
     if (upper === 'F' || upper === 'FIT') {
+      if (isFixed) {
+        return {
+          nextState: null,
+          logs: ['PEDIT: Parametric FIX constraint prevents modifying anchored polyline.'],
+        };
+      }
+      const previewRes = peditAdvanced(doc, pl, { kind: 'fit' }, resolvePairFast);
+      if (retainedConstraintsFail(doc, previewRes.doc)) {
+        return {
+          nextState: null,
+          logs: ['PEDIT: Operation rejected because retained parametric constraints could not be satisfied.'],
+        };
+      }
       return {
         nextState: null,
         docPatch: (d) => {
           const cur = d.entities.find((e) => e.id === id);
-          return cur?.type === 'polyline' ? peditAdvanced(d, cur, { kind: 'fit' }).doc : d;
+          return cur?.type === 'polyline' ? peditAdvanced(d, cur, { kind: 'fit' }, resolvePairFast).doc : d;
         },
         pushUndo: true,
         logs: ['PEDIT: Applied circular arc Fit curve to polyline.'],
       };
     }
     if (upper === 'S' || upper === 'SPLINE') {
+      if (isFixed) {
+        return {
+          nextState: null,
+          logs: ['PEDIT: Parametric FIX constraint prevents smoothing anchored polyline.'],
+        };
+      }
+      const previewRes = peditAdvanced(doc, pl, { kind: 'spline', subdivisions: 2 }, resolvePairFast);
+      if (retainedConstraintsFail(doc, previewRes.doc)) {
+        return {
+          nextState: null,
+          logs: ['PEDIT: Operation rejected because retained parametric constraints could not be satisfied.'],
+        };
+      }
+      const removedCount = (doc.constraints?.length ?? 0) - (previewRes.doc.constraints?.length ?? 0);
       return {
         nextState: null,
         docPatch: (d) => {
           const cur = d.entities.find((e) => e.id === id);
-          return cur?.type === 'polyline' ? peditAdvanced(d, cur, { kind: 'spline', subdivisions: 2 }).doc : d;
+          return cur?.type === 'polyline' ? peditAdvanced(d, cur, { kind: 'spline', subdivisions: 2 }, resolvePairFast).doc : d;
         },
         pushUndo: true,
-        logs: ['PEDIT: Smoothed polyline using Chaikin Spline subdivision.'],
+        logs: [
+          removedCount > 0
+            ? `PEDIT: Smoothed polyline using Chaikin Spline subdivision (removed ${removedCount} constraint(s) on replaced vertices).`
+            : 'PEDIT: Smoothed polyline using Chaikin Spline subdivision.',
+        ],
       };
     }
     if (upper === 'D' || upper === 'DECURVE') {
+      if (isFixed) {
+        return {
+          nextState: null,
+          logs: ['PEDIT: Parametric FIX constraint prevents modifying anchored polyline.'],
+        };
+      }
+      const previewRes = peditAdvanced(doc, pl, { kind: 'decurve' }, resolvePairFast);
+      if (retainedConstraintsFail(doc, previewRes.doc)) {
+        return {
+          nextState: null,
+          logs: ['PEDIT: Operation rejected because retained parametric constraints could not be satisfied.'],
+        };
+      }
       return {
         nextState: null,
         docPatch: (d) => {
           const cur = d.entities.find((e) => e.id === id);
-          return cur?.type === 'polyline' ? peditAdvanced(d, cur, { kind: 'decurve' }).doc : d;
+          return cur?.type === 'polyline' ? peditAdvanced(d, cur, { kind: 'decurve' }, resolvePairFast).doc : d;
         },
         pushUndo: true,
         logs: ['PEDIT: Decurved polyline (removed arc bulges).'],
       };
     }
     if (upper === 'J' || upper === 'JOIN') {
+      if (isFixed) {
+        return {
+          nextState: null,
+          logs: ['PEDIT: Parametric FIX constraint prevents joining anchored polyline.'],
+        };
+      }
       const candidateIds = doc.entities
-        .filter((e) => e.id !== id && isEntityVisible(e, doc) && !isEntityLocked(e, doc) && (e.type === 'line' || e.type === 'arc' || (e.type === 'polyline' && !e.closed)))
+        .filter(
+          (e) =>
+            e.id !== id &&
+            isEntityVisible(e, doc) &&
+            !isEntityLocked(e, doc) &&
+            !fixedEntityIds.has(e.id) &&
+            (e.type === 'line' || e.type === 'arc' || (e.type === 'polyline' && !e.closed)),
+        )
         .map((e) => e.id);
+      const previewRes = peditAdvanced(doc, pl, { kind: 'join', candidateIds }, resolvePairFast);
+      if (previewRes.entity === pl) {
+        return {
+          nextState: null,
+          logs: ['PEDIT: No touching segments found to join.'],
+        };
+      }
+      const removedCount = (doc.constraints?.length ?? 0) - (previewRes.doc.constraints?.length ?? 0);
       return {
         nextState: null,
         docPatch: (d) => {
           const cur = d.entities.find((e) => e.id === id);
-          return cur?.type === 'polyline' ? peditAdvanced(d, cur, { kind: 'join', candidateIds }).doc : d;
+          return cur?.type === 'polyline' ? peditAdvanced(d, cur, { kind: 'join', candidateIds }, resolvePairFast).doc : d;
         },
         pushUndo: true,
-        logs: ['PEDIT: Joined touching segments into polyline.'],
+        logs: [
+          removedCount > 0
+            ? `PEDIT: Joined touching segments into polyline (removed ${removedCount} constraint(s) on joined entities).`
+            : 'PEDIT: Joined touching segments into polyline.',
+        ],
       };
     }
     if (upper === 'R') {
+      if (isFixed) {
+        return {
+          nextState: null,
+          logs: ['PEDIT: Parametric FIX constraint prevents reversing anchored polyline.'],
+        };
+      }
       return {
         nextState: null,
-        docPatch: (d) => ({
-          ...d,
-          entities: d.entities.map((e) =>
-            e.id === id && e.type === 'polyline'
-              ? { ...e, vertices: [...e.vertices].reverse().map((v) => ({ ...v, bulge: v.bulge ? -v.bulge : undefined })) }
-              : e,
-          ),
-        }),
+        docPatch: (d) => {
+          const target = d.entities.find((e) => e.id === id && e.type === 'polyline');
+          if (!target || target.type !== 'polyline') return d;
+          const reversedDoc: CadDocument = {
+            ...d,
+            entities: d.entities.map((e) =>
+              e.id === id && e.type === 'polyline'
+                ? { ...e, vertices: reversePolylineVertices(e.vertices, e.closed) }
+                : e,
+            ),
+          };
+          return remapConstraintsAfterReverse(reversedDoc, [target]);
+        },
         pushUndo: true,
         logs: ['PEDIT: Reversed polyline vertex order.'],
       };
@@ -4845,15 +6172,66 @@ export function handleCommandInput(
     }
   }
 
-  // Explicit Coordinate Entry (e.g. "100,50", "@50,0", "@100<45")
+  // Explicit Coordinate Entry (e.g. "100,50", "@50,0", "@100<45", "@1e3<1/20", "1000<0.05")
+  // Intentionally omits hover `inputMeta` previews so typed coordinates never inherit stale hover previews.
   if (parsed.kind === 'point') {
-    return handleCommandPoint(state, parsed.point, doc, pickTol);
+    let autoDim: AutoDimHint | undefined;
+    let exactAxisHVOnly = false;
+    const isBlankDynCommit = Boolean(inputMeta?.skipAutoDimLength && inputMeta?.skipAutoDimAngle);
+    if ((state.name === 'LINE' || (state.name === 'PLINE' && state.mode !== 'arc')) && state.basePoint) {
+      // Any typed coordinate (Cartesian or polar) must only infer H/V on exact cardinal angles (1e-9), never flattening intentional slopes!
+      if (!isBlankDynCommit) exactAxisHVOnly = true;
+      if (parsed.isRelativePolar && !isBlankDynCommit) {
+        // Derive world length and world angle from the parsed world vector so expressions, scientific notation, rotated UCS, and negative lengths stay exact!
+        const worldLen = dist(state.basePoint, parsed.point);
+        if (Number.isFinite(worldLen) && worldLen > 1e-6) {
+          const worldAngDeg = ((angleOf(sub(parsed.point, state.basePoint)) * RAD2DEG) % 360 + 360) % 360;
+          const nextAutoDim: AutoDimHint = {};
+          if (!inputMeta?.skipAutoDimLength) nextAutoDim.length = worldLen;
+          if (!inputMeta?.skipAutoDimAngle) nextAutoDim.angleDeg = worldAngDeg;
+          if (nextAutoDim.length !== undefined || nextAutoDim.angleDeg !== undefined) {
+            autoDim = nextAutoDim;
+          }
+        }
+      }
+    }
+    const suppressed = Boolean(inputMeta?.suppressConstraints);
+    const typedMeta: CommandPointMeta = {
+      ...(!suppressed && autoDim ? { autoDim } : {}),
+      ...(!suppressed && exactAxisHVOnly ? { exactAxisHVOnly: true } : {}),
+      ...(suppressed ? { suppressConstraints: true } : {}),
+      ...(isBlankDynCommit
+        ? {
+            ...(inputMeta?.endSnap ? { endSnap: inputMeta.endSnap } : {}),
+            ...(!suppressed && inputMeta?.inferredPreviews?.length ? { inferredPreviews: inputMeta.inferredPreviews } : {}),
+          }
+        : { typedPoint: true }),
+    };
+    return handleCommandPoint(state, parsed.point, doc, pickTol, typedMeta);
   }
 
-  // Direct Distance Entry! (e.g. move cursor right with Ortho on, type "150", press Enter!)
+  // Direct Distance Entry! (e.g. move cursor right with Ortho on, type "150" or "-10", press Enter!)
   if (parsed.kind === 'number' && state.basePoint && cursorWorld) {
     const pt = directDistancePoint(parsed.value, state.basePoint, cursorWorld);
-    return handleCommandPoint(state, pt, doc, pickTol);
+    const suppressed = Boolean(inputMeta?.suppressConstraints);
+    const absLen = Math.abs(parsed.value);
+    const autoDim =
+      !suppressed && (state.name === 'LINE' || (state.name === 'PLINE' && state.mode !== 'arc')) && absLen > 1e-6
+        ? { length: absLen }
+        : undefined;
+    const filteredInputMeta = suppressed
+      ? { suppressConstraints: true }
+      : inputMeta && !inputMeta.endSnap && inputMeta.inferredPreviews?.length
+        ? { ...inputMeta, inferredPreviews: inputMeta.inferredPreviews.filter((p) => p.kind !== 'coincident') }
+        : inputMeta;
+    const directMeta: CommandPointMeta | undefined =
+      autoDim || filteredInputMeta
+        ? {
+            ...filteredInputMeta,
+            ...(autoDim ? { autoDim } : {}),
+          }
+        : undefined;
+    return handleCommandPoint(state, pt, doc, pickTol, directMeta);
   }
 
   return { nextState: state, logs: [`Invalid input "${trimmed}" for ${state.name}.`] };
@@ -4978,18 +6356,18 @@ export function computeCommandPreview(
       } else if (state.points.length === 1) {
         rubberBands.push({ p1: state.points[0], p2: cursor });
       } else if (state.points.length === 2) {
-        const center = state.points[0];
-        const radius = dist(center, state.points[1]);
-        if (radius > 1e-4) {
-          entities.push({
-            ...base(),
-            type: 'arc',
-            center,
-            radius,
-            startAngle: normalizeAngle(angleBetweenPoints(center, state.points[1])),
-            endAngle: normalizeAngle(angleBetweenPoints(center, cursor)),
-            clockwise: false,
-          });
+        if (mode === 'SER' || mode === 'SEA' || mode === 'SED') {
+          const previewArc =
+            mode === 'SER'
+              ? arcFromStartEndRadius(state.points[0], state.points[1], dist(state.points[0], cursor))
+              : mode === 'SED'
+                ? arcFromStartEndDirection(state.points[0], state.points[1], sub(cursor, state.points[0]))
+                : arcFromStartEndAngle(state.points[0], state.points[1], angleBetweenPoints(state.points[0], cursor));
+          if (previewArc) entities.push({ ...base(), type: 'arc', ...previewArc });
+          rubberBands.push({ p1: state.points[0], p2: cursor });
+        } else {
+          const { arc: previewArc, center } = buildCenterBasedArcFromPoint(mode, state.points, cursor);
+          if (previewArc) entities.push({ ...base(), type: 'arc', ...previewArc });
           rubberBands.push({ p1: center, p2: cursor });
         }
       }
@@ -4997,6 +6375,18 @@ export function computeCommandPreview(
     }
 
     case 'RECTANG':
+      if (state.points.length === 1) {
+        const built = buildRectangFromCorners(state.points[0], cursor, {
+          chamfer: state.numbers?.[0] ?? 0,
+          fillet: state.numbers?.[1] ?? 0,
+          rotationDeg: state.numbers?.[2] ?? 0,
+        });
+        if (built) {
+          entities.push({ ...base(), type: 'polyline', vertices: built.vertices, closed: true });
+        }
+      }
+      break;
+
     case 'ZOOM':
       if (state.points.length === 1) {
         entities.push({ ...base(), type: 'polyline', vertices: makeRectVerts(state.points[0], cursor), closed: true });

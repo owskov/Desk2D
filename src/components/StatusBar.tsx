@@ -1,6 +1,7 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Point2D, RAD2DEG } from '@geom/index';
 import { CadDocument, DrawingSettings, OsnapModes, worldToUcs } from '@core/index';
+import { getCachedParametricDof } from '@parametric/index';
 
 interface StatusBarProps {
   doc: CadDocument;
@@ -10,6 +11,7 @@ interface StatusBarProps {
   activeZoom?: number;
   onUpdateSettings: (patch: Partial<DrawingSettings>) => void;
   onUpdateOsnap: (patch: Partial<OsnapModes>) => void;
+  onRunCommand?: (cmd: string) => void;
   onSwitchSpace: (space: 'model' | string) => void;
   onOpenUnits: () => void;
   onResetUcs: () => void;
@@ -26,6 +28,7 @@ export const StatusBar: React.FC<StatusBarProps> = React.memo(({
   activeZoom,
   onUpdateSettings,
   onUpdateOsnap,
+  onRunCommand,
   onSwitchSpace,
   onOpenUnits,
   onResetUcs,
@@ -33,7 +36,26 @@ export const StatusBar: React.FC<StatusBarProps> = React.memo(({
 }) => {
   const [showOsnapMenu, setShowOsnapMenu] = useState(false);
   const [showPolarMenu, setShowPolarMenu] = useState(false);
+  const [showConstrMenu, setShowConstrMenu] = useState(false);
   const s = doc.settings;
+  const constraintCount = doc.constraints?.length ?? 0;
+  const dofInfo = useMemo(
+    () =>
+      constraintCount > 0 && (showConstrMenu || s.inferConstraints || s.showConstraints !== false)
+        ? getCachedParametricDof(doc)
+        : null,
+    // Keyed on geometry/layers/constraints/parameters — never on `doc.camera` so pan/zoom stays zero-cost!
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [doc.entities, doc.layers, doc.constraints, doc.parameters, constraintCount, showConstrMenu, s.inferConstraints, s.showConstraints],
+  );
+  const dofDotColor =
+    !dofInfo
+      ? null
+      : dofInfo.overConstrainedIds.length > 0 || dofInfo.conflictingConstraintIds.length > 0
+        ? '#f87171'
+        : dofInfo.underConstrainedIds.length === 0 && dofInfo.fullyConstrainedIds.length > 0
+          ? '#4ade80'
+          : '#38bdf8';
   const ucsCustom =
     Math.abs(doc.ucs.origin.x) > 1e-6 ||
     Math.abs(doc.ucs.origin.y) > 1e-6 ||
@@ -152,6 +174,7 @@ export const StatusBar: React.FC<StatusBarProps> = React.memo(({
             onClick={() => {
               setShowPolarMenu((v) => !v);
               setShowOsnapMenu(false);
+              setShowConstrMenu(false);
             }}
             title="Polar Angle Increment"
           >
@@ -193,6 +216,7 @@ export const StatusBar: React.FC<StatusBarProps> = React.memo(({
             onClick={() => {
               setShowOsnapMenu((v) => !v);
               setShowPolarMenu(false);
+              setShowConstrMenu(false);
             }}
             title="Configure Object Snap Modes"
           >
@@ -231,6 +255,137 @@ export const StatusBar: React.FC<StatusBarProps> = React.memo(({
         >
           DYN
         </button>
+
+        {/* Dynamic Live Constraints (CONSTR / F6) with Popover */}
+        <div className="st-pop-wrap">
+          <button
+            type="button"
+            data-testid="status-constr-toggle"
+            className={`st-btn ${s.inferConstraints ? 'on' : ''}`}
+            onClick={() => {
+              if (onRunCommand) {
+                onRunCommand('CONSTRAINTINFER');
+              } else {
+                const next = !s.inferConstraints;
+                onUpdateSettings({
+                  inferConstraints: next,
+                  ...(next
+                    ? {
+                        showConstraints: true,
+                        autoDimConstraints: s.autoDimConstraints ?? true,
+                      }
+                    : {}),
+                });
+              }
+            }}
+            title="Dynamic Live Constraints while Drawing (F6 · Hold Ctrl to temporarily skip)"
+          >
+            {dofDotColor && (
+              <span
+                style={{
+                  display: 'inline-block',
+                  width: 6,
+                  height: 6,
+                  borderRadius: '50%',
+                  background: dofDotColor,
+                  marginRight: 4,
+                  verticalAlign: 'middle',
+                }}
+              />
+            )}
+            CONSTR{constraintCount > 0 ? ` (${constraintCount})` : ''}
+          </button>
+          <button
+            type="button"
+            data-testid="status-constr-menu-btn"
+            className="st-caret"
+            onClick={() => {
+              setShowConstrMenu((v) => !v);
+              setShowOsnapMenu(false);
+              setShowPolarMenu(false);
+            }}
+            title="Configure Dynamic Constraints & DOF Status"
+          >
+            ▾
+          </button>
+          {showConstrMenu && (
+            <div className="st-popover constr-pop" data-testid="status-constr-popover">
+              <div className="st-pop-title">Dynamic Constraints (F6)</div>
+              <label className="st-check-row">
+                <input
+                  type="checkbox"
+                  checked={Boolean(s.inferConstraints)}
+                  onChange={(e) => {
+                    if (onRunCommand) {
+                      onRunCommand('CONSTRAINTINFER');
+                    } else {
+                      onUpdateSettings({
+                        inferConstraints: e.target.checked,
+                        ...(e.target.checked ? { showConstraints: true, autoDimConstraints: s.autoDimConstraints ?? true } : {}),
+                      });
+                    }
+                  }}
+                />
+                <span>Live Infer while drawing</span>
+              </label>
+              <label className="st-check-row">
+                <input
+                  type="checkbox"
+                  checked={s.autoDimConstraints !== false}
+                  onChange={(e) => onUpdateSettings({ autoDimConstraints: e.target.checked })}
+                />
+                <span>Auto-Dim on typed input</span>
+              </label>
+              <label className="st-check-row">
+                <input
+                  type="checkbox"
+                  checked={s.showConstraints !== false}
+                  onChange={(e) => onUpdateSettings({ showConstraints: e.target.checked })}
+                />
+                <span>Show Badges &amp; DOF Colors</span>
+              </label>
+              <div className="st-pop-dof">
+                {dofInfo ? dofInfo.summary : 'No constraints yet. Turn Live Infer ON and draw!'}
+              </div>
+              {onRunCommand && (
+                <div className="st-pop-actions">
+                  <button
+                    type="button"
+                    className="st-pop-opt"
+                    onClick={() => {
+                      onRunCommand('AUTOCONSTRAINT');
+                      setShowConstrMenu(false);
+                    }}
+                  >
+                    Auto-Constrain Selection/All
+                  </button>
+                  <button
+                    type="button"
+                    className="st-pop-opt"
+                    onClick={() => {
+                      onRunCommand('PARAMETERS');
+                      setShowConstrMenu(false);
+                    }}
+                  >
+                    Parameters &amp; Solver...
+                  </button>
+                  {constraintCount > 0 && (
+                    <button
+                      type="button"
+                      className="st-pop-opt"
+                      onClick={() => {
+                        onRunCommand('DELCONSTRAINT');
+                        setShowConstrMenu(false);
+                      }}
+                    >
+                      Clear Constraints
+                    </button>
+                  )}
+                </div>
+              )}
+            </div>
+          )}
+        </div>
         <button
           type="button"
           className={`st-btn ${s.showLineweights ? 'on' : ''}`}

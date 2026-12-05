@@ -1,9 +1,12 @@
 import {
   angleBetweenPoints,
+  angleOf,
   BBox,
   buildArcSlotVertices,
   buildStraightSlotVertices,
+  bulgeToArc,
   closestPointOnArc,
+  closestPointOnSegment,
   CurvePrimitive,
   decomposePolyline,
   dist,
@@ -12,16 +15,20 @@ import {
   findBoundaryLeakPoints,
   fitArcsToMicroSegments,
   intersectInfiniteLines,
+  isAngleOnArc,
   midpointLineEndpoints,
+  normalizeAngleSigned,
   offsetLineSymmetricGeom,
   offsetVertexChain,
   Point2D,
   pointInPolygon,
+  polarPoint,
   polygonArea,
   PolylineVertex,
   pt,
   samplePolyline,
   simplifyPolylineDP,
+  sub,
   traceEnclosedCycleWithGapTolerance,
 } from '@geom/index';
 import {
@@ -33,6 +40,7 @@ import {
   FilletMemoryMeta,
   InsertEntity,
   LineEntity,
+  ParametricConstraint,
   PolylineEntity,
 } from './types';
 import {
@@ -373,30 +381,52 @@ export function smartChamferTwoLines(
 export function restoreFilletOrChamferCorner(
   doc: CadDocument,
   filletEntityId: string,
-): { doc: CadDocument; restored: boolean } {
+  resolveUnindexedPair?: (a: CadEntity, b: CadEntity, includeCenter: boolean) => [number, number],
+): { doc: CadDocument; restored: boolean; blockedByFix?: boolean } {
   const target = doc.entities.find((e) => e.id === filletEntityId);
   if (!target || (target.type !== 'arc' && target.type !== 'line') || !target.filletMemory) {
     return { doc, restored: false };
   }
   const mem = target.filletMemory;
-  const hasLine1 = doc.entities.some((e) => e.id === mem.line1Id && e.type === 'line');
-  const hasLine2 = doc.entities.some((e) => e.id === mem.line2Id && e.type === 'line');
-  if (!hasLine1 || !hasLine2) {
+  const origL1 = doc.entities.find((e): e is LineEntity => e.id === mem.line1Id && e.type === 'line');
+  const origL2 = doc.entities.find((e): e is LineEntity => e.id === mem.line2Id && e.type === 'line');
+  if (!origL1 || !origL2) {
     return { doc, restored: false };
   }
-  const entities = doc.entities
+  if (
+    (doc.constraints ?? []).some(
+      (c) =>
+        c.kind === 'fix' &&
+        (c.entityIds.includes(filletEntityId) || c.entityIds.includes(mem.line1Id) || c.entityIds.includes(mem.line2Id)),
+    )
+  ) {
+    return { doc, restored: false, blockedByFix: true };
+  }
+  const nextL1: LineEntity =
+    mem.line1End === 0 ? { ...origL1, p1: { ...mem.corner } } : { ...origL1, p2: { ...mem.corner } };
+  const nextL2: LineEntity =
+    mem.line2End === 0 ? { ...origL2, p1: { ...mem.corner } } : { ...origL2, p2: { ...mem.corner } };
+  let prunedDoc = doc;
+  prunedDoc = pruneInvalidatedCurveEndpointConstraints(prunedDoc, origL1, nextL1, resolveUnindexedPair);
+  prunedDoc = pruneInvalidatedCurveEndpointConstraints(prunedDoc, origL2, nextL2, resolveUnindexedPair);
+  const nextConstraints = prunedDoc.constraints
+    ? prunedDoc.constraints.filter((c) => !c.entityIds.includes(filletEntityId))
+    : undefined;
+  const entities = prunedDoc.entities
     .filter((e) => e.id !== filletEntityId)
     .map((e) => {
-      if (e.type !== 'line') return e;
-      if (e.id === mem.line1Id) {
-        return mem.line1End === 0 ? { ...e, p1: { ...mem.corner } } : { ...e, p2: { ...mem.corner } };
-      }
-      if (e.id === mem.line2Id) {
-        return mem.line2End === 0 ? { ...e, p1: { ...mem.corner } } : { ...e, p2: { ...mem.corner } };
-      }
+      if (e.id === mem.line1Id) return nextL1;
+      if (e.id === mem.line2Id) return nextL2;
       return e;
     });
-  return { doc: { ...doc, entities }, restored: true };
+  return {
+    doc: {
+      ...prunedDoc,
+      entities,
+      ...(nextConstraints !== undefined ? { constraints: nextConstraints } : {}),
+    },
+    restored: true,
+  };
 }
 
 /**
@@ -406,30 +436,163 @@ export function updateSmartFilletRadius(
   doc: CadDocument,
   filletEntityId: string,
   newRadius: number,
-): { doc: CadDocument; updated: boolean } {
+  resolveUnindexedPair?: (a: CadEntity, b: CadEntity, includeCenter: boolean) => [number, number],
+): { doc: CadDocument; updated: boolean; unchanged?: boolean; blockedByFix?: boolean } {
   const target = doc.entities.find((e) => e.id === filletEntityId);
   if (!target || target.type !== 'arc' || !target.filletMemory || target.filletMemory.kind !== 'fillet') {
     return { doc, updated: false };
   }
   const mem = target.filletMemory;
-  const restored = restoreFilletOrChamferCorner(doc, filletEntityId);
-  if (!restored.restored) return { doc, updated: false };
-  const l1 = restored.doc.entities.find((e): e is LineEntity => e.id === mem.line1Id && e.type === 'line');
-  const l2 = restored.doc.entities.find((e): e is LineEntity => e.id === mem.line2Id && e.type === 'line');
-  if (!l1 || !l2) return { doc, updated: false };
-  const click1 = mem.line1End === 0 ? l1.p2 : l1.p1;
-  const click2 = mem.line2End === 0 ? l2.p2 : l2.p1;
-  const rebuilt = smartFilletTwoLines(l1, l2, newRadius, click1, click2, restored.doc);
-  if (!rebuilt) return { doc, updated: false };
-  const entities = restored.doc.entities.map((e) => {
-    if (e.id === l1.id) return rebuilt.line1;
-    if (e.id === l2.id) return rebuilt.line2;
-    return e;
-  });
-  if (rebuilt.arc) {
-    entities.push({ ...rebuilt.arc, id: filletEntityId });
+  const origL1 = doc.entities.find((e): e is LineEntity => e.id === mem.line1Id && e.type === 'line');
+  const origL2 = doc.entities.find((e): e is LineEntity => e.id === mem.line2Id && e.type === 'line');
+  if (!origL1 || !origL2) return { doc, updated: false };
+  if (
+    (doc.constraints ?? []).some(
+      (c) =>
+        c.kind === 'fix' &&
+        (c.entityIds.includes(filletEntityId) || c.entityIds.includes(mem.line1Id) || c.entityIds.includes(mem.line2Id)),
+    )
+  ) {
+    return { doc, updated: false, blockedByFix: true };
   }
-  return { doc: { ...restored.doc, entities }, updated: true };
+  const restoredL1: LineEntity =
+    mem.line1End === 0 ? { ...origL1, p1: { ...mem.corner } } : { ...origL1, p2: { ...mem.corner } };
+  const restoredL2: LineEntity =
+    mem.line2End === 0 ? { ...origL2, p1: { ...mem.corner } } : { ...origL2, p2: { ...mem.corner } };
+  const click1 = mem.line1End === 0 ? restoredL1.p2 : restoredL1.p1;
+  const click2 = mem.line2End === 0 ? restoredL2.p2 : restoredL2.p1;
+  const rebuilt = smartFilletTwoLines(restoredL1, restoredL2, newRadius, click1, click2, doc);
+  if (!rebuilt) return { doc, updated: false };
+  const nextArc: ArcEntity | null = rebuilt.arc ? { ...rebuilt.arc, id: filletEntityId } : null;
+  if (
+    nextArc &&
+    Math.abs(newRadius - target.radius) <= 1e-9 &&
+    dist(nextArc.center, target.center) <= 1e-6 &&
+    Math.abs(normalizeAngleSigned(nextArc.startAngle - target.startAngle)) <= 1e-6 &&
+    Math.abs(normalizeAngleSigned(nextArc.endAngle - target.endAngle)) <= 1e-6 &&
+    Boolean(nextArc.clockwise) === Boolean(target.clockwise) &&
+    dist(origL1.p1, rebuilt.line1.p1) <= 1e-9 &&
+    dist(origL1.p2, rebuilt.line1.p2) <= 1e-9 &&
+    dist(origL2.p1, rebuilt.line2.p1) <= 1e-9 &&
+    dist(origL2.p2, rebuilt.line2.p2) <= 1e-9
+  ) {
+    return { doc, updated: true, unchanged: true };
+  }
+
+  const origCons = doc.constraints ?? [];
+  const hadCoincL1 = origCons.some(
+    (c) => c.kind === 'coincident' && c.entityIds.includes(filletEntityId) && c.entityIds.includes(origL1.id),
+  );
+  const hadCoincL2 = origCons.some(
+    (c) => c.kind === 'coincident' && c.entityIds.includes(filletEntityId) && c.entityIds.includes(origL2.id),
+  );
+  const hadTanL1 = origCons.some(
+    (c) => c.kind === 'tangent' && c.entityIds.includes(filletEntityId) && c.entityIds.includes(origL1.id),
+  );
+  const hadTanL2 = origCons.some(
+    (c) => c.kind === 'tangent' && c.entityIds.includes(filletEntityId) && c.entityIds.includes(origL2.id),
+  );
+  let prunedDoc = doc;
+  prunedDoc = pruneInvalidatedCurveEndpointConstraints(prunedDoc, origL1, rebuilt.line1, resolveUnindexedPair);
+  prunedDoc = pruneInvalidatedCurveEndpointConstraints(prunedDoc, origL2, rebuilt.line2, resolveUnindexedPair);
+  if (nextArc) {
+    prunedDoc = pruneInvalidatedCurveEndpointConstraints(prunedDoc, target, nextArc, resolveUnindexedPair);
+  } else if (prunedDoc.constraints) {
+    prunedDoc = {
+      ...prunedDoc,
+      constraints: prunedDoc.constraints.filter((c) => !c.entityIds.includes(filletEntityId)),
+    };
+  }
+  const nextCons = prunedDoc.constraints ? prunedDoc.constraints.slice() : [];
+  const hasPairKind = (kind: ParametricConstraint['kind'], idA: string, idB: string): boolean =>
+    nextCons.some((c) => c.kind === kind && c.entityIds.includes(idA) && c.entityIds.includes(idB));
+  if (nextArc && (hadCoincL1 || hadCoincL2 || hadTanL1 || hadTanL2)) {
+    const a0 = pt(
+      nextArc.center.x + nextArc.radius * Math.cos(nextArc.startAngle),
+      nextArc.center.y + nextArc.radius * Math.sin(nextArc.startAngle),
+    );
+    const a1 = pt(
+      nextArc.center.x + nextArc.radius * Math.cos(nextArc.endAngle),
+      nextArc.center.y + nextArc.radius * Math.sin(nextArc.endAngle),
+    );
+    const tol = Math.min(1e-2, Math.max(1e-6, dist(a0, a1) * 0.45));
+    const endDist = (ln: LineEntity, p: Point2D): { idx: number; d: number } => {
+      const d0 = dist(ln.p1, p);
+      const d1 = dist(ln.p2, p);
+      return d0 <= d1 ? { idx: 0, d: d0 } : { idx: 1, d: d1 };
+    };
+    const m0_1 = endDist(rebuilt.line1, a0);
+    const m1_2 = endDist(rebuilt.line2, a1);
+    const m1_1 = endDist(rebuilt.line1, a1);
+    const m0_2 = endDist(rebuilt.line2, a0);
+    const useA = m0_1.d + m1_2.d <= m1_1.d + m0_2.d;
+    const p1: [number, number] | null = useA
+      ? m0_1.d <= tol
+        ? [0, m0_1.idx]
+        : null
+      : m1_1.d <= tol
+        ? [1, m1_1.idx]
+        : null;
+    const p2: [number, number] | null = useA
+      ? m1_2.d <= tol
+        ? [1, m1_2.idx]
+        : null
+      : m0_2.d <= tol
+        ? [0, m0_2.idx]
+        : null;
+    if (hadCoincL1 && p1 && !hasPairKind('coincident', filletEntityId, rebuilt.line1.id)) {
+      nextCons.push({
+        id: createId(),
+        category: 'geometric',
+        kind: 'coincident',
+        entityIds: [filletEntityId, rebuilt.line1.id],
+        pointIndices: p1,
+      });
+    }
+    if (hadCoincL2 && p2 && !hasPairKind('coincident', filletEntityId, rebuilt.line2.id)) {
+      nextCons.push({
+        id: createId(),
+        category: 'geometric',
+        kind: 'coincident',
+        entityIds: [filletEntityId, rebuilt.line2.id],
+        pointIndices: p2,
+      });
+    }
+    if (hadTanL1 && !hasPairKind('tangent', filletEntityId, rebuilt.line1.id)) {
+      nextCons.push({
+        id: createId(),
+        category: 'geometric',
+        kind: 'tangent',
+        entityIds: [filletEntityId, rebuilt.line1.id],
+      });
+    }
+    if (hadTanL2 && !hasPairKind('tangent', filletEntityId, rebuilt.line2.id)) {
+      nextCons.push({
+        id: createId(),
+        category: 'geometric',
+        kind: 'tangent',
+        entityIds: [filletEntityId, rebuilt.line2.id],
+      });
+    }
+  }
+  const entities = prunedDoc.entities
+    .filter((e) => e.id !== filletEntityId)
+    .map((e) => {
+      if (e.id === origL1.id) return rebuilt.line1;
+      if (e.id === origL2.id) return rebuilt.line2;
+      return e;
+    });
+  if (nextArc) {
+    entities.push(nextArc);
+  }
+  return {
+    doc: {
+      ...prunedDoc,
+      entities,
+      ...(prunedDoc.constraints !== undefined ? { constraints: nextCons } : {}),
+    },
+    updated: true,
+  };
 }
 
 /**
@@ -1007,6 +1170,1908 @@ export function divideOrMeasureWithBlock(
   return out;
 }
 
+const PEDIT_POINT_INDEXED_KINDS = new Set<ParametricConstraint['kind']>([
+  'coincident',
+  'smooth',
+  'fix',
+  'distance',
+  'horizontalDist',
+  'verticalDist',
+]);
+
+const PEDIT_EDGE_ONLY_KINDS = new Set<ParametricConstraint['kind']>([
+  'parallel',
+  'perpendicular',
+  'equal',
+  'collinear',
+  'tangent',
+  'angle',
+]);
+
+/**
+ * Remap or prune parametric constraints referencing a polyline whose vertices/edges were
+ * added, deleted, subdivided, or opened by `PEDIT` so stale indices never silently rebind
+ * to replacement vertices or non-existent edges.
+ */
+function hasSolverAnchorPoints(ent: CadEntity, includeCenter: boolean): boolean {
+  switch (ent.type) {
+    case 'point':
+    case 'line':
+    case 'arc':
+      return true;
+    case 'circle':
+      return includeCenter;
+    case 'polyline':
+      return ent.vertices.length > 0;
+    case 'spline':
+      return ent.points.length > 0;
+    default:
+      return false;
+  }
+}
+
+export function remapPolylineConstraintsAfterTopologyChange(
+  doc: CadDocument,
+  beforePl: PolylineEntity,
+  afterPl: PolylineEntity,
+  vertexMap: ReadonlyMap<number, number>,
+  edgeMap: ReadonlyMap<number, number>,
+  resolveUnindexedPair?: (a: CadEntity, b: CadEntity, includeCenter: boolean) => [number, number],
+  lengthChangedEdges?: ReadonlySet<number>,
+): CadDocument {
+  const constraints = doc.constraints;
+  if (!constraints || constraints.length === 0) return doc;
+  const polyId = beforePl.id;
+  let entByIdCache: Map<string, CadEntity> | null = null;
+  const getEntityById = (id: string): CadEntity | undefined => {
+    if (!entByIdCache) {
+      entByIdCache = new Map(doc.entities.map((e) => [e.id, e]));
+    }
+    return entByIdCache.get(id);
+  };
+  const oldVertCount = beforePl.vertices.length;
+  const newVertCount = afterPl.vertices.length;
+  let isIdentityVertexMap = oldVertCount === newVertCount && vertexMap.size === oldVertCount;
+  if (isIdentityVertexMap) {
+    for (let i = 0; i < oldVertCount; i++) {
+      if (vertexMap.get(i) !== i) {
+        isIdentityVertexMap = false;
+        break;
+      }
+    }
+  }
+  const isLengthSensitiveKind = (k: ParametricConstraint['kind']): boolean =>
+    k === 'distance' || k === 'horizontalDist' || k === 'verticalDist' || k === 'equal';
+  const isBulgedChordBroken = (k: ParametricConstraint['kind'], oldEdgeIdx: number, newEdgeIdx: number): boolean => {
+    if (k !== 'horizontal' && k !== 'vertical') return false;
+    if (!lengthChangedEdges?.has(oldEdgeIdx)) return false;
+    const oldBulge = beforePl.vertices[oldEdgeIdx]?.bulge ?? 0;
+    if (Math.abs(oldBulge) <= 1e-6) return false;
+    const np0 = afterPl.vertices[newEdgeIdx];
+    const np1 = afterPl.vertices[(newEdgeIdx + 1) % newVertCount];
+    if (!np0 || !np1) return true;
+    return k === 'horizontal' ? Math.abs(np1.y - np0.y) > 1e-6 : Math.abs(np1.x - np0.x) > 1e-6;
+  };
+  const tangentStillValidAfter = (c: ParametricConstraint, oldPolyEdge: number, newPolyEdge: number): boolean => {
+    if (c.kind !== 'tangent' || c.entityIds.length !== 2) return true;
+    const polySlot = c.entityIds[0] === polyId ? 0 : 1;
+    const otherId = c.entityIds[1 - polySlot];
+    const otherEnt = otherId === polyId ? afterPl : doc.entities.find((e) => e.id === otherId);
+    const otherBefore = otherId === polyId ? beforePl : otherEnt;
+    if (!otherEnt || !otherBefore) return true;
+    const otherEdge = c.pointIndices?.[1 - polySlot] ?? 0;
+    const beforeErr = maxFiniteTangentError(
+      polySlot === 0 ? beforePl : otherBefore,
+      polySlot === 0 ? otherBefore : beforePl,
+      polySlot === 0 ? oldPolyEdge : otherEdge,
+      polySlot === 0 ? otherEdge : oldPolyEdge,
+    );
+    const afterErr = maxFiniteTangentError(
+      polySlot === 0 ? afterPl : otherEnt,
+      polySlot === 0 ? otherEnt : afterPl,
+      polySlot === 0 ? newPolyEdge : otherEdge,
+      polySlot === 0 ? otherEdge : newPolyEdge,
+    );
+    return !(afterErr > 1e-3 && afterErr > beforeErr + 1e-4);
+  };
+  let changed = false;
+  const nextConstraints: ParametricConstraint[] = [];
+
+  for (const c of constraints) {
+    if (!c.entityIds.includes(polyId)) {
+      nextConstraints.push(c);
+      continue;
+    }
+
+    const pts = c.pointIndices;
+    if (c.kind === 'fix' && (!pts || pts.length === 0)) {
+      nextConstraints.push(c);
+      continue;
+    }
+
+    if (c.entityIds.length === 1) {
+      if (c.kind === 'fix') {
+        const mapped = vertexMap.get(pts![0]);
+        if (mapped === undefined) {
+          changed = true;
+          continue;
+        }
+        if (mapped !== pts![0]) {
+          changed = true;
+          nextConstraints.push({ ...c, pointIndices: [mapped] });
+        } else {
+          nextConstraints.push(c);
+        }
+        continue;
+      }
+
+      if (!pts || pts.length === 0) {
+        const mappedEdge = edgeMap.get(0);
+        if (
+          mappedEdge === undefined ||
+          (isLengthSensitiveKind(c.kind) && lengthChangedEdges?.has(0)) ||
+          isBulgedChordBroken(c.kind, 0, mappedEdge)
+        ) {
+          changed = true;
+          continue;
+        }
+        if (mappedEdge !== 0 && newVertCount > 0) {
+          changed = true;
+          nextConstraints.push({
+            ...c,
+            pointIndices: c.kind === 'angle' ? [mappedEdge] : [mappedEdge, (mappedEdge + 1) % newVertCount],
+          });
+        } else {
+          nextConstraints.push(c);
+        }
+        continue;
+      }
+      if (pts.length >= 2) {
+        const i0 = pts[0];
+        const i1 = pts[1];
+        let oldEdgeIdx = -1;
+        let reversedEdge = false;
+        if (oldVertCount >= 2) {
+          if ((i0 + 1) % oldVertCount === i1 && (beforePl.closed || i0 < oldVertCount - 1)) {
+            oldEdgeIdx = i0;
+          } else if ((i1 + 1) % oldVertCount === i0 && (beforePl.closed || i1 < oldVertCount - 1)) {
+            oldEdgeIdx = i1;
+            reversedEdge = true;
+          }
+        }
+        if (oldEdgeIdx !== -1) {
+          const mappedEdge = edgeMap.get(oldEdgeIdx);
+          if (
+            mappedEdge === undefined ||
+            newVertCount < 2 ||
+            (isLengthSensitiveKind(c.kind) && lengthChangedEdges?.has(oldEdgeIdx)) ||
+            isBulgedChordBroken(c.kind, oldEdgeIdx, mappedEdge)
+          ) {
+            changed = true;
+            continue;
+          }
+          const newEnd = (mappedEdge + 1) % newVertCount;
+          const nextPair = reversedEdge ? [newEnd, mappedEdge] : [mappedEdge, newEnd];
+          if (nextPair[0] !== i0 || nextPair[1] !== i1) {
+            changed = true;
+            nextConstraints.push({ ...c, pointIndices: nextPair });
+          } else {
+            nextConstraints.push(c);
+          }
+          continue;
+        }
+        const m0 = vertexMap.get(i0);
+        const m1 = vertexMap.get(i1);
+        if (m0 === undefined || m1 === undefined || m0 === m1) {
+          changed = true;
+          continue;
+        }
+        if (m0 !== i0 || m1 !== i1) {
+          changed = true;
+          nextConstraints.push({ ...c, pointIndices: [m0, m1] });
+        } else {
+          nextConstraints.push(c);
+        }
+        continue;
+      }
+      const mappedEdge = edgeMap.get(pts[0]);
+      if (mappedEdge === undefined || (isLengthSensitiveKind(c.kind) && lengthChangedEdges?.has(pts[0]))) {
+        changed = true;
+        continue;
+      }
+      if (mappedEdge !== pts[0]) {
+        changed = true;
+        nextConstraints.push({ ...c, pointIndices: [mappedEdge] });
+      } else {
+        nextConstraints.push(c);
+      }
+      continue;
+    }
+
+    if (c.kind === 'symmetric') {
+      const mirroredTopologyChanged =
+        (c.entityIds[0] === polyId || c.entityIds[1] === polyId) &&
+        (oldVertCount !== newVertCount || beforePl.closed !== afterPl.closed || !isIdentityVertexMap);
+      const axisEdgeChanged = c.entityIds[2] === polyId && edgeMap.get(0) !== 0;
+      if (mirroredTopologyChanged || axisEdgeChanged) {
+        changed = true;
+        continue;
+      }
+      nextConstraints.push(c);
+      continue;
+    }
+
+    const isPointIndexed =
+      PEDIT_POINT_INDEXED_KINDS.has(c.kind) ||
+      ((c.kind === 'horizontal' || c.kind === 'vertical') && c.entityIds.length >= 2);
+    const isEdgeIndexed = PEDIT_EDGE_ONLY_KINDS.has(c.kind);
+
+    if (!pts || pts.length === 0) {
+      if (isEdgeIndexed) {
+        const mappedEdge = edgeMap.get(0);
+        if (
+          mappedEdge === undefined ||
+          (isLengthSensitiveKind(c.kind) && lengthChangedEdges?.has(0)) ||
+          !tangentStillValidAfter(c, 0, mappedEdge)
+        ) {
+          changed = true;
+          continue;
+        }
+        if (mappedEdge !== 0) {
+          changed = true;
+          nextConstraints.push({
+            ...c,
+            pointIndices: c.entityIds.map((eid) => (eid === polyId ? mappedEdge : 0)),
+          });
+        } else {
+          nextConstraints.push(c);
+        }
+        continue;
+      }
+      if (vertexMap.size === 0) {
+        changed = true;
+        continue;
+      }
+      // Solver only performs closest-point lookup for `coincident` and `smooth`; all other point-indexed
+      // multi-entity constraints (`distance`, `horizontalDist`, `verticalDist`, `horizontal`, `vertical`) default to index 0!
+      if (c.kind !== 'coincident' && c.kind !== 'smooth') {
+        const mapped0 = vertexMap.get(0);
+        if (mapped0 === undefined) {
+          changed = true;
+          continue;
+        }
+        if (mapped0 === 0) {
+          nextConstraints.push(c);
+        } else {
+          changed = true;
+          nextConstraints.push({
+            ...c,
+            pointIndices: c.entityIds.map((eid) => {
+              if (eid === polyId) return mapped0;
+              const other = doc.entities.find((e) => e.id === eid);
+              return other && (other.type === 'circle' || other.type === 'arc') ? 2 : 0;
+            }),
+          });
+        }
+        continue;
+      }
+      if (c.entityIds.length === 2 && isPointIndexed) {
+        const polySlot = c.entityIds[0] === polyId ? 0 : 1;
+        const otherId = c.entityIds[1 - polySlot];
+        const otherEnt = otherId === polyId ? beforePl : getEntityById(otherId);
+        const includeCenter = c.kind === 'coincident';
+        if (!otherEnt || !hasSolverAnchorPoints(otherEnt, includeCenter)) {
+          changed = true;
+          continue;
+        }
+        // `coincident` / `smooth`: if every vertex kept its exact index (e.g. PEDIT Open), keep valid constraints unchanged in O(1)!
+        if (isIdentityVertexMap) {
+          nextConstraints.push(c);
+          continue;
+        }
+        let bestPolyIdx = -1;
+        let bestOtherIdx = 0;
+        if (resolveUnindexedPair) {
+          const [iA, iB] = resolveUnindexedPair(
+            polySlot === 0 ? beforePl : otherEnt,
+            polySlot === 0 ? otherEnt : beforePl,
+            includeCenter,
+          );
+          bestPolyIdx = polySlot === 0 ? iA : iB;
+          bestOtherIdx = polySlot === 0 ? iB : iA;
+        } else {
+          const otherPts: Array<{ idx: number; p: Point2D }> =
+            otherEnt.type === 'point'
+              ? [{ idx: 0, p: otherEnt.position }]
+              : otherEnt.type === 'line'
+                ? [{ idx: 0, p: otherEnt.p1 }, { idx: 1, p: otherEnt.p2 }]
+                : otherEnt.type === 'circle'
+                  ? includeCenter ? [{ idx: 2, p: otherEnt.center }] : []
+                  : otherEnt.type === 'arc'
+                    ? [
+                        {
+                          idx: 0,
+                          p: pt(
+                            otherEnt.center.x + otherEnt.radius * Math.cos(otherEnt.startAngle),
+                            otherEnt.center.y + otherEnt.radius * Math.sin(otherEnt.startAngle),
+                          ),
+                        },
+                        {
+                          idx: 1,
+                          p: pt(
+                            otherEnt.center.x + otherEnt.radius * Math.cos(otherEnt.endAngle),
+                            otherEnt.center.y + otherEnt.radius * Math.sin(otherEnt.endAngle),
+                          ),
+                        },
+                        ...(includeCenter ? [{ idx: 2, p: otherEnt.center }] : []),
+                      ]
+                    : otherEnt.type === 'polyline'
+                      ? otherEnt.vertices.map((v, i) => ({ idx: i, p: v }))
+                      : otherEnt.type === 'spline' && otherEnt.points.length > 0
+                        ? [
+                            { idx: 0, p: otherEnt.points[0] },
+                            { idx: 1, p: otherEnt.points[otherEnt.points.length - 1] },
+                          ]
+                        : [];
+          let bestD = Infinity;
+          for (let i = 0; i < beforePl.vertices.length; i++) {
+            const vp = beforePl.vertices[i];
+            for (const op of otherPts) {
+              if (otherId === polyId && op.idx === i) continue;
+              const d = dist(vp, op.p);
+              if (d < bestD) {
+                bestD = d;
+                bestPolyIdx = i;
+                bestOtherIdx = op.idx;
+              }
+            }
+          }
+        }
+        const mappedPoly = vertexMap.get(bestPolyIdx);
+        const mappedOther = otherId === polyId ? vertexMap.get(bestOtherIdx) : bestOtherIdx;
+        if (mappedPoly === undefined || mappedOther === undefined) {
+          changed = true;
+          continue;
+        }
+        const nextIdx = polySlot === 0 ? [mappedPoly, mappedOther] : [mappedOther, mappedPoly];
+        changed = true;
+        nextConstraints.push({ ...c, pointIndices: nextIdx });
+        continue;
+      }
+      changed = true;
+      continue;
+    }
+
+    let valid = true;
+    let slotChanged = false;
+    const nextIdx = c.entityIds.map((eid, slot) => {
+      const oldIdx = pts[slot] ?? 0;
+      if (eid !== polyId) return oldIdx;
+      if (!isPointIndexed && isLengthSensitiveKind(c.kind) && lengthChangedEdges?.has(oldIdx)) {
+        valid = false;
+        return oldIdx;
+      }
+      const mapped = isPointIndexed ? vertexMap.get(oldIdx) : edgeMap.get(oldIdx);
+      if (mapped === undefined) {
+        valid = false;
+        return oldIdx;
+      }
+      if (!isPointIndexed && c.kind === 'tangent' && !tangentStillValidAfter(c, oldIdx, mapped)) {
+        valid = false;
+        return oldIdx;
+      }
+      if (mapped !== oldIdx) slotChanged = true;
+      return mapped;
+    });
+    if (!valid) {
+      changed = true;
+      continue;
+    }
+    if (slotChanged) {
+      changed = true;
+      nextConstraints.push({ ...c, pointIndices: nextIdx });
+    } else {
+      nextConstraints.push(c);
+    }
+  }
+
+  return changed ? { ...doc, constraints: nextConstraints } : doc;
+}
+
+/**
+ * Build a 2D KD-tree over `targetVerts` and return a map of every vertex index `i` in `sourceVerts`
+ * that has a UNIQUE match `j` in `targetVerts` within `tol` in guaranteed O((V1 + V2) log V2) worst-case time
+ * (immune to same-X bands, microscopic clusters, and collinear adversarial distributions!).
+ */
+export function findUniqueVertexMatchMap(
+  sourceVerts: readonly Point2D[],
+  targetVerts: readonly Point2D[],
+  tol = 1e-6,
+): Map<number, number> {
+  const vertexMap = new Map<number, number>();
+  const newN = targetVerts.length;
+  const oldN = sourceVerts.length;
+  if (oldN === 0 || newN === 0) return vertexMap;
+
+  const px = new Float64Array(newN);
+  const py = new Float64Array(newN);
+  const order = new Int32Array(newN);
+  for (let j = 0; j < newN; j++) {
+    px[j] = targetVerts[j].x;
+    py[j] = targetVerts[j].y;
+    order[j] = j;
+  }
+
+  const maxNodes = Math.max(1, 2 * Math.ceil(newN / 8) + 4);
+  const nodeMinX = new Float64Array(maxNodes);
+  const nodeMaxX = new Float64Array(maxNodes);
+  const nodeMinY = new Float64Array(maxNodes);
+  const nodeMaxY = new Float64Array(maxNodes);
+  const nodeStart = new Int32Array(maxNodes);
+  const nodeEnd = new Int32Array(maxNodes);
+  const nodeLeft = new Int32Array(maxNodes);
+  const nodeRight = new Int32Array(maxNodes);
+  let nodeCount = 0;
+
+  const nthSelect = (lo: number, hi: number, target: number, coords: Float64Array) => {
+    let left = lo;
+    let right = hi - 1;
+    while (left < right) {
+      const mid = (left + right) >>> 1;
+      const pivotVal = coords[order[mid]];
+      let i = left;
+      let j = right;
+      while (i <= j) {
+        while (coords[order[i]] < pivotVal) i++;
+        while (coords[order[j]] > pivotVal) j--;
+        if (i <= j) {
+          const tmp = order[i];
+          order[i] = order[j];
+          order[j] = tmp;
+          i++;
+          j--;
+        }
+      }
+      if (target <= j) right = j;
+      else if (target >= i) left = i;
+      else break;
+    }
+  };
+
+  const buildNode = (lo: number, hi: number): number => {
+    const id = nodeCount++;
+    let minX = Infinity;
+    let maxX = -Infinity;
+    let minY = Infinity;
+    let maxY = -Infinity;
+    for (let k = lo; k < hi; k++) {
+      const idx = order[k];
+      const x = px[idx];
+      const y = py[idx];
+      if (x < minX) minX = x;
+      if (x > maxX) maxX = x;
+      if (y < minY) minY = y;
+      if (y > maxY) maxY = y;
+    }
+    nodeMinX[id] = minX;
+    nodeMaxX[id] = maxX;
+    nodeMinY[id] = minY;
+    nodeMaxY[id] = maxY;
+    nodeStart[id] = lo;
+    nodeEnd[id] = hi;
+    if (hi - lo <= 16 || (maxX - minX === 0 && maxY - minY === 0)) {
+      nodeLeft[id] = -1;
+      nodeRight[id] = -1;
+      return id;
+    }
+    const mid = (lo + hi) >>> 1;
+    const coords = maxX - minX >= maxY - minY ? px : py;
+    nthSelect(lo, hi, mid, coords);
+    nodeLeft[id] = buildNode(lo, mid);
+    nodeRight[id] = buildNode(mid, hi);
+    return id;
+  };
+
+  const root = buildNode(0, newN);
+  const stack = new Int32Array(128);
+  const tolSq = tol * tol;
+
+  for (let i = 0; i < oldN; i++) {
+    const vx = sourceVerts[i].x;
+    const vy = sourceVerts[i].y;
+    let match = -1;
+    let ambiguous = false;
+    let sp = 0;
+    stack[sp++] = root;
+    while (sp > 0 && !ambiguous) {
+      const u = stack[--sp];
+      // Exact squared Euclidean distance from (vx, vy) to node AABB (prunes diagonal non-matching clusters in O(1)!)
+      const dxBox = vx < nodeMinX[u] ? nodeMinX[u] - vx : vx > nodeMaxX[u] ? vx - nodeMaxX[u] : 0;
+      const dyBox = vy < nodeMinY[u] ? nodeMinY[u] - vy : vy > nodeMaxY[u] ? vy - nodeMaxY[u] : 0;
+      if (dxBox * dxBox + dyBox * dyBox > tolSq) {
+        continue;
+      }
+      const l = nodeLeft[u];
+      if (l === -1) {
+        const end = nodeEnd[u];
+        for (let k = nodeStart[u]; k < end; k++) {
+          const j = order[k];
+          const dx = vx - px[j];
+          const dy = vy - py[j];
+          if (dx * dx + dy * dy <= tolSq) {
+            if (match !== -1) {
+              ambiguous = true;
+              break;
+            }
+            match = j;
+          }
+        }
+      } else {
+        stack[sp++] = nodeRight[u];
+        stack[sp++] = l;
+      }
+    }
+    if (match !== -1 && !ambiguous) vertexMap.set(i, match);
+  }
+  return vertexMap;
+}
+
+function buildPolyGeometryMaps(
+  beforePl: PolylineEntity,
+  afterPl: PolylineEntity,
+): {
+  vertexMap: Map<number, number>;
+  edgeMap: Map<number, number>;
+  lengthChangedEdges: Set<number>;
+  isIdentityVertexMap: boolean;
+} {
+  const tol = 1e-6;
+  const oldN = beforePl.vertices.length;
+  const newN = afterPl.vertices.length;
+  const vertexMap = findUniqueVertexMatchMap(beforePl.vertices, afterPl.vertices, tol);
+  let isIdentityVertexMap = oldN === newN && vertexMap.size === oldN;
+  if (isIdentityVertexMap) {
+    for (let i = 0; i < oldN; i++) {
+      if (vertexMap.get(i) !== i) {
+        isIdentityVertexMap = false;
+        break;
+      }
+    }
+  }
+  const edgeMap = new Map<number, number>();
+  const lengthChangedEdges = new Set<number>();
+  const oldEdgeCount = beforePl.closed ? oldN : Math.max(0, oldN - 1);
+  const newEdgeCount = afterPl.closed ? newN : Math.max(0, newN - 1);
+  for (let e = 0; e < oldEdgeCount; e++) {
+    const mStart = vertexMap.get(e);
+    const mEnd = vertexMap.get((e + 1) % oldN);
+    if (mStart !== undefined && mEnd !== undefined && mStart < newEdgeCount && (mStart + 1) % newN === mEnd) {
+      const oldBulge = beforePl.vertices[e]?.bulge ?? 0;
+      const newBulge = afterPl.vertices[mStart]?.bulge ?? 0;
+      if (Math.abs(oldBulge - newBulge) <= 1e-6) {
+        edgeMap.set(e, mStart);
+      }
+      continue;
+    }
+    // Preserve collinear, same-direction straight edges AND same-circle shortened/extended bulged arc edges
+    // when only one endpoint slid along the curve (e.g. EXTEND / TRIM), while flagging `lengthChangedEdges`
+    // so length-sensitive constraints (`distance`/`equal`) are still dropped!
+    if ((mStart !== undefined) !== (mEnd !== undefined) && newEdgeCount > 0) {
+      const candNewEdge =
+        mStart !== undefined
+          ? mStart < newEdgeCount
+            ? mStart
+            : -1
+          : mEnd! > 0
+            ? mEnd! - 1
+            : afterPl.closed
+              ? newN - 1
+              : -1;
+      if (candNewEdge < 0 || candNewEdge >= newEdgeCount) continue;
+      const oldBulge = beforePl.vertices[e]?.bulge ?? 0;
+      const newBulge = afterPl.vertices[candNewEdge]?.bulge ?? 0;
+      const op1 = beforePl.vertices[e];
+      const op2 = beforePl.vertices[(e + 1) % oldN];
+      const np1 = afterPl.vertices[candNewEdge];
+      const np2 = afterPl.vertices[(candNewEdge + 1) % newN];
+      if (Math.abs(oldBulge) <= 1e-6 && Math.abs(newBulge) <= 1e-6) {
+        const odx = op2.x - op1.x;
+        const ody = op2.y - op1.y;
+        const ndx = np2.x - np1.x;
+        const ndy = np2.y - np1.y;
+        const olen = Math.hypot(odx, ody);
+        const nlen = Math.hypot(ndx, ndy);
+        if (olen > 1e-9 && nlen > 1e-9) {
+          const dot = (odx * ndx + ody * ndy) / (olen * nlen);
+          const cross = Math.abs(odx * ndy - ody * ndx) / (olen * nlen);
+          if (dot > 1 - 1e-6 && cross < 1e-6) {
+            edgeMap.set(e, candNewEdge);
+            lengthChangedEdges.add(e);
+          }
+        }
+      } else if (Math.abs(oldBulge) > 1e-6 && Math.abs(newBulge) > 1e-6) {
+        const oldArc = bulgeToArc(op1, op2, oldBulge);
+        const newArc = bulgeToArc(np1, np2, newBulge);
+        if (
+          oldArc &&
+          newArc &&
+          oldArc.clockwise === newArc.clockwise &&
+          dist(oldArc.center, newArc.center) <= 1e-4 &&
+          Math.abs(oldArc.radius - newArc.radius) <= 1e-4
+        ) {
+          edgeMap.set(e, candNewEdge);
+          lengthChangedEdges.add(e);
+        }
+      }
+    }
+  }
+  return { vertexMap, edgeMap, lengthChangedEdges, isIdentityVertexMap };
+}
+
+/**
+ * Derive exact surviving `vertexMap` and `edgeMap` in O(V log V) via a 2D KD-tree whenever a polyline
+ * retains its ID across a topology-changing edit (TRIM, FILLET Polyline, BREAK, LISP entmod, etc.),
+ * then remap surviving constraints and prune any referencing cut/replaced vertices or edges.
+ */
+export function remapPolylineConstraintsByGeometryMatch(
+  doc: CadDocument,
+  beforePl: PolylineEntity,
+  afterPl: PolylineEntity,
+  resolveUnindexedPair?: (a: CadEntity, b: CadEntity, includeCenter: boolean) => [number, number],
+): CadDocument {
+  if (!doc.constraints || doc.constraints.length === 0) return doc;
+  if (!doc.constraints.some((c) => c.entityIds.includes(beforePl.id))) return doc;
+  const { vertexMap, edgeMap, lengthChangedEdges } = buildPolyGeometryMaps(beforePl, afterPl);
+  return remapPolylineConstraintsAfterTopologyChange(
+    doc,
+    beforePl,
+    afterPl,
+    vertexMap,
+    edgeMap,
+    resolveUnindexedPair,
+    lengthChangedEdges,
+  );
+}
+
+/**
+ * Remap constraints when a middle `TRIM` splits an open or closed polyline into multiple surviving pieces
+ * (`pieces[0]` keeps `beforePl.id`, `pieces[1..n]` have new IDs): transfers surviving vertex/edge constraints
+ * and matching `tangent` constraints onto whichever surviving piece contains them!
+ */
+export function remapPolylineConstraintsAfterSplitTrim(
+  doc: CadDocument,
+  beforePl: PolylineEntity,
+  pieces: readonly PolylineEntity[],
+  resolveUnindexedPair?: (a: CadEntity, b: CadEntity, includeCenter: boolean) => [number, number],
+): CadDocument {
+  if (pieces.length < 2) {
+    return pieces.length === 1
+      ? remapPolylineConstraintsByGeometryMatch(doc, beforePl, pieces[0], resolveUnindexedPair)
+      : doc;
+  }
+  const constraints = doc.constraints;
+  if (!constraints || constraints.length === 0) return doc;
+  const polyId = beforePl.id;
+  if (!constraints.some((c) => c.entityIds.includes(polyId))) return doc;
+
+  const pieceInfos = pieces.map((pc) => ({
+    pl: pc,
+    ...buildPolyGeometryMaps(beforePl, pc),
+  }));
+  // O(E) single lookup table so per-constraint probing only touches the 1-3 entities referenced by `c` (never copying 50k entities!).
+  const entById = new Map<string, CadEntity>();
+  for (const e of doc.entities) entById.set(e.id, e);
+  const crossPieceEdgeKinds = new Set<ParametricConstraint['kind']>([
+    'perpendicular',
+    'parallel',
+    'collinear',
+    'angle',
+    'equal',
+  ]);
+
+  // Lazy 2D KD-tree over `beforePl.vertices` so legacy unindexed coincidences resolve in O(log V) ONCE per constraint
+  // (never rescanning all vertices of `beforePl` per piece or linearly per constraint!).
+  let nearestBeforeVertex: ((qx: number, qy: number) => { idx: number; d: number }) | null = null;
+  const getNearestBeforeVertex = (): ((qx: number, qy: number) => { idx: number; d: number }) => {
+    if (nearestBeforeVertex) return nearestBeforeVertex;
+    const verts = beforePl.vertices;
+    const n = verts.length;
+    if (n === 0) {
+      nearestBeforeVertex = () => ({ idx: -1, d: Infinity });
+      return nearestBeforeVertex;
+    }
+    const px = new Float64Array(n);
+    const py = new Float64Array(n);
+    const order = new Int32Array(n);
+    for (let i = 0; i < n; i++) {
+      px[i] = verts[i].x;
+      py[i] = verts[i].y;
+      order[i] = i;
+    }
+    const maxNodes = Math.max(1, 2 * n);
+    const nodeMinX = new Float64Array(maxNodes);
+    const nodeMaxX = new Float64Array(maxNodes);
+    const nodeMinY = new Float64Array(maxNodes);
+    const nodeMaxY = new Float64Array(maxNodes);
+    const nodeLeft = new Int32Array(maxNodes);
+    const nodeRight = new Int32Array(maxNodes);
+    const nodeStart = new Int32Array(maxNodes);
+    const nodeEnd = new Int32Array(maxNodes);
+    let nodeCount = 0;
+    const nthSelect = (lo: number, hi: number, k: number, coords: Float64Array) => {
+      let l = lo;
+      let r = hi - 1;
+      while (l < r) {
+        const pivot = coords[order[(l + r) >>> 1]];
+        let i = l;
+        let j = r;
+        while (i <= j) {
+          while (coords[order[i]] < pivot) i++;
+          while (coords[order[j]] > pivot) j--;
+          if (i <= j) {
+            const tmp = order[i];
+            order[i] = order[j];
+            order[j] = tmp;
+            i++;
+            j--;
+          }
+        }
+        if (j < k) l = i;
+        if (k < i) r = j;
+      }
+    };
+    const build = (lo: number, hi: number): number => {
+      const id = nodeCount++;
+      let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
+      for (let i = lo; i < hi; i++) {
+        const idx = order[i];
+        const x = px[idx];
+        const y = py[idx];
+        if (x < minX) minX = x;
+        if (x > maxX) maxX = x;
+        if (y < minY) minY = y;
+        if (y > maxY) maxY = y;
+      }
+      nodeMinX[id] = minX; nodeMaxX[id] = maxX; nodeMinY[id] = minY; nodeMaxY[id] = maxY;
+      nodeStart[id] = lo; nodeEnd[id] = hi;
+      if (hi - lo <= 16 || (maxX - minX === 0 && maxY - minY === 0)) {
+        nodeLeft[id] = -1; nodeRight[id] = -1;
+        return id;
+      }
+      const mid = (lo + hi) >>> 1;
+      nthSelect(lo, hi, mid, maxX - minX >= maxY - minY ? px : py);
+      nodeLeft[id] = build(lo, mid);
+      nodeRight[id] = build(mid, hi);
+      return id;
+    };
+    const root = build(0, n);
+    const stack = new Int32Array(128);
+    const boxDist = (u: number, qx: number, qy: number): number => {
+      const dx = qx < nodeMinX[u] ? nodeMinX[u] - qx : qx > nodeMaxX[u] ? qx - nodeMaxX[u] : 0;
+      const dy = qy < nodeMinY[u] ? nodeMinY[u] - qy : qy > nodeMaxY[u] ? qy - nodeMaxY[u] : 0;
+      // Apply the same floating-point lower-bound margin as `solver.ts:358` so non-monotonic 1-ULP
+      // `Math.hypot` rounding on V8/Node can never falsely prune a subtree containing a closer vertex!
+      const raw = dx === 0 ? dy : dy === 0 ? dx : Math.hypot(dx, dy);
+      return Math.max(0, raw * (1 - 2e-15) - 2 * Number.MIN_VALUE);
+    };
+    nearestBeforeVertex = (qx: number, qy: number) => {
+      let bestIdx = -1;
+      let bestD = Infinity;
+      let sp = 0;
+      stack[sp++] = root;
+      while (sp > 0) {
+        const u = stack[--sp];
+        if (boxDist(u, qx, qy) > bestD) continue;
+        const l = nodeLeft[u];
+        if (l === -1) {
+          const end = nodeEnd[u];
+          for (let k = nodeStart[u]; k < end; k++) {
+            const j = order[k];
+            const dx = Math.abs(qx - px[j]);
+            if (dx > bestD && dx * (1 - 2e-15) - 2 * Number.MIN_VALUE > bestD) continue;
+            const dy = Math.abs(qy - py[j]);
+            if (dy > bestD && dy * (1 - 2e-15) - 2 * Number.MIN_VALUE > bestD) continue;
+            // Match `solver.ts` `closestIndices` (`Math.hypot` Euclidean distance + exact lowest-index tie-breaking) 1:1.
+            const d = Math.hypot(dx, dy);
+            if (d < bestD || (d === bestD && (bestIdx === -1 || j < bestIdx))) {
+              bestD = d;
+              bestIdx = j;
+            }
+          }
+        } else {
+          const r = nodeRight[u];
+          const dl = boxDist(l, qx, qy);
+          const dr = boxDist(r, qx, qy);
+          if (dl <= dr) {
+            if (dr <= bestD) stack[sp++] = r;
+            if (dl <= bestD) stack[sp++] = l;
+          } else {
+            if (dl <= bestD) stack[sp++] = l;
+            if (dr <= bestD) stack[sp++] = r;
+          }
+        }
+      }
+      return { idx: bestIdx, d: bestD };
+    };
+    return nearestBeforeVertex;
+  };
+  const extractOtherPoints = (ent: CadEntity, includeCenter: boolean): Array<{ idx: number; p: Point2D }> => {
+    if (ent.type === 'point') return [{ idx: 0, p: ent.position }];
+    if (ent.type === 'line') return [{ idx: 0, p: ent.p1 }, { idx: 1, p: ent.p2 }];
+    if (ent.type === 'circle') return includeCenter ? [{ idx: 2, p: ent.center }] : [];
+    if (ent.type === 'arc') {
+      const pts: Array<{ idx: number; p: Point2D }> = [
+        { idx: 0, p: pt(ent.center.x + ent.radius * Math.cos(ent.startAngle), ent.center.y + ent.radius * Math.sin(ent.startAngle)) },
+        { idx: 1, p: pt(ent.center.x + ent.radius * Math.cos(ent.endAngle), ent.center.y + ent.radius * Math.sin(ent.endAngle)) },
+      ];
+      if (includeCenter) pts.push({ idx: 2, p: ent.center });
+      return pts;
+    }
+    if (ent.type === 'polyline') return ent.vertices.map((v, i) => ({ idx: i, p: v }));
+    if (ent.type === 'spline' && ent.points.length >= 1) {
+      return [
+        { idx: 0, p: ent.points[0] },
+        { idx: 1, p: ent.points[ent.points.length - 1] },
+      ];
+    }
+    return [];
+  };
+
+  let changed = false;
+  const outCons: ParametricConstraint[] = [];
+  for (const c of constraints) {
+    if (!c.entityIds.includes(polyId)) {
+      outCons.push(c);
+      continue;
+    }
+    if (c.kind === 'symmetric' && (c.entityIds[0] === polyId || c.entityIds[1] === polyId)) {
+      changed = true;
+      continue;
+    }
+    // Fast O(log V) single-pass resolution for legacy unindexed `coincident` / `smooth` (resolved ONCE against `beforePl`,
+    // then mapped to surviving piece in O(1) instead of rescanning `beforePl` for every candidate piece!).
+    if (
+      (!c.pointIndices || c.pointIndices.length === 0) &&
+      c.entityIds.length === 2 &&
+      (c.kind === 'coincident' || c.kind === 'smooth') &&
+      c.entityIds[0] !== c.entityIds[1]
+    ) {
+      const polySlot = c.entityIds[0] === polyId ? 0 : 1;
+      const otherEnt = entById.get(c.entityIds[1 - polySlot]);
+      if (!otherEnt) {
+        changed = true;
+        continue;
+      }
+      const includeCenter = c.kind === 'coincident';
+      // Drop degenerate unindexed constraints against partners with zero solver points (e.g. circle+smooth, ellipse)
+      // identically across both small (<32) and large (>=32) polylines — while keeping 1-point splines (`points.length >= 1`)!
+      if (!hasSolverAnchorPoints(otherEnt, includeCenter)) {
+        changed = true;
+        continue;
+      }
+      let bestPolyIdx = -1;
+      let bestOtherIdx = 0;
+      // Use the O(log V) KD-tree directly for large polylines against non-polyline entities AND small polylines (<16 verts)
+      // even when `resolveUnindexedPair` is provided, because `solver.ts` `closestIndices` uses a linear scan when either side has <16 points!
+      const useFastKdTree =
+        !resolveUnindexedPair ||
+        (beforePl.vertices.length >= 32 && (otherEnt.type !== 'polyline' || otherEnt.vertices.length < 16));
+      if (!useFastKdTree && resolveUnindexedPair) {
+        const [iA, iB] = resolveUnindexedPair(
+          polySlot === 0 ? beforePl : otherEnt,
+          polySlot === 0 ? otherEnt : beforePl,
+          includeCenter,
+        );
+        bestPolyIdx = polySlot === 0 ? iA : iB;
+        bestOtherIdx = polySlot === 0 ? iB : iA;
+      } else {
+        const query = getNearestBeforeVertex();
+        let bestD = Infinity;
+        for (const op of extractOtherPoints(otherEnt, includeCenter)) {
+          const hit = query(op.p.x, op.p.y);
+          if (
+            hit.idx !== -1 &&
+            (hit.d < bestD || (hit.d === bestD && polySlot === 0 && hit.idx < bestPolyIdx))
+          ) {
+            bestD = hit.d;
+            bestPolyIdx = hit.idx;
+            bestOtherIdx = op.idx;
+          }
+        }
+      }
+      let mappedRes: ParametricConstraint | null = null;
+      if (bestPolyIdx >= 0) {
+        for (let pi = 0; pi < pieceInfos.length; pi++) {
+          const m = pieceInfos[pi].vertexMap.get(bestPolyIdx);
+          if (m !== undefined) {
+            mappedRes = {
+              ...c,
+              entityIds: polySlot === 0 ? [pieceInfos[pi].pl.id, otherEnt.id] : [otherEnt.id, pieceInfos[pi].pl.id],
+              pointIndices: polySlot === 0 ? [m, bestOtherIdx] : [bestOtherIdx, m],
+            };
+            break;
+          }
+        }
+      }
+      changed = true;
+      if (mappedRes) outCons.push(mappedRes);
+      continue;
+    }
+
+    const otherEnts: CadEntity[] = [];
+    const seenOther = new Set<string>();
+    for (const eid of c.entityIds) {
+      if (eid === polyId || seenOther.has(eid)) continue;
+      seenOther.add(eid);
+      const oe = entById.get(eid);
+      if (oe) otherEnts.push(oe);
+    }
+    // Try remapping this constraint onto each surviving piece (preferring piece 0, then piece 1..n)
+    let remappedC: ParametricConstraint | null = null;
+    for (let pi = 0; pi < pieceInfos.length; pi++) {
+      const info = pieceInfos[pi];
+      const probePl: PolylineEntity = pi === 0 ? info.pl : { ...info.pl, id: polyId };
+      const probeDoc: CadDocument = {
+        ...doc,
+        entities: otherEnts.length > 0 ? [probePl, ...otherEnts] : [probePl],
+        constraints: [c],
+      };
+      const res = remapPolylineConstraintsAfterTopologyChange(
+        probeDoc,
+        beforePl,
+        probePl,
+        info.vertexMap,
+        info.edgeMap,
+        resolveUnindexedPair,
+        info.lengthChangedEdges,
+      );
+      const nextList = res.constraints ?? [];
+      if (nextList.length > 0) {
+        const mapped = nextList[0];
+        remappedC =
+          pi === 0
+            ? mapped
+            : {
+                ...mapped,
+                entityIds: mapped.entityIds.map((eid) => (eid === polyId ? info.pl.id : eid)),
+              };
+        break;
+      }
+    }
+    // Cross-piece self-constraint transfer (e.g. `perpendicular`/`parallel`/`collinear`/`angle`/`equal`
+    // between two edges of the same polyline that ended up on different surviving pieces!).
+    if (
+      !remappedC &&
+      c.entityIds.length === 2 &&
+      c.entityIds[0] === polyId &&
+      c.entityIds[1] === polyId &&
+      crossPieceEdgeKinds.has(c.kind)
+    ) {
+      const oldE0 = c.pointIndices?.[0] ?? 0;
+      const oldE1 = c.pointIndices?.[1] ?? 0;
+      let hit0: { pi: number; mapped: number } | null = null;
+      let hit1: { pi: number; mapped: number } | null = null;
+      for (let pi = 0; pi < pieceInfos.length; pi++) {
+        const info = pieceInfos[pi];
+        if (!hit0) {
+          const m0 = info.edgeMap.get(oldE0);
+          if (m0 !== undefined && (c.kind !== 'equal' || !info.lengthChangedEdges.has(oldE0))) {
+            hit0 = { pi, mapped: m0 };
+          }
+        }
+        if (!hit1) {
+          const m1 = info.edgeMap.get(oldE1);
+          if (m1 !== undefined && (c.kind !== 'equal' || !info.lengthChangedEdges.has(oldE1))) {
+            hit1 = { pi, mapped: m1 };
+          }
+        }
+      }
+      if (hit0 && hit1) {
+        remappedC = {
+          ...c,
+          entityIds: [pieceInfos[hit0.pi].pl.id, pieceInfos[hit1.pi].pl.id],
+          pointIndices: [hit0.mapped, hit1.mapped],
+        };
+      }
+    }
+    if (remappedC) {
+      if (remappedC !== c) changed = true;
+      outCons.push(remappedC);
+    } else {
+      changed = true;
+    }
+  }
+  return changed ? { ...doc, constraints: outCons } : doc;
+}
+
+function constraintsEqualByValue(a: ParametricConstraint | undefined, b: ParametricConstraint): boolean {
+  if (!a) return false;
+  if (a === b) return true;
+  if (a.id !== b.id || a.kind !== b.kind || a.entityIds.length !== b.entityIds.length) return false;
+  for (let k = 0; k < a.entityIds.length; k++) {
+    if (a.entityIds[k] !== b.entityIds[k]) return false;
+  }
+  const ap = a.pointIndices;
+  const bp = b.pointIndices;
+  const al = ap?.length ?? 0;
+  const bl = bp?.length ?? 0;
+  if (al !== bl) return false;
+  for (let k = 0; k < al; k++) {
+    if (ap![k] !== bp![k]) return false;
+  }
+  return true;
+}
+
+/**
+ * Central commit safety net: if any command, `GEOMETRYDOCTOR`, JS plugin, or LISP script changes one or
+ * more constrained polylines' vertex count or `closed` flag while preserving their IDs, simultaneously
+ * resolve legacy unindexed pairs against pre-edit geometry and remap/prune every still-unremapped
+ * constraint (checked per-constraint by value so `structuredClone` and partial deletions never bypass it!).
+ */
+export function pruneStalePolylineTopologyConstraints(
+  prevDoc: CadDocument,
+  nextDoc: CadDocument,
+  resolveUnindexedPair?: (a: CadEntity, b: CadEntity, includeCenter: boolean) => [number, number],
+): CadDocument {
+  const prevCons = prevDoc.constraints;
+  const nextCons = nextDoc.constraints;
+  if (
+    nextDoc.entities === prevDoc.entities ||
+    !prevCons ||
+    prevCons.length === 0 ||
+    !nextCons ||
+    nextCons.length === 0
+  ) {
+    return nextDoc;
+  }
+  const constrainedIds = new Set<string>();
+  for (const c of nextCons) {
+    for (const eid of c.entityIds) constrainedIds.add(eid);
+  }
+  const prevById = new Map<string, CadEntity>();
+  for (const e of prevDoc.entities) prevById.set(e.id, e);
+
+  interface ChangedPolyInfo {
+    beforePl: PolylineEntity;
+    afterPl: PolylineEntity;
+    vertexMap: Map<number, number>;
+    edgeMap: Map<number, number>;
+    lengthChangedEdges: Set<number>;
+    isIdentityVertexMap: boolean;
+  }
+  const changedPolys = new Map<string, ChangedPolyInfo>();
+  for (const e of nextDoc.entities) {
+    if (e.type !== 'polyline' || !constrainedIds.has(e.id)) continue;
+    const prevE = prevById.get(e.id);
+    if (!prevE || prevE.type !== 'polyline' || prevE === e) continue;
+    if (prevE.vertices.length !== e.vertices.length || prevE.closed !== e.closed) {
+      const maps = buildPolyGeometryMaps(prevE, e);
+      changedPolys.set(e.id, { beforePl: prevE, afterPl: e, ...maps });
+    }
+  }
+  if (changedPolys.size === 0) return nextDoc;
+
+  const prevConById = new Map<string, ParametricConstraint>();
+  for (const c of prevCons) prevConById.set(c.id, c);
+
+  let changed = false;
+  const outCons: ParametricConstraint[] = [];
+  for (const c of nextCons) {
+    const touchedPolys = c.entityIds.filter((eid) => changedPolys.has(eid));
+    if (touchedPolys.length === 0) {
+      outCons.push(c);
+      continue;
+    }
+    // Check per-constraint by value: if the command already remapped this specific constraint, keep it as-is!
+    if (!constraintsEqualByValue(prevConById.get(c.id), c)) {
+      outCons.push(c);
+      continue;
+    }
+
+    // For multi-entity constraints where multiple changed polylines participate (e.g. GEOMETRYDOCTOR
+    // simplifying TWO polylines sharing an unindexed `coincident`!), resolve unindexed pairs ONCE against
+    // `prevDoc.entities` BEFORE mapping any slot, then remap all changed polyline slots simultaneously!
+    let curC: ParametricConstraint | null = c;
+    if (
+      c.entityIds.length === 2 &&
+      (!c.pointIndices || c.pointIndices.length === 0) &&
+      (c.kind === 'coincident' || c.kind === 'smooth') &&
+      touchedPolys.length >= 2 &&
+      c.entityIds[0] !== c.entityIds[1]
+    ) {
+      const pre0 = prevById.get(c.entityIds[0]);
+      const pre1 = prevById.get(c.entityIds[1]);
+      const info0 = changedPolys.get(c.entityIds[0])!;
+      const info1 = changedPolys.get(c.entityIds[1])!;
+      if (!pre0 || !pre1) {
+        changed = true;
+        continue;
+      }
+      if (info0.vertexMap.size === 0 || info1.vertexMap.size === 0) {
+        changed = true;
+        continue;
+      }
+      if (info0.isIdentityVertexMap && info1.isIdentityVertexMap) {
+        outCons.push(c);
+        continue;
+      }
+      const includeCenter = c.kind === 'coincident';
+      let i0 = 0;
+      let i1 = 0;
+      if (resolveUnindexedPair) {
+        [i0, i1] = resolveUnindexedPair(pre0, pre1, includeCenter);
+      } else if (pre0.type === 'polyline' && pre1.type === 'polyline') {
+        // Fallback: match closest surviving endpoints using KD-tree on pre1
+        const match01 = findUniqueVertexMatchMap(pre0.vertices, pre1.vertices, 1e-3);
+        const firstEntry = match01.entries().next();
+        if (!firstEntry.done) {
+          [i0, i1] = firstEntry.value;
+        } else {
+          i0 = -1;
+          i1 = -1;
+        }
+      }
+      const m0 = info0.vertexMap.get(i0);
+      const m1 = info1.vertexMap.get(i1);
+      if (m0 === undefined || m1 === undefined) {
+        changed = true;
+        continue;
+      }
+      changed = true;
+      outCons.push({ ...c, pointIndices: [m0, m1] });
+      continue;
+    }
+
+    // Remap this single constraint across each distinct changed polyline it touches (using pre-edit entities for unindexed lookups!)
+    const seenIds = new Set<string>();
+    for (const pid of touchedPolys) {
+      if (seenIds.has(pid) || !curC) continue;
+      seenIds.add(pid);
+      const info = changedPolys.get(pid)!;
+      const singleDoc: CadDocument = { ...prevDoc, constraints: [curC] };
+      const remapped = remapPolylineConstraintsAfterTopologyChange(
+        singleDoc,
+        info.beforePl,
+        info.afterPl,
+        info.vertexMap,
+        info.edgeMap,
+        resolveUnindexedPair,
+        info.lengthChangedEdges,
+      );
+      const nextList = remapped.constraints ?? [];
+      if (nextList.length === 0) {
+        curC = null;
+        changed = true;
+        break;
+      }
+      if (nextList[0] !== curC) {
+        curC = nextList[0];
+        changed = true;
+      }
+    }
+    if (curC) outCons.push(curC);
+  }
+  return changed ? { ...nextDoc, constraints: outCons } : nextDoc;
+}
+
+/**
+ * Exact finite-segment and arc-sweep tangency residual matching `solver.ts` (`tangent()` in BOTH follower
+ * orders: round-as-follower and segment-as-follower), so curve-shortening commands (`TRIM`, `FILLET`,
+ * `CHAMFER`, `LENGTHEN`, `PEDIT`) agree 1:1 with the solver!
+ */
+export function finiteTangentError(
+  a: CadEntity,
+  b: CadEntity,
+  edgeIdxA = 0,
+  edgeIdxB = 0,
+): number {
+  const isRound = (e: CadEntity): e is Extract<CadEntity, { type: 'circle' | 'arc' }> =>
+    e.type === 'circle' || e.type === 'arc';
+  const angleToArc = (e: Extract<CadEntity, { type: 'circle' | 'arc' }>, radial: number): number => {
+    if (e.type === 'circle' || isAngleOnArc(radial, e.startAngle, e.endAngle, e.clockwise, 1e-12)) return 0;
+    const da = normalizeAngleSigned(radial - e.startAngle);
+    const db = normalizeAngleSigned(radial - e.endAngle);
+    return Math.abs(da) < Math.abs(db) ? da : db;
+  };
+  if (isRound(a) && isRound(b)) {
+    if (!(a.radius > 0 && b.radius > 0)) return Infinity;
+    const ang = angleOf(sub(b.center, a.center));
+    let best = Infinity;
+    for (const sign of [1, -1]) {
+      const signedDistance = a.radius + sign * b.radius;
+      if (signedDistance === 0) continue;
+      const radial = ang + (signedDistance < 0 ? Math.PI : 0);
+      const contact = radial - angleToArc(a, radial);
+      const goal = polarPoint(a.center, signedDistance, contact);
+      const turn = angleToArc(b, contact + (sign > 0 ? Math.PI : 0));
+      const cost = dist(goal, b.center) + Math.abs(turn) * b.radius;
+      if (cost < best) best = cost;
+    }
+    return best;
+  }
+  const curve = isRound(a) ? a : isRound(b) ? b : null;
+  const segEnt = isRound(a) ? b : a;
+  const segIdx = isRound(a) ? edgeIdxB : edgeIdxA;
+  const curveIsFollower = curve !== null && curve.id === b.id;
+  if (!curve || !(curve.radius > 0)) return Infinity;
+  let p: Point2D;
+  let q: Point2D;
+  let bulge = 0;
+  if (segEnt.type === 'line') {
+    p = segEnt.p1;
+    q = segEnt.p2;
+  } else if (segEnt.type === 'polyline') {
+    const n = segEnt.vertices.length;
+    const edgeCount = segEnt.closed ? n : Math.max(0, n - 1);
+    if (edgeCount === 0) return Infinity;
+    if (!segEnt.closed && (segIdx < 0 || segIdx >= edgeCount)) return Infinity;
+    const ei = segEnt.closed ? ((segIdx % edgeCount) + edgeCount) % edgeCount : segIdx;
+    p = segEnt.vertices[ei];
+    q = segEnt.vertices[(ei + 1) % n];
+    bulge = segEnt.vertices[ei]?.bulge ?? 0;
+  } else {
+    return Infinity;
+  }
+  const segLen = dist(p, q);
+  if (!(segLen > 1e-12)) return Infinity;
+  if (Math.abs(bulge) > 1e-7) {
+    const segArc = bulgeToArc(p, q, bulge);
+    if (!segArc || !(segArc.radius > 0)) return Infinity;
+    const arcWrapper: ArcEntity = {
+      id: segEnt.id,
+      type: 'arc',
+      layer: segEnt.layer,
+      color: segEnt.color,
+      linetype: segEnt.linetype,
+      lineweight: segEnt.lineweight,
+      ltscale: segEnt.ltscale,
+      center: segArc.center,
+      radius: segArc.radius,
+      startAngle: segArc.startAngle,
+      endAngle: segArc.endAngle,
+      clockwise: segArc.clockwise,
+    };
+    return curveIsFollower
+      ? finiteTangentError(arcWrapper, curve, 0, 0)
+      : finiteTangentError(curve, arcWrapper, 0, 0);
+  }
+  const foot = closestPointOnSegment(curve.center, p, q);
+  const segAngle = angleOf(sub(q, p));
+  let best = Infinity;
+  for (const side of [-1, 1]) {
+    const radial = segAngle + (side * Math.PI) / 2;
+    const turn = angleToArc(curve, radial);
+    if (curveIsFollower) {
+      const centerGoal = polarPoint(foot.point, -curve.radius, radial);
+      const cost = dist(curve.center, centerGoal) + Math.abs(turn) * curve.radius;
+      if (cost < best) best = cost;
+    } else {
+      const contact = polarPoint(curve.center, curve.radius, radial - turn);
+      const dirX = Math.cos(segAngle - turn);
+      const dirY = Math.sin(segAngle - turn);
+      const pNew = pt(contact.x - foot.t * segLen * dirX, contact.y - foot.t * segLen * dirY);
+      const qNew = pt(pNew.x + segLen * dirX, pNew.y + segLen * dirY);
+      const cost = Math.max(dist(p, pNew), dist(q, qNew));
+      if (cost < best) best = cost;
+    }
+  }
+  return best;
+}
+
+/**
+ * Worst-case finite tangent error across BOTH follower orders so pruning agrees with `solver.ts`
+ * even when `priorityEntityIds` reverses entity order during preflight/commit solving.
+ */
+export function maxFiniteTangentError(
+  a: CadEntity,
+  b: CadEntity,
+  edgeIdxA = 0,
+  edgeIdxB = 0,
+): number {
+  return Math.max(finiteTangentError(a, b, edgeIdxA, edgeIdxB), finiteTangentError(b, a, edgeIdxB, edgeIdxA));
+}
+
+export function isFiniteTangentSatisfied(
+  a: CadEntity,
+  b: CadEntity,
+  edgeIdxA = 0,
+  edgeIdxB = 0,
+  tol = 1e-3,
+): boolean {
+  return finiteTangentError(a, b, edgeIdxA, edgeIdxB) <= tol;
+}
+
+/**
+ * Prune stale endpoint-bound, chord H/V, tangent, and length/radius constraints on a `line` or `arc` after explicit
+ * endpoint-modifying commands (`TRIM`, `FILLET`, `CHAMFER`, `EXTEND`, `LENGTHEN`, `RESTORECORNER`, `FILLETRAD`) so
+ * stale constraints never undo the edit or drag/collapse neighboring geometry!
+ */
+export function pruneInvalidatedCurveEndpointConstraints(
+  doc: CadDocument,
+  beforeEnt: LineEntity | ArcEntity,
+  afterEnt: LineEntity | ArcEntity,
+  resolveUnindexedPair?: (a: CadEntity, b: CadEntity, includeCenter: boolean) => [number, number],
+): CadDocument {
+  const constraints = doc.constraints;
+  if (!constraints || constraints.length === 0) return doc;
+  const id = beforeEnt.id;
+  if (!constraints.some((c) => c.entityIds.includes(id))) return doc;
+
+  const arcPt = (a: ArcEntity, ang: number): Point2D =>
+    pt(a.center.x + a.radius * Math.cos(ang), a.center.y + a.radius * Math.sin(ang));
+  const ptAt = (e: LineEntity | ArcEntity, idx: number): Point2D | null => {
+    if (e.type === 'line') return idx === 0 ? e.p1 : idx === 1 ? e.p2 : null;
+    if (idx === 0) return arcPt(e, e.startAngle);
+    if (idx === 1) return arcPt(e, e.endAngle);
+    if (idx === 2) return e.center;
+    return null;
+  };
+  const oldP0 = beforeEnt.type === 'line' ? beforeEnt.p1 : arcPt(beforeEnt, beforeEnt.startAngle);
+  const oldP1 = beforeEnt.type === 'line' ? beforeEnt.p2 : arcPt(beforeEnt, beforeEnt.endAngle);
+  const newP0 = afterEnt.type === 'line' ? afterEnt.p1 : arcPt(afterEnt, afterEnt.startAngle);
+  const newP1 = afterEnt.type === 'line' ? afterEnt.p2 : arcPt(afterEnt, afterEnt.endAngle);
+  const map0 = dist(oldP0, newP0) <= 1e-6 ? 0 : dist(oldP0, newP1) <= 1e-6 ? 1 : -1;
+  const map1 = dist(oldP1, newP1) <= 1e-6 ? 1 : dist(oldP1, newP0) <= 1e-6 ? 0 : -1;
+  const moved0 = map0 !== 0;
+  const moved1 = map1 !== 1;
+  const movedCenter =
+    beforeEnt.type === 'arc' && afterEnt.type === 'arc' && dist(beforeEnt.center, afterEnt.center) > 1e-6;
+  const radiusChanged =
+    beforeEnt.type === 'arc' && afterEnt.type === 'arc' && Math.abs(beforeEnt.radius - afterEnt.radius) > 1e-6;
+  if (!moved0 && !moved1 && !movedCenter && !radiusChanged) return doc;
+
+  const mapPointIdx = (idx: number): number => {
+    if (idx === 0) return map0;
+    if (idx === 1) return map1;
+    if (idx === 2) return movedCenter ? -1 : 2;
+    return -1;
+  };
+  const lineFlipped =
+    beforeEnt.type === 'line' &&
+    afterEnt.type === 'line' &&
+    (beforeEnt.p2.x - beforeEnt.p1.x) * (afterEnt.p2.x - afterEnt.p1.x) +
+      (beforeEnt.p2.y - beforeEnt.p1.y) * (afterEnt.p2.y - afterEnt.p1.y) <
+      -1e-12;
+
+  const oldLen = dist(oldP0, oldP1);
+  const newLen = dist(newP0, newP1);
+  const lengthChanged = Math.abs(oldLen - newLen) > 1e-6;
+
+  let changed = false;
+  const nextConstraints: ParametricConstraint[] = [];
+  for (const c of constraints) {
+    if (!c.entityIds.includes(id)) {
+      nextConstraints.push(c);
+      continue;
+    }
+    if (c.kind === 'symmetric') {
+      // Cutting/filleting/extending one mirrored member breaks symmetry!
+      if (c.entityIds[0] === id || c.entityIds[1] === id) {
+        changed = true;
+        continue;
+      }
+      nextConstraints.push(c);
+      continue;
+    }
+    if (c.kind === 'angle' && lineFlipped) {
+      changed = true;
+      continue;
+    }
+    if (c.entityIds.length === 1) {
+      if (c.kind === 'distance' || c.kind === 'horizontalDist' || c.kind === 'verticalDist') {
+        const i0 = c.pointIndices && c.pointIndices.length >= 2 ? c.pointIndices[0] : 0;
+        const i1 = c.pointIndices && c.pointIndices.length >= 2 ? c.pointIndices[1] : 1;
+        const m0 = mapPointIdx(i0);
+        const m1 = mapPointIdx(i1);
+        const oA = ptAt(beforeEnt, i0);
+        const oB = ptAt(beforeEnt, i1);
+        const nA = ptAt(afterEnt, m0 >= 0 ? m0 : i0);
+        const nB = ptAt(afterEnt, m1 >= 0 ? m1 : i1);
+        if (!oA || !oB || !nA || !nB) {
+          changed = true;
+          continue;
+        }
+        const metricChanged =
+          c.kind === 'distance'
+            ? Math.abs(dist(oA, oB) - dist(nA, nB)) > 1e-6
+            : c.kind === 'horizontalDist'
+              ? Math.abs(Math.abs(oB.x - oA.x) - Math.abs(nB.x - nA.x)) > 1e-6
+              : Math.abs(Math.abs(oB.y - oA.y) - Math.abs(nB.y - nA.y)) > 1e-6;
+        if (metricChanged) {
+          changed = true;
+          continue;
+        }
+        if (c.pointIndices && c.pointIndices.length >= 2 && m0 >= 0 && m1 >= 0 && (m0 !== i0 || m1 !== i1)) {
+          changed = true;
+          nextConstraints.push({ ...c, pointIndices: [m0, m1] });
+          continue;
+        }
+        nextConstraints.push(c);
+        continue;
+      }
+      if (beforeEnt.type === 'arc' && (c.kind === 'horizontal' || c.kind === 'vertical')) {
+        // 1-entity H/V on an Arc constrains the arc's chord `start -> end` (or explicit point pair).
+        // Shortening/extending an arc along its circle breaks chord H/V and would silently shrink/rotate the arc!
+        const i0 = c.pointIndices && c.pointIndices.length >= 2 ? c.pointIndices[0] : 0;
+        const i1 = c.pointIndices && c.pointIndices.length >= 2 ? c.pointIndices[1] : 1;
+        const m0 = mapPointIdx(i0);
+        const m1 = mapPointIdx(i1);
+        const nA = ptAt(afterEnt, m0 >= 0 ? m0 : i0);
+        const nB = ptAt(afterEnt, m1 >= 0 ? m1 : i1);
+        const broken =
+          !nA ||
+          !nB ||
+          (c.kind === 'horizontal' ? Math.abs(nB.y - nA.y) > 1e-6 : Math.abs(nB.x - nA.x) > 1e-6);
+        if (broken) {
+          changed = true;
+          continue;
+        }
+        if (c.pointIndices && c.pointIndices.length >= 2 && m0 >= 0 && m1 >= 0 && (m0 !== i0 || m1 !== i1)) {
+          changed = true;
+          nextConstraints.push({ ...c, pointIndices: [m0, m1] });
+          continue;
+        }
+        nextConstraints.push(c);
+        continue;
+      }
+      if ((c.kind === 'radius' || c.kind === 'diameter') && radiusChanged) {
+        changed = true;
+        continue;
+      }
+      if (c.kind === 'fix' && c.pointIndices && c.pointIndices.length > 0) {
+        const mapped = mapPointIdx(c.pointIndices[0]);
+        if (mapped < 0) {
+          changed = true;
+          continue;
+        }
+        if (mapped !== c.pointIndices[0]) {
+          changed = true;
+          nextConstraints.push({ ...c, pointIndices: [mapped, ...c.pointIndices.slice(1)] });
+          continue;
+        }
+      }
+      nextConstraints.push(c);
+      continue;
+    }
+
+    // Multi-entity constraints
+    if (c.kind === 'equal') {
+      if ((beforeEnt.type === 'line' && lengthChanged) || (beforeEnt.type === 'arc' && radiusChanged)) {
+        changed = true;
+        continue;
+      }
+      nextConstraints.push(c);
+      continue;
+    }
+    if (c.kind === 'concentric' && movedCenter) {
+      changed = true;
+      continue;
+    }
+    if (c.kind === 'tangent' && c.entityIds.length === 2) {
+      const slot = c.entityIds[0] === id ? 0 : 1;
+      const otherId = c.entityIds[1 - slot];
+      const otherEnt = otherId === id ? beforeEnt : doc.entities.find((e) => e.id === otherId);
+      if (otherEnt) {
+        const idx0 = c.pointIndices?.[0] ?? 0;
+        const idx1 = c.pointIndices?.[1] ?? 0;
+        const beforeErr = maxFiniteTangentError(
+          slot === 0 ? beforeEnt : otherEnt,
+          slot === 0 ? otherEnt : beforeEnt,
+          idx0,
+          idx1,
+        );
+        const afterErr = maxFiniteTangentError(
+          slot === 0 ? afterEnt : otherEnt,
+          slot === 0 ? otherEnt : afterEnt,
+          idx0,
+          idx1,
+        );
+        if (afterErr > 1e-3 && afterErr > beforeErr + 1e-4) {
+          changed = true;
+          continue;
+        }
+      }
+      nextConstraints.push(c);
+      continue;
+    }
+    const isPointIndexed =
+      PEDIT_POINT_INDEXED_KINDS.has(c.kind) ||
+      ((c.kind === 'horizontal' || c.kind === 'vertical') && c.entityIds.length >= 2);
+    if (isPointIndexed) {
+      const pts = c.pointIndices;
+      let drop = false;
+      let remappedPts: number[] | null = null;
+      if (pts && pts.length > 0) {
+        const nextPts = pts.slice();
+        let anyDiff = false;
+        for (let slot = 0; slot < c.entityIds.length; slot++) {
+          if (c.entityIds[slot] === id) {
+            const oldIdx = pts[slot] ?? 0;
+            const mapped = mapPointIdx(oldIdx);
+            if (mapped < 0) {
+              drop = true;
+              break;
+            }
+            if (mapped !== oldIdx) {
+              nextPts[slot] = mapped;
+              anyDiff = true;
+            }
+          }
+        }
+        if (!drop && anyDiff) remappedPts = nextPts;
+      } else if (c.kind === 'coincident' || c.kind === 'smooth') {
+        if (c.entityIds.length === 2) {
+          const slot = c.entityIds[0] === id ? 0 : 1;
+          const otherId = c.entityIds[1 - slot];
+          const otherEnt = otherId === id ? beforeEnt : doc.entities.find((e) => e.id === otherId);
+          if (otherEnt && resolveUnindexedPair) {
+            const [iA, iB] = resolveUnindexedPair(
+              slot === 0 ? beforeEnt : otherEnt,
+              slot === 0 ? otherEnt : beforeEnt,
+              c.kind === 'coincident',
+            );
+            const myIdx = slot === 0 ? iA : iB;
+            const mapped = mapPointIdx(myIdx);
+            if (mapped < 0) {
+              drop = true;
+            } else if (mapped !== myIdx) {
+              remappedPts = slot === 0 ? [mapped, iB] : [iA, mapped];
+            }
+          } else {
+            drop = true;
+          }
+        }
+      } else {
+        const defaultIdx = beforeEnt.type === 'arc' ? 2 : 0;
+        const mapped = mapPointIdx(defaultIdx);
+        if (mapped < 0) {
+          drop = true;
+        } else if (mapped !== defaultIdx) {
+          const otherSlot = c.entityIds[0] === id ? 1 : 0;
+          const otherEnt = doc.entities.find((e) => e.id === c.entityIds[otherSlot]);
+          const otherDefault = otherEnt && (otherEnt.type === 'arc' || otherEnt.type === 'circle') ? 2 : 0;
+          remappedPts = c.entityIds[0] === id ? [mapped, otherDefault] : [otherDefault, mapped];
+        }
+      }
+      if (drop) {
+        changed = true;
+        continue;
+      }
+      if (remappedPts) {
+        changed = true;
+        nextConstraints.push({ ...c, pointIndices: remappedPts });
+        continue;
+      }
+    }
+    nextConstraints.push(c);
+  }
+  return changed ? { ...doc, constraints: nextConstraints } : doc;
+}
+
+/**
+ * Remap constraints when a middle `TRIM` splits a `line` or `arc` into two surviving pieces
+ * (`pieces[0]` keeps `beforeEnt.id`, `pieces[1]` has a new ID): transfers far-end endpoint constraints
+ * and matching `tangent` constraints onto `pieces[1]`, and preserves orientation/radius intent on both pieces!
+ */
+export function remapConstraintsAfterCurveSplitTrim(
+  doc: CadDocument,
+  beforeEnt: LineEntity | ArcEntity,
+  pieces: readonly (LineEntity | ArcEntity)[],
+  resolveUnindexedPair?: (a: CadEntity, b: CadEntity, includeCenter: boolean) => [number, number],
+): CadDocument {
+  if (pieces.length < 2) {
+    return pieces.length === 1
+      ? pruneInvalidatedCurveEndpointConstraints(doc, beforeEnt, pieces[0], resolveUnindexedPair)
+      : doc;
+  }
+  const constraints = doc.constraints;
+  if (!constraints || constraints.length === 0) return doc;
+  const id = beforeEnt.id;
+  if (!constraints.some((c) => c.entityIds.includes(id))) return doc;
+
+  const arcPt = (a: ArcEntity, ang: number): Point2D =>
+    pt(a.center.x + a.radius * Math.cos(ang), a.center.y + a.radius * Math.sin(ang));
+  const ptAt = (e: LineEntity | ArcEntity, idx: number): Point2D | null => {
+    if (e.type === 'line') return idx === 0 ? e.p1 : idx === 1 ? e.p2 : null;
+    if (idx === 0) return arcPt(e, e.startAngle);
+    if (idx === 1) return arcPt(e, e.endAngle);
+    if (idx === 2) return e.center;
+    return null;
+  };
+  const findPointOnPieces = (target: Point2D, preferCenter: boolean): { piece: LineEntity | ArcEntity; idx: number } | null => {
+    for (const pc of pieces) {
+      if (preferCenter && pc.type === 'arc' && dist(pc.center, target) <= 1e-6) {
+        return { piece: pc, idx: 2 };
+      }
+      const p0 = ptAt(pc, 0);
+      if (p0 && dist(p0, target) <= 1e-6) return { piece: pc, idx: 0 };
+      const p1 = ptAt(pc, 1);
+      if (p1 && dist(p1, target) <= 1e-6) return { piece: pc, idx: 1 };
+    }
+    return null;
+  };
+
+  let changed = false;
+  const nextConstraints: ParametricConstraint[] = [];
+  for (const c of constraints) {
+    if (!c.entityIds.includes(id)) {
+      nextConstraints.push(c);
+      continue;
+    }
+    if (c.kind === 'symmetric') {
+      if (c.entityIds[0] === id || c.entityIds[1] === id) {
+        changed = true;
+        continue;
+      }
+      nextConstraints.push(c);
+      continue;
+    }
+    if (c.entityIds.length === 1) {
+      if (c.kind === 'distance' || c.kind === 'horizontalDist' || c.kind === 'verticalDist') {
+        if (beforeEnt.type === 'arc' && c.pointIndices && c.pointIndices.length >= 2) {
+          const i0 = c.pointIndices[0];
+          const i1 = c.pointIndices[1];
+          const oldA = ptAt(beforeEnt, i0);
+          const oldB = ptAt(beforeEnt, i1);
+          if (oldA && oldB) {
+            // Keep explicit endpoint-to-center (e.g. [1, 2]) distance constraints if BOTH points survive on the same piece!
+            const findIdxOnPiece = (pc: LineEntity | ArcEntity, target: Point2D, preferCenter: boolean): number => {
+              if (preferCenter && pc.type === 'arc' && dist(pc.center, target) <= 1e-6) return 2;
+              const p0 = ptAt(pc, 0);
+              if (p0 && dist(p0, target) <= 1e-6) return 0;
+              const p1 = ptAt(pc, 1);
+              if (p1 && dist(p1, target) <= 1e-6) return 1;
+              if (pc.type === 'arc' && dist(pc.center, target) <= 1e-6) return 2;
+              return -1;
+            };
+            let transferred = false;
+            for (let pi = 0; pi < pieces.length; pi++) {
+              const pc = pieces[pi];
+              const m0 = findIdxOnPiece(pc, oldA, i0 === 2);
+              const m1 = findIdxOnPiece(pc, oldB, i1 === 2);
+              if (m0 >= 0 && m1 >= 0 && m0 !== m1) {
+                transferred = true;
+                if (pc.id !== id || m0 !== i0 || m1 !== i1) changed = true;
+                nextConstraints.push({ ...c, entityIds: [pc.id], pointIndices: [m0, m1] });
+                break;
+              }
+            }
+            if (transferred) continue;
+          }
+        }
+        changed = true;
+        continue;
+      }
+      if (c.kind === 'horizontal' || c.kind === 'vertical') {
+        if (beforeEnt.type === 'line') {
+          nextConstraints.push(c);
+          for (let pi = 1; pi < pieces.length; pi++) {
+            changed = true;
+            nextConstraints.push({ ...c, id: createId(), entityIds: [pieces[pi].id] });
+          }
+        } else {
+          // 1-entity H/V on an Arc: check the ACTUAL referenced pointIndices pair [i0, i1] (default [0, 1])
+          // and transfer only to a piece where BOTH original points survived and still satisfy H/V!
+          const i0 = c.pointIndices && c.pointIndices.length >= 2 ? c.pointIndices[0] : 0;
+          const i1 = c.pointIndices && c.pointIndices.length >= 2 ? c.pointIndices[1] : 1;
+          const oldA = ptAt(beforeEnt, i0);
+          const oldB = ptAt(beforeEnt, i1);
+          const findIdxOnPiece = (pc: LineEntity | ArcEntity, target: Point2D, preferCenter: boolean): number => {
+            if (preferCenter && pc.type === 'arc' && dist(pc.center, target) <= 1e-6) return 2;
+            const p0 = ptAt(pc, 0);
+            if (p0 && dist(p0, target) <= 1e-6) return 0;
+            const p1 = ptAt(pc, 1);
+            if (p1 && dist(p1, target) <= 1e-6) return 1;
+            if (pc.type === 'arc' && dist(pc.center, target) <= 1e-6) return 2;
+            return -1;
+          };
+          let kept = false;
+          if (oldA && oldB) {
+            for (let pi = 0; pi < pieces.length; pi++) {
+              const pc = pieces[pi];
+              const m0 = findIdxOnPiece(pc, oldA, i0 === 2);
+              const m1 = findIdxOnPiece(pc, oldB, i1 === 2);
+              if (m0 >= 0 && m1 >= 0 && m0 !== m1) {
+                const nA = ptAt(pc, m0);
+                const nB = ptAt(pc, m1);
+                const ok =
+                  nA &&
+                  nB &&
+                  (c.kind === 'horizontal' ? Math.abs(nB.y - nA.y) <= 1e-6 : Math.abs(nB.x - nA.x) <= 1e-6);
+                if (ok) {
+                  kept = true;
+                  const nextPts = c.pointIndices && c.pointIndices.length >= 2 ? [m0, m1] : undefined;
+                  if (pc.id !== id || (nextPts && (nextPts[0] !== i0 || nextPts[1] !== i1))) changed = true;
+                  nextConstraints.push({
+                    ...c,
+                    entityIds: [pc.id],
+                    ...(nextPts ? { pointIndices: nextPts } : {}),
+                  });
+                  break;
+                }
+              }
+            }
+          }
+          if (!kept) changed = true;
+        }
+        continue;
+      }
+      if (c.kind === 'radius' || c.kind === 'diameter') {
+        nextConstraints.push(c);
+        for (let pi = 1; pi < pieces.length; pi++) {
+          changed = true;
+          nextConstraints.push({ ...c, id: createId(), entityIds: [pieces[pi].id] });
+        }
+        continue;
+      }
+      if (c.kind === 'fix' && c.pointIndices && c.pointIndices.length > 0) {
+        const oldPt = ptAt(beforeEnt, c.pointIndices[0]);
+        const hit = oldPt ? findPointOnPieces(oldPt, c.pointIndices[0] === 2) : null;
+        if (!hit) {
+          changed = true;
+          continue;
+        }
+        if (hit.piece.id !== id || hit.idx !== c.pointIndices[0]) {
+          changed = true;
+          nextConstraints.push({ ...c, entityIds: [hit.piece.id], pointIndices: [hit.idx] });
+        } else {
+          nextConstraints.push(c);
+        }
+        continue;
+      }
+      nextConstraints.push(c);
+      continue;
+    }
+
+    if (c.kind === 'equal') {
+      if (beforeEnt.type === 'line') {
+        changed = true;
+        continue;
+      }
+      nextConstraints.push(c);
+      continue;
+    }
+    if (c.kind === 'concentric') {
+      nextConstraints.push(c);
+      for (let pi = 1; pi < pieces.length; pi++) {
+        changed = true;
+        nextConstraints.push({
+          ...c,
+          id: createId(),
+          entityIds: c.entityIds.map((eid) => (eid === id ? pieces[pi].id : eid)),
+        });
+      }
+      continue;
+    }
+    if (c.kind === 'tangent' && c.entityIds.length === 2) {
+      const slot = c.entityIds[0] === id ? 0 : 1;
+      const otherId = c.entityIds[1 - slot];
+      const otherEnt = otherId === id ? beforeEnt : doc.entities.find((e) => e.id === otherId);
+      if (otherEnt) {
+        const idx0 = c.pointIndices?.[0] ?? 0;
+        const idx1 = c.pointIndices?.[1] ?? 0;
+        const beforeErr = maxFiniteTangentError(
+          slot === 0 ? beforeEnt : otherEnt,
+          slot === 0 ? otherEnt : beforeEnt,
+          idx0,
+          idx1,
+        );
+        let bestPiece: LineEntity | ArcEntity = pieces[0];
+        let bestErr = Infinity;
+        for (const pc of pieces) {
+          const err = maxFiniteTangentError(
+            slot === 0 ? pc : otherEnt,
+            slot === 0 ? otherEnt : pc,
+            idx0,
+            idx1,
+          );
+          if (err < bestErr) {
+            bestErr = err;
+            bestPiece = pc;
+          }
+        }
+        if (bestErr > 1e-3 && bestErr > beforeErr + 1e-4) {
+          changed = true;
+          continue;
+        }
+        if (bestPiece.id !== id) {
+          changed = true;
+          nextConstraints.push({
+            ...c,
+            entityIds: c.entityIds.map((eid) => (eid === id ? bestPiece.id : eid)),
+          });
+          continue;
+        }
+      }
+      nextConstraints.push(c);
+      continue;
+    }
+
+    const isPointIndexed =
+      PEDIT_POINT_INDEXED_KINDS.has(c.kind) ||
+      ((c.kind === 'horizontal' || c.kind === 'vertical') && c.entityIds.length >= 2);
+    if (isPointIndexed) {
+      const pts = c.pointIndices;
+      let drop = false;
+      let resolvedPts: number[] | null = pts ? pts.slice() : null;
+      const nextEntityIds = c.entityIds.slice();
+      if (pts && pts.length > 0) {
+        for (let slot = 0; slot < c.entityIds.length; slot++) {
+          if (c.entityIds[slot] !== id) continue;
+          const oldIdx = pts[slot] ?? 0;
+          const oldPt = ptAt(beforeEnt, oldIdx);
+          const hit = oldPt ? findPointOnPieces(oldPt, oldIdx === 2) : null;
+          if (!hit) {
+            drop = true;
+            break;
+          }
+          nextEntityIds[slot] = hit.piece.id;
+          resolvedPts![slot] = hit.idx;
+        }
+      } else if ((c.kind === 'coincident' || c.kind === 'smooth') && c.entityIds.length === 2) {
+        const slot = c.entityIds[0] === id ? 0 : 1;
+        const otherId = c.entityIds[1 - slot];
+        const otherEnt = otherId === id ? beforeEnt : doc.entities.find((e) => e.id === otherId);
+        if (otherEnt && resolveUnindexedPair) {
+          const [iA, iB] = resolveUnindexedPair(
+            slot === 0 ? beforeEnt : otherEnt,
+            slot === 0 ? otherEnt : beforeEnt,
+            c.kind === 'coincident',
+          );
+          const myIdx = slot === 0 ? iA : iB;
+          const oldPt = ptAt(beforeEnt, myIdx);
+          const hit = oldPt ? findPointOnPieces(oldPt, myIdx === 2) : null;
+          if (!hit) {
+            drop = true;
+          } else {
+            nextEntityIds[slot] = hit.piece.id;
+            if (hit.piece.id !== id || hit.idx !== myIdx) {
+              resolvedPts = slot === 0 ? [hit.idx, iB] : [iA, hit.idx];
+            }
+          }
+        } else {
+          drop = true;
+        }
+      } else {
+        const defaultIdx = beforeEnt.type === 'arc' ? 2 : 0;
+        const oldPt = ptAt(beforeEnt, defaultIdx);
+        const hit = oldPt ? findPointOnPieces(oldPt, defaultIdx === 2) : null;
+        if (!hit) {
+          drop = true;
+        } else {
+          for (let slot = 0; slot < c.entityIds.length; slot++) {
+            if (c.entityIds[slot] === id) nextEntityIds[slot] = hit.piece.id;
+          }
+          if (hit.idx !== defaultIdx) {
+            resolvedPts = c.entityIds.map((eid) => {
+              if (eid === id) return hit.idx;
+              const oe = doc.entities.find((e) => e.id === eid);
+              return oe && (oe.type === 'arc' || oe.type === 'circle') ? 2 : 0;
+            });
+          }
+        }
+      }
+      if (drop) {
+        changed = true;
+        continue;
+      }
+      const idChanged = nextEntityIds.some((eid, idx) => eid !== c.entityIds[idx]);
+      const ptsChanged = resolvedPts !== null && (!pts || resolvedPts.some((v, idx) => v !== pts[idx]));
+      if (idChanged || ptsChanged) {
+        changed = true;
+        nextConstraints.push({
+          ...c,
+          entityIds: nextEntityIds,
+          ...(resolvedPts ? { pointIndices: resolvedPts } : {}),
+        });
+        continue;
+      }
+    }
+    nextConstraints.push(c);
+  }
+  return changed ? { ...doc, constraints: nextConstraints } : doc;
+}
+
 /**
  * FR-011: Advanced PEDIT operations (Fit, Spline, Decurve, Edit Vertex, Join).
  */
@@ -1019,13 +3084,93 @@ export function peditAdvanced(
     | { kind: 'spline'; subdivisions?: number }
     | { kind: 'editVertex'; index: number; action: 'move' | 'delete' | 'insert'; point?: Point2D }
     | { kind: 'join'; candidateIds: string[] },
+  resolveUnindexedPair?: (a: CadEntity, b: CadEntity, includeCenter: boolean) => [number, number],
 ): { doc: CadDocument; entity: PolylineEntity | null } {
+  const pruneWorsenedPolyBulgeConstraints = (baseDoc: CadDocument, beforePoly: PolylineEntity, afterPoly: PolylineEntity): CadDocument => {
+    const cons = baseDoc.constraints;
+    if (!cons || cons.length === 0) return baseDoc;
+    const n = beforePoly.vertices.length;
+    const edgeCount = beforePoly.closed ? n : Math.max(0, n - 1);
+    const vertexBulgeChanged = (vIdx: number): boolean => {
+      if (n < 2) return false;
+      const vi = ((vIdx % n) + n) % n;
+      if (vi < edgeCount) {
+        const ob = beforePoly.vertices[vi]?.bulge ?? 0;
+        const nb = afterPoly.vertices[vi]?.bulge ?? 0;
+        if (Math.abs(ob - nb) > 1e-6) return true;
+      }
+      if (beforePoly.closed || vi > 0) {
+        const prevEdge = (vi - 1 + n) % n;
+        if (prevEdge < edgeCount) {
+          const ob = beforePoly.vertices[prevEdge]?.bulge ?? 0;
+          const nb = afterPoly.vertices[prevEdge]?.bulge ?? 0;
+          if (Math.abs(ob - nb) > 1e-6) return true;
+        }
+      }
+      return false;
+    };
+    let changed = false;
+    const kept = cons.filter((c) => {
+      if (!c.entityIds.includes(beforePoly.id) || c.entityIds.length !== 2) return true;
+      if (c.kind === 'tangent') {
+        const slot = c.entityIds[0] === beforePoly.id ? 0 : 1;
+        const otherId = c.entityIds[1 - slot];
+        const otherEnt = otherId === beforePoly.id ? afterPoly : baseDoc.entities.find((e) => e.id === otherId);
+        const otherBefore = otherId === beforePoly.id ? beforePoly : otherEnt;
+        if (!otherEnt || !otherBefore) return true;
+        const idx0 = c.pointIndices?.[0] ?? 0;
+        const idx1 = c.pointIndices?.[1] ?? 0;
+        const beforeErr = maxFiniteTangentError(
+          slot === 0 ? beforePoly : otherBefore,
+          slot === 0 ? otherBefore : beforePoly,
+          idx0,
+          idx1,
+        );
+        const afterErr = maxFiniteTangentError(
+          slot === 0 ? afterPoly : otherEnt,
+          slot === 0 ? otherEnt : afterPoly,
+          idx0,
+          idx1,
+        );
+        if (afterErr > 1e-3 && afterErr > beforeErr + 1e-4) {
+          changed = true;
+          return false;
+        }
+      } else if (c.kind === 'smooth') {
+        // Check EVERY slot referencing `beforePoly.id` (including self-smooth where both slots reference it!).
+        for (let slot = 0; slot < c.entityIds.length; slot++) {
+          if (c.entityIds[slot] !== beforePoly.id) continue;
+          let polyIdx = c.pointIndices?.[slot];
+          if (polyIdx === undefined && resolveUnindexedPair) {
+            const otherId = c.entityIds[1 - slot];
+            const otherBefore = otherId === beforePoly.id ? beforePoly : baseDoc.entities.find((e) => e.id === otherId);
+            if (otherBefore) {
+              const [iA, iB] = resolveUnindexedPair(
+                slot === 0 ? beforePoly : otherBefore,
+                slot === 0 ? otherBefore : beforePoly,
+                false,
+              );
+              polyIdx = slot === 0 ? iA : iB;
+            }
+          }
+          if (polyIdx === undefined || vertexBulgeChanged(polyIdx)) {
+            changed = true;
+            return false;
+          }
+        }
+      }
+      return true;
+    });
+    return changed ? { ...baseDoc, constraints: kept } : baseDoc;
+  };
+
   if (op.kind === 'decurve') {
     const updated: PolylineEntity = {
       ...pl,
       vertices: pl.vertices.map((v) => ({ x: v.x, y: v.y, bulge: 0 })),
     };
-    return { doc: { ...doc, entities: doc.entities.map((e) => (e.id === pl.id ? updated : e)) }, entity: updated };
+    const nextDoc: CadDocument = { ...doc, entities: doc.entities.map((e) => (e.id === pl.id ? updated : e)) };
+    return { doc: pruneWorsenedPolyBulgeConstraints(nextDoc, pl, updated), entity: updated };
   }
 
   if (op.kind === 'fit') {
@@ -1043,7 +3188,8 @@ export function peditAdvanced(
       return { x: v.x, y: v.y, bulge: Math.tan(Math.max(-Math.PI / 2, Math.min(Math.PI / 2, da * 0.25))) };
     });
     const updated: PolylineEntity = { ...pl, vertices: verts };
-    return { doc: { ...doc, entities: doc.entities.map((e) => (e.id === pl.id ? updated : e)) }, entity: updated };
+    const nextDoc: CadDocument = { ...doc, entities: doc.entities.map((e) => (e.id === pl.id ? updated : e)) };
+    return { doc: pruneWorsenedPolyBulgeConstraints(nextDoc, pl, updated), entity: updated };
   }
 
   if (op.kind === 'spline') {
@@ -1065,31 +3211,178 @@ export function peditAdvanced(
       pts = next;
     }
     const updated: PolylineEntity = { ...pl, vertices: pts.map((p) => ({ x: p.x, y: p.y })) };
-    return { doc: { ...doc, entities: doc.entities.map((e) => (e.id === pl.id ? updated : e)) }, entity: updated };
+    const nextDoc: CadDocument = { ...doc, entities: doc.entities.map((e) => (e.id === pl.id ? updated : e)) };
+    // Chaikin cuts off all corners of a closed polyline and all interior corners of an open polyline,
+    // retaining only endpoints `0 -> 0` and `(n-1) -> (newLen-1)` on open polylines (no original edges survive).
+    const vertexMap = new Map<number, number>();
+    if (!pl.closed && pl.vertices.length >= 2 && updated.vertices.length >= 2) {
+      vertexMap.set(0, 0);
+      vertexMap.set(pl.vertices.length - 1, updated.vertices.length - 1);
+    }
+    const remappedDoc = remapPolylineConstraintsAfterTopologyChange(
+      nextDoc,
+      pl,
+      updated,
+      vertexMap,
+      new Map<number, number>(),
+      resolveUnindexedPair,
+    );
+    // Chaikin smoothing strips bulges on open endpoints 0 and (n-1); prune `smooth` if those endpoint tangents changed!
+    let finalSplineDoc = remappedDoc;
+    if (!pl.closed && pl.vertices.length >= 2 && (remappedDoc.constraints?.length ?? 0) > 0) {
+      const startBulged = Math.abs(pl.vertices[0]?.bulge ?? 0) > 1e-6;
+      const endBulged = Math.abs(pl.vertices[pl.vertices.length - 2]?.bulge ?? 0) > 1e-6;
+      const lastNewIdx = updated.vertices.length - 1;
+      if (startBulged || endBulged) {
+        const filtered = (remappedDoc.constraints ?? []).filter((c) => {
+          if (c.kind !== 'smooth' || !c.entityIds.includes(pl.id)) return true;
+          for (let slot = 0; slot < c.entityIds.length; slot++) {
+            if (c.entityIds[slot] !== pl.id) continue;
+            const idx = c.pointIndices?.[slot];
+            if (idx === undefined) return false;
+            if ((startBulged && idx === 0) || (endBulged && idx === lastNewIdx)) return false;
+          }
+          return true;
+        });
+        if (filtered.length !== (remappedDoc.constraints?.length ?? 0)) {
+          finalSplineDoc = { ...remappedDoc, constraints: filtered };
+        }
+      }
+    }
+    return { doc: finalSplineDoc, entity: updated };
   }
 
   if (op.kind === 'editVertex') {
     const verts = pl.vertices.map((v) => ({ ...v }));
-    const idx = Math.max(0, Math.min(verts.length - 1, op.index));
+    const n = verts.length;
+    const idx = Math.max(0, Math.min(n - 1, op.index));
+    const vertexMap = new Map<number, number>();
+    const edgeMap = new Map<number, number>();
+    let topologyChanged = false;
     if (op.action === 'move' && op.point) {
       verts[idx] = { ...verts[idx], x: op.point.x, y: op.point.y };
-    } else if (op.action === 'delete' && verts.length > 2) {
+    } else if (op.action === 'delete' && n > 2) {
       verts.splice(idx, 1);
+      topologyChanged = true;
+      for (let i = 0; i < n; i++) {
+        if (i < idx) vertexMap.set(i, i);
+        else if (i > idx) vertexMap.set(i, i - 1);
+      }
+      const oldEdgeCount = pl.closed ? n : n - 1;
+      for (let e = 0; e < oldEdgeCount; e++) {
+        const eNext = (e + 1) % n;
+        if (e !== idx && eNext !== idx) {
+          const mappedStart = vertexMap.get(e);
+          if (mappedStart !== undefined) edgeMap.set(e, mappedStart);
+        }
+      }
     } else if (op.action === 'insert' && op.point) {
       verts.splice(idx + 1, 0, { x: op.point.x, y: op.point.y });
+      topologyChanged = true;
+      for (let i = 0; i < n; i++) {
+        vertexMap.set(i, i <= idx ? i : i + 1);
+      }
+      const oldEdgeCount = pl.closed ? n : n - 1;
+      for (let e = 0; e < oldEdgeCount; e++) {
+        if (e !== idx) {
+          const mappedStart = vertexMap.get(e);
+          if (mappedStart !== undefined) edgeMap.set(e, mappedStart);
+        }
+      }
     }
     const updated: PolylineEntity = { ...pl, vertices: verts };
-    return { doc: { ...doc, entities: doc.entities.map((e) => (e.id === pl.id ? updated : e)) }, entity: updated };
+    const nextDoc: CadDocument = { ...doc, entities: doc.entities.map((e) => (e.id === pl.id ? updated : e)) };
+    const remappedDoc = topologyChanged
+      ? remapPolylineConstraintsAfterTopologyChange(nextDoc, pl, updated, vertexMap, edgeMap, resolveUnindexedPair)
+      : nextDoc;
+    return { doc: remappedDoc, entity: updated };
   }
 
-  // join
-  const candidates = doc.entities.filter((e) => e.id === pl.id || op.candidateIds.includes(e.id));
-  const joined = joinEntities(candidates, 1e-3);
-  if (!joined || joined.joined.length === 0) return { doc, entity: pl };
-  const removed = new Set(joined.consumedIds);
-  const newPl = joined.joined[0];
+  // join: strictly join ONLY the connected chain containing `pl.id` in O(N) via endpoint spatial buckets!
+  if (pl.closed || pl.vertices.length < 2) return { doc, entity: pl };
+  const joinTol = 1e-3;
+  const cellSize = 1e-2;
+  const candSet = new Set(op.candidateIds);
+  const endpointsOf = (e: CadEntity): [Point2D, Point2D] | null => {
+    if (e.type === 'line') return [e.p1, e.p2];
+    if (e.type === 'arc') {
+      return [
+        pt(e.center.x + e.radius * Math.cos(e.startAngle), e.center.y + e.radius * Math.sin(e.startAngle)),
+        pt(e.center.x + e.radius * Math.cos(e.endAngle), e.center.y + e.radius * Math.sin(e.endAngle)),
+      ];
+    }
+    if (e.type === 'polyline' && !e.closed && e.vertices.length >= 2) {
+      return [e.vertices[0], e.vertices[e.vertices.length - 1]];
+    }
+    return null;
+  };
+  const cellKey = (cx: number, cy: number) => `${cx},${cy}`;
+  const buckets = new Map<string, Array<{ ent: CadEntity; ep: [Point2D, Point2D] }>>();
+  for (const e of doc.entities) {
+    if (e.id === pl.id || !candSet.has(e.id)) continue;
+    const ep = endpointsOf(e);
+    if (!ep) continue;
+    const item = { ent: e, ep };
+    for (const p of ep) {
+      const k = cellKey(Math.floor(p.x / cellSize), Math.floor(p.y / cellSize));
+      let arr = buckets.get(k);
+      if (!arr) {
+        arr = [];
+        buckets.set(k, arr);
+      }
+      arr.push(item);
+    }
+  }
+  const visitedIds = new Set<string>([pl.id]);
+  const reachable: CadEntity[] = [pl];
+  const queuePts: Point2D[] = [pl.vertices[0], pl.vertices[pl.vertices.length - 1]];
+  let qHead = 0;
+  while (qHead < queuePts.length) {
+    const curPt = queuePts[qHead++];
+    const cx = Math.floor(curPt.x / cellSize);
+    const cy = Math.floor(curPt.y / cellSize);
+    for (let dx = -1; dx <= 1; dx++) {
+      for (let dy = -1; dy <= 1; dy++) {
+        const list = buckets.get(cellKey(cx + dx, cy + dy));
+        if (!list) continue;
+        for (let k = 0; k < list.length; k++) {
+          const item = list[k];
+          if (visitedIds.has(item.ent.id)) {
+            list[k] = list[list.length - 1];
+            list.pop();
+            k--;
+            continue;
+          }
+          const hit0 = dist(curPt, item.ep[0]) <= joinTol;
+          const hit1 = !hit0 && dist(curPt, item.ep[1]) <= joinTol;
+          if (hit0 || hit1) {
+            visitedIds.add(item.ent.id);
+            reachable.push(item.ent);
+            queuePts.push(hit0 ? item.ep[1] : item.ep[0]);
+            list[k] = list[list.length - 1];
+            list.pop();
+            k--;
+          }
+        }
+      }
+    }
+  }
+  if (reachable.length < 2) return { doc, entity: pl };
+  const joined = joinEntities(reachable, joinTol);
+  const plChainIdx = joined.consumedIdsByChain.findIndex((ids) => ids.has(pl.id));
+  if (plChainIdx === -1) return { doc, entity: pl };
+  const removed = joined.consumedIdsByChain[plChainIdx];
+  const newPl = joined.joined[plChainIdx];
+  const nextConstraints =
+    doc.constraints && doc.constraints.length > 0
+      ? doc.constraints.filter((c) => c.entityIds.every((eid) => !removed.has(eid)))
+      : doc.constraints;
   return {
-    doc: { ...doc, entities: [...doc.entities.filter((e) => !removed.has(e.id)), ...joined.joined] },
+    doc: {
+      ...doc,
+      entities: [...doc.entities.filter((e) => !removed.has(e.id)), newPl],
+      ...(nextConstraints !== doc.constraints ? { constraints: nextConstraints } : {}),
+    },
     entity: newPl,
   };
 }

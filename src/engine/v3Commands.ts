@@ -35,9 +35,11 @@ import {
   createQuickDimensions,
   createSuperHatchPattern,
   detectEnclosedLoops,
+  DimensionalConstraintKind,
   entityDistanceToPoint,
   explodeTextToPolylines,
   flattenDocument2D,
+  GeometricConstraintKind,
   GradientEntity,
   isEntityLocked,
   isEntityVisible,
@@ -47,6 +49,8 @@ import {
   layerMerge,
   layerThawAll,
   makeBaseProps,
+  ParametricConstraint,
+  pickBestEntity,
   RegionEntity,
   resolveDynamicInsertEntities,
   selectEntitiesByFence,
@@ -57,7 +61,19 @@ import {
   syncBlockAttributes,
   transformEntityByMatrix,
 } from '@core/index';
-import { autoConstrainEntities, bindDimensionAssociations, deleteConstraintsForEntities, solveConstraints } from '@parametric/index';
+import {
+  analyzeParametricDof,
+  autoConstrainEntities,
+  bindDimensionAssociations,
+  closestEndpointIndex,
+  closestPolylineEdgeIndices,
+  deleteConstraintsForEntities,
+  isEntityCompatibleForConstraint,
+  measureConstraintDefaultValue,
+  remapConstraintsAfterReverse,
+  solveConstraints,
+  solveConstraintsSafe,
+} from '@parametric/index';
 import type { ActiveCommandState, CommandActionResult, CommandPreview } from './commandRunner';
 
 function entityToClosedLoops(ent: CadEntity): Point2D[][] | null {
@@ -127,6 +143,543 @@ function getEndpointAndTangent(ent: CadEntity, nearPt: Point2D): { point: Point2
   return null;
 }
 
+const DIRECT_GEOM_CONSTRAINTS: Record<
+  string,
+  { kind: GeometricConstraintKind; arity: 1 | 2 | 3; label: string }
+> = {
+  GCHORIZONTAL: { kind: 'horizontal', arity: 1, label: 'Horizontal' },
+  GCVERTICAL: { kind: 'vertical', arity: 1, label: 'Vertical' },
+  GCFIX: { kind: 'fix', arity: 1, label: 'Fix' },
+  GCCOINCIDENT: { kind: 'coincident', arity: 2, label: 'Coincident' },
+  GCPARALLEL: { kind: 'parallel', arity: 2, label: 'Parallel' },
+  GCPERPENDICULAR: { kind: 'perpendicular', arity: 2, label: 'Perpendicular' },
+  GCTANGENT: { kind: 'tangent', arity: 2, label: 'Tangent' },
+  GCCONCENTRIC: { kind: 'concentric', arity: 2, label: 'Concentric' },
+  GCEQUAL: { kind: 'equal', arity: 2, label: 'Equal' },
+  GCCOLLINEAR: { kind: 'collinear', arity: 2, label: 'Collinear' },
+  GCSMOOTH: { kind: 'smooth', arity: 2, label: 'Smooth' },
+  GCSYMMETRIC: { kind: 'symmetric', arity: 3, label: 'Symmetric' },
+};
+
+const DIRECT_DIM_CONSTRAINTS: Record<
+  string,
+  { kind: DimensionalConstraintKind; label: string; allowTwo: boolean }
+> = {
+  DCDISTANCE: { kind: 'distance', label: 'Distance', allowTwo: true },
+  DCHORIZ: { kind: 'horizontalDist', label: 'Horiz Dist', allowTwo: true },
+  DCVERT: { kind: 'verticalDist', label: 'Vert Dist', allowTwo: true },
+  DCRADIUS: { kind: 'radius', label: 'Radius', allowTwo: false },
+  DCDIAMETER: { kind: 'diameter', label: 'Diameter', allowTwo: false },
+  DCANGLE: { kind: 'angle', label: 'Angle', allowTwo: true },
+};
+
+export const DIRECT_GEOM_CONSTRAINT_NAMES = new Set(Object.keys(DIRECT_GEOM_CONSTRAINTS));
+export const DIRECT_DIM_CONSTRAINT_NAMES = new Set(Object.keys(DIRECT_DIM_CONSTRAINTS));
+
+function applyAutoConstraintsFast(
+  baseDoc: CadDocument,
+  candidates: readonly ParametricConstraint[],
+): { doc: CadDocument; acceptedCount: number; skippedByBudget: number } {
+  const baseConstraints = baseDoc.constraints ?? [];
+  const entityMap = new Map<string, CadEntity>();
+  for (const e of baseDoc.entities) entityMap.set(e.id, e);
+
+  const candidateEntityIds = new Set<string>();
+  for (const c of candidates) {
+    for (const id of c.entityIds) candidateEntityIds.add(id);
+  }
+  if (candidateEntityIds.size === 0) return { doc: baseDoc, acceptedCount: 0, skippedByBudget: 0 };
+
+  // 1. Identify pre-existing broken constraint components ONLY among base components touched by `candidates`!
+  //    Single-pass Union-Find over `baseConstraints` in O(C_base) so unrelated components (e.g. 10,000 fixed lines)
+  //    are never extracted or solved when only 2 free lines are selected!
+  const brokenBaseEntityIds = new Set<string>();
+  const baseParent = new Map<string, string>();
+  const baseFind = (x: string): string => {
+    let r = x;
+    while (baseParent.has(r) && baseParent.get(r) !== r) r = baseParent.get(r)!;
+    let cur = x;
+    while (cur !== r) {
+      const nxt = baseParent.get(cur)!;
+      baseParent.set(cur, r);
+      cur = nxt;
+    }
+    return r;
+  };
+  const baseUnion = (a: string, b: string) => {
+    const ra = baseFind(a);
+    const rb = baseFind(b);
+    if (ra !== rb) baseParent.set(ra, rb);
+  };
+  if (baseConstraints.length > 0) {
+    for (const c of baseConstraints) {
+      if (c.entityIds.length === 0) continue;
+      const first = c.entityIds[0];
+      if (!baseParent.has(first)) baseParent.set(first, first);
+      for (let i = 1; i < c.entityIds.length; i++) {
+        const id = c.entityIds[i];
+        if (!baseParent.has(id)) baseParent.set(id, id);
+        baseUnion(first, id);
+      }
+    }
+    const touchedBaseRoots = new Set<string>();
+    for (const id of candidateEntityIds) {
+      if (baseParent.has(id)) touchedBaseRoots.add(baseFind(id));
+    }
+    if (touchedBaseRoots.size > 0) {
+      const baseCompCons = new Map<string, ParametricConstraint[]>();
+      const baseCompEntIds = new Map<string, Set<string>>();
+      for (const c of baseConstraints) {
+        if (c.entityIds.length === 0) continue;
+        const root = baseFind(c.entityIds[0]);
+        if (!touchedBaseRoots.has(root)) continue;
+        let cArr = baseCompCons.get(root);
+        if (!cArr) {
+          cArr = [];
+          baseCompCons.set(root, cArr);
+        }
+        cArr.push(c);
+        let eSet = baseCompEntIds.get(root);
+        if (!eSet) {
+          eSet = new Set<string>();
+          baseCompEntIds.set(root, eSet);
+        }
+        for (const id of c.entityIds) eSet.add(id);
+      }
+      for (const [root, compCons] of baseCompCons.entries()) {
+        const compEntIdSet = baseCompEntIds.get(root)!;
+        const compEnts: CadEntity[] = [];
+        for (const id of compEntIdSet) {
+          const ent = entityMap.get(id);
+          if (ent) compEnts.push(ent);
+        }
+        const baseSolved = solveConstraintsSafe({ ...baseDoc, entities: compEnts, constraints: compCons });
+        if (baseSolved.rolledBack) {
+          for (const id of compEntIdSet) brokenBaseEntityIds.add(id);
+        }
+      }
+    }
+  }
+
+  // 2. Identify fixed/locked entities (matching solver.ts: ANY `fix` constraint locks the entity, even if indexed!),
+  //    all entities participating in any existing base constraint, and existing single-entity base constraints.
+  const fixedIds = new Set<string>();
+  const baseConstrainedIds = new Set<string>();
+  const baseSingleByEnt = new Map<string, ParametricConstraint[]>();
+  for (const c of baseConstraints) {
+    if (c.kind === 'fix') {
+      for (const id of c.entityIds) fixedIds.add(id);
+    }
+    for (const id of c.entityIds) baseConstrainedIds.add(id);
+    if (c.entityIds.length === 1 && candidateEntityIds.has(c.entityIds[0])) {
+      const eid = c.entityIds[0];
+      const arr = baseSingleByEnt.get(eid);
+      if (arr) arr.push(c);
+      else baseSingleByEnt.set(eid, [c]);
+    }
+  }
+  for (const id of candidateEntityIds) {
+    const ent = entityMap.get(id);
+    if (ent && isEntityLocked(ent, baseDoc)) {
+      fixedIds.add(id);
+      baseConstrainedIds.add(id);
+    }
+  }
+
+  // 16 iterations lets balanced Gauss-Seidel (0.5 step) converge mixed (fixed, free) coincidences in ~4 iters,
+  // while fixed-only / fixed-to-fixed unsatisfiable checks still exit immediately on iter 0!
+  const isMiniSatisfied = (ents: CadEntity[], cons: ParametricConstraint[]): boolean => {
+    const mini = solveConstraints({ ...baseDoc, entities: ents, constraints: cons }, 16, 1e-6, {
+      skipAssociativeSync: true,
+    });
+    return mini.converged && Number.isFinite(mini.maxError);
+  };
+
+  // Pre-filter candidates touching broken base components, unsatisfiable fixed/locked entities,
+  // or conflicting existing single-entity base constraints (e.g. verticalDist=9e-6 vs horizontal) in O(1) each!
+  const filteredCandidates: ParametricConstraint[] = [];
+  for (const c of candidates) {
+    if (c.entityIds.length === 0) continue;
+    if (brokenBaseEntityIds.size > 0 && c.entityIds.some((id) => brokenBaseEntityIds.has(id))) continue;
+    if (c.entityIds.length === 1) {
+      const eid = c.entityIds[0];
+      const existingSingle = baseSingleByEnt.get(eid);
+      if (fixedIds.has(eid) || (existingSingle && existingSingle.length > 0)) {
+        const ent = entityMap.get(eid);
+        if (!ent) continue;
+        const miniCons: ParametricConstraint[] = [];
+        if (fixedIds.has(eid)) {
+          miniCons.push({ id: '_fx0', category: 'geometric', kind: 'fix', entityIds: [eid] });
+        }
+        if (existingSingle) {
+          for (const ec of existingSingle) miniCons.push(ec);
+        }
+        miniCons.push(c);
+        if (!isMiniSatisfied([ent], miniCons)) continue;
+      }
+    } else if (c.entityIds.length === 2 && fixedIds.has(c.entityIds[0]) && fixedIds.has(c.entityIds[1])) {
+      const e1 = entityMap.get(c.entityIds[0]);
+      const e2 = entityMap.get(c.entityIds[1]);
+      if (
+        !e1 ||
+        !e2 ||
+        !isMiniSatisfied(
+          [e1, e2],
+          [
+            { id: '_fx0', category: 'geometric', kind: 'fix', entityIds: [e1.id] },
+            { id: '_fx1', category: 'geometric', kind: 'fix', entityIds: [e2.id] },
+            c,
+          ],
+        )
+      ) {
+        continue;
+      }
+    }
+    filteredCandidates.push(c);
+  }
+  if (filteredCandidates.length === 0) return { doc: baseDoc, acceptedCount: 0, skippedByBudget: 0 };
+
+  // 3. Group surviving candidates into connected components over (existing ∪ filteredCandidates) via Union-Find.
+  const parent = new Map<string, string>();
+  const find = (x: string): string => {
+    let r = x;
+    while (parent.has(r) && parent.get(r) !== r) r = parent.get(r)!;
+    let cur = x;
+    while (cur !== r) {
+      const nxt = parent.get(cur)!;
+      parent.set(cur, r);
+      cur = nxt;
+    }
+    return r;
+  };
+  const union = (a: string, b: string) => {
+    const ra = find(a);
+    const rb = find(b);
+    if (ra !== rb) parent.set(ra, rb);
+  };
+  const linkConstraint = (c: ParametricConstraint) => {
+    if (c.entityIds.length === 0) return;
+    const first = c.entityIds[0];
+    if (!parent.has(first)) parent.set(first, first);
+    for (let i = 1; i < c.entityIds.length; i++) {
+      const id = c.entityIds[i];
+      if (!parent.has(id)) parent.set(id, id);
+      union(first, id);
+    }
+  };
+  for (const c of baseConstraints) linkConstraint(c);
+  for (const c of filteredCandidates) linkConstraint(c);
+
+  const groups = new Map<string, { entityIds: Set<string>; candidates: ParametricConstraint[] }>();
+  for (const c of filteredCandidates) {
+    const root = find(c.entityIds[0]);
+    let g = groups.get(root);
+    if (!g) {
+      g = { entityIds: new Set<string>(), candidates: [] };
+      groups.set(root, g);
+    }
+    g.candidates.push(c);
+    for (const id of c.entityIds) g.entityIds.add(id);
+  }
+
+  // Stack-safe array append helper (avoids `push(...batch)` RangeError on >100k constraints!).
+  const appendAll = <T>(dst: T[], src: readonly T[]): void => {
+    for (let i = 0; i < src.length; i++) dst.push(src[i]);
+  };
+
+  // Binary-split batch validation on an isolated component sub-document with bounded solve budget.
+  const MAX_BATCH_SOLVES = 48;
+  const validateBatch = (
+    subDoc: CadDocument,
+    batch: readonly ParametricConstraint[],
+    acceptedOut: ParametricConstraint[],
+    budget: { solves: number; skipped: number },
+  ): CadDocument => {
+    if (batch.length === 0) return subDoc;
+    if (budget.solves >= MAX_BATCH_SOLVES) {
+      budget.skipped += batch.length;
+      return subDoc;
+    }
+    budget.solves++;
+    const nextCons = (subDoc.constraints ?? []).slice();
+    appendAll(nextCons, batch);
+    const trial: CadDocument = { ...subDoc, constraints: nextCons };
+    const solved = solveConstraintsSafe(trial);
+    if (!solved.rolledBack) {
+      appendAll(acceptedOut, batch);
+      return solved.doc;
+    }
+    if (batch.length === 1) return subDoc;
+    if (budget.solves >= MAX_BATCH_SOLVES) {
+      budget.skipped += batch.length;
+      return subDoc;
+    }
+    const mid = Math.floor(batch.length / 2);
+    const afterLeft = validateBatch(subDoc, batch.slice(0, mid), acceptedOut, budget);
+    return validateBatch(afterLeft, batch.slice(mid), acceptedOut, budget);
+  };
+
+  // Single-pass partitioning of base constraints into ONLY the active candidate groups in O(C_base)
+  // (avoids O(G * (E + C_base)) per-group adjacency rebuilds when many disjoint candidate groups exist!).
+  const groupBaseCons = new Map<string, ParametricConstraint[]>();
+  const groupAllEntIds = new Map<string, Set<string>>();
+  for (const [root, g] of groups.entries()) {
+    groupAllEntIds.set(root, new Set<string>(g.entityIds));
+  }
+  for (const c of baseConstraints) {
+    if (c.entityIds.length === 0) continue;
+    const root = find(c.entityIds[0]);
+    const eSet = groupAllEntIds.get(root);
+    if (!eSet) continue;
+    let cArr = groupBaseCons.get(root);
+    if (!cArr) {
+      cArr = [];
+      groupBaseCons.set(root, cArr);
+    }
+    cArr.push(c);
+    for (const id of c.entityIds) eSet.add(id);
+  }
+
+  const finalSolvedById = new Map<string, CadEntity>();
+  const allAccepted: ParametricConstraint[] = [];
+  let skippedByBudget = 0;
+
+  for (const [root, g] of groups.entries()) {
+    const compEntIds = groupAllEntIds.get(root)!;
+    const subEntities: CadEntity[] = [];
+    for (const id of compEntIds) {
+      const ent = entityMap.get(id);
+      if (ent) subEntities.push(ent);
+    }
+    const acceptedInGroup: ParametricConstraint[] = [];
+    const cleanSingle: ParametricConstraint[] = [];
+    const mixedSingle: ParametricConstraint[] = [];
+    const cleanMulti: ParametricConstraint[] = [];
+    const mixedMultiRaw: ParametricConstraint[] = [];
+    for (const c of g.candidates) {
+      const touchesBase = c.entityIds.some((id) => baseConstrainedIds.has(id));
+      if (c.entityIds.length <= 1) {
+        if (touchesBase) mixedSingle.push(c);
+        else cleanSingle.push(c);
+      } else {
+        if (touchesBase) mixedMultiRaw.push(c);
+        else cleanMulti.push(c);
+      }
+    }
+
+    const budget = { solves: 0, skipped: 0 };
+    // Validate clean free entities (single then pairs) on a clean-only sub-doc FIRST, and base-constrained
+    // single candidates on a base-only sub-doc (disjoint until mixedMulti!), so failing base-constrained
+    // solves never re-evaluate O(N_free^2) clean parallel pairs!
+    const cleanEntities: CadEntity[] = [];
+    const baseEntities: CadEntity[] = [];
+    for (const ent of subEntities) {
+      if (baseConstrainedIds.has(ent.id)) baseEntities.push(ent);
+      else cleanEntities.push(ent);
+    }
+    let cleanSubDoc: CadDocument = { ...baseDoc, entities: cleanEntities, constraints: [] };
+    cleanSubDoc = validateBatch(cleanSubDoc, cleanSingle, acceptedInGroup, budget);
+    cleanSubDoc = validateBatch(cleanSubDoc, cleanMulti, acceptedInGroup, budget);
+
+    let mixedBaseDoc: CadDocument = { ...baseDoc, entities: baseEntities, constraints: groupBaseCons.get(root) ?? [] };
+    mixedBaseDoc = validateBatch(mixedBaseDoc, mixedSingle, acceptedInGroup, budget);
+
+    const mergedSubEntities = cleanSubDoc.entities.concat(mixedBaseDoc.entities);
+    const mergedSubCons = (mixedBaseDoc.constraints ?? []).slice();
+    appendAll(mergedSubCons, cleanSubDoc.constraints ?? []);
+    let subDoc: CadDocument = { ...baseDoc, entities: mergedSubEntities, constraints: mergedSubCons };
+
+    // Pre-filter pair candidates touching fixed/locked entities or entities with existing single-entity
+    // constraints (e.g. verticalDist=9e-6) against already-accepted single-entity constraints — skip if budget spent!
+    let survivingMixedMulti = mixedMultiRaw;
+    if (
+      mixedMultiRaw.length > 0 &&
+      budget.solves < MAX_BATCH_SOLVES &&
+      (fixedIds.size > 0 || baseSingleByEnt.size > 0)
+    ) {
+      const subEntMap = new Map<string, CadEntity>();
+      for (const e of subDoc.entities) subEntMap.set(e.id, e);
+      const singleByEnt = new Map<string, ParametricConstraint[]>();
+      for (const c of subDoc.constraints ?? []) {
+        if (c.entityIds.length === 1) {
+          const eid = c.entityIds[0];
+          const arr = singleByEnt.get(eid);
+          if (arr) arr.push(c);
+          else singleByEnt.set(eid, [c]);
+        }
+      }
+      survivingMixedMulti = [];
+      for (const c of mixedMultiRaw) {
+        if (c.entityIds.length === 2) {
+          const id0 = c.entityIds[0];
+          const id1 = c.entityIds[1];
+          const f0 = fixedIds.has(id0);
+          const f1 = fixedIds.has(id1);
+          const hasBaseSingle0 = baseSingleByEnt.has(id0);
+          const hasBaseSingle1 = baseSingleByEnt.has(id1);
+          if (f0 !== f1 || hasBaseSingle0 || hasBaseSingle1) {
+            const e0 = subEntMap.get(id0);
+            const e1 = subEntMap.get(id1);
+            if (!e0 || !e1) continue;
+            const miniCons: ParametricConstraint[] = [];
+            if (f0) miniCons.push({ id: '_fx0', category: 'geometric', kind: 'fix', entityIds: [id0] });
+            if (f1) miniCons.push({ id: '_fx1', category: 'geometric', kind: 'fix', entityIds: [id1] });
+            const s0 = singleByEnt.get(id0);
+            if (s0) for (const sc of s0) miniCons.push(sc);
+            const s1 = singleByEnt.get(id1);
+            if (s1) for (const sc of s1) miniCons.push(sc);
+            miniCons.push(c);
+            if (!isMiniSatisfied([e0, e1], miniCons)) continue;
+          }
+        }
+        survivingMixedMulti.push(c);
+      }
+    }
+
+    subDoc = validateBatch(subDoc, survivingMixedMulti, acceptedInGroup, budget);
+    skippedByBudget += budget.skipped;
+
+    if (acceptedInGroup.length > 0) {
+      for (const e of subDoc.entities) finalSolvedById.set(e.id, e);
+      appendAll(allAccepted, acceptedInGroup);
+    }
+  }
+
+  if (allAccepted.length === 0) {
+    return { doc: baseDoc, acceptedCount: 0, skippedByBudget };
+  }
+  const mergedConstraints = baseConstraints.slice();
+  appendAll(mergedConstraints, allAccepted);
+  return {
+    doc: {
+      ...baseDoc,
+      entities: baseDoc.entities.map((e) => finalSolvedById.get(e.id) ?? e),
+      constraints: mergedConstraints,
+    },
+    acceptedCount: allAccepted.length,
+    skippedByBudget,
+  };
+}
+
+function applyDirectConstraintPatch(
+  doc: CadDocument,
+  constraintsToAdd: ParametricConstraint[],
+): { doc: CadDocument; warning?: string; rolledBack: boolean; redundant?: boolean } {
+  const newIds = new Set(constraintsToAdd.map((c) => c.id));
+  const withCon: CadDocument = {
+    ...doc,
+    constraints: [...(doc.constraints ?? []), ...constraintsToAdd],
+    settings: { ...doc.settings, showConstraints: true },
+  };
+  const dof = analyzeParametricDof(withCon);
+  const nonRedundant = constraintsToAdd.filter((c) => !dof.redundantConstraintIds.includes(c.id));
+  if (nonRedundant.length === 0 && newIds.size > 0) {
+    return { doc, warning: 'Constraint already exists (redundant — skipped).', rolledBack: true, redundant: true };
+  }
+  const cleanDoc: CadDocument =
+    nonRedundant.length === constraintsToAdd.length
+      ? withCon
+      : { ...doc, constraints: [...(doc.constraints ?? []), ...nonRedundant], settings: { ...doc.settings, showConstraints: true } };
+  const scopeEntityIds = new Set(nonRedundant.flatMap((c) => c.entityIds));
+  const solved = solveConstraintsSafe(
+    cleanDoc,
+    scopeEntityIds.size > 0 ? { scopeEntityIds } : undefined,
+  );
+  if (solved.rolledBack) {
+    return { doc, warning: solved.warning, rolledBack: true };
+  }
+  return { doc: solved.doc, rolledBack: false };
+}
+
+function buildGeomConstraintForSingle(
+  kind: GeometricConstraintKind,
+  e: CadEntity,
+  clickPt?: Point2D,
+): ParametricConstraint {
+  let pointIndices: number[] | undefined;
+  if ((kind === 'horizontal' || kind === 'vertical') && e.type === 'polyline' && clickPt) {
+    pointIndices = closestPolylineEdgeIndices(e, clickPt);
+  }
+  return {
+    id: createId('con'),
+    category: 'geometric',
+    kind,
+    entityIds: [e.id],
+    ...(pointIndices ? { pointIndices } : {}),
+  };
+}
+
+function buildGeomConstraintForPair(
+  kind: GeometricConstraintKind,
+  e1: CadEntity,
+  e2: CadEntity,
+  p1?: Point2D,
+  p2?: Point2D,
+  axisId?: string,
+): ParametricConstraint {
+  let pointIndices: number[] | undefined;
+  if ((kind === 'coincident' || kind === 'smooth') && p1 && p2) {
+    const i1 = closestEndpointIndex(e1, p1, kind === 'coincident');
+    const i2 = closestEndpointIndex(e2, p2, kind === 'coincident');
+    if (i1 !== undefined && i2 !== undefined) pointIndices = [i1, i2];
+  } else if (
+    (kind === 'parallel' || kind === 'perpendicular' || kind === 'collinear' || kind === 'equal' || kind === 'tangent') &&
+    (e1.type === 'polyline' || e2.type === 'polyline') &&
+    p1 &&
+    p2
+  ) {
+    const i1 = e1.type === 'polyline' ? (closestPolylineEdgeIndices(e1, p1)?.[0] ?? 0) : 0;
+    const i2 = e2.type === 'polyline' ? (closestPolylineEdgeIndices(e2, p2)?.[0] ?? 0) : 0;
+    pointIndices = [i1, i2];
+  }
+  return {
+    id: createId('con'),
+    category: 'geometric',
+    kind,
+    entityIds: axisId ? [e1.id, e2.id, axisId] : [e1.id, e2.id],
+    ...(pointIndices ? { pointIndices } : {}),
+  };
+}
+
+function deriveDimPointIndices(
+  kind: DimensionalConstraintKind,
+  entities: readonly CadEntity[],
+  clicks?: readonly Point2D[],
+): number[] | undefined {
+  if (!clicks || clicks.length === 0) return undefined;
+  if (entities.length === 1) {
+    const e = entities[0];
+    if (e.type === 'polyline' && (kind === 'distance' || kind === 'horizontalDist' || kind === 'verticalDist' || kind === 'angle')) {
+      return closestPolylineEdgeIndices(e, clicks[0]);
+    }
+    return undefined;
+  }
+  if (entities.length === 2 && clicks.length >= 2) {
+    if (kind === 'distance' || kind === 'horizontalDist' || kind === 'verticalDist') {
+      const i1 = closestEndpointIndex(entities[0], clicks[0], true);
+      const i2 = closestEndpointIndex(entities[1], clicks[1], true);
+      if (i1 !== undefined && i2 !== undefined) return [i1, i2];
+    } else if (kind === 'angle' && (entities[0].type === 'polyline' || entities[1].type === 'polyline')) {
+      const i1 = entities[0].type === 'polyline' ? (closestPolylineEdgeIndices(entities[0], clicks[0])?.[0] ?? 0) : 0;
+      const i2 = entities[1].type === 'polyline' ? (closestPolylineEdgeIndices(entities[1], clicks[1])?.[0] ?? 0) : 0;
+      return [i1, i2];
+    }
+  }
+  return undefined;
+}
+
+/** Resolve selected entities in user selection order (not document creation order!). */
+function orderedSelectedEntities(doc: CadDocument, selectedIds: ReadonlySet<string>): CadEntity[] {
+  if (selectedIds.size === 0) return [];
+  const byId = new Map(doc.entities.map((e) => [e.id, e]));
+  const out: CadEntity[] = [];
+  for (const id of selectedIds) {
+    const e = byId.get(id);
+    if (e && isEntityVisible(e, doc) && !isEntityLocked(e, doc)) out.push(e);
+  }
+  return out;
+}
+
 /**
  * Start any Free2dCad v3.0 command. Returns `null` if `cmd` is handled by core `commandRunner.ts`.
  */
@@ -135,6 +688,139 @@ export function tryStartV3Command(
   doc: CadDocument,
   selectedIds: ReadonlySet<string>,
 ): CommandActionResult | null {
+  // Never mutate base-model constraints while active TRACE markup overlay is enabled
+  if (
+    doc.activeTraceId &&
+    (DIRECT_GEOM_CONSTRAINT_NAMES.has(cmd) ||
+      DIRECT_DIM_CONSTRAINT_NAMES.has(cmd) ||
+      cmd === 'AUTOCONSTRAINT' ||
+      cmd === 'DELCONSTRAINT' ||
+      cmd === 'GEOMCONSTRAINT' ||
+      cmd === 'DIMCONSTRAINT')
+  ) {
+    return {
+      nextState: null,
+      logs: [`${cmd}: TRACE mode active — exit Trace to edit parametric constraints on the base drawing.`],
+    };
+  }
+
+  // Direct interactive canvas geometric constraint commands (GCHORIZONTAL, GCPERPENDICULAR, etc.)
+  const gcSpec = DIRECT_GEOM_CONSTRAINTS[cmd];
+  if (gcSpec) {
+    const orderedSel = orderedSelectedEntities(doc, selectedIds);
+    if (gcSpec.arity === 1) {
+      const compat = orderedSel.filter((e) => isEntityCompatibleForConstraint(gcSpec.kind, e, 0));
+      if (compat.length >= 1) {
+        const added: ParametricConstraint[] = compat.map((e) => buildGeomConstraintForSingle(gcSpec.kind, e));
+        const res = applyDirectConstraintPatch(doc, added);
+        if (res.rolledBack) {
+          return { nextState: null, logs: [`${cmd}: ${res.warning ?? 'Constraint conflict — not applied.'}`] };
+        }
+        return {
+          nextState: null,
+          docPatch: (d) => applyDirectConstraintPatch(d, added).doc,
+          pushUndo: true,
+          logs: [`${cmd}: Applied ${gcSpec.label} to ${compat.length} object(s) and solved.`],
+        };
+      }
+    }
+    if (gcSpec.arity === 2 && orderedSel.length === 2) {
+      const [e1, e2] = orderedSel;
+      if (
+        isEntityCompatibleForConstraint(gcSpec.kind, e1, 0) &&
+        isEntityCompatibleForConstraint(gcSpec.kind, e2, 1, [e1])
+      ) {
+        const c = buildGeomConstraintForPair(gcSpec.kind, e1, e2);
+        const res = applyDirectConstraintPatch(doc, [c]);
+        if (res.rolledBack) {
+          return { nextState: null, logs: [`${cmd}: ${res.warning ?? 'Constraint conflict — not applied.'}`] };
+        }
+        return {
+          nextState: null,
+          docPatch: (d) => applyDirectConstraintPatch(d, [c]).doc,
+          pushUndo: true,
+          logs: [`${cmd}: Applied ${gcSpec.label} between 2 objects and solved.`],
+        };
+      }
+    }
+    if (gcSpec.arity === 3 && orderedSel.length >= 2 && orderedSel.length <= 3) {
+      const [e1, e2, axis] = orderedSel;
+      const valid =
+        isEntityCompatibleForConstraint('symmetric', e1, 0) &&
+        isEntityCompatibleForConstraint('symmetric', e2, 1, [e1]) &&
+        (!axis || isEntityCompatibleForConstraint('symmetric', axis, 2, [e1, e2]));
+      if (valid) {
+        const c = buildGeomConstraintForPair('symmetric', e1, e2, undefined, undefined, axis?.id);
+        const res = applyDirectConstraintPatch(doc, [c]);
+        if (res.rolledBack) {
+          return { nextState: null, logs: [`${cmd}: ${res.warning ?? 'Constraint conflict — not applied.'}`] };
+        }
+        return {
+          nextState: null,
+          docPatch: (d) => applyDirectConstraintPatch(d, [c]).doc,
+          pushUndo: true,
+          logs: [`${cmd}: Applied Symmetric constraint and solved.`],
+        };
+      }
+    }
+    return {
+      nextState: {
+        name: cmd,
+        step: 0,
+        mode: 'PICK',
+        prompt:
+          gcSpec.arity === 1
+            ? `${cmd}: Click object to constrain ${gcSpec.label} (Esc/Enter to finish):`
+            : `${cmd}: Select first object for ${gcSpec.label} constraint:`,
+        options: [],
+        points: [],
+        entityIds: [],
+        clickPoints: [],
+      },
+    };
+  }
+
+  // Direct interactive canvas dimensional constraint commands (DCDISTANCE, DCRADIUS, DCANGLE, etc.)
+  const dcSpec = DIRECT_DIM_CONSTRAINTS[cmd];
+  if (dcSpec) {
+    const prec = doc.settings.precision;
+    const orderedSel = orderedSelectedEntities(doc, selectedIds);
+    const validPreSel =
+      (dcSpec.allowTwo ? orderedSel.length >= 1 && orderedSel.length <= 2 : orderedSel.length === 1) &&
+      orderedSel.every((e, idx) => isEntityCompatibleForConstraint(dcSpec.kind, e, idx, orderedSel.slice(0, idx)));
+    if (validPreSel) {
+      const measured = measureConstraintDefaultValue(dcSpec.kind, orderedSel);
+      if (measured !== null && Number.isFinite(measured)) {
+        return {
+          nextState: {
+            name: cmd,
+            step: 2,
+            mode: 'VALUE',
+            entityIds: orderedSel.map((e) => e.id),
+            numbers: [measured],
+            points: [],
+            prompt: `${cmd} (${dcSpec.label}): Enter value or formula <${measured.toFixed(prec)}> (Enter to lock):`,
+            options: [{ label: `Lock ${measured.toFixed(prec)}`, keyword: String(Number(measured.toFixed(prec))) }],
+          },
+        };
+      }
+    }
+    return {
+      nextState: {
+        name: cmd,
+        step: 0,
+        mode: 'PICK',
+        prompt: dcSpec.allowTwo
+          ? `${cmd}: Click first object for ${dcSpec.label} constraint:`
+          : `${cmd}: Click circle or arc for ${dcSpec.label} constraint:`,
+        options: [],
+        points: [],
+        entityIds: [],
+        clickPoints: [],
+      },
+    };
+  }
+
   switch (cmd) {
     // --- DIALOG OPENERS ---
     case 'PARAMETERS':
@@ -374,14 +1060,26 @@ export function tryStartV3Command(
       if (found.length === 0) {
         return { nextState: null, logs: ['AUTOCONSTRAINT: No new geometric constraints detected.'] };
       }
+      const res = applyAutoConstraintsFast(doc, found);
+      if (res.acceptedCount === 0) {
+        return {
+          nextState: null,
+          logs: [
+            res.skippedByBudget > 0
+              ? `AUTOCONSTRAINT: Candidate constraints conflicted with existing geometry/constraints (${res.skippedByBudget} candidate(s) skipped after solve budget; none applied).`
+              : 'AUTOCONSTRAINT: Candidate constraints conflicted with existing geometry/constraints (none applied).',
+          ],
+        };
+      }
       return {
         nextState: null,
-        docPatch: (d) => {
-          const withCon = { ...d, constraints: [...(d.constraints ?? []), ...found] };
-          return solveConstraints(withCon).doc;
-        },
+        docPatch: (d) => (d === doc ? res.doc : applyAutoConstraintsFast(d, found).doc),
         pushUndo: true,
-        logs: [`AUTOCONSTRAINT: Applied ${found.length} geometric constraint(s) and solved.`],
+        logs: [
+          `AUTOCONSTRAINT: Applied ${res.acceptedCount} geometric constraint(s) and solved${
+            res.skippedByBudget > 0 ? ` (${res.skippedByBudget} candidate(s) skipped after solve budget)` : ''
+          }.`,
+        ],
       };
     }
     case 'DELCONSTRAINT': {
@@ -395,36 +1093,52 @@ export function tryStartV3Command(
     }
     case 'REVERSE': {
       if (selectedIds.size === 0) return { nextState: null, logs: ['REVERSE: Select line(s), arc(s), polyline(s), or spline(s) first.'] };
-      let count = 0;
-      const patch = (d: CadDocument): CadDocument => ({
-        ...d,
-        entities: d.entities.map((e) => {
+      const applyReverse = (d: CadDocument): { doc: CadDocument; count: number; skippedFix: number } => {
+        const fixedIds = new Set(
+          (d.constraints ?? []).filter((c) => c.kind === 'fix').flatMap((c) => c.entityIds),
+        );
+        const reversedBefore: CadEntity[] = [];
+        let skippedFix = 0;
+        const nextEntities = d.entities.map((e) => {
           if (!selectedIds.has(e.id) || isEntityLocked(e, d)) return e;
+          if (fixedIds.has(e.id)) {
+            skippedFix++;
+            return e;
+          }
           if (e.type === 'line') {
-            count++;
+            reversedBefore.push(e);
             return { ...e, p1: e.p2, p2: e.p1 };
           }
           if (e.type === 'arc') {
-            count++;
+            reversedBefore.push(e);
             return { ...e, startAngle: e.endAngle, endAngle: e.startAngle, clockwise: !e.clockwise };
           }
           if (e.type === 'polyline') {
-            count++;
+            reversedBefore.push(e);
             return { ...e, vertices: reversePolylineVertices(e.vertices, e.closed) };
           }
           if (e.type === 'spline') {
-            count++;
+            reversedBefore.push(e);
             return { ...e, points: reversePoints(e.points) };
           }
           return e;
-        }),
-      });
-      const preview = patch(doc);
+        });
+        if (reversedBefore.length === 0) return { doc: d, count: 0, skippedFix };
+        const remapped = remapConstraintsAfterReverse({ ...d, entities: nextEntities }, reversedBefore);
+        return { doc: remapped, count: reversedBefore.length, skippedFix };
+      };
+      const preview = applyReverse(doc);
       return {
         nextState: null,
-        docPatch: () => preview,
-        pushUndo: count > 0,
-        logs: [`REVERSE: Reversed direction on ${count} object(s).`],
+        docPatch: preview.count > 0 ? (d) => applyReverse(d).doc : undefined,
+        pushUndo: preview.count > 0,
+        logs: [
+          preview.count > 0
+            ? `REVERSE: Reversed direction on ${preview.count} object(s)${preview.skippedFix > 0 ? ` (${preview.skippedFix} fixed skipped)` : ''}.`
+            : preview.skippedFix > 0
+              ? 'REVERSE: Parametric FIX constraint prevents reversing anchored object(s).'
+              : 'REVERSE: No reversible unlocked object(s) selected.',
+        ],
       };
     }
     case 'SPLINEDIT': {
@@ -1026,6 +1740,9 @@ export function tryHandleV3CommandPoint(
         .map((e) => ({ e, d: entityDistanceToPoint(e, pt, doc) }))
         .sort((a, b) => a.d - b.d)[0];
       if (!hit || hit.d > pickTol * 2) return { nextState: state, logs: ['BREAKATPOINT: No line, arc, or circle at click point.'] };
+      if ((doc.constraints ?? []).some((c) => c.kind === 'fix' && c.entityIds.includes(hit.e.id))) {
+        return { nextState: null, logs: ['BREAKATPOINT: Parametric FIX constraint prevents breaking anchored object.'] };
+      }
       const parts = breakEntityAtPoints(hit.e, pt, pt);
       if (!parts || parts.length === 0) return { nextState: null, logs: ['BREAKATPOINT: Could not split selected object at that point.'] };
       return {
@@ -1126,8 +1843,190 @@ export function tryHandleV3CommandPoint(
       };
     }
 
-    default:
+    default: {
+      // Direct interactive geometric constraints (GC*)
+      const gcSpec = DIRECT_GEOM_CONSTRAINTS[state.name];
+      if (gcSpec) {
+        const prevIds = state.entityIds ?? [];
+        const prevEnts = prevIds
+          .map((id) => doc.entities.find((e) => e.id === id))
+          .filter((e): e is CadEntity => Boolean(e));
+        const slotIdx = prevEnts.length;
+        const hit = pickBestEntity(
+          doc,
+          pt,
+          pickTol,
+          (e) => !isEntityLocked(e, doc) && isEntityCompatibleForConstraint(gcSpec.kind, e, slotIdx, prevEnts),
+        );
+        if (!hit) {
+          return {
+            nextState: state,
+            logs: [`${state.name}: Click a compatible object for ${gcSpec.label} constraint.`],
+          };
+        }
+        if (gcSpec.arity === 1) {
+          const c = buildGeomConstraintForSingle(gcSpec.kind, hit, pt);
+          const res = applyDirectConstraintPatch(doc, [c]);
+          if (res.rolledBack) {
+            return { nextState: state, logs: [`${state.name}: ${res.warning ?? 'Constraint conflict — skipped.'}`] };
+          }
+          return {
+            nextState: { ...state, step: 0, entityIds: [], clickPoints: [] },
+            docPatch: (d) => applyDirectConstraintPatch(d, [c]).doc,
+            pushUndo: true,
+            logs: [`${state.name}: Applied ${gcSpec.label} (click next or Esc/Enter to finish).`],
+          };
+        }
+        const ids = [...prevIds, hit.id];
+        const clicks = [...(state.clickPoints ?? []), pt];
+        if (ids.length === 1) {
+          return {
+            nextState: {
+              ...state,
+              step: 1,
+              entityIds: ids,
+              clickPoints: clicks,
+              prompt: `${state.name}: Select second object for ${gcSpec.label} constraint:`,
+            },
+          };
+        }
+        if (ids[0] === ids[1] && gcSpec.arity >= 2) {
+          return { nextState: state, logs: [`${state.name}: Select a second, distinct object.`] };
+        }
+        if (gcSpec.arity === 3 && ids.length === 2) {
+          return {
+            nextState: {
+              ...state,
+              step: 2,
+              entityIds: ids,
+              clickPoints: clicks,
+              prompt: `${state.name}: Select symmetry axis line (or press Enter for midpoint axis):`,
+              options: [{ label: 'Midpoint Axis', keyword: 'MID' }],
+            },
+          };
+        }
+        const e1 = doc.entities.find((e) => e.id === ids[0]);
+        const e2 = doc.entities.find((e) => e.id === ids[1]);
+        if (!e1 || !e2) return { nextState: null };
+        const c = buildGeomConstraintForPair(gcSpec.kind, e1, e2, clicks[0], clicks[1], ids[2]);
+        const res = applyDirectConstraintPatch(doc, [c]);
+        if (res.rolledBack) {
+          return {
+            nextState: { ...state, step: 0, entityIds: [], clickPoints: [], prompt: `${state.name}: Select first object for ${gcSpec.label} constraint:` },
+            logs: [`${state.name}: ${res.warning ?? 'Constraint conflict — skipped.'}`],
+          };
+        }
+        return {
+          nextState: {
+            ...state,
+            step: 0,
+            entityIds: [],
+            clickPoints: [],
+            options: [],
+            prompt: `${state.name}: Select first object for next ${gcSpec.label} (Esc/Enter to finish):`,
+          },
+          docPatch: (d) => applyDirectConstraintPatch(d, [c]).doc,
+          pushUndo: true,
+          logs: [`${state.name}: Applied ${gcSpec.label} constraint and solved.`],
+        };
+      }
+
+      // Direct interactive dimensional constraints (DC*)
+      const dcSpec = DIRECT_DIM_CONSTRAINTS[state.name];
+      if (dcSpec) {
+        const prec = doc.settings.precision;
+        const prevIds = state.entityIds ?? [];
+        const prevEnts = prevIds
+          .map((id) => doc.entities.find((e) => e.id === id))
+          .filter((e): e is CadEntity => Boolean(e));
+        const slotIdx = prevEnts.length;
+        const hit = pickBestEntity(
+          doc,
+          pt,
+          pickTol,
+          (e) => !isEntityLocked(e, doc) && isEntityCompatibleForConstraint(dcSpec.kind, e, slotIdx, prevEnts),
+        );
+        if (!hit) {
+          return {
+            nextState: state,
+            logs: [
+              dcSpec.allowTwo
+                ? `${state.name}: Click a compatible object for ${dcSpec.label}.`
+                : `${state.name}: Click a circle or arc.`,
+            ],
+          };
+        }
+        if (prevIds.length === 0) {
+          const clicks1 = [pt];
+          const ptIdx1 = deriveDimPointIndices(dcSpec.kind, [hit], clicks1);
+          const measured1 = measureConstraintDefaultValue(dcSpec.kind, [hit], ptIdx1);
+          if (!dcSpec.allowTwo) {
+            const val = measured1 ?? 10;
+            return {
+              nextState: {
+                ...state,
+                step: 2,
+                mode: 'VALUE',
+                entityIds: [hit.id],
+                clickPoints: clicks1,
+                numbers: [val],
+                prompt: `${state.name} (${dcSpec.label}): Enter value or formula <${val.toFixed(prec)}> (Enter to lock):`,
+                options: [{ label: `Lock ${val.toFixed(prec)}`, keyword: String(Number(val.toFixed(prec))) }],
+              },
+            };
+          }
+          if (measured1 !== null && Number.isFinite(measured1)) {
+            return {
+              nextState: {
+                ...state,
+                step: 1,
+                mode: 'PICK_OR_VALUE',
+                entityIds: [hit.id],
+                clickPoints: clicks1,
+                numbers: [measured1],
+                prompt: `${state.name} (${dcSpec.label}): Enter value/formula <${measured1.toFixed(prec)}> or click second object:`,
+                options: [{ label: `Lock ${measured1.toFixed(prec)}`, keyword: String(Number(measured1.toFixed(prec))) }],
+              },
+            };
+          }
+          return {
+            nextState: {
+              ...state,
+              step: 1,
+              mode: 'PICK',
+              entityIds: [hit.id],
+              clickPoints: clicks1,
+              prompt: `${state.name}: Click second object for ${dcSpec.label} constraint:`,
+            },
+          };
+        }
+        if (prevIds.length === 1 && dcSpec.allowTwo) {
+          if (prevIds[0] === hit.id) {
+            return { nextState: state, logs: [`${state.name}: Click a different second object or type a value.`] };
+          }
+          const e1 = doc.entities.find((e) => e.id === prevIds[0]);
+          if (!e1) return { nextState: null };
+          const clicks2 = [...(state.clickPoints ?? []), pt];
+          const ptIdx2 = deriveDimPointIndices(dcSpec.kind, [e1, hit], clicks2);
+          const measured2 = measureConstraintDefaultValue(dcSpec.kind, [e1, hit], ptIdx2) ?? 10;
+          return {
+            nextState: {
+              ...state,
+              step: 2,
+              mode: 'VALUE',
+              entityIds: [e1.id, hit.id],
+              clickPoints: clicks2,
+              numbers: [measured2],
+              prompt: `${state.name} (${dcSpec.label}): Enter value or formula <${measured2.toFixed(prec)}> (Enter to lock):`,
+              options: [{ label: `Lock ${measured2.toFixed(prec)}`, keyword: String(Number(measured2.toFixed(prec))) }],
+            },
+          };
+        }
+        return { nextState: state };
+      }
+
       return null;
+    }
   }
 }
 
@@ -1232,27 +2131,39 @@ export function tryHandleV3CommandInput(
         };
       }
       if (kw === 'REVERSE' || kw === 'R') {
+        const isFixed = (doc.constraints ?? []).some((c) => c.kind === 'fix' && c.entityIds.includes(id));
+        if (isFixed) {
+          return {
+            nextState: null,
+            logs: ['SPLINEDIT: Parametric FIX constraint prevents reversing anchored spline.'],
+          };
+        }
         return {
           nextState: null,
-          docPatch: (d) => ({
-            ...d,
-            entities: d.entities.map((e) => {
-              if (e.id !== id || e.type !== 'spline') return e;
-              const revPoints = reversePoints(e.points);
-              const revWeights = e.weights ? reversePoints(e.weights) : undefined;
-              let revKnots: number[] | undefined;
-              if (e.knots && e.knots.length >= 2) {
-                const kSum = e.knots[0] + e.knots[e.knots.length - 1];
-                revKnots = reversePoints(e.knots).map((k) => kSum - k);
-              }
-              return {
-                ...e,
-                points: revPoints,
-                ...(revWeights ? { weights: revWeights } : {}),
-                ...(revKnots ? { knots: revKnots } : {}),
-              };
-            }),
-          }),
+          docPatch: (d) => {
+            const target = d.entities.find((e) => e.id === id && e.type === 'spline');
+            if (!target || target.type !== 'spline') return d;
+            const reversedDoc: CadDocument = {
+              ...d,
+              entities: d.entities.map((e) => {
+                if (e.id !== id || e.type !== 'spline') return e;
+                const revPoints = reversePoints(e.points);
+                const revWeights = e.weights ? reversePoints(e.weights) : undefined;
+                let revKnots: number[] | undefined;
+                if (e.knots && e.knots.length >= 2) {
+                  const kSum = e.knots[0] + e.knots[e.knots.length - 1];
+                  revKnots = reversePoints(e.knots).map((k) => kSum - k);
+                }
+                return {
+                  ...e,
+                  points: revPoints,
+                  ...(revWeights ? { weights: revWeights } : {}),
+                  ...(revKnots ? { knots: revKnots } : {}),
+                };
+              }),
+            };
+            return remapConstraintsAfterReverse(reversedDoc, [target]);
+          },
           pushUndo: true,
           logs: ['SPLINEDIT: Reversed spline control points.'],
         };
@@ -1480,8 +2391,78 @@ export function tryHandleV3CommandInput(
       }
       return null;
 
-    default:
+    default: {
+      const gcSpec = DIRECT_GEOM_CONSTRAINTS[state.name];
+      if (gcSpec) {
+        if (gcSpec.arity === 3 && (state.entityIds?.length ?? 0) === 2 && (kw === '' || kw === 'MID')) {
+          const e1 = doc.entities.find((e) => e.id === state.entityIds![0]);
+          const e2 = doc.entities.find((e) => e.id === state.entityIds![1]);
+          if (!e1 || !e2) return { nextState: null };
+          const c = buildGeomConstraintForPair('symmetric', e1, e2);
+          const res = applyDirectConstraintPatch(doc, [c]);
+          if (res.rolledBack) {
+            return { nextState: null, logs: [`${state.name}: ${res.warning ?? 'Constraint conflict.'}`] };
+          }
+          return {
+            nextState: null,
+            docPatch: (d) => applyDirectConstraintPatch(d, [c]).doc,
+            pushUndo: true,
+            logs: [`${state.name}: Applied Symmetric constraint (midpoint axis) and solved.`],
+          };
+        }
+        if (kw === '') {
+          return { nextState: null, logs: [`${state.name}: Finished.`] };
+        }
+        return null;
+      }
+
+      const dcSpec = DIRECT_DIM_CONSTRAINTS[state.name];
+      if (dcSpec) {
+        const ids = state.entityIds ?? [];
+        if (ids.length === 0) {
+          return kw === '' ? { nextState: null, logs: [`${state.name}: Cancelled.`] } : null;
+        }
+        // While still waiting for a second object pick (e.g. DCANGLE or circle/point DCDISTANCE), do not accept a value yet
+        if (state.mode === 'PICK') {
+          if (kw === '') return { nextState: null, logs: [`${state.name}: Cancelled.`] };
+          return { nextState: state, logs: [`${state.name}: Click the second compatible object first.`] };
+        }
+        const defaultVal = state.numbers?.[0];
+        const raw = rawInput.trim();
+        const expr = raw === '' ? (defaultVal !== undefined ? String(Number(defaultVal.toFixed(6))) : '') : raw;
+        if (!expr) return { nextState: null };
+        const num = Number(expr);
+        const isPlainNum = Number.isFinite(num);
+        if (isPlainNum && dcSpec.kind !== 'angle' && num <= 0) {
+          return { nextState: state, logs: [`${state.name}: Enter a positive value or formula.`] };
+        }
+        const pickedEnts = ids
+          .map((id) => doc.entities.find((e) => e.id === id))
+          .filter((e): e is CadEntity => Boolean(e));
+        const pointIndices = deriveDimPointIndices(dcSpec.kind, pickedEnts, state.clickPoints);
+        const c: ParametricConstraint = {
+          id: createId('con'),
+          category: 'dimensional',
+          kind: dcSpec.kind,
+          entityIds: ids,
+          expression: expr,
+          ...(isPlainNum ? { targetValue: num } : {}),
+          ...(pointIndices ? { pointIndices } : {}),
+        };
+        const res = applyDirectConstraintPatch(doc, [c]);
+        if (res.rolledBack) {
+          return { nextState: state, logs: [`${state.name}: ${res.warning ?? 'Invalid formula or conflicting constraint.'}`] };
+        }
+        return {
+          nextState: null,
+          docPatch: (d) => applyDirectConstraintPatch(d, [c]).doc,
+          pushUndo: true,
+          logs: [`${state.name}: Applied ${dcSpec.label} = ${expr} and solved.`],
+        };
+      }
+
       return null;
+    }
   }
 }
 
@@ -1548,6 +2529,20 @@ export function tryComputeV3Preview(
       bands.push({ p1: pts[i], p2: pts[i + 1], color: state.name === 'FENCE' ? '#f59e0b' : '#4ade80', dashed: true });
     }
     return { entities: [], rubberBands: bands };
+  }
+  if (
+    (DIRECT_GEOM_CONSTRAINT_NAMES.has(state.name) || DIRECT_DIM_CONSTRAINT_NAMES.has(state.name)) &&
+    (state.entityIds?.length ?? 0) >= 1 &&
+    state.mode !== 'VALUE'
+  ) {
+    const picked = (state.entityIds ?? [])
+      .map((id) => doc.entities.find((e) => e.id === id))
+      .filter((e): e is CadEntity => Boolean(e));
+    const lastClick = state.clickPoints?.[state.clickPoints.length - 1];
+    return {
+      entities: picked,
+      rubberBands: lastClick ? [{ p1: lastClick, p2: cursor, color: '#22d3ee', dashed: true }] : [],
+    };
   }
   return null;
 }

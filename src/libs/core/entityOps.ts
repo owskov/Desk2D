@@ -5234,107 +5234,186 @@ export function explodeEntity(entity: CadEntity, doc: CadDocument): CadEntity[] 
   return null;
 }
 
-/** AutoCAD JOIN: connect touching lines, arcs, and open polylines into continuous LWPolylines! */
+/** AutoCAD JOIN: connect touching lines, arcs, and open polylines into continuous LWPolylines in O(N)! */
 export function joinEntities(
   entities: readonly CadEntity[],
   tol = 1e-3,
-): { joined: PolylineEntity[]; consumedIds: Set<string> } {
-  interface ChainPiece {
+): { joined: PolylineEntity[]; consumedIds: Set<string>; consumedIdsByChain: Set<string>[] } {
+  interface ChainUnit {
     sourceId: string;
+    verts: PolylineVertex[];
     start: Point2D;
     end: Point2D;
-    bulge: number;
     template: CadEntity;
   }
 
-  const pieces: ChainPiece[] = [];
+  const reverseOpenVerts = (verts: readonly PolylineVertex[]): PolylineVertex[] => {
+    const n = verts.length;
+    const out: PolylineVertex[] = new Array(n);
+    for (let i = 0; i < n; i++) {
+      const srcIdx = n - 1 - i;
+      const prevBulge = srcIdx > 0 ? (verts[srcIdx - 1].bulge ?? 0) : 0;
+      out[i] = prevBulge
+        ? { x: verts[srcIdx].x, y: verts[srcIdx].y, bulge: -prevBulge }
+        : { x: verts[srcIdx].x, y: verts[srcIdx].y };
+    }
+    return out;
+  };
+
+  // Keep each open polyline as ONE atomic unit so JOIN never tears off one segment and deletes the rest!
+  const units: ChainUnit[] = [];
   for (const e of entities) {
     if (e.type === 'line') {
-      pieces.push({ sourceId: e.id, start: e.p1, end: e.p2, bulge: 0, template: e });
-    } else if (e.type === 'arc') {
-      const { start, end } = arcEndpoints(e);
-      pieces.push({
+      units.push({
         sourceId: e.id,
-        start,
-        end,
-        bulge: arcToBulge(e.startAngle, e.endAngle, !!e.clockwise),
+        verts: [{ x: e.p1.x, y: e.p1.y }, { x: e.p2.x, y: e.p2.y }],
+        start: e.p1,
+        end: e.p2,
         template: e,
       });
-    } else if (e.type === 'polyline' && !e.closed) {
-      const dec = decomposePolyline(e.vertices, false);
-      for (const pc of dec) {
-        pieces.push({
-          sourceId: e.id,
-          start: pc.p1,
-          end: pc.p2,
-          bulge: pc.kind === 'arc' ? arcToBulge(pc.arc.startAngle, pc.arc.endAngle, !!pc.arc.clockwise) : 0,
-          template: e,
-        });
-      }
+    } else if (e.type === 'arc') {
+      const { start, end } = arcEndpoints(e);
+      const bulge = arcToBulge(e.startAngle, e.endAngle, !!e.clockwise);
+      units.push({
+        sourceId: e.id,
+        verts: [{ x: start.x, y: start.y, bulge: bulge || undefined }, { x: end.x, y: end.y }],
+        start,
+        end,
+        template: e,
+      });
+    } else if (e.type === 'polyline' && !e.closed && e.vertices.length >= 2) {
+      const verts = e.vertices.map((v) => ({ x: v.x, y: v.y, ...(v.bulge ? { bulge: v.bulge } : {}) }));
+      units.push({
+        sourceId: e.id,
+        verts,
+        start: verts[0],
+        end: verts[verts.length - 1],
+        template: e,
+      });
     }
   }
 
-  if (pieces.length < 2) return { joined: [], consumedIds: new Set() };
+  if (units.length < 2) return { joined: [], consumedIds: new Set(), consumedIdsByChain: [] };
 
-  const used = new Array<boolean>(pieces.length).fill(false);
+  // Spatial endpoint hash index for O(N) chain assembly even on 32,000+ connected segments!
+  const cellSize = Math.max(tol * 10, 1e-2);
+  const cellKey = (cx: number, cy: number) => `${cx},${cy}`;
+  const buckets = new Map<string, number[]>();
+  const addToBucket = (p: Point2D, idx: number) => {
+    const k = cellKey(Math.floor(p.x / cellSize), Math.floor(p.y / cellSize));
+    let arr = buckets.get(k);
+    if (!arr) {
+      arr = [];
+      buckets.set(k, arr);
+    }
+    arr.push(idx);
+  };
+  for (let i = 0; i < units.length; i++) {
+    addToBucket(units[i].start, i);
+    addToBucket(units[i].end, i);
+  }
+
+  const used = new Uint8Array(units.length);
+  const bucketHeads = new Map<string, number>();
   const joined: PolylineEntity[] = [];
   const consumedIds = new Set<string>();
+  const consumedIdsByChain: Set<string>[] = [];
 
-  for (let i = 0; i < pieces.length; i++) {
-    if (used[i]) continue;
-    used[i] = true;
-    const chain: ChainPiece[] = [pieces[i]];
-    const sourceIds = new Set<string>([pieces[i].sourceId]);
-
-    let extended = true;
-    while (extended) {
-      extended = false;
-      const head = chain[0].start;
-      const tail = chain[chain.length - 1].end;
-
-      for (let j = 0; j < pieces.length; j++) {
-        if (used[j]) continue;
-        const cand = pieces[j];
-        if (eqPt(tail, cand.start, tol)) {
-          chain.push(cand);
-          used[j] = true;
-          sourceIds.add(cand.sourceId);
-          extended = true;
-          break;
-        } else if (eqPt(tail, cand.end, tol)) {
-          chain.push({ ...cand, start: cand.end, end: cand.start, bulge: -cand.bulge });
-          used[j] = true;
-          sourceIds.add(cand.sourceId);
-          extended = true;
-          break;
-        } else if (eqPt(head, cand.end, tol)) {
-          chain.unshift(cand);
-          used[j] = true;
-          sourceIds.add(cand.sourceId);
-          extended = true;
-          break;
-        } else if (eqPt(head, cand.start, tol)) {
-          chain.unshift({ ...cand, start: cand.end, end: cand.start, bulge: -cand.bulge });
-          used[j] = true;
-          sourceIds.add(cand.sourceId);
-          extended = true;
-          break;
+  const findNextMatch = (anchor: Point2D): { idx: number; matchedStart: boolean } | null => {
+    const cx = Math.floor(anchor.x / cellSize);
+    const cy = Math.floor(anchor.y / cellSize);
+    let bestIdx = -1;
+    let bestMatchedStart = true;
+    for (let dx = -1; dx <= 1; dx++) {
+      for (let dy = -1; dy <= 1; dy++) {
+        const bKey = cellKey(cx + dx, cy + dy);
+        const list = buckets.get(bKey);
+        if (!list) continue;
+        // Buckets are inserted in strictly ascending unit index order: advance head past consumed units
+        // in amortized O(1) and stop at the first match in each bucket (smallest index guaranteed!).
+        let head = bucketHeads.get(bKey) ?? 0;
+        while (head < list.length && used[list[head]]) head++;
+        bucketHeads.set(bKey, head);
+        for (let k = head; k < list.length; k++) {
+          const j = list[k];
+          if (used[j]) continue;
+          if (bestIdx !== -1 && j >= bestIdx) break;
+          const u = units[j];
+          if (eqPt(anchor, u.start, tol)) {
+            bestIdx = j;
+            bestMatchedStart = true;
+            break;
+          } else if (eqPt(anchor, u.end, tol)) {
+            bestIdx = j;
+            bestMatchedStart = false;
+            break;
+          }
         }
       }
     }
+    return bestIdx !== -1 ? { idx: bestIdx, matchedStart: bestMatchedStart } : null;
+  };
+
+  const reverseUnit = (u: ChainUnit): ChainUnit => {
+    const revVerts = reverseOpenVerts(u.verts);
+    return {
+      ...u,
+      verts: revVerts,
+      start: revVerts[0],
+      end: revVerts[revVerts.length - 1],
+    };
+  };
+
+  for (let i = 0; i < units.length; i++) {
+    if (used[i]) continue;
+    used[i] = 1;
+    const prefix: ChainUnit[] = [];
+    const suffix: ChainUnit[] = [units[i]];
+    const sourceIds = new Set<string>([units[i].sourceId]);
+    let headPt = units[i].start;
+    let tailPt = units[i].end;
+
+    while (true) {
+      const mTail = findNextMatch(tailPt);
+      if (mTail) {
+        used[mTail.idx] = 1;
+        const nextUnit = mTail.matchedStart ? units[mTail.idx] : reverseUnit(units[mTail.idx]);
+        suffix.push(nextUnit);
+        sourceIds.add(nextUnit.sourceId);
+        tailPt = nextUnit.end;
+        continue;
+      }
+      const mHead = findNextMatch(headPt);
+      if (mHead) {
+        used[mHead.idx] = 1;
+        const prevUnit = mHead.matchedStart ? reverseUnit(units[mHead.idx]) : units[mHead.idx];
+        prefix.push(prevUnit);
+        sourceIds.add(prevUnit.sourceId);
+        headPt = prevUnit.start;
+        continue;
+      }
+      break;
+    }
 
     if (sourceIds.size >= 2) {
-      const closed = eqPt(chain[0].start, chain[chain.length - 1].end, tol);
-      const vertices: PolylineVertex[] = chain.map((c) => ({
-        x: c.start.x,
-        y: c.start.y,
-        bulge: c.bulge || undefined,
-      }));
-      if (!closed) {
-        const last = chain[chain.length - 1];
-        vertices.push({ x: last.end.x, y: last.end.y });
+      const ordered: ChainUnit[] = [];
+      for (let k = prefix.length - 1; k >= 0; k--) ordered.push(prefix[k]);
+      for (let k = 0; k < suffix.length; k++) ordered.push(suffix[k]);
+
+      const closed = eqPt(ordered[0].start, ordered[ordered.length - 1].end, tol);
+      const vertices: PolylineVertex[] = [];
+      for (let k = 0; k < ordered.length; k++) {
+        const uv = ordered[k].verts;
+        for (let v = 0; v < uv.length - 1; v++) {
+          vertices.push(uv[v].bulge ? { x: uv[v].x, y: uv[v].y, bulge: uv[v].bulge } : { x: uv[v].x, y: uv[v].y });
+        }
       }
-      const tmpl = chain[0].template;
+      if (!closed) {
+        const lastVerts = ordered[ordered.length - 1].verts;
+        const lastV = lastVerts[lastVerts.length - 1];
+        vertices.push({ x: lastV.x, y: lastV.y });
+      }
+      const tmpl = ordered[0].template;
       joined.push({
         id: createId(),
         type: 'polyline',
@@ -5347,10 +5426,11 @@ export function joinEntities(
         closed,
       });
       for (const sid of sourceIds) consumedIds.add(sid);
+      consumedIdsByChain.push(sourceIds);
     }
   }
 
-  return { joined, consumedIds };
+  return { joined, consumedIds, consumedIdsByChain };
 }
 
 // ---------- INTERACTIVE AUTOCAD GRIPS ----------
@@ -5848,10 +5928,12 @@ export function routeAndProtectActiveTrace(
     nextDoc.blocks !== prevDoc.blocks &&
     (Object.keys(prevDoc.blocks).length !== Object.keys(nextDoc.blocks).length ||
       Object.keys(prevDoc.blocks).some((k) => nextDoc.blocks[k] !== prevDoc.blocks[k]));
+  const constraintsMutated = nextDoc.constraints !== prevDoc.constraints;
   let blockedBaseEdit =
     nextBaseEntities.length !== prevDoc.entities.length ||
     !layersStructurallyEqual(prevDoc.layers, nextDoc.layers) ||
-    blocksMutated;
+    blocksMutated ||
+    (added.length === 0 && constraintsMutated);
   if (!blockedBaseEdit) {
     for (let i = 0; i < nextBaseEntities.length; i++) {
       const nEnt = nextBaseEntities[i];
@@ -5875,6 +5957,7 @@ export function routeAndProtectActiveTrace(
     doc: {
       ...nextDoc,
       entities: prevDoc.entities,
+      constraints: prevDoc.constraints,
       traces: existingTraces.map((t) =>
         t.id === traceId ? { ...t, visible: true, entities: [...t.entities, ...added] } : t,
       ),

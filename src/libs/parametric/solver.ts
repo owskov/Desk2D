@@ -1,9 +1,10 @@
 import type {
   ArcEntity, CadDocument, CadEntity, CircleEntity, GeometricConstraintKind, ParametricConstraint,
 } from '../core/types';
+import { isEntityLocked } from '../core/colors';
 import { createId, mirrorEntity, rotateEntity, translateEntity } from '../core/entityOps';
 import {
-  add, angleOf, arcEndpoints, closestPointOnSegment, DEG2RAD, dist, dot, isAngleOnArc, len,
+  add, angleOf, arcEndpoints, bulgeToArc, closestPointOnSegment, DEG2RAD, dist, dot, isAngleOnArc, len,
   midpoint, normalizeAngleSigned, polarPoint, pt, RAD2DEG, scale, sub, type Point2D,
 } from '../geom/index';
 import { evalParamExpr, resolveParameters } from './expressions';
@@ -88,38 +89,525 @@ function centroid(e: CadEntity): Point2D | undefined {
   if (pts.length) return scale(pts.reduce(add, origin), 1 / pts.length);
 }
 
-function closestIndices(a: CadEntity, b: CadEntity, selected: number[], centers: boolean) {
-  let best = Infinity;
+function nthElement(
+  order: Int32Array,
+  coords: Float64Array,
+  lo: number,
+  hi: number,
+  target: number,
+): void {
+  // Iterative 3-way quickselect so duplicate coordinates never degrade to O(n^2).
+  let left = lo;
+  let right = hi - 1;
+  while (left < right) {
+    const mid = (left + right) >>> 1;
+    const a = coords[order[left]];
+    const b = coords[order[mid]];
+    const c = coords[order[right]];
+    const pivot = a < b ? (b < c ? b : a < c ? c : a) : a < c ? a : b < c ? c : b;
+    let lt = left;
+    let i = left;
+    let gt = right;
+    while (i <= gt) {
+      const v = coords[order[i]];
+      if (v < pivot) {
+        const tmp = order[lt];
+        order[lt] = order[i];
+        order[i] = tmp;
+        lt++;
+        i++;
+      } else if (v > pivot) {
+        const tmp = order[i];
+        order[i] = order[gt];
+        order[gt] = tmp;
+        gt--;
+      } else {
+        i++;
+      }
+    }
+    if (target < lt) right = lt - 1;
+    else if (target > gt) left = gt + 1;
+    else return;
+  }
+}
+
+interface PointTree2D {
+  px: Float64Array;
+  py: Float64Array;
+  pIdx: Int32Array;
+  order: Int32Array;
+  minX: Float64Array;
+  maxX: Float64Array;
+  minY: Float64Array;
+  maxY: Float64Array;
+  cx: Float64Array;
+  cy: Float64Array;
+  rad: Float64Array;
+  minIdx: Int32Array;
+  left: Int32Array;
+  right: Int32Array;
+  start: Int32Array;
+  end: Int32Array;
+  root: number;
+}
+
+function buildPointTree2D(px: Float64Array, py: Float64Array, pIdx: Int32Array, count: number): PointTree2D {
+  const order = new Int32Array(count);
+  for (let k = 0; k < count; k++) order[k] = k;
+
+  const LEAF = 16;
+  const maxNodes = Math.ceil(count / 2) + 8;
+  const minX = new Float64Array(maxNodes);
+  const maxX = new Float64Array(maxNodes);
+  const minY = new Float64Array(maxNodes);
+  const maxY = new Float64Array(maxNodes);
+  const cx = new Float64Array(maxNodes);
+  const cy = new Float64Array(maxNodes);
+  const rad = new Float64Array(maxNodes);
+  const minIdx = new Int32Array(maxNodes);
+  const left = new Int32Array(maxNodes);
+  const right = new Int32Array(maxNodes);
+  const start = new Int32Array(maxNodes);
+  const end = new Int32Array(maxNodes);
+  let nodeCount = 0;
+
+  const buildNode = (lo: number, hi: number): number => {
+    const u = nodeCount++;
+    let x0 = Infinity;
+    let x1 = -Infinity;
+    let y0 = Infinity;
+    let y1 = -Infinity;
+    let mIdx = 0x7fffffff;
+    for (let k = lo; k < hi; k++) {
+      const idx = order[k];
+      const x = px[idx];
+      const y = py[idx];
+      const orig = pIdx[idx];
+      if (x < x0) x0 = x;
+      if (x > x1) x1 = x;
+      if (y < y0) y0 = y;
+      if (y > y1) y1 = y;
+      if (orig < mIdx) mIdx = orig;
+    }
+    const midX = (x0 + x1) * 0.5;
+    const midY = (y0 + y1) * 0.5;
+    let maxR = 0;
+    for (let k = lo; k < hi; k++) {
+      const idx = order[k];
+      const r = Math.hypot(px[idx] - midX, py[idx] - midY);
+      if (r > maxR) maxR = r;
+    }
+    minX[u] = x0;
+    maxX[u] = x1;
+    minY[u] = y0;
+    maxY[u] = y1;
+    cx[u] = midX;
+    cy[u] = midY;
+    // Relative + subnormal safety pad ensures dist(p, center) <= rad[u] even at Number.MIN_VALUE scale.
+    rad[u] = maxR === 0 ? 0 : maxR * (1 + 1e-14) + 4 * Number.MIN_VALUE;
+    minIdx[u] = mIdx;
+
+    const span = hi - lo;
+    if (x1 === x0 && y1 === y0) {
+      // Identical coordinates: at most the 2 smallest original indices can ever win (even when sameId skips 1).
+      let firstPos = lo;
+      for (let k = lo + 1; k < hi; k++) {
+        if (pIdx[order[k]] < pIdx[order[firstPos]]) firstPos = k;
+      }
+      const t0 = order[lo];
+      order[lo] = order[firstPos];
+      order[firstPos] = t0;
+      if (span > 1) {
+        let secondPos = lo + 1;
+        for (let k = lo + 2; k < hi; k++) {
+          if (pIdx[order[k]] < pIdx[order[secondPos]]) secondPos = k;
+        }
+        const t1 = order[lo + 1];
+        order[lo + 1] = order[secondPos];
+        order[secondPos] = t1;
+      }
+      left[u] = -1;
+      right[u] = -1;
+      start[u] = lo;
+      end[u] = Math.min(hi, lo + 2);
+      return u;
+    }
+    if (span <= LEAF) {
+      left[u] = -1;
+      right[u] = -1;
+      start[u] = lo;
+      end[u] = hi;
+      return u;
+    }
+    const mid = (lo + hi) >>> 1;
+    nthElement(order, x1 - x0 >= y1 - y0 ? px : py, lo, hi, mid);
+    left[u] = buildNode(lo, mid);
+    right[u] = buildNode(mid, hi);
+    return u;
+  };
+
+  const root = buildNode(0, count);
+  return { px, py, pIdx, order, minX, maxX, minY, maxY, cx, cy, rad, minIdx, left, right, start, end, root };
+}
+
+function closestIndices(
+  a: CadEntity,
+  b: CadEntity,
+  selected: number[],
+  centers: boolean,
+  excludeA?: number,
+  excludeB?: number,
+) {
+  const rawIList = selected[0] === undefined ? indices(a, centers) : [selected[0]];
+  const rawJList = selected[1] === undefined ? indices(b, centers) : [selected[1]];
+  const iList = excludeA !== undefined ? rawIList.filter((i) => i !== excludeA) : rawIList;
+  const jList = excludeB !== undefined ? rawJList.filter((j) => j !== excludeB) : rawJList;
+  const sameId = a.id === b.id;
+
+  // Dual-tree 2D KD-tree + bounding-ball nearest-pair search for large unindexed entities.
+  // Handles all 2D layouts (horizontal, vertical, parallel, concentric rings r=1e-8 vs r=1, random)
+  // with exact lower-bound pruning and exact (i, j) index-order tie-breaking.
+  if (iList.length * jList.length > 4096 && iList.length >= 16 && jList.length >= 16) {
+    const pxB = new Float64Array(jList.length);
+    const pyB = new Float64Array(jList.length);
+    const idxB = new Int32Array(jList.length);
+    let m = 0;
+    let maxAbs = 0;
+    let hasNonFinite = false;
+    for (let k = 0; k < jList.length; k++) {
+      const j = jList[k];
+      const q = point(b, j);
+      if (!q) continue;
+      if (!Number.isFinite(q.x) || !Number.isFinite(q.y)) {
+        hasNonFinite = true;
+        break;
+      }
+      pxB[m] = q.x;
+      pyB[m] = q.y;
+      idxB[m] = j;
+      const ax = Math.abs(q.x);
+      const ay = Math.abs(q.y);
+      if (ax > maxAbs) maxAbs = ax;
+      if (ay > maxAbs) maxAbs = ay;
+      m++;
+    }
+
+    const pxA = new Float64Array(iList.length);
+    const pyA = new Float64Array(iList.length);
+    const idxA = new Int32Array(iList.length);
+    let n = 0;
+    if (!hasNonFinite) {
+      for (let k = 0; k < iList.length; k++) {
+        const i = iList[k];
+        const p = point(a, i);
+        if (!p) continue;
+        if (!Number.isFinite(p.x) || !Number.isFinite(p.y)) {
+          hasNonFinite = true;
+          break;
+        }
+        pxA[n] = p.x;
+        pyA[n] = p.y;
+        idxA[n] = i;
+        const ax = Math.abs(p.x);
+        const ay = Math.abs(p.y);
+        if (ax > maxAbs) maxAbs = ax;
+        if (ay > maxAbs) maxAbs = ay;
+        n++;
+      }
+    }
+
+    if (!hasNonFinite && m >= 16 && n >= 16 && maxAbs < 1e300) {
+      const treeA = buildPointTree2D(pxA, pyA, idxA, n);
+      const treeB = buildPointTree2D(pxB, pyB, idxB, m);
+
+      let bestDist = Infinity;
+      let bestD2Guard = Infinity;
+      let useD2Filter = false;
+      let bestI = 0x7fffffff;
+      let bestJ = 0x7fffffff;
+
+      const updateBest = (d: number, ci: number, cj: number): void => {
+        if (d < bestDist || (d === bestDist && (ci < bestI || (ci === bestI && cj < bestJ)))) {
+          bestDist = d;
+          bestI = ci;
+          bestJ = cj;
+          if (d >= 1e-140 && d <= 1e140) {
+            bestD2Guard = d * d * (1 + 1e-13);
+            useD2Filter = true;
+          } else {
+            bestD2Guard = Infinity;
+            useD2Filter = false;
+          }
+        }
+      };
+
+      const pairLowerDist = (uA: number, uB: number): number => {
+        const ddx =
+          treeA.maxX[uA] < treeB.minX[uB]
+            ? treeB.minX[uB] - treeA.maxX[uA]
+            : treeB.maxX[uB] < treeA.minX[uA]
+              ? treeA.minX[uA] - treeB.maxX[uB]
+              : 0;
+        const ddy =
+          treeA.maxY[uA] < treeB.minY[uB]
+            ? treeB.minY[uB] - treeA.maxY[uA]
+            : treeB.maxY[uB] < treeA.minY[uA]
+              ? treeA.minY[uA] - treeB.maxY[uB]
+              : 0;
+        const boxD =
+          ddx === 0 ? ddy : ddy === 0 ? ddx : Math.max(0, Math.hypot(ddx, ddy) * (1 - 2e-15) - 2 * Number.MIN_VALUE);
+        const cd = Math.hypot(treeA.cx[uA] - treeB.cx[uB], treeA.cy[uA] - treeB.cy[uB]);
+        const ballGap = cd - treeA.rad[uA] - treeB.rad[uB] - 2e-15 * cd - 4 * Number.MIN_VALUE;
+        return ballGap > boxD ? ballGap : boxD;
+      };
+
+      const pointNodeLowerDist = (t: PointTree2D, u: number, qx: number, qy: number): number => {
+        const ddx = qx < t.minX[u] ? t.minX[u] - qx : qx > t.maxX[u] ? qx - t.maxX[u] : 0;
+        const ddy = qy < t.minY[u] ? t.minY[u] - qy : qy > t.maxY[u] ? qy - t.maxY[u] : 0;
+        const boxD =
+          ddx === 0 ? ddy : ddy === 0 ? ddx : Math.max(0, Math.hypot(ddx, ddy) * (1 - 2e-15) - 2 * Number.MIN_VALUE);
+        const cd = Math.hypot(qx - t.cx[u], qy - t.cy[u]);
+        const ballGap = cd - t.rad[u] - 2e-15 * cd - 4 * Number.MIN_VALUE;
+        return ballGap > boxD ? ballGap : boxD;
+      };
+
+      const canBeatNodePair = (lbD: number, minI: number, minJ: number): boolean =>
+        lbD < bestDist || (lbD === bestDist && (minI < bestI || (minI === bestI && minJ < bestJ)));
+
+      const ptStack = new Int32Array(64);
+      const queryPointAgainstTree = (
+        qx: number,
+        qy: number,
+        qOrig: number,
+        qIsA: boolean,
+        t: PointTree2D,
+        rootU: number,
+      ): void => {
+        const lbRoot = pointNodeLowerDist(t, rootU, qx, qy);
+        if (!canBeatNodePair(lbRoot, qIsA ? qOrig : t.minIdx[rootU], qIsA ? t.minIdx[rootU] : qOrig)) return;
+        let sp = 0;
+        ptStack[sp++] = rootU;
+        while (sp > 0) {
+          const u = ptStack[--sp];
+          const lb = pointNodeLowerDist(t, u, qx, qy);
+          if (!canBeatNodePair(lb, qIsA ? qOrig : t.minIdx[u], qIsA ? t.minIdx[u] : qOrig)) continue;
+          const l = t.left[u];
+          if (l === -1) {
+            const e = t.end[u];
+            for (let k = t.start[u]; k < e; k++) {
+              const idx = t.order[k];
+              const orig = t.pIdx[idx];
+              const ci = qIsA ? qOrig : orig;
+              const cj = qIsA ? orig : qOrig;
+              if (sameId && ci === cj) continue;
+              const dx = qx - t.px[idx];
+              const dy = qy - t.py[idx];
+              if (useD2Filter && dx * dx + dy * dy > bestD2Guard) continue;
+              updateBest(Math.hypot(dx, dy), ci, cj);
+            }
+          } else {
+            const r = t.right[u];
+            const dL = pointNodeLowerDist(t, l, qx, qy);
+            const dR = pointNodeLowerDist(t, r, qx, qy);
+            const okL = canBeatNodePair(dL, qIsA ? qOrig : t.minIdx[l], qIsA ? t.minIdx[l] : qOrig);
+            const okR = canBeatNodePair(dR, qIsA ? qOrig : t.minIdx[r], qIsA ? t.minIdx[r] : qOrig);
+            if (okL && okR) {
+              if (dL < dR || (dL === dR && t.minIdx[l] < t.minIdx[r])) {
+                ptStack[sp++] = r;
+                ptStack[sp++] = l;
+              } else {
+                ptStack[sp++] = l;
+                ptStack[sp++] = r;
+              }
+            } else if (okL) {
+              ptStack[sp++] = l;
+            } else if (okR) {
+              ptStack[sp++] = r;
+            }
+          }
+        }
+      };
+
+      const stackA = new Int32Array(128);
+      const stackB = new Int32Array(128);
+      let sp = 0;
+      stackA[sp] = treeA.root;
+      stackB[sp] = treeB.root;
+      sp++;
+
+      while (sp > 0) {
+        sp--;
+        const uA = stackA[sp];
+        const uB = stackB[sp];
+        if (!canBeatNodePair(pairLowerDist(uA, uB), treeA.minIdx[uA], treeB.minIdx[uB])) continue;
+
+        const leafA = treeA.left[uA] === -1;
+        const leafB = treeB.left[uB] === -1;
+
+        if (leafA && leafB) {
+          const endA = treeA.end[uA];
+          const endB = treeB.end[uB];
+          for (let ka = treeA.start[uA]; ka < endA; ka++) {
+            const ia = treeA.order[ka];
+            const ci = treeA.pIdx[ia];
+            const ax = treeA.px[ia];
+            const ay = treeA.py[ia];
+            for (let kb = treeB.start[uB]; kb < endB; kb++) {
+              const ib = treeB.order[kb];
+              const cj = treeB.pIdx[ib];
+              if (sameId && ci === cj) continue;
+              const dx = ax - treeB.px[ib];
+              const dy = ay - treeB.py[ib];
+              if (useD2Filter && dx * dx + dy * dy > bestD2Guard) continue;
+              updateBest(Math.hypot(dx, dy), ci, cj);
+            }
+          }
+        } else if (leafA) {
+          // Query each individual point in leafA (rad = 0) against subtree uB for tight ball pruning.
+          const endA = treeA.end[uA];
+          for (let ka = treeA.start[uA]; ka < endA; ka++) {
+            const ia = treeA.order[ka];
+            queryPointAgainstTree(treeA.px[ia], treeA.py[ia], treeA.pIdx[ia], true, treeB, uB);
+          }
+        } else if (leafB) {
+          // Query each individual point in leafB (rad = 0) against subtree uA for tight ball pruning.
+          const endB = treeB.end[uB];
+          for (let kb = treeB.start[uB]; kb < endB; kb++) {
+            const ib = treeB.order[kb];
+            queryPointAgainstTree(treeB.px[ib], treeB.py[ib], treeB.pIdx[ib], false, treeA, uA);
+          }
+        } else if (treeA.rad[uA] >= treeB.rad[uB]) {
+          const lA = treeA.left[uA];
+          const rA = treeA.right[uA];
+          const dL = pairLowerDist(lA, uB);
+          const dR = pairLowerDist(rA, uB);
+          const okL = canBeatNodePair(dL, treeA.minIdx[lA], treeB.minIdx[uB]);
+          const okR = canBeatNodePair(dR, treeA.minIdx[rA], treeB.minIdx[uB]);
+          if (okL && okR) {
+            if (dL < dR || (dL === dR && treeA.minIdx[lA] < treeA.minIdx[rA])) {
+              stackA[sp] = rA; stackB[sp] = uB; sp++;
+              stackA[sp] = lA; stackB[sp] = uB; sp++;
+            } else {
+              stackA[sp] = lA; stackB[sp] = uB; sp++;
+              stackA[sp] = rA; stackB[sp] = uB; sp++;
+            }
+          } else if (okL) {
+            stackA[sp] = lA; stackB[sp] = uB; sp++;
+          } else if (okR) {
+            stackA[sp] = rA; stackB[sp] = uB; sp++;
+          }
+        } else {
+          const lB = treeB.left[uB];
+          const rB = treeB.right[uB];
+          const dL = pairLowerDist(uA, lB);
+          const dR = pairLowerDist(uA, rB);
+          const okL = canBeatNodePair(dL, treeA.minIdx[uA], treeB.minIdx[lB]);
+          const okR = canBeatNodePair(dR, treeA.minIdx[uA], treeB.minIdx[rB]);
+          if (okL && okR) {
+            if (dL < dR || (dL === dR && treeB.minIdx[lB] < treeB.minIdx[rB])) {
+              stackA[sp] = uA; stackB[sp] = rB; sp++;
+              stackA[sp] = uA; stackB[sp] = lB; sp++;
+            } else {
+              stackA[sp] = uA; stackB[sp] = lB; sp++;
+              stackA[sp] = uA; stackB[sp] = rB; sp++;
+            }
+          } else if (okL) {
+            stackA[sp] = uA; stackB[sp] = lB; sp++;
+          } else if (okR) {
+            stackA[sp] = uA; stackB[sp] = rB; sp++;
+          }
+        }
+      }
+
+      return bestI < 0x7fffffff ? [bestI, bestJ] : selected;
+    }
+  }
+
+  let bestDist = Infinity;
   let pair = selected;
-  for (const i of selected[0] === undefined ? indices(a, centers) : [selected[0]]) {
-    for (const j of selected[1] === undefined ? indices(b, centers) : [selected[1]]) {
-      const p = point(a, i), q = point(b, j);
-      if (!p || !q || (a.id === b.id && i === j)) continue;
+  for (const i of iList) {
+    const p = point(a, i);
+    if (!p) continue;
+    for (const j of jList) {
+      const q = point(b, j);
+      if (!q || (sameId && i === j)) continue;
       const error = dist(p, q);
-      if (error < best) { best = error; pair = [i, j]; }
+      if (error < bestDist) { bestDist = error; pair = [i, j]; }
     }
   }
   return pair;
 }
 
+/** Resolve exact coincident/smooth point indices using the solver's `closestIndices` + round-center (`2`) fallback. */
+export function resolveCoincidentPointIndices(
+  a: CadEntity,
+  b: CadEntity,
+  pointIndices?: readonly number[],
+  excludeIndexA?: number,
+  excludeIndexB?: number,
+  includeCenter = true,
+): [number, number] {
+  const pair = closestIndices(a, b, pointIndices ? [...pointIndices] : [], includeCenter, excludeIndexA, excludeIndexB);
+  return [
+    pair[0] ?? (includeCenter && round(a) ? 2 : 0),
+    pair[1] ?? (includeCenter && round(b) ? 2 : 0),
+  ];
+}
+
 type Put = (e: CadEntity) => void;
-type Rule = (put: Put, balanced: boolean) => number;
+type Rule = (put: Put, balanced: boolean, relaxPriority?: boolean) => number;
 const invalid: Rule = () => Infinity;
 const measure: Put = () => {};
 
-function tangentAngle(e: CadEntity, index: number): number | undefined {
+function tangentAngles(e: CadEntity, index: number): number[] {
   if (e.type === 'arc' && (index === 0 || index === 1) && e.radius > 0) {
     const sweep = e.clockwise ? -1 : 1;
-    return index === 0 ? e.startAngle + sweep * Math.PI / 2 : e.endAngle - sweep * Math.PI / 2;
+    return [index === 0 ? e.startAngle + sweep * Math.PI / 2 : e.endAngle - sweep * Math.PI / 2];
   }
   const p = point(e, index);
-  let neighbor: Point2D | undefined;
+  if (!p) return [];
+  const angles: number[] = [];
+  const pushAngle = (raw: number) => {
+    let a = normalizeAngleSigned(raw);
+    if (a <= -Math.PI + 1e-12) a = Math.PI;
+    angles.push(a);
+  };
   switch (e.type) {
-    case 'line': neighbor = point(e, 1 - index); break;
-    case 'spline': neighbor = e.points[index === 0 ? 1 : e.points.length - 2]; break;
-    case 'polyline': neighbor = e.vertices[index + 1] ?? e.vertices[index - 1]; break;
+    case 'line': {
+      const nb = point(e, 1 - index);
+      if (nb && dist(p, nb) > 0) pushAngle(angleOf(sub(nb, p)));
+      break;
+    }
+    case 'spline': {
+      const nb = e.points[index === 0 ? 1 : e.points.length - 2];
+      if (nb && dist(p, nb) > 0) pushAngle(angleOf(sub(nb, p)));
+      break;
+    }
+    case 'polyline': {
+      const n = e.vertices.length;
+      if (n < 2) break;
+      // Honor exact bulge arc tangent angles (`chordAngle - 2*atan(b)` outgoing, `revChordAngle + 2*atan(b)` incoming)!
+      if (e.closed || index + 1 < n) {
+        const nextIdx = (index + 1) % n;
+        const nb = e.vertices[nextIdx];
+        if (nb && dist(p, nb) > 0) {
+          const b = e.vertices[index]?.bulge ?? 0;
+          pushAngle(angleOf(sub(nb, p)) - (b ? 2 * Math.atan(b) : 0));
+        }
+      }
+      if (e.closed || index - 1 >= 0) {
+        const prevIdx = (index - 1 + n) % n;
+        const nb = e.vertices[prevIdx];
+        if (nb && dist(p, nb) > 0) {
+          const b = nb.bulge ?? 0;
+          pushAngle(angleOf(sub(nb, p)) + (b ? 2 * Math.atan(b) : 0));
+        }
+      }
+      break;
+    }
   }
-  if (p && neighbor && dist(p, neighbor) > 0) return angleOf(sub(neighbor, p));
+  if (angles.length > 1) angles.sort((x, y) => x - y);
+  return angles;
 }
 
 function angleToArc(e: Round, radial: number) {
@@ -157,6 +645,48 @@ function tangent(a: CadEntity, b: CadEntity, ia: number, ib: number, put: Put): 
   const segment = round(a) ? b : a;
   const s = edge(segment, round(a) ? ib : ia);
   if (!curve || !s?.length || curve.radius <= 0) return Infinity;
+  // Exact tangency against a bulged polyline arc segment (never fall back to the chord!)
+  const segBulge = segment.type === 'polyline' ? (segment.vertices[s.i]?.bulge ?? 0) : 0;
+  if (Math.abs(segBulge) > 1e-7) {
+    const segArc = bulgeToArc(s.p, s.q, segBulge);
+    if (!segArc || !(segArc.radius > 0)) return Infinity;
+    const arcWrapper: ArcEntity = {
+      id: segment.id,
+      type: 'arc',
+      layer: segment.layer,
+      color: segment.color,
+      linetype: segment.linetype,
+      lineweight: segment.lineweight,
+      ltscale: segment.ltscale,
+      center: segArc.center,
+      radius: segArc.radius,
+      startAngle: segArc.startAngle,
+      endAngle: segArc.endAngle,
+      clockwise: segArc.clockwise,
+    };
+    if (curve.id === b.id) {
+      return tangent(arcWrapper, curve, 0, 0, put);
+    }
+    // `segment` is the follower (`b`): apply BOTH translation and rotation computed on `arcWrapper`
+    // (`arcEndpoints(movedArc)` preserves exact chord length and `bulge` in one rigid step!).
+    let movedArc: ArcEntity | null = null;
+    const err = tangent(
+      curve,
+      arcWrapper,
+      0,
+      0,
+      put === measure
+        ? measure
+        : (moved) => {
+            if (moved.type === 'arc') movedArc = moved;
+          },
+    );
+    if (put !== measure && Number.isFinite(err) && movedArc) {
+      const eps = arcEndpoints(movedArc);
+      put(withEdge(segment, s, eps.start, eps.end));
+    }
+    return err;
+  }
   const foot = closestPointOnSegment(curve.center, s.p, s.q);
   let best = Infinity;
   let apply = () => {};
@@ -205,6 +735,7 @@ function symmetry(a: CadEntity, b: CadEntity, axis: Edge, put: Put): number {
       if (src.length !== dst.length || !src.length) return Infinity;
       src.forEach((p, i) => compare(p, dst[i]));
       if (b.type === 'polyline' && mirrored.type === 'polyline') {
+        if (b.closed !== mirrored.closed) return Infinity;
         b.vertices.forEach((v, i) => { error = Math.max(error, Math.abs((v.bulge ?? 0) - (mirrored.vertices[i].bulge ?? 0))); });
         if (put !== measure) put({ ...b, vertices: mirrored.vertices, closed: mirrored.closed });
       } else if (b.type === 'spline' && mirrored.type === 'spline' && put !== measure) put({ ...b, points: src });
@@ -228,7 +759,7 @@ function symmetry(a: CadEntity, b: CadEntity, axis: Edge, put: Put): number {
 }
 
 function compile(c: ParametricConstraint, entities: Map<string, CadEntity>, fixed: Set<string>,
-  values: Record<string, number>): Rule {
+  values: Record<string, number>, priority?: ReadonlySet<string>): Rule {
   const ids = c.entityIds;
   if (!ids.length || ids.some(id => !entities.has(id))) return invalid;
   const first = entities.get(ids[0])!;
@@ -251,12 +782,17 @@ function compile(c: ParametricConstraint, entities: Map<string, CadEntity>, fixe
       inferredAxis = { i: 0, j: 1, p: center, q: add(center, dir), angle: angleOf(dir), length: 1 };
     }
   }
-  return (write, balanced) => {
-    const reverse = !!second && fixed.has(second.id) && !fixed.has(first.id);
+  return (write, balanced, relaxPriority = false) => {
+    const reverse = !!second && (
+      (fixed.has(second.id) && !fixed.has(first.id)) ||
+      (!relaxPriority && !!priority && !fixed.has(first.id) && !fixed.has(second.id) && priority.has(second.id) && !priority.has(first.id))
+    );
     const a = entities.get(reverse ? ids[1] : ids[0])!;
     const b = entities.get(reverse ? ids[0] : ids[1]);
     const ia = selected[reverse ? 1 : 0], ib = selected[reverse ? 0 : 1];
-    const lockA = fixed.has(a.id);
+    const priorityAnchoredA =
+      !relaxPriority && !!b && !!priority && !fixed.has(b.id) && priority.has(a.id) && !priority.has(b.id);
+    const lockA = fixed.has(a.id) || priorityAnchoredA;
     const put = fixed.has((b ?? a).id) ? measure : write;
     const s = edge(a, ia, b ? undefined : ib);
     const t = b && edge(b, ib);
@@ -300,8 +836,21 @@ function compile(c: ParametricConstraint, entities: Map<string, CadEntity>, fixe
         const v = sub(q, p);
         let goal: Point2D;
         switch (c.kind) {
-          case 'horizontal': goal = pt(v.x, 0); break;
-          case 'vertical': goal = pt(0, v.y); break;
+          case 'horizontal': {
+            const curLen = len(v);
+            // Prevent a near-vertical rotated segment from collapsing to zero length on Y projection
+            goal = !b && curLen > 1e-9 && Math.abs(v.x) < curLen * 0.25
+              ? pt((v.x < 0 ? -1 : 1) * curLen, 0)
+              : pt(v.x, 0);
+            break;
+          }
+          case 'vertical': {
+            const curLen = len(v);
+            goal = !b && curLen > 1e-9 && Math.abs(v.y) < curLen * 0.25
+              ? pt(0, (v.y < 0 ? -1 : 1) * curLen)
+              : pt(0, v.y);
+            break;
+          }
           case 'coincident': goal = origin; break;
           case 'horizontalDist': case 'verticalDist': {
             const k = c.kind === 'horizontalDist' ? 'x' : 'y';
@@ -347,7 +896,13 @@ function compile(c: ParametricConstraint, entities: Map<string, CadEntity>, fixe
         const delta = s.length - t.length;
         if (put !== measure) {
           if (share) orient(a, s, s.angle, s.length - share * delta);
-          orient(b, t, t.angle, t.length + (1 - share) * delta);
+          if (b.id === a.id) {
+            const freshSelf = entities.get(a.id) ?? b;
+            const freshT = edge(freshSelf, ib) ?? t;
+            orient(freshSelf, freshT, freshT.angle, freshT.length + (1 - share) * delta);
+          } else {
+            orient(b, t, t.angle, t.length + (1 - share) * delta);
+          }
         }
         return Math.abs(delta);
       }
@@ -362,7 +917,13 @@ function compile(c: ParametricConstraint, entities: Map<string, CadEntity>, fixe
         if (put !== measure) {
           const part = b ? share * turn : 0;
           if (part) orient(a, s, s.angle - part);
-          orient(b ?? a, follower, follower.angle + turn - part);
+          if (b && b.id === a.id && part) {
+            const freshSelf = entities.get(a.id) ?? b;
+            const freshFollower = edge(freshSelf, ib) ?? follower;
+            orient(freshSelf, freshFollower, freshFollower.angle + turn - part);
+          } else {
+            orient(b ?? a, follower, follower.angle + turn - part);
+          }
         }
         return Math.abs(turn) * RAD2DEG;
       }
@@ -388,11 +949,18 @@ function compile(c: ParametricConstraint, entities: Map<string, CadEntity>, fixe
       case 'smooth': {
         if (!b) return Infinity;
         const p = point(a, ia), q = point(b, ib);
-        const alpha = tangentAngle(a, ia), beta = tangentAngle(b, ib);
-        if (!p || !q || alpha == null || beta == null) return Infinity;
+        const alphas = tangentAngles(a, ia), betas = tangentAngles(b, ib);
+        if (!p || !q || alphas.length === 0 || betas.length === 0) return Infinity;
         // The rays from the common endpoint into the two curves must point in
-        // opposite directions. Parallel rays on the same side form a cusp.
-        const turn = normalizeAngleSigned(alpha + Math.PI - beta);
+        // opposite directions. At an interior polyline vertex (two incident segments),
+        // choose the ray pair requiring the smallest turn so reversing vertex order stays invariant.
+        let turn = normalizeAngleSigned(alphas[0] + Math.PI - betas[0]);
+        for (const alpha of alphas) {
+          for (const beta of betas) {
+            const candidate = normalizeAngleSigned(alpha + Math.PI - beta);
+            if (Math.abs(candidate) < Math.abs(turn)) turn = candidate;
+          }
+        }
         const delta = sub(p, q);
         if (put !== measure) put(translateEntity(rotateEntity(b, q, turn), delta.x, delta.y));
         return Math.max(len(delta), Math.abs(turn) * RAD2DEG);
@@ -402,14 +970,336 @@ function compile(c: ParametricConstraint, entities: Map<string, CadEntity>, fixe
   };
 }
 
+export const DEFAULT_PRIORITY_RELAX_ITER = 48;
+
+export interface SolveOptions {
+  /** Free entities currently being dragged/driven so connected free neighbors follow them. */
+  priorityEntityIds?: ReadonlySet<string>;
+  /** Iteration threshold after which priority anchoring relaxes to balanced mode (default 48). */
+  priorityRelaxIter?: number;
+  /** Skip associative dimension/hatch rebuilds during high-frequency live drag preview frames. */
+  skipAssociativeSync?: boolean;
+}
+
+/**
+ * Extract the minimal constraint-connected component containing `seedEntityIds` in linear O(V + E) time
+ * with an optional `maxConstraints` early-abort cap to protect interactive 60 FPS drag previews.
+ */
+export function extractConstraintComponent(
+  doc: CadDocument,
+  seedEntityIds: readonly string[],
+  maxConstraints?: number,
+): { entityIds: Set<string>; constraints: ParametricConstraint[]; exceededCap: boolean } {
+  const allConstraints = doc.constraints ?? [];
+  const entityIds = new Set<string>(seedEntityIds);
+  if (allConstraints.length === 0 || entityIds.size === 0) {
+    return { entityIds, constraints: [], exceededCap: false };
+  }
+  const adj = new Map<string, ParametricConstraint[]>();
+  for (const c of allConstraints) {
+    for (const eid of c.entityIds) {
+      let bucket = adj.get(eid);
+      if (!bucket) {
+        bucket = [];
+        adj.set(eid, bucket);
+      }
+      bucket.push(c);
+    }
+  }
+  const picked = new Set<string>();
+  const queue = Array.from(entityIds);
+  let head = 0;
+  while (head < queue.length) {
+    const eid = queue[head++];
+    const list = adj.get(eid);
+    if (!list) continue;
+    for (const c of list) {
+      if (picked.has(c.id)) continue;
+      picked.add(c.id);
+      if (maxConstraints !== undefined && picked.size > maxConstraints) {
+        return { entityIds, constraints: [], exceededCap: true };
+      }
+      for (const otherId of c.entityIds) {
+        if (!entityIds.has(otherId)) {
+          entityIds.add(otherId);
+          queue.push(otherId);
+        }
+      }
+    }
+  }
+  // Return component constraints in exact document order so Gauss-Seidel preview matches commit identically!
+  const constraints = allConstraints.filter((c) => picked.has(c.id));
+  return { entityIds, constraints, exceededCap: false };
+}
+
+const POINT_INDEXED_KINDS = new Set<ParametricConstraint['kind']>([
+  'coincident',
+  'smooth',
+  'fix',
+  'distance',
+  'horizontalDist',
+  'verticalDist',
+]);
+
+const IMPLICIT_POLY_EDGE_KINDS = new Set<ParametricConstraint['kind']>([
+  'horizontal',
+  'vertical',
+  'distance',
+  'horizontalDist',
+  'verticalDist',
+  'parallel',
+  'perpendicular',
+  'equal',
+  'collinear',
+  'tangent',
+  'angle',
+]);
+
+function shiftAngleBy180(deg: number): number {
+  let shifted = ((deg + 180) % 360 + 360) % 360;
+  if (shifted > 180) shifted -= 360;
+  return Number(shifted.toFixed(6));
+}
+
+/**
+ * Remap constraint `pointIndices` and directed `angle` targets after reversing one or more entities
+ * (`REVERSE`, `PEDIT Reverse`, or `SPLINEDIT Reverse`) so coincident neighbors, polyline edges, and
+ * angle-constrained lines keep their exact physical geometry!
+ */
+export function remapConstraintsAfterReverse(
+  doc: CadDocument,
+  reversedBeforeEntities: readonly CadEntity[],
+): CadDocument {
+  const constraints = doc.constraints;
+  if (!constraints || constraints.length === 0 || reversedBeforeEntities.length === 0) return doc;
+  const revById = new Map(reversedBeforeEntities.map((e) => [e.id, e]));
+  const resolvedParamValues = doc.parameters?.length ? resolveParameters(doc.parameters).values : {};
+  let changed = false;
+
+  const mapPointIndex = (ent: CadEntity, idx: number, isPointIndexed: boolean): number => {
+    if (ent.type === 'line' || ent.type === 'spline') {
+      if (idx === 0) return 1;
+      if (idx === 1) return 0;
+      return idx;
+    }
+    if (ent.type === 'arc') {
+      if (idx === 0) return 1;
+      if (idx === 1) return 0;
+      return idx;
+    }
+    if (ent.type === 'polyline') {
+      const n = ent.vertices.length;
+      if (n < 2) return idx;
+      if (isPointIndexed) {
+        return idx >= 0 && idx < n ? n - 1 - idx : idx;
+      }
+      // Edge index `e` connected vertex `e -> (e+1)%n`; after reversal it connects `(n-1-e) <- (n-1-((e+1)%n))`
+      if (ent.closed) {
+        return ((n - 2 - idx) % n + n) % n;
+      }
+      return idx >= 0 && idx < n - 1 ? n - 2 - idx : idx;
+    }
+    return idx;
+  };
+
+  const nextConstraints: ParametricConstraint[] = [];
+  for (const c of constraints) {
+    if (!c.entityIds.some((id) => revById.has(id))) {
+      nextConstraints.push(c);
+      continue;
+    }
+    // Reversing a multi-segment polyline axis changes edge 0 to a different leg, AND reversing exactly ONE
+    // mirrored member (slot 0 or slot 1) mismatches vertex/endpoint order with its partner -> drop cleanly!
+    if (c.kind === 'symmetric') {
+      if (c.entityIds[2]) {
+        const axisRev = revById.get(c.entityIds[2]);
+        if (axisRev?.type === 'polyline' && axisRev.vertices.length >= 3) {
+          changed = true;
+          continue;
+        }
+      }
+      const rev0 = revById.has(c.entityIds[0]);
+      const rev1 = Boolean(c.entityIds[1] && revById.has(c.entityIds[1]));
+      if (rev0 !== rev1) {
+        changed = true;
+        continue;
+      }
+    }
+    const isPointIndexed =
+      POINT_INDEXED_KINDS.has(c.kind) ||
+      ((c.kind === 'horizontal' || c.kind === 'vertical') && c.entityIds.length >= 2);
+    let nextIdx = c.pointIndices ? [...c.pointIndices] : [];
+    let localChanged = false;
+
+    if (nextIdx.length > 0) {
+      if (c.entityIds.length === 1 && nextIdx.length >= 2) {
+        const ent = revById.get(c.entityIds[0]);
+        // `edge()` hardcodes line start index to 0, so a line `angle` constraint with `[0, 1]` must keep `[0, 1]` and shift by +180°.
+        if (ent && !(ent.type === 'line' && c.kind === 'angle')) {
+          const m0 = mapPointIndex(ent, nextIdx[0], true);
+          const m1 = mapPointIndex(ent, nextIdx[1], true);
+          if (m0 !== nextIdx[0] || m1 !== nextIdx[1]) {
+            nextIdx[0] = m0;
+            nextIdx[1] = m1;
+            localChanged = true;
+          }
+        }
+      } else {
+        for (let i = 0; i < nextIdx.length && i < c.entityIds.length; i++) {
+          const ent = revById.get(c.entityIds[i]);
+          if (!ent) continue;
+          const mapped = mapPointIndex(ent, nextIdx[i], isPointIndexed);
+          if (mapped !== nextIdx[i]) {
+            nextIdx[i] = mapped;
+            localChanged = true;
+          }
+        }
+      }
+    } else if (IMPLICIT_POLY_EDGE_KINDS.has(c.kind)) {
+      // Handle constraints with implicit default segment (edge 0 / vertices [0, 1]) on reversed polylines or signed lines!
+      if (c.entityIds.length === 1) {
+        const ent = revById.get(c.entityIds[0]);
+        if (ent?.type === 'polyline' && ent.vertices.length >= 2) {
+          const n = ent.vertices.length;
+          if (c.kind === 'angle') {
+            nextIdx = [mapPointIndex(ent, 0, false)];
+          } else {
+            // Preserve exact endpoints (old [0, 1] -> new [n-1, n-2]) for horizontal/vertical/distance/dx/dy!
+            nextIdx = [n - 1, n - 2];
+          }
+          localChanged = true;
+        } else if (
+          ent?.type === 'line' &&
+          (c.kind === 'horizontalDist' || c.kind === 'verticalDist')
+        ) {
+          nextIdx = [1, 0];
+          localChanged = true;
+        }
+      } else if (c.entityIds.length >= 2) {
+        if (!isPointIndexed) {
+          const built: number[] = [];
+          let anyPolyRev = false;
+          for (let i = 0; i < Math.min(2, c.entityIds.length); i++) {
+            const ent = revById.get(c.entityIds[i]);
+            if (ent?.type === 'polyline' && ent.vertices.length >= 2) {
+              built.push(mapPointIndex(ent, 0, false));
+              anyPolyRev = true;
+            } else {
+              built.push(0);
+            }
+          }
+          if (anyPolyRev) {
+            nextIdx = built;
+            localChanged = true;
+          }
+        } else if (
+          c.kind === 'distance' ||
+          c.kind === 'horizontalDist' ||
+          c.kind === 'verticalDist' ||
+          c.kind === 'horizontal' ||
+          c.kind === 'vertical'
+        ) {
+          // Implicit 2-entity point indices default to (round ? 2 : 0); remap any reversed participant!
+          const entityById = new Map(doc.entities.map((e) => [e.id, e]));
+          const built: number[] = [];
+          let anyChanged = false;
+          for (let i = 0; i < Math.min(2, c.entityIds.length); i++) {
+            const revEnt = revById.get(c.entityIds[i]);
+            if (revEnt) {
+              const defIdx = round(revEnt) ? 2 : 0;
+              const mapped = mapPointIndex(revEnt, defIdx, true);
+              built.push(mapped);
+              if (mapped !== defIdx) anyChanged = true;
+            } else {
+              const curEnt = entityById.get(c.entityIds[i]);
+              built.push(curEnt && round(curEnt) ? 2 : 0);
+            }
+          }
+          if (anyChanged) {
+            nextIdx = built;
+            localChanged = true;
+          }
+        }
+      }
+    }
+
+    // Directed `angle` constraints flip by 180° when exactly ONE participating edge flipped direction.
+    // Note: a 1-entity polyline constraint with an explicit 2-vertex pair `[i, j]` already preserved its exact vector direction via vertex remapping!
+    let nextTarget = c.targetValue;
+    let nextExpr = c.expression;
+    let nextParamName = c.parameterName;
+    const preservedDirViaVertexPair =
+      c.entityIds.length === 1 &&
+      revById.get(c.entityIds[0])?.type === 'polyline' &&
+      (c.pointIndices?.length ?? 0) >= 2;
+    if (c.kind === 'angle' && !preservedDirViaVertexPair) {
+      const reversedCount = c.entityIds.slice(0, 2).filter((id) => revById.has(id)).length;
+      if (reversedCount === 1) {
+        const exprTrim = c.expression?.trim();
+        const paramTrim = c.parameterName?.trim();
+        const hasValidParam = Boolean(
+          paramTrim &&
+            Object.hasOwn(resolvedParamValues, paramTrim) &&
+            Number.isFinite(resolvedParamValues[paramTrim]),
+        );
+        const exprNum = exprTrim !== undefined && exprTrim !== '' ? Number(exprTrim) : NaN;
+        if (exprTrim && !Number.isFinite(exprNum)) {
+          nextExpr = `(${exprTrim}) + 180`;
+          if (nextTarget !== undefined && Number.isFinite(nextTarget)) {
+            nextTarget = shiftAngleBy180(nextTarget);
+          }
+          localChanged = true;
+        } else if (!exprTrim && paramTrim && hasValidParam) {
+          nextExpr = `(${paramTrim}) + 180`;
+          nextParamName = undefined;
+          if (nextTarget !== undefined && Number.isFinite(nextTarget)) {
+            nextTarget = shiftAngleBy180(nextTarget);
+          }
+          localChanged = true;
+        } else {
+          const baseVal = Number.isFinite(exprNum) ? exprNum : c.targetValue;
+          if (baseVal !== undefined && Number.isFinite(baseVal)) {
+            const shifted = shiftAngleBy180(baseVal);
+            nextTarget = shifted;
+            if (exprTrim !== undefined) nextExpr = String(shifted);
+            localChanged = true;
+          }
+        }
+      }
+    }
+
+    if (!localChanged) {
+      nextConstraints.push(c);
+      continue;
+    }
+    changed = true;
+    const updated: ParametricConstraint = {
+      ...c,
+      ...(nextIdx.length > 0 ? { pointIndices: nextIdx } : {}),
+      ...(nextTarget !== c.targetValue ? { targetValue: nextTarget } : {}),
+      ...(nextExpr !== c.expression ? { expression: nextExpr } : {}),
+    };
+    if (nextParamName !== c.parameterName) {
+      if (nextParamName) updated.parameterName = nextParamName;
+      else delete updated.parameterName;
+    }
+    nextConstraints.push(updated);
+  }
+
+  return changed ? { ...doc, constraints: nextConstraints } : doc;
+}
+
 /** Project in Gauss-Seidel order. The reported residuals are always measured
  * on the returned geometry (drawing units for lengths and degrees for angles). */
-export function solveConstraints(doc: CadDocument, maxIter = 160, tol = 1e-6): SolveResult {
+export function solveConstraints(doc: CadDocument, maxIter = 160, tol = 1e-6, options?: SolveOptions): SolveResult {
   const { resolved, values } = resolveParameters(doc.parameters ?? []);
   const constraints = doc.constraints ?? [];
   const fixed = new Set(constraints.filter(c => c.kind === 'fix').flatMap(c => c.entityIds));
+  for (const e of doc.entities) {
+    if (isEntityLocked(e, doc)) fixed.add(e.id);
+  }
   const entities = new Map(doc.entities.map(e => [e.id, e]));
-  const rules = constraints.map(c => compile(c, entities, fixed, values));
+  const rules = constraints.map(c => compile(c, entities, fixed, values, options?.priorityEntityIds));
   const tolerance = Number.isFinite(tol) ? Math.max(0, tol) : 1e-6;
   const limit = Number.isFinite(maxIter) ? Math.max(0, Math.floor(maxIter)) : 160;
   const residual = (r: Rule) => {
@@ -428,17 +1318,20 @@ export function solveConstraints(doc: CadDocument, maxIter = 160, tol = 1e-6): S
     }
     if (satisfiedCount === rules.length || iterations === limit) break;
     canAdvance = false;
+    const relaxAt = options?.priorityRelaxIter ?? DEFAULT_PRIORITY_RELAX_ITER;
+    const relaxPriority = iterations >= relaxAt;
     for (const rule of rules) {
       const error = residual(rule);
       if (error > tolerance && Number.isFinite(error)) {
-        rule(put, iterations > 0);
+        rule(put, iterations > 0, relaxPriority);
       }
     }
     if (!canAdvance) break;
     iterations++;
   }
   const updated = { ...doc, entities: doc.entities.map(e => entities.get(e.id)!), parameters: resolved };
-  return { doc: syncAssociativeDimensions(syncAssociativeHatches(updated)), iterations, maxError,
+  const finalDoc = options?.skipAssociativeSync ? updated : syncAssociativeDimensions(syncAssociativeHatches(updated));
+  return { doc: finalDoc, iterations, maxError,
     converged: satisfiedCount === rules.length, satisfiedCount, totalCount: rules.length };
 }
 
@@ -512,4 +1405,84 @@ export function deleteConstraintsForEntities(doc: CadDocument, entityIds?: reado
   const previous = doc.constraints ?? [];
   const constraints = entityIds ? previous.filter(c => !c.entityIds.some(id => selected.has(id))) : [];
   return constraints.length === previous.length ? doc : { ...doc, constraints };
+}
+
+/** Remove constraints whose referenced entities no longer exist in `doc.entities`. */
+export function pruneOrphanedConstraints(doc: CadDocument): CadDocument {
+  const previous = doc.constraints ?? [];
+  if (previous.length === 0) return doc;
+  const liveIds = new Set(doc.entities.map(e => e.id));
+  const constraints = previous.filter(c => c.entityIds.length > 0 && c.entityIds.every(id => liveIds.has(id)));
+  return constraints.length === previous.length ? doc : { ...doc, constraints };
+}
+
+/**
+ * Returns true if an edit collapsed a previously non-degenerate line, polyline edge, circle, or arc
+ * to zero (or near-zero when `strictOnly = false`) length/radius.
+ */
+export function hasCollapsedEntityGeometry(prevE: CadEntity, nextE: CadEntity, strictOnly = false): boolean {
+  if (prevE.type === 'line' && nextE.type === 'line') {
+    const pLen = Math.hypot(prevE.p2.x - prevE.p1.x, prevE.p2.y - prevE.p1.y);
+    const nLen = Math.hypot(nextE.p2.x - nextE.p1.x, nextE.p2.y - nextE.p1.y);
+    if (pLen > 1e-6 && nLen < 1e-6) return true;
+    return !strictOnly && pLen > 1e-4 && nLen < Math.min(1e-4, pLen * 1e-3);
+  }
+  if ((prevE.type === 'circle' || prevE.type === 'arc') && nextE.type === prevE.type) {
+    if (prevE.radius > 1e-6 && nextE.radius < 1e-6) return true;
+    return !strictOnly && prevE.radius > 1e-4 && nextE.radius < Math.min(1e-4, prevE.radius * 1e-3);
+  }
+  if (prevE.type === 'polyline' && nextE.type === 'polyline' && prevE.vertices.length === nextE.vertices.length) {
+    const n = prevE.vertices.length;
+    if (n < 2) return false;
+    // Pure vertex reversal (`REVERSE` / `PEDIT Reverse`) never creates a new collapse, even if a pre-existing zero-length edge moves index.
+    let exactReverse = true;
+    for (let i = 0; i < n; i++) {
+      const a = prevE.vertices[i];
+      const b = nextE.vertices[n - 1 - i];
+      if (Math.hypot(a.x - b.x, a.y - b.y) > 1e-9) {
+        exactReverse = false;
+        break;
+      }
+    }
+    if (exactReverse) return false;
+    const segCount = prevE.closed ? n : n - 1;
+    for (let i = 0; i < segCount; i++) {
+      const j = (i + 1) % n;
+      const pLen = Math.hypot(
+        prevE.vertices[j].x - prevE.vertices[i].x,
+        prevE.vertices[j].y - prevE.vertices[i].y,
+      );
+      const nLen = Math.hypot(
+        nextE.vertices[j].x - nextE.vertices[i].x,
+        nextE.vertices[j].y - nextE.vertices[i].y,
+      );
+      if (pLen > 1e-6 && nLen < 1e-6) return true;
+      if (!strictOnly && pLen > 1e-4 && nLen < Math.min(1e-4, pLen * 1e-3)) return true;
+    }
+  }
+  return false;
+}
+
+/**
+ * Returns true if any entity participating in an active constraint in `nextDoc` was collapsed
+ * from non-degenerate geometry in `prevDoc` to zero/near-zero length or radius.
+ */
+export function hasCollapsedConstrainedEntity(
+  prevDoc: CadDocument,
+  nextDoc: CadDocument,
+  strictOnly = true,
+): boolean {
+  const constraints = nextDoc.constraints;
+  if (!constraints || constraints.length === 0 || nextDoc.entities === prevDoc.entities) return false;
+  const constrainedIds = new Set<string>();
+  for (const c of constraints) {
+    for (const id of c.entityIds) constrainedIds.add(id);
+  }
+  const prevById = new Map(prevDoc.entities.map((e) => [e.id, e]));
+  for (const e of nextDoc.entities) {
+    if (!constrainedIds.has(e.id)) continue;
+    const prevE = prevById.get(e.id);
+    if (prevE && prevE !== e && hasCollapsedEntityGeometry(prevE, e, strictOnly)) return true;
+  }
+  return false;
 }

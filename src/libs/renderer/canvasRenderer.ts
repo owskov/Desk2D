@@ -57,16 +57,18 @@ import {
   transformEntityByMatrix,
   wrapDimLabel,
 } from '@core/index';
-import { analyzeParametricDof, type ParametricDofAnalysis } from '@parametric/index';
+import { getCachedParametricDof, type InferredConstraintPreview, type ParametricDofAnalysis } from '@parametric/index';
 import { evaluateFieldText } from '@scripting/index';
 import {
   applyClipPolygon,
+  BADGE_FONT_SANS,
   drawArcTextEntity,
   drawCompareOverlay,
   drawConstraintBadges,
   drawDimensionExtras,
   drawDynamicBlockGrips,
   drawGradientEntity,
+  drawInferredConstraintOverlay,
   drawIsometricGrid,
   drawQuickMeasureOverlay,
   drawRegionEntity,
@@ -75,6 +77,7 @@ import {
   drawToleranceEntity,
   drawTraceBannerAndOverlay,
   drawXrefFrame,
+  getCachedConstraintBadges,
   LassoMode,
   QuickMeasureOverlay,
 } from './advancedDraw';
@@ -124,6 +127,11 @@ export interface RenderOverlayState {
   activePaneIdx?: number;
   paneCameras?: Record<number, CameraState>;
   paperView?: PaperViewTransform;
+  /** Live inferred constraints while drawing with CONSTRAINTINFER enabled */
+  inferredConstraints?: readonly InferredConstraintPreview[];
+  /** Currently hovered or selected constraint badge ID on canvas */
+  hoveredConstraintId?: string | null;
+  selectedConstraintId?: string | null;
 }
 
 /**
@@ -975,8 +983,22 @@ function renderModelPaneScene(
     includeHoverInScene && isActivePane ? overlay.hoveredId : null,
   );
 
-  // Parametric Constraint Badges, DWG Compare, Trace Overlays & UCS Icon
-  drawConstraintBadges(ctx, doc, toScreen, camera.zoom);
+  // Parametric Constraint Badges (conflict-aware, layout-cached), DWG Compare, Trace Overlays & UCS Icon
+  if (doc.settings.showConstraints !== false && (doc.constraints?.length ?? 0) > 0) {
+    const dofInfo = getCachedDof(doc);
+    const conflictSet =
+      dofInfo && dofInfo.conflictingConstraintIds.length > 0 ? new Set(dofInfo.conflictingConstraintIds) : null;
+    ctx.save();
+    ctx.font = BADGE_FONT_SANS;
+    const cachedBadgeHits = getCachedConstraintBadges(doc, camera, width, height, toScreen, (txt) =>
+      ctx.measureText(txt).width,
+    );
+    ctx.restore();
+    drawConstraintBadges(ctx, doc, toScreen, camera.zoom, {
+      conflictIds: conflictSet,
+      precomputedHits: cachedBadgeHits,
+    });
+  }
 
   const drawSimpleEntity = (ent: CadEntity, overrideColor?: string) => {
     drawEntity(ctx, ent, doc, {
@@ -1079,6 +1101,44 @@ function renderModelPaneOverlay(
     }
   }
 
+  // 3c. Highlight entities belonging to hovered or selected constraint badge + focus ring on badge!
+  const focusConstraintId = overlay.selectedConstraintId ?? (isActivePane ? overlay.hoveredConstraintId : null);
+  if (focusConstraintId && doc.settings.showConstraints !== false && (doc.constraints?.length ?? 0) > 0) {
+    const targetCon = doc.constraints!.find((c) => c.id === focusConstraintId);
+    if (targetCon) {
+      for (const eid of targetCon.entityIds) {
+        const ent = doc.entities.find((e) => e.id === eid);
+        if (!ent || !isEntityVisible(ent, doc)) continue;
+        drawEntity(ctx, ent, doc, {
+          toScreen,
+          zoom: camera.zoom,
+          theme: overlay.theme,
+          selected: false,
+          hovered: true,
+          ghost: false,
+          viewDiagWorld,
+          parentColor: '#facc15',
+        });
+      }
+      ctx.save();
+      ctx.font = BADGE_FONT_SANS;
+      const badgeHits = getCachedConstraintBadges(doc, camera, width, height, toScreen, (txt) =>
+        ctx.measureText(txt).width,
+      );
+      for (const bh of badgeHits) {
+        if (bh.constraint.id !== focusConstraintId) continue;
+        ctx.strokeStyle = overlay.selectedConstraintId === focusConstraintId ? '#facc15' : '#ffffff';
+        ctx.lineWidth = 2;
+        ctx.setLineDash([]);
+        ctx.beginPath();
+        ctx.roundRect?.(bh.x - 2, bh.y - 2, bh.w + 4, bh.h + 4, (bh.h + 4) / 2);
+        if (!ctx.roundRect) ctx.rect(bh.x - 2, bh.y - 2, bh.w + 4, bh.h + 4);
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
+  }
+
   // 4. Ghost Preview Entities (during active Draw / Modify command)
   for (const ghost of overlay.previewEntities) {
     drawEntity(ctx, ghost, doc, {
@@ -1090,6 +1150,11 @@ function renderModelPaneOverlay(
       ghost: true,
       viewDiagWorld,
     });
+  }
+
+  // 4b. Live Inferred Constraint Badges & Alignment Guides while drawing (CONSTRAINTINFER)
+  if (isActivePane && overlay.inferredConstraints && overlay.inferredConstraints.length > 0) {
+    drawInferredConstraintOverlay(ctx, overlay.inferredConstraints, toScreen, width, height);
   }
 
   // 5. Rubber-band guide segments
@@ -1375,15 +1440,9 @@ interface DrawCtx {
   isPaperSpace?: boolean;
 }
 
-const DOF_CACHE = new WeakMap<CadDocument, ParametricDofAnalysis>();
 function getCachedDof(doc: CadDocument): ParametricDofAnalysis | null {
-  if (!doc.settings.showConstraints || !doc.constraints || doc.constraints.length === 0) return null;
-  let cached = DOF_CACHE.get(doc);
-  if (!cached) {
-    cached = analyzeParametricDof(doc);
-    DOF_CACHE.set(doc, cached);
-  }
-  return cached;
+  if (doc.settings.showConstraints === false || !doc.constraints || doc.constraints.length === 0) return null;
+  return getCachedParametricDof(doc);
 }
 
 function drawEntity(
