@@ -49,5 +49,20 @@ Desk2D follows **Semantic Versioning 2.0.0 (`MAJOR.MINOR.PATCH`)** and **Keep a 
    git commit -m "chore(release): prepare vX.Y.Z"
    git tag -a vX.Y.Z -m "Release vX.Y.Z"
    ```
-7. **Post-launch live verification:**
-   - Verify live production health across `/api/feedback` (in-app + website), Cloudflare R2/headers/CSP, `/app/` PWA & WASM, Windows ZIP SHA-256 parity, and bilingual SEO.
+7. **Build, audit & deploy the online edition (`desk2d.com` + `/app/`):**
+   - Ensure the repository tree outside `website/` is clean (so `/app/source/` archives the exact built commit for GPL-3.0 compliance), and verify version parity in `website/site.config.json` and `website/content/releases.json`.
+   - Build and audit locally:
+     ```bash
+     npm --prefix website run build:all
+     npm --prefix website run test:audit
+     npm --prefix website run test:feedback
+     ```
+   - Push `main` and the release tag (`git push origin main --follow-tags`) to trigger `.github/workflows/release.yml` (desktop installers) and the Cloudflare Pages production deploy for `desk2d.com` (`npm run build:all` inside `website/`, output `website/dist/`).
+   - **Cloudflare Cache Hygiene (mandatory for PWA updates):**
+     - `website/_headers` serves `/app/sw.js` with `Cache-Control: no-cache, no-store, must-revalidate` and `CDN-Cache-Control: no-store`.
+     - In Cloudflare Dashboard → **Caching → Configuration**, keep **Browser Cache TTL** set to **Respect Existing Headers** so Cloudflare never overrides `/app/sw.js` with a 4-hour `max-age=14400` header.
+8. **Post-launch live verification (mandatory):**
+   ```bash
+   npm run release:verify-live -- --expect-commit $(git rev-parse HEAD)
+   ```
+   This verifies live production across `/` (version & zero cookies), `/app/` (CSP & entry bundle), `/app/sw.js` (uncached `no-store`, zero `max-age`, matching precache manifest, `DESK2D_SKIP_WAITING` handshake), the live JS bundle (exact version & zero AI bytes), and `/app/source/SOURCES.txt` (exact version & commit SHA). Also confirm `/api/feedback` (in-app + website) and Windows release SHA-256 parity.

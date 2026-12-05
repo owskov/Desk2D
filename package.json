@@ -34,7 +34,8 @@
     "test:lab:triage": "node test-lab/corpus/triage-promote.mjs",
     "test:lab:history": "node test-lab/scripts/query-history.mjs",
     "release:bump": "node scripts/bump-version.mjs",
-    "release:package": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/package-v1-release.ps1"
+    "release:package": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/package-v1-release.ps1",
+    "release:verify-live": "node website/tools/verify-live-deploy.mjs"
   },
   "dependencies": {
     "@mlightcad/libredwg-web": "^0.9.5",

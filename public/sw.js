@@ -344,13 +344,47 @@ async function precacheAppShell() {
   }
 }
 
+async function shouldSkipWaitingOnInstall() {
+  // 1. First install (no existing active worker) -> activate immediately.
+  if (!self.registration || !self.registration.active) {
+    return true;
+  }
+  // 2. If no window clients are currently open in this scope, activating immediately is safe.
+  try {
+    const windows = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
+    if (windows.length === 0) return true;
+  } catch {
+    // Fall through to cache check
+  }
+  // 3. Legacy v1/v2/v3 workers had no client-side DESK2D_SKIP_WAITING handshake, so returning
+  //    visitors on older beta builds would stay stuck across refreshes unless promoted once.
+  try {
+    const { scopePrefix, cacheName } = getScopeCacheIdentity();
+    const keys = await caches.keys();
+    const priorScopeCaches = keys.filter((k) => k !== cacheName && k.startsWith(scopePrefix));
+    const hasOnlyLegacyPriorCaches =
+      priorScopeCaches.length > 0 &&
+      priorScopeCaches.every((k) => !k.slice(scopePrefix.length).startsWith('v4-'));
+    if (hasOnlyLegacyPriorCaches) return true;
+  } catch {
+    // Ignore cache enumeration failures
+  }
+  return false;
+}
+
+self.addEventListener('message', (event) => {
+  if (event.data && event.data.type === 'DESK2D_SKIP_WAITING') {
+    self.skipWaiting();
+  }
+});
+
 self.addEventListener('install', (event) => {
   event.waitUntil(
-    precacheAppShell().then(() => {
-      // Activate immediately ONLY on first install (no existing active worker).
-      // On updates while an existing worker is controlling open tabs, stay waiting so open tabs'
-      // lazy DWG chunks remain cached offline until those tabs reload or close!
-      if (!self.registration || !self.registration.active) {
+    precacheAppShell().then(async () => {
+      // Activate immediately on first install, zero-window updates, or upgrades from legacy workers.
+      // For v4+ updates with open tabs, wait gracefully until the client requests DESK2D_SKIP_WAITING
+      // so open tabs' unsaved CAD work & lazy DWG chunks remain intact until safe reload.
+      if (await shouldSkipWaitingOnInstall()) {
         return self.skipWaiting();
       }
       return undefined;
