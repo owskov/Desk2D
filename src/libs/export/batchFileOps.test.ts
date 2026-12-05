@@ -1,0 +1,223 @@
+import { describe, expect, it } from 'vitest';
+import {
+  createBlankDocument,
+  createFloorPlanSample,
+  createMechanicalFlangeSample,
+  resolveCommandName,
+} from '@core/index';
+import { startCommand } from '../../engine/commandRunner';
+import {
+  buildBatchFormatZip,
+  buildBatchPdfExport,
+  buildSaveAllArtifacts,
+  buildSaveAllZip,
+  cloneDocumentForDuplicateTab,
+  deduplicateBatchFileNames,
+  readZipArchiveEntries,
+  sanitizeDrawingBaseName,
+  serializeDrawingForFormat,
+  writeArtifactsToDirectory,
+  type BatchPdfConfig,
+  type BrowserDirectoryHandle,
+} from './index';
+
+const DEFAULT_BATCH_PDF_CONFIG: BatchPdfConfig = {
+  paperSize: 'A3',
+  orientation: 'landscape',
+  monochrome: false,
+  includeTitleBlock: true,
+  includeLayers: true,
+  pdfA: false,
+  useDocLayoutSettings: false,
+  includeAllLayouts: false,
+};
+
+describe('Batch File Operations & File Menu Commands', () => {
+  it('sanitizes and deduplicates batch filenames case-insensitively', () => {
+    expect(sanitizeDrawingBaseName('  Floor:Plan/A*.dwg  ')).toBe('Floor_Plan_A_');
+    expect(sanitizeDrawingBaseName('   ', 'Fallback')).toBe('Fallback');
+
+    const names = deduplicateBatchFileNames([
+      { baseName: 'Drawing1.dwg', ext: 'dwg' },
+      { baseName: 'drawing1', ext: '.dwg' },
+      { baseName: 'Drawing1', ext: 'dwg' },
+      { baseName: 'Detail', ext: 'dxf' },
+    ]);
+    expect(names).toEqual(['Drawing1.dwg', 'drawing1_2.dwg', 'Drawing1_3.dwg', 'Detail.dxf']);
+  });
+
+  it('serializes Save As drawings cleanly across DWG, DXF, F2D, SVG, and DWT', () => {
+    const doc = createMechanicalFlangeSample();
+    const dwg = serializeDrawingForFormat(doc, 'dwg', 'Flange_Rev2');
+    expect(dwg.fileName).toBe('Flange_Rev2.dwg');
+    expect(dwg.bytes.length).toBeGreaterThan(100);
+
+    const dxf = serializeDrawingForFormat(doc, 'dxf', 'Flange_Rev2');
+    expect(dxf.fileName).toBe('Flange_Rev2.dxf');
+    expect(new TextDecoder().decode(dxf.bytes)).toContain('EOF');
+
+    const f2d = serializeDrawingForFormat(doc, 'f2d', 'Flange_Rev2');
+    expect(f2d.fileName).toBe('Flange_Rev2.f2d');
+    expect(JSON.parse(new TextDecoder().decode(f2d.bytes)).document.name).toBe('Flange_Rev2');
+
+    const svg = serializeDrawingForFormat(doc, 'svg', 'Flange_Rev2');
+    expect(svg.fileName).toBe('Flange_Rev2.svg');
+    expect(new TextDecoder().decode(svg.bytes)).toContain('<svg');
+
+    const dwt = serializeDrawingForFormat(doc, 'dwt', 'Flange_Template');
+    expect(dwt.fileName).toBe('Flange_Template.dwt');
+    expect(new TextDecoder().decode(dwt.bytes)).toContain('Flange_Template');
+  });
+
+  it('builds Save All artifacts & ZIP with format preservation, dirty filtering, and unique names', () => {
+    const d1 = createFloorPlanSample();
+    const d2 = { ...createMechanicalFlangeSample(), name: d1.name }; // intentional duplicate name
+    const d3 = createBlankDocument('CleanSheet', 'mm');
+
+    const allArtifacts = buildSaveAllArtifacts(
+      [
+        { doc: d1, sourceFileName: `${d1.name}.dwg`, dirty: true },
+        { doc: d2, sourceFileName: `${d2.name}.dwg`, dirty: true },
+        { doc: d3, sourceFileName: 'CleanSheet.dxf', dirty: false },
+      ],
+      'dwg',
+    );
+    expect(allArtifacts.map((a) => a.fileName)).toEqual([
+      `${d1.name}.dwg`,
+      `${d1.name}_2.dwg`,
+      'CleanSheet.dxf',
+    ]);
+
+    const onlyDirty = buildSaveAllArtifacts(
+      [
+        { doc: d1, sourceFileName: `${d1.name}.dwg`, dirty: true },
+        { doc: d3, sourceFileName: 'CleanSheet.dxf', dirty: false },
+      ],
+      'dwg',
+      { onlyDirty: true },
+    );
+    expect(onlyDirty).toHaveLength(1);
+    expect(onlyDirty[0].tabIndex).toBe(0);
+
+    const zip = buildSaveAllZip(allArtifacts);
+    expect(zip.fileName).toBe('Desk2D_All_Drawings.zip');
+    expect(zip.count).toBe(3);
+    const entries = readZipArchiveEntries(zip.bytes);
+    expect(Array.from(entries.keys())).toEqual(allArtifacts.map((a) => a.fileName));
+  });
+
+  it('exports all open drawings to a merged multi-page PDF and to separate PDFs in a ZIP', () => {
+    const d1 = createFloorPlanSample();
+    const d2 = createMechanicalFlangeSample();
+    const tabs = [
+      { tabId: 't1', doc: d1, sourceFileName: 'FloorPlan.dwg', dirty: false },
+      { tabId: 't2', doc: d2, sourceFileName: 'Flange.dxf', dirty: true },
+    ];
+
+    const merged = buildBatchPdfExport(tabs, 'merged', {
+      ...DEFAULT_BATCH_PDF_CONFIG,
+      archiveBaseName: 'Project_Set',
+    });
+    expect(merged.fileName).toBe('Project_Set.pdf');
+    expect(merged.mimeType).toBe('application/pdf');
+    expect(merged.count).toBe(2);
+    const pdfText = new TextDecoder('latin1').decode(merged.bytes);
+    expect(pdfText.startsWith('%PDF-')).toBe(true);
+    expect(pdfText).toContain('/Count 2');
+
+    const zipped = buildBatchPdfExport(tabs, 'zip', {
+      ...DEFAULT_BATCH_PDF_CONFIG,
+      archiveBaseName: 'Project_PDFs',
+    });
+    expect(zipped.fileName).toBe('Project_PDFs.zip');
+    expect(zipped.mimeType).toBe('application/zip');
+    expect(zipped.count).toBe(2);
+    const entries = readZipArchiveEntries(zipped.bytes);
+    expect(entries.size).toBe(2);
+    for (const [name, data] of entries.entries()) {
+      expect(name.endsWith('.pdf')).toBe(true);
+      expect(new TextDecoder('latin1').decode(data).startsWith('%PDF-')).toBe(true);
+    }
+  });
+
+  it('batch exports multiple tabs as DXF/SVG/DWG/F2D ZIP archives', () => {
+    const tabs = [
+      { doc: createFloorPlanSample() },
+      { doc: createMechanicalFlangeSample() },
+    ];
+    for (const fmt of ['dwg', 'dxf', 'f2d', 'svg'] as const) {
+      const res = buildBatchFormatZip(tabs, fmt);
+      expect(res.fileName).toBe(`Desk2D_All_${fmt.toUpperCase()}.zip`);
+      expect(res.count).toBe(2);
+      const entries = readZipArchiveEntries(res.bytes);
+      expect(entries.size).toBe(2);
+      expect(Array.from(entries.keys()).every((name) => name.endsWith(`.${fmt}`))).toBe(true);
+    }
+  });
+
+  it('duplicates a drawing independently with collision-free copy names', () => {
+    const doc = createFloorPlanSample();
+    const copy1 = cloneDocumentForDuplicateTab(doc, [doc.name]);
+    expect(copy1.name).toBe(`${doc.name} (Copy)`);
+    expect(copy1.entities.length).toBe(doc.entities.length);
+    expect(copy1.entities).not.toBe(doc.entities);
+
+    const copy2 = cloneDocumentForDuplicateTab(copy1, [doc.name, copy1.name]);
+    expect(copy2.name).toBe(`${doc.name} (Copy 2)`);
+  });
+
+  it('writes Save All artifacts cleanly through File System Access directory handles', async () => {
+    const written = new Map<string, number>();
+    const mockDir: BrowserDirectoryHandle = {
+      name: 'Exports',
+      async getFileHandle(name) {
+        return {
+          async createWritable() {
+            return {
+              async write(data) {
+                const size = data instanceof Blob ? data.size : typeof data === 'string' ? data.length : data.byteLength;
+                written.set(name, size);
+              },
+              async close() {},
+            };
+          },
+        };
+      },
+    };
+    const artifacts = buildSaveAllArtifacts(
+      [
+        { doc: createBlankDocument('PartA', 'mm'), sourceFileName: 'PartA.dxf', dirty: true },
+        { doc: createBlankDocument('PartB', 'mm'), sourceFileName: 'PartB.f2d', dirty: true },
+      ],
+      'dwg',
+    );
+    const count = await writeArtifactsToDirectory(mockDir, artifacts);
+    expect(count).toBe(2);
+    expect(Array.from(written.keys())).toEqual(['PartA.dxf', 'PartB.f2d']);
+    expect((written.get('PartA.dxf') ?? 0)).toBeGreaterThan(0);
+    expect((written.get('PartB.f2d') ?? 0)).toBeGreaterThan(0);
+  });
+
+  it('resolves and dispatches all new File Action CLI commands', () => {
+    const doc = createBlankDocument('Test', 'mm');
+    expect(resolveCommandName('SA')).toBe('SAVEAS');
+    expect(resolveCommandName('QSAVEALL')).toBe('SAVEALL');
+    expect(resolveCommandName('PDFALL')).toBe('EXPORTALLPDF');
+    expect(resolveCommandName('EXPORTALL')).toBe('BATCHEXPORT');
+    expect(resolveCommandName('RENAMETAB')).toBe('RENAMEDWG');
+    expect(resolveCommandName('SAVECOPY')).toBe('DUPLICATETAB');
+    expect(resolveCommandName('CLOSETAB')).toBe('CLOSE');
+    expect(resolveCommandName('CLOSEOTHER')).toBe('CLOSEOTHERS');
+    expect(resolveCommandName('CLOSEALLTABS')).toBe('CLOSEALL');
+
+    expect(startCommand('SAVEAS', doc, new Set()).openDialog).toBe('saveAs');
+    expect(startCommand('RENAMEDWG', doc, new Set()).openDialog).toBe('renameDrawing');
+    expect(startCommand('SAVEALL', doc, new Set()).exportAction).toBe('saveAll');
+    expect(startCommand('EXPORTALLPDF', doc, new Set()).exportAction).toBe('batchExportPdf');
+    expect(startCommand('BATCHEXPORT', doc, new Set()).exportAction).toBe('batchExportCad');
+    expect(startCommand('DUPLICATETAB', doc, new Set()).exportAction).toBe('duplicateTab');
+    expect(startCommand('CLOSE', doc, new Set()).exportAction).toBe('closeTab');
+    expect(startCommand('CLOSEOTHERS', doc, new Set()).exportAction).toBe('closeOtherTabs');
+    expect(startCommand('CLOSEALL', doc, new Set()).exportAction).toBe('closeAllTabs');
+  });
+});

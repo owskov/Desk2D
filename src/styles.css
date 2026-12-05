@@ -74,6 +74,7 @@
 .cad-app[data-theme='light'] .cad-statusbar,
 .cad-app[data-theme='light'] .modal-card,
 .cad-app[data-theme='light'] .cad-context-menu,
+.cad-app[data-theme='light'] .cad-file-menu,
 .cad-app[data-theme='light'] .cli-autocomplete,
 .cad-app[data-theme='light'] .st-popover {
   background: var(--bg-panel);
@@ -4053,4 +4054,366 @@ html, body, #root {
 
 .sw-update-banner__btn--primary:hover {
   filter: brightness(1.08);
+}
+
+/* ---------- FILE MENU, TAB ACTIONS & BATCH FILE DIALOGS ---------- */
+.qat-file-btn {
+  font-weight: 600;
+  padding: 0 8px;
+  border-color: var(--border);
+  background: var(--bg-panel);
+  color: var(--text-main);
+}
+.qat-file-btn:hover,
+.qat-file-btn.active {
+  background: var(--accent-strong);
+  border-color: var(--accent);
+  color: var(--text-on-strong);
+}
+
+.doc-tab-menu-btn {
+  margin-left: 0;
+  font-size: 11px;
+}
+.doc-tab-menu-btn.active {
+  color: var(--accent);
+  border-color: var(--accent);
+  background: var(--bg-active);
+}
+
+.cad-file-menu {
+  position: fixed;
+  z-index: 1200;
+  width: 276px;
+  max-height: calc(100vh - 52px);
+  overflow-y: auto;
+  background: var(--bg-panel);
+  border: 1px solid var(--border-bright);
+  border-radius: 7px;
+  padding: 5px;
+  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.55);
+  cursor: default;
+}
+.file-menu-section-label {
+  padding: 4px 8px 2px;
+  font-size: 10px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--text-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.cad-file-menu > button {
+  width: 100%;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 8px;
+  border: none;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--text-main);
+  font-size: 12px;
+  cursor: pointer;
+  text-align: left;
+}
+.cad-file-menu > button:hover:not(:disabled),
+.cad-file-menu > button:focus-visible:not(:disabled) {
+  background: var(--bg-hover);
+  outline: none;
+}
+.cad-file-menu > button:disabled {
+  opacity: 0.38;
+  cursor: default;
+}
+.cad-file-menu > button.danger:hover:not(:disabled) {
+  background: rgba(152, 52, 52, 0.24);
+  color: var(--red);
+}
+.file-menu-item-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.file-menu-shortcut {
+  color: var(--text-muted);
+  font-family: var(--font-mono);
+  font-size: 10px;
+  flex-shrink: 0;
+}
+.file-menu-inline-row {
+  display: flex;
+  gap: 4px;
+  padding: 4px 6px 2px;
+}
+.file-menu-inline-row button {
+  flex: 1 1 auto;
+  padding: 4px 5px;
+  border-radius: 4px;
+  border: 1px solid var(--border);
+  background: var(--bg-panel-alt);
+  color: var(--text-main);
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-weight: 600;
+  cursor: pointer;
+  text-align: center;
+}
+.file-menu-inline-row button:hover {
+  background: var(--bg-hover);
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+.modal-card.modal-file-action {
+  width: min(500px, 94vw);
+}
+.modal-card.modal-batch-export {
+  width: min(600px, 95vw);
+}
+.modal-file-action .modal-footer,
+.modal-batch-export .modal-footer {
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+}
+.file-action-preview-pill {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--text-dim);
+  background: var(--bg-panel-alt);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  padding: 3px 8px;
+  max-width: 260px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.file-action-notice {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 10px;
+  margin-bottom: 10px;
+  border-radius: 5px;
+  border: 1px solid var(--border);
+  background: var(--bg-panel-alt);
+  color: var(--text-dim);
+  font-size: 11.5px;
+}
+.file-action-notice.warning {
+  border-color: var(--amber);
+  color: var(--amber);
+}
+.file-action-summary {
+  margin: 0 0 8px;
+  font-size: 12.5px;
+  color: var(--text-main);
+}
+.file-format-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(135px, 1fr));
+  gap: 6px;
+  margin-top: 10px;
+}
+.file-format-card {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  padding: 8px 10px;
+  border-radius: 6px;
+  border: 1px solid var(--border);
+  background: var(--bg-panel-alt);
+  color: var(--text-main);
+  text-align: left;
+  cursor: pointer;
+}
+.file-format-card strong {
+  font-family: var(--font-mono);
+  font-size: 12px;
+  color: var(--accent);
+}
+.file-format-card span {
+  font-size: 11.5px;
+  font-weight: 600;
+}
+.file-format-card small {
+  font-size: 10.5px;
+  color: var(--text-muted);
+  line-height: 1.25;
+}
+.file-format-card:hover {
+  border-color: var(--border-bright);
+  background: var(--bg-hover);
+}
+.file-format-card.active {
+  border-color: var(--accent);
+  background: var(--bg-active);
+}
+
+.batch-format-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-bottom: 10px;
+}
+.batch-format-tab {
+  padding: 5px 9px;
+  border-radius: 5px;
+  border: 1px solid var(--border);
+  background: var(--bg-panel-alt);
+  color: var(--text-dim);
+  font-size: 11.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.batch-format-tab:hover {
+  background: var(--bg-hover);
+  color: var(--text-main);
+}
+.batch-format-tab.active {
+  background: var(--accent-strong);
+  border-color: var(--accent);
+  color: var(--text-on-strong);
+}
+
+.batch-tab-list-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 6px;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--text-dim);
+}
+.batch-select-actions {
+  display: flex;
+  gap: 4px;
+}
+.batch-tab-checklist {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  max-height: 185px;
+  overflow-y: auto;
+  padding: 6px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--bg-chrome);
+}
+.batch-tab-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 8px;
+  border-radius: 4px;
+  cursor: pointer;
+  font-size: 12px;
+  color: var(--text-main);
+}
+.batch-tab-row:hover {
+  background: var(--bg-hover);
+}
+.batch-tab-row.checked {
+  background: var(--bg-active);
+}
+.batch-tab-name {
+  flex: 1 1 auto;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.batch-tab-meta {
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  color: var(--text-muted);
+  flex-shrink: 0;
+}
+.batch-pdf-options {
+  margin-top: 10px;
+  padding: 10px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--bg-panel-alt);
+}
+.batch-pdf-checks {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+  gap: 6px 12px;
+  margin-top: 8px;
+}
+
+.unsaved-tab-list {
+  margin: 0;
+  padding: 8px 12px 8px 24px;
+  max-height: 180px;
+  overflow-y: auto;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--bg-chrome);
+  font-size: 12px;
+}
+.unsaved-tab-list li {
+  padding: 3px 0;
+  color: var(--text-main);
+}
+.unsaved-bedit-badge {
+  margin-left: 8px;
+  padding: 1px 6px;
+  border-radius: 4px;
+  background: rgba(241, 196, 126, 0.16);
+  color: var(--amber);
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+}
+
+.btn-danger {
+  padding: 6px 14px;
+  border-radius: 5px;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  background: var(--red-strong);
+  border: 1px solid var(--red);
+  color: var(--text-on-strong);
+}
+.btn-danger:hover:not(:disabled) {
+  filter: brightness(1.12);
+}
+
+.form-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 11.5px;
+  color: var(--text-dim);
+}
+.form-field input,
+.form-field select {
+  padding: 6px 8px;
+  border-radius: 5px;
+  border: 1px solid var(--border-bright);
+  background: var(--bg-chrome);
+  color: var(--text-main);
+  font-size: 12px;
+}
+.form-grid-2 {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+.check-row {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 12px;
+  color: var(--text-main);
+  cursor: pointer;
 }

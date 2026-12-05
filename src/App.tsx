@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
   bumpTestCmdRevision,
   bumpTestDocRevision,
@@ -124,6 +124,14 @@ import {
 import { exportDocumentToDwgModern, parseDwg, summarizeDwgExportSimplifications, writeDwg } from '@dwg/index';
 import { decodeDxfBytes, parseDxf, parseDxfWithStats, summarizeDxfExportSimplifications, writeDxf } from '@dxf/index';
 import {
+  BatchExportFormat,
+  BatchPdfConfig,
+  BrowserDirectoryHandle,
+  buildBatchFormatZip,
+  buildBatchPdfExport,
+  buildSaveAllArtifacts,
+  buildSaveAllZip,
+  cloneDocumentForDuplicateTab,
   createETransmitPackage,
   deserializeProject,
   deserializeTemplate,
@@ -132,10 +140,14 @@ import {
   importPdfToCadDocument,
   importSvgToCadDocument,
   parsePdfPagesForUnderlay,
+  sanitizeDrawingBaseName,
+  SaveAsFormat,
+  serializeDrawingForFormat,
   serializeProject,
   serializeProjectCanonical,
   serializeTemplate,
   summarizePdfExportSimplifications,
+  writeArtifactsToDirectory,
 } from '@export/index';
 import { exportShareableRedlineHtml, healSmartWallOpenings, importRedlinesToTrace, rerouteConnectedWires } from '@niche/index';
 import {
@@ -173,6 +185,14 @@ import {
 import { DIRECT_DIM_CONSTRAINT_NAMES, DIRECT_GEOM_CONSTRAINT_NAMES } from './engine/v3Commands';
 import type { InteractiveConstraintPickSpec } from '@parametric/index';
 import { Ribbon } from './components/Ribbon';
+import {
+  BatchExportDialog,
+  CloseAllConfirmDialog,
+  FileTabSummary,
+  RenameDrawingDialog,
+  SaveAsDialog,
+  TabActionMenu,
+} from './components/FileActionsDialogs';
 import { CadCanvas } from './components/CadCanvas';
 import { PropertiesPanel } from './components/PropertiesPanel';
 import { LayerManager } from './components/LayerManager';
@@ -792,6 +812,21 @@ export const App: React.FC = () => {
   const reloadXrefTargetIdRef = useRef<string | null>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const activeTabElRef = useRef<HTMLDivElement>(null);
+  const tabsMenuBtnRef = useRef<HTMLButtonElement>(null);
+  const [batchExportInitialFormat, setBatchExportInitialFormat] = useState<BatchExportFormat>('pdf-merged');
+  const [fileActionTargetTabIdx, setFileActionTargetTabIdx] = useState<number | null>(null);
+  const [closeConfirmState, setCloseConfirmState] = useState<{
+    mode: 'all' | 'others';
+    keepIdx?: number;
+    unsavedTabs: FileTabSummary[];
+    totalToClose: number;
+  } | null>(null);
+  const [tabMenuState, setTabMenuState] = useState<{
+    open: boolean;
+    position: { x: number; y: number } | null;
+    anchorRect: DOMRect | null;
+    targetTabIdx: number | null;
+  }>({ open: false, position: null, anchorRect: null, targetTabIdx: null });
 
   const tabsRef = useRef(tabs);
   tabsRef.current = tabs;
@@ -2458,6 +2493,385 @@ export const App: React.FC = () => {
     appendLogs([`TEMPLATE: Saved reusable drawing template "${exportableDoc.name}.dwt".`]);
   }, [exportableDoc, appendLogs]);
 
+  const fileTabSummaries = useMemo<FileTabSummary[]>(
+    () =>
+      tabs.map((t, index) => ({
+        tabId: t.tabId,
+        index,
+        docName: t.doc.name,
+        displayFileName: t.sourceFileName ?? formatDrawingFileName(t.doc.name, defaultDrawingFormat),
+        entityCount: (t.beditSession ? t.beditSession.savedDoc : t.doc).entities.length,
+        layoutCount: Math.max(1, (t.beditSession ? t.beditSession.savedDoc : t.doc).layouts?.length ?? 1),
+        dirty: Boolean(t.dirty || t.beditSession?.dirty),
+        beditBlockName: t.beditSession?.blockName ?? null,
+      })),
+    [tabs, defaultDrawingFormat],
+  );
+
+  const dirtyTabCount = useMemo(
+    () => fileTabSummaries.reduce((acc, t) => acc + (t.dirty ? 1 : 0), 0),
+    [fileTabSummaries],
+  );
+
+  const closableSavedTabCount = useMemo(() => {
+    if (fileTabSummaries.length <= 1) return 0;
+    return fileTabSummaries.reduce((acc, t) => acc + (t.dirty ? 0 : 1), 0);
+  }, [fileTabSummaries]);
+
+  const closeTabActionsRef = useRef<{
+    closeActive: () => void;
+    closeOthers: () => void;
+    closeAll: () => void;
+  }>({
+    closeActive: () => undefined,
+    closeOthers: () => undefined,
+    closeAll: () => undefined,
+  });
+
+  const reconcileInstanceAutosaveForTabs = useCallback((nextTabs: ReadonlyArray<DocTabState>) => {
+    const remainingDirtyDocs = nextTabs
+      .filter((t) => t.dirty)
+      .map((t) => (t.beditSession ? t.beditSession.savedDoc : t.doc));
+    const anyBeditDirty = nextTabs.some((t) => Boolean(t.beditSession?.dirty));
+    if (remainingDirtyDocs.length === 0 && !anyBeditDirty) {
+      releaseInstanceAutosave(instanceIdRef.current);
+      void deleteLargeAutosaveIdb(instanceIdRef.current);
+      return;
+    }
+    if (remainingDirtyDocs.length > 0) {
+      const heavyRemaining = remainingDirtyDocs.some((d) => isHeavyAutosaveDoc(d));
+      const buildPayload = (docsCopy: CadDocument[]) =>
+        docsCopy.length === 1
+          ? { docName: docsCopy[0].name, serialized: serializeProject(docsCopy[0], true) }
+          : {
+              docName: `${docsCopy[0].name} (+${docsCopy.length - 1})`,
+              serialized: JSON.stringify({
+                format: 'Free2dCadAutosaveMultiTab',
+                schemaVersion: 1,
+                docs: docsCopy.map((d) => serializeProject(d, true)),
+              }),
+            };
+      if (heavyRemaining) {
+        releaseInstanceAutosave(instanceIdRef.current);
+        window.setTimeout(() => {
+          const shrunk = buildPayload(remainingDirtyDocs);
+          void writeLargeAutosaveIdb(instanceIdRef.current, shrunk.docName, shrunk.serialized);
+        }, 0);
+      } else {
+        const shrunk = buildPayload(remainingDirtyDocs);
+        writeInstanceAutosave(instanceIdRef.current, shrunk.docName, shrunk.serialized);
+      }
+    }
+  }, []);
+
+  const handleSaveTabByIndex = useCallback(
+    (tabIdx: number) => {
+      const targetTab = tabsRef.current[tabIdx];
+      if (!targetTab) return;
+      const targetDoc = targetTab.beditSession ? targetTab.beditSession.savedDoc : targetTab.doc;
+      const saveFormat = resolveDrawingFileFormat(targetTab.sourceFileName, defaultDrawingFormat);
+      try {
+        const serialized = serializeDrawingForFormat(targetDoc, saveFormat);
+        downloadBlob(new Blob([serialized.bytes as unknown as BlobPart], { type: serialized.mimeType }), serialized.fileName);
+        const nextTabs = tabsRef.current.map((t, i) =>
+          i === tabIdx ? { ...t, dirty: false, sourceFileName: serialized.fileName } : t,
+        );
+        setTabs(nextTabs);
+        reconcileInstanceAutosaveForTabs(nextTabs);
+        appendLogs([
+          targetTab.beditSession
+            ? `Saved pre-BEDIT "${serialized.fileName}". (Use BSAVE to commit pending block edits.)`
+            : `Saved "${serialized.fileName}" (${serialized.bytes.length} bytes).`,
+          ...(serialized.notices.length > 0 ? [`Save notice (${serialized.fileName}): ${serialized.notices.join('; ')}.`] : []),
+        ]);
+      } catch (err) {
+        appendLogs([`Save error (${targetDoc.name}): ${(err as Error).message}`]);
+      }
+    },
+    [defaultDrawingFormat, reconcileInstanceAutosaveForTabs, appendLogs],
+  );
+
+  const handleOpenSaveAs = useCallback(
+    (tabIdx?: number) => {
+      setFileActionTargetTabIdx(typeof tabIdx === 'number' ? tabIdx : safeIdx);
+      openModal('saveAs');
+    },
+    [safeIdx, openModal],
+  );
+
+  const handleSaveAsConfirm = useCallback(
+    (baseName: string, format: SaveAsFormat, renameActiveTab: boolean) => {
+      const targetIdx =
+        fileActionTargetTabIdx !== null && fileActionTargetTabIdx >= 0 && fileActionTargetTabIdx < tabsRef.current.length
+          ? fileActionTargetTabIdx
+          : safeIdx;
+      const targetTab = tabsRef.current[targetIdx];
+      if (!targetTab) {
+        setDialog(null);
+        return;
+      }
+      const targetDoc = targetTab.beditSession ? targetTab.beditSession.savedDoc : targetTab.doc;
+      try {
+        const serialized = serializeDrawingForFormat(targetDoc, format, baseName);
+        downloadBlob(
+          new Blob([serialized.bytes as unknown as BlobPart], { type: serialized.mimeType }),
+          serialized.fileName,
+        );
+        const isNativeEditable = format === 'dwg' || format === 'dxf' || format === 'f2d';
+        if (isNativeEditable) {
+          const nextTabs = tabsRef.current.map((t, i) => {
+            if (i !== targetIdx) return t;
+            const nextDoc = renameActiveTab ? { ...t.doc, name: baseName } : t.doc;
+            const nextBedit =
+              renameActiveTab && t.beditSession
+                ? { ...t.beditSession, savedDoc: { ...t.beditSession.savedDoc, name: baseName } }
+                : t.beditSession;
+            return {
+              ...t,
+              doc: nextDoc,
+              beditSession: nextBedit,
+              dirty: false,
+              sourceFileName: renameActiveTab ? serialized.fileName : t.sourceFileName,
+            };
+          });
+          setTabs(nextTabs);
+          reconcileInstanceAutosaveForTabs(nextTabs);
+        }
+        appendLogs([
+          `SAVEAS: Saved "${serialized.fileName}" (${serialized.bytes.length} bytes).`,
+          ...(serialized.notices.length > 0 ? [`SAVEAS notice: ${serialized.notices.join('; ')}.`] : []),
+        ]);
+        setDialog(null);
+        setFileActionTargetTabIdx(null);
+      } catch (err) {
+        appendLogs([`SAVEAS error: ${(err as Error).message}`]);
+      }
+    },
+    [fileActionTargetTabIdx, safeIdx, reconcileInstanceAutosaveForTabs, appendLogs],
+  );
+
+  const handleSaveAll = useCallback(
+    (options?: { onlyDirty?: boolean }): boolean => {
+      const currentTabs = tabsRef.current;
+      const sources = currentTabs.map((t) => ({
+        tabId: t.tabId,
+        doc: t.beditSession ? t.beditSession.savedDoc : t.doc,
+        sourceFileName: t.sourceFileName,
+        dirty: t.dirty,
+      }));
+      let artifacts = buildSaveAllArtifacts(sources, defaultDrawingFormat, options);
+      if (artifacts.length === 0 && options?.onlyDirty) {
+        artifacts = buildSaveAllArtifacts(sources, defaultDrawingFormat, { onlyDirty: false });
+      }
+      if (artifacts.length === 0) {
+        appendLogs(['SAVEALL: No open drawings to save.']);
+        return false;
+      }
+      try {
+        if (artifacts.length === 1) {
+          const single = artifacts[0];
+          downloadBlob(new Blob([single.bytes as unknown as BlobPart], { type: single.mimeType }), single.fileName);
+          const nextTabs = currentTabs.map((t, i) =>
+            i === single.tabIndex ? { ...t, dirty: false, sourceFileName: single.fileName } : t,
+          );
+          setTabs(nextTabs);
+          reconcileInstanceAutosaveForTabs(nextTabs);
+          appendLogs([
+            `SAVEALL: Saved "${single.fileName}" (${single.bytes.length} bytes).`,
+            ...(single.notices.length > 0 ? [`SAVEALL notice: ${single.notices.join('; ')}.`] : []),
+          ]);
+        } else {
+          const zip = buildSaveAllZip(artifacts);
+          downloadBlob(new Blob([zip.bytes as unknown as BlobPart], { type: zip.mimeType }), zip.fileName);
+          const savedMap = new Map(artifacts.map((a) => [a.tabIndex, a.fileName]));
+          const nextTabs = currentTabs.map((t, i) =>
+            savedMap.has(i) ? { ...t, dirty: false, sourceFileName: savedMap.get(i) } : t,
+          );
+          setTabs(nextTabs);
+          reconcileInstanceAutosaveForTabs(nextTabs);
+          const beditOpenCount = currentTabs.filter((t) => Boolean(t.beditSession)).length;
+          appendLogs([
+            `SAVEALL: Saved ${zip.count} drawing(s) into "${zip.fileName}" (${zip.bytes.length} bytes).`,
+            ...(beditOpenCount > 0
+              ? [`SAVEALL note: ${beditOpenCount} tab(s) have active Block Editor sessions (use BSAVE to commit block edits).`]
+              : []),
+            ...zip.notices.slice(0, 3).map((n) => `SAVEALL notice: ${n}.`),
+          ]);
+        }
+        return true;
+      } catch (err) {
+        appendLogs([`SAVEALL error: ${(err as Error).message}`]);
+        return false;
+      }
+    },
+    [defaultDrawingFormat, reconcileInstanceAutosaveForTabs, appendLogs],
+  );
+
+  const handleSaveAllToFolder = useCallback(async () => {
+    const picker = (
+      window as unknown as { showDirectoryPicker?: (opts?: { mode?: 'read' | 'readwrite' }) => Promise<BrowserDirectoryHandle> }
+    ).showDirectoryPicker;
+    if (typeof picker !== 'function') {
+      handleSaveAll();
+      return;
+    }
+    const currentTabs = tabsRef.current;
+    const sources = currentTabs.map((t) => ({
+      tabId: t.tabId,
+      doc: t.beditSession ? t.beditSession.savedDoc : t.doc,
+      sourceFileName: t.sourceFileName,
+      dirty: t.dirty,
+    }));
+    const artifacts = buildSaveAllArtifacts(sources, defaultDrawingFormat);
+    if (artifacts.length === 0) {
+      appendLogs(['SAVEALL: No open drawings to save.']);
+      return;
+    }
+    try {
+      const dirHandle = await picker({ mode: 'readwrite' });
+      const written = await writeArtifactsToDirectory(dirHandle, artifacts);
+      const savedMap = new Map(artifacts.map((a) => [a.tabIndex, a.fileName]));
+      const nextTabs = currentTabs.map((t, i) =>
+        savedMap.has(i) ? { ...t, dirty: false, sourceFileName: savedMap.get(i) } : t,
+      );
+      setTabs(nextTabs);
+      reconcileInstanceAutosaveForTabs(nextTabs);
+      appendLogs([
+        `SAVEALL: Saved ${written} drawing file(s) directly to folder "${dirHandle.name || 'selected folder'}".`,
+      ]);
+    } catch (err) {
+      const error = err as { name?: string; message?: string };
+      if (error?.name === 'AbortError') {
+        appendLogs(['SAVEALL: Folder selection cancelled.']);
+      } else {
+        appendLogs([`SAVEALL folder error: ${error?.message ?? String(err)} — falling back to ZIP.`]);
+        handleSaveAll();
+      }
+    }
+  }, [defaultDrawingFormat, handleSaveAll, reconcileInstanceAutosaveForTabs, appendLogs]);
+
+  const handleOpenBatchExport = useCallback(
+    (initialFormat: BatchExportFormat) => {
+      setBatchExportInitialFormat(initialFormat);
+      openModal('batchExport');
+    },
+    [openModal],
+  );
+
+  const handleBatchExport = useCallback(
+    (
+      selectedTabIds: string[],
+      format: BatchExportFormat,
+      pdfConfig: BatchPdfConfig,
+      archiveBaseName: string,
+    ) => {
+      const selectedSet = new Set(selectedTabIds);
+      const sources = tabsRef.current
+        .filter((t) => selectedSet.has(t.tabId))
+        .map((t) => ({
+          tabId: t.tabId,
+          doc: t.beditSession ? t.beditSession.savedDoc : t.doc,
+          sourceFileName: t.sourceFileName,
+          dirty: t.dirty,
+        }));
+      if (sources.length === 0) {
+        appendLogs(['BATCHEXPORT: Select at least one open drawing to export.']);
+        return;
+      }
+      try {
+        const result =
+          format === 'pdf-merged'
+            ? buildBatchPdfExport(sources, 'merged', { ...pdfConfig, archiveBaseName })
+            : format === 'pdf-zip'
+              ? buildBatchPdfExport(sources, 'zip', { ...pdfConfig, archiveBaseName })
+              : buildBatchFormatZip(
+                  sources,
+                  format.replace('-zip', '') as 'dwg' | 'dxf' | 'f2d' | 'svg',
+                  archiveBaseName,
+                );
+        downloadBlob(new Blob([result.bytes as unknown as BlobPart], { type: result.mimeType }), result.fileName);
+        setDialog(null);
+        const unitLabel = format === 'pdf-merged' || format === 'pdf-zip' ? 'sheet(s)' : 'drawing(s)';
+        appendLogs([
+          `${format.startsWith('pdf') ? 'EXPORTALLPDF' : 'BATCHEXPORT'}: Exported ${result.count} ${unitLabel} to "${result.fileName}" (${result.bytes.length} bytes).`,
+          ...result.notices.slice(0, 3).map((n) => `Batch export notice: ${n}.`),
+        ]);
+      } catch (err) {
+        appendLogs([`Batch export error: ${(err as Error).message}`]);
+      }
+    },
+    [appendLogs],
+  );
+
+  const handleOpenRenameDrawing = useCallback(
+    (tabIdx?: number) => {
+      setFileActionTargetTabIdx(typeof tabIdx === 'number' ? tabIdx : safeIdx);
+      openModal('renameDrawing');
+    },
+    [safeIdx, openModal],
+  );
+
+  const handleRenameDrawingConfirm = useCallback(
+    (nextBaseName: string) => {
+      const cleanName = sanitizeDrawingBaseName(nextBaseName, 'Drawing1');
+      const targetIdx =
+        fileActionTargetTabIdx !== null && fileActionTargetTabIdx >= 0 && fileActionTargetTabIdx < tabsRef.current.length
+          ? fileActionTargetTabIdx
+          : safeIdx;
+      const targetTab = tabsRef.current[targetIdx];
+      if (!targetTab) {
+        setDialog(null);
+        return;
+      }
+      const tabFmt = resolveDrawingFileFormat(targetTab.sourceFileName, defaultDrawingFormat);
+      const nextFileName = formatDrawingFileName(cleanName, tabFmt);
+      setTabs((prev) =>
+        prev.map((t, i) => {
+          if (i !== targetIdx) return t;
+          return {
+            ...t,
+            doc: { ...t.doc, name: cleanName, modifiedAt: new Date().toISOString() },
+            beditSession: t.beditSession
+              ? { ...t.beditSession, savedDoc: { ...t.beditSession.savedDoc, name: cleanName } }
+              : t.beditSession,
+            sourceFileName: nextFileName,
+            dirty: true,
+          };
+        }),
+      );
+      appendLogs([`RENAMEDWG: Renamed drawing to "${nextFileName}".`]);
+      setDialog(null);
+      setFileActionTargetTabIdx(null);
+    },
+    [fileActionTargetTabIdx, safeIdx, defaultDrawingFormat, appendLogs],
+  );
+
+  const handleDuplicateTab = useCallback(
+    (tabIdx?: number) => {
+      const targetIdx =
+        typeof tabIdx === 'number' && tabIdx >= 0 && tabIdx < tabsRef.current.length ? tabIdx : safeIdx;
+      const sourceTab = tabsRef.current[targetIdx];
+      if (!sourceTab) return;
+      const sourceDoc = sourceTab.beditSession ? sourceTab.beditSession.savedDoc : sourceTab.doc;
+      const tabFmt = resolveDrawingFileFormat(sourceTab.sourceFileName, defaultDrawingFormat);
+      const clonedDoc = cloneDocumentForDuplicateTab(
+        sourceDoc,
+        tabsRef.current.map((t) => t.doc.name),
+      );
+      const nextFileName = formatDrawingFileName(clonedDoc.name, tabFmt);
+      const newTab = { ...makeFreshTab(clonedDoc, nextFileName), dirty: true };
+      const insertAt = targetIdx + 1;
+      setTabs((prev) => {
+        const next = [...prev.slice(0, insertAt), newTab, ...prev.slice(insertAt)];
+        return next;
+      });
+      setActiveTabIdx(insertAt);
+      clearAllCommands();
+      appendLogs([`DUPLICATETAB: Duplicated "${sourceTab.doc.name}" to "${nextFileName}".`]);
+    },
+    [safeIdx, defaultDrawingFormat, clearAllCommands, appendLogs],
+  );
+
   const handleExportWBlock = useCallback(() => {
     try {
       const selIns = doc.entities.find((e) => selectedIds.has(e.id) && e.type === 'insert');
@@ -3060,6 +3474,13 @@ export const App: React.FC = () => {
       else if (res.exportAction === 'svg') handleExportSvg();
       else if (res.exportAction === 'svgImport') svgImportInputRef.current?.click();
       else if (res.exportAction === 'save') handleSaveProject();
+      else if (res.exportAction === 'saveAll') handleSaveAll();
+      else if (res.exportAction === 'batchExportPdf') handleOpenBatchExport('pdf-merged');
+      else if (res.exportAction === 'batchExportCad') handleOpenBatchExport('dxf-zip');
+      else if (res.exportAction === 'duplicateTab') handleDuplicateTab();
+      else if (res.exportAction === 'closeTab') closeTabActionsRef.current.closeActive();
+      else if (res.exportAction === 'closeOtherTabs') closeTabActionsRef.current.closeOthers();
+      else if (res.exportAction === 'closeAllTabs') closeTabActionsRef.current.closeAll();
       else if (res.exportAction === 'saveCanonicalGit') {
         const canonical = serializeProjectCanonical(doc, { deterministicTimestamp: true });
         downloadBlob(new Blob([canonical], { type: 'application/json' }), `${doc.name}.f2d`);
@@ -3170,6 +3591,9 @@ export const App: React.FC = () => {
       handleExportDxf,
       handleExportSvg,
       handleSaveProject,
+      handleSaveAll,
+      handleOpenBatchExport,
+      handleDuplicateTab,
       handleExportETransmit,
       handleExportWBlock,
       handleSaveTemplate,
@@ -3299,7 +3723,9 @@ export const App: React.FC = () => {
       // and NEVER silently switch to Model Space and run destructive edits (e.g. ERASE ALL / EXPLODE ALL) against Model geometry!
       const paperSpaceSafe = [
         'PLOT', 'PUBLISH', 'TILEDPLOT', 'SHEETSET', 'LANGUAGE', 'LAYOUT', 'MVIEW', 'PSPACE', 'MSPACE', 'PAGESETUP',
-        'DWGOUT', 'DXFOUT', 'SVGOUT', 'SAVE', 'HELP', 'FEEDBACK', 'UNITS', 'LAYER', '-LAYER', 'PROPERTIES', 'CAL',
+        'DWGOUT', 'DXFOUT', 'SVGOUT', 'SAVE', 'SAVEAS', 'SAVEALL', 'EXPORTALLPDF', 'BATCHEXPORT', 'RENAMEDWG',
+        'DUPLICATETAB', 'CLOSE', 'CLOSEOTHERS', 'CLOSEALL',
+        'HELP', 'FEEDBACK', 'UNITS', 'LAYER', '-LAYER', 'PROPERTIES', 'CAL',
         'UNDO', 'REDO', 'ZE', 'ZA', 'ZW', 'ZOOM', 'PAN', 'ISOPLANE',
         'ORTHO', 'GRID', 'POLAR', 'OSNAP', 'OTRACK', 'DYNMODE', 'LWT', 'CONSTRAINTINFER',
         'LIST', 'COUNT', 'DIST', 'ID', 'AREA', 'VIEW', 'REGEN', 'REDRAW',
@@ -4625,10 +5051,19 @@ export const App: React.FC = () => {
         return;
       }
 
+      if (closeConfirmState) {
+        if (e.key === 'Escape') {
+          e.preventDefault();
+          setCloseConfirmState(null);
+        }
+        return;
+      }
+
       if (dialog) {
         if (e.key === 'Escape') {
           setDialog(null);
           setDialogTab(undefined);
+          setFileActionTargetTabIdx(null);
         }
         return;
       }
@@ -4717,7 +5152,17 @@ export const App: React.FC = () => {
         if (k === 'e' && !blockedByInput) { e.preventDefault(); runCommandByName('ISOPLANE'); return; }
         if (k === 'z' && !blockedByInput) { e.preventDefault(); e.shiftKey ? handleRedo() : handleUndo(); return; }
         if (k === 'y' && !blockedByInput) { e.preventDefault(); handleRedo(); return; }
-        if (k === 's') { e.preventDefault(); handleSaveProject(); return; }
+        if (k === 's') {
+          e.preventDefault();
+          if (e.altKey) {
+            handleSaveAll();
+          } else if (e.shiftKey) {
+            handleOpenSaveAs();
+          } else {
+            handleSaveProject();
+          }
+          return;
+        }
         if (k === 'o') { e.preventDefault(); fileInputRef.current?.click(); return; }
         if (k === 'p') { e.preventDefault(); openModal('plot'); return; }
         if (k === 'f' && !blockedByInput) { e.preventDefault(); openModal('find'); return; }
@@ -4767,6 +5212,7 @@ export const App: React.FC = () => {
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [
+    closeConfirmState,
     dialog,
     doc,
     selectedIds,
@@ -4778,6 +5224,8 @@ export const App: React.FC = () => {
     handleRedo,
     handleNewBlankDrawing,
     handleSaveProject,
+    handleOpenSaveAs,
+    handleSaveAll,
     setSelectedIds,
     handleCopyClip,
     handleCutClip,
@@ -4830,6 +5278,118 @@ export const App: React.FC = () => {
     }
     setTabs((prev) => prev.filter((_, i) => i !== idx));
     setActiveTabIdx((prev) => Math.max(0, prev >= idx ? prev - 1 : prev));
+  };
+
+  const cleanupClosedTabs = (closedTabs: ReadonlyArray<DocTabState>) => {
+    for (const closed of closedTabs) {
+      tabSnapshotsRef.current.delete(closed.tabId);
+      savedRevisionsRef.current.delete(closed.tabId);
+      prevSelectionByTabRef.current.delete(closed.tabId);
+    }
+  };
+
+  const executeCloseAllTabs = () => {
+    const prevTabs = tabsRef.current;
+    clearAllCommands();
+    cleanupClosedTabs(prevTabs);
+    releaseInstanceAutosave(instanceIdRef.current);
+    void deleteLargeAutosaveIdb(instanceIdRef.current);
+    const freshDoc = createBlankDocument('Drawing1', doc.settings.units);
+    const freshTab = makeFreshTab(freshDoc, formatDrawingFileName(freshDoc.name, defaultDrawingFormat));
+    setTabs([freshTab]);
+    setActiveTabIdx(0);
+    setCloseConfirmState(null);
+    appendLogs([`CLOSEALL: Closed ${prevTabs.length} drawing tab(s).`]);
+  };
+
+  const executeCloseOtherTabs = (keepIdx: number) => {
+    const prevTabs = tabsRef.current;
+    const clampedKeep = Math.max(0, Math.min(keepIdx, prevTabs.length - 1));
+    const keptTab = prevTabs[clampedKeep];
+    if (!keptTab || prevTabs.length <= 1) {
+      setCloseConfirmState(null);
+      return;
+    }
+    const closedTabs = prevTabs.filter((_, i) => i !== clampedKeep);
+    clearAllCommands();
+    cleanupClosedTabs(closedTabs);
+    setTabs([keptTab]);
+    setActiveTabIdx(0);
+    reconcileInstanceAutosaveForTabs([keptTab]);
+    setCloseConfirmState(null);
+    appendLogs([`CLOSEOTHERS: Closed ${closedTabs.length} other tab(s), kept "${keptTab.doc.name}".`]);
+  };
+
+  const requestCloseAllTabs = () => {
+    const unsaved = fileTabSummaries.filter((t) => t.dirty);
+    if (unsaved.length > 0) {
+      setCloseConfirmState({
+        mode: 'all',
+        unsavedTabs: unsaved,
+        totalToClose: tabsRef.current.length,
+      });
+      return;
+    }
+    executeCloseAllTabs();
+  };
+
+  const requestCloseOtherTabs = (keepIdx = safeIdx) => {
+    const prevTabs = tabsRef.current;
+    if (prevTabs.length <= 1) {
+      appendLogs(['CLOSEOTHERS: Only one tab is open.']);
+      return;
+    }
+    const clampedKeep = keepIdx >= 0 && keepIdx < prevTabs.length ? keepIdx : safeIdx;
+    const unsaved = fileTabSummaries.filter((t) => t.index !== clampedKeep && t.dirty);
+    if (unsaved.length > 0) {
+      setCloseConfirmState({
+        mode: 'others',
+        keepIdx: clampedKeep,
+        unsavedTabs: unsaved,
+        totalToClose: prevTabs.length - 1,
+      });
+      return;
+    }
+    executeCloseOtherTabs(clampedKeep);
+  };
+
+  const handleCloseSavedTabs = () => {
+    const prevTabs = tabsRef.current;
+    if (prevTabs.length <= 1) {
+      appendLogs(['Close Saved Tabs: Only one tab is open.']);
+      return;
+    }
+    const keptTabs = prevTabs.filter((t) => Boolean(t.dirty || t.beditSession?.dirty));
+    const closedTabs = prevTabs.filter((t) => !t.dirty && !t.beditSession?.dirty);
+    if (closedTabs.length === 0) {
+      appendLogs(['Close Saved Tabs: All open tabs have unsaved changes.']);
+      return;
+    }
+    clearAllCommands();
+    cleanupClosedTabs(closedTabs);
+    if (keptTabs.length === 0) {
+      releaseInstanceAutosave(instanceIdRef.current);
+      void deleteLargeAutosaveIdb(instanceIdRef.current);
+      const freshDoc = createBlankDocument('Drawing1', doc.settings.units);
+      setTabs([makeFreshTab(freshDoc, formatDrawingFileName(freshDoc.name, defaultDrawingFormat))]);
+      setActiveTabIdx(0);
+    } else {
+      const activeId = prevTabs[safeIdx]?.tabId;
+      const nextActiveIdx = Math.max(
+        0,
+        keptTabs.findIndex((t) => t.tabId === activeId),
+      );
+      setTabs(keptTabs);
+      setActiveTabIdx(nextActiveIdx);
+      reconcileInstanceAutosaveForTabs(keptTabs);
+    }
+    appendLogs([`Closed ${closedTabs.length} saved tab(s).`]);
+  };
+
+  closeTabActionsRef.current = {
+    closeActive: () => closeTab(safeIdx),
+    closeOthers: () => requestCloseOtherTabs(safeIdx),
+    closeAll: requestCloseAllTabs,
   };
 
   const activeSaveFormat = resolveDrawingFileFormat(currentTab.sourceFileName, defaultDrawingFormat);
@@ -4976,11 +5536,18 @@ export const App: React.FC = () => {
         ref={fileInputRef}
         data-testid="file-open-input"
         type="file"
+        multiple
         accept=".dwg,.dxf,.pdf,.dwt,.f2d,.json"
         style={{ display: 'none' }}
         onChange={(e) => {
-          const f = e.target.files?.[0];
-          if (f) void loadImportedFile(f);
+          const files = Array.from(e.target.files ?? []);
+          if (files.length > 0) {
+            void (async () => {
+              for (const f of files) {
+                await loadImportedFile(f);
+              }
+            })();
+          }
           e.target.value = '';
         }}
       />
@@ -5108,6 +5675,26 @@ export const App: React.FC = () => {
         }
         onOpenFile={() => fileInputRef.current?.click()}
         onSaveProject={() => handleSaveProject()}
+        onOpenSaveAs={() => handleOpenSaveAs(safeIdx)}
+        onSaveAll={() => {
+          handleSaveAll();
+        }}
+        onSaveAllToFolder={() => {
+          void handleSaveAllToFolder();
+        }}
+        onOpenBatchPdf={() => handleOpenBatchExport('pdf-merged')}
+        onOpenBatchExport={() => handleOpenBatchExport('dxf-zip')}
+        onOpenRenameDrawing={() => handleOpenRenameDrawing(safeIdx)}
+        onDuplicateTab={() => handleDuplicateTab(safeIdx)}
+        onCloseActiveTab={() => closeTab(safeIdx)}
+        onCloseOtherTabs={() => requestCloseOtherTabs(safeIdx)}
+        onCloseSavedTabs={handleCloseSavedTabs}
+        onCloseAllTabs={requestCloseAllTabs}
+        onRestoreAutosave={handleRestoreAutosave}
+        hasAutosave={hasAutosave}
+        tabCount={tabs.length}
+        dirtyTabCount={dirtyTabCount}
+        closableSavedTabCount={closableSavedTabCount}
         onSaveF2d={() => handleSaveProject(undefined, false, 'f2d')}
         onExportDwg={() => handleExportDwg()}
         onExportDxf={() => handleExportDxf()}
@@ -5151,10 +5738,25 @@ export const App: React.FC = () => {
                 key={t.tabId}
                 ref={i === safeIdx ? activeTabElRef : null}
                 className={`doc-tab ${i === safeIdx ? 'active' : ''}`}
-                title={`${tabFileName}${t.dirty ? ' *' : ''}${beditSuffix}`}
+                title={`${tabFileName}${t.dirty ? ' *' : ''}${beditSuffix} — Right-click for actions · Double-click to rename`}
                 onClick={() => {
                   setActiveTabIdx(i);
                   clearAllCommands();
+                }}
+                onDoubleClick={(e) => {
+                  e.stopPropagation();
+                  setActiveTabIdx(i);
+                  handleOpenRenameDrawing(i);
+                }}
+                onContextMenu={(e) => {
+                  e.preventDefault();
+                  e.stopPropagation();
+                  setTabMenuState({
+                    open: true,
+                    position: { x: e.clientX, y: e.clientY },
+                    anchorRect: null,
+                    targetTabIdx: i,
+                  });
                 }}
               >
                 <span>
@@ -5184,6 +5786,33 @@ export const App: React.FC = () => {
             title={`New Blank ${defaultDrawingFormat.toUpperCase()} Tab (Ctrl+N in App · Alt+N in Web)`}
           >
             +
+          </button>
+          <button
+            ref={tabsMenuBtnRef}
+            type="button"
+            data-testid="tabs-actions-menu"
+            className={`doc-tab-add doc-tab-menu-btn ${tabMenuState.open && tabMenuState.targetTabIdx === null ? 'active' : ''}`}
+            aria-haspopup="menu"
+            aria-expanded={tabMenuState.open}
+            onClick={() => {
+              setTabMenuState((prev) =>
+                prev.open && prev.targetTabIdx === null
+                  ? { open: false, position: null, anchorRect: null, targetTabIdx: null }
+                  : {
+                      open: true,
+                      position: null,
+                      anchorRect: tabsMenuBtnRef.current?.getBoundingClientRect() ?? null,
+                      targetTabIdx: null,
+                    },
+              );
+            }}
+            title={
+              uiLang === 'da'
+                ? 'Fanehandlinger: Gem alle, Eksportér alle som PDF, Luk andre, Luk alle…'
+                : 'Tab Actions: Save All, Export All as PDF, Close Others, Close All…'
+            }
+          >
+            ▾
           </button>
           {hasAutosave && (
             <button
@@ -5991,6 +6620,126 @@ export const App: React.FC = () => {
           }}
         />
       )}
+      <TabActionMenu
+        open={tabMenuState.open}
+        position={tabMenuState.position}
+        anchorRect={tabMenuState.anchorRect}
+        targetTab={
+          tabMenuState.targetTabIdx !== null ? fileTabSummaries[tabMenuState.targetTabIdx] ?? null : null
+        }
+        tabCount={tabs.length}
+        dirtyTabCount={dirtyTabCount}
+        closableSavedTabCount={closableSavedTabCount}
+        uiLang={uiLang}
+        onClose={() => setTabMenuState({ open: false, position: null, anchorRect: null, targetTabIdx: null })}
+        onSaveTab={(idx) => handleSaveTabByIndex(idx)}
+        onSaveAsTab={(idx) => handleOpenSaveAs(idx)}
+        onExportPdfTab={(idx) => {
+          setActiveTabIdx(idx);
+          clearAllCommands();
+          openModal('plot');
+        }}
+        onRenameTab={(idx) => handleOpenRenameDrawing(idx)}
+        onDuplicateTab={(idx) => handleDuplicateTab(idx)}
+        onCloseTab={(idx) => closeTab(idx)}
+        onCloseOtherTabs={(idx) => requestCloseOtherTabs(idx >= 0 ? idx : safeIdx)}
+        onCloseSavedTabs={handleCloseSavedTabs}
+        onCloseAllTabs={requestCloseAllTabs}
+        onSaveAll={() => {
+          handleSaveAll();
+        }}
+        onOpenBatchPdf={() => handleOpenBatchExport('pdf-merged')}
+        onOpenBatchExport={() => handleOpenBatchExport('dxf-zip')}
+      />
+      <SaveAsDialog
+        open={dialog === 'saveAs'}
+        initialName={
+          (fileActionTargetTabIdx !== null ? tabs[fileActionTargetTabIdx] : currentTab)?.doc.name ?? doc.name
+        }
+        initialFormat={resolveDrawingFileFormat(
+          (fileActionTargetTabIdx !== null ? tabs[fileActionTargetTabIdx] : currentTab)?.sourceFileName,
+          defaultDrawingFormat,
+        )}
+        beditBlockName={
+          (fileActionTargetTabIdx !== null ? tabs[fileActionTargetTabIdx] : currentTab)?.beditSession?.blockName ?? null
+        }
+        uiLang={uiLang}
+        onClose={() => {
+          setDialog(null);
+          setFileActionTargetTabIdx(null);
+        }}
+        onConfirm={handleSaveAsConfirm}
+      />
+      <BatchExportDialog
+        open={dialog === 'batchExport'}
+        initialFormat={batchExportInitialFormat}
+        tabs={fileTabSummaries}
+        uiLang={uiLang}
+        onClose={() => setDialog(null)}
+        onExport={handleBatchExport}
+      />
+      <CloseAllConfirmDialog
+        open={closeConfirmState !== null}
+        mode={closeConfirmState?.mode ?? 'all'}
+        unsavedTabs={closeConfirmState?.unsavedTabs ?? []}
+        totalToClose={closeConfirmState?.totalToClose ?? 0}
+        uiLang={uiLang}
+        onCancel={() => setCloseConfirmState(null)}
+        onSaveAndClose={() => {
+          const state = closeConfirmState;
+          if (!state) return;
+          if (state.mode === 'all') {
+            if (handleSaveAll({ onlyDirty: true })) {
+              executeCloseAllTabs();
+            }
+          } else {
+            const keepIdx = state.keepIdx ?? safeIdx;
+            const others = tabsRef.current
+              .map((t, i) => ({ t, i }))
+              .filter(({ t, i }) => i !== keepIdx && Boolean(t.dirty));
+            if (others.length > 0) {
+              const sources = others.map(({ t }) => ({
+                tabId: t.tabId,
+                doc: t.beditSession ? t.beditSession.savedDoc : t.doc,
+                sourceFileName: t.sourceFileName,
+                dirty: true,
+              }));
+              const artifacts = buildSaveAllArtifacts(sources, defaultDrawingFormat);
+              if (artifacts.length === 1) {
+                const a = artifacts[0];
+                downloadBlob(new Blob([a.bytes as unknown as BlobPart], { type: a.mimeType }), a.fileName);
+              } else if (artifacts.length > 1) {
+                const zip = buildSaveAllZip(artifacts, 'Desk2D_Saved_Before_Close');
+                downloadBlob(new Blob([zip.bytes as unknown as BlobPart], { type: zip.mimeType }), zip.fileName);
+              }
+            }
+            executeCloseOtherTabs(keepIdx);
+          }
+        }}
+        onDiscardAndClose={() => {
+          if (closeConfirmState?.mode === 'others') {
+            executeCloseOtherTabs(closeConfirmState.keepIdx ?? safeIdx);
+          } else {
+            executeCloseAllTabs();
+          }
+        }}
+      />
+      <RenameDrawingDialog
+        open={dialog === 'renameDrawing'}
+        initialName={
+          (fileActionTargetTabIdx !== null ? tabs[fileActionTargetTabIdx] : currentTab)?.doc.name ?? doc.name
+        }
+        format={resolveDrawingFileFormat(
+          (fileActionTargetTabIdx !== null ? tabs[fileActionTargetTabIdx] : currentTab)?.sourceFileName,
+          defaultDrawingFormat,
+        )}
+        uiLang={uiLang}
+        onClose={() => {
+          setDialog(null);
+          setFileActionTargetTabIdx(null);
+        }}
+        onConfirm={handleRenameDrawingConfirm}
+      />
       {swUpdate.updateAvailable && !swUpdate.dismissed && (
         <div
           className="sw-update-banner"

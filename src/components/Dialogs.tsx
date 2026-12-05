@@ -49,6 +49,9 @@ export interface BlockCreateDraft {
 export type ActiveDialog =
   | null
   | 'plot'
+  | 'saveAs'
+  | 'batchExport'
+  | 'renameDrawing'
   | 'v4Studio'
   | 'v5Studio'
   | 'nesting'

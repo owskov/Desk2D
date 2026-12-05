@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useEffect, useMemo, useState } from 'react';
+import React, { createContext, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AppLanguage,
   CadDocument,
@@ -12,6 +12,7 @@ import {
 } from '@core/index';
 import { CadIcon } from './CadIcons';
 import { ActiveDialog } from './Dialogs';
+import { FileMenuDropdown } from './FileActionsDialogs';
 
 export type RibbonTab = RibbonTabId;
 
@@ -70,6 +71,22 @@ interface RibbonProps {
   onLoadSample: (which: 'floorplan' | 'flange') => void;
   onOpenFile: () => void;
   onSaveProject: () => void;
+  onOpenSaveAs: () => void;
+  onSaveAll: () => void;
+  onSaveAllToFolder: () => void;
+  onOpenBatchPdf: () => void;
+  onOpenBatchExport: () => void;
+  onOpenRenameDrawing: () => void;
+  onDuplicateTab: () => void;
+  onCloseActiveTab: () => void;
+  onCloseOtherTabs: () => void;
+  onCloseSavedTabs: () => void;
+  onCloseAllTabs: () => void;
+  onRestoreAutosave?: () => void;
+  hasAutosave?: boolean;
+  tabCount: number;
+  dirtyTabCount: number;
+  closableSavedTabCount: number;
   onSaveF2d: () => void;
   onExportDwg: () => void;
   onExportDxf: () => void;
@@ -96,6 +113,9 @@ const COMPILE_ENABLE_AI = typeof __FREE2DCAD_ENABLE_AI__ !== 'undefined' ? __FRE
 
 export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
   const [tab, setTab] = useState<RibbonTab>('home');
+  const [fileMenuOpen, setFileMenuOpen] = useState(false);
+  const [fileMenuAnchor, setFileMenuAnchor] = useState<DOMRect | null>(null);
+  const fileMenuBtnRef = useRef<HTMLButtonElement>(null);
   const { doc, activeCommand, onRunCommand } = props;
   const aiEnabled = COMPILE_ENABLE_AI && props.aiEnabled !== false;
   const showPreview = props.showPreviewFeatures === true;
@@ -108,6 +128,15 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
   }, [tab, visibleTabs]);
   const feat = (id: FeatureGroupId) => isFeatureEnabled(id, showPreview);
   const toolCtx = useMemo(() => ({ activeCommand, onRunCommand }), [activeCommand, onRunCommand]);
+  const toggleFileMenu = () => {
+    setFileMenuOpen((prev) => {
+      const next = !prev;
+      if (next && fileMenuBtnRef.current) {
+        setFileMenuAnchor(fileMenuBtnRef.current.getBoundingClientRect());
+      }
+      return next;
+    });
+  };
 
   return (
     <RibbonToolContext.Provider value={toolCtx}>
@@ -130,6 +159,23 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
 
         <div className="cad-qat">
           <button
+            ref={fileMenuBtnRef}
+            type="button"
+            data-testid="ribbon-file-menu"
+            className={`qat-btn qat-file-btn ${fileMenuOpen ? 'active' : ''}`}
+            aria-haspopup="menu"
+            aria-expanded={fileMenuOpen}
+            onClick={toggleFileMenu}
+            title={
+              props.uiLang === 'da'
+                ? 'Filer: Gem som, Gem alle, Eksportér alle som PDF/ZIP, Luk alle…'
+                : 'File Actions: Save As, Save All, Export All as PDF/ZIP, Close All…'
+            }
+          >
+            {props.uiLang === 'da' ? 'Filer ▾' : 'File ▾'}
+          </button>
+          <span className="qat-sep" />
+          <button
             type="button"
             data-testid="ribbon-new"
             className="qat-btn"
@@ -138,8 +184,8 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
           >
             + New
           </button>
-          <button type="button" data-testid="ribbon-open" className="qat-btn" onClick={props.onOpenFile} title="Open .dwg, .dxf, or .f2d file (Ctrl+O)">
-            <CadIcon name="OPEN" size={14} /> Open DWG/DXF
+          <button type="button" data-testid="ribbon-open" className="qat-btn" onClick={props.onOpenFile} title="Open .dwg, .dxf, or .f2d files (Ctrl+O — supports multi-select)">
+            <CadIcon name="OPEN" size={14} /> Open
           </button>
           <button
             type="button"
@@ -806,8 +852,23 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
                   <ToolBtn cmd="LAYOUT" label="Layouts & MVIEW" icon="RECTANG" large onClick={() => props.onOpenDialog('layouts')} />
                 )}
                 <ToolBtn cmd="PLOT" label="Plot PDF" large onClick={() => props.onOpenDialog('plot')} />
+                <ToolBtn
+                  cmd="EXPORTALLPDF"
+                  label={props.uiLang === 'da' ? 'Alle PDF' : 'All to PDF'}
+                  icon="PLOT"
+                  large
+                  onClick={props.onOpenBatchPdf}
+                  title="Export all open drawings to a merged PDF or ZIP of PDFs (EXPORTALLPDF)"
+                />
                 <div className="ribbon-col">
                   <ToolBtn cmd="TILEDPLOT" label="Tiled 1:1" icon="GRID" />
+                  <ToolBtn
+                    cmd="BATCHEXPORT"
+                    label={props.uiLang === 'da' ? 'Batch ZIP' : 'Batch ZIP'}
+                    icon="SAVE"
+                    onClick={props.onOpenBatchExport}
+                    title="Batch export all open drawings as DWG, DXF, F2D, SVG, or PDF (BATCHEXPORT)"
+                  />
                   {feat('sheets_publish_packaging') && (
                     <>
                       <ToolBtn cmd="SHEETSET" label="Sheet Set" icon="PLOT" />
@@ -856,6 +917,39 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
           </>
         )}
       </div>
+      <FileMenuDropdown
+        open={fileMenuOpen}
+        anchorRect={fileMenuAnchor}
+        onClose={() => setFileMenuOpen(false)}
+        uiLang={props.uiLang}
+        activeSaveFormat={props.activeSaveFormat}
+        tabCount={props.tabCount}
+        dirtyTabCount={props.dirtyTabCount}
+        closableSavedTabCount={props.closableSavedTabCount}
+        hasAutosave={Boolean(props.hasAutosave)}
+        onNewBlank={() => props.onNewBlank()}
+        onOpenFiles={props.onOpenFile}
+        onRestoreAutosave={props.onRestoreAutosave}
+        onSave={props.onSaveProject}
+        onOpenSaveAs={props.onOpenSaveAs}
+        onSaveAll={props.onSaveAll}
+        onSaveAllToFolder={props.onSaveAllToFolder}
+        onSaveTemplate={props.onSaveTemplate}
+        onOpenPlot={() => props.onOpenDialog('plot')}
+        onOpenBatchPdf={props.onOpenBatchPdf}
+        onOpenBatchExport={props.onOpenBatchExport}
+        onExportDwg={props.onExportDwg}
+        onExportDxf={props.onExportDxf}
+        onExportSvg={props.onExportSvg}
+        onExportPng={props.onExportPng}
+        onExportETransmit={props.onExportETransmit}
+        onOpenRename={props.onOpenRenameDrawing}
+        onDuplicateTab={props.onDuplicateTab}
+        onCloseActiveTab={props.onCloseActiveTab}
+        onCloseOtherTabs={props.onCloseOtherTabs}
+        onCloseSavedTabs={props.onCloseSavedTabs}
+        onCloseAllTabs={props.onCloseAllTabs}
+      />
     </header>
     </RibbonToolContext.Provider>
   );

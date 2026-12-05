@@ -1,0 +1,410 @@
+import {
+  CadDocument,
+  createDefaultLayouts,
+  DefaultDrawingFormat,
+  formatDrawingFileName,
+  LayoutConfig,
+  PaperSizeName,
+  resolveDrawingFileFormat,
+} from '@core/index';
+import { summarizeDwgExportSimplifications, writeDwg } from '@dwg/writer';
+import { summarizeDxfExportSimplifications, writeDxf } from '@dxf/writer';
+import { exportMultiDocumentPdf, PdfExportOptions, summarizePdfExportSimplifications } from './multiPagePdf';
+import { exportDocumentToPdf } from './pdfExporter';
+import { deserializeProject, serializeProject } from './projectIO';
+import { exportDocumentToSvg } from './svgExporter';
+import { serializeTemplate } from './templateIO';
+import { createZipArchive } from './zipPackager';
+
+export type SaveAsFormat = DefaultDrawingFormat | 'svg' | 'dwt';
+export type BatchExportFormat = 'pdf-merged' | 'pdf-zip' | 'dwg-zip' | 'dxf-zip' | 'f2d-zip' | 'svg-zip';
+
+export interface BatchTabSource {
+  readonly tabId?: string;
+  readonly doc: CadDocument;
+  readonly sourceFileName?: string;
+  readonly dirty?: boolean;
+}
+
+export interface SerializedDrawingFile {
+  readonly fileName: string;
+  readonly bytes: Uint8Array;
+  readonly mimeType: string;
+  readonly format: SaveAsFormat;
+  readonly notices: string[];
+}
+
+export interface SaveAllArtifact extends SerializedDrawingFile {
+  readonly tabIndex: number;
+  readonly format: DefaultDrawingFormat;
+}
+
+export interface BatchPdfConfig {
+  readonly paperSize: PaperSizeName;
+  readonly orientation: 'landscape' | 'portrait';
+  readonly monochrome: boolean;
+  readonly includeTitleBlock: boolean;
+  readonly includeLayers: boolean;
+  readonly pdfA: boolean;
+  readonly useDocLayoutSettings: boolean;
+  readonly includeAllLayouts: boolean;
+  readonly archiveBaseName?: string;
+}
+
+export interface BatchExportResult {
+  readonly bytes: Uint8Array;
+  readonly fileName: string;
+  readonly mimeType: string;
+  readonly count: number;
+  readonly notices: string[];
+}
+
+const textEncoder = new TextEncoder();
+
+/** Strip forbidden filename characters and any trailing known CAD extension. */
+export function sanitizeDrawingBaseName(rawName: string, fallback = 'Drawing1'): string {
+  const cleaned = (rawName || '')
+    .trim()
+    .replace(/[<>:"/\\|?*\x00-\x1f]+/g, '_')
+    .replace(/\.(dwg|dxf|f2d|dwt|svg|pdf|json|zip)$/i, '')
+    .trim();
+  return cleaned || fallback;
+}
+
+/** Generate case-insensitively unique filenames: ["a.dwg", "a_2.dwg", ...] */
+export function deduplicateBatchFileNames(
+  entries: ReadonlyArray<{ baseName: string; ext: string }>,
+): string[] {
+  const used = new Set<string>();
+  return entries.map(({ baseName, ext }) => {
+    const cleanBase = sanitizeDrawingBaseName(baseName, 'Drawing');
+    const cleanExt = ext.startsWith('.') ? ext : `.${ext}`;
+    let candidate = `${cleanBase}${cleanExt}`;
+    for (let i = 2; used.has(candidate.toLowerCase()); i++) {
+      candidate = `${cleanBase}_${i}${cleanExt}`;
+    }
+    used.add(candidate.toLowerCase());
+    return candidate;
+  });
+}
+
+/** Serialize a single CAD document into any supported Desk2D save/export format. */
+export function serializeDrawingForFormat(
+  doc: CadDocument,
+  format: SaveAsFormat,
+  customBaseName?: string,
+): SerializedDrawingFile {
+  const baseName = sanitizeDrawingBaseName(customBaseName ?? doc.name, 'Drawing1');
+  if (format === 'dwg') {
+    const dwgDoc = baseName !== doc.name ? { ...doc, name: baseName } : doc;
+    const bytes = writeDwg(dwgDoc);
+    const notices = summarizeDwgExportSimplifications(dwgDoc);
+    return {
+      fileName: `${baseName}.dwg`,
+      bytes,
+      mimeType: 'application/octet-stream',
+      format: 'dwg',
+      notices,
+    };
+  }
+  if (format === 'dxf') {
+    const dxfDoc = baseName !== doc.name ? { ...doc, name: baseName } : doc;
+    const dxf = writeDxf(dxfDoc);
+    const notices = summarizeDxfExportSimplifications(dxfDoc);
+    return {
+      fileName: `${baseName}.dxf`,
+      bytes: textEncoder.encode(dxf),
+      mimeType: 'application/dxf',
+      format: 'dxf',
+      notices,
+    };
+  }
+  if (format === 'svg') {
+    const svg = exportDocumentToSvg(doc, { theme: 'light', background: true });
+    return {
+      fileName: `${baseName}.svg`,
+      bytes: textEncoder.encode(svg),
+      mimeType: 'image/svg+xml',
+      format: 'svg',
+      notices: [],
+    };
+  }
+  if (format === 'dwt') {
+    const templateDoc = baseName !== doc.name ? { ...doc, name: baseName } : doc;
+    const json = serializeTemplate(templateDoc, baseName);
+    return {
+      fileName: `${baseName}.dwt`,
+      bytes: textEncoder.encode(json),
+      mimeType: 'application/json',
+      format: 'dwt',
+      notices: [],
+    };
+  }
+  const f2dDoc = baseName !== doc.name ? { ...doc, name: baseName } : doc;
+  const json = serializeProject(f2dDoc);
+  return {
+    fileName: `${baseName}.f2d`,
+    bytes: textEncoder.encode(json),
+    mimeType: 'application/json',
+    format: 'f2d',
+    notices: [],
+  };
+}
+
+/** Build serialized files for Save All across open tabs with guaranteed unique filenames. */
+export function buildSaveAllArtifacts(
+  tabs: ReadonlyArray<BatchTabSource>,
+  defaultFormat: DefaultDrawingFormat,
+  options?: { onlyDirty?: boolean },
+): SaveAllArtifact[] {
+  const onlyDirty = Boolean(options?.onlyDirty);
+  const selected: Array<{ tab: BatchTabSource; tabIndex: number; format: DefaultDrawingFormat }> = [];
+  for (let i = 0; i < tabs.length; i++) {
+    const tab = tabs[i];
+    if (onlyDirty && !tab.dirty) continue;
+    const format = resolveDrawingFileFormat(tab.sourceFileName, defaultFormat);
+    selected.push({ tab, tabIndex: i, format });
+  }
+  if (selected.length === 0) return [];
+
+  const uniqueNames = deduplicateBatchFileNames(
+    selected.map(({ tab, format }) => ({
+      baseName: formatDrawingFileName(tab.doc.name, format),
+      ext: format,
+    })),
+  );
+
+  return selected.map(({ tab, tabIndex, format }, idx) => {
+    const serialized = serializeDrawingForFormat(tab.doc, format);
+    return {
+      ...serialized,
+      format,
+      fileName: uniqueNames[idx],
+      tabIndex,
+    };
+  });
+}
+
+/** Package multiple Save All artifacts into a single PKZIP archive. */
+export function buildSaveAllZip(
+  artifacts: ReadonlyArray<SaveAllArtifact>,
+  archiveBaseName = 'Desk2D_All_Drawings',
+): BatchExportResult {
+  if (artifacts.length === 0) {
+    throw new Error('SAVEALL: No drawings to save.');
+  }
+  const zipBytes = createZipArchive(
+    artifacts.map((a) => ({ name: a.fileName, data: a.bytes })),
+  );
+  const notices: string[] = [];
+  for (const a of artifacts) {
+    if (a.notices.length > 0) {
+      notices.push(`${a.fileName}: ${a.notices.join('; ')}`);
+    }
+  }
+  return {
+    bytes: zipBytes,
+    fileName: `${sanitizeDrawingBaseName(archiveBaseName, 'Desk2D_All_Drawings')}.zip`,
+    mimeType: 'application/zip',
+    count: artifacts.length,
+    notices,
+  };
+}
+
+function resolveBatchLayoutsForDoc(doc: CadDocument, config: BatchPdfConfig): LayoutConfig[] {
+  const fallbackLayout = createDefaultLayouts()[0];
+  const baseLayouts =
+    doc.layouts && doc.layouts.length > 0
+      ? config.includeAllLayouts
+        ? doc.layouts
+        : [
+            doc.layouts.find((l) => l.id === doc.activeSpace) ?? doc.layouts[0],
+          ]
+      : [fallbackLayout];
+
+  return baseLayouts.map((layout, idx) => {
+    const title = layout.title && layout.title !== 'Desk2D Drawing'
+      ? layout.title
+      : baseLayouts.length > 1
+        ? `${doc.name} — ${layout.name || `Sheet ${idx + 1}`}`
+        : doc.name;
+    if (config.useDocLayoutSettings) {
+      return {
+        ...layout,
+        title,
+        includeLayers: config.includeLayers || Boolean(layout.includeLayers),
+        pdfA: config.pdfA || Boolean(layout.pdfA),
+        tiledPrint: false,
+      };
+    }
+    return {
+      ...layout,
+      paperSize: config.paperSize,
+      orientation: config.orientation,
+      monochrome: config.monochrome,
+      includeTitleBlock: config.includeTitleBlock,
+      includeLayers: config.includeLayers,
+      pdfA: config.pdfA,
+      title,
+      tiledPrint: false,
+    };
+  });
+}
+
+/**
+ * Batch export multiple open drawings to Vector PDF:
+ * - `'merged'`: a single multi-page PDF combining every selected tab/sheet.
+ * - `'zip'`: one individual PDF per selected tab/sheet bundled in a `.zip` archive.
+ */
+export function buildBatchPdfExport(
+  tabs: ReadonlyArray<BatchTabSource>,
+  mode: 'merged' | 'zip',
+  config: BatchPdfConfig,
+): BatchExportResult {
+  if (tabs.length === 0) {
+    throw new Error('EXPORTALLPDF: Select at least one open drawing to export.');
+  }
+  const sheets: Array<{ doc: CadDocument; layout: LayoutConfig; baseName: string }> = [];
+  const notices: string[] = [];
+
+  for (const tab of tabs) {
+    const layouts = resolveBatchLayoutsForDoc(tab.doc, config);
+    for (const layout of layouts) {
+      const sheetBase =
+        layouts.length > 1
+          ? `${sanitizeDrawingBaseName(tab.doc.name)}_${sanitizeDrawingBaseName(layout.name, 'Sheet')}`
+          : sanitizeDrawingBaseName(tab.doc.name);
+      sheets.push({ doc: tab.doc, layout, baseName: sheetBase });
+    }
+    const docNotices = summarizePdfExportSimplifications(tab.doc);
+    if (docNotices.length > 0) {
+      notices.push(`${tab.doc.name}: ${docNotices.join('; ')}`);
+    }
+  }
+
+  const pdfOptions: PdfExportOptions = {
+    includeLayers: config.includeLayers,
+    pdfA: config.pdfA,
+    title: config.archiveBaseName || 'Desk2D Batch PDF',
+  };
+
+  if (mode === 'merged') {
+    const bytes = exportMultiDocumentPdf(
+      sheets.map((s) => ({ doc: s.doc, layout: s.layout })),
+      pdfOptions,
+    );
+    const outBase = sanitizeDrawingBaseName(config.archiveBaseName || 'Desk2D_All_Drawings', 'Desk2D_All_Drawings');
+    return {
+      bytes,
+      fileName: `${outBase}.pdf`,
+      mimeType: 'application/pdf',
+      count: sheets.length,
+      notices,
+    };
+  }
+
+  const fileNames = deduplicateBatchFileNames(
+    sheets.map((s) => ({ baseName: s.baseName, ext: 'pdf' })),
+  );
+  const files = sheets.map((s, idx) => ({
+    name: fileNames[idx],
+    data: exportDocumentToPdf(s.doc, s.layout, {
+      includeLayers: config.includeLayers,
+      pdfA: config.pdfA,
+      title: s.layout.title || s.doc.name,
+    }),
+  }));
+  const zipBytes = createZipArchive(files);
+  const outBase = sanitizeDrawingBaseName(config.archiveBaseName || 'Desk2D_All_PDFs', 'Desk2D_All_PDFs');
+  return {
+    bytes: zipBytes,
+    fileName: `${outBase}.zip`,
+    mimeType: 'application/zip',
+    count: sheets.length,
+    notices,
+  };
+}
+
+/** Batch export multiple open drawings to DWG, DXF, F2D, or SVG inside a single ZIP archive. */
+export function buildBatchFormatZip(
+  tabs: ReadonlyArray<BatchTabSource>,
+  format: 'dwg' | 'dxf' | 'f2d' | 'svg',
+  archiveBaseName?: string,
+): BatchExportResult {
+  if (tabs.length === 0) {
+    throw new Error(`BATCHEXPORT: Select at least one open drawing to export as .${format}.`);
+  }
+  const uniqueNames = deduplicateBatchFileNames(
+    tabs.map((t) => ({ baseName: t.doc.name, ext: format })),
+  );
+  const files: Array<{ name: string; data: Uint8Array }> = [];
+  const notices: string[] = [];
+
+  for (let i = 0; i < tabs.length; i++) {
+    const serialized = serializeDrawingForFormat(tabs[i].doc, format);
+    files.push({ name: uniqueNames[i], data: serialized.bytes });
+    if (serialized.notices.length > 0) {
+      notices.push(`${uniqueNames[i]}: ${serialized.notices.join('; ')}`);
+    }
+  }
+
+  const zipBytes = createZipArchive(files);
+  const defaultZipBase = `Desk2D_All_${format.toUpperCase()}`;
+  return {
+    bytes: zipBytes,
+    fileName: `${sanitizeDrawingBaseName(archiveBaseName || defaultZipBase, defaultZipBase)}.zip`,
+    mimeType: 'application/zip',
+    count: files.length,
+    notices,
+  };
+}
+
+/** Create an independent cloned CadDocument for "Duplicate Tab" with a collision-free copy name. */
+export function cloneDocumentForDuplicateTab(
+  doc: CadDocument,
+  existingNames: ReadonlyArray<string>,
+): CadDocument {
+  const existingLower = new Set(existingNames.map((n) => sanitizeDrawingBaseName(n).toLowerCase()));
+  const base = sanitizeDrawingBaseName(doc.name, 'Drawing1').replace(/\s+\(Copy(?:\s+\d+)?\)$/i, '');
+  let candidate = `${base} (Copy)`;
+  for (let i = 2; existingLower.has(candidate.toLowerCase()); i++) {
+    candidate = `${base} (Copy ${i})`;
+  }
+  const cloned = deserializeProject(serializeProject(doc));
+  return {
+    ...cloned,
+    name: candidate,
+    modifiedAt: new Date().toISOString(),
+  };
+}
+
+/** Minimal File System Access API directory handle typing for "Save All to Folder…". */
+export interface BrowserDirectoryHandle {
+  name?: string;
+  getFileHandle(name: string, options?: { create?: boolean }): Promise<{
+    createWritable(): Promise<{
+      write(data: Uint8Array | Blob | string): Promise<void>;
+      close(): Promise<void>;
+    }>;
+  }>;
+}
+
+export function supportsSaveToDirectoryPicker(): boolean {
+  return typeof window !== 'undefined' && typeof (window as unknown as Record<string, unknown>).showDirectoryPicker === 'function';
+}
+
+/** Write Save All artifacts directly into a user-selected folder via File System Access API. */
+export async function writeArtifactsToDirectory(
+  dirHandle: BrowserDirectoryHandle,
+  artifacts: ReadonlyArray<SerializedDrawingFile>,
+): Promise<number> {
+  let written = 0;
+  for (const artifact of artifacts) {
+    const fileHandle = await dirHandle.getFileHandle(artifact.fileName, { create: true });
+    const writable = await fileHandle.createWritable();
+    await writable.write(new Blob([artifact.bytes as unknown as BlobPart], { type: artifact.mimeType }));
+    await writable.close();
+    written += 1;
+  }
+  return written;
+}
