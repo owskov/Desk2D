@@ -163,7 +163,7 @@ export const tier1WorkflowChecks = {
     await page.keyboard.press('Escape');
     await waitRaf(page);
     await clickRibbonTab(page, 'Parametric');
-    await clickRibbonTool(page, /^Geom Constraint$/i);
+    await clickRibbonTool(page, /^(Builder\.\.\.|Geom Constraint)$/i);
     await page.waitForSelector('.modal-card', { timeout: 4000 });
     const modalInfo = await inspectOpenModalForDeadEnd(page);
     assert(
@@ -335,9 +335,9 @@ export async function runCadWorkflowsSuite({ recordHistory = false, releaseCandi
                   routingChecks.dimConstraintOpenedDimTab = (await page.locator('[data-testid="constraint-tab-dim"].accent').count()) === 1;
                   assert(routingChecks.dimConstraintOpenedDimTab, 'Ribbon "Dim Constraint" opened Geometric tab instead of Dimensional tab!');
                 }
-                if (/^Geom Constraint$/i.test(label)) {
+                if (/^(Builder\.\.\.|Geom Constraint)$/i.test(label)) {
                   routingChecks.geomConstraintOpenedGeomTab = (await page.locator('[data-testid="constraint-tab-geom"].accent').count()) === 1;
-                  assert(routingChecks.geomConstraintOpenedGeomTab, 'Ribbon "Geom Constraint" did not open Geometric tab!');
+                  assert(routingChecks.geomConstraintOpenedGeomTab, `Ribbon "${label}" did not open Geometric tab!`);
                 }
                 if (/^Symbol Library$/i.test(label)) {
                   const symCount = await page.locator('[data-testid="symbol-grid"] button').count();
@@ -349,6 +349,11 @@ export async function runCadWorkflowsSuite({ recordHistory = false, releaseCandi
               await page.keyboard.press('Escape');
               await page.waitForFunction(() => !document.querySelector('.modal-card'), null, { timeout: 3000 });
             } else {
+              if (drawingLabel === 'populated' && /^d Dist$/i.test(label)) {
+                const activeCmd = await page.evaluate(() => window.__DESK2D_TEST__.getStateSummary().activeCommand?.name || '');
+                routingChecks.dimConstraintOpenedDimTab = /DCDISTANCE|CONSTRAIN_PICK/i.test(activeCmd);
+                assert(routingChecks.dimConstraintOpenedDimTab, `Ribbon "${label}" did not start dimensional constraint pick (got "${activeCmd}")!`);
+              }
               await page.keyboard.press('Escape');
               await waitRaf(page);
             }
@@ -512,10 +517,29 @@ export async function runCadWorkflowsSuite({ recordHistory = false, releaseCandi
         await page.keyboard.press('Escape');
         await waitRaf(page);
 
+        const openDimBuilder = async () => {
+          await clickRibbonTool(page, /^(Builder\.\.\.|Geom Constraint|Dim Constraint)$/i);
+          await page.waitForSelector('.modal-card', { timeout: 4000 });
+          const dimTab = page.locator('[data-testid="constraint-tab-dim"]');
+          if ((await dimTab.count()) > 0 && (await page.locator('[data-testid="constraint-tab-dim"].accent').count()) === 0) {
+            await dimTab.click();
+          }
+          await page.waitForSelector('[data-testid="constraint-tab-dim"].accent', { timeout: 4000 });
+          await waitRaf(page);
+        };
+        const openGeomBuilder = async () => {
+          await clickRibbonTool(page, /^(Builder\.\.\.|Geom Constraint)$/i);
+          await page.waitForSelector('[data-testid="constraint-primary-btn"]', { timeout: 4000 });
+          const geomTab = page.locator('[data-testid="constraint-tab-geom"]');
+          if ((await geomTab.count()) > 0 && (await page.locator('[data-testid="constraint-tab-geom"].accent').count()) === 0) {
+            await geomTab.click();
+          }
+          await waitRaf(page);
+        };
+
         // 1. NEGATIVE SAFETY TEST: Pick a LINE while RADIUS is active -> must reject pick WITHOUT poisoning doc.constraints!
         await clickRibbonTab(page, 'Parametric');
-        await clickRibbonTool(page, /^Dim Constraint$/i);
-        await page.waitForSelector('[data-testid="constraint-tab-dim"].accent', { timeout: 4000 });
+        await openDimBuilder();
         await page.locator('.modal-card select').first().selectOption('radius');
         await page.locator('.modal-card input[placeholder*="100"]').fill('25');
         await page.locator('.modal-card input[placeholder*="width"]').fill('R_HOLE');
@@ -538,7 +562,7 @@ export async function runCadWorkflowsSuite({ recordHistory = false, releaseCandi
         assert(cir && Math.abs(cir.radius - 25) < 1e-2, `Verb-first RADIUS=25 failed: r=${cir?.radius}`);
 
         // Verify named parameter R_HOLE actually drives the circle when edited in PARAMETERS!
-        await clickRibbonTool(page, /^Parameters & Solver$/i);
+        await clickRibbonTool(page, /^Parameters( & Solver)?$/i);
         await page.waitForSelector('.modal-card', { timeout: 4000 });
         await page.locator('.modal-card input[placeholder="Name"]').fill('R_HOLE');
         await page.locator('.modal-card input[placeholder*="Expression"]').fill('32');
@@ -556,8 +580,7 @@ export async function runCadWorkflowsSuite({ recordHistory = false, releaseCandi
         await submitCli(page, '8');
         await page.keyboard.press('Escape');
         await waitRaf(page);
-        await clickRibbonTool(page, /^Dim Constraint$/i);
-        await page.waitForSelector('[data-testid="constraint-tab-dim"].accent', { timeout: 4000 });
+        await openDimBuilder();
         await page.locator('.modal-card select').first().selectOption('radius');
         await page.locator('.modal-card input[placeholder*="100"]').fill('99');
         await page.locator('.modal-card input[placeholder*="width"]').fill('R_HOLE');
@@ -580,11 +603,14 @@ export async function runCadWorkflowsSuite({ recordHistory = false, releaseCandi
 
         // 2. Verb-first 1-object HORIZONTAL on line #1
         await page.keyboard.press('Escape');
+        await page.keyboard.press('Escape');
+        await page.waitForFunction(() => window.__DESK2D_TEST__.getStateSummary().selectionIds.length === 0, null, { timeout: 3000 });
         await waitRaf(page);
-        await clickRibbonTool(page, /^Geom Constraint$/i);
-        await page.waitForSelector('[data-testid="constraint-primary-btn"]', { timeout: 4000 });
+        await openGeomBuilder();
         await page.locator('.modal-card select').first().selectOption('horizontal');
         await page.locator('[data-testid="constraint-primary-btn"]').click();
+        await page.waitForFunction(() => window.__DESK2D_TEST__.getStateSummary().activeCommand?.name === 'CONSTRAIN_PICK', null, { timeout: 3000 });
+        await waitRaf(page);
         await page.mouse.click(wrongLinePt.x, wrongLinePt.y);
         await page.waitForFunction(() => window.__DESK2D_TEST__.getStateSummary().activeCommand === null, null, { timeout: 4000 });
         doc = await getActiveDoc(page);
@@ -593,12 +619,15 @@ export async function runCadWorkflowsSuite({ recordHistory = false, releaseCandi
 
         // 3. Verb-first SINGLE-LINE DISTANCE = 85 (1 click + Apply Now chip / Enter!)
         await page.keyboard.press('Escape');
+        await page.keyboard.press('Escape');
+        await page.waitForFunction(() => window.__DESK2D_TEST__.getStateSummary().selectionIds.length === 0, null, { timeout: 3000 });
         await waitRaf(page);
-        await clickRibbonTool(page, /^Dim Constraint$/i);
-        await page.waitForSelector('[data-testid="constraint-tab-dim"].accent', { timeout: 4000 });
+        await openDimBuilder();
         await page.locator('.modal-card select').first().selectOption('distance');
         await page.locator('.modal-card input[placeholder*="100"]').fill('85');
         await page.locator('[data-testid="constraint-primary-btn"]').click();
+        await page.waitForFunction(() => window.__DESK2D_TEST__.getStateSummary().activeCommand?.name === 'CONSTRAIN_PICK', null, { timeout: 3000 });
+        await waitRaf(page);
         const l1Mid = await worldToPagePoint(page, (line1.p1.x + line1.p2.x) / 2, (line1.p1.y + line1.p2.y) / 2);
         await page.mouse.click(l1Mid.x, l1Mid.y);
         await page.locator('.cli-opt-chip', { hasText: /Apply Now/i }).first().click();
@@ -609,10 +638,14 @@ export async function runCadWorkflowsSuite({ recordHistory = false, releaseCandi
 
         // 4. Verb-first 2-object PARALLEL -> then replace with PERPENDICULAR (must upsert cleanly without conflict!)
         await page.keyboard.press('Escape');
+        await page.keyboard.press('Escape');
+        await page.waitForFunction(() => window.__DESK2D_TEST__.getStateSummary().selectionIds.length === 0, null, { timeout: 3000 });
         await waitRaf(page);
-        await clickRibbonTool(page, /^Geom Constraint$/i);
+        await openGeomBuilder();
         await page.locator('.modal-card select').first().selectOption('parallel');
         await page.locator('[data-testid="constraint-primary-btn"]').click();
+        await page.waitForFunction(() => window.__DESK2D_TEST__.getStateSummary().activeCommand?.name === 'CONSTRAIN_PICK', null, { timeout: 3000 });
+        await waitRaf(page);
         const l1MidNow = await worldToPagePoint(page, (stretchedLine1.p1.x + stretchedLine1.p2.x) / 2, (stretchedLine1.p1.y + stretchedLine1.p2.y) / 2);
         const l2Mid = await worldToPagePoint(page, 30, 62.5);
         await page.mouse.click(l1MidNow.x, l1MidNow.y);
@@ -621,7 +654,7 @@ export async function runCadWorkflowsSuite({ recordHistory = false, releaseCandi
         await page.waitForFunction(() => window.__DESK2D_TEST__.getStateSummary().activeCommand === null, null, { timeout: 4000 });
 
         // Now Noun-first (both lines already selected!) switch PARALLEL -> PERPENDICULAR
-        await clickRibbonTool(page, /^Geom Constraint$/i);
+        await openGeomBuilder();
         await page.locator('.modal-card select').first().selectOption('perpendicular');
         await page.locator('[data-testid="constraint-primary-btn"]').click();
         await page.waitForFunction(() => !document.querySelector('.modal-card'), null, { timeout: 4000 });
@@ -638,7 +671,7 @@ export async function runCadWorkflowsSuite({ recordHistory = false, releaseCandi
         const cirRim32 = await worldToPagePoint(page, 162, 30);
         await page.mouse.click(cirRim32.x, cirRim32.y);
         await waitRaf(page);
-        await clickRibbonTool(page, /^Dim Constraint$/i);
+        await openDimBuilder();
         await page.locator('.modal-card select').first().selectOption('radius');
         await page.locator('.modal-card input[placeholder*="100"]').fill('18');
         await page.locator('[data-testid="constraint-primary-btn"]').click();
@@ -1021,7 +1054,7 @@ export async function runCadWorkflowsSuite({ recordHistory = false, releaseCandi
         assert(Boolean(activeTrace), 'Failed to activate TRACE review mode for boundary test');
 
         await clickRibbonTab(page, 'Parametric');
-        await clickRibbonTool(page, /^Geom Constraint$/i);
+        await clickRibbonTool(page, /^(Builder\.\.\.|Geom Constraint)$/i);
         await page.waitForSelector('[data-testid="constraint-primary-btn"]', { timeout: 4000 });
         await page.locator('.modal-card select').first().selectOption('fix');
         await page.locator('[data-testid="constraint-primary-btn"]').click();
