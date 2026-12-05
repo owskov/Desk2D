@@ -19,12 +19,12 @@ export type CoordinateParseResult =
 
 /**
  * Safely evaluate arithmetic expressions with parentheses, operator precedence, unary signs,
- * and scientific notation (e.g., "100/2", "(8+4)*3", "-(25.4 + 12.7) / 2") — zero eval().
+ * European decimal commas (e.g. "12,5", "-(25,4 + 12,7) / 2"), and scientific notation — zero eval().
  */
 export function parseNumberExpr(raw: string): number | null {
   const s = raw.trim();
   if (!s) return null;
-  if (!/^[0-9eE.+\-*/()\s]+$/.test(s)) return null;
+  if (!/^[0-9eE.,+\-*/()\s]+$/.test(s)) return null;
 
   type Tok =
     | { kind: 'num'; value: number }
@@ -44,9 +44,9 @@ export function parseNumberExpr(raw: string): number | null {
       continue;
     }
     const rest = s.slice(idx);
-    const m = rest.match(/^(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?/);
+    const m = rest.match(/^(?:\d+(?:[.,]\d*)?|[.,]\d+)(?:[eE][+-]?\d+)?/);
     if (!m) return null;
-    const v = Number(m[0]);
+    const v = Number(m[0].replace(',', '.'));
     if (!Number.isFinite(v)) return null;
     tokens.push({ kind: 'num', value: v });
     idx += m[0].length;
@@ -175,6 +175,32 @@ export function parseCadInput(
         return {
           kind: 'point',
           point: isAbsoluteForced ? localPt : ucsLocalToWorld(localPt, ucs),
+        };
+      }
+    }
+  }
+
+  // European decimal-comma Cartesian: x;y (e.g. "12,5;34,2", "@12,5;-3,25", "#0,5;1,5")
+  if (body.includes(';')) {
+    const parts = body.split(';');
+    if (parts.length >= 2) {
+      const x = parseNumberExpr(parts[0]);
+      const y = parseNumberExpr(parts[1]);
+      if (x !== null && y !== null) {
+        if (isRelative && basePoint) {
+          const c = Math.cos(ucsRot);
+          const sn = Math.sin(ucsRot);
+          return {
+            kind: 'point',
+            point: {
+              x: origin.x + x * c - y * sn,
+              y: origin.y + x * sn + y * c,
+            },
+          };
+        }
+        return {
+          kind: 'point',
+          point: isAbsoluteForced ? { x, y } : ucsLocalToWorld({ x, y }, ucs),
         };
       }
     }

@@ -382,34 +382,172 @@ export function traceEnclosedCycle(
       }
     }
   }
-  if (rawSegs.length < 3 || rawSegs.length > 600) return null;
+  if (rawSegs.length < 3) return null;
 
-  // 1. Split every segment at all intersections with other segments
-  const splitParams: number[][] = rawSegs.map(() => [0, 1]);
-  for (let i = 0; i < rawSegs.length; i++) {
-    for (let j = i + 1; j < rawSegs.length; j++) {
-      const hit = intersectSegments(rawSegs[i].p1, rawSegs[i].p2, rawSegs[j].p1, rawSegs[j].p2, 1e-4);
-      if (hit) {
-        if (hit.t1 > 1e-4 && hit.t1 < 1 - 1e-4) splitParams[i].push(hit.t1);
-        if (hit.t2 > 1e-4 && hit.t2 < 1 - 1e-4) splitParams[j].push(hit.t2);
+  // For massive drawings, focus on the 4,000 segments nearest to seedPoint so HATCH / BOUNDARY
+  // remains fast and responsive instead of aborting at an arbitrary 600-segment ceiling.
+  const MAX_TRACE_SEGMENTS = 4000;
+  let segs: Segment2D[] = rawSegs;
+  if (rawSegs.length > MAX_TRACE_SEGMENTS) {
+    const ranked = rawSegs.map((s, idx) => {
+      const minX = Math.min(s.p1.x, s.p2.x);
+      const maxX = Math.max(s.p1.x, s.p2.x);
+      const minY = Math.min(s.p1.y, s.p2.y);
+      const maxY = Math.max(s.p1.y, s.p2.y);
+      const dx = seedPoint.x < minX ? minX - seedPoint.x : seedPoint.x > maxX ? seedPoint.x - maxX : 0;
+      const dy = seedPoint.y < minY ? minY - seedPoint.y : seedPoint.y > maxY ? seedPoint.y - maxY : 0;
+      return { idx, d2: dx * dx + dy * dy };
+    });
+    ranked.sort((a, b) => a.d2 - b.d2);
+    segs = new Array<Segment2D>(MAX_TRACE_SEGMENTS);
+    for (let i = 0; i < MAX_TRACE_SEGMENTS; i++) segs[i] = rawSegs[ranked[i].idx];
+  }
+
+  // 1. Split every segment at all intersections using a uniform spatial hash grid (near O(N) instead of O(N²))
+  const n = segs.length;
+  const splitParams: number[][] = Array.from({ length: n }, () => [0, 1]);
+  const sMinX = new Float64Array(n);
+  const sMinY = new Float64Array(n);
+  const sMaxX = new Float64Array(n);
+  const sMaxY = new Float64Array(n);
+  let gMinX = Infinity;
+  let gMinY = Infinity;
+  let gMaxX = -Infinity;
+  let gMaxY = -Infinity;
+  let lenSum = 0;
+  for (let i = 0; i < n; i++) {
+    const s = segs[i];
+    const x1 = s.p1.x;
+    const y1 = s.p1.y;
+    const x2 = s.p2.x;
+    const y2 = s.p2.y;
+    const lx = x1 < x2 ? x1 : x2;
+    const hx = x1 > x2 ? x1 : x2;
+    const ly = y1 < y2 ? y1 : y2;
+    const hy = y1 > y2 ? y1 : y2;
+    sMinX[i] = lx;
+    sMaxX[i] = hx;
+    sMinY[i] = ly;
+    sMaxY[i] = hy;
+    if (lx < gMinX) gMinX = lx;
+    if (hx > gMaxX) gMaxX = hx;
+    if (ly < gMinY) gMinY = ly;
+    if (hy > gMaxY) gMaxY = hy;
+    lenSum += Math.hypot(x2 - x1, y2 - y1);
+  }
+  const avgLen = lenSum / n;
+  const span = Math.max(gMaxX - gMinX, gMaxY - gMinY);
+  const cellSize = Math.max(tol * 20, avgLen * 1.5, span / 64, 1e-3);
+  const invCell = 1 / cellSize;
+  const pad = Math.max(tol * 2, 1e-4);
+
+  const grid = new Map<string, number[]>();
+  const segCells: string[][] = new Array(n);
+  const oversizedSegs: number[] = [];
+  const MAX_CELLS_PER_SEG = 256;
+
+  for (let i = 0; i < n; i++) {
+    const cx0 = Math.floor((sMinX[i] - pad) * invCell);
+    const cx1 = Math.floor((sMaxX[i] + pad) * invCell);
+    const cy0 = Math.floor((sMinY[i] - pad) * invCell);
+    const cy1 = Math.floor((sMaxY[i] + pad) * invCell);
+    const cellCount = (cx1 - cx0 + 1) * (cy1 - cy0 + 1);
+    if (cellCount > MAX_CELLS_PER_SEG) {
+      oversizedSegs.push(i);
+      segCells[i] = [];
+      continue;
+    }
+    const keys: string[] = [];
+    for (let cx = cx0; cx <= cx1; cx++) {
+      for (let cy = cy0; cy <= cy1; cy++) {
+        const key = `${cx},${cy}`;
+        keys.push(key);
+        let bucket = grid.get(key);
+        if (!bucket) {
+          bucket = [];
+          grid.set(key, bucket);
+        }
+        bucket.push(i);
+      }
+    }
+    segCells[i] = keys;
+  }
+
+  const testPair = (i: number, j: number) => {
+    if (
+      sMaxX[i] + pad < sMinX[j] ||
+      sMaxX[j] + pad < sMinX[i] ||
+      sMaxY[i] + pad < sMinY[j] ||
+      sMaxY[j] + pad < sMinY[i]
+    ) {
+      return;
+    }
+    const hit = intersectSegments(segs[i].p1, segs[i].p2, segs[j].p1, segs[j].p2, 1e-4);
+    if (hit) {
+      if (hit.t1 > 1e-4 && hit.t1 < 1 - 1e-4) splitParams[i].push(hit.t1);
+      if (hit.t2 > 1e-4 && hit.t2 < 1 - 1e-4) splitParams[j].push(hit.t2);
+    }
+  };
+
+  const seenStamp = new Int32Array(n).fill(-1);
+  for (let i = 0; i < n; i++) {
+    const keys = segCells[i];
+    for (let ki = 0; ki < keys.length; ki++) {
+      const bucket = grid.get(keys[ki]);
+      if (!bucket) continue;
+      for (let bi = 0; bi < bucket.length; bi++) {
+        const j = bucket[bi];
+        if (j <= i || seenStamp[j] === i) continue;
+        seenStamp[j] = i;
+        testPair(i, j);
       }
     }
   }
-
-  // 2. Build welded vertex table and undirected edge list
-  const vertices: Point2D[] = [];
-  const getVertIdx = (p: Point2D): number => {
-    for (let i = 0; i < vertices.length; i++) {
-      if (eqPt(vertices[i], p, tol * 2)) return i;
+  for (let oi = 0; oi < oversizedSegs.length; oi++) {
+    const i = oversizedSegs[oi];
+    for (let j = 0; j < n; j++) {
+      if (j === i) continue;
+      if (segCells[j].length === 0 && j < i) continue; // avoid double-testing oversized-oversized pairs
+      testPair(i, j);
     }
+  }
+
+  // 2. Build welded vertex table using a spatial hash grid (O(1) amortized) and undirected edge list
+  const vertices: Point2D[] = [];
+  const weldTol = tol * 2;
+  const weldCell = Math.max(weldTol * 2, 1e-6);
+  const invWeldCell = 1 / weldCell;
+  const vertGrid = new Map<string, number[]>();
+
+  const getVertIdx = (p: Point2D): number => {
+    const cx = Math.floor(p.x * invWeldCell);
+    const cy = Math.floor(p.y * invWeldCell);
+    for (let dx = -1; dx <= 1; dx++) {
+      for (let dy = -1; dy <= 1; dy++) {
+        const bucket = vertGrid.get(`${cx + dx},${cy + dy}`);
+        if (!bucket) continue;
+        for (let bi = 0; bi < bucket.length; bi++) {
+          const idx = bucket[bi];
+          if (eqPt(vertices[idx], p, weldTol)) return idx;
+        }
+      }
+    }
+    const idx = vertices.length;
     vertices.push({ x: p.x, y: p.y });
-    return vertices.length - 1;
+    const homeKey = `${cx},${cy}`;
+    let home = vertGrid.get(homeKey);
+    if (!home) {
+      home = [];
+      vertGrid.set(homeKey, home);
+    }
+    home.push(idx);
+    return idx;
   };
 
   const edgeSet = new Set<string>();
   const edges: Array<[number, number]> = [];
-  for (let i = 0; i < rawSegs.length; i++) {
-    const s = rawSegs[i];
+  for (let i = 0; i < n; i++) {
+    const s = segs[i];
     const ts = splitParams[i].sort((a, b) => a - b);
     for (let k = 0; k < ts.length - 1; k++) {
       if (ts[k + 1] - ts[k] < 1e-5) continue;
@@ -426,21 +564,41 @@ export function traceEnclosedCycle(
     }
   }
 
-  // 3. Prune dangling degree-1 vertices iteratively
-  let activeEdges = edges;
-  let changed = true;
-  while (changed) {
-    changed = false;
-    const deg = new Array<number>(vertices.length).fill(0);
-    for (const [u, v] of activeEdges) {
-      deg[u]++;
-      deg[v]++;
+  // 3. Prune dangling degree-1 vertices in O(V + E) time via queue peeling
+  const numVerts = vertices.length;
+  const deg = new Int32Array(numVerts);
+  const vertEdges: number[][] = Array.from({ length: numVerts }, () => []);
+  const edgeAlive = new Uint8Array(edges.length).fill(1);
+  for (let ei = 0; ei < edges.length; ei++) {
+    const [u, v] = edges[ei];
+    deg[u]++;
+    deg[v]++;
+    vertEdges[u].push(ei);
+    vertEdges[v].push(ei);
+  }
+  const pruneQueue: number[] = [];
+  for (let vi = 0; vi < numVerts; vi++) {
+    if (deg[vi] === 1) pruneQueue.push(vi);
+  }
+  let qHead = 0;
+  while (qHead < pruneQueue.length) {
+    const u = pruneQueue[qHead++];
+    if (deg[u] !== 1) continue;
+    const incident = vertEdges[u];
+    for (let k = 0; k < incident.length; k++) {
+      const ei = incident[k];
+      if (!edgeAlive[ei]) continue;
+      edgeAlive[ei] = 0;
+      const [a, b] = edges[ei];
+      const other = a === u ? b : a;
+      deg[u]--;
+      deg[other]--;
+      if (deg[other] === 1) pruneQueue.push(other);
     }
-    const next = activeEdges.filter(([u, v]) => deg[u] >= 2 && deg[v] >= 2);
-    if (next.length !== activeEdges.length) {
-      activeEdges = next;
-      changed = true;
-    }
+  }
+  const activeEdges: Array<[number, number]> = [];
+  for (let ei = 0; ei < edges.length; ei++) {
+    if (edgeAlive[ei]) activeEdges.push(edges[ei]);
   }
   if (activeEdges.length < 3) return null;
 

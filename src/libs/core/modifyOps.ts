@@ -34,6 +34,7 @@ import {
   offsetPolyline,
   offsetSegment,
   Point2D,
+  pointOnEllipse,
   polarPoint,
   PolylineVertex,
   projectPointOnLine,
@@ -50,9 +51,11 @@ import {
   CadDocument,
   CadEntity,
   CircleEntity,
+  EllipseEntity,
   LineEntity,
   PointEntity,
   PolylineEntity,
+  SplineEntity,
 } from './types';
 import { freezeNonDefaultTableHandles, LAYER_HANDLE_PREFIX } from './colors';
 import { isEntityLocked, isEntityVisible } from './colors';
@@ -66,6 +69,252 @@ import {
   scaleEntity,
   translateEntity,
 } from './entityOps';
+
+function isFullEllipse(el: EllipseEntity): boolean {
+  return (
+    el.startAngle === undefined ||
+    el.endAngle === undefined ||
+    Math.abs(el.endAngle - el.startAngle) >= TWO_PI - 1e-4
+  );
+}
+
+function ellipseSpanInfo(el: EllipseEntity): { isFull: boolean; start: number; end: number; sweep: number } {
+  const isFull = isFullEllipse(el);
+  if (isFull) return { isFull: true, start: 0, end: TWO_PI, sweep: TWO_PI };
+  const start = normalizeAngle(el.startAngle!);
+  const end = normalizeAngle(el.endAngle!);
+  const sweep = arcSweepCCW(start, end);
+  return { isFull: sweep >= TWO_PI - 1e-4, start, end, sweep };
+}
+
+function ellipseParamForPoint(el: EllipseEntity, pt: Point2D): number {
+  const cosR = Math.cos(el.rotation);
+  const sinR = Math.sin(el.rotation);
+  const dx = pt.x - el.center.x;
+  const dy = pt.y - el.center.y;
+  const lx = dx * cosR + dy * sinR;
+  const ly = -dx * sinR + dy * cosR;
+  return normalizeAngle(Math.atan2(ly / Math.max(EPS, el.ry), lx / Math.max(EPS, el.rx)));
+}
+
+function closestEllipseParam(el: EllipseEntity, pt: Point2D): number {
+  const { isFull, start, sweep } = ellipseSpanInfo(el);
+  const steps = Math.max(48, Math.round((sweep / TWO_PI) * 144));
+  let bestT = start;
+  let bestD = Infinity;
+  let prevPt = pointOnEllipse(el, start);
+  let prevT = start;
+  for (let i = 1; i <= steps; i++) {
+    const curT = start + (sweep * i) / steps;
+    const curPt = pointOnEllipse(el, curT);
+    const cp = closestPointOnSegment(pt, prevPt, curPt);
+    if (cp.dist < bestD) {
+      bestD = cp.dist;
+      bestT = prevT + (curT - prevT) * cp.t;
+    }
+    prevPt = curPt;
+    prevT = curT;
+  }
+  const dt = sweep / steps;
+  let lo = isFull ? bestT - dt : Math.max(start, bestT - dt);
+  let hi = isFull ? bestT + dt : Math.min(start + sweep, bestT + dt);
+  for (let iter = 0; iter < 10; iter++) {
+    const m1 = lo + (hi - lo) / 3;
+    const m2 = hi - (hi - lo) / 3;
+    if (dist(pt, pointOnEllipse(el, m1)) < dist(pt, pointOnEllipse(el, m2))) hi = m2;
+    else lo = m1;
+  }
+  return normalizeAngle((lo + hi) * 0.5);
+}
+
+function intersectEllipseWithPrimitives(
+  el: EllipseEntity,
+  prims: readonly ReturnType<typeof entityToPrimitives>[number][],
+  fullRange: boolean,
+): number[] {
+  const rx = Math.max(EPS, el.rx);
+  const ry = Math.max(EPS, el.ry);
+  const cosR = Math.cos(el.rotation);
+  const sinR = Math.sin(el.rotation);
+  const toUnit = (p: Point2D): Point2D => {
+    const dx = p.x - el.center.x;
+    const dy = p.y - el.center.y;
+    return {
+      x: (dx * cosR + dy * sinR) / rx,
+      y: (-dx * sinR + dy * cosR) / ry,
+    };
+  };
+
+  const { isFull, start, sweep } = ellipseSpanInfo(el);
+  const inRange = (t: number): boolean => {
+    if (fullRange || isFull) return true;
+    const off = normalizeAngle(t - start);
+    return off <= sweep + 1e-4 || TWO_PI - off <= 1e-4;
+  };
+
+  let sampledChords: Array<{ t0: number; t1: number; p0: Point2D; p1: Point2D }> | null = null;
+  const getChords = () => {
+    if (sampledChords) return sampledChords;
+    const sStart = fullRange || isFull ? 0 : start;
+    const sSweep = fullRange || isFull ? TWO_PI : sweep;
+    const steps = Math.max(48, Math.round((sSweep / TWO_PI) * 144));
+    sampledChords = [];
+    let prevT = sStart;
+    let prevP = pointOnEllipse(el, prevT);
+    for (let i = 1; i <= steps; i++) {
+      const curT = sStart + (sSweep * i) / steps;
+      const curP = pointOnEllipse(el, curT);
+      sampledChords.push({ t0: prevT, t1: curT, p0: prevP, p1: curP });
+      prevT = curT;
+      prevP = curP;
+    }
+    return sampledChords;
+  };
+
+  const rawAngles: number[] = [];
+  for (const cp of prims) {
+    if (cp.kind === 'segment' || cp.kind === 'ray' || cp.kind === 'xline') {
+      const p1 = cp.kind === 'segment' ? cp.p1 : cp.origin;
+      const p2 = cp.kind === 'segment' ? cp.p2 : { x: cp.origin.x + cp.dir.x, y: cp.origin.y + cp.dir.y };
+      const q1 = toUnit(p1);
+      const q2 = toUnit(p2);
+      const ux = q2.x - q1.x;
+      const uy = q2.y - q1.y;
+      const a = ux * ux + uy * uy;
+      if (a < 1e-18) continue;
+      const b = 2 * (q1.x * ux + q1.y * uy);
+      const c = q1.x * q1.x + q1.y * q1.y - 1;
+      const disc = b * b - 4 * a * c;
+      if (disc < -1e-9) continue;
+      const sqrtD = Math.sqrt(Math.max(0, disc));
+      const roots = disc <= 1e-12 ? [-b / (2 * a)] : [(-b - sqrtD) / (2 * a), (-b + sqrtD) / (2 * a)];
+      for (const s of roots) {
+        if (cp.kind === 'segment' && (s < -1e-6 || s > 1 + 1e-6)) continue;
+        if (cp.kind === 'ray' && s < -1e-6) continue;
+        const sc = cp.kind === 'segment' ? Math.max(0, Math.min(1, s)) : s;
+        const t = normalizeAngle(Math.atan2(q1.y + uy * sc, q1.x + ux * sc));
+        if (inRange(t)) rawAngles.push(t);
+      }
+    } else if (cp.kind === 'circle' || cp.kind === 'arc') {
+      for (const ch of getChords()) {
+        const hits = intersectPrimitives({ kind: 'segment', p1: ch.p0, p2: ch.p1 }, cp, false);
+        for (const h of hits) {
+          let tBest = ellipseParamForPoint(el, h);
+          const f0 = dist(pointOnEllipse(el, ch.t0), cp.center) - cp.radius;
+          const f1 = dist(pointOnEllipse(el, ch.t1), cp.center) - cp.radius;
+          if (f0 * f1 <= 0) {
+            let aT = ch.t0;
+            let bT = ch.t1;
+            let fa = f0;
+            for (let it = 0; it < 16; it++) {
+              const mT = (aT + bT) * 0.5;
+              const fm = dist(pointOnEllipse(el, mT), cp.center) - cp.radius;
+              if (fa * fm <= 0) bT = mT;
+              else {
+                aT = mT;
+                fa = fm;
+              }
+            }
+            tBest = normalizeAngle((aT + bT) * 0.5);
+          }
+          if (inRange(tBest)) rawAngles.push(tBest);
+        }
+      }
+    }
+  }
+
+  rawAngles.sort((a, b) => a - b);
+  const dedup: number[] = [];
+  for (const a of rawAngles) {
+    if (dedup.length === 0 || a - dedup[dedup.length - 1] > 1e-4) {
+      dedup.push(a);
+    }
+  }
+  if (dedup.length >= 2 && TWO_PI - dedup[dedup.length - 1] + dedup[0] < 1e-4) {
+    dedup.pop();
+  }
+  return dedup;
+}
+
+function buildSplinePieces(spline: SplineEntity): {
+  pts: Point2D[];
+  segs: Array<{ p1: Point2D; p2: Point2D }>;
+  starts: number[];
+  lens: number[];
+  totalLen: number;
+} | null {
+  const rawPts = sampleSplineEntity(spline, 24);
+  if (rawPts.length < 2) return null;
+  const segs: Array<{ p1: Point2D; p2: Point2D }> = [];
+  const starts: number[] = [];
+  const lens: number[] = [];
+  let totalLen = 0;
+  const count = spline.closed ? rawPts.length : rawPts.length - 1;
+  for (let i = 0; i < count; i++) {
+    const p1 = rawPts[i];
+    const p2 = rawPts[(i + 1) % rawPts.length];
+    const len = dist(p1, p2);
+    if (len <= EPS) continue;
+    starts.push(totalLen);
+    lens.push(len);
+    segs.push({ p1, p2 });
+    totalLen += len;
+  }
+  if (segs.length === 0 || totalLen <= EPS) return null;
+  return { pts: rawPts, segs, starts, lens, totalLen };
+}
+
+function sampleSplineRangesToFitPoints(
+  segs: ReadonlyArray<{ p1: Point2D; p2: Point2D }>,
+  starts: readonly number[],
+  lens: readonly number[],
+  ranges: ReadonlyArray<[number, number]>,
+): Point2D[] {
+  const pointAtS = (s: number): Point2D => {
+    for (let i = 0; i < segs.length; i++) {
+      const segStart = starts[i];
+      const segEnd = segStart + lens[i];
+      if (s <= segEnd + 1e-9 || i === segs.length - 1) {
+        const u = Math.max(0, Math.min(1, (s - segStart) / Math.max(EPS, lens[i])));
+        return {
+          x: segs[i].p1.x + (segs[i].p2.x - segs[i].p1.x) * u,
+          y: segs[i].p1.y + (segs[i].p2.y - segs[i].p1.y) * u,
+        };
+      }
+    }
+    return { ...segs[segs.length - 1].p2 };
+  };
+
+  let spanTotal = 0;
+  for (const [lo, hi] of ranges) {
+    if (hi - lo > 1e-5) spanTotal += hi - lo;
+  }
+  if (spanTotal <= 1e-5) return [];
+
+  const targetSteps = 20;
+  const out: Point2D[] = [];
+  for (let k = 0; k <= targetSteps; k++) {
+    let rem = (spanTotal * k) / targetSteps;
+    let chosen: Point2D | null = null;
+    for (const [lo, hi] of ranges) {
+      const len = hi - lo;
+      if (len <= 1e-5) continue;
+      if (rem <= len + 1e-9) {
+        chosen = pointAtS(lo + Math.max(0, Math.min(len, rem)));
+        break;
+      }
+      rem -= len;
+    }
+    if (!chosen) {
+      const last = ranges[ranges.length - 1];
+      chosen = pointAtS(last[1]);
+    }
+    if (out.length === 0 || dist(out[out.length - 1], chosen) > 1e-6) {
+      out.push(chosen);
+    }
+  }
+  return out.length >= 2 ? out : [];
+}
 
 /**
  * Perform AutoCAD TRIM on `target` entity at `clickPoint` against `cuttingEdges` (defaults to all visible entities!).
@@ -387,6 +636,180 @@ export function trimEntityAtPoint(
     return { removeIds: [target.id], addEntities };
   }
 
+  if (target.type === 'ellipse') {
+    const cuts = intersectEllipseWithPrimitives(target, cutterPrims, false);
+    if (cuts.length === 0) return null;
+    const clickT = closestEllipseParam(target, clickPoint);
+    const { isFull, start, end, sweep } = ellipseSpanInfo(target);
+
+    if (isFull) {
+      if (cuts.length < 2) return null;
+      const m = cuts.length;
+      let startOut = cuts[0];
+      let endOut = cuts[m - 1];
+      if (clickT >= cuts[0] && clickT <= cuts[m - 1]) {
+        for (let i = 0; i < m - 1; i++) {
+          if (clickT >= cuts[i] - 1e-5 && clickT <= cuts[i + 1] + 1e-5) {
+            startOut = cuts[i + 1];
+            endOut = cuts[i];
+            break;
+          }
+        }
+      }
+      if (arcSweepCCW(startOut, endOut) < 1e-4) return null;
+      const trimmed: EllipseEntity = {
+        ...style,
+        id: target.id,
+        type: 'ellipse',
+        center: { ...target.center },
+        rx: target.rx,
+        ry: target.ry,
+        rotation: target.rotation,
+        startAngle: startOut,
+        endAngle: endOut,
+      };
+      return { removeIds: [target.id], addEntities: [trimmed] };
+    }
+
+    const interior = cuts
+      .map((a) => normalizeAngle(a - start))
+      .filter((o) => o > 1e-4 && o < sweep - 1e-4)
+      .sort((a, b) => a - b);
+    if (interior.length === 0) return null;
+    const bounds = [0, ...interior, sweep];
+    let clickOff = normalizeAngle(clickT - start);
+    if (clickOff > sweep) clickOff = TWO_PI - clickOff < clickOff - sweep ? 0 : sweep;
+    let k = 0;
+    for (let i = 0; i < bounds.length - 1; i++) {
+      if (clickOff >= bounds[i] - 1e-5 && clickOff <= bounds[i + 1] + 1e-5) {
+        k = i;
+        break;
+      }
+    }
+    const addEntities: EllipseEntity[] = [];
+    if (bounds[k] > 1e-4) {
+      addEntities.push({
+        ...style,
+        id: target.id,
+        type: 'ellipse',
+        center: { ...target.center },
+        rx: target.rx,
+        ry: target.ry,
+        rotation: target.rotation,
+        startAngle: start,
+        endAngle: normalizeAngle(start + bounds[k]),
+      });
+    }
+    if (sweep - bounds[k + 1] > 1e-4) {
+      addEntities.push({
+        ...style,
+        id: addEntities.length === 0 ? target.id : createId(),
+        type: 'ellipse',
+        center: { ...target.center },
+        rx: target.rx,
+        ry: target.ry,
+        rotation: target.rotation,
+        startAngle: normalizeAngle(start + bounds[k + 1]),
+        endAngle: end,
+      });
+    }
+    return { removeIds: [target.id], addEntities };
+  }
+
+  if (target.type === 'spline') {
+    const built = buildSplinePieces(target);
+    if (!built) return null;
+    const { segs, starts, lens, totalLen } = built;
+
+    let bestIdx = 0;
+    let bestDist = Infinity;
+    for (let i = 0; i < segs.length; i++) {
+      const d = closestPointOnSegment(clickPoint, segs[i].p1, segs[i].p2).dist;
+      if (d < bestDist) {
+        bestDist = d;
+        bestIdx = i;
+      }
+    }
+    let clickS = starts[bestIdx] + closestPointOnSegment(clickPoint, segs[bestIdx].p1, segs[bestIdx].p2).t * lens[bestIdx];
+    if (target.closed && clickS >= totalLen - 1e-6) clickS = 0;
+
+    const rawCuts: number[] = [];
+    for (let i = 0; i < segs.length; i++) {
+      const segPrim = { kind: 'segment' as const, p1: segs[i].p1, p2: segs[i].p2 };
+      for (const cp of cutterPrims) {
+        for (const h of intersectPrimitives(segPrim, cp, false)) {
+          let s = starts[i] + Math.max(0, Math.min(1, closestPointOnSegment(h, segs[i].p1, segs[i].p2).t)) * lens[i];
+          if (target.closed && s >= totalLen - 1e-4) s = 0;
+          rawCuts.push(s);
+        }
+      }
+    }
+    if (rawCuts.length === 0) return null;
+    rawCuts.sort((a, b) => a - b);
+    const cuts: number[] = [];
+    for (const s of rawCuts) {
+      if (cuts.length === 0 || s - cuts[cuts.length - 1] > 1e-4) cuts.push(s);
+    }
+    if (target.closed && cuts.length >= 2 && totalLen - cuts[cuts.length - 1] + cuts[0] < 1e-4) {
+      cuts.pop();
+    }
+
+    const survivingSpans: Point2D[][] = [];
+    if (target.closed) {
+      if (cuts.length < 2) return null;
+      const m = cuts.length;
+      if (clickS < cuts[0] || clickS > cuts[m - 1]) {
+        const pts = sampleSplineRangesToFitPoints(segs, starts, lens, [[cuts[0], cuts[m - 1]]]);
+        if (pts.length >= 2) survivingSpans.push(pts);
+      } else {
+        let k = 0;
+        for (let i = 0; i < m - 1; i++) {
+          if (clickS >= cuts[i] - 1e-5 && clickS <= cuts[i + 1] + 1e-5) {
+            k = i;
+            break;
+          }
+        }
+        const pts = sampleSplineRangesToFitPoints(segs, starts, lens, [
+          [cuts[k + 1], totalLen],
+          [0, cuts[k]],
+        ]);
+        if (pts.length >= 2) survivingSpans.push(pts);
+      }
+    } else {
+      const interior = cuts.filter((s) => s > 1e-4 && s < totalLen - 1e-4);
+      if (interior.length === 0) return null;
+      const bounds = [0, ...interior, totalLen];
+      const clampedClick = Math.max(0, Math.min(totalLen, clickS));
+      let k = 0;
+      for (let i = 0; i < bounds.length - 1; i++) {
+        if (clampedClick >= bounds[i] - 1e-5 && clampedClick <= bounds[i + 1] + 1e-5) {
+          k = i;
+          break;
+        }
+      }
+      if (bounds[k] > 1e-4) {
+        const leftPts = sampleSplineRangesToFitPoints(segs, starts, lens, [[0, bounds[k]]]);
+        if (leftPts.length >= 2) survivingSpans.push(leftPts);
+      }
+      if (totalLen - bounds[k + 1] > 1e-4) {
+        const rightPts = sampleSplineRangesToFitPoints(segs, starts, lens, [[bounds[k + 1], totalLen]]);
+        if (rightPts.length >= 2) survivingSpans.push(rightPts);
+      }
+    }
+
+    if (survivingSpans.length === 0) return null;
+    const addEntities: SplineEntity[] = survivingSpans.map((points, idx) => ({
+      ...style,
+      id: idx === 0 ? target.id : createId(),
+      type: 'spline',
+      points,
+      closed: false,
+      mode: 'fit',
+      degree: 3,
+    }));
+    return { removeIds: [target.id], addEntities };
+  }
+
   return null;
 }
 
@@ -474,6 +897,65 @@ export function extendEntityAtPoint(
     } else {
       const li = updated.vertices.length - 1;
       updated.vertices[li] = { ...updated.vertices[li], x: ext.p2.x, y: ext.p2.y };
+    }
+    return updated;
+  }
+
+  if (target.type === 'ellipse') {
+    const { isFull, start, end, sweep } = ellipseSpanInfo(target);
+    if (isFull) return null;
+    const angles = intersectEllipseWithPrimitives(target, boundaryPrims, true);
+    if (angles.length === 0) return null;
+    const startPt = pointOnEllipse(target, start);
+    const endPt = pointOnEllipse(target, end);
+    const extendStart = dist(clickPoint, startPt) < dist(clickPoint, endPt);
+    const gap = TWO_PI - sweep;
+    let bestAngle: number | null = null;
+    let bestDelta = Infinity;
+    for (const a of angles) {
+      const delta = extendStart ? normalizeAngle(start - a) : normalizeAngle(a - end);
+      if (delta > 1e-4 && delta < gap - 1e-4 && delta < bestDelta) {
+        bestDelta = delta;
+        bestAngle = a;
+      }
+    }
+    if (bestAngle === null) return null;
+    const updated = cloneEntity(target);
+    if (extendStart) updated.startAngle = bestAngle;
+    else updated.endAngle = bestAngle;
+    return updated;
+  }
+
+  if (target.type === 'spline' && !target.closed) {
+    const sampled = sampleSplineEntity(target, 24);
+    if (sampled.length < 2) return null;
+    const first = sampled[0];
+    const last = sampled[sampled.length - 1];
+    const extendStart = dist(clickPoint, first) < dist(clickPoint, last);
+    const segP1 = extendStart ? sampled[1] : sampled[sampled.length - 2];
+    const segP2 = extendStart ? first : last;
+    if (dist(segP1, segP2) <= EPS) return null;
+    const prim = { kind: 'segment' as const, p1: segP1, p2: segP2 };
+    const params: number[] = [];
+    for (const bp of boundaryPrims) {
+      for (const h of intersectPrimitives(prim, bp, true)) {
+        params.push(projectPointOnLine(h, segP1, segP2).t);
+      }
+    }
+    const ext = extendSegmentByParams({ p1: segP1, p2: segP2 }, 2, params);
+    if (!ext) return null;
+    const updated = cloneEntity(target);
+    if (updated.mode === 'cv' || updated.knots || updated.weights) {
+      // Convert NURBS/CV spline safely to fit-point spline with exact extended endpoint (never corrupts knot length!)
+      const built = buildSplinePieces(target);
+      const basePts = built ? sampleSplineRangesToFitPoints(built.segs, built.starts, built.lens, [[0, built.totalLen]]) : sampled;
+      updated.points = extendStart ? [ext.p2, ...basePts] : [...basePts, ext.p2];
+      updated.mode = 'fit';
+      updated.degree = 3;
+      delete updated.knots;
+      delete updated.weights;
+    } else {
+      updated.points = extendStart ? [ext.p2, ...updated.points] : [...updated.points, ext.p2];
     }
     return updated;
   }
@@ -995,6 +1477,115 @@ export function breakEntityAtPoints(
       const right = sliceRangesToVerts([[hi, totalLen]]);
       if (right.length >= 2) {
         out.push({ ...style, ...widthProp, id: createId(), type: 'polyline', vertices: right, closed: false });
+      }
+    }
+    return out;
+  }
+
+  if (entity.type === 'ellipse') {
+    const t1 = closestEllipseParam(entity, p1);
+    const t2 = closestEllipseParam(entity, p2);
+    const { isFull, start, end, sweep } = ellipseSpanInfo(entity);
+    if (isFull) {
+      if (Math.abs(t1 - t2) < 1e-4) return null;
+      return [
+        {
+          ...style,
+          id: createId(),
+          type: 'ellipse',
+          center: { ...entity.center },
+          rx: entity.rx,
+          ry: entity.ry,
+          rotation: entity.rotation,
+          startAngle: t2,
+          endAngle: t1,
+        },
+      ];
+    }
+    let o1 = normalizeAngle(t1 - start);
+    let o2 = normalizeAngle(t2 - start);
+    if (o1 > sweep) o1 = TWO_PI - o1 < o1 - sweep ? 0 : sweep;
+    if (o2 > sweep) o2 = TWO_PI - o2 < o2 - sweep ? 0 : sweep;
+    const lo = Math.min(o1, o2);
+    const hi = Math.max(o1, o2);
+    const out: EllipseEntity[] = [];
+    if (lo > 1e-4 && lo < sweep) {
+      out.push({
+        ...style,
+        id: createId(),
+        type: 'ellipse',
+        center: { ...entity.center },
+        rx: entity.rx,
+        ry: entity.ry,
+        rotation: entity.rotation,
+        startAngle: start,
+        endAngle: normalizeAngle(start + lo),
+      });
+    }
+    if (hi < sweep - 1e-4 && hi > 0) {
+      out.push({
+        ...style,
+        id: createId(),
+        type: 'ellipse',
+        center: { ...entity.center },
+        rx: entity.rx,
+        ry: entity.ry,
+        rotation: entity.rotation,
+        startAngle: normalizeAngle(start + hi),
+        endAngle: end,
+      });
+    }
+    return out;
+  }
+
+  if (entity.type === 'spline') {
+    const built = buildSplinePieces(entity);
+    if (!built) return null;
+    const { segs, starts, lens, totalLen } = built;
+    const paramOfPoint = (pt: Point2D): number => {
+      let bestS = 0;
+      let bestD = Infinity;
+      for (let i = 0; i < segs.length; i++) {
+        const cp = closestPointOnSegment(pt, segs[i].p1, segs[i].p2);
+        if (cp.dist < bestD) {
+          bestD = cp.dist;
+          bestS = starts[i] + Math.max(0, Math.min(1, cp.t)) * lens[i];
+        }
+      }
+      return entity.closed && bestS >= totalLen - 1e-6 ? 0 : bestS;
+    };
+    const s1 = paramOfPoint(p1);
+    const s2 = paramOfPoint(p2);
+    const lo = Math.min(s1, s2);
+    const hi = Math.max(s1, s2);
+    const out: SplineEntity[] = [];
+
+    if (entity.closed) {
+      const keepRanges: Array<[number, number]> =
+        hi - lo < 1e-4
+          ? lo > 1e-4
+            ? [[lo, totalLen], [0, lo]]
+            : [[0, totalLen]]
+          : hi - lo <= totalLen - (hi - lo)
+            ? [[hi, totalLen], [0, lo]]
+            : [[lo, hi]];
+      const pts = sampleSplineRangesToFitPoints(segs, starts, lens, keepRanges);
+      if (pts.length >= 2) {
+        out.push({ ...style, id: createId(), type: 'spline', points: pts, closed: false, mode: 'fit', degree: 3 });
+      }
+      return out;
+    }
+
+    if (lo > 1e-4) {
+      const leftPts = sampleSplineRangesToFitPoints(segs, starts, lens, [[0, lo]]);
+      if (leftPts.length >= 2) {
+        out.push({ ...style, id: createId(), type: 'spline', points: leftPts, closed: false, mode: 'fit', degree: 3 });
+      }
+    }
+    if (totalLen - hi > 1e-4) {
+      const rightPts = sampleSplineRangesToFitPoints(segs, starts, lens, [[hi, totalLen]]);
+      if (rightPts.length >= 2) {
+        out.push({ ...style, id: createId(), type: 'spline', points: rightPts, closed: false, mode: 'fit', degree: 3 });
       }
     }
     return out;

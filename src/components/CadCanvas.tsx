@@ -44,6 +44,7 @@ import {
 import {
   BADGE_FONT_SANS,
   computeTiledViewportRects,
+  computeWheelZoomFactor,
   ConstraintBadgeHit,
   getCachedConstraintBadges,
   LassoMode,
@@ -1596,7 +1597,8 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
     const sp = { x: e.clientX - rect.left, y: e.clientY - rect.top };
 
     if (doc.activeSpace !== 'model') {
-      const factor = e.deltaY < 0 ? 1.15 : 1 / 1.15;
+      const factor = computeWheelZoomFactor(e.deltaY, e.deltaX, e.deltaMode, 1.15);
+      if (factor === null) return;
       setPaperView((prev) => ({
         ...prev,
         zoom: Math.max(0.35, Math.min(8, prev.zoom * factor)),
@@ -1604,10 +1606,11 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
       return;
     }
 
+    const factor = computeWheelZoomFactor(e.deltaY, e.deltaX, e.deltaMode, 1.18);
+    if (factor === null) return;
     const pane = getPaneAtScreen(sp);
     const paneCam = getPaneCamera(pane);
     const beforeWorld = paneScreenToWorld(sp, pane);
-    const factor = e.deltaY < 0 ? 1.18 : 1 / 1.18;
     const nextZoom = Math.max(MIN_CAMERA_ZOOM, Math.min(MAX_CAMERA_ZOOM, paneCam.zoom * factor));
     const localX = sp.x - pane.x;
     const localY = sp.y - pane.y;
@@ -1848,8 +1851,12 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
 
   const commitDynInput = (suppressConstraints = false) => {
     if (!activeCommand?.basePoint || !onCommandInput) return;
-    const rawDist = dynDist.trim();
-    const rawAng = dynAng.trim();
+    // Normalize European decimal commas inside numeric tokens (e.g. "12,5" -> "12.5") while keeping keywords intact
+    const normalizeDynNum = (s: string) => s.replace(/(^|[+\-*/(\s])(\d*),(\d+)/g, '$1$2.$3').replace(/(\d+),(\d*)/g, '$1.$2');
+    const rawDistOrig = dynDist.trim();
+    const rawAngOrig = dynAng.trim();
+    const rawDist = parseNumberExpr(rawDistOrig) !== null ? normalizeDynNum(rawDistOrig) : rawDistOrig;
+    const rawAng = parseNumberExpr(rawAngOrig) !== null ? normalizeDynNum(rawAngOrig) : rawAngOrig;
     // If user typed a non-numeric command keyword or arithmetic expression WITHOUT an explicit angle (e.g. "C", "U", "2*5"),
     // forward it directly while preserving Ctrl suppression AND directional previews for LINE/PLINE expressions!
     // When an explicit angle IS typed alongside an arithmetic distance (e.g. "2*5" + "90"), route through `@dist<ang` below!

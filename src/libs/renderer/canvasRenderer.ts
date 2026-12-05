@@ -259,7 +259,29 @@ export function screenToWorld(
   };
 }
 
-// Memoized image cache for attached raster underlays (IMAGEATTACH)
+/**
+ * Compute a smooth, deltaMode-normalized, clamped zoom multiplier from a wheel/trackpad event.
+ * - Standard mouse wheel notch (`deltaY = ±100`, `deltaMode = 0`) produces exact `stepBase` / `1 / stepBase`.
+ * - Precision trackpad sub-pixel deltas produce gentle proportional zoom instead of runaway stepping.
+ * - Pure horizontal scroll (`deltaY === 0`) or predominantly horizontal trackpad swipes return `null` (no-op).
+ */
+export function computeWheelZoomFactor(
+  deltaY: number,
+  deltaX = 0,
+  deltaMode = 0,
+  stepBase = 1.18,
+): number | null {
+  if (!Number.isFinite(deltaY) || Math.abs(deltaY) < 1e-6) return null;
+  if (Number.isFinite(deltaX) && Math.abs(deltaX) > Math.abs(deltaY) * 2 && Math.abs(deltaY) < 40) {
+    return null;
+  }
+  const modeScale = deltaMode === 1 ? 25 : deltaMode === 2 ? 100 : 1;
+  const clampedDelta = Math.max(-240, Math.min(240, deltaY * modeScale));
+  return Math.pow(stepBase, -clampedDelta / 100);
+}
+
+// Bounded LRU image cache for attached raster underlays (IMAGEATTACH) — prevents unbounded GPU/RAM growth
+const IMAGE_CACHE_MAX = 64;
 const imageCache = new Map<string, HTMLImageElement>();
 const EMPTY_SELECTED_SET: ReadonlySet<string> = new Set();
 
@@ -270,10 +292,19 @@ function getCachedImage(dataUrl: string): HTMLImageElement | null {
   if (typeof Image === 'undefined') return null;
   if (!dataUrl || !SAFE_CANVAS_RASTER_DATA_URL_RE.test(dataUrl.trim())) return null;
   let img = imageCache.get(dataUrl);
-  if (!img) {
+  if (img) {
+    // Promote recently used entry to most-recent tail
+    imageCache.delete(dataUrl);
+    imageCache.set(dataUrl, img);
+  } else {
     img = new Image();
     img.src = dataUrl;
     imageCache.set(dataUrl, img);
+    while (imageCache.size > IMAGE_CACHE_MAX) {
+      const oldestKey = imageCache.keys().next().value;
+      if (oldestKey === undefined) break;
+      imageCache.delete(oldestKey);
+    }
   }
   return img.complete && img.naturalWidth > 0 ? img : null;
 }
@@ -322,8 +353,12 @@ const BATCH_FLUSH_THRESHOLD = 4096;
 
 class StrokeBatcher {
   private buckets = new Map<string, StrokeBucket>();
-  private readonly ox: number;
-  private readonly oy: number;
+  // Camera-relative transform `(x - camX) * zoom + screenCx` avoids catastrophic float cancellation
+  // at large geodetic / UTM coordinates (e.g. X ~ 600,000, Y ~ 6,200,000 at high zoom).
+  private readonly camX: number;
+  private readonly camY: number;
+  private readonly screenCx: number;
+  private readonly screenCy: number;
   readonly zoom: number;
   private readonly doc: CadDocument;
   private readonly theme: 'dark' | 'light';
@@ -331,15 +366,19 @@ class StrokeBatcher {
   private readonly layerMap: Map<string, CadDocument['layers'][number]>;
 
   constructor(
-    ox: number,
-    oy: number,
+    camX: number,
+    camY: number,
+    screenCx: number,
+    screenCy: number,
     zoom: number,
     doc: CadDocument,
     theme: 'dark' | 'light',
     monochrome = false,
   ) {
-    this.ox = ox;
-    this.oy = oy;
+    this.camX = camX;
+    this.camY = camY;
+    this.screenCx = screenCx;
+    this.screenCy = screenCy;
     this.zoom = zoom;
     this.doc = doc;
     this.theme = theme;
@@ -445,8 +484,10 @@ class StrokeBatcher {
     widthBoost = 0,
   ): boolean {
     const z = this.zoom;
-    const ox = this.ox;
-    const oy = this.oy;
+    const cx = this.camX;
+    const cy = this.camY;
+    const scx = this.screenCx;
+    const scy = this.screenCy;
 
     // Sub-pixel LOD screening when precomputed BBox is available
     let spanPx = Infinity;
@@ -461,10 +502,10 @@ class StrokeBatcher {
 
     switch (entity.type) {
       case 'line': {
-        const x1 = entity.p1.x * z + ox;
-        const y1 = oy - entity.p1.y * z;
-        const x2 = entity.p2.x * z + ox;
-        const y2 = oy - entity.p2.y * z;
+        const x1 = scx + (entity.p1.x - cx) * z;
+        const y1 = scy - (entity.p1.y - cy) * z;
+        const x2 = scx + (entity.p2.x - cx) * z;
+        const y2 = scy - (entity.p2.y - cy) * z;
         if (Math.abs(x2 - x1) < 0.35 && Math.abs(y2 - y1) < 0.35) return true;
         const b = this.getBucket(entity, parentColor, overrideColor, widthBoost);
         b.segs.push(x1, y1, x2, y2);
@@ -477,7 +518,7 @@ class StrokeBatcher {
         const r = entity.radius * z;
         if (r < 0.3) return true;
         const b = this.getBucket(entity, parentColor, overrideColor, widthBoost);
-        b.arcs.push(entity.center.x * z + ox, oy - entity.center.y * z, r, 0, Math.PI * 2, 0);
+        b.arcs.push(scx + (entity.center.x - cx) * z, scy - (entity.center.y - cy) * z, r, 0, Math.PI * 2, 0);
         b.ops++;
         if (b.ops >= BATCH_FLUSH_THRESHOLD) this.flushBucket(ctx, b);
         return true;
@@ -488,8 +529,8 @@ class StrokeBatcher {
         if (r < 0.3) return true;
         const b = this.getBucket(entity, parentColor, overrideColor, widthBoost);
         b.arcs.push(
-          entity.center.x * z + ox,
-          oy - entity.center.y * z,
+          scx + (entity.center.x - cx) * z,
+          scy - (entity.center.y - cy) * z,
           r,
           -entity.startAngle,
           -entity.endAngle,
@@ -506,7 +547,12 @@ class StrokeBatcher {
         if (pieces.length === 0) return true;
         const b = this.getBucket(entity, parentColor, overrideColor, widthBoost);
         if (spanPx < 1.8 && bboxMinX !== undefined && bboxMinY !== undefined && bboxMaxX !== undefined && bboxMaxY !== undefined) {
-          b.segs.push(bboxMinX * z + ox, oy - bboxMinY * z, bboxMaxX * z + ox, oy - bboxMaxY * z);
+          b.segs.push(
+            scx + (bboxMinX - cx) * z,
+            scy - (bboxMinY - cy) * z,
+            scx + (bboxMaxX - cx) * z,
+            scy - (bboxMaxY - cy) * z,
+          );
           b.ops++;
           if (b.ops >= BATCH_FLUSH_THRESHOLD) this.flushBucket(ctx, b);
           return true;
@@ -514,14 +560,24 @@ class StrokeBatcher {
         for (let pi = 0; pi < pieces.length; pi++) {
           const pc = pieces[pi];
           if (pc.kind === 'line') {
-            b.segs.push(pc.p1.x * z + ox, oy - pc.p1.y * z, pc.p2.x * z + ox, oy - pc.p2.y * z);
+            b.segs.push(
+              scx + (pc.p1.x - cx) * z,
+              scy - (pc.p1.y - cy) * z,
+              scx + (pc.p2.x - cx) * z,
+              scy - (pc.p2.y - cy) * z,
+            );
             b.ops++;
           } else {
             const rPx = pc.arc.radius * z;
             const segCount = rPx < 6 ? 4 : rPx < 24 ? 8 : 14;
             const pts = sampleArc(pc.arc, undefined, segCount);
             for (let i = 0; i < pts.length - 1; i++) {
-              b.segs.push(pts[i].x * z + ox, oy - pts[i].y * z, pts[i + 1].x * z + ox, oy - pts[i + 1].y * z);
+              b.segs.push(
+                scx + (pts[i].x - cx) * z,
+                scy - (pts[i].y - cy) * z,
+                scx + (pts[i + 1].x - cx) * z,
+                scy - (pts[i + 1].y - cy) * z,
+              );
               b.ops++;
             }
           }
@@ -535,7 +591,12 @@ class StrokeBatcher {
         const effSpan = Number.isFinite(spanPx) ? spanPx : Math.max(entity.rx, entity.ry) * 2 * z;
         if (effSpan < 0.35) return true;
         if (effSpan < 1.8 && bboxMinX !== undefined && bboxMinY !== undefined && bboxMaxX !== undefined && bboxMaxY !== undefined) {
-          b.segs.push(bboxMinX * z + ox, oy - bboxMinY * z, bboxMaxX * z + ox, oy - bboxMaxY * z);
+          b.segs.push(
+            scx + (bboxMinX - cx) * z,
+            scy - (bboxMinY - cy) * z,
+            scx + (bboxMaxX - cx) * z,
+            scy - (bboxMaxY - cy) * z,
+          );
           b.ops++;
           if (b.ops >= BATCH_FLUSH_THRESHOLD) this.flushBucket(ctx, b);
           return true;
@@ -545,13 +606,23 @@ class StrokeBatcher {
         if (pts.length < 2) return true;
         const closed = entity.startAngle === undefined || entity.endAngle === undefined;
         for (let i = 0; i < pts.length - 1; i++) {
-          b.segs.push(pts[i].x * z + ox, oy - pts[i].y * z, pts[i + 1].x * z + ox, oy - pts[i + 1].y * z);
+          b.segs.push(
+            scx + (pts[i].x - cx) * z,
+            scy - (pts[i].y - cy) * z,
+            scx + (pts[i + 1].x - cx) * z,
+            scy - (pts[i + 1].y - cy) * z,
+          );
           b.ops++;
         }
         if (closed) {
           const last = pts[pts.length - 1];
           const first = pts[0];
-          b.segs.push(last.x * z + ox, oy - last.y * z, first.x * z + ox, oy - first.y * z);
+          b.segs.push(
+            scx + (last.x - cx) * z,
+            scy - (last.y - cy) * z,
+            scx + (first.x - cx) * z,
+            scy - (first.y - cy) * z,
+          );
           b.ops++;
         }
         if (b.ops >= BATCH_FLUSH_THRESHOLD) this.flushBucket(ctx, b);
@@ -561,7 +632,12 @@ class StrokeBatcher {
       case 'spline': {
         const b = this.getBucket(entity, parentColor, overrideColor, widthBoost);
         if (spanPx < 1.8 && bboxMinX !== undefined && bboxMinY !== undefined && bboxMaxX !== undefined && bboxMaxY !== undefined) {
-          b.segs.push(bboxMinX * z + ox, oy - bboxMinY * z, bboxMaxX * z + ox, oy - bboxMaxY * z);
+          b.segs.push(
+            scx + (bboxMinX - cx) * z,
+            scy - (bboxMinY - cy) * z,
+            scx + (bboxMaxX - cx) * z,
+            scy - (bboxMaxY - cy) * z,
+          );
           b.ops++;
           if (b.ops >= BATCH_FLUSH_THRESHOLD) this.flushBucket(ctx, b);
           return true;
@@ -570,13 +646,23 @@ class StrokeBatcher {
         const pts = getCachedSplinePoints(entity, segsPerSpan);
         if (pts.length < 2) return true;
         for (let i = 0; i < pts.length - 1; i++) {
-          b.segs.push(pts[i].x * z + ox, oy - pts[i].y * z, pts[i + 1].x * z + ox, oy - pts[i + 1].y * z);
+          b.segs.push(
+            scx + (pts[i].x - cx) * z,
+            scy - (pts[i].y - cy) * z,
+            scx + (pts[i + 1].x - cx) * z,
+            scy - (pts[i + 1].y - cy) * z,
+          );
           b.ops++;
         }
         if (entity.closed) {
           const last = pts[pts.length - 1];
           const first = pts[0];
-          b.segs.push(last.x * z + ox, oy - last.y * z, first.x * z + ox, oy - first.y * z);
+          b.segs.push(
+            scx + (last.x - cx) * z,
+            scy - (last.y - cy) * z,
+            scx + (first.x - cx) * z,
+            scy - (first.y - cy) * z,
+          );
           b.ops++;
         }
         if (b.ops >= BATCH_FLUSH_THRESHOLD) this.flushBucket(ctx, b);
@@ -694,8 +780,10 @@ function drawDocumentEntitiesFast(
   ctx: CanvasRenderingContext2D,
   doc: CadDocument,
   dcBase: Omit<DrawCtx, 'selected' | 'hovered' | 'ghost'>,
-  ox: number,
-  oy: number,
+  camX: number,
+  camY: number,
+  screenCx: number,
+  screenCy: number,
   viewMinX: number,
   viewMinY: number,
   viewMaxX: number,
@@ -705,7 +793,16 @@ function drawDocumentEntitiesFast(
   frozenLayers?: ReadonlySet<string>,
   printableOnly = false,
 ): void {
-  const batcher = new StrokeBatcher(ox, oy, dcBase.zoom, doc, dcBase.theme, Boolean(dcBase.monochrome));
+  const batcher = new StrokeBatcher(
+    camX,
+    camY,
+    screenCx,
+    screenCy,
+    dcBase.zoom,
+    doc,
+    dcBase.theme,
+    Boolean(dcBase.monochrome),
+  );
   const layerMap = getLayerMap(doc);
   const useIndex = isLargeDocumentForIndex(doc);
   const sceneIdx: DocumentSceneIndex | null = useIndex ? getDocumentSceneIndex(doc) : null;
@@ -965,8 +1062,6 @@ function renderModelPaneScene(
   const viewMinWorld = screenToWorld({ x: 0, y: height }, camera, width, height);
   const viewMaxWorld = screenToWorld({ x: width, y: 0 }, camera, width, height);
   const viewDiagWorld = Math.hypot(viewMaxWorld.x - viewMinWorld.x, viewMaxWorld.y - viewMinWorld.y);
-  const ox = width * 0.5 - camera.x * camera.zoom;
-  const oy = height * 0.5 + camera.y * camera.zoom;
 
   drawDocumentEntitiesFast(
     ctx,
@@ -977,8 +1072,10 @@ function renderModelPaneScene(
       theme: overlay.theme,
       viewDiagWorld,
     },
-    ox,
-    oy,
+    camera.x,
+    camera.y,
+    width * 0.5,
+    height * 0.5,
     viewMinWorld.x,
     viewMinWorld.y,
     viewMaxWorld.x,
@@ -1066,9 +1163,7 @@ function renderModelPaneOverlay(
       if (hoveredEnt.type === 'insert' && isLargeDocumentForIndex(doc)) {
         const compiled = getDocumentSceneIndex(doc).compiledInserts.get(hoveredEnt.id);
         if (compiled) {
-          const ox = width * 0.5 - camera.x * camera.zoom;
-          const oy = height * 0.5 + camera.y * camera.zoom;
-          const batcher = new StrokeBatcher(ox, oy, camera.zoom, doc, overlay.theme, false);
+          const batcher = new StrokeBatcher(camera.x, camera.y, width * 0.5, height * 0.5, camera.zoom, doc, overlay.theme, false);
           drawCompiledInsertCulled(
             ctx,
             hoveredEnt,
@@ -2714,8 +2809,6 @@ function renderPaperSpaceLayout(
         ctx.rect(vx, vy, vw, vh);
       }
       ctx.clip();
-      const vpOx = vx + vw * 0.5 - vpCenter.x * vpZoom;
-      const vpOy = vy + vh * 0.5 + vpCenter.y * vpZoom;
       const vpMinW = { x: vpCenter.x - (vw * 0.5) / Math.max(vpZoom, 1e-9), y: vpCenter.y - (vh * 0.5) / Math.max(vpZoom, 1e-9) };
       const vpMaxW = { x: vpCenter.x + (vw * 0.5) / Math.max(vpZoom, 1e-9), y: vpCenter.y + (vh * 0.5) / Math.max(vpZoom, 1e-9) };
       const vpDoc =
@@ -2736,8 +2829,10 @@ function renderPaperSpaceLayout(
           monochrome: layout.monochrome,
           isPaperSpace: true,
         },
-        vpOx,
-        vpOy,
+        vpCenter.x,
+        vpCenter.y,
+        vx + vw * 0.5,
+        vy + vh * 0.5,
         vpMinW.x,
         vpMinW.y,
         vpMaxW.x,
@@ -2766,8 +2861,6 @@ function renderPaperSpaceLayout(
     ctx.rect(drawX, drawY, drawW, drawH);
     ctx.clip();
 
-    const pOx = drawCx - ctr.x * zoom;
-    const pOy = drawCy + ctr.y * zoom;
     const pMinW = { x: ctr.x - (drawW * 0.5) / Math.max(zoom, 1e-9), y: ctr.y - (drawH * 0.5) / Math.max(zoom, 1e-9) };
     const pMaxW = { x: ctr.x + (drawW * 0.5) / Math.max(zoom, 1e-9), y: ctr.y + (drawH * 0.5) / Math.max(zoom, 1e-9) };
     drawDocumentEntitiesFast(
@@ -2781,8 +2874,10 @@ function renderPaperSpaceLayout(
         monochrome: layout.monochrome,
         isPaperSpace: true,
       },
-      pOx,
-      pOy,
+      ctr.x,
+      ctr.y,
+      drawCx,
+      drawCy,
       pMinW.x,
       pMinW.y,
       pMaxW.x,
