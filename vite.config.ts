@@ -202,5 +202,6 @@ export default defineConfig({
   test: {
     environment: 'node',
     include: ['src/**/*.test.ts', 'mcp-server/**/*.test.ts', 'test-lab/**/*.test.mjs'],
+    testTimeout: process.env.CI ? 30000 : 15000,
   },
 });

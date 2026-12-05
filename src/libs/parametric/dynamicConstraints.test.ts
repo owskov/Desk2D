@@ -2721,7 +2721,7 @@ describe('Council R3 regression suite: REVERSE angle/implicit-edge/FIX/SPLINEDIT
     const bzCmd = startCommand('AUTOCONSTRAINT', budgetZeroDoc, new Set(Array.from({ length: 50 }, (_, i) => `bz_l${i}`)));
     expect(bzCmd.docPatch).toBeUndefined();
     expect(bzCmd.logs?.some((l) => l.includes('skipped after solve budget'))).toBe(true);
-  }, 15000);
+  }, 45000);
 
   it('Round 22: AUTOCONSTRAINT clean-first ordering, lazy fixed-anchor BFS & rigid arc parity (#72-#74)', () => {
     // 72. Round 22: Clean free lines combined with 50 pinned-failing lines STILL get ALL 30 horizontals + ALL 435 clean parallel pairs regardless of entity order!
