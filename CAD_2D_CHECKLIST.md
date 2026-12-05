@@ -194,7 +194,7 @@ Komplet oversigt over 2D CAD-funktioner, motorer, filformater og AI/Voice/MCP-in
 
 ## 10. Filformater & Samarbejde (8 komplet · 1 delvist · 0 mangler)
 
-- [x] **Binær `.dwg`-læsning (R9–R2024 / `AC1002`–`AC1032`)** via GNU LibreDWG WASM
+- [x] **Binær `.dwg`-læsning (R9–R2024 / `AC1002`–`AC1032`)** — egen ren-TS læser for R13–R2018 (`AC1012`–`AC1032`); GNU LibreDWG WASM kun for pre-R13 og som fallback
 - [~] **Binær `.dwg`-eksport (`DWGOUT`)** — Ren-TS `AC1004` binær DWG-writer
 - [x] **ASCII `.dxf` import & eksport (`DXFOUT`)**
 - [x] **Native `.f2d` projektfiler (Schema v3) (`SAVE`) + RDS-sikker multi-instans autosave**

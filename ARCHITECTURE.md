@@ -7,7 +7,7 @@ This document gives new contributors a fast, accurate map of the **Desk2D** code
 ## 1. High-Level Design Principles
 
 1. **Strictly 2D CAD:** Pure 2D geometry kernel and Canvas 2D renderer — no 3D/WebGL/Three.js pipelines.
-2. **Zero-Dependency Core:** Core geometry (`src/libs/geom/`), document operations (`src/libs/core/`), DXF/PDF/SVG I/O, parametric solver, scripting, and Canvas renderer use zero third-party runtime dependencies. The only runtime dependencies are `react`, `react-dom`, and `@mlightcad/libredwg-web` (WASM DWG reader).
+2. **Zero-Dependency Core:** Core geometry (`src/libs/geom/`), document operations (`src/libs/core/`), DXF/PDF/SVG I/O, parametric solver, scripting, and Canvas renderer use zero third-party runtime dependencies. The only runtime dependencies are `react`, `react-dom`, and `@mlightcad/libredwg-web` (WASM DWG reader, loaded on demand as the fallback behind Desk2D's own native DWG reader in `src/libs/dwg/native/`).
 3. **Clean v1 / Experimental v2 Boundary:** Default production builds (`npm run build`) compile with `VITE_ENABLE_AI=false` and `VITE_TEST_HOOKS=false`, strictly tree-shaking `src/libs/agent/`, `mcp-server/`, and test hooks out of the v1 bundle.
 4. **Local-First & Zero Telemetry:** No cookies, no analytics, no accounts, no silent network traffic. Diagnostics (`src/libs/core/diagnostics.ts`) stay strictly in memory and export only on explicit user action with personal paths scrubbed.
 
@@ -24,7 +24,7 @@ This document gives new contributors a fast, accurate map of the **Desk2D** code
 | `src/libs/geom/` | Pure 2D math: vectors, intersections, curves/bulges/splines, offset/trim/fillet/hatch scanline (`operations.ts`), planar boundary graphs (`advanced.ts`). |
 | `src/libs/core/` | `CadDocument` & entity types, spatial index (`FlatBvh2D` + bounded LRU scene cache in `spatialIndex.ts`), OSNAP (`snap.ts`), entity/block/modify operations, multi-instance autosave (`instanceAutosave.ts`), local diagnostics (`diagnostics.ts`). |
 | `src/libs/renderer/` | HiDPI Canvas 2D renderer (`canvasRenderer.ts`), stroke batching, sub-pixel LOD, Paper Space layout rendering. |
-| `src/libs/dwg/` | Binary `.dwg` reader (`reader.ts` via LibreDWG WASM) and writer (`writer.ts`, `v4Writer.ts`). |
+| `src/libs/dwg/` | Binary `.dwg` reader (`reader.ts`): R13–R2018 (`AC1012`–`AC1032`) are decoded by the dependency-free native reader in `native/` (container → sections → objects → drawing database); LibreDWG WASM is loaded lazily only for pre-R13 files and as the fallback for drawings the native reader declines. Writer: `writer.ts`, `v4Writer.ts`. |
 | `src/libs/dxf/` | ASCII DXF parser (`parser.ts`) and writer (`writer.ts`). |
 | `src/libs/export/` | Native `.f2d` project I/O, Vector PDF 1.4 generator (`multiPagePdf.ts`), PDF importer (`pdfImporter.ts`), SVG importer/exporter, raster vectorization. |
 | `src/libs/parametric/` | Expression evaluator, geometric/dimensional constraint solver (`solver.ts`), Jacobian-assisted DOF analyzer (`dofAnalyzer.ts`), associative dimensions & hatches (`associative.ts`). |

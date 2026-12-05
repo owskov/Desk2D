@@ -9,6 +9,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Placeholder for upcoming v1.x bug fixes and drafting improvements (see `docs/VERSIONING_AND_RELEASES.md`).
 
+### Added
+- **Native DWG Reader (`src/libs/dwg/native/`):** Desk2D now decodes R13–R2018 binary `.dwg` files (`AC1012`–`AC1032`) with its own dependency-free TypeScript reader instead of the 7.9 MB GNU LibreDWG WebAssembly module. The WebAssembly module is no longer loaded or instantiated when such a drawing is opened; it is loaded on demand only for pre-R13 files (`AC1002`–`AC1009`) and as the fallback for drawings the native reader declines (damaged files keep LibreDWG's recovery policy and error codes). The reader is differentially tested record-for-record against the LibreDWG import path on the public corpus and credits GNU LibreDWG (`GPL-3.0-or-later`) for the format knowledge (see `LICENSES.md`).
+
+### Fixed
+- **DWG import fidelity (R13–R2018):** Arc-length dimensions (`ARC_DIMENSION`) are imported instead of being silently dropped; `BYBLOCK` and `CONTINUOUS` entity linetypes survive in R2000+ drawings; ordinate dimensions keep their X/Y datum type; extended-data application names and multileader text of pre-R2007 drawings are no longer garbled; R13/R14 drawings with entity links keep their layers, text styles and draw order; dimension-style arrow blocks (`DIMBLK*`) resolve in R2000+ drawings.
+
 ## [1.0.0-beta.4] - 2026-12-05
 
 Unified Web (`/app/`) and Cross-Platform Desktop release (`.exe`, `.msi`, Portable ZIP, macOS `.dmg`, Linux `.deb`/`.AppImage`) built from the exact same commit — introducing the Nordisk Designsystem (NDS) v2.0 visual identity across Desk2D.

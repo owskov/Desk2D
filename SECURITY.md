@@ -1,7 +1,7 @@
 # Security Policy
 
 ## Local-First Privacy Architecture
-- **100% Local Processing:** Binary `.dwg` (LibreDWG WebAssembly), `.dxf`, `.pdf`, `.f2d`, and rendering execute strictly on the user's machine. Drawings are never uploaded to external servers.
+- **100% Local Processing:** Binary `.dwg` (native TypeScript reader with LibreDWG WebAssembly fallback), `.dxf`, `.pdf`, `.f2d`, and rendering execute strictly on the user's machine. Drawings are never uploaded to external servers.
 - **Loopback-Only Desktop Server:** `desktop/Launch-Desk2D-App.ps1` binds strictly to `127.0.0.1` (never `0.0.0.0`), enforces strict `Host` / `Origin` CSRF validation on state-changing endpoints (`/__file-associations`, `/__open-default-apps`), uses one-time cryptographically random open tokens, and shuts down automatically when idle.
 - **Sandboxed Scripting:** CAD LISP (`APPLOAD`) runs inside a pure TypeScript interpreter without arbitrary OS shell or Node filesystem access.
 

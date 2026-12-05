@@ -77,6 +77,7 @@ import {
   parseGdtControlFrameText,
   unwrapPeriodicSpline,
 } from '@dxf/index';
+import { parseDwgNative, type NativeBuildOptions, type NativeDwgDatabase } from './native';
 
 let libreDwgPromise: Promise<LibreDwg> | null = null;
 
@@ -2517,6 +2518,107 @@ export function convertLibreDwgPtrToCadDocument(
 }
 
 /**
+ * Table and MINSERT safety budgets for a natively decoded drawing database: the same limits
+ * {@link validateDwgPtrBudgets} applies to a LibreDWG pointer, checked before any expansion.
+ */
+export function validateNativeDwgBudgets(database: NativeDwgDatabase): void {
+  let tableCellsRemaining = MAX_DWG_TABLE_CELLS;
+  let minsertRemaining = MAX_DWG_MINSERT_INSTANCES;
+  for (const block of database.tables.BLOCK_RECORD?.entries ?? []) {
+    for (const ent of (block.entities ?? []) as any[]) {
+      if (ent.type === 'ACAD_TABLE') {
+        const rawRows = Math.max(1, Math.trunc(Number(ent.rowCount) || 1));
+        const rawCols = Math.max(1, Math.trunc(Number(ent.columnCount) || 1));
+        const needed = rawRows * rawCols;
+        if (
+          rawCols > MAX_DWG_TABLE_COLS ||
+          rawRows > MAX_DWG_TABLE_ROWS ||
+          !Number.isSafeInteger(needed) ||
+          needed > tableCellsRemaining
+        ) {
+          throw new Error(
+            `DWG import aborted [ERR_DWG_TABLE_BUDGET]: ACAD_TABLE (${rawRows}x${rawCols}) exceeds document safety budget (${MAX_DWG_TABLE_CELLS} cells).`,
+          );
+        }
+        tableCellsRemaining -= needed;
+      } else if (ent.type === 'INSERT') {
+        const rawRows = Math.max(1, Math.trunc(Number(ent.rowCount) || 1));
+        const rawCols = Math.max(1, Math.trunc(Number(ent.columnCount) || 1));
+        if (rawCols > 1 || rawRows > 1) {
+          const needed = rawRows * rawCols;
+          if (!Number.isSafeInteger(needed) || needed > minsertRemaining) {
+            throw new Error(
+              `DWG import aborted [ERR_DWG_MINSERT_BUDGET]: MINSERT (${rawCols}x${rawRows}) exceeds document safety budget (${MAX_DWG_MINSERT_INSTANCES} instances).`,
+            );
+          }
+          minsertRemaining -= needed;
+        }
+      }
+    }
+  }
+}
+
+export interface NativeDwgDocument {
+  doc: CadDocument;
+  unknownEntityCount: number;
+  /** Objects the native reader could not frame or decode completely (0 for a healthy drawing). */
+  incompleteObjectCount: number;
+}
+
+/**
+ * Decode an R13–R2018 DWG (AC1012–AC1032) with Desk2D's own reader — no WebAssembly — and convert
+ * it to a `CadDocument`. Throws when the bytes are not a DWG release the native reader supports.
+ */
+export function parseDwgNativeToCadDocument(
+  bytes: Uint8Array,
+  name: string,
+  versionHint: string = detectDwgVersion(bytes),
+  options: NativeBuildOptions = {},
+): NativeDwgDocument {
+  const native = parseDwgNative(bytes, options);
+  validateNativeDwgBudgets(native.database);
+  const { doc, droppedCount } = dwgDatabaseToCadDocument(
+    native.database as unknown as DwgDatabase,
+    name,
+    native.ang2ln,
+    native.splineWeights,
+    native.layoutPlot,
+    native.rawText,
+    native.styleExtras,
+    versionHint,
+  );
+  return {
+    doc,
+    unknownEntityCount: native.unknownEntityCount + droppedCount,
+    incompleteObjectCount: native.failedObjectCount + native.truncatedObjectCount,
+  };
+}
+
+/**
+ * Native-first import of an R13+ DWG. Returns null when the native reader cannot vouch for the
+ * result (unsupported release, damaged structure, nothing drawable) so the caller falls back to
+ * LibreDWG, which owns the corrupt-file policy and its error codes.
+ */
+function tryParseDwgNatively(
+  bytes: Uint8Array,
+  name: string,
+  version: string,
+): { doc: CadDocument; version: string; unknownEntityCount: number } | null {
+  let result: NativeDwgDocument;
+  try {
+    result = parseDwgNativeToCadDocument(bytes, name, version);
+  } catch (err) {
+    // Safety-budget violations are verdicts about the drawing, not reader failures.
+    if (err instanceof Error && err.message.startsWith('DWG import aborted')) throw err;
+    return null;
+  }
+  if (result.incompleteObjectCount > 0) return null;
+  const hasPaperEnts = result.doc.layouts.some((l) => (l.paperEntities?.length ?? 0) > 0);
+  if (result.doc.entities.length === 0 && !hasPaperEnts) return null;
+  return { doc: result.doc, version, unknownEntityCount: result.unknownEntityCount };
+}
+
+/**
  * Pure policy evaluator for LibreDWG read status codes (exported for direct unit testing):
  * - Rejects hard fatal bits (IOERROR=4096 | OUTOFMEM=8192) and any non-zero error with 0 decoded objects.
  * - Rejects INVALIDDWG (2048) on legacy/pre-AC1024 files (only modern section-map AC1024/AC1027/AC1032
@@ -2554,12 +2656,37 @@ export function evaluateDwgReadStatus(
 }
 
 /**
- * Parse ANY AutoCAD binary `.dwg` file (R9–R2024 / AC1002–AC1032) using GNU LibreDWG WebAssembly.
- * Uses direct `convertEx` for R13–R2024 (preserving HATCH, SPLINE, ELLIPSE, MTEXT, MLINE, WIPEOUT,
- * ACAD_TABLE, MULTILEADER, TrueColor, Blocks) and `dwg_write_dxf` -> `parseDxf` for pre-R13 (`AC1002`–`AC1009`)
- * so legacy layer assignments & colors are preserved with 100% accuracy!
+ * Parse ANY AutoCAD binary `.dwg` file (R9–R2024 / AC1002–AC1032).
+ * R13–R2018+ drawings (`AC1012`–`AC1032`) are decoded by Desk2D's native reader (`./native`), with
+ * GNU LibreDWG WebAssembly as the fallback for anything the native reader declines (damaged files
+ * keep LibreDWG's recovery policy and error codes). Pre-R13 (`AC1002`–`AC1009`) goes through
+ * LibreDWG `dwg_write_dxf` -> `parseDxf` so legacy layer assignments & colors are preserved.
+ * The WebAssembly module is only loaded when one of those fallback paths is actually taken.
  */
 export async function parseDwg(
+  fileData: ArrayBuffer | Uint8Array,
+  fileName = 'Imported.dwg',
+  wasmDir?: string,
+): Promise<{ doc: CadDocument; version: string; unknownEntityCount: number; recoveredWithError?: number }> {
+  const bytes = fileData instanceof Uint8Array ? fileData : new Uint8Array(fileData);
+  const version = detectDwgVersion(bytes);
+  if (bytes.length < 32 || !/^(AC10\d\d|MC0\.0)$/.test(version)) {
+    throw new Error(`Failed to decode DWG: unrecognized DWG signature ("${version || 'empty'}").`);
+  }
+  const isPreR13 = /^AC100[2-9]$/.test(version) || /^MC0\./.test(version);
+  if (!isPreR13) {
+    const native = tryParseDwgNatively(bytes, fileName.replace(/\.dwg$/i, ''), version);
+    if (native) return native;
+  }
+  return parseDwgViaLibreDwg(bytes, fileName, wasmDir);
+}
+
+/**
+ * Parse a binary `.dwg` file with GNU LibreDWG WebAssembly only: `convertEx` for R13–R2024 and
+ * `dwg_write_dxf` -> `parseDxf` for pre-R13. This is the fallback behind {@link parseDwg} and the
+ * reference the native reader is differentially tested against.
+ */
+export async function parseDwgViaLibreDwg(
   fileData: ArrayBuffer | Uint8Array,
   fileName = 'Imported.dwg',
   wasmDir?: string,

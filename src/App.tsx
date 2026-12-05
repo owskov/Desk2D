@@ -3918,7 +3918,7 @@ export const App: React.FC = () => {
           bytes[5] <= 0x39;
         let dwgRecoveryWarning: string | null = null;
         if (lower.endsWith('.dwg')) {
-          appendLogs([`Decoding binary DWG "${file.name}" via GNU LibreDWG WebAssembly...`]);
+          appendLogs([`Decoding binary DWG "${file.name}"...`]);
           const buf = await file.arrayBuffer();
           const result = await parseDwg(buf, file.name);
           opened = result.doc;
@@ -3932,7 +3932,7 @@ export const App: React.FC = () => {
           const buf = await file.arrayBuffer();
           const bytes = new Uint8Array(buf);
           if (looksLikeBinaryDwg(bytes)) {
-            appendLogs([`Decoding binary DWG "${file.name}" via GNU LibreDWG WebAssembly...`]);
+            appendLogs([`Decoding binary DWG "${file.name}"...`]);
             const result = await parseDwg(buf, file.name);
             opened = result.doc;
             const blockCount = Object.keys(opened.blocks).length;
