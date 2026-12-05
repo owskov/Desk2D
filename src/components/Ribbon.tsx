@@ -115,7 +115,13 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
       {/* Top Title & Quick Access Bar */}
       <div className="cad-topbar">
         <div className="cad-brand">
-          <span className="cad-logo-badge">2D</span>
+          <span className="cad-logo-badge" aria-hidden="true">
+            <svg viewBox="0 0 48 48" focusable="false">
+              <path fill="currentColor" fillRule="evenodd" d="M10 7h17l11 11v12L27 41H10V7zm6.5 6.5v21h8.8l6.2-6.2v-8.6l-6.2-6.2H16.5Z" />
+              <path className="cad-logo-accent" d="M24 19l5 5-5 5-5-5 5-5Z" />
+              <path className="cad-logo-accent" d="M8 44h32v2H8v-2Zm0-2h2v4H8v-4Zm30 0h2v4h-2v-4Z" />
+            </svg>
+          </span>
           <strong>Desk2D</strong>
           <span className="cad-license-pill" title="100% Open Source GPLv3 — Native DWG/DXF/SVG/Vector-PDF & Custom 2D Kernel">
             GPLv3 · DWG/DXF

@@ -141,7 +141,8 @@ function cmpSemverDesc(a, b) {
   return 0;
 }
 
-const BRAND_SVG = `<svg class="brand__mark" viewBox="0 0 32 32" aria-hidden="true"><rect x="1.5" y="1.5" width="29" height="29" rx="6" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M8 22.5 L15 9.5 L24 22.5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/><circle cx="15" cy="9.5" r="2.2" fill="var(--accent)"/><path d="M6 26h20" stroke="var(--accent)" stroke-width="1.2" stroke-dasharray="2 2"/></svg>`;
+const BRAND_SVG = `<svg class="brand__mark" viewBox="0 0 48 48" aria-hidden="true" focusable="false"><path fill="currentColor" fill-rule="evenodd" d="M10 7h17l11 11v12L27 41H10V7zm6.5 6.5v21h8.8l6.2-6.2v-8.6l-6.2-6.2H16.5Z"/><path class="brand__accent" d="M24 19l5 5-5 5-5-5 5-5Z"/><path class="brand__accent" d="M8 44h32v2H8v-2Zm0-2h2v4H8v-4Zm30 0h2v4h-2v-4Z"/></svg>`;
+const FOOTER_MARK = `<svg class="footer__mark" viewBox="0 0 48 48" aria-hidden="true" focusable="false"><path fill="currentColor" fill-rule="evenodd" d="M10 7h17l11 11v12L27 41H10V7zm6.5 6.5v21h8.8l6.2-6.2v-8.6l-6.2-6.2H16.5Z"/><path class="brand__accent" d="M24 19l5 5-5 5-5-5 5-5Z"/><path class="brand__accent" d="M8 44h32v2H8v-2Zm0-2h2v4H8v-4Zm30 0h2v4h-2v-4Z"/></svg>`;
 const DL_ICON = `<svg class="i" viewBox="0 0 20 20" aria-hidden="true"><path d="M10 3v9m0 0-3.5-3.5M10 12l3.5-3.5M4 15.5h12" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
 const APP_ICON = `<svg class="i" viewBox="0 0 20 20" aria-hidden="true"><rect x="2.5" y="3.5" width="15" height="11" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M8.5 6.8v4.4L12.3 9z" fill="currentColor"/><path d="M6.5 17h7" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>`;
 const MENU_ICON = `<svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3 5.5h14M3 10h14M3 14.5h14" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>`;
@@ -190,8 +191,9 @@ function renderHead({ t, lang, slug, title, description, config, preloadHero, js
   <link rel="alternate" hreflang="en" href="${esc(enUrl)}">
   <link rel="alternate" hreflang="da" href="${esc(daUrl)}">
   <link rel="alternate" hreflang="x-default" href="${esc(enUrl)}">
-  <meta name="theme-color" content="#07090d">
-  <meta name="color-scheme" content="dark">
+  <meta name="theme-color" media="(prefers-color-scheme: light)" content="#f8f5f1">
+  <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#0c0f13">
+  <meta name="color-scheme" content="light dark">
   <meta name="referrer" content="no-referrer">
   <meta property="og:type" content="website">
   <meta property="og:site_name" content="Desk2D">
@@ -327,6 +329,13 @@ function renderFooter({ t, lang, slug, config, vars, sheetLabel, includeLightbox
 
   return `  <footer class="footer">
     <div class="wrap">
+      <div class="footer__brand">
+        <a class="footer__home" href="${esc(home)}" aria-label="${esc(t.nav.homeAria)}">
+          ${FOOTER_MARK}
+          <span class="footer__word">Desk<span class="footer__word-accent">2D</span></span>
+        </a>
+        <p class="footer__tagline">${esc(t.footer.tagline)}</p>
+      </div>
       <div class="tb" role="group" aria-label="${esc(t.a11y.titleBlock)}">
         <div class="tb__cell tb__cell--title"><span class="tb__k mono">${esc(t.footer.project)}</span><span class="tb__v tb__v--big">Desk2D</span><span class="tb__v">${esc(t.footer.tagline)}</span></div>
         <div class="tb__cell"><span class="tb__k mono">${esc(t.footer.author)}</span><span class="tb__v">${esc(config.author.name)} · ${esc(authorLoc)}</span></div>
@@ -802,14 +811,21 @@ ${renderHeader({ t, lang, slug: '', config })}
   <main id="main">
     <!-- HERO -->
     <section class="hero">
-      <div class="wrap">
-        <p class="eyebrow mono"><span class="dot" aria-hidden="true"></span> <span>${I(isLive ? t.hero.eyebrowLive : t.hero.eyebrowPre)}</span></p>
-        <h1 class="hero__title">${I(t.hero.titleLead)}<br><span class="hero__accent">${I(t.hero.titleAccent)}</span></h1>
-        <p class="hero__lede">${I(heroLede)}</p>
-        <div class="hero__actions">${heroActions}</div>
-        <ul class="hero__meta mono" aria-label="${esc(t.a11y.releaseFacts)}">
-          ${heroMeta.map((m) => `<li>${I(m)}</li>`).join('')}
-        </ul>
+      <div class="wrap hero__grid">
+        <div class="hero__copy">
+          <p class="eyebrow mono"><span class="dot" aria-hidden="true"></span> <span>${I(isLive ? t.hero.eyebrowLive : t.hero.eyebrowPre)}</span></p>
+          <h1 class="hero__title">${I(t.hero.titleLead)}<br><span class="hero__accent">${I(t.hero.titleAccent)}</span></h1>
+          <p class="hero__lede">${I(heroLede)}</p>
+          <div class="hero__actions">${heroActions}</div>
+          <ul class="hero__meta mono" aria-label="${esc(t.a11y.releaseFacts)}">
+            ${heroMeta.map((m) => `<li>${I(m)}</li>`).join('')}
+          </ul>
+        </div>
+        <div class="hero__rail" aria-hidden="true">
+          <span class="hero__rail-mark">${BRAND_SVG}</span>
+          <span class="hero__rail-line"></span>
+          <span class="hero__rail-text mono">Desk2D · 2D CAD</span>
+        </div>
       </div>
 
       <div class="wrap wrap--wide">

@@ -6,8 +6,8 @@
   "scope": "./",
   "display": "standalone",
   "display_override": ["window-controls-overlay", "standalone"],
-  "background_color": "#0f172a",
-  "theme_color": "#0f172a",
+  "background_color": "#0c0f13",
+  "theme_color": "#0c0f13",
   "categories": ["productivity", "graphics", "utilities"],
   "icons": [
     {
