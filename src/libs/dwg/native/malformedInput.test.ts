@@ -22,7 +22,7 @@ function withSection(raw: DwgRawSections, name: string, data: Uint8Array): DwgRa
   return { ...raw, sections: new Map(raw.sections).set(name, data) };
 }
 
-describe('native DWG reader — structurally hostile drawings are declined, never misread', () => {
+describe('native DWG reader — malformed drawings are declined, never misread', () => {
   it('rejects a block whose entity links form a cycle instead of walking it forever', () => {
     const raw = loadSections('r2000-ac1015-example.dwg');
     const headerVars = decodeHeaderSection(raw);
