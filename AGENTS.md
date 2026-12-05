@@ -12,7 +12,7 @@
 2. **Never commit personal machine paths or private user/customer data:**
    - Never hardcode local filesystem paths (e.g. `C:\Users\...`, `C:\Dev\...`, `D:\Dropbox\...`) in code, tests, reports, or docs. Always use relative paths, environment variables, or CLI flags.
    - Never commit private or customer CAD drawings (`.dwg`, `.dxf`, `.f2d`, `.pdf`) or leak their filenames/paths into tracked manifests, test logs, or history ledgers.
-   - `test-lab/corpus/local-dropbox/`, `test-lab/corpus/local-manifest.json`, and `private/` must remain strictly gitignored. Never commit owner-only launch plans, marketing strategy, or internal audit reports into the public repository — keep them in `private/`. Public fixtures under `test-lab/corpus/public/` must be open-source, public-domain, or synthetic with documented provenance/license.
+   - `test-lab/corpus/local-dropbox/`, `test-lab/corpus/local-manifest.json`, `private/`, and `docs/youtube-video-suite/` must remain strictly gitignored. Never commit owner-only launch plans, marketing strategy, YouTube video production methods/scripts/renders, or internal audit reports into the public repository — keep them strictly in `private/`. Public fixtures under `test-lab/corpus/public/` must be open-source, public-domain, or synthetic with documented provenance/license.
 3. **Never touch unrelated git worktrees:**
    - Do not modify or delete sibling worktrees created for separate development threads unless the user explicitly asks for branch/worktree cleanup.
 
@@ -111,3 +111,10 @@ Every new or modified user-facing CAD feature must satisfy these ergonomics inva
    - Every core user workflow must be reachable directly from the Ribbon (not CLI-only), and each user task must have a single unified library/UI rather than competing duplicate modals.
 5. **L3 Maturity Definition of Done:**
    - A user-facing feature is only complete when it passes **L1** (engine/CLI unit + Suite 06), **L2** (WCAG/layout/Escape in Suite 07), and **L3** (mouse-first real-user workflow in `npm run test:lab:workflows` / Suite 08).
+
+---
+
+## 8. Owner-Only Video Production (Strictly Private)
+
+- All YouTube video production methods, scripts, manifests, Council logs, and rendered media belong strictly in gitignored `private/youtube-video-suite/` and must **never** be committed to the public repository (`scripts/check-secrets.mjs` enforces this).
+- Whenever asked to create or update Desk2D videos or Shorts, read and follow the current method standard in `private/youtube-video-suite/00_MASTER_VIDEO_STRATEGY_AND_AI_PIPELINE.md` (Section 6) and run its verification suite plus visual/audio MP4 review before delivery.
