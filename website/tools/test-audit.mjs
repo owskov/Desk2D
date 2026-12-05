@@ -29,6 +29,8 @@ if (hasAppDemo) {
   variants['/* rule moved to the end'] = siteRuleLast(orig);
   variants['no "!" detach'] = orig.replace(/^\s*! Content-Security-Policy\r?\n/gm, '');
   variants['app connect-src to another origin'] = orig.replace("connect-src 'self' data: blob:", "connect-src 'self' https://evil.example data: blob:");
+  variants['app sw.js missing no-store'] = orig.replace('Cache-Control: no-cache, no-store, must-revalidate', 'Cache-Control: no-cache');
+  variants['app sw.js missing CDN-Cache-Control no-store'] = orig.replace(/^\s*CDN-Cache-Control: no-store\r?\n/gm, '');
 }
 
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'd2d-audit-'));

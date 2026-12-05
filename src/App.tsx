@@ -8,6 +8,13 @@ import {
   TEST_HOOKS_ENABLED,
   updateTestBridgeState,
 } from '@core/testHooks';
+import {
+  applyPendingSwUpdate,
+  dismissSwUpdateBanner,
+  setSwUpdateHasUnsavedWork,
+  subscribeSwUpdate,
+  SwUpdateState,
+} from '@core/swUpdate';
 import { bboxCenter, bboxFromRect, bboxSize, DEG2RAD, isBBoxValid, Point2D } from '@geom/index';
 import {
   acquireInstanceWebLock,
@@ -967,9 +974,13 @@ export const App: React.FC = () => {
     return () => window.removeEventListener('resize', scrollActive);
   }, [safeIdx, tabs.length]);
 
+  const [swUpdate, setSwUpdate] = useState<SwUpdateState>({ updateAvailable: false, dismissed: false });
+  useEffect(() => subscribeSwUpdate(setSwUpdate), []);
+
   // Warn on browser unload when any drawing (or active BEDIT session) has unsaved edits
   useEffect(() => {
     const anyDirty = tabs.some((t) => t.dirty || Boolean(t.beditSession?.dirty));
+    setSwUpdateHasUnsavedWork(anyDirty);
     if (!anyDirty) return;
     const onBeforeUnload = (e: BeforeUnloadEvent) => {
       e.preventDefault();
@@ -5523,6 +5534,36 @@ export const App: React.FC = () => {
             setDialogTab(undefined);
           }}
         />
+      )}
+      {swUpdate.updateAvailable && !swUpdate.dismissed && (
+        <div
+          className="sw-update-banner"
+          role="status"
+          aria-live="polite"
+          data-testid="sw-update-banner"
+        >
+          <span className="sw-update-banner__text">
+            {uiLang === 'da'
+              ? 'En ny version af Desk2D er klar. Gem eventuelle ændringer og genindlæs for at opdatere.'
+              : 'A new version of Desk2D is ready. Save your work and reload to update.'}
+          </span>
+          <div className="sw-update-banner__actions">
+            <button
+              type="button"
+              className="sw-update-banner__btn sw-update-banner__btn--primary"
+              onClick={() => applyPendingSwUpdate()}
+            >
+              {uiLang === 'da' ? 'Genindlæs nu' : 'Reload now'}
+            </button>
+            <button
+              type="button"
+              className="sw-update-banner__btn"
+              onClick={() => dismissSwUpdateBanner()}
+            >
+              {uiLang === 'da' ? 'Senere' : 'Later'}
+            </button>
+          </div>
+        </div>
       )}
     </div>
   );

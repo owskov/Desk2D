@@ -928,6 +928,17 @@ if (demoUrl) {
     for (const k of ['default-src', 'script-src', 'object-src', 'base-uri']) if (!d.has(k)) problems.push(`_headers: ${p} app CSP must set ${k}`);
     if (p !== `${demoUrl}sw.js`) exact(d, { 'frame-ancestors': "'none'", 'form-action': "'none'", 'object-src': "'none'" }, p);
   }
+  const swHeaders = effectiveHeaders(headerRules, `${demoUrl}sw.js`);
+  const swCache = (swHeaders.get('cache-control') || '').toLowerCase();
+  for (const directive of ['no-cache', 'no-store', 'must-revalidate']) {
+    if (!swCache.includes(directive)) {
+      problems.push(`_headers: ${demoUrl}sw.js Cache-Control must include "${directive}" (gets "${swCache || 'nothing'}") so Cloudflare/browsers never serve a stale service worker`);
+    }
+  }
+  const swCdnCache = (swHeaders.get('cdn-cache-control') || '').toLowerCase();
+  if (!swCdnCache.includes('no-store')) {
+    problems.push(`_headers: ${demoUrl}sw.js CDN-Cache-Control must include "no-store" (gets "${swCdnCache || 'nothing'}")`);
+  }
 }
 const FEEDBACK_SITE = {
   'default-src': "'none'", 'script-src': "'self'", 'style-src': "'self'", 'img-src': "'self' blob:", 'media-src': "'none'", 'font-src': "'self'",

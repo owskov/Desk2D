@@ -9,6 +9,7 @@ import {
   recordDiagnosticEvent,
   sanitizeDiagnosticText,
 } from './libs/core/diagnostics';
+import { initServiceWorkerUpdates } from './libs/core/swUpdate';
 import './styles.css';
 
 installGlobalDiagnosticHandlers();
@@ -241,8 +242,6 @@ if (
   !(typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window)
 ) {
   window.addEventListener('load', () => {
-    navigator.serviceWorker.register('./sw.js').catch(() => {
-      // Ignore SW registration failure on non-HTTPS intranet hosts
-    });
+    initServiceWorkerUpdates();
   });
 }

@@ -38,7 +38,8 @@
 - `desk2d.com` is a **zero-cookie, zero-tracking, strict-CSP** static site hosted on Cloudflare Pages.
 - Never add third-party scripts, external fonts, analytics, cookies, or `localStorage` usage to marketing pages.
 - Publishing the online browser edition (`/app/`) via `npm run build:all` inside `website/` requires a **clean git working tree** outside `website/` so `/app/source/` matches the exact built commit (GPL-3.0 corresponding source).
-- Always run `npm run test:audit` and `npm run test:feedback` inside `website/` after website changes.
+- `/app/sw.js` must always be served uncached (`Cache-Control: no-cache, no-store, must-revalidate` and `CDN-Cache-Control: no-store`, enforced by `website/build.mjs`) and the Cloudflare zone's Browser Cache TTL must stay on **Respect Existing Headers** so returning visitors never stay stuck on a stale Service Worker.
+- Always run `npm run test:audit` and `npm run test:feedback` inside `website/` after website changes, and run `npm run release:verify-live -- --expect-commit $(git rev-parse HEAD)` after every production deploy to verify the live `/app/` version, commit SHA, and `/app/sw.js` headers.
 
 ---
 

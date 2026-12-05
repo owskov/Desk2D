@@ -3752,3 +3752,57 @@ html, body, #root {
     overflow: visible;
   }
 }
+
+.sw-update-banner {
+  position: fixed;
+  right: 16px;
+  bottom: 36px;
+  z-index: 1200;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  max-width: min(560px, calc(100vw - 32px));
+  padding: 10px 14px;
+  border-radius: 8px;
+  border: 1px solid var(--border-bright);
+  background: var(--bg-banner);
+  color: var(--text-main);
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.35);
+  font-size: 13px;
+}
+
+.sw-update-banner__text {
+  line-height: 1.35;
+}
+
+.sw-update-banner__actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.sw-update-banner__btn {
+  padding: 5px 10px;
+  border-radius: 5px;
+  border: 1px solid var(--border-bright);
+  background: var(--bg-panel-alt);
+  color: var(--text-main);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.sw-update-banner__btn:hover {
+  background: var(--bg-hover);
+}
+
+.sw-update-banner__btn--primary {
+  border-color: var(--accent-strong);
+  background: var(--accent-strong);
+  color: #ffffff;
+}
+
+.sw-update-banner__btn--primary:hover {
+  filter: brightness(1.08);
+}
