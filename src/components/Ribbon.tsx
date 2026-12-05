@@ -11,6 +11,7 @@ import {
   RibbonTabId,
 } from '@core/index';
 import { CadIcon } from './CadIcons';
+import { Desk2DBrand } from './Desk2DBrand';
 import { ActiveDialog } from './Dialogs';
 
 export type RibbonTab = RibbonTabId;
@@ -115,8 +116,7 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
       {/* Top Title & Quick Access Bar */}
       <div className="cad-topbar">
         <div className="cad-brand">
-          <span className="cad-logo-badge">2D</span>
-          <strong>Desk2D</strong>
+          <Desk2DBrand />
           <span className="cad-license-pill" title="100% Open Source GPLv3 — Native DWG/DXF/SVG/Vector-PDF & Custom 2D Kernel">
             GPLv3 · DWG/DXF
           </span>

@@ -116,11 +116,11 @@ kbd {
   border-bottom: 1px solid var(--line);
 }
 .nav__inner { display: flex; align-items: center; flex-wrap: wrap; gap: 10px 24px; min-height: 62px; padding-block: 8px; }
-.brand { display: inline-flex; align-items: center; gap: 10px; color: var(--text); text-decoration: none; min-block-size: 32px; }
+.brand { display: inline-flex; align-items: center; gap: 8px; color: var(--text); text-decoration: none; min-block-size: 32px; --brand-accent: #38d9ff; }
 .brand:hover { color: #fff; }
-.brand__mark { width: 28px; height: 28px; color: var(--text); flex: none; }
-.brand__name { font-weight: 650; font-size: 18px; letter-spacing: -0.02em; }
-.brand__ver { font-size: 11.5px; color: var(--text-2); border: 1px solid var(--line-2); border-radius: 999px; padding: 2px 8px; }
+.brand__mark { width: 21px; height: 20px; color: var(--text); flex: none; display: block; }
+.brand__wordmark { width: 67px; height: 16px; color: var(--text); flex: none; display: block; }
+.brand__ver { font-size: 11.5px; color: var(--text-2); border: 1px solid var(--line-2); border-radius: 999px; padding: 2px 8px; margin-left: 2px; }
 .nav__links { display: flex; flex-wrap: wrap; gap: 6px 24px; margin-left: auto; align-items: center; }
 .nav__links a { display: inline-flex; align-items: center; min-block-size: 28px; padding: 3px 2px; color: var(--text-2); text-decoration: none; font-size: 14.5px; }
 .nav__links a:hover, .nav__links a[aria-current="page"] { color: var(--text); }

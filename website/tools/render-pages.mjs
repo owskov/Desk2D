@@ -1,5 +1,6 @@
 // Zero-dependency HTML page renderer for desk2d.com (EN at /, DA at /da/).
 // Generates Home, Feature Catalog (/features/), Changelog (/changelog/) in both languages.
+import { BRAND_SVG, BRAND_WORDMARK_SVG } from './brand-svg.mjs';
 
 const esc = (s) =>
   String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
@@ -141,7 +142,6 @@ function cmpSemverDesc(a, b) {
   return 0;
 }
 
-const BRAND_SVG = `<svg class="brand__mark" viewBox="0 0 32 32" aria-hidden="true"><rect x="1.5" y="1.5" width="29" height="29" rx="6" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M8 22.5 L15 9.5 L24 22.5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/><circle cx="15" cy="9.5" r="2.2" fill="var(--accent)"/><path d="M6 26h20" stroke="var(--accent)" stroke-width="1.2" stroke-dasharray="2 2"/></svg>`;
 const DL_ICON = `<svg class="i" viewBox="0 0 20 20" aria-hidden="true"><path d="M10 3v9m0 0-3.5-3.5M10 12l3.5-3.5M4 15.5h12" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
 const APP_ICON = `<svg class="i" viewBox="0 0 20 20" aria-hidden="true"><rect x="2.5" y="3.5" width="15" height="11" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M8.5 6.8v4.4L12.3 9z" fill="currentColor"/><path d="M6.5 17h7" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>`;
 const MENU_ICON = `<svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3 5.5h14M3 10h14M3 14.5h14" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>`;
@@ -246,7 +246,8 @@ function renderHeader({ t, lang, slug, config }) {
     <div class="wrap nav__inner">
       <a class="brand" href="${esc(home)}" aria-label="${esc(t.nav.homeAria)}">
         ${BRAND_SVG}
-        <span class="brand__name">Desk2D</span>
+        ${BRAND_WORDMARK_SVG}
+        <span class="sr-only">Desk2D</span>
         <span class="brand__ver mono">v${esc(config.release.version)}</span>
       </a>
       <nav class="nav__links" aria-label="${esc(t.nav.primaryAria)}">
