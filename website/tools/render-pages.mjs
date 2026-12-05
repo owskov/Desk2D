@@ -1,5 +1,6 @@
 // Zero-dependency HTML page renderer for desk2d.com (EN at /, DA at /da/).
-// Generates Home, Feature Catalog (/features/), Changelog (/changelog/) in both languages.
+// Completely new Scandinavian editorial architecture (NDS v2.0): non-sticky topbar,
+// 12-column editorial hero, sticky side-index bands, bento captures, multi-column footer.
 
 const esc = (s) =>
   String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
@@ -141,13 +142,12 @@ function cmpSemverDesc(a, b) {
   return 0;
 }
 
-const BRAND_SVG = `<svg class="brand__mark" viewBox="0 0 48 48" aria-hidden="true" focusable="false"><path fill="currentColor" fill-rule="evenodd" d="M10 7h17l11 11v12L27 41H10V7zm6.5 6.5v21h8.8l6.2-6.2v-8.6l-6.2-6.2H16.5Z"/><path class="brand__accent" d="M24 19l5 5-5 5-5-5 5-5Z"/><path class="brand__accent" d="M8 44h32v2H8v-2Zm0-2h2v4H8v-4Zm30 0h2v4h-2v-4Z"/></svg>`;
-const FOOTER_MARK = `<svg class="footer__mark" viewBox="0 0 48 48" aria-hidden="true" focusable="false"><path fill="currentColor" fill-rule="evenodd" d="M10 7h17l11 11v12L27 41H10V7zm6.5 6.5v21h8.8l6.2-6.2v-8.6l-6.2-6.2H16.5Z"/><path class="brand__accent" d="M24 19l5 5-5 5-5-5 5-5Z"/><path class="brand__accent" d="M8 44h32v2H8v-2Zm0-2h2v4H8v-4Zm30 0h2v4h-2v-4Z"/></svg>`;
-const DL_ICON = `<svg class="i" viewBox="0 0 20 20" aria-hidden="true"><path d="M10 3v9m0 0-3.5-3.5M10 12l3.5-3.5M4 15.5h12" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
-const APP_ICON = `<svg class="i" viewBox="0 0 20 20" aria-hidden="true"><rect x="2.5" y="3.5" width="15" height="11" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M8.5 6.8v4.4L12.3 9z" fill="currentColor"/><path d="M6.5 17h7" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>`;
+const BRAND_SVG = `<svg class="brand-lockup__mark" viewBox="0 0 48 48" aria-hidden="true" focusable="false"><path fill="currentColor" fill-rule="evenodd" d="M10 7h17l11 11v12L27 41H10V7zm6.5 6.5v21h8.8l6.2-6.2v-8.6l-6.2-6.2H16.5Z"/><path class="brand-lockup__accent" d="M24 19l5 5-5 5-5-5 5-5Z"/><path class="brand-lockup__accent" d="M8 44h32v2H8v-2Zm0-2h2v4H8v-4Zm30 0h2v4h-2v-4Z"/></svg>`;
+const FOOTER_MARK = `<svg class="site-footer__mark" viewBox="0 0 48 48" aria-hidden="true" focusable="false"><path fill="currentColor" fill-rule="evenodd" d="M10 7h17l11 11v12L27 41H10V7zm6.5 6.5v21h8.8l6.2-6.2v-8.6l-6.2-6.2H16.5Z"/><path class="brand-lockup__accent" d="M24 19l5 5-5 5-5-5 5-5Z"/><path class="brand-lockup__accent" d="M8 44h32v2H8v-2Zm0-2h2v4H8v-4Zm30 0h2v4h-2v-4Z"/></svg>`;
+const DL_ICON = `<svg class="btn__icon" viewBox="0 0 20 20" aria-hidden="true"><path d="M10 3v9m0 0-3.5-3.5M10 12l3.5-3.5M4 15.5h12" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
+const APP_ICON = `<svg class="btn__icon" viewBox="0 0 20 20" aria-hidden="true"><rect x="2.5" y="3.5" width="15" height="11" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M8.5 6.8v4.4L12.3 9z" fill="currentColor"/><path d="M6.5 17h7" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>`;
 const MENU_ICON = `<svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3 5.5h14M3 10h14M3 14.5h14" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>`;
 
-// Canonical English CAD aliases + exact CAD command names (uniform across EN & DA per STRATEGY.md §3.2)
 const KEYCAPS = [
   ['L', 'LINE'], ['PL', 'PLINE'], ['C', 'CIRCLE'], ['A', 'ARC'],
   ['REC', 'RECTANG'], ['TR', 'TRIM'], ['EX', 'EXTEND'], ['O', 'OFFSET'],
@@ -225,33 +225,32 @@ function renderHeader({ t, lang, slug, config }) {
   const hasDl = Boolean(config.downloads?.primary?.url);
   const hasDemo = Boolean(config.demo?.url);
 
-  // Header priority matches Hero: browser edition leads when live (zero-install frictionless path)
   let ctaHtml = '';
   let mobileCtaLink = '';
   if (hasDemo && hasDl) {
-    ctaHtml = `<a class="btn btn--sm btn--ghost nav__try" href="${esc(anc('download'))}">${esc(t.nav.download)}</a>
-      <a class="btn btn--sm btn--primary nav__cta" href="${esc(config.demo.url)}">${esc(t.nav.tryOnline)}</a>`;
+    ctaHtml = `<a class="btn btn--sm btn--quiet topbar__download" href="${esc(anc('download'))}">${esc(t.nav.download)}</a>
+      <a class="btn btn--sm btn--primary topbar__launch" href="${esc(config.demo.url)}">${esc(t.nav.tryOnline)}</a>`;
     mobileCtaLink = `<a href="${esc(config.demo.url)}">${esc(t.nav.tryOnline)}</a><a href="${esc(anc('download'))}">${esc(t.nav.download)}</a>`;
   } else if (hasDemo) {
-    ctaHtml = `<a class="btn btn--sm btn--primary nav__cta" href="${esc(config.demo.url)}">${esc(t.nav.tryOnline)}</a>`;
+    ctaHtml = `<a class="btn btn--sm btn--primary topbar__launch" href="${esc(config.demo.url)}">${esc(t.nav.tryOnline)}</a>`;
     mobileCtaLink = `<a href="${esc(config.demo.url)}">${esc(t.nav.tryOnline)}</a>`;
   } else if (hasDl) {
-    ctaHtml = `<a class="btn btn--sm btn--primary nav__cta" href="${esc(anc('download'))}">${esc(t.nav.download)}</a>`;
+    ctaHtml = `<a class="btn btn--sm btn--primary topbar__launch" href="${esc(anc('download'))}">${esc(t.nav.download)}</a>`;
     mobileCtaLink = `<a href="${esc(anc('download'))}">${esc(t.nav.download)}</a>`;
   } else {
-    ctaHtml = `<a class="btn btn--sm btn--ghost nav__cta" href="${esc(anc('download'))}">${esc(t.nav.preReleaseCta)}</a>`;
+    ctaHtml = `<a class="btn btn--sm btn--quiet topbar__launch" href="${esc(anc('download'))}">${esc(t.nav.preReleaseCta)}</a>`;
     mobileCtaLink = `<a href="${esc(anc('download'))}">${esc(t.nav.preReleaseCta)}</a>`;
   }
 
-  return `  <a class="skip" href="#main">${esc(t.skip)}</a>
-  <header class="nav" id="top">
-    <div class="wrap nav__inner">
-      <a class="brand" href="${esc(home)}" aria-label="${esc(t.nav.homeAria)}">
+  return `  <a class="skip-link" href="#main">${esc(t.skip)}</a>
+  <header class="topbar" id="top">
+    <div class="container topbar__inner">
+      <a class="brand-lockup" href="${esc(home)}" aria-label="${esc(t.nav.homeAria)}">
         ${BRAND_SVG}
-        <span class="brand__name">Desk2D</span>
-        <span class="brand__ver mono">v${esc(config.release.version)}</span>
+        <span class="brand-lockup__name">Desk2D</span>
+        <span class="brand-lockup__ver mono">v${esc(config.release.version)}</span>
       </a>
-      <nav class="nav__links" aria-label="${esc(t.nav.primaryAria)}">
+      <nav class="topbar__nav" aria-label="${esc(t.nav.primaryAria)}">
         <a href="${esc(anc('familiar'))}">${esc(t.nav.workflow)}</a>
         <a href="${esc(anc('trades'))}">${esc(t.nav.trades)}</a>
         <a href="${esc(featuresHref)}"${slug === 'features' ? ' aria-current="page"' : ''}>${esc(t.nav.features)}</a>
@@ -260,10 +259,13 @@ function renderHeader({ t, lang, slug, config }) {
         <a href="${esc(anc('faq'))}">${esc(t.nav.faq)}</a>
         <a href="${esc(feedbackHref)}"${slug === 'feedback' ? ' aria-current="page"' : ''}>${esc(t.nav.feedback)}</a>
       </nav>
-      <a class="lang-switch mono" href="${esc(otherHref)}" hreflang="${esc(t.otherLang)}" lang="${esc(t.otherLang)}">${esc(t.nav.langText)}</a>
-      <details class="nav__menu">
-        <summary class="nav__menu-btn" aria-label="${esc(t.nav.sectionsAria)}">${MENU_ICON}</summary>
-        <nav class="nav__menu-panel" aria-label="${esc(t.nav.sectionsAria)}">
+      <div class="topbar__actions">
+        <a class="topbar__lang mono" href="${esc(otherHref)}" hreflang="${esc(t.otherLang)}" lang="${esc(t.otherLang)}">${esc(t.nav.langText)}</a>
+        ${ctaHtml}
+      </div>
+      <details class="topbar__menu">
+        <summary class="topbar__menu-btn" aria-label="${esc(t.nav.sectionsAria)}">${MENU_ICON}</summary>
+        <nav class="topbar__menu-panel" aria-label="${esc(t.nav.sectionsAria)}">
           ${mobileCtaLink}
           <a href="${esc(anc('familiar'))}">${esc(t.nav.workflow)}</a>
           <a href="${esc(anc('trades'))}">${esc(t.nav.trades)}</a>
@@ -275,12 +277,11 @@ function renderHeader({ t, lang, slug, config }) {
           <a href="${esc(otherHref)}" hreflang="${esc(t.otherLang)}" lang="${esc(t.otherLang)}">${esc(t.otherLabel)}</a>
         </nav>
       </details>
-      ${ctaHtml}
     </div>
   </header>`;
 }
 
-function renderFooter({ t, lang, slug, config, vars, sheetLabel, includeLightbox, extraScripts = '' }) {
+function renderFooter({ t, lang, slug, config, vars, includeLightbox, extraScripts = '' }) {
   const home = pageUrl(lang, '');
   const featuresHref = pageUrl(lang, 'features');
   const changelogHref = pageUrl(lang, 'changelog');
@@ -289,34 +290,34 @@ function renderFooter({ t, lang, slug, config, vars, sheetLabel, includeLightbox
   const authorLoc = lang === 'da' ? config.author.locationDa : config.author.locationEn;
   const hasDl = Boolean(config.downloads?.primary?.url);
   const hasDemo = Boolean(config.demo?.url);
-  let footerStartLinks = '';
+  let startLinks = '';
   if (hasDemo && hasDl) {
-    footerStartLinks = `<a href="${esc(config.demo.url)}">${esc(t.nav.tryOnline)}</a>\n        <a href="${esc(home)}#download">${esc(t.nav.download)}</a>`;
+    startLinks = `<li><a href="${esc(config.demo.url)}">${esc(t.nav.tryOnline)}</a></li>
+        <li><a href="${esc(home)}#download">${esc(t.nav.download)}</a></li>`;
   } else if (hasDemo) {
-    footerStartLinks = `<a href="${esc(config.demo.url)}">${esc(t.nav.tryOnline)}</a>`;
+    startLinks = `<li><a href="${esc(config.demo.url)}">${esc(t.nav.tryOnline)}</a></li>`;
   } else if (hasDl) {
-    footerStartLinks = `<a href="${esc(home)}#download">${esc(t.nav.download)}</a>`;
+    startLinks = `<li><a href="${esc(home)}#download">${esc(t.nav.download)}</a></li>`;
   } else {
-    footerStartLinks = `<a href="${esc(home)}#download">${esc(t.nav.preReleaseCta)}</a>`;
+    startLinks = `<li><a href="${esc(home)}#download">${esc(t.nav.preReleaseCta)}</a></li>`;
   }
 
-  const footerSourceLinks = [];
+  const sourceLinks = [];
   if (hasDemo && config.demo?.sourceUrl) {
-    footerSourceLinks.push(`<a href="${esc(config.demo.sourceUrl)}"${config.demo.sourceUrl.startsWith('http') ? ' rel="noopener"' : ''}>${esc(t.footer.browserSourceCode)}</a>`);
+    sourceLinks.push(`<li><a href="${esc(config.demo.sourceUrl)}"${config.demo.sourceUrl.startsWith('http') ? ' rel="noopener"' : ''}>${esc(t.footer.browserSourceCode)}</a></li>`);
   }
   if (hasDl && config.downloads?.primary?.sourceUrl) {
-    footerSourceLinks.push(`<a href="${esc(config.downloads.primary.sourceUrl)}"${config.downloads.primary.sourceUrl.startsWith('http') ? ' rel="noopener"' : ''}>${esc(t.footer.winSourceCode)}</a>`);
+    sourceLinks.push(`<li><a href="${esc(config.downloads.primary.sourceUrl)}"${config.downloads.primary.sourceUrl.startsWith('http') ? ' rel="noopener"' : ''}>${esc(t.footer.winSourceCode)}</a></li>`);
   }
   if (config.links?.repository) {
-    footerSourceLinks.push(`<a href="${esc(config.links.repository)}" rel="noopener">${esc(t.footer.sourceCode)}</a>`);
+    sourceLinks.push(`<li><a href="${esc(config.links.repository)}" rel="noopener">${esc(t.footer.sourceCode)}</a></li>`);
   }
-  const repoLink = footerSourceLinks.join('\n        ');
   const issueLink = config.links?.issues
-    ? `<a href="${esc(config.links.issues)}" rel="noopener">${esc(t.footer.reportIssue)}</a>`
+    ? `<li><a href="${esc(config.links.issues)}" rel="noopener">${esc(t.footer.reportIssue)}</a></li>`
     : '';
   const contactLink = config.author?.contactEmail
-    ? `<a href="mailto:${esc(config.author.contactEmail)}">${esc(interpolate(t.footer.contact, vars))}</a>`
-    : (config.author?.profileUrl ? `<a href="${esc(config.author.profileUrl)}" rel="noopener">${esc(interpolate(t.footer.contact, vars))}</a>` : '');
+    ? `<li><a href="mailto:${esc(config.author.contactEmail)}">${esc(interpolate(t.footer.contact, vars))}</a></li>`
+    : (config.author?.profileUrl ? `<li><a href="${esc(config.author.profileUrl)}" rel="noopener">${esc(interpolate(t.footer.contact, vars))}</a></li>` : '');
 
   const lightboxHtml = includeLightbox
     ? `\n  <dialog class="lightbox" aria-label="${esc(t.lightbox.aria)}">
@@ -327,39 +328,53 @@ function renderFooter({ t, lang, slug, config, vars, sheetLabel, includeLightbox
   </dialog>`
     : '';
 
-  return `  <footer class="footer">
-    <div class="wrap">
-      <div class="footer__brand">
-        <a class="footer__home" href="${esc(home)}" aria-label="${esc(t.nav.homeAria)}">
-          ${FOOTER_MARK}
-          <span class="footer__word">Desk<span class="footer__word-accent">2D</span></span>
-        </a>
-        <p class="footer__tagline">${esc(t.footer.tagline)}</p>
+  return `  <footer class="site-footer">
+    <div class="container">
+      <div class="site-footer__grid">
+        <div class="site-footer__brand">
+          <a class="site-footer__home" href="${esc(home)}" aria-label="${esc(t.nav.homeAria)}">
+            ${FOOTER_MARK}
+            <span class="site-footer__word">Desk<span class="site-footer__word-accent">2D</span></span>
+          </a>
+          <p class="site-footer__tagline">${esc(t.footer.tagline)}</p>
+          <p class="site-footer__meta mono">${esc(config.author.name)} · ${esc(authorLoc)} · v${esc(config.release.version)} · ${esc(config.release.date)}</p>
+          <p class="site-footer__meta mono">${esc(config.release.license)} · ${esc(t.footer.cookies)}: 0 · ${esc(t.footer.price)}: ${esc(t.footer.priceVal)}</p>
+        </div>
+        <nav class="site-footer__col" aria-label="${esc(t.a11y.footerNav)}">
+          <h2 class="site-footer__heading mono">${esc(t.nav.features)}</h2>
+          <ul class="site-footer__list">
+            ${startLinks}
+            <li><a href="${esc(home)}#familiar">${esc(t.nav.workflow)}</a></li>
+            <li><a href="${esc(home)}#trades">${esc(t.nav.trades)}</a></li>
+            <li><a href="${esc(home)}#compare">${esc(t.nav.compare)}</a></li>
+          </ul>
+        </nav>
+        <nav class="site-footer__col" aria-label="${esc(t.changelogPage.tag)}">
+          <h2 class="site-footer__heading mono">${esc(t.changelogPage.tag)}</h2>
+          <ul class="site-footer__list">
+            <li><a href="${esc(featuresHref)}">${esc(t.nav.features)}</a></li>
+            <li><a href="${esc(changelogHref)}">${esc(t.nav.changelog)}</a></li>
+            <li><a href="${esc(home)}#faq">${esc(t.nav.faq)}</a></li>
+            <li><a href="${esc(feedbackHref)}">${esc(t.nav.feedback)}</a></li>
+          </ul>
+        </nav>
+        <nav class="site-footer__col" aria-label="${esc(t.footer.licence)}">
+          <h2 class="site-footer__heading mono">${esc(t.footer.licence)}</h2>
+          <ul class="site-footer__list">
+            ${sourceLinks.join('\n            ')}
+            ${issueLink}
+            ${contactLink}
+          </ul>
+        </nav>
+        <nav class="site-footer__col" aria-label="${esc(t.otherLabel)}">
+          <h2 class="site-footer__heading mono">${esc(t.otherLabel)}</h2>
+          <ul class="site-footer__list">
+            <li><a href="${esc(otherHref)}" hreflang="${esc(t.otherLang)}" lang="${esc(t.otherLang)}">${esc(t.otherLabel)}</a></li>
+            <li><a href="#top">${esc(t.footer.backTop)}</a></li>
+          </ul>
+        </nav>
       </div>
-      <div class="tb" role="group" aria-label="${esc(t.a11y.titleBlock)}">
-        <div class="tb__cell tb__cell--title"><span class="tb__k mono">${esc(t.footer.project)}</span><span class="tb__v tb__v--big">Desk2D</span><span class="tb__v">${esc(t.footer.tagline)}</span></div>
-        <div class="tb__cell"><span class="tb__k mono">${esc(t.footer.author)}</span><span class="tb__v">${esc(config.author.name)} · ${esc(authorLoc)}</span></div>
-        <div class="tb__cell"><span class="tb__k mono">${esc(t.footer.version)}</span><span class="tb__v mono">${esc(config.release.version)}</span></div>
-        <div class="tb__cell"><span class="tb__k mono">${esc(t.footer.released)}</span><span class="tb__v mono">${esc(config.release.date)}</span></div>
-        <div class="tb__cell tb__cell--lic"><span class="tb__k mono">${esc(t.footer.licence)}</span><span class="tb__v mono">${esc(config.release.license)}</span></div>
-        <div class="tb__cell"><span class="tb__k mono">${esc(t.footer.cookies)}</span><span class="tb__v mono">0</span></div>
-        <div class="tb__cell"><span class="tb__k mono">${esc(t.footer.price)}</span><span class="tb__v mono">${esc(t.footer.priceVal)}</span></div>
-        <div class="tb__cell"><span class="tb__k mono">${esc(t.footer.sheet)}</span><span class="tb__v mono">${esc(sheetLabel)}</span></div>
-      </div>
-      <nav class="footer__links" aria-label="${esc(t.a11y.footerNav)}">
-        ${footerStartLinks}
-        <a href="${esc(featuresHref)}">${esc(t.nav.features)}</a>
-        <a href="${esc(changelogHref)}">${esc(t.nav.changelog)}</a>
-        <a href="${esc(home)}#compare">${esc(t.nav.compare)}</a>
-        <a href="${esc(home)}#faq">${esc(t.nav.faq)}</a>
-        <a href="${esc(feedbackHref)}">${esc(t.footer.reportIssue)}</a>
-        <a href="${esc(otherHref)}" hreflang="${esc(t.otherLang)}" lang="${esc(t.otherLang)}">${esc(t.otherLabel)}</a>
-        ${repoLink}
-        ${issueLink}
-        ${contactLink}
-        <a href="#top">${esc(t.footer.backTop)}</a>
-      </nav>
-      <p class="legal">${esc(interpolate(t.footer.legal, vars))}</p>
+      <p class="site-footer__legal">${esc(interpolate(t.footer.legal, vars))}</p>
     </div>
   </footer>${lightboxHtml}
   <script src="/assets/main.js" defer></script>${extraScripts}
@@ -367,10 +382,9 @@ function renderFooter({ t, lang, slug, config, vars, sheetLabel, includeLightbox
 </html>`;
 }
 
-// Valid HTML5 figure model: <figcaption> is strictly last child of <figure>; <details> sits immediately after </figure>
 function renderVideoFigure({ src, poster, posterSm, w, h, label, aria, figCap, transcript, steps, stepsLabel, tracks, t, extraClass = '', topDim = '' }) {
   const posterSmAttr = posterSm ? ` data-poster-sm="${esc(posterSm)}"` : '';
-  const dimHtml = topDim ? `<div class="frame__dim frame__dim--top mono" aria-hidden="true"><span>${esc(topDim)}</span></div>` : '';
+  const dimHtml = topDim ? `<p class="media-frame__dim mono" aria-hidden="true">${esc(topDim)}</p>` : '';
   const tracksHtml = Array.isArray(tracks) && tracks.length
     ? tracks.map((tr) => `\n              <track kind="captions" src="${esc(tr.src)}" srclang="${esc(tr.srclang)}" label="${esc(tr.label)}"${tr.isDefault ? ' default' : ''}>`).join('')
     : '';
@@ -379,14 +393,14 @@ function renderVideoFigure({ src, poster, posterSm, w, h, label, aria, figCap, t
     : `<p>${esc(transcript)}</p>`;
   const descSummary = stepsLabel || t.a11y.videoTranscriptLabel;
   return `<div class="video-block ${extraClass}">
-        <figure class="frame frame--video">
+        <figure class="media-frame">
           ${dimHtml}
-          <div class="frame__media">
+          <div class="media-frame__body">
             <video class="autoplay" muted loop playsinline controls preload="none" width="${w}" height="${h}" data-poster="${esc(poster)}"${posterSmAttr} data-label="${esc(label)}" aria-label="${esc(aria)}">
               <source src="${esc(src)}" type="video/mp4">${tracksHtml}
             </video>
           </div>
-          <figcaption class="frame__cap mono"><button class="vidctl" type="button" data-play="${esc(t.a11y.play)}" data-pause="${esc(t.a11y.pause)}" hidden><span aria-hidden="true"></span></button><span>${esc(figCap)}</span></figcaption>
+          <figcaption class="media-frame__caption mono"><button class="vidctl" type="button" data-play="${esc(t.a11y.play)}" data-pause="${esc(t.a11y.pause)}" hidden><span aria-hidden="true"></span></button><span>${esc(figCap)}</span></figcaption>
         </figure>
         <details class="vid-desc"><summary class="mono">${esc(descSummary)}</summary>${descBody}</details>
       </div>`;
@@ -402,23 +416,32 @@ function renderSubpageCta({ t, lang, config, vars }) {
   let actions = '';
   if (hasDemo && hasDl) {
     actions = `<a class="btn btn--primary" href="${esc(config.demo.url)}">${APP_ICON} ${I(t.hero.ctaTry)}</a>
-      <a class="btn btn--ghost" href="${esc(home)}#download">${DL_ICON} ${I(t.hero.ctaDownload)}</a>`;
+      <a class="btn btn--quiet" href="${esc(home)}#download">${DL_ICON} ${I(t.hero.ctaDownload)}</a>`;
   } else if (hasDemo) {
     actions = `<a class="btn btn--primary" href="${esc(config.demo.url)}">${APP_ICON} ${I(t.hero.ctaTry)}</a>`;
   } else if (hasDl) {
     actions = `<a class="btn btn--primary" href="${esc(home)}#download">${DL_ICON} ${I(t.hero.ctaDownload)}</a>`;
   } else {
-    actions = `<a class="btn btn--ghost" href="${esc(home)}#download">${esc(t.nav.preReleaseCta)}</a>
-      <a class="btn btn--ghost" href="${esc(home)}">${esc(t.featuresPage.backHome)}</a>`;
+    actions = `<a class="btn btn--quiet" href="${esc(home)}#download">${esc(t.nav.preReleaseCta)}</a>
+      <a class="btn btn--quiet" href="${esc(home)}">${esc(t.featuresPage.backHome)}</a>`;
   }
 
   return `
-        <div class="callout-bar subpage-cta">
+        <aside class="page-cta">
           <div>
             <h2>${I(isLive ? t.featuresPage.ctaTitleLive : t.featuresPage.ctaTitlePre)}</h2>
             <p>${I(isLive ? t.featuresPage.ctaBodyLive : t.featuresPage.ctaBodyPre)}</p>
           </div>
-          <div class="subpage-cta__actions">${actions}</div>
+          <div class="page-cta__actions">${actions}</div>
+        </aside>`;
+}
+
+function bandIndex(num, tag, titleId, title, lede, extra = '') {
+  return `<div class="band__index">
+          <p class="band__kicker mono"><span class="band__num">${esc(num)}</span> ${esc(tag)}</p>
+          <h2 id="${esc(titleId)}">${title}</h2>
+          ${lede ? `<p class="band__lede">${lede}</p>` : ''}
+          ${extra}
         </div>`;
 }
 
@@ -430,7 +453,6 @@ export function renderHomePage({ t, lang, config, vars, featuresData, videosData
   const featuresHref = pageUrl(lang, 'features');
   const changelogHref = pageUrl(lang, 'changelog');
 
-  // Persona-guaranteed featured selection: 1 newest featured item per target group (lt, maker, occasional, studio)
   const featuredCandidates = featuresData.items
     .map((item, idx) => ({ item, idx }))
     .filter(({ item }) => item.featured)
@@ -443,19 +465,19 @@ export function renderHomePage({ t, lang, config, vars, featuresData, videosData
   if (hasDemo && hasDl) {
     heroActions = `
           <a class="btn btn--primary btn--lg" href="${esc(config.demo.url)}">${APP_ICON} ${I(t.hero.ctaTry)}</a>
-          <a class="btn btn--ghost btn--lg" href="#download">${DL_ICON} ${I(t.hero.ctaDownload)}</a>`;
+          <a class="btn btn--quiet btn--lg" href="#download">${DL_ICON} ${I(t.hero.ctaDownload)}</a>`;
   } else if (hasDemo) {
     heroActions = `
           <a class="btn btn--primary btn--lg" href="${esc(config.demo.url)}">${APP_ICON} ${I(t.hero.ctaTry)}</a>
-          <a class="btn btn--ghost btn--lg" href="${esc(featuresHref)}">${I(t.hero.ctaFeatures)}</a>`;
+          <a class="btn btn--quiet btn--lg" href="${esc(featuresHref)}">${I(t.hero.ctaFeatures)}</a>`;
   } else if (hasDl) {
     heroActions = `
           <a class="btn btn--primary btn--lg" href="#download">${DL_ICON} ${I(t.hero.ctaDownload)}</a>
-          <a class="btn btn--ghost btn--lg" href="${esc(featuresHref)}">${I(t.hero.ctaFeatures)}</a>`;
+          <a class="btn btn--quiet btn--lg" href="${esc(featuresHref)}">${I(t.hero.ctaFeatures)}</a>`;
   } else {
     heroActions = `
           <a class="btn btn--primary btn--lg" href="#familiar">${I(t.hero.ctaSeeWork)}</a>
-          <a class="btn btn--ghost btn--lg" href="${esc(featuresHref)}">${I(t.hero.ctaFeatures)}</a>`;
+          <a class="btn btn--quiet btn--lg" href="${esc(featuresHref)}">${I(t.hero.ctaFeatures)}</a>`;
   }
 
   const fkeys = lang === 'da' ? FKEYS_DA : FKEYS_EN;
@@ -463,43 +485,43 @@ export function renderHomePage({ t, lang, config, vars, featuresData, videosData
   const hasAnyPreview = (vars?.stats?.previewCommands ?? globalPreviewSet.size) > 0;
   const renderMaturityPill = (maturity) => (
     maturity === 'preview'
-      ? `<span class="pill pill--exp">${esc(t.featuresPage.statusPreview)}</span>`
+      ? `<span class="tag tag--preview">${esc(t.featuresPage.statusPreview)}</span>`
       : (maturity === 'mixed'
-          ? `<span class="pill pill--exp">${esc(t.featuresPage.statusMixed)}</span>`
+          ? `<span class="tag tag--preview">${esc(t.featuresPage.statusMixed)}</span>`
           : '')
   );
   const previewNoticeHtml = hasAnyPreview && t.s2.previewNotice
-    ? `<p class="preview-notice mono"><span class="pill pill--exp">${esc(t.featuresPage.statusPreview)}</span> <span>${I(t.s2.previewNotice)}</span></p>`
+    ? `<p class="preview-note mono"><span class="tag tag--preview">${esc(t.featuresPage.statusPreview)}</span> <span>${I(t.s2.previewNotice)}</span></p>`
     : '';
 
   const tradeTabs = t.s2.tabs.map((tab, idx) => {
     const tabExp = tab._maturity && tab._maturity !== 'core'
-      ? ` <span class="tab-exp mono">${esc(t.s2.tabExpShort)}</span>`
+      ? ` <span class="studio-tab__flag mono">${esc(t.s2.tabExpShort)}</span>`
       : '';
-    return `<button class="ind__tab" type="button" role="tab" id="ind-tab-${esc(tab.id)}" aria-controls="ind-${esc(tab.id)}" aria-selected="${idx === 0 ? 'true' : 'false'}"><span class="ind__code mono" aria-hidden="true">${esc(tab.code)}</span>${esc(tab.label)}${tabExp}</button>`;
+    return `<button class="studio-tab" type="button" role="tab" id="ind-tab-${esc(tab.id)}" aria-controls="ind-${esc(tab.id)}" aria-selected="${idx === 0 ? 'true' : 'false'}"><span class="studio-tab__code mono" aria-hidden="true">${esc(tab.code)}</span>${esc(tab.label)}${tabExp}</button>`;
   }).join('\n            ');
 
   const tradePanels = t.s2.tabs.map((tab) => {
     const tabPrevSet = new Set(tab._previewCommands || []);
     const tabBadge = renderMaturityPill(tab._maturity);
     return `
-          <div class="ind__panel" role="tabpanel" id="ind-${esc(tab.id)}" aria-labelledby="ind-tab-${esc(tab.id)}" tabindex="0">
-            <figure class="frame ind__fig">
-              <div class="frame__media">
-                <button class="ind__zoom" type="button" aria-label="${esc(t.a11y.openLargerPrefix)} ${esc(tab.imgAlt)}" data-full="${esc(tab.imgFull)}" data-caption="${esc(tab.zoomCap)}">
+          <div class="studio-panel" role="tabpanel" id="ind-${esc(tab.id)}" aria-labelledby="ind-tab-${esc(tab.id)}" tabindex="0">
+            <figure class="media-frame studio-panel__figure">
+              <div class="media-frame__body">
+                <button class="studio-zoom" type="button" aria-label="${esc(t.a11y.openLargerPrefix)} ${esc(tab.imgAlt)}" data-full="${esc(tab.imgFull)}" data-caption="${esc(tab.zoomCap)}">
                   <img src="${esc(tab.imgThumb)}" srcset="${esc(tab.imgThumb)} 960w, ${esc(tab.imgFull)} ${tab.imgW}w" sizes="(min-width: 1180px) 680px, (min-width: 1080px) 58vw, 100vw" width="${tab.imgW}" height="${tab.imgH}" loading="lazy" decoding="async" alt="${esc(tab.imgAlt)}">
                 </button>
               </div>
-              <figcaption class="frame__cap mono">${esc(tab.figCap)}</figcaption>
+              <figcaption class="media-frame__caption mono">${esc(tab.figCap)}</figcaption>
             </figure>
-            <div class="ind__body">
-              <div class="ind__kicker-row mono"><p class="ind__kicker">${esc(tab.kicker)}</p>${tabBadge}</div>
+            <div class="studio-panel__body">
+              <div class="studio-panel__kicker-row mono"><p class="studio-panel__kicker">${esc(tab.kicker)}</p>${tabBadge}</div>
               <h3>${esc(tab.title)}</h3>
               <p>${esc(tab.body)}</p>
-              <h4 class="mini mono">${esc(t.s2.typicalLabel)}</h4>
-              <ul class="ind__list">${tab.typical.map((x) => `<li>${esc(x)}</li>`).join('')}</ul>
-              <h4 class="mini mono">${esc(t.s2.cmdsLabel)}</h4>
-              <ul class="ind__cmds mono" aria-label="${esc(t.a11y.commands)}">${tab.cmds.map((c) => `<li${tabPrevSet.has(c) ? ' class="is-preview-cmd"' : ''}>${esc(c)}</li>`).join('')}</ul>
+              <h4 class="label mono">${esc(t.s2.typicalLabel)}</h4>
+              <ul class="dash-list">${tab.typical.map((x) => `<li>${esc(x)}</li>`).join('')}</ul>
+              <h4 class="label mono">${esc(t.s2.cmdsLabel)}</h4>
+              <ul class="cmd-tags mono" aria-label="${esc(t.a11y.commands)}">${tab.cmds.map((c) => `<li${tabPrevSet.has(c) ? ' class="is-preview-cmd"' : ''}>${esc(c)}</li>`).join('')}</ul>
             </div>
           </div>`;
   }).join('');
@@ -508,16 +530,16 @@ export function renderHomePage({ t, lang, config, vars, featuresData, videosData
     const loc = item[lang];
     const previewSet = new Set(item._previewCommands || []);
     const maturityBadge = item._maturity === 'preview'
-      ? `<span class="pill pill--exp">${esc(t.featuresPage.statusPreview)}</span>`
+      ? `<span class="tag tag--preview">${esc(t.featuresPage.statusPreview)}</span>`
       : (item._maturity === 'mixed'
-          ? `<span class="pill pill--exp">${esc(t.featuresPage.statusMixed)}</span>`
+          ? `<span class="tag tag--preview">${esc(t.featuresPage.statusMixed)}</span>`
           : '');
     return `
-          <article class="card card--feature">
-            <div class="card__top mono"><span class="pill">${esc(loc.audience)}</span>${maturityBadge}<span class="ver-tag">v${esc(item.since)}</span></div>
-            <h3><a class="card__link" href="${esc(featuresHref)}#feat-${esc(item.id)}">${esc(loc.title)}</a></h3>
+          <article class="feature-card">
+            <div class="feature-card__top mono"><span class="tag">${esc(loc.audience)}</span>${maturityBadge}<span class="feature-card__ver">v${esc(item.since)}</span></div>
+            <h3><a class="feature-card__link" href="${esc(featuresHref)}#feat-${esc(item.id)}">${esc(loc.title)}</a></h3>
             <p>${esc(loc.summary)}</p>
-            <ul class="ind__cmds mono" aria-label="${esc(t.a11y.commands)}">${item.commands.map((c) => `<li${previewSet.has(c) ? ' class="is-preview-cmd"' : ''}>${esc(c)}</li>`).join('')}</ul>
+            <ul class="cmd-tags mono" aria-label="${esc(t.a11y.commands)}">${item.commands.map((c) => `<li${previewSet.has(c) ? ' class="is-preview-cmd"' : ''}>${esc(c)}</li>`).join('')}</ul>
           </article>`;
   }).join('');
 
@@ -528,32 +550,32 @@ export function renderHomePage({ t, lang, config, vars, featuresData, videosData
       ? renderVideoFigure({
           src: w.src, poster: w.poster, posterSm: w.posterSm, w: w.w, h: w.h,
           label: w.label, aria: w.aria, figCap: w.figCap, transcript: w.videoTranscript,
-          t, extraClass: 'wish__fig',
+          t, extraClass: 'showcase-card__media',
         })
-      : `<figure class="frame wish__fig">
-              <div class="frame__media">
-                <button class="ind__zoom" type="button" aria-label="${esc(t.a11y.openLargerPrefix)} ${esc(w.imgAlt)}" data-full="${esc(w.imgFull)}" data-caption="${esc(w.zoomCap)}">
+      : `<figure class="media-frame showcase-card__media">
+              <div class="media-frame__body">
+                <button class="studio-zoom" type="button" aria-label="${esc(t.a11y.openLargerPrefix)} ${esc(w.imgAlt)}" data-full="${esc(w.imgFull)}" data-caption="${esc(w.zoomCap)}">
                   <picture><source media="(max-width: 560px)" srcset="${esc(w.imgPhone)}" sizes="100vw"><img src="${esc(w.imgSrc)}" srcset="${esc(w.imgSrcset)}" sizes="(min-width: 1080px) 560px, 100vw" width="${w.imgW}" height="${w.imgH}" loading="lazy" decoding="async" alt="${esc(w.imgAlt)}"></picture>
                 </button>
               </div>
-              <figcaption class="frame__cap mono">${esc(w.figCap)}</figcaption>
+              <figcaption class="media-frame__caption mono">${esc(w.figCap)}</figcaption>
             </figure>`;
     return `
-          <article class="wish">
+          <article class="showcase-card">
             ${media}
-            <div class="wish__body">
-              <div class="wish__meta-row mono">${wishBadge}</div>
-              <p class="wish__ask"><span class="mono">${esc(t.s3.requestLabel)}</span> ${esc(w.ask)}</p>
+            <div class="showcase-card__body">
+              <div class="showcase-card__meta mono">${wishBadge}</div>
+              <p class="showcase-card__ask"><span class="mono">${esc(t.s3.requestLabel)}</span> ${esc(w.ask)}</p>
               <h3>${esc(w.title)}</h3>
               <p>${I(w.body)}</p>
-              <ul class="ind__cmds mono" aria-label="${esc(t.a11y.commands)}">${w.cmds.map((c) => `<li${wishPrevSet.has(c) ? ' class="is-preview-cmd"' : ''}>${esc(c)}</li>`).join('')}</ul>
+              <ul class="cmd-tags mono" aria-label="${esc(t.a11y.commands)}">${w.cmds.map((c) => `<li${wishPrevSet.has(c) ? ' class="is-preview-cmd"' : ''}>${esc(c)}</li>`).join('')}</ul>
             </div>
           </article>`;
   }).join('');
 
   const issueBanner = config.links?.issues
-    ? `<p class="ind__note"><a href="${esc(config.links.issues)}" rel="noopener">${esc(t.s3.requestCta)}</a></p>`
-    : `<p class="ind__note">${esc(t.s3.requestCtaFallback)} <a href="${esc(changelogHref)}">${esc(t.s3.changelogLink)}</a></p>`;
+    ? `<p class="band-note"><a href="${esc(config.links.issues)}" rel="noopener">${esc(t.s3.requestCta)}</a></p>`
+    : `<p class="band-note">${esc(t.s3.requestCtaFallback)} <a href="${esc(changelogHref)}">${esc(t.s3.changelogLink)}</a></p>`;
 
   const videoList = videosData?.videos || [];
   const videoCats = videosData?.categories || [];
@@ -589,19 +611,19 @@ export function renderHomePage({ t, lang, config, vars, featuresData, videosData
       stepsLabel: t.s3.videosStepsLabel,
       tracks,
       t,
-      extraClass: 'wish__fig',
+      extraClass: 'showcase-card__media',
     });
     return `
-          <article class="wish wish--video" id="video-${esc(v.slug)}" data-vcat="${esc(v.category)}">
-            <div class="wish__top mono">
-              <span class="wish__top-pills"><span class="pill">${esc(loc.categoryLabel)}</span>${vidBadge}</span>
-              <span class="wish__dur">${esc(String(v.durationSec))}${esc(t.s3.videosDurationSuffix)}</span>
+          <article class="showcase-card showcase-card--video" id="video-${esc(v.slug)}" data-vcat="${esc(v.category)}">
+            <div class="showcase-card__top mono">
+              <span class="showcase-card__pills"><span class="tag">${esc(loc.categoryLabel)}</span>${vidBadge}</span>
+              <span class="showcase-card__dur">${esc(String(v.durationSec))}${esc(t.s3.videosDurationSuffix)}</span>
             </div>
             ${videoMedia}
-            <div class="wish__body">
+            <div class="showcase-card__body">
               <h3>${esc(loc.title)}</h3>
               <p>${esc(loc.summary)}</p>
-              <ul class="ind__cmds mono" aria-label="${esc(t.a11y.commands)}">${v.commands.map((c) => `<li${vidPrevSet.has(c) ? ' class="is-preview-cmd"' : ''}>${esc(c)}</li>`).join('')}</ul>
+              <ul class="cmd-tags mono" aria-label="${esc(t.a11y.commands)}">${v.commands.map((c) => `<li${vidPrevSet.has(c) ? ' class="is-preview-cmd"' : ''}>${esc(c)}</li>`).join('')}</ul>
             </div>
           </article>`;
   }).join('');
@@ -667,7 +689,6 @@ export function renderHomePage({ t, lang, config, vars, featuresData, videosData
   const occasionalHref = hasDemo ? config.demo.url : '#download';
   const occasionalCta = hasDemo ? t.s2.occasionalCtaDemo : (hasDl ? t.s2.occasionalCtaDl : t.s2.occasionalCtaPre);
 
-  // Section 06 conditional direct project links (shown whenever any link is populated)
   const soloLinks = [];
   if (config.links?.repository) soloLinks.push(`<a href="${esc(config.links.repository)}" rel="noopener">${esc(t.s6.linksRepo)}</a>`);
   if (config.links?.issues) soloLinks.push(`<a href="${esc(config.links.issues)}" rel="noopener">${esc(t.s6.linksIssues)}</a>`);
@@ -677,7 +698,6 @@ export function renderHomePage({ t, lang, config, vars, featuresData, videosData
     ? `<nav class="solo-links mono" aria-label="${esc(t.s6.linksHeading)}">${soloLinks.join(' <span aria-hidden="true">·</span> ')}</nav>`
     : '';
 
-  // Section 07 4-state heading & body
   let s7Title = t.s7.titlePre;
   let s7Lede = t.s7.ledePre;
   if (hasDemo && hasDl) { s7Title = t.s7.titleLiveBoth; s7Lede = t.s7.ledeLiveBoth; }
@@ -690,86 +710,84 @@ export function renderHomePage({ t, lang, config, vars, featuresData, videosData
   const sizeBadge = config.downloads?.primary?.size ? ` · ${esc(config.downloads.primary.size)}` : '';
   const hasSha = Boolean(config.downloads?.primary?.sha256Url);
   const shaLine = hasSha
-    ? `<p class="dl__sum mono"><a href="${esc(config.downloads.primary.sha256Url)}">${esc(t.a11y.sha256)}</a></p>`
+    ? `<p class="download-card__sum mono"><a href="${esc(config.downloads.primary.sha256Url)}">${esc(t.a11y.sha256)}</a></p>`
     : '';
 
   let downloadBodyHtml = '';
   if (!isLive) {
     downloadBodyHtml = `
-        <div class="dl">
-          <div class="dl__card">
-            <p class="mono dl__ver">Desk2D v${esc(config.release.version)} · ${esc(t.changelogPage.releasedLabelPre)}</p>
+        <div class="download-grid">
+          <div class="download-card">
+            <p class="mono download-card__ver">Desk2D v${esc(config.release.version)} · ${esc(t.changelogPage.releasedLabelPre)}</p>
             <h3>${I(t.s7.preCardTitle)}</h3>
-            <ul class="ticks ticks--tight">
+            <ul class="tick-list tick-list--tight">
               ${t.s7.preItems.map((it) => `<li>${esc(it)}</li>`).join('\n              ')}
             </ul>
-            <p class="dl__note">${esc(t.s7.autosaveNote)}</p>
+            <p class="download-card__note">${esc(t.s7.autosaveNote)}</p>
           </div>
         </div>`;
   } else {
     const browserBlock = hasDemo
-      ? `<div class="dl__try dl__try--stack">
+      ? `<div class="download-banner">
             <div>
               <h3>${esc(t.s7.browserTitle)}</h3>
-              <p class="dl__meta mono">${esc(lang === 'da' ? config.release.browserPlatformDa : config.release.browserPlatform)}</p>
+              <p class="download-card__meta mono">${esc(lang === 'da' ? config.release.browserPlatformDa : config.release.browserPlatform)}</p>
               <p>${esc(t.s7.browserBody)}</p>
             </div>
             <div><a class="btn btn--primary btn--lg" href="${esc(config.demo.url)}">${APP_ICON} ${esc(t.s7.browserBtn)}</a></div>
           </div>`
       : '';
     const winBlock = hasDl
-      ? `<div class="dl__card">
-            <div class="dl__head">
+      ? `<div class="download-card">
+            <div class="download-card__head">
               <div>
-                <p class="mono dl__ver">Desk2D ${esc(config.release.version)} · ${esc(config.release.date)}${sizeBadge}</p>
+                <p class="mono download-card__ver">Desk2D ${esc(config.release.version)} · ${esc(config.release.date)}${sizeBadge}</p>
                 <h3>${I(t.s7.winTitle)}</h3>
-                <p class="dl__meta mono">${esc(lang === 'da' ? config.release.platformDa : config.release.platform)} · ${esc(config.release.license)}</p>
+                <p class="download-card__meta mono">${esc(lang === 'da' ? config.release.platformDa : config.release.platform)} · ${esc(config.release.license)}</p>
               </div>
               <a class="btn btn--primary btn--lg" href="${esc(config.downloads.primary.url)}" download>${DL_ICON} ${I(t.s7.winBtn)}</a>
             </div>
             ${shaLine}
-            <ol class="steps">
+            <ol class="step-list">
               ${t.s7.winSteps.map((st, idx) => `<li><span class="mono">0${idx + 1}</span><div>${esc(st)}</div></li>`).join('\n              ')}
             </ol>
-            <p class="dl__note">${esc(hasSha ? t.s7.smartScreenNoteWithSha : t.s7.smartScreenNoteNoSha)}</p>
+            <p class="download-card__note">${esc(hasSha ? t.s7.smartScreenNoteWithSha : t.s7.smartScreenNoteNoSha)}</p>
           </div>`
       : '';
 
-    // Channel-specific GPL source & requirements block rendered in ALL live modes (browser-only, ZIP-only, or both)
     const moreCells = [];
     if (hasDemo) {
       const demoSrcLink = config.demo.sourceUrl
         ? `<a href="${esc(config.demo.sourceUrl)}"${config.demo.sourceUrl.startsWith('http') ? ' rel="noopener"' : ''}>${esc(t.s7.sourceLink)}</a>. `
         : '';
-      moreCells.push(`<div><h4 class="mini mono">${esc(t.s7.browserSourceLabel)}</h4><p>${demoSrcLink}${esc(demoSourceNote)}</p></div>`);
+      moreCells.push(`<div><h4 class="label mono">${esc(t.s7.browserSourceLabel)}</h4><p>${demoSrcLink}${esc(demoSourceNote)}</p></div>`);
     } else {
-      moreCells.push(`<div><h4 class="mini mono">${esc(t.s7.browserTitle)}</h4><p>${esc(t.s7.pendingDemoNote)}</p></div>`);
+      moreCells.push(`<div><h4 class="label mono">${esc(t.s7.browserTitle)}</h4><p>${esc(t.s7.pendingDemoNote)}</p></div>`);
     }
     if (hasDl) {
       const winSrcLink = config.downloads.primary.sourceUrl
         ? `<a href="${esc(config.downloads.primary.sourceUrl)}"${config.downloads.primary.sourceUrl.startsWith('http') ? ' rel="noopener"' : ''}>${esc(t.s7.sourceLink)}</a>. `
         : '';
-      moreCells.push(`<div><h4 class="mini mono">${esc(t.s7.winSourceLabel)}</h4><p>${winSrcLink}${esc(winSourceNote)}</p></div>`);
+      moreCells.push(`<div><h4 class="label mono">${esc(t.s7.winSourceLabel)}</h4><p>${winSrcLink}${esc(winSourceNote)}</p></div>`);
       const inst = config.downloads.installer;
       const instHtml = inst?.url
         ? `<a href="${esc(inst.url)}" download>${esc(t.s7.installerLink)}</a> · <a href="${esc(inst.sha256Url)}">${esc(t.a11y.sha256)}</a> · <a href="${esc(inst.sourceUrl)}"${inst.sourceUrl.startsWith('http') ? ' rel="noopener"' : ''}>${esc(t.s7.sourceLink)}</a>`
         : esc(installerNote);
-      moreCells.push(`<div><h4 class="mini mono">${I(t.s7.installerLabel)}</h4><p>${instHtml}</p></div>`);
+      moreCells.push(`<div><h4 class="label mono">${I(t.s7.installerLabel)}</h4><p>${instHtml}</p></div>`);
     } else {
-      moreCells.push(`<div><h4 class="mini mono">${I(t.s7.winTitle)}</h4><p>${esc(t.s7.pendingWinNote)}</p></div>`);
+      moreCells.push(`<div><h4 class="label mono">${I(t.s7.winTitle)}</h4><p>${esc(t.s7.pendingWinNote)}</p></div>`);
     }
     if (config.links?.repository) {
-      moreCells.push(`<div><h4 class="mini mono">${esc(t.s7.repoLabel)}</h4><p><a href="${esc(config.links.repository)}" rel="noopener">${esc(t.s7.repoLink)}</a></p></div>`);
+      moreCells.push(`<div><h4 class="label mono">${esc(t.s7.repoLabel)}</h4><p><a href="${esc(config.links.repository)}" rel="noopener">${esc(t.s7.repoLink)}</a></p></div>`);
     }
     const reqBody = (hasDemo && hasDl) ? t.s7.reqBodyBoth : (hasDemo ? t.s7.reqBodyDemo : t.s7.reqBodyDl);
-    moreCells.push(`<div><h4 class="mini mono">${esc(t.s7.reqLabel)}</h4><p>${esc(reqBody)}</p></div>`);
+    moreCells.push(`<div><h4 class="label mono">${esc(t.s7.reqLabel)}</h4><p>${esc(reqBody)}</p></div>`);
 
-    downloadBodyHtml = `<div class="dl">${browserBlock}${winBlock}<div class="dl__card dl__more--standalone"><div class="dl__more">${moreCells.join('')}</div><p class="dl__note">${esc(t.s7.autosaveNote)}</p></div></div>`;
+    downloadBodyHtml = `<div class="download-grid">${browserBlock}${winBlock}<div class="download-card download-card--spec"><div class="spec-grid">${moreCells.join('')}</div><p class="download-card__note">${esc(t.s7.autosaveNote)}</p></div></div>`;
   }
 
   const allFaqItems = buildFaqList({ t, config, vars });
 
-  // Channel-accurate hero lede, meta, spec strip, and Section 06 bus-factor card
   const heroLede = (hasDemo && hasDl) ? t.hero.ledeBoth : (hasDemo ? t.hero.ledeDemo : (hasDl ? t.hero.ledeDl : t.hero.ledePre));
   const heroMeta = (hasDemo && hasDl) ? t.hero.metaBoth : (hasDemo ? t.hero.metaDemo : (hasDl ? t.hero.metaDl : t.hero.metaPre));
   const specPlatformVal = (hasDemo && hasDl) ? t.specs.platformValBoth : (hasDemo ? t.specs.platformValDemo : (hasDl ? t.specs.platformValDl : t.specs.platformValPre));
@@ -809,59 +827,44 @@ export function renderHomePage({ t, lang, config, vars, featuresData, videosData
 <body>
 ${renderHeader({ t, lang, slug: '', config })}
   <main id="main">
-    <!-- HERO -->
-    <section class="hero">
-      <div class="wrap hero__grid">
-        <div class="hero__copy">
-          <p class="eyebrow mono"><span class="dot" aria-hidden="true"></span> <span>${I(isLive ? t.hero.eyebrowLive : t.hero.eyebrowPre)}</span></p>
-          <h1 class="hero__title">${I(t.hero.titleLead)}<br><span class="hero__accent">${I(t.hero.titleAccent)}</span></h1>
-          <p class="hero__lede">${I(heroLede)}</p>
-          <div class="hero__actions">${heroActions}</div>
-          <ul class="hero__meta mono" aria-label="${esc(t.a11y.releaseFacts)}">
-            ${heroMeta.map((m) => `<li>${I(m)}</li>`).join('')}
-          </ul>
+    <section class="hero-editorial" aria-labelledby="hero-title">
+      <div class="container">
+        <div class="hero-editorial__grid">
+          <div class="hero-copy">
+            <p class="hero-copy__eyebrow mono"><span class="hero-copy__dot" aria-hidden="true"></span> <span>${I(isLive ? t.hero.eyebrowLive : t.hero.eyebrowPre)}</span></p>
+            <h1 id="hero-title" class="hero-copy__title">${I(t.hero.titleLead)}<br><span class="hero-copy__accent">${I(t.hero.titleAccent)}</span></h1>
+            <p class="hero-copy__lede">${I(heroLede)}</p>
+            <div class="hero-copy__actions">${heroActions}</div>
+            <ul class="hero-copy__facts mono" aria-label="${esc(t.a11y.releaseFacts)}">
+              ${heroMeta.map((m) => `<li>${I(m)}</li>`).join('')}
+            </ul>
+          </div>
+          <aside class="hero-aside" aria-label="${esc(t.a11y.keyFacts)}">
+            <dl class="hero-aside__list">
+              ${specItems.map((s) => `<div class="hero-aside__row"><dd class="hero-aside__val">${I(s.val)}</dd><dt class="hero-aside__key mono">${I(s.key)}</dt></div>`).join('\n              ')}
+            </dl>
+            <ul class="hero-trust mono" aria-label="${esc(t.a11y.keyFacts)}">
+              <li>GPLv3</li><li>100% Local</li><li>DWG / DXF / PDF</li><li>0 Telemetry</li>
+            </ul>
+          </aside>
         </div>
-        <div class="hero__rail" aria-hidden="true">
-          <span class="hero__rail-mark">${BRAND_SVG}</span>
-          <span class="hero__rail-line"></span>
-          <span class="hero__rail-text mono">Desk2D · 2D CAD</span>
-        </div>
-      </div>
-
-      <div class="wrap wrap--wide">
-        <figure class="frame frame--hero">
-          <div class="frame__dim frame__dim--top mono" aria-hidden="true"><span>${I(t.hero.frameDim)}</span></div>
-          <div class="frame__media">
+        <figure class="hero-showcase">
+          <p class="hero-showcase__dim mono" aria-hidden="true">${I(t.hero.frameDim)}</p>
+          <div class="hero-showcase__frame">
             <picture>
               <source media="(max-width: 560px)" srcset="/media/arch-plan-canvas-800.webp 800w, /media/arch-plan-canvas-1360.webp 1360w" sizes="100vw" width="1360" height="960">
               <img src="/media/arch-plan-1600.webp" srcset="/media/arch-plan-960.webp 960w, /media/arch-plan-1600.webp 1600w, /media/arch-plan-2400.webp 2400w" sizes="(min-width: 1340px) 1290px, 100vw" width="2400" height="1350" alt="${I(t.hero.frameAlt)}" fetchpriority="high" decoding="async">
             </picture>
-            <span class="callout callout--ribbon mono" aria-hidden="true">${esc(t.hero.callouts.ribbon)}</span>
-            <span class="callout callout--layers mono" aria-hidden="true">${esc(t.hero.callouts.layers)}</span>
-            <span class="callout callout--props mono" aria-hidden="true">${esc(t.hero.callouts.props)}</span>
-            <span class="callout callout--cmd mono" aria-hidden="true">${esc(t.hero.callouts.cmd)}</span>
           </div>
-          <figcaption class="frame__cap mono">${I(t.hero.frameCap)}</figcaption>
+          <figcaption class="hero-showcase__bar mono"><span>${I(t.hero.frameCap)}</span><span>${I(t.hero.frameDim)}</span></figcaption>
         </figure>
       </div>
     </section>
 
-    <!-- SPEC STRIP -->
-    <section class="specs" aria-label="${esc(t.a11y.keyFacts)}">
-      <div class="wrap specs__grid">
-        ${specItems.map((s) => `<div class="spec"><span class="spec__val">${I(s.val)}</span><span class="spec__key mono">${I(s.key)}</span></div>`).join('\n        ')}
-      </div>
-    </section>
-
-    <!-- 01 FAMILIAR -->
-    <section class="section" id="familiar" aria-labelledby="familiar-title">
-      <div class="wrap">
-        <header class="section__head">
-          <p class="sheet mono"><span>${esc(t.s1.num)}</span> ${esc(t.s1.tag)}</p>
-          <h2 id="familiar-title">${I(t.s1.title)}</h2>
-          <p class="section__lede">${I(t.s1.lede)}</p>
-        </header>
-
+    <section class="band band--canvas" id="familiar" aria-labelledby="familiar-title">
+      <div class="container band__layout">
+        ${bandIndex(t.s1.num, t.s1.tag, 'familiar-title', I(t.s1.title), I(t.s1.lede))}
+        <div class="band__content">
         ${renderVideoFigure({
           src: '/media/command-osnap.mp4',
           poster: '/media/command-osnap-poster.webp',
@@ -872,113 +875,98 @@ ${renderHeader({ t, lang, slug: '', config })}
           figCap: t.s1.videoCap,
           transcript: t.s1.videoTranscript,
           t,
-          extraClass: 'frame--cmd',
+          extraClass: 'manual-video',
         })}
-
-        <div class="keys">
-          <div class="keys__aliases">
-            <h3 class="mini mono">${esc(t.s1.aliasesTitle)}</h3>
-            <ul class="keycaps" aria-label="${esc(t.a11y.aliases)}">
+        <div class="manual-grid">
+          <div class="manual-col">
+            <h3 class="label mono">${esc(t.s1.aliasesTitle)}</h3>
+            <ul class="key-grid" aria-label="${esc(t.a11y.aliases)}">
               ${KEYCAPS.map(([k, lbl]) => {
                 const isExp = globalPreviewSet.has(lbl);
-                return `<li${isExp ? ' class="is-preview-cmd"' : ''}><kbd>${esc(k)}</kbd><span>${esc(lbl)}${isExp ? ` <em class="keycap-exp mono">${esc(t.s2.tabExpShort)}</em>` : ''}</span></li>`;
+                return `<li${isExp ? ' class="is-preview-cmd"' : ''}><kbd>${esc(k)}</kbd><span>${esc(lbl)}${isExp ? ` <em class="key-grid__flag mono">${esc(t.s2.tabExpShort)}</em>` : ''}</span></li>`;
               }).join('')}
             </ul>
           </div>
-          <div class="keys__fkeys">
-            <h3 class="mini mono">${esc(t.s1.fkeysTitle)}</h3>
-            <ul class="fkeys" aria-label="${esc(t.a11y.fkeys)}">
+          <div class="manual-col">
+            <h3 class="label mono">${esc(t.s1.fkeysTitle)}</h3>
+            <ul class="fkey-list" aria-label="${esc(t.a11y.fkeys)}">
               ${fkeys.map(([k, lbl]) => `<li><kbd>${esc(k)}</kbd><span>${esc(lbl)}</span></li>`).join('')}
             </ul>
-            <p class="note">${I(t.s1.fkeysNote)}</p>
+            <p class="band-note">${I(t.s1.fkeysNote)}</p>
           </div>
         </div>
-
-        <div class="cards cards--3">
+        <div class="editorial-cards editorial-cards--3">
           ${t.s1.cards.map((c) => {
             const cBadge = renderMaturityPill(c._maturity);
-            return `<article class="card">${cBadge ? `<div class="card__top mono">${cBadge}</div>` : ''}<h3>${I(c.title)}</h3><p>${I(c.body)}</p></article>`;
+            return `<article class="editorial-card">${cBadge ? `<div class="editorial-card__top mono">${cBadge}</div>` : ''}<h3>${I(c.title)}</h3><p>${I(c.body)}</p></article>`;
           }).join('\n          ')}
+        </div>
         </div>
       </div>
     </section>
 
-    <!-- 02 TRADES -->
-    <section class="section section--alt" id="trades" aria-labelledby="trades-title">
-      <div class="wrap">
-        <header class="section__head">
-          <p class="sheet mono"><span>${esc(t.s2.num)}</span> ${esc(t.s2.tag)}</p>
-          <h2 id="trades-title">${I(t.s2.title)}</h2>
-          <p class="section__lede">${I(t.s2.lede)}</p>
-        </header>
-        ${previewNoticeHtml}
-
-        <div class="ind">
-          <div class="ind__tabs" role="tablist" aria-label="${esc(t.s2.tabsAria)}">
+    <section class="band band--subtle" id="trades" aria-labelledby="trades-title">
+      <div class="container band__layout">
+        ${bandIndex(t.s2.num, t.s2.tag, 'trades-title', I(t.s2.title), I(t.s2.lede), previewNoticeHtml)}
+        <div class="band__content">
+        <div class="studio">
+          <div class="studio-tabs" role="tablist" aria-label="${esc(t.s2.tabsAria)}">
             ${tradeTabs}
           </div>
           ${tradePanels}
         </div>
-
-        <div class="callout-grid">
-          <div class="callout-bar">
+        <div class="split-panels">
+          <article class="split-panel">
             <div>
-              <div class="wood-head"><h3>${esc(t.s2.woodTitle)}</h3>${renderMaturityPill(t.s2._woodMaturity)}</div>
+              <div class="split-panel__head"><h3>${esc(t.s2.woodTitle)}</h3>${renderMaturityPill(t.s2._woodMaturity)}</div>
               <p>${esc(woodBody)}</p>
-              <ul class="ind__cmds mono" aria-label="${esc(t.a11y.commands)}">${t.s2.woodCmds.map((c) => `<li${(t.s2._woodPreviewCommands || []).includes(c) ? ' class="is-preview-cmd"' : ''}>${esc(c)}</li>`).join('')}</ul>
+              <ul class="cmd-tags mono" aria-label="${esc(t.a11y.commands)}">${t.s2.woodCmds.map((c) => `<li${(t.s2._woodPreviewCommands || []).includes(c) ? ' class="is-preview-cmd"' : ''}>${esc(c)}</li>`).join('')}</ul>
             </div>
-            <div class="callout-bar__actions">
-              <a class="btn btn--ghost" href="#video-v4-joinery-dogbone-cutlist">${esc(t.s2.woodVideoLink)}</a>
-              <a class="btn btn--ghost" href="${esc(featuresHref)}#feat-joinery-cutlist">${esc(t.s2.woodLink)}</a>
+            <div class="split-panel__actions">
+              <a class="btn btn--quiet" href="#video-v4-joinery-dogbone-cutlist">${esc(t.s2.woodVideoLink)}</a>
+              <a class="btn btn--quiet" href="${esc(featuresHref)}#feat-joinery-cutlist">${esc(t.s2.woodLink)}</a>
             </div>
-          </div>
-          <div class="callout-bar">
+          </article>
+          <article class="split-panel">
             <div>
               <h3>${esc(t.s2.occasionalTitle)}</h3>
               <p>${esc(occasionalBody)}</p>
             </div>
-            <a class="btn btn--ghost" href="${esc(occasionalHref)}">${esc(occasionalCta)}</a>
-          </div>
+            <a class="btn btn--quiet" href="${esc(occasionalHref)}">${esc(occasionalCta)}</a>
+          </article>
+        </div>
         </div>
       </div>
     </section>
 
-    <!-- 03 HIGHLIGHTS + REAL CAPTURES -->
-    <section class="section" id="wishes" aria-labelledby="wishes-title">
-      <div class="wrap">
-        <header class="section__head">
-          <p class="sheet mono"><span>${esc(t.s3.num)}</span> ${esc(t.s3.tag)}</p>
-          <h2 id="wishes-title">${I(t.s3.title)}</h2>
-          <p class="section__lede">${I(t.s3.lede)}</p>
-        </header>
-        ${previewNoticeHtml}
-
-        <div class="latest-band">
-          <div class="latest-band__head">
-            <h3 class="mini mono">${esc(t.s3.latestHeading)}</h3>
-            <div class="latest-band__links mono">
+    <section class="band band--canvas" id="wishes" aria-labelledby="wishes-title">
+      <div class="container band__layout">
+        ${bandIndex(t.s3.num, t.s3.tag, 'wishes-title', I(t.s3.title), I(t.s3.lede), previewNoticeHtml)}
+        <div class="band__content">
+        <div class="showcase-block">
+          <div class="showcase-block__head">
+            <h3 class="label mono">${esc(t.s3.latestHeading)}</h3>
+            <div class="showcase-block__links mono">
               <a href="${esc(featuresHref)}">${esc(t.s3.allFeaturesLink)}</a>
               <a href="${esc(changelogHref)}">${esc(t.s3.changelogLink)}</a>
             </div>
           </div>
-          <div class="cards cards--2">
+          <div class="editorial-cards editorial-cards--2">
             ${featuredCards}
           </div>
         </div>
-
-        <div class="wishes-band">
-          <div class="wishes-band__head">
-            <h3 class="mini mono">${esc(t.s3.capturesHeading)}</h3>
+        <div class="showcase-block">
+          <div class="showcase-block__head">
+            <h3 class="label mono">${esc(t.s3.capturesHeading)}</h3>
           </div>
-          <div class="wishes">
+          <div class="bento-grid">
             ${wishesHtml}
           </div>
         </div>
-
-        <div class="videos-band" id="forum-videos">
-          <div class="videos-band__head">
-            <h3 class="mini mono">${esc(t.s3.videosHeading)}</h3>
-            <p class="videos-band__lede">${esc(t.s3.videosLede)}</p>
+        <div class="showcase-block" id="forum-videos">
+          <div class="showcase-block__head">
+            <h3 class="label mono">${esc(t.s3.videosHeading)}</h3>
+            <p class="showcase-block__lede">${esc(t.s3.videosLede)}</p>
           </div>
           <div class="videos-filter" data-video-filter>
             <div class="filter-chips" role="group" aria-label="${esc(t.s3.videosFilterAria)}">
@@ -986,42 +974,36 @@ ${renderHeader({ t, lang, slug: '', config })}
             </div>
             <p class="filter-status mono" role="status" aria-live="polite" data-video-status data-msg-many="${esc(t.s3.videosStatusMany)}"></p>
           </div>
-          <div class="wishes" data-video-grid>
+          <div class="bento-grid" data-video-grid>
             ${forumVideosHtml}
           </div>
         </div>
         ${issueBanner}
+        </div>
       </div>
     </section>
 
-    <!-- 04 FORMATS & SPEED -->
-    <section class="section section--alt" id="formats" aria-labelledby="formats-title">
-      <div class="wrap">
-        <header class="section__head">
-          <p class="sheet mono"><span>${esc(t.s4.num)}</span> ${esc(t.s4.tag)}</p>
-          <h2 id="formats-title">${I(t.s4.title)}</h2>
-          <p class="section__lede">${I(t.s4.lede)}</p>
-        </header>
-
-        <div class="formats">
+    <section class="band band--subtle" id="formats" aria-labelledby="formats-title">
+      <div class="container band__layout">
+        ${bandIndex(t.s4.num, t.s4.tag, 'formats-title', I(t.s4.title), I(t.s4.lede))}
+        <div class="band__content">
+        <div class="formats-grid">
           <div>
-            <dl class="fmt">
+            <dl class="spec-table">
               ${t.s4.formats.map((f) => `<div><dt class="mono">${esc(f.dt)}</dt><dd>${esc(f.dd)}</dd></div>`).join('\n              ')}
             </dl>
-            <div class="honesty-box">
-              <h3 class="mini mono">${esc(t.s4.honestyTitle)}</h3>
+            <div class="honesty-note">
+              <h3 class="label mono">${esc(t.s4.honestyTitle)}</h3>
               <p>${esc(t.s4.honestyBody)}</p>
             </div>
           </div>
-
-          <figure class="frame frame--paper">
-            <div class="frame__media frame__media--paper">
+          <figure class="media-frame media-frame--paper">
+            <div class="media-frame__body media-frame__body--paper">
               <img src="/media/pdf-export-1600.webp" srcset="/media/pdf-export-960.webp 960w, /media/pdf-export-1600.webp 1600w" sizes="(min-width: 1000px) 560px, 100vw" width="1600" height="1131" loading="lazy" decoding="async" alt="${esc(t.s4.pdfAlt)}">
             </div>
-            <figcaption class="frame__cap mono"><span>${esc(t.s4.pdfCap)} · <a href="/media/bearing-housing-bh62-desk2d-export.pdf" download="bearing-housing-bh62-desk2d-export.pdf">${esc(t.s4.pdfDownload)}</a></span></figcaption>
+            <figcaption class="media-frame__caption mono"><span>${esc(t.s4.pdfCap)} · <a href="/media/bearing-housing-bh62-desk2d-export.pdf" download="bearing-housing-bh62-desk2d-export.pdf">${esc(t.s4.pdfDownload)}</a></span></figcaption>
           </figure>
         </div>
-
         <div class="speed-block" id="performance">
           <div class="speed-block__head">
             <h3>${esc(t.s4.speedTitle)}</h3>
@@ -1037,22 +1019,19 @@ ${renderHeader({ t, lang, slug: '', config })}
             figCap: t.s4.speedVideoCap,
             transcript: t.s4.speedVideoTranscript,
             t,
-            extraClass: 'frame--wide',
+            extraClass: 'speed-video',
             topDim: t.s4.speedVideoDim,
           })}
           <p class="footnote">${esc(t.s4.speedFoot)}</p>
         </div>
+        </div>
       </div>
     </section>
 
-    <!-- 05 COMPARE -->
-    <section class="section" id="compare" aria-labelledby="compare-title">
-      <div class="wrap">
-        <header class="section__head">
-          <p class="sheet mono"><span>${esc(t.s5.num)}</span> ${esc(t.s5.tag)}</p>
-          <h2 id="compare-title">${I(t.s5.title)}</h2>
-          <p class="section__lede">${I(t.s5.lede)}</p>
-        </header>
+    <section class="band band--canvas" id="compare" aria-labelledby="compare-title">
+      <div class="container band__layout">
+        ${bandIndex(t.s5.num, t.s5.tag, 'compare-title', I(t.s5.title), I(t.s5.lede))}
+        <div class="band__content">
         <div class="cmp-legend" role="group" aria-label="${esc(t.s5.legendTitle)}">
           <span class="cmp-legend__title mono">${esc(t.s5.legendTitle)}</span>
           ${compareLegend}
@@ -1064,9 +1043,9 @@ ${renderHeader({ t, lang, slug: '', config })}
             <span id="compare-search-help" class="filter-help">${esc(t.s5.searchHelp)}</span>
           </div>
           <div class="cmp-controls__actions">
-            <button class="btn btn--sm btn--ghost" type="button" data-cmp-expand>${esc(t.s5.expandAll)}</button>
-            <button class="btn btn--sm btn--ghost" type="button" data-cmp-collapse>${esc(t.s5.collapseAll)}</button>
-            <button class="btn btn--sm btn--ghost" type="button" data-cmp-reset hidden>${esc(t.s5.resetSearch)}</button>
+            <button class="btn btn--sm btn--quiet" type="button" data-cmp-expand>${esc(t.s5.expandAll)}</button>
+            <button class="btn btn--sm btn--quiet" type="button" data-cmp-collapse>${esc(t.s5.collapseAll)}</button>
+            <button class="btn btn--sm btn--quiet" type="button" data-cmp-reset hidden>${esc(t.s5.resetSearch)}</button>
           </div>
         </div>
         <p class="filter-status cmp-status mono" role="status" aria-live="polite" data-cmp-status data-total="${totalCompareRows}" data-msg-all="${esc(statusAllMsg)}" data-msg-match="${esc(t.s5.statusMatch)}" data-msg-zero="${esc(t.s5.statusZero)}" data-rows-suffix="${esc(t.s5.rowsSuffix)}"></p>
@@ -1087,72 +1066,62 @@ ${renderHeader({ t, lang, slug: '', config })}
           </table>
         </div>
         <p class="footnote cmp-sources">${esc(t.s5.sourcesLabel)} ${t.s5.sources.map((s) => `<a href="${esc(s.url)}" rel="noopener">${esc(s.label)}</a>`).join(' · ')}</p>
+        </div>
       </div>
     </section>
 
-    <!-- 06 SOLO DEV + PRIVACY -->
-    <section class="section section--privacy" id="privacy" aria-labelledby="solo-title">
-      <div class="wrap">
-        <header class="section__head">
-          <p class="sheet mono"><span>${esc(t.s6.num)}</span> ${esc(t.s6.tag)}</p>
-          <h2 id="solo-title">${I(t.s6.title)}</h2>
-          <p class="solo-about">${I(t.s6.aboutOle)}</p>
-          <p class="section__lede">${I(t.s6.lede)}</p>
-        </header>
-
-        <div class="cards cards--3">
-          ${s6Cards.map((c) => `<article class="card"><h3>${esc(c.title)}</h3><ul class="ticks ticks--tight">${c.items.map((it) => `<li>${esc(it)}</li>`).join('')}</ul></article>`).join('\n          ')}
+    <section class="band band--subtle" id="privacy" aria-labelledby="solo-title">
+      <div class="container band__layout">
+        ${bandIndex(t.s6.num, t.s6.tag, 'solo-title', I(t.s6.title), I(t.s6.lede), `<p class="band__about">${I(t.s6.aboutOle)}</p>`)}
+        <div class="band__content">
+        <div class="editorial-cards editorial-cards--3">
+          ${s6Cards.map((c) => `<article class="editorial-card"><h3>${esc(c.title)}</h3><ul class="tick-list tick-list--tight">${c.items.map((it) => `<li>${esc(it)}</li>`).join('')}</ul></article>`).join('\n          ')}
         </div>
         ${soloLinksHtml}
-
-        <div class="privacy privacy--compact">
-          <div class="privacy__stamp" aria-hidden="true">
+        <div class="privacy-panel">
+          <div class="privacy-panel__stamp" aria-hidden="true">
             <svg viewBox="0 0 120 120"><circle cx="60" cy="60" r="56" fill="none" stroke="currentColor" stroke-width="1"/><circle cx="60" cy="60" r="44" fill="none" stroke="currentColor" stroke-width="1" stroke-dasharray="3 4"/><text x="60" y="56" text-anchor="middle" class="stamp__big">0</text><text x="60" y="76" text-anchor="middle" class="stamp__small">COOKIES</text></svg>
           </div>
           <div>
             <h3>${esc(t.s6.privacyHeading)}</h3>
-            <p class="section__lede">${esc(t.s6.privacySub)}</p>
-            <div class="privacy__cols">
+            <p class="privacy-panel__sub">${esc(t.s6.privacySub)}</p>
+            <div class="privacy-panel__cols">
               <div>
-                <h4 class="mini mono">${esc(t.s6.privacySiteTitle)}</h4>
-                <ul class="ticks ticks--tight">${t.s6.privacySite.map((li) => `<li>${esc(li)}</li>`).join('')}</ul>
+                <h4 class="label mono">${esc(t.s6.privacySiteTitle)}</h4>
+                <ul class="tick-list tick-list--tight">${t.s6.privacySite.map((li) => `<li>${esc(li)}</li>`).join('')}</ul>
               </div>
               <div>
-                <h4 class="mini mono">${esc(t.s6.privacyAppTitle)}</h4>
-                <ul class="ticks ticks--tight">${t.s6.privacyApp.map((li) => `<li>${esc(li)}</li>`).join('')}</ul>
+                <h4 class="label mono">${esc(t.s6.privacyAppTitle)}</h4>
+                <ul class="tick-list tick-list--tight">${t.s6.privacyApp.map((li) => `<li>${esc(li)}</li>`).join('')}</ul>
               </div>
             </div>
           </div>
         </div>
+        </div>
       </div>
     </section>
 
-    <!-- 07 GET DESK2D -->
-    <section class="section" id="download" aria-labelledby="download-title">
-      <div class="wrap">
-        <header class="section__head">
-          <p class="sheet mono"><span>${esc(t.s7.num)}</span> ${esc(t.s7.tag)}</p>
-          <h2 id="download-title">${I(s7Title)}</h2>
-          <p class="section__lede">${I(s7Lede)}</p>
-        </header>
+    <section class="band band--canvas" id="download" aria-labelledby="download-title">
+      <div class="container band__layout">
+        ${bandIndex(t.s7.num, t.s7.tag, 'download-title', I(s7Title), I(s7Lede))}
+        <div class="band__content">
         ${downloadBodyHtml}
+        </div>
       </div>
     </section>
 
-    <!-- 08 FAQ -->
-    <section class="section section--alt" id="faq" aria-labelledby="faq-title">
-      <div class="wrap faq">
-        <header class="section__head section__head--left">
-          <p class="sheet mono"><span>${esc(t.s8.num)}</span> ${esc(t.s8.tag)}</p>
-          <h2 id="faq-title">${I(t.s8.title)}</h2>
-        </header>
-        <div class="faq__list">
+    <section class="band band--subtle" id="faq" aria-labelledby="faq-title">
+      <div class="container band__layout band__layout--faq">
+        ${bandIndex(t.s8.num, t.s8.tag, 'faq-title', I(t.s8.title), '')}
+        <div class="band__content">
+        <div class="faq-list">
           ${allFaqItems.map((it) => `<details><summary>${esc(it.q)}</summary><p>${esc(it.a)}</p></details>`).join('\n          ')}
+        </div>
         </div>
       </div>
     </section>
   </main>
-${renderFooter({ t, lang, slug: '', config, vars, sheetLabel: '1 / 3', includeLightbox: true })}`;
+${renderFooter({ t, lang, slug: '', config, vars, includeLightbox: true })}`;
 }
 
 export function renderFeaturesPage({ t, lang, config, vars, featuresData, jsonLdTag }) {
@@ -1179,23 +1148,23 @@ export function renderFeaturesPage({ t, lang, config, vars, featuresData, jsonLd
     const catText = cat ? `${cat[lang].short} ${cat[lang].label}` : '';
     const searchBlob = `${loc.title} ${loc.summary} ${loc.audience} ${catText} v${item.since} ${item.commands.join(' ')}`.toLowerCase();
     const partialBadge = item.status === 'partial'
-      ? `<span class="pill pill--warn">${esc(t.featuresPage.statusPartial)}</span>`
+      ? `<span class="tag tag--warn">${esc(t.featuresPage.statusPartial)}</span>`
       : '';
     const previewSet = new Set(item._previewCommands || []);
     const maturityBadge = (item.status === 'preview' || item._maturity === 'preview')
-      ? `<span class="pill pill--exp">${esc(t.featuresPage.statusPreview)}</span>`
+      ? `<span class="tag tag--preview">${esc(t.featuresPage.statusPreview)}</span>`
       : (item._maturity === 'mixed'
-          ? `<span class="pill pill--exp">${esc(t.featuresPage.statusMixed)}</span>`
+          ? `<span class="tag tag--preview">${esc(t.featuresPage.statusMixed)}</span>`
           : '');
     const videoLink = item.videoSlug
-      ? `<p class="card__video mono"><a href="${esc(home)}#video-${esc(item.videoSlug)}">${esc(t.featuresPage.watchVideo)}</a></p>`
+      ? `<p class="feature-card__video mono"><a href="${esc(home)}#video-${esc(item.videoSlug)}">${esc(t.featuresPage.watchVideo)}</a></p>`
       : '';
     return `
-        <article class="card card--feature" id="feat-${esc(item.id)}" data-cat="${esc(item.category)}" data-search="${esc(searchBlob)}">
-          <div class="card__top mono"><span class="pill">${esc(loc.audience)}</span>${partialBadge}${maturityBadge}<span class="ver-tag">${esc(t.featuresPage.sincePrefix)}${esc(item.since)}</span></div>
+        <article class="feature-card" id="feat-${esc(item.id)}" data-cat="${esc(item.category)}" data-search="${esc(searchBlob)}">
+          <div class="feature-card__top mono"><span class="tag">${esc(loc.audience)}</span>${partialBadge}${maturityBadge}<span class="feature-card__ver">${esc(t.featuresPage.sincePrefix)}${esc(item.since)}</span></div>
           <h2>${esc(loc.title)}</h2>
           <p>${esc(loc.summary)}</p>
-          <ul class="ind__cmds mono" aria-label="${esc(t.a11y.commands)}">${item.commands.map((c) => `<li${previewSet.has(c) ? ' class="is-preview-cmd"' : ''}>${esc(c)}</li>`).join('')}</ul>
+          <ul class="cmd-tags mono" aria-label="${esc(t.a11y.commands)}">${item.commands.map((c) => `<li${previewSet.has(c) ? ' class="is-preview-cmd"' : ''}>${esc(c)}</li>`).join('')}</ul>
           ${videoLink}
         </article>`;
   }).join('');
@@ -1213,15 +1182,16 @@ export function renderFeaturesPage({ t, lang, config, vars, featuresData, jsonLd
 <body>
 ${renderHeader({ t, lang, slug: 'features', config })}
   <main id="main">
-    <section class="section subhero">
-      <div class="wrap">
-        <p class="subnav mono"><a href="${esc(home)}">${esc(t.featuresPage.backHome)}</a> · <a href="${esc(home)}#forum-videos">${esc(t.featuresPage.jumpVideos)}</a> · <a href="${esc(changelogHref)}">${esc(t.featuresPage.viewChangelog)}</a></p>
-        <header class="section__head section__head--left">
-          <p class="sheet mono"><span>${esc(vars.stats.commands)}</span> ${esc(t.featuresPage.tag)}</p>
-          <h1>${esc(t.featuresPage.title)}</h1>
-          <p class="section__lede">${I(t.featuresPage.lede)}</p>
-        </header>
-
+    <section class="page-hero">
+      <div class="container">
+        <p class="crumbs mono"><a href="${esc(home)}">${esc(t.featuresPage.backHome)}</a> · <a href="${esc(home)}#forum-videos">${esc(t.featuresPage.jumpVideos)}</a> · <a href="${esc(changelogHref)}">${esc(t.featuresPage.viewChangelog)}</a></p>
+        <div class="page-hero__grid">
+          <div>
+            <p class="band__kicker mono"><span class="band__num">${esc(vars.stats.commands)}</span> ${esc(t.featuresPage.tag)}</p>
+            <h1>${esc(t.featuresPage.title)}</h1>
+          </div>
+          <p class="page-hero__lede">${I(t.featuresPage.lede)}</p>
+        </div>
         <div class="filter-bar" data-feature-filter>
           <div class="filter-chips" role="group" aria-label="${esc(t.featuresPage.tag)}">
             ${catButtons}
@@ -1234,17 +1204,16 @@ ${renderHeader({ t, lang, slug: 'features', config })}
         </div>
         <div class="filter-status-row">
           <p class="filter-status mono" role="status" aria-live="polite" data-feature-status data-msg-zero="${esc(t.a11y.resultsZero)}" data-msg-one="${esc(t.a11y.resultsOne)}" data-msg-many="${esc(t.a11y.resultsMany)}"></p>
-          <button class="btn btn--sm btn--ghost filter-reset" type="button" data-feature-reset hidden>${esc(t.a11y.resetFilter)}</button>
+          <button class="btn btn--sm btn--quiet filter-reset" type="button" data-feature-reset hidden>${esc(t.a11y.resetFilter)}</button>
         </div>
-
-        <div class="cards cards--2 feature-grid" data-feature-grid>
+        <div class="editorial-cards editorial-cards--2 feature-grid" data-feature-grid>
           ${cards}
         </div>
         ${renderSubpageCta({ t, lang, config, vars })}
       </div>
     </section>
   </main>
-${renderFooter({ t, lang, slug: 'features', config, vars, sheetLabel: '2 / 3', includeLightbox: false })}`;
+${renderFooter({ t, lang, slug: 'features', config, vars, includeLightbox: false })}`;
 }
 
 export function renderChangelogPage({ t, lang, config, vars, releasesData, jsonLdTag }) {
@@ -1254,7 +1223,7 @@ export function renderChangelogPage({ t, lang, config, vars, releasesData, jsonL
   const isLive = Boolean(config.demo?.url || config.downloads?.primary?.url);
 
   const jumpNav = releasesData.releases.length >= 3
-    ? `<nav class="rel-jump mono" aria-label="${esc(t.a11y.jumpToVersion)}">${releasesData.releases.map((r) => `<a href="#v${esc(r.version)}">v${esc(r.version)}</a>`).join(' · ')}</nav>`
+    ? `<nav class="release-jump mono" aria-label="${esc(t.a11y.jumpToVersion)}">${releasesData.releases.map((r) => `<a href="#v${esc(r.version)}">v${esc(r.version)}</a>`).join(' · ')}</nav>`
     : '';
 
   const releasesHtml = releasesData.releases.map((rel) => {
@@ -1267,24 +1236,24 @@ export function renderChangelogPage({ t, lang, config, vars, releasesData, jsonL
     const summary = lang === 'da' ? rel.summaryDa : rel.summaryEn;
     const items = rel.highlights.map((h) => {
       const featLink = h.featureId
-        ? `<a class="rel__link mono" href="${esc(featuresHref)}#feat-${esc(h.featureId)}">${esc(t.changelogPage.viewFeatureLink)}</a>`
+        ? `<a class="release-item__link mono" href="${esc(featuresHref)}#feat-${esc(h.featureId)}">${esc(t.changelogPage.viewFeatureLink)}</a>`
         : '';
       return `
-          <li class="rel__item">
-            <div class="rel__item-head">
-              <span class="pill mono">${esc(lang === 'da' ? h.tagDa : h.tagEn)}</span>
-              <ul class="ind__cmds mono" aria-label="${esc(t.a11y.commands)}">${h.commands.map((c) => `<li>${esc(c)}</li>`).join('')}</ul>
+          <li class="release-item">
+            <div class="release-item__head">
+              <span class="tag mono">${esc(lang === 'da' ? h.tagDa : h.tagEn)}</span>
+              <ul class="cmd-tags mono" aria-label="${esc(t.a11y.commands)}">${h.commands.map((c) => `<li>${esc(c)}</li>`).join('')}</ul>
               ${featLink}
             </div>
             <p>${I(lang === 'da' ? h.da : h.en)}</p>
           </li>`;
     }).join('');
     return `
-      <article class="rel" id="v${esc(rel.version)}">
-        <div class="rel__meta mono"><span class="rel__ver">v${esc(rel.version)}</span><span>${esc(statusLabel)} · ${esc(rel.date)}</span></div>
+      <article class="release-entry" id="v${esc(rel.version)}">
+        <div class="release-entry__meta mono"><span class="release-entry__ver">v${esc(rel.version)}</span><span>${esc(statusLabel)} · ${esc(rel.date)}</span></div>
         <h2>${esc(headline)}</h2>
-        <p class="rel__summary">${esc(summary)}</p>
-        <ul class="rel__list">${items}</ul>
+        <p class="release-entry__summary">${esc(summary)}</p>
+        <ul class="release-entry__list">${items}</ul>
       </article>`;
   }).join('\n');
 
@@ -1301,23 +1270,25 @@ export function renderChangelogPage({ t, lang, config, vars, releasesData, jsonL
 <body>
 ${renderHeader({ t, lang, slug: 'changelog', config })}
   <main id="main">
-    <section class="section subhero">
-      <div class="wrap">
-        <p class="subnav mono"><a href="${esc(home)}">${esc(t.changelogPage.backHome)}</a> · <a href="${esc(featuresHref)}">${esc(t.changelogPage.viewFeatures)}</a></p>
-        <header class="section__head section__head--left">
-          <p class="sheet mono"><span>LOG</span> ${esc(t.changelogPage.tag)}</p>
-          <h1>${esc(t.changelogPage.title)}</h1>
-          <p class="section__lede">${esc(t.changelogPage.lede)}</p>
-        </header>
+    <section class="page-hero">
+      <div class="container">
+        <p class="crumbs mono"><a href="${esc(home)}">${esc(t.changelogPage.backHome)}</a> · <a href="${esc(featuresHref)}">${esc(t.changelogPage.viewFeatures)}</a></p>
+        <div class="page-hero__grid">
+          <div>
+            <p class="band__kicker mono"><span class="band__num">LOG</span> ${esc(t.changelogPage.tag)}</p>
+            <h1>${esc(t.changelogPage.title)}</h1>
+          </div>
+          <p class="page-hero__lede">${esc(t.changelogPage.lede)}</p>
+        </div>
         ${jumpNav}
-        <div class="rel-stack">
+        <div class="release-stack">
           ${releasesHtml}
         </div>
         ${renderSubpageCta({ t, lang, config, vars })}
       </div>
     </section>
   </main>
-${renderFooter({ t, lang, slug: 'changelog', config, vars, sheetLabel: '3 / 4', includeLightbox: false })}`;
+${renderFooter({ t, lang, slug: 'changelog', config, vars, includeLightbox: false })}`;
 }
 
 export function renderFeedbackPage({ t, lang, config, vars, jsonLdTag }) {
@@ -1344,14 +1315,16 @@ export function renderFeedbackPage({ t, lang, config, vars, jsonLdTag }) {
 <body>
 ${renderHeader({ t, lang, slug: 'feedback', config })}
   <main id="main">
-    <section class="section subhero">
-      <div class="wrap">
-        <p class="subnav mono"><a href="${esc(home)}">${esc(fp.backHome)}</a> · <a href="${esc(featuresHref)}">${esc(fp.viewFeatures)}</a></p>
-        <header class="section__head section__head--left">
-          <p class="sheet mono"><span>FB</span> ${esc(fp.tag)}</p>
-          <h1>${esc(fp.title)}</h1>
-          <p class="section__lede">${esc(fp.lede)}</p>
-        </header>
+    <section class="page-hero">
+      <div class="container">
+        <p class="crumbs mono"><a href="${esc(home)}">${esc(fp.backHome)}</a> · <a href="${esc(featuresHref)}">${esc(fp.viewFeatures)}</a></p>
+        <div class="page-hero__grid">
+          <div>
+            <p class="band__kicker mono"><span class="band__num">FB</span> ${esc(fp.tag)}</p>
+            <h1>${esc(fp.title)}</h1>
+          </div>
+          <p class="page-hero__lede">${esc(fp.lede)}</p>
+        </div>
 
         <div class="fb-tip">
           <p>${esc(fp.inAppTip)}</p>
@@ -1379,7 +1352,7 @@ ${renderHeader({ t, lang, slug: 'feedback', config })}
           <div id="fb-success" class="fb-success" hidden>
             <h2>${esc(fp.successTitle)}</h2>
             <p class="mono">${esc(fp.successRefPrefix)} <strong id="fb-success-ref"></strong></p>
-            <button type="button" id="fb-another" class="btn btn--ghost">${esc(fp.successAnother)}</button>
+            <button type="button" id="fb-another" class="btn btn--quiet">${esc(fp.successAnother)}</button>
           </div>
 
           <div id="fb-fallback" class="fb-fallback" hidden>
@@ -1388,7 +1361,7 @@ ${renderHeader({ t, lang, slug: 'feedback', config })}
             <p>${esc(fp.fallbackHint)}</p>
             <div class="fb-actions">
               <button type="button" id="fb-fallback-download" class="btn btn--primary">${esc(fp.downloadFallbackBtn)}</button>
-              <button type="button" id="fb-fallback-copy" class="btn btn--ghost">${esc(fp.copySummaryBtn)}</button>
+              <button type="button" id="fb-fallback-copy" class="btn btn--quiet">${esc(fp.copySummaryBtn)}</button>
             </div>
           </div>
 
@@ -1452,7 +1425,7 @@ ${renderHeader({ t, lang, slug: 'feedback', config })}
 
             <div class="fb-actions fb-actions--bar">
               <button type="submit" id="fb-submit" class="btn btn--primary">${esc(fp.submitBug)}</button>
-              <button type="button" id="fb-download-zip" class="btn btn--ghost">${esc(fp.downloadZipBtn)}</button>
+              <button type="button" id="fb-download-zip" class="btn btn--quiet">${esc(fp.downloadZipBtn)}</button>
             </div>
           </form>
         </div>
@@ -1465,8 +1438,8 @@ ${renderFooter({
   slug: 'feedback',
   config,
   vars,
-  sheetLabel: '4 / 4',
   includeLightbox: false,
   extraScripts: '\n  <script src="/assets/feedback.js" defer></script>',
 })}`;
 }
+

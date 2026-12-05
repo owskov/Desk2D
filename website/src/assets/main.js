@@ -7,7 +7,7 @@
   const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
 
   // ---- Section menu (tablets/phones): close on jump, Escape, outside click, and focus leaving menu ----
-  const menu = document.querySelector('.nav__menu');
+  const menu = document.querySelector('.topbar__menu');
   if (menu) {
     menu.addEventListener('click', (e) => { if (e.target.closest('a')) menu.open = false; });
     menu.addEventListener('focusout', (e) => {
@@ -22,7 +22,7 @@
   }
 
   // ---- Trade tabs (WAI-ARIA tabs pattern; without JS all panels stay visible) ----
-  const tablist = document.querySelector('.ind__tabs[role="tablist"]');
+  const tablist = document.querySelector('.studio-tabs[role="tablist"]');
   if (tablist) {
     const tabs = Array.from(tablist.querySelectorAll('[role="tab"]'));
     const panels = tabs.map((t) => document.getElementById(t.getAttribute('aria-controls')));
@@ -204,7 +204,7 @@
     };
 
     window.addEventListener('resize', updateFit);
-    document.querySelectorAll('.shot[data-full], .ind__zoom[data-full]').forEach((btn) => {
+    document.querySelectorAll('.studio-zoom[data-full]').forEach((btn) => {
       btn.addEventListener('click', () => {
         opener = btn;
         const thumb = btn.querySelector('img');
