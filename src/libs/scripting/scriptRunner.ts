@@ -274,7 +274,7 @@ function tokenizeScript(scriptText: string): { tokens: ScriptToken[]; lines: str
 
 const PAPER_SPACE_SAFE_SCRIPT_COMMANDS = new Set([
   'PLOT', 'PUBLISH', 'TILEDPLOT', 'SHEETSET', 'LANGUAGE', 'LAYOUT', 'MVIEW', 'PSPACE', 'MSPACE', 'PAGESETUP',
-  'DWGOUT', 'DXFOUT', 'SVGOUT', 'SAVE', 'HELP', 'UNITS', 'LAYER', '-LAYER', 'PROPERTIES', 'CAL',
+  'DWGOUT', 'DXFOUT', 'SVGOUT', 'SAVE', 'HELP', 'TEXTSCR', 'GRAPHSCR', 'UNITS', 'LAYER', '-LAYER', 'PROPERTIES', 'CAL',
   'UNDO', 'REDO', 'ZE', 'ZA', 'ZW', 'ZOOM', 'PAN', 'ISOPLANE',
   'ORTHO', 'GRID', 'POLAR', 'OSNAP', 'OTRACK', 'DYNMODE', 'LWT',
   'LIST', 'COUNT', 'DIST', 'ID', 'AREA', 'VIEW', 'REGEN', 'REDRAW',
@@ -284,7 +284,7 @@ const PAPER_SPACE_SAFE_SCRIPT_COMMANDS = new Set([
 
 const TRANSPARENT_SCRIPT_COMMANDS = new Set([
   'ORTHO', 'GRID', 'POLAR', 'OSNAP', 'OTRACK', 'DYNMODE', 'LWT',
-  'ZE', 'ZA', 'ZW', 'ZOOM', 'PAN', 'LAYER', '-LAYER', 'CAL',
+  'ZE', 'ZA', 'ZW', 'ZOOM', 'PAN', 'LAYER', '-LAYER', 'CAL', 'TEXTSCR', 'GRAPHSCR',
 ]);
 
 const TOGGLE_ARG_RE = /^(ON|OFF|1|0|T|F|TOGGLE)$/i;

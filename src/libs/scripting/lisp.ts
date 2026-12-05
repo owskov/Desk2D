@@ -1089,7 +1089,7 @@ function flushActiveCommand(ctx: RuntimeCtx): void {
 
 const PAPER_SPACE_SAFE_LISP_COMMANDS = new Set([
   'PLOT', 'PUBLISH', 'LAYOUT', 'MVIEW', 'PSPACE', 'MSPACE', 'PAGESETUP',
-  'DWGOUT', 'DXFOUT', 'SVGOUT', 'SAVE', 'HELP', 'UNITS', 'LAYER', '-LAYER', 'PROPERTIES', 'CAL',
+  'DWGOUT', 'DXFOUT', 'SVGOUT', 'SAVE', 'HELP', 'TEXTSCR', 'GRAPHSCR', 'UNITS', 'LAYER', '-LAYER', 'PROPERTIES', 'CAL',
   'UNDO', 'REDO', 'ZE', 'ZA', 'ZW', 'ZOOM', 'PAN', 'ISOPLANE',
   'ORTHO', 'GRID', 'POLAR', 'OSNAP', 'OTRACK', 'DYNMODE', 'LWT',
   'LIST', 'COUNT', 'DIST', 'ID', 'AREA', 'VIEW', 'REGEN', 'REDRAW',

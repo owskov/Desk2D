@@ -17,6 +17,9 @@ interface CommandBarProps {
   uiLang?: AppLanguage;
   showPreviewFeatures?: boolean;
   inputRef: React.RefObject<HTMLInputElement | null>;
+  historyExpanded?: boolean;
+  onToggleHistory?: () => void;
+  onClearLogs?: () => void;
   onSubmit: (value: string, inputMeta?: CommandPointMeta) => void;
   onOptionClick: (keyword: string) => void;
   onCancel: () => void;
@@ -29,6 +32,9 @@ export const CommandBar: React.FC<CommandBarProps> = ({
   uiLang = 'en',
   showPreviewFeatures = false,
   inputRef,
+  historyExpanded = false,
+  onToggleHistory,
+  onClearLogs,
   onSubmit,
   onOptionClick,
   onCancel,
@@ -38,7 +44,10 @@ export const CommandBar: React.FC<CommandBarProps> = ({
   const [histIdx, setHistIdx] = useState(-1);
   const [selectedAuto, setSelectedAuto] = useState(0);
   const [userPickedAuto, setUserPickedAuto] = useState(false);
+  const [copiedHistory, setCopiedHistory] = useState(false);
   const logEndRef = useRef<HTMLDivElement>(null);
+  const expandedLogEndRef = useRef<HTMLDivElement>(null);
+  const copyTimerRef = useRef<number | null>(null);
 
   const scriptingVisible = isFeatureEnabled('automation_scripting', showPreviewFeatures);
   const isLispExpr = !activeCommand && text.trim().startsWith('(');
@@ -52,6 +61,33 @@ export const CommandBar: React.FC<CommandBarProps> = ({
   useEffect(() => {
     logEndRef.current?.scrollIntoView({ behavior: 'auto' });
   }, [logs]);
+
+  useEffect(() => {
+    if (historyExpanded) {
+      expandedLogEndRef.current?.scrollIntoView({ behavior: 'auto' });
+    }
+  }, [logs, historyExpanded]);
+
+  useEffect(() => {
+    return () => {
+      if (copyTimerRef.current !== null) {
+        window.clearTimeout(copyTimerRef.current);
+      }
+    };
+  }, []);
+
+  const handleCopyHistory = () => {
+    if (logs.length === 0) return;
+    const payload = logs.join('\n');
+    const markCopied = () => {
+      setCopiedHistory(true);
+      if (copyTimerRef.current !== null) window.clearTimeout(copyTimerRef.current);
+      copyTimerRef.current = window.setTimeout(() => setCopiedHistory(false), 1500);
+    };
+    if (navigator.clipboard?.writeText) {
+      navigator.clipboard.writeText(payload).then(markCopied).catch(() => {});
+    }
+  };
 
   useEffect(() => {
     setSelectedAuto(0);
@@ -134,6 +170,69 @@ export const CommandBar: React.FC<CommandBarProps> = ({
 
   return (
     <div className="cad-cli">
+      {/* Expanded Command History Text Window (F2 / TEXTSCR) */}
+      {historyExpanded && (
+        <div
+          className="cli-history-drawer"
+          data-testid="cli-history-expanded"
+          role="region"
+          aria-label={tUi('cli.history.title', uiLang)}
+        >
+          <div className="cli-history-drawer-header">
+            <div className="cli-history-drawer-title">
+              <span>{tUi('cli.history.title', uiLang)}</span>
+              <span className="cli-history-count">{logs.length}</span>
+            </div>
+            <div className="cli-history-drawer-actions">
+              <button
+                type="button"
+                className="cli-history-action-btn"
+                onClick={handleCopyHistory}
+                disabled={logs.length === 0}
+              >
+                {copiedHistory ? tUi('cli.history.copied', uiLang) : tUi('cli.history.copy', uiLang)}
+              </button>
+              {onClearLogs && (
+                <button
+                  type="button"
+                  className="cli-history-action-btn"
+                  onClick={onClearLogs}
+                  disabled={logs.length === 0}
+                >
+                  {tUi('cli.history.clear', uiLang)}
+                </button>
+              )}
+              {onToggleHistory && (
+                <button
+                  type="button"
+                  className="cli-history-action-btn"
+                  onClick={onToggleHistory}
+                  title={tUi('cli.history.collapse', uiLang)}
+                  aria-label={tUi('cli.history.collapse', uiLang)}
+                >
+                  ×
+                </button>
+              )}
+            </div>
+          </div>
+          <div className="cli-history-drawer-body">
+            {logs.length === 0 ? (
+              <div className="cli-history-empty">{tUi('cli.history.empty', uiLang)}</div>
+            ) : (
+              logs.map((line, i) => (
+                <div
+                  key={i}
+                  className={`cli-log-line${line.startsWith('> ') ? ' cli-log-cmd' : ''}`}
+                >
+                  {line}
+                </div>
+              ))
+            )}
+            <div ref={expandedLogEndRef} />
+          </div>
+        </div>
+      )}
+
       {/* Autocomplete Popup */}
       {suggestions.length > 0 && (
         <div className="cli-autocomplete">
@@ -219,6 +318,23 @@ export const CommandBar: React.FC<CommandBarProps> = ({
           spellCheck={false}
           autoComplete="off"
         />
+
+        {onToggleHistory && (
+          <button
+            type="button"
+            data-testid="cli-history-toggle"
+            className={`cli-history-toggle${historyExpanded ? ' active' : ''}`}
+            onClick={onToggleHistory}
+            aria-expanded={historyExpanded}
+            title={
+              historyExpanded
+                ? tUi('cli.history.collapse', uiLang)
+                : tUi('cli.history.expand', uiLang)
+            }
+          >
+            F2 {historyExpanded ? '▾' : '▴'}
+          </button>
+        )}
       </div>
     </div>
   );

@@ -294,5 +294,16 @@ describe('Command Engine — Interactive AutoCAD Workflows', () => {
 
     const audRes = startCommand('AUDIT', doc, new Set());
     expect(audRes.logs?.[0]).toContain('AUDIT: Checked');
+
+    // TEXTSCR / GRAPHSCR (F2 expanded command history window)
+    const textScrRes = startCommand('TEXTSCR', doc, new Set());
+    expect(textScrRes.nextState).toBeNull();
+    expect(textScrRes.textScreenAction).toBe('open');
+    expect(textScrRes.logs?.[0]).toContain('TEXTSCR');
+
+    const graphScrRes = startCommand('GRAPHSCR', doc, new Set());
+    expect(graphScrRes.nextState).toBeNull();
+    expect(graphScrRes.textScreenAction).toBe('close');
+    expect(graphScrRes.logs?.[0]).toContain('GRAPHSCR');
   });
 });

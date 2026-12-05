@@ -828,6 +828,7 @@ export interface CommandActionResult {
     | 'cutClip'
     | 'pasteClip';
   togglePanel?: 'properties' | 'layers';
+  textScreenAction?: 'open' | 'close' | 'toggle';
   undoRedo?: 'undo' | 'redo';
   /** For commands asking for a simple text string (TEXT / LEADER) */
   expectText?: boolean;
@@ -1098,6 +1099,18 @@ export function startCommand(
       return { nextState: null, exportAction: 'imageAttach' };
     case 'HELP':
       return { nextState: null, openDialog: 'help' };
+    case 'TEXTSCR':
+      return {
+        nextState: null,
+        textScreenAction: 'open',
+        logs: ['TEXTSCR: Expanded Command History opened (press F2 or type GRAPHSCR to close).'],
+      };
+    case 'GRAPHSCR':
+      return {
+        nextState: null,
+        textScreenAction: 'close',
+        logs: ['GRAPHSCR: Returned to Graphics Screen (press F2 or type TEXTSCR to reopen).'],
+      };
     case 'FEEDBACK':
       return { nextState: null, openDialog: 'feedback' };
     case 'BLOCK':

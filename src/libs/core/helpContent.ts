@@ -379,6 +379,7 @@ export const HELP_ARTICLES: readonly HelpArticle[] = [
 
 export const HELP_SHORTCUTS: readonly HelpShortcut[] = [
   { keys: 'F1', action: 'Open Searchable Help Center', context: 'Global', keywords: ['help', 'manual', 'docs', 'search'] },
+  { keys: 'F2', action: 'Toggle Expanded Command History Window (TEXTSCR / GRAPHSCR)', context: 'Global', keywords: ['history', 'log', 'command', 'textscr', 'graphscr', 'console', 'f2'] },
   { keys: 'F3', action: 'Toggle 2D Object Snap (OSNAP)', context: 'Drafting', keywords: ['osnap', 'snap', 'endpoint', 'midpoint'] },
   { keys: 'F5 / Ctrl+E', action: 'Cycle Isometric Plane (Top / Right / Left)', context: 'Drafting', keywords: ['isoplane', 'isometric'] },
   { keys: 'F6', action: 'Toggle Dynamic Live Constraints (CONSTR)', context: 'Drafting', keywords: ['constraint', 'parametric', 'infer', 'constr'] },

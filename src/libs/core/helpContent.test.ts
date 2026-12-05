@@ -21,6 +21,10 @@ describe('English Help Center & Search', () => {
     expect(zoomExtRes.articles[0]?.id).toBe('navigation-zoom-pan');
     expect(zoomExtRes.shortcuts.some((s) => s.keys.toLowerCase().includes('middle'))).toBe(true);
 
+    const f2Res = searchHelpContent('f2', COMMAND_CATALOG);
+    expect(f2Res.shortcuts.some((s) => s.keys === 'F2')).toBe(true);
+    expect(f2Res.commands.some((c) => c.name === 'TEXTSCR')).toBe(true);
+
     const f8Res = searchHelpContent('f8', COMMAND_CATALOG);
     expect(f8Res.shortcuts.some((s) => s.keys === 'F8')).toBe(true);
     expect(f8Res.commands.some((c) => c.name === 'ORTHO')).toBe(true);

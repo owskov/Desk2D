@@ -317,6 +317,8 @@ const TRANSPARENT_COMMANDS = new Set([
   'ZOOM',
   'PAN',
   'CAL',
+  'TEXTSCR',
+  'GRAPHSCR',
 ]);
 
 interface ClipboardPayload {
@@ -652,6 +654,7 @@ export const App: React.FC = () => {
           'Loaded sample "Studio_FloorPlan". Drop .DWG / .DXF / .PDF / .F2D / .DWT / Images, type any CAD command, press F1 for Help, or open Settings (OPTIONS) to toggle Preview Features.',
         ],
   );
+  const [cliHistoryExpanded, setCliHistoryExpanded] = useState(false);
   const [theme, setTheme] = useState<'dark' | 'light'>('dark');
   const [defaultDrawingFormat, setDefaultDrawingFormat] = useState<DefaultDrawingFormat>(() => readDefaultDrawingFormat());
   const [showPreviewFeatures, setShowPreviewFeatures] = useState<boolean>(() => readShowPreviewFeatures());
@@ -850,7 +853,11 @@ export const App: React.FC = () => {
 
   const appendLogs = useCallback((lines?: string[]) => {
     if (!lines || lines.length === 0) return;
-    setLogs((prev) => [...prev.slice(-150), ...lines]);
+    setLogs((prev) => [...prev.slice(-500), ...lines]);
+  }, []);
+
+  const clearLogs = useCallback(() => {
+    setLogs([]);
   }, []);
 
   const handleApplyAgentDocument = useCallback(
@@ -3123,6 +3130,10 @@ export const App: React.FC = () => {
       if (res.togglePanel === 'properties') openPropsPanel();
       else if (res.togglePanel === 'layers') openLayersPanel();
 
+      if (res.textScreenAction === 'open') setCliHistoryExpanded(true);
+      else if (res.textScreenAction === 'close') setCliHistoryExpanded(false);
+      else if (res.textScreenAction === 'toggle') setCliHistoryExpanded((v) => !v);
+
       if (res.openDialog) {
         if (res.openDialog === 'layers') openLayersPanel();
         else openModal(res.openDialog, res.dialogTab);
@@ -3299,7 +3310,7 @@ export const App: React.FC = () => {
       // and NEVER silently switch to Model Space and run destructive edits (e.g. ERASE ALL / EXPLODE ALL) against Model geometry!
       const paperSpaceSafe = [
         'PLOT', 'PUBLISH', 'TILEDPLOT', 'SHEETSET', 'LANGUAGE', 'LAYOUT', 'MVIEW', 'PSPACE', 'MSPACE', 'PAGESETUP',
-        'DWGOUT', 'DXFOUT', 'SVGOUT', 'SAVE', 'HELP', 'FEEDBACK', 'UNITS', 'LAYER', '-LAYER', 'PROPERTIES', 'CAL',
+        'DWGOUT', 'DXFOUT', 'SVGOUT', 'SAVE', 'HELP', 'TEXTSCR', 'GRAPHSCR', 'FEEDBACK', 'UNITS', 'LAYER', '-LAYER', 'PROPERTIES', 'CAL',
         'UNDO', 'REDO', 'ZE', 'ZA', 'ZW', 'ZOOM', 'PAN', 'ISOPLANE',
         'ORTHO', 'GRID', 'POLAR', 'OSNAP', 'OTRACK', 'DYNMODE', 'LWT', 'CONSTRAINTINFER',
         'LIST', 'COUNT', 'DIST', 'ID', 'AREA', 'VIEW', 'REGEN', 'REDRAW',
@@ -3610,8 +3621,10 @@ export const App: React.FC = () => {
       }
     } else if (selectedIds.size > 0) {
       setSelectedIds(new Set());
+    } else if (cliHistoryExpanded) {
+      setCliHistoryExpanded(false);
     }
-  }, [activeCommand, suspendedStack, selectedIds.size, setSelectedIds, appendLogs]);
+  }, [activeCommand, suspendedStack, selectedIds.size, cliHistoryExpanded, setSelectedIds, appendLogs]);
 
   const handleEraseSelected = useCallback(() => {
     if (activeCommand || doc.activeSpace !== 'model' || selectedIds.size === 0) return;
@@ -4693,6 +4706,7 @@ export const App: React.FC = () => {
 
       // Function keys (AutoCAD standards!)
       if (e.key === 'F1') { e.preventDefault(); openModal('help'); return; }
+      if (e.key === 'F2') { e.preventDefault(); setCliHistoryExpanded((v) => !v); return; }
       if (e.key === 'F3') { e.preventDefault(); updateSettings({ osnapEnabled: !doc.settings.osnapEnabled }); appendLogs([`OSNAP ${!doc.settings.osnapEnabled ? 'ON' : 'OFF'}`]); return; }
       if (e.key === 'F5') {
         e.preventDefault();
@@ -5417,6 +5431,9 @@ export const App: React.FC = () => {
         uiLang={uiLang}
         showPreviewFeatures={showPreviewFeatures}
         inputRef={cliInputRef}
+        historyExpanded={cliHistoryExpanded}
+        onToggleHistory={() => setCliHistoryExpanded((v) => !v)}
+        onClearLogs={clearLogs}
         onSubmit={handleCliSubmit}
         onOptionClick={(kw) => handleCliSubmit(kw)}
         onCancel={handleCancel}
