@@ -25,6 +25,8 @@ const FORBIDDEN_FILE_PATTERNS = [
   { re: /\.(pem|key|pfx|p12)$/i, label: 'Private key / certificate file' },
   { re: /(^|\/)test-lab\/corpus\/local-dropbox(\/|$)/i, label: 'Private local Dropbox CAD corpus' },
   { re: /(^|\/)test-lab\/corpus\/local-manifest\.json$/i, label: 'Private local corpus manifest' },
+  { re: /(^|\/)private(\/|$)/i, label: 'Owner-only private directory (private/)' },
+  { re: /(^|\/)docs\/youtube-video-suite(\/|$)/i, label: 'Owner-only video suite (keep strictly inside private/)' },
 ];
 
 const SECRET_RULES = [
