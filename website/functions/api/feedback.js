@@ -38,6 +38,10 @@ const DEFAULT_ORIGINS = new Set([
   'https://desk2d.com',
   'https://www.desk2d.com',
   'https://app.desk2d.com',
+  // Packaged Desk2D Tauri desktop app origins (Windows WebView2 & macOS/Linux WebKit)
+  'http://tauri.localhost',
+  'https://tauri.localhost',
+  'tauri://localhost',
 ]);
 
 class PayloadTooLargeError extends Error {

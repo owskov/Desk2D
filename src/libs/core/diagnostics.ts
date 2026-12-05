@@ -585,8 +585,9 @@ export function deriveReportTitle(kind: FeedbackKind, category: FeedbackCategory
 export function detectRuntimeMode(): DiagnosticSnapshot['app']['runtime'] {
   if (typeof window === 'undefined') return 'unknown';
   const w = window as unknown as { __TAURI_INTERNALS__?: unknown };
-  if (w.__TAURI_INTERNALS__) return 'tauri';
   const host = window.location?.hostname || '';
+  const protocol = window.location?.protocol || '';
+  if (w.__TAURI_INTERNALS__ || protocol === 'tauri:' || host === 'tauri.localhost') return 'tauri';
   if (host === '127.0.0.1' || host === 'localhost') return 'desktop-loopback';
   return 'web';
 }
@@ -721,13 +722,24 @@ export function formatFeedbackSummaryMarkdown(
   return lines.join('\n');
 }
 
+export const DEFAULT_DESKTOP_FEEDBACK_ENDPOINT = 'https://desk2d.com/api/feedback';
+
+function isPackagedTauriOrigin(): boolean {
+  if (typeof window === 'undefined') return false;
+  const protocol = window.location?.protocol || '';
+  const host = window.location?.hostname || '';
+  return protocol === 'tauri:' || host === 'tauri.localhost';
+}
+
 export function resolveFeedbackEndpoint(): string {
   const configured =
     typeof import.meta !== 'undefined' &&
     typeof (import.meta as ImportMeta & { env?: Record<string, string | undefined> }).env?.VITE_FEEDBACK_ENDPOINT === 'string'
       ? (import.meta as ImportMeta & { env?: Record<string, string | undefined> }).env?.VITE_FEEDBACK_ENDPOINT?.trim()
       : '';
-  return configured || '/api/feedback';
+  if (configured) return configured;
+  if (isPackagedTauriOrigin()) return DEFAULT_DESKTOP_FEEDBACK_ENDPOINT;
+  return '/api/feedback';
 }
 
 export async function submitFeedbackMultipart(opts: {
@@ -763,20 +775,36 @@ export async function submitFeedbackMultipart(opts: {
       body: form,
       signal: controller?.signal,
     });
-    const contentType = res.headers.get('content-type') || '';
-    const payload = contentType.includes('application/json') ? ((await res.json()) as Record<string, unknown>) : null;
+    const contentType = (res.headers.get('content-type') || '').toLowerCase();
+    let payload: Record<string, unknown> | null = null;
+    if (contentType.includes('application/json')) {
+      try {
+        const parsed = await res.json();
+        if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+          payload = parsed as Record<string, unknown>;
+        }
+      } catch {
+        payload = null;
+      }
+    }
     if (!res.ok || !payload || payload.ok !== true) {
+      const isUnavailableStatus =
+        res.status === 404 || res.status === 405 || res.status === 502 || res.status === 503 || res.status === 504;
       const errMsg =
         (payload && typeof payload.error === 'string' && payload.error) ||
-        (res.status === 404 || res.status === 405 || res.status === 503
+        (!payload && (res.ok || isUnavailableStatus)
           ? 'Online submission endpoint is unavailable in this environment.'
-          : `Submission failed (HTTP ${res.status}).`);
+          : res.ok
+            ? 'Unexpected response from the feedback server.'
+            : isUnavailableStatus
+              ? 'Online submission endpoint is unavailable in this environment.'
+              : `Submission failed (HTTP ${res.status}).`);
       return {
         ok: false,
         status: res.status,
         error: errMsg,
         fallbackRequired:
-          Boolean(payload?.fallback) || res.status === 404 || res.status === 405 || res.status === 502 || res.status === 503,
+          Boolean(payload?.fallback) || !payload || res.ok || isUnavailableStatus || res.status === 500,
       };
     }
     return {

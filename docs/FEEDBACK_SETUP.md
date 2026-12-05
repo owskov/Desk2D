@@ -39,7 +39,7 @@ Everything in `website/functions/api/feedback.js` is built to stay comfortably i
    - Onboard `desk2d.com` under **Email Service → Email Sending** and verify your destination email under **Email Routing → Destination addresses**.
    - Deploy the private worker in `website/workers/feedback-mailer/` (`wrangler deploy`), bind it as a Service Binding **`FEEDBACK_MAILER`** on the `desk2d` Pages project, and set the secret **`FEEDBACK_TO_EMAIL`**.
    - *(Alternative)* **Resend Email:** set `RESEND_API_KEY`, `FEEDBACK_TO_EMAIL`, and optional `FEEDBACK_FROM_EMAIL` (defaults to `Desk2D Feedback <feedback@desk2d.com>`).
-5. *(Optional for Desktop Builds)* Set `VITE_FEEDBACK_ENDPOINT=https://desk2d.com/api/feedback` when building a standalone desktop package if you want direct 1-click upload from the local Windows app too (web `/app/` uses same-origin `/api/feedback` automatically with zero configuration).
+5. *(Desktop Builds)* Packaged Tauri desktop installers (Windows `.exe`/`.msi`, macOS `.dmg`, Linux `.AppImage`/`.deb`) automatically submit opt-in reports directly to `https://desk2d.com/api/feedback` (and fall back cleanly to 1-click local ZIP download when offline). Web `/app/` uses same-origin `/api/feedback`, and you can override the endpoint at build time with `VITE_FEEDBACK_ENDPOINT` for self-hosted deployments.
 
 ---
 
