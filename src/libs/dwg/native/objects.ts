@@ -11,6 +11,7 @@
 import {
   BitReader,
   decodeCodepageBytes,
+  DwgCodepageError,
   DwgOverflowError,
   R14,
   R2000,
@@ -299,8 +300,9 @@ function decodeEedItems(bytes: Uint8Array, ver: number, codepage: number): DwgEe
           return items; // unknown item: the remaining bytes cannot be framed
       }
     }
-  } catch {
-    // Truncated extended data: keep the items decoded so far.
+  } catch (err) {
+    // Truncated extended data: keep the items decoded so far. Undecodable text fails the object.
+    if (err instanceof DwgCodepageError) throw err;
   }
   return items;
 }

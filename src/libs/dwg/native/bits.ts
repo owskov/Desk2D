@@ -25,6 +25,14 @@ export class DwgOverflowError extends Error {
   }
 }
 
+/** Thrown for text whose codepage cannot be decoded; unlike a short read it is never recoverable. */
+export class DwgCodepageError extends DwgOverflowError {
+  constructor(message: string) {
+    super(message);
+    this.name = 'DwgCodepageError';
+  }
+}
+
 /** A decoded DWG handle reference: `code` is the ownership/offset kind, `value` the raw handle. */
 export interface DwgHandle {
   code: number;
@@ -127,7 +135,7 @@ export function decodeCodepageBytes(bytes: Uint8Array, codepage: number): string
     }
     DECODERS.set(label, dec);
   }
-  if (!dec) throw new DwgOverflowError(`No decoder for DWG codepage ${codepage} (${label})`);
+  if (!dec) throw new DwgCodepageError(`No decoder for DWG codepage ${codepage} (${label})`);
   try {
     return dec.decode(bytes);
   } catch {

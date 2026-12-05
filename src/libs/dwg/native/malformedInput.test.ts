@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { BitReader, decodeCodepageBytes, DwgOverflowError } from './bits';
+import { BitReader, decodeCodepageBytes, DwgCodepageError } from './bits';
 import { buildNativeDatabase } from './database';
 import { decodeClassesSection, decodeHeaderSection } from './header';
 import { readDwgSections } from './index';
@@ -90,9 +90,37 @@ describe('native DWG reader — malformed drawings are declined, never misread',
 
   it('refuses non-ASCII text in a codepage it has no decoder for', () => {
     const cafe = new Uint8Array([0x43, 0x61, 0x66, 0x82]); // "Café" in DOS codepage 437
-    expect(() => decodeCodepageBytes(cafe, 11)).toThrow(DwgOverflowError);
+    expect(() => decodeCodepageBytes(cafe, 11)).toThrow(DwgCodepageError);
     expect(decodeCodepageBytes(cafe.subarray(0, 3), 11)).toBe('Caf');
     expect(decodeCodepageBytes(new Uint8Array([0x43, 0x61, 0x66, 0xe9]), 30)).toBe('Café');
+
+    // The same holds inside an object: an extended-data string must fail its object, not vanish.
+    const raw = { ...loadSections('r2004-ac1018-example.dwg'), codepage: 11 };
+    const classes = decodeClassesSection(raw);
+    const clean = decodeObjects(raw, classes);
+    expect(clean.failed).toBe(0);
+    const isText = (item: { code: number; value: unknown }): boolean =>
+      item.code === 1000 && typeof item.value === 'string' && item.value.length >= 8;
+    const target = clean.objects.find((o) => o.eed.some((group) => group.items.some(isText)))!;
+    const text = target.eed.flatMap((group) => group.items).find(isText)!.value as string;
+    const entry = parseObjectMap(raw.sections.get(SECTION_HANDLES)!).find((e) => e.handle === target.handle)!;
+
+    // Records are bit-packed: find the string at any bit offset and put a CP437 "é" in front.
+    const objects = raw.sections.get(SECTION_OBJECTS)!.slice();
+    const head = new BitReader(objects, raw.version, entry.offset * 8);
+    const endBit = head.pos + 16 + head.MS() * 8;
+    let at = -1;
+    for (let bit = entry.offset * 8; bit + text.length * 8 <= endBit && at < 0; bit++) {
+      const probe = new BitReader(objects, raw.version, bit).bytes(text.length);
+      if (text.split('').every((ch, i) => probe[i] === ch.charCodeAt(0))) at = bit;
+    }
+    expect(at).toBeGreaterThan(0);
+    for (let k = 0; k < 8; k++) {
+      const mask = 0x80 >> ((at + k) & 7);
+      if ((0x82 >> (7 - k)) & 1) objects[(at + k) >> 3] |= mask;
+      else objects[(at + k) >> 3] &= ~mask;
+    }
+    expect(decodeObjects(withSection(raw, SECTION_OBJECTS, objects), classes).failed).toBe(1);
   });
 
   it('reports a header section that ends inside its framing as a format error', () => {
