@@ -9,6 +9,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Placeholder for upcoming v1.x bug fixes and drafting improvements (see `docs/VERSIONING_AND_RELEASES.md`).
 
+## [1.0.0-beta.3] - 2026-12-05
+
+Synchronized Web (`/app/`) and Cross-Platform Desktop release (`.exe`, `.msi`, Portable ZIP, macOS `.dmg`, Linux `.deb`/`.AppImage`) built from the exact same commit.
+
+### Added
+- **Safe PWA Service Worker Update Lifecycle & Live Deploy Verifier:**
+  - Hardened `/app/sw.js` cache headers (`Cache-Control: no-cache, no-store, must-revalidate` + `CDN-Cache-Control: no-store`), upgraded SW cache namespace to `v4-*` with one-time auto-promotion from `v3-*`, and added a non-blocking DA/EN update banner (`src/libs/core/swUpdate.ts`) when unsaved work is open.
+  - Added `npm run release:verify-live` (`website/tools/verify-live-deploy.mjs`) to verify 20 live deployment invariants after every production deploy.
+- **Automatic Full-Homepage Feature-Maturity Sync (`website/build.mjs`):**
+  - Automatically syncs Core vs. Preview command counts (`136` core / `+140` preview) and applies `Preview / Experimental` badges across hero, keycaps, trade tabs, cards, real-time videos, `/features/`, and comparison rows directly from `src/libs/core/featureRegistry.ts`, enforced in GitHub CI.
+- **Dynamic Constraint Inference (Preview):**
+  - Integrated live dynamic geometric/dimensional constraint inference into the interactive drawing workflow (opt-in via **Settings → Show Preview / Experimental Features**).
+
+### Fixed
+- **Packaged Desktop Feedback Routing:** In-app `FEEDBACK` submissions from packaged desktop builds now route cleanly to `https://desk2d.com/api/feedback` and automatically fall back to diagnostic ZIP export on non-JSON HTTP 200 responses.
+- **Global Keyboard Autofill Guard:** Guarded the global `keydown` handler against synthetic browser autofill events with `undefined` `e.key`.
+- **CI Test Stability:** Added CI-only timing margins for sub-second performance assertions in `src/libs/parametric/dynamicConstraints.test.ts` while keeping strict local thresholds.
+
 ## [1.0.0-beta.2] - 2026-12-04
 
 Focused Core 2D Drafting milestone (Phase 1 of `ROADMAP.md`) with clean default UI, 1-click cross-platform native installers, competitor-gap tools, in-app feedback, Test Lab Suite 08 L3 verification, and automatic website feature-maturity sync.

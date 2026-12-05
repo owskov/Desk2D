@@ -2,6 +2,41 @@
   "$comment": "Chronological changelog (newest first). Prepend a new release object here and run `npm run build` to publish it on /changelog/ and /da/changelog/. Set per-release `status` ('pre-release' | 'released') and optional `featureId` on highlights to deep-link into /features/.",
   "releases": [
     {
+      "version": "1.0.0-beta.3",
+      "date": "2026-12-05",
+      "status": "released",
+      "headlineEn": "Unified Web & Desktop release: fixed desktop feedback routing, safe PWA auto-updates, autofill guard & dynamic constraint inference (Preview)",
+      "headlineDa": "Synkroniseret Web- & Desktop-udgivelse: rettet desktop-feedback, sikre PWA-opdateringer, autofill-fix & dynamiske bindinger (Preview)",
+      "headlinePreEn": "Unified Web & Desktop release (in preparation)",
+      "headlinePreDa": "Synkroniseret Web- & Desktop-udgivelse (under klargøring)",
+      "summaryEn": "Synchronizes all desktop installers (Windows .exe/.msi/ZIP, macOS .dmg, Linux .deb/.AppImage) with the online browser edition (/app/) on the exact same commit, including desktop in-app feedback routing, safe v4 Service Worker updates, keyboard autofill stability, and dynamic constraint inference in Preview.",
+      "summaryDa": "Synkroniserer alle desktop-pakker (Windows .exe/.msi/ZIP, macOS .dmg, Linux .deb/.AppImage) med browser-udgaven (/app/) på præcis samme commit — inkl. in-app feedback-routing fra desktop, sikker v4 Service Worker-opdatering, tastatur-autofill-fix og dynamisk constraint-inference i Preview.",
+      "highlights": [
+        {
+          "tagEn": "Desktop & Feedback",
+          "tagDa": "Desktop & Feedback",
+          "commands": ["FEEDBACK", "OPTIONS"],
+          "en": "Packaged desktop builds now route in-app bug/feature submissions directly to desk2d.com with automatic diagnostic ZIP fallback on non-JSON responses, and guard global keyboard shortcuts against synthetic browser autofill events.",
+          "da": "Pakkede desktop-udgaver sender nu in-app fejl- og funktionsrapporter direkte til desk2d.com med automatisk diagnose-ZIP-fallback ved uventede svar, og globale tastaturgenveje er sikret mod browser-autofill-events."
+        },
+        {
+          "tagEn": "PWA & Deploy",
+          "tagDa": "PWA & Opdatering",
+          "commands": ["HELP", "LANGUAGE"],
+          "en": "Hardened /app/sw.js no-store cache headers, v4 Service Worker auto-promotion for returning visitors, a non-blocking update banner when unsaved drawings are open, and automated 20-check live deployment verification.",
+          "da": "Hærdede no-store cache-headers på /app/sw.js, automatisk v4 Service Worker-opgradering til tilbagevendende brugere, et ikke-blokerende opdateringsbanner ved ugemte tegninger samt 20 automatiske live-deploy-tjek."
+        },
+        {
+          "tagEn": "Preview: Parametric",
+          "tagDa": "Preview: Parametrisk",
+          "featureId": "dof-constraints",
+          "commands": ["GEOMCONSTRAINT", "DIMCONSTRAINT", "AUTOCONSTRAINT", "DOFCHECK"],
+          "en": "Integrated live dynamic constraint inference into the interactive drawing workflow (available under Settings → Show Preview / Experimental Features).",
+          "da": "Integreret live dynamisk constraint-inference direkte i tegne-workflowet (tilgængelig under Settings → Show Preview / Experimental Features)."
+        }
+      ]
+    },
+    {
       "version": "1.0.0-beta.2",
       "date": "2026-12-04",
       "status": "released",

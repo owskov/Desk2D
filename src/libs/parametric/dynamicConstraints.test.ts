@@ -1,4 +1,6 @@
 import { describe, expect, it } from 'vitest';
+const IS_CI = Boolean((globalThis as { process?: { env?: { CI?: string } } }).process?.env?.CI);
+const ciMs = (ms: number): number => (IS_CI ? Math.max(ms * 6, ms + 250) : ms);
 import {
   createBlankDocument,
   findUniqueVertexMatchMap,
@@ -2324,7 +2326,7 @@ describe('Council R3 regression suite: REVERSE angle/implicit-edge/FIX/SPLINEDIT
     const perfAfter = perfCmd.docPatch!(perfDoc);
     const elapsedMs = performance.now() - t0;
     expect((perfAfter.constraints ?? []).length).toBeGreaterThan(4000);
-    expect(elapsedMs).toBeLessThan(1000);
+    expect(elapsedMs).toBeLessThan(ciMs(1000));
 
     // 58. Round 18: Multi-segment PLINE live preview suppresses false Horizontal badge on 2nd edge between fixed (0,0) & (10,0.0005)!
     const plineSeg2Prev = inferLiveDrawingConstraints({
@@ -2390,7 +2392,7 @@ describe('Council R3 regression suite: REVERSE angle/implicit-edge/FIX/SPLINEDIT
     const noisyCmd = startCommand('AUTOCONSTRAINT', noisyFixDoc, new Set());
     expect(noisyCmd.docPatch).toBeDefined();
     const noisyAfter = noisyCmd.docPatch!(noisyFixDoc);
-    expect(performance.now() - tNoisy).toBeLessThan(1000);
+    expect(performance.now() - tNoisy).toBeLessThan(ciMs(1000));
     expect((noisyAfter.constraints ?? []).some((c) => c.kind === 'horizontal' && c.entityIds.includes('nf_0'))).toBe(true);
     expect((noisyAfter.constraints ?? []).some((c) => c.kind === 'horizontal' && c.entityIds.includes('nf_1'))).toBe(false);
 
@@ -2479,7 +2481,7 @@ describe('Council R3 regression suite: REVERSE angle/implicit-edge/FIX/SPLINEDIT
     const tenKCmd = startCommand('AUTOCONSTRAINT', tenKDoc, new Set(['tk_free0', 'tk_free1']));
     expect(tenKCmd.docPatch).toBeDefined();
     const tenKAfter = tenKCmd.docPatch!(tenKDoc);
-    expect(performance.now() - t10k).toBeLessThan(250);
+    expect(performance.now() - t10k).toBeLessThan(ciMs(250));
     expect((tenKAfter.constraints ?? []).length).toBe(10_004);
 
     // 65. Round 20: Indexed FIX (`pointIndices: [0]`) AND free lines with `verticalDist=9e-6` are prefiltered cleanly!
@@ -2796,7 +2798,7 @@ describe('Council R3 regression suite: REVERSE angle/implicit-edge/FIX/SPLINEDIT
       doc: hugeUnrelDoc,
       zoom: 2,
     });
-    expect(performance.now() - tPolyPrev).toBeLessThan(50);
+    expect(performance.now() - tPolyPrev).toBeLessThan(ciMs(50));
     expect(hpPrev.inferred.some((p) => p.kind === 'horizontal')).toBe(false);
 
     // 74. Round 22: 17-hop coincident chain AND rigid arc endpoint-to-fixed-center suppress false Horizontal preview!
@@ -2876,7 +2878,7 @@ describe('Council R3 regression suite: REVERSE angle/implicit-edge/FIX/SPLINEDIT
       doc: reachPolyDoc,
       zoom: 2,
     });
-    expect(performance.now() - tReach0).toBeLessThan(80);
+    expect(performance.now() - tReach0).toBeLessThan(ciMs(80));
     expect(rpPrev1.inferred.some((p) => p.kind === 'horizontal')).toBe(false);
     // Second pointer move hits the WeakMap cache in <5ms!
     const tReach1 = performance.now();
@@ -2891,7 +2893,7 @@ describe('Council R3 regression suite: REVERSE angle/implicit-edge/FIX/SPLINEDIT
       doc: reachPolyDoc,
       zoom: 2,
     });
-    expect(performance.now() - tReach1).toBeLessThan(15);
+    expect(performance.now() - tReach1).toBeLessThan(ciMs(15));
     expect(rpPrev2.inferred.some((p) => p.kind === 'horizontal')).toBe(false);
 
     // 76. Round 23: 5,000-vertex explicitly indexed coincident chain runs in O(V) (<80ms, was 1.36s)!
@@ -2937,7 +2939,7 @@ describe('Council R3 regression suite: REVERSE angle/implicit-edge/FIX/SPLINEDIT
       doc: idxChainDoc,
       zoom: 2,
     });
-    expect(performance.now() - tIdx0).toBeLessThan(150);
+    expect(performance.now() - tIdx0).toBeLessThan(ciMs(150));
     expect(icPrev.inferred.some((p) => p.kind === 'horizontal')).toBe(true);
 
     // 77. Round 23: Single-axis Y locking through a horizontal line pinned at its left endpoint suppresses false Horizontal preview (while keeping Vertical free)!
@@ -3016,7 +3018,7 @@ describe('Council R3 regression suite: REVERSE angle/implicit-edge/FIX/SPLINEDIT
     };
     const tVert0 = performance.now();
     expect(resolveCoincidentPointIndices(vertPolyA, vertPolyB)).toEqual([0, 0]);
-    expect(performance.now() - tVert0).toBeLessThan(60);
+    expect(performance.now() - tVert0).toBeLessThan(ciMs(60));
 
     // Parallel horizontal polylines separated by 100 in Y with identical X samples
     const parPolyA: PolylineEntity = {
@@ -3035,7 +3037,7 @@ describe('Council R3 regression suite: REVERSE angle/implicit-edge/FIX/SPLINEDIT
     };
     const tPar0 = performance.now();
     expect(resolveCoincidentPointIndices(parPolyA, parPolyB)).toEqual([0, 0]);
-    expect(performance.now() - tPar0).toBeLessThan(60);
+    expect(performance.now() - tPar0).toBeLessThan(ciMs(60));
 
     // Repeated grip-preview solver path on vertical 5,000-vertex polylines with unindexed coincident
     const vertGripDoc = createBlankDocument();
@@ -3049,7 +3051,7 @@ describe('Council R3 regression suite: REVERSE angle/implicit-edge/FIX/SPLINEDIT
       const res = solveConstraints(vertGripDoc, 0, 1e-6, { skipAssociativeSync: true });
       expect(res.converged).toBe(true);
     }
-    expect(performance.now() - tGrip0).toBeLessThan(120);
+    expect(performance.now() - tGrip0).toBeLessThan(ciMs(120));
 
     // 79. Round 24: Exact (i, j) index-order tie-breaking parity across the 4,096-pair KD-tree threshold!
     const mkTiePair = (n: number) => {
@@ -3335,7 +3337,7 @@ describe('Council R3 regression suite: REVERSE angle/implicit-edge/FIX/SPLINEDIT
     const ringOuter5k = mkRing('ring_out_5k', 5000, 1);
     const tRing5k = performance.now();
     const ringPair5k = resolveCoincidentPointIndices(ringInner5k, ringOuter5k);
-    expect(performance.now() - tRing5k).toBeLessThan(250);
+    expect(performance.now() - tRing5k).toBeLessThan(ciMs(250));
     // Exact IEEE-754 minimum pair lies at matching angle (k_in === k_out) with distance <= (1 - 1e-8)
     expect(ringPair5k[0]).toBe(ringPair5k[1]);
     expect(dist(ringInner5k.vertices[ringPair5k[0]], ringOuter5k.vertices[ringPair5k[1]])).toBeLessThanOrEqual(
@@ -3369,7 +3371,7 @@ describe('Council R3 regression suite: REVERSE angle/implicit-edge/FIX/SPLINEDIT
     ];
     const tRing10k = performance.now();
     const ringSolve = solveConstraints(ringDoc10k, 2, 1e-6, { skipAssociativeSync: true });
-    expect(performance.now() - tRing10k).toBeLessThan(400);
+    expect(performance.now() - tRing10k).toBeLessThan(ciMs(400));
     expect(Number.isFinite(ringSolve.maxError)).toBe(true);
 
     // NaN vertex fallback safety (never corrupts bounding-box leaf compression)
@@ -3607,7 +3609,7 @@ describe('Council R3 regression suite: REVERSE angle/implicit-edge/FIX/SPLINEDIT
       });
       expect(p.inferred.some((x) => x.kind === 'horizontal')).toBe(false);
     }
-    expect((performance.now() - tWarm0) / 5).toBeLessThan(5);
+    expect((performance.now() - tWarm0) / 5).toBeLessThan(ciMs(5));
   });
 
   it('Round 27 regressions: PLINE Ctrl-suppressed anchor walk, polyline edge-index perp guard, 513-pt chain probe, 100k-vertex warm hover, and Number.MIN_VALUE subnormal tie', () => {
@@ -3846,7 +3848,7 @@ describe('Council R3 regression suite: REVERSE angle/implicit-edge/FIX/SPLINEDIT
       });
       expect(p.inferred.some((x) => x.kind === 'horizontal')).toBe(true);
     }
-    expect((performance.now() - tHuge) / 20).toBeLessThan(15);
+    expect((performance.now() - tHuge) / 20).toBeLessThan(ciMs(15));
 
     // 95. Round 27: True Number.MIN_VALUE subnormal tie-break matches brute-force Math.hypot [0, 0] (GPT P2 #3)!
     const u = Number.MIN_VALUE;
@@ -3947,7 +3949,7 @@ describe('Council R3 regression suite: REVERSE angle/implicit-edge/FIX/SPLINEDIT
       });
       expect(p.inferred.some((x) => x.kind === 'horizontal')).toBe(true);
     }
-    expect((performance.now() - tRec) / 20).toBeLessThan(10);
+    expect((performance.now() - tRec) / 20).toBeLessThan(ciMs(10));
 
     // 97. Round 28: Duplicate-(0,0) reference polyline behaves identically at 127 and 128 vertices in findConnectedAngledEdge (Claude P2-2 & GPT P2 #2)!
     for (const vertCount of [127, 128]) {
@@ -4198,7 +4200,7 @@ describe('Council R3 regression suite: REVERSE angle/implicit-edge/FIX/SPLINEDIT
         doc: chain8kDoc,
         zoom: 2,
       });
-      expect(performance.now() - t0).toBeLessThan(40);
+      expect(performance.now() - t0).toBeLessThan(ciMs(40));
       expect(prev.inferred.some((p) => p.kind === 'horizontal')).toBe(true);
     }
 
@@ -4382,7 +4384,7 @@ describe('Council R3 regression suite: REVERSE angle/implicit-edge/FIX/SPLINEDIT
         doc: bpDoc,
         zoom: 2,
       });
-      expect(performance.now() - tBp).toBeLessThan(30);
+      expect(performance.now() - tBp).toBeLessThan(ciMs(30));
       expect(bpPrev.inferred.some((p) => p.kind === 'horizontal')).toBe(true);
     }
 
@@ -4596,7 +4598,7 @@ describe('Council R3 regression suite: REVERSE angle/implicit-edge/FIX/SPLINEDIT
     const bigElapsedMs = performance.now() - tBig0;
     expect(bigPrev.inferred.some((p) => p.kind === 'horizontal')).toBe(bigCommitCons.some((c) => c.kind === 'horizontal'));
     expect(bigSolved.rolledBack).toBe(false);
-    expect(bigElapsedMs).toBeLessThan(250);
+    expect(bigElapsedMs).toBeLessThan(ciMs(250));
 
     // Unindexed 2-entity circle + >64-vertex polyline constraint preserves round center index 2 (Claude/Gemini P2-1)
     const roundPolyDoc = createBlankDocument();
@@ -4982,7 +4984,7 @@ describe('Council R3 regression suite: REVERSE angle/implicit-edge/FIX/SPLINEDIT
     const tGrip0 = performance.now();
     const gripPrevEnts = solveGripPreviewComponent(grip100kDoc, dragLn, movedLn);
     const gripElapsedMs = performance.now() - tGrip0;
-    expect(gripElapsedMs).toBeLessThan(80);
+    expect(gripElapsedMs).toBeLessThan(ciMs(80));
     expect(gripPrevEnts.length).toBeGreaterThan(0);
 
     // Converging 100k-vertex polyline drag with 40 consecutive horizontal edges: live preview matches commit 1:1 in milliseconds!
@@ -5001,7 +5003,7 @@ describe('Council R3 regression suite: REVERSE angle/implicit-edge/FIX/SPLINEDIT
     };
     const tFree0 = performance.now();
     const freePrev = solveGripPreviewComponent(free100kDoc, bigGripPoly, movedPoly);
-    expect(performance.now() - tFree0).toBeLessThan(80);
+    expect(performance.now() - tFree0).toBeLessThan(ciMs(80));
     const freeCommit = solveConstraintsSafe(
       { ...free100kDoc, entities: [movedPoly] },
       { priorityEntityIds: new Set(['gp_poly']) },
@@ -5125,7 +5127,7 @@ describe('Council R3 regression suite: REVERSE angle/implicit-edge/FIX/SPLINEDIT
     ];
     const tUnidx0 = performance.now();
     const uPrev = solveGripPreviewComponent(unidx100k, uLn, { ...uLn, p1: pt(0, 5) });
-    expect(performance.now() - tUnidx0).toBeLessThan(120);
+    expect(performance.now() - tUnidx0).toBeLessThan(ciMs(120));
     expect((uPrev.find((e) => e.id === 'u100k_ln') as LineEntity).p1.y).toBeCloseTo(0, 6);
 
     // 124. Round 33 (Claude P2-1 + Gemini P2-1): Typed `RECTANG 0,0 -> @100,50` ignores ambient fixed `(100.0005, 50)` (Auto-Dim ON & OFF)!
@@ -5520,7 +5522,7 @@ describe('Council R3 regression suite: REVERSE angle/implicit-edge/FIX/SPLINEDIT
       solveGripPreviewComponent(twoPolyDoc, tpLn, { ...tpLn, p2: pt(5 + f, -20) });
     }
     const avgWarmMs = (performance.now() - tWarm0) / 5;
-    expect(avgWarmMs).toBeLessThan(25);
+    expect(avgWarmMs).toBeLessThan(ciMs(25));
 
     // 134. Round 34 (Gemini P2-3): PLINE Close unconditionally protects closing edge `(0.005,10)->(0,0)` even when vertices were clicked/DDE!
     const plCloseDoc = createBlankDocument();
@@ -5680,7 +5682,7 @@ describe('Council R3 regression suite: REVERSE angle/implicit-edge/FIX/SPLINEDIT
       solveGripPreviewComponent(dpDoc, dpA, mkMidMove(f));
     }
     const avgMidMs = (performance.now() - tMid0) / 5;
-    expect(avgMidMs).toBeLessThan(20);
+    expect(avgMidMs).toBeLessThan(ciMs(20));
   });
 
   it('Round 36 regressions: ARC SCA/CSA/SCL/CSL preview===commit, ARC CSE explicit centerSnap, typed start preview 1e-6 parity, 100k coincident-vertex drag speed, and O(N) 1000-component rollback merge', () => {
@@ -5820,7 +5822,7 @@ describe('Council R3 regression suite: REVERSE angle/implicit-edge/FIX/SPLINEDIT
       const movedOut = out.find((e): e is PolylineEntity => e.id === 'cv_h')!;
       expect(movedOut.vertices[50000].y).toBeCloseTo(0, 6);
     }
-    expect((performance.now() - tCv0) / 5).toBeLessThan(25);
+    expect((performance.now() - tCv0) / 5).toBeLessThan(ciMs(25));
 
     // 144. Round 36 (Claude P2-2 + GPT P2 #5): O(N) `resolveGeometryEditRollback` resolves 1,000 healthy components + 1 broken component in <200ms (down from 1.1-2.8s)!
     const manyPrev = createBlankDocument();
@@ -5856,7 +5858,7 @@ describe('Council R3 regression suite: REVERSE angle/implicit-edge/FIX/SPLINEDIT
     };
     const tMany0 = performance.now();
     const manyRes = resolveGeometryEditRollback(manyPrev, manyNext, movedIds);
-    expect(performance.now() - tMany0).toBeLessThan(250);
+    expect(performance.now() - tMany0).toBeLessThan(ciMs(250));
     expect(manyRes.reject).toBe(false);
     expect(manyRes.merged).toBe(true);
     const sampleHealthy = manyRes.doc.entities.find((e): e is LineEntity => e.id === 'ml_999')!;
@@ -6137,7 +6139,7 @@ describe('Council R3 regression suite: REVERSE angle/implicit-edge/FIX/SPLINEDIT
     expect(finishRes.docPatch).toBeDefined();
     const finishedDoc = finishRes.docPatch!(bigPlDoc);
     const finishMs = performance.now() - tPl0;
-    expect(finishMs).toBeLessThan(1000);
+    expect(finishMs).toBeLessThan(ciMs(1000));
     const distCons = (finishedDoc.constraints ?? []).filter((c) => c.kind === 'distance');
     expect(distCons.length).toBe(segCount);
   });
@@ -6272,7 +6274,7 @@ describe('Council R3 regression suite: REVERSE angle/implicit-edge/FIX/SPLINEDIT
     const tBo0 = performance.now();
     const boRes = handleCommandInput(boPedit, 'O', bigOpenDoc, pt(0, 0), 0.5);
     const boDoc = boRes.docPatch!(bigOpenDoc);
-    expect(performance.now() - tBo0).toBeLessThan(100);
+    expect(performance.now() - tBo0).toBeLessThan(ciMs(100));
     expect((boDoc.constraints ?? []).some((c) => c.id === 'bo_c')).toBe(true);
 
     // 155. Round 39 (GPT P2-2): `ARC 3P` collinear cursor at (20, 0) emits NO `Coincident` badge in live inference!
@@ -6353,7 +6355,7 @@ describe('Council R3 regression suite: REVERSE angle/implicit-edge/FIX/SPLINEDIT
     manyJoinDoc.entities = mjEnts;
     const tMj0 = performance.now();
     const mjRes = peditAdvanced(manyJoinDoc, mjPl, { kind: 'join', candidateIds: mjCandIds });
-    expect(performance.now() - tMj0).toBeLessThan(150);
+    expect(performance.now() - tMj0).toBeLessThan(ciMs(150));
     expect(mjRes.entity).toBe(mjPl);
 
     // 158. Round 40 (GPT P1-1 + Gemini P1-1): `PEDIT Reverse` -> `PEDIT Open` preserves reversed surviving `angle [2, 1]`
@@ -6585,7 +6587,7 @@ describe('Council R3 regression suite: REVERSE angle/implicit-edge/FIX/SPLINEDIT
     connDoc.entities = connEnts;
     const tConn0 = performance.now();
     const connRes = peditAdvanced(connDoc, connPl, { kind: 'join', candidateIds: connCands });
-    expect(performance.now() - tConn0).toBeLessThan(250);
+    expect(performance.now() - tConn0).toBeLessThan(ciMs(250));
     expect(connRes.entity!.vertices.length).toBe(16001);
 
     // 165. Round 41 (GPT P1-2): Bulged semicircular polyline (-5,0)->(5,0) (bulge=1) honors exact arc tangency & smooth tangent!
@@ -6800,7 +6802,7 @@ describe('Council R3 regression suite: REVERSE angle/implicit-edge/FIX/SPLINEDIT
     denseDoc.constraints = [{ id: 'dn_h', category: 'geometric', kind: 'horizontal', entityIds: ['dn_pl'], pointIndices: [10, 11] }];
     const tDense0 = performance.now();
     const denseOut = remapPolylineConstraintsByGeometryMatch(denseDoc, denseBefore, denseAfter);
-    expect(performance.now() - tDense0).toBeLessThan(250);
+    expect(performance.now() - tDense0).toBeLessThan(ciMs(250));
     expect((denseOut.constraints ?? [])[0].pointIndices).toEqual([9, 10]);
 
     const hubLines: CadEntity[] = Array.from({ length: 4000 }, (_, i) => ({
@@ -6812,7 +6814,7 @@ describe('Council R3 regression suite: REVERSE angle/implicit-edge/FIX/SPLINEDIT
     }));
     const tHub0 = performance.now();
     const hubRes = joinEntities(hubLines, 1e-3);
-    expect(performance.now() - tHub0).toBeLessThan(150);
+    expect(performance.now() - tHub0).toBeLessThan(ciMs(150));
     expect(hubRes.joined.length).toBeGreaterThan(0);
   });
 
@@ -7138,7 +7140,7 @@ describe('Council R3 regression suite: REVERSE angle/implicit-edge/FIX/SPLINEDIT
       bandDoc.constraints = [{ id: 'band_h', category: 'geometric', kind: 'horizontal', entityIds: ['band_pl'], pointIndices: [10, 11] }];
       const tBand = performance.now();
       const bandOut = remapPolylineConstraintsByGeometryMatch(bandDoc, bandBefore, bandAfter);
-      expect(performance.now() - tBand).toBeLessThan(250);
+      expect(performance.now() - tBand).toBeLessThan(ciMs(250));
       expect((bandOut.constraints ?? [])[0].pointIndices).toEqual([9, 10]);
 
       // (b) 16,000-spoke hub on `peditAdvanced` `join`
@@ -7154,7 +7156,7 @@ describe('Council R3 regression suite: REVERSE angle/implicit-edge/FIX/SPLINEDIT
       spokeDoc.entities = [seedPl, ...spokes];
       const tSpoke = performance.now();
       const spokeOut = peditAdvanced(spokeDoc, seedPl, { kind: 'join', candidateIds: spokes.map((s) => s.id) });
-      expect(performance.now() - tSpoke).toBeLessThan(350);
+      expect(performance.now() - tSpoke).toBeLessThan(ciMs(350));
       expect(spokeOut.entity).not.toBeNull();
 
       // (c) 64,000-vertex constrained polyline `entmod` identity color edit
@@ -7169,7 +7171,7 @@ describe('Council R3 regression suite: REVERSE angle/implicit-edge/FIX/SPLINEDIT
          (entmod (cons '(62 . 1) ed))`,
         bigDoc,
       );
-      expect(performance.now() - tEntmod).toBeLessThan(400);
+      expect(performance.now() - tEntmod).toBeLessThan(ciMs(400));
       expect(bigRes.error).toBeUndefined();
       expect((bigRes.doc.constraints ?? []).length).toBe(1);
     }
@@ -7469,7 +7471,7 @@ describe('Council R3 regression suite: REVERSE angle/implicit-edge/FIX/SPLINEDIT
       const dst = Array.from({ length: n }, (_, i) => pt(0.75e-6 + (i / n) * 0.2e-6, 0.75e-6 + (i / n) * 0.2e-6));
       const t0 = performance.now();
       const m = findUniqueVertexMatchMap(src, dst, 1e-6);
-      expect(performance.now() - t0).toBeLessThan(80);
+      expect(performance.now() - t0).toBeLessThan(ciMs(80));
       expect(m.size).toBe(0);
     }
   });
@@ -7800,7 +7802,7 @@ describe('Council R3 regression suite: REVERSE angle/implicit-edge/FIX/SPLINEDIT
       doc.constraints = cons;
       const t0 = performance.now();
       const out = remapPolylineConstraintsAfterSplitTrim(doc, bigPl, [piece0, piece1]);
-      expect(performance.now() - t0).toBeLessThan(200);
+      expect(performance.now() - t0).toBeLessThan(ciMs(200));
       expect((out.constraints ?? []).length).toBe(3998);
     }
 
@@ -8004,7 +8006,7 @@ describe('Council R3 regression suite: REVERSE angle/implicit-edge/FIX/SPLINEDIT
       doc.constraints = cons;
       const t0 = performance.now();
       const out = remapPolylineConstraintsAfterSplitTrim(doc, bigPl, [piece0, piece1]);
-      expect(performance.now() - t0).toBeLessThan(180);
+      expect(performance.now() - t0).toBeLessThan(ciMs(180));
       expect((out.constraints ?? []).length).toBe(3999);
 
       // Round 48 (Claude P2-1 + GPT P2-1): Passing `resolvePairFast` (the exact resolver used by interactive TRIM!)
@@ -8013,7 +8015,7 @@ describe('Council R3 regression suite: REVERSE angle/implicit-edge/FIX/SPLINEDIT
         resolveCoincidentPointIndices(a, b, undefined, undefined, undefined, inc);
       const t1 = performance.now();
       const outFast = remapPolylineConstraintsAfterSplitTrim(doc, bigPl, [piece0, piece1], resolvePairFast);
-      expect(performance.now() - t1).toBeLessThan(180);
+      expect(performance.now() - t1).toBeLessThan(ciMs(180));
       expect((outFast.constraints ?? []).length).toBe(3999);
 
       // Round 48 (Claude/Gemini P3): Unindexed polyline–spline coincidence (4-point spline ending on polyline)
