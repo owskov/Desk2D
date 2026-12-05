@@ -704,6 +704,11 @@ export async function runDeepFeaturesSuite({ recordHistory = false, releaseCandi
       await page.locator('.layer-dropdown').selectOption('0');
       await page.waitForFunction(() => window.__DESK2D_TEST__.getStateSummary().activeLayer === '0', null, { timeout: 3000 });
       await submitCli(page, 'PURGE');
+      await page.waitForFunction(
+        () => (window.__DESK2D_TEST__.getStateSummary().lastLogs || []).some((l) => /PURGE:/i.test(l)),
+        null,
+        { timeout: 3000 },
+      );
       let doc = await getActiveDoc(page);
       assert(!doc.layers.some((l) => l.name === 'UNUSED_PURGE_ME'), 'PURGE failed to remove unused layer UNUSED_PURGE_ME');
       const purgeLogs = await getLastLogs(page, 3);
