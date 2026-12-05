@@ -307,6 +307,18 @@ try {
   }
   fs.writeFileSync(cmpPath, origCmp);
 
+  // Verify hero truth-gate rejects preview-gated command token in hero copy
+  const enLocalePath = path.join(work, 'content', 'locales', 'en.json');
+  const origEnForHero = fs.readFileSync(enLocalePath, 'utf8');
+  fs.writeFileSync(enLocalePath, origEnForHero.replace('"ledeBoth": "', '"ledeBoth": "Includes NEST and '));
+  {
+    const r = spawnSync(process.execPath, ['build.mjs'], { cwd: work, encoding: 'utf8' });
+    const reason = `${r.stdout}${r.stderr}`.split(/\r?\n/).find((l) => l.includes('hero.ledeBoth references preview-gated command')) || '';
+    console.log(`${r.status !== 0 && reason ? '✔ rejected' : '✖ NOT REJECTED BY THE AUDIT'}: preview command leaked in hero copy${reason ? ` — ${reason.trim().slice(0, 100)}` : ''}`);
+    if (r.status === 0 || !reason) ok = false;
+  }
+  fs.writeFileSync(enLocalePath, origEnForHero);
+
   // Render & JSON-LD exclusivity matrix across all 4 channel states x 2 languages (EN + DA)
   const { makeJsonLd, renderHomePage, renderFeaturesPage, renderChangelogPage } = await import('./render-pages.mjs');
   const featuresData = JSON.parse(origFeat);
@@ -340,7 +352,7 @@ try {
     const c = mutate(JSON.parse(origCfg));
     const rels = JSON.parse(JSON.stringify(releasesData));
     rels.releases[0].status = stateName === 'pre-release' ? 'pre-release' : 'released';
-    const vars = { ...c, stats: { commands: 245, aliases: 282 } };
+    const vars = { ...c, stats: { commands: 257, coreCommands: 136, previewCommands: 121, aliases: 303 }, _previewCommands: ['XREF', 'PUBLISH'] };
     for (const lang of ['en', 'da']) {
       const t = locales[lang];
       const hJson = makeJsonLd({ lang, slug: '', t, config: c, vars, featuresData });

@@ -450,12 +450,30 @@ export function renderHomePage({ t, lang, config, vars, featuresData, videosData
   }
 
   const fkeys = lang === 'da' ? FKEYS_DA : FKEYS_EN;
+  const globalPreviewSet = new Set(vars?._previewCommands || []);
+  const hasAnyPreview = (vars?.stats?.previewCommands ?? globalPreviewSet.size) > 0;
+  const renderMaturityPill = (maturity) => (
+    maturity === 'preview'
+      ? `<span class="pill pill--exp">${esc(t.featuresPage.statusPreview)}</span>`
+      : (maturity === 'mixed'
+          ? `<span class="pill pill--exp">${esc(t.featuresPage.statusMixed)}</span>`
+          : '')
+  );
+  const previewNoticeHtml = hasAnyPreview && t.s2.previewNotice
+    ? `<p class="preview-notice mono"><span class="pill pill--exp">${esc(t.featuresPage.statusPreview)}</span> <span>${I(t.s2.previewNotice)}</span></p>`
+    : '';
 
-  const tradeTabs = t.s2.tabs.map((tab, idx) =>
-    `<button class="ind__tab" type="button" role="tab" id="ind-tab-${esc(tab.id)}" aria-controls="ind-${esc(tab.id)}" aria-selected="${idx === 0 ? 'true' : 'false'}"><span class="ind__code mono" aria-hidden="true">${esc(tab.code)}</span>${esc(tab.label)}</button>`
-  ).join('\n            ');
+  const tradeTabs = t.s2.tabs.map((tab, idx) => {
+    const tabExp = tab._maturity && tab._maturity !== 'core'
+      ? ` <span class="tab-exp mono">${esc(t.s2.tabExpShort)}</span>`
+      : '';
+    return `<button class="ind__tab" type="button" role="tab" id="ind-tab-${esc(tab.id)}" aria-controls="ind-${esc(tab.id)}" aria-selected="${idx === 0 ? 'true' : 'false'}"><span class="ind__code mono" aria-hidden="true">${esc(tab.code)}</span>${esc(tab.label)}${tabExp}</button>`;
+  }).join('\n            ');
 
-  const tradePanels = t.s2.tabs.map((tab) => `
+  const tradePanels = t.s2.tabs.map((tab) => {
+    const tabPrevSet = new Set(tab._previewCommands || []);
+    const tabBadge = renderMaturityPill(tab._maturity);
+    return `
           <div class="ind__panel" role="tabpanel" id="ind-${esc(tab.id)}" aria-labelledby="ind-tab-${esc(tab.id)}" tabindex="0">
             <figure class="frame ind__fig">
               <div class="frame__media">
@@ -466,15 +484,16 @@ export function renderHomePage({ t, lang, config, vars, featuresData, videosData
               <figcaption class="frame__cap mono">${esc(tab.figCap)}</figcaption>
             </figure>
             <div class="ind__body">
-              <p class="ind__kicker mono">${esc(tab.kicker)}</p>
+              <div class="ind__kicker-row mono"><p class="ind__kicker">${esc(tab.kicker)}</p>${tabBadge}</div>
               <h3>${esc(tab.title)}</h3>
               <p>${esc(tab.body)}</p>
               <h4 class="mini mono">${esc(t.s2.typicalLabel)}</h4>
               <ul class="ind__list">${tab.typical.map((x) => `<li>${esc(x)}</li>`).join('')}</ul>
               <h4 class="mini mono">${esc(t.s2.cmdsLabel)}</h4>
-              <ul class="ind__cmds mono" aria-label="${esc(t.a11y.commands)}">${tab.cmds.map((c) => `<li>${esc(c)}</li>`).join('')}</ul>
+              <ul class="ind__cmds mono" aria-label="${esc(t.a11y.commands)}">${tab.cmds.map((c) => `<li${tabPrevSet.has(c) ? ' class="is-preview-cmd"' : ''}>${esc(c)}</li>`).join('')}</ul>
             </div>
-          </div>`).join('');
+          </div>`;
+  }).join('');
 
   const featuredCards = featured.map((item) => {
     const loc = item[lang];
@@ -494,6 +513,8 @@ export function renderHomePage({ t, lang, config, vars, featuresData, videosData
   }).join('');
 
   const wishesHtml = t.s3.wishes.map((w) => {
+    const wishPrevSet = new Set(w._previewCommands || []);
+    const wishBadge = renderMaturityPill(w._maturity);
     const media = w.kind === 'video'
       ? renderVideoFigure({
           src: w.src, poster: w.poster, posterSm: w.posterSm, w: w.w, h: w.h,
@@ -512,10 +533,11 @@ export function renderHomePage({ t, lang, config, vars, featuresData, videosData
           <article class="wish">
             ${media}
             <div class="wish__body">
+              <div class="wish__meta-row mono">${wishBadge}</div>
               <p class="wish__ask"><span class="mono">${esc(t.s3.requestLabel)}</span> ${esc(w.ask)}</p>
               <h3>${esc(w.title)}</h3>
               <p>${I(w.body)}</p>
-              <ul class="ind__cmds mono" aria-label="${esc(t.a11y.commands)}">${w.cmds.map((c) => `<li>${esc(c)}</li>`).join('')}</ul>
+              <ul class="ind__cmds mono" aria-label="${esc(t.a11y.commands)}">${w.cmds.map((c) => `<li${wishPrevSet.has(c) ? ' class="is-preview-cmd"' : ''}>${esc(c)}</li>`).join('')}</ul>
             </div>
           </article>`;
   }).join('');
@@ -534,6 +556,8 @@ export function renderHomePage({ t, lang, config, vars, featuresData, videosData
   ].join('\n            ');
   const forumVideosHtml = videoList.map((v) => {
     const loc = v[lang];
+    const vidPrevSet = new Set(v._previewCommands || []);
+    const vidBadge = renderMaturityPill(v._maturity);
     const tracks = lang === 'da'
       ? [
           { src: v.vttDa, srclang: 'da', label: 'Dansk', isDefault: true },
@@ -561,14 +585,14 @@ export function renderHomePage({ t, lang, config, vars, featuresData, videosData
     return `
           <article class="wish wish--video" id="video-${esc(v.slug)}" data-vcat="${esc(v.category)}">
             <div class="wish__top mono">
-              <span class="pill">${esc(loc.categoryLabel)}</span>
+              <span class="wish__top-pills"><span class="pill">${esc(loc.categoryLabel)}</span>${vidBadge}</span>
               <span class="wish__dur">${esc(String(v.durationSec))}${esc(t.s3.videosDurationSuffix)}</span>
             </div>
             ${videoMedia}
             <div class="wish__body">
               <h3>${esc(loc.title)}</h3>
               <p>${esc(loc.summary)}</p>
-              <ul class="ind__cmds mono" aria-label="${esc(t.a11y.commands)}">${v.commands.map((c) => `<li>${esc(c)}</li>`).join('')}</ul>
+              <ul class="ind__cmds mono" aria-label="${esc(t.a11y.commands)}">${v.commands.map((c) => `<li${vidPrevSet.has(c) ? ' class="is-preview-cmd"' : ''}>${esc(c)}</li>`).join('')}</ul>
             </div>
           </article>`;
   }).join('');
@@ -742,7 +766,10 @@ export function renderHomePage({ t, lang, config, vars, featuresData, videosData
   const specPlatformVal = (hasDemo && hasDl) ? t.specs.platformValBoth : (hasDemo ? t.specs.platformValDemo : (hasDl ? t.specs.platformValDl : t.specs.platformValPre));
   const specPlatformKey = (hasDemo && hasDl) ? t.specs.platformKeyBoth : (hasDemo ? t.specs.platformKeyDemo : (hasDl ? t.specs.platformKeyDl : t.specs.platformKeyPre));
   const specItems = [
-    { val: '{{stats.commands}}', key: t.specs.commandsKey },
+    {
+      val: hasAnyPreview ? '{{stats.coreCommands}}' : '{{stats.commands}}',
+      key: hasAnyPreview ? t.specs.commandsKeyPreview : t.specs.commandsKey,
+    },
     { val: t.specs.dwgVal, key: t.specs.dwgKey },
     { val: specPlatformVal, key: specPlatformKey },
     { val: t.specs.licenseVal, key: t.specs.licenseKey },
@@ -836,7 +863,10 @@ ${renderHeader({ t, lang, slug: '', config })}
           <div class="keys__aliases">
             <h3 class="mini mono">${esc(t.s1.aliasesTitle)}</h3>
             <ul class="keycaps" aria-label="${esc(t.a11y.aliases)}">
-              ${KEYCAPS.map(([k, lbl]) => `<li><kbd>${esc(k)}</kbd><span>${esc(lbl)}</span></li>`).join('')}
+              ${KEYCAPS.map(([k, lbl]) => {
+                const isExp = globalPreviewSet.has(lbl);
+                return `<li${isExp ? ' class="is-preview-cmd"' : ''}><kbd>${esc(k)}</kbd><span>${esc(lbl)}${isExp ? ` <em class="keycap-exp mono">${esc(t.s2.tabExpShort)}</em>` : ''}</span></li>`;
+              }).join('')}
             </ul>
           </div>
           <div class="keys__fkeys">
@@ -849,7 +879,10 @@ ${renderHeader({ t, lang, slug: '', config })}
         </div>
 
         <div class="cards cards--3">
-          ${t.s1.cards.map((c) => `<article class="card"><h3>${I(c.title)}</h3><p>${I(c.body)}</p></article>`).join('\n          ')}
+          ${t.s1.cards.map((c) => {
+            const cBadge = renderMaturityPill(c._maturity);
+            return `<article class="card">${cBadge ? `<div class="card__top mono">${cBadge}</div>` : ''}<h3>${I(c.title)}</h3><p>${I(c.body)}</p></article>`;
+          }).join('\n          ')}
         </div>
       </div>
     </section>
@@ -862,6 +895,7 @@ ${renderHeader({ t, lang, slug: '', config })}
           <h2 id="trades-title">${I(t.s2.title)}</h2>
           <p class="section__lede">${I(t.s2.lede)}</p>
         </header>
+        ${previewNoticeHtml}
 
         <div class="ind">
           <div class="ind__tabs" role="tablist" aria-label="${esc(t.s2.tabsAria)}">
@@ -873,9 +907,9 @@ ${renderHeader({ t, lang, slug: '', config })}
         <div class="callout-grid">
           <div class="callout-bar">
             <div>
-              <h3>${esc(t.s2.woodTitle)}</h3>
+              <div class="wood-head"><h3>${esc(t.s2.woodTitle)}</h3>${renderMaturityPill(t.s2._woodMaturity)}</div>
               <p>${esc(woodBody)}</p>
-              <ul class="ind__cmds mono" aria-label="${esc(t.a11y.commands)}">${t.s2.woodCmds.map((c) => `<li>${esc(c)}</li>`).join('')}</ul>
+              <ul class="ind__cmds mono" aria-label="${esc(t.a11y.commands)}">${t.s2.woodCmds.map((c) => `<li${(t.s2._woodPreviewCommands || []).includes(c) ? ' class="is-preview-cmd"' : ''}>${esc(c)}</li>`).join('')}</ul>
             </div>
             <div class="callout-bar__actions">
               <a class="btn btn--ghost" href="#video-v4-joinery-dogbone-cutlist">${esc(t.s2.woodVideoLink)}</a>
@@ -901,6 +935,7 @@ ${renderHeader({ t, lang, slug: '', config })}
           <h2 id="wishes-title">${I(t.s3.title)}</h2>
           <p class="section__lede">${I(t.s3.lede)}</p>
         </header>
+        ${previewNoticeHtml}
 
         <div class="latest-band">
           <div class="latest-band__head">
