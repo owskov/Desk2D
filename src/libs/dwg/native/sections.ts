@@ -6,7 +6,7 @@
  * payloads. Layout knowledge was cross-checked against GNU LibreDWG (`src/decode.c`,
  * GPL-3.0-or-later, Copyright (C) Free Software Foundation, Inc.), of which this is a derived work.
  */
-import { BitReader, DwgOverflowError, R2000, R2007, R2010 } from './bits';
+import { BitReader, crc16, DwgOverflowError, R2000, R2007, R2010 } from './bits';
 
 export const SECTION_HEADER = 'AcDb:Header';
 export const SECTION_CLASSES = 'AcDb:Classes';
@@ -49,33 +49,38 @@ export interface ObjectMapEntry {
 
 /**
  * Decode the object map ("handles" section): a sequence of pages, each a big-endian RS size,
- * (handle delta UMC, offset delta MC) pairs, and a big-endian CRC. Deltas restart on every page.
+ * (handle delta UMC, offset delta MC) pairs, and a big-endian CRC. Deltas restart on every page,
+ * and an empty page ends the map. A map that is cut short or fails a page CRC is rejected: its
+ * missing entries would otherwise be objects that silently vanish from the drawing.
  */
 export function parseObjectMap(buf: Uint8Array, start = 0, end = buf.length): ObjectMapEntry[] {
   const entries: ObjectMapEntry[] = [];
-  const dat = new BitReader(buf, R2000, start * 8, end * 8);
+  let pos = start;
   for (;;) {
-    if (dat.remaining < 16) break;
-    const pageStart = dat.bytePos;
-    const pageSize = dat.RS_BE();
-    if (pageSize > 2040) throw new DwgFormatError(`Object map page size ${pageSize} out of range`);
+    if (pos + 2 > end) throw new DwgFormatError('Object map ends without its closing page');
+    // The size counts its own two bytes but not the CRC that follows the page.
+    const pageSize = (buf[pos] << 8) | buf[pos + 1];
+    if (pageSize < 2 || pageSize > 2040) throw new DwgFormatError(`Object map page size ${pageSize} out of range`);
+    const pageEnd = pos + pageSize;
+    if (pageEnd + 2 > end) throw new DwgFormatError('Object map page is truncated');
+    if (crc16(0xc0c1, buf, pos, pageSize) !== ((buf[pageEnd] << 8) | buf[pageEnd + 1])) {
+      throw new DwgFormatError('Object map page fails its CRC');
+    }
+    if (pageSize === 2) break;
+    const dat = new BitReader(buf, R2000, (pos + 2) * 8, pageEnd * 8);
     let handle = 0;
     let offset = 0;
     try {
-      while (dat.bytePos - pageStart < pageSize) {
-        const before = dat.pos;
+      while (dat.bytePos < pageEnd) {
         handle += dat.UMC();
         offset += dat.MC();
-        if (dat.pos === before) break;
         entries.push({ handle, offset });
       }
     } catch (err) {
       if (!(err instanceof DwgOverflowError)) throw err;
-      break;
+      throw new DwgFormatError('Object map entry runs past its page');
     }
-    if (dat.remaining < 16) break;
-    dat.RS_BE(); // page CRC
-    if (pageSize <= 2) break;
+    pos = pageEnd + 2;
   }
   return entries;
 }

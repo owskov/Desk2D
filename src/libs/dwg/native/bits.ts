@@ -104,7 +104,10 @@ function latin1(bytes: Uint8Array): string {
   return out;
 }
 
-/** Decode an 8-bit DWG string (`TV`) using the drawing's codepage; falls back to Latin-1. */
+/**
+ * Decode an 8-bit DWG string (`TV`) using the drawing's codepage. Non-ASCII text in a codepage
+ * the platform has no decoder for (the DOS OEM pages) is refused rather than guessed.
+ */
 export function decodeCodepageBytes(bytes: Uint8Array, codepage: number): string {
   let ascii = true;
   for (let i = 0; i < bytes.length; i++) {
@@ -124,7 +127,7 @@ export function decodeCodepageBytes(bytes: Uint8Array, codepage: number): string
     }
     DECODERS.set(label, dec);
   }
-  if (!dec) return latin1(bytes);
+  if (!dec) throw new DwgOverflowError(`No decoder for DWG codepage ${codepage} (${label})`);
   try {
     return dec.decode(bytes);
   } catch {

@@ -9,6 +9,7 @@
 import { R2000, R2004, R2007 } from './bits';
 import type { DwgHeaderVars } from './header';
 import type { DwgEed, DwgObject, Pt2, Pt3 } from './objects';
+import { DwgFormatError } from './sections';
 
 /** Raw geometry of a 2-line angular dimension, keyed by upper-case hex handle. */
 export interface NativeAng2Ln {
@@ -363,10 +364,13 @@ export function buildNativeDatabase(
     const last = hdr.f.last_entity ? byHandle.get(hdr.f.last_entity) : undefined;
     out.push(first);
     let cur = first;
-    for (let steps = 0; steps < objects.length; steps++) {
+    // Explicit links come from the file: a chain longer than the drawing can only be a cycle.
+    let budget = objects.length;
+    for (;;) {
       if (!hdr.f.last_entity || cur === last) break;
       let obj = nextEntity(cur);
       while (obj && CHAIN_SKIPPED.has(obj.name)) {
+        if (budget-- <= 0) throw new DwgFormatError('DWG entity chain of a block never ends');
         if (obj === last) break;
         obj = nextEntity(obj);
         if (
@@ -381,6 +385,7 @@ export function buildNativeDatabase(
         if (obj && obj === last) break;
       }
       if (!obj) break;
+      if (budget-- <= 0) throw new DwgFormatError('DWG entity chain of a block never ends');
       out.push(obj);
       cur = obj;
     }

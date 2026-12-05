@@ -478,20 +478,20 @@ export function decodeHeaderSection(raw: DwgRawSections): DwgHeaderVars {
     throw new DwgFormatError('DWG header-variables section not found');
   }
   const ver = raw.version;
-  const dat = new BitReader(buf, ver, 16 * 8, buf.length * 8, raw.codepage);
-  dat.RL(); // section data size
-  let hdl = dat;
-  let str: BitReader | null = null;
-  if (ver >= R2007) {
-    if (hasSizeHi(ver, raw.maintVersion)) dat.RL();
-    // The bit size counts from its own field: handles follow the data, strings end right before them.
-    const dataBit = dat.pos;
-    const bitsize = dat.RL();
-    hdl = dat.fork(dataBit + bitsize);
-    str = sectionStringStream(buf, ver, raw.codepage, dataBit, bitsize);
-  }
   const vars: DwgHeaderVars = {};
   try {
+    const dat = new BitReader(buf, ver, 16 * 8, buf.length * 8, raw.codepage);
+    dat.RL(); // section data size
+    let hdl = dat;
+    let str: BitReader | null = null;
+    if (ver >= R2007) {
+      if (hasSizeHi(ver, raw.maintVersion)) dat.RL();
+      // The bit size counts from its own field: handles follow the data, strings end right before them.
+      const dataBit = dat.pos;
+      const bitsize = dat.RL();
+      hdl = dat.fork(dataBit + bitsize);
+      str = sectionStringStream(buf, ver, raw.codepage, dataBit, bitsize);
+    }
     Object.assign(vars, decodeVars(dat, hdl, str, ver));
   } catch (err) {
     throw new DwgFormatError(`DWG header variables are truncated or corrupt (${(err as Error).message})`);

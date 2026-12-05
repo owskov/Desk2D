@@ -1730,6 +1730,7 @@ function decodeRecord(
     bitsize = dat.RL();
   } else if (ver >= R2010) {
     bitsize = size * 8 - handleStreamBits;
+    if (bitsize < 0) return null;
   }
   const setStreams = (): void => {
     if (bitsize < 0 || start + bitsize > endBit) throw new DwgOverflowError('Invalid object bit size');
@@ -1901,7 +1902,8 @@ export function decodeObjects(raw: DwgRawSections, classes: readonly DwgClass[])
     }
     try {
       const obj = decodeRecord(buf, entry.offset, objects.length, raw.version, raw.codepage, classByNumber);
-      if (obj) objects.push(obj);
+      // The map and the record must agree on the handle, or the offset points at something else.
+      if (obj && obj.handle === entry.handle) objects.push(obj);
       else failed++;
     } catch (err) {
       if (!(err instanceof DwgOverflowError)) throw err;
