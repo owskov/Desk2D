@@ -1,26 +1,37 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { parsePatFile, pt } from '@geom/index';
+import { isBBoxValid, parsePatFile, Point2D, pt } from '@geom/index';
 import {
   addDynamicBlockParam,
   BlockDefinition,
   CadDocument,
-  CadEntity,
   createId,
   detectHardwareCapabilities,
   dispatchWorkerOrFallback,
+  entityBBox,
   ExpandedSymbolCategory,
+  joinEntities,
   parseLffFont,
+  recordRecentSymbolIds,
   searchSymbolLibrary,
   SectionStyle,
   StrokeFontFamily,
 } from '@core/index';
+import { isMutantActive } from '@core/testHooks';
+import { SymbolSvgPreview } from './SymbolPreview';
 import {
+  analyzeNestCandidates,
   applyKerfCompensation,
+  CAM_TOOL_LIBRARY,
+  CamCutterComp,
+  CamDrillCycle,
+  CamPostProcessor,
   exportDocumentToGcode,
+  GcodeSimulationResult,
   generateFingerJointPanel,
   generateTabAndSlotPair,
   getDefaultCamParamsForUnits,
   nestParts2D,
+  simulateGcodeToolpath,
 } from '@cam/index';
 import { generateElectricalCrossRefReport } from '@niche/index';
 import { applyJsPluginDelta, runSandboxedJsPlugin, tryApplyJsPluginDelta } from '@scripting/index';
@@ -37,7 +48,11 @@ interface V4StudioDialogProps {
     nextSelection?: Set<string>,
     onOutcome?: (applied: boolean) => void,
   ) => void;
+  onStartPlaceSymbol?: (block: BlockDefinition, displayName: string, scale: number, rotDeg: number) => void;
+  onZoomExtents?: () => void;
+  onZoomWindow?: (p1: Point2D, p2: Point2D) => void;
   onDownloadText: (fileName: string, content: string, mime?: string) => void;
+  onOpenNesting?: () => void;
   onClose: () => void;
 }
 
@@ -53,126 +68,172 @@ cad.addCircle(0, 0, r + 15);
 cad.log("Generated 6-bolt flange pattern!");
 `;
 
-/** Lightweight inline SVG vector preview for any built-in or custom CAD symbol block (FR-028). */
-const SymbolSvgPreview: React.FC<{ block: BlockDefinition; zoom: number }> = ({ block, zoom }) => {
-  const { viewBox, elements, strokeW } = useMemo(() => {
-    let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
-    const expand = (x: number, y: number) => {
-      if (x < minX) minX = x;
-      if (y < minY) minY = y;
-      if (x > maxX) maxX = x;
-      if (y > maxY) maxY = y;
-    };
-    for (const e of block.entities) {
-      if (e.type === 'line') {
-        expand(e.p1.x, -e.p1.y);
-        expand(e.p2.x, -e.p2.y);
-      } else if (e.type === 'circle' || e.type === 'arc') {
-        expand(e.center.x - e.radius, -(e.center.y + e.radius));
-        expand(e.center.x + e.radius, -(e.center.y - e.radius));
-      } else if (e.type === 'polyline') {
-        for (const v of e.vertices) expand(v.x, -v.y);
-      } else if (e.type === 'text') {
-        expand(e.position.x - e.height, -(e.position.y + e.height));
-        expand(e.position.x + e.height, -(e.position.y - e.height));
-      }
-    }
-    if (!Number.isFinite(minX)) {
-      return { viewBox: '-10 -10 20 20', elements: [] as CadEntity[], strokeW: 0.8 };
-    }
-    const spanX = Math.max(1, maxX - minX);
-    const spanY = Math.max(1, maxY - minY);
-    const pad = Math.max(spanX, spanY) * 0.14;
-    return {
-      viewBox: `${(minX - pad).toFixed(2)} ${(minY - pad).toFixed(2)} ${(spanX + pad * 2).toFixed(2)} ${(spanY + pad * 2).toFixed(2)}`,
-      elements: block.entities,
-      strokeW: Math.max(spanX, spanY) * 0.022,
-    };
-  }, [block]);
+/**
+ * Unified 69+ CAD Symbol Library Browser shared across `TOOLPALETTES` / `SYMBOLS` and `V4StudioDialog`.
+ * Enforces single-UI consistency, unit-aware scale defaults, WCAG labels, and canvas-first placement.
+ */
+export const SymbolLibraryBrowser: React.FC<{
+  doc: CadDocument;
+  onPlaceSymbol: (block: BlockDefinition, displayName: string, scale: number, rotDeg: number) => void;
+  onSaveFolder?: (folderName: string) => void;
+  showPreviewZoomSlider?: boolean;
+}> = ({ doc, onPlaceSymbol, onSaveFolder, showPreviewZoomSlider = false }) => {
+  const defaultScale =
+    doc.settings.units === 'in'
+      ? Number((1 / 25.4).toFixed(4))
+      : doc.settings.units === 'ft'
+        ? Number((1 / 304.8).toFixed(4))
+        : doc.settings.units === 'm'
+          ? 0.001
+          : doc.settings.units === 'cm'
+            ? 0.1
+            : 1;
+  const [query, setQuery] = useState('');
+  const [cat, setCat] = useState<ExpandedSymbolCategory | 'All'>('All');
+  const [scaleText, setScaleText] = useState(String(defaultScale));
+  const [rotDeg, setRotDeg] = useState(0);
+  const [previewZoom, setPreviewZoom] = useState(0.95);
+  const [customFolderName, setCustomFolderName] = useState('My Custom Parts');
 
-  const h = Math.round(52 * zoom);
+  useEffect(() => {
+    setScaleText(String(defaultScale));
+  }, [defaultScale]);
+
+  const items = useMemo(
+    () => searchSymbolLibrary(query, cat, doc.paletteFolders),
+    [query, cat, doc.paletteFolders],
+  );
+
+  const parsedScale = Number(scaleText);
+  const safeScale = scaleText.trim() !== '' && Number.isFinite(parsedScale) && parsedScale > 0 ? parsedScale : defaultScale;
+  const safeRot = Number.isFinite(rotDeg) ? rotDeg : 0;
+
   return (
-    <svg
-      viewBox={viewBox}
-      style={{
-        width: '100%',
-        height: h,
-        background: 'rgba(15,23,42,0.55)',
-        borderRadius: 4,
-        border: '1px solid rgba(148,163,184,0.16)',
-      }}
-    >
-      {elements.map((e, idx) => {
-        if (e.type === 'line') {
-          return (
-            <line
-              key={idx}
-              x1={e.p1.x}
-              y1={-e.p1.y}
-              x2={e.p2.x}
-              y2={-e.p2.y}
-              stroke="#38bdf8"
-              strokeWidth={strokeW}
-              strokeDasharray={e.linetype === 'DASHED' || e.linetype === 'CENTER' ? `${strokeW * 3} ${strokeW * 2}` : undefined}
+    <div style={{ display: 'grid', gap: 8 }}>
+      <p className="prop-hint" style={{ margin: 0 }}>
+        Click <strong>Place on Canvas</strong> on any symbol ({items.length} shown) to stamp it directly on your drawing with live preview &amp; OSNAP (press <code>R</code> to rotate, <code>Esc</code> when done).
+      </p>
+      <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
+        <input
+          type="search"
+          aria-label="Search symbol library"
+          data-testid="symbol-search-input"
+          style={{ flex: 1, minWidth: 160 }}
+          placeholder="Search 69+ symbols (door, bolt, sofa, valve, plc...)"
+          value={query}
+          onChange={(e) => setQuery(e.target.value)}
+        />
+        <select
+          aria-label="Symbol Category"
+          value={cat}
+          onChange={(e) => setCat(e.target.value as ExpandedSymbolCategory | 'All')}
+        >
+          <option value="All">All Categories</option>
+          <option value="Architectural">Architectural</option>
+          <option value="Interior">Interior</option>
+          <option value="Plumbing">Plumbing</option>
+          <option value="Mechanical">Mechanical</option>
+          <option value="Electrical">Electrical</option>
+          <option value="HVAC">HVAC</option>
+          <option value="Annotation">Annotation</option>
+          <option value="Custom">Custom Folders</option>
+        </select>
+        <label style={{ display: 'flex', alignItems: 'center', gap: 4, fontSize: 11.5 }}>
+          Scale
+          <input
+            type="number"
+            step="any"
+            min={0.0001}
+            style={{ width: 66 }}
+            value={scaleText}
+            onChange={(e) => setScaleText(e.target.value)}
+            onBlur={() => {
+              const v = Number(scaleText);
+              if (!scaleText.trim() || !Number.isFinite(v) || v <= 0) {
+                setScaleText(String(defaultScale));
+              }
+            }}
+          />
+        </label>
+        <label style={{ display: 'flex', alignItems: 'center', gap: 4, fontSize: 11.5 }}>
+          Rot (°)
+          <input
+            type="number"
+            step={15}
+            style={{ width: 58 }}
+            value={rotDeg}
+            onChange={(e) => setRotDeg(Number(e.target.value) || 0)}
+          />
+        </label>
+        {showPreviewZoomSlider && (
+          <label style={{ display: 'flex', alignItems: 'center', gap: 4, fontSize: 11.5 }}>
+            Zoom
+            <input
+              type="range"
+              aria-label="Symbol preview zoom"
+              min={0.8}
+              max={1.8}
+              step={0.2}
+              value={previewZoom}
+              onChange={(e) => setPreviewZoom(Number(e.target.value))}
             />
-          );
-        }
-        if (e.type === 'circle') {
-          return (
-            <circle
-              key={idx}
-              cx={e.center.x}
-              cy={-e.center.y}
-              r={e.radius}
-              stroke="#38bdf8"
-              strokeWidth={strokeW}
-              fill="none"
-            />
-          );
-        }
-        if (e.type === 'arc') {
-          const sx = e.center.x + e.radius * Math.cos(e.startAngle);
-          const sy = -(e.center.y + e.radius * Math.sin(e.startAngle));
-          const ex = e.center.x + e.radius * Math.cos(e.endAngle);
-          const ey = -(e.center.y + e.radius * Math.sin(e.endAngle));
-          let sweep = e.endAngle - e.startAngle;
-          while (sweep < 0) sweep += Math.PI * 2;
-          const large = sweep > Math.PI ? 1 : 0;
-          return (
-            <path
-              key={idx}
-              d={`M ${sx.toFixed(2)} ${sy.toFixed(2)} A ${e.radius.toFixed(2)} ${e.radius.toFixed(2)} 0 ${large} 0 ${ex.toFixed(2)} ${ey.toFixed(2)}`}
-              stroke="#38bdf8"
-              strokeWidth={strokeW}
-              fill="none"
-            />
-          );
-        }
-        if (e.type === 'polyline' && e.vertices.length >= 2) {
-          const pts = e.vertices.map((v) => `${v.x.toFixed(2)},${(-v.y).toFixed(2)}`).join(' ');
-          return e.closed ? (
-            <polygon key={idx} points={pts} stroke="#38bdf8" strokeWidth={strokeW} fill="rgba(56,189,248,0.08)" />
-          ) : (
-            <polyline key={idx} points={pts} stroke="#38bdf8" strokeWidth={strokeW} fill="none" />
-          );
-        }
-        if (e.type === 'text') {
-          return (
-            <text
-              key={idx}
-              x={e.position.x}
-              y={-e.position.y}
-              fontSize={Math.max(strokeW * 3.5, e.height)}
-              fill="#e2e8f0"
-              textAnchor="middle"
+          </label>
+        )}
+      </div>
+      {onSaveFolder && Object.keys(doc.blocks).length > 0 && (
+        <div style={{ display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap' }}>
+          <input
+            type="text"
+            aria-label="Custom palette folder name"
+            style={{ width: 170 }}
+            value={customFolderName}
+            onChange={(e) => setCustomFolderName(e.target.value)}
+            placeholder="Custom folder name"
+          />
+          <button
+            type="button"
+            className="mini-btn"
+            onClick={() => onSaveFolder(customFolderName.trim() || 'Custom Folder')}
+          >
+            + Save Drawing Blocks to Folder
+          </button>
+        </div>
+      )}
+      <div
+        data-testid="symbol-grid"
+        style={{
+          display: 'grid',
+          gridTemplateColumns: `repeat(auto-fill, minmax(${Math.round(154 * previewZoom)}px, 1fr))`,
+          gap: 8,
+          maxHeight: 290,
+          overflowY: 'auto',
+        }}
+      >
+        {items.map((item) => (
+          <div
+            key={item.id}
+            className="layer-card"
+            style={{ display: 'flex', flexDirection: 'column', gap: 4, padding: 6 }}
+          >
+            <SymbolSvgPreview block={item.block} height={Math.round(52 * previewZoom)} rotationDeg={safeRot} />
+            <strong style={{ fontSize: 11.5 }}>{item.name}</strong>
+            <div style={{ fontSize: 10, color: 'var(--text-dim)' }}>{item.category}</div>
+            <button
+              type="button"
+              data-testid={`symbol-place-${item.id}`}
+              aria-label={`Place ${item.name} on canvas`}
+              className="mini-btn accent"
+              onClick={() => {
+                recordRecentSymbolIds([item.id]);
+                onPlaceSymbol(item.block, item.name, safeScale, safeRot);
+              }}
             >
-              {e.text}
-            </text>
-          );
-        }
-        return null;
-      })}
-    </svg>
+              Place on Canvas
+            </button>
+          </div>
+        ))}
+      </div>
+    </div>
   );
 };
 
@@ -181,7 +242,11 @@ export const V4StudioDialog: React.FC<V4StudioDialogProps> = ({
   selectedIds,
   initialTab = 'cam',
   onApplyDoc,
+  onStartPlaceSymbol,
+  onZoomExtents,
+  onZoomWindow,
   onDownloadText,
+  onOpenNesting,
   onClose,
 }) => {
   const [tab, setTab] = useState<V4StudioTab>(initialTab);
@@ -196,7 +261,17 @@ export const V4StudioDialog: React.FC<V4StudioDialogProps> = ({
   const [sheetW, setSheetW] = useState(initialCam.sheetW);
   const [sheetH, setSheetH] = useState(initialCam.sheetH);
   const [partSpacing, setPartSpacing] = useState(initialCam.partSpacing);
+  const [nestCopies, setNestCopies] = useState(1);
+  const [autoCloseNest, setAutoCloseNest] = useState(true);
+  const autoCloseNestRef = useRef(autoCloseNest);
+  autoCloseNestRef.current = autoCloseNest;
   const [kerfW, setKerfW] = useState(initialCam.kerfW);
+  const [camToolId, setCamToolId] = useState<string>(CAM_TOOL_LIBRARY[0].id);
+  const [camPost, setCamPost] = useState<CamPostProcessor>('grbl');
+  const [camComp, setCamComp] = useState<CamCutterComp>('none');
+  const [camDrill, setCamDrill] = useState<CamDrillCycle>('none');
+  const [camSim, setCamSim] = useState<GcodeSimulationResult | null>(null);
+  const [camSimStep, setCamSimStep] = useState(0);
   const [cutDepth, setCutDepth] = useState(initialCam.cutDepth);
   const [stepDown, setStepDown] = useState(initialCam.stepDown);
   const [feedRate, setFeedRate] = useState(initialCam.feedRate);
@@ -310,15 +385,26 @@ export const V4StudioDialog: React.FC<V4StudioDialogProps> = ({
   const [jsLogs, setJsLogs] = useState<string[]>([]);
   const [jsError, setJsError] = useState<string | null>(null);
 
-  // Expanded Symbol Library & Custom Palette state
-  const [symQuery, setSymQuery] = useState('');
-  const [symCat, setSymCat] = useState<ExpandedSymbolCategory | 'All'>('All');
-  const [previewZoom, setPreviewZoom] = useState(1);
-  const [customFolderName, setCustomFolderName] = useState('My Custom Parts');
+  const nestCandidateIds = useMemo(
+    () => (tab === 'cam' ? (selectedIds.size > 0 ? [...selectedIds] : doc.entities.map((e) => e.id)) : []),
+    [tab, doc.entities, selectedIds],
+  );
+  const nestCandidates = useMemo(
+    () =>
+      tab === 'cam'
+        ? analyzeNestCandidates(doc, nestCandidateIds, { excludeNestedOutput: selectedIds.size === 0 })
+        : {
+            closedIds: [] as string[],
+            openIds: [] as string[],
+            unsupportedIds: [] as string[],
+            skippedLockedOrHidden: 0,
+          },
+    [tab, doc, nestCandidateIds, selectedIds.size],
+  );
 
-  const filteredSymbols = useMemo(
-    () => searchSymbolLibrary(symQuery, symCat, doc.paletteFolders),
-    [symQuery, symCat, doc.paletteFolders],
+  const totalSymbolCount = useMemo(
+    () => searchSymbolLibrary('', 'All', doc.paletteFolders).length,
+    [doc.paletteFolders],
   );
 
   const activeBlock = selBlock ? doc.blocks[selBlock] : undefined;
@@ -351,7 +437,7 @@ export const V4StudioDialog: React.FC<V4StudioDialogProps> = ({
               ['cam', 'CNC / Laser / Nesting'],
               ['dynblock', 'Dynamic Block Editor'],
               ['styles', 'Section Styles, .PAT & SHX/LFF'],
-              ['symbols', `Symbol Library (${filteredSymbols.length})`],
+              ['symbols', `Symbol Library (${totalSymbolCount})`],
               ['js', 'JS Plugin Console'],
             ] as const
           ).map(([id, label]) => (
@@ -368,18 +454,168 @@ export const V4StudioDialog: React.FC<V4StudioDialogProps> = ({
 
         {tab === 'cam' && (
           <div style={{ display: 'grid', gap: 12 }}>
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 8 }}>
-              <label>Sheet Width ({doc.settings.units})<input type="number" step={docStep} value={sheetW} onChange={(e) => setSheetW(Number(e.target.value))} /></label>
-              <label>Sheet Height ({doc.settings.units})<input type="number" step={docStep} value={sheetH} onChange={(e) => setSheetH(Number(e.target.value))} /></label>
-              <label>Part Spacing ({doc.settings.units})<input type="number" step={thkStep} value={partSpacing} onChange={(e) => setPartSpacing(Number(e.target.value))} /></label>
-            </div>
-            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+            {onOpenNesting ? (
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10, padding: '10px 12px', borderRadius: 6, border: '1px solid var(--border)', background: 'var(--bg-panel-alt)' }}>
+                <span style={{ fontSize: 12 }}>
+                  <strong>2D True-Shape Nesting Studio</strong> — Interactive sheet preview, presets, part quantities, holes, part-in-hole packing &amp; bed-zeroed DXF/G-code export.
+                </span>
+                <button type="button" data-testid="open-nesting-studio-btn" className="mini-btn accent" onClick={onOpenNesting}>
+                  Open Nesting Studio ↗
+                </button>
+              </div>
+            ) : (
+              <>
+                <div
+                  data-testid="nest-candidate-status"
+                  style={{
+                    fontSize: 12,
+                    padding: '6px 10px',
+                    borderRadius: 6,
+                    border: '1px solid rgba(148,163,184,0.28)',
+                    background: 'rgba(15,23,42,0.12)',
+                    display: 'flex',
+                    justifyContent: 'space-between',
+                    alignItems: 'center',
+                    flexWrap: 'wrap',
+                    gap: 8,
+                  }}
+                >
+                  <span>
+                    {nestCandidates.closedIds.length > 0 ? (
+                      <>
+                        Ready to nest <strong>{nestCandidates.closedIds.length}</strong> closed profile(s)
+                        {selectedIds.size > 0 ? ' (from selection)' : ' (all unlocked visible parts)'}
+                        {nestCandidates.openIds.length > 0 ? ` · ${nestCandidates.openIds.length} open curve(s) will be skipped` : ''}
+                        {nestCandidates.skippedLockedOrHidden > 0 ? ` · ${nestCandidates.skippedLockedOrHidden} locked/hidden skipped` : ''}.
+                      </>
+                    ) : nestCandidates.openIds.length > 0 ? (
+                      <>
+                        0 closed profiles found ({nestCandidates.openIds.length} open line/curve entity(s)
+                        {nestCandidates.skippedLockedOrHidden > 0 ? `, ${nestCandidates.skippedLockedOrHidden} locked/hidden skipped` : ''}). Join open lines into closed polylines first.
+                      </>
+                    ) : (
+                      <>
+                        No unlocked visible closed parts found
+                        {nestCandidates.skippedLockedOrHidden > 0 ? ` (${nestCandidates.skippedLockedOrHidden} locked/hidden entity(s) skipped)` : ''} — draw closed polylines, rectangles, or circles before nesting.
+                      </>
+                    )}
+                  </span>
+                  {nestCandidates.openIds.length >= 2 && (
+                    <button
+                      type="button"
+                      data-testid="nest-auto-join-btn"
+                      className="mini-btn"
+                      disabled={camBusy}
+                      onClick={() => {
+                        const targetIds = new Set(nestCandidates.openIds);
+                        const src = doc.entities.filter((e) => targetIds.has(e.id));
+                        const { joined, consumedIds } = joinEntities(src, 1e-3, true);
+                        const nestableCheck =
+                          joined.length > 0
+                            ? analyzeNestCandidates(
+                                { ...doc, entities: [...doc.entities, ...joined] },
+                                joined.map((e) => e.id),
+                              )
+                            : null;
+                        if (joined.length === 0 || !nestableCheck || nestableCheck.closedIds.length === 0) {
+                          setCamMsg(
+                            'Auto-Join: No nestable closed loop could be formed from touching open endpoints — no entities were replaced. Close any remaining gaps first.',
+                          );
+                          return;
+                        }
+                        const nextSel =
+                          selectedIds.size > 0
+                            ? new Set([
+                                ...[...selectedIds].filter((id) => !consumedIds.has(id)),
+                                ...joined.map((e) => e.id),
+                              ])
+                            : undefined;
+                        onApplyDoc(
+                          (d) => ({
+                            ...d,
+                            entities: [...d.entities.filter((e) => !consumedIds.has(e.id)), ...joined],
+                            ...(d.constraints && d.constraints.length > 0
+                              ? { constraints: d.constraints.filter((c) => !c.entityIds.some((id) => consumedIds.has(id))) }
+                              : {}),
+                          }),
+                          `NEST Auto-Join: Joined ${consumedIds.size} open curves into ${joined.length} closed polyline(s).`,
+                          nextSel,
+                          (applied) => {
+                            if (!mountedRef.current) return;
+                            setCamMsg(
+                              applied
+                                ? `Joined ${consumedIds.size} open curves into ${joined.length} closed polyline(s) ready to nest.`
+                                : 'Auto-Join blocked (active TRACE protection or document unchanged).',
+                            );
+                          },
+                        );
+                      }}
+                    >
+                      Auto-Join Open Lines ({nestCandidates.openIds.length})
+                    </button>
+                  )}
+                </div>
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 8 }}>
+                  <label>Sheet Width ({doc.settings.units})<input type="number" step={docStep} value={sheetW} onChange={(e) => setSheetW(Number(e.target.value))} /></label>
+                  <label>Sheet Height ({doc.settings.units})<input type="number" step={docStep} value={sheetH} onChange={(e) => setSheetH(Number(e.target.value))} /></label>
+                  <label>Part Spacing ({doc.settings.units})<input type="number" step={thkStep} value={partSpacing} onChange={(e) => setPartSpacing(Number(e.target.value))} /></label>
+                  <label>Copies / Part<input data-testid="nest-copies-input" type="number" min={1} max={50} step={1} value={nestCopies} onChange={(e) => setNestCopies(Math.max(1, Math.min(50, Math.floor(Number(e.target.value) || 1))))} /></label>
+                </div>
+              </>
+            )}
+            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
+              {!onOpenNesting && (
+                <>
               <button
                 type="button"
+                data-testid="nest-run-btn"
                 className="mini-btn accent"
                 disabled={camBusy}
                 onClick={() => {
-                  const ids = selectedIds.size > 0 ? [...selectedIds] : doc.entities.map((e) => e.id);
+                  const ids = nestCandidates.closedIds;
+                  const silentZeroMutant =
+                    typeof __FREE2DCAD_MUTANT_HARNESS__ !== 'undefined' &&
+                    __FREE2DCAD_MUTANT_HARNESS__ &&
+                    isMutantActive('M17_NEST_SILENT_ZERO');
+                  if (ids.length === 0 && !silentZeroMutant) {
+                    setCamMsg(
+                      nestCandidates.openIds.length >= 2
+                        ? `Cannot nest: 0 closed profiles found (${nestCandidates.openIds.length} open curves). Click "Auto-Join Open Lines" above or draw closed rectangles/circles first.`
+                        : 'Cannot nest: 0 closed profiles found. Draw at least one closed polyline, rectangle, or circle first.',
+                    );
+                    return;
+                  }
+                  if (ids.length === 0 && silentZeroMutant) {
+                    setCamMsg('Packed 0 parts on 0 sheet(s) — 0% utilization.');
+                    onClose();
+                    return;
+                  }
+                  const copies = Math.max(1, Math.min(50, Math.floor(Number.isFinite(nestCopies) ? nestCopies : 1)));
+                  const quantities: Record<string, number> = {};
+                  for (const id of ids) quantities[id] = copies;
+                  const safeSheetW = Number.isFinite(sheetW) && sheetW > 0 ? sheetW : initialCam.sheetW;
+                  const safeSheetH = Number.isFinite(sheetH) && sheetH > 0 ? sheetH : initialCam.sheetH;
+                  const safeSpacing = Number.isFinite(partSpacing) && partSpacing >= 0 ? partSpacing : initialCam.partSpacing;
+                  // Place nested sheets cleanly to the right of existing drawing geometry so they never collide with source parts!
+                  let maxX = -Infinity;
+                  let minY = Infinity;
+                  for (const e of doc.entities) {
+                    const bb = entityBBox(e, doc);
+                    if (!isBBoxValid(bb)) continue;
+                    if (bb.maxX > maxX) maxX = bb.maxX;
+                    if (bb.minY < minY) minY = bb.minY;
+                  }
+                  const gapOffset = Math.max(safeSpacing * 4, safeSheetW * 0.12);
+                  const originOffset = Number.isFinite(maxX)
+                    ? pt(Math.ceil(maxX + gapOffset), Number.isFinite(minY) ? Math.floor(minY) : 0)
+                    : pt(0, 0);
+                  const nestOpts = {
+                    sheetWidth: safeSheetW,
+                    sheetHeight: safeSheetH,
+                    spacing: safeSpacing,
+                    quantities,
+                    originOffset,
+                  };
                   const jobId = ++nestJobRef.current;
                   const origDocId = doc.id;
                   const origUnits = doc.settings.units;
@@ -390,12 +626,20 @@ export const V4StudioDialog: React.FC<V4StudioDialogProps> = ({
                   setCamBusy(true);
                   setCamMsg('Running 2D true-shape nesting in background worker...');
                   void dispatchWorkerOrFallback(
-                    { kind: 'nest', doc, entityIds: ids, options: { sheetWidth: sheetW, sheetHeight: sheetH, spacing: partSpacing } },
-                    () => nestParts2D(doc, ids, { sheetWidth: sheetW, sheetHeight: sheetH, spacing: partSpacing }),
+                    { kind: 'nest', doc, entityIds: ids, options: nestOpts },
+                    () => nestParts2D(doc, ids, nestOpts),
                     { timeoutMs: 15000, signal: ctrl.signal },
                   )
                     .then(({ result: res, usedWorker }) => {
                       if (!mountedRef.current || nestJobRef.current !== jobId) return;
+                      if (res.placedCount === 0 || res.unplacedIds.length > 0) {
+                        setCamMsg(
+                          res.unplacedIds.length > 0
+                            ? `Nesting stopped: ${res.unplacedIds.length} part(s) exceeded sheet size (${safeSheetW}×${safeSheetH} ${doc.settings.units}) — no partial sheet was added so retry will not duplicate parts. Increase Sheet Width/Height or reduce Part Spacing, then retry.`
+                            : 'Nesting produced 0 placed parts. Ensure selected profiles are closed and fit within the sheet.',
+                        );
+                        return;
+                      }
                       const delta = res.addedEntities ?? [];
                       const curLive = liveDocRef.current;
                       const hasConflict = (d: CadDocument): boolean => {
@@ -410,6 +654,7 @@ export const V4StudioDialog: React.FC<V4StudioDialogProps> = ({
                         setCamMsg('Nesting discarded: drawing units or source parts changed while worker was running.');
                         return;
                       }
+                      const placedIds = new Set(res.placements.map((p) => p.placedEntityId));
                       onApplyDoc(
                         (d) => {
                           if (hasConflict(d)) return d;
@@ -417,17 +662,37 @@ export const V4StudioDialog: React.FC<V4StudioDialogProps> = ({
                           const fresh = delta.filter((e) => !existingIds.has(e.id));
                           return { ...d, entities: [...d.entities, ...fresh], modifiedAt: new Date().toISOString() };
                         },
-                        `NEST${usedWorker ? ' (Worker)' : ''}: Packed ${res.placedCount} part(s) on ${res.sheetsUsed} sheet(s) (${res.utilizationPct}% utilization${res.unplacedIds.length ? `, ${res.unplacedIds.length} oversized/unplaced` : ''}).`,
-                        undefined,
+                        `NEST${usedWorker ? ' (Worker)' : ''}: Packed ${res.placedCount} part(s) on ${res.sheetsUsed} sheet(s) (${res.utilizationPct}% utilization).`,
+                        placedIds,
                         (applied) => {
                           if (!mountedRef.current || nestJobRef.current !== jobId) return;
+                          if (!applied) {
+                            setCamMsg('Nesting discarded: drawing units or source parts changed while worker was running.');
+                            return;
+                          }
                           setCamMsg(
-                            applied
-                              ? `Packed ${res.placedCount} parts on ${res.sheetsUsed} sheet(s) — ${res.utilizationPct}% utilization${
-                                  res.unplacedIds.length > 0 ? ` (${res.unplacedIds.length} part(s) exceeded sheet size!)` : ''
-                                }.`
-                              : 'Nesting discarded: drawing units or source parts changed while worker was running.',
+                            `Packed ${res.placedCount} parts on ${res.sheetsUsed} sheet(s) — ${res.utilizationPct}% utilization.`,
                           );
+                          // Zoom directly to the generated nested sheet bounding box (not the entire drawing!)
+                          if (autoCloseNestRef.current) {
+                            let nMinX = Infinity, nMinY = Infinity, nMaxX = -Infinity, nMaxY = -Infinity;
+                            for (const ent of delta) {
+                              const bb = entityBBox(ent, curLive);
+                              if (!isBBoxValid(bb)) continue;
+                              if (bb.minX < nMinX) nMinX = bb.minX;
+                              if (bb.minY < nMinY) nMinY = bb.minY;
+                              if (bb.maxX > nMaxX) nMaxX = bb.maxX;
+                              if (bb.maxY > nMaxY) nMaxY = bb.maxY;
+                            }
+                            if (onZoomWindow && Number.isFinite(nMinX) && nMaxX > nMinX && nMaxY > nMinY) {
+                              const padX = (nMaxX - nMinX) * 0.12;
+                              const padY = (nMaxY - nMinY) * 0.12;
+                              onZoomWindow(pt(nMinX - padX, nMinY - padY), pt(nMaxX + padX, nMaxY + padY));
+                            } else {
+                              onZoomExtents?.();
+                            }
+                            onClose();
+                          }
                         },
                       );
                     })
@@ -442,6 +707,12 @@ export const V4StudioDialog: React.FC<V4StudioDialogProps> = ({
               >
                 {camBusy ? 'Nesting...' : 'Run 2D True-Shape Nesting (Worker)'}
               </button>
+              <label style={{ display: 'flex', alignItems: 'center', gap: 4, fontSize: 11 }}>
+                <input type="checkbox" checked={autoCloseNest} onChange={(e) => setAutoCloseNest(e.target.checked)} />
+                Close & Zoom to Result
+              </label>
+                </>
+              )}
               <label style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
                 Kerf ({doc.settings.units}): <input type="number" step={kerfStep} style={{ width: 72 }} value={kerfW} onChange={(e) => setKerfW(Number(e.target.value))} />
               </label>
@@ -563,39 +834,173 @@ export const V4StudioDialog: React.FC<V4StudioDialogProps> = ({
 
             <hr style={{ opacity: 0.2 }} />
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 8 }}>
+              <label>
+                Tool Library
+                <select
+                  value={camToolId}
+                  onChange={(e) => {
+                    setCamToolId(e.target.value);
+                    const tool = CAM_TOOL_LIBRARY.find((t) => t.id === e.target.value);
+                    if (tool) {
+                      const k = camGcodeUnit === 'in' ? 1 / 25.4 : 1;
+                      setStepDown(Number((tool.stepDownMm * k).toFixed(3)));
+                      setFeedRate(Math.round(tool.feedRateMmMin * k));
+                    }
+                  }}
+                >
+                  {CAM_TOOL_LIBRARY.map((t) => (
+                    <option key={t.id} value={t.id}>T{t.toolNumber}: {t.name}</option>
+                  ))}
+                </select>
+              </label>
+              <label>
+                Post-Processor
+                <select value={camPost} onChange={(e) => setCamPost(e.target.value as CamPostProcessor)}>
+                  <option value="grbl">GRBL (ISO)</option>
+                  <option value="linuxcnc">LinuxCNC</option>
+                  <option value="mach3">Mach3 / Mach4</option>
+                  <option value="fanuc">Fanuc (O-prog)</option>
+                  <option value="marlin">Marlin CNC</option>
+                </select>
+              </label>
+              <label>
+                Radius Comp
+                <select value={camComp} onChange={(e) => setCamComp(e.target.value as CamCutterComp)}>
+                  <option value="none">None (Centerline)</option>
+                  <option value="G41">G41 (Left)</option>
+                  <option value="G42">G42 (Right)</option>
+                </select>
+              </label>
+              <label>
+                Drill Cycle
+                <select value={camDrill} onChange={(e) => setCamDrill(e.target.value as CamDrillCycle)}>
+                  <option value="none">None</option>
+                  <option value="G81">G81 (Standard Drill)</option>
+                  <option value="G83">G83 (Peck Drill)</option>
+                </select>
+              </label>
               <label>Cut Depth ({camGcodeUnit})<input type="number" step={camGcodeUnit === 'in' ? '0.025' : '0.5'} value={cutDepth} onChange={(e) => setCutDepth(Number(e.target.value))} /></label>
               <label>Step Down ({camGcodeUnit})<input type="number" step={camGcodeUnit === 'in' ? '0.01' : '0.25'} value={stepDown} onChange={(e) => setStepDown(Number(e.target.value))} /></label>
               <label>Feed Rate ({camGcodeUnit}/min)<input type="number" step={camGcodeUnit === 'in' ? '5' : '50'} value={feedRate} onChange={(e) => setFeedRate(Number(e.target.value))} /></label>
               <label>Holding Tabs (0 = off)<input type="number" min={0} max={16} step={1} value={holdingTabs} onChange={(e) => setHoldingTabs(Math.min(16, Math.max(0, Math.floor(Number(e.target.value) || 0))))} /></label>
             </div>
-            <button
-              type="button"
-              className="mini-btn accent"
-              disabled={camBusy}
-              onClick={() => {
-                const ids = selectedIds.size > 0 ? [...selectedIds] : undefined;
-                const res = exportDocumentToGcode(doc, ids, {
-                  cutDepth,
-                  stepDown,
-                  feedRate,
-                  holdingTabs,
-                  units: camGcodeUnit,
-                });
-                if (res.error) {
-                  setCamMsg(`G-code export blocked: ${res.error}`);
-                  return;
-                }
-                onDownloadText(`${doc.name.replace(/\W+/g, '_')}.nc`, res.gcode, 'text/plain');
-                setCamMsg(
-                  `Exported GRBL/ISO G-code (${res.pathCount} paths, ${res.passCount} passes${
-                    res.skippedCount > 0 ? `, ${res.skippedCount} non-cut entity/entities skipped` : ''
-                  }).`,
-                );
-              }}
-            >
-              Export 2D CAM G-Code (.nc)
-            </button>
-            {camMsg && <div style={{ fontSize: 12, color: 'var(--accent)' }}>{camMsg}</div>}
+            <div style={{ display: 'flex', gap: 8 }}>
+              <button
+                type="button"
+                className="mini-btn"
+                disabled={camBusy}
+                onClick={() => {
+                  const ids = selectedIds.size > 0 ? [...selectedIds] : undefined;
+                  const tool = CAM_TOOL_LIBRARY.find((t) => t.id === camToolId);
+                  const res = exportDocumentToGcode(doc, ids, {
+                    cutDepth,
+                    stepDown,
+                    feedRate,
+                    holdingTabs,
+                    units: camGcodeUnit,
+                    postProcessor: camPost,
+                    toolNumber: tool?.toolNumber ?? 1,
+                    toolDiameter: tool ? (camGcodeUnit === 'in' ? tool.diameterMm / 25.4 : tool.diameterMm) : undefined,
+                    spindleRpm: tool?.spindleRpm ?? 12000,
+                    cutterComp: camComp,
+                    drillCycle: camDrill,
+                  });
+                  if (res.error) {
+                    setCamSim(null);
+                    setCamMsg(`Simulation blocked: ${res.error}`);
+                    return;
+                  }
+                  const sim = simulateGcodeToolpath(res.gcode);
+                  setCamSim(sim);
+                  setCamSimStep(sim.segments.length);
+                  setCamMsg(
+                    `Simulated [${camPost.toUpperCase()}]: ${sim.segments.length} moves, cut ${sim.totalCutDistance.toFixed(1)} ${sim.units}, rapid ${sim.totalRapidDistance.toFixed(1)} ${sim.units}, drills=${sim.drillCount}, est. ${sim.estimatedTimeSec.toFixed(1)}s.`,
+                  );
+                }}
+              >
+                Simulate 2D Toolpath
+              </button>
+              <button
+                type="button"
+                className="mini-btn accent"
+                disabled={camBusy}
+                onClick={() => {
+                  const ids = selectedIds.size > 0 ? [...selectedIds] : undefined;
+                  const tool = CAM_TOOL_LIBRARY.find((t) => t.id === camToolId);
+                  const res = exportDocumentToGcode(doc, ids, {
+                    cutDepth,
+                    stepDown,
+                    feedRate,
+                    holdingTabs,
+                    units: camGcodeUnit,
+                    postProcessor: camPost,
+                    toolNumber: tool?.toolNumber ?? 1,
+                    toolDiameter: tool ? (camGcodeUnit === 'in' ? tool.diameterMm / 25.4 : tool.diameterMm) : undefined,
+                    spindleRpm: tool?.spindleRpm ?? 12000,
+                    cutterComp: camComp,
+                    drillCycle: camDrill,
+                  });
+                  if (res.error) {
+                    setCamMsg(`G-code export blocked: ${res.error}`);
+                    return;
+                  }
+                  onDownloadText(`${doc.name.replace(/\W+/g, '_')}.nc`, res.gcode, 'text/plain');
+                  setCamMsg(
+                    `Exported ${camPost.toUpperCase()} G-code (${res.pathCount} paths, ${res.passCount} passes${
+                      res.skippedCount > 0 ? `, ${res.skippedCount} non-cut entity/entities skipped` : ''
+                    }).`,
+                  );
+                }}
+              >
+                Export 2D CAM G-Code (.nc)
+              </button>
+            </div>
+            {camSim && camSim.segments.length > 0 && (() => {
+              const spanX = Math.max(1e-3, camSim.bbox.maxX - camSim.bbox.minX);
+              const spanY = Math.max(1e-3, camSim.bbox.maxY - camSim.bbox.minY);
+              const span = Math.max(spanX, spanY);
+              const pad = span * 0.08;
+              const sw = span * 0.008;
+              return (
+                <div style={{ border: '1px solid var(--border-bright)', borderRadius: 6, padding: 8, background: 'var(--bg-elevated)' }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: 11, marginBottom: 4 }}>
+                    <span>2D Toolpath Preview (step {camSimStep}/{camSim.segments.length}) — Cyan: Cut · Amber: Rapid · Green: Drill</span>
+                    <input
+                      type="range"
+                      aria-label="Simulation step"
+                      min={1}
+                      max={camSim.segments.length}
+                      value={Math.min(camSimStep, camSim.segments.length)}
+                      onChange={(e) => setCamSimStep(Number(e.target.value))}
+                      style={{ width: 150 }}
+                    />
+                  </div>
+                  <svg
+                    viewBox={`${camSim.bbox.minX - pad} ${-camSim.bbox.maxY - pad} ${spanX + pad * 2} ${spanY + pad * 2}`}
+                    style={{ width: '100%', height: 140, background: 'var(--bg-canvas)', borderRadius: 4, border: '1px solid var(--border)' }}
+                  >
+                    {camSim.segments.slice(0, camSimStep).map((seg, idx) => {
+                      if (seg.kind === 'drill') {
+                        return <circle key={idx} cx={seg.to.x} cy={-seg.to.y} r={sw * 2.5} fill="#22c55e" />;
+                      }
+                      return (
+                        <line
+                          key={idx}
+                          x1={seg.from.x}
+                          y1={-seg.from.y}
+                          x2={seg.to.x}
+                          y2={-seg.to.y}
+                          stroke={seg.kind === 'rapid' ? '#f59e0b' : '#38bdf8'}
+                          strokeWidth={sw}
+                          strokeDasharray={seg.kind === 'rapid' ? `${sw * 3} ${sw * 2}` : undefined}
+                        />
+                      );
+                    })}
+                  </svg>
+                </div>
+              );
+            })()}
+            {camMsg && <div role="status" aria-live="polite" style={{ fontSize: 12, color: 'var(--accent)' }}>{camMsg}</div>}
           </div>
         )}
 
@@ -872,117 +1277,28 @@ export const V4StudioDialog: React.FC<V4StudioDialogProps> = ({
         )}
 
         {tab === 'symbols' && (
-          <div style={{ display: 'grid', gap: 10 }}>
-            <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
-              <input
-                style={{ flex: 1, minWidth: 180 }}
-                placeholder="Search 69+ symbols (door, bolt, plc, sofa, valve...)"
-                value={symQuery}
-                onChange={(e) => setSymQuery(e.target.value)}
-              />
-              <select value={symCat} onChange={(e) => setSymCat(e.target.value as ExpandedSymbolCategory | 'All')}>
-                <option value="All">All Categories</option>
-                <option value="Architectural">Architectural</option>
-                <option value="Interior">Interior</option>
-                <option value="Plumbing">Plumbing</option>
-                <option value="Mechanical">Mechanical</option>
-                <option value="Electrical">Electrical</option>
-                <option value="HVAC">HVAC</option>
-                <option value="Annotation">Annotation</option>
-                <option value="Custom">Custom Folders</option>
-              </select>
-              <label style={{ fontSize: 12 }}>
-                Preview Scale: <input type="range" min={0.8} max={2.0} step={0.2} value={previewZoom} onChange={(e) => setPreviewZoom(Number(e.target.value))} />
-              </label>
-            </div>
-            <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap', fontSize: 12 }}>
-              <input
-                value={customFolderName}
-                onChange={(e) => setCustomFolderName(e.target.value)}
-                placeholder="Custom palette folder name"
-                style={{ width: 180 }}
-              />
-              <button
-                type="button"
-                className="mini-btn"
-                disabled={Object.keys(doc.blocks).length === 0}
-                onClick={() => {
-                  const name = customFolderName.trim() || 'Custom Folder';
-                  onApplyDoc(
-                    (d) => ({
-                      ...d,
-                      paletteFolders: [
-                        ...(d.paletteFolders ?? []),
-                        { id: createId('pal'), name, blocks: structuredClone(d.blocks) },
-                      ],
-                    }),
-                    `SYMBOLS: Saved ${Object.keys(doc.blocks).length} drawing block(s) into custom palette folder "${name}".`,
-                  );
-                }}
-              >
-                + Save Drawing Blocks to Custom Folder
-              </button>
-            </div>
-            <div style={{ display: 'grid', gridTemplateColumns: `repeat(auto-fill, minmax(${Math.round(168 * previewZoom)}px, 1fr))`, gap: 8, maxHeight: 330, overflow: 'auto' }}>
-              {filteredSymbols.map((sym) => (
-                <div
-                  key={sym.id}
-                  style={{
-                    border: '1px solid rgba(148,163,184,0.25)',
-                    borderRadius: 6,
-                    padding: 8,
-                    display: 'flex',
-                    flexDirection: 'column',
-                    gap: 4,
-                  }}
-                >
-                  <SymbolSvgPreview block={sym.block} zoom={previewZoom} />
-                  <strong style={{ fontSize: 12 }}>{sym.name}</strong>
-                  <span style={{ fontSize: 11, opacity: 0.7 }}>{sym.category}</span>
-                  <button
-                    type="button"
-                    className="mini-btn accent"
-                    onClick={() => {
-                      onApplyDoc(
-                        (d) => {
-                          let blockKey = sym.block.name;
-                          if (d.blocks[blockKey] && d.blocks[blockKey].description !== sym.block.description) {
-                            let n = 2;
-                            while (d.blocks[`${blockKey}_${n}`]) n++;
-                            blockKey = `${blockKey}_${n}`;
-                          }
-                          return {
-                            ...d,
-                            blocks: { ...d.blocks, [blockKey]: { ...sym.block, name: blockKey } },
-                            entities: [
-                              ...d.entities,
-                              {
-                                id: createId(),
-                                type: 'insert',
-                                layer: d.currentLayer,
-                                color: 'BYLAYER',
-                                linetype: 'BYLAYER',
-                                lineweight: -1,
-                                ltscale: 1,
-                                blockName: blockKey,
-                                position: pt(d.camera.x, d.camera.y),
-                                scaleX: 1,
-                                scaleY: 1,
-                                rotation: 0,
-                              },
-                            ],
-                          };
-                        },
-                        `SYMBOLS: Inserted "${sym.name}" at viewport center.`,
-                      );
-                    }}
-                  >
-                    Insert Block
-                  </button>
-                </div>
-              ))}
-            </div>
-          </div>
+          <SymbolLibraryBrowser
+            doc={doc}
+            showPreviewZoomSlider
+            onSaveFolder={(name) => {
+              onApplyDoc(
+                (d) => ({
+                  ...d,
+                  paletteFolders: [
+                    ...(d.paletteFolders ?? []),
+                    { id: createId('pal'), name, blocks: structuredClone(d.blocks) },
+                  ],
+                }),
+                `SYMBOLS: Saved ${Object.keys(doc.blocks).length} drawing block(s) into custom palette folder "${name}".`,
+              );
+            }}
+            onPlaceSymbol={(block, displayName, scale, rotDeg) => {
+              if (onStartPlaceSymbol) {
+                onStartPlaceSymbol(block, displayName, scale, rotDeg);
+                onClose();
+              }
+            }}
+          />
         )}
 
         {tab === 'js' && (

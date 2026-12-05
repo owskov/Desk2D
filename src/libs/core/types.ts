@@ -32,6 +32,8 @@ export interface Layer {
   /** Layer transparency 0 (opaque) to 0.9 (90% transparent) */
   transparency?: number;
   description?: string;
+  /** Optional named STB plot style for this layer (GAP-08) */
+  plotStyleName?: string;
 }
 
 export interface LayerState {
@@ -278,6 +280,8 @@ export interface BaseEntity {
   arrayMeta?: AssociativeArrayMeta;
   /** Optional named SectionStyle override (FR-015) */
   sectionStyleId?: string;
+  /** Optional named STB plot style override on this entity (GAP-08) */
+  plotStyleName?: string;
   /** Optional woodworking Cut List / BOM part metadata (FR-041) */
   cutListMeta?: {
     partName?: string;
@@ -323,6 +327,8 @@ export interface PolylineEntity extends BaseEntity {
   width?: number;
   /** Parametric slot metadata for SLOT / SLOTEQUAL (FR-004) */
   slotMeta?: SlotMeta;
+  /** Marks generated 2D true-shape nesting output so whole-drawing re-nesting ignores prior packed copies */
+  nestedOutput?: boolean;
 }
 
 export interface CircleEntity extends BaseEntity {
@@ -621,6 +627,16 @@ export interface TableEntity extends BaseEntity {
     bidirectional: boolean;
     rowEntityIds: string[];
   };
+  /** Optional external CSV / XLSX data link metadata (GAP-11) */
+  dataLinkMeta?: {
+    sourceName: string;
+    format: 'csv' | 'tsv' | 'xlsx';
+    sheetName?: string;
+    range?: string;
+    lastSyncedAt: string;
+    rowCount: number;
+    colCount: number;
+  };
 }
 
 export interface MLineOpening {
@@ -685,6 +701,34 @@ export interface XrefEntity extends BaseEntity {
   clipPolygon?: Point2D[];
 }
 
+export interface PdfUnderlayEntity extends BaseEntity {
+  type: 'pdfunderlay';
+  name: string;
+  fileName: string;
+  /** 1-based active page number */
+  pageNumber: number;
+  /** Total pages in attached PDF */
+  pageCount: number;
+  position: Point2D;
+  scale: number;
+  rotation: number;
+  /** True when underlay has been mirrored across an axis (applies scaleY = -scale cleanly) */
+  mirrored?: boolean;
+  opacity: number;
+  width: number;
+  height: number;
+  /** Optional per-page physical dimensions in document units (for mixed-size PDFs) */
+  pageDimensions?: Array<{ width: number; height: number }>;
+  showFrame: boolean;
+  snapEnabled: boolean;
+  /** Lightweight vector primitives per page (indexed by 0-based page) for rendering & OSNAP without exploding */
+  pages: CadEntity[][];
+  /** Optional raster image preview data URL for scanned/raster PDF pages */
+  previewDataUrl?: string;
+  /** Optional world-space clipping boundary (PDFCLIP) */
+  clipPolygon?: Point2D[];
+}
+
 export type CadEntity =
   | LineEntity
   | PolylineEntity
@@ -710,7 +754,8 @@ export type CadEntity =
   | TableEntity
   | MLineEntity
   | ImageEntity
-  | XrefEntity;
+  | XrefEntity
+  | PdfUnderlayEntity;
 
 export type EntityType = CadEntity['type'];
 
@@ -839,6 +884,19 @@ export interface PlotStyleEntry {
   outputColor: string; // 'OBJECT' or hex
   lineweightMm: number; // -1 = object lineweight
   screening: number; // 0..100
+  /** Optional AutoCAD ACI index 1..255 for lossless .ctb round-trip */
+  aci?: number;
+  /** Optional grayscale flag from .ctb */
+  grayscale?: boolean;
+}
+
+export interface NamedPlotStyleEntry {
+  name: string;
+  description?: string;
+  outputColor: string; // 'OBJECT' or hex
+  lineweightMm: number; // -1 = object lineweight
+  screening: number; // 0..100
+  grayscale?: boolean;
 }
 
 export interface TraceOverlay {
@@ -870,6 +928,18 @@ export interface LayoutConfig {
   paperEntities?: CadEntity[];
   /** Optional CTB plot style table name */
   plotStyleName?: string;
+  /** Include toggleable PDF Optional Content Group (OCG) layers (GAP-05) */
+  includeLayers?: boolean;
+  /** Emit PDF/A archival metadata & sRGB OutputIntent (GAP-05) */
+  pdfA?: boolean;
+  /** Enable 1:1 multi-sheet tiled/poster print across A4/A3/Letter sheets (GAP-02) */
+  tiledPrint?: boolean;
+  /** Overlap margin in mm between adjacent tiled sheets (default 10) */
+  tileOverlapMm?: number;
+  /** Draw registration crosshairs, cut marks & tile labels on tiled sheets */
+  tileCropMarks?: boolean;
+  /** Physical plot scale denominator for tiled print (default 1 = true 1:1) */
+  tileScale?: number;
 }
 
 export interface CameraState {
@@ -900,6 +970,12 @@ export interface CadDocument {
   traces?: TraceOverlay[];
   activeTraceId?: string | null;
   ctbTable?: PlotStyleEntry[];
+  /** Named STB plot style table (GAP-08) */
+  stbTable?: NamedPlotStyleEntry[];
+  /** Active plot style mode: 'ctb' (color-dependent) or 'stb' (named styles) */
+  plotStyleMode?: 'ctb' | 'stb';
+  /** Imported plot style table filename */
+  activePlotStyleTableName?: string;
   customAliases?: Record<string, string>;
   tiledVports?: 'single' | '2v' | '2h' | '4';
   settings: DrawingSettings;
@@ -1158,7 +1234,7 @@ export function createDefaultLayouts(units: CadUnit = 'mm'): LayoutConfig[] {
       monochrome: false,
       showTitleBlock: true,
       title: 'UNTITLED DRAWING',
-      author: 'Free2dCad User',
+      author: 'Desk2D User',
       drawingNumber: 'DWG-001',
       revision: 'A',
     },
@@ -1171,7 +1247,7 @@ export function createDefaultLayouts(units: CadUnit = 'mm'): LayoutConfig[] {
       monochrome: true,
       showTitleBlock: true,
       title: 'UNTITLED DRAWING',
-      author: 'Free2dCad User',
+      author: 'Desk2D User',
       drawingNumber: 'DWG-002',
       revision: 'A',
     },

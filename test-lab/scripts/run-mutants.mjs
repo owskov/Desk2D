@@ -38,6 +38,7 @@ import { verifyBuildManifestArtifacts } from './build-profiles.mjs';
 import { tier1CadChecks } from '../e2e/02-cad-ui-and-commands-e2e.mjs';
 import { tier1BridgeChecks } from '../e2e/03-mcp-and-live-bridge-e2e.mjs';
 import { tier1StorageChecks } from '../e2e/04-hermetic-launcher-pwa-crash-e2e.mjs';
+import { tier1WorkflowChecks } from '../e2e/08-cad-workflows-e2e.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const BUILDS = path.join(LAB_ROOT, '.builds');
@@ -363,10 +364,42 @@ const MUTANT_CHECKS = [
       }
     },
   },
+  {
+    id: 'M16_CONSTRAINT_DEADEND_DISABLED',
+    family: 'ux_workflow',
+    sharedOracle: 'Suite08.tier1WorkflowChecks.checkConstraintsNotDeadEnd',
+    expectedErrorRegex: /Verb-first dead-end modal detected in Constraints|Constraints primary CTA is disabled/i,
+    run: async (ctx, url, expectedMutantId) => {
+      const page = await ctx.newPage();
+      try {
+        await attachDesk2dPageGuards(page);
+        await openAndVerifyMutant(page, url, expectedMutantId);
+        await tier1WorkflowChecks.checkConstraintsNotDeadEnd(page);
+      } finally {
+        await page.close();
+      }
+    },
+  },
+  {
+    id: 'M17_NEST_SILENT_ZERO',
+    family: 'ux_workflow',
+    sharedOracle: 'Suite08.tier1WorkflowChecks.checkNestSilentZeroRejected',
+    expectedErrorRegex: /Nesting silently closed on 0 closed profiles|Nesting missing actionable 0-profile error/i,
+    run: async (ctx, url, expectedMutantId) => {
+      const page = await ctx.newPage();
+      try {
+        await attachDesk2dPageGuards(page);
+        await openAndVerifyMutant(page, url, expectedMutantId);
+        await tier1WorkflowChecks.checkNestSilentZeroRejected(page);
+      } finally {
+        await page.close();
+      }
+    },
+  },
 ];
 
 export async function runMutantGate({ releaseCandidate = false } = {}) {
-  console.log('\n=== Single-Build 15-Mutant Empirical Oracle KPI Gate (dist-mutants, 15/15 Shared Tier 1 Oracles) ===');
+  console.log(`\n=== Single-Build ${MUTANT_CHECKS.length}-Mutant Empirical Oracle KPI Gate (dist-mutants, ${MUTANT_CHECKS.length}/${MUTANT_CHECKS.length} Shared Tier 1 Oracles) ===`);
   const verifiedBuild = verifyBuildManifestArtifacts(['mutants', 'agent'], { requireLiveWorktreeMatch: releaseCandidate });
   const srv = await startStaticAppServer({ distDir: path.join(BUILDS, 'dist-mutants') });
   const browser = await launchEdgeBrowser({ headless: true });
@@ -454,7 +487,15 @@ export async function runMutantGate({ releaseCandidate = false } = {}) {
   report.killRate = report.killed / report.total;
   report.falseAnomalyRate = report.baselineFalseAnomalies / report.total;
   const provenanceOk = !releaseCandidate || verifiedBuild.worktreeMatchesBuild;
-  report.ok = report.baselineFalseAnomalies === 0 && report.invalidKills === 0 && report.killed >= 14 && provenanceOk;
+  const uxWorkflowMutants = report.results.filter((r) => r.family === 'ux_workflow');
+  const uxWorkflowOk =
+    uxWorkflowMutants.length > 0 && uxWorkflowMutants.every((r) => r.baseOk && r.killed && !r.invalidKill);
+  report.ok =
+    report.baselineFalseAnomalies === 0 &&
+    report.invalidKills === 0 &&
+    report.killed >= report.total - 1 &&
+    uxWorkflowOk &&
+    provenanceOk;
 
   fs.mkdirSync(RUNS_DIR, { recursive: true });
   const outPath = path.join(RUNS_DIR, `${new Date().toISOString().replace(/[:.]/g, '-')}_mutants-kpi.json`);

@@ -1,0 +1,338 @@
+import { bboxFromRect, Point2D, Projection2DMode } from '@geom/index';
+import {
+  CadDocument,
+  ImageEntity,
+  PdfUnderlayEntity,
+  projectEntities2D,
+  setPdfUnderlayClip,
+  setPdfUnderlayPage,
+} from '@core/index';
+import { traceImageUnderlayEntity } from '@export/index';
+import { insertStandardPartInDocument, MetricSize, StandardPartKind } from '@niche/index';
+import type { ActiveCommandState, CommandActionResult } from './commandRunner';
+
+/**
+ * Desk2D v4.1 / v5.0 Competitor-Gap Commands (GAP-01 – GAP-15).
+ */
+export function tryStartV5Command(
+  cmd: string,
+  doc: CadDocument,
+  selectedIds: ReadonlySet<string>,
+): CommandActionResult | null {
+  switch (cmd) {
+    // GAP-01: Raster-to-Vector Image Tracer
+    case 'IMAGETRACE': {
+      const selImage = doc.entities.find(
+        (e): e is ImageEntity => e.type === 'image' && selectedIds.has(e.id),
+      );
+      if (selImage) {
+        const traced = traceImageUnderlayEntity(doc, selImage);
+        if (traced.contourCount > 0) {
+          return {
+            nextState: null,
+            docPatch: () => traced.doc,
+            pushUndo: true,
+            selection: new Set(traced.createdIds),
+            logs: [
+              `IMAGETRACE: Traced "${selImage.name}" into ${traced.contourCount} closed vector polyline(s) on layer TRACED_VECTORS. Use IMAGETRACE without selection for interactive threshold preview.`,
+            ],
+          };
+        }
+      }
+      return {
+        nextState: null,
+        openDialog: 'v5Studio',
+        dialogTab: 'trace',
+        logs: ['IMAGETRACE: Opened Raster-to-Vector Image Tracer dialog.'],
+      };
+    }
+
+    // GAP-02: 1:1 Tiled / Poster Print
+    case 'TILEDPLOT':
+      return {
+        nextState: null,
+        openDialog: 'plot',
+        dialogTab: 'tiled',
+        logs: ['TILEDPLOT: Opened Plot dialog with 1:1 Multi-Sheet Tiled Poster Print enabled.'],
+      };
+
+    // GAP-04: ASCII / CSV Point & Coordinate Import
+    case 'IMPORTPOINTS':
+      return {
+        nextState: null,
+        openDialog: 'v5Studio',
+        dialogTab: 'points',
+        logs: ['IMPORTPOINTS: Opened ASCII / CSV Point & Coordinate Importer.'],
+      };
+
+    // GAP-06: Multilingual UI Toggle / Selector (EN / DA)
+    case 'LANGUAGE':
+      return {
+        nextState: null,
+        exportAction: 'toggleLanguage',
+        logs: ['LANGUAGE: Toggled UI language (EN ↔ DA). International English CAD commands remain active.'],
+      };
+
+    // GAP-07: Live PDF Underlay Attach & Clip
+    case 'PDFATTACH':
+      return {
+        nextState: null,
+        exportAction: 'pdfAttach',
+        logs: ['PDFATTACH: Select a .pdf file to attach as a live snapped & clippable PDF underlay.'],
+      };
+
+    case 'PDFCLIP': {
+      const pdfEnt = doc.entities.find(
+        (e): e is PdfUnderlayEntity => e.type === 'pdfunderlay' && selectedIds.has(e.id),
+      );
+      if (!pdfEnt) {
+        return {
+          nextState: null,
+          logs: ['PDFCLIP: Select a PDF Underlay object first (attach one with PDFATTACH).'],
+        };
+      }
+      return {
+        nextState: {
+          name: 'PDFCLIP',
+          step: 0,
+          prompt: `PDFCLIP (${pdfEnt.name}, p.${pdfEnt.pageNumber}/${pdfEnt.pageCount}): Pick first clip corner, or [OFF/NEXT/PREV/PAGE <n>]:`,
+          options: [
+            { label: 'Remove Clip', keyword: 'OFF' },
+            { label: 'Next Page', keyword: 'NEXT' },
+            { label: 'Prev Page', keyword: 'PREV' },
+            { label: 'Page #', keyword: 'PAGE' },
+          ],
+          points: [],
+          entityIds: [pdfEnt.id],
+        },
+        logs: [`PDFCLIP: Pick 2 corners to clip "${pdfEnt.name}", type OFF to remove clip, NEXT/PREV, or PAGE <n> (1..${pdfEnt.pageCount}).`],
+      };
+    }
+
+    // GAP-09: Multi-File Sheet Set Manager
+    case 'SHEETSET':
+      return {
+        nextState: null,
+        openDialog: 'v5Studio',
+        dialogTab: 'sheetset',
+        logs: ['SHEETSET: Opened Multi-File Sheet Set Manager.'],
+      };
+
+    // GAP-10: Isometric / Dimetric / Cabinet / Cavalier / Cylinder 2D Projection
+    case 'ISOPROJECT': {
+      if (selectedIds.size === 0) {
+        return {
+          nextState: null,
+          openDialog: 'v5Studio',
+          dialogTab: 'isoproject',
+          logs: ['ISOPROJECT: Opened 2D Projection studio (or select objects first to project directly from CLI).'],
+        };
+      }
+      return {
+        nextState: {
+          name: 'ISOPROJECT',
+          step: 0,
+          prompt: 'ISOPROJECT: Choose projection [Top/Left/Right/Dimetric/Cabinet/Cavalier/Cylinder] or Enter for Iso-Top:',
+          options: [
+            { label: 'Iso Top', keyword: 'TOP' },
+            { label: 'Iso Left', keyword: 'LEFT' },
+            { label: 'Iso Right', keyword: 'RIGHT' },
+            { label: 'Dimetric', keyword: 'DIMETRIC' },
+            { label: 'Cabinet', keyword: 'CABINET' },
+            { label: 'Cavalier', keyword: 'CAVALIER' },
+            { label: 'Cylinder', keyword: 'CYLINDER' },
+          ],
+          points: [],
+          entityIds: Array.from(selectedIds),
+        },
+        logs: [`ISOPROJECT: ${selectedIds.size} object(s) selected. Pick projection plane (TOP/LEFT/RIGHT/DIMETRIC/CABINET/CAVALIER/CYLINDER).`],
+      };
+    }
+
+    // GAP-11: CSV / Excel (.xlsx) Data Link
+    case 'DATALINK':
+      return {
+        nextState: null,
+        openDialog: 'v5Studio',
+        dialogTab: 'datalink',
+        logs: ['DATALINK: Opened CSV / TSV / Excel (.xlsx) Data Link Manager.'],
+      };
+
+    // GAP-14: Parametric ISO / DIN Standard Parts & Involute Gears
+    case 'STDPART':
+      return {
+        nextState: null,
+        openDialog: 'v5Studio',
+        dialogTab: 'stdpart',
+        logs: ['STDPART: Opened ISO / DIN Standard Parts & Involute Spur Gear generator.'],
+      };
+
+    case 'GEAR':
+      return {
+        nextState: null,
+        openDialog: 'v5Studio',
+        dialogTab: 'stdpart:gear',
+        logs: ['GEAR: Opened DIN 867 Involute Spur Gear generator.'],
+      };
+
+    default:
+      return null;
+  }
+}
+
+export function tryHandleV5CommandPoint(
+  state: ActiveCommandState,
+  worldPt: Point2D,
+  doc: CadDocument,
+): CommandActionResult | null {
+  if (state.name === 'PDFCLIP') {
+    const id = state.entityIds?.[0];
+    if (!id) return { nextState: null, logs: ['PDFCLIP: Missing target PDF underlay.'] };
+    if (state.step === 0) {
+      return {
+        nextState: {
+          ...state,
+          step: 1,
+          points: [worldPt],
+          basePoint: worldPt,
+          prompt: 'PDFCLIP: Specify opposite rectangular clip corner:',
+        },
+      };
+    }
+    const bb = bboxFromRect(state.points[0], worldPt);
+    const poly: Point2D[] = [
+      { x: bb.minX, y: bb.minY },
+      { x: bb.maxX, y: bb.minY },
+      { x: bb.maxX, y: bb.maxY },
+      { x: bb.minX, y: bb.maxY },
+    ];
+    return {
+      nextState: null,
+      docPatch: (d) => setPdfUnderlayClip(d, id, poly),
+      pushUndo: true,
+      logs: ['PDFCLIP: Applied rectangular clipping boundary to PDF underlay.'],
+    };
+  }
+  return null;
+}
+
+const PROJ_MODE_MAP: Record<string, Projection2DMode> = {
+  TOP: 'iso-top',
+  T: 'iso-top',
+  'ISO-TOP': 'iso-top',
+  LEFT: 'iso-left',
+  L: 'iso-left',
+  'ISO-LEFT': 'iso-left',
+  RIGHT: 'iso-right',
+  R: 'iso-right',
+  'ISO-RIGHT': 'iso-right',
+  DIMETRIC: 'dimetric',
+  D: 'dimetric',
+  CABINET: 'cabinet',
+  CAB: 'cabinet',
+  CAVALIER: 'cavalier',
+  CAV: 'cavalier',
+  CYLINDER: 'cylinder',
+  CYL: 'cylinder',
+};
+
+export function tryHandleV5CommandInput(
+  state: ActiveCommandState,
+  rawInput: string,
+  doc: CadDocument,
+): CommandActionResult | null {
+  const upper = rawInput.trim().toUpperCase();
+
+  if (state.name === 'PDFCLIP') {
+    const id = state.entityIds?.[0];
+    const pdfEnt = doc.entities.find((e): e is PdfUnderlayEntity => e.id === id && e.type === 'pdfunderlay');
+    if (!id || !pdfEnt) return { nextState: null, logs: ['PDFCLIP: Target PDF underlay no longer exists.'] };
+    if (upper === 'OFF' || upper === 'REMOVE' || upper === 'CLEAR') {
+      return {
+        nextState: null,
+        docPatch: (d) => setPdfUnderlayClip(d, id, undefined),
+        pushUndo: true,
+        logs: [`PDFCLIP: Removed clipping boundary from "${pdfEnt.name}".`],
+      };
+    }
+    if (upper === 'NEXT' || upper === 'PREV') {
+      const nextPg = upper === 'NEXT'
+        ? Math.min(pdfEnt.pageCount, pdfEnt.pageNumber + 1)
+        : Math.max(1, pdfEnt.pageNumber - 1);
+      return {
+        nextState: null,
+        docPatch: (d) => setPdfUnderlayPage(d, id, nextPg),
+        pushUndo: true,
+        logs: [`PDFCLIP: Switched "${pdfEnt.name}" to page ${nextPg}/${pdfEnt.pageCount}.`],
+      };
+    }
+    if (upper === 'PAGE' || upper === 'P') {
+      return {
+        nextState: {
+          ...state,
+          prompt: `PDFCLIP (${pdfEnt.name}): Enter page number (1–${pdfEnt.pageCount}):`,
+          options: [
+            { label: 'Next Page', keyword: 'NEXT' },
+            { label: 'Prev Page', keyword: 'PREV' },
+          ],
+        },
+      };
+    }
+    const pagePrefixM = /^(?:PAGE|P)\s+(\d+)$/.exec(upper);
+    const pageNum = pagePrefixM ? parseInt(pagePrefixM[1], 10) : /^\d+$/.test(upper) ? parseInt(upper, 10) : NaN;
+    if (Number.isInteger(pageNum) && pageNum >= 1 && pageNum <= pdfEnt.pageCount) {
+      return {
+        nextState: null,
+        docPatch: (d) => setPdfUnderlayPage(d, id, pageNum),
+        pushUndo: true,
+        logs: [`PDFCLIP: Switched "${pdfEnt.name}" to page ${pageNum}/${pdfEnt.pageCount}.`],
+      };
+    }
+    if (pagePrefixM || /^\d+$/.test(upper)) {
+      return {
+        nextState: state,
+        logs: [`PDFCLIP: Page number out of range (valid: 1–${pdfEnt.pageCount}).`],
+      };
+    }
+    return null;
+  }
+
+  if (state.name === 'ISOPROJECT') {
+    const mode: Projection2DMode = upper === '' ? 'iso-top' : PROJ_MODE_MAP[upper];
+    if (!mode) {
+      return {
+        nextState: state,
+        logs: [`ISOPROJECT: Unknown mode "${rawInput}". Use TOP, LEFT, RIGHT, DIMETRIC, CABINET, CAVALIER, or CYLINDER.`],
+      };
+    }
+    const ids = state.entityIds ?? [];
+    const res = projectEntities2D(doc, ids, { mode, keepOriginal: true });
+    if (res.createdIds.length === 0) {
+      return {
+        nextState: null,
+        logs: [
+          `ISOPROJECT: Selected entities could not be projected${res.skippedTypes.length ? ` (unsupported: ${res.skippedTypes.join(', ')})` : ''}.`,
+        ],
+      };
+    }
+    return {
+      nextState: null,
+      docPatch: () => res.doc,
+      pushUndo: true,
+      selection: new Set(res.createdIds),
+      logs: [
+        `ISOPROJECT (${mode}): Projected ${res.projectedCount} object(s) -> ${res.createdIds.length} projected entity(ies)${res.skippedCount > 0 ? ` (${res.skippedCount} skipped: ${res.skippedTypes.join(', ')})` : ''}.`,
+      ],
+    };
+  }
+
+  return null;
+}
+
+export function quickInsertStandardPartFromCli(
+  doc: CadDocument,
+  kind: StandardPartKind,
+  size: MetricSize = 'M8',
+): { doc: CadDocument; blockName: string; insertId: string } {
+  return insertStandardPartInDocument(doc, { kind, size, view: 'top' });
+}

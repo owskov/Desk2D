@@ -8,6 +8,7 @@ import { execFileSync, spawn } from 'node:child_process';
 import { AgentSessionManager, executeAgentTool } from '../src/libs/agent/index';
 import * as dwgCodec from '../src/libs/dwg/index';
 import { createMechanicalFlangeSample } from '../src/libs/core/index';
+import { serializeProject } from '../src/libs/export/index';
 import { runCli } from '../cli/free2dcad-cli';
 import { createWorkspaceHostIO, resolveSandboxedPath } from './workspaceFs';
 import { startLiveBridgeServer } from './liveBridgeServer';
@@ -2853,6 +2854,103 @@ describe('MCP Workspace Sandbox, Authenticated HTTP MCP, Live Bridge, Stdio, CLI
       expect(realConv.code).toBe(0);
       const realConvJson = JSON.parse(realConv.stdout) as { openWarnings?: string[] };
       expect(realConvJson.openWarnings?.some((w) => /Skipped 4 unsupported DWG/i.test(w))).toBe(true);
+
+      // 3. CLI batch security & integrity: --workspace escape rejected, duplicate stem collision rejected, existing output protected unless --overwrite
+      const wsDir = path.join(tmpDir, 'ws-root');
+      const outsideDir = path.join(tmpDir, 'outside-secret');
+      const subA = path.join(wsDir, 'subA');
+      const subB = path.join(wsDir, 'subB');
+      const outDir = path.join(wsDir, 'out');
+      fs.mkdirSync(subA, { recursive: true });
+      fs.mkdirSync(subB, { recursive: true });
+      fs.mkdirSync(outsideDir, { recursive: true });
+      fs.mkdirSync(outDir, { recursive: true });
+      const sampleJson = serializeProject(createMechanicalFlangeSample());
+      fs.writeFileSync(path.join(outsideDir, 'secret.f2d'), sampleJson, 'utf8');
+      fs.writeFileSync(path.join(subA, 'same.f2d'), sampleJson, 'utf8');
+      fs.writeFileSync(path.join(subB, 'same.f2d'), sampleJson, 'utf8');
+
+      // Escape outside --workspace must fail closed
+      await expect(
+        captureCli(['batch', '../outside-secret', '--format', 'svg', '--out-dir', 'out', '--workspace', wsDir]),
+      ).rejects.toThrow(/outside|workspace/i);
+      expect(fs.existsSync(path.join(outDir, 'secret.svg'))).toBe(false);
+
+      // Writing into .git inside --workspace must be blocked by the shared sandbox validator!
+      await expect(
+        captureCli(['batch', 'subA', '--format', 'svg', '--out-dir', '.git', '--workspace', wsDir]),
+      ).rejects.toThrow(/\.git|access denied/i);
+      expect(fs.existsSync(path.join(wsDir, '.git', 'same.svg'))).toBe(false);
+
+      // Same-directory stem collision (same.f2d + same.dxf -> both map to out/same.svg) must fail preflight cleanly!
+      fs.writeFileSync(path.join(subB, 'same.dxf'), '0\nSECTION\n2\nENTITIES\n0\nENDSEC\n0\nEOF\n', 'utf8');
+      await expect(
+        captureCli(['batch', 'subB', '--format', 'svg', '--out-dir', 'out', '--workspace', wsDir]),
+      ).rejects.toThrow(/collision/i);
+
+      // Clean recursive batch preserves relative subdirectory layout without clobbering
+      fs.unlinkSync(path.join(subB, 'same.dxf'));
+      const recRun = await captureCli(['batch', '.', '--recursive', '--format', 'svg', '--out-dir', 'out-rec', '--workspace', wsDir]);
+      expect(recRun.code).toBe(0);
+      expect(fs.existsSync(path.join(wsDir, 'out-rec', 'subA', 'same.svg'))).toBe(true);
+      expect(fs.existsSync(path.join(wsDir, 'out-rec', 'subB', 'same.svg'))).toBe(true);
+
+      // Single clean batch succeeds, second run without --overwrite fails, third run with --overwrite succeeds
+      const okRun = await captureCli(['batch', 'subA', '--format', 'svg', '--out-dir', 'out', '--workspace', wsDir]);
+      expect(okRun.code).toBe(0);
+      expect(fs.existsSync(path.join(outDir, 'same.svg'))).toBe(true);
+      await expect(
+        captureCli(['batch', 'subA', '--format', 'svg', '--out-dir', 'out', '--workspace', wsDir]),
+      ).rejects.toThrow(/exists|overwrite/i);
+      const withOverwrite = await captureCli(['batch', 'subA', '--format', 'svg', '--out-dir', 'out', '--overwrite', '--workspace', wsDir]);
+      expect(withOverwrite.code).toBe(0);
+
+      // Sol R6 P1-3: batch --overwrite without --workspace MUST refuse to overwrite an input file aliased via a hardlink!
+      const aliasInDir = path.join(tmpDir, 'alias-in');
+      const aliasOutDir = path.join(tmpDir, 'alias-out');
+      fs.mkdirSync(aliasInDir, { recursive: true });
+      fs.mkdirSync(aliasOutDir, { recursive: true });
+      const aliasInputPath = path.join(aliasInDir, 'part.dxf');
+      const aliasOutputPath = path.join(aliasOutDir, 'part.dxf');
+      const sentinelDxf = '0\nSECTION\n2\nENTITIES\n0\nLINE\n8\n0\n10\n0\n20\n0\n11\n10\n21\n0\n0\nENDSEC\n0\nEOF\n';
+      fs.writeFileSync(aliasInputPath, sentinelDxf, 'utf8');
+      fs.linkSync(aliasInputPath, aliasOutputPath);
+      await expect(
+        captureCli(['batch', aliasInDir, '--format', 'dxf', '--out-dir', aliasOutDir, '--overwrite']),
+      ).rejects.toThrow(/overwrite input source|hardlink/i);
+      expect(fs.readFileSync(aliasInputPath, 'utf8')).toBe(sentinelDxf);
+
+      // Sol R8 P2-1: batch --overwrite MUST reject writing through a symlink/junction segment inside --out-dir BEFORE dereferencing!
+      const juncInDir = path.join(tmpDir, 'junc-in');
+      const juncInSub = path.join(juncInDir, 'sub');
+      const juncOutDir = path.join(tmpDir, 'junc-out');
+      const juncRealTarget = path.join(tmpDir, 'junc-real-target');
+      fs.mkdirSync(juncInSub, { recursive: true });
+      fs.mkdirSync(juncOutDir, { recursive: true });
+      fs.mkdirSync(juncRealTarget, { recursive: true });
+      fs.writeFileSync(path.join(juncInSub, 'part.dxf'), sentinelDxf, 'utf8');
+      fs.symlinkSync(juncRealTarget, path.join(juncOutDir, 'sub'), process.platform === 'win32' ? 'junction' : 'dir');
+      await expect(
+        captureCli(['batch', juncInDir, '--recursive', '--format', 'svg', '--out-dir', juncOutDir, '--overwrite']),
+      ).rejects.toThrow(/symlink|junction/i);
+      expect(fs.existsSync(path.join(juncRealTarget, 'part.svg'))).toBe(false);
+
+      // Sol R9 P2-1: batch --overwrite MUST ALSO reject when --out-dir ITSELF is a symlink/junction!
+      const rootOutJuncTarget = path.join(tmpDir, 'root-junc-target');
+      const rootOutJuncLink = path.join(tmpDir, 'root-junc-out');
+      fs.mkdirSync(rootOutJuncTarget, { recursive: true });
+      fs.symlinkSync(rootOutJuncTarget, rootOutJuncLink, process.platform === 'win32' ? 'junction' : 'dir');
+      await expect(
+        captureCli(['batch', juncInSub, '--format', 'svg', '--out-dir', rootOutJuncLink, '--overwrite']),
+      ).rejects.toThrow(/symlink|junction/i);
+      expect(fs.existsSync(path.join(rootOutJuncTarget, 'part.svg'))).toBe(false);
+
+      // dwg2pdf --pdf-layers --pdf-a and --tiled
+      const pdfRun = await captureCli(['dwg2pdf', 'subA/same.f2d', 'out/same-layers.pdf', '--pdf-layers', '--pdf-a', '--workspace', wsDir]);
+      expect(pdfRun.code).toBe(0);
+      const pdfContent = fs.readFileSync(path.join(outDir, 'same-layers.pdf')).toString('latin1');
+      expect(pdfContent).toContain('/OCProperties');
+      expect(pdfContent).toContain('/DestOutputProfile');
     } finally {
       fs.rmSync(tmpDir, { recursive: true, force: true });
     }

@@ -22,6 +22,7 @@ import {
   CadEntity,
   CadUnit,
   CameraState,
+  CapturedSourceFile,
   cloneEntity,
   cloneEntitySetWithRemap,
   createBlankDocument,
@@ -45,11 +46,14 @@ import {
   DrawingSettings,
   DwgCompareResult,
   enterBlockEditorSession,
+  extractDroppedFiles,
   FileAssociationStatusResponse,
   findAndReplaceText,
   formatDrawingFileName,
   freezeNonDefaultTableHandles,
   getOrCreateInstanceId,
+  getTauriInvoke,
+  hasFileDragPayload,
   heartbeatInstance,
   ImageEntity,
   INSTANCE_AUTOSAVE_PREFIX,
@@ -66,6 +70,7 @@ import {
   listRecoverableAutosaves,
   LIVE_INSTANCES_KEY,
   makeBaseProps,
+  MAX_CAPTURED_SOURCE_BYTES,
   NamedView,
   normalizeFileAssociationStatus,
   OsnapModes,
@@ -74,8 +79,11 @@ import {
   queryWebLockLiveIds,
   readDefaultDrawingFormat,
   readLiveInstances,
+  readShowPreviewFeatures,
   readSuppressDefaultAppPrompt,
   reconcileLiveInstancesWithLocks,
+  recordDiagnosticCommand,
+  recordDiagnosticError,
   RecoverableAutosave,
   pruneStalePolylineTopologyConstraints,
   releaseInstanceAutosave,
@@ -84,18 +92,26 @@ import {
   resolveCommandName,
   resolveDrawingFileFormat,
   enforcePure2DDocument,
+  AppLanguage,
+  createPdfUnderlayEntity,
+  powerTrimAlongStroke,
+  readAppLanguage,
   refreshLiveWorksheet,
   rotateInstanceId,
   routeAndProtectActiveTrace,
   saveBlockEditorSession,
   shouldPromptForDefaultApps,
+  SHOW_PREVIEW_FEATURES_STORAGE_KEY,
   TableEntity,
   translateEntity,
+  tUi,
   unmarkLiveInstance,
   wouldCreateBlockCycle,
+  writeAppLanguage,
   writeDefaultDrawingFormat,
   writeInstanceAutosave,
   writeLargeAutosaveIdb,
+  writeShowPreviewFeatures,
   writeSuppressDefaultAppPrompt,
 } from '@core/index';
 import { exportDocumentToDwgModern, parseDwg, summarizeDwgExportSimplifications, writeDwg } from '@dwg/index';
@@ -108,6 +124,7 @@ import {
   exportDocumentToSvg,
   importPdfToCadDocument,
   importSvgToCadDocument,
+  parsePdfPagesForUnderlay,
   serializeProject,
   serializeProjectCanonical,
   serializeTemplate,
@@ -137,6 +154,9 @@ import {
   clearCommandPointModifier,
   CommandActionResult,
   CommandPointMeta,
+  createBlockPickCommandState,
+  createConstrainPickCommandState,
+  createPlaceBlockCommandState,
   DRAFTING_TOGGLE_COMMANDS,
   handleCommandInput,
   handleCommandPoint,
@@ -144,6 +164,7 @@ import {
   syncCommandStateWithDoc,
 } from './engine/commandRunner';
 import { DIRECT_DIM_CONSTRAINT_NAMES, DIRECT_GEOM_CONSTRAINT_NAMES } from './engine/v3Commands';
+import type { InteractiveConstraintPickSpec } from '@parametric/index';
 import { Ribbon } from './components/Ribbon';
 import { CadCanvas } from './components/CadCanvas';
 import { PropertiesPanel } from './components/PropertiesPanel';
@@ -155,8 +176,10 @@ import {
 } from './components/AiAssistantPanel';
 import { CommandBar } from './components/CommandBar';
 import { StatusBar } from './components/StatusBar';
-import { ActiveDialog, Dialogs } from './components/Dialogs';
+import { ActiveDialog, type BlockCreateDraft, Dialogs } from './components/Dialogs';
 import { V4StudioDialog, type V4StudioTab } from './components/V4Dialogs';
+import { V5StudioDialog, type V5StudioTab } from './components/V5Dialogs';
+import { NestingDialog } from './components/NestingDialog';
 
 interface BeditTabSession {
   blockName: string;
@@ -618,22 +641,27 @@ export const App: React.FC = () => {
           'Loaded sample "Studio_FloorPlan". Drop .DWG / .DXF / .PDF / .F2D / .DWT / Images, type any CAD command or (LISP), open AI Chat (AICHAT), or press F1 for searchable Help.',
         ]
       : [
-          `Desk2D v${APP_VERSION} (GPL-3.0-or-later Open Source) — Strictly 2D CAD Studio: Native DWG/DXF/PDF Import, Parametric Constraints, CAD LISP/.SCR, Dynamic Blocks, XREFs, Multi-Viewport Publish & 155+ Commands.`,
-          'Loaded sample "Studio_FloorPlan". Drop .DWG / .DXF / .PDF / .F2D / .DWT / Images, type any CAD command or (LISP), or press F1 for searchable Help.',
+          `Desk2D v${APP_VERSION} (GPL-3.0-or-later Open Source) — Strictly 2D CAD Studio: Native DWG/DXF/SVG/Vector-PDF, Layers, Blocks, Dimensions & Precision 2D Drafting.`,
+          'Loaded sample "Studio_FloorPlan". Drop .DWG / .DXF / .PDF / .F2D / .DWT / Images, type any CAD command, press F1 for Help, or open Settings (OPTIONS) to toggle Preview Features.',
         ],
   );
   const [theme, setTheme] = useState<'dark' | 'light'>('dark');
   const [defaultDrawingFormat, setDefaultDrawingFormat] = useState<DefaultDrawingFormat>(() => readDefaultDrawingFormat());
+  const [showPreviewFeatures, setShowPreviewFeatures] = useState<boolean>(() => readShowPreviewFeatures());
   const [suppressDefaultAppPrompt, setSuppressDefaultAppPrompt] = useState<boolean>(() => readSuppressDefaultAppPrompt());
   const [fileAssocStatus, setFileAssocStatus] = useState<FileAssociationStatusResponse | null>(null);
   const [fileAssocLoading, setFileAssocLoading] = useState<boolean>(false);
   const [fileAssocBusy, setFileAssocBusy] = useState<boolean>(false);
   const [fileAssocMessage, setFileAssocMessage] = useState<string | null>(null);
+  const [isFileDragActive, setIsFileDragActive] = useState<boolean>(false);
+  const fileDragDepthRef = useRef(0);
   const startupAssocCheckedRef = useRef(false);
   useEffect(() => {
     const onStorage = (e: StorageEvent) => {
       if (e.key === DEFAULT_DRAWING_FORMAT_STORAGE_KEY) {
         setDefaultDrawingFormat(readDefaultDrawingFormat());
+      } else if (e.key === SHOW_PREVIEW_FEATURES_STORAGE_KEY) {
+        setShowPreviewFeatures(readShowPreviewFeatures());
       } else if (e.key === DEFAULT_APP_PROMPT_SUPPRESSED_KEY) {
         setSuppressDefaultAppPrompt(readSuppressDefaultAppPrompt());
       }
@@ -711,6 +739,8 @@ export const App: React.FC = () => {
   }, []);
   const [dialog, setDialog] = useState<ActiveDialog>(null);
   const [dialogTab, setDialogTab] = useState<string | undefined>(undefined);
+  const [blockCreateDraft, setBlockCreateDraft] = useState<BlockCreateDraft | null>(null);
+  const [lastOpenedSourceFile, setLastOpenedSourceFile] = useState<CapturedSourceFile | null>(null);
   // Keep live cursor coordinates in a ref + subscriber set so mouse movement triggers ZERO root <App /> re-renders!
   const cursorWorldRef = useRef<Point2D>({ x: 0, y: 0 });
   const cursorListenersRef = useRef<Set<(pt: Point2D) => void>>(new Set());
@@ -747,7 +777,9 @@ export const App: React.FC = () => {
   const fileInputRef = useRef<HTMLInputElement>(null);
   const imageInputRef = useRef<HTMLInputElement>(null);
   const pdfImportInputRef = useRef<HTMLInputElement>(null);
+  const pdfAttachInputRef = useRef<HTMLInputElement>(null);
   const svgImportInputRef = useRef<HTMLInputElement>(null);
+  const [uiLang, setUiLang] = useState<AppLanguage>(() => readAppLanguage());
   const redlinesInputRef = useRef<HTMLInputElement>(null);
   const xrefInputRef = useRef<HTMLInputElement>(null);
   const reloadXrefTargetIdRef = useRef<string | null>(null);
@@ -1473,6 +1505,73 @@ export const App: React.FC = () => {
     [currentTab.tabId, mutateTab],
   );
 
+  const handleStartPlaceSymbol = useCallback(
+    (block: BlockDefinition, displayName: string, scale: number, rotDeg: number) => {
+      if (doc.activeSpace !== 'model') {
+        appendLogs(['SYMBOLS: Switch to Model Space before placing symbols on canvas.']);
+        return;
+      }
+      if (doc.activeTraceId) {
+        appendLogs(['TRACE mode active: exit Trace before placing new symbol block definitions.']);
+        return;
+      }
+      const stableStringify = (value: unknown): string => {
+        if (value === null || typeof value !== 'object') return JSON.stringify(value);
+        if (Array.isArray(value)) return `[${value.map((v) => stableStringify(v)).join(',')}]`;
+        const entries = Object.entries(value as Record<string, unknown>)
+          .filter(([, v]) => v !== undefined)
+          .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
+        return `{${entries.map(([k, v]) => `${JSON.stringify(k)}:${stableStringify(v)}`).join(',')}}`;
+      };
+      const blockSignature = (def: BlockDefinition) => {
+        const { name: _name, entities, ...meta } = def;
+        return stableStringify({
+          ...meta,
+          description: def.description ?? '',
+          basePoint: def.basePoint,
+          attDefs: def.attDefs ?? [],
+          dynamicParams: def.dynamicParams ?? [],
+          autoWipeout: Boolean(def.autoWipeout),
+          // Match resolveDynamicInsertEntities (`Math.max(0, block.wipeoutPadding ?? 1)`) so omitted vs explicit 0 never collide!
+          wipeoutPadding: Math.max(0, def.wipeoutPadding ?? 1),
+          attrParamLinks: def.attrParamLinks ?? [],
+          connectionPins: def.connectionPins ?? [],
+          entities: entities.map(({ id: _id, ...rest }) => rest),
+        });
+      };
+      const targetSig = blockSignature(block);
+      const isMatchingDef = (existing: BlockDefinition | undefined) =>
+        Boolean(existing && blockSignature(existing) === targetSig);
+      let blockKey = block.name;
+      if (doc.blocks[blockKey] && !isMatchingDef(doc.blocks[blockKey])) {
+        let n = 2;
+        while (doc.blocks[`${block.name}_${n}`] && !isMatchingDef(doc.blocks[`${block.name}_${n}`])) n++;
+        blockKey = `${block.name}_${n}`;
+      }
+      const candidateDef: BlockDefinition = { ...block, name: blockKey };
+      if (
+        currentTab.beditSession &&
+        (blockKey === currentTab.beditSession.blockName ||
+          blockReferencesTarget({ ...doc.blocks, [blockKey]: candidateDef }, blockKey, currentTab.beditSession.blockName))
+      ) {
+        appendLogs([`SYMBOLS: Cannot place "${displayName}" inside "${currentTab.beditSession.blockName}" (circular block reference).`]);
+        return;
+      }
+      // Defer block registration until the first actual stamp so Esc never leaks orphan blocks & Ctrl+Z undoes atomically!
+      setActiveCommand(
+        createPlaceBlockCommandState(
+          blockKey,
+          scale,
+          scale,
+          rotDeg,
+          doc.blocks[blockKey] ? undefined : candidateDef,
+        ),
+      );
+      appendLogs([`SYMBOLS: Click on canvas to place "${displayName}" with live preview & OSNAP (R90 to rotate +90°, Esc to finish).`]);
+    },
+    [doc.activeSpace, doc.activeTraceId, doc.blocks, currentTab.beditSession, appendLogs],
+  );
+
   const handleZoomExtents = useCallback(() => {
     setZoomSignal((prev) => ({ id: (prev?.id ?? 0) + 1, kind: 'extents' }));
   }, []);
@@ -1881,9 +1980,29 @@ export const App: React.FC = () => {
     [mutateTab, appendLogs],
   );
 
+  const handleUpdateShowPreviewFeatures = useCallback(
+    (enabled: boolean) => {
+      const saved = writeShowPreviewFeatures(enabled);
+      setShowPreviewFeatures(saved);
+      appendLogs([
+        saved
+          ? 'Settings: Preview / Experimental Features ENABLED (Parametric, Tools, CAM/Nesting & Symbol Palettes now visible).'
+          : 'Settings: Preview / Experimental Features DISABLED (showing verified Core 2D Drafting UI only).',
+      ]);
+    },
+    [appendLogs],
+  );
+
   const fetchFileAssociations = useCallback(async (): Promise<FileAssociationStatusResponse | null> => {
     setFileAssocLoading(true);
     try {
+      const tauriInvoke = getTauriInvoke();
+      if (tauriInvoke) {
+        const raw = await tauriInvoke('get_file_association_status');
+        const parsed = normalizeFileAssociationStatus(raw);
+        setFileAssocStatus(parsed);
+        return parsed;
+      }
       const ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
       const timer = ctrl ? window.setTimeout(() => ctrl.abort(), 2000) : null;
       try {
@@ -1925,23 +2044,33 @@ export const App: React.FC = () => {
       setFileAssocBusy(true);
       setFileAssocMessage(null);
       try {
-        const res = await fetch('/__file-associations', {
-          method: 'POST',
-          cache: 'no-store',
-          headers: {
-            'Content-Type': 'application/json',
-            'X-Free2dCad-Action': '1',
-          },
-          body: JSON.stringify({ extensions, openWindowsSettingsOnLock }),
-        });
-        if (!res.ok) {
-          const errText = await res.text().catch(() => res.statusText);
-          const msg = `Could not update file associations (${res.status}): ${errText}`;
-          setFileAssocMessage(msg);
-          appendLogs([`DEFAULTAPPS: ${msg}`]);
-          return null;
+        const tauriInvoke = getTauriInvoke();
+        let rawPayload: unknown;
+        if (tauriInvoke) {
+          rawPayload = await tauriInvoke('set_file_associations', {
+            extensions,
+            openWindowsSettingsOnLock,
+          });
+        } else {
+          const res = await fetch('/__file-associations', {
+            method: 'POST',
+            cache: 'no-store',
+            headers: {
+              'Content-Type': 'application/json',
+              'X-Free2dCad-Action': '1',
+            },
+            body: JSON.stringify({ extensions, openWindowsSettingsOnLock }),
+          });
+          if (!res.ok) {
+            const errText = await res.text().catch(() => res.statusText);
+            const msg = `Could not update file associations (${res.status}): ${errText}`;
+            setFileAssocMessage(msg);
+            appendLogs([`DEFAULTAPPS: ${msg}`]);
+            return null;
+          }
+          rawPayload = await res.json();
         }
-        const parsed = normalizeFileAssociationStatus(await res.json());
+        const parsed = normalizeFileAssociationStatus(rawPayload);
         setFileAssocStatus(parsed);
         const activeList = parsed.items.filter((it) => it.isDefault).map((it) => it.ext);
         const lockedList = parsed.lockedExtensions ?? [];
@@ -1969,6 +2098,28 @@ export const App: React.FC = () => {
   );
 
   const openWindowsDefaultApps = useCallback(() => {
+    const tauriInvoke = getTauriInvoke();
+    if (tauriInvoke) {
+      void tauriInvoke('open_windows_default_apps')
+        .then((opened) => {
+          if (opened) {
+            setFileAssocMessage(
+              'Opened Windows Default Apps — select Desk2D for your preferred extensions, then click Refresh.',
+            );
+            appendLogs(['DEFAULTAPPS: Opened Windows Settings -> Default Apps.']);
+          } else {
+            setFileAssocMessage(
+              'Could not launch Windows Settings automatically. Open Windows Settings -> Apps -> Default apps -> Desk2D.',
+            );
+          }
+        })
+        .catch(() => {
+          setFileAssocMessage(
+            'Could not launch Windows Settings automatically. Open Windows Settings -> Apps -> Default apps -> Desk2D.',
+          );
+        });
+      return;
+    }
     void fetch('/__open-default-apps', {
       method: 'POST',
       cache: 'no-store',
@@ -2058,7 +2209,7 @@ export const App: React.FC = () => {
               ? `Saved pre-BEDIT ASCII DXF "${savedName}". (Use BSAVE to commit pending block edits.)`
               : `Saved ASCII DXF "${savedName}" (${targetDoc.entities.length} entities, ${targetDoc.layers.length} layers).`,
             ...(simplifications.length > 0
-              ? [`DXF save notice (AC1015 compatibility): ${simplifications.join('; ')}. Save as .f2d to keep full Free2dCad metadata.`]
+              ? [`DXF save notice (AC1015 compatibility): ${simplifications.join('; ')}. Save as .f2d to keep full Desk2D metadata.`]
               : []),
           ];
         } else {
@@ -2171,7 +2322,7 @@ export const App: React.FC = () => {
       appendLogs([
         `Exported ASCII DXF "${targetDoc.name}.dxf" (${targetDoc.entities.length} entities, ${targetDoc.layers.length} layers).`,
         ...(simplifications.length > 0
-          ? [`DXF export notice (AC1015 compatibility): ${simplifications.join('; ')}. Save as .f2d to keep full Free2dCad metadata.`]
+          ? [`DXF export notice (AC1015 compatibility): ${simplifications.join('; ')}. Save as .f2d to keep full Desk2D metadata.`]
           : []),
       ]);
     },
@@ -2522,6 +2673,76 @@ export const App: React.FC = () => {
     [appendLogs, clearAllCommands],
   );
 
+  const handleAttachPdfUnderlay = useCallback(
+    async (file: File) => {
+      try {
+        appendLogs([`PDFATTACH: Parsing "${file.name}" for live PDF underlay...`]);
+        const parsed = await parsePdfPagesForUnderlay(await file.arrayBuffer());
+        let attachedId = '';
+        commitDocChange((d) => {
+          const mmPerUnit =
+            d.settings.units === 'in'
+              ? 25.4
+              : d.settings.units === 'ft'
+                ? 304.8
+                : d.settings.units === 'cm'
+                  ? 10
+                  : d.settings.units === 'm'
+                    ? 1000
+                    : 1;
+          const res = createPdfUnderlayEntity(d, {
+            fileName: file.name,
+            pages: parsed.pages,
+            pageDimensions: parsed.pageDimensions,
+            width: parsed.widthMm,
+            height: parsed.heightMm,
+            scale: 1 / mmPerUnit,
+            position: { x: d.camera?.x ?? 0, y: d.camera?.y ?? 0 },
+          });
+          attachedId = res.entity.id;
+          return res.doc;
+        }, true);
+        if (attachedId) setSelectedIds(new Set([attachedId]));
+        appendLogs([
+          `PDFATTACH: Attached live PDF underlay "${file.name}" (${parsed.pageCount} page(s), ${parsed.widthMm.toFixed(0)}×${parsed.heightMm.toFixed(0)} mm) with OSNAP enabled. Use PDFCLIP to clip or switch pages.`,
+        ]);
+      } catch (err) {
+        appendLogs([`PDFATTACH error: ${(err as Error).message}`]);
+      }
+    },
+    [appendLogs, commitDocChange],
+  );
+
+  const handleToggleLanguage = useCallback(() => {
+    setUiLang((prev) => {
+      const next: AppLanguage = prev === 'en' ? 'da' : 'en';
+      writeAppLanguage(next);
+      appendLogs([tUi('lang.switched', next)]);
+      return next;
+    });
+  }, [appendLogs]);
+
+  const handlePowerTrim = useCallback(
+    (strokePts: Point2D[], extendMode: boolean) => {
+      const cuttingEdgeIds =
+        activeCommand?.entityIds && activeCommand.entityIds.length > 0
+          ? new Set(activeCommand.entityIds)
+          : undefined;
+      let count = 0;
+      commitDocChange((d) => {
+        const res = powerTrimAlongStroke(d, strokePts, { extendMode, cuttingEdgeIds });
+        count = res.modifiedCount;
+        return count > 0 ? res.doc : d;
+      }, true);
+      if (count > 0) {
+        appendLogs([
+          `PowerTrim (${extendMode ? 'EXTEND' : 'TRIM'}): ${extendMode ? 'Extended' : 'Trimmed'} ${count} segment(s) in one undoable stroke.`,
+        ]);
+      }
+    },
+    [activeCommand, appendLogs, commitDocChange],
+  );
+
   const handleAttachOrReloadXrefFile = useCallback(
     async (file: File) => {
       try {
@@ -2841,6 +3062,8 @@ export const App: React.FC = () => {
       else if (res.exportAction === 'importRedlines') redlinesInputRef.current?.click();
       else if (res.exportAction === 'imageAttach') imageInputRef.current?.click();
       else if (res.exportAction === 'pdfImport') pdfImportInputRef.current?.click();
+      else if (res.exportAction === 'pdfAttach') pdfAttachInputRef.current?.click();
+      else if (res.exportAction === 'toggleLanguage') handleToggleLanguage();
       else if (res.exportAction === 'xrefAttach') {
         reloadXrefTargetIdRef.current = null;
         xrefInputRef.current?.click();
@@ -2895,6 +3118,9 @@ export const App: React.FC = () => {
       }
 
       if (!preserveActiveCommand) {
+        if (res.nextState === null && res.openDialog !== 'block') {
+          setBlockCreateDraft(null);
+        }
         if (res.nextState === null && !suppressResume && suspendedStack.length > 0) {
           const resumed = suspendedStack[suspendedStack.length - 1];
           setSuspendedStack((prev) => prev.slice(0, -1));
@@ -3061,14 +3287,21 @@ export const App: React.FC = () => {
       // Protect Model Space geometry whenever Paper Space is active: only allow sheet-safe/navigation/read-only commands,
       // and NEVER silently switch to Model Space and run destructive edits (e.g. ERASE ALL / EXPLODE ALL) against Model geometry!
       const paperSpaceSafe = [
-        'PLOT', 'PUBLISH', 'LAYOUT', 'MVIEW', 'PSPACE', 'MSPACE', 'PAGESETUP',
-        'DWGOUT', 'DXFOUT', 'SVGOUT', 'SAVE', 'HELP', 'UNITS', 'LAYER', '-LAYER', 'PROPERTIES', 'CAL',
+        'PLOT', 'PUBLISH', 'TILEDPLOT', 'SHEETSET', 'LANGUAGE', 'LAYOUT', 'MVIEW', 'PSPACE', 'MSPACE', 'PAGESETUP',
+        'DWGOUT', 'DXFOUT', 'SVGOUT', 'SAVE', 'HELP', 'FEEDBACK', 'UNITS', 'LAYER', '-LAYER', 'PROPERTIES', 'CAL',
         'UNDO', 'REDO', 'ZE', 'ZA', 'ZW', 'ZOOM', 'PAN', 'ISOPLANE',
         'ORTHO', 'GRID', 'POLAR', 'OSNAP', 'OTRACK', 'DYNMODE', 'LWT', 'CONSTRAINTINFER',
         'LIST', 'COUNT', 'DIST', 'ID', 'AREA', 'VIEW', 'REGEN', 'REDRAW',
         'DIMSTYLE', 'STYLE', 'LAYERSTATE', 'PLOTSTYLE', 'CTB', 'ALIASEDIT', 'CUI',
         'COMPARE', 'DWGCOMPARE', 'DATAEXTRACTION', 'DX', ...(ENABLE_AI ? ['AICHAT'] : []),
       ].includes(resolved);
+      recordDiagnosticCommand(resolved);
+      if (resolved === 'FEEDBACK') {
+        const mode = upper === 'FEATUREREQUEST' ? 'feature' : 'bug';
+        openModal('feedback', mode);
+        appendLogs([`> ${upper}`, 'Opened Bug Report & Feature Request dialog.']);
+        return;
+      }
       if (ENABLE_AI && resolved === 'AICHAT') {
         openAiPanel();
         appendLogs(['> AICHAT', 'Opened AI & Voice Drafting Assistant panel.']);
@@ -3176,6 +3409,7 @@ export const App: React.FC = () => {
       handleCloseBedit,
       handleZoomFactor,
       handleRunHostAction,
+      openModal,
     ],
   );
 
@@ -3351,6 +3585,9 @@ export const App: React.FC = () => {
   const handleCancel = useCallback(() => {
     setCancelToken((n) => n + 1);
     if (activeCommand) {
+      if (activeCommand.name === 'BLOCK_PICK') {
+        setBlockCreateDraft(null);
+      }
       if (suspendedStack.length > 0) {
         const resumed = suspendedStack[suspendedStack.length - 1];
         setSuspendedStack((prev) => prev.slice(0, -1));
@@ -3608,6 +3845,27 @@ export const App: React.FC = () => {
     async (file: File) => {
       try {
         const lower = file.name.toLowerCase();
+        if (!/\.(png|jpe?g|webp|gif|bmp)$/i.test(lower)) {
+          if (file.size <= MAX_CAPTURED_SOURCE_BYTES) {
+            const rawBytes = new Uint8Array(await file.arrayBuffer());
+            setLastOpenedSourceFile({
+              name: file.name,
+              size: file.size,
+              mimeType: file.type || 'application/octet-stream',
+              capturedAt: new Date().toISOString(),
+              bytes: rawBytes,
+            });
+          } else {
+            setLastOpenedSourceFile({
+              name: file.name,
+              size: file.size,
+              mimeType: file.type || 'application/octet-stream',
+              capturedAt: new Date().toISOString(),
+              bytes: null,
+              truncatedReason: 'File exceeds 12 MB auto-capture limit (attach manually if needed)',
+            });
+          }
+        }
         if (/\.(png|jpe?g|webp|gif|bmp)$/i.test(lower)) {
           handleAttachImageFile(file);
           return;
@@ -3721,7 +3979,9 @@ export const App: React.FC = () => {
           `Opened "${file.name}" (${opened.entities.length} entities, ${opened.layers.length} layers)${extraMsg}.`,
         ]);
       } catch (err) {
-        appendLogs([`Error opening "${file.name}": ${(err as Error).message}`]);
+        const msg = (err as Error).message || String(err);
+        recordDiagnosticError('import', `Error opening "${file.name}": ${msg}`);
+        appendLogs([`Error opening "${file.name}": ${msg} (Type FEEDBACK or click ⚑ Feedback to report with diagnostics.)`]);
       }
     },
     [appendLogs, clearAllCommands, handleAttachImageFile, handleImportPdfFile],
@@ -4090,13 +4350,12 @@ export const App: React.FC = () => {
     };
   }, [currentTab.tabId, writeAutosaveIfNewer]);
 
-  // Native PWA File Handling API (`launchQueue`) & Tauri desktop CLI startup file open (`.dwg` / `.dxf` / `.f2d`)
+  // Native PWA File Handling API (`launchQueue`) startup file open (`.dwg` / `.dxf` / `.f2d`)
   const loadImportedFileRef = useRef(loadImportedFile);
   loadImportedFileRef.current = loadImportedFile;
   useEffect(() => {
     const win = window as unknown as {
       launchQueue?: { setConsumer: (fn: (params: { files?: Array<{ getFile: () => Promise<File> }> }) => void) => void };
-      __TAURI_INTERNALS__?: { invoke?: (cmd: string, args?: Record<string, unknown>) => Promise<unknown> };
     };
     if (win.launchQueue?.setConsumer) {
       win.launchQueue.setConsumer((launchParams) => {
@@ -4113,20 +4372,35 @@ export const App: React.FC = () => {
         })();
       });
     }
-    if (win.__TAURI_INTERNALS__?.invoke) {
-      void win.__TAURI_INTERNALS__
-        .invoke('take_pending_open_files')
-        .then(async (items) => {
-          if (!Array.isArray(items)) return;
-          for (const item of items as Array<{ name?: string; bytes?: number[] }>) {
-            if (typeof item?.name === 'string' && Array.isArray(item?.bytes)) {
-              const f = new File([new Uint8Array(item.bytes)], item.name);
-              await loadImportedFileRef.current(f);
-            }
-          }
-        })
-        .catch(() => undefined);
-    }
+  }, []);
+
+  // Guard window-level dragover/drop so WebView2 / browsers never navigate away when files are dropped anywhere on the window
+  useEffect(() => {
+    const onWindowDragOver = (e: DragEvent) => {
+      if (hasFileDragPayload(e.dataTransfer)) {
+        e.preventDefault();
+        if (e.dataTransfer) e.dataTransfer.dropEffect = 'copy';
+      }
+    };
+    const onWindowDrop = (e: DragEvent) => {
+      if (hasFileDragPayload(e.dataTransfer)) {
+        e.preventDefault();
+      }
+      fileDragDepthRef.current = 0;
+      setIsFileDragActive(false);
+    };
+    const onWindowBlur = () => {
+      fileDragDepthRef.current = 0;
+      setIsFileDragActive(false);
+    };
+    window.addEventListener('dragover', onWindowDragOver);
+    window.addEventListener('drop', onWindowDrop);
+    window.addEventListener('blur', onWindowBlur);
+    return () => {
+      window.removeEventListener('dragover', onWindowDragOver);
+      window.removeEventListener('drop', onWindowDrop);
+      window.removeEventListener('blur', onWindowBlur);
+    };
   }, []);
 
   const handleRestoreAutosave = useCallback(() => {
@@ -4339,7 +4613,10 @@ export const App: React.FC = () => {
       }
 
       if (dialog) {
-        if (e.key === 'Escape') setDialog(null);
+        if (e.key === 'Escape') {
+          setDialog(null);
+          setDialogTab(undefined);
+        }
         return;
       }
 
@@ -4639,13 +4916,49 @@ export const App: React.FC = () => {
     <div
       className="cad-app"
       data-theme={theme}
-      onDragOver={(e) => e.preventDefault()}
+      onDragEnter={(e) => {
+        if (!hasFileDragPayload(e.dataTransfer)) return;
+        e.preventDefault();
+        fileDragDepthRef.current += 1;
+        setIsFileDragActive(true);
+      }}
+      onDragOver={(e) => {
+        if (!hasFileDragPayload(e.dataTransfer)) return;
+        e.preventDefault();
+        if (e.dataTransfer) e.dataTransfer.dropEffect = 'copy';
+      }}
+      onDragLeave={(e) => {
+        if (!hasFileDragPayload(e.dataTransfer)) return;
+        fileDragDepthRef.current = Math.max(0, fileDragDepthRef.current - 1);
+        if (fileDragDepthRef.current === 0) setIsFileDragActive(false);
+      }}
       onDrop={(e) => {
         e.preventDefault();
-        const file = e.dataTransfer.files?.[0];
-        if (file) void loadImportedFile(file);
+        fileDragDepthRef.current = 0;
+        setIsFileDragActive(false);
+        const { files, skippedDirectories } = extractDroppedFiles(e.dataTransfer);
+        if (skippedDirectories.length > 0) {
+          appendLogs([
+            `Skipped dropped folder(s): ${skippedDirectories.join(', ')} — drop individual .DWG, .DXF, .F2D, .DWT, .PDF, .SVG, or image files.`,
+          ]);
+        }
+        if (files.length > 0) {
+          void (async () => {
+            for (const file of files) {
+              await loadImportedFile(file);
+            }
+          })();
+        }
       }}
     >
+      {isFileDragActive && (
+        <div className="cad-drop-overlay" aria-live="polite">
+          <div className="cad-drop-overlay-card">
+            <div className="cad-drop-overlay-title">Drop drawing file to open in Desk2D</div>
+            <div className="cad-drop-overlay-sub">.DWG · .DXF · .F2D · .DWT · .PDF · .SVG · Images</div>
+          </div>
+        </div>
+      )}
       <input
         ref={fileInputRef}
         data-testid="file-open-input"
@@ -4677,6 +4990,17 @@ export const App: React.FC = () => {
         onChange={(e) => {
           const f = e.target.files?.[0];
           if (f) void handleImportPdfFile(f);
+          e.target.value = '';
+        }}
+      />
+      <input
+        ref={pdfAttachInputRef}
+        type="file"
+        accept=".pdf,application/pdf"
+        style={{ display: 'none' }}
+        onChange={(e) => {
+          const f = e.target.files?.[0];
+          if (f) void handleAttachPdfUnderlay(f);
           e.target.value = '';
         }}
       />
@@ -4753,12 +5077,14 @@ export const App: React.FC = () => {
         canUndo={canUndo}
         canRedo={canRedo}
         theme={theme}
+        uiLang={uiLang}
         defaultDrawingFormat={defaultDrawingFormat}
         activeSaveFormat={activeSaveFormat}
         showPropsPanel={showPropsPanel}
         showLayersPanel={showLayersPanel}
         showAiPanel={ENABLE_AI && showAiPanel}
         aiEnabled={ENABLE_AI}
+        showPreviewFeatures={showPreviewFeatures}
         quickMeasureActive={quickMeasureActive}
         onRunCommand={runCommandByName}
         onUndo={handleUndo}
@@ -4896,6 +5222,7 @@ export const App: React.FC = () => {
           onCameraChange={(cam: CameraState) => commitDocChange((d) => ({ ...d, camera: cam }), false)}
           onSelectChange={setSelectedIds}
           onCommandPoint={handleCanvasPoint}
+          onPowerTrim={handlePowerTrim}
           onCommandInput={handleCliSubmit}
           onFinishOrRepeat={() => handleCliSubmit('')}
           onCancelCommand={handleCancel}
@@ -5074,6 +5401,8 @@ export const App: React.FC = () => {
         logs={logs}
         activeCommand={activeCommand}
         customAliases={doc.customAliases}
+        uiLang={uiLang}
+        showPreviewFeatures={showPreviewFeatures}
         inputRef={cliInputRef}
         onSubmit={handleCliSubmit}
         onOptionClick={(kw) => handleCliSubmit(kw)}
@@ -5095,6 +5424,8 @@ export const App: React.FC = () => {
           commitDocChange((d) => ({ ...d, activeSpace: space }), false);
         }}
         onOpenUnits={() => openModal('units')}
+        uiLang={uiLang}
+        onToggleLanguage={handleToggleLanguage}
         onResetUcs={() => {
           const isCustom =
             Math.abs(doc.ucs.origin.x) > 1e-6 ||
@@ -5119,6 +5450,7 @@ export const App: React.FC = () => {
         selectedIds={selectedIds}
         cursorWorld={cursorWorldRef.current}
         onClose={() => {
+          if (dialog === 'block') setBlockCreateDraft(null);
           setDialog(null);
           setDialogTab(undefined);
         }}
@@ -5161,6 +5493,11 @@ export const App: React.FC = () => {
         onApplyScriptHistory={applyScriptHistoryResult}
         onUpdateUndoMeta={updateUndoMeta}
         exportDoc={exportableDoc}
+        theme={theme}
+        activeCommandName={activeCommand?.name ?? null}
+        lastOpenedSourceFile={lastOpenedSourceFile}
+        onCaptureCanvasPng={() => canvasRef.current?.toDataURL('image/png') ?? null}
+        onOpenFeedback={(mode) => openModal('feedback', mode ?? 'bug')}
         onRegisterLispCommands={(cmds, nextEnv) => {
           mutateTab((tab) => ({
             ...tab,
@@ -5289,9 +5626,14 @@ export const App: React.FC = () => {
             true,
           );
           if (convertSelection) setSelectedIds(new Set([ins.id]));
+          setBlockCreateDraft(null);
           appendLogs([`BLOCK "${name}" defined (${src.length} entities).`]);
         }}
         onInsertBlock={(name, pos, scaleX, scaleY, rotDeg) => {
+          if (doc.activeSpace !== 'model') {
+            appendLogs(['INSERT: Switch to Model Space before inserting blocks.']);
+            return;
+          }
           if (
             currentTab.beditSession &&
             blockReferencesTarget(doc.blocks, name, currentTab.beditSession.blockName)
@@ -5301,6 +5643,11 @@ export const App: React.FC = () => {
             ]);
             return;
           }
+          const blockDef = doc.blocks[name];
+          const attributes =
+            blockDef?.attDefs && blockDef.attDefs.length > 0
+              ? Object.fromEntries(blockDef.attDefs.map((a) => [a.tag, a.defaultValue]))
+              : undefined;
           const ins: CadEntity = {
             ...makeBaseProps(doc),
             type: 'insert',
@@ -5309,11 +5656,60 @@ export const App: React.FC = () => {
             scaleX,
             scaleY,
             rotation: rotDeg * DEG2RAD,
+            ...(attributes ? { attributes } : {}),
           };
           commitDocChange((d) => ({ ...d, entities: [...d.entities, ins] }), true);
           setSelectedIds(new Set([ins.id]));
           appendLogs([`INSERT: Placed block "${name}" at (${pos.x}, ${pos.y}).`]);
         }}
+        onStartPlaceBlock={(name, scaleX, scaleY, rotDeg) => {
+          if (doc.activeSpace !== 'model') {
+            appendLogs(['INSERT: Switch to Model Space before placing blocks on canvas.']);
+            return;
+          }
+          if (
+            currentTab.beditSession &&
+            blockReferencesTarget(doc.blocks, name, currentTab.beditSession.blockName)
+          ) {
+            appendLogs([
+              `INSERT: Cannot insert block "${name}" inside "${currentTab.beditSession.blockName}" (circular block reference).`,
+            ]);
+            return;
+          }
+          setActiveCommand(createPlaceBlockCommandState(name, scaleX, scaleY, rotDeg));
+          appendLogs([`PLACEBLOCK: Click on canvas to place "${name}" (R90 to rotate +90°, Esc to finish).`]);
+        }}
+        onStartPlaceSymbol={handleStartPlaceSymbol}
+        onStartConstrainPick={(spec: InteractiveConstraintPickSpec, preselectedIds?: readonly string[]) => {
+          if (doc.activeSpace !== 'model') {
+            appendLogs(['CONSTRAINT: Switch to Model Space before applying 2D constraints.']);
+            return;
+          }
+          if (doc.activeTraceId) {
+            appendLogs(['TRACE mode active: exit Trace before applying parametric constraints.']);
+            return;
+          }
+          if (currentTab.beditSession) {
+            appendLogs([`BEDIT active ("${currentTab.beditSession.blockName}"): close Block Editor before adding drawing-level constraints.`]);
+            return;
+          }
+          const nextCmd = createConstrainPickCommandState(spec, preselectedIds);
+          setActiveCommand(nextCmd);
+          appendLogs([nextCmd.prompt]);
+        }}
+        onStartBlockPick={(draft?: BlockCreateDraft) => {
+          if (doc.activeSpace !== 'model') {
+            appendLogs(['BLOCK: Switch to Model Space before selecting objects for a block.']);
+            return;
+          }
+          setBlockCreateDraft(draft ?? null);
+          const nextCmd = createBlockPickCommandState();
+          setActiveCommand(nextCmd);
+          appendLogs([nextCmd.prompt]);
+        }}
+        blockCreateDraft={blockCreateDraft}
+        onOpenSymbolLibrary={() => runCommandByName('TOOLPALETTES')}
+        onOpenCreateBlock={() => runCommandByName('BLOCK')}
         onUpdateBlock={(oldName: string, nextBlock: BlockDefinition) => {
           if (doc.activeTraceId) {
             appendLogs(['TRACE mode active: exit Trace before modifying block definitions (BEDIT).']);
@@ -5418,6 +5814,8 @@ export const App: React.FC = () => {
         }}
         defaultDrawingFormat={defaultDrawingFormat}
         onUpdateDefaultDrawingFormat={handleUpdateDefaultDrawingFormat}
+        showPreviewFeatures={showPreviewFeatures}
+        onUpdateShowPreviewFeatures={handleUpdateShowPreviewFeatures}
         fileAssocStatus={fileAssocStatus}
         fileAssocLoading={fileAssocLoading}
         fileAssocBusy={fileAssocBusy}
@@ -5512,11 +5910,72 @@ export const App: React.FC = () => {
               },
             });
           }}
+          onStartPlaceSymbol={handleStartPlaceSymbol}
+          onZoomExtents={handleZoomExtents}
+          onZoomWindow={handleZoomWindow}
+          onDownloadText={(fileName, content, mime = 'text/plain') => {
+            downloadBlob(new Blob([content], { type: mime }), fileName);
+            appendLogs([`Exported "${fileName}".`]);
+          }}
+          onOpenNesting={() => openModal('nesting')}
+          onClose={() => setDialog(null)}
+        />
+      )}
+      {dialog === 'nesting' && (
+        <NestingDialog
+          doc={doc}
+          selectedIds={selectedIds}
+          onApplyDoc={(updater, logMsg, nextSel, onOutcome, zoomExtents) => {
+            commitDocChange(updater, true, {
+              onOutcome: (applied) => {
+                if (applied) {
+                  if (nextSel) setSelectedIds(nextSel);
+                  appendLogs([logMsg]);
+                  if (zoomExtents) handleZoomExtents();
+                }
+                onOutcome?.(applied);
+              },
+            });
+          }}
           onDownloadText={(fileName, content, mime = 'text/plain') => {
             downloadBlob(new Blob([content], { type: mime }), fileName);
             appendLogs([`Exported "${fileName}".`]);
           }}
           onClose={() => setDialog(null)}
+        />
+      )}
+      {dialog === 'v5Studio' && (
+        <V5StudioDialog
+          doc={doc}
+          selectedIds={selectedIds}
+          initialTab={((dialogTab?.split(':')[0]) as V5StudioTab | undefined) ?? 'trace'}
+          initialPartKind={dialogTab === 'stdpart:gear' ? 'din867-gear' : undefined}
+          uiLang={uiLang}
+          onApplyDoc={(updater, logMsg, nextSel) => {
+            if (doc.activeTraceId || doc.activeSpace !== 'model') return false;
+            commitDocChange(updater, true, {
+              onOutcome: (applied) => {
+                if (applied) {
+                  if (nextSel) setSelectedIds(nextSel);
+                  appendLogs([logMsg]);
+                }
+              },
+            });
+            return true;
+          }}
+          onDownloadText={(fileName, content, mime = 'text/plain') => {
+            downloadBlob(new Blob([content], { type: mime }), fileName);
+            appendLogs([`Exported "${fileName}".`]);
+          }}
+          onDownloadBlob={(fileName, bytes, mime) => {
+            downloadBlob(new Blob([bytes as BlobPart], { type: mime }), fileName);
+            appendLogs([`Exported "${fileName}" (${bytes.length} bytes).`]);
+          }}
+          onAttachImage={() => imageInputRef.current?.click()}
+          onClose={() => {
+            setDialog(null);
+            setDialogTab(undefined);
+          }}
         />
       )}
     </div>

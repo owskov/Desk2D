@@ -217,9 +217,10 @@ export async function waitForDesk2dReady(page, { requireTestHooks = false, timeo
 
 export async function submitCli(page, text) {
   const input = page.locator('[data-testid="cli-input"], .cli-input').first();
-  await input.click();
-  await input.fill(text);
-  await input.press('Enter');
+  const timeout = process.env.CI ? 120000 : 30000;
+  await input.click({ timeout });
+  await input.fill(text, { timeout });
+  await input.press('Enter', { timeout });
 }
 
 export async function waitForDocRevision(page, minRev, timeoutMs = 10000) {

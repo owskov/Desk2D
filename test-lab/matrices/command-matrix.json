@@ -1,22 +1,28 @@
 {
-  "generatedAt": "2026-12-03T18:59:50.575Z",
+  "generatedAt": "2026-12-04T22:16:58.207Z",
   "totals": {
-    "declared": 246,
-    "v1Active": 245,
-    "v2Active": 246,
+    "declared": 258,
+    "v1Active": 257,
+    "v2Active": 258,
     "families": 11,
     "byFamily": {
       "draw": 28,
-      "modify": 45,
-      "annotate": 33,
-      "blocks": 18,
+      "modify": 46,
+      "annotate": 34,
+      "blocks": 22,
       "inquiry": 14,
       "view": 20,
-      "settings": 28,
+      "settings": 30,
       "layers": 16,
-      "file": 20,
+      "file": 23,
       "parametric": 5,
-      "express": 19
+      "express": 20
+    },
+    "byMaturity": {
+      "L0": 1,
+      "L1": 213,
+      "L2": 26,
+      "L3": 18
     }
   },
   "commands": [
@@ -43,7 +49,13 @@
         "raw_pick",
         "osnap_pick"
       ],
-      "oracleFamily": "draw"
+      "oracleFamily": "draw",
+      "maturity": {
+        "level": "L3",
+        "l1Engine": true,
+        "l2UiChrome": true,
+        "l3Workflow": true
+      }
     },
     {
       "canonicalName": "PLINE",
@@ -69,7 +81,13 @@
         "raw_pick",
         "osnap_pick"
       ],
-      "oracleFamily": "draw"
+      "oracleFamily": "draw",
+      "maturity": {
+        "level": "L2",
+        "l1Engine": true,
+        "l2UiChrome": true,
+        "l3Workflow": false
+      }
     },
     {
       "canonicalName": "CIRCLE",
@@ -94,7 +112,13 @@
         "raw_pick",
         "osnap_pick"
       ],
-      "oracleFamily": "draw"
+      "oracleFamily": "draw",
+      "maturity": {
+        "level": "L3",
+        "l1Engine": true,
+        "l2UiChrome": true,
+        "l3Workflow": true
+      }
     },
     {
       "canonicalName": "ARC",
@@ -119,7 +143,13 @@
         "raw_pick",
         "osnap_pick"
       ],
-      "oracleFamily": "draw"
+      "oracleFamily": "draw",
+      "maturity": {
+        "level": "L2",
+        "l1Engine": true,
+        "l2UiChrome": true,
+        "l3Workflow": false
+      }
     },
     {
       "canonicalName": "RECTANG",
@@ -146,7 +176,13 @@
         "raw_pick",
         "osnap_pick"
       ],
-      "oracleFamily": "draw"
+      "oracleFamily": "draw",
+      "maturity": {
+        "level": "L3",
+        "l1Engine": true,
+        "l2UiChrome": true,
+        "l3Workflow": true
+      }
     },
     {
       "canonicalName": "POLYGON",
@@ -171,7 +207,13 @@
         "raw_pick",
         "osnap_pick"
       ],
-      "oracleFamily": "draw"
+      "oracleFamily": "draw",
+      "maturity": {
+        "level": "L1",
+        "l1Engine": true,
+        "l2UiChrome": false,
+        "l3Workflow": false
+      }
     },
     {
       "canonicalName": "ELLIPSE",
@@ -196,7 +238,13 @@
         "raw_pick",
         "osnap_pick"
       ],
-      "oracleFamily": "draw"
+      "oracleFamily": "draw",
+      "maturity": {
+        "level": "L1",
+        "l1Engine": true,
+        "l2UiChrome": false,
+        "l3Workflow": false
+      }
     },
     {
       "canonicalName": "SPLINE",
@@ -221,7 +269,13 @@
         "raw_pick",
         "osnap_pick"
       ],
-      "oracleFamily": "draw"
+      "oracleFamily": "draw",
+      "maturity": {
+        "level": "L1",
+        "l1Engine": true,
+        "l2UiChrome": false,
+        "l3Workflow": false
+      }
     },
     {
       "canonicalName": "XLINE",
@@ -242,7 +296,13 @@
       "inputPaths": [
         "cli_coords"
       ],
-      "oracleFamily": "draw"
+      "oracleFamily": "draw",
+      "maturity": {
+        "level": "L1",
+        "l1Engine": true,
+        "l2UiChrome": false,
+        "l3Workflow": false
+      }
     },
     {
       "canonicalName": "RAY",
@@ -263,7 +323,13 @@
       "inputPaths": [
         "cli_coords"
       ],
-      "oracleFamily": "draw"
+      "oracleFamily": "draw",
+      "maturity": {
+        "level": "L1",
+        "l1Engine": true,
+        "l2UiChrome": false,
+        "l3Workflow": false
+      }
     },
     {
       "canonicalName": "POINT",
@@ -284,7 +350,13 @@
       "inputPaths": [
         "cli_coords"
       ],
-      "oracleFamily": "draw"
+      "oracleFamily": "draw",
+      "maturity": {
+        "level": "L1",
+        "l1Engine": true,
+        "l2UiChrome": false,
+        "l3Workflow": false
+      }
     },
     {
       "canonicalName": "DONUT",
@@ -305,7 +377,13 @@
       "inputPaths": [
         "cli_coords"
       ],
-      "oracleFamily": "draw"
+      "oracleFamily": "draw",
+      "maturity": {
+        "level": "L1",
+        "l1Engine": true,
+        "l2UiChrome": false,
+        "l3Workflow": false
+      }
     },
     {
       "canonicalName": "HATCH",
@@ -331,7 +409,13 @@
         "raw_pick",
         "osnap_pick"
       ],
-      "oracleFamily": "draw"
+      "oracleFamily": "draw",
+      "maturity": {
+        "level": "L1",
+        "l1Engine": true,
+        "l2UiChrome": false,
+        "l3Workflow": false
+      }
     },
     {
       "canonicalName": "BOUNDARY",
@@ -353,7 +437,13 @@
       "inputPaths": [
         "cli_coords"
       ],
-      "oracleFamily": "draw"
+      "oracleFamily": "draw",
+      "maturity": {
+        "level": "L1",
+        "l1Engine": true,
+        "l2UiChrome": false,
+        "l3Workflow": false
+      }
     },
     {
       "canonicalName": "MLINE",
@@ -374,7 +464,13 @@
       "inputPaths": [
         "cli_coords"
       ],
-      "oracleFamily": "draw"
+      "oracleFamily": "draw",
+      "maturity": {
+        "level": "L1",
+        "l1Engine": true,
+        "l2UiChrome": false,
+        "l3Workflow": false
+      }
     },
     {
       "canonicalName": "WIPEOUT",
@@ -395,7 +491,13 @@
       "inputPaths": [
         "cli_coords"
       ],
-      "oracleFamily": "draw"
+      "oracleFamily": "draw",
+      "maturity": {
+        "level": "L1",
+        "l1Engine": true,
+        "l2UiChrome": false,
+        "l3Workflow": false
+      }
     },
     {
       "canonicalName": "TABLE",
@@ -417,7 +519,13 @@
       "inputPaths": [
         "cli_coords"
       ],
-      "oracleFamily": "draw"
+      "oracleFamily": "draw",
+      "maturity": {
+        "level": "L2",
+        "l1Engine": true,
+        "l2UiChrome": true,
+        "l3Workflow": false
+      }
     },
     {
       "canonicalName": "IMAGEATTACH",
@@ -440,7 +548,13 @@
       "inputPaths": [
         "cli_coords"
       ],
-      "oracleFamily": "draw"
+      "oracleFamily": "draw",
+      "maturity": {
+        "level": "L1",
+        "l1Engine": true,
+        "l2UiChrome": false,
+        "l3Workflow": false
+      }
     },
     {
       "canonicalName": "REVCLOUD",
@@ -461,7 +575,13 @@
       "inputPaths": [
         "cli_coords"
       ],
-      "oracleFamily": "draw"
+      "oracleFamily": "draw",
+      "maturity": {
+        "level": "L1",
+        "l1Engine": true,
+        "l2UiChrome": false,
+        "l3Workflow": false
+      }
     },
     {
       "canonicalName": "MOVE",
@@ -486,7 +606,13 @@
         "raw_pick",
         "osnap_pick"
       ],
-      "oracleFamily": "modify"
+      "oracleFamily": "modify",
+      "maturity": {
+        "level": "L1",
+        "l1Engine": true,
+        "l2UiChrome": false,
+        "l3Workflow": false
+      }
     },
     {
       "canonicalName": "COPY",
@@ -512,7 +638,13 @@
         "raw_pick",
         "osnap_pick"
       ],
-      "oracleFamily": "modify"
+      "oracleFamily": "modify",
+      "maturity": {
+        "level": "L1",
+        "l1Engine": true,
+        "l2UiChrome": false,
+        "l3Workflow": false
+      }
     },
     {
       "canonicalName": "ROTATE",
@@ -537,7 +669,13 @@
         "raw_pick",
         "osnap_pick"
       ],
-      "oracleFamily": "modify"
+      "oracleFamily": "modify",
+      "maturity": {
+        "level": "L1",
+        "l1Engine": true,
+        "l2UiChrome": false,
+        "l3Workflow": false
+      }
     },
     {
       "canonicalName": "SCALE",
@@ -562,7 +700,13 @@
         "raw_pick",
         "osnap_pick"
       ],
-      "oracleFamily": "modify"
+      "oracleFamily": "modify",
+      "maturity": {
+        "level": "L1",
+        "l1Engine": true,
+        "l2UiChrome": false,
+        "l3Workflow": false
+      }
     },
     {
       "canonicalName": "MIRROR",
@@ -587,7 +731,13 @@
         "raw_pick",
         "osnap_pick"
       ],
-      "oracleFamily": "modify"
+      "oracleFamily": "modify",
+      "maturity": {
+        "level": "L1",
+        "l1Engine": true,
+        "l2UiChrome": false,
+        "l3Workflow": false
+      }
     },
     {
       "canonicalName": "OFFSET",
@@ -613,7 +763,13 @@
         "osnap_pick",
         "rim_pick"
       ],
-      "oracleFamily": "modify"
+      "oracleFamily": "modify",
+      "maturity": {
+        "level": "L1",
+        "l1Engine": true,
+        "l2UiChrome": false,
+        "l3Workflow": false
+      }
     },
     {
       "canonicalName": "TRIM",
@@ -639,7 +795,13 @@
         "osnap_pick",
         "rim_pick"
       ],
-      "oracleFamily": "modify"
+      "oracleFamily": "modify",
+      "maturity": {
+        "level": "L1",
+        "l1Engine": true,
+        "l2UiChrome": false,
+        "l3Workflow": false
+      }
     },
     {
       "canonicalName": "EXTEND",
@@ -665,7 +827,13 @@
         "osnap_pick",
         "rim_pick"
       ],
-      "oracleFamily": "modify"
+      "oracleFamily": "modify",
+      "maturity": {
+        "level": "L1",
+        "l1Engine": true,
+        "l2UiChrome": false,
+        "l3Workflow": false
+      }
     },
     {
       "canonicalName": "FILLET",
@@ -690,7 +858,13 @@
         "raw_pick",
         "osnap_pick"
       ],
-      "oracleFamily": "modify"
+      "oracleFamily": "modify",
+      "maturity": {
+        "level": "L2",
+        "l1Engine": true,
+        "l2UiChrome": true,
+        "l3Workflow": false
+      }
     },
     {
       "canonicalName": "CHAMFER",
@@ -715,7 +889,13 @@
         "raw_pick",
         "osnap_pick"
       ],
-      "oracleFamily": "modify"
+      "oracleFamily": "modify",
+      "maturity": {
+        "level": "L1",
+        "l1Engine": true,
+        "l2UiChrome": false,
+        "l3Workflow": false
+      }
     },
     {
       "canonicalName": "STRETCH",
@@ -740,7 +920,13 @@
         "raw_pick",
         "osnap_pick"
       ],
-      "oracleFamily": "modify"
+      "oracleFamily": "modify",
+      "maturity": {
+        "level": "L1",
+        "l1Engine": true,
+        "l2UiChrome": false,
+        "l3Workflow": false
+      }
     },
     {
       "canonicalName": "ARRAY",
@@ -755,7 +941,8 @@
       "v1Active": true,
       "v2Active": true,
       "entryPoints": [
-        "cli"
+        "cli",
+        "dialog"
       ],
       "spacePolicy": {
         "model": "supported",
@@ -764,7 +951,13 @@
       "inputPaths": [
         "cli_coords"
       ],
-      "oracleFamily": "modify"
+      "oracleFamily": "modify",
+      "maturity": {
+        "level": "L3",
+        "l1Engine": true,
+        "l2UiChrome": true,
+        "l3Workflow": true
+      }
     },
     {
       "canonicalName": "LENGTHEN",
@@ -785,7 +978,13 @@
       "inputPaths": [
         "cli_coords"
       ],
-      "oracleFamily": "modify"
+      "oracleFamily": "modify",
+      "maturity": {
+        "level": "L1",
+        "l1Engine": true,
+        "l2UiChrome": false,
+        "l3Workflow": false
+      }
     },
     {
       "canonicalName": "OVERKILL",
@@ -806,7 +1005,13 @@
       "inputPaths": [
         "cli_coords"
       ],
-      "oracleFamily": "modify"
+      "oracleFamily": "modify",
+      "maturity": {
+        "level": "L1",
+        "l1Engine": true,
+        "l2UiChrome": false,
+        "l3Workflow": false
+      }
     },
     {
       "canonicalName": "GROUP",
@@ -827,7 +1032,13 @@
       "inputPaths": [
         "cli_coords"
       ],
-      "oracleFamily": "modify"
+      "oracleFamily": "modify",
+      "maturity": {
+        "level": "L1",
+        "l1Engine": true,
+        "l2UiChrome": false,
+        "l3Workflow": false
+      }
     },
     {
       "canonicalName": "UNGROUP",
@@ -848,7 +1059,13 @@
       "inputPaths": [
         "cli_coords"
       ],
-      "oracleFamily": "modify"
+      "oracleFamily": "modify",
+      "maturity": {
+        "level": "L1",
+        "l1Engine": true,
+        "l2UiChrome": false,
+        "l3Workflow": false
+      }
     },
     {
       "canonicalName": "BREAK",
@@ -869,7 +1086,13 @@
       "inputPaths": [
         "cli_coords"
       ],
-      "oracleFamily": "modify"
+      "oracleFamily": "modify",
+      "maturity": {
+        "level": "L1",
+        "l1Engine": true,
+        "l2UiChrome": false,
+        "l3Workflow": false
+      }
     },
     {
       "canonicalName": "JOIN",
@@ -890,7 +1113,13 @@
       "inputPaths": [
         "cli_coords"
       ],
-      "oracleFamily": "modify"
+      "oracleFamily": "modify",
+      "maturity": {
+        "level": "L1",
+        "l1Engine": true,
+        "l2UiChrome": false,
+        "l3Workflow": false
+      }
     },
     {
       "canonicalName": "EXPLODE",
@@ -911,7 +1140,13 @@
       "inputPaths": [
         "cli_coords"
       ],
-      "oracleFamily": "modify"
+      "oracleFamily": "modify",
+      "maturity": {
+        "level": "L1",
+        "l1Engine": true,
+        "l2UiChrome": false,
+        "l3Workflow": false
+      }
     },
     {
       "canonicalName": "ERASE",
@@ -938,7 +1173,13 @@
         "raw_pick",
         "osnap_pick"
       ],
-      "oracleFamily": "modify"
+      "oracleFamily": "modify",
+      "maturity": {
+        "level": "L1",
+        "l1Engine": true,
+        "l2UiChrome": false,
+        "l3Workflow": false
+      }
     },
     {
       "canonicalName": "MATCHPROP",
@@ -959,7 +1200,13 @@
       "inputPaths": [
         "cli_coords"
       ],
-      "oracleFamily": "modify"
+      "oracleFamily": "modify",
+      "maturity": {
+        "level": "L1",
+        "l1Engine": true,
+        "l2UiChrome": false,
+        "l3Workflow": false
+      }
     },
     {
       "canonicalName": "ALIGN",
@@ -980,7 +1227,13 @@
       "inputPaths": [
         "cli_coords"
       ],
-      "oracleFamily": "modify"
+      "oracleFamily": "modify",
+      "maturity": {
+        "level": "L1",
+        "l1Engine": true,
+        "l2UiChrome": false,
+        "l3Workflow": false
+      }
     },
     {
       "canonicalName": "DIVIDE",
@@ -1001,7 +1254,13 @@
       "inputPaths": [
         "cli_coords"
       ],
-      "oracleFamily": "modify"
+      "oracleFamily": "modify",
+      "maturity": {
+        "level": "L1",
+        "l1Engine": true,
+        "l2UiChrome": false,
+        "l3Workflow": false
+      }
     },
     {
       "canonicalName": "MEASURE",
@@ -1022,7 +1281,13 @@
       "inputPaths": [
         "cli_coords"
       ],
-      "oracleFamily": "modify"
+      "oracleFamily": "modify",
+      "maturity": {
+        "level": "L1",
+        "l1Engine": true,
+        "l2UiChrome": false,
+        "l3Workflow": false
+      }
     },
     {
       "canonicalName": "PEDIT",
@@ -1043,7 +1308,13 @@
       "inputPaths": [
         "cli_coords"
       ],
-      "oracleFamily": "modify"
+      "oracleFamily": "modify",
+      "maturity": {
+        "level": "L1",
+        "l1Engine": true,
+        "l2UiChrome": false,
+        "l3Workflow": false
+      }
     },
     {
       "canonicalName": "DRAWORDER",
@@ -1066,7 +1337,13 @@
       "inputPaths": [
         "cli_coords"
       ],
-      "oracleFamily": "modify"
+      "oracleFamily": "modify",
+      "maturity": {
+        "level": "L1",
+        "l1Engine": true,
+        "l2UiChrome": false,
+        "l3Workflow": false
+      }
     },
     {
       "canonicalName": "TEXT",
@@ -1092,7 +1369,13 @@
         "raw_pick",
         "osnap_pick"
       ],
-      "oracleFamily": "annotate"
+      "oracleFamily": "annotate",
+      "maturity": {
+        "level": "L1",
+        "l1Engine": true,
+        "l2UiChrome": false,
+        "l3Workflow": false
+      }
     },
     {
       "canonicalName": "MTEXT",
@@ -1106,8 +1389,7 @@
       "v2Active": true,
       "entryPoints": [
         "cli",
-        "ribbon",
-        "canvas"
+        "dialog"
       ],
       "spacePolicy": {
         "model": "supported",
@@ -1118,7 +1400,13 @@
         "raw_pick",
         "osnap_pick"
       ],
-      "oracleFamily": "annotate"
+      "oracleFamily": "annotate",
+      "maturity": {
+        "level": "L3",
+        "l1Engine": true,
+        "l2UiChrome": true,
+        "l3Workflow": true
+      }
     },
     {
       "canonicalName": "DIMLINEAR",
@@ -1143,7 +1431,13 @@
         "raw_pick",
         "osnap_pick"
       ],
-      "oracleFamily": "annotate"
+      "oracleFamily": "annotate",
+      "maturity": {
+        "level": "L1",
+        "l1Engine": true,
+        "l2UiChrome": false,
+        "l3Workflow": false
+      }
     },
     {
       "canonicalName": "DIMALIGNED",
@@ -1168,7 +1462,13 @@
         "raw_pick",
         "osnap_pick"
       ],
-      "oracleFamily": "annotate"
+      "oracleFamily": "annotate",
+      "maturity": {
+        "level": "L1",
+        "l1Engine": true,
+        "l2UiChrome": false,
+        "l3Workflow": false
+      }
     },
     {
       "canonicalName": "DIMANGULAR",
@@ -1189,7 +1489,13 @@
       "inputPaths": [
         "cli_coords"
       ],
-      "oracleFamily": "annotate"
+      "oracleFamily": "annotate",
+      "maturity": {
+        "level": "L1",
+        "l1Engine": true,
+        "l2UiChrome": false,
+        "l3Workflow": false
+      }
     },
     {
       "canonicalName": "DIMRADIUS",
@@ -1216,7 +1522,13 @@
         "osnap_pick",
         "rim_pick"
       ],
-      "oracleFamily": "annotate"
+      "oracleFamily": "annotate",
+      "maturity": {
+        "level": "L1",
+        "l1Engine": true,
+        "l2UiChrome": false,
+        "l3Workflow": false
+      }
     },
     {
       "canonicalName": "DIMDIAMETER",
@@ -1239,7 +1551,13 @@
         "cli_coords",
         "rim_pick"
       ],
-      "oracleFamily": "annotate"
+      "oracleFamily": "annotate",
+      "maturity": {
+        "level": "L1",
+        "l1Engine": true,
+        "l2UiChrome": false,
+        "l3Workflow": false
+      }
     },
     {
       "canonicalName": "DIMARC",
@@ -1260,7 +1578,13 @@
       "inputPaths": [
         "cli_coords"
       ],
-      "oracleFamily": "annotate"
+      "oracleFamily": "annotate",
+      "maturity": {
+        "level": "L1",
+        "l1Engine": true,
+        "l2UiChrome": false,
+        "l3Workflow": false
+      }
     },
     {
       "canonicalName": "DIMORDINATE",
@@ -1281,7 +1605,13 @@
       "inputPaths": [
         "cli_coords"
       ],
-      "oracleFamily": "annotate"
+      "oracleFamily": "annotate",
+      "maturity": {
+        "level": "L1",
+        "l1Engine": true,
+        "l2UiChrome": false,
+        "l3Workflow": false
+      }
     },
     {
       "canonicalName": "DIMCONTINUE",
@@ -1302,7 +1632,13 @@
       "inputPaths": [
         "cli_coords"
       ],
-      "oracleFamily": "annotate"
+      "oracleFamily": "annotate",
+      "maturity": {
+        "level": "L1",
+        "l1Engine": true,
+        "l2UiChrome": false,
+        "l3Workflow": false
+      }
     },
     {
       "canonicalName": "DIMBASELINE",
@@ -1323,7 +1659,13 @@
       "inputPaths": [
         "cli_coords"
       ],
-      "oracleFamily": "annotate"
+      "oracleFamily": "annotate",
+      "maturity": {
+        "level": "L1",
+        "l1Engine": true,
+        "l2UiChrome": false,
+        "l3Workflow": false
+      }
     },
     {
       "canonicalName": "CENTERMARK",
@@ -1345,7 +1687,13 @@
         "cli_coords",
         "rim_pick"
       ],
-      "oracleFamily": "annotate"
+      "oracleFamily": "annotate",
+      "maturity": {
+        "level": "L1",
+        "l1Engine": true,
+        "l2UiChrome": false,
+        "l3Workflow": false
+      }
     },
     {
       "canonicalName": "CENTERLINE",
@@ -1366,7 +1714,13 @@
       "inputPaths": [
         "cli_coords"
       ],
-      "oracleFamily": "annotate"
+      "oracleFamily": "annotate",
+      "maturity": {
+        "level": "L1",
+        "l1Engine": true,
+        "l2UiChrome": false,
+        "l3Workflow": false
+      }
     },
     {
       "canonicalName": "LEADER",
@@ -1388,7 +1742,13 @@
       "inputPaths": [
         "cli_coords"
       ],
-      "oracleFamily": "annotate"
+      "oracleFamily": "annotate",
+      "maturity": {
+        "level": "L1",
+        "l1Engine": true,
+        "l2UiChrome": false,
+        "l3Workflow": false
+      }
     },
     {
       "canonicalName": "FIND",
@@ -1410,7 +1770,13 @@
       "inputPaths": [
         "cli_coords"
       ],
-      "oracleFamily": "annotate"
+      "oracleFamily": "annotate",
+      "maturity": {
+        "level": "L2",
+        "l1Engine": true,
+        "l2UiChrome": true,
+        "l3Workflow": false
+      }
     },
     {
       "canonicalName": "BLOCK",
@@ -1432,7 +1798,13 @@
       "inputPaths": [
         "cli_coords"
       ],
-      "oracleFamily": "blocks"
+      "oracleFamily": "blocks",
+      "maturity": {
+        "level": "L3",
+        "l1Engine": true,
+        "l2UiChrome": true,
+        "l3Workflow": true
+      }
     },
     {
       "canonicalName": "INSERT",
@@ -1454,7 +1826,13 @@
       "inputPaths": [
         "cli_coords"
       ],
-      "oracleFamily": "blocks"
+      "oracleFamily": "blocks",
+      "maturity": {
+        "level": "L3",
+        "l1Engine": true,
+        "l2UiChrome": true,
+        "l3Workflow": true
+      }
     },
     {
       "canonicalName": "BEDIT",
@@ -1476,7 +1854,13 @@
       "inputPaths": [
         "cli_coords"
       ],
-      "oracleFamily": "blocks"
+      "oracleFamily": "blocks",
+      "maturity": {
+        "level": "L3",
+        "l1Engine": true,
+        "l2UiChrome": true,
+        "l3Workflow": true
+      }
     },
     {
       "canonicalName": "BSAVE",
@@ -1497,7 +1881,13 @@
       "inputPaths": [
         "cli_coords"
       ],
-      "oracleFamily": "blocks"
+      "oracleFamily": "blocks",
+      "maturity": {
+        "level": "L1",
+        "l1Engine": true,
+        "l2UiChrome": false,
+        "l3Workflow": false
+      }
     },
     {
       "canonicalName": "BCLOSE",
@@ -1518,7 +1908,13 @@
       "inputPaths": [
         "cli_coords"
       ],
-      "oracleFamily": "blocks"
+      "oracleFamily": "blocks",
+      "maturity": {
+        "level": "L1",
+        "l1Engine": true,
+        "l2UiChrome": false,
+        "l3Workflow": false
+      }
     },
     {
       "canonicalName": "DIST",
@@ -1539,7 +1935,13 @@
       "inputPaths": [
         "cli_coords"
       ],
-      "oracleFamily": "inquiry"
+      "oracleFamily": "inquiry",
+      "maturity": {
+        "level": "L1",
+        "l1Engine": true,
+        "l2UiChrome": false,
+        "l3Workflow": false
+      }
     },
     {
       "canonicalName": "AREA",
@@ -1560,7 +1962,13 @@
       "inputPaths": [
         "cli_coords"
       ],
-      "oracleFamily": "inquiry"
+      "oracleFamily": "inquiry",
+      "maturity": {
+        "level": "L1",
+        "l1Engine": true,
+        "l2UiChrome": false,
+        "l3Workflow": false
+      }
     },
     {
       "canonicalName": "ID",
@@ -1581,7 +1989,13 @@
       "inputPaths": [
         "cli_coords"
       ],
-      "oracleFamily": "inquiry"
+      "oracleFamily": "inquiry",
+      "maturity": {
+        "level": "L1",
+        "l1Engine": true,
+        "l2UiChrome": false,
+        "l3Workflow": false
+      }
     },
     {
       "canonicalName": "LIST",
@@ -1603,7 +2017,13 @@
       "inputPaths": [
         "cli_coords"
       ],
-      "oracleFamily": "inquiry"
+      "oracleFamily": "inquiry",
+      "maturity": {
+        "level": "L1",
+        "l1Engine": true,
+        "l2UiChrome": false,
+        "l3Workflow": false
+      }
     },
     {
       "canonicalName": "PAN",
@@ -1624,7 +2044,13 @@
       "inputPaths": [
         "cli_coords"
       ],
-      "oracleFamily": "view"
+      "oracleFamily": "view",
+      "maturity": {
+        "level": "L1",
+        "l1Engine": true,
+        "l2UiChrome": false,
+        "l3Workflow": false
+      }
     },
     {
       "canonicalName": "ZOOM",
@@ -1645,7 +2071,13 @@
       "inputPaths": [
         "cli_coords"
       ],
-      "oracleFamily": "view"
+      "oracleFamily": "view",
+      "maturity": {
+        "level": "L3",
+        "l1Engine": true,
+        "l2UiChrome": true,
+        "l3Workflow": true
+      }
     },
     {
       "canonicalName": "ZE",
@@ -1666,7 +2098,13 @@
       "inputPaths": [
         "cli_coords"
       ],
-      "oracleFamily": "view"
+      "oracleFamily": "view",
+      "maturity": {
+        "level": "L1",
+        "l1Engine": true,
+        "l2UiChrome": false,
+        "l3Workflow": false
+      }
     },
     {
       "canonicalName": "ZW",
@@ -1687,7 +2125,13 @@
       "inputPaths": [
         "cli_coords"
       ],
-      "oracleFamily": "view"
+      "oracleFamily": "view",
+      "maturity": {
+        "level": "L1",
+        "l1Engine": true,
+        "l2UiChrome": false,
+        "l3Workflow": false
+      }
     },
     {
       "canonicalName": "ZA",
@@ -1708,7 +2152,13 @@
       "inputPaths": [
         "cli_coords"
       ],
-      "oracleFamily": "view"
+      "oracleFamily": "view",
+      "maturity": {
+        "level": "L1",
+        "l1Engine": true,
+        "l2UiChrome": false,
+        "l3Workflow": false
+      }
     },
     {
       "canonicalName": "VIEW",
@@ -1720,7 +2170,8 @@
       "v1Active": true,
       "v2Active": true,
       "entryPoints": [
-        "cli"
+        "cli",
+        "dialog"
       ],
       "spacePolicy": {
         "model": "supported",
@@ -1729,7 +2180,13 @@
       "inputPaths": [
         "cli_coords"
       ],
-      "oracleFamily": "view"
+      "oracleFamily": "view",
+      "maturity": {
+        "level": "L2",
+        "l1Engine": true,
+        "l2UiChrome": true,
+        "l3Workflow": false
+      }
     },
     {
       "canonicalName": "UCS",
@@ -1750,7 +2207,13 @@
       "inputPaths": [
         "cli_coords"
       ],
-      "oracleFamily": "view"
+      "oracleFamily": "view",
+      "maturity": {
+        "level": "L1",
+        "l1Engine": true,
+        "l2UiChrome": false,
+        "l3Workflow": false
+      }
     },
     {
       "canonicalName": "ISOLATEOBJECTS",
@@ -1771,7 +2234,13 @@
       "inputPaths": [
         "cli_coords"
       ],
-      "oracleFamily": "view"
+      "oracleFamily": "view",
+      "maturity": {
+        "level": "L1",
+        "l1Engine": true,
+        "l2UiChrome": false,
+        "l3Workflow": false
+      }
     },
     {
       "canonicalName": "HIDEOBJECTS",
@@ -1792,7 +2261,13 @@
       "inputPaths": [
         "cli_coords"
       ],
-      "oracleFamily": "view"
+      "oracleFamily": "view",
+      "maturity": {
+        "level": "L1",
+        "l1Engine": true,
+        "l2UiChrome": false,
+        "l3Workflow": false
+      }
     },
     {
       "canonicalName": "UNISOLATEOBJECTS",
@@ -1813,7 +2288,13 @@
       "inputPaths": [
         "cli_coords"
       ],
-      "oracleFamily": "view"
+      "oracleFamily": "view",
+      "maturity": {
+        "level": "L1",
+        "l1Engine": true,
+        "l2UiChrome": false,
+        "l3Workflow": false
+      }
     },
     {
       "canonicalName": "REGEN",
@@ -1834,7 +2315,13 @@
       "inputPaths": [
         "cli_coords"
       ],
-      "oracleFamily": "view"
+      "oracleFamily": "view",
+      "maturity": {
+        "level": "L1",
+        "l1Engine": true,
+        "l2UiChrome": false,
+        "l3Workflow": false
+      }
     },
     {
       "canonicalName": "UNDO",
@@ -1855,7 +2342,13 @@
       "inputPaths": [
         "cli_coords"
       ],
-      "oracleFamily": "settings"
+      "oracleFamily": "settings",
+      "maturity": {
+        "level": "L1",
+        "l1Engine": true,
+        "l2UiChrome": false,
+        "l3Workflow": false
+      }
     },
     {
       "canonicalName": "REDO",
@@ -1876,7 +2369,13 @@
       "inputPaths": [
         "cli_coords"
       ],
-      "oracleFamily": "settings"
+      "oracleFamily": "settings",
+      "maturity": {
+        "level": "L1",
+        "l1Engine": true,
+        "l2UiChrome": false,
+        "l3Workflow": false
+      }
     },
     {
       "canonicalName": "COPYCLIP",
@@ -1897,7 +2396,13 @@
       "inputPaths": [
         "cli_coords"
       ],
-      "oracleFamily": "modify"
+      "oracleFamily": "modify",
+      "maturity": {
+        "level": "L1",
+        "l1Engine": true,
+        "l2UiChrome": false,
+        "l3Workflow": false
+      }
     },
     {
       "canonicalName": "CUTCLIP",
@@ -1918,7 +2423,13 @@
       "inputPaths": [
         "cli_coords"
       ],
-      "oracleFamily": "modify"
+      "oracleFamily": "modify",
+      "maturity": {
+        "level": "L1",
+        "l1Engine": true,
+        "l2UiChrome": false,
+        "l3Workflow": false
+      }
     },
     {
       "canonicalName": "PASTECLIP",
@@ -1939,7 +2450,13 @@
       "inputPaths": [
         "cli_coords"
       ],
-      "oracleFamily": "modify"
+      "oracleFamily": "modify",
+      "maturity": {
+        "level": "L1",
+        "l1Engine": true,
+        "l2UiChrome": false,
+        "l3Workflow": false
+      }
     },
     {
       "canonicalName": "SELECT",
@@ -1960,7 +2477,13 @@
       "inputPaths": [
         "cli_coords"
       ],
-      "oracleFamily": "settings"
+      "oracleFamily": "settings",
+      "maturity": {
+        "level": "L1",
+        "l1Engine": true,
+        "l2UiChrome": false,
+        "l3Workflow": false
+      }
     },
     {
       "canonicalName": "SELECTALL",
@@ -1981,7 +2504,13 @@
       "inputPaths": [
         "cli_coords"
       ],
-      "oracleFamily": "settings"
+      "oracleFamily": "settings",
+      "maturity": {
+        "level": "L1",
+        "l1Engine": true,
+        "l2UiChrome": false,
+        "l3Workflow": false
+      }
     },
     {
       "canonicalName": "QSELECT",
@@ -1993,7 +2522,8 @@
       "v1Active": true,
       "v2Active": true,
       "entryPoints": [
-        "cli"
+        "cli",
+        "dialog"
       ],
       "spacePolicy": {
         "model": "supported",
@@ -2002,7 +2532,13 @@
       "inputPaths": [
         "cli_coords"
       ],
-      "oracleFamily": "settings"
+      "oracleFamily": "settings",
+      "maturity": {
+        "level": "L2",
+        "l1Engine": true,
+        "l2UiChrome": true,
+        "l3Workflow": false
+      }
     },
     {
       "canonicalName": "LAYER",
@@ -2024,7 +2560,13 @@
       "inputPaths": [
         "cli_coords"
       ],
-      "oracleFamily": "layers"
+      "oracleFamily": "layers",
+      "maturity": {
+        "level": "L3",
+        "l1Engine": true,
+        "l2UiChrome": true,
+        "l3Workflow": true
+      }
     },
     {
       "canonicalName": "LAYISO",
@@ -2045,7 +2587,13 @@
       "inputPaths": [
         "cli_coords"
       ],
-      "oracleFamily": "layers"
+      "oracleFamily": "layers",
+      "maturity": {
+        "level": "L1",
+        "l1Engine": true,
+        "l2UiChrome": false,
+        "l3Workflow": false
+      }
     },
     {
       "canonicalName": "LAYOFF",
@@ -2066,7 +2614,13 @@
       "inputPaths": [
         "cli_coords"
       ],
-      "oracleFamily": "layers"
+      "oracleFamily": "layers",
+      "maturity": {
+        "level": "L1",
+        "l1Engine": true,
+        "l2UiChrome": false,
+        "l3Workflow": false
+      }
     },
     {
       "canonicalName": "LAYON",
@@ -2087,7 +2641,13 @@
       "inputPaths": [
         "cli_coords"
       ],
-      "oracleFamily": "layers"
+      "oracleFamily": "layers",
+      "maturity": {
+        "level": "L1",
+        "l1Engine": true,
+        "l2UiChrome": false,
+        "l3Workflow": false
+      }
     },
     {
       "canonicalName": "LAYLCK",
@@ -2108,7 +2668,13 @@
       "inputPaths": [
         "cli_coords"
       ],
-      "oracleFamily": "layers"
+      "oracleFamily": "layers",
+      "maturity": {
+        "level": "L1",
+        "l1Engine": true,
+        "l2UiChrome": false,
+        "l3Workflow": false
+      }
     },
     {
       "canonicalName": "LAYULK",
@@ -2129,7 +2695,13 @@
       "inputPaths": [
         "cli_coords"
       ],
-      "oracleFamily": "layers"
+      "oracleFamily": "layers",
+      "maturity": {
+        "level": "L1",
+        "l1Engine": true,
+        "l2UiChrome": false,
+        "l3Workflow": false
+      }
     },
     {
       "canonicalName": "PROPERTIES",
@@ -2152,7 +2724,13 @@
       "inputPaths": [
         "cli_coords"
       ],
-      "oracleFamily": "settings"
+      "oracleFamily": "settings",
+      "maturity": {
+        "level": "L3",
+        "l1Engine": true,
+        "l2UiChrome": true,
+        "l3Workflow": true
+      }
     },
     {
       "canonicalName": "UNITS",
@@ -2174,7 +2752,13 @@
       "inputPaths": [
         "cli_coords"
       ],
-      "oracleFamily": "settings"
+      "oracleFamily": "settings",
+      "maturity": {
+        "level": "L1",
+        "l1Engine": true,
+        "l2UiChrome": false,
+        "l3Workflow": false
+      }
     },
     {
       "canonicalName": "OPTIONS",
@@ -2198,7 +2782,13 @@
       "inputPaths": [
         "cli_coords"
       ],
-      "oracleFamily": "settings"
+      "oracleFamily": "settings",
+      "maturity": {
+        "level": "L2",
+        "l1Engine": true,
+        "l2UiChrome": true,
+        "l3Workflow": false
+      }
     },
     {
       "canonicalName": "DEFAULTAPPS",
@@ -2221,7 +2811,13 @@
       "inputPaths": [
         "cli_coords"
       ],
-      "oracleFamily": "settings"
+      "oracleFamily": "settings",
+      "maturity": {
+        "level": "L1",
+        "l1Engine": true,
+        "l2UiChrome": false,
+        "l3Workflow": false
+      }
     },
     {
       "canonicalName": "CAL",
@@ -2234,7 +2830,8 @@
       "v1Active": true,
       "v2Active": true,
       "entryPoints": [
-        "cli"
+        "cli",
+        "dialog"
       ],
       "spacePolicy": {
         "model": "supported",
@@ -2243,7 +2840,13 @@
       "inputPaths": [
         "cli_coords"
       ],
-      "oracleFamily": "settings"
+      "oracleFamily": "settings",
+      "maturity": {
+        "level": "L2",
+        "l1Engine": true,
+        "l2UiChrome": true,
+        "l3Workflow": false
+      }
     },
     {
       "canonicalName": "PURGE",
@@ -2264,7 +2867,13 @@
       "inputPaths": [
         "cli_coords"
       ],
-      "oracleFamily": "layers"
+      "oracleFamily": "layers",
+      "maturity": {
+        "level": "L1",
+        "l1Engine": true,
+        "l2UiChrome": false,
+        "l3Workflow": false
+      }
     },
     {
       "canonicalName": "NEW",
@@ -2285,7 +2894,13 @@
       "inputPaths": [
         "cli_coords"
       ],
-      "oracleFamily": "file"
+      "oracleFamily": "file",
+      "maturity": {
+        "level": "L1",
+        "l1Engine": true,
+        "l2UiChrome": false,
+        "l3Workflow": false
+      }
     },
     {
       "canonicalName": "PLOT",
@@ -2308,7 +2923,13 @@
       "inputPaths": [
         "cli_coords"
       ],
-      "oracleFamily": "file"
+      "oracleFamily": "file",
+      "maturity": {
+        "level": "L2",
+        "l1Engine": true,
+        "l2UiChrome": true,
+        "l3Workflow": false
+      }
     },
     {
       "canonicalName": "DWGOUT",
@@ -2329,7 +2950,13 @@
       "inputPaths": [
         "cli_coords"
       ],
-      "oracleFamily": "file"
+      "oracleFamily": "file",
+      "maturity": {
+        "level": "L1",
+        "l1Engine": true,
+        "l2UiChrome": false,
+        "l3Workflow": false
+      }
     },
     {
       "canonicalName": "DXFOUT",
@@ -2350,7 +2977,13 @@
       "inputPaths": [
         "cli_coords"
       ],
-      "oracleFamily": "file"
+      "oracleFamily": "file",
+      "maturity": {
+        "level": "L1",
+        "l1Engine": true,
+        "l2UiChrome": false,
+        "l3Workflow": false
+      }
     },
     {
       "canonicalName": "SVGOUT",
@@ -2371,7 +3004,13 @@
       "inputPaths": [
         "cli_coords"
       ],
-      "oracleFamily": "file"
+      "oracleFamily": "file",
+      "maturity": {
+        "level": "L1",
+        "l1Engine": true,
+        "l2UiChrome": false,
+        "l3Workflow": false
+      }
     },
     {
       "canonicalName": "SAVE",
@@ -2392,7 +3031,13 @@
       "inputPaths": [
         "cli_coords"
       ],
-      "oracleFamily": "file"
+      "oracleFamily": "file",
+      "maturity": {
+        "level": "L1",
+        "l1Engine": true,
+        "l2UiChrome": false,
+        "l3Workflow": false
+      }
     },
     {
       "canonicalName": "HELP",
@@ -2414,7 +3059,44 @@
       "inputPaths": [
         "cli_coords"
       ],
-      "oracleFamily": "settings"
+      "oracleFamily": "settings",
+      "maturity": {
+        "level": "L2",
+        "l1Engine": true,
+        "l2UiChrome": true,
+        "l3Workflow": false
+      }
+    },
+    {
+      "canonicalName": "FEEDBACK",
+      "aliases": [
+        "BUG",
+        "BUGREPORT",
+        "FEATUREREQUEST",
+        "DIAGNOSTICS"
+      ],
+      "label": "Bug / Feature",
+      "category": "settings",
+      "v1Active": true,
+      "v2Active": true,
+      "entryPoints": [
+        "cli",
+        "dialog"
+      ],
+      "spacePolicy": {
+        "model": "supported",
+        "paper": "dialog_or_action"
+      },
+      "inputPaths": [
+        "cli_coords"
+      ],
+      "oracleFamily": "settings",
+      "maturity": {
+        "level": "L1",
+        "l1Engine": true,
+        "l2UiChrome": false,
+        "l3Workflow": false
+      }
     },
     {
       "canonicalName": "GRADIENT",
@@ -2435,7 +3117,13 @@
       "inputPaths": [
         "cli_coords"
       ],
-      "oracleFamily": "draw"
+      "oracleFamily": "draw",
+      "maturity": {
+        "level": "L1",
+        "l1Engine": true,
+        "l2UiChrome": false,
+        "l3Workflow": false
+      }
     },
     {
       "canonicalName": "REGION",
@@ -2456,7 +3144,13 @@
       "inputPaths": [
         "cli_coords"
       ],
-      "oracleFamily": "draw"
+      "oracleFamily": "draw",
+      "maturity": {
+        "level": "L1",
+        "l1Engine": true,
+        "l2UiChrome": false,
+        "l3Workflow": false
+      }
     },
     {
       "canonicalName": "UNION",
@@ -2477,7 +3171,13 @@
       "inputPaths": [
         "cli_coords"
       ],
-      "oracleFamily": "modify"
+      "oracleFamily": "modify",
+      "maturity": {
+        "level": "L1",
+        "l1Engine": true,
+        "l2UiChrome": false,
+        "l3Workflow": false
+      }
     },
     {
       "canonicalName": "SUBTRACT",
@@ -2498,7 +3198,13 @@
       "inputPaths": [
         "cli_coords"
       ],
-      "oracleFamily": "modify"
+      "oracleFamily": "modify",
+      "maturity": {
+        "level": "L1",
+        "l1Engine": true,
+        "l2UiChrome": false,
+        "l3Workflow": false
+      }
     },
     {
       "canonicalName": "INTERSECT",
@@ -2519,7 +3225,13 @@
       "inputPaths": [
         "cli_coords"
       ],
-      "oracleFamily": "modify"
+      "oracleFamily": "modify",
+      "maturity": {
+        "level": "L1",
+        "l1Engine": true,
+        "l2UiChrome": false,
+        "l3Workflow": false
+      }
     },
     {
       "canonicalName": "HELIX",
@@ -2540,7 +3252,13 @@
       "inputPaths": [
         "cli_coords"
       ],
-      "oracleFamily": "draw"
+      "oracleFamily": "draw",
+      "maturity": {
+        "level": "L1",
+        "l1Engine": true,
+        "l2UiChrome": false,
+        "l3Workflow": false
+      }
     },
     {
       "canonicalName": "SKETCH",
@@ -2561,7 +3279,13 @@
       "inputPaths": [
         "cli_coords"
       ],
-      "oracleFamily": "draw"
+      "oracleFamily": "draw",
+      "maturity": {
+        "level": "L1",
+        "l1Engine": true,
+        "l2UiChrome": false,
+        "l3Workflow": false
+      }
     },
     {
       "canonicalName": "ELLIPSEARC",
@@ -2582,7 +3306,13 @@
       "inputPaths": [
         "cli_coords"
       ],
-      "oracleFamily": "draw"
+      "oracleFamily": "draw",
+      "maturity": {
+        "level": "L1",
+        "l1Engine": true,
+        "l2UiChrome": false,
+        "l3Workflow": false
+      }
     },
     {
       "canonicalName": "SPLINECV",
@@ -2603,7 +3333,13 @@
       "inputPaths": [
         "cli_coords"
       ],
-      "oracleFamily": "draw"
+      "oracleFamily": "draw",
+      "maturity": {
+        "level": "L1",
+        "l1Engine": true,
+        "l2UiChrome": false,
+        "l3Workflow": false
+      }
     },
     {
       "canonicalName": "BLEND",
@@ -2624,7 +3360,13 @@
       "inputPaths": [
         "cli_coords"
       ],
-      "oracleFamily": "modify"
+      "oracleFamily": "modify",
+      "maturity": {
+        "level": "L1",
+        "l1Engine": true,
+        "l2UiChrome": false,
+        "l3Workflow": false
+      }
     },
     {
       "canonicalName": "BREAKATPOINT",
@@ -2645,7 +3387,13 @@
       "inputPaths": [
         "cli_coords"
       ],
-      "oracleFamily": "modify"
+      "oracleFamily": "modify",
+      "maturity": {
+        "level": "L1",
+        "l1Engine": true,
+        "l2UiChrome": false,
+        "l3Workflow": false
+      }
     },
     {
       "canonicalName": "SPLINEDIT",
@@ -2666,7 +3414,13 @@
       "inputPaths": [
         "cli_coords"
       ],
-      "oracleFamily": "modify"
+      "oracleFamily": "modify",
+      "maturity": {
+        "level": "L1",
+        "l1Engine": true,
+        "l2UiChrome": false,
+        "l3Workflow": false
+      }
     },
     {
       "canonicalName": "OOPS",
@@ -2687,7 +3441,13 @@
       "inputPaths": [
         "cli_coords"
       ],
-      "oracleFamily": "modify"
+      "oracleFamily": "modify",
+      "maturity": {
+        "level": "L1",
+        "l1Engine": true,
+        "l2UiChrome": false,
+        "l3Workflow": false
+      }
     },
     {
       "canonicalName": "REVERSE",
@@ -2708,7 +3468,13 @@
       "inputPaths": [
         "cli_coords"
       ],
-      "oracleFamily": "modify"
+      "oracleFamily": "modify",
+      "maturity": {
+        "level": "L1",
+        "l1Engine": true,
+        "l2UiChrome": false,
+        "l3Workflow": false
+      }
     },
     {
       "canonicalName": "STYLE",
@@ -2730,7 +3496,13 @@
       "inputPaths": [
         "cli_coords"
       ],
-      "oracleFamily": "annotate"
+      "oracleFamily": "annotate",
+      "maturity": {
+        "level": "L1",
+        "l1Engine": true,
+        "l2UiChrome": false,
+        "l3Workflow": false
+      }
     },
     {
       "canonicalName": "DIMSTYLE",
@@ -2753,7 +3525,13 @@
       "inputPaths": [
         "cli_coords"
       ],
-      "oracleFamily": "annotate"
+      "oracleFamily": "annotate",
+      "maturity": {
+        "level": "L2",
+        "l1Engine": true,
+        "l2UiChrome": true,
+        "l3Workflow": false
+      }
     },
     {
       "canonicalName": "SPELL",
@@ -2774,7 +3552,13 @@
       "inputPaths": [
         "cli_coords"
       ],
-      "oracleFamily": "annotate"
+      "oracleFamily": "annotate",
+      "maturity": {
+        "level": "L1",
+        "l1Engine": true,
+        "l2UiChrome": false,
+        "l3Workflow": false
+      }
     },
     {
       "canonicalName": "DIMJOGGED",
@@ -2795,7 +3579,13 @@
       "inputPaths": [
         "cli_coords"
       ],
-      "oracleFamily": "annotate"
+      "oracleFamily": "annotate",
+      "maturity": {
+        "level": "L1",
+        "l1Engine": true,
+        "l2UiChrome": false,
+        "l3Workflow": false
+      }
     },
     {
       "canonicalName": "DIMSPACE",
@@ -2816,7 +3606,13 @@
       "inputPaths": [
         "cli_coords"
       ],
-      "oracleFamily": "annotate"
+      "oracleFamily": "annotate",
+      "maturity": {
+        "level": "L1",
+        "l1Engine": true,
+        "l2UiChrome": false,
+        "l3Workflow": false
+      }
     },
     {
       "canonicalName": "DIMBREAK",
@@ -2837,7 +3633,13 @@
       "inputPaths": [
         "cli_coords"
       ],
-      "oracleFamily": "annotate"
+      "oracleFamily": "annotate",
+      "maturity": {
+        "level": "L1",
+        "l1Engine": true,
+        "l2UiChrome": false,
+        "l3Workflow": false
+      }
     },
     {
       "canonicalName": "DIMINSPECT",
@@ -2858,7 +3660,13 @@
       "inputPaths": [
         "cli_coords"
       ],
-      "oracleFamily": "annotate"
+      "oracleFamily": "annotate",
+      "maturity": {
+        "level": "L1",
+        "l1Engine": true,
+        "l2UiChrome": false,
+        "l3Workflow": false
+      }
     },
     {
       "canonicalName": "QDIM",
@@ -2879,7 +3687,13 @@
       "inputPaths": [
         "cli_coords"
       ],
-      "oracleFamily": "annotate"
+      "oracleFamily": "annotate",
+      "maturity": {
+        "level": "L1",
+        "l1Engine": true,
+        "l2UiChrome": false,
+        "l3Workflow": false
+      }
     },
     {
       "canonicalName": "TOLERANCE",
@@ -2891,7 +3705,8 @@
       "v1Active": true,
       "v2Active": true,
       "entryPoints": [
-        "cli"
+        "cli",
+        "dialog"
       ],
       "spacePolicy": {
         "model": "supported",
@@ -2900,7 +3715,13 @@
       "inputPaths": [
         "cli_coords"
       ],
-      "oracleFamily": "annotate"
+      "oracleFamily": "annotate",
+      "maturity": {
+        "level": "L2",
+        "l1Engine": true,
+        "l2UiChrome": true,
+        "l3Workflow": false
+      }
     },
     {
       "canonicalName": "MLEADERALIGN",
@@ -2921,7 +3742,13 @@
       "inputPaths": [
         "cli_coords"
       ],
-      "oracleFamily": "annotate"
+      "oracleFamily": "annotate",
+      "maturity": {
+        "level": "L1",
+        "l1Engine": true,
+        "l2UiChrome": false,
+        "l3Workflow": false
+      }
     },
     {
       "canonicalName": "FIELD",
@@ -2942,7 +3769,13 @@
       "inputPaths": [
         "cli_coords"
       ],
-      "oracleFamily": "annotate"
+      "oracleFamily": "annotate",
+      "maturity": {
+        "level": "L1",
+        "l1Engine": true,
+        "l2UiChrome": false,
+        "l3Workflow": false
+      }
     },
     {
       "canonicalName": "CANNOSCALE",
@@ -2963,7 +3796,13 @@
       "inputPaths": [
         "cli_coords"
       ],
-      "oracleFamily": "annotate"
+      "oracleFamily": "annotate",
+      "maturity": {
+        "level": "L1",
+        "l1Engine": true,
+        "l2UiChrome": false,
+        "l3Workflow": false
+      }
     },
     {
       "canonicalName": "GEOMCONSTRAINT",
@@ -2976,7 +3815,8 @@
       "v1Active": true,
       "v2Active": true,
       "entryPoints": [
-        "cli"
+        "cli",
+        "dialog"
       ],
       "spacePolicy": {
         "model": "supported",
@@ -2985,7 +3825,13 @@
       "inputPaths": [
         "cli_coords"
       ],
-      "oracleFamily": "parametric"
+      "oracleFamily": "parametric",
+      "maturity": {
+        "level": "L3",
+        "l1Engine": true,
+        "l2UiChrome": true,
+        "l3Workflow": true
+      }
     },
     {
       "canonicalName": "DIMCONSTRAINT",
@@ -2998,7 +3844,8 @@
       "v1Active": true,
       "v2Active": true,
       "entryPoints": [
-        "cli"
+        "cli",
+        "dialog"
       ],
       "spacePolicy": {
         "model": "supported",
@@ -3007,7 +3854,13 @@
       "inputPaths": [
         "cli_coords"
       ],
-      "oracleFamily": "parametric"
+      "oracleFamily": "parametric",
+      "maturity": {
+        "level": "L3",
+        "l1Engine": true,
+        "l2UiChrome": true,
+        "l3Workflow": true
+      }
     },
     {
       "canonicalName": "PARAMETERS",
@@ -3029,7 +3882,13 @@
       "inputPaths": [
         "cli_coords"
       ],
-      "oracleFamily": "parametric"
+      "oracleFamily": "parametric",
+      "maturity": {
+        "level": "L3",
+        "l1Engine": true,
+        "l2UiChrome": true,
+        "l3Workflow": true
+      }
     },
     {
       "canonicalName": "AUTOCONSTRAINT",
@@ -3050,7 +3909,13 @@
       "inputPaths": [
         "cli_coords"
       ],
-      "oracleFamily": "parametric"
+      "oracleFamily": "parametric",
+      "maturity": {
+        "level": "L1",
+        "l1Engine": true,
+        "l2UiChrome": false,
+        "l3Workflow": false
+      }
     },
     {
       "canonicalName": "DELCONSTRAINT",
@@ -3071,7 +3936,13 @@
       "inputPaths": [
         "cli_coords"
       ],
-      "oracleFamily": "parametric"
+      "oracleFamily": "parametric",
+      "maturity": {
+        "level": "L1",
+        "l1Engine": true,
+        "l2UiChrome": false,
+        "l3Workflow": false
+      }
     },
     {
       "canonicalName": "ISOPLANE",
@@ -3092,7 +3963,13 @@
       "inputPaths": [
         "cli_coords"
       ],
-      "oracleFamily": "settings"
+      "oracleFamily": "settings",
+      "maturity": {
+        "level": "L1",
+        "l1Engine": true,
+        "l2UiChrome": false,
+        "l3Workflow": false
+      }
     },
     {
       "canonicalName": "SELECTSIMILAR",
@@ -3113,7 +3990,13 @@
       "inputPaths": [
         "cli_coords"
       ],
-      "oracleFamily": "settings"
+      "oracleFamily": "settings",
+      "maturity": {
+        "level": "L1",
+        "l1Engine": true,
+        "l2UiChrome": false,
+        "l3Workflow": false
+      }
     },
     {
       "canonicalName": "LASSO",
@@ -3134,7 +4017,13 @@
       "inputPaths": [
         "cli_coords"
       ],
-      "oracleFamily": "settings"
+      "oracleFamily": "settings",
+      "maturity": {
+        "level": "L1",
+        "l1Engine": true,
+        "l2UiChrome": false,
+        "l3Workflow": false
+      }
     },
     {
       "canonicalName": "FENCE",
@@ -3155,7 +4044,13 @@
       "inputPaths": [
         "cli_coords"
       ],
-      "oracleFamily": "settings"
+      "oracleFamily": "settings",
+      "maturity": {
+        "level": "L1",
+        "l1Engine": true,
+        "l2UiChrome": false,
+        "l3Workflow": false
+      }
     },
     {
       "canonicalName": "LAYUNISO",
@@ -3176,7 +4071,13 @@
       "inputPaths": [
         "cli_coords"
       ],
-      "oracleFamily": "layers"
+      "oracleFamily": "layers",
+      "maturity": {
+        "level": "L1",
+        "l1Engine": true,
+        "l2UiChrome": false,
+        "l3Workflow": false
+      }
     },
     {
       "canonicalName": "LAYFRZ",
@@ -3197,7 +4098,13 @@
       "inputPaths": [
         "cli_coords"
       ],
-      "oracleFamily": "layers"
+      "oracleFamily": "layers",
+      "maturity": {
+        "level": "L1",
+        "l1Engine": true,
+        "l2UiChrome": false,
+        "l3Workflow": false
+      }
     },
     {
       "canonicalName": "LAYTHW",
@@ -3218,7 +4125,13 @@
       "inputPaths": [
         "cli_coords"
       ],
-      "oracleFamily": "layers"
+      "oracleFamily": "layers",
+      "maturity": {
+        "level": "L1",
+        "l1Engine": true,
+        "l2UiChrome": false,
+        "l3Workflow": false
+      }
     },
     {
       "canonicalName": "LAYMCUR",
@@ -3239,7 +4152,13 @@
       "inputPaths": [
         "cli_coords"
       ],
-      "oracleFamily": "layers"
+      "oracleFamily": "layers",
+      "maturity": {
+        "level": "L1",
+        "l1Engine": true,
+        "l2UiChrome": false,
+        "l3Workflow": false
+      }
     },
     {
       "canonicalName": "LAYMRG",
@@ -3260,7 +4179,13 @@
       "inputPaths": [
         "cli_coords"
       ],
-      "oracleFamily": "layers"
+      "oracleFamily": "layers",
+      "maturity": {
+        "level": "L1",
+        "l1Engine": true,
+        "l2UiChrome": false,
+        "l3Workflow": false
+      }
     },
     {
       "canonicalName": "LAYDEL",
@@ -3281,7 +4206,13 @@
       "inputPaths": [
         "cli_coords"
       ],
-      "oracleFamily": "layers"
+      "oracleFamily": "layers",
+      "maturity": {
+        "level": "L1",
+        "l1Engine": true,
+        "l2UiChrome": false,
+        "l3Workflow": false
+      }
     },
     {
       "canonicalName": "LAYERSTATE",
@@ -3302,7 +4233,13 @@
       "inputPaths": [
         "cli_coords"
       ],
-      "oracleFamily": "layers"
+      "oracleFamily": "layers",
+      "maturity": {
+        "level": "L1",
+        "l1Engine": true,
+        "l2UiChrome": false,
+        "l3Workflow": false
+      }
     },
     {
       "canonicalName": "CETRANSPARENCY",
@@ -3323,7 +4260,13 @@
       "inputPaths": [
         "cli_coords"
       ],
-      "oracleFamily": "layers"
+      "oracleFamily": "layers",
+      "maturity": {
+        "level": "L1",
+        "l1Engine": true,
+        "l2UiChrome": false,
+        "l3Workflow": false
+      }
     },
     {
       "canonicalName": "WBLOCK",
@@ -3345,7 +4288,13 @@
       "inputPaths": [
         "cli_coords"
       ],
-      "oracleFamily": "blocks"
+      "oracleFamily": "blocks",
+      "maturity": {
+        "level": "L1",
+        "l1Engine": true,
+        "l2UiChrome": false,
+        "l3Workflow": false
+      }
     },
     {
       "canonicalName": "ATTDEF",
@@ -3366,7 +4315,13 @@
       "inputPaths": [
         "cli_coords"
       ],
-      "oracleFamily": "blocks"
+      "oracleFamily": "blocks",
+      "maturity": {
+        "level": "L3",
+        "l1Engine": true,
+        "l2UiChrome": true,
+        "l3Workflow": true
+      }
     },
     {
       "canonicalName": "ATTEDIT",
@@ -3389,7 +4344,13 @@
       "inputPaths": [
         "cli_coords"
       ],
-      "oracleFamily": "blocks"
+      "oracleFamily": "blocks",
+      "maturity": {
+        "level": "L1",
+        "l1Engine": true,
+        "l2UiChrome": false,
+        "l3Workflow": false
+      }
     },
     {
       "canonicalName": "ATTSYNC",
@@ -3410,7 +4371,13 @@
       "inputPaths": [
         "cli_coords"
       ],
-      "oracleFamily": "blocks"
+      "oracleFamily": "blocks",
+      "maturity": {
+        "level": "L1",
+        "l1Engine": true,
+        "l2UiChrome": false,
+        "l3Workflow": false
+      }
     },
     {
       "canonicalName": "COUNT",
@@ -3432,7 +4399,13 @@
       "inputPaths": [
         "cli_coords"
       ],
-      "oracleFamily": "inquiry"
+      "oracleFamily": "inquiry",
+      "maturity": {
+        "level": "L2",
+        "l1Engine": true,
+        "l2UiChrome": true,
+        "l3Workflow": false
+      }
     },
     {
       "canonicalName": "XREF",
@@ -3454,7 +4427,13 @@
       "inputPaths": [
         "cli_coords"
       ],
-      "oracleFamily": "blocks"
+      "oracleFamily": "blocks",
+      "maturity": {
+        "level": "L2",
+        "l1Engine": true,
+        "l2UiChrome": true,
+        "l3Workflow": false
+      }
     },
     {
       "canonicalName": "XATTACH",
@@ -3475,7 +4454,13 @@
       "inputPaths": [
         "cli_coords"
       ],
-      "oracleFamily": "blocks"
+      "oracleFamily": "blocks",
+      "maturity": {
+        "level": "L1",
+        "l1Engine": true,
+        "l2UiChrome": false,
+        "l3Workflow": false
+      }
     },
     {
       "canonicalName": "XCLIP",
@@ -3496,7 +4481,13 @@
       "inputPaths": [
         "cli_coords"
       ],
-      "oracleFamily": "blocks"
+      "oracleFamily": "blocks",
+      "maturity": {
+        "level": "L1",
+        "l1Engine": true,
+        "l2UiChrome": false,
+        "l3Workflow": false
+      }
     },
     {
       "canonicalName": "XBIND",
@@ -3517,7 +4508,13 @@
       "inputPaths": [
         "cli_coords"
       ],
-      "oracleFamily": "blocks"
+      "oracleFamily": "blocks",
+      "maturity": {
+        "level": "L1",
+        "l1Engine": true,
+        "l2UiChrome": false,
+        "l3Workflow": false
+      }
     },
     {
       "canonicalName": "IMAGECLIP",
@@ -3538,13 +4535,18 @@
       "inputPaths": [
         "cli_coords"
       ],
-      "oracleFamily": "blocks"
+      "oracleFamily": "blocks",
+      "maturity": {
+        "level": "L1",
+        "l1Engine": true,
+        "l2UiChrome": false,
+        "l3Workflow": false
+      }
     },
     {
       "canonicalName": "PDFIMPORT",
       "aliases": [
-        "PDFIN",
-        "PDFATTACH"
+        "PDFIN"
       ],
       "label": "Import Vector PDF",
       "category": "file",
@@ -3561,16 +4563,20 @@
       "inputPaths": [
         "cli_coords"
       ],
-      "oracleFamily": "file"
+      "oracleFamily": "file",
+      "maturity": {
+        "level": "L1",
+        "l1Engine": true,
+        "l2UiChrome": false,
+        "l3Workflow": false
+      }
     },
     {
-      "canonicalName": "TOOLPALETTES",
+      "canonicalName": "PDFATTACH",
       "aliases": [
-        "TP",
-        "ADC",
-        "DESIGNCENTER"
+        "PDFUNDERLAY"
       ],
-      "label": "Tool Palettes",
+      "label": "Attach PDF Underlay",
       "category": "blocks",
       "v1Active": true,
       "v2Active": true,
@@ -3584,7 +4590,71 @@
       "inputPaths": [
         "cli_coords"
       ],
-      "oracleFamily": "blocks"
+      "oracleFamily": "blocks",
+      "maturity": {
+        "level": "L1",
+        "l1Engine": true,
+        "l2UiChrome": false,
+        "l3Workflow": false
+      }
+    },
+    {
+      "canonicalName": "PDFCLIP",
+      "aliases": [
+        "PCLIP"
+      ],
+      "label": "Clip PDF Underlay",
+      "category": "blocks",
+      "v1Active": true,
+      "v2Active": true,
+      "entryPoints": [
+        "cli"
+      ],
+      "spacePolicy": {
+        "model": "supported",
+        "paper": "pan_no_op"
+      },
+      "inputPaths": [
+        "cli_coords"
+      ],
+      "oracleFamily": "blocks",
+      "maturity": {
+        "level": "L1",
+        "l1Engine": true,
+        "l2UiChrome": false,
+        "l3Workflow": false
+      }
+    },
+    {
+      "canonicalName": "TOOLPALETTES",
+      "aliases": [
+        "TP",
+        "ADC",
+        "DESIGNCENTER",
+        "SYMBOLS"
+      ],
+      "label": "Symbol Library",
+      "category": "blocks",
+      "v1Active": true,
+      "v2Active": true,
+      "entryPoints": [
+        "cli",
+        "dialog"
+      ],
+      "spacePolicy": {
+        "model": "supported",
+        "paper": "pan_no_op"
+      },
+      "inputPaths": [
+        "cli_coords"
+      ],
+      "oracleFamily": "blocks",
+      "maturity": {
+        "level": "L3",
+        "l1Engine": true,
+        "l2UiChrome": true,
+        "l3Workflow": true
+      }
     },
     {
       "canonicalName": "LAYOUT",
@@ -3606,7 +4676,13 @@
       "inputPaths": [
         "cli_coords"
       ],
-      "oracleFamily": "file"
+      "oracleFamily": "file",
+      "maturity": {
+        "level": "L3",
+        "l1Engine": true,
+        "l2UiChrome": true,
+        "l3Workflow": true
+      }
     },
     {
       "canonicalName": "MVIEW",
@@ -3628,7 +4704,13 @@
       "inputPaths": [
         "cli_coords"
       ],
-      "oracleFamily": "file"
+      "oracleFamily": "file",
+      "maturity": {
+        "level": "L1",
+        "l1Engine": true,
+        "l2UiChrome": false,
+        "l3Workflow": false
+      }
     },
     {
       "canonicalName": "MSPACE",
@@ -3649,7 +4731,13 @@
       "inputPaths": [
         "cli_coords"
       ],
-      "oracleFamily": "view"
+      "oracleFamily": "view",
+      "maturity": {
+        "level": "L1",
+        "l1Engine": true,
+        "l2UiChrome": false,
+        "l3Workflow": false
+      }
     },
     {
       "canonicalName": "PSPACE",
@@ -3670,7 +4758,13 @@
       "inputPaths": [
         "cli_coords"
       ],
-      "oracleFamily": "view"
+      "oracleFamily": "view",
+      "maturity": {
+        "level": "L1",
+        "l1Engine": true,
+        "l2UiChrome": false,
+        "l3Workflow": false
+      }
     },
     {
       "canonicalName": "PAGESETUP",
@@ -3692,13 +4786,18 @@
       "inputPaths": [
         "cli_coords"
       ],
-      "oracleFamily": "file"
+      "oracleFamily": "file",
+      "maturity": {
+        "level": "L1",
+        "l1Engine": true,
+        "l2UiChrome": false,
+        "l3Workflow": false
+      }
     },
     {
       "canonicalName": "PUBLISH",
       "aliases": [
-        "PUB",
-        "SSM"
+        "PUB"
       ],
       "label": "Publish Multi-PDF",
       "category": "file",
@@ -3715,14 +4814,21 @@
       "inputPaths": [
         "cli_coords"
       ],
-      "oracleFamily": "file"
+      "oracleFamily": "file",
+      "maturity": {
+        "level": "L1",
+        "l1Engine": true,
+        "l2UiChrome": false,
+        "l3Workflow": false
+      }
     },
     {
-      "canonicalName": "PLOTSTYLE",
+      "canonicalName": "SHEETSET",
       "aliases": [
-        "CTB"
+        "SSM",
+        "SHEETSETMGR"
       ],
-      "label": "CTB Plot Styles",
+      "label": "Sheet Set Manager",
       "category": "file",
       "v1Active": true,
       "v2Active": true,
@@ -3736,7 +4842,41 @@
       "inputPaths": [
         "cli_coords"
       ],
-      "oracleFamily": "file"
+      "oracleFamily": "file",
+      "maturity": {
+        "level": "L2",
+        "l1Engine": true,
+        "l2UiChrome": true,
+        "l3Workflow": false
+      }
+    },
+    {
+      "canonicalName": "PLOTSTYLE",
+      "aliases": [
+        "CTB",
+        "STB"
+      ],
+      "label": "CTB / STB Plot Styles",
+      "category": "file",
+      "v1Active": true,
+      "v2Active": true,
+      "entryPoints": [
+        "cli"
+      ],
+      "spacePolicy": {
+        "model": "supported",
+        "paper": "pan_no_op"
+      },
+      "inputPaths": [
+        "cli_coords"
+      ],
+      "oracleFamily": "file",
+      "maturity": {
+        "level": "L1",
+        "l1Engine": true,
+        "l2UiChrome": false,
+        "l3Workflow": false
+      }
     },
     {
       "canonicalName": "VPORTS",
@@ -3757,7 +4897,13 @@
       "inputPaths": [
         "cli_coords"
       ],
-      "oracleFamily": "view"
+      "oracleFamily": "view",
+      "maturity": {
+        "level": "L1",
+        "l1Engine": true,
+        "l2UiChrome": false,
+        "l3Workflow": false
+      }
     },
     {
       "canonicalName": "MEASUREGEOM",
@@ -3779,7 +4925,13 @@
       "inputPaths": [
         "cli_coords"
       ],
-      "oracleFamily": "inquiry"
+      "oracleFamily": "inquiry",
+      "maturity": {
+        "level": "L1",
+        "l1Engine": true,
+        "l2UiChrome": false,
+        "l3Workflow": false
+      }
     },
     {
       "canonicalName": "DWGCOMPARE",
@@ -3801,7 +4953,13 @@
       "inputPaths": [
         "cli_coords"
       ],
-      "oracleFamily": "inquiry"
+      "oracleFamily": "inquiry",
+      "maturity": {
+        "level": "L2",
+        "l1Engine": true,
+        "l2UiChrome": true,
+        "l3Workflow": false
+      }
     },
     {
       "canonicalName": "DATAEXTRACTION",
@@ -3824,7 +4982,13 @@
       "inputPaths": [
         "cli_coords"
       ],
-      "oracleFamily": "inquiry"
+      "oracleFamily": "inquiry",
+      "maturity": {
+        "level": "L2",
+        "l1Engine": true,
+        "l2UiChrome": true,
+        "l3Workflow": false
+      }
     },
     {
       "canonicalName": "AUDIT",
@@ -3845,7 +5009,13 @@
       "inputPaths": [
         "cli_coords"
       ],
-      "oracleFamily": "inquiry"
+      "oracleFamily": "inquiry",
+      "maturity": {
+        "level": "L1",
+        "l1Engine": true,
+        "l2UiChrome": false,
+        "l3Workflow": false
+      }
     },
     {
       "canonicalName": "ETRANSMIT",
@@ -3867,7 +5037,13 @@
       "inputPaths": [
         "cli_coords"
       ],
-      "oracleFamily": "file"
+      "oracleFamily": "file",
+      "maturity": {
+        "level": "L1",
+        "l1Engine": true,
+        "l2UiChrome": false,
+        "l3Workflow": false
+      }
     },
     {
       "canonicalName": "TRACE",
@@ -3889,7 +5065,13 @@
       "inputPaths": [
         "cli_coords"
       ],
-      "oracleFamily": "view"
+      "oracleFamily": "view",
+      "maturity": {
+        "level": "L1",
+        "l1Engine": true,
+        "l2UiChrome": false,
+        "l3Workflow": false
+      }
     },
     {
       "canonicalName": "TEMPLATE",
@@ -3910,7 +5092,13 @@
       "inputPaths": [
         "cli_coords"
       ],
-      "oracleFamily": "file"
+      "oracleFamily": "file",
+      "maturity": {
+        "level": "L1",
+        "l1Engine": true,
+        "l2UiChrome": false,
+        "l3Workflow": false
+      }
     },
     {
       "canonicalName": "SCRIPT",
@@ -3932,7 +5120,13 @@
       "inputPaths": [
         "cli_coords"
       ],
-      "oracleFamily": "express"
+      "oracleFamily": "express",
+      "maturity": {
+        "level": "L1",
+        "l1Engine": true,
+        "l2UiChrome": false,
+        "l3Workflow": false
+      }
     },
     {
       "canonicalName": "APPLOAD",
@@ -3955,7 +5149,13 @@
       "inputPaths": [
         "cli_coords"
       ],
-      "oracleFamily": "express"
+      "oracleFamily": "express",
+      "maturity": {
+        "level": "L1",
+        "l1Engine": true,
+        "l2UiChrome": false,
+        "l3Workflow": false
+      }
     },
     {
       "canonicalName": "AICHAT",
@@ -3979,7 +5179,13 @@
       "inputPaths": [
         "cli_coords"
       ],
-      "oracleFamily": "express"
+      "oracleFamily": "express",
+      "maturity": {
+        "level": "L0",
+        "l1Engine": false,
+        "l2UiChrome": false,
+        "l3Workflow": false
+      }
     },
     {
       "canonicalName": "ALIASEDIT",
@@ -3991,7 +5197,8 @@
       "v1Active": true,
       "v2Active": true,
       "entryPoints": [
-        "cli"
+        "cli",
+        "dialog"
       ],
       "spacePolicy": {
         "model": "supported",
@@ -4000,7 +5207,13 @@
       "inputPaths": [
         "cli_coords"
       ],
-      "oracleFamily": "settings"
+      "oracleFamily": "settings",
+      "maturity": {
+        "level": "L2",
+        "l1Engine": true,
+        "l2UiChrome": true,
+        "l3Workflow": false
+      }
     },
     {
       "canonicalName": "TXTEXP",
@@ -4021,7 +5234,13 @@
       "inputPaths": [
         "cli_coords"
       ],
-      "oracleFamily": "express"
+      "oracleFamily": "express",
+      "maturity": {
+        "level": "L1",
+        "l1Engine": true,
+        "l2UiChrome": false,
+        "l3Workflow": false
+      }
     },
     {
       "canonicalName": "BURST",
@@ -4042,7 +5261,13 @@
       "inputPaths": [
         "cli_coords"
       ],
-      "oracleFamily": "express"
+      "oracleFamily": "express",
+      "maturity": {
+        "level": "L1",
+        "l1Engine": true,
+        "l2UiChrome": false,
+        "l3Workflow": false
+      }
     },
     {
       "canonicalName": "TCASE",
@@ -4063,7 +5288,13 @@
       "inputPaths": [
         "cli_coords"
       ],
-      "oracleFamily": "express"
+      "oracleFamily": "express",
+      "maturity": {
+        "level": "L1",
+        "l1Engine": true,
+        "l2UiChrome": false,
+        "l3Workflow": false
+      }
     },
     {
       "canonicalName": "ARCTEXT",
@@ -4084,7 +5315,13 @@
       "inputPaths": [
         "cli_coords"
       ],
-      "oracleFamily": "express"
+      "oracleFamily": "express",
+      "maturity": {
+        "level": "L1",
+        "l1Engine": true,
+        "l2UiChrome": false,
+        "l3Workflow": false
+      }
     },
     {
       "canonicalName": "SUPERHATCH",
@@ -4105,7 +5342,13 @@
       "inputPaths": [
         "cli_coords"
       ],
-      "oracleFamily": "express"
+      "oracleFamily": "express",
+      "maturity": {
+        "level": "L1",
+        "l1Engine": true,
+        "l2UiChrome": false,
+        "l3Workflow": false
+      }
     },
     {
       "canonicalName": "FLATTEN",
@@ -4126,7 +5369,13 @@
       "inputPaths": [
         "cli_coords"
       ],
-      "oracleFamily": "express"
+      "oracleFamily": "express",
+      "maturity": {
+        "level": "L1",
+        "l1Engine": true,
+        "l2UiChrome": false,
+        "l3Workflow": false
+      }
     },
     {
       "canonicalName": "NCOPY",
@@ -4147,7 +5396,13 @@
       "inputPaths": [
         "cli_coords"
       ],
-      "oracleFamily": "express"
+      "oracleFamily": "express",
+      "maturity": {
+        "level": "L1",
+        "l1Engine": true,
+        "l2UiChrome": false,
+        "l3Workflow": false
+      }
     },
     {
       "canonicalName": "GOTOURL",
@@ -4168,7 +5423,13 @@
       "inputPaths": [
         "cli_coords"
       ],
-      "oracleFamily": "express"
+      "oracleFamily": "express",
+      "maturity": {
+        "level": "L1",
+        "l1Engine": true,
+        "l2UiChrome": false,
+        "l3Workflow": false
+      }
     },
     {
       "canonicalName": "ORTHO",
@@ -4189,7 +5450,13 @@
       "inputPaths": [
         "cli_coords"
       ],
-      "oracleFamily": "settings"
+      "oracleFamily": "settings",
+      "maturity": {
+        "level": "L1",
+        "l1Engine": true,
+        "l2UiChrome": false,
+        "l3Workflow": false
+      }
     },
     {
       "canonicalName": "GRID",
@@ -4210,7 +5477,13 @@
       "inputPaths": [
         "cli_coords"
       ],
-      "oracleFamily": "settings"
+      "oracleFamily": "settings",
+      "maturity": {
+        "level": "L1",
+        "l1Engine": true,
+        "l2UiChrome": false,
+        "l3Workflow": false
+      }
     },
     {
       "canonicalName": "POLAR",
@@ -4231,7 +5504,13 @@
       "inputPaths": [
         "cli_coords"
       ],
-      "oracleFamily": "settings"
+      "oracleFamily": "settings",
+      "maturity": {
+        "level": "L1",
+        "l1Engine": true,
+        "l2UiChrome": false,
+        "l3Workflow": false
+      }
     },
     {
       "canonicalName": "OSNAP",
@@ -4252,7 +5531,13 @@
       "inputPaths": [
         "cli_coords"
       ],
-      "oracleFamily": "settings"
+      "oracleFamily": "settings",
+      "maturity": {
+        "level": "L1",
+        "l1Engine": true,
+        "l2UiChrome": false,
+        "l3Workflow": false
+      }
     },
     {
       "canonicalName": "OTRACK",
@@ -4273,7 +5558,13 @@
       "inputPaths": [
         "cli_coords"
       ],
-      "oracleFamily": "settings"
+      "oracleFamily": "settings",
+      "maturity": {
+        "level": "L1",
+        "l1Engine": true,
+        "l2UiChrome": false,
+        "l3Workflow": false
+      }
     },
     {
       "canonicalName": "DYNMODE",
@@ -4294,7 +5585,13 @@
       "inputPaths": [
         "cli_coords"
       ],
-      "oracleFamily": "settings"
+      "oracleFamily": "settings",
+      "maturity": {
+        "level": "L1",
+        "l1Engine": true,
+        "l2UiChrome": false,
+        "l3Workflow": false
+      }
     },
     {
       "canonicalName": "LWT",
@@ -4316,7 +5613,13 @@
       "inputPaths": [
         "cli_coords"
       ],
-      "oracleFamily": "settings"
+      "oracleFamily": "settings",
+      "maturity": {
+        "level": "L1",
+        "l1Engine": true,
+        "l2UiChrome": false,
+        "l3Workflow": false
+      }
     },
     {
       "canonicalName": "SYMOFFSET",
@@ -4338,7 +5641,13 @@
       "inputPaths": [
         "cli_coords"
       ],
-      "oracleFamily": "modify"
+      "oracleFamily": "modify",
+      "maturity": {
+        "level": "L1",
+        "l1Engine": true,
+        "l2UiChrome": false,
+        "l3Workflow": false
+      }
     },
     {
       "canonicalName": "MIDLINE",
@@ -4359,7 +5668,13 @@
       "inputPaths": [
         "cli_coords"
       ],
-      "oracleFamily": "draw"
+      "oracleFamily": "draw",
+      "maturity": {
+        "level": "L1",
+        "l1Engine": true,
+        "l2UiChrome": false,
+        "l3Workflow": false
+      }
     },
     {
       "canonicalName": "SLOT",
@@ -4380,7 +5695,13 @@
       "inputPaths": [
         "cli_coords"
       ],
-      "oracleFamily": "draw"
+      "oracleFamily": "draw",
+      "maturity": {
+        "level": "L1",
+        "l1Engine": true,
+        "l2UiChrome": false,
+        "l3Workflow": false
+      }
     },
     {
       "canonicalName": "SLOTEQUAL",
@@ -4401,7 +5722,13 @@
       "inputPaths": [
         "cli_coords"
       ],
-      "oracleFamily": "modify"
+      "oracleFamily": "modify",
+      "maturity": {
+        "level": "L1",
+        "l1Engine": true,
+        "l2UiChrome": false,
+        "l3Workflow": false
+      }
     },
     {
       "canonicalName": "PURE2D",
@@ -4422,7 +5749,13 @@
       "inputPaths": [
         "cli_coords"
       ],
-      "oracleFamily": "express"
+      "oracleFamily": "express",
+      "maturity": {
+        "level": "L1",
+        "l1Engine": true,
+        "l2UiChrome": false,
+        "l3Workflow": false
+      }
     },
     {
       "canonicalName": "RESTORECORNER",
@@ -4443,7 +5776,13 @@
       "inputPaths": [
         "cli_coords"
       ],
-      "oracleFamily": "modify"
+      "oracleFamily": "modify",
+      "maturity": {
+        "level": "L1",
+        "l1Engine": true,
+        "l2UiChrome": false,
+        "l3Workflow": false
+      }
     },
     {
       "canonicalName": "FILLETRAD",
@@ -4464,7 +5803,13 @@
       "inputPaths": [
         "cli_coords"
       ],
-      "oracleFamily": "modify"
+      "oracleFamily": "modify",
+      "maturity": {
+        "level": "L1",
+        "l1Engine": true,
+        "l2UiChrome": false,
+        "l3Workflow": false
+      }
     },
     {
       "canonicalName": "MSTRETCH",
@@ -4485,7 +5830,13 @@
       "inputPaths": [
         "cli_coords"
       ],
-      "oracleFamily": "modify"
+      "oracleFamily": "modify",
+      "maturity": {
+        "level": "L1",
+        "l1Engine": true,
+        "l2UiChrome": false,
+        "l3Workflow": false
+      }
     },
     {
       "canonicalName": "ARRAYEDIT",
@@ -4506,7 +5857,13 @@
       "inputPaths": [
         "cli_coords"
       ],
-      "oracleFamily": "modify"
+      "oracleFamily": "modify",
+      "maturity": {
+        "level": "L1",
+        "l1Engine": true,
+        "l2UiChrome": false,
+        "l3Workflow": false
+      }
     },
     {
       "canonicalName": "PERSISTSEL",
@@ -4527,7 +5884,13 @@
       "inputPaths": [
         "cli_coords"
       ],
-      "oracleFamily": "settings"
+      "oracleFamily": "settings",
+      "maturity": {
+        "level": "L1",
+        "l1Engine": true,
+        "l2UiChrome": false,
+        "l3Workflow": false
+      }
     },
     {
       "canonicalName": "SELLAYER",
@@ -4548,7 +5911,13 @@
       "inputPaths": [
         "cli_coords"
       ],
-      "oracleFamily": "view"
+      "oracleFamily": "view",
+      "maturity": {
+        "level": "L1",
+        "l1Engine": true,
+        "l2UiChrome": false,
+        "l3Workflow": false
+      }
     },
     {
       "canonicalName": "SELOPENCRV",
@@ -4569,7 +5938,13 @@
       "inputPaths": [
         "cli_coords"
       ],
-      "oracleFamily": "view"
+      "oracleFamily": "view",
+      "maturity": {
+        "level": "L1",
+        "l1Engine": true,
+        "l2UiChrome": false,
+        "l3Workflow": false
+      }
     },
     {
       "canonicalName": "SELCLOSED",
@@ -4590,7 +5965,13 @@
       "inputPaths": [
         "cli_coords"
       ],
-      "oracleFamily": "view"
+      "oracleFamily": "view",
+      "maturity": {
+        "level": "L1",
+        "l1Engine": true,
+        "l2UiChrome": false,
+        "l3Workflow": false
+      }
     },
     {
       "canonicalName": "SELDUPLICATES",
@@ -4611,7 +5992,13 @@
       "inputPaths": [
         "cli_coords"
       ],
-      "oracleFamily": "view"
+      "oracleFamily": "view",
+      "maturity": {
+        "level": "L1",
+        "l1Engine": true,
+        "l2UiChrome": false,
+        "l3Workflow": false
+      }
     },
     {
       "canonicalName": "SELZERO",
@@ -4632,7 +6019,13 @@
       "inputPaths": [
         "cli_coords"
       ],
-      "oracleFamily": "view"
+      "oracleFamily": "view",
+      "maturity": {
+        "level": "L1",
+        "l1Engine": true,
+        "l2UiChrome": false,
+        "l3Workflow": false
+      }
     },
     {
       "canonicalName": "GEOMDOCTOR",
@@ -4654,7 +6047,13 @@
       "inputPaths": [
         "cli_coords"
       ],
-      "oracleFamily": "express"
+      "oracleFamily": "express",
+      "maturity": {
+        "level": "L1",
+        "l1Engine": true,
+        "l2UiChrome": false,
+        "l3Workflow": false
+      }
     },
     {
       "canonicalName": "GRANULARUNDO",
@@ -4675,7 +6074,13 @@
       "inputPaths": [
         "cli_coords"
       ],
-      "oracleFamily": "settings"
+      "oracleFamily": "settings",
+      "maturity": {
+        "level": "L1",
+        "l1Engine": true,
+        "l2UiChrome": false,
+        "l3Workflow": false
+      }
     },
     {
       "canonicalName": "HPGAPTOL",
@@ -4696,7 +6101,13 @@
       "inputPaths": [
         "cli_coords"
       ],
-      "oracleFamily": "settings"
+      "oracleFamily": "settings",
+      "maturity": {
+        "level": "L1",
+        "l1Engine": true,
+        "l2UiChrome": false,
+        "l3Workflow": false
+      }
     },
     {
       "canonicalName": "HATCHLEAKS",
@@ -4717,7 +6128,13 @@
       "inputPaths": [
         "cli_coords"
       ],
-      "oracleFamily": "inquiry"
+      "oracleFamily": "inquiry",
+      "maturity": {
+        "level": "L1",
+        "l1Engine": true,
+        "l2UiChrome": false,
+        "l3Workflow": false
+      }
     },
     {
       "canonicalName": "SECTIONSTYLE",
@@ -4738,7 +6155,13 @@
       "inputPaths": [
         "cli_coords"
       ],
-      "oracleFamily": "settings"
+      "oracleFamily": "settings",
+      "maturity": {
+        "level": "L1",
+        "l1Engine": true,
+        "l2UiChrome": false,
+        "l3Workflow": false
+      }
     },
     {
       "canonicalName": "DOFCHECK",
@@ -4759,7 +6182,13 @@
       "inputPaths": [
         "cli_coords"
       ],
-      "oracleFamily": "inquiry"
+      "oracleFamily": "inquiry",
+      "maturity": {
+        "level": "L1",
+        "l1Engine": true,
+        "l2UiChrome": false,
+        "l3Workflow": false
+      }
     },
     {
       "canonicalName": "DIMAUTOSPACE",
@@ -4780,7 +6209,13 @@
       "inputPaths": [
         "cli_coords"
       ],
-      "oracleFamily": "annotate"
+      "oracleFamily": "annotate",
+      "maturity": {
+        "level": "L1",
+        "l1Engine": true,
+        "l2UiChrome": false,
+        "l3Workflow": false
+      }
     },
     {
       "canonicalName": "TCOUNT",
@@ -4801,7 +6236,13 @@
       "inputPaths": [
         "cli_coords"
       ],
-      "oracleFamily": "annotate"
+      "oracleFamily": "annotate",
+      "maturity": {
+        "level": "L1",
+        "l1Engine": true,
+        "l2UiChrome": false,
+        "l3Workflow": false
+      }
     },
     {
       "canonicalName": "WORKSHEET",
@@ -4822,7 +6263,13 @@
       "inputPaths": [
         "cli_coords"
       ],
-      "oracleFamily": "annotate"
+      "oracleFamily": "annotate",
+      "maturity": {
+        "level": "L1",
+        "l1Engine": true,
+        "l2UiChrome": false,
+        "l3Workflow": false
+      }
     },
     {
       "canonicalName": "STROKEFONT",
@@ -4844,7 +6291,13 @@
       "inputPaths": [
         "cli_coords"
       ],
-      "oracleFamily": "annotate"
+      "oracleFamily": "annotate",
+      "maturity": {
+        "level": "L1",
+        "l1Engine": true,
+        "l2UiChrome": false,
+        "l3Workflow": false
+      }
     },
     {
       "canonicalName": "UNITSWITCH",
@@ -4865,7 +6318,13 @@
       "inputPaths": [
         "cli_coords"
       ],
-      "oracleFamily": "settings"
+      "oracleFamily": "settings",
+      "maturity": {
+        "level": "L1",
+        "l1Engine": true,
+        "l2UiChrome": false,
+        "l3Workflow": false
+      }
     },
     {
       "canonicalName": "DYNBLOCKEDITOR",
@@ -4886,7 +6345,13 @@
       "inputPaths": [
         "cli_coords"
       ],
-      "oracleFamily": "blocks"
+      "oracleFamily": "blocks",
+      "maturity": {
+        "level": "L1",
+        "l1Engine": true,
+        "l2UiChrome": false,
+        "l3Workflow": false
+      }
     },
     {
       "canonicalName": "RENAMEANONBLOCKS",
@@ -4907,7 +6372,13 @@
       "inputPaths": [
         "cli_coords"
       ],
-      "oracleFamily": "blocks"
+      "oracleFamily": "blocks",
+      "maturity": {
+        "level": "L1",
+        "l1Engine": true,
+        "l2UiChrome": false,
+        "l3Workflow": false
+      }
     },
     {
       "canonicalName": "DWGOUTMODERN",
@@ -4928,7 +6399,13 @@
       "inputPaths": [
         "cli_coords"
       ],
-      "oracleFamily": "file"
+      "oracleFamily": "file",
+      "maturity": {
+        "level": "L1",
+        "l1Engine": true,
+        "l2UiChrome": false,
+        "l3Workflow": false
+      }
     },
     {
       "canonicalName": "SVGIMPORT",
@@ -4949,7 +6426,13 @@
       "inputPaths": [
         "cli_coords"
       ],
-      "oracleFamily": "file"
+      "oracleFamily": "file",
+      "maturity": {
+        "level": "L1",
+        "l1Engine": true,
+        "l2UiChrome": false,
+        "l3Workflow": false
+      }
     },
     {
       "canonicalName": "CALIBRATE",
@@ -4970,7 +6453,13 @@
       "inputPaths": [
         "cli_coords"
       ],
-      "oracleFamily": "modify"
+      "oracleFamily": "modify",
+      "maturity": {
+        "level": "L1",
+        "l1Engine": true,
+        "l2UiChrome": false,
+        "l3Workflow": false
+      }
     },
     {
       "canonicalName": "SIMPLIFYCURVES",
@@ -4991,7 +6480,13 @@
       "inputPaths": [
         "cli_coords"
       ],
-      "oracleFamily": "modify"
+      "oracleFamily": "modify",
+      "maturity": {
+        "level": "L1",
+        "l1Engine": true,
+        "l2UiChrome": false,
+        "l3Workflow": false
+      }
     },
     {
       "canonicalName": "SAVEGIT",
@@ -5012,7 +6507,13 @@
       "inputPaths": [
         "cli_coords"
       ],
-      "oracleFamily": "file"
+      "oracleFamily": "file",
+      "maturity": {
+        "level": "L1",
+        "l1Engine": true,
+        "l2UiChrome": false,
+        "l3Workflow": false
+      }
     },
     {
       "canonicalName": "KERFCOMP",
@@ -5033,7 +6534,13 @@
       "inputPaths": [
         "cli_coords"
       ],
-      "oracleFamily": "express"
+      "oracleFamily": "express",
+      "maturity": {
+        "level": "L1",
+        "l1Engine": true,
+        "l2UiChrome": false,
+        "l3Workflow": false
+      }
     },
     {
       "canonicalName": "NEST",
@@ -5045,7 +6552,8 @@
       "v1Active": true,
       "v2Active": true,
       "entryPoints": [
-        "cli"
+        "cli",
+        "dialog"
       ],
       "spacePolicy": {
         "model": "supported",
@@ -5054,7 +6562,13 @@
       "inputPaths": [
         "cli_coords"
       ],
-      "oracleFamily": "express"
+      "oracleFamily": "express",
+      "maturity": {
+        "level": "L3",
+        "l1Engine": true,
+        "l2UiChrome": true,
+        "l3Workflow": true
+      }
     },
     {
       "canonicalName": "DOGBONE",
@@ -5075,7 +6589,13 @@
       "inputPaths": [
         "cli_coords"
       ],
-      "oracleFamily": "express"
+      "oracleFamily": "express",
+      "maturity": {
+        "level": "L1",
+        "l1Engine": true,
+        "l2UiChrome": false,
+        "l3Workflow": false
+      }
     },
     {
       "canonicalName": "FINGERJOINT",
@@ -5096,7 +6616,13 @@
       "inputPaths": [
         "cli_coords"
       ],
-      "oracleFamily": "express"
+      "oracleFamily": "express",
+      "maturity": {
+        "level": "L1",
+        "l1Engine": true,
+        "l2UiChrome": false,
+        "l3Workflow": false
+      }
     },
     {
       "canonicalName": "TABSLOT",
@@ -5117,7 +6643,13 @@
       "inputPaths": [
         "cli_coords"
       ],
-      "oracleFamily": "express"
+      "oracleFamily": "express",
+      "maturity": {
+        "level": "L1",
+        "l1Engine": true,
+        "l2UiChrome": false,
+        "l3Workflow": false
+      }
     },
     {
       "canonicalName": "GCODEOUT",
@@ -5130,7 +6662,8 @@
       "v1Active": true,
       "v2Active": true,
       "entryPoints": [
-        "cli"
+        "cli",
+        "dialog"
       ],
       "spacePolicy": {
         "model": "supported",
@@ -5139,7 +6672,13 @@
       "inputPaths": [
         "cli_coords"
       ],
-      "oracleFamily": "file"
+      "oracleFamily": "file",
+      "maturity": {
+        "level": "L2",
+        "l1Engine": true,
+        "l2UiChrome": true,
+        "l3Workflow": false
+      }
     },
     {
       "canonicalName": "CUTLIST",
@@ -5160,7 +6699,13 @@
       "inputPaths": [
         "cli_coords"
       ],
-      "oracleFamily": "inquiry"
+      "oracleFamily": "inquiry",
+      "maturity": {
+        "level": "L1",
+        "l1Engine": true,
+        "l2UiChrome": false,
+        "l3Workflow": false
+      }
     },
     {
       "canonicalName": "WALLOPENING",
@@ -5181,7 +6726,13 @@
       "inputPaths": [
         "cli_coords"
       ],
-      "oracleFamily": "blocks"
+      "oracleFamily": "blocks",
+      "maturity": {
+        "level": "L1",
+        "l1Engine": true,
+        "l2UiChrome": false,
+        "l3Workflow": false
+      }
     },
     {
       "canonicalName": "ROOMTAG",
@@ -5202,7 +6753,13 @@
       "inputPaths": [
         "cli_coords"
       ],
-      "oracleFamily": "annotate"
+      "oracleFamily": "annotate",
+      "maturity": {
+        "level": "L1",
+        "l1Engine": true,
+        "l2UiChrome": false,
+        "l3Workflow": false
+      }
     },
     {
       "canonicalName": "SHAREVIEWER",
@@ -5223,7 +6780,13 @@
       "inputPaths": [
         "cli_coords"
       ],
-      "oracleFamily": "file"
+      "oracleFamily": "file",
+      "maturity": {
+        "level": "L1",
+        "l1Engine": true,
+        "l2UiChrome": false,
+        "l3Workflow": false
+      }
     },
     {
       "canonicalName": "IMPORTREDLINES",
@@ -5244,7 +6807,13 @@
       "inputPaths": [
         "cli_coords"
       ],
-      "oracleFamily": "file"
+      "oracleFamily": "file",
+      "maturity": {
+        "level": "L1",
+        "l1Engine": true,
+        "l2UiChrome": false,
+        "l3Workflow": false
+      }
     },
     {
       "canonicalName": "WIRECONNECT",
@@ -5265,7 +6834,13 @@
       "inputPaths": [
         "cli_coords"
       ],
-      "oracleFamily": "draw"
+      "oracleFamily": "draw",
+      "maturity": {
+        "level": "L1",
+        "l1Engine": true,
+        "l2UiChrome": false,
+        "l3Workflow": false
+      }
     },
     {
       "canonicalName": "AUTOWIRENUM",
@@ -5286,7 +6861,13 @@
       "inputPaths": [
         "cli_coords"
       ],
-      "oracleFamily": "annotate"
+      "oracleFamily": "annotate",
+      "maturity": {
+        "level": "L1",
+        "l1Engine": true,
+        "l2UiChrome": false,
+        "l3Workflow": false
+      }
     },
     {
       "canonicalName": "WIREREPORT",
@@ -5307,7 +6888,13 @@
       "inputPaths": [
         "cli_coords"
       ],
-      "oracleFamily": "inquiry"
+      "oracleFamily": "inquiry",
+      "maturity": {
+        "level": "L1",
+        "l1Engine": true,
+        "l2UiChrome": false,
+        "l3Workflow": false
+      }
     },
     {
       "canonicalName": "VPLAYER",
@@ -5328,7 +6915,13 @@
       "inputPaths": [
         "cli_coords"
       ],
-      "oracleFamily": "layers"
+      "oracleFamily": "layers",
+      "maturity": {
+        "level": "L1",
+        "l1Engine": true,
+        "l2UiChrome": false,
+        "l3Workflow": false
+      }
     },
     {
       "canonicalName": "JSRUN",
@@ -5340,7 +6933,8 @@
       "v1Active": true,
       "v2Active": true,
       "entryPoints": [
-        "cli"
+        "cli",
+        "dialog"
       ],
       "spacePolicy": {
         "model": "supported",
@@ -5349,7 +6943,13 @@
       "inputPaths": [
         "cli_coords"
       ],
-      "oracleFamily": "express"
+      "oracleFamily": "express",
+      "maturity": {
+        "level": "L2",
+        "l1Engine": true,
+        "l2UiChrome": true,
+        "l3Workflow": false
+      }
     },
     {
       "canonicalName": "PREEXPORTAUDIT",
@@ -5370,7 +6970,235 @@
       "inputPaths": [
         "cli_coords"
       ],
-      "oracleFamily": "inquiry"
+      "oracleFamily": "inquiry",
+      "maturity": {
+        "level": "L1",
+        "l1Engine": true,
+        "l2UiChrome": false,
+        "l3Workflow": false
+      }
+    },
+    {
+      "canonicalName": "IMAGETRACE",
+      "aliases": [
+        "TRACEBITMAP",
+        "VECTORIZE"
+      ],
+      "label": "Image Tracer",
+      "category": "express",
+      "v1Active": true,
+      "v2Active": true,
+      "entryPoints": [
+        "cli"
+      ],
+      "spacePolicy": {
+        "model": "supported",
+        "paper": "pan_no_op"
+      },
+      "inputPaths": [
+        "cli_coords"
+      ],
+      "oracleFamily": "express",
+      "maturity": {
+        "level": "L2",
+        "l1Engine": true,
+        "l2UiChrome": true,
+        "l3Workflow": false
+      }
+    },
+    {
+      "canonicalName": "TILEDPLOT",
+      "aliases": [
+        "POSTERPLOT"
+      ],
+      "label": "1:1 Tiled Plot",
+      "category": "file",
+      "v1Active": true,
+      "v2Active": true,
+      "entryPoints": [
+        "cli"
+      ],
+      "spacePolicy": {
+        "model": "supported",
+        "paper": "pan_no_op"
+      },
+      "inputPaths": [
+        "cli_coords"
+      ],
+      "oracleFamily": "file",
+      "maturity": {
+        "level": "L2",
+        "l1Engine": true,
+        "l2UiChrome": true,
+        "l3Workflow": false
+      }
+    },
+    {
+      "canonicalName": "IMPORTPOINTS",
+      "aliases": [
+        "ASCIMPORT",
+        "CSVPOINTS"
+      ],
+      "label": "Import ASCII Points",
+      "category": "file",
+      "v1Active": true,
+      "v2Active": true,
+      "entryPoints": [
+        "cli"
+      ],
+      "spacePolicy": {
+        "model": "supported",
+        "paper": "pan_no_op"
+      },
+      "inputPaths": [
+        "cli_coords"
+      ],
+      "oracleFamily": "file",
+      "maturity": {
+        "level": "L2",
+        "l1Engine": true,
+        "l2UiChrome": true,
+        "l3Workflow": false
+      }
+    },
+    {
+      "canonicalName": "LANGUAGE",
+      "aliases": [
+        "LANG",
+        "I18N"
+      ],
+      "label": "UI Language (EN/DA)",
+      "category": "settings",
+      "v1Active": true,
+      "v2Active": true,
+      "entryPoints": [
+        "cli"
+      ],
+      "spacePolicy": {
+        "model": "supported",
+        "paper": "pan_no_op"
+      },
+      "inputPaths": [
+        "cli_coords"
+      ],
+      "oracleFamily": "settings",
+      "maturity": {
+        "level": "L1",
+        "l1Engine": true,
+        "l2UiChrome": false,
+        "l3Workflow": false
+      }
+    },
+    {
+      "canonicalName": "ISOPROJECT",
+      "aliases": [
+        "ISOPROJ",
+        "PROJ2D"
+      ],
+      "label": "2D Projection",
+      "category": "modify",
+      "v1Active": true,
+      "v2Active": true,
+      "entryPoints": [
+        "cli"
+      ],
+      "spacePolicy": {
+        "model": "supported",
+        "paper": "pan_no_op"
+      },
+      "inputPaths": [
+        "cli_coords"
+      ],
+      "oracleFamily": "modify",
+      "maturity": {
+        "level": "L1",
+        "l1Engine": true,
+        "l2UiChrome": false,
+        "l3Workflow": false
+      }
+    },
+    {
+      "canonicalName": "DATALINK",
+      "aliases": [
+        "XLSXLINK"
+      ],
+      "label": "CSV / Excel Data Link",
+      "category": "annotate",
+      "v1Active": true,
+      "v2Active": true,
+      "entryPoints": [
+        "cli",
+        "dialog"
+      ],
+      "spacePolicy": {
+        "model": "supported",
+        "paper": "pan_no_op"
+      },
+      "inputPaths": [
+        "cli_coords"
+      ],
+      "oracleFamily": "annotate",
+      "maturity": {
+        "level": "L2",
+        "l1Engine": true,
+        "l2UiChrome": true,
+        "l3Workflow": false
+      }
+    },
+    {
+      "canonicalName": "STDPART",
+      "aliases": [
+        "ISOFASTENER",
+        "TOOLBOX"
+      ],
+      "label": "ISO / DIN Parts & Gears",
+      "category": "blocks",
+      "v1Active": true,
+      "v2Active": true,
+      "entryPoints": [
+        "cli"
+      ],
+      "spacePolicy": {
+        "model": "supported",
+        "paper": "pan_no_op"
+      },
+      "inputPaths": [
+        "cli_coords"
+      ],
+      "oracleFamily": "blocks",
+      "maturity": {
+        "level": "L2",
+        "l1Engine": true,
+        "l2UiChrome": true,
+        "l3Workflow": false
+      }
+    },
+    {
+      "canonicalName": "GEAR",
+      "aliases": [
+        "SPURGEAR"
+      ],
+      "label": "Involute Spur Gear",
+      "category": "blocks",
+      "v1Active": true,
+      "v2Active": true,
+      "entryPoints": [
+        "cli"
+      ],
+      "spacePolicy": {
+        "model": "supported",
+        "paper": "pan_no_op"
+      },
+      "inputPaths": [
+        "cli_coords"
+      ],
+      "oracleFamily": "blocks",
+      "maturity": {
+        "level": "L1",
+        "l1Engine": true,
+        "l2UiChrome": false,
+        "l3Workflow": false
+      }
     }
   ]
 }

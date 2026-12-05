@@ -53,6 +53,7 @@ import {
   PaperViewport,
   resolveBlockAttributeTexts,
   resolveDimStyle,
+  getPdfUnderlayWorldEntities,
   resolveDynamicInsertEntities,
   sampleSplineEntity,
   testWidePolylineInsidePolygons,
@@ -1780,13 +1781,32 @@ function writeEntity(
       }
       break;
     }
+
+    case 'pdfunderlay': {
+      const cached = getPdfUnderlayWorldEntities(e, false, doc);
+      if (cached.length > 0) {
+        const hasClip = Boolean(e.clipPolygon && e.clipPolygon.length >= 3);
+        if (hasClip) activeClips.push(e.clipPolygon!);
+        try {
+          for (const item of cached) {
+            writeEntity(b, item.entity, doc, ownerHandle, activeClips, anonDimBlocks, inPaperSpace, styleTable, depth + 1);
+          }
+        } finally {
+          if (hasClip) activeClips.pop();
+        }
+      }
+      break;
+    }
   }
 }
 
+export type DxfExportVersion = 'AC1015' | 'AC1024' | 'AC1032';
+
 /**
- * Serialize a `CadDocument` to clean AC1015 ASCII DXF (compatible with AutoCAD, GNU LibreDWG, LibreCAD, QCAD, Fusion, Inkscape).
+ * Serialize a `CadDocument` to clean AC1015/AC1024/AC1032 ASCII DXF (compatible with AutoCAD, GNU LibreDWG, LibreCAD, QCAD, Fusion, Inkscape).
  */
-export function writeDxf(doc: CadDocument): string {
+export function writeDxf(doc: CadDocument, options?: { version?: DxfExportVersion }): string {
+  const acadVer: DxfExportVersion = options?.version ?? 'AC1015';
   const reservedHandles = new Set<string>();
   const reserveList = (list?: readonly CadEntity[]) => {
     if (!list) return;
@@ -2008,8 +2028,9 @@ export function writeDxf(doc: CadDocument): string {
   b.pair(0, 'SECTION');
   b.pair(2, 'HEADER');
   b.pair(9, '$ACADVER');
-  b.pair(1, 'AC1015');
+  b.pair(1, acadVer);
   b.pair(9, '$DWGCODEPAGE');
+  // R2007+ (AC1021/AC1024/AC1032) UTF-8 DXFs still declare ANSI_1252 per DXF spec (R2000-compatible entity body).
   b.pair(3, 'ANSI_1252');
   b.reserveHandseed();
   b.pair(9, '$INSUNITS');

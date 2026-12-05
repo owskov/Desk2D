@@ -108,6 +108,7 @@ interface CadCanvasProps {
   onCameraChange: (cam: CameraState) => void;
   onSelectChange: (ids: Set<string>) => void;
   onCommandPoint: (worldPt: Point2D, pickTol: number, pointMeta?: CommandPointMeta) => void;
+  onPowerTrim?: (strokePts: Point2D[], extendMode: boolean) => void;
   onCommandInput?: (input: string, inputMeta?: CommandPointMeta) => void;
   onFinishOrRepeat: () => void;
   onCancelCommand: () => void;
@@ -156,6 +157,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
   onCameraChange,
   onSelectChange,
   onCommandPoint,
+  onPowerTrim,
   onCommandInput,
   onFinishOrRepeat,
   onCancelCommand,
@@ -206,6 +208,17 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
   const cursorScreenRef = useRef<Point2D | null>(null);
   cursorScreenRef.current = cursorScreen;
   const lastPointerTypeRef = useRef<string>('mouse');
+  // GAP-03: PowerTrim freehand drag stroke state during active TRIM command
+  const powerTrimRef = useRef<{
+    pts: Point2D[];
+    screenPts: Point2D[];
+    startScreen: Point2D;
+    pickTol: number;
+    extendMode: boolean;
+    moved: boolean;
+    paneId: number;
+  } | null>(null);
+  const [powerTrimTrail, setPowerTrimTrail] = useState<{ screenPts: Point2D[]; extendMode: boolean } | null>(null);
   const cameraRef = useRef<CameraState>(doc.camera);
   cameraRef.current = doc.camera;
   const onCameraChangeRef = useRef(onCameraChange);
@@ -344,6 +357,8 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
   // Escape / cancel signal from App clears any active grip drag, badge editor, or selection box immediately!
   useEffect(() => {
     if (cancelToken && cancelToken > 0) {
+      powerTrimRef.current = null;
+      setPowerTrimTrail(null);
       setActiveGrip(null);
       setHoveredGrip(null);
       setSelectionBox(null);
@@ -499,6 +514,19 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
     }
   }, [activeCommand?.pointModifier]);
 
+  // Clear stuck PowerTrim drag if mouseup occurs outside the canvas
+  useEffect(() => {
+    const onWinMouseUp = () => {
+      if (powerTrimRef.current) {
+        powerTrimRef.current = null;
+        setPowerTrimTrail(null);
+      }
+    };
+    window.addEventListener('mouseup', onWinMouseUp);
+    return () => window.removeEventListener('mouseup', onWinMouseUp);
+  }, []);
+
+  // Clear snap & OTrack points when returning to idle
   useEffect(() => {
     if (!activeCommand && !activeGrip) {
       setSnap(null);
@@ -711,7 +739,15 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
       lassoOrFence = { points: pts, mode: lMode };
     }
 
-    renderCadOverlay(ctx, size.width, size.height, renderDoc, {
+    const overlayDoc =
+      activeCommand?.pendingBlockDef && activeCommand.pendingText && !renderDoc.blocks[activeCommand.pendingText]
+        ? {
+            ...renderDoc,
+            blocks: { ...renderDoc.blocks, [activeCommand.pendingText]: activeCommand.pendingBlockDef },
+          }
+        : renderDoc;
+
+    renderCadOverlay(ctx, size.width, size.height, overlayDoc, {
       selectedIds,
       hoveredId,
       hoveredGrip,
@@ -1107,6 +1143,25 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
     const wp = paneScreenToWorld(sp, pane);
     setCursorWorld(wp);
 
+    // GAP-03: PowerTrim freehand drag stroke update during TRIM (locked to initial viewport pane)
+    if (powerTrimRef.current) {
+      const st = powerTrimRef.current;
+      const allPanes = computeTiledViewportRects(doc.tiledVports, size.width, size.height, doc);
+      const lockedPane = allPanes.find((p) => p.index === st.paneId) ?? getActivePane();
+      const lockedWp = paneScreenToWorld(sp, lockedPane);
+      const lastSp = st.screenPts[st.screenPts.length - 1];
+      if (!st.moved && Math.hypot(sp.x - st.startScreen.x, sp.y - st.startScreen.y) >= 6) {
+        st.moved = true;
+      }
+      if (st.moved && Math.hypot(sp.x - lastSp.x, sp.y - lastSp.y) >= 3) {
+        st.pts.push(lockedWp);
+        st.screenPts.push(sp);
+        setPowerTrimTrail({ screenPts: [...st.screenPts], extendMode: st.extendMode });
+      }
+      onCursorMove(lockedWp);
+      return;
+    }
+
     // Selection box drag update
     if (selectionBox) {
       const startSp = paneWorldToScreen(selectionBox.startWorld, pane);
@@ -1338,6 +1393,19 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
 
     // Active command click
     if (activeCommand) {
+      // GAP-03: In TRIM (outside FENCE mode), arm PowerTrim drag so click trims single segment & drag trims continuously!
+      if (activeCommand.name === 'TRIM' && activeCommand.mode !== 'FENCE' && onPowerTrim) {
+        powerTrimRef.current = {
+          pts: [wp],
+          screenPts: [sp],
+          startScreen: sp,
+          pickTol,
+          extendMode: e.shiftKey,
+          moved: false,
+          paneId: clickedPane.index,
+        };
+        return;
+      }
       if (isObjectPickStep(activeCommand)) {
         // Object-pick step: pass raw world click coordinate so OSNAP never hijacks rim picks,
         // while preserving Ctrl suppression for FILLET/CHAMFER corner inference!
@@ -1478,6 +1546,21 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
   };
 
   const handleMouseUp = (e: React.MouseEvent) => {
+    if (powerTrimRef.current && e.button === 0) {
+      const st = powerTrimRef.current;
+      powerTrimRef.current = null;
+      setPowerTrimTrail(null);
+      const sp = getLocalScreenPt(e);
+      const allPanes = computeTiledViewportRects(doc.tiledVports, size.width, size.height, doc);
+      const pane = allPanes.find((p) => p.index === st.paneId) ?? getActivePane();
+      const wp = paneScreenToWorld(sp, pane);
+      if (st.moved && onPowerTrim) {
+        onPowerTrim([...st.pts, wp], st.extendMode || e.shiftKey);
+      } else {
+        onCommandPoint(st.pts[0], st.pickTol);
+      }
+      return;
+    }
     if (paperPanState.current) {
       paperPanState.current = null;
       return;
@@ -1900,6 +1983,10 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
       }}
       onMouseUp={handleMouseUp}
       onMouseLeave={() => {
+        if (powerTrimRef.current) {
+          powerTrimRef.current = null;
+          setPowerTrimTrail(null);
+        }
         if (mouseMoveRafRef.current !== null) {
           window.cancelAnimationFrame(mouseMoveRafRef.current);
           mouseMoveRafRef.current = null;
@@ -1922,6 +2009,28 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
     >
       <canvas ref={canvasRefExternal} data-testid="cad-scene-canvas" className="cad-canvas" />
       <canvas ref={overlayCanvasRef} data-testid="cad-overlay-canvas" className="cad-canvas cad-canvas-overlay" />
+      {powerTrimTrail && powerTrimTrail.screenPts.length >= 2 && (
+        <svg
+          style={{
+            position: 'absolute',
+            inset: 0,
+            width: '100%',
+            height: '100%',
+            pointerEvents: 'none',
+            zIndex: 12,
+          }}
+        >
+          <polyline
+            points={powerTrimTrail.screenPts.map((p) => `${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(' ')}
+            fill="none"
+            stroke={powerTrimTrail.extendMode ? '#22c55e' : '#ef4444'}
+            strokeWidth={2.2}
+            strokeDasharray="6 3"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          />
+        </svg>
+      )}
 
       {/* Stacked Canvas Banners (BEDIT / TRACE / Active Command / Paper Space) — shifts to bottom-center in split VPORTS so VP1/VP2 badges are never covered! */}
       <div

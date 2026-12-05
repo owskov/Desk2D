@@ -75,7 +75,57 @@ function readCleanCommandStats() {
   return { commands, aliases: aliasSet.size, commandSet };
 }
 const { commands: cmdCount, aliases: aliasCount, commandSet } = readCleanCommandStats();
-const stats = { commands: cmdCount, aliases: aliasCount };
+
+// ---------------------------------------------------------------------------
+// Auto-derive feature graduation / preview maturity from ../src/libs/core/featureRegistry.ts
+// Single Source of Truth: soft-gated features in the app are automatically marked
+// Experimental / Preview on desk2d.com (homepage, /features/, and compare table).
+// ---------------------------------------------------------------------------
+function readFeatureRegistry() {
+  const regFile = path.join(REPO, 'src', 'libs', 'core', 'featureRegistry.ts');
+  if (!fs.existsSync(regFile)) {
+    fail(`Missing required feature maturity registry: ${regFile} (cannot enforce website feature truth gate)`);
+  }
+  const text = fs.readFileSync(regFile, 'utf8');
+  const polMatch = text.match(/FEATURE_GRADUATION_POLICY\s*:\s*FeatureGraduationPolicy\s*=\s*'([^']+)'/);
+  const policy = polMatch ? polMatch[1] : 'testlab_and_owner';
+
+  const arrStart = text.indexOf('export const FEATURE_REGISTRY');
+  if (arrStart < 0) fail(`Could not locate FEATURE_REGISTRY in ${regFile}`);
+  const arrSlice = text.slice(arrStart);
+  const groupRe = /\{\s*id:\s*'([^']+)'[\s\S]*?tier:\s*'(core|preview)'[\s\S]*?l3TestLabVerified:\s*(true|false)[\s\S]*?ownerApproved:\s*(true|false)[\s\S]*?commands:\s*\[([\s\S]*?)\]/g;
+
+  const allGroupIds = new Set();
+  const graduatedGroups = new Set();
+  const previewGroups = new Set();
+  const previewCommands = new Set();
+  const commandToGroup = new Map();
+
+  let m;
+  while ((m = groupRe.exec(arrSlice)) !== null) {
+    const [, id, tier, l3Raw, ownerRaw, cmdsRaw] = m;
+    const l3 = l3Raw === 'true';
+    const owner = ownerRaw === 'true';
+    const graduated = tier === 'core' ? true : (policy === 'testlab_only' ? l3 : (l3 && owner));
+    allGroupIds.add(id);
+    if (graduated) graduatedGroups.add(id);
+    else previewGroups.add(id);
+    for (const cm of cmdsRaw.matchAll(/'([A-Z0-9_]+)'/g)) {
+      const cmd = cm[1];
+      commandToGroup.set(cmd, id);
+      if (!graduated) previewCommands.add(cmd);
+    }
+  }
+  if (allGroupIds.size === 0) fail(`Parsed 0 feature groups from ${regFile}`);
+  return { policy, allGroupIds, graduatedGroups, previewGroups, previewCommands, commandToGroup };
+}
+const featureReg = readFeatureRegistry();
+const stats = {
+  commands: cmdCount,
+  aliases: aliasCount,
+  coreCommands: Math.max(0, cmdCount - featureReg.previewCommands.size),
+  previewCommands: featureReg.previewCommands.size,
+};
 
 // ---------------------------------------------------------------------------
 // Schema, locale parity & truth validation for content/ and locales/
@@ -170,7 +220,7 @@ for (const l of ['en', 'da']) {
 }
 
 const VALID_PERSONAS = new Set(['lt', 'maker', 'occasional', 'studio']);
-const VALID_FEATURE_STATUS = new Set(['shipped', 'partial']);
+const VALID_FEATURE_STATUS = new Set(['shipped', 'partial', 'preview']);
 const VALID_RELEASE_STATUS = new Set(['pre-release', 'released']);
 const catIds = new Set();
 for (const c of featuresData.categories || []) {
@@ -206,14 +256,22 @@ for (const v of videosData.videos || []) {
     }
   }
 }
-const VALID_CMP_LEVELS = new Set(['no', 'man', 'part', 'auto']);
+const VALID_CMP_LEVELS = new Set(['no', 'man', 'part', 'exp', 'auto']);
 const cmpSecIds = new Set();
+let autoGatedCompareRows = 0;
 for (const sec of compareData.sections || []) {
   if (!sec.id || cmpSecIds.has(sec.id)) fail(`content/compare.json: missing or duplicate section id "${sec.id}"`);
   cmpSecIds.add(sec.id);
   if (!String(sec.en || '').trim() || !String(sec.da || '').trim()) fail(`content/compare.json: section "${sec.id}" missing en/da heading`);
   if (!Array.isArray(sec.rows) || sec.rows.length === 0) fail(`content/compare.json: section "${sec.id}" must have at least one row`);
   for (const row of sec.rows) {
+    const groups = Array.isArray(row.featureGroups) ? row.featureGroups : [];
+    for (const gid of groups) {
+      if (!featureReg.allGroupIds.has(gid)) {
+        fail(`content/compare.json: row "${row.en?.cap || '?'}" references unknown featureGroup "${gid}" (not in src/libs/core/featureRegistry.ts)`);
+      }
+    }
+    const hasPendingGroup = groups.some((gid) => featureReg.previewGroups.has(gid));
     for (const l of ['en', 'da']) {
       const r = row[l];
       if (!r || !String(r.cap || '').trim() || !Array.isArray(r.cells) || r.cells.length !== 5) {
@@ -222,6 +280,33 @@ for (const sec of compareData.sections || []) {
       for (const [lvl, badge, detail] of r.cells) {
         if (!VALID_CMP_LEVELS.has(lvl)) fail(`content/compare.json: invalid rating level "${lvl}" in "${r.cap}"`);
         if (!String(badge || '').trim() || !String(detail || '').trim()) fail(`content/compare.json: empty badge or detail in "${r.cap}" (${l})`);
+      }
+    }
+    // Single-Source-of-Truth Gate: automatically downgrade Desk2D cell to 'exp' while its featureGroup is in Preview,
+    // and refuse to build if an 'auto' row mentions a preview-gated command without declaring featureGroups!
+    if (hasPendingGroup) {
+      if (row.en.cells[0][0] !== 'no') {
+        autoGatedCompareRows++;
+        row.en.cells[0] = [
+          'exp',
+          'Preview',
+          `${row.en.cells[0][2]} — Opt-in via Settings → Preview (UI in polish)`,
+        ];
+        row.da.cells[0] = [
+          'exp',
+          'Eksperimentel',
+          `${row.da.cells[0][2]} — Slås til i Settings → Preview (UI under arbejde)`,
+        ];
+      }
+    } else if (row.en.cells[0][0] === 'auto') {
+      const deskText = `${row.en.cap} ${row.en.cells[0][2]}`;
+      const tokens = deskText.match(/\b[A-Z][A-Z0-9]{2,}\b/g) || [];
+      const leaked = tokens.filter((tok) => featureReg.previewCommands.has(tok));
+      if (leaked.length > 0) {
+        const suggested = [...new Set(leaked.map((tok) => featureReg.commandToGroup.get(tok)).filter(Boolean))];
+        fail(
+          `content/compare.json: row "${row.en.cap}" rates Desk2D as "auto" but references preview-gated command(s) [${[...new Set(leaked)].join(', ')}] — add "featureGroups": ${JSON.stringify(suggested)} so desk2d.com automatically reflects featureRegistry.ts`,
+        );
       }
     }
   }
@@ -249,6 +334,10 @@ for (const item of featuresData.items || []) {
   for (const cmd of item.commands || []) {
     if (!commandSet.has(cmd)) fail(`content/features.json: "${item.id}" references unknown command "${cmd}" (not in commands.ts)`);
   }
+  const previewCmds = (item.commands || []).filter((cmd) => featureReg.previewCommands.has(cmd));
+  const coreCmds = (item.commands || []).filter((cmd) => !featureReg.previewCommands.has(cmd));
+  item._previewCommands = previewCmds;
+  item._maturity = previewCmds.length === 0 ? 'core' : (coreCmds.length === 0 ? 'preview' : 'mixed');
   if (item.featured) featuredPersonas.add(item.persona);
 }
 for (const p of VALID_PERSONAS) {
@@ -711,8 +800,15 @@ for (const file of appFiles) {
     if (COOKIE_ACCESS.test(text)) problems.push(`${name}: uses document.cookie`);
     if (/\bcookieStore\b/.test(text)) problems.push(`${name}: uses cookieStore (the Cookie Store API)`);
     if (text.includes('free2dcad_ai_settings_v1')) problems.push(`${name}: contains the AI assistant (online app must be the clean v1 build)`);
-    for (const m of text.matchAll(/["'`](?:https?:)?\/\/([a-z0-9.-]+\.[a-z]{2,})/gi)) {
-      if (!/^(www\.w3\.org|react\.dev)$/i.test(m[1])) problems.push(`${name}: references ${m[1]}`);
+    for (const m of text.matchAll(/["'`]((?:https?:)?\/\/([a-z0-9.-]+\.[a-z]{2,})[^\s"'`<>]*)/gi)) {
+      const fullUrl = m[1];
+      const host = m[2];
+      // Static ISO/PDF-A XMP XML namespace URIs (never fetched; identical in nature to xmlns="http://www.w3.org/2000/svg")
+      const isStaticXmlNamespace =
+        /^http:\/\/(purl\.org\/dc\/elements\/1\.1\/|ns\.adobe\.com\/(xap\/1\.0|pdf\/1\.3)\/)$/i.test(fullUrl);
+      if (!/^(www\.w3\.org|react\.dev)$/i.test(host) && !isStaticXmlNamespace) {
+        problems.push(`${name}: references ${host}`);
+      }
     }
   }
 }
@@ -822,7 +918,7 @@ for (const p of strictPaths) {
 if (demoUrl) {
   const S = ["'self'"], N = ["'none'"];
   const APP_ALLOW = {
-    'default-src': S, 'script-src': [...S, "'unsafe-eval'", "'wasm-unsafe-eval'"], 'style-src': [...S, "'unsafe-inline'"],
+    'default-src': S, 'script-src': [...S, "'wasm-unsafe-eval'"], 'style-src': [...S, "'unsafe-inline'"],
     'img-src': [...S, 'data:', 'blob:'], 'font-src': [...S, 'data:'], 'connect-src': [...S, 'data:', 'blob:'], 'media-src': [...S, 'blob:'],
     'worker-src': [...S, 'blob:'], 'frame-src': [...S, 'blob:'], 'manifest-src': S, 'object-src': N, 'base-uri': S, 'form-action': N, 'frame-ancestors': N,
   };
@@ -869,7 +965,8 @@ checkSourceOfferMatchesPublisher();
 
 const kb = (n) => `${(n / 1024).toFixed(1)} kB`;
 const total = files.reduce((s, f) => s + fs.statSync(f).size, 0);
-console.log(`✔ Derived clean catalog stats from commands.ts: ${stats.commands} commands, ${stats.aliases} aliases`);
+console.log(`✔ Derived clean catalog stats from commands.ts: ${stats.commands} commands (${stats.coreCommands} core, ${stats.previewCommands} preview), ${stats.aliases} aliases`);
+console.log(`✔ Synced featureRegistry.ts (${featureReg.graduatedGroups.size} graduated, ${featureReg.previewGroups.size} preview groups; ${autoGatedCompareRows} compare row(s) auto-marked Preview/Experimental)`);
 if (appFiles.length) console.log(`✔ Online app published at ${demoUrl} (${appFiles.length} files)`);
 console.log(`✔ Built ${files.length} bilingual site files (EN + DA: home, /features/, /changelog/, /feedback/) into website/dist (${kb(total)} total)`);
 console.log('✔ Privacy audit passed: no third-party requests, no cookies, no web storage, no inline scripts/styles');

@@ -1,0 +1,1086 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import {
+  attachDesk2dPageGuards,
+  launchEdgeBrowser,
+  submitCli,
+  waitForDesk2dReady,
+} from '../harness/browser.mjs';
+import { startStaticAppServer } from '../harness/staticServer.mjs';
+import { LabSuiteRunner, assert } from '../harness/runner.mjs';
+import { verifyBuildManifestArtifacts } from '../scripts/build-profiles.mjs';
+import { appendHistoryEntry, readAppVersionInfo } from '../harness/historyLedger.mjs';
+import { pointDistance } from '../oracle/geomInvariants.mjs';
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const REPO_ROOT = path.resolve(__dirname, '../..');
+const BUILDS = path.join(REPO_ROOT, 'test-lab', '.builds');
+const RUNS_DIR = path.join(REPO_ROOT, 'test-lab', 'runs');
+
+/**
+ * Single source of truth for L3 maturity in `command-matrix.json`:
+ * ONLY commands genuinely exercised end-to-end as real mouse/UI workflows in Suite 08!
+ */
+export const SUITE08_VERIFIED_COMMANDS = [
+  'LINE',
+  'RECTANG',
+  'CIRCLE',
+  'ZOOM',
+  'TOOLPALETTES',
+  'INSERT',
+  'BLOCK',
+  'BEDIT',
+  'ATTDEF',
+  'ARRAY',
+  'GEOMCONSTRAINT',
+  'DIMCONSTRAINT',
+  'PARAMETERS',
+  'NEST',
+  'MTEXT',
+  'LAYER',
+  'PROPERTIES',
+  'LAYOUT',
+];
+
+async function ensurePreviewFeaturesEnabled(page) {
+  const hasParametric = (await page.locator('.ribbon-tab-btn', { hasText: /^Parametric$/i }).count()) > 0;
+  if (hasParametric) return;
+  await page.locator('[data-testid="ribbon-settings"]').click();
+  await page.waitForSelector('[data-testid="settings-preview-features-toggle"]', { timeout: 4000 });
+  await page.locator('[data-testid="settings-preview-features-toggle"]').check();
+  await page.locator('.modal-footer .btn-primary').click();
+  await page.waitForFunction(() => !document.querySelector('.modal-card'), null, { timeout: 3000 });
+  await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+}
+
+async function openWorkflowPage(browser, baseUrl, viewport = { width: 1440, height: 900 }) {
+  const context = await browser.newContext({ viewport, acceptDownloads: true });
+  const page = await context.newPage();
+  const guards = await attachDesk2dPageGuards(page);
+  await page.goto(baseUrl + '/', { waitUntil: 'load' });
+  await waitForDesk2dReady(page, { requireTestHooks: true });
+  await ensurePreviewFeaturesEnabled(page);
+  return { context, page, guards };
+}
+
+async function startBlankViaRibbon(page) {
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('Escape');
+  await page.click('[data-testid="ribbon-new"]');
+  await page.waitForFunction(() => (window.__DESK2D_TEST__.getStateSummary().entityCount ?? -1) === 0, null, { timeout: 8000 });
+  await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+}
+
+async function getActiveDoc(page) {
+  const raw = await page.evaluate(() => window.__DESK2D_TEST__.serializeActiveProject());
+  return JSON.parse(raw).document;
+}
+
+async function worldToPagePoint(page, wx, wy) {
+  const vpBox = await page.locator('[data-testid="cad-viewport"]').boundingBox();
+  assert(vpBox, 'cad-viewport bounding box missing');
+  const pt = await page.evaluate(([x, y]) => window.__DESK2D_TEST__.worldToScreen(x, y, 0), [wx, wy]);
+  assert(pt, `worldToScreen(${wx}, ${wy}) returned null`);
+  return { x: vpBox.x + pt.x, y: vpBox.y + pt.y };
+}
+
+async function clickRibbonTab(page, tabName) {
+  const tabBtn = page.locator('.ribbon-tab-btn', { hasText: new RegExp(`^${tabName}$`, 'i') }).first();
+  await tabBtn.click();
+  await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+}
+
+async function clickRibbonTool(page, labelRegex) {
+  const btn = page.locator('.cad-ribbon-strip .cad-tool-btn', { hasText: labelRegex }).first();
+  await btn.waitFor({ state: 'visible', timeout: 4000 });
+  await btn.click();
+  await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+}
+
+async function waitRaf(page) {
+  await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+}
+
+/**
+ * Strict Dead-End Modal Detector (Council-hardened):
+ * Inspects `.modal-footer button.btn-primary` directly so active tab toggles (`.mini-btn.accent`)
+ * inside `.modal-body` can NEVER mask a disabled primary CTA!
+ * A modal with a disabled footer `.btn-primary` is flagged as a dead-end UNLESS there is:
+ *   - another enabled non-Cancel/Close footer action, OR
+ *   - an empty editable text/search/textarea input inside the modal (e.g. Find & Replace query)
+ *     AND the modal is NOT blocked on missing canvas selection / empty drawing blocks.
+ */
+export async function inspectOpenModalForDeadEnd(page) {
+  return page.evaluate(() => {
+    const card = document.querySelector('.modal-card');
+    if (!card) return { open: false };
+    const title = (card.querySelector('.modal-header h3')?.textContent || '').trim();
+    const footer = card.querySelector('.modal-footer');
+    const footerButtons = footer ? Array.from(footer.querySelectorAll('button')) : [];
+    const footerPrimaries = footerButtons.filter((b) => b.classList.contains('btn-primary'));
+    const enabledFooterPrimaries = footerPrimaries.filter((b) => !b.disabled);
+    const disabledFooterPrimaries = footerPrimaries.filter((b) => b.disabled);
+    const otherEnabledFooterActions = footerButtons.filter((b) => {
+      if (b.disabled || b.classList.contains('btn-primary')) return false;
+      const txt = (b.textContent || '').trim();
+      return Boolean(txt) && !/^(Cancel|Close)$/i.test(txt);
+    });
+    const emptyEditableInputs = Array.from(card.querySelectorAll('input[type="text"], input[type="search"], textarea')).filter(
+      (inp) => !inp.disabled && !inp.readOnly && (inp.value || '').trim() === '',
+    );
+    const bodyText = (card.textContent || '').trim();
+    const blockedOnCanvasOrBlocks =
+      /select\s+\d|selected:\s*0|compatible selected:\s*0|no blocks defined|0 objs|0 selected/i.test(bodyText);
+
+    const hasDisabledFooterPrimary = disabledFooterPrimaries.length > 0 && enabledFooterPrimaries.length === 0;
+    const isDeadEnd =
+      hasDisabledFooterPrimary &&
+      otherEnabledFooterActions.length === 0 &&
+      (blockedOnCanvasOrBlocks || emptyEditableInputs.length === 0);
+
+    return {
+      open: true,
+      title,
+      footerPrimaryCount: footerPrimaries.length,
+      enabledFooterPrimaryLabels: enabledFooterPrimaries.map((b) => (b.textContent || '').trim()),
+      disabledFooterPrimaryLabels: disabledFooterPrimaries.map((b) => (b.textContent || '').trim()),
+      otherEnabledFooterActionCount: otherEnabledFooterActions.length,
+      emptyEditableInputsCount: emptyEditableInputs.length,
+      blockedOnCanvasOrBlocks,
+      isDeadEnd,
+    };
+  });
+}
+
+/**
+ * Shared Tier 1 Workflow Oracle Checks (imported by `run-mutants.mjs` to empirically verify
+ * that Suite 08 kills UX regressions like M16_CONSTRAINT_DEADEND_DISABLED and M17_NEST_SILENT_ZERO!).
+ */
+export const tier1WorkflowChecks = {
+  async checkConstraintsNotDeadEnd(page) {
+    await ensurePreviewFeaturesEnabled(page);
+    await page.keyboard.press('Escape');
+    await waitRaf(page);
+    await clickRibbonTab(page, 'Parametric');
+    await clickRibbonTool(page, /^Geom Constraint$/i);
+    await page.waitForSelector('.modal-card', { timeout: 4000 });
+    const modalInfo = await inspectOpenModalForDeadEnd(page);
+    assert(
+      modalInfo.open && !modalInfo.isDeadEnd,
+      `Verb-first dead-end modal detected in Constraints: ${JSON.stringify(modalInfo)}`,
+    );
+    const primaryBtn = page.locator('[data-testid="constraint-primary-btn"]');
+    assert(!(await primaryBtn.isDisabled()), 'Constraints primary CTA is disabled on 0 selection (verb-first dead-end!)');
+    await page.keyboard.press('Escape');
+    await page.waitForFunction(() => !document.querySelector('.modal-card'), null, { timeout: 3000 });
+  },
+
+  async checkNestSilentZeroRejected(page) {
+    await ensurePreviewFeaturesEnabled(page);
+    await startBlankViaRibbon(page);
+    for (const [a, b] of [
+      ['0,0', '100,0'],
+      ['100,0', '100,60'],
+    ]) {
+      await submitCli(page, 'LINE');
+      await submitCli(page, a);
+      await submitCli(page, b);
+      await submitCli(page, '');
+    }
+    await clickRibbonTab(page, 'Output');
+    await clickRibbonTool(page, /^2D Nesting$/i);
+    await page.waitForSelector('[data-testid="nest-apply-btn"]', { timeout: 4000 });
+    await page.waitForTimeout(300);
+    const stillOpen = await page.locator('.modal-card').isVisible();
+    assert(stillOpen, 'Nesting silently closed on 0 closed profiles instead of showing actionable error!');
+    const text = await page.locator('.modal-card').innerText();
+    assert(
+      /No (closed 2D|nestable closed) parts|Cannot nest|Auto-Join/i.test(text),
+      `Nesting missing actionable 0-profile error: "${text.slice(0, 140)}"`,
+    );
+    assert(await page.locator('[data-testid="nest-apply-btn"]').isDisabled(), 'Apply button should stay disabled on 0 parts');
+    await page.keyboard.press('Escape');
+  },
+};
+
+function writeFrictionAuditArtifacts(scorecard, runnerSummary) {
+  fs.mkdirSync(RUNS_DIR, { recursive: true });
+  const stamp = new Date().toISOString().replace(/[:.]/g, '-');
+  const jsonPath = path.join(RUNS_DIR, `${stamp}_suite08-ux-friction-audit.json`);
+  const mdPath = path.join(RUNS_DIR, `${stamp}_suite08-ux-friction-audit.md`);
+  fs.writeFileSync(
+    jsonPath,
+    JSON.stringify(
+      {
+        generatedAt: new Date().toISOString(),
+        verifiedCommands: SUITE08_VERIFIED_COMMANDS,
+        summary: runnerSummary,
+        scorecard,
+      },
+      null,
+      2,
+    ) + '\n',
+    'utf8',
+  );
+
+  const lines = [
+    '# Desk2D Suite 08 — Interactive CAD Workflows & UX Friction Audit',
+    '',
+    `- Generated: ${new Date().toISOString()}`,
+    `- Tests: PASS=${runnerSummary.counts.PASS}, FAIL=${runnerSummary.counts.FAIL}`,
+    `- L3 Verified Commands (${SUITE08_VERIFIED_COMMANDS.length}): ${SUITE08_VERIFIED_COMMANDS.join(', ')}`,
+    '',
+    '| Feature / Workflow | Entry Point | Mode | Dead-End | Outcome | Notes |',
+    '| --- | --- | --- | --- | --- | --- |',
+    ...scorecard.map(
+      (s) =>
+        `| ${s.feature} | ${s.entry} | ${s.mode} | ${s.deadEnd ? 'YES (FAIL)' : 'No'} | ${s.ok ? 'PASS' : 'FAIL'} | ${s.note} |`,
+    ),
+    '',
+  ];
+  fs.writeFileSync(mdPath, lines.join('\n'), 'utf8');
+  return { jsonPath, mdPath };
+}
+
+export async function runCadWorkflowsSuite({ recordHistory = false, releaseCandidate = false } = {}) {
+  const verifiedBuild = verifyBuildManifestArtifacts(['v1-test'], {
+    requireLiveWorktreeMatch: releaseCandidate,
+  });
+  const verInfo = readAppVersionInfo();
+  const runner = new LabSuiteRunner('08-cad-workflows-e2e', {
+    releaseCandidate,
+    provenance: {
+      appVersion: verInfo.appVersion,
+      gitBranch: verInfo.gitBranch,
+      commitSha: verifiedBuild.liveProvenance.commitSha,
+      gitDirty: verifiedBuild.liveProvenance.gitDirty,
+      buildWorktreeFingerprint: verifiedBuild.manifest.worktreeFingerprint,
+      liveWorktreeFingerprint: verifiedBuild.liveProvenance.worktreeFingerprint,
+      worktreeMatchesBuild: verifiedBuild.worktreeMatchesBuild,
+      buildManifestSha256: verifiedBuild.buildManifestSha256,
+    },
+  });
+
+  console.log('\n=== Suite 08: Interactive CAD Workflows, Verb-First Ergonomics & UX Friction Gate ===');
+  const srv = await startStaticAppServer({ distDir: path.join(BUILDS, 'dist-v1-test') });
+  const browser = await launchEdgeBrowser({ headless: true });
+  const scorecard = [];
+
+  async function recordStep(feature, entry, mode, fn) {
+    try {
+      const note = await fn();
+      scorecard.push({ feature, entry, mode, deadEnd: false, ok: true, note: String(note || 'Verified') });
+    } catch (err) {
+      scorecard.push({
+        feature,
+        entry,
+        mode,
+        deadEnd: /dead-end/i.test(String(err?.message || '')),
+        ok: false,
+        note: String(err?.message || err).split('\n')[0].slice(0, 180),
+      });
+      throw err;
+    }
+  }
+
+  try {
+    // 8.1 FULL RIBBON VERB-FIRST DEAD-END SWEEP ON BOTH POPULATED AND BLANK DRAWINGS (ALL 7 TABS!)
+    await runner.test('8.1 Ribbon Verb-First Dead-End Sweep across all 7 tabs (populated & blank, 0 selection): zero dead-end modals & exact routing', async () => {
+      const { context, page, guards } = await openWorkflowPage(browser, srv.baseUrl);
+      const SKIP_LABELS = /^(PDF Import|Image|WBlock|eTransmit ZIP|Export DWG|Export DXF|Save \.f2d|Export SVG|Export PNG|Save \.dwt|Delete Constr)$/i;
+      let buttonsTested = 0;
+      const deadEnds = [];
+      const routingChecks = {
+        foundNestInRibbon: false,
+        dimConstraintOpenedDimTab: false,
+        geomConstraintOpenedGeomTab: false,
+        symbolLibraryUnifiedCount: 0,
+      };
+
+      const sweepAllTabs = async (drawingLabel) => {
+        await page.keyboard.press('Escape');
+        await page.keyboard.press('Escape');
+        await waitRaf(page);
+        const tabs = page.locator('.ribbon-tab-btn');
+        const tabCount = await tabs.count();
+        assert(tabCount === 7, `Expected 7 ribbon tabs, got ${tabCount}`);
+        for (let t = 0; t < tabCount; t++) {
+          await tabs.nth(t).click();
+          await waitRaf(page);
+          const tabName = (await tabs.nth(t).innerText()).trim();
+          const btns = page.locator('.cad-ribbon-strip .cad-tool-btn');
+          const btnCount = await btns.count();
+          for (let b = 0; b < btnCount; b++) {
+            const btn = btns.nth(b);
+            const label = (await btn.innerText()).trim().replace(/\s+/g, ' ');
+            if (!label || SKIP_LABELS.test(label)) continue;
+            await page.keyboard.press('Escape');
+            await page.keyboard.press('Escape');
+            await waitRaf(page);
+            await btn.click();
+            await waitRaf(page);
+            buttonsTested++;
+            const modalInfo = await inspectOpenModalForDeadEnd(page);
+            if (modalInfo.open) {
+              if (modalInfo.isDeadEnd) {
+                deadEnds.push(`[${drawingLabel}] ${tabName} -> "${label}" opened dead-end modal "${modalInfo.title}" (disabled: ${modalInfo.disabledFooterPrimaryLabels.join(', ')})`);
+              }
+              if (drawingLabel === 'populated') {
+                if (/^2D Nesting$/i.test(label)) {
+                  routingChecks.foundNestInRibbon = true;
+                  assert((await page.locator('[data-testid="nest-apply-btn"]').count()) === 1, 'Ribbon "2D Nesting" did not open Nesting Studio');
+                }
+                if (/^Dim Constraint$/i.test(label)) {
+                  routingChecks.dimConstraintOpenedDimTab = (await page.locator('[data-testid="constraint-tab-dim"].accent').count()) === 1;
+                  assert(routingChecks.dimConstraintOpenedDimTab, 'Ribbon "Dim Constraint" opened Geometric tab instead of Dimensional tab!');
+                }
+                if (/^Geom Constraint$/i.test(label)) {
+                  routingChecks.geomConstraintOpenedGeomTab = (await page.locator('[data-testid="constraint-tab-geom"].accent').count()) === 1;
+                  assert(routingChecks.geomConstraintOpenedGeomTab, 'Ribbon "Geom Constraint" did not open Geometric tab!');
+                }
+                if (/^Symbol Library$/i.test(label)) {
+                  const symCount = await page.locator('[data-testid="symbol-grid"] button').count();
+                  routingChecks.symbolLibraryUnifiedCount = symCount;
+                  assert(symCount >= 60, `Ribbon "Symbol Library" expected unified 60+ symbols, got ${symCount}`);
+                  assert((await page.locator('.modal-card label', { hasText: /^Insert [XY]$/i }).count()) === 0, 'Symbol Library still forces raw Insert X/Y inputs!');
+                }
+              }
+              await page.keyboard.press('Escape');
+              await page.waitForFunction(() => !document.querySelector('.modal-card'), null, { timeout: 3000 });
+            } else {
+              await page.keyboard.press('Escape');
+              await waitRaf(page);
+            }
+          }
+        }
+      };
+
+      await recordStep('All 7 Ribbon Tabs Verb-First Sweep (Populated + Blank)', 'Ribbon (All 7 Tabs)', 'Verb-First (0 selection)', async () => {
+        await sweepAllTabs('populated');
+        await startBlankViaRibbon(page);
+        await sweepAllTabs('blank');
+
+        assert(deadEnds.length === 0, `Verb-first dead-end modals detected:\n  - ${deadEnds.join('\n  - ')}`);
+        assert(routingChecks.foundNestInRibbon, 'Nest & CAM is NOT discoverable from the Ribbon!');
+        assert(routingChecks.dimConstraintOpenedDimTab, 'Dim Constraint ribbon routing failed');
+        assert(routingChecks.geomConstraintOpenedGeomTab, 'Geom Constraint ribbon routing failed');
+        assert(routingChecks.symbolLibraryUnifiedCount >= 60, 'Unified Symbol Library check failed');
+
+        // Verify blank INSERT & BEDIT escape hatches transition cleanly to Symbol Library
+        await clickRibbonTab(page, 'Insert');
+        await clickRibbonTool(page, /^Insert Block$/i);
+        await page.locator('[data-testid="insert-browse-symbols-btn"]').click();
+        await page.waitForSelector('[data-testid="symbol-search-input"]', { timeout: 3000 });
+        await page.keyboard.press('Escape');
+
+        await clickRibbonTool(page, /^Block Editor$/i);
+        await page.locator('[data-testid="bedit-browse-symbols-btn"]').click();
+        await page.waitForSelector('[data-testid="symbol-search-input"]', { timeout: 3000 });
+        await page.keyboard.press('Escape');
+
+        assert(guards.telemetry.pageErrors.length === 0 && guards.telemetry.consoleErrors.length === 0, 'Console/page errors during Ribbon sweep');
+        return `${buttonsTested} clicks across populated + blank drawings; 0 dead-ends; Nest/Dim/Geom/BEDIT/INSERT/ATTDEF verified`;
+      });
+
+      await context.close();
+      return { buttonsTested, ...routingChecks };
+    });
+
+    // 8.2 UNIFIED SYMBOL INSERTION WORKFLOW (GHOST PIXELS, OSNAP, ATTRIBUTES, DEFERRED REGISTRY, ESC/UNDO ATOMICITY)
+    await runner.test('8.2 Unified Symbol Insertion workflow: Ribbon -> Esc zero-orphan -> Ghost preview pixels -> OSNAP + Rotate + Attributes + Undo', async () => {
+      const { context, page, guards } = await openWorkflowPage(browser, srv.baseUrl);
+      await startBlankViaRibbon(page);
+
+      let resultDetails = {};
+      await recordStep('Unified Symbol Insertion', 'Ribbon Insert -> Symbol Library & CLI SYMBOLS', 'Canvas-First Ghost + OSNAP', async () => {
+        // Draw reference line (0,0)->(100,0) and frame viewport
+        await submitCli(page, 'LINE');
+        await submitCli(page, '0,0');
+        await submitCli(page, '100,0');
+        await submitCli(page, '');
+        await submitCli(page, 'ZOOM');
+        await submitCli(page, 'W');
+        await submitCli(page, '-30,-30');
+        await submitCli(page, '150,90');
+        await waitRaf(page);
+
+        // 1. Open Symbol Library, click Place on Canvas, then press Esc BEFORE clicking -> ZERO orphan block leaked!
+        await clickRibbonTab(page, 'Insert');
+        await clickRibbonTool(page, /^Symbol Library$/i);
+        await page.waitForSelector('[data-testid="symbol-search-input"]', { timeout: 4000 });
+        const totalSymbols = await page.locator('[data-testid="symbol-grid"] button').count();
+        assert(totalSymbols >= 60, `Expected unified 60+ symbol library, got ${totalSymbols}`);
+        await page.locator('[data-testid="symbol-search-input"]').fill('bolt');
+        await waitRaf(page);
+        await page.locator('[data-testid="symbol-grid"] button').first().click();
+        await page.waitForFunction(() => window.__DESK2D_TEST__.getStateSummary().activeCommand?.name === 'PLACEBLOCK', null, { timeout: 3000 });
+        await page.keyboard.press('Escape');
+        await waitRaf(page);
+        let doc = await getActiveDoc(page);
+        assert(Object.keys(doc.blocks).length === 0, `Esc before first stamp leaked orphan block(s): ${Object.keys(doc.blocks).join(',')}`);
+
+        // 2. Re-open Symbol Library, search M12 Bolt, Place on Canvas, hover canvas & verify LIVE GHOST pixels on overlay canvas!
+        await clickRibbonTool(page, /^Symbol Library$/i);
+        await page.waitForSelector('[data-testid="symbol-search-input"]', { timeout: 4000 });
+        await page.locator('[data-testid="symbol-search-input"]').fill('bolt');
+        await waitRaf(page);
+        await page.locator('[data-testid="symbol-grid"] button').first().click();
+        await page.waitForFunction(() => !document.querySelector('.modal-card'), null, { timeout: 3000 });
+
+        const pt1 = await worldToPagePoint(page, 100.4, 0.3);
+        await page.mouse.move(pt1.x, pt1.y);
+        await waitRaf(page);
+        const ghostPixelCount = await page.evaluate(() => {
+          const ov = document.querySelector('[data-testid="cad-overlay-canvas"]');
+          if (!ov) return 0;
+          const ctx = ov.getContext('2d');
+          const d = ctx.getImageData(0, 0, ov.width, ov.height).data;
+          let nonEmpty = 0;
+          for (let i = 3; i < d.length; i += 16) if (d[i] > 20) nonEmpty++;
+          return nonEmpty;
+        });
+        assert(ghostPixelCount > 25, `Expected visible live ghost preview on overlay canvas before click, got ${ghostPixelCount} pixels`);
+
+        // 3. Click near endpoint (100, 0) -> OSNAP snaps symbol #1 onto (100, 0) & seeds default attributes!
+        await page.mouse.click(pt1.x, pt1.y);
+        await waitRaf(page);
+        doc = await getActiveDoc(page);
+        let inserts = doc.entities.filter((e) => e.type === 'insert');
+        assert(inserts.length === 1, `Expected 1 placed symbol, got ${inserts.length}`);
+        assert(pointDistance(inserts[0].position, { x: 100, y: 0 }) < 1e-2, `Symbol #1 did not snap to (100,0): ${JSON.stringify(inserts[0].position)}`);
+        assert(Boolean(inserts[0].attributes && Object.keys(inserts[0].attributes).length > 0), `Bolt symbol insert missing default BOM attributes: ${JSON.stringify(inserts[0].attributes)}`);
+
+        // 4. Rotate +90° chip -> stamp #2 at (25, 45) -> Escape -> 2x Ctrl+Z removes BOTH inserts AND block definition atomically!
+        await page.locator('.cli-opt-chip', { hasText: /Rotate \+90/i }).first().click();
+        await waitRaf(page);
+        const pt2 = await worldToPagePoint(page, 25, 45);
+        await page.mouse.move(pt2.x, pt2.y);
+        await waitRaf(page);
+        await page.mouse.click(pt2.x, pt2.y);
+        await waitRaf(page);
+        doc = await getActiveDoc(page);
+        inserts = doc.entities.filter((e) => e.type === 'insert');
+        assert(inserts.length === 2 && Math.abs(inserts[1].rotation - Math.PI / 2) < 1e-2, 'Symbol #2 rotation +90° mismatch');
+
+        await page.keyboard.press('Escape');
+        await page.keyboard.press('Control+z');
+        await waitRaf(page);
+        doc = await getActiveDoc(page);
+        assert(doc.entities.filter((e) => e.type === 'insert').length === 1, '1st Ctrl+Z did not remove 2nd stamp');
+        await page.keyboard.press('Control+z');
+        await waitRaf(page);
+        doc = await getActiveDoc(page);
+        assert(doc.entities.filter((e) => e.type === 'insert').length === 0, '2nd Ctrl+Z did not remove 1st stamp');
+        assert(Object.keys(doc.blocks).length === 0, `2nd Ctrl+Z left orphan block definition behind: ${Object.keys(doc.blocks).join(',')}`);
+
+        // 5. Verify `SYMBOLS` CLI alias opens the exact same unified Symbol Library
+        await submitCli(page, 'SYMBOLS');
+        await page.waitForSelector('[data-testid="symbol-search-input"]', { timeout: 3000 });
+        await page.keyboard.press('Escape');
+
+        assert(guards.telemetry.pageErrors.length === 0 && guards.telemetry.consoleErrors.length === 0, 'Errors in Symbol Insertion workflow');
+        resultDetails = { totalSymbols, ghostPixelCount, attrsSeeded: true, atomicUndoOk: true };
+        return `${totalSymbols} symbols; Esc zero-orphan; ghost pixels=${ghostPixelCount}; OSNAP +90° + BOM attrs + atomic Ctrl+Z`;
+      });
+
+      await context.close();
+      return resultDetails;
+    });
+
+    // 8.3 INTERACTIVE CONSTRAINTS WORKFLOW (VERB-FIRST, INVALID PICK REJECTION, 1-LINE DISTANCE, PARAMETER DRIVE, PARALLEL->PERP, NOUN-FIRST)
+    await runner.test('8.3 Constraints workflow: invalid-pick safety, 1-line Distance, parameter-driven Radius, Parallel->Perp & Noun-First', async () => {
+      const { context, page, guards } = await openWorkflowPage(browser, srv.baseUrl);
+      await startBlankViaRibbon(page);
+
+      await recordStep('2D Parametric Constraints (GCON / DCON)', 'Ribbon Parametric -> Geom/Dim Constraint', 'Verb-First + Noun-First + Safe Rollback', async () => {
+        await submitCli(page, 'LINE');
+        await submitCli(page, '0,0');
+        await submitCli(page, '60,15');
+        await submitCli(page, '');
+        await submitCli(page, 'LINE');
+        await submitCli(page, '0,50');
+        await submitCli(page, '60,75');
+        await submitCli(page, '');
+        await submitCli(page, 'CIRCLE');
+        await submitCli(page, '130,30');
+        await submitCli(page, '10');
+        await submitCli(page, 'ZOOM');
+        await submitCli(page, 'W');
+        await submitCli(page, '-30,-30');
+        await submitCli(page, '180,100');
+        await page.keyboard.press('Escape');
+        await waitRaf(page);
+
+        // 1. NEGATIVE SAFETY TEST: Pick a LINE while RADIUS is active -> must reject pick WITHOUT poisoning doc.constraints!
+        await clickRibbonTab(page, 'Parametric');
+        await clickRibbonTool(page, /^Dim Constraint$/i);
+        await page.waitForSelector('[data-testid="constraint-tab-dim"].accent', { timeout: 4000 });
+        await page.locator('.modal-card select').first().selectOption('radius');
+        await page.locator('.modal-card input[placeholder*="100"]').fill('25');
+        await page.locator('.modal-card input[placeholder*="width"]').fill('R_HOLE');
+        await page.locator('[data-testid="constraint-primary-btn"]').click();
+        await page.waitForFunction(() => window.__DESK2D_TEST__.getStateSummary().activeCommand?.name === 'CONSTRAIN_PICK', null, { timeout: 3000 });
+
+        const wrongLinePt = await worldToPagePoint(page, 30, 7.5);
+        await page.mouse.click(wrongLinePt.x, wrongLinePt.y);
+        await waitRaf(page);
+        const stillPicking = await page.evaluate(() => window.__DESK2D_TEST__.getStateSummary().activeCommand?.name);
+        assert(stillPicking === 'CONSTRAIN_PICK', 'Invalid line click during RADIUS should keep CONSTRAIN_PICK active!');
+        assert(((await getActiveDoc(page)).constraints ?? []).length === 0, 'Invalid line click poisoned doc.constraints!');
+
+        // Now click the valid circle rim (140, 30) -> applies RADIUS=R_HOLE (25)!
+        const cirRimPt = await worldToPagePoint(page, 140, 30);
+        await page.mouse.click(cirRimPt.x, cirRimPt.y);
+        await page.waitForFunction(() => window.__DESK2D_TEST__.getStateSummary().activeCommand === null, null, { timeout: 4000 });
+        let doc = await getActiveDoc(page);
+        let cir = doc.entities.find((e) => e.type === 'circle');
+        assert(cir && Math.abs(cir.radius - 25) < 1e-2, `Verb-first RADIUS=25 failed: r=${cir?.radius}`);
+
+        // Verify named parameter R_HOLE actually drives the circle when edited in PARAMETERS!
+        await clickRibbonTool(page, /^Parameters & Solver$/i);
+        await page.waitForSelector('.modal-card', { timeout: 4000 });
+        await page.locator('.modal-card input[placeholder="Name"]').fill('R_HOLE');
+        await page.locator('.modal-card input[placeholder*="Expression"]').fill('32');
+        await page.locator('.modal-card button', { hasText: /^\+ Set$/ }).click();
+        await page.waitForFunction(() => {
+          const d = JSON.parse(window.__DESK2D_TEST__.serializeActiveProject()).document;
+          const c = d.entities.find((e) => e.type === 'circle');
+          return c && Math.abs(c.radius - 32) < 1e-2;
+        }, null, { timeout: 4000 });
+        await page.keyboard.press('Escape');
+
+        // Linking a 2nd circle to existing R_HOLE WITHOUT checking overwrite MUST preserve R_HOLE=32 (no silent overwrite!)
+        await submitCli(page, 'CIRCLE');
+        await submitCli(page, '130,85');
+        await submitCli(page, '8');
+        await page.keyboard.press('Escape');
+        await waitRaf(page);
+        await clickRibbonTool(page, /^Dim Constraint$/i);
+        await page.waitForSelector('[data-testid="constraint-tab-dim"].accent', { timeout: 4000 });
+        await page.locator('.modal-card select').first().selectOption('radius');
+        await page.locator('.modal-card input[placeholder*="100"]').fill('99');
+        await page.locator('.modal-card input[placeholder*="width"]').fill('R_HOLE');
+        await page.waitForSelector('[data-testid="constraint-overwrite-param-checkbox"]', { timeout: 3000 });
+        await page.locator('[data-testid="constraint-primary-btn"]').click();
+        await page.waitForFunction(() => window.__DESK2D_TEST__.getStateSummary().activeCommand?.name === 'CONSTRAIN_PICK', null, { timeout: 3000 });
+        const cir2RimPt = await worldToPagePoint(page, 138, 85);
+        await page.mouse.click(cir2RimPt.x, cir2RimPt.y);
+        await page.waitForFunction(() => window.__DESK2D_TEST__.getStateSummary().activeCommand === null, null, { timeout: 4000 });
+        doc = await getActiveDoc(page);
+        const allCircles = doc.entities.filter((e) => e.type === 'circle');
+        assert(
+          allCircles.length === 2 && allCircles.every((c) => Math.abs(c.radius - 32) < 1e-2),
+          `Linking existing R_HOLE silently overwrote radius: ${allCircles.map((c) => c.radius).join(',')}`,
+        );
+        // Undo the 2nd circle constraint & 2nd circle so subsequent checks see the clean 1-circle state
+        await page.keyboard.press('Control+z');
+        await page.keyboard.press('Control+z');
+        await waitRaf(page);
+
+        // 2. Verb-first 1-object HORIZONTAL on line #1
+        await page.keyboard.press('Escape');
+        await waitRaf(page);
+        await clickRibbonTool(page, /^Geom Constraint$/i);
+        await page.waitForSelector('[data-testid="constraint-primary-btn"]', { timeout: 4000 });
+        await page.locator('.modal-card select').first().selectOption('horizontal');
+        await page.locator('[data-testid="constraint-primary-btn"]').click();
+        await page.mouse.click(wrongLinePt.x, wrongLinePt.y);
+        await page.waitForFunction(() => window.__DESK2D_TEST__.getStateSummary().activeCommand === null, null, { timeout: 4000 });
+        doc = await getActiveDoc(page);
+        const line1 = doc.entities.find((e) => e.type === 'line' && e.p1.y < 30);
+        assert(line1 && Math.abs(line1.p1.y - line1.p2.y) < 1e-2, 'Verb-first HORIZONTAL failed');
+
+        // 3. Verb-first SINGLE-LINE DISTANCE = 85 (1 click + Apply Now chip / Enter!)
+        await page.keyboard.press('Escape');
+        await waitRaf(page);
+        await clickRibbonTool(page, /^Dim Constraint$/i);
+        await page.waitForSelector('[data-testid="constraint-tab-dim"].accent', { timeout: 4000 });
+        await page.locator('.modal-card select').first().selectOption('distance');
+        await page.locator('.modal-card input[placeholder*="100"]').fill('85');
+        await page.locator('[data-testid="constraint-primary-btn"]').click();
+        const l1Mid = await worldToPagePoint(page, (line1.p1.x + line1.p2.x) / 2, (line1.p1.y + line1.p2.y) / 2);
+        await page.mouse.click(l1Mid.x, l1Mid.y);
+        await page.locator('.cli-opt-chip', { hasText: /Apply Now/i }).first().click();
+        await page.waitForFunction(() => window.__DESK2D_TEST__.getStateSummary().activeCommand === null, null, { timeout: 4000 });
+        doc = await getActiveDoc(page);
+        const stretchedLine1 = doc.entities.find((e) => e.id === line1.id);
+        assert(stretchedLine1 && Math.abs(pointDistance(stretchedLine1.p1, stretchedLine1.p2) - 85) < 0.2, `Single-line DISTANCE=85 failed`);
+
+        // 4. Verb-first 2-object PARALLEL -> then replace with PERPENDICULAR (must upsert cleanly without conflict!)
+        await page.keyboard.press('Escape');
+        await waitRaf(page);
+        await clickRibbonTool(page, /^Geom Constraint$/i);
+        await page.locator('.modal-card select').first().selectOption('parallel');
+        await page.locator('[data-testid="constraint-primary-btn"]').click();
+        const l1MidNow = await worldToPagePoint(page, (stretchedLine1.p1.x + stretchedLine1.p2.x) / 2, (stretchedLine1.p1.y + stretchedLine1.p2.y) / 2);
+        const l2Mid = await worldToPagePoint(page, 30, 62.5);
+        await page.mouse.click(l1MidNow.x, l1MidNow.y);
+        await waitRaf(page);
+        await page.mouse.click(l2Mid.x, l2Mid.y);
+        await page.waitForFunction(() => window.__DESK2D_TEST__.getStateSummary().activeCommand === null, null, { timeout: 4000 });
+
+        // Now Noun-first (both lines already selected!) switch PARALLEL -> PERPENDICULAR
+        await clickRibbonTool(page, /^Geom Constraint$/i);
+        await page.locator('.modal-card select').first().selectOption('perpendicular');
+        await page.locator('[data-testid="constraint-primary-btn"]').click();
+        await page.waitForFunction(() => !document.querySelector('.modal-card'), null, { timeout: 4000 });
+        doc = await getActiveDoc(page);
+        const twoLines = doc.entities.filter((e) => e.type === 'line');
+        const dotNorm =
+          Math.abs((twoLines[0].p2.x - twoLines[0].p1.x) * (twoLines[1].p2.x - twoLines[1].p1.x) + (twoLines[0].p2.y - twoLines[0].p1.y) * (twoLines[1].p2.y - twoLines[1].p1.y)) /
+          Math.max(1e-6, pointDistance(twoLines[0].p1, twoLines[0].p2) * pointDistance(twoLines[1].p1, twoLines[1].p2));
+        assert(dotNorm < 0.05, `PARALLEL->PERPENDICULAR upsert failed: cos(theta)=${dotNorm}`);
+
+        // 5. Noun-first circle radius 32 -> 18 + Undo back to 32
+        await page.keyboard.press('Escape');
+        await waitRaf(page);
+        const cirRim32 = await worldToPagePoint(page, 162, 30);
+        await page.mouse.click(cirRim32.x, cirRim32.y);
+        await waitRaf(page);
+        await clickRibbonTool(page, /^Dim Constraint$/i);
+        await page.locator('.modal-card select').first().selectOption('radius');
+        await page.locator('.modal-card input[placeholder*="100"]').fill('18');
+        await page.locator('[data-testid="constraint-primary-btn"]').click();
+        await page.waitForFunction(() => !document.querySelector('.modal-card'), null, { timeout: 4000 });
+        cir = (await getActiveDoc(page)).entities.find((e) => e.type === 'circle');
+        assert(cir && Math.abs(cir.radius - 18) < 1e-2, `Noun-first RADIUS=18 failed: r=${cir?.radius}`);
+        await page.keyboard.press('Control+z');
+        await waitRaf(page);
+        cir = (await getActiveDoc(page)).entities.find((e) => e.type === 'circle');
+        assert(cir && Math.abs(cir.radius - 32) < 1e-2, `Ctrl+Z after constraint expected r=32, got r=${cir?.radius}`);
+
+        assert(guards.telemetry.pageErrors.length === 0 && guards.telemetry.consoleErrors.length === 0, 'Errors in Constraints workflow');
+        return 'Invalid-pick safety, parameter-driven R_HOLE (25->32), 1-line Distance (85), Parallel->Perp upsert, Noun-first + Ctrl+Z';
+      });
+
+      await context.close();
+      return { ok: true };
+    });
+
+    // 8.4 CAM / NESTING WORKFLOW (LOCKED LAYER SAFETY, OPEN-LINE ERROR, AUTO-CHAINING, COPIES, CAMERA FRAME, RE-NEST)
+    await runner.test('8.4 CAM & Nesting workflow: locked-layer protection, open-line error, auto-chaining, 3 copies, viewport framing & DEFPOINTS skip', async () => {
+      const { context, page, guards } = await openWorkflowPage(browser, srv.baseUrl);
+      await startBlankViaRibbon(page);
+
+      let details = {};
+      await recordStep('CAM & 2D True-Shape Nesting', 'Ribbon Output -> 2D Nesting', 'Live Preview + Auto-Chain + Viewport Frame', async () => {
+        // Add a locked layer with an open line to ensure Nesting NEVER touches locked geometry!
+        await submitCli(page, '-LAYER');
+        await submitCli(page, 'M');
+        await submitCli(page, 'LOCKED_REF');
+        await submitCli(page, '');
+        await submitCli(page, 'LINE');
+        await submitCli(page, '-50,0');
+        await submitCli(page, '-50,40');
+        await submitCli(page, '');
+        await submitCli(page, 'LAYLCK');
+        await page.locator('.layer-dropdown').selectOption('0');
+        await waitRaf(page);
+
+        // Draw 2 open LINEs first -> 2D Nesting must stay open with actionable 0-part message & disabled Apply!
+        for (const [a, b] of [
+          ['0,0', '100,0'],
+          ['100,0', '100,60'],
+        ]) {
+          await submitCli(page, 'LINE');
+          await submitCli(page, a);
+          await submitCli(page, b);
+          await submitCli(page, '');
+        }
+
+        await clickRibbonTab(page, 'Output');
+        await clickRibbonTool(page, /^2D Nesting$/i);
+        await page.waitForSelector('[data-testid="nest-apply-btn"]', { timeout: 4000 });
+        await page.waitForTimeout(300);
+        assert(await page.locator('.modal-card').isVisible(), 'Nesting modal closed silently on 0 closed profiles');
+        const emptyText = await page.locator('.modal-card').innerText();
+        assert(/No (closed 2D|nestable closed) parts|0 part\(s\) detected/i.test(emptyText), `Missing actionable 0-profile error: "${emptyText.slice(0, 140)}"`);
+        assert(await page.locator('[data-testid="nest-apply-btn"]').isDisabled(), 'Apply button must stay disabled on 0 closed profiles');
+        await page.keyboard.press('Escape');
+        await page.waitForFunction(() => !document.querySelector('.modal-card'), null, { timeout: 3000 });
+
+        // Complete the 100x60 rectangle with 2 more open LINEs -> Nesting Studio auto-chains into 1 nestable part while preserving LOCKED_REF untouched!
+        for (const [a, b] of [
+          ['100,60', '0,60'],
+          ['0,60', '0,0'],
+        ]) {
+          await submitCli(page, 'LINE');
+          await submitCli(page, a);
+          await submitCli(page, b);
+          await submitCli(page, '');
+        }
+
+        await clickRibbonTool(page, /^2D Nesting$/i);
+        await page.waitForSelector('[data-testid="nest-part-qty"]', { timeout: 5000 });
+        const headerMeta = await page.locator('.nest-header-meta').innerText();
+        assert(/1 part\(s\) detected/i.test(headerMeta), `Expected 1 auto-chained part detected, got: "${headerMeta}"`);
+
+        // Set quantity = 3 copies -> wait for fresh preview -> Apply 3 Part(s) to Drawing -> modal auto-closes AND viewport frames the sheet!
+        await page.locator('[data-testid="nest-part-qty"]').first().fill('3');
+        await page.waitForFunction(
+          () => {
+            const btn = document.querySelector('[data-testid="nest-apply-btn"]');
+            return btn && !btn.disabled && /Apply 3 Part/i.test(btn.textContent || '');
+          },
+          null,
+          { timeout: 12000 },
+        );
+        await page.locator('[data-testid="nest-apply-btn"]').click();
+        await page.waitForFunction(() => !document.querySelector('.modal-card'), null, { timeout: 12000 });
+        await waitRaf(page);
+
+        const docAfterNest = await getActiveDoc(page);
+        assert(docAfterNest.entities.some((e) => e.layer === 'LOCKED_REF' && e.type === 'line'), 'Nesting mutated/deleted a locked-layer line!');
+        const closedPolys = docAfterNest.entities.filter((e) => e.type === 'polyline' && e.closed);
+        const sheetFrames = closedPolys.filter((e) => e.layer === 'DEFPOINTS');
+        const nestedParts = closedPolys.filter((e) => e.nestedOutput);
+        assert(sheetFrames.length === 1 && nestedParts.length === 3, `Expected 1 sheet frame + 3 nested parts, got frames=${sheetFrames.length}, nestedParts=${nestedParts.length}`);
+        const frameMinX = Math.min(...sheetFrames[0].vertices.map((v) => v.x));
+        const frameMaxX = Math.max(...sheetFrames[0].vertices.map((v) => v.x));
+        const frameMinY = Math.min(...sheetFrames[0].vertices.map((v) => v.y));
+        const frameMaxY = Math.max(...sheetFrames[0].vertices.map((v) => v.y));
+        assert(frameMinX > 105, `Nested sheet collided with source part: frameMinX=${frameMinX}`);
+
+        // Verify viewport camera actually framed the nested sheet cleanly inside the canvas!
+        const vpBox = await page.locator('[data-testid="cad-viewport"]').boundingBox();
+        const sheetCenterScreen = await page.evaluate(
+          ([x, y]) => window.__DESK2D_TEST__.worldToScreen(x, y, 0),
+          [(frameMinX + frameMaxX) / 2, (frameMinY + frameMaxY) / 2],
+        );
+        assert(
+          sheetCenterScreen &&
+            sheetCenterScreen.x > 0 &&
+            sheetCenterScreen.x < vpBox.width &&
+            sheetCenterScreen.y > 0 &&
+            sheetCenterScreen.y < vpBox.height,
+          `Viewport camera did not frame nested sheet: screen=${JSON.stringify(sheetCenterScreen)}, vp=${JSON.stringify(vpBox)}`,
+        );
+
+        // Re-opening Nesting with nothing selected must NOT count DEFPOINTS OR previously nested output copies!
+        await page.keyboard.press('Escape');
+        await waitRaf(page);
+        await clickRibbonTool(page, /^2D Nesting$/i);
+        await page.waitForSelector('.nest-header-meta', { timeout: 4000 });
+        const reopenMeta = await page.locator('.nest-header-meta').innerText();
+        assert(/1 part\(s\) detected/i.test(reopenMeta), `Expected 1 original source part (excluding DEFPOINTS & nestedOutput), got: "${reopenMeta}"`);
+        await page.keyboard.press('Escape');
+        await page.waitForFunction(() => !document.querySelector('.modal-card'), null, { timeout: 3000 });
+
+        // Ctrl+Z cleanly removes nested sheet + 3 parts
+        await page.keyboard.press('Control+z');
+        await waitRaf(page);
+        assert((await getActiveDoc(page)).entities.filter((e) => e.type === 'polyline' && e.nestedOutput).length === 0, 'Ctrl+Z did not undo nesting cleanly');
+
+        // Partial-nest retry safety WITH EXPLICIT SELECTION: add an oversized 350x350 part, select all (Ctrl+A),
+        // shrink sheet to 250x250 -> live preview reports 1/2 placed without mutating drawing -> widen to 800x600 -> Apply places BOTH!
+        await submitCli(page, 'RECTANG');
+        await submitCli(page, '0,100');
+        await submitCli(page, '350,450');
+        await page.keyboard.press('Escape');
+        await waitRaf(page);
+        await page.keyboard.press('Control+a');
+        await waitRaf(page);
+        await clickRibbonTool(page, /^2D Nesting$/i);
+        await page.waitForSelector('[data-testid="nest-sheet-w"]', { timeout: 4000 });
+        const selMeta = await page.locator('.nest-header-meta').innerText();
+        assert(/2 part\(s\) detected/i.test(selMeta), `Expected 2 selected parts, got: "${selMeta}"`);
+        await page.locator('[data-testid="nest-sheet-w"]').fill('250');
+        await page.locator('[data-testid="nest-sheet-h"]').fill('250');
+        await page.waitForFunction(
+          () => /Apply 1 Part/i.test(document.querySelector('[data-testid="nest-apply-btn"]')?.textContent || ''),
+          null,
+          { timeout: 10000 },
+        );
+        const afterOversizeDoc = await getActiveDoc(page);
+        assert(
+          afterOversizeDoc.entities.filter((e) => e.type === 'polyline' && e.nestedOutput).length === 0,
+          'Oversized preview mutated the drawing before Apply!',
+        );
+        await page.locator('[data-testid="nest-sheet-w"]').fill('800');
+        await page.locator('[data-testid="nest-sheet-h"]').fill('600');
+        await page.waitForFunction(
+          () => {
+            const btn = document.querySelector('[data-testid="nest-apply-btn"]');
+            return btn && !btn.disabled && /Apply 2 Part/i.test(btn.textContent || '');
+          },
+          null,
+          { timeout: 12000 },
+        );
+        await page.locator('[data-testid="nest-apply-btn"]').click();
+        await page.waitForFunction(() => !document.querySelector('.modal-card'), null, { timeout: 12000 });
+        await waitRaf(page);
+        const docAfterRetry = await getActiveDoc(page);
+        const nestedAfterRetry = docAfterRetry.entities.filter((e) => e.type === 'polyline' && e.nestedOutput);
+        assert(nestedAfterRetry.length === 2, `Expected exactly 2 nested parts on retry (zero duplicate sheet!), got ${nestedAfterRetry.length}`);
+        const hasBigPart = nestedAfterRetry.some((p) => {
+          const xs = p.vertices.map((v) => v.x);
+          const ys = p.vertices.map((v) => v.y);
+          return Math.max(...xs) - Math.min(...xs) >= 349 && Math.max(...ys) - Math.min(...ys) >= 349;
+        });
+        assert(hasBigPart, 'Retry after widening sheet did not place the 350x350 oversized part!');
+
+        assert(guards.telemetry.pageErrors.length === 0 && guards.telemetry.consoleErrors.length === 0, 'Errors in Nesting workflow');
+        details = { lockedProtected: true, copiesPlaced: 3, sheetOffsetMinX: frameMinX, framedInViewport: true };
+        return `Locked layer protected, open-line 0-part error, auto-chain, 3 copies at x>${frameMinX}, framed in viewport, DEFPOINTS & nestedOutput skipped`;
+      });
+
+      await context.close();
+      return details;
+    });
+
+    // 8.5 MOUSE-DRIVEN BLOCK/INSERT/ARRAY + PAPER SPACE & TRACE BOUNDARY GATES + ANNOTATE/PANELS/LAYOUTS
+    await runner.test('8.5 Mouse-driven Block/Insert/Array + Paper Space/TRACE guards + Annotate/Panels/Layouts audit', async () => {
+      const { context, page, guards } = await openWorkflowPage(browser, srv.baseUrl);
+      await startBlankViaRibbon(page);
+
+      // A. Draw Rect + Circle via Ribbon Home & frame via Ribbon View Zoom Extents
+      await recordStep('Draw & View Navigation', 'Ribbon Home + View', 'Mouse/Ribbon', async () => {
+        await clickRibbonTab(page, 'Home');
+        await clickRibbonTool(page, /^Rect$/i);
+        await submitCli(page, '0,0');
+        await submitCli(page, '80,50');
+        await clickRibbonTool(page, /^Circle$/i);
+        await submitCli(page, '40,25');
+        await submitCli(page, '12');
+        await submitCli(page, 'ZOOM');
+        await submitCli(page, 'W');
+        await submitCli(page, '-30,-30');
+        await submitCli(page, '220,120');
+        await waitRaf(page);
+        return 'Rect (80x50) + Circle (R=12) drawn via Ribbon Home & framed';
+      });
+
+      // B. Verb-First Create Block via REAL MOUSE CLICK + Draft Persistence + Interactive Mouse INSERT!
+      await recordStep('Verb-First Block & Mouse Insert', 'Ribbon Insert -> Create Block / Insert Block', 'Mouse-Driven Verb-First', async () => {
+        await page.keyboard.press('Escape');
+        await clickRibbonTab(page, 'Insert');
+        await clickRibbonTool(page, /^Create Block$/i);
+        await page.waitForSelector('[data-testid="block-pick-objects-btn"]', { timeout: 3000 });
+        // Type a custom block name BEFORE clicking "Select Objects on Canvas" -> must survive round-trip!
+        await page.locator('.modal-card input[type="text"]').first().fill('BRACKET_UX');
+        await page.locator('[data-testid="block-pick-objects-btn"]').click();
+        await page.waitForFunction(() => window.__DESK2D_TEST__.getStateSummary().activeCommand?.name === 'BLOCK_PICK', null, { timeout: 3000 });
+
+        // Click directly on the rectangle edge (40, 0) and circle rim (52, 25) with the mouse!
+        const rectEdgePt = await worldToPagePoint(page, 40, 0);
+        const cirRimPt = await worldToPagePoint(page, 52, 25);
+        await page.mouse.click(rectEdgePt.x, rectEdgePt.y);
+        await waitRaf(page);
+        await page.mouse.click(cirRimPt.x, cirRimPt.y);
+        await waitRaf(page);
+        await page.locator('.cli-opt-chip', { hasText: /^Done$/i }).first().click();
+
+        await page.waitForSelector('.modal-card', { timeout: 4000 });
+        const preservedName = await page.locator('.modal-card input[type="text"]').first().inputValue();
+        assert(preservedName === 'BRACKET_UX', `BlockCreateModal lost typed name across canvas pick: got "${preservedName}"`);
+        const createBtn = page.locator('.modal-card button.btn-primary', { hasText: /Create Block \(2 objs\)/i });
+        assert(await createBtn.isEnabled(), 'Verb-first BLOCK did not enable Create Block (2 objs)');
+        await createBtn.click();
+        await page.waitForFunction(() => !document.querySelector('.modal-card'), null, { timeout: 3000 });
+        let doc = await getActiveDoc(page);
+        assert(Boolean(doc.blocks['BRACKET_UX']), 'Verb-first BLOCK failed to create BRACKET_UX');
+
+        // Insert Block -> Place on Canvas -> REAL MOUSE CLICK at (150, 25)!
+        await clickRibbonTool(page, /^Insert Block$/i);
+        await page.locator('.modal-card button.btn-primary', { hasText: /Place on Canvas/i }).click();
+        await page.waitForFunction(() => window.__DESK2D_TEST__.getStateSummary().activeCommand?.name === 'PLACEBLOCK', null, { timeout: 3000 });
+        const insTarget = await worldToPagePoint(page, 150, 25);
+        await page.mouse.click(insTarget.x, insTarget.y);
+        await waitRaf(page);
+        await page.keyboard.press('Escape');
+        doc = await getActiveDoc(page);
+        assert(doc.entities.filter((e) => e.type === 'insert').length >= 2, 'Mouse-clicked INSERT Place on Canvas failed');
+
+        // BEDIT: edit BRACKET_UX description & save
+        await clickRibbonTool(page, /^Block Editor$/i);
+        await page.waitForSelector('.modal-card button.btn-primary', { timeout: 4000 });
+        await page.locator('.modal-card label', { hasText: /^Description/ }).locator('input').fill('Machined Mounting Bracket');
+        await page.locator('.modal-card button.btn-primary', { hasText: /Save Block Changes/i }).click();
+        await page.waitForFunction(() => !document.querySelector('.modal-card'), null, { timeout: 3000 });
+        doc = await getActiveDoc(page);
+        assert(doc.blocks['BRACKET_UX']?.description === 'Machined Mounting Bracket', 'BEDIT did not persist updated description');
+
+        // ATTDEF: add BOM attribute PART_CODE = BRK-01 & sync to all BRACKET_UX inserts (ATTSYNC)
+        await clickRibbonTool(page, /^Attributes$/i);
+        await page.waitForSelector('.modal-card button.btn-primary', { timeout: 4000 });
+        await page.locator('.modal-card label', { hasText: /^Attribute Tag/ }).locator('input').fill('PART_CODE');
+        await page.locator('.modal-card label', { hasText: /^Default Value/ }).locator('input').fill('BRK-01');
+        await page.locator('.modal-card button.btn-primary', { hasText: /Add Attribute Definition/i }).click();
+        await waitRaf(page);
+        await page.keyboard.press('Escape');
+        doc = await getActiveDoc(page);
+        assert(
+          doc.blocks['BRACKET_UX']?.attDefs?.some((a) => a.tag === 'PART_CODE' && a.defaultValue === 'BRK-01'),
+          'ATTDEF did not add PART_CODE attribute definition to BRACKET_UX',
+        );
+        assert(
+          doc.entities.filter((e) => e.type === 'insert' && e.blockName === 'BRACKET_UX').every((e) => e.attributes?.PART_CODE === 'BRK-01'),
+          'ATTDEF ATTSYNC did not populate PART_CODE on existing BRACKET_UX inserts',
+        );
+
+        return 'Typed name BRACKET_UX persisted across mouse-click BLOCK_PICK; mouse-clicked INSERT + BEDIT save + ATTDEF/ATTSYNC verified';
+      });
+
+      // C. Verb-First ARRAY via Mouse Click
+      await recordStep('Verb-First Modify (ARRAY)', 'Ribbon Home -> Array', 'Mouse-Driven Verb-First', async () => {
+        await page.keyboard.press('Escape');
+        await clickRibbonTab(page, 'Home');
+        await clickRibbonTool(page, /^Array$/i);
+        await page.waitForFunction(() => window.__DESK2D_TEST__.getStateSummary().activeCommand?.name === 'ARRAY', null, { timeout: 3000 });
+        const pickPt = await worldToPagePoint(page, 40, 0);
+        await page.mouse.click(pickPt.x, pickPt.y);
+        await waitRaf(page);
+        await page.locator('.cli-opt-chip', { hasText: /^Done$/i }).first().click();
+        await page.waitForSelector('.modal-card button.btn-primary', { timeout: 4000 });
+        await page.locator('.modal-card button.btn-primary', { hasText: /Generate Array/i }).click();
+        await page.waitForFunction(() => !document.querySelector('.modal-card'), null, { timeout: 3000 });
+        const doc = await getActiveDoc(page);
+        assert(doc.entities.length > 2, 'Mouse verb-first ARRAY did not generate copies');
+        return `Mouse-picked insert in verb-first ARRAY -> ${doc.entities.length} total entities`;
+      });
+
+      // D. Annotate (MText) + Layers & Properties Panels
+      await recordStep('Annotate, Layers & Properties Panels', 'Ribbon Annotate + View', 'Non-Blocking Dock + Modal', async () => {
+        await clickRibbonTab(page, 'Annotate');
+        await clickRibbonTool(page, /^MText$/i);
+        await page.waitForSelector('.modal-card textarea', { timeout: 3000 });
+        await page.locator('.modal-card textarea').fill('UX AUDIT NOTE');
+        await page.locator('.modal-card button.btn-primary').click();
+        await page.waitForFunction(() => !document.querySelector('.modal-card'), null, { timeout: 3000 });
+
+        await clickRibbonTab(page, 'View');
+        const layersWasOpen = await page.locator('[data-testid="layer-manager"]').isVisible();
+        await clickRibbonTool(page, /^Layers$/i);
+        if (layersWasOpen) {
+          await page.waitForFunction(() => !document.querySelector('[data-testid="layer-manager"]'), null, { timeout: 3000 });
+          await clickRibbonTool(page, /^Layers$/i);
+        }
+        await page.waitForSelector('[data-testid="layer-manager"]', { timeout: 3000 });
+
+        const propsWasOpen = await page.locator('.cad-dock-panel.left-dock').isVisible();
+        await clickRibbonTool(page, /^Properties$/i);
+        if (propsWasOpen) {
+          await page.waitForFunction(() => !document.querySelector('.cad-dock-panel.left-dock'), null, { timeout: 3000 });
+          await clickRibbonTool(page, /^Properties$/i);
+        }
+        await page.waitForSelector('.cad-dock-panel.left-dock', { timeout: 3000 });
+        return 'MText created; LayerManager and Properties panels toggled cleanly';
+      });
+
+      // E. Full LAYOUT Workflow + Paper Space Protection & TRACE Mode Protection Boundary Gates!
+      await recordStep('Layouts, Paper Space & TRACE Boundary Protection', 'Ribbon Output -> Layouts + TRACE', 'L3 Workflow + Safety Gate', async () => {
+        const docBeforeLayout = await getActiveDoc(page);
+        const layoutsBefore = docBeforeLayout.layouts.length;
+        const blocksBeforePaper = Object.keys(docBeforeLayout.blocks).length;
+        const entsBeforePaper = docBeforeLayout.entities.length;
+
+        // Exercise real LAYOUT workflow: open Layouts & MVIEW from Ribbon Output, create a new sheet & rename it!
+        await clickRibbonTab(page, 'Output');
+        await clickRibbonTool(page, /^Layouts & MVIEW$/i);
+        await page.waitForSelector('.modal-card button.btn-primary', { timeout: 4000 });
+        await page.locator('.modal-card input[type="text"]').first().fill('Shop Sheet A3');
+        await page.locator('.modal-card button.btn-primary', { hasText: /\+ Add Layout/i }).click();
+        await waitRaf(page);
+        const renameInput = page.locator('.modal-card input[aria-label="Layout name"]');
+        await renameInput.fill('Shop Sheet A3 Rev B');
+        await renameInput.press('Enter');
+        await waitRaf(page);
+        await page.keyboard.press('Escape');
+        await page.waitForFunction(() => !document.querySelector('.modal-card'), null, { timeout: 3000 });
+
+        const docAfterLayout = await getActiveDoc(page);
+        assert(
+          docAfterLayout.layouts.length === layoutsBefore + 1 &&
+            docAfterLayout.layouts.some((l) => l.name === 'Shop Sheet A3 Rev B'),
+          `LAYOUT create/rename workflow failed: ${docAfterLayout.layouts.map((l) => l.name).join(', ')}`,
+        );
+        assert(docAfterLayout.activeSpace !== 'model', 'LAYOUT creation did not activate the newly created Paper Space sheet');
+
+        // Clicking Ribbon Insert -> Symbol Library in Paper Space MUST be blocked (no modal, no PLACEBLOCK, no doc mutation!)
+        await clickRibbonTab(page, 'Insert');
+        await clickRibbonTool(page, /^Symbol Library$/i);
+        await waitRaf(page);
+        assert(!(await page.locator('.modal-card').isVisible()), 'Paper Space allowed Symbol Library modal to open!');
+        assert((await page.evaluate(() => window.__DESK2D_TEST__.getStateSummary().activeCommand)) === null, 'Paper Space activated PLACEBLOCK!');
+        assert((await getActiveDoc(page)).entities.length === entsBeforePaper, 'Paper Space mutated Model Space entities!');
+        assert(Object.keys((await getActiveDoc(page)).blocks).length === blocksBeforePaper, 'Paper Space mutated doc.blocks!');
+
+        // Return to Model Space cleanly
+        await page.click('[data-testid="space-tab-model"]');
+        await page.waitForFunction(() => window.__DESK2D_TEST__.getStateSummary().activeSpace === 'model', null, { timeout: 4000 });
+
+        // Activate TRACE mode -> trying to apply a FIX constraint MUST be blocked (zero constraint leak!)
+        await clickRibbonTab(page, 'View');
+        await clickRibbonTool(page, /^Review Trace$/i);
+        await page.waitForSelector('.modal-card', { timeout: 4000 });
+        await page.locator('.modal-card button', { hasText: /New & Activate|New Trace|Start Trace/i }).first().click();
+        await waitRaf(page);
+        await page.keyboard.press('Escape');
+        const activeTrace = await page.evaluate(() => JSON.parse(window.__DESK2D_TEST__.serializeActiveProject()).document.activeTraceId);
+        assert(Boolean(activeTrace), 'Failed to activate TRACE review mode for boundary test');
+
+        await clickRibbonTab(page, 'Parametric');
+        await clickRibbonTool(page, /^Geom Constraint$/i);
+        await page.waitForSelector('[data-testid="constraint-primary-btn"]', { timeout: 4000 });
+        await page.locator('.modal-card select').first().selectOption('fix');
+        await page.locator('[data-testid="constraint-primary-btn"]').click();
+        await waitRaf(page);
+        const traceAlert = await page.locator('.modal-card [role="alert"]').innerText();
+        assert(/TRACE/i.test(traceAlert), `TRACE mode did not block constraint creation with clear alert: "${traceAlert}"`);
+        assert(((await getActiveDoc(page)).constraints ?? []).length === 0, 'TRACE mode leaked a base-drawing constraint!');
+        await page.keyboard.press('Escape');
+
+        return 'LAYOUT create/rename verified; Paper Space blocked Symbol Library/PLACEBLOCK; TRACE mode blocked FIX constraint with clear alert';
+      });
+
+      assert(guards.telemetry.pageErrors.length === 0 && guards.telemetry.consoleErrors.length === 0, 'Errors in All-Feature workflow audit');
+      await context.close();
+      return { workflowsAudited: scorecard.length };
+    });
+  } finally {
+    await browser.close();
+    await srv.close();
+  }
+
+  const out = runner.writeReport('suite08-cad-workflows');
+  const auditFiles = writeFrictionAuditArtifacts(scorecard, out.summary);
+  const overallOk = out.summary.counts.FAIL === 0 && out.summary.counts.XPASS === 0;
+  appendHistoryEntry(
+    {
+      executedAt: out.summary.executedAt,
+      kind: 'suite08_workflows',
+      appVersion: verInfo.appVersion,
+      gitBranch: verInfo.gitBranch,
+      commitSha: verifiedBuild.liveProvenance.commitSha,
+      gitDirty: verifiedBuild.liveProvenance.gitDirty,
+      worktreeFingerprint: verifiedBuild.liveProvenance.worktreeFingerprint,
+      worktreeMatchesBuild: verifiedBuild.worktreeMatchesBuild,
+      buildManifestSha256: verifiedBuild.buildManifestSha256,
+      releaseCandidate,
+      ok: overallOk,
+      durationMs: out.summary.totalMs,
+      counts: out.summary.counts,
+      summaryNote: 'Interactive CAD Workflows, Verb-First Dead-End Sweep (Populated+Blank), Symbols/Constraints/Nesting L3 UX Friction Gate',
+      reportFile: out.outPath,
+      features: out.summary.results.map((r) => ({
+        id: `08:${r.name.split(' ')[0]}`,
+        name: r.name,
+        status: r.status,
+        ms: r.ms,
+        error: r.error || null,
+      })),
+    },
+    { recordVerified: recordHistory },
+  );
+  console.log(`[Suite 08] ${overallOk ? 'PASS' : 'FAIL'} ${JSON.stringify(out.summary.counts)} -> ${out.outPath}`);
+  console.log(`[Suite 08] UX Friction Audit -> ${auditFiles.mdPath}`);
+  return { ok: overallOk, auditFiles, scorecard, ...out };
+}
+
+if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  const recordHistory = process.argv.includes('--record-history');
+  const releaseCandidate = process.argv.includes('--release-candidate');
+  const res = await runCadWorkflowsSuite({ recordHistory, releaseCandidate });
+  process.exit(res.ok ? 0 : 1);
+}

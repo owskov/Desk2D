@@ -54,9 +54,12 @@ npm run dev              # Local development server (clean v1 UI)
 
 ## Documentation & Governance
 
+- [`ROADMAP.md`](./ROADMAP.md) — Technical product roadmap & preview feature graduation plan
+- [`docs/FEATURE_GRADUATION.md`](./docs/FEATURE_GRADUATION.md) — Feature maturity & soft-gate policy (`src/libs/core/featureRegistry.ts`)
 - [`CHANGELOG.md`](./CHANGELOG.md) — Full version history (Keep a Changelog)
 - [`RELEASE_NOTES.md`](./RELEASE_NOTES.md) — End-user release notes for the current version
 - [`docs/VERSIONING_AND_RELEASES.md`](./docs/VERSIONING_AND_RELEASES.md) — SemVer policy, Git tagging & release checklist
+- [`docs/FEEDBACK_SETUP.md`](./docs/FEEDBACK_SETUP.md) — Bug report & feature request architecture and Cloudflare Free Tier setup
 - [`docs/RDS_DESKTOP_DEPLOYMENT.md`](./docs/RDS_DESKTOP_DEPLOYMENT.md) — Windows desktop & RDS multi-user guide
 - [`docs/TEST_LAB_GUIDE.md`](./docs/TEST_LAB_GUIDE.md) — Reusable Test Lab operator & contributor guide (Tier 0/1, 15-mutant gate, CAD corpus, history ledger & 3-mode Luna pilot)
 - [`docs/TEST_PLAN.md`](./docs/TEST_PLAN.md) — Phased Test & Stabilization Plan (Waves 1–5 CAD corpus scale-up & defect promotion roadmap)

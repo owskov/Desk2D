@@ -1,17 +1,26 @@
-# Open-Source License Compliance (`Free2dCad`)
+# Open-Source License Compliance (`Desk2D`)
 
-**Free2dCad** is licensed under the **GNU General Public License v3.0 or later (`GPL-3.0-or-later`)** (see [`LICENSE`](./LICENSE)), ensuring full compatibility with **GNU LibreDWG** for native binary `.dwg` decoding.
+**Desk2D** original source code is licensed under the **GNU General Public License v3.0 or later (`GPL-3.0-or-later`)** (see [`LICENSE`](./LICENSE)), ensuring full compatibility with **GNU LibreDWG** for native binary `.dwg` decoding.
+
+> **Combined Distribution License Note (`GPL-3.0` vs. `GPL-3.0-or-later`):**
+> The runtime package `@mlightcad/libredwg-web` declares `"license": "GPL-3.0"` (GPLv3 only) in its npm metadata. Under GPLv3 §5/§14, Desk2D's own original source files remain licensed under `GPL-3.0-or-later`, while **combined binary/web distributions** that bundle `@mlightcad/libredwg-web` are redistributed as a whole under **GNU GPL v3.0 (`GPL-3.0-only`)** terms, with full corresponding source archives included in every public release.
 
 All core 2D CAD engines — 2D Geometry Kernel, Planar-Graph Boundary Solver, Snapping & Command Engine, Binary `.dwg` (`AC1004`) Writer, ASCII `.dxf` Parser/Writer, Vector SVG Exporter, Pure TypeScript Vector PDF 1.4 Generator, Custom Technical Vector Icons, and HiDPI Canvas Renderer — were written from scratch in this repository.
 
 ## Direct Dependencies
 
-### Runtime Dependencies
+### Runtime Dependencies (Web / App)
 | Package | License | Purpose |
 | --- | --- | --- |
 | `@mlightcad/libredwg-web` | GPL-3.0 | WebAssembly build of GNU LibreDWG for reading binary `.dwg` files (R9–R2024) |
 | `react` | MIT | UI component rendering |
 | `react-dom` | MIT | Browser DOM bindings |
+
+### Desktop Shell Dependencies (`src-tauri/Cargo.toml`)
+| Crate | License | Purpose |
+| --- | --- | --- |
+| `tauri` / `tauri-build` | MIT OR Apache-2.0 | Native Windows/macOS/Linux WebView shell |
+| `serde` / `serde_json` | MIT OR Apache-2.0 | Typed Rust IPC serialization |
 
 ### Development & Build Dependencies
 | Package | License | Purpose |
@@ -25,8 +34,9 @@ All core 2D CAD engines — 2D Geometry Kernel, Planar-Graph Boundary Solver, Sn
 
 ## Automated Verification
 
-Run the built-in license auditor at any time to verify every direct and transitive package in `node_modules` uses a GPL-3.0-compatible open-source license:
+Run the built-in license auditor at any time to verify every direct and transitive package in `node_modules` (and `src-tauri/Cargo.toml`) uses a GPL-3.0-compatible open-source license:
 
 ```bash
 npm run check-licenses
+node scripts/check-licenses.mjs --dir test-lab/node_modules
 ```

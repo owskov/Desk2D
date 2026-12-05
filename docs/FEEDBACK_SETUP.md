@@ -1,0 +1,65 @@
+# Desk2D Bug Report & Feature Request System (Cloudflare Free Tier)
+
+Desk2D provides a low-friction, privacy-first feedback workflow both **in-app** (`⚑ Feedback` button in the top bar, `? Help` dialog, or `FEEDBACK` / `BUG` / `FEATUREREQUEST` commands) and **on `desk2d.com`** (`/feedback/` in English, `/da/feedback/` in Danish).
+
+## Privacy & UX Defaults
+- **Minimal typing:** Bug vs. Feature toggle, 1-click area chips, one short description field (title is auto-derived from the first sentence), optional email.
+- **Privacy-first defaults:**
+  - Technical diagnostics (`Desk2D` version, OS/browser metadata, entity/layer/block counts, recent command names, redacted recent errors — **zero drawing geometry or text**) are selected by default for bug reports and inspectable in full before sending.
+  - **Current drawing (`.f2d`)**, **original opened source file (`.dwg`/`.dxf`/`.pdf`/`.svg`, auto-captured in memory up to 12 MB even if import fails)**, and **viewport screenshot (`.png`)** are strictly **1-click opt-in** checkboxes.
+- **Automatic offline / local fallback:** If the user is offline, running the local desktop launcher without an endpoint, or Cloudflare env bindings are not configured yet, both the app and website automatically offer 1-click **Download Diagnostic ZIP** + **Copy Summary** so no input is lost.
+
+---
+
+## Cloudflare Free Tier Setup (`0 DKK / $0 per month`)
+
+Everything in `website/functions/api/feedback.js` is built to stay comfortably inside **Cloudflare's Free Tier**:
+
+| Service | Free Tier Limit | Used For |
+| --- | --- | --- |
+| **Cloudflare Pages Functions** | `100,000 requests/day` (free) | Runs `POST /api/feedback` on `desk2d.com` |
+| **Cloudflare R2** *(recommended)* | `10 GB storage/mo`, `1M Class A` writes, `10M Class B` reads, `$0 egress` | Privately stores submitted diagnostic `.zip`, `.dwg`, `.dxf`, `.f2d`, and screenshots |
+| **GitHub Issues API** *(optional)* | Free | Automatically opens a labeled `bug` or `enhancement` issue with metadata + R2 key (never posts raw drawings or private email to public repos) |
+| **Webhook** *(optional, Discord/Slack/ntfy)* | Free | Instant ping when a new report arrives |
+| **Cloudflare Email Sending** *(recommended, native)* | Unlimited free emails to verified destination addresses (`0 DKK / $0/mo`) | Direct maintainer email with description, inline diagnostics JSON, and private R2 attachment keys (via `FEEDBACK_MAILER` Service Binding to `website/workers/feedback-mailer/`) |
+| **Resend Email** *(optional alternative)* | `3,000 emails/month` free | Direct maintainer email when using `RESEND_API_KEY` |
+
+> **Note on Cloudflare R2:** R2 requires adding a payment method on Cloudflare, while staying `$0/month` within the 10 GB / 1M write free allowance. Add a **90-day Object Lifecycle expiration rule** on the bucket so old diagnostic ZIPs auto-delete and storage never grows past a fraction of 10 GB.
+
+### Step-by-Step Activation in Cloudflare Pages
+1. **Create an R2 bucket** (e.g. `desk2d-feedback`), enable a **90-day object expiration lifecycle rule**, and bind it to your Cloudflare Pages project under **Settings → Bindings → R2 bucket** with variable name:
+   - `FEEDBACK_BUCKET`
+2. *(Optional)* **GitHub Issues auto-creation** — add Pages environment variables (Secrets):
+   - `GITHUB_TOKEN` — Fine-grained Personal Access Token with **Issues: Read & Write** on your Desk2D repo
+   - `GITHUB_REPO` — e.g. `owskov/Desk2D`
+   - `GITHUB_PUBLISH_FREE_TEXT` — defaults to `false` (moderated stub); set to `true` only if you want sanitized free-text descriptions published on GitHub issues
+3. *(Optional)* **Webhook notifications** (ntfy.sh / Discord / Slack):
+   - `FEEDBACK_WEBHOOK_URL`
+4. *(Optional)* **Direct Email via Cloudflare Email Sending (native, $0/mo, zero external API keys):**
+   - Onboard `desk2d.com` under **Email Service → Email Sending** and verify your destination email under **Email Routing → Destination addresses**.
+   - Deploy the private worker in `website/workers/feedback-mailer/` (`wrangler deploy`), bind it as a Service Binding **`FEEDBACK_MAILER`** on the `desk2d` Pages project, and set the secret **`FEEDBACK_TO_EMAIL`**.
+   - *(Alternative)* **Resend Email:** set `RESEND_API_KEY`, `FEEDBACK_TO_EMAIL`, and optional `FEEDBACK_FROM_EMAIL` (defaults to `Desk2D Feedback <feedback@desk2d.com>`).
+5. *(Optional for Desktop Builds)* Set `VITE_FEEDBACK_ENDPOINT=https://desk2d.com/api/feedback` when building a standalone desktop package if you want direct 1-click upload from the local Windows app too (web `/app/` uses same-origin `/api/feedback` automatically with zero configuration).
+
+---
+
+## Local End-to-End Testing
+- **Website preview + local `/api/feedback` inbox:**
+  ```bash
+  cd website
+  npm run preview
+  ```
+  Open `http://127.0.0.1:8788/da/feedback/` or `http://127.0.0.1:8788/feedback/` — submissions run through the real `functions/api/feedback.js` handler and save locally into `website/.feedback-inbox/` (gitignored).
+- **Automated tests:**
+  ```bash
+  # In repo root
+  npm run typecheck
+  npm test
+  npm run check-licenses
+  npm run build
+
+  # In website/
+  npm run build
+  npm run test:audit
+  npm run test:feedback
+  ```

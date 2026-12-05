@@ -9,6 +9,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Placeholder for upcoming v1.x bug fixes and drafting improvements (see `docs/VERSIONING_AND_RELEASES.md`).
 
+## [1.0.0-beta.2] - 2026-12-04
+
+Focused Core 2D Drafting milestone (Phase 1 of `ROADMAP.md`) with clean default UI, 1-click cross-platform native installers, competitor-gap tools, in-app feedback, Test Lab Suite 08 L3 verification, and automatic website feature-maturity sync.
+
+### Added
+- **Feature Maturity & Graduation Registry (`src/libs/core/featureRegistry.ts`, `docs/FEATURE_GRADUATION.md`):**
+  - Default UI now opens into a clean, focused **Core 2D Drafting** workspace (Draw, Modify, Annotate, Basic Blocks, Layers, Properties, Inquiry, View, and `.dwg`/`.dxf`/`.f2d`/`.pdf`/`.svg` I/O + Plot).
+  - Unverified or UI-in-polish advanced toolsets (Parametric, CAM/Nesting, Symbol Library, Dynamic Blocks/XREF, Regions/Booleans, Advanced Tables/GD&T, Scripting, Compare/QA, Power Edit, Sheet Sets) are soft-gated behind **Settings → Show Preview / Experimental Features** and graduate one group at a time once Test Lab L3 and owner sign-off pass.
+  - Existing drawings containing preview entities always open, render, and round-trip cleanly regardless of toggle state.
+- **Core Drafting & Interop Upgrades (GAP-01–GAP-15):**
+  - 1:1 multi-sheet tiled/poster PDF printing with overlap & crop marks (`TILEDPLOT`), raster-to-vector image tracing (`IMAGETRACE`), PDF underlays & clipping (`PDFATTACH`, `PDFCLIP`), ISO standard parts & involute gears (`STDPART`, `GEAR`), ASCII coordinate point import (`IMPORTPOINTS`), and English/Danish UI chrome switching (`LANGUAGE`).
+  - Preview additions: AutoCAD `.ctb`/`.stb` plot styles (`PLOTSTYLE`), multi-file Sheet Set Manager (`SHEETSET`), CSV/table Data Links (`DATALINK`), isometric projection (`ISOPROJECT`), and upgraded searchable Symbol Library with live previews, favorites & multi-insert.
+- **In-App Bug/Feature Reporting & Diagnostics (`FEEDBACK`):**
+  - Low-friction privacy-first in-app feedback dialog with optional diagnostics ZIP, drawing/screenshot opt-in, and native Cloudflare Email Sending notification worker (`website/workers/feedback-mailer/`).
+- **Native 1-Click Installers (Windows, macOS & Linux) & Desktop Polish:**
+  - Native Tauri 2 Windows **NSIS Setup `.exe`** and **WiX `.msi`**, macOS `.dmg`, and Linux `.deb`/`.AppImage` alongside the Click'n'Run Portable ZIP (`Desk2D.cmd` in root), plus DWG drag-and-drop and Windows file-association prompt.
+- **Automatic Website Truth Sync, Branding Cleanup & Test Lab L3 Gate:**
+  - `website/build.mjs` reads `src/libs/core/featureRegistry.ts` directly so `desk2d.com` feature cards and the comparison matrix automatically mark gated features as **Preview / Experimental** (`Eksperimentel`) until graduated.
+  - Replaced legacy `Free2dCad` strings with `Desk2D` across user-visible UI, added Test Lab Suite 08 (L3 mouse-first CAD workflows) and expanded the empirical oracle gate to 17/17 mutants.
+
 ## [1.0.0-beta.1] - 2026-12-04
 
 First public Beta release of Desk2D (`GPL-3.0-or-later`), available as both a zero-install local browser edition (`https://desk2d.com/app/`) and a portable Windows x64 package.

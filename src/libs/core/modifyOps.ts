@@ -83,7 +83,7 @@ export function trimEntityAtPoint(
     if (e.id === target.id) return false;
     if (!isEntityVisible(e, doc)) return false;
     if (cuttingEdgeIds && cuttingEdgeIds.size > 0) return cuttingEdgeIds.has(e.id);
-    return true;
+    return e.type !== 'pdfunderlay';
   });
 
   const cutterPrims = cutters.flatMap((c) => entityToPrimitives(c, doc));
@@ -405,7 +405,7 @@ export function extendEntityAtPoint(
     if (e.id === target.id) return false;
     if (!isEntityVisible(e, doc)) return false;
     if (boundaryIds && boundaryIds.size > 0) return boundaryIds.has(e.id);
-    return true;
+    return e.type !== 'pdfunderlay';
   });
   const boundaryPrims = boundaries.flatMap((b) => entityToPrimitives(b, doc));
   if (boundaryPrims.length === 0) return null;
@@ -1716,4 +1716,131 @@ export function findAndReplaceText(
   });
 
   return { doc: { ...doc, entities: nextEntities }, matchCount };
+}
+
+export interface PowerTrimOptions {
+  /** When true (e.g. Shift held during TRIM drag), extends crossed entities instead of trimming. */
+  extendMode?: boolean;
+  /** Optional restricted set of cutting/boundary edge IDs (default: all visible entities). */
+  cuttingEdgeIds?: ReadonlySet<string>;
+}
+
+export interface PowerTrimResult {
+  doc: CadDocument;
+  modifiedCount: number;
+  affectedIds: string[];
+}
+
+/**
+ * GAP-03: PowerTrim / Freehand Drag Trim (or Shift-Extend) along a world-space drag polyline.
+ * Crosses entities in exact stroke order, respects locked layers, and returns one atomic document state
+ * so an entire drag stroke forms a single Undo entry.
+ */
+export function powerTrimAlongStroke(
+  doc: CadDocument,
+  strokePoints: readonly Point2D[],
+  options: PowerTrimOptions = {},
+): PowerTrimResult {
+  if (strokePoints.length < 2) {
+    return { doc, modifiedCount: 0, affectedIds: [] };
+  }
+
+  let curDoc = doc;
+  let modifiedCount = 0;
+  const affectedIds: string[] = [];
+  const extendMode = Boolean(options.extendMode);
+
+  // Broad-phase BBox cache keyed by entity object reference (zero deep-clones, invalidated on mutation)
+  const bboxCache = new WeakMap<CadEntity, BBox>();
+  const getEntBBox = (ent: CadEntity, d: CadDocument): BBox => {
+    let bb = bboxCache.get(ent);
+    if (!bb) {
+      bb = entityBBox(ent, d);
+      bboxCache.set(ent, bb);
+    }
+    return bb;
+  };
+
+  for (let i = 0; i < strokePoints.length - 1; i++) {
+    const s1 = strokePoints[i];
+    const s2 = strokePoints[i + 1];
+    const segLen = dist(s1, s2);
+    if (!(segLen > 1e-6)) continue;
+
+    const isLastSeg = i === strokePoints.length - 2;
+    const segMinX = Math.min(s1.x, s2.x) - 1e-4;
+    const segMaxX = Math.max(s1.x, s2.x) + 1e-4;
+    const segMinY = Math.min(s1.y, s2.y) - 1e-4;
+    const segMaxY = Math.max(s1.y, s2.y) + 1e-4;
+
+    const strokePrim = { kind: 'segment' as const, p1: s1, p2: s2 };
+    const strokeHits: Array<{ entId: string; hit: Point2D; t: number }> = [];
+
+    for (const ent of curDoc.entities) {
+      if (
+        ent.type !== 'line' &&
+        ent.type !== 'arc' &&
+        ent.type !== 'circle' &&
+        ent.type !== 'polyline'
+      ) {
+        continue;
+      }
+      if (!isEntityVisible(ent, curDoc) || isEntityLocked(ent, curDoc)) continue;
+      // Fast broad-phase BBox cull before decomposing entity into primitives
+      const eb = getEntBBox(ent, curDoc);
+      if (
+        !isBBoxValid(eb) ||
+        eb.maxX < segMinX ||
+        eb.minX > segMaxX ||
+        eb.maxY < segMinY ||
+        eb.minY > segMaxY
+      ) {
+        continue;
+      }
+      const prims = entityToPrimitives(ent, curDoc);
+      for (const ep of prims) {
+        const pts = intersectPrimitives(strokePrim, ep, false);
+        for (const h of pts) {
+          const t = projectPointOnLine(h, s1, s2).t;
+          // Half-open [0, 1) on non-final segments prevents double-processing hits at shared stroke vertices
+          const inRange = isLastSeg
+            ? t >= -1e-6 && t <= 1 + 1e-6
+            : t >= -1e-6 && t < 1 - 1e-6;
+          if (inRange) {
+            strokeHits.push({ entId: ent.id, hit: h, t });
+          }
+        }
+      }
+    }
+
+    strokeHits.sort((a, b) => a.t - b.t);
+    const handledInStep = new Set<string>();
+    for (const item of strokeHits) {
+      if (handledInStep.has(item.entId)) continue;
+      const ent = curDoc.entities.find((e) => e.id === item.entId);
+      if (!ent) continue;
+      if (extendMode) {
+        const extRes = extendEntityAtPoint(curDoc, ent, item.hit, options.cuttingEdgeIds);
+        if (!extRes) continue;
+        handledInStep.add(item.entId);
+        curDoc = {
+          ...curDoc,
+          entities: curDoc.entities.map((e) => (e.id === item.entId ? extRes : e)),
+        };
+      } else {
+        const trimRes = trimEntityAtPoint(curDoc, ent, item.hit, options.cuttingEdgeIds);
+        if (!trimRes) continue;
+        handledInStep.add(item.entId);
+        const removeSet = new Set(trimRes.removeIds);
+        curDoc = {
+          ...curDoc,
+          entities: [...curDoc.entities.filter((e) => !removeSet.has(e.id)), ...trimRes.addEntities],
+        };
+      }
+      modifiedCount++;
+      affectedIds.push(item.entId);
+    }
+  }
+
+  return { doc: curDoc, modifiedCount, affectedIds };
 }

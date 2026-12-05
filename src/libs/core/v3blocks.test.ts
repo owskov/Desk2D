@@ -29,6 +29,12 @@ import {
   updateInsertAttributes,
 } from './blockOps';
 import { insertLibrarySymbol, STANDARD_SYMBOL_LIBRARY } from './symbolLibrary';
+import {
+  computeBlockLocalBounds,
+  getAllBuiltInSymbols,
+  insertExpandedSymbolsBatch,
+  searchSymbolLibrary,
+} from './v4SymbolLibrary';
 
 describe('Free2dCad v3.0 — Blocks, Attributes, Dynamic Blocks, XREFs & Symbol Library', () => {
   it('supports ATTDEF, ATTSYNC, ATTEDIT, BATTMAN removal, and resolveBlockAttributeTexts', () => {
@@ -575,5 +581,83 @@ describe('Free2dCad v3.0 — Blocks, Attributes, Dynamic Blocks, XREFs & Symbol 
     expect(revIns.attributes?.REV).toBeDefined();
 
     expect(insertLibrarySymbol(doc, 'UNKNOWN-SYMBOL-XYZ', { x: 0, y: 0 })).toBeNull();
+  });
+
+  it('supports multi-word search, rotated block bounds, and non-overlapping batch symbol insertion', () => {
+    // Multi-word search across name, category, and tags
+    const doorMatches = searchSymbolLibrary('single swing', 'Architectural');
+    expect(doorMatches.some((s) => s.id === 'DOOR-SINGLE-90')).toBe(true);
+    const toiletMatches = searchSymbolLibrary('toilet plan');
+    expect(toiletMatches.some((s) => s.id === 'WC-TOILET')).toBe(true);
+
+    // Ellipse-containing block (WC-TOILET) computes accurate positive bounds and swaps dimensions at 90 deg
+    const all = getAllBuiltInSymbols();
+    const toilet = all.find((s) => s.id === 'WC-TOILET')!;
+    const door = all.find((s) => s.id === 'DOOR-SINGLE-90')!;
+    const sec = all.find((s) => s.id === 'SECTION-CALLOUT')!;
+    expect(toilet).toBeDefined();
+    expect(door).toBeDefined();
+    expect(sec).toBeDefined();
+
+    const toiletBounds0 = computeBlockLocalBounds(toilet.block, 0, 1);
+    const toiletBounds90 = computeBlockLocalBounds(toilet.block, Math.PI / 2, 1);
+    expect(toiletBounds0.width).toBeGreaterThan(20);
+    expect(toiletBounds0.height).toBeGreaterThan(40);
+    expect(toiletBounds90.width).toBeCloseTo(toiletBounds0.height, 0);
+    expect(toiletBounds90.height).toBeCloseTo(toiletBounds0.width, 0);
+
+    // Batch insert multiple symbols with quantity > 1 in a non-overlapping row
+    const blank = createBlankDocument('BatchPaletteTest', 'mm');
+    const rowRes = insertExpandedSymbolsBatch(
+      blank,
+      [
+        { symbol: door, quantity: 2 },
+        { symbol: toilet, quantity: 1 },
+        { symbol: sec, quantity: 1 },
+      ],
+      { position: { x: 100, y: 50 }, scale: 1, rotationRad: 0, layout: 'row', gap: 20 },
+    );
+
+    expect(rowRes.placedCount).toBe(4);
+    expect(rowRes.insertIds).toHaveLength(4);
+    expect(rowRes.doc.entities).toHaveLength(4);
+
+    // Verify zero horizontal overlap between consecutive placements
+    const inserts = rowRes.doc.entities as InsertEntity[];
+    const boxes = inserts.map((ins) => {
+      const b = computeBlockLocalBounds(rowRes.doc.blocks[ins.blockName], ins.rotation, ins.scaleX);
+      return { minX: ins.position.x + b.minX, maxX: ins.position.x + b.maxX };
+    });
+    for (let i = 1; i < boxes.length; i++) {
+      expect(boxes[i].minX).toBeGreaterThanOrEqual(boxes[i - 1].maxX + 19.5);
+    }
+    expect(rowRes.nextAnchor.x).toBeGreaterThan(boxes[boxes.length - 1].maxX);
+
+    // Default attributes must be seeded on attributed symbols inside the batch
+    const secInsert = inserts[3];
+    expect(secInsert.attributes?.DETAIL).toBeDefined();
+    expect(secInsert.attributes?.SHEET).toBeDefined();
+
+    // Grid layout wraps cleanly onto a second row below the first
+    const gridRes = insertExpandedSymbolsBatch(
+      blank,
+      [
+        { symbol: door, quantity: 2 },
+        { symbol: toilet, quantity: 2 },
+      ],
+      { position: { x: 0, y: 0 }, scale: 1, rotationRad: 0, layout: 'grid', gridColumns: 2, gap: 15 },
+    );
+    expect(gridRes.placedCount).toBe(4);
+    const gridInserts = gridRes.doc.entities as InsertEntity[];
+    expect(gridInserts[2].position.y).toBeLessThan(gridInserts[0].position.y);
+
+    // Stack layout places all symbols at the exact anchor point
+    const stackRes = insertExpandedSymbolsBatch(
+      blank,
+      [{ symbol: toilet, quantity: 2 }],
+      { position: { x: 42, y: 84 }, scale: 1, rotationRad: 0, layout: 'stack' },
+    );
+    expect((stackRes.doc.entities[0] as InsertEntity).position).toEqual({ x: 42, y: 84 });
+    expect((stackRes.doc.entities[1] as InsertEntity).position).toEqual({ x: 42, y: 84 });
   });
 });

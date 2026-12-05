@@ -1,6 +1,6 @@
 {
   "name": "desk2d",
-  "version": "1.0.0-beta.1",
+  "version": "1.0.0-beta.2",
   "private": false,
   "license": "GPL-3.0-or-later",
   "description": "Desk2D — Open-source strictly 2D CAD drafting studio with native DWG/DXF/SVG/Vector-PDF support and custom 2D geometry kernel.",
@@ -29,6 +29,7 @@
     "test:lab:corpus": "node test-lab/e2e/05-cad-corpus-e2e.mjs",
     "test:lab:features": "node test-lab/e2e/06-deep-features-e2e.mjs",
     "test:lab:ux": "node test-lab/e2e/07-ui-ux-experience-e2e.mjs",
+    "test:lab:workflows": "node test-lab/e2e/08-cad-workflows-e2e.mjs",
     "test:lab:hunt": "node test-lab/corpus/batch-hunter.mjs",
     "test:lab:triage": "node test-lab/corpus/triage-promote.mjs",
     "test:lab:history": "node test-lab/scripts/query-history.mjs",

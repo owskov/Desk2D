@@ -134,7 +134,7 @@ export const COMMAND_CATALOG: CommandMeta[] = [
   { name: 'PROPERTIES', aliases: ['PR', 'MO', 'CH'], label: 'Properties', category: 'settings', description: 'Toggle Properties Inspector panel', shortcut: 'Ctrl+1' },
   { name: 'UNITS', aliases: ['UN'], label: 'Units & Styles', category: 'settings', description: 'Configure default drawing format, units, precision, grid & DimStyle' },
   { name: 'OPTIONS', aliases: ['OP', 'SETTINGS', 'PREFERENCES'], label: 'Settings / Options', category: 'settings', description: 'Configure default new drawing format (DWG/DXF/F2D), file associations, units, grid & DimStyle' },
-  { name: 'DEFAULTAPPS', aliases: ['FILEASSOC', 'ASSOCIATE'], label: 'Default App & File Types', category: 'settings', description: 'Register Free2dCad as default Windows app for .dwg, .dxf, .f2d, and .dwt files' },
+  { name: 'DEFAULTAPPS', aliases: ['FILEASSOC', 'ASSOCIATE'], label: 'Default App & File Types', category: 'settings', description: 'Register Desk2D as default Windows app for .dwg, .dxf, .f2d, and .dwt files' },
   { name: 'CAL', aliases: ['QC', 'QUICKCALC'], label: 'Calculator', category: 'settings', description: 'Open built-in CAD engineering & unit calculator' },
   { name: 'PURGE', aliases: ['PU'], label: 'Purge', category: 'layers', description: 'Remove unused layers and block definitions' },
   { name: 'NEW', aliases: ['QNEW'], label: 'New Drawing', category: 'file', description: 'Open a new blank DWG, DXF, or F2D drawing tab using Settings default format', shortcut: 'Ctrl+N' },
@@ -144,6 +144,7 @@ export const COMMAND_CATALOG: CommandMeta[] = [
   { name: 'SVGOUT', aliases: ['EXPORTSVG'], label: 'Export SVG', category: 'file', description: 'Export drawing to vector SVG file' },
   { name: 'SAVE', aliases: ['QSAVE'], label: 'Save Drawing', category: 'file', description: 'Save active drawing in its current format (.dwg, .dxf, or .f2d)', shortcut: 'Ctrl+S' },
   { name: 'HELP', aliases: ['?'], label: 'Help', category: 'settings', description: 'Show command reference and keyboard shortcuts', shortcut: 'F1' },
+  { name: 'FEEDBACK', aliases: ['BUG', 'BUGREPORT', 'FEATUREREQUEST', 'DIAGNOSTICS'], label: 'Bug / Feature', category: 'settings', description: 'Send a bug report or feature request with optional diagnostics and drawing bundle' },
 
   // --- v3.0 COMPLETE 2D AUTOCAD COMMANDS ---
   // DRAW v3
@@ -231,8 +232,10 @@ export const COMMAND_CATALOG: CommandMeta[] = [
   { name: 'XCLIP', aliases: ['XC'], label: 'Clip Xref / Image', category: 'blocks', description: 'Clip selected Xref or Image to a rectangular boundary' },
   { name: 'XBIND', aliases: ['XB'], label: 'Bind Xref', category: 'blocks', description: 'Bind selected Xref permanently into host drawing as a Block' },
   { name: 'IMAGECLIP', aliases: ['ICL'], label: 'Clip Image', category: 'blocks', description: 'Clip selected raster image to a rectangular boundary' },
-  { name: 'PDFIMPORT', aliases: ['PDFIN', 'PDFATTACH'], label: 'Import Vector PDF', category: 'file', description: 'Import vector PDF geometry & text into editable 2D CAD entities' },
-  { name: 'TOOLPALETTES', aliases: ['TP', 'ADC', 'DESIGNCENTER'], label: 'Tool Palettes', category: 'blocks', description: 'Browse & insert 19 standard Arch/Mech/Elec & Dynamic 2D CAD blocks' },
+  { name: 'PDFIMPORT', aliases: ['PDFIN'], label: 'Import Vector PDF', category: 'file', description: 'Import vector PDF geometry & text into editable 2D CAD entities' },
+  { name: 'PDFATTACH', aliases: ['PDFUNDERLAY'], label: 'Attach PDF Underlay', category: 'blocks', description: 'Attach a live multi-page PDF underlay with OSNAP, opacity & clipping (GAP-07)' },
+  { name: 'PDFCLIP', aliases: ['PCLIP'], label: 'Clip PDF Underlay', category: 'blocks', description: 'Clip selected PDF underlay to a rectangular boundary or remove clip (GAP-07)' },
+  { name: 'TOOLPALETTES', aliases: ['TP', 'ADC', 'DESIGNCENTER', 'SYMBOLS'], label: 'Symbol Library', category: 'blocks', description: 'Browse & interactively place 69+ Arch/Mech/Elec/Plumbing/HVAC & custom 2D CAD symbols' },
 
   // LAYOUTS, VIEWPORTS & PUBLISHING v3
   { name: 'LAYOUT', aliases: ['LO'], label: 'Layout Manager', category: 'file', description: 'Add, rename, duplicate, or delete Paper Space Layouts & MVIEW viewports' },
@@ -240,8 +243,9 @@ export const COMMAND_CATALOG: CommandMeta[] = [
   { name: 'MSPACE', aliases: ['MS'], label: 'Model Space', category: 'view', description: 'Switch to Model Space' },
   { name: 'PSPACE', aliases: ['PS'], label: 'Paper Space', category: 'view', description: 'Switch to Paper Space Layout' },
   { name: 'PAGESETUP', aliases: ['PSET'], label: 'Page Setup', category: 'file', description: 'Configure layout sheet size, orientation, scale & plot style' },
-  { name: 'PUBLISH', aliases: ['PUB', 'SSM'], label: 'Publish Multi-PDF', category: 'file', description: 'Batch plot all or selected layouts into one multi-sheet Vector PDF' },
-  { name: 'PLOTSTYLE', aliases: ['CTB'], label: 'CTB Plot Styles', category: 'file', description: 'Edit color-dependent (.ctb) pen color & lineweight plot styles' },
+  { name: 'PUBLISH', aliases: ['PUB'], label: 'Publish Multi-PDF', category: 'file', description: 'Batch plot all or selected layouts into one multi-sheet Vector PDF' },
+  { name: 'SHEETSET', aliases: ['SSM', 'SHEETSETMGR'], label: 'Sheet Set Manager', category: 'file', description: 'Manage multi-file drawing sets, auto-numbering, TOC index & combined PDF publish (GAP-09)' },
+  { name: 'PLOTSTYLE', aliases: ['CTB', 'STB'], label: 'CTB / STB Plot Styles', category: 'file', description: 'Edit, import & export standard .ctb (color) and .stb (named) plot style tables (GAP-08)' },
 
   // VIEW, INQUIRY & ANALYSIS v3
   { name: 'VPORTS', aliases: ['VP'], label: 'Tiled Viewports', category: 'view', description: 'Cycle Model Space split-screen viewports (Single / 2V / 2H / 4)' },
@@ -329,6 +333,16 @@ export const COMMAND_CATALOG: CommandMeta[] = [
   { name: 'VPLAYER', aliases: ['VPL'], label: 'Viewport Layer Override', category: 'layers', description: 'Override layer color, visibility, or lineweight per Paper Space viewport (FR-029)' },
   { name: 'JSRUN', aliases: ['JSPLUGIN'], label: 'JS Plugin Console', category: 'express', description: 'Run sandboxed JavaScript CAD macros and plugins (FR-045)' },
   { name: 'PREEXPORTAUDIT', aliases: ['PREFLIGHT'], label: 'Pre-Export Audit', category: 'inquiry', description: 'Check drawing integrity, Z-drift, open cut loops & overlapping dims before export (FR-046)' },
+
+  // v4.1 / v5.0 COMPETITOR-GAP FEATURE SUITE (GAP-01 – GAP-15)
+  { name: 'IMAGETRACE', aliases: ['TRACEBITMAP', 'VECTORIZE'], label: 'Image Tracer', category: 'express', description: 'Trace attached raster blueprint image into closed vector CAD polylines (GAP-01)' },
+  { name: 'TILEDPLOT', aliases: ['POSTERPLOT'], label: '1:1 Tiled Plot', category: 'file', description: 'Print full-scale 1:1 drawing tiled across multiple A4/A3/Letter PDF sheets with crop marks (GAP-02)' },
+  { name: 'IMPORTPOINTS', aliases: ['ASCIMPORT', 'CSVPOINTS'], label: 'Import ASCII Points', category: 'file', description: 'Import survey/coordinate CSV or TXT points as POINT, PLINE, or labeled points (GAP-04)' },
+  { name: 'LANGUAGE', aliases: ['LANG', 'I18N'], label: 'UI Language (EN/DA)', category: 'settings', description: 'Switch application UI language between English and Danish while keeping CAD commands active (GAP-06)' },
+  { name: 'ISOPROJECT', aliases: ['ISOPROJ', 'PROJ2D'], label: '2D Projection', category: 'modify', description: 'Project 2D geometry into Isometric, Dimetric, Cabinet, Cavalier, or Cylinder view preserving arcs as ellipses (GAP-10)' },
+  { name: 'DATALINK', aliases: ['XLSXLINK'], label: 'CSV / Excel Data Link', category: 'annotate', description: 'Link and refresh external .csv, .tsv, or .xlsx spreadsheets directly into CAD tables (GAP-11)' },
+  { name: 'STDPART', aliases: ['ISOFASTENER', 'TOOLBOX'], label: 'ISO / DIN Parts & Gears', category: 'blocks', description: 'Insert parametric ISO/DIN bolts, nuts, washers, holes & involute spur gears (GAP-14)' },
+  { name: 'GEAR', aliases: ['SPURGEAR'], label: 'Involute Spur Gear', category: 'blocks', description: 'Insert parametric DIN 867 involute spur gear with bore & keyway (GAP-14)' },
 ];
 
 const ALIAS_MAP = new Map<string, string>();

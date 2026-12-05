@@ -201,6 +201,7 @@ interface RuntimeCtx {
   prevSelection: Set<string>;
   activeCmd: ActiveCommandState | null;
   output: string[];
+  outputChars?: number;
   registeredCommands: Set<string>;
   globalEnv: EnvFrame;
   tblnextCursors: Map<string, number>;
@@ -238,10 +239,36 @@ function numOut(n: number, anyReal: boolean): LispValue {
   return anyReal || !Number.isInteger(n) ? makeReal(n) : n;
 }
 
-function unwrapLispValue(v: LispValue): unknown {
+const MAX_LISP_UNWRAP_DEPTH = 64;
+const MAX_LISP_UNWRAP_NODES = 50_000;
+
+function unwrapLispValue(
+  v: LispValue,
+  depth = 0,
+  memo: WeakMap<object, unknown> = new WeakMap(),
+  budget: { nodes: number } = { nodes: 0 },
+): unknown {
   if (isReal(v)) return v.value;
-  if (Array.isArray(v)) return v.map(unwrapLispValue);
-  if (isDottedPair(v)) return { __pair: true, car: unwrapLispValue(v.car), cdr: unwrapLispValue(v.cdr) };
+  if (v === null || typeof v !== 'object') return v;
+  if (memo.has(v)) return memo.get(v);
+  if (depth > MAX_LISP_UNWRAP_DEPTH || ++budget.nodes > MAX_LISP_UNWRAP_NODES) {
+    return '[truncated]';
+  }
+  if (Array.isArray(v)) {
+    const out: unknown[] = new Array(v.length);
+    memo.set(v, out);
+    for (let i = 0; i < v.length; i++) {
+      out[i] = unwrapLispValue(v[i], depth + 1, memo, budget);
+    }
+    return out;
+  }
+  if (isDottedPair(v)) {
+    const out: { __pair: true; car: unknown; cdr: unknown } = { __pair: true, car: null, cdr: null };
+    memo.set(v, out);
+    out.car = unwrapLispValue(v.car, depth + 1, memo, budget);
+    out.cdr = unwrapLispValue(v.cdr, depth + 1, memo, budget);
+    return out;
+  }
   return v;
 }
 
@@ -313,7 +340,29 @@ function lispCons(a: LispValue, b: LispValue): LispValue {
   return { __pair: true, car: a, cdr: b };
 }
 
-function lispEqual(a: LispValue, b: LispValue, fuzz?: number): boolean {
+const MAX_LISP_EQUAL_DEPTH = 64;
+const MAX_LISP_EQUAL_NODES = 100_000;
+
+interface LispEqualState {
+  nodes: number;
+  memo: WeakMap<object, WeakMap<object, boolean>>;
+}
+
+function createLispEqualState(): LispEqualState {
+  return { nodes: 0, memo: new WeakMap() };
+}
+
+function lispEqual(
+  a: LispValue,
+  b: LispValue,
+  fuzz?: number,
+  depth = 0,
+  state: LispEqualState = createLispEqualState(),
+): boolean {
+  // Always charge every comparison step BEFORE identity/nil fast exits so wide lists of identical elements stay budgeted
+  if (depth > MAX_LISP_EQUAL_DEPTH || ++state.nodes > MAX_LISP_EQUAL_NODES) {
+    throw new LispError(`equal: maximum structural comparison budget (${MAX_LISP_EQUAL_NODES}) exceeded`);
+  }
   if (a === b) return true;
   if (isNil(a) && isNil(b)) return true;
   if (isNumeric(a) && isNumeric(b)) {
@@ -322,52 +371,129 @@ function lispEqual(a: LispValue, b: LispValue, fuzz?: number): boolean {
     return fuzz !== undefined ? Math.abs(na - nb) <= fuzz : na === nb;
   }
   if (isSymbol(a) && isSymbol(b)) return a.__sym === b.__sym;
+  const bothObj = typeof a === 'object' && a !== null && typeof b === 'object' && b !== null;
+  if (bothObj) {
+    const cached = state.memo.get(a)?.get(b);
+    if (cached !== undefined) return cached;
+  }
+  let res = false;
   if (isDottedPair(a) && isDottedPair(b)) {
-    return lispEqual(a.car, b.car, fuzz) && lispEqual(a.cdr, b.cdr, fuzz);
-  }
-  if (Array.isArray(a) && Array.isArray(b)) {
-    if (a.length !== b.length) return false;
-    for (let i = 0; i < a.length; i++) {
-      if (!lispEqual(a[i], b[i], fuzz)) return false;
+    res = lispEqual(a.car, b.car, fuzz, depth + 1, state) && lispEqual(a.cdr, b.cdr, fuzz, depth + 1, state);
+  } else if (Array.isArray(a) && Array.isArray(b)) {
+    if (a.length === b.length) {
+      res = true;
+      for (let i = 0; i < a.length; i++) {
+        if (!lispEqual(a[i], b[i], fuzz, depth + 1, state)) {
+          res = false;
+          break;
+        }
+      }
     }
-    return true;
   }
-  return false;
+  if (bothObj) {
+    let inner = state.memo.get(a);
+    if (!inner) {
+      inner = new WeakMap<object, boolean>();
+      state.memo.set(a, inner);
+    }
+    inner.set(b, res);
+  }
+  return res;
 }
 
-export function formatLispValue(v: LispValue, readable = true): string {
-  if (v === null || v === undefined || v === false) return 'nil';
-  if (v === true) return 'T';
-  if (typeof v === 'number') return String(v);
+const MAX_LISP_FORMAT_DEPTH = 64;
+const MAX_LISP_FORMAT_NODES = 10_000;
+const MAX_LISP_FORMAT_CHARS = 64_000;
+const MAX_LISP_OUTPUT_CHARS = 512_000;
+const MAX_LISP_OUTPUT_LINES = 10_000;
+
+function appendLispOutput(ctx: RuntimeCtx, line: string): void {
+  if (ctx.output.length >= MAX_LISP_OUTPUT_LINES) {
+    throw new LispError(`output exceeds maximum line count (${MAX_LISP_OUTPUT_LINES})`);
+  }
+  const currentChars = ctx.outputChars ?? ctx.output.reduce((acc: number, s: string) => acc + s.length + 1, 0);
+  const cost = line.length + 1; // charge at least 1 char per entry/newline (bounds TERPRI floods too)
+  if (currentChars + cost > MAX_LISP_OUTPUT_CHARS) {
+    throw new LispError(`output exceeds maximum cumulative size (${MAX_LISP_OUTPUT_CHARS} chars)`);
+  }
+  ctx.output.push(line);
+  ctx.outputChars = currentChars + cost;
+}
+
+interface FormatBudget {
+  nodes: number;
+  chars: number;
+  truncated: boolean;
+}
+
+function formatLispValueBounded(v: LispValue, readable: boolean, depth: number, budget: FormatBudget): string {
+  if (budget.truncated) return '…';
+  if (depth > MAX_LISP_FORMAT_DEPTH || ++budget.nodes > MAX_LISP_FORMAT_NODES || budget.chars >= MAX_LISP_FORMAT_CHARS) {
+    budget.truncated = true;
+    return '…';
+  }
+  const emit = (s: string): string => {
+    const remain = MAX_LISP_FORMAT_CHARS - budget.chars;
+    if (s.length > remain) {
+      budget.truncated = true;
+      budget.chars = MAX_LISP_FORMAT_CHARS;
+      return `${s.slice(0, Math.max(0, remain))}…`;
+    }
+    budget.chars += s.length;
+    return s;
+  };
+  if (v === null || v === undefined || v === false) return emit('nil');
+  if (v === true) return emit('T');
+  if (typeof v === 'number') return emit(String(v));
   if (isReal(v)) {
     const s = String(v.value);
-    return Number.isInteger(v.value) && !s.includes('.') && !s.includes('e') && !s.includes('E') ? `${s}.0` : s;
+    return emit(Number.isInteger(v.value) && !s.includes('.') && !s.includes('e') && !s.includes('E') ? `${s}.0` : s);
   }
-  if (typeof v === 'string') return readable ? JSON.stringify(v) : v;
-  if (isSymbol(v)) return v.__sym;
-  if (isSelectionSet(v)) return `<Selection set: ${v.ids.length}>`;
-  if (isCatchError(v)) return `#<%catch-all-apply-error% ${v.message}>`;
-  if (isCallable(v)) return `<Function ${v.name ?? 'LAMBDA'}>`;
+  if (typeof v === 'string') return emit(readable ? JSON.stringify(v) : v);
+  if (isSymbol(v)) return emit(v.__sym);
+  if (isSelectionSet(v)) return emit(`<Selection set: ${v.ids.length}>`);
+  if (isCatchError(v)) return emit(`#<%catch-all-apply-error% ${v.message}>`);
+  if (isCallable(v)) return emit(`<Function ${v.name ?? 'LAMBDA'}>`);
   if (isDottedPair(v)) {
     const parts: string[] = [];
     let cur: LispValue = v;
     while (isDottedPair(cur)) {
-      parts.push(formatLispValue(cur.car, readable));
+      if (budget.truncated) break;
+      parts.push(formatLispValueBounded(cur.car, readable, depth + 1, budget));
       cur = cur.cdr;
+    }
+    if (budget.truncated) {
+      return `(${parts.join(' ')} …)`;
     }
     if (isNil(cur)) {
       return `(${parts.join(' ')})`;
     }
     if (Array.isArray(cur)) {
-      return `(${[...parts, ...cur.map((x) => formatLispValue(x, readable))].join(' ')})`;
+      for (const x of cur) {
+        if (budget.truncated) break;
+        parts.push(formatLispValueBounded(x, readable, depth + 1, budget));
+      }
+      return `(${parts.join(' ')})`;
     }
-    return `(${parts.join(' ')} . ${formatLispValue(cur, readable)})`;
+    return `(${parts.join(' ')} . ${formatLispValueBounded(cur, readable, depth + 1, budget)})`;
   }
   if (Array.isArray(v)) {
-    if (v.length === 0) return 'nil';
-    return `(${v.map((x) => formatLispValue(x, readable)).join(' ')})`;
+    if (v.length === 0) return emit('nil');
+    const parts: string[] = [];
+    for (const x of v) {
+      if (budget.truncated) {
+        parts.push('…');
+        break;
+      }
+      parts.push(formatLispValueBounded(x, readable, depth + 1, budget));
+    }
+    return `(${parts.join(' ')})`;
   }
-  return String(v);
+  return emit(String(v));
+}
+
+export function formatLispValue(v: LispValue, readable = true): string {
+  return formatLispValueBounded(v, readable, 0, { nodes: 0, chars: 0, truncated: false });
 }
 
 // ---------- TOKENIZER & PARSER (ZERO eval()) ----------
@@ -833,7 +959,7 @@ function applyProtectedDocMutation(ctx: RuntimeCtx, nextDoc: CadDocument, pushUn
   if (nextDoc === prev) return false;
   const traceRes = routeAndProtectActiveTrace(prev, nextDoc);
   if (traceRes.blockedBaseEdit) {
-    ctx.output.push('TRACE mode active: base drawing is protected (read-only). Exit Trace to edit base geometry.');
+    appendLispOutput(ctx, 'TRACE mode active: base drawing is protected (read-only). Exit Trace to edit base geometry.');
     return false;
   }
   const finalDoc = finalizeScriptDocMutation(prev, traceRes.doc);
@@ -858,7 +984,7 @@ function applyUndoOrRedoStep(ctx: RuntimeCtx, dir: 'undo' | 'redo'): boolean {
   if (stack.length === 0) {
     // When real host history is supplied, an empty stack is a clean no-op (never defer a stale undo to run after later script edits!).
     if (ctx.hostHistoryProvided) {
-      ctx.output.push(dir === 'undo' ? 'Nothing to undo.' : 'Nothing to redo.');
+      appendLispOutput(ctx, dir === 'undo' ? 'Nothing to undo.' : 'Nothing to redo.');
       return false;
     }
     ctx.requestedActions.push(dir);
@@ -873,7 +999,7 @@ function applyUndoOrRedoStep(ctx: RuntimeCtx, dir: 'undo' | 'redo'): boolean {
       target.blocks !== ctx.doc.blocks ||
       !(target.traces?.some((t) => t.id === ctx.doc.activeTraceId));
     if (altersBaseOrExitsTrace) {
-      ctx.output.push(`TRACE mode active: base drawing is protected (read-only). Exit Trace to ${dir} base-model edits.`);
+      appendLispOutput(ctx, `TRACE mode active: base drawing is protected (read-only). Exit Trace to ${dir} base-model edits.`);
       return false;
     }
   }
@@ -1041,7 +1167,7 @@ function runLispCommand(args: LispValue[], ctx: RuntimeCtx): LispValue {
             if (sub === 'BE' || sub === 'BEGIN' || sub === 'G' || sub === 'GROUP') {
               ai++;
               if (ctx.undoControl === 'NONE') {
-                ctx.output.push('UNDO Group is disabled while UNDO Control is NONE.');
+                appendLispOutput(ctx, 'UNDO Group is disabled while UNDO Control is NONE.');
                 continue;
               }
               ctx.undoGroupStarts.push(ctx.undoStack.length);
@@ -1065,7 +1191,7 @@ function runLispCommand(args: LispValue[], ctx: RuntimeCtx): LispValue {
             if (sub === 'M' || sub === 'MARK') {
               ai++;
               if (ctx.undoControl === 'NONE') {
-                ctx.output.push('UNDO Mark is disabled while UNDO Control is NONE.');
+                appendLispOutput(ctx, 'UNDO Mark is disabled while UNDO Control is NONE.');
                 continue;
               }
               ctx.undoMarks.push(ctx.undoStack.length);
@@ -1831,8 +1957,9 @@ function createBuiltins(): Map<string, LispBuiltin> {
   };
   def('=', (args) => {
     if (args.length < 2) return true;
+    const eqState = createLispEqualState();
     for (let i = 0; i < args.length - 1; i++) {
-      if (!lispEqual(args[i], args[i + 1])) return null;
+      if (!lispEqual(args[i], args[i + 1], undefined, 0, eqState)) return null;
     }
     return true;
   });
@@ -1955,7 +2082,8 @@ function createBuiltins(): Map<string, LispBuiltin> {
     const lst = args[1] ?? null;
     if (isNil(lst)) return null;
     if (!Array.isArray(lst)) throw new LispError(`vl-remove: expected list, got ${formatLispValue(lst)}`);
-    const out = lst.filter((el) => !lispEqual(el, item));
+    const eqState = createLispEqualState();
+    const out = lst.filter((el) => !lispEqual(el, item, undefined, 0, eqState));
     return out.length > 0 ? out : null;
   });
   def('VL-LOAD-COM', () => null);
@@ -1971,6 +2099,8 @@ function createBuiltins(): Map<string, LispBuiltin> {
     ctx.globalEnv.bindings.set(sym.__sym, val);
     return val;
   });
+  const MAX_LISP_LIST_LEN = 50_000;
+  const MAX_LISP_STRING_LEN = 256_000;
   def('CONS', (args) => lispCons(args[0] ?? null, args[1] ?? null));
   def('APPEND', (args) => {
     const out: LispValue[] = [];
@@ -1979,7 +2109,12 @@ function createBuiltins(): Map<string, LispBuiltin> {
       if (!Array.isArray(arg)) {
         throw new LispError(`append: expected list, got ${formatLispValue(arg)}`);
       }
-      out.push(...arg);
+      if (out.length + arg.length > MAX_LISP_LIST_LEN) {
+        throw new LispError(`append: result exceeds maximum list length (${MAX_LISP_LIST_LEN})`);
+      }
+      for (let i = 0; i < arg.length; i++) {
+        out.push(arg[i]);
+      }
     }
     return out.length === 0 ? null : out;
   });
@@ -2013,14 +2148,27 @@ function createBuiltins(): Map<string, LispBuiltin> {
     if (!Array.isArray(alist)) {
       throw new LispError(`assoc: expected association list, got ${formatLispValue(alist)}`);
     }
+    const eqState = createLispEqualState();
     for (const item of alist) {
       if (Array.isArray(item) || isDottedPair(item)) {
-        if (lispEqual(lispCar(item), key)) return item;
+        if (lispEqual(lispCar(item), key, undefined, 0, eqState)) return item;
       }
     }
     return null;
   });
-  def('STRCAT', (args) => args.map((v) => asString(v, 'strcat')).join(''));
+  def('STRCAT', (args) => {
+    const parts: string[] = [];
+    let totalLen = 0;
+    for (const v of args) {
+      const s = asString(v, 'strcat');
+      totalLen += s.length;
+      if (totalLen > MAX_LISP_STRING_LEN) {
+        throw new LispError(`strcat: result exceeds maximum string length (${MAX_LISP_STRING_LEN})`);
+      }
+      parts.push(s);
+    }
+    return parts.join('');
+  });
   def('STRLEN', (args) => args.reduce<number>((sum, v) => sum + asString(v, 'strlen').length, 0));
   def('SUBSTR', (args) => {
     const s = asString(args[0], 'substr');
@@ -2102,8 +2250,9 @@ function createBuiltins(): Map<string, LispBuiltin> {
     const lst = args[1] ?? null;
     if (isNil(lst)) return null;
     if (!Array.isArray(lst)) throw new LispError(`member: expected list, got ${formatLispValue(lst)}`);
+    const eqState = createLispEqualState();
     for (let i = 0; i < lst.length; i++) {
-      if (lispEqual(lst[i], target)) return lst.slice(i);
+      if (lispEqual(lst[i], target, undefined, 0, eqState)) return lst.slice(i);
     }
     return null;
   });
@@ -2113,7 +2262,8 @@ function createBuiltins(): Map<string, LispBuiltin> {
     const lst = args[2] ?? null;
     if (isNil(lst)) return null;
     if (!Array.isArray(lst)) throw new LispError(`subst: expected list, got ${formatLispValue(lst)}`);
-    return lst.map((el) => (lispEqual(el, oldItem) ? newItem : el));
+    const eqState = createLispEqualState();
+    return lst.map((el) => (lispEqual(el, oldItem, undefined, 0, eqState) ? newItem : el));
   });
   def('VL-STRING-SEARCH', (args) => {
     const needle = asString(args[0], 'vl-string-search');
@@ -2372,36 +2522,37 @@ function createBuiltins(): Map<string, LispBuiltin> {
     if (!ename || !isSelectionSet(ss)) return null;
     return ss.ids.includes(ename) ? ename : null;
   });
+  const pushOutput = (ctx: RuntimeCtx, line: string): void => appendLispOutput(ctx, line);
   def('PRINC', (args, ctx) => {
     if (args.length === 0) return null;
     const val = args[0];
-    ctx.output.push(typeof val === 'string' ? val : formatLispValue(val, false));
+    pushOutput(ctx, typeof val === 'string' ? val : formatLispValue(val, false));
     return val;
   });
   def('PRIN1', (args, ctx) => {
     if (args.length === 0) return null;
     const val = args[0];
-    ctx.output.push(formatLispValue(val, true));
+    pushOutput(ctx, formatLispValue(val, true));
     return val;
   });
   def('PRINT', (args, ctx) => {
     if (args.length === 0) return null;
     const val = args[0];
-    ctx.output.push(formatLispValue(val, true));
+    pushOutput(ctx, formatLispValue(val, true));
     return val;
   });
   def('TERPRI', (_args, ctx) => {
-    ctx.output.push('');
+    pushOutput(ctx, '');
     return null;
   });
   def('PROMPT', (args, ctx) => {
     const msg = args.length > 0 && !isNil(args[0]) ? asString(args[0], 'prompt') : '';
-    if (msg) ctx.output.push(msg);
+    if (msg) pushOutput(ctx, msg);
     return null;
   });
   def('ALERT', (args, ctx) => {
     const msg = args.length > 0 ? (typeof args[0] === 'string' ? args[0] : formatLispValue(args[0], false)) : '';
-    ctx.output.push(`[ALERT] ${msg}`);
+    pushOutput(ctx, `[ALERT] ${msg}`);
     return null;
   });
   def('CDDDR', (args) => lispCdr(lispCdr(lispCdr(args[0] ?? null))));
@@ -2444,7 +2595,11 @@ function createBuiltins(): Map<string, LispBuiltin> {
     const str = asString(args[2] ?? '', 'vl-string-subst');
     const startPos = args.length >= 4 && !isNil(args[3]) ? Math.max(0, Math.trunc(asNumber(args[3], 'vl-string-subst'))) : 0;
     const idx = str.indexOf(pattern, startPos);
-    return idx >= 0 ? str.slice(0, idx) + newStr + str.slice(idx + pattern.length) : str;
+    if (idx < 0) return str;
+    if (str.length - pattern.length + newStr.length > MAX_LISP_STRING_LEN) {
+      throw new LispError(`vl-string-subst: result exceeds maximum string length (${MAX_LISP_STRING_LEN})`);
+    }
+    return str.slice(0, idx) + newStr + str.slice(idx + pattern.length);
   });
   def('VL-PRINC-TO-STRING', (args) => {
     const v = args[0] ?? null;
@@ -2454,7 +2609,8 @@ function createBuiltins(): Map<string, LispBuiltin> {
     const target = args[0] ?? null;
     const lst = args[1] ?? null;
     if (!Array.isArray(lst)) return null;
-    const idx = lst.findIndex((item) => lispEqual(item, target));
+    const eqState = createLispEqualState();
+    const idx = lst.findIndex((item) => lispEqual(item, target, undefined, 0, eqState));
     return idx >= 0 ? idx : null;
   });
   // Interactive / host-filesystem stubs in browser sandbox mode

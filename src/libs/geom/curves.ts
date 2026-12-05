@@ -12,7 +12,7 @@ import {
 
 /** Convert DXF polyline bulge between p1 and p2 into an Arc2D (or null if straight) */
 export function bulgeToArc(p1: Point2D, p2: Point2D, bulge: number): Arc2D | null {
-  if (!bulge || Math.abs(bulge) < 1e-7) return null;
+  if (!bulge || Math.abs(bulge) < EPS) return null;
   const flipBulge =
     typeof __FREE2DCAD_MUTANT_HARNESS__ !== 'undefined' &&
     __FREE2DCAD_MUTANT_HARNESS__ &&
@@ -35,6 +35,7 @@ export function bulgeToArc(p1: Point2D, p2: Point2D, bulge: number): Arc2D | nul
   const dy = (p2.y - p1.y) / chord;
   // Left unit normal: (-dy, dx)
   const apothem = (chord / 2) * ((1 - effBulge * effBulge) / (2 * effBulge));
+  if (!Number.isFinite(radius) || !Number.isFinite(apothem)) return null;
   const cx = midX - dy * apothem;
   const cy = midY + dx * apothem;
   const center = { x: cx, y: cy };
@@ -64,20 +65,23 @@ export function circleFrom2Points(p1: Point2D, p2: Point2D): Circle2D | null {
 }
 
 export function circleFrom3Points(p1: Point2D, p2: Point2D, p3: Point2D): Circle2D | null {
-  const ax = p1.x, ay = p1.y;
-  const bx = p2.x, by = p2.y;
-  const cx = p3.x, cy = p3.y;
-  const d = 2 * (ax * (by - cy) + bx * (cy - ay) + cx * (ay - by));
-  if (Math.abs(d) < EPS) return null;
-  const a2 = ax * ax + ay * ay;
+  // Translate to local origin at p1 to prevent catastrophic cancellation at large UTM coordinates
+  const bx = p2.x - p1.x;
+  const by = p2.y - p1.y;
+  const cx = p3.x - p1.x;
+  const cy = p3.y - p1.y;
+  const d = 2 * (bx * cy - by * cx);
+  const lenB = Math.hypot(bx, by);
+  const lenC = Math.hypot(cx, cy);
+  if (lenB < EPS || lenC < EPS) return null;
+  if (Math.abs(d) <= Math.max(1e-18, 1e-12 * lenB * lenC)) return null;
   const b2 = bx * bx + by * by;
   const c2 = cx * cx + cy * cy;
-  const ux = (a2 * (by - cy) + b2 * (cy - ay) + c2 * (ay - by)) / d;
-  const uy = (a2 * (cx - bx) + b2 * (ax - cx) + c2 * (bx - ax)) / d;
-  const center = { x: ux, y: uy };
-  const radius = dist(center, p1);
+  const ux = (cy * b2 - by * c2) / d;
+  const uy = (bx * c2 - cx * b2) / d;
+  const radius = Math.hypot(ux, uy);
   if (!Number.isFinite(radius) || radius < EPS) return null;
-  return { center, radius };
+  return { center: { x: p1.x + ux, y: p1.y + uy }, radius };
 }
 
 /** Create CCW or CW arc passing through p1 -> p2 -> p3 */
@@ -307,15 +311,17 @@ export function polylineLength(vertices: readonly PolylineVertex[], closed: bool
   return total;
 }
 
-/** Signed polygon area (positive for CCW, negative for CW) */
+/** Signed polygon area (positive for CCW, negative for CW), shifted to points[0] for large-coordinate/UTM precision */
 export function polygonSignedArea(points: readonly Point2D[]): number {
   const n = points.length;
   if (n < 3) return 0;
+  const ox = points[0].x;
+  const oy = points[0].y;
   let sum = 0;
   for (let i = 0; i < n; i++) {
     const a = points[i];
     const b = points[(i + 1) % n];
-    sum += a.x * b.y - b.x * a.y;
+    sum += (a.x - ox) * (b.y - oy) - (b.x - ox) * (a.y - oy);
   }
   return sum * 0.5;
 }
@@ -327,21 +333,34 @@ export function polygonArea(points: readonly Point2D[]): number {
 export function polygonCentroid(points: readonly Point2D[]): Point2D {
   const n = points.length;
   if (n === 0) return { x: 0, y: 0 };
+  const ox = points[0].x;
+  const oy = points[0].y;
+  let maxSpanSq = 0;
+  for (let i = 1; i < n; i++) {
+    const dx = points[i].x - ox;
+    const dy = points[i].y - oy;
+    const dSq = dx * dx + dy * dy;
+    if (dSq > maxSpanSq) maxSpanSq = dSq;
+  }
   const area = polygonSignedArea(points);
-  if (Math.abs(area) < EPS) {
+  if (Math.abs(area) <= EPS * EPS || Math.abs(area) <= maxSpanSq * 1e-12) {
     let sx = 0, sy = 0;
-    for (const p of points) { sx += p.x; sy += p.y; }
-    return { x: sx / n, y: sy / n };
+    for (const p of points) { sx += p.x - ox; sy += p.y - oy; }
+    return { x: ox + sx / n, y: oy + sy / n };
   }
   let cx = 0, cy = 0;
   for (let i = 0; i < n; i++) {
     const a = points[i];
     const b = points[(i + 1) % n];
-    const f = a.x * b.y - b.x * a.y;
-    cx += (a.x + b.x) * f;
-    cy += (a.y + b.y) * f;
+    const ax = a.x - ox;
+    const ay = a.y - oy;
+    const bx = b.x - ox;
+    const by = b.y - oy;
+    const f = ax * by - bx * ay;
+    cx += (ax + bx) * f;
+    cy += (ay + by) * f;
   }
-  return { x: cx / (6 * area), y: cy / (6 * area) };
+  return { x: ox + cx / (6 * area), y: oy + cy / (6 * area) };
 }
 
 /** Ray-casting point-in-polygon test */

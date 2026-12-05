@@ -1,11 +1,21 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { CommandMeta, searchCommands } from '@core/index';
+import {
+  AppLanguage,
+  CommandMeta,
+  isCommandInPreview,
+  isCommandVisibleInUi,
+  isFeatureEnabled,
+  searchCommands,
+  tUi,
+} from '@core/index';
 import { ActiveCommandState, CommandPointMeta } from '../engine/commandRunner';
 
 interface CommandBarProps {
   logs: string[];
   activeCommand: ActiveCommandState | null;
   customAliases?: Record<string, string>;
+  uiLang?: AppLanguage;
+  showPreviewFeatures?: boolean;
   inputRef: React.RefObject<HTMLInputElement | null>;
   onSubmit: (value: string, inputMeta?: CommandPointMeta) => void;
   onOptionClick: (keyword: string) => void;
@@ -16,6 +26,8 @@ export const CommandBar: React.FC<CommandBarProps> = ({
   logs,
   activeCommand,
   customAliases,
+  uiLang = 'en',
+  showPreviewFeatures = false,
   inputRef,
   onSubmit,
   onOptionClick,
@@ -28,10 +40,13 @@ export const CommandBar: React.FC<CommandBarProps> = ({
   const [userPickedAuto, setUserPickedAuto] = useState(false);
   const logEndRef = useRef<HTMLDivElement>(null);
 
+  const scriptingVisible = isFeatureEnabled('automation_scripting', showPreviewFeatures);
   const isLispExpr = !activeCommand && text.trim().startsWith('(');
   const suggestions: CommandMeta[] =
     !activeCommand && !isLispExpr && text.trim().length > 0
-      ? searchCommands(text, 7, customAliases)
+      ? searchCommands(text, 32, customAliases)
+          .filter((c) => isCommandVisibleInUi(c.name, showPreviewFeatures))
+          .slice(0, 7)
       : [];
 
   useEffect(() => {
@@ -134,6 +149,9 @@ export const CommandBar: React.FC<CommandBarProps> = ({
             >
               <span className="cli-auto-name">{s.name}</span>
               <span className="cli-auto-alias">({s.aliases.join(', ')})</span>
+              {showPreviewFeatures && isCommandInPreview(s.name) && (
+                <span className="preview-badge">Preview</span>
+              )}
               <span className="cli-auto-desc">{s.description}</span>
             </button>
           ))}
@@ -153,7 +171,15 @@ export const CommandBar: React.FC<CommandBarProps> = ({
       {/* Prompt + Clickable Option Chips + Input */}
       <div className="cli-input-row">
         <span className="cli-prompt" data-testid="cli-prompt">
-          {activeCommand ? activeCommand.prompt : 'Command (type L, C, PL, TR, F, O, (lisp)...):'}
+          {activeCommand
+            ? activeCommand.prompt
+            : uiLang === 'da'
+              ? scriptingVisible
+                ? 'Kommando (skriv L, C, PL, TR, F, O, (lisp)...):'
+                : 'Kommando (skriv L, C, PL, TR, F, O...):'
+              : scriptingVisible
+                ? 'Command (type L, C, PL, TR, F, O, (lisp)...):'
+                : 'Command (type L, C, PL, TR, F, O...):'}
         </span>
 
         {activeCommand && activeCommand.options.length > 0 && (
@@ -179,7 +205,17 @@ export const CommandBar: React.FC<CommandBarProps> = ({
           value={text}
           onChange={(e) => setText(e.target.value)}
           onKeyDown={handleKeyDown}
-          placeholder={activeCommand ? 'Enter coordinate, M2P, FROM, distance, or option...' : 'Type a command, alias, or (CAD LISP)...'}
+          placeholder={
+            activeCommand
+              ? uiLang === 'da'
+                ? 'Indtast koordinat, M2P, FROM, afstand eller valgmulighed...'
+                : 'Enter coordinate, M2P, FROM, distance, or option...'
+              : uiLang === 'da'
+                ? tUi('cli.placeholder', 'da')
+                : scriptingVisible
+                  ? 'Type a command, alias, or (CAD LISP)...'
+                  : 'Type a drawing command or alias...'
+          }
           spellCheck={false}
           autoComplete="off"
         />

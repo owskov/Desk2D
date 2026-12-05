@@ -281,6 +281,27 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
                 </select>
               </div>
 
+              {doc.plotStyleMode === 'stb' && (doc.stbTable?.length ?? 0) > 0 && (
+                <div className="prop-row">
+                  <label>Plot Style</label>
+                  <select
+                    disabled={allLocked}
+                    value={String(commonVal((e) => e.plotStyleName ?? 'BYLAYER'))}
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      if (val === '*VARIES*') return;
+                      updateUnlockedSelected((ent) => ({ ...ent, plotStyleName: val === 'BYLAYER' ? undefined : val }));
+                    }}
+                  >
+                    {commonVal((e) => e.plotStyleName ?? 'BYLAYER') === '*VARIES*' && <option value="*VARIES*">*Varies*</option>}
+                    <option value="BYLAYER">ByLayer</option>
+                    {(doc.stbTable ?? []).map((st) => (
+                      <option key={st.name} value={st.name}>{st.name}</option>
+                    ))}
+                  </select>
+                </div>
+              )}
+
               <div className="prop-row">
                 <label>Lineweight</label>
                 <select
@@ -871,6 +892,90 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
                     {numField('Height', single.height, (v) => updateSingle((c) => { if (c.type === 'image' && v > 1) c.height = v; }))}
                     {numField('Rotation °', single.rotation * RAD2DEG, (v) => updateSingle((c) => { if (c.type === 'image') c.rotation = v * DEG2RAD; }))}
                     {numField('Opacity', single.opacity, (v) => updateSingle((c) => { if (c.type === 'image') c.opacity = Math.max(0.05, Math.min(1, v)); }), 0.1)}
+                  </>
+                )}
+
+                {single.type === 'pdfunderlay' && (
+                  <>
+                    <div className="prop-kv"><span>PDF File</span><strong>{single.fileName}</strong></div>
+                    <div className="prop-row">
+                      <label>Page (1–{single.pageCount})</label>
+                      <div style={{ display: 'flex', gap: 4, alignItems: 'center' }}>
+                        <button
+                          type="button"
+                          className="mini-btn"
+                          aria-label="Previous PDF page"
+                          disabled={singleLocked || single.pageNumber <= 1}
+                          onClick={() =>
+                            updateSingle((c) => {
+                              if (c.type === 'pdfunderlay') {
+                                const p = Math.max(1, c.pageNumber - 1);
+                                c.pageNumber = p;
+                                const dim = c.pageDimensions?.[p - 1];
+                                if (dim) { c.width = dim.width; c.height = dim.height; }
+                              }
+                            })
+                          }
+                        >
+                          ‹
+                        </button>
+                        <DraftNumberInput
+                          value={single.pageNumber}
+                          step={1}
+                          onCommit={(v) => {
+                            const p = Math.max(1, Math.min(single.pageCount, Math.floor(v || 1)));
+                            updateSingle((c) => {
+                              if (c.type === 'pdfunderlay') {
+                                c.pageNumber = p;
+                                const dim = c.pageDimensions?.[p - 1];
+                                if (dim) { c.width = dim.width; c.height = dim.height; }
+                              }
+                            });
+                          }}
+                        />
+                        <button
+                          type="button"
+                          className="mini-btn"
+                          aria-label="Next PDF page"
+                          disabled={singleLocked || single.pageNumber >= single.pageCount}
+                          onClick={() =>
+                            updateSingle((c) => {
+                              if (c.type === 'pdfunderlay') {
+                                const p = Math.min(c.pageCount, c.pageNumber + 1);
+                                c.pageNumber = p;
+                                const dim = c.pageDimensions?.[p - 1];
+                                if (dim) { c.width = dim.width; c.height = dim.height; }
+                              }
+                            })
+                          }
+                        >
+                          ›
+                        </button>
+                      </div>
+                    </div>
+                    {numField('Scale', single.scale, (v) => updateSingle((c) => { if (c.type === 'pdfunderlay' && v > 1e-4) c.scale = v; }), 0.1)}
+                    {numField('Rotation °', single.rotation * RAD2DEG, (v) => updateSingle((c) => { if (c.type === 'pdfunderlay') c.rotation = v * DEG2RAD; }))}
+                    {numField('Opacity', single.opacity, (v) => updateSingle((c) => { if (c.type === 'pdfunderlay') c.opacity = Math.max(0.05, Math.min(1, v)); }), 0.1)}
+                    <div className="prop-row">
+                      <label>Show Frame</label>
+                      <input type="checkbox" checked={single.showFrame} onChange={(e) => updateSingle((c) => { if (c.type === 'pdfunderlay') c.showFrame = e.target.checked; })} />
+                    </div>
+                    <div className="prop-row">
+                      <label>OSNAP Enabled</label>
+                      <input type="checkbox" checked={single.snapEnabled} onChange={(e) => updateSingle((c) => { if (c.type === 'pdfunderlay') c.snapEnabled = e.target.checked; })} />
+                    </div>
+                    {single.clipPolygon && single.clipPolygon.length >= 3 && (
+                      <div className="prop-row">
+                        <label>Clip Boundary</label>
+                        <button
+                          type="button"
+                          className="mini-btn"
+                          onClick={() => updateSingle((c) => { if (c.type === 'pdfunderlay') c.clipPolygon = undefined; })}
+                        >
+                          Remove Clip
+                        </button>
+                      </div>
+                    )}
                   </>
                 )}
 

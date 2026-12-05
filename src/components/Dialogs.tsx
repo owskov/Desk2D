@@ -9,16 +9,21 @@ import {
   CadEntity,
   CadUnit,
   CameraState,
+  CapturedSourceFile,
   COMMAND_CATALOG,
   DefaultDrawingFormat,
   DimStyle,
   DrawingSettings,
   DwgCompareResult,
   EntityType,
+  FEATURE_GRADUATION_POLICY,
+  FEATURE_REGISTRY,
   FileAssociationStatusResponse,
+  getFeatureGraduationSummary,
   HELP_CATEGORY_LABELS,
   HELP_QUICK_TOPICS,
   HelpArticleCategory,
+  isFeatureGraduated,
   LayoutConfig,
   NamedView,
   PAPER_SIZES_MM,
@@ -28,12 +33,25 @@ import {
   TableEntity,
 } from '@core/index';
 import { evaluateTableFormulas, HostHistoryState, parseCsvToTableData, UndoControlMode } from '@scripting/index';
+import type { InteractiveConstraintPickSpec } from '@parametric/index';
+import { computeTiledPdfGrid } from '@export/index';
 import { V3DialogName, V3Dialogs } from './V3Dialogs';
+import { FeedbackDialog } from './FeedbackDialog';
+
+export interface BlockCreateDraft {
+  name: string;
+  desc: string;
+  bx: number;
+  by: number;
+  convert: boolean;
+}
 
 export type ActiveDialog =
   | null
   | 'plot'
   | 'v4Studio'
+  | 'v5Studio'
+  | 'nesting'
   | 'array'
   | 'block'
   | 'insert'
@@ -48,6 +66,7 @@ export type ActiveDialog =
   | 'views'
   | 'calc'
   | 'help'
+  | 'feedback'
   | V3DialogName;
 
 const V3_DIALOG_SET = new Set<string>([
@@ -71,6 +90,13 @@ interface DialogsProps {
   onApplyPathArray: (pathEntityId: string, mode: 'count' | 'distance', value: number, align: boolean) => void;
   onCreateBlock: (name: string, description: string, basePoint: Point2D, convertSelection: boolean, allowRedefine?: boolean) => void;
   onInsertBlock: (name: string, pos: Point2D, scaleX: number, scaleY: number, rotDeg: number) => void;
+  onStartPlaceBlock?: (name: string, scaleX: number, scaleY: number, rotDeg: number) => void;
+  onStartPlaceSymbol?: (block: BlockDefinition, displayName: string, scale: number, rotDeg: number) => void;
+  onStartConstrainPick?: (spec: InteractiveConstraintPickSpec, preselectedIds?: readonly string[]) => void;
+  onStartBlockPick?: (draft?: BlockCreateDraft) => void;
+  blockCreateDraft?: BlockCreateDraft | null;
+  onOpenSymbolLibrary?: () => void;
+  onOpenCreateBlock?: () => void;
   onUpdateBlock: (oldName: string, nextBlock: BlockDefinition) => void;
   onDeleteBlock: (name: string) => void;
   onEnterBedit: (blockName: string) => void;
@@ -78,6 +104,8 @@ interface DialogsProps {
   activeBeditBlock?: string | null;
   defaultDrawingFormat: DefaultDrawingFormat;
   onUpdateDefaultDrawingFormat: (format: DefaultDrawingFormat) => void;
+  showPreviewFeatures: boolean;
+  onUpdateShowPreviewFeatures: (enabled: boolean) => void;
   fileAssocStatus: FileAssociationStatusResponse | null;
   fileAssocLoading: boolean;
   fileAssocBusy: boolean;
@@ -121,6 +149,11 @@ interface DialogsProps {
   onRunCommand?: (cmd: string) => void;
   /** Pre-BEDIT exportable document so PUBLISH always exports the real drawing, not temporary block-editor canvas */
   exportDoc?: CadDocument;
+  theme?: 'dark' | 'light';
+  activeCommandName?: string | null;
+  lastOpenedSourceFile?: CapturedSourceFile | null;
+  onCaptureCanvasPng?: () => string | null;
+  onOpenFeedback?: (mode?: 'bug' | 'feature') => void;
 }
 
 const HATCH_PATTERNS: HatchPatternName[] = [
@@ -128,7 +161,7 @@ const HATCH_PATTERNS: HatchPatternName[] = [
 ];
 
 const ENTITY_TYPES: EntityType[] = [
-  'line', 'polyline', 'circle', 'arc', 'ellipse', 'spline', 'mline', 'wipeout', 'table', 'image', 'hatch', 'gradient', 'region', 'dimension', 'tolerance', 'arctext', 'text', 'mtext', 'leader', 'insert', 'xref', 'point', 'xline', 'ray', 'donut',
+  'line', 'polyline', 'circle', 'arc', 'ellipse', 'spline', 'mline', 'wipeout', 'table', 'image', 'pdfunderlay', 'hatch', 'gradient', 'region', 'dimension', 'tolerance', 'arctext', 'text', 'mtext', 'leader', 'insert', 'xref', 'point', 'xline', 'ray', 'donut',
 ];
 
 export const Dialogs: React.FC<DialogsProps> = (props) => {
@@ -137,8 +170,8 @@ export const Dialogs: React.FC<DialogsProps> = (props) => {
   const openerRef = useRef<HTMLElement | null>(null);
 
   // Accessible modal focus management: focus first control inside modal, trap Tab, restore focus on close!
-  // Note: 'v4Studio' is rendered exclusively by <V4StudioDialog> (with its own dialog landmark & focus trap).
-  const isOwnedDialog = Boolean(dialog && dialog !== 'v4Studio');
+  // Note: 'v4Studio', 'v5Studio', and 'nesting' are rendered exclusively by their own dedicated dialog components.
+  const isOwnedDialog = Boolean(dialog && dialog !== 'v4Studio' && dialog !== 'v5Studio' && dialog !== 'nesting');
   useEffect(() => {
     if (!isOwnedDialog) {
       if (openerRef.current && document.contains(openerRef.current)) {
@@ -182,13 +215,13 @@ export const Dialogs: React.FC<DialogsProps> = (props) => {
     return () => card.removeEventListener('keydown', onKeyDown);
   }, [dialog, isOwnedDialog]);
 
-  if (!dialog || dialog === 'v4Studio') return null;
+  if (!dialog || dialog === 'v4Studio' || dialog === 'v5Studio' || dialog === 'nesting') return null;
 
   return (
     <div className="modal-backdrop" onMouseDown={onClose}>
       <div
         ref={cardRef}
-        className={`modal-card${dialog === 'help' ? ' modal-help' : ''}`}
+        className={`modal-card${dialog === 'help' ? ' modal-help' : ''}${dialog === 'feedback' ? ' modal-feedback' : ''}${dialog === 'palettes' ? ' modal-palettes' : ''}`}
         role="dialog"
         aria-modal="true"
         tabIndex={-1}
@@ -197,6 +230,7 @@ export const Dialogs: React.FC<DialogsProps> = (props) => {
         {dialog === 'plot' && (
           <PlotModal
             doc={doc}
+            initialTiled={props.dialogTab === 'tiled'}
             onClose={onClose}
             onSaveLayout={props.onSaveLayout}
             onExportPdf={props.onExportPdf}
@@ -219,8 +253,10 @@ export const Dialogs: React.FC<DialogsProps> = (props) => {
             selectedCount={selectedIds.size}
             defaultBase={cursorWorld}
             existingBlockNames={Object.keys(doc.blocks)}
+            initialDraft={props.blockCreateDraft ?? null}
             onClose={onClose}
             onCreate={props.onCreateBlock}
+            onStartPick={props.onStartBlockPick}
           />
         )}
         {dialog === 'insert' && (
@@ -230,6 +266,8 @@ export const Dialogs: React.FC<DialogsProps> = (props) => {
             activeBeditBlock={props.activeBeditBlock ?? null}
             onClose={onClose}
             onInsert={props.onInsertBlock}
+            onStartPlace={props.onStartPlaceBlock}
+            onOpenSymbolLibrary={props.onOpenSymbolLibrary}
           />
         )}
         {dialog === 'bedit' && (
@@ -240,6 +278,8 @@ export const Dialogs: React.FC<DialogsProps> = (props) => {
             onUpdate={props.onUpdateBlock}
             onDelete={props.onDeleteBlock}
             onEnterCanvasBedit={props.onEnterBedit}
+            onOpenSymbolLibrary={props.onOpenSymbolLibrary}
+            onOpenCreateBlock={props.onOpenCreateBlock}
           />
         )}
         {dialog === 'hatch' && (
@@ -254,6 +294,7 @@ export const Dialogs: React.FC<DialogsProps> = (props) => {
             settings={doc.settings}
             dimStyle={doc.dimStyle}
             defaultDrawingFormat={props.defaultDrawingFormat}
+            showPreviewFeatures={props.showPreviewFeatures}
             fileAssocStatus={props.fileAssocStatus}
             fileAssocLoading={props.fileAssocLoading}
             fileAssocBusy={props.fileAssocBusy}
@@ -261,6 +302,7 @@ export const Dialogs: React.FC<DialogsProps> = (props) => {
             suppressDefaultAppPrompt={props.suppressDefaultAppPrompt}
             onClose={onClose}
             onSaveDefaultDrawingFormat={props.onUpdateDefaultDrawingFormat}
+            onSaveShowPreviewFeatures={props.onUpdateShowPreviewFeatures}
             onRefreshFileAssociations={props.onRefreshFileAssociations}
             onApplyFileAssociations={props.onApplyFileAssociations}
             onOpenWindowsDefaultApps={props.onOpenWindowsDefaultApps}
@@ -324,7 +366,30 @@ export const Dialogs: React.FC<DialogsProps> = (props) => {
           />
         )}
         {dialog === 'calc' && <CalculatorModal onClose={onClose} />}
-        {dialog === 'help' && <HelpModal onClose={onClose} onRunCommand={props.onRunCommand} />}
+        {dialog === 'help' && (
+          <HelpModal
+            onClose={onClose}
+            onRunCommand={props.onRunCommand}
+            onOpenFeedback={props.onOpenFeedback}
+          />
+        )}
+        {dialog === 'feedback' && (
+          <FeedbackDialog
+            initialMode={props.dialogTab === 'feature' ? 'feature' : 'bug'}
+            doc={props.exportDoc ?? doc}
+            selectedCount={selectedIds.size}
+            undoDepth={props.undoStack?.length ?? 0}
+            redoDepth={props.redoStack?.length ?? 0}
+            theme={props.theme ?? 'dark'}
+            defaultSaveFormat={props.defaultDrawingFormat}
+            activeCommand={props.activeCommandName ?? null}
+            sourceFile={props.lastOpenedSourceFile ?? null}
+            onCaptureCanvasPng={props.onCaptureCanvasPng ?? (() => null)}
+            onDownloadBlob={props.onDownloadBlob}
+            onLog={props.onLog}
+            onClose={onClose}
+          />
+        )}
         {V3_DIALOG_SET.has(dialog) && (
           <V3Dialogs
             dialog={dialog as V3DialogName}
@@ -350,6 +415,11 @@ export const Dialogs: React.FC<DialogsProps> = (props) => {
             onDownloadBlob={props.onDownloadBlob}
             onRunHostAction={props.onRunHostAction}
             onEnterBedit={props.onEnterBedit}
+            onStartPlaceSymbol={props.onStartPlaceSymbol}
+            onStartConstrainPick={props.onStartConstrainPick}
+            onOpenSymbolLibrary={props.onOpenSymbolLibrary}
+            onOpenCreateBlock={props.onOpenCreateBlock}
+            activeBeditBlock={props.activeBeditBlock ?? null}
             exportDoc={props.exportDoc}
           />
         )}
@@ -360,13 +430,35 @@ export const Dialogs: React.FC<DialogsProps> = (props) => {
 
 const PlotModal: React.FC<{
   doc: CadDocument;
+  initialTiled?: boolean;
   onClose: () => void;
   onSaveLayout: (l: LayoutConfig) => void;
   onExportPdf: (l: LayoutConfig) => void;
-}> = ({ doc, onClose, onSaveLayout, onExportPdf }) => {
+}> = ({ doc, initialTiled = false, onClose, onSaveLayout, onExportPdf }) => {
   const initial =
     doc.layouts.find((l) => l.id === doc.activeSpace) ?? doc.layouts[0];
-  const [cfg, setCfg] = useState<LayoutConfig>({ ...initial });
+  const [cfg, setCfg] = useState<LayoutConfig>({
+    ...initial,
+    includeLayers: initial.includeLayers ?? false,
+    pdfA: initial.pdfA ?? false,
+    tiledPrint: initialTiled ? true : Boolean(initial.tiledPrint),
+    tileOverlapMm: initial.tileOverlapMm ?? 10,
+    tileCropMarks: initial.tileCropMarks ?? true,
+    tileScale: initial.tileScale ?? 1,
+  });
+
+  const tileGrid = useMemo(
+    () =>
+      cfg.tiledPrint
+        ? computeTiledPdfGrid(doc, {
+            paperSize: cfg.paperSize,
+            orientation: cfg.orientation,
+            scale: cfg.tileScale && cfg.tileScale > 0 ? cfg.tileScale : 1,
+            overlapMm: cfg.tileOverlapMm ?? 10,
+          })
+        : null,
+    [doc, cfg.tiledPrint, cfg.paperSize, cfg.orientation, cfg.tileScale, cfg.tileOverlapMm],
+  );
 
   return (
     <>
@@ -427,14 +519,60 @@ const PlotModal: React.FC<{
             <input type="checkbox" checked={cfg.showTitleBlock} onChange={(e) => setCfg({ ...cfg, showTitleBlock: e.target.checked })} />
             Include Engineering Title Block
           </label>
+          <label className="check-inline">
+            <input type="checkbox" checked={Boolean(cfg.includeLayers)} onChange={(e) => setCfg({ ...cfg, includeLayers: e.target.checked })} />
+            Include Toggleable CAD Layers (PDF OCG)
+          </label>
+          <label className="check-inline">
+            <input type="checkbox" checked={Boolean(cfg.pdfA)} onChange={(e) => setCfg({ ...cfg, pdfA: e.target.checked })} />
+            Archival XMP + Embedded sRGB ICC Metadata (unembedded Base14 fonts)
+          </label>
+          <label className="check-inline">
+            <input type="checkbox" checked={Boolean(cfg.tiledPrint)} onChange={(e) => setCfg({ ...cfg, tiledPrint: e.target.checked })} />
+            1:1 Tiled / Poster Print (multi-sheet)
+          </label>
         </div>
+        {cfg.tiledPrint && (
+          <>
+            <label>
+              Tiled Scale (1:N, 1 = true 1:1)
+              <input
+                type="number"
+                min={0.1}
+                step={0.5}
+                value={cfg.tileScale ?? 1}
+                onChange={(e) => setCfg({ ...cfg, tileScale: Math.max(0.1, parseFloat(e.target.value) || 1) })}
+              />
+            </label>
+            <label>
+              Tile Overlap (mm)
+              <input
+                type="number"
+                min={0}
+                max={40}
+                step={1}
+                value={cfg.tileOverlapMm ?? 10}
+                onChange={(e) => setCfg({ ...cfg, tileOverlapMm: Math.max(0, Math.min(40, parseFloat(e.target.value) || 0)) })}
+              />
+            </label>
+            <label className="check-inline span-2">
+              <input type="checkbox" checked={cfg.tileCropMarks ?? true} onChange={(e) => setCfg({ ...cfg, tileCropMarks: e.target.checked })} />
+              Print Registration Crosshairs, Cut Marks & Tile Labels
+            </label>
+            {tileGrid && (
+              <div className="span-2" style={{ fontSize: 12 }}>
+                Tiled Poster Grid: <strong>{tileGrid.cols} × {tileGrid.rows} = {tileGrid.totalSheets} {cfg.paperSize} sheet(s)</strong> (1:{tileGrid.scale}, overlap {tileGrid.overlapMm} mm).
+              </div>
+            )}
+          </>
+        )}
       </div>
       <div className="modal-footer">
         <button type="button" className="btn-secondary" onClick={() => { onSaveLayout(cfg); onClose(); }}>
           Update Layout Sheet
         </button>
         <button type="button" className="btn-primary" onClick={() => { onSaveLayout(cfg); onExportPdf(cfg); onClose(); }}>
-          Download Vector PDF
+          {cfg.tiledPrint ? 'Download Tiled PDF' : 'Download Vector PDF'}
         </button>
       </div>
     </>
@@ -569,14 +707,16 @@ const BlockCreateModal: React.FC<{
   selectedCount: number;
   defaultBase: Point2D;
   existingBlockNames: string[];
+  initialDraft?: BlockCreateDraft | null;
   onClose: () => void;
   onCreate: (name: string, desc: string, base: Point2D, convert: boolean, allowRedefine?: boolean) => void;
-}> = ({ selectedCount, defaultBase, existingBlockNames, onClose, onCreate }) => {
-  const [name, setName] = useState('BLOCK_1');
-  const [desc, setDesc] = useState('');
-  const [bx, setBx] = useState(Number(defaultBase.x.toFixed(2)));
-  const [by, setBy] = useState(Number(defaultBase.y.toFixed(2)));
-  const [convert, setConvert] = useState(true);
+  onStartPick?: (draft: BlockCreateDraft) => void;
+}> = ({ selectedCount, defaultBase, existingBlockNames, initialDraft, onClose, onCreate, onStartPick }) => {
+  const [name, setName] = useState(initialDraft?.name ?? 'BLOCK_1');
+  const [desc, setDesc] = useState(initialDraft?.desc ?? '');
+  const [bx, setBx] = useState(initialDraft?.bx ?? Number(defaultBase.x.toFixed(2)));
+  const [by, setBy] = useState(initialDraft?.by ?? Number(defaultBase.y.toFixed(2)));
+  const [convert, setConvert] = useState(initialDraft?.convert ?? true);
   const [confirmRedefine, setConfirmRedefine] = useState(false);
 
   const normalizedName = name.trim().toUpperCase();
@@ -589,6 +729,11 @@ const BlockCreateModal: React.FC<{
         <button type="button" onClick={onClose} aria-label="Close dialog" title="Close (Esc)">✕</button>
       </div>
       <div className="modal-body grid-2">
+        {selectedCount === 0 && (
+          <p className="span-2 prop-hint" style={{ margin: 0 }}>
+            No objects selected yet. Click <strong>Select Objects on Canvas</strong> below to pick geometry directly on your drawing.
+          </p>
+        )}
         <label className="span-2">
           Block Name
           <input
@@ -623,17 +768,31 @@ const BlockCreateModal: React.FC<{
       </div>
       <div className="modal-footer">
         <button type="button" className="btn-secondary" onClick={onClose}>Cancel</button>
-        <button
-          type="button"
-          className="btn-primary"
-          disabled={selectedCount === 0 || !normalizedName || (alreadyExists && !confirmRedefine)}
-          onClick={() => {
-            onCreate(normalizedName, desc, { x: bx, y: by }, convert, alreadyExists && confirmRedefine);
-            onClose();
-          }}
-        >
-          {alreadyExists ? `Redefine Block (${selectedCount} objs)` : `Create Block (${selectedCount} objs)`}
-        </button>
+        {selectedCount === 0 && onStartPick ? (
+          <button
+            type="button"
+            data-testid="block-pick-objects-btn"
+            className="btn-primary"
+            onClick={() => {
+              onClose();
+              onStartPick({ name, desc, bx, by, convert });
+            }}
+          >
+            Select Objects on Canvas →
+          </button>
+        ) : (
+          <button
+            type="button"
+            className="btn-primary"
+            disabled={selectedCount === 0 || !normalizedName || (alreadyExists && !confirmRedefine)}
+            onClick={() => {
+              onCreate(normalizedName, desc, { x: bx, y: by }, convert, alreadyExists && confirmRedefine);
+              onClose();
+            }}
+          >
+            {alreadyExists ? `Redefine Block (${selectedCount} objs)` : `Create Block (${selectedCount} objs)`}
+          </button>
+        )}
       </div>
     </>
   );
@@ -645,7 +804,9 @@ const BlockInsertModal: React.FC<{
   activeBeditBlock: string | null;
   onClose: () => void;
   onInsert: (name: string, pos: Point2D, sx: number, sy: number, rotDeg: number) => void;
-}> = ({ doc, defaultPos, activeBeditBlock, onClose, onInsert }) => {
+  onStartPlace?: (name: string, sx: number, sy: number, rotDeg: number) => void;
+  onOpenSymbolLibrary?: () => void;
+}> = ({ doc, defaultPos, activeBeditBlock, onClose, onInsert, onStartPlace, onOpenSymbolLibrary }) => {
   // Exclude the active BEDIT block (and any block transitively referencing it) so self-referencing cycles cannot be created!
   const names = Object.keys(doc.blocks).filter(
     (n) => !activeBeditBlock || !blockReferencesTarget(doc.blocks, n, activeBeditBlock),
@@ -668,7 +829,7 @@ const BlockInsertModal: React.FC<{
           <p className="span-2 prop-hint">
             {activeBeditBlock
               ? `No other blocks available to nest inside "${activeBeditBlock}" (self-referencing inserts are disallowed).`
-              : 'No blocks defined yet. Select objects and click Create Block (BLOCK) first!'}
+              : 'No custom blocks defined in this drawing yet. Browse the Symbol Library (69+ ready blocks) or create a block with BLOCK.'}
           </p>
         ) : (
           <>
@@ -682,8 +843,8 @@ const BlockInsertModal: React.FC<{
                 ))}
               </select>
             </label>
-            <label>Insert X<input type="number" value={px} onChange={(e) => setPx(Number(e.target.value))} /></label>
-            <label>Insert Y<input type="number" value={py} onChange={(e) => setPy(Number(e.target.value))} /></label>
+            <label>Insert X (for X,Y mode)<input type="number" value={px} onChange={(e) => setPx(Number(e.target.value))} /></label>
+            <label>Insert Y (for X,Y mode)<input type="number" value={py} onChange={(e) => setPy(Number(e.target.value))} /></label>
             <label>Scale X<input type="number" step={0.1} value={sx} onChange={(e) => setSx(Number(e.target.value))} /></label>
             <label>Scale Y<input type="number" step={0.1} value={sy} onChange={(e) => setSy(Number(e.target.value))} /></label>
             <label className="span-2">Rotation (degrees)<input type="number" step={15} value={rot} onChange={(e) => setRot(Number(e.target.value))} /></label>
@@ -692,17 +853,49 @@ const BlockInsertModal: React.FC<{
       </div>
       <div className="modal-footer">
         <button type="button" className="btn-secondary" onClick={onClose}>Cancel</button>
-        <button
-          type="button"
-          className="btn-primary"
-          disabled={!selected}
-          onClick={() => {
-            onInsert(selected, { x: px, y: py }, sx || 1, sy || 1, rot);
-            onClose();
-          }}
-        >
-          Insert Block
-        </button>
+        {names.length === 0 && onOpenSymbolLibrary ? (
+          <button
+            type="button"
+            data-testid="insert-browse-symbols-btn"
+            className="btn-primary"
+            onClick={() => {
+              onClose();
+              onOpenSymbolLibrary();
+            }}
+          >
+            Browse Symbol Library →
+          </button>
+        ) : (
+          <>
+            {selected && onStartPlace && (
+              <button
+                type="button"
+                className="btn-secondary"
+                onClick={() => {
+                  onInsert(selected, { x: px, y: py }, sx || 1, sy || 1, rot);
+                  onClose();
+                }}
+              >
+                Insert Block at X,Y
+              </button>
+            )}
+            <button
+              type="button"
+              className="btn-primary"
+              disabled={!selected}
+              onClick={() => {
+                if (onStartPlace && selected) {
+                  onStartPlace(selected, sx || 1, sy || 1, rot);
+                } else {
+                  onInsert(selected, { x: px, y: py }, sx || 1, sy || 1, rot);
+                }
+                onClose();
+              }}
+            >
+              {onStartPlace ? 'Place on Canvas →' : 'Insert Block'}
+            </button>
+          </>
+        )}
       </div>
     </>
   );
@@ -891,8 +1084,8 @@ const DefaultAppsModal: React.FC<{
 
         {fileAssocStatus && !fileAssocStatus.supported ? (
           <div className="file-assoc-banner">
-            Automatic Windows file registration is active when launched via <strong>Desk2D (App)</strong> or local{' '}
-            <strong>Desk2D (Web)</strong>. You can also run <code>desktop\Register-FileAssociations.ps1</code> directly.
+            Automatic Windows file registration is active in the <strong>Desk2D Desktop App</strong> or local{' '}
+            <strong>Desk2D (Web)</strong> launcher. You can also run <code>desktop\Register-FileAssociations.ps1</code> directly.
           </div>
         ) : (
           <>
@@ -985,6 +1178,7 @@ const UnitsModal: React.FC<{
   settings: DrawingSettings;
   dimStyle: DimStyle;
   defaultDrawingFormat: DefaultDrawingFormat;
+  showPreviewFeatures: boolean;
   fileAssocStatus: FileAssociationStatusResponse | null;
   fileAssocLoading: boolean;
   fileAssocBusy: boolean;
@@ -992,6 +1186,7 @@ const UnitsModal: React.FC<{
   suppressDefaultAppPrompt: boolean;
   onClose: () => void;
   onSaveDefaultDrawingFormat: (format: DefaultDrawingFormat) => void;
+  onSaveShowPreviewFeatures: (enabled: boolean) => void;
   onRefreshFileAssociations: () => void;
   onApplyFileAssociations: (
     extensions: CadAssociationExt[],
@@ -1005,6 +1200,7 @@ const UnitsModal: React.FC<{
   settings,
   dimStyle,
   defaultDrawingFormat,
+  showPreviewFeatures,
   fileAssocStatus,
   fileAssocLoading,
   fileAssocBusy,
@@ -1012,6 +1208,7 @@ const UnitsModal: React.FC<{
   suppressDefaultAppPrompt,
   onClose,
   onSaveDefaultDrawingFormat,
+  onSaveShowPreviewFeatures,
   onRefreshFileAssociations,
   onApplyFileAssociations,
   onOpenWindowsDefaultApps,
@@ -1022,7 +1219,9 @@ const UnitsModal: React.FC<{
   const [s, setS] = useState<DrawingSettings>({ ...settings });
   const [ds, setDs] = useState<DimStyle>({ ...dimStyle });
   const [newFileFormat, setNewFileFormat] = useState<DefaultDrawingFormat>(defaultDrawingFormat);
+  const [previewEnabled, setPreviewEnabled] = useState<boolean>(showPreviewFeatures);
   const [suppressPrompt, setSuppressPrompt] = useState<boolean>(suppressDefaultAppPrompt);
+  const graduationSummary = useMemo(() => getFeatureGraduationSummary(), []);
   const [assocSelected, setAssocSelected] = useState<Set<CadAssociationExt>>(
     () =>
       new Set<CadAssociationExt>(
@@ -1069,6 +1268,67 @@ const UnitsModal: React.FC<{
         <p className="span-2 prop-hint" style={{ marginTop: -4, marginBottom: 4 }}>
           Ctrl+N (Desktop App) and Alt+N (Web Browser) open a new blank drawing in this format. Ctrl+S saves each tab in its active format.
         </p>
+
+        <div className="span-2 prop-section-title" style={{ marginTop: 6 }}>Workspace &amp; Preview Features</div>
+        <div className="span-2 feature-gate-box">
+          <label className="check-inline">
+            <input
+              type="checkbox"
+              data-testid="settings-preview-features-toggle"
+              checked={previewEnabled}
+              onChange={(e) => setPreviewEnabled(e.target.checked)}
+            />
+            <span>
+              <strong>Show Preview / Experimental Features</strong>{' '}
+              <span className="preview-badge">
+                {graduationSummary.pendingPreviewGroups} pending flow sign-off
+              </span>
+            </span>
+          </label>
+          <p className="prop-hint" style={{ margin: '4px 0 6px' }}>
+            By default Desk2D shows only verified Core 2D Drafting tools. Enable Preview Features to reveal
+            Parametric Constraints, CAM/Nesting, Symbol Palettes, CAD LISP, Compare/BOM, XREFs &amp; Power Tools
+            while their CAD workflows are being verified. Existing DWG/DXF drawings always open and save normally.
+          </p>
+          <details className="feature-gate-details">
+            <summary>
+              Feature graduation status ({FEATURE_GRADUATION_POLICY === 'testlab_and_owner' ? 'Policy: Test Lab L3 + Owner Sign-Off' : 'Policy: Test Lab L3'})
+            </summary>
+            <table className="help-table feature-gate-table">
+              <thead>
+                <tr>
+                  <th>Feature Group</th>
+                  <th>Status</th>
+                  <th>Test Lab L3</th>
+                  <th>Owner</th>
+                </tr>
+              </thead>
+              <tbody>
+                {FEATURE_REGISTRY.map((spec) => {
+                  const graduated = isFeatureGraduated(spec);
+                  return (
+                    <tr key={spec.id}>
+                      <td>
+                        <strong>{spec.label}</strong>
+                      </td>
+                      <td>
+                        {spec.tier === 'core' ? (
+                          <span className="gate-status core">Core</span>
+                        ) : graduated ? (
+                          <span className="gate-status core">Approved</span>
+                        ) : (
+                          <span className="gate-status preview">Preview</span>
+                        )}
+                      </td>
+                      <td>{spec.l3TestLabVerified ? '✓' : '—'}</td>
+                      <td>{spec.ownerApproved ? '✓' : '—'}</td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </details>
+        </div>
 
         <div className="span-2 prop-section-title" style={{ marginTop: 6 }}>Windows Default App & File Associations</div>
         <div className="span-2">
@@ -1133,7 +1393,7 @@ const UnitsModal: React.FC<{
             <p className="prop-hint" style={{ margin: '2px 0 6px' }}>
               {fileAssocLoading
                 ? 'Checking Windows file association service…'
-                : 'Launch Desk2D via the Start Menu App or Web shortcut (or run desktop\\Register-FileAssociations.ps1) to register .dwg, .dxf, .f2d, and .dwt file associations directly in Windows.'}
+                : 'Open the Desk2D Desktop App (or run desktop\\Register-FileAssociations.ps1) to register .dwg, .dxf, .f2d, and .dwt file associations directly in Windows.'}
             </p>
           )}
           <label className="check-inline" style={{ marginTop: 8 }}>
@@ -1216,6 +1476,9 @@ const UnitsModal: React.FC<{
             };
             if (newFileFormat !== defaultDrawingFormat) {
               onSaveDefaultDrawingFormat(newFileFormat);
+            }
+            if (previewEnabled !== showPreviewFeatures) {
+              onSaveShowPreviewFeatures(previewEnabled);
             }
             if (suppressPrompt !== suppressDefaultAppPrompt) {
               onSaveSuppressDefaultAppPrompt(suppressPrompt);
@@ -1307,11 +1570,31 @@ const MTextModal: React.FC<{
             : 'MILLIMETERS';
   const initH = defaultHeight > 0 ? defaultHeight : units === 'in' ? 0.125 : 12;
   const [text, setText] = useState(`NOTE:\nALL DIMENSIONS IN ${unitWord}`);
+  const textareaRef = useRef<HTMLTextAreaElement | null>(null);
   const [px, setPx] = useState(Number(defaultPos.x.toFixed(3)));
   const [py, setPy] = useState(Number(defaultPos.y.toFixed(3)));
   const [height, setHeight] = useState(initH);
   const [width, setWidth] = useState(Number((initH * 15).toFixed(3)));
   const [rot, setRot] = useState(0);
+
+  const wrapSelection = (before: string, after: string, fallbackInner: string) => {
+    const el = textareaRef.current;
+    if (!el) {
+      setText((v) => `${v}${before}${fallbackInner}${after}`);
+      return;
+    }
+    const start = el.selectionStart ?? text.length;
+    const end = el.selectionEnd ?? text.length;
+    const selected = text.slice(start, end);
+    const inner = selected.length > 0 ? selected : fallbackInner;
+    const next = `${text.slice(0, start)}${before}${inner}${after}${text.slice(end)}`;
+    setText(next);
+    requestAnimationFrame(() => {
+      el.focus();
+      const caret = start + before.length + inner.length + after.length;
+      el.setSelectionRange(caret, caret);
+    });
+  };
 
   return (
     <>
@@ -1320,9 +1603,16 @@ const MTextModal: React.FC<{
         <button type="button" onClick={onClose} aria-label="Close dialog" title="Close (Esc)">✕</button>
       </div>
       <div className="modal-body grid-2">
+        <div className="span-2" style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+          <button type="button" className="mini-btn" onClick={() => wrapSelection('{\\fInter|b1;', '}', 'Bold')}><b>B</b> Bold</button>
+          <button type="button" className="mini-btn" onClick={() => wrapSelection('{\\fInter|i1;', '}', 'Italic')}><i>I</i> Italic</button>
+          <button type="button" className="mini-btn" onClick={() => wrapSelection('\\L', '\\l', 'Underlined')}><u>U</u> Underline</button>
+          <button type="button" className="mini-btn" onClick={() => wrapSelection('\\S', ';', '1/2')}>½ Fraction</button>
+          <button type="button" className="mini-btn" onClick={() => wrapSelection('\n- ', '', 'Bullet item')}>• Bullet</button>
+        </div>
         <label className="span-2">
-          Text Content
-          <textarea rows={4} value={text} onChange={(e) => setText(e.target.value)} />
+          Text Content (supports CAD \L, \f|b1|i1;, \Snum/den; & bullets)
+          <textarea ref={textareaRef} rows={4} value={text} onChange={(e) => setText(e.target.value)} />
         </label>
         <label>Position X<input type="number" step="any" value={px} onChange={(e) => setPx(Number(e.target.value))} /></label>
         <label>Position Y<input type="number" step="any" value={py} onChange={(e) => setPy(Number(e.target.value))} /></label>
@@ -1352,9 +1642,14 @@ const HELP_APP_VERSION = typeof __FREE2DCAD_APP_VERSION__ !== 'undefined' ? __FR
 
 type HelpTabId = 'all' | 'guides' | 'commands' | 'shortcuts';
 
-const HelpModal: React.FC<{ onClose: () => void; onRunCommand?: (cmd: string) => void }> = ({
+const HelpModal: React.FC<{
+  onClose: () => void;
+  onRunCommand?: (cmd: string) => void;
+  onOpenFeedback?: (mode?: 'bug' | 'feature') => void;
+}> = ({
   onClose,
   onRunCommand,
+  onOpenFeedback,
 }) => {
   const [q, setQ] = useState('');
   const [activeTab, setActiveTab] = useState<HelpTabId>('guides');
@@ -1674,7 +1969,18 @@ const HelpModal: React.FC<{ onClose: () => void; onRunCommand?: (cmd: string) =>
         <span className="help-version-meta">
           Desk2D v{HELP_APP_VERSION} · Strictly 2D CAD · Open Source GNU GPL-3.0-or-later · Press F1 anytime
         </span>
-        <button type="button" className="btn-primary" onClick={onClose}>Close</button>
+        <div style={{ display: 'flex', gap: 8 }}>
+          {onOpenFeedback && (
+            <button
+              type="button"
+              className="btn-secondary"
+              onClick={() => onOpenFeedback('bug')}
+            >
+              ⚑ Report Bug / Feature
+            </button>
+          )}
+          <button type="button" className="btn-primary" onClick={onClose}>Close</button>
+        </div>
       </div>
     </>
   );
@@ -1830,7 +2136,9 @@ const BlockEditorModal: React.FC<{
   onUpdate: (oldName: string, nextBlock: BlockDefinition) => void;
   onDelete: (name: string) => void;
   onEnterCanvasBedit: (name: string) => void;
-}> = ({ doc, activeBeditBlock, onClose, onUpdate, onDelete, onEnterCanvasBedit }) => {
+  onOpenSymbolLibrary?: () => void;
+  onOpenCreateBlock?: () => void;
+}> = ({ doc, activeBeditBlock, onClose, onUpdate, onDelete, onEnterCanvasBedit, onOpenSymbolLibrary, onOpenCreateBlock }) => {
   const names = Object.keys(doc.blocks);
   const [selected, setSelected] = useState(names[0] ?? '');
   const blk = doc.blocks[selected];
@@ -1919,23 +2227,43 @@ const BlockEditorModal: React.FC<{
           </>
         )}
         <button type="button" className="btn-secondary" onClick={onClose}>Cancel</button>
-        <button
-          type="button"
-          className="btn-primary"
-          disabled={!blk || !normalizedNewName || renameCollision}
-          onClick={() => {
-            if (!blk || renameCollision) return;
-            onUpdate(selected, {
-              ...blk,
-              name: normalizedNewName,
-              description: desc,
-              basePoint: { x: bx, y: by },
-            });
-            onClose();
-          }}
-        >
-          Save Block Changes
-        </button>
+        {names.length === 0 && onOpenCreateBlock && (
+          <button
+            type="button"
+            className="btn-secondary"
+            onClick={() => { onClose(); onOpenCreateBlock(); }}
+          >
+            Create Block →
+          </button>
+        )}
+        {names.length === 0 && onOpenSymbolLibrary ? (
+          <button
+            type="button"
+            data-testid="bedit-browse-symbols-btn"
+            className="btn-primary"
+            onClick={() => { onClose(); onOpenSymbolLibrary(); }}
+          >
+            Browse Symbol Library →
+          </button>
+        ) : (
+          <button
+            type="button"
+            className="btn-primary"
+            disabled={!blk || !normalizedNewName || renameCollision}
+            onClick={() => {
+              if (!blk || renameCollision) return;
+              onUpdate(selected, {
+                ...blk,
+                name: normalizedNewName,
+                description: desc,
+                basePoint: { x: bx, y: by },
+              });
+              onClose();
+            }}
+          >
+            Save Block Changes
+          </button>
+        )}
       </div>
     </>
   );

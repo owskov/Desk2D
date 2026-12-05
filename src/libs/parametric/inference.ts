@@ -2673,8 +2673,8 @@ export function createInferredConstraintsForNewEntity(
       entities: compEntities,
       constraints: comp.constraints,
     };
-    const baselineConflicts = new Set(analyzeParametricDof(baseCompDoc).conflictingConstraintIds);
-    const dof = analyzeParametricDof(trialCompDoc);
+    const baselineConflicts = new Set(analyzeParametricDof(baseCompDoc, { skipJacobianRedundancy: true }).conflictingConstraintIds);
+    const dof = analyzeParametricDof(trialCompDoc, { skipJacobianRedundancy: true });
     const hasNewConflict = dof.conflictingConstraintIds.some((id) => !baselineConflicts.has(id));
     const hasBatchRedundant = dof.redundantConstraintIds.some((id) => batchIdSet.has(id));
     if (hasNewConflict || hasBatchRedundant) return { ok: false, trialDoc };

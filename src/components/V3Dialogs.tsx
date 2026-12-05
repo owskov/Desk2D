@@ -1,11 +1,20 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { DEG2RAD, Point2D } from '@geom/index';
-import { compareResultToCsv, filterCompareResult } from '@export/index';
+import {
+  compareResultToCsv,
+  exportMultiLayoutPdf,
+  filterCompareResult,
+  parseAutoCadPlotStyleFile,
+  serializeCtbFile,
+  serializeStbFile,
+  summarizePdfExportSimplifications,
+} from '@export/index';
 import {
   addAttributeDefToBlock,
   applyTextStyleToDoc,
   bindXrefIntoDocument,
   BlockAttributeDef,
+  BlockDefinition,
   CadDocument,
   CadEntity,
   compareDrawings,
@@ -23,19 +32,18 @@ import {
   GdtSymbol,
   GeometricConstraintKind,
   importCompareEntities,
-  insertLibrarySymbol,
+  isEntityLocked,
+  isEntityVisible,
   LayoutConfig,
   makeBaseProps,
   PAPER_SIZES_MM,
   PaperSizeName,
   PaperViewport,
-  ParametricConstraint,
   PlotStyleEntry,
   removeAttributeDefFromBlock,
   restoreLayerState,
   saveLayerState,
   spellCheckDocument,
-  STANDARD_SYMBOL_LIBRARY,
   syncBlockAttributes,
   TextStyle,
   ToleranceEntity,
@@ -44,9 +52,21 @@ import {
   upsertDimStyle,
   UserParameter,
 } from '@core/index';
-import { autoConstrainEntities, deleteConstraintsForEntities, resolveParameters, solveConstraints } from '@parametric/index';
+import { isMutantActive } from '@core/testHooks';
+import {
+  autoConstrainEntities,
+  deleteConstraintsForEntities,
+  getConstraintEntityBounds,
+  type InteractiveConstraintPickSpec,
+  isEntityCompatibleWithConstraint,
+  resolveParameters,
+  solveConstraints,
+  solveConstraintsSafe,
+  tryApplyConstraintSafely,
+  validateConstraintEntities,
+} from '@parametric/index';
 import { evaluateFieldText, HostHistoryState, refreshDocumentFields, runAutoLisp, runCadScript, UndoControlMode } from '@scripting/index';
-import { exportMultiLayoutPdf, summarizePdfExportSimplifications } from '@export/index';
+import { SymbolLibraryBrowser } from './V4Dialogs';
 
 export type V3DialogName =
   | 'parameters'
@@ -99,6 +119,11 @@ export interface V3DialogsProps {
   onDownloadBlob: (blob: Blob, filename: string) => void;
   onRunHostAction?: (action: string, overrideDoc?: CadDocument, keepDirty?: boolean) => void;
   onEnterBedit?: (blockName: string) => void;
+  onStartPlaceSymbol?: (block: BlockDefinition, displayName: string, scale: number, rotDeg: number) => void;
+  onStartConstrainPick?: (spec: InteractiveConstraintPickSpec, preselectedIds?: readonly string[]) => void;
+  onOpenSymbolLibrary?: () => void;
+  onOpenCreateBlock?: () => void;
+  activeBeditBlock?: string | null;
   exportDoc?: CadDocument;
 }
 
@@ -140,6 +165,10 @@ const ParametersModal: React.FC<V3DialogsProps> = ({ doc, selectedIds, onClose, 
   const { resolved, errors } = useMemo(() => resolveParameters(params), [params]);
 
   const addParam = () => {
+    if (doc.activeTraceId) {
+      setFormError('TRACE review mode is active: exit Trace before editing user parameters.');
+      return;
+    }
     const clean = name.trim();
     if (!clean) {
       setFormError('Parameter name cannot be empty.');
@@ -155,15 +184,16 @@ const ParametersModal: React.FC<V3DialogsProps> = ({ doc, selectedIds, onClose, 
       setFormError(validation.errors.join(' | '));
       return;
     }
+    const solved = solveConstraintsSafe({ ...doc, parameters: validation.resolved });
+    if (solved.rolledBack || !Number.isFinite(solved.maxError) || (solved.totalCount > 0 && !solved.converged && solved.maxError > 0.5)) {
+      const msg = solved.warning ?? `Could not satisfy constraints with "${clean} = ${exprClean}"; drawing left unchanged.`;
+      setFormError(msg);
+      onLog([`PARAMETERS: ${msg}`]);
+      return;
+    }
     setFormError(null);
-    onCommitDoc((d) => {
-      const next: UserParameter[] = [
-        ...(d.parameters ?? []).filter((p) => p.name !== clean),
-        { name: clean, expression: exprClean, value: 0 },
-      ];
-      const r = resolveParameters(next);
-      return solveConstraints({ ...d, parameters: r.resolved }).doc;
-    }, true);
+    const solvedDoc = solved.doc;
+    onCommitDoc(() => solvedDoc, true);
     setName(`d${params.length + 2}`);
     onLog([`PARAMETERS: Added variable "${clean} = ${exprClean}" and solved constraints.`]);
   };
@@ -294,39 +324,172 @@ const ParametersModal: React.FC<V3DialogsProps> = ({ doc, selectedIds, onClose, 
   );
 };
 
-const ConstraintsModal: React.FC<V3DialogsProps> = ({ initialTab, selectedIds, onClose, onCommitDoc, onLog }) => {
+const ConstraintsModal: React.FC<V3DialogsProps> = ({
+  doc,
+  initialTab,
+  selectedIds,
+  activeBeditBlock,
+  onClose,
+  onCommitDoc,
+  onLog,
+  onStartConstrainPick,
+}) => {
   const [cat, setCat] = useState<'geometric' | 'dimensional'>(initialTab === 'dim' ? 'dimensional' : 'geometric');
   const [gKind, setGKind] = useState<GeometricConstraintKind>('horizontal');
   const [dKind, setDKind] = useState<DimensionalConstraintKind>('distance');
   const [expr, setExpr] = useState('100');
   const [paramName, setParamName] = useState('');
-  const ids = [...selectedIds];
+  const [overwriteExistingParam, setOverwriteExistingParam] = useState(false);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  useEffect(() => {
+    if (initialTab === 'dim') setCat('dimensional');
+    else if (initialTab === 'geom') setCat('geometric');
+  }, [initialTab]);
 
-  const apply = () => {
-    if (ids.length === 0) {
-      onLog(['Select 1 or 2 objects first before applying a constraint.']);
+  const activeKind = cat === 'geometric' ? gKind : dKind;
+  const bounds = getConstraintEntityBounds(cat, activeKind);
+  const existingParam = useMemo(() => {
+    if (cat !== 'dimensional') return undefined;
+    const clean = paramName.trim();
+    if (!clean) return undefined;
+    return (doc.parameters ?? []).find((p) => p.name === clean);
+  }, [cat, paramName, doc.parameters]);
+
+  // Filter selected entities to unlocked, visible entities geometrically compatible with the chosen constraint kind
+  const { compatibleIds, compatibleEntities, preseedIds, compatibilityWarning } = useMemo(() => {
+    const byId = new Map(doc.entities.map((e) => [e.id, e]));
+    const picked: CadEntity[] = [];
+    for (const id of selectedIds) {
+      const ent = byId.get(id);
+      if (ent) picked.push(ent);
+    }
+    let skippedLocked = 0;
+    let skippedHidden = 0;
+    const compat: CadEntity[] = [];
+    for (const ent of picked) {
+      if (!isEntityVisible(ent, doc)) {
+        skippedHidden++;
+        continue;
+      }
+      if (isEntityLocked(ent, doc)) {
+        skippedLocked++;
+        continue;
+      }
+      if (activeKind === 'symmetric' && compat.length === 2) {
+        if (ent.type === 'line' || (ent.type === 'polyline' && ent.vertices.length >= 2)) {
+          compat.push(ent);
+        }
+        continue;
+      }
+      if (isEntityCompatibleWithConstraint(ent, cat, activeKind).ok) {
+        compat.push(ent);
+      }
+    }
+    const targetSlice = compat.slice(0, bounds.max);
+    const check = validateConstraintEntities(targetSlice, cat, activeKind, true);
+    let warn: string | null = null;
+    if (picked.length > 0 && !check.ok) {
+      if (targetSlice.length === 0 && skippedLocked > 0) {
+        warn = `${skippedLocked} selected object(s) are on a locked layer. Unlock the layer first or pick unlocked objects on canvas.`;
+      } else if (targetSlice.length === 0 && skippedHidden > 0) {
+        warn = `${skippedHidden} selected object(s) are on a hidden/frozen layer.`;
+      } else {
+        warn = check.reason ?? `Selected object(s) are not compatible with ${activeKind.toUpperCase()}.`;
+      }
+    }
+    const canPreseed =
+      targetSlice.length < bounds.min &&
+      validateConstraintEntities(targetSlice, cat, activeKind, false).ok;
+    return {
+      compatibleIds: targetSlice.map((e) => e.id),
+      compatibleEntities: targetSlice,
+      preseedIds: canPreseed ? targetSlice.map((e) => e.id) : [],
+      compatibilityWarning: warn,
+    };
+  }, [doc, selectedIds, cat, activeKind, bounds.min, bounds.max]);
+
+  const canApplyDirect =
+    compatibleEntities.length >= bounds.min &&
+    validateConstraintEntities(compatibleEntities, cat, activeKind, true).ok;
+
+  const deadEndMutant =
+    typeof __FREE2DCAD_MUTANT_HARNESS__ !== 'undefined' &&
+    __FREE2DCAD_MUTANT_HARNESS__ &&
+    isMutantActive('M16_CONSTRAINT_DEADEND_DISABLED');
+
+  const startCanvasPick = () => {
+    if (doc.activeTraceId) {
+      setErrorMsg('TRACE review mode is active: exit Trace before adding parametric constraints.');
       return;
     }
-    const c: ParametricConstraint = {
-      id: createId('con'),
+    if (activeBeditBlock) {
+      setErrorMsg(`Block Editor ("${activeBeditBlock}") is active: close BEDIT before adding drawing-level constraints.`);
+      return;
+    }
+    if (!onStartConstrainPick) return;
+    const spec: InteractiveConstraintPickSpec = {
       category: cat,
-      kind: cat === 'geometric' ? gKind : dKind,
-      entityIds: ids.slice(0, 3),
+      kind: activeKind,
       ...(cat === 'dimensional'
         ? {
             expression: expr.trim() || '50',
-            targetValue: Number.isFinite(Number(expr)) ? Number(expr) : undefined,
             parameterName: paramName.trim() || undefined,
+            overwriteExistingParam: Boolean(existingParam && overwriteExistingParam),
           }
         : {}),
     };
-    onCommitDoc((d) => {
-      const next = { ...d, constraints: [...(d.constraints ?? []), c] };
-      return solveConstraints(next).doc;
-    }, true);
-    onLog([`CONSTRAINT: Applied ${c.kind} to ${c.entityIds.length} object(s) and solved.`]);
+    onStartConstrainPick(spec, preseedIds);
     onClose();
   };
+
+  const apply = () => {
+    if (doc.activeTraceId) {
+      setErrorMsg('TRACE review mode is active: exit Trace before adding parametric constraints.');
+      return;
+    }
+    if (activeBeditBlock) {
+      setErrorMsg(`Block Editor ("${activeBeditBlock}") is active: close BEDIT before adding drawing-level constraints.`);
+      return;
+    }
+    if (!canApplyDirect) {
+      if (onStartConstrainPick) {
+        startCanvasPick();
+        return;
+      }
+      setErrorMsg(compatibilityWarning ?? `Select at least ${bounds.min} compatible object(s) first.`);
+      return;
+    }
+    const outcome = tryApplyConstraintSafely(doc, {
+      category: cat,
+      kind: activeKind,
+      entityIds: compatibleIds,
+      ...(cat === 'dimensional'
+        ? {
+            expression: expr.trim() || '50',
+            parameterName: paramName.trim() || undefined,
+            overwriteExistingParam: Boolean(existingParam && overwriteExistingParam),
+          }
+        : {}),
+    });
+    if (!outcome.ok) {
+      const msg = outcome.warning ?? `Could not satisfy ${activeKind.toUpperCase()}; drawing left unchanged.`;
+      setErrorMsg(msg);
+      onLog([`CONSTRAINT: ${msg}`]);
+      return;
+    }
+    setErrorMsg(null);
+    const solvedDoc = outcome.doc;
+    onCommitDoc(() => solvedDoc, true);
+    onLog([
+      `CONSTRAINT: Applied ${activeKind} to ${compatibleIds.length} object(s) and solved (${outcome.solveResult?.satisfiedCount ?? 0}/${outcome.solveResult?.totalCount ?? 0} satisfied).`,
+    ]);
+    onClose();
+  };
+
+  const countHint =
+    bounds.min === bounds.max
+      ? `${bounds.min} object${bounds.min > 1 ? 's' : ''}`
+      : `${bounds.min}–${bounds.max} objects`;
 
   return (
     <>
@@ -336,18 +499,38 @@ const ConstraintsModal: React.FC<V3DialogsProps> = ({ initialTab, selectedIds, o
       </div>
       <div className="modal-body grid-2">
         <div className="span-2 mini-row">
-          <button type="button" className={`mini-btn ${cat === 'geometric' ? 'accent' : ''}`} onClick={() => setCat('geometric')}>
+          <button
+            type="button"
+            data-testid="constraint-tab-geom"
+            className={`mini-btn ${cat === 'geometric' ? 'accent' : ''}`}
+            onClick={() => { setCat('geometric'); setErrorMsg(null); }}
+          >
             Geometric (GCON)
           </button>
-          <button type="button" className={`mini-btn ${cat === 'dimensional' ? 'accent' : ''}`} onClick={() => setCat('dimensional')}>
+          <button
+            type="button"
+            data-testid="constraint-tab-dim"
+            className={`mini-btn ${cat === 'dimensional' ? 'accent' : ''}`}
+            onClick={() => { setCat('dimensional'); setErrorMsg(null); }}
+          >
             Dimensional (DCON)
           </button>
         </div>
-        <p className="span-2 prop-hint">Selected entities: <strong>{ids.length}</strong> (1 for Fix/Horiz/Vert/Radius/Diameter, 2 for Coincident/Parallel/Perp/Tangent/Equal/Distance/Angle).</p>
+        <p className="span-2 prop-hint">
+          Compatible selected: <strong>{compatibleIds.length}</strong> (of {selectedIds.size}) · <code>{activeKind.toUpperCase()}</code> takes <strong>{countHint}</strong>.{' '}
+          {canApplyDirect
+            ? 'Ready to apply immediately, or pick different objects on canvas.'
+            : 'Click "Pick Objects on Canvas" below to click target geometry directly.'}
+        </p>
+        {(errorMsg || compatibilityWarning) && (
+          <div role="alert" className="span-2" style={{ color: 'var(--red)', fontSize: 11.5 }}>
+            {errorMsg ?? compatibilityWarning}
+          </div>
+        )}
         {cat === 'geometric' ? (
           <label className="span-2">
             Geometric Constraint Type
-            <select value={gKind} onChange={(e) => setGKind(e.target.value as GeometricConstraintKind)}>
+            <select value={gKind} onChange={(e) => { setGKind(e.target.value as GeometricConstraintKind); setErrorMsg(null); }}>
               {GEOM_KINDS.map((k) => <option key={k} value={k}>{k.toUpperCase()}</option>)}
             </select>
           </label>
@@ -355,25 +538,67 @@ const ConstraintsModal: React.FC<V3DialogsProps> = ({ initialTab, selectedIds, o
           <>
             <label>
               Dimensional Type
-              <select value={dKind} onChange={(e) => setDKind(e.target.value as DimensionalConstraintKind)}>
+              <select value={dKind} onChange={(e) => { setDKind(e.target.value as DimensionalConstraintKind); setErrorMsg(null); }}>
                 {DIM_KINDS.map((k) => <option key={k} value={k}>{k.toUpperCase()}</option>)}
               </select>
             </label>
             <label>
               Value or Formula
-              <input type="text" value={expr} onChange={(e) => setExpr(e.target.value)} placeholder="e.g. 100 or d1*2" />
+              <input type="text" value={expr} onChange={(e) => { setExpr(e.target.value); setErrorMsg(null); }} placeholder="e.g. 100 or d1*2" />
             </label>
             <label className="span-2">
               Optional Parameter Name
-              <input type="text" value={paramName} onChange={(e) => setParamName(e.target.value)} placeholder="e.g. width" />
+              <input
+                type="text"
+                value={paramName}
+                onChange={(e) => {
+                  setParamName(e.target.value);
+                  setOverwriteExistingParam(false);
+                  setErrorMsg(null);
+                }}
+                placeholder="e.g. width"
+              />
             </label>
+            {existingParam && (
+              <div className="span-2" style={{ fontSize: 11.5, display: 'grid', gap: 4 }}>
+                <span className="prop-hint" style={{ margin: 0 }}>
+                  Parameter <code>{existingParam.name}</code> already exists (current value ={' '}
+                  <strong>{Number.isFinite(existingParam.value) ? existingParam.value.toFixed(3) : existingParam.expression}</strong>).
+                  By default this constraint links to its existing value without modifying other geometry.
+                </span>
+                <label className="check-inline">
+                  <input
+                    type="checkbox"
+                    data-testid="constraint-overwrite-param-checkbox"
+                    checked={overwriteExistingParam}
+                    onChange={(e) => setOverwriteExistingParam(e.target.checked)}
+                  />
+                  Overwrite existing <code>{existingParam.name}</code> with "{expr.trim() || '50'}"
+                </label>
+              </div>
+            )}
           </>
         )}
       </div>
       <div className="modal-footer">
         <button type="button" className="btn-secondary" onClick={onClose}>Cancel</button>
-        <button type="button" className="btn-primary" disabled={ids.length === 0} onClick={apply}>
-          Apply & Solve
+        {canApplyDirect && onStartConstrainPick && !deadEndMutant && (
+          <button type="button" className="btn-secondary" onClick={startCanvasPick}>
+            Pick on Canvas…
+          </button>
+        )}
+        <button
+          type="button"
+          data-testid="constraint-primary-btn"
+          className="btn-primary"
+          disabled={deadEndMutant && !canApplyDirect}
+          onClick={canApplyDirect ? apply : startCanvasPick}
+        >
+          {deadEndMutant && !canApplyDirect
+            ? 'Apply & Solve'
+            : canApplyDirect
+              ? 'Apply & Solve'
+              : `Pick ${Math.max(1, bounds.min - preseedIds.length)} Object${Math.max(1, bounds.min - preseedIds.length) > 1 ? 's' : ''} on Canvas →`}
         </button>
       </div>
     </>
@@ -790,70 +1015,46 @@ const ExtractModal: React.FC<V3DialogsProps> = ({ doc, cursorWorld, onClose, onC
   );
 };
 
-const PalettesModal: React.FC<V3DialogsProps> = ({ doc, onClose, onCommitDoc, onLog, onSelectIds }) => {
-  const defaultPaletteScale =
-    doc.settings.units === 'in'
-      ? Number((1 / 25.4).toFixed(4))
-      : doc.settings.units === 'ft'
-        ? Number((1 / 304.8).toFixed(4))
-        : doc.settings.units === 'm'
-          ? 0.001
-          : doc.settings.units === 'cm'
-            ? 0.1
-            : 1;
-  const [cat, setCat] = useState<'All' | 'Architectural' | 'Mechanical' | 'Electrical' | 'Annotation'>('All');
-  const [scale, setScale] = useState(defaultPaletteScale);
-  const [rotDeg, setRotDeg] = useState(0);
-  const [insX, setInsX] = useState(Math.round(doc.camera.x));
-  const [insY, setInsY] = useState(Math.round(doc.camera.y));
-  const items = STANDARD_SYMBOL_LIBRARY.filter((s) => cat === 'All' || s.category === cat);
-
+const PalettesModal: React.FC<V3DialogsProps> = ({
+  doc,
+  onClose,
+  onCommitDoc,
+  onLog,
+  onStartPlaceSymbol,
+}) => {
   return (
     <>
       <div className="modal-header">
-        <h3>CAD Tool Palettes & Symbol Library (TOOLPALETTES / ADC)</h3>
+        <h3>CAD Symbol Library & Tool Palettes (TOOLPALETTES / SYMBOLS)</h3>
         <button type="button" onClick={onClose} aria-label="Close dialog" title="Close (Esc)">✕</button>
       </div>
       <div className="modal-body">
-        <div className="mini-row" style={{ marginBottom: 8 }}>
-          {(['All', 'Architectural', 'Mechanical', 'Electrical', 'Annotation'] as const).map((c) => (
-            <button key={c} type="button" className={`mini-btn ${cat === c ? 'accent' : ''}`} onClick={() => setCat(c)}>
-              {c}
-            </button>
-          ))}
-        </div>
-        <div className="grid-2" style={{ marginBottom: 8 }}>
-          <label>Insert X<input type="number" step="any" value={insX} onChange={(e) => setInsX(Number(e.target.value) || 0)} /></label>
-          <label>Insert Y<input type="number" step="any" value={insY} onChange={(e) => setInsY(Number(e.target.value) || 0)} /></label>
-          <label>Scale<input type="number" step="any" min={0.0001} value={scale} onChange={(e) => setScale(Number(e.target.value) || defaultPaletteScale)} /></label>
-          <label>Rotation (°)<input type="number" value={rotDeg} onChange={(e) => setRotDeg(Number(e.target.value) || 0)} /></label>
-        </div>
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: 6, maxHeight: 230, overflowY: 'auto' }}>
-          {items.map((item) => (
-            <div key={item.id} className="layer-card" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6 }}>
-              <div>
-                <strong style={{ fontSize: 11.5 }}>{item.name}</strong>
-                <div style={{ fontSize: 10, color: 'var(--text-dim)' }}>{item.category} · {item.description}</div>
-              </div>
-              <button
-                type="button"
-                className="mini-btn accent"
-                style={{ flex: '0 0 auto' }}
-                onClick={() => {
-                  const pt = { x: insX, y: insY };
-                  const res = insertLibrarySymbol(doc, item.id, pt, scale, rotDeg * DEG2RAD);
-                  if (!res) return;
-                  onCommitDoc(() => res.doc, true);
-                  onSelectIds(new Set([res.insertId]));
-                  onLog([`TOOLPALETTES: Inserted "${item.name}" at (${pt.x.toFixed(1)}, ${pt.y.toFixed(1)}).`]);
-                  onClose();
-                }}
-              >
-                Insert
-              </button>
-            </div>
-          ))}
-        </div>
+        <SymbolLibraryBrowser
+          doc={doc}
+          onSaveFolder={(name) => {
+            if (doc.activeTraceId) {
+              onLog(['TRACE mode active: exit Trace before saving custom symbol palette folders.']);
+              return;
+            }
+            onCommitDoc(
+              (d) => ({
+                ...d,
+                paletteFolders: [
+                  ...(d.paletteFolders ?? []),
+                  { id: createId('pal'), name, blocks: structuredClone(d.blocks) },
+                ],
+              }),
+              true,
+            );
+            onLog([`TOOLPALETTES: Saved ${Object.keys(doc.blocks).length} drawing block(s) to custom folder "${name}".`]);
+          }}
+          onPlaceSymbol={(block, displayName, scale, rotDeg) => {
+            if (onStartPlaceSymbol) {
+              onStartPlaceSymbol(block, displayName, scale, rotDeg);
+              onClose();
+            }
+          }}
+        />
       </div>
       <div className="modal-footer">
         <button type="button" className="btn-secondary" onClick={onClose}>Close</button>
@@ -945,7 +1146,7 @@ const ToleranceModal: React.FC<V3DialogsProps> = ({ doc, onClose, onCommitDoc, o
   );
 };
 
-const StylesModal: React.FC<V3DialogsProps> = ({ initialTab, doc, onClose, onCommitDoc, onLog }) => {
+const StylesModal: React.FC<V3DialogsProps> = ({ initialTab, doc, onClose, onCommitDoc, onLog, onDownloadBlob }) => {
   const initTab: 'text' | 'dim' | 'layerState' | 'ctb' =
     initialTab === 'dim' ? 'dim' : initialTab === 'states' ? 'layerState' : initialTab === 'ctb' ? 'ctb' : 'text';
   const [tab, setTab] = useState<'text' | 'dim' | 'layerState' | 'ctb'>(initTab);
@@ -970,11 +1171,18 @@ const StylesModal: React.FC<V3DialogsProps> = ({ initialTab, doc, onClose, onCom
   const [ctbOut, setCtbOut] = useState('#000000');
   const [ctbLw, setCtbLw] = useState(0.35);
   const [ctbScreen, setCtbScreen] = useState(100);
+  const [stbName, setStbName] = useState('Heavy_Black');
+  const [stbOut, setStbOut] = useState('#000000');
+  const [stbLw, setStbLw] = useState(0.5);
+  const [stbScreen, setStbScreen] = useState(100);
+  const [stbGrayscale, setStbGrayscale] = useState(false);
 
   const dimStyles = doc.dimStyles ?? [doc.dimStyle];
   const textStyles = doc.textStyles ?? [];
   const layerStates = doc.layerStates ?? [];
   const ctbTable = doc.ctbTable ?? [];
+  const stbTable = doc.stbTable ?? [];
+  const isStbMode = doc.plotStyleMode === 'stb';
 
   return (
     <>
@@ -1146,35 +1354,192 @@ const StylesModal: React.FC<V3DialogsProps> = ({ initialTab, doc, onClose, onCom
 
         {tab === 'ctb' && (
           <div className="grid-2">
-            <label>Source Color<input type="color" value={ctbSrc} onChange={(e) => setCtbSrc(e.target.value)} /></label>
-            <label>Plot Output Color<input type="color" value={ctbOut} onChange={(e) => setCtbOut(e.target.value)} /></label>
-            <label>Plot Pen Weight (mm)<input type="number" step={0.05} value={ctbLw} onChange={(e) => setCtbLw(Number(e.target.value) || 0.25)} /></label>
-            <label>Screening (%)<input type="number" min={10} max={100} step={5} value={ctbScreen} onChange={(e) => setCtbScreen(Math.max(10, Math.min(100, Number(e.target.value) || 100)))} /></label>
-            <button
-              type="button"
-              className="btn-primary span-2"
-              onClick={() => {
-                const entry: PlotStyleEntry = { sourceColor: ctbSrc, outputColor: ctbOut, lineweightMm: ctbLw, screening: ctbScreen };
-                onCommitDoc((d) => ({ ...d, ctbTable: [...(d.ctbTable ?? []).filter((e) => e.sourceColor !== ctbSrc), entry] }), true);
-                onLog([`CTB: Mapped ${ctbSrc} -> ${ctbOut} (${ctbLw} mm, ${ctbScreen}% screen).`]);
-              }}
-            >
-              + Add Pen Rule
-            </button>
+            {isStbMode ? (
+              <>
+                <label>Named Style<input type="text" value={stbName} onChange={(e) => setStbName(e.target.value)} /></label>
+                <label>Plot Output Color<input type="color" value={stbOut} onChange={(e) => setStbOut(e.target.value)} /></label>
+                <label>Plot Pen Weight (mm)<input type="number" step={0.05} value={stbLw} onChange={(e) => setStbLw(Number(e.target.value) || 0.25)} /></label>
+                <label>Screening (%)<input type="number" min={0} max={100} step={5} value={stbScreen} onChange={(e) => setStbScreen(Math.max(0, Math.min(100, Number(e.target.value))))} /></label>
+                <label className="check-inline span-2">
+                  <input type="checkbox" checked={stbGrayscale} onChange={(e) => setStbGrayscale(e.target.checked)} />
+                  Convert to Grayscale
+                </label>
+                <button
+                  type="button"
+                  className="btn-primary span-2"
+                  onClick={() => {
+                    const cleanName = stbName.trim() || `Style_${stbTable.length + 1}`;
+                    const entry = {
+                      name: cleanName,
+                      outputColor: stbOut,
+                      lineweightMm: stbLw,
+                      screening: stbScreen,
+                      grayscale: stbGrayscale,
+                    };
+                    onCommitDoc(
+                      (d) => ({
+                        ...d,
+                        plotStyleMode: 'stb',
+                        stbTable: [...(d.stbTable ?? []).filter((x) => x.name.toLowerCase() !== cleanName.toLowerCase()), entry],
+                      }),
+                      true,
+                    );
+                    onLog([`STB: Saved named plot style "${cleanName}" (${stbOut}, ${stbLw} mm, ${stbScreen}% screen).`]);
+                  }}
+                >
+                  + Add / Update Named Style (.STB)
+                </button>
+              </>
+            ) : (
+              <>
+                <label>Source Color<input type="color" value={ctbSrc} onChange={(e) => setCtbSrc(e.target.value)} /></label>
+                <label>Plot Output Color<input type="color" value={ctbOut} onChange={(e) => setCtbOut(e.target.value)} /></label>
+                <label>Plot Pen Weight (mm)<input type="number" step={0.05} value={ctbLw} onChange={(e) => setCtbLw(Number(e.target.value) || 0.25)} /></label>
+                <label>Screening (%)<input type="number" min={0} max={100} step={5} value={ctbScreen} onChange={(e) => setCtbScreen(Math.max(0, Math.min(100, Number(e.target.value))))} /></label>
+                <button
+                  type="button"
+                  className="btn-primary span-2"
+                  onClick={() => {
+                    const entry: PlotStyleEntry = { sourceColor: ctbSrc, outputColor: ctbOut, lineweightMm: ctbLw, screening: ctbScreen };
+                    onCommitDoc((d) => ({ ...d, ctbTable: [...(d.ctbTable ?? []).filter((e) => e.sourceColor !== ctbSrc), entry] }), true);
+                    onLog([`CTB: Mapped ${ctbSrc} -> ${ctbOut} (${ctbLw} mm, ${ctbScreen}% screen).`]);
+                  }}
+                >
+                  + Add Pen Rule (.CTB)
+                </button>
+              </>
+            )}
+            <div className="span-2" style={{ display: 'flex', flexWrap: 'wrap', gap: 6, alignItems: 'center' }}>
+              <label className="mini-btn" style={{ cursor: 'pointer', flex: '0 0 auto' }}>
+                Import .CTB / .STB
+                <input
+                  type="file"
+                  accept=".ctb,.stb"
+                  style={{ display: 'none' }}
+                  onChange={async (ev) => {
+                    const inputEl = ev.target;
+                    const f = inputEl.files?.[0];
+                    if (!f) return;
+                    try {
+                      const bytes = new Uint8Array(await f.arrayBuffer());
+                      const parsed = parseAutoCadPlotStyleFile(bytes, f.name);
+                      if (parsed.warnings.length > 0) {
+                        onLog(parsed.warnings.map((w) => `PLOTSTYLE warning: ${w}`));
+                      }
+                      if (parsed.kind === 'stb') {
+                        if (parsed.stbTable.length === 0) return;
+                        onCommitDoc(
+                          (d) => ({
+                            ...d,
+                            plotStyleMode: 'stb',
+                            stbTable: parsed.stbTable,
+                            activePlotStyleTableName: f.name,
+                          }),
+                          true,
+                        );
+                        onLog([`PLOTSTYLE: Imported ${parsed.stbTable.length} named STB style(s) from "${f.name}".`]);
+                      } else {
+                        if (parsed.ctbTable.length === 0) return;
+                        onCommitDoc(
+                          (d) => ({
+                            ...d,
+                            plotStyleMode: 'ctb',
+                            ctbTable: parsed.ctbTable,
+                            activePlotStyleTableName: f.name,
+                          }),
+                          true,
+                        );
+                        onLog([`PLOTSTYLE: Imported ${parsed.ctbTable.length} CTB pen rule(s) from "${f.name}".`]);
+                      }
+                    } catch (err) {
+                      onLog([`PLOTSTYLE import failed: ${err instanceof Error ? err.message : String(err)}`]);
+                    } finally {
+                      inputEl.value = '';
+                    }
+                  }}
+                />
+              </label>
+              <button
+                type="button"
+                className="mini-btn"
+                style={{ flex: '0 0 auto' }}
+                onClick={() => {
+                  const bytes = serializeCtbFile(ctbTable);
+                  onDownloadBlob?.(new Blob([bytes as BlobPart], { type: 'application/octet-stream' }), `${doc.name.replace(/\W+/g, '_')}.ctb`);
+                  onLog(['PLOTSTYLE: Exported standard .ctb binary plot style table.']);
+                }}
+              >
+                Export .CTB
+              </button>
+              <button
+                type="button"
+                className="mini-btn"
+                style={{ flex: '0 0 auto' }}
+                onClick={() => {
+                  const bytes = serializeStbFile(stbTable);
+                  onDownloadBlob?.(new Blob([bytes as BlobPart], { type: 'application/octet-stream' }), `${doc.name.replace(/\W+/g, '_')}.stb`);
+                  onLog(['PLOTSTYLE: Exported standard .stb named plot style table.']);
+                }}
+              >
+                Export .STB
+              </button>
+              <button
+                type="button"
+                className="mini-btn"
+                style={{ flex: '0 0 auto' }}
+                onClick={() => {
+                  const nextMode = isStbMode ? 'ctb' : 'stb';
+                  onCommitDoc(
+                    (d) => ({
+                      ...d,
+                      plotStyleMode: nextMode,
+                      stbTable:
+                        nextMode === 'stb' && (!d.stbTable || d.stbTable.length === 0)
+                          ? [{ name: 'Normal', outputColor: 'OBJECT', lineweightMm: -1, screening: 100 }]
+                          : d.stbTable,
+                    }),
+                    true,
+                  );
+                  onLog([`PLOTSTYLE: Switched active plot style mode to ${nextMode.toUpperCase()}.`]);
+                }}
+              >
+                Mode: {(doc.plotStyleMode ?? 'ctb').toUpperCase()}
+              </button>
+            </div>
             <div className="span-2">
-              {ctbTable.map((e) => (
-                <div key={e.sourceColor} className="layer-card" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                  <span>{e.sourceColor} → {e.outputColor} ({e.lineweightMm} mm · {e.screening}%)</span>
-                  <button
-                    type="button"
-                    className="mini-btn"
-                    style={{ flex: '0 0 auto' }}
-                    onClick={() => onCommitDoc((d) => ({ ...d, ctbTable: (d.ctbTable ?? []).filter((x) => x.sourceColor !== e.sourceColor) }), true)}
-                  >
-                    ×
-                  </button>
-                </div>
-              ))}
+              {isStbMode ? (
+                stbTable.length === 0 ? (
+                  <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>No named .STB styles yet. Add one above or import a .stb file.</div>
+                ) : (
+                  stbTable.map((st) => (
+                    <div key={st.name} className="layer-card" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 4 }}>
+                      <span><strong>{st.name}</strong> → {st.outputColor} ({st.lineweightMm < 0 ? 'ByObject' : `${st.lineweightMm} mm`} · {st.screening}%{st.grayscale ? ' · Gray' : ''})</span>
+                      <button
+                        type="button"
+                        className="mini-btn"
+                        style={{ flex: '0 0 auto' }}
+                        onClick={() => onCommitDoc((d) => ({ ...d, stbTable: (d.stbTable ?? []).filter((x) => x.name !== st.name) }), true)}
+                      >
+                        ×
+                      </button>
+                    </div>
+                  ))
+                )
+              ) : (
+                ctbTable.map((e) => (
+                  <div key={e.sourceColor} className="layer-card" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 4 }}>
+                    <span>{e.sourceColor} → {e.outputColor} ({e.lineweightMm < 0 ? 'ByObject' : `${e.lineweightMm} mm`} · {e.screening}%)</span>
+                    <button
+                      type="button"
+                      className="mini-btn"
+                      style={{ flex: '0 0 auto' }}
+                      onClick={() => onCommitDoc((d) => ({ ...d, ctbTable: (d.ctbTable ?? []).filter((x) => x.sourceColor !== e.sourceColor) }), true)}
+                    >
+                      ×
+                    </button>
+                  </div>
+                ))
+              )}
             </div>
           </div>
         )}
@@ -1575,7 +1940,7 @@ const LayoutsModal: React.FC<V3DialogsProps> = ({ doc, exportDoc, onClose, onCom
                 monochrome: false,
                 showTitleBlock: true,
                 title: doc.name,
-                author: 'Free2dCad User',
+                author: 'Desk2D User',
                 drawingNumber: `DWG-00${doc.layouts.length + 1}`,
                 revision: 'A',
               };
@@ -1996,7 +2361,15 @@ const FieldModal: React.FC<V3DialogsProps> = ({ doc, onClose, onCommitDoc, onLog
   );
 };
 
-const AttributesModal: React.FC<V3DialogsProps> = ({ doc, selectedIds, onClose, onCommitDoc, onLog }) => {
+const AttributesModal: React.FC<V3DialogsProps> = ({
+  doc,
+  selectedIds,
+  onClose,
+  onCommitDoc,
+  onLog,
+  onOpenSymbolLibrary,
+  onOpenCreateBlock,
+}) => {
   const blockNames = Object.keys(doc.blocks);
   const selectedInsert = doc.entities.find((e) => selectedIds.has(e.id) && e.type === 'insert');
   const [blkName, setBlkName] = useState(
@@ -2081,7 +2454,26 @@ const AttributesModal: React.FC<V3DialogsProps> = ({ doc, selectedIds, onClose, 
         )}
       </div>
       <div className="modal-footer">
-        <button type="button" className="btn-primary" onClick={onClose}>Close</button>
+        {blockNames.length === 0 && onOpenCreateBlock && (
+          <button
+            type="button"
+            className="btn-secondary"
+            onClick={() => { onClose(); onOpenCreateBlock(); }}
+          >
+            Create Block →
+          </button>
+        )}
+        {blockNames.length === 0 && onOpenSymbolLibrary ? (
+          <button
+            type="button"
+            className="btn-primary"
+            onClick={() => { onClose(); onOpenSymbolLibrary(); }}
+          >
+            Browse Symbol Library →
+          </button>
+        ) : (
+          <button type="button" className="btn-primary" onClick={onClose}>Close</button>
+        )}
       </div>
     </>
   );

@@ -10,6 +10,8 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { SUITE07_UI_VERIFIED_COMMANDS } from '../e2e/07-ui-ux-experience-e2e.mjs';
+import { SUITE08_VERIFIED_COMMANDS } from '../e2e/08-cad-workflows-e2e.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const LAB_ROOT = path.resolve(__dirname, '..');
@@ -17,16 +19,22 @@ const REPO_ROOT = path.resolve(LAB_ROOT, '..');
 
 const PAPER_SPACE_SUPPORTED = new Set([
   'ZOOM', 'PAN', 'REGEN', 'PLOT', 'PUBLISH', 'PAGESETUP', 'MVIEW', 'LAYOUT', 'SAVE', 'SAVEAS',
-  'OPEN', 'NEW', 'DXFOUT', 'DWGOUT', 'SVGOUT', 'PNGOUT', 'ETRANSMIT', 'HELP', 'OPTIONS', 'UNITS',
+  'OPEN', 'NEW', 'DXFOUT', 'DWGOUT', 'SVGOUT', 'PNGOUT', 'ETRANSMIT', 'HELP', 'FEEDBACK', 'OPTIONS', 'UNITS',
   'LAYER', 'UNDO', 'REDO', 'AUDIT', 'PURGE', 'AICHAT',
 ]);
 
 const DIALOG_COMMANDS = new Set([
-  'LAYER', 'OPTIONS', 'HELP', 'PLOT', 'PUBLISH', 'DWGCOMPARE', 'COUNT', 'DATAEXTRACTION',
+  'LAYER', 'OPTIONS', 'HELP', 'FEEDBACK', 'PLOT', 'PUBLISH', 'DWGCOMPARE', 'COUNT', 'DATAEXTRACTION',
   'PARAMETERS', 'XREF', 'BLOCK', 'INSERT', 'STYLE', 'DIMSTYLE', 'PAGESETUP', 'MVIEW',
-  'LAYOUT', 'UNITS', 'APPLOAD', 'SCRIPT', 'FIND', 'ALIASES', 'TABLE', 'AICHAT', 'DEFAULTAPPS',
+  'LAYOUT', 'UNITS', 'APPLOAD', 'SCRIPT', 'FIND', 'ALIASEDIT', 'TABLE', 'AICHAT', 'DEFAULTAPPS',
   'PDFIMPORT', 'IMAGEATTACH', 'ETRANSMIT', 'DATALINK', 'TRACE', 'BEDIT', 'WBLOCK',
+  'TOOLPALETTES', 'GEOMCONSTRAINT', 'DIMCONSTRAINT', 'NEST', 'GCODEOUT', 'JSRUN', 'TOLERANCE',
+  'MTEXT', 'VIEW', 'CAL', 'QSELECT', 'ARRAY',
 ]);
+
+// Evidence-backed sets imported directly from Suite 07 (L2) and Suite 08 (L3) — zero hand-drifted allowlists!
+const L2_UI_VERIFIED_COMMANDS = new Set(SUITE07_UI_VERIFIED_COMMANDS);
+const L3_WORKFLOW_VERIFIED_COMMANDS = new Set(SUITE08_VERIFIED_COMMANDS);
 
 const RIM_PICK_COMMANDS = new Set(['TRIM', 'EXTEND', 'OFFSET', 'DIMRADIUS', 'DIMDIAMETER', 'CENTERMARK']);
 
@@ -56,6 +64,16 @@ export function parseCatalogFromSource() {
     if (isInteractive) inputPaths.push('raw_pick', 'osnap_pick');
     if (isRim) inputPaths.push('rim_pick');
 
+    // Strictly hierarchical evidence-backed maturity:
+    // L0: Excluded from v1 clean build (e.g. v2-only AICHAT)
+    // L1: CLI resolution verified in Suite 02 (2.7 full catalog sweep)
+    // L2: UI/ARIA/WCAG/viewport verified in Suite 07 (`SUITE07_UI_VERIFIED_COMMANDS`)
+    // L3: End-to-end real-user workflow verified in Suite 08 (`SUITE08_VERIFIED_COMMANDS`) AND satisfies L1+L2!
+    const l1Engine = v1Active;
+    const l2UiChrome = l1Engine && L2_UI_VERIFIED_COMMANDS.has(name);
+    const l3Workflow = l2UiChrome && L3_WORKFLOW_VERIFIED_COMMANDS.has(name);
+    const maturityLevel = !l1Engine ? 'L0' : l3Workflow ? 'L3' : l2UiChrome ? 'L2' : 'L1';
+
     entries.push({
       canonicalName: name,
       aliases,
@@ -70,6 +88,12 @@ export function parseCatalogFromSource() {
       },
       inputPaths,
       oracleFamily: category,
+      maturity: {
+        level: maturityLevel,
+        l1Engine,
+        l2UiChrome,
+        l3Workflow,
+      },
     });
   }
   return entries;
@@ -90,8 +114,10 @@ export function generateAndWriteMatrices() {
   const commands = parseCatalogFromSource();
   const mcpTools = parseMcpToolsFromSource();
   const byFamily = {};
+  const byMaturity = { L0: 0, L1: 0, L2: 0, L3: 0 };
   for (const c of commands) {
     byFamily[c.category] = (byFamily[c.category] || 0) + 1;
+    byMaturity[c.maturity.level] = (byMaturity[c.maturity.level] || 0) + 1;
   }
   const cmdMatrix = {
     generatedAt: new Date().toISOString(),
@@ -101,6 +127,7 @@ export function generateAndWriteMatrices() {
       v2Active: commands.filter((c) => c.v2Active).length,
       families: Object.keys(byFamily).length,
       byFamily,
+      byMaturity,
     },
     commands,
   };
@@ -130,13 +157,50 @@ export function validateMatricesAgainstSource() {
   const mappedTools = new Set(mcpMatrix.tools.map((t) => t.name));
   const missingTools = liveTools.filter((t) => !mappedTools.has(t.name)).map((t) => t.name);
 
+  // Enforce strict L0/L1 -> L2 -> L3 hierarchy & exact sync across ALL 4 maturity fields with Suite 07/08 evidence sets!
+  const maturityErrors = [];
+  const liveByName = new Map(liveCmds.map((c) => [c.canonicalName, c]));
+  for (const c of cmdMatrix.commands) {
+    if (!c.maturity) {
+      maturityErrors.push(`${c.canonicalName}: missing maturity metadata`);
+      continue;
+    }
+    const live = liveByName.get(c.canonicalName);
+    const expectedL1 = live ? live.v1Active : Boolean(c.v1Active);
+    const expectedL2 = expectedL1 && L2_UI_VERIFIED_COMMANDS.has(c.canonicalName);
+    const expectedL3 = expectedL2 && L3_WORKFLOW_VERIFIED_COMMANDS.has(c.canonicalName);
+    const expectedLevel = !expectedL1 ? 'L0' : expectedL3 ? 'L3' : expectedL2 ? 'L2' : 'L1';
+
+    if (c.maturity.l1Engine !== expectedL1) {
+      maturityErrors.push(`${c.canonicalName}: stale l1Engine (matrix=${c.maturity.l1Engine}, expected=${expectedL1})`);
+    }
+    if (c.maturity.l2UiChrome !== expectedL2) {
+      maturityErrors.push(`${c.canonicalName}: stale l2UiChrome (matrix=${c.maturity.l2UiChrome}, expected=${expectedL2})`);
+    }
+    if (c.maturity.l3Workflow !== expectedL3) {
+      maturityErrors.push(`${c.canonicalName}: stale l3Workflow (matrix=${c.maturity.l3Workflow}, expected=${expectedL3})`);
+    }
+    if (c.maturity.level !== expectedLevel) {
+      maturityErrors.push(`${c.canonicalName}: stale maturity level (matrix=${c.maturity.level}, expected=${expectedLevel})`);
+    }
+    if (c.maturity.l3Workflow && (!c.maturity.l2UiChrome || !c.maturity.l1Engine)) {
+      maturityErrors.push(`${c.canonicalName}: L3 awarded without L1+L2`);
+    }
+  }
+  for (const cmd of L3_WORKFLOW_VERIFIED_COMMANDS) {
+    if (!L2_UI_VERIFIED_COMMANDS.has(cmd)) {
+      maturityErrors.push(`${cmd}: declared in SUITE08_VERIFIED_COMMANDS without Suite 07 L2 coverage`);
+    }
+  }
+
   return {
-    ok: missingCmds.length === 0 && missingTools.length === 0,
+    ok: missingCmds.length === 0 && missingTools.length === 0 && maturityErrors.length === 0,
     v1Count: liveCmds.filter((c) => c.v1Active).length,
     v2Count: liveCmds.filter((c) => c.v2Active).length,
     mcpToolCount: liveTools.length,
     missingCmds,
     missingTools,
+    maturityErrors,
   };
 }
 

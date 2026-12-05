@@ -28,6 +28,9 @@ import {
   createDefaultLayouts,
   entityBBox,
   GdtSymbol,
+  getPdfUnderlayFrameCorners,
+  getPdfUnderlayPageSize,
+  getPdfUnderlayWorldEntities,
   getToleranceDisplayRows,
   hexToRgb,
   isEntityVisible,
@@ -35,8 +38,11 @@ import {
   layoutStrokeTextSegments,
   LINETYPE_DASHES,
   mtextLineBaselines,
+  NamedPlotStyleEntry,
   PAPER_SIZES_MM,
+  PaperSizeName,
   PaperViewport,
+  parseRichMText,
   PlotStyleEntry,
   resolveDimStyle,
   resolveDynamicInsertEntities,
@@ -139,8 +145,11 @@ export function resolveCtbStyle(
 interface PlotContext {
   doc: CadDocument;
   ctb?: PlotStyleEntry[];
+  stb?: NamedPlotStyleEntry[];
+  useStb: boolean;
   monochrome: boolean;
   grayscale: boolean;
+  pdfA?: boolean;
 }
 
 function plotContext(doc: CadDocument, layout: LayoutConfig): PlotContext {
@@ -148,8 +157,47 @@ function plotContext(doc: CadDocument, layout: LayoutConfig): PlotContext {
   return {
     doc,
     ctb: styleName.startsWith('none') ? undefined : doc.ctbTable,
+    stb: styleName.startsWith('none') ? undefined : doc.stbTable,
+    useStb: doc.plotStyleMode === 'stb' && Boolean(doc.stbTable?.length),
     monochrome: layout.monochrome || styleName.startsWith('monochrome'),
     grayscale: styleName.startsWith('grayscale'),
+    pdfA: Boolean(layout.pdfA),
+  };
+}
+
+export function resolveStbStyle(
+  color: string,
+  lineweight: number,
+  namedStyleName: string | undefined,
+  stbTable?: NamedPlotStyleEntry[],
+  monochrome = false,
+): { color: string; lineweight: number; matched: boolean } {
+  const source = normalizeHex(color);
+  const entry = namedStyleName
+    ? stbTable?.find((s) => s.name.toLowerCase() === namedStyleName.toLowerCase())
+    : undefined;
+  let out = source;
+  if (entry && entry.outputColor.toUpperCase() !== 'OBJECT') {
+    out = normalizeHex(entry.outputColor);
+  } else if (luma(source) > 215) {
+    out = '#111827';
+  }
+  if (monochrome) out = '#000000';
+  if (entry?.grayscale && !monochrome) {
+    const l = luma(out);
+    out = rgbToHex(l, l, l);
+  }
+  if (entry) {
+    const screen = Math.min(100, Math.max(0, entry.screening)) / 100;
+    if (screen < 1) {
+      const [r, g, b] = hexToRgb(out);
+      out = rgbToHex(255 - (255 - r) * screen, 255 - (255 - g) * screen, 255 - (255 - b) * screen);
+    }
+  }
+  return {
+    color: out,
+    lineweight: entry && entry.lineweightMm >= 0 ? entry.lineweightMm : lineweight,
+    matched: Boolean(entry),
   };
 }
 
@@ -1658,6 +1706,8 @@ interface RenderTarget {
   reach: number;
   /** Document-wide raster image XObject registry */
   imageRegistry?: PdfImageRegistry;
+  /** Optional map of lower-cased layer name -> PDF OCG resource key (e.g. 'OC_L0') (GAP-05) */
+  ocgByLayer?: Map<string, string>;
 }
 
 const GDT_LABELS: Record<GdtSymbol, string> = {
@@ -1712,6 +1762,9 @@ function renderEntity(t: RenderTarget, entity: CadEntity, parentColor?: string, 
   const layerObj = doc.layers.find((l) => l.name.toLowerCase() === layerName);
   if (layerObj && !layerObj.printable) return;
 
+  const ocgKey = depth === 0 ? t.ocgByLayer?.get(layerName) : undefined;
+  if (ocgKey) ops.push(`/OC /${ocgKey} BDC`);
+  try {
   const secStyle = entity.sectionStyleId
     ? doc.sectionStyles?.find((s) => s.id === entity.sectionStyleId || s.name === entity.sectionStyleId)
     : undefined;
@@ -1721,7 +1774,15 @@ function renderEntity(t: RenderTarget, entity: CadEntity, parentColor?: string, 
   const isExplicitTrueColor = Boolean(entity.colorTrueColor);
   const matchedCtb = ctx.ctb?.find((e) => normalizeHex(e.sourceColor) === normalizeHex(rawObjectColor));
   let style: { color: string; lineweight: number };
-  if (isExplicitTrueColor && !ctx.monochrome) {
+  const stbStyleName = entity.plotStyleName ?? layerObj?.plotStyleName;
+  if (ctx.useStb && stbStyleName) {
+    const stbRes = resolveStbStyle(rawObjectColor, rawLineweight, stbStyleName, ctx.stb, ctx.monochrome);
+    style = { color: stbRes.color, lineweight: stbRes.lineweight };
+    if (ctx.grayscale && !ctx.monochrome) {
+      const l = luma(style.color);
+      style.color = rgbToHex(l, l, l);
+    }
+  } else if (isExplicitTrueColor && !ctx.monochrome) {
     // FR-034: Explicit TrueColor (including ACI 255 white -> #fefefe) bypasses CTB color override and luma inversion
     const safeColor = resolvePlotColorSafe(rawObjectColor, {
       monochrome: false,
@@ -1931,18 +1992,82 @@ function renderEntity(t: RenderTarget, entity: CadEntity, parentColor?: string, 
       const mStyle = entity.styleName
         ? doc.textStyles?.find((s) => s.name.toLowerCase() === entity.styleName!.toLowerCase())
         : undefined;
-      for (const line of mtextLineBaselines(entity, evaluateFieldText(entity.fieldExpr || entity.text, doc, entity))) {
-        text(
-          line.text,
-          line.pos,
-          entity.height,
-          entity.rotation,
-          'left',
-          entity.bold ?? mStyle?.bold,
-          mStyle?.widthFactor ?? 1,
-          mStyle?.obliqueDeg ?? 0,
-        );
+      const resolvedRaw = evaluateFieldText(entity.fieldExpr || entity.text, doc, entity);
+      const richLines = parseRichMText(resolvedRaw, {
+        bold: Boolean(entity.bold ?? mStyle?.bold),
+        italic: Boolean(entity.italic ?? mStyle?.italic),
+        height: entity.height,
+      });
+      const step = entity.height * (entity.lineSpacing || 1.35);
+      const upAngle = entity.rotation + Math.PI * 0.5;
+      const wf = mStyle?.widthFactor ?? 1;
+      const baseObl = mStyle?.obliqueDeg ?? 0;
+      const baseColor = style.color;
+
+      for (let i = 0; i < richLines.length; i++) {
+        const rLine = richLines[i];
+        const lineOrigin = polarPoint(entity.position, -(entity.height + i * step), upAngle);
+        let xOff = (rLine.indentEm ?? 0) * entity.height + (rLine.isBullet ? entity.height * 0.25 : 0);
+
+        for (const sp of rLine.spans) {
+          const spH = Math.max(1e-3, entity.height * sp.heightScale);
+          const spObl = sp.italic && Math.abs(baseObl) < 1e-3 ? 12 : baseObl;
+          let spColor = !ctx.monochrome && sp.color ? sp.color : baseColor;
+          if (!ctx.monochrome && sp.color) {
+            if (spColor.toLowerCase() === '#e6edf3' || spColor.toLowerCase() === '#ffffff') spColor = '#000000';
+            if (ctx.grayscale) {
+              const l = luma(spColor);
+              spColor = rgbToHex(l, l, l);
+            }
+          }
+          ops.push(colorOps(spColor));
+
+          if (sp.stack) {
+            const fracH = spH * 0.62;
+            const topW = Math.max(1, sp.stack.top.length) * fracH * 0.58 * wf;
+            const botW = Math.max(1, sp.stack.bottom.length) * fracH * 0.58 * wf;
+            const boxW = Math.max(topW, botW) + fracH * 0.25;
+            const topOrigin = polarPoint(polarPoint(lineOrigin, xOff + (boxW - topW) * 0.5, entity.rotation), spH * 0.52, upAngle);
+            const botOrigin = polarPoint(polarPoint(lineOrigin, xOff + (boxW - botW) * 0.5, entity.rotation), -spH * 0.08, upAngle);
+            text(sp.stack.top, topOrigin, fracH, entity.rotation, 'left', sp.bold, wf, spObl);
+            text(sp.stack.bottom, botOrigin, fracH, entity.rotation, 'left', sp.bold, wf, spObl);
+            if (sp.stack.divider === '/' || sp.stack.divider === '#') {
+              ops.push(`${n(Math.max(0.35, fracH * ptPerUnit * 0.07))} w`);
+              if (sp.stack.divider === '#') {
+                const d1 = polarPoint(polarPoint(lineOrigin, xOff, entity.rotation), spH * 0.05, upAngle);
+                const d2 = polarPoint(polarPoint(lineOrigin, xOff + boxW, entity.rotation), spH * 0.85, upAngle);
+                stroke([d1, d2]);
+              } else {
+                const d1 = polarPoint(polarPoint(lineOrigin, xOff, entity.rotation), spH * 0.44, upAngle);
+                const d2 = polarPoint(polarPoint(lineOrigin, xOff + boxW, entity.rotation), spH * 0.44, upAngle);
+                stroke([d1, d2]);
+              }
+            }
+            xOff += boxW + fracH * 0.2;
+          } else {
+            const spPos = polarPoint(lineOrigin, xOff, entity.rotation);
+            const estW = sp.text.length * spH * 0.58 * wf;
+            if (sp.text.length > 0) {
+              text(sp.text, spPos, spH, entity.rotation, 'left', sp.bold, wf, spObl);
+              if (sp.underline) {
+                ops.push(`${n(Math.max(0.35, spH * ptPerUnit * 0.06))} w`);
+                const u1 = polarPoint(spPos, -spH * 0.14, upAngle);
+                const u2 = polarPoint(u1, estW, entity.rotation);
+                stroke([u1, u2]);
+              }
+              if (sp.overline) {
+                ops.push(`${n(Math.max(0.35, spH * ptPerUnit * 0.06))} w`);
+                const o1 = polarPoint(spPos, spH * 1.08, upAngle);
+                const o2 = polarPoint(o1, estW, entity.rotation);
+                stroke([o1, o2]);
+              }
+            }
+            xOff += estW;
+          }
+        }
       }
+      // Restore base entity stroke/fill color after rich span overrides
+      ops.push(colorOps(baseColor));
       break;
     }
 
@@ -2214,6 +2339,41 @@ function renderEntity(t: RenderTarget, entity: CadEntity, parentColor?: string, 
       ops.push(`${n(c * wPt)} ${n(s * wPt)} ${n(-s * hPt)} ${n(c * hPt)} ${n(origin.x)} ${n(origin.y)} cm${orientOp} /${imName} Do Q`);
       break;
     }
+
+    case 'pdfunderlay': {
+      const cached = getPdfUnderlayWorldEntities(entity, false, doc);
+      const pageSize = getPdfUnderlayPageSize(entity);
+      ops.push('q');
+      if (entity.opacity !== undefined && entity.opacity < 0.999 && t.imageRegistry && !ctx.pdfA) {
+        const gsName = t.imageRegistry.registerAlpha(entity.opacity);
+        ops.push(`/${gsName} gs`);
+      }
+      if (entity.clipPolygon && entity.clipPolygon.length >= 3) {
+        ops.push(`${pathOps(entity.clipPolygon.map(tx))} h W n`);
+      }
+      if (entity.previewDataUrl && t.imageRegistry && pageSize.width > 1e-6 && pageSize.height > 1e-6) {
+        const registered = t.imageRegistry.register(entity.previewDataUrl);
+        if (registered) {
+          const origin = tx(entity.position);
+          const wPt = pageSize.width * entity.scale * ptPerUnit;
+          const hPt = pageSize.height * entity.scale * ptPerUnit * (entity.mirrored ? -1 : 1);
+          const c = Math.cos(entity.rotation);
+          const s = Math.sin(entity.rotation);
+          ops.push(`q ${n(c * wPt)} ${n(s * wPt)} ${n(-s * hPt)} ${n(c * hPt)} ${n(origin.x)} ${n(origin.y)} cm /${registered.name} Do Q`);
+        }
+      }
+      for (const item of cached) {
+        renderEntity(t, item.entity, style.color, depth + 1);
+      }
+      if (entity.showFrame && pageSize.width > 1e-6 && pageSize.height > 1e-6) {
+        stroke(getPdfUnderlayFrameCorners(entity), true);
+      }
+      ops.push('Q');
+      break;
+    }
+  }
+  } finally {
+    if (ocgKey) ops.push('EMC');
   }
 }
 
@@ -2254,6 +2414,7 @@ function renderModelWindow(
   frozenLayers: string[],
   clipPolygonPt?: Point2D[],
   imageRegistry?: PdfImageRegistry,
+  ocgByLayer?: Map<string, string>,
 ): void {
   const { doc } = ctx;
   const frozen = new Set(frozenLayers.map((l) => l.toLowerCase()));
@@ -2292,13 +2453,30 @@ function renderModelWindow(
     tx: (p) => ({ x: cx + (p.x - viewCenter.x) * ptPerUnit, y: cy + (p.y - viewCenter.y) * ptPerUnit }),
     reach: (rect.width + rect.height) / ptPerUnit + Math.hypot(bb.maxX - bb.minX, bb.maxY - bb.minY) + Math.hypot(viewCenter.x, viewCenter.y),
     imageRegistry,
+    ocgByLayer,
   };
+  const padWorld = 24 / Math.max(1e-6, ptPerUnit);
+  const winHalfW = (rect.width * 0.5) / Math.max(1e-6, ptPerUnit) + padWorld;
+  const winHalfH = (rect.height * 0.5) / Math.max(1e-6, ptPerUnit) + padWorld;
+  const winMinX = viewCenter.x - winHalfW;
+  const winMaxX = viewCenter.x + winHalfW;
+  const winMinY = viewCenter.y - winHalfH;
+  const winMaxY = viewCenter.y + winHalfH;
+
   for (const e of doc.entities) {
     // XLINE / RAY origins may sit far outside the window
     if (e.type === 'xline' || e.type === 'ray') {
       const away = Math.hypot(e.origin.x - viewCenter.x, e.origin.y - viewCenter.y);
       renderEntity({ ...target, reach: target.reach + away }, e);
     } else {
+      // Per-window / per-tile BBox culling keeps multi-sheet tiled PDFs compact!
+      const eb = entityBBox(e, doc);
+      if (
+        isBBoxValid(eb) &&
+        (eb.maxX < winMinX || eb.minX > winMaxX || eb.maxY < winMinY || eb.minY > winMaxY)
+      ) {
+        continue;
+      }
       renderEntity(target, e);
     }
   }
@@ -2347,12 +2525,12 @@ function renderTitleBlock(
 
   label(MARGIN_PT + 8, y + h - 13, 'DRAWING TITLE', 6);
   label(MARGIN_PT + 8, y + 12, titleText, fittedTitlePt, true);
-  label(MARGIN_PT + 8, y + 3, `Generated by Free2dCad (Open Source) - ${layout.name} - Page ${sheet}/${sheetCount}`, 5.5);
+  label(MARGIN_PT + 8, y + 3, `Generated by Desk2D (Open Source) - ${layout.name} - Page ${sheet}/${sheetCount}`, 5.5);
 
   label(col1 + 6, y + h - 10, 'DWG NO.', 5.5);
   label(col1 + 6, y + h * 0.5 + 4, layout.drawingNumber || 'DWG-001', 9, true);
   label(col1 + 6, y + h * 0.5 - 9, 'AUTHOR', 5.5);
-  label(col1 + 6, y + 5, layout.author || 'Free2dCad', 8);
+  label(col1 + 6, y + 5, layout.author || 'Desk2D', 8);
 
   label(col2 + 6, y + h - 10, 'SCALE', 5.5);
   label(col2 + 6, y + h * 0.5 + 4, scaleLabelFor(layout), 9, true);
@@ -2371,6 +2549,7 @@ function renderLayoutPage(
   sheet: number,
   sheetCount: number,
   imageRegistry: PdfImageRegistry,
+  ocgByLayer?: Map<string, string>,
 ): { width: number; height: number; content: string } {
   const paper = PAPER_SIZES_MM[layout.paperSize] ?? PAPER_SIZES_MM.A3;
   const long = Math.max(paper.width, paper.height);
@@ -2394,7 +2573,7 @@ function renderLayoutPage(
               doc: { ...doc, layers: doc.layers.map((l) => resolveEffectiveLayerStyle(l, vp.layerOverrides)) },
             }
           : ctx;
-      renderModelWindow(vpCtx, ops, rect, vp.scale, vp.camera, vp.frozenLayers ?? [], clip, imageRegistry);
+      renderModelWindow(vpCtx, ops, rect, vp.scale, vp.camera, vp.frozenLayers ?? [], clip, imageRegistry, ocgByLayer);
 
       ops.push('0.55 0.58 0.62 RG [] 0 d 0.35 w');
       ops.push(
@@ -2411,7 +2590,7 @@ function renderLayoutPage(
       width: Math.max(20, pageW - 2 * MARGIN_PT - 8),
       height: Math.max(20, pageH - 2 * MARGIN_PT - titleH - 8),
     };
-    renderModelWindow(ctx, ops, rect, layout.scale, null, [], undefined, imageRegistry);
+    renderModelWindow(ctx, ops, rect, layout.scale, null, [], undefined, imageRegistry, ocgByLayer);
   }
 
   // Page border & Title Block
@@ -2429,6 +2608,7 @@ function renderLayoutPage(
       tx: (p) => ({ x: p.x * MM_TO_PT, y: p.y * MM_TO_PT }),
       reach: long * 4,
       imageRegistry,
+      ocgByLayer,
     };
     ops.push('q');
     for (const e of layout.paperEntities) renderEntity(target, e);
@@ -2446,34 +2626,229 @@ function asciiBytes(str: string): Uint8Array {
   return out;
 }
 
+function utf8Bytes(str: string): Uint8Array {
+  return new TextEncoder().encode(str);
+}
+
+function xmlEscape(str: string): string {
+  return str
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&apos;');
+}
+
+export interface PdfExportOptions {
+  /** Emit PDF Optional Content Groups (OCG) for toggleable CAD layers in PDF viewers (GAP-05) */
+  includeLayers?: boolean;
+  /** Emit archival XMP metadata, embedded sRGB ICC OutputIntent, deterministic /ID, and suppress transparency (GAP-05) */
+  pdfA?: boolean;
+  /** Optional document title override for archival XMP metadata */
+  title?: string;
+}
+
+interface OcgLayerEntry {
+  key: string;
+  name: string;
+  on: boolean;
+}
+
+function buildOcgRegistry(docs: readonly CadDocument[]): {
+  entries: OcgLayerEntry[];
+  ocgByLayer: Map<string, string>;
+} {
+  const entries: OcgLayerEntry[] = [];
+  const ocgByLayer = new Map<string, string>();
+  const addLayer = (name: string, on: boolean) => {
+    const norm = name.toLowerCase();
+    if (ocgByLayer.has(norm)) return;
+    const key = `OC_L${entries.length}`;
+    ocgByLayer.set(norm, key);
+    entries.push({ key, name, on });
+  };
+  for (const doc of docs) {
+    for (const lay of doc.layers) {
+      if (lay.printable === false) continue;
+      addLayer(lay.name, lay.visible && !lay.frozen);
+    }
+    for (const e of doc.entities) addLayer(e.layer, true);
+  }
+  return { entries, ocgByLayer };
+}
+
 /**
- * Publish layouts into a single PDF, one page each. Without `layoutIds` every layout is
- * published in document order; otherwise pages follow the order of `layoutIds`.
+ * Build a compact, spec-valid ICC v2.1 sRGB IEC61966-2.1 profile (528 bytes)
+ * with D50 illuminant, sRGB XYZ primaries, and gamma 2.2 TRCs for `/DestOutputProfile`.
  */
-export function exportMultiLayoutPdf(doc: CadDocument, layoutIds?: string[]): Uint8Array {
-  const available = doc.layouts.length > 0 ? doc.layouts : [createDefaultLayouts()[0]];
-  const layouts = layoutIds
-    ? layoutIds.map((id) => {
-        const layout = available.find((l) => l.id === id);
-        if (!layout) throw new Error(`PUBLISH: unknown layout id "${id}".`);
-        return layout;
-      })
-    : available;
-  if (layouts.length === 0) throw new Error('PUBLISH: no layouts selected.');
+function buildMinimalSrgbIccProfile(): Uint8Array {
+  // 128-byte header + 4-byte tag count + 9*12 tag table (108) = 240 bytes, followed by tag payloads
+  const tags: Array<{ sig: string; data: Uint8Array }> = [];
+  const u32 = (v: number): Uint8Array => {
+    const b = new Uint8Array(4);
+    b[0] = (v >>> 24) & 0xff;
+    b[1] = (v >>> 16) & 0xff;
+    b[2] = (v >>> 8) & 0xff;
+    b[3] = v & 0xff;
+    return b;
+  };
+  const s15Fixed16 = (val: number): Uint8Array => u32(Math.round(val * 65536) >>> 0);
+  const concat = (...arrs: Uint8Array[]): Uint8Array => {
+    const len = arrs.reduce((a, b) => a + b.length, 0);
+    const out = new Uint8Array(len);
+    let p = 0;
+    for (const a of arrs) {
+      out.set(a, p);
+      p += a.length;
+    }
+    return out;
+  };
+  const makeXyz = (x: number, y: number, z: number): Uint8Array =>
+    concat(asciiBytes('XYZ '), new Uint8Array(4), s15Fixed16(x), s15Fixed16(y), s15Fixed16(z));
+  const makeText = (txt: string): Uint8Array => concat(asciiBytes('text'), new Uint8Array(4), asciiBytes(`${txt}\0`));
+  const makeDesc = (txt: string): Uint8Array => {
+    const strBytes = asciiBytes(`${txt}\0`);
+    return concat(
+      asciiBytes('desc'),
+      new Uint8Array(4),
+      u32(strBytes.length),
+      strBytes,
+      new Uint8Array(4 + 4 + 2 + 1 + 67), // Unicode & ScriptCode empty slots per ICC v2 desc spec
+    );
+  };
+  // Gamma 2.2 curve tag (count=1, u8Fixed8 = 2.2 * 256 = 563)
+  const gamma22 = concat(asciiBytes('curv'), new Uint8Array(4), u32(1), new Uint8Array([0x02, 0x33, 0x00, 0x00]));
 
-  const imageRegistry = createPdfImageRegistry();
-  const renderedPages = layouts.map((layout, i) => renderLayoutPage(doc, layout, i + 1, layouts.length, imageRegistry));
+  tags.push({ sig: 'desc', data: makeDesc('sRGB IEC61966-2.1') });
+  tags.push({ sig: 'cprt', data: makeText('Public Domain minimal sRGB profile (Desk2D)') });
+  tags.push({ sig: 'wtpt', data: makeXyz(0.95045, 1.0, 1.08905) });
+  tags.push({ sig: 'rXYZ', data: makeXyz(0.43607, 0.22249, 0.01392) });
+  tags.push({ sig: 'gXYZ', data: makeXyz(0.38515, 0.71687, 0.09708) });
+  tags.push({ sig: 'bXYZ', data: makeXyz(0.14307, 0.06061, 0.71410) });
+  tags.push({ sig: 'rTRC', data: gamma22 });
+  tags.push({ sig: 'gTRC', data: gamma22 });
+  tags.push({ sig: 'bTRC', data: gamma22 });
 
-  // Objects:
-  // 1 = Catalog, 2 = Pages,
-  // 3 = F1 (Helvetica WinAnsi), 4 = F2 (Helvetica-Bold WinAnsi), 5 = F3 (Symbol),
-  // 6..8 = F4 (Type0 HeiseiKakuGo-W5 UniJIS-UTF16-H / Japan1),
-  // 9..11 = F5 (Type0 STSong-Light UniGB-UTF16-H / GB1 Simplified & Unified Chinese),
-  // 12..14 = F6 (Type0 HYGoThic-Medium UniKS-UTF16-H / Korea1 Hangul),
-  // 15.. = Image XObjects (+ optional SMasks), ExtGState alpha dicts, followed by (Page, Contents) pairs
+  const headerSize = 128;
+  const tableSize = 4 + tags.length * 12;
+  let dataOffset = headerSize + tableSize;
+  const paddedTags = tags.map((t) => {
+    const pad = (4 - (t.data.length % 4)) % 4;
+    const offset = dataOffset;
+    dataOffset += t.data.length + pad;
+    return { sig: t.sig, offset, size: t.data.length, padded: pad > 0 ? concat(t.data, new Uint8Array(pad)) : t.data };
+  });
+
+  const totalSize = dataOffset;
+  const out = new Uint8Array(totalSize);
+  out.set(u32(totalSize), 0); // Profile size
+  // Preferred CMM (bytes 4..7) = 0 per ICC spec for generic profiles
+  out.set(new Uint8Array([0x02, 0x10, 0x00, 0x00]), 8); // ICC v2.1.0
+  out.set(asciiBytes('mntr'), 12); // Display device class
+  out.set(asciiBytes('RGB '), 16); // Color space
+  out.set(asciiBytes('XYZ '), 20); // PCS
+  // Date 2026-01-01 00:00:00 (deterministic)
+  out.set(new Uint8Array([0x07, 0xea, 0x00, 0x01, 0x00, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00]), 24);
+  out.set(asciiBytes('acsp'), 36); // Profile file signature
+  // Primary platform (bytes 40..43) = 0 (platform-independent)
+  // PCS Illuminant D50 (0.9642, 1.0000, 0.8249)
+  out.set(s15Fixed16(0.9642), 68);
+  out.set(s15Fixed16(1.0), 72);
+  out.set(s15Fixed16(0.8249), 76);
+
+  out.set(u32(paddedTags.length), headerSize);
+  let tblPos = headerSize + 4;
+  for (const ptTag of paddedTags) {
+    out.set(asciiBytes(ptTag.sig), tblPos);
+    out.set(u32(ptTag.offset), tblPos + 4);
+    out.set(u32(ptTag.size), tblPos + 8);
+    tblPos += 12;
+    out.set(ptTag.padded, ptTag.offset);
+  }
+  return out;
+}
+
+const MINIMAL_SRGB_ICC_BYTES = buildMinimalSrgbIccProfile();
+
+function buildArchivalXmpPacket(title: string, includeLayers: boolean): Uint8Array {
+  const safeTitle = xmlEscape(title || 'Desk2D Drawing');
+  // Honest archival XMP metadata packet (does NOT assert ISO 19005 pdfaid conformance since Base14 fonts are unembedded)
+  const desc = xmlEscape(
+    `Desk2D vector CAD PDF with embedded sRGB ICC OutputIntent${includeLayers ? ' and OCG CAD layers' : ''} (uses standard unembedded Base14 PDF fonts).`,
+  );
+  const xml =
+    `<?xpacket begin="\uFEFF" id="W5M0MpCehiHzreSzNTczkc9d"?>\n` +
+    `<x:xmpmeta xmlns:x="adobe:ns:meta/">\n` +
+    `  <rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">\n` +
+    `    <rdf:Description rdf:about=""\n` +
+    `      xmlns:dc="http://purl.org/dc/elements/1.1/"\n` +
+    `      xmlns:xmp="http://ns.adobe.com/xap/1.0/"\n` +
+    `      xmlns:pdf="http://ns.adobe.com/pdf/1.3/">\n` +
+    `      <dc:title><rdf:Alt><rdf:li xml:lang="x-default">${safeTitle}</rdf:li></rdf:Alt></dc:title>\n` +
+    `      <dc:description><rdf:Alt><rdf:li xml:lang="x-default">${desc}</rdf:li></rdf:Alt></dc:description>\n` +
+    `      <xmp:CreatorTool>Desk2D (GPL-3.0-or-later)</xmp:CreatorTool>\n` +
+    `      <pdf:Producer>Desk2D Pure-TS Vector PDF Engine</pdf:Producer>\n` +
+    `    </rdf:Description>\n` +
+    `  </rdf:RDF>\n` +
+    `</x:xmpmeta>\n` +
+    `<?xpacket end="w"?>`;
+  return utf8Bytes(xml);
+}
+
+function deterministicHexIdFromPages(title: string, pages: readonly RenderedPdfPage[]): string {
+  let h1 = 0x811c9dc5;
+  let h2 = 0x9e3779b9;
+  const mix = (str: string) => {
+    for (let i = 0; i < str.length; i++) {
+      const c = str.charCodeAt(i);
+      h1 = Math.imul(h1 ^ c, 0x01000193) >>> 0;
+      h2 = Math.imul(h2 ^ (c + i), 0x85ebca6b) >>> 0;
+    }
+  };
+  mix(title);
+  for (const p of pages) {
+    mix(`${p.width}x${p.height}:`);
+    mix(p.content);
+  }
+  const a = h1.toString(16).padStart(8, '0');
+  const b = h2.toString(16).padStart(8, '0');
+  return `${a}${b}${((h1 ^ h2) >>> 0).toString(16).padStart(8, '0')}${((h1 + h2) >>> 0).toString(16).padStart(8, '0')}`.toUpperCase();
+}
+
+function encodePdfOcgName(name: string): string {
+  // Use UTF-16BE hex string for non-ASCII layer names so Danish/international characters display accurately
+  let hasNonAscii = false;
+  for (let i = 0; i < name.length; i++) {
+    if (name.charCodeAt(i) > 0x7e || name.charCodeAt(i) < 0x20) {
+      hasNonAscii = true;
+      break;
+    }
+  }
+  if (hasNonAscii) {
+    return `<FEFF${encodePdfUtf16BeHex(name)}>`;
+  }
+  return `(${pdfEscapeWinAnsi(name) || 'Layer'})`;
+}
+
+export interface RenderedPdfPage {
+  width: number;
+  height: number;
+  content: string;
+}
+
+function assemblePdfBinary(
+  renderedPages: readonly RenderedPdfPage[],
+  imageRegistry: PdfImageRegistry,
+  ocgEntries: readonly OcgLayerEntry[],
+  options: PdfExportOptions,
+): Uint8Array {
+  const includeLayers = Boolean(options.includeLayers && ocgEntries.length > 0);
+  const pdfA = Boolean(options.pdfA);
+  const pdfVersion = includeLayers ? '1.5' : '1.4';
+
   const pdfObjects: Uint8Array[] = [
-    asciiBytes('<< /Type /Catalog /Pages 2 0 R >>'),
-    asciiBytes(''), // patched once pageObjNums are known
+    asciiBytes(''), // 1 = Catalog (patched below)
+    asciiBytes(''), // 2 = Pages (patched below)
     asciiBytes('<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>'),
     asciiBytes('<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding >>'),
     asciiBytes('<< /Type /Font /Subtype /Type1 /BaseFont /Symbol >>'),
@@ -2552,8 +2927,49 @@ export function exportMultiLayoutPdf(doc: CadDocument, layoutIds?: string[]): Ui
     extGsEntries.push(`/${gs.name} ${gsObjNum} 0 R`);
   }
 
+  // Optional Content Groups (OCG) for toggleable CAD layers (GAP-05)
+  const ocgPropEntries: string[] = [];
+  const ocgAllRefs: string[] = [];
+  const ocgOnRefs: string[] = [];
+  const ocgOffRefs: string[] = [];
+  if (includeLayers) {
+    for (const ocg of ocgEntries) {
+      const ocgNum = pdfObjects.length + 1;
+      const nameToken = encodePdfOcgName(ocg.name || ocg.key);
+      pdfObjects.push(asciiBytes(`<< /Type /OCG /Name ${nameToken} >>`));
+      const ref = `${ocgNum} 0 R`;
+      ocgPropEntries.push(`/${ocg.key} ${ref}`);
+      ocgAllRefs.push(ref);
+      if (ocg.on) ocgOnRefs.push(ref);
+      else ocgOffRefs.push(ref);
+    }
+  }
+
+  // Optional Archival XMP Metadata & Embedded sRGB ICC OutputIntent (GAP-05)
+  let metadataObjNum = 0;
+  let outputIntentObjNum = 0;
+  if (pdfA) {
+    const xmpBytes = buildArchivalXmpPacket(options.title ?? 'Desk2D Drawing', includeLayers);
+    metadataObjNum = pdfObjects.length + 1;
+    pdfObjects.push(
+      makeStreamObj(`<< /Type /Metadata /Subtype /XML /Length ${xmpBytes.length} >>`, xmpBytes),
+    );
+    const iccObjNum = pdfObjects.length + 1;
+    pdfObjects.push(
+      makeStreamObj(`<< /N 3 /Length ${MINIMAL_SRGB_ICC_BYTES.length} >>`, MINIMAL_SRGB_ICC_BYTES),
+    );
+    outputIntentObjNum = pdfObjects.length + 1;
+    pdfObjects.push(
+      asciiBytes(
+        '<< /Type /OutputIntent /S /GTS_PDFA1 /OutputConditionIdentifier (sRGB IEC61966-2.1) ' +
+          `/RegistryName (http://www.color.org) /Info (sRGB IEC61966-2.1) /DestOutputProfile ${iccObjNum} 0 R >>`,
+      ),
+    );
+  }
+
   const xObjRes = xObjectEntries.length > 0 ? ` /XObject << ${xObjectEntries.join(' ')} >>` : '';
   const extGsRes = extGsEntries.length > 0 ? ` /ExtGState << ${extGsEntries.join(' ')} >>` : '';
+  const propRes = ocgPropEntries.length > 0 ? ` /Properties << ${ocgPropEntries.join(' ')} >>` : '';
   const fontRes = '/Font << /F1 3 0 R /F2 4 0 R /F3 5 0 R /F4 6 0 R /F5 9 0 R /F6 12 0 R >>';
   const pageObjNums: number[] = [];
 
@@ -2564,11 +2980,25 @@ export function exportMultiLayoutPdf(doc: CadDocument, layoutIds?: string[]): Ui
     pdfObjects.push(
       asciiBytes(
         `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${n(page.width)} ${n(page.height)}] ` +
-          `/Resources << ${fontRes}${xObjRes}${extGsRes} >> /Contents ${contentNum} 0 R >>`,
+          `/Resources << ${fontRes}${xObjRes}${extGsRes}${propRes} >> /Contents ${contentNum} 0 R >>`,
       ),
       makeStreamObj(`<< /Length ${page.content.length} >>`, asciiBytes(page.content)),
     );
   }
+
+  const catalogParts = ['/Type /Catalog', '/Pages 2 0 R'];
+  if (includeLayers) {
+    const onPart = ocgOnRefs.length > 0 ? ` /ON [${ocgOnRefs.join(' ')}]` : '';
+    const offPart = ocgOffRefs.length > 0 ? ` /OFF [${ocgOffRefs.join(' ')}]` : '';
+    catalogParts.push(
+      `/OCProperties << /OCGs [${ocgAllRefs.join(' ')}] /D << /Name (CAD Layers) /BaseState /ON /Order [${ocgAllRefs.join(' ')}]${onPart}${offPart} >> >>`,
+    );
+  }
+  if (pdfA) {
+    catalogParts.push(`/Metadata ${metadataObjNum} 0 R`);
+    catalogParts.push(`/OutputIntents [${outputIntentObjNum} 0 R]`);
+  }
+  pdfObjects[0] = asciiBytes(`<< ${catalogParts.join(' ')} >>`);
   pdfObjects[1] = asciiBytes(
     `<< /Type /Pages /Kids [${pageObjNums.map((num) => `${num} 0 R`).join(' ')}] /Count ${renderedPages.length} >>`,
   );
@@ -2580,7 +3010,10 @@ export function exportMultiLayoutPdf(doc: CadDocument, layoutIds?: string[]): Ui
     chunks.push(chunk);
     totalLen += chunk.length;
   };
-  emit(new Uint8Array([0x25, 0x50, 0x44, 0x46, 0x2d, 0x31, 0x2e, 0x34, 0x0a, 0x25, 0xe2, 0xe3, 0xcf, 0xd3, 0x0a]));
+  const headerPrefix = asciiBytes(`%PDF-${pdfVersion}\n`);
+  const headerBinary = new Uint8Array([0x25, 0xe2, 0xe3, 0xcf, 0xd3, 0x0a]);
+  emit(headerPrefix);
+  emit(headerBinary);
   const offsets: number[] = [];
   for (let i = 0; i < pdfObjects.length; i++) {
     offsets.push(totalLen);
@@ -2592,7 +3025,13 @@ export function exportMultiLayoutPdf(doc: CadDocument, layoutIds?: string[]): Ui
   const xrefStart = totalLen;
   let trailer = `xref\n0 ${pdfObjects.length + 1}\n0000000000 65535 f \n`;
   for (const offset of offsets) trailer += `${String(offset).padStart(10, '0')} 00000 n \n`;
-  trailer += `trailer\n<< /Size ${pdfObjects.length + 1} /Root 1 0 R >>\nstartxref\n${xrefStart}\n%%EOF\n`;
+  const idPart = pdfA
+    ? (() => {
+        const hex = deterministicHexIdFromPages(options.title ?? 'Desk2D', renderedPages);
+        return ` /ID [<${hex}> <${hex}>]`;
+      })()
+    : '';
+  trailer += `trailer\n<< /Size ${pdfObjects.length + 1} /Root 1 0 R${idPart} >>\nstartxref\n${xrefStart}\n%%EOF\n`;
   emit(asciiBytes(trailer));
 
   const out = new Uint8Array(totalLen);
@@ -2602,6 +3041,305 @@ export function exportMultiLayoutPdf(doc: CadDocument, layoutIds?: string[]): Ui
     pos += ch.length;
   }
   return out;
+}
+
+/**
+ * Publish layouts into a single PDF, one page each. Without `layoutIds` every layout is
+ * published in document order; otherwise pages follow the order of `layoutIds`.
+ * Supports toggleable PDF OCG CAD layers (`includeLayers`) and PDF/A archival profile (`pdfA`).
+ */
+export function exportMultiLayoutPdf(
+  doc: CadDocument,
+  layoutIds?: string[],
+  options?: PdfExportOptions,
+): Uint8Array {
+  const available = doc.layouts.length > 0 ? doc.layouts : [createDefaultLayouts()[0]];
+  const layouts = layoutIds
+    ? layoutIds.map((id) => {
+        const layout = available.find((l) => l.id === id);
+        if (!layout) throw new Error(`PUBLISH: unknown layout id "${id}".`);
+        return layout;
+      })
+    : available;
+  if (layouts.length === 0) throw new Error('PUBLISH: no layouts selected.');
+
+  const includeLayers = options?.includeLayers ?? layouts.some((l) => Boolean(l.includeLayers));
+  const pdfA = options?.pdfA ?? layouts.some((l) => Boolean(l.pdfA));
+  const { entries: ocgEntries, ocgByLayer } = includeLayers
+    ? buildOcgRegistry([doc])
+    : { entries: [] as OcgLayerEntry[], ocgByLayer: undefined };
+
+  const imageRegistry = createPdfImageRegistry();
+  const renderedPages = layouts.map((layout, i) =>
+    renderLayoutPage(doc, layout, i + 1, layouts.length, imageRegistry, ocgByLayer),
+  );
+  return assemblePdfBinary(renderedPages, imageRegistry, ocgEntries, {
+    includeLayers,
+    pdfA,
+    title: options?.title ?? doc.name,
+  });
+}
+
+/**
+ * Publish layouts across MULTIPLE separate `CadDocument` files into a single combined PDF (GAP-09 Sheet Set Manager).
+ */
+export function exportMultiDocumentPdf(
+  sheets: ReadonlyArray<{ doc: CadDocument; layout: LayoutConfig }>,
+  options?: PdfExportOptions,
+): Uint8Array {
+  if (sheets.length === 0) throw new Error('SHEETSET: no sheets to publish.');
+  const includeLayers = Boolean(options?.includeLayers);
+  const pdfA = Boolean(options?.pdfA);
+  const { entries: ocgEntries, ocgByLayer } = includeLayers
+    ? buildOcgRegistry(sheets.map((s) => s.doc))
+    : { entries: [] as OcgLayerEntry[], ocgByLayer: undefined };
+  const imageRegistry = createPdfImageRegistry();
+  const renderedPages = sheets.map((s, i) =>
+    renderLayoutPage(s.doc, s.layout, i + 1, sheets.length, imageRegistry, ocgByLayer),
+  );
+  return assemblePdfBinary(renderedPages, imageRegistry, ocgEntries, {
+    includeLayers,
+    pdfA,
+    title: options?.title ?? 'Desk2D Sheet Set',
+  });
+}
+
+// ============================================================================
+// GAP-02: 1:1 Tiled / Poster Print over multiple A4 / A3 / Letter sheets
+// ============================================================================
+
+export interface TiledPdfOptions extends PdfExportOptions {
+  paperSize?: PaperSizeName;
+  orientation?: 'landscape' | 'portrait';
+  /** Physical scale denominator (default 1 = exact 1:1 print; e.g. 2 = 1:2) */
+  scale?: number;
+  /** Printable margin on all 4 sheet edges in mm (default 10) */
+  marginMm?: number;
+  /** Overlap strip between neighboring tiles in mm (default 10) */
+  overlapMm?: number;
+  /** Draw registration crosshairs, cut ticks and tile labels (default true) */
+  cropMarks?: boolean;
+  /** Monochrome output */
+  monochrome?: boolean;
+  /** Optional CTB/STB plot style name */
+  plotStyleName?: string;
+}
+
+export interface TiledPdfGrid {
+  cols: number;
+  rows: number;
+  totalSheets: number;
+  sheetWidthMm: number;
+  sheetHeightMm: number;
+  printableWidthMm: number;
+  printableHeightMm: number;
+  overlapMm: number;
+  stepWidthMm: number;
+  stepHeightMm: number;
+  drawingWidthMm: number;
+  drawingHeightMm: number;
+  scale: number;
+  minX: number;
+  minY: number;
+  maxX: number;
+  maxY: number;
+}
+
+const MAX_TILED_SHEETS = 200;
+
+export function computeTiledPdfGrid(doc: CadDocument, options: TiledPdfOptions = {}): TiledPdfGrid {
+  const paper = PAPER_SIZES_MM[options.paperSize ?? 'A4'] ?? PAPER_SIZES_MM.A4;
+  const long = Math.max(paper.width, paper.height);
+  const short = Math.min(paper.width, paper.height);
+  const landscape = (options.orientation ?? 'landscape') === 'landscape';
+  const sheetWidthMm = landscape ? long : short;
+  const sheetHeightMm = landscape ? short : long;
+  const marginMm = Math.max(4, Math.min(30, options.marginMm ?? 10));
+  const printableWidthMm = Math.max(20, sheetWidthMm - 2 * marginMm);
+  const printableHeightMm = Math.max(20, sheetHeightMm - 2 * marginMm);
+  const overlapMm = Math.max(0, Math.min(Math.min(printableWidthMm, printableHeightMm) * 0.4, options.overlapMm ?? 10));
+  const stepWidthMm = Math.max(10, printableWidthMm - overlapMm);
+  const stepHeightMm = Math.max(10, printableHeightMm - overlapMm);
+  const scale = options.scale && options.scale > 0 ? options.scale : 1;
+
+  let bb = emptyBBox();
+  for (const e of doc.entities) {
+    if (!isEntityVisible(e, doc)) continue;
+    if (e.type === 'xline' || e.type === 'ray') continue;
+    const eb = entityBBox(e, doc);
+    if (isBBoxValid(eb)) bb = bboxUnion(bb, eb);
+  }
+  if (!isBBoxValid(bb)) bb = { minX: 0, minY: 0, maxX: 100, maxY: 100 };
+
+  const uMm = unitToMm(doc);
+  const drawingWidthMm = Math.max(1, ((bb.maxX - bb.minX) * uMm) / scale);
+  const drawingHeightMm = Math.max(1, ((bb.maxY - bb.minY) * uMm) / scale);
+
+  const cols = Math.max(
+    1,
+    drawingWidthMm <= printableWidthMm + 1e-6
+      ? 1
+      : 1 + Math.ceil((drawingWidthMm - printableWidthMm) / stepWidthMm),
+  );
+  const rows = Math.max(
+    1,
+    drawingHeightMm <= printableHeightMm + 1e-6
+      ? 1
+      : 1 + Math.ceil((drawingHeightMm - printableHeightMm) / stepHeightMm),
+  );
+
+  return {
+    cols,
+    rows,
+    totalSheets: cols * rows,
+    sheetWidthMm,
+    sheetHeightMm,
+    printableWidthMm,
+    printableHeightMm,
+    overlapMm,
+    stepWidthMm,
+    stepHeightMm,
+    drawingWidthMm,
+    drawingHeightMm,
+    scale,
+    minX: bb.minX,
+    minY: bb.minY,
+    maxX: bb.maxX,
+    maxY: bb.maxY,
+  };
+}
+
+/**
+ * GAP-02: Export a multi-sheet 1:1 (or 1:N) tiled / poster PDF across A4/A3/Letter sheets
+ * with configurable overlap and corner registration / cut marks for workshop assembly.
+ */
+export function exportTiledPdf(doc: CadDocument, options: TiledPdfOptions = {}): Uint8Array {
+  const grid = computeTiledPdfGrid(doc, options);
+  if (grid.totalSheets > MAX_TILED_SHEETS) {
+    throw new Error(
+      `TILEDPLOT: Drawing at 1:${grid.scale} requires ${grid.cols}x${grid.rows} = ${grid.totalSheets} sheets (limit ${MAX_TILED_SHEETS}). Increase plot scale or choose larger paper.`,
+    );
+  }
+
+  const paperSize = options.paperSize ?? 'A4';
+  const orientation = options.orientation ?? 'landscape';
+  const marginMm = (grid.sheetWidthMm - grid.printableWidthMm) * 0.5;
+  const marginPt = marginMm * MM_TO_PT;
+  const pageW = grid.sheetWidthMm * MM_TO_PT;
+  const pageH = grid.sheetHeightMm * MM_TO_PT;
+  const printRect: Rect = {
+    x: marginPt,
+    y: marginPt,
+    width: grid.printableWidthMm * MM_TO_PT,
+    height: grid.printableHeightMm * MM_TO_PT,
+  };
+
+  const syntheticLayout: LayoutConfig = {
+    id: 'tiled',
+    name: 'Tiled Plot',
+    paperSize,
+    orientation,
+    scale: grid.scale,
+    monochrome: Boolean(options.monochrome),
+    showTitleBlock: false,
+    title: doc.name,
+    author: '',
+    drawingNumber: '',
+    revision: '',
+    plotStyleName: options.plotStyleName,
+  };
+  const ctx = plotContext(doc, syntheticLayout);
+  const includeLayers = Boolean(options.includeLayers);
+  const { entries: ocgEntries, ocgByLayer } = includeLayers
+    ? buildOcgRegistry([doc])
+    : { entries: [] as OcgLayerEntry[], ocgByLayer: undefined };
+
+  const uMm = unitToMm(doc);
+  const worldPerMm = grid.scale / uMm;
+  const tileWorldW = grid.printableWidthMm * worldPerMm;
+  const tileWorldH = grid.printableHeightMm * worldPerMm;
+  const stepWorldW = grid.stepWidthMm * worldPerMm;
+  const stepWorldH = grid.stepHeightMm * worldPerMm;
+
+  const cropMarks = options.cropMarks ?? true;
+  const imageRegistry = createPdfImageRegistry();
+  const pages: RenderedPdfPage[] = [];
+
+  // Row 0 = top row of poster, increasing downward for intuitive R1C1 top-left assembly!
+  for (let row = 0; row < grid.rows; row++) {
+    for (let col = 0; col < grid.cols; col++) {
+      const ops: string[] = ['1 J 1 j'];
+      const tileCenterX = grid.minX + col * stepWorldW + tileWorldW * 0.5;
+      const tileCenterY = grid.maxY - row * stepWorldH - tileWorldH * 0.5;
+
+      renderModelWindow(
+        ctx,
+        ops,
+        printRect,
+        grid.scale,
+        { x: tileCenterX, y: tileCenterY },
+        [],
+        undefined,
+        imageRegistry,
+        ocgByLayer,
+      );
+
+      if (cropMarks) {
+        ops.push('0.35 0.35 0.35 RG [] 0 d 0.4 w');
+        // Dashed printable frame border
+        ops.push('[3 3] 0 d');
+        ops.push(`${n(printRect.x)} ${n(printRect.y)} ${n(printRect.width)} ${n(printRect.height)} re S`);
+        ops.push('[] 0 d 0.55 w');
+
+        // Corner registration crosshairs (+ inside target circle) at all 4 printable corners
+        const corners = [
+          { x: printRect.x, y: printRect.y },
+          { x: printRect.x + printRect.width, y: printRect.y },
+          { x: printRect.x + printRect.width, y: printRect.y + printRect.height },
+          { x: printRect.x, y: printRect.y + printRect.height },
+        ];
+        const arm = 3.5 * MM_TO_PT;
+        const rad = 1.6 * MM_TO_PT;
+        for (const c of corners) {
+          ops.push(`${n(c.x - arm)} ${n(c.y)} m ${n(c.x + arm)} ${n(c.y)} l S`);
+          ops.push(`${n(c.x)} ${n(c.y - arm)} m ${n(c.x)} ${n(c.y + arm)} l S`);
+          const k = rad * 0.55228475;
+          ops.push(
+            `${n(c.x + rad)} ${n(c.y)} m ` +
+              `${n(c.x + rad)} ${n(c.y + k)} ${n(c.x + k)} ${n(c.y + rad)} ${n(c.x)} ${n(c.y + rad)} c ` +
+              `${n(c.x - k)} ${n(c.y + rad)} ${n(c.x - rad)} ${n(c.y + k)} ${n(c.x - rad)} ${n(c.y)} c ` +
+              `${n(c.x - rad)} ${n(c.y - k)} ${n(c.x - k)} ${n(c.y - rad)} ${n(c.x)} ${n(c.y - rad)} c ` +
+              `${n(c.x + k)} ${n(c.y - rad)} ${n(c.x + rad)} ${n(c.y - k)} ${n(c.x + rad)} ${n(c.y)} c S`,
+          );
+        }
+
+        // Overlap seam tick lines if overlap > 0
+        if (grid.overlapMm > 0.5) {
+          const ovPt = grid.overlapMm * MM_TO_PT;
+          ops.push('0.6 0.6 0.6 RG [2 2] 0 d 0.35 w');
+          if (col > 0) {
+            ops.push(`${n(printRect.x + ovPt)} ${n(printRect.y)} m ${n(printRect.x + ovPt)} ${n(printRect.y + printRect.height)} l S`);
+          }
+          if (row > 0) {
+            ops.push(`${n(printRect.x)} ${n(printRect.y + printRect.height - ovPt)} m ${n(printRect.x + printRect.width)} ${n(printRect.y + printRect.height - ovPt)} l S`);
+          }
+        }
+
+        // Tile assembly label in bottom margin
+        ops.push('0.15 0.15 0.15 rg');
+        const lbl = `Desk2D Tiled Print | Tile R${row + 1}C${col + 1} (${grid.rows}x${grid.cols}, Sheet ${row * grid.cols + col + 1}/${grid.totalSheets}) | Scale 1:${grid.scale} | Overlap ${grid.overlapMm}mm | ${paperSize} | ${doc.name}`;
+        ops.push(textOp(lbl, printRect.x, Math.max(3, marginPt - 7.5), 6.5, false));
+      }
+
+      pages.push({ width: pageW, height: pageH, content: ops.join('\n') + '\n' });
+    }
+  }
+
+  return assemblePdfBinary(pages, imageRegistry, ocgEntries, {
+    includeLayers,
+    pdfA: Boolean(options.pdfA),
+    title: options.title ?? `${doc.name} (Tiled 1:${grid.scale})`,
+  });
 }
 
 /**

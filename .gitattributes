@@ -1,4 +1,6 @@
 # Preserve exact byte-for-byte SHA-256 on pinned test fixtures and CAD corpus samples across all OSes
 test-lab/fixtures/packs/** -text
 test-lab/corpus/public/** -text
+# Keep POSIX shell launcher & Git hooks LF-only so macOS/Linux /bin/sh never fails on CRLF
+desktop/launch-desk2d.sh text eol=lf
 .githooks/* text eol=lf

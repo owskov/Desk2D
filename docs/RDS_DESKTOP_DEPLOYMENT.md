@@ -1,28 +1,31 @@
-# Free2dCad v3.0.0 — Desktop App & Windows RDS Multi-Instance Deployment Guide
+# Desk2D — Desktop App & Windows RDS Multi-Instance Deployment Guide
 
-Free2dCad v3.0.0 is a **strictly 2D**, local-first, open-source (`GPL-3.0-or-later`) 2D CAD drafting studio. It can be run as a standalone desktop application (without browser tabs or address bar) and supports **multiple simultaneous instances** — both multiple windows per user and many concurrent users on a **Windows Remote Desktop Services (RDS / Terminal Server)** host.
+Desk2D is a **strictly 2D**, local-first, open-source (`GPL-3.0-or-later` source; combined distributions under `GPL-3.0`) 2D CAD drafting studio. It can be run as a standalone desktop application (without browser tabs or address bar) and supports **multiple simultaneous instances** — both multiple windows per user and many concurrent users on a **Windows Remote Desktop Services (RDS / Terminal Server)** host.
 
 ---
 
-## 1. Three Ways to Run Free2dCad as a Desktop App
+## 1. Three Ways to Run Desk2D as a Desktop App
 
 | Mode | Best For | Multi-Instance on RDS | Build Requirements |
 | --- | --- | --- | --- |
-| **A. Zero-Dependency Windows RDS App Launcher (`desktop/`)** | Immediate RDS RemoteApp or desktop deployment today | Yes — isolated `%LOCALAPPDATA%` profile & OS-assigned ephemeral `127.0.0.1` port per RDS user | None beyond `npm run build` (uses built-in PowerShell + Microsoft Edge) |
+| **A. Zero-Dependency Windows RDS App Launcher (`desktop/`)** | Immediate RDS RemoteApp or desktop deployment today | Yes — isolated `%LOCALAPPDATA%\Desk2D` profile, deterministic per-SID fallback port, and same-session loopback verification | None beyond `npm run build` (uses built-in PowerShell + Microsoft Edge) |
 | **B. Installable PWA (`public/manifest.webmanifest` + `public/sw.js`)** | Intranet/HTTPS deployment with full offline DWG/DXF/PDF support | Yes — each PWA window gets its own `sessionStorage` instance ID & autosave slot | Static HTTPS (or `localhost`) web server serving `dist/` |
-| **C. Native Tauri 2 Desktop App (`src-tauri/`)** | Native `.exe` / `.msi` / `.nsis` installer with Windows Explorer `.dwg`/`.dxf`/`.f2d` file associations | Yes — no single-instance lock; per-user `%LOCALAPPDATA%\Free2dCad\WebView2` profile | Rust toolchain (`rustup`), MSVC C++ Build Tools, WebView2 Runtime |
+| **C. Native Tauri 2 Desktop App (`src-tauri/`)** | Native `.exe` / `.msi` / `.nsis` installer with Windows Explorer `.dwg`/`.dxf`/`.f2d` file associations | Yes — no single-instance lock; per-user `%LOCALAPPDATA%\Desk2D\WebView2` profile | Rust toolchain (`rustup`), MSVC C++ Build Tools, WebView2 Runtime |
 
 ---
 
-## 2. How Multi-Instance Autosave Works on Windows RDS
+## 2. How Multi-Instance Autosave & RDS Security Work
 
-Every Free2dCad window (whether launched via RDS RemoteApp, Tauri 2, Edge `--app`, or PWA) uses the per-window autosave engine in `src/libs/core/instanceAutosave.ts`:
+Every Desk2D window (whether launched via RDS RemoteApp, Tauri 2, Edge `--app`, or PWA) uses the per-window autosave engine in `src/libs/core/instanceAutosave.ts`:
 
 1. **Per-window `instanceId` (`sessionStorage`):** Every open window gets a unique instance ID that survives in-window reloads while staying completely distinct from every other open window.
-2. **Per-window storage slot (`localStorage`):** Dirty drawings are saved under `free2dcad_autosave_slot_<instanceId>` (single dirty tab as compact `.f2d`, multiple dirty tabs as a `Free2dCadAutosaveMultiTab` bundle), so two open Free2dCad windows **never overwrite each other's drafts**.
-3. **Live-window heartbeat & Web Locks reconciliation:** Active windows maintain a heartbeat (`free2dcad_live_instances_v1`) and hold an exclusive `navigator.locks` lock (`free2dcad_lock_<instanceId>`). Another open window will **never** mistakenly offer a live sibling window's work as a crash-recovery snapshot.
-4. **Crash recovery (`Restore Autosave`):** If a window or RDS session disconnects unexpectedly, the next window opened by that user detects the stale/unlocked slot and offers **Restore Autosave** — salvaging every valid dirty tab and preserving valid-JSON snapshots safely.
-5. **Per-user RDS profile isolation:** Both `desktop/Launch-Free2dCad-App.ps1` (`%LOCALAPPDATA%\Free2dCad\EdgeApp`) and `src-tauri/src/main.rs` (`WEBVIEW2_USER_DATA_FOLDER=%LOCALAPPDATA%\Free2dCad\WebView2`) store all user data inside each Windows user's own `%LOCALAPPDATA%`, so read-only `C:\Program Files\Free2dCad` installs work cleanly for non-admin RDS users.
+2. **Per-window storage slot (`localStorage` / `IndexedDB`):** Dirty drawings are saved in per-instance slots (with automatic IndexedDB spill for heavy drawings), so two open Desk2D windows **never overwrite each other's drafts**.
+3. **Live-window heartbeat & Web Locks reconciliation:** Active windows maintain a heartbeat and hold an exclusive `navigator.locks` lock so another open window will **never** mistakenly offer a live sibling window's work as a crash-recovery snapshot.
+4. **Crash recovery (`Restore Autosave`):** If a window or RDS session disconnects unexpectedly, the next window opened by that user detects the stale/unlocked slot and offers **Restore Autosave**.
+5. **Per-user RDS isolation & deterministic loopback ports:**
+   - `desktop/Launch-Desk2D-App.ps1` stores all per-user data under `%LOCALAPPDATA%\Desk2D\EdgeApp` and `src-tauri/src/main.rs` stores WebView2 profiles under `%LOCALAPPDATA%\Desk2D\WebView2`, so read-only `C:\Program Files\Desk2D` installs work cleanly for non-admin RDS users.
+   - If the default port (`42741` App / `42740` Web) is already occupied by another RDS user, `Launch-Desk2D-App.ps1` binds a **deterministic per-SID port** (`42800–47599`) so each RDS user retains a stable `127.0.0.1` origin and never loses `localStorage` autosaves across restarts.
+   - Sensitive loopback endpoints (`/__file-associations`, `/__open-default-apps`, `/__open_file`) enforce Host, Origin, `Sec-Fetch-Site`, same-Windows-session TCP ownership verification (`GetExtendedTcpTable`), file-type/64 MiB size limits, and cryptographic instance-probe verification on server reuse.
 
 ---
 
@@ -36,16 +39,16 @@ npm.cmd install
 npm.cmd run build
 ```
 Copy `dist/` and `desktop/` to a shared read-only folder on the RDS server, for example:
-- `C:\Program Files\Free2dCad\dist\`
-- `C:\Program Files\Free2dCad\desktop\Free2dCad-App.cmd`
-- `C:\Program Files\Free2dCad\desktop\Free2dCad-Web.cmd`
-- `C:\Program Files\Free2dCad\desktop\Launch-Free2dCad-App.ps1`
-- `C:\Program Files\Free2dCad\desktop\Register-FileAssociations.ps1`
-- `C:\Program Files\Free2dCad\desktop\Install-StartMenu-Shortcuts.ps1`
+- `C:\Program Files\Desk2D\dist\`
+- `C:\Program Files\Desk2D\desktop\Desk2D-App.cmd`
+- `C:\Program Files\Desk2D\desktop\Desk2D-Web.cmd`
+- `C:\Program Files\Desk2D\desktop\Launch-Desk2D-App.ps1`
+- `C:\Program Files\Desk2D\desktop\Register-FileAssociations.ps1`
+- `C:\Program Files\Desk2D\desktop\Install-StartMenu-Shortcuts.ps1`
 
 ### Windows File Associations (`.dwg`, `.dxf`, `.f2d`, `.dwt`)
-- On startup (when launched via the Start Menu App or Web launcher), Free2dCad offers to register itself as the per-user default app for `.dwg`, `.dxf`, `.f2d`, and `.dwt` files (no Administrator rights required) and keeps asking until you tick **Don't ask again**.
-- You can manage file associations and toggle the startup prompt anytime under **⚙ Settings (`OPTIONS`) → Windows Default App & File Associations**, or run `DEFAULTAPPS` from the Command Line.
+- On startup (when launched via the Start Menu App or Web launcher), Desk2D offers to register itself as the per-user default app for `.dwg`, `.dxf`, `.f2d`, and `.dwt` files (no Administrator rights required) and keeps asking until you tick **Don't ask again**.
+- You can manage file associations and toggle the startup prompt anytime under **Settings (`OPTIONS`) → Windows Default App & File Associations**, or run `DEFAULTAPPS` from the Command Line.
 - For scripted/RDS login setup:
   ```powershell
   powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\desktop\Register-FileAssociations.ps1 -Extensions .dwg,.dxf,.f2d,.dwt
@@ -53,49 +56,50 @@ Copy `dist/` and `desktop/` to a shared read-only folder on the RDS server, for 
   (Use `-Status` to inspect or `-UnregisterAll` to cleanly restore previous handlers.)
 
 ### Create Windows Start Menu shortcuts (App & Web editions)
-Run once to add **Free2dCad (App)** and **Free2dCad (Web)** under **Start Menu → Free2dCad**:
+Run once to add **Desk2D (App)** and **Desk2D (Web)** under **Start Menu → Desk2D**:
 ```powershell
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\desktop\Install-StartMenu-Shortcuts.ps1
 ```
 Optional flags:
-- `-AllUsers` — install into `%ProgramData%\Microsoft\Windows\Start Menu\Programs\Free2dCad` (requires Administrator)
+- `-AllUsers` — install into `%ProgramData%\Microsoft\Windows\Start Menu\Programs\Desk2D` (requires Administrator)
 - `-IncludeDesktop` — also create shortcuts on the Desktop
-- `-WebUrl "https://..."` — point **Free2dCad (Web)** to a hosted URL instead of the local `dist/` loopback server
+- `-WebUrl "https://..."` — point **Desk2D (Web)** to a hosted URL instead of the local `dist/` loopback server
 - `-Uninstall` — remove the installed shortcuts
 
 ### Publish as a Windows RDS RemoteApp
 1. Open **Server Manager → Remote Desktop Services → Collections → <Your Collection> → RemoteApp Programs → Publish RemoteApp Programs**.
 2. Point the RemoteApp executable to:
    - **Path:** `C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe`
-   - **Command-line parameters:** `-NoProfile -NonInteractive -WindowStyle Hidden -ExecutionPolicy Bypass -File "C:\Program Files\Free2dCad\desktop\Launch-Free2dCad-App.ps1"`
-   - (Or publish `C:\Program Files\Free2dCad\desktop\Free2dCad-App.cmd` directly.)
+   - **Command-line parameters:** `-NoProfile -NonInteractive -WindowStyle Hidden -ExecutionPolicy Bypass -File "C:\Program Files\Desk2D\desktop\Launch-Desk2D-App.ps1"`
+   - (Or publish `C:\Program Files\Desk2D\desktop\Desk2D-App.cmd` directly.)
 3. To open a drawing via file association or command line:
    ```cmd
-   "C:\Program Files\Free2dCad\desktop\Free2dCad-App.cmd" "D:\Projects\FloorPlan.dwg"
+   "C:\Program Files\Desk2D\desktop\Desk2D-App.cmd" "D:\Projects\FloorPlan.dwg"
    ```
 
 ### Smoke-test the launcher locally (without opening a window)
 ```powershell
-powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\desktop\Launch-Free2dCad-App.ps1 -SmokeTest
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\desktop\Launch-Desk2D-App.ps1 -SmokeTest
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\desktop\Launch-Desk2D-App.ps1 -Web -SmokeTest
 ```
-This binds `127.0.0.1:0` (ephemeral loopback port), verifies HTTP 200 for `/`, `/manifest.webmanifest`, `/__health`, and the LibreDWG `.wasm` asset (`application/wasm` + `\0asm` header), and exits cleanly.
+This binds `127.0.0.1:0`, verifies HTTP 200 for `/`, `/manifest.webmanifest`, `/__health`, `/__file-associations`, and the LibreDWG `.wasm` asset (`application/wasm` + `\0asm` header), validates CSP, CSRF, Origin, and Host guards, and exits cleanly.
 
 ---
 
 ## 4. Option B — Installable Offline PWA (`public/manifest.webmanifest` + `public/sw.js`)
 
 1. Host `dist/` over HTTPS (or `http://localhost:<port>`).
-2. `vite.config.ts` automatically stamps `dist/sw.js` with a deterministic build hash (`v3-<12hex>`) and precaches the full app shell + GNU LibreDWG WebAssembly binary (`~7.5 MB`).
-3. Users click **Install Free2dCad** in Edge/Chrome (or the address-bar install icon) to install a standalone desktop window with full offline `.f2d`, `.dxf`, `.dwg`, `.pdf`, and `.svg` support.
+2. `vite.config.ts` stamps `dist/sw.js` with a deterministic build hash and precaches the app shell + GNU LibreDWG WebAssembly binary.
+3. Users click **Install Desk2D** in Edge/Chrome to install a standalone desktop window with full offline `.f2d`, `.dxf`, `.dwg`, `.pdf`, and `.svg` support.
 
 ---
 
-## 5. Option C — Native Tauri 2 Windows Desktop App (`src-tauri/`)
+## 5. Option C — Native Tauri 2 Desktop App (`src-tauri/`)
 
-The repository includes a complete, `GPL-3.0-or-later` **Tauri 2** desktop configuration in `src-tauri/`:
+The repository includes a `GPL-3.0-or-later` **Tauri 2** desktop configuration in `src-tauri/`:
 - **Multi-instance enabled by design** (no single-instance plugin).
-- **Per-user WebView2 storage** (`WEBVIEW2_USER_DATA_FOLDER=%LOCALAPPDATA%\Free2dCad\WebView2`) configured in `src-tauri/src/main.rs` for read-only `Program Files` RDS installs.
-- **Native Windows file associations** for `.f2d`, `.dwt`, `.dxf`, and `.dwg` wired to `take_pending_open_files` in `src-tauri/src/lib.rs` and `src/App.tsx`.
+- **Per-user WebView2 storage** (`WEBVIEW2_USER_DATA_FOLDER=%LOCALAPPDATA%\Desk2D\WebView2`) configured in `src-tauri/src/main.rs` for read-only `Program Files` RDS installs.
+- **Native file associations** for `.f2d`, `.dwt`, `.dxf`, and `.dwg` wired to `take_pending_open_files` in `src-tauri/src/lib.rs` and `src/App.tsx`.
 - **MSI (WiX) and NSIS (`installMode: "both"`)** bundle configuration in `src-tauri/tauri.conf.json`.
 
 ### Building native `.exe` / `.msi` / `.nsis` installers (on a machine with Rust + MSVC Build Tools)

@@ -29,13 +29,17 @@ import {
   computeMLineOutlineSegments,
   documentBBox,
   getToleranceDisplayRows,
+  hasRichMTextCodes,
   isEntityVisible,
+  parseRichMText,
   layoutStrokeTextSegments,
   LINETYPE_DASHES,
   resolveDimStyle,
   resolveDynamicInsertEntities,
   resolveEffectiveLayerStyle,
   resolveEntityColor,
+  getPdfUnderlayPageSize,
+  getPdfUnderlayWorldEntities,
   resolveEntityLinetype,
   resolveEntityLineweight,
   sampleSplineEntity,
@@ -312,6 +316,52 @@ function renderEntitySvg(
             : 'Inter, Arial, sans-serif';
       const weightAttr = (entity.bold ?? mStyle?.bold) ? ' font-weight="700"' : '';
       const italicAttr = (entity.italic ?? mStyle?.italic) ? ' font-style="italic"' : '';
+      if (hasRichMTextCodes(resolvedText)) {
+        const richLines = parseRichMText(resolvedText, {
+          bold: Boolean(entity.bold ?? mStyle?.bold),
+          italic: Boolean(entity.italic ?? mStyle?.italic),
+          height: entity.height,
+        });
+        const lh = entity.height * (entity.lineSpacing || 1.35);
+        const rotDeg = -(entity.rotation * RAD2DEG);
+        const gTf = `transform="translate(${fmt(entity.position.x)} ${Y(entity.position.y)})${Math.abs(rotDeg) > 1e-3 ? ` rotate(${fmt(rotDeg)})` : ''}"`;
+        const parts: string[] = [];
+        for (let idx = 0; idx < richLines.length; idx++) {
+          const line = richLines[idx];
+          const yBase = entity.height + idx * lh;
+          const xIndent = (line.indentEm ?? 0) * entity.height;
+          const tspanStr = line.spans
+            .map((sp) => {
+              const fw = sp.bold ? ' font-weight="700"' : '';
+              const fi = sp.italic ? ' font-style="italic"' : '';
+              const td = sp.underline && sp.overline
+                ? ' text-decoration="underline overline"'
+                : sp.underline
+                  ? ' text-decoration="underline"'
+                  : sp.overline
+                    ? ' text-decoration="overline"'
+                    : '';
+              const isLightBg = opts.theme !== 'dark';
+              let resolvedSpanColor = opts.monochrome ? '#000000' : (sp.color ?? '');
+              if (!opts.monochrome && isLightBg && (resolvedSpanColor.toLowerCase() === '#e6edf3' || resolvedSpanColor.toLowerCase() === '#ffffff')) {
+                resolvedSpanColor = '#111827';
+              }
+              const fl = resolvedSpanColor ? ` fill="${resolvedSpanColor}"` : '';
+              const ff = sp.fontFamily ? ` font-family="${escXml(sp.fontFamily)}, ${svgFont}"` : '';
+              const fs = Math.abs(sp.heightScale - 1) > 1e-3 ? ` font-size="${fmt(entity.height * 1.15 * sp.heightScale)}"` : '';
+              if (sp.stack) {
+                const fSz = fmt(entity.height * 0.72 * sp.heightScale);
+                const div = sp.stack.divider === '^' ? ' ' : sp.stack.divider;
+                return `<tspan${fw}${fi}${fl}${ff} font-size="${fSz}" dy="${fmt(-entity.height * 0.25)}">${escXml(sp.stack.top)}</tspan><tspan${fw}${fi}${fl}${ff} font-size="${fSz}" dy="${fmt(entity.height * 0.25)}">${escXml(div)}${escXml(sp.stack.bottom)}</tspan>`;
+              }
+              return `<tspan${fw}${fi}${td}${fl}${ff}${fs}>${escXml(sp.text)}</tspan>`;
+            })
+            .join('');
+          parts.push(`<text x="${fmt(xIndent)}" y="${fmt(yBase)}" fill="${color}" font-family="${svgFont}" font-size="${fmt(entity.height * 1.15)}">${tspanStr}</text>`);
+        }
+        out.push(`<g ${gTf}>${parts.join('')}</g>`);
+        break;
+      }
       const lines = resolvedText.split('\n');
       const lh = entity.height * (entity.lineSpacing || 1.35);
       const rotDeg = -(entity.rotation * RAD2DEG);
@@ -677,6 +727,37 @@ function renderEntitySvg(
       }
       break;
     }
+
+    case 'pdfunderlay': {
+      const cached = getPdfUnderlayWorldEntities(entity, false, doc);
+      const childSvg: string[] = [];
+      if (entity.previewDataUrl) {
+        const pageSize = getPdfUnderlayPageSize(entity);
+        const w = pageSize.width * entity.scale;
+        const h = pageSize.height * entity.scale;
+        const rotDeg = -(entity.rotation * RAD2DEG);
+        const scaleYStr = entity.mirrored ? ' scale(1 -1)' : '';
+        childSvg.push(
+          `<image href="${escXml(entity.previewDataUrl)}" x="0" y="${fmt(-h)}" width="${fmt(w)}" height="${fmt(h)}" preserveAspectRatio="none" transform="translate(${fmt(entity.position.x)} ${Y(entity.position.y)})${Math.abs(rotDeg) > 1e-3 ? ` rotate(${fmt(rotDeg)})` : ''}${scaleYStr}"/>`,
+        );
+      }
+      for (const item of cached) {
+        childSvg.push(...renderEntitySvg(item.entity, doc, opts, strokeScale, color, clipDefs, depth + 1));
+      }
+      const opVal = Math.max(0.01, Math.min(1, entity.opacity ?? 1));
+      const opAttr = opVal < 1 ? ` opacity="${fmt(opVal)}"` : '';
+      if (entity.clipPolygon && entity.clipPolygon.length >= 3 && clipDefs) {
+        const clipId = `clip-${clipDefs.length + 1}`;
+        const pts = entity.clipPolygon.map((p) => `${fmt(p.x)},${Y(p.y)}`).join(' ');
+        clipDefs.push(`<clipPath id="${clipId}"><polygon points="${pts}"/></clipPath>`);
+        out.push(`<g clip-path="url(#${clipId})"${opAttr}>${childSvg.join('')}</g>`);
+      } else if (opAttr) {
+        out.push(`<g${opAttr}>${childSvg.join('')}</g>`);
+      } else {
+        out.push(...childSvg);
+      }
+      break;
+    }
   }
 
   return out;
@@ -740,7 +821,7 @@ export function exportDocumentToSvg(doc: CadDocument, options: SvgExportOptions 
     return [
       `<?xml version="1.0" encoding="UTF-8"?>`,
       `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${fmt(padded.minX)} ${fmt(-padded.maxY)} ${fmt(w)} ${fmt(h)}" width="${fmt(w)}" height="${fmt(h)}">`,
-      `  <!-- Generated by Free2dCad (Open Source GPL-3.0-or-later) -->`,
+      `  <!-- Generated by Desk2D (Open Source GPL-3.0-or-later) -->`,
       clipDefs.length > 0 ? `  <defs>\n    ${clipDefs.join('\n    ')}\n  </defs>` : '',
       opts.background
         ? `  <rect x="${fmt(padded.minX)}" y="${fmt(-padded.maxY)}" width="${fmt(w)}" height="${fmt(h)}" fill="${bgFill}"/>`

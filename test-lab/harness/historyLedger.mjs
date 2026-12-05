@@ -311,6 +311,8 @@ function reportMatchesHistoryKind(kind, report) {
       return report.suite === '06-deep-features-e2e' && Array.isArray(report.results);
     case 'suite07_ui_ux':
       return report.suite === '07-ui-ux-experience-e2e' && Array.isArray(report.results);
+    case 'suite08_workflows':
+      return report.suite === '08-cad-workflows-e2e' && Array.isArray(report.results);
     case 'luna_pilot':
       return Boolean(report.missions?.mode2A && report.missions?.mode2B && report.missions?.mode2C);
     default:

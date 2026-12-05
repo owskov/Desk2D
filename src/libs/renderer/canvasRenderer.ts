@@ -40,7 +40,9 @@ import {
   getLayerMap,
   HatchEntity,
   isEntityLocked,
+  hasRichMTextCodes,
   isEntityVisible,
+  parseRichMText,
   isLargeDocumentForIndex,
   LayoutConfig,
   layoutStrokeTextSegments,
@@ -51,6 +53,8 @@ import {
   resolveDynamicInsertEntities,
   resolveEffectiveLayerStyle,
   resolveEntityColor,
+  getPdfUnderlayPageSize,
+  getPdfUnderlayWorldEntities,
   resolveEntityLinetype,
   resolveEntityLineweight,
   SnapResult,
@@ -1762,6 +1766,7 @@ function drawEntity(
       const weight = (entity.bold ?? tStyle?.bold) ? '700' : '500';
       const italic = (entity.italic ?? tStyle?.italic) ? 'italic ' : '';
       const textStr = evaluateFieldText(entity.fieldExpr || entity.text, doc, entity);
+      const isRich = hasRichMTextCodes(textStr);
       const lines = textStr.split('\n');
       const lh = fontSize * (entity.lineSpacing || 1.35);
       ctx.save();
@@ -1771,16 +1776,105 @@ function drawEntity(
       ctx.textAlign = 'left';
       ctx.textBaseline = 'top';
       ctx.setLineDash([]);
-      if (entity.backgroundMask) {
-        const mw = Math.max(entity.width * zoom, ...lines.map((l) => ctx.measureText(l).width)) + 8;
-        const mh = lines.length * lh + 4;
-        ctx.save();
-        ctx.fillStyle = entity.maskColor ?? (dc.theme === 'dark' ? '#141820' : '#ffffff');
-        ctx.fillRect(-4, -2, mw, mh);
-        ctx.restore();
-      }
-      for (let i = 0; i < lines.length; i++) {
-        ctx.fillText(lines[i], 0, i * lh);
+      if (isRich) {
+        const richLines = parseRichMText(textStr, {
+          bold: Boolean(entity.bold ?? tStyle?.bold),
+          italic: Boolean(entity.italic ?? tStyle?.italic),
+          height: entity.height,
+        });
+        if (entity.backgroundMask) {
+          let maxLineW = entity.width * zoom;
+          for (const rl of richLines) {
+            let lineW = (rl.indentEm ?? 0) * fontSize + (rl.isBullet ? fontSize * 0.25 : 0);
+            for (const sp of rl.spans) {
+              const spSize = fontSize * sp.heightScale;
+              ctx.font = `${sp.italic ? 'italic ' : ''}${sp.bold ? '700' : '500'} ${spSize}px ${fam}`;
+              if (sp.stack) {
+                const fracSize = Math.max(2, spSize * 0.62);
+                ctx.font = `${sp.italic ? 'italic ' : ''}${sp.bold ? '700' : '500'} ${fracSize}px ${fam}`;
+                lineW += Math.max(ctx.measureText(sp.stack.top).width, ctx.measureText(sp.stack.bottom).width) + fracSize * 0.45;
+              } else {
+                lineW += ctx.measureText(sp.text).width;
+              }
+            }
+            if (lineW > maxLineW) maxLineW = lineW;
+          }
+          const mw = Math.max(maxLineW, 40) + 8;
+          const mh = richLines.length * lh + 4;
+          ctx.save();
+          ctx.fillStyle = entity.maskColor ?? (dc.theme === 'dark' ? '#141820' : '#ffffff');
+          ctx.fillRect(-4, -2, mw, mh);
+          ctx.restore();
+        }
+        for (let i = 0; i < richLines.length; i++) {
+          const rLine = richLines[i];
+          let xCur = (rLine.indentEm ?? 0) * fontSize + (rLine.isBullet ? fontSize * 0.25 : 0);
+          const yTop = i * lh;
+          for (const sp of rLine.spans) {
+            const spSize = fontSize * sp.heightScale;
+            const spWeight = sp.bold ? '700' : '500';
+            const spItalic = sp.italic ? 'italic ' : '';
+            let spColor = sp.color && !dc.selected && !dc.monochrome ? sp.color : color;
+            if (sp.color && !dc.selected && !dc.monochrome && dc.theme === 'light' && (spColor.toLowerCase() === '#e6edf3' || spColor.toLowerCase() === '#ffffff')) {
+              spColor = '#111827';
+            }
+            ctx.fillStyle = spColor;
+            ctx.strokeStyle = spColor;
+            if (sp.stack) {
+              const fracSize = Math.max(2, spSize * 0.62);
+              ctx.font = `${spItalic}${spWeight} ${fracSize}px ${fam}`;
+              const topW = ctx.measureText(sp.stack.top).width;
+              const botW = ctx.measureText(sp.stack.bottom).width;
+              const boxW = Math.max(topW, botW) + fracSize * 0.25;
+              ctx.fillText(sp.stack.top, xCur + (boxW - topW) * 0.5, yTop - fracSize * 0.08);
+              if (sp.stack.divider === '/' || sp.stack.divider === '#') {
+                ctx.lineWidth = Math.max(0.8, fracSize * 0.08);
+                ctx.beginPath();
+                if (sp.stack.divider === '#') {
+                  ctx.moveTo(xCur, yTop + spSize * 0.85);
+                  ctx.lineTo(xCur + boxW, yTop + spSize * 0.15);
+                } else {
+                  ctx.moveTo(xCur, yTop + spSize * 0.52);
+                  ctx.lineTo(xCur + boxW, yTop + spSize * 0.52);
+                }
+                ctx.stroke();
+              }
+              ctx.fillText(sp.stack.bottom, xCur + (boxW - botW) * 0.5, yTop + spSize * 0.54);
+              xCur += boxW + fracSize * 0.2;
+            } else {
+              ctx.font = `${spItalic}${spWeight} ${spSize}px ${fam}`;
+              const w = ctx.measureText(sp.text).width;
+              ctx.fillText(sp.text, xCur, yTop + (fontSize - spSize) * 0.5);
+              if (sp.underline) {
+                ctx.lineWidth = Math.max(0.8, spSize * 0.07);
+                ctx.beginPath();
+                ctx.moveTo(xCur, yTop + spSize * 1.05);
+                ctx.lineTo(xCur + w, yTop + spSize * 1.05);
+                ctx.stroke();
+              }
+              if (sp.overline) {
+                ctx.lineWidth = Math.max(0.8, spSize * 0.07);
+                ctx.beginPath();
+                ctx.moveTo(xCur, yTop);
+                ctx.lineTo(xCur + w, yTop);
+                ctx.stroke();
+              }
+              xCur += w;
+            }
+          }
+        }
+      } else {
+        if (entity.backgroundMask) {
+          const mw = Math.max(entity.width * zoom, ...lines.map((l) => ctx.measureText(l).width)) + 8;
+          const mh = lines.length * lh + 4;
+          ctx.save();
+          ctx.fillStyle = entity.maskColor ?? (dc.theme === 'dark' ? '#141820' : '#ffffff');
+          ctx.fillRect(-4, -2, mw, mh);
+          ctx.restore();
+        }
+        for (let i = 0; i < lines.length; i++) {
+          ctx.fillText(lines[i], 0, i * lh);
+        }
       }
       ctx.restore();
       break;
@@ -2215,6 +2309,67 @@ function drawEntity(
         ctx.strokeStyle = '#38bdf8';
         ctx.lineWidth = 1.5;
         ctx.strokeRect(0, -hPx, wPx, hPx);
+      }
+      ctx.restore();
+      break;
+    }
+
+    case 'pdfunderlay': {
+      const p = toScreen(entity.position);
+      const pageSize = getPdfUnderlayPageSize(entity);
+      const wWorld = pageSize.width * entity.scale;
+      const hWorld = pageSize.height * entity.scale;
+      const wPx = wWorld * zoom;
+      const hPx = hWorld * zoom;
+      const ySign = entity.mirrored ? -1 : 1;
+      ctx.save();
+      if (entity.clipPolygon && entity.clipPolygon.length >= 3) {
+        applyClipPolygon(ctx, entity.clipPolygon, toScreen);
+      }
+      ctx.globalAlpha = Math.max(0.05, Math.min(1, entity.opacity ?? 0.8));
+      if (entity.previewDataUrl) {
+        ctx.save();
+        ctx.translate(p.x, p.y);
+        ctx.rotate(-entity.rotation);
+        if (ySign < 0) ctx.scale(1, -1);
+        const img = getCachedImage(entity.previewDataUrl);
+        if (img) ctx.drawImage(img, 0, -hPx, wPx, hPx);
+        ctx.restore();
+      }
+      if (depth < 3) {
+        const cachedChildren = getPdfUnderlayWorldEntities(entity, false, doc);
+        const viewW = ctx.canvas.width || 4096;
+        const viewH = ctx.canvas.height || 4096;
+        const childDc: DrawCtx = {
+          ...dc,
+          parentColor: dc.selected ? '#38bdf8' : color,
+        };
+        for (const item of cachedChildren) {
+          const bb = item.bbox;
+          const s0 = toScreen({ x: bb.minX, y: bb.minY });
+          const s1 = toScreen({ x: bb.maxX, y: bb.maxY });
+          const sxMin = Math.min(s0.x, s1.x);
+          const sxMax = Math.max(s0.x, s1.x);
+          const syMin = Math.min(s0.y, s1.y);
+          const syMax = Math.max(s0.y, s1.y);
+          if (sxMax < -40 || sxMin > viewW + 40 || syMax < -40 || syMin > viewH + 40) continue;
+          drawEntity(ctx, item.entity, doc, childDc, depth + 1);
+        }
+      }
+      if (entity.showFrame || dc.selected || dc.hovered) {
+        ctx.save();
+        ctx.translate(p.x, p.y);
+        ctx.rotate(-entity.rotation);
+        ctx.globalAlpha = dc.selected || dc.hovered ? 1 : 0.65;
+        ctx.strokeStyle = dc.selected || dc.hovered ? '#38bdf8' : color;
+        ctx.lineWidth = dc.selected || dc.hovered ? 1.5 : 1;
+        ctx.setLineDash([6, 4]);
+        ctx.strokeRect(0, ySign < 0 ? 0 : -hPx, wPx, hPx);
+        ctx.setLineDash([]);
+        ctx.font = '10px Inter, sans-serif';
+        ctx.fillStyle = dc.selected || dc.hovered ? '#38bdf8' : color;
+        ctx.fillText(`PDF: ${entity.name} (p.${entity.pageNumber}/${entity.pageCount})`, 6, (ySign < 0 ? 0 : -hPx) + 14);
+        ctx.restore();
       }
       ctx.restore();
       break;
@@ -2710,7 +2865,7 @@ function renderPaperSpaceLayout(
     ctx.textBaseline = 'bottom';
     ctx.fillStyle = '#64748b';
     ctx.font = `500 ${Math.max(5.5, smallPx * 0.9)}px Inter, sans-serif`;
-    ctx.fillText('Free2dCad Open-Source (GPL-3.0)', sx + margin + 7, tbY + tbH - 2, titleMaxW);
+    ctx.fillText('Desk2D Open-Source (GPL-3.0)', sx + margin + 7, tbY + tbH - 2, titleMaxW);
     ctx.restore();
 
     const cell = (x: number, y: number, w: number, lbl: string, val: string) => {
@@ -2734,7 +2889,7 @@ function renderPaperSpaceLayout(
     const w2 = c3 - c2;
     const w3 = sx + margin + tbW - c3;
     cell(c1, tbY, w1, 'DWG NO.', layout.drawingNumber || 'DWG-001');
-    cell(c1, tbY + halfRow, w1, 'AUTHOR', layout.author || 'Free2dCad');
+    cell(c1, tbY + halfRow, w1, 'AUTHOR', layout.author || 'Desk2D');
     cell(c2, tbY, w2, 'SCALE', scaleLabel);
     cell(c2, tbY + halfRow, w2, 'UNITS', doc.settings.units.toUpperCase());
     cell(c3, tbY, w3, 'SHEET', `${layout.paperSize} REV ${layout.revision || 'A'}`);

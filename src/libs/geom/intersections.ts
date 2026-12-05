@@ -28,16 +28,21 @@ export function intersectInfiniteLines(
 ): LineLineHit | null {
   const r = sub(a2, a1);
   const s = sub(b2, b1);
+  const lenR = Math.hypot(r.x, r.y);
+  const lenS = Math.hypot(s.x, s.y);
+  if (lenR < EPS || lenS < EPS) return null;
   const denom = cross(r, s);
-  if (Math.abs(denom) < EPS) return null;
+  // Scale-invariant parallelism guard: |sin(theta)| <= 1e-12 across micro-mm and 10 km UTM lines
+  if (Math.abs(denom) <= 1e-12 * lenR * lenS) return null;
   const qp = sub(b1, a1);
   const t1 = cross(qp, s) / denom;
   const t2 = cross(qp, r) / denom;
-  return {
-    point: { x: a1.x + t1 * r.x, y: a1.y + t1 * r.y },
-    t1,
-    t2,
-  };
+  if (!Number.isFinite(t1) || !Number.isFinite(t2)) return null;
+  const point =
+    Math.abs(t1) * lenR <= Math.abs(t2) * lenS
+      ? { x: a1.x + t1 * r.x, y: a1.y + t1 * r.y }
+      : { x: b1.x + t2 * s.x, y: b1.y + t2 * s.y };
+  return { point, t1, t2 };
 }
 
 function segmentParamTol(segLen: number, worldTol = 1e-6, coordMag = 1): number {

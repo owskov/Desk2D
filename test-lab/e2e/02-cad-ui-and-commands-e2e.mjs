@@ -778,7 +778,7 @@ export async function runSuite02({ tier = 1, releaseCandidate = false } = {}) {
       }
       await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
       const SKIP_DIRECT_INVOKE = new Set([
-        'OPEN', 'PDFIMPORT', 'IMAGEATTACH', 'XREF', 'APPLOAD', 'SCRIPT', 'DATALINK',
+        'OPEN', 'PDFIMPORT', 'PDFATTACH', 'IMAGEATTACH', 'XREF', 'APPLOAD', 'SCRIPT',
         'SAVE', 'SAVEAS', 'DXFOUT', 'DWGOUT', 'DWGOUTMODERN', 'SVGOUT', 'PNGOUT',
         'ETRANSMIT', 'WBLOCK', 'PLOT', 'PUBLISH', 'DEFAULTAPPS',
         'SVGIMPORT', 'SAVEGIT', 'GCODEOUT', 'SHAREVIEWER', 'IMPORTREDLINES',
