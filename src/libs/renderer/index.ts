@@ -4,6 +4,7 @@ export {
   renderCadOverlay,
   worldToScreen,
   screenToWorld,
+  computeWheelZoomFactor,
   computeTiledViewportRects,
   type RenderOverlayState,
   type SelectionBoxState,

@@ -1111,6 +1111,7 @@ export const App: React.FC = () => {
           const nextTab: DocTabState = {
             ...tab,
             doc: nextDoc,
+            editRevision: pushedBedit ? tab.editRevision + 1 : tab.editRevision,
             beditSession: pushedBedit
               ? {
                   ...tab.beditSession,
@@ -1656,6 +1657,7 @@ export const App: React.FC = () => {
           return {
             ...tab,
             doc: rawNextDoc,
+            editRevision: docChanged ? tab.editRevision + 1 : tab.editRevision,
             beditSession: {
               ...tab.beditSession,
               undoStack: capped.undoStack,
@@ -2195,10 +2197,12 @@ export const App: React.FC = () => {
       const saveFormat = forceFormat ?? resolveDrawingFileFormat(currentTab.sourceFileName, defaultDrawingFormat);
       const savedName = formatDrawingFileName(targetDoc.name, saveFormat);
       let saveLogs: string[];
+      let isLossySave = false;
       try {
         if (saveFormat === 'dwg') {
           const dwgBytes = writeDwg(targetDoc);
           const simplifications = summarizeDwgExportSimplifications(targetDoc);
+          isLossySave = simplifications.length > 0;
           downloadBlob(
             new Blob([dwgBytes as unknown as BlobPart], { type: 'application/octet-stream' }),
             savedName,
@@ -2208,19 +2212,20 @@ export const App: React.FC = () => {
               ? `Saved pre-BEDIT binary DWG "${savedName}" (AC1004, ${dwgBytes.length} bytes). (Use BSAVE to commit pending block edits.)`
               : `Saved binary DWG "${savedName}" (AC1004, ${dwgBytes.length} bytes, ${targetDoc.entities.length} entities, ${targetDoc.layers.length} layers).`,
             ...(simplifications.length > 0
-              ? [`DWG save notice (AC1004 compatibility): ${simplifications.join('; ')}.`]
+              ? [`DWG save notice (AC1004 compatibility): ${simplifications.join('; ')}. Unsaved Desk2D metadata kept in autosave — save as .f2d for lossless fidelity.`]
               : []),
           ];
         } else if (saveFormat === 'dxf') {
           const dxf = writeDxf(targetDoc);
           const simplifications = summarizeDxfExportSimplifications(targetDoc);
+          isLossySave = simplifications.length > 0;
           downloadBlob(new Blob([dxf], { type: 'application/dxf' }), savedName);
           saveLogs = [
             currentTab.beditSession
               ? `Saved pre-BEDIT ASCII DXF "${savedName}". (Use BSAVE to commit pending block edits.)`
               : `Saved ASCII DXF "${savedName}" (${targetDoc.entities.length} entities, ${targetDoc.layers.length} layers).`,
             ...(simplifications.length > 0
-              ? [`DXF save notice (AC1015 compatibility): ${simplifications.join('; ')}. Save as .f2d to keep full Desk2D metadata.`]
+              ? [`DXF save notice (AC1015 compatibility): ${simplifications.join('; ')}. Unsaved Desk2D metadata kept in autosave — save as .f2d to keep full Desk2D metadata.`]
               : []),
           ];
         } else {
@@ -2236,20 +2241,35 @@ export const App: React.FC = () => {
         appendLogs([`Save error (${savedName}): ${(err as Error).message}`]);
         return;
       }
-      mutateTab((tab) => ({ ...tab, dirty: keepDirty ? true : false, sourceFileName: savedName }));
-      // Release or shrink this window's autosave slot when a drawing is cleanly saved (reclaims quota on multi-window RDS)
-      if (!keepDirty) {
+      const keepDirtyEffective = keepDirty || isLossySave || Boolean(currentTab.beditSession?.dirty);
+      mutateTab((tab) => ({ ...tab, dirty: keepDirtyEffective, sourceFileName: savedName }));
+      // Release or shrink this window's autosave slot ONLY when the save is lossless and no BEDIT edits remain pending
+      if (!keepDirtyEffective) {
         const remainingDirtyDocs = tabs
-          .filter((t, i) => i !== safeIdx && t.dirty)
-          .map((t) => (t.beditSession ? t.beditSession.savedDoc : t.doc));
-        const otherBeditDirty = tabs.some((t, i) => i !== safeIdx && Boolean(t.beditSession?.dirty));
-        if (remainingDirtyDocs.length === 0 && !otherBeditDirty && !currentTab.beditSession?.dirty) {
+          .filter((t, i) => i !== safeIdx && (t.dirty || Boolean(t.beditSession?.dirty)))
+          .map((t) => {
+            if (t.beditSession?.dirty) {
+              try {
+                return saveBlockEditorSession(
+                  t.beditSession.savedDoc,
+                  t.beditSession.blockName,
+                  t.doc.entities,
+                  t.beditSession.basePoint,
+                  t.doc.layers,
+                  t.doc.blocks,
+                );
+              } catch {
+                return t.beditSession.savedDoc;
+              }
+            }
+            return t.beditSession ? t.beditSession.savedDoc : t.doc;
+          });
+        if (remainingDirtyDocs.length === 0) {
           releaseInstanceAutosave(instanceIdRef.current);
           void deleteLargeAutosaveIdb(instanceIdRef.current);
         } else if (remainingDirtyDocs.length > 0) {
           const heavyRemaining = remainingDirtyDocs.some((d) => isHeavyAutosaveDoc(d));
           if (heavyRemaining) {
-            releaseInstanceAutosave(instanceIdRef.current);
             const docsCopy = remainingDirtyDocs;
             window.setTimeout(() => {
               const shrunk =
@@ -2263,7 +2283,9 @@ export const App: React.FC = () => {
                         docs: docsCopy.map((d) => serializeProject(d, true)),
                       }),
                     };
-              void writeLargeAutosaveIdb(instanceIdRef.current, shrunk.docName, shrunk.serialized);
+              void writeLargeAutosaveIdb(instanceIdRef.current, shrunk.docName, shrunk.serialized).then((ok) => {
+                if (ok) releaseInstanceAutosave(instanceIdRef.current);
+              });
             }, 0);
           } else {
             const shrunk =
@@ -4052,7 +4074,24 @@ export const App: React.FC = () => {
   //    `Free2dCadAutosaveMultiTab` bundle) so multi-tab windows never lose any dirty drawing on crash!
   // 2) Debounced 1.5s ONLY when any dirty tab has un-flushed edits (`editRevision > savedRevision`) — NEVER on pan/zoom!
   // 3) Flushes ALL dirty tabs on tab switch / pagehide.
-  const tabSnapshotsRef = useRef<Map<string, { dirty: boolean; editRevision: number; doc: CadDocument }>>(new Map());
+  const tabSnapshotsRef = useRef<
+    Map<
+      string,
+      {
+        dirty: boolean;
+        editRevision: number;
+        doc: CadDocument;
+        beditDraft: {
+          savedDoc: CadDocument;
+          blockName: string;
+          basePoint: Point2D;
+          editedEntities: CadDocument['entities'];
+          editedLayers: CadDocument['layers'];
+          editedBlocks: CadDocument['blocks'];
+        } | null;
+      }
+    >
+  >(new Map());
   const savedRevisionsRef = useRef<Map<string, number>>(new Map());
   {
     const liveTabIds = new Set(tabs.map((t) => t.tabId));
@@ -4062,9 +4101,19 @@ export const App: React.FC = () => {
     for (const t of tabs) {
       const tDoc = t.tabId === currentTab.tabId ? exportableDoc : t.beditSession ? t.beditSession.savedDoc : t.doc;
       tabSnapshotsRef.current.set(t.tabId, {
-        dirty: t.dirty,
+        dirty: Boolean(t.dirty || t.beditSession?.dirty),
         editRevision: t.editRevision,
         doc: tDoc,
+        beditDraft: t.beditSession?.dirty
+          ? {
+              savedDoc: t.beditSession.savedDoc,
+              blockName: t.beditSession.blockName,
+              basePoint: t.beditSession.basePoint,
+              editedEntities: t.doc.entities,
+              editedLayers: t.doc.layers,
+              editedBlocks: t.doc.blocks,
+            }
+          : null,
       });
     }
   }
@@ -4073,7 +4122,24 @@ export const App: React.FC = () => {
     (extraDocs?: CadDocument[]): { docName: string; serialized: string } | null => {
       const dirtyDocs: CadDocument[] = [];
       for (const snap of tabSnapshotsRef.current.values()) {
-        if (snap.dirty) dirtyDocs.push(snap.doc);
+        if (!snap.dirty) continue;
+        if (snap.beditDraft) {
+          try {
+            const mergedBeditDoc = saveBlockEditorSession(
+              snap.beditDraft.savedDoc,
+              snap.beditDraft.blockName,
+              snap.beditDraft.editedEntities,
+              snap.beditDraft.basePoint,
+              snap.beditDraft.editedLayers,
+              snap.beditDraft.editedBlocks,
+            );
+            dirtyDocs.push(mergedBeditDoc);
+            continue;
+          } catch {
+            // Fall back to base savedDoc if block cycle prevents merge
+          }
+        }
+        dirtyDocs.push(snap.doc);
       }
       if (extraDocs) {
         for (const d of extraDocs) dirtyDocs.push(d);
@@ -4098,7 +4164,7 @@ export const App: React.FC = () => {
   const idbAutosaveTimerRef = useRef<number | null>(null);
 
   const writeAutosaveIfNewer = useCallback(
-    (tabId?: string): boolean => {
+    (tabId?: string, immediate = false): boolean => {
       let needsFlush = false;
       let hasHeavy = false;
       if (tabId) {
@@ -4137,10 +4203,11 @@ export const App: React.FC = () => {
           idbAutosaveTimerRef.current = null;
           const built = buildWindowAutosavePayload();
           if (!built) return;
-          releaseInstanceAutosave(instanceIdRef.current);
           if (typeof __FREE2DCAD_MUTANT_HARNESS__ !== 'undefined' && __FREE2DCAD_MUTANT_HARNESS__ && isMutantActive('M13_AUTOSAVE_CORRUPT')) return;
           void writeLargeAutosaveIdb(instanceIdRef.current, built.docName, built.serialized).then((ok) => {
             if (ok) {
+              // Only clear any previous localStorage slot AFTER IndexedDB confirms the newer copy
+              releaseInstanceAutosave(instanceIdRef.current);
               for (const [id, rev] of snapshotRevs.entries()) {
                 const curSaved = savedRevisionsRef.current.get(id) ?? 0;
                 if (rev > curSaved) savedRevisionsRef.current.set(id, rev);
@@ -4154,12 +4221,17 @@ export const App: React.FC = () => {
             }
           });
         };
-        const ric = (window as unknown as { requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number })
-          .requestIdleCallback;
-        if (typeof ric === 'function') {
-          ric(runAsyncIdbSave, { timeout: 2000 });
+        if (immediate) {
+          // On pagehide, start the IndexedDB write immediately (requestIdleCallback never fires during tab close)
+          runAsyncIdbSave();
         } else {
-          idbAutosaveTimerRef.current = window.setTimeout(runAsyncIdbSave, 0);
+          const ric = (window as unknown as { requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number })
+            .requestIdleCallback;
+          if (typeof ric === 'function') {
+            ric(runAsyncIdbSave, { timeout: 2000 });
+          } else {
+            idbAutosaveTimerRef.current = window.setTimeout(runAsyncIdbSave, 0);
+          }
         }
         return true;
       }
@@ -4314,7 +4386,7 @@ export const App: React.FC = () => {
 
     const onPageHide = () => {
       if (anyDirtyRef.current) {
-        writeAutosaveIfNewer();
+        writeAutosaveIfNewer(undefined, true);
         unmarkLiveInstance(instanceIdRef.current);
       } else {
         // Only releases THIS window's own live slot; any detached `rec_...` boot recovery snapshot stays safe!
@@ -4330,6 +4402,10 @@ export const App: React.FC = () => {
     return () => {
       window.clearTimeout(postGraceTimer);
       window.clearInterval(hbTimer);
+      if (idbAutosaveTimerRef.current !== null) {
+        window.clearTimeout(idbAutosaveTimerRef.current);
+        idbAutosaveTimerRef.current = null;
+      }
       window.removeEventListener('pagehide', onPageHide);
       window.removeEventListener('pageshow', onPageShow);
       window.removeEventListener('storage', onStorage);
@@ -4344,7 +4420,8 @@ export const App: React.FC = () => {
   }, [writeAutosaveIfNewer, refreshRecoveryQueue]);
 
   useEffect(() => {
-    if (!currentTab.dirty) return;
+    const isTabDirty = Boolean(currentTab.dirty || currentTab.beditSession?.dirty);
+    if (!isTabDirty) return;
     const activeId = currentTab.tabId;
     const savedRev = savedRevisionsRef.current.get(activeId) ?? 0;
     if (currentTab.editRevision <= savedRev) return;
@@ -4352,7 +4429,7 @@ export const App: React.FC = () => {
       writeAutosaveIfNewer(activeId);
     }, 1500);
     return () => window.clearTimeout(timer);
-  }, [currentTab.tabId, currentTab.dirty, currentTab.editRevision, writeAutosaveIfNewer]);
+  }, [currentTab.tabId, currentTab.dirty, currentTab.beditSession?.dirty, currentTab.editRevision, writeAutosaveIfNewer]);
 
   useEffect(() => {
     const leavingTabId = currentTab.tabId;
@@ -4607,6 +4684,8 @@ export const App: React.FC = () => {
     [commitDocChange],
   );
 
+  const closeTabRef = useRef<(idx: number) => void>(() => {});
+
   // Global CAD Keyboard Shortcuts & Seamless CLI Capture!
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -4614,13 +4693,20 @@ export const App: React.FC = () => {
       if (typeof e.key !== 'string') return;
       const k = e.key.toLowerCase();
 
-      // Always intercept Ctrl+N / Cmd+N before modal/input guards so standalone App windows
-      // (--app / PWA / Tauri) open a new blank DWG/DXF tab instead of spawning a blank browser window!
+      // Always intercept Ctrl+N / Cmd+N and Ctrl+W / Cmd+W before modal/input guards so standalone App windows
+      // (--app / PWA / Tauri) open/close drawing tabs instead of spawning or closing browser windows!
       if (e.defaultPrevented) return;
       if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && k === 'n') {
         e.preventDefault();
         if (!dialog) {
           handleNewBlankDrawing();
+        }
+        return;
+      }
+      if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && k === 'w') {
+        e.preventDefault();
+        if (!dialog) {
+          closeTabRef.current(safeIdx);
         }
         return;
       }
@@ -4633,10 +4719,15 @@ export const App: React.FC = () => {
         return;
       }
 
-      // Browser-safe shortcut for standard browser tabs (where Chromium reserves Ctrl+N): Alt+N
+      // Browser-safe shortcuts for standard browser tabs (where Chromium reserves Ctrl+N / Ctrl+W): Alt+N / Alt+W
       if (e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey && k === 'n') {
         e.preventDefault();
         handleNewBlankDrawing();
+        return;
+      }
+      if (e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey && k === 'w') {
+        e.preventDefault();
+        closeTabRef.current(safeIdx);
         return;
       }
 
@@ -4786,6 +4877,7 @@ export const App: React.FC = () => {
     handleEraseSelected,
     handleCliSubmit,
     togglePropsPanel,
+    safeIdx,
   ]);
 
   // Tab management
@@ -4831,6 +4923,7 @@ export const App: React.FC = () => {
     setTabs((prev) => prev.filter((_, i) => i !== idx));
     setActiveTabIdx((prev) => Math.max(0, prev >= idx ? prev - 1 : prev));
   };
+  closeTabRef.current = closeTab;
 
   const activeSaveFormat = resolveDrawingFileFormat(currentTab.sourceFileName, defaultDrawingFormat);
 
