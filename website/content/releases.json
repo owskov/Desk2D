@@ -2,6 +2,40 @@
   "$comment": "Chronological changelog (newest first). Prepend a new release object here and run `npm run build` to publish it on /changelog/ and /da/changelog/. Set per-release `status` ('pre-release' | 'released') and optional `featureId` on highlights to deep-link into /features/.",
   "releases": [
     {
+      "version": "1.0.0-beta.4",
+      "date": "2026-12-05",
+      "status": "released",
+      "headlineEn": "Nordisk Designsystem (NDS) v2.0 app skin, unified chamfered Desk2D logo & redesigned website",
+      "headlineDa": "Nordisk Designsystem (NDS) v2.0 app-skin, samlet Desk2D-logo & redesignet hjemmeside",
+      "headlinePreEn": "Nordisk Designsystem (NDS) v2.0 & brand update (in preparation)",
+      "headlinePreDa": "Nordisk Designsystem (NDS) v2.0 & brand-opdatering (under klargøring)",
+      "summaryEn": "Unifies the Desk2D visual identity across web (/app/), desktop installers (Windows, macOS, Linux), and desk2d.com with the new geometric chamfered logo, Nordisk Designsystem (NDS) v2.0 Dark/Light workspace skin, and a rebuilt Scandinavian editorial website.",
+      "summaryDa": "Samler hele Desk2D's visuelle identitet på tværs af web (/app/), desktop-installere (Windows, macOS, Linux) og desk2d.com med det nye geometriske logo, Nordisk Designsystem (NDS) v2.0 lys/mørk app-skin og en ny skandinavisk hjemmeside.",
+      "highlights": [
+        {
+          "tagEn": "Brand & Icons",
+          "tagDa": "Brand & Ikoner",
+          "commands": ["OPTIONS", "LANGUAGE"],
+          "en": "Rolled out the new chamfered Desk2D brand mark (with OSNAP diamond and drafting line) across the CAD interface, PWA manifest/icons, native desktop installers (.ico/.icns), and desk2d.com.",
+          "da": "Udrullet det nye affasede Desk2D-logo (med OSNAP-diamant og mållinje) i CAD-brugerfladen, PWA-ikoner, native desktop-pakker (.ico/.icns) og på desk2d.com."
+        },
+        {
+          "tagEn": "NDS v2.0 App Skin",
+          "tagDa": "NDS v2.0 App-skin",
+          "commands": ["HELP", "PROPERTIES", "LAYER"],
+          "en": "Refined the CAD workspace styling with calmer mineral surfaces, crisp 1px hairlines, and strict WCAG AA 4.5:1 contrast verified across both Dark and Light themes (Test Lab Suites 01, 07 & 08).",
+          "da": "Opdateret CAD-arbejdsrummet med rolige mineralske flader, skarpe 1px hårlinjer og streng WCAG AA 4.5:1-kontrast verificeret i både mørkt og lyst tema (Test Lab Suites 01, 07 & 08)."
+        },
+        {
+          "tagEn": "Website Redesign",
+          "tagDa": "Hjemmeside-redesign",
+          "commands": ["FEEDBACK", "PLOT"],
+          "en": "Rebuilt desk2d.com (EN and DA) on NDS v2.0 with automatic system Light/Dark parity, zero cookies, strict CSP, live featureRegistry Preview sync, and uncached instant /app/sw.js updates.",
+          "da": "Genopbygget desk2d.com (EN og DA) på NDS v2.0 med automatisk lys/mørk-paritet, nul cookies, streng CSP, automatisk featureRegistry Preview-synk og direkte /app/sw.js-opdateringer."
+        }
+      ]
+    },
+    {
       "version": "1.0.0-beta.3",
       "date": "2026-12-05",
       "status": "released",

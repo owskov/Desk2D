@@ -9,6 +9,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Placeholder for upcoming v1.x bug fixes and drafting improvements (see `docs/VERSIONING_AND_RELEASES.md`).
 
+## [1.0.0-beta.4] - 2026-12-05
+
+Unified Web (`/app/`) and Cross-Platform Desktop release (`.exe`, `.msi`, Portable ZIP, macOS `.dmg`, Linux `.deb`/`.AppImage`) built from the exact same commit — introducing the Nordisk Designsystem (NDS) v2.0 visual identity across Desk2D.
+
+### Added
+- **Unified Brand & Logo System (NDS v2.0):**
+  - Rolled out the new geometric chamfered **Desk2D** brand mark (with OSNAP diamond and dimension line) consistently across the CAD app chrome, PWA icons (`apple-touch-icon`, `192/512` standard & maskable), desktop app icons (`.ico`, `.icns`, PNG), and `desk2d.com`.
+- **Nordisk Designsystem (NDS) App Skin (Dark & Light Themes):**
+  - Refined the CAD workspace styling (`src/styles.css`) on NDS v2.0 surfaces, typography, crisp 1px hairlines, and high-contrast focus states — verified 5/5 PASS on strict WCAG AA 4.5:1 contrast in both Dark and Light themes (Test Lab Suite 07) and 5/5 PASS across all 7 Ribbon tabs (Test Lab Suite 08).
+- **Scandinavian Editorial Website Redesign (`desk2d.com`):**
+  - Rebuilt `desk2d.com` (EN `/` and DA `/da/`) on NDS v2.0 with automatic system Light/Dark parity (*Nordisk Dagslys* / *Nordisk Skumring*), zero cookies, strict CSP, and preserved single-source-of-truth `featureRegistry.ts` Preview badges and `/app/sw.js` uncached update headers.
+
 ## [1.0.0-beta.3] - 2026-12-05
 
 Synchronized Web (`/app/`) and Cross-Platform Desktop release (`.exe`, `.msi`, Portable ZIP, macOS `.dmg`, Linux `.deb`/`.AppImage`) built from the exact same commit.
