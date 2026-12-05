@@ -115,9 +115,10 @@ function listDwgFiles(dir: string, out: string[]): void {
 
 describe('native DWG reader — R2007 (AC1021) container', () => {
   it('decodes the file header fields and every named section', () => {
-    const raw = readR2007Sections(loadFixture());
+    const bytes = loadFixture();
+    const raw = readR2007Sections(bytes);
     expect(raw.version).toBe(1021);
-    expect(raw.maintVersion).toBe(0x32);
+    expect(raw.maintVersion).toBe(bytes[0x12]);
     expect(raw.codepage).toBe(30);
 
     for (const name of [

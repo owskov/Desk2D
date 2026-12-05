@@ -27,7 +27,7 @@ export const SECTION_TEMPLATE = 'AcDb:Template';
 export interface DwgRawSections {
   /** DWG release from the `AC10xx` magic, e.g. 1015, 1018, 1021, 1024, 1027, 1032. */
   version: number;
-  /** Maintenance release byte from the file header. */
+  /** Maintenance release byte from the file header (offset 0x12; selects some section layouts). */
   maintVersion: number;
   /** Drawing codepage number from the file header (30 = ANSI_1252). */
   codepage: number;

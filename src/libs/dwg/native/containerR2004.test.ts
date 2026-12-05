@@ -123,7 +123,7 @@ describe('@free2dcad/dwg — native R2004/R2010/R2013/R2018 container decoder', 
       it('reads the plain file header fields', () => {
         const raw = readR2004Sections(bytes);
         expect(raw.version).toBe(fixture.version);
-        expect(raw.maintVersion).toBe(bytes[0x0b]);
+        expect(raw.maintVersion).toBe(bytes[0x12]);
         expect(raw.codepage).toBe(30); // ANSI_1252
       });
 

@@ -624,7 +624,7 @@ export function readR2007Sections(bytes: Uint8Array): DwgRawSections {
 
     return {
       version: R2007,
-      maintVersion: bytes[0x0b],
+      maintVersion: bytes[0x12],
       codepage: bytes[0x13] | (bytes[0x14] << 8),
       sections,
     };

@@ -502,7 +502,7 @@ export function readR2004Sections(bytes: Uint8Array): DwgRawSections {
   if (bytes.length < FIRST_PAGE_ADDRESS + SYSTEM_PAGE_HEADER_SIZE) {
     throw new DwgFormatError('Truncated DWG file header');
   }
-  const maintVersion = bytes[0x0b];
+  const maintVersion = bytes[0x12];
   const codepage = bytes[0x13] | (bytes[0x14] << 8);
 
   const header = readFileHeader(bytes);

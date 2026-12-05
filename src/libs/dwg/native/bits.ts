@@ -534,7 +534,7 @@ export class BitReader {
    * CMC colour. From R2004 the colour/book names are read from the string stream `str`
    * (which is this reader itself before R2007).
    */
-  CMC(str: BitReader = this): DwgColor {
+  CMC(str: { T(): string } = this): DwgColor {
     const color: DwgColor = { index: this.BS(), rgb: 0, flag: 0, method: 0 };
     if (color.index > 32767) color.index -= 65536;
     if (this.ver >= R2004) {
