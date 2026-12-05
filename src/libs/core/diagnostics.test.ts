@@ -1,8 +1,10 @@
-import { beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   collectDiagnosticSnapshot,
   createBlankDocument,
+  DEFAULT_DESKTOP_FEEDBACK_ENDPOINT,
   deriveReportTitle,
+  detectRuntimeMode,
   formatBytes,
   formatFeedbackSummaryMarkdown,
   getDiagnosticCommands,
@@ -11,8 +13,11 @@ import {
   recordDiagnosticError,
   redactLocalPaths,
   resetDiagnosticsForTests,
+  resolveFeedbackEndpoint,
   sanitizeAttachmentFilename,
+  submitFeedbackMultipart,
 } from '@core/index';
+import tauriConf from '../../../src-tauri/tauri.conf.json';
 import { buildFeedbackZipBundle, dataUrlToPngBytes } from '@export/index';
 
 describe('Desk2D diagnostics & feedback bundle', () => {
@@ -184,5 +189,141 @@ describe('Desk2D diagnostics & feedback bundle', () => {
     );
     expect(md).toContain('# [Feature Request] Add batch DXF export');
     expect(md).not.toContain('Technical Diagnostics');
+  });
+
+  describe('endpoint resolution and submission error handling', () => {
+    afterEach(() => {
+      vi.unstubAllGlobals();
+      vi.restoreAllMocks();
+    });
+
+    it('routes packaged Tauri origins directly to desk2d.com/api/feedback while keeping web/dev/loopback relative', () => {
+      vi.stubGlobal('window', { location: { protocol: 'http:', hostname: 'tauri.localhost' } });
+      expect(detectRuntimeMode()).toBe('tauri');
+      expect(resolveFeedbackEndpoint()).toBe(DEFAULT_DESKTOP_FEEDBACK_ENDPOINT);
+
+      vi.stubGlobal('window', { location: { protocol: 'https:', hostname: 'tauri.localhost' } });
+      expect(detectRuntimeMode()).toBe('tauri');
+      expect(resolveFeedbackEndpoint()).toBe(DEFAULT_DESKTOP_FEEDBACK_ENDPOINT);
+
+      vi.stubGlobal('window', { location: { protocol: 'tauri:', hostname: 'localhost' } });
+      expect(detectRuntimeMode()).toBe('tauri');
+      expect(resolveFeedbackEndpoint()).toBe(DEFAULT_DESKTOP_FEEDBACK_ENDPOINT);
+
+      // Tauri devUrl on localhost should NOT hit production endpoint
+      vi.stubGlobal('window', {
+        __TAURI_INTERNALS__: {},
+        location: { protocol: 'http:', hostname: 'localhost' },
+      });
+      expect(detectRuntimeMode()).toBe('tauri');
+      expect(resolveFeedbackEndpoint()).toBe('/api/feedback');
+
+      // Online web app uses same-origin /api/feedback
+      vi.stubGlobal('window', { location: { protocol: 'https:', hostname: 'desk2d.com' } });
+      expect(detectRuntimeMode()).toBe('web');
+      expect(resolveFeedbackEndpoint()).toBe('/api/feedback');
+
+      // Local loopback launcher / preview server uses relative /api/feedback
+      vi.stubGlobal('window', { location: { protocol: 'http:', hostname: '127.0.0.1' } });
+      expect(detectRuntimeMode()).toBe('desktop-loopback');
+      expect(resolveFeedbackEndpoint()).toBe('/api/feedback');
+
+      // Tauri CSP explicitly permits https://desk2d.com without wildcard https:
+      const csp = tauriConf.app.security.csp;
+      expect(csp).toContain('https://desk2d.com');
+      expect(/\bhttps:(\s|;|$)/.test(csp)).toBe(false);
+    });
+
+    const sampleMeta = {
+      kind: 'bug' as const,
+      category: 'drawing-editing' as const,
+      title: 'Test bug',
+      description: 'test',
+      source: 'in-app' as const,
+      includeDiagnostics: false,
+      attachedFiles: [],
+      createdAt: '2026-12-05T06:00:00.000Z',
+    };
+
+    it('triggers offline ZIP fallback instead of "Submission failed (HTTP 200)." on HTML SPA fallback responses', async () => {
+      vi.stubGlobal(
+        'fetch',
+        vi.fn().mockResolvedValue(
+          new Response('<!doctype html><html><body>Desk2D</body></html>', {
+            status: 200,
+            headers: { 'Content-Type': 'text/html; charset=utf-8' },
+          }),
+        ),
+      );
+      const res = await submitFeedbackMultipart({
+        endpoint: '/api/feedback',
+        meta: sampleMeta,
+        diagnostics: null,
+      });
+      expect(res.ok).toBe(false);
+      expect(res.fallbackRequired).toBe(true);
+      expect(res.error).not.toContain('HTTP 200');
+      expect(res.error).toContain('unavailable');
+    });
+
+    it('handles malformed JSON 200 responses safely without crashing or showing HTTP 200', async () => {
+      vi.stubGlobal(
+        'fetch',
+        vi.fn().mockResolvedValue(
+          new Response('not-valid-json', {
+            status: 200,
+            headers: { 'Content-Type': 'application/json' },
+          }),
+        ),
+      );
+      const res = await submitFeedbackMultipart({
+        endpoint: '/api/feedback',
+        meta: sampleMeta,
+        diagnostics: null,
+      });
+      expect(res.ok).toBe(false);
+      expect(res.fallbackRequired).toBe(true);
+      expect(res.error).not.toContain('HTTP 200');
+    });
+
+    it('preserves server validation errors (HTTP 400 JSON) without triggering offline fallback', async () => {
+      vi.stubGlobal(
+        'fetch',
+        vi.fn().mockResolvedValue(
+          new Response(JSON.stringify({ ok: false, error: 'Contact email does not look valid.' }), {
+            status: 400,
+            headers: { 'Content-Type': 'application/json' },
+          }),
+        ),
+      );
+      const res = await submitFeedbackMultipart({
+        endpoint: '/api/feedback',
+        meta: sampleMeta,
+        diagnostics: null,
+      });
+      expect(res.ok).toBe(false);
+      expect(res.fallbackRequired).toBe(false);
+      expect(res.error).toBe('Contact email does not look valid.');
+    });
+
+    it('returns ok=true with reference ID on valid JSON success response', async () => {
+      vi.stubGlobal(
+        'fetch',
+        vi.fn().mockResolvedValue(
+          new Response(JSON.stringify({ ok: true, id: 'D2D-20261205-ABC123', delivered: ['r2', 'email'] }), {
+            status: 200,
+            headers: { 'Content-Type': 'application/json' },
+          }),
+        ),
+      );
+      const res = await submitFeedbackMultipart({
+        endpoint: DEFAULT_DESKTOP_FEEDBACK_ENDPOINT,
+        meta: sampleMeta,
+        diagnostics: null,
+      });
+      expect(res.ok).toBe(true);
+      expect(res.id).toBe('D2D-20261205-ABC123');
+      expect(res.delivered).toEqual(['r2', 'email']);
+    });
   });
 });

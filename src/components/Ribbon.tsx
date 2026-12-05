@@ -4,6 +4,7 @@ import {
   CadDocument,
   CadUnit,
   DefaultDrawingFormat,
+  DrawingSettings,
   FeatureGroupId,
   getVisibleRibbonTabs,
   isFeatureEnabled,
@@ -81,6 +82,7 @@ interface RibbonProps {
   onSaveTemplate: () => void;
   onToggleQuickMeasure: () => void;
   onOpenDialog: (dlg: Exclude<ActiveDialog, null>) => void;
+  onUpdateSettings?: (patch: Partial<DrawingSettings>) => void;
   onSetCurrentLayer: (layerName: string) => void;
   onToggleTheme: () => void;
   onTogglePropsPanel: () => void;
@@ -113,7 +115,13 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
       {/* Top Title & Quick Access Bar */}
       <div className="cad-topbar">
         <div className="cad-brand">
-          <span className="cad-logo-badge">2D</span>
+          <span className="cad-logo-badge" aria-hidden="true">
+            <svg viewBox="0 0 48 48" focusable="false">
+              <path fill="currentColor" fillRule="evenodd" d="M10 7h17l11 11v12L27 41H10V7zm6.5 6.5v21h8.8l6.2-6.2v-8.6l-6.2-6.2H16.5Z" />
+              <path className="cad-logo-accent" d="M24 19l5 5-5 5-5-5 5-5Z" />
+              <path className="cad-logo-accent" d="M8 44h32v2H8v-2Zm0-2h2v4H8v-4Zm30 0h2v4h-2v-4Z" />
+            </svg>
+          </span>
           <strong>Desk2D</strong>
           <span className="cad-license-pill" title="100% Open Source GPLv3 — Native DWG/DXF/SVG/Vector-PDF & Custom 2D Kernel">
             GPLv3 · DWG/DXF
@@ -533,18 +541,92 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
           <>
             <div className="ribbon-group">
               <div className="ribbon-group-body">
-                <ToolBtn cmd="GEOMCONSTRAINT" label="Geom Constraint" icon="FILLET" large />
-                <ToolBtn cmd="DIMCONSTRAINT" label="Dim Constraint" icon="DIMLINEAR" large />
-                <ToolBtn cmd="AUTOCONSTRAINT" label="Auto Constrain" icon="JOIN" large />
-                <ToolBtn cmd="DELCONSTRAINT" label="Delete Constr" icon="ERASE" large />
+                <button
+                  type="button"
+                  data-testid="ribbon-live-constr"
+                  className={`cad-tool-btn large ${doc.settings.inferConstraints ? 'active' : ''}`}
+                  onClick={() => onRunCommand('CONSTRAINTINFER')}
+                  title="Toggle Dynamic Live Constraints while Drawing (F6 · CONSTRAINTINFER)"
+                >
+                  <CadIcon name="JOIN" size={20} />
+                  <span>{doc.settings.inferConstraints ? 'Live: ON' : 'Live Constr'}</span>
+                </button>
+                <div className="ribbon-col">
+                  <button
+                    type="button"
+                    className={`cad-tool-btn compact ${doc.settings.autoDimConstraints !== false ? 'active' : ''}`}
+                    onClick={() =>
+                      props.onUpdateSettings?.({ autoDimConstraints: doc.settings.autoDimConstraints === false })
+                    }
+                    title="Auto-attach driving dimensions when typing exact length/radius"
+                  >
+                    <span>Auto-Dim</span>
+                  </button>
+                  <button
+                    type="button"
+                    className={`cad-tool-btn compact ${doc.settings.showConstraints !== false ? 'active' : ''}`}
+                    onClick={() =>
+                      props.onUpdateSettings?.({ showConstraints: doc.settings.showConstraints === false })
+                    }
+                    title="Show or hide constraint badges and DOF colors on canvas"
+                  >
+                    <span>Badges</span>
+                  </button>
+                  <ToolBtn cmd="DOFCHECK" label="DOF Check" icon="UNITS" />
+                </div>
               </div>
-              <div className="ribbon-group-title">2D Constraints ({doc.constraints?.length ?? 0})</div>
+              <div className="ribbon-group-title">Dynamic Mode</div>
             </div>
             <div className="ribbon-group">
               <div className="ribbon-group-body">
-                <ToolBtn cmd="PARAMETERS" label="Parameters & Solver" icon="UNITS" large onClick={() => props.onOpenDialog('parameters')} />
+                <div className="ribbon-col">
+                  <ToolBtn cmd="GCCOINCIDENT" label="● Coinc" icon="POINT" />
+                  <ToolBtn cmd="GCHORIZONTAL" label="H Horiz" icon="LINE" />
+                  <ToolBtn cmd="GCVERTICAL" label="V Vert" icon="LINE" />
+                </div>
+                <div className="ribbon-col">
+                  <ToolBtn cmd="GCPERPENDICULAR" label="⊥ Perp" icon="FILLET" />
+                  <ToolBtn cmd="GCPARALLEL" label="∥ Par" icon="OFFSET" />
+                  <ToolBtn cmd="GCTANGENT" label="T Tan" icon="CIRCLE" />
+                </div>
+                <div className="ribbon-col">
+                  <ToolBtn cmd="GCCONCENTRIC" label="◎ Conc" icon="CIRCLE" />
+                  <ToolBtn cmd="GCEQUAL" label="= Equal" icon="JOIN" />
+                  <ToolBtn cmd="GCFIX" label="🔒 Fix" icon="LAYER" />
+                </div>
+                <div className="ribbon-col">
+                  <ToolBtn cmd="GCCOLLINEAR" label="╱ Collin" icon="LINE" />
+                  <ToolBtn cmd="GCSYMMETRIC" label="⋈ Symm" icon="MIRROR" />
+                  <ToolBtn cmd="GCSMOOTH" label="≈ Smooth" icon="SPLINE" />
+                </div>
               </div>
-              <div className="ribbon-group-title">Variables ({doc.parameters?.length ?? 0})</div>
+              <div className="ribbon-group-title">Geometric ({doc.constraints?.filter((c) => c.category === 'geometric').length ?? 0})</div>
+            </div>
+            <div className="ribbon-group">
+              <div className="ribbon-group-body">
+                <div className="ribbon-col">
+                  <ToolBtn cmd="DCDISTANCE" label="d Dist" icon="DIMLINEAR" />
+                  <ToolBtn cmd="DCHORIZ" label="dx Horiz" icon="DIMLINEAR" />
+                  <ToolBtn cmd="DCVERT" label="dy Vert" icon="DIMLINEAR" />
+                </div>
+                <div className="ribbon-col">
+                  <ToolBtn cmd="DCRADIUS" label="R Radius" icon="DIMRADIUS" />
+                  <ToolBtn cmd="DCDIAMETER" label="Ø Diam" icon="DIMDIAMETER" />
+                  <ToolBtn cmd="DCANGLE" label="∠ Angle" icon="DIMANGULAR" />
+                </div>
+              </div>
+              <div className="ribbon-group-title">Dimensional ({doc.constraints?.filter((c) => c.category === 'dimensional').length ?? 0})</div>
+            </div>
+            <div className="ribbon-group">
+              <div className="ribbon-group-body">
+                <ToolBtn cmd="AUTOCONSTRAINT" label="Auto Constrain" icon="JOIN" large />
+                <ToolBtn cmd="PARAMETERS" label="Parameters" icon="UNITS" large onClick={() => props.onOpenDialog('parameters')} />
+                <div className="ribbon-col">
+                  <ToolBtn cmd="GEOMCONSTRAINT" label="Builder..." icon="FILLET" onClick={() => props.onOpenDialog('constraints')} />
+                  <ToolBtn cmd="DELCONSTRAINT" label="Delete" icon="ERASE" />
+                </div>
+              </div>
+              <div className="ribbon-group-title">Manage ({doc.constraints?.length ?? 0} · {doc.parameters?.length ?? 0} var)</div>
             </div>
           </>
         )}

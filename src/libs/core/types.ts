@@ -194,6 +194,10 @@ export interface DrawingSettings {
   defaultTransparency?: number;
   /** Show parametric constraint icon badges on canvas */
   showConstraints?: boolean;
+  /** Live dynamic constraint inference while drawing (CONSTRAINTINFER) */
+  inferConstraints?: boolean;
+  /** Automatically attach driving dimensional constraints when exact values are typed during drawing */
+  autoDimConstraints?: boolean;
   /** Exact AutoCAD OSMODE bitmask (0..32767, bit 16384 suppresses running osnaps) */
   osmode?: number;
   /** Exact AutoCAD AUTOSNAP bitmask (0..63) */

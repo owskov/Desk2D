@@ -8,7 +8,7 @@ import {
   searchCommands,
   tUi,
 } from '@core/index';
-import { ActiveCommandState } from '../engine/commandRunner';
+import { ActiveCommandState, CommandPointMeta } from '../engine/commandRunner';
 
 interface CommandBarProps {
   logs: string[];
@@ -17,7 +17,7 @@ interface CommandBarProps {
   uiLang?: AppLanguage;
   showPreviewFeatures?: boolean;
   inputRef: React.RefObject<HTMLInputElement | null>;
-  onSubmit: (value: string) => void;
+  onSubmit: (value: string, inputMeta?: CommandPointMeta) => void;
   onOptionClick: (keyword: string) => void;
   onCancel: () => void;
 }
@@ -58,14 +58,14 @@ export const CommandBar: React.FC<CommandBarProps> = ({
     setUserPickedAuto(false);
   }, [text]);
 
-  const submitValue = (val: string) => {
+  const submitValue = (val: string, suppressConstraints = false) => {
     if (val.trim()) {
       setCmdHistory((prev) => [val.trim(), ...prev.slice(0, 49)]);
     }
     setHistIdx(-1);
     setUserPickedAuto(false);
     setText('');
-    onSubmit(val);
+    onSubmit(val, suppressConstraints ? { suppressConstraints: true } : undefined);
   };
 
   const handleKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
@@ -85,6 +85,7 @@ export const CommandBar: React.FC<CommandBarProps> = ({
       if (e.key === ' ' && isTextStep) return;
       e.preventDefault();
       e.stopPropagation();
+      const suppressConstraints = Boolean(activeCommand && e.ctrlKey);
       if (isLispExpr) {
         submitValue(text);
         return;
@@ -92,9 +93,9 @@ export const CommandBar: React.FC<CommandBarProps> = ({
       // Only accept an autocomplete suggestion on Enter if user explicitly navigated to it via Arrow keys!
       // Otherwise submit the user's exact typed text so custom aliases & unknown commands are NEVER hijacked!
       if (userPickedAuto && suggestions.length > 0 && e.key === 'Enter' && text.trim().length > 0) {
-        submitValue(suggestions[selectedAuto]?.name ?? text);
+        submitValue(suggestions[selectedAuto]?.name ?? text, suppressConstraints);
       } else {
-        submitValue(text);
+        submitValue(text, suppressConstraints);
       }
       return;
     }

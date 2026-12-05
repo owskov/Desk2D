@@ -34,5 +34,6 @@ playwright-report/
 test-results/
 .wrangler/
 
-# Owner-only private planning, strategy, and internal audit notes (NEVER commit)
+# Owner-only private planning, strategy, video production methods, and internal audit notes (NEVER commit)
 private/
+docs/youtube-video-suite/

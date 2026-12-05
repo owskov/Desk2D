@@ -81,10 +81,11 @@ jobs:
           path: website/.cache/third-party
           key: ${{ runner.os }}-website-third-party-${{ hashFiles('package-lock.json', 'website/tools/build-app.mjs') }}
 
-      - name: Verify website online app build & privacy/CSP audit (Linux)
+      - name: Verify website build, featureRegistry truth-sync & privacy/CSP audit (Linux)
         if: runner.os == 'Linux'
         run: |
           npm --prefix website run build:app
+          npm --prefix website run build
           npm --prefix website run test:audit
 
       - name: Smoke-test Windows desktop launchers (App & Web)

@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
   bumpTestOverlayPaintRevision,
   bumpTestPaintRevision,
@@ -25,12 +25,27 @@ import {
   isEntityVisible,
   isLargeDocumentForIndex,
   LineEntity,
+  parseNumberExpr,
   pickBestEntity,
   resolveSnap,
   SnapResult,
 } from '@core/index';
 import {
+  computeApplicableConstraints,
+  getCachedParametricDof,
+  inferLiveDrawingConstraints,
+  isConstrainableEntity,
+  measureConstraintDefaultValue,
+  solveGripPreviewComponent,
+  type ConstraintKind,
+  type InferredConstraintPreview,
+  type LiveInferenceResult,
+} from '@parametric/index';
+import {
+  BADGE_FONT_SANS,
   computeTiledViewportRects,
+  ConstraintBadgeHit,
+  getCachedConstraintBadges,
   LassoMode,
   PaperViewTransform,
   renderCadOverlay,
@@ -40,7 +55,12 @@ import {
   TiledPaneRect,
   worldToScreen,
 } from '@renderer/index';
-import { ActiveCommandState, computeCommandPreview, isObjectPickStep } from '../engine/commandRunner';
+import {
+  ActiveCommandState,
+  CommandPointMeta,
+  computeCommandPreview,
+  isObjectPickStep,
+} from '../engine/commandRunner';
 
 const MIN_CAMERA_ZOOM = 1e-5;
 const MAX_CAMERA_ZOOM = 10000;
@@ -87,13 +107,24 @@ interface CadCanvasProps {
   onExitTrace?: () => void;
   onCameraChange: (cam: CameraState) => void;
   onSelectChange: (ids: Set<string>) => void;
-  onCommandPoint: (worldPt: Point2D, pickTol: number) => void;
+  onCommandPoint: (worldPt: Point2D, pickTol: number, pointMeta?: CommandPointMeta) => void;
   onPowerTrim?: (strokePts: Point2D[], extendMode: boolean) => void;
-  onCommandInput?: (input: string) => void;
+  onCommandInput?: (input: string, inputMeta?: CommandPointMeta) => void;
   onFinishOrRepeat: () => void;
   onCancelCommand: () => void;
   onGripCommit: (entityId: string, gripId: string, newPos: Point2D) => void;
   onDynamicGripCommit: (entityId: string, gripId: string, newPos: Point2D) => void;
+  onUpdateConstraint?: (
+    constraintId: string,
+    patch: { expression?: string; targetValue?: number; parameterName?: string },
+  ) => boolean | void;
+  onDeleteConstraint?: (constraintId: string) => void;
+  onQuickApplyConstraint?: (
+    category: 'geometric' | 'dimensional',
+    kind: ConstraintKind,
+    entityIds: string[],
+    expression?: string,
+  ) => boolean | void;
   onCursorMove: (worldPt: Point2D) => void;
   onZoomExtents: () => void;
   onCopyClip: () => void;
@@ -132,6 +163,9 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
   onCancelCommand,
   onGripCommit,
   onDynamicGripCommit,
+  onUpdateConstraint,
+  onDeleteConstraint,
+  onQuickApplyConstraint,
   onCursorMove,
   onZoomExtents,
   onCopyClip,
@@ -197,6 +231,18 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
   const [activeGrip, setActiveGrip] = useState<ActiveGripState | null>(null);
   const [selectionBox, setSelectionBox] = useState<SelectionBoxState | null>(null);
   const [contextMenu, setContextMenu] = useState<{ x: number; y: number } | null>(null);
+
+  // Dynamic Constraint Workflow state: live inference preview, interactive canvas badge editing, and Quick-Constrain HUD
+  const [liveInference, setLiveInference] = useState<LiveInferenceResult | null>(null);
+  const [ctrlHeld, setCtrlHeld] = useState(false);
+  const ctrlHeldRef = useRef(false);
+  const [hoveredConstraintId, setHoveredConstraintId] = useState<string | null>(null);
+  const [selectedConstraintHit, setSelectedConstraintHit] = useState<ConstraintBadgeHit | null>(null);
+  const [badgeEditExpr, setBadgeEditExpr] = useState('');
+  const [badgeEditError, setBadgeEditError] = useState<string | null>(null);
+  const [quickDimPending, setQuickDimPending] = useState<{ kind: ConstraintKind; label: string; value: string; error?: string | null } | null>(null);
+  const badgeInputRef = useRef<HTMLInputElement>(null);
+  const quickDimInputRef = useRef<HTMLInputElement>(null);
 
   // Tiled Model Space VPORTS active pane + secondary pane cameras
   const [activePaneIdx, setActivePaneIdx] = useState(0);
@@ -308,7 +354,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
     else setPaneCameras((prev) => ({ ...prev, [pane.index]: nextCam }));
   }, [zoomSignal, doc, activePaneIdx, size.width, size.height]);
 
-  // Escape / cancel signal from App clears any active grip drag or selection box immediately!
+  // Escape / cancel signal from App clears any active grip drag, badge editor, or selection box immediately!
   useEffect(() => {
     if (cancelToken && cancelToken > 0) {
       powerTrimRef.current = null;
@@ -318,9 +364,155 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
       setSelectionBox(null);
       setContextMenu(null);
       setSnap(null);
+      setLiveInference(null);
+      setSelectedConstraintHit(null);
+      setQuickDimPending(null);
       trackedPoints.current = [];
     }
   }, [cancelToken]);
+
+  // Track Ctrl key state for temporary live constraint inference suspension while drawing,
+  // and handle capture-phase Delete/Escape on active constraint badges before App's global keydown runs!
+  const ctrlRefreshRef = useRef<(held: boolean) => void>(() => {});
+  ctrlRefreshRef.current = (held: boolean) => {
+    if (!activeCommand || activeCommand.pointModifier || !doc.settings.inferConstraints || !cursorWorld) return;
+    if (held) {
+      setLiveInference(null);
+      if (snap) onCursorMove(snap.point);
+      else onCursorMove(cursorWorld);
+      return;
+    }
+    const panes = computeTiledViewportRects(doc.tiledVports, size.width, size.height, doc);
+    const active = panes[Math.min(activePaneIdx, panes.length - 1)] ?? panes[0];
+    const cam = active.index === 0 ? doc.camera : (paneCameras[active.index] ?? active.defaultCamera);
+    const validHoveredLine =
+      hoveredLineRef.current && doc.entities.some((ent) => ent.id === hoveredLineRef.current?.id)
+        ? hoveredLineRef.current
+        : null;
+    const inf = inferLiveDrawingConstraints({
+      commandName: activeCommand.name,
+      commandStep: activeCommand.step,
+      commandMode: activeCommand.mode,
+      commandNumbers: activeCommand.numbers,
+      commandPoints: activeCommand.points,
+      polyVerts: activeCommand.polyVerts,
+      basePoint: activeCommand.basePoint ?? null,
+      cursorWorld,
+      snap,
+      startSnap: activeCommand.startSnap ?? null,
+      centerSnap: activeCommand.centerSnap ?? null,
+      startWasTyped: Boolean(activeCommand.startWasTyped),
+      centerWasTyped: Boolean(activeCommand.centerWasTyped),
+      doc,
+      zoom: cam.zoom,
+      suppressed: false,
+      suppressStartCoincident: Boolean(
+        activeCommand.suppressedVertices?.includes(
+          activeCommand.name === 'PLINE' && activeCommand.polyVerts && activeCommand.polyVerts.length > 0
+            ? activeCommand.polyVerts.length - 1
+            : 0,
+        ),
+      ),
+      accumulatedPreviews: activeCommand.inferredPreviews,
+      suppressedSegmentIndices: activeCommand.suppressedSegments,
+      suppressedVertexIndices: activeCommand.suppressedVertices,
+      hoveredLine: validHoveredLine,
+    });
+    setLiveInference(inf);
+    onCursorMove(inf.point);
+  };
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Control') {
+        const held = e.type === 'keydown';
+        if (ctrlHeldRef.current !== held) {
+          ctrlHeldRef.current = held;
+          setCtrlHeld(held);
+          ctrlRefreshRef.current(held);
+        }
+        return;
+      }
+      if (e.type !== 'keydown') return;
+      if (e.key === 'Escape' && (selectedConstraintHit || quickDimPending)) {
+        e.preventDefault();
+        e.stopImmediatePropagation();
+        setSelectedConstraintHit(null);
+        setBadgeEditError(null);
+        setQuickDimPending(null);
+        return;
+      }
+      if (
+        (e.key === 'Delete' || e.key === 'Backspace') &&
+        selectedConstraintHit &&
+        !selectedConstraintHit.dimensional &&
+        onDeleteConstraint
+      ) {
+        const ae = document.activeElement as HTMLElement | null;
+        const isTypingInNonEmptyInput =
+          ae instanceof HTMLInputElement || ae instanceof HTMLTextAreaElement
+            ? ae.value.length > 0 && !ae.classList.contains('constraint-inline-input')
+            : Boolean(ae?.isContentEditable);
+        if (!isTypingInNonEmptyInput) {
+          e.preventDefault();
+          e.stopImmediatePropagation();
+          onDeleteConstraint(selectedConstraintHit.constraint.id);
+          setSelectedConstraintHit(null);
+          setBadgeEditError(null);
+        }
+      }
+    };
+    const onBlur = () => {
+      if (ctrlHeldRef.current) {
+        ctrlHeldRef.current = false;
+        setCtrlHeld(false);
+        ctrlRefreshRef.current(false);
+      }
+    };
+    window.addEventListener('keydown', onKey, true);
+    window.addEventListener('keyup', onKey, true);
+    window.addEventListener('blur', onBlur);
+    return () => {
+      window.removeEventListener('keydown', onKey, true);
+      window.removeEventListener('keyup', onKey, true);
+      window.removeEventListener('blur', onBlur);
+    };
+  }, [selectedConstraintHit, quickDimPending, onDeleteConstraint]);
+
+  // Clear inline badge editor / quick dim when selection or command changes
+  useEffect(() => {
+    if (activeCommand || activeGrip) {
+      setSelectedConstraintHit(null);
+      setBadgeEditError(null);
+      setHoveredConstraintId(null);
+      setQuickDimPending(null);
+    }
+  }, [activeCommand, activeGrip]);
+
+  useEffect(() => {
+    setQuickDimPending(null);
+  }, [selectedIds]);
+
+  // Keep selected constraint hit valid if doc constraints change
+  useEffect(() => {
+    if (!selectedConstraintHit) return;
+    const exists = doc.constraints?.some((c) => c.id === selectedConstraintHit.constraint.id);
+    if (!exists) {
+      setSelectedConstraintHit(null);
+      setBadgeEditError(null);
+    }
+  }, [doc.constraints, selectedConstraintHit]);
+
+  // Clear snap, OTrack points, and hovered parallel line reference when returning to idle or switching docs
+  useEffect(() => {
+    hoveredLineRef.current = null;
+  }, [doc.id]);
+
+  useEffect(() => {
+    if (activeCommand?.pointModifier) {
+      setLiveInference(null);
+    }
+  }, [activeCommand?.pointModifier]);
 
   // Clear stuck PowerTrim drag if mouseup occurs outside the canvas
   useEffect(() => {
@@ -338,7 +530,9 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
   useEffect(() => {
     if (!activeCommand && !activeGrip) {
       setSnap(null);
+      setLiveInference(null);
       trackedPoints.current = [];
+      hoveredLineRef.current = null;
       setDynAnchor(null);
       setDynFieldFocused(null);
       setDynDist('');
@@ -509,14 +703,16 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
     let previewEntities: typeof doc.entities = [];
     let rubberBands: { p1: Point2D; p2: Point2D; color?: string; dashed?: boolean }[] = [];
 
-    const effectiveCursor = snap ? snap.point : cursorWorld;
+    const effectiveCursor = liveInference ? liveInference.point : snap ? snap.point : cursorWorld;
     if (activeGrip && effectiveCursor) {
       const target = doc.entities.find((e) => e.id === activeGrip.entityId);
       if (target) {
         if (activeGrip.isDynamic && target.type === 'insert') {
           previewEntities = [applyDynamicGripAction(target, activeGrip.gripId, effectiveCursor, doc)];
         } else {
-          previewEntities = [applyEntityGripMove(target, activeGrip.gripId, effectiveCursor)];
+          const moved = applyEntityGripMove(target, activeGrip.gripId, effectiveCursor);
+          // Live parametric grip drag preview: component-scoped + compacted solve matching solveConstraintsSafe 1:1!
+          previewEntities = solveGripPreviewComponent(doc, target, moved);
         }
         rubberBands = [{ p1: activeGrip.point, p2: effectiveCursor, color: '#f59e0b' }];
       }
@@ -572,6 +768,9 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
       activePaneIdx,
       paneCameras,
       paperView,
+      inferredConstraints: liveInference?.inferred,
+      hoveredConstraintId,
+      selectedConstraintId: selectedConstraintHit?.constraint.id ?? null,
     });
   };
 
@@ -763,6 +962,9 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
     activePaneIdx,
     paneCameras,
     paperView,
+    liveInference,
+    hoveredConstraintId,
+    selectedConstraintHit,
   ]);
 
   const getLocalScreenPt = (e: React.MouseEvent): Point2D => {
@@ -802,6 +1004,41 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
   const findEntityAtWorld = (wp: Point2D, camZoom: number): string | null => {
     const tol = 8 / Math.max(camZoom, 1e-6);
     return pickBestEntity(doc, wp, tol)?.id ?? null;
+  };
+
+  const findConstraintBadgeAtScreen = (sp: Point2D, pane: TiledPaneRect): ConstraintBadgeHit | null => {
+    if (doc.settings.showConstraints === false || (doc.constraints?.length ?? 0) === 0) return null;
+    const paneCam = getPaneCamera(pane);
+    const localSp = { x: sp.x - pane.x, y: sp.y - pane.y };
+    const ctx = overlayCanvasRef.current?.getContext('2d');
+    let measureW: ((t: string) => number) | undefined;
+    if (ctx) {
+      ctx.save();
+      ctx.font = BADGE_FONT_SANS;
+      measureW = (t: string) => ctx.measureText(t).width;
+    }
+    // Always query badge cache in pane-local coordinates (matching renderModelPaneScene / renderModelPaneOverlay!)
+    const hits = getCachedConstraintBadges(
+      doc,
+      paneCam,
+      pane.w,
+      pane.h,
+      (p) => worldToScreen(p, paneCam, pane.w, pane.h),
+      measureW,
+    );
+    if (ctx) ctx.restore();
+    for (let i = hits.length - 1; i >= 0; i--) {
+      const h = hits[i];
+      if (
+        localSp.x >= h.x - 3 &&
+        localSp.x <= h.x + h.w + 3 &&
+        localSp.y >= h.y - 3 &&
+        localSp.y <= h.y + h.h + 3
+      ) {
+        return h;
+      }
+    }
+    return null;
   };
 
   const applyBoxSelection = (box: BBox, crossing: boolean, shiftKey: boolean) => {
@@ -944,8 +1181,13 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
       return;
     }
 
-    // Acquire hovered line reference for Parallel (PAR) OSNAP when hovering close to a line
-    if (doc.settings.osnapEnabled && doc.settings.osnapModes.parallel) {
+    // Acquire hovered line reference ONLY during active LINE/PLINE (live inference) or active PAR OSNAP
+    const wantParallelRef =
+      (Boolean(activeCommand) &&
+        (activeCommand!.name === 'LINE' || activeCommand!.name === 'PLINE') &&
+        Boolean(doc.settings.inferConstraints)) ||
+      (Boolean(activeCommand || activeGrip) && doc.settings.osnapEnabled && doc.settings.osnapModes.parallel);
+    if (wantParallelRef) {
       const hitId = findEntityAtWorld(wp, paneCam.zoom);
       if (hitId) {
         const hitEnt = doc.entities.find((ent) => ent.id === hitId);
@@ -953,9 +1195,12 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
           hoveredLineRef.current = hitEnt;
         }
       }
+      if (hoveredLineRef.current && !doc.entities.some((ent) => ent.id === hoveredLineRef.current?.id)) {
+        hoveredLineRef.current = null;
+      }
     }
 
-    // Active command or active grip -> run full OSNAP/Extended/Isoplane/Polar/Ortho/OTrack resolver!
+    // Active command or active grip -> run full OSNAP/Extended/Isoplane/Polar/Ortho/OTrack + Live Constraint Inference!
     if (activeCommand || activeGrip) {
       const basePt = activeGrip ? activeGrip.point : activeCommand?.basePoint ?? null;
       const exclude = activeGrip ? new Set([activeGrip.entityId]) : undefined;
@@ -970,7 +1215,45 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
         hoveredLineRef.current,
       );
       setSnap(res);
-      onCursorMove(res.point);
+
+      let effPoint = res.point;
+      if (activeCommand && !activeCommand.pointModifier && doc.settings.inferConstraints) {
+        const inf = inferLiveDrawingConstraints({
+          commandName: activeCommand.name,
+          commandStep: activeCommand.step,
+          commandMode: activeCommand.mode,
+          commandNumbers: activeCommand.numbers,
+          commandPoints: activeCommand.points,
+          polyVerts: activeCommand.polyVerts,
+          basePoint: activeCommand.basePoint ?? null,
+          cursorWorld: wp,
+          snap: res,
+          startSnap: activeCommand.startSnap ?? null,
+          centerSnap: activeCommand.centerSnap ?? null,
+          startWasTyped: Boolean(activeCommand.startWasTyped),
+          centerWasTyped: Boolean(activeCommand.centerWasTyped),
+          doc,
+          zoom: paneCam.zoom,
+          suppressed: ctrlHeldRef.current,
+          suppressStartCoincident: Boolean(
+            activeCommand.suppressedVertices?.includes(
+              activeCommand.name === 'PLINE' && activeCommand.polyVerts && activeCommand.polyVerts.length > 0
+                ? activeCommand.polyVerts.length - 1
+                : 0,
+            ),
+          ),
+          accumulatedPreviews: activeCommand.inferredPreviews,
+          suppressedSegmentIndices: activeCommand.suppressedSegments,
+          suppressedVertexIndices: activeCommand.suppressedVertices,
+          hoveredLine: hoveredLineRef.current,
+        });
+        setLiveInference(inf);
+        effPoint = inf.point;
+      } else {
+        setLiveInference(null);
+      }
+
+      onCursorMove(effPoint);
 
       // Acquire OTrack reference points when hovering strong OSNAP markers
       if (
@@ -985,12 +1268,22 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
       }
       setHoveredId(null);
       setHoveredGrip(null);
+      setHoveredConstraintId(null);
       return;
     }
 
-    // Idle mode -> check grips & entity hover
+    // Idle mode -> check constraint badges first, then grips & entity hover
     setSnap(null);
+    setLiveInference(null);
     onCursorMove(wp);
+    const badgeHit = findConstraintBadgeAtScreen(sp, pane);
+    if (badgeHit) {
+      setHoveredConstraintId(badgeHit.constraint.id);
+      setHoveredGrip(null);
+      setHoveredId(null);
+      return;
+    }
+    setHoveredConstraintId(null);
     const grip = findGripAtScreen(sp, pane);
     setHoveredGrip(grip);
     setHoveredId(grip ? null : findEntityAtWorld(wp, paneCam.zoom));
@@ -998,6 +1291,10 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
 
   // Coalesce high-frequency (e.g. 1000 Hz) mousemove bursts to at most 1 hit-test / snap per display frame
   const handleMouseMove = (e: React.MouseEvent) => {
+    if (ctrlHeldRef.current !== e.ctrlKey) {
+      ctrlHeldRef.current = e.ctrlKey;
+      setCtrlHeld(e.ctrlKey);
+    }
     pendingMouseRef.current = { clientX: e.clientX, clientY: e.clientY };
     if (mouseMoveRafRef.current === null) {
       mouseMoveRafRef.current = window.requestAnimationFrame(() => {
@@ -1110,14 +1407,15 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
         return;
       }
       if (isObjectPickStep(activeCommand)) {
-        // Object-pick step: pass raw world click coordinate so OSNAP never hijacks rim picks!
-        onCommandPoint(wp, pickTol);
+        // Object-pick step: pass raw world click coordinate so OSNAP never hijacks rim picks,
+        // while preserving Ctrl suppression for FILLET/CHAMFER corner inference!
+        onCommandPoint(wp, pickTol, e.ctrlKey ? { suppressConstraints: true } : undefined);
       } else {
         // Point-entry step: resolve snap freshly against THIS clicked pane's camera & honor one-shot OSNAP override!
         const cmdSnapDoc = buildSnapDoc(doc);
-        const freshSnap =
+        const freshSnap: SnapResult =
           typeof __FREE2DCAD_MUTANT_HARNESS__ !== 'undefined' && __FREE2DCAD_MUTANT_HARNESS__ && isMutantActive('M04_SNAP_DISABLED')
-            ? { point: wp, kind: null }
+            ? { point: wp, kind: null, label: '', guides: [] }
             : resolveSnap(
               wp,
               cmdSnapDoc,
@@ -1127,7 +1425,50 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
               undefined,
               hoveredLineRef.current,
             );
-        onCommandPoint(freshSnap.point, pickTol);
+        let commitPt = freshSnap.point;
+        let inferredPreviews: InferredConstraintPreview[] | undefined;
+        if (doc.settings.inferConstraints && !e.ctrlKey && !activeCommand.pointModifier) {
+          const validHoveredLine =
+            hoveredLineRef.current && doc.entities.some((ent) => ent.id === hoveredLineRef.current?.id)
+              ? hoveredLineRef.current
+              : null;
+          const freshInf = inferLiveDrawingConstraints({
+            commandName: activeCommand.name,
+            commandStep: activeCommand.step,
+            commandMode: activeCommand.mode,
+            commandNumbers: activeCommand.numbers,
+            commandPoints: activeCommand.points,
+            polyVerts: activeCommand.polyVerts,
+            basePoint: activeCommand.basePoint ?? null,
+            cursorWorld: wp,
+            snap: freshSnap,
+            startSnap: activeCommand.startSnap ?? null,
+            centerSnap: activeCommand.centerSnap ?? null,
+            startWasTyped: Boolean(activeCommand.startWasTyped),
+            centerWasTyped: Boolean(activeCommand.centerWasTyped),
+            doc,
+            zoom: paneCam.zoom,
+            suppressed: false,
+            suppressStartCoincident: Boolean(
+              activeCommand.suppressedVertices?.includes(
+                activeCommand.name === 'PLINE' && activeCommand.polyVerts && activeCommand.polyVerts.length > 0
+                  ? activeCommand.polyVerts.length - 1
+                  : 0,
+              ),
+            ),
+            accumulatedPreviews: activeCommand.inferredPreviews,
+            suppressedSegmentIndices: activeCommand.suppressedSegments,
+            suppressedVertexIndices: activeCommand.suppressedVertices,
+            hoveredLine: validHoveredLine,
+          });
+          commitPt = freshInf.point;
+          inferredPreviews = freshInf.inferred;
+        }
+        onCommandPoint(commitPt, pickTol, {
+          endSnap: freshSnap,
+          inferredPreviews,
+          suppressConstraints: e.ctrlKey,
+        });
       }
       trackedPoints.current = [];
       return;
@@ -1143,6 +1484,28 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
       setSelectionBox(null);
       return;
     }
+
+    // Interactive Constraint Badge click: edit dimensional value inline OR select/delete geometric constraint!
+    const badgeHit = findConstraintBadgeAtScreen(sp, targetPane);
+    if (badgeHit) {
+      setSelectedConstraintHit(badgeHit);
+      setBadgeEditError(null);
+      if (badgeHit.dimensional) {
+        const c = badgeHit.constraint;
+        setBadgeEditExpr(
+          c.expression?.trim() ||
+            c.parameterName?.trim() ||
+            (c.targetValue !== undefined ? String(c.targetValue) : ''),
+        );
+        window.setTimeout(() => {
+          badgeInputRef.current?.focus();
+          badgeInputRef.current?.select();
+        }, 0);
+      }
+      return;
+    }
+    setSelectedConstraintHit(null);
+    setBadgeEditError(null);
 
     // Check grip pick first (including Dynamic Block grips!)
     const grip = findGripAtScreen(sp, targetPane);
@@ -1346,22 +1709,164 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
       setSelectionBox(null);
       return;
     }
+    const sp = getLocalScreenPt(e);
+    // Right-clicking directly on a constraint badge selects it for instant edit/delete!
+    if (doc.activeSpace === 'model') {
+      const pane = getPaneAtScreen(sp);
+      const badgeHit = findConstraintBadgeAtScreen(sp, pane);
+      if (badgeHit) {
+        setSelectedConstraintHit(badgeHit);
+        setBadgeEditError(null);
+        if (badgeHit.dimensional) {
+          const c = badgeHit.constraint;
+          setBadgeEditExpr(
+            c.expression?.trim() ||
+              c.parameterName?.trim() ||
+              (c.targetValue !== undefined ? String(c.targetValue) : ''),
+          );
+        }
+        return;
+      }
+    }
     // FR-013: Classic AutoCAD right-click repeats last command immediately when enabled
     if (doc.settings.rightClickRepeat) {
       onFinishOrRepeat();
       return;
     }
-    const sp = getLocalScreenPt(e);
     setContextMenu({ x: sp.x, y: sp.y });
   };
 
-  const commitDynInput = () => {
+  const quickConstrainModel = useMemo(() => {
+    if (
+      !doc.settings.inferConstraints ||
+      doc.activeSpace !== 'model' ||
+      doc.activeTraceId ||
+      activeBeditBlock ||
+      activeCommand ||
+      activeGrip ||
+      selectedIds.size === 0 ||
+      selectedIds.size > 3
+    ) {
+      return null;
+    }
+    const entityById = new Map(doc.entities.map((e) => [e.id, e]));
+    // Preserve exact user pick order (crucial for 3-entity Symmetric!) and keep only constrainable geometry!
+    const entities: CadDocument['entities'] = [];
+    for (const id of selectedIds) {
+      const e = entityById.get(id);
+      if (!e || !isEntityVisible(e, doc) || isEntityLocked(e, doc)) continue;
+      if (isConstrainableEntity(e)) {
+        entities.push(e);
+      }
+    }
+    if (entities.length === 0) return null;
+    const options = computeApplicableConstraints(entities);
+    if (options.length === 0) return null;
+    const dof = (doc.constraints?.length ?? 0) > 0 ? getCachedParametricDof(doc) : null;
+    let status: 'none' | 'under' | 'full' | 'over' = 'none';
+    let remainingTotal = 0;
+    let hasConstrained = false;
+    for (const e of entities) {
+      const rep = dof?.entities[e.id];
+      if (!rep) continue;
+      hasConstrained = true;
+      remainingTotal += rep.remainingDof;
+      if (rep.status === 'over') status = 'over';
+      else if (status !== 'over' && rep.status === 'under') status = 'under';
+      else if (status === 'none' && rep.status === 'full') status = 'full';
+    }
+    const entityIds = entities.map((e) => e.id);
+    const entityIdSet = new Set(entityIds);
+    const hasAnyConstraint = (doc.constraints ?? []).some((c) => c.entityIds.some((id) => entityIdSet.has(id)));
+    return {
+      entities,
+      entityIds,
+      options,
+      status: hasConstrained ? status : 'none',
+      remainingTotal: Math.round(remainingTotal * 10) / 10,
+      hasAnyConstraint,
+    };
+    // Keyed on geometry/layers/constraints/parameters — never on `doc.camera`!
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [
+    doc.entities,
+    doc.layers,
+    doc.constraints,
+    doc.parameters,
+    doc.settings.inferConstraints,
+    doc.activeSpace,
+    doc.activeTraceId,
+    activeBeditBlock,
+    activeCommand,
+    activeGrip,
+    selectedIds,
+  ]);
+
+  const commitBadgeEdit = () => {
+    if (!selectedConstraintHit || !onUpdateConstraint) return;
+    const expr = badgeEditExpr.trim();
+    if (!expr) {
+      setBadgeEditError('Enter a value or formula');
+      return;
+    }
+    const num = Number(expr);
+    const isNumericLiteral = Number.isFinite(num);
+    const kind = selectedConstraintHit.constraint.kind;
+    if (isNumericLiteral && kind !== 'angle' && num <= 0) {
+      setBadgeEditError('Value must be > 0');
+      return;
+    }
+    const prevParam = selectedConstraintHit.constraint.parameterName?.trim();
+    const result = onUpdateConstraint(selectedConstraintHit.constraint.id, {
+      expression: expr,
+      targetValue: isNumericLiteral ? num : undefined,
+      // Only keep parameterName if the user kept the exact parameter reference; changing to a number or another formula clears stale labels!
+      parameterName: prevParam && expr === prevParam ? prevParam : undefined,
+    });
+    if (result === false) {
+      setBadgeEditError('Invalid or conflicting value');
+      return;
+    }
+    setBadgeEditError(null);
+    setSelectedConstraintHit(null);
+  };
+
+  const commitQuickDim = () => {
+    if (!quickDimPending || !quickConstrainModel || !onQuickApplyConstraint) return;
+    const expr = quickDimPending.value.trim();
+    if (!expr) {
+      setQuickDimPending({ ...quickDimPending, error: 'Enter a value' });
+      return;
+    }
+    const res = onQuickApplyConstraint('dimensional', quickDimPending.kind, quickConstrainModel.entityIds, expr);
+    if (res === false) {
+      setQuickDimPending({ ...quickDimPending, error: 'Invalid or conflicting value' });
+      return;
+    }
+    setQuickDimPending(null);
+  };
+
+  const commitDynInput = (suppressConstraints = false) => {
     if (!activeCommand?.basePoint || !onCommandInput) return;
     const rawDist = dynDist.trim();
     const rawAng = dynAng.trim();
-    // If user typed a non-numeric command keyword (e.g. "C" for Close or "U" for Undo), forward it directly!
-    if (rawDist && !Number.isFinite(Number(rawDist))) {
-      onCommandInput(rawDist);
+    // If user typed a non-numeric command keyword or arithmetic expression WITHOUT an explicit angle (e.g. "C", "U", "2*5"),
+    // forward it directly while preserving Ctrl suppression AND directional previews for LINE/PLINE expressions!
+    // When an explicit angle IS typed alongside an arithmetic distance (e.g. "2*5" + "90"), route through `@dist<ang` below!
+    const effectiveSuppress = suppressConstraints || ctrlHeld;
+    const isKeywordDist = Boolean(rawDist && parseNumberExpr(rawDist) === null);
+    if (isKeywordDist || (rawDist && !rawAng && !Number.isFinite(Number(rawDist)))) {
+      const exprMeta: CommandPointMeta | undefined = effectiveSuppress
+        ? { suppressConstraints: true }
+        : !activeCommand.pointModifier &&
+            doc.settings.inferConstraints &&
+            (activeCommand.name === 'LINE' || (activeCommand.name === 'PLINE' && activeCommand.mode !== 'arc'))
+          ? (() => {
+              const directionalPreviews = liveInference?.inferred?.filter((p) => p.kind !== 'coincident');
+              return directionalPreviews?.length ? { inferredPreviews: directionalPreviews } : undefined;
+            })()
+          : undefined;
+      onCommandInput(rawDist, exprMeta);
       setDynDist('');
       setDynAng('');
       setDynFieldFocused(null);
@@ -1371,13 +1876,89 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
       return;
     }
     const base = activeCommand.basePoint;
-    const livePt = snap ? snap.point : cursorWorld ?? base;
+    const livePt = liveInference ? liveInference.point : snap ? snap.point : cursorWorld ?? base;
     const curD = dist(base, livePt);
-    const curA = ((Math.atan2(livePt.y - base.y, livePt.x - base.x) * 180) / Math.PI + 360) % 360;
+    const ucsRotDeg = ((doc.ucs?.rotation || 0) * 180) / Math.PI;
+    const curAWorld = ((Math.atan2(livePt.y - base.y, livePt.x - base.x) * 180) / Math.PI + 360) % 360;
+    const curAUcs = ((curAWorld - ucsRotDeg) % 360 + 360) % 360;
     const dVal = rawDist ? Number(rawDist) : curD;
-    const aVal = rawAng ? Number(rawAng) : curA;
+    const aVal = rawAng ? Number(rawAng) : curAUcs;
+    const hasExprPolar =
+      (Boolean(rawDist) && !Number.isFinite(dVal)) || (Boolean(rawAng) && !Number.isFinite(aVal));
+    if (hasExprPolar) {
+      const dynMeta: CommandPointMeta | undefined =
+        !rawDist || !rawAng || effectiveSuppress
+          ? {
+              ...(!rawDist ? { skipAutoDimLength: true } : {}),
+              ...(!rawAng ? { skipAutoDimAngle: true } : {}),
+              ...(effectiveSuppress ? { suppressConstraints: true } : {}),
+            }
+          : undefined;
+      onCommandInput(`@${rawDist || curD}<${rawAng || curAUcs}`, dynMeta);
+      setDynDist('');
+      setDynAng('');
+      setDynFieldFocused(null);
+      setDynAnchor(null);
+      dynDistRef.current?.blur();
+      dynAngRef.current?.blur();
+      return;
+    }
     if (Number.isFinite(dVal) && Number.isFinite(aVal)) {
-      onCommandInput(`@${dVal}<${aVal}`);
+      // For LINE/PLINE with Live Constraints ON and only distance typed, use direct distance entry AND forward
+      // directional previews (e.g. H/V, hover-parallel), stripping ambient hover coincidences so typed length is preserved!
+      const isDirectNumericCmd =
+        (activeCommand.name === 'CIRCLE' &&
+          activeCommand.step === 1 &&
+          (!activeCommand.mode || activeCommand.mode === 'CR' || activeCommand.mode === 'CD')) ||
+        (activeCommand.name === 'RECTANG' &&
+          (activeCommand.mode === 'DIM_W' || activeCommand.mode === 'DIM_H' || activeCommand.mode === 'WAIT_R')) ||
+        (activeCommand.name === 'ARC' &&
+          activeCommand.step === 2 &&
+          (activeCommand.mode === 'SER' ||
+            activeCommand.mode === 'SEA' ||
+            activeCommand.mode === 'SCA' ||
+            activeCommand.mode === 'CSA' ||
+            activeCommand.mode === 'SCL' ||
+            activeCommand.mode === 'CSL'));
+      if (!rawDist && !rawAng && !activeCommand.pointModifier) {
+        const dynZoom = (liveCameraRef.current ?? doc.camera).zoom;
+        const commitPt = effectiveSuppress ? (snap ? snap.point : (cursorWorld ?? livePt)) : livePt;
+        onCommandPoint(commitPt, 10 / Math.max(dynZoom, 1e-6), {
+          endSnap: snap,
+          inferredPreviews: effectiveSuppress ? undefined : liveInference?.inferred,
+          suppressConstraints: effectiveSuppress,
+        });
+      } else if (rawDist && !rawAng && !activeCommand.pointModifier && isDirectNumericCmd) {
+        onCommandInput(String(dVal), effectiveSuppress ? { suppressConstraints: true } : undefined);
+      } else if (
+        rawDist &&
+        !rawAng &&
+        !activeCommand.pointModifier &&
+        doc.settings.inferConstraints &&
+        (activeCommand.name === 'LINE' || (activeCommand.name === 'PLINE' && activeCommand.mode !== 'arc'))
+      ) {
+        const directionalPreviews = effectiveSuppress
+          ? undefined
+          : liveInference?.inferred?.filter((p) => p.kind !== 'coincident');
+        onCommandInput(
+          String(dVal),
+          effectiveSuppress
+            ? { suppressConstraints: true }
+            : directionalPreviews?.length
+              ? { inferredPreviews: directionalPreviews }
+              : undefined,
+        );
+      } else {
+        const dynMeta: CommandPointMeta | undefined =
+          !rawDist || !rawAng || effectiveSuppress
+            ? {
+                ...(!rawDist ? { skipAutoDimLength: true } : {}),
+                ...(!rawAng ? { skipAutoDimAngle: true } : {}),
+                ...(effectiveSuppress ? { suppressConstraints: true } : {}),
+              }
+            : undefined;
+        onCommandInput(`@${dVal}<${aVal}`, dynMeta);
+      }
       setDynDist('');
       setDynAng('');
       setDynFieldFocused(null);
@@ -1414,8 +1995,10 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
         setCursorScreen(null);
         setCursorWorld(null);
         setSnap(null);
+        setLiveInference(null);
         setHoveredId(null);
         setHoveredGrip(null);
+        setHoveredConstraintId(null);
         if (panState.current) {
           panState.current = null;
           commitLiveCamera();
@@ -1476,6 +2059,20 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
           <div className="canvas-command-banner">
             <span className="cmd-badge">{activeCommand.name}</span>
             <span>{stripLeadingCommandName(activeCommand.name, activeCommand.prompt)}</span>
+            {doc.settings.inferConstraints &&
+              ['LINE', 'PLINE', 'RECTANG', 'CIRCLE', 'ARC'].includes(activeCommand.name) && (
+                <span
+                  className={`constr-live-pill${ctrlHeld ? ' paused' : ''}`}
+                  data-testid="canvas-constr-live-pill"
+                  title="Dynamic Live Constraints active — hold Ctrl to temporarily skip"
+                >
+                  {ctrlHeld
+                    ? 'CONSTR PAUSED'
+                    : liveInference && liveInference.inferred.length > 0
+                      ? `CONSTR: ${liveInference.inferred.map((x) => x.glyph).join(' ')}`
+                      : 'CONSTR ON · Ctrl: skip'}
+                </span>
+              )}
             <button type="button" className="cmd-cancel-x" onClick={onCancelCommand} title="Cancel (Esc)">
               ✕
             </button>
@@ -1579,7 +2176,10 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
               value={
                 dynFieldFocused === 'dist' || dynDist
                   ? dynDist
-                  : dist(activeCommand.basePoint, snap ? snap.point : cursorWorld).toFixed(doc.settings.precision)
+                  : dist(
+                      activeCommand.basePoint,
+                      liveInference ? liveInference.point : snap ? snap.point : cursorWorld,
+                    ).toFixed(doc.settings.precision)
               }
               onFocus={() => {
                 setDynFieldFocused('dist');
@@ -1603,7 +2203,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
                   e.preventDefault();
                   e.stopPropagation();
                   setDynAnchor(null);
-                  commitDynInput();
+                  commitDynInput(e.ctrlKey || ctrlHeld);
                 } else if (e.key === 'Escape') {
                   e.preventDefault();
                   e.stopPropagation();
@@ -1632,12 +2232,14 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
                 dynFieldFocused === 'ang' || dynAng
                   ? dynAng
                   : (
-                      ((Math.atan2(
-                        (snap ? snap.point : cursorWorld).y - activeCommand.basePoint.y,
-                        (snap ? snap.point : cursorWorld).x - activeCommand.basePoint.x,
-                      ) *
+                      (((((Math.atan2(
+                        (liveInference ? liveInference.point : snap ? snap.point : cursorWorld).y - activeCommand.basePoint.y,
+                        (liveInference ? liveInference.point : snap ? snap.point : cursorWorld).x - activeCommand.basePoint.x,
+                      ) -
+                        (doc.ucs?.rotation || 0)) *
                         180) /
-                        Math.PI +
+                        Math.PI) %
+                        360) +
                         360) %
                       360
                     ).toFixed(1)
@@ -1664,7 +2266,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
                   e.preventDefault();
                   e.stopPropagation();
                   setDynAnchor(null);
-                  commitDynInput();
+                  commitDynInput(e.ctrlKey || ctrlHeld);
                 } else if (e.key === 'Escape') {
                   e.preventDefault();
                   e.stopPropagation();
@@ -1742,6 +2344,206 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
               {label} <span>{cmd}</span>
             </button>
           ))}
+        </div>
+      )}
+
+      {/* Interactive Inline Constraint Badge Editor / Delete Popover (dynamically anchored across pan/zoom!) */}
+      {selectedConstraintHit && doc.activeSpace === 'model' && (() => {
+        const liveScreenAnchor = paneWorldToScreen(selectedConstraintHit.anchorWorld, getActivePane());
+        const popLeft = Math.min(Math.max(8, liveScreenAnchor.x + 8), Math.max(8, size.width - 260));
+        const popTop = Math.min(Math.max(8, liveScreenAnchor.y + 4), Math.max(8, size.height - 96));
+        return (
+        <div
+          className="constraint-inline-popover"
+          data-testid="constraint-inline-popover"
+          style={{ left: popLeft, top: popTop }}
+          onMouseDown={(e) => e.stopPropagation()}
+          onMouseMove={(e) => e.stopPropagation()}
+        >
+          {selectedConstraintHit.dimensional ? (
+            <>
+              <div className="constraint-inline-row">
+                <span className="constraint-inline-kind">{selectedConstraintHit.constraint.kind}</span>
+                <input
+                  ref={badgeInputRef}
+                  className="constraint-inline-input"
+                  aria-label="Constraint value or formula"
+                  value={badgeEditExpr}
+                  placeholder="value / formula"
+                  style={badgeEditError ? { borderColor: '#f87171' } : undefined}
+                  onChange={(e) => {
+                    setBadgeEditExpr(e.target.value);
+                    if (badgeEditError) setBadgeEditError(null);
+                  }}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') {
+                      e.preventDefault();
+                      e.stopPropagation();
+                      commitBadgeEdit();
+                    } else if (e.key === 'Escape') {
+                      e.preventDefault();
+                      e.stopPropagation();
+                      setBadgeEditError(null);
+                      setSelectedConstraintHit(null);
+                    }
+                  }}
+                />
+                <button type="button" className="mini-btn accent" onClick={commitBadgeEdit} title="Apply & Solve (Enter)">
+                  OK
+                </button>
+                {onDeleteConstraint && (
+                  <button
+                    type="button"
+                    className="mini-btn danger"
+                    onClick={() => {
+                      onDeleteConstraint(selectedConstraintHit.constraint.id);
+                      setBadgeEditError(null);
+                      setSelectedConstraintHit(null);
+                    }}
+                    title="Delete Constraint"
+                  >
+                    ×
+                  </button>
+                )}
+              </div>
+              {badgeEditError && (
+                <div style={{ color: '#f87171', fontSize: 10, marginTop: 3, paddingLeft: 2 }}>
+                  {badgeEditError}
+                </div>
+              )}
+            </>
+          ) : (
+            <div className="constraint-inline-row">
+              <span className="constraint-inline-kind">
+                {selectedConstraintHit.text} {selectedConstraintHit.constraint.kind}
+              </span>
+              {onDeleteConstraint && (
+                <button
+                  type="button"
+                  className="mini-btn danger"
+                  onClick={() => {
+                    onDeleteConstraint(selectedConstraintHit.constraint.id);
+                    setBadgeEditError(null);
+                    setSelectedConstraintHit(null);
+                  }}
+                  title="Delete Constraint (Del)"
+                >
+                  Delete ×
+                </button>
+              )}
+            </div>
+          )}
+        </div>
+        );
+      })()}
+
+      {/* Contextual Floating Quick-Constrain Bar (visible when Live Constraints ON and 1-3 entities selected) */}
+      {quickConstrainModel && onQuickApplyConstraint && (
+        <div
+          className="quick-constrain-bar"
+          data-testid="quick-constrain-bar"
+          onMouseDown={(e) => e.stopPropagation()}
+          onMouseMove={(e) => e.stopPropagation()}
+        >
+          <span
+            className={`qc-dof-pill ${quickConstrainModel.status}`}
+            title="Parametric Degrees of Freedom status for selection"
+          >
+            {quickConstrainModel.status === 'full'
+              ? '✓ Full'
+              : quickConstrainModel.status === 'over'
+                ? '⚠ Over'
+                : quickConstrainModel.status === 'under'
+                  ? `DOF ${quickConstrainModel.remainingTotal}`
+                  : `${quickConstrainModel.entities.length} sel`}
+          </span>
+
+          {quickDimPending ? (
+            <div className="qc-dim-inline">
+              <span className="constraint-inline-kind">{quickDimPending.label}:</span>
+              <input
+                ref={quickDimInputRef}
+                className="constraint-inline-input"
+                aria-label="Quick constraint value"
+                value={quickDimPending.value}
+                style={quickDimPending.error ? { borderColor: '#f87171' } : undefined}
+                title={quickDimPending.error ?? undefined}
+                onChange={(e) => setQuickDimPending({ ...quickDimPending, value: e.target.value, error: null })}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    commitQuickDim();
+                  } else if (e.key === 'Escape') {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    setQuickDimPending(null);
+                  }
+                }}
+              />
+              <button type="button" className="mini-btn accent" onClick={commitQuickDim}>
+                Apply
+              </button>
+              <button type="button" className="mini-btn" onClick={() => setQuickDimPending(null)}>
+                ✕
+              </button>
+            </div>
+          ) : (
+            <>
+              {quickConstrainModel.options.map((opt) => (
+                <button
+                  key={`${opt.category}-${opt.kind}`}
+                  type="button"
+                  className={`qc-btn ${opt.category === 'dimensional' ? 'dim' : ''}`}
+                  title={`${opt.label} constraint`}
+                  onClick={() => {
+                    if (opt.category === 'geometric') {
+                      onQuickApplyConstraint('geometric', opt.kind, quickConstrainModel.entityIds);
+                    } else {
+                      const measured = measureConstraintDefaultValue(
+                        opt.kind as Parameters<typeof measureConstraintDefaultValue>[0],
+                        quickConstrainModel.entities,
+                      );
+                      setQuickDimPending({
+                        kind: opt.kind,
+                        label: opt.label,
+                        value:
+                          measured !== null && Number.isFinite(measured)
+                            ? String(Number(measured.toFixed(doc.settings.precision)))
+                            : '100',
+                      });
+                      window.setTimeout(() => {
+                        quickDimInputRef.current?.focus();
+                        quickDimInputRef.current?.select();
+                      }, 0);
+                    }
+                  }}
+                >
+                  <span className="qc-glyph">{opt.glyph}</span>
+                  <span>{opt.shortLabel}</span>
+                </button>
+              ))}
+              <span className="qc-sep" />
+              <button
+                type="button"
+                className="qc-btn"
+                title="Auto-Constrain selected objects"
+                onClick={() => onRunCommand('AUTOCONSTRAINT')}
+              >
+                Auto
+              </button>
+              {quickConstrainModel.hasAnyConstraint && (
+                <button
+                  type="button"
+                  className="qc-btn danger"
+                  title="Remove constraints from selected objects"
+                  onClick={() => onRunCommand('DELCONSTRAINT')}
+                >
+                  Clear
+                </button>
+              )}
+            </>
+          )}
         </div>
       )}
     </div>

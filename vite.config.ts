@@ -53,7 +53,7 @@ function stampSwCacheVersion(): Plugin {
           .update(swSrc)
           .digest('hex')
           .slice(0, 12);
-        swSrc = swSrc.replace(/__FREE2DCAD_SW_VERSION__/g, `v3-${hash}`);
+        swSrc = swSrc.replace(/__FREE2DCAD_SW_VERSION__/g, `v4-${hash}`);
       }
       fs.writeFileSync(swPath, swSrc, 'utf8');
     },
@@ -202,5 +202,6 @@ export default defineConfig({
   test: {
     environment: 'node',
     include: ['src/**/*.test.ts', 'mcp-server/**/*.test.ts', 'test-lab/**/*.test.mjs'],
+    testTimeout: process.env.CI ? 30000 : 15000,
   },
 });

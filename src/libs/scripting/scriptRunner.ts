@@ -5,13 +5,16 @@ import {
   resolveCommandName,
   routeAndProtectActiveTrace,
 } from '@core/index';
+import { hasCollapsedConstrainedEntity } from '@parametric/index';
 import {
   ActiveCommandState,
   applyDraftingToggle,
+  clearCommandPointModifier,
   CommandActionResult,
   DRAFTING_TOGGLE_COMMANDS,
   handleCommandInput,
   startCommand,
+  syncCommandStateWithDoc,
 } from '../../engine/commandRunner';
 import {
   finalizeScriptDocMutation,
@@ -525,11 +528,20 @@ export function runCadScript(
           logs.push('TRACE mode active: base drawing is protected (read-only). Exit Trace to edit base geometry.');
         } else {
           const finalDoc = finalizeScriptDocMutation(prev, traceRes.doc);
-          if (res.pushUndo !== false) {
-            pushUndoSnapshot(prev);
-            mutationSeq++;
+          if (finalDoc === prev && traceRes.doc !== prev) {
+            blockedByTrace = true;
+            logs.push(
+              hasCollapsedConstrainedEntity(prev, traceRes.doc, false)
+                ? 'Edit rejected: constrained geometry cannot collapse to zero length or radius.'
+                : 'Edit rejected: constrained geometry could not be satisfied.',
+            );
+          } else {
+            if (res.pushUndo !== false) {
+              pushUndoSnapshot(prev);
+              mutationSeq++;
+            }
+            currentDoc = finalDoc;
           }
-          currentDoc = finalDoc;
         }
       }
     }
@@ -548,7 +560,11 @@ export function runCadScript(
       requestedActions.push(res.exportAction);
       requestedHostActionsRaw.push({ action: res.exportAction, doc: currentDoc, seq: mutationSeq });
     }
-    activeState = res.nextState;
+    if (!blockedByTrace || res.nextState === null) {
+      activeState = syncCommandStateWithDoc(res.nextState, currentDoc);
+    } else if (activeState?.pointModifier) {
+      activeState = clearCommandPointModifier(activeState);
+    }
     if (activeState === null && suspendedStack.length > 0) {
       activeState = suspendedStack.pop()!;
     }

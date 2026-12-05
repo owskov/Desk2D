@@ -79,15 +79,25 @@ if (fs.existsSync(cargoTomlPath)) {
 
 console.log(`
 Next release steps for v${next}:
-  1. Update CHANGELOG.md and RELEASE_NOTES.md with changes for v${next}.
+  1. Sync version & highlights in CHANGELOG.md, RELEASE_NOTES.md, website/site.config.json, and website/content/releases.json.
   2. Run verification gates:
+       npm run check-secrets
        npm run typecheck
        npm test
        npm run check-licenses
+       npm run build:ai
+       npm run build
   3. Build & package clean v1 Windows release ZIP:
        npm run release:package
   4. Commit and create annotated Git tag:
        git add -A
        git commit -m "chore(release): prepare v${next}"
        git tag -a v${next} -m "Release v${next}"
+  5. Build & verify online edition (desk2d.com + /app/ + GPL source):
+       npm --prefix website run build:all
+       npm --prefix website run test:audit
+       npm --prefix website run test:feedback
+  6. Push main & tag (triggers GitHub Release + Cloudflare Pages deploy), then verify live production:
+       git push origin main --follow-tags
+       npm run release:verify-live -- --expect-commit $(git rev-parse HEAD)
 `);

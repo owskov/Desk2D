@@ -34,6 +34,25 @@
   ],
   "items": [
     {
+      "id": "core-drafting-v2-essentials",
+      "category": "draw",
+      "persona": "occasional",
+      "featured": false,
+      "since": "1.0.0-beta.2",
+      "status": "shipped",
+      "commands": ["TILEDPLOT", "IMAGETRACE", "PDFATTACH", "STDPART", "GEAR", "LANGUAGE", "FEEDBACK"],
+      "en": {
+        "title": "1:1 tiled PDF printing, raster-to-vector trace, standard parts & EN/DA UI",
+        "summary": "Print full-scale 1:1 templates across tiled A4/A3 sheets with overlap & crop marks (TILEDPLOT), trace raster images into editable vectors (IMAGETRACE), attach/clip PDF underlays, generate ISO bolts/nuts/gears (STDPART, GEAR), switch UI between English and Danish (LANGUAGE), and send privacy-first in-app feedback (FEEDBACK).",
+        "audience": "All 2D CAD users & makers"
+      },
+      "da": {
+        "title": "1:1 fliseprint til PDF, billedsporing, standarddele & dansk/engelsk UI",
+        "summary": "Udskriv 1:1 skabeloner fordelt på A4/A3-ark med overlap og pasmærker (TILEDPLOT), spor rasterbilleder til redigerbare vektorer (IMAGETRACE), vedhæft/klip PDF-underlag, generér ISO-bolte/møtrikker/tandhjul (STDPART, GEAR), skift brugerfladen mellem dansk og engelsk (LANGUAGE), og send privatlivsvenlig feedback direkte i appen (FEEDBACK).",
+        "audience": "Alle 2D CAD-brugere & makers"
+      }
+    },
+    {
       "id": "lt-workflow-essentials",
       "category": "draw",
       "persona": "lt",

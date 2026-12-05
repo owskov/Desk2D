@@ -208,14 +208,54 @@ function checkLocaleParity(a, b, p = '') {
 checkLocaleParity(locales.en, locales.da);
 
 // Validate all command chips referenced in homepage locales exist in commands.ts
+// AND automatically compute Preview/Experimental maturity from featureRegistry.ts
+function classifyMaturity(cmds = [], extraText = '') {
+  const listed = Array.isArray(cmds) ? cmds : [];
+  const previewSet = new Set(listed.filter((cmd) => featureReg.previewCommands.has(cmd)));
+  const coreCount = listed.filter((cmd) => !featureReg.previewCommands.has(cmd)).length;
+  if (extraText) {
+    const tokens = String(extraText).match(/\b[A-Z][A-Z0-9]{2,}\b/g) || [];
+    for (const tok of tokens) {
+      if (featureReg.previewCommands.has(tok)) previewSet.add(tok);
+    }
+  }
+  const previewList = [...previewSet];
+  const maturity = previewList.length === 0
+    ? 'core'
+    : (listed.length > 0 && coreCount === 0 ? 'preview' : (listed.length === 0 ? 'mixed' : 'mixed'));
+  return { _previewCommands: previewList, _maturity: maturity };
+}
+
+let autoGatedTabs = 0;
+let autoGatedWishes = 0;
+let autoGatedVideos = 0;
 for (const l of ['en', 'da']) {
   const loc = locales[l];
+  // Hard build gate: hero copy must never advertise a preview-gated command token as default-on
+  for (const hk of ['ledeBoth', 'ledeDemo', 'ledeDl', 'ledePre']) {
+    const txt = String(loc.hero?.[hk] || '');
+    const leaked = (txt.match(/\b[A-Z][A-Z0-9]{2,}\b/g) || []).filter((tok) => featureReg.previewCommands.has(tok));
+    if (leaked.length > 0) {
+      fail(`locales/${l}.json: hero.${hk} references preview-gated command(s) [${[...new Set(leaked)].join(', ')}] — keep hero focused on Core 2D or describe Preview modules cleanly`);
+    }
+  }
+  for (const card of loc.s1.cards || []) {
+    Object.assign(card, classifyMaturity([], card.body));
+  }
   for (const tab of loc.s2.tabs) {
     for (const cmd of tab.cmds) if (!commandSet.has(cmd)) fail(`locales/${l}.json: s2.tabs[${tab.id}] references unknown command "${cmd}"`);
+    Object.assign(tab, classifyMaturity(tab.cmds, tab.body));
+    if (l === 'en' && tab._maturity !== 'core') autoGatedTabs++;
   }
   for (const cmd of loc.s2.woodCmds) if (!commandSet.has(cmd)) fail(`locales/${l}.json: s2.woodCmds references unknown command "${cmd}"`);
+  const woodMeta = classifyMaturity(loc.s2.woodCmds, `${loc.s2.woodBodyLive || ''} ${loc.s2.woodBodyPre || ''}`);
+  loc.s2._woodPreviewCommands = woodMeta._previewCommands;
+  loc.s2._woodMaturity = woodMeta._maturity;
+
   for (const w of loc.s3.wishes) {
     for (const cmd of w.cmds) if (!commandSet.has(cmd)) fail(`locales/${l}.json: s3.wishes "${w.title}" references unknown command "${cmd}"`);
+    Object.assign(w, classifyMaturity(w.cmds, w.body));
+    if (l === 'en' && w._maturity !== 'core') autoGatedWishes++;
   }
 }
 
@@ -249,6 +289,8 @@ for (const v of videosData.videos || []) {
   for (const cmd of v.commands || []) {
     if (!commandSet.has(cmd)) fail(`content/videos.json: "${v.slug}" references unknown command "${cmd}" (not in commands.ts)`);
   }
+  Object.assign(v, classifyMaturity(v.commands || [], v.en?.summary || ''));
+  if (v._maturity !== 'core') autoGatedVideos++;
   for (const l of ['en', 'da']) {
     const loc = v[l];
     if (!loc || !String(loc.title || '').trim() || !String(loc.summary || '').trim() || !String(loc.figCap || '').trim() || !String(loc.aria || '').trim() || !Array.isArray(loc.steps) || loc.steps.length === 0) {
@@ -646,7 +688,7 @@ fs.writeFileSync(path.join(DIST, 'assets', cssName), css);
 fs.writeFileSync(path.join(DIST, 'assets', jsName), js);
 fs.writeFileSync(path.join(DIST, 'assets', fbJsName), fbJs);
 
-const vars = { ...config, stats };
+const vars = { ...config, stats, _previewCommands: [...featureReg.previewCommands] };
 
 function writePage(outRel, rawHtml) {
   let html = rawHtml
@@ -800,8 +842,17 @@ for (const file of appFiles) {
     if (COOKIE_ACCESS.test(text)) problems.push(`${name}: uses document.cookie`);
     if (/\bcookieStore\b/.test(text)) problems.push(`${name}: uses cookieStore (the Cookie Store API)`);
     if (text.includes('free2dcad_ai_settings_v1')) problems.push(`${name}: contains the AI assistant (online app must be the clean v1 build)`);
-    for (const m of text.matchAll(/["'`](?:https?:)?\/\/([a-z0-9.-]+\.[a-z]{2,})/gi)) {
-      if (!/^(www\.w3\.org|react\.dev)$/i.test(m[1])) problems.push(`${name}: references ${m[1]}`);
+    for (const m of text.matchAll(/["'`]((?:https?:)?\/\/([a-z0-9.-]+\.[a-z]{2,})[^\s"'`<>]*)/gi)) {
+      const fullUrl = m[1];
+      const host = m[2];
+      // Static ISO/PDF-A XMP XML namespace URIs (never fetched; identical in nature to xmlns="http://www.w3.org/2000/svg")
+      const isStaticXmlNamespace =
+        /^http:\/\/(purl\.org\/dc\/elements\/1\.1\/|ns\.adobe\.com\/(xap\/1\.0|pdf\/1\.3)\/)$/i.test(fullUrl);
+      // First-party opt-in feedback endpoint used by packaged Tauri desktop builds (never called on web /app/ or in the background)
+      const isFirstPartyFeedbackEndpoint = fullUrl === 'https://desk2d.com/api/feedback';
+      if (!/^(www\.w3\.org|react\.dev)$/i.test(host) && !isStaticXmlNamespace && !isFirstPartyFeedbackEndpoint) {
+        problems.push(`${name}: references ${host}`);
+      }
     }
   }
 }
@@ -921,6 +972,17 @@ if (demoUrl) {
     for (const k of ['default-src', 'script-src', 'object-src', 'base-uri']) if (!d.has(k)) problems.push(`_headers: ${p} app CSP must set ${k}`);
     if (p !== `${demoUrl}sw.js`) exact(d, { 'frame-ancestors': "'none'", 'form-action': "'none'", 'object-src': "'none'" }, p);
   }
+  const swHeaders = effectiveHeaders(headerRules, `${demoUrl}sw.js`);
+  const swCache = (swHeaders.get('cache-control') || '').toLowerCase();
+  for (const directive of ['no-cache', 'no-store', 'must-revalidate']) {
+    if (!swCache.includes(directive)) {
+      problems.push(`_headers: ${demoUrl}sw.js Cache-Control must include "${directive}" (gets "${swCache || 'nothing'}") so Cloudflare/browsers never serve a stale service worker`);
+    }
+  }
+  const swCdnCache = (swHeaders.get('cdn-cache-control') || '').toLowerCase();
+  if (!swCdnCache.includes('no-store')) {
+    problems.push(`_headers: ${demoUrl}sw.js CDN-Cache-Control must include "no-store" (gets "${swCdnCache || 'nothing'}")`);
+  }
 }
 const FEEDBACK_SITE = {
   'default-src': "'none'", 'script-src': "'self'", 'style-src': "'self'", 'img-src': "'self' blob:", 'media-src': "'none'", 'font-src': "'self'",
@@ -959,7 +1021,7 @@ checkSourceOfferMatchesPublisher();
 const kb = (n) => `${(n / 1024).toFixed(1)} kB`;
 const total = files.reduce((s, f) => s + fs.statSync(f).size, 0);
 console.log(`✔ Derived clean catalog stats from commands.ts: ${stats.commands} commands (${stats.coreCommands} core, ${stats.previewCommands} preview), ${stats.aliases} aliases`);
-console.log(`✔ Synced featureRegistry.ts (${featureReg.graduatedGroups.size} graduated, ${featureReg.previewGroups.size} preview groups; ${autoGatedCompareRows} compare row(s) auto-marked Preview/Experimental)`);
+console.log(`✔ Synced featureRegistry.ts (${featureReg.graduatedGroups.size} graduated, ${featureReg.previewGroups.size} preview groups; ${autoGatedCompareRows} compare rows, ${autoGatedTabs}/${locales.en.s2.tabs.length} trade tabs, ${autoGatedWishes}/${locales.en.s3.wishes.length} wishes, ${autoGatedVideos}/${(videosData.videos || []).length} videos auto-marked Preview/Experimental)`);
 if (appFiles.length) console.log(`✔ Online app published at ${demoUrl} (${appFiles.length} files)`);
 console.log(`✔ Built ${files.length} bilingual site files (EN + DA: home, /features/, /changelog/, /feedback/) into website/dist (${kb(total)} total)`);
 console.log('✔ Privacy audit passed: no third-party requests, no cookies, no web storage, no inline scripts/styles');

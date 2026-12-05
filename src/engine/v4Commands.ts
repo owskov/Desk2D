@@ -18,6 +18,7 @@ import {
   makeBaseProps,
   multiWindowStretch,
   offsetEntitySymmetric,
+  parseNumberExpr,
   pickBestEntity,
   refreshLiveWorksheet,
   renameAnonymousBlocks,
@@ -35,7 +36,11 @@ import {
   updateSmartFilletRadius,
 } from '@core/index';
 import { evaluateFieldText } from '@scripting/index';
-import { analyzeParametricDof } from '@parametric/index';
+import {
+  analyzeParametricDof,
+  curveEditPreflightFails,
+  resolveCoincidentPointIndices,
+} from '@parametric/index';
 import { calibrateEntitiesBy2Points, simplifyImportedMicroSegments } from '@export/index';
 import {
   applyDogBoneFillets,
@@ -155,10 +160,29 @@ export function tryStartV4Command(
         return (e?.type === 'arc' || e?.type === 'line') && Boolean(e.filletMemory);
       });
       if (selFillet) {
-        const check = restoreFilletOrChamferCorner(doc, selFillet);
+        const resolvePairFast = (a: CadEntity, b: CadEntity, inc: boolean): [number, number] =>
+          resolveCoincidentPointIndices(a, b, undefined, undefined, undefined, inc);
+        const check = restoreFilletOrChamferCorner(doc, selFillet, resolvePairFast);
+        if (check.blockedByFix) {
+          return {
+            nextState: null,
+            logs: ['RESTORECORNER: Parametric FIX constraint prevents restoring anchored corner.'],
+          };
+        }
+        if (check.restored) {
+          const targetEnt = doc.entities.find((x) => x.id === selFillet);
+          const mem = targetEnt && (targetEnt.type === 'arc' || targetEnt.type === 'line') ? targetEnt.filletMemory : undefined;
+          const touched = mem ? [mem.line1Id, mem.line2Id] : [];
+          if (touched.length > 0 && curveEditPreflightFails(doc, check.doc, touched)) {
+            return {
+              nextState: null,
+              logs: ['RESTORECORNER: Rejected because retained parametric constraints could not be satisfied.'],
+            };
+          }
+        }
         return {
           nextState: null,
-          docPatch: check.restored ? (d) => restoreFilletOrChamferCorner(d, selFillet).doc : undefined,
+          docPatch: check.restored ? (d) => restoreFilletOrChamferCorner(d, selFillet, resolvePairFast).doc : undefined,
           pushUndo: check.restored,
           selection: check.restored ? new Set() : undefined,
           logs: [
@@ -883,10 +907,27 @@ export function tryHandleV4CommandPoint(
     case 'RESTORECORNER': {
       const ent = pickBestEntity(doc, worldPt, pickTol, (e) => (e.type === 'arc' || e.type === 'line') && Boolean(e.filletMemory));
       if (!ent) return { nextState: state, logs: ['RESTORECORNER: No smart fillet/chamfer picked.'] };
-      const check = restoreFilletOrChamferCorner(doc, ent.id);
+      const resolvePairFast = (a: CadEntity, b: CadEntity, inc: boolean): [number, number] =>
+        resolveCoincidentPointIndices(a, b, undefined, undefined, undefined, inc);
+      const check = restoreFilletOrChamferCorner(doc, ent.id, resolvePairFast);
+      if (check.blockedByFix) {
+        return {
+          nextState: null,
+          logs: ['RESTORECORNER: Parametric FIX constraint prevents restoring anchored corner.'],
+        };
+      }
+      if (check.restored && (ent.type === 'arc' || ent.type === 'line') && ent.filletMemory) {
+        const touched = [ent.filletMemory.line1Id, ent.filletMemory.line2Id];
+        if (curveEditPreflightFails(doc, check.doc, touched)) {
+          return {
+            nextState: null,
+            logs: ['RESTORECORNER: Rejected because retained parametric constraints could not be satisfied.'],
+          };
+        }
+      }
       return {
         nextState: null,
-        docPatch: check.restored ? (d) => restoreFilletOrChamferCorner(d, ent.id).doc : undefined,
+        docPatch: check.restored ? (d) => restoreFilletOrChamferCorner(d, ent.id, resolvePairFast).doc : undefined,
         pushUndo: check.restored,
         logs: [check.restored ? 'RESTORECORNER: Restored original intersecting corner.' : 'RESTORECORNER: Original source lines missing.'],
       };
@@ -1136,13 +1177,40 @@ export function tryHandleV4CommandInput(
 
     case 'FILLETRAD': {
       if (state.step === 1 && state.entityIds?.[0]) {
-        const newR = Number(rawInput.trim());
-        if (!(newR >= 0)) return { nextState: state, logs: ['FILLETRAD: Enter a non-negative radius.'] };
+        const trimmed = rawInput.trim();
+        const parsedR = trimmed === '' ? null : parseNumberExpr(trimmed);
+        const newR = parsedR === null ? Number.NaN : parsedR;
+        if (!Number.isFinite(newR) || newR < 0) return { nextState: state, logs: ['FILLETRAD: Enter a non-negative radius.'] };
         const fid = state.entityIds[0];
-        const check = updateSmartFilletRadius(doc, fid, newR);
+        const resolvePairFast = (a: CadEntity, b: CadEntity, inc: boolean): [number, number] =>
+          resolveCoincidentPointIndices(a, b, undefined, undefined, undefined, inc);
+        const check = updateSmartFilletRadius(doc, fid, newR, resolvePairFast);
+        if (check.blockedByFix) {
+          return {
+            nextState: null,
+            logs: ['FILLETRAD: Parametric FIX constraint prevents editing anchored fillet.'],
+          };
+        }
+        if (check.unchanged) {
+          return {
+            nextState: null,
+            logs: [`FILLETRAD: Fillet already has radius ${newR}.`],
+          };
+        }
+        if (check.updated) {
+          const targetEnt = doc.entities.find((x) => x.id === fid);
+          const mem = targetEnt?.type === 'arc' ? targetEnt.filletMemory : undefined;
+          const touched = mem ? [fid, mem.line1Id, mem.line2Id] : [fid];
+          if (curveEditPreflightFails(doc, check.doc, touched)) {
+            return {
+              nextState: null,
+              logs: ['FILLETRAD: Rejected because retained parametric constraints could not be satisfied.'],
+            };
+          }
+        }
         return {
           nextState: null,
-          docPatch: check.updated ? (d) => updateSmartFilletRadius(d, fid, newR).doc : undefined,
+          docPatch: check.updated ? (d) => updateSmartFilletRadius(d, fid, newR, resolvePairFast).doc : undefined,
           pushUndo: check.updated,
           logs: [check.updated ? `FILLETRAD: Updated smart fillet radius to ${newR}.` : 'FILLETRAD: Could not rebuild fillet with that radius.'],
         };

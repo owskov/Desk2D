@@ -5471,104 +5471,110 @@ export function explodeEntity(entity: CadEntity, doc: CadDocument): CadEntity[] 
   return null;
 }
 
-/** AutoCAD JOIN: connect touching lines, arcs, and open polylines into continuous LWPolylines! */
+/** AutoCAD JOIN: connect touching lines, arcs, and open polylines into continuous LWPolylines in O(N)! */
 export function joinEntities(
   entities: readonly CadEntity[],
   tol = 1e-3,
   closedOnly = false,
-): { joined: PolylineEntity[]; consumedIds: Set<string> } {
-  interface ChainSeg {
-    start: Point2D;
-    end: Point2D;
-    bulge: number;
-  }
-  interface ChainPiece {
-    sourceId: string;
-    start: Point2D;
-    end: Point2D;
-    segs: ChainSeg[];
-    template: CadEntity;
-  }
-
-  const reversePiece = (p: ChainPiece): ChainPiece => ({
-    ...p,
-    start: p.end,
-    end: p.start,
-    segs: p.segs
-      .slice()
-      .reverse()
-      .map((s) => ({ start: s.end, end: s.start, bulge: -s.bulge })),
-  });
-
-  const pieces: ChainPiece[] = [];
-  for (const e of entities) {
-    if (e.type === 'line') {
-      pieces.push({
-        sourceId: e.id,
-        start: e.p1,
-        end: e.p2,
-        segs: [{ start: e.p1, end: e.p2, bulge: 0 }],
-        template: e,
-      });
-    } else if (e.type === 'arc') {
-      const { start, end } = arcEndpoints(e);
-      const bulge = arcToBulge(e.startAngle, e.endAngle, !!e.clockwise);
-      pieces.push({
-        sourceId: e.id,
-        start,
-        end,
-        segs: [{ start, end, bulge }],
-        template: e,
-      });
-    } else if (e.type === 'polyline' && !e.closed) {
-      const dec = decomposePolyline(e.vertices, false);
-      if (dec.length === 0) continue;
-      // Keep an open polyline as ONE atomic chain piece (connecting only at its outer endpoints)
-      // so JOIN / Auto-Join never tears a multi-segment polyline apart or drops unconsumed branches!
-      const segs: ChainSeg[] = dec.map((pc) => ({
-        start: pc.p1,
-        end: pc.p2,
-        bulge: pc.kind === 'arc' ? arcToBulge(pc.arc.startAngle, pc.arc.endAngle, !!pc.arc.clockwise) : 0,
-      }));
-      pieces.push({
-        sourceId: e.id,
-        start: segs[0].start,
-        end: segs[segs.length - 1].end,
-        segs,
-        template: e,
-      });
-    }
-  }
-
-  if (pieces.length < 2) return { joined: [], consumedIds: new Set() };
-
-  const emitJoinedPolyline = (chain: ChainPiece[], closed: boolean, joinedOut: PolylineEntity[], consumedOut: Set<string>) => {
-    const allSegs: ChainSeg[] = chain.flatMap((c) => c.segs);
-    const vertices: PolylineVertex[] = allSegs.map((s) => ({
-      x: s.start.x,
-      y: s.start.y,
-      bulge: s.bulge || undefined,
-    }));
-    if (!closed) {
-      const last = allSegs[allSegs.length - 1];
-      vertices.push({ x: last.end.x, y: last.end.y });
-    }
-    const tmpl = chain[0].template;
-    joinedOut.push({
-      id: createId(),
-      type: 'polyline',
-      layer: tmpl.layer,
-      color: tmpl.color,
-      linetype: tmpl.linetype,
-      lineweight: tmpl.lineweight,
-      ltscale: tmpl.ltscale,
-      vertices,
-      closed,
-    });
-    for (const c of chain) consumedOut.add(c.sourceId);
-  };
-
+): { joined: PolylineEntity[]; consumedIds: Set<string>; consumedIdsByChain: Set<string>[] } {
   if (closedOnly) {
+    interface ChainSeg {
+      start: Point2D;
+      end: Point2D;
+      bulge: number;
+    }
+    interface ChainPiece {
+      sourceId: string;
+      start: Point2D;
+      end: Point2D;
+      segs: ChainSeg[];
+      template: CadEntity;
+    }
+
+    const reversePiece = (p: ChainPiece): ChainPiece => ({
+      ...p,
+      start: p.end,
+      end: p.start,
+      segs: p.segs
+        .slice()
+        .reverse()
+        .map((s) => ({ start: s.end, end: s.start, bulge: -s.bulge })),
+    });
+
+    const pieces: ChainPiece[] = [];
+    for (const e of entities) {
+      if (e.type === 'line') {
+        pieces.push({
+          sourceId: e.id,
+          start: e.p1,
+          end: e.p2,
+          segs: [{ start: e.p1, end: e.p2, bulge: 0 }],
+          template: e,
+        });
+      } else if (e.type === 'arc') {
+        const { start, end } = arcEndpoints(e);
+        const bulge = arcToBulge(e.startAngle, e.endAngle, !!e.clockwise);
+        pieces.push({
+          sourceId: e.id,
+          start,
+          end,
+          segs: [{ start, end, bulge }],
+          template: e,
+        });
+      } else if (e.type === 'polyline' && !e.closed) {
+        const dec = decomposePolyline(e.vertices, false);
+        if (dec.length === 0) continue;
+        // Keep an open polyline as ONE atomic chain piece (connecting only at its outer endpoints)
+        // so JOIN / Auto-Join never tears a multi-segment polyline apart or drops unconsumed branches!
+        const segs: ChainSeg[] = dec.map((pc) => ({
+          start: pc.p1,
+          end: pc.p2,
+          bulge: pc.kind === 'arc' ? arcToBulge(pc.arc.startAngle, pc.arc.endAngle, !!pc.arc.clockwise) : 0,
+        }));
+        pieces.push({
+          sourceId: e.id,
+          start: segs[0].start,
+          end: segs[segs.length - 1].end,
+          segs,
+          template: e,
+        });
+      }
+    }
+
+    if (pieces.length < 2) return { joined: [], consumedIds: new Set(), consumedIdsByChain: [] };
+
+    const closedConsumedIdsByChain: Set<string>[] = [];
+    const emitJoinedPolyline = (chain: ChainPiece[], closed: boolean, joinedOut: PolylineEntity[], consumedOut: Set<string>) => {
+      const allSegs: ChainSeg[] = chain.flatMap((c) => c.segs);
+      const vertices: PolylineVertex[] = allSegs.map((s) => ({
+        x: s.start.x,
+        y: s.start.y,
+        bulge: s.bulge || undefined,
+      }));
+      if (!closed) {
+        const last = allSegs[allSegs.length - 1];
+        vertices.push({ x: last.end.x, y: last.end.y });
+      }
+      const tmpl = chain[0].template;
+      joinedOut.push({
+        id: createId(),
+        type: 'polyline',
+        layer: tmpl.layer,
+        color: tmpl.color,
+        linetype: tmpl.linetype,
+        lineweight: tmpl.lineweight,
+        ltscale: tmpl.ltscale,
+        vertices,
+        closed,
+      });
+      const chainSources = new Set<string>();
+      for (const c of chain) {
+        consumedOut.add(c.sourceId);
+        chainSources.add(c.sourceId);
+      }
+      closedConsumedIdsByChain.push(chainSources);
+    };
+
     // O(N log N) planar exterior-boundary cycle extraction:
     // 1. O(N) quantized spatial clustering of endpoints within `tol`
     // 2. Canonical duplicate-edge filtering
@@ -6035,80 +6041,201 @@ export function joinEntities(
       }
     }
 
-    return { joined, consumedIds };
+    return { joined, consumedIds, consumedIdsByChain: closedConsumedIdsByChain };
   }
 
-  const used = new Array<boolean>(pieces.length).fill(false);
+  interface ChainUnit {
+    sourceId: string;
+    verts: PolylineVertex[];
+    start: Point2D;
+    end: Point2D;
+    template: CadEntity;
+  }
+
+  const reverseOpenVerts = (verts: readonly PolylineVertex[]): PolylineVertex[] => {
+    const n = verts.length;
+    const out: PolylineVertex[] = new Array(n);
+    for (let i = 0; i < n; i++) {
+      const srcIdx = n - 1 - i;
+      const prevBulge = srcIdx > 0 ? (verts[srcIdx - 1].bulge ?? 0) : 0;
+      out[i] = prevBulge
+        ? { x: verts[srcIdx].x, y: verts[srcIdx].y, bulge: -prevBulge }
+        : { x: verts[srcIdx].x, y: verts[srcIdx].y };
+    }
+    return out;
+  };
+
+  // Keep each open polyline as ONE atomic unit so JOIN never tears off one segment and deletes the rest!
+  const units: ChainUnit[] = [];
+  for (const e of entities) {
+    if (e.type === 'line') {
+      units.push({
+        sourceId: e.id,
+        verts: [{ x: e.p1.x, y: e.p1.y }, { x: e.p2.x, y: e.p2.y }],
+        start: e.p1,
+        end: e.p2,
+        template: e,
+      });
+    } else if (e.type === 'arc') {
+      const { start, end } = arcEndpoints(e);
+      const bulge = arcToBulge(e.startAngle, e.endAngle, !!e.clockwise);
+      units.push({
+        sourceId: e.id,
+        verts: [{ x: start.x, y: start.y, bulge: bulge || undefined }, { x: end.x, y: end.y }],
+        start,
+        end,
+        template: e,
+      });
+    } else if (e.type === 'polyline' && !e.closed && e.vertices.length >= 2) {
+      const verts = e.vertices.map((v) => ({ x: v.x, y: v.y, ...(v.bulge ? { bulge: v.bulge } : {}) }));
+      units.push({
+        sourceId: e.id,
+        verts,
+        start: verts[0],
+        end: verts[verts.length - 1],
+        template: e,
+      });
+    }
+  }
+
+  if (units.length < 2) return { joined: [], consumedIds: new Set(), consumedIdsByChain: [] };
+
+  // Spatial endpoint hash index for O(N) chain assembly even on 32,000+ connected segments!
+  const cellSize = Math.max(tol * 10, 1e-2);
+  const cellKey = (cx: number, cy: number) => `${cx},${cy}`;
+  const buckets = new Map<string, number[]>();
+  const addToBucket = (p: Point2D, idx: number) => {
+    const k = cellKey(Math.floor(p.x / cellSize), Math.floor(p.y / cellSize));
+    let arr = buckets.get(k);
+    if (!arr) {
+      arr = [];
+      buckets.set(k, arr);
+    }
+    arr.push(idx);
+  };
+  for (let i = 0; i < units.length; i++) {
+    addToBucket(units[i].start, i);
+    addToBucket(units[i].end, i);
+  }
+
+  const used = new Uint8Array(units.length);
+  const bucketHeads = new Map<string, number>();
   const joined: PolylineEntity[] = [];
   const consumedIds = new Set<string>();
+  const consumedIdsByChain: Set<string>[] = [];
 
-  for (let i = 0; i < pieces.length; i++) {
-    if (used[i]) continue;
-    used[i] = true;
-    const chain: ChainPiece[] = [pieces[i]];
-    const sourceIds = new Set<string>([pieces[i].sourceId]);
-
-    let extended = true;
-    while (extended) {
-      if (chain.length >= 2 && eqPt(chain[0].start, chain[chain.length - 1].end, tol)) {
-        break;
-      }
-      extended = false;
-      const head = chain[0].start;
-      const tail = chain[chain.length - 1].end;
-
-      let bestJ = -1;
-      let bestAction: 'push' | 'pushRev' | 'unshift' | 'unshiftRev' | null = null;
-      for (let j = 0; j < pieces.length; j++) {
-        if (used[j]) continue;
-        const cand = pieces[j];
-        let action: 'push' | 'pushRev' | 'unshift' | 'unshiftRev' | null = null;
-        let closesNow = false;
-        if (eqPt(tail, cand.start, tol)) {
-          action = 'push';
-          closesNow = eqPt(cand.end, head, tol);
-        } else if (eqPt(tail, cand.end, tol)) {
-          action = 'pushRev';
-          closesNow = eqPt(cand.start, head, tol);
-        } else if (eqPt(head, cand.end, tol)) {
-          action = 'unshift';
-          closesNow = eqPt(cand.start, tail, tol);
-        } else if (eqPt(head, cand.start, tol)) {
-          action = 'unshiftRev';
-          closesNow = eqPt(cand.end, tail, tol);
-        }
-        if (action) {
-          if (closesNow) {
-            bestJ = j;
-            bestAction = action;
+  const findNextMatch = (anchor: Point2D): { idx: number; matchedStart: boolean } | null => {
+    const cx = Math.floor(anchor.x / cellSize);
+    const cy = Math.floor(anchor.y / cellSize);
+    let bestIdx = -1;
+    let bestMatchedStart = true;
+    for (let dx = -1; dx <= 1; dx++) {
+      for (let dy = -1; dy <= 1; dy++) {
+        const bKey = cellKey(cx + dx, cy + dy);
+        const list = buckets.get(bKey);
+        if (!list) continue;
+        // Buckets are inserted in strictly ascending unit index order: advance head past consumed units
+        // in amortized O(1) and stop at the first match in each bucket (smallest index guaranteed!).
+        let head = bucketHeads.get(bKey) ?? 0;
+        while (head < list.length && used[list[head]]) head++;
+        bucketHeads.set(bKey, head);
+        for (let k = head; k < list.length; k++) {
+          const j = list[k];
+          if (used[j]) continue;
+          if (bestIdx !== -1 && j >= bestIdx) break;
+          const u = units[j];
+          if (eqPt(anchor, u.start, tol)) {
+            bestIdx = j;
+            bestMatchedStart = true;
+            break;
+          } else if (eqPt(anchor, u.end, tol)) {
+            bestIdx = j;
+            bestMatchedStart = false;
             break;
           }
-          if (bestJ === -1) {
-            bestJ = j;
-            bestAction = action;
-          }
         }
       }
+    }
+    return bestIdx !== -1 ? { idx: bestIdx, matchedStart: bestMatchedStart } : null;
+  };
 
-      if (bestJ !== -1 && bestAction) {
-        const cand = pieces[bestJ];
-        if (bestAction === 'push') chain.push(cand);
-        else if (bestAction === 'pushRev') chain.push(reversePiece(cand));
-        else if (bestAction === 'unshift') chain.unshift(cand);
-        else chain.unshift(reversePiece(cand));
-        used[bestJ] = true;
-        sourceIds.add(cand.sourceId);
-        extended = true;
+  const reverseUnit = (u: ChainUnit): ChainUnit => {
+    const revVerts = reverseOpenVerts(u.verts);
+    return {
+      ...u,
+      verts: revVerts,
+      start: revVerts[0],
+      end: revVerts[revVerts.length - 1],
+    };
+  };
+
+  for (let i = 0; i < units.length; i++) {
+    if (used[i]) continue;
+    used[i] = 1;
+    const prefix: ChainUnit[] = [];
+    const suffix: ChainUnit[] = [units[i]];
+    const sourceIds = new Set<string>([units[i].sourceId]);
+    let headPt = units[i].start;
+    let tailPt = units[i].end;
+
+    while (true) {
+      const mTail = findNextMatch(tailPt);
+      if (mTail) {
+        used[mTail.idx] = 1;
+        const nextUnit = mTail.matchedStart ? units[mTail.idx] : reverseUnit(units[mTail.idx]);
+        suffix.push(nextUnit);
+        sourceIds.add(nextUnit.sourceId);
+        tailPt = nextUnit.end;
+        continue;
       }
+      const mHead = findNextMatch(headPt);
+      if (mHead) {
+        used[mHead.idx] = 1;
+        const prevUnit = mHead.matchedStart ? reverseUnit(units[mHead.idx]) : units[mHead.idx];
+        prefix.push(prevUnit);
+        sourceIds.add(prevUnit.sourceId);
+        headPt = prevUnit.start;
+        continue;
+      }
+      break;
     }
 
     if (sourceIds.size >= 2) {
-      const closed = eqPt(chain[0].start, chain[chain.length - 1].end, tol);
-      emitJoinedPolyline(chain, closed, joined, consumedIds);
+      const ordered: ChainUnit[] = [];
+      for (let k = prefix.length - 1; k >= 0; k--) ordered.push(prefix[k]);
+      for (let k = 0; k < suffix.length; k++) ordered.push(suffix[k]);
+
+      const closed = eqPt(ordered[0].start, ordered[ordered.length - 1].end, tol);
+      const vertices: PolylineVertex[] = [];
+      for (let k = 0; k < ordered.length; k++) {
+        const uv = ordered[k].verts;
+        for (let v = 0; v < uv.length - 1; v++) {
+          vertices.push(uv[v].bulge ? { x: uv[v].x, y: uv[v].y, bulge: uv[v].bulge } : { x: uv[v].x, y: uv[v].y });
+        }
+      }
+      if (!closed) {
+        const lastVerts = ordered[ordered.length - 1].verts;
+        const lastV = lastVerts[lastVerts.length - 1];
+        vertices.push({ x: lastV.x, y: lastV.y });
+      }
+      const tmpl = ordered[0].template;
+      joined.push({
+        id: createId(),
+        type: 'polyline',
+        layer: tmpl.layer,
+        color: tmpl.color,
+        linetype: tmpl.linetype,
+        lineweight: tmpl.lineweight,
+        ltscale: tmpl.ltscale,
+        vertices,
+        closed,
+      });
+      for (const sid of sourceIds) consumedIds.add(sid);
+      consumedIdsByChain.push(sourceIds);
     }
   }
 
-  return { joined, consumedIds };
+  return { joined, consumedIds, consumedIdsByChain };
 }
 
 // ---------- INTERACTIVE AUTOCAD GRIPS ----------
@@ -6631,7 +6758,7 @@ export function routeAndProtectActiveTrace(
     nextBaseEntities.length !== prevDoc.entities.length ||
     !layersStructurallyEqual(prevDoc.layers, nextDoc.layers) ||
     blocksMutated ||
-    constraintsMutated ||
+    (added.length === 0 && constraintsMutated) ||
     parametersMutated ||
     paletteFoldersMutated;
   if (!blockedBaseEdit) {
@@ -6657,6 +6784,7 @@ export function routeAndProtectActiveTrace(
     doc: {
       ...nextDoc,
       entities: prevDoc.entities,
+      constraints: prevDoc.constraints,
       traces: existingTraces.map((t) =>
         t.id === traceId ? { ...t, visible: true, entities: [...t.entities, ...added] } : t,
       ),

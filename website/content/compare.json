@@ -926,6 +926,7 @@
           }
         },
         {
+          "featureGroups": ["sheets_publish_packaging"],
           "en": {
             "cap": "Import & export AutoCAD .ctb / .stb plot style files (PLOTSTYLE)",
             "cells": [
@@ -948,6 +949,7 @@
           }
         },
         {
+          "featureGroups": ["sheets_publish_packaging"],
           "en": {
             "cap": "Multi-file Sheet Set Manager (SHEETSET)",
             "cells": [

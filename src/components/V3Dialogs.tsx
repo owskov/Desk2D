@@ -94,7 +94,11 @@ export interface V3DialogsProps {
   selectedIds: Set<string>;
   cursorWorld: Point2D;
   onClose: () => void;
-  onCommitDoc: (patch: (d: CadDocument) => CadDocument, pushUndo?: boolean) => void;
+  onCommitDoc: (
+    patch: (d: CadDocument) => CadDocument,
+    pushUndo?: boolean,
+    opts?: { preFinalized?: boolean },
+  ) => void;
   onLog: (lines: string[]) => void;
   onSelectIds: (ids: Set<string>) => void;
   onAttachXrefFile: () => void;
@@ -654,7 +658,7 @@ const ScriptingModal: React.FC<V3DialogsProps> = ({ initialTab, doc, lispEnv, un
       if (res.hostHistoryMutated && res.undoStack && res.redoStack && onApplyScriptHistory) {
         onApplyScriptHistory(res.doc, res.undoStack, res.redoStack, undoMeta);
       } else {
-        if (res.doc !== doc) onCommitDoc(() => res.doc, true);
+        if (res.doc !== doc) onCommitDoc(() => res.doc, true, { preFinalized: true });
         if (undoMeta && onUpdateUndoMeta) onUpdateUndoMeta(undoMeta);
       }
       if (onRegisterLispCommands) {
@@ -689,7 +693,7 @@ const ScriptingModal: React.FC<V3DialogsProps> = ({ initialTab, doc, lispEnv, un
       if (res.hostHistoryMutated && res.undoStack && res.redoStack && onApplyScriptHistory) {
         onApplyScriptHistory(res.doc, res.undoStack, res.redoStack, undoMeta);
       } else {
-        if (res.commandsExecuted > 0 && res.doc !== doc) onCommitDoc(() => res.doc, true);
+        if (res.commandsExecuted > 0 && res.doc !== doc) onCommitDoc(() => res.doc, true, { preFinalized: true });
         if (undoMeta && onUpdateUndoMeta) onUpdateUndoMeta(undoMeta);
       }
       if (res.lispEnv && onRegisterLispCommands) {

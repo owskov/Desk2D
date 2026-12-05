@@ -1135,12 +1135,18 @@ export function filletTwoLines(
     click2,
   );
   if (!res) return null;
+  const orientSeg = (orig: LineEntity, seg: { p1: Point2D; p2: Point2D }): { p1: Point2D; p2: Point2D } => {
+    const dot = (orig.p2.x - orig.p1.x) * (seg.p2.x - seg.p1.x) + (orig.p2.y - orig.p1.y) * (seg.p2.y - seg.p1.y);
+    return dot < 0 ? { p1: seg.p2, p2: seg.p1 } : seg;
+  };
+  const s1 = orientSeg(line1, res.seg1);
+  const s2 = orientSeg(line2, res.seg2);
   const updated1 = cloneEntity(line1);
-  updated1.p1 = res.seg1.p1;
-  updated1.p2 = res.seg1.p2;
+  updated1.p1 = s1.p1;
+  updated1.p2 = s1.p2;
   const updated2 = cloneEntity(line2);
-  updated2.p1 = res.seg2.p1;
-  updated2.p2 = res.seg2.p2;
+  updated2.p1 = s2.p1;
+  updated2.p2 = s2.p2;
   const arc: ArcEntity | null = res.arc
     ? {
         id: createId(),
@@ -1182,9 +1188,11 @@ export function filletLineAndArc(
     clickArc,
   );
   if (!res) return null;
+  const dot = (line.p2.x - line.p1.x) * (res.seg.p2.x - res.seg.p1.x) + (line.p2.y - line.p1.y) * (res.seg.p2.y - res.seg.p1.y);
+  const s = dot < 0 ? { p1: res.seg.p2, p2: res.seg.p1 } : res.seg;
   const updatedLine = cloneEntity(line);
-  updatedLine.p1 = res.seg.p1;
-  updatedLine.p2 = res.seg.p2;
+  updatedLine.p1 = s.p1;
+  updatedLine.p2 = s.p2;
   const updatedArc = cloneEntity(arcEnt);
   updatedArc.center = res.trimmedArc.center;
   updatedArc.radius = res.trimmedArc.radius;
@@ -1228,12 +1236,18 @@ export function chamferTwoLines(
     click2,
   );
   if (!res) return null;
+  const orientSeg = (orig: LineEntity, seg: { p1: Point2D; p2: Point2D }): { p1: Point2D; p2: Point2D } => {
+    const dot = (orig.p2.x - orig.p1.x) * (seg.p2.x - seg.p1.x) + (orig.p2.y - orig.p1.y) * (seg.p2.y - seg.p1.y);
+    return dot < 0 ? { p1: seg.p2, p2: seg.p1 } : seg;
+  };
+  const s1 = orientSeg(line1, res.seg1);
+  const s2 = orientSeg(line2, res.seg2);
   const updated1 = cloneEntity(line1);
-  updated1.p1 = res.seg1.p1;
-  updated1.p2 = res.seg1.p2;
+  updated1.p1 = s1.p1;
+  updated1.p2 = s1.p2;
   const updated2 = cloneEntity(line2);
-  updated2.p1 = res.seg2.p1;
-  updated2.p2 = res.seg2.p2;
+  updated2.p1 = s2.p1;
+  updated2.p2 = s2.p2;
   const chamfer: LineEntity | null = res.chamferLine
     ? {
         id: createId(),
@@ -2033,13 +2047,24 @@ export function lengthenEntity(
     const { start: sp, end: ep } = arcEndpoints(entity);
     const extendStart = dist(clickPoint, sp) < dist(clickPoint, ep);
     const copy = cloneEntity(entity);
-    copy.clockwise = false;
-    if (extendStart) {
-      copy.startAngle = normalizeAngle(end - newSweep);
-      copy.endAngle = end;
+    if (entity.clockwise) {
+      copy.clockwise = true;
+      if (extendStart) {
+        copy.startAngle = normalizeAngle(entity.endAngle + newSweep);
+        copy.endAngle = normalizeAngle(entity.endAngle);
+      } else {
+        copy.startAngle = normalizeAngle(entity.startAngle);
+        copy.endAngle = normalizeAngle(entity.startAngle - newSweep);
+      }
     } else {
-      copy.startAngle = start;
-      copy.endAngle = normalizeAngle(start + newSweep);
+      copy.clockwise = false;
+      if (extendStart) {
+        copy.startAngle = normalizeAngle(end - newSweep);
+        copy.endAngle = end;
+      } else {
+        copy.startAngle = start;
+        copy.endAngle = normalizeAngle(start + newSweep);
+      }
     }
     return copy;
   }

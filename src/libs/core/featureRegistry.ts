@@ -109,6 +109,10 @@ export const FEATURE_REGISTRY: readonly FeatureGroupSpec[] = [
     ownerApproved: false,
     commands: [
       'GEOMCONSTRAINT', 'DIMCONSTRAINT', 'PARAMETERS', 'AUTOCONSTRAINT', 'DELCONSTRAINT', 'DOFCHECK',
+      'CONSTRAINTINFER',
+      'GCHORIZONTAL', 'GCVERTICAL', 'GCFIX', 'GCCOINCIDENT', 'GCPARALLEL', 'GCPERPENDICULAR',
+      'GCTANGENT', 'GCCONCENTRIC', 'GCEQUAL', 'GCCOLLINEAR', 'GCSYMMETRIC', 'GCSMOOTH',
+      'DCDISTANCE', 'DCHORIZ', 'DCVERT', 'DCRADIUS', 'DCDIAMETER', 'DCANGLE',
     ],
     exclusiveRibbonTabs: ['parametric'],
   },

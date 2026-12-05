@@ -638,6 +638,8 @@ function isValidDrawingSettings(s: unknown): boolean {
     'showLineweights',
     'wipeoutFrame',
     'showConstraints',
+    'inferConstraints',
+    'autoDimConstraints',
   ];
   for (const k of boolKeys) {
     if (s[k] !== undefined && typeof s[k] !== 'boolean') return false;

@@ -9,21 +9,55 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Placeholder for upcoming v1.x bug fixes and drafting improvements (see `docs/VERSIONING_AND_RELEASES.md`).
 
+## [1.0.0-beta.4] - 2026-12-05
+
+Unified Web (`/app/`) and Cross-Platform Desktop release (`.exe`, `.msi`, Portable ZIP, macOS `.dmg`, Linux `.deb`/`.AppImage`) built from the exact same commit — introducing the Nordisk Designsystem (NDS) v2.0 visual identity across Desk2D.
+
+### Added
+- **Unified Brand & Logo System (NDS v2.0):**
+  - Rolled out the new geometric chamfered **Desk2D** brand mark (with OSNAP diamond and dimension line) consistently across the CAD app chrome, PWA icons (`apple-touch-icon`, `192/512` standard & maskable), desktop app icons (`.ico`, `.icns`, PNG), and `desk2d.com`.
+- **Nordisk Designsystem (NDS) App Skin (Dark & Light Themes):**
+  - Refined the CAD workspace styling (`src/styles.css`) on NDS v2.0 surfaces, typography, crisp 1px hairlines, and high-contrast focus states — verified 5/5 PASS on strict WCAG AA 4.5:1 contrast in both Dark and Light themes (Test Lab Suite 07) and 5/5 PASS across all 7 Ribbon tabs (Test Lab Suite 08).
+- **Scandinavian Editorial Website Redesign (`desk2d.com`):**
+  - Rebuilt `desk2d.com` (EN `/` and DA `/da/`) on NDS v2.0 with automatic system Light/Dark parity (*Nordisk Dagslys* / *Nordisk Skumring*), zero cookies, strict CSP, and preserved single-source-of-truth `featureRegistry.ts` Preview badges and `/app/sw.js` uncached update headers.
+
+## [1.0.0-beta.3] - 2026-12-05
+
+Synchronized Web (`/app/`) and Cross-Platform Desktop release (`.exe`, `.msi`, Portable ZIP, macOS `.dmg`, Linux `.deb`/`.AppImage`) built from the exact same commit.
+
+### Added
+- **Safe PWA Service Worker Update Lifecycle & Live Deploy Verifier:**
+  - Hardened `/app/sw.js` cache headers (`Cache-Control: no-cache, no-store, must-revalidate` + `CDN-Cache-Control: no-store`), upgraded SW cache namespace to `v4-*` with one-time auto-promotion from `v3-*`, and added a non-blocking DA/EN update banner (`src/libs/core/swUpdate.ts`) when unsaved work is open.
+  - Added `npm run release:verify-live` (`website/tools/verify-live-deploy.mjs`) to verify 20 live deployment invariants after every production deploy.
+- **Automatic Full-Homepage Feature-Maturity Sync (`website/build.mjs`):**
+  - Automatically syncs Core vs. Preview command counts (`136` core / `+140` preview) and applies `Preview / Experimental` badges across hero, keycaps, trade tabs, cards, real-time videos, `/features/`, and comparison rows directly from `src/libs/core/featureRegistry.ts`, enforced in GitHub CI.
+- **Dynamic Constraint Inference (Preview):**
+  - Integrated live dynamic geometric/dimensional constraint inference into the interactive drawing workflow (opt-in via **Settings → Show Preview / Experimental Features**).
+
+### Fixed
+- **Packaged Desktop Feedback Routing:** In-app `FEEDBACK` submissions from packaged desktop builds now route cleanly to `https://desk2d.com/api/feedback` and automatically fall back to diagnostic ZIP export on non-JSON HTTP 200 responses.
+- **Global Keyboard Autofill Guard:** Guarded the global `keydown` handler against synthetic browser autofill events with `undefined` `e.key`.
+- **CI Test Stability:** Added CI-only timing margins for sub-second performance assertions in `src/libs/parametric/dynamicConstraints.test.ts` while keeping strict local thresholds.
+
 ## [1.0.0-beta.2] - 2026-12-04
 
-Focused Core 2D Drafting milestone (Phase 1 of `ROADMAP.md`) with clean default UI, 1-click native Windows installers, and automatic website feature-maturity sync.
+Focused Core 2D Drafting milestone (Phase 1 of `ROADMAP.md`) with clean default UI, 1-click cross-platform native installers, competitor-gap tools, in-app feedback, Test Lab Suite 08 L3 verification, and automatic website feature-maturity sync.
 
 ### Added
 - **Feature Maturity & Graduation Registry (`src/libs/core/featureRegistry.ts`, `docs/FEATURE_GRADUATION.md`):**
   - Default UI now opens into a clean, focused **Core 2D Drafting** workspace (Draw, Modify, Annotate, Basic Blocks, Layers, Properties, Inquiry, View, and `.dwg`/`.dxf`/`.f2d`/`.pdf`/`.svg` I/O + Plot).
   - Unverified or UI-in-polish advanced toolsets (Parametric, CAM/Nesting, Symbol Library, Dynamic Blocks/XREF, Regions/Booleans, Advanced Tables/GD&T, Scripting, Compare/QA, Power Edit, Sheet Sets) are soft-gated behind **Settings → Show Preview / Experimental Features** and graduate one group at a time once Test Lab L3 and owner sign-off pass.
   - Existing drawings containing preview entities always open, render, and round-trip cleanly regardless of toggle state.
-- **Native 1-Click Windows Installers & Click'n'Run Portable ZIP:**
-  - Ships signed-free native Tauri 2 **NSIS Setup `.exe`** (`Desk2D-v1.0.0-beta.2-win-x64-setup.exe`, ~2.9 MB) and **WiX `.msi`** (`Desk2D-v1.0.0-beta.2-win-x64.msi`) alongside the zero-install Portable ZIP featuring root-level `Desk2D.cmd` and `Setup-Shortcuts-and-FileTypes.cmd`.
-- **Automatic Website Truth Sync & Public Roadmap (`ROADMAP.md`):**
-  - `website/build.mjs` reads `src/libs/core/featureRegistry.ts` directly so `desk2d.com` feature cards and the 35-row comparison matrix automatically mark gated features as **Preview / Experimental** (`Eksperimentel`) until graduated.
-- **True-Shape 2D Nesting & Hardening:**
-  - Improved true-shape 2D sheet nesting engine, worker, and Nesting Studio UX (available under Preview), plus public repo governance (`ARCHITECTURE.md`, `CODE_OF_CONDUCT.md`, GitHub CI workflow & Issue/PR templates).
+- **Core Drafting & Interop Upgrades (GAP-01–GAP-15):**
+  - 1:1 multi-sheet tiled/poster PDF printing with overlap & crop marks (`TILEDPLOT`), raster-to-vector image tracing (`IMAGETRACE`), PDF underlays & clipping (`PDFATTACH`, `PDFCLIP`), ISO standard parts & involute gears (`STDPART`, `GEAR`), ASCII coordinate point import (`IMPORTPOINTS`), and English/Danish UI chrome switching (`LANGUAGE`).
+  - Preview additions: AutoCAD `.ctb`/`.stb` plot styles (`PLOTSTYLE`), multi-file Sheet Set Manager (`SHEETSET`), CSV/table Data Links (`DATALINK`), isometric projection (`ISOPROJECT`), and upgraded searchable Symbol Library with live previews, favorites & multi-insert.
+- **In-App Bug/Feature Reporting & Diagnostics (`FEEDBACK`):**
+  - Low-friction privacy-first in-app feedback dialog with optional diagnostics ZIP, drawing/screenshot opt-in, and native Cloudflare Email Sending notification worker (`website/workers/feedback-mailer/`).
+- **Native 1-Click Installers (Windows, macOS & Linux) & Desktop Polish:**
+  - Native Tauri 2 Windows **NSIS Setup `.exe`** and **WiX `.msi`**, macOS `.dmg`, and Linux `.deb`/`.AppImage` alongside the Click'n'Run Portable ZIP (`Desk2D.cmd` in root), plus DWG drag-and-drop and Windows file-association prompt.
+- **Automatic Website Truth Sync, Branding Cleanup & Test Lab L3 Gate:**
+  - `website/build.mjs` reads `src/libs/core/featureRegistry.ts` directly so `desk2d.com` feature cards and the comparison matrix automatically mark gated features as **Preview / Experimental** (`Eksperimentel`) until graduated.
+  - Replaced legacy `Free2dCad` strings with `Desk2D` across user-visible UI, added Test Lab Suite 08 (L3 mouse-first CAD workflows) and expanded the empirical oracle gate to 17/17 mutants.
 
 ## [1.0.0-beta.1] - 2026-12-04
 

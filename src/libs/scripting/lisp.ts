@@ -21,6 +21,7 @@ import {
   entityBBox,
   entityDistanceToPoint,
   entityMatchesBox,
+  findUniqueVertexMatchMap,
   hexToClosestAci,
   hexToDxfTrueColor,
   isEntityLocked,
@@ -31,6 +32,8 @@ import {
   LinetypeName,
   makeBaseProps,
   preserveViewLayerFlags,
+  pruneStalePolylineTopologyConstraints,
+  remapPolylineConstraintsByGeometryMatch,
   resolveAllTableHandles,
   resolveCommandName,
   routeAndProtectActiveTrace,
@@ -39,8 +42,14 @@ import {
   TextStyle,
 } from '@core/index';
 import {
+  computeSolveScope,
+  hasCollapsedConstrainedEntity,
+  pruneOrphanedConstraints,
+  remapConstraintsAfterReverse,
   repairDimensionVertexRefs,
-  solveConstraints,
+  resolveCoincidentPointIndices,
+  resolveGeometryEditRollback,
+  solveConstraintsSafe,
   syncAssociativeDimensions,
   syncAssociativeHatches,
 } from '@parametric/index';
@@ -48,12 +57,14 @@ import { evaluateTableFormulas } from './fieldsAndFormulas';
 import {
   ActiveCommandState,
   applyDraftingToggle,
+  clearCommandPointModifier,
   CommandActionResult,
   DRAFTING_TOGGLE_COMMANDS,
   handleCommandInput,
   handleCommandPoint,
   isObjectPickStep,
   startCommand,
+  syncCommandStateWithDoc,
 } from '../../engine/commandRunner';
 
 export interface LispSymbol {
@@ -792,19 +803,21 @@ function syncScriptTableFormulas(doc: CadDocument): CadDocument {
 export function finalizeScriptDocMutation(prevDoc: CadDocument, rawNextDoc: CadDocument): CadDocument {
   if (rawNextDoc === prevDoc) return prevDoc;
   let nextDoc = rawNextDoc;
+  const isUnitSwitch = prevDoc.settings.units !== nextDoc.settings.units;
+  const isTraceActive = Boolean(nextDoc.activeTraceId);
   const prevFixIds = new Set(
     (prevDoc.constraints ?? []).filter((c) => c.kind === 'fix').flatMap((c) => c.entityIds),
   );
   const nextFixIds = new Set(
     (nextDoc.constraints ?? []).filter((c) => c.kind === 'fix').flatMap((c) => c.entityIds),
   );
-  if (prevFixIds.size > 0 && nextFixIds.size > 0) {
+  if (!isTraceActive && !isUnitSwitch && prevFixIds.size > 0 && nextFixIds.size > 0) {
     const prevById = new Map(prevDoc.entities.map((e) => [e.id, e]));
     let fixed = false;
     const pinnedEntities = nextDoc.entities.map((e) => {
       if (!prevFixIds.has(e.id) || !nextFixIds.has(e.id)) return e;
       const prevE = prevById.get(e.id);
-      if (!prevE) return e;
+      if (!prevE || prevE === e) return e;
       const restored = restoreScriptFixedEntityGeometry(prevE, e);
       if (JSON.stringify(restored) !== JSON.stringify(e)) {
         fixed = true;
@@ -814,12 +827,46 @@ export function finalizeScriptDocMutation(prevDoc: CadDocument, rawNextDoc: CadD
     });
     if (fixed) nextDoc = { ...nextDoc, entities: pinnedEntities };
   }
-  if ((nextDoc.constraints?.length ?? 0) > 0) {
-    nextDoc = solveConstraints(nextDoc).doc;
+  if (!isTraceActive && nextDoc.entities !== prevDoc.entities && (nextDoc.constraints?.length ?? 0) > 0) {
+    nextDoc = pruneStalePolylineTopologyConstraints(prevDoc, nextDoc, (a, b, inc) =>
+      resolveCoincidentPointIndices(a, b, undefined, undefined, undefined, inc),
+    );
+    nextDoc = pruneOrphanedConstraints(nextDoc);
   }
-  nextDoc = repairDimensionVertexRefs(prevDoc, nextDoc);
-  nextDoc = syncAssociativeHatches(syncAssociativeDimensions(nextDoc));
-  nextDoc = syncScriptTableFormulas(nextDoc);
+  if (!isTraceActive && !isUnitSwitch && hasCollapsedConstrainedEntity(prevDoc, nextDoc, true)) {
+    return prevDoc;
+  }
+  if (!isTraceActive && (nextDoc.constraints?.length ?? 0) > 0) {
+    const solveScope = computeSolveScope(prevDoc, nextDoc);
+    if (solveScope.fullSolve || solveScope.priorityEntityIds || solveScope.scopeEntityIds) {
+      const solved = solveConstraintsSafe(
+        nextDoc,
+        solveScope.priorityEntityIds || solveScope.scopeEntityIds ? solveScope : undefined,
+      );
+      if (solved.rolledBack) {
+        if (!isUnitSwitch && (solved.collapsedDuringSolve || hasCollapsedConstrainedEntity(prevDoc, nextDoc, false))) {
+          return prevDoc;
+        }
+        if (!isUnitSwitch) {
+          const resolved = resolveGeometryEditRollback(prevDoc, nextDoc, solveScope.priorityEntityIds);
+          if (resolved.reject) return prevDoc;
+          nextDoc = resolved.doc;
+        } else {
+          nextDoc = solved.doc;
+        }
+      } else {
+        if (!isUnitSwitch && hasCollapsedConstrainedEntity(nextDoc, solved.doc, true)) {
+          return prevDoc;
+        }
+        nextDoc = solved.doc;
+      }
+    }
+  }
+  if (!isTraceActive) {
+    nextDoc = repairDimensionVertexRefs(prevDoc, nextDoc);
+    nextDoc = syncAssociativeHatches(syncAssociativeDimensions(nextDoc));
+    nextDoc = syncScriptTableFormulas(nextDoc);
+  }
   return nextDoc;
 }
 
@@ -916,6 +963,14 @@ function applyProtectedDocMutation(ctx: RuntimeCtx, nextDoc: CadDocument, pushUn
     return false;
   }
   const finalDoc = finalizeScriptDocMutation(prev, traceRes.doc);
+  if (finalDoc === prev && traceRes.doc !== prev) {
+    ctx.output.push(
+      hasCollapsedConstrainedEntity(prev, traceRes.doc, false)
+        ? 'Edit rejected: constrained geometry cannot collapse to zero length or radius.'
+        : 'Edit rejected: constrained geometry could not be satisfied.',
+    );
+    return false;
+  }
   if (pushUndo) {
     pushScriptUndoEntry(ctx, prev);
     ctx.mutationSeq++;
@@ -987,16 +1042,21 @@ function applyUndoOrRedoStep(ctx: RuntimeCtx, dir: 'undo' | 'redo'): boolean {
   return true;
 }
 
-function applyCmdResult(res: CommandActionResult, ctx: RuntimeCtx, sourceCmdName?: string): void {
+function applyCmdResult(res: CommandActionResult, ctx: RuntimeCtx, sourceCmdName?: string): boolean {
+  let rejected = false;
   if (res.undoRedo === 'undo') {
     applyUndoOrRedoStep(ctx, 'undo');
   } else if (res.undoRedo === 'redo') {
     applyUndoOrRedoStep(ctx, 'redo');
   } else if (res.docPatch) {
-    const next = res.docPatch(ctx.doc);
-    applyProtectedDocMutation(ctx, next, res.pushUndo !== false);
+    const prev = ctx.doc;
+    const next = res.docPatch(prev);
+    if (next !== prev) {
+      const applied = applyProtectedDocMutation(ctx, next, res.pushUndo !== false);
+      if (!applied) rejected = true;
+    }
   }
-  if (res.selection) {
+  if (!rejected && res.selection) {
     if (res.selection.size > 0) ctx.prevSelection = new Set(res.selection);
     ctx.selection = res.selection;
   }
@@ -1007,14 +1067,23 @@ function applyCmdResult(res: CommandActionResult, ctx: RuntimeCtx, sourceCmdName
     ctx.requestedActions.push(res.exportAction);
     ctx.requestedHostActions.push({ action: res.exportAction, doc: ctx.doc, seq: ctx.mutationSeq });
   }
+  return rejected;
+}
+
+function advanceActiveCmd(ctx: RuntimeCtx, res: CommandActionResult, rejected: boolean): void {
+  if (!rejected || res.nextState === null) {
+    ctx.activeCmd = syncCommandStateWithDoc(res.nextState, ctx.doc);
+  } else if (ctx.activeCmd?.pointModifier) {
+    ctx.activeCmd = clearCommandPointModifier(ctx.activeCmd);
+  }
 }
 
 function flushActiveCommand(ctx: RuntimeCtx): void {
   if (ctx.activeCmd !== null) {
     const cmdName = ctx.activeCmd.name;
     const res = handleCommandInput(ctx.activeCmd, '', ctx.doc, null, 5, ctx.prevSelection);
-    applyCmdResult(res, ctx, cmdName);
-    ctx.activeCmd = res.nextState;
+    const rejected = applyCmdResult(res, ctx, cmdName);
+    advanceActiveCmd(ctx, res, rejected);
   }
 }
 
@@ -1325,8 +1394,8 @@ function runLispCommand(args: LispValue[], ctx: RuntimeCtx): LispValue {
           if (pickPt) {
             const activeName = ctx.activeCmd.name;
             const res = handleCommandPoint(ctx.activeCmd, pickPt, ctx.doc, 10);
-            applyCmdResult(res, ctx, activeName);
-            ctx.activeCmd = res.nextState;
+            const rejected = applyCmdResult(res, ctx, activeName);
+            advanceActiveCmd(ctx, res, rejected);
             continue;
           }
         }
@@ -1348,8 +1417,8 @@ function runLispCommand(args: LispValue[], ctx: RuntimeCtx): LispValue {
       if (hVal !== null && hVal > 0 && rotVal !== null && typeof args[ai + 2] === 'string') {
         const tweaked: ActiveCommandState = { ...ctx.activeCmd, numbers: [hVal, rotVal] };
         const res = handleCommandInput(tweaked, args[ai + 2] as string, ctx.doc, null, 5, ctx.prevSelection);
-        applyCmdResult(res, ctx, 'TEXT');
-        ctx.activeCmd = res.nextState;
+        const rejected = applyCmdResult(res, ctx, 'TEXT');
+        advanceActiveCmd(ctx, res, rejected);
         ai += 2;
         continue;
       }
@@ -1360,8 +1429,8 @@ function runLispCommand(args: LispValue[], ctx: RuntimeCtx): LispValue {
       const pt: Point2D = { x: asNumber(arg[0], 'command'), y: asNumber(arg[1], 'command') };
       const activeName = ctx.activeCmd.name;
       const res = handleCommandPoint(ctx.activeCmd, pt, ctx.doc, 5);
-      applyCmdResult(res, ctx, activeName);
-      ctx.activeCmd = res.nextState;
+      const rejected = applyCmdResult(res, ctx, activeName);
+      advanceActiveCmd(ctx, res, rejected);
       continue;
     }
 
@@ -1390,8 +1459,8 @@ function runLispCommand(args: LispValue[], ctx: RuntimeCtx): LispValue {
       }
     }
 
-    applyCmdResult(res, ctx, activeName);
-    ctx.activeCmd = res.nextState;
+    const rejected = applyCmdResult(res, ctx, activeName);
+    advanceActiveCmd(ctx, res, rejected);
     if (invalid) {
       throw new LispError(`command: ${res.logs?.find((l) => l.startsWith('Invalid input')) ?? 'invalid input'}`);
     }
@@ -3186,11 +3255,56 @@ function createBuiltins(): Map<string, LispBuiltin> {
       if (isNumeric(g41)) updated = { ...updated, startAngle: asNumber(g41, 'entmod') };
       if (isNumeric(g42)) updated = { ...updated, endAngle: asNumber(g42, 'entmod') };
     }
-    const nextDoc: CadDocument = {
+    let nextDoc: CadDocument = {
       ...ctx.doc,
       layers: nextLayers,
       entities: ctx.doc.entities.map((e, i) => (i === idx ? updated : e)),
     };
+    const origEnt = ctx.doc.entities[idx];
+    if (
+      origEnt?.type === 'polyline' &&
+      updated.type === 'polyline' &&
+      (ctx.doc.constraints ?? []).some((c) => c.entityIds.includes(origEnt.id))
+    ) {
+      const oldV = origEnt.vertices;
+      const newV = updated.vertices;
+      const isExactReversal =
+        oldV.length >= 2 &&
+        oldV.length === newV.length &&
+        origEnt.closed === updated.closed &&
+        oldV.every((v, vi) => dist(v, newV[oldV.length - 1 - vi]) <= 1e-6);
+      if (isExactReversal) {
+        nextDoc = remapConstraintsAfterReverse(nextDoc, [origEnt]);
+      } else if (oldV.length === newV.length && origEnt.closed === updated.closed && oldV.length >= 2) {
+        // O(V) identity fast-path avoids O(V log V) index construction on normal coordinate-preserving edits (e.g. color/layer).
+        let isIdentity = true;
+        for (let vi = 0; vi < oldV.length; vi++) {
+          if (dist(oldV[vi], newV[vi]) > 1e-6) {
+            isIdentity = false;
+            break;
+          }
+        }
+        if (!isIdentity) {
+          // O(V log V) KD-tree match detects non-reversal same-count vertex permutations (e.g. cyclic shift or reorder)
+          // without disturbing normal coordinate moves!
+          const matchMap = findUniqueVertexMatchMap(oldV, newV, 1e-6);
+          if (matchMap.size === oldV.length) {
+            let anyReordered = false;
+            for (let vi = 0; vi < oldV.length; vi++) {
+              if (matchMap.get(vi) !== vi) {
+                anyReordered = true;
+                break;
+              }
+            }
+            if (anyReordered) {
+              nextDoc = remapPolylineConstraintsByGeometryMatch(nextDoc, origEnt, updated, (a, b, inc) =>
+                resolveCoincidentPointIndices(a, b, undefined, undefined, undefined, inc),
+              );
+            }
+          }
+        }
+      }
+    }
     return applyProtectedDocMutation(ctx, nextDoc, true) ? alist : null;
   });
   const tableRecordsFor = (tbl: string, docIn: CadDocument): LispValue[][] => {
