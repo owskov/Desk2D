@@ -14,6 +14,9 @@ const OPTIONAL_STATIC_ASSETS = [
   './manifest.webmanifest',
   './icons/icon-192.png',
   './icons/icon-512.png',
+  './icons/icon-192-maskable.png',
+  './icons/icon-512-maskable.png',
+  './icons/apple-touch-icon.png',
 ];
 
 // Exact RFC / Fetch Standard JavaScript MIME essence set (rejects lookalikes like `text/notjavascript` or `application/javascript+json`)
