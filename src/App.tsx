@@ -4174,9 +4174,11 @@ export const App: React.FC = () => {
     [commitDocChange],
   );
 
-  // Global AutoCAD Keyboard Shortcuts & Seamless CLI Capture!
+  // Global CAD Keyboard Shortcuts & Seamless CLI Capture!
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
+      // Chromium autofill dispatches synthetic keydown events with `e.key === undefined`
+      if (typeof e.key !== 'string') return;
       const k = e.key.toLowerCase();
 
       // Always intercept Ctrl+N / Cmd+N before modal/input guards so standalone App windows
