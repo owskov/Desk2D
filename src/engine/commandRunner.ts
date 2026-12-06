@@ -771,6 +771,9 @@ export interface CommandActionResult {
     | 'bedit'
     | 'hatch'
     | 'plot'
+    | 'saveAs'
+    | 'batchExport'
+    | 'renameDrawing'
     | 'units'
     | 'defaultApps'
     | 'qselect'
@@ -810,6 +813,13 @@ export interface CommandActionResult {
     | 'svg'
     | 'svgImport'
     | 'save'
+    | 'saveAll'
+    | 'batchExportPdf'
+    | 'batchExportCad'
+    | 'duplicateTab'
+    | 'closeTab'
+    | 'closeOtherTabs'
+    | 'closeAllTabs'
     | 'saveCanonicalGit'
     | 'imageAttach'
     | 'pdfImport'
@@ -1099,6 +1109,24 @@ export function startCommand(
       return { nextState: null, exportAction: 'svg' };
     case 'SAVE':
       return { nextState: null, exportAction: 'save' };
+    case 'SAVEAS':
+      return { nextState: null, openDialog: 'saveAs' };
+    case 'SAVEALL':
+      return { nextState: null, exportAction: 'saveAll' };
+    case 'EXPORTALLPDF':
+      return { nextState: null, exportAction: 'batchExportPdf' };
+    case 'BATCHEXPORT':
+      return { nextState: null, exportAction: 'batchExportCad' };
+    case 'RENAMEDWG':
+      return { nextState: null, openDialog: 'renameDrawing' };
+    case 'DUPLICATETAB':
+      return { nextState: null, exportAction: 'duplicateTab' };
+    case 'CLOSE':
+      return { nextState: null, exportAction: 'closeTab' };
+    case 'CLOSEOTHERS':
+      return { nextState: null, exportAction: 'closeOtherTabs' };
+    case 'CLOSEALL':
+      return { nextState: null, exportAction: 'closeAllTabs' };
     case 'IMAGEATTACH':
       return { nextState: null, exportAction: 'imageAttach' };
     case 'HELP':

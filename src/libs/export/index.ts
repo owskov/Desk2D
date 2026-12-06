@@ -74,3 +74,23 @@ export {
   type SheetSetEntry,
   type SheetSetProject,
 } from './sheetSetOps';
+export {
+  sanitizeDrawingBaseName,
+  deduplicateBatchFileNames,
+  serializeDrawingForFormat,
+  buildSaveAllArtifacts,
+  buildSaveAllZip,
+  buildBatchPdfExport,
+  buildBatchFormatZip,
+  cloneDocumentForDuplicateTab,
+  supportsSaveToDirectoryPicker,
+  writeArtifactsToDirectory,
+  type SaveAsFormat,
+  type BatchExportFormat,
+  type BatchTabSource,
+  type SerializedDrawingFile,
+  type SaveAllArtifact,
+  type BatchPdfConfig,
+  type BatchExportResult,
+  type BrowserDirectoryHandle,
+} from './batchFileOps';

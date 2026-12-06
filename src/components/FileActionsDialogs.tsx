@@ -1,0 +1,1202 @@
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import {
+  AppLanguage,
+  DefaultDrawingFormat,
+  PAPER_SIZES_MM,
+  PaperSizeName,
+} from '@core/index';
+import {
+  BatchExportFormat,
+  BatchPdfConfig,
+  sanitizeDrawingBaseName,
+  SaveAsFormat,
+  supportsSaveToDirectoryPicker,
+} from '@export/index';
+
+export interface FileTabSummary {
+  readonly tabId: string;
+  readonly index: number;
+  readonly docName: string;
+  readonly displayFileName: string;
+  readonly entityCount: number;
+  readonly layoutCount: number;
+  readonly dirty: boolean;
+  readonly beditBlockName?: string | null;
+}
+
+export interface FileMenuActions {
+  onNewBlank: () => void;
+  onOpenFiles: () => void;
+  onRestoreAutosave?: () => void;
+  hasAutosave: boolean;
+  onSave: () => void;
+  onOpenSaveAs: () => void;
+  onSaveAll: () => void;
+  onSaveAllToFolder: () => void;
+  onSaveTemplate: () => void;
+  onOpenPlot: () => void;
+  onOpenBatchPdf: () => void;
+  onOpenBatchExport: () => void;
+  onExportDwg: () => void;
+  onExportDxf: () => void;
+  onExportSvg: () => void;
+  onExportPng: () => void;
+  onExportETransmit: () => void;
+  onOpenRename: () => void;
+  onDuplicateTab: () => void;
+  onCloseActiveTab: () => void;
+  onCloseOtherTabs: () => void;
+  onCloseSavedTabs: () => void;
+  onCloseAllTabs: () => void;
+}
+
+export interface FileMenuDropdownProps extends FileMenuActions {
+  open: boolean;
+  anchorRect: DOMRect | null;
+  onClose: () => void;
+  uiLang?: AppLanguage;
+  activeSaveFormat: DefaultDrawingFormat;
+  tabCount: number;
+  dirtyTabCount: number;
+  closableSavedTabCount: number;
+}
+
+function clampMenuPos(
+  rect: DOMRect | null,
+  menuWidth: number,
+  menuMaxHeight: number,
+  alignRight = false,
+): { top: number; left: number } {
+  const vw = typeof window !== 'undefined' ? window.innerWidth : 1280;
+  const vh = typeof window !== 'undefined' ? window.innerHeight : 800;
+  if (!rect) return { top: 38, left: 10 };
+  let left = alignRight ? rect.right - menuWidth : rect.left;
+  left = Math.max(8, Math.min(left, vw - menuWidth - 8));
+  let top = rect.bottom + 4;
+  if (top + Math.min(menuMaxHeight, 440) > vh - 8 && rect.top > 240) {
+    top = Math.max(8, rect.top - Math.min(menuMaxHeight, 440) - 4);
+  }
+  return { top, left };
+}
+
+export const FileMenuDropdown: React.FC<FileMenuDropdownProps> = ({
+  open,
+  anchorRect,
+  onClose,
+  uiLang = 'en',
+  activeSaveFormat,
+  tabCount,
+  dirtyTabCount,
+  closableSavedTabCount,
+  ...actions
+}) => {
+  const menuRef = useRef<HTMLDivElement>(null);
+  const da = uiLang === 'da';
+  const canPickFolder = useMemo(() => supportsSaveToDirectoryPicker(), []);
+
+  useEffect(() => {
+    if (!open) return;
+    const onPointerDown = (e: MouseEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (menuRef.current?.contains(target)) return;
+      if (target?.closest('[data-testid="ribbon-file-menu"]')) return;
+      onClose();
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        e.stopPropagation();
+        onClose();
+      }
+    };
+    const onResize = () => onClose();
+    window.addEventListener('mousedown', onPointerDown, true);
+    window.addEventListener('keydown', onKeyDown, true);
+    window.addEventListener('resize', onResize);
+    return () => {
+      window.removeEventListener('mousedown', onPointerDown, true);
+      window.removeEventListener('keydown', onKeyDown, true);
+      window.removeEventListener('resize', onResize);
+    };
+  }, [open, onClose]);
+
+  if (!open) return null;
+
+  const pos = clampMenuPos(anchorRect, 276, 560, false);
+  const run = (fn: () => void) => () => {
+    onClose();
+    fn();
+  };
+
+  const saveAllBadge =
+    dirtyTabCount > 0 ? `${dirtyTabCount}* / ${tabCount}` : `${tabCount}`;
+
+  return (
+    <div
+      ref={menuRef}
+      className="cad-file-menu"
+      data-testid="file-menu-dropdown"
+      role="menu"
+      aria-label={da ? 'Filhandlinger' : 'File Actions'}
+      style={{ top: pos.top, left: pos.left }}
+    >
+      <div className="file-menu-section-label">{da ? 'Ny & Åbn' : 'New & Open'}</div>
+      <button type="button" role="menuitem" data-testid="file-menu-new" onClick={run(actions.onNewBlank)}>
+        <span className="file-menu-item-label">{da ? 'Ny tom tegning' : 'New Blank Drawing'}</span>
+        <span className="file-menu-shortcut">Ctrl+N</span>
+      </button>
+      <button type="button" role="menuitem" data-testid="file-menu-open" onClick={run(actions.onOpenFiles)}>
+        <span className="file-menu-item-label">{da ? 'Åbn filer… (flere mulige)' : 'Open Files… (Multi-select)'}</span>
+        <span className="file-menu-shortcut">Ctrl+O</span>
+      </button>
+      {actions.hasAutosave && actions.onRestoreAutosave && (
+        <button type="button" role="menuitem" data-testid="file-menu-restore-autosave" onClick={run(actions.onRestoreAutosave)}>
+          <span className="file-menu-item-label">{da ? 'Gendan autosave' : 'Restore Autosave'}</span>
+          <span className="file-menu-shortcut">↺</span>
+        </button>
+      )}
+
+      <div className="ctx-sep" />
+      <div className="file-menu-section-label">{da ? 'Gem' : 'Save'}</div>
+      <button type="button" role="menuitem" data-testid="file-menu-save" onClick={run(actions.onSave)}>
+        <span className="file-menu-item-label">
+          {da ? `Gem (.${activeSaveFormat})` : `Save (.${activeSaveFormat})`}
+        </span>
+        <span className="file-menu-shortcut">Ctrl+S</span>
+      </button>
+      <button type="button" role="menuitem" data-testid="file-menu-save-as" onClick={run(actions.onOpenSaveAs)}>
+        <span className="file-menu-item-label">{da ? 'Gem som…' : 'Save As…'}</span>
+        <span className="file-menu-shortcut">Ctrl+Shift+S</span>
+      </button>
+      <button type="button" role="menuitem" data-testid="file-menu-save-all" onClick={run(actions.onSaveAll)}>
+        <span className="file-menu-item-label">
+          {da ? `Gem alle (${saveAllBadge})` : `Save All (${saveAllBadge})`}
+        </span>
+        <span className="file-menu-shortcut">Ctrl+Alt+S</span>
+      </button>
+      {canPickFolder && (
+        <button
+          type="button"
+          role="menuitem"
+          data-testid="file-menu-save-all-folder"
+          onClick={run(actions.onSaveAllToFolder)}
+        >
+          <span className="file-menu-item-label">
+            {da ? 'Gem alle til mappe…' : 'Save All to Folder…'}
+          </span>
+          <span className="file-menu-shortcut">DIR</span>
+        </button>
+      )}
+      <button type="button" role="menuitem" data-testid="file-menu-save-template" onClick={run(actions.onSaveTemplate)}>
+        <span className="file-menu-item-label">{da ? 'Gem som skabelon (.dwt)' : 'Save as Template (.dwt)'}</span>
+        <span className="file-menu-shortcut">.DWT</span>
+      </button>
+
+      <div className="ctx-sep" />
+      <div className="file-menu-section-label">{da ? 'Eksport & Batch' : 'Export & Batch'}</div>
+      <button type="button" role="menuitem" data-testid="file-menu-plot" onClick={run(actions.onOpenPlot)}>
+        <span className="file-menu-item-label">{da ? 'Plot / Eksportér PDF…' : 'Plot / Export PDF…'}</span>
+        <span className="file-menu-shortcut">Ctrl+P</span>
+      </button>
+      <button type="button" role="menuitem" data-testid="file-menu-export-all-pdf" onClick={run(actions.onOpenBatchPdf)}>
+        <span className="file-menu-item-label">
+          {da ? `Eksportér alle som PDF… (${tabCount})` : `Export All as PDF… (${tabCount})`}
+        </span>
+        <span className="file-menu-shortcut">PDF</span>
+      </button>
+      <button type="button" role="menuitem" data-testid="file-menu-batch-export" onClick={run(actions.onOpenBatchExport)}>
+        <span className="file-menu-item-label">
+          {da ? 'Batch-eksportér alle (DWG/DXF/SVG/F2D)…' : 'Batch Export All (DWG/DXF/SVG/F2D)…'}
+        </span>
+        <span className="file-menu-shortcut">ZIP</span>
+      </button>
+      <div className="file-menu-inline-row" role="group" aria-label={da ? 'Hurtig eksport af aktiv tegning' : 'Quick export active drawing'}>
+        <button type="button" role="menuitem" onClick={run(actions.onExportDwg)} title="Export active drawing as binary .dwg">
+          DWG
+        </button>
+        <button type="button" role="menuitem" onClick={run(actions.onExportDxf)} title="Export active drawing as ASCII .dxf">
+          DXF
+        </button>
+        <button type="button" role="menuitem" onClick={run(actions.onExportSvg)} title="Export active drawing as vector .svg">
+          SVG
+        </button>
+        <button type="button" role="menuitem" onClick={run(actions.onExportPng)} title="Export viewport snapshot as .png">
+          PNG
+        </button>
+        <button type="button" role="menuitem" onClick={run(actions.onExportETransmit)} title="Package DWG + DXF + F2D + manifest (.zip)">
+          eTransmit
+        </button>
+      </div>
+
+      <div className="ctx-sep" />
+      <div className="file-menu-section-label">{da ? 'Tegning & Faner' : 'Drawing & Tabs'}</div>
+      <button type="button" role="menuitem" data-testid="file-menu-rename" onClick={run(actions.onOpenRename)}>
+        <span className="file-menu-item-label">{da ? 'Omdøb tegning…' : 'Rename Drawing…'}</span>
+        <span className="file-menu-shortcut">REN</span>
+      </button>
+      <button type="button" role="menuitem" data-testid="file-menu-duplicate" onClick={run(actions.onDuplicateTab)}>
+        <span className="file-menu-item-label">{da ? 'Duplikér fane' : 'Duplicate Drawing Tab'}</span>
+        <span className="file-menu-shortcut">COPY</span>
+      </button>
+
+      <div className="ctx-sep" />
+      <div className="file-menu-section-label">{da ? 'Luk' : 'Close'}</div>
+      <button type="button" role="menuitem" data-testid="file-menu-close" onClick={run(actions.onCloseActiveTab)}>
+        <span className="file-menu-item-label">{da ? 'Luk fane' : 'Close Tab'}</span>
+        <span className="file-menu-shortcut">CLOSE</span>
+      </button>
+      <button
+        type="button"
+        role="menuitem"
+        data-testid="file-menu-close-others"
+        disabled={tabCount <= 1}
+        onClick={run(actions.onCloseOtherTabs)}
+      >
+        <span className="file-menu-item-label">{da ? 'Luk andre faner' : 'Close Other Tabs'}</span>
+        <span className="file-menu-shortcut">{tabCount > 1 ? `${tabCount - 1}` : ''}</span>
+      </button>
+      <button
+        type="button"
+        role="menuitem"
+        data-testid="file-menu-close-saved"
+        disabled={closableSavedTabCount === 0}
+        onClick={run(actions.onCloseSavedTabs)}
+      >
+        <span className="file-menu-item-label">{da ? 'Luk gemte faner' : 'Close Saved Tabs'}</span>
+        <span className="file-menu-shortcut">{closableSavedTabCount > 0 ? `${closableSavedTabCount}` : ''}</span>
+      </button>
+      <button
+        type="button"
+        role="menuitem"
+        data-testid="file-menu-close-all"
+        className="danger"
+        onClick={run(actions.onCloseAllTabs)}
+      >
+        <span className="file-menu-item-label">{da ? `Luk alle faner (${tabCount})` : `Close All Tabs (${tabCount})`}</span>
+        <span className="file-menu-shortcut">CLOSEALL</span>
+      </button>
+    </div>
+  );
+};
+
+/* ---------- TAB CONTEXT & OVERFLOW MENU ---------- */
+
+export interface TabActionMenuProps {
+  open: boolean;
+  position: { x: number; y: number } | null;
+  anchorRect?: DOMRect | null;
+  targetTab: FileTabSummary | null;
+  tabCount: number;
+  dirtyTabCount: number;
+  closableSavedTabCount: number;
+  uiLang?: AppLanguage;
+  onClose: () => void;
+  onSaveTab: (tabIdx: number) => void;
+  onSaveAsTab: (tabIdx: number) => void;
+  onExportPdfTab: (tabIdx: number) => void;
+  onRenameTab: (tabIdx: number) => void;
+  onDuplicateTab: (tabIdx: number) => void;
+  onCloseTab: (tabIdx: number) => void;
+  onCloseOtherTabs: (keepIdx: number) => void;
+  onCloseSavedTabs: () => void;
+  onCloseAllTabs: () => void;
+  onSaveAll: () => void;
+  onOpenBatchPdf: () => void;
+  onOpenBatchExport: () => void;
+}
+
+export const TabActionMenu: React.FC<TabActionMenuProps> = ({
+  open,
+  position,
+  anchorRect,
+  targetTab,
+  tabCount,
+  dirtyTabCount,
+  closableSavedTabCount,
+  uiLang = 'en',
+  onClose,
+  onSaveTab,
+  onSaveAsTab,
+  onExportPdfTab,
+  onRenameTab,
+  onDuplicateTab,
+  onCloseTab,
+  onCloseOtherTabs,
+  onCloseSavedTabs,
+  onCloseAllTabs,
+  onSaveAll,
+  onOpenBatchPdf,
+  onOpenBatchExport,
+}) => {
+  const menuRef = useRef<HTMLDivElement>(null);
+  const da = uiLang === 'da';
+
+  useEffect(() => {
+    if (!open) return;
+    const onPointerDown = (e: MouseEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (menuRef.current?.contains(target)) return;
+      if (target?.closest('[data-testid="tabs-actions-menu"]')) return;
+      onClose();
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        e.stopPropagation();
+        onClose();
+      }
+    };
+    const onResize = () => onClose();
+    window.addEventListener('mousedown', onPointerDown, true);
+    window.addEventListener('keydown', onKeyDown, true);
+    window.addEventListener('resize', onResize);
+    return () => {
+      window.removeEventListener('mousedown', onPointerDown, true);
+      window.removeEventListener('keydown', onKeyDown, true);
+      window.removeEventListener('resize', onResize);
+    };
+  }, [open, onClose]);
+
+  if (!open) return null;
+
+  const vw = typeof window !== 'undefined' ? window.innerWidth : 1280;
+  const vh = typeof window !== 'undefined' ? window.innerHeight : 800;
+  const menuWidth = 235;
+  let pos: { top: number; left: number };
+  if (position) {
+    pos = {
+      left: Math.max(8, Math.min(position.x, vw - menuWidth - 8)),
+      top: Math.max(8, Math.min(position.y, vh - 320)),
+    };
+  } else {
+    pos = clampMenuPos(anchorRect ?? null, menuWidth, 340, true);
+  }
+
+  const run = (fn: () => void) => () => {
+    onClose();
+    fn();
+  };
+
+  return (
+    <div
+      ref={menuRef}
+      className="cad-file-menu cad-tab-menu"
+      data-testid="tab-action-menu"
+      role="menu"
+      style={{ top: pos.top, left: pos.left, width: menuWidth }}
+    >
+      {targetTab && (
+        <>
+          <div className="file-menu-section-label" title={targetTab.displayFileName}>
+            {targetTab.displayFileName}
+          </div>
+          <button type="button" role="menuitem" onClick={run(() => onSaveTab(targetTab.index))}>
+            <span className="file-menu-item-label">{da ? 'Gem fane' : 'Save Tab'}</span>
+            <span className="file-menu-shortcut">Ctrl+S</span>
+          </button>
+          <button type="button" role="menuitem" onClick={run(() => onSaveAsTab(targetTab.index))}>
+            <span className="file-menu-item-label">{da ? 'Gem som…' : 'Save As…'}</span>
+          </button>
+          <button type="button" role="menuitem" onClick={run(() => onExportPdfTab(targetTab.index))}>
+            <span className="file-menu-item-label">{da ? 'Eksportér PDF…' : 'Export PDF…'}</span>
+          </button>
+          <button type="button" role="menuitem" onClick={run(() => onRenameTab(targetTab.index))}>
+            <span className="file-menu-item-label">{da ? 'Omdøb…' : 'Rename…'}</span>
+          </button>
+          <button type="button" role="menuitem" onClick={run(() => onDuplicateTab(targetTab.index))}>
+            <span className="file-menu-item-label">{da ? 'Duplikér fane' : 'Duplicate Tab'}</span>
+          </button>
+          <div className="ctx-sep" />
+        </>
+      )}
+
+      <div className="file-menu-section-label">{da ? 'Alle faner' : 'All Tabs'}</div>
+      <button type="button" role="menuitem" onClick={run(onSaveAll)}>
+        <span className="file-menu-item-label">
+          {da
+            ? `Gem alle (${dirtyTabCount > 0 ? `${dirtyTabCount}*` : tabCount})`
+            : `Save All (${dirtyTabCount > 0 ? `${dirtyTabCount}*` : tabCount})`}
+        </span>
+        <span className="file-menu-shortcut">ZIP</span>
+      </button>
+      <button type="button" role="menuitem" onClick={run(onOpenBatchPdf)}>
+        <span className="file-menu-item-label">{da ? 'Eksportér alle som PDF…' : 'Export All as PDF…'}</span>
+        <span className="file-menu-shortcut">PDF</span>
+      </button>
+      <button type="button" role="menuitem" onClick={run(onOpenBatchExport)}>
+        <span className="file-menu-item-label">{da ? 'Batch-eksportér alle…' : 'Batch Export All…'}</span>
+        <span className="file-menu-shortcut">ZIP</span>
+      </button>
+
+      <div className="ctx-sep" />
+      {targetTab && (
+        <button type="button" role="menuitem" onClick={run(() => onCloseTab(targetTab.index))}>
+          <span className="file-menu-item-label">{da ? 'Luk fane' : 'Close Tab'}</span>
+        </button>
+      )}
+      <button
+        type="button"
+        role="menuitem"
+        disabled={tabCount <= 1}
+        onClick={run(() => onCloseOtherTabs(targetTab ? targetTab.index : -1))}
+      >
+        <span className="file-menu-item-label">{da ? 'Luk andre faner' : 'Close Other Tabs'}</span>
+      </button>
+      <button
+        type="button"
+        role="menuitem"
+        disabled={closableSavedTabCount === 0}
+        onClick={run(onCloseSavedTabs)}
+      >
+        <span className="file-menu-item-label">{da ? 'Luk gemte faner' : 'Close Saved Tabs'}</span>
+      </button>
+      <button type="button" role="menuitem" className="danger" onClick={run(onCloseAllTabs)}>
+        <span className="file-menu-item-label">{da ? 'Luk alle faner' : 'Close All Tabs'}</span>
+      </button>
+    </div>
+  );
+};
+
+/* ---------- SAVE AS DIALOG ---------- */
+
+export interface SaveAsDialogProps {
+  open: boolean;
+  initialName: string;
+  initialFormat: DefaultDrawingFormat;
+  beditBlockName?: string | null;
+  uiLang?: AppLanguage;
+  onClose: () => void;
+  onConfirm: (baseName: string, format: SaveAsFormat, renameActiveTab: boolean) => void;
+}
+
+const SAVE_AS_FORMAT_OPTIONS: ReadonlyArray<{
+  format: SaveAsFormat;
+  ext: string;
+  titleEn: string;
+  titleDa: string;
+  descEn: string;
+  descDa: string;
+}> = [
+  {
+    format: 'dwg',
+    ext: '.dwg',
+    titleEn: 'Binary DWG',
+    titleDa: 'Binær DWG',
+    descEn: 'AC1004 binary CAD drawing',
+    descDa: 'AC1004 binær CAD-tegning',
+  },
+  {
+    format: 'dxf',
+    ext: '.dxf',
+    titleEn: 'ASCII DXF',
+    titleDa: 'ASCII DXF',
+    descEn: 'AC1015 universal CAD exchange',
+    descDa: 'AC1015 universel CAD-udveksling',
+  },
+  {
+    format: 'f2d',
+    ext: '.f2d',
+    titleEn: 'Desk2D Project',
+    titleDa: 'Desk2D-projekt',
+    descEn: 'Full metadata, constraints & layers',
+    descDa: 'Fuld metadata, constraints & lag',
+  },
+  {
+    format: 'svg',
+    ext: '.svg',
+    titleEn: 'Vector SVG',
+    titleDa: 'Vektor SVG',
+    descEn: 'Scalable vector graphics for web/laser',
+    descDa: 'Skalerbar vektorgrafik til web/laser',
+  },
+  {
+    format: 'dwt',
+    ext: '.dwt',
+    titleEn: 'CAD Template',
+    titleDa: 'CAD-skabelon',
+    descEn: 'Reusable drawing template',
+    descDa: 'Genbrugelig tegningsskabelon',
+  },
+];
+
+export const SaveAsDialog: React.FC<SaveAsDialogProps> = ({
+  open,
+  initialName,
+  initialFormat,
+  beditBlockName,
+  uiLang = 'en',
+  onClose,
+  onConfirm,
+}) => {
+  const da = uiLang === 'da';
+  const [name, setName] = useState(() => sanitizeDrawingBaseName(initialName, 'Drawing1'));
+  const [format, setFormat] = useState<SaveAsFormat>(initialFormat);
+  const [renameTab, setRenameTab] = useState(true);
+  const inputRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    setName(sanitizeDrawingBaseName(initialName, 'Drawing1'));
+    setFormat(initialFormat);
+    setRenameTab(true);
+    const id = window.setTimeout(() => {
+      inputRef.current?.focus();
+      inputRef.current?.select();
+    }, 10);
+    return () => window.clearTimeout(id);
+  }, [open, initialName, initialFormat]);
+
+  if (!open) return null;
+
+  const isNativeEditable = format === 'dwg' || format === 'dxf' || format === 'f2d';
+  const safePreview = `${sanitizeDrawingBaseName(name, 'Drawing1')}.${format}`;
+
+  const submit = (e: React.FormEvent) => {
+    e.preventDefault();
+    onConfirm(sanitizeDrawingBaseName(name, 'Drawing1'), format, isNativeEditable && renameTab);
+  };
+
+  return (
+    <div className="modal-backdrop" onClick={onClose}>
+      <div
+        className="modal-card modal-file-action"
+        data-testid="save-as-dialog"
+        role="dialog"
+        aria-modal="true"
+        aria-label={da ? 'Gem tegning som' : 'Save Drawing As'}
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div className="modal-header">
+          <h3>{da ? 'Gem tegning som… (SAVEAS)' : 'Save Drawing As… (SAVEAS)'}</h3>
+          <button type="button" className="dock-close" onClick={onClose} aria-label={da ? 'Luk dialog' : 'Close dialog'}>
+            ×
+          </button>
+        </div>
+        <form onSubmit={submit}>
+          <div className="modal-body">
+            {beditBlockName && (
+              <div className="file-action-notice">
+                {da
+                  ? `Block Editor (${beditBlockName}) er aktiv — gemmer seneste tegning før BEDIT. Brug BSAVE for at gemme blokændringer.`
+                  : `Block Editor (${beditBlockName}) is active — saving the pre-BEDIT drawing. Use BSAVE to commit block edits.`}
+              </div>
+            )}
+
+            <label className="form-field">
+              <span>{da ? 'Filnavn' : 'File Name'}</span>
+              <input
+                ref={inputRef}
+                type="text"
+                data-testid="save-as-filename-input"
+                value={name}
+                onChange={(e) => setName(e.target.value)}
+                placeholder="Drawing1"
+              />
+            </label>
+
+            <div className="file-format-grid" role="radiogroup" aria-label={da ? 'Filformat' : 'File format'}>
+              {SAVE_AS_FORMAT_OPTIONS.map((opt) => (
+                <button
+                  key={opt.format}
+                  type="button"
+                  role="radio"
+                  aria-checked={format === opt.format}
+                  data-testid={`save-as-fmt-${opt.format}`}
+                  className={`file-format-card ${format === opt.format ? 'active' : ''}`}
+                  onClick={() => setFormat(opt.format)}
+                >
+                  <strong>{opt.ext.toUpperCase()}</strong>
+                  <span>{da ? opt.titleDa : opt.titleEn}</span>
+                  <small>{da ? opt.descDa : opt.descEn}</small>
+                </button>
+              ))}
+            </div>
+
+            {isNativeEditable && (
+              <label className="check-row" style={{ marginTop: 10 }}>
+                <input
+                  type="checkbox"
+                  checked={renameTab}
+                  onChange={(e) => setRenameTab(e.target.checked)}
+                />
+                <span>
+                  {da
+                    ? `Opdatér aktiv fanes navn og format til "${safePreview}"`
+                    : `Update active tab name and format to "${safePreview}"`}
+                </span>
+              </label>
+            )}
+          </div>
+          <div className="modal-footer">
+            <span className="file-action-preview-pill" title={safePreview}>
+              {safePreview}
+            </span>
+            <div style={{ display: 'flex', gap: 8 }}>
+              <button type="button" className="btn-secondary" onClick={onClose}>
+                {da ? 'Annuller' : 'Cancel'}
+              </button>
+              <button type="submit" className="btn-primary" data-testid="save-as-confirm-btn">
+                {da ? `Gem ${safePreview}` : `Save ${safePreview}`}
+              </button>
+            </div>
+          </div>
+        </form>
+      </div>
+    </div>
+  );
+};
+
+/* ---------- BATCH EXPORT DIALOG (EXPORT ALL AS PDF / DWG / DXF / F2D / SVG) ---------- */
+
+export interface BatchExportDialogProps {
+  open: boolean;
+  initialFormat: BatchExportFormat;
+  tabs: ReadonlyArray<FileTabSummary>;
+  uiLang?: AppLanguage;
+  onClose: () => void;
+  onExport: (
+    selectedTabIds: string[],
+    format: BatchExportFormat,
+    pdfConfig: BatchPdfConfig,
+    archiveBaseName: string,
+  ) => void;
+}
+
+const BATCH_FORMAT_TABS: ReadonlyArray<{ id: BatchExportFormat; labelEn: string; labelDa: string }> = [
+  { id: 'pdf-merged', labelEn: 'PDF (Merged)', labelDa: 'PDF (Samlet)' },
+  { id: 'pdf-zip', labelEn: 'PDF (Separate ZIP)', labelDa: 'PDF (Separate ZIP)' },
+  { id: 'dwg-zip', labelEn: 'DWG (.zip)', labelDa: 'DWG (.zip)' },
+  { id: 'dxf-zip', labelEn: 'DXF (.zip)', labelDa: 'DXF (.zip)' },
+  { id: 'f2d-zip', labelEn: 'F2D (.zip)', labelDa: 'F2D (.zip)' },
+  { id: 'svg-zip', labelEn: 'SVG (.zip)', labelDa: 'SVG (.zip)' },
+];
+
+const PAPER_KEYS = Object.keys(PAPER_SIZES_MM) as PaperSizeName[];
+
+function defaultArchiveNameForFormat(format: BatchExportFormat): string {
+  switch (format) {
+    case 'pdf-merged':
+      return 'Desk2D_All_Drawings';
+    case 'pdf-zip':
+      return 'Desk2D_All_PDFs';
+    case 'dwg-zip':
+      return 'Desk2D_All_DWG';
+    case 'dxf-zip':
+      return 'Desk2D_All_DXF';
+    case 'f2d-zip':
+      return 'Desk2D_All_F2D';
+    case 'svg-zip':
+      return 'Desk2D_All_SVG';
+  }
+}
+
+export const BatchExportDialog: React.FC<BatchExportDialogProps> = ({
+  open,
+  initialFormat,
+  tabs,
+  uiLang = 'en',
+  onClose,
+  onExport,
+}) => {
+  const da = uiLang === 'da';
+  const [format, setFormat] = useState<BatchExportFormat>(initialFormat);
+  const [selectedIds, setSelectedIds] = useState<Set<string>>(() => new Set(tabs.map((t) => t.tabId)));
+  const [archiveBaseName, setArchiveBaseName] = useState(() => defaultArchiveNameForFormat(initialFormat));
+  const [userEditedName, setUserEditedName] = useState(false);
+
+  // PDF options
+  const [useDocLayoutSettings, setUseDocLayoutSettings] = useState(false);
+  const [paperSize, setPaperSize] = useState<PaperSizeName>('A3');
+  const [orientation, setOrientation] = useState<'landscape' | 'portrait'>('landscape');
+  const [monochrome, setMonochrome] = useState(false);
+  const [includeTitleBlock, setIncludeTitleBlock] = useState(true);
+  const [includeLayers, setIncludeLayers] = useState(true);
+  const [pdfA, setPdfA] = useState(false);
+  const [includeAllLayouts, setIncludeAllLayouts] = useState(false);
+
+  useEffect(() => {
+    if (!open) return;
+    setFormat(initialFormat);
+    setSelectedIds(new Set(tabs.map((t) => t.tabId)));
+    setArchiveBaseName(defaultArchiveNameForFormat(initialFormat));
+    setUserEditedName(false);
+  }, [open, initialFormat, tabs]);
+
+  if (!open) return null;
+
+  const isPdf = format === 'pdf-merged' || format === 'pdf-zip';
+  const selectedTabs = tabs.filter((t) => selectedIds.has(t.tabId));
+  const totalSheets = includeAllLayouts
+    ? selectedTabs.reduce((acc, t) => acc + Math.max(1, t.layoutCount), 0)
+    : selectedTabs.length;
+  const outExt = format === 'pdf-merged' ? 'pdf' : 'zip';
+  const outFileName = `${sanitizeDrawingBaseName(archiveBaseName, defaultArchiveNameForFormat(format))}.${outExt}`;
+
+  const handleSelectFormat = (next: BatchExportFormat) => {
+    setFormat(next);
+    if (!userEditedName) {
+      setArchiveBaseName(defaultArchiveNameForFormat(next));
+    }
+  };
+
+  const toggleTab = (tabId: string) => {
+    setSelectedIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(tabId)) next.delete(tabId);
+      else next.add(tabId);
+      return next;
+    });
+  };
+
+  const handleSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (selectedTabs.length === 0) return;
+    onExport(
+      selectedTabs.map((t) => t.tabId),
+      format,
+      {
+        paperSize,
+        orientation,
+        monochrome,
+        includeTitleBlock,
+        includeLayers,
+        pdfA,
+        useDocLayoutSettings,
+        includeAllLayouts,
+        archiveBaseName: sanitizeDrawingBaseName(archiveBaseName, defaultArchiveNameForFormat(format)),
+      },
+      sanitizeDrawingBaseName(archiveBaseName, defaultArchiveNameForFormat(format)),
+    );
+  };
+
+  return (
+    <div className="modal-backdrop" onClick={onClose}>
+      <div
+        className="modal-card modal-batch-export"
+        data-testid="batch-export-dialog"
+        role="dialog"
+        aria-modal="true"
+        aria-label={da ? 'Batch-eksportér alle tegninger' : 'Batch Export All Drawings'}
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div className="modal-header">
+          <h3>
+            {isPdf
+              ? da
+                ? 'Eksportér alle som PDF (EXPORTALLPDF)'
+                : 'Export All as PDF (EXPORTALLPDF)'
+              : da
+                ? 'Batch-eksportér alle tegninger (BATCHEXPORT)'
+                : 'Batch Export All Drawings (BATCHEXPORT)'}
+          </h3>
+          <button type="button" className="dock-close" onClick={onClose} aria-label={da ? 'Luk dialog' : 'Close dialog'}>
+            ×
+          </button>
+        </div>
+
+        <form onSubmit={handleSubmit}>
+          <div className="modal-body">
+            <div className="batch-format-tabs" role="tablist">
+              {BATCH_FORMAT_TABS.map((t) => (
+                <button
+                  key={t.id}
+                  type="button"
+                  role="tab"
+                  aria-selected={format === t.id}
+                  data-testid={`batch-format-${t.id}`}
+                  className={`batch-format-tab ${format === t.id ? 'active' : ''}`}
+                  onClick={() => handleSelectFormat(t.id)}
+                >
+                  {da ? t.labelDa : t.labelEn}
+                </button>
+              ))}
+            </div>
+
+            <div className="batch-tab-list-header">
+              <span>
+                {da
+                  ? `Tegninger (${selectedTabs.length} af ${tabs.length} valgt)`
+                  : `Drawings (${selectedTabs.length} of ${tabs.length} selected)`}
+              </span>
+              <div className="batch-select-actions">
+                <button
+                  type="button"
+                  className="mini-btn"
+                  onClick={() => setSelectedIds(new Set(tabs.map((t) => t.tabId)))}
+                >
+                  {da ? 'Vælg alle' : 'All'}
+                </button>
+                <button
+                  type="button"
+                  className="mini-btn"
+                  onClick={() => setSelectedIds(new Set(tabs.filter((t) => t.dirty).map((t) => t.tabId)))}
+                  disabled={!tabs.some((t) => t.dirty)}
+                >
+                  {da ? 'Kun ændrede' : 'Modified'}
+                </button>
+                <button
+                  type="button"
+                  className="mini-btn"
+                  onClick={() => setSelectedIds(new Set())}
+                >
+                  {da ? 'Ingen' : 'None'}
+                </button>
+              </div>
+            </div>
+
+            <div className="batch-tab-checklist" data-testid="batch-tab-checklist">
+              {tabs.map((t) => {
+                const checked = selectedIds.has(t.tabId);
+                return (
+                  <label key={t.tabId} className={`batch-tab-row ${checked ? 'checked' : ''}`}>
+                    <input
+                      type="checkbox"
+                      checked={checked}
+                      onChange={() => toggleTab(t.tabId)}
+                    />
+                    <span className="batch-tab-name">
+                      {t.displayFileName}
+                      {t.dirty ? ' *' : ''}
+                      {t.beditBlockName ? ` [BEDIT: ${t.beditBlockName}]` : ''}
+                    </span>
+                    <span className="batch-tab-meta">
+                      {t.entityCount} {da ? 'obj.' : 'ent.'}
+                      {isPdf && t.layoutCount > 1 ? ` · ${t.layoutCount} ${da ? 'ark' : 'sheets'}` : ''}
+                    </span>
+                  </label>
+                );
+              })}
+            </div>
+
+            {selectedTabs.length === 0 && (
+              <div className="file-action-notice warning">
+                <span>
+                  {da
+                    ? 'Ingen tegninger er valgt. Vælg mindst én fane for at eksportere.'
+                    : 'No drawings selected. Choose at least one tab to export.'}
+                </span>
+                <button
+                  type="button"
+                  className="mini-btn"
+                  onClick={() => setSelectedIds(new Set(tabs.map((t) => t.tabId)))}
+                >
+                  {da ? 'Vælg alle faner' : 'Select All Tabs'}
+                </button>
+              </div>
+            )}
+
+            {isPdf && (
+              <div className="batch-pdf-options">
+                <label className="check-row">
+                  <input
+                    type="checkbox"
+                    checked={useDocLayoutSettings}
+                    onChange={(e) => setUseDocLayoutSettings(e.target.checked)}
+                  />
+                  <span>
+                    {da
+                      ? 'Brug hver tegnings egne layout-/papirindstillinger'
+                      : "Use each drawing's own layout & paper settings"}
+                  </span>
+                </label>
+
+                {!useDocLayoutSettings && (
+                  <div className="form-grid-2" style={{ marginTop: 8 }}>
+                    <label className="form-field">
+                      <span>{da ? 'Papirstørrelse' : 'Paper Size'}</span>
+                      <select
+                        value={paperSize}
+                        onChange={(e) => setPaperSize(e.target.value as PaperSizeName)}
+                      >
+                        {PAPER_KEYS.map((k) => (
+                          <option key={k} value={k}>
+                            {k} ({PAPER_SIZES_MM[k].width}×{PAPER_SIZES_MM[k].height} mm)
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                    <label className="form-field">
+                      <span>{da ? 'Orientering' : 'Orientation'}</span>
+                      <select
+                        value={orientation}
+                        onChange={(e) => setOrientation(e.target.value as 'landscape' | 'portrait')}
+                      >
+                        <option value="landscape">{da ? 'Liggende (Landscape)' : 'Landscape'}</option>
+                        <option value="portrait">{da ? 'Stående (Portrait)' : 'Portrait'}</option>
+                      </select>
+                    </label>
+                  </div>
+                )}
+
+                <div className="batch-pdf-checks">
+                  {!useDocLayoutSettings && (
+                    <>
+                      <label className="check-row">
+                        <input type="checkbox" checked={monochrome} onChange={(e) => setMonochrome(e.target.checked)} />
+                        <span>{da ? 'Monokrom (sort/hvid)' : 'Monochrome (B&W)'}</span>
+                      </label>
+                      <label className="check-row">
+                        <input
+                          type="checkbox"
+                          checked={includeTitleBlock}
+                          onChange={(e) => setIncludeTitleBlock(e.target.checked)}
+                        />
+                        <span>{da ? 'Tegningshoved (Title Block)' : 'Include Title Block'}</span>
+                      </label>
+                    </>
+                  )}
+                  <label className="check-row">
+                    <input type="checkbox" checked={includeLayers} onChange={(e) => setIncludeLayers(e.target.checked)} />
+                    <span>{da ? 'CAD-lag i PDF (OCG)' : 'Toggleable CAD Layers (OCG)'}</span>
+                  </label>
+                  <label className="check-row">
+                    <input type="checkbox" checked={pdfA} onChange={(e) => setPdfA(e.target.checked)} />
+                    <span>{da ? 'PDF/A arkiv-metadata' : 'PDF/A Archival Metadata'}</span>
+                  </label>
+                  <label className="check-row">
+                    <input
+                      type="checkbox"
+                      checked={includeAllLayouts}
+                      onChange={(e) => setIncludeAllLayouts(e.target.checked)}
+                    />
+                    <span>{da ? 'Medtag alle layouts pr. tegning' : 'Include all layouts per drawing'}</span>
+                  </label>
+                </div>
+              </div>
+            )}
+
+            <label className="form-field" style={{ marginTop: 10 }}>
+              <span>{da ? 'Output-filnavn' : 'Output File Name'}</span>
+              <input
+                type="text"
+                data-testid="batch-export-filename"
+                value={archiveBaseName}
+                onChange={(e) => {
+                  setArchiveBaseName(e.target.value);
+                  setUserEditedName(true);
+                }}
+              />
+            </label>
+          </div>
+
+          <div className="modal-footer">
+            <span className="file-action-preview-pill" title={outFileName}>
+              {isPdf
+                ? `${totalSheets} ${da ? (totalSheets === 1 ? 'side' : 'sider') : totalSheets === 1 ? 'page' : 'pages'} → ${outFileName}`
+                : `${selectedTabs.length} ${da ? (selectedTabs.length === 1 ? 'fil' : 'filer') : selectedTabs.length === 1 ? 'file' : 'files'} → ${outFileName}`}
+            </span>
+            <div style={{ display: 'flex', gap: 8 }}>
+              <button type="button" className="btn-secondary" onClick={onClose}>
+                {da ? 'Annuller' : 'Cancel'}
+              </button>
+              <button
+                type="submit"
+                className="btn-primary"
+                data-testid="batch-export-confirm-btn"
+                disabled={selectedTabs.length === 0}
+              >
+                {format === 'pdf-merged'
+                  ? da
+                    ? 'Eksportér samlet PDF'
+                    : 'Export Merged PDF'
+                  : format === 'pdf-zip'
+                    ? da
+                      ? 'Eksportér PDF-ZIP'
+                      : 'Export PDF ZIP'
+                    : da
+                      ? 'Eksportér ZIP'
+                      : 'Export ZIP'}
+              </button>
+            </div>
+          </div>
+        </form>
+      </div>
+    </div>
+  );
+};
+
+/* ---------- CLOSE ALL / CLOSE OTHERS UNSAVED CONFIRMATION DIALOG ---------- */
+
+export interface CloseAllConfirmDialogProps {
+  open: boolean;
+  mode: 'all' | 'others';
+  unsavedTabs: ReadonlyArray<FileTabSummary>;
+  totalToClose: number;
+  uiLang?: AppLanguage;
+  onCancel: () => void;
+  onSaveAndClose: () => void;
+  onDiscardAndClose: () => void;
+}
+
+export const CloseAllConfirmDialog: React.FC<CloseAllConfirmDialogProps> = ({
+  open,
+  mode,
+  unsavedTabs,
+  totalToClose,
+  uiLang = 'en',
+  onCancel,
+  onSaveAndClose,
+  onDiscardAndClose,
+}) => {
+  const da = uiLang === 'da';
+  if (!open) return null;
+
+  const title =
+    mode === 'all'
+      ? da
+        ? `Luk alle faner (${totalToClose})?`
+        : `Close All Tabs (${totalToClose})?`
+      : da
+        ? `Luk andre faner (${totalToClose})?`
+        : `Close Other Tabs (${totalToClose})?`;
+
+  return (
+    <div className="modal-backdrop" onClick={onCancel}>
+      <div
+        className="modal-card modal-file-action"
+        data-testid="close-all-confirm-dialog"
+        role="dialog"
+        aria-modal="true"
+        aria-label={title}
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div className="modal-header">
+          <h3>{title}</h3>
+          <button type="button" className="dock-close" onClick={onCancel} aria-label={da ? 'Luk dialog' : 'Close dialog'}>
+            ×
+          </button>
+        </div>
+        <div className="modal-body">
+          <p className="file-action-summary">
+            {da
+              ? `${unsavedTabs.length} ${unsavedTabs.length === 1 ? 'tegning har' : 'tegninger har'} ugemte ændringer:`
+              : `${unsavedTabs.length} ${unsavedTabs.length === 1 ? 'drawing has' : 'drawings have'} unsaved changes:`}
+          </p>
+          <ul className="unsaved-tab-list">
+            {unsavedTabs.map((t) => (
+              <li key={t.tabId}>
+                <strong>{t.displayFileName}</strong>
+                {t.beditBlockName && (
+                  <span className="unsaved-bedit-badge">
+                    {da ? `BEDIT: ${t.beditBlockName}` : `BEDIT: ${t.beditBlockName}`}
+                  </span>
+                )}
+              </li>
+            ))}
+          </ul>
+        </div>
+        <div className="modal-footer" style={{ justifyContent: 'space-between' }}>
+          <button type="button" className="btn-secondary" onClick={onCancel}>
+            {da ? 'Annuller' : 'Cancel'}
+          </button>
+          <div style={{ display: 'flex', gap: 8 }}>
+            <button
+              type="button"
+              className="btn-danger"
+              data-testid="close-all-discard-btn"
+              onClick={onDiscardAndClose}
+            >
+              {da ? 'Kassér & luk' : 'Discard & Close'}
+            </button>
+            <button
+              type="button"
+              className="btn-primary"
+              data-testid="close-all-save-btn"
+              onClick={onSaveAndClose}
+            >
+              {da ? 'Gem alle & luk' : 'Save All & Close'}
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+};
+
+/* ---------- RENAME DRAWING DIALOG ---------- */
+
+export interface RenameDrawingDialogProps {
+  open: boolean;
+  initialName: string;
+  format: DefaultDrawingFormat;
+  uiLang?: AppLanguage;
+  onClose: () => void;
+  onConfirm: (nextBaseName: string) => void;
+}
+
+export const RenameDrawingDialog: React.FC<RenameDrawingDialogProps> = ({
+  open,
+  initialName,
+  format,
+  uiLang = 'en',
+  onClose,
+  onConfirm,
+}) => {
+  const da = uiLang === 'da';
+  const [name, setName] = useState(() => sanitizeDrawingBaseName(initialName, 'Drawing1'));
+  const inputRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    setName(sanitizeDrawingBaseName(initialName, 'Drawing1'));
+    const id = window.setTimeout(() => {
+      inputRef.current?.focus();
+      inputRef.current?.select();
+    }, 10);
+    return () => window.clearTimeout(id);
+  }, [open, initialName]);
+
+  if (!open) return null;
+
+  const preview = `${sanitizeDrawingBaseName(name, 'Drawing1')}.${format}`;
+  const submit = (e: React.FormEvent) => {
+    e.preventDefault();
+    onConfirm(sanitizeDrawingBaseName(name, 'Drawing1'));
+  };
+
+  return (
+    <div className="modal-backdrop" onClick={onClose}>
+      <div
+        className="modal-card modal-file-action"
+        data-testid="rename-drawing-dialog"
+        role="dialog"
+        aria-modal="true"
+        aria-label={da ? 'Omdøb tegning' : 'Rename Drawing'}
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div className="modal-header">
+          <h3>{da ? 'Omdøb tegning (RENAMEDWG)' : 'Rename Drawing (RENAMEDWG)'}</h3>
+          <button type="button" className="dock-close" onClick={onClose} aria-label={da ? 'Luk dialog' : 'Close dialog'}>
+            ×
+          </button>
+        </div>
+        <form onSubmit={submit}>
+          <div className="modal-body">
+            <label className="form-field">
+              <span>{da ? 'Nyt tegningsnavn' : 'New Drawing Name'}</span>
+              <input
+                ref={inputRef}
+                type="text"
+                data-testid="rename-drawing-input"
+                value={name}
+                onChange={(e) => setName(e.target.value)}
+                placeholder="Drawing1"
+              />
+            </label>
+          </div>
+          <div className="modal-footer">
+            <span className="file-action-preview-pill">{preview}</span>
+            <div style={{ display: 'flex', gap: 8 }}>
+              <button type="button" className="btn-secondary" onClick={onClose}>
+                {da ? 'Annuller' : 'Cancel'}
+              </button>
+              <button type="submit" className="btn-primary" data-testid="rename-drawing-confirm-btn">
+                {da ? 'Omdøb' : 'Rename'}
+              </button>
+            </div>
+          </div>
+        </form>
+      </div>
+    </div>
+  );
+};
