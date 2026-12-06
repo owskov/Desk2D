@@ -18,6 +18,7 @@
     "test:audit": "node tools/test-audit.mjs",
     "test:dl": "node tools/test-dl-fn.mjs",
     "test:feedback": "node tools/test-feedback-fn.mjs",
+    "test:go": "node tools/test-go-fn.mjs",
     "verify:live": "node tools/verify-live-deploy.mjs"
   }
 }

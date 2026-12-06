@@ -1,4 +1,10 @@
 import type { CommandMeta } from './commands';
+import {
+  getVisibleRibbonTabs,
+  isCommandVisibleInUi,
+  isFeatureEnabled,
+  type FeatureGroupId,
+} from './featureRegistry';
 
 export type HelpArticleCategory =
   | 'getting-started'
@@ -18,6 +24,11 @@ export interface HelpArticle {
   steps: readonly string[];
   tips?: readonly string[];
   relatedCommands?: readonly string[];
+  /** Hide the whole article unless at least one of these feature groups is enabled. */
+  requiresFeatures?: readonly FeatureGroupId[];
+  /** Title/summary used when Preview features are hidden (avoids naming preview tools). */
+  coreTitle?: string;
+  coreSummary?: string;
 }
 
 export interface HelpShortcut {
@@ -99,6 +110,8 @@ export const HELP_ARTICLES: readonly HelpArticle[] = [
   },
   {
     id: 'navigation-zoom-pan',
+    coreTitle: 'Zooming, Panning & Named Views',
+    coreSummary: 'Move effortlessly across small mechanical parts and 400-meter factory floor layouts using mouse navigation and Zoom Extents.',
     category: 'getting-started',
     categoryLabel: HELP_CATEGORY_LABELS['getting-started'],
     title: 'Zooming, Panning & Split Viewports',
@@ -119,6 +132,8 @@ export const HELP_ARTICLES: readonly HelpArticle[] = [
   },
   {
     id: 'selection-modes',
+    coreTitle: 'Selecting Objects: Window, Crossing & Quick Select',
+    coreSummary: 'Select single objects, groups, rectangular regions, or filter objects by layer and type.',
     category: 'editing',
     categoryLabel: HELP_CATEGORY_LABELS['editing'],
     title: 'Selecting Objects: Window, Crossing, Lasso & Quick Select',
@@ -128,8 +143,10 @@ export const HELP_ARTICLES: readonly HelpArticle[] = [
       'Click any entity directly to select it. Hold Shift while clicking to add or remove items from the selection.',
       'Click empty space and drag Left-to-Right for a blue Window box (selects only objects completely inside the box).',
       'Click empty space and drag Right-to-Left for a green Crossing box (selects objects inside or touching the box).',
-      'Use QSELECT to filter entities by type, layer, or color, or SELECTSIMILAR to select matching objects automatically.',
-      'Use LASSO or FENCE for irregular selection boundaries, and GROUP / UNGROUP to lock related objects into a single selectable set.',
+      'Use QSELECT to filter entities by type, layer, or color.',
+      'Use SELECTSIMILAR to select matching objects automatically.',
+      'Use GROUP / UNGROUP to lock related objects into a single selectable set.',
+      'Use LASSO or FENCE for irregular selection boundaries.',
     ],
     tips: [
       'Press Ctrl+A to select all visible unlocked entities in Model Space, or Esc to clear selection.',
@@ -157,6 +174,7 @@ export const HELP_ARTICLES: readonly HelpArticle[] = [
   },
   {
     id: 'osnap-precision',
+    coreTitle: 'Object Snaps (OSNAP), Ortho, Polar & Grid',
     category: 'drafting',
     categoryLabel: HELP_CATEGORY_LABELS['drafting'],
     title: 'Object Snaps (OSNAP), Ortho, Polar, Grid & Isometric Mode',
@@ -184,8 +202,10 @@ export const HELP_ARTICLES: readonly HelpArticle[] = [
     steps: [
       'LINE (L) draws individual line segments; PLINE (PL) draws a continuous multi-segment polyline supporting arc bulges and constant width.',
       'CIRCLE (C) supports Center-Radius, Diameter, 2P, 3P, and TTR; ARC (A) draws 3-point or center-based circular arcs.',
-      'RECTANG (REC), POLYGON (POL), ELLIPSE (EL), and SPLINE / SPLINECV create closed profiles and smooth NURBS curves.',
-      'HATCH (H) and GRADIENT fill closed boundaries with standard CAD patterns (SOLID, ANSI31, ANSI32, ANSI37, CROSS, AR-BRICK, AR-CONC, HEX, etc.) and stay associative when boundaries move.',
+      'RECTANG (REC), POLYGON (POL), ELLIPSE (EL), and SPLINE create closed profiles and smooth NURBS curves.',
+      'SPLINECV draws splines by placing control vertices.',
+      'HATCH (H) fills closed boundaries with standard CAD patterns (SOLID, ANSI31, ANSI32, ANSI37, CROSS, AR-BRICK, AR-CONC, HEX, etc.) and stays associative when boundaries move.',
+      'GRADIENT fills closed boundaries with smooth two-color gradients.',
       'Use MLINE for parallel double walls, WIPEOUT to mask underlying geometry, and REVCLOUD for revision markup clouds.',
     ],
     relatedCommands: ['LINE', 'PLINE', 'CIRCLE', 'ARC', 'RECTANG', 'SPLINE', 'HATCH', 'MLINE'],
@@ -199,15 +219,18 @@ export const HELP_ARTICLES: readonly HelpArticle[] = [
     keywords: ['edit', 'modify', 'move', 'copy', 'rotate', 'mirror', 'scale', 'stretch', 'trim', 'extend', 'fillet', 'chamfer', 'offset', 'break', 'join', 'explode', 'array', 'grip', 'grips', 'erase', 'oops', 'matchprop', 'overkill', 'pedit'],
     steps: [
       'Transform selected objects with MOVE (M), COPY (CO), ROTATE (RO), MIRROR (MI), SCALE (SC), ALIGN (AL), and STRETCH (S).',
-      'Clean up intersections with TRIM (TR), EXTEND (EX), FILLET (F), CHAMFER (CHA), BREAK (BR), BREAKATPOINT, and JOIN (J).',
+      'Clean up intersections with TRIM (TR), EXTEND (EX), FILLET (F), CHAMFER (CHA), BREAK (BR), and JOIN (J).',
+      'Use BREAKATPOINT to split an object at a single picked point.',
       'Create parallel geometry with OFFSET (O) or patterned copies with ARRAY (Rectangular, Polar, or Path).',
-      'Select any entity when idle to reveal blue Grips; click a grip to stretch endpoints, centers, radii, or Dynamic Block handles directly.',
-      'Use MATCHPROP (MA) to copy layer/color/linetype between objects, OVERKILL to remove duplicate overlapping lines, and OOPS to restore the last erased objects.',
+      'Select any entity when idle to reveal blue Grips; click a grip to stretch endpoints, centers, or radii directly.',
+      'Use MATCHPROP (MA) to copy layer/color/linetype between objects and OVERKILL to remove duplicate overlapping lines.',
+      'Use OOPS to restore the last erased objects.',
     ],
     relatedCommands: ['MOVE', 'COPY', 'TRIM', 'EXTEND', 'FILLET', 'OFFSET', 'ARRAY', 'OVERKILL', 'MATCHPROP'],
   },
   {
     id: 'layers-properties',
+    coreSummary: 'Organize drawings cleanly with the Layer Properties Manager and ByLayer inheritance.',
     category: 'layers-blocks',
     categoryLabel: HELP_CATEGORY_LABELS['layers-blocks'],
     title: 'Layers, Colors, Linetypes, Lineweights & Properties',
@@ -224,6 +247,8 @@ export const HELP_ARTICLES: readonly HelpArticle[] = [
   },
   {
     id: 'blocks-xrefs',
+    coreTitle: 'Blocks: Create & Insert Reusable Components',
+    coreSummary: 'Reuse standard components by storing them as blocks and placing them anywhere in your drawing.',
     category: 'layers-blocks',
     categoryLabel: HELP_CATEGORY_LABELS['layers-blocks'],
     title: 'Blocks, Dynamic Blocks, Attributes & External References (XREF)',
@@ -240,6 +265,8 @@ export const HELP_ARTICLES: readonly HelpArticle[] = [
   },
   {
     id: 'dimensions-annotation',
+    coreTitle: 'Dimensions, Text & Leaders',
+    coreSummary: 'Annotate drawings accurately with associative dimensions, multi-line text, and leaders.',
     category: 'layers-blocks',
     categoryLabel: HELP_CATEGORY_LABELS['layers-blocks'],
     title: 'Dimensions, Text, Leaders, Tables & GD&T Tolerances',
@@ -247,14 +274,18 @@ export const HELP_ARTICLES: readonly HelpArticle[] = [
     keywords: ['dimension', 'dim', 'linear', 'aligned', 'angular', 'radius', 'diameter', 'dimstyle', 'text', 'mtext', 'leader', 'mleader', 'table', 'bom', 'formula', 'csv', 'tolerance', 'gdt', 'arctext', 'scale'],
     steps: [
       'Create associative dimensions with DIMLINEAR (DLI), DIMALIGNED (DAL), DIMANGULAR (DAN), DIMRADIUS (DRA), DIMDIAMETER (DDI), and DIMORDINATE (DOR).',
-      'Configure text height, arrow size, unit format, and precision in DIMSTYLE or Settings (OPTIONS).',
-      'Place single-line TEXT (DT), wrapped multi-line MTEXT (MT), curved ARCTEXT, or callout leaders with LEADER / MLEADER.',
+      'Configure text height, arrow size, unit format, and precision in Settings (OPTIONS).',
+      'Manage named dimension styles with DIMSTYLE.',
+      'Place single-line TEXT (DT), wrapped multi-line MTEXT (MT), or callout leaders with LEADER / MLEADER.',
+      'Use ARCTEXT to place text along an arc.',
       'Insert BOM schedules with TABLE (supports live formulas such as =SUM(C2:C4) and CSV import via DATALINK) and engineering GD&T feature frames with TOLERANCE.',
     ],
     relatedCommands: ['DIMLINEAR', 'DIMALIGNED', 'DIMRADIUS', 'DIMSTYLE', 'MTEXT', 'LEADER', 'TABLE', 'TOLERANCE'],
   },
   {
     id: 'parametric-constraints',
+    coreTitle: 'Measuring Distances, Areas & Coordinates',
+    coreSummary: 'Measure distances, angles, areas, and point coordinates instantly.',
     category: 'drafting',
     categoryLabel: HELP_CATEGORY_LABELS['drafting'],
     title: '2D Parametric Constraints, Measurements & BOM Extraction',
@@ -270,6 +301,8 @@ export const HELP_ARTICLES: readonly HelpArticle[] = [
   },
   {
     id: 'layouts-plotting-pdf',
+    coreTitle: 'Vector PDF Plotting & Export',
+    coreSummary: 'Export crisp vector PDF, SVG, or PNG files from your drawing.',
     category: 'files-plot',
     categoryLabel: HELP_CATEGORY_LABELS['files-plot'],
     title: 'Paper Space Layouts, Viewports (MVIEW) & Vector PDF Plotting',
@@ -285,6 +318,7 @@ export const HELP_ARTICLES: readonly HelpArticle[] = [
   },
   {
     id: 'scripting-automation',
+    requiresFeatures: ['automation_scripting', 'compare_data_qa'],
     category: 'desktop-tips',
     categoryLabel: HELP_CATEGORY_LABELS['desktop-tips'],
     title: 'CAD LISP (.lsp), Batch Scripts (.scr), DWG Compare & Audit',
@@ -337,6 +371,7 @@ export const HELP_ARTICLES: readonly HelpArticle[] = [
   },
   {
     id: 'dynamic-parametric-constraints',
+    requiresFeatures: ['parametric_constraints'],
     category: 'drafting',
     categoryLabel: HELP_CATEGORY_LABELS.drafting,
     title: 'Dynamic Parametric Constraints While Drawing (CONSTR / F6)',
@@ -358,6 +393,8 @@ export const HELP_ARTICLES: readonly HelpArticle[] = [
   },
   {
     id: 'v5-studio-production-tools',
+    coreTitle: 'Image Tracing, 1:1 Tiled Print, PDF Underlays & ISO Parts',
+    coreSummary: 'Trace attached blueprints, print 1:1 multi-sheet posters with crop marks, import survey points, attach live PDF underlays, and insert ISO/DIN standard parts.',
     category: 'files-plot',
     categoryLabel: HELP_CATEGORY_LABELS['files-plot'],
     title: 'Image Tracing, 1:1 Tiled Print, PowerTrim, Sheet Sets, ISO Parts & Extended CAM',
@@ -367,10 +404,13 @@ export const HELP_ARTICLES: readonly HelpArticle[] = [
       'IMAGETRACE (TRACEBITMAP) converts attached IMAGEATTACH raster blueprints into closed vector polylines with live threshold and arc-fitting controls.',
       'TILEDPLOT (or the 1:1 Tiled Print checkbox in PLOT) splits full-scale drawings across multiple A4/A3/Letter sheets with overlap margins and corner registration marks; enable PDF OCG Layers or Archival XMP + sRGB ICC Profile in the same dialog.',
       'During TRIM, hold the left mouse button and drag across unwanted segments for PowerTrim freehand trimming (hold Shift to extend instead).',
-      'IMPORTPOINTS loads CSV/TXT survey coordinates as POINT, PLINE, or labeled points; DATALINK links .csv, .tsv, or Excel .xlsx sheets directly into CAD TABLE entities.',
-      'PDFATTACH inserts a live multi-page PDF underlay with OSNAP snapping and PDFCLIP rectangular clipping; PLOTSTYLE imports and exports standard .ctb and named .stb files.',
+      'IMPORTPOINTS loads CSV/TXT survey coordinates as POINT, PLINE, or labeled points.',
+      'DATALINK links .csv, .tsv, or Excel .xlsx sheets directly into CAD TABLE entities.',
+      'PDFATTACH inserts a live multi-page PDF underlay with OSNAP snapping and PDFCLIP rectangular clipping.',
+      'PLOTSTYLE imports and exports standard .ctb and named .stb files.',
       'SHEETSET combines multiple .f2d/.dxf files into one auto-numbered package with TOC index table and merged PDF export.',
-      'ISOPROJECT projects 2D geometry into Isometric, Dimetric, Cabinet, Cavalier, or Cylindrical views with exact circle-to-ellipse conversion; STDPART / GEAR inserts parametric ISO/DIN bolts, nuts, washers, holes, and involute spur gears.',
+      'ISOPROJECT projects 2D geometry into Isometric, Dimetric, Cabinet, Cavalier, or Cylindrical views with exact circle-to-ellipse conversion.',
+      'STDPART / GEAR inserts parametric ISO/DIN bolts, nuts, washers, holes, and involute spur gears.',
       'LANGUAGE toggles the core UI between English and Danish while keeping all international CAD commands active.',
     ],
     relatedCommands: ['IMAGETRACE', 'TILEDPLOT', 'TRIM', 'IMPORTPOINTS', 'PDFATTACH', 'PDFCLIP', 'PLOTSTYLE', 'SHEETSET', 'ISOPROJECT', 'DATALINK', 'STDPART', 'GEAR', 'GCODEOUT', 'LANGUAGE'],
@@ -406,6 +446,89 @@ export const HELP_SHORTCUTS: readonly HelpShortcut[] = [
   { keys: 'Drag L→R / R→L', action: 'Blue Window Select / Green Crossing Select', context: 'Mouse', keywords: ['window', 'crossing', 'select', 'box'] },
 ];
 
+/** Plain-language UI terms (not command names) that belong to a feature group. */
+const HELP_FEATURE_TERMS: ReadonlyArray<{ pattern: RegExp; feature: FeatureGroupId }> = [
+  { pattern: /\bCONSTR\b/, feature: 'parametric_constraints' },
+  { pattern: /\bParametric (Ribbon )?tab\b/i, feature: 'parametric_constraints' },
+  { pattern: /\bconstraints?\b/i, feature: 'parametric_constraints' },
+  { pattern: /\blasso/i, feature: 'power_edit_tools' },
+  { pattern: /\bLayer States\b/i, feature: 'sheets_publish_packaging' },
+  { pattern: /\beTransmit\b/i, feature: 'sheets_publish_packaging' },
+  { pattern: /\bLISP\b/, feature: 'automation_scripting' },
+];
+
+const RIBBON_TAB_LABELS: Record<string, string> = {
+  home: 'Home',
+  insert: 'Insert',
+  annotate: 'Annotate',
+  parametric: 'Parametric',
+  view: 'View',
+  tools: 'Tools',
+  output: 'Output',
+};
+
+const UPPERCASE_TOKEN_RE = /\b[A-Z][A-Z0-9]{1,}\b/g;
+
+/** Returns true if a help sentence names a command, tab, or UI term that is hidden right now. */
+export function helpTextMentionsHiddenFeature(text: string, showPreviewFeatures: boolean): boolean {
+  if (showPreviewFeatures) return false;
+  for (const token of text.match(UPPERCASE_TOKEN_RE) ?? []) {
+    if (!isCommandVisibleInUi(token, false)) return true;
+  }
+  for (const term of HELP_FEATURE_TERMS) {
+    if (term.pattern.test(text) && !isFeatureEnabled(term.feature, false)) return true;
+  }
+  if (/\bTools tab\b/i.test(text) && !getVisibleRibbonTabs(false).includes('tools')) return true;
+  return false;
+}
+
+function adaptHelpLine(text: string, showPreviewFeatures: boolean): string {
+  if (showPreviewFeatures) return text;
+  const tabs = getVisibleRibbonTabs(false).map((t) => RIBBON_TAB_LABELS[t] ?? t);
+  let out = text.replace(
+    /\(Home, Insert, Annotate, Parametric, View, Tools, Output\)/,
+    `(${tabs.join(', ')})`,
+  );
+  if (!isCommandVisibleInUi('ISOPLANE', false)) {
+    out = out.replace(/, ISO\)/, ')');
+  }
+  return out;
+}
+
+/**
+ * Help guides and shortcuts adapted to the active feature groups, so the Help Center never
+ * names Preview tools, tabs, or toggles while Preview features are hidden.
+ */
+export function getVisibleHelpArticles(showPreviewFeatures: boolean): HelpArticle[] {
+  if (showPreviewFeatures) return [...HELP_ARTICLES];
+  const visible: HelpArticle[] = [];
+  for (const art of HELP_ARTICLES) {
+    if (art.requiresFeatures && !art.requiresFeatures.some((f) => isFeatureEnabled(f, false))) continue;
+    const keep = (line: string) => !helpTextMentionsHiddenFeature(line, false);
+    const steps = art.steps.map((l) => adaptHelpLine(l, false)).filter(keep);
+    if (steps.length === 0) continue;
+    const tips = art.tips?.map((l) => adaptHelpLine(l, false)).filter(keep);
+    visible.push({
+      ...art,
+      title: art.coreTitle ?? art.title,
+      summary: art.coreSummary ?? art.summary,
+      steps,
+      tips: tips && tips.length > 0 ? tips : undefined,
+      relatedCommands: art.relatedCommands?.filter((c) => isCommandVisibleInUi(c, false)),
+    });
+  }
+  return visible;
+}
+
+export function getVisibleHelpShortcuts(showPreviewFeatures: boolean): HelpShortcut[] {
+  if (showPreviewFeatures) return [...HELP_SHORTCUTS];
+  return HELP_SHORTCUTS.filter(
+    (sc) =>
+      !helpTextMentionsHiddenFeature(sc.action, false) &&
+      !helpTextMentionsHiddenFeature(sc.keywords.join(' ').toUpperCase(), false),
+  );
+}
+
 function scoreTokens(tokens: string[], weightedFields: Array<{ text: string; weight: number }>): number {
   if (tokens.length === 0) return 1;
   let total = 0;
@@ -434,7 +557,13 @@ function scoreTokens(tokens: string[], weightedFields: Array<{ text: string; wei
 export function searchHelpContent(
   query: string,
   commands: readonly CommandMeta[],
+  showPreviewFeatures = true,
 ): HelpSearchResults {
+  const helpArticles = getVisibleHelpArticles(showPreviewFeatures);
+  const helpShortcuts = getVisibleHelpShortcuts(showPreviewFeatures);
+  if (!showPreviewFeatures) {
+    commands = commands.filter((c) => isCommandVisibleInUi(c.name, false));
+  }
   const trimmed = query.trim();
   const tokens = trimmed
     .toLowerCase()
@@ -444,15 +573,15 @@ export function searchHelpContent(
   if (tokens.length === 0) {
     return {
       query: '',
-      articles: [...HELP_ARTICLES],
+      articles: [...helpArticles],
       commands: [...commands],
-      shortcuts: [...HELP_SHORTCUTS],
-      totalMatches: HELP_ARTICLES.length + commands.length + HELP_SHORTCUTS.length,
+      shortcuts: [...helpShortcuts],
+      totalMatches: helpArticles.length + commands.length + helpShortcuts.length,
     };
   }
 
   const scoredArticles: Array<{ item: HelpArticle; score: number }> = [];
-  for (const art of HELP_ARTICLES) {
+  for (const art of helpArticles) {
     const score = scoreTokens(tokens, [
       { text: art.title.toLowerCase(), weight: 10 },
       { text: art.keywords.join(' ').toLowerCase(), weight: 7 },
@@ -482,7 +611,7 @@ export function searchHelpContent(
   scoredCommands.sort((a, b) => b.score - a.score);
 
   const scoredShortcuts: Array<{ item: HelpShortcut; score: number }> = [];
-  for (const sc of HELP_SHORTCUTS) {
+  for (const sc of helpShortcuts) {
     const score = scoreTokens(tokens, [
       { text: sc.keys.toLowerCase(), weight: 10 },
       { text: sc.action.toLowerCase(), weight: 8 },

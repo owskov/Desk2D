@@ -9,6 +9,7 @@ import { fileURLToPath } from 'node:url';
 import { effectiveHeaders, parseHeaders } from './tools/headers.mjs';
 import { onRequestOptions as feedbackOptions, onRequestPost as feedbackPost } from './functions/api/feedback.js';
 import { onRequest as dlRequest } from './functions/dl/[target].js';
+import { onRequest as goRequest } from './functions/go/[slug].js';
 
 const SITE_DIR = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.join(SITE_DIR, 'dist');
@@ -32,6 +33,14 @@ http.createServer(async (req, res) => {
     const outHeaders = Object.fromEntries(webRes.headers.entries());
     res.writeHead(webRes.status, outHeaders);
     res.end(req.method === 'HEAD' ? undefined : Buffer.from(await webRes.arrayBuffer()));
+    return;
+  }
+  const goMatch = url.pathname.match(/^\/go\/([^/]+)$/);
+  if (goMatch) {
+    const webReq = new Request(url.href, { method: req.method });
+    const webRes = goRequest({ request: webReq, params: { slug: decodeURIComponent(goMatch[1]) } });
+    res.writeHead(webRes.status, Object.fromEntries(webRes.headers.entries()));
+    res.end();
     return;
   }
   if (url.pathname === '/api/feedback' && (req.method === 'POST' || req.method === 'OPTIONS')) {

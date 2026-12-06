@@ -23,6 +23,7 @@ import {
   HELP_CATEGORY_LABELS,
   HELP_QUICK_TOPICS,
   HelpArticleCategory,
+  isCommandVisibleInUi,
   isFeatureGraduated,
   LayoutConfig,
   NamedView,
@@ -370,6 +371,7 @@ export const Dialogs: React.FC<DialogsProps> = (props) => {
         {dialog === 'calc' && <CalculatorModal onClose={onClose} />}
         {dialog === 'help' && (
           <HelpModal
+            showPreviewFeatures={props.showPreviewFeatures}
             onClose={onClose}
             onRunCommand={props.onRunCommand}
             onOpenFeedback={props.onOpenFeedback}
@@ -1646,10 +1648,12 @@ const HELP_APP_VERSION = typeof __FREE2DCAD_APP_VERSION__ !== 'undefined' ? __FR
 type HelpTabId = 'all' | 'guides' | 'commands' | 'shortcuts';
 
 const HelpModal: React.FC<{
+  showPreviewFeatures: boolean;
   onClose: () => void;
   onRunCommand?: (cmd: string) => void;
   onOpenFeedback?: (mode?: 'bug' | 'feature') => void;
 }> = ({
+  showPreviewFeatures,
   onClose,
   onRunCommand,
   onOpenFeedback,
@@ -1660,7 +1664,10 @@ const HelpModal: React.FC<{
   const [cmdCategory, setCmdCategory] = useState<string>('all');
   const [expandedId, setExpandedId] = useState<string | null>('getting-started-overview');
 
-  const results = useMemo(() => searchHelpContent(q, COMMAND_CATALOG), [q]);
+  const results = useMemo(
+    () => searchHelpContent(q, COMMAND_CATALOG, showPreviewFeatures),
+    [q, showPreviewFeatures],
+  );
   const isSearching = q.trim().length > 0;
   const effectiveTab: HelpTabId = isSearching && activeTab === 'guides' && results.articles.length === 0
     ? results.commands.length > 0
@@ -1680,9 +1687,11 @@ const HelpModal: React.FC<{
 
   const commandCategories = useMemo(() => {
     const set = new Set<string>();
-    for (const c of COMMAND_CATALOG) set.add(c.category);
+    for (const c of COMMAND_CATALOG) {
+      if (isCommandVisibleInUi(c.name, showPreviewFeatures)) set.add(c.category);
+    }
     return Array.from(set).sort();
-  }, []);
+  }, [showPreviewFeatures]);
 
   const visibleCommands = useMemo(
     () =>

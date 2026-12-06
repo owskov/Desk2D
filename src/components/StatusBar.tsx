@@ -1,6 +1,15 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Point2D, RAD2DEG } from '@geom/index';
-import { AppLanguage, CadDocument, DrawingSettings, OsnapModes, tUi, worldToUcs } from '@core/index';
+import {
+  AppLanguage,
+  CadDocument,
+  DrawingSettings,
+  isCommandVisibleInUi,
+  isFeatureEnabled,
+  OsnapModes,
+  tUi,
+  worldToUcs,
+} from '@core/index';
 import { getCachedParametricDof } from '@parametric/index';
 
 interface StatusBarProps {
@@ -18,6 +27,8 @@ interface StatusBarProps {
   onOpenUnits: () => void;
   onResetUcs: () => void;
   onZoomExtents: () => void;
+  /** Show toggles for Preview feature groups (CONSTR, ISO). Defaults to true. */
+  showPreviewFeatures?: boolean;
 }
 
 const ZERO_PT: Point2D = { x: 0, y: 0 };
@@ -37,11 +48,18 @@ export const StatusBar: React.FC<StatusBarProps> = React.memo(({
   onOpenUnits,
   onResetUcs,
   onZoomExtents,
+  showPreviewFeatures = true,
 }) => {
   const [showOsnapMenu, setShowOsnapMenu] = useState(false);
   const [showPolarMenu, setShowPolarMenu] = useState(false);
   const [showConstrMenu, setShowConstrMenu] = useState(false);
   const s = doc.settings;
+  // Preview toggles stay visible if the drawing already uses them, so state is never stranded.
+  const showConstrToggle =
+    isFeatureEnabled('parametric_constraints', showPreviewFeatures) ||
+    Boolean(s.inferConstraints) ||
+    (doc.constraints?.length ?? 0) > 0;
+  const showIsoToggle = isCommandVisibleInUi('ISOPLANE', showPreviewFeatures) || Boolean(s.isometricSnap);
   const constraintCount = doc.constraints?.length ?? 0;
   const dofInfo = useMemo(
     () =>
@@ -260,7 +278,8 @@ export const StatusBar: React.FC<StatusBarProps> = React.memo(({
           DYN
         </button>
 
-        {/* Dynamic Live Constraints (CONSTR / F6) with Popover */}
+        {/* Dynamic Live Constraints (CONSTR / F6) with Popover — Preview group only */}
+        {showConstrToggle && (
         <div className="st-pop-wrap">
           <button
             type="button"
@@ -390,6 +409,7 @@ export const StatusBar: React.FC<StatusBarProps> = React.memo(({
             </div>
           )}
         </div>
+        )}
         <button
           type="button"
           className={`st-btn ${s.showLineweights ? 'on' : ''}`}
@@ -398,6 +418,7 @@ export const StatusBar: React.FC<StatusBarProps> = React.memo(({
         >
           LWT
         </button>
+        {showIsoToggle && (
         <button
           type="button"
           className={`st-btn ${s.isometricSnap ? 'on' : ''}`}
@@ -411,6 +432,7 @@ export const StatusBar: React.FC<StatusBarProps> = React.memo(({
         >
           {s.isometricSnap ? `ISO:${(s.isoplane ?? 'top')[0].toUpperCase()}` : 'ISO'}
         </button>
+        )}
         <button
           type="button"
           className={`st-btn ${(s.annotativeScale ?? 1) !== 1 ? 'on' : ''}`}

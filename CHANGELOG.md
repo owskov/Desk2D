@@ -7,7 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-- Placeholder for upcoming v1.x bug fixes and drafting improvements (see `docs/VERSIONING_AND_RELEASES.md`).
+### Added
+- **Ask before sending error reports:** after an unexpected error Desk2D offers to show and send a report; nothing is sent automatically.
+- **Cookie-free redirects on `desk2d.com`:** `/dl/<target>` download links and `/go/<channel>` campaign links (302 to a same-site page, no cookies or identifiers), so aggregate Cloudflare path counts show which downloads and channels are used.
+
+### Fixed
+- **Help (F1) and Status Bar only show released tools:** while Preview features are off, the Help Center no longer names Preview commands, Ribbon tabs or shortcuts (guides adapt or hide), and the Status Bar hides the `CONSTR` and `ISO` toggles unless the drawing already uses them.
 
 ## [1.0.0-beta.4] - 2026-12-05
 

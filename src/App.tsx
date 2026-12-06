@@ -5554,6 +5554,7 @@ export const App: React.FC = () => {
       {/* Status Bar */}
       <StatusBar
         doc={doc}
+        showPreviewFeatures={showPreviewFeatures}
         subscribeCursorWorld={subscribeCursorWorld}
         selectedCount={selectedIds.size}
         activeZoom={activePaneZoom}
