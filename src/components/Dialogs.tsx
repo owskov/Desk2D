@@ -2011,7 +2011,7 @@ const HelpModal: React.FC<{
 
       <div className="modal-footer help-footer">
         <span className="help-version-meta">
-          Desk2D v{HELP_APP_VERSION} · Strictly 2D CAD · Open Source GNU GPL-3.0-or-later · Press F1 anytime
+          Desk2D v{HELP_APP_VERSION} · Strictly 2D CAD · Press F1 anytime
         </span>
         <div style={{ display: 'flex', gap: 8 }}>
           {onOpenFeedback && (

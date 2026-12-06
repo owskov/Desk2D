@@ -666,11 +666,11 @@ export const App: React.FC = () => {
   const [logs, setLogs] = useState<string[]>(() =>
     ENABLE_AI
       ? [
-          `Desk2D v${APP_VERSION} (GPL-3.0-or-later Open Source) — Strictly 2D CAD Studio: Native DWG/DXF/PDF Import, Parametric Constraints, CAD LISP/.SCR, Dynamic Blocks, XREFs, Multi-Viewport Publish, AI/Voice Assistant & 155+ Commands.`,
+          `Desk2D v${APP_VERSION} — Strictly 2D CAD Studio: Native DWG/DXF/PDF Import, Parametric Constraints, CAD LISP/.SCR, Dynamic Blocks, XREFs, Multi-Viewport Publish, AI/Voice Assistant & 155+ Commands.`,
           'Loaded sample "Studio_FloorPlan". Drop .DWG / .DXF / .PDF / .F2D / .DWT / Images, type any CAD command or (LISP), open AI Chat (AICHAT), or press F1 for searchable Help.',
         ]
       : [
-          `Desk2D v${APP_VERSION} (GPL-3.0-or-later Open Source) — Strictly 2D CAD Studio: Native DWG/DXF/SVG/Vector-PDF, Layers, Blocks, Dimensions & Precision 2D Drafting.`,
+          `Desk2D v${APP_VERSION} — Strictly 2D CAD Studio: Native DWG/DXF/SVG/Vector-PDF, Layers, Blocks, Dimensions & Precision 2D Drafting.`,
           'Loaded sample "Studio_FloorPlan". Drop .DWG / .DXF / .PDF / .F2D / .DWT / Images, type any CAD command, press F1 for Help, or open Settings (OPTIONS) to toggle Preview Features.',
         ],
   );
@@ -4105,27 +4105,27 @@ export const App: React.FC = () => {
           bytes[5] <= 0x39;
         let dwgRecoveryWarning: string | null = null;
         if (lower.endsWith('.dwg')) {
-          appendLogs([`Decoding binary DWG "${file.name}" via GNU LibreDWG WebAssembly...`]);
+          appendLogs([`Decoding binary DWG "${file.name}"...`]);
           const buf = await file.arrayBuffer();
           const result = await parseDwg(buf, file.name);
           opened = result.doc;
           const blockCount = Object.keys(opened.blocks).length;
           const paperCount = opened.layouts.reduce((acc, l) => acc + (l.paperEntities?.length ?? 0), 0);
           if (result.recoveredWithError) {
-            dwgRecoveryWarning = `Warning: DWG "${file.name}" recovered with LibreDWG error ${result.recoveredWithError} — drawing may be incomplete.`;
+            dwgRecoveryWarning = `Warning: DWG "${file.name}" recovered with DWG reader warning/error ${result.recoveredWithError} — drawing may be incomplete.`;
           }
           extraMsg = ` [${result.version}${blockCount > 0 ? `, ${blockCount} blocks` : ''}${paperCount > 0 ? `, ${paperCount} paper space` : ''}${result.unknownEntityCount > 0 ? `, ${result.unknownEntityCount} skipped non-2D/proxy` : ''}${result.recoveredWithError ? `, partial recovery error ${result.recoveredWithError}` : ''}]`;
         } else if (lower.endsWith('.dxf')) {
           const buf = await file.arrayBuffer();
           const bytes = new Uint8Array(buf);
           if (looksLikeBinaryDwg(bytes)) {
-            appendLogs([`Decoding binary DWG "${file.name}" via GNU LibreDWG WebAssembly...`]);
+            appendLogs([`Decoding binary DWG "${file.name}"...`]);
             const result = await parseDwg(buf, file.name);
             opened = result.doc;
             const blockCount = Object.keys(opened.blocks).length;
             const paperCount = opened.layouts.reduce((acc, l) => acc + (l.paperEntities?.length ?? 0), 0);
             if (result.recoveredWithError) {
-              dwgRecoveryWarning = `Warning: DWG "${file.name}" recovered with LibreDWG error ${result.recoveredWithError} — drawing may be incomplete.`;
+              dwgRecoveryWarning = `Warning: DWG "${file.name}" recovered with DWG reader warning/error ${result.recoveredWithError} — drawing may be incomplete.`;
             }
             extraMsg = ` [Binary DWG ${result.version} detected inside .dxf${blockCount > 0 ? `, ${blockCount} blocks` : ''}${paperCount > 0 ? `, ${paperCount} paper space` : ''}${result.unknownEntityCount > 0 ? `, ${result.unknownEntityCount} skipped non-2D/proxy` : ''}${result.recoveredWithError ? `, partial recovery error ${result.recoveredWithError}` : ''}]`;
           } else {
@@ -4146,13 +4146,13 @@ export const App: React.FC = () => {
           const buf = await file.arrayBuffer();
           const bytes = new Uint8Array(buf);
           if (looksLikeBinaryDwg(bytes)) {
-            appendLogs([`Decoding binary DWT "${file.name}" via GNU LibreDWG WebAssembly...`]);
+            appendLogs([`Decoding binary DWT "${file.name}"...`]);
             const result = await parseDwg(buf, file.name);
             opened = result.doc;
             const blockCount = Object.keys(opened.blocks).length;
             const paperCount = opened.layouts.reduce((acc, l) => acc + (l.paperEntities?.length ?? 0), 0);
             if (result.recoveredWithError) {
-              dwgRecoveryWarning = `Warning: DWG "${file.name}" recovered with LibreDWG error ${result.recoveredWithError} — drawing may be incomplete.`;
+              dwgRecoveryWarning = `Warning: DWG "${file.name}" recovered with DWG reader warning/error ${result.recoveredWithError} — drawing may be incomplete.`;
             }
             extraMsg = ` [Binary DWT ${result.version}${blockCount > 0 ? `, ${blockCount} blocks` : ''}${paperCount > 0 ? `, ${paperCount} paper space` : ''}${result.unknownEntityCount > 0 ? `, ${result.unknownEntityCount} skipped non-2D/proxy` : ''}${result.recoveredWithError ? `, partial recovery error ${result.recoveredWithError}` : ''}]`;
           } else {
