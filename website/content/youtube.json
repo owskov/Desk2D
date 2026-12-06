@@ -340,6 +340,54 @@
         "title": "Gør en scannet skitse til CAD",
         "summary": "Har du kun en del som scanning eller foto af en papirskitse? Hent den ind med IMAGEATTACH, beskær den med IMAGECLIP, spor den til rigtige polylinjer med IMAGETRACE, og giv den den rigtige størrelse."
       }
+    },
+    {
+      "id": "minute-props",
+      "featured": false,
+      "status": "live",
+      "youtubeId": "xdOULM6c6kw",
+      "duration": "1:13",
+      "poster": "/media/yt-p3-props-1280.webp",
+      "posterSm": "/media/yt-p3-props-640.webp",
+      "posterW": 1280,
+      "posterH": 720,
+      "commands": ["QSELECT", "PROPERTIES", "MATCHPROP"],
+      "en": {
+        "kicker": "Desk2D in 1 Minute",
+        "langBadge": "Audio + subtitles in 9 languages",
+        "title": "Change Many Objects at Once",
+        "summary": "All the sockets ended up on the wrong layer? Find them all at once with QSELECT, change them together in the PROPERTIES panel, and copy the right style to other objects with MATCHPROP."
+      },
+      "da": {
+        "kicker": "Desk2D på 1 minut",
+        "langBadge": "Lyd + undertekster på 9 sprog",
+        "title": "Ret mange objekter på én gang",
+        "summary": "Er alle stikkontakterne endt på det forkerte lag? Find dem alle på én gang med QSELECT, ret dem samlet i PROPERTIES-panelet, og kopiér den rigtige stil til andre objekter med MATCHPROP."
+      }
+    },
+    {
+      "id": "minute-parts",
+      "featured": false,
+      "status": "live",
+      "youtubeId": "jI2ZZsNhxzI",
+      "duration": "1:15",
+      "poster": "/media/yt-p3-parts-1280.webp",
+      "posterSm": "/media/yt-p3-parts-640.webp",
+      "posterW": 1280,
+      "posterH": 720,
+      "commands": ["STDPART", "INSERT", "GEAR"],
+      "en": {
+        "kicker": "Desk2D in 1 Minute",
+        "langBadge": "Audio + subtitles in 9 languages",
+        "title": "Insert Standard Bolts and Spur Gears",
+        "summary": "Bolts and a gear for a mounting plate? STDPART inserts an ISO hex bolt as a block, INSERT places it in every hole with object snap, and GEAR makes a spur gear from module, teeth and bore."
+      },
+      "da": {
+        "kicker": "Desk2D på 1 minut",
+        "langBadge": "Lyd + undertekster på 9 sprog",
+        "title": "Standardbolte og tandhjul med de rigtige mål",
+        "summary": "Bolte og et tandhjul til en monteringsplade? STDPART indsætter en ISO-sekskantbolt som blok, INSERT placerer den i hvert hul med objektsnap, og GEAR laver et tandhjul ud fra modul, tandantal og boring."
+      }
     }
   ]
 }
