@@ -13,7 +13,6 @@ import {
   buildCompositeNestDocument,
   buildSheetLocalExportDocument,
   disambiguateSourceFileName,
-  exportDocumentToGcode,
   getDefaultCamParamsForUnits,
   getSheetPresetsForUnits,
   NEST_PART_ROTATION_OPTIONS,
@@ -1477,39 +1476,6 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
     );
   };
 
-  // Export bed-zeroed (0,0) single-sheet G-Code (100% parity with previewed cutting contours, incl. user parts on DEFPOINTS!)
-  const handleExportSheetGcode = () => {
-    if (!isPreviewFresh || !previewSnapshot || !previewResult || activeSheetIdx === 'all') return;
-    const built = buildSheetLocalExportDocument(previewSnapshot.compositeDoc, previewResult, activeSheetIdx, {
-      includeFrames: false,
-      includeLabels: false,
-    });
-    if (!built) return;
-    const gc = exportDocumentToGcode(built.exportDoc, built.partEntityIds, {
-      cutDepth: camDefaults.cutDepth,
-      stepDown: camDefaults.stepDown,
-      feedRate: camDefaults.feedRate,
-      units: camDefaults.gcodeUnits,
-      // `built.partEntityIds` contains strictly nested cutting contours (never frames/labels),
-      // so user-included contours on DEFPOINTS / non-printable layers must NEVER be silently omitted!
-      includeNonPrintableLayers: true,
-    });
-    if (gc.error || !gc.gcode || gc.pathCount === 0) {
-      setStatusMsg(gc.error ?? 'Could not generate G-code for this sheet (0 cuttable toolpaths).');
-      return;
-    }
-    const omittedCount = Math.max(gc.skippedCount ?? 0, Math.max(0, built.partEntityIds.length - gc.pathCount));
-    if (omittedCount > 0) {
-      setStatusMsg(
-        `G-code export blocked: ${omittedCount} of ${built.partEntityIds.length} nested contour(s) could not be converted to toolpaths.`,
-      );
-      return;
-    }
-    const baseName = doc.name.replace(/\W+/g, '_') || 'desk2d';
-    onDownloadText(`${baseName}_nested_${built.suffix}.nc`, gc.gcode, 'text/plain');
-    setStatusMsg(`Exported ${built.suffix.replace('_', ' ')} G-code zeroed at (0, 0) (${gc.pathCount} toolpaths).`);
-  };
-
   const renderSheetW = previewResult?.effectiveSheetWidth ?? sheetW;
   const renderSheetH = previewResult?.effectiveSheetHeight ?? sheetH;
   const renderMargin = previewResult?.effectiveMargin ?? sheetMargin;
@@ -1566,7 +1532,6 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
   };
 
   const activeTabDomId = activeSheetIdx === 'all' ? 'nest-tab-all' : `nest-tab-${activeSheetIdx}`;
-  const gcodeDisabledForAll = activeSheetIdx === 'all' && (previewResult?.sheetsUsed ?? 0) > 1;
   const focusedVisibleIdx = focusedCell ? visibleParts.findIndex((p) => p.id === focusedCell.partId) : -1;
   const canFillDown = focusedVisibleIdx >= 0 && focusedVisibleIdx < visibleParts.length - 1;
   const fillBtnLabel = focusedCell?.col === 'rot' ? '↓ Fill Rot' : focusedCell?.col === 'qty' ? '↓ Fill Qty' : '↓ Fill';
@@ -2953,20 +2918,6 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
               title="Download active sheet zeroed at (0, 0) as clean DXF"
             >
               Export Sheet DXF
-            </button>
-            <button
-              type="button"
-              data-testid="nest-export-gcode-btn"
-              className="mini-btn"
-              disabled={applyDisabled || gcodeDisabledForAll}
-              onClick={handleExportSheetGcode}
-              title={
-                gcodeDisabledForAll
-                  ? 'Select a single sheet tab to export bed-zeroed G-code'
-                  : 'Download active sheet CNC / Laser G-Code (.nc) zeroed at (0, 0)'
-              }
-            >
-              Export G-Code
             </button>
             <button type="button" className="mini-btn" onClick={() => requestClose(false)}>
               Cancel

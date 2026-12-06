@@ -1023,18 +1023,8 @@ export async function runCadWorkflowsSuite({ recordHistory = false, releaseCandi
         await page.locator('[data-testid="nest-undo-remove-btn"]').click();
         await page.waitForFunction(() => document.querySelectorAll('[data-testid="nest-part-row"]').length === 10, null, { timeout: 5000 });
 
-        // Test Export Sheet G-Code as well as Export Sheet DXF (zero omitted toolpaths!)
-        await page.waitForFunction(
-          () => {
-            const btn = document.querySelector('[data-testid="nest-export-gcode-btn"]');
-            return btn && !btn.disabled;
-          },
-          null,
-          { timeout: 12000 },
-        );
-        await page.locator('[data-testid="nest-export-gcode-btn"]').click();
-        await waitRaf(page);
-        assert(/Exported .* G-code zeroed/i.test(await page.locator('[data-testid="nest-status"]').innerText()), 'Sheet G-code export did not confirm');
+        // Verify Nesting Studio does NOT expose blind G-Code export without post-processor settings
+        assert((await page.locator('[data-testid="nest-export-gcode-btn"]').count()) === 0, 'Blind G-code button should be omitted from Nesting Studio');
 
         // Test Esc session-discard protection when files are loaded -> shows confirm bar instead of nuking 10 files!
         await page.locator('.nest-header-title').click(); // blur cell
@@ -1057,7 +1047,7 @@ export async function runCadWorkflowsSuite({ recordHistory = false, releaseCandi
         const expectedCount = Number(/Apply (\d+) Part/i.exec(expectedApplyText)?.[1] ?? 0);
         assert(expectedCount >= 15, `Expected >= 15 nested parts ready, got "${expectedApplyText}"`);
 
-        // Verify Export Sheet DXF & Export G-Code are enabled and run cleanly with zero errors
+        // Verify Export Sheet DXF is enabled and runs cleanly with zero errors
         await page.locator('[data-testid="nest-export-dxf-btn"]').click();
         await waitRaf(page);
         assert(/Exported .* DXF zeroed/i.test(await page.locator('[data-testid="nest-status"]').innerText()), 'Sheet DXF export did not confirm');
