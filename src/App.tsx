@@ -4206,6 +4206,16 @@ export const App: React.FC = () => {
     setCancelToken((n) => n + 1);
     clearCliHint();
     clearRibbonHighlight();
+    if (closeConfirmState) {
+      setCloseConfirmState(null);
+      return;
+    }
+    if (dialog) {
+      setDialog(null);
+      setDialogTab(undefined);
+      setFileActionTargetTabIdx(null);
+      return;
+    }
     if (activeCommand) {
       if (activeCommand.name === 'BLOCK_PICK') {
         setBlockCreateDraft(null);
@@ -4224,7 +4234,7 @@ export const App: React.FC = () => {
     } else if (cliHistoryExpanded) {
       setCliHistoryExpanded(false);
     }
-  }, [activeCommand, suspendedStack, selectedIds.size, cliHistoryExpanded, setSelectedIds, appendLogs]);
+  }, [closeConfirmState, dialog, activeCommand, suspendedStack, selectedIds.size, cliHistoryExpanded, setSelectedIds, appendLogs]);
 
   const handleEraseSelected = useCallback(() => {
     if (activeCommand || doc.activeSpace !== 'model' || selectedIds.size === 0) return;
@@ -5519,7 +5529,10 @@ export const App: React.FC = () => {
       const label = targetTab?.beditSession
         ? `block "${targetTab.beditSession.blockName}" in "${targetTab.doc.name}"`
         : `"${targetTab?.doc.name}"`;
-      if (!window.confirm(`Close ${label} with unsaved changes?`)) return;
+      if (!window.confirm(`Close ${label} with unsaved changes?`)) {
+        appendLogs(['CLOSE cancelled.']);
+        return;
+      }
     }
     clearAllCommands();
     if (targetTab) {
@@ -5695,7 +5708,7 @@ export const App: React.FC = () => {
           activeCommand: activeCommand
             ? { name: activeCommand.name, step: activeCommand.step, prompt: activeCommand.prompt }
             : null,
-          openModal: dialog ?? null,
+          openModal: dialog ?? (closeConfirmState ? 'closeConfirm' : null),
           dirty: currentTab.dirty,
           undoDepth: currentTab.beditSession
             ? currentTab.beditSession.undoStack.length
