@@ -54,6 +54,10 @@ export const CAMPAIGN_TARGETS = Object.freeze({
   'yt-units-da': '/da/',
   'yt-select': '/',
   'yt-select-da': '/da/',
+  'yt-nest': '/',
+  'yt-nest-da': '/da/',
+  'yt-nestdeep': '/',
+  'yt-nestdeep-da': '/da/',
   // Facebook groups (Danish)
   'fb': '/da/',
   'fb-laser': '/da/',
