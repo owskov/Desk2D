@@ -5,12 +5,12 @@
       "version": "1.0.0-beta.5",
       "date": "2026-12-06",
       "status": "released",
-      "headlineEn": "2D Sheet Nesting Studio graduated to Core, bidirectional Command ↔ Ribbon guidance & F2 history",
-      "headlineDa": "2D plade-nesting rykket ud af Preview, tovejs kommando- ↔ Ribbon-guide & F2-historik",
-      "headlinePreEn": "2D Sheet Nesting Studio & Command guidance (in preparation)",
-      "headlinePreDa": "2D plade-nesting & kommandoguide (under klargøring)",
-      "summaryEn": "Graduates 2D Sheet Nesting Studio (NEST) out of Preview into the default Output Ribbon tab with multi-file DXF/DWG/SVG batch import, an Excel-style parts spreadsheet, and per-sheet DXF export — alongside bidirectional Command Line ↔ Ribbon learning hints, F2 expanded command history, and core drafting hardening.",
-      "summaryDa": "Rykker 2D plade-nesting (NEST) ud af Preview og direkte ind i standardfanen Output med batch-import af flere DXF/DWG/SVG-filer, Excel-lignende emne-regneark og DXF-eksport pr. plade — sammen med tovejs kommandolinje ↔ Ribbon-læringshints, udvidet F2-kommandohistorik og kerneforbedringer.",
+      "headlineEn": "2D Sheet Nesting Studio graduated to Core, File menu batch export, Command ↔ Ribbon guidance & F2 history",
+      "headlineDa": "2D plade-nesting ude af Preview, Filer-menu med batch-eksport, kommando- ↔ Ribbon-guide & F2-historik",
+      "headlinePreEn": "2D Sheet Nesting Studio, File batch export & Command guidance (in preparation)",
+      "headlinePreDa": "2D plade-nesting, Filer batch-eksport & kommandoguide (under klargøring)",
+      "summaryEn": "Graduates 2D Sheet Nesting Studio (NEST) out of Preview into the default Output Ribbon tab with multi-file batch import and Excel-style parts spreadsheet, adds a File menu with Save All, Close All and Batch PDF/CAD ZIP export, plus bidirectional Command Line ↔ Ribbon learning hints and F2 command history.",
+      "summaryDa": "Rykker 2D plade-nesting (NEST) ud af Preview og direkte ind i standardfanen Output med batch-import og Excel-lignende emne-regneark, tilføjer en ny Filer-menu med Gem alle, Luk alle og Batch PDF/CAD ZIP-eksport samt tovejs kommandolinje ↔ Ribbon-læringshints og udvidet F2-kommandohistorik.",
       "highlights": [
         {
           "tagEn": "2D Nesting (Core)",
@@ -21,18 +21,18 @@
           "da": "2D plade-nesting (NEST) er nu standard under Output → 2D Nesting og i F1 Hjælp — med batch-import af flere filer (DXF/DWG/SVG/.f2d), Excel-lignende emne-regneark til antal/rotation/åreretning, baggrunds-Web Worker og ren DXF-eksport pr. plade."
         },
         {
+          "tagEn": "File Menu & Batch Export",
+          "tagDa": "Filer-menu & Batch-eksport",
+          "commands": ["EXPORTALLPDF", "BATCHEXPORT", "SAVEALL", "CLOSEALL"],
+          "en": "Added a File ▾ dropdown menu and tab context actions for Save As, Save All, Close All, Rename/Duplicate Tab, All-to-PDF export (merged PDF or ZIP), and multi-format Batch ZIP export (DWG/DXF/F2D/SVG/PDF).",
+          "da": "Tilføjet en ny Filer ▾-menu og fanebladshandlinger med Gem som, Gem alle, Luk alle, Omdøb/Duplikér fane, Alle til PDF (samlet PDF eller ZIP) samt Batch ZIP-eksport til DWG/DXF/F2D/SVG/PDF."
+        },
+        {
           "tagEn": "Command Guidance & F2",
           "tagDa": "Kommandoguide & F2",
           "commands": ["HELP", "TEXTSCR", "GRAPHSCR", "OPTIONS"],
-          "en": "Added calm bidirectional Command Line ↔ Ribbon learning highlights (with Settings opt-out) and an AutoCAD-style F2 expanded command history window (TEXTSCR/GRAPHSCR).",
-          "da": "Tilføjet rolig tovejs kommandolinje ↔ Ribbon-læringsguide (kan slås fra under Settings) samt udvidet F2-kommandohistorik (TEXTSCR/GRAPHSCR)."
-        },
-        {
-          "tagEn": "Core Hardening",
-          "tagDa": "Kerne & stabilitet",
-          "commands": ["HATCH", "SAVE", "UNITS", "FEEDBACK"],
-          "en": "Hardened autosave/BEDIT reliability, spatial HATCH boundary detection, European decimal comma input, smooth trackpad zoom, UTM precision, and opt-in diagnostic error prompts.",
-          "da": "Styrket autosave/BEDIT-sikkerhed, spatial HATCH-detektion, europæisk decimalkomma, blød trackpad-zoom, UTM-præcision samt brugerbekræftede fejlrapporter."
+          "en": "Added calm bidirectional Command Line ↔ Ribbon learning highlights (with Settings opt-out), an AutoCAD-style F2 expanded command history window, and core autosave/HATCH/UTM/zoom hardening.",
+          "da": "Tilføjet rolig tovejs kommandolinje ↔ Ribbon-læringsguide (kan slås fra under Settings), udvidet F2-kommandohistorik samt kerneforbedringer i autosave, HATCH, UTM og trackpad-zoom."
         }
       ]
     },

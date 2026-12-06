@@ -18,10 +18,14 @@
 - **Multi-File Batch Import & Parts Spreadsheet:** Import multiple `.dxf`, `.dwg`, `.svg`, or `.f2d` files at once and manage quantities, rotation angles, grain lock, and priorities in an Excel-style parts table.
 - **Clean CAD Output:** Background Web Worker true-shape multi-sheet nesting preserves internal bolt holes and exports clean per-sheet DXF cut files (or applies directly back to your drawing).
 
-### 2. Bidirectional Command Line ↔ Ribbon Learning Guidance
+### 2. File Menu & Multi-Drawing Batch Export (`EXPORTALLPDF`, `BATCHEXPORT`, `SAVEALL`)
+- Added a unified **File ▾ / Filer ▾** menu in the topbar and right-click tab actions for *Save As*, *Save All*, *Rename Drawing*, *Duplicate Tab*, *Close Others*, and *Close All*.
+- Export all open drawings in one click via **Output → All to PDF** (`EXPORTALLPDF`, merged PDF or ZIP of PDFs) or **Output → Batch ZIP** (`BATCHEXPORT` to DWG, DXF, `.f2d`, SVG, or PDF).
+
+### 3. Bidirectional Command Line ↔ Ribbon Learning Guidance
 - Typing commands or aliases highlights matching Ribbon/QAT buttons (with a subtle tab indicator when the tool lives on another tab), while clicking Ribbon buttons surfaces concise command & alias tips in the Command Line (configurable under **Settings / `OPTIONS`**).
 
-### 3. Expanded Command History (`F2`) & Core Drafting Polish
+### 4. Expanded Command History (`F2`) & Core Drafting Polish
 - Press **F2** (or run `TEXTSCR` / `GRAPHSCR`) to toggle an expanded command history window.
 - Hardened autosave/BEDIT safety, spatial HATCH boundary detection, European decimal input, trackpad zoom, UTM precision, and user-confirmed diagnostic error reporting.
 

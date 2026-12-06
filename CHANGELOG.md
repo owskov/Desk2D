@@ -17,6 +17,8 @@ Unified Web (`/app/`) and Cross-Platform Desktop release (`.exe`, `.msi`, Portab
 - **2D Sheet Nesting Studio Graduated to Core (`nesting_2d`):**
   - `NEST` is no longer gated behind Preview / Experimental Features — it is now available by default under **Output → 2D Nesting**, in CLI autocomplete, and in the offline **F1 Help Center**.
   - Added multi-file batch import (`.dxf`, `.dwg`, `.svg`, `.f2d`), an Excel-style parts spreadsheet (quantities, rotation steps, grain lock, priorities), background Web Worker true-shape nesting preserving internal holes, and clean per-sheet DXF export (with blind G-code export removed from Nesting Studio).
+- **File Menu & Batch Multi-Tab Actions (`SAVEALL`, `EXPORTALLPDF`, `BATCHEXPORT`, `CLOSEALL`):**
+  - Added a dedicated **File ▾ / Filer ▾** topbar menu and drawing-tab context menu with *Save As*, *Save All*, *Duplicate Tab*, *Rename Drawing*, *Close Others*, *Close All*, *All to PDF* (merged multi-page PDF or ZIP of PDFs via `EXPORTALLPDF`), and *Batch ZIP* export (`BATCHEXPORT` across DWG, DXF, F2D, SVG, or PDF).
 - **Bidirectional Command Line ↔ Ribbon Learning Guidance (`commandHints.ts`, `commandLearningStore.ts`):**
   - Typing a command or alias in the Command Line highlights the corresponding Ribbon/QAT button (with an off-tab indicator dot when on another tab), and clicking a Ribbon tool displays a calm inline alias hint in the Command Line. Opt-out persisted in Settings (`OPTIONS`).
 - **Expanded Command History Window (`F2` / `TEXTSCR` / `GRAPHSCR`):**
