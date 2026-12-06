@@ -9,7 +9,7 @@ This document gives new contributors a fast, accurate map of the **Desk2D** code
 1. **Strictly 2D CAD:** Pure 2D geometry kernel and Canvas 2D renderer — no 3D/WebGL/Three.js pipelines.
 2. **Zero-Dependency Core:** Core geometry (`src/libs/geom/`), document operations (`src/libs/core/`), DXF/PDF/SVG I/O, parametric solver, scripting, and Canvas renderer use zero third-party runtime dependencies. The only runtime dependencies are `react`, `react-dom`, and `@mlightcad/libredwg-web` (WASM DWG reader).
 3. **Clean v1 / Experimental v2 Boundary:** Default production builds (`npm run build`) compile with `VITE_ENABLE_AI=false` and `VITE_TEST_HOOKS=false`, strictly tree-shaking `src/libs/agent/`, `mcp-server/`, and test hooks out of the v1 bundle.
-4. **Local-First & Zero Telemetry:** No cookies, no analytics, no accounts, no silent network traffic. Diagnostics (`src/libs/core/diagnostics.ts`) stay strictly in memory and export only on explicit user action with personal paths scrubbed.
+4. **Local-First & Zero Telemetry:** No cookies, no analytics, no accounts, no silent network traffic. Diagnostics (`src/libs/core/diagnostics.ts`) stay strictly in memory and leave the machine only on explicit user action with personal paths scrubbed: local export, or a user-confirmed error report (the app may *ask* after an error, but never sends on its own).
 
 ---
 

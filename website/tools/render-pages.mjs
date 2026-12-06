@@ -846,7 +846,7 @@ ${renderHeader({ t, lang, slug: '', config })}
               ${specItems.map((s) => `<div class="hero-aside__row"><dd class="hero-aside__val">${I(s.val)}</dd><dt class="hero-aside__key mono">${I(s.key)}</dt></div>`).join('\n              ')}
             </dl>
             <ul class="hero-trust mono" aria-label="${esc(t.a11y.keyFacts)}">
-              <li>GPLv3</li><li>100% Local</li><li>DWG / DXF / PDF</li><li>0 Telemetry</li>
+              <li>GPLv3</li><li>100% Local</li><li>DWG / DXF / PDF</li><li>No Tracking</li>
             </ul>
           </aside>
         </div>

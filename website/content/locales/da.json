@@ -72,25 +72,25 @@
       "Chromium-browser (Win · macOS · Linux)",
       "Windows-installer & portabel ZIP · uden admin-rettigheder",
       "100% lokalt · virker offline efter indlæsning",
-      "0 cookies · 0 telemetri"
+      "0 cookies · ingen sporing"
     ],
     "metaDemo": [
       "Chromium-browser (Win · macOS · Linux)",
       "Portabel Windows-ZIP: under klargøring",
       "100% lokalt · virker offline efter indlæsning",
-      "0 cookies · 0 telemetri"
+      "0 cookies · ingen sporing"
     ],
     "metaDl": [
       "Portabel Windows x64 · uden admin-rettigheder",
       "Browser-udgave: under klargøring",
       "100% lokalt · offline desktop-launcher",
-      "0 cookies · 0 telemetri"
+      "0 cookies · ingen sporing"
     ],
     "metaPre": [
       "Planlagt: Chromium-browser (Win · macOS · Linux)",
       "Planlagt: portabel Windows x64 · uden admin-rettigheder",
       "100% lokalt · ingen konto",
-      "0 cookies · 0 telemetri"
+      "0 cookies · ingen sporing"
     ],
     "frameDim": "Plantegning · 175 objekter · 18 blokke · 17 lag",
     "frameAlt": "Desk2D med en syntetisk plantegning åben: vægge, døre, møbelblokke, aksegitter og målkæder.",
@@ -469,7 +469,7 @@
     "busCopyPre": "Ved udgivelse fortsætter din lokale kopi med at køre uden licenstjek.",
     "busCopyDesktop": "Din hentede desktop-kopi fortsætter med at køre lokalt uden licenstjek.",
     "busCopyDemoOnly": "Browser-udgaven kører lokalt i din browser uden licenstjek, og du kan selv hoste eller bygge den igen fra den offentliggjorte GPL-kildekode.",
-    "privacyHeading": "Nul cookies. Nul sporing. Nul telemetri — både på desk2d.com og i Desk2D.",
+    "privacyHeading": "Nul cookies. Ingen sporing — fejlrapporter kun hvis du selv sender dem.",
     "privacySub": "Derfor er her intet cookie-banner: der er intet at give samtykke til.",
     "privacySiteTitle": "Denne hjemmeside",
     "privacySite": [
@@ -479,8 +479,8 @@
     ],
     "privacyAppTitle": "Desk2D-programmet",
     "privacyApp": [
-      "Åbner, redigerer og eksporterer alle tegninger 100% lokalt på din maskine — intet uploades nogensinde.",
-      "Indeholder nul telemetri, nul tracking og nul AI-tjenester i standardudgaven.",
+      "Åbner, redigerer og eksporterer alle tegninger 100% lokalt på din maskine — intet uploades, medmindre du selv vedhæfter en tegning til en fejlrapport.",
+      "Indeholder ingen telemetri, ingen sporing og ingen AI-tjenester i standardudgaven. Sker der en fejl, spørger Desk2D om du vil sende en fejlrapport — intet sendes før du selv klikker Send, og rapporten indeholder kun en renset teknisk oversigt uden tegningsdata.",
       "Den portable Windows-launcher lytter kun på 127.0.0.1 og lukker selv ned i tomgang."
     ]
   },
