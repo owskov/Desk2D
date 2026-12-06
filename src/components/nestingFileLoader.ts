@@ -97,7 +97,7 @@ export async function parseExternalCadFileForNesting(
       const buf = await file.arrayBuffer();
       const res = await parseDwg(buf, fileName);
       if (res.recoveredWithError) {
-        warnings.push(`DWG recovered with LibreDWG error ${res.recoveredWithError}`);
+        warnings.push(`DWG recovered with warning/error ${res.recoveredWithError}`);
       }
       return { ok: true, fileName, doc: res.doc, originalUnits: res.doc.settings.units, warnings };
     }

@@ -2960,7 +2960,7 @@ function renderPaperSpaceLayout(
     ctx.textBaseline = 'bottom';
     ctx.fillStyle = '#64748b';
     ctx.font = `500 ${Math.max(5.5, smallPx * 0.9)}px Inter, sans-serif`;
-    ctx.fillText('Desk2D Open-Source (GPL-3.0)', sx + margin + 7, tbY + tbH - 2, titleMaxW);
+    ctx.fillText('Desk2D', sx + margin + 7, tbY + tbH - 2, titleMaxW);
     ctx.restore();
 
     const cell = (x: number, y: number, w: number, lbl: string, val: string) => {

@@ -280,8 +280,8 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
             </svg>
           </span>
           <strong>Desk2D</strong>
-          <span className="cad-license-pill" title="100% Open Source GPLv3 — Native DWG/DXF/SVG/Vector-PDF & Custom 2D Kernel">
-            GPLv3 · DWG/DXF
+          <span className="cad-license-pill" title="Strictly 2D CAD — Native DWG/DXF/SVG/Vector-PDF & Custom 2D Kernel">
+            2D CAD · DWG/DXF
           </span>
         </div>
 
