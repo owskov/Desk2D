@@ -830,6 +830,10 @@ export interface CommandActionResult {
   togglePanel?: 'properties' | 'layers';
   textScreenAction?: 'open' | 'close' | 'toggle';
   undoRedo?: 'undo' | 'redo';
+  /** Explicitly marks a log-only command (e.g. REGEN, LIST, AUDIT) as having executed cleanly rather than rejecting. */
+  executed?: boolean;
+  /** Explicitly marks a command start/step as rejected (suppresses learning spotlight & click hints). */
+  rejected?: boolean;
   /** For commands asking for a simple text string (TEXT / LEADER) */
   expectText?: boolean;
 }
@@ -1030,7 +1034,7 @@ export function startCommand(
         },
       };
     case 'REGEN':
-      return { nextState: null, logs: ['Regenerating model... done.'] };
+      return { nextState: null, executed: true, logs: ['Regenerating model... done.'] };
     case 'PAN':
       return {
         nextState: {
@@ -1580,7 +1584,7 @@ export function startCommand(
       for (const e of doc.entities) {
         if (selectedIds.has(e.id)) lines.push(...formatEntityListReport(e, doc));
       }
-      return { nextState: null, logs: lines };
+      return { nextState: null, executed: true, logs: lines };
     }
 
     // ---- DRAW COMMANDS ----

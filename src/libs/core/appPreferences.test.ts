@@ -3,6 +3,7 @@ import tauriConf from '../../../src-tauri/tauri.conf.json';
 import installerHooksText from '../../../src-tauri/nsis/installer-hooks.nsh?raw';
 import {
   clearRecentSymbolIds,
+  COMMAND_LEARNING_HINTS_STORAGE_KEY,
   createBlankDocument,
   DEFAULT_APP_PROMPT_SUPPRESSED_KEY,
   DEFAULT_DRAWING_FORMAT_FALLBACK,
@@ -16,6 +17,7 @@ import {
   normalizeDefaultDrawingFormat,
   normalizeFileAssociationStatus,
   PreferenceStorageLike,
+  readCommandLearningHints,
   readDefaultDrawingFormat,
   readRecentSymbolIds,
   readSuppressDefaultAppPrompt,
@@ -24,6 +26,7 @@ import {
   resolveCommandName,
   resolveDrawingFileFormat,
   shouldPromptForDefaultApps,
+  writeCommandLearningHints,
   writeDefaultDrawingFormat,
   writeSuppressDefaultAppPrompt,
 } from './index';
@@ -262,5 +265,19 @@ describe('appPreferences & NEW / OPTIONS commands', () => {
 
     expect(clearRecentSymbolIds(store)).toEqual([]);
     expect(readRecentSymbolIds(store)).toEqual([]);
+  });
+
+  it('defaults command learning hints to enabled and persists opt-out cleanly', () => {
+    const store = makeMemoryStorage();
+    expect(readCommandLearningHints(null)).toBe(true);
+    expect(readCommandLearningHints(store)).toBe(true);
+
+    expect(writeCommandLearningHints(false, store)).toBe(false);
+    expect(store.getItem(COMMAND_LEARNING_HINTS_STORAGE_KEY)).toBe('0');
+    expect(readCommandLearningHints(store)).toBe(false);
+
+    expect(writeCommandLearningHints(true, store)).toBe(true);
+    expect(store.getItem(COMMAND_LEARNING_HINTS_STORAGE_KEY)).toBe('1');
+    expect(readCommandLearningHints(store)).toBe(true);
   });
 });

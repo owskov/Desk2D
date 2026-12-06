@@ -6,24 +6,111 @@ import {
   DefaultDrawingFormat,
   DrawingSettings,
   FeatureGroupId,
+  formatRibbonButtonTitle,
   getVisibleRibbonTabs,
   isFeatureEnabled,
   RibbonTabId,
 } from '@core/index';
 import { CadIcon } from './CadIcons';
 import { ActiveDialog } from './Dialogs';
+import {
+  notifyRibbonToolActivated,
+  useCommandLearningEnabled,
+  useRibbonButtonHighlight,
+  useRibbonTabHighlight,
+} from './commandLearningStore';
 
 export type RibbonTab = RibbonTabId;
 
 interface RibbonToolCtxValue {
   activeCommand: string | null;
+  uiLang: AppLanguage;
+  customAliases?: Record<string, string>;
+  lispCommands?: Record<string, string>;
   onRunCommand: (cmd: string) => void;
 }
 
 const RibbonToolContext = createContext<RibbonToolCtxValue>({
   activeCommand: null,
+  uiLang: 'en',
   onRunCommand: () => undefined,
 });
+
+const RibbonTabButton: React.FC<{
+  tab: RibbonTab;
+  label: string;
+  activeTab: RibbonTab;
+  visibleTabs: readonly RibbonTab[];
+  showPreview: boolean;
+  aiEnabled: boolean;
+  onSelect: (tab: RibbonTab) => void;
+}> = React.memo(({ tab, label, activeTab, visibleTabs, showPreview, aiEnabled, onSelect }) => {
+  const highlighted = useRibbonTabHighlight(tab, activeTab, visibleTabs, showPreview, aiEnabled);
+  return (
+    <button
+      type="button"
+      data-ribbon-tab={tab}
+      data-cli-tab-highlight={highlighted ? 'true' : undefined}
+      className={`ribbon-tab-btn ${activeTab === tab ? 'active' : ''} ${highlighted ? 'cli-tab-match' : ''}`}
+      onClick={() => onSelect(tab)}
+    >
+      {label}
+    </button>
+  );
+});
+
+const RibbonHintButton: React.FC<
+  React.ButtonHTMLAttributes<HTMLButtonElement> & {
+    hintCmd: string;
+    hintLabel?: string;
+    keepWhileActive?: boolean;
+    suppressHintOnClick?: boolean;
+    'data-testid'?: string;
+  }
+> = React.memo(
+  ({
+    hintCmd,
+    hintLabel,
+    keepWhileActive,
+    suppressHintOnClick,
+    className = '',
+    title,
+    onClick,
+    children,
+    ...rest
+  }) => {
+    const { uiLang, customAliases, lispCommands } = useContext(RibbonToolContext);
+    const learningEnabled = useCommandLearningEnabled();
+    const highlight = useRibbonButtonHighlight(hintCmd);
+    const highlightClass =
+      highlight === 'spotlight'
+        ? 'cli-hint-spotlight'
+        : highlight === 'preview'
+          ? 'cli-hint-match'
+          : '';
+    const computedTitle = hintLabel
+      ? formatRibbonButtonTitle(hintLabel, hintCmd, uiLang, customAliases, undefined, learningEnabled, lispCommands)
+      : title;
+    return (
+      <button
+        type="button"
+        {...rest}
+        title={computedTitle}
+        data-ribbon-cmd={hintCmd}
+        data-cli-highlight={highlight ?? undefined}
+        className={`${className}${highlightClass ? ` ${highlightClass}` : ''}`}
+        onClick={(e) => {
+          if (!suppressHintOnClick) {
+            notifyRibbonToolActivated(hintCmd, { keepWhileActive });
+          }
+          onClick?.(e);
+        }}
+      >
+        {children}
+      </button>
+    );
+  },
+);
 
 const ToolBtn: React.FC<{
   cmd: string;
@@ -32,15 +119,45 @@ const ToolBtn: React.FC<{
   large?: boolean;
   onClick?: () => void;
   title?: string;
-}> = React.memo(({ cmd, label, icon, large, onClick, title }) => {
-  const { activeCommand, onRunCommand } = useContext(RibbonToolContext);
+  hintCmd?: string | null;
+  suppressHintOnClick?: boolean;
+}> = React.memo(({ cmd, label, icon, large, onClick, title, hintCmd, suppressHintOnClick }) => {
+  const { activeCommand, uiLang, customAliases, lispCommands, onRunCommand } = useContext(RibbonToolContext);
+  const learningEnabled = useCommandLearningEnabled();
+  const effectiveHintCmd = hintCmd === undefined ? cmd : hintCmd;
+  const highlight = useRibbonButtonHighlight(effectiveHintCmd);
   const active = activeCommand === cmd;
+  const highlightClass =
+    highlight === 'spotlight'
+      ? 'cli-hint-spotlight'
+      : highlight === 'preview'
+        ? 'cli-hint-match'
+        : '';
+  const computedTitle = formatRibbonButtonTitle(
+    label,
+    effectiveHintCmd,
+    uiLang,
+    customAliases,
+    title,
+    learningEnabled,
+    lispCommands,
+  );
   return (
     <button
       type="button"
-      className={`cad-tool-btn ${large ? 'large' : 'compact'} ${active ? 'active' : ''}`}
-      onClick={onClick ?? (() => onRunCommand(cmd))}
-      title={title ?? `${label} (${cmd})`}
+      data-ribbon-cmd={effectiveHintCmd ?? undefined}
+      data-cli-highlight={highlight ?? undefined}
+      className={`cad-tool-btn ${large ? 'large' : 'compact'} ${active ? 'active' : ''}${highlightClass ? ` ${highlightClass}` : ''}`}
+      onClick={() => {
+        if (!suppressHintOnClick) {
+          notifyRibbonToolActivated(effectiveHintCmd, {
+            keepWhileActive: !onClick,
+          });
+        }
+        if (onClick) onClick();
+        else onRunCommand(cmd);
+      }}
+      title={computedTitle}
     >
       <CadIcon name={icon ?? cmd} size={large ? 20 : 15} />
       <span>{label}</span>
@@ -51,6 +168,7 @@ const ToolBtn: React.FC<{
 interface RibbonProps {
   doc: CadDocument;
   activeCommand: string | null;
+  lispCommands?: Record<string, string>;
   canUndo: boolean;
   canRedo: boolean;
   theme: 'dark' | 'light';
@@ -107,7 +225,17 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
     }
   }, [tab, visibleTabs]);
   const feat = (id: FeatureGroupId) => isFeatureEnabled(id, showPreview);
-  const toolCtx = useMemo(() => ({ activeCommand, onRunCommand }), [activeCommand, onRunCommand]);
+  const uiLang: AppLanguage = props.uiLang ?? 'en';
+  const toolCtx = useMemo(
+    () => ({
+      activeCommand,
+      uiLang,
+      customAliases: doc.customAliases,
+      lispCommands: props.lispCommands,
+      onRunCommand,
+    }),
+    [activeCommand, uiLang, doc.customAliases, props.lispCommands, onRunCommand],
+  );
 
   return (
     <RibbonToolContext.Provider value={toolCtx}>
@@ -129,40 +257,65 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
         </div>
 
         <div className="cad-qat">
-          <button
-            type="button"
+          <RibbonHintButton
+            hintCmd="NEW"
             data-testid="ribbon-new"
             className="qat-btn"
             onClick={() => props.onNewBlank()}
             title={`New Blank ${props.defaultDrawingFormat.toUpperCase()} Drawing (Ctrl+N in App · Alt+N in Web)`}
           >
             + New
-          </button>
+          </RibbonHintButton>
           <button type="button" data-testid="ribbon-open" className="qat-btn" onClick={props.onOpenFile} title="Open .dwg, .dxf, or .f2d file (Ctrl+O)">
             <CadIcon name="OPEN" size={14} /> Open DWG/DXF
           </button>
-          <button
-            type="button"
+          <RibbonHintButton
+            hintCmd="SAVE"
             data-testid="ribbon-save"
             className="qat-btn"
             onClick={props.onSaveProject}
             title={`Save .${props.activeSaveFormat} drawing (Ctrl+S)`}
           >
             <CadIcon name="SAVE" size={14} /> Save
-          </button>
-          <button type="button" data-testid="ribbon-dwg" className="qat-btn" onClick={props.onExportDwg} title="Export binary .dwg drawing (DWGOUT)">
+          </RibbonHintButton>
+          <RibbonHintButton
+            hintCmd="DWGOUT"
+            data-testid="ribbon-dwg"
+            className="qat-btn"
+            onClick={props.onExportDwg}
+            title="Export binary .dwg drawing (DWGOUT)"
+          >
             DWG
-          </button>
-          <button type="button" data-testid="ribbon-pdf" className="qat-btn" onClick={() => props.onOpenDialog('plot')} title="Plot / Vector PDF (Ctrl+P)">
+          </RibbonHintButton>
+          <RibbonHintButton
+            hintCmd="PLOT"
+            data-testid="ribbon-pdf"
+            className="qat-btn"
+            onClick={() => props.onOpenDialog('plot')}
+            title="Plot / Vector PDF (Ctrl+P)"
+          >
             <CadIcon name="PLOT" size={14} /> PDF
-          </button>
+          </RibbonHintButton>
           <span className="qat-sep" />
-          <button type="button" data-testid="ribbon-undo" className="qat-btn" disabled={!props.canUndo} onClick={props.onUndo} title="Undo (Ctrl+Z)">
+          <RibbonHintButton
+            hintCmd="U"
+            hintLabel="Undo"
+            data-testid="ribbon-undo"
+            className="qat-btn"
+            disabled={!props.canUndo}
+            onClick={props.onUndo}
+          >
             <CadIcon name="UNDO" size={14} />
-          </button>
-          <button type="button" className="qat-btn" disabled={!props.canRedo} onClick={props.onRedo} title="Redo (Ctrl+Y)">
+          </RibbonHintButton>
+          <RibbonHintButton
+            hintCmd="REDO"
+            hintLabel="Redo"
+            className="qat-btn"
+            disabled={!props.canRedo}
+            onClick={props.onRedo}
+          >
             <CadIcon name="REDO" size={14} />
-          </button>
+          </RibbonHintButton>
         </div>
 
         {/* Ribbon Tabs */}
@@ -179,15 +332,16 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
             };
             const lbl = props.uiLang === 'da' ? daTabLabels[t] : t.charAt(0).toUpperCase() + t.slice(1);
             return (
-              <button
+              <RibbonTabButton
                 key={t}
-                type="button"
-                data-ribbon-tab={t}
-                className={`ribbon-tab-btn ${activeTab === t ? 'active' : ''}`}
-                onClick={() => setTab(t)}
-              >
-                {lbl}
-              </button>
+                tab={t}
+                label={lbl}
+                activeTab={activeTab}
+                visibleTabs={visibleTabs}
+                showPreview={showPreview}
+                aiEnabled={aiEnabled}
+                onSelect={setTab}
+              />
             );
           })}
         </nav>
@@ -218,31 +372,38 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
           <button type="button" className="qat-btn" onClick={props.onToggleTheme} title="Toggle Dark/Light Canvas Theme">
             {props.theme === 'dark' ? '☀ Light' : '☾ Dark'}
           </button>
-          <button
-            type="button"
+          <RibbonHintButton
+            hintCmd="OPTIONS"
             data-testid="ribbon-settings"
             className="qat-btn"
             onClick={() => props.onOpenDialog('units')}
             title="Settings: Default DWG/DXF File Type, Units & DimStyle (OPTIONS)"
           >
             {props.uiLang === 'da' ? '⚙ Indstillinger' : '⚙ Settings'}
-          </button>
-          <button type="button" data-testid="ribbon-help" className="qat-btn" onClick={() => props.onOpenDialog('help')} title="Commands & Keyboard Shortcuts (F1)">
+          </RibbonHintButton>
+          <RibbonHintButton
+            hintCmd="HELP"
+            data-testid="ribbon-help"
+            className="qat-btn"
+            onClick={() => props.onOpenDialog('help')}
+            title="Commands & Keyboard Shortcuts (F1)"
+          >
             {props.uiLang === 'da' ? '? Hjælp' : '? Help'}
-          </button>
-          <button
-            type="button"
+          </RibbonHintButton>
+          <RibbonHintButton
+            hintCmd="FEEDBACK"
             data-testid="ribbon-feedback"
             className="qat-btn"
             onClick={() => props.onOpenDialog('feedback')}
             title="Report a Bug or Request a Feature with Diagnostics (FEEDBACK / BUG)"
           >
             ⚑ Feedback
-          </button>
+          </RibbonHintButton>
         </div>
         {aiEnabled && (
-          <button
-            type="button"
+          <RibbonHintButton
+            hintCmd="AICHAT"
+            suppressHintOnClick={props.showAiPanel}
             data-testid="ribbon-ai"
             className={`qat-btn qat-ai-btn ${props.showAiPanel ? 'active' : ''}`}
             onClick={props.onToggleAiPanel}
@@ -250,7 +411,7 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
             aria-label="AI and Voice Drafting Assistant"
           >
             ✦ AI
-          </button>
+          </RibbonHintButton>
         )}
       </div>
 
@@ -336,10 +497,16 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
 
             <div className="ribbon-group">
               <div className="ribbon-group-body layer-quick-panel">
-                <button type="button" className={`cad-tool-btn large ${props.showLayersPanel ? 'active' : ''}`} onClick={props.onToggleLayersPanel} title="Layer Properties Manager (LA)">
+                <RibbonHintButton
+                  hintCmd="LAYER"
+                  hintLabel="Layers"
+                  suppressHintOnClick={props.showLayersPanel}
+                  className={`cad-tool-btn large ${props.showLayersPanel ? 'active' : ''}`}
+                  onClick={props.onToggleLayersPanel}
+                >
                   <CadIcon name="LAYER" size={18} />
                   <span>Layers</span>
-                </button>
+                </RibbonHintButton>
                 <div className="layer-quick-col">
                   <label className="mini-label">Current Layer</label>
                   <select
@@ -354,12 +521,24 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
                     ))}
                   </select>
                   <div className="mini-row">
-                    <button type="button" className="mini-btn" onClick={() => onRunCommand('BLOCK')}>
+                    <RibbonHintButton
+                      hintCmd="BLOCK"
+                      hintLabel="Create Block"
+                      keepWhileActive
+                      className="mini-btn"
+                      onClick={() => onRunCommand('BLOCK')}
+                    >
                       + Block
-                    </button>
-                    <button type="button" className="mini-btn" onClick={() => onRunCommand('INSERT')}>
+                    </RibbonHintButton>
+                    <RibbonHintButton
+                      hintCmd="INSERT"
+                      hintLabel="Insert Block"
+                      keepWhileActive
+                      className="mini-btn"
+                      onClick={() => onRunCommand('INSERT')}
+                    >
                       Insert
-                    </button>
+                    </RibbonHintButton>
                   </div>
                 </div>
               </div>
@@ -541,16 +720,17 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
           <>
             <div className="ribbon-group">
               <div className="ribbon-group-body">
-                <button
-                  type="button"
+                <RibbonHintButton
+                  hintCmd="CONSTRAINTINFER"
+                  hintLabel="Live Constraints"
+                  suppressHintOnClick={Boolean(doc.settings.inferConstraints)}
                   data-testid="ribbon-live-constr"
                   className={`cad-tool-btn large ${doc.settings.inferConstraints ? 'active' : ''}`}
                   onClick={() => onRunCommand('CONSTRAINTINFER')}
-                  title="Toggle Dynamic Live Constraints while Drawing (F6 · CONSTRAINTINFER)"
                 >
                   <CadIcon name="JOIN" size={20} />
                   <span>{doc.settings.inferConstraints ? 'Live: ON' : 'Live Constr'}</span>
-                </button>
+                </RibbonHintButton>
                 <div className="ribbon-col">
                   <button
                     type="button"
@@ -655,14 +835,26 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
             </div>
             <div className="ribbon-group">
               <div className="ribbon-group-body">
-                <button type="button" className={`cad-tool-btn large ${props.showPropsPanel ? 'active' : ''}`} onClick={props.onTogglePropsPanel}>
+                <RibbonHintButton
+                  hintCmd="PROPERTIES"
+                  hintLabel="Properties"
+                  suppressHintOnClick={props.showPropsPanel}
+                  className={`cad-tool-btn large ${props.showPropsPanel ? 'active' : ''}`}
+                  onClick={props.onTogglePropsPanel}
+                >
                   <CadIcon name="MATCHPROP" size={18} />
                   <span>Properties</span>
-                </button>
-                <button type="button" className={`cad-tool-btn large ${props.showLayersPanel ? 'active' : ''}`} onClick={props.onToggleLayersPanel}>
+                </RibbonHintButton>
+                <RibbonHintButton
+                  hintCmd="LAYER"
+                  hintLabel="Layers"
+                  suppressHintOnClick={props.showLayersPanel}
+                  className={`cad-tool-btn large ${props.showLayersPanel ? 'active' : ''}`}
+                  onClick={props.onToggleLayersPanel}
+                >
                   <CadIcon name="LAYER" size={18} />
                   <span>Layers</span>
-                </button>
+                </RibbonHintButton>
                 {feat('compare_data_qa') && (
                   <ToolBtn cmd="TRACE" label="Review Trace" icon="REVCLOUD" large onClick={() => props.onOpenDialog('trace')} />
                 )}
@@ -678,15 +870,16 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
             </div>
             <div className="ribbon-group">
               <div className="ribbon-group-body">
-                <button
-                  type="button"
+                <RibbonHintButton
+                  hintCmd="MEASUREGEOM"
+                  hintLabel="Quick Measure"
+                  suppressHintOnClick={props.quickMeasureActive}
                   className={`cad-tool-btn large ${props.quickMeasureActive ? 'active' : ''}`}
                   onClick={props.onToggleQuickMeasure}
-                  title="Quick Measure dynamic hover distances (MEASUREGEOM)"
                 >
                   <CadIcon name="DIST" size={18} />
                   <span>Quick Meas</span>
-                </button>
+                </RibbonHintButton>
                 <ToolBtn cmd="DIST" label="Distance" large />
                 <ToolBtn cmd="AREA" label="Area" large />
                 <ToolBtn cmd="CAL" label="QuickCalc" icon="DIST" large onClick={() => props.onOpenDialog('calc')} />
@@ -714,6 +907,7 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
                       label="AI & Voice"
                       icon="TEXT"
                       large
+                      suppressHintOnClick={props.showAiPanel}
                       onClick={props.onToggleAiPanel}
                       title="AI & Voice Assistant + Live MCP Co-pilot Bridge (AICHAT / AI / VOICE)"
                     />
@@ -827,9 +1021,9 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
               <div className="ribbon-group-body">
                 <ToolBtn cmd="DWGOUT" label="Export DWG" icon="SAVE" large onClick={props.onExportDwg} />
                 <ToolBtn cmd="DXFOUT" label="Export DXF" icon="SAVE" large onClick={props.onExportDxf} />
-                <ToolBtn cmd="SAVE" label="Save .f2d" icon="SAVE" large onClick={props.onSaveF2d} title="Save native Desk2D .f2d project" />
+                <ToolBtn cmd="SAVE" hintCmd={null} label="Save .f2d" icon="SAVE" large onClick={props.onSaveF2d} title="Save native Desk2D .f2d project" />
                 <ToolBtn cmd="SVGOUT" label="Export SVG" icon="SAVE" large onClick={props.onExportSvg} />
-                <ToolBtn cmd="PNG" label="Export PNG" icon="SAVE" large onClick={props.onExportPng} />
+                <ToolBtn cmd="PNG" hintCmd={null} label="Export PNG" icon="SAVE" large onClick={props.onExportPng} />
                 {feat('sheets_publish_packaging') && (
                   <ToolBtn cmd="TEMPLATE" label="Save .dwt" icon="SAVE" large onClick={props.onSaveTemplate} />
                 )}

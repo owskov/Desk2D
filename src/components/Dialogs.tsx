@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { HatchPatternName, Point2D } from '@geom/index';
 import {
+  AppLanguage,
   BlockDefinition,
   blockReferencesTarget,
   CAD_FILE_ASSOCIATION_DEFAULTS,
@@ -32,6 +33,7 @@ import {
   parseNumberExpr,
   searchHelpContent,
   TableEntity,
+  tUi,
 } from '@core/index';
 import { evaluateTableFormulas, HostHistoryState, parseCsvToTableData, UndoControlMode } from '@scripting/index';
 import type { InteractiveConstraintPickSpec } from '@parametric/index';
@@ -109,6 +111,9 @@ interface DialogsProps {
   onUpdateDefaultDrawingFormat: (format: DefaultDrawingFormat) => void;
   showPreviewFeatures: boolean;
   onUpdateShowPreviewFeatures: (enabled: boolean) => void;
+  commandLearningHints: boolean;
+  onUpdateCommandLearningHints: (enabled: boolean) => void;
+  uiLang?: AppLanguage;
   fileAssocStatus: FileAssociationStatusResponse | null;
   fileAssocLoading: boolean;
   fileAssocBusy: boolean;
@@ -298,6 +303,8 @@ export const Dialogs: React.FC<DialogsProps> = (props) => {
             dimStyle={doc.dimStyle}
             defaultDrawingFormat={props.defaultDrawingFormat}
             showPreviewFeatures={props.showPreviewFeatures}
+            commandLearningHints={props.commandLearningHints}
+            uiLang={props.uiLang ?? 'en'}
             fileAssocStatus={props.fileAssocStatus}
             fileAssocLoading={props.fileAssocLoading}
             fileAssocBusy={props.fileAssocBusy}
@@ -306,6 +313,7 @@ export const Dialogs: React.FC<DialogsProps> = (props) => {
             onClose={onClose}
             onSaveDefaultDrawingFormat={props.onUpdateDefaultDrawingFormat}
             onSaveShowPreviewFeatures={props.onUpdateShowPreviewFeatures}
+            onSaveCommandLearningHints={props.onUpdateCommandLearningHints}
             onRefreshFileAssociations={props.onRefreshFileAssociations}
             onApplyFileAssociations={props.onApplyFileAssociations}
             onOpenWindowsDefaultApps={props.onOpenWindowsDefaultApps}
@@ -1184,6 +1192,8 @@ const UnitsModal: React.FC<{
   dimStyle: DimStyle;
   defaultDrawingFormat: DefaultDrawingFormat;
   showPreviewFeatures: boolean;
+  commandLearningHints: boolean;
+  uiLang: AppLanguage;
   fileAssocStatus: FileAssociationStatusResponse | null;
   fileAssocLoading: boolean;
   fileAssocBusy: boolean;
@@ -1192,6 +1202,7 @@ const UnitsModal: React.FC<{
   onClose: () => void;
   onSaveDefaultDrawingFormat: (format: DefaultDrawingFormat) => void;
   onSaveShowPreviewFeatures: (enabled: boolean) => void;
+  onSaveCommandLearningHints: (enabled: boolean) => void;
   onRefreshFileAssociations: () => void;
   onApplyFileAssociations: (
     extensions: CadAssociationExt[],
@@ -1206,6 +1217,8 @@ const UnitsModal: React.FC<{
   dimStyle,
   defaultDrawingFormat,
   showPreviewFeatures,
+  commandLearningHints,
+  uiLang,
   fileAssocStatus,
   fileAssocLoading,
   fileAssocBusy,
@@ -1214,6 +1227,7 @@ const UnitsModal: React.FC<{
   onClose,
   onSaveDefaultDrawingFormat,
   onSaveShowPreviewFeatures,
+  onSaveCommandLearningHints,
   onRefreshFileAssociations,
   onApplyFileAssociations,
   onOpenWindowsDefaultApps,
@@ -1225,6 +1239,7 @@ const UnitsModal: React.FC<{
   const [ds, setDs] = useState<DimStyle>({ ...dimStyle });
   const [newFileFormat, setNewFileFormat] = useState<DefaultDrawingFormat>(defaultDrawingFormat);
   const [previewEnabled, setPreviewEnabled] = useState<boolean>(showPreviewFeatures);
+  const [hintsEnabled, setHintsEnabled] = useState<boolean>(commandLearningHints);
   const [suppressPrompt, setSuppressPrompt] = useState<boolean>(suppressDefaultAppPrompt);
   const graduationSummary = useMemo(() => getFeatureGraduationSummary(), []);
   const [assocSelected, setAssocSelected] = useState<Set<CadAssociationExt>>(
@@ -1276,6 +1291,20 @@ const UnitsModal: React.FC<{
 
         <div className="span-2 prop-section-title" style={{ marginTop: 6 }}>Workspace &amp; Preview Features</div>
         <div className="span-2 feature-gate-box">
+          <label className="check-inline">
+            <input
+              type="checkbox"
+              data-testid="settings-command-hints-toggle"
+              checked={hintsEnabled}
+              onChange={(e) => setHintsEnabled(e.target.checked)}
+            />
+            <span>
+              <strong>{tUi('settings.commandHints.title', uiLang)}</strong>
+            </span>
+          </label>
+          <p className="prop-hint" style={{ margin: '4px 0 8px' }}>
+            {tUi('settings.commandHints.desc', uiLang)}
+          </p>
           <label className="check-inline">
             <input
               type="checkbox"
@@ -1484,6 +1513,9 @@ const UnitsModal: React.FC<{
             }
             if (previewEnabled !== showPreviewFeatures) {
               onSaveShowPreviewFeatures(previewEnabled);
+            }
+            if (hintsEnabled !== commandLearningHints) {
+              onSaveCommandLearningHints(hintsEnabled);
             }
             if (suppressPrompt !== suppressDefaultAppPrompt) {
               onSaveSuppressDefaultAppPrompt(suppressPrompt);

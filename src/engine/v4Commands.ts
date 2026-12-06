@@ -373,6 +373,7 @@ export function tryStartV4Command(
       const leaks = diagnoseHatchBoundaryLeaks(doc, Math.max(1e-3, doc.settings.hatchGapTolerance ?? 0));
       return {
         nextState: null,
+        executed: true,
         logs: [
           leaks.length === 0
             ? 'HATCHLEAKS: No open boundary endpoints detected — all contours are tightly closed.'
@@ -403,6 +404,7 @@ export function tryStartV4Command(
       const res = resolveDimensionCollisions(doc);
       return {
         nextState: null,
+        executed: true,
         docPatch: res.adjustedCount > 0 ? (d) => resolveDimensionCollisions(d).doc : undefined,
         pushUndo: res.adjustedCount > 0,
         logs: [
@@ -792,6 +794,7 @@ export function tryStartV4Command(
       const lines = rep.wires.map((r) => `${r.wireNumber}: ${r.fromBlock}.${r.fromPin} -> ${r.toBlock}.${r.toPin}`);
       return {
         nextState: null,
+        executed: true,
         logs: [`WIREREPORT (${rep.wires.length} net(s)): ${lines.slice(0, 6).join(' | ')}${lines.length > 6 ? ' ...' : ''}`],
       };
     }
@@ -811,6 +814,7 @@ export function tryStartV4Command(
       const hiddenCount = doc.entities.filter((e) => nonPrintLayers.has(e.layer) || e.visible === false).length;
       return {
         nextState: null,
+        executed: true,
         logs: [
           `PREEXPORTAUDIT: ${dbAudit.issues.length} DB issue(s), ${zeros.length} zero-length, ${zCheck.zValuesFound} Z-drift coord(s), ${leaks.length} open cut endpoint(s), ${dimCheck.adjustedCount} overlapping dim(s), ${hiddenCount} hidden/non-printable entity/entities.`,
         ],

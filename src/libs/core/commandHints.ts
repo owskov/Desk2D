@@ -1,0 +1,922 @@
+import { getTauriInvoke } from './appPreferences';
+import { COMMAND_CATALOG, CommandMeta, resolveCommandName } from './commands';
+import {
+  FeatureGroupId,
+  isCommandVisibleInUi,
+  isFeatureEnabled,
+  RibbonTabId,
+} from './featureRegistry';
+import { AppLanguage, tUi } from './i18n';
+
+export type RibbonCommandLocationKind = 'qat' | RibbonTabId;
+
+export interface RibbonCommandLocation {
+  readonly location: RibbonCommandLocationKind;
+  readonly feature?: FeatureGroupId;
+  readonly requiresAi?: boolean;
+}
+
+export interface FormattedCommandHint {
+  /** Canonical command name (e.g. 'LINE', 'UNDO'). */
+  readonly cmd: string;
+  /** Natural-cased command string shown to the user (e.g. 'Line', 'PLine', 'Rectang', 'U'). */
+  readonly displayName: string;
+  /** Leading slice of `displayName` to bold when the chosen alias is a strict prefix (e.g. 'L', 'PL', 'Rec'). */
+  readonly boldPrefix: string;
+  /** Remainder of `displayName` after `boldPrefix` (e.g. 'ine', 'tang'), or full `displayName` if non-prefix. */
+  readonly remainder: string;
+  /** Non-prefix alias to display beside `displayName` (e.g. 'X' for Explode, 'DLI' for DimLinear), or null. */
+  readonly separateAlias: string | null;
+  /** Primary short alias chosen for teaching (prefix or separate), or null if none shorter exists. */
+  readonly primaryAlias: string | null;
+  /** True if typing `cmd` itself resolves back to `cmd` under current `customAliases`. */
+  readonly canTypeFullName: boolean;
+  /** Optional keyboard shortcut from catalog (e.g. 'Ctrl+Z', 'Ctrl+P', 'F1'). */
+  readonly shortcut: string | null;
+}
+
+const CATALOG_BY_NAME = new Map<string, CommandMeta>(
+  COMMAND_CATALOG.map((meta) => [meta.name.toUpperCase(), meta]),
+);
+
+/**
+ * Natural human-readable casing for CLI command names so bold prefixes like
+ * **L**ine, **PL**ine, **Rec**tang, **Tr**im read cleanly without mid-word ALLCAPS.
+ */
+const COMMAND_DISPLAY_NAMES: Readonly<Record<string, string>> = {
+  LINE: 'Line',
+  PLINE: 'PLine',
+  MLINE: 'MLine',
+  XLINE: 'XLine',
+  RECTANG: 'Rectang',
+  MTEXT: 'MText',
+  ARCTEXT: 'ArcText',
+  MATCHPROP: 'MatchProp',
+  DIMLINEAR: 'DimLinear',
+  DIMALIGNED: 'DimAligned',
+  DIMANGULAR: 'DimAngular',
+  DIMRADIUS: 'DimRadius',
+  DIMDIAMETER: 'DimDiameter',
+  DIMARC: 'DimArc',
+  DIMORDINATE: 'DimOrdinate',
+  DIMCONTINUE: 'DimContinue',
+  DIMBASELINE: 'DimBaseline',
+  DIMJOGGED: 'DimJogged',
+  DIMSPACE: 'DimSpace',
+  DIMSTYLE: 'DimStyle',
+  QDIM: 'QDim',
+  QSELECT: 'QSelect',
+  CENTERMARK: 'CenterMark',
+  CENTERLINE: 'CenterLine',
+  PDFIMPORT: 'PDFImport',
+  PDFATTACH: 'PDFAttach',
+  PDFCLIP: 'PDFClip',
+  IMAGEATTACH: 'ImageAttach',
+  IMAGETRACE: 'ImageTrace',
+  IMPORTPOINTS: 'ImportPoints',
+  STDPART: 'StdPart',
+  REVCLOUD: 'RevCloud',
+  BEDIT: 'BEdit',
+  BSAVE: 'BSave',
+  BCLOSE: 'BClose',
+  WBLOCK: 'WBlock',
+  ATTDEF: 'AttDef',
+  ATTEDIT: 'AttEdit',
+  ATTSYNC: 'AttSync',
+  DWGOUT: 'DWGOut',
+  DXFOUT: 'DXFOut',
+  SVGOUT: 'SVGOut',
+  GCODEOUT: 'GCodeOut',
+  TILEDPLOT: 'TiledPlot',
+  SHEETSET: 'SheetSet',
+  ETRANSMIT: 'eTransmit',
+  DWGCOMPARE: 'DWGCompare',
+  DATAEXTRACTION: 'DataExtraction',
+  TOOLPALETTES: 'ToolPalettes',
+  MEASUREGEOM: 'MeasureGeom',
+  ISOLATEOBJECTS: 'IsolateObjects',
+  HIDEOBJECTS: 'HideObjects',
+  UNISOLATEOBJECTS: 'UnisolateObjects',
+  LAYERSTATE: 'LayerState',
+  CANNOSCALE: 'CAnnoScale',
+  DATALINK: 'DataLink',
+  APPLOAD: 'AppLoad',
+  AICHAT: 'AIChat',
+  ALIASEDIT: 'AliasEdit',
+  TXTEXP: 'TxtExp',
+  TCASE: 'TCase',
+  SUPERHATCH: 'SuperHatch',
+  NCOPY: 'NCopy',
+  ISOPROJECT: 'IsoProject',
+  SPLINECV: 'SplineCV',
+  ELLIPSEARC: 'EllipseArc',
+  BREAKATPOINT: 'BreakAtPoint',
+  SELECTSIMILAR: 'SelectSimilar',
+  CONSTRAINTINFER: 'ConstraintInfer',
+  DOFCHECK: 'DOFCheck',
+  AUTOCONSTRAINT: 'AutoConstraint',
+  GEOMCONSTRAINT: 'GeomConstraint',
+  DIMCONSTRAINT: 'DimConstraint',
+  DELCONSTRAINT: 'DelConstraint',
+  GCCOINCIDENT: 'GCCoincident',
+  GCHORIZONTAL: 'GCHorizontal',
+  GCVERTICAL: 'GCVertical',
+  GCPERPENDICULAR: 'GCPerpendicular',
+  GCPARALLEL: 'GCParallel',
+  GCTANGENT: 'GCTangent',
+  GCCONCENTRIC: 'GCConcentric',
+  GCEQUAL: 'GCEqual',
+  GCFIX: 'GCFix',
+  GCCOLLINEAR: 'GCCollinear',
+  GCSYMMETRIC: 'GCSymmetric',
+  GCSMOOTH: 'GCSmooth',
+  DCDISTANCE: 'DCDistance',
+  DCHORIZ: 'DCHoriz',
+  DCVERT: 'DCVert',
+  DCRADIUS: 'DCRadius',
+  DCDIAMETER: 'DCDiameter',
+  DCANGLE: 'DCAngle',
+  ZE: 'ZE',
+  ZW: 'ZW',
+  ZA: 'ZA',
+  UCS: 'UCS',
+  ID: 'ID',
+  CAL: 'Cal',
+  U: 'U',
+  VPORTS: 'VPorts',
+  ISOPLANE: 'IsoPlane',
+  TEXTSCR: 'TextScr',
+  GRAPHSCR: 'GraphScr',
+  UNGROUP: 'Ungroup',
+  XREF: 'Xref',
+};
+
+export function formatCommandDisplayName(cmdUpper: string): string {
+  const mapped = COMMAND_DISPLAY_NAMES[cmdUpper];
+  if (mapped) return mapped;
+  if (cmdUpper.length <= 2) return cmdUpper;
+  return cmdUpper.charAt(0) + cmdUpper.slice(1).toLowerCase();
+}
+
+/**
+ * Single source of truth for which Ribbon tabs and QAT/topbar locations expose each command.
+ * Enforced against `src/components/Ribbon.tsx` by an automated Vitest drift test.
+ */
+export const RIBBON_COMMAND_LOCATIONS: Readonly<Record<string, readonly RibbonCommandLocation[]>> = {
+  // QAT & Topbar
+  NEW: [{ location: 'qat' }],
+  SAVE: [{ location: 'qat' }],
+  DWGOUT: [{ location: 'qat' }, { location: 'output' }],
+  PLOT: [{ location: 'qat' }, { location: 'output' }],
+  U: [{ location: 'qat' }],
+  REDO: [{ location: 'qat' }],
+  OPTIONS: [{ location: 'qat' }],
+  HELP: [{ location: 'qat' }],
+  FEEDBACK: [{ location: 'qat' }],
+  AICHAT: [
+    { location: 'qat', requiresAi: true },
+    { location: 'tools', feature: 'automation_scripting', requiresAi: true },
+  ],
+
+  // Home — Draw
+  LINE: [{ location: 'home' }],
+  PLINE: [{ location: 'home' }],
+  CIRCLE: [{ location: 'home' }],
+  ARC: [{ location: 'home' }],
+  RECTANG: [{ location: 'home' }],
+  POLYGON: [{ location: 'home' }],
+  ELLIPSE: [{ location: 'home' }],
+  SPLINE: [{ location: 'home' }],
+  HATCH: [{ location: 'home' }, { location: 'insert' }],
+  POINT: [{ location: 'home' }],
+  MLINE: [{ location: 'home' }],
+  BOUNDARY: [{ location: 'home' }, { location: 'insert' }],
+  WIPEOUT: [{ location: 'home' }],
+
+  // Home — Modify
+  MOVE: [{ location: 'home' }],
+  COPY: [{ location: 'home' }],
+  STRETCH: [{ location: 'home' }],
+  ROTATE: [{ location: 'home' }],
+  MIRROR: [{ location: 'home' }],
+  SCALE: [{ location: 'home' }],
+  TRIM: [{ location: 'home' }],
+  EXTEND: [{ location: 'home' }],
+  OFFSET: [{ location: 'home' }],
+  FILLET: [{ location: 'home' }],
+  CHAMFER: [{ location: 'home' }],
+  ARRAY: [{ location: 'home' }],
+  JOIN: [{ location: 'home' }],
+  EXPLODE: [{ location: 'home' }, { location: 'insert' }],
+  LENGTHEN: [{ location: 'home' }],
+  MATCHPROP: [{ location: 'home' }],
+  OVERKILL: [{ location: 'home' }, { location: 'output' }],
+  ERASE: [{ location: 'home' }],
+
+  // Home — Annotate / Layers & Blocks / Utilities
+  TEXT: [{ location: 'home' }, { location: 'annotate' }],
+  DIMLINEAR: [{ location: 'home' }, { location: 'annotate' }],
+  LEADER: [{ location: 'home' }, { location: 'annotate' }],
+  TABLE: [
+    { location: 'home', feature: 'advanced_annotate_gdt' },
+    { location: 'annotate', feature: 'advanced_annotate_gdt' },
+  ],
+  FIND: [{ location: 'home' }, { location: 'annotate' }],
+  LAYER: [{ location: 'home' }, { location: 'view' }],
+  BLOCK: [{ location: 'home' }, { location: 'insert' }],
+  INSERT: [{ location: 'home' }, { location: 'insert' }],
+  DIST: [{ location: 'home' }, { location: 'view' }],
+  AREA: [{ location: 'home' }, { location: 'view' }],
+  CAL: [{ location: 'home' }, { location: 'view' }],
+  GROUP: [{ location: 'home' }],
+  UNGROUP: [{ location: 'home' }],
+  QSELECT: [{ location: 'home' }],
+
+  // Insert
+  TOOLPALETTES: [{ location: 'insert', feature: 'symbol_library' }],
+  BEDIT: [{ location: 'insert', feature: 'advanced_blocks_xref' }],
+  ATTDEF: [{ location: 'insert', feature: 'advanced_blocks_xref' }],
+  WBLOCK: [{ location: 'insert', feature: 'advanced_blocks_xref' }],
+  GRADIENT: [{ location: 'insert', feature: 'regions_boolean_curves' }],
+  REGION: [{ location: 'insert', feature: 'regions_boolean_curves' }],
+  UNION: [{ location: 'insert', feature: 'regions_boolean_curves' }],
+  SUBTRACT: [{ location: 'insert', feature: 'regions_boolean_curves' }],
+  INTERSECT: [{ location: 'insert', feature: 'regions_boolean_curves' }],
+  HELIX: [{ location: 'insert', feature: 'regions_boolean_curves' }],
+  REVCLOUD: [{ location: 'insert' }],
+  XREF: [{ location: 'insert', feature: 'advanced_blocks_xref' }],
+  PDFIMPORT: [{ location: 'insert' }],
+  IMAGEATTACH: [{ location: 'insert' }],
+  PDFATTACH: [{ location: 'insert' }],
+  PDFCLIP: [{ location: 'insert' }],
+  IMAGETRACE: [{ location: 'insert' }],
+  IMPORTPOINTS: [{ location: 'insert' }],
+  STDPART: [{ location: 'insert' }],
+  XLINE: [{ location: 'insert' }],
+  RAY: [{ location: 'insert' }],
+  DONUT: [{ location: 'insert' }],
+
+  // Annotate
+  MTEXT: [{ location: 'annotate' }],
+  TOLERANCE: [{ location: 'annotate', feature: 'advanced_annotate_gdt' }],
+  FIELD: [{ location: 'annotate', feature: 'advanced_annotate_gdt' }],
+  DATALINK: [{ location: 'annotate', feature: 'advanced_annotate_gdt' }],
+  ARCTEXT: [{ location: 'annotate', feature: 'advanced_annotate_gdt' }],
+  DIMALIGNED: [{ location: 'annotate' }],
+  DIMANGULAR: [{ location: 'annotate' }],
+  DIMRADIUS: [{ location: 'annotate' }],
+  DIMDIAMETER: [{ location: 'annotate' }],
+  QDIM: [{ location: 'annotate', feature: 'advanced_annotate_gdt' }],
+  DIMARC: [{ location: 'annotate' }],
+  DIMORDINATE: [{ location: 'annotate' }],
+  DIMCONTINUE: [{ location: 'annotate' }],
+  DIMBASELINE: [{ location: 'annotate' }],
+  DIMJOGGED: [{ location: 'annotate', feature: 'advanced_annotate_gdt' }],
+  CENTERMARK: [{ location: 'annotate' }],
+  CENTERLINE: [{ location: 'annotate' }],
+  DIMSPACE: [{ location: 'annotate', feature: 'advanced_annotate_gdt' }],
+  STYLE: [{ location: 'annotate', feature: 'advanced_annotate_gdt' }],
+  SPELL: [{ location: 'annotate', feature: 'advanced_annotate_gdt' }],
+  CANNOSCALE: [{ location: 'annotate', feature: 'advanced_annotate_gdt' }],
+
+  // Parametric
+  CONSTRAINTINFER: [{ location: 'parametric', feature: 'parametric_constraints' }],
+  DOFCHECK: [{ location: 'parametric', feature: 'parametric_constraints' }],
+  GCCOINCIDENT: [{ location: 'parametric', feature: 'parametric_constraints' }],
+  GCHORIZONTAL: [{ location: 'parametric', feature: 'parametric_constraints' }],
+  GCVERTICAL: [{ location: 'parametric', feature: 'parametric_constraints' }],
+  GCPERPENDICULAR: [{ location: 'parametric', feature: 'parametric_constraints' }],
+  GCPARALLEL: [{ location: 'parametric', feature: 'parametric_constraints' }],
+  GCTANGENT: [{ location: 'parametric', feature: 'parametric_constraints' }],
+  GCCONCENTRIC: [{ location: 'parametric', feature: 'parametric_constraints' }],
+  GCEQUAL: [{ location: 'parametric', feature: 'parametric_constraints' }],
+  GCFIX: [{ location: 'parametric', feature: 'parametric_constraints' }],
+  GCCOLLINEAR: [{ location: 'parametric', feature: 'parametric_constraints' }],
+  GCSYMMETRIC: [{ location: 'parametric', feature: 'parametric_constraints' }],
+  GCSMOOTH: [{ location: 'parametric', feature: 'parametric_constraints' }],
+  DCDISTANCE: [{ location: 'parametric', feature: 'parametric_constraints' }],
+  DCHORIZ: [{ location: 'parametric', feature: 'parametric_constraints' }],
+  DCVERT: [{ location: 'parametric', feature: 'parametric_constraints' }],
+  DCRADIUS: [{ location: 'parametric', feature: 'parametric_constraints' }],
+  DCDIAMETER: [{ location: 'parametric', feature: 'parametric_constraints' }],
+  DCANGLE: [{ location: 'parametric', feature: 'parametric_constraints' }],
+  AUTOCONSTRAINT: [{ location: 'parametric', feature: 'parametric_constraints' }],
+  PARAMETERS: [{ location: 'parametric', feature: 'parametric_constraints' }],
+  GEOMCONSTRAINT: [{ location: 'parametric', feature: 'parametric_constraints' }],
+  DELCONSTRAINT: [{ location: 'parametric', feature: 'parametric_constraints' }],
+
+  // View
+  ZE: [{ location: 'view' }],
+  ZW: [{ location: 'view' }],
+  VIEW: [{ location: 'view' }],
+  UCS: [{ location: 'view' }],
+  ISOPLANE: [{ location: 'view', feature: 'sheets_publish_packaging' }],
+  VPORTS: [{ location: 'view', feature: 'sheets_publish_packaging' }],
+  REGEN: [{ location: 'view' }],
+  PROPERTIES: [{ location: 'view' }],
+  TRACE: [{ location: 'view', feature: 'compare_data_qa' }],
+  ISOLATEOBJECTS: [{ location: 'view' }],
+  HIDEOBJECTS: [{ location: 'view' }],
+  UNISOLATEOBJECTS: [{ location: 'view' }],
+  MEASUREGEOM: [{ location: 'view' }],
+  ID: [{ location: 'view' }],
+  LIST: [{ location: 'view' }],
+  LAYERSTATE: [{ location: 'view', feature: 'sheets_publish_packaging' }],
+
+  // Tools
+  APPLOAD: [{ location: 'tools', feature: 'automation_scripting' }],
+  DWGCOMPARE: [{ location: 'tools', feature: 'compare_data_qa' }],
+  COUNT: [{ location: 'tools', feature: 'compare_data_qa' }],
+  DATAEXTRACTION: [{ location: 'tools', feature: 'compare_data_qa' }],
+  NEST: [
+    { location: 'tools', feature: 'cam_nesting' },
+    { location: 'output', feature: 'cam_nesting' },
+  ],
+  AUDIT: [{ location: 'tools', feature: 'compare_data_qa' }],
+  BLEND: [{ location: 'tools', feature: 'regions_boolean_curves' }],
+  SPLINECV: [{ location: 'tools', feature: 'regions_boolean_curves' }],
+  ELLIPSEARC: [{ location: 'tools', feature: 'regions_boolean_curves' }],
+  BREAKATPOINT: [{ location: 'tools', feature: 'power_edit_tools' }],
+  REVERSE: [{ location: 'tools', feature: 'power_edit_tools' }],
+  OOPS: [{ location: 'tools', feature: 'power_edit_tools' }],
+  LASSO: [{ location: 'tools', feature: 'power_edit_tools' }],
+  FENCE: [{ location: 'tools', feature: 'power_edit_tools' }],
+  SELECTSIMILAR: [{ location: 'tools', feature: 'power_edit_tools' }],
+  TXTEXP: [{ location: 'tools', feature: 'power_edit_tools' }],
+  BURST: [{ location: 'tools', feature: 'power_edit_tools' }],
+  TCASE: [{ location: 'tools', feature: 'power_edit_tools' }],
+  SUPERHATCH: [{ location: 'tools', feature: 'regions_boolean_curves' }],
+  FLATTEN: [{ location: 'tools', feature: 'power_edit_tools' }],
+  NCOPY: [{ location: 'tools', feature: 'power_edit_tools' }],
+  ISOPROJECT: [{ location: 'tools', feature: 'power_edit_tools' }],
+  ALIASEDIT: [{ location: 'tools', feature: 'automation_scripting' }],
+
+  // Output
+  LAYOUT: [{ location: 'output', feature: 'sheets_publish_packaging' }],
+  TILEDPLOT: [{ location: 'output' }],
+  SHEETSET: [{ location: 'output', feature: 'sheets_publish_packaging' }],
+  ETRANSMIT: [{ location: 'output', feature: 'sheets_publish_packaging' }],
+  PUBLISH: [{ location: 'output', feature: 'sheets_publish_packaging' }],
+  DXFOUT: [{ location: 'output' }],
+  SVGOUT: [{ location: 'output' }],
+  TEMPLATE: [{ location: 'output', feature: 'sheets_publish_packaging' }],
+  GCODEOUT: [{ location: 'output', feature: 'cam_nesting' }],
+  PURGE: [{ location: 'output' }],
+  UNITS: [{ location: 'output' }],
+};
+
+function isLocationVisible(
+  entry: RibbonCommandLocation,
+  showPreviewFeatures: boolean,
+  aiEnabled: boolean,
+  visibleTabs?: readonly RibbonTabId[],
+): boolean {
+  if (entry.requiresAi && !aiEnabled) return false;
+  if (entry.feature && !isFeatureEnabled(entry.feature, showPreviewFeatures)) return false;
+  if (entry.location !== 'qat' && visibleTabs && !visibleTabs.includes(entry.location)) return false;
+  return true;
+}
+
+/** Check whether `cmdName` currently has at least one visible button in the Ribbon or QAT. */
+export function hasVisibleRibbonLocation(
+  cmdName: string,
+  showPreviewFeatures: boolean,
+  aiEnabled: boolean,
+  visibleTabs?: readonly RibbonTabId[],
+): boolean {
+  const entries = RIBBON_COMMAND_LOCATIONS[cmdName.toUpperCase()];
+  if (!entries || entries.length === 0) return false;
+  return entries.some((e) => isLocationVisible(e, showPreviewFeatures, aiEnabled, visibleTabs));
+}
+
+/**
+ * Resolve whether `cmdName` has a visible button right now (on QAT or `activeTab`),
+ * or which off-tab Ribbon tabs should display a subtle indicator.
+ * Anti-noise rule: if a matching button is ALREADY visible on QAT or `activeTab`,
+ * `highlightTabs` is strictly empty so other tabs never flash unnecessarily.
+ */
+export function getVisibleRibbonTargets(
+  cmdName: string,
+  activeTab: RibbonTabId,
+  visibleTabs: readonly RibbonTabId[],
+  showPreviewFeatures: boolean,
+  aiEnabled: boolean,
+): { hasVisibleButton: boolean; highlightTabs: RibbonTabId[] } {
+  const entries = RIBBON_COMMAND_LOCATIONS[cmdName.toUpperCase()];
+  if (!entries || entries.length === 0) {
+    return { hasVisibleButton: false, highlightTabs: [] };
+  }
+  const activeEntries = entries.filter((e) =>
+    isLocationVisible(e, showPreviewFeatures, aiEnabled, visibleTabs),
+  );
+  if (activeEntries.length === 0) {
+    return { hasVisibleButton: false, highlightTabs: [] };
+  }
+  const hasVisibleButton = activeEntries.some(
+    (e) => e.location === 'qat' || e.location === activeTab,
+  );
+  if (hasVisibleButton) {
+    return { hasVisibleButton: true, highlightTabs: [] };
+  }
+  const tabs: RibbonTabId[] = [];
+  for (const e of activeEntries) {
+    if (e.location !== 'qat' && !tabs.includes(e.location)) {
+      tabs.push(e.location);
+    }
+  }
+  return { hasVisibleButton: false, highlightTabs: tabs };
+}
+
+/**
+ * Fail-closed check for whether a `startCommand(...)` result rejected the invocation
+ * without performing an effect (dialog, active state, doc patch, selection, zoom, export,
+ * panel toggle, text screen, undo/redo) or explicitly marking `executed: true` (read-only
+ * inquiry/status commands like REGEN, LIST with selection, AUDIT, HATCHLEAKS, PREEXPORTAUDIT).
+ */
+export function isCommandStartRejected(res: {
+  nextState?: unknown;
+  docPatch?: unknown;
+  selection?: unknown;
+  openDialog?: unknown;
+  zoomAction?: unknown;
+  exportAction?: unknown;
+  togglePanel?: unknown;
+  textScreenAction?: unknown;
+  undoRedo?: unknown;
+  executed?: boolean;
+  rejected?: boolean;
+}): boolean {
+  if (res.rejected === true) return true;
+  if (res.executed === true) return false;
+  if (
+    res.nextState != null ||
+    Boolean(res.docPatch) ||
+    Boolean(res.selection) ||
+    Boolean(res.openDialog) ||
+    Boolean(res.zoomAction) ||
+    Boolean(res.exportAction) ||
+    Boolean(res.togglePanel) ||
+    Boolean(res.textScreenAction) ||
+    Boolean(res.undoRedo)
+  ) {
+    return false;
+  }
+  return true;
+}
+
+export interface VerifiedAutocompleteSuggestion {
+  readonly meta: CommandMeta;
+  /** Exact CLI token to submit on click/Enter/Tab so execution ALWAYS matches `meta.name`. */
+  readonly submitToken: string;
+  /** Only aliases that genuinely execute `meta.name` (unshadowed by LISP c:* and customAliases). */
+  readonly validAliases: readonly string[];
+}
+
+/**
+ * Filter autocomplete rows and alias chips using the exact CLI dispatch priority
+ * (tab-registered AutoLISP `c:*` > `customAliases` > built-in catalog) so no row can
+ * advertise a shadowed alias or submit a token that runs a different command than displayed.
+ */
+export function filterCommandAutocompleteSuggestions(
+  rawSuggestions: readonly CommandMeta[],
+  customAliases?: Record<string, string>,
+  lispCommands?: Record<string, string>,
+): VerifiedAutocompleteSuggestion[] {
+  const out: VerifiedAutocompleteSuggestion[] = [];
+  for (const meta of rawSuggestions) {
+    const canSubmitName =
+      !isShadowedByLispCommand(meta.name, lispCommands) &&
+      resolveCommandName(meta.name, customAliases) === meta.name;
+    const validAliases = meta.aliases.filter((a) => {
+      if (!isTypeableCliToken(a)) return false;
+      const aUp = a.trim().toUpperCase();
+      return (
+        !isShadowedByLispCommand(aUp, lispCommands) &&
+        resolveCommandName(aUp, customAliases) === meta.name
+      );
+    });
+    if (!canSubmitName && validAliases.length === 0) continue;
+    out.push({
+      meta,
+      submitToken: canSubmitName ? meta.name : validAliases[0],
+      validAliases,
+    });
+  }
+  return out;
+}
+
+/** Check whether a CLI token is shadowed by a tab-registered AutoLISP `c:*` command (takes priority in CLI dispatch). */
+export function isShadowedByLispCommand(
+  token: string,
+  lispCommands?: Record<string, string>,
+): boolean {
+  if (!lispCommands) return false;
+  const upper = token.trim().toUpperCase();
+  if (!upper) return false;
+  const key = upper.startsWith('C:') ? upper.slice(2) : upper;
+  return Boolean(lispCommands[key] ?? lispCommands[`C:${key}`]);
+}
+
+/** Reserved CLI-only command-line layer prompt tokens intercepted before alias resolution in App.tsx. */
+export function isReservedDashLayerToken(token: string): boolean {
+  return /^'?[_.]*-(LAYER|LA)$/i.test(token.trim());
+}
+
+/** Reject untypeable or reserved CLI tokens (whitespace submits CLI early; '(' invokes LISP; '\'' invokes transparent mode; -LAYER/-LA are reserved). */
+export function isTypeableCliToken(token: string): boolean {
+  const trimmed = token.trim();
+  if (!trimmed) return false;
+  if (/\s/.test(trimmed)) return false;
+  if (trimmed.startsWith('(') || trimmed.startsWith("'")) return false;
+  if (isReservedDashLayerToken(trimmed)) return false;
+  return true;
+}
+
+function resolveRuntimeShortcut(cmdUpper: string, catalogShortcut?: string): string | null {
+  if (!catalogShortcut) return null;
+  // In standard web browsers Chromium reserves Ctrl+N, so Desk2D binds Alt+N in web builds.
+  if (cmdUpper === 'NEW' && !getTauriInvoke()) {
+    return 'Alt+N';
+  }
+  return catalogShortcut;
+}
+
+function rankAliases(candidates: readonly string[], cmdUpper: string): string[] {
+  return [...candidates].sort((a, b) => {
+    const aPrefix = cmdUpper.startsWith(a) ? 0 : 1;
+    const bPrefix = cmdUpper.startsWith(b) ? 0 : 1;
+    if (a.length !== b.length) return a.length - b.length;
+    if (aPrefix !== bPrefix) return aPrefix - bPrefix;
+    return a.localeCompare(b);
+  });
+}
+
+/**
+ * Format a command name and its best active alias for passive learning hints.
+ *
+ * Truthfulness guarantees:
+ * - Returns `null` for non-catalog commands (e.g. `PNG`, `OPEN`).
+ * - Special token `'U'` (QAT single-step Undo) truthfully teaches `U` (`Ctrl+Z`) rather than
+ *   multi-step interactive `UNDO`, verified against `customAliases`.
+ * - Every suggested alias AND the full command name are verified through `resolveCommandName`
+ *   with the active drawing's `customAliases` (and `isTypeableCliToken`) so shadowed, overridden,
+ *   or untypeable aliases are never taught.
+ * - Built-in aliases longer than or equal to the command name (`ZE -> ZOOMEXTENTS`, `SAVE -> QSAVE`,
+ *   `RAY -> RAY`) are skipped.
+ */
+export function formatCommandAliasHint(
+  rawCmd: string,
+  customAliases?: Record<string, string>,
+  lispCommands?: Record<string, string>,
+): FormattedCommandHint | null {
+  const key = rawCmd.trim().toUpperCase();
+  if (!key) return null;
+
+  // Special truthful QAT single-step Undo token ('U' executes immediate single undo, unlike 'UNDO' prompt)
+  if (key === 'U') {
+    if (isShadowedByLispCommand('U', lispCommands)) return null;
+    const uResolvesToUndo = resolveCommandName('U', customAliases) === 'UNDO';
+    if (!uResolvesToUndo) return null;
+    const meta = CATALOG_BY_NAME.get('UNDO');
+    return {
+      cmd: 'U',
+      displayName: 'U',
+      boldPrefix: 'U',
+      remainder: '',
+      separateAlias: null,
+      primaryAlias: 'U',
+      canTypeFullName: true,
+      shortcut: resolveRuntimeShortcut('UNDO', meta?.shortcut ?? 'Ctrl+Z'),
+    };
+  }
+
+  const meta = CATALOG_BY_NAME.get(key);
+  if (!meta) return null;
+  const cmdUpper = meta.name.toUpperCase();
+  const displayName = formatCommandDisplayName(cmdUpper);
+  const canTypeFullName =
+    !isShadowedByLispCommand(cmdUpper, lispCommands) &&
+    resolveCommandName(cmdUpper, customAliases) === cmdUpper;
+  const runtimeShortcut = resolveRuntimeShortcut(cmdUpper, meta.shortcut);
+
+  // 1. Collect valid, typeable user-defined custom aliases targeting this command (excluding LISP-shadowed tokens)
+  const validCustom: string[] = [];
+  if (customAliases) {
+    for (const [rawAlias, rawTarget] of Object.entries(customAliases)) {
+      if (!isTypeableCliToken(rawAlias)) continue;
+      const aUp = rawAlias.trim().toUpperCase();
+      if (!aUp || aUp === cmdUpper || isShadowedByLispCommand(aUp, lispCommands)) continue;
+      if (resolveCommandName(rawTarget, undefined) !== cmdUpper && rawTarget.trim().toUpperCase() !== cmdUpper) {
+        continue;
+      }
+      if (resolveCommandName(aUp, customAliases) === cmdUpper) {
+        validCustom.push(aUp);
+      }
+    }
+  }
+
+  // 2. Collect valid built-in aliases strictly shorter than the command name and not shadowed by customAliases or LISP c:*
+  const validBuiltIn: string[] = [];
+  for (const a of meta.aliases) {
+    if (!isTypeableCliToken(a)) continue;
+    const aUp = a.trim().toUpperCase();
+    if (!aUp || aUp === cmdUpper || aUp.length >= cmdUpper.length || isShadowedByLispCommand(aUp, lispCommands)) {
+      continue;
+    }
+    if (resolveCommandName(aUp, customAliases) === cmdUpper) {
+      validBuiltIn.push(aUp);
+    }
+  }
+
+  const chosenAlias =
+    validCustom.length > 0
+      ? rankAliases(validCustom, cmdUpper)[0]
+      : validBuiltIn.length > 0
+        ? rankAliases(validBuiltIn, cmdUpper)[0]
+        : null;
+
+  // If the full command name itself was remapped away by customAliases:
+  if (!canTypeFullName) {
+    if (!chosenAlias) return null;
+    return {
+      cmd: cmdUpper,
+      displayName: chosenAlias,
+      boldPrefix: chosenAlias,
+      remainder: '',
+      separateAlias: null,
+      primaryAlias: chosenAlias,
+      canTypeFullName: false,
+      shortcut: runtimeShortcut,
+    };
+  }
+
+  if (chosenAlias && cmdUpper.startsWith(chosenAlias)) {
+    return {
+      cmd: cmdUpper,
+      displayName,
+      boldPrefix: displayName.slice(0, chosenAlias.length),
+      remainder: displayName.slice(chosenAlias.length),
+      separateAlias: null,
+      primaryAlias: chosenAlias,
+      canTypeFullName: true,
+      shortcut: runtimeShortcut,
+    };
+  }
+
+  if (chosenAlias) {
+    return {
+      cmd: cmdUpper,
+      displayName,
+      boldPrefix: '',
+      remainder: displayName,
+      separateAlias: chosenAlias,
+      primaryAlias: chosenAlias,
+      canTypeFullName: true,
+      shortcut: runtimeShortcut,
+    };
+  }
+
+  return {
+    cmd: cmdUpper,
+    displayName,
+    boldPrefix: '',
+    remainder: displayName,
+    separateAlias: null,
+    primaryAlias: null,
+    canTypeFullName: true,
+    shortcut: runtimeShortcut,
+  };
+}
+
+/** Build a calm, natural-language tooltip explaining what to type in the Command Line. */
+export function formatCommandHintTooltip(
+  hint: FormattedCommandHint,
+  uiLang: AppLanguage = 'en',
+): string {
+  const prefix = tUi('cli.hint.tooltipPrefix', uiLang, 'Command line');
+  const typeVerb = tUi('cli.hint.prefix', uiLang, 'Type');
+  const orWord = tUi('cli.hint.or', uiLang, 'or');
+  let body: string;
+  if (!hint.canTypeFullName || (hint.boldPrefix === hint.displayName && !hint.remainder)) {
+    body = `${typeVerb} ${hint.displayName}`;
+  } else if (hint.primaryAlias) {
+    body = `${typeVerb} ${hint.displayName} ${orWord} ${hint.primaryAlias}`;
+  } else {
+    body = `${typeVerb} ${hint.displayName}`;
+  }
+  if (hint.shortcut) {
+    body += ` (${hint.shortcut})`;
+  }
+  return `${prefix}: ${body}`;
+}
+
+/** Enrich a Ribbon button's native `title` attribute with its live alias hint (zero extra chrome). */
+export function formatRibbonButtonTitle(
+  label: string,
+  cmd: string | null,
+  uiLang: AppLanguage = 'en',
+  customAliases?: Record<string, string>,
+  explicitTitle?: string,
+  hintsEnabled = true,
+  lispCommands?: Record<string, string>,
+): string {
+  if (explicitTitle) return explicitTitle;
+  if (!cmd) return label;
+  if (!hintsEnabled) return `${label} (${cmd})`;
+  const hint = formatCommandAliasHint(cmd, customAliases, lispCommands);
+  // If command & all its aliases are shadowed (e.g. by LISP c:* or customAliases) or non-catalog, keep title clean
+  if (!hint) return label;
+  const typeVerb = tUi('cli.hint.prefix', uiLang, 'Type');
+  const orWord = tUi('cli.hint.or', uiLang, 'or');
+  let suffix: string;
+  if (!hint.canTypeFullName || (hint.boldPrefix === hint.displayName && !hint.remainder)) {
+    suffix = `${typeVerb} ${hint.displayName}`;
+  } else if (hint.primaryAlias) {
+    suffix = `${typeVerb} ${hint.displayName} ${orWord} ${hint.primaryAlias}`;
+  } else {
+    suffix = `${typeVerb} ${hint.displayName}`;
+  }
+  if (hint.shortcut) {
+    suffix += ` · ${hint.shortcut}`;
+  }
+  return `${label} — ${suffix}`;
+}
+
+/**
+ * Returns true when `rawText` is a short exact alias (e.g. `L`, `LA`, `C`) that is ALSO
+ * a prefix of other visible commands or aliases (e.g. `L` -> `LAYER`/`LEADER`/`LIST`).
+ * Used to apply a slightly calmer debounce (~340ms vs 160ms) so typing `LAYER` never
+ * briefly flashes `Line` on the first keystroke.
+ */
+export function isShortPrefixOfOtherCommand(
+  rawText: string,
+  resolvedTarget: string,
+  customAliases: Record<string, string> | undefined,
+  showPreviewFeatures: boolean,
+): boolean {
+  const q = rawText.trim().toUpperCase();
+  if (!q || q.length > 2) return false;
+  const targetCanonical = resolvedTarget === 'U' ? 'UNDO' : resolvedTarget.toUpperCase();
+  if (customAliases) {
+    for (const [rawAlias, rawTarget] of Object.entries(customAliases)) {
+      if (!isTypeableCliToken(rawAlias)) continue;
+      const aUp = rawAlias.trim().toUpperCase();
+      if (aUp.length > q.length && aUp.startsWith(q)) {
+        const mapped = resolveCommandName(rawTarget, undefined);
+        if (mapped && mapped !== targetCanonical && isCommandVisibleInUi(mapped, showPreviewFeatures)) {
+          return true;
+        }
+      }
+    }
+  }
+  for (const cmd of COMMAND_CATALOG) {
+    if (cmd.name === targetCanonical || !isCommandVisibleInUi(cmd.name, showPreviewFeatures)) continue;
+    if (
+      cmd.name.length > q.length &&
+      cmd.name.startsWith(q) &&
+      resolveCommandName(cmd.name, customAliases) === cmd.name
+    ) {
+      return true;
+    }
+    if (
+      cmd.aliases.some((a) => {
+        const aUp = a.toUpperCase();
+        return aUp.length > q.length && aUp.startsWith(q) && resolveCommandName(aUp, customAliases) === cmd.name;
+      })
+    ) {
+      return true;
+    }
+  }
+  return false;
+}
+
+/**
+ * Determine which single Ribbon/QAT command (if any) should be highlighted while the user
+ * types in the Command Line.
+ *
+ * Truthfulness & anti-flicker rules:
+ * - Never triggers on empty text, whitespace-containing tokens, LISP `(`, or transparent `'`.
+ * - Arrow-key-picked autocomplete item (`userPickedAuto`) resolves through `resolveCommandName`
+ *   with `customAliases` so the highlighted button ALWAYS matches what Enter will actually execute!
+ * - Single-step QAT Undo (`U`) is matched strictly on `U` (not interactive `UNDO` / `UNDO 2`).
+ * - Otherwise only matches an EXACT `resolveCommandName` hit OR an UNAMBIGUOUS prefix
+ *   (length >= 2 where every visible prefix match collapses to one canonical command).
+ * - Never guesses from description substrings (`contains`), preventing cursor/typing disco.
+ * - Strictly gated by `isCommandVisibleInUi` and `hasVisibleRibbonLocation`.
+ */
+export function resolveCliRibbonTarget(params: {
+  rawText: string;
+  suggestions: readonly CommandMeta[];
+  suggestionSubmitTokens?: readonly string[];
+  userPickedAuto: boolean;
+  selectedAuto: number;
+  customAliases?: Record<string, string>;
+  lispCommands?: Record<string, string>;
+  showPreviewFeatures: boolean;
+  aiEnabled: boolean;
+  visibleTabs?: readonly RibbonTabId[];
+}): string | null {
+  const {
+    rawText,
+    suggestions,
+    suggestionSubmitTokens,
+    userPickedAuto,
+    selectedAuto,
+    customAliases,
+    lispCommands,
+    showPreviewFeatures,
+    aiEnabled,
+    visibleTabs,
+  } = params;
+
+  const isEligible = (cmd: string): boolean => {
+    const uiCmd = cmd === 'U' ? 'UNDO' : cmd;
+    return (
+      isCommandVisibleInUi(uiCmd, showPreviewFeatures) &&
+      hasVisibleRibbonLocation(cmd, showPreviewFeatures, aiEnabled, visibleTabs)
+    );
+  };
+
+  if (userPickedAuto && suggestions.length > 0) {
+    const picked = suggestions[selectedAuto];
+    if (!picked) return null;
+    const token = suggestionSubmitTokens?.[selectedAuto] ?? picked.name;
+    // Submit sends `token` through CLI dispatch: LISP c:* takes top priority, then customAliases!
+    if (isShadowedByLispCommand(token, lispCommands)) return null;
+    const effective = resolveCommandName(token, customAliases);
+    if (!effective) return null;
+    return isEligible(effective) ? effective : null;
+  }
+
+  const trimmed = rawText.trim();
+  if (!isTypeableCliToken(trimmed)) return null;
+  // CLI dispatch runs tab-registered AutoLISP `c:*` commands BEFORE built-in commands & aliases
+  if (isShadowedByLispCommand(trimmed, lispCommands)) return null;
+  const q = trimmed.toUpperCase();
+
+  // Special truthful QAT single-step Undo: only 'U' matches the single-step QAT Undo button
+  if (q === 'U' && resolveCommandName('U', customAliases) === 'UNDO') {
+    return isEligible('U') ? 'U' : null;
+  }
+
+  // 1. Exact command or alias match
+  const exact = resolveCommandName(trimmed, customAliases);
+  if (exact) {
+    return isEligible(exact) ? exact : null;
+  }
+
+  // 2. Unambiguous prefix match (length >= 2, no description substring guessing)
+  if (q.length < 2) return null;
+
+  const matched = new Set<string>();
+  if (customAliases) {
+    for (const [alias, target] of Object.entries(customAliases)) {
+      if (!isTypeableCliToken(alias)) continue;
+      const aUp = alias.trim().toUpperCase();
+      if (isShadowedByLispCommand(aUp, lispCommands)) continue;
+      if (aUp.startsWith(q)) {
+        const targetCmd = resolveCommandName(target, undefined);
+        if (
+          targetCmd &&
+          isCommandVisibleInUi(targetCmd, showPreviewFeatures) &&
+          resolveCommandName(aUp, customAliases) === targetCmd
+        ) {
+          matched.add(targetCmd);
+          if (matched.size > 1) return null;
+        }
+      }
+    }
+  }
+  for (const cmd of COMMAND_CATALOG) {
+    if (!isCommandVisibleInUi(cmd.name, showPreviewFeatures)) continue;
+    const nameStarts =
+      cmd.name.startsWith(q) &&
+      !isShadowedByLispCommand(cmd.name, lispCommands) &&
+      resolveCommandName(cmd.name, customAliases) === cmd.name;
+    const aliasStarts =
+      !nameStarts &&
+      cmd.aliases.some((a) => {
+        const aUp = a.toUpperCase();
+        return (
+          aUp.startsWith(q) &&
+          !isShadowedByLispCommand(aUp, lispCommands) &&
+          resolveCommandName(aUp, customAliases) === cmd.name
+        );
+      });
+    if (nameStarts || aliasStarts) {
+      matched.add(cmd.name);
+      if (matched.size > 1) return null;
+    }
+  }
+  if (matched.size === 1) {
+    const only = matched.values().next().value as string;
+    // Only preview an uncommitted prefix when Tab-completion aligns with that exact command
+    const topAuto = suggestions[selectedAuto];
+    const topToken = suggestionSubmitTokens?.[selectedAuto] ?? topAuto?.name;
+    if (!topToken || isShadowedByLispCommand(topToken, lispCommands)) return null;
+    const topResolved = resolveCommandName(topToken, customAliases);
+    if (topResolved !== only) return null;
+    return isEligible(only) ? only : null;
+  }
+  return null;
+}

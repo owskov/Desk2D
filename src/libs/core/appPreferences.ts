@@ -5,6 +5,7 @@ export const DEFAULT_DRAWING_FORMAT_STORAGE_KEY = 'free2dcad_default_drawing_for
 export const DEFAULT_DRAWING_FORMAT_FALLBACK: DefaultDrawingFormat = 'dwg';
 export const DEFAULT_APP_PROMPT_SUPPRESSED_KEY = 'free2dcad_suppress_default_app_prompt_v1';
 export const SHOW_PREVIEW_FEATURES_STORAGE_KEY = 'desk2d_show_preview_features_v1';
+export const COMMAND_LEARNING_HINTS_STORAGE_KEY = 'desk2d_command_learning_hints_v1';
 export const RECENT_SYMBOLS_STORAGE_KEY = 'desk2d_recent_symbols_v1';
 export const MAX_RECENT_SYMBOLS = 16;
 
@@ -166,6 +167,38 @@ export function writeShowPreviewFeatures(
   if (store) {
     try {
       store.setItem(SHOW_PREVIEW_FEATURES_STORAGE_KEY, next ? '1' : '0');
+    } catch {
+      // Ignore storage quota / privacy mode errors
+    }
+  }
+  return next;
+}
+
+/**
+ * Read whether bidirectional Command <-> Ribbon learning hints are enabled.
+ * Defaults to `true` so users passively learn shortcuts and Ribbon locations.
+ */
+export function readCommandLearningHints(storage?: PreferenceStorageLike | null): boolean {
+  const store = storage === undefined ? getDefaultStorage() : storage;
+  if (!store) return true;
+  try {
+    const raw = store.getItem(COMMAND_LEARNING_HINTS_STORAGE_KEY);
+    if (raw === null) return true;
+    return raw !== '0' && raw !== 'false';
+  } catch {
+    return true;
+  }
+}
+
+export function writeCommandLearningHints(
+  enabled: boolean,
+  storage?: PreferenceStorageLike | null,
+): boolean {
+  const next = Boolean(enabled);
+  const store = storage === undefined ? getDefaultStorage() : storage;
+  if (store) {
+    try {
+      store.setItem(COMMAND_LEARNING_HINTS_STORAGE_KEY, next ? '1' : '0');
     } catch {
       // Ignore storage quota / privacy mode errors
     }

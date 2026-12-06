@@ -1289,6 +1289,153 @@ export async function runCadWorkflowsSuite({ recordHistory = false, releaseCandi
         return 'LAYOUT create/rename verified; Paper Space blocked Symbol Library/PLACEBLOCK; TRACE mode blocked FIX constraint with clear alert';
       });
 
+      await recordStep('Bidirectional Command-Ribbon Learning Hints', 'CLI <-> Ribbon Learning', 'L3 UX Workflow', async () => {
+        await page.keyboard.press('Escape');
+        await page.keyboard.press('Escape');
+        await clickRibbonTab(page, 'Home');
+        await waitRaf(page);
+
+        // Direction A: Typing 'line' highlights Home Line icon (without mutating button text)
+        const cliInput = page.locator('[data-testid="cli-input"]');
+        await cliInput.click();
+        await cliInput.fill('line');
+        await page.waitForFunction(
+          () => document.querySelector('[data-ribbon-cmd="LINE"]')?.getAttribute('data-cli-highlight') === 'preview',
+          null,
+          { timeout: 2000 },
+        );
+        const lineBtnText = (await page.locator('[data-ribbon-cmd="LINE"]').first().textContent() || '').trim();
+        assert(lineBtnText === 'Line', `Ribbon button text was mutated by highlight: "${lineBtnText}"`);
+
+        // Cross-tab anti-noise: typing 'dimaligned' on Home does NOT auto-switch tab; marks Annotate tab subtly
+        await cliInput.fill('dimaligned');
+        await page.waitForFunction(
+          () => document.querySelector('[data-ribbon-tab="annotate"]')?.getAttribute('data-cli-tab-highlight') === 'true',
+          null,
+          { timeout: 2000 },
+        );
+        const activeTabAfterType = await page.locator('.ribbon-tab-btn.active').first().getAttribute('data-ribbon-tab');
+        assert(activeTabAfterType === 'home', `CLI typing auto-switched Ribbon tab to "${activeTabAfterType}"!`);
+        const annotateTabText = (await page.locator('[data-ribbon-tab="annotate"]').textContent() || '').trim();
+        assert(annotateTabText === 'Annotate', `Ribbon tab text was mutated: "${annotateTabText}"`);
+
+        // Ambiguous prefix ('dim') shows no live highlight until user arrow-picks a suggestion
+        await cliInput.fill('dim');
+        await page.waitForTimeout(260);
+        assert(
+          (await page.evaluate(() => document.querySelectorAll('[data-cli-highlight]').length)) === 0,
+          'Ambiguous prefix "dim" should not flash a Ribbon button before arrow selection',
+        );
+        await cliInput.press('ArrowDown');
+        await page.waitForFunction(
+          () => document.querySelectorAll('[data-cli-highlight="preview"], [data-cli-tab-highlight="true"]').length > 0,
+          null,
+          { timeout: 1000 },
+        );
+
+        // CLI Submit triggers calm spotlight on Ribbon icon AND does NOT show redundant Direction B hint
+        await cliInput.fill('line');
+        await cliInput.press('Enter');
+        await page.waitForFunction(
+          () => document.querySelector('[data-ribbon-cmd="LINE"]')?.getAttribute('data-cli-highlight') === 'spotlight',
+          null,
+          { timeout: 2000 },
+        );
+        assert((await page.locator('[data-testid="cli-command-hint"]').count()) === 0, 'CLI-invoked command should not show Ribbon-click hint!');
+
+        // Escape clears spotlight & active command cleanly
+        await page.keyboard.press('Escape');
+        await page.waitForFunction(
+          () => !document.querySelector('[data-ribbon-cmd="LINE"]')?.getAttribute('data-cli-highlight'),
+          null,
+          { timeout: 2000 },
+        );
+
+        // Direction B: Clicking Ribbon Line shows bold-prefix hint (**L**ine)
+        await clickRibbonTool(page, /^Line$/);
+        await page.waitForSelector('[data-testid="cli-command-hint"]', { timeout: 2000 });
+        const lineHint = await page.evaluate(() => ({
+          cmd: document.querySelector('[data-testid="cli-command-hint"]')?.getAttribute('data-hint-cmd'),
+          alias: document.querySelector('.cli-cmd-hint-alias')?.textContent,
+          full: document.querySelector('.cli-cmd-hint-text')?.textContent,
+        }));
+        assert(lineHint.cmd === 'LINE' && lineHint.alias === 'L' && lineHint.full === 'Line', `Unexpected LINE hint: ${JSON.stringify(lineHint)}`);
+
+        // Clicking Ribbon Explode shows non-prefix hint (Explode · X)
+        await page.keyboard.press('Escape');
+        await clickRibbonTool(page, /^Explode$/);
+        await page.waitForSelector('[data-testid="cli-command-hint"]', { timeout: 2000 });
+        const explodeHint = await page.evaluate(() => ({
+          cmd: document.querySelector('[data-testid="cli-command-hint"]')?.getAttribute('data-hint-cmd'),
+          alias: document.querySelector('.cli-cmd-hint-alias')?.textContent,
+          full: document.querySelector('.cli-cmd-hint-text')?.textContent,
+        }));
+        assert(explodeHint.cmd === 'EXPLODE' && explodeHint.alias === 'X' && /Explode/.test(explodeHint.full || ''), `Unexpected EXPLODE hint: ${JSON.stringify(explodeHint)}`);
+
+        // Adopt-first active command: View -> Zoom Window (ZW) starts engine command ZOOM without dropping ZW hint
+        await page.keyboard.press('Escape');
+        await clickRibbonTab(page, 'View');
+        await clickRibbonTool(page, /^Zoom Window$/);
+        await page.waitForSelector('[data-testid="cli-command-hint"][data-hint-cmd="ZW"]', { timeout: 2000 });
+        await page.keyboard.press('Escape');
+
+        // Engine-routed modal auto-hold: Home -> QSelect opens modal via startCommand and keeps hint after Escape close
+        await clickRibbonTab(page, 'Home');
+        await clickRibbonTool(page, /^QSelect$/);
+        await page.waitForSelector('.modal-card', { timeout: 3000 });
+        await page.keyboard.press('Escape');
+        await page.waitForFunction(() => !document.querySelector('.modal-card'), null, { timeout: 3000 });
+        await page.waitForSelector('[data-testid="cli-command-hint"][data-hint-cmd="QSELECT"]', { timeout: 2000 });
+
+        // Clicking modal launcher (Plot PDF) preserves hint after closing modal
+        await page.keyboard.press('Escape');
+        await page.locator('[data-testid="ribbon-pdf"]').click();
+        await page.waitForSelector('.modal-card', { timeout: 3000 });
+        await page.keyboard.press('Escape');
+        await page.waitForFunction(() => !document.querySelector('.modal-card'), null, { timeout: 3000 });
+        await page.waitForSelector('[data-testid="cli-command-hint"][data-hint-cmd="PLOT"]', { timeout: 2000 });
+
+        // Starting to type in CLI immediately clears the Ribbon-click hint
+        await cliInput.click();
+        await cliInput.fill('c');
+        await page.waitForFunction(() => !document.querySelector('[data-testid="cli-command-hint"]'), null, { timeout: 2000 });
+        await page.keyboard.press('Escape');
+
+        // Blocked action guard: in Paper Space, blocked Ribbon Line click & CLI LINE submit show ZERO hint/spotlight
+        const layoutTabs = page.locator('[data-testid^="space-tab-"]').filter({ hasNotText: /^Model$/i });
+        if ((await layoutTabs.count()) > 0) {
+          await layoutTabs.first().click();
+          await waitRaf(page);
+          await clickRibbonTool(page, /^Line$/);
+          await waitRaf(page);
+          assert((await page.locator('[data-testid="cli-command-hint"]').count()) === 0, 'Blocked Paper Space Ribbon click should not show CLI hint!');
+          await cliInput.click();
+          await cliInput.fill('line');
+          await cliInput.press('Enter');
+          await waitRaf(page);
+          assert(
+            (await page.evaluate(() => document.querySelector('[data-ribbon-cmd="LINE"]')?.getAttribute('data-cli-highlight'))) === null,
+            'Blocked Paper Space CLI submit should not spotlight LINE button!',
+          );
+          await page.click('[data-testid="space-tab-model"]');
+          await page.waitForFunction(() => window.__DESK2D_TEST__.getStateSummary().activeSpace === 'model', null, { timeout: 4000 });
+        }
+
+        // Engine-rejected action guard: clicking Group with empty selection MUST NOT leave a CLI hint
+        await page.keyboard.press('Escape');
+        await clickRibbonTool(page, /^Group$/);
+        await waitRaf(page);
+        assert((await page.locator('[data-testid="cli-command-hint"]').count()) === 0, 'Rejected GROUP (0 selection) should not show CLI hint!');
+
+        // Truthfulness check: Save .f2d on Output tab does NOT teach misleading SAVE command
+        await clickRibbonTab(page, 'Output');
+        const saveF2dAttr = await page.locator('.cad-ribbon-strip .cad-tool-btn', { hasText: /^Save \.f2d$/ }).first().getAttribute('data-ribbon-cmd');
+        assert(saveF2dAttr === null, `Save .f2d should not carry data-ribbon-cmd="SAVE", got "${saveF2dAttr}"`);
+        await clickRibbonTab(page, 'Home');
+
+        return 'CLI->Ribbon live preview + arrow-pick + cross-tab dot + submit spotlight + Ribbon->CLI bold-prefix (**L**ine), Explode · X, ZW->ZOOM adopt, QSelect/Plot modal hold, Paper Space guard & truthfulness verified';
+      });
+
       assert(guards.telemetry.pageErrors.length === 0 && guards.telemetry.consoleErrors.length === 0, 'Errors in All-Feature workflow audit');
       await context.close();
       return { workflowsAudited: scorecard.length };

@@ -794,6 +794,180 @@ export async function runUiUxExperienceSuite({ recordHistory = false, releaseCan
         canvasThemeDeltaRgb: pxDelta,
       };
     });
+
+    await runner.test('7.6 Bidirectional Command-Ribbon Learning Hints — Contrast, Zero-Shift & Opt-Out', async () => {
+      const { context, page, guards } = await openUiPage(browser, srv.baseUrl, { width: 1440, height: 900 });
+
+      // Measure baseline CLI prompt position before Ribbon click (verify zero horizontal layout shift)
+      const promptBefore = await page.locator('[data-testid="cli-prompt"]').boundingBox();
+      assert(promptBefore, 'cli-prompt bounding box missing');
+
+      // Click Line on Ribbon -> verify bold-prefix hint appears without shifting cli-prompt
+      await page.locator('.cad-ribbon-strip .cad-tool-btn', { hasText: /^Line$/ }).first().click();
+      await page.waitForSelector('[data-testid="cli-command-hint"]', { timeout: 3000 });
+      const hintMeta = await page.evaluate(() => {
+        const el = document.querySelector('[data-testid="cli-command-hint"]');
+        const aliasEl = el?.querySelector('.cli-cmd-hint-alias');
+        return {
+          cmd: el?.getAttribute('data-hint-cmd'),
+          text: (el?.textContent || '').replace(/\s+/g, ' ').trim(),
+          aliasText: (aliasEl?.textContent || '').trim(),
+          title: el?.getAttribute('title') || '',
+        };
+      });
+      assert(hintMeta.cmd === 'LINE', `Expected hint cmd LINE, got ${JSON.stringify(hintMeta)}`);
+      assert(hintMeta.aliasText === 'L', `Expected bold alias 'L', got ${JSON.stringify(hintMeta)}`);
+      assert(/Line/.test(hintMeta.text), `Expected 'Line' in hint text, got ${JSON.stringify(hintMeta)}`);
+
+      const promptAfter = await page.locator('[data-testid="cli-prompt"]').boundingBox();
+      assert(promptAfter && Math.abs(promptAfter.x - promptBefore.x) <= 1, `cli-prompt shifted horizontally when hint appeared (${promptBefore.x} -> ${promptAfter?.x})`);
+
+      // Audit WCAG AA >= 4.5:1 contrast on .cli-cmd-hint-text and .cli-cmd-hint-alias in BOTH dark & light themes
+      const checkHintContrast = async (themeLabel) => {
+        return page.evaluate((label) => {
+          const parseRgba = (str) => {
+            const m = /rgba?\(\s*([\d.]+)\s*,\s*([\d.]+)\s*,\s*([\d.]+)(?:\s*,\s*([\d.]+))?\s*\)/i.exec(str || '');
+            if (!m) return null;
+            return { r: Number(m[1]), g: Number(m[2]), b: Number(m[3]), a: m[4] === undefined ? 1 : Number(m[4]) };
+          };
+          const composite = (fg, bg) => ({
+            r: fg.r * fg.a + bg.r * (1 - fg.a),
+            g: fg.g * fg.a + bg.g * (1 - fg.a),
+            b: fg.b * fg.a + bg.b * (1 - fg.a),
+            a: 1,
+          });
+          const effectiveBg = (el) => {
+            const stack = [];
+            let cur = el;
+            while (cur && cur.nodeType === 1) {
+              const c = parseRgba(getComputedStyle(cur).backgroundColor);
+              if (c && c.a > 0) stack.push(c);
+              cur = cur.parentElement;
+            }
+            let out = { r: label === 'light' ? 248 : 13, g: label === 'light' ? 250 : 17, b: label === 'light' ? 252 : 23, a: 1 };
+            for (let i = stack.length - 1; i >= 0; i--) out = composite(stack[i], out);
+            return out;
+          };
+          const lum = (c) => {
+            const ch = [c.r, c.g, c.b].map((v) => {
+              const s = v / 255;
+              return s <= 0.03928 ? s / 12.92 : Math.pow((s + 0.055) / 1.055, 2.4);
+            });
+            return 0.2126 * ch[0] + 0.7152 * ch[1] + 0.0722 * ch[2];
+          };
+          const contrast = (c1, c2) => (Math.max(lum(c1), lum(c2)) + 0.05) / (Math.min(lum(c1), lum(c2)) + 0.05);
+          const sels = ['.cli-cmd-hint-text', '.cli-cmd-hint-alias'];
+          const ratios = {};
+          for (const sel of sels) {
+            const el = document.querySelector(sel);
+            if (!el) throw new Error(`Missing ${sel} in ${label} theme`);
+            const bg = effectiveBg(el);
+            const fgRaw = parseRgba(getComputedStyle(el).color);
+            const fg = fgRaw.a < 1 ? composite(fgRaw, bg) : fgRaw;
+            ratios[sel] = contrast(fg, bg);
+          }
+          return ratios;
+        }, themeLabel);
+      };
+
+      const darkRatios = await checkHintContrast('dark');
+      assert(darkRatios['.cli-cmd-hint-text'] >= 4.5 && darkRatios['.cli-cmd-hint-alias'] >= 4.5, `Dark hint contrast below 4.5:1: ${JSON.stringify(darkRatios)}`);
+
+      // Switch to Light theme and verify hint contrast
+      await page.locator('.cad-topbar-right .qat-btn', { hasText: /Light|Dark/ }).first().click();
+      await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+      const lightRatios = await checkHintContrast('light');
+      assert(lightRatios['.cli-cmd-hint-text'] >= 4.5 && lightRatios['.cli-cmd-hint-alias'] >= 4.5, `Light hint contrast below 4.5:1: ${JSON.stringify(lightRatios)}`);
+
+      // Medium viewport (760px) MUST keep cli-input usable (>= 60px), F2 inside viewport, and zero horizontal overflow
+      await page.setViewportSize({ width: 760, height: 800 });
+      await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+      const medMetrics = await page.evaluate(() => {
+        const row = document.querySelector('.cli-input-row');
+        const input = document.querySelector('[data-testid="cli-input"]');
+        const f2 = document.querySelector('[data-testid="cli-history-toggle"]');
+        const hint = document.querySelector('[data-testid="cli-command-hint"]');
+        const vw = window.innerWidth;
+        return {
+          rowOverflow: row ? row.scrollWidth - row.clientWidth : 999,
+          inputWidth: input ? input.getBoundingClientRect().width : 0,
+          f2Right: f2 ? f2.getBoundingClientRect().right : 9999,
+          hintVisible: Boolean(hint && getComputedStyle(hint).display !== 'none'),
+          vw,
+        };
+      });
+      assert(
+        medMetrics.hintVisible && medMetrics.inputWidth >= 60 && medMetrics.f2Right <= medMetrics.vw + 1 && medMetrics.rowOverflow <= 1,
+        `Medium viewport (760px) CLI crowding detected: ${JSON.stringify(medMetrics)}`,
+      );
+
+      // Narrow viewport (<= 720px) MUST hide .cli-cmd-hint so CLI input stays usable
+      await page.setViewportSize({ width: 680, height: 800 });
+      await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+      const narrowHidden = await page.evaluate(() => {
+        const el = document.querySelector('[data-testid="cli-command-hint"]');
+        return !el || getComputedStyle(el).display === 'none';
+      });
+      assert(narrowHidden, 'Expected .cli-cmd-hint to hide cleanly on narrow viewports (<= 720px)');
+      await page.setViewportSize({ width: 1440, height: 900 });
+
+      // prefers-reduced-motion: reduce MUST disable spotlight CSS animation
+      await page.keyboard.press('Escape');
+      await page.emulateMedia({ reducedMotion: 'reduce' });
+      const cliInput = page.locator('[data-testid="cli-input"]');
+      await cliInput.click();
+      await cliInput.fill('line');
+      await cliInput.press('Enter');
+      await page.waitForFunction(
+        () => document.querySelector('[data-ribbon-cmd="LINE"]')?.getAttribute('data-cli-highlight') === 'spotlight',
+        null,
+        { timeout: 2000 },
+      );
+      const reducedAnim = await page.evaluate(() => {
+        const btn = document.querySelector('[data-ribbon-cmd="LINE"]');
+        return btn ? getComputedStyle(btn).animationName : '';
+      });
+      assert(reducedAnim === 'none', `Expected animationName === "none" under prefers-reduced-motion: reduce, got "${reducedAnim}"`);
+      await page.emulateMedia({ reducedMotion: 'no-preference' });
+
+      // Settings toggle persists opt-out across reload and suppresses BOTH Direction A & Direction B
+      await page.keyboard.press('Escape');
+      await page.locator('[data-testid="ribbon-settings"]').click();
+      await page.waitForSelector('[data-testid="settings-command-hints-toggle"]', { timeout: 3000 });
+      await page.locator('[data-testid="settings-command-hints-toggle"]').uncheck();
+      await page.locator('.modal-footer .btn-primary').click();
+      await page.waitForFunction(() => !document.querySelector('.modal-card'), null, { timeout: 3000 });
+
+      await page.locator('.cad-ribbon-strip .cad-tool-btn', { hasText: /^Line$/ }).first().click();
+      await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+      assert((await page.locator('[data-testid="cli-command-hint"]').count()) === 0, 'Hint still appeared after disabling in Settings!');
+
+      // Direction A must also stay quiet when disabled
+      await page.keyboard.press('Escape');
+      await cliInput.click();
+      await cliInput.fill('line');
+      await page.waitForTimeout(300);
+      assert(
+        (await page.evaluate(() => document.querySelector('[data-ribbon-cmd="LINE"]')?.getAttribute('data-cli-highlight'))) === null,
+        'CLI->Ribbon highlight still appeared after disabling in Settings!',
+      );
+      await page.keyboard.press('Escape');
+
+      // Reload page to confirm opt-out persists in localStorage
+      await page.reload({ waitUntil: 'load' });
+      await waitForDesk2dReady(page, { requireTestHooks: true });
+      await page.locator('.cad-ribbon-strip .cad-tool-btn', { hasText: /^Line$/ }).first().click();
+      await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+      assert((await page.locator('[data-testid="cli-command-hint"]').count()) === 0, 'Hint opt-out did not persist across reload!');
+
+      assert(guards.telemetry.pageErrors.length === 0 && guards.telemetry.consoleErrors.length === 0, 'Unexpected browser errors in Learning Hints UX audit');
+      await context.close();
+      return {
+        darkMinRatio: Math.min(darkRatios['.cli-cmd-hint-text'], darkRatios['.cli-cmd-hint-alias']),
+        lightMinRatio: Math.min(lightRatios['.cli-cmd-hint-text'], lightRatios['.cli-cmd-hint-alias']),
+        narrowHidden,
+      };
+    });
   } finally {
     await browser.close();
     await srv.close();

@@ -1,21 +1,40 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AppLanguage,
-  CommandMeta,
+  filterCommandAutocompleteSuggestions,
+  formatCommandAliasHint,
+  formatCommandHintTooltip,
+  getVisibleRibbonTabs,
   isCommandInPreview,
   isCommandVisibleInUi,
   isFeatureEnabled,
+  isShortPrefixOfOtherCommand,
+  resolveCliRibbonTarget,
   searchCommands,
   tUi,
+  VerifiedAutocompleteSuggestion,
 } from '@core/index';
 import { ActiveCommandState, CommandPointMeta } from '../engine/commandRunner';
+import {
+  clearCliHint,
+  clearRibbonHighlight,
+  setCliPreviewCommand,
+  subscribePreviewCancel,
+  useCliCommandHint,
+  useCommandLearningEnabled,
+} from './commandLearningStore';
+
+const CLI_PREVIEW_DEBOUNCE_MS = 160;
+const CLI_SHORT_PREFIX_DEBOUNCE_MS = 340;
 
 interface CommandBarProps {
   logs: string[];
   activeCommand: ActiveCommandState | null;
   customAliases?: Record<string, string>;
+  lispCommands?: Record<string, string>;
   uiLang?: AppLanguage;
   showPreviewFeatures?: boolean;
+  aiEnabled?: boolean;
   inputRef: React.RefObject<HTMLInputElement | null>;
   historyExpanded?: boolean;
   onToggleHistory?: () => void;
@@ -29,8 +48,10 @@ export const CommandBar: React.FC<CommandBarProps> = ({
   logs,
   activeCommand,
   customAliases,
+  lispCommands,
   uiLang = 'en',
   showPreviewFeatures = false,
+  aiEnabled = false,
   inputRef,
   historyExpanded = false,
   onToggleHistory,
@@ -48,15 +69,38 @@ export const CommandBar: React.FC<CommandBarProps> = ({
   const logEndRef = useRef<HTMLDivElement>(null);
   const expandedLogEndRef = useRef<HTMLDivElement>(null);
   const copyTimerRef = useRef<number | null>(null);
+  const previewTimerRef = useRef<number | null>(null);
+  const activePreviewTargetRef = useRef<string | null>(null);
+
+  const learningEnabled = useCommandLearningEnabled();
+  const cliHint = useCliCommandHint();
+  const visibleTabs = useMemo(() => getVisibleRibbonTabs(showPreviewFeatures), [showPreviewFeatures]);
 
   const scriptingVisible = isFeatureEnabled('automation_scripting', showPreviewFeatures);
   const isLispExpr = !activeCommand && text.trim().startsWith('(');
-  const suggestions: CommandMeta[] =
-    !activeCommand && !isLispExpr && text.trim().length > 0
-      ? searchCommands(text, 32, customAliases)
-          .filter((c) => isCommandVisibleInUi(c.name, showPreviewFeatures))
-          .slice(0, 7)
-      : [];
+  const verifiedSuggestions: VerifiedAutocompleteSuggestion[] = useMemo(
+    () =>
+      !activeCommand && !isLispExpr && text.trim().length > 0
+        ? filterCommandAutocompleteSuggestions(
+            searchCommands(text, 32, customAliases).filter((c) =>
+              isCommandVisibleInUi(c.name, showPreviewFeatures),
+            ),
+            customAliases,
+            lispCommands,
+          ).slice(0, 7)
+        : [],
+    [activeCommand, isLispExpr, text, customAliases, lispCommands, showPreviewFeatures],
+  );
+  const suggestionMetas = useMemo(() => verifiedSuggestions.map((s) => s.meta), [verifiedSuggestions]);
+  const suggestionSubmitTokens = useMemo(
+    () => verifiedSuggestions.map((s) => s.submitToken),
+    [verifiedSuggestions],
+  );
+
+  const formattedCliHint = useMemo(
+    () => (learningEnabled && cliHint ? formatCommandAliasHint(cliHint.cmd, customAliases, lispCommands) : null),
+    [learningEnabled, cliHint, customAliases, lispCommands],
+  );
 
   useEffect(() => {
     logEndRef.current?.scrollIntoView({ behavior: 'auto' });
@@ -69,12 +113,91 @@ export const CommandBar: React.FC<CommandBarProps> = ({
   }, [logs, historyExpanded]);
 
   useEffect(() => {
+    const unsubCancel = subscribePreviewCancel(() => {
+      if (previewTimerRef.current !== null) {
+        window.clearTimeout(previewTimerRef.current);
+        previewTimerRef.current = null;
+      }
+      activePreviewTargetRef.current = null;
+    });
     return () => {
+      unsubCancel();
       if (copyTimerRef.current !== null) {
         window.clearTimeout(copyTimerRef.current);
       }
+      if (previewTimerRef.current !== null) {
+        window.clearTimeout(previewTimerRef.current);
+      }
     };
   }, []);
+
+  // Direction A (CLI -> Ribbon): debounced, anti-flicker highlight while typing or arrow-picking
+  useEffect(() => {
+    if (previewTimerRef.current !== null) {
+      window.clearTimeout(previewTimerRef.current);
+      previewTimerRef.current = null;
+    }
+    if (text.length > 0) {
+      clearCliHint();
+    }
+    if (!learningEnabled || activeCommand || !text.trim()) {
+      activePreviewTargetRef.current = null;
+      setCliPreviewCommand(null);
+      return;
+    }
+    const target = resolveCliRibbonTarget({
+      rawText: text,
+      suggestions: suggestionMetas,
+      suggestionSubmitTokens,
+      userPickedAuto,
+      selectedAuto,
+      customAliases,
+      lispCommands,
+      showPreviewFeatures,
+      aiEnabled,
+      visibleTabs,
+    });
+    if (userPickedAuto) {
+      activePreviewTargetRef.current = target;
+      setCliPreviewCommand(target);
+      return;
+    }
+    if (!target) {
+      activePreviewTargetRef.current = null;
+      setCliPreviewCommand(null);
+      return;
+    }
+    // Keep same target stably highlighted while extending `lin` -> `line`;
+    // clear stale highlight immediately when switching to a different target.
+    if (activePreviewTargetRef.current && activePreviewTargetRef.current !== target) {
+      activePreviewTargetRef.current = null;
+      setCliPreviewCommand(null);
+    }
+    if (activePreviewTargetRef.current === target) {
+      return;
+    }
+    const delayMs = isShortPrefixOfOtherCommand(text, target, customAliases, showPreviewFeatures)
+      ? CLI_SHORT_PREFIX_DEBOUNCE_MS
+      : CLI_PREVIEW_DEBOUNCE_MS;
+    previewTimerRef.current = window.setTimeout(() => {
+      previewTimerRef.current = null;
+      activePreviewTargetRef.current = target;
+      setCliPreviewCommand(target);
+    }, delayMs);
+  }, [
+    learningEnabled,
+    activeCommand,
+    text,
+    suggestionMetas,
+    suggestionSubmitTokens,
+    userPickedAuto,
+    selectedAuto,
+    customAliases,
+    lispCommands,
+    showPreviewFeatures,
+    aiEnabled,
+    visibleTabs,
+  ]);
 
   const handleCopyHistory = () => {
     if (logs.length === 0) return;
@@ -95,8 +218,20 @@ export const CommandBar: React.FC<CommandBarProps> = ({
   }, [text]);
 
   const submitValue = (val: string, suppressConstraints = false) => {
-    if (val.trim()) {
-      setCmdHistory((prev) => [val.trim(), ...prev.slice(0, 49)]);
+    if (previewTimerRef.current !== null) {
+      window.clearTimeout(previewTimerRef.current);
+      previewTimerRef.current = null;
+    }
+    activePreviewTargetRef.current = null;
+    const trimmed = val.trim();
+    if (trimmed || !activeCommand) {
+      clearCliHint();
+    }
+    if (trimmed) {
+      setCmdHistory((prev) => [trimmed, ...prev.slice(0, 49)]);
+    }
+    if (!activeCommand) {
+      setCliPreviewCommand(null);
     }
     setHistIdx(-1);
     setUserPickedAuto(false);
@@ -108,6 +243,12 @@ export const CommandBar: React.FC<CommandBarProps> = ({
     if (e.key === 'Escape') {
       e.preventDefault();
       e.stopPropagation();
+      if (previewTimerRef.current !== null) {
+        window.clearTimeout(previewTimerRef.current);
+        previewTimerRef.current = null;
+      }
+      clearRibbonHighlight();
+      clearCliHint();
       setText('');
       onCancel();
       return;
@@ -128,23 +269,23 @@ export const CommandBar: React.FC<CommandBarProps> = ({
       }
       // Only accept an autocomplete suggestion on Enter if user explicitly navigated to it via Arrow keys!
       // Otherwise submit the user's exact typed text so custom aliases & unknown commands are NEVER hijacked!
-      if (userPickedAuto && suggestions.length > 0 && e.key === 'Enter' && text.trim().length > 0) {
-        submitValue(suggestions[selectedAuto]?.name ?? text, suppressConstraints);
+      if (userPickedAuto && verifiedSuggestions.length > 0 && e.key === 'Enter' && text.trim().length > 0) {
+        submitValue(verifiedSuggestions[selectedAuto]?.submitToken ?? text, suppressConstraints);
       } else {
         submitValue(text, suppressConstraints);
       }
       return;
     }
-    if (e.key === 'Tab' && suggestions.length > 0) {
+    if (e.key === 'Tab' && verifiedSuggestions.length > 0) {
       e.preventDefault();
-      setText(suggestions[selectedAuto]?.name ?? suggestions[0].name);
+      setText(verifiedSuggestions[selectedAuto]?.submitToken ?? verifiedSuggestions[0].submitToken);
       return;
     }
     if (e.key === 'ArrowUp') {
       e.preventDefault();
-      if (suggestions.length > 0) {
+      if (verifiedSuggestions.length > 0) {
         setUserPickedAuto(true);
-        setSelectedAuto((prev) => (prev - 1 + suggestions.length) % suggestions.length);
+        setSelectedAuto((prev) => (prev - 1 + verifiedSuggestions.length) % verifiedSuggestions.length);
       } else if (cmdHistory.length > 0) {
         const next = Math.min(cmdHistory.length - 1, histIdx + 1);
         setHistIdx(next);
@@ -154,9 +295,9 @@ export const CommandBar: React.FC<CommandBarProps> = ({
     }
     if (e.key === 'ArrowDown') {
       e.preventDefault();
-      if (suggestions.length > 0) {
+      if (verifiedSuggestions.length > 0) {
         setUserPickedAuto(true);
-        setSelectedAuto((prev) => (prev + 1) % suggestions.length);
+        setSelectedAuto((prev) => (prev + 1) % verifiedSuggestions.length);
       } else if (histIdx > 0) {
         const next = histIdx - 1;
         setHistIdx(next);
@@ -234,26 +375,31 @@ export const CommandBar: React.FC<CommandBarProps> = ({
       )}
 
       {/* Autocomplete Popup */}
-      {suggestions.length > 0 && (
+      {verifiedSuggestions.length > 0 && (
         <div className="cli-autocomplete">
-          {suggestions.map((s, idx) => (
-            <button
-              key={s.name}
-              type="button"
-              className={`cli-auto-item ${userPickedAuto && idx === selectedAuto ? 'active' : ''}`}
-              onMouseDown={(e) => {
-                e.preventDefault();
-                submitValue(s.name);
-              }}
-            >
-              <span className="cli-auto-name">{s.name}</span>
-              <span className="cli-auto-alias">({s.aliases.join(', ')})</span>
-              {showPreviewFeatures && isCommandInPreview(s.name) && (
-                <span className="preview-badge">Preview</span>
-              )}
-              <span className="cli-auto-desc">{s.description}</span>
-            </button>
-          ))}
+          {verifiedSuggestions.map((entry, idx) => {
+            const s = entry.meta;
+            return (
+              <button
+                key={s.name}
+                type="button"
+                className={`cli-auto-item ${userPickedAuto && idx === selectedAuto ? 'active' : ''}`}
+                onMouseDown={(e) => {
+                  e.preventDefault();
+                  submitValue(entry.submitToken);
+                }}
+              >
+                <span className="cli-auto-name">{s.name}</span>
+                {entry.validAliases.length > 0 && (
+                  <span className="cli-auto-alias">({entry.validAliases.join(', ')})</span>
+                )}
+                {showPreviewFeatures && isCommandInPreview(s.name) && (
+                  <span className="preview-badge">Preview</span>
+                )}
+                <span className="cli-auto-desc">{s.description}</span>
+              </button>
+            );
+          })}
         </div>
       )}
 
@@ -301,6 +447,7 @@ export const CommandBar: React.FC<CommandBarProps> = ({
           data-testid="cli-input"
           type="text"
           className="cli-input"
+          aria-describedby={formattedCliHint && !text.trim() ? 'cli-command-hint' : undefined}
           value={text}
           onChange={(e) => setText(e.target.value)}
           onKeyDown={handleKeyDown}
@@ -318,6 +465,41 @@ export const CommandBar: React.FC<CommandBarProps> = ({
           spellCheck={false}
           autoComplete="off"
         />
+
+        {formattedCliHint && !text.trim() && (
+          <span
+            id="cli-command-hint"
+            className="cli-cmd-hint"
+            data-testid="cli-command-hint"
+            data-hint-cmd={formattedCliHint.cmd}
+            title={formatCommandHintTooltip(formattedCliHint, uiLang)}
+          >
+            <span className="cli-cmd-hint-icon" aria-hidden="true">⌨</span>
+            {formattedCliHint.boldPrefix ? (
+              <span className="cli-cmd-hint-text">
+                <strong className="cli-cmd-hint-alias">{formattedCliHint.boldPrefix}</strong>
+                {formattedCliHint.remainder}
+              </span>
+            ) : formattedCliHint.separateAlias ? (
+              <span className="cli-cmd-hint-text">
+                {formattedCliHint.remainder}
+                <span className="cli-cmd-hint-sep" aria-hidden="true">·</span>
+                <strong className="cli-cmd-hint-alias">{formattedCliHint.separateAlias}</strong>
+              </span>
+            ) : (
+              <span className="cli-cmd-hint-text">
+                <strong className="cli-cmd-hint-alias">{formattedCliHint.displayName}</strong>
+              </span>
+            )}
+            {formattedCliHint.shortcut &&
+              (!formattedCliHint.primaryAlias || formattedCliHint.displayName === 'U') && (
+                <>
+                  <span className="cli-cmd-hint-sep" aria-hidden="true">·</span>
+                  <span className="cli-cmd-hint-kbd">{formattedCliHint.shortcut}</span>
+                </>
+              )}
+          </span>
+        )}
 
         {onToggleHistory && (
           <button

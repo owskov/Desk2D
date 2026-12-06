@@ -67,6 +67,11 @@ import {
   isEntityLocked,
   isEntityVisible,
   isHeavyAutosaveDoc,
+  getVisibleRibbonTabs,
+  hasVisibleRibbonLocation,
+  isCommandStartRejected,
+  isCommandVisibleInUi,
+  isReservedDashLayerToken,
   Layer,
   LAYER_HANDLE_PREFIX,
   layerMerge,
@@ -84,6 +89,8 @@ import {
   ParametricConstraint,
   preserveViewLayerFlags,
   queryWebLockLiveIds,
+  COMMAND_LEARNING_HINTS_STORAGE_KEY,
+  readCommandLearningHints,
   readDefaultDrawingFormat,
   readLiveInstances,
   readShowPreviewFeatures,
@@ -119,6 +126,7 @@ import {
   unmarkLiveInstance,
   wouldCreateBlockCycle,
   writeAppLanguage,
+  writeCommandLearningHints,
   writeDefaultDrawingFormat,
   writeInstanceAutosave,
   writeLargeAutosaveIdb,
@@ -188,6 +196,14 @@ import {
 import { CommandBar } from './components/CommandBar';
 import { StatusBar } from './components/StatusBar';
 import { ActiveDialog, type BlockCreateDraft, Dialogs } from './components/Dialogs';
+import {
+  clearCliHint,
+  clearRibbonHighlight,
+  notifyActiveCommandChanged,
+  notifyModalStateChanged,
+  setCommandLearningEnabled,
+  triggerCliRibbonSpotlight,
+} from './components/commandLearningStore';
 import { V4StudioDialog, type V4StudioTab } from './components/V4Dialogs';
 import { V5StudioDialog, type V5StudioTab } from './components/V5Dialogs';
 import { NestingDialog } from './components/NestingDialog';
@@ -662,6 +678,7 @@ export const App: React.FC = () => {
   const [theme, setTheme] = useState<'dark' | 'light'>('dark');
   const [defaultDrawingFormat, setDefaultDrawingFormat] = useState<DefaultDrawingFormat>(() => readDefaultDrawingFormat());
   const [showPreviewFeatures, setShowPreviewFeatures] = useState<boolean>(() => readShowPreviewFeatures());
+  const [commandLearningHints, setCommandLearningHints] = useState<boolean>(() => readCommandLearningHints());
   const [suppressDefaultAppPrompt, setSuppressDefaultAppPrompt] = useState<boolean>(() => readSuppressDefaultAppPrompt());
   const [fileAssocStatus, setFileAssocStatus] = useState<FileAssociationStatusResponse | null>(null);
   const [fileAssocLoading, setFileAssocLoading] = useState<boolean>(false);
@@ -671,11 +688,16 @@ export const App: React.FC = () => {
   const fileDragDepthRef = useRef(0);
   const startupAssocCheckedRef = useRef(false);
   useEffect(() => {
+    setCommandLearningEnabled(commandLearningHints);
+  }, [commandLearningHints]);
+  useEffect(() => {
     const onStorage = (e: StorageEvent) => {
       if (e.key === DEFAULT_DRAWING_FORMAT_STORAGE_KEY) {
         setDefaultDrawingFormat(readDefaultDrawingFormat());
       } else if (e.key === SHOW_PREVIEW_FEATURES_STORAGE_KEY) {
         setShowPreviewFeatures(readShowPreviewFeatures());
+      } else if (e.key === COMMAND_LEARNING_HINTS_STORAGE_KEY) {
+        setCommandLearningHints(readCommandLearningHints());
       } else if (e.key === DEFAULT_APP_PROMPT_SUPPRESSED_KEY) {
         setSuppressDefaultAppPrompt(readSuppressDefaultAppPrompt());
       }
@@ -753,6 +775,12 @@ export const App: React.FC = () => {
   }, []);
   const [dialog, setDialog] = useState<ActiveDialog>(null);
   const [dialogTab, setDialogTab] = useState<string | undefined>(undefined);
+  useEffect(() => {
+    notifyActiveCommandChanged(activeCommand?.name ?? null);
+  }, [activeCommand?.name]);
+  useEffect(() => {
+    notifyModalStateChanged(dialog !== null);
+  }, [dialog]);
   const [blockCreateDraft, setBlockCreateDraft] = useState<BlockCreateDraft | null>(null);
   const [lastOpenedSourceFile, setLastOpenedSourceFile] = useState<CapturedSourceFile | null>(null);
   // Keep live cursor coordinates in a ref + subscriber set so mouse movement triggers ZERO root <App /> re-renders!
@@ -1047,6 +1075,8 @@ export const App: React.FC = () => {
   const openModal = useCallback(
     (dlg: ActiveDialog, initialSubTab?: string) => {
       if (dlg === 'trace' && currentTab.beditSession) {
+        clearCliHint();
+        clearRibbonHighlight();
         appendLogs(['TRACE is not available inside Block Editor (BEDIT). Save or close the block first.']);
         return;
       }
@@ -1332,8 +1362,9 @@ export const App: React.FC = () => {
     [currentTab.tabId],
   );
 
-  const handleUndo = useCallback((skipActiveCheck?: unknown) => {
-    const skipActive = skipActiveCheck === true;
+  const handleUndo = useCallback(
+    (skipActiveCheck?: unknown, onOutcome?: (outcome: 'ok' | 'empty' | 'blocked_trace') => void) => {
+      const skipActive = skipActiveCheck === true;
     // Mid-command Ctrl+Z:
     // - Multi-point commands with placed vertices undo their last point;
     // - Other in-progress commands with placed points (e.g. MOVE after base point) cancel cleanly WITHOUT undoing earlier work;
@@ -1403,17 +1434,23 @@ export const App: React.FC = () => {
     });
     queueMicrotask(() => {
       if (undoOutcome === 'blocked_trace') {
+        clearCliHint();
+        clearRibbonHighlight();
         appendLogs(['TRACE mode active: base drawing is protected (read-only). Exit Trace to undo base-model edits.']);
       } else if (undoOutcome === 'ok') {
         appendLogs(['UNDO']);
       } else {
+        clearCliHint();
+        clearRibbonHighlight();
         appendLogs(['Nothing to undo.']);
       }
+      onOutcome?.(undoOutcome);
     });
   }, [activeCommand, clearAllCommands, currentTab.beditSession, currentTab.tabId, currentTab.undoStack, doc, mutateTab, appendLogs]);
 
-  const handleRedo = useCallback(() => {
-    let redoOutcome: 'ok' | 'empty' | 'blocked_trace' = 'empty';
+  const handleRedo = useCallback(
+    (onOutcome?: (outcome: 'ok' | 'empty' | 'blocked_trace') => void) => {
+      let redoOutcome: 'ok' | 'empty' | 'blocked_trace' = 'empty';
     mutateTab((tab) => {
       if (tab.beditSession) {
         if (tab.beditSession.redoStack.length === 0) return tab;
@@ -1524,12 +1561,17 @@ export const App: React.FC = () => {
     });
     queueMicrotask(() => {
       if (redoOutcome === 'blocked_trace') {
+        clearCliHint();
+        clearRibbonHighlight();
         appendLogs(['TRACE mode active: base drawing is protected (read-only). Exit Trace to redo base-model edits.']);
       } else if (redoOutcome === 'ok') {
         appendLogs(['REDO']);
       } else {
+        clearCliHint();
+        clearRibbonHighlight();
         appendLogs(['Nothing to redo.']);
       }
+      onOutcome?.(redoOutcome);
     });
   }, [mutateTab, appendLogs]);
 
@@ -2027,6 +2069,20 @@ export const App: React.FC = () => {
         saved
           ? 'Settings: Preview / Experimental Features ENABLED (Parametric, Tools, CAM/Nesting & Symbol Palettes now visible).'
           : 'Settings: Preview / Experimental Features DISABLED (showing verified Core 2D Drafting UI only).',
+      ]);
+    },
+    [appendLogs],
+  );
+
+  const handleUpdateCommandLearningHints = useCallback(
+    (enabled: boolean) => {
+      const saved = writeCommandLearningHints(enabled);
+      setCommandLearningHints(saved);
+      setCommandLearningEnabled(saved);
+      appendLogs([
+        saved
+          ? 'Settings: Command & Ribbon Learning Hints ENABLED.'
+          : 'Settings: Command & Ribbon Learning Hints DISABLED.',
       ]);
     },
     [appendLogs],
@@ -3017,15 +3073,30 @@ export const App: React.FC = () => {
 
   // Apply CommandActionResult uniformly
   const applyActionResult = useCallback(
-    (res: CommandActionResult, preserveActiveCommand = false, suppressResume = false) => {
-      if (res.undoRedo === 'undo') handleUndo();
-      else if (res.undoRedo === 'redo') handleRedo();
+    (
+      res: CommandActionResult,
+      preserveActiveCommand = false,
+      suppressResume = false,
+      onAccepted?: () => void,
+    ) => {
+      const hasUndoRedo = res.undoRedo === 'undo' || res.undoRedo === 'redo';
+      if (res.undoRedo === 'undo') {
+        handleUndo(false, (outcome) => {
+          if (outcome === 'ok') onAccepted?.();
+        });
+      } else if (res.undoRedo === 'redo') {
+        handleRedo((outcome) => {
+          if (outcome === 'ok') onAccepted?.();
+        });
+      }
 
       let blockedByTrace = false;
       if (res.docPatch && res.pushUndo && doc.activeTraceId && !currentTab.beditSession) {
         const previewDoc = res.docPatch(doc);
         if (routeAndProtectActiveTrace(doc, previewDoc).blockedBaseEdit) {
           blockedByTrace = true;
+          clearCliHint();
+          clearRibbonHighlight();
           appendLogs(['TRACE mode active: base drawing is protected (read-only). Exit Trace to edit base geometry.']);
         }
       }
@@ -3054,6 +3125,8 @@ export const App: React.FC = () => {
         commitDocChange(res.docPatch, !!res.pushUndo, {
           onOutcome: (applied, rejected, finalDoc) => {
             if (rejected) {
+              clearCliHint();
+              clearRibbonHighlight();
               // Keep active command state unchanged when a chained edit (e.g. LINE segment) is rejected
               // so a subsequent `U` (Undo) cannot undo an earlier unrelated history step!
               if (!preserveActiveCommand && res.nextState !== null) {
@@ -3069,6 +3142,7 @@ export const App: React.FC = () => {
             }
             if (pendingSelection) setSelectedIds(pendingSelection);
             if (pendingLogs) appendLogs(pendingLogs);
+            if (applied && !rejected) onAccepted?.();
           },
         });
       } else {
@@ -3077,6 +3151,9 @@ export const App: React.FC = () => {
         }
         if (!blockedByTrace && res.logs) {
           appendLogs(res.logs);
+        }
+        if (!blockedByTrace && !hasUndoRedo) {
+          onAccepted?.();
         }
       }
       if (res.zoomAction === 'extents' || res.zoomAction === 'all') {
@@ -3202,6 +3279,7 @@ export const App: React.FC = () => {
       if (res.expectText) {
         setTimeout(() => cliInputRef.current?.focus(), 0);
       }
+      return { blockedByTrace };
     },
     [
       doc,
@@ -3250,14 +3328,31 @@ export const App: React.FC = () => {
   );
 
   const runCommandByName = useCallback(
-    (rawCmd: string) => {
+    (rawCmd: string, fromCli = false) => {
       const upper = rawCmd.trim().toUpperCase();
       if (!upper) return;
 
-      // 1. Check registered AutoLISP c:* commands for this drawing tab (runs against persistent lispEnv — zero side-effect replay!)
+      const emitAcceptedCliSpotlight = (spotlightCmd: string) => {
+        if (!fromCli) return;
+        const uiCmd = spotlightCmd === 'U' ? 'UNDO' : spotlightCmd;
+        const visibleTabs = getVisibleRibbonTabs(showPreviewFeatures);
+        if (
+          isCommandVisibleInUi(uiCmd, showPreviewFeatures) &&
+          hasVisibleRibbonLocation(spotlightCmd, showPreviewFeatures, ENABLE_AI, visibleTabs)
+        ) {
+          triggerCliRibbonSpotlight(spotlightCmd);
+        } else {
+          clearRibbonHighlight();
+        }
+      };
+
+      // 1. Check registered AutoLISP c:* commands for CLI invocations only (UI/Ribbon buttons keep canonical identity)
       const lispCmdKey = upper.startsWith('C:') ? upper.slice(2) : upper;
-      const registeredLisp = currentTab.lispCommands[lispCmdKey] ?? currentTab.lispCommands[`C:${lispCmdKey}`];
+      const registeredLisp = fromCli
+        ? (currentTab.lispCommands[lispCmdKey] ?? currentTab.lispCommands[`C:${lispCmdKey}`])
+        : undefined;
       if (registeredLisp) {
+        clearRibbonHighlight();
         const invokeExpr = `(c:${registeredLisp.replace(/^c:/i, '')})`;
         const hostHist: HostHistoryState = currentTab.beditSession
           ? {
@@ -3298,9 +3393,14 @@ export const App: React.FC = () => {
         return;
       }
 
-      const isDashLayer = /^'?[_.]*-(LAYER|LA)$/i.test(upper);
-      const resolved = isDashLayer ? '-LAYER' : resolveCommandName(rawCmd, doc.customAliases);
+      const isDashLayer = isReservedDashLayerToken(upper);
+      // Only CLI-typed invocations apply user customAliases; Ribbon/UI clicks always keep canonical tool identity!
+      const resolved = isDashLayer
+        ? '-LAYER'
+        : resolveCommandName(rawCmd, fromCli ? doc.customAliases : undefined);
       if (!resolved) {
+        clearCliHint();
+        clearRibbonHighlight();
         appendLogs([`> ${upper}`, `Unknown command "${rawCmd.trim()}". Type HELP for all 155+ commands.`]);
         return;
       }
@@ -3319,14 +3419,20 @@ export const App: React.FC = () => {
         return;
       }
       if (resolved === 'TRACE' && currentTab.beditSession) {
+        clearCliHint();
+        clearRibbonHighlight();
         appendLogs(['> TRACE', 'TRACE is not available inside Block Editor (BEDIT). Save or close the block first.']);
         return;
       }
       if (resolved === 'PURGE' && doc.activeTraceId) {
+        clearCliHint();
+        clearRibbonHighlight();
         appendLogs(['> PURGE', 'TRACE mode active: exit Trace before running PURGE on the base drawing.']);
         return;
       }
       if (resolved === 'PURGE' && currentTab.beditSession) {
+        clearCliHint();
+        clearRibbonHighlight();
         appendLogs(['> PURGE', 'PURGE is not available inside Block Editor (BEDIT). Save or close the block first.']);
         return;
       }
@@ -3340,6 +3446,8 @@ export const App: React.FC = () => {
           DIRECT_GEOM_CONSTRAINT_NAMES.has(resolved) ||
           DIRECT_DIM_CONSTRAINT_NAMES.has(resolved))
       ) {
+        clearCliHint();
+        clearRibbonHighlight();
         appendLogs([
           `> ${resolved}`,
           `${resolved} is not available inside Block Editor (BEDIT) — save or close the block first.`,
@@ -3360,17 +3468,21 @@ export const App: React.FC = () => {
       ].includes(resolved);
       recordDiagnosticCommand(resolved);
       if (resolved === 'FEEDBACK') {
+        emitAcceptedCliSpotlight('FEEDBACK');
         const mode = upper === 'FEATUREREQUEST' ? 'feature' : 'bug';
         openModal('feedback', mode);
         appendLogs([`> ${upper}`, 'Opened Bug Report & Feature Request dialog.']);
         return;
       }
       if (ENABLE_AI && resolved === 'AICHAT') {
+        emitAcceptedCliSpotlight('AICHAT');
         openAiPanel();
         appendLogs(['> AICHAT', 'Opened AI & Voice Drafting Assistant panel.']);
         return;
       }
       if (doc.activeSpace !== 'model' && !paperSpaceSafe && !(typeof __FREE2DCAD_MUTANT_HARNESS__ !== 'undefined' && __FREE2DCAD_MUTANT_HARNESS__ && isMutantActive('M14_PAPER_SPACE_ALLOW_DRAW'))) {
+        clearCliHint();
+        clearRibbonHighlight();
         if (selectedIds.size > 0) setSelectedIds(new Set());
         const layoutName = doc.layouts.find((l) => l.id === doc.activeSpace)?.name ?? 'Paper Space';
         appendLogs([
@@ -3395,15 +3507,30 @@ export const App: React.FC = () => {
         const argTok = strippedTokens.length >= 2 ? strippedTokens[1] : undefined;
         appendLogs([`> ${isTransparent ? "'" : ''}${resolved}${argTok ? ` ${argTok}` : ''}`]);
         const res = applyDraftingToggle(resolved, argTok, doc);
-        applyActionResult(res, isTransparent);
+        if (!res.docPatch) {
+          applyActionResult(res, isTransparent);
+          clearCliHint();
+          clearRibbonHighlight();
+        } else {
+          applyActionResult(
+            res,
+            isTransparent,
+            false,
+            !isTransparent ? () => emitAcceptedCliSpotlight(resolved) : undefined,
+          );
+        }
         return;
       }
       if (resolved === 'UNDO') {
-        if (strippedTokens[0] === 'U') {
+        if (strippedTokens[0] === 'U' && strippedTokens.length === 1) {
           appendLogs(['> U']);
-          handleUndo();
+          handleUndo(false, (outcome) => {
+            if (outcome === 'ok') emitAcceptedCliSpotlight('U');
+            else clearRibbonHighlight();
+          });
           return;
         }
+        clearRibbonHighlight();
         if (strippedTokens.length >= 2) {
           applyInteractiveUndoOption(strippedTokens[1], strippedTokens[2]);
           return;
@@ -3436,27 +3563,30 @@ export const App: React.FC = () => {
 
       appendLogs([`> ${isTransparent ? "'" : ''}${resolved}`]);
       const res = startCommand(resolved, doc, selectedIds);
+      const rejectedAtStart = isCommandStartRejected(res);
       if (isTransparent && res.nextState !== null) {
         // Multi-step transparent command ('ZOOM, 'ZW, 'PAN, '-LAYER): push onto suspendedStack & resume automatically when done!
         setSuspendedStack((prev) => [...prev, activeCommand!]);
         applyActionResult(res, false, true);
         return;
       }
-      applyActionResult(res, isTransparent, !isTransparent);
+      if (rejectedAtStart) {
+        applyActionResult(res, isTransparent, !isTransparent);
+        clearCliHint();
+        clearRibbonHighlight();
+        return;
+      }
+      applyActionResult(
+        res,
+        isTransparent,
+        !isTransparent,
+        !isTransparent ? () => emitAcceptedCliSpotlight(resolved) : undefined,
+      );
     },
     [
       activeCommand,
       suspendedStack.length,
-      currentTab.beditSession,
-      currentTab.undoStack,
-      currentTab.redoStack,
-      currentTab.undoGroupStarts,
-      currentTab.undoMarks,
-      currentTab.undoControl,
-      currentTab.undoAuto,
-      currentTab.lispCommands,
-      currentTab.lispEnv,
-      currentTab.preIsolateLayers,
+      currentTab,
       applyScriptHistoryResult,
       updateUndoMeta,
       applyInteractiveUndoOption,
@@ -3473,6 +3603,7 @@ export const App: React.FC = () => {
       handleZoomFactor,
       handleRunHostAction,
       openModal,
+      showPreviewFeatures,
     ],
   );
 
@@ -3537,9 +3668,9 @@ export const App: React.FC = () => {
           (activeCommand.name === 'GOTOURL' && activeCommand.step === 0);
         if (!isLiteralTextStep && trimmed.startsWith("'")) {
           const tUp = trimmed.toUpperCase();
-          const tCmd = /^'[_.]*-(LAYER|LA)$/i.test(tUp) ? '-LAYER' : resolveCommandName(trimmed, doc.customAliases);
+          const tCmd = isReservedDashLayerToken(tUp) ? '-LAYER' : resolveCommandName(trimmed, doc.customAliases);
           if (tCmd && TRANSPARENT_COMMANDS.has(tCmd)) {
-            runCommandByName(trimmed);
+            runCommandByName(trimmed, true);
             return;
           }
         }
@@ -3608,7 +3739,7 @@ export const App: React.FC = () => {
         for (const ha of hostActions) handleRunHostAction(ha.action, ha.doc, ha.keepDirty);
         return;
       }
-      runCommandByName(trimmed);
+      runCommandByName(trimmed, true);
     },
     [
       activeCommand,
@@ -3647,6 +3778,8 @@ export const App: React.FC = () => {
 
   const handleCancel = useCallback(() => {
     setCancelToken((n) => n + 1);
+    clearCliHint();
+    clearRibbonHighlight();
     if (activeCommand) {
       if (activeCommand.name === 'BLOCK_PICK') {
         setBlockCreateDraft(null);
@@ -5214,6 +5347,7 @@ export const App: React.FC = () => {
       <Ribbon
         doc={doc}
         activeCommand={activeCommand?.name ?? null}
+        lispCommands={currentTab.lispCommands}
         canUndo={canUndo}
         canRedo={canRedo}
         theme={theme}
@@ -5227,8 +5361,8 @@ export const App: React.FC = () => {
         showPreviewFeatures={showPreviewFeatures}
         quickMeasureActive={quickMeasureActive}
         onRunCommand={runCommandByName}
-        onUndo={handleUndo}
-        onRedo={handleRedo}
+        onUndo={() => handleUndo()}
+        onRedo={() => handleRedo()}
         onNewBlank={handleNewBlankDrawing}
         onLoadSample={(which) =>
           addNewTab(which === 'floorplan' ? createFloorPlanSample() : createMechanicalFlangeSample())
@@ -5541,8 +5675,10 @@ export const App: React.FC = () => {
         logs={logs}
         activeCommand={activeCommand}
         customAliases={doc.customAliases}
+        lispCommands={currentTab.lispCommands}
         uiLang={uiLang}
         showPreviewFeatures={showPreviewFeatures}
+        aiEnabled={ENABLE_AI}
         inputRef={cliInputRef}
         historyExpanded={cliHistoryExpanded}
         onToggleHistory={() => setCliHistoryExpanded((v) => !v)}
@@ -5962,6 +6098,9 @@ export const App: React.FC = () => {
         onUpdateDefaultDrawingFormat={handleUpdateDefaultDrawingFormat}
         showPreviewFeatures={showPreviewFeatures}
         onUpdateShowPreviewFeatures={handleUpdateShowPreviewFeatures}
+        commandLearningHints={commandLearningHints}
+        onUpdateCommandLearningHints={handleUpdateCommandLearningHints}
+        uiLang={uiLang}
         fileAssocStatus={fileAssocStatus}
         fileAssocLoading={fileAssocLoading}
         fileAssocBusy={fileAssocBusy}

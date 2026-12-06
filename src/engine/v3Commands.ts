@@ -960,6 +960,7 @@ export function tryStartV3Command(
       const res = auditAndRecoverDocument(doc, true);
       return {
         nextState: null,
+        executed: true,
         docPatch: res.errorsFixed > 0 ? () => res.doc : undefined,
         pushUndo: res.errorsFixed > 0,
         logs: [
