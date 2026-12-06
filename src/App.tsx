@@ -2067,7 +2067,7 @@ export const App: React.FC = () => {
       setShowPreviewFeatures(saved);
       appendLogs([
         saved
-          ? 'Settings: Preview / Experimental Features ENABLED (Parametric, Tools, CAM/Nesting & Symbol Palettes now visible).'
+          ? 'Settings: Preview / Experimental Features ENABLED (Parametric, Tools, CNC/CAM & Symbol Palettes now visible).'
           : 'Settings: Preview / Experimental Features DISABLED (showing verified Core 2D Drafting UI only).',
       ]);
     },

@@ -54,14 +54,14 @@ describe('Feature Maturity & Graduation Registry', () => {
       'home', 'insert', 'annotate', 'parametric', 'view', 'tools', 'output',
     ]);
 
-    // Core drawing commands stay visible by default
-    for (const cmd of ['LINE', 'PLINE', 'CIRCLE', 'ARC', 'RECTANG', 'TRIM', 'OFFSET', 'FILLET', 'DIMLINEAR', 'TEXT', 'LAYER', 'BLOCK', 'INSERT', 'PLOT']) {
+    // Core drawing & graduated Nesting commands stay visible by default
+    for (const cmd of ['LINE', 'PLINE', 'CIRCLE', 'ARC', 'RECTANG', 'TRIM', 'OFFSET', 'FILLET', 'DIMLINEAR', 'TEXT', 'LAYER', 'BLOCK', 'INSERT', 'PLOT', 'NEST']) {
       expect(isCommandVisibleInUi(cmd, false), `${cmd} should be visible in Core mode`).toBe(true);
       expect(isCommandInPreview(cmd), `${cmd} should not be Preview`).toBe(false);
     }
 
     // Non-core / pending-flow commands are hidden by default and visible when Preview mode is enabled
-    for (const cmd of ['GEOMCONSTRAINT', 'DIMCONSTRAINT', 'NEST', 'GCODEOUT', 'TOOLPALETTES', 'APPLOAD', 'DWGCOMPARE', 'COUNT', 'DATAEXTRACTION', 'XREF', 'TABLE', 'TOLERANCE']) {
+    for (const cmd of ['GEOMCONSTRAINT', 'DIMCONSTRAINT', 'GCODEOUT', 'KERFCOMP', 'TOOLPALETTES', 'APPLOAD', 'DWGCOMPARE', 'COUNT', 'DATAEXTRACTION', 'XREF', 'TABLE', 'TOLERANCE']) {
       expect(isCommandVisibleInUi(cmd, false), `${cmd} should be gated off by default`).toBe(false);
       expect(isCommandVisibleInUi(cmd, true), `${cmd} should be visible when Preview is ON`).toBe(true);
       expect(isCommandInPreview(cmd), `${cmd} should be marked Preview`).toBe(true);
@@ -91,13 +91,16 @@ describe('Feature Maturity & Graduation Registry', () => {
 
   it('reports accurate feature graduation summary and command group lookup', () => {
     const summary = getFeatureGraduationSummary();
-    expect(summary.coreGroups).toBe(1);
+    expect(summary.coreGroups).toBe(2);
     expect(summary.totalGroups).toBe(FEATURE_REGISTRY.length);
-    expect(summary.pendingPreviewGroups).toBe(FEATURE_REGISTRY.length - 1);
+    expect(summary.pendingPreviewGroups).toBe(FEATURE_REGISTRY.length - 2);
     expect(getFeatureForCommand('GEOMCONSTRAINT').id).toBe('parametric_constraints');
-    expect(getFeatureForCommand('NEST').id).toBe('cam_nesting');
+    expect(getFeatureForCommand('NEST').id).toBe('nesting_2d');
+    expect(getFeatureForCommand('GCODEOUT').id).toBe('cam_nesting');
     expect(getFeatureForCommand('TOOLPALETTES').id).toBe('symbol_library');
     expect(isFeatureEnabled('core_drafting', false)).toBe(true);
+    expect(isFeatureEnabled('nesting_2d', false)).toBe(true);
+    expect(isFeatureEnabled('cam_nesting', false)).toBe(false);
     expect(isFeatureEnabled('parametric_constraints', false)).toBe(false);
     expect(isFeatureEnabled('parametric_constraints', true)).toBe(true);
   });

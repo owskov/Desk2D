@@ -340,7 +340,7 @@ try {
   // Verify hero truth-gate rejects preview-gated command token in hero copy
   const enLocalePath = path.join(work, 'content', 'locales', 'en.json');
   const origEnForHero = fs.readFileSync(enLocalePath, 'utf8');
-  fs.writeFileSync(enLocalePath, origEnForHero.replace('"ledeBoth": "', '"ledeBoth": "Includes NEST and '));
+  fs.writeFileSync(enLocalePath, origEnForHero.replace('"ledeBoth": "', '"ledeBoth": "Includes GCODEOUT and '));
   {
     const r = spawnSync(process.execPath, ['build.mjs'], { cwd: work, encoding: 'utf8' });
     const reason = `${r.stdout}${r.stderr}`.split(/\r?\n/).find((l) => l.includes('hero.ledeBoth references preview-gated command')) || '';

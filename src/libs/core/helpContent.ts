@@ -392,6 +392,21 @@ export const HELP_ARTICLES: readonly HelpArticle[] = [
     relatedCommands: ['CONSTRAINTINFER', 'GCHORIZONTAL', 'GCVERTICAL', 'GCPERPENDICULAR', 'DCDISTANCE', 'PARAMETERS', 'AUTOCONSTRAINT'],
   },
   {
+    id: '2d-sheet-nesting',
+    category: 'files-plot',
+    categoryLabel: HELP_CATEGORY_LABELS['files-plot'],
+    title: '2D Sheet Nesting Studio (NEST)',
+    summary: 'Pack closed 2D parts onto stock sheets with multi-file batch import, an Excel-style parts spreadsheet, grain/rotation controls, and per-sheet DXF export.',
+    keywords: ['nest', 'nesting', 'sheet', 'layout', 'parts', 'batch', 'dxf', 'dwg', 'svg', 'grain', 'kerf', 'laser', 'plasma', 'plywood', 'spreadsheet'],
+    steps: [
+      'Open Output -> 2D Nesting (or type NEST / NESTING in the Command Line).',
+      'Use geometry from the current drawing or import multiple .dxf, .dwg, .svg, or .f2d part files in one batch directly inside Nesting Studio.',
+      'Edit quantities, allowed rotations, grain lock, priority, and sheet dimensions/margins in the Excel-style parts table.',
+      'Run background true-shape nesting (internal bolt holes stay locked to their parent part), then Export Sheet DXF per sheet or click Apply to Drawing.',
+    ],
+    relatedCommands: ['NEST', 'DXFOUT', 'OVERKILL', 'JOIN', 'BOUNDARY'],
+  },
+  {
     id: 'v5-studio-production-tools',
     coreTitle: 'Image Tracing, 1:1 Tiled Print, PDF Underlays & ISO Parts',
     coreSummary: 'Trace attached blueprints, print 1:1 multi-sheet posters with crop marks, import survey points, attach live PDF underlays, and insert ISO/DIN standard parts.',

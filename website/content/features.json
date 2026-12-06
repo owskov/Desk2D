@@ -34,6 +34,25 @@
   ],
   "items": [
     {
+      "id": "nesting-studio-2d",
+      "category": "cnc",
+      "persona": "maker",
+      "featured": true,
+      "since": "1.0.0-beta.5",
+      "status": "shipped",
+      "commands": ["NEST", "DXFOUT", "OVERKILL"],
+      "en": {
+        "title": "2D Sheet Nesting Studio with batch import & parts spreadsheet",
+        "summary": "Included by default in Output → 2D Nesting (NEST): batch-import multiple DXF, DWG, SVG or .f2d part files, manage quantities, rotation steps, grain lock and priorities in an Excel-style parts spreadsheet, run true-shape multi-sheet nesting in a background Web Worker with internal holes locked, and export clean per-sheet DXF cut files.",
+        "audience": "CNC, laser & sheet metal"
+      },
+      "da": {
+        "title": "2D plade-nesting med batch-import & emne-regneark",
+        "summary": "Indbygget som standard under Output → 2D Nesting (NEST): batch-importér flere DXF-, DWG-, SVG- eller .f2d-filer på én gang, styr antal, rotationsvinkler, åreretning og prioritet i et Excel-lignende emne-regneark, kør true-shape flersidet nesting i en baggrunds-Web Worker med indre huller låst på plads, og eksportér rene DXF-filer pr. plade.",
+        "audience": "CNC, laser & plade"
+      }
+    },
+    {
       "id": "core-drafting-v2-essentials",
       "category": "draw",
       "persona": "occasional",
@@ -75,7 +94,7 @@
       "id": "geomdoctor-kerf-nest",
       "category": "cnc",
       "persona": "maker",
-      "featured": true,
+      "featured": false,
       "videoSlug": "v4-cnc-laser-kerf-nest-gcode",
       "since": "1.0.0-beta.1",
       "status": "shipped",

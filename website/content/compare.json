@@ -735,11 +735,11 @@
           }
         },
         {
-          "featureGroups": ["cam_nesting"],
+          "featureGroups": ["nesting_2d"],
           "en": {
             "cap": "True-shape 2D sheet nesting (NEST)",
             "cells": [
-              ["auto", "Auto", "Built-in 2D NEST in background Web Worker (preserves holes)"],
+              ["auto", "Auto", "Built-in 2D Nesting Studio: multi-file batch import, parts spreadsheet, Web Worker true-shape nesting & per-sheet DXF export"],
               ["no", "No", "Not supported"],
               ["part", "Pro / CAM", "dwgnest CLI in Pro/CAM; integrated nesting in CAM edition"],
               ["no", "No", "Not supported (LT excludes 3rd-party plug-ins)"],
@@ -749,7 +749,7 @@
           "da": {
             "cap": "True-shape 2D plade-nesting (NEST)",
             "cells": [
-              ["auto", "Auto", "Indbygget 2D NEST i baggrunds-worker (bevarer indre huller)"],
+              ["auto", "Auto", "Indbygget 2D Nesting Studio: batch-import af flere filer, emne-regneark, Web Worker true-shape nesting & DXF-eksport pr. plade"],
               ["no", "Nej", "Ikke understøttet"],
               ["part", "Pro / CAM", "dwgnest-CLI i Pro/CAM; integreret nesting i CAM-udgaven"],
               ["no", "Nej", "Ikke understøttet (LT tillader ikke tredjeparts-plugins)"],

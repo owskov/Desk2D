@@ -83,7 +83,8 @@ describe('English Help Center & Search', () => {
     it('filters search results to visible commands only', () => {
       const res = searchHelpContent('', COMMAND_CATALOG, false);
       expect(res.commands.every((c) => isCommandVisibleInUi(c.name, false))).toBe(true);
-      expect(res.commands.some((c) => c.name === 'NEST')).toBe(false);
+      expect(res.commands.some((c) => c.name === 'NEST')).toBe(true);
+      expect(res.commands.some((c) => c.name === 'GCODEOUT')).toBe(false);
       expect(searchHelpContent('constraint', COMMAND_CATALOG, false).articles.map((a) => a.id)).not.toContain(
         'dynamic-parametric-constraints',
       );

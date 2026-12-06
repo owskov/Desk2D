@@ -568,17 +568,25 @@ describe('commandHints — CLI to Ribbon resolution & visibility gating', () => 
     const coreTabs = getVisibleRibbonTabs(false);
     const allTabs = getVisibleRibbonTabs(true);
 
-    // NEST is preview-gated
-    expect(hasVisibleRibbonLocation('NEST', false, false, coreTabs)).toBe(false);
+    // NEST graduated to Core (visible on Output by default, and Output + Tools when Preview is ON)
+    expect(hasVisibleRibbonLocation('NEST', false, false, coreTabs)).toBe(true);
+    expect(getVisibleRibbonTargets('NEST', 'home', coreTabs, false, false)).toEqual({
+      hasVisibleButton: false,
+      highlightTabs: ['output'],
+    });
     expect(hasVisibleRibbonLocation('NEST', true, false, allTabs)).toBe(true);
     expect(getVisibleRibbonTargets('NEST', 'home', allTabs, true, false)).toEqual({
       hasVisibleButton: false,
-      highlightTabs: ['tools', 'output'],
+      highlightTabs: ['output', 'tools'],
     });
     expect(getVisibleRibbonTargets('NEST', 'output', allTabs, true, false)).toEqual({
       hasVisibleButton: true,
       highlightTabs: [],
     });
+
+    // GCODEOUT remains preview-gated
+    expect(hasVisibleRibbonLocation('GCODEOUT', false, false, coreTabs)).toBe(false);
+    expect(hasVisibleRibbonLocation('GCODEOUT', true, false, allTabs)).toBe(true);
 
     // AICHAT requires aiEnabled
     expect(hasVisibleRibbonLocation('AICHAT', true, false, allTabs)).toBe(false);

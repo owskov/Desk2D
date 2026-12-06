@@ -28,6 +28,7 @@ export const FEATURE_GRADUATION_POLICY: FeatureGraduationPolicy = 'testlab_and_o
 
 export type FeatureGroupId =
   | 'core_drafting'
+  | 'nesting_2d'
   | 'parametric_constraints'
   | 'cam_nesting'
   | 'symbol_library'
@@ -117,14 +118,25 @@ export const FEATURE_REGISTRY: readonly FeatureGroupSpec[] = [
     exclusiveRibbonTabs: ['parametric'],
   },
   {
+    id: 'nesting_2d',
+    label: '2D Sheet Nesting Studio',
+    summary: 'True-shape multi-sheet 2D nesting with multi-file DXF/DWG/SVG batch import, Excel-style parts spreadsheet, grain/rotation controls & per-sheet DXF export.',
+    tier: 'core',
+    l3TestLabVerified: true,
+    ownerApproved: true,
+    approvedAt: '2026-12-06',
+    flowDoc: 'test-lab/e2e/08-cad-workflows-e2e.mjs',
+    commands: ['NEST'],
+  },
+  {
     id: 'cam_nesting',
-    label: 'CAM, Nesting & Fabrication',
-    summary: '2D sheet nesting, kerf compensation, dog-bone/finger-joint/tab-slot joinery, cut list & G-code export.',
+    label: 'CAM & CNC Fabrication',
+    summary: 'Kerf compensation, dog-bone/finger-joint/tab-slot joinery, cut list, geometry doctor & G-code export.',
     tier: 'preview',
     l3TestLabVerified: false,
-    ownerApproved: true,
+    ownerApproved: false,
     commands: [
-      'NEST', 'GCODEOUT', 'KERFCOMP', 'DOGBONE', 'FINGERJOINT', 'TABSLOT', 'CUTLIST', 'GEOMDOCTOR',
+      'GCODEOUT', 'KERFCOMP', 'DOGBONE', 'FINGERJOINT', 'TABSLOT', 'CUTLIST', 'GEOMDOCTOR',
     ],
   },
   {

@@ -1,9 +1,9 @@
 {
-  "generatedAt": "2026-12-05T06:46:27.908Z",
+  "generatedAt": "2026-12-06T20:23:40.349Z",
   "totals": {
-    "declared": 277,
-    "v1Active": 276,
-    "v2Active": 277,
+    "declared": 279,
+    "v1Active": 278,
+    "v2Active": 279,
     "families": 11,
     "byFamily": {
       "draw": 28,
@@ -11,7 +11,7 @@
       "annotate": 34,
       "blocks": 22,
       "inquiry": 14,
-      "view": 20,
+      "view": 22,
       "settings": 30,
       "layers": 16,
       "file": 23,
@@ -20,7 +20,7 @@
     },
     "byMaturity": {
       "L0": 1,
-      "L1": 232,
+      "L1": 234,
       "L2": 26,
       "L3": 18
     }
@@ -3064,6 +3064,59 @@
         "level": "L2",
         "l1Engine": true,
         "l2UiChrome": true,
+        "l3Workflow": false
+      }
+    },
+    {
+      "canonicalName": "TEXTSCR",
+      "aliases": [
+        "CMDHIST",
+        "HISTORY"
+      ],
+      "label": "Command History",
+      "category": "view",
+      "v1Active": true,
+      "v2Active": true,
+      "entryPoints": [
+        "cli"
+      ],
+      "spacePolicy": {
+        "model": "supported",
+        "paper": "pan_no_op"
+      },
+      "inputPaths": [
+        "cli_coords"
+      ],
+      "oracleFamily": "view",
+      "maturity": {
+        "level": "L1",
+        "l1Engine": true,
+        "l2UiChrome": false,
+        "l3Workflow": false
+      }
+    },
+    {
+      "canonicalName": "GRAPHSCR",
+      "aliases": [],
+      "label": "Graphics Screen",
+      "category": "view",
+      "v1Active": true,
+      "v2Active": true,
+      "entryPoints": [
+        "cli"
+      ],
+      "spacePolicy": {
+        "model": "supported",
+        "paper": "pan_no_op"
+      },
+      "inputPaths": [
+        "cli_coords"
+      ],
+      "oracleFamily": "view",
+      "maturity": {
+        "level": "L1",
+        "l1Engine": true,
+        "l2UiChrome": false,
         "l3Workflow": false
       }
     },

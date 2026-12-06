@@ -1321,7 +1321,7 @@ const UnitsModal: React.FC<{
           </label>
           <p className="prop-hint" style={{ margin: '4px 0 6px' }}>
             By default Desk2D shows only verified Core 2D Drafting tools. Enable Preview Features to reveal
-            Parametric Constraints, CAM/Nesting, Symbol Palettes, CAD LISP, Compare/BOM, XREFs &amp; Power Tools
+            Parametric Constraints, CNC/CAM, Symbol Palettes, CAD LISP, Compare/BOM, XREFs &amp; Power Tools
             while their CAD workflows are being verified. Existing DWG/DXF drawings always open and save normally.
           </p>
           <details className="feature-gate-details">

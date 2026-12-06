@@ -1,6 +1,6 @@
 # Desk2D Feature Graduation & Soft Gate Policy
 
-Desk2D ships with a **clean Core 2D Drafting UI by default**. Specialized or non-core CAD features (Parametric Constraints, CAM/Nesting, Symbol Palettes, CAD LISP/Scripts, Compare/BOM, XREFs, GD&T/Tables, Power Tools, Sheet Sets) are soft-gated behind **Settings (`OPTIONS`) -> Show Preview / Experimental Features** until their interactive CAD workflow is documented and verified.
+Desk2D ships with a **clean Core 2D Drafting + 2D Sheet Nesting UI by default**. Specialized or non-core CAD features (Parametric Constraints, CNC/CAM Joinery & G-Code, Symbol Palettes, CAD LISP/Scripts, Compare/BOM, XREFs, GD&T/Tables, Power Tools, Sheet Sets) are soft-gated behind **Settings (`OPTIONS`) -> Show Preview / Experimental Features** until their interactive CAD workflow is documented and verified.
 
 ---
 

@@ -5,7 +5,8 @@ Desk2D follows a quality-first engineering rollout: ship a rock-solid core 2D CA
 ---
 
 ## Stable Core 2D Foundation *(Current)*
-- **Core 2D Drafting UI by default:** Clean, distraction-free Ribbon and command line controlled by [`src/libs/core/featureRegistry.ts`](./src/libs/core/featureRegistry.ts) (`core_drafting`), while advanced modules remain safely opt-in under **Settings (`OPTIONS`) → Show Preview / Experimental Features** (`docs/FEATURE_GRADUATION.md`).
+- **Core 2D Drafting UI & 2D Sheet Nesting by default:** Clean, distraction-free Ribbon and command line controlled by [`src/libs/core/featureRegistry.ts`](./src/libs/core/featureRegistry.ts) (`core_drafting` + graduated `nesting_2d`), while remaining specialized modules stay safely opt-in under **Settings (`OPTIONS`) → Show Preview / Experimental Features** (`docs/FEATURE_GRADUATION.md`).
+- **2D Sheet Nesting Studio (`nesting_2d` — graduated 2026-12-06):** Built-in true-shape multi-sheet 2D nesting (`NEST`) with multi-file DXF/DWG/SVG batch import, Excel-style parts spreadsheet, grain/rotation controls, and per-sheet DXF export directly in the default **Output** tab.
 - **Local-first distribution:**
   - Zero-install local browser edition at [desk2d.com/app/](https://desk2d.com/app/) (+ `/app/source/` GPL-3.0 corresponding source).
   - Windows x64 installer (`.exe` / `.msi`) and Click-and-Run portable ZIP on GitHub Releases.
@@ -14,7 +15,7 @@ Desk2D follows a quality-first engineering rollout: ship a rock-solid core 2D CA
 ## Gradual Feature Graduation
 Preview feature groups in [`src/libs/core/featureRegistry.ts`](./src/libs/core/featureRegistry.ts) graduate into the default UI **one group at a time** once they pass interactive UI polish and automated Test Lab L3 workflow verification (`l3TestLabVerified: true`, `ownerApproved: true`):
 
-- **CAM, Nesting & Fabrication** (`cam_nesting`: true-shape 2D `NEST`, `KERFCOMP`, `DOGBONE`, `FINGERJOINT`, `TABSLOT`, `CUTLIST`, `GEOMDOCTOR`, `GCODEOUT`)
+- **CAM & CNC Fabrication** (`cam_nesting`: `KERFCOMP`, `DOGBONE`, `FINGERJOINT`, `TABSLOT`, `CUTLIST`, `GEOMDOCTOR`, `GCODEOUT`)
 - **Parametric & 2D Constraints** (`parametric_constraints`: `GEOMCONSTRAINT`, `DIMCONSTRAINT`, `PARAMETERS`, `DOFCHECK`)
 - **Symbol Library & Smart Domain Tools** (`symbol_library`: `TOOLPALETTES`, `WALLOPENING`, `ROOMTAG`, `WIRECONNECT`)
 - **Block Editor, Attributes & XREFs** (`advanced_blocks_xref`: `BEDIT`, `DYNBLOCKEDITOR`, `ATTDEF`, `XREF`)

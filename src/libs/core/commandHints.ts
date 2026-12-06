@@ -101,7 +101,7 @@ const COMMAND_DISPLAY_NAMES: Readonly<Record<string, string>> = {
   CANNOSCALE: 'CAnnoScale',
   DATALINK: 'DataLink',
   APPLOAD: 'AppLoad',
-  AICHAT: 'AIChat',
+  ...((typeof __FREE2DCAD_ENABLE_AI__ !== 'undefined' ? __FREE2DCAD_ENABLE_AI__ : true) ? { AICHAT: 'AIChat' } : {}),
   ALIASEDIT: 'AliasEdit',
   TXTEXP: 'TxtExp',
   TCASE: 'TCase',
@@ -173,10 +173,14 @@ export const RIBBON_COMMAND_LOCATIONS: Readonly<Record<string, readonly RibbonCo
   OPTIONS: [{ location: 'qat' }],
   HELP: [{ location: 'qat' }],
   FEEDBACK: [{ location: 'qat' }],
-  AICHAT: [
-    { location: 'qat', requiresAi: true },
-    { location: 'tools', feature: 'automation_scripting', requiresAi: true },
-  ],
+  ...((typeof __FREE2DCAD_ENABLE_AI__ !== 'undefined' ? __FREE2DCAD_ENABLE_AI__ : true)
+    ? {
+        AICHAT: [
+          { location: 'qat', requiresAi: true },
+          { location: 'tools', feature: 'automation_scripting', requiresAi: true },
+        ],
+      }
+    : {}),
 
   // Home — Draw
   LINE: [{ location: 'home' }],
@@ -329,8 +333,8 @@ export const RIBBON_COMMAND_LOCATIONS: Readonly<Record<string, readonly RibbonCo
   COUNT: [{ location: 'tools', feature: 'compare_data_qa' }],
   DATAEXTRACTION: [{ location: 'tools', feature: 'compare_data_qa' }],
   NEST: [
-    { location: 'tools', feature: 'cam_nesting' },
-    { location: 'output', feature: 'cam_nesting' },
+    { location: 'output', feature: 'nesting_2d' },
+    { location: 'tools', feature: 'nesting_2d' },
   ],
   AUDIT: [{ location: 'tools', feature: 'compare_data_qa' }],
   BLEND: [{ location: 'tools', feature: 'regions_boolean_curves' }],
