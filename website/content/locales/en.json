@@ -252,7 +252,7 @@
         "label": "Electrical & controls",
         "kicker": "Electrical schematics & panels",
         "title": "Schematics with symbol blocks, smart wires and BOM schedules.",
-        "body": "Build from 69+ built-in symbols or author dynamic blocks. Connect block pins with WIRECONNECT so orthogonal wires reroute when you move symbols, auto-number wire nets (AUTOWIRENUM), and pull schedules into live WORKSHEET tables.",
+        "body": "Build from 56+ built-in symbols and parametric ISO parts or author dynamic blocks. Connect block pins with WIRECONNECT so orthogonal wires reroute when you move symbols, auto-number wire nets (AUTOWIRENUM), and pull schedules into live WORKSHEET tables.",
         "imgThumb": "/media/ind-elec-960.webp",
         "imgFull": "/media/ind-elec-1440.webp",
         "imgW": 1440,

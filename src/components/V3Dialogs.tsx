@@ -67,6 +67,7 @@ import {
 } from '@parametric/index';
 import { evaluateFieldText, HostHistoryState, refreshDocumentFields, runAutoLisp, runCadScript, UndoControlMode } from '@scripting/index';
 import { SymbolLibraryBrowser } from './V4Dialogs';
+import type { StandardPartKind } from '@niche/index';
 
 export type V3DialogName =
   | 'parameters'
@@ -122,6 +123,7 @@ export interface V3DialogsProps {
   onStartPlaceSymbol?: (block: BlockDefinition, displayName: string, scale: number, rotDeg: number) => void;
   onStartConstrainPick?: (spec: InteractiveConstraintPickSpec, preselectedIds?: readonly string[]) => void;
   onOpenSymbolLibrary?: () => void;
+  onOpenStandardParts?: (kind?: StandardPartKind) => void;
   onOpenCreateBlock?: () => void;
   activeBeditBlock?: string | null;
   exportDoc?: CadDocument;
@@ -1021,6 +1023,7 @@ const PalettesModal: React.FC<V3DialogsProps> = ({
   onCommitDoc,
   onLog,
   onStartPlaceSymbol,
+  onOpenStandardParts,
 }) => {
   return (
     <>
@@ -1031,6 +1034,7 @@ const PalettesModal: React.FC<V3DialogsProps> = ({
       <div className="modal-body">
         <SymbolLibraryBrowser
           doc={doc}
+          onOpenStandardParts={onOpenStandardParts}
           onSaveFolder={(name) => {
             if (doc.activeTraceId) {
               onLog(['TRACE mode active: exit Trace before saving custom symbol palette folders.']);

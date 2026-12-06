@@ -637,9 +637,9 @@
         {
           "featureGroups": ["symbol_library"],
           "en": {
-            "cap": "Searchable built-in symbol library (69+ symbols)",
+            "cap": "Searchable built-in symbol library (56+ symbols + ISO M3–M24 parts)",
             "cells": [
-              ["auto", "Full", "69+ built-in vector symbols + custom folders & live Preview Scale"],
+              ["auto", "Full", "56+ built-in vector symbols, parametric ISO M3–M24 parts & gears + custom folders"],
               ["part", "Basic", "Small default library + local folders"],
               ["part", "Partial", "Part Library Browser + separate downloadable packs"],
               ["part", "Partial", "Tool Palettes & DesignCenter with sample blocks"],
@@ -647,9 +647,9 @@
             ]
           },
           "da": {
-            "cap": "Søgbart indbygget symbolbibliotek (69+ symboler)",
+            "cap": "Søgbart indbygget symbolbibliotek (56+ symboler + ISO M3–M24 dele)",
             "cells": [
-              ["auto", "Fuld", "69+ indbyggede vektor-symboler + bruger-mapper & preview-skalering"],
+              ["auto", "Fuld", "56+ indbyggede vektor-symboler, parametriske ISO M3–M24 dele & tandhjul + bruger-mapper"],
               ["part", "Basis", "Lille standardbibliotek + lokale mapper"],
               ["part", "Delvis", "Part Library Browser + separate symbolpakker"],
               ["part", "Delvis", "Tool Palettes & DesignCenter med eksempelblokke"],

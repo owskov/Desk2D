@@ -160,12 +160,12 @@
       "commands": ["GEOMCONSTRAINT", "DIMCONSTRAINT", "PARAMETERS", "DOFCHECK", "DYNBLOCKEDITOR"],
       "en": {
         "title": "2D parametric constraints & visual dynamic blocks",
-        "summary": "Drive 2D geometry with geometric/dimensional constraints and formula parameters backed by a rollback-safe solver and DOFCHECK status, plus visual Dynamic Block authoring and 69+ built-in symbols.",
+        "summary": "Drive 2D geometry with geometric/dimensional constraints and formula parameters backed by a rollback-safe solver and DOFCHECK status, plus visual Dynamic Block authoring, 56+ built-in symbols, and parametric ISO M3–M24 parts.",
         "audience": "AutoCAD LT switchers & engineers"
       },
       "da": {
         "title": "Parametriske 2D-bindinger & visuelle dynamiske blokke",
-        "summary": "Styr 2D-geometri med geometriske/dimensionelle bindinger og formler med rollback-sikker solver og DOFCHECK-status, plus visuel Dynamic Block Editor og 69+ indbyggede symboler.",
+        "summary": "Styr 2D-geometri med geometriske/dimensionelle bindinger og formler med rollback-sikker solver og DOFCHECK-status, plus visuel Dynamic Block Editor, 56+ indbyggede symboler og parametriske ISO M3–M24 dele.",
         "audience": "AutoCAD LT-skiftere & ingeniører"
       }
     },

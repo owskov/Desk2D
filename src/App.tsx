@@ -6633,6 +6633,7 @@ export const App: React.FC = () => {
         }}
         blockCreateDraft={blockCreateDraft}
         onOpenSymbolLibrary={() => runCommandByName('TOOLPALETTES')}
+        onOpenStandardParts={(kind) => openModal('v5Studio', kind ? `stdpart:${kind}` : 'stdpart')}
         onOpenCreateBlock={() => runCommandByName('BLOCK')}
         onUpdateBlock={(oldName: string, nextBlock: BlockDefinition) => {
           if (doc.activeTraceId) {
@@ -6838,6 +6839,7 @@ export const App: React.FC = () => {
             });
           }}
           onStartPlaceSymbol={handleStartPlaceSymbol}
+          onOpenStandardParts={(kind) => openModal('v5Studio', kind ? `stdpart:${kind}` : 'stdpart')}
           onZoomExtents={handleZoomExtents}
           onZoomWindow={handleZoomWindow}
           onDownloadText={(fileName, content, mime = 'text/plain') => {
@@ -6877,8 +6879,21 @@ export const App: React.FC = () => {
           doc={doc}
           selectedIds={selectedIds}
           initialTab={((dialogTab?.split(':')[0]) as V5StudioTab | undefined) ?? 'trace'}
-          initialPartKind={dialogTab === 'stdpart:gear' ? 'din867-gear' : undefined}
+          initialPartKind={
+            dialogTab === 'stdpart:gear'
+              ? 'din867-gear'
+              : dialogTab?.startsWith('stdpart:')
+                ? (dialogTab.slice('stdpart:'.length) as
+                    | 'iso4017-bolt'
+                    | 'iso4032-nut'
+                    | 'iso7089-washer'
+                    | 'iso4762-shcs'
+                    | 'iso273-hole'
+                    | 'din867-gear')
+                : undefined
+          }
           uiLang={uiLang}
+          onStartPlaceSymbol={handleStartPlaceSymbol}
           onApplyDoc={(updater, logMsg, nextSel) => {
             if (doc.activeTraceId || doc.activeSpace !== 'model') return false;
             commitDocChange(updater, true, {

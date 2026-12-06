@@ -71,7 +71,13 @@ import { writeDxf } from '@dxf/index';
 import { exportDocumentToDwgModern, parseDwg } from '@dwg/index';
 import * as dwgReader from '@dwg/reader';
 import { CAM_TOOL_LIBRARY, exportDocumentToGcode, simulateGcodeToolpath } from '@cam/index';
-import { buildInvoluteGearVertices, buildStandardPartBlock, insertStandardPartInDocument } from '@niche/index';
+import {
+  buildInvoluteGearVertices,
+  buildStandardPartBlock,
+  insertStandardPartInDocument,
+  PARAMETRIC_STANDARD_PART_COUNT,
+  searchParametricStandardParts,
+} from '@niche/index';
 import { handleCommandInput, startCommand } from './commandRunner';
 
 function bytesToLatin1(bytes: Uint8Array): string {
@@ -833,9 +839,35 @@ describe('Desk2D v4.1 / v5.0 Competitor-Gap Suite (GAP-01 – GAP-15)', () => {
     const boltTop = buildStandardPartBlock({ kind: 'iso4017-bolt', size: 'M10', view: 'top' });
     expect(boltTop.name).toBe('ISO4017_M10_TOP');
     expect(boltTop.entities.length).toBeGreaterThanOrEqual(4);
+    expect(boltTop.attDefs?.every((a) => a.invisible === true)).toBe(true);
+    expect(boltTop.attDefs?.find((a) => a.tag === 'PART_NO')?.defaultValue).toBe('ISO4017-M10');
+    const boltHex = boltTop.entities.find((e) => e.type === 'polyline');
+    expect(boltHex?.type).toBe('polyline');
+    if (boltHex?.type === 'polyline') {
+      // ISO 4017 M10 width across flats s = 16 mm -> circumradius = 16 / sqrt(3)
+      expect(Math.hypot(boltHex.vertices[0].x, boltHex.vertices[0].y)).toBeCloseTo(16 / Math.sqrt(3), 4);
+    }
 
     const boltSide = buildStandardPartBlock({ kind: 'iso4017-bolt', size: 'M10', view: 'side', lengthMm: 40 });
     expect(boltSide.name).toBe('ISO4017_M10_L40_SIDE');
+
+    // Parametric Symbol Library search helper covers M3–M24 sizes, views, and keywords cleanly
+    const allParam = searchParametricStandardParts('');
+    expect(allParam.items).toHaveLength(PARAMETRIC_STANDARD_PART_COUNT);
+    const m10Search = searchParametricStandardParts('bolt m10');
+    expect(m10Search.effectiveSize).toBe('M10');
+    expect(m10Search.items[0]?.kind).toBe('iso4017-bolt');
+    expect(m10Search.items[0]?.block.name).toBe('ISO4017_M10_TOP');
+    const sideM16 = searchParametricStandardParts('side m16 nut');
+    expect(sideM16.effectiveSize).toBe('M16');
+    expect(sideM16.effectiveView).toBe('side');
+    expect(sideM16.items).toHaveLength(1);
+    expect(sideM16.items[0].block.name).toBe('ISO4032_M16_SIDE');
+    expect(searchParametricStandardParts('washer').items.map((i) => i.kind)).toEqual(['iso7089-washer']);
+    expect(searchParametricStandardParts('unbrako').items.map((i) => i.kind)).toEqual(['iso4762-shcs']);
+    expect(searchParametricStandardParts('counterbore').items.map((i) => i.kind)).toEqual(['iso273-hole']);
+    expect(searchParametricStandardParts('gear').items.map((i) => i.kind)).toEqual(['din867-gear']);
+    expect(searchParametricStandardParts('sofa').items).toHaveLength(0);
 
     const gearVerts = buildInvoluteGearVertices(2, 20, 20); // m=2, z=20 -> rp=20, ra=22, rf=17.5
     const maxR = Math.max(...gearVerts.map((v) => Math.hypot(v.x, v.y)));
@@ -846,7 +878,9 @@ describe('Desk2D v4.1 / v5.0 Competitor-Gap Suite (GAP-01 – GAP-15)', () => {
     const doc = createBlankDocument('GearBox', 'mm');
     const ins = insertStandardPartInDocument(doc, { kind: 'din867-gear', gearModule: 2, gearTeeth: 24, boreDiameter: 12, includeKeyway: true }, pt(50, 50));
     expect(ins.doc.blocks[ins.blockName]).toBeDefined();
-    expect(ins.doc.entities.some((e) => e.id === ins.insertId && e.type === 'insert')).toBe(true);
+    const placedGear = ins.doc.entities.find((e) => e.id === ins.insertId && e.type === 'insert');
+    expect(placedGear).toBeDefined();
+    expect(placedGear?.type === 'insert' && placedGear.attributes?.PART_NO).toBe('DIN867-M2-Z24');
   });
 
   it('GAP-15 & catalog hygiene: verifies cross-platform packaging config, POSIX launcher CSP, and command registration', () => {

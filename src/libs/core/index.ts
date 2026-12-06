@@ -9,6 +9,7 @@ export * from './samples';
 export * from './analysisOps';
 export * from './expressTools';
 export * from './blockOps';
+export * from './isoFasteners';
 export * from './symbolLibrary';
 export * from './precisionOps';
 export * from './annotationOps';
