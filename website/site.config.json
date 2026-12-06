@@ -15,9 +15,9 @@
     "gaMeasurementId": ""
   },
   "release": {
-    "version": "1.0.0-beta.4",
-    "date": "2026-12-05",
-    "publishedDate": "2026-12-05",
+    "version": "1.0.0-beta.5",
+    "date": "2026-12-06",
+    "publishedDate": "2026-12-06",
     "platform": "Windows 10/11 (x64)",
     "platformDa": "Windows 10/11 (x64)",
     "browserPlatform": "Chromium browsers (Windows, macOS, Linux)",
@@ -28,22 +28,22 @@
     "primary": {
       "label": "Windows Installer (x64)",
       "labelDa": "Windows-installationspakke (x64)",
-      "url": "https://github.com/owskov/Desk2D/releases/download/v1.0.0-beta.4/Desk2D-v1.0.0-beta.4-win-x64-setup.exe",
+      "url": "https://github.com/owskov/Desk2D/releases/download/v1.0.0-beta.5/Desk2D-v1.0.0-beta.5-win-x64-setup.exe",
       "redirectPath": "/dl/win-setup",
-      "fileName": "Desk2D-v1.0.0-beta.4-win-x64-setup.exe",
+      "fileName": "Desk2D-v1.0.0-beta.5-win-x64-setup.exe",
       "size": "3.1 MB",
-      "sha256Url": "https://github.com/owskov/Desk2D/releases/download/v1.0.0-beta.4/Desk2D-v1.0.0-beta.4-win-x64-setup.exe.sha256",
-      "sourceUrl": "https://github.com/owskov/Desk2D/releases/download/v1.0.0-beta.4/Desk2D-v1.0.0-beta.4-source.zip",
+      "sha256Url": "https://github.com/owskov/Desk2D/releases/download/v1.0.0-beta.5/Desk2D-v1.0.0-beta.5-win-x64-setup.exe.sha256",
+      "sourceUrl": "https://github.com/owskov/Desk2D/releases/download/v1.0.0-beta.5/Desk2D-v1.0.0-beta.5-source.zip",
       "sourceNote": "Corresponding source archive for the Windows release (GPL-3.0-or-later).",
       "sourceNoteDa": "Tilhørende kildearkiv til Windows-udgivelsen (GPL-3.0-or-later)."
     },
     "installer": {
       "label": "Portable ZIP (no install)",
       "labelDa": "Portabel ZIP (uden installation)",
-      "url": "https://github.com/owskov/Desk2D/releases/download/v1.0.0-beta.4/Desk2D-v1.0.0-beta.4-win-x64.zip",
+      "url": "https://github.com/owskov/Desk2D/releases/download/v1.0.0-beta.5/Desk2D-v1.0.0-beta.5-win-x64.zip",
       "redirectPath": "/dl/win-portable",
-      "sha256Url": "https://github.com/owskov/Desk2D/releases/download/v1.0.0-beta.4/Desk2D-v1.0.0-beta.4-win-x64.zip.sha256",
-      "sourceUrl": "https://github.com/owskov/Desk2D/releases/download/v1.0.0-beta.4/Desk2D-v1.0.0-beta.4-source.zip",
+      "sha256Url": "https://github.com/owskov/Desk2D/releases/download/v1.0.0-beta.5/Desk2D-v1.0.0-beta.5-win-x64.zip.sha256",
+      "sourceUrl": "https://github.com/owskov/Desk2D/releases/download/v1.0.0-beta.5/Desk2D-v1.0.0-beta.5-source.zip",
       "note": "Prefer zero install? Extract the Portable ZIP anywhere and double-click Desk2D.cmd.",
       "noteDa": "Vil du køre uden installation? Pak den portable ZIP ud hvor som helst og dobbeltklik på Desk2D.cmd."
     }

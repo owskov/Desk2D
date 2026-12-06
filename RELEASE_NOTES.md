@@ -1,35 +1,37 @@
-# Desk2D v1.0.0-beta.4 — Unified Nordisk Designsystem (NDS) v2.0 & Brand Release
+# Desk2D v1.0.0-beta.5 — 2D Sheet Nesting Studio (Graduated to Core) & Command Guidance
 
-**Release Date:** 2026-12-05  
-**Channel:** Public Beta (`v1.0.0-beta.4`)  
+**Release Date:** 2026-12-06  
+**Channel:** Public Beta (`v1.0.0-beta.5`)  
 **License:** GNU General Public License v3.0 or later (`GPL-3.0-or-later`)  
 **Platforms (all built from the exact same commit):**
-- **Windows x64 1-Click Installer (NSIS `.exe`, ~3.1 MB):** `Desk2D-v1.0.0-beta.4-win-x64-setup.exe` (also available as `.msi`)
-- **Windows x64 Portable ZIP (zero install):** `Desk2D-v1.0.0-beta.4-win-x64.zip`
-- **macOS (`.dmg`) & Linux (`.deb` / `.AppImage`):** `Desk2D-v1.0.0-beta.4-macos.dmg`, `Desk2D-v1.0.0-beta.4-linux-amd64.deb`, `Desk2D-v1.0.0-beta.4-linux-x86_64.AppImage`
+- **Windows x64 1-Click Installer (NSIS `.exe`, ~3.1 MB):** `Desk2D-v1.0.0-beta.5-win-x64-setup.exe` (also available as `.msi`)
+- **Windows x64 Portable ZIP (zero install):** `Desk2D-v1.0.0-beta.5-win-x64.zip`
+- **macOS (`.dmg`) & Linux (`.deb` / `.AppImage`):** `Desk2D-v1.0.0-beta.5-macos.dmg`, `Desk2D-v1.0.0-beta.5-linux-amd64.deb`, `Desk2D-v1.0.0-beta.5-linux-x86_64.AppImage`
 - **Browser Edition (Windows, macOS, Linux — Chromium browsers):** [https://desk2d.com/app/](https://desk2d.com/app/)
 
 ---
 
-## What's New in v1.0.0-beta.4
+## What's New in v1.0.0-beta.5
 
-### 1. New Unified Desk2D Brand & Icon Set
-- Introduced the new geometric chamfered **Desk2D** logo (with OSNAP diamond and drafting line) across the CAD interface, PWA manifest/icons (`apple-touch-icon`, standard & maskable `192`/`512`), native desktop icons (`.ico`, `.icns`, PNG), and `desk2d.com`.
+### 1. 2D Sheet Nesting Studio Graduated Out of Preview (`NEST`)
+- **Available by default** directly in **Output → 2D Nesting** (`NEST` / `NESTING`) and in the offline **F1 Help Center** — no Preview toggle required.
+- **Multi-File Batch Import & Parts Spreadsheet:** Import multiple `.dxf`, `.dwg`, `.svg`, or `.f2d` files at once and manage quantities, rotation angles, grain lock, and priorities in an Excel-style parts table.
+- **Clean CAD Output:** Background Web Worker true-shape multi-sheet nesting preserves internal bolt holes and exports clean per-sheet DXF cut files (or applies directly back to your drawing).
 
-### 2. Nordisk Designsystem (NDS) v2.0 App Skin
-- Updated the Desk2D workspace skin (`src/styles.css`) for calmer mineral surfaces, sharper 1px borders, and clearer hierarchy across both Dark and Light themes.
-- Verified with **Test Lab Suite 07** (5/5 PASS strict WCAG AA 4.5:1 contrast across both Dark and Light themes) and **Test Lab Suite 08** (5/5 PASS mouse-first CAD workflows across all 7 Ribbon tabs).
+### 2. Bidirectional Command Line ↔ Ribbon Learning Guidance
+- Typing commands or aliases highlights matching Ribbon/QAT buttons (with a subtle tab indicator when the tool lives on another tab), while clicking Ribbon buttons surfaces concise command & alias tips in the Command Line (configurable under **Settings / `OPTIONS`**).
 
-### 3. Redesigned Scandinavian Editorial Website (`desk2d.com`)
-- Rebuilt `desk2d.com` (English `/` and Danish `/da/`) on NDS v2.0 with automatic Light/Dark mode parity (*Nordisk Dagslys* / *Nordisk Skumring*), zero cookies, strict CSP, live `featureRegistry.ts` Preview/Core sync, and hardened uncached `/app/sw.js` instant updates.
+### 3. Expanded Command History (`F2`) & Core Drafting Polish
+- Press **F2** (or run `TEXTSCR` / `GRAPHSCR`) to toggle an expanded command history window.
+- Hardened autosave/BEDIT safety, spatial HATCH boundary detection, European decimal input, trackpad zoom, UTM precision, and user-confirmed diagnostic error reporting.
 
 ---
 
 ## Installation (Windows x64)
-- **Recommended (1-Click Installer):** Download `Desk2D-v1.0.0-beta.4-win-x64-setup.exe`, optionally verify against `.exe.sha256`, and double-click to install.
-- **Portable ZIP (No Install):** Download `Desk2D-v1.0.0-beta.4-win-x64.zip`, extract anywhere, and double-click `Desk2D.cmd`.
+- **Recommended (1-Click Installer):** Download `Desk2D-v1.0.0-beta.5-win-x64-setup.exe`, optionally verify against `.exe.sha256`, and double-click to install.
+- **Portable ZIP (No Install):** Download `Desk2D-v1.0.0-beta.5-win-x64.zip`, extract anywhere, and double-click `Desk2D.cmd`.
 
 ## GPL-3.0-or-later Corresponding Source & Feedback
-- **Release Source Archive:** `Desk2D-v1.0.0-beta.4-source.zip` (Desk2D source + pinned `@mlightcad/libredwg-web` & GNU LibreDWG upstream sources) + unified `SHA256SUMS.txt`.
+- **Release Source Archive:** `Desk2D-v1.0.0-beta.5-source.zip` (Desk2D source + pinned `@mlightcad/libredwg-web` & GNU LibreDWG upstream sources) + unified `SHA256SUMS.txt`.
 - **Browser Edition Source Archive:** [https://desk2d.com/app/source/](https://desk2d.com/app/source/)
 - **Bug Reports & Feature Requests:** In-app `⚑ Feedback` (`FEEDBACK`), [https://github.com/owskov/Desk2D/issues](https://github.com/owskov/Desk2D/issues), or [https://desk2d.com/feedback/](https://desk2d.com/feedback/)

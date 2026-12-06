@@ -7,12 +7,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- Placeholder for upcoming v1.x bug fixes and drafting improvements (see `docs/VERSIONING_AND_RELEASES.md`).
+
+## [1.0.0-beta.5] - 2026-12-06
+
+Unified Web (`/app/`) and Cross-Platform Desktop release (`.exe`, `.msi`, Portable ZIP, macOS `.dmg`, Linux `.deb`/`.AppImage`) built from the exact same commit — graduating **2D Sheet Nesting Studio (`NEST`)** out of Preview into the default Core UI.
+
 ### Added
+- **2D Sheet Nesting Studio Graduated to Core (`nesting_2d`):**
+  - `NEST` is no longer gated behind Preview / Experimental Features — it is now available by default under **Output → 2D Nesting**, in CLI autocomplete, and in the offline **F1 Help Center**.
+  - Added multi-file batch import (`.dxf`, `.dwg`, `.svg`, `.f2d`), an Excel-style parts spreadsheet (quantities, rotation steps, grain lock, priorities), background Web Worker true-shape nesting preserving internal holes, and clean per-sheet DXF export (with blind G-code export removed from Nesting Studio).
+- **Bidirectional Command Line ↔ Ribbon Learning Guidance (`commandHints.ts`, `commandLearningStore.ts`):**
+  - Typing a command or alias in the Command Line highlights the corresponding Ribbon/QAT button (with an off-tab indicator dot when on another tab), and clicking a Ribbon tool displays a calm inline alias hint in the Command Line. Opt-out persisted in Settings (`OPTIONS`).
+- **Expanded Command History Window (`F2` / `TEXTSCR` / `GRAPHSCR`):**
+  - Added an AutoCAD-style toggleable expanded command history drawer (`F2`).
 - **Ask before sending error reports:** after an unexpected error Desk2D offers to show and send a report; nothing is sent automatically.
-- **Cookie-free redirects on `desk2d.com`:** `/dl/<target>` download links and `/go/<channel>` campaign links (302 to a same-site page, no cookies or identifiers), so aggregate Cloudflare path counts show which downloads and channels are used.
+- **Website & Cookie-free Redirects on `desk2d.com`:** `/dl/<target>` download links and `/go/<channel>` campaign links (302 to a same-site page, no cookies or identifiers), multilingual YouTube guides, consent-gated cookie policy, and updated Hero / `/features/` / comparison matrix reflecting graduated 2D Nesting.
 
 ### Fixed
 - **Help (F1) and Status Bar only show released tools:** while Preview features are off, the Help Center no longer names Preview commands, Ribbon tabs or shortcuts (guides adapt or hide), and the Status Bar hides the `CONSTR` and `ISO` toggles unless the drawing already uses them.
+- **Core CAD & Rendering Hardening:** Hardened autosave/BEDIT flows, spatial HATCH boundary detection, European decimal comma input, trackpad zoom smoothness, and UTM coordinate precision.
 
 ## [1.0.0-beta.4] - 2026-12-05
 
