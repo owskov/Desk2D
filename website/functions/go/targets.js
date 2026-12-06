@@ -48,6 +48,12 @@ export const CAMPAIGN_TARGETS = Object.freeze({
   'yt-tiles-da': '/da/',
   'yt-polyline': '/',
   'yt-polyline-da': '/da/',
+  'yt-points': '/',
+  'yt-points-da': '/da/',
+  'yt-units': '/',
+  'yt-units-da': '/da/',
+  'yt-select': '/',
+  'yt-select-da': '/da/',
   // Facebook groups (Danish)
   'fb': '/da/',
   'fb-laser': '/da/',
