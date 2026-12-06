@@ -204,7 +204,7 @@ try {
     await wait(2500);
     window.scrollTo(0, 0);
   })()`);
-  await expectPage('Site', `${BASE}/`, 200, 'Free, open-source 2D CAD');
+  await expectPage('Site', `${BASE}/`, 200, '2D CAD in your browser');
   // Every lightbox opens and shows its full-size image (its requests are part of the checks below)
   const boxes = await evaluate(`(async () => {
     const wait = (ms) => new Promise((r) => setTimeout(r, ms));

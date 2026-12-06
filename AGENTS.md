@@ -35,11 +35,11 @@
 
 ## 3. Website (`website/`) Privacy, CSP & GPL Source Gates
 
-- `desk2d.com` is a **zero-cookie, zero-tracking, strict-CSP** static site hosted on Cloudflare Pages.
-- Never add third-party scripts, external fonts, analytics, cookies, or `localStorage` usage to marketing pages.
+- `desk2d.com` is a **strict-CSP, consent-gated** static site hosted on Cloudflare Pages (`/` & `/da/`, plus `/cookies/` & `/da/cookies/`).
+- Never add third-party ad pixels, external fonts, or unconsented tracking scripts; first-party website analytics (`/api/track` + `d2d_sid`) must remain strictly gated behind explicit cookie consent (`d2d_consent`), while `/app/` remains 100% local-first and zero-tracking.
 - Publishing the online browser edition (`/app/`) via `npm run build:all` inside `website/` requires a **clean git working tree** outside `website/` so `/app/source/` matches the exact built commit (GPL-3.0 corresponding source).
 - `/app/sw.js` must always be served uncached (`Cache-Control: no-cache, no-store, must-revalidate` and `CDN-Cache-Control: no-store`, enforced by `website/build.mjs`) and the Cloudflare zone's Browser Cache TTL must stay on **Respect Existing Headers** so returning visitors never stay stuck on a stale Service Worker.
-- Always run `npm run test:audit` and `npm run test:feedback` inside `website/` after website changes, and run `npm run release:verify-live -- --expect-commit $(git rev-parse HEAD)` after every production deploy to verify the live `/app/` version, commit SHA, and `/app/sw.js` headers.
+- Always run `npm run test:audit`, `npm run test:feedback`, and `npm run test:track` inside `website/` after website changes, and run `npm run release:verify-live -- --expect-commit $(git rev-parse HEAD)` after every production deploy to verify the live `/app/` version, commit SHA, and `/app/sw.js` headers.
 
 ---
 

@@ -19,11 +19,11 @@ const siteRuleLast = (t) => {
   return `${blocks.filter((b) => b !== site).join('\n').trimEnd()}\n\n${site}`;
 };
 const variants = {
-  'duplicate connect-src in site policy': orig.replace("connect-src 'none';", "connect-src 'none'; connect-src *;"),
+  'duplicate connect-src in site policy': orig.replace("connect-src 'self';", "connect-src 'self'; connect-src *;"),
   'site script-src unsafe-inline': orig.replace("script-src 'self'; style-src 'self'; img-src 'self'", "script-src 'self' 'unsafe-inline'; style-src 'self'; img-src 'self'"),
   'Set-Cookie header': orig.replace('X-Content-Type-Options: nosniff', 'X-Content-Type-Options: nosniff\n  Set-Cookie: a=b'),
   'weaker CSP on one real media file': `${orig.trimEnd()}\n\n/media/og-card.png\n  ! Content-Security-Policy\n  Content-Security-Policy: default-src *\n`,
-  'feedback connect-src widened to another origin': orig.replace("connect-src 'self'; manifest-src 'none';", "connect-src 'self' https://evil.example; manifest-src 'none';"),
+  'feedback connect-src widened to another origin': orig.replace("media-src 'none'; font-src 'self'; connect-src 'self'; manifest-src 'none';", "media-src 'none'; font-src 'self'; connect-src 'self' https://evil.example; manifest-src 'none';"),
 };
 if (hasAppDemo) {
   variants['/* rule moved to the end'] = siteRuleLast(orig);
@@ -91,6 +91,21 @@ try {
     if (r.status === 0 || !reason) ok = false;
   }
   fs.writeFileSync(fbJs, origFbJs);
+
+  const anJs = path.join(work, 'src', 'assets', 'analytics.js');
+  const origAnJs = fs.readFileSync(anJs, 'utf8');
+  for (const [name, line, word] of [
+    ['analytics.js localStorage', 'void localStorage;', 'uses localStorage'],
+    ['analytics.js off-site fetch', "fetch('https://evil.example/collect');", 'contains an absolute URL'],
+    ['analytics.js unlisted same-origin path', "fetch('/api/other');", 'not a published file'],
+  ]) {
+    fs.writeFileSync(anJs, `${origAnJs}\n${line}\n`);
+    const r = spawnSync(process.execPath, ['build.mjs'], { cwd: work, encoding: 'utf8' });
+    const reason = `${r.stdout}${r.stderr}`.split(/\r?\n/).find((l) => l.includes(word)) || '';
+    console.log(`${r.status !== 0 && reason ? '✔ rejected' : '✖ NOT REJECTED BY THE AUDIT'}: ${name}${reason ? ` — ${reason.trim().slice(0, 100)}` : ''}`);
+    if (r.status === 0 || !reason) ok = false;
+  }
+  fs.writeFileSync(anJs, origAnJs);
 
   // Content variant: lightbox pointing to an unpublished media file
   const enLocale = path.join(work, 'content', 'locales', 'en.json');
@@ -335,10 +350,11 @@ try {
   fs.writeFileSync(enLocalePath, origEnForHero);
 
   // Render & JSON-LD exclusivity matrix across all 4 channel states x 2 languages (EN + DA)
-  const { makeJsonLd, renderHomePage, renderFeaturesPage, renderChangelogPage } = await import('./render-pages.mjs');
+  const { makeJsonLd, renderHomePage, renderFeaturesPage, renderChangelogPage, renderCookiesPage } = await import('./render-pages.mjs');
   const featuresData = JSON.parse(origFeat);
   const releasesData = JSON.parse(origRel);
   const videosData = JSON.parse(fs.readFileSync(path.join(work, 'content', 'videos.json'), 'utf8'));
+  const youtubeData = JSON.parse(fs.readFileSync(path.join(work, 'content', 'youtube.json'), 'utf8'));
   const compareData = JSON.parse(fs.readFileSync(path.join(work, 'content', 'compare.json'), 'utf8'));
   const locales = {
     en: JSON.parse(origEn),
@@ -375,13 +391,17 @@ try {
       const hJson = makeJsonLd({ lang, slug: '', t, config: c, vars, featuresData });
       const fJson = makeJsonLd({ lang, slug: 'features', t, config: c, vars, featuresData });
       const chJson = makeJsonLd({ lang, slug: 'changelog', t, config: c, vars, featuresData });
-      const h = renderHomePage({ t, lang, config: c, vars, featuresData, videosData, compareData, jsonLdTag: hJson });
+      const ckJson = makeJsonLd({ lang, slug: 'cookies', t, config: c, vars, featuresData });
+      const h = renderHomePage({ t, lang, config: c, vars, featuresData, videosData, youtubeData, compareData, jsonLdTag: hJson });
       const f = renderFeaturesPage({ t, lang, config: c, vars, featuresData, jsonLdTag: fJson });
       const ch = renderChangelogPage({ t, lang, config: c, vars, releasesData: rels, jsonLdTag: chJson });
+      const ck = renderCookiesPage({ t, lang, config: c, vars, jsonLdTag: ckJson });
       const assert = (cond, msg) => { if (!cond) { console.log(`✖ render matrix (${stateName}/${lang}): ${msg}`); ok = false; } };
       const unreplaced = (s) => /\{\{(?!count\}\})/.test(s);
-      assert(!unreplaced(h) && !unreplaced(f) && !unreplaced(ch), 'unreplaced template token');
+      assert(!unreplaced(h) && !unreplaced(f) && !unreplaced(ch) && !unreplaced(ck), 'unreplaced template token');
       assert(h.includes(`<html lang="${lang}">`), 'missing html lang attribute');
+      assert(h.includes('id="videos"'), 'missing YouTube video guides section');
+      assert(ck.includes('d2d_consent') && ck.includes('d2d_sid'), 'cookie policy missing required cookie disclosures');
       if (stateName === 'pre-release') {
         assert(!h.includes('href="/app/"') && !h.includes('download>'), 'pre-release must not expose /app/ or ZIP download');
         assert(!hJson.includes('"datePublished"') && !hJson.includes('"downloadUrl"') && !hJson.includes('"installUrl"'), 'pre-release JSON-LD must omit live URLs and datePublished');

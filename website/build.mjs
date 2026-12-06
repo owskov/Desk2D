@@ -11,7 +11,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { effectiveHeaders, parseCsp, parseHeaders } from './tools/headers.mjs';
 import { acquireBuildLock } from './tools/build-lock.mjs';
-import { makeJsonLd, renderChangelogPage, renderFeaturesPage, renderFeedbackPage, renderHomePage } from './tools/render-pages.mjs';
+import { makeJsonLd, renderChangelogPage, renderCookiesPage, renderFeaturesPage, renderFeedbackPage, renderHomePage } from './tools/render-pages.mjs';
 
 const ROOT = path.dirname(fileURLToPath(import.meta.url));
 const REPO = path.resolve(ROOT, '..');
@@ -36,6 +36,7 @@ const config = JSON.parse(fs.readFileSync(path.join(ROOT, 'site.config.json'), '
 const featuresData = JSON.parse(fs.readFileSync(path.join(CONTENT, 'features.json'), 'utf8'));
 const releasesData = JSON.parse(fs.readFileSync(path.join(CONTENT, 'releases.json'), 'utf8'));
 const videosData = JSON.parse(fs.readFileSync(path.join(CONTENT, 'videos.json'), 'utf8'));
+const youtubeData = JSON.parse(fs.readFileSync(path.join(CONTENT, 'youtube.json'), 'utf8'));
 const compareData = JSON.parse(fs.readFileSync(path.join(CONTENT, 'compare.json'), 'utf8'));
 const locales = {
   en: JSON.parse(fs.readFileSync(path.join(CONTENT, 'locales', 'en.json'), 'utf8')),
@@ -295,6 +296,25 @@ for (const v of videosData.videos || []) {
     const loc = v[l];
     if (!loc || !String(loc.title || '').trim() || !String(loc.summary || '').trim() || !String(loc.figCap || '').trim() || !String(loc.aria || '').trim() || !Array.isArray(loc.steps) || loc.steps.length === 0) {
       fail(`content/videos.json: "${v.slug}" missing required ${l} metadata or steps`);
+    }
+  }
+}
+const VALID_YT_STATUS = new Set(['live', 'coming_soon']);
+const ytIds = new Set();
+for (const v of youtubeData.videos || []) {
+  if (!v.id || ytIds.has(v.id)) fail(`content/youtube.json: missing or duplicate id "${v.id}"`);
+  ytIds.add(v.id);
+  if (!VALID_YT_STATUS.has(v.status)) fail(`content/youtube.json: "${v.id}" must have status in [live, coming_soon]`);
+  if (v.status === 'live' && !/^[A-Za-z0-9_-]{8,20}$/.test(String(v.youtubeId || ''))) {
+    fail(`content/youtube.json: live video "${v.id}" must set a valid youtubeId`);
+  }
+  for (const cmd of v.commands || []) {
+    if (!commandSet.has(cmd)) fail(`content/youtube.json: "${v.id}" references unknown command "${cmd}" (not in commands.ts)`);
+  }
+  for (const l of ['en', 'da']) {
+    const loc = v[l];
+    if (!loc || !String(loc.kicker || '').trim() || !String(loc.title || '').trim() || !String(loc.summary || '').trim()) {
+      fail(`content/youtube.json: "${v.id}" missing required ${l} kicker/title/summary`);
     }
   }
 }
@@ -726,12 +746,15 @@ for (const f of ['favicon.svg', 'robots.txt']) fs.copyFileSync(path.join(SRC, f)
 const css = Buffer.from(minifyCss(fs.readFileSync(path.join(SRC, 'assets/styles.css'), 'utf8')));
 const js = fs.readFileSync(path.join(SRC, 'assets/main.js'));
 const fbJs = fs.readFileSync(path.join(SRC, 'assets/feedback.js'));
+const analyticsJs = fs.readFileSync(path.join(SRC, 'assets/analytics.js'));
 const cssName = `styles.${hash(css)}.css`;
 const jsName = `main.${hash(js)}.js`;
 const fbJsName = `feedback.${hash(fbJs)}.js`;
+const analyticsJsName = `analytics.${hash(analyticsJs)}.js`;
 fs.writeFileSync(path.join(DIST, 'assets', cssName), css);
 fs.writeFileSync(path.join(DIST, 'assets', jsName), js);
 fs.writeFileSync(path.join(DIST, 'assets', fbJsName), fbJs);
+fs.writeFileSync(path.join(DIST, 'assets', analyticsJsName), analyticsJs);
 
 const vars = { ...config, stats, _previewCommands: [...featureReg.previewCommands] };
 
@@ -739,7 +762,8 @@ function writePage(outRel, rawHtml) {
   let html = rawHtml
     .replaceAll('/assets/styles.css', `/assets/${cssName}`)
     .replaceAll('/assets/main.js', `/assets/${jsName}`)
-    .replaceAll('/assets/feedback.js', `/assets/${fbJsName}`);
+    .replaceAll('/assets/feedback.js', `/assets/${fbJsName}`)
+    .replaceAll('/assets/analytics.js', `/assets/${analyticsJsName}`);
   html = hashMedia(html);
   html = html.replace(/<!--(?!\[)[\s\S]*?-->/g, '').replace(/\n\s*\n+/g, '\n');
   if (/\{\{(?!count\}\})/.test(html)) fail(`Unreplaced template token in rendered page ${outRel}`);
@@ -751,15 +775,16 @@ function writePage(outRel, rawHtml) {
 for (const lang of ['en', 'da']) {
   const prefix = lang === 'da' ? 'da/' : '';
   const t = locales[lang];
-  writePage(`${prefix}index.html`, renderHomePage({ t, lang, config, vars, featuresData, videosData, compareData, jsonLdTag: makeJsonLd({ lang, slug: '', t, config, vars, featuresData }) }));
+  writePage(`${prefix}index.html`, renderHomePage({ t, lang, config, vars, featuresData, videosData, youtubeData, compareData, jsonLdTag: makeJsonLd({ lang, slug: '', t, config, vars, featuresData }) }));
   writePage(`${prefix}features/index.html`, renderFeaturesPage({ t, lang, config, vars, featuresData, videosData, jsonLdTag: makeJsonLd({ lang, slug: 'features', t, config, vars, featuresData }) }));
   writePage(`${prefix}changelog/index.html`, renderChangelogPage({ t, lang, config, vars, releasesData, jsonLdTag: makeJsonLd({ lang, slug: 'changelog', t, config, vars, featuresData }) }));
   writePage(`${prefix}feedback/index.html`, renderFeedbackPage({ t, lang, config, vars, jsonLdTag: makeJsonLd({ lang, slug: 'feedback', t, config, vars, featuresData }) }));
+  writePage(`${prefix}cookies/index.html`, renderCookiesPage({ t, lang, config, vars, jsonLdTag: makeJsonLd({ lang, slug: 'cookies', t, config, vars, featuresData }) }));
 }
 writePage('404.html', fs.readFileSync(path.join(SRC, '404.html'), 'utf8'));
 
 // Multilingual sitemap.xml with hreflang alternates
-const routes = ['', 'features/', 'changelog/', 'feedback/'];
+const routes = ['', 'features/', 'changelog/', 'feedback/', 'cookies/'];
 const sitemapEntries = [];
 for (const r of routes) {
   const enLoc = `${config.siteUrl}/${r}`;
@@ -935,6 +960,7 @@ for (const file of files.filter((f) => f.endsWith('.html'))) {
       if (/^(src|srcset|imagesrcset|href|poster|data|action|formaction|background|cite|manifest|xlink:href|data-[\w-]+)$/.test(k) && offSite(v)) {
         problems.push(`${rel(file)}: <${tag} ${k}="${v}"> points off-site`);
       } else if (/^(src|poster|data|action|formaction|background|manifest|xlink:href)$/.test(k) || (tag === 'link' && k === 'href') || /^data-(full|poster|poster-sm|src)$/.test(k) || (/^data-/.test(k) && /^[./]/.test(v))) {
+        if (k === 'data-track-endpoint' && v === '/api/track') continue;
         checkLocal(`${rel(file)}: <${tag} ${k}>`, v, urlOf(file));
       } else if (/^(srcset|imagesrcset)$/.test(k)) {
         for (const part of v.split(',')) checkLocal(`${rel(file)}: <${tag} ${k}>`, part.trim().split(/\s+/)[0], urlOf(file));
@@ -957,16 +983,27 @@ for (const file of files.filter((f) => f.endsWith('.css'))) {
 for (const file of files.filter((f) => f.endsWith('.js'))) {
   const name = rel(file);
   const isFeedbackScript = name === `assets/${fbJsName}`;
+  const isAnalyticsScript = name === `assets/${analyticsJsName}`;
   const text = fs.readFileSync(file, 'utf8');
   const apis = new Set(Array.from(text.matchAll(STORAGE_AND_NETWORK_APIS), (m) => m[1]));
   if (isFeedbackScript) apis.delete('fetch'); // feedback.js may POST to same-origin /api/feedback only
+  if (isAnalyticsScript) {
+    // analytics.js manages consent cookies (d2d_consent, d2d_sid) and sends consent-gated beacons to /api/track
+    apis.delete('cookie');
+    apis.delete('sendBeacon');
+    apis.delete('fetch');
+  }
   for (const api of apis) problems.push(`${name}: uses ${api}`);
-  if (COOKIE_ACCESS.test(text)) problems.push(`${name}: uses document.cookie`);
+  if (!isAnalyticsScript && COOKIE_ACCESS.test(text)) problems.push(`${name}: uses document.cookie`);
   for (const m of text.matchAll(/(["'`])(\/(?!\/)[^"'`\s]*)\1/g)) {
     if (isFeedbackScript && m[2] === '/api/feedback') continue;
+    if (isAnalyticsScript && m[2] === '/api/track') continue;
     checkLocal(`${name}: string`, m[2], urlOf(file));
   }
-  if (/(https?:|wss?:)?\/\/[a-z0-9-]+\.[a-z]/i.test(text.replace(/^\s*\/\/.*$/gm, ''))) problems.push(`${name}: contains an absolute URL`);
+  const urlCheckSrc = isAnalyticsScript
+    ? text.replaceAll('https://static.cloudflareinsights.com/beacon.min.js', '')
+    : text;
+  if (/(https?:|wss?:)?\/\/[a-z0-9-]+\.[a-z]/i.test(urlCheckSrc.replace(/^\s*\/\/.*$/gm, ''))) problems.push(`${name}: contains an absolute URL`);
 }
 
 const headers = fs.readFileSync(path.join(DIST, '_headers'), 'utf8');
@@ -994,10 +1031,10 @@ const allowed = (directives, allow, p) => {
 };
 const SITE = {
   'default-src': "'none'", 'script-src': "'self'", 'style-src': "'self'", 'img-src': "'self'", 'media-src': "'self'", 'font-src': "'self'",
-  'connect-src': "'none'", 'manifest-src': "'none'", 'frame-src': "'none'", 'worker-src': "'none'", 'object-src': "'none'",
+  'connect-src': "'self'", 'manifest-src': "'none'", 'frame-src': "'none'", 'worker-src': "'none'", 'object-src': "'none'",
   'base-uri': "'none'", 'form-action': "'none'", 'frame-ancestors': "'none'",
 };
-const strictPaths = ['/', '/index.html', '/da/', '/features/', '/da/features/', '/changelog/', '/da/changelog/', '/404.html', '/no-such-page', '/assets/x.js', '/media/x.webp', '/fonts/x.woff2'];
+const strictPaths = ['/', '/index.html', '/da/', '/features/', '/da/features/', '/changelog/', '/da/changelog/', '/cookies/', '/da/cookies/', '/404.html', '/no-such-page', '/assets/x.js', '/media/x.webp', '/fonts/x.woff2'];
 if (demoUrl) strictPaths.push(`${demoUrl}no-such-page`, `${demoUrl}assets/x.js`, `${demoUrl}wasm/x.wasm`, `${demoUrl}source/`, `${demoUrl}source/index.html`);
 for (const p of strictPaths) {
   const d = policyOf(p);
@@ -1068,8 +1105,8 @@ const total = files.reduce((s, f) => s + fs.statSync(f).size, 0);
 console.log(`✔ Derived clean catalog stats from commands.ts: ${stats.commands} commands (${stats.coreCommands} core, ${stats.previewCommands} preview), ${stats.aliases} aliases`);
 console.log(`✔ Synced featureRegistry.ts (${featureReg.graduatedGroups.size} graduated, ${featureReg.previewGroups.size} preview groups; ${autoGatedCompareRows} compare rows, ${autoGatedTabs}/${locales.en.s2.tabs.length} trade tabs, ${autoGatedWishes}/${locales.en.s3.wishes.length} wishes, ${autoGatedVideos}/${(videosData.videos || []).length} videos auto-marked Preview/Experimental)`);
 if (appFiles.length) console.log(`✔ Online app published at ${demoUrl} (${appFiles.length} files)`);
-console.log(`✔ Built ${files.length} bilingual site files (EN + DA: home, /features/, /changelog/, /feedback/) into website/dist (${kb(total)} total)`);
-console.log('✔ Privacy audit passed: no third-party requests, no cookies, no web storage, no inline scripts/styles');
+console.log(`✔ Built ${files.length} bilingual site files (EN + DA: home, /features/, /changelog/, /feedback/, /cookies/) into website/dist (${kb(total)} total)`);
+console.log('✔ Security & consent audit passed: strict same-origin CSP, no third-party requests, no inline scripts/styles, consent-gated analytics');
 for (const w of warnings) console.log(`! ${w}`);
 
 fs.renameSync(DIST, FINAL);

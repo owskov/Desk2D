@@ -46,8 +46,7 @@ export function makeJsonLd({ lang, slug, t, config, vars, featuresData }) {
   const homeUrl = `${config.siteUrl}${lang === 'da' ? '/da/' : '/'}`;
   const pageCanonical = `${config.siteUrl}${lang === 'da' ? '/da' : ''}${slug ? `/${slug}/` : '/'}`;
   if (slug === '') {
-    const authorObj = { '@type': 'Person', name: config.author.name };
-    if (config.author?.profileUrl) authorObj.url = config.author.profileUrl;
+    const authorObj = { '@type': 'Organization', name: 'Desk2D', url: config.siteUrl };
     const osLabel = (hasDemo && hasDl)
       ? 'Windows 10, Windows 11, macOS, Linux (Chromium Web Browser)'
       : (hasDemo
@@ -96,7 +95,9 @@ export function makeJsonLd({ lang, slug, t, config, vars, featuresData }) {
       ? t.meta.featuresTitle
       : slug === 'feedback'
         ? t.meta.feedbackTitle
-        : t.meta.changelogTitle,
+        : slug === 'cookies'
+          ? t.meta.cookiesTitle
+          : t.meta.changelogTitle,
     vars,
   );
   const pageDesc = interpolate(
@@ -104,11 +105,19 @@ export function makeJsonLd({ lang, slug, t, config, vars, featuresData }) {
       ? t.meta.featuresDesc
       : slug === 'feedback'
         ? t.meta.feedbackDesc
-        : t.meta.changelogDesc,
+        : slug === 'cookies'
+          ? t.meta.cookiesDesc
+          : t.meta.changelogDesc,
     vars,
   );
-  const crumbName = slug === 'features' ? t.nav.features : slug === 'feedback' ? t.nav.feedback : t.nav.changelog;
-  const pageType = slug === 'feedback' ? 'ContactPage' : 'CollectionPage';
+  const crumbName = slug === 'features'
+    ? t.nav.features
+    : slug === 'feedback'
+      ? t.nav.feedback
+      : slug === 'cookies'
+        ? t.nav.cookies
+        : t.nav.changelog;
+  const pageType = slug === 'feedback' ? 'ContactPage' : (slug === 'cookies' ? 'WebPage' : 'CollectionPage');
   const graph = {
     '@context': 'https://schema.org',
     '@graph': [
@@ -194,7 +203,7 @@ function renderHead({ t, lang, slug, title, description, config, preloadHero, js
   <meta name="theme-color" media="(prefers-color-scheme: light)" content="#f8f5f1">
   <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#0c0f13">
   <meta name="color-scheme" content="light dark">
-  <meta name="referrer" content="no-referrer">
+  <meta name="referrer" content="${slug === 'feedback' ? 'no-referrer' : 'strict-origin-when-cross-origin'}">
   <meta property="og:type" content="website">
   <meta property="og:site_name" content="Desk2D">
   <meta property="og:locale" content="${esc(t.locale)}">
@@ -229,11 +238,11 @@ function renderHeader({ t, lang, slug, config }) {
   let mobileCtaLink = '';
   if (hasDemo && hasDl) {
     ctaHtml = `<a class="btn btn--sm btn--quiet topbar__download" href="${esc(anc('download'))}">${esc(t.nav.download)}</a>
-      <a class="btn btn--sm btn--primary topbar__launch" href="${esc(config.demo.url)}">${esc(t.nav.tryOnline)}</a>`;
-    mobileCtaLink = `<a href="${esc(config.demo.url)}">${esc(t.nav.tryOnline)}</a><a href="${esc(anc('download'))}">${esc(t.nav.download)}</a>`;
+      <a class="btn btn--sm btn--primary topbar__launch" href="${esc(config.demo.url)}" data-track-event="cta_launch_app" data-track-label="topbar">${esc(t.nav.tryOnline)}</a>`;
+    mobileCtaLink = `<a href="${esc(config.demo.url)}" data-track-event="cta_launch_app" data-track-label="mobile-menu">${esc(t.nav.tryOnline)}</a><a href="${esc(anc('download'))}">${esc(t.nav.download)}</a>`;
   } else if (hasDemo) {
-    ctaHtml = `<a class="btn btn--sm btn--primary topbar__launch" href="${esc(config.demo.url)}">${esc(t.nav.tryOnline)}</a>`;
-    mobileCtaLink = `<a href="${esc(config.demo.url)}">${esc(t.nav.tryOnline)}</a>`;
+    ctaHtml = `<a class="btn btn--sm btn--primary topbar__launch" href="${esc(config.demo.url)}" data-track-event="cta_launch_app" data-track-label="topbar">${esc(t.nav.tryOnline)}</a>`;
+    mobileCtaLink = `<a href="${esc(config.demo.url)}" data-track-event="cta_launch_app" data-track-label="mobile-menu">${esc(t.nav.tryOnline)}</a>`;
   } else if (hasDl) {
     ctaHtml = `<a class="btn btn--sm btn--primary topbar__launch" href="${esc(anc('download'))}">${esc(t.nav.download)}</a>`;
     mobileCtaLink = `<a href="${esc(anc('download'))}">${esc(t.nav.download)}</a>`;
@@ -252,6 +261,7 @@ function renderHeader({ t, lang, slug, config }) {
       </a>
       <nav class="topbar__nav" aria-label="${esc(t.nav.primaryAria)}">
         <a href="${esc(anc('familiar'))}">${esc(t.nav.workflow)}</a>
+        <a href="${esc(anc('videos'))}">${esc(t.nav.videos)}</a>
         <a href="${esc(anc('trades'))}">${esc(t.nav.trades)}</a>
         <a href="${esc(featuresHref)}"${slug === 'features' ? ' aria-current="page"' : ''}>${esc(t.nav.features)}</a>
         <a href="${esc(changelogHref)}"${slug === 'changelog' ? ' aria-current="page"' : ''}>${esc(t.nav.changelog)}</a>
@@ -260,7 +270,7 @@ function renderHeader({ t, lang, slug, config }) {
         <a href="${esc(feedbackHref)}"${slug === 'feedback' ? ' aria-current="page"' : ''}>${esc(t.nav.feedback)}</a>
       </nav>
       <div class="topbar__actions">
-        <a class="topbar__lang mono" href="${esc(otherHref)}" hreflang="${esc(t.otherLang)}" lang="${esc(t.otherLang)}">${esc(t.nav.langText)}</a>
+        <a class="topbar__lang mono" href="${esc(otherHref)}" hreflang="${esc(t.otherLang)}" lang="${esc(t.otherLang)}" data-track-event="lang_switch" data-track-label="${esc(t.otherLang)}">${esc(t.nav.langText)}</a>
         ${ctaHtml}
       </div>
       <details class="topbar__menu">
@@ -268,13 +278,14 @@ function renderHeader({ t, lang, slug, config }) {
         <nav class="topbar__menu-panel" aria-label="${esc(t.nav.sectionsAria)}">
           ${mobileCtaLink}
           <a href="${esc(anc('familiar'))}">${esc(t.nav.workflow)}</a>
+          <a href="${esc(anc('videos'))}">${esc(t.nav.videos)}</a>
           <a href="${esc(anc('trades'))}">${esc(t.nav.trades)}</a>
           <a href="${esc(featuresHref)}">${esc(t.nav.features)}</a>
           <a href="${esc(changelogHref)}">${esc(t.nav.changelog)}</a>
           <a href="${esc(anc('compare'))}">${esc(t.nav.compare)}</a>
           <a href="${esc(anc('faq'))}">${esc(t.nav.faq)}</a>
           <a href="${esc(feedbackHref)}">${esc(t.nav.feedback)}</a>
-          <a href="${esc(otherHref)}" hreflang="${esc(t.otherLang)}" lang="${esc(t.otherLang)}">${esc(t.otherLabel)}</a>
+          <a href="${esc(otherHref)}" hreflang="${esc(t.otherLang)}" lang="${esc(t.otherLang)}" data-track-event="lang_switch" data-track-label="${esc(t.otherLang)}">${esc(t.otherLabel)}</a>
         </nav>
       </details>
     </div>
@@ -286,16 +297,16 @@ function renderFooter({ t, lang, slug, config, vars, includeLightbox, extraScrip
   const featuresHref = pageUrl(lang, 'features');
   const changelogHref = pageUrl(lang, 'changelog');
   const feedbackHref = pageUrl(lang, 'feedback');
+  const cookiesHref = pageUrl(lang, 'cookies');
   const otherHref = pageUrl(t.otherLang, slug);
-  const authorLoc = lang === 'da' ? config.author.locationDa : config.author.locationEn;
   const hasDl = Boolean(config.downloads?.primary?.url);
   const hasDemo = Boolean(config.demo?.url);
   let startLinks = '';
   if (hasDemo && hasDl) {
-    startLinks = `<li><a href="${esc(config.demo.url)}">${esc(t.nav.tryOnline)}</a></li>
+    startLinks = `<li><a href="${esc(config.demo.url)}" data-track-event="cta_launch_app" data-track-label="footer">${esc(t.nav.tryOnline)}</a></li>
         <li><a href="${esc(home)}#download">${esc(t.nav.download)}</a></li>`;
   } else if (hasDemo) {
-    startLinks = `<li><a href="${esc(config.demo.url)}">${esc(t.nav.tryOnline)}</a></li>`;
+    startLinks = `<li><a href="${esc(config.demo.url)}" data-track-event="cta_launch_app" data-track-label="footer">${esc(t.nav.tryOnline)}</a></li>`;
   } else if (hasDl) {
     startLinks = `<li><a href="${esc(home)}#download">${esc(t.nav.download)}</a></li>`;
   } else {
@@ -303,6 +314,8 @@ function renderFooter({ t, lang, slug, config, vars, includeLightbox, extraScrip
   }
 
   const sourceLinks = [];
+  sourceLinks.push(`<li><a href="${esc(cookiesHref)}">${esc(t.footer.cookiePolicy)}</a></li>`);
+  sourceLinks.push(`<li><button type="button" class="site-footer__btn" data-cookie-settings-open>${esc(t.footer.cookieSettings)}</button></li>`);
   if (hasDemo && config.demo?.sourceUrl) {
     sourceLinks.push(`<li><a href="${esc(config.demo.sourceUrl)}"${config.demo.sourceUrl.startsWith('http') ? ' rel="noopener"' : ''}>${esc(t.footer.browserSourceCode)}</a></li>`);
   }
@@ -315,9 +328,6 @@ function renderFooter({ t, lang, slug, config, vars, includeLightbox, extraScrip
   const issueLink = config.links?.issues
     ? `<li><a href="${esc(config.links.issues)}" rel="noopener">${esc(t.footer.reportIssue)}</a></li>`
     : '';
-  const contactLink = config.author?.contactEmail
-    ? `<li><a href="mailto:${esc(config.author.contactEmail)}">${esc(interpolate(t.footer.contact, vars))}</a></li>`
-    : (config.author?.profileUrl ? `<li><a href="${esc(config.author.profileUrl)}" rel="noopener">${esc(interpolate(t.footer.contact, vars))}</a></li>` : '');
 
   const lightboxHtml = includeLightbox
     ? `\n  <dialog class="lightbox" aria-label="${esc(t.lightbox.aria)}">
@@ -328,6 +338,55 @@ function renderFooter({ t, lang, slug, config, vars, includeLightbox, extraScrip
   </dialog>`
     : '';
 
+  const cb = t.cookieBanner;
+  const trackEndpoint = config.analytics?.endpoint || '/api/track';
+  const cfTokenAttr = config.analytics?.cloudflareBeaconToken
+    ? ` data-cf-token="${esc(config.analytics.cloudflareBeaconToken)}"`
+    : '';
+  const cookieUiHtml = `
+  <aside class="cookie-banner" role="region" aria-label="${esc(cb.ariaLabel)}" data-cookie-banner data-track-endpoint="${esc(trackEndpoint)}"${cfTokenAttr} hidden>
+    <div class="container cookie-banner__inner">
+      <div class="cookie-banner__copy">
+        <p class="cookie-banner__title">${esc(cb.title)}</p>
+        <p class="cookie-banner__text">${esc(cb.body)} <a href="${esc(cookiesHref)}">${esc(cb.policyLink)}</a></p>
+      </div>
+      <div class="cookie-banner__actions">
+        <button type="button" class="btn btn--sm btn--quiet" data-consent-decline>${esc(cb.necessaryBtn)}</button>
+        <button type="button" class="btn btn--sm btn--primary" data-consent-accept>${esc(cb.acceptBtn)}</button>
+      </div>
+    </div>
+  </aside>
+  <dialog class="cookie-dialog" aria-labelledby="cookie-dialog-title">
+    <div class="cookie-dialog__head">
+      <h2 id="cookie-dialog-title">${esc(cb.settingsTitle)}</h2>
+      <form method="dialog"><button class="cookie-dialog__close" aria-label="${esc(cb.closeAria)}">✕</button></form>
+    </div>
+    <p class="cookie-dialog__desc">${esc(cb.settingsDesc)}</p>
+    <div class="cookie-dialog__list">
+      <div class="cookie-dialog__item">
+        <div>
+          <h3>${esc(cb.necessaryTitle)}</h3>
+          <p>${esc(cb.necessaryDesc)}</p>
+        </div>
+        <span class="tag mono">${esc(cb.necessaryBadge)}</span>
+      </div>
+      <div class="cookie-dialog__item">
+        <div>
+          <h3><label for="cookie-analytics-toggle">${esc(cb.analyticsTitle)}</label></h3>
+          <p>${esc(cb.analyticsDesc)}</p>
+        </div>
+        <label class="cookie-toggle">
+          <input id="cookie-analytics-toggle" type="checkbox">
+          <span class="cookie-toggle__track" aria-hidden="true"></span>
+        </label>
+      </div>
+    </div>
+    <div class="cookie-dialog__foot">
+      <a class="mono cookie-dialog__policy" href="${esc(cookiesHref)}">${esc(cb.policyLink)}</a>
+      <button type="button" class="btn btn--sm btn--primary" data-cookie-settings-save>${esc(cb.saveBtn)}</button>
+    </div>
+  </dialog>`;
+
   return `  <footer class="site-footer">
     <div class="container">
       <div class="site-footer__grid">
@@ -337,14 +396,14 @@ function renderFooter({ t, lang, slug, config, vars, includeLightbox, extraScrip
             <span class="site-footer__word">Desk<span class="site-footer__word-accent">2D</span></span>
           </a>
           <p class="site-footer__tagline">${esc(t.footer.tagline)}</p>
-          <p class="site-footer__meta mono">${esc(config.author.name)} · ${esc(authorLoc)} · v${esc(config.release.version)} · ${esc(config.release.date)}</p>
-          <p class="site-footer__meta mono">${esc(config.release.license)} · ${esc(t.footer.cookies)}: 0 · ${esc(t.footer.price)}: ${esc(t.footer.priceVal)}</p>
+          <p class="site-footer__meta mono">v${esc(config.release.version)} · ${esc(config.release.date)}</p>
         </div>
         <nav class="site-footer__col" aria-label="${esc(t.a11y.footerNav)}">
           <h2 class="site-footer__heading mono">${esc(t.nav.features)}</h2>
           <ul class="site-footer__list">
             ${startLinks}
             <li><a href="${esc(home)}#familiar">${esc(t.nav.workflow)}</a></li>
+            <li><a href="${esc(home)}#videos">${esc(t.footer.videos)}</a></li>
             <li><a href="${esc(home)}#trades">${esc(t.nav.trades)}</a></li>
             <li><a href="${esc(home)}#compare">${esc(t.nav.compare)}</a></li>
           </ul>
@@ -363,21 +422,21 @@ function renderFooter({ t, lang, slug, config, vars, includeLightbox, extraScrip
           <ul class="site-footer__list">
             ${sourceLinks.join('\n            ')}
             ${issueLink}
-            ${contactLink}
           </ul>
         </nav>
         <nav class="site-footer__col" aria-label="${esc(t.otherLabel)}">
           <h2 class="site-footer__heading mono">${esc(t.otherLabel)}</h2>
           <ul class="site-footer__list">
-            <li><a href="${esc(otherHref)}" hreflang="${esc(t.otherLang)}" lang="${esc(t.otherLang)}">${esc(t.otherLabel)}</a></li>
+            <li><a href="${esc(otherHref)}" hreflang="${esc(t.otherLang)}" lang="${esc(t.otherLang)}" data-track-event="lang_switch" data-track-label="${esc(t.otherLang)}">${esc(t.otherLabel)}</a></li>
             <li><a href="#top">${esc(t.footer.backTop)}</a></li>
           </ul>
         </nav>
       </div>
       <p class="site-footer__legal">${esc(interpolate(t.footer.legal, vars))}</p>
     </div>
-  </footer>${lightboxHtml}
-  <script src="/assets/main.js" defer></script>${extraScripts}
+  </footer>${lightboxHtml}${cookieUiHtml}
+  <script src="/assets/main.js" defer></script>
+  <script src="/assets/analytics.js" defer></script>${extraScripts}
 </body>
 </html>`;
 }
@@ -445,13 +504,14 @@ function bandIndex(num, tag, titleId, title, lede, extra = '') {
         </div>`;
 }
 
-export function renderHomePage({ t, lang, config, vars, featuresData, videosData, compareData, jsonLdTag }) {
+export function renderHomePage({ t, lang, config, vars, featuresData, videosData, youtubeData = { channel: { url: '' }, videos: [] }, compareData, jsonLdTag }) {
   const I = (s) => esc(interpolate(s, vars));
   const hasDl = Boolean(config.downloads?.primary?.url);
   const hasDemo = Boolean(config.demo?.url);
   const isLive = hasDl || hasDemo;
   const featuresHref = pageUrl(lang, 'features');
   const changelogHref = pageUrl(lang, 'changelog');
+  const cookiesHref = pageUrl(lang, 'cookies');
 
   const featuredCandidates = featuresData.items
     .map((item, idx) => ({ item, idx }))
@@ -464,11 +524,11 @@ export function renderHomePage({ t, lang, config, vars, featuresData, videosData
   let heroActions = '';
   if (hasDemo && hasDl) {
     heroActions = `
-          <a class="btn btn--primary btn--lg" href="${esc(config.demo.url)}">${APP_ICON} ${I(t.hero.ctaTry)}</a>
+          <a class="btn btn--primary btn--lg" href="${esc(config.demo.url)}" data-track-event="cta_launch_app" data-track-label="hero">${APP_ICON} ${I(t.hero.ctaTry)}</a>
           <a class="btn btn--quiet btn--lg" href="#download">${DL_ICON} ${I(t.hero.ctaDownload)}</a>`;
   } else if (hasDemo) {
     heroActions = `
-          <a class="btn btn--primary btn--lg" href="${esc(config.demo.url)}">${APP_ICON} ${I(t.hero.ctaTry)}</a>
+          <a class="btn btn--primary btn--lg" href="${esc(config.demo.url)}" data-track-event="cta_launch_app" data-track-label="hero">${APP_ICON} ${I(t.hero.ctaTry)}</a>
           <a class="btn btn--quiet btn--lg" href="${esc(featuresHref)}">${I(t.hero.ctaFeatures)}</a>`;
   } else if (hasDl) {
     heroActions = `
@@ -692,10 +752,81 @@ export function renderHomePage({ t, lang, config, vars, featuresData, videosData
   const soloLinks = [];
   if (config.links?.repository) soloLinks.push(`<a href="${esc(config.links.repository)}" rel="noopener">${esc(t.s6.linksRepo)}</a>`);
   if (config.links?.issues) soloLinks.push(`<a href="${esc(config.links.issues)}" rel="noopener">${esc(t.s6.linksIssues)}</a>`);
-  if (config.author?.contactEmail) soloLinks.push(`<a href="mailto:${esc(config.author.contactEmail)}">${I(t.s6.linksContact)}</a>`);
-  if (config.author?.profileUrl) soloLinks.push(`<a href="${esc(config.author.profileUrl)}" rel="noopener">${I(t.s6.linksProfile)}</a>`);
   const soloLinksHtml = soloLinks.length
     ? `<nav class="solo-links mono" aria-label="${esc(t.s6.linksHeading)}">${soloLinks.join(' <span aria-hidden="true">·</span> ')}</nav>`
+    : '';
+
+  // YouTube video guides showcase (data-driven via content/youtube.json, zero embeds/third-party requests)
+  const ytVideos = youtubeData?.videos || [];
+  const ytFeatured = ytVideos.find((v) => v.featured) || ytVideos[0] || null;
+  const ytGridItems = ytVideos.filter((v) => v !== ytFeatured);
+  const YT_PLAY_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8.5 6.2v11.6L18.2 12 8.5 6.2Z" fill="currentColor"/></svg>';
+  const YT_CLOCK_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M12 7.5V12l3.2 2" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+
+  const renderYtCard = (v, isFeatured) => {
+    const loc = v[lang];
+    const isLiveVid = v.status === 'live' && Boolean(v.youtubeId);
+    const ytHref = isLiveVid ? `https://www.youtube.com/watch?v=${encodeURIComponent(v.youtubeId)}` : '';
+    const cmdsHtml = Array.isArray(v.commands) && v.commands.length
+      ? `<ul class="cmd-tags mono" aria-label="${esc(t.a11y.commands)}">${v.commands.map((c) => `<li>${esc(c)}</li>`).join('')}</ul>`
+      : '';
+    const posterSrcset = v.posterSm && v.posterSm !== v.poster
+      ? ` srcset="${esc(v.posterSm)} 640w, ${esc(v.poster)} ${v.posterW}w" sizes="${isFeatured ? '(min-width: 900px) 520px, 100vw' : '(min-width: 900px) 360px, 100vw'}"`
+      : '';
+    const thumbInner = `
+            <div class="yt-thumb">
+              <img src="${esc(v.poster)}"${posterSrcset} width="${v.posterW}" height="${v.posterH}" loading="lazy" decoding="async" alt="${esc(loc.title)}">
+              <span class="yt-thumb__scrim" aria-hidden="true"></span>
+              <span class="yt-thumb__badge ${isLiveVid ? 'yt-thumb__badge--play' : 'yt-thumb__badge--soon'}" aria-hidden="true">${isLiveVid ? YT_PLAY_SVG : YT_CLOCK_SVG}</span>
+              <span class="yt-thumb__dur mono">${esc(v.duration)}</span>
+            </div>`;
+    const bodyInner = `
+            <div class="yt-card__body">
+              <div class="yt-card__meta mono">
+                <span class="tag">${esc(loc.kicker)}</span>
+                <span class="yt-card__lang">${esc(isLiveVid ? loc.langBadge : t.yt.comingSoonBadge)}</span>
+              </div>
+              <h3>${esc(loc.title)}</h3>
+              <p>${esc(loc.summary)}</p>
+              ${cmdsHtml}
+              <p class="yt-card__cta mono">${isLiveVid ? esc(t.yt.watchCta) : esc(t.yt.comingSoonNote)}</p>
+            </div>`;
+    const cls = `yt-card${isFeatured ? ' yt-card--featured' : ''}${isLiveVid ? '' : ' yt-card--upcoming'}`;
+    if (isLiveVid) {
+      return `
+          <a class="${cls}" href="${esc(ytHref)}" target="_blank" rel="noopener" aria-label="${esc(t.yt.ariaWatchPrefix)} ${esc(loc.title)}" data-track-event="youtube_click" data-track-label="${esc(v.id)}">
+            ${thumbInner}
+            ${bodyInner}
+          </a>`;
+    }
+    return `
+          <article class="${cls}" aria-label="${esc(loc.title)}">
+            ${thumbInner}
+            ${bodyInner}
+          </article>`;
+  };
+
+  const ytChannelBarHtml = youtubeData?.channel?.url
+    ? `<div class="yt-channel-bar">
+          <p class="yt-channel-bar__note">${esc(t.yt.channelNote)}</p>
+          <a class="btn btn--quiet" href="${esc(youtubeData.channel.url)}" target="_blank" rel="noopener" data-track-event="youtube_click" data-track-label="channel">${esc(t.yt.channelCta)}</a>
+        </div>`
+    : '';
+
+  const ytSectionHtml = ytVideos.length
+    ? `
+    <section class="band band--subtle" id="videos" aria-labelledby="videos-title">
+      <div class="container band__layout">
+        ${bandIndex(t.yt.num, t.yt.tag, 'videos-title', I(t.yt.title), I(t.yt.lede))}
+        <div class="band__content">
+          <div class="yt-showcase">
+            ${ytFeatured ? renderYtCard(ytFeatured, true) : ''}
+            ${ytGridItems.length ? `<div class="yt-grid">${ytGridItems.map((v) => renderYtCard(v, false)).join('')}</div>` : ''}
+            ${ytChannelBarHtml}
+          </div>
+        </div>
+      </div>
+    </section>`
     : '';
 
   let s7Title = t.s7.titlePre;
@@ -734,7 +865,7 @@ export function renderHomePage({ t, lang, config, vars, featuresData, videosData
               <p class="download-card__meta mono">${esc(lang === 'da' ? config.release.browserPlatformDa : config.release.browserPlatform)}</p>
               <p>${esc(t.s7.browserBody)}</p>
             </div>
-            <div><a class="btn btn--primary btn--lg" href="${esc(config.demo.url)}">${APP_ICON} ${esc(t.s7.browserBtn)}</a></div>
+            <div><a class="btn btn--primary btn--lg" href="${esc(config.demo.url)}" data-track-event="cta_launch_app" data-track-label="download-section">${APP_ICON} ${esc(t.s7.browserBtn)}</a></div>
           </div>`
       : '';
     const primaryHref = config.downloads?.primary?.redirectPath || config.downloads?.primary?.url || '';
@@ -744,9 +875,9 @@ export function renderHomePage({ t, lang, config, vars, featuresData, videosData
               <div>
                 <p class="mono download-card__ver">Desk2D ${esc(config.release.version)} · ${esc(config.release.date)}${sizeBadge}</p>
                 <h3>${I(t.s7.winTitle)}</h3>
-                <p class="download-card__meta mono">${esc(lang === 'da' ? config.release.platformDa : config.release.platform)} · ${esc(config.release.license)}</p>
+                <p class="download-card__meta mono">${esc(lang === 'da' ? config.release.platformDa : config.release.platform)}</p>
               </div>
-              <a class="btn btn--primary btn--lg" href="${esc(primaryHref)}" download>${DL_ICON} ${I(t.s7.winBtn)}</a>
+              <a class="btn btn--primary btn--lg" href="${esc(primaryHref)}" download data-track-event="cta_download" data-track-label="win-setup">${DL_ICON} ${I(t.s7.winBtn)}</a>
             </div>
             ${shaLine}
             <ol class="step-list">
@@ -773,7 +904,7 @@ export function renderHomePage({ t, lang, config, vars, featuresData, videosData
       const inst = config.downloads.installer;
       const instHref = inst?.redirectPath || inst?.url || '';
       const instHtml = inst?.url
-        ? `<a href="${esc(instHref)}" download>${esc(t.s7.installerLink)}</a> · <a href="${esc(inst.sha256Url)}">${esc(t.a11y.sha256)}</a> · <a href="${esc(inst.sourceUrl)}"${inst.sourceUrl.startsWith('http') ? ' rel="noopener"' : ''}>${esc(t.s7.sourceLink)}</a>`
+        ? `<a href="${esc(instHref)}" download data-track-event="cta_download" data-track-label="win-portable">${esc(t.s7.installerLink)}</a> · <a href="${esc(inst.sha256Url)}">${esc(t.a11y.sha256)}</a> · <a href="${esc(inst.sourceUrl)}"${inst.sourceUrl.startsWith('http') ? ' rel="noopener"' : ''}>${esc(t.s7.sourceLink)}</a>`
         : esc(installerNote);
       moreCells.push(`<div><h4 class="label mono">${I(t.s7.installerLabel)}</h4><p>${instHtml}</p></div>`);
     } else {
@@ -846,7 +977,7 @@ ${renderHeader({ t, lang, slug: '', config })}
               ${specItems.map((s) => `<div class="hero-aside__row"><dd class="hero-aside__val">${I(s.val)}</dd><dt class="hero-aside__key mono">${I(s.key)}</dt></div>`).join('\n              ')}
             </dl>
             <ul class="hero-trust mono" aria-label="${esc(t.a11y.keyFacts)}">
-              <li>GPLv3</li><li>100% Local</li><li>DWG / DXF / PDF</li><li>No Tracking</li>
+              ${(t.hero.trustPills || []).map((pill) => `<li>${esc(pill)}</li>`).join('')}
             </ul>
           </aside>
         </div>
@@ -906,8 +1037,9 @@ ${renderHeader({ t, lang, slug: '', config })}
         </div>
       </div>
     </section>
+    ${ytSectionHtml}
 
-    <section class="band band--subtle" id="trades" aria-labelledby="trades-title">
+    <section class="band band--canvas" id="trades" aria-labelledby="trades-title">
       <div class="container band__layout">
         ${bandIndex(t.s2.num, t.s2.tag, 'trades-title', I(t.s2.title), I(t.s2.lede), previewNoticeHtml)}
         <div class="band__content">
@@ -941,7 +1073,7 @@ ${renderHeader({ t, lang, slug: '', config })}
       </div>
     </section>
 
-    <section class="band band--canvas" id="wishes" aria-labelledby="wishes-title">
+    <section class="band band--subtle" id="wishes" aria-labelledby="wishes-title">
       <div class="container band__layout">
         ${bandIndex(t.s3.num, t.s3.tag, 'wishes-title', I(t.s3.title), I(t.s3.lede), previewNoticeHtml)}
         <div class="band__content">
@@ -985,7 +1117,7 @@ ${renderHeader({ t, lang, slug: '', config })}
       </div>
     </section>
 
-    <section class="band band--subtle" id="formats" aria-labelledby="formats-title">
+    <section class="band band--canvas" id="formats" aria-labelledby="formats-title">
       <div class="container band__layout">
         ${bandIndex(t.s4.num, t.s4.tag, 'formats-title', I(t.s4.title), I(t.s4.lede))}
         <div class="band__content">
@@ -1030,7 +1162,7 @@ ${renderHeader({ t, lang, slug: '', config })}
       </div>
     </section>
 
-    <section class="band band--canvas" id="compare" aria-labelledby="compare-title">
+    <section class="band band--subtle" id="compare" aria-labelledby="compare-title">
       <div class="container band__layout">
         ${bandIndex(t.s5.num, t.s5.tag, 'compare-title', I(t.s5.title), I(t.s5.lede))}
         <div class="band__content">
@@ -1072,9 +1204,9 @@ ${renderHeader({ t, lang, slug: '', config })}
       </div>
     </section>
 
-    <section class="band band--subtle" id="privacy" aria-labelledby="solo-title">
+    <section class="band band--canvas" id="privacy" aria-labelledby="solo-title">
       <div class="container band__layout">
-        ${bandIndex(t.s6.num, t.s6.tag, 'solo-title', I(t.s6.title), I(t.s6.lede), `<p class="band__about">${I(t.s6.aboutOle)}</p>`)}
+        ${bandIndex(t.s6.num, t.s6.tag, 'solo-title', I(t.s6.title), I(t.s6.lede))}
         <div class="band__content">
         <div class="editorial-cards editorial-cards--3">
           ${s6Cards.map((c) => `<article class="editorial-card"><h3>${esc(c.title)}</h3><ul class="tick-list tick-list--tight">${c.items.map((it) => `<li>${esc(it)}</li>`).join('')}</ul></article>`).join('\n          ')}
@@ -1082,7 +1214,7 @@ ${renderHeader({ t, lang, slug: '', config })}
         ${soloLinksHtml}
         <div class="privacy-panel">
           <div class="privacy-panel__stamp" aria-hidden="true">
-            <svg viewBox="0 0 120 120"><circle cx="60" cy="60" r="56" fill="none" stroke="currentColor" stroke-width="1"/><circle cx="60" cy="60" r="44" fill="none" stroke="currentColor" stroke-width="1" stroke-dasharray="3 4"/><text x="60" y="56" text-anchor="middle" class="stamp__big">0</text><text x="60" y="76" text-anchor="middle" class="stamp__small">COOKIES</text></svg>
+            <svg viewBox="0 0 120 120"><circle cx="60" cy="60" r="56" fill="none" stroke="currentColor" stroke-width="1"/><circle cx="60" cy="60" r="44" fill="none" stroke="currentColor" stroke-width="1" stroke-dasharray="3 4"/><text x="60" y="56" text-anchor="middle" class="stamp__big">100%</text><text x="60" y="76" text-anchor="middle" class="stamp__small">LOCAL</text></svg>
           </div>
           <div>
             <h3>${esc(t.s6.privacyHeading)}</h3>
@@ -1097,13 +1229,17 @@ ${renderHeader({ t, lang, slug: '', config })}
                 <ul class="tick-list tick-list--tight">${t.s6.privacyApp.map((li) => `<li>${esc(li)}</li>`).join('')}</ul>
               </div>
             </div>
+            <div class="privacy-panel__actions">
+              <a class="btn btn--sm btn--quiet" href="${esc(cookiesHref)}">${esc(t.s6.privacyPolicyLink)}</a>
+              <button type="button" class="btn btn--sm btn--quiet" data-cookie-settings-open>${esc(t.s6.privacySettingsBtn)}</button>
+            </div>
           </div>
         </div>
         </div>
       </div>
     </section>
 
-    <section class="band band--canvas" id="download" aria-labelledby="download-title">
+    <section class="band band--subtle" id="download" aria-labelledby="download-title">
       <div class="container band__layout">
         ${bandIndex(t.s7.num, t.s7.tag, 'download-title', I(s7Title), I(s7Lede))}
         <div class="band__content">
@@ -1112,7 +1248,7 @@ ${renderHeader({ t, lang, slug: '', config })}
       </div>
     </section>
 
-    <section class="band band--subtle" id="faq" aria-labelledby="faq-title">
+    <section class="band band--canvas" id="faq" aria-labelledby="faq-title">
       <div class="container band__layout band__layout--faq">
         ${bandIndex(t.s8.num, t.s8.tag, 'faq-title', I(t.s8.title), '')}
         <div class="band__content">
@@ -1443,5 +1579,101 @@ ${renderFooter({
   includeLightbox: false,
   extraScripts: '\n  <script src="/assets/feedback.js" defer></script>',
 })}`;
+}
+
+export function renderCookiesPage({ t, lang, config, vars, jsonLdTag }) {
+  const home = pageUrl(lang, '');
+  const feedbackHref = pageUrl(lang, 'feedback');
+  const cp = t.cookiesPage;
+  const rowsHtml = cp.cookiesList
+    .map((c) => `<tr>
+                <td class="mono">${esc(c.name)}</td>
+                <td class="mono">${esc(c.provider)}</td>
+                <td><span class="tag mono">${esc(c.category)}</span></td>
+                <td class="mono">${esc(c.duration)}</td>
+                <td>${esc(c.purpose)}</td>
+              </tr>`)
+    .join('\n              ');
+
+  return `${renderHead({
+    t,
+    lang,
+    slug: 'cookies',
+    title: interpolate(t.meta.cookiesTitle, vars),
+    description: interpolate(t.meta.cookiesDesc, vars),
+    config,
+    preloadHero: false,
+    jsonLdTag,
+  })}
+<body>
+${renderHeader({ t, lang, slug: 'cookies', config })}
+  <main id="main">
+    <section class="page-hero">
+      <div class="container">
+        <p class="crumbs mono"><a href="${esc(home)}">${esc(cp.backHome)}</a> · <a href="${esc(feedbackHref)}">${esc(t.nav.feedback)}</a></p>
+        <div class="page-hero__grid">
+          <div>
+            <p class="band__kicker mono"><span class="band__num">PRIV</span> ${esc(cp.tag)}</p>
+            <h1>${esc(cp.title)}</h1>
+            <p class="cookies-updated mono">${esc(cp.updatedLabel)}</p>
+          </div>
+          <p class="page-hero__lede">${esc(cp.lede)}</p>
+        </div>
+
+        <div class="cookies-status-box">
+          <div>
+            <h2 class="label mono">${esc(cp.statusHeading)}</h2>
+            <p class="cookies-status-box__val" data-cookie-status data-msg-pending="${esc(cp.statusPending)}" data-msg-accepted="${esc(cp.statusAccepted)}" data-msg-declined="${esc(cp.statusDeclined)}">${esc(cp.statusPending)}</p>
+          </div>
+          <button type="button" class="btn btn--primary" data-cookie-settings-open>${esc(cp.changeSettingsBtn)}</button>
+        </div>
+
+        <div class="cookies-sections">
+          <article class="editorial-card">
+            <h2>${esc(cp.summaryHeading)}</h2>
+            <ul class="tick-list tick-list--tight">
+              ${cp.summaryItems.map((it) => `<li>${esc(it)}</li>`).join('\n              ')}
+            </ul>
+          </article>
+
+          <article class="editorial-card">
+            <h2>${esc(cp.neverHeading)}</h2>
+            <ul class="tick-list tick-list--tight">
+              ${cp.neverItems.map((it) => `<li>${esc(it)}</li>`).join('\n              ')}
+            </ul>
+          </article>
+        </div>
+
+        <div class="cookies-table-block">
+          <h2>${esc(cp.tableHeading)}</h2>
+          <div class="cmp-wrap" tabindex="0" role="region" aria-label="${esc(cp.tableHeading)}">
+            <table class="cookies-table">
+              <thead>
+                <tr>
+                  ${cp.tableCols.map((col) => `<th scope="col" class="mono">${esc(col)}</th>`).join('')}
+                </tr>
+              </thead>
+              <tbody>
+              ${rowsHtml}
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+        <div class="cookies-sections">
+          <article class="editorial-card">
+            <h2>${esc(cp.youtubeHeading)}</h2>
+            <p>${esc(cp.youtubeBody)}</p>
+          </article>
+
+          <article class="editorial-card">
+            <h2>${esc(cp.rightsHeading)}</h2>
+            <p>${esc(cp.rightsBody)}</p>
+          </article>
+        </div>
+      </div>
+    </section>
+  </main>
+${renderFooter({ t, lang, slug: 'cookies', config, vars, includeLightbox: false })}`;
 }
 

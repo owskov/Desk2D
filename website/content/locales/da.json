@@ -5,7 +5,7 @@
   "otherLocale": "en_US",
   "otherLabel": "English",
   "ogImage": "/media/og-card-da.png",
-  "ogImageAlt": "Desk2D open-source 2D CAD delingskort med en plantegning på mørk baggrund og teksten Rigtig 2D CAD. Gratis.",
+  "ogImageAlt": "Desk2D 2D CAD delingskort med en plantegning på mørk baggrund og teksten Rigtig 2D CAD. Lokalt.",
   "skip": "Spring til indhold",
   "a11y": {
     "releaseFacts": "Udgivelsesfakta",
@@ -35,29 +35,33 @@
     "sectionsAria": "Sektioner",
     "langText": "English",
     "workflow": "Arbejdsgang",
+    "videos": "Videoer",
     "trades": "Fagområder",
     "features": "Funktioner",
     "changelog": "Ændringslog",
     "compare": "Sammenlign",
     "faq": "FAQ",
     "feedback": "Feedback",
+    "cookies": "Cookiepolitik",
     "tryOnline": "Start app",
     "download": "Download",
     "preReleaseCta": "Lanceringsstatus"
   },
   "meta": {
-    "homeTitle": "Desk2D — Gratis, open-source 2D CAD. Åbner DWG & DXF.",
-    "homeDesc": "Desk2D er et gratis open-source (GPL-3.0-or-later) 2D CAD-program bygget i Danmark af Ole til freelancere, små tegnestuer, værksteder, makers og alle der lige har fået tilsendt en DWG — uden CAD-abonnement. Åbner understøttet 2D-indhold i binær DWG (R9 til 2018-format AC1032, brugt af AutoCAD 2018–2027), DXF, SVG og vektor-PDF.",
+    "homeTitle": "Desk2D — 2D CAD i browseren & på Windows. Åbner DWG & DXF.",
+    "homeDesc": "Desk2D er et hurtigt, lokalt 2D CAD-program til freelancere, små tegnestuer, værksteder, makers og alle der lige har fået tilsendt en DWG — uden CAD-abonnement. Åbner understøttet 2D-indhold i binær DWG (R9 til 2018-format AC1032, brugt af AutoCAD 2018–2027), DXF, SVG og vektor-PDF.",
     "featuresTitle": "Funktionskatalog — Desk2D 2D CAD",
     "featuresDesc": "Funktionskatalog for Desk2D: velkendt 2D-tegning, CNC/laser/snedkeri, parametriske 2D-bindinger, dynamiske blokke, smarte vægge, situationsplaner, el-diagrammer og åbne formater.",
     "changelogTitle": "Ændringslog & nyheder — Desk2D 2D CAD",
-    "changelogDesc": "Udgivelseshistorik og nye funktioner i Desk2D — uafhængig open-source 2D CAD bygget i Danmark af Ole.",
+    "changelogDesc": "Udgivelseshistorik og nye funktioner i Desk2D — et hurtigt, lokalt 2D CAD-program.",
     "feedbackTitle": "Rapportér fejl eller foreslå funktion — Desk2D",
-    "feedbackDesc": "Indsend hurtigt en fejlrapport eller et funktionsønske til Desk2D — vedhæft evt. DWG, DXF, diagnose-ZIP eller skærmbillede helt uden konto."
+    "feedbackDesc": "Indsend hurtigt en fejlrapport eller et funktionsønske til Desk2D — vedhæft evt. DWG, DXF, diagnose-ZIP eller skærmbillede helt uden konto.",
+    "cookiesTitle": "Cookie- & privatlivspolitik — Desk2D",
+    "cookiesDesc": "Sådan bruger desk2d.com cookies og samtykkebaseret statistik, og hvordan Desk2D-programmet holder dine tegninger 100% lokalt på din computer."
   },
   "hero": {
-    "eyebrowLive": "Desk2D {{release.version}} · Gratis & open source (GPL-3.0-or-later) · Bygget i Danmark af {{author.name}}",
-    "eyebrowPre": "Desk2D {{release.version}} · Før lancering · GPL-3.0-or-later · Bygget i Danmark af {{author.name}}",
+    "eyebrowLive": "Desk2D {{release.version}} · Lokalt 2D CAD til browser & Windows",
+    "eyebrowPre": "Desk2D {{release.version}} · Før lancering · Lokalt 2D CAD",
     "titleLead": "Rigtig 2D CAD.",
     "titleAccent": "Intet abonnement. Ingen fastlåsning.",
     "ledeBoth": "Åbn DWG, DXF, SVG og vektor-PDF. Tegn med den kommandolinje og de genveje, dine fingre allerede kender — mål, skravering, 1:1 fliseprint til PDF, billedsporing og vektor-PDF-plot, plus CNC/nesting, 2D-bindinger og fagmoduler som tilvalg i Preview. Kører lokalt i Chromium-browsere (Windows, macOS, Linux) eller som Windows desktop-app.",
@@ -72,25 +76,31 @@
       "Chromium-browser (Win · macOS · Linux)",
       "Windows-installer & portabel ZIP · uden admin-rettigheder",
       "100% lokalt · virker offline efter indlæsning",
-      "0 cookies · ingen sporing"
+      "Ingen konto nødvendig"
     ],
     "metaDemo": [
       "Chromium-browser (Win · macOS · Linux)",
       "Portabel Windows-ZIP: under klargøring",
       "100% lokalt · virker offline efter indlæsning",
-      "0 cookies · ingen sporing"
+      "Ingen konto nødvendig"
     ],
     "metaDl": [
       "Portabel Windows x64 · uden admin-rettigheder",
       "Browser-udgave: under klargøring",
       "100% lokalt · offline desktop-launcher",
-      "0 cookies · ingen sporing"
+      "Ingen konto nødvendig"
     ],
     "metaPre": [
       "Planlagt: Chromium-browser (Win · macOS · Linux)",
       "Planlagt: portabel Windows x64 · uden admin-rettigheder",
       "100% lokalt · ingen konto",
-      "0 cookies · ingen sporing"
+      "Åbn DWG / DXF / PDF"
+    ],
+    "trustPills": [
+      "DWG / DXF / PDF",
+      "100% lokalt",
+      "Browser & Win",
+      "Virker offline"
     ],
     "frameDim": "Plantegning · 175 objekter · 18 blokke · 17 lag",
     "frameAlt": "Desk2D med en syntetisk plantegning åben: vægge, døre, møbelblokke, aksegitter og målkæder.",
@@ -115,8 +125,20 @@
     "platformKeyDl": "portabel ZIP (browser-udgave på vej)",
     "platformValPre": "Win · Mac · Linux",
     "platformKeyPre": "planlagt: Chromium-browser + portabel Windows",
-    "licenseVal": "GPL-3.0-or-later",
-    "licenseKey": "gratis — også til erhverv"
+    "licenseVal": "100% lokalt",
+    "licenseKey": "tegninger bliver på din computer"
+  },
+  "yt": {
+    "num": "02",
+    "tag": "Videoguides",
+    "title": "Se Desk2D i aktion på YouTube.",
+    "lede": "Korte, konkrete gennemgange optaget direkte i Desk2D — fra at åbne din første DWG til at måle, styre lag og eksportere skalerede vektor-PDF'er.",
+    "watchCta": "Se på YouTube ↗",
+    "comingSoonBadge": "På vej",
+    "comingSoonNote": "Ny 1-minuts guide under produktion",
+    "channelCta": "Besøg Desk2D på YouTube ↗",
+    "channelNote": "Videoer åbner direkte på YouTube i en ny fane — der indlæses ingen indlejrede YouTube-afspillere eller tredjepartscookies på denne side.",
+    "ariaWatchPrefix": "Se på YouTube:"
   },
   "s1": {
     "num": "01",
@@ -146,7 +168,7 @@
     ]
   },
   "s2": {
-    "num": "02",
+    "num": "03",
     "tag": "Bygget til dit fag",
     "title": "Skabt til freelancere, små tegnestuer, værksteder og makers.",
     "lede": "Vælg det du tegner til hverdag. Alle skærmbilleder herunder er uretoucherede optagelser direkte fra Desk2D på syntetiske eksempeltegninger.",
@@ -256,7 +278,7 @@
     "occasionalCtaPre": "Se lanceringsstatus"
   },
   "s3": {
-    "num": "03",
+    "num": "04",
     "tag": "Bygget ud fra rigtige brugerønsker",
     "title": "Efterspurgt af 2D-tegnere. Gratis i Desk2D.",
     "lede": "Desk2D er formet efter tilbagevendende brugerønsker fra 2D CAD-, CNC- og snedkerifora. Her er fire udvalgte højdepunkter — ét til hver målgruppe — efterfulgt af seks kerneoptagelser og tolv 1:1 funktionsvideoer i realtid.",
@@ -374,7 +396,7 @@
     ]
   },
   "s4": {
-    "num": "04",
+    "num": "05",
     "tag": "Filer, output & hastighed",
     "title": "Ærlig filudveksling. Flydende på store tegninger.",
     "lede": "Her ser du præcis hvad der åbner, hvad der eksporteres rent, og hvor grænserne går — inden du satser et projekt på det.",
@@ -403,7 +425,7 @@
     "speedFoot": "To adskilte referencer: videoen viser pan og zoom på en syntetisk tegning med 152.596 objekter; historiske interne før-lanceringsmålinger på en ægte 7,27 MB AC1032 DWG (142.684 udvidede objekter, 855 blokke) målte hit-test under 1 ms og Model Space-gentegning på 4,65 ms ved 10× zoom og 28 ms ved fuldt udsnit (Paper Space med flere viewports blev målt særskilt til 39,7 ms). Faktisk hastighed afhænger af hardware, browser og tegning."
   },
   "s5": {
-    "num": "05",
+    "num": "06",
     "tag": "Sammenligning",
     "title": "Sådan står Desk2D — udgave for udgave.",
     "lede": "Alle 2D CAD-værktøjer har reelle styrker og kompromiser. Søg eller fold de 7 kategorier (35 funktioner) ud herunder for en ærlig sammenligning pr. udgave — også dér hvor de etablerede værktøjer fører (tjekket dec. 2026 mod producentkilder).",
@@ -434,23 +456,20 @@
     ]
   },
   "s6": {
-    "num": "06",
-    "tag": "Solo-udvikler & privatliv",
-    "title": "Bygget i Danmark af {{author.name}}. Beskyttet af GPL-3.0-or-later.",
-    "lede": "Jeg bygger Desk2D, fordi freelancere, små værksteder, rådgivere og makers bør kunne eje deres 2D CAD uden abonnement — og uden at opgive hurtige kommandoer og ordentlig DWG/PDF-håndtering.",
-    "aboutOle": "Jeg hedder {{author.name}} og udvikler Desk2D alene i Danmark — ud fra praktiske 2D CAD-, værksteds- og maker-arbejdsgange.",
+    "num": "07",
+    "tag": "Ejerskab & privatliv",
+    "title": "Lokale filer. Klar privatlivspolitik.",
+    "lede": "Desk2D er bygget, så freelancere, små værksteder, rådgivere og makers kan arbejde hurtigt i 2D CAD med åbne filformater — uden abonnement eller cloud-fastlåsning.",
     "linksHeading": "Direkte projektlinks",
     "linksRepo": "Kildekode-repository",
     "linksIssues": "Rapportér fejl eller foreslå funktion",
-    "linksContact": "Skriv til {{author.name}}",
-    "linksProfile": "Om {{author.name}}",
     "cards": [
       {
         "title": "Hvad Desk2D ER",
         "items": [
           "Et hurtigt, lokalt 2D CAD-program til freelancere, små tegnestuer, CNC-/snedkerværksteder, hobbyfolk og studerende.",
-          "Gratis til både privat og kommercielt arbejde — ingen betalingsmur, ingen prøveperiode, ingen konto, ingen telemetri.",
-          "Udviklet åbent ud fra rigtige arbejdsgange med offentligt funktionskatalog og ændringslog."
+          "Gratis til både privat og kommercielt arbejde — ingen betalingsmur, ingen prøveperiode, ingen konto nødvendig.",
+          "Udviklet ud fra rigtige arbejdsgange med offentligt funktionskatalog og ændringslog."
         ]
       },
       {
@@ -462,44 +481,46 @@
         ]
       }
     ],
-    "busCardTitle": "Hvad hvis jeg stopper udviklingen?",
-    "busSourcePre": "Udgives under GPL-3.0-or-later — tilhørende kildekodearkiver for hver udgivelseskanal (browser og Windows) offentliggøres sammen med udgivelsen, så enhver kan bygge videre.",
-    "busSourceLive": "Udgivet under GPL-3.0-or-later med tilhørende kildekode for hver aktiv udgivelseskanal — enhver kan forke eller bygge videre.",
+    "busCardTitle": "Langsigtet adgang & filejerskab",
+    "busSourcePre": "Tilhørende kildekodearkiver for hver udgivelseskanal (browser og Windows) offentliggøres sammen med udgivelsen under GPL-3.0-or-later.",
+    "busSourceLive": "Kildekoden offentliggøres for hver aktiv udgivelseskanal under GPL-3.0-or-later, så enhver kan gennemgå eller bygge videre på den.",
     "busFiles": "Dine arbejdsfiler ligger på din egen disk i åben JSON (.f2d) og standard DXF — aldrig låst i en sky eller licensserver.",
     "busCopyPre": "Ved udgivelse fortsætter din lokale kopi med at køre uden licenstjek.",
     "busCopyDesktop": "Din hentede desktop-kopi fortsætter med at køre lokalt uden licenstjek.",
-    "busCopyDemoOnly": "Browser-udgaven kører lokalt i din browser uden licenstjek, og du kan selv hoste eller bygge den igen fra den offentliggjorte GPL-kildekode.",
-    "privacyHeading": "Nul cookies. Ingen sporing — fejlrapporter kun hvis du selv sender dem.",
-    "privacySub": "Derfor er her intet cookie-banner: der er intet at give samtykke til.",
+    "busCopyDemoOnly": "Browser-udgaven kører lokalt i din browser uden licenstjek og kan selv-hostes eller bygges igen fra kildekoden.",
+    "privacyHeading": "Lokale CAD-filer. Samtykkebaseret statistik på hjemmesiden.",
+    "privacySub": "Dine tegninger forlader aldrig din computer. På desk2d.com aktiveres valgfri statistik kun, hvis du giver samtykke.",
     "privacySiteTitle": "Denne hjemmeside",
     "privacySite": [
-      "Sætter ingen cookies og bruger hverken localStorage eller sessionStorage.",
-      "Indlæser nul tredjepartsscripts, statistik, CDN'er eller eksterne fonte — alt serveres fra dette domæne.",
-      "En streng Content Security Policy blokerer eksterne forbindelser og inline-scripts."
+      "Bruger en strengt nødvendig cookie (d2d_consent) til at huske dit cookie-valg.",
+      "Indsamler kun anonym sidevisnings- og klikstatistik, hvis du accepterer statistik — aldrig før samtykke.",
+      "Du kan læse detaljerne eller ændre dit samtykke når som helst i vores cookiepolitik."
     ],
     "privacyAppTitle": "Desk2D-programmet",
     "privacyApp": [
       "Åbner, redigerer og eksporterer alle tegninger 100% lokalt på din maskine — intet uploades, medmindre du selv vedhæfter en tegning til en fejlrapport.",
       "Indeholder ingen telemetri, ingen sporing og ingen AI-tjenester i standardudgaven. Sker der en fejl, spørger Desk2D om du vil sende en fejlrapport — intet sendes før du selv klikker Send, og rapporten indeholder kun en renset teknisk oversigt uden tegningsdata.",
       "Den portable Windows-launcher lytter kun på 127.0.0.1 og lukker selv ned i tomgang."
-    ]
+    ],
+    "privacyPolicyLink": "Læs cookie- & privatlivspolitik →",
+    "privacySettingsBtn": "Cookie-indstillinger"
   },
   "s7": {
-    "num": "07",
+    "num": "08",
     "tag": "Kom i gang",
     "titleLiveBoth": "Klar på få sekunder — i browseren eller med 1-kliks Windows-installation.",
     "ledeLiveBoth": "Brug Desk2D lokalt i en Chromium-browser på Windows, macOS eller Linux, eller installér den 3,1 MB Windows desktop-app med automatiske Startmenu-genveje og DWG/DXF-filtilknytninger.",
     "titleLiveDemo": "Klar på få sekunder — lokalt i din browser.",
     "ledeLiveDemo": "Kør Desk2D lokalt i en Chromium-browser på Windows, macOS eller Linux uden installation. Dine tegninger forlader aldrig din computer.",
     "titleLiveDl": "Download den portable Windows-pakke.",
-    "ledeLiveDl": "Pak ud hvor du vil på Windows 10/11 x64 — uden installation og uden admin-rettigheder, med SHA-256-tjeksum til kontrol og tilhørende GPL-3.0-or-later kildekode.",
+    "ledeLiveDl": "Pak ud hvor du vil på Windows 10/11 x64 — uden installation og uden admin-rettigheder, med SHA-256-tjeksum til kontrol.",
     "titlePre": "Før lancering — første offentlige pakke er på vej.",
-    "ledePre": "Desk2D {{release.version}} er i sidste klargøring før offentlig udgivelse. Både den lokale browser-udgave uden installation og den portable Windows x64 ZIP (med SHA-256-tjeksum og tilhørende GPL-3.0-or-later kildekode pr. kanal) linkes direkte her ved lancering.",
+    "ledePre": "Desk2D {{release.version}} er i sidste klargøring før offentlig udgivelse. Både den lokale browser-udgave uden installation og den portable Windows x64 ZIP (med SHA-256-tjeksum) linkes direkte her ved lancering.",
     "preCardTitle": "Det følger med i v{{release.version}}",
     "preItems": [
       "Browser-udgave: kører 100% lokalt i Chromium-browsere (Chrome, Edge, Brave) på Windows, macOS og Linux (virker offline efter første indlæsning).",
       "Portabel Windows x64 ZIP: pak ud hvor du vil — uden installation og uden admin-rettigheder, med valgfrie Start-menu genveje og filassociationer.",
-      "Tilhørende GPL-3.0-or-later kildekodearkiver (pr. kanal) og en direkte feedbackvej åbnes sammen med udgivelsen."
+      "Tilhørende kildekodearkiver (pr. kanal) og en direkte feedbackvej åbnes sammen med udgivelsen."
     ],
     "browserTitle": "Kør i din browser (Windows, macOS, Linux)",
     "browserBody": "Kører lokalt i din browser (med WebAssembly til DWG-læsning via GNU LibreDWG og en baggrunds-worker til tung 2D-nesting, når den er tilgængelig) — tegninger uploades aldrig. Virker offline efter første indlæsning og cache. Beregnet til moderne Chromium-baserede desktop-browsere (Chrome, Edge, Brave).",
@@ -512,13 +533,13 @@
       "Følg guiden — Startmenu-genvej og filtilknytninger til .dwg, .dxf, .f2d og .dwt opsættes automatisk.",
       "Start Desk2D fra Startmenuen eller dobbeltklik direkte på en DWG-/DXF-tegning (eller brug Portable ZIP nedenfor, hvis du vil køre uden installation)."
     ],
-    "smartScreenNoteWithSha": "Om Windows SmartScreen: da Desk2D er en uafhængig, ikke-signeret open-source udgivelse, kan Windows advare om 'Ukendt udgiver' første gang (klik 'Flere oplysninger' → 'Kør alligevel'). Tjek SHA-256-tjeksummen før kørsel.",
-    "smartScreenNoteNoSha": "Om Windows SmartScreen: da Desk2D er en uafhængig, ikke-signeret open-source udgivelse, kan Windows advare om 'Ukendt udgiver' første gang (klik 'Flere oplysninger' → 'Kør alligevel').",
+    "smartScreenNoteWithSha": "Om Windows SmartScreen: da Desk2D er en uafhængig, ikke-signeret udgivelse, kan Windows advare om 'Ukendt udgiver' første gang (klik 'Flere oplysninger' → 'Kør alligevel'). Tjek SHA-256-tjeksummen før kørsel.",
+    "smartScreenNoteNoSha": "Om Windows SmartScreen: da Desk2D er en uafhængig, ikke-signeret udgivelse, kan Windows advare om 'Ukendt udgiver' første gang (klik 'Flere oplysninger' → 'Kør alligevel').",
     "installerLabel": "{{downloads.installer.labelDa}}",
     "installerLink": "Download portabel ZIP",
-    "browserSourceLabel": "GPL-kildekode (browser-udgave)",
-    "winSourceLabel": "GPL-kildekode (Windows-udgave)",
-    "sourceLink": "Hent tilhørende kildekode",
+    "browserSourceLabel": "Browser-kildekode (GPL-3.0)",
+    "winSourceLabel": "Windows-kildekode (GPL-3.0)",
+    "sourceLink": "Hent kildearkiv",
     "repoLabel": "Git-repository",
     "repoLink": "Se kildekode-repository",
     "pendingWinNote": "Den portable Windows x64 ZIP er under klargøring og linkes her, så snart pakken, SHA-256-tjeksummen og kildearkivet er offentliggjort.",
@@ -529,13 +550,13 @@
     "reqBodyDl": "Windows 10/11 (x64) med Microsoft Edge eller Google Chrome installeret."
   },
   "s8": {
-    "num": "08",
+    "num": "09",
     "tag": "FAQ",
     "title": "Spørgsmål en skeptisk CAD-bruger stiller.",
     "items": [
       {
         "q": "Er Desk2D virkelig gratis — også til betalt kundearbejde?",
-        "a": "Ja. Desk2D er udgivet under GPL-3.0-or-later. Du må bruge det frit til både privat og kommercielt arbejde uden betaling og uden skjulte Pro-funktioner."
+        "a": "Ja. Du kan bruge Desk2D frit til både privat og kommercielt arbejde uden betaling, abonnement eller skjulte Pro-funktioner."
       },
       {
         "q": "Hvad er hagen ved DWG-filer?",
@@ -551,7 +572,7 @@
       },
       {
         "q": "Er der AI eller telemetri i Desk2D?",
-        "a": "Standardudgaven indeholder nul AI, nul cloud-kald og nul telemetri. (Kildekoden rummer et separat tilvalgs-build til udvikler-eksperimenter, som er helt udeladt fra standardudgaven.)"
+        "a": "Standardudgaven af Desk2D-appen indeholder nul AI, nul cloud-kald og nul telemetri. Sker der en fejl, spørger programmet før der sendes en renset teknisk fejlrapport. På desk2d.com kører valgfri besøgsstatistik kun, hvis du giver samtykke i cookie-banneret."
       }
     ],
     "platformFaqQ": "Virker det på macOS og Linux, eller kun Windows?",
@@ -559,12 +580,12 @@
     "platformFaqDemo": "Ja — den aktive browser-udgave kører lokalt på Windows, macOS og Linux i moderne Chromium-baserede desktop-browsere (Chrome, Edge, Brave; andre browsere er ikke aktuelt understøttet). Den portable Windows x64 ZIP-pakke er under klargøring.",
     "platformFaqDl": "Lige nu er kun Windows 10/11 x64 desktop-udgaven offentliggjort. Den lokale Chromium browser-udgave til Windows, macOS og Linux er under klargøring og linkes her ved udgivelse.",
     "platformFaqPre": "Desk2D er bygget til at køre lokalt på Windows, macOS og Linux i moderne Chromium-baserede desktop-browsere (Chrome, Edge, Brave; andre browsere er ikke aktuelt understøttet), sideløbende med en portabel desktop-pakke til Windows 10/11 x64.",
-    "busFaqQ": "Det er bygget af én udvikler — hvad hvis udviklingen stopper?",
-    "busFaqPre": "Ingen fastlåsning: Desk2D udgives under GPL-3.0-or-later, og tilhørende kildekodearkiver for hver udgivelseskanal offentliggøres sammen med udgivelsen. Dine tegninger ligger på din egen disk i åben .f2d og standard DXF uden licensservere.",
-    "busFaqLive": "Ingen fastlåsning: Desk2D er GPL-3.0-or-later med tilhørende kildekode for hver aktiv udgivelseskanal, din lokale kopi fortsætter med at køre uden licensservere, og dine tegninger ligger i åben .f2d og standard DXF.",
-    "contactFaqQ": "Hvem står bag Desk2D, og hvordan rapporterer jeg fejl eller foreslår funktioner?",
-    "contactFaqPre": "Mig, {{author.name}} — jeg bygger Desk2D i Danmark som et uafhængigt open-source projekt. En direkte feedback- og fejlrapportvej linkes her ved lancering.",
-    "contactFaqLive": "Mig, {{author.name}} — jeg bygger Desk2D i Danmark som et uafhængigt open-source projekt. Brug de direkte feedback- og kontaktlinks i sektion 06 og sidefoden til fejl, eksempelfiler og forslag til nye kommandoer."
+    "busFaqQ": "Hvad hvis udviklingen stopper?",
+    "busFaqPre": "Ingen fastlåsning: tilhørende kildekodearkiver offentliggøres sammen med udgivelsen (GPL-3.0-or-later), og dine tegninger ligger på din egen disk i åben .f2d og standard DXF uden licensservere.",
+    "busFaqLive": "Ingen fastlåsning: kildekoden offentliggøres for hver aktiv udgivelseskanal (GPL-3.0-or-later), din lokale kopi fortsætter med at køre uden licensservere, og dine tegninger ligger i åben .f2d og standard DXF.",
+    "contactFaqQ": "Hvordan rapporterer jeg fejl eller foreslår funktioner?",
+    "contactFaqPre": "En direkte feedback- og fejlrapportvej linkes her ved lancering.",
+    "contactFaqLive": "Brug Feedback-siden eller issue-trackeren i menuen og sidefoden til at rapportere fejl, dele eksempelfiler eller foreslå nye kommandoer."
   },
   "featuresPage": {
     "tag": "Funktionskatalog",
@@ -584,7 +605,7 @@
     "watchVideo": "Se funktionsvideo →",
     "ctaTitleLive": "Klar til at prøve Desk2D på en rigtig tegning?",
     "ctaTitlePre": "Desk2D v{{release.version}} er under klargøring før lancering.",
-    "ctaBodyLive": "Åbn din egen DWG, DXF, SVG eller vektor-PDF lokalt — intet abonnement og nul sporing.",
+    "ctaBodyLive": "Åbn din egen DWG, DXF, SVG eller vektor-PDF lokalt — intet abonnement og ingen konto nødvendig.",
     "ctaBodyPre": "Se lanceringsstatus på forsiden eller gennemgå, hvad der følger med i første offentlige pakke."
   },
   "changelogPage": {
@@ -633,11 +654,11 @@
     "dropTitle": "Træk filer hertil eller klik for at vælge",
     "dropHint": "Understøtter .dwg, .dxf, .f2d, .dwt, .svg, .pdf, .zip (Desk2D diagnosepakke), .png, .jpg, .webp · maks. 5 filer, 14 MB i alt",
     "removeFileAria": "Fjern fil",
-    "diagCheckLabel": "Vedhæft lette browser- og OS-metadata (hjælper med at genskabe fejl — nul cookies eller sporing)",
+    "diagCheckLabel": "Vedhæft lette browser- og OS-metadata (hjælper med at genskabe fejl)",
     "diagInspect": "Se præcise metadata før afsendelse",
     "emailLabel": "E-mail (valgfrit — kun hvis du ønsker svar)",
     "emailPlaceholder": "navn@eksempel.dk (lad stå tom for at være anonym)",
-    "privacyNote": "Privatliv først: nul cookies, nul sporing. Intet sendes før du klikker Send, og vedhæftede tegninger opbevares privat udelukkende til fejlfinding.",
+    "privacyNote": "Intet sendes før du klikker Send. Vedhæftede tegninger opbevares privat udelukkende til fejlfinding.",
     "submitBug": "Send fejlrapport",
     "submitFeature": "Send funktionsønske",
     "submitting": "Sender…",
@@ -656,24 +677,97 @@
     "errBadType": "Filtypen understøttes ikke.",
     "errNetwork": "Kunne ikke kontakte feedback-serveren — du kan downloade den færdige ZIP-pakke herunder."
   },
+  "cookiesPage": {
+    "tag": "Cookie- & privatlivspolitik",
+    "title": "Cookie- & privatlivspolitik.",
+    "lede": "Vi holder statistik enkel, gennemsigtig og strengt samtykkebaseret på desk2d.com. Dine CAD-tegninger i Desk2D forbliver altid 100% lokalt på din egen computer.",
+    "updatedLabel": "Sidst opdateret: 2026-12-06",
+    "backHome": "← Tilbage til forsiden",
+    "statusHeading": "Dit aktuelle cookie-valg",
+    "statusPending": "Ikke valgt endnu — statistik er i øjeblikket SLÅET FRA.",
+    "statusAccepted": "Statistik-cookies: ACCEPTERET (anonym sidevisnings- og klikstatistik er aktiv).",
+    "statusDeclined": "Kun nødvendige — statistik-cookies er SLÅET FRA.",
+    "changeSettingsBtn": "Ændr cookie-indstillinger",
+    "summaryHeading": "Sådan bruger vi cookies og statistik",
+    "summaryItems": [
+      "Strengt nødvendige cookies gemmer kun dit cookie-valg, så du ikke bliver spurgt på hver side.",
+      "Statistik-cookies og hændelsesdata aktiveres kun, hvis du aktivt klikker 'Acceptér statistik'. Før samtykke — eller hvis du vælger 'Kun nødvendige' — sættes ingen statistik-cookies og sendes ingen sporingsdata.",
+      "Vi indsamler overordnet, anonym brugsstatistik (besøgte sider, henvisningsdomæne, skærmstørrelse, sprogskift samt klik på Start app, Download og YouTube-videoguides) for at forbedre desk2d.com.",
+      "Vi sælger aldrig data, bruger ingen annonce-pixels og sporer dig aldrig på tværs af andre hjemmesider."
+    ],
+    "tableHeading": "Cookies & lokal lagring på desk2d.com",
+    "tableCols": ["Navn", "Udbyder", "Kategori", "Varighed", "Formål"],
+    "cookiesList": [
+      {
+        "name": "d2d_consent",
+        "provider": "desk2d.com",
+        "category": "Nødvendig",
+        "duration": "180 dage",
+        "purpose": "Gemmer dit samtykkevalg (statistik til eller kun nødvendige)."
+      },
+      {
+        "name": "d2d_sid",
+        "provider": "desk2d.com",
+        "category": "Statistik",
+        "duration": "30 min. (session)",
+        "purpose": "Anonymt tilfældigt sessions-ID der kun sættes efter samtykke for at samle sidevisninger og knapklik uden at gemme IP-adresser eller persondata."
+      },
+      {
+        "name": "localStorage / IndexedDB / Cache",
+        "provider": "desk2d.com/app/",
+        "category": "Nødvendig (app)",
+        "duration": "Indtil ryddet",
+        "purpose": "Bruges udelukkende inde i /app/ CAD-programmet til offline-adgang og lokal nød-autosave. Tegninger forlader aldrig din enhed."
+      }
+    ],
+    "neverHeading": "Hvad vi aldrig indsamler",
+    "neverItems": [
+      "CAD-tegninger, filnavne, geometri eller noget du tegner inde i Desk2D.",
+      "IP-adresser, annonce-ID'er på tværs af sites eller personprofiler.",
+      "Tredjeparts sociale medier-trackere eller YouTube-embed-cookies på desk2d.com."
+    ],
+    "youtubeHeading": "Eksterne links (YouTube & GitHub)",
+    "youtubeBody": "Videoguides på desk2d.com bruger lokale forhåndsvisningsbilleder og linker direkte til YouTube i en ny fane. Der indlæses ingen YouTube-iframe eller Google-cookies, mens du besøger desk2d.com. Klikker du videre til YouTube eller GitHub, gælder deres respektive cookie- og privatlivspolitikker.",
+    "rightsHeading": "Tilbagekaldelse af samtykke & kontakt",
+    "rightsBody": "Du kan når som helst ændre eller trække dit samtykke tilbage via knappen ovenfor eller linket 'Cookie-indstillinger' i sidefoden. Afviser du statistik, slettes d2d_sid-cookien straks, og yderligere statistik stoppes. Spørgsmål om privatliv kan sendes via Feedback-siden."
+  },
+  "cookieBanner": {
+    "ariaLabel": "Cookie-samtykke",
+    "title": "Cookies & anonym statistik",
+    "body": "Vi bruger en nødvendig cookie til at huske dit valg samt valgfri, anonym førstepartsstatistik (sidevisninger og klik) for at forstå, hvilke guides og downloads der hjælper brugerne. Dine CAD-tegninger forbliver altid 100% lokalt.",
+    "policyLink": "Cookiepolitik",
+    "acceptBtn": "Acceptér statistik",
+    "necessaryBtn": "Kun nødvendige",
+    "settingsTitle": "Cookie-indstillinger",
+    "settingsDesc": "Vælg om desk2d.com må indsamle anonym besøgsstatistik. Du kan altid ændre dit valg.",
+    "necessaryTitle": "Strengt nødvendige",
+    "necessaryDesc": "Husker dit cookie-valg (d2d_consent). Altid aktiv.",
+    "necessaryBadge": "Altid til",
+    "analyticsTitle": "Statistik & analyse",
+    "analyticsDesc": "Anonyme sidevisninger, henvisningsdomæne og klik på Start app, Download og YouTube-guides (d2d_sid, 30 min. session). Ingen annoncer eller sporing på tværs af sites.",
+    "saveBtn": "Gem indstillinger",
+    "closeAria": "Luk cookie-indstillinger"
+  },
   "footer": {
     "project": "Projekt",
-    "tagline": "Open-source 2D CAD-værktøj",
-    "author": "Tegnet af",
+    "tagline": "Lokalt 2D CAD-værktøj",
+    "author": "Projekt",
     "version": "Version",
     "released": "Opdateret",
-    "licence": "Licens",
+    "licence": "Juridisk & kildekode",
     "cookies": "Cookies",
+    "cookiePolicy": "Cookiepolitik",
+    "cookieSettings": "Cookie-indstillinger",
+    "videos": "Videoguides",
     "price": "Pris",
     "priceVal": "Gratis",
     "sheet": "Ark",
     "backTop": "Til toppen ↑",
     "sourceCode": "Kildekode-repository",
-    "browserSourceCode": "Browser GPL-kildekode",
-    "winSourceCode": "Windows-ZIP GPL-kildekode",
+    "browserSourceCode": "Browser-kildekode (GPL-3.0)",
+    "winSourceCode": "Windows-kildekode (GPL-3.0)",
     "reportIssue": "Rapportér fejl / foreslå funktion",
-    "contact": "Kontakt {{author.name}}",
-    "legal": "Desk2D er et uafhængigt open-source projekt (GPL-3.0-or-later) bygget i Danmark af {{author.name}}, og er ikke tilknyttet, sponsoreret eller godkendt af Autodesk, Inc. AutoCAD, AutoCAD LT, QCAD, LibreCAD, DraftSight og DWG er varemærker tilhørende deres respektive ejere og nævnes udelukkende til beskrivelse af kompatibilitet og sammenligning. Fonte: Geist & Geist Mono (SIL OFL 1.1), lokalt hostet."
+    "legal": "Desk2D udgives under GPL-3.0-or-later (tilhørende kildekode er linket ovenfor) og er ikke tilknyttet, sponsoreret eller godkendt af Autodesk, Inc. AutoCAD, AutoCAD LT, QCAD, LibreCAD, DraftSight og DWG er varemærker tilhørende deres respektive ejere og nævnes udelukkende til beskrivelse af kompatibilitet og sammenligning. Fonte: Geist & Geist Mono (SIL OFL 1.1), lokalt hostet."
   },
   "lightbox": {
     "aria": "Forhåndsvisning af skærmbillede",

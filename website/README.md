@@ -1,10 +1,11 @@
 # Desk2D Website (`desk2d.com`)
 
-Zero-dependency, cookie-free, bilingual static product website for **Desk2D** (Cloudflare Pages).
+Zero-dependency, strict-CSP bilingual static product website for **Desk2D** (Cloudflare Pages).
 
-- **English (default international root):** `/`, `/features/`, `/changelog/`
-- **Dansk (DK launch URL):** `/da/`, `/da/features/`, `/da/changelog/`
-- **Zero cookies / zero tracking / strict CSP:** verified automatically on every build.
+- **English (default international root):** `/`, `/features/`, `/changelog/`, `/feedback/`, `/cookies/`
+- **Dansk (DK launch URL):** `/da/`, `/da/features/`, `/da/changelog/`, `/da/feedback/`, `/da/cookies/`
+- **Consent-gated first-party analytics & strict CSP:** zero tracking before consent; verified automatically on every build.
+- **YouTube video guides:** configured cleanly in [`content/youtube.json`](./content/youtube.json) (local posters, zero embedded iframes).
 - **Auto-synced command counts:** derived directly from `../src/libs/core/commands.ts` on every build.
 
 ## Adding a new feature (30 seconds)

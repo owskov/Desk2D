@@ -1,0 +1,129 @@
+{
+  "$comment": "YouTube video guides shown on desk2d.com (EN and DA). Set status to 'live' with a real youtubeId to publish a card, or 'coming_soon' for prepared slots. Posters are self-hosted in src/media/ so zero YouTube cookies or iframes load on desk2d.com.",
+  "channel": {
+    "url": "https://www.youtube.com/channel/UCePlCw9bOBNfLISWrZNSdoQ",
+    "handle": "Desk2D"
+  },
+  "videos": [
+    {
+      "id": "tour-3min",
+      "featured": true,
+      "status": "live",
+      "youtubeId": "p43yBQs_fyY",
+      "duration": "2:54",
+      "poster": "/media/arch-plan-1600.webp",
+      "posterSm": "/media/arch-plan-960.webp",
+      "posterW": 1600,
+      "posterH": 900,
+      "commands": ["ZOOM", "LAYER", "DIST", "AREA", "PLOT"],
+      "en": {
+        "kicker": "Walkthrough · 3 min",
+        "langBadge": "EN audio · EN/DA/DE/NL subs",
+        "title": "Get to Know Desk2D in 3 Minutes — Explore, Measure & Print",
+        "summary": "A fast guided tour across one floor plan: open a drawing, navigate with familiar pan/zoom, toggle layers, measure distances and areas, and plot a clean vector PDF."
+      },
+      "da": {
+        "kicker": "Gennemgang · 3 min",
+        "langBadge": "EN lyd · DA/EN/DE/NL undertekster",
+        "title": "Lær Desk2D at kende på 3 minutter — Udforsk, mål & print",
+        "summary": "En hurtig rundvisning på én plantegning: åbn en tegning, navigér med velkendt pan og zoom, styr lag, mål afstande og arealer, og plot en skarp vektor-PDF."
+      }
+    },
+    {
+      "id": "first-drawing",
+      "featured": false,
+      "status": "live",
+      "youtubeId": "JrfVs0QZnmI",
+      "duration": "3:58",
+      "poster": "/media/v4-draw-symoffset-slot-poster.webp",
+      "posterSm": "/media/v4-draw-symoffset-slot-poster-640.webp",
+      "posterW": 1280,
+      "posterH": 720,
+      "commands": ["RECTANG", "OFFSET", "TRIM", "FILLET", "DIMLINEAR"],
+      "en": {
+        "kicker": "Tutorial · Step by step",
+        "langBadge": "EN audio · EN/DA/DE/NL subs",
+        "title": "Your First 2D CAD Drawing in Desk2D (120×80 Notched Frame)",
+        "summary": "Draft a complete 120×80 mm notched frame from scratch using command-line coordinates, OSNAP, trim, fillet and linear dimensions."
+      },
+      "da": {
+        "kicker": "Vejledning · Trin for trin",
+        "langBadge": "EN lyd · DA/EN/DE/NL undertekster",
+        "title": "Din første 2D CAD-tegning i Desk2D (120×80 ramme)",
+        "summary": "Tegn en komplet 120×80 mm ramme helt fra bunden med kommandolinje-koordinater, OSNAP, trim, fillet og lineær målsætning."
+      }
+    },
+    {
+      "id": "minute-measure",
+      "featured": false,
+      "status": "coming_soon",
+      "youtubeId": "",
+      "duration": "1 min",
+      "poster": "/media/command-osnap-poster.webp",
+      "posterSm": "/media/command-osnap-poster.webp",
+      "posterW": 1680,
+      "posterH": 928,
+      "commands": ["DIST", "AREA", "MEASUREGEOM"],
+      "en": {
+        "kicker": "Desk2D in 1 Minute",
+        "langBadge": "Coming soon",
+        "title": "Measure Distance and Area on Any DWG or DXF",
+        "summary": "Check exact lengths, perimeters and room areas in seconds with endpoint OSNAP and live HUD readouts."
+      },
+      "da": {
+        "kicker": "Desk2D på 1 minut",
+        "langBadge": "På vej",
+        "title": "Mål afstand og areal på en DWG eller DXF",
+        "summary": "Tjek præcise længder, omkredse og rumarealer på få sekunder med endepunkts-OSNAP og live målaflæsning."
+      }
+    },
+    {
+      "id": "minute-layers",
+      "featured": false,
+      "status": "coming_soon",
+      "youtubeId": "",
+      "duration": "1 min",
+      "poster": "/media/ind-arch-960.webp",
+      "posterSm": "/media/ind-arch-960.webp",
+      "posterW": 960,
+      "posterH": 540,
+      "commands": ["LAYER", "LAYISO", "LAYON"],
+      "en": {
+        "kicker": "Desk2D in 1 Minute",
+        "langBadge": "Coming soon",
+        "title": "Open a DWG and Control Its Layers",
+        "summary": "Isolate, freeze, lock and tidy up dense incoming DWG drawings without touching the original geometry."
+      },
+      "da": {
+        "kicker": "Desk2D på 1 minut",
+        "langBadge": "På vej",
+        "title": "Åbn en DWG og få styr på lagene",
+        "summary": "Isolér, frys, lås og ryd op i tætte DWG-tegninger uden at ændre den oprindelige geometri."
+      }
+    },
+    {
+      "id": "minute-pdf",
+      "featured": false,
+      "status": "coming_soon",
+      "youtubeId": "",
+      "duration": "1 min",
+      "poster": "/media/pdf-export-960.webp",
+      "posterSm": "/media/pdf-export-960.webp",
+      "posterW": 960,
+      "posterH": 679,
+      "commands": ["PLOT", "TILEDPLOT"],
+      "en": {
+        "kicker": "Desk2D in 1 Minute",
+        "langBadge": "Coming soon",
+        "title": "From Drawing to Scaled Vector PDF at 1:50",
+        "summary": "Set paper size, exact scale and lineweights, then export a crisp vector PDF ready for print or clients."
+      },
+      "da": {
+        "kicker": "Desk2D på 1 minut",
+        "langBadge": "På vej",
+        "title": "Fra tegning til skaleret vektor-PDF i 1:50",
+        "summary": "Vælg papirformat, nøjagtig målestok og stregtykkelser, og eksportér en skarp vektor-PDF klar til print eller kunde."
+      }
+    }
+  ]
+}

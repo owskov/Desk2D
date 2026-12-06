@@ -2,11 +2,17 @@
   "$comment": "Single config for desk2d.com (EN at /, DA at /da/). When both demo.url and downloads.primary.url are empty, the site renders in honest pre-release mode (zero dead CTAs). Command & alias counts are derived automatically from ../src/libs/core/commands.ts.",
   "siteUrl": "https://desk2d.com",
   "author": {
-    "name": "Ole Bisballe Wiedemann",
-    "locationEn": "Denmark",
-    "locationDa": "Danmark",
+    "name": "Desk2D",
+    "locationEn": "",
+    "locationDa": "",
     "profileUrl": "",
-    "contactEmail": "owskov18@gmail.com"
+    "contactEmail": ""
+  },
+  "analytics": {
+    "enabled": true,
+    "endpoint": "/api/track",
+    "cloudflareBeaconToken": "",
+    "gaMeasurementId": ""
   },
   "release": {
     "version": "1.0.0-beta.4",
@@ -28,8 +34,8 @@
       "size": "3.1 MB",
       "sha256Url": "https://github.com/owskov/Desk2D/releases/download/v1.0.0-beta.4/Desk2D-v1.0.0-beta.4-win-x64-setup.exe.sha256",
       "sourceUrl": "https://github.com/owskov/Desk2D/releases/download/v1.0.0-beta.4/Desk2D-v1.0.0-beta.4-source.zip",
-      "sourceNote": "Corresponding GPL-3.0-or-later source archive for the Windows release (Desk2D source plus the exact LibreDWG fork, bindings and build scripts) is published alongside the installer.",
-      "sourceNoteDa": "Tilhørende GPL-3.0-or-later-kildearkiv til Windows-udgivelsen (Desk2D-kildekode samt præcis LibreDWG-fork, bindings og byggescripts) udgives sammen med installationspakken."
+      "sourceNote": "Corresponding source archive for the Windows release (GPL-3.0-or-later).",
+      "sourceNoteDa": "Tilhørende kildearkiv til Windows-udgivelsen (GPL-3.0-or-later)."
     },
     "installer": {
       "label": "Portable ZIP (no install)",
@@ -46,8 +52,8 @@
     "$comment": "Set url to '/app/' once main is committed and `npm run build:all` builds the clean browser edition + its channel-specific GPL source archive at /app/source/.",
     "url": "/app/",
     "sourceUrl": "/app/source/",
-    "sourceNote": "Corresponding GPL-3.0-or-later source archive for the browser build (Desk2D source plus LibreDWG/WASM build sources) is published at /app/source/ alongside the browser edition.",
-    "sourceNoteDa": "Tilhørende GPL-3.0-or-later-kildearkiv til browser-udgaven (Desk2D-kildekode samt LibreDWG/WASM-kilder) udgives sammen med browser-udgaven."
+    "sourceNote": "Corresponding source archive for the browser build (GPL-3.0-or-later).",
+    "sourceNoteDa": "Tilhørende kildearkiv til browser-udgaven (GPL-3.0-or-later)."
   },
   "media": {
     "woodCaptureReady": true

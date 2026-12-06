@@ -2,7 +2,7 @@
   "name": "desk2d-website",
   "version": "1.0.0",
   "private": true,
-  "description": "Static, cookie-free marketing site for desk2d.com (Cloudflare Pages).",
+  "description": "Static bilingual product website for desk2d.com (Cloudflare Pages).",
   "license": "GPL-3.0-or-later",
   "type": "module",
   "engines": {
@@ -19,6 +19,7 @@
     "test:dl": "node tools/test-dl-fn.mjs",
     "test:feedback": "node tools/test-feedback-fn.mjs",
     "test:go": "node tools/test-go-fn.mjs",
+    "test:track": "node tools/test-track-fn.mjs",
     "verify:live": "node tools/verify-live-deploy.mjs"
   }
 }

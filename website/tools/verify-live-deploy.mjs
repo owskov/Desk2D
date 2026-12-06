@@ -77,11 +77,18 @@ async function fetchChecked(urlPath) {
 async function main() {
   console.log(`Verifying live deployment at ${baseUrl} (expected version: ${expectVersion}${expectCommit ? `, commit: ${expectCommit}` : ''})\n`);
 
-  // 1) Marketing homepage
+  // 1) Marketing homepage & Cookie Policy
   const home = await fetchChecked('/');
   record(home.status === 200, 'GET / returns HTTP 200', `HTTP ${home.status}`);
-  record(!home.headers.get('set-cookie'), 'GET / sets zero cookies');
+  record(!home.headers.get('set-cookie'), 'GET / sets zero HTTP Set-Cookie headers');
   record(home.text.includes(expectVersion), `GET / references version ${expectVersion}`);
+  record(home.text.includes('id="videos"'), 'GET / includes YouTube video guides section');
+  record(!/Ole\s+Bisballe|Wiedemann|owskov18/i.test(home.text), 'GET / contains no personal author attribution');
+
+  const cookiesEn = await fetchChecked('/cookies/');
+  record(cookiesEn.status === 200 && cookiesEn.text.includes('d2d_consent'), 'GET /cookies/ returns HTTP 200 with Cookie Policy', `HTTP ${cookiesEn.status}`);
+  const cookiesDa = await fetchChecked('/da/cookies/');
+  record(cookiesDa.status === 200 && cookiesDa.text.includes('d2d_consent'), 'GET /da/cookies/ returns HTTP 200 with Danish Cookie Policy', `HTTP ${cookiesDa.status}`);
 
   // 2) Online app shell (/app/)
   const app = await fetchChecked('/app/');

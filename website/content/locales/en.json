@@ -5,7 +5,7 @@
   "otherLocale": "da_DK",
   "otherLabel": "Dansk",
   "ogImage": "/media/og-card.png",
-  "ogImageAlt": "Desk2D open-source 2D CAD preview card showing a floor plan drawing on a dark canvas with the text Real 2D CAD. Free.",
+  "ogImageAlt": "Desk2D 2D CAD preview card showing a floor plan drawing on a dark canvas with the text Real 2D CAD. Local.",
   "skip": "Skip to content",
   "a11y": {
     "releaseFacts": "Release facts",
@@ -35,29 +35,33 @@
     "sectionsAria": "Sections",
     "langText": "Dansk",
     "workflow": "Workflow",
+    "videos": "Videos",
     "trades": "Trades",
     "features": "Features",
     "changelog": "Changelog",
     "compare": "Compare",
     "faq": "FAQ",
     "feedback": "Feedback",
+    "cookies": "Cookie Policy",
     "tryOnline": "Launch App",
     "download": "Download",
     "preReleaseCta": "Release status"
   },
   "meta": {
-    "homeTitle": "Desk2D — Free, open-source 2D CAD. Opens DWG & DXF.",
-    "homeDesc": "Desk2D is a free, open-source (GPL-3.0-or-later) 2D CAD studio built in Denmark by Ole for freelancers, small studios, workshops, makers and anyone who just received a DWG — without CAD subscriptions. Opens supported 2D content in binary DWG (R9 to 2018 format AC1032, used by AutoCAD 2018–2027), DXF, SVG and vector PDFs.",
+    "homeTitle": "Desk2D — 2D CAD in your browser & on Windows. Opens DWG & DXF.",
+    "homeDesc": "Desk2D is a fast, local-first 2D CAD studio for freelancers, small studios, workshops, makers and anyone who just received a DWG — without CAD subscriptions. Opens supported 2D content in binary DWG (R9 to 2018 format AC1032, used by AutoCAD 2018–2027), DXF, SVG and vector PDFs.",
     "featuresTitle": "Feature Catalog — Desk2D 2D CAD",
     "featuresDesc": "Feature catalog for Desk2D: familiar 2D drafting, CNC/laser/woodworking tools, 2D constraints, dynamic blocks, smart walls, site plans, electrical wiring and open formats.",
     "changelogTitle": "Changelog & Releases — Desk2D 2D CAD",
-    "changelogDesc": "Release history and new capabilities in Desk2D — an independent open-source 2D CAD studio built in Denmark by Ole.",
+    "changelogDesc": "Release history and new capabilities in Desk2D — a fast, local-first 2D CAD studio.",
     "feedbackTitle": "Report a Bug or Request a Feature — Desk2D",
-    "feedbackDesc": "Submit a Desk2D bug report or feature request in seconds — attach a DWG, DXF, diagnostic ZIP or screenshot with zero account required."
+    "feedbackDesc": "Submit a Desk2D bug report or feature request in seconds — attach a DWG, DXF, diagnostic ZIP or screenshot with zero account required.",
+    "cookiesTitle": "Cookie & Privacy Policy — Desk2D",
+    "cookiesDesc": "How desk2d.com uses cookies and consent-based website analytics, and how the Desk2D app keeps your drawings 100% local on your device."
   },
   "hero": {
-    "eyebrowLive": "Desk2D {{release.version}} · Free & open source (GPL-3.0-or-later) · Built in Denmark by {{author.name}}",
-    "eyebrowPre": "Desk2D {{release.version}} · Pre-release preview · GPL-3.0-or-later · Built in Denmark by {{author.name}}",
+    "eyebrowLive": "Desk2D {{release.version}} · Local-first 2D CAD for browser & Windows",
+    "eyebrowPre": "Desk2D {{release.version}} · Pre-release preview · Local-first 2D CAD",
     "titleLead": "Real 2D CAD.",
     "titleAccent": "Zero subscription. No lock-in.",
     "ledeBoth": "Open DWG, DXF, SVG and vector PDFs. Draft with the command line and shortcuts you already know — dimensions, hatching, 1:1 tiled PDF printing, image tracing and vector PDF plotting, plus opt-in Preview modules for CNC/nesting, 2D constraints and trades. Runs locally in Chromium browsers (Windows, macOS, Linux) or as a native Windows desktop app.",
@@ -72,25 +76,31 @@
       "Chromium browser (Win · macOS · Linux)",
       "Windows installer & portable ZIP · no admin rights",
       "100% local · works offline after load",
-      "0 cookies · no tracking"
+      "No account required"
     ],
     "metaDemo": [
       "Chromium browser (Win · macOS · Linux)",
       "Portable Windows ZIP: in preparation",
       "100% local · works offline after load",
-      "0 cookies · no tracking"
+      "No account required"
     ],
     "metaDl": [
       "Portable Windows x64 · no admin rights",
       "Browser edition: in preparation",
       "100% local · offline desktop launcher",
-      "0 cookies · no tracking"
+      "No account required"
     ],
     "metaPre": [
       "Target: Chromium browser (Win · macOS · Linux)",
       "Target: portable Windows x64 · no admin rights",
       "100% local · no account required",
-      "0 cookies · no tracking"
+      "Open DWG / DXF / PDF"
+    ],
+    "trustPills": [
+      "DWG / DXF / PDF",
+      "100% Local",
+      "Browser & Win",
+      "Offline-ready"
     ],
     "frameDim": "Residence plan · 175 entities · 18 blocks · 17 layers",
     "frameAlt": "Desk2D with a synthetic architectural floor plan open: walls, doors, furniture blocks, a structural grid and dimension chains.",
@@ -115,8 +125,20 @@
     "platformKeyDl": "portable ZIP (browser edition coming soon)",
     "platformValPre": "Win · Mac · Linux",
     "platformKeyPre": "planned: Chromium browser + portable Windows",
-    "licenseVal": "GPL-3.0-or-later",
-    "licenseKey": "free for commercial work"
+    "licenseVal": "100% Local",
+    "licenseKey": "drawings stay on your machine"
+  },
+  "yt": {
+    "num": "02",
+    "tag": "Video guides",
+    "title": "See Desk2D in action on YouTube.",
+    "lede": "Short, practical walkthroughs recorded directly in Desk2D — from opening your first DWG to measuring, managing layers and plotting scaled vector PDFs.",
+    "watchCta": "Watch on YouTube ↗",
+    "comingSoonBadge": "Coming soon",
+    "comingSoonNote": "New 1-minute guide in production",
+    "channelCta": "Visit Desk2D on YouTube ↗",
+    "channelNote": "Videos open directly on YouTube in a new tab — no third-party video embeds or cookies are loaded on this page.",
+    "ariaWatchPrefix": "Watch on YouTube:"
   },
   "s1": {
     "num": "01",
@@ -146,7 +168,7 @@
     ]
   },
   "s2": {
-    "num": "02",
+    "num": "03",
     "tag": "Built for your trade",
     "title": "Made for freelancers, small studios, workshops and makers.",
     "lede": "Pick what you draw. Every screenshot below is unretouched and captured directly from Desk2D on synthetic sample drawings.",
@@ -256,7 +278,7 @@
     "occasionalCtaPre": "See release status"
   },
   "s3": {
-    "num": "03",
+    "num": "04",
     "tag": "Built from real CAD pain",
     "title": "Asked for by 2D drafters. Free in Desk2D.",
     "lede": "Desk2D was shaped around recurring pain points collected across 2D CAD, CNC and woodworking forums. Below are four selected highlights — one for each core audience — followed by six core command captures and twelve 1:1 real-time feature videos.",
@@ -374,7 +396,7 @@
     ]
   },
   "s4": {
-    "num": "04",
+    "num": "05",
     "tag": "Files, output & speed",
     "title": "Honest file exchange. Responsive on large drawings.",
     "lede": "Know exactly what opens, what exports cleanly, and where the limits are — before you commit a project.",
@@ -403,7 +425,7 @@
     "speedFoot": "Two separate references: the video above shows pan and zoom on a synthetic 152,596-entity layout; historical internal pre-release measurements on a real 7.27 MB AC1032 DWG (142,684 expanded entities, 855 blocks) recorded sub-millisecond hit-testing and Model Space redraws of 4.65 ms at 10× zoom and 28 ms at full extent (multi-viewport Paper Space was measured separately at 39.7 ms). Actual speed varies with your hardware, browser and drawing."
   },
   "s5": {
-    "num": "05",
+    "num": "06",
     "tag": "Compare",
     "title": "How Desk2D stacks up — by edition.",
     "lede": "Every 2D CAD tool makes real trade-offs. Search or expand the 7 categories (35 capabilities) below for a fair comparison by edition — including where established tools lead (checked Dec 2026 against vendor docs).",
@@ -434,23 +456,20 @@
     ]
   },
   "s6": {
-    "num": "06",
-    "tag": "Solo developer & privacy",
-    "title": "Built in Denmark by {{author.name}}. Protected by GPL-3.0-or-later.",
-    "lede": "I'm building Desk2D because independent drafters, workshops and makers shouldn't have to rent access to their own 2D drawings — or give up fast keyboard drafting just to avoid a subscription.",
-    "aboutOle": "I'm {{author.name}}, and I develop Desk2D on my own in Denmark — shaped directly around practical 2D CAD, workshop and maker workflows.",
+    "num": "07",
+    "tag": "Ownership & privacy",
+    "title": "Local-first files. Clear privacy.",
+    "lede": "Desk2D is built so independent drafters, workshops and makers can work fast in 2D CAD with open file formats — without subscriptions or cloud lock-in.",
     "linksHeading": "Direct project links",
     "linksRepo": "Source repository",
     "linksIssues": "Report an issue or request a feature",
-    "linksContact": "Email {{author.name}}",
-    "linksProfile": "About {{author.name}}",
     "cards": [
       {
         "title": "What Desk2D IS",
         "items": [
           "A fast, local-first 2D CAD studio for freelancers, small studios, CNC/woodworking shops, hobbyists and students.",
-          "Free for personal and commercial work — no paid tier, no trial clock, no account, no telemetry.",
-          "Built openly around real user workflows, with a public feature catalog and changelog."
+          "Free for personal and commercial work — no paid tier, no trial clock, no account required.",
+          "Built around real user workflows, with a public feature catalog and changelog."
         ]
       },
       {
@@ -462,44 +481,46 @@
         ]
       }
     ],
-    "busCardTitle": "What if I stop maintaining it?",
-    "busSourcePre": "Licensed under GPL-3.0-or-later — corresponding source archives for each release channel (browser and Windows) will be published with the release so anyone can fork or keep building it.",
-    "busSourceLive": "Licensed under GPL-3.0-or-later with corresponding source published for each active release channel — anyone can fork or keep building it.",
+    "busCardTitle": "Long-term access & file ownership",
+    "busSourcePre": "Source code archives for each release channel (browser and Windows) are published with the release under GPL-3.0-or-later.",
+    "busSourceLive": "Source code is published for each active release channel under GPL-3.0-or-later so anyone can inspect or keep building it.",
     "busFiles": "Your working files stay on your own disk in open JSON (.f2d) and standard DXF — never trapped in a cloud or licence server.",
     "busCopyPre": "Once released, your local copy will keep running without licence checks.",
     "busCopyDesktop": "Your downloaded desktop copy keeps running locally without licence checks.",
-    "busCopyDemoOnly": "The browser build runs locally in your browser without licence checks, and you can self-host or rebuild it from the published GPL source.",
-    "privacyHeading": "Zero cookies. No tracking — error reports only if you send them yourself.",
-    "privacySub": "That is why there is no cookie banner here: there is nothing to consent to.",
+    "busCopyDemoOnly": "The browser build runs locally in your browser without licence checks and can be self-hosted or rebuilt from source.",
+    "privacyHeading": "Local CAD files. Consent-based website analytics.",
+    "privacySub": "Your drawings never leave your machine. On desk2d.com, optional analytics cookies only activate if you accept them.",
     "privacySiteTitle": "This website",
     "privacySite": [
-      "Sets no cookies and touches neither localStorage nor sessionStorage.",
-      "Loads zero third-party scripts, analytics, CDNs or external fonts — every byte is served from this domain.",
-      "A strict Content Security Policy blocks external requests and inline scripts."
+      "Uses a strictly necessary cookie (d2d_consent) to remember your cookie choice.",
+      "Only collects anonymous pageview and button-click statistics if you accept analytics — never before consent.",
+      "You can review details or change your consent choice anytime in our Cookie Policy."
     ],
     "privacyAppTitle": "The Desk2D app",
     "privacyApp": [
       "Processes, edits and exports every drawing 100% locally on your machine — nothing is uploaded unless you attach a drawing to a bug report yourself.",
       "Contains no telemetry, no analytics and no AI services in the core release build. If something goes wrong, Desk2D asks whether you want to send an error report — nothing is sent until you click Send, and the report holds only a scrubbed technical summary without drawing data.",
       "The portable Windows launcher listens strictly on 127.0.0.1 and shuts down when idle."
-    ]
+    ],
+    "privacyPolicyLink": "Read Cookie & Privacy Policy →",
+    "privacySettingsBtn": "Cookie settings"
   },
   "s7": {
-    "num": "07",
+    "num": "08",
     "tag": "Get Desk2D",
     "titleLiveBoth": "Start in seconds — browser or 1-click Windows install.",
     "ledeLiveBoth": "Use Desk2D locally in a Chromium browser on Windows, macOS or Linux, or install the 3.1 MB native Windows desktop app with automatic Start menu shortcuts and DWG/DXF file associations.",
     "titleLiveDemo": "Start in seconds — locally in your browser.",
     "ledeLiveDemo": "Run Desk2D locally in a Chromium browser on Windows, macOS or Linux with zero installation. Your drawings never leave your machine.",
     "titleLiveDl": "Download the portable Windows package.",
-    "ledeLiveDl": "Unzip anywhere on Windows 10/11 x64 — no installer, no admin rights, with a SHA-256 checksum for verification and corresponding GPL-3.0-or-later source.",
+    "ledeLiveDl": "Unzip anywhere on Windows 10/11 x64 — no installer, no admin rights, with a SHA-256 checksum for verification.",
     "titlePre": "Pre-release preview — first public package coming soon.",
-    "ledePre": "Desk2D {{release.version}} is in final pre-release preparation. Both the zero-install local browser edition and the portable Windows x64 ZIP (with SHA-256 checksum and channel-specific GPL-3.0-or-later source) will be linked right here on public release.",
+    "ledePre": "Desk2D {{release.version}} is in final pre-release preparation. Both the zero-install local browser edition and the portable Windows x64 ZIP (with SHA-256 checksum) will be linked right here on public release.",
     "preCardTitle": "What ships in v{{release.version}}",
     "preItems": [
       "Browser edition: runs 100% locally in Chromium browsers (Chrome, Edge, Brave) on Windows, macOS and Linux (works offline after initial load).",
       "Portable Windows x64 ZIP: unzip anywhere, no installer and no admin rights — with optional Start menu shortcuts and file associations.",
-      "Corresponding GPL-3.0-or-later source archives (per channel) and a direct feedback path open together with the release."
+      "Corresponding source archives (per channel) and a direct feedback path open together with the release."
     ],
     "browserTitle": "Run in your browser (Windows, macOS, Linux)",
     "browserBody": "Runs locally in your browser (using WebAssembly for DWG reading via GNU LibreDWG and a background Web Worker for heavy 2D nesting when available) — drawings are never uploaded. Works offline after initial load and cache. Built for modern Chromium-based desktop browsers (Chrome, Edge, Brave).",
@@ -512,13 +533,13 @@
       "Follow the quick installer — Start Menu shortcut and .dwg, .dxf, .f2d & .dwt file associations are registered automatically.",
       "Open Desk2D from the Start Menu or double-click any DWG/DXF drawing (or grab the no-install Portable ZIP below)."
     ],
-    "smartScreenNoteWithSha": "Note on Windows SmartScreen: as an independent unsigned open-source release, Windows may show an 'Unknown publisher' prompt on first launch (click 'More info' → 'Run anyway'). Verify the SHA-256 checksum before running.",
-    "smartScreenNoteNoSha": "Note on Windows SmartScreen: as an independent unsigned open-source release, Windows may show an 'Unknown publisher' prompt on first launch (click 'More info' → 'Run anyway').",
+    "smartScreenNoteWithSha": "Note on Windows SmartScreen: as an independent unsigned release, Windows may show an 'Unknown publisher' prompt on first launch (click 'More info' → 'Run anyway'). Verify the SHA-256 checksum before running.",
+    "smartScreenNoteNoSha": "Note on Windows SmartScreen: as an independent unsigned release, Windows may show an 'Unknown publisher' prompt on first launch (click 'More info' → 'Run anyway').",
     "installerLabel": "{{downloads.installer.label}}",
     "installerLink": "Download Portable ZIP",
-    "browserSourceLabel": "Browser build GPL source",
-    "winSourceLabel": "Windows release GPL source",
-    "sourceLink": "Get corresponding source",
+    "browserSourceLabel": "Browser source (GPL-3.0)",
+    "winSourceLabel": "Windows source (GPL-3.0)",
+    "sourceLink": "Download source archive",
     "repoLabel": "Git repository",
     "repoLink": "Browse source repository",
     "pendingWinNote": "Portable Windows x64 ZIP is in preparation and will be linked here once packaged with its SHA-256 checksum and source archive.",
@@ -529,13 +550,13 @@
     "reqBodyDl": "Windows 10/11 (x64) with Microsoft Edge or Google Chrome installed."
   },
   "s8": {
-    "num": "08",
+    "num": "09",
     "tag": "FAQ",
     "title": "Questions a skeptical CAD user asks.",
     "items": [
       {
         "q": "Is Desk2D really free — including for paid client and workshop work?",
-        "a": "Yes. Desk2D is licensed under GPL-3.0-or-later. You can use it for commercial drafting, fabrication and client work at zero cost, with no paid tiers."
+        "a": "Yes. You can use Desk2D for personal and commercial drafting, fabrication and client work at zero cost, with no paid tiers or subscription."
       },
       {
         "q": "What is the exact catch with DWG files?",
@@ -551,7 +572,7 @@
       },
       {
         "q": "Does Desk2D include AI or telemetry?",
-        "a": "The standard release build contains zero AI, zero cloud calls and zero telemetry. (The source repository includes a separate opt-in developer AI build target that is completely excluded from the standard release.)"
+        "a": "The standard Desk2D app contains zero AI, zero cloud calls and zero telemetry. If an error occurs, the app asks before sending a scrubbed technical report. On desk2d.com, optional website analytics only run if you consent via the cookie banner."
       }
     ],
     "platformFaqQ": "Does it work on macOS and Linux, or only Windows?",
@@ -559,12 +580,12 @@
     "platformFaqDemo": "Yes — the live browser edition runs locally on Windows, macOS and Linux in modern Chromium-based desktop browsers (Chrome, Edge, Brave; other browsers are not currently supported). The portable Windows x64 ZIP wrapper is in preparation.",
     "platformFaqDl": "Right now only the Windows 10/11 x64 desktop build is live. The local Chromium browser edition for Windows, macOS and Linux is in preparation and will be linked here once published.",
     "platformFaqPre": "Desk2D is built to run locally on Windows, macOS and Linux in modern Chromium-based desktop browsers (Chrome, Edge, Brave; other browsers are not currently supported), alongside a portable desktop wrapper for Windows 10/11 x64.",
-    "busFaqQ": "It is built by one developer — what happens if development stops?",
-    "busFaqPre": "No lock-in: Desk2D is licensed under GPL-3.0-or-later and corresponding source archives for each release channel will be published together with the release. Your drawings stay on your own disk in open .f2d and standard DXF without licence servers.",
-    "busFaqLive": "No lock-in: Desk2D is licensed under GPL-3.0-or-later with corresponding source published for each active release channel, your local copy keeps running without licence servers, and your drawings stay in open .f2d and standard DXF.",
-    "contactFaqQ": "Who is behind Desk2D, and how do I report a bug or request a feature?",
-    "contactFaqPre": "Me, {{author.name}} — I build Desk2D in Denmark as an independent open-source project. A direct feedback and issue path will be linked right here at release.",
-    "contactFaqLive": "Me, {{author.name}} — I build Desk2D in Denmark as an independent open-source project. Use the direct feedback and contact links in Section 06 and the footer to report bugs, share sample files or suggest commands."
+    "busFaqQ": "What happens if development stops?",
+    "busFaqPre": "No lock-in: corresponding source archives are published with each release (GPL-3.0-or-later), and your drawings stay on your own disk in open .f2d and standard DXF without licence servers.",
+    "busFaqLive": "No lock-in: source code is published for each active release channel (GPL-3.0-or-later), your local copy keeps running without licence servers, and your drawings stay in open .f2d and standard DXF.",
+    "contactFaqQ": "How do I report a bug or request a feature?",
+    "contactFaqPre": "A direct feedback and issue path will be linked right here at release.",
+    "contactFaqLive": "Use the Feedback page or the issue tracker linked in the navigation and footer to report bugs, share sample files or suggest commands."
   },
   "featuresPage": {
     "tag": "Feature catalog",
@@ -584,7 +605,7 @@
     "watchVideo": "Watch real-time video →",
     "ctaTitleLive": "Ready to try Desk2D on a real drawing?",
     "ctaTitlePre": "Desk2D v{{release.version}} is in pre-release preparation.",
-    "ctaBodyLive": "Open your own DWG, DXF, SVG or vector PDF locally — zero subscription and zero tracking.",
+    "ctaBodyLive": "Open your own DWG, DXF, SVG or vector PDF locally — zero subscription and no account required.",
     "ctaBodyPre": "Check the release status on the homepage or review what is included in the first public package."
   },
   "changelogPage": {
@@ -633,11 +654,11 @@
     "dropTitle": "Drop files here or click to browse",
     "dropHint": "Accepts .dwg, .dxf, .f2d, .dwt, .svg, .pdf, .zip (Desk2D diagnostic bundle), .png, .jpg, .webp · max 5 files, 14 MB total",
     "removeFileAria": "Remove file",
-    "diagCheckLabel": "Include lightweight browser & OS metadata (helps reproduce bugs — no cookies or tracking)",
+    "diagCheckLabel": "Include lightweight browser & OS metadata (helps reproduce bugs)",
     "diagInspect": "Inspect exact metadata before sending",
     "emailLabel": "Email (optional — only if you want a follow-up)",
     "emailPlaceholder": "name@example.com (leave blank to stay anonymous)",
-    "privacyNote": "Privacy first: zero cookies, zero tracking. Nothing is sent until you click Submit, and attached drawings are stored privately for troubleshooting only.",
+    "privacyNote": "Nothing is sent until you click Submit. Attached drawings are stored privately for troubleshooting only.",
     "submitBug": "Send bug report",
     "submitFeature": "Send feature request",
     "submitting": "Sending…",
@@ -656,24 +677,97 @@
     "errBadType": "Unsupported file type.",
     "errNetwork": "Could not reach the feedback endpoint — you can download the ready-made ZIP bundle below."
   },
+  "cookiesPage": {
+    "tag": "Cookie & Privacy Policy",
+    "title": "Cookie & Privacy Policy.",
+    "lede": "We keep tracking minimal, transparent and strictly consent-based on desk2d.com. Your CAD drawings inside Desk2D always remain 100% local on your own device.",
+    "updatedLabel": "Last updated: 2026-12-06",
+    "backHome": "← Back to overview",
+    "statusHeading": "Your current cookie setting",
+    "statusPending": "Not chosen yet — analytics is currently OFF.",
+    "statusAccepted": "Analytics cookies: ACCEPTED (anonymous pageviews & button clicks active).",
+    "statusDeclined": "Necessary only — analytics cookies are OFF.",
+    "changeSettingsBtn": "Change cookie settings",
+    "summaryHeading": "How we use cookies and analytics",
+    "summaryItems": [
+      "Strictly necessary cookies only store your cookie consent preference so we do not ask you on every page.",
+      "Statistics/analytics cookies and event beacons only run if you actively click 'Accept analytics'. Before consent — or if you choose 'Necessary only' — no analytics cookies or tracking beacons are sent.",
+      "We collect aggregate usage metrics (pages visited, referring domain, viewport category, language switches, and clicks on Launch App, Download and YouTube video links) to improve desk2d.com.",
+      "We never sell data, never use advertising pixels, and never track you across other websites."
+    ],
+    "tableHeading": "Cookies & browser storage used on desk2d.com",
+    "tableCols": ["Name", "Provider", "Category", "Duration", "Purpose"],
+    "cookiesList": [
+      {
+        "name": "d2d_consent",
+        "provider": "desk2d.com",
+        "category": "Necessary",
+        "duration": "180 days",
+        "purpose": "Stores your cookie consent choice (analytics enabled or necessary only)."
+      },
+      {
+        "name": "d2d_sid",
+        "provider": "desk2d.com",
+        "category": "Statistics",
+        "duration": "30 min (session)",
+        "purpose": "Anonymous random session ID used only after consent to group pageviews and CTA clicks without storing IP addresses or personal data."
+      },
+      {
+        "name": "localStorage / IndexedDB / Cache",
+        "provider": "desk2d.com/app/",
+        "category": "Necessary (app)",
+        "duration": "Until cleared",
+        "purpose": "Used solely inside the /app/ CAD editor for offline availability and local crash-recovery autosave. Drawings stay on your device."
+      }
+    ],
+    "neverHeading": "What we never collect",
+    "neverItems": [
+      "CAD drawings, file names, geometry, or anything you edit inside Desk2D.",
+      "IP addresses, cross-site advertising IDs, or personal profiles.",
+      "Third-party social media trackers or YouTube embed cookies on desk2d.com."
+    ],
+    "youtubeHeading": "External links (YouTube & GitHub)",
+    "youtubeBody": "Video guide cards on desk2d.com use local preview images and link directly to YouTube in a new tab. No YouTube iframe or Google cookie is loaded while you browse desk2d.com. Once you click through to YouTube or GitHub, their respective privacy and cookie policies apply.",
+    "rightsHeading": "Withdrawing consent & contact",
+    "rightsBody": "You can withdraw or change your cookie consent at any time using the button above or the 'Cookie settings' link in the footer. Declining analytics immediately deletes the d2d_sid cookie and stops further analytics beacons. Questions about privacy can be submitted via the Feedback page."
+  },
+  "cookieBanner": {
+    "ariaLabel": "Cookie consent",
+    "title": "Cookies & anonymous statistics",
+    "body": "We use a necessary cookie to remember your choice and optional anonymous analytics (first-party session & click stats) to understand which guides and downloads help users. CAD drawings always stay 100% local.",
+    "policyLink": "Cookie Policy",
+    "acceptBtn": "Accept analytics",
+    "necessaryBtn": "Necessary only",
+    "settingsTitle": "Cookie settings",
+    "settingsDesc": "Choose whether desk2d.com may collect anonymous statistics. You can change your choice at any time.",
+    "necessaryTitle": "Strictly necessary",
+    "necessaryDesc": "Remembers your cookie choice (d2d_consent). Always active.",
+    "necessaryBadge": "Always on",
+    "analyticsTitle": "Statistics & analytics",
+    "analyticsDesc": "Anonymous pageviews, referrer domain and clicks on Launch App, Download and YouTube guides (d2d_sid, 30 min session). No ads or cross-site tracking.",
+    "saveBtn": "Save preferences",
+    "closeAria": "Close cookie settings"
+  },
   "footer": {
     "project": "Project",
-    "tagline": "Open-source 2D CAD studio",
-    "author": "Drawn by",
+    "tagline": "Local-first 2D CAD studio",
+    "author": "Project",
     "version": "Version",
     "released": "Updated",
-    "licence": "Licence",
+    "licence": "Legal & source",
     "cookies": "Cookies",
+    "cookiePolicy": "Cookie Policy",
+    "cookieSettings": "Cookie settings",
+    "videos": "Video guides",
     "price": "Price",
     "priceVal": "Free",
     "sheet": "Sheet",
     "backTop": "Back to top ↑",
     "sourceCode": "Source repository",
-    "browserSourceCode": "Browser GPL source",
-    "winSourceCode": "Windows ZIP GPL source",
+    "browserSourceCode": "Browser source (GPL-3.0)",
+    "winSourceCode": "Windows source (GPL-3.0)",
     "reportIssue": "Report an issue / request feature",
-    "contact": "Contact {{author.name}}",
-    "legal": "Desk2D is an independent open-source project (GPL-3.0-or-later) built in Denmark by {{author.name}}, and is not affiliated with, sponsored by, or endorsed by Autodesk, Inc. AutoCAD, AutoCAD LT, QCAD, LibreCAD, DraftSight and DWG are trademarks of their respective owners and are used solely to describe interoperability and comparison. Fonts: Geist & Geist Mono (SIL OFL 1.1), self-hosted."
+    "legal": "Desk2D is released under GPL-3.0-or-later (corresponding source is linked above) and is not affiliated with, sponsored by, or endorsed by Autodesk, Inc. AutoCAD, AutoCAD LT, QCAD, LibreCAD, DraftSight and DWG are trademarks of their respective owners and are used solely to describe interoperability and comparison. Fonts: Geist & Geist Mono (SIL OFL 1.1), self-hosted."
   },
   "lightbox": {
     "aria": "Screenshot preview",
