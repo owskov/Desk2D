@@ -20,6 +20,7 @@
     "test:feedback": "node tools/test-feedback-fn.mjs",
     "test:go": "node tools/test-go-fn.mjs",
     "test:track": "node tools/test-track-fn.mjs",
+    "test:v": "node tools/test-v-fn.mjs",
     "verify:live": "node tools/verify-live-deploy.mjs"
   }
 }
