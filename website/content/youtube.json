@@ -292,6 +292,54 @@
         "title": "Åbn en PDF-tegning og mål på den",
         "summary": "Har du kun fået plantegningen som PDF? Hent den ind som rigtige vektorer med PDFIMPORT, skalér den fra 1:50 til fuld størrelse med SCALE, og mål på den med DIST."
       }
+    },
+    {
+      "id": "minute-export",
+      "featured": false,
+      "status": "live",
+      "youtubeId": "vtm8GZ7QNQc",
+      "duration": "1:10",
+      "poster": "/media/yt-p3-export-1280.webp",
+      "posterSm": "/media/yt-p3-export-640.webp",
+      "posterW": 1280,
+      "posterH": 720,
+      "commands": ["DWGOUT", "DXFOUT", "SVGOUT"],
+      "en": {
+        "kicker": "Desk2D in 1 Minute",
+        "langBadge": "Audio + subtitles in 9 languages",
+        "title": "Send a Drawing as DWG, DXF or SVG",
+        "summary": "Your drawing is done, but a colleague uses AutoCAD, the laser shop wants DXF and the web page needs an image? Export DWG, DXF and SVG straight from the Output tab, in a few seconds each."
+      },
+      "da": {
+        "kicker": "Desk2D på 1 minut",
+        "langBadge": "Lyd + undertekster på 9 sprog",
+        "title": "Send en tegning som DWG, DXF eller SVG",
+        "summary": "Tegningen er færdig, men en kollega bruger AutoCAD, laserværkstedet vil have DXF, og hjemmesiden skal bruge et billede? Eksportér DWG, DXF og SVG direkte fra fanen Output på få sekunder."
+      }
+    },
+    {
+      "id": "minute-image",
+      "featured": false,
+      "status": "live",
+      "youtubeId": "nhuVwckxpVg",
+      "duration": "1:13",
+      "poster": "/media/yt-p3-image-1280.webp",
+      "posterSm": "/media/yt-p3-image-640.webp",
+      "posterW": 1280,
+      "posterH": 720,
+      "commands": ["IMAGEATTACH", "IMAGECLIP", "IMAGETRACE"],
+      "en": {
+        "kicker": "Desk2D in 1 Minute",
+        "langBadge": "Audio + subtitles in 9 languages",
+        "title": "Turn a Scanned Sketch into CAD",
+        "summary": "Got a part only as a scan or photo of a paper sketch? Bring it in with IMAGEATTACH, crop it with IMAGECLIP, trace it into real polylines with IMAGETRACE and bring it to true size."
+      },
+      "da": {
+        "kicker": "Desk2D på 1 minut",
+        "langBadge": "Lyd + undertekster på 9 sprog",
+        "title": "Gør en scannet skitse til CAD",
+        "summary": "Har du kun en del som scanning eller foto af en papirskitse? Hent den ind med IMAGEATTACH, beskær den med IMAGECLIP, spor den til rigtige polylinjer med IMAGETRACE, og giv den den rigtige størrelse."
+      }
     }
   ]
 }
