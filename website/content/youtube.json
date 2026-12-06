@@ -388,6 +388,102 @@
         "title": "Standardbolte og tandhjul med de rigtige mål",
         "summary": "Bolte og et tandhjul til en monteringsplade? STDPART indsætter en ISO-sekskantbolt som blok, INSERT placerer den i hvert hul med objektsnap, og GEAR laver et tandhjul ud fra modul, tandantal og boring."
       }
+    },
+    {
+      "id": "minute-edit",
+      "featured": false,
+      "status": "live",
+      "youtubeId": "_UsK6ieMLTo",
+      "duration": "1:13",
+      "poster": "/media/yt-p3-edit-1280.webp",
+      "posterSm": "/media/yt-p3-edit-640.webp",
+      "posterW": 1280,
+      "posterH": 720,
+      "commands": ["STRETCH", "SCALE", "ALIGN"],
+      "en": {
+        "kicker": "Desk2D in 1 Minute",
+        "langBadge": "Audio + subtitles in 9 languages",
+        "title": "Stretch, Scale and Align",
+        "summary": "The desk is too short, the sofa was drawn in centimeters and the bookcase does not fit the slanted wall? Make the desk longer with STRETCH, fix the sofa with SCALE and put the bookcase on the wall with ALIGN."
+      },
+      "da": {
+        "kicker": "Desk2D på 1 minut",
+        "langBadge": "Lyd + undertekster på 9 sprog",
+        "title": "Stræk, skalér og ret ind",
+        "summary": "Er skrivebordet for kort, sofaen tegnet i centimeter, og passer reolen ikke til den skrå væg? Gør skrivebordet længere med STRETCH, ret sofaen med SCALE, og sæt reolen op ad væggen med ALIGN."
+      }
+    },
+    {
+      "id": "minute-markup",
+      "featured": false,
+      "status": "live",
+      "youtubeId": "3L2aGrB7vlw",
+      "duration": "1:10",
+      "poster": "/media/yt-p3-markup-1280.webp",
+      "posterSm": "/media/yt-p3-markup-640.webp",
+      "posterW": 1280,
+      "posterH": 720,
+      "commands": ["REVCLOUD", "LEADER", "TEXT"],
+      "en": {
+        "kicker": "Desk2D in 1 Minute",
+        "langBadge": "Audio + subtitles in 9 languages",
+        "title": "Mark Up a Drawing",
+        "summary": "You’re checking a floor plan and spot a mistake. Cloud it with REVCLOUD, point at it with a LEADER note and add a short review note with TEXT, so the drafter knows exactly what to fix."
+      },
+      "da": {
+        "kicker": "Desk2D på 1 minut",
+        "langBadge": "Lyd + undertekster på 9 sprog",
+        "title": "Marker rettelser på en tegning",
+        "summary": "Du gennemgår en plantegning og finder en fejl. Sæt en sky om den med REVCLOUD, peg på den med en LEADER-note, og skriv en kort bemærkning med TEXT, så tegneren ved præcis, hvad der skal rettes."
+      }
+    },
+    {
+      "id": "minute-tiles",
+      "featured": false,
+      "status": "live",
+      "youtubeId": "O0iTR0WC3MI",
+      "duration": "1:08",
+      "poster": "/media/yt-p3-tiles-1280.webp",
+      "posterSm": "/media/yt-p3-tiles-640.webp",
+      "posterW": 1280,
+      "posterH": 720,
+      "commands": ["TILEDPLOT"],
+      "en": {
+        "kicker": "Desk2D in 1 Minute",
+        "langBadge": "Audio + subtitles in 9 languages",
+        "title": "Print a Large Drawing on Several A4 Sheets",
+        "summary": "Need a drawing at full size, but your printer only takes A4? TILEDPLOT splits it 1:1 across A4 sheets with overlap, crosshairs and labels, so you can tape the pages together."
+      },
+      "da": {
+        "kicker": "Desk2D på 1 minut",
+        "langBadge": "Lyd + undertekster på 9 sprog",
+        "title": "Print en stor tegning på flere A4-ark",
+        "summary": "Skal en tegning printes i fuld størrelse, men din printer tager kun A4? TILEDPLOT deler den op 1:1 på A4-ark med overlap, trådkors og etiketter, så du kan tape siderne sammen."
+      }
+    },
+    {
+      "id": "minute-polyline",
+      "featured": false,
+      "status": "live",
+      "youtubeId": "fYkc6ybtejE",
+      "duration": "1:07",
+      "poster": "/media/yt-p3-polyline-1280.webp",
+      "posterSm": "/media/yt-p3-polyline-640.webp",
+      "posterW": 1280,
+      "posterH": 720,
+      "commands": ["JOIN", "BREAK", "PEDIT"],
+      "en": {
+        "kicker": "Desk2D in 1 Minute",
+        "langBadge": "Audio + subtitles in 9 languages",
+        "title": "Join, Break and Edit Polylines",
+        "summary": "A boundary from a DXF made of loose lines? Turn it into one closed polyline with JOIN, cut an opening with BREAK and give it a width with PEDIT."
+      },
+      "da": {
+        "kicker": "Desk2D på 1 minut",
+        "langBadge": "Lyd + undertekster på 9 sprog",
+        "title": "Saml, bryd og ret polylinjer",
+        "summary": "En grænse fra en DXF, der består af løse linjer? Gør den til én lukket polylinje med JOIN, skær en åbning med BREAK, og giv den en bredde med PEDIT."
+      }
     }
   ]
 }
