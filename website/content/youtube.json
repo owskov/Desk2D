@@ -100,6 +100,198 @@
         "title": "Fra tegning til PDF i 1:50",
         "summary": "Gør en tegning til en skarp vektor-PDF: vælg papirstørrelse og retning, sæt målestokken til 1:50, behold tegningshovedet, og download."
       }
+    },
+    {
+      "id": "minute-draw",
+      "featured": false,
+      "status": "live",
+      "youtubeId": "pz9kJ7OvT1Y",
+      "duration": "1:14",
+      "poster": "/media/yt-p3-draw-1280.webp",
+      "posterSm": "/media/yt-p3-draw-640.webp",
+      "posterW": 1280,
+      "posterH": 720,
+      "commands": ["LINE", "RECTANG", "ORTHO"],
+      "en": {
+        "kicker": "Desk2D in 1 Minute",
+        "langBadge": "Audio + subtitles in 9 languages",
+        "title": "Draw Exact Lines and Rectangles",
+        "summary": "Need a room that is exactly 4 by 3 meters, not roughly? Turn on ORTHO, draw with LINE and type the lengths, then add a table with RECTANG at its exact size."
+      },
+      "da": {
+        "kicker": "Desk2D på 1 minut",
+        "langBadge": "Lyd + undertekster på 9 sprog",
+        "title": "Tegn præcise linjer og rektangler",
+        "summary": "Skal rummet være præcis 4 gange 3 meter – ikke cirka? Slå ORTHO til, tegn med LINE og skriv længderne, og tilføj så et bord med RECTANG i den præcise størrelse."
+      }
+    },
+    {
+      "id": "minute-offset",
+      "featured": false,
+      "status": "live",
+      "youtubeId": "j__HG4Vzi38",
+      "duration": "1:08",
+      "poster": "/media/yt-p3-offset-1280.webp",
+      "posterSm": "/media/yt-p3-offset-640.webp",
+      "posterW": 1280,
+      "posterH": 720,
+      "commands": ["OFFSET", "TRIM", "FILLET"],
+      "en": {
+        "kicker": "Desk2D in 1 Minute",
+        "langBadge": "Audio + subtitles in 9 languages",
+        "title": "Offset, Trim and Round Corners",
+        "summary": "Need the front edge of a 600 mm worktop along two walls? Copy the wall lines with OFFSET, clean the corner with TRIM and round it with FILLET."
+      },
+      "da": {
+        "kicker": "Desk2D på 1 minut",
+        "langBadge": "Lyd + undertekster på 9 sprog",
+        "title": "Forskyd, trim og rund hjørner af",
+        "summary": "Skal du bruge forkanten på en 600 mm bordplade langs to vægge? Kopiér væglinjerne med OFFSET, ryd hjørnet med TRIM, og rund det af med FILLET."
+      }
+    },
+    {
+      "id": "minute-dims",
+      "featured": false,
+      "status": "live",
+      "youtubeId": "kokmCcOwVBE",
+      "duration": "1:14",
+      "poster": "/media/yt-p3-dims-1280.webp",
+      "posterSm": "/media/yt-p3-dims-640.webp",
+      "posterW": 1280,
+      "posterH": 720,
+      "commands": ["DIMLINEAR", "DIMCONTINUE", "DIMRADIUS"],
+      "en": {
+        "kicker": "Desk2D in 1 Minute",
+        "langBadge": "Audio + subtitles in 9 languages",
+        "title": "Dimension a Drawing",
+        "summary": "The workshop needs to know where to drill. Put dimensions on a part with DIMLINEAR, chain them with DIMCONTINUE and label a rounded corner with DIMRADIUS."
+      },
+      "da": {
+        "kicker": "Desk2D på 1 minut",
+        "langBadge": "Lyd + undertekster på 9 sprog",
+        "title": "Sæt mål på en tegning",
+        "summary": "Værkstedet skal vide, hvor der skal bores. Sæt mål på en emnetegning med DIMLINEAR, lav en målkæde med DIMCONTINUE, og mål et afrundet hjørne med DIMRADIUS."
+      }
+    },
+    {
+      "id": "minute-hatch",
+      "featured": false,
+      "status": "live",
+      "youtubeId": "Cisl8KEqXts",
+      "duration": "1:09",
+      "poster": "/media/yt-p3-hatch-1280.webp",
+      "posterSm": "/media/yt-p3-hatch-640.webp",
+      "posterW": 1280,
+      "posterH": 720,
+      "commands": ["HATCH", "HATCHLEAKS", "HPGAPTOL"],
+      "en": {
+        "kicker": "Desk2D in 1 Minute",
+        "langBadge": "Audio + subtitles in 9 languages",
+        "title": "Hatch an Area and Find the Leak",
+        "summary": "You click inside a room to hatch it, and nothing happens? A tiny gap in the outline is the usual cause. Find it with HATCHLEAKS and bridge it with HPGAPTOL."
+      },
+      "da": {
+        "kicker": "Desk2D på 1 minut",
+        "langBadge": "Lyd + undertekster på 9 sprog",
+        "title": "Skravér et areal og find hullet",
+        "summary": "Du klikker inde i et rum for at skravere det, og der sker ingenting? Som regel er der et lille hul i omridset. Find det med HATCHLEAKS, og slå bro over det med HPGAPTOL."
+      }
+    },
+    {
+      "id": "minute-text",
+      "featured": false,
+      "status": "live",
+      "youtubeId": "olj2caqg0Ro",
+      "duration": "1:13",
+      "poster": "/media/yt-p3-text-1280.webp",
+      "posterSm": "/media/yt-p3-text-640.webp",
+      "posterW": 1280,
+      "posterH": 720,
+      "commands": ["TEXT", "MTEXT", "LEADER"],
+      "en": {
+        "kicker": "Desk2D in 1 Minute",
+        "langBadge": "Audio + subtitles in 9 languages",
+        "title": "Add Text and Notes",
+        "summary": "The electrician can’t tell which room is which. Name rooms with TEXT, point to a spot with a LEADER note and add general notes with MTEXT, right on the floor plan."
+      },
+      "da": {
+        "kicker": "Desk2D på 1 minut",
+        "langBadge": "Lyd + undertekster på 9 sprog",
+        "title": "Tilføj tekst og noter",
+        "summary": "Elektrikeren kan ikke se, hvilket rum der er hvilket. Sæt rumnavne med TEXT, peg på et bestemt sted med en LEADER-note, og tilføj generelle noter med MTEXT – direkte på plantegningen."
+      }
+    },
+    {
+      "id": "minute-blocks",
+      "featured": false,
+      "status": "live",
+      "youtubeId": "UfzADXPnh0k",
+      "duration": "1:14",
+      "poster": "/media/yt-p3-blocks-1280.webp",
+      "posterSm": "/media/yt-p3-blocks-640.webp",
+      "posterW": 1280,
+      "posterH": 720,
+      "commands": ["BLOCK", "INSERT"],
+      "en": {
+        "kicker": "Desk2D in 1 Minute",
+        "langBadge": "Audio + subtitles in 9 languages",
+        "title": "Reuse Symbols with Blocks",
+        "summary": "One chair, six desks? Turn the chair into a block with BLOCK, then place it at every desk with INSERT, with a live preview and object snap."
+      },
+      "da": {
+        "kicker": "Desk2D på 1 minut",
+        "langBadge": "Lyd + undertekster på 9 sprog",
+        "title": "Genbrug symboler med blokke",
+        "summary": "Én stol og seks skriveborde? Gør stolen til en blok med BLOCK, og placér den ved hvert bord med INSERT – med live forhåndsvisning og objektsnap."
+      }
+    },
+    {
+      "id": "minute-copy",
+      "featured": false,
+      "status": "live",
+      "youtubeId": "4NAnLGkWSUY",
+      "duration": "1:12",
+      "poster": "/media/yt-p3-copy-1280.webp",
+      "posterSm": "/media/yt-p3-copy-640.webp",
+      "posterW": 1280,
+      "posterH": 720,
+      "commands": ["COPY", "MIRROR", "ARRAY"],
+      "en": {
+        "kicker": "Desk2D in 1 Minute",
+        "langBadge": "Audio + subtitles in 9 languages",
+        "title": "Copy, Mirror and Array",
+        "summary": "One chair and one window, but the room needs six chairs and four windows? Copy with COPY, flip the chairs across with MIRROR and space the windows evenly with ARRAY."
+      },
+      "da": {
+        "kicker": "Desk2D på 1 minut",
+        "langBadge": "Lyd + undertekster på 9 sprog",
+        "title": "Kopiér, spejl og lav rækker",
+        "summary": "Én stol og ét vindue, men rummet skal have seks stole og fire vinduer? Kopiér med COPY, sæt stolene på den anden side med MIRROR, og fordel vinduerne jævnt med ARRAY."
+      }
+    },
+    {
+      "id": "minute-pdfimport",
+      "featured": false,
+      "status": "live",
+      "youtubeId": "TPmxK9-r2f0",
+      "duration": "1:12",
+      "poster": "/media/yt-p3-pdfimport-1280.webp",
+      "posterSm": "/media/yt-p3-pdfimport-640.webp",
+      "posterW": 1280,
+      "posterH": 720,
+      "commands": ["PDFIMPORT", "SCALE", "DIST"],
+      "en": {
+        "kicker": "Desk2D in 1 Minute",
+        "langBadge": "Audio + subtitles in 9 languages",
+        "title": "Open a PDF Drawing and Measure It",
+        "summary": "You only got the floor plan as a PDF? Bring it in as real vectors with PDFIMPORT, scale it from 1:50 to full size with SCALE, and measure it with DIST."
+      },
+      "da": {
+        "kicker": "Desk2D på 1 minut",
+        "langBadge": "Lyd + undertekster på 9 sprog",
+        "title": "Åbn en PDF-tegning og mål på den",
+        "summary": "Har du kun fået plantegningen som PDF? Hent den ind som rigtige vektorer med PDFIMPORT, skalér den fra 1:50 til fuld størrelse med SCALE, og mål på den med DIST."
+      }
     }
   ]
 }
