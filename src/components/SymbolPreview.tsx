@@ -264,23 +264,25 @@ export const SymbolSvgPreview: React.FC<SymbolSvgPreviewProps> = ({
           return null;
         })}
         {block.attDefs &&
-          block.attDefs.map((att, idx) => {
-            const anchor =
-              att.align === 'left' ? 'start' : att.align === 'right' ? 'end' : 'middle';
-            return (
-              <text
-                key={`att_${idx}`}
-                x={att.position.x}
-                y={-att.position.y}
-                fontSize={Math.max(strokeW * 3, att.height)}
-                className="symbol-preview-attr"
-                textAnchor={anchor}
-                dominantBaseline="central"
-              >
-                {att.defaultValue || att.tag}
-              </text>
-            );
-          })}
+          block.attDefs
+            .filter((att) => !att.invisible)
+            .map((att, idx) => {
+              const anchor =
+                att.align === 'left' ? 'start' : att.align === 'right' ? 'end' : 'middle';
+              return (
+                <text
+                  key={`att_${idx}`}
+                  x={att.position.x}
+                  y={-att.position.y}
+                  fontSize={Math.max(strokeW * 3, att.height)}
+                  className="symbol-preview-attr"
+                  textAnchor={anchor}
+                  dominantBaseline="central"
+                >
+                  {att.defaultValue || att.tag}
+                </text>
+              );
+            })}
       </g>
     </svg>
   );

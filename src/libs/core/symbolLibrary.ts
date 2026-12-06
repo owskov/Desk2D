@@ -7,6 +7,7 @@ import {
   LinetypeName,
 } from './types';
 import { makeBaseProps } from './entityOps';
+import { METRIC_FASTENER_TABLE } from './isoFasteners';
 
 export interface SymbolLibraryItem {
   id: string;
@@ -152,6 +153,7 @@ const doorDouble180: SymbolLibraryItem = {
     name: 'DOOR-DOUBLE-180',
     basePoint: { x: 0, y: 0 },
     description: '180-unit double leaf swing door',
+    autoWipeout: true,
     entities: [
       // Left jamb
       {
@@ -449,6 +451,7 @@ const sofa3Seat: SymbolLibraryItem = {
     name: 'SOFA-3SEAT',
     basePoint: { x: 0, y: 0 },
     description: 'Three-seat lounge sofa',
+    autoWipeout: true,
     entities: [
       // Outer frame
       {
@@ -515,11 +518,17 @@ const northArrow: SymbolLibraryItem = {
 };
 
 // ============================================================================
-// MECHANICAL SYMBOLS (5)
+// MECHANICAL SYMBOLS (3 active + legacy ISO fastener fallbacks)
 // ============================================================================
 
-const M12_CIRCUMRADIUS = 18 / Math.sqrt(3); // ISO 4017/4032 M12 across-flats s=18mm
+const M12_SPEC = METRIC_FASTENER_TABLE.M12;
+const M12_CIRCUMRADIUS = M12_SPEC.s / Math.sqrt(3); // ISO 4017/4032 M12 across-flats s=18mm
 
+/**
+ * Legacy static fastener blocks retained ONLY for backwards-compatible
+ * `insertLibrarySymbol(doc, legacyId, ...)` calls. Visible browsing uses the
+ * full parametric ISO/DIN M3–M24 generator (`standardParts.ts` / `STDPART`).
+ */
 const hexBoltM12: SymbolLibraryItem = {
   id: 'HEX-BOLT-M12',
   category: 'Mechanical',
@@ -813,8 +822,8 @@ const lightCeiling: SymbolLibraryItem = {
 const groundEarth: SymbolLibraryItem = {
   id: 'GROUND-EARTH',
   category: 'Electrical',
-  name: 'Protective Earth Ground',
-  description: 'IEC/IEEE protective earth ground symbol with vertical lead and 3 ground bars.',
+  name: 'Protective Earth / Ground (PE)',
+  description: 'IEC/IEEE protective earth ground symbol with vertical lead, 3 ground bars, and PE wire pin.',
   block: {
     name: 'GROUND-EARTH',
     basePoint: { x: 0, y: 0 },
@@ -824,6 +833,9 @@ const groundEarth: SymbolLibraryItem = {
       { ...symBase('GROUND-EARTH', 2), type: 'line', p1: { x: -10, y: -10 }, p2: { x: 10, y: -10 } },
       { ...symBase('GROUND-EARTH', 3), type: 'line', p1: { x: -6.5, y: -14 }, p2: { x: 6.5, y: -14 } },
       { ...symBase('GROUND-EARTH', 4), type: 'line', p1: { x: -3, y: -18 }, p2: { x: 3, y: -18 } },
+    ],
+    connectionPins: [
+      { id: 'PE', name: 'PE', position: { x: 0, y: 0 }, direction: 'up' },
     ],
   },
 };
@@ -908,8 +920,99 @@ const revisionTag: SymbolLibraryItem = {
   },
 };
 
+function makeLegacyIsoHexBolt(id: string, size: 'M6' | 'M10'): SymbolLibraryItem {
+  const spec = METRIC_FASTENER_TABLE[size];
+  const rCirc = spec.s / Math.sqrt(3); // ISO 4017 across flats (M6: s=10mm, M10: s=16mm)
+  return {
+    id,
+    category: 'Mechanical',
+    name: `ISO Hex Bolt ${size} Top`,
+    description: `ISO 4017 ${size} hex bolt head top view (s=${spec.s}mm)`,
+    block: {
+      name: id,
+      basePoint: { x: 0, y: 0 },
+      description: `ISO 4017 ${size} hex bolt head top view (s=${spec.s}mm)`,
+      entities: [
+        { ...symBase(id, 1), type: 'circle', center: { x: 0, y: 0 }, radius: spec.d * 0.5 },
+        { ...symBase(id, 2), type: 'circle', center: { x: 0, y: 0 }, radius: spec.s * 0.5 },
+        {
+          ...symBase(id, 3),
+          type: 'polyline',
+          closed: true,
+          vertices: regularPolygonVertices({ x: 0, y: 0 }, rCirc, 6, 0),
+        },
+      ],
+    },
+  };
+}
+
+const M8_SPEC = METRIC_FASTENER_TABLE.M8;
+
+const legacyTappedM8: SymbolLibraryItem = {
+  id: 'MECH-TAPPED-M8',
+  category: 'Mechanical',
+  name: 'ISO Tapped Hole M8',
+  description: 'M8 tapped hole with 3/4 outer thread arc',
+  block: {
+    name: 'MECH-TAPPED-M8',
+    basePoint: { x: 0, y: 0 },
+    description: 'M8 tapped hole with 3/4 outer thread arc',
+    entities: [
+      { ...symBase('MECH-TAPPED-M8', 1), type: 'circle', center: { x: 0, y: 0 }, radius: Number(((M8_SPEC.d - 1.0825 * M8_SPEC.pitch) * 0.5).toFixed(3)) },
+      { ...symBase('MECH-TAPPED-M8', 2), type: 'arc', center: { x: 0, y: 0 }, radius: M8_SPEC.d * 0.5, startAngle: 0, endAngle: Math.PI * 1.5 },
+      { ...symBase('MECH-TAPPED-M8', 3, 'CENTER'), type: 'line', p1: { x: -6, y: 0 }, p2: { x: 6, y: 0 } },
+      { ...symBase('MECH-TAPPED-M8', 4, 'CENTER'), type: 'line', p1: { x: 0, y: -6 }, p2: { x: 0, y: 6 } },
+    ],
+  },
+};
+
+const legacyCboreM8: SymbolLibraryItem = {
+  id: 'MECH-CBORE-M8',
+  category: 'Mechanical',
+  name: 'Counterbore Hole M8',
+  description: 'ISO 273 M8 clearance + counterbore top view',
+  block: {
+    name: 'MECH-CBORE-M8',
+    basePoint: { x: 0, y: 0 },
+    description: 'ISO 273 M8 clearance + counterbore top view',
+    entities: [
+      { ...symBase('MECH-CBORE-M8', 1), type: 'circle', center: { x: 0, y: 0 }, radius: M8_SPEC.clearanceMedium * 0.5 },
+      { ...symBase('MECH-CBORE-M8', 2), type: 'circle', center: { x: 0, y: 0 }, radius: M8_SPEC.cboreDia * 0.5 },
+      { ...symBase('MECH-CBORE-M8', 3, 'CENTER'), type: 'line', p1: { x: -9, y: 0 }, p2: { x: 9, y: 0 } },
+      { ...symBase('MECH-CBORE-M8', 4, 'CENTER'), type: 'line', p1: { x: 0, y: -9 }, p2: { x: 0, y: 9 } },
+    ],
+  },
+};
+
+/**
+ * Legacy static fastener definitions (removed from the visible Symbol Library browse list
+ * because ISO M3–M24 bolts, nuts, washers, cap screws, holes & gears are served parametrically
+ * via `standardParts.ts` / `STDPART`). Retained for backwards-compatible `insertLibrarySymbol` calls.
+ */
+const LEGACY_FASTENER_SYMBOLS: ReadonlyArray<SymbolLibraryItem> = [
+  hexBoltM12,
+  hexNutM12,
+  makeLegacyIsoHexBolt('MECH-BOLT-M6', 'M6'),
+  makeLegacyIsoHexBolt('MECH-BOLT-M10', 'M10'),
+  legacyTappedM8,
+  legacyCboreM8,
+];
+
+/**
+ * Backwards-compatible alias map for deduplicated V4 symbol IDs -> canonical `STANDARD_SYMBOL_LIBRARY` IDs.
+ */
+export const LEGACY_SYMBOL_ALIASES: Readonly<Record<string, string>> = {
+  'ARCH-DOOR-DOUBLE': 'DOOR-DOUBLE-180',
+  'PLUMB-TOILET': 'WC-TOILET',
+  'PLUMB-BASIN': 'SINK-BASIN',
+  'FURN-DESK-OFFICE': 'DESK-CHAIR',
+  'FURN-SOFA-3': 'SOFA-3SEAT',
+  'MECH-WELD-FILLET': 'WELD-FILLET',
+  'ELEC-GROUND': 'GROUND-EARTH',
+};
+
 export const STANDARD_SYMBOL_LIBRARY: SymbolLibraryItem[] = [
-  // Architectural (8)
+  // Architectural & Interior / Plumbing core (8)
   doorSingle90,
   doorDouble180,
   window120,
@@ -918,9 +1021,7 @@ export const STANDARD_SYMBOL_LIBRARY: SymbolLibraryItem[] = [
   deskChair,
   sofa3Seat,
   northArrow,
-  // Mechanical (5)
-  hexBoltM12,
-  hexNutM12,
+  // Mechanical (3 — ISO M3–M24 fasteners & gears are served parametrically via STDPART)
   ballBearing,
   surfaceFinish,
   weldFillet,
@@ -935,9 +1036,9 @@ export const STANDARD_SYMBOL_LIBRARY: SymbolLibraryItem[] = [
 ];
 
 /**
- * Insert a built-in `STANDARD_SYMBOL_LIBRARY` symbol into `doc` at `position`,
- * registering the `BlockDefinition` in `doc.blocks` if needed and seeding default
- * attribute values on the new `InsertEntity`.
+ * Insert a built-in `STANDARD_SYMBOL_LIBRARY` symbol (or a backwards-compatible legacy
+ * alias / legacy fastener ID) into `doc` at `position`, registering the `BlockDefinition`
+ * in `doc.blocks` if needed and seeding default attribute values on the new `InsertEntity`.
  */
 export function insertLibrarySymbol(
   doc: CadDocument,
@@ -947,9 +1048,20 @@ export function insertLibrarySymbol(
   rotationRad = 0,
 ): { doc: CadDocument; insertId: string } | null {
   const upper = symbolId.trim().toUpperCase();
-  const item = STANDARD_SYMBOL_LIBRARY.find(
-    (s) => s.id === symbolId || s.block.name === symbolId || s.id.toUpperCase() === upper,
-  );
+  const canonicalUpper = LEGACY_SYMBOL_ALIASES[upper] ?? upper;
+  const item =
+    STANDARD_SYMBOL_LIBRARY.find(
+      (s) =>
+        s.id === symbolId ||
+        s.block.name === symbolId ||
+        s.id.toUpperCase() === canonicalUpper,
+    ) ??
+    LEGACY_FASTENER_SYMBOLS.find(
+      (s) =>
+        s.id === symbolId ||
+        s.block.name === symbolId ||
+        s.id.toUpperCase() === upper,
+    );
   if (!item) return null;
 
   const blockName = item.block.name;

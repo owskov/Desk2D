@@ -101,14 +101,7 @@ function pin(id: string, name: string, x: number, y: number, direction: BlockCon
 }
 
 const V4_EXTRA_SYMBOLS: ExpandedSymbolItem[] = [
-  // --- INTERIOR & FURNITURE (12) ---
-  makeSym('FURN-SOFA-3', 'Interior', '3-Seat Sofa (210×90)', ['sofa', 'couch', 'living'], '3-seat architectural sofa plan', [
-    rectEnt('SOFA3', 1, 0, 0, 210, 90),
-    rectEnt('SOFA3', 2, 15, 18, 60, 62),
-    rectEnt('SOFA3', 3, 75, 18, 60, 62),
-    rectEnt('SOFA3', 4, 135, 18, 60, 62),
-    rectEnt('SOFA3', 5, 15, 0, 180, 18),
-  ], { autoWipeout: true }),
+  // --- INTERIOR & FURNITURE (9; SOFA-3SEAT and DESK-CHAIR are canonical in STANDARD_SYMBOL_LIBRARY) ---
   makeSym('FURN-ARMCHAIR', 'Interior', 'Armchair (85×85)', ['chair', 'living'], 'Lounge armchair plan', [
     rectEnt('ARM', 1, 0, 0, 85, 85),
     rectEnt('ARM', 2, 14, 16, 57, 58),
@@ -124,11 +117,6 @@ const V4_EXTRA_SYMBOLS: ExpandedSymbolItem[] = [
     rectEnt('BEDS', 2, 16, 150, 58, 36),
     lineEnt('BEDS', 3, 0, 130, 90, 130),
   ], { autoWipeout: true }),
-  makeSym('FURN-DESK-OFFICE', 'Interior', 'Office Desk & Chair (160×80)', ['desk', 'office', 'workstation'], 'Workstation desk with chair', [
-    rectEnt('DESK', 1, 0, 0, 160, 80),
-    circleEnt('DESK', 2, 80, -28, 22),
-    arcEnt('DESK', 3, 80, -28, 27, Math.PI * 1.15, Math.PI * 1.85),
-  ]),
   makeSym('FURN-TABLE-DINING6', 'Interior', 'Dining Table 6-Seat (180×90)', ['table', 'dining'], '6-person dining table with chairs', [
     rectEnt('DIN6', 1, 0, 0, 180, 90),
     rectEnt('DIN6', 2, 20, -22, 36, 18),
@@ -176,13 +164,7 @@ const V4_EXTRA_SYMBOLS: ExpandedSymbolItem[] = [
     lineEnt('PLNT', 4, 0, -18, 0, 18),
   ]),
 
-  // --- PLUMBING & BATH (6) ---
-  makeSym('PLUMB-TOILET', 'Plumbing', 'WC / Toilet Plan', ['wc', 'toilet', 'bath'], 'Standard floor-mounted toilet', [
-    rectEnt('WC', 1, -20, 46, 40, 20),
-    circleEnt('WC', 2, 0, 22, 18),
-    lineEnt('WC', 3, -18, 22, -16, 46),
-    lineEnt('WC', 4, 18, 22, 16, 46),
-  ]),
+  // --- PLUMBING & BATH (4; WC-TOILET and SINK-BASIN are canonical in STANDARD_SYMBOL_LIBRARY) ---
   makeSym('PLUMB-SHOWER-90', 'Plumbing', 'Shower Tray (90×90)', ['shower', 'bath'], '90×90 corner shower enclosure', [
     rectEnt('SHWR', 1, 0, 0, 90, 90),
     lineEnt('SHWR', 2, 0, 0, 90, 90),
@@ -193,11 +175,6 @@ const V4_EXTRA_SYMBOLS: ExpandedSymbolItem[] = [
     rectEnt('TUB', 1, 0, 0, 170, 75),
     rectEnt('TUB', 2, 8, 8, 154, 59),
     circleEnt('TUB', 3, 24, 37.5, 4),
-  ]),
-  makeSym('PLUMB-BASIN', 'Plumbing', 'Wash Basin (55×45)', ['sink', 'basin', 'bath'], 'Bathroom vanity sink', [
-    rectEnt('BSN', 1, 0, 0, 55, 45),
-    circleEnt('BSN', 2, 27.5, 22, 14),
-    circleEnt('BSN', 3, 27.5, 24, 2.5),
   ]),
   makeSym('PLUMB-VALVE-GATE', 'Plumbing', 'Gate Valve (ISO)', ['valve', 'pipe', 'p&id'], 'ISO gate valve schematic symbol', [
     lineEnt('VLVG', 1, -12, -8, 12, 8),
@@ -212,13 +189,7 @@ const V4_EXTRA_SYMBOLS: ExpandedSymbolItem[] = [
     lineEnt('PUMP', 4, -10, -10, -10, 10),
   ], { connectionPins: [pin('in', 'SUCTION', -14, 0, 'left'), pin('out', 'DISCHARGE', 14, 0, 'right')] }),
 
-  // --- ARCHITECTURAL EXTRA (5) ---
-  makeSym('ARCH-DOOR-DOUBLE', 'Architectural', 'Double Swing Door (180)', ['door', 'double', 'entrance'], 'Double leaf swing door', [
-    lineEnt('DDR', 1, 0, 0, 0, 90),
-    arcEnt('DDR', 2, 0, 0, 90, 0, Math.PI / 2),
-    lineEnt('DDR', 3, 180, 0, 180, 90),
-    arcEnt('DDR', 4, 180, 0, 90, Math.PI / 2, Math.PI),
-  ], { autoWipeout: true }),
+  // --- ARCHITECTURAL EXTRA (4; DOOR-DOUBLE-180 is canonical in STANDARD_SYMBOL_LIBRARY) ---
   makeSym('ARCH-DOOR-SLIDING', 'Architectural', 'Sliding Door (180)', ['door', 'sliding', 'patio'], 'Double sliding glass door', [
     rectEnt('SLDR', 1, 0, -5, 180, 10),
     lineEnt('SLDR', 2, 0, 2, 95, 2),
@@ -242,45 +213,7 @@ const V4_EXTRA_SYMBOLS: ExpandedSymbolItem[] = [
     lineEnt('ELEV', 3, 0, 180, 180, 0, 'DASHED'),
   ]),
 
-  // --- MECHANICAL & STEEL PROFILES (10) ---
-  makeSym('MECH-BOLT-M6', 'Mechanical', 'ISO Hex Bolt M6 Top', ['bolt', 'fastener', 'm6', 'iso'], 'M6 hex bolt head top view', [
-    circleEnt('BM6', 1, 0, 0, 3),
-    circleEnt('BM6', 2, 0, 0, 5),
-    {
-      ...base('BM6', 3),
-      type: 'polyline',
-      closed: true,
-      vertices: Array.from({ length: 6 }, (_, i) => ({
-        x: Number((5.77 * Math.cos((i * Math.PI) / 3)).toFixed(3)),
-        y: Number((5.77 * Math.sin((i * Math.PI) / 3)).toFixed(3)),
-      })),
-    },
-  ]),
-  makeSym('MECH-BOLT-M10', 'Mechanical', 'ISO Hex Bolt M10 Top', ['bolt', 'fastener', 'm10', 'iso'], 'M10 hex bolt head top view', [
-    circleEnt('BM10', 1, 0, 0, 5),
-    circleEnt('BM10', 2, 0, 0, 8.5),
-    {
-      ...base('BM10', 3),
-      type: 'polyline',
-      closed: true,
-      vertices: Array.from({ length: 6 }, (_, i) => ({
-        x: Number((9.81 * Math.cos((i * Math.PI) / 3)).toFixed(3)),
-        y: Number((9.81 * Math.sin((i * Math.PI) / 3)).toFixed(3)),
-      })),
-    },
-  ]),
-  makeSym('MECH-TAPPED-M8', 'Mechanical', 'ISO Tapped Hole M8', ['hole', 'thread', 'm8', 'iso'], 'M8 tapped hole with 3/4 outer thread arc', [
-    circleEnt('TM8', 1, 0, 0, 3.4),
-    arcEnt('TM8', 2, 0, 0, 4, 0, Math.PI * 1.5),
-    lineEnt('TM8', 3, -6, 0, 6, 0, 'CENTER'),
-    lineEnt('TM8', 4, 0, -6, 0, 6, 'CENTER'),
-  ]),
-  makeSym('MECH-CBORE-M8', 'Mechanical', 'Counterbore Hole M8', ['hole', 'counterbore', 'm8'], 'M8 clearance + counterbore top view', [
-    circleEnt('CBM8', 1, 0, 0, 4.5),
-    circleEnt('CBM8', 2, 0, 0, 7.25),
-    lineEnt('CBM8', 3, -9, 0, 9, 0, 'CENTER'),
-    lineEnt('CBM8', 4, 0, -9, 0, 9, 'CENTER'),
-  ]),
+  // --- MECHANICAL & STEEL PROFILES (5; ISO M3–M24 fasteners & gears live parametrically in standardParts.ts / STDPART, WELD-FILLET is canonical in STANDARD_SYMBOL_LIBRARY) ---
   makeSym('MECH-BEARING-608', 'Mechanical', 'Ball Bearing 608 (Ø22/Ø8)', ['bearing', 'mechanical'], '608 deep groove ball bearing section', [
     circleEnt('BRG', 1, 0, 0, 11),
     circleEnt('BRG', 2, 0, 0, 4),
@@ -327,13 +260,8 @@ const V4_EXTRA_SYMBOLS: ExpandedSymbolItem[] = [
     rectEnt('RHS', 1, -30, -20, 60, 40),
     rectEnt('RHS', 2, -27, -17, 54, 34),
   ]),
-  makeSym('MECH-WELD-FILLET', 'Mechanical', 'ISO Fillet Weld Symbol', ['weld', 'iso', 'mechanical'], 'Fillet weld leader callout symbol', [
-    lineEnt('WLD', 1, 0, 0, 24, 0),
-    lineEnt('WLD', 2, 8, 0, 8, 10),
-    lineEnt('WLD', 3, 8, 10, 18, 0),
-  ]),
 
-  // --- ELECTRICAL IEC/IEEE WITH SMART CONNECTION PINS (12) ---
+  // --- ELECTRICAL IEC/IEEE WITH SMART CONNECTION PINS (11; GROUND-EARTH with PE pin is canonical in STANDARD_SYMBOL_LIBRARY) ---
   makeSym('ELEC-RESISTOR-IEC', 'Electrical', 'Resistor (IEC)', ['resistor', 'iec', 'schematic'], 'IEC rectangular resistor with 2 pins', [
     rectEnt('RES', 1, -12, -4, 24, 8),
     lineEnt('RES', 2, -20, 0, -12, 0),
@@ -368,12 +296,6 @@ const V4_EXTRA_SYMBOLS: ExpandedSymbolItem[] = [
     textEnt('MOT3', 2, 0, -3, '3~M', 6),
     lineEnt('MOT3', 3, 0, 15, 0, 24),
   ], { connectionPins: [pin('U1', 'U1', 0, 24, 'up')] }),
-  makeSym('ELEC-GROUND', 'Electrical', 'Protective Earth / Ground (PE)', ['ground', 'earth', 'pe'], 'IEC protective earth ground', [
-    lineEnt('GND', 1, 0, 12, 0, 0),
-    lineEnt('GND', 2, -10, 0, 10, 0),
-    lineEnt('GND', 3, -6, -4, 6, -4),
-    lineEnt('GND', 4, -2, -8, 2, -8),
-  ], { connectionPins: [pin('PE', 'PE', 0, 12, 'up')] }),
   makeSym('ELEC-TERMINAL', 'Electrical', 'Terminal Block Pin', ['terminal', 'panel', 'wire'], 'Single terminal block connector', [
     circleEnt('TRM', 1, 0, 0, 4),
     lineEnt('TRM', 2, -12, 0, -4, 0),
@@ -456,18 +378,43 @@ const V4_EXTRA_SYMBOLS: ExpandedSymbolItem[] = [
   }),
 ];
 
+const BASE_SYMBOL_META_OVERRIDES: Partial<
+  Record<string, { category?: ExpandedSymbolCategory; extraTags?: string[] }>
+> = {
+  'DOOR-DOUBLE-180': { extraTags: ['door', 'double', 'swing', 'entrance', '180'] },
+  'WC-TOILET': { category: 'Plumbing', extraTags: ['wc', 'toilet', 'bath', 'plumbing', 'plan', 'architectural'] },
+  'SINK-BASIN': { category: 'Plumbing', extraTags: ['sink', 'basin', 'lavatory', 'vanity', 'bath', 'plumbing'] },
+  'DESK-CHAIR': { category: 'Interior', extraTags: ['desk', 'chair', 'office', 'workstation', 'furniture', 'interior'] },
+  'SOFA-3SEAT': { category: 'Interior', extraTags: ['sofa', 'couch', 'living', 'lounge', 'furniture', 'interior'] },
+  'WELD-FILLET': { extraTags: ['weld', 'fillet', 'iso', 'aws', 'callout'] },
+  'GROUND-EARTH': { extraTags: ['ground', 'earth', 'pe', 'protective', 'iec', 'ieee', 'schematic'] },
+};
+
 /**
- * FR-028: Full unified searchable symbol library (19 original + 50 new = 69 built-in symbols).
+ * FR-028: Full unified deduplicated searchable symbol library (56 built-in vector symbols).
+ * Parametric ISO/DIN M3–M24 fasteners, holes, and involute spur gears are provided
+ * separately from `standardParts.ts` (`STDPART`) so Symbol Library never presents an
+ * incomplete static fastener subset.
  */
 export function getAllBuiltInSymbols(): ExpandedSymbolItem[] {
-  const baseConverted: ExpandedSymbolItem[] = STANDARD_SYMBOL_LIBRARY.map((s: SymbolLibraryItem) => ({
-    id: s.id,
-    category: s.category as ExpandedSymbolCategory,
-    name: s.name,
-    tags: [s.category.toLowerCase(), ...s.name.toLowerCase().split(/\W+/).filter(Boolean)],
-    description: s.description,
-    block: s.block,
-  }));
+  const baseConverted: ExpandedSymbolItem[] = STANDARD_SYMBOL_LIBRARY.map((s: SymbolLibraryItem) => {
+    const ov = BASE_SYMBOL_META_OVERRIDES[s.id];
+    const category = ov?.category ?? (s.category as ExpandedSymbolCategory);
+    const rawTags = [
+      category.toLowerCase(),
+      s.category.toLowerCase(),
+      ...s.name.toLowerCase().split(/\W+/).filter(Boolean),
+      ...(ov?.extraTags ?? []),
+    ];
+    return {
+      id: s.id,
+      category,
+      name: s.name,
+      tags: Array.from(new Set(rawTags)),
+      description: s.description,
+      block: s.block,
+    };
+  });
   return [...baseConverted, ...V4_EXTRA_SYMBOLS];
 }
 
@@ -596,6 +543,7 @@ export function computeBlockLocalBounds(
 
   if (block.attDefs) {
     for (const att of block.attDefs) {
+      if (att.invisible) continue;
       const halfW = Math.max(att.height * 0.6, (att.defaultValue.length || att.tag.length) * att.height * 0.3);
       expand(att.position.x - halfW, att.position.y - att.height * 0.4);
       expand(att.position.x + halfW, att.position.y + att.height * 1.1);

@@ -54,6 +54,7 @@ interface V5StudioDialogProps {
   ) => boolean;
   onDownloadText: (fileName: string, content: string, mime?: string) => void;
   onDownloadBlob: (fileName: string, bytes: Uint8Array, mime: string) => void;
+  onStartPlaceSymbol?: (block: BlockDefinition, displayName: string, scale: number, rotDeg: number) => void;
   onAttachImage?: () => void;
   onClose: () => void;
 }
@@ -147,6 +148,7 @@ export const V5StudioDialog: React.FC<V5StudioDialogProps> = ({
   onApplyDoc,
   onDownloadText,
   onDownloadBlob,
+  onStartPlaceSymbol,
   onAttachImage,
   onClose,
 }) => {
@@ -976,35 +978,68 @@ export const V5StudioDialog: React.FC<V5StudioDialogProps> = ({
             </button>
           )}
           {tab === 'stdpart' && (
-            <button
-              type="button"
-              className="btn-primary"
-              onClick={() => {
-                const res = insertStandardPartInDocument(
-                  doc,
-                  {
-                    kind: partKind,
-                    size: partSize,
-                    view: partView,
-                    lengthMm: partLen,
-                    gearModule: gearMod,
-                    gearTeeth,
-                    boreDiameter: gearBore,
-                    includeKeyway: gearKeyway,
-                  },
-                  pt(partX, partY),
-                );
-                const applied = onApplyDoc(
-                  () => res.doc,
-                  `STDPART: Inserted ${res.blockName} at (${partX}, ${partY}).`,
-                  new Set([res.insertId]),
-                );
-                if (applied) onClose();
-                else setStatusMsg('Drawing is currently protected (e.g. active TRACE overlay).');
-              }}
-            >
-              Insert Standard Part
-            </button>
+            <>
+              {onStartPlaceSymbol && (
+                <button
+                  type="button"
+                  data-testid="stdpart-place-canvas-btn"
+                  className="btn-primary"
+                  onClick={() => {
+                    if (doc.activeSpace !== 'model') {
+                      setStatusMsg('Switch to Model Space before placing standard parts on canvas.');
+                      return;
+                    }
+                    if (doc.activeTraceId) {
+                      setStatusMsg('Drawing is currently protected (active TRACE overlay). Exit TRACE first.');
+                      return;
+                    }
+                    const unitScale =
+                      doc.settings.units === 'in'
+                        ? 1 / 25.4
+                        : doc.settings.units === 'ft'
+                          ? 1 / 304.8
+                          : doc.settings.units === 'm'
+                            ? 0.001
+                            : doc.settings.units === 'cm'
+                              ? 0.1
+                              : 1;
+                    onStartPlaceSymbol(previewPartBlock, previewPartBlock.name, unitScale, 0);
+                    onClose();
+                  }}
+                >
+                  Place on Canvas
+                </button>
+              )}
+              <button
+                type="button"
+                className={onStartPlaceSymbol ? 'btn-secondary' : 'btn-primary'}
+                onClick={() => {
+                  const res = insertStandardPartInDocument(
+                    doc,
+                    {
+                      kind: partKind,
+                      size: partSize,
+                      view: partView,
+                      lengthMm: partLen,
+                      gearModule: gearMod,
+                      gearTeeth,
+                      boreDiameter: gearBore,
+                      includeKeyway: gearKeyway,
+                    },
+                    pt(partX, partY),
+                  );
+                  const applied = onApplyDoc(
+                    () => res.doc,
+                    `STDPART: Inserted ${res.blockName} at (${partX}, ${partY}).`,
+                    new Set([res.insertId]),
+                  );
+                  if (applied) onClose();
+                  else setStatusMsg('Drawing is currently protected (e.g. active TRACE overlay).');
+                }}
+              >
+                Insert Standard Part
+              </button>
+            </>
           )}
           {tab === 'isoproject' && (
             <button

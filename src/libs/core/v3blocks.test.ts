@@ -512,8 +512,8 @@ describe('Free2dCad v3.0 — Blocks, Attributes, Dynamic Blocks, XREFs & Symbol 
     expect(clipImageEntity(clippedImg, undefined).clipPolygon).toBeUndefined();
   });
 
-  it('provides >= 18 valid CAD blocks in STANDARD_SYMBOL_LIBRARY and inserts cleanly', () => {
-    expect(STANDARD_SYMBOL_LIBRARY.length).toBeGreaterThanOrEqual(18);
+  it('provides clean deduplicated CAD blocks in STANDARD_SYMBOL_LIBRARY, excludes half-catalog static fasteners, and keeps backwards-compatible insertLibrarySymbol aliases + ISO 4017 M10', () => {
+    expect(STANDARD_SYMBOL_LIBRARY.length).toBeGreaterThanOrEqual(17);
 
     const ids = new Set(STANDARD_SYMBOL_LIBRARY.map((s) => s.id));
     const expectedIds = [
@@ -525,8 +525,6 @@ describe('Free2dCad v3.0 — Blocks, Attributes, Dynamic Blocks, XREFs & Symbol 
       'DESK-CHAIR',
       'SOFA-3SEAT',
       'NORTH-ARROW',
-      'HEX-BOLT-M12',
-      'HEX-NUT-M12',
       'BALL-BEARING',
       'SURFACE-FINISH',
       'WELD-FILLET',
@@ -540,6 +538,37 @@ describe('Free2dCad v3.0 — Blocks, Attributes, Dynamic Blocks, XREFs & Symbol 
     for (const reqId of expectedIds) {
       expect(ids.has(reqId)).toBe(true);
     }
+
+    // Half-catalog static fasteners must NOT clutter the visible browse list (parametric STDPART covers M3–M24)
+    const allBuiltIn = getAllBuiltInSymbols();
+    const allBuiltInIds = new Set(allBuiltIn.map((s) => s.id));
+    expect(allBuiltInIds.size).toBe(allBuiltIn.length);
+    for (const removedId of [
+      'HEX-BOLT-M12',
+      'HEX-NUT-M12',
+      'MECH-BOLT-M6',
+      'MECH-BOLT-M10',
+      'MECH-TAPPED-M8',
+      'MECH-CBORE-M8',
+      'ARCH-DOOR-DOUBLE',
+      'PLUMB-TOILET',
+      'PLUMB-BASIN',
+      'FURN-DESK-OFFICE',
+      'FURN-SOFA-3',
+      'MECH-WELD-FILLET',
+      'ELEC-GROUND',
+    ]) {
+      expect(allBuiltInIds.has(removedId)).toBe(false);
+    }
+
+    // Preserved enhancements on canonical deduplicated symbols
+    expect(allBuiltIn.find((s) => s.id === 'DOOR-DOUBLE-180')?.block.autoWipeout).toBe(true);
+    expect(allBuiltIn.find((s) => s.id === 'SOFA-3SEAT')?.block.autoWipeout).toBe(true);
+    expect(allBuiltIn.find((s) => s.id === 'SOFA-3SEAT')?.category).toBe('Interior');
+    expect(allBuiltIn.find((s) => s.id === 'DESK-CHAIR')?.category).toBe('Interior');
+    expect(allBuiltIn.find((s) => s.id === 'WC-TOILET')?.category).toBe('Plumbing');
+    expect(allBuiltIn.find((s) => s.id === 'SINK-BASIN')?.category).toBe('Plumbing');
+    expect(allBuiltIn.find((s) => s.id === 'GROUND-EARTH')?.block.connectionPins?.some((p) => p.id === 'PE')).toBe(true);
 
     for (const item of STANDARD_SYMBOL_LIBRARY) {
       expect(item.block.entities.length).toBeGreaterThan(0);
@@ -556,7 +585,7 @@ describe('Free2dCad v3.0 — Blocks, Attributes, Dynamic Blocks, XREFs & Symbol 
     expect(doc.blocks['DOOR-SINGLE-90'].dynamicParams?.some((p) => p.kind === 'flip')).toBe(true);
     expect(doc.blocks['DOOR-SINGLE-90'].dynamicParams?.some((p) => p.kind === 'stretch')).toBe(true);
 
-    // Insert attributed HEX-BOLT-M12, SECTION-CALLOUT, and REVISION-TAG
+    // Backwards-compatible legacy insertLibrarySymbol: HEX-BOLT-M12 keeps BOM attributes
     const boltRes = insertLibrarySymbol(doc, 'HEX-BOLT-M12', { x: 50, y: 50 }, 1, 0);
     expect(boltRes).not.toBeNull();
     doc = boltRes!.doc;
@@ -566,6 +595,23 @@ describe('Free2dCad v3.0 — Blocks, Attributes, Dynamic Blocks, XREFs & Symbol 
     const resolvedBolt = resolveDynamicInsertEntities(boltIns, doc);
     const boltTexts = resolvedBolt.filter((e): e is TextEntity => e.type === 'text');
     expect(boltTexts.length).toBeGreaterThanOrEqual(2);
+
+    // Backwards-compatible legacy MECH-BOLT-M10 MUST follow ISO 4017 (s = 16 mm -> rCirc = 16 / sqrt(3) ≈ 9.2376, NOT DIN 933 9.81!)
+    const m10Res = insertLibrarySymbol(doc, 'MECH-BOLT-M10', { x: 75, y: 50 }, 1, 0);
+    expect(m10Res).not.toBeNull();
+    doc = m10Res!.doc;
+    const m10Hex = doc.blocks['MECH-BOLT-M10'].entities.find((e) => e.type === 'polyline');
+    expect(m10Hex?.type).toBe('polyline');
+    if (m10Hex?.type === 'polyline') {
+      const rCirc = Math.hypot(m10Hex.vertices[0].x, m10Hex.vertices[0].y);
+      expect(rCirc).toBeCloseTo(16 / Math.sqrt(3), 3);
+    }
+
+    // Backwards-compatible legacy deduplicated alias resolves to canonical block
+    const aliasGround = insertLibrarySymbol(doc, 'ELEC-GROUND', { x: 10, y: 10 });
+    expect(aliasGround).not.toBeNull();
+    doc = aliasGround!.doc;
+    expect(doc.blocks['GROUND-EARTH']?.connectionPins?.some((p) => p.id === 'PE')).toBe(true);
 
     const secRes = insertLibrarySymbol(doc, 'SECTION-CALLOUT', { x: 0, y: 0 });
     expect(secRes).not.toBeNull();

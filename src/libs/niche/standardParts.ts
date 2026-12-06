@@ -1,51 +1,26 @@
 import { DEG2RAD, Point2D, pt, polarPoint, rotatePoint } from '@geom/index';
 import {
+  BlockAttributeDef,
   BlockDefinition,
   CadDocument,
   CadEntity,
   createId,
   InsertEntity,
   makeBaseProps,
+  METRIC_FASTENER_TABLE,
+  METRIC_SIZES,
+  MetricFastenerSpec,
+  MetricSize,
 } from '@core/index';
+
+export { METRIC_FASTENER_TABLE, METRIC_SIZES };
+export type { MetricFastenerSpec, MetricSize };
 
 /**
  * GAP-14: Parametric ISO / DIN Standard Mechanical Parts & Involute Spur Gears (Pure TypeScript, zero deps).
  * Follows dimensional tables from ISO 4017 (DIN 933), ISO 4032 (DIN 934), ISO 7089 (DIN 125),
  * ISO 4762 (DIN 912), ISO 273 (clearance/counterbore holes), and DIN 867 / ISO 53 involute gears.
  */
-
-export type MetricSize = 'M3' | 'M4' | 'M5' | 'M6' | 'M8' | 'M10' | 'M12' | 'M16' | 'M20' | 'M24';
-
-export interface MetricFastenerSpec {
-  size: MetricSize;
-  d: number;      // Nominal thread diameter (mm)
-  pitch: number;  // Coarse pitch (mm)
-  s: number;      // Hex width across flats (ISO 4017/4032)
-  k: number;      // Hex bolt head height (ISO 4017)
-  m: number;      // Hex nut height (ISO 4032)
-  shcsDk: number; // Socket head cap screw head dia (ISO 4762)
-  shcsK: number;  // Socket head height (ISO 4762)
-  shcsS: number;  // Internal hex socket across flats
-  washerD1: number; // Washer inner dia (ISO 7089)
-  washerD2: number; // Washer outer dia (ISO 7089)
-  washerH: number;  // Washer thickness (ISO 7089)
-  clearanceMedium: number; // ISO 273 medium clearance hole dia
-  cboreDia: number;        // Counterbore dia for ISO 4762 SHCS
-  cboreDepth: number;      // Counterbore depth
-}
-
-export const METRIC_FASTENER_TABLE: Record<MetricSize, MetricFastenerSpec> = {
-  M3:  { size: 'M3',  d: 3,  pitch: 0.5,  s: 5.5, k: 2.0,  m: 2.4,  shcsDk: 5.5,  shcsK: 3,  shcsS: 2.5, washerD1: 3.2,  washerD2: 7,  washerH: 0.5, clearanceMedium: 3.4,  cboreDia: 6.5,  cboreDepth: 3.4 },
-  M4:  { size: 'M4',  d: 4,  pitch: 0.7,  s: 7.0, k: 2.8,  m: 3.2,  shcsDk: 7.0,  shcsK: 4,  shcsS: 3.0, washerD1: 4.3,  washerD2: 9,  washerH: 0.8, clearanceMedium: 4.5,  cboreDia: 8.0,  cboreDepth: 4.4 },
-  M5:  { size: 'M5',  d: 5,  pitch: 0.8,  s: 8.0, k: 3.5,  m: 4.7,  shcsDk: 8.5,  shcsK: 5,  shcsS: 4.0, washerD1: 5.3,  washerD2: 10, washerH: 1.0, clearanceMedium: 5.5,  cboreDia: 10.0, cboreDepth: 5.4 },
-  M6:  { size: 'M6',  d: 6,  pitch: 1.0,  s: 10,  k: 4.0,  m: 5.2,  shcsDk: 10.0, shcsK: 6,  shcsS: 5.0, washerD1: 6.4,  washerD2: 12, washerH: 1.6, clearanceMedium: 6.6,  cboreDia: 11.0, cboreDepth: 6.4 },
-  M8:  { size: 'M8',  d: 8,  pitch: 1.25, s: 13,  k: 5.3,  m: 6.8,  shcsDk: 13.0, shcsK: 8,  shcsS: 6.0, washerD1: 8.4,  washerD2: 16, washerH: 1.6, clearanceMedium: 9.0,  cboreDia: 15.0, cboreDepth: 8.6 },
-  M10: { size: 'M10', d: 10, pitch: 1.5,  s: 16,  k: 6.4,  m: 8.4,  shcsDk: 16.0, shcsK: 10, shcsS: 8.0, washerD1: 10.5, washerD2: 20, washerH: 2.0, clearanceMedium: 11.0, cboreDia: 18.0, cboreDepth: 10.6 },
-  M12: { size: 'M12', d: 12, pitch: 1.75, s: 18,  k: 7.5,  m: 10.8, shcsDk: 18.0, shcsK: 12, shcsS: 10,  washerD1: 13.0, washerD2: 24, washerH: 2.5, clearanceMedium: 13.5, cboreDia: 20.0, cboreDepth: 12.6 },
-  M16: { size: 'M16', d: 16, pitch: 2.0,  s: 24,  k: 10.0, m: 14.8, shcsDk: 24.0, shcsK: 16, shcsS: 14,  washerD1: 17.0, washerD2: 30, washerH: 3.0, clearanceMedium: 17.5, cboreDia: 26.0, cboreDepth: 16.6 },
-  M20: { size: 'M20', d: 20, pitch: 2.5,  s: 30,  k: 12.5, m: 18.0, shcsDk: 30.0, shcsK: 20, shcsS: 17,  washerD1: 21.0, washerD2: 37, washerH: 3.0, clearanceMedium: 22.0, cboreDia: 33.0, cboreDepth: 20.6 },
-  M24: { size: 'M24', d: 24, pitch: 3.0,  s: 36,  k: 15.0, m: 21.5, shcsDk: 36.0, shcsK: 24, shcsS: 19,  washerD1: 25.0, washerD2: 44, washerH: 4.0, clearanceMedium: 26.0, cboreDia: 40.0, cboreDepth: 24.6 },
-};
 
 export type StandardPartKind =
   | 'iso4017-bolt'
@@ -242,12 +217,27 @@ export function buildStandardPartBlock(params: StandardPartParams): BlockDefinit
   const ents: CadEntity[] = [];
   let blockName = '';
   let description = '';
+  let attDefs: BlockAttributeDef[] = [];
+
+  const mkHiddenBomAtt = (tag: string, prompt: string, defaultValue: string, yOffset: number): BlockAttributeDef => ({
+    tag,
+    prompt,
+    defaultValue,
+    position: pt(0, yOffset),
+    height: 2.5,
+    invisible: true,
+  });
 
   switch (params.kind) {
     case 'iso4017-bolt': {
       const len = Math.max(spec.d * 1.5, params.lengthMm ?? 30);
       blockName = `ISO4017_${size}_${view === 'side' ? `L${fmtPartToken(len)}_SIDE` : 'TOP'}`;
       description = `ISO 4017 / DIN 933 Hex Bolt ${size} (${view}${view === 'side' ? `, L=${fmtPartToken(len)}mm` : ''})`;
+      attDefs = [
+        mkHiddenBomAtt('PART_NO', 'ISO Bolt Part Number', view === 'side' ? `ISO4017-${size}x${fmtPartToken(len)}` : `ISO4017-${size}`, 0),
+        mkHiddenBomAtt('STANDARD', 'Fastener Standard', 'ISO 4017', -4),
+        mkHiddenBomAtt('SIZE', 'Metric Thread Size', size, -8),
+      ];
       if (view === 'top') {
         ents.push(mkPoly(hexPolygon(spec.s), true));
         ents.push(mkCircle(0, 0, spec.s * 0.5));
@@ -287,6 +277,11 @@ export function buildStandardPartBlock(params: StandardPartParams): BlockDefinit
     case 'iso4032-nut': {
       blockName = `ISO4032_${size}_${view.toUpperCase()}`;
       description = `ISO 4032 / DIN 934 Hex Nut ${size} (${view})`;
+      attDefs = [
+        mkHiddenBomAtt('PART_NO', 'ISO Nut Part Number', `ISO4032-${size}`, 0),
+        mkHiddenBomAtt('STANDARD', 'Fastener Standard', 'ISO 4032', -4),
+        mkHiddenBomAtt('SIZE', 'Metric Thread Size', size, -8),
+      ];
       if (view === 'top') {
         ents.push(mkPoly(hexPolygon(spec.s), true));
         ents.push(mkCircle(0, 0, spec.s * 0.5));
@@ -308,6 +303,11 @@ export function buildStandardPartBlock(params: StandardPartParams): BlockDefinit
     case 'iso7089-washer': {
       blockName = `ISO7089_${size}_${view.toUpperCase()}`;
       description = `ISO 7089 / DIN 125 Plain Washer ${size} (${view})`;
+      attDefs = [
+        mkHiddenBomAtt('PART_NO', 'ISO Washer Part Number', `ISO7089-${size}`, 0),
+        mkHiddenBomAtt('STANDARD', 'Washer Standard', 'ISO 7089', -4),
+        mkHiddenBomAtt('SIZE', 'Nominal Size', size, -8),
+      ];
       if (view === 'top') {
         ents.push(mkCircle(0, 0, spec.washerD2 * 0.5));
         ents.push(mkCircle(0, 0, spec.washerD1 * 0.5));
@@ -325,6 +325,11 @@ export function buildStandardPartBlock(params: StandardPartParams): BlockDefinit
       const len = Math.max(spec.d * 1.5, params.lengthMm ?? 25);
       blockName = `ISO4762_${size}_${view === 'side' ? `L${fmtPartToken(len)}_SIDE` : 'TOP'}`;
       description = `ISO 4762 / DIN 912 Socket Head Cap Screw ${size} (${view}${view === 'side' ? `, L=${fmtPartToken(len)}mm` : ''})`;
+      attDefs = [
+        mkHiddenBomAtt('PART_NO', 'ISO Cap Screw Part Number', view === 'side' ? `ISO4762-${size}x${fmtPartToken(len)}` : `ISO4762-${size}`, 0),
+        mkHiddenBomAtt('STANDARD', 'Fastener Standard', 'ISO 4762', -4),
+        mkHiddenBomAtt('SIZE', 'Metric Thread Size', size, -8),
+      ];
       if (view === 'top') {
         ents.push(mkCircle(0, 0, spec.shcsDk * 0.5));
         ents.push(mkPoly(hexPolygon(spec.shcsS), true));
@@ -348,6 +353,11 @@ export function buildStandardPartBlock(params: StandardPartParams): BlockDefinit
           ? `ISO273_${size}_CBORE_D${fmtPartToken(depth)}_SIDE`
           : `ISO273_${size}_CBORE_TOP`;
       description = `ISO 273 Clearance & Counterbore Hole ${size} (${view}${view === 'side' ? `, D=${fmtPartToken(depth)}mm` : ''})`;
+      attDefs = [
+        mkHiddenBomAtt('PART_NO', 'ISO Hole Spec', `ISO273-${size}-CBORE`, 0),
+        mkHiddenBomAtt('STANDARD', 'Hole Standard', 'ISO 273', -4),
+        mkHiddenBomAtt('SIZE', 'Nominal Fastener Size', size, -8),
+      ];
       if (view === 'top') {
         ents.push(mkCircle(0, 0, spec.clearanceMedium * 0.5));
         ents.push(mkCircle(0, 0, spec.cboreDia * 0.5));
@@ -398,6 +408,11 @@ export function buildStandardPartBlock(params: StandardPartParams): BlockDefinit
       }
       blockName = `DIN867_GEAR_M${fmtPartToken(m)}_Z${z}_PA${fmtPartToken(pa)}_B${fmtPartToken(bore)}${hasKw ? '_KW' : ''}`;
       description = `DIN 867 Involute Spur Gear m=${m}, z=${z}, alpha=${pa}deg, bore=${fmtPartToken(bore)}mm${hasKw ? ', DIN 6885-1 keyway' : ''}`;
+      attDefs = [
+        mkHiddenBomAtt('PART_NO', 'Gear Part Number', `DIN867-M${fmtPartToken(m)}-Z${z}`, 0),
+        mkHiddenBomAtt('STANDARD', 'Gear Standard', 'DIN 867 / ISO 53', -4),
+        mkHiddenBomAtt('SPEC', 'Gear Specification', `m=${m}, z=${z}, alpha=${pa}deg`, -8),
+      ];
 
       const gearPts = buildInvoluteGearVertices(m, z, pa);
       ents.push(mkPoly(gearPts, true));
@@ -438,6 +453,7 @@ export function buildStandardPartBlock(params: StandardPartParams): BlockDefinit
     basePoint: pt(0, 0),
     entities: ents,
     description,
+    ...(attDefs.length > 0 ? { attDefs } : {}),
   };
 }
 
@@ -479,6 +495,10 @@ export function insertStandardPartInDocument(
   const unitScale = mmToDocUnitScale(doc.settings.units);
   const base = makeBaseProps(doc);
   const insertId = createId();
+  const attributes =
+    block.attDefs && block.attDefs.length > 0
+      ? Object.fromEntries(block.attDefs.map((a) => [a.tag, a.defaultValue]))
+      : undefined;
   const ins: InsertEntity = {
     ...base,
     id: insertId,
@@ -488,12 +508,157 @@ export function insertStandardPartInDocument(
     scaleX: unitScale,
     scaleY: unitScale,
     rotation: rotationRad,
+    ...(attributes ? { attributes } : {}),
   };
   return {
     doc: { ...doc, blocks: nextBlocks, entities: [...doc.entities, ins] },
     blockName: resolvedName,
     insertId,
   };
+}
+
+export interface ParametricStandardPartCatalogItem {
+  id: string;
+  kind: StandardPartKind;
+  name: string;
+  subtitle: string;
+  isMetricFastener: boolean;
+  block: BlockDefinition;
+}
+
+interface ParametricPartFamilyMeta {
+  kind: StandardPartKind;
+  isMetricFastener: boolean;
+  label: (size: MetricSize, view: 'top' | 'side', lengthMm: number) => string;
+  subtitle: (size: MetricSize, view: 'top' | 'side') => string;
+  keywords: readonly string[];
+}
+
+const METRIC_SIZE_LOWER_SET = new Set<string>(METRIC_SIZES.map((s) => s.toLowerCase()));
+
+const PARAMETRIC_PART_FAMILIES: readonly ParametricPartFamilyMeta[] = [
+  {
+    kind: 'iso4017-bolt',
+    isMetricFastener: true,
+    label: (sz, v, len) => `ISO 4017 Hex Bolt ${sz}${v === 'side' ? ` × ${len}` : ''}`,
+    subtitle: (sz, v) => `ISO Parts · M3–M24 (s=${METRIC_FASTENER_TABLE[sz].s} mm, ${v})`,
+    keywords: ['iso', 'din', '4017', '933', 'hex', 'bolt', 'fastener', 'screw', 'metric', 'mechanical', 'hardware', 'stdpart', 'bolt', 'sekskant', 'top', 'plan', 'side', 'elevation'],
+  },
+  {
+    kind: 'iso4032-nut',
+    isMetricFastener: true,
+    label: (sz) => `ISO 4032 Hex Nut ${sz}`,
+    subtitle: (sz, v) => `ISO Parts · M3–M24 (s=${METRIC_FASTENER_TABLE[sz].s} mm, ${v})`,
+    keywords: ['iso', 'din', '4032', '934', 'hex', 'nut', 'fastener', 'metric', 'mechanical', 'hardware', 'stdpart', 'møtrik', 'motrik', 'top', 'plan', 'side', 'elevation'],
+  },
+  {
+    kind: 'iso7089-washer',
+    isMetricFastener: true,
+    label: (sz) => `ISO 7089 Plain Washer ${sz}`,
+    subtitle: (sz, v) => `ISO Parts · M3–M24 (Ø${METRIC_FASTENER_TABLE[sz].washerD2} mm, ${v})`,
+    keywords: ['iso', 'din', '7089', '125', 'plain', 'flat', 'washer', 'fastener', 'metric', 'mechanical', 'hardware', 'stdpart', 'skive', 'top', 'plan', 'side', 'elevation'],
+  },
+  {
+    kind: 'iso4762-shcs',
+    isMetricFastener: true,
+    label: (sz, v, len) => `ISO 4762 Socket Cap Screw ${sz}${v === 'side' ? ` × ${len}` : ''}`,
+    subtitle: (sz, v) => `ISO Parts · M3–M24 (SHCS, ${v})`,
+    keywords: ['iso', 'din', '4762', '912', 'socket', 'head', 'cap', 'screw', 'shcs', 'allen', 'unbrako', 'inbus', 'bolt', 'fastener', 'metric', 'mechanical', 'hardware', 'stdpart', 'skrue', 'top', 'plan', 'side', 'elevation'],
+  },
+  {
+    kind: 'iso273-hole',
+    isMetricFastener: true,
+    label: (sz) => `ISO 273 Counterbore Hole ${sz}`,
+    subtitle: (sz, v) => `ISO Parts · M3–M24 (Ø${METRIC_FASTENER_TABLE[sz].clearanceMedium}/Ø${METRIC_FASTENER_TABLE[sz].cboreDia} mm, ${v})`,
+    keywords: ['iso', '273', 'clearance', 'counterbore', 'cbore', 'hole', 'tapped', 'thread', 'drill', 'fastener', 'metric', 'mechanical', 'stdpart', 'hul', 'forsænkning', 'top', 'plan', 'side', 'section'],
+  },
+  {
+    kind: 'din867-gear',
+    isMetricFastener: false,
+    label: () => 'DIN 867 Involute Spur Gear (m=2, z=20)',
+    subtitle: () => 'ISO Parts · Parametric gear (STDPART)',
+    keywords: ['din', '867', 'iso', '53', 'involute', 'spur', 'gear', 'cog', 'tooth', 'teeth', 'keyway', 'mechanical', 'stdpart', 'tandhjul'],
+  },
+];
+
+export const PARAMETRIC_STANDARD_PART_COUNT = PARAMETRIC_PART_FAMILIES.length;
+
+/**
+ * Search and materialize parametric ISO/DIN standard part cards for the unified Symbol Library.
+ * Automatically parses metric size tokens (`m3`–`m24`) and view hints (`top` / `side`) from the query
+ * so searching e.g. `"bolt m10"`, `"m12"`, `"nut"`, `"washer"`, `"unbrako"`, or `"gear"` produces
+ * exact ISO/DIN blocks from `buildStandardPartBlock` (single source of truth).
+ */
+export function searchParametricStandardParts(
+  query: string,
+  defaults: { size?: MetricSize; view?: 'top' | 'side'; lengthMm?: number } = {},
+): {
+  effectiveSize: MetricSize;
+  effectiveView: 'top' | 'side';
+  matchedSize?: MetricSize;
+  matchedView?: 'top' | 'side';
+  items: ParametricStandardPartCatalogItem[];
+} {
+  const rawTokens = query.trim().toLowerCase().split(/\s+/).filter(Boolean);
+  let matchedSize: MetricSize | undefined;
+  let matchedView: 'top' | 'side' | undefined;
+  const searchTokens: string[] = [];
+
+  for (const tok of rawTokens) {
+    if (METRIC_SIZE_LOWER_SET.has(tok)) {
+      matchedSize = tok.toUpperCase() as MetricSize;
+      continue;
+    }
+    if (tok === 'side' || tok === 'elevation' || tok === 'section') {
+      matchedView = 'side';
+      continue;
+    }
+    if (tok === 'top' || tok === 'plan') {
+      matchedView = 'top';
+      continue;
+    }
+    searchTokens.push(tok);
+  }
+
+  const effectiveSize: MetricSize = matchedSize ?? defaults.size ?? 'M10';
+  const effectiveView: 'top' | 'side' = matchedView ?? defaults.view ?? 'top';
+  const lengthMm = Math.max(5, defaults.lengthMm ?? 30);
+
+  const matchedFamilies = PARAMETRIC_PART_FAMILIES.filter((fam) => {
+    if (matchedSize && !fam.isMetricFastener) return false;
+    if (matchedView && !fam.isMetricFastener && searchTokens.length === 0) return false;
+    if (searchTokens.length === 0) return true;
+    const haystack = [
+      fam.kind,
+      fam.label(effectiveSize, effectiveView, lengthMm),
+      ...fam.keywords,
+    ]
+      .join(' ')
+      .toLowerCase();
+    return searchTokens.every((tok) => haystack.includes(tok));
+  });
+
+  const items: ParametricStandardPartCatalogItem[] = matchedFamilies.map((fam) => {
+    const block =
+      fam.kind === 'din867-gear'
+        ? buildStandardPartBlock({ kind: 'din867-gear', gearModule: 2, gearTeeth: 20, boreDiameter: 10, includeKeyway: true })
+        : buildStandardPartBlock({
+            kind: fam.kind,
+            size: effectiveSize,
+            view: effectiveView,
+            lengthMm,
+          });
+    return {
+      id: `STDPART-${fam.kind}`,
+      kind: fam.kind,
+      name: fam.label(effectiveSize, effectiveView, lengthMm),
+      subtitle: fam.subtitle(effectiveSize, effectiveView),
+      isMetricFastener: fam.isMetricFastener,
+      block,
+    };
+  });
+
+  return { effectiveSize, effectiveView, matchedSize, matchedView, items };
 }
 
 // Keep unused rotatePoint export check happy if needed

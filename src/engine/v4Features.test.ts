@@ -404,7 +404,7 @@ describe('Desk2D v4.0 Complete 46-Feature Suite (FR-001 – FR-046)', () => {
     expect(sw.scaleFactor).toBeCloseTo(1 / 25.4, 5);
   });
 
-  it('FR-025 – FR-029: Dynamic block attr-param links, auto-wipeout, anon rename, 69+ symbols & XREF/VP overrides', () => {
+  it('FR-025 – FR-029: Dynamic block attr-param links, auto-wipeout, anon rename, deduplicated symbol library & XREF/VP overrides', () => {
     let doc = createBlankDocument();
     doc.blocks['*U12'] = {
       name: '*U12',
@@ -450,9 +450,10 @@ describe('Desk2D v4.0 Complete 46-Feature Suite (FR-001 – FR-046)', () => {
     const resolved = resolveDynamicInsertEntities(synced, doc);
     expect(resolved[0].type).toBe('wipeout');
 
-    // FR-028 Expanded Symbol Library (60+ symbols)
+    // FR-028 Expanded deduplicated Symbol Library (56 static symbols + parametric ISO M3–M24 via STDPART)
     const allSyms = getAllBuiltInSymbols();
-    expect(allSyms.length).toBeGreaterThanOrEqual(65);
+    expect(allSyms.length).toBeGreaterThanOrEqual(55);
+    expect(new Set(allSyms.map((s) => s.id)).size).toBe(allSyms.length);
     expect(searchSymbolLibrary('plc', 'Electrical').length).toBeGreaterThanOrEqual(1);
 
     // FR-029 XREF relative path & Viewport layer overrides
@@ -1200,9 +1201,10 @@ describe('Desk2D v4.0 Complete 46-Feature Suite (FR-001 – FR-046)', () => {
   });
 
   it('Council R3 Blockers & Invariants: full .f2d v4 round-trip, G-code 0.001 precision step cap, concave holes & neighbor lead-ins, infeasible tab-slot, KERFCOMP IDs, UNITSWITCH (W+10), PAT contract, DOF dedupe, GEOMDOCTOR arc-junction & cyclic dups, visibility-stretched pins, SVG truncation, PDF ExtGState alpha, WorkerAbortError, stale delta conflict, EXPLODE tickExtend', async () => {
-    // 1. FULL POSITIVE .f2d ROUND-TRIP (all 69 built-in symbols with connectionPins, smart FILLET/CHAMFER, straight & arc SLOT, SectionStyle, CustomPat, WireNet, paletteFolders, layerOverrides, 25 paperEntities & 25 trace entities!)
+    // 1. FULL POSITIVE .f2d ROUND-TRIP (all built-in deduplicated symbols with connectionPins, smart FILLET/CHAMFER, straight & arc SLOT, SectionStyle, CustomPat, WireNet, paletteFolders, layerOverrides, 25 paperEntities & 25 trace entities!)
     const rich = createBlankDocument('FullV4RoundTrip', 'mm');
-    for (const sym of getAllBuiltInSymbols()) {
+    const builtInSymbols = getAllBuiltInSymbols();
+    for (const sym of builtInSymbols) {
       rich.blocks[sym.id] = sym.block;
     }
     const fl1: LineEntity = { ...makeBaseProps(rich), type: 'line', p1: pt(0, 0), p2: pt(50, 0) };
@@ -1228,7 +1230,8 @@ describe('Desk2D v4.0 Complete 46-Feature Suite (FR-001 – FR-046)', () => {
     rich.traces = [{ id: 'tr1', name: 'Redline', author: 'QA', createdAt: new Date().toISOString(), visible: true, entities: twentyFiveLines }];
     const rt1 = deserializeProject(serializeProject(rich));
     expect(rt1.entities.length).toBe(rich.entities.length);
-    expect(Object.keys(rt1.blocks).length).toBeGreaterThanOrEqual(69);
+    expect(Object.keys(rt1.blocks).length).toBe(builtInSymbols.length);
+    expect(Object.keys(rt1.blocks).length).toBeGreaterThanOrEqual(55);
     expect(rt1.layouts[0].paperEntities).toHaveLength(25);
     expect(rt1.traces?.[0].entities).toHaveLength(25);
     const rt2 = deserializeProject(serializeProjectCanonical(rich));

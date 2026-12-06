@@ -39,6 +39,7 @@ import { evaluateTableFormulas, HostHistoryState, parseCsvToTableData, UndoContr
 import type { InteractiveConstraintPickSpec } from '@parametric/index';
 import { computeTiledPdfGrid } from '@export/index';
 import { V3DialogName, V3Dialogs } from './V3Dialogs';
+import type { StandardPartKind } from '@niche/index';
 import { FeedbackDialog } from './FeedbackDialog';
 
 export interface BlockCreateDraft {
@@ -104,6 +105,7 @@ interface DialogsProps {
   onStartBlockPick?: (draft?: BlockCreateDraft) => void;
   blockCreateDraft?: BlockCreateDraft | null;
   onOpenSymbolLibrary?: () => void;
+  onOpenStandardParts?: (kind?: StandardPartKind) => void;
   onOpenCreateBlock?: () => void;
   onUpdateBlock: (oldName: string, nextBlock: BlockDefinition) => void;
   onDeleteBlock: (name: string) => void;
@@ -434,6 +436,7 @@ export const Dialogs: React.FC<DialogsProps> = (props) => {
             onStartPlaceSymbol={props.onStartPlaceSymbol}
             onStartConstrainPick={props.onStartConstrainPick}
             onOpenSymbolLibrary={props.onOpenSymbolLibrary}
+            onOpenStandardParts={props.onOpenStandardParts}
             onOpenCreateBlock={props.onOpenCreateBlock}
             activeBeditBlock={props.activeBeditBlock ?? null}
             exportDoc={props.exportDoc}
@@ -845,7 +848,7 @@ const BlockInsertModal: React.FC<{
           <p className="span-2 prop-hint">
             {activeBeditBlock
               ? `No other blocks available to nest inside "${activeBeditBlock}" (self-referencing inserts are disallowed).`
-              : 'No custom blocks defined in this drawing yet. Browse the Symbol Library (69+ ready blocks) or create a block with BLOCK.'}
+              : 'No custom blocks defined in this drawing yet. Browse the Symbol Library (56+ symbols & ISO M3–M24 parts) or create a block with BLOCK.'}
           </p>
         ) : (
           <>
