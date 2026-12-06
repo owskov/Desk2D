@@ -9,120 +9,96 @@
       "id": "tour-3min",
       "featured": true,
       "status": "live",
-      "youtubeId": "p43yBQs_fyY",
-      "duration": "2:54",
-      "poster": "/media/arch-plan-1600.webp",
-      "posterSm": "/media/arch-plan-960.webp",
-      "posterW": 1600,
-      "posterH": 900,
-      "commands": ["ZOOM", "LAYER", "DIST", "AREA", "PLOT"],
+      "youtubeId": "t9zdJVr1UDM",
+      "duration": "3:39",
+      "poster": "/media/yt-p2-tour-1280.webp",
+      "posterSm": "/media/yt-p2-tour-640.webp",
+      "posterW": 1280,
+      "posterH": 720,
+      "commands": ["ZOOM", "DIST", "LAYER", "PLOT"],
       "en": {
         "kicker": "Walkthrough · 3 min",
-        "langBadge": "EN audio · EN/DA/DE/NL subs",
-        "title": "Get to Know Desk2D in 3 Minutes — Explore, Measure & Print",
-        "summary": "A fast guided tour across one floor plan: open a drawing, navigate with familiar pan/zoom, toggle layers, measure distances and areas, and plot a clean vector PDF."
+        "langBadge": "Audio + subtitles in 7 languages",
+        "title": "Get to Know Desk2D in 3 Minutes — One Floor Plan, Six Stops",
+        "summary": "A calm first look using the built-in floor plan: find your way around the workspace, measure a wall with DIST and object snap, switch layers off and on, find any tool with F1, and save a clean vector PDF."
       },
       "da": {
         "kicker": "Gennemgang · 3 min",
-        "langBadge": "EN lyd · DA/EN/DE/NL undertekster",
-        "title": "Lær Desk2D at kende på 3 minutter — Udforsk, mål & print",
-        "summary": "En hurtig rundvisning på én plantegning: åbn en tegning, navigér med velkendt pan og zoom, styr lag, mål afstande og arealer, og plot en skarp vektor-PDF."
-      }
-    },
-    {
-      "id": "first-drawing",
-      "featured": false,
-      "status": "live",
-      "youtubeId": "JrfVs0QZnmI",
-      "duration": "3:58",
-      "poster": "/media/v4-draw-symoffset-slot-poster.webp",
-      "posterSm": "/media/v4-draw-symoffset-slot-poster-640.webp",
-      "posterW": 1280,
-      "posterH": 720,
-      "commands": ["RECTANG", "OFFSET", "TRIM", "FILLET", "DIMLINEAR"],
-      "en": {
-        "kicker": "Tutorial · Step by step",
-        "langBadge": "EN audio · EN/DA/DE/NL subs",
-        "title": "Your First 2D CAD Drawing in Desk2D (120×80 Notched Frame)",
-        "summary": "Draft a complete 120×80 mm notched frame from scratch using command-line coordinates, OSNAP, trim, fillet and linear dimensions."
-      },
-      "da": {
-        "kicker": "Vejledning · Trin for trin",
-        "langBadge": "EN lyd · DA/EN/DE/NL undertekster",
-        "title": "Din første 2D CAD-tegning i Desk2D (120×80 ramme)",
-        "summary": "Tegn en komplet 120×80 mm ramme helt fra bunden med kommandolinje-koordinater, OSNAP, trim, fillet og lineær målsætning."
+        "langBadge": "Lyd + undertekster på 7 sprog",
+        "title": "Kend Desk2D på 3 minutter — én plantegning, seks stop",
+        "summary": "Et roligt første kig med den indbyggede plantegning: find rundt i arbejdsrummet, mål en væg med DIST og objektsnap, sluk og tænd lag, find ethvert værktøj med F1, og gem en pæn vektor-PDF."
       }
     },
     {
       "id": "minute-measure",
       "featured": false,
-      "status": "coming_soon",
-      "youtubeId": "",
-      "duration": "1 min",
-      "poster": "/media/command-osnap-poster.webp",
-      "posterSm": "/media/command-osnap-poster.webp",
-      "posterW": 1680,
-      "posterH": 928,
-      "commands": ["DIST", "AREA", "MEASUREGEOM"],
+      "status": "live",
+      "youtubeId": "o_5sOKjqwM4",
+      "duration": "1:13",
+      "poster": "/media/yt-p2-measure-1280.webp",
+      "posterSm": "/media/yt-p2-measure-640.webp",
+      "posterW": 1280,
+      "posterH": 720,
+      "commands": ["DIST", "AREA"],
       "en": {
         "kicker": "Desk2D in 1 Minute",
-        "langBadge": "Coming soon",
-        "title": "Measure Distance and Area on Any DWG or DXF",
-        "summary": "Check exact lengths, perimeters and room areas in seconds with endpoint OSNAP and live HUD readouts."
+        "langBadge": "Audio + subtitles in 7 languages",
+        "title": "Measure Distance and Area",
+        "summary": "How long is a wall, and how big is a room? Measure both straight from the drawing with DIST and AREA, using object snap for exact corners."
       },
       "da": {
         "kicker": "Desk2D på 1 minut",
-        "langBadge": "På vej",
-        "title": "Mål afstand og areal på en DWG eller DXF",
-        "summary": "Tjek præcise længder, omkredse og rumarealer på få sekunder med endepunkts-OSNAP og live målaflæsning."
+        "langBadge": "Lyd + undertekster på 7 sprog",
+        "title": "Mål afstand og areal",
+        "summary": "Hvor lang er væggen, og hvor stort er rummet? Mål begge dele direkte på tegningen med DIST og AREA og objektsnap til præcise hjørner."
       }
     },
     {
       "id": "minute-layers",
       "featured": false,
-      "status": "coming_soon",
-      "youtubeId": "",
-      "duration": "1 min",
-      "poster": "/media/ind-arch-960.webp",
-      "posterSm": "/media/ind-arch-960.webp",
-      "posterW": 960,
-      "posterH": 540,
+      "status": "live",
+      "youtubeId": "RWMJrz0yROQ",
+      "duration": "0:58",
+      "poster": "/media/yt-p2-layers-1280.webp",
+      "posterSm": "/media/yt-p2-layers-640.webp",
+      "posterW": 1280,
+      "posterH": 720,
       "commands": ["LAYER", "LAYISO", "LAYON"],
       "en": {
         "kicker": "Desk2D in 1 Minute",
-        "langBadge": "Coming soon",
+        "langBadge": "Audio + subtitles in 7 languages",
         "title": "Open a DWG and Control Its Layers",
-        "summary": "Isolate, freeze, lock and tidy up dense incoming DWG drawings without touching the original geometry."
+        "summary": "Someone sends you a DWG file. Open it, hide the layers you don't need, isolate one layer, and bring everything back with one click."
       },
       "da": {
         "kicker": "Desk2D på 1 minut",
-        "langBadge": "På vej",
-        "title": "Åbn en DWG og få styr på lagene",
-        "summary": "Isolér, frys, lås og ryd op i tætte DWG-tegninger uden at ændre den oprindelige geometri."
+        "langBadge": "Lyd + undertekster på 7 sprog",
+        "title": "Åbn en DWG og styr lagene",
+        "summary": "Du får tilsendt en DWG-fil. Åbn den, skjul de lag du ikke skal bruge, isolér ét lag, og hent det hele tilbage med ét klik."
       }
     },
     {
       "id": "minute-pdf",
       "featured": false,
-      "status": "coming_soon",
-      "youtubeId": "",
-      "duration": "1 min",
-      "poster": "/media/pdf-export-960.webp",
-      "posterSm": "/media/pdf-export-960.webp",
-      "posterW": 960,
-      "posterH": 679,
-      "commands": ["PLOT", "TILEDPLOT"],
+      "status": "live",
+      "youtubeId": "dQfaq_3Ba5E",
+      "duration": "0:53",
+      "poster": "/media/yt-p2-pdf-1280.webp",
+      "posterSm": "/media/yt-p2-pdf-640.webp",
+      "posterW": 1280,
+      "posterH": 720,
+      "commands": ["PLOT"],
       "en": {
         "kicker": "Desk2D in 1 Minute",
-        "langBadge": "Coming soon",
-        "title": "From Drawing to Scaled Vector PDF at 1:50",
-        "summary": "Set paper size, exact scale and lineweights, then export a crisp vector PDF ready for print or clients."
+        "langBadge": "Audio + subtitles in 7 languages",
+        "title": "From Drawing to PDF at 1:50",
+        "summary": "Turn a drawing into a sharp vector PDF: choose paper size and orientation, set the scale to 1:50, keep the title block, and download."
       },
       "da": {
         "kicker": "Desk2D på 1 minut",
-        "langBadge": "På vej",
-        "title": "Fra tegning til skaleret vektor-PDF i 1:50",
-        "summary": "Vælg papirformat, nøjagtig målestok og stregtykkelser, og eksportér en skarp vektor-PDF klar til print eller kunde."
+        "langBadge": "Lyd + undertekster på 7 sprog",
+        "title": "Fra tegning til PDF i 1:50",
+        "summary": "Gør en tegning til en skarp vektor-PDF: vælg papirstørrelse og retning, sæt målestokken til 1:50, behold tegningshovedet, og download."
       }
     }
   ]
