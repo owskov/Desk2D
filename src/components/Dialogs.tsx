@@ -21,13 +21,17 @@ import {
   FEATURE_REGISTRY,
   FileAssociationStatusResponse,
   getFeatureGraduationSummary,
+  getTauriInvoke,
+  getVideosForHelpArticle,
   HELP_CATEGORY_LABELS,
   HELP_QUICK_TOPICS,
+  HELP_VIDEO_CHANNEL_URL,
   HelpArticleCategory,
   isCommandVisibleInUi,
   isFeatureGraduated,
   LayoutConfig,
   NamedView,
+  openExternalHelpUrl,
   PAPER_SIZES_MM,
   PaperSizeName,
   parseNumberExpr,
@@ -1680,7 +1684,7 @@ const MTextModal: React.FC<{
 
 const HELP_APP_VERSION = typeof __FREE2DCAD_APP_VERSION__ !== 'undefined' ? __FREE2DCAD_APP_VERSION__ : '1.0.0';
 
-type HelpTabId = 'all' | 'guides' | 'commands' | 'shortcuts';
+type HelpTabId = 'all' | 'guides' | 'videos' | 'commands' | 'shortcuts';
 
 const HelpModal: React.FC<{
   showPreviewFeatures: boolean;
@@ -1696,6 +1700,7 @@ const HelpModal: React.FC<{
   const [q, setQ] = useState('');
   const [activeTab, setActiveTab] = useState<HelpTabId>('guides');
   const [guideCategory, setGuideCategory] = useState<'all' | HelpArticleCategory>('all');
+  const [videoCategory, setVideoCategory] = useState<'all' | HelpArticleCategory>('all');
   const [cmdCategory, setCmdCategory] = useState<string>('all');
   const [expandedId, setExpandedId] = useState<string | null>('getting-started-overview');
 
@@ -1705,11 +1710,13 @@ const HelpModal: React.FC<{
   );
   const isSearching = q.trim().length > 0;
   const effectiveTab: HelpTabId = isSearching && activeTab === 'guides' && results.articles.length === 0
-    ? results.commands.length > 0
-      ? 'commands'
-      : results.shortcuts.length > 0
-        ? 'shortcuts'
-        : 'all'
+    ? results.videos.length > 0
+      ? 'videos'
+      : results.commands.length > 0
+        ? 'commands'
+        : results.shortcuts.length > 0
+          ? 'shortcuts'
+          : 'all'
     : activeTab;
 
   const visibleArticles = useMemo(
@@ -1718,6 +1725,19 @@ const HelpModal: React.FC<{
         ? results.articles
         : results.articles.filter((a) => a.category === guideCategory),
     [results.articles, guideCategory, isSearching],
+  );
+
+  const videoCategories = useMemo(() => {
+    const present = new Set<HelpArticleCategory>(results.videos.map((v) => v.category));
+    return (Object.keys(HELP_CATEGORY_LABELS) as HelpArticleCategory[]).filter((cat) => present.has(cat));
+  }, [results.videos]);
+
+  const visibleVideos = useMemo(
+    () =>
+      videoCategory === 'all' || isSearching
+        ? results.videos
+        : results.videos.filter((v) => v.category === videoCategory),
+    [results.videos, videoCategory, isSearching],
   );
 
   const commandCategories = useMemo(() => {
@@ -1742,10 +1762,17 @@ const HelpModal: React.FC<{
     onRunCommand(cmdName);
   };
 
+  const handleExternalLinkClick = (e: React.MouseEvent<HTMLAnchorElement>, url: string) => {
+    if (getTauriInvoke()) {
+      e.preventDefault();
+      void openExternalHelpUrl(url);
+    }
+  };
+
   return (
     <>
       <div className="modal-header">
-        <h3>Desk2D Help Center — Guides, Commands & Shortcuts (English)</h3>
+        <h3>Desk2D Help Center — Guides, Videos, Commands & Shortcuts (English)</h3>
         <button type="button" onClick={onClose} aria-label="Close Help" title="Close (Esc)">✕</button>
       </div>
 
@@ -1755,7 +1782,7 @@ const HelpModal: React.FC<{
           <input
             type="text"
             className="help-search"
-            placeholder="Search guides, CAD commands, aliases, shortcuts, DWG/DXF, plotting, layers..."
+            placeholder="Search guides, video tutorials, CAD commands, aliases, shortcuts, DWG/DXF, plotting..."
             aria-label="Search Help"
             value={q}
             onChange={(e) => {
@@ -1816,6 +1843,13 @@ const HelpModal: React.FC<{
         </button>
         <button
           type="button"
+          className={effectiveTab === 'videos' ? 'active' : ''}
+          onClick={() => setActiveTab('videos')}
+        >
+          Videos ({results.videos.length})
+        </button>
+        <button
+          type="button"
           className={effectiveTab === 'commands' ? 'active' : ''}
           onClick={() => setActiveTab('commands')}
         >
@@ -1867,6 +1901,7 @@ const HelpModal: React.FC<{
             <div className="help-article-list">
               {visibleArticles.map((art) => {
                 const isOpen = isSearching || expandedId === art.id;
+                const artVideos = getVideosForHelpArticle(art.id, showPreviewFeatures);
                 return (
                   <article key={art.id} className={`help-article-card ${isOpen ? 'open' : ''}`}>
                     <button
@@ -1877,6 +1912,11 @@ const HelpModal: React.FC<{
                     >
                       <div className="help-article-head-main">
                         <span className="help-cat-badge">{art.categoryLabel}</span>
+                        {artVideos.length > 0 && (
+                          <span className="help-video-badge" title="Includes YouTube video tutorial">
+                            ▶ Video
+                          </span>
+                        )}
                         <strong>{art.title}</strong>
                       </div>
                       <span className="help-article-chev">{isOpen ? '▾' : '▸'}</span>
@@ -1893,6 +1933,24 @@ const HelpModal: React.FC<{
                           <div className="help-tip-box">
                             {art.tips.map((tip, i) => (
                               <div key={i}><strong>Tip:</strong> {tip}</div>
+                            ))}
+                          </div>
+                        )}
+                        {artVideos.length > 0 && (
+                          <div className="help-article-videos">
+                            <span className="help-article-videos-label">Video tutorials (YouTube):</span>
+                            {artVideos.map((vid) => (
+                              <a
+                                key={vid.slug}
+                                href={vid.url}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="help-video-inline-link"
+                                onClick={(e) => handleExternalLinkClick(e, vid.url)}
+                                title={`Open "${vid.title}" on YouTube (${vid.langNote})`}
+                              >
+                                ▶ {vid.title} ({vid.duration}) ↗
+                              </a>
                             ))}
                           </div>
                         )}
@@ -1917,6 +1975,91 @@ const HelpModal: React.FC<{
                   </article>
                 );
               })}
+            </div>
+          </section>
+        )}
+
+        {/* YOUTUBE VIDEO TUTORIALS */}
+        {(effectiveTab === 'videos' || (effectiveTab === 'all' && visibleVideos.length > 0)) && (
+          <section className="help-section">
+            {effectiveTab === 'all' && <h4 className="help-section-heading">Video Tutorials on YouTube ({visibleVideos.length})</h4>}
+            {effectiveTab === 'videos' && (
+              <div className="help-video-banner">
+                <span>
+                  Short walkthroughs with multi-language audio &amp; subtitles. Links open YouTube in your browser.
+                </span>
+                <a
+                  href={HELP_VIDEO_CHANNEL_URL}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="help-video-channel-link"
+                  onClick={(e) => handleExternalLinkClick(e, HELP_VIDEO_CHANNEL_URL)}
+                >
+                  Open YouTube Channel ↗
+                </a>
+              </div>
+            )}
+            {effectiveTab === 'videos' && !isSearching && videoCategories.length > 1 && (
+              <div className="help-filter-row">
+                <button
+                  type="button"
+                  className={`help-filter-pill ${videoCategory === 'all' ? 'active' : ''}`}
+                  onClick={() => setVideoCategory('all')}
+                >
+                  All Videos ({results.videos.length})
+                </button>
+                {videoCategories.map((cat) => (
+                  <button
+                    key={cat}
+                    type="button"
+                    className={`help-filter-pill ${videoCategory === cat ? 'active' : ''}`}
+                    onClick={() => setVideoCategory(cat)}
+                  >
+                    {HELP_CATEGORY_LABELS[cat]}
+                  </button>
+                ))}
+              </div>
+            )}
+            <div className="help-video-grid">
+              {visibleVideos.map((vid) => (
+                <article key={vid.slug} className={`help-video-card ${vid.featured ? 'featured' : ''}`}>
+                  <div className="help-video-card-top">
+                    <span className="help-cat-badge">{vid.categoryLabel}</span>
+                    {vid.featured && <span className="help-video-start-badge">Start here</span>}
+                    <span className="help-video-duration">{vid.duration}</span>
+                  </div>
+                  <strong className="help-video-title">{vid.title}</strong>
+                  <p className="help-video-summary">{vid.summary}</p>
+                  <div className="help-video-meta-row">
+                    <span className="help-video-lang">{vid.langNote}</span>
+                  </div>
+                  <div className="help-video-card-foot">
+                    <div className="help-rel-cmds">
+                      {vid.relatedCommands.map((cmd) => (
+                        <button
+                          key={cmd}
+                          type="button"
+                          className="help-cmd-chip"
+                          onClick={() => launchCmd(cmd)}
+                          title={onRunCommand ? `Click to run ${cmd}` : cmd}
+                        >
+                          {cmd}
+                        </button>
+                      ))}
+                    </div>
+                    <a
+                      href={vid.url}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="help-video-watch-btn"
+                      onClick={(e) => handleExternalLinkClick(e, vid.url)}
+                      title={`Watch "${vid.title}" on YouTube`}
+                    >
+                      ▶ Watch ↗
+                    </a>
+                  </div>
+                </article>
+              ))}
             </div>
           </section>
         )}
@@ -2016,7 +2159,17 @@ const HelpModal: React.FC<{
         <span className="help-version-meta">
           Desk2D v{HELP_APP_VERSION} · Strictly 2D CAD · Press F1 anytime
         </span>
-        <div style={{ display: 'flex', gap: 8 }}>
+        <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+          <a
+            href={HELP_VIDEO_CHANNEL_URL}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="btn-secondary help-footer-link"
+            onClick={(e) => handleExternalLinkClick(e, HELP_VIDEO_CHANNEL_URL)}
+            title="Open Desk2D learning videos on YouTube"
+          >
+            ▶ YouTube Tutorials ↗
+          </a>
           {onOpenFeedback && (
             <button
               type="button"

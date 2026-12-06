@@ -1,3 +1,4 @@
+import { getTauriInvoke } from './appPreferences';
 import type { CommandMeta } from './commands';
 import {
   getVisibleRibbonTabs,
@@ -38,9 +39,32 @@ export interface HelpShortcut {
   keywords: readonly string[];
 }
 
+export interface HelpVideoTutorial {
+  /** Short redirect slug served at https://desk2d.com/v/<slug>. */
+  slug: string;
+  /** Canonical redirect URL (https://desk2d.com/v/<slug>). */
+  url: string;
+  category: HelpArticleCategory;
+  categoryLabel: string;
+  title: string;
+  summary: string;
+  duration: string;
+  /** Short note about multi-language audio and subtitles on YouTube. */
+  langNote: string;
+  keywords: readonly string[];
+  relatedCommands: readonly string[];
+  /** Matching HelpArticle IDs that link directly to this tutorial. */
+  articleIds: readonly string[];
+  /** Highlight as recommended starting walkthrough. */
+  featured?: boolean;
+  /** Hide unless at least one of these feature groups is enabled. */
+  requiresFeatures?: readonly FeatureGroupId[];
+}
+
 export interface HelpSearchResults {
   query: string;
   articles: HelpArticle[];
+  videos: HelpVideoTutorial[];
   commands: CommandMeta[];
   shortcuts: HelpShortcut[];
   totalMatches: number;
@@ -432,6 +456,251 @@ export const HELP_ARTICLES: readonly HelpArticle[] = [
   },
 ];
 
+export const HELP_VIDEO_BASE_URL = 'https://desk2d.com/v';
+export const HELP_VIDEO_CHANNEL_URL = `${HELP_VIDEO_BASE_URL}/channel`;
+
+const ALLOWED_EXTERNAL_HELP_HOSTS = /*#__PURE__*/ new Set([
+  'desk2d.com',
+  'www.desk2d.com',
+  'youtu.be',
+  'www.youtube.com',
+  'youtube.com',
+]);
+
+/** Validate that an external Help / video URL uses HTTPS on an allowlisted Desk2D/YouTube host. */
+export function isAllowedExternalHelpUrl(url: string): boolean {
+  if (typeof url !== 'string') return false;
+  const trimmed = url.trim();
+  if (!trimmed || trimmed.length > 512 || /[\s"'`\\<>]/.test(trimmed)) return false;
+  try {
+    const parsed = new URL(trimmed);
+    return (
+      parsed.protocol === 'https:' &&
+      ALLOWED_EXTERNAL_HELP_HOSTS.has(parsed.hostname.toLowerCase()) &&
+      !parsed.port &&
+      !parsed.username &&
+      !parsed.password
+    );
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Open an allowlisted Help / YouTube URL in the user's default browser.
+ * In the native Tauri desktop app, delegates to the allowlisted `open_external_url`
+ * Rust command; in web mode, falls back to `window.open(..., '_blank', 'noopener,noreferrer')`.
+ */
+export async function openExternalHelpUrl(url: string, win?: Window | null): Promise<boolean> {
+  const trimmed = url.trim();
+  if (!isAllowedExternalHelpUrl(trimmed)) return false;
+  const targetWin = win !== undefined ? win : typeof window !== 'undefined' ? window : null;
+  const tauriInvoke = getTauriInvoke(targetWin);
+  if (tauriInvoke) {
+    try {
+      const opened = await tauriInvoke('open_external_url', { url: trimmed });
+      if (opened === true) return true;
+    } catch {
+      // Fall back to browser window.open if running against an older desktop shell
+    }
+  }
+  if (targetWin && typeof targetWin.open === 'function') {
+    targetWin.open(trimmed, '_blank', 'noopener,noreferrer');
+    return true;
+  }
+  return false;
+}
+
+function makeVideo(
+  spec: Omit<HelpVideoTutorial, 'url' | 'categoryLabel'>,
+): HelpVideoTutorial {
+  return {
+    ...spec,
+    url: `${HELP_VIDEO_BASE_URL}/${spec.slug}`,
+    categoryLabel: HELP_CATEGORY_LABELS[spec.category],
+  };
+}
+
+export const HELP_VIDEO_TUTORIALS: readonly HelpVideoTutorial[] = [
+  /*#__PURE__*/ makeVideo({
+    slug: 'tour',
+    featured: true,
+    category: 'getting-started',
+    title: 'Get to Know Desk2D in 3 Minutes — One Floor Plan, Six Stops',
+    summary: 'Walk through the built-in floor plan: navigate the workspace, measure a wall with DIST and OSNAP, toggle layers, open F1 Help, and export a clean vector PDF.',
+    duration: '3:39',
+    langNote: 'Audio + subtitles in 7 languages',
+    keywords: ['tour', 'overview', 'start', 'getting started', 'beginner', 'intro', 'floor plan', 'workspace', 'zoom', 'video', 'youtube', 'tutorial'],
+    relatedCommands: ['ZOOM', 'DIST', 'LAYER', 'PLOT'],
+    articleIds: ['getting-started-overview', 'navigation-zoom-pan'],
+  }),
+  /*#__PURE__*/ makeVideo({
+    slug: 'measure',
+    category: 'drafting',
+    title: 'Measure Distance and Area',
+    summary: 'Measure wall lengths and room areas directly on a drawing with DIST and AREA using object snaps for exact corners.',
+    duration: '1:13',
+    langNote: 'Audio + subtitles in 7 languages',
+    keywords: ['measure', 'distance', 'dist', 'area', 'perimeter', 'length', 'osnap', 'inquiry', 'video', 'youtube', 'tutorial'],
+    relatedCommands: ['DIST', 'AREA'],
+    articleIds: ['parametric-constraints'],
+  }),
+  /*#__PURE__*/ makeVideo({
+    slug: 'layers',
+    category: 'layers-blocks',
+    title: 'Open a DWG and Control Its Layers',
+    summary: 'Open an incoming DWG drawing, turn off distracting layers, isolate a single layer with LAYISO, and restore everything with LAYON.',
+    duration: '0:58',
+    langNote: 'Audio + subtitles in 7 languages',
+    keywords: ['dwg', 'layer', 'layers', 'layiso', 'layon', 'isolate', 'hide', 'show', 'visibility', 'video', 'youtube', 'tutorial'],
+    relatedCommands: ['LAYER', 'LAYISO', 'LAYON'],
+    articleIds: ['layers-properties'],
+  }),
+  /*#__PURE__*/ makeVideo({
+    slug: 'pdf',
+    category: 'files-plot',
+    title: 'From Drawing to PDF at 1:50',
+    summary: 'Plot a sharp vector PDF at an exact 1:50 scale with paper size, orientation, and title block preserved.',
+    duration: '0:53',
+    langNote: 'Audio + subtitles in 7 languages',
+    keywords: ['pdf', 'plot', 'print', 'scale', '1:50', 'title block', 'paper', 'export', 'video', 'youtube', 'tutorial'],
+    relatedCommands: ['PLOT'],
+    articleIds: ['layouts-plotting-pdf'],
+  }),
+  /*#__PURE__*/ makeVideo({
+    slug: 'draw',
+    category: 'editing',
+    title: 'Draw Exact Lines and Rectangles',
+    summary: 'Turn on ORTHO, draw exact lengths with LINE, and place sized rooms or furniture with RECTANG.',
+    duration: '1:14',
+    langNote: 'Audio + subtitles in 9 languages',
+    keywords: ['draw', 'line', 'rectang', 'rectangle', 'ortho', 'exact', 'coordinates', 'length', 'video', 'youtube', 'tutorial'],
+    relatedCommands: ['LINE', 'RECTANG', 'ORTHO'],
+    articleIds: ['drawing-geometry', 'coordinates-input'],
+  }),
+  /*#__PURE__*/ makeVideo({
+    slug: 'offset',
+    category: 'editing',
+    title: 'Offset, Trim and Round Corners',
+    summary: 'Create parallel edges with OFFSET, clean intersecting corners with TRIM, and round corners smoothly with FILLET.',
+    duration: '1:08',
+    langNote: 'Audio + subtitles in 9 languages',
+    keywords: ['offset', 'trim', 'fillet', 'round', 'corner', 'radius', 'parallel', 'modify', 'video', 'youtube', 'tutorial'],
+    relatedCommands: ['OFFSET', 'TRIM', 'FILLET'],
+    articleIds: ['editing-modifying'],
+  }),
+  /*#__PURE__*/ makeVideo({
+    slug: 'dims',
+    category: 'layers-blocks',
+    title: 'Dimension a Drawing',
+    summary: 'Place linear dimensions with DIMLINEAR, chain them cleanly with DIMCONTINUE, and call out rounded corners with DIMRADIUS.',
+    duration: '1:14',
+    langNote: 'Audio + subtitles in 9 languages',
+    keywords: ['dimension', 'dimensions', 'dim', 'dimlinear', 'dimcontinue', 'dimradius', 'annotate', 'chain', 'video', 'youtube', 'tutorial'],
+    relatedCommands: ['DIMLINEAR', 'DIMCONTINUE', 'DIMRADIUS'],
+    articleIds: ['dimensions-annotation'],
+  }),
+  /*#__PURE__*/ makeVideo({
+    slug: 'hatch',
+    category: 'editing',
+    title: 'Hatch an Area and Find the Leak',
+    summary: 'Fill closed regions with HATCH, locate tiny boundary gaps with HATCHLEAKS, and bridge small openings with HPGAPTOL.',
+    duration: '1:09',
+    langNote: 'Audio + subtitles in 9 languages',
+    keywords: ['hatch', 'hatchleaks', 'hpgaptol', 'fill', 'pattern', 'gap', 'leak', 'boundary', 'video', 'youtube', 'tutorial'],
+    relatedCommands: ['HATCH', 'HATCHLEAKS', 'HPGAPTOL'],
+    articleIds: ['drawing-geometry'],
+  }),
+  /*#__PURE__*/ makeVideo({
+    slug: 'text',
+    category: 'layers-blocks',
+    title: 'Add Text and Notes',
+    summary: 'Label rooms with TEXT, point to details using LEADER callouts, and add multi-line notes with MTEXT.',
+    duration: '1:13',
+    langNote: 'Audio + subtitles in 9 languages',
+    keywords: ['text', 'mtext', 'leader', 'notes', 'label', 'callout', 'annotation', 'video', 'youtube', 'tutorial'],
+    relatedCommands: ['TEXT', 'MTEXT', 'LEADER'],
+    articleIds: ['dimensions-annotation'],
+  }),
+  /*#__PURE__*/ makeVideo({
+    slug: 'blocks',
+    category: 'layers-blocks',
+    title: 'Reuse Symbols with Blocks',
+    summary: 'Turn geometry into a reusable symbol with BLOCK and stamp copies with INSERT, live ghost preview, and OSNAP.',
+    duration: '1:14',
+    langNote: 'Audio + subtitles in 9 languages',
+    keywords: ['block', 'blocks', 'insert', 'symbol', 'reuse', 'stamp', 'library', 'video', 'youtube', 'tutorial'],
+    relatedCommands: ['BLOCK', 'INSERT'],
+    articleIds: ['blocks-xrefs'],
+  }),
+  /*#__PURE__*/ makeVideo({
+    slug: 'copy',
+    category: 'editing',
+    title: 'Copy, Mirror and Array',
+    summary: 'Duplicate items with COPY, flip symmetrical layouts with MIRROR, and space repeating elements evenly with ARRAY.',
+    duration: '1:12',
+    langNote: 'Audio + subtitles in 9 languages',
+    keywords: ['copy', 'mirror', 'array', 'duplicate', 'flip', 'repeat', 'pattern', 'modify', 'video', 'youtube', 'tutorial'],
+    relatedCommands: ['COPY', 'MIRROR', 'ARRAY'],
+    articleIds: ['editing-modifying'],
+  }),
+  /*#__PURE__*/ makeVideo({
+    slug: 'pdfimport',
+    category: 'files-plot',
+    title: 'Open a PDF Drawing and Measure It',
+    summary: 'Import a vector PDF as editable CAD geometry with PDFIMPORT, calibrate it to full size with SCALE, and measure with DIST.',
+    duration: '1:12',
+    langNote: 'Audio + subtitles in 9 languages',
+    keywords: ['pdfimport', 'pdf', 'import', 'scale', 'measure', 'dist', 'vector', 'open', 'video', 'youtube', 'tutorial'],
+    relatedCommands: ['PDFIMPORT', 'SCALE', 'DIST'],
+    articleIds: ['new-open-save'],
+  }),
+  /*#__PURE__*/ makeVideo({
+    slug: 'export',
+    category: 'files-plot',
+    title: 'Send a Drawing as DWG, DXF or SVG',
+    summary: 'Export your finished drawing as binary DWG, laser-ready DXF, or crisp SVG straight from the Output tab.',
+    duration: '1:10',
+    langNote: 'Audio + subtitles in 9 languages',
+    keywords: ['export', 'dwgout', 'dxfout', 'svgout', 'dwg', 'dxf', 'svg', 'save', 'share', 'video', 'youtube', 'tutorial'],
+    relatedCommands: ['DWGOUT', 'DXFOUT', 'SVGOUT'],
+    articleIds: ['new-open-save', 'layouts-plotting-pdf'],
+  }),
+  /*#__PURE__*/ makeVideo({
+    slug: 'image',
+    category: 'files-plot',
+    title: 'Turn a Scanned Sketch into CAD',
+    summary: 'Attach a scan or photo with IMAGEATTACH, crop with IMAGECLIP, trace into polylines with IMAGETRACE, and scale to true size.',
+    duration: '1:13',
+    langNote: 'Audio + subtitles in 9 languages',
+    keywords: ['image', 'imageattach', 'imageclip', 'imagetrace', 'scan', 'sketch', 'trace', 'bitmap', 'photo', 'video', 'youtube', 'tutorial'],
+    relatedCommands: ['IMAGEATTACH', 'IMAGECLIP', 'IMAGETRACE'],
+    articleIds: ['v5-studio-production-tools'],
+  }),
+  /*#__PURE__*/ makeVideo({
+    slug: 'props',
+    category: 'layers-blocks',
+    title: 'Change Many Objects at Once',
+    summary: 'Filter matching objects with QSELECT, edit them together in PROPERTIES, and copy styling with MATCHPROP.',
+    duration: '1:13',
+    langNote: 'Audio + subtitles in 9 languages',
+    keywords: ['qselect', 'properties', 'matchprop', 'select', 'bulk', 'layer', 'style', 'batch', 'video', 'youtube', 'tutorial'],
+    relatedCommands: ['QSELECT', 'PROPERTIES', 'MATCHPROP'],
+    articleIds: ['selection-modes', 'layers-properties'],
+  }),
+  /*#__PURE__*/ makeVideo({
+    slug: 'parts',
+    category: 'files-plot',
+    title: 'Insert Standard Bolts and Spur Gears',
+    summary: 'Insert parametric ISO/DIN hex bolts with STDPART, place them with INSERT, and generate involute spur gears with GEAR.',
+    duration: '1:15',
+    langNote: 'Audio + subtitles in 9 languages',
+    keywords: ['stdpart', 'gear', 'bolt', 'bolts', 'nut', 'washer', 'iso', 'din', 'spur gear', 'standard parts', 'video', 'youtube', 'tutorial'],
+    relatedCommands: ['STDPART', 'INSERT', 'GEAR'],
+    articleIds: ['v5-studio-production-tools'],
+  }),
+];
+
 export const HELP_SHORTCUTS: readonly HelpShortcut[] = [
   { keys: 'F1', action: 'Open Searchable Help Center', context: 'Global', keywords: ['help', 'manual', 'docs', 'search'] },
   { keys: 'F2', action: 'Toggle Expanded Command History Window (TEXTSCR / GRAPHSCR)', context: 'Global', keywords: ['history', 'log', 'command', 'textscr', 'graphscr', 'console', 'f2'] },
@@ -544,6 +813,27 @@ export function getVisibleHelpShortcuts(showPreviewFeatures: boolean): HelpShort
   );
 }
 
+export function getVisibleHelpVideos(showPreviewFeatures: boolean): HelpVideoTutorial[] {
+  if (showPreviewFeatures) return [...HELP_VIDEO_TUTORIALS];
+  const visible: HelpVideoTutorial[] = [];
+  for (const vid of HELP_VIDEO_TUTORIALS) {
+    if (vid.requiresFeatures && !vid.requiresFeatures.some((f) => isFeatureEnabled(f, false))) continue;
+    if (helpTextMentionsHiddenFeature(vid.title, false) || helpTextMentionsHiddenFeature(vid.summary, false)) continue;
+    visible.push({
+      ...vid,
+      relatedCommands: vid.relatedCommands.filter((c) => isCommandVisibleInUi(c, false)),
+    });
+  }
+  return visible;
+}
+
+export function getVideosForHelpArticle(
+  articleId: string,
+  showPreviewFeatures: boolean,
+): HelpVideoTutorial[] {
+  return getVisibleHelpVideos(showPreviewFeatures).filter((v) => v.articleIds.includes(articleId));
+}
+
 function scoreTokens(tokens: string[], weightedFields: Array<{ text: string; weight: number }>): number {
   if (tokens.length === 0) return 1;
   let total = 0;
@@ -575,6 +865,7 @@ export function searchHelpContent(
   showPreviewFeatures = true,
 ): HelpSearchResults {
   const helpArticles = getVisibleHelpArticles(showPreviewFeatures);
+  const helpVideos = getVisibleHelpVideos(showPreviewFeatures);
   const helpShortcuts = getVisibleHelpShortcuts(showPreviewFeatures);
   if (!showPreviewFeatures) {
     commands = commands.filter((c) => isCommandVisibleInUi(c.name, false));
@@ -589,9 +880,10 @@ export function searchHelpContent(
     return {
       query: '',
       articles: [...helpArticles],
+      videos: [...helpVideos],
       commands: [...commands],
       shortcuts: [...helpShortcuts],
-      totalMatches: helpArticles.length + commands.length + helpShortcuts.length,
+      totalMatches: helpArticles.length + helpVideos.length + commands.length + helpShortcuts.length,
     };
   }
 
@@ -609,6 +901,20 @@ export function searchHelpContent(
     if (score > 0) scoredArticles.push({ item: art, score });
   }
   scoredArticles.sort((a, b) => b.score - a.score);
+
+  const scoredVideos: Array<{ item: HelpVideoTutorial; score: number }> = [];
+  for (const vid of helpVideos) {
+    const score = scoreTokens(tokens, [
+      { text: vid.title.toLowerCase(), weight: 10 },
+      { text: vid.keywords.join(' ').toLowerCase(), weight: 7 },
+      { text: vid.relatedCommands.join(' ').toLowerCase(), weight: 7 },
+      { text: vid.categoryLabel.toLowerCase(), weight: 5 },
+      { text: vid.summary.toLowerCase(), weight: 4 },
+      { text: vid.slug.toLowerCase(), weight: 6 },
+    ]);
+    if (score > 0) scoredVideos.push({ item: vid, score });
+  }
+  scoredVideos.sort((a, b) => b.score - a.score);
 
   const scoredCommands: Array<{ item: CommandMeta; score: number }> = [];
   for (const cmd of commands) {
@@ -638,14 +944,16 @@ export function searchHelpContent(
   scoredShortcuts.sort((a, b) => b.score - a.score);
 
   const articles = scoredArticles.map((x) => x.item);
+  const videos = scoredVideos.map((x) => x.item);
   const matchedCommands = scoredCommands.map((x) => x.item);
   const shortcuts = scoredShortcuts.map((x) => x.item);
 
   return {
     query: trimmed,
     articles,
+    videos,
     commands: matchedCommands,
     shortcuts,
-    totalMatches: articles.length + matchedCommands.length + shortcuts.length,
+    totalMatches: articles.length + videos.length + matchedCommands.length + shortcuts.length,
   };
 }

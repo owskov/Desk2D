@@ -352,6 +352,22 @@ mod win_assoc {
         rc2 > 32
     }
 
+    pub fn open_external_url_shell(url: &str) -> bool {
+        let open_w = to_wide("open");
+        let url_w = to_wide(url);
+        let rc = unsafe {
+            ShellExecuteW(
+                0,
+                open_w.as_ptr(),
+                url_w.as_ptr(),
+                ptr::null(),
+                ptr::null(),
+                SW_SHOWNORMAL,
+            )
+        };
+        rc > 32
+    }
+
     fn is_desk2d_handler(handler: &str, prog_id: &str, ext_no_dot: &str) -> bool {
         let trimmed = handler.trim();
         if trimmed.is_empty() {
@@ -667,6 +683,43 @@ mod win_assoc {
     pub fn open_windows_default_apps() -> bool {
         false
     }
+
+    pub fn open_external_url_shell(url: &str) -> bool {
+        #[cfg(target_os = "macos")]
+        let cmd = "open";
+        #[cfg(not(target_os = "macos"))]
+        let cmd = "xdg-open";
+        std::process::Command::new(cmd)
+            .arg(url)
+            .spawn()
+            .is_ok()
+    }
+}
+
+fn is_allowed_external_url(raw: &str) -> bool {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() || trimmed.len() > 512 {
+        return false;
+    }
+    if trimmed
+        .chars()
+        .any(|c| c.is_control() || c.is_whitespace() || matches!(c, '\\' | '"' | '\'' | '`' | '<' | '>'))
+    {
+        return false;
+    }
+    let rest = match trimmed.strip_prefix("https://") {
+        Some(r) if !r.is_empty() => r,
+        _ => return false,
+    };
+    let authority_end = rest.find(['/', '?', '#']).unwrap_or(rest.len());
+    let authority = &rest[..authority_end];
+    if authority.is_empty() || authority.contains('@') || authority.contains(':') {
+        return false;
+    }
+    matches!(
+        authority.to_ascii_lowercase().as_str(),
+        "desk2d.com" | "www.desk2d.com" | "youtu.be" | "www.youtube.com" | "youtube.com"
+    )
 }
 
 fn read_bounded_cad_file(path: &std::path::Path) -> Option<PendingOpenFile> {
@@ -730,6 +783,15 @@ fn open_windows_default_apps() -> bool {
     win_assoc::open_windows_default_apps()
 }
 
+#[tauri::command]
+fn open_external_url(url: String) -> bool {
+    let trimmed = url.trim();
+    if !is_allowed_external_url(trimmed) {
+        return false;
+    }
+    win_assoc::open_external_url_shell(trimmed)
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     let initial_files: Vec<PathBuf> = std::env::args_os()
@@ -744,7 +806,8 @@ pub fn run() {
             take_pending_open_files,
             get_file_association_status,
             set_file_associations,
-            open_windows_default_apps
+            open_windows_default_apps,
+            open_external_url
         ])
         .run(tauri::generate_context!())
         .expect("error while running Desk2D desktop application");
@@ -754,6 +817,35 @@ pub fn run() {
 mod tests {
     use super::*;
     use std::path::Path;
+
+    #[test]
+    fn allowed_external_urls_match_strict_allowlist() {
+        for ok in [
+            "https://desk2d.com/v/tour",
+            "https://desk2d.com/v/channel",
+            "https://www.desk2d.com/v/layers",
+            "https://youtu.be/t9zdJVr1UDM",
+            "https://www.youtube.com/watch?v=t9zdJVr1UDM",
+            "https://youtube.com/channel/UCePlCw9bOBNfLISWrZNSdoQ",
+        ] {
+            assert!(is_allowed_external_url(ok), "expected allowed: {ok}");
+        }
+        for bad in [
+            "",
+            "http://desk2d.com/v/tour",
+            "javascript:alert(1)",
+            "file:///C:/Windows/System32/calc.exe",
+            "https://evil.example/v/tour",
+            "https://desk2d.com.evil.example/v/tour",
+            "https://desk2d.com@evil.example/v/tour",
+            "https://desk2d.com:8443/v/tour",
+            "https://desk2d.com/v/tour next",
+            "https://desk2d.com/v/tour\"bad",
+            "https://desk2d.com\\v\\tour",
+        ] {
+            assert!(!is_allowed_external_url(bad), "expected rejected: {bad}");
+        }
+    }
 
     #[test]
     fn supported_cad_extensions_match_allowlist() {
