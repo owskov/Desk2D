@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import ribbonSource from '../../components/Ribbon.tsx?raw';
 import {
   COMMAND_CATALOG,
   FEATURE_GRADUATION_POLICY,
@@ -7,12 +8,16 @@ import {
   getFeatureForCommand,
   getFeatureGraduationSummary,
   getVisibleRibbonTabs,
+  getVisibleRibbonTabsForSpecs,
   isCommandInPreview,
   isCommandVisibleInUi,
   isFeatureEnabled,
   isFeatureGraduated,
   PreferenceStorageLike,
   readShowPreviewFeatures,
+  RIBBON_COMMAND_LOCATIONS,
+  RIBBON_TAB_ORDER,
+  RibbonTabId,
   SHOW_PREVIEW_FEATURES_STORAGE_KEY,
   writeShowPreviewFeatures,
 } from './index';
@@ -47,9 +52,10 @@ describe('Feature Maturity & Graduation Registry', () => {
     expect(unmapped, `Unmapped COMMAND_CATALOG entries: ${unmapped.join(', ')}`).toEqual([]);
   });
 
-  it('defaults to Core 2D Drafting UI with 5 Ribbon tabs and gates Preview tabs/commands', () => {
+  it('defaults to Core 2D Drafting UI and automatically derives visible Ribbon tabs from graduated groups', () => {
     expect(FEATURE_GRADUATION_POLICY).toBe('testlab_and_owner');
-    expect(getVisibleRibbonTabs(false)).toEqual(['home', 'insert', 'annotate', 'view', 'output']);
+    // `nesting_2d` is graduated and sits on `tools` + `output`, so Tools tab is visible by default while Parametric stays hidden
+    expect(getVisibleRibbonTabs(false)).toEqual(['home', 'insert', 'annotate', 'view', 'tools', 'output']);
     expect(getVisibleRibbonTabs(true)).toEqual([
       'home', 'insert', 'annotate', 'parametric', 'view', 'tools', 'output',
     ]);
@@ -77,6 +83,8 @@ describe('Feature Maturity & Graduation Registry', () => {
       l3TestLabVerified: false,
       ownerApproved: false,
       commands: ['NEST'],
+      primaryCommands: ['NEST'],
+      ribbonTabs: ['output'],
     };
 
     expect(isFeatureGraduated(baseSpec, 'testlab_and_owner')).toBe(false);
@@ -117,5 +125,78 @@ describe('Feature Maturity & Graduation Registry', () => {
     expect(writeShowPreviewFeatures(false, store)).toBe(false);
     expect(store.getItem(SHOW_PREVIEW_FEATURES_STORAGE_KEY)).toBe('0');
     expect(readShowPreviewFeatures(store)).toBe(false);
+  });
+
+  it('guarantees every feature group has top-menu / Ribbon discoverability upon graduation (anti-drift gate)', () => {
+    // 1. Every group declares valid non-empty primaryCommands & ribbonTabs, and graduating ANY single group
+    //    automatically exposes its primaryCommands on a visible default-mode Ribbon tab (or QAT topbar).
+    for (const spec of FEATURE_REGISTRY) {
+      expect(spec.primaryCommands.length, `${spec.id} must declare at least one primaryCommand`).toBeGreaterThan(0);
+      expect(spec.ribbonTabs.length, `${spec.id} must declare at least one ribbonTab`).toBeGreaterThan(0);
+      const cmdSet = new Set(spec.commands.map((c) => c.toUpperCase()));
+      for (const primary of spec.primaryCommands) {
+        const up = primary.toUpperCase();
+        expect(cmdSet.has(up), `${spec.id}.primaryCommands contains "${up}" which is not in ${spec.id}.commands`).toBe(true);
+      }
+
+      // Simulate graduating this group alone into default Core UI (`showPreviewFeatures = false`)
+      const simulated = FEATURE_REGISTRY.map((g) =>
+        g.id === spec.id ? { ...g, l3TestLabVerified: true, ownerApproved: true } : g,
+      );
+      const visibleCoreTabs = new Set<RibbonTabId>(getVisibleRibbonTabsForSpecs(simulated, false));
+
+      for (const tab of spec.ribbonTabs) {
+        expect(
+          visibleCoreTabs.has(tab),
+          `Graduating "${spec.id}" must reveal its declared Ribbon tab "${tab}" in Core mode (got: ${[...visibleCoreTabs].join(', ')})`,
+        ).toBe(true);
+      }
+
+      for (const primary of spec.primaryCommands) {
+        const locs = RIBBON_COMMAND_LOCATIONS[primary.toUpperCase()] ?? [];
+        const visibleAfterGraduation = locs.some(
+          (entry) => entry.location === 'qat' || visibleCoreTabs.has(entry.location),
+        );
+        expect(
+          visibleAfterGraduation,
+          `Graduated primary command "${primary}" (group "${spec.id}") has no visible top-menu/Ribbon button in Core mode!`,
+        ).toBe(true);
+      }
+    }
+
+    // 2. Keep Ribbon.tsx `feat('<groupId>')` tab usage 100% aligned with `spec.ribbonTabs`
+    const stripMarker = '<div className="cad-ribbon-strip"';
+    const stripIdx = ribbonSource.indexOf(stripMarker);
+    expect(stripIdx).toBeGreaterThan(0);
+    const stripBody = ribbonSource.slice(stripIdx);
+
+    const tabSections = RIBBON_TAB_ORDER.map((tab, idx) => {
+      const start = stripBody.indexOf(`activeTab === '${tab}'`);
+      expect(start, `Missing activeTab === '${tab}' section in Ribbon.tsx`).toBeGreaterThanOrEqual(0);
+      const end =
+        idx + 1 < RIBBON_TAB_ORDER.length
+          ? stripBody.indexOf(`activeTab === '${RIBBON_TAB_ORDER[idx + 1]}'`)
+          : stripBody.length;
+      return { tab, body: stripBody.slice(start, end) };
+    });
+
+    const actualTabsByGroup = new Map<string, Set<RibbonTabId>>();
+    for (const { tab, body } of tabSections) {
+      for (const m of body.matchAll(/feat\('([a-z0-9_]+)'\)/g)) {
+        const gid = m[1];
+        if (!actualTabsByGroup.has(gid)) actualTabsByGroup.set(gid, new Set());
+        actualTabsByGroup.get(gid)!.add(tab);
+      }
+    }
+
+    for (const spec of FEATURE_REGISTRY) {
+      if (spec.id === 'core_drafting') continue;
+      const actual = [...(actualTabsByGroup.get(spec.id) ?? [])].sort();
+      const declared = [...spec.ribbonTabs].sort();
+      expect(
+        actual,
+        `Ribbon.tsx feat('${spec.id}') tabs [${actual.join(', ')}] drifted from featureRegistry.ts ribbonTabs [${declared.join(', ')}]`,
+      ).toEqual(declared);
+    }
   });
 });

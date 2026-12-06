@@ -153,7 +153,7 @@ describe('English Help Center & Search', () => {
         }
       }
       const overview = articles.find((a) => a.id === 'getting-started-overview');
-      expect(overview?.steps.join(' ')).toContain('(Home, Insert, Annotate, View, Output)');
+      expect(overview?.steps.join(' ')).toContain('(Home, Insert, Annotate, View, Tools, Output)');
     });
 
     it('drops preview-only guides and shortcuts but keeps the core essentials and all core videos', () => {

@@ -57,6 +57,17 @@ export interface FeatureGroupSpec {
   readonly flowDoc?: string;
   /** Canonical uppercase command names belonging to this feature group. */
   readonly commands: readonly string[];
+  /**
+   * Primary user-facing entry-point command(s) for this group that MUST be discoverable
+   * via a visible top-menu / Ribbon button whenever this group graduates to Core UI.
+   */
+  readonly primaryCommands: readonly string[];
+  /**
+   * Ribbon tabs where this feature group places UI controls.
+   * `getVisibleRibbonTabs()` derives optional tabs (`parametric`, `tools`) directly from this
+   * field so graduating a group automatically exposes its top-menu tab(s) with zero manual sync.
+   */
+  readonly ribbonTabs: readonly RibbonTabId[];
   /** Ribbon tabs that exist exclusively for this group (hidden when inactive). */
   readonly exclusiveRibbonTabs?: readonly RibbonTabId[];
 }
@@ -102,6 +113,12 @@ export const FEATURE_REGISTRY: readonly FeatureGroupSpec[] = [
       'PDFIMPORT', 'PDFATTACH', 'PDFCLIP', 'SVGIMPORT', 'IMAGETRACE', 'IMPORTPOINTS',
       'IMAGECLIP', 'STDPART', 'GEAR',
     ],
+    primaryCommands: [
+      'LINE', 'PLINE', 'CIRCLE', 'MOVE', 'TRIM', 'OFFSET',
+      'DIMLINEAR', 'TEXT', 'HATCH', 'BLOCK', 'INSERT', 'LAYER',
+      'PLOT', 'EXPORTALLPDF', 'BATCHEXPORT', 'STDPART', 'GEAR', 'SVGIMPORT', 'IMAGECLIP',
+    ],
+    ribbonTabs: ['home', 'insert', 'annotate', 'view', 'output'],
   },
   {
     id: 'parametric_constraints',
@@ -117,6 +134,8 @@ export const FEATURE_REGISTRY: readonly FeatureGroupSpec[] = [
       'GCTANGENT', 'GCCONCENTRIC', 'GCEQUAL', 'GCCOLLINEAR', 'GCSYMMETRIC', 'GCSMOOTH',
       'DCDISTANCE', 'DCHORIZ', 'DCVERT', 'DCRADIUS', 'DCDIAMETER', 'DCANGLE',
     ],
+    primaryCommands: ['GEOMCONSTRAINT', 'DCDISTANCE', 'PARAMETERS', 'AUTOCONSTRAINT', 'CONSTRAINTINFER'],
+    ribbonTabs: ['parametric'],
     exclusiveRibbonTabs: ['parametric'],
   },
   {
@@ -129,6 +148,8 @@ export const FEATURE_REGISTRY: readonly FeatureGroupSpec[] = [
     approvedAt: '2026-12-06',
     flowDoc: 'test-lab/e2e/08-cad-workflows-e2e.mjs',
     commands: ['NEST'],
+    primaryCommands: ['NEST'],
+    ribbonTabs: ['tools', 'output'],
   },
   {
     id: 'cam_nesting',
@@ -140,6 +161,8 @@ export const FEATURE_REGISTRY: readonly FeatureGroupSpec[] = [
     commands: [
       'GCODEOUT', 'KERFCOMP', 'DOGBONE', 'FINGERJOINT', 'TABSLOT', 'CUTLIST', 'GEOMDOCTOR',
     ],
+    primaryCommands: ['GCODEOUT'],
+    ribbonTabs: ['output'],
   },
   {
     id: 'symbol_library',
@@ -151,6 +174,8 @@ export const FEATURE_REGISTRY: readonly FeatureGroupSpec[] = [
     commands: [
       'TOOLPALETTES', 'WALLOPENING', 'ROOMTAG', 'WIRECONNECT', 'AUTOWIRENUM', 'WIREREPORT',
     ],
+    primaryCommands: ['TOOLPALETTES'],
+    ribbonTabs: ['insert'],
   },
   {
     id: 'advanced_blocks_xref',
@@ -163,6 +188,8 @@ export const FEATURE_REGISTRY: readonly FeatureGroupSpec[] = [
       'BEDIT', 'BSAVE', 'BCLOSE', 'WBLOCK', 'ATTDEF', 'ATTEDIT', 'ATTSYNC',
       'XREF', 'XATTACH', 'XCLIP', 'XBIND', 'DYNBLOCKEDITOR', 'RENAMEANONBLOCKS',
     ],
+    primaryCommands: ['BEDIT', 'WBLOCK', 'ATTDEF', 'XREF'],
+    ribbonTabs: ['insert'],
   },
   {
     id: 'regions_boolean_curves',
@@ -175,6 +202,8 @@ export const FEATURE_REGISTRY: readonly FeatureGroupSpec[] = [
       'GRADIENT', 'REGION', 'UNION', 'SUBTRACT', 'INTERSECT',
       'HELIX', 'SKETCH', 'ELLIPSEARC', 'SPLINECV', 'BLEND', 'SUPERHATCH',
     ],
+    primaryCommands: ['GRADIENT', 'REGION', 'UNION', 'BLEND', 'SPLINECV'],
+    ribbonTabs: ['insert', 'tools'],
   },
   {
     id: 'advanced_annotate_gdt',
@@ -188,6 +217,8 @@ export const FEATURE_REGISTRY: readonly FeatureGroupSpec[] = [
       'QDIM', 'DIMJOGGED', 'DIMSPACE', 'DIMBREAK', 'DIMINSPECT', 'MLEADERALIGN',
       'CANNOSCALE', 'DIMAUTOSPACE', 'TCOUNT', 'WORKSHEET', 'STROKEFONT',
     ],
+    primaryCommands: ['TABLE', 'DATALINK', 'TOLERANCE', 'FIELD', 'QDIM'],
+    ribbonTabs: ['home', 'annotate'],
   },
   {
     id: 'automation_scripting',
@@ -200,6 +231,8 @@ export const FEATURE_REGISTRY: readonly FeatureGroupSpec[] = [
       'APPLOAD', 'SCRIPT', 'JSRUN', 'ALIASEDIT',
       ...((typeof __FREE2DCAD_ENABLE_AI__ !== 'undefined' ? __FREE2DCAD_ENABLE_AI__ : true) ? ['AICHAT'] : []),
     ],
+    primaryCommands: ['APPLOAD', 'ALIASEDIT'],
+    ribbonTabs: ['tools'],
   },
   {
     id: 'compare_data_qa',
@@ -212,6 +245,8 @@ export const FEATURE_REGISTRY: readonly FeatureGroupSpec[] = [
       'DWGCOMPARE', 'COUNT', 'DATAEXTRACTION', 'TRACE', 'AUDIT',
       'PREEXPORTAUDIT', 'SHAREVIEWER', 'IMPORTREDLINES',
     ],
+    primaryCommands: ['DWGCOMPARE', 'COUNT', 'DATAEXTRACTION', 'TRACE', 'AUDIT'],
+    ribbonTabs: ['view', 'tools'],
   },
   {
     id: 'power_edit_tools',
@@ -227,6 +262,8 @@ export const FEATURE_REGISTRY: readonly FeatureGroupSpec[] = [
       'SYMOFFSET', 'MIDLINE', 'SLOT', 'SLOTEQUAL', 'RESTORECORNER', 'FILLETRAD',
       'MSTRETCH', 'ARRAYEDIT', 'CALIBRATE', 'SIMPLIFYCURVES',
     ],
+    primaryCommands: ['BREAKATPOINT', 'REVERSE', 'OOPS', 'LASSO', 'FLATTEN', 'ISOPROJECT'],
+    ribbonTabs: ['tools'],
   },
   {
     id: 'sheets_publish_packaging',
@@ -239,6 +276,8 @@ export const FEATURE_REGISTRY: readonly FeatureGroupSpec[] = [
       'LAYOUT', 'MVIEW', 'PAGESETUP', 'PUBLISH', 'SHEETSET', 'PLOTSTYLE', 'ETRANSMIT', 'TEMPLATE',
       'VPLAYER', 'VPORTS', 'ISOPLANE', 'LAYERSTATE', 'SAVEGIT', 'DWGOUTMODERN',
     ],
+    primaryCommands: ['LAYOUT', 'PUBLISH', 'SHEETSET', 'ETRANSMIT', 'VPORTS', 'LAYERSTATE'],
+    ribbonTabs: ['view', 'output'],
   },
 ];
 
@@ -315,6 +354,45 @@ export function isCommandInPreview(
   return !isFeatureGraduated(getFeatureForCommand(commandName), policy);
 }
 
+export const RIBBON_TAB_ORDER: readonly RibbonTabId[] = [
+  'home',
+  'insert',
+  'annotate',
+  'parametric',
+  'view',
+  'tools',
+  'output',
+];
+
+const ALWAYS_VISIBLE_RIBBON_TABS: ReadonlySet<RibbonTabId> = new Set([
+  'home',
+  'insert',
+  'annotate',
+  'view',
+  'output',
+]);
+
+/**
+ * Pure tab derivation over any registry snapshot (also used by graduation simulation tests).
+ * Optional tabs (`parametric`, `tools`) appear automatically whenever ANY enabled feature group
+ * declares that tab in its `ribbonTabs` — eliminating manual tab-visibility drift.
+ */
+export function getVisibleRibbonTabsForSpecs(
+  specs: readonly FeatureGroupSpec[],
+  showPreviewFeatures: boolean,
+  policy: FeatureGraduationPolicy = FEATURE_GRADUATION_POLICY,
+): RibbonTabId[] {
+  const activeTabs = new Set<RibbonTabId>(ALWAYS_VISIBLE_RIBBON_TABS);
+  for (const spec of specs) {
+    if (showPreviewFeatures || isFeatureGraduated(spec, policy)) {
+      for (const tab of spec.ribbonTabs) {
+        activeTabs.add(tab);
+      }
+    }
+  }
+  return RIBBON_TAB_ORDER.filter((tab) => activeTabs.has(tab));
+}
+
 /**
  * Returns the ordered list of Ribbon tabs that should currently be rendered.
  */
@@ -322,22 +400,7 @@ export function getVisibleRibbonTabs(
   showPreviewFeatures: boolean,
   policy: FeatureGraduationPolicy = FEATURE_GRADUATION_POLICY,
 ): RibbonTabId[] {
-  const tabs: RibbonTabId[] = ['home', 'insert', 'annotate'];
-  if (isFeatureEnabled('parametric_constraints', showPreviewFeatures, policy)) {
-    tabs.push('parametric');
-  }
-  tabs.push('view');
-  // The Tools tab is shown whenever at least one of its feature groups is enabled
-  const hasToolsTabContent =
-    isFeatureEnabled('automation_scripting', showPreviewFeatures, policy) ||
-    isFeatureEnabled('compare_data_qa', showPreviewFeatures, policy) ||
-    isFeatureEnabled('power_edit_tools', showPreviewFeatures, policy) ||
-    isFeatureEnabled('regions_boolean_curves', showPreviewFeatures, policy);
-  if (hasToolsTabContent) {
-    tabs.push('tools');
-  }
-  tabs.push('output');
-  return tabs;
+  return getVisibleRibbonTabsForSpecs(FEATURE_REGISTRY, showPreviewFeatures, policy);
 }
 
 /** Summary stats for Settings UI and release/Test Lab diagnostics. */

@@ -568,11 +568,11 @@ describe('commandHints — CLI to Ribbon resolution & visibility gating', () => 
     const coreTabs = getVisibleRibbonTabs(false);
     const allTabs = getVisibleRibbonTabs(true);
 
-    // NEST graduated to Core (visible on Output by default, and Output + Tools when Preview is ON)
+    // NEST graduated to Core (visible on Output + Tools by default, and Output + Tools when Preview is ON)
     expect(hasVisibleRibbonLocation('NEST', false, false, coreTabs)).toBe(true);
     expect(getVisibleRibbonTargets('NEST', 'home', coreTabs, false, false)).toEqual({
       hasVisibleButton: false,
-      highlightTabs: ['output'],
+      highlightTabs: ['output', 'tools'],
     });
     expect(hasVisibleRibbonLocation('NEST', true, false, allTabs)).toBe(true);
     expect(getVisibleRibbonTargets('NEST', 'home', allTabs, true, false)).toEqual({

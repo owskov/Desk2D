@@ -107,8 +107,9 @@ Every new or modified user-facing CAD feature must satisfy these ergonomics inva
 3. **Visible Outcome & Actionable Error Guidance:**
    - After committing an operation (e.g., 2D Nesting, Constraint Solving), do not leave a large blocking modal obscuring the generated geometry — close/zoom to reveal the result and offset generated sheets cleanly away from source parts.
    - When 0 eligible objects exist (e.g., open lines passed to Nesting), always show a clear actionable explanation and 1-click remediation where possible (never silent 0-part success).
-4. **Single Source of Truth & Ribbon Discoverability:**
-   - Every core user workflow must be reachable directly from the Ribbon (not CLI-only), and each user task must have a single unified library/UI rather than competing duplicate modals.
+4. **Single Source of Truth, Top-Menu Graduation & Ribbon Discoverability:**
+   - Every core and graduated user workflow must be reachable directly from the visible top-menu / Ribbon in default Core mode (`showPreviewFeatures = false`, not CLI-only and not hidden on an invisible Preview tab), and each user task must have a single unified library/UI rather than competing duplicate modals.
+   - Whenever moving a feature group out of Preview, follow `docs/FEATURE_GRADUATION.md` §3: keep `primaryCommands` and `ribbonTabs` in `src/libs/core/featureRegistry.ts` aligned with `src/components/Ribbon.tsx` and `src/libs/core/commandHints.ts` (enforced automatically by `featureRegistry.test.ts`, `commandHints.test.ts`, and Suite 07/08.1a), update F1 Help (`helpContent.ts`), and sync `website/content/`.
 5. **L3 Maturity Definition of Done:**
    - A user-facing feature is only complete when it passes **L1** (engine/CLI unit + Suite 06), **L2** (WCAG/layout/Escape in Suite 07), and **L3** (mouse-first real-user workflow in `npm run test:lab:workflows` / Suite 08).
 

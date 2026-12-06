@@ -672,8 +672,13 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
                   <ToolBtn cmd="IMAGETRACE" label="Img Trace" icon="SPLINE" />
                 </div>
                 <div className="ribbon-col">
+                  <ToolBtn cmd="SVGIMPORT" label="SVG Import" icon="OPEN" />
+                  <ToolBtn cmd="IMAGECLIP" label="Img Clip" icon="TRIM" />
                   <ToolBtn cmd="IMPORTPOINTS" label="ASCII Pts" icon="POINT" />
+                </div>
+                <div className="ribbon-col">
                   <ToolBtn cmd="STDPART" label="ISO Parts" icon="INSERT" />
+                  <ToolBtn cmd="GEAR" label="Spur Gear" icon="CIRCLE" />
                   <ToolBtn cmd="XLINE" label="XLine" />
                 </div>
                 <div className="ribbon-col">

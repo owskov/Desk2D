@@ -54,13 +54,15 @@ async function ensurePreviewFeaturesEnabled(page) {
   await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
 }
 
-async function openWorkflowPage(browser, baseUrl, viewport = { width: 1440, height: 900 }) {
+async function openWorkflowPage(browser, baseUrl, viewport = { width: 1440, height: 900 }, { enablePreview = true } = {}) {
   const context = await browser.newContext({ viewport, acceptDownloads: true });
   const page = await context.newPage();
   const guards = await attachDesk2dPageGuards(page);
   await page.goto(baseUrl + '/', { waitUntil: 'load' });
   await waitForDesk2dReady(page, { requireTestHooks: true });
-  await ensurePreviewFeaturesEnabled(page);
+  if (enablePreview) {
+    await ensurePreviewFeaturesEnabled(page);
+  }
   return { context, page, guards };
 }
 
@@ -285,10 +287,37 @@ export async function runCadWorkflowsSuite({ recordHistory = false, releaseCandi
   }
 
   try {
-    // 8.1 FULL RIBBON VERB-FIRST DEAD-END SWEEP ON BOTH POPULATED AND BLANK DRAWINGS (ALL 7 TABS!)
-    await runner.test('8.1 Ribbon Verb-First Dead-End Sweep across all 7 tabs (populated & blank, 0 selection): zero dead-end modals & exact routing', async () => {
-      const { context, page, guards } = await openWorkflowPage(browser, srv.baseUrl);
-      const SKIP_LABELS = /^(PDF Import|Image|WBlock|eTransmit ZIP|Export DWG|Export DXF|Save \.f2d|Export SVG|Export PNG|Save \.dwt|Delete Constr)$/i;
+    // 8.1 FULL RIBBON VERB-FIRST DEAD-END SWEEP ON BOTH POPULATED AND BLANK DRAWINGS (DEFAULT CORE + ALL 7 TABS!)
+    await runner.test('8.1 Ribbon Verb-First Dead-End Sweep across default Core & all 7 tabs (populated & blank, 0 selection): zero dead-end modals & exact routing', async () => {
+      const { context, page, guards } = await openWorkflowPage(browser, srv.baseUrl, { width: 1440, height: 900 }, { enablePreview: false });
+
+      // 8.1a Default Core-mode (Preview = OFF) Top-Menu Discoverability Gate:
+      // Every graduated feature must be discoverable & clickable directly from the default top Ribbon without enabling Preview!
+      await recordStep('Default Core Top-Menu Discoverability', 'Preview=OFF Ribbon Tabs', 'Graduated Features', async () => {
+        const coreTabs = (await page.locator('.ribbon-tab-btn').allInnerTexts()).map((t) => t.trim());
+        assert(coreTabs.includes('Tools') && coreTabs.includes('Output'), `Graduated 2D Nesting must expose Tools + Output tabs in default Core mode; got [${coreTabs.join(', ')}]`);
+        await clickRibbonTab(page, 'Tools');
+        await clickRibbonTool(page, /^2D Nesting$/i);
+        await page.waitForSelector('[data-testid="nest-apply-btn"]', { timeout: 4000 });
+        await page.keyboard.press('Escape');
+        await page.waitForFunction(() => !document.querySelector('.modal-card'), null, { timeout: 3000 });
+
+        await clickRibbonTab(page, 'Output');
+        await clickRibbonTool(page, /^2D Nesting$/i);
+        await page.waitForSelector('[data-testid="nest-apply-btn"]', { timeout: 4000 });
+        await page.keyboard.press('Escape');
+        await page.waitForFunction(() => !document.querySelector('.modal-card'), null, { timeout: 3000 });
+
+        await clickRibbonTab(page, 'Insert');
+        for (const lbl of [/^Spur Gear$/i, /^SVG Import$/i, /^Img Clip$/i]) {
+          const count = await page.locator('.cad-ribbon-strip .cad-tool-btn', { hasText: lbl }).count();
+          assert(count >= 1, `Core Insert button ${lbl} missing in default Core mode`);
+        }
+        return `Verified default Core top-menu tabs [${coreTabs.join(', ')}]: 2D Nesting on Tools+Output & Spur Gear/SVG Import/Img Clip on Insert`;
+      });
+
+      await ensurePreviewFeaturesEnabled(page);
+      const SKIP_LABELS = /^(PDF Import|SVG Import|Image|WBlock|eTransmit ZIP|Export DWG|Export DXF|Save \.f2d|Export SVG|Export PNG|Save \.dwt|Delete Constr)$/i;
       let buttonsTested = 0;
       const deadEnds = [];
       const routingChecks = {

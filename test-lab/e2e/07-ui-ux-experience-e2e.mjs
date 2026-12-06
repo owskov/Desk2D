@@ -18,6 +18,40 @@ const BUILDS = path.join(REPO_ROOT, 'test-lab', '.builds');
 const RUNS_DIR = path.join(REPO_ROOT, 'test-lab', 'runs');
 
 /**
+ * Derive the exact expected default Core Ribbon tab labels directly from `src/libs/core/featureRegistry.ts`
+ * so Suite 07 automatically stays in sync whenever Preview feature groups graduate into Core UI.
+ */
+function readExpectedDefaultCoreTabs() {
+  const regPath = path.join(REPO_ROOT, 'src', 'libs', 'core', 'featureRegistry.ts');
+  const text = fs.readFileSync(regPath, 'utf8');
+  const policyMatch = text.match(/FEATURE_GRADUATION_POLICY:\s*FeatureGraduationPolicy\s*=\s*'(testlab_and_owner|testlab_only)'/);
+  const policy = policyMatch ? policyMatch[1] : 'testlab_and_owner';
+  const arrStart = text.indexOf('export const FEATURE_REGISTRY');
+  const arrSlice = text.slice(arrStart);
+  const groupRe = /\{\s*id:\s*'([^']+)'[\s\S]*?tier:\s*'(core|preview)'[\s\S]*?l3TestLabVerified:\s*(true|false)[\s\S]*?ownerApproved:\s*(true|false)[\s\S]*?ribbonTabs:\s*\[([^\]]*)\]/g;
+  const active = new Set(['home', 'insert', 'annotate', 'view', 'output']);
+  for (const m of arrSlice.matchAll(groupRe)) {
+    const [, , tier, l3Raw, ownerRaw, tabsRaw] = m;
+    const l3 = l3Raw === 'true';
+    const owner = ownerRaw === 'true';
+    const graduated = tier === 'core' || (policy === 'testlab_only' ? l3 : l3 && owner);
+    if (!graduated) continue;
+    for (const tm of tabsRaw.matchAll(/'([a-z]+)'/g)) active.add(tm[1]);
+  }
+  const order = ['home', 'insert', 'annotate', 'parametric', 'view', 'tools', 'output'];
+  const labels = {
+    home: 'Home',
+    insert: 'Insert',
+    annotate: 'Annotate',
+    parametric: 'Parametric',
+    view: 'View',
+    tools: 'Tools',
+    output: 'Output',
+  };
+  return order.filter((t) => active.has(t)).map((t) => labels[t]);
+}
+
+/**
  * Single source of truth for Suite 07 UI-verified Ribbon tools and modal dialogs.
  * `SUITE07_UI_VERIFIED_COMMANDS` is derived directly from these exact runtime arrays (mapping alias `CAM` -> `GCODEOUT`).
  */
@@ -294,13 +328,12 @@ export async function runUiUxExperienceSuite({ recordHistory = false, releaseCan
       ]) {
         const { context, page, guards } = await openUiPage(browser, srv.baseUrl, { width: vp.width, height: vp.height });
         const tabs = page.locator('.ribbon-tab-btn');
-        // 1. Verify default clean Core Drafting mode hides non-graduated Preview tabs (Parametric, Tools)
-        const defaultTabCount = await tabs.count();
-        assert(defaultTabCount === 5, `Expected 5 default Core ribbon tabs, got ${defaultTabCount}`);
+        // 1. Verify default Core mode matches `featureRegistry.ts` graduated tabs (hides non-graduated Preview tabs)
+        const expectedDefaultTabs = readExpectedDefaultCoreTabs();
         const defaultTabNames = (await tabs.allInnerTexts()).map((t) => t.trim());
         assert(
-          !defaultTabNames.includes('Parametric') && !defaultTabNames.includes('Tools'),
-          `Preview tabs should be hidden by default, got: ${defaultTabNames.join(', ')}`,
+          JSON.stringify(defaultTabNames) === JSON.stringify(expectedDefaultTabs),
+          `Default Core ribbon tabs mismatch: expected [${expectedDefaultTabs.join(', ')}], got [${defaultTabNames.join(', ')}]`,
         );
 
         // 2. Enable Preview Features via Settings (OPTIONS) so all 7 Ribbon tabs are audited across 2x2 matrix
