@@ -91,6 +91,10 @@ import {
   reconcileLiveInstancesWithLocks,
   recordDiagnosticCommand,
   recordDiagnosticError,
+  subscribeDiagnosticErrors,
+  createErrorReportPromptGate,
+  buildErrorReportDescription,
+  DiagnosticErrorEntry,
   RecoverableAutosave,
   pruneStalePolylineTopologyConstraints,
   releaseInstanceAutosave,
@@ -1004,6 +1008,21 @@ export const App: React.FC = () => {
 
   const [swUpdate, setSwUpdate] = useState<SwUpdateState>({ updateAvailable: false, dismissed: false });
   useEffect(() => subscribeSwUpdate(setSwUpdate), []);
+
+  // User-confirmed error reporting: an unexpected error only *offers* a report (throttled, session-scoped);
+  // nothing leaves the machine unless the user reviews it in the Feedback dialog and clicks Send.
+  const errorReportGateRef = useRef(createErrorReportPromptGate());
+  const [errorReportOffer, setErrorReportOffer] = useState<DiagnosticErrorEntry | null>(null);
+  const [feedbackPrefill, setFeedbackPrefill] = useState('');
+  useEffect(
+    () =>
+      subscribeDiagnosticErrors((entry) => {
+        if (!errorReportGateRef.current.offer(entry)) return;
+        // Errors can be recorded mid-render/commit — defer the state update to a clean task.
+        window.setTimeout(() => setErrorReportOffer(entry), 0);
+      }),
+    [],
+  );
 
   // Warn on browser unload when any drawing (or active BEDIT session) has unsaved edits
   useEffect(() => {
@@ -5572,8 +5591,10 @@ export const App: React.FC = () => {
         otherDocs={tabs.filter((_, i) => i !== safeIdx).map((t) => (t.beditSession ? t.beditSession.savedDoc : t.doc))}
         selectedIds={selectedIds}
         cursorWorld={cursorWorldRef.current}
+        feedbackInitialDescription={feedbackPrefill}
         onClose={() => {
           if (dialog === 'block') setBlockCreateDraft(null);
+          if (dialog === 'feedback') setFeedbackPrefill('');
           setDialog(null);
           setDialogTab(undefined);
         }}
@@ -6100,6 +6121,52 @@ export const App: React.FC = () => {
             setDialogTab(undefined);
           }}
         />
+      )}
+      {errorReportOffer && dialog !== 'feedback' && (
+        <div
+          className="sw-update-banner error-report-banner"
+          role="alert"
+          data-testid="error-report-banner"
+        >
+          <span className="sw-update-banner__text">
+            {uiLang === 'da'
+              ? `Desk2D stødte på en fejl${errorReportOffer.source === 'import' ? ' ved åbning af en fil' : errorReportOffer.source === 'export' ? ' ved gem/eksport' : ''}. Vil du sende en fejlrapport, så den kan blive rettet? Du ser præcis, hvad der sendes, før du sender.`
+              : `Desk2D hit an error${errorReportOffer.source === 'import' ? ' while opening a file' : errorReportOffer.source === 'export' ? ' while saving/exporting' : ''}. Send an error report so it can be fixed? You will see exactly what is sent before sending.`}
+          </span>
+          <div className="sw-update-banner__actions">
+            <button
+              type="button"
+              className="sw-update-banner__btn sw-update-banner__btn--primary"
+              data-testid="error-report-review"
+              onClick={() => {
+                setFeedbackPrefill(buildErrorReportDescription(errorReportOffer));
+                setErrorReportOffer(null);
+                openModal('feedback', 'bug');
+              }}
+            >
+              {uiLang === 'da' ? 'Se og send…' : 'Review & send…'}
+            </button>
+            <button
+              type="button"
+              className="sw-update-banner__btn"
+              data-testid="error-report-dismiss"
+              onClick={() => setErrorReportOffer(null)}
+            >
+              {uiLang === 'da' ? 'Ikke nu' : 'Not now'}
+            </button>
+            <button
+              type="button"
+              className="sw-update-banner__btn"
+              data-testid="error-report-suppress"
+              onClick={() => {
+                errorReportGateRef.current.suppressForSession();
+                setErrorReportOffer(null);
+              }}
+            >
+              {uiLang === 'da' ? 'Spørg ikke igen' : "Don't ask again"}
+            </button>
+          </div>
+        </div>
       )}
       {swUpdate.updateAvailable && !swUpdate.dismissed && (
         <div

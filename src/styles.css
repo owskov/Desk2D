@@ -4136,6 +4136,12 @@ html, body, #root {
   line-height: 1.35;
 }
 
+/* "Send error report?" offer — sits above the SW update banner so both stay readable */
+.error-report-banner {
+  bottom: 96px;
+  border-color: var(--accent-strong);
+}
+
 .sw-update-banner__actions {
   display: flex;
   align-items: center;

@@ -78,6 +78,8 @@ const V3_DIALOG_SET = new Set<string>([
 interface DialogsProps {
   dialog: ActiveDialog;
   dialogTab?: string;
+  /** Editable prefill for the Feedback dialog when opened from the error-report prompt. */
+  feedbackInitialDescription?: string;
   doc: CadDocument;
   otherDocs: CadDocument[];
   selectedIds: Set<string>;
@@ -376,6 +378,7 @@ export const Dialogs: React.FC<DialogsProps> = (props) => {
         {dialog === 'feedback' && (
           <FeedbackDialog
             initialMode={props.dialogTab === 'feature' ? 'feature' : 'bug'}
+            initialDescription={props.feedbackInitialDescription ?? ''}
             doc={props.exportDoc ?? doc}
             selectedCount={selectedIds.size}
             undoDepth={props.undoStack?.length ?? 0}

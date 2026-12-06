@@ -3,11 +3,14 @@ import React from 'react';
 import ReactDOM from 'react-dom/client';
 import { App } from './App';
 import {
+  buildCrashReportMeta,
+  buildLocalDiagnosticReport,
   copyLocalDiagnosticReport,
   downloadLocalDiagnosticReport,
   installGlobalDiagnosticHandlers,
   recordDiagnosticEvent,
   sanitizeDiagnosticText,
+  submitFeedbackMultipart,
 } from './libs/core/diagnostics';
 import { initServiceWorkerUpdates } from './libs/core/swUpdate';
 import './styles.css';
@@ -19,6 +22,7 @@ interface AppErrorBoundaryState {
   error: Error | null;
   componentStack: string;
   actionStatus: string;
+  reportState: 'idle' | 'sending' | 'sent' | 'failed';
 }
 
 function toSafeError(thrown: unknown): Error {
@@ -45,6 +49,7 @@ class AppErrorBoundary extends React.Component<
     error: null,
     componentStack: '',
     actionStatus: '',
+    reportState: 'idle',
   };
 
   static getDerivedStateFromError(error: unknown): Partial<AppErrorBoundaryState> {
@@ -97,6 +102,30 @@ class AppErrorBoundary extends React.Component<
     );
   };
 
+  /** Only runs on an explicit user click: sends the scrubbed, drawing-free crash summary to desk2d.com. */
+  private handleSendReport = (): void => {
+    if (this.state.reportState === 'sending' || this.state.reportState === 'sent') return;
+    this.setState({ reportState: 'sending' });
+    const report = buildLocalDiagnosticReport(this.state.error, this.state.componentStack);
+    void submitFeedbackMultipart({ meta: buildCrashReportMeta(report), diagnostics: report })
+      .then((res) => {
+        if (this.isUnmounted) return;
+        if (res.ok) {
+          this.setState({ reportState: 'sent', actionStatus: 'Error report sent — thank you. You can reload now.' });
+        } else {
+          this.setState({ reportState: 'failed' });
+          this.setTemporaryStatus(
+            `Could not send the report (${res.error || 'server unavailable'}). Use Download Diagnostics JSON and attach it to a GitHub issue instead.`,
+          );
+        }
+      })
+      .catch(() => {
+        if (this.isUnmounted) return;
+        this.setState({ reportState: 'failed' });
+        this.setTemporaryStatus('Could not send the report — you appear to be offline. Try Download Diagnostics JSON instead.');
+      });
+  };
+
   private handleCopy = (): void => {
     void copyLocalDiagnosticReport(this.state.error, this.state.componentStack).then((ok) => {
       this.setTemporaryStatus(
@@ -143,8 +172,9 @@ class AppErrorBoundary extends React.Component<
           </h1>
           <p style={{ margin: '0 0 16px', fontSize: 14, lineHeight: 1.5, color: '#b9c6d6' }}>
             Your autosaved drawings remain stored locally in your browser. Reload to restore your
-            workspace, or export a local, privacy-scrubbed diagnostic JSON file (contains no
-            drawing data and sends nothing over the network).
+            workspace. You can help fix this by sending an error report: it contains a
+            privacy-scrubbed technical summary (error, browser/OS info, recent app events) and no drawing
+            data or file names. Nothing is sent unless you click Send Error Report.
           </p>
           <div style={{ display: 'flex', flexWrap: 'wrap', gap: 10, marginBottom: 12 }}>
             <button
@@ -161,6 +191,27 @@ class AppErrorBoundary extends React.Component<
               }}
             >
               Reload Desk2D
+            </button>
+            <button
+              type="button"
+              data-testid="crash-send-report"
+              onClick={this.handleSendReport}
+              disabled={this.state.reportState === 'sending' || this.state.reportState === 'sent'}
+              style={{
+                padding: '8px 14px',
+                borderRadius: 6,
+                border: '1px solid #3b82f6',
+                background: '#1e3a5f',
+                color: '#e6edf3',
+                fontWeight: 600,
+                cursor: this.state.reportState === 'sending' || this.state.reportState === 'sent' ? 'default' : 'pointer',
+              }}
+            >
+              {this.state.reportState === 'sending'
+                ? 'Sending…'
+                : this.state.reportState === 'sent'
+                  ? 'Report Sent ✓'
+                  : 'Send Error Report'}
             </button>
             <button
               type="button"

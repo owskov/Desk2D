@@ -16,6 +16,12 @@ import {
   resolveFeedbackEndpoint,
   sanitizeAttachmentFilename,
   submitFeedbackMultipart,
+  subscribeDiagnosticErrors,
+  isReportableDiagnosticError,
+  createErrorReportPromptGate,
+  buildErrorReportDescription,
+  buildCrashReportMeta,
+  buildLocalDiagnosticReport,
 } from '@core/index';
 import tauriConf from '../../../src-tauri/tauri.conf.json';
 import { buildFeedbackZipBundle, dataUrlToPngBytes } from '@export/index';
@@ -325,5 +331,64 @@ describe('Desk2D diagnostics & feedback bundle', () => {
       expect(res.id).toBe('D2D-20261205-ABC123');
       expect(res.delivered).toEqual(['r2', 'email']);
     });
+  });
+});
+
+describe('Desk2D user-confirmed error report prompt', () => {
+  beforeEach(() => {
+    resetDiagnosticsForTests();
+  });
+
+  it('notifies subscribers of recorded errors and stops after unsubscribe', () => {
+    const seen: string[] = [];
+    const unsubscribe = subscribeDiagnosticErrors((entry) => seen.push(entry.message));
+    recordDiagnosticError('app', 'first failure');
+    unsubscribe();
+    recordDiagnosticError('app', 'second failure');
+    expect(seen).toEqual(['first failure']);
+  });
+
+  it('keeps recording errors when a listener throws', () => {
+    subscribeDiagnosticErrors(() => {
+      throw new Error('listener bug');
+    });
+    expect(() => recordDiagnosticError('app', 'still recorded')).not.toThrow();
+  });
+
+  it('filters benign browser noise and non-reportable sources', () => {
+    expect(isReportableDiagnosticError({ source: 'window', message: 'TypeError: x is undefined' })).toBe(true);
+    expect(isReportableDiagnosticError({ source: 'window', message: 'ResizeObserver loop limit exceeded' })).toBe(false);
+    expect(isReportableDiagnosticError({ source: 'window', message: 'Script error.' })).toBe(false);
+    expect(isReportableDiagnosticError({ source: 'promise', message: 'AbortError: The user aborted a request.' })).toBe(false);
+  });
+
+  it('gate offers at most once per cooldown and honours session suppression', () => {
+    const gate = createErrorReportPromptGate(1000);
+    const entry = { source: 'window', message: 'TypeError: boom' } as Parameters<typeof gate.offer>[0];
+    expect(gate.offer(entry, 0)).toBe(true);
+    expect(gate.offer(entry, 500)).toBe(false);
+    expect(gate.offer(entry, 1500)).toBe(true);
+    gate.suppressForSession();
+    expect(gate.isSuppressed()).toBe(true);
+    expect(gate.offer(entry, 10_000)).toBe(false);
+  });
+
+  it('prefills a short description with a context hint', () => {
+    const text = buildErrorReportDescription({ source: 'import', message: 'Bad DXF group code' } as Parameters<typeof buildErrorReportDescription>[0]);
+    expect(text).toContain('while opening/importing a file');
+    expect(text).toContain('Bad DXF group code');
+    expect(text.trimEnd().endsWith('What I was doing:')).toBe(true);
+  });
+
+  it('builds crash report metadata without drawing data and within server limits', () => {
+    const report = buildLocalDiagnosticReport(new TypeError('Cannot read properties of undefined'), '');
+    const meta = buildCrashReportMeta(report, '2026-12-06T00:00:00.000Z');
+    expect(meta.kind).toBe('bug');
+    expect(meta.category).toBe('ui-crash');
+    expect(meta.attachedFiles).toEqual([]);
+    expect(meta.title.length).toBeLessThanOrEqual(84);
+    expect(meta.description.length).toBeLessThan(10_000);
+    expect(meta.description).toContain('TypeError: Cannot read properties of undefined');
+    expect(meta.createdAt).toBe('2026-12-06T00:00:00.000Z');
   });
 });

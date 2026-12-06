@@ -508,6 +508,21 @@ export function redactLocalPaths(raw: string): string {
   return sanitizeDiagnosticText(String(raw ?? ''), MAX_FIELD_CHARS);
 }
 
+export type DiagnosticErrorListener = (entry: DiagnosticErrorEntry) => void;
+
+const errorListeners = new Set<DiagnosticErrorListener>();
+
+/**
+ * Subscribe to newly recorded diagnostic errors (in-memory only — nothing is sent anywhere).
+ * Used by the UI to *offer* a user-confirmed error report. Returns an unsubscribe function.
+ */
+export function subscribeDiagnosticErrors(listener: DiagnosticErrorListener): () => void {
+  errorListeners.add(listener);
+  return () => {
+    errorListeners.delete(listener);
+  };
+}
+
 export function recordDiagnosticError(source: DiagnosticErrorSource, message: string, detail?: string): void {
   const entry: DiagnosticErrorEntry = {
     ts: new Date().toISOString(),
@@ -519,6 +534,83 @@ export function recordDiagnosticError(source: DiagnosticErrorSource, message: st
   if (errorBuffer.length > MAX_ERROR_BUFFER) {
     errorBuffer = errorBuffer.slice(errorBuffer.length - MAX_ERROR_BUFFER);
   }
+  for (const listener of Array.from(errorListeners)) {
+    try {
+      listener(entry);
+    } catch {
+      // A faulty listener must never break error recording (or recurse into it).
+    }
+  }
+}
+
+/** Error sources worth offering a report for (unexpected failures, not user input mistakes). */
+const REPORTABLE_ERROR_SOURCES: ReadonlySet<DiagnosticErrorSource> = new Set([
+  'window',
+  'promise',
+  'app',
+  'import',
+  'export',
+]);
+
+/** Well-known harmless browser noise that must never trigger a report prompt. */
+const BENIGN_ERROR_PATTERNS: readonly RegExp[] = [
+  /ResizeObserver loop (?:limit exceeded|completed with undelivered notifications)/i,
+  /^Script error\.?$/i,
+  /AbortError/i,
+  /The (?:user|operation) (?:aborted|was aborted)/i,
+];
+
+export function isReportableDiagnosticError(entry: Pick<DiagnosticErrorEntry, 'source' | 'message'>): boolean {
+  if (!REPORTABLE_ERROR_SOURCES.has(entry.source)) return false;
+  const msg = String(entry.message ?? '').trim();
+  if (!msg) return false;
+  return !BENIGN_ERROR_PATTERNS.some((re) => re.test(msg));
+}
+
+export const ERROR_REPORT_PROMPT_COOLDOWN_MS = 10 * 60 * 1000;
+
+export interface ErrorReportPromptGate {
+  /** Returns true when the UI may offer a report for this error now (and records the offer). */
+  offer(entry: Pick<DiagnosticErrorEntry, 'source' | 'message'>, nowMs?: number): boolean;
+  /** User chose "Don't ask again" — suppress offers for the rest of this session. */
+  suppressForSession(): void;
+  isSuppressed(): boolean;
+}
+
+/**
+ * Pure, session-scoped throttle for the "Send error report?" offer:
+ * - only reportable errors, never benign noise,
+ * - at most one offer per cooldown window (no prompt storms from error loops),
+ * - fully suppressible for the session. Nothing is persisted.
+ */
+export function createErrorReportPromptGate(cooldownMs = ERROR_REPORT_PROMPT_COOLDOWN_MS): ErrorReportPromptGate {
+  let lastOfferAt = Number.NEGATIVE_INFINITY;
+  let suppressed = false;
+  return {
+    offer(entry, nowMs = Date.now()) {
+      if (suppressed || !isReportableDiagnosticError(entry)) return false;
+      if (nowMs - lastOfferAt < cooldownMs) return false;
+      lastOfferAt = nowMs;
+      return true;
+    },
+    suppressForSession() {
+      suppressed = true;
+    },
+    isSuppressed() {
+      return suppressed;
+    },
+  };
+}
+
+/** Prefilled, editable description for a report started from the error prompt. */
+export function buildErrorReportDescription(entry: Pick<DiagnosticErrorEntry, 'source' | 'message'>): string {
+  const where =
+    entry.source === 'import'
+      ? 'while opening/importing a file'
+      : entry.source === 'export'
+        ? 'while saving/exporting'
+        : 'unexpectedly';
+  return `An error occurred ${where}: ${truncateInline(redactLocalPaths(entry.message), 200)}\n\nWhat I was doing: `;
 }
 
 export function recordDiagnosticCommand(command: string, outcome?: string): void {
@@ -546,6 +638,7 @@ export function getDiagnosticCommands(): DiagnosticCommandEntry[] {
 export function resetDiagnosticsForTests(): void {
   errorBuffer = [];
   commandBuffer = [];
+  errorListeners.clear();
   clearDiagnosticEvents();
 }
 
@@ -722,6 +815,31 @@ export function formatFeedbackSummaryMarkdown(
   return lines.join('\n');
 }
 
+/**
+ * Report metadata for the full-screen crash fallback ("Send Error Report"). Only used after an explicit
+ * user click; pairs with `buildLocalDiagnosticReport` (already scrubbed, contains no drawing data).
+ */
+export function buildCrashReportMeta(report: LocalDiagnosticReport, nowIso = new Date().toISOString()): FeedbackReportMeta {
+  const errName = report.error?.name || 'Error';
+  const errMsg = truncateInline(report.error?.message || 'Unexpected application error', 600);
+  const description = [
+    'Crash report sent by the user from the Desk2D crash screen.',
+    '',
+    `Error: ${errName}: ${errMsg}`,
+    `Runtime: ${report.runtime.isTauri ? 'desktop (Tauri)' : 'browser'} · ${truncateInline(report.runtime.platform, 40)} · ${truncateInline(report.runtime.language, 20)}`,
+  ].join('\n');
+  return {
+    kind: 'bug',
+    category: 'ui-crash',
+    title: truncateInline(`Crash: ${errName}: ${errMsg}`, 84),
+    description,
+    source: 'in-app',
+    includeDiagnostics: true,
+    attachedFiles: [],
+    createdAt: nowIso,
+  };
+}
+
 export const DEFAULT_DESKTOP_FEEDBACK_ENDPOINT = 'https://desk2d.com/api/feedback';
 
 function isPackagedTauriOrigin(): boolean {
@@ -745,7 +863,8 @@ export function resolveFeedbackEndpoint(): string {
 export async function submitFeedbackMultipart(opts: {
   endpoint?: string;
   meta: FeedbackReportMeta;
-  diagnostics: DiagnosticSnapshot | null;
+  /** Full snapshot from the feedback dialog, or the doc-free local crash report from the crash screen. */
+  diagnostics: DiagnosticSnapshot | LocalDiagnosticReport | null;
   bundleZip?: { name: string; bytes: Uint8Array } | null;
   timeoutMs?: number;
 }): Promise<FeedbackSubmitResult> {

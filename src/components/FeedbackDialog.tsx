@@ -20,6 +20,8 @@ import { buildFeedbackZipBundle, dataUrlToPngBytes, FeedbackBundleExtraFile } fr
 
 export interface FeedbackDialogProps {
   initialMode?: FeedbackKind;
+  /** Editable prefill, e.g. when opened from the "Send error report?" prompt. */
+  initialDescription?: string;
   doc: CadDocument;
   selectedCount: number;
   undoDepth: number;
@@ -45,6 +47,7 @@ function defaultCategoryForKind(kind: FeedbackKind): FeedbackCategory {
 
 export const FeedbackDialog: React.FC<FeedbackDialogProps> = ({
   initialMode = 'bug',
+  initialDescription = '',
   doc,
   selectedCount,
   undoDepth,
@@ -60,7 +63,7 @@ export const FeedbackDialog: React.FC<FeedbackDialogProps> = ({
 }) => {
   const [kind, setKind] = useState<FeedbackKind>(initialMode);
   const [category, setCategory] = useState<FeedbackCategory>(() => defaultCategoryForKind(initialMode));
-  const [description, setDescription] = useState('');
+  const [description, setDescription] = useState(initialDescription);
   const [contactEmail, setContactEmail] = useState('');
 
   // Privacy-first defaults: technical metadata ON for bugs; drawing, original file & screenshot are 1-click opt-in
