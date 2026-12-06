@@ -118,3 +118,10 @@ Every new or modified user-facing CAD feature must satisfy these ergonomics inva
 
 - All YouTube video production methods, scripts, manifests, Council logs, and rendered media belong strictly in gitignored `private/youtube-video-suite/` and must **never** be committed to the public repository (`scripts/check-secrets.mjs` enforces this).
 - Whenever asked to create or update Desk2D videos or Shorts, read and follow the current method standard in `private/youtube-video-suite/00_MASTER_VIDEO_STRATEGY_AND_AI_PIPELINE.md` (Section 6) and run its verification suite plus visual/audio MP4 review before delivery.
+
+---
+
+## 9. Owner-Only Agent Rules (Private)
+
+- If `private/AGENTS.private.md` exists (gitignored, owner machine only), read and follow it as well: it holds the owner's private working rules (mandatory work log, account access, crash-resume and publishing boundaries).
+- Never copy its contents into tracked files.
