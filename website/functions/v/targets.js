@@ -18,5 +18,9 @@ export const VIDEO_TARGETS = Object.freeze({
   "export": "https://www.youtube.com/watch?v=vtm8GZ7QNQc",
   "image": "https://www.youtube.com/watch?v=nhuVwckxpVg",
   "props": "https://www.youtube.com/watch?v=xdOULM6c6kw",
-  "parts": "https://www.youtube.com/watch?v=jI2ZZsNhxzI"
+  "parts": "https://www.youtube.com/watch?v=jI2ZZsNhxzI",
+  "edit": "https://www.youtube.com/watch?v=_UsK6ieMLTo",
+  "markup": "https://www.youtube.com/watch?v=3L2aGrB7vlw",
+  "tiles": "https://www.youtube.com/watch?v=O0iTR0WC3MI",
+  "polyline": "https://www.youtube.com/watch?v=fYkc6ybtejE"
 });
