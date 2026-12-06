@@ -2710,43 +2710,60 @@ export function extractNestableParts(
     });
   };
 
+  const sourceBoundaryKey = (entityId: string): string => {
+    if (!entityId.startsWith('__nf:')) return '__base__';
+    const colon = entityId.indexOf(':', 5);
+    return colon > 5 ? entityId.slice(0, colon) : '__base__';
+  };
+
   for (const ent of doc.entities) {
     if (idSet && !idSet.has(ent.id)) continue;
     collectEntity(ent, ent.id, false);
   }
 
-  // Chain open LINE / ARC / POLYLINE / SPLINE curves into closed contours
+  // Chain open LINE / ARC / POLYLINE / SPLINE curves strictly WITHIN each source boundary
+  // so open lines from separate external files or the base drawing NEVER accidentally stitch together!
   if (autoChain && openEdges.length > 0) {
-    const { loops: chainedLoops, unusedEdges, invalidSelfCrossing } = chainOpenEdgesIntoLoops(
-      openEdges,
-      doc,
-      chainTol,
-      minArea,
-      makeUniqueId,
-    );
-    for (const cl of chainedLoops) rawLoops.push(cl);
+    const edgesBySource = new Map<string, OpenChainEdge[]>();
+    for (const edge of openEdges) {
+      const sk = sourceBoundaryKey(edge.sourceEntityId);
+      const list = edgesBySource.get(sk) ?? [];
+      list.push(edge);
+      edgesBySource.set(sk, list);
+    }
 
     const seenCross = new Set<string>();
-    for (const ic of invalidSelfCrossing) {
-      if (seenCross.has(ic.sourceEntityId)) continue;
-      seenCross.add(ic.sourceEntityId);
-      skipped.push({
-        entityId: ic.sourceEntityId,
-        entityType: ic.entity.type,
-        layer: ic.layer,
-        reason: 'Self-intersecting contour',
-      });
-    }
     const seenUnused = new Set<string>();
-    for (const ue of unusedEdges) {
-      if (seenUnused.has(ue.sourceEntityId) || seenCross.has(ue.sourceEntityId)) continue;
-      seenUnused.add(ue.sourceEntityId);
-      skipped.push({
-        entityId: ue.sourceEntityId,
-        entityType: ue.entity.type,
-        layer: ue.layer,
-        reason: 'Open curve (does not form a closed loop)',
-      });
+    for (const srcEdges of edgesBySource.values()) {
+      const { loops: chainedLoops, unusedEdges, invalidSelfCrossing } = chainOpenEdgesIntoLoops(
+        srcEdges,
+        doc,
+        chainTol,
+        minArea,
+        makeUniqueId,
+      );
+      for (const cl of chainedLoops) rawLoops.push(cl);
+
+      for (const ic of invalidSelfCrossing) {
+        if (seenCross.has(ic.sourceEntityId)) continue;
+        seenCross.add(ic.sourceEntityId);
+        skipped.push({
+          entityId: ic.sourceEntityId,
+          entityType: ic.entity.type,
+          layer: ic.layer,
+          reason: 'Self-intersecting contour',
+        });
+      }
+      for (const ue of unusedEdges) {
+        if (seenUnused.has(ue.sourceEntityId) || seenCross.has(ue.sourceEntityId)) continue;
+        seenUnused.add(ue.sourceEntityId);
+        skipped.push({
+          entityId: ue.sourceEntityId,
+          entityType: ue.entity.type,
+          layer: ue.layer,
+          reason: 'Open curve (does not form a closed loop)',
+        });
+      }
     }
   }
 
@@ -2818,9 +2835,11 @@ export function extractNestableParts(
     };
 
     for (let i = 0; i < rawLoops.length; i++) {
+      const srcI = sourceBoundaryKey(rawLoops[i].sourceEntityIds[0] ?? rawLoops[i].id);
       let bestParent = -1;
       let bestArea = Infinity;
       for (let j = 0; j < i; j++) {
+        if (sourceBoundaryKey(rawLoops[j].sourceEntityIds[0] ?? rawLoops[j].id) !== srcI) continue;
         if (rawLoops[j].area <= rawLoops[i].area * 1.0001) continue;
         if (rawLoops[j].area < bestArea && isLoopStrictlyInside(rawLoops[i], rawLoops[j])) {
           bestParent = j;
@@ -2975,8 +2994,15 @@ export function buildSheetLocalExportDocument(
       ? nestResult.placements
       : nestResult.placements.filter((pl) => pl.sheetIndex === sheetFilter);
 
+  const sanitizeExportLayerName = (rawLayer: string): string => {
+    const stripped = rawLayer.replace(/^__nfl:(?:hid:)?[^:]+:/, '');
+    const legal = stripped.replace(/[:<>/\\"?*|=;`,]/g, '_').trim();
+    return legal || '0';
+  };
+
   const partEntities: CadEntity[] = [];
-  const usedLayerNames = new Set<string>(['0']);
+  const usedPartLayers = new Map<string, string>(); // sanitizedLower -> sourceLayerName
+  const usedExtraLayers = new Set<string>();
 
   for (const pl of pickedPlacements) {
     for (const eid of pl.placedEntityIds) {
@@ -2984,8 +3010,12 @@ export function buildSheetLocalExportDocument(
       if (!ent) continue;
       const zeroed = translateEntity(ent, shiftX, shiftY);
       if ('dxfHandle' in zeroed) delete (zeroed as { dxfHandle?: string }).dxfHandle;
-      partEntities.push(zeroed);
-      usedLayerNames.add(zeroed.layer);
+      const cleanLayer = sanitizeExportLayerName(zeroed.layer);
+      const cleanEnt = cleanLayer === zeroed.layer ? zeroed : { ...zeroed, layer: cleanLayer };
+      partEntities.push(cleanEnt);
+      if (!usedPartLayers.has(cleanLayer.toLowerCase())) {
+        usedPartLayers.set(cleanLayer.toLowerCase(), zeroed.layer);
+      }
     }
   }
 
@@ -3012,7 +3042,7 @@ export function buildSheetLocalExportDocument(
       if (fe && keepFrameOrLabel(fe)) {
         const zeroed = translateEntity(fe, shiftX, shiftY);
         extraEntities.push(zeroed);
-        usedLayerNames.add(zeroed.layer);
+        usedExtraLayers.add(zeroed.layer);
       }
     }
   }
@@ -3022,21 +3052,65 @@ export function buildSheetLocalExportDocument(
       if (le && keepFrameOrLabel(le)) {
         const zeroed = translateEntity(le, shiftX, shiftY);
         extraEntities.push(zeroed);
-        usedLayerNames.add(zeroed.layer);
+        usedExtraLayers.add(zeroed.layer);
       }
     }
   }
 
-  // Create a completely clean sheet-only CadDocument (zero leaked blocks, zero paper-space clutter!)
+  // Create a completely clean sheet-only CadDocument (zero leaked blocks, zero internal __nfl: layers,
+  // and EVERY cutting part layer guaranteed visible, thawed, unlocked & printable for DXF/G-code parity!)
   const suffix = sheetFilter === 'all' ? 'all_sheets' : `sheet_${sheetFilter + 1}`;
   const cleanDoc = createBlankDocument(`${sourceDoc.name}_${suffix}`, sourceDoc.settings.units);
   cleanDoc.blocks = {};
   cleanDoc.layouts = [];
+
+  const srcLayerByLower = new Map<string, (typeof nestResult.doc.layers)[number]>();
+  for (const l of sourceDoc.layers) srcLayerByLower.set(l.name.toLowerCase(), l);
+  for (const l of nestResult.doc.layers) srcLayerByLower.set(l.name.toLowerCase(), l);
+
   const layerMap = new Map(cleanDoc.layers.map((l) => [l.name.toLowerCase(), l]));
-  for (const l of nestResult.doc.layers) {
-    if (usedLayerNames.has(l.name) && !layerMap.has(l.name.toLowerCase())) {
-      cleanDoc.layers.push({ ...l });
-      layerMap.set(l.name.toLowerCase(), l);
+  for (const [cleanLower, rawSrcLayer] of usedPartLayers) {
+    const cleanName = sanitizeExportLayerName(rawSrcLayer);
+    const srcMeta = srcLayerByLower.get(rawSrcLayer.toLowerCase()) ?? srcLayerByLower.get(cleanLower);
+    const existing = layerMap.get(cleanLower);
+    if (existing) {
+      existing.visible = true;
+      existing.frozen = false;
+      existing.locked = false;
+      existing.printable = true;
+    } else {
+      const added = {
+        name: cleanName,
+        color: srcMeta?.color ?? '#38bdf8',
+        visible: true,
+        locked: false,
+        frozen: false,
+        linetype: srcMeta?.linetype ?? 'CONTINUOUS',
+        lineweight: srcMeta?.lineweight ?? 0.25,
+        printable: true,
+      };
+      cleanDoc.layers.push(added);
+      layerMap.set(cleanLower, added);
+    }
+  }
+  for (const extraName of usedExtraLayers) {
+    const lk = extraName.toLowerCase();
+    if (!layerMap.has(lk)) {
+      const srcMeta = srcLayerByLower.get(lk);
+      const added = srcMeta
+        ? { ...srcMeta, visible: true, frozen: false }
+        : {
+            name: extraName,
+            color: '#94a3b8',
+            visible: true,
+            locked: false,
+            frozen: false,
+            linetype: 'CONTINUOUS' as const,
+            lineweight: 0.25,
+            printable: false,
+          };
+      cleanDoc.layers.push(added);
+      layerMap.set(lk, added);
     }
   }
   cleanDoc.entities = [...extraEntities, ...partEntities];

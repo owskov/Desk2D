@@ -5056,22 +5056,23 @@ export const App: React.FC = () => {
       className="cad-app"
       data-theme={theme}
       onDragEnter={(e) => {
-        if (!hasFileDragPayload(e.dataTransfer)) return;
+        if (dialog === 'nesting' || !hasFileDragPayload(e.dataTransfer)) return;
         e.preventDefault();
         fileDragDepthRef.current += 1;
         setIsFileDragActive(true);
       }}
       onDragOver={(e) => {
-        if (!hasFileDragPayload(e.dataTransfer)) return;
+        if (dialog === 'nesting' || !hasFileDragPayload(e.dataTransfer)) return;
         e.preventDefault();
         if (e.dataTransfer) e.dataTransfer.dropEffect = 'copy';
       }}
       onDragLeave={(e) => {
-        if (!hasFileDragPayload(e.dataTransfer)) return;
+        if (dialog === 'nesting' || !hasFileDragPayload(e.dataTransfer)) return;
         fileDragDepthRef.current = Math.max(0, fileDragDepthRef.current - 1);
         if (fileDragDepthRef.current === 0) setIsFileDragActive(false);
       }}
       onDrop={(e) => {
+        if (dialog === 'nesting') return;
         e.preventDefault();
         fileDragDepthRef.current = 0;
         setIsFileDragActive(false);
@@ -6070,6 +6071,7 @@ export const App: React.FC = () => {
         <NestingDialog
           doc={doc}
           selectedIds={selectedIds}
+          openTabs={tabs.map((t) => ({ id: t.tabId, title: t.sourceFileName ?? t.doc.name, doc: t.doc }))}
           onApplyDoc={(updater, logMsg, nextSel, onOutcome, zoomExtents) => {
             commitDocChange(updater, true, {
               onOutcome: (applied) => {

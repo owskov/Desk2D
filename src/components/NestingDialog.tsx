@@ -5,30 +5,55 @@ import {
   detectHardwareCapabilities,
   dispatchWorkerOrFallback,
   documentBBox,
+  extractDroppedFiles,
+  hasFileDragPayload,
   WorkerAbortError,
 } from '@core/index';
 import {
+  buildCompositeNestDocument,
   buildSheetLocalExportDocument,
+  disambiguateSourceFileName,
   exportDocumentToGcode,
-  extractNestableParts,
   getDefaultCamParamsForUnits,
   getSheetPresetsForUnits,
+  NEST_PART_ROTATION_OPTIONS,
+  NEST_ROTATION_PRESETS,
   nestParts2D,
+  parseSpreadsheetPaste,
+  parseStrictQtyToken,
+  prepareAppliedNestEntitiesAndLayers,
+  resolveBomPasteRowTargets,
+  resolvePartRotationOverrideAngles,
   type ExtractedNestPart,
   type NestedPartPlacement,
+  type NestExternalSource,
   type NestGravity,
   type NestOptions,
+  type NestPartRotOverride,
   type NestPlacementMode,
   type NestQuality,
   type NestResult,
+  type NestRotationPresetId,
   type SkippedNestEntity,
 } from '@cam/index';
 import { writeDxf } from '@dxf/index';
 import { bboxFromPoints, type Point2D } from '@geom/index';
+import {
+  NESTING_FILE_ACCEPT,
+  NESTING_SUPPORTED_EXT_LABEL,
+  parseExternalCadFileForNesting,
+} from './nestingFileLoader';
+
+export interface NestingOpenTabOption {
+  id: string;
+  title: string;
+  doc: CadDocument;
+}
 
 export interface NestingDialogProps {
   doc: CadDocument;
   selectedIds: Set<string>;
+  openTabs?: readonly NestingOpenTabOption[];
   onApplyDoc: (
     updater: (d: CadDocument) => CadDocument,
     logMsg: string,
@@ -40,28 +65,25 @@ export interface NestingDialogProps {
   onClose: () => void;
 }
 
-type RotationPresetId = '0' | '0-180' | '90' | '45' | '15' | '5';
-type PartRotOverride = 'auto' | '0' | '0-180' | '90';
-
-const ROTATION_PRESETS: Record<RotationPresetId, { label: string; angles: number[] }> = {
-  '0': { label: '0° (Grain Lock)', angles: [0] },
-  '0-180': { label: '0° / 180° (Flip)', angles: [0, 180] },
-  '90': { label: '90° steps (4×)', angles: [0, 90, 180, 270] },
-  '45': { label: '45° steps (8×)', angles: [0, 45, 90, 135, 180, 225, 270, 315] },
-  '15': {
-    label: '15° steps (24×)',
-    angles: Array.from({ length: 24 }, (_, i) => i * 15),
-  },
-  '5': {
-    label: '5° free (72×)',
-    angles: Array.from({ length: 72 }, (_, i) => i * 5),
-  },
-};
+type SourceScope = 'selection' | 'all' | 'files-only';
 
 const PALETTE_COUNT = 10;
 
+interface ImportNotice {
+  id: string;
+  level: 'error' | 'warn' | 'info';
+  text: string;
+}
+
+interface RemovedSourceUndo {
+  sources: NestExternalSource[];
+  label: string;
+}
+
 interface PreviewSnapshot {
   result: NestResult;
+  compositeDoc: CadDocument;
+  activeDocEntityIds: Set<string>;
   signature: string;
   usedWorker: boolean;
   placementMode: NestPlacementMode;
@@ -153,6 +175,7 @@ const PartMiniThumb: React.FC<{
 export const NestingDialog: React.FC<NestingDialogProps> = ({
   doc,
   selectedIds,
+  openTabs = [],
   onApplyDoc,
   onDownloadText,
   onClose,
@@ -185,55 +208,82 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
   const dimPrec =
     doc.settings.units === 'm' || doc.settings.units === 'ft' ? 3 : doc.settings.units === 'in' ? 2 : 1;
 
+  // External file & open-tab sources added directly into Nesting Studio
+  const [externalSources, setExternalSources] = useState<NestExternalSource[]>([]);
+  const [importProgress, setImportProgress] = useState<{ done: number; total: number } | null>(null);
+  const [importNotices, setImportNotices] = useState<ImportNotice[]>([]);
+  const [removedUndo, setRemovedUndo] = useState<RemovedSourceUndo | null>(null);
+  const [confirmClosePending, setConfirmClosePending] = useState(false);
+  const [isDragOver, setIsDragOver] = useState(false);
+
+  const activeImportBatchesRef = useRef(0);
+  const dragDepthRef = useRef(0);
+  const nextExtSeqRef = useRef(1);
+  const scopeTouchedRef = useRef(false);
+  const fileInputRef = useRef<HTMLInputElement>(null);
+
   // Source scope & extraction options
-  const [scope, setScope] = useState<'selection' | 'all'>(selectedIds.size > 0 ? 'selection' : 'all');
-  const effectiveScope: 'selection' | 'all' = selectedIds.size > 0 ? scope : 'all';
+  const [scope, setScope] = useState<SourceScope>(selectedIds.size > 0 ? 'selection' : 'all');
+  const effectiveScope: SourceScope =
+    scope === 'files-only' && externalSources.length > 0
+      ? 'files-only'
+      : scope === 'selection' && selectedIds.size > 0
+        ? 'selection'
+        : 'all';
 
   const [groupHoles, setGroupHoles] = useState(true);
   const [autoChain, setAutoChain] = useState(true);
   const [resolveBlocks, setResolveBlocks] = useState(true);
   const [excludeNonCutting, setExcludeNonCutting] = useState(true);
 
-  const sourceEntityIds = useMemo(() => {
+  const includeBaseDoc = effectiveScope !== 'files-only';
+  const baseEntityIds = useMemo(() => {
+    if (!includeBaseDoc) return [];
     if (effectiveScope === 'selection' && selectedIds.size > 0) return [...selectedIds];
     return doc.entities
       .filter((e) => !(e.type === 'polyline' && e.nestedOutput))
       .map((e) => e.id);
-  }, [doc.entities, effectiveScope, selectedIds]);
+  }, [doc.entities, effectiveScope, includeBaseDoc, selectedIds]);
 
-  const extraction = useMemo(
+  const composite = useMemo(
     () =>
-      extractNestableParts(doc, sourceEntityIds, {
+      buildCompositeNestDocument(doc, baseEntityIds, includeBaseDoc, externalSources, {
         groupHoles,
         autoChainOpenContours: autoChain,
         resolveBlocks,
         excludeNonCuttingLayers: excludeNonCutting,
       }),
-    [doc, sourceEntityIds, groupHoles, autoChain, resolveBlocks, excludeNonCutting],
+    [doc, baseEntityIds, includeBaseDoc, externalSources, groupHoles, autoChain, resolveBlocks, excludeNonCutting],
   );
 
-  // Pick a sensible initial sheet preset that fits BOTH the largest part AND total part area (~1.35x)!
-  const initialPreset = useMemo(() => {
-    const largestLong = extraction.parts.reduce((m, p) => Math.max(m, Math.max(p.width, p.height)), 0);
-    const largestShort = extraction.parts.reduce((m, p) => Math.max(m, Math.min(p.width, p.height)), 0);
-    const totalArea = extraction.parts.reduce((sum, p) => sum + p.grossArea, 0);
-    const marginPad = camDefaults.partSpacing * 2;
-    const targetArea = totalArea * 1.35;
+  // Pick a sensible initial sheet preset that fits BOTH the largest part AND total part area (~1.35x)
+  const pickBestPresetForParts = useCallback(
+    (parts: readonly ExtractedNestPart[]) => {
+      const largestLong = parts.reduce((m, p) => Math.max(m, Math.max(p.width, p.height)), 0);
+      const largestShort = parts.reduce((m, p) => Math.max(m, Math.min(p.width, p.height)), 0);
+      const totalArea = parts.reduce((sum, p) => sum + p.grossArea, 0);
+      const marginPad = camDefaults.partSpacing * 2;
+      const targetArea = totalArea * 1.35;
 
-    const fitDim = presets.filter(
-      (pr) =>
-        Math.max(pr.width, pr.height) >= largestLong + marginPad &&
-        Math.min(pr.width, pr.height) >= largestShort + marginPad,
-    );
-    if (fitDim.length > 0) {
-      const sorted = [...fitDim].sort((a, b) => a.width * a.height - b.width * b.height);
-      const fitArea = sorted.find((pr) => pr.width * pr.height >= targetArea);
-      return fitArea ?? sorted[sorted.length - 1];
-    }
-    return presets[0] ?? { id: 'custom', label: 'Custom', width: camDefaults.sheetW, height: camDefaults.sheetH };
-  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+      const fitDim = presets.filter(
+        (pr) =>
+          Math.max(pr.width, pr.height) >= largestLong + marginPad &&
+          Math.min(pr.width, pr.height) >= largestShort + marginPad,
+      );
+      if (fitDim.length > 0) {
+        const sorted = [...fitDim].sort((a, b) => a.width * a.height - b.width * b.height);
+        const fitArea = sorted.find((pr) => pr.width * pr.height >= targetArea);
+        return fitArea ?? sorted[sorted.length - 1];
+      }
+      return presets[0] ?? { id: 'custom', label: 'Custom', width: camDefaults.sheetW, height: camDefaults.sheetH };
+    },
+    [camDefaults.partSpacing, camDefaults.sheetH, camDefaults.sheetW, presets],
+  );
 
-  // Sheet & spacing settings (string drafts prevent awkward snap-to-0 on Backspace!)
+  const initialPreset = useMemo(() => pickBestPresetForParts(composite.parts), []); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Sheet & spacing settings
+  const sheetTouchedRef = useRef(false);
   const [presetId, setPresetId] = useState<string>(initialPreset.id);
   const [sheetWStr, setSheetWStr] = useState<string>(String(initialPreset.width));
   const [sheetHStr, setSheetHStr] = useState<string>(String(initialPreset.height));
@@ -247,12 +297,39 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
   const sheetMargin = parseNonNegNum(marginStr, partSpacing);
   const kerfAllowance = parseNonNegNum(kerfStr, 0);
 
+  // Auto-select a fitting sheet preset when first parts arrive on an untouched blank session
+  const prevPartCountRef = useRef(composite.parts.length);
+  useEffect(() => {
+    const prevCount = prevPartCountRef.current;
+    prevPartCountRef.current = composite.parts.length;
+    if (prevCount === 0 && composite.parts.length > 0) {
+      if (!sheetTouchedRef.current) {
+        const best = pickBestPresetForParts(composite.parts);
+        setPresetId(best.id);
+        setSheetWStr(String(best.width));
+        setSheetHStr(String(best.height));
+      }
+      // Move focus cleanly to the first Qty cell when transitioning from 0 -> N parts
+      const firstPart = composite.parts[0];
+      if (firstPart) {
+        window.requestAnimationFrame(() => {
+          const inp = qtyInputRefs.current.get(firstPart.id);
+          if (inp && document.activeElement && !cardRef.current?.contains(document.activeElement)) {
+            inp.focus();
+            inp.select();
+          }
+        });
+      }
+    }
+  }, [composite.parts, pickBestPresetForParts]);
+
   // Optimization strategy settings
-  const [rotationPreset, setRotationPreset] = useState<RotationPresetId>('90');
+  const [rotationPreset, setRotationPreset] = useState<NestRotationPresetId>('90');
   const [quality, setQuality] = useState<NestQuality>('balanced');
   const [gravity, setGravity] = useState<NestGravity>('bottom-left');
   const [allowPartInHole, setAllowPartInHole] = useState(true);
   const [fillSheetMode, setFillSheetMode] = useState(false);
+  const [showAdvanced, setShowAdvanced] = useState(false);
 
   // Output placement & export settings
   const [placementMode, setPlacementMode] = useState<NestPlacementMode>('next-to-drawing');
@@ -262,16 +339,40 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
   const [zoomOnApply, setZoomOnApply] = useState(true);
   const [includeFramesInDxf, setIncludeFramesInDxf] = useState(false);
 
-  // Per-part overrides
+  // Per-part spreadsheet overrides
   const [partEnabled, setPartEnabled] = useState<Record<string, boolean>>({});
   const [partQty, setPartQty] = useState<Record<string, number>>({});
-  const [partRot, setPartRot] = useState<Record<string, PartRotOverride>>({});
+  const [qtyDrafts, setQtyDrafts] = useState<Record<string, string>>({});
+  const [partRot, setPartRot] = useState<Record<string, NestPartRotOverride>>({});
+  const [partFilter, setPartFilter] = useState('');
+  const [focusedCell, setFocusedCell] = useState<{ partId: string; col: 'qty' | 'rot' } | null>(null);
+  const [bulkRotValue, setBulkRotValue] = useState<string>('');
+
+  const qtyInputRefs = useRef<Map<string, HTMLInputElement>>(new Map());
+  const rotSelectRefs = useRef<Map<string, HTMLSelectElement>>(new Map());
+  const rmBtnRefs = useRef<Map<string, HTMLButtonElement>>(new Map());
+  const optionsBtnRef = useRef<HTMLButtonElement>(null);
+  const selectAllCheckboxRef = useRef<HTMLInputElement>(null);
+  const preEditCellRef = useRef<{ partId: string; enabled: boolean; qty: number } | null>(null);
+
+  // Live refs for window-level keyboard handler (keeps single mount/unmount effect)
+  const externalSourcesRef = useRef(externalSources);
+  externalSourcesRef.current = externalSources;
+  const qtyDraftsRef = useRef(qtyDrafts);
+  qtyDraftsRef.current = qtyDrafts;
+  const partFilterRef = useRef(partFilter);
+  partFilterRef.current = partFilter;
+  const showAdvancedRef = useRef(showAdvanced);
+  showAdvancedRef.current = showAdvanced;
+  const confirmCloseRef = useRef(confirmClosePending);
+  confirmCloseRef.current = confirmClosePending;
 
   // Sync defaults cleanly when document units change
   const prevUnitsRef = useRef(doc.settings.units);
   useEffect(() => {
     if (prevUnitsRef.current === doc.settings.units) return;
     prevUnitsRef.current = doc.settings.units;
+    sheetTouchedRef.current = false;
     const nextDefs = getDefaultCamParamsForUnits(doc.settings.units);
     const nextPresets = getSheetPresetsForUnits(doc.settings.units);
     const first = nextPresets[0];
@@ -289,7 +390,7 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
     setKerfStr('0');
   }, [doc.settings.units]);
 
-  // Preview state bound strictly to a snapshot signature so Apply/Export NEVER fire on stale/cancelled/errored results!
+  // Preview state bound strictly to a snapshot signature
   const [previewSnapshot, setPreviewSnapshot] = useState<PreviewSnapshot | null>(null);
   const [previewInvalidReason, setPreviewInvalidReason] = useState<null | 'cancelled' | 'error'>(null);
   const [busy, setBusy] = useState(false);
@@ -309,7 +410,18 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
   const cardRef = useRef<HTMLDivElement>(null);
   const openerRef = useRef<HTMLElement | null>(null);
 
-  // Focus trap + global Escape close (runs strictly ONCE on mount/unmount so parent re-renders NEVER abort active workers!)
+  const requestClose = useCallback((force = false) => {
+    if (!force && externalSourcesRef.current.length > 0 && !confirmCloseRef.current) {
+      setConfirmClosePending(true);
+      setStatusMsg(
+        `You have ${externalSourcesRef.current.length} added file(s). Click "Discard & Close" or press Esc again to close.`,
+      );
+      return;
+    }
+    onCloseRef.current();
+  }, []);
+
+  // Focus trap, Esc cell-revert / session-guard, and window drag-reset (runs strictly ONCE on mount/unmount)
   useEffect(() => {
     mountedRef.current = true;
     openerRef.current = document.activeElement as HTMLElement | null;
@@ -318,7 +430,7 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
       card
         ? Array.from(
             card.querySelectorAll<HTMLElement>(
-              'input:not([type="hidden"]):not([disabled]), select:not([disabled]), textarea:not([disabled]), button:not([disabled])',
+              'input:not([type="hidden"]):not([disabled]):not([tabindex="-1"]), select:not([disabled]):not([tabindex="-1"]), textarea:not([disabled]):not([tabindex="-1"]), button:not([disabled]):not([tabindex="-1"]), [tabindex="0"]',
             ),
           ).filter((el) => {
             const st = window.getComputedStyle(el);
@@ -327,14 +439,69 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
         : [];
     if (card) {
       const items = getVisibleFocusable();
-      (items.find((el) => el.tagName !== 'BUTTON') ?? items[0] ?? card).focus();
+      (items.find((el) => el.dataset.testid === 'nest-part-qty') ??
+        items.find((el) => el.dataset.testid === 'nest-add-files-btn') ??
+        items[0] ??
+        card).focus();
     }
+
+    const resetDragOverlay = () => {
+      dragDepthRef.current = 0;
+      setIsDragOver(false);
+    };
+
     const onWinKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         e.preventDefault();
+        const activeEl = document.activeElement as HTMLElement | null;
+
+        // 1. Inside Qty cell with an active unblurred edit -> revert to pre-focus Qty/enabled without closing modal
+        const activePartId = activeEl?.dataset?.partId;
+        if (
+          activeEl?.dataset?.testid === 'nest-part-qty' &&
+          activePartId &&
+          qtyDraftsRef.current[activePartId] !== undefined
+        ) {
+          const prevSnap = preEditCellRef.current;
+          if (prevSnap && prevSnap.partId === activePartId) {
+            setPartEnabled((prev) => ({ ...prev, [activePartId]: prevSnap.enabled }));
+            setPartQty((prev) => ({ ...prev, [activePartId]: prevSnap.qty }));
+          }
+          setQtyDrafts((prev) => {
+            const next = { ...prev };
+            delete next[activePartId];
+            return next;
+          });
+          setStatusMsg('Cancelled cell edit.');
+          return;
+        }
+
+        // 2. Inside search filter with text -> clear filter without closing modal
+        if (activeEl?.dataset?.testid === 'nest-part-filter' && partFilterRef.current.length > 0) {
+          setPartFilter('');
+          return;
+        }
+
+        // 3. Close Options popover first if open and restore focus to Options button
+        if (showAdvancedRef.current) {
+          setShowAdvanced(false);
+          window.requestAnimationFrame(() => optionsBtnRef.current?.focus());
+          return;
+        }
+
+        // 4. Confirm close when external files are loaded (second Esc closes immediately!)
+        if (externalSourcesRef.current.length > 0 && !confirmCloseRef.current) {
+          setConfirmClosePending(true);
+          setStatusMsg(
+            `You have ${externalSourcesRef.current.length} added file(s). Press Esc again or click "Discard & Close" to exit.`,
+          );
+          return;
+        }
+
         onCloseRef.current();
         return;
       }
+
       if (e.key !== 'Tab' || !card) return;
       const items = getVisibleFocusable();
       if (items.length === 0) return;
@@ -348,9 +515,16 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
         first.focus();
       }
     };
+
     window.addEventListener('keydown', onWinKeyDown);
+    window.addEventListener('dragend', resetDragOverlay);
+    window.addEventListener('drop', resetDragOverlay);
+    window.addEventListener('blur', resetDragOverlay);
     return () => {
       window.removeEventListener('keydown', onWinKeyDown);
+      window.removeEventListener('dragend', resetDragOverlay);
+      window.removeEventListener('drop', resetDragOverlay);
+      window.removeEventListener('blur', resetDragOverlay);
       if (openerRef.current && document.contains(openerRef.current)) {
         openerRef.current.focus();
       }
@@ -360,7 +534,234 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
     };
   }, []);
 
-  // Unit-proportional placement origin (never uses literal 10m on meter drawings!)
+  // Multi-file ingestion handler (drag-and-drop OR file picker button)
+  const addPartFiles = useCallback(
+    async (rawFiles: readonly File[], skippedDirectories: readonly string[] = []) => {
+      const files = [...rawFiles].sort((a, b) =>
+        a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: 'base' }),
+      );
+      if (files.length === 0 && skippedDirectories.length === 0) return;
+
+      activeImportBatchesRef.current += 1;
+      setConfirmClosePending(false);
+      setImportProgress({ done: 0, total: files.length });
+
+      const notices: ImportNotice[] = [];
+      if (skippedDirectories.length > 0) {
+        notices.push({
+          id: `dir-${Date.now()}`,
+          level: 'warn',
+          text: `Skipped folder(s): ${skippedDirectories.join(', ')} — drop individual CAD files (${NESTING_SUPPORTED_EXT_LABEL}).`,
+        });
+      }
+
+      const parsedBatch: Array<{
+        fileName: string;
+        doc: CadDocument;
+        originalUnits: CadUnit;
+        warnings: string[];
+      }> = [];
+
+      try {
+        for (let i = 0; i < files.length; i++) {
+          const file = files[i];
+          const res = await parseExternalCadFileForNesting(file, doc.settings.units);
+          if (!mountedRef.current) return;
+          setImportProgress({ done: i + 1, total: files.length });
+
+          if (!res.ok) {
+            notices.push({
+              id: `err-${Date.now()}-${i}`,
+              level: 'error',
+              text: `${res.fileName}: ${res.error}`,
+            });
+          } else {
+            parsedBatch.push({
+              fileName: res.fileName,
+              doc: res.doc,
+              originalUnits: res.originalUnits,
+              warnings: res.warnings,
+            });
+            for (const w of res.warnings) {
+              notices.push({
+                id: `warn-${Date.now()}-${i}-${Math.random()}`,
+                level: 'warn',
+                text: `${res.fileName}: ${w}`,
+              });
+            }
+          }
+        }
+
+        if (!mountedRef.current) return;
+
+        if (parsedBatch.length > 0) {
+          const hadNoExtBefore = externalSourcesRef.current.length === 0;
+          setExternalSources((prev) => {
+            const existingNames = new Set(prev.map((s) => s.fileName));
+            const added: NestExternalSource[] = parsedBatch.map((item) => {
+              const uniqueName = disambiguateSourceFileName(item.fileName, existingNames);
+              existingNames.add(uniqueName);
+              const seq = nextExtSeqRef.current++;
+              return {
+                sourceId: `file-${seq}`,
+                fileName: uniqueName,
+                kind: 'file',
+                doc: item.doc,
+                originalUnits: item.originalUnits,
+                warnings: item.warnings,
+              };
+            });
+            return [...prev, ...added];
+          });
+          setRemovedUndo(null);
+          // On first external file import, isolate external files cleanly unless user explicitly selected geometry or chose a scope
+          if ((doc.entities.length === 0 || (hadNoExtBefore && selectedIds.size === 0 && !scopeTouchedRef.current))) {
+            setScope('files-only');
+          }
+          setStatusMsg(`Loaded ${parsedBatch.length} part file(s) into Nesting Studio.`);
+        }
+
+        if (notices.length > 0) {
+          setImportNotices((prev) => [...prev, ...notices].slice(-10));
+        }
+      } finally {
+        activeImportBatchesRef.current = Math.max(0, activeImportBatchesRef.current - 1);
+        if (mountedRef.current && activeImportBatchesRef.current === 0) {
+          setImportProgress(null);
+        }
+      }
+    },
+    [doc.entities.length, doc.settings.units, selectedIds.size],
+  );
+
+  // Import parts from other open Desk2D drawing tabs in 1 click (deduplicated by tabId!)
+  const importedTabIds = useMemo(
+    () => new Set(externalSources.map((s) => s.tabId).filter((id): id is string => Boolean(id))),
+    [externalSources],
+  );
+
+  const importableOpenTabs = useMemo(
+    () => openTabs.filter((t) => t.doc.id !== doc.id && t.doc.entities.length > 0 && !importedTabIds.has(t.id)),
+    [doc.id, importedTabIds, openTabs],
+  );
+
+  const handleImportOpenTabs = useCallback(() => {
+    if (importableOpenTabs.length === 0) return;
+    const hadNoExtBefore = externalSourcesRef.current.length === 0;
+    setConfirmClosePending(false);
+    setRemovedUndo(null);
+    setExternalSources((prev) => {
+      const existingNames = new Set(prev.map((s) => s.fileName));
+      const added: NestExternalSource[] = importableOpenTabs.map((tab) => {
+        const uniqueName = disambiguateSourceFileName(tab.title || tab.doc.name || 'Tab', existingNames);
+        existingNames.add(uniqueName);
+        const seq = nextExtSeqRef.current++;
+        return {
+          sourceId: `tab-${seq}`,
+          tabId: tab.id,
+          fileName: uniqueName,
+          kind: 'tab',
+          doc: tab.doc,
+          originalUnits: tab.doc.settings.units,
+        };
+      });
+      return [...prev, ...added];
+    });
+    if (doc.entities.length === 0 || (hadNoExtBefore && selectedIds.size === 0 && !scopeTouchedRef.current)) {
+      setScope('files-only');
+    }
+    setStatusMsg(`Added ${importableOpenTabs.length} open tab(s) to Nesting Studio.`);
+  }, [doc.entities.length, importableOpenTabs, selectedIds.size]);
+
+  const handleRemoveExternalSource = useCallback((sourceId: string) => {
+    setExternalSources((prev) => {
+      const target = prev.find((s) => s.sourceId === sourceId);
+      if (target) {
+        setRemovedUndo({ sources: [target], label: target.fileName });
+        setStatusMsg(`Removed "${target.fileName}" from nesting sheet.`);
+      }
+      const next = prev.filter((s) => s.sourceId !== sourceId);
+      if (next.length === 0) setConfirmClosePending(false);
+      return next;
+    });
+    // Ensure focus stays safely inside modal after row deletion
+    window.requestAnimationFrame(() => {
+      if (!cardRef.current?.contains(document.activeElement)) {
+        const firstInput = cardRef.current?.querySelector<HTMLElement>(
+          '[data-testid="nest-part-qty"], [data-testid="nest-add-files-btn"]',
+        );
+        firstInput?.focus();
+      }
+    });
+  }, []);
+
+  const handleClearExternalSources = useCallback(() => {
+    setExternalSources((prev) => {
+      if (prev.length > 0) {
+        setRemovedUndo({ sources: prev, label: `${prev.length} file(s)` });
+        setStatusMsg(`Cleared ${prev.length} added file(s).`);
+      }
+      return [];
+    });
+    setImportNotices([]);
+    setConfirmClosePending(false);
+    setScope(selectedIds.size > 0 ? 'selection' : 'all');
+  }, [selectedIds.size]);
+
+  const handleUndoRemove = useCallback(() => {
+    if (!removedUndo) return;
+    setExternalSources((prev) => {
+      const existingIds = new Set(prev.map((s) => s.sourceId));
+      const restore = removedUndo.sources.filter((s) => !existingIds.has(s.sourceId));
+      return [...prev, ...restore];
+    });
+    setStatusMsg(`Restored ${removedUndo.label}.`);
+    setRemovedUndo(null);
+  }, [removedUndo]);
+
+  // Modal-wide drag & drop handlers (stopPropagation prevents App.tsx from opening separate tabs!)
+  const handleModalDragEnter = (e: React.DragEvent) => {
+    if (!hasFileDragPayload(e.dataTransfer)) return;
+    e.preventDefault();
+    e.stopPropagation();
+    dragDepthRef.current += 1;
+    setIsDragOver(true);
+  };
+  const handleModalDragOver = (e: React.DragEvent) => {
+    if (!hasFileDragPayload(e.dataTransfer)) return;
+    e.preventDefault();
+    e.stopPropagation();
+    if (e.dataTransfer) e.dataTransfer.dropEffect = 'copy';
+  };
+  const handleModalDragLeave = (e: React.DragEvent) => {
+    if (!hasFileDragPayload(e.dataTransfer)) return;
+    e.preventDefault();
+    e.stopPropagation();
+    if (e.relatedTarget === null) {
+      dragDepthRef.current = 0;
+      setIsDragOver(false);
+      return;
+    }
+    dragDepthRef.current = Math.max(0, dragDepthRef.current - 1);
+    if (dragDepthRef.current === 0) setIsDragOver(false);
+  };
+  const handleModalDrop = (e: React.DragEvent) => {
+    if (!hasFileDragPayload(e.dataTransfer)) return;
+    e.preventDefault();
+    e.stopPropagation();
+    dragDepthRef.current = 0;
+    setIsDragOver(false);
+    const { files, skippedDirectories } = extractDroppedFiles(e.dataTransfer);
+    void addPartFiles(files, skippedDirectories);
+  };
+
+  // Detect any loaded external files that yielded 0 nestable closed contours
+  const zeroPartExternalSources = useMemo(
+    () => externalSources.filter((src) => (composite.partCountBySourceId.get(src.sourceId) ?? 0) === 0),
+    [composite.partCountBySourceId, externalSources],
+  );
+
+  // Unit-proportional placement origin
   const computeOrigin = useCallback(
     (d: CadDocument, mode: NestPlacementMode, w: number, sp: number): Point2D => {
       if (mode === 'origin' || mode === 'replace-originals') return { x: 0, y: 0 };
@@ -379,15 +780,14 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
     const reqMap = new Map<string, number>();
     const partKeyTokens: string[] = [];
 
-    for (const p of extraction.parts) {
+    for (const p of composite.parts) {
       const enabled = partEnabled[p.id] ?? true;
       const q = enabled ? Math.max(1, partQty[p.id] ?? 1) : 0;
       quantities[p.id] = q;
       reqMap.set(p.id, q);
       const ov = partRot[p.id] ?? 'auto';
-      if (ov === '0') partRotationsDeg[p.id] = [0];
-      else if (ov === '0-180') partRotationsDeg[p.id] = [0, 180];
-      else if (ov === '90') partRotationsDeg[p.id] = [0, 90, 180, 270];
+      const ovAngles = resolvePartRotationOverrideAngles(ov);
+      if (ovAngles) partRotationsDeg[p.id] = ovAngles;
       partKeyTokens.push(`${p.id}=${q}:${ov}`);
     }
 
@@ -397,7 +797,7 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
       spacing: partSpacing,
       sheetMargin,
       kerfAllowance,
-      allowedRotationsDeg: ROTATION_PRESETS[rotationPreset].angles,
+      allowedRotationsDeg: NEST_ROTATION_PRESETS[rotationPreset].angles,
       partRotationsDeg,
       quantities,
       drawSheetFrames,
@@ -415,13 +815,15 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
       timeBudgetMs: quality === 'high' ? 5000 : quality === 'balanced' ? 3000 : 1500,
     };
 
+    const extToken = externalSources.map((s) => `${s.sourceId}:${s.fileName}`).join(',');
     const sig = [
       doc.id,
       doc.modifiedAt,
       doc.settings.units,
       doc.entities.length,
       effectiveScope,
-      sourceEntityIds.length,
+      extToken,
+      composite.sourceEntityIds.length,
       sheetW,
       sheetH,
       partSpacing,
@@ -447,13 +849,15 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
   }, [
     allowPartInHole,
     autoChain,
+    composite.parts,
+    composite.sourceEntityIds.length,
     computeOrigin,
     doc,
     drawSheetFrames,
     drawSheetLabels,
     effectiveScope,
     excludeNonCutting,
-    extraction.parts,
+    externalSources,
     fillSheetMode,
     gravity,
     groupHoles,
@@ -469,7 +873,6 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
     sheetH,
     sheetMargin,
     sheetW,
-    sourceEntityIds.length,
     useDedicatedLayer,
   ]);
 
@@ -479,14 +882,14 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
     return sum;
   }, [requestedQtyByPart]);
 
-  // Execute nesting preview in dedicated Web Worker (no synchronous fallback on worker crash/timeout in browser!)
+  // Execute nesting preview in dedicated Web Worker
   const runPreview = useCallback(() => {
-    const enabledCount = extraction.parts.filter((p) => (requestedQtyByPart.get(p.id) ?? 0) > 0).length;
+    const enabledCount = composite.parts.filter((p) => (requestedQtyByPart.get(p.id) ?? 0) > 0).length;
     if (enabledCount === 0) {
       if (
         typeof __FREE2DCAD_MUTANT_HARNESS__ !== 'undefined' &&
         __FREE2DCAD_MUTANT_HARNESS__ &&
-        extraction.parts.length === 0 &&
+        composite.parts.length === 0 &&
         (globalThis as { __DESK2D_TEST__?: { getMutant?: () => string | null } }).__DESK2D_TEST__?.getMutant?.() ===
           'M17_NEST_SILENT_ZERO'
       ) {
@@ -500,9 +903,9 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
       setPreviewInvalidReason(null);
       setHoveredPlacement(null);
       setStatusMsg(
-        extraction.parts.length === 0
-          ? 'No closed 2D parts detected. Draw closed contours (or enable Auto-chain lines/arcs).'
-          : 'Enable at least one part in the Parts list to run nesting.',
+        composite.parts.length === 0
+          ? `No closed 2D parts detected. Drop CAD files (${NESTING_SUPPORTED_EXT_LABEL}) or draw closed contours.`
+          : 'Enable at least one part (Qty >= 1) in the Parts sheet to run nesting.',
       );
       return;
     }
@@ -512,36 +915,47 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
     const ctrl = new AbortController();
     abortRef.current = ctrl;
 
-    // Capture exact immutable metadata for commit conflict verification
     const snapSig = configSignature;
     const snapPlacement = placementMode;
     const snapLayer = useDedicatedLayer;
-    const snapParts = extraction.parts;
-    const snapSkipped = extraction.skipped;
+    const snapParts = composite.parts;
+    const snapSkipped = composite.skipped;
+    const snapCompositeDoc = composite.compositeDoc;
+    const snapActiveIds = new Set(composite.activeDocEntityIds);
     const snapReq = new Map(requestedQtyByPart);
     const snapDocId = doc.id;
     const snapUnits = doc.settings.units;
     const snapModifiedAt = doc.modifiedAt;
-    const srcSet = new Set(sourceEntityIds);
     const sourceSnapById = new Map<string, string>();
     for (const e of doc.entities) {
-      if (srcSet.has(e.id)) sourceSnapById.set(e.id, JSON.stringify(e));
+      if (snapActiveIds.has(e.id)) sourceSnapById.set(e.id, JSON.stringify(e));
     }
 
     setBusy(true);
+    setPreviewInvalidReason(null);
     setStatusMsg('Computing 2D true-shape nesting in background worker...');
 
     void dispatchWorkerOrFallback(
-      { kind: 'nest', doc, entityIds: sourceEntityIds, options: nestOptions },
-      () => nestParts2D(doc, sourceEntityIds, nestOptions),
+      { kind: 'nest', doc: snapCompositeDoc, entityIds: composite.sourceEntityIds, options: nestOptions },
+      () => nestParts2D(snapCompositeDoc, composite.sourceEntityIds, nestOptions),
       { timeoutMs: 20000, signal: ctrl.signal, dedicatedWorker: true, allowFallbackOnError: !hw.workerSupported },
     )
       .then(({ result: res, usedWorker }) => {
         if (!mountedRef.current || jobIdRef.current !== jobId) return;
+        const labelByPartId = new Map<string, string>();
+        for (const p of snapParts) labelByPartId.set(p.id, p.label);
+        const relabeledPlacements = res.placements.map((pl) => ({
+          ...pl,
+          partLabel: labelByPartId.get(pl.partId) ?? pl.partLabel,
+        }));
+        const relabeledResult: NestResult = { ...res, placements: relabeledPlacements };
+
         setHoveredPlacement(null);
         setPreviewInvalidReason(null);
         setPreviewSnapshot({
-          result: res,
+          result: relabeledResult,
+          compositeDoc: snapCompositeDoc,
+          activeDocEntityIds: snapActiveIds,
           signature: snapSig,
           usedWorker,
           placementMode: snapPlacement,
@@ -555,22 +969,23 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
           requestedQtyByPart: snapReq,
         });
         setActiveSheetIdx((prev) => {
-          if (prev === 'all') return res.sheetsUsed > 1 ? 'all' : 0;
-          if (res.sheetsUsed === 0) return 0;
-          return prev >= res.sheetsUsed ? 0 : prev;
+          if (prev === 'all') return relabeledResult.sheetsUsed > 1 ? 'all' : 0;
+          if (relabeledResult.sheetsUsed === 0) return 0;
+          return prev >= relabeledResult.sheetsUsed ? 0 : prev;
         });
 
-        const fillNote = res.fillCapped
-          ? res.fillStopReason === 'max-copies'
+        const fillNote = relabeledResult.fillCapped
+          ? relabeledResult.fillStopReason === 'max-copies'
             ? ' · Auto-fill cap reached (500 copies)'
             : ' · Auto-fill stopped at time budget'
           : '';
-        const budgetNote = res.timedOut && !res.fillCapped ? ' · Fast-completed within budget' : '';
+        const budgetNote = relabeledResult.timedOut && !relabeledResult.fillCapped ? ' · Fast-completed within budget' : '';
+        const overallLabel = relabeledResult.sheetsUsed > 1 ? 'overall yield' : 'utilization';
 
         setStatusMsg(
-          res.placedCount > 0
-            ? `Preview ready: ${res.placedCount} part(s) across ${res.sheetsUsed} sheet(s) · ${res.utilizationPct.toFixed(1)}% utilization (${res.durationMs} ms${usedWorker ? ' · Worker' : ''})${fillNote}${budgetNote}.`
-            : `0 parts placed — check sheet size vs part dimensions (${res.unplacedIds.length} oversized).`,
+          relabeledResult.placedCount > 0
+            ? `Preview ready: ${relabeledResult.placedCount} part(s) across ${relabeledResult.sheetsUsed} sheet(s) · ${relabeledResult.utilizationPct.toFixed(1)}% ${overallLabel} (${relabeledResult.durationMs} ms${usedWorker ? ' · Worker' : ''})${fillNote}${budgetNote}.`
+            : `0 parts placed — check sheet size vs part dimensions (${relabeledResult.unplacedIds.length} oversized).`,
         );
       })
       .catch((err: unknown) => {
@@ -587,37 +1002,43 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
         if (mountedRef.current && jobIdRef.current === jobId) setBusy(false);
       });
   }, [
+    composite.activeDocEntityIds,
+    composite.compositeDoc,
+    composite.parts,
+    composite.skipped,
+    composite.sourceEntityIds,
     configSignature,
-    doc,
-    extraction.parts,
-    extraction.skipped,
+    doc.entities,
+    doc.id,
+    doc.modifiedAt,
+    doc.settings.units,
     hw.workerSupported,
     nestOptions,
     placementMode,
     requestedQtyByPart,
-    sourceEntityIds,
     useDedicatedLayer,
   ]);
 
-  // Debounced auto-preview whenever configuration or parts change
+  // Debounced auto-preview strictly when configSignature changes (immune to resize/Options drawer re-renders & StrictMode-safe)
+  const runPreviewRef = useRef(runPreview);
+  runPreviewRef.current = runPreview;
   useEffect(() => {
     const timer = window.setTimeout(() => {
-      runPreview();
+      runPreviewRef.current();
     }, 150);
     return () => window.clearTimeout(timer);
-  }, [runPreview]);
+  }, [configSignature]);
 
   const previewResult = previewSnapshot?.result ?? null;
   const isPreviewFresh = Boolean(
     previewSnapshot && !busy && previewInvalidReason === null && previewSnapshot.signature === configSignature,
   );
 
-  // Map partId -> color index & placement count for table feedback
   const partColorMap = useMemo(() => {
     const map = new Map<string, number>();
-    extraction.parts.forEach((p, idx) => map.set(p.id, idx));
+    composite.parts.forEach((p, idx) => map.set(p.id, idx));
     return map;
-  }, [extraction.parts]);
+  }, [composite.parts]);
 
   const placedCountByPart = useMemo(() => {
     const counts = new Map<string, number>();
@@ -628,7 +1049,314 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
     return counts;
   }, [previewResult]);
 
-  // Commit strictly FRESH previewed nest to CAD document with safe replace-originals & full snapshot guard!
+  // Filtered rows for the spreadsheet grid
+  const visibleParts = useMemo(() => {
+    const q = partFilter.trim().toLowerCase();
+    if (!q) return composite.parts;
+    return composite.parts.filter((p) => {
+      const meta = composite.partMetaById.get(p.id);
+      return (
+        p.label.toLowerCase().includes(q) ||
+        (meta?.sourceName.toLowerCase().includes(q) ?? false) ||
+        p.layer.toLowerCase().includes(q)
+      );
+    });
+  }, [composite.partMetaById, composite.parts, partFilter]);
+
+  const isFiltered = partFilter.trim().length > 0;
+
+  // Master select-all checkbox state
+  const enabledVisibleCount = useMemo(
+    () => visibleParts.filter((p) => partEnabled[p.id] ?? true).length,
+    [partEnabled, visibleParts],
+  );
+  const allVisibleEnabled = visibleParts.length > 0 && enabledVisibleCount === visibleParts.length;
+  const someVisibleEnabled = enabledVisibleCount > 0 && enabledVisibleCount < visibleParts.length;
+  useEffect(() => {
+    if (selectAllCheckboxRef.current) {
+      selectAllCheckboxRef.current.indeterminate = someVisibleEnabled;
+    }
+  }, [someVisibleEnabled]);
+
+  // Spreadsheet cell navigation & bulk editing helpers
+  const focusCell = useCallback(
+    (rowIdx: number, col: 'qty' | 'rot' | 'rm') => {
+      if (rowIdx < 0 || rowIdx >= visibleParts.length) return;
+      const part = visibleParts[rowIdx];
+      if (!part) return;
+      if (col === 'qty') {
+        const el = qtyInputRefs.current.get(part.id);
+        if (el) {
+          el.focus();
+          el.select();
+        }
+      } else if (col === 'rot') {
+        const el = rotSelectRefs.current.get(part.id);
+        if (el) el.focus();
+      } else {
+        const el = rmBtnRefs.current.get(part.id) ?? rotSelectRefs.current.get(part.id);
+        if (el) el.focus();
+      }
+    },
+    [visibleParts],
+  );
+
+  const applyQtyTextChange = useCallback((partId: string, raw: string) => {
+    const cleaned = raw.replace(/[^\d]/g, '').slice(0, 3);
+    if (cleaned === '') {
+      setQtyDrafts((prev) => ({ ...prev, [partId]: '' }));
+      return;
+    }
+    const num = Number(cleaned);
+    if (!Number.isFinite(num)) return;
+    setFillSheetMode(false);
+    if (num <= 0) {
+      setQtyDrafts((prev) => ({ ...prev, [partId]: '0' }));
+      setPartEnabled((prev) => ({ ...prev, [partId]: false }));
+    } else {
+      const clamped = Math.min(500, Math.max(1, Math.floor(num)));
+      setQtyDrafts((prev) => ({ ...prev, [partId]: String(clamped) }));
+      setPartEnabled((prev) => ({ ...prev, [partId]: true }));
+      setPartQty((prev) => ({ ...prev, [partId]: clamped }));
+    }
+  }, []);
+
+  const commitQtyDraftOnBlur = useCallback(
+    (partId: string) => {
+      const draft = qtyDrafts[partId];
+      if (draft === undefined) return;
+      if (draft === '') {
+        setQtyDrafts((prev) => {
+          const next = { ...prev };
+          delete next[partId];
+          return next;
+        });
+        return;
+      }
+      const num = Number(draft);
+      if (!Number.isFinite(num) || num <= 0) {
+        setPartEnabled((prev) => ({ ...prev, [partId]: false }));
+      } else {
+        const clamped = Math.min(500, Math.max(1, Math.floor(num)));
+        setPartEnabled((prev) => ({ ...prev, [partId]: true }));
+        setPartQty((prev) => ({ ...prev, [partId]: clamped }));
+      }
+      setQtyDrafts((prev) => {
+        const next = { ...prev };
+        delete next[partId];
+        return next;
+      });
+    },
+    [qtyDrafts],
+  );
+
+  const handleFillDownFromCell = useCallback(
+    (partId: string, col: 'qty' | 'rot') => {
+      const idx = visibleParts.findIndex((p) => p.id === partId);
+      if (idx < 0 || idx >= visibleParts.length - 1) return;
+      const targets = visibleParts.slice(idx + 1);
+      if (col === 'qty') {
+        const srcEnabled = partEnabled[partId] ?? true;
+        const srcQty = Math.max(1, partQty[partId] ?? 1);
+        setFillSheetMode(false);
+        setPartEnabled((prev) => {
+          const next = { ...prev };
+          for (const t of targets) next[t.id] = srcEnabled;
+          return next;
+        });
+        if (srcEnabled) {
+          setPartQty((prev) => {
+            const next = { ...prev };
+            for (const t of targets) next[t.id] = srcQty;
+            return next;
+          });
+        }
+        setQtyDrafts((prev) => {
+          const next = { ...prev };
+          for (const t of targets) delete next[t.id];
+          return next;
+        });
+        setStatusMsg(`Filled Qty (${srcEnabled ? srcQty : 0}) down ${targets.length} row(s).`);
+      } else {
+        const srcRot = partRot[partId] ?? 'auto';
+        setPartRot((prev) => {
+          const next = { ...prev };
+          for (const t of targets) next[t.id] = srcRot;
+          return next;
+        });
+        const label = NEST_PART_ROTATION_OPTIONS.find((o) => o.value === srcRot)?.label ?? srcRot;
+        setStatusMsg(`Filled Rotation (${label}) down ${targets.length} row(s).`);
+      }
+    },
+    [partEnabled, partQty, partRot, visibleParts],
+  );
+
+  const handleSpreadsheetPaste = useCallback(
+    (e: React.ClipboardEvent, startRowIdx: number, startCol: 'qty' | 'rot') => {
+      const text = e.clipboardData.getData('text/plain');
+      if (!text) return;
+
+      const trimmedTrailing = text.replace(/\r\n/g, '\n').replace(/\r/g, '\n').replace(/\n+$/g, '');
+      const isMulti =
+        /[\n\t;]/.test(trimmedTrailing) ||
+        (/,/.test(trimmedTrailing) && !/^\s*\d+,\d+\s*$/.test(trimmedTrailing));
+
+      // Single-cell paste into Qty: accept exact integers or `.00`/`,00`, reject fractional decimals cleanly!
+      if (startCol === 'qty' && !isMulti) {
+        const parsedSingle = parseStrictQtyToken(trimmedTrailing);
+        e.preventDefault();
+        const targetPart = visibleParts[startRowIdx];
+        if (!targetPart) return;
+        if (!parsedSingle.ok) {
+          setStatusMsg(`Ignored invalid Qty "${trimmedTrailing.slice(0, 24)}" (enter a whole number 0–500).`);
+          return;
+        }
+        setFillSheetMode(false);
+        if (parsedSingle.value <= 0) {
+          setPartEnabled((prev) => ({ ...prev, [targetPart.id]: false }));
+        } else {
+          setPartEnabled((prev) => ({ ...prev, [targetPart.id]: true }));
+          setPartQty((prev) => ({ ...prev, [targetPart.id]: parsedSingle.value }));
+        }
+        setQtyDrafts((prev) => {
+          const next = { ...prev };
+          delete next[targetPart.id];
+          return next;
+        });
+        if (parsedSingle.capped) {
+          setStatusMsg('Quantity capped at maximum 500 copies.');
+        }
+        return;
+      }
+
+      // Multi-cell paste OR paste into Rotation: ALWAYS preventDefault so garbage never leaks into the input!
+      e.preventDefault();
+      const parsed = parseSpreadsheetPaste(text, startCol === 'qty' ? 'qty' : 'rotation', {
+        parts: composite.parts,
+        partMetaById: composite.partMetaById,
+      });
+      if (parsed.ambiguousNumericLabels.length > 0) {
+        setStatusMsg(
+          `No rows updated from paste — ambiguous numeric paste matches loaded part(s): ${parsed.ambiguousNumericLabels.slice(0, 3).join(', ')}. Include a header row (Part/Qty/Rotation or Qty/Rotation) to clarify.`,
+        );
+        return;
+      }
+      if (parsed.rows.length === 0) {
+        setStatusMsg(
+          parsed.invalidLines.length > 0
+            ? startCol === 'rot'
+              ? 'No rows updated from paste — header row does not match the Rotation column.'
+              : 'No rows updated from paste — unreadable, duplicate, or misplaced column header row.'
+            : 'Clipboard had no pasteable Qty/Rotation values.',
+        );
+        return;
+      }
+
+      const nextEnabled: Record<string, boolean> = {};
+      const nextQty: Record<string, number> = {};
+      const nextRot: Record<string, NestPartRotOverride> = {};
+      const clearDrafts: string[] = [];
+      let touchedQty = false;
+      let touchedRot = false;
+      let updatedRows = 0;
+      const unmatchedNames: string[] = [];
+      const ambiguousNames: string[] = [];
+      let overflowRows = 0;
+
+      // Strict unambiguous filename lookup for 3-column BOM pastes (`Part\tQty\tRotation`)
+      // resolved across ALL extracted parts (never restricted to filtered rows, never falling back to focused row!).
+      const bomResolutions = parsed.hasNameColumn
+        ? resolveBomPasteRowTargets(parsed.rows, composite.parts, composite.partMetaById)
+        : null;
+
+      for (let i = 0; i < parsed.rows.length; i++) {
+        const patch = parsed.rows[i];
+        const hasAnyValue =
+          patch.enabled !== undefined || patch.qty !== undefined || patch.rotation !== undefined;
+
+        let targetPartId: string | undefined;
+        if (bomResolutions) {
+          const res = bomResolutions[i];
+          if (res.kind === 'ambiguous') {
+            if (hasAnyValue) ambiguousNames.push(`${res.label} (${res.count} contours)`);
+            continue;
+          }
+          if (res.kind === 'unmatched') {
+            if (hasAnyValue) unmatchedNames.push(res.label);
+            continue;
+          }
+          if (res.kind === 'blank') continue;
+          targetPartId = res.partId;
+        } else {
+          const rowIdx = startRowIdx + i;
+          if (rowIdx >= visibleParts.length) {
+            if (hasAnyValue) overflowRows++;
+            continue;
+          }
+          targetPartId = visibleParts[rowIdx]?.id;
+        }
+
+        if (!targetPartId || !hasAnyValue) continue;
+        updatedRows++;
+
+        if (patch.enabled !== undefined) {
+          nextEnabled[targetPartId] = patch.enabled;
+          touchedQty = true;
+          clearDrafts.push(targetPartId);
+        }
+        if (patch.qty !== undefined) {
+          nextQty[targetPartId] = patch.qty;
+          touchedQty = true;
+          clearDrafts.push(targetPartId);
+        }
+        if (patch.rotation !== undefined) {
+          nextRot[targetPartId] = patch.rotation;
+          touchedRot = true;
+        }
+      }
+
+      if (touchedQty) {
+        setFillSheetMode(false);
+        setPartEnabled((prev) => ({ ...prev, ...nextEnabled }));
+        setPartQty((prev) => ({ ...prev, ...nextQty }));
+        setQtyDrafts((prev) => {
+          const next = { ...prev };
+          for (const id of clearDrafts) delete next[id];
+          return next;
+        });
+      }
+      if (touchedRot) {
+        setPartRot((prev) => ({ ...prev, ...nextRot }));
+      }
+
+      const what = touchedQty && touchedRot ? 'Qty + Rotation' : touchedQty ? 'Qty' : 'Rotation';
+      const notes: string[] = [];
+      if (parsed.hasNameColumn) notes.push('matched by filename');
+      if (parsed.cappedLines.length > 0) notes.push(`${parsed.cappedLines.length} qty capped at 500`);
+      if (parsed.invalidLines.length > 0) {
+        notes.push(
+          `${parsed.invalidLines.length} unreadable line(s): #${parsed.invalidLines.slice(0, 4).join(', #')}`,
+        );
+      }
+      if (ambiguousNames.length > 0) {
+        notes.push(`ambiguous filename(s) skipped: ${ambiguousNames.slice(0, 3).join(', ')}`);
+      }
+      if (unmatchedNames.length > 0) {
+        notes.push(`${unmatchedNames.length} unmatched filename(s)`);
+      }
+      if (overflowRows > 0) notes.push(`${overflowRows} row(s) past end of table ignored`);
+      const suffix = notes.length > 0 ? ` (${notes.join(' · ')})` : '';
+
+      setStatusMsg(
+        updatedRows > 0
+          ? `Pasted ${updatedRows} row(s) (${what})${suffix}.`
+          : `No rows updated from paste${suffix}.`,
+      );
+    },
+    [composite.partMetaById, composite.parts, visibleParts],
+  );
+
+  // Commit strictly FRESH previewed nest to CAD document with clean sanitized layers & zero mutated layer flags!
   const handleApplyToDrawing = () => {
     if (!isPreviewFresh || !previewSnapshot || previewSnapshot.result.placedCount === 0) {
       setStatusMsg('Wait for preview to finish updating before applying.');
@@ -638,10 +1366,6 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
     const snap = previewSnapshot;
     const res = snap.result;
 
-    // Safe replace-originals: ONLY remove a source entity if:
-    // 1. Every extracted part referencing it was enabled and fully placed (placed >= requestedQty),
-    // 2. It has ZERO skipped non-cutting/open sibling records (protects shared INSERT blocks with annotations!),
-    // 3. Its layer is NOT locked!
     const removeSourceIds = new Set<string>();
     let preservedSharedOrLockedCount = 0;
 
@@ -653,6 +1377,7 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
       const partsBySrc = new Map<string, ExtractedNestPart[]>();
       for (const part of snap.extractedParts) {
         for (const sid of part.sourceEntityIds) {
+          if (!snap.activeDocEntityIds.has(sid)) continue;
           const list = partsBySrc.get(sid) ?? [];
           list.push(part);
           partsBySrc.set(sid, list);
@@ -691,12 +1416,13 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
         : '';
     const logMsg = `NEST${snap.usedWorker ? ' (Worker)' : ''}: Packed ${res.placedCount} part(s) on ${res.sheetsUsed} sheet(s) (${res.utilizationPct.toFixed(1)}% utilization${res.unplacedIds.length ? `, ${res.unplacedIds.length} unplaced` : ''})${preservedNote}.`;
 
+    const frameAndLabelIds = new Set<string>([...res.frameEntityIds, ...res.labelEntityIds]);
+
     onApplyDoc(
       (d) => {
         if (d.id !== snap.docId || d.settings.units !== snap.docUnits || d.modifiedAt !== snap.docModifiedAt) {
           return d;
         }
-        // Verify source entities were not mutated in-place
         const liveById = new Map(d.entities.map((e) => [e.id, e]));
         for (const [sid, snapJson] of snap.sourceSnapById) {
           const liveEnt = liveById.get(sid);
@@ -705,24 +1431,21 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
 
         const existingIds = new Set(d.entities.map((e) => e.id));
         const kept = removeSourceIds.size > 0 ? d.entities.filter((e) => !removeSourceIds.has(e.id)) : d.entities;
-        const fresh = res.addedEntities.filter((e) => !existingIds.has(e.id));
-        let layers = d.layers;
-        if (snap.useDedicatedLayer && !layers.some((l) => l.name.toLowerCase() === 'nested')) {
-          layers = [
-            ...layers,
-            {
-              name: 'NESTED',
-              color: '#38bdf8',
-              visible: true,
-              locked: false,
-              frozen: false,
-              linetype: 'CONTINUOUS',
-              lineweight: 0.25,
-              printable: true,
-            },
-          ];
-        }
-        return { ...d, layers, entities: [...kept, ...fresh], modifiedAt: new Date().toISOString() };
+        const freshRaw = res.addedEntities.filter((e) => !existingIds.has(e.id));
+
+        const prepared = prepareAppliedNestEntitiesAndLayers(
+          freshRaw,
+          frameAndLabelIds,
+          d.layers,
+          snap.compositeDoc.layers,
+        );
+
+        return {
+          ...d,
+          layers: prepared.layers,
+          entities: [...kept, ...prepared.entities],
+          modifiedAt: new Date().toISOString(),
+        };
       },
       logMsg,
       placedSelectionIds,
@@ -738,10 +1461,10 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
     );
   };
 
-  // Export clean, bed-zeroed (0,0) Sheet DXF (no leaked blocks / paper space / world offset!)
+  // Export clean, bed-zeroed (0,0) Sheet DXF (with sanitized CAD-legal cutting layers)
   const handleExportSheetDxf = () => {
-    if (!isPreviewFresh || !previewResult) return;
-    const built = buildSheetLocalExportDocument(doc, previewResult, activeSheetIdx, {
+    if (!isPreviewFresh || !previewSnapshot || !previewResult) return;
+    const built = buildSheetLocalExportDocument(previewSnapshot.compositeDoc, previewResult, activeSheetIdx, {
       includeFrames: includeFramesInDxf,
       includeLabels: includeFramesInDxf,
     });
@@ -754,10 +1477,10 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
     );
   };
 
-  // Export bed-zeroed (0,0) single-sheet G-Code (innermost-first cut order!)
+  // Export bed-zeroed (0,0) single-sheet G-Code (100% parity with previewed cutting contours, incl. user parts on DEFPOINTS!)
   const handleExportSheetGcode = () => {
-    if (!isPreviewFresh || !previewResult || activeSheetIdx === 'all') return;
-    const built = buildSheetLocalExportDocument(doc, previewResult, activeSheetIdx, {
+    if (!isPreviewFresh || !previewSnapshot || !previewResult || activeSheetIdx === 'all') return;
+    const built = buildSheetLocalExportDocument(previewSnapshot.compositeDoc, previewResult, activeSheetIdx, {
       includeFrames: false,
       includeLabels: false,
     });
@@ -767,9 +1490,19 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
       stepDown: camDefaults.stepDown,
       feedRate: camDefaults.feedRate,
       units: camDefaults.gcodeUnits,
+      // `built.partEntityIds` contains strictly nested cutting contours (never frames/labels),
+      // so user-included contours on DEFPOINTS / non-printable layers must NEVER be silently omitted!
+      includeNonPrintableLayers: true,
     });
-    if (gc.error || !gc.gcode) {
-      setStatusMsg(gc.error ?? 'Could not generate G-code for this sheet.');
+    if (gc.error || !gc.gcode || gc.pathCount === 0) {
+      setStatusMsg(gc.error ?? 'Could not generate G-code for this sheet (0 cuttable toolpaths).');
+      return;
+    }
+    const omittedCount = Math.max(gc.skippedCount ?? 0, Math.max(0, built.partEntityIds.length - gc.pathCount));
+    if (omittedCount > 0) {
+      setStatusMsg(
+        `G-code export blocked: ${omittedCount} of ${built.partEntityIds.length} nested contour(s) could not be converted to toolpaths.`,
+      );
       return;
     }
     const baseName = doc.name.replace(/\W+/g, '_') || 'desk2d';
@@ -777,7 +1510,6 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
     setStatusMsg(`Exported ${built.suffix.replace('_', ' ')} G-code zeroed at (0, 0) (${gc.pathCount} toolpaths).`);
   };
 
-  // Render strictly from previewResult's own effective dimensions & margin (NEVER live typing inputs!)
   const renderSheetW = previewResult?.effectiveSheetWidth ?? sheetW;
   const renderSheetH = previewResult?.effectiveSheetHeight ?? sheetH;
   const renderMargin = previewResult?.effectiveMargin ?? sheetMargin;
@@ -789,7 +1521,6 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
     return sh ? [sh] : [];
   }, [activeSheetIdx, previewResult]);
 
-  // Unit-proportional SVG scene dimensions (works cleanly from 0.2m meter sheets to 3000mm metal sheets!)
   const svgScene = useMemo(() => {
     const effW = Math.max(1e-4, renderSheetW);
     const effH = Math.max(1e-4, renderSheetH);
@@ -815,7 +1546,6 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
   const kpiUtil = activeSheetSummary ? activeSheetSummary.utilizationPct : previewResult?.utilizationPct ?? 0;
   const kpiWaste = activeSheetSummary ? activeSheetSummary.wastePct : previewResult?.wastePct ?? 0;
 
-  // Sheet tab arrow-key handler (WCAG tablist keyboard pattern)
   const sheetTabOrder = useMemo<Array<number | 'all'>>(() => {
     const tabs: Array<number | 'all'> = (previewResult?.sheets ?? []).map((s) => s.sheetIndex);
     if (tabs.length > 1) tabs.push('all');
@@ -824,35 +1554,88 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
 
   const handleSheetTabKeyDown = (e: React.KeyboardEvent, idxInTabs: number) => {
     if (sheetTabOrder.length < 2) return;
-    if (e.key === 'ArrowRight') {
-      e.preventDefault();
-      setActiveSheetIdx(sheetTabOrder[(idxInTabs + 1) % sheetTabOrder.length]);
-    } else if (e.key === 'ArrowLeft') {
-      e.preventDefault();
-      setActiveSheetIdx(sheetTabOrder[(idxInTabs - 1 + sheetTabOrder.length) % sheetTabOrder.length]);
-    }
+    let nextIdx: number | null = null;
+    if (e.key === 'ArrowRight') nextIdx = (idxInTabs + 1) % sheetTabOrder.length;
+    else if (e.key === 'ArrowLeft') nextIdx = (idxInTabs - 1 + sheetTabOrder.length) % sheetTabOrder.length;
+    if (nextIdx === null) return;
+    e.preventDefault();
+    const nextVal = sheetTabOrder[nextIdx];
+    setActiveSheetIdx(nextVal);
+    const nextDomId = nextVal === 'all' ? 'nest-tab-all' : `nest-tab-${nextVal}`;
+    window.requestAnimationFrame(() => document.getElementById(nextDomId)?.focus());
   };
 
   const activeTabDomId = activeSheetIdx === 'all' ? 'nest-tab-all' : `nest-tab-${activeSheetIdx}`;
   const gcodeDisabledForAll = activeSheetIdx === 'all' && (previewResult?.sheetsUsed ?? 0) > 1;
+  const focusedVisibleIdx = focusedCell ? visibleParts.findIndex((p) => p.id === focusedCell.partId) : -1;
+  const canFillDown = focusedVisibleIdx >= 0 && focusedVisibleIdx < visibleParts.length - 1;
+  const fillBtnLabel = focusedCell?.col === 'rot' ? '↓ Fill Rot' : focusedCell?.col === 'qty' ? '↓ Fill Qty' : '↓ Fill';
+  const importingFiles = importProgress !== null;
+  const importBtnLabel = importProgress
+    ? importProgress.total > 1
+      ? `Loading ${importProgress.done}/${importProgress.total}…`
+      : 'Loading…'
+    : composite.parts.length === 0 && externalSources.length === 0
+      ? '+ Add Part Files…'
+      : '+ Add Files…';
+  const placedCount = previewResult?.placedCount ?? 0;
+  const applyDisabled = !isPreviewFresh || !previewResult || placedCount === 0;
 
   return (
-    <div className="modal-backdrop" onMouseDown={() => onCloseRef.current()}>
+    <div
+      className="modal-backdrop"
+      onMouseDown={() => requestClose(false)}
+      onDragEnter={handleModalDragEnter}
+      onDragOver={handleModalDragOver}
+      onDragLeave={handleModalDragLeave}
+      onDrop={handleModalDrop}
+    >
       <div
         ref={cardRef}
-        className="modal-card nest-studio-modal"
+        className={`modal-card nest-studio-modal ${isDragOver ? 'drag-over' : ''}`}
         role="dialog"
         aria-modal="true"
         aria-label="2D True-Shape Nesting Studio"
         tabIndex={-1}
         onMouseDown={(e) => e.stopPropagation()}
       >
+        {/* Hidden multi-file picker input */}
+        <input
+          ref={fileInputRef}
+          data-testid="nest-file-input"
+          type="file"
+          multiple
+          accept={NESTING_FILE_ACCEPT}
+          style={{ display: 'none' }}
+          onChange={(e) => {
+            const list = e.target.files ? Array.from(e.target.files) : [];
+            e.target.value = '';
+            if (list.length > 0) void addPartFiles(list);
+          }}
+        />
+
+        {/* Full-modal drag-and-drop overlay */}
+        {isDragOver && (
+          <div className="nest-drop-overlay" aria-live="polite">
+            <div className="nest-drop-overlay-card">
+              <div className="nest-drop-overlay-icon" aria-hidden="true">
+                ⬇
+              </div>
+              <div className="nest-drop-overlay-title">Drop part files to add to Nesting Sheet</div>
+              <div className="nest-drop-overlay-sub">
+                {NESTING_SUPPORTED_EXT_LABEL} · Multiple files supported
+              </div>
+            </div>
+          </div>
+        )}
+
         {/* Header */}
         <div className="modal-header nest-studio-header">
           <div className="nest-header-title">
             <h3 style={{ margin: 0 }}>2D True-Shape Nesting Studio</h3>
             <span className="nest-header-meta">
-              {doc.settings.units} · {extraction.parts.length} part(s) detected ·{' '}
+              {doc.settings.units} · {composite.parts.length} part(s) detected
+              {externalSources.length > 0 ? ` (${externalSources.length} added file/tab)` : ''} ·{' '}
               {hw.workerSupported ? `Web Worker (${hw.hardwareConcurrency} cores)` : 'Main Thread'}
             </span>
           </div>
@@ -863,8 +1646,11 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
                 aria-pressed={effectiveScope === 'selection'}
                 className={`nest-seg-btn ${effectiveScope === 'selection' ? 'active' : ''}`}
                 disabled={selectedIds.size === 0}
-                onClick={() => setScope('selection')}
-                title={selectedIds.size > 0 ? `Use ${selectedIds.size} selected entities` : 'No entities selected in drawing'}
+                onClick={() => {
+                  scopeTouchedRef.current = true;
+                  setScope('selection');
+                }}
+                title={selectedIds.size > 0 ? `Use ${selectedIds.size} selected entities (+ added files)` : 'No entities selected in drawing'}
               >
                 Selected ({selectedIds.size})
               </button>
@@ -872,15 +1658,34 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
                 type="button"
                 aria-pressed={effectiveScope === 'all'}
                 className={`nest-seg-btn ${effectiveScope === 'all' ? 'active' : ''}`}
-                onClick={() => setScope('all')}
+                onClick={() => {
+                  scopeTouchedRef.current = true;
+                  setScope('all');
+                }}
+                title="Include active drawing + any added files"
               >
                 Whole Drawing ({doc.entities.length})
               </button>
+              {externalSources.length > 0 && (
+                <button
+                  type="button"
+                  data-testid="nest-scope-files-only"
+                  aria-pressed={effectiveScope === 'files-only'}
+                  className={`nest-seg-btn ${effectiveScope === 'files-only' ? 'active' : ''}`}
+                  onClick={() => {
+                    scopeTouchedRef.current = true;
+                    setScope('files-only');
+                  }}
+                  title="Nest only external files added to this session (ignore active drawing)"
+                >
+                  Files Only ({externalSources.length})
+                </button>
+              )}
             </div>
             <button
               type="button"
               className="icon-btn"
-              onClick={() => onCloseRef.current()}
+              onClick={() => requestClose(false)}
               aria-label="Close Nesting Studio"
               title="Close (Esc)"
             >
@@ -889,33 +1694,47 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
           </div>
         </div>
 
-        {/* Main 2-Column Workbench */}
-        <div className="nest-studio-body">
-          {/* LEFT SIDEBAR: Settings & Detected Parts */}
-          <aside className="nest-sidebar">
-            {/* Section 1: Sheet & Clearances */}
-            <section className="nest-card">
-              <div className="nest-card-title">
-                <span>1. Sheet &amp; Clearances</span>
-                <button
-                  type="button"
-                  className="mini-btn"
-                  onClick={() => {
-                    setPresetId('custom');
-                    setSheetWStr(sheetHStr);
-                    setSheetHStr(sheetWStr);
-                  }}
-                  title="Swap sheet width and height (Landscape / Portrait)"
-                >
-                  ⇄ Swap W/H
-                </button>
-              </div>
-              <label className="nest-field">
-                <span>Sheet Preset</span>
+        {/* Inline session-discard guard (never silently throws away 10+ imported files on accidental Esc/click) */}
+        {confirmClosePending && (
+          <div className="nest-confirm-close-bar" data-testid="nest-confirm-close-bar" role="alert">
+            <span>
+              Discard <strong>{externalSources.length} added file(s)</strong> and your Qty/Rotation sheet?
+            </span>
+            <div className="nest-confirm-close-actions">
+              <button
+                type="button"
+                className="mini-btn"
+                onClick={() => {
+                  setConfirmClosePending(false);
+                  setStatusMsg('Returned to Nesting Studio.');
+                }}
+              >
+                Keep Editing
+              </button>
+              <button
+                type="button"
+                data-testid="nest-discard-close-btn"
+                className="mini-btn danger"
+                onClick={() => requestClose(true)}
+              >
+                Discard &amp; Close
+              </button>
+            </div>
+          </div>
+        )}
+
+        {/* Compact Top Sheet & Solver Bar */}
+        <div className="nest-top-bar-wrap">
+          <div className="nest-top-bar">
+            <div className="nest-top-group">
+              <label className="nest-inline-field nest-preset-field">
+                <span>Sheet</span>
                 <select
+                  aria-label="Sheet Preset"
                   value={presetId}
                   onChange={(e) => {
                     const id = e.target.value;
+                    sheetTouchedRef.current = true;
                     setPresetId(id);
                     const found = presets.find((p) => p.id === id);
                     if (found) {
@@ -929,108 +1748,115 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
                       {pr.label}
                     </option>
                   ))}
-                  <option value="custom">Custom Sheet Size</option>
+                  <option value="custom">Custom Size</option>
                 </select>
               </label>
+              <label className="nest-inline-field nest-num-field">
+                <span>W ({doc.settings.units})</span>
+                <input
+                  data-testid="nest-sheet-w"
+                  type="number"
+                  min="0.001"
+                  step={docStep}
+                  value={sheetWStr}
+                  onChange={(e) => {
+                    sheetTouchedRef.current = true;
+                    setPresetId('custom');
+                    setSheetWStr(e.target.value);
+                  }}
+                  onBlur={() => setSheetWStr(String(sheetW))}
+                />
+              </label>
+              <button
+                type="button"
+                className="mini-btn nest-swap-btn"
+                onClick={() => {
+                  sheetTouchedRef.current = true;
+                  setPresetId('custom');
+                  setSheetWStr(sheetHStr);
+                  setSheetHStr(sheetWStr);
+                }}
+                aria-label="Swap sheet width and height"
+                title="Swap sheet width and height (Landscape / Portrait)"
+              >
+                ⇄
+              </button>
+              <label className="nest-inline-field nest-num-field">
+                <span>H ({doc.settings.units})</span>
+                <input
+                  data-testid="nest-sheet-h"
+                  type="number"
+                  min="0.001"
+                  step={docStep}
+                  value={sheetHStr}
+                  onChange={(e) => {
+                    sheetTouchedRef.current = true;
+                    setPresetId('custom');
+                    setSheetHStr(e.target.value);
+                  }}
+                  onBlur={() => setSheetHStr(String(sheetH))}
+                />
+              </label>
+            </div>
 
-              <div className="nest-grid-2">
-                <label className="nest-field">
-                  <span>Width ({doc.settings.units})</span>
-                  <input
-                    data-testid="nest-sheet-w"
-                    type="number"
-                    min="0.001"
-                    step={docStep}
-                    value={sheetWStr}
-                    onChange={(e) => {
-                      setPresetId('custom');
-                      setSheetWStr(e.target.value);
-                    }}
-                    onBlur={() => setSheetWStr(String(sheetW))}
-                  />
-                </label>
-                <label className="nest-field">
-                  <span>Height ({doc.settings.units})</span>
-                  <input
-                    data-testid="nest-sheet-h"
-                    type="number"
-                    min="0.001"
-                    step={docStep}
-                    value={sheetHStr}
-                    onChange={(e) => {
-                      setPresetId('custom');
-                      setSheetHStr(e.target.value);
-                    }}
-                    onBlur={() => setSheetHStr(String(sheetH))}
-                  />
-                </label>
-              </div>
+            <div className="nest-top-divider" aria-hidden="true" />
 
-              <div className="nest-grid-3">
-                <label className="nest-field" title="Minimum gap between adjacent parts">
-                  <span>Part Gap</span>
-                  <input
-                    type="number"
-                    min="0"
-                    step={gapStep}
-                    value={spacingStr}
-                    onChange={(e) => setSpacingStr(e.target.value)}
-                    onBlur={() => setSpacingStr(String(partSpacing))}
-                  />
-                </label>
-                <label className="nest-field" title="Border clearance around outer edges of sheet">
-                  <span>Sheet Margin</span>
-                  <input
-                    type="number"
-                    min="0"
-                    step={gapStep}
-                    value={marginStr}
-                    onChange={(e) => setMarginStr(e.target.value)}
-                    onBlur={() => setMarginStr(String(sheetMargin))}
-                  />
-                </label>
-                <label className="nest-field" title="Extra laser/plasma/mill kerf allowance added to part gap">
-                  <span>Kerf Extra</span>
-                  <input
-                    type="number"
-                    min="0"
-                    step={gapStep}
-                    value={kerfStr}
-                    onChange={(e) => setKerfStr(e.target.value)}
-                    onBlur={() => setKerfStr(String(kerfAllowance))}
-                  />
-                </label>
-              </div>
-            </section>
+            <div className="nest-top-group">
+              <label className="nest-inline-field nest-num-sm" title="Minimum gap between adjacent parts">
+                <span>Gap</span>
+                <input
+                  type="number"
+                  min="0"
+                  step={gapStep}
+                  value={spacingStr}
+                  onChange={(e) => setSpacingStr(e.target.value)}
+                  onBlur={() => setSpacingStr(String(partSpacing))}
+                />
+              </label>
+              <label className="nest-inline-field nest-num-sm" title="Border clearance around outer edges of sheet">
+                <span>Margin</span>
+                <input
+                  type="number"
+                  min="0"
+                  step={gapStep}
+                  value={marginStr}
+                  onChange={(e) => setMarginStr(e.target.value)}
+                  onBlur={() => setMarginStr(String(sheetMargin))}
+                />
+              </label>
+              <label className="nest-inline-field nest-num-sm" title="Extra laser/plasma/mill kerf allowance added to part gap">
+                <span>Kerf</span>
+                <input
+                  type="number"
+                  min="0"
+                  step={gapStep}
+                  value={kerfStr}
+                  onChange={(e) => setKerfStr(e.target.value)}
+                  onBlur={() => setKerfStr(String(kerfAllowance))}
+                />
+              </label>
+            </div>
 
-            {/* Section 2: Optimization Strategy */}
-            <section className="nest-card">
-              <div className="nest-card-title">
-                <span>2. Packing &amp; Geometry</span>
-              </div>
-              <div className="nest-grid-2">
-                <label className="nest-field">
-                  <span>Rotations</span>
-                  <select value={rotationPreset} onChange={(e) => setRotationPreset(e.target.value as RotationPresetId)}>
-                    {(Object.keys(ROTATION_PRESETS) as RotationPresetId[]).map((id) => (
-                      <option key={id} value={id}>
-                        {ROTATION_PRESETS[id].label}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-                <label className="nest-field">
-                  <span>Gravity</span>
-                  <select value={gravity} onChange={(e) => setGravity(e.target.value as NestGravity)}>
-                    <option value="bottom-left">Bottom-Left (Rows)</option>
-                    <option value="left-bottom">Left-Bottom (Columns)</option>
-                  </select>
-                </label>
-              </div>
+            <div className="nest-top-divider" aria-hidden="true" />
 
-              <div className="nest-field">
-                <span>Optimization Quality</span>
-                <div className="nest-seg-group full" role="group" aria-label="Optimization Quality">
+            <div className="nest-top-group">
+              <label className="nest-inline-field nest-rot-global" title="Default rotation for parts set to Auto">
+                <span>Default Rot</span>
+                <select
+                  aria-label="Default Rotation"
+                  value={rotationPreset}
+                  onChange={(e) => setRotationPreset(e.target.value as NestRotationPresetId)}
+                >
+                  {(Object.keys(NEST_ROTATION_PRESETS) as NestRotationPresetId[]).map((id) => (
+                    <option key={id} value={id}>
+                      {NEST_ROTATION_PRESETS[id].label}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <div className="nest-inline-field">
+                <span>Quality</span>
+                <div className="nest-seg-group" role="group" aria-label="Optimization Quality">
                   {(['fast', 'balanced', 'high'] as NestQuality[]).map((q) => (
                     <button
                       key={q}
@@ -1039,288 +1865,717 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
                       className={`nest-seg-btn ${quality === q ? 'active' : ''}`}
                       onClick={() => setQuality(q)}
                     >
-                      {q === 'fast' ? 'Fast' : q === 'balanced' ? 'Balanced' : 'High Density'}
+                      {q === 'fast' ? 'Fast' : q === 'balanced' ? 'Bal' : 'High'}
                     </button>
                   ))}
                 </div>
               </div>
+              <button
+                ref={optionsBtnRef}
+                type="button"
+                data-testid="nest-options-btn"
+                className={`mini-btn nest-adv-btn ${showAdvanced ? 'accent' : ''}`}
+                aria-expanded={showAdvanced}
+                aria-controls="nest-advanced-drawer"
+                onClick={() => setShowAdvanced((v) => !v)}
+                title="Geometry, Gravity & Drawing Output Options"
+              >
+                ⚙ Options {showAdvanced ? '▴' : '▾'}
+              </button>
+            </div>
+          </div>
 
-              <div className="nest-check-grid">
-                <label className="nest-check" title="Nest smaller parts inside holes/cutouts of larger parts">
-                  <input type="checkbox" checked={allowPartInHole} onChange={(e) => setAllowPartInHole(e.target.checked)} />
-                  <span>Part-in-hole nesting</span>
+          {/* Floating Options Popover (never crushes Parts Spreadsheet or Preview at 1280×720!) */}
+          {showAdvanced && (
+            <div id="nest-advanced-drawer" className="nest-advanced-drawer">
+              <div className="nest-adv-col">
+                <div className="nest-adv-title">Packing &amp; Geometry</div>
+                <label className="nest-field">
+                  <span>Gravity Direction</span>
+                  <select value={gravity} onChange={(e) => setGravity(e.target.value as NestGravity)}>
+                    <option value="bottom-left">Bottom-Left (Rows)</option>
+                    <option value="left-bottom">Left-Bottom (Columns)</option>
+                  </select>
                 </label>
-                <label className="nest-check" title="Keep interior bolt holes and cutouts rigidly attached to their parent part">
-                  <input type="checkbox" checked={groupHoles} onChange={(e) => setGroupHoles(e.target.checked)} />
-                  <span>Keep holes with part</span>
-                </label>
-                <label className="nest-check" title="Stitch touching LINE, ARC, and open POLYLINE segments into closed parts">
-                  <input type="checkbox" checked={autoChain} onChange={(e) => setAutoChain(e.target.checked)} />
-                  <span>Auto-chain lines/arcs</span>
-                </label>
-                <label className="nest-check" title="Extract nestable parts inside block references (INSERT)">
-                  <input type="checkbox" checked={resolveBlocks} onChange={(e) => setResolveBlocks(e.target.checked)} />
-                  <span>Resolve blocks</span>
-                </label>
-                <label className="nest-check" title="Skip DEFPOINTS frames, CENTER lines, DIMENSIONS, HATCH, and hidden layers">
-                  <input type="checkbox" checked={excludeNonCutting} onChange={(e) => setExcludeNonCutting(e.target.checked)} />
-                  <span>Ignore non-cutting layers</span>
-                </label>
-                <label className="nest-check" title="Fill remaining sheet space with maximum copies of enabled parts (up to 500)">
-                  <input type="checkbox" checked={fillSheetMode} onChange={(e) => setFillSheetMode(e.target.checked)} />
-                  <span>Fill sheet (max copies)</span>
-                </label>
-              </div>
-            </section>
-
-            {/* Section 3: Output Placement */}
-            <section className="nest-card">
-              <div className="nest-card-title">
-                <span>3. Drawing Output &amp; Export</span>
-              </div>
-              <label className="nest-field">
-                <span>Placement Location</span>
-                <select value={placementMode} onChange={(e) => setPlacementMode(e.target.value as NestPlacementMode)}>
-                  <option value="next-to-drawing">Next to Drawing (Keep Originals)</option>
-                  <option value="origin">At Origin (0, 0) (Keep Originals)</option>
-                  <option value="replace-originals">Replace Source Parts at (0, 0)</option>
-                </select>
-              </label>
-              <div className="nest-check-grid">
-                <label className="nest-check">
-                  <input type="checkbox" checked={drawSheetFrames} onChange={(e) => setDrawSheetFrames(e.target.checked)} />
-                  <span>Sheet frames</span>
-                </label>
-                <label className="nest-check">
-                  <input type="checkbox" checked={drawSheetLabels} onChange={(e) => setDrawSheetLabels(e.target.checked)} />
-                  <span>Sheet title labels</span>
-                </label>
-                <label className="nest-check">
-                  <input type="checkbox" checked={useDedicatedLayer} onChange={(e) => setUseDedicatedLayer(e.target.checked)} />
-                  <span>NESTED layer</span>
-                </label>
-                <label className="nest-check">
-                  <input type="checkbox" checked={zoomOnApply} onChange={(e) => setZoomOnApply(e.target.checked)} />
-                  <span>Zoom Extents on apply</span>
-                </label>
-                <label className="nest-check" title="Include outer sheet boundary rectangle and title in exported DXF (off by default for laser/CNC cutters)">
-                  <input type="checkbox" checked={includeFramesInDxf} onChange={(e) => setIncludeFramesInDxf(e.target.checked)} />
-                  <span>Frame in DXF export</span>
-                </label>
-              </div>
-            </section>
-
-            {/* Section 4: Detected Parts Table */}
-            <section className="nest-card nest-parts-card">
-              <div className="nest-card-title">
-                <span>
-                  4. Detected Parts ({extraction.parts.length}) · {fillSheetMode ? 'Fill Sheet' : `Qty: ${totalRequestedCopies}`}
-                </span>
+                <div className="nest-check-grid">
+                  <label className="nest-check" title="Nest smaller parts inside holes/cutouts of larger parts">
+                    <input type="checkbox" checked={allowPartInHole} onChange={(e) => setAllowPartInHole(e.target.checked)} />
+                    <span>Part-in-hole nesting</span>
+                  </label>
+                  <label className="nest-check" title="Keep interior bolt holes rigidly attached to their parent part">
+                    <input type="checkbox" checked={groupHoles} onChange={(e) => setGroupHoles(e.target.checked)} />
+                    <span>Keep holes with part</span>
+                  </label>
+                  <label className="nest-check" title="Stitch touching LINE, ARC, and open POLYLINE segments into closed parts">
+                    <input type="checkbox" checked={autoChain} onChange={(e) => setAutoChain(e.target.checked)} />
+                    <span>Auto-chain lines/arcs</span>
+                  </label>
+                  <label className="nest-check" title="Extract nestable parts inside block references (INSERT)">
+                    <input type="checkbox" checked={resolveBlocks} onChange={(e) => setResolveBlocks(e.target.checked)} />
+                    <span>Resolve blocks</span>
+                  </label>
+                  <label className="nest-check" title="Skip DEFPOINTS, CENTER, DIMENSIONS, HATCH, and hidden layers">
+                    <input type="checkbox" checked={excludeNonCutting} onChange={(e) => setExcludeNonCutting(e.target.checked)} />
+                    <span>Ignore non-cutting layers</span>
+                  </label>
+                  <label className="nest-check" title="Fill remaining sheet space with maximum copies of enabled parts (up to 500)">
+                    <input type="checkbox" checked={fillSheetMode} onChange={(e) => setFillSheetMode(e.target.checked)} />
+                    <span>Fill sheet (max copies)</span>
+                  </label>
+                </div>
               </div>
 
-              {extraction.parts.length > 0 && (
-                <div className="nest-bulk-bar">
+              <div className="nest-adv-col">
+                <div className="nest-adv-head-row">
+                  <div className="nest-adv-title">Drawing Output &amp; Export</div>
                   <button
                     type="button"
                     className="mini-btn"
                     onClick={() => {
-                      const next: Record<string, boolean> = {};
-                      for (const p of extraction.parts) next[p.id] = true;
-                      setPartEnabled(next);
+                      setShowAdvanced(false);
+                      window.requestAnimationFrame(() => optionsBtnRef.current?.focus());
                     }}
+                    aria-label="Close Options"
                   >
-                    All On
+                    Done
                   </button>
+                </div>
+                <label className="nest-field">
+                  <span>Placement Location</span>
+                  <select value={placementMode} onChange={(e) => setPlacementMode(e.target.value as NestPlacementMode)}>
+                    <option value="next-to-drawing">Next to Drawing (Keep Originals)</option>
+                    <option value="origin">At Origin (0, 0) (Keep Originals)</option>
+                    <option value="replace-originals">Replace Drawing Source Parts at (0, 0)</option>
+                  </select>
+                </label>
+                <div className="nest-check-grid">
+                  <label className="nest-check">
+                    <input type="checkbox" checked={drawSheetFrames} onChange={(e) => setDrawSheetFrames(e.target.checked)} />
+                    <span>Sheet frames</span>
+                  </label>
+                  <label className="nest-check">
+                    <input type="checkbox" checked={drawSheetLabels} onChange={(e) => setDrawSheetLabels(e.target.checked)} />
+                    <span>Sheet title labels</span>
+                  </label>
+                  <label className="nest-check">
+                    <input type="checkbox" checked={useDedicatedLayer} onChange={(e) => setUseDedicatedLayer(e.target.checked)} />
+                    <span>NESTED layer</span>
+                  </label>
+                  <label className="nest-check">
+                    <input type="checkbox" checked={zoomOnApply} onChange={(e) => setZoomOnApply(e.target.checked)} />
+                    <span>Zoom Extents on apply</span>
+                  </label>
+                  <label className="nest-check" title="Include outer sheet boundary rectangle and title in exported DXF">
+                    <input type="checkbox" checked={includeFramesInDxf} onChange={(e) => setIncludeFramesInDxf(e.target.checked)} />
+                    <span>Frame in DXF export</span>
+                  </label>
+                </div>
+              </div>
+            </div>
+          )}
+        </div>
+
+        {/* Main 2-Pane Split: Left = Files + Parts Spreadsheet | Right = Live Nest Preview */}
+        <div className="nest-studio-body">
+          {/* LEFT PANE: File Intake + Excel-Style Parts Spreadsheet */}
+          <section className="nest-parts-pane" aria-label="Parts and Files Spreadsheet">
+            {/* File Intake / Dropzone Bar */}
+            {composite.parts.length === 0 && externalSources.length === 0 ? (
+              <div data-testid="nest-dropzone" className="nest-dropzone prominent-full">
+                <div className="nest-dropzone-icon" aria-hidden="true">
+                  📂
+                </div>
+                <strong className="nest-dropzone-title">Add or Drop Part Files to Nest</strong>
+                <p className="nest-dropzone-sub">
+                  No closed 2D parts detected in {effectiveScope === 'selection' ? 'current selection' : 'drawing'}. Drop 1 or 50 CAD files here ({NESTING_SUPPORTED_EXT_LABEL}) — then edit Qty &amp; Rotation like a spreadsheet.
+                </p>
+                <div className="nest-dropzone-actions">
                   <button
                     type="button"
-                    className="mini-btn"
-                    onClick={() => {
-                      const next: Record<string, boolean> = {};
-                      for (const p of extraction.parts) next[p.id] = false;
-                      setPartEnabled(next);
-                    }}
+                    data-testid="nest-add-files-btn"
+                    className="mini-btn accent"
+                    disabled={importingFiles}
+                    onClick={() => fileInputRef.current?.click()}
                   >
-                    All Off
+                    {importBtnLabel}
                   </button>
-                  {[1, 2, 5, 10].map((q) => (
+                  {importableOpenTabs.length > 0 && (
                     <button
-                      key={q}
+                      type="button"
+                      data-testid="nest-import-tabs-btn"
+                      className="mini-btn"
+                      onClick={handleImportOpenTabs}
+                    >
+                      + From Open Tabs ({importableOpenTabs.length})
+                    </button>
+                  )}
+                  {effectiveScope === 'selection' && doc.entities.length > 0 && (
+                    <button
                       type="button"
                       className="mini-btn"
                       onClick={() => {
-                        setFillSheetMode(false);
-                        const next: Record<string, number> = {};
-                        for (const p of extraction.parts) next[p.id] = q;
-                        setPartQty(next);
+                        scopeTouchedRef.current = true;
+                        setScope('all');
                       }}
-                      title={`Set quantity of every part to ${q}`}
                     >
-                      ×{q}
-                    </button>
-                  ))}
-                  <button
-                    type="button"
-                    className={`mini-btn ${fillSheetMode ? 'accent' : ''}`}
-                    aria-pressed={fillSheetMode}
-                    onClick={() => setFillSheetMode((v) => !v)}
-                    title="Fill remaining sheet space with maximum copies of enabled parts"
-                  >
-                    {fillSheetMode ? '✓ Fill Sheet' : '▦ Fill Sheet'}
-                  </button>
-                </div>
-              )}
-
-              {extraction.parts.length === 0 ? (
-                <div className="nest-empty-parts">
-                  No closed 2D contours found in {effectiveScope === 'selection' ? 'current selection' : 'drawing'}.
-                  {effectiveScope === 'selection' && doc.entities.length > 0 && (
-                    <button type="button" className="mini-btn accent" style={{ marginTop: 6 }} onClick={() => setScope('all')}>
-                      Switch to Whole Drawing
+                      Use Whole Drawing
                     </button>
                   )}
                 </div>
-              ) : (
-                <div className="nest-parts-list">
-                  {extraction.parts.map((part, idx) => {
-                    const enabled = partEnabled[part.id] ?? true;
-                    const qty = Math.max(1, partQty[part.id] ?? 1);
-                    const rotOv = partRot[part.id] ?? 'auto';
-                    const placed = placedCountByPart.get(part.id) ?? 0;
-                    const unplacedReason = previewResult?.unplacedReasons[part.id];
-                    const isOversized = Boolean(unplacedReason && unplacedReason.startsWith('Exceeds'));
-                    const isHovered = hoveredPartId === part.id;
+              </div>
+            ) : (
+              <div data-testid="nest-dropzone" className="nest-dropzone compact">
+                <div className="nest-dropzone-bar">
+                  <button
+                    type="button"
+                    data-testid="nest-add-files-btn"
+                    className="mini-btn accent"
+                    disabled={importingFiles}
+                    onClick={() => fileInputRef.current?.click()}
+                    title={`Select one or more ${NESTING_SUPPORTED_EXT_LABEL} part files`}
+                  >
+                    {importBtnLabel}
+                  </button>
+                  {importableOpenTabs.length > 0 && (
+                    <button
+                      type="button"
+                      data-testid="nest-import-tabs-btn"
+                      className="mini-btn"
+                      onClick={handleImportOpenTabs}
+                      title="Import parts from other open Desk2D drawing tabs"
+                    >
+                      + Open Tabs ({importableOpenTabs.length})
+                    </button>
+                  )}
+                  <span className="nest-dropzone-hint">or drop {NESTING_SUPPORTED_EXT_LABEL} anywhere</span>
+                  {externalSources.length > 0 && (
+                    <button
+                      type="button"
+                      data-testid="nest-clear-files-btn"
+                      className="mini-btn danger nest-clear-btn"
+                      onClick={handleClearExternalSources}
+                      title="Remove all added external files from this nesting session"
+                    >
+                      Clear Files ({externalSources.length})
+                    </button>
+                  )}
+                </div>
+              </div>
+            )}
 
-                    const statusBadge = isOversized
-                      ? 'Oversized'
-                      : unplacedReason && placed === 0
-                        ? 'Unplaced'
-                        : fillSheetMode
-                          ? `×${placed}`
-                          : `${placed}/${qty}`;
+            {/* Undo strip after removing a file or clearing files */}
+            {removedUndo && (
+              <div className="nest-undo-strip" data-testid="nest-undo-strip" role="status">
+                <span>Removed {removedUndo.label}.</span>
+                <button
+                  type="button"
+                  data-testid="nest-undo-remove-btn"
+                  className="mini-btn"
+                  onClick={handleUndoRemove}
+                >
+                  Undo
+                </button>
+              </div>
+            )}
 
+            {/* Import Warnings / Zero-Contour External File Diagnostics */}
+            {(importNotices.length > 0 || zeroPartExternalSources.length > 0) && (
+              <div className="nest-import-banner" data-testid="nest-import-banner" role="alert">
+                <div className="nest-import-banner-list">
+                  {importNotices.map((n) => (
+                    <div key={n.id} className={`nest-notice-line ${n.level}`}>
+                      {n.text}
+                    </div>
+                  ))}
+                  {zeroPartExternalSources.map((src) => {
+                    const skCount = composite.skippedCountBySourceId.get(src.sourceId) ?? 0;
                     return (
-                      <div
-                        key={part.id}
-                        className={`nest-part-row ${!enabled ? 'disabled' : ''} ${isHovered ? 'highlighted' : ''}`}
-                        onMouseEnter={() => setHoveredPartId(part.id)}
-                        onMouseLeave={() => setHoveredPartId((prev) => (prev === part.id ? null : prev))}
-                      >
-                        <input
-                          type="checkbox"
-                          checked={enabled}
-                          aria-label={`Include ${part.label}`}
-                          onChange={(e) => setPartEnabled((prev) => ({ ...prev, [part.id]: e.target.checked }))}
-                        />
-                        <PartMiniThumb part={part} colorIdx={idx} decimals={svgDec} />
-                        <div className="nest-part-info">
-                          <div className="nest-part-name" title={part.label}>
-                            {part.label}
-                          </div>
-                          <div className="nest-part-sub">
-                            <span>
-                              {part.width.toFixed(dimPrec)} × {part.height.toFixed(dimPrec)} {doc.settings.units}
-                            </span>
-                            {part.holes.length > 0 && <span className="nest-tag">{part.holes.length} hole(s)</span>}
-                            {part.sourceKind === 'chained' && <span className="nest-tag chained">chained</span>}
-                            {part.sourceKind === 'block' && <span className="nest-tag">block</span>}
-                            {enabled && previewResult && (
-                              <span
-                                className={`nest-status-pill ${unplacedReason || placed < qty ? 'warn' : 'ok'}`}
-                                title={unplacedReason ?? `Placed ${placed} copies`}
-                              >
-                                {statusBadge}
-                              </span>
-                            )}
-                          </div>
-                        </div>
-                        <div className="nest-part-actions">
-                          <div className="nest-qty-stepper">
-                            <button
-                              type="button"
-                              aria-label={`Decrease quantity of ${part.label}`}
-                              disabled={!enabled || qty <= 1}
-                              onClick={() => setPartQty((prev) => ({ ...prev, [part.id]: Math.max(1, (prev[part.id] ?? 1) - 1) }))}
-                            >
-                              −
-                            </button>
-                            <input
-                              data-testid="nest-part-qty"
-                              type="number"
-                              min="1"
-                              max="500"
-                              aria-label={`Quantity of ${part.label}`}
-                              disabled={!enabled}
-                              value={qty}
-                              onChange={(e) =>
-                                setPartQty((prev) => ({
-                                  ...prev,
-                                  [part.id]: Math.min(500, Math.max(1, Math.floor(Number(e.target.value) || 1))),
-                                }))
-                              }
-                            />
-                            <button
-                              type="button"
-                              aria-label={`Increase quantity of ${part.label}`}
-                              disabled={!enabled}
-                              onClick={() => setPartQty((prev) => ({ ...prev, [part.id]: Math.min(500, (prev[part.id] ?? 1) + 1) }))}
-                            >
-                              +
-                            </button>
-                          </div>
-                          <select
-                            className="nest-rot-mini"
-                            aria-label={`Rotation override for ${part.label}`}
-                            disabled={!enabled}
-                            value={rotOv}
-                            onChange={(e) => setPartRot((prev) => ({ ...prev, [part.id]: e.target.value as PartRotOverride }))}
-                            title="Per-part rotation override"
-                          >
-                            <option value="auto">Rot: Auto</option>
-                            <option value="0">0° Lock</option>
-                            <option value="0-180">0/180°</option>
-                            <option value="90">90°</option>
-                          </select>
-                        </div>
+                      <div key={src.sourceId} className="nest-notice-line warn">
+                        <span>
+                          <strong>{src.fileName}</strong>: 0 closed parts detected
+                          {skCount > 0 ? ` (${skCount} skipped)` : ''}.
+                        </span>
+                        <button
+                          type="button"
+                          className="nest-notice-rm"
+                          onClick={() => handleRemoveExternalSource(src.sourceId)}
+                          aria-label={`Remove ${src.fileName}`}
+                        >
+                          Remove
+                        </button>
                       </div>
                     );
                   })}
                 </div>
-              )}
-
-              {/* Skipped / Diagnostic Entities */}
-              {extraction.skipped.length > 0 && (
-                <div className="nest-skipped-box">
+                {importNotices.length > 0 && (
                   <button
                     type="button"
-                    className="nest-skipped-toggle"
-                    aria-expanded={showSkipped}
-                    onClick={() => setShowSkipped((s) => !s)}
+                    className="icon-btn nest-banner-close"
+                    onClick={() => setImportNotices([])}
+                    aria-label="Dismiss import notices"
                   >
-                    <span>
-                      {showSkipped ? '▾' : '▸'} Skipped / Non-nestable Entities ({extraction.skipped.length})
-                    </span>
+                    ✕
                   </button>
-                  {showSkipped && (
-                    <div className="nest-skipped-list">
-                      {extraction.skipped.slice(0, 60).map((sk, i) => (
-                        <div key={`${sk.entityId}-${i}`} className="nest-skipped-item">
-                          <span className="nest-skipped-type">{sk.entityType}</span>
-                          <span className="nest-skipped-layer">[{sk.layer}]</span>
-                          <span className="nest-skipped-reason">{sk.reason}</span>
-                        </div>
-                      ))}
-                      {extraction.skipped.length > 60 && (
-                        <div className="nest-skipped-more">… and {extraction.skipped.length - 60} more</div>
-                      )}
-                    </div>
+                )}
+              </div>
+            )}
+
+            {/* Spreadsheet Bulk Controls Bar */}
+            {composite.parts.length > 0 && (
+              <div className="nest-sheet-toolbar">
+                <div className="nest-sheet-toolbar-left">
+                  <strong className="nest-parts-count">
+                    Parts ({isFiltered ? `${visibleParts.length}/${composite.parts.length}` : composite.parts.length}) ·{' '}
+                    {fillSheetMode ? 'Fill Sheet' : `${totalRequestedCopies} pcs`}
+                  </strong>
+                  {composite.parts.length >= 6 && (
+                    <input
+                      type="search"
+                      data-testid="nest-part-filter"
+                      className="nest-filter-input"
+                      placeholder="Filter files…"
+                      aria-label="Filter parts by filename or layer"
+                      value={partFilter}
+                      onChange={(e) => setPartFilter(e.target.value)}
+                    />
                   )}
                 </div>
+                <div className="nest-sheet-toolbar-right">
+                  <span className="nest-tb-label">{isFiltered ? 'Visible Qty:' : 'Qty:'}</span>
+                  {[1, 2, 5, 10].map((q) => (
+                    <button
+                      key={q}
+                      type="button"
+                      className="mini-btn nest-qty-preset"
+                      onClick={() => {
+                        setFillSheetMode(false);
+                        const nextQty: Record<string, number> = {};
+                        const nextEn: Record<string, boolean> = {};
+                        for (const p of visibleParts) {
+                          nextQty[p.id] = q;
+                          nextEn[p.id] = true;
+                        }
+                        setPartQty((prev) => ({ ...prev, ...nextQty }));
+                        setPartEnabled((prev) => ({ ...prev, ...nextEn }));
+                        setQtyDrafts((prev) => {
+                          const next = { ...prev };
+                          for (const p of visibleParts) delete next[p.id];
+                          return next;
+                        });
+                      }}
+                      title={`Set quantity of ${isFiltered ? `${visibleParts.length} visible` : 'all'} parts to ${q}`}
+                    >
+                      ×{q}
+                    </button>
+                  ))}
+                  <select
+                    data-testid="nest-bulk-rot"
+                    className="nest-bulk-rot-select"
+                    aria-label={isFiltered ? 'Set rotation for visible filtered parts' : 'Set rotation for all parts'}
+                    value={bulkRotValue}
+                    onChange={(e) => {
+                      const val = e.target.value as NestPartRotOverride | '';
+                      if (!val) return;
+                      const nextRot: Record<string, NestPartRotOverride> = {};
+                      for (const p of visibleParts) nextRot[p.id] = val;
+                      setPartRot((prev) => ({ ...prev, ...nextRot }));
+                      setBulkRotValue('');
+                      const optLabel = NEST_PART_ROTATION_OPTIONS.find((o) => o.value === val)?.label ?? val;
+                      setStatusMsg(
+                        `Set Rotation = ${optLabel} for ${visibleParts.length} ${isFiltered ? 'visible ' : ''}part(s).`,
+                      );
+                    }}
+                  >
+                    <option value="">{isFiltered ? 'Visible Rot…' : 'All Rot…'}</option>
+                    {NEST_PART_ROTATION_OPTIONS.map((opt) => (
+                      <option key={opt.value} value={opt.value}>
+                        {isFiltered ? `Visible: ${opt.label}` : `All: ${opt.label}`}
+                      </option>
+                    ))}
+                  </select>
+                  <button
+                    type="button"
+                    data-testid="nest-fill-down-btn"
+                    className="mini-btn"
+                    disabled={!canFillDown}
+                    onClick={() => {
+                      if (focusedCell) handleFillDownFromCell(focusedCell.partId, focusedCell.col);
+                    }}
+                    title="Copy focused cell's Qty or Rotation down to all visible rows below (Ctrl+D)"
+                  >
+                    {fillBtnLabel}
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {/* Excel-Style Parts Spreadsheet */}
+            {composite.parts.length > 0 ? (
+              <div className="nest-grid-scroll">
+                {visibleParts.length === 0 ? (
+                  <div className="nest-empty-parts">
+                    <p style={{ margin: 0 }}>No parts match "{partFilter}".</p>
+                    <button type="button" className="mini-btn" onClick={() => setPartFilter('')}>
+                      Clear Filter
+                    </button>
+                  </div>
+                ) : (
+                  <table className="nest-grid-table" aria-label="Parts Quantity and Rotation Spreadsheet">
+                    <thead>
+                      <tr>
+                        <th className="col-check">
+                          <input
+                            ref={selectAllCheckboxRef}
+                            type="checkbox"
+                            checked={allVisibleEnabled}
+                            aria-label="Include all visible parts"
+                            onChange={(e) => {
+                              const checked = e.target.checked;
+                              setPartEnabled((prev) => {
+                                const next = { ...prev };
+                                for (const p of visibleParts) next[p.id] = checked;
+                                return next;
+                              });
+                            }}
+                          />
+                        </th>
+                        <th className="col-part">Part / File</th>
+                        <th className="col-qty" title="Whole number 0–500 (0 excludes part). ↑↓/Enter move rows; Ctrl+V pastes from Excel.">
+                          Qty
+                        </th>
+                        <th
+                          className="col-rot"
+                          title="↑↓/Enter move rows · Space or Alt+↓ opens list · Keys: A=Auto, 0=Lock, 1=0/180°, 9=90°, 4=45°, 2=15°, 5=Free"
+                        >
+                          Rotation
+                        </th>
+                        <th className="col-status">Nest</th>
+                        <th className="col-rm" aria-label="Remove file" />
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {visibleParts.map((part, rowIdx) => {
+                        const colorIdx = partColorMap.get(part.id) ?? rowIdx;
+                        const meta = composite.partMetaById.get(part.id);
+                        const enabled = partEnabled[part.id] ?? true;
+                        const qty = Math.max(1, partQty[part.id] ?? 1);
+                        const qtyDisplay =
+                          qtyDrafts[part.id] !== undefined ? qtyDrafts[part.id] : enabled ? String(qty) : '0';
+                        const rotOv = partRot[part.id] ?? 'auto';
+                        const placed = placedCountByPart.get(part.id) ?? 0;
+                        const unplacedReason = previewResult?.unplacedReasons[part.id];
+                        const isOversized = Boolean(unplacedReason && unplacedReason.startsWith('Exceeds'));
+                        const isHovered = hoveredPartId === part.id;
+                        const isExternal = meta && meta.sourceKind !== 'drawing';
+
+                        const statusBadge = !enabled
+                          ? 'Off'
+                          : isOversized
+                            ? 'Oversized'
+                            : unplacedReason && placed === 0
+                              ? 'Unplaced'
+                              : fillSheetMode
+                                ? `×${placed}`
+                                : `${placed}/${qty}`;
+
+                        return (
+                          <tr
+                            key={part.id}
+                            data-testid="nest-part-row"
+                            className={`nest-grid-row ${!enabled ? 'disabled' : ''} ${isHovered ? 'highlighted' : ''}`}
+                            onMouseEnter={() => setHoveredPartId(part.id)}
+                            onMouseLeave={() => setHoveredPartId((prev) => (prev === part.id ? null : prev))}
+                          >
+                            <td className="col-check">
+                              <input
+                                type="checkbox"
+                                checked={enabled}
+                                aria-label={`Include ${part.label}`}
+                                onChange={(e) => {
+                                  const on = e.target.checked;
+                                  setPartEnabled((prev) => ({ ...prev, [part.id]: on }));
+                                  setQtyDrafts((prev) => {
+                                    const next = { ...prev };
+                                    delete next[part.id];
+                                    return next;
+                                  });
+                                }}
+                              />
+                            </td>
+
+                            <td className="col-part">
+                              <div className="nest-part-cell">
+                                <PartMiniThumb part={part} colorIdx={colorIdx} decimals={svgDec} />
+                                <div className="nest-part-info">
+                                  <div className="nest-part-name" title={part.label}>
+                                    <span className="nest-part-idx">#{colorIdx + 1}</span>
+                                    {part.label}
+                                  </div>
+                                  <div className="nest-part-sub">
+                                    <span>
+                                      {part.width.toFixed(dimPrec)} × {part.height.toFixed(dimPrec)} {doc.settings.units}
+                                    </span>
+                                    {part.holes.length > 0 && (
+                                      <span className="nest-tag">{part.holes.length}h</span>
+                                    )}
+                                    {part.sourceKind === 'chained' && (
+                                      <span className="nest-tag chained">chained</span>
+                                    )}
+                                    {meta?.unitConvertedFrom && (
+                                      <span
+                                        className="nest-tag unit"
+                                        title={`Converted automatically from ${meta.unitConvertedFrom} to ${doc.settings.units}`}
+                                      >
+                                        {meta.unitConvertedFrom}→{doc.settings.units}
+                                      </span>
+                                    )}
+                                  </div>
+                                </div>
+                              </div>
+                            </td>
+
+                            <td className="col-qty">
+                              <input
+                                ref={(el) => {
+                                  if (el) qtyInputRefs.current.set(part.id, el);
+                                  else qtyInputRefs.current.delete(part.id);
+                                }}
+                                data-testid="nest-part-qty"
+                                data-row={rowIdx}
+                                data-part-id={part.id}
+                                type="text"
+                                inputMode="numeric"
+                                className="nest-cell-input"
+                                aria-label={`Quantity of ${part.label}`}
+                                value={qtyDisplay}
+                                onFocus={(e) => {
+                                  setFocusedCell({ partId: part.id, col: 'qty' });
+                                  preEditCellRef.current = { partId: part.id, enabled, qty };
+                                  e.currentTarget.select();
+                                }}
+                                onChange={(e) => applyQtyTextChange(part.id, e.target.value)}
+                                onBlur={() => commitQtyDraftOnBlur(part.id)}
+                                onPaste={(e) => handleSpreadsheetPaste(e, rowIdx, 'qty')}
+                                onKeyDown={(e) => {
+                                  if (isExternal && meta && e.altKey && (e.key === 'Delete' || e.key === 'Backspace')) {
+                                    e.preventDefault();
+                                    handleRemoveExternalSource(meta.sourceId);
+                                    return;
+                                  }
+                                  if ((e.ctrlKey || e.metaKey || e.altKey) && e.key.toLowerCase() === 'd') {
+                                    e.preventDefault();
+                                    commitQtyDraftOnBlur(part.id);
+                                    handleFillDownFromCell(part.id, 'qty');
+                                    return;
+                                  }
+                                  if (e.key === 'Enter' || e.key === 'ArrowDown') {
+                                    e.preventDefault();
+                                    commitQtyDraftOnBlur(part.id);
+                                    focusCell(e.shiftKey ? rowIdx - 1 : rowIdx + 1, 'qty');
+                                    return;
+                                  }
+                                  if (e.key === 'ArrowUp') {
+                                    e.preventDefault();
+                                    commitQtyDraftOnBlur(part.id);
+                                    focusCell(rowIdx - 1, 'qty');
+                                    return;
+                                  }
+                                  if (e.key === 'ArrowRight') {
+                                    const inp = e.currentTarget;
+                                    const atEnd =
+                                      inp.selectionStart === inp.value.length && inp.selectionEnd === inp.value.length;
+                                    const allSelected =
+                                      inp.selectionStart === 0 && inp.selectionEnd === inp.value.length;
+                                    if (atEnd || allSelected) {
+                                      e.preventDefault();
+                                      commitQtyDraftOnBlur(part.id);
+                                      focusCell(rowIdx, 'rot');
+                                    }
+                                  }
+                                }}
+                              />
+                            </td>
+
+                            <td className="col-rot">
+                              <select
+                                ref={(el) => {
+                                  if (el) rotSelectRefs.current.set(part.id, el);
+                                  else rotSelectRefs.current.delete(part.id);
+                                }}
+                                data-testid="nest-part-rot"
+                                data-row={rowIdx}
+                                className={`nest-cell-select ${rotOv !== 'auto' ? 'overridden' : ''}`}
+                                aria-label={`Rotation for ${part.label}`}
+                                value={rotOv}
+                                onFocus={() => setFocusedCell({ partId: part.id, col: 'rot' })}
+                                onChange={(e) =>
+                                  setPartRot((prev) => ({ ...prev, [part.id]: e.target.value as NestPartRotOverride }))
+                                }
+                                onPaste={(e) => handleSpreadsheetPaste(e, rowIdx, 'rot')}
+                                onKeyDown={(e) => {
+                                  if (isExternal && meta && e.altKey && (e.key === 'Delete' || e.key === 'Backspace')) {
+                                    e.preventDefault();
+                                    handleRemoveExternalSource(meta.sourceId);
+                                    return;
+                                  }
+                                  if ((e.ctrlKey || e.metaKey || e.altKey) && e.key.toLowerCase() === 'd') {
+                                    e.preventDefault();
+                                    handleFillDownFromCell(part.id, 'rot');
+                                    return;
+                                  }
+                                  // Plain ↑/↓ and Enter move rows like Excel (Alt+↓ or Space opens native dropdown)
+                                  if (e.key === 'Enter' || (!e.altKey && e.key === 'ArrowDown')) {
+                                    e.preventDefault();
+                                    focusCell(e.shiftKey ? rowIdx - 1 : rowIdx + 1, 'rot');
+                                    return;
+                                  }
+                                  if (!e.altKey && e.key === 'ArrowUp') {
+                                    e.preventDefault();
+                                    focusCell(rowIdx - 1, 'rot');
+                                    return;
+                                  }
+                                  if (e.key === 'F2') {
+                                    e.preventDefault();
+                                    (e.currentTarget as HTMLSelectElement & { showPicker?: () => void }).showPicker?.();
+                                    return;
+                                  }
+                                  if (e.key === 'ArrowLeft') {
+                                    e.preventDefault();
+                                    focusCell(rowIdx, 'qty');
+                                    return;
+                                  }
+                                  if (e.key === 'ArrowRight' && isExternal) {
+                                    e.preventDefault();
+                                    focusCell(rowIdx, 'rm');
+                                    return;
+                                  }
+                                  // Rapid single-key rotation shortcuts in spreadsheet mode
+                                  if (!e.ctrlKey && !e.metaKey && !e.altKey) {
+                                    const k = e.key.toLowerCase();
+                                    const quickMap: Record<string, NestPartRotOverride> = {
+                                      a: 'auto',
+                                      '0': '0',
+                                      '1': '0-180',
+                                      '9': '90',
+                                      '4': '45',
+                                      '2': '15',
+                                      '5': '5',
+                                    };
+                                    if (quickMap[k]) {
+                                      e.preventDefault();
+                                      setPartRot((prev) => ({ ...prev, [part.id]: quickMap[k] }));
+                                    }
+                                  }
+                                }}
+                              >
+                                {NEST_PART_ROTATION_OPTIONS.map((opt) => (
+                                  <option key={opt.value} value={opt.value}>
+                                    {opt.label}
+                                  </option>
+                                ))}
+                              </select>
+                            </td>
+
+                            <td className="col-status">
+                              {previewResult || !enabled ? (
+                                <span
+                                  className={`nest-status-pill ${
+                                    !enabled ? 'muted' : unplacedReason || placed < qty ? 'warn' : 'ok'
+                                  }`}
+                                  title={unplacedReason ?? (enabled ? `Placed ${placed} copies` : 'Excluded (Qty = 0)')}
+                                >
+                                  {statusBadge}
+                                </span>
+                              ) : (
+                                <span className="nest-status-pill muted">…</span>
+                              )}
+                            </td>
+
+                            <td className="col-rm">
+                              {isExternal && meta ? (
+                                <button
+                                  ref={(el) => {
+                                    if (el) rmBtnRefs.current.set(part.id, el);
+                                    else rmBtnRefs.current.delete(part.id);
+                                  }}
+                                  type="button"
+                                  data-testid="nest-row-rm-btn"
+                                  data-row={rowIdx}
+                                  tabIndex={-1}
+                                  className="nest-row-rm-btn"
+                                  onClick={() => handleRemoveExternalSource(meta.sourceId)}
+                                  onKeyDown={(e) => {
+                                    if (e.key === 'ArrowLeft') {
+                                      e.preventDefault();
+                                      focusCell(rowIdx, 'rot');
+                                    } else if (e.key === 'ArrowDown') {
+                                      e.preventDefault();
+                                      focusCell(rowIdx + 1, 'rm');
+                                    } else if (e.key === 'ArrowUp') {
+                                      e.preventDefault();
+                                      focusCell(rowIdx - 1, 'rm');
+                                    }
+                                  }}
+                                  aria-label={`Remove file ${meta.sourceName}`}
+                                  title={`Remove ${meta.sourceName} (Alt+Delete, or → from Rotation)`}
+                                >
+                                  ×
+                                </button>
+                              ) : null}
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                )}
+              </div>
+            ) : externalSources.length > 0 ? (
+              <div className="nest-empty-parts">
+                <p style={{ margin: 0 }}>No closed 2D parts detected in added files.</p>
+                <p className="nest-empty-sub">
+                  Check the warnings above, or open ⚙ Options to toggle Auto-chain lines/arcs or Ignore non-cutting layers.
+                </p>
+              </div>
+            ) : null}
+
+            {/* Spreadsheet Footer: Keyboard Shortcuts + Skipped Diagnostics */}
+            <div className="nest-grid-footer">
+              <span className="nest-grid-tip">
+                {composite.parts.length > 0
+                  ? '↑↓/Enter rows · Space Rot · Ctrl+V Excel · Ctrl+D fill · Alt+Del remove'
+                  : 'Tip: Drop multiple files at once, or click + Add Part Files…'}
+              </span>
+              {composite.skipped.length > 0 && (
+                <button
+                  type="button"
+                  className="nest-skipped-toggle"
+                  aria-expanded={showSkipped}
+                  onClick={() => setShowSkipped((s) => !s)}
+                >
+                  {showSkipped ? '▾' : '▸'} Skipped ({composite.skipped.length})
+                </button>
               )}
-            </section>
-          </aside>
+            </div>
+
+            {showSkipped && composite.skipped.length > 0 && (
+              <div className="nest-skipped-list">
+                {composite.skipped.slice(0, 60).map((sk, i) => (
+                  <div key={`${sk.entityId}-${i}`} className="nest-skipped-item">
+                    <span className="nest-skipped-type">{sk.entityType}</span>
+                    <span className="nest-skipped-layer">[{sk.layer}]</span>
+                    <span className="nest-skipped-reason">{sk.reason}</span>
+                  </div>
+                ))}
+                {composite.skipped.length > 60 && (
+                  <div className="nest-skipped-more">… and {composite.skipped.length - 60} more</div>
+                )}
+              </div>
+            )}
+          </section>
 
           {/* RIGHT PANE: Live KPI Bar + Interactive Sheet Preview */}
-          <main className="nest-preview-pane">
+          <section className="nest-preview-pane" aria-label="Nested Sheet Preview">
             {/* KPI Bar */}
             <div className="nest-kpi-bar">
               <div className="nest-kpi">
@@ -1500,7 +2755,7 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
                   </span>
                   <span>Rot: {hoveredPlacement.rotationDeg}°</span>
                   <span>
-                    Sheet Pos: ({hoveredPlacement.localX.toFixed(dimPrec)}, {hoveredPlacement.localY.toFixed(dimPrec)})
+                    Pos: ({hoveredPlacement.localX.toFixed(dimPrec)}, {hoveredPlacement.localY.toFixed(dimPrec)})
                   </span>
                   {hoveredPlacement.nestedInHole && <span className="nest-tag chained">Nested in Hole</span>}
                 </div>
@@ -1516,15 +2771,15 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
                         ? 'Nesting preview cancelled — click Re-Nest to run again.'
                         : previewInvalidReason === 'error'
                           ? 'Nesting failed — check settings or click Re-Nest to retry.'
-                          : extraction.parts.length === 0
-                            ? 'No nestable closed parts found. Draw closed shapes (or lines/arcs forming closed loops) and try again.'
+                          : composite.parts.length === 0
+                            ? 'Live sheet preview appears here automatically as soon as parts are added.'
                             : totalRequestedCopies === 0
-                              ? 'All parts are disabled — enable at least one part in the Parts list to nest.'
+                              ? 'All parts are disabled (Qty = 0) — set Qty >= 1 in the Parts sheet to nest.'
                               : 'Parts exceed usable sheet dimensions — try a larger sheet preset or smaller sheet margin.'}
                   </div>
                 </div>
               ) : (
-                <div className="nest-svg-scroller">
+                <div className="nest-svg-scroller" tabIndex={0} aria-label="2D Nesting Sheet Preview Viewport">
                   <svg
                     className={`nest-preview-svg ${!isPreviewFresh ? 'stale' : ''}`}
                     viewBox={svgScene.viewBox}
@@ -1533,7 +2788,7 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
                       height: `${Math.round(previewZoom * 100)}%`,
                     }}
                     role="img"
-                    aria-label="2D Nesting Sheet Preview"
+                    aria-label={`2D Nesting Preview: ${previewResult.placedCount} parts on ${previewResult.sheetsUsed} sheets`}
                   >
                     <defs>
                       <pattern
@@ -1560,10 +2815,10 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
                       const shPlacements = previewResult.placements.filter((pl) => pl.sheetIndex === sh.sheetIndex);
                       const labelFontSize = Math.max(shW, shH) * 0.022;
                       const dimFontSize = Math.max(shW, shH) * 0.017;
+                      const minReadableFont = Math.max(shW, shH) * 0.0075;
 
                       return (
                         <g key={sh.sheetIndex} transform={`translate(${shOffsetX.toFixed(svgDec)}, 0)`}>
-                          {/* Sheet Material Plate */}
                           <rect x={0} y={0} width={shW} height={shH} className="nest-svg-sheet-bg" />
                           <rect x={0} y={0} width={shW} height={shH} fill="url(#nestGridPat)" />
                           <rect
@@ -1577,7 +2832,6 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
                             vectorEffect="non-scaling-stroke"
                           />
 
-                          {/* Usable Margin Inner Boundary (strictly from previewResult.effectiveMargin) */}
                           {renderMargin > 0 && shW > renderMargin * 2 && shH > renderMargin * 2 && (
                             <rect
                               x={renderMargin}
@@ -1593,7 +2847,6 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
                             />
                           )}
 
-                          {/* Sheet Header & Dimensions */}
                           <text x={0} y={-labelFontSize * 0.65} fontSize={labelFontSize} className="nest-svg-sheet-title">
                             SHEET {sh.sheetIndex + 1} · {sh.placedCount} parts · {sh.utilizationPct.toFixed(1)}% used
                           </text>
@@ -1617,7 +2870,6 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
                             {shH.toFixed(dimPrec)} {doc.settings.units}
                           </text>
 
-                          {/* Placed Parts (theme-aware CSS colors, focusable for keyboard inspection) */}
                           {shPlacements.map((pl) => {
                             const colorIdx = partColorMap.get(pl.partId) ?? 0;
                             const isHi =
@@ -1628,30 +2880,27 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
                             const cy = shH - (pb.minY + pb.maxY) * 0.5;
                             const pw = pb.maxX - pb.minX;
                             const ph = pb.maxY - pb.minY;
-                            const partFontSize = Math.min(Math.max(shW, shH) * 0.018, Math.min(pw, ph) * 0.28);
-                            const showThisLabel =
-                              showPartLabels && partFontSize * previewZoom > Math.max(shW, shH) * 0.006;
+
+                            const fullLabel = `#${colorIdx + 1}${pl.rotationDeg !== 0 ? ` · ${pl.rotationDeg}°` : ''}`;
+                            const shortLabel = `#${colorIdx + 1}`;
+                            const maxBaseFont = Math.min(Math.max(shW, shH) * 0.018, ph * 0.28);
+                            const fullWidthFont = (pw * 0.84) / Math.max(1, fullLabel.length * 0.64);
+                            const shortWidthFont = (pw * 0.84) / Math.max(1, shortLabel.length * 0.64);
+                            const useFull = Math.min(maxBaseFont, fullWidthFont) * previewZoom >= minReadableFont;
+                            const labelText = useFull ? fullLabel : shortLabel;
+                            const partFontSize = Math.min(maxBaseFont, useFull ? fullWidthFont : shortWidthFont);
+                            const showThisLabel = showPartLabels && partFontSize * previewZoom >= minReadableFont;
 
                             return (
                               <g
                                 key={pl.placedEntityId}
-                                tabIndex={0}
-                                role="button"
-                                aria-label={`${pl.partLabel}, rotation ${pl.rotationDeg} degrees, sheet position ${pl.localX.toFixed(dimPrec)} by ${pl.localY.toFixed(dimPrec)}`}
+                                tabIndex={-1}
                                 className={`nest-svg-part nest-color-${colorIdx % PALETTE_COUNT} ${isHi ? 'highlighted' : ''}`}
                                 onMouseEnter={() => {
                                   setHoveredPartId(pl.partId);
                                   setHoveredPlacement(pl);
                                 }}
                                 onMouseLeave={() => {
-                                  setHoveredPartId(null);
-                                  setHoveredPlacement(null);
-                                }}
-                                onFocus={() => {
-                                  setHoveredPartId(pl.partId);
-                                  setHoveredPlacement(pl);
-                                }}
-                                onBlur={() => {
                                   setHoveredPartId(null);
                                   setHoveredPlacement(null);
                                 }}
@@ -1673,8 +2922,7 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
                                     fontSize={partFontSize}
                                     className="nest-svg-part-label"
                                   >
-                                    #{colorIdx + 1}
-                                    {pl.rotationDeg !== 0 ? ` · ${pl.rotationDeg}°` : ''}
+                                    {labelText}
                                   </text>
                                 )}
                               </g>
@@ -1687,7 +2935,7 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
                 </div>
               )}
             </div>
-          </main>
+          </section>
         </div>
 
         {/* Footer Action Bar */}
@@ -1698,8 +2946,9 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
           <div className="nest-footer-actions">
             <button
               type="button"
+              data-testid="nest-export-dxf-btn"
               className="mini-btn"
-              disabled={!isPreviewFresh || !previewResult || previewResult.placedCount === 0}
+              disabled={applyDisabled}
               onClick={handleExportSheetDxf}
               title="Download active sheet zeroed at (0, 0) as clean DXF"
             >
@@ -1707,8 +2956,9 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
             </button>
             <button
               type="button"
+              data-testid="nest-export-gcode-btn"
               className="mini-btn"
-              disabled={!isPreviewFresh || !previewResult || previewResult.placedCount === 0 || gcodeDisabledForAll}
+              disabled={applyDisabled || gcodeDisabledForAll}
               onClick={handleExportSheetGcode}
               title={
                 gcodeDisabledForAll
@@ -1718,17 +2968,17 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
             >
               Export G-Code
             </button>
-            <button type="button" className="mini-btn" onClick={() => onCloseRef.current()}>
+            <button type="button" className="mini-btn" onClick={() => requestClose(false)}>
               Cancel
             </button>
             <button
               type="button"
               data-testid="nest-apply-btn"
               className="mini-btn accent nest-apply-btn"
-              disabled={!isPreviewFresh || !previewResult || previewResult.placedCount === 0}
+              disabled={applyDisabled}
               onClick={handleApplyToDrawing}
             >
-              Apply {previewResult?.placedCount ?? 0} Part(s) to Drawing
+              {placedCount > 0 ? `Apply ${placedCount} Part(s) to Drawing` : 'Apply to Drawing'}
             </button>
           </div>
         </div>

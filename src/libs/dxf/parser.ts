@@ -2586,7 +2586,7 @@ function unitFromInsunitsCode(uCode: number): CadUnit | null {
 export function parseDxfWithStats(
   dxfText: string,
   fileName = 'Imported_DXF',
-): { doc: CadDocument; skippedCount: number; skippedTypes: string[] } {
+): { doc: CadDocument; skippedCount: number; skippedTypes: string[]; hasExplicitUnits: boolean } {
   if (!dxfText || !dxfText.trim()) {
     throw new Error(`Failed to parse DXF "${fileName}": file is empty.`);
   }
@@ -2691,7 +2691,11 @@ export function parseDxfWithStats(
         for (let k = 0; k < secPairs.length - 1; k++) {
           if (secPairs[k].code !== 9) continue;
           const varName = secPairs[k].value.toUpperCase();
-          const valStr = secPairs[k + 1].value;
+          // Skip Autodesk DXF group 999 comment pairs that may legally appear between a variable name and its value
+          let valIdx = k + 1;
+          while (valIdx < secPairs.length && secPairs[valIdx].code === 999) valIdx++;
+          if (valIdx >= secPairs.length || secPairs[valIdx].code === 9) continue;
+          const valStr = secPairs[valIdx].value;
           if (varName === '$INSUNITS') {
             const u = unitFromInsunitsCode(parseInt(valStr, 10));
             if (u) detectedUnits = u;
@@ -3492,12 +3496,21 @@ export function parseDxfWithStats(
     const matchedLayer = layersMap.get(headerClayer.toUpperCase());
     if (matchedLayer) doc.currentLayer = matchedLayer.name;
   }
+  const hasExplicitUnits = Boolean(
+    detectedUnits ||
+      (headerUserI4 === 0x4632 && headerUserI5 !== undefined && unitFromInsunitsCode(headerUserI5)) ||
+      headerLunits === 3 ||
+      headerLunits === 4 ||
+      headerMeasurement === 0 ||
+      headerMeasurement === 1,
+  );
   doc.blocks = blocks;
   doc.entities = entities;
   return {
     doc,
     skippedCount: skipped.count,
     skippedTypes: Array.from(skipped.types),
+    hasExplicitUnits,
   };
 }
 

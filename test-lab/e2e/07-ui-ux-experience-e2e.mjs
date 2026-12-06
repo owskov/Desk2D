@@ -669,10 +669,100 @@ export async function runUiUxExperienceSuite({ recordHistory = false, releaseCan
         await page.keyboard.press('Escape');
         await page.waitForFunction(() => !document.querySelector('.modal-card'), null, { timeout: 3000 });
 
+        // Audit Nesting Studio modal contrast & layout on BOTH empty AND populated 10-file grid (incl. Qty=0 disabled row, rotation override, inch unit badge, and 1280×720 Options popover!)
+        await submitCli(page, 'NEST');
+        await page.waitForSelector('[data-testid="nest-add-files-btn"]', { timeout: 4000 });
+        await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+
+        const makeContrastDxf = (w, h, insunits = 4) =>
+          [
+            '0', 'SECTION', '2', 'HEADER', '9', '$INSUNITS', '70', String(insunits), '0', 'ENDSEC',
+            '0', 'SECTION', '2', 'ENTITIES',
+            '0', 'LWPOLYLINE', '8', '0', '90', '4', '70', '1',
+            '10', '0', '20', '0', '10', String(w), '20', '0',
+            '10', String(w), '20', String(h), '10', '0', '20', String(h),
+            '0', 'ENDSEC', '0', 'EOF', '',
+          ].join('\n');
+
+        const files10 = Array.from({ length: 10 }, (_, idx) => ({
+          name: `ui_part_${String(idx + 1).padStart(2, '0')}.dxf`,
+          mimeType: 'application/dxf',
+          buffer: Buffer.from(makeContrastDxf(idx === 9 ? 4 : 120 + idx * 12, idx === 9 ? 2 : 75, idx === 9 ? 1 : 4), 'utf8'),
+        }));
+        await page.locator('[data-testid="nest-file-input"]').setInputFiles(files10);
+        await page.waitForSelector('[data-testid="nest-scope-files-only"]', { timeout: 10000 });
+        await page.locator('[data-testid="nest-scope-files-only"]').click();
+        await page.waitForFunction(
+          () => document.querySelectorAll('[data-testid="nest-part-row"]').length === 10,
+          null,
+          { timeout: 10000 },
+        );
+        // Set Row 0 to rotation override (0° Lock) and Row 1 to Qty=0 (disabled row contrast probe!)
+        await page.locator('[data-testid="nest-part-rot"][data-row="0"]').selectOption('0');
+        await page.locator('[data-testid="nest-part-qty"][data-row="1"]').fill('0');
+        await page.waitForFunction(
+          () => {
+            const btn = document.querySelector('[data-testid="nest-apply-btn"]');
+            return btn && !btn.disabled && /Apply 9 Part/i.test(btn.textContent || '');
+          },
+          null,
+          { timeout: 12000 },
+        );
+
+        const nestModal = await auditModalContrast(page, label, [
+          { name: 'nest_header_meta', sel: '.nest-studio-modal .nest-header-meta', min: 4.5 },
+          { name: 'nest_add_files_btn', sel: '.nest-studio-modal [data-testid="nest-add-files-btn"]', min: 4.5 },
+          { name: 'nest_grid_header', sel: '.nest-studio-modal .nest-grid-table thead th', min: 4.5 },
+          { name: 'nest_part_name', sel: '.nest-studio-modal .nest-part-name', min: 4.5 },
+          { name: 'nest_disabled_row_name', sel: '.nest-studio-modal .nest-grid-row.disabled .nest-part-name', min: 4.5 },
+          { name: 'nest_cell_input', sel: '.nest-studio-modal .nest-cell-input', min: 4.5 },
+          { name: 'nest_disabled_qty_input', sel: '.nest-studio-modal .nest-grid-row.disabled .nest-cell-input', min: 4.5 },
+          { name: 'nest_cell_select', sel: '.nest-studio-modal .nest-cell-select', min: 4.5 },
+          { name: 'nest_cell_select_overridden', sel: '.nest-studio-modal .nest-cell-select.overridden', min: 4.5 },
+          { name: 'nest_status_pill_ok', sel: '.nest-studio-modal .nest-status-pill.ok', min: 4.5 },
+          { name: 'nest_status_pill_muted', sel: '.nest-studio-modal .nest-status-pill.muted', min: 4.5 },
+          { name: 'nest_unit_tag', sel: '.nest-studio-modal .nest-tag.unit', min: 4.5 },
+          { name: 'nest_kpi_val', sel: '.nest-studio-modal .nest-kpi-val', min: 4.5 },
+          { name: 'nest_status_text', sel: '.nest-studio-modal .nest-status-text', min: 4.5 },
+        ]);
+
+        // Verify layout at 1280×720 with Options popover closed AND open (must never overflow or crush preview!)
+        const prevVp = page.viewportSize();
+        await page.setViewportSize({ width: 1280, height: 720 });
+        await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+        const checkNestLayout = () =>
+          page.evaluate(() => {
+            const modal = document.querySelector('.nest-studio-modal');
+            const partsPane = document.querySelector('.nest-parts-pane');
+            const previewPane = document.querySelector('.nest-preview-pane');
+            if (!modal || !partsPane || !previewPane) return 'Missing Nesting Studio split panes';
+            const mr = modal.getBoundingClientRect();
+            const pr = partsPane.getBoundingClientRect();
+            const vr = previewPane.getBoundingClientRect();
+            if (mr.width > window.innerWidth + 1 || mr.height > window.innerHeight + 1) {
+              return `Nesting modal overflows viewport: ${Math.round(mr.width)}x${Math.round(mr.height)}`;
+            }
+            if (pr.width < 340 || vr.width < 340 || vr.height < 360) {
+              return `Nesting panes cramped at 1280x720: parts=${Math.round(pr.width)}x${Math.round(pr.height)}, preview=${Math.round(vr.width)}x${Math.round(vr.height)}`;
+            }
+            return null;
+          });
+        const errClosed = await checkNestLayout();
+        if (errClosed) nestModal.failures.push(`${label}/nest_layout_1280_closed: ${errClosed}`);
+        await page.locator('[data-testid="nest-options-btn"]').click();
+        await page.waitForSelector('#nest-advanced-drawer', { timeout: 3000 });
+        const errOpen = await checkNestLayout();
+        if (errOpen) nestModal.failures.push(`${label}/nest_layout_1280_options: ${errOpen}`);
+        await page.keyboard.press('Escape'); // closes Options popover
+        await page.keyboard.press('Escape'); // triggers discard confirm bar (files loaded)
+        await page.keyboard.press('Escape'); // confirms close
+        await page.waitForFunction(() => !document.querySelector('.modal-card'), null, { timeout: 3000 });
+        if (prevVp) await page.setViewportSize(prevVp);
+
         return {
-          results: [...chrome.results, ...optModal.results, ...v4Modal.results],
-          failures: [...chrome.failures, ...optModal.failures, ...v4Modal.failures],
-          elementsChecked: chrome.elementsChecked + optModal.elementsChecked + v4Modal.elementsChecked,
+          results: [...chrome.results, ...optModal.results, ...v4Modal.results, ...nestModal.results],
+          failures: [...chrome.failures, ...optModal.failures, ...v4Modal.failures, ...nestModal.failures],
+          elementsChecked: chrome.elementsChecked + optModal.elementsChecked + v4Modal.elementsChecked + nestModal.elementsChecked,
         };
       };
 

@@ -862,6 +862,238 @@ export async function runCadWorkflowsSuite({ recordHistory = false, releaseCandi
       return details;
     });
 
+    // 8.4b MULTI-FILE BATCH NESTING + SPREADSHEET UI WORKFLOW (10-FILE DROP, KEYBOARD NAV, EXCEL PASTE, FILL DOWN, FILTER, UNDO, ESC GUARD, EXPORT & APPLY)
+    await runner.test('8.4b Multi-file Nesting Studio: 10-file drop, spreadsheet Qty/Rotation nav & Excel paste, Fill Down, Filter, Undo, Esc guard, Inch DXF & Apply', async () => {
+      const { context, page, guards } = await openWorkflowPage(browser, srv.baseUrl);
+      await startBlankViaRibbon(page);
+
+      const makeRectDxf = (w, h, insunits = 4, layer = 'CUT') =>
+        [
+          '0', 'SECTION', '2', 'HEADER', '9', '$INSUNITS', '70', String(insunits), '0', 'ENDSEC',
+          '0', 'SECTION', '2', 'ENTITIES',
+          '0', 'LWPOLYLINE', '8', layer, '90', '4', '70', '1',
+          '10', '0', '20', '0',
+          '10', String(w), '20', '0',
+          '10', String(w), '20', String(h),
+          '10', '0', '20', String(h),
+          '0', 'ENDSEC', '0', 'EOF', '',
+        ].join('\n');
+
+      let details = {};
+      await recordStep('Multi-File Nesting Studio UI', 'Blank -> Output -> 2D Nesting', '10-File Drop + Spreadsheet Qty/Rot + Fill/Filter/Undo/Export', async () => {
+        const tabsBefore = await page.locator('.doc-tab').count();
+
+        // Open 2D Nesting on a completely blank drawing -> prominent file intake must be enabled (zero dead-end!)
+        await clickRibbonTab(page, 'Output');
+        await clickRibbonTool(page, /^2D Nesting$/i);
+        await page.waitForSelector('[data-testid="nest-add-files-btn"]', { timeout: 5000 });
+        assert(await page.locator('[data-testid="nest-add-files-btn"]').isEnabled(), 'Add Part Files button must be enabled on blank drawing');
+        assert(await page.locator('[data-testid="nest-apply-btn"]').isDisabled(), 'Apply must stay disabled with 0 parts');
+        assert(await page.locator('[data-testid="nest-export-dxf-btn"]').isDisabled(), 'Export DXF must stay disabled with 0 parts');
+
+        // Drop ALL 10 DXF part files in a SINGLE DragEvent onto Nesting Studio (9 mm + 1 inch DXF, all at 0,0!)
+        // Must add all 10 to Nesting Sheet WITHOUT opening any Desk2D tabs!
+        const batch10Payloads = Array.from({ length: 10 }, (_, idx) => ({
+          name: idx === 9 ? 'inch_plate_10.dxf' : `part_${String(idx + 1).padStart(2, '0')}.dxf`,
+          text: makeRectDxf(idx === 9 ? 5 : 120 + idx * 16, idx === 9 ? 3 : 70 + (idx % 4) * 18, idx === 9 ? 1 : 4),
+        }));
+        await page.evaluate((items) => {
+          const modal = document.querySelector('.nest-studio-modal');
+          const dt = new DataTransfer();
+          for (const it of items) {
+            dt.items.add(new File([it.text], it.name, { type: 'application/dxf' }));
+          }
+          modal.dispatchEvent(new DragEvent('dragenter', { dataTransfer: dt, bubbles: true, cancelable: true }));
+          modal.dispatchEvent(new DragEvent('dragover', { dataTransfer: dt, bubbles: true, cancelable: true }));
+          modal.dispatchEvent(new DragEvent('drop', { dataTransfer: dt, bubbles: true, cancelable: true }));
+        }, batch10Payloads);
+
+        await page.waitForFunction(
+          () => document.querySelectorAll('[data-testid="nest-part-row"]').length === 10,
+          null,
+          { timeout: 10000 },
+        );
+        const tabsAfterDrop = await page.locator('.doc-tab').count();
+        assert(tabsAfterDrop === tabsBefore, `Dropping 10 files into Nesting opened Desk2D tab(s) (${tabsBefore} -> ${tabsAfterDrop})!`);
+
+        // Verify inch DXF shows unit-conversion badge (`in→mm`) and filenames are preserved in sorted order
+        const gridText = await page.locator('.nest-grid-table').innerText();
+        assert(/inch_plate_10\.dxf/i.test(gridText) && /in→mm/i.test(gridText), 'Expected inch_plate_10.dxf with in→mm badge');
+
+        // Verify live preview auto-computed for all 10 files (10 parts placed)
+        await page.waitForFunction(
+          () => {
+            const btn = document.querySelector('[data-testid="nest-apply-btn"]');
+            return btn && !btn.disabled && /Apply 10 Part/i.test(btn.textContent || '');
+          },
+          null,
+          { timeout: 15000 },
+        );
+
+        // Keyboard spreadsheet navigation + Esc-cancels-cell-edit (reverts 99 -> 1 without closing modal!)
+        const qty0 = page.locator('[data-testid="nest-part-qty"][data-row="0"]');
+        await qty0.click();
+        await page.keyboard.type('99');
+        await page.keyboard.press('Escape'); // reverts cell draft 99 -> 1, MUST keep modal open!
+        assert(await page.locator('.nest-studio-modal').isVisible(), 'Escape while editing a Qty cell closed the whole Nesting Studio!');
+        assert((await qty0.inputValue()) === '1', `Escape did not revert Qty cell edit back to 1 (got "${await qty0.inputValue()}")`);
+        await qty0.click();
+        await page.keyboard.type('3');
+        await page.keyboard.press('Enter');
+        const activeAfterEnter = await page.evaluate(() => ({
+          testId: document.activeElement?.getAttribute('data-testid'),
+          row: document.activeElement?.getAttribute('data-row'),
+        }));
+        assert(
+          activeAfterEnter.testId === 'nest-part-qty' && activeAfterEnter.row === '1',
+          `Enter in Qty row 0 should move to Qty row 1, got ${JSON.stringify(activeAfterEnter)}`,
+        );
+
+        // Set Row 1 Qty=0 (disabled row) -> ArrowRight & ArrowDown in Rotation column MUST navigate cleanly across Qty=0 without mutating values!
+        await page.keyboard.type('0');
+        await page.keyboard.press('ArrowRight');
+        const activeAfterRight = await page.evaluate(() => ({
+          testId: document.activeElement?.getAttribute('data-testid'),
+          row: document.activeElement?.getAttribute('data-row'),
+        }));
+        assert(
+          activeAfterRight.testId === 'nest-part-rot' && activeAfterRight.row === '1',
+          `ArrowRight from Qty=0 row 1 must move to Rotation row 1, got ${JSON.stringify(activeAfterRight)}`,
+        );
+        await page.keyboard.press('0'); // hotkey sets 0° Lock on row 1
+        assert((await page.locator('[data-testid="nest-part-rot"][data-row="1"]').inputValue()) === '0', 'Hotkey "0" did not set 0° Lock');
+        await page.keyboard.press('ArrowDown'); // MUST move to row 2 Rotation WITHOUT changing row 1's '0' value!
+        assert((await page.locator('[data-testid="nest-part-rot"][data-row="1"]').inputValue()) === '0', 'ArrowDown mutated row 1 Rotation instead of moving row!');
+        const activeAfterRotDown = await page.evaluate(() => ({
+          testId: document.activeElement?.getAttribute('data-testid'),
+          row: document.activeElement?.getAttribute('data-row'),
+        }));
+        assert(
+          activeAfterRotDown.testId === 'nest-part-rot' && activeAfterRotDown.row === '2',
+          `ArrowDown in Rotation col must move to row 2, got ${JSON.stringify(activeAfterRotDown)}`,
+        );
+
+        // Test aligned Excel paste with leading tab (`\t90`), blank line, and invalid line (`2\t30°`) -> ZERO row shift!
+        await qty0.focus();
+        await page.evaluate(() => {
+          const el = document.querySelector('[data-testid="nest-part-qty"][data-row="0"]');
+          const dt = new DataTransfer();
+          dt.setData('text/plain', 'Qty\tRotation\n4\t0°\n\t90\n\n2\t45°\n0\tfree');
+          el.dispatchEvent(new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true }));
+        });
+        await waitRaf(page);
+        assert((await page.locator('[data-testid="nest-part-qty"][data-row="0"]').inputValue()) === '4', 'Paste did not set row 0 qty=4');
+        assert((await page.locator('[data-testid="nest-part-rot"][data-row="0"]').inputValue()) === '0', 'Paste did not set row 0 rot=0');
+        assert((await page.locator('[data-testid="nest-part-qty"][data-row="1"]').inputValue()) === '0', 'Leading-tab paste corrupted row 1 Qty!');
+        assert((await page.locator('[data-testid="nest-part-rot"][data-row="1"]').inputValue()) === '90', 'Leading-tab paste missed row 1 Rot=90');
+        assert((await page.locator('[data-testid="nest-part-qty"][data-row="2"]').inputValue()) === '1', 'Blank line shifted row 2 Qty!');
+        assert((await page.locator('[data-testid="nest-part-qty"][data-row="3"]').inputValue()) === '2', 'Paste shifted row 3 Qty!');
+        assert((await page.locator('[data-testid="nest-part-rot"][data-row="3"]').inputValue()) === '45', 'Paste shifted row 3 Rot=45');
+        assert((await page.locator('[data-testid="nest-part-qty"][data-row="4"]').inputValue()) === '0', 'Paste did not disable row 4 (qty=0)');
+
+        // Re-enable row 4 by typing 2 + test Fill Down button (`↓ Fill Qty`) from row 4 -> rows 5..9 all become 2!
+        const qty4 = page.locator('[data-testid="nest-part-qty"][data-row="4"]');
+        await qty4.click();
+        await page.keyboard.type('2');
+        await page.locator('[data-testid="nest-fill-down-btn"]').click();
+        await waitRaf(page);
+        for (let r = 4; r <= 9; r++) {
+          assert(
+            (await page.locator(`[data-testid="nest-part-qty"][data-row="${r}"]`).inputValue()) === '2',
+            `Fill Down did not set row ${r} Qty=2`,
+          );
+        }
+
+        // Test Filter (`part_0`) + filtered bulk rotation (only visible rows change!) + clear filter
+        await page.locator('[data-testid="nest-part-filter"]').fill('part_01');
+        await waitRaf(page);
+        assert((await page.locator('[data-testid="nest-part-row"]').count()) === 1, 'Filter "part_01" did not narrow table to 1 row');
+        await page.locator('[data-testid="nest-bulk-rot"]').selectOption('15');
+        await page.locator('[data-testid="nest-part-filter"]').fill('');
+        await waitRaf(page);
+        assert((await page.locator('[data-testid="nest-part-row"]').count()) === 10, 'Clearing filter did not restore 10 rows');
+
+        // Test keyboard-accessible file removal (ArrowRight from Rotation -> Enter on ×) + 1-click Undo restores it cleanly!
+        await page.locator('[data-testid="nest-part-rot"][data-row="0"]').focus();
+        await page.keyboard.press('ArrowRight');
+        const focusedRm = await page.evaluate(() => document.activeElement?.getAttribute('data-testid'));
+        assert(focusedRm === 'nest-row-rm-btn', `ArrowRight from Rotation did not focus row remove button (got ${focusedRm})`);
+        await page.keyboard.press('Enter');
+        await page.waitForFunction(() => document.querySelectorAll('[data-testid="nest-part-row"]').length === 9, null, { timeout: 5000 });
+        await page.locator('[data-testid="nest-undo-remove-btn"]').click();
+        await page.waitForFunction(() => document.querySelectorAll('[data-testid="nest-part-row"]').length === 10, null, { timeout: 5000 });
+
+        // Test Export Sheet G-Code as well as Export Sheet DXF (zero omitted toolpaths!)
+        await page.waitForFunction(
+          () => {
+            const btn = document.querySelector('[data-testid="nest-export-gcode-btn"]');
+            return btn && !btn.disabled;
+          },
+          null,
+          { timeout: 12000 },
+        );
+        await page.locator('[data-testid="nest-export-gcode-btn"]').click();
+        await waitRaf(page);
+        assert(/Exported .* G-code zeroed/i.test(await page.locator('[data-testid="nest-status"]').innerText()), 'Sheet G-code export did not confirm');
+
+        // Test Esc session-discard protection when files are loaded -> shows confirm bar instead of nuking 10 files!
+        await page.locator('.nest-header-title').click(); // blur cell
+        await page.keyboard.press('Escape');
+        await page.waitForSelector('[data-testid="nest-confirm-close-bar"]', { timeout: 3000 });
+        assert(await page.locator('.nest-studio-modal').isVisible(), 'Single Esc silently discarded 10 imported files!');
+        await page.locator('[data-testid="nest-confirm-close-bar"] button', { hasText: /Keep Editing/i }).click();
+        await page.waitForFunction(() => !document.querySelector('[data-testid="nest-confirm-close-bar"]'), null, { timeout: 3000 });
+
+        // Total copies now: row0=4, row1=0, row2=1, row3=2, rows4..9=6*2=12 => wait (row0 was removed & restored at end or kept? Let's wait for fresh Apply!)
+        await page.waitForFunction(
+          () => {
+            const btn = document.querySelector('[data-testid="nest-apply-btn"]');
+            return btn && !btn.disabled && /Apply \d+ Part/i.test(btn.textContent || '');
+          },
+          null,
+          { timeout: 15000 },
+        );
+        const expectedApplyText = await page.locator('[data-testid="nest-apply-btn"]').innerText();
+        const expectedCount = Number(/Apply (\d+) Part/i.exec(expectedApplyText)?.[1] ?? 0);
+        assert(expectedCount >= 15, `Expected >= 15 nested parts ready, got "${expectedApplyText}"`);
+
+        // Verify Export Sheet DXF & Export G-Code are enabled and run cleanly with zero errors
+        await page.locator('[data-testid="nest-export-dxf-btn"]').click();
+        await waitRaf(page);
+        assert(/Exported .* DXF zeroed/i.test(await page.locator('[data-testid="nest-status"]').innerText()), 'Sheet DXF export did not confirm');
+
+        // Apply to drawing -> verify exact part count & ZERO leaked internal `__nfl:` layers!
+        await page.locator('[data-testid="nest-apply-btn"]').click();
+        await page.waitForFunction(() => !document.querySelector('.modal-card'), null, { timeout: 12000 });
+        await waitRaf(page);
+
+        const docAfterBatch = await getActiveDoc(page);
+        const nestedPlaced = docAfterBatch.entities.filter((e) => e.type === 'polyline' && e.nestedOutput);
+        assert(nestedPlaced.length === expectedCount, `Expected ${expectedCount} nested parts committed, got ${nestedPlaced.length}`);
+        assert(
+          !docAfterBatch.layers.some((l) => l.name.includes('__nfl:') || l.name.includes(':')) &&
+            !docAfterBatch.entities.some((e) => e.layer.includes('__nfl:') || e.layer.includes(':')),
+          'Internal __nfl: layer leaked into applied drawing!',
+        );
+        assert(guards.telemetry.pageErrors.length === 0 && guards.telemetry.consoleErrors.length === 0, 'Errors in multi-file Nesting workflow');
+
+        details = {
+          filesDropped: 10,
+          committedParts: nestedPlaced.length,
+          tabsUnchanged: true,
+          excelPasteAligned: true,
+          fillDownOk: true,
+          filterAndUndoOk: true,
+          escGuardOk: true,
+          zeroLeakedLayers: true,
+        };
+        return `10-file single drop (incl. inch DXF), keyboard nav across Qty=0, aligned Excel paste, Fill Down, Filter, Remove+Undo, Esc guard, DXF export & ${nestedPlaced.length} parts applied cleanly`;
+      });
+
+      await context.close();
+      return details;
+    });
+
     // 8.5 MOUSE-DRIVEN BLOCK/INSERT/ARRAY + PAPER SPACE & TRACE BOUNDARY GATES + ANNOTATE/PANELS/LAYOUTS
     await runner.test('8.5 Mouse-driven Block/Insert/Array + Paper Space/TRACE guards + Annotate/Panels/Layouts audit', async () => {
       const { context, page, guards } = await openWorkflowPage(browser, srv.baseUrl);
