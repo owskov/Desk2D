@@ -1059,6 +1059,9 @@ export function updateAssociativeArray(
 ): { doc: CadDocument; itemCount: number; error?: string } {
   const members = doc.entities.filter((e) => e.arrayMeta?.arrayId === arrayId);
   if (members.length === 0) return { doc, itemCount: 0 };
+  if (members.some((e) => isEntityLocked(e, doc))) {
+    return { doc, itemCount: members.length, error: 'This array is on a locked layer. Nothing was changed — unlock the layer first (Layers panel), then edit the array.' };
+  }
   const oldMeta = members[0].arrayMeta!;
   const meta: AssociativeArrayMeta = { ...oldMeta, ...patch, arrayId };
   const remaining = doc.entities.filter((e) => e.arrayMeta?.arrayId !== arrayId);

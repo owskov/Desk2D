@@ -452,6 +452,17 @@ describe('Power Edit — council round 5 fixes', () => {
     expect(startCommand('NCOPY', doc3, new Set(['xr'])).nextState?.mode).toBe('BASE');
   });
 
+  it('ARRAYEDIT refuses an array on a locked layer before the dialog opens', () => {
+    const doc = doc0();
+    doc.layers.push({ ...doc.layers[0], name: 'LOCKED', locked: true });
+    const meta = { arrayId: 'arr_k', kind: 'rect' as const, rows: 1, cols: 2, rowSpacing: 10, colSpacing: 50, sourceIds: ['k0'] };
+    add(doc, { id: 'k0', type: 'circle', layer: 'LOCKED', center: pt(0, 0), radius: 1, arrayMeta: meta } as never);
+    add(doc, { id: 'k1', type: 'circle', layer: 'LOCKED', center: pt(50, 0), radius: 1, arrayMeta: meta } as never);
+    const out = updateAssociativeArray(doc, 'arr_k', { cols: 3 });
+    expect(out.error).toMatch(/locked layer/);
+    expect(out.doc).toBe(doc);
+  });
+
   it('SPLINEDIT stays fast on long splines (384 fit points)', () => {
     const pts = Array.from({ length: 384 }, (_, i) => pt(i * 10, Math.sin(i * 0.7) * 30));
     const sp = { ...makeBaseProps(doc0()), id: 'long', type: 'spline', mode: 'fit', closed: false, points: pts } as unknown as SplineEntity;
