@@ -264,6 +264,9 @@ export default {
 
       await recordStep('JSRUN (JavaScript)', 'Script Console', 'Sandbox boundary: opaque origin + no network/import/eval/storage', async () => {
         const appScript = await page.evaluate(() => document.querySelector('script[type="module"][src]')?.src ?? '');
+        // The frame's own script is the one URL its policy allows; CSP ignores the query string, so the worker's
+        // own script-src 'none' must still stop it (council R2).
+        const frameScript = await page.evaluate(() => new URL('js-macro-frame.js', document.baseURI).href);
         assert(appScript, 'App module script not found');
         const probe = [
           'const r = {};',
@@ -271,6 +274,7 @@ export default {
           'for (const n of ["fetch","XMLHttpRequest","WebSocket","indexedDB","caches","importScripts","localStorage","document","window","postMessage","navigator"]) if (typeof globalThis[n] !== "undefined") r[n] = typeof globalThis[n];',
           `try { await import(${JSON.stringify(appScript + '?leak-same')}); r.same = "LOADED"; } catch (e) { r.same = "blocked"; }`,
           'try { await import("https://example.com/leak.js"); r.cross = "LOADED"; } catch (e) { r.cross = "blocked"; }',
+          `try { await import(${JSON.stringify(frameScript + '?leak-frame')}); r.frame = "LOADED"; } catch (e) { r.frame = "blocked"; }`,
           'try { (function () {}).constructor("return 1")(); r.eval = "ALLOWED"; } catch (e) { r.eval = "blocked"; }',
           'cad.log("PROBE " + JSON.stringify(r));',
         ].join('\n');
@@ -278,7 +282,7 @@ export default {
         await run();
         await waitOut(page, /PROBE \{/, 12000);
         const res = JSON.parse(/PROBE (\{.*?\})/.exec(await out(page))[1]);
-        assert(JSON.stringify(res) === JSON.stringify({ origin: 'opaque', same: 'blocked', cross: 'blocked', eval: 'blocked' }), `Sandbox boundary broken: ${JSON.stringify(res)}`);
+        assert(JSON.stringify(res) === JSON.stringify({ origin: 'opaque', same: 'blocked', cross: 'blocked', frame: 'blocked', eval: 'blocked' }), `Sandbox boundary broken: ${JSON.stringify(res)}`);
         // Breaking out of the wrapper (council R1 finding) must not give more power: the prelude refuses or the
         // frame policy still blocks everything; the drawing stays unchanged.
         const before = (await doc(page)).entities.length;
@@ -291,14 +295,14 @@ export default {
         assert(leakTraffic.responses.length === 0, `Sandbox reached the network: ${leakTraffic.responses.join(', ')}`);
         const notCsp = leakTraffic.failures.filter((f) => !/BLOCKED_BY_CSP|csp/i.test(f));
         assert(notCsp.length === 0, `Sandbox requests failed for a reason other than CSP: ${notCsp.join(', ')}`);
-        return 'Opaque origin; same-origin + cross-origin import(), eval and all storage/network globals blocked; breakout refused; 0 requests';
+        return 'Opaque origin; same-origin, cross-origin and frame-script import(), eval and all storage/network globals blocked; breakout refused; 0 requests';
       });
 
       await recordStep('JSRUN (JavaScript)', 'Script Console', 'Esc cancels a runaway macro; 20 runs in a row', async () => {
         await editor.fill('while (true) {}\n');
-        await run();
+        await run(); // mouse click: the Run button is disabled while busy, so focus is not in the editor
         await page.waitForSelector('[data-testid="script-console"] .btn-secondary', { timeout: 3000 });
-        await editor.press('Escape');
+        await page.keyboard.press('Escape');
         await waitOut(page, /Macro cancelled/);
         assert((await page.locator('[data-testid="script-console"]').count()) === 1, 'First Esc cancels the macro, it does not close the console');
         assert((await page.locator('iframe[data-desk2d-macro-sandbox]').count()) === 0, 'Sandbox frame must be destroyed after cancel');
@@ -308,7 +312,7 @@ export default {
           await waitOut(page, /JavaScript finished/);
         }
         assert((await page.locator('iframe[data-desk2d-macro-sandbox]').count()) === 0, 'Sandbox frames leaked');
-        return 'Esc stops an endless loop at once; 20 consecutive runs without leaks';
+        return 'Esc (after a mouse click on Run) stops an endless loop at once; 20 consecutive runs without leaks';
       });
 
       await recordStep('JSRUN (JavaScript)', 'Command line JSRUN + Esc', 'Opens JS tab without Studio; Esc closes console, code kept', async () => {

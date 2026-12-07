@@ -238,7 +238,7 @@ describe('council round 1 — sandbox hardening', () => {
     expect(dirs['script-src']).toBe(url);
     expect(dirs['worker-src']).toBe('blob:');
     expect(csp).not.toMatch(/unsafe-eval|unsafe-inline|\*/);
-    expect(macroFrameCsp("https://x.test/a;b.js")).toContain("script-src 'self'");
+    expect(macroFrameCsp("https://x.test/a;b.js")).toContain("script-src 'none'");
   });
 
   it('fails closed when a capability survives as a non-configurable accessor on the prototype chain', async () => {
@@ -321,5 +321,57 @@ describe('council round 1 — sandbox hardening', () => {
     const out = tryApplyJsPluginDelta(live, res, doc);
     expect(out.applied).toBe(false);
     expect(out.conflictReason).toMatch(/locked layer/);
+  });
+});
+
+describe('council round 2 — fixes', () => {
+  it('a hoisted function named like a built-in never runs with the unstripped scope', async () => {
+    const { doc } = docWithHoles();
+    const code = [
+      "function Set() { __probe.hijack = 'Set'; return {}; }",
+      "function Map() { __probe.hijack = 'Map'; return {}; }",
+      "function String() { __probe.hijack = 'String'; return ''; }",
+      "cad.log('ok');",
+    ].join('\n');
+    const run = await runInFakeWorker(code, doc);
+    expect(run.leakedProbe).toEqual({});
+  });
+
+  it('the same object listed twice in one operation is changed once', () => {
+    const { doc, holeIds } = docWithHoles();
+    const res = applyMacroOps(doc, [{ op: 'translate', ids: [holeIds[0], holeIds[0]], dx: 5, dy: 0 }]);
+    expect(res.ok).toBe(true);
+    expect((res.modifiedEntities![0] as { center: { x: number } }).center.x).toBe(40);
+    const del = applyMacroOps(doc, [{ op: 'delete', ids: [holeIds[1], holeIds[1]] }]);
+    expect(del.ok).toBe(true);
+  });
+
+  it('bounds the total transform work of a run', () => {
+    const { doc } = docWithHoles();
+    const poly = { op: 'add', tmp: 'new:p', kind: 'polyline', points: Array.from({ length: 20000 }, (_, i) => ({ x: i, y: 0 })) };
+    const moves = Array.from({ length: 150 }, () => ({ op: 'translate', ids: ['new:p'], dx: 1, dy: 0 }));
+    expect(applyMacroOps(doc, [poly, ...moves]).error).toMatch(/too much geometry/);
+  });
+
+  it('reuses an existing layer case-insensitively and refuses frozen/off layers', () => {
+    const { doc } = docWithHoles();
+    doc.layers.push({ name: 'WALLS', color: '#00ff00', linetype: 'CONTINUOUS', lineweight: 0.5, visible: true, frozen: false, locked: false, printable: true } as never);
+    doc.layers.push({ name: 'HIDDEN', color: '#00ff00', linetype: 'CONTINUOUS', lineweight: 0.5, visible: true, frozen: true, locked: false, printable: true } as never);
+    doc.layers.push({ name: 'OFF', color: '#00ff00', linetype: 'CONTINUOUS', lineweight: 0.5, visible: false, frozen: false, locked: false, printable: true } as never);
+    const res = applyMacroOps(doc, [{ op: 'add', kind: 'line', layer: 'walls', x1: 0, y1: 0, x2: 1, y2: 1 }]);
+    expect(res.ok).toBe(true);
+    expect(res.addedEntities![0].layer).toBe('WALLS');
+    expect(res.addedLayers ?? []).toEqual([]);
+    expect(applyMacroOps(doc, [{ op: 'add', kind: 'line', layer: 'hidden', x1: 0, y1: 0, x2: 1, y2: 1 }]).error).toMatch(/frozen/);
+    expect(applyMacroOps(doc, [{ op: 'add', kind: 'line', layer: 'OFF', x1: 0, y1: 0, x2: 1, y2: 1 }]).error).toMatch(/turned off/);
+  });
+
+  it('never applies a result while Paper Space is active', () => {
+    const { doc, holeIds } = docWithHoles();
+    const res = applyMacroOps(doc, [{ op: 'translate', ids: [holeIds[0]], dx: 1, dy: 0 }]);
+    const live = { ...doc, activeSpace: 'paper' } as CadDocument;
+    const out = tryApplyJsPluginDelta(live, res, doc);
+    expect(out.applied).toBe(false);
+    expect(out.conflictReason).toMatch(/Paper Space/);
   });
 });

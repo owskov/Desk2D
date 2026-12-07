@@ -972,6 +972,34 @@ export const App: React.FC = () => {
     if (!lines || lines.length === 0) return;
     setLogs((prev) => [...prev.slice(-500), ...lines]);
   }, []);
+  // Turning Scripts & Macros on mid-session loads the startup LISP files into the open drawings
+  // (makeFreshTab only does it for drawings opened while the group was already on).
+  const prevScriptingEnabled = useRef(scriptingEnabled);
+  useEffect(() => {
+    const was = prevScriptingEnabled.current;
+    prevScriptingEnabled.current = scriptingEnabled;
+    if (!scriptingEnabled || was) return;
+    const loaded = new Map<string, ReturnType<typeof loadStartupLisp>>();
+    const errors: string[] = [];
+    for (const t of tabs) {
+      const startup = loadStartupLisp(t.doc);
+      loaded.set(t.tabId, startup);
+      for (const e of startup.errors) if (!errors.includes(e)) errors.push(e);
+    }
+    setTabs((prev) =>
+      prev.map((t) => {
+        const startup = loaded.get(t.tabId);
+        if (!startup || Object.keys(startup.commands).length === 0) return t;
+        const env = new Map(startup.env);
+        t.lispEnv.forEach((v, k) => env.set(k, v)); // what the user defined in this session wins
+        return { ...t, lispCommands: { ...startup.commands, ...t.lispCommands }, lispEnv: env };
+      }),
+    );
+    if (errors.length) {
+      appendLogs(errors.map((e) => `Startup LISP not loaded — ${e}. Fix it in Scripts & Macros (Tools → LISP) or untick "Load in every drawing".`));
+    }
+  }, [scriptingEnabled, tabs, appendLogs]);
+
   useEffect(() => {
     if (pendingStartupLispErrors.length === 0) return;
     const lines = pendingStartupLispErrors.splice(0).map((e) => `Startup LISP not loaded — ${e}. Fix it in Scripts & Macros (Tools → LISP) or untick "Load in every drawing".`);
@@ -3863,7 +3891,8 @@ export const App: React.FC = () => {
       const lookupLisp = (k: string) => currentTab.lispCommands[k] ?? currentTab.lispCommands[`C:${k}`];
       // A user alias may point at a LISP command (e.g. NR -> NUMMERER).
       const aliasTarget = fromCli ? effectiveAliases?.[lispCmdKey]?.toUpperCase().replace(/^C:/, '') : undefined;
-      const registeredLisp = fromCli ? (lookupLisp(lispCmdKey) ?? (aliasTarget ? lookupLisp(aliasTarget) : undefined)) : undefined;
+      // Preview group off → LISP commands are dormant (they come back when Scripts & Macros is turned on again).
+      const registeredLisp = fromCli && scriptingEnabled ? (lookupLisp(lispCmdKey) ?? (aliasTarget ? lookupLisp(aliasTarget) : undefined)) : undefined;
       if (registeredLisp) {
         clearRibbonHighlight();
         if (doc.activeSpace !== 'model' && !currentTab.beditSession) {
@@ -6386,7 +6415,7 @@ export const App: React.FC = () => {
           />
         )}
 
-        {scriptConsole.open && (
+        {scriptingEnabled && scriptConsole.open && (
           <ScriptConsolePanel
             lang={scriptConsole.lang}
             onLangChange={(lang) => setScriptConsole((c) => ({ ...c, lang }))}

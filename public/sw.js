@@ -64,7 +64,9 @@ function isFree2dCadAssetPath(pathname, scopePath) {
   if (isFree2dCadAppShellPath(pathname, scopePath)) return true;
   if (
     pathname === `${scopePath}favicon.svg` ||
-    pathname === `${scopePath}manifest.webmanifest`
+    pathname === `${scopePath}manifest.webmanifest` ||
+    // JSRUN sandbox frame bootstrap (loaded by an opaque-origin srcdoc frame; must work offline too)
+    pathname === `${scopePath}js-macro-frame.js`
   ) {
     return true;
   }

@@ -62,6 +62,14 @@
   Cache-Control: no-cache, no-store, must-revalidate
   CDN-Cache-Control: no-store
 
+# The JSRUN sandbox frame (an opaque-origin <iframe sandbox="allow-scripts">) loads this one static, public
+# GPL script. An opaque origin is "cross-origin" to everything, so this file alone must allow cross-origin
+# loading; it contains no data and is not fingerprinted, so it is revalidated instead of cached forever.
+/app/js-macro-frame.js
+  ! Cross-Origin-Resource-Policy
+  Cross-Origin-Resource-Policy: cross-origin
+  Cache-Control: no-cache
+
 /app/assets/*
   Cache-Control: public, max-age=31536000, immutable
 

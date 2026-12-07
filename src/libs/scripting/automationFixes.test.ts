@@ -164,8 +164,16 @@ describe('council round 1 — result summary counts every kind of change', async
     const after = { ...before, entities: before.entities.slice(1).map((e, i) => (i === 0 ? { ...e } : e)) };
     after.entities.push({ ...before.entities[0], id: 'n1' });
     const d = diffDrawing(before, after);
-    expect(d).toEqual({ created: ['n1'], changed: 1, deleted: 1 });
+    expect(d).toEqual({ created: ['n1'], changed: 1, changedIds: [after.entities[0].id], deleted: 1, layers: 0 });
     expect(describeDrawingDiff({ created: 1, changed: 1, deleted: 1 })).toBe('1 new object, 1 changed, 1 deleted');
     expect(describeDrawingDiff({ created: 0, changed: 0, deleted: 0 })).toBe('no drawing changes');
+  });
+});
+
+describe('council round 2 — startup files without browser storage', () => {
+  it('reports that saving is impossible instead of pretending it worked', () => {
+    const res = upsertStartupLisp('a.lsp', '(defun c:a () (princ))', null);
+    expect(res.ok).toBe(false);
+    expect(res.error).toMatch(/does not allow saving/);
   });
 });

@@ -56,8 +56,10 @@ export function writeStartupLisp(files: StartupLispFile[], storage: StorageLike 
   const total = files.reduce((s, f) => s + f.code.length, 0);
   if (files.length > MAX_FILES) return { ok: false, files, error: `At most ${MAX_FILES} startup files.` };
   if (total > MAX_TOTAL_CHARS) return { ok: false, files, error: `Startup files may hold at most ${MAX_TOTAL_CHARS / 1024} KB in total.` };
+  // No storage (private window, blocked site data): say so instead of pretending the file was saved.
+  if (!storage) return { ok: false, files, error: 'This browser does not allow saving startup files (site data is blocked or private browsing is on).' };
   try {
-    storage?.setItem(LISP_STARTUP_STORAGE_KEY, JSON.stringify(files));
+    storage.setItem(LISP_STARTUP_STORAGE_KEY, JSON.stringify(files));
     return { ok: true, files };
   } catch {
     return { ok: false, files, error: 'This browser does not allow saving startup files.' };

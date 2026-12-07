@@ -38,7 +38,7 @@ export interface ScriptConsolePanelProps {
   onCommitDoc: (
     patch: (d: CadDocument) => CadDocument,
     pushUndo?: boolean,
-    opts?: { preFinalized?: boolean; onOutcome?: (applied: boolean) => void },
+    opts?: { preFinalized?: boolean; onOutcome?: (applied: boolean, rejected?: boolean, finalDoc?: CadDocument) => void },
   ) => void;
   onLog: (lines: string[]) => void;
   onRegisterLispCommands: (cmds: Record<string, string>, nextEnv: Map<string, unknown>) => void;
@@ -126,21 +126,26 @@ function lineRange(code: string, line: number): [number, number] {
 export interface DrawingDiff {
   created: string[];
   changed: number;
+  /** Ids of existing objects that changed (moved, rotated, edited…). */
+  changedIds: string[];
   deleted: number;
+  layers: number;
 }
 
 /** What a run did to the drawing (new, changed and deleted objects). */
 export function diffDrawing(before: CadDocument, after: CadDocument): DrawingDiff {
   const prev = new Map(before.entities.map((e) => [e.id, e]));
   const created: string[] = [];
-  let changed = 0;
+  const changedIds: string[] = [];
   for (const e of after.entities) {
     const old = prev.get(e.id);
     if (!old) created.push(e.id);
-    else if (old !== e) changed++;
+    else if (old !== e) changedIds.push(e.id);
     prev.delete(e.id);
   }
-  return { created, changed, deleted: prev.size };
+  const hadLayer = new Set(before.layers.map((l) => l.name));
+  const layers = after.layers.filter((l) => !hadLayer.has(l.name)).length;
+  return { created, changed: changedIds.length, changedIds, deleted: prev.size, layers };
 }
 
 export function describeDrawingDiff(d: { created: number; changed: number; deleted: number; layers?: number }): string {
@@ -182,6 +187,24 @@ export const ScriptConsolePanel: React.FC<ScriptConsolePanelProps> = (props) => 
       jsAbortRef.current?.abort();
     };
   }, []);
+  // Keyboard first: the editor gets focus when the console opens, so Esc / Ctrl+Enter work at once.
+  useEffect(() => {
+    taRef.current?.focus({ preventScroll: true });
+  }, []);
+  // While a macro runs, Esc cancels it wherever focus is (also after a mouse click on Run disabled the button).
+  const cancelRef = useRef<() => void>(() => undefined);
+  useEffect(() => {
+    if (!jsBusy) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return;
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      cancelRef.current();
+    };
+    window.addEventListener('keydown', onKey, true);
+    return () => window.removeEventListener('keydown', onKey, true);
+  }, [jsBusy]);
+
   const switchLang = (l: ScriptLang) => {
     if (l === lang) return;
     setOutput([]);
@@ -222,8 +245,9 @@ export const ScriptConsolePanel: React.FC<ScriptConsolePanelProps> = (props) => 
     return `Paper Space is active ("${layoutName}"): scripts change Model Space geometry. Switch to Model Space (click "Model" or type MSPACE) and run again.`;
   };
 
-  const finishRun = (changedDrawing: boolean, revealDoc: CadDocument, created: string[]) => {
-    if (created.length) props.onRevealEntities(revealDoc, created);
+  /** Show the result: bring new AND changed objects into view, and step aside on narrow screens. */
+  const finishRun = (changedDrawing: boolean, revealDoc: CadDocument, touched: string[]) => {
+    if (touched.length) props.onRevealEntities(revealDoc, touched);
     // Phones / narrow windows: the dock overlays the canvas, so step aside to show the result.
     if (changedDrawing && typeof window !== 'undefined' && window.innerWidth <= 720) {
       props.onLog(['Script console closed to show the result — your code is kept (Tools → LISP / Run Script / JS Macro).']);
@@ -276,7 +300,7 @@ export const ScriptConsolePanel: React.FC<ScriptConsolePanelProps> = (props) => 
     setOutput(lines);
     if (!codeOverride) setNewCommands(registered);
     props.onLog(lines.map((l) => l.text));
-    finishRun(res.doc !== doc, res.doc, diff.created);
+    finishRun(res.doc !== doc, res.doc, [...diff.created, ...diff.changedIds]);
   };
 
   /** "Run NAME" button: runs the new LISP command right here, with its output and result in the console. */
@@ -310,7 +334,9 @@ export const ScriptConsolePanel: React.FC<ScriptConsolePanelProps> = (props) => 
     const diff = diffDrawing(doc, res.doc);
     if (res.error) {
       reportError(`${res.error}${res.commandsExecuted ? ` (${res.commandsExecuted} command(s) ran before the error)` : ''}`, res.logs.slice(-6));
-      if (diff.created.length) props.onRevealEntities(res.doc, diff.created);
+      // Partial result before the error: show it (the dock stays open so the error can be read).
+      const touched = [...diff.created, ...diff.changedIds];
+      if (touched.length) props.onRevealEntities(res.doc, touched);
       return;
     }
     const lines: OutputLine[] = [
@@ -320,7 +346,7 @@ export const ScriptConsolePanel: React.FC<ScriptConsolePanelProps> = (props) => 
     setOutput(lines);
     setNewCommands([]);
     props.onLog([lines[0].text]);
-    finishRun(res.doc !== doc, res.doc, diff.created);
+    finishRun(res.doc !== doc, res.doc, [...diff.created, ...diff.changedIds]);
   };
 
   const runJs = () => {
@@ -355,18 +381,25 @@ export const ScriptConsolePanel: React.FC<ScriptConsolePanelProps> = (props) => 
           layers: res.addedLayers?.length ?? 0,
         };
         const changedDrawing = counts.created + counts.changed + counts.deleted + counts.layers > 0;
-        // A read-only macro (e.g. only cad.log) must not dirty the drawing or add an empty undo step.
-        if (changedDrawing) {
-          props.onCommitDoc((d) => applyJsPluginDelta(d, res, snapDoc), true, {
-            onOutcome: (applied) => {
-              if (!applied && mountedRef.current) reportError('Macro result discarded because the drawing changed while it ran.');
-            },
-          });
-        }
         const summary = `JavaScript finished: ${describeDrawingDiff(counts)}.`;
-        setOutput([...res.logs.map((t) => ({ kind: 'info' as const, text: t })), { kind: 'ok', text: summary }]);
-        props.onLog([summary]);
-        finishRun(changedDrawing, check.doc, res.createdIds);
+        const succeed = (resultDoc: CadDocument) => {
+          if (mountedRef.current) setOutput([...res.logs.map((t) => ({ kind: 'info' as const, text: t })), { kind: 'ok', text: summary }]);
+          props.onLog([summary]);
+          finishRun(changedDrawing, resultDoc, [...res.createdIds, ...(res.modifiedEntities ?? []).map((e) => e.id)]);
+        };
+        // A read-only macro (e.g. only cad.log) must not dirty the drawing or add an empty undo step.
+        if (!changedDrawing) {
+          succeed(check.doc);
+          return;
+        }
+        if (mountedRef.current) setOutput([...res.logs.map((t) => ({ kind: 'info' as const, text: t })), { kind: 'info', text: 'Applying the result…' }]);
+        // Report success only once the commit has really been applied (TRACE, constraints… can still reject it).
+        props.onCommitDoc((d) => applyJsPluginDelta(d, res, snapDoc), true, {
+          onOutcome: (applied, _rejected, finalDoc) => {
+            if (applied) succeed(finalDoc ?? check.doc);
+            else reportError('Macro result discarded: the drawing changed (or is protected) while it ran. Nothing was changed.', res.logs);
+          },
+        });
       })
       .finally(() => {
         if (mountedRef.current && jobRef.current === jobId) setJsBusy(false);
@@ -384,7 +417,9 @@ export const ScriptConsolePanel: React.FC<ScriptConsolePanelProps> = (props) => 
     jsAbortRef.current?.abort();
     setJsBusy(false);
     setOutput([{ kind: 'error', text: 'Macro cancelled.' }]);
+    taRef.current?.focus({ preventScroll: true });
   };
+  cancelRef.current = cancelJs;
 
   const onLoadFile = (e: React.ChangeEvent<HTMLInputElement>) => {
     const f = e.target.files?.[0];

@@ -182,10 +182,17 @@ const __desk2dMacro = (() => {
   const G = globalThis;
   const rawPost = G.postMessage.bind(G);
   const listen = G.addEventListener.bind(G);
-  const SELF_URL = String((G.location && G.location.href) || '');
+  // Nothing before the strip below may CALL a replaceable global: user code could hoist e.g.
+  // "function Set() {…}" above the prelude and would then run with the unstripped scope.
+  // Only syntax-level intrinsics (literals, typeof, property reads) are used until stripping is done.
+  const LOC = G.location;
+  const HREF = LOC && LOC.href;
+  const SELF_URL = typeof HREF === 'string' ? HREF : '';
   const ETP = typeof G.EventTarget === 'function' ? G.EventTarget.prototype : null;
   const OP = Object.prototype;
-  const ALLOW = new Set(__ALLOW__);
+  const ALLOW = { __proto__: null };
+  const ALLOW_LIST = __ALLOW__;
+  for (let i = 0; i < ALLOW_LIST.length; i++) ALLOW[ALLOW_LIST[i]] = true;
   const PROBES = __PROBES__;
   const getProto = Object.getPrototypeOf, ownKeys = Reflect.ownKeys, defProp = Object.defineProperty;
   const getDesc = Reflect.getOwnPropertyDescriptor, apply = Reflect.apply;
@@ -193,11 +200,9 @@ const __desk2dMacro = (() => {
   const freeze = Object.freeze, StringC = String, NumberC = Number, BooleanC = Boolean;
   const strSlice = String.prototype.slice, strTrim = String.prototype.trim, strLower = String.prototype.toLowerCase;
   const strSplit = String.prototype.split, strIndexOf = String.prototype.lastIndexOf, reExec = RegExp.prototype.exec;
-  const mapGet = Map.prototype.get, mapSet = Map.prototype.set, mapDelete = Map.prototype.delete, setHas = Set.prototype.has;
   const mCos = Math.cos, mSin = Math.sin, mAbs = Math.abs, mMin = Math.min, mMax = Math.max, PI = Math.PI;
-  const MapC = Map;
   const slice = (s, a, b) => apply(strSlice, s, [a, b]);
-  const allowed = (k) => apply(setHas, ALLOW, [k]);
+  const allowed = (k) => ALLOW[k] === true;
   const MAX_MSG = __MAX_MSG__;
 
   // 1) Strip every non-allowlisted global along the worker's prototype chain (incl. EventTarget).
@@ -294,15 +299,15 @@ const __desk2dMacro = (() => {
   // Keep the macro's own read model in sync with the operations it queued.
   const index = () => {
     if (byId) return byId;
-    byId = new MapC();
-    for (let i = 0; i < snap.entities.length; i++) apply(mapSet, byId, [snap.entities[i].id, snap.entities[i]]);
+    byId = { __proto__: null };
+    for (let i = 0; i < snap.entities.length; i++) byId['#' + snap.entities[i].id] = snap.entities[i];
     return byId;
   };
   const xy = (e, kx, ky, f) => { if (typeof e[kx] === 'number' && typeof e[ky] === 'number') { const p = f(e[kx], e[ky]); e[kx] = p[0]; e[ky] = p[1]; } };
   const transformSnap = (ids, f, extra) => {
     const m = index();
     for (let i = 0; i < ids.length; i++) {
-      const e = apply(mapGet, m, [ids[i]]);
+      const e = m['#' + ids[i]];
       if (!e) continue;
       xy(e, 'x1', 'y1', f); xy(e, 'x2', 'y2', f); xy(e, 'cx', 'cy', f); xy(e, 'x', 'y', f);
       if (isArr(e.points)) for (let j = 0; j < e.points.length; j++) { const p = f(e.points[j].x, e.points[j].y); e.points[j] = { x: p[0], y: p[1] }; }
@@ -319,7 +324,7 @@ const __desk2dMacro = (() => {
       if (kind === 'rect') g = { points: [{ x: geom.x, y: geom.y }, { x: geom.x + geom.w, y: geom.y }, { x: geom.x + geom.w, y: geom.y + geom.h }, { x: geom.x, y: geom.y + geom.h }], closed: true };
       const ent = { ...g, id: tmp, type: kind === 'rect' ? 'polyline' : kind, layer: layer || snap.currentLayer, color, selected: false, bbox: null };
       snap.entities[snap.entities.length] = ent;
-      if (byId) apply(mapSet, byId, [tmp, ent]);
+      if (byId) byId['#' + tmp] = ent;
     }
     return tmp;
   };
@@ -416,9 +421,10 @@ const __desk2dMacro = (() => {
     deleteEntities(ids) {
       const list = idList(ids, 'deleteEntities');
       pushOp(freeze({ op: 'delete', ids: list }));
-      const gone = new Set(list);
+      const gone = { __proto__: null };
+      for (let i = 0; i < list.length; i++) gone['#' + list[i]] = true;
       const keep = [];
-      for (let i = 0; i < snap.entities.length; i++) if (!apply(setHas, gone, [snap.entities[i].id])) keep[keep.length] = snap.entities[i];
+      for (let i = 0; i < snap.entities.length; i++) if (gone['#' + snap.entities[i].id] !== true) keep[keep.length] = snap.entities[i];
       snap.entities = keep;
       byId = null;
       return list.length;
@@ -541,6 +547,12 @@ export function normalizeMacroColor(raw: unknown): string | null {
 const MAX_IDS_PER_OP = 20_000;
 const MAX_ID_REFS_TOTAL = 200_000;
 const MAX_VERTICES_TOTAL = 200_000;
+/** Total geometry work for move/rotate/scale (sum of vertices touched), so repeated transforms of a huge polyline stay bounded. */
+const MAX_TRANSFORM_COST = 2_000_000;
+function transformCostOf(e: CadEntity): number {
+  const anyE = e as unknown as { vertices?: unknown[]; points?: unknown[]; fitPoints?: unknown[] };
+  return 1 + (anyE.vertices?.length ?? 0) + (anyE.points?.length ?? 0) + (anyE.fitPoints?.length ?? 0);
+}
 
 function newLayerFrom(doc: CadDocument, name: string): Layer {
   const base = doc.layers.find((l) => l.name === '0') ?? doc.layers[0];
@@ -580,11 +592,14 @@ export function applyMacroOps(
   const deleted = new Set<string>();
   const modified = new Set<string>();
   const layerNames = new Set(doc.layers.map((l) => l.name));
+  // DXF layer names are case-insensitive: setLayer("walls") reuses an existing "WALLS".
+  const layerByUpper = new Map(doc.layers.map((l) => [l.name.toUpperCase(), l]));
   const addedLayers: Layer[] = [];
   const lockedLayers = new Set(doc.layers.filter((l) => l.locked).map((l) => l.name));
   const working = { ...doc, entities: doc.entities };
   let steps = 0;
   let idRefs = 0;
+  let transformCost = 0;
   let vertexTotal = 0;
 
   const resolveIds = (ids: unknown): string[] => {
@@ -593,9 +608,12 @@ export function applyMacroOps(
     idRefs += ids.length;
     if (idRefs > MAX_ID_REFS_TOTAL) throw new Error(`The macro changes too many objects in total (max ${MAX_ID_REFS_TOTAL})`);
     const out: string[] = [];
+    const seen = new Set<string>();
     for (const raw of ids) {
       const id = typeof raw === 'string' ? (tmpToId.get(raw) ?? raw) : '';
-      if (!id || !byId.has(id)) throw new Error(`Unknown entity id "${String(raw)}"`);
+      if (!id || !byId.has(id)) throw new Error(`Unknown entity id "${String(raw).slice(0, 64)}"`);
+      if (seen.has(id)) continue; // the same object twice in one operation counts once
+      seen.add(id);
       const ent = byId.get(id)!;
       if (lockedLayers.has(ent.layer)) throw new Error(`Entity ${id} is on locked layer "${ent.layer}"`);
       out.push(id);
@@ -610,15 +628,23 @@ export function applyMacroOps(
       steps++;
       if (op.op === 'add') {
         if (createdIds.length >= maxCreated) throw new Error(`Entity quota exceeded (max ${maxCreated} new objects)`);
-        const layerName = str(op.layer, 256).trim() || doc.currentLayer || '0';
+        const wantedLayer = str(op.layer, 256).trim() || doc.currentLayer || '0';
+        const existingLayer = layerByUpper.get(wantedLayer.toUpperCase());
+        const layerName = existingLayer?.name ?? wantedLayer;
         if (!layerNames.has(layerName) && !isValidMacroLayerName(layerName)) throw new Error(`"${layerName.slice(0, 40)}" is not a valid layer name`);
         if (lockedLayers.has(layerName)) throw new Error(`Layer "${layerName}" is locked. Unlock it or pick another layer.`);
+        if (existingLayer && (existingLayer.frozen || existingLayer.visible === false)) {
+          throw new Error(
+            `Layer "${layerName}" is ${existingLayer.frozen ? 'frozen' : 'turned off'}, so new objects would be invisible. ${existingLayer.frozen ? 'Thaw' : 'Turn on'} the layer or pick another one.`,
+          );
+        }
         const color = normalizeMacroColor(op.color);
         if (!color) throw new Error(`Invalid colour "${str(op.color, 32)}". Use "#rrggbb" or "BYLAYER".`);
         if (!layerNames.has(layerName)) {
           const nl = newLayerFrom(doc, layerName);
           addedLayers.push(nl);
           layerNames.add(layerName);
+          layerByUpper.set(layerName.toUpperCase(), nl);
         }
         const base = { ...makeBaseProps(working), id: createId(), layer: layerName, color };
         let ent: CadEntity;
@@ -706,6 +732,10 @@ export function applyMacroOps(
           fn = (e) => scaleEntity(e, c, f);
         }
         for (const id of ids) {
+          transformCost += transformCostOf(byId.get(id)!);
+          if (transformCost > MAX_TRANSFORM_COST) {
+            throw new Error(`The macro moves/rotates/scales too much geometry in total (max ${MAX_TRANSFORM_COST} points per run). Transform once instead of in many small steps.`);
+          }
           const next = fn(byId.get(id)!);
           const bb = entityBBox(next, working);
           if ([bb.minX, bb.minY, bb.maxX, bb.maxY].some((v) => Number.isFinite(v) && Math.abs(v) > RESULT_LIMIT) || Number.isNaN(bb.minX)) {
@@ -767,6 +797,16 @@ export function tryApplyJsPluginDelta(
   const externalDeletedIds = (res.deletedIds ?? []).filter((id) => !createdSet.has(id));
   const externalModified = (res.modifiedEntities ?? []).filter((e) => !createdSet.has(e.id));
 
+  if (liveDoc.activeSpace !== 'model' || (snapshotDoc && (liveDoc.activeSpace !== snapshotDoc.activeSpace || liveDoc.activeTraceId !== snapshotDoc.activeTraceId))) {
+    return {
+      applied: false,
+      doc: liveDoc,
+      conflictReason:
+        liveDoc.activeSpace !== 'model'
+          ? 'Macro result discarded: Paper Space is active. Switch to Model Space (click "Model" or type MSPACE) and run it again.'
+          : 'Macro result discarded: the drawing view changed (layout or TRACE) while the macro was running. Run it again.',
+    };
+  }
   if (snapshotDoc) {
     if (liveDoc.id !== snapshotDoc.id || liveDoc.settings.units !== snapshotDoc.settings.units) {
       return {

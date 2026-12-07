@@ -20,9 +20,21 @@
 (function () {
   'use strict';
   var host = window.parent;
-  var MAX_CHARS = 8000000;
+  var MAX_CHARS = 6001024; // = JS_MACRO_MAX_MESSAGE_CHARS + 1024 (jsMacroSandbox.ts / jsMacroHost.ts)
   var worker = null;
   var url = null;
+  /**
+   * Once this file has loaded, no further script may load from ANY URL: CSP source matching ignores the query
+   * string, so `import('<this file>?data')` would otherwise still reach the server. Policies stack (every one
+   * is enforced), so this only tightens the srcdoc policy, and the worker inherits both.
+   */
+  function lockScripts() {
+    var m = document.createElement('meta');
+    m.httpEquiv = 'Content-Security-Policy';
+    m.content = "script-src 'none'; worker-src blob:";
+    document.head.appendChild(m);
+  }
+  lockScripts();
   function send(msg) {
     host.postMessage(msg, '*');
   }

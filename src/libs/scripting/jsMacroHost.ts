@@ -45,9 +45,14 @@ function friendlySyntax(message: string): string {
  *  - no eval / new Function (no 'unsafe-eval'),
  *  - workers only from blob: (the macro worker itself).
  */
+/** A CSP source expression cannot contain whitespace, ';', ',' or quotes. */
+export function isCspSafeUrl(url: string): boolean {
+  return /^[^\s;,'"]+$/.test(url);
+}
+
 export function macroFrameCsp(frameUrl: string): string {
-  // A CSP source expression cannot contain whitespace, ';' , ',' or quotes; fall back to 'self' (still opaque origin).
-  const scriptSrc = /^[^\s;,'"]+$/.test(frameUrl) ? frameUrl : "'self'";
+  // An unusable URL gets 'none' (the frame then cannot start); runJsMacro reports that case clearly up front.
+  const scriptSrc = isCspSafeUrl(frameUrl) ? frameUrl : "'none'";
   return [
     "default-src 'none'",
     `script-src ${scriptSrc}`,
@@ -91,6 +96,11 @@ export function runJsMacro(code: string, doc: CadDocument, opts: RunJsMacroOptio
   const snapshot = buildMacroSnapshot(doc, opts.selectedIds ?? []);
   // Static file from public/ (served next to index.html, precached by sw.js for offline use).
   const frameUrl = new URL(JS_MACRO_FRAME_FILE, document.baseURI).href;
+  if (!isCspSafeUrl(frameUrl)) {
+    return Promise.resolve(
+      fail('JavaScript macros cannot start because Desk2D is served from a web address containing ; , quotes or spaces. LISP and .scr scripts still work.'),
+    );
+  }
 
   return new Promise<JsPluginResult>((resolve) => {
     let settled = false;
@@ -119,15 +129,23 @@ export function runJsMacro(code: string, doc: CadDocument, opts: RunJsMacroOptio
       if (settled) return;
       settled = true;
       cleanup();
-      resolve(make());
+      let res: JsPluginResult;
+      try {
+        res = make();
+      } catch (err) {
+        // Never leave a run hanging, whatever the (untrusted) result looked like.
+        res = fail(`Macro returned data that could not be used: ${err instanceof Error ? err.message : String(err)}`.slice(0, 400));
+      }
+      resolve(res);
     };
     const onAbort = () => finish(() => fail('Macro cancelled.'));
     const readyTimer = setTimeout(
       () =>
         finish(() =>
           fail(
-            'Could not start the JavaScript sandbox: it was blocked by this app’s security settings (Content-Security-Policy). ' +
-              'LISP and .scr scripts still work.',
+            typeof navigator !== 'undefined' && navigator.onLine === false
+              ? 'Could not start the JavaScript sandbox: you are offline and its file (js-macro-frame.js) is not available yet. Connect once and try again. LISP and .scr scripts still work.'
+              : 'Could not start the JavaScript sandbox: its file (js-macro-frame.js) did not load — the server or this app’s security settings blocked it. LISP and .scr scripts still work.',
           ),
         ),
       FRAME_READY_TIMEOUT_MS,
@@ -161,7 +179,7 @@ export function runJsMacro(code: string, doc: CadDocument, opts: RunJsMacroOptio
         const lineno = typeof d.lineno === 'number' ? d.lineno : 0;
         const rawMsg = typeof d.message === 'string' ? d.message : '';
         if (!lineno && !rawMsg) {
-          finish(() => fail('Could not start the JavaScript sandbox (blocked by this app’s security settings).'));
+          finish(() => fail('Could not start the JavaScript sandbox: the browser or this app’s security settings blocked its worker. LISP and .scr scripts still work.'));
           return;
         }
         const line = mapMacroLine(lineno, userLineOffset, code);
