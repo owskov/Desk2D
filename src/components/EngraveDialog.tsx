@@ -89,6 +89,9 @@ const FIT_LABEL: Record<EngravePlan['status'], string> = {
   'template-error': 'Template error',
 };
 
+/** Rows that cannot be placed until the text / template / layer is fixed (moving them would not help). */
+const BLOCKED_STATUSES: ReadonlySet<EngravePlan['status']> = new Set(['empty', 'layer-conflict', 'unsupported', 'template-error']);
+
 /** Internal per-file field (not searchable, see BatchItem.fields) holding a manual placement. */
 const MANUAL_KEY = '_manual';
 /** Internal per-file field: the user confirmed saving a file whose reader skipped objects. */
@@ -245,7 +248,7 @@ const EngravePreview: React.FC<{
   const pen = aciToHex(profile.aci);
   const dx = drag?.moved ? drag.cur.x - drag.start.x : 0;
   const dy = drag?.moved ? drag.cur.y - drag.start.y : 0;
-  const interactive = side === 'after' && plan.status !== 'empty' && plan.status !== 'layer-conflict';
+  const interactive = side === 'after' && !BLOCKED_STATUSES.has(plan.status);
   const boxPts = plan.box.map((p) => `${(p.x + dx).toFixed(3)},${(p.y + dy).toFixed(3)}`).join(' ');
   return (
     <svg
@@ -300,9 +303,10 @@ const EngravePreview: React.FC<{
  * Settings input that commits on blur / Enter instead of on every keystroke, so typing "10" never passes through
  * an intermediate "1" (which would re-plan the whole batch and could clamp other fields).
  */
-const DraftInput: React.FC<
+const DraftInput = React.forwardRef<
+  HTMLInputElement,
   { value: string | number; onCommit: (v: string) => void } & Omit<React.InputHTMLAttributes<HTMLInputElement>, 'value' | 'onChange'>
-> = ({ value, onCommit, onBlur, onKeyDown, ...rest }) => {
+>(function DraftInput({ value, onCommit, onBlur, onKeyDown, ...rest }, ref) {
   const [draft, setDraft] = useState<string | null>(null);
   const commit = () => {
     if (draft === null) return;
@@ -312,6 +316,7 @@ const DraftInput: React.FC<
   return (
     <input
       {...rest}
+      ref={ref}
       value={draft ?? String(value)}
       onChange={(e) => setDraft(e.target.value)}
       onBlur={(e) => {
@@ -324,7 +329,7 @@ const DraftInput: React.FC<
       }}
     />
   );
-};
+});
 
 export function EngraveDialog(props: EngraveDialogProps): React.ReactElement {
   const [profile, setProfileState] = useState<EngraveProfile>(() => sanitizeEngraveProfile(loadJson(PROFILE_KEY, DEFAULT_ENGRAVE_PROFILE)));
@@ -389,17 +394,70 @@ export function EngraveDialog(props: EngraveDialogProps): React.ReactElement {
       : (docCache.get(item.id)?.doc ?? null);
   const revRef = useRef(0);
   const lastDocRef = useRef(props.doc);
+  /** Set while a parked Place on Canvas runs: the committed position is carried back into the drawing row. */
+  const awaitingPlaceRef = useRef<{ rotationDeg: number } | null>(null);
   useEffect(() => {
     if (props.doc === lastDocRef.current || props.drawingActive === false) return;
+    const prev = lastDocRef.current;
     lastDocRef.current = props.doc;
-    drawingApiRef.current?.setFields({ [REV_KEY]: String(++revRef.current) }, { quiet: true });
+    const patch: Record<string, string> = { [REV_KEY]: String(++revRef.current) };
+    const placing = awaitingPlaceRef.current;
+    if (placing) {
+      const before = new Set(prev.entities.map((e) => e.id));
+      const added = props.doc.entities.filter((e) => !before.has(e.id) && e.layer.toUpperCase() === profile.layer.toUpperCase());
+      if (added.length > 0) {
+        awaitingPlaceRef.current = null;
+        const txt = added.find((e) => e.type === 'text');
+        const rotDeg = txt && txt.type === 'text' ? (txt.rotation * 180) / Math.PI : placing.rotationDeg;
+        const rad = (rotDeg * Math.PI) / 180;
+        const c = Math.cos(rad);
+        const sn = Math.sin(rad);
+        let minU = Infinity;
+        let maxU = -Infinity;
+        let minV = Infinity;
+        let maxV = -Infinity;
+        for (const e of added) {
+          const strokes = e.type === 'polyline' ? [e.vertices] : textEntityStrokes(e, props.doc);
+          for (const st of strokes) {
+            for (const q of st) {
+              const u = q.x * c + q.y * sn;
+              const v = -q.x * sn + q.y * c;
+              minU = Math.min(minU, u);
+              maxU = Math.max(maxU, u);
+              minV = Math.min(minV, v);
+              maxV = Math.max(maxV, v);
+            }
+          }
+        }
+        if (Number.isFinite(minU)) {
+          const u = (minU + maxU) / 2;
+          const v = (minV + maxV) / 2;
+          // The row now shows (and Apply keeps) exactly the spot the user clicked.
+          Object.assign(patch, manualField({ x: u * c - v * sn, y: u * sn + v * c, r: Number(rotDeg.toFixed(6)) }));
+        }
+      }
+    }
+    drawingApiRef.current?.setFields(patch, { quiet: true });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [props.doc, props.drawingActive]);
+  useEffect(() => {
+    if (!props.hidden) awaitingPlaceRef.current = null;
+  }, [props.hidden]);
 
-  const selectedTemplateCheck = renderEngraveTemplateDetailed(profile.template, { fileName: props.drawingFileName, index: 1, date: sessionDate });
+  const exampleCtx = { fileName: props.drawingFileName, index: 1, date: sessionDate };
+  const mainCheck = renderEngraveTemplateDetailed(profile.template, exampleCtx);
+  const subCheck = renderEngraveTemplateDetailed(profile.subTemplate, exampleCtx);
+  const templateErrors = [...mainCheck.errors.map((e) => `Text: ${e}`), ...subCheck.errors.map((e) => `Sub line: ${e}`)];
 
   const insertToken = (token: string) => {
     const key = lastFocusedTemplate;
-    setProfile({ [key]: `${profile[key]}${profile[key] && !profile[key].endsWith(' ') ? ' ' : ''}${token}` } as Partial<EngraveProfile>);
+    // Functional update: a draft typed in the field is committed on blur (when the chip is clicked) just before this.
+    setProfileState((prev) => {
+      const cur = prev[key];
+      const next = sanitizeEngraveProfile({ ...prev, [key]: `${cur}${cur && !cur.endsWith(' ') ? ' ' : ''}${token}` });
+      saveJson(PROFILE_KEY, next);
+      return next;
+    });
     (key === 'subTemplate' ? subTemplateRef : templateRef).current?.focus();
   };
 
@@ -555,27 +613,29 @@ export function EngraveDialog(props: EngraveDialogProps): React.ReactElement {
       <div className="eng-row">
         <label className="eng-grow">
           Text template{' '}
-          <input
+          <DraftInput
             ref={templateRef}
             type="text"
             className="eng-template"
             data-testid="eng-template"
+            title="Applied to all files on Enter or when you leave the field"
             value={profile.template}
             onFocus={() => setLastFocusedTemplate('template')}
-            onChange={(e) => setProfile({ template: e.target.value })}
+            onCommit={(v) => setProfile({ template: v })}
           />
         </label>
         <label className="eng-grow">
           Sub line template{' '}
-          <input
+          <DraftInput
             ref={subTemplateRef}
             type="text"
             className="eng-template"
             placeholder="empty = no sub line (free text per file in the list)"
             data-testid="eng-subtemplate"
+            title="Applied to all files on Enter or when you leave the field"
             value={profile.subTemplate}
             onFocus={() => setLastFocusedTemplate('subTemplate')}
-            onChange={(e) => setProfile({ subTemplate: e.target.value })}
+            onCommit={(v) => setProfile({ subTemplate: v })}
           />
         </label>
       </div>
@@ -586,11 +646,17 @@ export function EngraveDialog(props: EngraveDialogProps): React.ReactElement {
           </button>
         ))}
         <span className="bfs-dim" data-testid="eng-template-example">
-          {selectedTemplateCheck.errors.length > 0 ? (
-            <span className="bfs-err-text">⚠ {selectedTemplateCheck.errors.join(' · ')}</span>
+          {templateErrors.length > 0 ? (
+            <span className="bfs-err-text">⚠ {templateErrors.join(' · ')}</span>
           ) : (
             <>
-              e.g. “{props.drawingFileName}” → <b>{normalizeEngraveText(selectedTemplateCheck.text, profile.font) || '(empty)'}</b>
+              e.g. “{props.drawingFileName}” → <b>{normalizeEngraveText(mainCheck.text, profile.font) || '(empty)'}</b>
+              {subCheck.text && (
+                <>
+                  {' '}
+                  / <b>{normalizeEngraveText(subCheck.text, profile.font)}</b>
+                </>
+              )}
             </>
           )}
         </span>
@@ -689,7 +755,7 @@ export function EngraveDialog(props: EngraveDialogProps): React.ReactElement {
       const manual = readManual(item);
       const isDrawing = item.source.kind === 'custom';
       if (isDrawing) drawingApiRef.current = api;
-      const lossy = isDrawing ? null : lossyWarning(item.warnings);
+      const lossy = isDrawing ? null : lossyWarning(docCache.get(item.id)?.warnings ?? []);
       const doc = docFor(item);
       const existing = doc ? doc.entities.filter((e) => e.layer.toUpperCase() === profile.layer.toUpperCase()).length : 0;
       return (
@@ -733,7 +799,7 @@ export function EngraveDialog(props: EngraveDialogProps): React.ReactElement {
               type="button"
               className="mini-btn"
               data-testid="eng-rotate"
-              disabled={p.status === 'empty' || p.status === 'layer-conflict'}
+              disabled={BLOCKED_STATUSES.has(p.status)}
               onClick={() => {
                 let r2 = p.rotationDeg + 90;
                 while (r2 > 180) r2 -= 360;
@@ -758,7 +824,8 @@ export function EngraveDialog(props: EngraveDialogProps): React.ReactElement {
                   p.status === 'template-error'
                 }
                 title="Hide the studio and click the position on the drawing (ghost preview + object snaps, R = rotate, Esc = cancel). With other files in the list the studio comes back afterwards."
-                onClick={() =>
+                onClick={() => {
+                  awaitingPlaceRef.current = { rotationDeg: p.rotationDeg };
                   props.onStartCanvasPlace(
                     {
                       fileName: item.fileName,
@@ -770,8 +837,8 @@ export function EngraveDialog(props: EngraveDialogProps): React.ReactElement {
                       rotationDeg: p.rotationDeg,
                     },
                     api.itemCount > 1,
-                  )
-                }
+                  );
+                }}
               >
                 Place on Canvas →
               </button>
@@ -782,7 +849,8 @@ export function EngraveDialog(props: EngraveDialogProps): React.ReactElement {
     },
     saveBlocker: (item) => {
       const st = item.result?.plan.status;
-      const lossy = item.source.kind === 'custom' ? null : lossyWarning(item.warnings);
+      // Only the file reader's own warnings mean lost objects (never the placement warnings).
+      const lossy = item.source.kind === 'custom' ? null : lossyWarning(docCache.get(item.id)?.warnings ?? []);
       if (lossy && item.result && !item.fields?.[LOSSY_OK_KEY]) return 'objects could not be read and would be missing — confirm in the details';
       if (!st || item.result?.plan.fits) return null;
       switch (st) {

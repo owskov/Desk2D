@@ -958,6 +958,7 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
                                     placeholder={c.editable.placeholder ?? ''}
                                     maxLength={c.editable.maxLength}
                                     value={own ?? String(c.value(it) ?? '')}
+                                    title={own ?? String(c.value(it) ?? '')}
                                     onFocus={() => setSelectedId(it.id)}
                                     onChange={(e) => setFields(it.id, { [c.id]: e.target.value })}
                                   />

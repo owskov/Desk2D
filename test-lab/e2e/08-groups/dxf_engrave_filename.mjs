@@ -362,6 +362,7 @@ export default {
 
       await recordStep('Engrave Name', 'Rules & Output: template {part:_:1} + token chip', 'Template re-processes all files', async () => {
         await page.locator('[data-testid="eng-template"]').fill('{part:_:1}');
+        await page.locator('[data-testid="eng-template"]').press('Enter');
         await waitRaf(page);
         await waitIdle();
         const v = await page.locator(`[data-testid="bfs-row"][data-file="PART-050_S235.dxf"] [data-testid="bfs-edit-text"]`).inputValue();
@@ -387,6 +388,8 @@ export default {
         await page.waitForSelector('[data-testid="eng-already"]', { timeout: 4000 });
         const note = await page.locator('[data-testid="eng-already"]').innerText();
         assert(/already has/.test(note), `drawing row must show the placed engraving: ${note}`);
+        const fitAfter = await page.locator(`${studio} [data-testid="bfs-row"]`).first().locator('[data-testid="eng-fit"]').getAttribute('data-fit');
+        assert(fitAfter === 'manual', `drawing row must keep the clicked spot (manual), got ${fitAfter}`);
         return `placed on the canvas, studio came back with ${files.length + 1} rows; drawing row now shows the existing engraving`;
       });
 

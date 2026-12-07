@@ -568,7 +568,7 @@ type ExtractedPart = ReturnType<typeof extractNestableParts>['parts'][number];
 // Documents and entities are immutable snapshots, so extraction / flattening is memoised per object. The canvas
 // ghost re-plans on every mouse move; without this a full nested sheet would be re-extracted each time.
 const partsCache = new WeakMap<CadDocument, Map<string, ExtractedPart[]>>();
-const segsCache = new WeakMap<CadEntity, { tol: number; doc: CadDocument; segs: Seg[] }>();
+const segsCache = new WeakMap<CadEntity, { doc: CadDocument; byTol: Map<number, Seg[]> }>();
 
 function safeParts(doc: CadDocument, ids: string[]): ExtractedPart[] {
   if (ids.length === 0) return [];
@@ -625,12 +625,17 @@ export function textEntityStrokes(e: CadEntity, doc: CadDocument): Point2D[][] {
 }
 
 function entitySegs(e: CadEntity, doc: CadDocument, tol = 0): Seg[] {
-  const hit = segsCache.get(e);
-  if (hit && hit.tol === tol && hit.doc === doc) return hit.segs;
+  let slot = segsCache.get(e);
+  if (!slot || slot.doc !== doc) {
+    slot = { doc, byTol: new Map() };
+    segsCache.set(e, slot);
+  }
+  const hit = slot.byTol.get(tol);
+  if (hit) return hit;
   const out: Seg[] = [];
   if (e.type === 'text' || e.type === 'mtext') {
     for (const st of textEntityStrokes(e, doc)) for (let i = 1; i < st.length; i++) out.push({ ax: st[i - 1].x, ay: st[i - 1].y, bx: st[i].x, by: st[i].y });
-    segsCache.set(e, { tol, doc, segs: out });
+    slot.byTol.set(tol, out);
     return out;
   }
   let prims: CurvePrimitive[] = [];
@@ -640,7 +645,7 @@ function entitySegs(e: CadEntity, doc: CadDocument, tol = 0): Seg[] {
     prims = [];
   }
   for (const p of prims) primitiveSegs(p, out, tol);
-  segsCache.set(e, { tol, doc, segs: out });
+  slot.byTol.set(tol, out);
   return out;
 }
 
@@ -1013,7 +1018,7 @@ export function planEngraving(
   const destLayer = doc.layers.find((l) => l.name.toUpperCase() === profile.layer.toUpperCase());
   if (destLayer && (!destLayer.visible || destLayer.frozen)) {
     warnings.push(
-      `Engraving layer "${destLayer.name}" is ${destLayer.frozen ? 'frozen' : 'turned off'} in this drawing — it is turned on in the result so the engraving shows and is not skipped by the machine. Pick another layer if it must stay off.`,
+      `Engraving layer "${destLayer.name}" is ${destLayer.frozen ? 'frozen' : 'turned off'} in this drawing — it is turned on in the result so the engraving shows and the machine does not ignore it. Pick another layer if it must stay off.`,
     );
   }
   const bad = findUnsupportedEngraveChars(`${text}${subText}`, profile.font);
@@ -1047,6 +1052,7 @@ export function planEngraving(
   });
 
   if (!text && !subText) {
+    if (templateErrors.length) return blank('template-error');
     warnings.push('Nothing to engrave: the template gives an empty text. Type a text or change the template.');
     return blank('empty');
   }

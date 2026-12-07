@@ -326,6 +326,9 @@ describe('engrave placement inside the contour', () => {
     const plan = planEngraving(doc, { fileName: 'A.dxf', index: 1 }, P({ template: '{base} {re:[}' }));
     expect(plan.status).toBe('template-error');
     expect(plan.fits).toBe(false);
+    // A broken single-token template is a template error, not "no text".
+    expect(planEngraving(doc, { fileName: 'A.dxf', index: 1 }, P({ template: '{re:[}' })).status).toBe('template-error');
+    expect(planEngraving(doc, { fileName: 'A.dxf', index: 1 }, P({ template: '{part:_:0}' })).status).toBe('template-error');
     // A per-file free text bypasses the broken template.
     expect(planEngraving(doc, { fileName: 'A.dxf', index: 1, textOverride: 'OK' }, P({ template: '{base} {re:[}' })).fits).toBe(true);
   });
@@ -456,6 +459,19 @@ describe('engrave apply + DXF output', () => {
     expect(plan.status).toBe('layer-conflict');
     const dxf = writeDxf(applyEngravePlan(doc, plan, P()).doc);
     expect(parseDxf(dxf, 'A.dxf').entities.some((e) => e.layer === 'ENGRAVE' && e.type === 'polyline')).toBe(true);
+  });
+
+  it('never deletes an outer contour drawn as an open polyline with meeting ends on the engraving layer', () => {
+    const doc = createBlankDocument('o');
+    doc.entities = [
+      { ...base, layer: 'ENGRAVE', id: 'outer', type: 'polyline', closed: false, vertices: [{ x: 0, y: 0 }, { x: 100, y: 0 }, { x: 100, y: 40 }, { x: 0, y: 40 }, { x: 0, y: 0 }] } as CadEntity,
+    ];
+    const auto = planEngraving(doc, { fileName: 'A.dxf', index: 1 }, P());
+    expect(auto.status).toBe('layer-conflict');
+    expect(auto.removeIds).toEqual([]);
+    const manual = planEngraving(doc, { fileName: 'A.dxf', index: 1, manual: { center: { x: 50, y: 20 }, rotationDeg: 0 } }, P());
+    expect(manual.fits).toBe(false);
+    expect(applyEngravePlan(doc, manual, P()).doc.entities.some((e) => e.id === 'outer')).toBe(true);
   });
 
   it('re-runs exploded engraving with closed glyph strokes (O, 0) without a false layer conflict', () => {
