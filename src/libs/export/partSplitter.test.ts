@@ -2150,4 +2150,74 @@ describe('Split Parts Studio Engine (SPLITPARTS)', () => {
     expect(manualRes.parts[0].entityIds).toContain(innerPlateId);
     expect(manualRes.parts[0].holeCount).toBe(2);
   });
+
+  it('Round 10 polish: protects unselected nested blank labels when plate is selected, tight/wide circular cutout labels, leading-space >16KB guard, and non-structured second cleanup pass', () => {
+    const profile = createDefaultSplitProfile();
+
+    // 1. Opus R10 P1 (circular & rectangular): selecting ONLY the outer plate + cutout MUST NOT steal the unselected nested blank's label inside the hole!
+    for (const shapeKind of ['circle', 'rect'] as const) {
+      const mirrorDoc = createBlankDocument(`MirrorHole_${shapeKind}`, 'mm');
+      const plateId = addRect(mirrorDoc, 0, 0, 300, 200, 'CUT');
+      const cutoutId =
+        shapeKind === 'circle'
+          ? addCircle(mirrorDoc, 150, 100, 60, 'CUT')
+          : addRect(mirrorDoc, 90, 40, 120, 120, 'CUT');
+      addRect(mirrorDoc, 125, 75, 50, 50, 'CUT'); // Unselected nested blank inside cutout
+      const nestedLabelId = addText(mirrorDoc, 132, 60, 'Pos 9 - NESTED');
+      const plateLabelId = addText(mirrorDoc, 20, 170, 'Pos 5 - PLATE');
+      const res = analyzeSplitParts(mirrorDoc, profile, { entityIds: [plateId, cutoutId] });
+      expect(res.parts.length).toBe(1);
+      expect(res.parts[0].textIds).toEqual([plateLabelId]);
+      expect(res.parts[0].textIds).not.toContain(nestedLabelId);
+      expect(res.parts[0].parsed.partName).toBe('5');
+      const cleaned = applySplitTextCleanupToDocument(mirrorDoc, res, profile);
+      expect(cleaned.affectedTextCount).toBe(1);
+      expect(cleaned.doc.entities.some((e) => e.id === nestedLabelId)).toBe(true);
+    }
+
+    // 2. Sol R10 P1-1: Wide plate label at (80, 99) whose bbox center enters the nested part AND tight label at (89.9, 99) stay rejected!
+    const edgeCircDoc = createBlankDocument('EdgeCircleBarrier', 'mm');
+    addRect(edgeCircDoc, 0, 0, 300, 200, 'CUT');
+    addCircle(edgeCircDoc, 150, 100, 60, 'CUT');
+    const nestedId = addRect(edgeCircDoc, 125, 75, 50, 50, 'CUT');
+    const ownId = addText(edgeCircDoc, 132, 60, 'Pos 9 - OWN');
+    const widePlateId = addText(edgeCircDoc, 80, 99, 'Pos 5 - VERY WIDE PLATE LABEL CROSSING CIRCLE');
+    const tightPlateId = addText(edgeCircDoc, 89.9, 99, 'Pos 6');
+    const edgeRes = analyzeSplitParts(edgeCircDoc, profile, { entityIds: [nestedId] });
+    expect(edgeRes.parts.length).toBe(1);
+    expect(edgeRes.parts[0].textIds).toEqual([ownId]);
+    expect(edgeRes.parts[0].textIds).not.toContain(widePlateId);
+    expect(edgeRes.parts[0].textIds).not.toContain(tightPlateId);
+
+    // 3. Sol R10 P1-2: Leading spaces in extra property template pushing raw value past 16,384 chars blocks cleanup!
+    const padDoc = createBlankDocument('LeadingSpacesLimit', 'mm');
+    addRect(padDoc, 0, 0, 100, 50);
+    const padTxtId = addText(padDoc, 5, -14, 'Y'.repeat(CUSTOM_PROPERTY_MAX_VALUE_LEN - 4));
+    const padProf = createDefaultSplitProfile();
+    padProf.freeFieldTemplate = '{part}';
+    padProf.extraProperties = [{ key: 'Notes', value: '        {raw}' }]; // 8 leading spaces => 16,388 chars
+    const padRes = analyzeSplitParts(padDoc, padProf);
+    const padClean = applySplitTextCleanupToDocument(padDoc, padRes, padProf);
+    expect(padClean.blockedByPropertyLimit).toBe(true);
+    expect(padClean.propertyLimitReason).toBe('length');
+    expect(padClean.affectedTextCount).toBe(0);
+    expect(padClean.doc.entities.some((e) => e.id === padTxtId)).toBe(true);
+
+    // 4. Sol R10 P1-3: Second unscoped cleanup with writeStructuredProperties=false preserves Pass 1 PartInfo archive!
+    const twoPassDoc = createBlankDocument('TwoPassNoStructured', 'mm');
+    addRect(twoPassDoc, 0, 0, 100, 50);
+    addText(twoPassDoc, 5, -14, 'Pos 1 - FIRST ARCHIVE');
+    const noStructProf = createDefaultSplitProfile();
+    noStructProf.writeStructuredProperties = false;
+    noStructProf.freeFieldName = 'PartInfo';
+    const pass1 = applySplitTextCleanupToDocument(twoPassDoc, analyzeSplitParts(twoPassDoc, noStructProf), noStructProf);
+    expect(pass1.affectedTextCount).toBe(1);
+    expect(pass1.doc.customProperties?.PartInfo).toContain('FIRST ARCHIVE');
+    const docPass2 = { ...pass1.doc, entities: [...pass1.doc.entities] };
+    addText(docPass2, 5, -14, 'Pos 2 - SECOND ARCHIVE');
+    const pass2 = applySplitTextCleanupToDocument(docPass2, analyzeSplitParts(docPass2, noStructProf), noStructProf);
+    expect(pass2.affectedTextCount).toBe(1);
+    expect(pass2.doc.customProperties?.PartInfo).toContain('FIRST ARCHIVE');
+    expect(pass2.doc.customProperties?.SplitPart_01).toContain('SECOND ARCHIVE');
+  });
 });

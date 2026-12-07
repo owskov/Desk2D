@@ -982,8 +982,8 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
         text:
           res.propertyLimitReason === 'length'
             ? da
-              ? 'Rensning blokeret: En eller flere brugerdefinerede egenskabsværdier overskrider grænsen på 16 KB (16.384 tegn) — forkort teksten eller skabelonen først, så ingen metadata afkortes.'
-              : 'Cleanup blocked: One or more custom property values exceed the 16 KB (16,384-character) limit — shorten the text or template first so no metadata is truncated.'
+              ? 'Rensning blokeret: En eller flere brugerdefinerede egenskaber overskrider længdegrænsen (256 tegn pr. nøgle / 16 KB pr. værdi) — forkort nøglen, teksten eller skabelonen først.'
+              : 'Cleanup blocked: One or more custom properties exceed the length limit (256-char key / 16 KB value) — shorten the key, text, or template first.'
             : da
               ? 'Rensning blokeret: Tegningen vil overskride grænsen på 256 brugerdefinerede egenskaber — slet overflødige egenskaber først for at undgå datatab.'
               : 'Cleanup blocked: Drawing would exceed the 256 custom property limit — remove unused properties first so no text metadata is lost.',
@@ -1407,8 +1407,8 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
               <div className="split-notice warn" role="alert">
                 {cleanupPreview.propertyLimitReason === 'length'
                   ? da
-                    ? 'Rens aktiv tegning er blokeret: En eller flere brugerdefinerede egenskaber overskrider grænsen på 16 KB (16.384 tegn).'
-                    : 'Clean Active Drawing blocked: One or more custom property values exceed the 16 KB (16,384-character) limit.'
+                    ? 'Rens aktiv tegning er blokeret: En eller flere brugerdefinerede egenskaber overskrider længdegrænsen (256 tegn pr. nøgle / 16 KB pr. værdi).'
+                    : 'Clean Active Drawing blocked: One or more custom properties exceed the length limit (256-char key / 16 KB value).'
                   : da
                     ? 'Rens aktiv tegning er blokeret: Tegningen vil overskride grænsen på 256 brugerdefinerede egenskaber.'
                     : 'Clean Active Drawing blocked: Drawing would exceed the 256 custom property limit.'}
@@ -2894,9 +2894,13 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
                     onClick={() => setConfirmCleanPending(true)}
                     title={
                       cleanupPreview.blockedByPropertyLimit
-                        ? da
-                          ? 'Blokeret: Tegningen har nået grænsen på 256 brugerdefinerede egenskaber.'
-                          : 'Blocked: Drawing has reached the 256 custom property limit.'
+                        ? cleanupPreview.propertyLimitReason === 'length'
+                          ? da
+                            ? 'Blokeret: En brugerdefineret egenskab overskrider længdegrænsen (256 tegn pr. nøgle / 16 KB pr. værdi).'
+                            : 'Blocked: A custom property exceeds the length limit (256-char key / 16 KB value).'
+                          : da
+                            ? 'Blokeret: Tegningen vil overskride grænsen på 256 brugerdefinerede egenskaber.'
+                            : 'Blocked: Drawing would exceed the 256 custom property limit.'
                         : da
                           ? 'Fjern eller flyt matchede tekster direkte i den aktive tegning (bevarer eksportmetadata)'
                           : 'Delete or move matched texts directly in the active drawing (preserves export metadata)'

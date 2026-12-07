@@ -2619,11 +2619,15 @@ export function analyzeSplitParts(
     const targetCenter = bboxCenter(targetCluster.bbox);
     const targetSamplePt = targetCluster.outerPolygon?.[0];
     const originPt = textItem.origin ?? textItem.anchor;
-    // Nudge 1% from CAD insertion origin toward bbox center so text anchored right on a cutout edge resolves cleanly,
-    // while wide outer-plate labels whose text tail crosses a circular cutout arc stay firmly outside!
+    // Nudge at most 1e-4 mm from CAD insertion origin toward bbox center so text anchored right on a cutout edge resolves cleanly,
+    // while labels just 0.1 mm outside a circular cutout (e.g. (89.9, 99)) NEVER drift across the arc!
+    const dxO = textItem.anchor.x - originPt.x;
+    const dyO = textItem.anchor.y - originPt.y;
+    const lenO = Math.hypot(dxO, dyO);
+    const epsNudge = lenO > 1e-6 ? Math.min(1e-4, lenO * 0.01) / lenO : 0;
     const textOriginSample: Point2D = {
-      x: originPt.x + (textItem.anchor.x - originPt.x) * 0.01,
-      y: originPt.y + (textItem.anchor.y - originPt.y) * 0.01,
+      x: originPt.x + dxO * epsNudge,
+      y: originPt.y + dyO * epsNudge,
     };
     const targetAnchorDist = pointToBBoxDistance(textItem.anchor, targetCluster.bbox);
     let minOutDist = Infinity;
@@ -2713,6 +2717,7 @@ export function analyzeSplitParts(
     let bestArea = Infinity;
     let bestRawDist = Infinity;
     let bestReason: DetectedTextItem['matchReason'] = 'unassigned';
+    let bestContainingHolePoly: Point2D[] | undefined;
 
     for (const cl of workingClusters) {
       const rawDist =
@@ -2723,10 +2728,15 @@ export function analyzeSplitParts(
         ? pointInPolygon(textItem.anchor, cl.outerPolygon)
         : pointInBBox(textItem.anchor, cl.bbox, 0);
       // A text inside a cutout/hole of a ring part is NOT inside the outer ring's solid body (protects part-in-hole nesting!)
-      const inHole =
+      const containingHolePoly =
         inOuter && cl.holePolygons && cl.holePolygons.length > 0
-          ? cl.holePolygons.some((hp) => pointInPolygon(textItem.anchor, hp))
-          : false;
+          ? cl.holePolygons.find(
+              (hp) =>
+                pointInPolygon(textItem.anchor, hp) ||
+                (textItem.origin !== undefined && pointInPolygon(textItem.origin, hp)),
+            )
+          : undefined;
+      const inHole = Boolean(containingHolePoly);
       const isInside = inOuter && !inHole;
 
       if (profile.textDirection === 'inside' && !isInside) continue;
@@ -2770,13 +2780,30 @@ export function analyzeSplitParts(
         bestRawDist = isInside ? 0 : rawDist;
         bestPartId = cl.id;
         bestReason = reason;
+        bestContainingHolePoly = containingHolePoly;
       }
     }
 
-    // In selection-scoped mode, NEVER steal an unselected text that belongs to an unselected neighbouring part!
-    if (bestPartId && bestReason !== 'inside') {
+    // In selection-scoped mode, NEVER steal an unselected text that belongs to an unselected neighbouring part,
+    // an outer plate across a cutout barrier, OR an unselected nested blank sitting inside a selected plate's cutout!
+    if (bestPartId) {
       const bestCl = partClusterById.get(bestPartId);
-      if (bestCl && isCloserToUnselectedNeighbour(textItem, bestCl, bestRawDist)) {
+      const isExplicitlySelectedText =
+        Boolean(scopeIds?.has(textItem.sourceEntityId)) ||
+        Boolean(textItem.sourceInsertId && scopeIds?.has(textItem.sourceInsertId));
+      let stolenFromNestedBlankInHole = false;
+      if (bestContainingHolePoly && scopeIds && !isExplicitlySelectedText && outOfScopeGeoShapes.length > 0) {
+        const holeBBox = bboxFromPoints(bestContainingHolePoly);
+        stolenFromNestedBlankInHole = outOfScopeGeoShapes.some((shape) => {
+          if (!bboxContainsBBox(holeBBox, shape.bbox, 1e-3)) return false;
+          const sp = shape.polygon?.[0] ?? bboxCenter(shape.bbox);
+          return pointInPolygon(sp, bestContainingHolePoly!);
+        });
+      }
+      if (
+        stolenFromNestedBlankInHole ||
+        (bestCl && isCloserToUnselectedNeighbour(textItem, bestCl, bestRawDist))
+      ) {
         outOfScopeRejectedTextIds.add(textItem.id);
         bestPartId = null;
       }
@@ -3017,8 +3044,9 @@ export function resolveSplitPartsForExport(
     for (const [k, v] of rawEntries) {
       const trimmedKey = k.trim();
       if (!trimmedKey) continue;
-      const trimmedVal = String(v).trim();
-      if (trimmedKey.length > CUSTOM_PROPERTY_MAX_KEY_LEN || trimmedVal.length > CUSTOM_PROPERTY_MAX_VALUE_LEN) {
+      // Check raw untrimmed value length (matching sanitizeCustomProperties which preserves leading/trailing whitespace!)
+      const rawVal = String(v);
+      if (trimmedKey.length > CUSTOM_PROPERTY_MAX_KEY_LEN || rawVal.length > CUSTOM_PROPERTY_MAX_VALUE_LEN) {
         propertyLimitViolation = 'length';
         break;
       }
@@ -3534,12 +3562,18 @@ function buildCleanupPlan(
       };
     }
   }
+  const hasConflictingExistingKey =
+    movePropParts.length === 1 &&
+    Object.keys(movePropParts[0].customProperties).some((k) =>
+      Object.prototype.hasOwnProperty.call(baseProps, k),
+    );
   const useIndexedSplitKeys =
     totalPartsInDoc > 1 ||
     movePropParts.length > 1 ||
     isScopedSelection ||
     hasExistingSplitPartKeys ||
-    hasPriorSinglePartProps;
+    hasPriorSinglePartProps ||
+    hasConflictingExistingKey;
   if (!useIndexedSplitKeys && movePropParts.length === 1) {
     Object.assign(extraProps, movePropParts[0].customProperties);
   } else if (movePropParts.length >= 1) {
