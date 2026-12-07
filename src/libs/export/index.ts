@@ -75,6 +75,7 @@ export {
   refreshSheetSetDocument,
   attachOpenDrawing,
   openDrawingMatch,
+  isOpenDrawingDetached,
   isSheetSetModified,
   autoNumberSheetSet,
   reorderSheetSetEntry,

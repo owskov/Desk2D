@@ -168,10 +168,22 @@ export function refreshSheetSetDocument(
   return project;
 }
 
-/** Content fingerprint of a drawing (sheets, geometry, layers), normalised through the project reader. */
+/**
+ * Content fingerprint of a drawing: everything that can change the published sheets (layouts,
+ * geometry, layers, blocks, pen tables, styles, settings …), normalised through the project reader.
+ * Only timestamps and the display name are ignored.
+ */
 function drawingContentKey(doc: CadDocument): string {
-  const n = deserializeProject(JSON.stringify(doc), doc.name);
-  return JSON.stringify([n.layouts, n.entities, n.layers]);
+  const { modifiedAt: _m, createdAt: _c, name: _n, ...content } = deserializeProject(JSON.stringify(doc), doc.name);
+  return JSON.stringify(content);
+}
+
+/**
+ * True when the set holds the open drawing (file name + id) only as a saved copy, i.e. it is not kept
+ * in sync — the user can choose to use the open drawing instead.
+ */
+export function isOpenDrawingDetached(project: SheetSetProject, fileName: string, doc: CadDocument): boolean {
+  return project.sheets.some((s) => s.fileName === fileName && s.doc.id === doc.id) && !project.sheets.some((s) => s.doc === doc);
 }
 
 /**

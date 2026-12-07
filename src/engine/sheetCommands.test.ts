@@ -35,6 +35,7 @@ import {
   refreshSheetSetDocument,
   attachOpenDrawing,
   openDrawingMatch,
+  isOpenDrawingDetached,
   isSheetSetModified,
   parseSheetSet,
   serializeSheetSet,
@@ -519,6 +520,19 @@ describe('Council R4 — Sheet Set load and rename', () => {
     // Only an explicit choice replaces the saved copy.
     const chosen = attachOpenDrawing(parseSheetSet(saved), 'Plan.f2d', olderFile, true);
     expect(chosen.sheets[0].doc).toBe(olderFile);
+  });
+
+  it('R8: a drawing that differs only in its pen table (or other non-sheet content) is not treated as the same', () => {
+    const d = createBlankDocument('Plan', 'mm');
+    const withSheet: CadDocument = { ...d, layouts: [{ ...d.layouts[0], name: 'A3 Plan', viewports: [vp('v1')] }] };
+    const savedVersion: CadDocument = { ...withSheet, plotStyleMode: 'ctb', ctbTable: [{ sourceColor: '#ff0000', outputColor: '#000000', lineweightMm: 0.5, screening: 100 }] };
+    const saved = serializeSheetSet(createSheetSetProject('Projekt', [{ fileName: 'Plan.f2d', doc: savedVersion }]));
+    expect(openDrawingMatch(parseSheetSet(saved), 'Plan.f2d', withSheet)).toBe('differs');
+    expect(openDrawingMatch(parseSheetSet(saved), 'Plan.f2d', { ...savedVersion, modifiedAt: '2099-01-01T00:00:00.000Z' })).toBe('same');
+    // The set keeps its saved copy, and reports that so the choice survives reopening the studio.
+    const kept = attachOpenDrawing(parseSheetSet(saved), 'Plan.f2d', withSheet);
+    expect(isOpenDrawingDetached(kept, 'Plan.f2d', withSheet)).toBe(true);
+    expect(isOpenDrawingDetached(attachOpenDrawing(kept, 'Plan.f2d', withSheet, true), 'Plan.f2d', withSheet)).toBe(false);
   });
 
   it('a loaded .f2dst without the open drawing is left as it is', () => {

@@ -27,6 +27,7 @@ import {
   refreshSheetSetDocument,
   attachOpenDrawing,
   openDrawingMatch,
+  isOpenDrawingDetached,
   isSheetSetModified,
   removeSheetSetEntry,
   reorderSheetSetEntry,
@@ -335,7 +336,8 @@ export const V5StudioDialog: React.FC<V5StudioDialogProps> = ({
   const tss = (en: string, dk: string) => (uiLang === 'da' ? dk : en);
   const focusedSheetSet = initialTab === 'sheetset';
   const [confirmNewSet, setConfirmNewSet] = useState(false);
-  const [offerOpenDrawing, setOfferOpenDrawing] = useState(false);
+  // Derived from the set itself, so the choice survives closing and reopening the studio.
+  const offerOpenDrawing = isOpenDrawingDetached(sheetSet, currentSheetFileRef.current, doc);
   // The "Really start over?" confirmation only applies to the set as it was when it was asked.
   useEffect(() => setConfirmNewSet(false), [sheetSet]);
   const [ssmOcg, setSsmOcg] = useState(true);
@@ -672,7 +674,6 @@ export const V5StudioDialog: React.FC<V5StudioDialogProps> = ({
                         const loadedSet = parseSheetSet(await f.text());
                         const match = openDrawingMatch(loadedSet, currentSheetFileRef.current, doc);
                         setSheetSet(attachOpenDrawing(loadedSet, currentSheetFileRef.current, doc));
-                        setOfferOpenDrawing(match === 'differs');
                         setStatusMsg(
                           match === 'differs'
                             ? tss(
@@ -703,10 +704,15 @@ export const V5StudioDialog: React.FC<V5StudioDialogProps> = ({
               <div style={{ border: '1px solid var(--border-bright)', borderRadius: 6, padding: 8, background: 'var(--bg-elevated)' }}>
                 <strong>{tss('Sheets', 'Ark')} ({sheetSet.sheets.length})</strong>
                 <p className="prop-hint" style={{ margin: '4px 0 0' }}>
-                  {tss(
-                    'The current drawing is kept up to date automatically. Drawings without sheets of their own add one sheet showing the whole model.',
-                    'Den aktuelle tegning holdes automatisk opdateret. Tegninger uden egne ark giver ét ark med hele modellen.',
-                  )}
+                  {offerOpenDrawing
+                    ? tss(
+                        'The set uses the copy of the current drawing saved in the set (it differs from the open drawing). Use the button below to switch to the open drawing. Drawings without sheets of their own add one sheet showing the whole model.',
+                        'Sættet bruger den kopi af den aktuelle tegning, der er gemt i sættet (den er forskellig fra den åbne tegning). Brug knappen nedenfor for at skifte til den åbne tegning. Tegninger uden egne ark giver ét ark med hele modellen.',
+                      )
+                    : tss(
+                        'The current drawing is kept up to date automatically. Drawings without sheets of their own add one sheet showing the whole model.',
+                        'Den aktuelle tegning holdes automatisk opdateret. Tegninger uden egne ark giver ét ark med hele modellen.',
+                      )}
                 </p>
                 {sheetSet.sheets.map((sh, idx) => (
                   <div key={sh.id} style={{ display: 'flex', gap: 8, alignItems: 'center', marginTop: 6, fontSize: 12 }}>
@@ -912,7 +918,6 @@ export const V5StudioDialog: React.FC<V5StudioDialogProps> = ({
               style={{ marginTop: 6 }}
               onClick={() => {
                 setSheetSet((prev) => attachOpenDrawing({ ...prev, sheets: prev.sheets.map((s) => ({ ...s })) }, currentSheetFileRef.current, doc, true));
-                setOfferOpenDrawing(false);
                 setStatusMsg(tss('The set now uses the open drawing and follows its edits.', 'Sættet bruger nu den åbne tegning og følger dens ændringer.'));
               }}
             >
@@ -999,7 +1004,6 @@ export const V5StudioDialog: React.FC<V5StudioDialogProps> = ({
                   }
                   setConfirmNewSet(false);
                   SHEET_SET_DRAFTS.delete(doc.id);
-                  setOfferOpenDrawing(false);
                   setSheetSet(createSheetSetProject(drawingBaseName(doc.name || 'Project Sheet Set'), [{ fileName: currentSheetFileRef.current, doc }]));
                   setStatusMsg(tss('Started a new sheet set with the current drawing.', 'Startede et nyt tegningssæt med den aktuelle tegning.'));
                 }}
