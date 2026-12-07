@@ -197,7 +197,7 @@ export const CompareResultsPanel: React.FC<CompareResultsPanelProps> = ({
         <li><span className="swatch" style={{ background: '#ef4444' }} />Removed — only in the older drawing: <strong data-testid="compare-count-removed">{removedCount}</strong></li>
         <li><span className="swatch" style={{ background: '#22c55e' }} />Added — only in the newer drawing: <strong data-testid="compare-count-added">{addedCount}</strong></li>
         <li><span className="swatch" style={{ background: '#3b82f6' }} />Moved (faded = old place, arrow = new place): <strong data-testid="compare-count-moved">{moved.length}</strong></li>
-        <li className="muted">Unchanged: {shown.unchanged.length}{session.raw.skippedHidden ? ` · ${session.raw.skippedHidden} object(s) on hidden layers ignored` : ''}</li>
+        <li className="muted">Unchanged: {shown.unchanged.length}{session.raw.skippedHidden ? ` · Ignored on hidden layers: ${session.raw.skippedHidden}` : ''}</li>
       </ul>
       {totalChanges === 0 && <p className="prop-hint">No differences found{session.filter !== 'all' ? ' for this filter' : ''}.</p>}
       <div className="compare-filter-row" role="group" aria-label="Show changes">
@@ -240,8 +240,8 @@ export const CompareResultsPanel: React.FC<CompareResultsPanelProps> = ({
           onClick={() => comparedDoc && !copyBlockedReason && setImportPreview({ res: importCompareEntitiesSafe(doc, comparedDoc, shown.onlyInB), list: shown.onlyInB, basis: previewBasis })}
         >
           {newer
-            ? `Copy ${shown.onlyInB.length} removed object(s) back into this drawing…`
-            : `Copy ${shown.onlyInB.length} added object(s) into this drawing…`}
+            ? `Copy ${shown.onlyInB.length} removed ${shown.onlyInB.length === 1 ? 'object' : 'objects'} back into this drawing…`
+            : `Copy ${shown.onlyInB.length} added ${shown.onlyInB.length === 1 ? 'object' : 'objects'} into this drawing…`}
         </button>
       )}
       {shown.onlyInB.length > 0 && !importPreview && copyBlockedReason && (
@@ -250,9 +250,9 @@ export const CompareResultsPanel: React.FC<CompareResultsPanelProps> = ({
       {importPreview && (
         <div className="compare-import-confirm" role="alertdialog" aria-label="Confirm import">
           <p>
-            Copy <strong>{importPreview.res.imported}</strong> object(s) from <strong>{session.comparedName}</strong> into <strong>{session.currentName}</strong>?
+            Copy <strong>{importPreview.res.imported}</strong> {importPreview.res.imported === 1 ? 'object' : 'objects'} from <strong>{session.comparedName}</strong> into <strong>{session.currentName}</strong>?
             {(importPreview.res.skippedDuplicates > 0 || importPreview.res.skippedEmpty > 0) && (
-              <> Skipped: {importPreview.res.skippedDuplicates > 0 && `${importPreview.res.skippedDuplicates} exact copy/copies of existing objects`}{importPreview.res.skippedDuplicates > 0 && importPreview.res.skippedEmpty > 0 && ', '}{importPreview.res.skippedEmpty > 0 && `${importPreview.res.skippedEmpty} zero-length object(s)`}.</>
+              <> Skipped: {importPreview.res.skippedDuplicates > 0 && `${importPreview.res.skippedDuplicates} ${importPreview.res.skippedDuplicates === 1 ? 'duplicate' : 'duplicates'}`}{importPreview.res.skippedDuplicates > 0 && importPreview.res.skippedEmpty > 0 && ', '}{importPreview.res.skippedEmpty > 0 && `${importPreview.res.skippedEmpty} zero-length ${importPreview.res.skippedEmpty === 1 ? 'object' : 'objects'}`}.</>
             )}
             {importPreview.res.renamedBlocks && importPreview.res.renamedBlocks.length > 0 && (
               <> Blocks that look different here are copied under a new name: {importPreview.res.renamedBlocks.map((r) => `${r.from} → ${r.to}`).join(', ')}.</>
@@ -285,7 +285,7 @@ export const CompareResultsPanel: React.FC<CompareResultsPanelProps> = ({
                 onChangeSession(null);
               }}
             >
-              Copy {importPreview.res.imported} object(s)
+              Copy {importPreview.res.imported} {importPreview.res.imported === 1 ? 'object' : 'objects'}
             </button>
             <button type="button" className="btn-secondary" onClick={() => setImportPreview(null)}>Cancel</button>
           </div>

@@ -6100,8 +6100,15 @@ export const App: React.FC = () => {
           const f = e.target.files?.[0];
           if (f) {
             void f.text().then((jsonText) => {
-              const preview = importRedlinesToTrace(doc, jsonText, f.name.replace(/\.json$/i, ''));
-              if (!preview.trace) {
+              const target = tabsRef.current.find((tab) => tab.tabId === currentTab.tabId);
+              if (!target || target.beditSession) {
+                appendLogs(['IMPORTREDLINES: Open the drawing outside Block Editor, then try again.']);
+                return;
+              }
+              const drawing = target.doc;
+              const preview = importRedlinesToTrace(drawing, jsonText, f.name.replace(/\.json$/i, ''));
+              const trace = preview.trace;
+              if (!trace) {
                 appendLogs([`IMPORTREDLINES: Could not import "${f.name}": ${preview.error ?? 'unknown problem'}`]);
                 return;
               }
@@ -6111,24 +6118,36 @@ export const App: React.FC = () => {
                   preview.sameIdOtherName
                     ? `This markup file was made for ${from} — a version of this drawing with another name (for example before a Save As). The drawing may have changed since, so check that the comments land in the right places.\n\nImport it?`
                     : preview.sameNameOtherId
-                    ? `This markup file was made for a drawing called "${doc.name}", but maybe another copy or an older version of it. Check that the comments land in the right places.\n\nImport it?`
-                    : `This markup file was made for ${from}, not for "${doc.name}". The comments may land in the wrong places.\n\nImport it anyway?`,
+                    ? `This markup file was made for a drawing called "${drawing.name}", but maybe another copy or an older version of it. Check that the comments land in the right places.\n\nImport it?`
+                    : `This markup file was made for ${from}, not for "${drawing.name}". The comments may land in the wrong places.\n\nImport it anyway?`,
                 );
                 if (!ok) {
                   appendLogs([`IMPORTREDLINES: Not imported — "${f.name}" belongs to ${from}.`]);
                   return;
                 }
               }
-              let outcomeMsg = '';
-              commitDocChange((d) => {
-                const res = importRedlinesToTrace(d, jsonText, f.name.replace(/\.json$/i, ''));
-                if (res.trace) {
-                  outcomeMsg = `IMPORTREDLINES: Imported ${res.importedCount} comment(s) from ${res.trace.author} as review layer "${res.trace.name}" (not active — your own drawing is unchanged).${res.skipped ? ` ${res.skipped} damaged or empty comment(s) were left out.` : ''} Manage it in View › Review Trace.`;
-                  return res.doc;
-                }
-                return d;
-              }, true);
-              queueMicrotask(() => appendLogs([outcomeMsg || 'IMPORTREDLINES: Nothing imported.']));
+              commitDocChange(
+                (d) => d.id === drawing.id && d.name === drawing.name
+                  ? { ...d, traces: [...(d.traces ?? []), trace] }
+                  : d,
+                true,
+                {
+                  onOutcome: (applied) => {
+                    if (!applied) {
+                      appendLogs(['IMPORTREDLINES: The drawing changed before import. Open the intended drawing and try again.']);
+                      return;
+                    }
+                    const count = preview.importedCount;
+                    const skipped = preview.skipped ?? 0;
+                    appendLogs([
+                      `IMPORTREDLINES: Imported ${count} ${count === 1 ? 'comment' : 'comments'} from ${trace.author} into "${trace.name}". Find it in View › Review Trace.`,
+                      ...(skipped ? [`IMPORTREDLINES: Skipped ${skipped} empty or damaged ${skipped === 1 ? 'comment' : 'comments'}.`] : []),
+                    ]);
+                  },
+                },
+              );
+            }).catch(() => {
+              appendLogs([`IMPORTREDLINES: Could not read "${f.name}". Choose the .json file saved from the review page.`]);
             });
           }
           e.target.value = '';

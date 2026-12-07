@@ -8,6 +8,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { makeMeetingRoomDxf } from '../../fixtures/compareDataQaFixture.mjs';
 
 export default {
@@ -21,7 +22,17 @@ export default {
     const fileB = path.join(tmpDir, 'MeetingRoom_revB.dxf');
     fs.writeFileSync(fileA, makeMeetingRoomDxf('A'));
     fs.writeFileSync(fileB, makeMeetingRoomDxf('B'));
-    const { page, context, guards } = await ctx.openWorkflowPage();
+    const captureDir = process.env.COMPARE_QA_CAPTURE_DIR;
+    const captureWidth = Number(process.env.COMPARE_QA_CAPTURE_WIDTH || 1280);
+    const viewport = captureDir ? { width: captureWidth, height: captureWidth === 1920 ? 1080 : 720 } : undefined;
+    const { page, context, guards } = await ctx.openWorkflowPage({ viewport });
+    const capture = async (name, target = page) => {
+      if (!captureDir) return;
+      const dir = path.join(captureDir, String(captureWidth));
+      fs.mkdirSync(dir, { recursive: true });
+      await waitRaf(target);
+      await target.screenshot({ path: path.join(dir, `${name}.png`) });
+    };
 
     const summary = () => page.evaluate(() => window.__DESK2D_TEST__.getStateSummary());
     const noModal = () => page.waitForFunction(() => !document.querySelector('.modal-card'), null, { timeout: 3000 });
@@ -41,29 +52,41 @@ export default {
       await page.mouse.up();
       await waitRaf(page);
     };
-    const overlayInk = () => page.evaluate(() => {
-      const ov = document.querySelector('[data-testid="cad-overlay-canvas"]');
-      if (!ov) return 0;
-      const d = ov.getContext('2d').getImageData(0, 0, ov.width, ov.height).data;
-      let n = 0;
-      for (let i = 3; i < d.length; i += 16) if (d[i] > 20) n++;
-      return n;
-    });
+    const canvasInkAt = async (wx, wy, rgb, radius = 4, layer = 'scene', tolerance = 20) => {
+      const point = await worldToPagePoint(page, wx, wy);
+      return page.getByTestId(`cad-${layer}-canvas`).evaluate((canvas, { point, rgb, radius, tolerance }) => {
+        const box = canvas.getBoundingClientRect();
+        const x = Math.round((point.x - box.left) * canvas.width / box.width);
+        const y = Math.round((point.y - box.top) * canvas.height / box.height);
+        const size = radius * 2 + 1;
+        const pixels = canvas.getContext('2d').getImageData(x - radius, y - radius, size, size).data;
+        let count = 0;
+        for (let i = 0; i < pixels.length; i += 4) {
+          if (pixels[i + 3] > 30 && (!rgb || rgb.every((value, j) => Math.abs(pixels[i + j] - value) < tolerance))) count++;
+        }
+        return count;
+      }, { point, rgb, radius });
+    };
+    const sceneSnapshot = () => page.locator('[data-testid="cad-scene-canvas"]').evaluate((canvas) => canvas.toDataURL());
     const zoomExtents = async () => { await submitCli(page, 'ZOOM'); await submitCli(page, 'E'); await waitRaf(page); };
     const readDownload = async (dl) => {
       const p = path.join(tmpDir, dl.suggestedFilename());
       await dl.saveAs(p);
       return fs.readFileSync(p, 'utf8');
     };
-    /** Move the cursor next to a corner (OSNAP endpoint), wait for the ghost, click — returns overlay ink before the click. */
-    const placeAtCorner = async (wx, wy) => {
+    /** Sample the ghost away from the OSNAP glyph, then compare the scene before and after the click. */
+    const placeAtCorner = async (wx, wy, evidenceName) => {
       const p = await worldToPagePoint(page, wx, wy);
       await page.mouse.move(p.x + 40, p.y + 40);
       await page.mouse.move(p.x + 3, p.y - 2, { steps: 5 });
       await waitRaf(page);
-      const ink = await overlayInk();
+      const ink = await canvasInkAt(wx + 210, wy, null, 3, 'overlay');
+      const before = await sceneSnapshot();
+      await capture(`${evidenceName}-ghost`);
       await page.mouse.click(p.x + 3, p.y - 2);
       await waitRaf(page);
+      assert(await sceneSnapshot() !== before, 'Placing the table did not change the rendered scene');
+      await capture(evidenceName);
       return ink;
     };
 
@@ -91,6 +114,11 @@ export default {
           const p = await worldToPagePoint(page, x, y);
           assert(p.x < card.x - 4 || p.y > card.y + card.height + 4, `Result card covers the change at (${x}, ${y})`);
         }
+        await waitRaf(page);
+        await capture('01-dwgcompare');
+        assert(await canvasInkAt(3000, 3830, [34, 197, 94]) > 0, 'New whiteboard block outline is missing its green highlight');
+        assert(await canvasInkAt(5570, 550, [59, 130, 246]) > 0, 'New plant outline is missing its blue move highlight');
+        assert(await canvasInkAt(2750, 2000, [34, 197, 94]) === 0, 'Hidden guide line is visible in the overlay');
         // Filter: Text shows only the title text change; Dimensions shows none.
         const panel = page.locator('[data-testid="compare-results-panel"]');
         await panel.locator('button', { hasText: /^Text$/ }).click();
@@ -146,10 +174,13 @@ export default {
         await clickRibbonTool(page, /^Audit & Fix$/i);
         const st = await summary();
         assert(st.activeCommand?.name === 'AUDIT' && /Show\/Delete\/Keep/.test(st.activeCommand.prompt), `AUDIT did not ask: ${JSON.stringify(st.activeCommand)}`);
+        assert(await page.locator('.cli-log-line', { hasText: /zero.length|degenerate|can.t be drawn/i }).count() > 0, 'AUDIT gives no visible explanation of the broken geometry');
+        await capture('05-audit-confirm');
         await page.locator('[data-testid="cli-input"]').press('Enter');
         await waitRaf(page);
         const shown = await summary();
         assert(shown.selectionIds.length === 1 && shown.entityCount === before, 'Enter must only show (select) the broken object');
+        assert(await canvasInkAt(4200, 600, null, 8, 'overlay') > 0, 'AUDIT Show did not visibly mark the broken line');
         await clickRibbonTool(page, /^Audit & Fix$/i);
         await submitCli(page, 'Delete');
         await waitRaf(page);
@@ -163,25 +194,27 @@ export default {
       await recordStep('Count', 'Window-select 4 chairs > Ribbon > Count', 'Noun-First', async () => {
         await page.keyboard.press('Escape');
         await zoomExtents();
-        await windowSelect(1800, 900, 4200, 1480);
+        await windowSelect(1680, 825, 4320, 1575);
         const sel = (await summary()).selectionIds.length;
         assert(sel === 4, `Window selection should hold the 4 lower chairs, got ${sel}`);
         await clickRibbonTool(page, /^Count$/i);
         const total = await page.locator('[data-testid="count-total"]').innerText();
         assert(/\b4\b/.test(total), `COUNT did not use the selection: "${total}"`);
-        // Place the count table with ghost + OSNAP on the wall corner (6000, 0).
+        assert(await page.getByRole('cell', { name: 'STOL', exact: true }).isVisible(), 'Count row is missing');
+        await capture('02-count');
+        // Place the count table with ghost + OSNAP on the top-left wall endpoint.
         await page.locator('[data-testid="count-place-table"]').click();
         await noModal();
         assert((await summary()).activeCommand?.name === 'PLACETABLE', 'Count table is not placed on the canvas');
-        const ink = await placeAtCorner(6000, 0);
-        assert(ink > 25, `No ghost preview while placing the count table (ink=${ink})`);
+        const ink = await placeAtCorner(0, 4000, '02-count-table');
+        assert(ink > 4, `No ghost preview while placing the count table (ink=${ink})`);
         const table = (await getActiveDoc(page)).entities.filter((e) => e.type === 'table').pop();
-        assert(table && Math.abs(table.position.x - 6000) < 1e-6 && Math.abs(table.position.y) < 1e-6,
+        assert(table && Math.abs(table.position.x) < 1e-6 && Math.abs(table.position.y - 4000) < 1e-6,
           `Count table not snapped to the corner: ${JSON.stringify(table?.position)}`);
         assert(table.cells.some((r) => r[0] === 'STOL' && r[2] === '4'), `Count table content wrong: ${JSON.stringify(table.cells)}`);
         await undo();
         assert(!(await getActiveDoc(page)).entities.some((e) => e.type === 'table'), 'Undo did not remove the count table');
-        return 'Selection of 4 chairs counted; table placed with ghost, snapped to (6000, 0), content checked, undo';
+        return 'Selection of 4 chairs counted; rendered table snapped to (0, 4000) with ghost, content checked, undo';
       });
 
       await recordStep('Count', 'Ribbon > Count > Select the extra copies > Delete; Esc while placing', 'Verb-First (0 selection)', async () => {
@@ -215,13 +248,14 @@ export default {
         await page.locator('[data-testid="bom-pick-btn"]').click();
         await noModal();
         assert((await summary()).activeCommand?.name === 'DATAEXTRACTION', 'Pick did not start canvas picking');
-        await windowSelect(1800, 900, 4200, 1480);
+        await windowSelect(1680, 825, 4320, 1575);
         assert((await summary()).activeCommand?.name === 'DATAEXTRACTION', 'Dragging a box ended the pick');
         await page.locator('[data-testid="cli-input"]').press('Enter');
         await page.waitForSelector('[data-testid="bom-summary"]', { timeout: 4000 });
         assert(await page.locator('[data-testid="bom-scope-selection"]').isChecked(), 'Parts list did not switch to the picked objects');
         const text = (await page.locator('[data-testid="bom-table"]').innerText()).replace(/\s+/g, ' ');
         assert(/STOL 4 ST-100/.test(text), `Picked parts list wrong: ${text}`);
+        await capture('03-dataextraction-picked');
         await page.keyboard.press('Escape');
         await noModal();
         return 'Pick on canvas → window → Enter reopens the parts list with the 4 picked chairs';
@@ -233,6 +267,16 @@ export default {
         const text = (await page.locator('[data-testid="bom-table"]').innerText()).replace(/\s+/g, ' ');
         assert(/STOL 11 ST-100 Conference chair/.test(text) && /TAVLE 1 WB-180/.test(text), `Parts list rows wrong: ${text}`);
         assert(await page.locator('[data-testid="bom-stacked-warning"]').isVisible(), 'Parts list does not warn that Qty includes a stacked copy');
+        await capture('03-dataextraction');
+        const columns = page.getByRole('group', { name: 'Columns', exact: true });
+        const description = columns.getByRole('checkbox', { name: 'BESKRIVELSE' });
+        await description.uncheck();
+        assert(await page.getByRole('columnheader', { name: 'BESKRIVELSE' }).count() === 0, 'Column choice did not change the visible table');
+        await description.check();
+        const whiteboard = page.getByRole('group', { name: 'Block types' }).getByRole('checkbox', { name: 'TAVLE' });
+        await whiteboard.uncheck();
+        assert(await page.getByRole('cell', { name: 'TAVLE', exact: true }).count() === 0, 'Block filter did not change the visible table');
+        await whiteboard.check();
         const dlP = page.waitForEvent('download', { timeout: 5000 });
         await page.locator('.modal-card button', { hasText: /Download CSV/ }).click();
         const dl = await dlP;
@@ -244,8 +288,8 @@ export default {
         assert(/_parts_list\.csv$/.test(dl.suggestedFilename()), 'CSV file name');
         await page.locator('[data-testid="bom-place-table"]').click();
         await noModal();
-        const ink = await placeAtCorner(0, 4000);
-        assert(ink > 25, `No ghost preview while placing the parts list (ink=${ink})`);
+        const ink = await placeAtCorner(0, 4000, '03-dataextraction-table');
+        assert(ink > 4, `No ghost preview while placing the parts list (ink=${ink})`);
         const table = (await getActiveDoc(page)).entities.filter((e) => e.type === 'table').pop();
         assert(table && Math.abs(table.position.x) < 1e-6 && Math.abs(table.position.y - 4000) < 1e-6, `Parts list not snapped to (0, 4000): ${JSON.stringify(table?.position)}`);
         assert(table.cells[0].join('|') === 'Item|Block|Qty|VARENR|BESKRIVELSE', 'Placed table columns wrong');
@@ -261,6 +305,8 @@ export default {
         const badge = async (k) => (await page.locator(`[data-testid="preflight-${k}"] .preflight-badge`).innerText()).trim();
         assert((await badge('zeroLength')) === '1' && (await badge('zDrift')) === '1' && (await badge('stackedBlocks')) === '1', 'Preflight findings wrong');
         assert((await badge('database')) === '✓', 'Zero-length line counted twice (also as drawing error)');
+        assert(await page.locator('[data-testid="preflight-zDrift"]').isVisible(), 'Source DXF Z finding is missing from the check');
+        await capture('04-preexportaudit');
         const before = (await getActiveDoc(page)).entities.length;
         await page.locator('[data-testid="preflight-zeroLength"] .mini-btn.accent').click();
         await waitRaf(page);
@@ -273,6 +319,7 @@ export default {
         await page.locator('[data-testid="preflight-stackedBlocks"] button', { hasText: /Select & zoom/ }).click();
         await noModal();
         assert((await summary()).selectionIds.length === 1, 'Select & zoom did not select the stacked copy');
+        assert(await canvasInkAt(3300, 2800, null, 8, 'overlay') > 0, 'Pre-export Select & zoom did not visibly mark the stacked chair');
         await undo();
         await undo();
         assert((await getActiveDoc(page)).entities.length === before, 'Undo did not restore the deleted zero-length line');
@@ -287,6 +334,7 @@ export default {
         const baseCount = (await getActiveDoc(page)).entities.length;
         await clickRibbonTab(page, 'View');
         await clickRibbonTool(page, /^Review Trace$/i);
+        await capture('06-trace-dialog');
         await page.locator('[data-testid="trace-new-btn"]').click();
         await noModal();
         const traceId = (await getActiveDoc(page)).activeTraceId;
@@ -302,6 +350,8 @@ export default {
         let d = await getActiveDoc(page);
         assert(d.entities.length === baseCount, 'Drawing on the review layer changed the drawing itself');
         assert(d.traces.find((t) => t.id === traceId)?.entities.length === 1, 'Comment line not stored on the review layer');
+        assert(await canvasInkAt(1000, 700, [244, 63, 94], 8) > 0, 'Review line is missing its visible markup colour');
+        await capture('06-trace');
         const exitBtn = page.locator('[data-testid="trace-exit-btn"]');
         const eb = await exitBtn.boundingBox();
         await exitBtn.click();
@@ -309,6 +359,7 @@ export default {
         await waitRaf(page);
         const st = await page.evaluate(() => window.__DESK2D_TEST__.getStateSummary());
         assert(!(await getActiveDoc(page)).activeTraceId && st.activeCommand === null && st.selectionIds.length === 0, 'Exit Trace clicked through to the drawing');
+        assert(!await exitBtn.isVisible() && await canvasInkAt(1000, 700, [244, 63, 94], 8) > 0, 'Exiting the layer removed the marker or kept the banner');
         // The unfinished LINE was ended with the trace: the next click must not draw into the drawing itself.
         const p3 = await worldToPagePoint(page, 2500, 1500);
         await page.mouse.click(p3.x, p3.y);
@@ -337,6 +388,8 @@ export default {
       });
 
       // ------------------------------------------------------------------ SHAREVIEWER + IMPORTREDLINES
+      let markupFile;
+      let exportedMarkup;
       await recordStep('Share for Review', 'Ribbon > Tools > Share for Review', 'Offline file', async () => {
         await clickRibbonTab(page, 'Tools');
         const dlP = page.waitForEvent('download', { timeout: 5000 });
@@ -346,14 +399,51 @@ export default {
         assert(/_review\.html$/.test(dl.suggestedFilename()), 'Review page file name');
         assert(/MeetingRoom_revB/.test(html) && /default-src 'none'/.test(html) && !/<script[^>]+src=/i.test(html) && !/https?:\/\/(?!www\.w3\.org)/.test(html), 'Review page is not a self-contained offline page');
         assert((await summary()).lastLogs.some((l) => /nothing is uploaded/i.test(l)), 'No plain explanation of what happens next');
-        return 'Offline self-contained HTML (strict CSP, no external scripts) + next-step log';
+        const viewerContext = await ctx.browser.newContext({ viewport, locale: 'da-DK', offline: true, acceptDownloads: true });
+        try {
+          const viewer = await viewerContext.newPage();
+          await viewer.goto(pathToFileURL(path.join(tmpDir, dl.suggestedFilename())).href);
+          assert(await viewer.locator('#wrap svg').isVisible(), 'Offline review page did not render the drawing');
+          assert(await viewer.locator('#wrap svg [stroke="#f43f5e" i]').count() > 0, 'Visible review layer is missing from the offline drawing');
+          await viewer.getByRole('textbox', { name: 'Dit navn' }).fill('Test Client');
+          const point = (x, y) => viewer.locator('#wrap svg').evaluate((svg, { x, y }) => {
+            const p = new DOMPoint(x, -y).matrixTransform(svg.getScreenCTM());
+            return { x: p.x, y: p.y };
+          }, { x, y });
+          const start = await point(2500, 3300);
+          const end = await point(3600, 3300);
+          await viewer.getByRole('button', { name: 'Tegn', exact: true }).click();
+          await viewer.mouse.move(start.x, start.y);
+          await viewer.mouse.down();
+          await viewer.mouse.move(end.x, end.y, { steps: 6 });
+          await viewer.mouse.up();
+          const note = await point(3100, 3150);
+          await viewer.getByRole('button', { name: 'Tilføj note' }).click();
+          await viewer.mouse.click(note.x, note.y);
+          await viewer.getByPlaceholder('Skriv din note').fill('Flyt bordet');
+          await viewer.getByRole('button', { name: 'Tilføj', exact: true }).click();
+          const hasInk = await viewer.locator('#overlay').evaluate((canvas) => {
+            const data = canvas.getContext('2d').getImageData(0, 0, canvas.width, canvas.height).data;
+            return data.some((value, i) => i % 4 === 3 && value > 100);
+          });
+          assert(hasInk, 'Review page did not render the client stroke and note');
+          const markupDlP = viewer.waitForEvent('download');
+          await viewer.getByRole('button', { name: 'Gem mine kommentarer' }).click();
+          const markupDl = await markupDlP;
+          assert(/_redlines_Test_Client_.*\.json$/.test(markupDl.suggestedFilename()), 'Saved name should identify drawing, reviewer and time');
+          exportedMarkup = JSON.parse(await readDownload(markupDl));
+          assert(exportedMarkup.author === 'Test Client' && exportedMarkup.notes[0]?.text === 'Flyt bordet' && exportedMarkup.strokes.length === 1,
+            'The saved file is missing the reviewer, note or stroke');
+          markupFile = path.join(tmpDir, markupDl.suggestedFilename());
+          await capture('07-shareviewer', viewer);
+        } finally {
+          await viewerContext.close();
+        }
+        return 'Open offline in Danish; see existing trace, draw and add a note; save the reviewer-named file and show next steps';
       });
 
       await recordStep('Import Markups', 'Ribbon > Tools > Import Markups (own, foreign, junk file)', 'Actionable errors', async () => {
-        const doc = await getActiveDoc(page);
-        const myId = doc.id.replace(/[^a-zA-Z0-9_-]/g, '');
         const write = (name, obj) => { const p = path.join(tmpDir, name); fs.writeFileSync(p, typeof obj === 'string' ? obj : JSON.stringify(obj)); return p; };
-        const good = write('good.json', { format: 'Desk2D-Redlines', version: 1, drawingId: myId, drawingName: doc.name, author: 'Client', createdAt: '2026-01-01T00:00:00Z', notes: [{ x: 3000, y: 2000, text: 'Move the table' }], strokes: [{ points: [{ x: 0, y: 0 }, { x: 100, y: 100 }] }] });
         const foreign = write('foreign.json', { format: 'Desk2D-Redlines', version: 1, drawingId: 'otherDrawing', drawingName: 'Kitchen', author: 'Client', notes: [{ x: 0, y: 0, text: 'x' }], strokes: [] });
         const junk = write('junk.json', '{"hello": 1}');
         const importFile = async (file) => {
@@ -364,10 +454,21 @@ export default {
           await waitRaf(page);
         };
         const tracesBefore = ((await getActiveDoc(page)).traces ?? []).length;
-        await importFile(good);
-        let d = await getActiveDoc(page);
+        await importFile(markupFile);
+        const importMessage = page.locator('.cli-log-line', { hasText: /Imported 2 comments from Test Client/ });
+        await importMessage.waitFor({ state: 'visible', timeout: 5000 });
+        assert(await page.locator('.cli-log-line', { hasText: 'Nothing imported.' }).count() === 0, 'Import reported failure after adding the layer');
+        const d = await getActiveDoc(page);
         const imported = d.traces[d.traces.length - 1];
         assert(d.traces.length === tracesBefore + 1 && imported.entities.length === 2 && !d.activeTraceId, 'Own markups not imported as an inactive layer');
+        const expected = exportedMarkup.strokes[0].points;
+        const actual = imported.entities.find((e) => e.type === 'polyline')?.vertices;
+        assert(actual?.length === expected.length && actual.every((p, i) => p.x === expected[i].x && p.y === expected[i].y),
+          'Imported stroke was shifted from its offline coordinates');
+        const midpoint = expected[Math.floor(expected.length / 2)];
+        await capture('08-importredlines');
+        // The horizontal 1px line can be antialiased across two rows at 1280px.
+        assert(await canvasInkAt(midpoint.x, midpoint.y, [180, 51, 79], 8, 'scene', 65) > 0, 'Imported stroke did not visibly appear at the exported position');
         // Another drawing: the native confirm is dismissed by the harness → nothing imported, reason logged.
         await importFile(foreign);
         assert(((await getActiveDoc(page)).traces ?? []).length === tracesBefore + 1, 'Foreign markups imported without confirmation');

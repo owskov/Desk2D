@@ -394,12 +394,12 @@ export const BomDialog: React.FC<CompareDataDialogProps> = ({
           ))}
         </fieldset>
         <p className="prop-hint" data-testid="bom-summary">
-          <strong>{bom.rows.length}</strong> row(s), <strong>{totalQty}</strong> object(s) in total.
+          <strong>{bom.rows.length}</strong> {bom.rows.length === 1 ? 'row' : 'rows'}, <strong>{totalQty}</strong> {totalQty === 1 ? 'object' : 'objects'} in total.
           {skippedParts.length > 0 && <> Not listed: {skippedParts.join(', ')}.</>}
         </p>
         {bom.stackedCopyIds.length > 0 && (
           <div className="warning-box" role="alert" data-testid="bom-stacked-warning">
-            ⚠ Qty includes {bom.stackedCopyIds.length} extra copy/copies lying exactly on top of an identical block — probably accidental.
+            ⚠ Qty includes {bom.stackedCopyIds.length} {bom.stackedCopyIds.length === 1 ? 'extra copy' : 'extra copies'} stacked on identical blocks.
             <div className="mini-row">
               <button
                 type="button"
@@ -549,7 +549,7 @@ export const TraceDialog: React.FC<CompareDataDialogProps> = ({ doc, onClose, on
             const isActive = doc.activeTraceId === tr.id;
             return (
               <div key={tr.id} className="layer-card" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 4 }}>
-                <span><strong>{tr.name}</strong> ({tr.entities.length} comment(s){tr.author && tr.author !== 'Reviewer' ? ` by ${tr.author}` : ''}){isActive ? ' · DRAWING NOW' : ''}</span>
+                <span><strong>{tr.name}</strong> ({tr.entities.length} {tr.entities.length === 1 ? 'comment' : 'comments'}{tr.author && tr.author !== 'Reviewer' ? ` by ${tr.author}` : ''}){isActive ? ' · DRAWING NOW' : ''}</span>
                 <div style={{ display: 'flex', gap: 4 }}>
                   <button
                     type="button"
@@ -597,7 +597,7 @@ export const TraceDialog: React.FC<CompareDataDialogProps> = ({ doc, onClose, on
                       onLog([`TRACE: Deleted review layer "${tr.name}" with ${tr.entities.length} comment(s). Ctrl+Z brings it back.`]);
                     }}
                   >
-                    {confirmDeleteId === tr.id ? `Delete ${tr.entities.length} comment(s)?` : "×"}
+                    {confirmDeleteId === tr.id ? `Delete ${tr.entities.length} ${tr.entities.length === 1 ? 'comment' : 'comments'}?` : "×"}
                   </button>
                 </div>
               </div>
@@ -661,7 +661,7 @@ export const PreflightDialog: React.FC<CompareDataDialogProps> = ({ doc, onClose
         <p className="prop-hint" data-testid="preflight-summary">
           {problems.length === 0
             ? '✓ No problems found. The drawing is ready to send or export.'
-            : `${problems.length} thing(s) to look at before you send or export. Nothing is changed until you click a fix button.`}
+            : `${problems.length} ${problems.length === 1 ? 'item' : 'items'} to check before you send or export. Nothing changes until you choose a fix.`}
         </p>
         {traceActive && (
           <p className="warning-box" data-testid="preflight-trace-active">

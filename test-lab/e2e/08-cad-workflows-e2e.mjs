@@ -290,12 +290,12 @@ export async function runCadWorkflowsSuite({
   });
 
   // `--only <groupId>` / SUITE08_ONLY=<groupId>: run just that 8.G group section (fast per-branch loop).
-  // `--only core` runs only the built-in 8.1–8.x tests. Default: everything.
+  // `--only groups` runs all 8.G sections; `--only core` runs the built-in 8.1–8.x tests.
   if (only) {
     const runTest = runner.test.bind(runner);
     runner.test = (name, fn, opts) => {
       const isGroup = name.startsWith('8.G[');
-      const wanted = only === 'core' ? !isGroup : name.startsWith(`8.G[${only}]`);
+      const wanted = only === 'core' ? !isGroup : only === 'groups' ? isGroup : name.startsWith(`8.G[${only}]`);
       return wanted ? runTest(name, fn, opts) : Promise.resolve();
     };
   }
@@ -1544,7 +1544,8 @@ export async function runCadWorkflowsSuite({
 
   const out = runner.writeReport('suite08-cad-workflows');
   const auditFiles = writeFrictionAuditArtifacts(scorecard, out.summary);
-  const overallOk = out.summary.counts.FAIL === 0 && out.summary.counts.XPASS === 0;
+  const overallOk = out.summary.results.length > 0 && out.summary.counts.FAIL === 0 && out.summary.counts.XPASS === 0;
+  if (!out.summary.results.length) console.error(`[Suite 08] No tests matched --only ${only}`);
   appendHistoryEntry(
     {
       executedAt: out.summary.executedAt,

@@ -25,24 +25,28 @@ const MARKUP_RED = '#f43f5e';
 const VIEWER_TEXTS: Record<string, Record<string, string>> = {
   en: {
     pan: 'Move / zoom', pen: 'Draw', note: 'Add note', undo: 'Undo', save: 'Save my comments',
+    title: 'Desk2D Offline Review', zoomIn: 'Zoom in', zoomOut: 'Zoom out',
     name: 'Your name', notePrompt: 'Write your note', ok: 'Add', cancel: 'Cancel',
     help: 'Draw or add notes on the drawing, then click "Save my comments" and send the saved file back.',
     saved: 'Saved. Send the file back to the person who sent you this drawing.',
   },
   da: {
     pan: 'Flyt / zoom', pen: 'Tegn', note: 'Tilføj note', undo: 'Fortryd', save: 'Gem mine kommentarer',
+    title: 'Desk2D Gennemgang', zoomIn: 'Zoom ind', zoomOut: 'Zoom ud',
     name: 'Dit navn', notePrompt: 'Skriv din note', ok: 'Tilføj', cancel: 'Annuller',
     help: 'Tegn eller skriv noter på tegningen, klik "Gem mine kommentarer", og send den gemte fil tilbage.',
     saved: 'Gemt. Send filen tilbage til den, der sendte dig tegningen.',
   },
   de: {
     pan: 'Verschieben / Zoom', pen: 'Zeichnen', note: 'Notiz', undo: 'Rückgängig', save: 'Kommentare speichern',
+    title: 'Desk2D Offline-Prüfung', zoomIn: 'Vergrößern', zoomOut: 'Verkleinern',
     name: 'Ihr Name', notePrompt: 'Notiz eingeben', ok: 'Hinzufügen', cancel: 'Abbrechen',
     help: 'Zeichnen oder Notizen setzen, dann "Kommentare speichern" klicken und die Datei zurücksenden.',
     saved: 'Gespeichert. Senden Sie die Datei an den Absender zurück.',
   },
   nl: {
     pan: 'Verplaatsen / zoom', pen: 'Tekenen', note: 'Notitie', undo: 'Ongedaan', save: 'Opmerkingen opslaan',
+    title: 'Desk2D Offline Review', zoomIn: 'Inzoomen', zoomOut: 'Uitzoomen',
     name: 'Uw naam', notePrompt: 'Schrijf uw notitie', ok: 'Toevoegen', cancel: 'Annuleren',
     help: 'Teken of plaats notities, klik op "Opmerkingen opslaan" en stuur het bestand terug.',
     saved: 'Opgeslagen. Stuur het bestand terug naar de afzender.',
@@ -142,10 +146,13 @@ export function exportShareableRedlineHtml(doc: CadDocument, title?: string): st
   var lang=((navigator.language||'en').slice(0,2)).toLowerCase();
   var T=CFG.texts[lang]||CFG.texts.en;
   document.documentElement.lang=CFG.texts[lang]?lang:'en';
+  document.title=CFG.drawingName+' — '+T.title;
   var $=function(id){return document.getElementById(id);};
   $('btnPan').textContent=T.pan; $('btnDraw').textContent=T.pen; $('btnNote').textContent=T.note; $('btnUndo').textContent=T.undo;
   $('btnExport').textContent=T.save; $('author').placeholder=T.name; $('author').setAttribute('aria-label',T.name);
   $('noteText').placeholder=T.notePrompt; $('noteOk').textContent=T.ok; $('noteCancel').textContent=T.cancel; $('help').textContent=T.help;
+  $('noteText').setAttribute('aria-label',T.notePrompt);
+  $('zoomIn').setAttribute('aria-label',T.zoomIn); $('zoomOut').setAttribute('aria-label',T.zoomOut);
   var mode='pan', scale=1, tx=0, ty=0, notes=[], strokes=[], history=[], cur=null, pendingNote=null;
   var wrap=$('wrap'), stage=$('stage'), cv=$('overlay'), ctx=cv.getContext('2d');
   var svgEl=wrap.querySelector('svg');
@@ -215,7 +222,7 @@ export function exportShareableRedlineHtml(doc: CadDocument, title?: string): st
     try{localStorage.setItem('desk2d-review-author',author);}catch(e){}
     var data={format:'Desk2D-Redlines',version:1,coordSpace:'cad-world-v1',drawingId:CFG.drawingId,drawingName:CFG.drawingName,author:author||'Reviewer',createdAt:new Date().toISOString(),notes:notes,strokes:strokes};
     var clean=function(s){return String(s).replace(/[^A-Za-z0-9_-]+/g,'_').replace(/^_+|_+$/g,'');};
-    var file=(clean(CFG.drawingName)||'drawing')+'_redlines_'+(clean(author)||'reviewer')+'_'+data.createdAt.slice(0,16).replace('T','_').replace(':','')+'.json';
+    var file=(clean(CFG.drawingName)||'drawing')+'_redlines_'+(clean(author)||'reviewer')+'_'+data.createdAt.replace('T','_').replace(/[:.]/g,'-')+'.json';
     var a=document.createElement('a'); a.href=URL.createObjectURL(new Blob([JSON.stringify(data,null,2)],{type:'application/json'}));
     a.download=file; a.click();
     $('help').textContent=T.saved+' ('+file+')';
