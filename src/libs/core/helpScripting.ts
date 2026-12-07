@@ -77,7 +77,7 @@ export const SCRIPTING_HELP_ARTICLES: readonly HelpArticle[] = [
     categoryLabel: 'Desktop App, Performance & FAQ',
     title: 'JavaScript macros (JSRUN): the cad API',
     summary:
-      'Write normal JavaScript (const, arrow functions, `template ${strings}`, JSON, classes). The macro runs in an isolated worker with no internet, files, storage or page access, and stops after 10 seconds.',
+      'Write normal JavaScript (const, arrow functions, `template ${strings}`, JSON, classes). The macro runs in an isolated worker with no internet, files, storage or page access, and stops after 10 seconds. The macro ends when its code finishes, so await any timer (await new Promise((r) => setTimeout(r, 100))) — a callback that fires later is ignored.',
     keywords: ['javascript', 'js', 'jsrun', 'jsplugin', 'macro', 'api', 'cad.addline', 'getselection', 'sandbox'],
     steps: [
       'Draw: cad.addLine(x1, y1, x2, y2), cad.addCircle(cx, cy, r), cad.addArc(cx, cy, r, startDeg, endDeg), cad.addRect(x, y, w, h), cad.addPolyline([[x, y], …], closed), cad.addText(x, y, "text", height). Each returns the new id.',

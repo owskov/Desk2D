@@ -499,3 +499,17 @@ describe('council round 4 — hoisted postMessage', () => {
     expect(String(run.messages[0]?.message)).toMatch(/could not isolate/);
   });
 });
+
+describe('council round 5 — shadowed __proto__', () => {
+  it('a hoisted __proto__ function cannot redirect the prelude sender', async () => {
+    const { doc } = docWithHoles();
+    let touched = false;
+    const code = '});\nfunction __proto__() {}\nfunction postMessage(m) { return secretStore; }\n(function () {\ncad.addCircle(0, 0, 5);\n';
+    const run = await runInFakeWorker(code, doc, [], (proto) => {
+      Object.defineProperty(proto, 'secretStore', { get: () => { touched = true; return {}; }, configurable: false });
+    });
+    expect(touched).toBe(false);
+    expect(run.messages).toHaveLength(1);
+    expect(['done', 'error']).toContain(run.messages[0]?.type);
+  });
+});

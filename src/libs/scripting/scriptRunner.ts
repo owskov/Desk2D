@@ -679,7 +679,9 @@ export function runCadScript(
       // A command word may be a user shortcut (e.g. HUL → CIRCLE), exactly as typed on the command line.
       const aliasKey = token.trim().toUpperCase().replace(/^'?[_.]*/, '');
       // Same order as the command line: a loaded LISP command of that name wins over a shortcut.
-      const aliasHit = lispEnv.has(`C:${aliasKey}`) ? undefined : aliases?.[aliasKey];
+      // A "." prefix (".LINE", "_.LINE") forces the built-in command, so it never uses a shortcut.
+      const forcedBuiltin = /^'?_?\./.test(token.trim());
+      const aliasHit = forcedBuiltin || lispEnv.has(`C:${aliasKey}`) ? undefined : aliases?.[aliasKey];
       if (aliasHit && /^[A-Za-z0-9_:\-]+$/.test(aliasHit)) {
         // A shortcut to a LISP command (saved as C:NAME) must never fall back to a built-in of the same name.
         if (/^C:/i.test(aliasHit) && !lispEnv.has(aliasHit.toUpperCase())) {

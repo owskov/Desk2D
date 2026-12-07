@@ -219,3 +219,14 @@ describe('council round 5 — a plain built-in shortcut never turns into LISP', 
     expect(res.doc.entities.length).toBe(before + 1);
   });
 });
+
+describe('council round 6 — "." forces the built-in in .scr', () => {
+  it('.CIRCLE ignores a user shortcut named CIRCLE', () => {
+    const before = beslag().entities.length;
+    const aliases = { CIRCLE: 'C:NOPE' };
+    expect(runCadScript('CIRCLE 20,20 5\n', beslag(), undefined, undefined, undefined, aliases).error).toMatch(/not loaded/);
+    const res = runCadScript('_.CIRCLE 20,20 5\n', beslag(), undefined, undefined, undefined, aliases);
+    expect(res.error).toBeUndefined();
+    expect(res.doc.entities.length).toBe(before + 1);
+  });
+});

@@ -88,8 +88,11 @@ export function loadStartupLisp(
   let env = new Map<string, unknown>();
   const commands: Record<string, string> = {};
   const errors: string[] = [];
+  if (files.length === 0) return { env, commands, errors };
+  // Only the definitions are kept, so top-level code runs against an empty model (cheap on large drawings).
+  const scratch: CadDocument = { ...doc, entities: [] };
   for (const f of files) {
-    const res = runAutoLisp(f.code, doc, env);
+    const res = runAutoLisp(f.code, scratch, env);
     if (res.error) {
       errors.push(`${f.name}: ${res.error}`);
       continue;

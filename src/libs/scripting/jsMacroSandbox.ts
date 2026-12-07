@@ -183,9 +183,14 @@ const __desk2dMacro = (() => {
   const G = globalThis;
   // Take postMessage/addEventListener from the worker's PROTOTYPE (where browsers define them), never from G
   // itself: a hoisted "function postMessage() {}" in user code becomes an own property of G and must not be used.
-  const GP = G.__proto__;
-  const rawPost = (GP && typeof GP.postMessage === 'function' ? GP.postMessage : G.postMessage).bind(G);
-  const listen = (GP && typeof GP.addEventListener === 'function' ? GP.addEventListener : G.addEventListener).bind(G);
+  // Object.getPrototypeOf, not G.__proto__: a hoisted "function __proto__() {}" shadows the accessor. A hoisted
+  // "function Object() {}" has no getPrototypeOf, so that case throws here and fails closed (reported as a worker error).
+  const GP = Object.getPrototypeOf(G);
+  if (!GP || typeof GP.postMessage !== 'function' || typeof GP.addEventListener !== 'function') {
+    throw 'The macro could not start: do not name a function postMessage, addEventListener, __proto__ or Object.';
+  }
+  const rawPost = GP.postMessage.bind(G);
+  const listen = GP.addEventListener.bind(G);
   // Nothing before the strip below may CALL a replaceable global: user code could hoist e.g.
   // "function Set() {…}" above the prelude and would then run with the unstripped scope.
   // Only syntax-level intrinsics (literals, typeof, property reads) are used until stripping is done.
@@ -997,4 +1002,5 @@ cad.getEntities({ type, layer, selected })  → [{ id, type, layer, x1…/cx, cy
 cad.getSelection()                    → the objects selected before you pressed Run
 cad.getInfo()                         → { name, units, currentLayer, layers, entityCount, selectedCount }
 cad.move(ids, dx, dy)   cad.rotate(ids, cx, cy, deg)   cad.scale(ids, cx, cy, factor)
-cad.deleteEntities(ids)               cad.log(...) / console.log(...)`;
+cad.deleteEntities(ids)               cad.log(...) / console.log(...)
+Timers: the macro ends when its code finishes — await them: await new Promise((r) => setTimeout(r, 100));`;

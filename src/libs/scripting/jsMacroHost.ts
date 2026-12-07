@@ -163,7 +163,7 @@ export function runJsMacro(code: string, doc: CadDocument, opts: RunJsMacroOptio
       () =>
         finish(() =>
           fail(
-            typeof navigator !== 'undefined' && navigator.onLine === false
+            typeof navigator !== 'undefined' && navigator.onLine === false && !isLocalAppUrl(frameUrl)
               ? OFFLINE_MESSAGE
               : 'Could not start the JavaScript sandbox: its file (js-macro-frame.js) did not load — the server or this app’s security settings blocked it. LISP and .scr scripts still work.',
           ),

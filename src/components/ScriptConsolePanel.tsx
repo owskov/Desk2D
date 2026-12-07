@@ -459,6 +459,7 @@ export const ScriptConsolePanel: React.FC<ScriptConsolePanelProps> = (props) => 
       props.onBufferChange(target, { code: txt, fileName: f.name });
       if (target !== lang) {
         setNewCommands([]);
+        prevLangRef.current = target; // keep the "Loaded …" line below when the tab follows the file
         props.onLangChange(target);
       }
       setOutput([{ kind: 'info', text: `Loaded "${f.name}" (${txt.split('\n').length} lines). Press ${SCRIPT_LANG_INFO[target].run} to run it.` }]);

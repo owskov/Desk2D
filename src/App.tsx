@@ -1850,6 +1850,8 @@ export const App: React.FC = () => {
     (resultDoc: CadDocument, ids: string[]) => {
       const canvas = canvasRef.current;
       if (!canvas || ids.length === 0) return;
+      // Only the single model view maps the canvas 1:1 to world space; layouts and tiled panes keep their view.
+      if (resultDoc.activeSpace !== 'model' || (resultDoc.tiledVports && resultDoc.tiledVports !== 'single')) return;
       const wanted = new Set(ids);
       let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
       for (const e of resultDoc.entities) {
