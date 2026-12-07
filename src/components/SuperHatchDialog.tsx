@@ -8,6 +8,7 @@ import {
   entityFillLoops,
   groupSelectedFillAreas,
   libraryItemForUnits,
+  libraryItemInDrawing,
   formatSuperHatchSummary,
   getLastSuperHatchOptions,
   getLastSuperHatchPendingDefs,
@@ -163,9 +164,9 @@ export const SuperHatchDialog: React.FC<SuperHatchDialogProps> = ({
       source === 'library'
         ? searchSymbolLibrary(query, 'All', doc.paletteFolders)
             .slice(0, 60)
-            .map((s) => ({ ...s, block: libraryItemForUnits(s.block, units) }))
+            .map((s) => ({ ...s, block: libraryItemInDrawing(doc.blocks, libraryItemForUnits(s.block, units)) }))
         : [],
-    [source, query, doc.paletteFolders, units],
+    [source, query, doc.paletteFolders, units, doc.blocks],
   );
   const filteredDrawing = useMemo(() => {
     const q = query.trim().toLowerCase();

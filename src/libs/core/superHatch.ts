@@ -688,6 +688,39 @@ export function libraryItemForUnits(def: BlockDefinition, units: CadUnit | undef
   return scaled;
 }
 
+const libraryRenameCache = new WeakMap<BlockDefinition, Map<string, BlockDefinition>>();
+
+/**
+ * The library item as it will live in this drawing: its own name, unless the drawing already has a
+ * DIFFERENT block with that name (a user block called "FURN-PLANT") — then a free "NAME_LIB", "NAME_LIB2", …
+ * so the card, the material list and the inserts all use the library geometry. A block that already holds
+ * this library item (inserted earlier) is reused under its name.
+ */
+export function libraryItemInDrawing(blocks: Readonly<Record<string, BlockDefinition>>, def: BlockDefinition): BlockDefinition {
+  const same = (b: BlockDefinition | undefined) =>
+    !!b &&
+    (b === def ||
+      ((b.basePoint?.x ?? 0) === (def.basePoint?.x ?? 0) &&
+        (b.basePoint?.y ?? 0) === (def.basePoint?.y ?? 0) &&
+        JSON.stringify(b.entities) === JSON.stringify(def.entities)));
+  if (!blocks[def.name] || same(blocks[def.name])) return def;
+  for (let k = 1; ; k++) {
+    const name = `${def.name}_LIB${k > 1 ? k : ''}`;
+    if (blocks[name] && !same(blocks[name])) continue;
+    let per = libraryRenameCache.get(def);
+    if (!per) {
+      per = new Map();
+      libraryRenameCache.set(def, per);
+    }
+    let renamed = per.get(name);
+    if (!renamed) {
+      renamed = { ...def, name };
+      per.set(name, renamed);
+    }
+    return renamed;
+  }
+}
+
 /** Next free block name like "SH_ITEM_3" for an item made from selected geometry. */
 export function nextSuperHatchItemName(doc: CadDocument): string {
   let n = 1;

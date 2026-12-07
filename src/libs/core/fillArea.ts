@@ -290,7 +290,37 @@ function verticesOnLoop(a: readonly Point2D[], b: readonly Point2D[], tol: numbe
 }
 
 function loopInside(inner: readonly Point2D[], outer: readonly Point2D[]): boolean {
-  return inner.every((p) => pointInPolygon(p, outer) || outer.some((q) => dist(p, q) < 1e-9));
+  if (!inner.every((p) => pointInPolygon(p, outer) || outer.some((q) => dist(p, q) < 1e-9))) return false;
+  // Vertices inside are not enough for a concave outer (a rectangle laid across the opening of a U has
+  // all four corners in the arms): no edge of the inner loop may properly cross an edge of the outer.
+  return !loopsCross(inner, outer);
+}
+
+/** True when an edge of `a` properly crosses an edge of `b` (touching or shared edges do not count). */
+function loopsCross(a: readonly Point2D[], b: readonly Point2D[]): boolean {
+  const na = a.length;
+  const nb = b.length;
+  for (let i = 0; i < na; i++) {
+    const p = a[i];
+    const q = a[(i + 1) % na];
+    const ax0 = Math.min(p.x, q.x), ax1 = Math.max(p.x, q.x), ay0 = Math.min(p.y, q.y), ay1 = Math.max(p.y, q.y);
+    for (let j = 0; j < nb; j++) {
+      const r = b[j];
+      const t = b[(j + 1) % nb];
+      if (Math.max(r.x, t.x) < ax0 || Math.min(r.x, t.x) > ax1 || Math.max(r.y, t.y) < ay0 || Math.min(r.y, t.y) > ay1) continue;
+      const d1 = cross3(r, t, p);
+      const d2 = cross3(r, t, q);
+      const d3 = cross3(p, q, r);
+      const d4 = cross3(p, q, t);
+      const e1 = 1e-9 * (Math.abs(t.x - r.x) + Math.abs(t.y - r.y)) * (Math.abs(q.x - p.x) + Math.abs(q.y - p.y));
+      if (((d1 > e1 && d2 < -e1) || (d1 < -e1 && d2 > e1)) && ((d3 > e1 && d4 < -e1) || (d3 < -e1 && d4 > e1))) return true;
+    }
+  }
+  return false;
+}
+
+function cross3(o: Point2D, a: Point2D, b: Point2D): number {
+  return (a.x - o.x) * (b.y - o.y) - (a.y - o.y) * (b.x - o.x);
 }
 
 /** Split one shape's loops into filled pieces (outer + its own holes), by nesting depth. */

@@ -840,6 +840,22 @@ describe('council round 8 (Sol): bridged HATCH links, concave outlines, ring cut
   }
 });
 
+describe('council round 9 (Sol): BLEND on an unclamped CV spline with a flat start', () => {
+  it('leaves along the real end tangent (second-order estimate, not the first chord)', () => {
+    const spl = { ...base, id: 's', type: 'spline', mode: 'cv', degree: 3, closed: false, knots: [0, 1, 2, 3, 4, 5, 6, 7], points: [{ x: 0, y: 0 }, { x: 0, y: -100 }, { x: 1, y: 0 }, { x: 100, y: 100 }] } as CadEntity;
+    const drawn = sampleSplineEntity(spl as SplineEntity, 64);
+    const start = drawn[0];
+    const doc: CadDocument = { ...gardenDoc(), entities: [spl, { ...base, id: 'l', type: 'line', p1: { x: -100, y: start.y }, p2: { x: -200, y: start.y } } as CadEntity] };
+    let st = startCommand('BLEND', doc, new Set()).nextState!;
+    st = handleCommandPoint(st, start, doc, 3).nextState!;
+    const sp = apply(doc, handleCommandPoint(st, { x: -101, y: start.y }, doc, 3)).entities.find((e) => e.type === 'spline' && e.id !== 's') as SplineEntity;
+    const atStart = Math.hypot(sp.points[0].x - start.x, sp.points[0].y - start.y) < 1e-6;
+    const leg = atStart ? { x: sp.points[1].x - sp.points[0].x, y: sp.points[1].y - sp.points[0].y } : { x: sp.points[2].x - sp.points[3].x, y: sp.points[2].y - sp.points[3].y };
+    // Uniform cubic start derivative = (P2 − P0)/2 = (0.5, 0): the curve heads +x, the blend leg −x.
+    expect(Math.abs(Math.abs((Math.atan2(leg.y, leg.x) * 180) / Math.PI) - 180)).toBeLessThan(0.5);
+  });
+});
+
 describe('council round 6: gradient message counts pieces and holes', () => {
   it('two separate selected shapes are "2 separate areas", not "an area with 1 hole"', () => {
     const doc: CadDocument = { ...gardenDoc(), entities: [rect('a', 0, 0, 100, 100), rect('b', 300, 0, 100, 100)] };

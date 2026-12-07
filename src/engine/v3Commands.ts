@@ -290,7 +290,7 @@ const splineEnds = new WeakMap<CadEntity, { p0: Point2D; t0: Point2D; p1: Point2
  * a fit-point spline (centripetal Catmull-Rom with reflected end points) leaves along the chord to the
  * next distinct fit point, a clamped CV spline along its first distinct control leg (however short).
  * An unclamped CV spline (imported knots) does not start on a vertex: its ends come from dense samples
- * and the chord to the first distinct sample.
+ * (second-order end estimate, chord fallback where the end slope is zero).
  */
 function splineEndsOf(ent: SplineEntity): { p0: Point2D; t0: Point2D; p1: Point2D; t1: Point2D } | null {
   const pts = ent.points;
@@ -318,8 +318,21 @@ function splineEndsOf(ent: SplineEntity): { p0: Point2D; t0: Point2D; p1: Point2
   }
   const s = sampleSplineEntity(ent, Math.max(16, Math.min(256, Math.floor(65536 / Math.max(1, n)))));
   if (s.length < 2) return null;
-  const t0 = leg(s, 0, 1);
-  const t1 = leg(s, s.length - 1, -1);
+  // Second-order end estimate (3·p0 − 4·p1 + p2, exact to O(h³)); where the end slope is zero it
+  // shrinks below the chord and the chord to the first distinct sample is the better direction.
+  const end = (from: number, step: number): Point2D | null => {
+    const a = s[from];
+    const b = s[from + step];
+    const c = s[from + 2 * step];
+    if (b && c) {
+      const v = { x: 3 * a.x - 4 * b.x + c.x, y: 3 * a.y - 4 * b.y + c.y };
+      const len = Math.hypot(v.x, v.y);
+      if (len > eps && len >= 0.5 * dist(a, b)) return { x: v.x / len, y: v.y / len };
+    }
+    return leg(s, from, step);
+  };
+  const t0 = end(0, 1);
+  const t1 = end(s.length - 1, -1);
   return t0 && t1 ? { p0: s[0], t0, p1: s[s.length - 1], t1 } : null;
 }
 

@@ -8,6 +8,7 @@ import {
   formatSuperHatchSummary,
   keyholeMerge,
   libraryItemForUnits,
+  libraryItemInDrawing,
   registerSuperHatchBlocks,
   superHatchItemSize,
   superHatchMaterialListTsv,
@@ -799,6 +800,42 @@ describe('council round 9: a shape inside a selected ring cutter', () => {
     expect(areas.some((a) => pointInLoops({ x: 50, y: 50 }, a))).toBe(false); // bolt empty
     expect(areas.some((a) => pointInLoops({ x: 50, y: 60 }, a))).toBe(true); // ring hole filled
     expect(countSelectedHoles(ents, areas)).toBe(2);
+  });
+});
+
+describe('council round 9 (Sol): concave outlines and library name clashes', () => {
+  const d0 = createBlankDocument('r9s');
+  const U: Point2D[] = [{ x: 0, y: 0 }, { x: 100, y: 0 }, { x: 100, y: 100 }, { x: 70, y: 100 }, { x: 70, y: 30 }, { x: 30, y: 30 }, { x: 30, y: 100 }, { x: 0, y: 100 }];
+  const across = rectLoop(10, 60, 80, 20); // corners in both arms, middle over the opening
+
+  it('a rectangle across the opening of a U region is not a hole of it (click and preselect)', () => {
+    const reg = { ...makeBaseProps(d0), id: 'u', type: 'region', loops: [U] } as CadEntity;
+    const r = { ...makeBaseProps(d0), id: 'r', type: 'polyline', closed: true, vertices: across } as CadEntity;
+    const doc = { ...d0, entities: [reg, r] };
+    const click = detectFillArea(doc, { x: 50, y: 10 });
+    expect(click.loops).not.toBeNull();
+    expect(pointInLoops({ x: 50, y: 70 }, click.loops!)).toBe(false); // the opening is not filled
+    expect(pointInLoops({ x: 15, y: 70 }, click.loops!)).toBe(true); // the arms are not cut away
+    const areas = groupSelectedFillAreas([reg, r]);
+    expect(areas).toHaveLength(1); // overlapping, not nested: one joined area
+    expect(pointInLoops({ x: 15, y: 70 }, areas[0])).toBe(true);
+    expect(countSelectedHoles([reg, r], areas)).toBe(0);
+  });
+
+  it('a library symbol whose name is taken by a different drawing block gets its own name', () => {
+    const userPlant = tileBlock('FURN-PLANT', 200, 200);
+    const lib = tileBlock('FURN-PLANT', 40, 40);
+    const blocks = { 'FURN-PLANT': userPlant };
+    const item = libraryItemInDrawing(blocks, lib);
+    expect(item.name).toBe('FURN-PLANT_LIB');
+    expect(libraryItemInDrawing(blocks, lib)).toBe(item); // stable for the card cache
+    const doc = registerSuperHatchBlocks({ ...d0, blocks }, [item.name], { [item.name]: item });
+    expect(superHatchItemSize(doc, doc.blocks, item.name).width).toBeCloseTo(40, 6);
+    expect(superHatchItemSize(doc, doc.blocks, 'FURN-PLANT').width).toBeCloseTo(200, 6);
+    // Next time the library block is already in the drawing under its new name: reused, not _LIB2.
+    expect(libraryItemInDrawing(doc.blocks, lib).name).toBe('FURN-PLANT_LIB');
+    // The same library block under its own name is reused as is.
+    expect(libraryItemInDrawing({ 'FURN-PLANT': lib }, lib)).toBe(lib);
   });
 });
 
