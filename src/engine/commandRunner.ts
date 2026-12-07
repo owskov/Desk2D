@@ -864,7 +864,8 @@ export interface CommandActionResult {
     | 'engrave'
     | 'superhatch'
     | 'splitParts'
-    | 'package';
+    | 'package'
+    | 'laserClean';
   zoomAction?: 'extents' | 'all' | { window: [Point2D, Point2D] } | { factor: number };
   /** Open this (already normalized, safe-scheme) hyperlink in a new browser tab (GOTOURL › Open link). */
   openUrl?: string;

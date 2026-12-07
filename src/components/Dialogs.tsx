@@ -74,6 +74,7 @@ export type ActiveDialog =
   | 'nesting'
   | 'engrave'
   | 'splitParts'
+  | 'laserClean'
   | 'array'
   | 'block'
   | 'insert'

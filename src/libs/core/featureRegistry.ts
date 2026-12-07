@@ -40,7 +40,8 @@ export type FeatureGroupId =
   | 'power_edit_tools'
   | 'sheets_publish_packaging'
   | 'dxf_engrave_filename'
-  | 'view_drafting_aids';
+  | 'view_drafting_aids'
+  | 'dxf_laser_cleanup';
 
 export type RibbonTabId = 'home' | 'insert' | 'annotate' | 'parametric' | 'view' | 'tools' | 'poweredit' | 'output';
 
@@ -311,6 +312,18 @@ export const FEATURE_REGISTRY: readonly FeatureGroupSpec[] = [
     commands: ['ISOPLANE', 'VPORTS'],
     primaryCommands: ['ISOPLANE', 'VPORTS'],
     ribbonTabs: ['view'],
+  },
+  {
+    id: 'dxf_laser_cleanup',
+    label: 'DXF Laser Cleanup (Batch)',
+    summary: 'Strip title blocks, texts, dimensions, bend lines, countersink & thread symbols from DXF/DWG files for laser cutting — one drawing or 100+ files with list, notes and before/after review.',
+    tier: 'preview',
+    l3TestLabVerified: false,
+    ownerApproved: false,
+    flowDoc: 'test-lab/e2e/08-groups/dxf_laser_cleanup.mjs',
+    commands: ['LASERCLEAN'],
+    primaryCommands: ['LASERCLEAN'],
+    ribbonTabs: ['output'],
   },
 ];
 

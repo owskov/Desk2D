@@ -246,6 +246,7 @@ import { NestingDialog } from './components/NestingDialog';
 import { EngraveDialog } from './components/EngraveDialog';
 import { createEngravePlaceState, ENGRAVE_PLACE_COMMAND } from './engine/engraveCommands';
 import { SplitPartsDialog } from './components/SplitPartsDialog';
+import { LaserCleanupDialog } from './components/LaserCleanupDialog';
 
 interface BeditTabSession {
   blockName: string;
@@ -5862,23 +5863,23 @@ export const App: React.FC = () => {
       className="cad-app"
       data-theme={theme}
       onDragEnter={(e) => {
-        if (dialog === 'nesting' || dialog === 'splitParts' || !hasFileDragPayload(e.dataTransfer)) return;
+        if (dialog === 'nesting' || dialog === 'splitParts' || dialog === 'laserClean' || dialog === 'engrave' || !hasFileDragPayload(e.dataTransfer)) return;
         e.preventDefault();
         fileDragDepthRef.current += 1;
         setIsFileDragActive(true);
       }}
       onDragOver={(e) => {
-        if (dialog === 'nesting' || dialog === 'splitParts' || !hasFileDragPayload(e.dataTransfer)) return;
+        if (dialog === 'nesting' || dialog === 'splitParts' || dialog === 'laserClean' || dialog === 'engrave' || !hasFileDragPayload(e.dataTransfer)) return;
         e.preventDefault();
         if (e.dataTransfer) e.dataTransfer.dropEffect = 'copy';
       }}
       onDragLeave={(e) => {
-        if (dialog === 'nesting' || dialog === 'splitParts' || !hasFileDragPayload(e.dataTransfer)) return;
+        if (dialog === 'nesting' || dialog === 'splitParts' || dialog === 'laserClean' || dialog === 'engrave' || !hasFileDragPayload(e.dataTransfer)) return;
         fileDragDepthRef.current = Math.max(0, fileDragDepthRef.current - 1);
         if (fileDragDepthRef.current === 0) setIsFileDragActive(false);
       }}
       onDrop={(e) => {
-        if (dialog === 'nesting' || dialog === 'splitParts') return;
+        if (dialog === 'nesting' || dialog === 'splitParts' || dialog === 'laserClean' || dialog === 'engrave') return;
         e.preventDefault();
         fileDragDepthRef.current = 0;
         setIsFileDragActive(false);
@@ -7129,6 +7130,29 @@ export const App: React.FC = () => {
             });
           }}
           onLog={(lines) => appendLogs(lines)}
+          onClose={() => setDialog(null)}
+        />
+      )}
+      {dialog === 'laserClean' && (
+        <LaserCleanupDialog
+          doc={doc}
+          selectedIds={selectedIds}
+          onApplyDoc={(updater, logMsg) => {
+            commitDocChange(updater, true, {
+              onOutcome: (applied) => {
+                if (applied) {
+                  setSelectedIds(new Set());
+                  appendLogs([logMsg]);
+                  handleZoomExtents();
+                }
+              },
+            });
+          }}
+          onDownload={(blob, fileName) => {
+            downloadBlob(blob, fileName);
+            appendLogs([`Exported "${fileName}".`]);
+          }}
+          onLog={(msg) => appendLogs([msg])}
           onClose={() => setDialog(null)}
         />
       )}

@@ -1220,9 +1220,12 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
                 {feat('dxf_engrave_filename') && (
                   <ToolBtn cmd="ENGRAVETEXT" label="Engrave Name" icon="TEXT" large title="Engrave the file name / free text inside the part on an engraving layer & pen — open drawing or batch of DXF files (ENGRAVETEXT)" />
                 )}
+                {feat('dxf_laser_cleanup') && (
+                  <ToolBtn cmd="LASERCLEAN" label="Laser Clean" icon="LASERCLEAN" large title="DXF Laser Cleanup — strip title block, text, dimensions, bend lines… from one drawing or a batch of files (LASERCLEAN)" />
+                )}
               </div>
               <div className="ribbon-group-title">
-                {feat('cam_nesting') || feat('dxf_engrave_filename') ? 'Parts, CNC & Nesting' : 'Parts & Nesting'}
+                {feat('cam_nesting') || feat('dxf_engrave_filename') || feat('dxf_laser_cleanup') ? 'Parts, CNC & Nesting' : 'Parts & Nesting'}
               </div>
             </div>
             <div className="ribbon-group">

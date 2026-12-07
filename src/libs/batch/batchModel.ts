@@ -251,10 +251,10 @@ export interface BatchSummary {
 }
 
 /**
- * @param isBlocked optional operation rule: items it returns `true` for are processed but not saveable
- *   (e.g. engraving text that does not fit) — they are excluded from `saveable` so the Save count is honest.
+ * Counts for the header/footer. `canSave` (optional, from the operation) narrows which processed
+ * items produce an output file — e.g. a cleanup that left no cut geometry.
  */
-export function summarizeBatch<R>(items: readonly BatchItem<R>[], isBlocked?: (item: BatchItem<R>) => boolean): BatchSummary {
+export function summarizeBatch<R>(items: readonly BatchItem<R>[], canSave?: (item: BatchItem<R>) => boolean): BatchSummary {
   const s: BatchSummary = { total: items.length, ready: 0, warning: 0, error: 0, pending: 0, included: 0, reviewed: 0, saveable: 0 };
   for (const it of items) {
     if (it.status === 'ready') s.ready += 1;
@@ -263,9 +263,15 @@ export function summarizeBatch<R>(items: readonly BatchItem<R>[], isBlocked?: (i
     else s.pending += 1;
     if (it.include) s.included += 1;
     if (it.reviewed) s.reviewed += 1;
-    if (it.include && (it.status === 'ready' || it.status === 'warning') && !isBlocked?.(it)) s.saveable += 1;
+    if (isBatchItemSaveable(it, canSave)) s.saveable += 1;
   }
   return s;
+}
+
+/** Included, processed (OK or "check") and accepted by the operation's optional `canSave`. */
+export function isBatchItemSaveable<R>(item: BatchItem<R>, canSave?: (item: BatchItem<R>) => boolean): boolean {
+  if (!item.include || (item.status !== 'ready' && item.status !== 'warning')) return false;
+  return canSave ? canSave(item) : true;
 }
 
 function csvCell(v: unknown): string {
@@ -298,6 +304,7 @@ export function baseBatchReportRow<R>(item: BatchItem<R>): Record<string, string
     file: item.relPath ?? item.fileName,
     status: item.status,
     included: item.include ? 'yes' : 'no',
+    reviewed: item.reviewed ? 'yes' : 'no',
     savedAs: item.savedAs ?? '',
     warnings: item.warnings.join(' | '),
     error: item.error ?? '',

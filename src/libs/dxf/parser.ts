@@ -764,7 +764,27 @@ function parseLinetype(raw?: string): LinetypeName {
   if (u === 'BYLAYER') return 'BYLAYER';
   if (u === 'BYBLOCK') return 'BYBLOCK' as LinetypeName;
   if ((ALL_LINETYPES as string[]).includes(u)) return u as LinetypeName;
-  if (u.includes('CENTER')) return 'CENTER';
+  // ISO 128 linetypes from the metric templates (ACAD_ISO02W100 … ACAD_ISO15W100, JIS/ISO variants).
+  const iso = /ISO0?(\d{1,2})W\d+/.exec(u);
+  if (iso) {
+    const n = Number(iso[1]);
+    if (n === 2 || n === 3) return 'DASHED';
+    if (n === 4 || n === 8 || n === 10 || n === 11 || n === 12) return 'CENTER';
+    if (n === 7) return 'DOT';
+    if (n >= 5 && n <= 15) return 'PHANTOM';
+  }
+  // JIS Z 8312 (Japanese templates): 02 dashed, 08 chain (centre), 09 double chain (phantom).
+  const jis = /JIS_0?(\d{1,2})/.exec(u);
+  if (jis) {
+    const n = Number(jis[1]);
+    if (n === 2 || n === 3) return 'DASHED';
+    if (n === 8) return 'CENTER';
+    if (n === 9) return 'PHANTOM';
+  }
+  if (u.includes('DASHDOT') || u.includes('DOTDASH') || u.includes('DASH_DOT')) return 'DASHDOT';
+  if (u.includes('CENTER') || u.includes('CENTRE')) return 'CENTER';
+  if (u.startsWith('BORDER')) return 'BORDER';
+  if (u.startsWith('DIVIDE')) return 'DIVIDE';
   if (u.includes('HIDDEN')) return 'HIDDEN';
   if (u.includes('DASH')) return 'DASHED';
   if (u.includes('DOT')) return 'DOT';
@@ -1404,7 +1424,8 @@ function parseEntityRecord(rec: RawEntityBlock, skipPaperSpace = false, ctx?: Pa
       const rotation = Math.atan2(my, mx);
       const startParam = num(41, 0);
       const endParam = num(42, Math.PI * 2);
-      const isFull = Math.abs(endParam - startParam) >= Math.PI * 2 - 1e-4;
+      // Only a true full turn is a full ellipse: a near-full one keeps its (physical) gap.
+      const isFull = Math.abs(endParam - startParam) >= Math.PI * 2 - 1e-9;
       return {
         ...base,
         type: 'ellipse',

@@ -407,6 +407,15 @@ export const CadIcon: React.FC<IconProps> = ({ name, size = 18 }) => {
           <line x1="12" y1="2.5" x2="12" y2="21.5" strokeDasharray="2.2 2" />
         </svg>
       );
+    case 'LASERCLEAN':
+      return (
+        <svg {...s}>
+          <rect x="3" y="9" width="14" height="11" rx="1" stroke={accent} />
+          <circle cx="10" cy="14.5" r="2" stroke={hi} />
+          <path d="M19 2v5M17 4.5h4" stroke={warn} />
+          <path d="M14 3l1 1M21 10l-1-1" stroke={warn} />
+        </svg>
+      );
     default:
       return (
         <svg {...s}>

@@ -91,6 +91,7 @@ const COMMAND_DISPLAY_NAMES: Readonly<Record<string, string>> = {
   SVGOUT: 'SVGOut',
   GCODEOUT: 'GCodeOut',
   ENGRAVETEXT: 'EngraveText',
+  LASERCLEAN: 'LaserClean',
   TILEDPLOT: 'TiledPlot',
   EXPORTALLPDF: 'ExportAllPDF',
   BATCHEXPORT: 'BatchExport',
@@ -428,6 +429,7 @@ export const RIBBON_COMMAND_LOCATIONS: Readonly<Record<string, readonly RibbonCo
   DWGOUTMODERN: [{ location: 'output', feature: 'sheets_publish_packaging' }],
   GCODEOUT: [{ location: 'output', feature: 'cam_nesting' }],
   ENGRAVETEXT: [{ location: 'output', feature: 'dxf_engrave_filename' }],
+  LASERCLEAN: [{ location: 'output', feature: 'dxf_laser_cleanup' }],
   PURGE: [{ location: 'output' }],
   UNITS: [{ location: 'output' }],
 };

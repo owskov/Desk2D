@@ -1101,7 +1101,9 @@ export function EngraveDialog(props: EngraveDialogProps): React.ReactElement {
         props.drawingActive !== false &&
         Boolean(item.result?.plan.fits) &&
         (profile.replaceExisting || liveOwnIds().length === 0),
-      apply: (item, ctx) => {
+      // The row re-checks the live drawing after Apply (Replace on replaces, Replace off disables a duplicate).
+      oneShot: false,
+      apply: (item) => {
         const seq = item.result?.seq ?? 1;
         const input = inputFor(item, seq);
         // Check against the live drawing and the current settings first: a row result can lag a just-typed setting.
@@ -1109,7 +1111,7 @@ export function EngraveDialog(props: EngraveDialogProps): React.ReactElement {
         if (!now.fits) {
           props.onLog?.(`ENGRAVETEXT: Not applied — ${now.warnings.join(' ') || 'the text does not fit with the current settings.'}`);
           drawingApiRef.current?.setFields({ [REV_KEY]: String(++revRef.current) }, { quiet: true });
-          return;
+          return false; // nothing applied: the studio stays open with the reason in the log
         }
         awaitingApplyRef.current = true;
         props.onApplyDoc(
@@ -1124,8 +1126,8 @@ export function EngraveDialog(props: EngraveDialogProps): React.ReactElement {
           },
           `ENGRAVETEXT: Engraved "${now.text}" on layer ${profile.layer} (pen ${profile.aci}). Ctrl+Z undoes it.`,
         );
-        // Reveal the result on the canvas when only the open drawing is in the studio; keep a batch open.
-        if (ctx.itemCount <= 1) props.onClose();
+        // The studio closes itself when only the open drawing is listed (the result is shown on the canvas).
+        return true;
       },
     },
   };
