@@ -14,6 +14,7 @@ import {
   type EngravePlan,
   type EngraveProfile,
   engraveViewDoc,
+  textEntityStrokes,
 } from './engraveText';
 
 const base = { layer: 'CUT', color: 'BYLAYER', linetype: 'BYLAYER' as const, lineweight: -1, ltscale: 1, visible: true };
@@ -551,6 +552,32 @@ describe('engrave apply + DXF output', () => {
     expect(out.entities.some((e) => e.id === 'old')).toBe(false);
   });
 
+  it('keeps a square hole split into a 3-side polyline plus two half sides (blocked, never removed)', () => {
+    const doc = plateDoc(rect(200, 100));
+    const pl = (id: string, pts: Array<[number, number]>) =>
+      ({ ...base, layer: 'ENGRAVE', id, type: 'polyline', closed: false, vertices: pts.map(([x, y]) => ({ x, y })) }) as CadEntity;
+    doc.entities.push(pl('u', [[90, 40], [90, 60], [110, 60], [110, 40]]), pl('a', [[110, 40], [100, 40]]), pl('b', [[100, 40], [90, 40]]));
+    const plan = planEngraving(doc, { fileName: 'A.dxf', index: 1 }, P());
+    expect(plan.status).toBe('layer-conflict');
+    for (const id of ['u', 'a', 'b']) expect(plan.removeIds).not.toContain(id);
+  });
+
+  it('checks cut geometry on the engraving layer whatever the layer is called (e.g. TEXT)', () => {
+    const doc = plateDoc(rect(200, 100));
+    doc.entities.push({ ...base, layer: 'TEXT', id: 'hole', type: 'circle', center: { x: 100, y: 50 }, radius: 10 } as CadEntity);
+    const plan = planEngraving(doc, { fileName: 'A.dxf', index: 1 }, P({ layer: 'TEXT' }));
+    expect(plan.status).toBe('layer-conflict');
+  });
+
+  it('avoids existing text even when the stroke font has no glyph for its characters', () => {
+    const doc = plateDoc(rect(120, 40));
+    doc.entities.push({ ...base, id: 'bang', type: 'text', position: { x: 60, y: 20 }, text: '☃☃☃☃☃', height: 8, rotation: 0, align: 'center' } as CadEntity);
+    expect(textEntityStrokes(doc.entities.at(-1)!, doc).length).toBeGreaterThan(0);
+    const plan = planEngraving(doc, { fileName: 'AB.dxf', index: 1 }, P());
+    expect(plan.fits).toBe(true);
+    expect(Math.abs(plan.center.y - 20)).toBeGreaterThan(4);
+  });
+
   it('replaces exploded text but keeps a bend line next to it', () => {
     const prof = P({ output: 'polylines' });
     const doc = plateDoc(rect(200, 100));
@@ -572,10 +599,12 @@ describe('engrave apply + DXF output', () => {
     for (const font of ['simplex', 'iso', 'romans', 'gothic'] as const) {
       const prof = P({ output: 'polylines', font });
       const doc = plateDoc(rect(400, 60));
-      const all = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789';
-      const first = applyEngravePlan(doc, planEngraving(doc, { fileName: 'X.dxf', index: 1, textOverride: all }, prof), prof).doc;
-      const plan2 = planEngraving(first, { fileName: 'X.dxf', index: 1, textOverride: all }, prof);
-      expect(plan2.status, font).not.toBe('layer-conflict');
+      for (const all of ['ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789', 'OOO', 'DDD', 'B0B']) {
+        const first = applyEngravePlan(doc, planEngraving(doc, { fileName: 'X.dxf', index: 1, textOverride: all }, prof), prof).doc;
+        const plan2 = planEngraving(first, { fileName: 'X.dxf', index: 1, textOverride: all }, prof);
+        expect(plan2.status, `${font} ${all}`).not.toBe('layer-conflict');
+        expect(plan2.removeIds.length, `${font} ${all}`).toBe(first.entities.filter((e) => e.layer === 'ENGRAVE').length);
+      }
     }
   });
 

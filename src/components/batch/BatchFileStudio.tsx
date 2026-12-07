@@ -520,7 +520,7 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
     if (includeReport) {
       const savedItems = items.map((it) => {
         const idx = itemIds.indexOf(it.id);
-        return idx >= 0 ? { ...it, savedAs: files[idx].fileName } : it;
+        return { ...it, savedAs: idx >= 0 ? files[idx].fileName : undefined }; // the report describes THIS save only
       });
       const { csv, json } = buildReports(savedItems);
       for (const [name, data] of [[`${reportBase}.csv`, csv], [`${reportBase}.json`, json]] as const) {
@@ -580,7 +580,7 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
       } else {
         const savedItems = items.map((it) => {
           const idx = itemIds.indexOf(it.id);
-          return idx >= 0 ? { ...it, savedAs: files[idx].fileName } : it;
+          return { ...it, savedAs: idx >= 0 ? files[idx].fileName : undefined }; // the report describes THIS save only
         });
         const zipEntries: Array<{ name: string; data: Uint8Array | string }> = files.map((f) => ({ name: f.fileName, data: f.bytes }));
         if (includeReport) {

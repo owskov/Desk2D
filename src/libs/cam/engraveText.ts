@@ -570,9 +570,13 @@ type ExtractedPart = ReturnType<typeof extractNestableParts>['parts'][number];
 const partsCache = new WeakMap<CadDocument, Map<string, ExtractedPart[]>>();
 const segsCache = new WeakMap<CadEntity, { doc: CadDocument; byTol: Map<number, Seg[]> }>();
 
-function safeParts(doc: CadDocument, ids: string[]): ExtractedPart[] {
+/**
+ * Closed parts built from `ids`. `cutOnly` skips the nesting's non-cutting layer names (TEXT, NOTES, …) — right for
+ * picking the plate, wrong for the engraving-layer checks: a hole on a layer named TEXT is still a hole.
+ */
+function safeParts(doc: CadDocument, ids: string[], cutOnly = true): ExtractedPart[] {
   if (ids.length === 0) return [];
-  const key = ids.join('');
+  const key = `${cutOnly ? 'c' : 'a'}${ids.join('')}`;
   let perDoc = partsCache.get(doc);
   if (!perDoc) {
     perDoc = new Map();
@@ -582,7 +586,7 @@ function safeParts(doc: CadDocument, ids: string[]): ExtractedPart[] {
   if (hit) return hit;
   let parts: ExtractedPart[];
   try {
-    parts = extractNestableParts(doc, ids, { excludeNonCuttingLayers: true }).parts;
+    parts = extractNestableParts(doc, ids, { excludeNonCuttingLayers: cutOnly }).parts;
   } catch {
     parts = [];
   }
@@ -619,7 +623,38 @@ export function textEntityStrokes(e: CadEntity, doc: CadDocument): Point2D[][] {
     const pos = pt(e.position.x + Math.sin(e.rotation) * off, e.position.y - Math.cos(e.rotation) * off);
     const align = e.type === 'text' && (e.align === 'center' || e.align === 'right') ? e.align : 'left';
     const wf = e.type === 'text' && e.widthFactor ? e.widthFactor : 1;
-    for (const st of layoutStrokeTextSegments(line, pos, e.height, e.rotation, font, wf, align)) out.push(st);
+    const glyphs = getBuiltInStrokeFont(font).glyphs;
+    const missing = [...line].some((ch) => ch !== ' ' && !glyphs[ch] && !glyphs[ch.toUpperCase()]);
+    if (!missing) {
+      for (const st of layoutStrokeTextSegments(line, pos, e.height, e.rotation, font, wf, align)) out.push(st);
+      return;
+    }
+    // Characters the stroke font cannot draw (e.g. "!" in a TTF text) still take space on the plate: draw what we
+    // can and a frame over the whole line so previews show it and placement keeps clear of it.
+    const known = [...line].map((ch) => (ch === ' ' || glyphs[ch] || glyphs[ch.toUpperCase()] ? ch : ' ')).join('');
+    for (const st of layoutStrokeTextSegments(known, pos, e.height, e.rotation, font, wf, align)) out.push(st);
+    const full = layoutStrokeTextSegments(line.replace(/[^ ]/g, 'H'), pos, e.height, e.rotation, font, wf, align);
+    const c = Math.cos(e.rotation);
+    const s = Math.sin(e.rotation);
+    let u0 = Infinity;
+    let u1 = -Infinity;
+    let v0 = Infinity;
+    let v1 = -Infinity;
+    for (const st of full) {
+      for (const q of st) {
+        const dx = q.x - pos.x;
+        const dy = q.y - pos.y;
+        const u = dx * c + dy * s;
+        const v = -dx * s + dy * c;
+        u0 = Math.min(u0, u);
+        u1 = Math.max(u1, u);
+        v0 = Math.min(v0, v);
+        v1 = Math.max(v1, v);
+      }
+    }
+    if (!Number.isFinite(u0)) return;
+    const at = (u: number, v: number) => pt(pos.x + u * c - v * s, pos.y + u * s + v * c);
+    out.push([at(u0, v0), at(u1, v0), at(u1, v1), at(u0, v1), at(u0, v0)]);
   });
   return out;
 }
@@ -744,6 +779,22 @@ export function engraveViewDoc(doc: CadDocument, layerName: string): CadDocument
   return hit;
 }
 
+/** ≥ 4 points and every turn ≤ 60° — a drawn curve (glyph bowl), not a polygon with corners. */
+function isSmoothStroke(v: readonly Point2D[]): boolean {
+  if (v.length < 4) return false;
+  for (let i = 1; i < v.length - 1; i++) {
+    const ax = v[i].x - v[i - 1].x;
+    const ay = v[i].y - v[i - 1].y;
+    const bx = v[i + 1].x - v[i].x;
+    const by = v[i + 1].y - v[i].y;
+    const la = Math.hypot(ax, ay);
+    const lb = Math.hypot(bx, by);
+    if (la < 1e-12 || lb < 1e-12) continue;
+    if ((ax * bx + ay * by) / (la * lb) < 0.5) return false;
+  }
+  return true;
+}
+
 function buildRegion(
   doc: CadDocument,
   profile: EngraveProfile,
@@ -840,7 +891,12 @@ function buildRegion(
       }
       if (g.length < 3) continue;
       const shapes = new Set(g.map((i) => (strokeSignature(cand[i].vertices) ?? []).map((x) => x.toFixed(2)).join(',')));
-      if (shapes.size < 2) continue;
+      // An exact self-closing glyph stroke (O, D, 0 … ≥ 6 points) is text by itself; otherwise ask for 2 shapes.
+      const selfClosing = g.some((i) => {
+        const v = cand[i].vertices;
+        return v.length > 5 && Math.hypot(v[0].x - v[v.length - 1].x, v[0].y - v[v.length - 1].y) <= bb[i].d * 1e-6;
+      });
+      if (shapes.size < 2 && !selfClosing) continue;
       for (const i of g) replaceable.add(cand[i].id);
     }
   }
@@ -849,16 +905,18 @@ function buildRegion(
   const replPolys = engr.filter((e) => replaceable.has(e.id) && e.type === 'polyline');
   if (replPolys.length > 1) {
     const byId = new Map(replPolys.map((e) => [e.id, e as PolylineEntity]));
-    for (const lp of safeParts(doc, replPolys.map((e) => e.id))) {
+    for (const lp of safeParts(doc, replPolys.map((e) => e.id), false)) {
       const src = lp.sourceEntityIds.filter((id) => byId.has(id));
       // Zero-area "loops" are doubled serif strokes (ROMANS draws some twice), not holes.
       if (lp.grossArea <= 1e-9) continue;
-      if (src.length > 1 && src.every((id) => byId.get(id)!.vertices.length <= 3)) for (const id of src) replaceable.delete(id);
+      // A glyph loop (D, B, P, R, ROMANS O) always runs through a smooth bowl; a loop of straight sides and corners
+      // (however the pieces are split) is a hole/contour drawn as lines → keep it (it then blocks the row).
+      if (src.length > 1 && !src.some((id) => isSmoothStroke(byId.get(id)!.vertices))) for (const id of src) replaceable.delete(id);
     }
   }
   if (engr.some((e) => !replaceable.has(e.id))) {
     const engrIds = new Set(engr.map((e) => e.id));
-    for (const p of safeParts(doc, visible.map((e) => e.id))) {
+    for (const p of safeParts(doc, visible.map((e) => e.id), false)) {
       if (p.sourceEntityIds.some((id) => engrIds.has(id) && !replaceable.has(id))) layerConflict = true;
     }
   }
