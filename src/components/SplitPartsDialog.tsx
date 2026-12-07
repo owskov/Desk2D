@@ -1865,7 +1865,7 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
                       {unassignedTexts.length > 0 && (
                         <button
                           type="button"
-                          className="mini-btn"
+                          className="mini-btn split-sheet-notes-btn"
                           aria-controls="split-sheet-notes"
                           onClick={() => {
                             setShowUnassignedDrawer(true);
@@ -2875,7 +2875,8 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
         <div className="modal-footer split-footer">
           <div className="split-footer-summary">
             <strong>
-              {enabledParts.length}/{analysis.parts.length} {da ? 'emner valgt' : 'parts selected'}
+              {enabledParts.length}/{analysis.parts.length}{' '}
+              {analysis.parts.length === 1 ? (da ? 'emne valgt' : 'part selected') : (da ? 'emner valgt' : 'parts selected')}
             </strong>
             <span>·</span>
             <span>{profile.exportFormat.toUpperCase()}</span>

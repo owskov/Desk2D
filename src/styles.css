@@ -5797,6 +5797,10 @@ html, body, #root {
   display: flex;
   gap: 4px;
 }
+.split-quick-checks .split-sheet-notes-btn {
+  flex: none;
+  white-space: nowrap;
+}
 .modal-split-parts .split-quick-action {
   flex-direction: row;
   display: flex;

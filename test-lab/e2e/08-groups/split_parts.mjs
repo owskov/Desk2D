@@ -242,7 +242,16 @@ export default {
           'The visible map must show the plate contour and hole as separate strokes');
         assert(await page.locator('.split-svg-frame', { has: page.locator('title', { hasText: /^Title block$/ }) })
           .locator('rect[stroke-dasharray][fill="none"]').count() === 1, 'The map must outline the title block separately from cutting geometry');
-        await page.getByRole('button', { name: 'Sheet Notes (2)', exact: true }).click();
+        const sheetNotesButton = page.getByRole('button', { name: 'Sheet Notes (2)', exact: true });
+        const labelFits = await sheetNotesButton.evaluate((button) => {
+          const buttonBounds = button.getBoundingClientRect();
+          const label = document.createRange();
+          label.selectNodeContents(button);
+          const lines = [...label.getClientRects()];
+          return lines.length === 1 && lines[0].bottom <= buttonBounds.bottom && lines[0].right <= buttonBounds.right;
+        });
+        assert(labelFits, 'The Sheet Notes label must fit on one line inside its button');
+        await sheetNotesButton.click();
         const note = page.locator('.split-text-item-unassigned', { hasText: 'ALLE KANTER AFGRATES' });
         const materialNote = page.locator('.split-text-item-unassigned', { hasText: 'MATERIALE S235 8 MM' });
         assert(await note.getByRole('button', { name: 'All', exact: true }).isVisible(), 'Sheet note must appear unassigned with an explicit Apply to All action');
@@ -532,6 +541,7 @@ export default {
         await page.getByText('Opened "Single Part Sheet.dxf" (10 entities, 2 layers).', { exact: true }).last().waitFor({ state: 'attached' });
         await submitCli(page, 'SPLITPARTS');
         assert(/1 part$/.test(await page.getByTestId('split-part-count-pill').innerText()), 'The frame and title block must be excluded even with one cutting part');
+        assert(await page.getByText('1/1 part selected', { exact: true }).isVisible(), 'The single-part footer must use the singular label');
         const row = await page.getByTestId('split-part-row-1').innerText();
         assert(row.includes('101_S355_8mm_1x.dxf') && !row.includes('101_Bukkes'), 'A process annotation after material/size must stay out of the filename');
         await capture('14-single-part-layer-zero');
