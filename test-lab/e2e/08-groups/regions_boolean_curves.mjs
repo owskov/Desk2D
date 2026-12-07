@@ -298,17 +298,18 @@ export default {
         await hoverW(3, 3);
         await clickW(3, 3);
         await enter();
-        // In click order: the first fill is the disk (centre filled), the second the band (centre empty).
+        // One fill is the disk (centre filled, corner empty), the other the band (corner filled, centre
+        // empty) — never two disks or two bands. New fills go behind existing geometry, so the entity order
+        // is not the click order: match by content.
         const gs = await ents('gradient');
         const disk = Math.PI * 1600;
-        const fills = gs.map((g) => loopsArea(g.loops));
         const filledAt = (g, p) => g.loops.filter((l) => pointInPoly(p, l)).length % 2 === 1;
-        const centreIn = gs.map((g) => filledAt(g, { x: 50, y: 50 }));
-        const cornerIn = gs.map((g) => filledAt(g, { x: 3, y: 3 }));
+        const diskFill = gs.find((g) => filledAt(g, { x: 50, y: 50 }) && !filledAt(g, { x: 3, y: 3 }));
+        const bandFill = gs.find((g) => filledAt(g, { x: 3, y: 3 }) && !filledAt(g, { x: 50, y: 50 }));
         assert(
-          gs.length === 2 && centreIn[0] && !cornerIn[0] && !centreIn[1] && cornerIn[1] &&
-            Math.abs(fills[0] - disk) / disk < 0.01 && Math.abs(fills[1] - (10000 - disk)) / (10000 - disk) < 0.01,
-          `Fills in/around a circle on a region wrong: areas ${fills.map((a) => a.toFixed(0))}, centre ${centreIn}, corner ${cornerIn}`,
+          gs.length === 2 && diskFill && bandFill &&
+            Math.abs(loopsArea(diskFill.loops) - disk) / disk < 0.01 && Math.abs(loopsArea(bandFill.loops) - (10000 - disk)) / (10000 - disk) < 0.01,
+          `Fills in/around a circle on a region wrong: areas ${gs.map((g) => loopsArea(g.loops).toFixed(0))}, centre ${gs.map((g) => filledAt(g, { x: 50, y: 50 }))}, corner ${gs.map((g) => filledAt(g, { x: 3, y: 3 }))}`,
         );
         return 'verb-first 2 shapes → 2 regions (10000 / π·40²); Undo restores; noun-first converts at once; circle on a region: fill inside = disk, beside = band';
       });
