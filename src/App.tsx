@@ -198,7 +198,8 @@ import {
   syncCommandStateWithDoc,
 } from './engine/commandRunner';
 import { DIRECT_DIM_CONSTRAINT_NAMES, DIRECT_GEOM_CONSTRAINT_NAMES } from './engine/v3Commands';
-import { annotationLayerFor, createVerbFirstPickState } from './engine/annotatePlacement';
+import { annotationLayerFor, cancelPlaceEntities, createVerbFirstPickState, PLACE_ENTITIES_CMD } from './engine/annotatePlacement';
+import { clearDialogDraft } from './components/dialogDrafts';
 import type { InteractiveConstraintPickSpec } from '@parametric/index';
 import { Ribbon } from './components/Ribbon';
 import {
@@ -3700,6 +3701,7 @@ export const App: React.FC = () => {
       else if (res.textScreenAction === 'close') setCliHistoryExpanded(false);
       else if (res.textScreenAction === 'toggle') setCliHistoryExpanded((v) => !v);
 
+      if (res.clearDialogDraft) clearDialogDraft(res.clearDialogDraft);
       if (res.openDialog) {
         if (res.openDialog === 'layers') openLayersPanel();
         else openModal(res.openDialog, res.dialogTab);
@@ -4247,6 +4249,14 @@ export const App: React.FC = () => {
       if (activeCommand.name === 'BLOCK_PICK') {
         setBlockCreateDraft(null);
       }
+      // Esc while placing a dialog's object: back to that dialog with its values (nothing is placed).
+      if (activeCommand.name === PLACE_ENTITIES_CMD && activeCommand.placeReturn) {
+        const back = cancelPlaceEntities(activeCommand);
+        setActiveCommand(null);
+        if (back.openDialog && back.openDialog !== 'layers') openModal(back.openDialog, back.dialogTab);
+        appendLogs(back.logs ?? []);
+        return;
+      }
       if (suspendedStack.length > 0) {
         const resumed = suspendedStack[suspendedStack.length - 1];
         setSuspendedStack((prev) => prev.slice(0, -1));
@@ -4261,7 +4271,7 @@ export const App: React.FC = () => {
     } else if (cliHistoryExpanded) {
       setCliHistoryExpanded(false);
     }
-  }, [closeConfirmState, dialog, activeCommand, suspendedStack, selectedIds.size, cliHistoryExpanded, setSelectedIds, appendLogs]);
+  }, [closeConfirmState, dialog, activeCommand, suspendedStack, selectedIds.size, cliHistoryExpanded, setSelectedIds, appendLogs, openModal]);
 
   const handleEraseSelected = useCallback(() => {
     if (activeCommand || doc.activeSpace !== 'model' || selectedIds.size === 0) return;
@@ -6822,7 +6832,13 @@ export const App: React.FC = () => {
             type: 'table',
             ...tableProps,
           };
-          handleStartPlaceEntities({ label: 'TABLE', entities: [ent], anchor: ent.position, noun: `table (${ent.rows}×${ent.cols})` });
+          handleStartPlaceEntities({
+            label: 'TABLE',
+            entities: [ent],
+            anchor: ent.position,
+            noun: `table (${ent.rows}×${ent.cols})`,
+            returnTo: { dialog: 'table', draftKey: 'TABLE' },
+          });
         }}
         onFindReplace={(query, replacement, caseSensitive) => {
           if (doc.activeTraceId) {

@@ -43,11 +43,19 @@ export interface PlaceEntitiesRequest {
   noun?: string;
   /** Start in leader mode (requires `allowLeader`). */
   startWithLeader?: boolean;
+  /**
+   * Dialog to return to when placement is cancelled (Esc / Cancel / Back), so typed values are not lost.
+   * `draftKey` names the stashed dialog values (see components/dialogDrafts.ts); it is cleared once placed.
+   */
+  returnTo?: { dialog: string; tab?: string; draftKey?: string };
 }
 
 // ---------------------------------------------------------------------------------------------
 // Layers: put annotation where the drawing already keeps it (RAPPORT §4: lag 0 → målelag)
 // ---------------------------------------------------------------------------------------------
+
+/** Hidden layer that keeps the editable source text after STROKEFONT (see annotateDataFlows.ts). */
+const STROKEFONT_SOURCE_LAYER_NAME = 'STROKEFONT-SOURCE';
 
 const DIM_LAYER_NAMES = ['DIMENSIONS', 'DIMENSION', 'DIMS', 'DIM', 'MAAL', 'MÅL', 'MAALSAETNING', 'MÅLSÆTNING', 'ANNO', 'ANNOTATION'];
 const TEXT_LAYER_NAMES = ['TEXT', 'TEKST', 'TXT', 'NOTES', 'NOTER', 'ANNO', 'ANNOTATION'];
@@ -57,9 +65,11 @@ const TEXT_LAYER_NAMES = ['TEXT', 'TEKST', 'TXT', 'NOTES', 'NOTER', 'ANNO', 'ANN
  * else a conventionally named layer, else the current layer.
  */
 export function annotationLayerFor(doc: CadDocument, kind: 'dim' | 'text'): string {
+  // Never auto-pick a layer the new object would be invisible or uneditable on (e.g. the hidden
+  // STROKEFONT-SOURCE copy layer, which can become the most used text layer).
   const layerOk = (name: string) => {
     const l = doc.layers.find((x) => x.name === name);
-    return Boolean(l) && !l!.locked && !l!.frozen;
+    return Boolean(l) && !l!.locked && !l!.frozen && l!.visible !== false && name !== STROKEFONT_SOURCE_LAYER_NAME;
   };
   const types = kind === 'dim' ? new Set(['dimension', 'tolerance']) : new Set(['text', 'mtext', 'table']);
   const counts = new Map<string, number>();
@@ -73,7 +83,7 @@ export function annotationLayerFor(doc: CadDocument, kind: 'dim' | 'text'): stri
     const hit = doc.layers.find((l) => l.name.toUpperCase() === n);
     if (hit && layerOk(hit.name)) return hit.name;
   }
-  return doc.currentLayer || '0';
+  return doc.currentLayer && layerOk(doc.currentLayer) ? doc.currentLayer : '0';
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -99,11 +109,30 @@ export function createPlaceEntitiesCommandState(req: PlaceEntitiesRequest): Acti
     numbers: [],
     points: [],
     prompt: placementPrompt(req.label, noun, leader, 0),
-    options: [
-      ...(req.allowLeader ? [{ label: leader ? 'Without leader' : 'With leader arrow', keyword: 'LEADER' }] : []),
-      { label: 'Cancel', keyword: 'CANCEL' },
-    ],
+    options: placeOptions(Boolean(req.allowLeader), leader, Boolean(req.returnTo)),
     placeNoun: noun,
+    ...(req.returnTo ? { placeReturn: { ...req.returnTo } } : {}),
+  };
+}
+
+function placeOptions(allowLeader: boolean, leaderOn: boolean, canGoBack: boolean): NonNullable<ActiveCommandState['options']> {
+  return [
+    ...(allowLeader ? [{ label: leaderOn ? 'Without leader' : 'With leader arrow', keyword: 'LEADER' }] : []),
+    ...(canGoBack ? [{ label: '‹ Back to dialog', keyword: 'BACK' }] : []),
+    { label: 'Cancel', keyword: 'CANCEL' },
+  ];
+}
+
+/** Leave placement without placing anything; reopen the source dialog (values kept) when there is one. */
+export function cancelPlaceEntities(state: ActiveCommandState): CommandActionResult {
+  const label = state.pendingText ?? 'PLACE';
+  const back = state.placeReturn;
+  if (!back) return { nextState: null, logs: [`${label}: Cancelled — nothing was placed.`] };
+  return {
+    nextState: null,
+    openDialog: back.dialog as CommandActionResult['openDialog'],
+    ...(back.tab ? { dialogTab: back.tab } : {}),
+    logs: [`${label}: Nothing placed — back in the dialog with your values.`],
   };
 }
 
@@ -169,6 +198,7 @@ export function handlePlaceEntitiesPoint(state: ActiveCommandState, worldPt: Poi
     docPatch: (d) => ({ ...d, entities: [...d.entities, ...all] }),
     pushUndo: true,
     selection: new Set(placed.map((e) => e.id)),
+    ...(state.placeReturn?.draftKey ? { clearDialogDraft: state.placeReturn.draftKey } : {}),
     logs: [`${label}: Placed ${nounOf(state)} at (${worldPt.x.toFixed(prec)}, ${worldPt.y.toFixed(prec)})${extra.length ? ' with leader arrow' : ''}.`],
   };
 }
@@ -182,9 +212,7 @@ export function handlePlaceEntitiesInput(
   const label = state.pendingText ?? 'PLACE';
   const trimmed = rawInput.trim();
   const upper = trimmed.toUpperCase();
-  if (!trimmed || upper === 'CANCEL') {
-    return { nextState: null, logs: [`${label}: Cancelled — nothing was placed.`] };
-  }
+  if (!trimmed || upper === 'CANCEL' || upper === 'BACK') return cancelPlaceEntities(state);
   if (upper === 'LEADER' || upper === 'L') {
     const on = state.mode !== 'LEADER';
     return {
@@ -195,10 +223,7 @@ export function handlePlaceEntitiesInput(
         points: [],
         basePoint: null,
         prompt: placementPrompt(label, nounOf(state), on, 0),
-        options: [
-          { label: on ? 'Without leader' : 'With leader arrow', keyword: 'LEADER' },
-          { label: 'Cancel', keyword: 'CANCEL' },
-        ],
+        options: placeOptions(true, on, Boolean(state.placeReturn)),
       },
       logs: [on ? `${label}: Leader on — click the feature first, then where the ${nounOf(state)} goes.` : `${label}: Leader off.`],
     };
@@ -209,6 +234,8 @@ export function handlePlaceEntitiesInput(
 }
 
 export function computePlaceEntitiesPreview(state: ActiveCommandState, cursor: Point2D, doc: CadDocument): CommandPreview {
+  // Leader tip pick: keep the feature under the cursor visible (no frame on top of the OSNAP target).
+  if (state.mode === 'LEADER' && state.step === 0) return { entities: [], rubberBands: [] };
   const ghost = movedEntities(state, cursor);
   const rubberBands: CommandPreview['rubberBands'] = [];
   if (state.mode === 'LEADER' && state.step === 1 && state.points[0]) {
@@ -325,7 +352,7 @@ export function computeQdimPreview(state: ActiveCommandState, cursor: Point2D, d
 // handleCommandInput → startCommand).
 // ---------------------------------------------------------------------------------------------
 
-export function createVerbFirstPickState(name: string, what: string, note?: string): CommandActionResult {
+export function createVerbFirstPickState(name: string, what: string, note?: string, initialIds: readonly string[] = []): CommandActionResult {
   return {
     nextState: {
       name,
@@ -338,8 +365,10 @@ export function createVerbFirstPickState(name: string, what: string, note?: stri
         { label: 'Done', keyword: 'DONE' },
       ],
       points: [],
-      entityIds: [],
+      entityIds: [...initialIds],
     },
+    // Keep what is already picked (e.g. 1 of 2 dimensions) so the next click adds to it.
+    ...(initialIds.length ? { selection: new Set(initialIds) } : {}),
     logs: note ? [note] : undefined,
   };
 }
@@ -402,7 +431,7 @@ export function handleDimInspectInput(state: ActiveCommandState, rawInput: strin
     };
   }
   if (up === 'ROUND' || up === 'ANGULAR') shape = up.toLowerCase() as InspectShape;
-  else if (/^\d{1,3}\s*%$/.test(raw)) rate = raw.replace(/\s+/g, '');
+  else if (/^\d{1,3}\s*%?$/.test(raw)) rate = `${raw.replace(/[\s%]+/g, '')}%`;
   else {
     const parts = raw.split(',').map((p) => p.trim());
     if (parts[0]) label = parts[0].slice(0, 12);
@@ -440,8 +469,8 @@ export function handleMleaderAlignPoint(state: ActiveCommandState, worldPt: Poin
 export function handleMleaderAlignInput(state: ActiveCommandState, rawInput: string, doc: CadDocument, cursorWorld: Point2D | null): CommandActionResult {
   const raw = rawInput.trim();
   if (!raw || raw.toUpperCase() === 'FIRST') return alignResult(state, firstLeaderX(state, doc), doc);
-  const n = Number(raw.replace(',', '.'));
-  if (Number.isFinite(n) && !raw.includes(',')) return alignResult(state, n, doc);
+  // A single number is an X value; "12,5" is a Danish decimal comma here (the prompt asks for X only).
+  if (/^[-−]?\d*[.,]?\d+$/.test(raw)) return alignResult(state, Number(raw.replace('−', '-').replace(',', '.')), doc);
   const parsed = parseCadInput(raw, null, cursorWorld, doc.ucs);
   if (parsed.kind === 'point') return alignResult(state, parsed.point.x, doc);
   return { nextState: state, logs: ['MLEADERALIGN: Click a point, type an X value, or press Enter for the first leader.'] };

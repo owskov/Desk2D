@@ -2883,6 +2883,8 @@ export function entityDistanceToPoint(entity: CadEntity, p: Point2D, doc: CadDoc
         const dy = p.y - g.textPoint.y;
         const lx = dx * c - dy * sn;
         const ly = dx * sn + dy * c;
+        // Inside the label box the dimension wins (as text drawn on top does). A fixed positive distance would
+        // fall outside the pick tolerance when zoomed in and bring back RAPPORT 2.4 (Ø label not clickable).
         if (Math.abs(lx) <= halfW && Math.abs(ly) <= th) best = 0;
       }
       return best;

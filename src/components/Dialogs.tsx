@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { NumberInput } from './NumberInput';
+import { stashDialogDraft, useDialogDraft } from './dialogDrafts';
 import type { PlaceEntitiesRequest } from '../engine/annotatePlacement';
 import { HatchPatternName, Point2D } from '@geom/index';
 import {
@@ -2202,14 +2203,15 @@ const TableModal: React.FC<{
   onCreate: (table: Omit<TableEntity, 'id' | 'type' | 'layer' | 'color' | 'linetype' | 'lineweight' | 'ltscale'>) => void;
 }> = ({ defaultPos, defaultHeight, onClose, onCreate }) => {
   // Start from an empty parts list (header + numbered rows) instead of sample data that must be overwritten.
-  const [title, setTitle] = useState('');
-  const [rows, setRows] = useState(4);
-  const [cols, setCols] = useState(3);
+  const draft = useDialogDraft<{ title: string; rows: number; cols: number; th: number; cells: string[][] }>('TABLE');
+  const [title, setTitle] = useState(draft.title ?? '');
+  const [rows, setRows] = useState(draft.rows ?? 4);
+  const [cols, setCols] = useState(draft.cols ?? 3);
   const px = Number(defaultPos.x.toFixed(3));
   const py = Number(defaultPos.y.toFixed(3));
   const initTh = defaultHeight > 0 ? Number((defaultHeight * 0.8).toFixed(4)) : 8;
-  const [th, setTh] = useState(initTh);
-  const [cells, setCells] = useState<string[][]>([
+  const [th, setTh] = useState(draft.th ?? initTh);
+  const [cells, setCells] = useState<string[][]>(draft.cells ?? [
     ['ITEM', 'DESCRIPTION', 'QTY'],
     ['1', '', ''],
     ['2', '', ''],
@@ -2316,6 +2318,7 @@ const TableModal: React.FC<{
               const maxChars = Math.max(4, ...evaluated.cells.map((row) => (row[ci] ?? '').length));
               return Number(Math.max(effTh * 6, maxChars * effTh * 0.78 + effTh * 2.2).toFixed(4));
             });
+            stashDialogDraft('TABLE', { title, rows, cols, th, cells });
             onCreate({
               position: { x: px, y: py },
               rows,

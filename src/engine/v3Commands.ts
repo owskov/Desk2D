@@ -690,6 +690,12 @@ function orderedSelectedEntities(doc: CadDocument, selectedIds: ReadonlySet<stri
  */
 const ANNOTATIVE_TYPES = new Set(['text', 'mtext', 'dimension', 'leader', 'tolerance', 'table', 'arctext', 'insert']);
 
+/** Ids of the selected entities of one type, in pick order (Set insertion order). */
+function pickedOfType(doc: CadDocument, selectedIds: ReadonlySet<string>, type: CadEntity['type']): string[] {
+  const byId = new Map(doc.entities.map((e) => [e.id, e]));
+  return [...selectedIds].filter((id) => byId.get(id)?.type === type);
+}
+
 export function tryStartV3Command(
   cmd: string,
   doc: CadDocument,
@@ -1401,16 +1407,35 @@ export function tryStartV3Command(
     }
     case 'QDIM': {
       const ids = [...selectedIds].filter((id) => doc.entities.some((e) => e.id === id && e.type !== 'dimension'));
-      if (ids.length === 0) return createVerbFirstPickState('QDIM', 'the objects to dimension (holes, lines, edges)');
+      if (ids.length === 0) {
+        return createVerbFirstPickState(
+          'QDIM',
+          'the objects to dimension (holes, lines, edges)',
+          selectedIds.size > 0 ? 'QDIM: The selection holds only dimensions — pick the geometry to dimension.' : undefined,
+        );
+      }
       return { nextState: createQdimPlaceState(ids, doc), logs: ['QDIM: Move the cursor to place the chained dimensions (ghost preview), then click.'] };
     }
     case 'DIMSPACE': {
-      const dims = doc.entities.filter((e) => selectedIds.has(e.id) && e.type === 'dimension').map((e) => e.id);
+      // Pick order matters: the first picked dimension stays put.
+      const dims = pickedOfType(doc, selectedIds, 'dimension');
       if (dims.length < 2) {
         return createVerbFirstPickState(
           'DIMSPACE',
           '2 or more parallel dimensions (the first one stays put)',
           selectedIds.size > 0 ? `DIMSPACE: ${dims.length} dimension(s) in the selection — pick at least 2.` : undefined,
+          dims,
+        );
+      }
+      const spacing = doc.dimStyle.textHeight * 2.5;
+      const spaced = spaceDimensionsEvenly(doc, dims, spacing);
+      const moved = dims.filter((id) => spaced.entities.find((e) => e.id === id) !== doc.entities.find((e) => e.id === id)).length;
+      if (moved === 0) {
+        return createVerbFirstPickState(
+          'DIMSPACE',
+          '2 or more parallel dimensions (the first one stays put)',
+          'DIMSPACE: Nothing moved — the picked dimensions are not parallel to the first one, or are already evenly spaced. Pick parallel dimensions.',
+          dims.slice(0, 1),
         );
       }
       return {
@@ -1418,21 +1443,34 @@ export function tryStartV3Command(
         docPatch: (d) => spaceDimensionsEvenly(d, dims, d.dimStyle.textHeight * 2.5),
         pushUndo: true,
         selection: new Set(dims),
-        logs: [`DIMSPACE: Evenly spaced ${dims.length} dimensions (${(doc.dimStyle.textHeight * 2.5).toFixed(doc.settings.precision)} apart).`],
+        logs: [
+          `DIMSPACE: Moved ${moved} dimension(s) to ${spacing.toFixed(doc.settings.precision)} apart from the first one${
+            moved < dims.length - 1 ? ` (${dims.length - 1 - moved} not parallel or already in place)` : ''
+          }.`,
+        ],
       };
     }
     case 'DIMINSPECT': {
-      const dims = doc.entities.filter((e) => selectedIds.has(e.id) && e.type === 'dimension').map((e) => e.id);
-      if (dims.length === 0) return createVerbFirstPickState('DIMINSPECT', 'the dimension(s) the workshop must inspect');
+      const dims = pickedOfType(doc, selectedIds, 'dimension');
+      if (dims.length === 0) {
+        return createVerbFirstPickState(
+          'DIMINSPECT',
+          'the dimension(s) the workshop must inspect',
+          selectedIds.size > 0 ? 'DIMINSPECT: The selection has no dimension — pick the dimensions to mark.' : undefined,
+        );
+      }
       return { nextState: createDimInspectOptionsState(dims) };
     }
     case 'MLEADERALIGN': {
-      const leaders = doc.entities.filter((e): e is Extract<CadEntity, { type: 'leader' }> => selectedIds.has(e.id) && e.type === 'leader');
+      const leaders = pickedOfType(doc, selectedIds, 'leader')
+        .map((id) => doc.entities.find((e) => e.id === id))
+        .filter((e): e is Extract<CadEntity, { type: 'leader' }> => e?.type === 'leader');
       if (leaders.length < 2) {
         return createVerbFirstPickState(
           'MLEADERALIGN',
           '2 or more leaders (balloon arrows)',
           selectedIds.size > 0 ? `MLEADERALIGN: ${leaders.length} leader(s) in the selection — pick at least 2.` : undefined,
+          leaders.map((e) => e.id),
         );
       }
       const firstPts = leaders[0].points;

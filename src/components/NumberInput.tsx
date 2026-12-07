@@ -43,7 +43,10 @@ export const NumberInput = React.forwardRef<HTMLInputElement, NumberInputProps>(
   const numeric = typeof value === 'number' ? (Number.isFinite(value) ? value : null) : parseNumberDraft(String(value ?? ''));
   const shown = numeric === null ? String(value ?? '') : formatNumberForInput(numeric);
   const [draft, setDraft] = useState(shown);
+  // Set when Enter was pressed on an unfinished draft: the stored value is shown again and the field is flagged.
+  const [flagged, setFlagged] = useState(false);
   const focusedRef = useRef(false);
+  const invalid = flagged || (draft.trim() !== '' && parseNumberDraft(draft) === null);
 
   useEffect(() => {
     // While the user is typing, keep their draft ("-", "0.", "12,", "0" on the way to "0.5") even when the
@@ -69,6 +72,9 @@ export const NumberInput = React.forwardRef<HTMLInputElement, NumberInputProps>(
       data-number-input=""
       className={className}
       value={draft}
+      aria-invalid={invalid || undefined}
+      title={invalid ? `Not a complete number — the value ${shown || '(empty)'} is kept` : rest.title}
+      style={invalid ? { ...rest.style, borderColor: 'var(--red, #ef4444)', outlineColor: 'var(--red, #ef4444)' } : rest.style}
       onFocus={(e) => {
         focusedRef.current = true;
         onFocus?.(e);
@@ -77,14 +83,21 @@ export const NumberInput = React.forwardRef<HTMLInputElement, NumberInputProps>(
         const step1 = acceptNumberKeystroke(e.target.value);
         if (!step1.accept) return; // reject letters etc.
         setDraft(e.target.value);
+        setFlagged(false);
         if (step1.emit !== null) emit(step1.emit);
       }}
       onBlur={(e) => {
         focusedRef.current = false;
         setDraft(shown);
+        setFlagged(false);
         onBlur?.(e);
       }}
       onKeyDown={(e) => {
+        if (e.key === 'Enter' && parseNumberDraft(draft) === null) {
+          // Unfinished ("-", "", "0,") on Enter: show the value that will actually be used, and flag the field.
+          setDraft(shown);
+          setFlagged(true);
+        }
         if ((e.key === 'ArrowUp' || e.key === 'ArrowDown') && !e.altKey && !e.ctrlKey && !e.metaKey) {
           e.preventDefault();
           const base = parseNumberDraft(draft) ?? numeric ?? 0;

@@ -186,6 +186,8 @@ export function createLiveWorksheet(
   const columns = options?.columns ?? ['ID', 'Type', 'Layer', 'Label', 'Length', 'Area'];
   const matching = doc.entities.filter((e) => {
     if (e.type === 'table') return false;
+    // Engraving strokes from STROKEFONT (group "stroke_*") are text, not parts — also on Refresh.
+    if (e.groupId?.startsWith('stroke_')) return false;
     if (options?.filterTypes && options.filterTypes.length > 0 && !options.filterTypes.includes(e.type)) return false;
     if (options?.filterLayer && e.layer.toLowerCase() !== options.filterLayer.toLowerCase()) return false;
     return true;

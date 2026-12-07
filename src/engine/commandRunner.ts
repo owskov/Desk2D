@@ -151,7 +151,7 @@ import {
   tryHandleV5CommandPoint,
   tryStartV5Command,
 } from './v5Commands';
-import { tryComputeAnnotatePreview, tryHandleAnnotateInput, tryHandleAnnotatePoint } from './annotateDispatch';
+import { tryComputeAnnotatePreview, tryComputeCursorFreeAnnotatePreview, tryHandleAnnotateInput, tryHandleAnnotatePoint } from './annotateDispatch';
 
 export interface CommandOptionChip {
   label: string;
@@ -184,6 +184,8 @@ export interface ActiveCommandState {
   placeAnchor?: Point2D;
   /** PLACEENTITIES: what is being placed, for prompts ("table", "GD&T frame"). */
   placeNoun?: string;
+  /** PLACEENTITIES: dialog to reopen (with its stashed values) when placement is cancelled. */
+  placeReturn?: { dialog: string; tab?: string; draftKey?: string };
   /** Base point for rubber-band / ortho / polar / direct-distance */
   basePoint?: Point2D | null;
   /** Snap metadata captured at command start (for >400 entity coincident/concentric parity) */
@@ -781,6 +783,8 @@ export interface CommandActionResult {
   erasedConstraints?: ParametricConstraint[];
   /** Optional initial sub-tab when opening tabbed dialogs like styles / constraints */
   dialogTab?: string;
+  /** Forget the stashed values of a dialog (its object was placed; see components/dialogDrafts.ts). */
+  clearDialogDraft?: string;
   openDialog?:
     | 'array'
     | 'block'
@@ -6775,7 +6779,10 @@ export function computeCommandPreview(
   cursor: Point2D | null,
   doc: CadDocument,
 ): CommandPreview {
-  if (!state || !cursor) return { entities: [], rubberBands: [] };
+  if (!state) return { entities: [], rubberBands: [] };
+  // Option steps whose ghost does not follow the cursor (ARCTEXT / STROKEFONT) stay visible while the
+  // mouse is over the command-line chips.
+  if (!cursor) return tryComputeCursorFreeAnnotatePreview(state, doc) ?? { entities: [], rubberBands: [] };
   const annotatePrev = tryComputeAnnotatePreview(state, cursor, doc);
   if (annotatePrev) return annotatePrev;
   const v3Prev = tryComputeV3Preview(state, cursor, doc);

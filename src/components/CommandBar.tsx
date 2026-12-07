@@ -253,7 +253,7 @@ export const CommandBar: React.FC<CommandBarProps> = ({
       onCancel();
       return;
     }
-    const isTextStep = isCommandTextStep(activeCommand ?? null) || activeCommand?.name === 'ARCTEXT';
+    const isTextStep = isCommandTextStep(activeCommand ?? null);
     if (e.key === 'Enter' || (e.key === ' ' && !isLispExpr && !isTextStep)) {
       if (e.key === ' ' && isTextStep) return;
       e.preventDefault();

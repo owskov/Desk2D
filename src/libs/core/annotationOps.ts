@@ -333,8 +333,9 @@ function normalizeWord(word: string): string {
 function isKnownWord(word: string, dictionary: ReadonlySet<string>): boolean {
   if (dictionary.has(word)) return true;
   // Danish (and German-style) compounds: FLANGEPLADE = FLANGE + PLADE, optionally joined by -s- or -e-.
+  // The tail must be 4+ letters so a missing space ("WITHTHE") is not accepted as a compound.
   if (word.length >= 7) {
-    for (let i = 3; i <= word.length - 3; i++) {
+    for (let i = 3; i <= word.length - 4; i++) {
       const head = word.slice(0, i);
       const tail = word.slice(i);
       if (dictionary.has(tail) && (dictionary.has(head) || (/[se]$/.test(head) && dictionary.has(head.slice(0, -1))))) return true;

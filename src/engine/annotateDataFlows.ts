@@ -150,7 +150,8 @@ export function handleStrokeFontInput(state: ActiveCommandState, rawInput: strin
     const preview = convertTextsToStrokes(doc, ids, family, keep);
     return {
       nextState: null,
-      docPatch: (d) => convertTextsToStrokes(d, ids, family, keep).doc,
+      // Reuse the converted strokes so the selection matches the saved ids.
+      docPatch: (d) => (d === doc ? preview.doc : convertTextsToStrokes(d, ids, family, keep).doc),
       pushUndo: true,
       selection: new Set(preview.createdIds),
       logs: [
@@ -192,13 +193,8 @@ function worksheetOptions(state: ActiveCommandState, doc: CadDocument) {
   return { title: 'LIVE WORKSHEET — GEOMETRY', filterTypes: GEOMETRY_TYPES, columns: WORKSHEET_COLUMNS };
 }
 
-function strokeFreeDoc(doc: CadDocument): CadDocument {
-  // Engraving strokes from STROKEFONT are text, not parts: keep them out of the worksheet.
-  return { ...doc, entities: doc.entities.filter((e) => !(e.groupId && e.groupId.startsWith('stroke'))) };
-}
-
 export function buildWorksheetAt(state: ActiveCommandState, doc: CadDocument, at: Point2D) {
-  const tbl = createLiveWorksheet(strokeFreeDoc(doc), at, worksheetOptions(state, doc));
+  const tbl = createLiveWorksheet(doc, at, worksheetOptions(state, doc));
   return { ...tbl, layer: annotationLayerFor(doc, 'text') };
 }
 

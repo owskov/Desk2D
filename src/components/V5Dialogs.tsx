@@ -1,6 +1,7 @@
 import React, { useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
 import { NumberInput } from './NumberInput';
-import type { PlaceEntitiesRequest } from '../engine/annotatePlacement';
+import { annotationLayerFor, type PlaceEntitiesRequest } from '../engine/annotatePlacement';
+import { stashDialogDraft, useDialogDraft } from './dialogDrafts';
 import { arcEndpoints, arcSweepCCW, Projection2DMode, pt } from '@geom/index';
 import {
   AppLanguage,
@@ -307,11 +308,12 @@ export const V5StudioDialog: React.FC<V5StudioDialogProps> = ({
     () => doc.entities.filter((e): e is TableEntity => e.type === 'table'),
     [doc.entities],
   );
-  const [dlSourceName, setDlSourceName] = useState('Schedule.csv');
-  const [dlText, setDlText] = useState('Item,Material,Width,Height,Qty\nPanel A,Birch 18mm,600,400,2\nPanel B,Birch 18mm,600,250,4');
-  const [dlBytes, setDlBytes] = useState<Uint8Array | null>(null);
-  const [dlSheetNames, setDlSheetNames] = useState<string[]>([]);
-  const [dlSheetName, setDlSheetName] = useState('');
+  const dlDraft = useDialogDraft<{ name: string; text: string; bytes: Uint8Array | null; sheets: string[]; sheet: string }>('DATALINK');
+  const [dlSourceName, setDlSourceName] = useState(dlDraft.name ?? 'Schedule.csv');
+  const [dlText, setDlText] = useState(dlDraft.text ?? 'Item,Material,Width,Height,Qty\nPanel A,Birch 18mm,600,400,2\nPanel B,Birch 18mm,600,250,4');
+  const [dlBytes, setDlBytes] = useState<Uint8Array | null>(dlDraft.bytes ?? null);
+  const [dlSheetNames, setDlSheetNames] = useState<string[]>(dlDraft.sheets ?? []);
+  const [dlSheetName, setDlSheetName] = useState(dlDraft.sheet ?? '');
   const [dlTargetTableId, setDlTargetTableId] = useState('');
 
   // --- GAP-14: ISO/DIN Standard Parts state ---
@@ -977,13 +979,22 @@ export const V5StudioDialog: React.FC<V5StudioDialogProps> = ({
                   setStatusMsg(res.warnings.join(' ') || 'No rows found.');
                   return;
                 }
-                const newTable = !dlTargetTableId ? res.doc.entities.find((e) => e.id === res.tableId) : undefined;
-                if (newTable && newTable.type === 'table' && onStartPlaceEntities) {
+                const found = !dlTargetTableId ? res.doc.entities.find((e) => e.id === res.tableId) : undefined;
+                // Same layer rule as TABLE / FIELD / WORKSHEET (the drawing's text layer, never a hidden one).
+                const newTable = found && found.type === 'table' ? { ...found, layer: annotationLayerFor(doc, 'text') } : undefined;
+                if (newTable && onStartPlaceEntities) {
                   if (doc.activeTraceId) {
                     setStatusMsg('Drawing is currently protected (e.g. active TRACE overlay).');
                     return;
                   }
-                  onStartPlaceEntities({ label: 'DATALINK', entities: [newTable], anchor: newTable.position, noun: `linked table (${res.rows}×${res.cols})` });
+                  stashDialogDraft('DATALINK', { name: dlSourceName, text: dlText, bytes: dlBytes, sheets: dlSheetNames, sheet: dlSheetName });
+                  onStartPlaceEntities({
+                    label: 'DATALINK',
+                    entities: [newTable],
+                    anchor: newTable.position,
+                    noun: `linked table (${res.rows}×${res.cols})`,
+                    returnTo: { dialog: 'v5Studio', tab: 'datalink', draftKey: 'DATALINK' },
+                  });
                   onClose();
                   return;
                 }

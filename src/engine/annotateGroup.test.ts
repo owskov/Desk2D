@@ -9,6 +9,7 @@ import {
   CadEntity,
   createBlankDocument,
   entityDistanceToPoint,
+  refreshLiveWorksheet,
   resolveDimensionCollisions,
   spellCheckDocument,
 } from '@core/index';
@@ -243,5 +244,102 @@ describe('advanced_annotate_gdt review fixes', () => {
     const after = apply(doc, handleCommandPoint(s2, { x: 120, y: 60 }, doc, 1));
     const jog = after.entities.find((e) => e.type === 'dimension' && e.dimType === 'jogged');
     expect(jog?.layer).toBe('MAAL');
+  });
+});
+
+describe('advanced_annotate_gdt council round 1 fixes', () => {
+  it('never puts new annotation on a hidden layer (STROKEFONT-SOURCE can be the most used text layer)', () => {
+    const doc = createBlankDocument();
+    doc.layers.push({ name: 'STROKEFONT-SOURCE', color: '#888888', linetype: 'CONTINUOUS', lineweight: 0.25, visible: false, frozen: false, locked: false, printable: false });
+    for (let i = 0; i < 3; i++) {
+      doc.entities.push({ ...base, id: `t${i}`, layer: 'STROKEFONT-SOURCE', type: 'text', position: { x: i, y: 0 }, text: 'X', height: 3, rotation: 0, align: 'left' } as CadEntity);
+    }
+    expect(annotationLayerFor(doc, 'text')).not.toBe('STROKEFONT-SOURCE');
+    expect(doc.layers.find((l) => l.name === annotationLayerFor(doc, 'text'))?.visible).not.toBe(false);
+  });
+
+  it('WORKSHEET Refresh keeps engraving strokes out, like the first insert', () => {
+    const doc = flangeDoc();
+    doc.entities.push({ ...base, id: 'tx', layer: '0', type: 'text', position: { x: 0, y: 100 }, text: 'PUMP', height: 5, rotation: 0, align: 'left' } as CadEntity);
+    let st = startCommand('STROKEFONT', doc, new Set(['tx'])).nextState!;
+    st = handleCommandInput(st, 'CONVERT', doc, null, 1).nextState ?? st;
+    const engraved = apply(doc, handleCommandInput(st, '', doc, null, 1));
+    const ws = handleCommandPoint(startCommand('WORKSHEET', engraved, new Set()).nextState!, { x: 300, y: 0 }, engraved, 1);
+    const withWs = apply(engraved, ws);
+    const tbl = withWs.entities.find((e) => e.type === 'table' && e.worksheetBinding)!;
+    const refreshed = refreshLiveWorksheet(withWs, tbl.id).entities.find((e) => e.id === tbl.id)!;
+    expect(tbl.type === 'table' && tbl.rows).toBe(6); // header + 2 lines + 3 circles
+    expect(refreshed.type === 'table' && refreshed.rows).toBe(6);
+  });
+
+  it('DIMSPACE does not report success for dimensions that cannot be spaced', () => {
+    const doc = flangeDoc();
+    const res = startCommand('DIMSPACE', doc, new Set(['d160', 'd80'])); // horizontal + vertical
+    expect(res.docPatch).toBeUndefined();
+    expect(res.nextState?.mode).toBe('SELECT');
+    expect(res.logs?.join(' ')).toMatch(/not parallel/);
+    expect(res.nextState?.entityIds).toEqual(['d160']);
+  });
+
+  it('verb-first keeps a partial selection and follows pick order', () => {
+    const doc = flangeDoc();
+    const res = startCommand('DIMSPACE', doc, new Set(['d120']));
+    expect(res.nextState?.entityIds).toEqual(['d120']);
+    expect([...(res.selection ?? [])]).toEqual(['d120']);
+    const spaced = apply(doc, startCommand('DIMSPACE', doc, new Set(['d120', 'd160'])));
+    const before = doc.entities.find((e) => e.id === 'd120');
+    expect(spaced.entities.find((e) => e.id === 'd120')).toBe(before); // first picked stays put
+  });
+
+  it('PLACEENTITIES: Back/Cancel returns to the dialog; placing clears its stashed values', () => {
+    const doc = createBlankDocument();
+    const ent = { ...base, id: 'f1', layer: '0', type: 'text', position: { x: 0, y: 0 }, text: 'F', height: 3, rotation: 0, align: 'left' } as CadEntity;
+    const st = createPlaceEntitiesCommandState({ label: 'FIELD', entities: [ent], anchor: { x: 0, y: 0 }, returnTo: { dialog: 'field', draftKey: 'FIELD' } });
+    expect(st.options?.some((o) => o.keyword === 'BACK')).toBe(true);
+    const back = handleCommandInput(st, 'BACK', doc, null, 1);
+    expect(back.openDialog).toBe('field');
+    expect(back.docPatch).toBeUndefined();
+    const placed = handleCommandPoint(st, { x: 5, y: 5 }, doc, 1);
+    expect(placed.clearDialogDraft).toBe('FIELD');
+  });
+
+  it('TOLERANCE leader tip pick shows no frame over the OSNAP target', () => {
+    const doc = createBlankDocument();
+    const ent = { ...base, id: 'g1', layer: '0', type: 'text', position: { x: 0, y: 0 }, text: 'G', height: 3, rotation: 0, align: 'left' } as CadEntity;
+    const st = createPlaceEntitiesCommandState({ label: 'TOLERANCE', entities: [ent], anchor: { x: 0, y: 0 }, allowLeader: true, startWithLeader: true });
+    expect(computeCommandPreview(st, { x: 10, y: 10 }, doc).entities).toHaveLength(0);
+    const s1 = handleCommandPoint(st, { x: 10, y: 10 }, doc, 1).nextState!;
+    expect(computeCommandPreview(s1, { x: 40, y: 40 }, doc).entities.length).toBeGreaterThan(0);
+  });
+
+  it('ARCTEXT option ghost stays without a cursor (mouse on the command-line chips)', () => {
+    const doc = createBlankDocument();
+    doc.entities.push({ ...base, id: 'a1', layer: '0', type: 'arc', center: { x: 0, y: 0 }, radius: 50, startAngle: 0, endAngle: Math.PI } as CadEntity);
+    let st = startCommand('ARCTEXT', doc, new Set()).nextState!;
+    st = handleCommandPoint(st, { x: 0, y: 50 }, doc, 1).nextState!;
+    st = handleCommandInput(st, 'PUMP', doc, null, 1).nextState!;
+    expect(computeCommandPreview(st, null, doc).entities.length).toBeGreaterThan(0);
+  });
+
+  it('typed numbers: DIMINSPECT "25" is a rate, MLEADERALIGN "12,5" is X = 12.5', () => {
+    const doc = flangeDoc();
+    let st = startCommand('DIMINSPECT', doc, new Set(['d160'])).nextState!;
+    st = handleCommandInput(st, '25', doc, null, 1).nextState!;
+    expect(st.prompt).toMatch(/25%/);
+    const ld = (id: string, x: number, y: number): CadEntity => ({ ...base, id, layer: '0', type: 'leader', points: [{ x: 0, y }, { x, y: y + 5 }], text: 'P', textHeight: 3.5 }) as CadEntity;
+    const d2 = createBlankDocument();
+    d2.entities.push(ld('a', 30, 0), ld('b', 45, 20));
+    const al = startCommand('MLEADERALIGN', d2, new Set(['a', 'b'])).nextState!;
+    const after = apply(d2, handleCommandInput(al, '12,5', d2, null, 1));
+    const a = after.entities.find((e) => e.id === 'a');
+    expect(a?.type === 'leader' && a.points[a.points.length - 1].x).toBe(12.5);
+  });
+
+  it('SPELL: a missing space is not accepted as a compound word', () => {
+    const doc = createBlankDocument();
+    doc.entities.push({ ...base, id: 's1', layer: '0', type: 'text', position: { x: 0, y: 0 }, text: 'WITHTHE FLANGEPLADE', height: 3, rotation: 0, align: 'left' } as CadEntity);
+    const words = spellCheckDocument(doc, []).map((i) => i.word);
+    expect(words).toContain('WITHTHE');
+    expect(words).not.toContain('FLANGEPLADE');
   });
 });

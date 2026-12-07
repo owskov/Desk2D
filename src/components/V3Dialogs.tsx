@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { NumberInput } from './NumberInput';
+import { stashDialogDraft, useDialogDraft } from './dialogDrafts';
 import { SectionStylesPanel } from './SectionStylesPanel';
 import { annotationLayerFor, type PlaceEntitiesRequest } from '../engine/annotatePlacement';
 import { DEG2RAD, Point2D } from '@geom/index';
@@ -1079,15 +1080,17 @@ const PalettesModal: React.FC<V3DialogsProps> = ({
 const ToleranceModal: React.FC<V3DialogsProps> = ({ doc, onClose, onCommitDoc, onLog, onSelectIds, onStartPlaceEntities }) => {
   const defaultTolVal = doc.settings.units === 'in' ? '0.002' : doc.settings.units === 'm' ? '0.001' : '0.05';
   const defaultTolH = doc.dimStyle.textHeight > 0 ? doc.dimStyle.textHeight : doc.settings.textHeight > 0 ? doc.settings.textHeight : 0.125;
-  const [symbol, setSymbol] = useState<GdtSymbol>('position');
-  const [dia, setDia] = useState(true);
-  const [val, setVal] = useState(defaultTolVal);
-  const [mc, setMc] = useState<'' | 'M' | 'L' | 'S'>('M');
-  const [d1, setD1] = useState('A');
-  const [d2, setD2] = useState('B');
-  const [d3, setD3] = useState('');
-  const [h, setH] = useState(defaultTolH);
-  const [withLeader, setWithLeader] = useState(true);
+  // Values come back after "‹ Back to dialog" / Esc during placement (see dialogDrafts.ts).
+  const draft = useDialogDraft<{ symbol: GdtSymbol; dia: boolean; val: string; mc: '' | 'M' | 'L' | 'S'; d1: string; d2: string; d3: string; h: number; withLeader: boolean }>('TOLERANCE');
+  const [symbol, setSymbol] = useState<GdtSymbol>(draft.symbol ?? 'position');
+  const [dia, setDia] = useState(draft.dia ?? true);
+  const [val, setVal] = useState(draft.val ?? defaultTolVal);
+  const [mc, setMc] = useState<'' | 'M' | 'L' | 'S'>(draft.mc ?? 'M');
+  const [d1, setD1] = useState(draft.d1 ?? 'A');
+  const [d2, setD2] = useState(draft.d2 ?? 'B');
+  const [d3, setD3] = useState(draft.d3 ?? '');
+  const [h, setH] = useState(draft.h ?? defaultTolH);
+  const [withLeader, setWithLeader] = useState(draft.withLeader ?? true);
 
   return (
     <>
@@ -1152,7 +1155,16 @@ const ToleranceModal: React.FC<V3DialogsProps> = ({ doc, onClose, onCommitDoc, o
               layer: annotationLayerFor(doc, 'dim'),
             };
             if (onStartPlaceEntities) {
-              onStartPlaceEntities({ label: 'TOLERANCE', entities: [ent], anchor, noun: 'GD&T frame', allowLeader: true, startWithLeader: withLeader });
+              stashDialogDraft('TOLERANCE', { symbol, dia, val, mc, d1, d2, d3, h, withLeader });
+              onStartPlaceEntities({
+                label: 'TOLERANCE',
+                entities: [ent],
+                anchor,
+                noun: 'GD&T frame',
+                allowLeader: true,
+                startWithLeader: withLeader,
+                returnTo: { dialog: 'tolerance', draftKey: 'TOLERANCE' },
+              });
               onClose();
               return;
             }
@@ -1179,10 +1191,18 @@ const StylesModal: React.FC<V3DialogsProps> = ({ initialTab, doc, selectedIds, o
   const [tsFont, setTsFont] = useState<'sans' | 'mono' | 'serif'>('mono');
   const [tsStroke, setTsStroke] = useState<NonNullable<TextStyle['strokeFont']>>('none');
   // "Apply to existing": selected objects when there is a selection, otherwise every matching object.
+  // Objects on locked or frozen layers (e.g. a title block) are never restyled.
+  const editableLayer = (name: string) => {
+    const l = doc.layers.find((x) => x.name === name);
+    return !l || (!l.locked && !l.frozen);
+  };
   const selectedEnts = doc.entities.filter((e) => selectedIds.has(e.id));
-  const textTargets = (selectedEnts.length ? selectedEnts : doc.entities).filter((e) => e.type === 'text' || e.type === 'mtext');
-  const dimTargets = (selectedEnts.length ? selectedEnts : doc.entities).filter((e) => e.type === 'dimension');
+  const scopeEnts = (selectedEnts.length ? selectedEnts : doc.entities).filter((e) => editableLayer(e.layer));
+  const textTargets = scopeEnts.filter((e) => e.type === 'text' || e.type === 'mtext');
+  const dimTargets = scopeEnts.filter((e) => e.type === 'dimension');
   const scopeWord = selectedEnts.length ? 'selected' : 'all';
+  const scopeLabel = (n: number) => (selectedEnts.length ? `Apply to ${n} selected` : `Apply to all ${n} in drawing`);
+  const [applyMsg, setApplyMsg] = useState('');
   const [tsWf, setTsWf] = useState(1);
   const [tsObl, setTsObl] = useState(0);
 
@@ -1230,6 +1250,9 @@ const StylesModal: React.FC<V3DialogsProps> = ({ initialTab, doc, selectedIds, o
           <button type="button" className={`mini-btn ${tab === 'section' ? 'accent' : ''}`} onClick={() => setTab('section')}>Section Styles</button>
         </div>
 
+        {applyMsg && (tab === 'text' || tab === 'dim') && (
+          <div role="status" style={{ fontSize: 12, color: 'var(--accent)', marginBottom: 8 }}>{applyMsg}</div>
+        )}
         {tab === 'section' && (
           <SectionStylesPanel
             doc={doc}
@@ -1298,9 +1321,10 @@ const StylesModal: React.FC<V3DialogsProps> = ({ initialTab, doc, selectedIds, o
                         ),
                       }), true);
                       onLog([`STYLE: Applied "${s.name}" to ${ids.size} existing text object(s).`]);
+                      setApplyMsg(`Applied "${s.name}" to ${ids.size} text object(s). Ctrl+Z undoes it.`);
                     }}
                   >
-                    Apply to {scopeWord} ({textTargets.length})
+                    {scopeLabel(textTargets.length)}
                   </button>
                   <button
                     type="button"
@@ -1388,9 +1412,10 @@ const StylesModal: React.FC<V3DialogsProps> = ({ initialTab, doc, selectedIds, o
                         entities: d.entities.map((e) => (ids.has(e.id) && e.type === 'dimension' ? { ...e, styleName: ds.name } : e)),
                       }), true);
                       onLog([`DIMSTYLE: Applied "${ds.name}" to ${ids.size} existing dimension(s).`]);
+                      setApplyMsg(`Applied "${ds.name}" to ${ids.size} dimension(s). Ctrl+Z undoes it.`);
                     }}
                   >
-                    Apply to {scopeWord} ({dimTargets.length})
+                    {scopeLabel(dimTargets.length)}
                   </button>
                   <button
                     type="button"
@@ -2228,7 +2253,8 @@ const SpellModal: React.FC<V3DialogsProps> = ({ doc, onClose, onCommitDoc, onLog
   const [ignored, setIgnored] = useState<string[]>([]);
   const issues = useMemo(() => spellCheckDocument(doc, ignored), [doc, ignored]);
   const replaceWord = (entityId: string, wrong: string, fixed: string) => {
-    const re = new RegExp(`\\b${wrong.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`, 'g');
+    // Unicode-aware word boundary (JS \b is ASCII-only, so words with Æ/Ø/Å at either end were never replaced).
+    const re = new RegExp(`(?<![\\p{L}\\p{N}_])${wrong.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![\\p{L}\\p{N}_])`, 'gu');
     onCommitDoc(
       (d) => ({
         ...d,
@@ -2388,8 +2414,9 @@ const AliasesModal: React.FC<V3DialogsProps> = ({ doc, onClose, onCommitDoc, onL
 };
 
 const FieldModal: React.FC<V3DialogsProps> = ({ doc, onClose, onCommitDoc, onLog, onStartPlaceEntities }) => {
-  const [tpl, setTpl] = useState('%<\\AcVar Filename>% — %<\\AcVar Date>%');
-  const [h, setH] = useState(doc.settings.textHeight || 12);
+  const draft = useDialogDraft<{ tpl: string; h: number }>('FIELD');
+  const [tpl, setTpl] = useState(draft.tpl ?? '%<\\AcVar Filename>% — %<\\AcVar Date>%');
+  const [h, setH] = useState(draft.h ?? (doc.settings.textHeight || 12));
   const px = Math.round(doc.camera.x);
   const py = Math.round(doc.camera.y);
   const preview = evaluateFieldText(tpl, doc);
@@ -2458,7 +2485,14 @@ const FieldModal: React.FC<V3DialogsProps> = ({ doc, onClose, onCommitDoc, onLog
               ...(activeStyle?.annotative ? { annotative: true } : {}),
             };
             if (onStartPlaceEntities) {
-              onStartPlaceEntities({ label: 'FIELD', entities: [ent], anchor: { x: px, y: py }, noun: `field "${preview}"` });
+              stashDialogDraft('FIELD', { tpl, h });
+              onStartPlaceEntities({
+                label: 'FIELD',
+                entities: [ent],
+                anchor: { x: px, y: py },
+                noun: `field "${preview}"`,
+                returnTo: { dialog: 'field', draftKey: 'FIELD' },
+              });
               onClose();
               return;
             }

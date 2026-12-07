@@ -717,8 +717,9 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
         }
         rubberBands = [{ p1: activeGrip.point, p2: effectiveCursor, color: '#f59e0b' }];
       }
-    } else if (activeCommand && effectiveCursor) {
-      const prev = computeCommandPreview(activeCommand, effectiveCursor, doc);
+    } else if (activeCommand) {
+      // Null cursor (mouse over the command line): only cursor-free previews (ARCTEXT/STROKEFONT options) render.
+      const prev = computeCommandPreview(activeCommand, effectiveCursor ?? null, doc);
       previewEntities = prev.entities;
       rubberBands = prev.rubberBands;
     }

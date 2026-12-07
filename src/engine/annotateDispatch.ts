@@ -48,6 +48,13 @@ export function tryHandleAnnotateInput(state: ActiveCommandState, rawInput: stri
   return handleWorksheetFilterInput(state, rawInput, doc);
 }
 
+/** Previews that do not depend on the cursor, shown even while the mouse is off the canvas. */
+export function tryComputeCursorFreeAnnotatePreview(state: ActiveCommandState, doc: CadDocument): CommandPreview | null {
+  if (state.name === 'ARCTEXT') return computeArcTextPreview(state, doc);
+  if (state.name === 'STROKEFONT' && state.step === 1) return computeStrokeFontPreview(state, doc);
+  return null;
+}
+
 export function tryComputeAnnotatePreview(state: ActiveCommandState, cursor: Point2D, doc: CadDocument): CommandPreview | null {
   if (state.name === PLACE_ENTITIES_CMD) return computePlaceEntitiesPreview(state, cursor, doc);
   if (state.name === 'QDIM' && state.step === 1) return computeQdimPreview(state, cursor, doc);

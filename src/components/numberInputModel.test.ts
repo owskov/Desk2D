@@ -69,3 +69,24 @@ describe('NumberInput model (RAPPORT 2.8: minus and decimal point were lost)', (
     expect(stepNumber(20, 5, 1, undefined, 20)).toBe(20);
   });
 });
+
+describe('NumberInput model: pasted numbers with thousands separators (council R1)', () => {
+  it('reads Danish and English grouping the same way', () => {
+    expect(parseNumberDraft('1.250,5')).toBe(1250.5);
+    expect(parseNumberDraft('1,250.5')).toBe(1250.5);
+    expect(parseNumberDraft('-1.250.000')).toBe(-1250000);
+    expect(parseNumberDraft('12,345,678')).toBe(12345678);
+  });
+
+  it('never turns an invalid mix into a wrong value', () => {
+    expect(parseNumberDraft('1,25.5')).toBeNull();
+    expect(parseNumberDraft('1.2.3')).toBeNull();
+    expect(parseNumberDraft('1.250,5.0')).toBeNull();
+  });
+
+  it('keeps simple decimals unchanged', () => {
+    expect(parseNumberDraft('0,1')).toBe(0.1);
+    expect(parseNumberDraft('1.250')).toBe(1.25);
+    expect(simulateNumberTyping('1.250,5')).toEqual({ draft: '1.250,5', value: 1250.5 });
+  });
+});

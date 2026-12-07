@@ -7,16 +7,36 @@
  * "0.1" as "01" (= 1). These helpers keep the user's draft text and only report complete numbers.
  */
 
-/** Normalise a typed number: trims, accepts decimal comma (da-DK) and the Unicode minus sign. */
+/** Thousands groups after the first must have exactly 3 digits ("1.250.000", "12,345"). */
+function isThousandsGrouping(intPart: string, sep: string): boolean {
+  const groups = intPart.replace(/^[-+]/, '').split(sep);
+  return groups.length > 1 && /^\d{1,3}$/.test(groups[0]) && groups.slice(1).every((g) => /^\d{3}$/.test(g));
+}
+
+/**
+ * Normalise a typed or pasted number: trims, accepts the Unicode minus sign, a decimal comma (da-DK) and
+ * thousands separators in either convention ("1.250,5" and "1,250.5" are both 1250.5).
+ * Mixes that are not valid grouping ("1,25.5") are left unchanged so they parse as invalid, never as a wrong value.
+ */
 export function normalizeNumberDraft(raw: string): string {
-  let s = raw.trim().replace(/−/g, '-').replace(/\s+/g, '');
-  // A single comma and no dot is a decimal comma ("0,1"). With both, treat commas as thousands separators ("1,250.5").
-  if (s.includes(',') && !s.includes('.')) {
-    const parts = s.split(',');
-    if (parts.length === 2) s = `${parts[0]}.${parts[1]}`;
-  } else if (s.includes(',') && s.includes('.')) {
-    s = s.replace(/,/g, '');
+  const s = raw.trim().replace(/−/g, '-').replace(/\s+/g, '');
+  const hasComma = s.includes(',');
+  const hasDot = s.includes('.');
+  if (hasComma && hasDot) {
+    // The separator that comes last is the decimal mark; the other one groups thousands.
+    const dec = s.lastIndexOf(',') > s.lastIndexOf('.') ? ',' : '.';
+    const grp = dec === ',' ? '.' : ',';
+    const cut = s.lastIndexOf(dec);
+    const intPart = s.slice(0, cut);
+    if (s.slice(cut + 1).includes(grp) || !isThousandsGrouping(intPart, grp)) return s;
+    return `${intPart.split(grp).join('')}.${s.slice(cut + 1)}`;
   }
+  if (hasComma) {
+    const parts = s.split(',');
+    if (parts.length === 2) return `${parts[0]}.${parts[1]}`; // decimal comma: "0,1", "-12,5"
+    return isThousandsGrouping(s, ',') ? parts.join('') : s;
+  }
+  if (hasDot && s.split('.').length > 2) return isThousandsGrouping(s, '.') ? s.split('.').join('') : s;
   return s;
 }
 
