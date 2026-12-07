@@ -378,14 +378,22 @@ export function groupSelectedFillAreas(ents: readonly CadEntity[]): Point2D[][][
   }
   // 3. Nesting depth among pieces: even = filled area, odd = hole of the nearest even container.
   //    Every containment test is box-prefiltered (a plate with 900 selected holes stays fast).
-  const containsPiece = (o: FillComponent, c: FillComponent) => o !== c && o.area > c.area && boxContains(o.box, c.box) && loopInside(c.outer, o.outer);
+  const containsPiece = (o: FillComponent, c: FillComponent) => o !== c && o.area > c.area && boxContains(o.box, c.box, 1e-9) && loopInside(c.outer, o.outer);
   // The pieces' own holes count too: a shape inside a region's cutout is an island (filled again), not a
   // second hole. A hole with the same outline as the shape is that shape (a kept cutter), not around it.
-  const pieceHoles = comps.flatMap((o) => o.holes.map((h) => ({ o, h, box: loopBox(h) })));
+  // A cutout that is also a selected piece of its own (the kept cutter of a Keep-originals SUBTRACT)
+  // is counted once, through that piece — otherwise an island inside it would sit one level too deep.
+  const samePieceAs = (h: Point2D[], hb: LoopBox, o: FillComponent) => {
+    const tol = Math.max(1e-9, Math.hypot(hb.x1 - hb.x0, hb.y1 - hb.y0) * 1e-6);
+    return comps.some((m) => m !== o && boxContains(m.box, hb, tol) && boxContains(hb, m.box, tol) && sameLoop(h, m.outer));
+  };
+  const pieceHoles = comps
+    .flatMap((o) => o.holes.map((h) => ({ o, h, box: loopBox(h) })))
+    .filter((x) => !samePieceAs(x.h, x.box, x.o));
   const depth = comps.map(
     (c) =>
       comps.filter((o) => containsPiece(o, c)).length +
-      pieceHoles.filter((x) => x.o !== c && boxContains(x.box, c.box) && !sameLoop(x.h, c.outer) && loopInside(c.outer, x.h)).length,
+      pieceHoles.filter((x) => x.o !== c && boxContains(x.box, c.box, 1e-9) && !sameLoop(x.h, c.outer) && loopInside(c.outer, x.h)).length,
   );
   const areas = new Map<FillComponent, Point2D[][]>();
   comps.forEach((c, i) => {
@@ -420,7 +428,7 @@ export function describeFillLoops(loops: readonly Point2D[][]): { pieces: number
 
 type LoopBox = { x0: number; y0: number; x1: number; y1: number };
 
-function boxContains(o: LoopBox, i: LoopBox, tol = 0): boolean {
+function boxContains(o: LoopBox, i: LoopBox, tol = 1e-9): boolean {
   return o.x0 <= i.x0 + tol && o.y0 <= i.y0 + tol && o.x1 >= i.x1 - tol && o.y1 >= i.y1 - tol;
 }
 

@@ -205,6 +205,7 @@ export const SuperHatchDialog: React.FC<SuperHatchDialogProps> = ({
     onSelectIds(new Set());
     setItems([made.name]);
     setSource('drawing');
+    setQuery(''); // the new item card must not be hidden by an old search
     onLog([
       `SUPERHATCH: Made item "${made.name}" (${fmt(made.width)} × ${fmt(made.height)} ${units}) from ${made.count} selected object(s); the originals stay in place.`,
     ]);
@@ -285,6 +286,7 @@ export const SuperHatchDialog: React.FC<SuperHatchDialogProps> = ({
           {source === 'drawing' && (
             <div className="sh-grid">
               {filteredDrawing.map((b) => card(b.name, b, b.name))}
+              {drawingBlocks.length > 0 && filteredDrawing.length === 0 && <p className="prop-hint sh-empty">No blocks match “{query}”.</p>}
               {drawingBlocks.length === 0 && (
                 <p className="prop-hint sh-empty">
                   No blocks in this drawing yet. Use a symbol from the library, or draw the item yourself and pick it.

@@ -758,3 +758,30 @@ describe('council round 7 (Sol): seams, partial region overlap, regions with man
   });
 });
 
+describe('council round 8 (Neon): Keep-originals SUBTRACT + island in the cutout', () => {
+  const d0 = createBlankDocument('r8');
+  const poly = (id: string, l: Point2D[]) => ({ ...makeBaseProps(d0), id, type: 'polyline', closed: true, vertices: l }) as CadEntity;
+  const circ = (id: string, x: number, y: number, r: number) => ({ ...makeBaseProps(d0), id, type: 'circle', center: { x, y }, radius: r }) as CadEntity;
+  const reg = { ...makeBaseProps(d0), id: 'reg', type: 'region', loops: [rectLoop(0, 0, 100, 100), rectLoop(30, 30, 40, 40).reverse()] } as CadEntity;
+  const S = poly('S', rectLoop(0, 0, 100, 100));
+  const K = poly('K', rectLoop(30, 30, 40, 40));
+  const I = circ('I', 50, 50, 10);
+  const island = (a: Point2D[][]) => pointInLoops({ x: 50, y: 50 }, a);
+
+  it('select all: the island is filled, the cutout is one hole', () => {
+    const ents = [reg, S, K, I];
+    const areas = groupSelectedFillAreas(ents);
+    const total = areas.reduce((n, a) => n + polygonBooleanArea(a), 0);
+    expect(Math.abs(total - (8400 + Math.PI * 100))).toBeLessThan(5);
+    expect(areas.filter(island)).toHaveLength(1);
+    expect(countSelectedHoles(ents, areas)).toBe(1);
+  });
+
+  it('a click inside the region keeps the island (and the region does not override the trace)', () => {
+    const doc = { ...d0, entities: [reg, S, K, I] };
+    const res = detectFillArea(doc, { x: 5, y: 5 });
+    expect(island(res.loops!)).toBe(true);
+    expect(Math.abs(polygonBooleanArea(res.loops!) - (8400 + Math.PI * 100))).toBeLessThan(5);
+  });
+});
+
