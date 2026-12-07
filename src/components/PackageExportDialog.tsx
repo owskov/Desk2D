@@ -9,7 +9,7 @@ import {
   serializeTemplate,
   serializeTemplateDwt,
 } from '@export/index';
-import { describeDwgVersion, exportDwgExchange } from '@export/dwgExchange';
+import { describeDwgVersion, exportDwgExchange, isModernDwgVersion } from '@export/dwgExchange';
 
 /**
  * Package & Export (ETRANSMIT / TEMPLATE / SAVEGIT / DWGOUTMODERN) — preview group `sheets_publish_packaging`.
@@ -74,6 +74,11 @@ export const PackageExportDialog: React.FC<PackageExportDialogProps> = ({ doc, i
     setError(null);
   }, [mode]);
 
+  const MULTI_DOWNLOAD_NOTE = () =>
+    t(
+      'Two files: if your browser asks whether this site may download multiple files, choose Allow — otherwise only the first file is saved.',
+      'To filer: spørger browseren, om siden må hente flere filer, så vælg Tillad — ellers gemmes kun den første fil.',
+    );
   const hasPlotStyles = (doc.ctbTable?.length ?? 0) > 0 || (doc.stbTable?.length ?? 0) > 0;
   const base = sanitizeBase(baseName);
 
@@ -105,7 +110,13 @@ export const PackageExportDialog: React.FC<PackageExportDialogProps> = ({ doc, i
         const rows: ResultRow[] = [
           {
             name: `${base}.dwt`,
-            detail: `${formatBytes(dwt.length)} · DWG ${describeDwgVersion(version)} · ${doc.layers.length} ${t('layers', 'lag')}, ${Object.keys(doc.blocks).length} ${t('blocks', 'blokke')}`,
+            detail: `${formatBytes(dwt.length)} · DWG ${describeDwgVersion(version)} · ${doc.layers.length} ${t('layers', 'lag')}${
+              Object.keys(doc.blocks).length === 0
+                ? ''
+                : isModernDwgVersion(version)
+                  ? `, ${Object.keys(doc.blocks).length} ${t('blocks', 'blokke')}`
+                  : ` · ${t('blocks not included in this DWG version (they are in the .f2dt)', 'blokke er ikke med i denne DWG-version (de er i .f2dt)')}`
+            }`,
           },
         ];
         if (includeF2dt) {
@@ -113,7 +124,7 @@ export const PackageExportDialog: React.FC<PackageExportDialogProps> = ({ doc, i
           onDownloadBlob(new Blob([json], { type: 'application/json' }), `${base}.f2dt`);
           rows.push({
             name: `${base}.f2dt`,
-            detail: `${formatBytes(json.length)} · ${doc.layouts.length} ${t('sheets', 'ark')}, ${(doc.ctbTable?.length ?? 0)} ${t('pen rules', 'pennereglen(r)')}, ${(doc.layerStates?.length ?? 0)} ${t('layer states', 'lagtilstand(e)')}`,
+            detail: `${formatBytes(json.length)} · ${doc.layouts.length} ${t('sheets', 'ark')}, ${Object.keys(doc.blocks).length} ${t('blocks', 'blokke')}, ${(doc.ctbTable?.length ?? 0)} ${t('pen rules', 'penneregler')}, ${(doc.layerStates?.length ?? 0)} ${t('layer states', 'lagtilstande')}`,
           });
         }
         setResult({
@@ -121,6 +132,7 @@ export const PackageExportDialog: React.FC<PackageExportDialogProps> = ({ doc, i
           rows,
           notes: [
             t('Open a template with File › Open: it becomes a NEW drawing with the template\'s layers and styles.', 'Åbn en skabelon med Filer › Åbn: den bliver en NY tegning med skabelonens lag og stile.'),
+            ...(includeF2dt ? [MULTI_DOWNLOAD_NOTE()] : []),
           ],
         });
         onLog([`TEMPLATE: Saved DWG template "${base}.dwt" (${version ?? 'DWG'})${includeF2dt ? ` + Desk2D template "${base}.f2dt"` : ''}.`]);
@@ -151,7 +163,10 @@ export const PackageExportDialog: React.FC<PackageExportDialogProps> = ({ doc, i
         setResult({
           mode,
           rows,
-          notes: out.notices.length > 0 ? [`${t('Simplified in DWG:', 'Forenklet i DWG:')} ${out.notices.join('; ')}.`] : [],
+          notes: [
+            ...(out.notices.length > 0 ? [`${t('Simplified in DWG:', 'Forenklet i DWG:')} ${out.notices.join('; ')}.`] : []),
+            ...(out.dxfText ? [MULTI_DOWNLOAD_NOTE()] : []),
+          ],
         });
         onLog([
           `DWGOUTMODERN: Saved "${base}.dwg" (${out.dwgVersion ?? 'DWG'})${out.dxfText ? ` + "${base}_${out.dxfVersion}.dxf"` : ''}.`,
@@ -208,8 +223,8 @@ export const PackageExportDialog: React.FC<PackageExportDialogProps> = ({ doc, i
             )}
           {mode === 'template' &&
             t(
-              'Saves layers, text/dimension styles and blocks — without the drawing itself — as a DWG template (.dwt) other CAD programs can use. The Desk2D template (.f2dt) also keeps sheets, pen tables and layer states.',
-              'Gemmer lag, tekst-/målestile og blokke — uden selve tegningen — som DWG-skabelon (.dwt), andre CAD-programmer kan bruge. Desk2D-skabelonen (.f2dt) gemmer også ark, pennetabeller og lagtilstande.',
+              'Saves your layers and styles — without the drawing itself — as a DWG template (.dwt). The DWG version actually written is shown after saving; older DWG versions keep layers but not block definitions, and some programs may not open them. The Desk2D template (.f2dt) keeps everything: blocks, all dimension styles, sheets, pen tables and layer states.',
+              'Gemmer dine lag og stile — uden selve tegningen — som DWG-skabelon (.dwt). Den DWG-version, der faktisk skrives, vises efter gem; ældre DWG-versioner gemmer lag, men ikke blokdefinitioner, og nogle programmer kan ikke åbne dem. Desk2D-skabelonen (.f2dt) gemmer det hele: blokke, alle målestile, ark, pennetabeller og lagtilstande.',
             )}
           {mode === 'git' &&
             t(

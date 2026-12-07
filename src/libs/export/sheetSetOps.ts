@@ -6,7 +6,7 @@ import {
   makeBaseProps,
   TableEntity,
 } from '@core/index';
-import { defaultPublishLayouts, drawingBaseName, resolveSheetTitle } from '@core/paperSheet';
+import { defaultPublishLayouts, drawingBaseName, isPristineDefaultLayout, resolveSheetTitle } from '@core/paperSheet';
 import { exportMultiDocumentPdf, PdfExportOptions } from './multiPagePdf';
 import { deserializeProject } from './projectIO';
 
@@ -100,40 +100,62 @@ export function addDocumentToSheetSet(
 }
 
 /**
- * Re-sync every sheet that came from `fileName` with the latest version of that drawing, so edits
- * made after the Sheet Set studio was opened (renamed sheets, new viewports, new layouts) are
- * published — the studio no longer works on a stale snapshot of the current drawing.
+ * Re-sync the entries of one drawing with its current document, without fighting the user:
+ * existing entries are updated IN PLACE (order kept, typed titles kept), sheets deleted from the drawing
+ * disappear, sheets the user removed from the set stay removed, and only sheets that became new since
+ * `previousDoc` (added or edited from an automatic sheet) are appended after that drawing's last entry.
  */
 export function refreshSheetSetDocument(
   project: SheetSetProject,
   fileName: string,
   doc: CadDocument,
+  previousDoc?: CadDocument,
 ): SheetSetProject {
-  const idx = project.sheets.findIndex((s) => s.fileName === fileName);
-  if (idx < 0) return project;
-  const before = project.sheets.filter((s) => s.fileName === fileName);
-  const wanted = doc.layouts.length > 0 ? defaultPublishLayouts(doc.layouts) : [createDefaultLayouts()[0]];
   const drawingName = drawingBaseName(fileName || doc.name);
-  const prevByLayout = new Map(before.map((s) => [s.layoutId, s]));
-  const rebuilt: SheetSetEntry[] = wanted.map((lay) => {
-    const prev = prevByLayout.get(lay.id);
-    const autoTitle = prev ? resolveSheetTitle(prev.doc.layouts.find((l) => l.id === lay.id) ?? lay, drawingName) : '';
-    // Keep a title the user typed in the studio; otherwise follow the drawing's sheet name/title.
-    const keepUserTitle = prev && prev.sheetTitle !== autoTitle;
-    return {
-      id: prev?.id ?? createId(),
-      sheetNumber: prev?.sheetNumber ?? '',
-      sheetTitle: keepUserTitle ? prev!.sheetTitle : resolveSheetTitle(lay, drawingName),
+  const layoutById = new Map(doc.layouts.map((l) => [l.id, l]));
+  const wantedNow = new Set(defaultPublishLayouts(doc.layouts).map((l) => l.id));
+  let lastIdx = -1;
+  const updated: SheetSetEntry[] = [];
+  for (const s of project.sheets) {
+    if (s.fileName !== fileName) {
+      updated.push(s);
+      continue;
+    }
+    const lay = layoutById.get(s.layoutId);
+    if (!lay) continue; // sheet deleted from the drawing
+    if (isPristineDefaultLayout(lay) && !wantedNow.has(lay.id)) continue; // untouched auto-sheet, now that real sheets exist
+    const prevLay = s.doc.layouts.find((l) => l.id === s.layoutId) ?? lay;
+    const autoTitle = resolveSheetTitle(prevLay, drawingName);
+    const keepUserTitle = s.sheetTitle !== autoTitle;
+    updated.push({
+      ...s,
+      sheetTitle: keepUserTitle ? s.sheetTitle : resolveSheetTitle(lay, drawingName),
+      layoutName: lay.name,
+      doc,
+    });
+    lastIdx = updated.length - 1;
+  }
+  const had = new Set(project.sheets.filter((s) => s.fileName === fileName).map((s) => s.layoutId));
+  const wasWanted = new Set(previousDoc ? defaultPublishLayouts(previousDoc.layouts).map((l) => l.id) : []);
+  const wasPresent = new Set(previousDoc ? previousDoc.layouts.map((l) => l.id) : []);
+  const fresh = defaultPublishLayouts(doc.layouts).filter(
+    (l) => !had.has(l.id) && (!previousDoc || !wasPresent.has(l.id) || !wasWanted.has(l.id)),
+  );
+  if (fresh.length > 0 && (lastIdx >= 0 || project.sheets.some((s) => s.fileName === fileName) || !previousDoc)) {
+    const added: SheetSetEntry[] = fresh.map((lay) => ({
+      id: createId(),
+      sheetNumber: '',
+      sheetTitle: resolveSheetTitle(lay, drawingName),
       fileName,
       layoutId: lay.id,
       layoutName: lay.name,
-      revision: prev?.revision ?? (lay.revision || 'A'),
+      revision: lay.revision || 'A',
       doc,
-    };
-  });
-  const others = project.sheets.filter((s) => s.fileName !== fileName);
-  const insertAt = project.sheets.slice(0, idx).filter((s) => s.fileName !== fileName).length;
-  project.sheets = [...others.slice(0, insertAt), ...rebuilt, ...others.slice(insertAt)];
+    }));
+    const at = lastIdx >= 0 ? lastIdx + 1 : updated.length;
+    updated.splice(at, 0, ...added);
+  }
+  project.sheets = updated;
   autoNumberSheetSet(project);
   return project;
 }

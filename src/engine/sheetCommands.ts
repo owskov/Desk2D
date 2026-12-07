@@ -12,13 +12,15 @@
  *   and a visible result instead of silent downloads, §7.3).
  */
 import type { Point2D } from '@geom/index';
-import type { CadDocument, CadEntity, LayoutConfig } from '@core/index';
-import { setViewportLayerOverride, translateEntity, createId } from '@core/index';
+import type { CadDocument, CadEntity, LayoutConfig, PaperViewport } from '@core/index';
+import { translateEntity, createId } from '@core/index';
 import {
-  autoTileViewportRects,
+  arrangeViewports,
   createViewportFromRect,
+  isLayerHiddenInViewport,
   normalizePaperRect,
-  snapPaperPoint,
+  paperSheetSizeMm,
+  setLayerHiddenInViewport,
 } from '@core/paperSheet';
 import type { ActiveCommandState, CommandActionResult } from './commandRunner';
 
@@ -45,7 +47,7 @@ function mviewPrompt(layout: LayoutConfig, step: number, scale: number, placed: 
   const head = `MVIEW (sheet "${layout.name}", scale ${scaleLabel(scale)}${placed > 0 ? `, ${placed} placed` : ''})`;
   return step === 0
     ? `${head}: Click the FIRST corner of the new viewport on the sheet [Fit/1:20/1:50/1:100/Auto-arrange/Sheets dialog/Done]:`
-    : `${head}: Click the OPPOSITE corner (Esc to cancel this viewport):`;
+    : `${head}: Click the OPPOSITE corner (Esc ends MVIEW):`;
 }
 
 function mviewOptions(): ActiveCommandState['options'] {
@@ -102,25 +104,32 @@ function findLayoutsWithViewports(doc: CadDocument): LayoutConfig[] {
 }
 
 function vplayerLayerPrompt(layout: LayoutConfig, vpIndex: number): string {
-  return `VPLAYER (sheet "${layout.name}", viewport ${vpIndex + 1}): Type a layer name to hide/show it in this viewport only, or LAYER,#color (e.g. FURNITURE or WALLS,#ef4444) [Panel/Reset]:`;
+  return `VPLAYER (sheet "${layout.name}", viewport ${vpIndex + 1}): Click a chip or type a layer name to hide/show it in this viewport only (LAYER,#color sets a colour) [Panel/Done]:`;
 }
+
+const VPLAYER_MAX_CHIPS = 8;
 
 function vplayerLayerOptions(doc: CadDocument, layout: LayoutConfig, vpId: string): ActiveCommandState['options'] {
   const vp = layout.viewports?.find((v) => v.id === vpId);
-  const frozen = new Set((vp?.frozenLayers ?? []).map((n) => n.toLowerCase()));
-  const hidden = new Set(
-    Object.entries(vp?.layerOverrides ?? {})
-      .filter(([, o]) => o && o.visible === false)
-      .map(([n]) => n.toLowerCase()),
-  );
-  const layerChips = doc.layers
-    .filter((l) => l.name !== 'DEFPOINTS')
-    .slice(0, 6)
-    .map((l) => {
-      const isHidden = hidden.has(l.name.toLowerCase()) || frozen.has(l.name.toLowerCase());
-      return { label: `${isHidden ? 'Show' : 'Hide'} ${l.name}`, keyword: l.name };
-    });
-  return [...layerChips, { label: 'VP layer panel…', keyword: 'PANEL' }, { label: 'Done', keyword: 'DONE' }];
+  const layers = doc.layers.filter((l) => l.name !== 'DEFPOINTS');
+  const layerChips = layers.slice(0, VPLAYER_MAX_CHIPS).map((l) => {
+    const isHidden = vp ? isLayerHiddenInViewport(vp, l.name) : false;
+    return { label: `${isHidden ? 'Show' : 'Hide'} ${l.name}`, keyword: l.name };
+  });
+  const more = layers.length > VPLAYER_MAX_CHIPS ? `All ${layers.length} layers…` : 'VP layer panel…';
+  return [...layerChips, { label: more, keyword: 'PANEL' }, { label: 'Done', keyword: 'DONE' }];
+}
+
+function vplayerLayerState(doc: CadDocument, layout: LayoutConfig, idx: number, base: ActiveCommandState): ActiveCommandState {
+  const vp = (layout.viewports ?? [])[idx];
+  return {
+    ...base,
+    name: 'VPLAYER',
+    step: 1,
+    entityIds: [layout.id, vp.id],
+    prompt: vplayerLayerPrompt(layout, idx),
+    options: vplayerLayerOptions(doc, layout, vp.id),
+  };
 }
 
 function startVplayer(doc: CadDocument): CommandActionResult {
@@ -161,14 +170,14 @@ function startVplayer(doc: CadDocument): CommandActionResult {
       nextState: {
         name: 'VPLAYER',
         step: 0,
-        prompt: `VPLAYER (sheet "${layout.name}"): Which viewport? [${viewports.map((_, i) => i + 1).join('/')}]:`,
+        prompt: `VPLAYER (sheet "${layout.name}"): Click a viewport on the sheet (or type its number) [${viewports.map((_, i) => i + 1).join('/')}]:`,
         options: viewports.map((v, idx) => ({ label: `Viewport ${idx + 1}${v.scale > 0 ? ` (1:${v.scale})` : ' (Fit)'}`, keyword: String(idx + 1) })),
         points: [],
         entityIds: [layout.id],
       },
       ...(docPatch ? { docPatch } : {}),
       expectText: true,
-      logs: [`VPLAYER: ${switchLog}Pick the viewport whose layers you want to change.`],
+      logs: [`VPLAYER: ${switchLog}Click the viewport whose layers you want to change.`],
     };
   }
   return {
@@ -233,8 +242,8 @@ export function createPlaceEntitiesState(
     name: 'PLACEENTS',
     step: 0,
     mode: 'PLACE',
-    prompt: `${label}: Click where to place it (top-left corner, OSNAP active) [Done]:`,
-    options: [{ label: 'Cancel', keyword: 'DONE' }],
+    prompt: `${label}: Click where to place it (top-left corner, OSNAP active) [Cancel]:`,
+    options: [{ label: 'Cancel', keyword: 'CANCEL' }],
     points: [],
     pendingText: logTemplate,
     pendingEntities: entities,
@@ -276,7 +285,8 @@ export function tryHandleSheetCommandPoint(
     if (doc.activeSpace !== layout.id) {
       return { nextState: state, logs: [`MVIEW: Switch back to sheet "${layout.name}" to place viewports (or press Esc).`] };
     }
-    const snapped = snapPaperPoint(pt, layout).point;
+    // The canvas sends the already-snapped point it showed in the ghost; typed x,y is taken exactly.
+    const snapped = clampToSheet(pt, layout);
     const scale = state.numbers?.[0] ?? 0;
     const placed = state.numbers?.[1] ?? 0;
     if (state.step === 0) {
@@ -293,6 +303,7 @@ export function tryHandleSheetCommandPoint(
       };
     }
     const vp = createViewportFromRect(rect, doc, scale);
+    // (viewport frame = exactly the rectangle shown by the ghost)
     const nextPlaced = placed + 1;
     const vpNumber = (layout.viewports?.length ?? 0) + 1;
     return {
@@ -314,7 +325,27 @@ export function tryHandleSheetCommandPoint(
       ],
     };
   }
+  if (state.name === 'VPLAYER' && state.step === 0) {
+    const layout = doc.layouts.find((l) => l.id === state.entityIds?.[0]);
+    if (!layout) return { nextState: null };
+    const vps = layout.viewports ?? [];
+    let idx = -1;
+    for (let i = vps.length - 1; i >= 0; i--) {
+      const v = vps[i];
+      if (pt.x >= v.x && pt.x <= v.x + v.width && pt.y >= v.y && pt.y <= v.y + v.height) {
+        idx = i;
+        break;
+      }
+    }
+    if (idx < 0) return { nextState: state, logs: ['VPLAYER: That click is not inside a viewport — click inside one of the viewport frames.'] };
+    return { nextState: vplayerLayerState(doc, layout, idx, state), expectText: true, logs: [`VPLAYER: Viewport ${idx + 1} selected.`] };
+  }
   return null;
+}
+
+function clampToSheet(pt: Point2D, layout: LayoutConfig): Point2D {
+  const { pw, ph } = paperSheetSizeMm(layout);
+  return { x: Math.min(pw, Math.max(0, pt.x)), y: Math.min(ph, Math.max(0, pt.y)) };
 }
 
 function parseXY(raw: string): Point2D | null {
@@ -352,21 +383,20 @@ export function tryHandleSheetCommandInput(
       return { nextState: null, openDialog: 'layouts', dialogTab: 'sheets', logs: ['MVIEW: Opened Sheets & Viewports.'] };
     }
     if (upper === 'ARRANGE') {
-      const count = layout.viewports?.length ?? 0;
-      if (count === 0) return { nextState: state, logs: ['MVIEW: No viewports to arrange yet — click two corners on the sheet first.'] };
-      const rects = autoTileViewportRects(layout, count);
+      const all = layout.viewports ?? [];
+      const free = all.filter((v) => !v.locked);
+      const lockedCount = all.length - free.length;
+      if (all.length === 0) return { nextState: state, logs: ['MVIEW: No viewports to arrange yet — click two corners on the sheet first.'] };
+      if (free.length === 0) return { nextState: state, logs: ['MVIEW: All viewports are locked — unlock one in Sheets › Viewports to arrange it.'] };
+      const arranged = arrangeViewports(layout);
       return {
-        nextState: state,
-        docPatch: (d) => ({
-          ...d,
-          layouts: d.layouts.map((l) =>
-            l.id === layout.id
-              ? { ...l, viewports: (l.viewports ?? []).map((v, i) => ({ ...v, ...rects[i] })) }
-              : l,
-          ),
-        }),
+        // Arranging counts as a result: Esc/Enter now keeps the sheet visible (§7.3)
+        nextState: { ...state, numbers: [state.numbers?.[0] ?? 0, Math.max(placed, 1)], pendingText: undefined },
+        docPatch: (d) => ({ ...d, layouts: d.layouts.map((l) => (l.id === layout.id ? { ...l, viewports: arranged } : l)) }),
         pushUndo: true,
-        logs: [`MVIEW: Arranged ${count} viewport(s) to fill the whole drawing area of "${layout.name}".`],
+        logs: [
+          `MVIEW: Arranged ${free.length} viewport(s) to fill the drawing area of "${layout.name}"${lockedCount > 0 ? ` (${lockedCount} locked viewport(s) left in place)` : ''}.`,
+        ],
       };
     }
     const scaleRaw = upper === 'FIT' ? 0 : Number(upper.replace(/^1\s*:\s*/, ''));
@@ -396,16 +426,7 @@ export function tryHandleSheetCommandInput(
       if (!Number.isInteger(idx) || idx < 0 || idx >= viewports.length) {
         return { nextState: state, logs: [`VPLAYER: Enter a viewport number from 1 to ${viewports.length}.`] };
       }
-      return {
-        nextState: {
-          ...state,
-          step: 1,
-          entityIds: [layout.id, viewports[idx].id],
-          prompt: vplayerLayerPrompt(layout, idx),
-          options: vplayerLayerOptions(doc, layout, viewports[idx].id),
-        },
-        expectText: true,
-      };
+      return { nextState: vplayerLayerState(doc, layout, idx, state), expectText: true };
     }
     const vpId = state.entityIds?.[1];
     const vpIndex = viewports.findIndex((v) => v.id === vpId);
@@ -420,35 +441,50 @@ export function tryHandleSheetCommandInput(
       };
     }
     const layerName = layer.name;
-    const currentOverride = vp.layerOverrides?.[layerName];
-    const isHiddenNow = currentOverride?.visible === false;
+    const isHiddenNow = isLayerHiddenInViewport(vp, layerName);
     const visUp = (visRaw ?? '').toUpperCase();
-    let override: Parameters<typeof setViewportLayerOverride>[4];
+    let hidden: boolean | null = null; // null = keep
+    let colorPatch: string | null | undefined; // undefined = keep, null = clear
     let what: string;
     if (visUp === 'RESET') {
-      override = null;
+      hidden = false;
+      colorPatch = null;
       what = `reset "${layerName}" to the normal layer look`;
     } else if (!colorRaw && !visUp) {
       // Bare layer name toggles visibility in this viewport only (the most common task).
-      override = { ...(currentOverride ?? {}), visible: isHiddenNow ? true : false };
+      hidden = !isHiddenNow;
       what = `${isHiddenNow ? 'showed' : 'hid'} "${layerName}"`;
     } else {
-      override = {
-        ...(currentOverride ?? {}),
-        ...(colorRaw ? { color: colorRaw } : {}),
-        ...(visUp === 'HIDE' || visUp === 'OFF' ? { visible: false } : {}),
-        ...(visUp === 'SHOW' || visUp === 'ON' ? { visible: true } : {}),
-      };
+      if (visUp === 'HIDE' || visUp === 'OFF') hidden = true;
+      if (visUp === 'SHOW' || visUp === 'ON') hidden = false;
+      if (colorRaw) colorPatch = colorRaw;
       what = `changed "${layerName}"${colorRaw ? ` to ${colorRaw}` : ''}${visUp ? ` (${visUp.toLowerCase()})` : ''}`;
     }
-    const nextDoc = setViewportLayerOverride(doc, layout.id, vpId, layerName, override);
+    const applyTo = (v: PaperViewport): PaperViewport => {
+      let out = hidden === null ? v : setLayerHiddenInViewport(v, layerName, hidden);
+      if (colorPatch !== undefined) {
+        const ovs: NonNullable<PaperViewport['layerOverrides']> = Object.assign(Object.create(null), out.layerOverrides ?? {});
+        const { color: _old, ...rest } = ovs[layerName] ?? {};
+        if (colorPatch === null) {
+          if (Object.keys(rest).length === 0) delete ovs[layerName];
+          else ovs[layerName] = rest;
+        } else ovs[layerName] = { ...rest, color: colorPatch };
+        out = { ...out, layerOverrides: ovs };
+      }
+      return out;
+    };
+    const patch = (d: CadDocument): CadDocument => ({
+      ...d,
+      layouts: d.layouts.map((l) => (l.id === layout.id ? { ...l, viewports: (l.viewports ?? []).map((v) => (v.id === vpId ? applyTo(v) : v)) } : l)),
+    });
+    const nextDoc = patch(doc);
     const nextLayout = nextDoc.layouts.find((l) => l.id === layout.id) ?? layout;
     return {
       nextState: {
         ...state,
         options: vplayerLayerOptions(nextDoc, nextLayout, vpId),
       },
-      docPatch: (d) => setViewportLayerOverride(d, layout.id, vpId, layerName, override),
+      docPatch: patch,
       pushUndo: true,
       expectText: true,
       logs: [`VPLAYER: Viewport ${vpIndex + 1} on "${layout.name}": ${what}. Other viewports are unchanged. Type another layer or press Enter when done.`],

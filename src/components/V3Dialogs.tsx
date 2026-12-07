@@ -1387,8 +1387,7 @@ const StylesModal: React.FC<V3DialogsProps> = ({ initialTab, doc, onClose, onCom
             />
             {isStbMode ? (
               <>
-                <label>Named Style<input type="text" value={stbName} onChange={(e) => setStbName(e.target.value)} /></label>
-                <label>Plot Output Color<input type="color" value={stbOut} onChange={(e) => setStbOut(e.target.value)} /></label>
+                <label>{tr('Style name', 'Stilnavn')}<input type="text" value={stbName} onChange={(e) => setStbName(e.target.value)} /></label>
                 <label>Plot Pen Weight (mm)<input type="number" step={0.05} value={stbLw} onChange={(e) => setStbLw(Number(e.target.value) || 0.25)} /></label>
                 <label>Screening (%)<input type="number" min={0} max={100} step={5} value={stbScreen} onChange={(e) => setStbScreen(Math.max(0, Math.min(100, Number(e.target.value))))} /></label>
                 <label className="check-inline span-2">
@@ -1418,13 +1417,11 @@ const StylesModal: React.FC<V3DialogsProps> = ({ initialTab, doc, onClose, onCom
                     onLog([`STB: Saved named plot style "${cleanName}" (${stbOut}, ${stbLw} mm, ${stbScreen}% screen).`]);
                   }}
                 >
-                  + Add / Update Named Style (.STB)
+                  {tr('+ Add / update named style (.STB)', '+ Tilføj/opdatér navngiven stil (.STB)')}
                 </button>
               </>
             ) : (
               <>
-                <label>Source Color<input type="color" value={ctbSrc} onChange={(e) => setCtbSrc(e.target.value)} /></label>
-                <label>Plot Output Color<input type="color" value={ctbOut} onChange={(e) => setCtbOut(e.target.value)} /></label>
                 <label>Plot Pen Weight (mm)<input type="number" step={0.05} value={ctbLw} onChange={(e) => setCtbLw(Number(e.target.value) || 0.25)} /></label>
                 <label>Screening (%)<input type="number" min={0} max={100} step={5} value={ctbScreen} onChange={(e) => setCtbScreen(Math.max(0, Math.min(100, Number(e.target.value))))} /></label>
                 <button
@@ -1436,7 +1433,7 @@ const StylesModal: React.FC<V3DialogsProps> = ({ initialTab, doc, onClose, onCom
                     onLog([`CTB: Mapped ${ctbSrc} -> ${ctbOut} (${ctbLw} mm, ${ctbScreen}% screen).`]);
                   }}
                 >
-                  + Add Pen Rule (.CTB)
+                  {tr('+ Add pen rule (.CTB)', '+ Tilføj penneregel (.CTB)')}
                 </button>
               </>
             )}

@@ -14,7 +14,9 @@ import {
 import {
   autoTileViewportRects,
   defaultPublishLayouts,
+  isLayerHiddenInViewport,
   isPristineDefaultLayout,
+  setLayerHiddenInViewport,
   paperDrawingArea,
   resolveSheetTitle,
   snapPaperPoint,
@@ -82,11 +84,11 @@ describe('RAPPORT 2.1 / §7.1 — VPLAYER is never a dead end', () => {
     expect(start.nextState?.options.some((o) => o.label.startsWith('Hide '))).toBe(true);
     const hide = handleCommandInput(start.nextState!, 'walls', doc, null, 1);
     doc = apply(doc, hide);
-    expect(doc.layouts[0].viewports![0].layerOverrides?.WALLS?.visible).toBe(false);
+    expect(doc.layouts[0].viewports![0].frozenLayers).toEqual(['WALLS']);
     // Same name again toggles it back on
     const show = handleCommandInput(hide.nextState!, 'WALLS', doc, null, 1);
     doc = apply(doc, show);
-    expect(doc.layouts[0].viewports![0].layerOverrides?.WALLS?.visible).toBe(true);
+    expect(doc.layouts[0].viewports![0].frozenLayers).toEqual([]);
   });
 
   it('from Model Space switches to the first sheet with viewports instead of refusing', () => {
@@ -149,6 +151,83 @@ describe('RAPPORT 2.3 — pen weights below 1 mm can be typed', () => {
     expect(parseDecimalDraft('0.5', 0.01, 5)).toBe(0.5);
     expect(parseDecimalDraft('0,35', 0.01, 5)).toBe(0.35);
     expect(parseDecimalDraft('abc', 0.01, 5)).toBeNull();
+  });
+});
+
+describe('Council R1 — one hidden-layer state, click-to-pick, arrange & page-setup edits', () => {
+  it('a layer frozen in the VP Freeze panel shows a "Show" chip and VPLAYER really shows it (no fighting fields)', () => {
+    let doc = docWithViewports(1);
+    doc = {
+      ...doc,
+      layouts: doc.layouts.map((l, i) =>
+        i === 0 ? { ...l, viewports: [{ ...l.viewports![0], frozenLayers: ['WALLS'], layerOverrides: { WALLS: { visible: false, color: '#ef4444' } } }] } : l,
+      ),
+    };
+    const start = startCommand('VPLAYER', doc, new Set());
+    expect(start.nextState?.options.some((o) => o.label === 'Show WALLS')).toBe(true);
+    const show = handleCommandInput(start.nextState!, 'WALLS', doc, null, 1);
+    doc = apply(doc, show);
+    const vp0 = doc.layouts[0].viewports![0];
+    expect(isLayerHiddenInViewport(vp0, 'WALLS')).toBe(false);
+    expect(vp0.layerOverrides?.WALLS).toEqual({ color: '#ef4444' }); // colour override kept
+    expect(show.logs?.[0]).toContain('showed "WALLS"');
+  });
+
+  it('the panel toggle and VPLAYER use the same helper', () => {
+    const v = vp('a');
+    const hidden = setLayerHiddenInViewport(v, 'WALLS', true);
+    expect(isLayerHiddenInViewport(hidden, 'walls')).toBe(true);
+    expect(isLayerHiddenInViewport(setLayerHiddenInViewport(hidden, 'WALLS', false), 'WALLS')).toBe(false);
+  });
+
+  it('with several viewports a click inside a frame picks that viewport; a click outside explains', () => {
+    const doc = docWithViewports(2);
+    doc.layouts[0].viewports![1] = { ...doc.layouts[0].viewports![1], x: 200, y: 40 };
+    const start = startCommand('VPLAYER', doc, new Set());
+    expect(start.nextState?.step).toBe(0);
+    const miss = handleCommandPoint(start.nextState!, { x: 5, y: 5 }, doc, 1);
+    expect(miss.nextState?.step).toBe(0);
+    expect(miss.logs?.[0]).toMatch(/not inside a viewport/);
+    const hit = handleCommandPoint(start.nextState!, { x: 250, y: 90 }, doc, 1);
+    expect(hit.nextState?.step).toBe(1);
+    expect(hit.nextState?.entityIds?.[1]).toBe('vp2');
+  });
+
+  it('MVIEW Auto-arrange keeps the sheet visible on Esc/Enter and leaves locked viewports (and moves clips)', () => {
+    const base = createBlankDocument('Anneks', 'mm');
+    const vps = [vp('a', { clipPolygon: [{ x: 20, y: 40 }, { x: 170, y: 40 }, { x: 170, y: 140 }] }), vp('b', { locked: true, x: 300, y: 200, width: 50, height: 40 })];
+    const doc0 = { ...base, layouts: base.layouts.map((l, i) => (i === 0 ? { ...l, viewports: vps } : l)) };
+    const start = startCommand('MVIEW', doc0, new Set());
+    let doc = apply(doc0, start);
+    const arr = handleCommandInput(start.nextState!, 'ARRANGE', doc, null, 1);
+    doc = apply(doc, arr);
+    const [a, b] = doc.layouts[0].viewports!;
+    expect(b).toMatchObject({ x: 300, y: 200, width: 50, height: 40 });
+    expect(a.clipPolygon![0]).toEqual({ x: a.x, y: a.y });
+    expect(sheetCommandCancelResult(arr.nextState!)).toBeNull();
+    const done = handleCommandInput(arr.nextState!, '', doc, null, 1);
+    expect(apply(doc, done).activeSpace).toBe(doc.layouts[0].id);
+  });
+
+  it('Page Setup edits make an automatic sheet "yours" (published and added to the set)', () => {
+    const d = createBlankDocument('Anneks', 'mm');
+    expect(isPristineDefaultLayout(d.layouts[1])).toBe(true);
+    d.layouts[1] = { ...d.layouts[1], orientation: 'portrait' };
+    expect(isPristineDefaultLayout(d.layouts[1])).toBe(false);
+    expect(defaultPublishLayouts(d.layouts).map((l) => l.id)).toEqual([d.layouts[1].id]);
+    expect(isPristineDefaultLayout({ ...d.layouts[0], drawingNumber: 'A-101' })).toBe(false);
+  });
+
+  it('re-sync keeps the user order and removed sheets, and appends only new sheets', () => {
+    const d0 = createBlankDocument('Anneks', 'mm');
+    const d1: CadDocument = { ...d0, layouts: [{ ...d0.layouts[0], name: 'Plan' }, { ...d0.layouts[1], name: 'Snit' }] };
+    const other = { ...createBlankDocument('Detalje', 'mm') };
+    const set = createSheetSetProject('Anneks', [{ fileName: 'Anneks.f2d', doc: d1 }, { fileName: 'Detalje.f2d', doc: other }]);
+    // user moves Detalje first and removes "Snit"
+    set.sheets = [set.sheets[2], set.sheets[0]];
+    const d2: CadDocument = { ...d1, layouts: [...d1.layouts, { ...d1.layouts[0], id: 'layout-3', name: 'Facade' }] };
+    refreshSheetSetDocument(set, 'Anneks.f2d', d2, d1);
+    expect(set.sheets.map((s) => s.layoutName)).toEqual([other.layouts[0].name, 'Plan', 'Facade']);
   });
 });
 
@@ -303,8 +382,9 @@ describe('§7.2 — MVIEW viewports are placed with the mouse on the sheet', () 
     let state = startCommand('MVIEW', doc, new Set()).nextState as ActiveCommandState;
     const scale50 = handleCommandInput(state, '50', doc, null, 1);
     state = scale50.nextState!;
-    state = handleCommandPoint(state, { x: 11.2, y: 33.6 }, doc, 1).nextState!; // snaps to margin 10 / title-block top 32
-    const second = handleCommandPoint(state, { x: 200.4, y: 150.2 }, doc, 1);
+    // The canvas sends the already-snapped point it showed in the ghost; the command commits exactly that
+    state = handleCommandPoint(state, snapPaperPoint({ x: 11.2, y: 33.6 }, doc.layouts[0]).point, doc, 1).nextState!; // margin 10 / title-block top 32
+    const second = handleCommandPoint(state, { x: 200, y: 150 }, doc, 1);
     doc = apply(doc, second);
     const added = doc.layouts[0].viewports![0];
     expect(added).toMatchObject({ x: 10, y: 32, width: 190, height: 118, scale: 50 });

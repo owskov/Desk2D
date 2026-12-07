@@ -215,11 +215,20 @@ export function isDefaultLayoutName(name: string): boolean {
  * new or imported drawing): default name & title, no viewports and nothing drawn on the paper.
  */
 export function isPristineDefaultLayout(layout: LayoutConfig): boolean {
+  // Page Setup edits (paper size/orientation/scale/drawing no./revision/author/title block) make it "yours".
+  const sizeInName = layout.name.match(/\(([^)]+)\)/)?.[1];
   return (
     isDefaultLayoutName(layout.name) &&
     (!layout.title || layout.title === DEFAULT_LAYOUT_TITLE) &&
     (layout.viewports?.length ?? 0) === 0 &&
-    (layout.paperEntities?.length ?? 0) === 0
+    (layout.paperEntities?.length ?? 0) === 0 &&
+    (!sizeInName || sizeInName === layout.paperSize) &&
+    layout.orientation === 'landscape' &&
+    (layout.scale ?? 0) === 0 &&
+    layout.showTitleBlock !== false &&
+    (!layout.drawingNumber || /^DWG-\d{3}$/.test(layout.drawingNumber)) &&
+    (!layout.revision || layout.revision === 'A') &&
+    (!layout.author || layout.author === 'Desk2D User')
   );
 }
 
@@ -246,4 +255,56 @@ export function defaultPublishLayouts(layouts: readonly LayoutConfig[]): LayoutC
   const edited = layouts.filter((l) => !isPristineDefaultLayout(l));
   if (edited.length > 0) return edited;
   return layouts.length > 0 ? [layouts[0]] : [];
+}
+
+/**
+ * One "hidden in this viewport" state for VPLAYER and the VP Freeze panel: a layer is hidden when it is
+ * VP-frozen or its viewport override says `visible: false`.
+ */
+export function isLayerHiddenInViewport(vp: PaperViewport, layerName: string): boolean {
+  const key = layerName.toLowerCase();
+  if ((vp.frozenLayers ?? []).some((n) => n.toLowerCase() === key)) return true;
+  const ov = Object.entries(vp.layerOverrides ?? {}).find(([n]) => n.toLowerCase() === key)?.[1];
+  return ov?.visible === false;
+}
+
+/**
+ * Hide/show a layer in one viewport. Hiding uses VP Freeze (`frozenLayers`, honoured by the canvas and the
+ * PDF); showing clears the freeze AND any `visible: false` override while keeping colour overrides.
+ */
+export function setLayerHiddenInViewport(vp: PaperViewport, layerName: string, hidden: boolean): PaperViewport {
+  const key = layerName.toLowerCase();
+  const frozen = (vp.frozenLayers ?? []).filter((n) => n.toLowerCase() !== key);
+  let layerOverrides = vp.layerOverrides;
+  if (layerOverrides) {
+    const next: NonNullable<PaperViewport['layerOverrides']> = Object.assign(Object.create(null), layerOverrides);
+    for (const n of Object.keys(next)) {
+      if (n.toLowerCase() !== key) continue;
+      const { visible: _visible, ...rest } = next[n];
+      if (Object.keys(rest).length === 0) delete next[n];
+      else next[n] = rest;
+    }
+    layerOverrides = next;
+  }
+  return { ...vp, frozenLayers: hidden ? [...frozen, layerName] : frozen, ...(layerOverrides ? { layerOverrides } : {}) };
+}
+
+/**
+ * Auto-arrange: tile the UNLOCKED viewports over the drawing area (locked ones stay put) and move/scale
+ * each viewport's clip polygon together with its frame.
+ */
+export function arrangeViewports(layout: LayoutConfig, gapMm = 6): PaperViewport[] {
+  const all = layout.viewports ?? [];
+  const free = all.filter((v) => !v.locked);
+  const rects = autoTileViewportRects(layout, free.length, gapMm);
+  let k = 0;
+  return all.map((v) => {
+    if (v.locked) return v;
+    const r = rects[k++];
+    if (!r) return v;
+    const sx = v.width > 0 ? r.width / v.width : 1;
+    const sy = v.height > 0 ? r.height / v.height : 1;
+    const clipPolygon = v.clipPolygon?.map((p) => ({ x: r.x + (p.x - v.x) * sx, y: r.y + (p.y - v.y) * sy }));
+    return { ...v, ...r, ...(clipPolygon ? { clipPolygon } : {}) };
+  });
 }

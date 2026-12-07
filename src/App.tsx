@@ -6893,12 +6893,16 @@ export const App: React.FC = () => {
           uiLang={uiLang}
           onStartPlaceSymbol={handleStartPlaceSymbol}
           onStartPlaceSheetIndex={(label, entities, anchor, logTemplate) => {
+            if (doc.activeTraceId) {
+              return 'A review TRACE is active, so the drawing is protected. Exit Trace (View › Review Trace) and try again.';
+            }
             if (doc.activeSpace !== 'model') {
-              appendLogs([`${label}: Switch to Model Space first.`]);
-              return;
+              setSelectedIds(new Set());
+              commitDocChange((d) => ({ ...d, activeSpace: 'model' }), false);
             }
             setActiveCommand(createPlaceEntitiesState(label, entities, anchor, logTemplate));
-            appendLogs([`${label}: Click on the canvas where it should go (live preview & OSNAP, Esc to cancel).`]);
+            appendLogs([`${label}: ${doc.activeSpace !== 'model' ? 'Switched to Model Space. ' : ''}Click on the canvas where it should go (live preview & OSNAP, Esc to cancel).`]);
+            return true;
           }}
           onApplyDoc={(updater, logMsg, nextSel) => {
             if (doc.activeTraceId || doc.activeSpace !== 'model') return false;

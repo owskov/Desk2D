@@ -9,7 +9,9 @@ import {
   type PaperViewport,
 } from '@core/index';
 import {
-  autoTileViewportRects,
+  arrangeViewports,
+  isLayerHiddenInViewport,
+  setLayerHiddenInViewport,
   defaultPublishLayouts,
   drawingBaseName,
   isPristineDefaultLayout,
@@ -172,11 +174,13 @@ export const SheetsDialog: React.FC<SheetsDialogProps> = ({
 
   const autoArrange = () => {
     if (!activeLayout) return;
-    const count = activeLayout.viewports?.length ?? 0;
-    if (count === 0) return;
-    const rects = autoTileViewportRects(activeLayout, count);
-    updateLayout(activeLayout.id, (l) => ({ ...l, viewports: (l.viewports ?? []).map((v, i) => ({ ...v, ...rects[i] })) }));
-    onLog([`MVIEW: Arranged ${count} viewport(s) to fill the drawing area of "${activeLayout.name}".`]);
+    const free = (activeLayout.viewports ?? []).filter((v) => !v.locked).length;
+    if (free === 0) {
+      onLog(['MVIEW: All viewports on this sheet are locked — unlock one to arrange it.']);
+      return;
+    }
+    updateLayout(activeLayout.id, (l) => ({ ...l, viewports: arrangeViewports(l) }));
+    onLog([`MVIEW: Arranged ${free} viewport(s) to fill the drawing area of "${activeLayout.name}" (locked viewports stay in place).`]);
   };
 
   const publish = () => {
@@ -408,7 +412,7 @@ export const SheetsDialog: React.FC<SheetsDialogProps> = ({
                         <div style={{ display: 'flex', alignItems: 'center', gap: 4, marginTop: 6, flexWrap: 'wrap' }}>
                           <span style={{ fontSize: 10, color: 'var(--text-dim)' }}>{t('Hide layers in this viewport only (VP Freeze):', 'Skjul lag kun i denne viewport (VP Freeze):')}</span>
                           {doc.layers.map((l) => {
-                            const frozen = vp.frozenLayers.includes(l.name);
+                            const frozen = isLayerHiddenInViewport(vp, l.name);
                             return (
                               <button
                                 key={l.name}
@@ -417,10 +421,7 @@ export const SheetsDialog: React.FC<SheetsDialogProps> = ({
                                 className={`mini-btn ${frozen ? 'accent' : ''}`}
                                 style={{ flex: '0 0 auto', fontSize: 9.5, height: 18, padding: '0 5px' }}
                                 onClick={() =>
-                                  updateViewport(vp.id, (v) => ({
-                                    ...v,
-                                    frozenLayers: frozen ? v.frozenLayers.filter((n) => n !== l.name) : [...v.frozenLayers, l.name],
-                                  }))
+                                  updateViewport(vp.id, (v) => setLayerHiddenInViewport(v, l.name, !frozen))
                                 }
                               >
                                 {frozen ? '⊘ ' : ''}{l.name}

@@ -50,7 +50,8 @@ interface V5StudioDialogProps {
   initialPartKind?: StandardPartKind;
   uiLang: AppLanguage;
   /** SHEETSET Index Table: place the table on the canvas with a live ghost + OSNAP (AGENTS.md §7.2). */
-  onStartPlaceSheetIndex?: (label: string, entities: CadEntity[], anchor: { x: number; y: number }, logTemplate: string) => void;
+  /** Starts canvas placement; returns false (with the reason) when the drawing is protected, e.g. TRACE. */
+  onStartPlaceSheetIndex?: (label: string, entities: CadEntity[], anchor: { x: number; y: number }, logTemplate: string) => true | string;
   onApplyDoc: (
     updater: (d: CadDocument) => CadDocument,
     logMsg: string,
@@ -142,6 +143,10 @@ const PartSvgPreview: React.FC<{ block: BlockDefinition }> = ({ block }) => {
     </svg>
   );
 };
+
+
+/** Sheet Set drafts per drawing id (session only) — survives closing/reopening the studio. */
+const SHEET_SET_DRAFTS = new Map<string, { project: SheetSetProject; doc: CadDocument }>();
 
 export const V5StudioDialog: React.FC<V5StudioDialogProps> = ({
   doc,
@@ -297,13 +302,32 @@ export const V5StudioDialog: React.FC<V5StudioDialogProps> = ({
 
   // --- GAP-09: Multi-file Sheet Set Manager state ---
   // The current drawing stays LIVE in the set: edits made after the studio opened are re-synced.
+  // The set is kept per drawing while the app runs, so closing the studio (e.g. to place the index
+  // table on the canvas) never throws away added drawings, order, project name or number.
   const currentSheetFileRef = useRef(`${drawingBaseName(doc.name || 'Drawing1')}.f2d`);
-  const [sheetSet, setSheetSet] = useState<SheetSetProject>(() =>
-    createSheetSetProject(drawingBaseName(doc.name || 'Project Sheet Set'), [{ fileName: currentSheetFileRef.current, doc }]),
-  );
+  const prevSheetDocRef = useRef<CadDocument>(doc);
+  const [sheetSet, setSheetSet] = useState<SheetSetProject>(() => {
+    const cached = SHEET_SET_DRAFTS.get(doc.id);
+    if (cached) {
+      const refreshed = refreshSheetSetDocument(
+        { ...cached.project, sheets: cached.project.sheets.map((s) => ({ ...s })) },
+        currentSheetFileRef.current,
+        doc,
+        cached.doc,
+      );
+      return refreshed;
+    }
+    return createSheetSetProject(drawingBaseName(doc.name || 'Project Sheet Set'), [{ fileName: currentSheetFileRef.current, doc }]);
+  });
   useEffect(() => {
-    setSheetSet((prev) => refreshSheetSetDocument({ ...prev, sheets: prev.sheets.map((s) => ({ ...s })) }, currentSheetFileRef.current, doc));
+    const prevDoc = prevSheetDocRef.current;
+    prevSheetDocRef.current = doc;
+    if (prevDoc === doc) return;
+    setSheetSet((prev) => refreshSheetSetDocument({ ...prev, sheets: prev.sheets.map((s) => ({ ...s })) }, currentSheetFileRef.current, doc, prevDoc));
   }, [doc]);
+  useEffect(() => {
+    SHEET_SET_DRAFTS.set(doc.id, { project: sheetSet, doc });
+  }, [sheetSet, doc]);
   const sheetSetPdfBase = `${sheetSet.projectNumber ? `${sheetSet.projectNumber} ` : ''}${sheetSet.name || 'SheetSet'}`.replace(/[\\/<>:"|?*\x00-\x1f]/g, '_').trim() || 'SheetSet';
   const tss = (en: string, dk: string) => (uiLang === 'da' ? dk : en);
   const focusedSheetSet = initialTab === 'sheetset';
@@ -656,7 +680,7 @@ export const V5StudioDialog: React.FC<V5StudioDialogProps> = ({
                 </label>
                 <label className="check-inline">
                   <input type="checkbox" checked={ssmPdfA} onChange={(e) => setSsmPdfA(e.target.checked)} />
-                  {tss('Archive-ready PDF (PDF/A colour profile & document info, for long-term storage)', 'Arkivklar PDF (PDF/A-farveprofil og dokumentinfo, til langtidsopbevaring)')}
+                  {tss('Embed sRGB colour profile + document info (helps archiving; not a certified PDF/A file)', 'Indlejr sRGB-farveprofil + dokumentinfo (hjælper ved arkivering; ikke en certificeret PDF/A-fil)')}
                 </label>
               </div>
               <div style={{ border: '1px solid var(--border-bright)', borderRadius: 6, padding: 8, background: 'var(--bg-elevated)' }}>
@@ -926,31 +950,32 @@ export const V5StudioDialog: React.FC<V5StudioDialogProps> = ({
                 className="btn-secondary"
                 onClick={() => {
                   onDownloadText(`${sheetSetPdfBase}.f2dst`, serializeSheetSet(sheetSet), 'application/json');
-                  setStatusMsg(`Saved "${sheetSetPdfBase}.f2dst" to your Downloads folder.`);
+                  setStatusMsg(tss(`Saved "${sheetSetPdfBase}.f2dst" to your Downloads folder.`, `Gemt "${sheetSetPdfBase}.f2dst" i mappen Overførsler.`));
                 }}
               >
-                Save .f2dst
+                {tss('Save set (.f2dst)', 'Gem sæt (.f2dst)')}
               </button>
               <button
                 type="button"
                 className="btn-secondary"
-                disabled={doc.activeSpace !== 'model'}
-                title={doc.activeSpace !== 'model' ? 'Switch to Model Space to insert a Sheet Index Table' : tss('Close this window and click where the sheet list table should go', 'Luk vinduet og klik, hvor arklisten skal stå')}
+                disabled={!onStartPlaceSheetIndex && doc.activeSpace !== 'model'}
+                title={tss('Close this window and click where the sheet list table should go (switches to Model Space). Your sheet set is kept.', 'Luk vinduet og klik, hvor arklisten skal stå (skifter til Model). Dit tegningssæt bliver gemt.')}
                 onClick={() => {
-                  if (doc.activeSpace !== 'model') {
-                    setStatusMsg('Switch to Model Space before inserting a Sheet Index TOC table.');
-                    return;
-                  }
                   if (onStartPlaceSheetIndex) {
                     const anchor = pt(0, 0);
                     const tocAt0 = generateSheetSetTocTable(doc, sheetSet, anchor);
-                    onStartPlaceSheetIndex(
+                    const started = onStartPlaceSheetIndex(
                       'SHEETSET Index Table',
                       [tocAt0],
                       anchor,
-                      `SHEETSET: Placed Sheet Index table (${sheetSet.sheets.length} sheet(s)) at (%x, %y). Ctrl+Z removes it.`,
+                      `SHEETSET: Placed Sheet Index table (${sheetSet.sheets.length} sheet(s)) at (%x, %y). Ctrl+Z removes it. Your sheet set is kept — run SHEETSET to continue.`,
                     );
-                    onClose();
+                    if (started === true) onClose();
+                    else setStatusMsg(started);
+                    return;
+                  }
+                  if (doc.activeSpace !== 'model') {
+                    setStatusMsg('Switch to Model Space before inserting a Sheet Index TOC table.');
                     return;
                   }
                   const toc = generateSheetSetTocTable(doc, sheetSet, pt(doc.camera?.x ?? 0, doc.camera?.y ?? 0));

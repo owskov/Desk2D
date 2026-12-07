@@ -1110,12 +1110,19 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
     doc.activeSpace !== 'model' && activeCommand?.name === 'MVIEW'
       ? doc.layouts.find((l) => l.id === doc.activeSpace) ?? null
       : null;
+  // VPLAYER step 0: click inside a viewport frame to choose it.
+  const vplayerPickLayout =
+    doc.activeSpace !== 'model' && activeCommand?.name === 'VPLAYER' && activeCommand.step === 0
+      ? doc.layouts.find((l) => l.id === doc.activeSpace) ?? null
+      : null;
   const paperPickAt = (screen: Point2D): { pt: Point2D; kind: string } | null => {
     if (!mviewLayout) return null;
     const tr = computePaperSheetTransform(size.width, size.height, mviewLayout, paperView);
     const raw = screenToPaperMm(screen, tr);
     const snap = snapPaperPoint(raw, mviewLayout, 8 / tr.pxPerMm);
-    return { pt: snap.point, kind: snap.kind };
+    // Clamp to the sheet so the ghost shows exactly the point MVIEW will commit.
+    const pt = { x: Math.min(tr.pw, Math.max(0, snap.point.x)), y: Math.min(tr.ph, Math.max(0, snap.point.y)) };
+    return { pt, kind: snap.kind };
   };
   const paperGhost = (() => {
     if (!mviewLayout || !cursorScreen) return null;
@@ -1356,6 +1363,11 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
       const paperPick = e.button === 0 ? paperPickAt(sp) : null;
       if (paperPick) {
         onCommandPoint(paperPick.pt, 1);
+        return;
+      }
+      if (e.button === 0 && vplayerPickLayout) {
+        const tr = computePaperSheetTransform(size.width, size.height, vplayerPickLayout, paperView);
+        onCommandPoint(screenToPaperMm(sp, tr), 1);
         return;
       }
       if (e.button === 1 || e.button === 0) {
@@ -2149,7 +2161,13 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
 
         {doc.activeSpace !== 'model' && (
           <div className="canvas-command-banner paper-banner">
-            <span>Paper Space Layout ({Math.round(paperView.zoom * 100)}%) — Drag to Pan · Scroll to Zoom</span>
+            <span>
+              {mviewLayout
+                ? 'Click two corners on the sheet to place a viewport · Enter/Esc when done · Scroll to Zoom'
+                : vplayerPickLayout
+                  ? 'Click a viewport to choose it · Scroll to Zoom'
+                  : `Paper Space Layout (${Math.round(paperView.zoom * 100)}%) — Drag to Pan · Scroll to Zoom`}
+            </span>
             {(paperView.zoom !== 1 || paperView.panX !== 0 || paperView.panY !== 0) && (
               <button type="button" className="mini-btn" onClick={() => setPaperView({ panX: 0, panY: 0, zoom: 1 })}>
                 Reset Fit
