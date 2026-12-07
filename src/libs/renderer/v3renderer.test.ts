@@ -926,7 +926,7 @@ describe('drawTraceBannerAndOverlay', () => {
     const [drawn, color] = fn.mock.calls[0];
     const src = trace.entities[0];
     if (src.color === 'BYLAYER' || src.color === 'BYBLOCK') {
-      // Review comments must never look like base geometry (RAPPORT compare_data_qa §4).
+      // Review comments must never look like base geometry.
       expect(color).toBe('#f43f5e');
       expect(drawn).toEqual({ ...src, color: '#f43f5e' });
     } else {

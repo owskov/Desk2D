@@ -6,11 +6,11 @@
  * "Pick objects on canvas →"), tables are placed on the canvas with ghost preview + OSNAP, and results
  * never stay hidden behind a modal.
  */
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import type { Point2D } from '@geom/index';
 import {
   applyPreflightFix,
-  auditDrawing,
+  BOM_TABLE_MAX_ROWS,
   boundsOfEntities,
   bomToCsv,
   bomToTable,
@@ -23,12 +23,13 @@ import {
   createId,
   DwgCompareResult,
   pickDefaultCompareTarget,
+  planAudit,
   PreflightCategory,
   runPreExportCheck,
   TableEntity,
   TraceOverlay,
 } from '@core/index';
-import { CompareSession, compareChangeWindow } from './CompareResultsPanel';
+import { CompareSession, compareChangeWindow, guessCurrentIsNewer } from './CompareResultsPanel';
 
 /** Bundled sample drawings are never the default "other revision" in DWG Compare. */
 export const SAMPLE_DRAWING_NAMES = ['Studio_FloorPlan', 'Mounting_Flange_DN80'];
@@ -71,11 +72,17 @@ export const CompareDialog: React.FC<CompareDataDialogProps> = ({
   const [targetId, setTargetId] = useState(() => pickDefaultCompareTarget(doc, otherDocs, SAMPLE_DRAWING_NAMES));
   const [skipHidden, setSkipHidden] = useState(true);
   const target = otherDocs.find((d) => d.id === targetId) ?? null;
+  // Which one is older? Guessed from the names (rev A < rev B, v2 < v3), always shown and changeable.
+  const [newerChoice, setNewerChoice] = useState<boolean | null>(null);
+  const currentIsNewer = newerChoice ?? (target ? guessCurrentIsNewer(doc.name, target.name) : false);
 
   const run = () => {
     if (!target) return;
     const raw = compareDrawings(doc, target, 1e-6, { skipHiddenLayers: skipHidden, detectMoves: true });
-    const session: CompareSession = { raw, filter: 'all', currentName: doc.name, comparedName: target.name, comparedDocId: target.id };
+    const session: CompareSession = {
+      raw, filter: 'all', currentName: doc.name, comparedName: target.name, comparedDocId: target.id,
+      currentIsNewer, runId: Date.now() + Math.random(),
+    };
     if (onSetCompareSession) onSetCompareSession(session);
     else onSetCompareOverlay(raw);
     onLog([`DWGCOMPARE: "${doc.name}" compared with "${target.name}": ${raw.summary}.`]);
@@ -106,18 +113,24 @@ export const CompareDialog: React.FC<CompareDataDialogProps> = ({
           </>
         ) : (
           <>
-            <p className="prop-hint">
-              Tip: make the <strong>older</strong> revision the active tab and compare it with the <strong>newer</strong> one.
-              Red = only in this drawing, green = only in the other drawing, blue = moved.
-            </p>
+            <p className="prop-hint">Red = removed, green = added, blue = moved — counted from the older to the newer drawing.</p>
             <label>
-              Compare this drawing (<strong>{doc.name}</strong>) with:
-              <select data-testid="compare-target-select" value={targetId} onChange={(e) => setTargetId(e.target.value)}>
+              <span>Compare this drawing (<strong>{doc.name}</strong>) with:</span>
+              <select data-testid="compare-target-select" value={targetId} onChange={(e) => { setTargetId(e.target.value); setNewerChoice(null); }}>
                 {otherDocs.map((d) => (
                   <option key={d.id} value={d.id}>{d.name} ({d.entities.length} objects)</option>
                 ))}
               </select>
             </label>
+            <div className="scope-row" role="radiogroup" aria-label="Which drawing is older">
+              <span>This drawing is the</span>
+              <label>
+                <input type="radio" data-testid="compare-current-older" checked={!currentIsNewer} onChange={() => setNewerChoice(false)} /> older revision
+              </label>
+              <label>
+                <input type="radio" data-testid="compare-current-newer" checked={currentIsNewer} onChange={() => setNewerChoice(true)} /> newer revision
+              </label>
+            </div>
             <label className="checkbox-row">
               <input type="checkbox" checked={skipHidden} onChange={(e) => setSkipHidden(e.target.checked)} />
               Ignore objects on hidden (off/frozen) layers
@@ -260,7 +273,7 @@ export const CountDialog: React.FC<CompareDataDialogProps> = ({
 // =============================================================================================
 
 export const BomDialog: React.FC<CompareDataDialogProps> = ({
-  doc, selectedIds, onClose, onLog, onDownloadBlob, onStartPlaceTable, onCommitDoc, onStartDialogPick, onRunHostAction,
+  doc, selectedIds, onClose, onLog, onDownloadBlob, onStartPlaceTable, onCommitDoc, onStartDialogPick, onRunHostAction, onSelectIds, onZoomWindow,
 }) => {
   const hasSelection = selectedIds.size > 0;
   const [useSelection, setUseSelection] = useState(hasSelection);
@@ -373,6 +386,32 @@ export const BomDialog: React.FC<CompareDataDialogProps> = ({
           <strong>{bom.rows.length}</strong> row(s), <strong>{totalQty}</strong> object(s) in total.
           {skippedParts.length > 0 && <> Not listed: {skippedParts.join(', ')}.</>}
         </p>
+        {bom.stackedCopyIds.length > 0 && (
+          <div className="warning-box" role="alert" data-testid="bom-stacked-warning">
+            ⚠ Qty includes {bom.stackedCopyIds.length} extra copy/copies lying exactly on top of an identical block — probably accidental.
+            <div className="mini-row">
+              <button
+                type="button"
+                className="mini-btn accent"
+                onClick={() => {
+                  onSelectIds(new Set(bom.stackedCopyIds));
+                  const win = boundsOfEntities(doc, bom.stackedCopyIds);
+                  if (win && onZoomWindow) onZoomWindow(win[0], win[1]);
+                  onLog([`DATAEXTRACTION: Selected ${bom.stackedCopyIds.length} stacked copy/copies — press Delete to remove them, then open the parts list again.`]);
+                  onClose();
+                }}
+              >
+                Select the extra copies ({bom.stackedCopyIds.length})
+              </button>
+            </div>
+          </div>
+        )}
+        {bom.rows.length > BOM_TABLE_MAX_ROWS && (
+          <p className="warning-box" role="status">
+            The table placed on the drawing holds the first {BOM_TABLE_MAX_ROWS} of {bom.rows.length} rows. Download CSV for the complete list.
+          </p>
+        )}
+        {bom.rows.length > 100 && <p className="prop-hint">The preview below shows the first 100 rows.</p>}
         <div style={{ maxHeight: 220, overflowY: 'auto' }}>
           <table className="help-table" data-testid="bom-table">
             <thead><tr>{chosenCols.map((c) => <th key={c.key}>{c.label}</th>)}</tr></thead>
@@ -386,7 +425,7 @@ export const BomDialog: React.FC<CompareDataDialogProps> = ({
           </table>
         </div>
       </div>
-      <div className="modal-footer">
+      <div className="modal-footer bom-footer">
         <label className="inline-label" title="Danish/European Excel uses ; between columns">
           CSV separator
           <select value={separator} onChange={(e) => setSeparator(e.target.value as ',' | ';')}>
@@ -414,6 +453,9 @@ export const BomDialog: React.FC<CompareDataDialogProps> = ({
           disabled={bom.rows.length === 0 || chosenCols.length === 0}
           onClick={() => {
             const tbl = bomToTable(bom, chosen, doc, { x: 0, y: 0 });
+            if (bom.rows.length > BOM_TABLE_MAX_ROWS) {
+              onLog([`DATAEXTRACTION: The table holds the first ${BOM_TABLE_MAX_ROWS} of ${bom.rows.length} rows — the CSV has all of them.`]);
+            }
             if (onStartPlaceTable) onStartPlaceTable(tbl, 'Parts list table');
             else {
               const place = { x: Math.round(doc.camera.x), y: Math.round(doc.camera.y) };
@@ -444,6 +486,7 @@ function nextTraceName(traces: readonly TraceOverlay[]): string {
 export const TraceDialog: React.FC<CompareDataDialogProps> = ({ doc, onClose, onCommitDoc, onLog }) => {
   const traces = doc.traces ?? [];
   const [name, setName] = useState('');
+  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const suggested = nextTraceName(traces);
   return (
     <>
@@ -502,7 +545,12 @@ export const TraceDialog: React.FC<CompareDataDialogProps> = ({ doc, onClose, on
                     className={`mini-btn ${isActive ? 'accent' : ''}`}
                     title={isActive ? 'Stop drawing into this comment layer' : 'Draw more comments into this layer'}
                     onClick={() => {
-                      onCommitDoc((d) => ({ ...d, activeTraceId: isActive ? null : tr.id }), false);
+                      // Drawing on a layer you cannot see makes no sense: Draw On also shows the layer.
+                      onCommitDoc((d) => ({
+                        ...d,
+                        activeTraceId: isActive ? null : tr.id,
+                        traces: isActive ? d.traces : (d.traces ?? []).map((t) => (t.id === tr.id ? { ...t, visible: true } : t)),
+                      }), false);
                       if (!isActive) onClose();
                     }}
                   >
@@ -512,7 +560,13 @@ export const TraceDialog: React.FC<CompareDataDialogProps> = ({ doc, onClose, on
                     type="button"
                     className={`mini-btn ${tr.visible ? 'accent' : ''}`}
                     aria-pressed={tr.visible}
-                    onClick={() => onCommitDoc((d) => ({ ...d, traces: (d.traces ?? []).map((t) => (t.id === tr.id ? { ...t, visible: !t.visible } : t)) }), false)}
+                    title={tr.visible ? 'Hide this comment layer' : 'Show this comment layer'}
+                    onClick={() => onCommitDoc((d) => ({
+                      ...d,
+                      // Hiding the layer you draw on also stops drawing on it.
+                      activeTraceId: tr.visible && d.activeTraceId === tr.id ? null : d.activeTraceId,
+                      traces: (d.traces ?? []).map((t) => (t.id === tr.id ? { ...t, visible: !t.visible } : t)),
+                    }), false)}
                   >
                     {tr.visible ? 'Shown' : 'Hidden'}
                   </button>
@@ -521,13 +575,18 @@ export const TraceDialog: React.FC<CompareDataDialogProps> = ({ doc, onClose, on
                     className="mini-btn"
                     aria-label={`Delete review trace ${tr.name}`}
                     title="Delete this comment layer (Ctrl+Z to undo)"
-                    onClick={() => onCommitDoc((d) => ({
-                      ...d,
-                      activeTraceId: d.activeTraceId === tr.id ? null : d.activeTraceId,
-                      traces: (d.traces ?? []).filter((t) => t.id !== tr.id),
-                    }), true)}
+                    onClick={() => {
+                      if (tr.entities.length > 0 && confirmDeleteId !== tr.id) { setConfirmDeleteId(tr.id); return; }
+                      setConfirmDeleteId(null);
+                      onCommitDoc((d) => ({
+                        ...d,
+                        activeTraceId: d.activeTraceId === tr.id ? null : d.activeTraceId,
+                        traces: (d.traces ?? []).filter((t) => t.id !== tr.id),
+                      }), true);
+                      onLog([`TRACE: Deleted review layer "${tr.name}" with ${tr.entities.length} comment(s). Ctrl+Z brings it back.`]);
+                    }}
                   >
-                    ×
+                    {confirmDeleteId === tr.id ? `Delete ${tr.entities.length} comment(s)?` : "×"}
                   </button>
                 </div>
               </div>
@@ -549,7 +608,10 @@ export const TraceDialog: React.FC<CompareDataDialogProps> = ({ doc, onClose, on
 export const PreflightDialog: React.FC<CompareDataDialogProps> = ({ doc, onClose, onCommitDoc, onLog, onSelectIds, onZoomWindow }) => {
   const cats = useMemo(() => runPreExportCheck(doc), [doc]);
   const [confirmAudit, setConfirmAudit] = useState(false);
-  const audit = useMemo(() => (confirmAudit ? auditDrawing(doc) : null), [confirmAudit, doc]);
+  // One plan for both the confirmation text and the repair: exactly the listed objects are deleted.
+  const audit = useMemo(() => (confirmAudit ? planAudit(doc) : null), [confirmAudit, doc]);
+  const confirmRef = useRef<HTMLDivElement | null>(null);
+  useEffect(() => { if (confirmAudit) confirmRef.current?.scrollIntoView({ block: 'nearest' }); }, [confirmAudit]);
   const problems = cats.filter((c) => c.count > 0 && c.key !== 'hidden');
 
   const show = (c: PreflightCategory) => {
@@ -599,7 +661,7 @@ export const PreflightDialog: React.FC<CompareDataDialogProps> = ({ doc, onClose
           ))}
         </ul>
         {confirmAudit && audit && (
-          <div className="warning-box" role="alertdialog" aria-label="Confirm repair">
+          <div ref={confirmRef} className="warning-box" role="alertdialog" aria-label="Confirm repair" data-testid="preflight-audit-confirm">
             {audit.repairs.length > 0 && <p><strong>Will be repaired:</strong></p>}
             <ul>{audit.repairs.slice(0, 8).map((i, n) => <li key={`r${n}`}>{i.text}</li>)}</ul>
             {audit.deletions.length > 0 && <p><strong>Will be deleted:</strong></p>}
@@ -609,7 +671,7 @@ export const PreflightDialog: React.FC<CompareDataDialogProps> = ({ doc, onClose
                 type="button"
                 className="btn-primary"
                 onClick={() => {
-                  const res = applyPreflightFix(doc, 'audit');
+                  const res = applyPreflightFix(doc, 'audit', audit);
                   onCommitDoc(() => res.doc, true);
                   onLog([`AUDIT: ${res.log} (Ctrl+Z to undo)`]);
                   setConfirmAudit(false);

@@ -1514,6 +1514,7 @@ function movedAnchor(e: CadEntity): Point2D | null {
   if ('position' in e && e.position && typeof e.position === 'object') return e.position as Point2D;
   if ('center' in e && e.center && typeof e.center === 'object') return e.center as Point2D;
   if ('p1' in e && e.p1 && typeof e.p1 === 'object') return e.p1 as Point2D;
+  if (e.type === 'polyline' && e.vertices.length > 0) return e.vertices[0];
   return null;
 }
 
@@ -1582,20 +1583,30 @@ export function drawCompareOverlay(
   toScreen: ToScreen,
   drawEntityFn: OverlayDrawEntityFn,
   moved: ReadonlyArray<{ from: CadEntity; to: CadEntity }> = [],
+  opts: {
+    /** Draws objects of drawing B (with B's block definitions). Defaults to `drawEntityFn`. */
+    drawEntityB?: OverlayDrawEntityFn;
+    /** Drawing A is the newer revision: swap the removed/added colours and the move direction. */
+    currentIsNewer?: boolean;
+  } = {},
 ): void {
+  const drawB = opts.drawEntityB ?? drawEntityFn;
+  const newer = Boolean(opts.currentIsNewer);
   ctx.save();
   try {
-    for (const e of onlyInA) drawIsolated(ctx, e, drawEntityFn, COMPARE_ONLY_A);
-    for (const e of onlyInB) drawIsolated(ctx, e, drawEntityFn, COMPARE_ONLY_B);
+    for (const e of onlyInA) drawIsolated(ctx, e, drawEntityFn, newer ? COMPARE_ONLY_B : COMPARE_ONLY_A);
+    for (const e of onlyInB) drawIsolated(ctx, e, drawB, newer ? COMPARE_ONLY_A : COMPARE_ONLY_B);
     if (moved.length > 0) {
-      // Old position faded, new position solid blue, joined by a dashed arrow.
+      // Old position faded, new position solid blue, joined by a dashed arrow (old → new).
       for (const m of moved) {
+        const oldEnt = newer ? m.to : m.from, newEnt = newer ? m.from : m.to;
+        const drawOld = newer ? drawB : drawEntityFn, drawNew = newer ? drawEntityFn : drawB;
         ctx.save();
         ctx.globalAlpha = 0.35;
-        drawIsolated(ctx, m.from, drawEntityFn, COMPARE_MOVED);
+        drawIsolated(ctx, oldEnt, drawOld, COMPARE_MOVED);
         ctx.restore();
-        drawIsolated(ctx, m.to, drawEntityFn, COMPARE_MOVED);
-        const a = movedAnchor(m.from), b = movedAnchor(m.to);
+        drawIsolated(ctx, newEnt, drawNew, COMPARE_MOVED);
+        const a = movedAnchor(oldEnt), b = movedAnchor(newEnt);
         if (a && b) drawMoveArrow(ctx, toScreen(a), toScreen(b));
       }
     }

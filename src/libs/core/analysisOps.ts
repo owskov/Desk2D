@@ -1,5 +1,5 @@
 ﻿import { generateRevCloudVertices, intersectPrimitives, polygonArea, type Point2D } from '@geom/index';
-import { createDefaultLayers, type CadDocument, type CadEntity, type EntityType, type TableEntity } from './types';
+import { createDefaultLayers, type BlockDefinition, type CadDocument, type CadEntity, type EntityType, type Layer, type TableEntity } from './types';
 import { createId, detectEnclosedLoops, entityBBox, entityToPrimitives, getEntityMetrics, translateEntity } from './entityOps';
 import { resolveDynamicInsertEntities } from './blockOps';
 import { isEntityVisible } from './colors';
@@ -15,6 +15,23 @@ export interface DwgCompareResult {
   moved?: DwgCompareMovedPair[];
   /** Objects skipped because their layer is off/frozen or the object is hidden (opt-in via `skipHiddenLayers`). */
   skippedHidden?: number;
+  /**
+   * Block definitions and layers of drawing B, so B-only objects (`onlyInB`, `moved[].to`) are drawn with B's own
+   * block geometry — a block that is new or edited in B must not be drawn with A's definition.
+   */
+  comparedBlocks?: Record<string, BlockDefinition>;
+  comparedLayers?: Layer[];
+  /** World box of every changed object by id, so a filtered view can rebuild its revision clouds. */
+  changeBoxes?: Record<string, ChangeBox>;
+  /** Display direction chosen by the user: drawing A is the NEWER revision (A-only = added, green). */
+  currentIsNewer?: boolean;
+}
+export interface ChangeBox { minX: number; minY: number; maxX: number; maxY: number }
+/** Revision clouds around merged change boxes (touching or overlapping boxes become one cloud). */
+export function changeCloudsFromBoxes(input: readonly ChangeBox[], tol = 1e-6): Point2D[][] {
+  const boxes = input.filter(b => [b.minX,b.maxX,b.minY,b.maxY].every(Number.isFinite)).map(b => ({...b}));
+  for (let i=0; i<boxes.length; i++) for (let j=i+1; j<boxes.length;) { const a=boxes[i], b=boxes[j]; if (a.minX<=b.maxX+tol && a.maxX+tol>=b.minX && a.minY<=b.maxY+tol && a.maxY+tol>=b.minY) { a.minX=Math.min(a.minX,b.minX); a.minY=Math.min(a.minY,b.minY); a.maxX=Math.max(a.maxX,b.maxX); a.maxY=Math.max(a.maxY,b.maxY); boxes.splice(j,1); i=-1; break; } else j++; }
+  return boxes.map(b => { const pad=Math.max((b.maxX-b.minX+b.maxY-b.minY)*0.05,1); return generateRevCloudVertices([{x:b.minX-pad,y:b.minY-pad},{x:b.maxX+pad,y:b.minY-pad},{x:b.maxX+pad,y:b.maxY+pad},{x:b.minX-pad,y:b.maxY+pad}], Math.max(pad,1)); });
 }
 export interface DwgCompareOptions {
   /** Ignore objects on layers that are off or frozen (and hidden objects) in either drawing. */
@@ -117,14 +134,14 @@ export function compareDrawings(docA: CadDocument, docB: CadDocument, tol = 1e-6
     removed = onlyInA.filter((e) => !fromIds.has(e));
     onlyInB = onlyInB.filter((e) => !toIds.has(e));
   }
+  const changeBoxes: Record<string, ChangeBox> = {};
+  const box = (e: CadEntity, d: CadDocument) => { const b = entityBBox(e, d); const cb = { minX: b.minX, minY: b.minY, maxX: b.maxX, maxY: b.maxY }; changeBoxes[e.id] = cb; return cb; };
   const boxes = [
-    ...removed.map(e => entityBBox(e,docA)),
-    ...onlyInB.map(e => entityBBox(e,docB)),
-    ...(moved ?? []).flatMap((m) => [entityBBox(m.from, docA), entityBBox(m.to, docB)]),
-  ].filter(b => [b.minX,b.maxX,b.minY,b.maxY].every(Number.isFinite)).map(b => ({...b}));
-  // Merge touching or overlapping change extents, including transitive overlaps.
-  for (let i=0; i<boxes.length; i++) for (let j=i+1; j<boxes.length;) { const a=boxes[i], b=boxes[j]; if (a.minX<=b.maxX+tol && a.maxX+tol>=b.minX && a.minY<=b.maxY+tol && a.maxY+tol>=b.minY) { a.minX=Math.min(a.minX,b.minX); a.minY=Math.min(a.minY,b.minY); a.maxX=Math.max(a.maxX,b.maxX); a.maxY=Math.max(a.maxY,b.maxY); boxes.splice(j,1); i=-1; break; } else j++; }
-  const revClouds=boxes.map(b => { const pad=Math.max((b.maxX-b.minX+b.maxY-b.minY)*0.05,1); return generateRevCloudVertices([{x:b.minX-pad,y:b.minY-pad},{x:b.maxX+pad,y:b.minY-pad},{x:b.maxX+pad,y:b.maxY+pad},{x:b.minX-pad,y:b.maxY+pad}], Math.max(pad,1)); });
+    ...removed.map(e => box(e,docA)),
+    ...onlyInB.map(e => box(e,docB)),
+    ...(moved ?? []).flatMap((m) => [box(m.from, docA), box(m.to, docB)]),
+  ];
+  const revClouds = changeCloudsFromBoxes(boxes, tol);
   const movedPart = moved ? `, ${moved.length} moved` : '';
   const hiddenPart = opts.skipHiddenLayers && skippedHidden > 0 ? ` (${skippedHidden} on hidden layers ignored)` : '';
   return {
@@ -135,6 +152,9 @@ export function compareDrawings(docA: CadDocument, docB: CadDocument, tol = 1e-6
     summary: `${removed.length} removed, ${onlyInB.length} added${movedPart}, ${unchanged.length} unchanged${hiddenPart}`,
     ...(moved ? { moved } : {}),
     ...(opts.skipHiddenLayers ? { skippedHidden } : {}),
+    comparedBlocks: docB.blocks,
+    comparedLayers: docB.layers,
+    changeBoxes,
   };
 }
 export function importCompareEntities(targetDoc: CadDocument, entitiesToImport: readonly CadEntity[]): CadDocument { return {...targetDoc, entities:[...targetDoc.entities,...entitiesToImport.map(e=>({...structuredClone(e),id:createId()}))]}; }
@@ -168,8 +188,19 @@ export function countDrawingObjects(doc: CadDocument, opts: CountOptions = {}): 
     }
   }
   const duplicates: CountDuplicateGroup[] = [];
+  // Same block on the same spot is only a copy when everything else matches too (layer, scale, rotation,
+  // attributes, dynamic values …); variants such as a rotated chair or another item number are kept.
+  const exactGroups: CadEntity[][] = [];
   for (const list of stacks.values()) {
     if (list.length < 2) continue;
+    const classes: CadEntity[][] = [];
+    for (const e of list) {
+      const c = classes.find((k) => entitiesEquivalent(k[0], doc, e, doc));
+      if (c) c.push(e); else classes.push([e]);
+    }
+    for (const c of classes) if (c.length >= 2) exactGroups.push(c);
+  }
+  for (const list of exactGroups) {
     const first = list[0] as Extract<CadEntity, { type: 'insert' }>;
     duplicates.push({ blockName: first.blockName, position: { ...first.position }, keepId: first.id, extraIds: list.slice(1).map((e) => e.id) });
     const item = map.get('block:' + first.blockName);

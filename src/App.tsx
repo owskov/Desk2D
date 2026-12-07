@@ -5914,7 +5914,9 @@ export const App: React.FC = () => {
               if (preview.drawingMismatch) {
                 const from = preview.sourceDrawingName ? `"${preview.sourceDrawingName}"` : 'another drawing';
                 const ok = window.confirm(
-                  `This markup file was made for ${from}, not for "${doc.name}". The comments may land in the wrong places.\n\nImport it anyway?`,
+                  preview.sameNameOtherId
+                    ? `This markup file was made for a drawing called "${doc.name}", but maybe another copy or an older version of it. Check that the comments land in the right places.\n\nImport it?`
+                    : `This markup file was made for ${from}, not for "${doc.name}". The comments may land in the wrong places.\n\nImport it anyway?`,
                 );
                 if (!ok) {
                   appendLogs([`IMPORTREDLINES: Not imported — "${f.name}" belongs to ${from}.`]);
@@ -5925,7 +5927,7 @@ export const App: React.FC = () => {
               commitDocChange((d) => {
                 const res = importRedlinesToTrace(d, jsonText, f.name.replace(/\.json$/i, ''));
                 if (res.trace) {
-                  outcomeMsg = `IMPORTREDLINES: Imported ${res.importedCount} comment(s) from ${res.trace.author} as review layer "${res.trace.name}" (not active — your own drawing is unchanged). Manage it in View › Review Trace.`;
+                  outcomeMsg = `IMPORTREDLINES: Imported ${res.importedCount} comment(s) from ${res.trace.author} as review layer "${res.trace.name}" (not active — your own drawing is unchanged).${res.skipped ? ` ${res.skipped} damaged or empty comment(s) were left out.` : ''} Manage it in View › Review Trace.`;
                   return res.doc;
                 }
                 return d;

@@ -3,7 +3,7 @@
  * Own geometry only (public domain, generated at runtime — no third-party CAD data).
  *
  * rev A: walls, table block BORD, 8 chairs (block STOL with attributes VARENR / BESKRIVELSE), a plant (PLANTE).
- * rev B: plant moved, 2 extra chairs at the table ends, a whiteboard (TAVLE), plus typical "dirty" things:
+ * rev B: plant moved, 2 extra chairs at the table ends, a whiteboard (block TAVLE exists only in rev B), plus typical "dirty" things:
  *        one chair pasted twice on the same spot, a zero-length line, a line with Z = 0.4 and a helper line on a
  *        layer that is switched off.
  */
@@ -31,7 +31,7 @@ export function makeMeetingRoomDxf(rev) {
   block('STOL', () => { lw([[-250, -250], [250, -250], [250, 200], [-250, 200]]); lw([[-250, 200], [250, 200], [250, 250], [-250, 250]]); attdef('VARENR', 'ST-100'); attdef('BESKRIVELSE', 'Conference chair'); });
   block('BORD', () => { lw([[-1200, -500], [1200, -500], [1200, 500], [-1200, 500]]); attdef('VARENR', 'BD-240'); attdef('BESKRIVELSE', 'Table 2400 x 1000'); });
   block('PLANTE', () => { ci(0, 0, 250); ci(0, 0, 120); attdef('VARENR', 'PL-01'); attdef('BESKRIVELSE', 'Plant'); });
-  block('TAVLE', () => { lw([[-900, -40], [900, -40], [900, 40], [-900, 40]]); attdef('VARENR', 'WB-180'); attdef('BESKRIVELSE', 'Whiteboard 1800'); });
+  if (B) block('TAVLE', () => { lw([[-900, -40], [900, -40], [900, 40], [-900, 40]]); attdef('VARENR', 'WB-180'); attdef('BESKRIVELSE', 'Whiteboard 1800'); });
   g(0, 'ENDSEC');
 
   g(0, 'SECTION'); g(2, 'ENTITIES');

@@ -4646,16 +4646,18 @@ export function handleCommandInput(
   if (state.name === 'AUDIT' && state.mode === 'CONFIRM_DELETE') {
     const t = rawInput.trim().toUpperCase();
     const ids = new Set(state.entityIds ?? []);
-    if (t === '' || t === 'DELETE' || t === 'Y' || t === 'YES') {
+    if (t === 'DELETE' || t === 'D' || t === 'Y' || t === 'YES') {
+      // Delete exactly the objects that were listed — nothing else.
+      const count = doc.entities.filter((e) => ids.has(e.id)).length;
       return {
         nextState: null,
-        docPatch: (d) => auditAndRecoverDocument(d, true).doc,
+        docPatch: (d) => ({ ...d, entities: d.entities.filter((e) => !ids.has(e.id)) }),
         pushUndo: true,
         executed: true,
-        logs: [`AUDIT: Deleted ${ids.size} broken object(s). Ctrl+Z brings them back.`],
+        logs: [`AUDIT: Deleted ${count} broken object(s). Ctrl+Z brings them back.`],
       };
     }
-    if (t === 'SHOW' || t === 'S' || t === 'SELECT') {
+    if (t === '' || t === 'SHOW' || t === 'S' || t === 'SELECT') {
       const win = boundsOfEntities(doc, ids);
       return {
         nextState: null,
@@ -4674,7 +4676,7 @@ export function handleCommandInput(
       const res = startCommand(nextCmd, doc, prevSelectionIds ?? new Set());
       return { ...res, logs: ['AUDIT: Kept the objects — nothing deleted.', ...(res.logs ?? [])] };
     }
-    return { nextState: state, logs: ['AUDIT: Type Delete, Show or Keep (Enter = Delete).'] };
+    return { nextState: state, logs: ['AUDIT: Type Show, Delete or Keep (Enter = Show).'] };
   }
   const v3In = tryHandleV3CommandInput(state, rawInput, doc);
   if (v3In) return v3In;

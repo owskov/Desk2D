@@ -11,8 +11,10 @@ import {
 import {
   CadDocument,
   CadEntity,
+  changeCloudsFromBoxes,
   createId,
   DwgCompareResult,
+  friendlyEntityTypeName,
   hexToRgb,
   ImageEntity,
   makeBaseProps,
@@ -367,17 +369,30 @@ export function filterCompareResult(
   const onlyInB = res.onlyInB.filter(keep);
   const unchanged = res.unchanged.filter(keep);
   const moved = res.moved?.filter((m) => keep(m.to));
+  // Clouds must follow the filter: rebuild them from the boxes of the changes that are still shown.
+  const boxes = res.changeBoxes;
+  const revClouds = boxes
+    ? changeCloudsFromBoxes([
+        ...onlyInA.map((e) => boxes[e.id]),
+        ...onlyInB.map((e) => boxes[e.id]),
+        ...(moved ?? []).flatMap((m) => [boxes[m.from.id], boxes[m.to.id]]),
+      ].filter((b): b is NonNullable<typeof b> => Boolean(b)))
+    : res.revClouds;
   return {
     ...res,
     onlyInA,
     onlyInB,
     unchanged,
+    revClouds,
     ...(moved ? { moved } : {}),
     summary: `[${filter}] ${onlyInA.length} removed, ${onlyInB.length} added${moved ? `, ${moved.length} moved` : ''}, ${unchanged.length} unchanged`,
   };
 }
 
-export function compareResultToCsv(res: DwgCompareResult, names?: { current?: string; compared?: string }): string {
+export function compareResultToCsv(
+  res: DwgCompareResult,
+  names?: { current?: string; compared?: string; /** The open drawing is the NEWER revision (A-only = added). */ currentIsNewer?: boolean },
+): string {
   const esc = (v: unknown) => {
     let s = String(v ?? '');
     if (/^[=+\-@\t\r]/.test(s)) s = `'${s}`; // spreadsheet formula injection guard
@@ -397,19 +412,22 @@ export function compareResultToCsv(res: DwgCompareResult, names?: { current?: st
   const rows: string[][] = [['Status', 'Type', 'Block / text', 'Layer', 'X', 'Y', 'Handle', 'Details']];
   for (const e of res.onlyInA) {
     const p = anchor(e);
-    rows.push(['REMOVED', e.type, nameOf(e), e.layer, p.x, p.y, e.dxfHandle ?? '', `only in ${where('current')}`]);
+    rows.push([names?.currentIsNewer ? 'ADDED' : 'REMOVED', friendlyEntityTypeName(e.type), nameOf(e), e.layer, p.x, p.y, e.dxfHandle ?? '', `only in ${where('current')}`]);
   }
   for (const e of res.onlyInB) {
     const p = anchor(e);
-    rows.push(['ADDED', e.type, nameOf(e), e.layer, p.x, p.y, e.dxfHandle ?? '', `only in ${where('compared')}`]);
+    rows.push([names?.currentIsNewer ? 'REMOVED' : 'ADDED', friendlyEntityTypeName(e.type), nameOf(e), e.layer, p.x, p.y, e.dxfHandle ?? '', `only in ${where('compared')}`]);
   }
   for (const m of res.moved ?? []) {
-    const p = anchor(m.to);
-    rows.push(['MOVED', m.to.type, nameOf(m.to), m.to.layer, p.x, p.y, m.to.dxfHandle ?? '', `moved by (${num(m.dx)}, ${num(m.dy)})`]);
+    // Row shows the NEW position; the offset points from the old to the new place.
+    const newer = names?.currentIsNewer ? m.from : m.to;
+    const sign = names?.currentIsNewer ? -1 : 1;
+    const p = anchor(newer);
+    rows.push(['MOVED', friendlyEntityTypeName(newer.type), nameOf(newer), newer.layer, p.x, p.y, newer.dxfHandle ?? '', `moved by (${num(sign * m.dx)}, ${num(sign * m.dy)})`]);
   }
   for (const e of res.unchanged) {
     const p = anchor(e);
-    rows.push(['UNCHANGED', e.type, nameOf(e), e.layer, p.x, p.y, e.dxfHandle ?? '', '']);
+    rows.push(['UNCHANGED', friendlyEntityTypeName(e.type), nameOf(e), e.layer, p.x, p.y, e.dxfHandle ?? '', '']);
   }
   return rows.map((r) => r.map(esc).join(',')).join('\r\n');
 }

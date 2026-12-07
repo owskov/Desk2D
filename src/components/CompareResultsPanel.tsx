@@ -16,11 +16,27 @@ export interface CompareSession {
   currentName: string;
   comparedName: string;
   comparedDocId: string;
+  /** The open drawing is the NEWER revision (then objects only in it are "added"). Default: it is the older one. */
+  currentIsNewer?: boolean;
+  /** Identifies one compare run (the panel zooms to the changes once per run, not on every tab switch). */
+  runId?: number;
 }
 
 export function compareSessionOverlay(session: CompareSession | null | undefined): DwgCompareResult | null {
-  return session ? filterCompareResult(session.raw, session.filter) : null;
+  if (!session) return null;
+  const shown = filterCompareResult(session.raw, session.filter);
+  return session.currentIsNewer ? { ...shown, currentIsNewer: true } : shown;
 }
+
+/**
+ * Guess whether `current` is the newer revision from the two names ("Plan_rev_B" vs "Plan_rev_A",
+ * "v3" vs "v2", dates): natural sort order, later = newer. Returns false when the names give no hint.
+ */
+export function guessCurrentIsNewer(currentName: string, otherName: string): boolean {
+  return currentName.localeCompare(otherName, undefined, { numeric: true, sensitivity: 'base' }) > 0;
+}
+
+const zoomedRuns = new Set<number>();
 
 /** World window around every change (removed, added and moved objects), padded for visibility. */
 export function compareChangeWindow(res: DwgCompareResult, current: CadDocument, compared: CadDocument | null): [Point2D, Point2D] | null {
@@ -99,8 +115,15 @@ export const CompareResultsPanel: React.FC<CompareResultsPanelProps> = ({
 }) => {
   const shown = filterCompareResult(session.raw, session.filter);
   const moved = shown.moved ?? [];
-  const [importPreview, setImportPreview] = useState<ReturnType<typeof importCompareEntitiesSafe> | null>(null);
+  // The confirmation is bound to the exact list it was computed for; any change (filter, run, drawing) resets it.
+  const [importPreview, setImportPreview] = useState<{ res: ReturnType<typeof importCompareEntitiesSafe>; list: CadEntity[] } | null>(null);
+  useEffect(() => setImportPreview(null), [session.raw, session.filter, doc, comparedDoc]);
   const totalChanges = shown.onlyInA.length + shown.onlyInB.length + moved.length;
+  const newer = Boolean(session.currentIsNewer);
+  const olderName = newer ? session.comparedName : session.currentName;
+  const newerName = newer ? session.currentName : session.comparedName;
+  const removedCount = newer ? shown.onlyInB.length : shown.onlyInA.length;
+  const addedCount = newer ? shown.onlyInA.length : shown.onlyInB.length;
 
   const panelRef = useRef<HTMLDivElement | null>(null);
   const zoomToChanges = () => {
@@ -113,8 +136,14 @@ export const CompareResultsPanel: React.FC<CompareResultsPanelProps> = ({
     const fitted = card && pane && dockedRight ? fitWindowBesidePanel(win, pane.width, pane.height, pane.right - card.left + 12) : win;
     onZoomWindow(fitted[0], fitted[1]);
   };
-  // A new compare run zooms to its changes once (visible outcome, AGENTS.md §7.3).
+  // A new compare run zooms to its changes once (visible outcome, AGENTS.md §7.3) — not again when the user
+  // comes back to this tab, so their own view is kept.
   useEffect(() => {
+    const id = session.runId;
+    if (id !== undefined) {
+      if (zoomedRuns.has(id)) return;
+      zoomedRuns.add(id);
+    }
     zoomToChanges();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [session.raw]);
@@ -126,12 +155,12 @@ export const CompareResultsPanel: React.FC<CompareResultsPanelProps> = ({
         <button type="button" className="cmd-cancel-x" aria-label="Clear compare result" title="Clear overlay" onClick={() => { onChangeSession(null); onLog(['DWGCOMPARE: Cleared comparison overlay.']); }}>✕</button>
       </div>
       <div className="compare-results-names">
-        <span title={session.currentName}>This drawing: <strong>{session.currentName}</strong></span>
-        <span title={session.comparedName}>Compared with: <strong>{session.comparedName}</strong></span>
+        <span title={olderName}>Older: <strong>{olderName}</strong>{newer ? '' : ' (this drawing)'}</span>
+        <span title={newerName}>Newer: <strong>{newerName}</strong>{newer ? ' (this drawing)' : ''}</span>
       </div>
       <ul className="compare-legend">
-        <li><span className="swatch" style={{ background: '#ef4444' }} />Only in this drawing (removed in the other): <strong data-testid="compare-count-removed">{shown.onlyInA.length}</strong></li>
-        <li><span className="swatch" style={{ background: '#22c55e' }} />Only in {session.comparedName} (added): <strong data-testid="compare-count-added">{shown.onlyInB.length}</strong></li>
+        <li><span className="swatch" style={{ background: '#ef4444' }} />Removed — only in the older drawing: <strong data-testid="compare-count-removed">{removedCount}</strong></li>
+        <li><span className="swatch" style={{ background: '#22c55e' }} />Added — only in the newer drawing: <strong data-testid="compare-count-added">{addedCount}</strong></li>
         <li><span className="swatch" style={{ background: '#3b82f6' }} />Moved (faded = old place, arrow = new place): <strong data-testid="compare-count-moved">{moved.length}</strong></li>
         <li className="muted">Unchanged: {shown.unchanged.length}{session.raw.skippedHidden ? ` · ${session.raw.skippedHidden} object(s) on hidden layers ignored` : ''}</li>
       </ul>
@@ -155,7 +184,7 @@ export const CompareResultsPanel: React.FC<CompareResultsPanelProps> = ({
           type="button"
           className="mini-btn"
           onClick={() => {
-            const csv = compareResultToCsv(shown, { current: session.currentName, compared: session.comparedName });
+            const csv = compareResultToCsv(shown, { current: session.currentName, compared: session.comparedName, currentIsNewer: newer });
             onDownloadBlob(new Blob(['﻿' + csv], { type: 'text/csv;charset=utf-8' }), `${doc.name.replace(/\W+/g, '_')}_compare.csv`);
             onLog(['DWGCOMPARE: Exported the list of changes as CSV.']);
           }}
@@ -170,17 +199,22 @@ export const CompareResultsPanel: React.FC<CompareResultsPanelProps> = ({
           className="btn-secondary compare-import-btn"
           disabled={!comparedDoc}
           title={comparedDoc ? undefined : 'The compared drawing is no longer open.'}
-          onClick={() => comparedDoc && setImportPreview(importCompareEntitiesSafe(doc, comparedDoc, shown.onlyInB))}
+          onClick={() => comparedDoc && setImportPreview({ res: importCompareEntitiesSafe(doc, comparedDoc, shown.onlyInB), list: shown.onlyInB })}
         >
-          Copy {shown.onlyInB.length} added object(s) into this drawing…
+          {newer
+            ? `Copy ${shown.onlyInB.length} removed object(s) back into this drawing…`
+            : `Copy ${shown.onlyInB.length} added object(s) into this drawing…`}
         </button>
       )}
       {importPreview && (
         <div className="compare-import-confirm" role="alertdialog" aria-label="Confirm import">
           <p>
-            Copy <strong>{importPreview.imported}</strong> object(s) into <strong>{session.currentName}</strong>?
-            {(importPreview.skippedDuplicates > 0 || importPreview.skippedEmpty > 0) && (
-              <> Skipped: {importPreview.skippedDuplicates > 0 && `${importPreview.skippedDuplicates} exact copy/copies of existing objects`}{importPreview.skippedDuplicates > 0 && importPreview.skippedEmpty > 0 && ', '}{importPreview.skippedEmpty > 0 && `${importPreview.skippedEmpty} zero-length object(s)`}.</>
+            Copy <strong>{importPreview.res.imported}</strong> object(s) from <strong>{session.comparedName}</strong> into <strong>{session.currentName}</strong>?
+            {(importPreview.res.skippedDuplicates > 0 || importPreview.res.skippedEmpty > 0) && (
+              <> Skipped: {importPreview.res.skippedDuplicates > 0 && `${importPreview.res.skippedDuplicates} exact copy/copies of existing objects`}{importPreview.res.skippedDuplicates > 0 && importPreview.res.skippedEmpty > 0 && ', '}{importPreview.res.skippedEmpty > 0 && `${importPreview.res.skippedEmpty} zero-length object(s)`}.</>
+            )}
+            {importPreview.res.renamedBlocks && importPreview.res.renamedBlocks.length > 0 && (
+              <> Blocks that look different here are copied under a new name: {importPreview.res.renamedBlocks.map((r) => `${r.from} → ${r.to}`).join(', ')}.</>
             )}
             {' '}Undo with Ctrl+Z.
           </p>
@@ -188,22 +222,22 @@ export const CompareResultsPanel: React.FC<CompareResultsPanelProps> = ({
             <button
               type="button"
               className="btn-primary"
-              disabled={importPreview.imported === 0}
+              disabled={importPreview.res.imported === 0}
               onClick={() => {
                 const src = comparedDoc;
                 if (!src) return;
-                let count = 0;
+                const list = importPreview.list;
+                let res = importPreview.res;
                 onCommitDoc((d) => {
-                  const res = importCompareEntitiesSafe(d, src, shown.onlyInB);
-                  count = res.imported;
+                  res = importCompareEntitiesSafe(d, src, list);
                   return res.doc;
                 }, true);
-                onLog([`DWGCOMPARE: Copied ${count || importPreview.imported} added object(s) from "${session.comparedName}" (skipped ${importPreview.skippedDuplicates} duplicate(s), ${importPreview.skippedEmpty} zero-length).`]);
+                onLog([`DWGCOMPARE: Copied ${res.imported} object(s) from "${session.comparedName}" (skipped ${res.skippedDuplicates} duplicate(s), ${res.skippedEmpty} zero-length). Ctrl+Z undoes.`]);
                 setImportPreview(null);
                 onChangeSession(null);
               }}
             >
-              Copy {importPreview.imported} object(s)
+              Copy {importPreview.res.imported} object(s)
             </button>
             <button type="button" className="btn-secondary" onClick={() => setImportPreview(null)}>Cancel</button>
           </div>

@@ -1227,7 +1227,8 @@ function parseEntityRecord(rec: RawEntityBlock, skipPaperSpace = false, ctx?: Pa
   for (const p of pairs) {
     if (p.code === 67 && skipPaperSpace && parseInt(p.value, 10) === 1) return null;
     // Desk2D is strictly 2D: remember the largest Z/elevation the import drops so PREEXPORTAUDIT can report it.
-    if ((p.code >= 30 && p.code <= 38) && type !== 'MTEXT') {
+    // MTEXT: only the insertion point Z (30); 31 is the Z of its direction vector, not a height.
+    if ((p.code >= 30 && p.code <= 38) && (type !== 'MTEXT' || p.code === 30)) {
       const z = Math.abs(parseFloat(p.value));
       if (Number.isFinite(z) && z > importedZ) importedZ = z;
     }
@@ -2268,6 +2269,11 @@ function parseEntitySequence(pairs: DxfPair[], opts: EntitySeqOptions = {}): Cad
       const defaultStartW = parseFloat(polyPairs.find((p) => p.code === 40)?.value ?? '0') || 0;
       const defaultEndW = parseFloat(polyPairs.find((p) => p.code === 41)?.value ?? '0') || 0;
       let vertWidth = 0;
+      // Largest Z the 2D import drops (POLYLINE elevation + vertex Z), reported by PREEXPORTAUDIT.
+      let polyZ = 0;
+      for (const p of polyPairs) {
+        if (p.code === 30) { const z = Math.abs(parseFloat(p.value)); if (Number.isFinite(z) && z > polyZ) polyZ = z; }
+      }
       const vertices: PolylineVertex[] = [];
       while (i < pairs.length) {
         if (pairs[i].code === 0 && pairs[i].value.toUpperCase() === 'SEQEND') {
@@ -2281,6 +2287,7 @@ function parseEntitySequence(pairs: DxfPair[], opts: EntitySeqOptions = {}): Cad
           while (i < pairs.length && pairs[i].code !== 0) {
             if (pairs[i].code === 10) x = parseFloat(pairs[i].value) || 0;
             else if (pairs[i].code === 20) y = parseFloat(pairs[i].value) || 0;
+            else if (pairs[i].code === 30) { const z = Math.abs(parseFloat(pairs[i].value)); if (Number.isFinite(z) && z > polyZ) polyZ = z; }
             else if (pairs[i].code === 42) bulge = parseFloat(pairs[i].value) || 0;
             else if (pairs[i].code === 70) vFlag = parseInt(pairs[i].value, 10) || 0;
             else if (pairs[i].code === 40 || pairs[i].code === 41) {
@@ -2325,6 +2332,7 @@ function parseEntitySequence(pairs: DxfPair[], opts: EntitySeqOptions = {}): Cad
           vertices,
           closed,
           ...(width ? { width } : {}),
+          ...(polyZ > 1e-9 ? { importedZ: polyZ } : {}),
         };
         if (isPaper && paperOut) paperOut.push(plEnt);
         else entities.push(plEnt);

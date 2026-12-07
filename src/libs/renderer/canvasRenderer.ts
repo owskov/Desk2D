@@ -126,7 +126,17 @@ export interface RenderOverlayState {
   theme: 'dark' | 'light';
   showCrosshair: boolean;
   quickMeasure?: QuickMeasureOverlay | null;
-  compareOverlay?: { onlyInA: CadEntity[]; onlyInB: CadEntity[]; revClouds: Point2D[][]; moved?: ReadonlyArray<{ from: CadEntity; to: CadEntity }> } | null;
+  compareOverlay?: {
+    onlyInA: CadEntity[];
+    onlyInB: CadEntity[];
+    revClouds: Point2D[][];
+    moved?: ReadonlyArray<{ from: CadEntity; to: CadEntity }>;
+    /** Drawing B's own blocks/layers: B-only objects are drawn with these (new or edited blocks). */
+    comparedBlocks?: CadDocument['blocks'];
+    comparedLayers?: CadDocument['layers'];
+    /** Drawing A is the newer revision: A-only objects are "added" (green), B-only "removed" (red). */
+    currentIsNewer?: boolean;
+  } | null;
   lassoOrFence?: { points: Point2D[]; mode: LassoMode } | null;
   activePaneIdx?: number;
   paneCameras?: Record<number, CameraState>;
@@ -1116,15 +1126,28 @@ function renderModelPaneScene(
   };
 
   if (overlay.compareOverlay) {
-    drawCompareOverlay(
-      ctx,
-      overlay.compareOverlay.onlyInA,
-      overlay.compareOverlay.onlyInB,
-      overlay.compareOverlay.revClouds,
-      toScreen,
-      drawSimpleEntity,
-      overlay.compareOverlay.moved ?? [],
-    );
+    const co = overlay.compareOverlay;
+    // Objects from drawing B are drawn with B's block definitions (and layers), not with this drawing's.
+    const docB: CadDocument = co.comparedBlocks
+      ? { ...doc, blocks: { ...doc.blocks, ...co.comparedBlocks }, layers: co.comparedLayers ?? doc.layers }
+      : doc;
+    const drawEntityB = (ent: CadEntity, overrideColor?: string) => {
+      drawEntity(ctx, ent, docB, {
+        toScreen,
+        zoom: camera.zoom,
+        theme: overlay.theme,
+        selected: false,
+        hovered: false,
+        ghost: false,
+        viewDiagWorld,
+        parentColor: overrideColor,
+        forceColor: overrideColor,
+      });
+    };
+    drawCompareOverlay(ctx, co.onlyInA, co.onlyInB, co.revClouds, toScreen, drawSimpleEntity, co.moved ?? [], {
+      drawEntityB,
+      currentIsNewer: co.currentIsNewer,
+    });
   }
 
   if (doc.traces && doc.traces.length > 0) {

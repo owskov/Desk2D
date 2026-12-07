@@ -19,7 +19,7 @@ import {
   alignMultileaders,
   ArcTextEntity,
   auditAndRecoverDocument,
-  auditDrawing,
+  planAudit,
   bindXrefIntoDocument,
   breakEntityAtPoints,
   burstBlockInsert,
@@ -959,21 +959,23 @@ export function tryStartV3Command(
     // --- IMMEDIATE ONE-CLICK DOCUMENT / SELECTION OPERATIONS ---
     case 'AUDIT': {
       // Safe repairs (bad numbers, missing layer, duplicate ids) run at once; deleting objects is always confirmed.
-      const report = auditDrawing(doc);
-      const res = auditAndRecoverDocument(doc, true, { keepDegenerate: true });
+      // The deletion list is taken from the repaired drawing, and only exactly these objects can be deleted.
+      const plan = planAudit(doc);
       const readable = (items: { text: string }[]) => items.slice(0, 6).map((i) => `  • ${i.text}`);
       const more = (n: number) => (n > 6 ? [`  … and ${n - 6} more`] : []);
+      const found = plan.repairs.length + plan.deletions.length;
       const logs = [
-        `AUDIT: Checked ${doc.entities.length} objects — ${res.errorsFound} error(s) found, ${res.errorsFixed} repaired.`,
-        ...readable(report.repairs),
-        ...more(report.repairs.length),
+        `AUDIT: Checked ${doc.entities.length} objects — ${found} error(s) found, ${plan.repairsApplied} repaired.`,
+        ...readable(plan.repairs),
+        ...more(plan.repairs.length),
       ];
-      if (report.deletions.length === 0) {
+      const repaired = plan.repairsApplied > 0;
+      if (plan.deletions.length === 0) {
         return {
           nextState: null,
           executed: true,
-          docPatch: res.errorsFixed > 0 ? () => res.doc : undefined,
-          pushUndo: res.errorsFixed > 0,
+          docPatch: repaired ? () => plan.repairedDoc : undefined,
+          pushUndo: repaired,
           logs,
         };
       }
@@ -982,19 +984,19 @@ export function tryStartV3Command(
           name: 'AUDIT',
           step: 0,
           mode: 'CONFIRM_DELETE',
-          entityIds: report.deletions.map((i) => i.entityId).filter((v): v is string => Boolean(v)),
-          prompt: `AUDIT: ${report.deletions.length} object(s) cannot be drawn and should be deleted. Delete them? [Delete/Show/Keep] <Delete>:`,
+          entityIds: plan.deletions.map((i) => i.entityId).filter((v): v is string => Boolean(v)),
+          prompt: `AUDIT: ${plan.deletions.length} object(s) cannot be drawn and should be deleted. [Show/Delete/Keep] <Show>:`,
           options: [
-            { label: 'Delete', keyword: 'DELETE' },
             { label: 'Show', keyword: 'SHOW' },
+            { label: 'Delete', keyword: 'DELETE' },
             { label: 'Keep', keyword: 'KEEP' },
           ],
           points: [],
         },
         executed: true,
-        docPatch: res.errorsFixed > 0 ? () => res.doc : undefined,
-        pushUndo: res.errorsFixed > 0,
-        logs: [...logs, 'AUDIT: These object(s) would be deleted:', ...readable(report.deletions), ...more(report.deletions.length)],
+        docPatch: repaired ? () => plan.repairedDoc : undefined,
+        pushUndo: repaired,
+        logs: [...logs, 'AUDIT: These object(s) would be deleted:', ...readable(plan.deletions), ...more(plan.deletions.length)],
       };
     }
     case 'FLATTEN': {

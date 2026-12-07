@@ -1,7 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import {
+  applyAuditPlan,
   applyPreflightFix,
   auditDrawing,
+  BOM_TABLE_MAX_ROWS,
+  planAudit,
   bomToCsv,
   bomToTable,
   buildBom,
@@ -31,7 +34,7 @@ import {
 } from '../../engine/commandRunner';
 
 // ---------------------------------------------------------------------------------------------
-// Fixture: a small meeting room in two revisions (synthetic, mirrors the internal review drawing)
+// Fixture: a small synthetic meeting room in two revisions
 // ---------------------------------------------------------------------------------------------
 
 function line(doc: CadDocument, id: string, x1: number, y1: number, x2: number, y2: number, layer = '0'): CadEntity {
@@ -97,7 +100,7 @@ function revB(): CadDocument {
 
 // ---------------------------------------------------------------------------------------------
 
-describe('DWG Compare (RAPPORT 2.1, 2.9, §4)', () => {
+describe('DWG Compare: moved objects, hidden layers, CSV, default target, safe import', () => {
   it('reports a moved block as "moved" instead of removed + added, and ignores hidden layers', () => {
     const res = compareDrawings(revA(), revB(), 1e-6, { skipHiddenLayers: true, detectMoves: true });
     expect(res.moved).toHaveLength(1);
@@ -122,9 +125,12 @@ describe('DWG Compare (RAPPORT 2.1, 2.9, §4)', () => {
     expect(filterCompareResult(res, 'geometry').moved).toHaveLength(1);
     const csv = compareResultToCsv(res, { current: 'rev A', compared: 'rev B' });
     expect(csv.split('\r\n')[0]).toBe('Status,Type,Block / text,Layer,X,Y,Handle,Details');
-    expect(csv).toContain('ADDED,insert,STOL,0,1000,2000,2A,only in rev B');
-    expect(csv).toContain('MOVED,insert,PLANTE');
+    expect(csv).toContain('ADDED,Block,STOL,0,1000,2000,2A,only in rev B');
+    expect(csv).toContain('MOVED,Block,PLANTE');
     expect(csv).not.toContain('end1');
+    // When the open drawing is the newer one, the statuses follow the real direction.
+    const flipped = compareResultToCsv(res, { current: 'rev A', compared: 'rev B', currentIsNewer: true });
+    expect(flipped).toContain('REMOVED,Block,STOL,0,1000,2000,2A,only in rev B');
   });
 
   it('detects a moved block whose imported attributes carry absolute positions (DXF ATTRIB overrides)', () => {
@@ -147,7 +153,7 @@ describe('DWG Compare (RAPPORT 2.1, 2.9, §4)', () => {
     expect(res.onlyInB).toHaveLength(0);
   });
 
-  it('picks the other revision, not the bundled sample, as default compare target (2.1)', () => {
+  it('picks the other revision, not the bundled sample, as default compare target', () => {
     const a = revA();
     const sample = createBlankDocument('Studio_FloorPlan', 'mm');
     const b = revB();
@@ -155,7 +161,7 @@ describe('DWG Compare (RAPPORT 2.1, 2.9, §4)', () => {
     expect(pickDefaultCompareTarget(a, [b, sample], ['Studio_FloorPlan'])).toBe(b.id);
   });
 
-  it('imports added objects without duplicates and zero-length junk (§4 Import button)', () => {
+  it('imports added objects without duplicates and zero-length junk', () => {
     const a = revA();
     const b = revB();
     const res = compareDrawings(a, b, 1e-6, { skipHiddenLayers: true, detectMoves: true });
@@ -167,7 +173,7 @@ describe('DWG Compare (RAPPORT 2.1, 2.9, §4)', () => {
   });
 });
 
-describe('Renderer: DWG Compare colours blocks (RAPPORT 2.8)', () => {
+describe('Renderer: DWG Compare colours blocks', () => {
   function recordingCtx() {
     const strokes: string[] = [];
     const state: Record<string, unknown> = { strokeStyle: '', fillStyle: '', lineWidth: 1, globalAlpha: 1, font: '12px sans-serif' };
@@ -214,7 +220,7 @@ describe('Renderer: DWG Compare colours blocks (RAPPORT 2.8)', () => {
   });
 });
 
-describe('COUNT (RAPPORT §3 7.3, §4)', () => {
+describe('COUNT: stacked copies, selection scope, plain names', () => {
   it('names stacked copies with block name and position, counts the selection, and uses plain words', () => {
     const b = revB();
     const report = countDrawingObjects(b);
@@ -232,7 +238,7 @@ describe('COUNT (RAPPORT §3 7.3, §4)', () => {
   });
 });
 
-describe('DATAEXTRACTION parts list (RAPPORT 2.10, §3 7.1, §4 BOM)', () => {
+describe('DATAEXTRACTION parts list: grouping, quantities, attribute columns, CSV', () => {
   it('groups blocks with quantities and one column per attribute, skipping hidden/empty geometry', () => {
     const bom = buildBom(revB());
     expect(bom.hasBlocks).toBe(true);
@@ -269,8 +275,8 @@ describe('DATAEXTRACTION parts list (RAPPORT 2.10, §3 7.1, §4 BOM)', () => {
   });
 });
 
-describe('AUDIT and PREEXPORTAUDIT (RAPPORT 2.11, 2.12, §3 7.3, §4)', () => {
-  it('AUDIT asks before deleting and describes objects in plain words; Enter deletes, undo-able', () => {
+describe('AUDIT and PREEXPORTAUDIT: confirmed deletion, locatable findings, DXF height', () => {
+  it('AUDIT asks before deleting and describes objects in plain words; Enter only shows, Delete is undo-able', () => {
     const b = revB();
     const report = auditDrawing(b);
     expect(report.deletions).toHaveLength(1);
@@ -282,7 +288,10 @@ describe('AUDIT and PREEXPORTAUDIT (RAPPORT 2.11, 2.12, §3 7.3, §4)', () => {
     const show = handleCommandInput(start.nextState!, 'SHOW', b, null, 1);
     expect(show.selection && [...show.selection]).toEqual(['zero']);
     expect(show.docPatch).toBeUndefined();
-    const del = handleCommandInput(start.nextState!, '', b, null, 1);
+    const enter = handleCommandInput(start.nextState!, '', b, null, 1);
+    expect(enter.docPatch).toBeUndefined(); // Enter = Show: pressing Enter twice never deletes
+    expect(enter.selection && [...enter.selection]).toEqual(['zero']);
+    const del = handleCommandInput(start.nextState!, 'DELETE', b, null, 1);
     expect(del.pushUndo).toBe(true);
     expect(del.docPatch!(b).entities.some((e) => e.id === 'zero')).toBe(false);
     // A clean drawing keeps the old one-line summary.
@@ -316,7 +325,7 @@ describe('AUDIT and PREEXPORTAUDIT (RAPPORT 2.11, 2.12, §3 7.3, §4)', () => {
     expect(start.logs?.[0]).not.toMatch(/DB issue|open cut endpoint|Z-drift coord/);
   });
 
-  it('DXF import remembers flattened Z so the check is not blind for DXF files (2.12)', () => {
+  it('DXF import remembers flattened Z so the check is not blind for DXF files', () => {
     const dxf = ['0', 'SECTION', '2', 'ENTITIES',
       '0', 'LINE', '8', '0', '10', '0', '20', '0', '30', '0.4', '11', '100', '21', '0', '31', '0.4',
       '0', 'LINE', '8', '0', '10', '0', '20', '10', '30', '0', '11', '100', '21', '10', '31', '0',
@@ -329,7 +338,7 @@ describe('AUDIT and PREEXPORTAUDIT (RAPPORT 2.11, 2.12, §3 7.3, §4)', () => {
   });
 });
 
-describe('Tables are placed on the canvas with a ghost (RAPPORT §3 7.2)', () => {
+describe('Tables are placed on the canvas with a ghost', () => {
   it('PLACETABLE shows a ghost at the cursor and commits at the clicked (snapped) point', () => {
     const b = revB();
     const tbl = createCountTableEntity(b, { x: 0, y: 0 });
@@ -356,7 +365,7 @@ describe('Tables are placed on the canvas with a ghost (RAPPORT §3 7.2)', () =>
   });
 });
 
-describe('Client review page and markup import (§4 SHAREVIEWER / IMPORTREDLINES)', () => {
+describe('Client review page and markup import', () => {
   it('review page is offline, localized, asks for a name, avoids prompt() and includes visible trace layers', () => {
     const a = revA();
     a.traces = [{ id: 't1', name: 'Review 1', author: 'Reviewer', createdAt: '2026-12-07T00:00:00Z', visible: true, entities: [line(a, 'tr1', 0, 0, 10, 10)] }];
@@ -378,9 +387,183 @@ describe('Client review page and markup import (§4 SHAREVIEWER / IMPORTREDLINES
     expect(res.sourceDrawingName).toBe('Kitchen');
     expect(res.trace?.author).toBe('Kunde');
     const same = JSON.stringify({ format: 'Desk2D-Redlines', version: 1, drawingId: 'reimported', drawingName: a.name, author: 'Kunde', createdAt: '', notes: [], strokes: [] });
-    expect(importRedlinesToTrace(a, same).drawingMismatch).toBeUndefined();
+    // Same name but another id: still confirmed, flagged as "maybe another copy" (no comments → explained error).
+    expect(importRedlinesToTrace(a, same).error).toMatch(/no comments/);
+    const sameWithNote = JSON.stringify({ format: 'Desk2D-Redlines', version: 1, drawingId: 'reimported', drawingName: a.name, author: 'Kunde', createdAt: '', notes: [{ x: 0, y: 0, text: 'ok' }], strokes: [] });
+    const sameRes = importRedlinesToTrace(a, sameWithNote);
+    expect(sameRes.drawingMismatch).toBe(true);
+    expect(sameRes.sameNameOtherId).toBe(true);
+    const ownId = JSON.stringify({ format: 'Desk2D-Redlines', version: 1, drawingId: a.id.replace(/[^a-zA-Z0-9_-]/g, ''), author: 'Kunde', notes: [{ x: 0, y: 0, text: 'ok' }], strokes: [] });
+    expect(importRedlinesToTrace(a, ownId).drawingMismatch).toBeUndefined();
     const bad = importRedlinesToTrace(a, JSON.stringify({ format: 'Something', version: 3 }));
     expect(bad.trace).toBeNull();
     expect(bad.error).toMatch(/not a Desk2D markup file/);
+  });
+});
+
+describe('Council round 1 regressions', () => {
+  it('filtered compare views only keep the clouds of the changes that are still shown', () => {
+    const res = compareDrawings(revA(), revB(), 1e-6, { skipHiddenLayers: true, detectMoves: true });
+    expect(res.revClouds.length).toBeGreaterThan(0);
+    const dims = filterCompareResult(res, 'dimensions');
+    expect(dims.onlyInA.length + dims.onlyInB.length + (dims.moved?.length ?? 0)).toBe(0);
+    expect(dims.revClouds).toHaveLength(0);
+  });
+
+  it('draws objects of the other drawing with ITS block definitions, and swaps colours when this drawing is newer', () => {
+    const doc = revA();
+    doc.entities = [];
+    doc.camera = { x: 0, y: 0, zoom: 0.1 };
+    const other = revB();
+    // A block that was edited in the other revision: 1 line here, 3 separate lines there.
+    doc.blocks.TAVLE = { name: 'TAVLE', basePoint: { x: 0, y: 0 }, entities: [line(doc, 't0', -900, 0, 900, 0)] };
+    other.blocks.TAVLE = { name: 'TAVLE', basePoint: { x: 0, y: 0 }, entities: [line(other, 't1', -900, 0, 900, 0), line(other, 't2', -900, 300, 900, 300), line(other, 't3', -900, 600, 900, 600)] };
+    const board: InsertEntity = { ...makeBaseProps(other), id: 'board', type: 'insert', blockName: 'TAVLE', position: { x: 0, y: 0 }, scaleX: 1, scaleY: 1, rotation: 0 } as InsertEntity;
+    const base: RenderOverlayState = {
+      selectedIds: new Set(), hoveredId: null, hoveredGrip: null, activeGrip: null, previewEntities: [], rubberBands: [],
+      selectionBox: null, snap: null, cursorScreen: null, cursorWorld: null, basePoint: null, activeCommand: null,
+      theme: 'dark', showCrosshair: false,
+    };
+    const strokesFor = (compareOverlay: RenderOverlayState['compareOverlay']) => {
+      const strokes: string[] = [];
+      const state: Record<string, unknown> = { strokeStyle: '', fillStyle: '', lineWidth: 1, globalAlpha: 1, font: '12px sans-serif' };
+      const stack: Record<string, unknown>[] = [];
+      const ctx = new Proxy(state, {
+        get(t, p: string) {
+          if (p in t) return t[p];
+          if (p === 'save') return () => stack.push({ ...t });
+          if (p === 'restore') return () => Object.assign(t, stack.pop() ?? {});
+          if (p === 'stroke') return () => strokes.push(String(t.strokeStyle));
+          if (p === 'measureText') return (x: string) => ({ width: x.length * 6 });
+          if (p === 'createLinearGradient' || p === 'createRadialGradient') return () => ({ addColorStop: () => undefined });
+          if (p === 'getLineDash') return () => [];
+          return () => undefined;
+        },
+        set(t, p: string, v) { t[p] = v; return true; },
+      });
+      renderCadScene(ctx as unknown as CanvasRenderingContext2D, 800, 600, doc, { ...base, compareOverlay });
+      return strokes;
+    };
+    const greens = (s: string[]) => s.filter((c) => c === '#22c55e').length;
+    const withOwnDefs = greens(strokesFor({ onlyInA: [], onlyInB: [board], revClouds: [], comparedBlocks: other.blocks, comparedLayers: other.layers }));
+    const withLocalDefs = greens(strokesFor({ onlyInA: [], onlyInB: [board], revClouds: [] }));
+    expect(withOwnDefs).toBeGreaterThan(withLocalDefs); // drawn with the other drawing's (edited) definition
+    // This drawing is the newer one: its own objects are "added" (green), the other's "removed" (red).
+    const mine = chair(doc, 'mine', 0, 0);
+    const reds = (s: string[]) => s.filter((c) => c === '#ef4444').length;
+    const normal = strokesFor({ onlyInA: [mine], onlyInB: [], revClouds: [] });
+    const flipped = strokesFor({ onlyInA: [mine], onlyInB: [], revClouds: [], currentIsNewer: true });
+
+    expect(greens(flipped)).toBeGreaterThan(greens(normal));
+    expect(reds(flipped)).toBeLessThan(reds(normal));
+  });
+
+  it('copying from the other drawing brings nested blocks along and never overwrites a different local block', () => {
+    const target = revA();
+    const source = revB();
+    // Same name STOL but different geometry in the source, plus a nested block only the source has.
+    source.blocks.STOL = { ...source.blocks.STOL, entities: [line(source, 's2', 0, 0, 20, 0), { ...makeBaseProps(source), id: 'nest', type: 'insert', blockName: 'LEG', position: { x: 0, y: 0 }, scaleX: 1, scaleY: 1, rotation: 0 } as CadEntity] };
+    source.blocks.LEG = { name: 'LEG', basePoint: { x: 0, y: 0 }, entities: [line(source, 'l1', 0, 0, 0, 5)] };
+    const added = chair(source, 'newchair', 9000, 9000);
+    const res = importCompareEntitiesSafe(target, source, [added]);
+    expect(res.imported).toBe(1);
+    expect(res.renamedBlocks).toEqual([{ from: 'STOL', to: 'STOL_REV2' }]);
+    expect(res.doc.blocks.STOL).toBe(target.blocks.STOL); // local definition untouched
+    expect(res.doc.blocks.STOL_REV2.entities).toHaveLength(2);
+    expect(res.doc.blocks.LEG).toBeDefined();
+    const copied = res.doc.entities[res.doc.entities.length - 1] as InsertEntity;
+    expect(copied.blockName).toBe('STOL_REV2');
+    // An identical definition is simply reused.
+    const same = importCompareEntitiesSafe(revA(), revB(), [chair(revB(), 'x', 9000, 9000)]);
+    expect(same.renamedBlocks).toEqual([]);
+  });
+
+  it('only identical blocks on the same spot count as stacked copies (a rotated variant or other item number is kept)', () => {
+    const d = revA();
+    const rotated = { ...chair(d, 'rot', 1500, 1500), rotation: Math.PI / 2 };
+    const otherItem = chair(d, 'other', 1900, 1500, 'ST-200');
+    const exact = chair(d, 'exact', 2300, 1500);
+    d.entities.push(rotated, otherItem, exact);
+    const dups = countDrawingObjects(d).duplicates;
+    expect(dups.flatMap((g) => g.extraIds)).toEqual(['exact']);
+    const fixed = applyPreflightFix(d, 'deleteStackedCopies').doc;
+    expect(fixed.entities.some((e) => e.id === 'rot')).toBe(true);
+    expect(fixed.entities.some((e) => e.id === 'other')).toBe(true);
+    expect(fixed.entities.some((e) => e.id === 'exact')).toBe(false);
+  });
+
+  it('AUDIT deletes exactly the objects it listed, after the safe repairs', () => {
+    const b = revB();
+    // A repairable error (bad number) next to the zero-length line.
+    b.entities.push({ ...line(b, 'nan', 0, 0, Number.NaN, 5) });
+    const plan = planAudit(b);
+    expect(plan.repairs.length).toBeGreaterThan(0);
+    // After the repair the NaN line becomes zero-length → it is listed too, so the list matches what is deleted.
+    const listed = new Set(plan.deletions.map((d) => d.entityId));
+    const res = applyAuditPlan(plan);
+    expect(res.deleted).toBe(listed.size);
+    for (const id of listed) expect(res.doc.entities.some((e) => e.id === id)).toBe(false);
+    expect(res.doc.entities.length).toBe(b.entities.length - listed.size);
+    // The AUDIT command's confirm deletes the same ids and nothing else.
+    const start = startCommand('AUDIT', b, new Set());
+    expect(new Set(start.nextState!.entityIds)).toEqual(listed);
+    const repaired = start.docPatch ? start.docPatch(b) : b;
+    const del = handleCommandInput(start.nextState!, 'DELETE', repaired, null, 1);
+    expect(del.docPatch!(repaired).entities.length).toBe(repaired.entities.length - listed.size);
+  });
+
+  it('parts list: default attribute values join the same row, "one row per block" keeps attribute values, big lists say so', () => {
+    const d = revA();
+    d.blocks.STOL.attDefs = d.blocks.STOL.attDefs!.map((a) => (a.tag === 'VARENR' ? { ...a, defaultValue: 'ST-100' } : a));
+    const implicit = { ...chair(d, 'implicit', 100, 100), attributes: { BESKRIVELSE: 'Mødestol' } } as InsertEntity;
+    d.entities.push(implicit);
+    const bom = buildBom(d);
+    const stol = bom.rows.filter((r) => r.values.name === 'STOL');
+    expect(stol).toHaveLength(1);
+    expect(stol[0].values.qty).toBe(9);
+    expect(stol[0].values['attr:VARENR']).toBe('ST-100');
+    d.entities.push(chair(d, 'variant', 5000, 100, 'ST-200'));
+    const byBlock = buildBom(d, { groupBy: 'block' }).rows.find((r) => r.values.name === 'STOL')!;
+    expect(byBlock.values['attr:VARENR']).toBe('ST-100 / ST-200');
+    expect(byBlock.values['attr:BESKRIVELSE']).toBe('Mødestol');
+    // Stacked copies are flagged in the parts list too.
+    expect(buildBom(revB()).stackedCopyIds).toEqual(['dup']);
+    // Very long lists: the drawing table is capped (and the dialog says so); the CSV keeps every row.
+    const big = revA();
+    for (let i = 0; i < BOM_TABLE_MAX_ROWS + 5; i++) big.entities.push(chair(big, `c${i}x`, i * 600, 9000, `ST-${i}`));
+    const bigBom = buildBom(big);
+    expect(bigBom.rows.length).toBeGreaterThan(BOM_TABLE_MAX_ROWS);
+    expect(bomToTable(bigBom, ['name', 'qty'], big, { x: 0, y: 0 }).rows).toBe(BOM_TABLE_MAX_ROWS + 1);
+    expect(bomToCsv(bigBom, ['name', 'qty']).split('\r\n')).toHaveLength(bigBom.rows.length + 1);
+  });
+
+  it('pre-export check finds DXF height on MTEXT and classic POLYLINE vertices, and does not double count zero-length lines', () => {
+    const dxf = ['0', 'SECTION', '2', 'ENTITIES',
+      '0', 'MTEXT', '8', '0', '10', '0', '20', '0', '30', '2.5', '40', '10', '1', 'Note', '11', '1', '21', '0', '31', '0',
+      '0', 'POLYLINE', '8', '0', '66', '1', '10', '0', '20', '0', '30', '0', '70', '0',
+      '0', 'VERTEX', '8', '0', '10', '0', '20', '0', '30', '3',
+      '0', 'VERTEX', '8', '0', '10', '50', '20', '0', '30', '3',
+      '0', 'SEQEND', '8', '0',
+      '0', 'LINE', '8', '0', '10', '5', '20', '5', '30', '0', '11', '5', '21', '5', '31', '0',
+      '0', 'ENDSEC', '0', 'EOF'].join('\n');
+    const doc = parseDxf(dxf, 'zcases');
+    const cats = runPreExportCheck(doc);
+    const z = cats.find((c) => c.key === 'zDrift')!;
+    expect(z.count).toBe(2);
+    expect(z.fixLabel).toBe('Mark as checked'); // already flat in Desk2D: the button only clears the note
+    expect(cats.find((c) => c.key === 'zeroLength')!.count).toBe(1);
+    expect(cats.find((c) => c.key === 'database')!.count).toBe(0);
+  });
+
+  it('markup import refuses files without usable comments and reports skipped ones', () => {
+    const a = revA();
+    const junk = JSON.stringify({ format: 'Desk2D-Redlines', version: 1, author: 'Kunde', strokes: [{ points: [{ x: 1, y: 1 }] }], notes: [] });
+    const r1 = importRedlinesToTrace(a, junk);
+    expect(r1.trace).toBeNull();
+    expect(r1.error).toMatch(/could be used/);
+    const mixed = JSON.stringify({ format: 'Desk2D-Redlines', version: 1, author: 'Kunde', strokes: [{ points: [{ x: 1, y: 1 }] }], notes: [{ x: 0, y: 0, text: 'ok' }, { x: 0, y: 0, text: '  ' }] });
+    const r2 = importRedlinesToTrace(a, mixed);
+    expect(r2.importedCount).toBe(1);
+    expect(r2.skipped).toBe(2);
   });
 });

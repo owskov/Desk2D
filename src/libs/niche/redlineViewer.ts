@@ -68,7 +68,7 @@ function docWithVisibleTraces(doc: CadDocument): CadDocument {
  * FR-043: Export a standalone offline HTML review file with restrictive CSP and exact SVG CTM
  * world-coordinate projection (`svgEl.getScreenCTM().inverse()` -> `{ x: svgPt.x, y: -svgPt.y }`).
  * The page works with mouse and touch, speaks the reviewer's language (en/da/de/nl), asks for the
- * reviewer's name and saves `<drawing>_redlines_<name>_<date>.json`, so several reviewers never collide.
+ * reviewer's name and saves `<drawing>_redlines_<name>_<date>_<time>.json`, so several reviewers never collide.
  */
 export function exportShareableRedlineHtml(doc: CadDocument, title?: string): string {
   const safeTitle = (title ?? doc.name).replace(/[<>&"']/g, (c) => `&#${c.charCodeAt(0)};`);
@@ -90,6 +90,7 @@ export function exportShareableRedlineHtml(doc: CadDocument, title?: string): st
 <title>${safeTitle} — Desk2D Offline Review</title>
 <style>
   html,body{margin:0;height:100%;background:#0f172a;color:#e2e8f0;font-family:system-ui,sans-serif;overflow:hidden}
+  body{display:flex;flex-direction:column}
   header{display:flex;flex-wrap:wrap;gap:6px;align-items:center;padding:6px 10px;background:#1e293b;border-bottom:1px solid #334155}
   header strong{margin-right:6px}
   button,input{font:inherit;font-size:14px}
@@ -98,11 +99,12 @@ export function exportShareableRedlineHtml(doc: CadDocument, title?: string): st
   button.primary{background:#16a34a;border-color:#4ade80}
   input{background:#0f172a;color:#f8fafc;border:1px solid #475569;border-radius:4px;padding:6px 8px;min-height:20px}
   #help{flex-basis:100%;font-size:12px;color:#94a3b8}
-  #stage{position:relative;width:100%;height:calc(100% - 92px);overflow:hidden;touch-action:none}
+  #stage{position:relative;width:100%;flex:1;min-height:0;overflow:hidden;touch-action:none}
   #wrap{position:absolute;inset:0;transform-origin:0 0}
   svg{width:100%;height:100%;display:block}
   #overlay{position:absolute;inset:0;pointer-events:none}
-  #noteBox{position:absolute;display:none;gap:4px;background:#1e293b;border:1px solid #38bdf8;border-radius:6px;padding:6px;z-index:5}
+  #noteBox{position:absolute;display:none;flex-wrap:wrap;gap:4px;max-width:calc(100% - 16px);box-sizing:border-box;background:#1e293b;border:1px solid #38bdf8;border-radius:6px;padding:6px;z-index:5}
+  #noteBox input{flex:1 1 140px;min-width:0}
   #noteBox.open{display:flex}
   #zoomBtns{position:absolute;right:10px;bottom:10px;display:flex;flex-direction:column;gap:6px;z-index:4}
 </style>
@@ -178,8 +180,10 @@ export function exportShareableRedlineHtml(doc: CadDocument, title?: string): st
   function setMode(m){mode=m;closeNote();['Pan','Draw','Note'].forEach(function(k){$('btn'+k).className=(m===k.toLowerCase()?'active':'');});}
   function openNote(cx,cy,wpt){
     var r=stage.getBoundingClientRect(); pendingNote=wpt;
-    var box=$('noteBox'); box.style.left=Math.min(cx-r.left,r.width-260)+'px'; box.style.top=Math.max(0,cy-r.top-20)+'px';
-    box.className='open'; $('noteText').value=''; $('noteText').focus();
+    var box=$('noteBox'); box.className='open';
+    box.style.left=Math.max(8,Math.min(cx-r.left,r.width-box.offsetWidth-8))+'px';
+    box.style.top=Math.max(8,Math.min(cy-r.top-20,r.height-box.offsetHeight-8))+'px';
+    $('noteText').value=''; $('noteText').focus();
   }
   function closeNote(){pendingNote=null;$('noteBox').className='';}
   function commitNote(){
@@ -201,7 +205,7 @@ export function exportShareableRedlineHtml(doc: CadDocument, title?: string): st
     try{localStorage.setItem('desk2d-review-author',author);}catch(e){}
     var data={format:'Desk2D-Redlines',version:1,coordSpace:'cad-world-v1',drawingId:CFG.drawingId,drawingName:CFG.drawingName,author:author||'Reviewer',createdAt:new Date().toISOString(),notes:notes,strokes:strokes};
     var clean=function(s){return String(s).replace(/[^A-Za-z0-9_-]+/g,'_').replace(/^_+|_+$/g,'');};
-    var file=(clean(CFG.drawingName)||'drawing')+'_redlines_'+(clean(author)||'reviewer')+'_'+data.createdAt.slice(0,10)+'.json';
+    var file=(clean(CFG.drawingName)||'drawing')+'_redlines_'+(clean(author)||'reviewer')+'_'+data.createdAt.slice(0,16).replace('T','_').replace(':','')+'.json';
     var a=document.createElement('a'); a.href=URL.createObjectURL(new Blob([JSON.stringify(data,null,2)],{type:'application/json'}));
     a.download=file; a.click();
     $('help').textContent=T.saved+' ('+file+')';
@@ -239,6 +243,10 @@ export interface RedlineImportResult {
   drawingMismatch?: boolean;
   /** Drawing name recorded in the file (when present). */
   sourceDrawingName?: string;
+  /** The file has another drawing id but the same drawing name (e.g. the drawing was re-imported, or another copy). */
+  sameNameOtherId?: boolean;
+  /** Strokes/notes in the file that could not be used (damaged or empty) and were left out. */
+  skipped?: number;
 }
 
 /**
@@ -279,8 +287,9 @@ export function importRedlinesToTrace(
   const rawStrokes = Array.isArray(rec.strokes) ? rec.strokes.slice(0, 2000) : [];
   const rawNotes = Array.isArray(rec.notes) ? rec.notes.slice(0, 2000) : [];
 
+  let skipped = 0;
   for (const s of rawStrokes) {
-    if (!s || typeof s !== 'object' || !Array.isArray((s as Record<string, unknown>).points)) continue;
+    if (!s || typeof s !== 'object' || !Array.isArray((s as Record<string, unknown>).points)) { skipped++; continue; }
     const pts = ((s as Record<string, unknown>).points as unknown[])
       .slice(0, 5000)
       .filter((p): p is Point2D => Boolean(p && typeof p === 'object' && typeof (p as Point2D).x === 'number' && typeof (p as Point2D).y === 'number' && Number.isFinite((p as Point2D).x) && Number.isFinite((p as Point2D).y)));
@@ -293,12 +302,13 @@ export function importRedlinesToTrace(
         closed: false,
         vertices: pts.map((p) => ({ x: p.x, y: p.y })),
       });
-    }
+    } else skipped++;
   }
   for (const n of rawNotes) {
     if (!n || typeof n !== 'object') continue;
     const nr = n as Record<string, unknown>;
-    if (typeof nr.x !== 'number' || typeof nr.y !== 'number' || !Number.isFinite(nr.x) || !Number.isFinite(nr.y) || typeof nr.text !== 'string') {
+    if (typeof nr.x !== 'number' || typeof nr.y !== 'number' || !Number.isFinite(nr.x) || !Number.isFinite(nr.y) || typeof nr.text !== 'string' || !nr.text.trim()) {
+      skipped++;
       continue;
     }
     traceEntities.push({
@@ -314,6 +324,17 @@ export function importRedlinesToTrace(
     });
   }
 
+  skipped += Math.max(0, (Array.isArray(rec.strokes) ? rec.strokes.length : 0) - rawStrokes.length) + Math.max(0, (Array.isArray(rec.notes) ? rec.notes.length : 0) - rawNotes.length);
+  if (traceEntities.length === 0) {
+    return {
+      doc,
+      trace: null,
+      importedCount: 0,
+      error: skipped > 0
+        ? `None of the ${skipped} comment(s) in the file could be used (they are empty or damaged). Ask the reviewer to save the comments again.`
+        : 'The file contains no comments — the reviewer saved before drawing or writing anything.',
+    };
+  }
   const author = typeof rec.author === 'string' && rec.author.trim() ? rec.author.trim().slice(0, 80) : 'Reviewer';
   const trace: TraceOverlay = {
     id: createId(),
@@ -326,14 +347,18 @@ export function importRedlinesToTrace(
   const fileDrawingId = typeof rec.drawingId === 'string' ? rec.drawingId : '';
   const myId = doc.id.replace(/[^a-zA-Z0-9_-]/g, '');
   const fileDrawingName = typeof rec.drawingName === 'string' ? rec.drawingName : '';
-  // Drawings re-imported from DXF get a new internal id, so a matching drawing name also counts as the same drawing.
-  const drawingMismatch = Boolean(fileDrawingId) && fileDrawingId !== myId && (!fileDrawingName || fileDrawingName !== doc.name);
+  // A different drawing id is always confirmed by the user. With the same name it may be the same drawing
+  // re-imported (new internal id) or just another drawing with that name — the dialog says which case it is.
+  const drawingMismatch = Boolean(fileDrawingId) && fileDrawingId !== myId;
+  const sameNameOtherId = drawingMismatch && Boolean(fileDrawingName) && fileDrawingName === doc.name;
 
   return {
     doc: { ...doc, traces: [...(doc.traces ?? []), trace], ...(opts.activate ? { activeTraceId: trace.id } : {}) },
     trace,
     importedCount: traceEntities.length,
     ...(drawingMismatch ? { drawingMismatch } : {}),
+    ...(sameNameOtherId ? { sameNameOtherId } : {}),
+    ...(skipped > 0 ? { skipped } : {}),
     ...(typeof rec.drawingName === 'string' ? { sourceDrawingName: rec.drawingName.slice(0, 200) } : {}),
   };
 }
