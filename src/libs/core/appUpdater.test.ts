@@ -1038,4 +1038,56 @@ describe('appUpdater coordinator across Web, Tauri & Portable runtimes', () => {
     expect(invoke).not.toHaveBeenCalledWith('install_desktop_update', expect.anything());
     expect(getAppUpdateState().status).toBe('ready-to-restart');
   });
+
+  it('downgrades cleanly to manual download fallback if Rust reports WIX_INSTALL_CONFLICT', async () => {
+    const store = makeMemoryStorage();
+    writeAppUpdateMode('notify', store);
+
+    const invoke = vi.fn(async (cmd: string) => {
+      if (cmd === 'get_updater_capabilities') {
+        return {
+          configured: true,
+          inAppSupported: true,
+          platform: 'windows',
+          arch: 'x86_64',
+          bundleKind: 'nsis',
+          currentVersion: '1.0.0-beta.5',
+          runningInstanceCount: 1,
+          sameSessionInstanceCount: 1,
+          otherSessionInstanceCount: 0,
+          instanceProbeFailed: false,
+          otherInstancesRunning: false,
+        };
+      }
+      if (cmd === 'get_running_instance_count') {
+        return { totalCount: 1, sameSessionCount: 1, otherSessionCount: 0, probeFailed: false };
+      }
+      if (cmd === 'check_desktop_update') {
+        return { available: true, currentVersion: '1.0.0-beta.5', version: '1.0.0-beta.6' };
+      }
+      if (cmd === 'download_desktop_update') return { ok: true, version: '1.0.0-beta.6', bytes: 512 };
+      if (cmd === 'install_desktop_update') throw new Error('WIX_INSTALL_CONFLICT');
+      return null;
+    });
+
+    initAppUpdater({
+      currentVersion: '1.0.0-beta.5',
+      runtime: 'tauri',
+      platform: 'windows',
+      storage: store,
+      fetchFn: vi.fn().mockResolvedValue(makeJsonResponse(SAMPLE_MANIFEST)) as unknown as typeof fetch,
+      tauriInvoke: invoke,
+      startupDelayMs: Infinity,
+    });
+
+    setAppUpdateSafetyContext({ hasUnsavedWork: false, hasUserDrawingOpen: false });
+    await checkForAppUpdates({ manual: true });
+    expect(getAppUpdateState().updateSource).toBe('tauri-native');
+
+    const res = await applyAppUpdate();
+    expect(res.ok).toBe(false);
+    expect(getAppUpdateState().nativeInstallSupported).toBe(false);
+    expect(getAppUpdateState().updateSource).toBe('manifest-download');
+    expect(getAppUpdateState().status).toBe('available');
+  });
 });

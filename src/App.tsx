@@ -883,6 +883,9 @@ export const App: React.FC = () => {
   const selectedIds = currentTab.selectedIds;
 
   const getTabMutationBlockReason = useCallback((tab: DocTabState): string | null => {
+    if (getAppUpdateState().status === 'installing') {
+      return 'Desk2D update is currently installing — drawing edits are paused.';
+    }
     if (tab.beditSession) {
       return `Block Editor (BEDIT: ${tab.beditSession.blockName}) is active — save or close BEDIT before applying AI edits.`;
     }
@@ -1096,22 +1099,35 @@ export const App: React.FC = () => {
     syncSwUpdateToAppUpdater(swUpdate);
   }, [swUpdate]);
 
-  // Freeze all CAD keyboard/drawing mutations during the brief handoff while an update is installing
-  // (releases automatically if installation fails or a browser beforeunload prompt is cancelled).
-  useEffect(() => {
-    if (appUpdate.status !== 'installing') return;
-    const blockEvent = (e: Event) => {
+  // Permanent capture-phase input & file-drop freeze registered via useLayoutEffect (BEFORE child
+  // useEffect listeners such as CadCanvas's window keydown handler) so stopImmediatePropagation()
+  // blocks all keyboard, paste, and drag/drop mutations during the update install handoff.
+  const installingShieldRef = useRef<HTMLDivElement | null>(null);
+  useLayoutEffect(() => {
+    const blockDuringInstall = (e: Event) => {
+      if (getAppUpdateState().status !== 'installing') return;
       e.preventDefault();
-      e.stopPropagation();
+      e.stopImmediatePropagation();
     };
-    window.addEventListener('keydown', blockEvent, true);
-    window.addEventListener('keypress', blockEvent, true);
-    window.addEventListener('keyup', blockEvent, true);
+    window.addEventListener('keydown', blockDuringInstall, true);
+    window.addEventListener('keypress', blockDuringInstall, true);
+    window.addEventListener('keyup', blockDuringInstall, true);
+    window.addEventListener('paste', blockDuringInstall, true);
+    window.addEventListener('dragover', blockDuringInstall, true);
+    window.addEventListener('drop', blockDuringInstall, true);
     return () => {
-      window.removeEventListener('keydown', blockEvent, true);
-      window.removeEventListener('keypress', blockEvent, true);
-      window.removeEventListener('keyup', blockEvent, true);
+      window.removeEventListener('keydown', blockDuringInstall, true);
+      window.removeEventListener('keypress', blockDuringInstall, true);
+      window.removeEventListener('keyup', blockDuringInstall, true);
+      window.removeEventListener('paste', blockDuringInstall, true);
+      window.removeEventListener('dragover', blockDuringInstall, true);
+      window.removeEventListener('drop', blockDuringInstall, true);
     };
+  }, []);
+  useEffect(() => {
+    if (appUpdate.status === 'installing') {
+      installingShieldRef.current?.focus();
+    }
   }, [appUpdate.status]);
 
   const handleUpdateAppUpdateMode = useCallback((mode: AppUpdateMode) => {
@@ -1170,6 +1186,7 @@ export const App: React.FC = () => {
 
   const mutateTab = useCallback(
     (updater: (tab: DocTabState) => DocTabState) => {
+      if (getAppUpdateState().status === 'installing') return;
       setTabs((prev) => prev.map((t, i) => (i === safeIdx ? updater(t) : t)));
     },
     [safeIdx],
@@ -1227,6 +1244,10 @@ export const App: React.FC = () => {
         preFinalized?: boolean;
       },
     ) => {
+      if (getAppUpdateState().status === 'installing') {
+        opts?.onOutcome?.(false, true);
+        return;
+      }
       const reqId = ++commitSeqRef.current;
       const targetTabId = currentTab.tabId;
       pendingCallbacksRef.current.set(reqId, opts?.onOutcome);
@@ -2550,6 +2571,7 @@ export const App: React.FC = () => {
 
   const handleAttachImageFile = useCallback(
     (file: File) => {
+      if (getAppUpdateState().status === 'installing') return;
       if (doc.activeSpace !== 'model') {
         const layoutName = doc.layouts.find((l) => l.id === doc.activeSpace)?.name ?? 'Paper Space';
         appendLogs([
@@ -2559,10 +2581,12 @@ export const App: React.FC = () => {
       }
       const reader = new FileReader();
       reader.onload = () => {
+        if (getAppUpdateState().status === 'installing') return;
         const rawDataUrl = String(reader.result || '');
         if (!rawDataUrl) return;
         const img = new Image();
         img.onload = () => {
+          if (getAppUpdateState().status === 'installing') return;
           // Normalize WebP/GIF/BMP/SVG attachments to PNG data URLs so Vector PDF export embeds every browser-attached image!
           let finalDataUrl = rawDataUrl;
           if (!/^image\/(png|jpe?g)$/i.test(file.type) && img.naturalWidth > 0 && img.naturalHeight > 0) {
@@ -3261,9 +3285,11 @@ export const App: React.FC = () => {
 
   const handleImportPdfFile = useCallback(
     async (file: File) => {
+      if (getAppUpdateState().status === 'installing') return;
       try {
         appendLogs([`PDFIMPORT: Extracting vector paths & text from "${file.name}"...`]);
         const res = await importPdfToCadDocument(await file.arrayBuffer(), file.name);
+        if (getAppUpdateState().status === 'installing') return;
         const canvas = canvasRef.current;
         res.doc.camera = fitCameraForDoc(res.doc, canvas?.clientWidth || 900, canvas?.clientHeight || 600);
         setTabs((prev) => {
@@ -3282,9 +3308,11 @@ export const App: React.FC = () => {
 
   const handleAttachPdfUnderlay = useCallback(
     async (file: File) => {
+      if (getAppUpdateState().status === 'installing') return;
       try {
         appendLogs([`PDFATTACH: Parsing "${file.name}" for live PDF underlay...`]);
         const parsed = await parsePdfPagesForUnderlay(await file.arrayBuffer());
+        if (getAppUpdateState().status === 'installing') return;
         let attachedId = '';
         commitDocChange((d) => {
           const mmPerUnit =
@@ -4561,6 +4589,7 @@ export const App: React.FC = () => {
   // Open .dwg, .dxf, .pdf, .dwt, .f2d or dropped raster image
   const loadImportedFile = useCallback(
     async (file: File) => {
+      if (getAppUpdateState().status === 'installing') return;
       try {
         const lower = file.name.toLowerCase();
         if (!/\.(png|jpe?g|webp|gif|bmp)$/i.test(lower)) {
@@ -4594,6 +4623,7 @@ export const App: React.FC = () => {
         }
         if (lower.endsWith('.svg')) {
           const svgText = await file.text();
+          if (getAppUpdateState().status === 'installing') return;
           const res = importSvgToCadDocument(svgText, file.name.replace(/\.svg$/i, ''), {
             targetUnits: doc.settings.units,
           });
@@ -4686,6 +4716,7 @@ export const App: React.FC = () => {
         }
         const canvas = canvasRef.current;
         opened.camera = fitCameraForDoc(opened, canvas?.clientWidth || 900, canvas?.clientHeight || 600);
+        if (getAppUpdateState().status === 'installing') return;
         setTabs((prev) => {
           const next = [...prev, makeFreshTab(opened, file.name)];
           setActiveTabIdx(next.length - 1);
@@ -5875,12 +5906,20 @@ export const App: React.FC = () => {
       className="cad-app"
       data-theme={theme}
       onDragEnter={(e) => {
+        if (getAppUpdateState().status === 'installing') {
+          e.preventDefault();
+          return;
+        }
         if (dialog === 'nesting' || !hasFileDragPayload(e.dataTransfer)) return;
         e.preventDefault();
         fileDragDepthRef.current += 1;
         setIsFileDragActive(true);
       }}
       onDragOver={(e) => {
+        if (getAppUpdateState().status === 'installing') {
+          e.preventDefault();
+          return;
+        }
         if (dialog === 'nesting' || !hasFileDragPayload(e.dataTransfer)) return;
         e.preventDefault();
         if (e.dataTransfer) e.dataTransfer.dropEffect = 'copy';
@@ -5891,6 +5930,12 @@ export const App: React.FC = () => {
         if (fileDragDepthRef.current === 0) setIsFileDragActive(false);
       }}
       onDrop={(e) => {
+        if (getAppUpdateState().status === 'installing') {
+          e.preventDefault();
+          fileDragDepthRef.current = 0;
+          setIsFileDragActive(false);
+          return;
+        }
         if (dialog === 'nesting') return;
         e.preventDefault();
         fileDragDepthRef.current = 0;
@@ -7215,13 +7260,24 @@ export const App: React.FC = () => {
       />
       {appUpdate.status === 'installing' && (
         <div
+          ref={installingShieldRef}
           className="update-installing-shield"
           role="alertdialog"
           aria-modal="true"
+          aria-labelledby="update-installing-title"
           aria-live="assertive"
+          tabIndex={-1}
           data-testid="update-installing-lock"
+          onDragOver={(e) => {
+            e.preventDefault();
+            e.stopPropagation();
+          }}
+          onDrop={(e) => {
+            e.preventDefault();
+            e.stopPropagation();
+          }}
         >
-          <div className="update-installing-card">
+          <div id="update-installing-title" className="update-installing-card">
             {tUi('update.dialog.installing', uiLang)}
           </div>
         </div>

@@ -971,6 +971,19 @@ async function runNativeAutoDownloadAndMaybeInstall(version: string): Promise<vo
     // Reset guard so manual retry or subsequent auto attempt is never permanently blocked.
     autoDownloadTriggeredVersion = null;
     const rawMsg = err instanceof Error ? err.message : String(err ?? '');
+    if (rawMsg.includes('WIX_INSTALL_CONFLICT')) {
+      patchState({
+        status: 'available',
+        nativeInstallSupported: false,
+        updateSource: 'manifest-download',
+        downloadProgress: null,
+        autoUpdateDeferredReason: null,
+        error: null,
+        errorPhase: null,
+        errorCode: null,
+      });
+      return;
+    }
     if (
       rawMsg.includes('OTHER_INSTANCES_RUNNING') ||
       rawMsg.includes('OTHER_SESSIONS_RUNNING') ||
@@ -1758,6 +1771,19 @@ export async function applyAppUpdate(options?: ApplyAppUpdateOptions): Promise<A
       } catch (err) {
         if (pollId) clearInterval(pollId);
         const msg = err instanceof Error ? err.message : String(err ?? 'Update installation failed.');
+        if (msg.includes('WIX_INSTALL_CONFLICT')) {
+          patchState({
+            status: 'available',
+            nativeInstallSupported: false,
+            updateSource: 'manifest-download',
+            downloadProgress: null,
+            autoUpdateDeferredReason: null,
+            error: null,
+            errorPhase: null,
+            errorCode: null,
+          });
+          return { ok: false, action: 'noop', error: msg };
+        }
         if (
           msg.includes('OTHER_INSTANCES_RUNNING') ||
           msg.includes('OTHER_SESSIONS_RUNNING') ||

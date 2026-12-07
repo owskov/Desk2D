@@ -5,21 +5,52 @@
 !macro NSIS_HOOK_PREINSTALL
   ; During in-app /UPDATE upgrades, NEVER let Tauri's CheckIfAppIsRunning invoke
   ; Restart Manager RmForceShutdown on a sibling Desk2D window or RDS session that
-  ; opened after Desk2D's pre-install process snapshot. Wait briefly (up to 3s) for
-  ; the exiting parent desk2d.exe to release its kernel image lock, then ABORT safely
-  ; if $INSTDIR\desk2d.exe is still locked by any running process in any session.
+  ; opened after Desk2D's pre-install process snapshot.
+  ;
+  ; TOCTOU-free Lock -> Rename -> Re-lock protocol:
+  ; 1. Poll up to 3s (12x250ms) for an exclusive write handle on $INSTDIR\desk2d.exe.
+  ;    Any running desk2d.exe in any Windows/RDS session holds an image lock and makes
+  ;    CreateFileW(..., dwShareMode=0) fail -> abort safely without killing anything.
+  ; 2. Atomically move $INSTDIR\desk2d.exe -> $INSTDIR\desk2d.exe.preupdate, then
+  ;    immediately re-verify an exclusive write handle on .preupdate (rolling back the
+  ;    rename and aborting if another process snuck in during the microsecond gap).
+  ; 3. With $INSTDIR\desk2d.exe absent from disk, no new instance can launch before
+  ;    CheckIfAppIsRunning runs (RmGetList sees 0 processes -> RmForceShutdown unreachable).
+  ;    Tauri's File directive immediately installs the new desk2d.exe, and
+  ;    NSIS_HOOK_POSTINSTALL cleans up $INSTDIR\desk2d.exe.preupdate.
   StrCmp $UpdateMode 1 0 desk2d_preinstall_done
   IfFileExists "$INSTDIR\desk2d.exe" 0 desk2d_preinstall_done
 
+  Push $0
+  Push $1
+  Push $2
   StrCpy $1 0
+  StrCpy $2 0
 desk2d_preinstall_wait_loop:
-  ; GENERIC_WRITE (0x40000000), dwShareMode=0 (exclusive), OPEN_EXISTING (3)
-  System::Call 'kernel32::CreateFileW(w "$INSTDIR\desk2d.exe", i 0x40000000, i 0, p 0, i 3, i 0, p 0) p .r0'
+  ; GENERIC_WRITE (0x40000000), dwShareMode=0 (exclusive), OPEN_EXISTING (3); ?e pushes GetLastError()
+  System::Call 'kernel32::CreateFileW(w "$INSTDIR\desk2d.exe", i 0x40000000, i 0, p 0, i 3, i 0, p 0) p .r0 ?e'
+  Pop $2
   IntCmp $0 -1 desk2d_preinstall_locked
   IntCmp $0 0 desk2d_preinstall_locked
   System::Call 'kernel32::CloseHandle(p r0)'
-  Goto desk2d_preinstall_done
 
+  ; Clear any leftover .preupdate file from a previously interrupted run, then move desk2d.exe aside.
+  Delete "$INSTDIR\desk2d.exe.preupdate"
+  ClearErrors
+  Rename "$INSTDIR\desk2d.exe" "$INSTDIR\desk2d.exe.preupdate"
+  IfErrors desk2d_preinstall_locked
+
+  ; Re-verify exclusive lock on the moved binary; if a process opened it in the microsecond gap,
+  ; restore desk2d.exe and retry/abort rather than entering CheckIfAppIsRunning.
+  System::Call 'kernel32::CreateFileW(w "$INSTDIR\desk2d.exe.preupdate", i 0x40000000, i 0, p 0, i 3, i 0, p 0) p .r0 ?e'
+  Pop $2
+  IntCmp $0 -1 desk2d_preinstall_rollback
+  IntCmp $0 0 desk2d_preinstall_rollback
+  System::Call 'kernel32::CloseHandle(p r0)'
+  Goto desk2d_preinstall_pop_done
+
+desk2d_preinstall_rollback:
+  Rename "$INSTDIR\desk2d.exe.preupdate" "$INSTDIR\desk2d.exe"
 desk2d_preinstall_locked:
   IntOp $1 $1 + 1
   IntCmp $1 12 desk2d_preinstall_abort
@@ -27,15 +58,34 @@ desk2d_preinstall_locked:
   Goto desk2d_preinstall_wait_loop
 
 desk2d_preinstall_abort:
-  IfSilent +2
+  IntCmp $2 5 desk2d_preinstall_access_denied
+  IfSilent desk2d_preinstall_abort_pop
   MessageBox MB_OK|MB_ICONEXCLAMATION \
     "Another Desk2D window or user session is still running.$\r$\n$\r$\nThe update was cancelled safely so no open CAD drawing is force-closed. Please close all other Desk2D windows and try again."
+  Goto desk2d_preinstall_abort_pop
+
+desk2d_preinstall_access_denied:
+  IfSilent desk2d_preinstall_abort_pop
+  MessageBox MB_OK|MB_ICONEXCLAMATION \
+    "Desk2D could not lock its installation folder for updating (access denied).$\r$\n$\r$\nThe update was cancelled safely without closing any open drawings. Please re-run the installer with permission to update this folder."
+
+desk2d_preinstall_abort_pop:
+  Pop $2
+  Pop $1
+  Pop $0
   Abort
 
+desk2d_preinstall_pop_done:
+  Pop $2
+  Pop $1
+  Pop $0
 desk2d_preinstall_done:
 !macroend
 
 !macro NSIS_HOOK_POSTINSTALL
+  ; Clean up temporary previous-binary backup moved aside during NSIS_HOOK_PREINSTALL /UPDATE lock.
+  Delete "$INSTDIR\desk2d.exe.preupdate"
+
   ; 1. Register Desk2D Windows Default Apps Capabilities & ProgIDs under SHCTX
   ;    (HKCU for per-user installs, HKLM for all-users installs).
   ;    This ensures "Open with -> Desk2D" and Windows Settings -> Default Apps

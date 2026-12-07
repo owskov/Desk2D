@@ -402,10 +402,11 @@ impl DesktopUpdaterState {
     fn new(configured: bool, current_version: String) -> Self {
         let (bundle_kind, bundle_supports_in_app) = detect_desktop_bundle_kind();
         let probe = probe_running_desk2d_instances();
+        let wix_conflict = win_assoc::has_conflicting_wix_msi_install();
         Self {
             capabilities: DesktopUpdaterCapabilities {
                 configured,
-                in_app_supported: configured && bundle_supports_in_app,
+                in_app_supported: configured && bundle_supports_in_app && !wix_conflict,
                 platform: std::env::consts::OS.to_string(),
                 arch: std::env::consts::ARCH.to_string(),
                 bundle_kind: bundle_kind.to_string(),
@@ -453,9 +454,13 @@ mod win_assoc {
     const KEY_READ: REGSAM = 0x0002_0019;
     const KEY_WRITE: REGSAM = 0x0002_0006;
     const KEY_SET_VALUE: REGSAM = 0x0002;
+    const KEY_WOW64_64KEY: REGSAM = 0x0100;
+    const KEY_WOW64_32KEY: REGSAM = 0x0200;
     const REG_SZ: DWORD = 1;
     const REG_EXPAND_SZ: DWORD = 2;
     const ERROR_SUCCESS: LSTATUS = 0;
+    const ERROR_FILE_NOT_FOUND: LSTATUS = 2;
+    const ERROR_NO_MORE_ITEMS: LSTATUS = 259;
     const SHCNE_ASSOCCHANGED: i32 = 0x0800_0000;
     const SHCNF_IDLIST: u32 = 0x0000;
     const SW_SHOWNORMAL: i32 = 1;
@@ -541,6 +546,17 @@ mod win_assoc {
 
         fn RegDeleteValueW(hkey: HKEY, value_name: *const u16) -> LSTATUS;
 
+        fn RegEnumKeyExW(
+            hkey: HKEY,
+            dw_index: DWORD,
+            lp_name: *mut u16,
+            lpcch_name: *mut DWORD,
+            lp_reserved: *mut DWORD,
+            lp_class: *mut u16,
+            lpcch_class: *mut DWORD,
+            lpft_last_write_time: *mut core::ffi::c_void,
+        ) -> LSTATUS;
+
         fn RegCloseKey(hkey: HKEY) -> LSTATUS;
     }
 
@@ -582,9 +598,18 @@ mod win_assoc {
     }
 
     fn reg_read_string(root: HKEY, subkey: &str, value_name: Option<&str>) -> Option<String> {
+        reg_read_string_with_sam(root, subkey, value_name, KEY_READ)
+    }
+
+    fn reg_read_string_with_sam(
+        root: HKEY,
+        subkey: &str,
+        value_name: Option<&str>,
+        sam: REGSAM,
+    ) -> Option<String> {
         let sub_w = to_wide(subkey);
         let mut hkey: HKEY = 0;
-        let rc = unsafe { RegOpenKeyExW(root, sub_w.as_ptr(), 0, KEY_READ, &mut hkey) };
+        let rc = unsafe { RegOpenKeyExW(root, sub_w.as_ptr(), 0, sam, &mut hkey) };
         if rc != ERROR_SUCCESS {
             return None;
         }
@@ -728,6 +753,83 @@ mod win_assoc {
             )
         };
         rc2 > 32
+    }
+
+    /// Detects whether a Desk2D WiX/MSI installation is registered under HKLM Uninstall
+    /// (matching Tauri NSIS `reinstall.nsh`'s `FindWixInstall`). When present, NSIS `/UPDATE`
+    /// would run `msiexec` in `PageLeaveReinstall` before `NSIS_HOOK_PREINSTALL`, so we disable
+    /// in-app NSIS upgrades and fall back cleanly to manual download.
+    pub fn has_conflicting_wix_msi_install() -> bool {
+        const UNINSTALL_ROOT: &str = "Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall";
+        const MAX_SCAN_KEYS: DWORD = 16_384;
+        let root_w = to_wide(UNINSTALL_ROOT);
+
+        for view_flag in [KEY_WOW64_64KEY, KEY_WOW64_32KEY] {
+            let sam = KEY_READ | view_flag;
+            let mut hroot: HKEY = 0;
+            let rc = unsafe { RegOpenKeyExW(HKEY_LOCAL_MACHINE, root_w.as_ptr(), 0, sam, &mut hroot) };
+            if rc == ERROR_FILE_NOT_FOUND {
+                continue;
+            }
+            if rc != ERROR_SUCCESS {
+                // Fail closed if the HKLM Uninstall hive cannot be inspected.
+                return true;
+            }
+
+            let mut found = false;
+            let mut name_buf = [0u16; 512];
+            for idx in 0..MAX_SCAN_KEYS {
+                let mut name_len: DWORD = name_buf.len() as DWORD;
+                let enum_rc = unsafe {
+                    RegEnumKeyExW(
+                        hroot,
+                        idx,
+                        name_buf.as_mut_ptr(),
+                        &mut name_len,
+                        ptr::null_mut(),
+                        ptr::null_mut(),
+                        ptr::null_mut(),
+                        ptr::null_mut(),
+                    )
+                };
+                if enum_rc == ERROR_NO_MORE_ITEMS {
+                    break;
+                }
+                if enum_rc != ERROR_SUCCESS {
+                    continue;
+                }
+                let sub_name = String::from_utf16_lossy(&name_buf[..name_len as usize]);
+                let full_subkey = format!("{UNINSTALL_ROOT}\\{sub_name}");
+                let display_name = reg_read_string_with_sam(
+                    HKEY_LOCAL_MACHINE,
+                    &full_subkey,
+                    Some("DisplayName"),
+                    sam,
+                )
+                .unwrap_or_default();
+                if !display_name.trim().eq_ignore_ascii_case("Desk2D") {
+                    continue;
+                }
+                let uninstall_str = reg_read_string_with_sam(
+                    HKEY_LOCAL_MACHINE,
+                    &full_subkey,
+                    Some("UninstallString"),
+                    sam,
+                )
+                .unwrap_or_default();
+                if uninstall_str.to_ascii_lowercase().contains("msiexec") {
+                    found = true;
+                    break;
+                }
+            }
+            unsafe {
+                RegCloseKey(hroot);
+            }
+            if found {
+                return true;
+            }
+        }
+        false
     }
 
     pub fn open_external_url_shell(url: &str) -> bool {
@@ -1062,6 +1164,10 @@ mod win_assoc {
         false
     }
 
+    pub fn has_conflicting_wix_msi_install() -> bool {
+        false
+    }
+
     pub fn open_external_url_shell(url: &str) -> bool {
         #[cfg(target_os = "macos")]
         let cmd = "open";
@@ -1187,6 +1293,9 @@ fn open_external_url(url: String) -> bool {
 #[tauri::command]
 fn get_updater_capabilities(state: State<'_, DesktopUpdaterState>) -> DesktopUpdaterCapabilities {
     let mut caps = state.capabilities.clone();
+    if caps.in_app_supported && win_assoc::has_conflicting_wix_msi_install() {
+        caps.in_app_supported = false;
+    }
     let probe = probe_running_desk2d_instances();
     caps.running_instance_count = probe.total_count;
     caps.same_session_instance_count = probe.same_session_count;
@@ -1445,6 +1554,10 @@ async fn install_desktop_update(
         return Err("In-app updater is not enabled for this build.".to_string());
     }
 
+    if win_assoc::has_conflicting_wix_msi_install() {
+        return Err("WIX_INSTALL_CONFLICT".to_string());
+    }
+
     if let Some(block_code) = probe_running_desk2d_instances().blocks_in_app_install() {
         return Err(block_code.to_string());
     }
@@ -1538,8 +1651,17 @@ async fn install_desktop_update(
             }
         };
 
-        // Re-check running Desk2D instances RIGHT BEFORE update.install() (fail-closed if another
-        // Desk2D window or RDS session opened during download or if the process snapshot fails).
+        // Re-check WiX conflict and running Desk2D instances RIGHT BEFORE update.install() (fail-closed if
+        // an MSI install or another Desk2D window/RDS session appeared during download or if the snapshot fails).
+        if win_assoc::has_conflicting_wix_msi_install() {
+            if let Ok(mut bytes_guard) = state.downloaded_bytes.lock() {
+                *bytes_guard = Some((version, bytes));
+            }
+            if let Ok(mut guard) = state.pending_update.lock() {
+                *guard = Some(update);
+            }
+            return Err("WIX_INSTALL_CONFLICT".to_string());
+        }
         if let Some(block_code) = probe_running_desk2d_instances().blocks_in_app_install() {
             if let Ok(mut bytes_guard) = state.downloaded_bytes.lock() {
                 *bytes_guard = Some((version, bytes));
