@@ -2,7 +2,8 @@
  * Synthetic two-revision meeting-room drawing for the `compare_data_qa` workflow tests (Suite 08).
  * Own geometry only (public domain, generated at runtime — no third-party CAD data).
  *
- * rev A: walls, table block BORD, 8 chairs (block STOL with attributes VARENR / BESKRIVELSE), a plant (PLANTE).
+ * rev A: walls, table block BORD, 8 chairs (block STOL with attributes VARENR / BESKRIVELSE),
+ * a plant (PLANTE) and a cabinet (SKAB) removed in rev B.
  * rev B: plant moved, 2 extra chairs at the table ends, a whiteboard (block TAVLE exists only in rev B), plus typical "dirty" things:
  *        one chair pasted twice on the same spot, a zero-length line, a line with Z = 0.4 and a helper line on a
  *        layer that is switched off.
@@ -32,6 +33,7 @@ export function makeMeetingRoomDxf(rev) {
   block('BORD', () => { lw([[-1200, -500], [1200, -500], [1200, 500], [-1200, 500]]); attdef('VARENR', 'BD-240'); attdef('BESKRIVELSE', 'Table 2400 x 1000'); });
   block('PLANTE', () => { ci(0, 0, 250); ci(0, 0, 120); attdef('VARENR', 'PL-01'); attdef('BESKRIVELSE', 'Plant'); });
   if (B) block('TAVLE', () => { lw([[-900, -40], [900, -40], [900, 40], [-900, 40]]); attdef('VARENR', 'WB-180'); attdef('BESKRIVELSE', 'Whiteboard 1800'); });
+  else block('SKAB', () => lw([[-250, -150], [250, -150], [250, 150], [-250, 150]]));
   g(0, 'ENDSEC');
 
   g(0, 'SECTION'); g(2, 'ENTITIES');
@@ -39,9 +41,9 @@ export function makeMeetingRoomDxf(rev) {
   lw([[1500, 150], [5850, 150], [5850, 3850], [150, 3850], [150, 150], [600, 150]], false, 'WALLS');
   ln(600, 0, 600, 150, 'WALLS'); ln(1500, 0, 1500, 150, 'WALLS');
   const insert = (name, x, y, rot, attrs) => {
-    g(0, 'INSERT'); g(8, 'FURNITURE'); g(66, 1); g(2, name); g(10, x); g(20, y); g(30, 0); g(41, 1); g(42, 1); g(43, 1); g(50, rot);
+    g(0, 'INSERT'); g(8, 'FURNITURE'); g(66, attrs.length ? 1 : 0); g(2, name); g(10, x); g(20, y); g(30, 0); g(41, 1); g(42, 1); g(43, 1); g(50, rot);
     for (const [tag, val] of attrs) { g(0, 'ATTRIB'); g(8, 'FURNITURE'); g(10, x); g(20, y); g(30, 0); g(40, 60); g(1, val); g(2, tag); g(70, 1); }
-    g(0, 'SEQEND'); g(8, 'FURNITURE');
+    if (attrs.length) { g(0, 'SEQEND'); g(8, 'FURNITURE'); }
   };
   const STOL = [['VARENR', 'ST-100'], ['BESKRIVELSE', 'Conference chair']];
   insert('BORD', 3000, 2000, 0, [['VARENR', 'BD-240'], ['BESKRIVELSE', 'Table 2400 x 1000']]);
@@ -53,6 +55,7 @@ export function makeMeetingRoomDxf(rev) {
     insert('TAVLE', 3000, 3790, 0, [['VARENR', 'WB-180'], ['BESKRIVELSE', 'Whiteboard 1800']]);
   } else {
     insert('PLANTE', 5450, 3450, 0, [['VARENR', 'PL-01'], ['BESKRIVELSE', 'Plant']]);
+    insert('SKAB', 4550, 3400, 0, []);
   }
   g(0, 'TEXT'); g(8, 'TEXT'); g(10, 400); g(20, 3450); g(30, 0); g(40, 180); g(1, B ? 'MEETING ROOM rev B' : 'MEETING ROOM rev A');
   if (B) {

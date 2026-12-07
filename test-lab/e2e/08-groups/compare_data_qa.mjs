@@ -107,7 +107,7 @@ export default {
         await page.waitForSelector('[data-testid="compare-results-panel"]', { timeout: 4000 });
         await noModal();
         const n = async (k) => Number(await page.locator(`[data-testid="compare-count-${k}"]`).innerText());
-        assert((await n('removed')) === 1 && (await n('added')) === 7 && (await n('moved')) === 1,
+        assert((await n('removed')) === 2 && (await n('added')) === 7 && (await n('moved')) === 1,
           `Unexpected counts removed=${await n('removed')} added=${await n('added')} moved=${await n('moved')}`);
         const card = await page.locator('[data-testid="compare-results-panel"]').boundingBox();
         for (const [x, y] of [[5450, 3450], [5450, 550], [3000, 3790]]) {
@@ -117,6 +117,7 @@ export default {
         await waitRaf(page);
         await capture('01-dwgcompare');
         assert(await canvasInkAt(3000, 3830, [34, 197, 94]) > 0, 'New whiteboard block outline is missing its green highlight');
+        assert(await canvasInkAt(4550, 3550, [180, 62, 70], 4, 'scene', 65) > 0, 'Removed cabinet block outline is missing its red highlight');
         assert(await canvasInkAt(5570, 550, [59, 130, 246]) > 0, 'New plant outline is missing its blue move highlight');
         assert(await canvasInkAt(2750, 2000, [34, 197, 94]) === 0, 'Hidden guide line is visible in the overlay');
         // Filter: Text shows only the title text change; Dimensions shows none.
@@ -133,7 +134,7 @@ export default {
         // Same separator as Excel on this computer expects (';' where decimals use a comma).
         const cs = await page.evaluate(() => ((1.5).toLocaleString().includes(',') ? ';' : ','));
         const row = (...cells) => cells.join(cs);
-        assert(csv.replace(/^﻿/, '').startsWith(row('Status', 'Type')) && csv.includes(row('MOVED', 'Block', 'PLANTE')) && csv.includes(row('ADDED', 'Block', 'TAVLE')) && csv.includes(row('REMOVED', 'Text', 'MEETING ROOM rev A')), `Compare CSV content wrong: ${csv.slice(0, 300)}`);
+        assert(csv.replace(/^﻿/, '').startsWith(row('Status', 'Type')) && csv.includes(row('MOVED', 'Block', 'PLANTE')) && csv.includes(row('ADDED', 'Block', 'TAVLE')) && csv.includes(row('REMOVED', 'Block', 'SKAB')) && csv.includes(row('REMOVED', 'Text', 'MEETING ROOM rev A')), `Compare CSV content wrong: ${csv.slice(0, 300)}`);
         // Copy added objects: confirmation is bound to the list (a filter change resets it), duplicates/zero-length skipped.
         await panel.locator('button', { hasText: /^Copy 7 added object/ }).click();
         assert(await panel.locator('[aria-label="Confirm import"]').isVisible(), 'No confirmation before copying');
@@ -149,7 +150,7 @@ export default {
         assert(Boolean(after.blocks.TAVLE), 'Block TAVLE (only in rev B) was not copied with the whiteboard');
         await undo();
         assert((await getActiveDoc(page)).entities.length === before, 'Ctrl+Z did not undo the copy');
-        return 'Auto-target + older guess, 1/7/1 counts, card beside changes, Text/Dimensions filters, CSV, bound confirm, 5 copied + TAVLE block, undo';
+        return 'Auto-target, 2/7/1 counts, visible red/green/blue block outlines, filters, CSV, bound confirm, 5 copied + TAVLE block, undo';
       });
 
       await recordStep('DWG Compare', 'Compare again… from the newer drawing', 'Direction', async () => {
@@ -160,11 +161,11 @@ export default {
         await page.waitForSelector('[data-testid="compare-results-panel"]', { timeout: 4000 });
         const added = Number(await page.locator('[data-testid="compare-count-added"]').innerText());
         const removed = Number(await page.locator('[data-testid="compare-count-removed"]').innerText());
-        assert(added === 7 && removed === 1, `Direction not followed from the newer drawing: added=${added} removed=${removed}`);
+        assert(added === 7 && removed === 2, `Direction not followed from the newer drawing: added=${added} removed=${removed}`);
         await page.locator('[data-testid="compare-results-panel"] [aria-label="Clear compare result"]').click();
         await waitRaf(page);
         assert((await page.locator('[data-testid="compare-results-panel"]').count()) === 0, 'Clear did not remove the result card');
-        return 'From rev B the same changes read as 7 added / 1 removed; ✕ clears the overlay';
+        return 'From rev B the same changes read as 7 added / 2 removed; ✕ clears the overlay';
       });
 
       // ------------------------------------------------------------------ AUDIT (rev B has a zero-length line)
