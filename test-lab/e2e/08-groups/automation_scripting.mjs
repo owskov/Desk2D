@@ -77,9 +77,12 @@ export default {
     };
     const selectAt = async (points) => {
       await canvasEsc();
+      // Wait for each state change instead of assuming one frame is enough (heavy machine load).
+      await page.waitForFunction(() => (window.__DESK2D_TEST__.getStateSummary().selectionIds?.length ?? 0) === 0, null, { timeout: 3000 }).catch(() => undefined);
       for (let i = 0; i < points.length; i++) {
         const p = await worldToPagePoint(page, points[i][0], points[i][1]);
         await page.mouse.click(p.x, p.y, i === 0 ? {} : { modifiers: ['Shift'] });
+        await page.waitForFunction((want) => (window.__DESK2D_TEST__.getStateSummary().selectionIds?.length ?? -1) === want, i + 1, { timeout: 3000 }).catch(() => undefined);
         await raf(page);
       }
       const n = await page.evaluate(() => window.__DESK2D_TEST__.getStateSummary().selectionIds?.length ?? -1);
