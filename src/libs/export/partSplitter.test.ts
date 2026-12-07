@@ -162,11 +162,24 @@ describe('Split Parts Studio Engine (SPLITPARTS)', () => {
     ['Pos 101 S355 8mm Bukkes', '101', 'Bukkes'],
     ['Pos 7 Afgrates', '7', 'Afgrates'],
     ['Pos 4 Laser cut 2 stk', '4', 'Laser cut'],
+    ['Pos.101 Bundplade S355 8mm 4 stk Bukkes', '101 Bundplade', 'Bukkes'],
   ])('handles the name and process text in %s', (label, partName, remainder) => {
     const doc = createBlankDocument('One part', 'mm');
     addRect(doc, 0, 0, 120, 80);
     addText(doc, 5, -18, label);
     expect(analyzeSplitParts(doc, createDefaultSplitProfile()).parts[0].parsed).toMatchObject({ partName, remainder });
+  });
+
+  it.each([
+    ['Mat: S355,Pos 101', { material: 'S355' }],
+    ['S355 8mm Pos 101', { material: 'S355', thickness: '8mm' }],
+    ['4 stk Pos 101', { quantity: 4, quantityMatched: true }],
+  ])('retains metadata in %s before the position identifier', (label, metadata) => {
+    const doc = createBlankDocument('One part', 'mm');
+    addRect(doc, 0, 0, 120, 80);
+    addText(doc, 5, -18, label);
+    const part = analyzeSplitParts(doc, createDefaultSplitProfile()).parts[0];
+    expect(part.parsed).toMatchObject({ partName: '101', ...metadata });
   });
 
   it('splits a multi-part customer sheet with holes, chained lines, and DK/EN/DE material+qty text', () => {

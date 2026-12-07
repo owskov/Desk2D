@@ -561,7 +561,7 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
     setCustomProfiles(next);
     writeCustomSplitProfiles(next);
     setSelectedProfileId(BUILTIN_SPLIT_PROFILES[0].id);
-    setProfile(createDefaultSplitProfile(da ? ';' : ','));
+    setProfile(createDefaultSplitProfile());
     setStatusNotice({
       level: 'info',
       text: da ? `Slettede profil "${cur.name}".` : `Deleted profile "${cur.name}".`,

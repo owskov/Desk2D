@@ -414,6 +414,8 @@ export default {
         );
         const sheetNote = page.locator('.split-text-item-unassigned', { hasText: 'ALLE KANTER AFGRATES' });
         assert(await sheetNote.isVisible(), 'The unselected sheet note must stay in the sheet notes list');
+        assert(await page.locator('.split-text-item-unassigned', { hasText: 'MATERIALE S235 8 MM' }).isVisible(),
+          'The material heading must stay in the sheet notes list in a scoped selection');
         const source = page.getByRole('button', { name: 'Active Drawing', exact: true });
         const wrapped = await source.evaluate((button) => getComputedStyle(button).whiteSpace !== 'nowrap');
         assert(!wrapped, 'The Active Drawing source label must stay on one line');
@@ -493,6 +495,9 @@ export default {
         await page.locator('.split-text-item-unassigned', { hasText: 'ALLE KANTER AFGRATES' })
           .getByRole('button', { name: 'All', exact: true }).click();
         assert(await page.getByText(/Applied .* across all 2 parts/).isVisible(), 'Applying the note must explicitly confirm that both parts received it');
+        const freeFields = await page.locator('.split-part-free-row textarea').evaluateAll((fields) => fields.map((field) => field.value));
+        assert(freeFields.length === 2 && freeFields.every((value) => value.includes('ALLE KANTER AFGRATES')),
+          'Both free fields must visibly contain the explicitly applied note');
         await page.keyboard.press('Escape');
         await page.getByRole('button', { name: 'Discard & Close', exact: true }).click();
         return 'Title block on layer 0 ignored, explicit sheet note applied to both parts and Escape protects unsaved settings.';
@@ -530,7 +535,20 @@ export default {
         const row = await page.getByTestId('split-part-row-1').innerText();
         assert(row.includes('101_S355_8mm_1x.dxf') && !row.includes('101_Bukkes'), 'A process annotation after material/size must stay out of the filename');
         await capture('14-single-part-layer-zero');
-        return 'One outline and its hole available for export; both sheet contours ignored and Bukkes remains a process annotation.';
+
+        await page.getByTestId('split-tab-export').click();
+        await page.getByLabel(/CSV Delimiter \(Excel\)/).selectOption(',');
+        await page.getByTestId('split-tab-rules').click();
+        await page.getByRole('button', { name: /Save as Customer Profile/ }).click();
+        await page.getByTestId('split-profile-name-input').fill('Temporary Comma Profile');
+        await page.getByRole('button', { name: 'Save', exact: true }).click();
+        await page.getByRole('button', { name: 'Delete Profile', exact: true }).click();
+        await page.getByTestId('split-tab-export').click();
+        assert(await page.getByLabel(/CSV Delimiter \(Excel\)/).inputValue() === ';', 'Deleting a custom profile must restore the built-in semicolon default');
+        assert(await page.getByText('Unsaved profile changes', { exact: true }).count() === 0, 'Returning to factory defaults must clear the dirty indicator');
+        await page.keyboard.press('Escape');
+        await page.getByTestId('split-parts-dialog').waitFor({ state: 'hidden' });
+        return 'One cutting plate, two ignored sheet contours, a process note outside the filename and clean profile fallback.';
       });
 
       assert(
