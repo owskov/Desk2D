@@ -407,15 +407,18 @@ export function tryStartPowerEditCommand(
     case 'NCOPY': {
       const parent = doc.entities.find((e) => e.id === ids[0]);
       if (!parent) return null;
+      if (parent.type === 'xref' && !parent.loaded) {
+        return { nextState: null, logs: [`NCOPY: The external reference "${parent.name}" is not loaded — load it first (Xref Manager), then run NCOPY again.`] };
+      }
       const { children, hidden } = nestedWorldChildren(parent, doc);
+      const label = parent.type === 'insert' ? `block "${parent.blockName}"` : parent.type === 'xref' ? `xref "${parent.name}"` : 'object';
       const hiddenNote = hidden ? ` ${hidden} object(s) on layers that are off or frozen in this drawing are left out (a copy there would not show).` : '';
       if (children.length === 0) {
         return {
           nextState: null,
-          logs: [hidden ? `NCOPY: Nothing visible to copy — all ${hidden} object(s) in the block are hidden (layer off or frozen). Turn those layers on first.` : 'NCOPY: The block has no geometry to copy.'],
+          logs: [hidden ? `NCOPY: Nothing visible to copy — all ${hidden} object(s) in the ${label} are on layers that are off or frozen. Turn those layers on first.` : 'NCOPY: The block has no geometry to copy.'],
         };
       }
-      const label = parent.type === 'insert' ? `block "${parent.blockName}"` : 'xref';
       return {
         nextState: ncopyBaseState(label, children, []),
         logs: [`NCOPY: ${children.length} visible object(s) in ${label}.${hiddenNote} Click a base point and then where the copy goes, or choose Pick objects / In place.`],

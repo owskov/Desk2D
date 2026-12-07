@@ -503,7 +503,7 @@ describe('Power Edit — council round 5 fixes', () => {
     const child = { ...makeBaseProps(doc), id: 'xc', type: 'circle', center: pt(0, 0), radius: 5 } as CadEntity;
     const xref = { id: 'xr', type: 'xref', name: 'R', fileName: 'r.dxf', position: pt(0, 0), scaleX: 1, scaleY: 1, rotation: 0, opacity: 1, entities: [child] };
     add(doc, { ...xref, loaded: false } as never);
-    expect(startCommand('NCOPY', doc, new Set(['xr'])).logs?.join(' ')).toMatch(/Nothing visible to copy/);
+    expect(startCommand('NCOPY', doc, new Set(['xr'])).logs?.join(' ')).toMatch(/is not loaded — load it first/);
     const doc2 = doc0();
     add(doc2, { ...xref, loaded: true, layerOverrides: { [child.layer]: { visible: false } } } as never);
     expect(startCommand('NCOPY', doc2, new Set(['xr'])).nextState).toBeNull();

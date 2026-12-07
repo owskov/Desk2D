@@ -1105,10 +1105,13 @@ export function updateAssociativeArray(
   );
   const size = Number.isFinite(span.minX) ? Math.hypot(span.maxX - span.minX, span.maxY - span.minY) : 1;
   const far = Number.isFinite(span.minX) ? Math.max(Math.abs(span.minX), Math.abs(span.minY), Math.abs(span.maxX), Math.abs(span.maxY)) : 0;
-  const tol = 1e-6 * Math.max(size, 1e-3) + 1e-12 * far;
+  // Per value: copies come from the same generators, so only float noise (relative to the array size and the
+  // value itself) is forgiven — an edited angle, bulge or radius never hides inside a coordinate-sized tolerance.
+  const numTol = (a: number, b: number) => 1e-9 * (size + Math.max(Math.abs(a), Math.abs(b))) + 1e-12;
+  const tol = 1e-6 * Math.max(size, 1e-3) + 1e-12 * far; // grid cell sizing only
   const SKIP = new Set(['id', 'arrayMeta', 'handle', 'groupId']);
   const same = (a: unknown, b: unknown, depth = 0): boolean => {
-    if (typeof a === 'number' && typeof b === 'number') return Math.abs(a - b) <= tol || (Number.isNaN(a) && Number.isNaN(b));
+    if (typeof a === 'number' && typeof b === 'number') return Math.abs(a - b) <= numTol(a, b) || (Number.isNaN(a) && Number.isNaN(b));
     if (a === null || b === null || typeof a !== 'object' || typeof b !== 'object') return a === b;
     if (depth > 6 || Array.isArray(a) !== Array.isArray(b)) return false;
     const ka = Object.keys(a).filter((k) => !(depth === 0 && SKIP.has(k)) && (a as Record<string, unknown>)[k] !== undefined);
