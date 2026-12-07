@@ -575,6 +575,56 @@ export default {
         return `"+${pill.overflowCount}" lists the hidden rules, selection + geometry kept; Ø8 kept; conflict fixed in one click, Undo reverts`;
       });
 
+      // ── 14. Council round 3: blank Builder value + Enter keeps the size; a badge remedy beside an independent sketch ─
+      await recordStep('Builder Length with a blank value + Enter keeps the line; badge conflict fix leaves an independent sketch alone', 'Dim Constraint… → Pick → Enter; canvas badge → value → Remove & apply', 'Verb-First + Canvas badge + Undo', async () => {
+        const ids = await sketch([line('0,0', '120,0'), circle('60,60', 4), line('150,0', '165,0')], ['-20,-30', '200,110']);
+        // Verb-first Builder, Length (default kind), value left empty → pick the line → Enter.
+        await ribbon('DIMCONSTRAINT');
+        const valueBox = page.locator('[data-testid="constraint-value-input"]');
+        assert((await valueBox.inputValue()) === '', `Value box should start empty (= current size), shows "${await valueBox.inputValue()}"`);
+        await page.locator('[data-testid="constraint-primary-btn"]').click();
+        await waitRaf(page);
+        await clickWorld(60, 0);
+        await waitRaf(page);
+        if ((await summary()).activeCommand?.name === 'CONSTRAIN_PICK') await submitCli(page, '');
+        await escapeAll();
+        let doc = await getActiveDoc(page);
+        assert(near(len(ent(doc, ids[0])), 120, 1e-6), `Blank value + Enter resized the line: ${len(ent(doc, ids[0]))}`);
+        assert(cons(doc).some((c) => c.kind === 'distance' && Number(c.expression) === 120), `Length 120 not stored: ${JSON.stringify(cons(doc))}`);
+
+        // Fixed Ø8 hole + an independent, fixed 15 mm line with its own length rule.
+        doc = await pick('DCDIAMETER', [[64, 60]], '8');
+        doc = await pick('GCFIX', [[64, 60]]);
+        doc = await pick('DCDISTANCE', [[157.5, 0]], '15');
+        doc = await pick('GCFIX', [[157.5, 0]]);
+        const dia = cons(doc).find((c) => c.kind === 'diameter');
+        assert(dia, 'No diameter rule');
+        await waitRaf(page);
+        const badge = (await page.evaluate(() => window.__DESK2D_TEST__.getConstraintBadges())).find((b) => b.constraintId === dia.id);
+        assert(badge, 'No Ø badge on the canvas');
+        const vp = await page.locator('[data-testid="cad-viewport"]').boundingBox();
+        await page.mouse.click(vp.x + badge.x + badge.w / 2, vp.y + badge.y + badge.h / 2);
+        await waitRaf(page);
+        const input = page.locator('[data-testid="constraint-inline-popover"] input');
+        await input.waitFor({ state: 'visible', timeout: 4000 });
+        await input.fill('16');
+        await input.press('Enter');
+        await waitRaf(page);
+        const st = await summary();
+        assert(st.activeCommand?.name === 'CONSTRAINT_RESOLVE', `Ø16 on a fixed hole offered no one-click fix: ${JSON.stringify(st.activeCommand)} ${st.lastLogs.slice(-2).join(' / ')}`);
+        // The offer waits on the command line (the CLI chip) — accept it there.
+        await submitCli(page, 'REMOVE');
+        await escapeAll();
+        doc = await getActiveDoc(page);
+        assert(near(ent(doc, ids[1]).radius, 8, 1e-4), `Remove & apply did not give Ø16: r=${ent(doc, ids[1]).radius}`);
+        assert(near(len(ent(doc, ids[2])), 15, 1e-6), `The independent line changed: ${len(ent(doc, ids[2]))}`);
+        assert(near(len(ent(doc, ids[0])), 120, 1e-6), 'The 120 line changed');
+        await undo();
+        doc = await getActiveDoc(page);
+        assert(near(ent(doc, ids[1]).radius, 4, 1e-6), 'One Ctrl+Z did not revert the badge fix');
+        return 'Blank Builder value + Enter kept 120; Ø8→Ø16 on a fixed hole fixed in one click, independent 15 line untouched, Undo reverts';
+      });
+
       assert(guards.telemetry.pageErrors.length === 0, `Page errors: ${guards.telemetry.pageErrors.slice(0, 3).join(' | ')}`);
       assert(guards.telemetry.consoleErrors.length === 0, `Console errors: ${guards.telemetry.consoleErrors.slice(0, 3).join(' | ')}`);
     } finally {

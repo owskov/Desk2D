@@ -136,7 +136,7 @@ interface CadCanvasProps {
     kind: ConstraintKind,
     entityIds: string[],
     expression?: string,
-  ) => boolean | void;
+  ) => boolean | string | void;
   onCursorMove: (worldPt: Point2D) => void;
   onZoomExtents: () => void;
   onCopyClip: () => void;
@@ -1938,6 +1938,10 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
       return;
     }
     const res = onQuickApplyConstraint('dimensional', quickDimPending.kind, quickConstrainModel.entityIds, expr);
+    if (typeof res === 'string') {
+      setQuickDimPending({ ...quickDimPending, error: res });
+      return;
+    }
     if (res === false) {
       setQuickDimPending({ ...quickDimPending, error: uiLang === 'da' ? 'Modstrid — se kommandolinjen for en løsning' : 'Conflict — see the command line for a fix' });
       return;

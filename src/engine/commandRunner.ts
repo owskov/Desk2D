@@ -229,6 +229,21 @@ export interface ActiveCommandState {
 }
 
 /** Clear an active transparent point modifier (M2P / FROM) and restore the command's saved prompt and basePoint. */
+/**
+ * Resolve a blank dimensional value to what the picked objects measure now (exact, 6 decimals), so click-to-finish,
+ * Enter/Apply and a later conflict retry all lock the same size instead of falling back to a default.
+ */
+function withMeasuredExpression(
+  doc: CadDocument,
+  spec: InteractiveConstraintPickSpec,
+  ids: readonly string[],
+): InteractiveConstraintPickSpec {
+  if (spec.category !== 'dimensional' || spec.expression?.trim()) return spec;
+  const picked = ids.map((id) => doc.entities.find((e) => e.id === id)).filter((e): e is CadEntity => Boolean(e));
+  const m = measureConstraintDefaultValue(spec.kind as DimensionalConstraintKind, picked);
+  return m !== null && Number.isFinite(m) ? { ...spec, expression: String(Number(m.toFixed(6))) } : spec;
+}
+
 export function clearCommandPointModifier(state: ActiveCommandState | null): ActiveCommandState | null {
   if (!state?.pointModifier) return state;
   return {
@@ -2282,24 +2297,18 @@ export function handleCommandPoint(
       };
     }
     // No value given (Builder value untouched, nothing selected beforehand): lock what the picked objects measure.
-    let pickExpression = spec.expression;
-    if (spec.category === 'dimensional' && !pickExpression?.trim()) {
-      const picked = nextIds.map((id) => doc.entities.find((e) => e.id === id)).filter((e): e is CadEntity => Boolean(e));
-      const m = measureConstraintDefaultValue(spec.kind as DimensionalConstraintKind, picked);
-      // Keep the exact size (6 decimals), not the display precision, so applying it never moves anything.
-      pickExpression = m !== null && Number.isFinite(m) ? String(Number(m.toFixed(6))) : undefined;
-    }
+    const resolvedSpec = withMeasuredExpression(doc, spec, nextIds);
     const outcome = tryApplyConstraintSafely(doc, {
-      category: spec.category,
-      kind: spec.kind,
+      category: resolvedSpec.category,
+      kind: resolvedSpec.kind,
       entityIds: nextIds,
-      expression: pickExpression,
-      parameterName: spec.parameterName,
-      overwriteExistingParam: spec.overwriteExistingParam,
+      expression: resolvedSpec.expression,
+      parameterName: resolvedSpec.parameterName,
+      overwriteExistingParam: resolvedSpec.overwriteExistingParam,
     });
     if (!outcome.ok) {
       return {
-        nextState: conflictResolveState(label, doc, { spec, entityIds: nextIds }, outcome.removableIds),
+        nextState: conflictResolveState(label, doc, { spec: resolvedSpec, entityIds: nextIds }, outcome.removableIds),
         logs: [`${label}: ${outcome.warning ?? ''}`],
       };
     }
@@ -5089,7 +5098,7 @@ export function handleCommandInput(
   // Interactive Constraint Pick keyboard handling (supports Enter/APPLY for variable-count kinds like 1-line DISTANCE/ANGLE or 2-obj SYMMETRIC!)
   if (state.name === 'CONSTRAIN_PICK') {
     if (upper === 'CANCEL' || upper === 'C') {
-      return { nextState: null, logs: ['CONSTRAINT: Cancelled object selection.'] };
+      return { nextState: null, logs: [`CONSTRAINT: ${paramMsg('pickCancelled')}`] };
     }
     if (!trimmed || upper === 'APPLY' || upper === 'DONE' || upper === 'D') {
       let spec: InteractiveConstraintPickSpec | null = null;
@@ -5109,17 +5118,19 @@ export function handleCommandInput(
         return { nextState: null, logs: [`CONSTRAINT (TRACE): ${paramMsg('pickTrace')}`] };
       }
       const label = constraintKindName(spec.kind);
+      // Enter/Apply with a blank value locks the picked objects' current size — the same value click-to-finish uses.
+      const resolvedSpec = withMeasuredExpression(doc, spec, pickedIds);
       const outcome = tryApplyConstraintSafely(doc, {
-        category: spec.category,
-        kind: spec.kind,
+        category: resolvedSpec.category,
+        kind: resolvedSpec.kind,
         entityIds: pickedIds,
-        expression: spec.expression,
-        parameterName: spec.parameterName,
-        overwriteExistingParam: spec.overwriteExistingParam,
+        expression: resolvedSpec.expression,
+        parameterName: resolvedSpec.parameterName,
+        overwriteExistingParam: resolvedSpec.overwriteExistingParam,
       });
       if (!outcome.ok) {
         return {
-          nextState: conflictResolveState(label, doc, { spec, entityIds: pickedIds }, outcome.removableIds),
+          nextState: conflictResolveState(label, doc, { spec: resolvedSpec, entityIds: pickedIds }, outcome.removableIds),
           logs: [`${label}: ${outcome.warning ?? ''}`],
         };
       }

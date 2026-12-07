@@ -102,7 +102,7 @@ export const ConstraintBuilderPanel: React.FC<ParametricPanelProps> = ({
   const [cat, setCat] = useState<'geometric' | 'dimensional'>(initialTab === 'dim' ? 'dimensional' : 'geometric');
   const [gKind, setGKind] = useState<GeometricConstraintKind>('horizontal');
   const [dKind, setDKind] = useState<DimensionalConstraintKind>('distance');
-  const [expr, setExpr] = useState('100');
+  const [expr, setExpr] = useState('');
   /** Once the user types a value we never overwrite it with the measured one. */
   const [exprTouched, setExprTouched] = useState(false);
   const [paramName, setParamName] = useState('');
@@ -173,7 +173,8 @@ export const ConstraintBuilderPanel: React.FC<ParametricPanelProps> = ({
     return m !== null && Number.isFinite(m) ? String(Number(m.toFixed(6))) : null;
   }, [cat, dKind, compatibleEntities, bounds.min, doc.settings.precision]);
   useEffect(() => {
-    if (!exprTouched && measuredText !== null) setExpr(measuredText);
+    // Untouched: always show what the current selection measures (empty = "the size you pick"), never a stale number.
+    if (!exprTouched) setExpr(measuredText ?? '');
   }, [measuredText, exprTouched]);
 
   const canApplyDirect =
@@ -339,7 +340,7 @@ export const ConstraintBuilderPanel: React.FC<ParametricPanelProps> = ({
                   setExprTouched(true);
                   setError(null);
                 }}
-                placeholder={t(uiLang, 'e.g. 100, width or width/2', 'fx 100, bredde eller bredde/2')}
+                placeholder={t(uiLang, 'Empty = current size · or 100, width, width/2', 'Tom = nuværende mål · eller 100, bredde, bredde/2')}
               />
             </label>
             <label>
@@ -383,7 +384,10 @@ export const ConstraintBuilderPanel: React.FC<ParametricPanelProps> = ({
                     onChange={(e) => setOverwriteExistingParam(e.target.checked)}
                   />
                   {t(uiLang, 'Set', 'Sæt')} <code>{existingParam.name}</code> ={' '}
-                  {expr.trim() ? `"${expr.trim()}"` : t(uiLang, '(the size you pick)', '(målet du vælger)')}{' '}
+                  {(() => {
+                    const eff = (exprTouched ? expr.trim() : '') || measuredText;
+                    return eff ? `"${eff}"` : t(uiLang, '(the size you pick)', '(målet du vælger)');
+                  })()}{' '}
                   {t(uiLang, '(moves everything that uses it)', '(flytter alt der bruger den)')}
                 </label>
               </div>
@@ -484,6 +488,7 @@ export const ParametersPanel: React.FC<ParametricPanelProps> = ({
   selectedIds,
   uiLang,
   selectedConstraintId,
+  activeBeditBlock,
   onClose,
   onCommitDoc,
   onLog,
@@ -521,9 +526,24 @@ export const ParametersPanel: React.FC<ParametricPanelProps> = ({
   }, [constraints, params]);
 
   /** Set (add or change) a variable and re-solve with the minimal-change solver; the panel stays open. */
+  /** The panel stays docked while modes change: never edit the base drawing during Trace or in the Block Editor. */
+  const blockedReason = (): string | null => {
+    if (doc.activeTraceId) return t(uiLang, 'Exit Trace review mode first.', 'Afslut Trace-gennemgang først.');
+    if (activeBeditBlock) {
+      return t(uiLang, `Close the Block Editor ("${activeBeditBlock}") first.`, `Luk blok-editoren ("${activeBeditBlock}") først.`);
+    }
+    return null;
+  };
+  const guard = (): boolean => {
+    const why = blockedReason();
+    if (why) setFormError(why);
+    return Boolean(why);
+  };
+
   const setVariable = (name: string, expression: string, onError: (msg: string) => void): boolean => {
-    if (doc.activeTraceId) {
-      onError(t(uiLang, 'Exit Trace review mode first.', 'Afslut Trace-gennemgang først.'));
+    const blocked = blockedReason();
+    if (blocked) {
+      onError(blocked);
       return false;
     }
     const clean = name.trim();
@@ -603,6 +623,7 @@ export const ParametersPanel: React.FC<ParametricPanelProps> = ({
    * h = width * 0.5 — keeps its current computed value, so nothing is left pointing at a missing name.
    */
   const deleteVariable = (name: string) => {
+    if (guard()) return;
     const use = usage.get(name) ?? { constraints: 0, variables: 0 };
     if (use.constraints + use.variables > 0) {
       const ok = window.confirm(
@@ -618,39 +639,57 @@ export const ParametersPanel: React.FC<ParametricPanelProps> = ({
     // dimensions that use `name` directly are frozen to their value. Links to surviving variables are untouched.
     const deps = new Set(params.filter((x) => x.name !== name && new RegExp(`\\b${name}\\b`).test(x.expression)).map((x) => x.name));
     const names = new Set([name]);
-    const fmtVal = (v: number) => String(Number(v.toFixed(6)));
-    const valueText = Number.isFinite(values[name]) ? fmtVal(values[name]) : '0';
+    // Full precision (shortest round-trip text), so tiny values such as 1e-7 never collapse to 0.
+    const valueText = Number.isFinite(values[name]) ? String(values[name]) : '0';
     const substitute = (expr: string): string => {
       if (expr.trim() === name) return valueText;
       return expr.replace(new RegExp(`\\b${name}\\b`, 'g'), Number(valueText) < 0 ? `(${valueText})` : valueText);
     };
-    onCommitDoc(
-      (d) => ({
-        ...d,
-        // The deleted name is replaced by its current value inside every formula, so "width/2 + h" becomes
-        // "60 + h" and keeps following h.
-        parameters: (d.parameters ?? [])
-          .filter((x) => x.name !== name)
-          .map((x) => {
-            if (!deps.has(x.name)) return x;
-            const expression = substitute(x.expression);
-            const v = evalParamExpr(expression, values);
-            return { ...x, expression, value: v !== null && Number.isFinite(v) ? v : x.value };
-          }),
-        constraints: (d.constraints ?? []).map((c) => {
-          if (!constraintUsesAny(c, names)) return c;
-          const raw = c.expression?.trim() || c.parameterName || '';
-          if (!raw) return c;
-          const expression = substitute(raw);
-          const v = evalParamExpr(expression, values);
-          if (v === null || !Number.isFinite(v)) return c;
-          const next: ParametricConstraint = { ...c, expression, targetValue: v };
-          if (next.parameterName === name) delete next.parameterName;
-          return next;
-        }),
-      }),
-      true,
-    );
+    // The deleted name is replaced by its current value inside every formula, so "width/2 + h" becomes
+    // "60 + h" and keeps following h.
+    const nextParams = params
+      .filter((x) => x.name !== name)
+      .map((x) => {
+        if (!deps.has(x.name)) return x;
+        const expression = substitute(x.expression);
+        const v = evalParamExpr(expression, values);
+        return { ...x, expression, value: v !== null && Number.isFinite(v) ? v : x.value };
+      });
+    // Validate everything that survives before committing: no formula may end up broken or non-finite.
+    const check = resolveParameters(nextParams);
+    if (check.errors.length > 0 || nextParams.some((x) => !Number.isFinite(check.values[x.name]))) {
+      setFormError(
+        t(uiLang, `"${name}" was not deleted: `, `"${name}" blev ikke slettet: `) +
+          (check.errors.length > 0 ? localizeParamErrors(check.errors, uiLang) : t(uiLang, 'a formula would become invalid.', 'en formel ville blive ugyldig.')),
+      );
+      return;
+    }
+    const nextConstraints: ParametricConstraint[] = [];
+    for (const c of constraints) {
+      if (!constraintUsesAny(c, names)) {
+        nextConstraints.push(c);
+        continue;
+      }
+      const raw = c.expression?.trim() || c.parameterName || '';
+      if (!raw) {
+        nextConstraints.push(c);
+        continue;
+      }
+      const expression = substitute(raw);
+      const v = evalParamExpr(expression, check.values);
+      if (v === null || !Number.isFinite(v) || (c.kind !== 'angle' && v <= 0)) {
+        setFormError(
+          t(uiLang, `"${name}" was not deleted: `, `"${name}" blev ikke slettet: `) +
+            paramMsg('badFormula', { expr: expression, known: '' }, uiLang),
+        );
+        return;
+      }
+      const next: ParametricConstraint = { ...c, expression, targetValue: v };
+      if (next.parameterName === name) delete next.parameterName;
+      nextConstraints.push(next);
+    }
+    setFormError(null);
+    onCommitDoc((d) => ({ ...d, parameters: nextParams, constraints: nextConstraints }), true);
     onLog([`PARAMETERS: ${t(uiLang, 'Deleted variable', 'Slettede variablen')} ${name}.`]);
   };
 
@@ -872,6 +911,7 @@ export const ParametersPanel: React.FC<ParametricPanelProps> = ({
                             aria-label={`${t(uiLang, 'Delete', 'Slet')} ${describeConstraint(c, doc, uiLang)}`}
                             onClick={(e) => {
                               e.stopPropagation();
+                              if (guard()) return;
                               onCommitDoc((d) => ({ ...d, constraints: (d.constraints ?? []).filter((x) => x.id !== c.id) }), true);
                               onLog([`CONSTRAINT: ${t(uiLang, 'Removed', 'Fjernede')} "${describeConstraint(c, doc, uiLang)}".`]);
                             }}
@@ -908,12 +948,16 @@ export const ParametersPanel: React.FC<ParametricPanelProps> = ({
             className="btn-secondary"
             title={t(uiLang, 'Re-solve every constraint in the drawing', 'Regn alle bindinger i tegningen om')}
             onClick={() => {
-              // Safe solve: on a conflict nothing changes and the message says why.
+              if (guard()) return;
+              // Safe solve: on a conflict nothing changes and the message says why (here and in the log).
               const res = solveConstraintsSafe(doc);
               if (res.rolledBack) {
-                onLog([`SOLVER: ${res.warning ?? paramMsg('unstable', undefined, uiLang)}`]);
+                const msg = res.warning ?? paramMsg('unstable', undefined, uiLang);
+                setFormError(msg);
+                onLog([`SOLVER: ${msg}`]);
                 return;
               }
+              setFormError(null);
               onCommitDoc(() => res.doc, true);
               onLog([`SOLVER: ${paramMsg('resolveAll', { ok: res.satisfiedCount, total: res.totalCount }, uiLang)}`]);
             }}

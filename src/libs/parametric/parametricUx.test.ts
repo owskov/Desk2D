@@ -494,3 +494,120 @@ describe('Council round 3: one-click fix from a badge value edit', () => {
   });
 });
 
+
+describe('Council round 4: blank values, scoped remedies, precise variable delete, dense badges', () => {
+  it.each(['distance', 'horizontalDist', 'angle'] as const)(
+    'verb-first Builder %s: pick one line, Enter with a blank value keeps its size / angle',
+    (kind) => {
+      const doc: CadDocument = { ...createBlankDocument(), entities: [L('a', [0, 0], [120, 0])] };
+      const state = createConstrainPickCommandState({ category: 'dimensional', kind });
+      const picked = handleCommandPoint(state, { x: 60, y: 0 }, doc, 5);
+      let d = picked.docPatch ? picked.docPatch(doc) : doc;
+      const st = picked.nextState ?? null;
+      expect(st?.name).toBe('CONSTRAIN_PICK');
+      const applied = handleCommandInput(st!, '', d, null, 5);
+      if (applied.docPatch) d = applied.docPatch(d);
+      const a = line(d, 'a');
+      expect(len(a)).toBeCloseTo(120, 6);
+      expect(a.p2.y - a.p1.y).toBeCloseTo(0, 6);
+      expect((d.constraints ?? []).some((c) => c.kind === kind)).toBe(true);
+    },
+  );
+
+  it('a conflict retry reuses the measured value instead of a default', async () => {
+    const doc0: CadDocument = { ...createBlankDocument(), entities: [L('a', [0, 0], [120, 0])] };
+    let doc = tryApplyConstraintSafely(doc0, { category: 'dimensional', kind: 'distance', entityIds: ['a'], expression: '120' }).doc;
+    doc = tryApplyConstraintSafely(doc, { category: 'geometric', kind: 'fix', entityIds: ['a'] }).doc;
+    const state = createConstrainPickCommandState({ category: 'dimensional', kind: 'horizontalDist' });
+    const picked = handleCommandPoint(state, { x: 60, y: 0 }, doc, 5);
+    const st = picked.nextState!;
+    const r = handleCommandInput(st, 'APPLY', doc, null, 5);
+    // Same size → no conflict at all; whatever happens, the line keeps its 120.
+    const d = r.docPatch ? r.docPatch(doc) : doc;
+    expect(len(line(d, 'a'))).toBeCloseTo(120, 6);
+    if (r.nextState?.name === 'CONSTRAINT_RESOLVE') {
+      expect(JSON.parse(r.nextState.pendingText!).spec.expression).toBe('120');
+    }
+  });
+
+  /** A fixed Ø8 hole beside an independent 15 mm line whose old dimension (25) was never satisfied. */
+  const remedyDoc = async (fixIndependent: boolean) => {
+    const { explainConstraintFailure } = await import('./constraintHelpers');
+    const { conflictResolveState } = await import('../../engine/v3Commands');
+    let doc: CadDocument = { ...createBlankDocument(), entities: [C('hole', [0, 0], 4), L('z', [100, 0], [115, 0])] };
+    doc = tryApplyConstraintSafely(doc, { category: 'dimensional', kind: 'diameter', entityIds: ['hole'], expression: '8' }).doc;
+    doc = tryApplyConstraintSafely(doc, { category: 'geometric', kind: 'fix', entityIds: ['hole'] }).doc;
+    doc = {
+      ...doc,
+      constraints: [
+        ...doc.constraints!,
+        { id: 'oldDim', category: 'dimensional', kind: 'distance', entityIds: ['z'], expression: '25', targetValue: 25 },
+        ...(fixIndependent ? [{ id: 'zFix', category: 'geometric' as const, kind: 'fix' as const, entityIds: ['z'] }] : []),
+      ],
+    };
+    const dim = doc.constraints!.find((c) => c.kind === 'diameter')!;
+    const trial: CadDocument = { ...doc, constraints: doc.constraints!.map((c) => (c.id === dim.id ? { ...c, expression: '16', targetValue: 16 } : c)) };
+    const explained = explainConstraintFailure(trial, [dim.id], 'en');
+    const state = conflictResolveState('Diameter', doc, { update: { id: dim.id, patch: { expression: '16', targetValue: 16 } } }, explained.removableIds);
+    return { doc, state };
+  };
+
+  it.each([false, true])('a badge remedy never moves or is blocked by an independent sketch (independent Fix: %s)', async (fixIndependent) => {
+    const { doc, state } = await remedyDoc(fixIndependent);
+    expect(state).not.toBeNull();
+    const r = handleCommandInput(state!, 'REMOVE', doc, null, 5);
+    expect(r.docPatch).toBeDefined();
+    const after = r.docPatch!(doc);
+    expect((after.entities.find((e) => e.id === 'hole') as CircleEntity).radius).toBeCloseTo(8, 4);
+    expect(len(line(after, 'z'))).toBeCloseTo(15, 6);
+  });
+
+  it('a Builder dimension saved as a new variable ignores an unrelated conflicting sketch', () => {
+    let doc: CadDocument = { ...createBlankDocument(), entities: [L('a', [0, 0], [120, 0]), L('z', [300, 0], [315, 0])] };
+    doc = {
+      ...doc,
+      constraints: [
+        { id: 'zDim', category: 'dimensional', kind: 'distance', entityIds: ['z'], expression: '25', targetValue: 25 },
+        { id: 'zFix', category: 'geometric', kind: 'fix', entityIds: ['z'] },
+      ],
+    };
+    const r = tryApplyConstraintSafely(doc, { category: 'dimensional', kind: 'distance', entityIds: ['a'], expression: '100', parameterName: 'nyt' });
+    expect(r.ok).toBe(true);
+    expect(len(line(r.doc, 'a'))).toBeCloseTo(100, 4);
+    expect(len(line(r.doc, 'z'))).toBeCloseTo(15, 6);
+  });
+
+  it('deleting a variable keeps full precision and is validated first', async () => {
+    const { evalParamExpr } = await import('./expressions');
+    // What the panel substitutes for step = 1e-7: String(1e-7) round-trips, toFixed(6) would give 0.
+    expect(evalParamExpr(`${String(1e-7)}/2`, {})).toBeCloseTo(5e-8, 20);
+    expect(panelSource).toContain('String(values[name])');
+    expect(panelSource).toMatch(/was not deleted/);
+  });
+
+  it('a row of 24 holes gets collision-free badges inside the viewport; nothing is lost', async () => {
+    const { layoutConstraintBadges } = await import('../renderer/advancedDraw');
+    let doc: CadDocument = { ...createBlankDocument(), entities: Array.from({ length: 24 }, (_, i) => C(`c${i}`, [i * 12, 0], 4)) };
+    for (let i = 0; i < 24; i++) {
+      doc = tryApplyConstraintSafely(doc, { category: 'dimensional', kind: 'diameter', entityIds: [`c${i}`], expression: '8' }).doc;
+    }
+    const vp = { width: 800, height: 600 };
+    const hits = layoutConstraintBadges(doc, (p) => ({ x: 40 + p.x * 2.5, y: 300 - p.y * 2.5 }), 2.5, undefined, vp);
+    let overlaps = 0;
+    for (let i = 0; i < hits.length; i++)
+      for (let j = i + 1; j < hits.length; j++) {
+        const a = hits[i], b = hits[j];
+        if (a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h) overlaps++;
+      }
+    expect(overlaps).toBe(0);
+    for (const h of hits) {
+      expect(h.x).toBeGreaterThanOrEqual(0);
+      expect(h.y).toBeGreaterThanOrEqual(0);
+      expect(h.x + h.w).toBeLessThanOrEqual(vp.width);
+      expect(h.y + h.h).toBeLessThanOrEqual(vp.height);
+    }
+    const shown = new Set<string>();
+    for (const h of hits) for (const id of h.overflowConstraintIds ?? [h.constraint.id]) shown.add(id);
+    expect(shown.size).toBe(24);
+  });
+});

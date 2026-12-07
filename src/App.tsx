@@ -4409,27 +4409,26 @@ export const App: React.FC = () => {
   );
 
   const handleQuickApplyConstraint = useCallback(
-    (category: 'geometric' | 'dimensional', kind: ConstraintKind, entityIds: string[], expression?: string): boolean => {
+    (category: 'geometric' | 'dimensional', kind: ConstraintKind, entityIds: string[], expression?: string): boolean | string => {
+      // A string result is shown next to the value box; plain `false` means "conflict — see the command line".
+      const fail = (msg: string) => {
+        appendLogs([`CONSTRAINT: ${msg}`]);
+        return msg;
+      };
       if (currentTab.beditSession) {
-        appendLogs(['CONSTRAINT: Parametric constraints are not available inside Block Editor (BEDIT).']);
-        return false;
+        return fail(uiLang === 'da' ? 'Bindinger er ikke tilgængelige i blok-editoren (BEDIT).' : 'Parametric constraints are not available inside Block Editor (BEDIT).');
       }
-      if (doc.activeTraceId) {
-        appendLogs(['TRACE mode active: exit Trace to add parametric constraints.']);
-        return false;
-      }
+      if (doc.activeTraceId) return fail(paramMsg('pickTrace', undefined, uiLang));
       const num = expression !== undefined ? Number(expression) : undefined;
       const isPlainNum = num !== undefined && Number.isFinite(num);
       if (category === 'dimensional' && expression !== undefined) {
         const paramVals = resolveParameters(doc.parameters ?? []).values;
         const evalVal = evalParamExpr(expression.trim(), paramVals);
         if (evalVal === null || !Number.isFinite(evalVal)) {
-          appendLogs([`CONSTRAINT: Invalid expression "${expression}".`]);
-          return false;
+          return fail(paramMsg('badFormula', { expr: expression.trim(), known: '' }, uiLang));
         }
         if (kind !== 'angle' && evalVal <= 0) {
-          appendLogs([`CONSTRAINT: Enter a positive value for ${kind}.`]);
-          return false;
+          return fail(paramMsg('mustBePositive', { what: constraintKindName(kind, uiLang), v: evalVal }, uiLang));
         }
       }
       const isDupIn = (list: readonly ParametricConstraint[] | undefined) =>
@@ -4458,8 +4457,7 @@ export const App: React.FC = () => {
           return a === b;
         });
       if (isDupIn(doc.constraints)) {
-        appendLogs([`CONSTRAINT: ${paramMsg('duplicateRule', { what: constraintKindName(kind, uiLang) }, uiLang)}`]);
-        return false;
+        return fail(paramMsg('duplicateRule', { what: constraintKindName(kind, uiLang) }, uiLang));
       }
       const rawConstraint: ParametricConstraint = {
         id: createId('con'),

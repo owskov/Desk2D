@@ -2362,7 +2362,11 @@ export function tryHandleV3CommandInput(
           ...doc,
           constraints: (doc.constraints ?? []).filter((c) => c.id !== removeId).map((c) => (c.id === id ? patched : c)),
         };
-        const solved = solveConstraintsSafe(trial, { minimalChange: anchorsForConstraints([patched]) });
+        // Only the edited rule's sketch is re-solved: an independent sketch elsewhere never moves or blocks the fix.
+        const solved = solveConstraintsSafe(trial, {
+          scopeEntityIds: new Set(patched.entityIds),
+          minimalChange: anchorsForConstraints([patched]),
+        });
         if (solved.rolledBack || (solved.totalCount > 0 && !solved.converged && solved.maxError > 0.5)) {
           return { nextState: pending.next ?? null, logs: [`${cmd}: ${solved.warning ?? paramMsg('unstable')}`] };
         }

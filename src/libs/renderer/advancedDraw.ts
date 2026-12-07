@@ -1263,36 +1263,67 @@ export function layoutConstraintBadges(
       }
     }
   };
-  /** Slide right past any box already drawn there (at most a few hops). */
-  const freeX = (x: number, top: number, w: number): number => {
-    let nx = x;
-    for (let tries = 0; tries < 6; tries++) {
-      const o = overlapping(nx, top, w, height);
-      if (!o) break;
-      nx = o.x + o.w + 3;
+  const fitsView = (x: number, y: number, w: number) =>
+    !viewport || (x >= 0 && y >= 0 && x + w <= viewport.width && y + height <= viewport.height);
+  // Candidate rows around an anchor: above it (the normal row), then further above / below.
+  const ROW_DY = [-13, -13 - (height + 3), -13 + (height + 3) * 2, -13 - (height + 3) * 2, -13 + (height + 3) * 3];
+  const MAX_REACH = 220;
+  /**
+   * First collision-free spot (inside the viewport) for a badge of width `w` near anchor (ax, ay): slide right along
+   * each candidate row, then left. `null` when the neighbourhood is full — the caller folds the badge into "+N".
+   */
+  const findSpot = (ax: number, ay: number, w: number, rowStart?: number): { x: number; cy: number } | null => {
+    for (let r = 0; r < ROW_DY.length; r++) {
+      const cy = ay + ROW_DY[r];
+      const top = cy - height / 2;
+      let x = r === 0 && rowStart !== undefined ? rowStart : ax + 8;
+      for (let hop = 0; hop < 8 && x - ax <= MAX_REACH; hop++) {
+        const o = overlapping(x, top, w, height);
+        if (!o) {
+          if (fitsView(x, top, w)) return { x, cy };
+          break;
+        }
+        x = o.x + o.w + 3;
+      }
+      x = ax - 8 - w;
+      for (let hop = 0; hop < 8 && ax - x <= MAX_REACH; hop++) {
+        const o = overlapping(x, top, w, height);
+        if (!o) {
+          if (fitsView(x, top, w)) return { x, cy };
+          break;
+        }
+        x = o.x - w - 3;
+      }
     }
-    return nx;
+    return null;
   };
-  const inView = (p: Point2D) =>
-    !viewport || (p.x > -120 && p.y > -40 && p.x < viewport.width + 40 && p.y < viewport.height + 40);
+  const inView = (p: Point2D) => !viewport || (p.x >= 0 && p.y >= 0 && p.x <= viewport.width && p.y <= viewport.height);
+  const fold = (key: string, c: ParametricConstraint, anchor: Point2D, sy: number) => {
+    const o = overflow.get(key);
+    if (o) o.count++;
+    else overflow.set(key, { first: c, count: 1, anchor, sy, ids: [] });
+    overflow.get(key)!.ids.push(c.id);
+  };
   const place = (c: ParametricConstraint, anchor: Point2D, text: string, dimensional: boolean) => {
     const s = toScreen(anchor);
     if (!isFinitePoint(s) || !inView(s)) return;
     const key = clusterKey(s.x, s.y);
     const shown = perKey.get(key) ?? 0;
     if (shown >= MAX_BADGES_PER_ANCHOR) {
-      const o = overflow.get(key);
-      if (o) o.count++;
-      else overflow.set(key, { first: c, count: 1, anchor, sy: s.y, ids: [] });
-      overflow.get(key)!.ids.push(c.id);
+      fold(key, c, anchor, s.y);
+      return;
+    }
+    const w = Math.max(height, estimateW(text) + height * 0.7);
+    const cl = clusters[Number(key)];
+    const spot = findSpot(cl?.x ?? s.x, cl?.y ?? s.y, w, rowEnd.get(key));
+    if (!spot) {
+      // No free room nearby: never draw on top of another badge — it is listed behind "+N" instead.
+      fold(key, c, anchor, s.y);
       return;
     }
     perKey.set(key, shown + 1);
-    const w = Math.max(height, estimateW(text) + height * 0.7);
-    const rowY = clusters[Number(key)]?.y ?? s.y;
-    const cy = rowY - 13;
-    const x = freeX(rowEnd.get(key) ?? (clusters[Number(key)]?.x ?? s.x) + 8, cy - height / 2, w);
-    rowEnd.set(key, x + w + 3);
+    const { x, cy } = spot;
+    if (cy === (cl?.y ?? s.y) + ROW_DY[0]) rowEnd.set(key, Math.max(rowEnd.get(key) ?? -Infinity, x + w + 3));
     hits.push({
       constraint: c,
       text,
@@ -1335,26 +1366,58 @@ export function layoutConstraintBadges(
       for (const a of anchors) place(c, a, text, false);
     }
   }
+  const pills: ConstraintBadgeHit[] = [];
   for (const [key, o] of overflow) {
-    const text = `+${o.count}`;
-    const w = Math.max(height, estimateW(text) + height * 0.7);
-    const cy = (clusters[Number(key)]?.y ?? o.sy) - 13;
-    const x = freeX(rowEnd.get(key) ?? 0, cy - height / 2, w);
-    rowEnd.set(key, x + w + 3);
-    hits.push({
+    const cl = clusters[Number(key)];
+    const ax = cl?.x ?? toScreen(o.anchor).x;
+    const ay = cl?.y ?? o.sy;
+    const ids = [...new Set(o.ids)];
+    const makePill = (count: number) => {
+      const text = `+${count}`;
+      return { text, w: Math.max(height, estimateW(text) + height * 0.7) };
+    };
+    const pill = makePill(o.count);
+    const spot = findSpot(ax, ay, pill.w, rowEnd.get(key));
+    if (!spot) {
+      // Even the "+N" pill has no room: merge into the nearest pill so every hidden rule stays reachable.
+      let best: ConstraintBadgeHit | null = null;
+      let bestD = Infinity;
+      for (const p of pills) {
+        const d = Math.hypot(p.cx - ax, p.cy - ay);
+        if (d < bestD) {
+          bestD = d;
+          best = p;
+        }
+      }
+      if (best) {
+        best.overflowCount = (best.overflowCount ?? 0) + o.count;
+        best.overflowConstraintIds = [...new Set([...(best.overflowConstraintIds ?? []), ...ids])];
+        best.text = `+${best.overflowCount}`;
+        best.w = makePill(best.overflowCount).w;
+        best.cx = best.x + best.w / 2;
+        continue;
+      }
+    }
+    const x = spot ? spot.x : (rowEnd.get(key) ?? ax + 8);
+    const cy = spot ? spot.cy : ay - 13;
+    rowEnd.set(key, x + pill.w + 3);
+    const hit: ConstraintBadgeHit = {
       constraint: o.first,
-      text,
+      text: pill.text,
       dimensional: o.first.category === 'dimensional',
-      cx: x + w / 2,
+      cx: x + pill.w / 2,
       cy,
       x,
       y: cy - height / 2,
-      w,
+      w: pill.w,
       h: height,
       anchorWorld: o.anchor,
       overflowCount: o.count,
-      overflowConstraintIds: [...new Set(o.ids)],
-    });
+      overflowConstraintIds: ids,
+    };
+    hits.push(hit);
+    addBox(hits.length - 1);
+    pills.push(hit);
   }
   return hits;
 }

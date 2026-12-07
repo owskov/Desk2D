@@ -508,8 +508,9 @@ export function tryApplyConstraintSafely(
     constraints: upsertedConstraints,
   };
 
-  // A (re)defined variable can drive other dimensions too: solve the whole drawing then, but keep the reference end
-  // of every dimension it drives (directly or through other variables) in place, so other sketches do not wander.
+  // A (re)defined variable can drive other dimensions too: solve the sketches of every dimension it drives (directly or
+  // through other variables) and keep their reference ends in place. Unrelated sketches are never touched — not even
+  // when they hold an old unsatisfied rule or a conflict of their own.
   const anchorCons: ParametricConstraint[] = [finalConstraint];
   if (nextParams && nextParams !== doc.parameters && paramClean) {
     const names = new Set([paramClean]);
@@ -530,7 +531,7 @@ export function tryApplyConstraintSafely(
     }
   }
   const solved = solveConstraintsSafe(candidateDoc, {
-    ...(nextParams === doc.parameters ? { scopeEntityIds: new Set(finalConstraint.entityIds) } : {}),
+    scopeEntityIds: new Set(anchorCons.flatMap((c) => c.entityIds)),
     minimalChange: anchorsForConstraints(anchorCons),
   });
   if (solved.rolledBack || !Number.isFinite(solved.maxError) || (solved.totalCount > 0 && !solved.converged && solved.maxError > 0.5)) {
