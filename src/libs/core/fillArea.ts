@@ -1,4 +1,4 @@
-import { dist, Point2D, pointInPolygon, polygonArea } from '@geom/index';
+import { dist, filterHatchLoopsByIslandMode, Point2D, pointInPolygon, polygonArea, polygonBooleanArea } from '@geom/index';
 import type { CadDocument, CadEntity, Layer } from './types';
 import { detectEnclosedLoops, extractClosedLoop } from './entityOps';
 import { isEntityVisible } from './colors';
@@ -88,18 +88,18 @@ function regionAt(doc: CadDocument, pt: Point2D): { id: string; loops: Point2D[]
   return best;
 }
 
-function outerArea(loops: readonly Point2D[][]): number {
-  let m = 0;
-  for (const l of loops) m = Math.max(m, Math.abs(polygonArea(l)));
-  return m;
-}
-
-/** Prefer the tighter of a traced area and a region around the point. */
+/**
+ * Prefer the tighter of a traced area and a region around the point. Ties go to the traced area (it keeps
+ * islands and associativity, e.g. a kept original outline under its own region); a region with a hole
+ * has the smaller net area and wins over the plain outline around it.
+ */
 function withRegion(doc: CadDocument, pt: Point2D, traced: Point2D[][] | null): Point2D[][] | null {
   const region = regionAt(doc, pt);
   if (!region) return traced;
-  if (traced && outerArea(traced) < region.area - 1e-9) return traced;
-  return region.loops;
+  if (!traced) return region.loops;
+  const tracedNet = polygonBooleanArea(traced);
+  const regionNet = polygonBooleanArea(region.loops);
+  return tracedNet <= regionNet * (1 + 1e-6) + 1e-9 ? traced : region.loops;
 }
 
 /**
@@ -135,49 +135,120 @@ export function entityFillLoops(ent: CadEntity): Point2D[][] | null {
   return loop && loop.length >= 3 ? [loop] : null;
 }
 
+interface FillComponent {
+  outer: Point2D[];
+  holes: Point2D[][];
+  area: number;
+  box: { x0: number; y0: number; x1: number; y1: number };
+}
+
+function loopBox(l: readonly Point2D[]) {
+  let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+  for (const p of l) {
+    if (p.x < x0) x0 = p.x;
+    if (p.y < y0) y0 = p.y;
+    if (p.x > x1) x1 = p.x;
+    if (p.y > y1) y1 = p.y;
+  }
+  return { x0, y0, x1, y1 };
+}
+
+/** Same outline (within drawing tolerance): equal area and bounding box. */
+function sameLoop(a: readonly Point2D[], b: readonly Point2D[]): boolean {
+  const aa = Math.abs(polygonArea(a));
+  const ab = Math.abs(polygonArea(b));
+  if (Math.abs(aa - ab) > Math.max(1e-6, aa * 0.01)) return false;
+  const ba = loopBox(a);
+  const bb = loopBox(b);
+  const tol = Math.max(1e-6, Math.hypot(ba.x1 - ba.x0, ba.y1 - ba.y0) * 0.005);
+  return Math.abs(ba.x0 - bb.x0) <= tol && Math.abs(ba.y0 - bb.y0) <= tol && Math.abs(ba.x1 - bb.x1) <= tol && Math.abs(ba.y1 - bb.y1) <= tol;
+}
+
+function loopInside(inner: readonly Point2D[], outer: readonly Point2D[]): boolean {
+  return inner.every((p) => pointInPolygon(p, outer) || outer.some((q) => dist(p, q) < 1e-9));
+}
+
+/** Split one shape's loops into filled pieces (outer + its own holes), by nesting depth. */
+function componentsOf(loops: readonly Point2D[][]): FillComponent[] {
+  const items = loops
+    .filter((l) => l.length >= 3)
+    .map((l) => ({ l, area: Math.abs(polygonArea(l)) }))
+    .filter((x) => x.area > 0)
+    .sort((a, b) => b.area - a.area);
+  const comps: FillComponent[] = [];
+  const depthOf = (i: number) => items.slice(0, i).filter((o) => loopInside(items[i].l, o.l)).length;
+  items.forEach((it, i) => {
+    if (depthOf(i) % 2 === 0) {
+      comps.push({ outer: it.l, holes: [], area: it.area, box: loopBox(it.l) });
+    } else {
+      // Hole of the smallest piece that contains it.
+      let best: FillComponent | null = null;
+      for (const c of comps) if (loopInside(it.l, c.outer) && (!best || c.area < best.area)) best = c;
+      best?.holes.push(it.l);
+    }
+  });
+  return comps;
+}
+
 /**
  * Group selected closed shapes into fill areas by containment: a shape inside another selected shape
  * becomes its hole (a tree circle inside the terrace), a shape inside a hole is filled again, and
- * shapes side by side are separate areas. Existing hatches/gradients are ignored (they only repeat
- * the outline they fill). The dialog's live count and the commit both use this, so they always agree.
+ * shapes side by side are separate areas. A region with several pieces is split per piece; duplicate
+ * outlines (a region and the kept original under it) count once, and a selected shape that is already a
+ * hole of the region around it is not added twice. Existing hatches/gradients are ignored. The dialog's
+ * live count and the commit both use this, so they always agree.
  */
 export function groupSelectedFillAreas(ents: readonly CadEntity[]): Point2D[][][] {
-  const units: { loops: Point2D[][]; outer: Point2D[]; area: number }[] = [];
+  const comps: FillComponent[] = [];
   for (const e of ents) {
     if (e.type === 'hatch' || e.type === 'gradient') continue;
     const loops = entityFillLoops(e);
     if (!loops) continue;
-    let outer = loops[0];
-    let area = Math.abs(polygonArea(outer));
-    for (const l of loops) {
-      const a = Math.abs(polygonArea(l));
-      if (a > area) { area = a; outer = l; }
+    for (const c of componentsOf(loops)) {
+      const dup = comps.findIndex((o) => sameLoop(o.outer, c.outer));
+      if (dup < 0) comps.push(c);
+      else if (c.holes.length > comps[dup].holes.length) comps[dup] = c; // keep the one that knows its holes
     }
-    if (area > 0) units.push({ loops, outer, area });
   }
-  const parent = units.map(() => -1);
-  const depth = units.map(() => 0);
-  units.forEach((u, i) => {
-    let best = -1;
-    units.forEach((o, j) => {
-      if (j === i || o.area <= u.area) return;
-      if (u.outer.every((p) => pointInPolygon(p, o.outer) || o.outer.some((q) => dist(p, q) < 1e-9))) {
-        depth[i]++;
-        if (best < 0 || o.area < units[best].area) best = j;
+  // Nesting depth among pieces: even = filled area, odd = hole of the nearest even container.
+  const depth = comps.map((c, i) => comps.filter((o, j) => j !== i && o.area > c.area && loopInside(c.outer, o.outer)).length);
+  const areas = new Map<FillComponent, Point2D[][]>();
+  comps.forEach((c, i) => {
+    if (depth[i] % 2 === 0) areas.set(c, [c.outer, ...c.holes]);
+  });
+  comps.forEach((c, i) => {
+    if (depth[i] % 2 === 0) return;
+    let parent: FillComponent | null = null;
+    comps.forEach((o, j) => {
+      if (depth[j] % 2 === 0 && depth[j] === depth[i] - 1 && o.area > c.area && loopInside(c.outer, o.outer)) {
+        if (!parent || o.area < parent.area) parent = o;
       }
     });
-    parent[i] = best;
+    if (!parent) return;
+    const target = areas.get(parent)!;
+    // Already a hole of that piece (e.g. the kept cutter circle of a SUBTRACT): nothing to add.
+    if ((parent as FillComponent).holes.some((h) => sameLoop(h, c.outer))) return;
+    target.push(c.outer);
   });
-  const areas: Point2D[][][] = [];
-  units.forEach((u, i) => {
-    if (depth[i] % 2 !== 0) return;
-    const loops = [...u.loops];
-    units.forEach((c, k) => {
-      if (parent[k] === i && depth[k] % 2 === 1) loops.push(...c.loops);
-    });
-    areas.push(loops);
+  return [...areas.values()];
+}
+
+/**
+ * The area of a closed shape clicked on its edge, with the closed shapes inside it as holes (the same
+ * islands a click inside would find).
+ */
+export function fillAreaOfShape(doc: CadDocument, shape: CadEntity): Point2D[][] | null {
+  const own = entityFillLoops(shape);
+  if (!own) return null;
+  const outer = componentsOf(own)[0]?.outer;
+  if (!outer) return null;
+  const inner = doc.entities.filter((e) => {
+    if (e.id === shape.id || e.type === 'insert' || e.type === 'hatch' || e.type === 'gradient') return false;
+    if (!isEntityVisible(e, doc)) return false;
+    const l = entityFillLoops(e);
+    return Boolean(l && l[0] && Math.abs(polygonArea(l[0])) < Math.abs(polygonArea(outer)) && loopInside(l[0], outer));
   });
-  return areas;
+  return groupSelectedFillAreas([shape, ...inner]).find((a) => sameLoop(a[0], outer)) ?? null;
 }
 
 // ---------------------------------------------------------------------------
@@ -190,29 +261,36 @@ interface HoverCache {
   doc: CadDocument | null;
   loops: Point2D[][] | null;
   at: number;
+  /** Duration of the last detection (ms): fast drawings are never throttled. */
+  cost: number;
 }
-const hoverCache: HoverCache = { doc: null, loops: null, at: -Infinity };
+const hoverCache: HoverCache = { doc: null, loops: null, at: -Infinity, cost: 0 };
 /** Above this many entities the hover outline is skipped (a click still detects the area). */
 export const FILL_HOVER_MAX_ENTITIES = 4000;
 const HOVER_THROTTLE_MS = 90;
+const HOVER_SLOW_MS = 6;
 
 /**
- * Loops of the area under the cursor for the live hover outline, or null.
- * Cheap by design: the last hit is reused while the cursor stays inside it; otherwise detection runs at
- * most every 90 ms, uses the plain trace (no gap bridging / leak search) and is skipped on very large
- * drawings.
+ * Loops of the area under the cursor for the live hover outline, or null — the same area a click fills
+ * (same island mode, regions, SuperHatch items ignored). Detection runs on every move while it is cheap;
+ * when it gets slow (big drawings) the last result is reused for at most 90 ms, and above 4000 entities
+ * the outline is skipped.
  */
 export function hoverFillArea(doc: CadDocument, cursor: Point2D): Point2D[][] | null {
   if (doc.entities.length > FILL_HOVER_MAX_ENTITIES) return null;
-  const sameDoc = hoverCache.doc === doc;
-  if (sameDoc && hoverCache.loops && pointInLoops(cursor, hoverCache.loops)) return hoverCache.loops;
   const now = typeof performance !== 'undefined' ? performance.now() : Date.now();
-  if (sameDoc && now - hoverCache.at < HOVER_THROTTLE_MS) return null;
+  if (hoverCache.doc === doc && hoverCache.cost > HOVER_SLOW_MS && now - hoverCache.at < HOVER_THROTTLE_MS) {
+    return hoverCache.loops && pointInLoops(cursor, hoverCache.loops) ? hoverCache.loops : null;
+  }
   const view = boundaryView(doc);
-  const loops = withRegion(view, cursor, detectEnclosedLoops(view, cursor));
+  const traced = detectEnclosedLoops(view, cursor);
+  const filtered = traced && traced.length > 0 ? filterHatchLoopsByIslandMode(traced, doc.settings.hatchIslandMode ?? 'normal') : null;
+  const loops = withRegion(view, cursor, filtered);
+  const end = typeof performance !== 'undefined' ? performance.now() : Date.now();
   hoverCache.doc = doc;
   hoverCache.loops = loops && loops.length > 0 ? loops : null;
-  hoverCache.at = now;
+  hoverCache.at = end;
+  hoverCache.cost = end - now;
   return hoverCache.loops;
 }
 
@@ -221,6 +299,7 @@ export function resetFillAreaHoverCache(): void {
   hoverCache.doc = null;
   hoverCache.loops = null;
   hoverCache.at = -Infinity;
+  hoverCache.cost = 0;
 }
 
 /** Layer for new fills: the current layer, but never layer 0 (fills then go to "HATCH"). */

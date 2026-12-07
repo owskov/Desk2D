@@ -394,3 +394,67 @@ describe('shared fill-area detection', () => {
     expect(fillTargetLayer({ ...doc, currentLayer: 'HAVE' }).layer).toBe('HAVE');
   });
 });
+
+describe('council round 2 regressions', () => {
+  const d0 = createBlankDocument('r2');
+  const poly = (id: string, l: Point2D[]) => ({ ...makeBaseProps(d0), id, type: 'polyline', closed: true, vertices: l }) as CadEntity;
+  const circ = (id: string, x: number, y: number, r: number) => ({ ...makeBaseProps(d0), id, type: 'circle', center: { x, y }, radius: r }) as CadEntity;
+  const region = (id: string, loops: Point2D[][]) => ({ ...makeBaseProps(d0), id, type: 'region', loops }) as CadEntity;
+
+  it('library item baked for cm gets its own name, so the mm library block is never overwritten', () => {
+    const plant = tileBlock('FURN-PLANT', 600, 600);
+    const cm = libraryItemForUnits(plant, 'cm');
+    expect(cm.name).toBe('FURN-PLANT_CM');
+    const doc = { ...docWithBlocks(plant), settings: { ...d0.settings, units: 'cm' as const } };
+    const next = registerSuperHatchBlocks(doc, [cm.name], { [cm.name]: cm });
+    expect(superHatchItemSize(next, next.blocks, 'FURN-PLANT').width).toBeCloseTo(600, 6);
+    expect(superHatchItemSize(next, next.blocks, 'FURN-PLANT_CM').width).toBeCloseTo(60, 6);
+  });
+
+  it('SUBTRACT with Keep originals: region + its kept cutter selected → the hole stays a hole', () => {
+    const reg = region('reg', [rectLoop(0, 0, 400, 300), circleLoop(200, 150, 40).reverse()]);
+    const kept = circ('tree', 200, 150, 40);
+    const areas = groupSelectedFillAreas([reg, kept]);
+    expect(areas).toHaveLength(1);
+    expect(areas[0]).toHaveLength(2);
+    expect(pointInLoops({ x: 200, y: 150 }, areas[0])).toBe(false);
+  });
+
+  it('a region and the kept outline under it count once', () => {
+    const reg = region('reg', [rectLoop(0, 0, 100, 100)]);
+    expect(groupSelectedFillAreas([reg, poly('p', rectLoop(0, 0, 100, 100))])).toHaveLength(1);
+  });
+
+  it('a shape inside the second piece of a two-piece region is a hole of that piece', () => {
+    const reg = region('reg', [rectLoop(0, 0, 100, 100), rectLoop(300, 0, 100, 100)]);
+    const areas = groupSelectedFillAreas([reg, circ('c', 350, 50, 10)]);
+    expect(areas).toHaveLength(2);
+    const second = areas.find((a) => pointInLoops({ x: 320, y: 20 }, a))!;
+    expect(pointInLoops({ x: 350, y: 50 }, second)).toBe(false);
+  });
+
+  it('a kept outline under its region: the click keeps the traced islands (tie goes to the trace)', () => {
+    const terrace = poly('terrace', rectLoop(0, 0, 400, 300));
+    const tree = circ('tree', 200, 150, 40);
+    const doc = { ...d0, entities: [region('reg', [rectLoop(0, 0, 400, 300)]), terrace, tree] };
+    const res = detectFillArea(doc, { x: 30, y: 30 });
+    expect(res.loops?.length).toBe(2);
+    if (res.loops) expect((res as { associativeIds: (string | null)[] }).associativeIds).toEqual(['terrace', 'tree']);
+  });
+
+  it('hover shows exactly what a click fills, also with island mode "ignore"', () => {
+    const doc = { ...d0, settings: { ...d0.settings, hatchIslandMode: 'ignore' as const }, entities: [poly('t', rectLoop(0, 0, 400, 300)), circ('c', 200, 150, 40)] };
+    resetFillAreaHoverCache();
+    expect(hoverFillArea(doc, { x: 30, y: 30 })?.length).toBe(detectFillArea(doc, { x: 30, y: 30 }).loops?.length);
+  });
+
+  it('many holes stay fast (12 holes, 4800 cells)', () => {
+    const doc = docWithBlocks(tileBlock('T', 5, 5));
+    const loops = [rectLoop(0, 0, 400, 300)];
+    for (let i = 0; i < 12; i++) loops.push(circleLoop(40 + (i % 4) * 100, 60 + Math.floor(i / 4) * 90, 20).reverse());
+    const t = performance.now();
+    const res = computeSuperHatch(doc, loops, { items: ['T'], ...cutOpts });
+    expect(res.stats.total).toBeGreaterThan(4000);
+    expect(performance.now() - t).toBeLessThan(1000);
+  });
+});

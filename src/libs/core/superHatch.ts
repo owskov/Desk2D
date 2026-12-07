@@ -94,6 +94,12 @@ export interface SuperHatchResult {
 /** Hard cap so a tiny item in a huge area never freezes the app. */
 export const SUPERHATCH_MAX_ITEMS = 20000;
 
+/** Grid cells the layout scan visits for an area of w × h (includes the item overhang at every side). */
+export function superHatchCellEstimate(w: number, h: number, itemW: number, itemH: number, pitchX: number, pitchY: number): number {
+  if (!(pitchX > 0) || !(pitchY > 0)) return Infinity;
+  return Math.ceil(((w + itemW) / pitchX + 4) * ((h + itemH) / pitchY + 3));
+}
+
 export interface ItemBounds {
   minX: number;
   minY: number;
@@ -136,6 +142,22 @@ export function superHatchItemBounds(
     return { minX: f.minX, minY: f.minY, maxX: f.maxX, maxY: f.maxY, width: f.width, height: f.height };
   }
   return { minX, minY, maxX, maxY, width: maxX - minX, height: maxY - minY };
+}
+
+/** The item's geometry with nested blocks resolved, relative to its insertion point (for thumbnails). */
+export function resolveSuperHatchItemGeometry(
+  doc: CadDocument,
+  blocks: Readonly<Record<string, BlockDefinition>>,
+  name: string,
+): CadEntity[] {
+  if (!blocks[name]) return [];
+  const view: CadDocument = blocks === doc.blocks ? doc : { ...doc, blocks: { ...doc.blocks, ...blocks } };
+  const base = blocks[name].basePoint ?? { x: 0, y: 0 };
+  const probe = {
+    id: '__sh_probe__', type: 'insert', layer: '0', color: 'BYLAYER', linetype: 'BYLAYER', lineweight: -1, ltscale: 1,
+    blockName: name, position: { x: base.x, y: base.y }, scaleX: 1, scaleY: 1, rotation: 0,
+  } as InsertEntity;
+  return resolveInsertEntities(probe, view) as CadEntity[];
 }
 
 /** Block size (bounding box) in drawing units. */
@@ -315,7 +337,7 @@ export function computeSuperHatch(
     if (p.x > maxX) maxX = p.x;
     if (p.y > maxY) maxY = p.y;
   }
-  const estimate = Math.ceil(((maxX - minX) / pitchX + 2) * ((maxY - minY) / pitchY + 2));
+  const estimate = superHatchCellEstimate(maxX - minX, maxY - minY, itemW, itemH, pitchX, pitchY);
   if (estimate > SUPERHATCH_MAX_ITEMS * 4) {
     return {
       inserts: [],
@@ -324,6 +346,18 @@ export function computeSuperHatch(
     };
   }
 
+  // Loop bounding boxes: a tile is only intersected with the loops whose box it overlaps (a loop whose box
+  // misses the tile can neither cut it nor contain it), which keeps many-hole areas fast.
+  const loopBoxes = local.map((l) => {
+    let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+    for (const p of l) {
+      if (p.x < x0) x0 = p.x;
+      if (p.y < y0) y0 = p.y;
+      if (p.x > x1) x1 = p.x;
+      if (p.y > y1) y1 = p.y;
+    }
+    return { x0, y0, x1, y1 };
+  });
   // Region edges (local) for fast whole/outside classification; every tile an edge touches is measured exactly.
   const edges: { a: Point2D; b: Point2D; minX: number; maxX: number; minY: number; maxY: number }[] = [];
   for (const l of local) {
@@ -398,7 +432,11 @@ export function computeSuperHatch(
         } else {
           const rect = [{ x: rx0, y: ry0 }, { x: rx1, y: ry0 }, { x: rx1, y: ry1 }, { x: rx0, y: ry1 }];
           const boxArea = (rx1 - rx0) * (ry1 - ry0);
-          const inter = booleanLoops2D([rect], local, 'intersect');
+          const near = local.filter((_, k) => {
+            const bb = loopBoxes[k];
+            return !(bb.x1 < rx0 || bb.x0 > rx1 || bb.y1 < ry0 || bb.y0 > ry1);
+          });
+          const inter = booleanLoops2D([rect], near, 'intersect');
           const area = inter.reduce((acc, l) => acc + signedArea(l), 0);
           if (area >= boxArea * (1 - 1e-6)) kind = 'whole';
           else if (opts.edge === 'whole' || area <= boxArea * 1e-6) kind = 'skip';
@@ -475,6 +513,41 @@ export function computeSuperHatch(
   };
 }
 
+/** Cells a layout of `loops` would visit (cheap: bounding boxes only) — used to budget live previews. */
+export function superHatchWorkEstimate(
+  doc: CadDocument,
+  loops: readonly Point2D[][],
+  options: SuperHatchOptions,
+  blocks: Readonly<Record<string, BlockDefinition>> = doc.blocks,
+): number {
+  const opts = { ...DEFAULT_SUPERHATCH_OPTIONS, ...options };
+  const scale = opts.scale && opts.scale > 0 ? opts.scale : 1;
+  let w = 0, h = 0;
+  for (const n of opts.items) {
+    if (!blocks[n]) continue;
+    const b = superHatchItemBounds(doc, blocks, n, scale);
+    w = Math.max(w, b.width);
+    h = Math.max(h, b.height);
+  }
+  let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+  for (const l of loops) for (const p of l) {
+    if (p.x < x0) x0 = p.x;
+    if (p.y < y0) y0 = p.y;
+    if (p.x > x1) x1 = p.x;
+    if (p.y > y1) y1 = p.y;
+  }
+  // A rotated pattern needs the diagonal of the box in both directions.
+  const diag = Math.hypot(x1 - x0, y1 - y0);
+  const rotated = (opts.angleDeg || 0) % 90 !== 0;
+  const spanX = rotated ? diag : x1 - x0;
+  const spanY = rotated ? diag : y1 - y0;
+  const sx = Math.max(0, opts.spacingX || 0);
+  const sy = Math.max(0, opts.spacingY ?? sx);
+  const px = opts.spacingMode === 'joint' ? w + sx : sx;
+  const py = opts.spacingMode === 'joint' ? h + sy : sy;
+  return superHatchCellEstimate(spanX, spanY, w, h, px, py);
+}
+
 /** Layout for several separate areas at once (sum of the per-area results). */
 export function computeSuperHatchAreas(
   doc: CadDocument,
@@ -491,6 +564,9 @@ export function computeSuperHatchAreas(
       continue;
     }
     const st = merged.stats;
+    if (st.total + res.stats.total > SUPERHATCH_MAX_ITEMS) {
+      return { inserts: [], stats: st, error: `Too many items (more than ${SUPERHATCH_MAX_ITEMS}). Use a larger item or spacing.` };
+    }
     merged.inserts.push(...res.inserts);
     st.total += res.stats.total;
     st.whole += res.stats.whole;
@@ -542,18 +618,25 @@ export function superHatchMaterialListTsv(stats: SuperHatchStats, units: CadUnit
 // Session memory of the last used SuperHatch settings so a repeat fill is one click.
 let lastSuperHatchOptions: SuperHatchOptions | null = null;
 let lastSuperHatchPendingDefs: Record<string, BlockDefinition> = {};
+let lastSuperHatchPendingUnits: CadUnit | undefined;
 
 export function getLastSuperHatchOptions(): SuperHatchOptions | null {
   return lastSuperHatchOptions;
 }
 
-export function getLastSuperHatchPendingDefs(): Record<string, BlockDefinition> {
-  return lastSuperHatchPendingDefs;
+/** Library items chosen last time — only for a drawing in the same units (they are scaled to them). */
+export function getLastSuperHatchPendingDefs(units?: CadUnit): Record<string, BlockDefinition> {
+  return units === undefined || units === lastSuperHatchPendingUnits ? lastSuperHatchPendingDefs : {};
 }
 
-export function setLastSuperHatchOptions(opts: SuperHatchOptions, pendingDefs: Record<string, BlockDefinition> = {}): void {
+export function setLastSuperHatchOptions(
+  opts: SuperHatchOptions,
+  pendingDefs: Record<string, BlockDefinition> = {},
+  units?: CadUnit,
+): void {
   lastSuperHatchOptions = { ...opts, items: [...opts.items] };
   lastSuperHatchPendingDefs = { ...pendingDefs };
+  lastSuperHatchPendingUnits = units;
 }
 
 /** Register library symbol definitions that are used by `items` but not yet in the drawing. */
@@ -586,6 +669,9 @@ export function libraryItemForUnits(def: BlockDefinition, units: CadUnit | undef
   const o = { x: 0, y: 0 };
   return {
     ...def,
+    // Own name per unit: the normal symbol library keeps "NAME" in mm and scales the insert instead,
+    // so the two never overwrite each other's definition.
+    name: `${def.name}_${String(units).toUpperCase()}`,
     basePoint: { x: (def.basePoint?.x ?? 0) * f, y: (def.basePoint?.y ?? 0) * f },
     entities: def.entities.map((e) => scaleEntity(e, o, f)),
   };

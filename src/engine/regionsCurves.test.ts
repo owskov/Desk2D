@@ -468,3 +468,37 @@ describe('council round 1 regressions', () => {
     }
   });
 });
+
+describe('council round 2 regressions', () => {
+  it('SUPERHATCH click on the outline keeps the islands inside it empty', () => {
+    const doc: CadDocument = {
+      ...gardenDoc(),
+      blocks: { T: tileBlock('T', 10, 10) },
+      entities: [rect('outer', 0, 0, 100, 100), rect('hole', 30, 30, 40, 40)],
+    };
+    const st = createSuperHatchFillState(doc, { ...DEFAULT_SUPERHATCH_OPTIONS, items: ['T'] });
+    const out = apply(doc, handleCommandPoint(st, { x: 100, y: 50 }, doc, 3));
+    const tiles = out.entities.filter((e): e is InsertEntity => e.type === 'insert');
+    expect(tiles.length).toBe(84);
+    expect(tiles.filter((t) => t.position.x > 31 && t.position.x < 69 && t.position.y > 31 && t.position.y < 69)).toHaveLength(0);
+  });
+
+  it('GRADIENT noun-first on a region with a hole never claims associativity', () => {
+    let doc = gardenDoc();
+    doc = apply(doc, startCommand('SUBTRACT', doc, new Set(['terrace', 'tree'])));
+    const reg = doc.entities.find((e) => e.type === 'region')!;
+    const res = startCommand('GRADIENT', doc, new Set([reg.id]));
+    const g = apply(doc, res).entities.find((e) => e.type === 'gradient');
+    expect(g && g.type === 'gradient' ? (g.associativeIds ?? []).filter(Boolean) : ['x']).toHaveLength(0);
+    expect(res.logs?.join(' ')).not.toMatch(/follows its boundary/);
+  });
+
+  it('SPIRAL refuses fewer than 0.25 turns', () => {
+    const doc = gardenDoc();
+    let st = startCommand('HELIX', doc, new Set()).nextState!;
+    st = handleCommandInput(st, 'T', doc, null, 3).nextState!;
+    const res = handleCommandInput(st, '0.001', doc, null, 3);
+    expect(res.logs?.[0]).toMatch(/between 0.25 and 500/);
+    expect(res.nextState?.mode).toBe('TURNS');
+  });
+});

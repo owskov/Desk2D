@@ -37,7 +37,9 @@ import {
   createJoggedRadiusDim,
   createQuickDimensions,
   computeSuperHatch,
+  superHatchWorkEstimate,
   detectFillArea,
+  fillAreaOfShape,
   ensureLayer,
   entityFillLoops,
   fillTargetLayer,
@@ -1197,6 +1199,8 @@ export function applySuperHatchFill(
   };
 }
 
+/** Above this many grid cells the hover preview shows only the outline. */
+const SUPERHATCH_PREVIEW_MAX_CELLS = 6000;
 const shPreviewCache: { key: string; loops: Point2D[][] | null; inserts: CadEntity[]; count: number } = {
   key: '',
   loops: null,
@@ -1898,7 +1902,7 @@ export function tryStartV3Command(
           assoc.push(e.type === 'region' ? '' : e.id);
         } else if (l) {
           loops.push(...l);
-          for (let i = 0; i < l.length; i++) assoc.push(i === 0 ? e.id : '');
+          for (let i = 0; i < l.length; i++) assoc.push(i === 0 && e.type !== 'region' ? e.id : '');
         }
       }
       if (loops.length > 0) {
@@ -2069,7 +2073,8 @@ export function tryHandleV3CommandPoint(
       if (!area.loops) {
         // Clicking a closed shape's edge also works.
         const hit = pickBestEntity(doc, pt, pickTol, (e) => entityToClosedLoops(e) !== null && e.type !== 'insert');
-        const loops = hit ? entityToClosedLoops(hit) : null;
+        // Same islands as a click inside: closed shapes within the clicked outline stay empty.
+        const loops = hit ? fillAreaOfShape(doc, hit) : null;
         if (!loops) return { nextState: state, logs: ['SUPERHATCH: No closed area around that point — click inside a closed shape.'] };
         const res = applySuperHatchFill(doc, loops, payload.opts, payload.pending);
         return { ...res, nextState: res.docPatch ? createSuperHatchFillState(doc, payload.opts, payload.pending, state.step + 1) : state };
@@ -2495,7 +2500,7 @@ export function tryHandleV3CommandInput(
       if (state.mode === 'TURNS') {
         const raw = rawInput.trim();
         const val = raw === '' ? spiralPrefs.turns : Number(raw);
-        if (!Number.isFinite(val) || val <= 0 || val > 500) {
+        if (!Number.isFinite(val) || val < 0.25 || val > 500) {
           return { nextState: state, logs: ['SPIRAL: Enter a number of turns between 0.25 and 500 (e.g. 2.5).'] };
         }
         spiralPrefs.turns = Math.round(val * 100) / 100;
@@ -2985,9 +2990,15 @@ export function tryComputeV3Preview(
       const key = `${state.pendingText}|${loops.length}|${loops[0].length}|${loops[0][0].x},${loops[0][0].y}`;
       if (shPreviewCache.key !== key || shPreviewCache.loops !== loops) {
         const blocks = { ...payload.pending, ...doc.blocks };
-        const res = computeSuperHatch(doc, loops, payload.opts, blocks);
         shPreviewCache.key = key;
         shPreviewCache.loops = loops;
+        // Work budget: very fine fills show the outline only while hovering (the click still fills).
+        if (superHatchWorkEstimate(doc, loops, payload.opts, blocks) > SUPERHATCH_PREVIEW_MAX_CELLS) {
+          shPreviewCache.inserts = [];
+          shPreviewCache.count = 0;
+          return { entities: outline, rubberBands: [] };
+        }
+        const res = computeSuperHatch(doc, loops, payload.opts, blocks);
         shPreviewCache.count = res.stats.total;
         const usesPending = payload.opts.items.some((n) => !doc.blocks[n]);
         if (!usesPending) {

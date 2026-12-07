@@ -15,6 +15,7 @@ import {
   searchSymbolLibrary,
   setLastSuperHatchOptions,
   superHatchItemSize,
+  resolveSuperHatchItemGeometry,
   superHatchMaterialListTsv,
   SuperHatchOptions,
 } from '@core/index';
@@ -63,7 +64,7 @@ export const SuperHatchDialog: React.FC<SuperHatchDialogProps> = ({
 }) => {
   const units = doc.settings.units;
   const last = getLastSuperHatchOptions();
-  const lastPending = getLastSuperHatchPendingDefs();
+  const lastPending = getLastSuperHatchPendingDefs(units);
   const madeItem = initialTab?.startsWith('item:') ? initialTab.slice(5) : null;
 
   const drawingBlocks = useMemo(
@@ -136,10 +137,12 @@ export const SuperHatchDialog: React.FC<SuperHatchDialogProps> = ({
     return out;
   }, [items, pending, doc.blocks]);
 
-  const firstSize = useMemo(
-    () => (items[0] && allBlocks[items[0]] ? superHatchItemSize(doc, allBlocks, items[0]) : null),
-    [doc, allBlocks, items],
-  );
+  // The engine lays items out on the largest width/height of the chosen items: use the same here.
+  const firstSize = useMemo(() => {
+    const sizes = items.filter((n) => allBlocks[n]).map((n) => superHatchItemSize(doc, allBlocks, n));
+    if (sizes.length === 0) return null;
+    return { width: Math.max(...sizes.map((z) => z.width)), height: Math.max(...sizes.map((z) => z.height)) };
+  }, [doc, allBlocks, items]);
   // Centre-to-centre needs a positive distance; joint spacing is always valid.
   const spacingError =
     spacingMode === 'center' && (!(spacingX > 0) || (!linked && !(spacingY > 0)))
@@ -176,7 +179,23 @@ export const SuperHatchDialog: React.FC<SuperHatchDialogProps> = ({
     });
   };
 
-  const remember = () => setLastSuperHatchOptions(opts, usedPending);
+  // Card size and thumbnail per definition, computed once (not on every keystroke). Nested blocks are
+  // shown with their resolved geometry so their thumbnail is never blank.
+  const cardCache = useMemo(() => new WeakMap<BlockDefinition, { size: { width: number; height: number }; preview: BlockDefinition }>(), [doc.blocks]);
+  const cardInfo = (name: string, def: BlockDefinition) => {
+    const hit = cardCache.get(def);
+    if (hit) return hit;
+    const blocks = doc.blocks[name] === def ? doc.blocks : { ...doc.blocks, [name]: def };
+    const size = superHatchItemSize(doc, blocks, name);
+    const preview = def.entities.some((e) => e.type === 'insert')
+      ? { ...def, entities: resolveSuperHatchItemGeometry(doc, blocks, name) }
+      : def;
+    const info = { size, preview };
+    cardCache.set(def, info);
+    return info;
+  };
+
+  const remember = () => setLastSuperHatchOptions(opts, usedPending, units);
 
   const useSelectionAsItem = () => {
     const made = makeSuperHatchItemBlock(doc, selectedIds);
@@ -191,7 +210,7 @@ export const SuperHatchDialog: React.FC<SuperHatchDialogProps> = ({
   };
 
   const card = (name: string, def: BlockDefinition, label: string, sub?: string) => {
-    const size = superHatchItemSize(doc, doc.blocks[name] === def ? doc.blocks : { ...doc.blocks, [name]: def }, name);
+    const { size, preview } = cardInfo(name, def);
     const active = items.includes(name);
     return (
       <button
@@ -203,7 +222,7 @@ export const SuperHatchDialog: React.FC<SuperHatchDialogProps> = ({
         title={`${label} — ${fmt(size.width)} × ${fmt(size.height)} ${units}. Click to use; Ctrl+click to mix with other items.`}
         onClick={(e) => choose(name, source === 'library' ? def : null, e.ctrlKey || e.metaKey || e.shiftKey)}
       >
-        <SymbolSvgPreview block={def} height={56} />
+        <SymbolSvgPreview block={preview} height={56} />
         <span className="sh-card-name">{label}</span>
         <span className="sh-card-size">
           {fmt(size.width)} × {fmt(size.height)} {units}
@@ -222,13 +241,12 @@ export const SuperHatchDialog: React.FC<SuperHatchDialogProps> = ({
     const w = firstSize?.width ?? 0;
     const h = firstSize?.height ?? 0;
     const y = linked ? spacingX : spacingY;
-    if (mode === 'center') {
-      setSpacingX(+(Math.max(0, spacingX || 0) + w).toFixed(6));
-      setSpacingY(+(Math.max(0, y || 0) + h).toFixed(6));
-    } else {
-      setSpacingX(+Math.max(0, (spacingX || 0) - w).toFixed(6));
-      setSpacingY(+Math.max(0, (y || 0) - h).toFixed(6));
-    }
+    const nx = mode === 'center' ? Math.max(0, spacingX || 0) + w : Math.max(0, (spacingX || 0) - w);
+    const ny = mode === 'center' ? Math.max(0, y || 0) + h : Math.max(0, (y || 0) - h);
+    setSpacingX(+nx.toFixed(6));
+    setSpacingY(+ny.toFixed(6));
+    // A rectangular item has different pitches across and along the rows: show both fields.
+    if (Math.abs(nx - ny) > 1e-6) setLinked(false);
     setSpacingMode(mode);
   };
   const summary = liveStats && !liveStats.error ? formatSuperHatchSummary(liveStats.stats, units) : null;
