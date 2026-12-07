@@ -1245,6 +1245,46 @@ describe('Symbol library & smart domain tools', () => {
     expect(tag(t.doc, t.o.id).docPatch).toBeDefined();
   });
 
+  it('ROOMTAG noun-first gross outline: two doors, thick walls with a partition, a counter flush on a wall', () => {
+    const tagOutline = (doc: CadDocument, v: Array<[number, number]>) => {
+      const o = { ...makeBaseProps(doc), id: createId(), type: 'polyline', closed: true, vertices: v.map(([x, y]) => ({ x, y })) } as CadEntity;
+      const d = { ...doc, entities: [...doc.entities, o] };
+      return handleCommandInput(startCommand('ROOMTAG', d, new Set([o.id])).nextState!, 'Stue', d, null, 2);
+    };
+    const box = (k: number): Array<[number, number]> => [[-k, -k], [4000 + k, -k], [4000 + k, 3000 + k], [-k, 3000 + k]];
+    // LINE walls 150 mm with a door on two walls (opposite / adjacent), outline on the outer faces or centre lines
+    for (const second of ['top', 'right'] as const) {
+      const doc = createBlankDocument('Lines', 'mm');
+      const L = (a: [number, number], c: [number, number]): CadEntity => ({ ...makeBaseProps(doc), id: createId(), type: 'line', p1: { x: a[0], y: a[1] }, p2: { x: c[0], y: c[1] } });
+      const inner = [L([0, 0], [4000, 0]), L([4000, 0], [4000, 3000]), L([4000, 3000], [0, 3000]), L([0, 3000], [0, 0])];
+      doc.entities.push(...inner, L([-150, -150], [4150, -150]), L([4150, -150], [4150, 3150]), L([4150, 3150], [-150, 3150]), L([-150, 3150], [-150, -150]));
+      const d1 = addInsert(doc, 'DOOR-SINGLE-90', 1500, -75, 10);
+      let cut = cutOpeningInLineWall(doc, inner[0].id, d1.id, { x: 1900, y: 0 });
+      expect(cut.partnerFound).toBe(true);
+      const d = cut.doc;
+      const d2 = second === 'top' ? addInsert(d, 'DOOR-SINGLE-90', 2500, 3075, 10) : addInsert(d, 'DOOR-SINGLE-90', 4075, 1500, 10, 270);
+      cut = cutOpeningInLineWall(d, (second === 'top' ? inner[2] : inner[1]).id, d2.id, second === 'top' ? { x: 2100, y: 3000 } : { x: 4000, y: 1900 });
+      expect(cut.partnerFound).toBe(true);
+      for (const k of [150, 75]) {
+        const r = tagOutline(cut.doc, box(k));
+        expect(r.docPatch, `${second} door, outline at ${k}`).toBeDefined();
+        expect(r.logs?.[0]).toContain('gross');
+      }
+    }
+    // 300 mm LINE walls round a 2400 x 1500 room with a partition at x = 1200: two rooms, never one gross area
+    const t = createBlankDocument('Thick', 'mm');
+    for (const [x0, y0, x1, y1] of [[0, 0, 2400, 1500], [-300, -300, 2700, 1800]]) {
+      lineAt(t, x0, y0, x1, y0); lineAt(t, x1, y0, x1, y1); lineAt(t, x1, y1, x0, y1); lineAt(t, x0, y1, x0, y0);
+    }
+    lineAt(t, 1200, 0, 1200, 1500);
+    expect(tagOutline(t, [[-300, -300], [2700, -300], [2700, 1800], [-300, 1800]]).docPatch).toBeUndefined();
+    // a counter drawn as a closed rectangle flush on the wall does not make two rooms
+    const c = createBlankDocument('Counter', 'mm');
+    c.entities.push({ ...makeBaseProps(c), id: createId(), type: 'polyline', closed: true, vertices: [{ x: 1000, y: 3400 }, { x: 3400, y: 3400 }, { x: 3400, y: 4000 }, { x: 1000, y: 4000 }] } as CadEntity);
+    const rc = tagOutline(c, [[0, 0], [5000, 0], [5000, 4000], [0, 4000]]);
+    expect(rc.docPatch).toBeDefined();
+  });
+
   it('MLINE: a door moved off its wall leg reports that its opening was closed', () => {
     const { doc, wall } = mmWallDoc();
     const door = addInsert(doc, 'DOOR-SINGLE-90', 2000, 0, 10);

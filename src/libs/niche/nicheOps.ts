@@ -1128,6 +1128,26 @@ export function findRoomSeedInOutline(doc: CadDocument, outline: readonly Point2
   if (!(target > 1e-12)) return null;
   const roomDoc = roomDocIn ?? roomDetectionDoc(doc);
   const bb = bboxFromPoints(outline as Point2D[]);
+  // a seed exactly on a wall line traces whichever side the tracer picks (e.g. the wall band): never use it
+  const lineTol = Math.max(bb.maxX - bb.minX, bb.maxY - bb.minY) * 1e-4;
+  const nearSeg = (q: Point2D, a: Point2D, c: Point2D): boolean => {
+    const dx = c.x - a.x, dy = c.y - a.y;
+    const l2 = dx * dx + dy * dy;
+    const t = l2 > 0 ? Math.max(0, Math.min(1, ((q.x - a.x) * dx + (q.y - a.y) * dy) / l2)) : 0;
+    return Math.hypot(a.x + t * dx - q.x, a.y + t * dy - q.y) <= lineTol;
+  };
+  const onLinework = (q: Point2D): boolean => {
+    for (const e of roomDoc.entities) {
+      if (e.type === 'line') {
+        if (nearSeg(q, e.p1, e.p2)) return true;
+      } else if (e.type === 'polyline' || e.type === 'mline') {
+        const vs = e.type === 'mline' ? e.points : e.vertices;
+        const segs = e.closed ? vs.length : vs.length - 1;
+        for (let i = 0; i < segs; i++) if (nearSeg(q, vs[i], vs[(i + 1) % vs.length])) return true;
+      }
+    }
+    return false;
+  };
   for (const f of [0.5, 0.37, 0.63, 0.25, 0.75, 0.13, 0.87]) {
     const y = bb.minY + (bb.maxY - bb.minY) * f;
     const xs: number[] = [];
@@ -1140,9 +1160,13 @@ export function findRoomSeedInOutline(doc: CadDocument, outline: readonly Point2
     for (let k = 0; k + 1 < xs.length; k += 2) {
       for (const g of [0.5, 0.25, 0.75, 0.1, 0.9]) {
         const cand = pt(xs[k] + (xs[k + 1] - xs[k]) * g, y);
-        if (!pointInPolygon(cand, outline as Point2D[])) continue;
+        if (!pointInPolygon(cand, outline as Point2D[]) || onLinework(cand)) continue;
         const loops = detectEnclosedLoops(roomDoc, cand);
-        if (loops && loops.length > 0 && Math.abs(polygonArea(loops[0]) - target) <= target * 0.005) return cand;
+        if (!loops || loops.length === 0 || Math.abs(polygonArea(loops[0]) - target) > target * 0.005) continue;
+        // the room itself, not the wall band around an inner room (its island would be most of the outline)
+        let islands = 0;
+        for (let h = 1; h < loops.length; h++) islands += polygonArea(loops[h]);
+        if (islands <= target * 0.5) return cand;
       }
     }
   }
@@ -1170,41 +1194,49 @@ export function createOutlineRoomTag(
   // arcs (bulges) are measured along the curve, not the chord
   const poly = samplePolyline(e.vertices, true);
   const roomDoc = roomDetectionDoc(doc);
+  const inside = roomsInsideOutline(doc, roomDoc, poly);
   const seed = findRoomSeedInOutline(doc, poly, roomDoc);
-  if (seed) return { ...createRoomAreaTag(doc, seed, roomName, { ...options, roomDoc }), mode: 'room' };
+  // the seed is in the room, not in a wall band whose trace runs along the outline round a smaller room
+  const area = polygonArea(poly);
+  if (seed && !inside.rooms.some((l) => polygonArea(l) >= area * 0.25 && !pointInPolygon(seed, l))) {
+    return { ...createRoomAreaTag(doc, seed, roomName, { ...options, roomDoc }), mode: 'room' };
+  }
   // Gross outline: refuse when it holds two or more rooms (partition wall-to-wall, MLINE partition, closet)
-  if (roomsInsideOutline(doc, roomDoc, poly) >= 2) return { doc, area: 0, formattedArea: '0', tagEntity: null, areaEntity: null, mode: 'crossed' };
-  const inside = interiorPointOf(poly);
-  if (!inside) return { doc, area: 0, formattedArea: '0', tagEntity: null, areaEntity: null, mode: 'invalid' };
-  return { ...stampRoomTag(doc, [poly], inside, roomName, options), mode: 'outline' };
+  if (inside.count >= 2) return { doc, area: 0, formattedArea: '0', tagEntity: null, areaEntity: null, mode: 'crossed' };
+  const inner = interiorPointOf(poly);
+  if (!inner) return { doc, area: 0, formattedArea: '0', tagEntity: null, areaEntity: null, mode: 'invalid' };
+  return { ...stampRoomTag(doc, [poly], inner, roomName, options), mode: 'outline' };
 }
 
 /**
  * Distinct rooms found inside the outline: each over 1% of its area and smaller than the outline itself.
- * Samples a grid plus both sides of every wall line inside (narrow rooms). The wall band between an
- * outer-face outline and the inner faces (cut by door jambs) is not a room: it runs along almost the whole
- * outline and is small. Nor is the pocket of a door/window opening between its jambs.
+ * Samples a grid plus both sides of every wall line inside (narrow rooms). Not rooms: the wall band between
+ * an outer-face (or centre-line) outline and the inner faces, also when door jambs cut it into pieces (thin
+ * and hugging the outline); the pocket of a door/window opening; the inside of a closed object (counter,
+ * cupboard) drawn as one closed polyline.
  */
-function roomsInsideOutline(doc: CadDocument, roomDoc: CadDocument, poly: readonly Point2D[]): number {
+function roomsInsideOutline(doc: CadDocument, roomDoc: CadDocument, poly: readonly Point2D[]): { count: number; rooms: Point2D[][] } {
   const P = poly as Point2D[];
   const outlineArea = polygonArea(P);
-  if (!(outlineArea > 1e-12)) return 0;
+  if (!(outlineArea > 1e-12)) return { count: 0, rooms: [] };
   const bb = bboxFromPoints(P);
   const size = Math.max(bb.maxX - bb.minX, bb.maxY - bb.minY);
+  const minSide = Math.min(bb.maxX - bb.minX, bb.maxY - bb.minY);
   const eps = size * 0.002;
   const tol = size * 1e-4;
-  let perimeter = 0;
-  for (let i = 0; i < P.length; i++) perimeter += Math.hypot(P[(i + 1) % P.length].x - P[i].x, P[(i + 1) % P.length].y - P[i].y);
-  const onOutline = (q: Point2D): boolean => {
+  const distToOutline = (q: Point2D): number => {
+    let best = Infinity;
     for (let i = 0; i < P.length; i++) {
       const a = P[i], c = P[(i + 1) % P.length];
       const dx = c.x - a.x, dy = c.y - a.y;
       const l2 = dx * dx + dy * dy;
       const t = l2 > 0 ? Math.max(0, Math.min(1, ((q.x - a.x) * dx + (q.y - a.y) * dy) / l2)) : 0;
-      if (Math.hypot(a.x + t * dx - q.x, a.y + t * dy - q.y) <= tol) return true;
+      best = Math.min(best, Math.hypot(a.x + t * dx - q.x, a.y + t * dy - q.y));
     }
-    return false;
+    return best;
   };
+  // closed objects inside (their inside is not a room): area + bbox to recognise their loop
+  const objects: Array<{ area: number; minX: number; minY: number; maxX: number; maxY: number }> = [];
   const samples: Point2D[] = [];
   const N = 9;
   for (let iy = 1; iy < N; iy++) for (let ix = 1; ix < N; ix++) samples.push(pt(bb.minX + ((bb.maxX - bb.minX) * ix) / N, bb.minY + ((bb.maxY - bb.minY) * iy) / N));
@@ -1220,6 +1252,13 @@ function roomsInsideOutline(doc: CadDocument, roomDoc: CadDocument, poly: readon
     if (e.type === 'line') besideSeg(e.p1, e.p2, eps);
     else if (e.type === 'polyline' || e.type === 'mline') {
       const vs = e.type === 'mline' ? e.points : e.vertices;
+      if (e.type === 'polyline' && e.closed && vs.length >= 3) {
+        const ob = bboxFromPoints(vs as Point2D[]);
+        if (ob.maxX < bb.minX || ob.minX > bb.maxX || ob.maxY < bb.minY || ob.maxY > bb.maxY) continue;
+        objects.push({ area: polygonArea(vs as Point2D[]), ...ob });
+        // a free-standing object (not touching the outline) never splits the room: only its outside matters
+        if (!vs.some((v) => distToOutline(v) <= tol)) continue;
+      }
       const off = e.type === 'mline' ? e.width / 2 + eps : eps;
       const segs = e.closed ? vs.length : vs.length - 1;
       for (let i = 0; i < segs; i++) besideSeg(vs[i], vs[(i + 1) % vs.length], off);
@@ -1227,28 +1266,46 @@ function roomsInsideOutline(doc: CadDocument, roomDoc: CadDocument, poly: readon
   }
   const openingCentres: Point2D[] = [];
   for (const e of doc.entities) if (e.type === 'insert' && isOpeningBlockInsert(doc, e)) openingCentres.push(currentOpeningCenter(e, doc));
-  const seen: Point2D[][] = [];
+  const inRegion = (q: Point2D, loops: readonly Point2D[][]): boolean =>
+    pointInPolygon(q, loops[0] as Point2D[]) && !loops.slice(1).some((h) => pointInPolygon(q, h as Point2D[]));
+  let perimeter = 0;
+  for (let i = 0; i < P.length; i++) perimeter += Math.hypot(P[(i + 1) % P.length].x - P[i].x, P[(i + 1) % P.length].y - P[i].y);
+  const seen: Point2D[][][] = [];
   let rooms = 0;
+  let thin = 0;
+  let thinShared = 0;
+  const found: Point2D[][] = [];
   for (const q of samples) {
-    if (!pointInPolygon(q, P) || seen.some((l) => pointInPolygon(q, l))) continue;
+    if (!pointInPolygon(q, P) || seen.some((l) => inRegion(q, l))) continue;
     const loops = detectEnclosedLoops(roomDoc, q);
     if (!loops || loops.length === 0) continue;
     const L = loops[0];
-    seen.push(L);
     const a = polygonArea(L);
-    if (a >= outlineArea * 0.995 || a < outlineArea * 0.01) continue;
+    // the outline itself (or a wall ring around the rooms): never remembered, it would hide the rooms inside
+    if (a >= outlineArea * 0.995) continue;
+    seen.push(loops);
+    if (a < outlineArea * 0.01) continue;
+    const lb = bboxFromPoints(L);
+    if (objects.some((o) => Math.abs(o.area - a) <= a * 0.005 && Math.abs(o.minX - lb.minX) <= tol && Math.abs(o.maxX - lb.maxX) <= tol && Math.abs(o.minY - lb.minY) <= tol && Math.abs(o.maxY - lb.maxY) <= tol)) continue;
     if (a < outlineArea * 0.25) {
       if (openingCentres.some((c) => pointInPolygon(c, L))) continue; // door/window pocket in the wall
-      let shared = 0;
-      for (let i = 0; i < L.length; i++) {
-        const u = L[i], v = L[(i + 1) % L.length];
-        if (onOutline(u) && onOutline(v) && onOutline(pt((u.x + v.x) / 2, (u.y + v.y) / 2))) shared += Math.hypot(v.x - u.x, v.y - u.y);
+      // thin and hugging the outline: a wall band piece (cut by door jambs) or a narrow strip room
+      let far = 0;
+      for (const v of L) far = Math.max(far, distToOutline(v));
+      if (far <= minSide * 0.12) {
+        thin++;
+        for (let i = 0; i < L.length; i++) {
+          const u = L[i], v = L[(i + 1) % L.length];
+          if (distToOutline(u) <= tol && distToOutline(v) <= tol && distToOutline(pt((u.x + v.x) / 2, (u.y + v.y) / 2)) <= tol) thinShared += Math.hypot(v.x - u.x, v.y - u.y);
+        }
+        continue;
       }
-      if (shared >= perimeter * 0.8) continue; // wall band
     }
-    if (++rooms >= 2) return rooms;
+    found.push(L);
+    if (++rooms >= 2) return { count: rooms, rooms: found };
   }
-  return rooms;
+  // thin pieces running together along (nearly) the whole outline are its wall band; otherwise they are rooms
+  return { count: thin > 0 && thinShared < perimeter * 0.8 ? rooms + thin : rooms, rooms: found };
 }
 
 function interiorPointOf(poly: readonly Point2D[]): Point2D | null {

@@ -1164,7 +1164,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
         hp.index = pane.index;
         hp.zoom = paneCam.zoom;
       } else hoverPaneRef.current = { index: pane.index, zoom: paneCam.zoom };
-    }
+    } else if (hoverPaneRef.current) hoverPaneRef.current = null; // a new WIRECONNECT never starts on a stale pane
     setCursorWorld(wp);
 
     // GAP-03: PowerTrim freehand drag stroke update during TRIM (locked to initial viewport pane)
