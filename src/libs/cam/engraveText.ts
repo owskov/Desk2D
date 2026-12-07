@@ -17,6 +17,7 @@ import {
   createId,
   entityToPrimitives,
   isEntityVisible,
+  resolveLayerAci,
   type CadDocument,
   type CadEntity,
   type CadUnit,
@@ -1493,9 +1494,10 @@ export function planEngraving(
     // Each engraving object carries the pen itself; an existing layer keeps its own colour (other objects on it
     // follow that colour), so say so when they differ instead of silently writing two different pens.
     const lay = doc.layers.find((l) => l.name.toUpperCase() === profile.layer.toUpperCase());
-    if (lay && typeof lay.colorAci === 'number' && lay.colorAci !== profile.aci) {
+    const actualPen = lay ? resolveLayerAci(lay) : profile.aci;
+    if (lay && actualPen !== profile.aci) {
       warnings.push(
-        `Layer "${lay.name}" already exists with colour ${lay.colorAci}: the engraving objects get pen ${profile.aci} themselves, the layer keeps colour ${lay.colorAci}. If your CAM program reads the pen from the layer, choose pen ${lay.colorAci} or another layer.`,
+        `Layer "${lay.name}" already exists with colour ${actualPen}: the engraving objects get pen ${profile.aci} themselves, the layer keeps colour ${actualPen}. If your CAM program reads the pen from the layer, choose pen ${actualPen} or another layer.`,
       );
     }
   }

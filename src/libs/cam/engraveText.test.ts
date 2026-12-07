@@ -946,10 +946,20 @@ describe('engrave apply + DXF output', () => {
   it('warns when an existing engraving layer has another colour than the pen', () => {
     const doc = plateDoc(rect(120, 60));
     doc.layers.push({ name: 'ENGRAVE', color: '#ff0000', colorAci: 1, linetype: 'CONTINUOUS', lineweight: 0.25, visible: true, frozen: false, locked: false, printable: true });
-    const plan = planEngraving(doc, { fileName: 'A.dxf', index: 1 }, P({ aci: 5 }));
-    expect(plan.fits).toBe(true);
-    expect(plan.warnings.join(' ')).toMatch(/colour 1.*pen 5/);
-    expect(planEngraving(doc, { fileName: 'A.dxf', index: 1 }, P({ aci: 1 })).warnings.join(' ')).not.toMatch(/already exists with colour/);
+    const layer = doc.layers.at(-1)!;
+    const input = { fileName: 'A.dxf', index: 1 };
+    for (const [rgb, pen, exported] of [['#ff3b30', 1, 1], ['#ff0000', 1, 10], ['#ff0000', undefined, 10]] as const) {
+      layer.color = rgb;
+      layer.colorAci = pen;
+      const profile = P({ aci: 5 });
+      const plan = planEngraving(doc, input, profile);
+      expect(plan.fits).toBe(true);
+      expect(plan.warnings.join(' ')).toMatch(new RegExp(`colour ${exported}.*pen 5`));
+      const saved = writeDxf(applyEngravePlan(doc, plan, profile).doc);
+      const layerRecord = saved.split(/\n\s*0\r?\n\s*LAYER\r?\n/).find((record) => /\n\s*2\r?\n\s*ENGRAVE\r?\n/.test(record));
+      expect(layerRecord).toMatch(new RegExp(`\\n\\s*62\\r?\\n\\s*${exported}\\r?\\n`));
+      expect(planEngraving(doc, input, P({ aci: exported })).warnings.join(' ')).not.toMatch(/already exists with colour/);
+    }
   });
 
   it('checks closed shapes in nested blocks on their effective (inherited) layer', () => {

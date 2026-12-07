@@ -1,4 +1,4 @@
-import { CadDocument, CadEntity, LinetypeName } from './types';
+import { CadDocument, CadEntity, Layer, LinetypeName } from './types';
 
 /**
  * Standard AutoCAD Color Index (ACI) primary + extended colors.
@@ -74,6 +74,14 @@ export function aciToHex(aci: number): string {
     return hslToHex(hue, satTable[sub] ?? 1.0, lightTable[sub] ?? 0.5);
   }
   return '#e6edf3';
+}
+
+/** Preserve explicit ACI when it still matches the RGB, including ACI values with identical RGB. */
+export function resolveLayerAci(layer: Pick<Layer, 'color' | 'colorAci'>): number {
+  const { color, colorAci } = layer;
+  return colorAci !== undefined && colorAci >= 1 && colorAci <= 255 && aciToHex(colorAci).toLowerCase() === color.toLowerCase()
+    ? colorAci
+    : hexToClosestAci(color);
 }
 
 export function hexToRgb(hex: string): [number, number, number] {

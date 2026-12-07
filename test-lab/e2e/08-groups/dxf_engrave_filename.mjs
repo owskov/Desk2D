@@ -20,6 +20,21 @@ function plateDxf(w, h, holes = [], frame = null) {
   pair(9, '$INSUNITS');
   pair(70, 4);
   pair(0, 'ENDSEC');
+  if (holes.some((hole) => hole.layer === LAYER)) {
+    // The existing mark is already on the chosen pen. Separate tests check mismatched layer colours.
+    pair(0, 'SECTION');
+    pair(2, 'TABLES');
+    pair(0, 'TABLE');
+    pair(2, 'LAYER');
+    pair(70, 1);
+    pair(0, 'LAYER');
+    pair(2, LAYER);
+    pair(70, 0);
+    pair(62, PEN);
+    pair(6, 'CONTINUOUS');
+    pair(0, 'ENDTAB');
+    pair(0, 'ENDSEC');
+  }
   pair(0, 'SECTION');
   pair(2, 'ENTITIES');
   const corners = [
@@ -502,6 +517,13 @@ export default {
         await waitIdle();
         await page.waitForTimeout(150);
         assert((await frameRow.locator('[data-testid="eng-fit"]').getAttribute('data-fit')) === 'no-fit', 'Undo confirmation blocks the row again');
+        const frameLayers = page.getByTestId('eng-frame-layers');
+        await frameLayers.fill('TITLEBLOCK');
+        await frameLayers.press('Enter');
+        await frameRow.locator('[data-fit="ok"], [data-fit="scaled"]').waitFor();
+        await frameLayers.fill('');
+        await frameLayers.press('Enter');
+        await frameRow.getByTestId('bfs-blocked').waitFor();
         await page.locator('[data-testid="eng-frame-ok"]').click();
         await waitIdle();
 
