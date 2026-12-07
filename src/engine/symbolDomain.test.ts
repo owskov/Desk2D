@@ -1215,6 +1215,36 @@ describe('Symbol library & smart domain tools', () => {
     expect(r.logs?.[0]).toContain('gross');
   });
 
+  it('ROOMTAG splits a room polyline at a T-joined corner room, a small shaft and a rectangle partition', () => {
+    const mk = () => {
+      const doc = createBlankDocument('T', 'mm');
+      const o = { ...makeBaseProps(doc), id: createId(), type: 'polyline', closed: true, vertices: [{ x: 0, y: 0 }, { x: 10000, y: 0 }, { x: 10000, y: 4000 }, { x: 0, y: 4000 }] } as CadEntity;
+      doc.entities.push(o);
+      return { doc, o };
+    };
+    const tag = (doc: CadDocument, id: string) => handleCommandInput(startCommand('ROOMTAG', doc, new Set([id])).nextState!, 'Hall', doc, null, 2);
+    // corner room by a T: stub (3000,0)->(3000,3000) and (0,2000)->(3000,2000)
+    const a = mk();
+    lineAt(a.doc, 3000, 0, 3000, 3000);
+    lineAt(a.doc, 0, 2000, 3000, 2000);
+    expect(tag(a.doc, a.o.id).docPatch).toBeUndefined();
+    expect(createRoomAreaTag(a.doc, { x: 1000, y: 1000 }).area).toBeCloseTo(6, 6);
+    // a 1 x 1 m shaft in a corner by a T (verb-first click outside it gets 39 m²)
+    const s = mk();
+    lineAt(s.doc, 1000, 0, 1000, 1500);
+    lineAt(s.doc, 0, 1000, 1000, 1000);
+    expect(createRoomAreaTag(s.doc, { x: 5000, y: 2000 }).area).toBeCloseTo(39, 6);
+    // a thick partition drawn as a closed rectangle wall to wall
+    const r = mk();
+    r.doc.entities.push({ ...makeBaseProps(r.doc), id: createId(), type: 'polyline', closed: true, vertices: [{ x: 5000, y: 0 }, { x: 5150, y: 0 }, { x: 5150, y: 4000 }, { x: 5000, y: 4000 }] } as CadEntity);
+    expect(tag(r.doc, r.o.id).docPatch).toBeUndefined();
+    expect(createRoomAreaTag(r.doc, { x: 2000, y: 2000 }).area).toBeCloseTo(20, 6);
+    // a free-standing table rectangle does not split it
+    const t = mk();
+    t.doc.entities.push({ ...makeBaseProps(t.doc), id: createId(), type: 'polyline', closed: true, vertices: [{ x: 4000, y: 1000 }, { x: 6000, y: 1000 }, { x: 6000, y: 2000 }, { x: 4000, y: 2000 }] } as CadEntity);
+    expect(tag(t.doc, t.o.id).docPatch).toBeDefined();
+  });
+
   it('MLINE: a door moved off its wall leg reports that its opening was closed', () => {
     const { doc, wall } = mmWallDoc();
     const door = addInsert(doc, 'DOOR-SINGLE-90', 2000, 0, 10);

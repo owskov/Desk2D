@@ -1004,7 +1004,7 @@ function splitCrossedOutlines(entities: readonly CadEntity[], doc: CadDocument, 
 }
 
 /**
- * A partition divides the outline `poly` (the entity `self`): open linework (LINE, open PLINE, MLINE) whose
+ * A partition divides the outline `poly` (the entity `self`): linework (LINE, PLINE, MLINE) whose
  * pieces inside the outline form a chain that touches the outline at two or more points (wall to wall).
  * Free-standing lines inside (furniture, the inner faces of the outline's own walls, a wall centre line
  * ring) do not divide it.
@@ -1057,9 +1057,11 @@ function outlineIsCrossed(polyIn: readonly Point2D[], self: CadEntity, entities:
   for (const e of entities) {
     if (e === self || !isEntityVisible(e, doc)) continue;
     if (e.type === 'line') addPieces(e.p1, e.p2);
-    else if ((e.type === 'polyline' && !e.closed) || e.type === 'mline') {
+    else if (e.type === 'polyline' || e.type === 'mline') {
+      // closed polylines too: a thick partition drawn as a rectangle wall to wall divides the room,
+      // a free-standing one (furniture, a nested room outline) never touches the outline
       const vs = e.type === 'mline' ? e.points : e.vertices;
-      const segs = e.type === 'mline' && e.closed ? vs.length : vs.length - 1;
+      const segs = e.closed ? vs.length : vs.length - 1;
       for (let i = 0; i < segs; i++) addPieces(vs[i], vs[(i + 1) % vs.length]);
     }
   }
