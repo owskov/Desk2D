@@ -11,6 +11,10 @@ import {
 } from '@core/index';
 import { evalParamExpr, resolveParameters } from './expressions';
 import { solveConstraintsSafe, type SafeSolveResult } from './dofAnalyzer';
+import { anchorsForConstraints } from './minimalSolver';
+import { extractConstraintComponent } from './solver';
+import { describeConstraint, describeEntity, paramMsg } from './parametricText';
+import type { AppLanguage } from '../core/i18n';
 
 export interface InteractiveConstraintPickSpec {
   category: 'geometric' | 'dimensional';
@@ -302,6 +306,8 @@ export interface SafeConstraintApplyOutcome {
   warning?: string;
   solveResult?: SafeSolveResult;
   constraint?: ParametricConstraint;
+  /** On failure: existing constraints whose removal would let this one solve (best first). */
+  removableIds?: string[];
 }
 
 /**
@@ -319,6 +325,9 @@ export function tryApplyConstraintSafely(
     expression?: string;
     parameterName?: string;
     overwriteExistingParam?: boolean;
+    /** Only removes these existing constraints first (one-click "remove the conflicting constraint"). */
+    removeConstraintIds?: readonly string[];
+    lang?: AppLanguage;
   },
 ): SafeConstraintApplyOutcome {
   const byId = new Map(doc.entities.map((e) => [e.id, e]));
@@ -396,7 +405,9 @@ export function tryApplyConstraintSafely(
       : {}),
   };
 
-  const upsertedConstraints = upsertParametricConstraint(doc.constraints, constraint, resolvedValues);
+  const removeSet = new Set(spec.removeConstraintIds ?? []);
+  const baseConstraints = removeSet.size > 0 ? (doc.constraints ?? []).filter((c) => !removeSet.has(c.id)) : doc.constraints;
+  const upsertedConstraints = upsertParametricConstraint(baseConstraints, constraint, resolvedValues);
   const finalConstraint = upsertedConstraints[upsertedConstraints.length - 1];
   const candidateDoc: CadDocument = {
     ...doc,
@@ -404,15 +415,19 @@ export function tryApplyConstraintSafely(
     constraints: upsertedConstraints,
   };
 
-  const solved = solveConstraintsSafe(candidateDoc);
+  // A (re)defined parameter can drive other constraints too: solve the whole drawing then.
+  const solved = solveConstraintsSafe(candidateDoc, {
+    ...(nextParams === doc.parameters ? { scopeEntityIds: new Set(finalConstraint.entityIds) } : {}),
+    minimalChange: anchorsForConstraints([finalConstraint]),
+  });
   if (solved.rolledBack || !Number.isFinite(solved.maxError) || (solved.totalCount > 0 && !solved.converged && solved.maxError > 0.5)) {
+    const why = explainConstraintFailure(candidateDoc, [finalConstraint.id], spec.lang);
     return {
       ok: false,
       doc,
       solveResult: solved,
-      warning:
-        solved.warning ??
-        `Could not satisfy ${String(spec.kind).toUpperCase()} (conflicting or over-constrained geometry); drawing left unchanged.`,
+      warning: why.message,
+      removableIds: why.removableIds,
     };
   }
 
@@ -422,4 +437,60 @@ export function tryApplyConstraintSafely(
     solveResult: solved,
     constraint: finalConstraint,
   };
+}
+
+export interface ConstraintFailureExplanation {
+  /** Plain-language explanation (no internal ids). */
+  message: string;
+  /** Existing constraints whose removal alone would let the new constraint(s) solve — best suggestion first. */
+  removableIds: string[];
+}
+
+const SUGGEST_ORDER: Record<string, number> = { geometric: 0, fix: 1, dimensional: 2 };
+
+/**
+ * Explain why `withNew` (= `before` + the constraints in `newIds`) cannot be solved, in words a CAD user understands,
+ * and find which EXISTING constraint(s) block it: each candidate is removed on its own and the system re-solved.
+ */
+export function explainConstraintFailure(
+  withNew: CadDocument,
+  newIds: readonly string[],
+  lang?: AppLanguage,
+  maxTrials = 40,
+): ConstraintFailureExplanation {
+  const newSet = new Set(newIds);
+  const newCons = (withNew.constraints ?? []).filter((c) => newSet.has(c.id));
+  const seeds = newCons.flatMap((c) => c.entityIds);
+  const comp = extractConstraintComponent(withNew, seeds);
+  const existing = comp.constraints.filter((c) => !newSet.has(c.id));
+  const removable: ParametricConstraint[] = [];
+  if (existing.length <= maxTrials) {
+    for (const c of existing) {
+      const trial: CadDocument = { ...withNew, constraints: (withNew.constraints ?? []).filter((x) => x.id !== c.id) };
+      const solved = solveConstraintsSafe(trial, {
+        scopeEntityIds: new Set(seeds),
+        minimalChange: anchorsForConstraints(newCons),
+      });
+      if (!solved.rolledBack) removable.push(c);
+    }
+  }
+  removable.sort((a, b) => {
+    const ka = a.kind === 'fix' ? 'fix' : a.category;
+    const kb = b.kind === 'fix' ? 'fix' : b.category;
+    return (SUGGEST_ORDER[ka] ?? 3) - (SUGGEST_ORDER[kb] ?? 3);
+  });
+  const byId = new Map(withNew.entities.map((e) => [e.id, e]));
+  const fixedTouch = existing.find(
+    (c) => c.kind === 'fix' && c.entityIds.some((id) => newCons.some((n) => n.entityIds.includes(id))),
+  );
+  let message: string;
+  if (removable.length > 0) {
+    const list = removable.slice(0, 3).map((c) => `"${describeConstraint(c, withNew, lang)}"`).join(', ');
+    message = `${paramMsg('conflictWith', { list }, lang)} ${paramMsg('conflictFix', undefined, lang)}`;
+  } else if (fixedTouch) {
+    message = paramMsg('fixedBlocks', { what: describeEntity(byId.get(fixedTouch.entityIds[0]), lang, withNew.settings.precision) }, lang);
+  } else {
+    message = paramMsg('unstable', undefined, lang);
+  }
+  return { message, removableIds: removable.map((c) => c.id) };
 }

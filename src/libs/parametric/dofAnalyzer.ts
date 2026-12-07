@@ -12,6 +12,20 @@ import {
   type SolveResult,
 } from './solver';
 import { syncAssociativeDimensions, syncAssociativeHatches } from './associative';
+import { solveMinimalChangeVerified, type MinimalChangeAnchors } from './minimalSolver';
+import { describeConstraint, paramMsg } from './parametricText';
+
+/** Plain-language conflict warning (no internal ids) — "Conflicting constraints: …; geometry rolled back." */
+function conflictWarning(doc: CadDocument, ids: readonly string[]): string {
+  const byId = new Map((doc.constraints ?? []).map((c) => [c.id, c]));
+  const list = ids
+    .slice(0, 3)
+    .map((id) => byId.get(id))
+    .filter((c): c is ParametricConstraint => Boolean(c))
+    .map((c) => `"${describeConstraint(c, doc)}"`)
+    .join(', ');
+  return `${paramMsg('conflictBetween', { list })} ${paramMsg('conflictFix')} ${paramMsg('rolledBack')}`;
+}
 
 export type EntityDofStatus = 'under' | 'full' | 'over';
 
@@ -41,15 +55,15 @@ export interface ParametricDofAnalysis {
   summary: string;
 }
 
-type VarKind = 'pos' | 'radius' | 'angle';
+export type VarKind = 'pos' | 'radius' | 'angle';
 
-interface VarLayout {
+export interface VarLayout {
   entityOffsets: Map<string, { start: number; count: number; entity: CadEntity }>;
   values: number[];
   kinds: VarKind[];
 }
 
-function packFreeVariables(
+export function packFreeVariables(
   entityMap: Map<string, CadEntity>,
   participatingIds: Iterable<string>,
   fixedEntityIds: Set<string>,
@@ -98,7 +112,7 @@ function packFreeVariables(
   return { entityOffsets, values, kinds };
 }
 
-function readPtFromVars(
+export function readPtFromVars(
   id: string,
   idx: number | undefined,
   layout: VarLayout,
@@ -138,7 +152,7 @@ function readPtFromVars(
   return null;
 }
 
-function readEdgeFromVars(
+export function readEdgeFromVars(
   id: string,
   i0: number | undefined,
   i1: number | undefined,
@@ -180,7 +194,7 @@ function defaultPointIndex(e: CadEntity | undefined): number {
  * Note: partial `fix` constraints (with `pointIndices`) are intentionally excluded here so
  * rank analysis remains conservative (no false-positive redundancies).
  */
-function evalConstraintEquations(
+export function evalConstraintEquations(
   c: ParametricConstraint,
   target: number | undefined,
   layout: VarLayout,
@@ -1890,6 +1904,11 @@ export function solveConstraintsSafe(
     maxIterations?: number;
     priorityEntityIds?: ReadonlySet<string>;
     scopeEntityIds?: ReadonlySet<string>;
+    /**
+     * Prefer the minimal-change solve (smallest weighted geometry change, anchors stay put) and fall back to the
+     * classic Gauss-Seidel solve. Used when the user adds a constraint or changes a driving value.
+     */
+    minimalChange?: MinimalChangeAnchors;
   },
 ): SafeSolveResult {
   const dof = analyzeParametricDof(doc);
@@ -1926,7 +1945,7 @@ export function solveConstraintsSafe(
         totalCount: comp.constraints.length,
         rolledBack: true,
         dof,
-        warning: `Conflicting constraints detected (${relevantConflicts.join(', ')}); geometry rolled back.`,
+        warning: conflictWarning(doc, relevantConflicts),
       };
     }
     solveDoc = {
@@ -1945,8 +1964,40 @@ export function solveConstraintsSafe(
       totalCount: doc.constraints?.length ?? 0,
       rolledBack: true,
       dof,
-      warning: `Conflicting constraints detected (${dof.conflictingConstraintIds.join(', ')}); geometry rolled back.`,
+      warning: conflictWarning(doc, dof.conflictingConstraintIds),
     };
+  }
+
+  if (options?.minimalChange) {
+    const minimalDoc = solveMinimalChangeVerified(solveDoc, options.minimalChange);
+    if (minimalDoc) {
+      const prevById = new Map(solveDoc.entities.map((e) => [e.id, e]));
+      const collapsed = minimalDoc.entities.some((e) => {
+        const prev = prevById.get(e.id);
+        return Boolean(prev && hasCollapsedEntityGeometry(prev, e, false));
+      });
+      const maxDispMin = options.maxDisplacement ?? DEFAULT_MAX_SOLVE_DISPLACEMENT;
+      if (!collapsed && !hasExceededMaxDisplacement(solveDoc.entities, minimalDoc.entities, maxDispMin)) {
+        const solvedById = new Map(minimalDoc.entities.map((e) => [e.id, e]));
+        const merged: CadDocument = {
+          ...doc,
+          entities: doc.entities.map((e) => solvedById.get(e.id) ?? e),
+          parameters: minimalDoc.parameters,
+        };
+        const finalMin = syncAssociativeDimensions(syncAssociativeHatches(merged));
+        const total = solveDoc.constraints?.length ?? 0;
+        return {
+          doc: finalMin,
+          converged: true,
+          iterations: 0,
+          maxError: 0,
+          satisfiedCount: total,
+          totalCount: total,
+          rolledBack: false,
+          dof: analyzeParametricDof(finalMin),
+        };
+      }
+    }
   }
 
   const compacted = compactPolylinesForSolve(solveDoc.entities, solveDoc.constraints ?? []);
@@ -1991,8 +2042,8 @@ export function solveConstraintsSafe(
       warning: collapsedDuringSolve
         ? 'Edit rejected: constrained geometry cannot collapse to zero length or radius.'
         : hasPostConflicts
-          ? `Conflicting constraints detected (${postDof.conflictingConstraintIds.join(', ')}); geometry rolled back.`
-          : 'Solver produced unstable geometry; changes rolled back safely.',
+          ? conflictWarning(doc, postDof.conflictingConstraintIds)
+          : `${paramMsg('unstable')} ${paramMsg('rolledBack')}`,
     };
   }
 
@@ -2316,4 +2367,131 @@ export function solveGripPreviewComponent(
     }
   }
   return changed.length > 0 ? changed : [moved];
+}
+
+/**
+ * Keep only candidates that remove at least one new degree of freedom at the CURRENT geometry, given the
+ * already-present `base` constraints (processed first) and the earlier candidates (processed in order).
+ * Auto-detected candidates are satisfied by construction, so a dependent row means the candidate is implied by
+ * the others (e.g. perpendicular between a horizontal and a vertical edge, or "equal" on a rectangle's opposite
+ * sides) and would only add noise and redundancy.
+ */
+export function filterIndependentConstraints(
+  doc: CadDocument,
+  base: readonly ParametricConstraint[],
+  candidates: readonly ParametricConstraint[],
+): ParametricConstraint[] {
+  if (candidates.length === 0) return [];
+  const entityMap = new Map(doc.entities.map((e) => [e.id, e]));
+  const fixed = new Set<string>();
+  for (const c of base) if (c.kind === 'fix') for (const id of c.entityIds) fixed.add(id);
+  for (const e of doc.entities) if (isEntityLocked(e, doc)) fixed.add(e.id);
+  const { values } = resolveParameters(doc.parameters ?? []);
+  const evalTarget = (c: ParametricConstraint): number | undefined => {
+    if (c.expression?.trim()) {
+      const v = evalParamExpr(c.expression, values);
+      return v !== null && Number.isFinite(v) ? v : undefined;
+    }
+    if (c.parameterName && Object.hasOwn(values, c.parameterName)) return values[c.parameterName];
+    return c.targetValue;
+  };
+
+  // Split into independent components over FREE entities (base + candidates) so cost scales per sketch.
+  const parent = new Map<string, string>();
+  const find = (x: string): string => {
+    let r = x;
+    while (parent.get(r) !== r) r = parent.get(r)!;
+    let cur = x;
+    while (cur !== r) {
+      const nxt = parent.get(cur)!;
+      parent.set(cur, r);
+      cur = nxt;
+    }
+    return r;
+  };
+  const link = (c: ParametricConstraint) => {
+    const free = c.entityIds.filter((id) => entityMap.has(id) && !fixed.has(id));
+    for (const id of free) if (!parent.has(id)) parent.set(id, id);
+    for (let k = 1; k < free.length; k++) {
+      const a = find(free[0]), b = find(free[k]);
+      if (a !== b) parent.set(a, b);
+    }
+  };
+  const activeBase = base.filter((c) => c.kind !== 'fix');
+  for (const c of candidates) link(c);
+  // Base constraints may chain further entities into a candidate component
+  let grew = true;
+  const linked = new Set<string>();
+  while (grew) {
+    grew = false;
+    for (const c of activeBase) {
+      if (linked.has(c.id)) continue;
+      if (c.entityIds.some((id) => parent.has(id))) {
+        linked.add(c.id);
+        const before = parent.size;
+        link(c);
+        if (parent.size !== before) grew = true;
+      }
+    }
+  }
+
+  const rootOf = (c: ParametricConstraint): string | null => {
+    const free = c.entityIds.find((id) => parent.has(id));
+    return free ? find(free) : null;
+  };
+  const groups = new Map<string, { ents: Set<string>; base: ParametricConstraint[]; cands: ParametricConstraint[] }>();
+  const group = (root: string) => {
+    let g = groups.get(root);
+    if (!g) {
+      g = { ents: new Set(), base: [], cands: [] };
+      groups.set(root, g);
+    }
+    return g;
+  };
+  for (const id of parent.keys()) group(find(id)).ents.add(id);
+  for (const c of activeBase) {
+    const r = linked.has(c.id) ? rootOf(c) : null;
+    if (r) group(r).base.push(c);
+  }
+  const keptIds = new Set<string>();
+  for (const c of candidates) {
+    // Candidates whose objects are all fixed/locked constrain nothing: they get no group and are dropped.
+    const r = rootOf(c);
+    if (r) group(r).cands.push(c);
+  }
+
+  for (const g of groups.values()) {
+    if (g.cands.length === 0) continue;
+    for (const c of [...g.base, ...g.cands]) for (const id of c.entityIds) if (entityMap.has(id)) g.ents.add(id);
+    const layout = packFreeVariables(entityMap, g.ents, fixed);
+    if (layout.values.length === 0) continue;
+    if (layout.values.length > MAX_COMPONENT_JACOBIAN_VARS * 4) {
+      // Too large for a dense rank test: keep candidates (the conflict-safe apply step still validates them).
+      for (const c of g.cands) keptIds.add(c.id);
+      continue;
+    }
+    const compScale = computeComponentScale([...g.ents], [...g.base, ...g.cands], entityMap, evalTarget);
+    const basis: Array<{ pivotCol: number; row: Float64Array }> = [];
+    for (const c of g.base) {
+      const rows = computeConstraintRowsAt(c, evalTarget(c), layout, layout.values, entityMap, compScale);
+      if (rows) for (const r of rows.rows) tryInsertBasisRow(basis, r);
+    }
+    for (const c of g.cands) {
+      const rows = computeConstraintRowsAt(c, evalTarget(c), layout, layout.values, entityMap, compScale);
+      if (!rows) {
+        // Not modelled numerically (e.g. tangent): keep — the conflict-safe apply step validates it.
+        keptIds.add(c.id);
+        continue;
+      }
+      let independent = false;
+      for (const r of rows.rows) {
+        let n2 = 0;
+        for (let k = 0; k < r.length; k++) n2 += r[k] * r[k];
+        if (n2 < 1e-18) continue;
+        if (tryInsertBasisRow(basis, r)) independent = true;
+      }
+      if (independent) keptIds.add(c.id);
+    }
+  }
+  return candidates.filter((c) => keptIds.has(c.id));
 }

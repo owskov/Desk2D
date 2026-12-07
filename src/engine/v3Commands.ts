@@ -63,7 +63,13 @@ import {
 } from '@core/index';
 import {
   analyzeParametricDof,
+  anchorsForConstraints,
   autoConstrainEntities,
+  explainConstraintFailure,
+  describeConstraint,
+  paramLang,
+  planMinimalAutoConstraints,
+  paramMsg,
   bindDimensionAssociations,
   closestEndpointIndex,
   closestPolylineEdgeIndices,
@@ -564,7 +570,7 @@ function applyAutoConstraintsFast(
 function applyDirectConstraintPatch(
   doc: CadDocument,
   constraintsToAdd: ParametricConstraint[],
-): { doc: CadDocument; warning?: string; rolledBack: boolean; redundant?: boolean } {
+): { doc: CadDocument; warning?: string; rolledBack: boolean; redundant?: boolean; removableIds?: string[] } {
   const newIds = new Set(constraintsToAdd.map((c) => c.id));
   const withCon: CadDocument = {
     ...doc,
@@ -574,7 +580,7 @@ function applyDirectConstraintPatch(
   const dof = analyzeParametricDof(withCon);
   const nonRedundant = constraintsToAdd.filter((c) => !dof.redundantConstraintIds.includes(c.id));
   if (nonRedundant.length === 0 && newIds.size > 0) {
-    return { doc, warning: 'Constraint already exists (redundant — skipped).', rolledBack: true, redundant: true };
+    return { doc, warning: paramMsg('redundantSkip'), rolledBack: true, redundant: true };
   }
   const cleanDoc: CadDocument =
     nonRedundant.length === constraintsToAdd.length
@@ -583,12 +589,44 @@ function applyDirectConstraintPatch(
   const scopeEntityIds = new Set(nonRedundant.flatMap((c) => c.entityIds));
   const solved = solveConstraintsSafe(
     cleanDoc,
-    scopeEntityIds.size > 0 ? { scopeEntityIds } : undefined,
+    scopeEntityIds.size > 0
+      ? { scopeEntityIds, minimalChange: anchorsForConstraints(nonRedundant) }
+      : undefined,
   );
   if (solved.rolledBack) {
-    return { doc, warning: solved.warning, rolledBack: true };
+    const why = explainConstraintFailure(cleanDoc, nonRedundant.map((c) => c.id));
+    return { doc, warning: why.message, rolledBack: true, removableIds: why.removableIds };
   }
   return { doc: solved.doc, rolledBack: false };
+}
+
+/**
+ * After a conflict, offer a one-click remedy in the command line: remove the blocking existing constraint and apply.
+ */
+function conflictResolveState(
+  cmdName: string,
+  doc: CadDocument,
+  constraints: ParametricConstraint[],
+  removableIds: readonly string[] | undefined,
+): ActiveCommandState | null {
+  const removeId = removableIds?.[0];
+  const blocking = removeId ? (doc.constraints ?? []).find((c) => c.id === removeId) : undefined;
+  if (!blocking) return null;
+  const da = paramLang() === 'da';
+  const what = describeConstraint(blocking, doc);
+  return {
+    name: 'CONSTRAINT_RESOLVE',
+    step: 0,
+    prompt: da
+      ? `${cmdName}: Fjern "${what}" og anvend den nye binding? [Fjern og anvend / Fortryd]:`
+      : `${cmdName}: Remove "${what}" and apply the new constraint? [Remove & apply / Cancel]:`,
+    options: [
+      { label: da ? `Fjern "${what}" og anvend` : `Remove "${what}" & apply`, keyword: 'REMOVE' },
+      { label: da ? 'Fortryd' : 'Cancel', keyword: 'CANCEL' },
+    ],
+    points: [],
+    pendingText: JSON.stringify({ cmd: cmdName, removeId, constraints }),
+  };
 }
 
 function buildGeomConstraintForSingle(
@@ -1057,29 +1095,30 @@ export function tryStartV3Command(
     case 'AUTOCONSTRAINT': {
       const targetIds =
         selectedIds.size > 0 ? [...selectedIds] : doc.entities.filter((e) => isEntityVisible(e, doc)).map((e) => e.id);
-      const found = autoConstrainEntities(doc, targetIds);
-      if (found.length === 0) {
-        return { nextState: null, logs: ['AUTOCONSTRAINT: No new geometric constraints detected.'] };
+      const plan = planMinimalAutoConstraints(doc, targetIds);
+      const floatingNote =
+        plan.floatingRoundIds.length > 0
+          ? ' ' + paramMsg('autoFloatingRounds', { n: plan.floatingRoundIds.length })
+          : '';
+      if (plan.candidates.length === 0) {
+        return { nextState: null, logs: [`AUTOCONSTRAINT: ${paramMsg('autoNone')}${floatingNote}`] };
       }
-      const res = applyAutoConstraintsFast(doc, found);
+      const res = applyAutoConstraintsFast(doc, plan.candidates);
+      const budgetNote =
+        res.skippedByBudget > 0 ? ` (${res.skippedByBudget} candidate(s) skipped after solve budget)` : '';
       if (res.acceptedCount === 0) {
         return {
           nextState: null,
-          logs: [
-            res.skippedByBudget > 0
-              ? `AUTOCONSTRAINT: Candidate constraints conflicted with existing geometry/constraints (${res.skippedByBudget} candidate(s) skipped after solve budget; none applied).`
-              : 'AUTOCONSTRAINT: Candidate constraints conflicted with existing geometry/constraints (none applied).',
-          ],
+          logs: [`AUTOCONSTRAINT: ${paramMsg('autoConflict')}${budgetNote}`],
         };
       }
+      const skippedImplied = Math.max(0, plan.rawCount - plan.candidates.length);
       return {
         nextState: null,
-        docPatch: (d) => (d === doc ? res.doc : applyAutoConstraintsFast(d, found).doc),
+        docPatch: (d) => (d === doc ? res.doc : applyAutoConstraintsFast(d, plan.candidates).doc),
         pushUndo: true,
         logs: [
-          `AUTOCONSTRAINT: Applied ${res.acceptedCount} geometric constraint(s) and solved${
-            res.skippedByBudget > 0 ? ` (${res.skippedByBudget} candidate(s) skipped after solve budget)` : ''
-          }.`,
+          `AUTOCONSTRAINT: ${paramMsg('autoApplied', { n: res.acceptedCount, implied: skippedImplied })}${budgetNote}${floatingNote}`,
         ],
       };
     }
@@ -1912,8 +1951,9 @@ export function tryHandleV3CommandPoint(
         const c = buildGeomConstraintForPair(gcSpec.kind, e1, e2, clicks[0], clicks[1], ids[2]);
         const res = applyDirectConstraintPatch(doc, [c]);
         if (res.rolledBack) {
+          const resolve = conflictResolveState(state.name, doc, [c], res.removableIds);
           return {
-            nextState: { ...state, step: 0, entityIds: [], clickPoints: [], prompt: `${state.name}: Select first object for ${gcSpec.label} constraint:` },
+            nextState: resolve ?? { ...state, step: 0, entityIds: [], clickPoints: [], prompt: `${state.name}: Select first object for ${gcSpec.label} constraint:` },
             logs: [`${state.name}: ${res.warning ?? 'Constraint conflict — skipped.'}`],
           };
         }
@@ -2038,6 +2078,36 @@ export function tryHandleV3CommandInput(
 ): CommandActionResult | null {
   const kw = rawInput.trim().toUpperCase();
   switch (state.name) {
+    case 'CONSTRAINT_RESOLVE': {
+      let pending: { cmd: string; removeId: string; constraints: ParametricConstraint[] } | null = null;
+      try {
+        pending = state.pendingText ? JSON.parse(state.pendingText) : null;
+      } catch {
+        pending = null;
+      }
+      if (!pending || !(kw === 'REMOVE' || kw === 'FJERN' || kw === 'Y' || kw === 'YES' || kw === 'JA')) {
+        return { nextState: null, logs: [paramLang() === 'da' ? 'Fortrudt — tegningen er uændret.' : 'Cancelled — drawing unchanged.'] };
+      }
+      const { cmd, removeId, constraints } = pending;
+      const withoutBlocking = (d: CadDocument): CadDocument => ({
+        ...d,
+        constraints: (d.constraints ?? []).filter((c) => c.id !== removeId),
+      });
+      const res = applyDirectConstraintPatch(withoutBlocking(doc), constraints);
+      if (res.rolledBack) {
+        return { nextState: null, logs: [`${cmd}: ${res.warning ?? 'Constraint conflict — not applied.'}`] };
+      }
+      return {
+        nextState: null,
+        docPatch: (d) => applyDirectConstraintPatch(withoutBlocking(d), constraints).doc,
+        pushUndo: true,
+        logs: [
+          paramLang() === 'da'
+            ? `${cmd}: Fjernede den blokerende binding og anvendte den nye.`
+            : `${cmd}: Removed the blocking constraint and applied the new one.`,
+        ],
+      };
+    }
     case 'GRADIENT':
       if (kw === 'LINEAR' || kw === 'RADIAL' || kw === 'CYLINDRICAL') {
         return {
@@ -2452,7 +2522,11 @@ export function tryHandleV3CommandInput(
         };
         const res = applyDirectConstraintPatch(doc, [c]);
         if (res.rolledBack) {
-          return { nextState: state, logs: [`${state.name}: ${res.warning ?? 'Invalid formula or conflicting constraint.'}`] };
+          const resolve = conflictResolveState(state.name, doc, [c], res.removableIds);
+          return {
+            nextState: resolve ?? state,
+            logs: [`${state.name}: ${res.warning ?? 'Invalid formula or conflicting constraint.'}`],
+          };
         }
         return {
           nextState: null,
