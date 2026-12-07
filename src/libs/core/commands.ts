@@ -147,6 +147,7 @@ export const COMMAND_CATALOG: CommandMeta[] = [
   { name: 'SAVEALL', aliases: ['QSAVEALL'], label: 'Save All', category: 'file', description: 'Save all open drawings (single file or .zip bundle)', shortcut: 'Ctrl+Alt+S' },
   { name: 'EXPORTALLPDF', aliases: ['BATCHPDF', 'PDFALL'], label: 'Export All as PDF', category: 'file', description: 'Export all open drawings as one merged multi-page PDF or separate PDFs in a ZIP' },
   { name: 'BATCHEXPORT', aliases: ['EXPORTALL'], label: 'Batch Export All', category: 'file', description: 'Batch export all open drawings as PDF, DWG, DXF, F2D, or SVG' },
+  { name: 'SPLITPARTS', aliases: ['SPLIT', 'PARTSPLIT', 'OPDEL'], label: 'Split Parts to Files', category: 'file', description: 'Split a multi-part drawing into individual CAD files with flexible customer material/quantity text cleanup or custom property mapping' },
   { name: 'RENAMEDWG', aliases: ['RENAMETAB'], label: 'Rename Drawing', category: 'file', description: 'Rename the active drawing tab' },
   { name: 'DUPLICATETAB', aliases: ['SAVECOPY', 'CLONEDWG'], label: 'Duplicate Tab', category: 'file', description: 'Duplicate the active drawing into a new independent tab' },
   { name: 'CLOSE', aliases: ['CLOSETAB'], label: 'Close Tab', category: 'file', description: 'Close the active drawing tab' },
@@ -172,8 +173,8 @@ export const COMMAND_CATALOG: CommandMeta[] = [
   // MODIFY v3
   { name: 'BLEND', aliases: ['BLD'], label: 'Blend Curves', category: 'modify', description: 'Create tangent-continuous blend spline between two open curves' },
   { name: 'BREAKATPOINT', aliases: ['BRP'], label: 'Break at Point', category: 'modify', description: 'Split line, arc, or circle into two at a single point' },
-  { name: 'SPLINEDIT', aliases: ['SPE'], label: 'Spline Edit', category: 'modify', description: 'Toggle spline Fit/CV mode, Close/Open, or add/reverse points' },
-  { name: 'OOPS', aliases: ['OOPS'], label: 'Oops (Restore)', category: 'modify', description: 'Restore last erased objects without undoing later edits' },
+  { name: 'SPLINEDIT', aliases: ['SPE'], label: 'Edit Spline', category: 'modify', description: 'Toggle spline Fit/CV mode, Close/Open, or add/reverse points' },
+  { name: 'OOPS', aliases: ['OOPS'], label: 'Unerase (Oops)', category: 'modify', description: 'Restore last erased objects without undoing later edits' },
   { name: 'REVERSE', aliases: ['REV'], label: 'Reverse Direction', category: 'modify', description: 'Reverse vertex direction on selected lines, polylines & splines' },
 
   // ANNOTATE v3
@@ -218,7 +219,7 @@ export const COMMAND_CATALOG: CommandMeta[] = [
 
   // PRECISION & SELECTION
   { name: 'ISOPLANE', aliases: ['ISO'], label: 'Isometric Snap', category: 'settings', description: 'Toggle Isometric grid & cycle Isoplane (Left / Top / Right)' },
-  { name: 'SELECTSIMILAR', aliases: ['SSIM'], label: 'Select Similar', category: 'settings', description: 'Select all objects matching type and layer of current selection' },
+  { name: 'SELECTSIMILAR', aliases: ['SSIM'], label: 'Select Similar', category: 'settings', description: 'Select all objects of the same type as a picked example; refine by same size, color or layer' },
   { name: 'LASSO', aliases: ['LASO'], label: 'Lasso Select', category: 'settings', description: 'Freehand polygon lasso selection mode' },
   { name: 'FENCE', aliases: ['FS'], label: 'Fence Select', category: 'settings', description: 'Select all objects crossed by a picked fence polyline' },
 
@@ -275,14 +276,14 @@ export const COMMAND_CATALOG: CommandMeta[] = [
     ? [{ name: 'AICHAT', aliases: ['AI', 'VOICE', 'ASSISTANT'], label: 'AI & Voice Assistant', category: 'express' as const, description: 'Open built-in AI & Voice CAD Assistant panel (local Ollama / OpenAI-compatible / MCP Live Bridge)' }]
     : []),
   { name: 'ALIASEDIT', aliases: ['CUI'], label: 'Custom Aliases', category: 'settings', description: 'Customize command aliases and shortcuts' },
-  { name: 'TXTEXP', aliases: ['TEXTEXPLODE'], label: 'Explode Text', category: 'express', description: 'Convert selected TEXT/MTEXT into pure vector polyline strokes' },
+  { name: 'TXTEXP', aliases: ['TEXTEXPLODE'], label: 'Text to Lines', category: 'express', description: 'Convert selected TEXT/MTEXT into pure vector polyline strokes' },
   { name: 'BURST', aliases: ['BURST'], label: 'Burst Block', category: 'express', description: 'Explode block while keeping attribute values as standalone text' },
   { name: 'TCASE', aliases: ['TC'], label: 'Text Case', category: 'express', description: 'Change case (UPPER/lower/Title) of selected text objects' },
   { name: 'ARCTEXT', aliases: ['ATXT'], label: 'Arc-Aligned Text', category: 'express', description: 'Place text curved along a selected Arc' },
   { name: 'SUPERHATCH', aliases: ['SHATCH'], label: 'SuperHatch Block', category: 'express', description: 'Tile a named block inside a selected closed boundary' },
-  { name: 'FLATTEN', aliases: ['FLT'], label: 'Flatten 2D', category: 'express', description: 'Normalize all geometry coordinates to clean 2D plane' },
+  { name: 'FLATTEN', aliases: ['FLT'], label: 'Flatten Z', category: 'express', description: 'Remove Z heights from all geometry, including inside block definitions' },
   { name: 'NCOPY', aliases: ['NC'], label: 'Copy Nested', category: 'express', description: 'Copy nested geometry out of a selected Block or Xref' },
-  { name: 'GOTOURL', aliases: ['HYPERLINK'], label: 'Attach URL', category: 'express', description: 'Attach or open hyperlink URL on selected object' },
+  { name: 'GOTOURL', aliases: ['HYPERLINK'], label: 'Hyperlink', category: 'express', description: 'Attach a safe web link to an object, or open / remove its link' },
 
   // DRAFTING TOGGLE COMMANDS (transparently callable mid-command with leading ')
   { name: 'ORTHO', aliases: ['ORTHOMODE'], label: 'Toggle Ortho', category: 'settings', description: 'Toggle Ortho 90° constraint (F8)', shortcut: 'F8' },
@@ -294,19 +295,19 @@ export const COMMAND_CATALOG: CommandMeta[] = [
   { name: 'LWT', aliases: ['LWEIGHT', 'LWDISPLAY'], label: 'Toggle Lineweight', category: 'settings', description: 'Toggle true lineweight display' },
 
   // v4.0 COMMUNITY & INDUSTRY FEATURE SUITE (FR-001 – FR-046)
-  { name: 'SYMOFFSET', aliases: ['SO', 'OFFSET2'], label: 'Symmetric Offset', category: 'modify', description: 'Offset geometry symmetrically to both sides with optional line/arc end caps (FR-001)' },
-  { name: 'MIDLINE', aliases: ['MLN'], label: 'Midpoint Line', category: 'draw', description: 'Draw a line symmetrically outward from its midpoint (FR-002)' },
+  { name: 'SYMOFFSET', aliases: ['SO', 'OFFSET2'], label: 'Two-Side Offset', category: 'modify', description: 'Offset geometry symmetrically to both sides with optional line/arc end caps (FR-001)' },
+  { name: 'MIDLINE', aliases: ['MLN'], label: 'Mid-Line', category: 'draw', description: 'Draw a line symmetrically outward from its midpoint (FR-002)' },
   { name: 'SLOT', aliases: ['SLT'], label: 'Slot', category: 'draw', description: 'Draw parametric straight or curved slot profile (FR-004)' },
-  { name: 'SLOTEQUAL', aliases: ['SLTEQ'], label: 'Equalize Slots', category: 'modify', description: 'Equalize width across multiple selected slots (FR-004)' },
-  { name: 'PURE2D', aliases: ['Z0'], label: 'Enforce Pure 2D', category: 'express', description: 'Lock drawing to Z=0 and strip stray 3D drift coordinates (FR-005)' },
+  { name: 'SLOTEQUAL', aliases: ['SLTEQ'], label: 'Equal Slots', category: 'modify', description: 'Equalize width across multiple selected slots (FR-004)' },
+  { name: 'PURE2D', aliases: ['Z0'], label: 'Keep 2D', category: 'express', description: 'Flatten the drawing to Z=0 and keep future imports flat (setting "Enforce pure 2D")' },
   { name: 'RESTORECORNER', aliases: ['UNFILLET'], label: 'Restore Corner', category: 'modify', description: 'Remove smart fillet/chamfer and extend lines back to original corner (FR-006)' },
-  { name: 'FILLETRAD', aliases: ['FRAD'], label: 'Edit Fillet Radius', category: 'modify', description: 'Update radius of an existing remembered smart fillet arc in-place (FR-006)' },
+  { name: 'FILLETRAD', aliases: ['FRAD'], label: 'Fillet Radius', category: 'modify', description: 'Update radius of an existing remembered smart fillet arc in-place (FR-006)' },
   { name: 'MSTRETCH', aliases: ['MST'], label: 'Multi-Stretch', category: 'modify', description: 'Stretch vertices across multiple disjoint crossing windows at once (FR-007)' },
-  { name: 'ARRAYEDIT', aliases: ['AE'], label: 'Edit Associative Array', category: 'modify', description: 'Live-update rows, columns, spacing, or count of an associative array (FR-011)' },
+  { name: 'ARRAYEDIT', aliases: ['AE'], label: 'Edit Array', category: 'modify', description: 'Live-update rows, columns, spacing, or count of an associative array (FR-011)' },
   { name: 'PERSISTSEL', aliases: ['PSEL'], label: 'Persistent Selection', category: 'settings', description: 'Toggle Rhino-style persistent selection across chained commands (FR-008)' },
-  { name: 'SELLAYER', aliases: ['SL'], label: 'Select Layer', category: 'view', description: 'Select all visible objects on the current or specified layer (FR-009)' },
+  { name: 'SELLAYER', aliases: ['SL'], label: 'Select by Layer', category: 'view', description: 'Select every visible object on the layer of a clicked object (or a chosen layer)' },
   { name: 'SELOPENCRV', aliases: ['SOPEN'], label: 'Select Open Curves', category: 'view', description: 'Select all open curves/polylines in the drawing (FR-009)' },
-  { name: 'SELCLOSED', aliases: ['SCLOSED'], label: 'Select Closed Curves', category: 'view', description: 'Select all closed loops/contours in the drawing (FR-009)' },
+  { name: 'SELCLOSED', aliases: ['SCLOSED'], label: 'Select Closed Shapes', category: 'view', description: 'Select all closed loops/contours in the drawing (FR-009)' },
   { name: 'SELDUPLICATES', aliases: ['SDUP'], label: 'Select Duplicates', category: 'view', description: 'Select duplicate overlapping geometry (FR-009)' },
   { name: 'SELZERO', aliases: ['SZERO'], label: 'Select Zero-Length', category: 'view', description: 'Select degenerate zero-length entities (FR-009)' },
   { name: 'GEOMDOCTOR', aliases: ['GDOC', 'DOCTOR'], label: 'Geometry Doctor', category: 'express', description: 'Clean duplicates, heal micro-gaps, close open loops & simplify paths for CNC/laser (FR-010)' },
@@ -324,8 +325,8 @@ export const COMMAND_CATALOG: CommandMeta[] = [
   { name: 'RENAMEANONBLOCKS', aliases: ['RENANON'], label: 'Rename Anon Blocks', category: 'blocks', description: 'Rename *U... anonymous blocks to readable names (FR-027)' },
   { name: 'DWGOUTMODERN', aliases: ['DWG2018'], label: 'Modern DWG Export', category: 'file', description: 'Export DWG targeting R2010/R2018 with AC1004 fallback & companion DXF (FR-030)' },
   { name: 'SVGIMPORT', aliases: ['SVGIN'], label: 'Import SVG', category: 'file', description: 'Import vector .svg files directly into editable CAD geometry (FR-031)' },
-  { name: 'CALIBRATE', aliases: ['CAL2P'], label: '2-Point Calibrate', category: 'modify', description: 'Scale imported PDF/image/selection to exact true distance between 2 picked points (FR-032)' },
-  { name: 'SIMPLIFYCURVES', aliases: ['FITARCS'], label: 'Simplify & Fit Arcs', category: 'modify', description: 'Simplify micro-segmented curves and fit clean circular arcs (FR-032)' },
+  { name: 'CALIBRATE', aliases: ['CAL2P'], label: 'Calibrate Scale', category: 'modify', description: 'Scale imported PDF/image/selection to exact true distance between 2 picked points (FR-032)' },
+  { name: 'SIMPLIFYCURVES', aliases: ['FITARCS'], label: 'Simplify Curves', category: 'modify', description: 'Simplify micro-segmented curves and fit clean circular arcs (FR-032)' },
   { name: 'SAVEGIT', aliases: ['F2DGIT'], label: 'Save Canonical .f2d', category: 'file', description: 'Save deterministic sorted .f2d file for minimal Git diffs (FR-033)' },
   { name: 'KERFCOMP', aliases: ['KERF'], label: 'Kerf Compensation', category: 'express', description: 'Auto-classify outer/inner contours and offset for laser/plasma/CNC kerf (FR-037)' },
   { name: 'NEST', aliases: ['NESTING'], label: '2D Sheet Nesting', category: 'express', description: 'True-shape multi-sheet 2D nesting for minimal material waste (FR-038)' },
@@ -350,7 +351,7 @@ export const COMMAND_CATALOG: CommandMeta[] = [
   { name: 'TILEDPLOT', aliases: ['POSTERPLOT'], label: '1:1 Tiled Plot', category: 'file', description: 'Print full-scale 1:1 drawing tiled across multiple A4/A3/Letter PDF sheets with crop marks (GAP-02)' },
   { name: 'IMPORTPOINTS', aliases: ['ASCIMPORT', 'CSVPOINTS'], label: 'Import ASCII Points', category: 'file', description: 'Import survey/coordinate CSV or TXT points as POINT, PLINE, or labeled points (GAP-04)' },
   { name: 'LANGUAGE', aliases: ['LANG', 'I18N'], label: 'UI Language (EN/DA)', category: 'settings', description: 'Switch application UI language between English and Danish while keeping CAD commands active (GAP-06)' },
-  { name: 'ISOPROJECT', aliases: ['ISOPROJ', 'PROJ2D'], label: '2D Projection', category: 'modify', description: 'Project 2D geometry into Isometric, Dimetric, Cabinet, Cavalier, or Cylinder view preserving arcs as ellipses (GAP-10)' },
+  { name: 'ISOPROJECT', aliases: ['ISOPROJ', 'PROJ2D'], label: 'Iso Projection', category: 'modify', description: 'Project 2D geometry into Isometric, Dimetric, Cabinet, Cavalier, or Cylinder view preserving arcs as ellipses (GAP-10)' },
   { name: 'DATALINK', aliases: ['XLSXLINK'], label: 'CSV / Excel Data Link', category: 'annotate', description: 'Link and refresh external .csv, .tsv, or .xlsx spreadsheets directly into CAD tables (GAP-11)' },
   { name: 'STDPART', aliases: ['ISOFASTENER', 'TOOLBOX'], label: 'ISO / DIN Parts & Gears', category: 'blocks', description: 'Insert parametric ISO/DIN bolts, nuts, washers, holes & involute spur gears (GAP-14)' },
   { name: 'GEAR', aliases: ['SPURGEAR'], label: 'Involute Spur Gear', category: 'blocks', description: 'Insert parametric DIN 867 involute spur gear with bore & keyway (GAP-14)' },

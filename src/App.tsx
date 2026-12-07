@@ -39,6 +39,7 @@ import {
   createPathArray,
   createPolarArray,
   createRectangularArray,
+  updateAssociativeArray,
   createWBlockDocument,
   createXrefFromDocument,
   DEFAULT_APP_PROMPT_SUPPRESSED_KEY,
@@ -147,6 +148,7 @@ import {
   createETransmitPackage,
   deserializeProject,
   deserializeTemplate,
+  instantiateTemplateDocument,
   exportDocumentToPdf,
   exportDocumentToSvg,
   importPdfToCadDocument,
@@ -197,6 +199,7 @@ import {
   syncCommandStateWithDoc,
 } from './engine/commandRunner';
 import { DIRECT_DIM_CONSTRAINT_NAMES, DIRECT_GEOM_CONSTRAINT_NAMES } from './engine/v3Commands';
+import { createPlaceEntitiesState, sheetCommandCancelResult, SHEET_PAPER_SPACE_SAFE_COMMANDS } from './engine/sheetCommands';
 import type { InteractiveConstraintPickSpec } from '@parametric/index';
 import { Ribbon } from './components/Ribbon';
 import {
@@ -230,6 +233,7 @@ import {
 import { V4StudioDialog, type V4StudioTab } from './components/V4Dialogs';
 import { V5StudioDialog, type V5StudioTab } from './components/V5Dialogs';
 import { NestingDialog } from './components/NestingDialog';
+import { SplitPartsDialog } from './components/SplitPartsDialog';
 
 interface BeditTabSession {
   blockName: string;
@@ -2586,21 +2590,14 @@ export const App: React.FC = () => {
     }, 'image/png');
   }, [doc.name, appendLogs]);
 
+  // eTransmit & templates open Package & Export (visible options + visible result, AGENTS.md §7.3).
   const handleExportETransmit = useCallback(() => {
-    try {
-      const zip = createETransmitPackage(exportableDoc);
-      downloadBlob(new Blob([zip as unknown as BlobPart], { type: 'application/zip' }), `${exportableDoc.name}_eTransmit.zip`);
-      appendLogs([`ETRANSMIT: Packaged DWG + DXF + F2D + manifest into "${exportableDoc.name}_eTransmit.zip" (${zip.length} bytes).`]);
-    } catch (err) {
-      appendLogs([`ETRANSMIT error: ${(err as Error).message}`]);
-    }
-  }, [exportableDoc, appendLogs]);
+    openModal('package', 'etransmit');
+  }, [openModal]);
 
   const handleSaveTemplate = useCallback(() => {
-    const json = serializeTemplate(exportableDoc, exportableDoc.name);
-    downloadBlob(new Blob([json], { type: 'application/json' }), `${exportableDoc.name}.dwt`);
-    appendLogs([`TEMPLATE: Saved reusable drawing template "${exportableDoc.name}.dwt".`]);
-  }, [exportableDoc, appendLogs]);
+    openModal('package', 'template');
+  }, [openModal]);
 
   const fileTabSummaries = useMemo<FileTabSummary[]>(
     () =>
@@ -3582,6 +3579,7 @@ export const App: React.FC = () => {
       } else if (res.zoomAction && 'factor' in res.zoomAction) {
         handleZoomFactor(res.zoomAction.factor);
       }
+      if (res.openUrl) window.open(res.openUrl, '_blank', 'noopener,noreferrer');
       if (res.exportAction === 'new') handleNewBlankDrawing();
       else if (res.exportAction === 'dwg') handleExportDwg();
       else if (res.exportAction === 'dwgModern') {
@@ -3892,14 +3890,14 @@ export const App: React.FC = () => {
       // and NEVER silently switch to Model Space and run destructive edits (e.g. ERASE ALL / EXPLODE ALL) against Model geometry!
       const paperSpaceSafe = [
         'PLOT', 'PUBLISH', 'TILEDPLOT', 'SHEETSET', 'LANGUAGE', 'LAYOUT', 'MVIEW', 'PSPACE', 'MSPACE', 'PAGESETUP',
-        'DWGOUT', 'DXFOUT', 'SVGOUT', 'SAVE', 'SAVEAS', 'SAVEALL', 'EXPORTALLPDF', 'BATCHEXPORT', 'RENAMEDWG',
+        'DWGOUT', 'DXFOUT', 'SVGOUT', 'SAVE', 'SAVEAS', 'SAVEALL', 'EXPORTALLPDF', 'BATCHEXPORT', 'SPLITPARTS', 'RENAMEDWG',
         'DUPLICATETAB', 'CLOSE', 'CLOSEOTHERS', 'CLOSEALL',
         'HELP', 'TEXTSCR', 'GRAPHSCR', 'FEEDBACK', 'UNITS', 'LAYER', '-LAYER', 'PROPERTIES', 'CAL',
         'UNDO', 'REDO', 'ZE', 'ZA', 'ZW', 'ZOOM', 'PAN', 'ISOPLANE',
         'ORTHO', 'GRID', 'POLAR', 'OSNAP', 'OTRACK', 'DYNMODE', 'LWT', 'CONSTRAINTINFER',
         'LIST', 'COUNT', 'DIST', 'ID', 'AREA', 'VIEW', 'REGEN', 'REDRAW',
         'DIMSTYLE', 'STYLE', 'LAYERSTATE', 'PLOTSTYLE', 'CTB', 'ALIASEDIT', 'CUI',
-        'COMPARE', 'DWGCOMPARE', 'DATAEXTRACTION', 'DX', ...(ENABLE_AI ? ['AICHAT'] : []),
+        'COMPARE', 'DWGCOMPARE', 'DATAEXTRACTION', 'DX', ...SHEET_PAPER_SPACE_SAFE_COMMANDS, ...(ENABLE_AI ? ['AICHAT'] : []),
       ].includes(resolved);
       recordDiagnosticCommand(resolved);
       if (resolved === 'FEEDBACK') {
@@ -4252,14 +4250,16 @@ export const App: React.FC = () => {
         appendLogs([`*Cancel transparent ${activeCommand.name}* — Resuming ${resumed.name}: ${resumed.prompt}`]);
       } else {
         setActiveCommand(null);
-        appendLogs(['*Cancel*']);
+        const back = sheetCommandCancelResult(activeCommand);
+        if (back) commitDocChange(back.docPatch, false);
+        appendLogs(back ? ['*Cancel*', back.log] : ['*Cancel*']);
       }
     } else if (selectedIds.size > 0) {
       setSelectedIds(new Set());
     } else if (cliHistoryExpanded) {
       setCliHistoryExpanded(false);
     }
-  }, [closeConfirmState, dialog, activeCommand, suspendedStack, selectedIds.size, cliHistoryExpanded, setSelectedIds, appendLogs]);
+  }, [closeConfirmState, dialog, activeCommand, suspendedStack, selectedIds.size, cliHistoryExpanded, setSelectedIds, appendLogs, commitDocChange]);
 
   const handleEraseSelected = useCallback(() => {
     if (activeCommand || doc.activeSpace !== 'model' || selectedIds.size === 0) return;
@@ -4603,13 +4603,14 @@ export const App: React.FC = () => {
             }
             if (parts.length > 0) extraMsg = ` [${parts.join(', ')}]`;
           }
-        } else if (lower.endsWith('.dwt')) {
+        } else if (lower.endsWith('.dwt') || lower.endsWith('.f2dt')) {
           const buf = await file.arrayBuffer();
           const bytes = new Uint8Array(buf);
-          if (looksLikeBinaryDwg(bytes)) {
+          if (lower.endsWith('.dwt') && looksLikeBinaryDwg(bytes)) {
             appendLogs([`Decoding binary DWT "${file.name}"...`]);
             const result = await parseDwg(buf, file.name);
-            opened = result.doc;
+            // A template opens as a NEW drawing based on it (layers, styles & blocks, no geometry kept from the template file).
+            opened = instantiateTemplateDocument(result.doc, file.name.replace(/\.dwt$/i, ''));
             const blockCount = Object.keys(opened.blocks).length;
             const paperCount = opened.layouts.reduce((acc, l) => acc + (l.paperEntities?.length ?? 0), 0);
             if (result.recoveredWithError) {
@@ -4618,8 +4619,8 @@ export const App: React.FC = () => {
             extraMsg = ` [Binary DWT ${result.version}${blockCount > 0 ? `, ${blockCount} blocks` : ''}${paperCount > 0 ? `, ${paperCount} paper space` : ''}${result.unknownEntityCount > 0 ? `, ${result.unknownEntityCount} skipped non-2D/proxy` : ''}${result.recoveredWithError ? `, partial recovery error ${result.recoveredWithError}` : ''}]`;
           } else {
             const text = new TextDecoder().decode(bytes);
-            opened = deserializeTemplate(text, file.name.replace(/\.dwt$/i, ''));
-            extraMsg = ' [Template .dwt]';
+            opened = deserializeTemplate(text, file.name.replace(/\.(dwt|f2dt)$/i, ''));
+            extraMsg = lower.endsWith('.f2dt') ? ' [Desk2D template .f2dt]' : ' [Template .dwt]';
           }
         } else {
           const text = await file.text();
@@ -5731,7 +5732,7 @@ export const App: React.FC = () => {
           entityCountsByLayer,
           selectionIds: Array.from(selectedIds),
           activeCommand: activeCommand
-            ? { name: activeCommand.name, step: activeCommand.step, prompt: activeCommand.prompt }
+            ? { name: activeCommand.name, step: activeCommand.step, prompt: activeCommand.prompt, mode: activeCommand.mode }
             : null,
           openModal: dialog ?? (closeConfirmState ? 'closeConfirm' : null),
           dirty: currentTab.dirty,
@@ -5787,23 +5788,23 @@ export const App: React.FC = () => {
       className="cad-app"
       data-theme={theme}
       onDragEnter={(e) => {
-        if (dialog === 'nesting' || !hasFileDragPayload(e.dataTransfer)) return;
+        if (dialog === 'nesting' || dialog === 'splitParts' || !hasFileDragPayload(e.dataTransfer)) return;
         e.preventDefault();
         fileDragDepthRef.current += 1;
         setIsFileDragActive(true);
       }}
       onDragOver={(e) => {
-        if (dialog === 'nesting' || !hasFileDragPayload(e.dataTransfer)) return;
+        if (dialog === 'nesting' || dialog === 'splitParts' || !hasFileDragPayload(e.dataTransfer)) return;
         e.preventDefault();
         if (e.dataTransfer) e.dataTransfer.dropEffect = 'copy';
       }}
       onDragLeave={(e) => {
-        if (dialog === 'nesting' || !hasFileDragPayload(e.dataTransfer)) return;
+        if (dialog === 'nesting' || dialog === 'splitParts' || !hasFileDragPayload(e.dataTransfer)) return;
         fileDragDepthRef.current = Math.max(0, fileDragDepthRef.current - 1);
         if (fileDragDepthRef.current === 0) setIsFileDragActive(false);
       }}
       onDrop={(e) => {
-        if (dialog === 'nesting') return;
+        if (dialog === 'nesting' || dialog === 'splitParts') return;
         e.preventDefault();
         fileDragDepthRef.current = 0;
         setIsFileDragActive(false);
@@ -5835,7 +5836,7 @@ export const App: React.FC = () => {
         data-testid="file-open-input"
         type="file"
         multiple
-        accept=".dwg,.dxf,.pdf,.dwt,.f2d,.json"
+        accept=".dwg,.dxf,.pdf,.dwt,.f2dt,.f2d,.json"
         style={{ display: 'none' }}
         onChange={(e) => {
           const files = Array.from(e.target.files ?? []);
@@ -6152,8 +6153,18 @@ export const App: React.FC = () => {
           <PropertiesPanel
             doc={doc}
             selectedIds={selectedIds}
+            uiLang={uiLang}
             onUpdateEntities={(updater) =>
               commitDocChange((d) => ({ ...d, entities: d.entities.map(updater) }), true)
+            }
+            onUpdateCustomProperties={(nextProps) =>
+              commitDocChange(
+                (d) => ({
+                  ...d,
+                  customProperties: Object.keys(nextProps).length > 0 ? nextProps : undefined,
+                }),
+                true,
+              )
             }
             onSelectIds={setSelectedIds}
             onClose={() => setShowPropsPanel(false)}
@@ -6544,8 +6555,8 @@ export const App: React.FC = () => {
         }}
         onApplyRectArray={(rows, cols, rowSp, colSp) => {
           const arrayId = createId('arr');
-          const meta = { arrayId, kind: 'rect' as const, rows, cols, rowSpacing: rowSp, colSpacing: colSp };
           const srcIds = new Set(selectedIds);
+          const meta = { arrayId, kind: 'rect' as const, rows, cols, rowSpacing: rowSp, colSpacing: colSp, sourceIds: doc.entities.filter((e) => srcIds.has(e.id)).map((e) => e.id) };
           const src = doc.entities.filter((e) => srcIds.has(e.id));
           const created = createRectangularArray(src, rows, cols, rowSp, colSp).map((e) => ({ ...e, arrayMeta: meta }));
           commitDocChange(
@@ -6562,8 +6573,8 @@ export const App: React.FC = () => {
         }}
         onApplyPolarArray={(center, count, fillDeg, rotateItems) => {
           const arrayId = createId('arr');
-          const meta = { arrayId, kind: 'polar' as const, center: { ...center }, count, fillAngleDeg: fillDeg, rotateItems };
           const srcIds = new Set(selectedIds);
+          const meta = { arrayId, kind: 'polar' as const, center: { ...center }, count, fillAngleDeg: fillDeg, rotateItems, sourceIds: doc.entities.filter((e) => srcIds.has(e.id)).map((e) => e.id) };
           const src = doc.entities.filter((e) => srcIds.has(e.id));
           const created = createPolarArray(src, center, count, fillDeg, rotateItems, doc).map((e) => ({ ...e, arrayMeta: meta }));
           commitDocChange(
@@ -6578,6 +6589,19 @@ export const App: React.FC = () => {
           );
           appendLogs([`ARRAY (Polar): Created ${created.length} associative copies (${count} total items over ${fillDeg}°). Edit live with ARRAYEDIT (AE).`]);
         }}
+        onUpdateArray={(arrayId, patch) => {
+          const check = updateAssociativeArray(doc, arrayId, patch);
+          if (check.itemCount === 0) {
+            appendLogs(['ARRAYEDIT: The array no longer exists.']);
+            return;
+          }
+          if (check.error) {
+            appendLogs([`ARRAYEDIT: ${check.error}`]);
+            return;
+          }
+          commitDocChange((d) => updateAssociativeArray(d, arrayId, patch).doc, true);
+          appendLogs([`ARRAYEDIT: Updated the array (${check.itemCount} items).`, ...(check.warning ? [`ARRAYEDIT: Note — ${check.warning}`] : [])]);
+        }}
         onApplyPathArray={(pathEntityId, mode, value, align) => {
           const pathEnt = doc.entities.find((e) => e.id === pathEntityId);
           const srcIds = new Set([...selectedIds].filter((id) => id !== pathEntityId));
@@ -6588,7 +6612,17 @@ export const App: React.FC = () => {
           }
           const arrayId = createId('arr');
           const createdRaw = createPathArray(src, pathEnt, doc, mode, value, align);
-          const meta = { arrayId, kind: 'path' as const, pathEntityId, count: createdRaw.length + 1, rotateItems: align };
+          // count = items per source object (incl. the source), so ARRAYEDIT regenerates the same layout.
+          const meta = {
+            arrayId,
+            kind: 'path' as const,
+            pathEntityId,
+            count: Math.round(createdRaw.length / src.length) + 1,
+            rotateItems: align,
+            sourceIds: src.map((e) => e.id),
+            pathMode: mode,
+            ...(mode === 'distance' ? { pathSpacing: value } : {}),
+          };
           const created = createdRaw.map((e) => ({ ...e, arrayMeta: meta }));
           commitDocChange(
             (d) => ({
@@ -6975,6 +7009,50 @@ export const App: React.FC = () => {
           onClose={() => setDialog(null)}
         />
       )}
+      {dialog === 'splitParts' && (
+        <SplitPartsDialog
+          doc={doc}
+          selectedIds={selectedIds}
+          uiLang={uiLang}
+          onDownloadBinary={(fileName, data, mime = 'application/octet-stream') => {
+            downloadBlob(new Blob([data as BlobPart], { type: mime }), fileName);
+          }}
+          onDownloadText={(fileName, content, mime = 'text/plain') => {
+            downloadBlob(new Blob([content], { type: mime }), fileName);
+          }}
+          onOpenDocsAsTabs={(entries) => {
+            if (entries.length === 0) return;
+            const canvas = canvasRef.current;
+            const w = canvas?.clientWidth || 900;
+            const h = canvas?.clientHeight || 600;
+            const newTabs = entries.map(({ doc: partDoc, fileName }) => {
+              const fitted = { ...partDoc, camera: fitCameraForDoc(partDoc, w, h) };
+              return { ...makeFreshTab(fitted, fileName), dirty: true };
+            });
+            const nextFirstIdx = tabsRef.current.length;
+            const nextTabs = [...tabsRef.current, ...newTabs];
+            tabsRef.current = nextTabs;
+            setTabs(nextTabs);
+            setActiveTabIdx(nextFirstIdx);
+            clearAllCommands();
+          }}
+          onApplyCleanupToActiveDoc={(updater, logMsg, onOutcome) => {
+            if (doc.activeTraceId || doc.activeSpace !== 'model') {
+              appendLogs(['SPLITPARTS: Active drawing cleanup requires Model Space with no active Trace overlay.']);
+              onOutcome?.(false);
+              return;
+            }
+            commitDocChange(updater, true, {
+              onOutcome: (applied) => {
+                if (applied) appendLogs([logMsg]);
+                onOutcome?.(applied);
+              },
+            });
+          }}
+          onLog={(lines) => appendLogs(lines)}
+          onClose={() => setDialog(null)}
+        />
+      )}
       {dialog === 'v5Studio' && (
         <V5StudioDialog
           doc={doc}
@@ -6995,6 +7073,21 @@ export const App: React.FC = () => {
           }
           uiLang={uiLang}
           onStartPlaceSymbol={handleStartPlaceSymbol}
+          onStartPlaceSheetIndex={(label, entities, anchor, logTemplate) => {
+            if (doc.activeTraceId) {
+              return 'A review TRACE is active, so the drawing is protected. Exit Trace (View › Review Trace) and try again.';
+            }
+            if (doc.activeSpace !== 'model') {
+              setSelectedIds(new Set());
+              commitDocChange((d) => ({ ...d, activeSpace: 'model' }), false);
+            }
+            setActiveCommand(createPlaceEntitiesState(label, entities, anchor, logTemplate));
+            const sheetName = doc.layouts.find((l) => l.id === doc.activeSpace)?.name;
+            appendLogs([
+              `${label}: ${sheetName ? `Switched to Model Space (click the "${sheetName}" tab to go back). ` : ''}Click on the canvas where it should go (live preview & OSNAP, Esc to cancel).`,
+            ]);
+            return true;
+          }}
           onApplyDoc={(updater, logMsg, nextSel) => {
             if (doc.activeTraceId || doc.activeSpace !== 'model') return false;
             commitDocChange(updater, true, {

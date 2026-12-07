@@ -2,9 +2,11 @@ import {
   angleBetweenPoints,
   bboxCenter,
   bboxSize,
+  bboxUnion,
   computeMLineOutlines,
   decomposePolyline,
   dist,
+  emptyBBox,
   generateCustomPatSegments,
   generateHatchSegments,
   isBBoxValid,
@@ -30,6 +32,7 @@ import {
   computeMLineOutlineSegments,
   documentBBox,
   DocumentSceneIndex,
+  entityBBox,
   EntityGrip,
   getAnnotativeScaleFactor,
   getCachedEllipsePoints,
@@ -86,6 +89,7 @@ import {
   LassoMode,
   QuickMeasureOverlay,
 } from './advancedDraw';
+import { computePaperSheetTransform, resolveSheetTitle } from '@core/paperSheet';
 
 export interface SelectionBoxState {
   startWorld: Point2D;
@@ -184,14 +188,14 @@ export function computeTiledViewportRects(
 
   if (m === '2v') {
     return [
-      { index: 0, x: 0, y: 0, w: halfW, h: height, label: 'VP1 · Model', isPrimary: true, defaultCamera: doc.camera },
+      { index: 0, x: 0, y: 0, w: halfW, h: height, label: 'VP1 · Main', isPrimary: true, defaultCamera: doc.camera },
       {
         index: 1,
         x: halfW,
         y: 0,
         w: width - halfW,
         h: height,
-        label: 'VP2 · Extents',
+        label: 'VP2 · Whole drawing',
         isPrimary: false,
         defaultCamera: fitCam(width - halfW, height),
         showActiveRect: true,
@@ -200,14 +204,14 @@ export function computeTiledViewportRects(
   }
   if (m === '2h') {
     return [
-      { index: 0, x: 0, y: 0, w: width, h: halfH, label: 'VP1 · Model', isPrimary: true, defaultCamera: doc.camera },
+      { index: 0, x: 0, y: 0, w: width, h: halfH, label: 'VP1 · Main', isPrimary: true, defaultCamera: doc.camera },
       {
         index: 1,
         x: 0,
         y: halfH,
         w: width,
         h: height - halfH,
-        label: 'VP2 · Extents',
+        label: 'VP2 · Whole drawing',
         isPrimary: false,
         defaultCamera: fitCam(width, height - halfH),
         showActiveRect: true,
@@ -215,14 +219,14 @@ export function computeTiledViewportRects(
     ];
   }
   return [
-    { index: 0, x: 0, y: 0, w: halfW, h: halfH, label: 'VP1 · Model', isPrimary: true, defaultCamera: doc.camera },
+    { index: 0, x: 0, y: 0, w: halfW, h: halfH, label: 'VP1 · Main', isPrimary: true, defaultCamera: doc.camera },
     {
       index: 1,
       x: halfW,
       y: 0,
       w: width - halfW,
       h: halfH,
-      label: 'VP2 · Extents',
+      label: 'VP2 · Whole drawing',
       isPrimary: false,
       defaultCamera: fitCam(width - halfW, halfH),
       showActiveRect: true,
@@ -233,7 +237,7 @@ export function computeTiledViewportRects(
       y: halfH,
       w: halfW,
       h: height - halfH,
-      label: 'VP3 · Detail 2×',
+      label: 'VP3 · Zoom 2×',
       isPrimary: false,
       defaultCamera: { x: doc.camera.x, y: doc.camera.y, zoom: doc.camera.zoom * 2 },
     },
@@ -243,7 +247,7 @@ export function computeTiledViewportRects(
       y: halfH,
       w: width - halfW,
       h: height - halfH,
-      label: 'VP4 · Origin',
+      label: 'VP4 · Around 0,0',
       isPrimary: false,
       defaultCamera: { x: 0, y: 0, zoom: Math.max(0.5, doc.camera.zoom) },
     },
@@ -2758,6 +2762,35 @@ function drawDynamicInputHud(
   ctx.restore();
 }
 
+
+/**
+ * Extents of the model geometry visible in one paper viewport (frozen layers excluded), matching the
+ * PDF plot's FIT rule. Cached per entity list + frozen set so the render loop does not re-measure.
+ */
+const viewportFitCache = new WeakMap<readonly CadEntity[], Map<string, { size: { width: number; height: number }; center: Point2D }>>();
+export function viewportFitBox(doc: CadDocument, frozenLayers: readonly string[]): { size: { width: number; height: number }; center: Point2D } {
+  const key = frozenLayers.map((n) => n.toLowerCase()).sort().join('|');
+  let perDoc = viewportFitCache.get(doc.entities);
+  if (!perDoc) {
+    perDoc = new Map();
+    viewportFitCache.set(doc.entities, perDoc);
+  }
+  const hit = perDoc.get(key);
+  if (hit) return hit;
+  const frozen = new Set(frozenLayers.map((n) => n.toLowerCase()));
+  let bb = emptyBBox();
+  for (const e of doc.entities) {
+    if (!isEntityVisible(e, doc) || frozen.has(e.layer.toLowerCase())) continue;
+    if (e.type === 'xline' || e.type === 'ray') continue;
+    const eb = entityBBox(e, doc);
+    if (isBBoxValid(eb)) bb = bboxUnion(bb, eb);
+  }
+  if (!isBBoxValid(bb)) bb = { minX: -50, minY: -50, maxX: 50, maxY: 50 };
+  const out = { size: bboxSize(bb), center: bboxCenter(bb) };
+  perDoc.set(key, out);
+  return out;
+}
+
 /**
  * Paper Space / Plot Layout WYSIWYG Preview Sheet!
  */
@@ -2773,21 +2806,10 @@ function renderPaperSpaceLayout(
   ctx.fillStyle = '#242933';
   ctx.fillRect(0, 0, width, height);
 
-  const basePaper = PAPER_SIZES_MM[layout.paperSize] ?? PAPER_SIZES_MM.A3;
-  const pw = layout.orientation === 'landscape' ? Math.max(basePaper.width, basePaper.height) : Math.min(basePaper.width, basePaper.height);
-  const ph = layout.orientation === 'landscape' ? Math.min(basePaper.width, basePaper.height) : Math.max(basePaper.width, basePaper.height);
-
-  // Reserve room at top for Paper Space banner so the sheet's top border is never obscured!
-  const topPad = 54;
-  const sidePad = 36;
-  const bottomPad = 24;
-  const basePxPerMm = Math.min((width - sidePad * 2) / pw, (height - topPad - bottomPad) / ph);
-  const viewZoom = paperView?.zoom ?? 1;
-  const pxPerMm = Math.max(0.2, basePxPerMm * viewZoom);
+  // Shared with MVIEW mouse placement so clicks map 1:1 onto the drawn sheet (top pad keeps the banner clear).
+  const { pw, ph, pxPerMm, sx, sy } = computePaperSheetTransform(width, height, layout, paperView);
   const sheetW = pw * pxPerMm;
   const sheetH = ph * pxPerMm;
-  const sx = (width - sheetW) * 0.5 + (paperView?.panX ?? 0);
-  const sy = topPad + (height - topPad - bottomPad - sheetH) * 0.5 + (paperView?.panY ?? 0);
 
   // Sheet shadow & crisp white paper
   ctx.save();
@@ -2852,6 +2874,8 @@ function renderPaperSpaceLayout(
               ? 1000
               : 1;
     for (const vp of layout.viewports) {
+      // FIT viewports frame what is visible in THIS viewport (same rule and factor as the PDF plot).
+      const fit = vp.scale > 0 ? null : viewportFitBox(doc, vp.frozenLayers);
       const vx = sx + vp.x * pxPerMm;
       const vy = sy + sheetH - (vp.y + vp.height) * pxPerMm;
       const vw = vp.width * pxPerMm;
@@ -2859,8 +2883,8 @@ function renderPaperSpaceLayout(
       const vpZoom =
         vp.scale > 0
           ? (unitToMm * pxPerMm) / vp.scale
-          : Math.min(vw / Math.max(1e-3, sz.width), vh / Math.max(1e-3, sz.height)) * 0.88;
-      const vpCenter = vp.scale > 0 ? { x: vp.camera.x, y: vp.camera.y } : ctr;
+          : Math.min(vw / Math.max(1e-3, fit!.size.width), vh / Math.max(1e-3, fit!.size.height)) * 0.9;
+      const vpCenter = vp.scale > 0 ? { x: vp.camera.x, y: vp.camera.y } : fit!.center;
       const vpToScreen = (p: Point2D) => ({
         x: vx + vw * 0.5 + (p.x - vpCenter.x) * vpZoom,
         y: vy + vh * 0.5 - (p.y - vpCenter.y) * vpZoom,
@@ -3006,7 +3030,7 @@ function renderPaperSpaceLayout(
 
     const titleCellW = Math.max(24, c1 - (sx + margin));
     const titleMaxW = Math.max(16, titleCellW - 14);
-    const titleStr = layout.title || doc.name;
+    const titleStr = resolveSheetTitle(layout, doc.name);
     ctx.save();
     ctx.beginPath();
     ctx.rect(sx + margin + 1, tbY + 1, Math.max(4, titleCellW - 2), Math.max(4, tbH - 2));
