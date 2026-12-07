@@ -343,7 +343,7 @@ export function LaserCleanupDialog(props: LaserCleanupDialogProps): React.ReactE
       // Layer name / colour only change the written file: no re-processing, but earlier saves are outdated.
       outputKey: JSON.stringify(profile.output),
       rules: [
-        ...LASER_RULES.map((r) => ({ id: r.id, label: r.label, description: `${r.labelDa} — ${r.description}`, defaultOn: profile.rules[r.id] })),
+        ...LASER_RULES.map((r) => ({ id: r.id, label: r.label, description: r.description, defaultOn: profile.rules[r.id] })),
         {
           id: CORRECT_UNITS,
           label: 'Correct source units to mm',
@@ -434,6 +434,7 @@ export function LaserCleanupDialog(props: LaserCleanupDialogProps): React.ReactE
         apply: (item) => {
           if (!item.result) return;
           const r = item.result.res;
+          const unitCorrection = item.overrides[CORRECT_UNITS] && doc.settings.unsupportedSourceUnits;
           const bridgeOnly = r.joinedCreated.filter((e) => e.type === 'line').length;
           const joinedTxt =
             r.joinedSources.length > 0
@@ -442,8 +443,8 @@ export function LaserCleanupDialog(props: LaserCleanupDialogProps): React.ReactE
                 ? `, closed ${bridgeOnly} gap(s) with bridge line(s)`
                 : '';
           onApplyDoc(
-            (d) => applyLaserCleanupToDocument(item.overrides[CORRECT_UNITS] && d.settings.unsupportedSourceUnits ? withCorrectedUnits(d) : d, r),
-            `LASERCLEAN: Removed ${r.removedTotal} ${r.removedTotal === 1 ? 'object' : 'objects'}${joinedTxt}. Undo with Ctrl+Z.`,
+            (d) => applyLaserCleanupToDocument(unitCorrection && d.settings.unsupportedSourceUnits ? withCorrectedUnits(d) : d, r),
+            `LASERCLEAN: Removed ${r.removedTotal} ${r.removedTotal === 1 ? 'object' : 'objects'}${joinedTxt}.${unitCorrection ? ' Corrected the source unit declaration to mm.' : ''} Undo with Ctrl+Z.`,
           );
           // The studio closes itself when Apply discards no other batch work.
         },
@@ -483,7 +484,7 @@ export function LaserCleanupDialog(props: LaserCleanupDialogProps): React.ReactE
           <div className="laser-rules" role="group" aria-label="Remove">
             <span className="laser-rules-title">Remove:</span>
             {LASER_RULES.map((r) => (
-              <label key={r.id} title={`${r.labelDa} — ${r.description}`} className="laser-rule">
+              <label key={r.id} title={r.description} className="laser-rule">
                 <input type="checkbox" data-testid={`laser-rule-${r.id}`} checked={profile.rules[r.id]} onChange={(e) => setRule(r.id, e.target.checked)} />
                 {r.label}
                 {r.heuristic && <span className="bfs-dim" title="Geometry heuristic — check the preview"> ◆</span>}

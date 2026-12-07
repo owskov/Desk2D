@@ -21,6 +21,7 @@ import {
   getCachedSplinePoints,
   getLayer,
   hexToClosestAci,
+  layerColorAci,
   MAX_BLOCK_RECURSION_DEPTH,
   resolveEntityLinetype,
   type ArcEntity,
@@ -60,25 +61,23 @@ export type LaserCategory = LaserRuleId | 'custom' | 'unsupported';
 export interface LaserRuleSpec {
   id: LaserRuleId;
   label: string;
-  /** Short Danish label (UI shows both where space allows). */
-  labelDa: string;
   description: string;
   /** Rule relies on geometry heuristics (may need review), not only names/types. */
   heuristic: boolean;
 }
 
 export const LASER_RULES: readonly LaserRuleSpec[] = [
-  { id: 'titleblock', label: 'Title block & frame', labelDa: 'Tegningshoved & ramme', heuristic: true, description: 'Layers/blocks named TITLE, BORDER, FRAME, RAMME, TEGNINGSHOVED…, plus a drawing frame detected by geometry (outer rectangle + inner border/title grid + texts).' },
-  { id: 'text', label: 'Texts & attributes', labelDa: 'Tekster', heuristic: false, description: 'TEXT, MTEXT, attributes, arc text and tables.' },
-  { id: 'dimension', label: 'Dimensions & leaders', labelDa: 'Målsætning', heuristic: false, description: 'DIMENSION, LEADER/MLEADER, GD&T tolerances and DIM/MÅL layers.' },
-  { id: 'bend', label: 'Bend lines', labelDa: 'Bukkelinjer', heuristic: true, description: 'BEND/BUK/FOLD layers and dashed/phantom straight lines that run from edge to edge of the part.' },
-  { id: 'countersink', label: 'Countersink symbols', labelDa: 'Undersænkninger', heuristic: true, description: 'Outer concentric circle around a hole inside the part (the hole itself is kept), CSK/SENK layers. Without a CSK callout next to the hole the file is flagged for review (could be a washer).' },
-  { id: 'thread', label: 'Thread markings', labelDa: 'Gevind', heuristic: true, description: '¾-circle thread arcs (≈270°) around a hole, THREAD/GEVIND layers. The drill circle is kept.' },
-  { id: 'centerline', label: 'Centre lines & marks', labelDa: 'Centerlinjer', heuristic: true, description: 'CENTER/DASHDOT linetypes, CENTER/AKSE layers and short centre-mark crosses through hole centres.' },
-  { id: 'hatch', label: 'Hatches, fills & images', labelDa: 'Skravering', heuristic: false, description: 'HATCH, gradient, solid fills, wipeouts, images and PDF underlays.' },
-  { id: 'construction', label: 'Construction & hidden lines', labelDa: 'Hjælpelinjer', heuristic: false, description: 'XLINE/RAY/POINT, DEFPOINTS/HJÆLP/CONSTRUCTION layers and hidden/dashed lines that are not bend lines.' },
-  { id: 'duplicates', label: 'Duplicates', labelDa: 'Dubletter', heuristic: false, description: 'Identical objects drawn on top of each other (one copy is kept).' },
-  { id: 'tiny', label: 'Zero-length debris', labelDa: 'Nul-længde', heuristic: false, description: 'Zero-length lines and zero-radius circles (exact — small holes and chamfers are never debris).' },
+  { id: 'titleblock', label: 'Title block & frame', heuristic: true, description: 'Layers/blocks named TITLE, BORDER, FRAME, RAMME, TEGNINGSHOVED…, plus a drawing frame detected by geometry (outer rectangle + inner border/title grid + texts).' },
+  { id: 'text', label: 'Texts & attributes', heuristic: false, description: 'TEXT, MTEXT, attributes, arc text and tables.' },
+  { id: 'dimension', label: 'Dimensions & leaders', heuristic: false, description: 'DIMENSION, LEADER/MLEADER, GD&T tolerances and DIM/MÅL layers.' },
+  { id: 'bend', label: 'Bend lines', heuristic: true, description: 'BEND/BUK/FOLD layers and dashed/phantom straight lines that run from edge to edge of the part.' },
+  { id: 'countersink', label: 'Countersink symbols', heuristic: true, description: 'Outer concentric circle around a hole inside the part (the hole itself is kept), CSK/SENK layers. Without a CSK callout next to the hole the file is flagged for review (could be a washer).' },
+  { id: 'thread', label: 'Thread markings', heuristic: true, description: '¾-circle thread arcs (≈270°) around a hole, THREAD/GEVIND layers. The drill circle is kept.' },
+  { id: 'centerline', label: 'Centre lines & marks', heuristic: true, description: 'CENTER/DASHDOT linetypes, CENTER/AKSE layers and short centre-mark crosses through hole centres.' },
+  { id: 'hatch', label: 'Hatches, fills & images', heuristic: false, description: 'HATCH, gradient, solid fills, wipeouts, images and PDF underlays.' },
+  { id: 'construction', label: 'Construction & hidden lines', heuristic: false, description: 'XLINE/RAY/POINT, DEFPOINTS/HJÆLP/CONSTRUCTION layers and hidden/dashed lines that are not bend lines.' },
+  { id: 'duplicates', label: 'Duplicates', heuristic: false, description: 'Identical objects drawn on top of each other (one copy is kept).' },
+  { id: 'tiny', label: 'Zero-length debris', heuristic: false, description: 'Zero-length lines and zero-radius circles (exact — small holes and chamfers are never debris).' },
 ];
 
 export const LASER_RULE_IDS: readonly LaserRuleId[] = LASER_RULES.map((r) => r.id);
@@ -934,7 +933,7 @@ function classifyByNameRules(item: FlatItem, ctx: ClassifyCtx): LaserCategory | 
 function entityAci(e: CadEntity, doc: CadDocument): number {
   if (e.color === 'BYLAYER' || e.color === 'BYBLOCK') {
     const l = getLayer(doc, e.layer);
-    return l ? hexToClosestAci(l.color) : 7;
+    return l ? layerColorAci(l) : 7;
   }
   return e.colorAci ?? hexToClosestAci(e.color);
 }

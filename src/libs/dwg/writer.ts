@@ -36,6 +36,7 @@ import {
   DimensionEntity,
   effectiveLinearRotation,
   hexToClosestAci,
+  layerColorAci,
   LINETYPE_DASHES,
   makeArrowTriangle,
   mtextLineBaselines,
@@ -1192,7 +1193,7 @@ export function writeDwg(doc: CadDocument): Uint8Array {
   for (let i = 0; i < orderedLayers.length; i++) {
     const layer = orderedLayers[i];
     const flags = (layer.frozen ? 1 : 0) | (layer.locked ? 4 : 0);
-    const aci = hexToClosestAci(layer.color);
+    const aci = layerColorAci(layer);
     w.u8(flags);
     w.fixedAscii(dwgLayerNames[i], 32);
     w.i16(layer.visible ? aci : -aci);

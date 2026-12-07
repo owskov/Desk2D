@@ -323,6 +323,9 @@ export default {
         await page.locator('[data-testid="bfs-override-thread"]').uncheck();
         await page.waitForFunction(() => document.querySelectorAll('[data-testid="bfs-row"]')[2]?.querySelector('td[data-col="thread"]')?.textContent === '0', null, { timeout: 5000 });
         assert((await cell(rows.nth(3), 'thread').innerText()) === '1', 'exception must not touch other files');
+        const review = page.locator('[data-testid="bfs-mark-reviewed"]');
+        await review.click();
+        await review.waitFor({ state: 'detached' });
         return 'Free-text survived filtering and one file kept its thread marking';
       });
 
@@ -335,7 +338,7 @@ export default {
         assert(await page.locator('[data-testid="bfs-save-target"]').count() === 0, 'laser output uses the browser download and cannot write into the source folder');
         assert(await page.locator('[data-testid="bfs-apply-drawing"]').count() === 0, 'batch files do not show the open drawing Apply action');
         await clickedDownload(zipPath);
-        await page.locator('[data-testid="bfs-banner"]').filter({ hasText: 'Saved 99 files' }).waitFor({ timeout: 5000 });
+        await page.locator('[data-testid="bfs-banner"]').filter({ hasText: 'Extract to a folder separate from the source files' }).waitFor({ timeout: 5000 });
         await capture('saved');
         return 'Save downloaded 99 selected DXFs and reports in a ZIP';
       });

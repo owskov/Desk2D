@@ -44,6 +44,7 @@ import {
   effectiveLinearRotation,
   getToleranceDisplayRows,
   hexToClosestAci,
+  layerColorAci,
   hexToDxfTrueColor,
   LayoutConfig,
   LINETYPE_DASHES,
@@ -53,7 +54,6 @@ import {
   PaperViewport,
   resolveBlockAttributeTexts,
   resolveDimStyle,
-  resolveLayerAci,
   getPdfUnderlayWorldEntities,
   resolveDynamicInsertEntities,
   sampleSplineEntity,
@@ -2347,7 +2347,7 @@ export function writeDxf(doc: CadDocument, options?: { version?: DxfExportVersio
     b.pair(2, encodeDxfSymbolName(l.name));
     const flags = (l.frozen ? 1 : 0) | (l.locked ? 4 : 0);
     b.pair(70, flags);
-    const aci = resolveLayerAci(l);
+    const aci = layerColorAci(l);
     b.pair(62, l.visible ? aci : -aci);
     b.pair(420, hexToDxfTrueColor(l.color));
     const safeLayerLt = (ALL_LINETYPES as readonly string[]).includes(l.linetype) ? l.linetype : 'CONTINUOUS';

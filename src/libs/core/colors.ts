@@ -76,14 +76,6 @@ export function aciToHex(aci: number): string {
   return '#e6edf3';
 }
 
-/** Preserve explicit ACI when it still matches the RGB, including ACI values with identical RGB. */
-export function resolveLayerAci(layer: Pick<Layer, 'color' | 'colorAci'>): number {
-  const { color, colorAci } = layer;
-  return colorAci !== undefined && colorAci >= 1 && colorAci <= 255 && aciToHex(colorAci).toLowerCase() === color.toLowerCase()
-    ? colorAci
-    : hexToClosestAci(color);
-}
-
 export function hexToRgb(hex: string): [number, number, number] {
   const clean = hex.replace('#', '');
   if (clean.length === 3) {
@@ -133,6 +125,15 @@ export function hexToClosestAci(hex: string): number {
     }
   }
   return bestAci;
+}
+
+/** Reuse the source index while it still matches the layer's current colour. */
+export function layerColorAci(layer: Layer): number {
+  const { color, colorAci } = layer;
+  return colorAci !== undefined && Number.isInteger(colorAci) && colorAci >= 1 && colorAci <= 255 &&
+    aciToHex(colorAci).toLowerCase() === color.toLowerCase()
+    ? colorAci
+    : hexToClosestAci(color);
 }
 
 export function hexToDxfTrueColor(hex: string): number {

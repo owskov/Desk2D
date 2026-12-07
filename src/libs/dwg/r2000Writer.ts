@@ -42,6 +42,7 @@ import {
   getPdfUnderlayWorldEntities,
   getToleranceDisplayRows,
   hexToClosestAci,
+  layerColorAci,
   InsertEntity,
   Layer,
   LayoutConfig,
@@ -1806,7 +1807,7 @@ class R2000Builder {
       const flags =
         (layer.frozen ? 1 : 0) | (layer.locked ? 8 : 0) | (layer.printable !== false ? 16 : 0) | ((lwIdx & 0x1f) << 5);
       w.BS(flags);
-      const aci = hexToClosestAci(layer.color || '#ffffff') || 7;
+      const aci = layerColorAci(layer);
       w.CMC(layer.visible === false ? -aci : aci);
       this.tableHandles(w, sizePos, this.H_LAYER_CONTROL);
       w.H(5, this.H_PLACEHOLDER); // plot style

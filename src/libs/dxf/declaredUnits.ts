@@ -12,7 +12,7 @@ const UNIT_NAMES: Record<number, string> = {
 export function unsupportedInsunitsReason(code: number | null | undefined, format = 'DXF'): string | null {
   if (code === null || code === undefined || !Number.isFinite(code)) return null;
   if (code === 0 || [1, 2, 4, 5, 6].includes(code)) return null;
-  return `the ${format} declares its units as ${UNIT_NAMES[code] ?? `code ${code}`} ($INSUNITS ${code}), which Desk2D cannot convert — re-export it in mm, cm, m, inch or feet. Nothing was changed.`;
+  return `The ${format} declares its units as ${UNIT_NAMES[code] ?? `code ${code}`} ($INSUNITS ${code}), which Desk2D cannot convert — re-export it in mm, cm, m, inch or feet. Nothing was changed.`;
 }
 
 /**

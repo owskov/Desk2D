@@ -96,6 +96,7 @@ function writeEntity(p, e) {
       if (e.rot) p(50, e.rot);
       for (const a of e.attribs ?? []) {
         p(0, 'ATTRIB'); p(8, e.layer ?? '0'); p(10, a.p[0]); p(20, a.p[1]); p(30, 0); p(40, a.h ?? 3); p(1, a.value); p(2, a.tag); p(70, 0);
+        if (a.rot !== undefined) p(50, a.rot);
       }
       if (e.attribs?.length) { p(0, 'SEQEND'); p(8, e.layer ?? '0'); }
       break;

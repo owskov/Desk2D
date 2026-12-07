@@ -1749,9 +1749,9 @@ describe('council round 9 regressions', () => {
     expect(circlesOf(explicit.kept)).toHaveLength(1);
   });
 
-  it('nested BYBLOCK linetypes and ACI come from the reference, including its BYLAYER style', () => {
+  it.each([1, 255])('inherits the BYLAYER linetype and exact ACI %i through nested BYBLOCK references', (color) => {
     const dxf = buildDxf({
-      layers: [{ name: 'PARENT', color: 1, ltype: 'CENTER' }, { name: 'DETAIL', color: 3 }],
+      layers: [{ name: 'PARENT', color, ltype: 'CENTER' }, { name: 'DETAIL', color: 3 }],
       blocks: [
         { name: 'INNER', entities: [
           { t: 'LINE', layer: 'DETAIL', a: [0, 0], b: [10, 0], ltype: 'BYBLOCK', color: 0 },
@@ -1765,22 +1765,29 @@ describe('council round 9 regressions', () => {
     const byStyle = clean(dxf).res;
     expect(byStyle.counts.centerline).toBe(1);
     expect(circlesOf(byStyle.kept)).toHaveLength(2);
-    const byColor = clean(dxf, { ...getDefaultLaserProfile(), removeColors: [1] }).res;
-    expect(byColor.counts.custom).toBe(2);
-    expect(circlesOf(byColor.kept).map((e) => e.center.x)).toEqual([60]);
+    const profile = { ...getDefaultLaserProfile(), removeColors: [color] };
+    const rewritten = writeDxf(parseDxf(dxf, 't.dxf'), { version: 'AC1015' });
+    for (const source of [dxf, rewritten]) {
+      const byColor = clean(source, profile).res;
+      expect(byColor.counts.custom).toBe(2);
+      expect(circlesOf(byColor.kept).map((e) => e.center.x)).toEqual([60]);
+    }
   });
 
-  it('writes the actual attribute once with its placement and warns by path for a missing nested block', () => {
+  it.each([
+    { angle: 0, position: { x: 112, y: 14 } },
+    { angle: 90, position: { x: 86, y: 12 } },
+  ])('writes the actual attribute once under $angle° of parent rotation and warns for missing blocks', ({ angle, position }) => {
     const dxf = buildDxf({
       blocks: [
         { name: 'LABEL', entities: [], attdefs: [{ tag: 'PART', p: [1, 2], def: 'DEFAULT' }] },
         { name: 'OUTER', entities: [
           rect(0, 0, 80, 80, 'CUT'),
-          { t: 'INSERT', name: 'LABEL', p: [10, 10], attribs: [{ tag: 'PART', p: [12, 14], value: 'ACTUAL' }] },
+          { t: 'INSERT', name: 'LABEL', p: [10, 10], attribs: [{ tag: 'PART', p: [12, 14], value: 'ACTUAL', rot: 0 }] },
           { t: 'INSERT', name: 'MISSING', p: [20, 20] },
         ] },
       ],
-      entities: [{ t: 'INSERT', name: 'OUTER', p: [100, 0] }],
+      entities: [{ t: 'INSERT', name: 'OUTER', p: [100, 0], rot: angle }],
     });
     expect(clean(dxf).res.counts.text).toBe(1);
     const profile = getDefaultLaserProfile();
@@ -1788,9 +1795,9 @@ describe('council round 9 regressions', () => {
     const { res } = clean(dxf, profile);
     expect(res.warnings).toEqual(expect.arrayContaining([expect.stringMatching(/OUTER → MISSING.*Cut geometry may be missing/)]));
     const saved = parseDxf(writeLaserDxf(res, profile.output).text, 'out.dxf');
-    expect(saved.entities.filter((e) => e.type === 'text')).toEqual([
-      expect.objectContaining({ text: 'ACTUAL', position: { x: 112, y: 14 } }),
-    ]);
+    const labels = saved.entities.filter((e) => e.type === 'text');
+    expect(labels).toEqual([expect.objectContaining({ text: 'ACTUAL', position })]);
+    expect(labels[0].rotation).toBeCloseTo(angle * Math.PI / 180);
   });
 
   it('the units probe ignores a 999 comment outside HEADER; units provenance travels with the drawing', () => {
