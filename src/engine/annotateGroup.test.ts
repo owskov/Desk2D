@@ -554,3 +554,22 @@ describe('advanced_annotate_gdt council round 7 fixes', () => {
     expect(res2.logs?.[0]).toMatch(/"©"/);
   });
 });
+
+describe('advanced_annotate_gdt council round 8 fixes', () => {
+  it('placement in a layout returns to the dialog and places nothing', () => {
+    const doc = createBlankDocument();
+    doc.activeSpace = 'paper' as CadDocument['activeSpace'];
+    const ent = { ...base, id: 'f1', layer: '0', type: 'text', position: { x: 0, y: 0 }, text: 'F', height: 3, rotation: 0, align: 'left' } as CadEntity;
+    const st = createPlaceEntitiesCommandState({ label: 'FIELD', entities: [ent], anchor: { x: 0, y: 0 }, returnTo: { dialog: 'field', draftKey: 'FIELD' } });
+    const res = handleCommandPoint(st, { x: 5, y: 5 }, doc, 1);
+    expect(res.docPatch).toBeUndefined();
+    expect(res.openDialog).toBe('field');
+  });
+
+  it('STROKEFONT ghost matches Convert: no strokes for a text that stays unchanged', () => {
+    const doc = createBlankDocument();
+    doc.entities.push({ ...base, id: 'mix', layer: '0', type: 'text', position: { x: 0, y: 0 }, text: 'PUMP ©', height: 5, rotation: 0, align: 'left' } as CadEntity);
+    const st = startCommand('STROKEFONT', doc, new Set(['mix'])).nextState!;
+    expect(computeCommandPreview(st, null, doc).entities.length).toBe(0);
+  });
+});

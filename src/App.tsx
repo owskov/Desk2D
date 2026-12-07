@@ -1699,12 +1699,17 @@ export const App: React.FC = () => {
         appendLogs([`TRACE mode active: exit Trace before placing ${req.noun ?? 'objects'}.`]);
         return;
       }
+      if (doc.activeSpace !== 'model') {
+        // The dialog stays open with its values; annotation is placed in Model Space.
+        appendLogs([`${req.label}: Switch to the Model tab to place the ${req.noun ?? 'object'} — your values stay in the dialog.`]);
+        return;
+      }
       const next = createPlaceEntitiesCommandState(req);
       setActiveCommand(next);
       setDialog(null);
       appendLogs([next.prompt]);
     },
-    [doc.activeTraceId, appendLogs],
+    [doc.activeTraceId, doc.activeSpace, appendLogs],
   );
 
   const handleStartSectionStylePick = useCallback(() => {

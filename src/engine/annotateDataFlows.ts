@@ -204,7 +204,11 @@ export function computeStrokeFontPreview(state: ActiveCommandState, doc: CadDocu
   const ids = new Set(state.entityIds ?? []);
   const entities: CadEntity[] = [];
   for (const e of doc.entities) {
-    if (ids.has(e.id) && e.type === 'text') entities.push(...explodeStrokeTextToPolylines(e, family, evaluateFieldText(e.fieldExpr || e.text, doc, e)));
+    if (!ids.has(e.id) || e.type !== 'text') continue;
+    const resolved = evaluateFieldText(e.fieldExpr || e.text, doc, e);
+    // Same rule as Convert: a text the font cannot fully draw stays text, so it gets no ghost.
+    if (missingStrokeGlyphs(resolved, family).length > 0) continue;
+    entities.push(...explodeStrokeTextToPolylines(e, family, resolved));
   }
   return { entities, rubberBands: [] };
 }

@@ -19,7 +19,13 @@ function isThousandsGrouping(intPart: string, sep: string): boolean {
  * Mixes that are not valid grouping ("1,25.5") are left unchanged so they parse as invalid, never as a wrong value.
  */
 export function normalizeNumberDraft(raw: string): string {
-  const s = raw.trim().replace(/−/g, '-').replace(/\s+/g, '');
+  let s = raw.trim().replace(/−/g, '-');
+  if (/\s/.test(s)) {
+    // Spaces only as thousands separators ("1 250,5"); "1 2" is not silently read as 12.
+    const m = s.match(/^([-+]?[\d\s]+)([.,]\d*)?$/);
+    if (!m || !isThousandsGrouping(m[1].trim().replace(/\s+/g, ' '), ' ')) return s;
+    s = s.replace(/\s+/g, '');
+  }
   const hasComma = s.includes(',');
   const hasDot = s.includes('.');
   if (hasComma && hasDot) {

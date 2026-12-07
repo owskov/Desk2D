@@ -397,6 +397,7 @@ export const SymbolLibraryBrowser: React.FC<{
               <button
                 type="button"
                 data-testid={`symbol-place-${item.id}`}
+                data-commit=""
                 aria-label={`Place ${item.name} on canvas`}
                 className="mini-btn accent"
                 onClick={() => {
@@ -420,6 +421,7 @@ export const SymbolLibraryBrowser: React.FC<{
               <button
                 type="button"
                 data-testid={`symbol-place-${item.id}`}
+                data-commit=""
                 aria-label={`Place ${item.name} on canvas`}
                 className="mini-btn accent"
                 onClick={() => {

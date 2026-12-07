@@ -193,8 +193,10 @@ function buildLeader(doc: CadDocument, tip: Point2D, placed: readonly CadEntity[
 
 export function handlePlaceEntitiesPoint(state: ActiveCommandState, worldPt: Point2D, doc: CadDocument): CommandActionResult {
   const label = state.pendingText ?? 'PLACE';
-  if (doc.activeSpace !== 'model' && (state.pendingEntities ?? []).some((e) => e.type === 'dimension')) {
-    return { nextState: null, logs: [`${label}: Switch to Model Space to place dimensions.`] };
+  if (doc.activeSpace !== 'model') {
+    // Annotation is placed in Model Space; a typed point in a layout must not drop it there unseen.
+    const back = cancelPlaceEntities(state);
+    return { ...back, logs: [`${label}: Switch to the Model tab to place this — nothing was placed.`, ...(back.logs ?? []).slice(1)] };
   }
   const leaderMode = state.mode === 'LEADER';
   if (leaderMode && state.step === 0) {

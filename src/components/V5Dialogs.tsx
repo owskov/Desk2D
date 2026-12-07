@@ -24,6 +24,7 @@ import {
   generateSheetSetTocTable,
   importAsciiPointsToDocument,
   parseAsciiPoints,
+  parseDelimitedTable,
   parseSheetSet,
   parseXlsxWorkbook,
   publishSheetSetToPdf,
@@ -441,8 +442,9 @@ export const V5StudioDialog: React.FC<V5StudioDialogProps> = ({
         if (stale()) return;
         const probe = parseXlsxWorkbook(buf);
         const sheets = probe.sheetNames ?? (probe.sheetName ? [probe.sheetName] : []);
-        if (sheets.length === 0) {
-          setStatusMsg(`Excel parse error in ${file.name}: ${probe.warnings.join(' ') || 'No readable worksheets found.'} Nothing was changed.`);
+        // Validate before switching: a workbook whose sheets cannot be read never replaces the previous file.
+        if (sheets.length === 0 || (probe.rows.length === 0 && (sheets.length === 1 || probe.warnings.length > 0))) {
+          setStatusMsg(`Excel parse error in ${file.name}: ${probe.warnings.join(' ') || 'No readable rows found.'} Nothing was changed.`);
           return;
         }
         loaded();
@@ -457,12 +459,17 @@ export const V5StudioDialog: React.FC<V5StudioDialogProps> = ({
       } else {
         const txt = await file.text();
         if (stale()) return;
+        const parsed = parseDelimitedTable(txt, file.name.toLowerCase().endsWith('.tsv') ? 'tsv' : undefined);
+        if (parsed.rows.length === 0) {
+          setStatusMsg(`Could not read ${file.name}: ${parsed.warnings.join(' ') || 'No rows found.'} Nothing was changed.`);
+          return;
+        }
         loaded();
         setDlBytes(null);
         setDlSheetNames([]);
         setDlSheetName('');
         setDlText(txt);
-        setStatusMsg(`Loaded delimited table ${file.name}.`);
+        setStatusMsg(`Loaded delimited table ${file.name} (${parsed.rows.length} rows).`);
       }
     } catch (err) {
       if (stale()) return;

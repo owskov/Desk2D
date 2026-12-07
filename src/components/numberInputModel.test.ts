@@ -116,3 +116,12 @@ describe('exponent without a mantissa (council round 5)', () => {
     expect(isPartialNumberDraft('-.')).toBe(true);
   });
 });
+
+describe('spaces inside a number (council round 8)', () => {
+  it('"1 2" is invalid, "1 250,5" is a thousands-grouped 1250.5', () => {
+    expect(parseNumberDraft('1 2')).toBeNull();
+    expect(isPartialNumberDraft('1 2')).toBe(false);
+    expect(parseNumberDraft('1 250,5')).toBe(1250.5);
+    expect(parseNumberDraft(' -12,5 ')).toBe(-12.5);
+  });
+});
