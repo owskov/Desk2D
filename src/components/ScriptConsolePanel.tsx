@@ -282,6 +282,16 @@ export const ScriptConsolePanel: React.FC<ScriptConsolePanelProps> = (props) => 
     return `Paper Space is active ("${layoutName}"): JavaScript macros change Model Space geometry. Switch to Model Space (click "Model" or type MSPACE) and run again.`;
   };
 
+  /** Short reason for a read-only macro whose output may be stale (it changed nothing, so no "new objects" wording). */
+  const staleNoteFor = (why: string): string => {
+    if (/Paper Space|view changed/.test(why)) return 'the view changed to a layout while the macro ran';
+    if (/current layer/.test(why)) return 'the current layer changed while the macro ran';
+    const layer = /layer "([^"]+)" was (frozen|thawed|turned off|turned on)/.exec(why);
+    if (layer) return `layer "${layer[1]}" was ${layer[2]} while the macro ran`;
+    if (/layer/.test(why)) return 'the layers changed while the macro ran';
+    return 'the drawing changed while the macro ran';
+  };
+
   /** Show the result: bring new AND changed objects into view, and step aside on narrow screens. */
   const finishRun = (changedDrawing: boolean, revealDoc: CadDocument, touched: string[]) => {
     if (touched.length) props.onRevealEntities(revealDoc, touched);
@@ -418,7 +428,7 @@ export const ScriptConsolePanel: React.FC<ScriptConsolePanelProps> = (props) => 
           const why = check.conflictReason ?? 'Macro result discarded because the drawing changed.';
           if (!changedDrawing) {
             // A read-only macro changed nothing: show its output, with a note that the values may be out of date.
-            const note = why.replace(/^Macro result discarded: /, '').replace(/ Run it again\.$/, '').replace(/\.$/, '');
+            const note = staleNoteFor(why);
             setOutput([...res.logs.map((t) => ({ kind: 'info' as const, text: t })), { kind: 'info', text: `Note: ${note} — these values may be out of date. Run it again to refresh them.` }], 'js');
             return;
           }

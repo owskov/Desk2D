@@ -168,9 +168,13 @@ export const AliasEditor: React.FC<AliasEditorProps> = ({ doc, userAliases, user
           bad.push(`${a}→${t}`);
           continue;
         }
-        // "Already set": for all drawings, what the user-wide list says; for this drawing, what really runs here
-        // (a user-wide L → CIRCLE means importing L, *LINE into this drawing is a real change).
-        const current = (scope === 'user' ? userAliases[v.alias] : merged[v.alias]) ?? builtinMeaningOf(v.alias);
+        // "Already set": for all drawings, what the user-wide list says. For this drawing, only what the drawing
+        // itself stores (so the .f2d carries it to others), or an untouched built-in. A user-wide L → CIRCLE still
+        // makes L, *LINE a real change here, which the override check (against what runs here) asks about.
+        const current =
+          scope === 'user'
+            ? (userAliases[v.alias] ?? builtinMeaningOf(v.alias))
+            : (drawingAliases[v.alias] ?? (merged[v.alias] ? undefined : builtinMeaningOf(v.alias)));
         if (current && current.toUpperCase() === v.target) {
           same++; // already does exactly this — nothing to import
           continue;
