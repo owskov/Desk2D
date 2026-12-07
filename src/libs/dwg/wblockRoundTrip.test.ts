@@ -7,7 +7,22 @@ import {
   InsertEntity,
   makeBaseProps,
 } from '@core/index';
+import { getLibreDwg } from './reader';
 import { detectDwgVersion, parseDwg, writeDwgR2000 } from './index';
+
+/** Optional: `DESK2D_DWG_TEST_OUT=<dir>` keeps the generated files for external validation (dwgread, AutoCAD, …). */
+const OUT_DIR = (globalThis as { process?: { env?: Record<string, string | undefined> } }).process?.env
+  ?.DESK2D_DWG_TEST_OUT;
+async function keep(name: string, bytes: Uint8Array): Promise<void> {
+  if (!OUT_DIR) return;
+  const fsModName = 'node:fs';
+  const fs = (await import(/* @vite-ignore */ fsModName)) as {
+    mkdirSync: (p: string, o: { recursive: boolean }) => void;
+    writeFileSync: (p: string, d: Uint8Array) => void;
+  };
+  fs.mkdirSync(OUT_DIR, { recursive: true });
+  fs.writeFileSync(`${OUT_DIR.replace(/[\\/]+$/, '')}/${name}`, bytes);
+}
 
 /** WBLOCK writes the same thing App.handleExportWBlock does: createWBlockDocument + model-space field definitions. */
 function office() {
@@ -76,5 +91,67 @@ describe('WBLOCK → DWG R2000 round-trip', () => {
     expect(ins?.position.x).toBeCloseTo(0, 6);
     expect(ins?.attributes?.SEAT).toBe('4');
     expect(res.doc.blocks.SKRIVEBORD.dynamicParams?.[0].name).toBe('Width');
+  });
+
+  it('a stretched copy stays an editable copy of its block (value, stretch, grips) and other CAD programs see the stretched shape', async () => {
+    const doc = office();
+    const ins = doc.entities[0] as InsertEntity;
+    ins.dynamicValues = { stretchX: 400 };
+    const wdoc = createWBlockDocument(doc, { kind: 'selection', entityIds: new Set(['t4']), basePoint: { x: 6000, y: 0 }, name: 'stretched' });
+    const bytes = writeDwgR2000(wdoc);
+    await keep('wblock-stretched-copy.dwg', bytes);
+    const res = await parseDwg(bytes, 'stretched.dwg');
+    expect(res.recoveredWithError).toBeFalsy();
+
+    const inserts = res.doc.entities.filter((e): e is InsertEntity => e.type === 'insert');
+    expect(inserts).toHaveLength(1);
+    const back = inserts[0];
+    expect(back.blockName).toBe('SKRIVEBORD');
+    expect(back.dynamicValues?.stretchX).toBe(400);
+    expect(back.attributes?.SEAT).toBe('4');
+    expect(back.position.x).toBeCloseTo(0, 6);
+    expect(back.scaleX).toBe(1);
+    expect(back.rotation).toBeCloseTo(0, 9);
+    expect(res.doc.blocks.SKRIVEBORD.dynamicParams?.[0]).toEqual(expect.objectContaining({ kind: 'stretch', name: 'Width' }));
+    // The `*U` helper block only served the stretched copy, so it is not kept as a Desk2D block.
+    expect(Object.keys(res.doc.blocks).filter((k) => k.startsWith('*'))).toEqual([]);
+
+    // What other CAD programs see: an INSERT of an anonymous block whose outline is 400 wider.
+    const libredwg = await getLibreDwg();
+    const ptr = libredwg.dwg_read_data(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer, 0);
+    expect(ptr).toBeTruthy();
+    const { database } = libredwg.convertEx(ptr!);
+    libredwg.dwg_free(ptr!);
+    type RawBlock = { name: string; entities?: Array<Record<string, unknown>> };
+    const recs = database.tables.BLOCK_RECORD.entries as unknown as RawBlock[];
+    const ms = recs.find((b) => b.name.toUpperCase() === '*MODEL_SPACE');
+    const rawIns = (ms?.entities ?? []).find((e) => e.type === 'INSERT') as { name?: string } | undefined;
+    expect(rawIns?.name).toMatch(/^\*U\d+$/);
+    const anon = recs.find((b) => b.name === rawIns?.name);
+    const outline = (anon?.entities ?? []).find((e) => e.type === 'LWPOLYLINE') as { vertices?: Array<{ x: number }> } | undefined;
+    expect(Math.max(...(outline?.vertices ?? []).map((v) => v.x))).toBeCloseTo(2000, 6);
+  });
+
+  it('flipped and visibility-state copies come back with the same transform and state', async () => {
+    const doc = office();
+    const blk = doc.blocks.SKRIVEBORD;
+    blk.entities.push({ ...makeBaseProps(doc), id: 'lamp', type: 'circle', center: { x: 200, y: 600 }, radius: 80 });
+    blk.dynamicParams = [
+      ...(blk.dynamicParams ?? []),
+      { id: 'v1', kind: 'visibility', name: 'Lamp', position: { x: 0, y: 800 }, states: { On: [0, 1], Off: [0] } },
+    ];
+    const ins = doc.entities[0] as InsertEntity;
+    ins.rotation = 0.5;
+    ins.dynamicValues = { stretchY: -100, flipX: true, extraRotation: 0.25, visibilityState: 'Off' };
+    const bytes = writeDwgR2000(createWBlockDocument(doc, { kind: 'selection', entityIds: new Set(['t4']), basePoint: { x: 6000, y: 0 }, name: 'flip' }));
+    await keep('wblock-flipped-visibility.dwg', bytes);
+    const res = await parseDwg(bytes, 'flip.dwg');
+    const back = res.doc.entities.find((e): e is InsertEntity => e.type === 'insert')!;
+    expect(back.blockName).toBe('SKRIVEBORD');
+    expect(back.dynamicValues).toEqual({ stretchY: -100, flipX: true, extraRotation: 0.25, visibilityState: 'Off' });
+    expect(back.scaleX).toBeCloseTo(1, 9);
+    expect(back.scaleY).toBeCloseTo(1, 9);
+    expect(back.rotation).toBeCloseTo(0.5, 9);
+    expect(back.attributes?.SEAT).toBe('4');
   });
 });

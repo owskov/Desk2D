@@ -58,6 +58,7 @@ import {
   DrawingSettings,
   dxfTrueColorToHex,
   EntityColor,
+  InsertEntity,
   Layer,
   LayoutConfig,
   LinetypeName,
@@ -275,6 +276,97 @@ function parseDwgXdataDimScale(xdata?: unknown): number | undefined {
     }
   }
   return undefined;
+}
+
+/** DESK2D XDATA on the INSERT of an anonymous (`*U`) dynamic-block instance written by `writeDwgR2000`. */
+interface Desk2dDynamicInsertMeta {
+  block: string;
+  dynamicValues: NonNullable<InsertEntity['dynamicValues']>;
+  attributeOverrides?: InsertEntity['attributeOverrides'];
+}
+
+/**
+ * Inserts read from `*U` blocks that carry Desk2D dynamic-copy metadata; resolved against the finished
+ * block table by `restoreDesk2dDynamicInserts` (keyed by object so no extra field leaks onto entities).
+ */
+const desk2dDynamicInsertMeta = new WeakMap<InsertEntity, Desk2dDynamicInsertMeta>();
+
+function parseDesk2dDynamicInsertXdata(xdata: unknown): Desk2dDynamicInsertMeta | undefined {
+  if (!Array.isArray(xdata)) return undefined;
+  for (const app of xdata as Array<{ appName?: unknown; value?: Array<{ code?: number; value?: unknown }> }>) {
+    if (normalizeXdataAppName(app?.appName) !== 'DESK2D' || !Array.isArray(app.value)) continue;
+    const json = app.value
+      .filter((v) => v?.code === 1000)
+      .map((v) => String(v.value ?? ''))
+      .join('');
+    try {
+      const meta = JSON.parse(json);
+      const ins = meta && typeof meta === 'object' && meta.v === 1 ? meta.insert : undefined;
+      if (!ins || typeof ins !== 'object' || typeof ins.block !== 'string' || !ins.block) continue;
+      const dvRaw = ins.dynamicValues && typeof ins.dynamicValues === 'object' ? ins.dynamicValues : {};
+      const dynamicValues: Desk2dDynamicInsertMeta['dynamicValues'] = {};
+      for (const k of ['stretchX', 'stretchY', 'extraRotation'] as const) {
+        const n = Number(dvRaw[k]);
+        if (dvRaw[k] !== undefined && Number.isFinite(n)) dynamicValues[k] = n;
+      }
+      if (typeof dvRaw.flipX === 'boolean') dynamicValues.flipX = dvRaw.flipX;
+      if (typeof dvRaw.flipY === 'boolean') dynamicValues.flipY = dvRaw.flipY;
+      if (typeof dvRaw.visibilityState === 'string') dynamicValues.visibilityState = dvRaw.visibilityState;
+      const out: Desk2dDynamicInsertMeta = { block: ins.block, dynamicValues };
+      if (ins.attributeOverrides && typeof ins.attributeOverrides === 'object' && !Array.isArray(ins.attributeOverrides)) {
+        const ovs: NonNullable<InsertEntity['attributeOverrides']> = {};
+        for (const [tag, ov] of Object.entries(ins.attributeOverrides as Record<string, unknown>)) {
+          if (tag === '__proto__' || tag === 'constructor' || tag === 'prototype') continue;
+          if (ov && typeof ov === 'object') ovs[tag] = ov as NonNullable<InsertEntity['attributeOverrides']>[string];
+        }
+        out.attributeOverrides = ovs;
+      }
+      return out;
+    } catch {
+      // Malformed/foreign DESK2D payload: ignore
+    }
+  }
+  return undefined;
+}
+
+/**
+ * A stretched / visibility-state copy is written as an INSERT of an anonymous `*U` block holding the
+ * resolved geometry (so other CAD programs show the right shape) plus DESK2D XDATA. Turn such inserts back
+ * into editable copies of the original block (dynamic values, attribute values, grips) and drop `*U` blocks
+ * that were only used for that.
+ */
+function restoreDesk2dDynamicInserts(doc: CadDocument): void {
+  const restoredAnon = new Set<string>();
+  const stillUsed = new Set<string>();
+  const visit = (list: readonly CadEntity[] | undefined): void => {
+    for (const e of list ?? []) {
+      if (e.type !== 'insert') continue;
+      const meta = desk2dDynamicInsertMeta.get(e);
+      const original = meta ? decodeDxfSymbolName(meta.block) : '';
+      if (meta && original && original !== e.blockName && Object.prototype.hasOwnProperty.call(doc.blocks, original)) {
+        const dv = meta.dynamicValues;
+        restoredAnon.add(e.blockName);
+        e.blockName = original;
+        // The writer put flips into the INSERT scale sign and the extra rotation into its rotation.
+        e.scaleX = (e.scaleX || 1) * (dv.flipX ? -1 : 1);
+        e.scaleY = (e.scaleY || 1) * (dv.flipY ? -1 : 1);
+        e.rotation = (e.rotation || 0) - (dv.extraRotation ?? 0);
+        e.dynamicValues = { ...dv };
+        if (meta.attributeOverrides && Object.keys(meta.attributeOverrides).length > 0) {
+          e.attributeOverrides = meta.attributeOverrides;
+        } else {
+          delete e.attributeOverrides;
+        }
+      }
+      stillUsed.add(e.blockName);
+    }
+  };
+  visit(doc.entities);
+  for (const l of doc.layouts ?? []) visit(l.paperEntities);
+  for (const b of Object.values(doc.blocks)) visit(b?.entities);
+  for (const name of restoredAnon) {
+    if (!stillUsed.has(name)) delete doc.blocks[name];
+  }
 }
 
 interface Ang2LnRawData {
@@ -842,6 +934,7 @@ function convertDwgEntity(
         }
         if (Object.keys(ovs).length > 0) attrOverrides = ovs;
       }
+      const dynMeta = rows === 1 && cols === 1 ? parseDesk2dDynamicInsertXdata((e as { xdata?: unknown }).xdata) : undefined;
       for (let r = 0; r < rows; r++) {
         for (let c = 0; c < cols; c++) {
           const lx = (flipOcsX ? -1 : 1) * c * (e.columnSpacing || 0);
@@ -863,6 +956,7 @@ function convertDwgEntity(
           });
         }
       }
+      if (dynMeta && out.length === 1) desk2dDynamicInsertMeta.set(out[0] as InsertEntity, dynMeta);
       return out;
     }
 
@@ -2356,6 +2450,7 @@ export function dwgDatabaseToCadDocument(
   doc.layers = Array.from(layerMap.values());
   doc.blocks = blocks;
   doc.entities = entities;
+  restoreDesk2dDynamicInserts(doc);
   return { doc, droppedCount };
 }
 

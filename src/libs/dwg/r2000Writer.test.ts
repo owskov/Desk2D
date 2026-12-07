@@ -12,7 +12,7 @@ import {
   makeBaseProps,
 } from '@core/index';
 import { getLibreDwg } from './reader';
-import { parseDwg, writeDwgR2000 } from './index';
+import { parseDwg, writeDwgR2000, writeDwgR2000WithReport } from './index';
 
 /**
  * Optional: set `DESK2D_DWG_TEST_OUT=<dir>` to keep every generated `.dwg` for external black-box
@@ -468,4 +468,104 @@ describe('writeDwgR2000 — native AutoCAD 2000 (AC1015) binary DWG writer', () 
     expect(res.recoveredWithError).toBeFalsy();
     expect(ofType(res.doc, 'polyline').length).toBeGreaterThan(0);
   }, 30000);
+
+  it('writes every layout as its own paper-space layout (*Paper_Space, *Paper_Space0, …) and reads them back', async () => {
+    const doc = createBlankDocument('Sheets', 'mm');
+    const b = makeBaseProps(doc);
+    doc.layouts[0].paperEntities = [{ ...b, id: 'p1', type: 'line', p1: { x: 10, y: 10 }, p2: { x: 400, y: 10 } }];
+    doc.layouts[1].paperEntities = [
+      { ...b, id: 'p2', type: 'circle', center: { x: 100, y: 100 }, radius: 25 },
+      { ...b, id: 'p3', type: 'text', position: { x: 20, y: 180 }, text: 'SHEET 2', height: 5, rotation: 0, align: 'left' },
+    ];
+    doc.layouts.push({
+      ...doc.layouts[1],
+      id: 'layout-3',
+      name: 'Detail A',
+      paperSize: 'A4',
+      orientation: 'portrait',
+      paperEntities: [
+        {
+          ...b,
+          id: 'p4',
+          type: 'polyline',
+          closed: true,
+          vertices: [
+            { x: 10, y: 10 },
+            { x: 200, y: 10 },
+            { x: 200, y: 287 },
+          ],
+        },
+      ],
+    });
+    doc.entities.push({ ...b, id: 'm1', type: 'line', p1: { x: 0, y: 0 }, p2: { x: 1000, y: 0 } });
+    const { bytes, res } = await roundTrip(doc, 'r2000-layouts.dwg');
+    expect(res.recoveredWithError).toBeFalsy();
+    expect(res.doc.layouts.map((l) => l.name)).toEqual(['Layout 1 (A3)', 'Layout 2 (A4)', 'Detail A']);
+    expect(res.doc.layouts.map((l) => (l.paperEntities ?? []).map((e) => e.type).sort())).toEqual([
+      ['line'],
+      ['circle', 'text'],
+      ['polyline'],
+    ]);
+    expect(res.doc.layouts.map((l) => [l.paperSize, l.orientation])).toEqual([
+      ['A3', 'landscape'],
+      ['A4', 'landscape'],
+      ['A4', 'portrait'],
+    ]);
+    // Paper-space geometry never leaks into model space.
+    expect(res.doc.entities.map((e) => e.type)).toEqual(['line']);
+
+    const libredwg = await getLibreDwg();
+    const ptr = libredwg.dwg_read_data(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer, 0);
+    const { database } = libredwg.convertEx(ptr!);
+    libredwg.dwg_free(ptr!);
+    const names = (database.tables.BLOCK_RECORD.entries as unknown as Array<{ name: string }>).map((r) => r.name.toUpperCase());
+    expect(names).toEqual(expect.arrayContaining(['*PAPER_SPACE', '*PAPER_SPACE0', '*PAPER_SPACE1']));
+  }, 20000);
+
+  it('writeDwgR2000WithReport counts skipped and simplified objects by type', async () => {
+    const doc = createBlankDocument('Report', 'mm');
+    const b = makeBaseProps(doc);
+    doc.entities.push(
+      { ...b, id: 'ok', type: 'line', p1: { x: 0, y: 0 }, p2: { x: 10, y: 0 } },
+      {
+        ...b,
+        id: 'sp',
+        type: 'spline',
+        closed: false,
+        points: [
+          { x: 0, y: 0 },
+          { x: 10, y: 20 },
+          { x: 30, y: -5 },
+        ],
+      } as CadEntity,
+      {
+        ...b,
+        id: 'h',
+        type: 'hatch',
+        pattern: 'SOLID',
+        angle: 0,
+        scale: 1,
+        loops: [
+          [
+            { x: 0, y: 0 },
+            { x: 5, y: 0 },
+            { x: 5, y: 5 },
+          ],
+        ],
+      } as CadEntity,
+      { ...b, id: 'xl', type: 'xline', origin: { x: 0, y: 0 }, dir: { x: 1, y: 0 } } as CadEntity,
+      // Malformed: no vertex list -> cannot be converted
+      { ...b, id: 'bad', type: 'polyline', closed: false } as unknown as CadEntity,
+    );
+    const report = writeDwgR2000WithReport(doc);
+    expect(report.skipped).toBe(1);
+    expect(report.skippedByType).toEqual({ polyline: 1 });
+    expect(report.simplified).toEqual({ spline: 1, hatch: 1, xline: 1 });
+    await keep('r2000-report.dwg', report.bytes);
+    const res = await parseDwg(report.bytes, 'report.dwg');
+    expect(res.recoveredWithError).toBeFalsy();
+    expect(ofType(res.doc, 'line').length).toBeGreaterThanOrEqual(2);
+    // writeDwgR2000 is the same writer without the report.
+    expect(writeDwgR2000(doc).length).toBe(report.bytes.length);
+  });
 });

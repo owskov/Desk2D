@@ -134,7 +134,7 @@ import {
   writeShowPreviewFeatures,
   writeSuppressDefaultAppPrompt,
 } from '@core/index';
-import { exportDocumentToDwgModern, parseDwg, summarizeDwgExportSimplifications, writeDwg, writeDwgR2000 } from '@dwg/index';
+import { exportDocumentToDwgModern, parseDwg, summarizeDwgExportSimplifications, writeDwg, writeDwgR2000WithReport } from '@dwg/index';
 import { decodeDxfBytes, parseDxf, parseDxfWithStats, summarizeDxfExportSimplifications, writeDxf } from '@dxf/index';
 import {
   BatchExportFormat,
@@ -3007,19 +3007,27 @@ export const App: React.FC = () => {
       } else if (request.source === 'selection' && request.entityIds && request.entityIds.length > 0) {
         wdoc = createWBlockDocument(doc, { kind: 'selection', entityIds: new Set(request.entityIds), basePoint: base, name: request.fileName || `${doc.name}_part` });
       } else if (Math.abs(base.x) > 1e-9 || Math.abs(base.y) > 1e-9) {
-        wdoc = createWBlockDocument(doc, { kind: 'selection', entityIds: new Set(doc.entities.map((e) => e.id)), basePoint: base, name: request.fileName || doc.name });
+        // Whole drawing moved to the picked base point: Model Space is shifted, layouts (paper space) are kept as they are.
+        const moved = createWBlockDocument(doc, { kind: 'selection', entityIds: new Set(doc.entities.map((e) => e.id)), basePoint: base, name: request.fileName || doc.name });
+        wdoc = { ...moved, blocks: { ...doc.blocks, ...moved.blocks }, layouts: doc.layouts };
       } else {
         wdoc = doc;
       }
       // Strip characters that are illegal in file names (e.g. an unnamed block "*U1").
       const fileBase = (request.fileName || wdoc.name || 'WBlock').replace(/\.dwg$/i, '').replace(/[<>:"/\\|?*]/g, '_').replace(/^_+/, '') || 'WBlock';
       // R2000 (AC1015): keeps the block definition with its fields + dynamic grips (Desk2D xdata), and loose field definitions.
-      const bytes = writeDwgR2000(wdoc, { modelSpaceAttDefs });
+      const { bytes, skipped, simplified } = writeDwgR2000WithReport(wdoc, { modelSpaceAttDefs });
       downloadBlob(new Blob([bytes as unknown as BlobPart], { type: 'application/octet-stream' }), `${fileBase}.dwg`);
       const fieldNote = modelSpaceAttDefs.length > 0 ? `, ${modelSpaceAttDefs.length} field(s)` : '';
       const gripCount = request.source === 'block' && request.blockName ? (doc.blocks[request.blockName]?.dynamicParams?.length ?? 0) : 0;
       const gripNote = gripCount > 0 ? `, ${gripCount} grip(s)` : '';
-      const msg = `Saved "${fileBase}.dwg" (${wdoc.entities.length} objects${fieldNote}${gripNote}, DWG R2000 format) to your Downloads folder.`;
+      const simplifiedCount = Object.values(simplified).reduce((a, b) => a + b, 0);
+      const lossNote =
+        simplifiedCount + skipped > 0
+          ? ` — ${simplifiedCount > 0 ? `${simplifiedCount} written as plain geometry (${Object.entries(simplified).map(([t, n]) => `${n} ${t}`).join(', ')})` : ''}${simplifiedCount > 0 && skipped > 0 ? ', ' : ''}${skipped > 0 ? `${skipped} skipped` : ''}`
+          : '';
+      const layoutNote = request.source === 'drawing' && (wdoc.layouts?.length ?? 0) > 0 ? `, ${wdoc.layouts.length} layout(s)` : '';
+      const msg = `Saved "${fileBase}.dwg" (${wdoc.entities.length} objects${fieldNote}${gripNote}${layoutNote}, DWG R2000 format${lossNote}) to your Downloads folder.`;
       setFileNotice(msg);
       appendLogs([`WBLOCK: ${msg}`]);
     } catch (err) {

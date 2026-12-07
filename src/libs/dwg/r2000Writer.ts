@@ -14,6 +14,12 @@
  * Desk2D-only block metadata (dynamic parameters, attribute links, auto-wipeout, connection pins,
  * description) is stored as XDATA under the registered application `DESK2D` on the BLOCK_HEADER
  * table record (JSON split into 1000-group strings of ≤255 chars).
+ *
+ * Stretched / visibility-state copies of dynamic blocks are written the way AutoCAD stores dynamic-block
+ * instances: an INSERT of an anonymous `*U<n>` block holding the resolved geometry, with ATTRIBs for the
+ * copy's values. Its DESK2D XDATA names the original block and the copy's dynamic values, so the reader
+ * restores an editable copy. Every Desk2D layout is written as its own paper-space layout
+ * (`*Paper_Space`, `*Paper_Space0`, `*Paper_Space1`, … + LAYOUT objects in `ACAD_LAYOUT`).
  */
 import {
   BBox,
@@ -38,7 +44,9 @@ import {
   hexToClosestAci,
   InsertEntity,
   Layer,
+  LayoutConfig,
   LINETYPE_DASHES,
+  PAPER_SIZES_MM,
   resolveBlockAttributeTexts,
   resolveDynamicInsertEntities,
   sampleSplineEntity,
@@ -543,7 +551,7 @@ type PrimBody =
   | { k: 'mtext'; p: Point2D; h: number; w: number; rot: number; text: string; spacing: number; style: number; lines: number }
   | { k: 'ellipse'; c: Point2D; major: Point2D; ratio: number; s: number; e: number }
   | { k: 'solid'; c1: Point2D; c2: Point2D; c3: Point2D; c4: Point2D }
-  | { k: 'insert'; block: number; p: Point2D; sx: number; sy: number; rot: number; attribs: AttribSpec[] }
+  | { k: 'insert'; block: number; p: Point2D; sx: number; sy: number; rot: number; attribs: AttribSpec[]; eed?: EedBlock[] }
   | { k: 'attdef'; t: TextSpec; tag: string; prompt: string; flags: number };
 
 type Prim = PrimBody & { sty: Sty };
@@ -563,6 +571,19 @@ function eedStrings(app: number, strings: readonly string[]): EedBlock {
     for (let i = 0; i < str.length; i++) data.push(str.charCodeAt(i) & 0xff);
   }
   return { app, data };
+}
+
+/** Serialize a Desk2D metadata object into ASCII-only JSON chunks (non-ASCII as JSON `\uXXXX`). */
+function jsonEedChunks(meta: Record<string, unknown>): string[] | null {
+  const json = JSON.stringify(meta).replace(
+    /[\u007f-\uffff]/g,
+    (ch) => `\\u${ch.charCodeAt(0).toString(16).padStart(4, '0')}`,
+  );
+  // AutoCAD caps XDATA at 16 KB per object; skip (rather than corrupt) oversized payloads.
+  if (json.length > 15000) return null;
+  const chunks: string[] = [];
+  for (let i = 0; i < json.length; i += 255) chunks.push(json.slice(i, i + 255));
+  return chunks;
 }
 
 /** Serialize Desk2D block metadata into ASCII-only JSON chunks (non-ASCII as JSON `\uXXXX`). */
@@ -594,15 +615,20 @@ function desk2dBlockMetaChunks(block: BlockDefinition): string[] | null {
     any = true;
   }
   if (!any) return null;
-  const json = JSON.stringify(meta).replace(
-    /[\u007f-\uffff]/g,
-    (ch) => `\\u${ch.charCodeAt(0).toString(16).padStart(4, '0')}`,
-  );
-  // AutoCAD caps XDATA at 16 KB per object; skip (rather than corrupt) oversized payloads.
-  if (json.length > 15000) return null;
-  const chunks: string[] = [];
-  for (let i = 0; i < json.length; i += 255) chunks.push(json.slice(i, i + 255));
-  return chunks;
+  return jsonEedChunks(meta);
+}
+
+/**
+ * DESK2D XDATA stored on the INSERT of an anonymous (`*U`) dynamic-block instance: the original block
+ * name (as written to the file) plus the copy's dynamic values, so Desk2D restores an editable copy.
+ */
+function desk2dDynamicInsertChunks(blockName: string, e: InsertEntity): string[] | null {
+  const insert: Record<string, unknown> = { block: blockName, dynamicValues: e.dynamicValues ?? {} };
+  if (e.attributeOverrides && Object.keys(e.attributeOverrides).length > 0) {
+    const withOverrides = jsonEedChunks({ v: 1, insert: { ...insert, attributeOverrides: e.attributeOverrides } });
+    if (withOverrides) return withOverrides;
+  }
+  return jsonEedChunks({ v: 1, insert });
 }
 
 // ============================================================================
@@ -613,7 +639,32 @@ function desk2dBlockMetaChunks(block: BlockDefinition): string[] | null {
  * Serialize a `CadDocument` into a genuine AutoCAD 2000 (`AC1015`) binary `.dwg` file.
  */
 export function writeDwgR2000(doc: CadDocument, opts: WriteDwgR2000Options = {}): Uint8Array {
-  return new R2000Builder(doc, opts).build();
+  return writeDwgR2000WithReport(doc, opts).bytes;
+}
+
+/** Result of {@link writeDwgR2000WithReport}. */
+export interface DwgR2000WriteReport {
+  bytes: Uint8Array;
+  /** Objects left out because they could not be converted (malformed data, unloaded xrefs, …). */
+  skipped: number;
+  /** The skipped objects counted by Desk2D entity type. */
+  skippedByType: Record<string, number>;
+  /**
+   * Objects written as plain geometry instead of an editable native object (dimension, hatch, spline,
+   * table, leader, …), counted by Desk2D entity type. Only top-level objects of model space, the layouts
+   * and the block definitions are counted, not the pieces they are lowered to.
+   */
+  simplified: Record<string, number>;
+}
+
+/**
+ * Like {@link writeDwgR2000}, but also reports which objects were skipped or simplified, so the UI can tell
+ * the user what will not come back as an editable object in other CAD programs.
+ */
+export function writeDwgR2000WithReport(doc: CadDocument, opts: WriteDwgR2000Options = {}): DwgR2000WriteReport {
+  const builder = new R2000Builder(doc, opts);
+  const bytes = builder.build();
+  return { bytes, skipped: builder.skipped, skippedByType: builder.skippedByType, simplified: builder.simplified };
 }
 
 interface BlockOut {
@@ -689,8 +740,21 @@ class R2000Builder {
 
   private modelSpace!: BlockOut;
   private paperSpace!: BlockOut;
+  /** Further paper-space layouts (`*Paper_Space0`, `*Paper_Space1`, …), paired with their Desk2D layout. */
+  private extraPaper: Array<{ out: BlockOut; layout: LayoutConfig }> = [];
+  private firstPaperLayout: LayoutConfig | undefined;
   private userBlocks: BlockOut[] = [];
+  /** Anonymous `*U` blocks holding the resolved geometry of dynamic-block copies. */
+  private anonBlocks: BlockOut[] = [];
+  private readonly anonByKey = new Map<string, BlockOut>();
+  private nextAnonIndex = 1;
+  private readonly usedBlockNames = new Set<string>(['*MODEL_SPACE', '*PAPER_SPACE']);
   private readonly blockByName = new Map<string, BlockOut>();
+  private readonly paperSizeByLayout = new Map<number, { w: number; h: number; name: string }>();
+
+  skipped = 0;
+  readonly skippedByType: Record<string, number> = {};
+  readonly simplified: Record<string, number> = {};
   private readonly blockRefs = new Map<string, Set<string>>();
   private layouts: LayoutOut[] = [];
 
@@ -728,9 +792,24 @@ class R2000Builder {
     this.writeControls();
     this.writeTableRecords();
     this.writeDictionariesAndLayouts();
-    for (const b of [this.modelSpace, this.paperSpace, ...this.userBlocks]) this.writeBlock(b);
+    // Allocate every entity handle up front, so each BLOCK_HEADER lists all INSERTs that reference it
+    // (including INSERTs inside blocks written after it).
+    const all = this.allBlocks();
+    const byHeader = new Map(all.map((b) => [b.header, b] as [number, BlockOut]));
+    for (const b of all) {
+      b.handles = b.prims.map(() => this.alloc());
+      for (let i = 0; i < b.prims.length; i++) {
+        const prim = b.prims[i];
+        if (prim.k === 'insert') byHeader.get(prim.block)?.inserts.push(b.handles[i]);
+      }
+    }
+    for (const b of all) this.writeBlock(b);
 
     return this.assembleFile();
+  }
+
+  private allBlocks(): BlockOut[] {
+    return [this.modelSpace, this.paperSpace, ...this.extraPaper.map((p) => p.out), ...this.userBlocks, ...this.anonBlocks];
   }
 
   private allocateTables(): void {
@@ -862,19 +941,39 @@ class R2000Builder {
       activeVport: this.H_VPORT_ACTIVE,
       isModel: true,
     };
-    const paperLayout: LayoutOut = {
-      handle: this.alloc(),
-      name: sanitizeSymbolName(this.doc.layouts?.[0]?.name || 'Layout1', 'Layout1'),
-      tab: 1,
-      block: this.paperSpace.header,
-      activeVport: 0,
-      isModel: false,
-    };
     this.modelSpace.layout = modelLayout.handle;
-    this.paperSpace.layout = paperLayout.handle;
-    this.layouts = [modelLayout, paperLayout];
+    this.layouts = [modelLayout];
 
-    const used = new Set<string>(['*MODEL_SPACE', '*PAPER_SPACE']);
+    // Every Desk2D layout becomes its own paper-space layout: the first one owns `*Paper_Space`, the
+    // others get `*Paper_Space0`, `*Paper_Space1`, … (block records whose entities carry an explicit owner).
+    const docLayouts = (this.doc.layouts ?? []).filter((l): l is LayoutConfig => Boolean(l));
+    const usedLayoutNames = new Set<string>(['MODEL']);
+    const paperCount = Math.max(1, docLayouts.length);
+    for (let i = 0; i < paperCount; i++) {
+      const src = docLayouts[i];
+      let out: BlockOut;
+      if (i === 0) {
+        out = this.paperSpace;
+        this.firstPaperLayout = src;
+      } else {
+        out = this.newBlockOut(`*Paper_Space${i - 1}`, 0, { x: 0, y: 0 });
+        this.usedBlockNames.add(out.name.toUpperCase());
+        this.extraPaper.push({ out, layout: src });
+      }
+      const lyt: LayoutOut = {
+        handle: this.alloc(),
+        name: uniqueName(sanitizeSymbolName(src?.name || `Layout${i + 1}`, `Layout${i + 1}`), usedLayoutNames),
+        tab: i + 1,
+        block: out.header,
+        activeVport: 0,
+        isModel: false,
+      };
+      out.layout = lyt.handle;
+      this.layouts.push(lyt);
+      this.paperSizeByLayout.set(lyt.handle, this.paperSizeOf(src));
+    }
+
+    const used = this.usedBlockNames;
     for (const [key, block] of Object.entries(this.doc.blocks ?? {})) {
       if (!block || !Array.isArray(block.entities)) continue;
       const rawName = block.name || key;
@@ -891,6 +990,17 @@ class R2000Builder {
       for (const e of block.entities) if (e?.type === 'insert') refs.add(e.blockName);
       this.blockRefs.set(key, refs);
     }
+  }
+
+  /** Physical paper size of a Desk2D layout in mm (landscape/portrait as configured). */
+  private paperSizeOf(l: LayoutConfig | undefined): { w: number; h: number; name: string } {
+    const sz = l?.paperSize ? PAPER_SIZES_MM[l.paperSize] : undefined;
+    if (!sz) return this.isMetric ? { w: 297, h: 210, name: 'ISO_A4_(297.00_x_210.00_MM)' } : { w: 279.4, h: 215.9, name: 'Letter' };
+    const landscape = l?.orientation !== 'portrait';
+    const w = landscape ? Math.max(sz.width, sz.height) : Math.min(sz.width, sz.height);
+    const h = landscape ? Math.min(sz.width, sz.height) : Math.max(sz.width, sz.height);
+    const name = /^A\d$/.test(l!.paperSize) ? `ISO_${l!.paperSize}_(${w.toFixed(2)}_x_${h.toFixed(2)}_MM)` : l!.paperSize;
+    return { w, h, name };
   }
 
   /** True when `from` (transitively) inserts `target` — used to break cyclic block references. */
@@ -918,7 +1028,10 @@ class R2000Builder {
     for (const ad of this.opts.modelSpaceAttDefs ?? []) {
       this.modelSpace.prims.push(this.attDefPrim(ad, { x: 0, y: 0 }));
     }
-    for (const e of doc.layouts?.[0]?.paperEntities ?? []) this.lowerSafe(this.paperSpace.prims, e, 0, null);
+    for (const e of this.firstPaperLayout?.paperEntities ?? []) this.lowerSafe(this.paperSpace.prims, e, 0, null);
+    for (const { out, layout } of this.extraPaper) {
+      for (const e of layout?.paperEntities ?? []) this.lowerSafe(out.prims, e, 0, null);
+    }
     for (const out of this.userBlocks) {
       const key = [...this.blockByName.entries()].find(([, v]) => v === out)?.[0] ?? out.name;
       const block = doc.blocks[key];
@@ -928,11 +1041,26 @@ class R2000Builder {
   }
 
   private lowerSafe(out: Prim[], e: CadEntity, depth: number, inBlock: string | null): void {
+    const mark = out.length;
     try {
       this.lower(out, e, depth, inBlock);
     } catch {
       // Unsupported or malformed leftovers are skipped rather than aborting the whole export.
+      out.length = mark;
+      this.noteSkipped(e);
     }
+  }
+
+  private noteSkipped(e: CadEntity | null | undefined): void {
+    const type = String((e as { type?: unknown } | null | undefined)?.type ?? 'unknown');
+    this.skipped++;
+    this.skippedByType[type] = (this.skippedByType[type] ?? 0) + 1;
+  }
+
+  /** Count a top-level object that is written as plain geometry rather than its own editable object. */
+  private noteSimplified(type: string, depth: number): void {
+    if (depth !== 0) return;
+    this.simplified[type] = (this.simplified[type] ?? 0) + 1;
   }
 
   private styOf(e: Pick<CadEntity, 'layer' | 'color' | 'linetype' | 'lineweight' | 'ltscale'> & { colorAci?: number }): Sty {
@@ -1128,9 +1256,11 @@ class R2000Builder {
         return;
       }
       case 'spline':
+        this.noteSimplified(e.type, depth);
         this.pushPolyline(out, sty, sampleSplineEntity(e, 24), e.closed);
         return;
       case 'xline':
+        this.noteSimplified(e.type, depth);
         out.push({
           k: 'line',
           sty,
@@ -1139,6 +1269,7 @@ class R2000Builder {
         });
         return;
       case 'ray':
+        this.noteSimplified(e.type, depth);
         out.push({ k: 'line', sty, p1: e.origin, p2: { x: e.origin.x + e.dir.x * 5000, y: e.origin.y + e.dir.y * 5000 } });
         return;
       case 'text':
@@ -1174,6 +1305,7 @@ class R2000Builder {
         return;
       }
       case 'hatch':
+        this.noteSimplified(e.type, depth);
         if (e.pattern === 'SOLID') {
           this.pushFill(out, sty, e.loops);
         } else {
@@ -1184,11 +1316,13 @@ class R2000Builder {
         return;
       case 'gradient':
       case 'region':
+        this.noteSimplified(e.type, depth);
         for (const loop of e.loops) {
           if (loop.length >= 3) this.pushPolyline(out, sty, loop, true);
         }
         return;
       case 'image': {
+        this.noteSimplified(e.type, depth);
         const c = Math.cos(e.rotation || 0);
         const s = Math.sin(e.rotation || 0);
         const rot = (x: number, y: number): Point2D => ({ x: e.position.x + x * c - y * s, y: e.position.y + x * s + y * c });
@@ -1198,6 +1332,7 @@ class R2000Builder {
         return;
       }
       case 'table': {
+        this.noteSimplified(e.type, depth);
         const totalW = e.colWidths.reduce((a, b) => a + b, 0);
         const titleH = e.title ? e.textHeight * 2.2 : 0;
         const totalH = titleH + e.rowHeights.reduce((a, b) => a + b, 0);
@@ -1231,6 +1366,7 @@ class R2000Builder {
         return;
       }
       case 'tolerance': {
+        this.noteSimplified(e.type, depth);
         const rows = getToleranceDisplayRows(e);
         const rot = e.rotation ?? 0;
         const sinR = Math.sin(rot);
@@ -1250,6 +1386,7 @@ class R2000Builder {
         return;
       }
       case 'arctext':
+        this.noteSimplified(e.type, depth);
         for (const g of arctextGlyphs(e, evaluateFieldText(e.text, doc, e))) {
           this.pushText(out, sty, g.pos, e.height, g.char, g.rotation, 'center');
         }
@@ -1258,7 +1395,11 @@ class R2000Builder {
         this.lowerInsert(out, e, depth, inBlock, sty);
         return;
       case 'xref': {
-        if (!e.loaded) return;
+        if (!e.loaded) {
+          this.noteSkipped(e);
+          return;
+        }
+        this.noteSimplified(e.type, depth);
         const m = matBlockTransform(e.position, e.rotation, e.scaleX, e.scaleY, { x: 0, y: 0 });
         let children = e.entities.map((ch) => transformEntityByMatrix(ch, m));
         if (e.clipPolygon && e.clipPolygon.length >= 3) children = clipEntitiesToPolygon(children, e.clipPolygon, doc);
@@ -1266,10 +1407,12 @@ class R2000Builder {
         return;
       }
       case 'pdfunderlay':
+        this.noteSimplified(e.type, depth);
         recurse(getPdfUnderlayWorldEntities(e, true, doc).map((c) => c.entity));
         return;
       default:
         // dimension, leader, mline, wipeout, donut, … -> core explode helper, then re-lower
+        this.noteSimplified(e.type, depth);
         recurse(explodeEntity(e, doc));
     }
   }
@@ -1281,60 +1424,131 @@ class R2000Builder {
     const hasClip = Boolean(e.clipPolygon && e.clipPolygon.length >= 3);
     const hasVisibilityParam = Boolean(block?.dynamicParams?.some((p) => p.kind === 'visibility'));
     const cyclic = inBlock !== null && this.reaches(e.blockName, inBlock);
-    if (target && block && !hasClip && !hasVisibilityParam && !cyclic && this.isTrivialDynamic(e)) {
+    if (target && block && !hasClip && !cyclic) {
       const dv = e.dynamicValues ?? {};
-      const sx = (e.scaleX || 1) * (dv.flipX ? -1 : 1);
-      const sy = (e.scaleY || 1) * (dv.flipY ? -1 : 1);
-      const attribs: AttribSpec[] = [];
-      if (block.attDefs && block.attDefs.length > 0) {
-        const texts = resolveBlockAttributeTexts(e, block);
-        const byId = new Map<string, TextEntity>();
-        for (const t of texts) byId.set(t.id, t);
-        for (const ad of block.attDefs) {
-          const t = byId.get(`${e.id}_att_${ad.tag}`);
-          if (!t) continue;
-          const raw =
-            e.attributes && Object.prototype.hasOwnProperty.call(e.attributes, ad.tag)
-              ? e.attributes[ad.tag]
-              : ad.defaultValue ?? '';
-          const ov =
-            e.attributeOverrides && Object.prototype.hasOwnProperty.call(e.attributeOverrides, ad.tag)
-              ? e.attributeOverrides[ad.tag]
-              : undefined;
-          const st = this.styleDef(t.styleName);
-          attribs.push({
-            sty: this.styOf(t),
-            tag: encodeText((ad.tag || 'TAG').replace(/\s+/g, '_')),
-            flags: (ov?.invisible ?? ad.invisible) ? 1 : 0,
-            t: {
-              p: t.position,
-              h: t.height,
-              rot: t.rotation || 0,
-              align: t.align === 'center' ? 1 : t.align === 'right' ? 2 : 0,
-              wf: t.widthFactor && t.widthFactor > 0 ? t.widthFactor : st?.widthFactor && st.widthFactor > 0 ? st.widthFactor : 1,
-              obl: (((t.obliqueDeg ?? st?.obliqueDeg ?? 0) || 0) * Math.PI) / 180,
-              style: this.styleHandle(t.styleName),
-              text: encodeText(String(raw ?? '').replace(/\r?\n/g, ' ')),
-            },
-          });
-        }
-      }
-      out.push({
+      const insertPrim = (blockHeader: number, eed?: EedBlock[]): Prim => ({
         k: 'insert',
         sty,
-        block: target.header,
+        block: blockHeader,
         p: e.position,
-        sx,
-        sy,
+        sx: (e.scaleX || 1) * (dv.flipX ? -1 : 1),
+        sy: (e.scaleY || 1) * (dv.flipY ? -1 : 1),
         rot: (e.rotation || 0) + (dv.extraRotation ?? 0),
-        attribs,
+        attribs: this.attribsFor(e, block),
+        ...(eed ? { eed } : {}),
       });
-      return;
+      if (!hasVisibilityParam && this.isTrivialDynamic(e)) {
+        out.push(insertPrim(target.header));
+        return;
+      }
+      // Stretched / visibility-state copy: the resolved shape goes into an anonymous `*U` block (how
+      // AutoCAD stores dynamic-block instances), so every CAD program shows the right geometry, and the
+      // INSERT carries DESK2D XDATA naming the original block + dynamic values, so Desk2D restores an
+      // editable copy (same block, field values and grips) when the file is opened again.
+      const anon = this.anonBlockFor(e, block, depth);
+      if (anon) {
+        const chunks = desk2dDynamicInsertChunks(target.name, e);
+        out.push(insertPrim(anon.header, chunks ? [eedStrings(this.H_APPID_DESK2D, chunks)] : undefined));
+        return;
+      }
     }
-    // Lower: dynamic stretch / visibility states, XCLIP boundaries, cyclic or missing blocks
+    // Lower: XCLIP boundaries, cyclic or missing blocks
+    this.noteSimplified('insert', depth);
     let children = resolveDynamicInsertEntities(e, doc, { applyLayerVisibility: false });
     if (hasClip) children = clipEntitiesToPolygon(children, e.clipPolygon!, doc);
     for (const ch of children) this.lowerSafe(out, ch, depth + 1, inBlock);
+  }
+
+  /** ATTRIBs of an INSERT, positioned exactly where Desk2D draws the copy's attribute values. */
+  private attribsFor(e: InsertEntity, block: BlockDefinition): AttribSpec[] {
+    const attribs: AttribSpec[] = [];
+    if (!block.attDefs || block.attDefs.length === 0) return attribs;
+    const texts = resolveBlockAttributeTexts(e, block);
+    const byId = new Map<string, TextEntity>();
+    for (const t of texts) byId.set(t.id, t);
+    for (const ad of block.attDefs) {
+      const t = byId.get(`${e.id}_att_${ad.tag}`);
+      if (!t) continue;
+      const raw =
+        e.attributes && Object.prototype.hasOwnProperty.call(e.attributes, ad.tag) ? e.attributes[ad.tag] : ad.defaultValue ?? '';
+      const ov =
+        e.attributeOverrides && Object.prototype.hasOwnProperty.call(e.attributeOverrides, ad.tag)
+          ? e.attributeOverrides[ad.tag]
+          : undefined;
+      const st = this.styleDef(t.styleName);
+      attribs.push({
+        sty: this.styOf(t),
+        tag: encodeText((ad.tag || 'TAG').replace(/\s+/g, '_')),
+        flags: (ov?.invisible ?? ad.invisible) ? 1 : 0,
+        t: {
+          p: t.position,
+          h: t.height,
+          rot: t.rotation || 0,
+          align: t.align === 'center' ? 1 : t.align === 'right' ? 2 : 0,
+          wf: t.widthFactor && t.widthFactor > 0 ? t.widthFactor : st?.widthFactor && st.widthFactor > 0 ? st.widthFactor : 1,
+          obl: (((t.obliqueDeg ?? st?.obliqueDeg ?? 0) || 0) * Math.PI) / 180,
+          style: this.styleHandle(t.styleName),
+          text: encodeText(String(raw ?? '').replace(/\r?\n/g, ' ')),
+        },
+      });
+    }
+    return attribs;
+  }
+
+  /**
+   * The anonymous `*U` block holding `block` resolved with the copy's stretch / visibility state, in the
+   * block's own coordinates (flips and extra rotation stay on the INSERT transform, exactly as for plain
+   * copies). Copies with the same values share one `*U` block.
+   */
+  private anonBlockFor(e: InsertEntity, block: BlockDefinition, depth: number): BlockOut | null {
+    const dv = e.dynamicValues ?? {};
+    const stretchX = dv.stretchX ?? 0;
+    const stretchY = dv.stretchY ?? 0;
+    const key = `${e.blockName}\u0000${stretchX}\u0000${stretchY}\u0000${dv.visibilityState ?? ''}`;
+    const cached = this.anonByKey.get(key);
+    if (cached) return cached;
+
+    const bp = block.basePoint ?? { x: 0, y: 0 };
+    const localId = '__desk2d_dyn__';
+    // Resolve at the base point with an identity transform, on layer 0 with ByBlock color/linetype, so the
+    // geometry stays in block coordinates and keeps inheriting the INSERT's properties.
+    const local: InsertEntity = {
+      ...e,
+      id: localId,
+      layer: '0',
+      color: 'BYBLOCK',
+      linetype: 'BYBLOCK' as unknown as InsertEntity['linetype'],
+      visible: true,
+      position: { x: bp.x, y: bp.y },
+      scaleX: 1,
+      scaleY: 1,
+      rotation: 0,
+      dynamicValues: {
+        ...(stretchX ? { stretchX } : {}),
+        ...(stretchY ? { stretchY } : {}),
+        ...(dv.visibilityState ? { visibilityState: dv.visibilityState } : {}),
+      },
+      attributes: undefined,
+      attributeOverrides: undefined,
+      clipPolygon: undefined,
+    };
+    const attPrefix = `${localId}_att_`;
+    const children = resolveDynamicInsertEntities(local, this.doc, { applyLayerVisibility: false }).filter(
+      (ch) => !(ch.type === 'text' && ch.id.startsWith(attPrefix)),
+    );
+
+    let name = '';
+    do name = `*U${this.nextAnonIndex++}`;
+    while (this.usedBlockNames.has(name.toUpperCase()));
+    this.usedBlockNames.add(name.toUpperCase());
+    const out = this.newBlockOut(name, 0, { x: bp.x, y: bp.y });
+    out.anonymous = true;
+    out.hasAttDefs = (block.attDefs?.length ?? 0) > 0;
+    for (const ch of children) this.lowerSafe(out.prims, ch, depth + 1, e.blockName);
+    for (const ad of block.attDefs ?? []) out.prims.push(this.attDefPrim(ad, bp));
+    this.anonBlocks.push(out);
+    this.anonByKey.set(key, out);
+    return out;
   }
 
   // --------------------------------------------------------------------------
@@ -1415,7 +1629,7 @@ class R2000Builder {
     this.writeControl(
       T.BLOCK_CONTROL,
       this.H_BLOCK_CONTROL,
-      this.userBlocks.map((b) => b.header),
+      [...this.extraPaper.map((p) => p.out), ...this.userBlocks, ...this.anonBlocks].map((b) => b.header),
       (w) => {
         w.H(3, this.modelSpace.header);
         w.H(3, this.paperSpace.header);
@@ -1745,8 +1959,9 @@ class R2000Builder {
     }
 
     // LAYOUT objects
-    const paperMm = this.isMetric ? { w: 297, h: 210, name: 'ISO_A4_(297.00_x_210.00_MM)' } : { w: 279.4, h: 215.9, name: 'Letter' };
+    const defaultPaper = this.isMetric ? { w: 297, h: 210, name: 'ISO_A4_(297.00_x_210.00_MM)' } : { w: 279.4, h: 215.9, name: 'Letter' };
     for (const lyt of this.layouts) {
+      const paperMm = this.paperSizeByLayout.get(lyt.handle) ?? defaultPaper;
       const reactors = [this.H_LAYOUT_DICT];
       const { w, sizePos } = this.beginObject(CLASS_LAYOUT, lyt.handle, reactors);
       // PlotSettings part
@@ -1786,8 +2001,9 @@ class R2000Builder {
         w.P2RD({ x: 0, y: 0 });
         w.P2RD(this.isMetric ? { x: 420, y: 297 } : { x: 12, y: 9 });
       } else {
+        const f = this.isMetric ? 1 : 1 / 25.4; // limits are in paper units
         w.P2RD({ x: 0, y: 0 });
-        w.P2RD({ x: paperMm.w, y: paperMm.h });
+        w.P2RD({ x: paperMm.w * f, y: paperMm.h * f });
       }
       w.P3BD(0, 0, 0); // UCS origin
       w.P3BD(1, 0, 0); // UCS X axis
@@ -1816,9 +2032,8 @@ class R2000Builder {
   // --------------------------------------------------------------------------
 
   private writeBlock(b: BlockOut): void {
-    // Allocate entity handles first so prev/next links and owner refs are known
-    const handles = b.prims.map(() => this.alloc());
-    b.handles = handles;
+    // Entity handles were allocated in build(), so prev/next links and owner refs are known
+    const handles = b.handles;
     for (let i = 0; i < b.prims.length; i++) {
       const prim = b.prims[i];
       const prev = i > 0 ? handles[i - 1] : 0;
@@ -2063,11 +2278,9 @@ class R2000Builder {
         return;
       }
       case 'insert': {
-        const target = [this.modelSpace, this.paperSpace, ...this.userBlocks].find((x) => x.header === prim.block);
-        target?.inserts.push(handle);
         const attHandles = prim.attribs.map(() => this.alloc());
         const seqend = attHandles.length > 0 ? this.alloc() : 0;
-        const ctx = this.beginEntity(T.INSERT, handle, sty, entmode);
+        const ctx = this.beginEntity(T.INSERT, handle, sty, entmode, prim.eed);
         const w = ctx.w;
         w.P3BD(prim.p.x, prim.p.y, 0);
         if (prim.sx === 1 && prim.sy === 1) {
