@@ -686,7 +686,8 @@ export function runCadScript(
           error = `${aliasKey} runs the LISP command ${aliasHit.slice(2).toUpperCase()}, which is not loaded. Load its .lsp file first (Tools → LISP).`;
           break;
         }
-        token = aliasHit;
+        // A plain built-in target stays the built-in even if a LISP command of that name is loaded.
+        token = !/^C:/i.test(aliasHit) && resolveCommandName(aliasHit) ? `.${aliasHit}` : aliasHit;
       }
       const rawUp = token.trim().toUpperCase();
       // Support bare invocation of AutoLISP `c:*` commands defined earlier in the script or session!

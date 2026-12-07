@@ -170,8 +170,16 @@ export const ScriptConsolePanel: React.FC<ScriptConsolePanelProps> = (props) => 
   const { lang, buffers, doc, selectedIds } = props;
   const buf = buffers[lang];
   const info = SCRIPT_LANG_INFO[lang];
-  const [output, setOutput] = useState<OutputLine[]>([]);
+  // Output belongs to the language that produced it: a JavaScript result that arrives after switching to the
+  // LISP or .scr tab is kept for the JS tab (and still logged) instead of appearing under the other editor.
+  const langNowRef = useRef(lang);
+  langNowRef.current = lang;
+  const [outputState, setOutputState] = useState<{ lang: ScriptLang; lines: OutputLine[] }>({ lang, lines: [] });
+  const setOutput = (lines: OutputLine[], forLang: ScriptLang = langNowRef.current) => setOutputState({ lang: forLang, lines });
+  const output = outputState.lang === lang ? outputState.lines : [];
   const [newCommands, setNewCommands] = useState<string[]>([]);
+  // The exact code of the last successful console run: startup only ever stores code that has actually run.
+  const [ranCode, setRanCode] = useState<string | null>(null);
   const [jsBusy, setJsBusy] = useState(false);
   const [startupNames, setStartupNames] = useState<string[]>(() => readStartupLisp().map((f) => f.name));
   const [startupMsg, setStartupMsg] = useState<string | null>(null);
@@ -250,10 +258,11 @@ export const ScriptConsolePanel: React.FC<ScriptConsolePanelProps> = (props) => 
     ta.scrollTop = Math.max(0, (line - 3) * lh);
   };
 
-  const reportError = (msg: string, logs: string[] = []) => {
-    setOutput([{ kind: 'error', text: msg }, ...logs.map((t) => ({ kind: 'info' as const, text: t }))]);
-    props.onLog([`${info.run}: ${msg}`]);
-    focusLine(errorLineOf(msg));
+  const reportError = (msg: string, logs: string[] = [], forLang: ScriptLang = langNowRef.current) => {
+    setOutput([{ kind: 'error', text: msg }, ...logs.map((t) => ({ kind: 'info' as const, text: t }))], forLang);
+    props.onLog([`${SCRIPT_LANG_INFO[forLang].run}: ${msg}`]);
+    // Only mark the error line when that language's code is the one in the editor.
+    if (forLang === langNowRef.current) focusLine(errorLineOf(msg));
   };
 
   /** Scripts change Model Space geometry: refuse in Paper Space with a 1-step remedy (same rule as the command line). */
@@ -312,7 +321,10 @@ export const ScriptConsolePanel: React.FC<ScriptConsolePanelProps> = (props) => 
       }
     }
     setOutput(lines);
-    if (!codeOverride) setNewCommands(registered);
+    if (!codeOverride) {
+      setNewCommands(registered);
+      setRanCode(code);
+    }
     props.onLog(lines.map((l) => l.text));
     finishRun(res.doc !== doc, res.doc, [...diff.created, ...diff.changedIds]);
   };
@@ -376,18 +388,18 @@ export const ScriptConsolePanel: React.FC<ScriptConsolePanelProps> = (props) => 
     const ctrl = new AbortController();
     jsAbortRef.current = ctrl;
     setJsBusy(true);
-    setOutput([{ kind: 'info', text: 'Running…' }]);
+    setOutput([{ kind: 'info', text: 'Running…' }], 'js');
     props.onBeforeJsRun?.();
     void runJsMacro(buf.code, snapDoc, { selectedIds, signal: ctrl.signal })
       .then((res) => {
         if (!mountedRef.current || jobRef.current !== jobId) return;
         if (!res.ok) {
-          reportError(res.error ?? 'Macro failed.', res.logs);
+          reportError(res.error ?? 'Macro failed.', res.logs, 'js');
           return;
         }
         const check = tryApplyJsPluginDelta(liveDocRef.current, res, snapDoc);
         if (!check.applied) {
-          reportError(check.conflictReason ?? 'Macro result discarded because the drawing changed.', res.logs);
+          reportError(check.conflictReason ?? 'Macro result discarded because the drawing changed.', res.logs, 'js');
           return;
         }
         const counts = {
@@ -399,7 +411,7 @@ export const ScriptConsolePanel: React.FC<ScriptConsolePanelProps> = (props) => 
         const changedDrawing = counts.created + counts.changed + counts.deleted + counts.layers > 0;
         const summary = `JavaScript finished: ${describeDrawingDiff(counts)}.`;
         const succeed = (resultDoc: CadDocument) => {
-          if (mountedRef.current) setOutput([...res.logs.map((t) => ({ kind: 'info' as const, text: t })), { kind: 'ok', text: summary }]);
+          if (mountedRef.current) setOutput([...res.logs.map((t) => ({ kind: 'info' as const, text: t })), { kind: 'ok', text: summary }], 'js');
           props.onLog([summary]);
           finishRun(changedDrawing, resultDoc, [...res.createdIds, ...(res.modifiedEntities ?? []).map((e) => e.id)]);
         };
@@ -408,12 +420,12 @@ export const ScriptConsolePanel: React.FC<ScriptConsolePanelProps> = (props) => 
           succeed(check.doc);
           return;
         }
-        if (mountedRef.current) setOutput([...res.logs.map((t) => ({ kind: 'info' as const, text: t })), { kind: 'info', text: 'Applying the result…' }]);
+        if (mountedRef.current) setOutput([...res.logs.map((t) => ({ kind: 'info' as const, text: t })), { kind: 'info', text: 'Applying the result…' }], 'js');
         // Report success only once the commit has really been applied (TRACE, constraints… can still reject it).
         props.onCommitDoc((d) => applyJsPluginDelta(d, res, snapDoc), true, {
           onOutcome: (applied, _rejected, finalDoc) => {
             if (applied) succeed(finalDoc ?? check.doc);
-            else reportError('Macro result discarded: the drawing changed (or is protected) while it ran. Nothing was changed.', res.logs);
+            else reportError('Macro result discarded: the drawing changed (or is protected) while it ran. Nothing was changed.', res.logs, 'js');
           },
         });
       })
@@ -432,7 +444,7 @@ export const ScriptConsolePanel: React.FC<ScriptConsolePanelProps> = (props) => 
     jobRef.current++;
     jsAbortRef.current?.abort();
     setJsBusy(false);
-    setOutput([{ kind: 'error', text: 'Macro cancelled.' }]);
+    setOutput([{ kind: 'error', text: 'Macro cancelled.' }], 'js');
     taRef.current?.focus({ preventScroll: true });
   };
   cancelRef.current = cancelJs;
@@ -471,7 +483,11 @@ export const ScriptConsolePanel: React.FC<ScriptConsolePanelProps> = (props) => 
   };
 
   const toggleStartup = (on: boolean) => {
-    const r = on ? upsertStartupLisp(startupName, buf.code) : removeStartupLisp(startupName);
+    if (on && ranCode !== buf.code) {
+      setStartupMsg('The code changed since it last ran — run it again (Ctrl+Enter) before adding it to startup.');
+      return;
+    }
+    const r = on && ranCode !== null ? upsertStartupLisp(startupName, ranCode) : removeStartupLisp(startupName);
     if (!r.ok) {
       setStartupMsg(r.error ?? 'Could not save.');
       return;
@@ -643,8 +659,15 @@ export const ScriptConsolePanel: React.FC<ScriptConsolePanelProps> = (props) => 
               </button>
             ))}
             <label className="check-inline">
-              <input type="checkbox" checked={inStartup} onChange={(e) => toggleStartup(e.target.checked)} data-testid="script-startup-toggle" />
+              <input
+                type="checkbox"
+                checked={inStartup}
+                disabled={!inStartup && ranCode !== buf.code}
+                onChange={(e) => toggleStartup(e.target.checked)}
+                data-testid="script-startup-toggle"
+              />
               Load {startupName} in every drawing
+              {!inStartup && ranCode !== buf.code && <span className="prop-hint"> (run the edited code first)</span>}
             </label>
           </div>
         )}

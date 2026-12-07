@@ -1033,6 +1033,14 @@ export const App: React.FC = () => {
     appendLogs(lines);
   }, [currentTab.tabId, appendLogs]);
 
+  // Narrow screens: the Script Console overlays the canvas, so a command-line LISP result steps it aside
+  // (same as a run from the console itself). The code in the console is kept.
+  const stepConsoleAsideForResult = useCallback(() => {
+    if (!scriptConsole.open || typeof window === 'undefined' || window.innerWidth > 720) return;
+    closeScriptConsole();
+    appendLogs(['Script console closed to show the result — your code is kept (Tools → LISP / Run Script / JS Macro).']);
+  }, [scriptConsole.open, closeScriptConsole, appendLogs]);
+
   const clearLogs = useCallback(() => {
     setLogs([]);
   }, []);
@@ -3940,7 +3948,11 @@ export const App: React.FC = () => {
       const lispCmdKey = upper.startsWith('C:') ? upper.slice(2) : upper;
       const lookupLisp = (k: string) => currentTab.lispCommands[k] ?? currentTab.lispCommands[`C:${k}`];
       // A user alias may point at a LISP command (e.g. NR -> NUMMERER).
-      const aliasTarget = fromCli ? effectiveAliases?.[lispCmdKey]?.toUpperCase().replace(/^C:/, '') : undefined;
+      // A shortcut runs LISP only when saved as C:NAME or when its target is not a built-in command
+      // (so HUL → CIRCLE keeps drawing a normal circle even after a c:CIRCLE is loaded).
+      const rawAliasTarget = fromCli ? effectiveAliases?.[lispCmdKey]?.toUpperCase() : undefined;
+      const aliasTarget =
+        rawAliasTarget && (rawAliasTarget.startsWith('C:') || !resolveCommandName(rawAliasTarget)) ? rawAliasTarget.replace(/^C:/, '') : undefined;
       const registeredLisp = fromCli ? (lookupLisp(lispCmdKey) ?? (aliasTarget ? lookupLisp(aliasTarget) : undefined)) : undefined;
       if (registeredLisp) {
         clearRibbonHighlight();
@@ -3981,7 +3993,10 @@ export const App: React.FC = () => {
           // Bring new AND changed objects into view (a moved object may have left the screen).
           const lispDiff = diffDrawing(doc, res.doc);
           const touchedIds = [...lispDiff.created, ...lispDiff.changedIds];
-          if (touchedIds.length) handleRevealEntities(res.doc, touchedIds);
+          if (touchedIds.length) {
+            handleRevealEntities(res.doc, touchedIds);
+            stepConsoleAsideForResult();
+          }
           const hostActions =
             res.requestedHostActions ?? (res.requestedActions ?? []).map((a) => ({ action: a, doc: res.doc, keepDirty: false }));
           for (const ha of hostActions) handleRunHostAction(ha.action, ha.doc, ha.keepDirty);
@@ -4211,6 +4226,7 @@ export const App: React.FC = () => {
       showPreviewFeatures,
       effectiveAliases,
       handleRevealEntities,
+      stepConsoleAsideForResult,
     ],
   );
 
@@ -4344,7 +4360,10 @@ export const App: React.FC = () => {
         if (res.doc !== doc) {
           const exprDiff = diffDrawing(doc, res.doc);
           const exprTouched = [...exprDiff.created, ...exprDiff.changedIds];
-          if (exprTouched.length) handleRevealEntities(res.doc, exprTouched);
+          if (exprTouched.length) {
+            handleRevealEntities(res.doc, exprTouched);
+            stepConsoleAsideForResult();
+          }
         }
         const hostActions =
           res.requestedHostActions ?? (res.requestedActions ?? []).map((a) => ({ action: a, doc: res.doc, keepDirty: false }));
@@ -4379,6 +4398,7 @@ export const App: React.FC = () => {
       effectiveAliases,
       selectedIds,
       handleRevealEntities,
+      stepConsoleAsideForResult,
     ],
   );
 

@@ -58,7 +58,7 @@
     }
     worker.onerror = function (ev) {
       ev.preventDefault();
-      send({ type: 'worker-error', message: String(ev.message || ''), lineno: ev.lineno | 0, colno: ev.colno | 0 });
+      send({ type: 'worker-error', message: String(ev.message || '').slice(0, 2000), lineno: ev.lineno | 0, colno: ev.colno | 0 });
       stop();
     };
     worker.onmessageerror = function () {

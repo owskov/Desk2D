@@ -121,7 +121,9 @@ export const AliasEditor: React.FC<AliasEditorProps> = ({ doc, userAliases, user
           bad.push(`${a}→${t}`);
           continue;
         }
-        const current = merged[v.alias] ?? builtinMeaningOf(v.alias);
+        // "Already set" is judged in the scope being imported into: a user-wide HUL does not put HUL in the .f2d.
+        const scoped = scope === 'user' ? userAliases : drawingAliases;
+        const current = scoped[v.alias] ?? builtinMeaningOf(v.alias);
         if (current && current.toUpperCase() === v.target) {
           same++; // already does exactly this — nothing to import
           continue;

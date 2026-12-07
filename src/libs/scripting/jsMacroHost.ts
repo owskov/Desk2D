@@ -197,7 +197,7 @@ export function runJsMacro(code: string, doc: CadDocument, opts: RunJsMacroOptio
       }
       if (d.type === 'worker-error') {
         const lineno = typeof d.lineno === 'number' ? d.lineno : 0;
-        const rawMsg = typeof d.message === 'string' ? d.message : '';
+        const rawMsg = typeof d.message === 'string' ? d.message.slice(0, 2000) : '';
         if (!lineno && !rawMsg) {
           finish(() =>
             fail(

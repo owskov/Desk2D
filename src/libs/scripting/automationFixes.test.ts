@@ -197,12 +197,25 @@ describe('council round 4 — shortcuts in .scr and LISP targets', () => {
 
   it('a shortcut to a LISP command named like a built-in never runs the built-in', async () => {
     const { validateAliasBinding } = await import('@core/index');
-    const v = validateAliasBinding('HUL', 'CIRCLE', { lispCommands: { CIRCLE: 'c:CIRCLE' } });
+    const plain = validateAliasBinding('HUL', 'CIRCLE', { lispCommands: { CIRCLE: 'c:CIRCLE' } });
+    expect(plain.target).toBe('CIRCLE'); // a plain built-in name keeps meaning the built-in
+    expect(validateAliasBinding('HUL', 'C:CIRCLE', {}).error).toMatch(/not loaded/);
+    const v = validateAliasBinding('HUL', 'C:CIRCLE', { lispCommands: { CIRCLE: 'c:CIRCLE' } });
     expect(v.ok).toBe(true);
     expect(v.target).toBe('C:CIRCLE');
     const before = beslag().entities.length;
     const res = runCadScript('HUL 20,20 5\n', beslag(), undefined, undefined, undefined, { HUL: 'C:CIRCLE' });
     expect(res.error).toMatch(/LISP command CIRCLE, which is not loaded/);
     expect(res.doc.entities.length).toBe(before);
+  });
+});
+
+describe('council round 5 — a plain built-in shortcut never turns into LISP', () => {
+  it('HUL → CIRCLE draws a built-in circle even with c:CIRCLE loaded in .scr', () => {
+    const lsp = runAutoLisp('(defun c:CIRCLE () (princ "lisp"))', beslag());
+    const before = beslag().entities.length;
+    const res = runCadScript('HUL 20,20 5\n', beslag(), undefined, lsp.env as never, undefined, { HUL: 'CIRCLE' });
+    expect(res.error).toBeUndefined();
+    expect(res.doc.entities.length).toBe(before + 1);
   });
 });

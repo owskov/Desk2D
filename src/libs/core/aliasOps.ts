@@ -88,6 +88,8 @@ export function validateAliasBinding(
   opts: { customAliases?: Record<string, string>; lispCommands?: Record<string, string> } = {},
 ): AliasValidation {
   const alias = rawAlias.trim().toUpperCase();
+  // "C:NAME" explicitly means the LISP command; a plain name that is a built-in always means the built-in.
+  const explicitLisp = /^C:/i.test(rawTarget.trim());
   const target = rawTarget.trim().toUpperCase().replace(/^C:/, '');
   const base: AliasValidation = { ok: false, alias, target };
   if (!alias) return { ...base, error: 'Type the shortcut you want (for example HUL).' };
@@ -95,8 +97,12 @@ export function validateAliasBinding(
   if (!target) return { ...base, error: 'Choose the command the shortcut should run.' };
   if (alias === target) return { ...base, error: 'The shortcut and the command are the same.' };
   const lisp = opts.lispCommands ?? {};
-  const isLisp = Boolean(lisp[target] ?? lisp[`C:${target}`]);
+  const lispLoaded = Boolean(lisp[target] ?? lisp[`C:${target}`]);
   const builtinTarget = resolveCommandName(target);
+  if (explicitLisp && !lispLoaded) {
+    return { ...base, error: `The LISP command ${target} is not loaded. Load its .lsp file first (Tools → LISP).` };
+  }
+  const isLisp = explicitLisp || (lispLoaded && !builtinTarget);
   if (!isLisp && !builtinTarget) {
     const suggestions = suggestCommands(target, Object.keys(lisp));
     return {
@@ -106,7 +112,7 @@ export function validateAliasBinding(
     };
   }
   // A LISP command named like a built-in (c:CIRCLE) is saved as C:CIRCLE, so the shortcut never silently
-  // runs the built-in when the LISP file is not loaded.
+  // runs the built-in when the LISP file is not loaded — and a plain built-in target never turns into LISP.
   const resolvedTarget = isLisp ? (builtinTarget ? `C:${target}` : target) : builtinTarget!;
   const custom = opts.customAliases ?? {};
   const currentCustom = custom[alias];
