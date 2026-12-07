@@ -1056,14 +1056,14 @@ export function updateAssociativeArray(
   doc: CadDocument,
   arrayId: string,
   patch: Partial<AssociativeArrayMeta>,
-): { doc: CadDocument; itemCount: number; error?: string } {
+): { doc: CadDocument; itemCount: number; error?: string; movedCenter?: Point2D } {
   const members = doc.entities.filter((e) => e.arrayMeta?.arrayId === arrayId);
   if (members.length === 0) return { doc, itemCount: 0 };
   if (members.some((e) => isEntityLocked(e, doc))) {
     return { doc, itemCount: members.length, error: 'This array is on a locked layer. Nothing was changed — unlock the layer first (Layers panel), then edit the array.' };
   }
   const oldMeta = members[0].arrayMeta!;
-  const meta: AssociativeArrayMeta = { ...oldMeta, ...patch, arrayId };
+  let meta: AssociativeArrayMeta = { ...oldMeta, ...patch, arrayId };
   const remaining = doc.entities.filter((e) => e.arrayMeta?.arrayId !== arrayId);
   const strip = (e: CadEntity): CadEntity => ({ ...cloneEntity(e), arrayMeta: undefined });
 
@@ -1105,13 +1105,34 @@ export function updateAssociativeArray(
   );
   const size = Number.isFinite(span.minX) ? Math.hypot(span.maxX - span.minX, span.maxY - span.minY) : 1;
   const far = Number.isFinite(span.minX) ? Math.max(Math.abs(span.minX), Math.abs(span.minY), Math.abs(span.maxX), Math.abs(span.maxY)) : 0;
-  // Per value: copies come from the same generators, so only float noise (relative to the array size and the
-  // value itself) is forgiven — an edited angle, bulge or radius never hides inside a coordinate-sized tolerance.
-  const numTol = (a: number, b: number) => 1e-9 * (size + Math.max(Math.abs(a), Math.abs(b))) + 1e-12;
+  // Per value: copies come from the same generators, so only float noise is forgiven — relative to the array
+  // size, plus a few ulps of the value itself (far from the origin a 0.5-unit move is still an edit).
+  const numTol = (a: number, b: number) => 1e-9 * size + 64 * Number.EPSILON * Math.max(Math.abs(a), Math.abs(b)) + 1e-12;
   const tol = 1e-6 * Math.max(size, 1e-3) + 1e-12 * far; // grid cell sizing only
-  const SKIP = new Set(['id', 'arrayMeta', 'handle', 'groupId']);
+  // Files may add DXF handles; everything else (ids, group ids, associative references) is compared through a
+  // one-to-one map from regenerated ids to member ids, because the generator gives copies fresh ids each run.
+  const SKIP = new Set(['arrayMeta', 'handle', 'dxfHandle']);
+  let refs = new Set<string>();
+  let refMap = new Map<string, string>();
+  let refBack = new Map<string, string>();
+  let pend = new Map<string, string>();
+  const resetRefs = (gen: readonly CadEntity[]) => {
+    refs = new Set(gen.flatMap((e) => (e.groupId ? [e.id, e.groupId] : [e.id])));
+    refMap = new Map();
+    refBack = new Map();
+  };
+  const refOk = (mem: string, gen: string): boolean => {
+    const known = refMap.get(gen) ?? pend.get(gen);
+    if (known !== undefined) return known === mem;
+    const back = refBack.get(mem);
+    if (back !== undefined && back !== gen) return false;
+    for (const [g, m] of pend) if (m === mem && g !== gen) return false;
+    pend.set(gen, mem);
+    return true;
+  };
   const same = (a: unknown, b: unknown, depth = 0): boolean => {
     if (typeof a === 'number' && typeof b === 'number') return Math.abs(a - b) <= numTol(a, b) || (Number.isNaN(a) && Number.isNaN(b));
+    if (typeof a === 'string' && typeof b === 'string' && refs.has(b)) return refOk(a, b);
     if (a === null || b === null || typeof a !== 'object' || typeof b !== 'object') return a === b;
     if (depth > 6 || Array.isArray(a) !== Array.isArray(b)) return false;
     const ka = Object.keys(a).filter((k) => !(depth === 0 && SKIP.has(k)) && (a as Record<string, unknown>)[k] !== undefined);
@@ -1134,7 +1155,16 @@ export function updateAssociativeArray(
     for (let dx = -1; dx <= 1; dx++) {
       for (let dy = -1; dy <= 1; dy++) {
         for (const i of grid.get(`${gx + dx},${gy + dy}`) ?? []) {
-          if ((!used || !used.has(i)) && members[i].type === g.type && same(members[i], g)) return i;
+          if ((!used || !used.has(i)) && members[i].type === g.type) {
+            pend = new Map();
+            if (same(members[i], g)) {
+              for (const [gg, mm] of pend) {
+                refMap.set(gg, mm);
+                refBack.set(mm, gg);
+              }
+              return i;
+            }
+          }
         }
       }
     }
@@ -1162,22 +1192,44 @@ export function updateAssociativeArray(
   // The stored layout must still regenerate EXACTLY the existing copies — an erased, added, moved or edited copy
   // (or a moved path) would otherwise be silently restored, deleted or overwritten by Update.
   // (An older array reduced to one object is rebuilt from it, as before: nothing is overwritten.)
+  let movedCenter: Point2D | undefined;
   if (oldMeta.sourceIds || members.length > 1) {
-    const regenerated = generate(sources, oldMeta);
-    const expected = nSrc + (regenerated?.length ?? -1);
-    let problem: 'added' | 'erased' | 'changed' | null = null;
-    if (!regenerated) problem = 'changed';
-    else if (members.length > expected) problem = 'added';
-    else if (members.length < expected) problem = 'erased';
-    else {
+    const verify = (m: AssociativeArrayMeta): 'added' | 'erased' | 'changed' | null => {
+      const regenerated = generate(sources, m);
+      const expected = nSrc + (regenerated?.length ?? -1);
+      if (!regenerated) return 'changed';
+      resetRefs(regenerated);
+      if (members.length > expected) return 'added';
+      if (members.length < expected) return 'erased';
       const used = new Set<number>(ids.map((id) => members.findIndex((e) => e.id === id)));
       for (const g of regenerated) {
         const i = findMember(g, used);
-        if (i < 0) {
-          problem = 'changed';
-          break;
-        }
+        if (i < 0) return 'changed';
         used.add(i);
+      }
+      return null;
+    };
+    let problem = verify(oldMeta);
+    // A polar array moved as a whole (MOVE does not update the stored center): find the moved center by
+    // matching the extents of the regenerated set to the members, and accept it only if EVERY copy then matches.
+    if (problem === 'changed' && oldMeta.kind === 'polar' && oldMeta.center) {
+      let c = oldMeta.center;
+      for (let it = 0; it < 6 && problem; it++) {
+        const gen = generate(sources, { ...oldMeta, center: c });
+        if (!gen) break;
+        const gb = [...sources, ...gen].map((e) => entityBBox(e, doc, 0, true));
+        const g0 = gb.reduce((b, x) => ({ minX: Math.min(b.minX, x.minX), minY: Math.min(b.minY, x.minY), maxX: Math.max(b.maxX, x.maxX), maxY: Math.max(b.maxY, x.maxY) }));
+        const dx = (span.minX + span.maxX) / 2 - (g0.minX + g0.maxX) / 2;
+        const dy = (span.minY + span.maxY) / 2 - (g0.minY + g0.maxY) / 2;
+        c = { x: c.x + dx, y: c.y + dy };
+        if (verify({ ...oldMeta, center: c }) === null) {
+          problem = null;
+          movedCenter = c;
+        }
+      }
+      if (movedCenter) {
+        const samePatchCenter = !patch.center || (Math.abs(patch.center.x - oldMeta.center.x) < 1e-9 && Math.abs(patch.center.y - oldMeta.center.y) < 1e-9);
+        meta = { ...meta, center: samePatchCenter ? movedCenter : patch.center! };
       }
     }
     if (problem) {
@@ -1191,7 +1243,7 @@ export function updateAssociativeArray(
               ? 'This array no longer matches its path (objects were erased, moved or edited, or the path curve was changed), so it cannot be rebuilt safely. Nothing was changed — undo that change, or use Array again on the objects to make a new array.'
               : problem === 'erased'
                 ? 'Some objects of this array were erased, so it cannot be rebuilt safely. Nothing was changed — undo the erase, or use Array again on the objects to make a new array.'
-                : 'Some copies in this array were moved or edited, and rebuilding would undo that. Nothing was changed — undo those edits, or use Array again on the objects to make a new array.',
+                : 'Some copies in this array were moved or edited — or the whole array was moved or rotated after it was made — and rebuilding would undo that. Nothing was changed — undo those edits, or use Array again on the objects to make a new array.',
       };
     }
   }
@@ -1203,6 +1255,7 @@ export function updateAssociativeArray(
   return {
     doc: { ...doc, entities: [...remaining, ...created] },
     itemCount: created.length,
+    ...(movedCenter ? { movedCenter } : {}),
   };
 
   /**
@@ -1222,6 +1275,7 @@ export function updateAssociativeArray(
       const gen = generate([strip(members[s])], oldMeta);
       if (!gen || gen.length === 0) continue;
       perSource = gen.length + 1;
+      resetRefs(gen);
       if (gen.every((g) => findMember(g, null) >= 0)) {
         if (fullCircle && perSource === members.length) return { ids: [members[s].id] };
         found.push(members[s].id);

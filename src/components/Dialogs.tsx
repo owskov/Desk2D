@@ -639,6 +639,9 @@ const ArrayModal: React.FC<{
   // Editing keeps the stored center at full precision, so an unchanged Update never shifts the array.
   const [cx, setCx] = useState(editMeta?.center ? editMeta.center.x : Number(defaultCenter.x.toFixed(2)));
   const [cy, setCy] = useState(editMeta?.center ? editMeta.center.y : Number(defaultCenter.y.toFixed(2)));
+  // The fields show a rounded draft; what the user types is shown verbatim and used as typed.
+  const [cxText, setCxText] = useState(() => String(Number(cx.toFixed(4))));
+  const [cyText, setCyText] = useState(() => String(Number(cy.toFixed(4))));
   const [count, setCount] = useState(editMeta?.count ?? 6);
   const [fillDeg, setFillDeg] = useState(editMeta?.fillAngleDeg ?? 360);
   const [rotateItems, setRotateItems] = useState(editMeta?.rotateItems ?? true);
@@ -687,8 +690,8 @@ const ArrayModal: React.FC<{
       ) : mode === 'polar' ? (
         <div className="modal-body grid-2">
           {/* Shown rounded; the exact stored center is kept until the user edits the field. */}
-          <label>Center X<input type="number" step="any" value={Number(cx.toFixed(4))} onChange={(e) => setCx(Number(e.target.value))} /></label>
-          <label>Center Y<input type="number" step="any" value={Number(cy.toFixed(4))} onChange={(e) => setCy(Number(e.target.value))} /></label>
+          <label>Center X<input type="number" step="any" value={cxText} onChange={(e) => { setCxText(e.target.value); setCx(Number(e.target.value)); }} /></label>
+          <label>Center Y<input type="number" step="any" value={cyText} onChange={(e) => { setCyText(e.target.value); setCy(Number(e.target.value)); }} /></label>
           <label>Total Items<input type="number" min={2} max={360} value={count} onChange={(e) => setCount(Number(e.target.value))} /></label>
           <label>Fill Angle (°)<input type="number" step="any" value={fillDeg} onChange={(e) => setFillDeg(Number(e.target.value))} /></label>
           <label className="check-inline">

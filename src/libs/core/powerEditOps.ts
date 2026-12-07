@@ -205,12 +205,15 @@ export function normalizeHyperlinkUrl(raw: string): { url: string | null; error?
   if (!text) return { url: null };
   const scheme = /^([a-z][a-z0-9+.-]*):/i.exec(text);
   // "localhost:8080" / "example.com:443/x" look like schemes but are host:port.
-  const looksHostPort = scheme && /^[a-z0-9.-]+:\d+(\/|$)/i.test(text);
+  const looksHostPort = scheme && !SAFE_URL_SCHEMES.has(`${scheme[1].toLowerCase()}:`) && /^[a-z0-9.-]+:\d+(\/|$)/i.test(text);
   if (scheme && !looksHostPort) {
     const s = `${scheme[1].toLowerCase()}:`;
     if (!SAFE_URL_SCHEMES.has(s)) {
       return { url: null, error: `"${s}" links cannot be opened. Use an https://, http://, mailto: or tel: address.` };
     }
+    // Phone numbers are written with spaces ("tel:+45 12 34 56 78"), mail links may carry a subject with spaces.
+    if (s === 'tel:') return checkParsedUrl(`tel:${text.slice(4).replace(/\s+/g, '')}`);
+    if (s === 'mailto:') return checkParsedUrl(text.replace(/\s/g, '%20'));
     return checkParsedUrl(text);
   }
   if (/\s/.test(text)) return { url: null, error: 'A web address cannot contain spaces.' };

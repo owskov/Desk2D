@@ -412,7 +412,7 @@ export function tryStartPowerEditCommand(
       }
       const { children, hidden } = nestedWorldChildren(parent, doc);
       const label = parent.type === 'insert' ? `block "${parent.blockName}"` : parent.type === 'xref' ? `xref "${parent.name}"` : 'object';
-      const hiddenNote = hidden ? ` ${hidden} object(s) on layers that are off or frozen in this drawing are left out (a copy there would not show).` : '';
+      const hiddenNote = hidden ? ` ${hidden} object(s) on layers that are off or frozen are left out (a copy there would not show).` : '';
       if (children.length === 0) {
         return {
           nextState: null,
@@ -500,11 +500,25 @@ function openArrayEditor(arrayId: string, doc: CadDocument): CommandActionResult
   // Dry run first: an array that cannot be rebuilt safely is explained right away, not after editing the dialog.
   const check = updateAssociativeArray(doc, arrayId, {});
   if (check.error) return { nextState: null, logs: [`ARRAYEDIT: ${check.error}`] };
+  const moved = check.movedCenter;
   return {
     nextState: null,
+    // The polar array was moved as a whole: record its real center so the dialog shows (and keeps) it.
+    ...(moved
+      ? {
+          docPatch: (d: CadDocument) => ({
+            ...d,
+            entities: d.entities.map((e) => (e.arrayMeta?.arrayId === arrayId ? { ...e, arrayMeta: { ...e.arrayMeta, center: moved } } : e)),
+          }),
+          pushUndo: true,
+        }
+      : {}),
     openDialog: 'array',
     dialogTab: `edit:${arrayId}`,
-    logs: ['ARRAYEDIT: Edit rows, columns, spacing or count in the Array dialog, then click Update Array.'],
+    logs: [
+      ...(moved ? [`ARRAYEDIT: This array was moved after it was made — its center is now ${moved.x.toFixed(2)}, ${moved.y.toFixed(2)}.`] : []),
+      'ARRAYEDIT: Edit rows, columns, spacing or count in the Array dialog, then click Update Array.',
+    ],
   };
 }
 

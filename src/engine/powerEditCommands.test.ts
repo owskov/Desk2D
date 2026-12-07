@@ -9,6 +9,8 @@ import {
   countZValues,
   formatPowerEditTooltip,
   updateAssociativeArray,
+  createRectangularArray,
+  createPolarArray,
   selectSimilarByCriteria,
   createBlankDocument,
   curveDeviation,
@@ -426,6 +428,55 @@ describe('Power Edit — Ribbon catalog (RAPPORT §3 7.4 / 2.11)', () => {
   });
 });
 
+describe('Power Edit — council round 7 fixes', () => {
+  const build = (doc: CadDocument, src: CadEntity[], meta: Record<string, unknown>, copies: CadEntity[]) => {
+    const m = { arrayId: 'arr_7', ...meta, sourceIds: src.map((e) => e.id) } as never;
+    for (const e of [...src, ...copies]) add(doc, { ...e, arrayMeta: m } as never);
+    return doc;
+  };
+
+  it('ARRAYEDIT accepts an untouched array of a line + its associative dimension (fresh copy ids are mapped)', () => {
+    const doc = doc0();
+    const line = { ...makeBaseProps(doc), id: 'L', type: 'line', p1: pt(0, 0), p2: pt(40, 0) } as CadEntity;
+    const dim = { ...makeBaseProps(doc), id: 'D', type: 'dimension', dimType: 'aligned', p1: pt(0, 0), p2: pt(40, 0), textPos: pt(20, 10), assocRef1: { entityId: 'L', pointRole: 'p1' }, assocRef2: { entityId: 'L', pointRole: 'p2' } } as unknown as CadEntity;
+    build(doc, [line, dim], { kind: 'rect', rows: 1, cols: 3, rowSpacing: 10, colSpacing: 60 }, createRectangularArray([line, dim], 1, 3, 10, 60));
+    const out = updateAssociativeArray(doc, 'arr_7', { cols: 4 });
+    expect(out.error).toBeUndefined();
+    expect(out.itemCount).toBe(8);
+  });
+
+  it('ARRAYEDIT refuses a 0.5-unit move far from the origin and a copy moved into another group', () => {
+    const doc = doc0();
+    const c = { ...makeBaseProps(doc), id: 'c', type: 'circle', center: pt(1e9, 1e9), radius: 2 } as CadEntity;
+    build(doc, [c], { kind: 'rect', rows: 2, cols: 2, rowSpacing: 10, colSpacing: 10 }, createRectangularArray([c], 2, 2, 10, 10));
+    expect(updateAssociativeArray(doc, 'arr_7', {}).error).toBeUndefined();
+    const moved = { ...doc, entities: doc.entities.map((e, i) => (i === 2 && e.type === 'circle' ? { ...e, center: pt(e.center.x + 0.5, e.center.y) } : e)) };
+    expect(updateAssociativeArray(moved, 'arr_7', { rows: 3 }).error).toMatch(/moved or edited/);
+    const grouped = { ...doc, entities: doc.entities.map((e, i) => (i === 3 ? { ...e, groupId: 'grp_user' } : e)) };
+    expect(updateAssociativeArray(grouped, 'arr_7', { rows: 3 }).error).toMatch(/moved or edited/);
+  });
+
+  it('ARRAYEDIT finds the real center of a polar array that was moved as a whole', () => {
+    const doc = doc0();
+    const l = { ...makeBaseProps(doc), id: 'pl', type: 'line', p1: pt(40, 0), p2: pt(50, 0) } as CadEntity;
+    build(doc, [l], { kind: 'polar', center: pt(0, 0), count: 6, fillAngleDeg: 360, rotateItems: true }, createPolarArray([l], pt(0, 0), 6, 360, true, doc));
+    const moved = { ...doc, entities: doc.entities.map((e) => (e.type === 'line' ? { ...e, p1: pt(e.p1.x + 100, e.p1.y), p2: pt(e.p2.x + 100, e.p2.y) } : e)) };
+    const out = updateAssociativeArray(moved, 'arr_7', { count: 8 });
+    expect(out.error).toBeUndefined();
+    expect(out.movedCenter?.x).toBeCloseTo(100, 6);
+    expect(out.movedCenter?.y).toBeCloseTo(0, 6);
+    const st = startCommand('ARRAYEDIT', moved, new Set(['pl']));
+    expect(st.logs?.join(' ')).toMatch(/moved after it was made/);
+  });
+
+  it('GOTOURL keeps tel: and mailto: links usable (digits only, spaces, subject)', () => {
+    expect(normalizeHyperlinkUrl('tel:12345678').url).toBe('tel:12345678');
+    expect(normalizeHyperlinkUrl('tel:+45 12 34 56 78').url).toBe('tel:+4512345678');
+    expect(normalizeHyperlinkUrl('mailto:a@b.dk?subject=Tegning nr 4').url).toBe('mailto:a@b.dk?subject=Tegning%20nr%204');
+    expect(normalizeHyperlinkUrl('localhost:8080').url).toBe('https://localhost:8080');
+  });
+});
+
 describe('Power Edit — council round 6 fixes', () => {
   const rect = (cols: number, extra: Partial<{ sourceIds: string[] }> = {}, x0 = 0) => {
     const doc = doc0();
@@ -482,7 +533,7 @@ describe('Power Edit — council round 6 fixes', () => {
     add(doc, { id: 'xr', type: 'xref', name: 'R', fileName: 'r.dxf', position: pt(0, 0), scaleX: 1, scaleY: 1, rotation: 0, opacity: 1, loaded: true, layerOverrides: { HOSTOFF: { visible: true } }, entities: [kid, vis] } as never);
     const res = startCommand('NCOPY', doc, new Set(['xr']));
     expect(res.nextState?.ghostEntities?.length).toBe(1);
-    expect(res.logs?.join(' ')).toMatch(/off or frozen in this drawing/);
+    expect(res.logs?.join(' ')).toMatch(/off or frozen are left out/);
   });
 });
 
@@ -563,7 +614,7 @@ describe('Power Edit — council round 4 fixes', () => {
     const res = startCommand('NCOPY', doc, new Set(['ins']));
     expect(res.nextState?.mode).toBe('BASE');
     expect(res.nextState?.ghostEntities?.map((e) => e.type)).toEqual(['circle']);
-    expect(res.logs?.join(' ')).toMatch(/1 visible object.*1 object\(s\) on layers that are off or frozen in this drawing are left out/);
+    expect(res.logs?.join(' ')).toMatch(/1 visible object.*1 object\(s\) on layers that are off or frozen are left out/);
   });
 
   it('SPLINEDIT converts a 48-point spline quickly and exactly (Fit -> CV) without a quadratic check', () => {
