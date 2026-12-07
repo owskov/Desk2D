@@ -185,7 +185,26 @@ export default {
           const btn = group.locator('.cad-tool-btn', { hasText: label }).first();
           assert(await btn.isVisible(), `Ribbon button ${label} not visible on Output`);
         }
-        return 'Geometry Doctor, Dog-bones, Kerf Offset, CNC / CAM, Cut List visible on Output';
+        for (const size of [{ width: 1280, height: 720 }, { width: 1920, height: 1080 }]) {
+          await page.setViewportSize(size);
+          await waitRaf(page);
+          const clipped = await page.locator('.cad-ribbon-strip').evaluate((strip) => {
+            const bounds = strip.getBoundingClientRect();
+            return [...strip.querySelectorAll('.ribbon-group-title, button')]
+              .filter((element) => {
+                const box = element.getBoundingClientRect();
+                return box.width === 0 || box.height === 0 || box.left < bounds.left - 1
+                  || box.right > bounds.left + strip.clientWidth + 1 || box.top < bounds.top - 1
+                  || box.bottom > bounds.top + strip.clientHeight + 1;
+              })
+              .map((element) => element.textContent.trim() || element.getAttribute('aria-label') || element.title);
+          });
+          assert(clipped.length === 0, `Output clips controls at ${size.width}×${size.height}: ${clipped.join(', ')}`);
+        }
+        await page.setViewportSize(viewport);
+        await waitRaf(page);
+        await capture('output-ribbon');
+        return 'All Output group titles and buttons fit at 1280×720 and 1920×1080';
       });
 
       // 2. GEOMDOCTOR — verb-first preview, Esc leaves the drawing untouched, Apply joins loose lines, removes the double
