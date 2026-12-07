@@ -78,6 +78,25 @@ export default {
     const viewport = { width: captureWidth, height: captureWidth === 1920 ? 1080 : captureWidth === 1280 ? 720 : 900 };
     const { page, context, guards } = await ctx.openWorkflowPage({ viewport });
 
+    const assertCommandFits = async () => {
+      await waitRaf(page);
+      const clipped = await page.evaluate(() => {
+        const viewport = document.querySelector('[data-testid="cad-viewport"]').getBoundingClientRect();
+        return [...document.querySelectorAll('.cli-prompt, .cli-opt-chip, .cli-input, .cli-history-toggle, .canvas-command-banner')]
+          .filter((element) => {
+            const box = element.getBoundingClientRect();
+            if (box.width === 0 || box.height === 0) return false;
+            const left = element.matches('.canvas-command-banner') ? viewport.left : 0;
+            const right = element.matches('.canvas-command-banner') ? viewport.right : innerWidth;
+            return box.left < left - 1 || box.right > right + 1
+              || element.scrollWidth > element.clientWidth + 1
+              || (element.matches('.cli-input') && box.width < 100);
+          })
+          .map((element) => element.textContent.trim() || element.className);
+      });
+      assert(clipped.length === 0, `Clipped command controls at ${viewport.width}px: ${clipped.join(' | ')}`);
+    };
+
     const capture = async (name) => {
       if (!captureDir) return;
       const dir = path.join(captureDir, String(viewport.width));
@@ -203,8 +222,20 @@ export default {
                 .map((element) => element.textContent.trim() || element.getAttribute('aria-label') || element.title);
             });
             assert(clipped.length === 0, `Output clips controls in ${language} at ${size.width}×${size.height}: ${clipped.join(', ')}`);
+            const feedback = await page.getByTestId('ribbon-feedback').boundingBox();
+            assert(feedback && feedback.x + feedback.width <= size.width + 1, `Feedback is clipped in ${language} at ${size.width}px`);
           }
         }
+        for (const label of ['Reparér geometri', 'Fræsehjørner', 'Snitkompensation', 'Skæreliste', 'Oprydning og opsætning', 'Enheder og skala']) {
+          assert(await page.locator('.cad-ribbon-strip').getByText(label, { exact: true }).isVisible(), `Danish Output label missing: ${label}`);
+        }
+        await page.setViewportSize(viewport);
+        await waitRaf(page);
+        await capture('output-ribbon-da');
+        await page.locator('.cad-ribbon-strip').getByRole('button', { name: 'CNC/CAM-studie', exact: true }).click();
+        assert(await page.getByRole('dialog', { name: 'CNC/CAM-studie' }).isVisible(), 'Danish CAM Studio title missing');
+        assert(await page.getByRole('button', { name: 'Simulér værktøjsbane', exact: true }).isVisible(), 'Danish simulation control missing');
+        await page.getByRole('button', { name: 'Luk dialog', exact: true }).click();
         await languageToggle.click();
         await page.setViewportSize(viewport);
         await waitRaf(page);
@@ -230,6 +261,7 @@ export default {
         await clickRibbonTab(page, 'Output');
         await clickRibbonTool(page, /^Geometry Doctor$/i);
         await waitPrompt(page, /GEOMDOCTOR \(the whole drawing\) will fix/);
+        await assertCommandFits();
         const plan = await promptText(page);
         assert(/join loose lines into 1 closed outline/i.test(plan) && /duplicate/i.test(plan), `Doctor plan unclear: ${plan}`);
         assert((await getActiveDoc(page)).entities.length === 6, 'Doctor changed the drawing before Apply (no preview-first)');
@@ -237,10 +269,11 @@ export default {
         await page.keyboard.press('Escape');
         await waitNoCommand(page);
         assert((await getActiveDoc(page)).entities.length === 6, 'Esc changed the drawing');
+        assert(await page.evaluate(() => window.__DESK2D_TEST__.getStateSummary().selectionIds.length === 0), 'Esc left Geometry Doctor preview objects selected');
 
-        await clearSelection();
         await snapshotScene();
         await clickRibbonTool(page, /^Geometry Doctor$/i);
+        await waitPrompt(page, /GEOMDOCTOR \(the whole drawing\) will fix/);
         await capture('geomdoctor-preview');
         await clickChip(page, /^Apply fixes$/i);
         await waitNoCommand(page);
@@ -281,6 +314,11 @@ export default {
         await waitRaf(page);
         const sel = await page.evaluate(() => window.__DESK2D_TEST__.getStateSummary().selectionIds.length);
         assert(sel === 5, `window should select the 5 loose lines, got ${sel} (box ${JSON.stringify([a, b])}, entities ${(await getActiveDoc(page)).entities.length})`);
+        await clickRibbonTool(page, /^Geometry Doctor$/i);
+        await waitPrompt(page, /GEOMDOCTOR \(5 selected objects\) will fix/);
+        await page.keyboard.press('Escape');
+        await waitNoCommand(page);
+        assert(await page.evaluate(() => window.__DESK2D_TEST__.getStateSummary().selectionIds.length === 5), 'Esc did not preserve the original Geometry Doctor selection');
         await clickRibbonTool(page, /^Geometry Doctor$/i);
         await waitPrompt(page, /GEOMDOCTOR \(5 selected objects\) will fix/);
         await clickChip(page, /^Apply fixes$/i);
@@ -368,6 +406,8 @@ export default {
         await zoomExtents();
         await clickRibbonTool(page, /^Cut List$/i);
         await waitPrompt(page, /No closed panels found/);
+        await assertCommandFits();
+        await capture('cutlist-open-outlines');
         await clickChip(page, /^Fix 4 open outlines/i);
         await waitPrompt(page, /GEOMDOCTOR .* will fix: .*join loose lines into 1 closed outline/);
         await clickChip(page, /^Apply fixes$/i);
@@ -399,8 +439,14 @@ export default {
         await clickWorld(80, 30); // pocket bottom edge
         await submitCli(page, '');
         await waitPrompt(page, /router bit diameter/);
+        await assertCommandFits();
+        await capture('dogbone-options');
         const chips = await page.locator('.cli-opt-chip').allInnerTexts();
         assert(chips.some((c) => /Every corner \(also outside/i.test(c)), `option chips do not explain "every corner": ${chips.join(' | ')}`);
+        await clickChip(page, /^T-bone style/);
+        await waitPrompt(page, /, T-bone,/);
+        await clickChip(page, /^Dog-bone style/);
+        await waitPrompt(page, /, dog-bone,/);
         await submitCli(page, '6');
         await waitNoCommand(page);
         const doc = await getActiveDoc(page);
@@ -442,9 +488,11 @@ export default {
         await page.keyboard.press('Escape');
         await waitNoCommand(page);
         assert(!(await getActiveDoc(page)).entities.some((e) => e.layer === 'CAM_KERF'), 'Esc at the kerf prompt made toolpaths');
+        await snapshotScene();
         await clickRibbonTool(page, /^Kerf Offset$/i);
         await waitPrompt(page, /KERFCOMP \(every part in the drawing\).*bit diameter/);
-        await snapshotScene();
+        await assertCommandFits();
+        await capture('kerf-options');
         await submitCli(page, '6');
         await waitNoCommand(page);
         await page.waitForFunction(() => window.__DESK2D_TEST__.getStateSummary().selectionIds.length === 2, null, { timeout: 3000 });

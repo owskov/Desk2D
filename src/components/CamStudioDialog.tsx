@@ -1,6 +1,6 @@
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { isBBoxValid, Point2D, pt } from '@geom/index';
-import { CadDocument, CadEntity, entityBBox, isEntityVisible } from '@core/index';
+import { CadDocument, CadEntity, entityBBox, isEntityVisible, type AppLanguage } from '@core/index';
 import { writeDxf } from '@dxf/index';
 import { exportDocumentToSvg } from '@export/index';
 import {
@@ -37,6 +37,7 @@ import {
  */
 export interface CamStudioDialogProps {
   doc: CadDocument;
+  uiLang?: AppLanguage;
   selectedIds: ReadonlySet<string>;
   onApplyDoc: (
     updater: (d: CadDocument) => CadDocument,
@@ -138,6 +139,7 @@ const swatch = (color: string, dashed = false): React.CSSProperties => ({
 
 export const CamStudioDialog: React.FC<CamStudioDialogProps> = ({
   doc,
+  uiLang = 'en',
   selectedIds,
   onApplyDoc,
   onDownloadText,
@@ -147,6 +149,7 @@ export const CamStudioDialog: React.FC<CamStudioDialogProps> = ({
   onOpenNesting,
   onClose,
 }) => {
+  const tr = (en: string, da: string) => uiLang === 'da' ? da : en;
   const units = doc.settings.units;
   const toDocUnits = (mm: number) => Number((mm / UNIT_TO_MM[units]).toPrecision(4));
   const initialCam = useMemo(() => getDefaultCamParamsForUnits(units), []); // eslint-disable-line react-hooks/exhaustive-deps
@@ -713,12 +716,13 @@ export const CamStudioDialog: React.FC<CamStudioDialogProps> = ({
       >
         <div className="modal-header">
           <div style={{ minWidth: 0 }}>
-            <h3 id="cam-studio-title" style={{ margin: 0 }}>CNC / CAM Studio</h3>
+            <h3 id="cam-studio-title" style={{ margin: 0 }}>{tr('CNC / CAM Studio', 'CNC/CAM-studie')}</h3>
             <span style={{ fontSize: 11.5, color: 'var(--text-dim)' }}>
-              Prepare parts for a CNC router, laser or plasma cutter. Work through the steps in order; G-code (step 4) is for routers.
+              {tr('Prepare parts for a CNC router, laser or plasma cutter. Work through the steps in order; G-code (step 4) is for routers.',
+                'Klargør emner til CNC-fræser, laser eller plasma. Følg trinnene i rækkefølge. G-kode i trin 4 er til fræsere.')}
             </span>
           </div>
-          <button type="button" className="icon-btn" onClick={onClose} aria-label="Close dialog" title="Close (Esc) — your settings are kept">✕</button>
+          <button type="button" className="icon-btn" onClick={onClose} aria-label={tr('Close dialog', 'Luk dialog')} title={tr('Close (Esc) — your settings are kept', 'Luk med Esc. Indstillingerne gemmes.')}>✕</button>
         </div>
 
         <div className="modal-body" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
@@ -728,7 +732,7 @@ export const CamStudioDialog: React.FC<CamStudioDialogProps> = ({
             style={{ fontSize: 12, padding: '8px 10px', borderRadius: 6, border: '1px solid var(--border)', display: 'flex', flexDirection: 'column', gap: 6, color: 'var(--text-main)' }}
           >
             <div style={{ display: 'flex', gap: 14, flexWrap: 'wrap', alignItems: 'center' }}>
-              <strong>Cut:</strong>
+              <strong>{tr('Cut:', 'Skær:')}</strong>
               <label className="check-inline" style={{ display: 'inline-flex', flexDirection: 'row', gap: 4, fontSize: 12, color: 'var(--text-main)' }}>
                 <input
                   type="radio"
@@ -738,11 +742,11 @@ export const CamStudioDialog: React.FC<CamStudioDialogProps> = ({
                   disabled={!hasSelection}
                   onChange={() => setScopeMode('selection')}
                 />
-                Selection ({scopeData.selParts.length} outline(s){scopeData.selOpen.length > 0 ? `, ${scopeData.selOpen.length} open path(s)` : ''})
+                {tr('Selection', 'Markering')} ({scopeData.selParts.length} {tr('outline(s)', 'omrids')}{scopeData.selOpen.length > 0 ? `, ${scopeData.selOpen.length} ${tr('open path(s)', 'åbne baner')}` : ''})
               </label>
               <label className="check-inline" style={{ display: 'inline-flex', flexDirection: 'row', gap: 4, fontSize: 12, color: 'var(--text-main)' }}>
                 <input type="radio" name="cam-scope" data-testid="cam-scope-all" checked={effectiveMode === 'all'} onChange={() => setScopeMode('all')} />
-                All parts in the drawing ({scopeData.allParts.length})
+                {tr('All parts in the drawing', 'Alle emner i tegningen')} ({scopeData.allParts.length})
               </label>
             </div>
             <div>
@@ -757,14 +761,14 @@ export const CamStudioDialog: React.FC<CamStudioDialogProps> = ({
                 <>The selection holds {pointIds.length} drill point(s) — they are drilled with the {camDrill} cycle. </>
               )}
               {effectiveMode === 'selection' && scopeData.addedHoles > 0 && <>The {scopeData.addedHoles} hole(s) inside the selected parts are included. </>}
-              <strong>{partIds.length - holeCount}</strong> part outline(s){holeCount > 0 ? <> + <strong>{holeCount}</strong> hole(s)</> : null}
+              <strong>{partIds.length - holeCount}</strong> {tr('part outline(s)', 'emneomrids')}{holeCount > 0 ? <> + <strong>{holeCount}</strong> {tr('hole(s)', 'huller')}</> : null}
               {kerfCount > 0 ? (
                 <>
-                  {' '}· <strong>{kerfCount}</strong> cut on their kerf toolpath (layer {CAM_KERF_LAYER})
-                  {onLineCount > 0 ? <>, {onLineCount} on the line</> : null}
+                  {' '}· <strong>{kerfCount}</strong> {tr('cut on their kerf toolpath (layer', 'skæres langs kompenserede baner (lag')} {CAM_KERF_LAYER})
+                  {onLineCount > 0 ? <>, {onLineCount} {tr('on the line', 'på linjen')}</> : null}
                 </>
               ) : staleKerf.length === 0 && !kerfMode ? (
-                <> · cut on the line (no kerf toolpaths yet — step 3)</>
+                <> · {tr('cut on the line (no kerf toolpaths yet — step 3)', 'skæres på linjen (lav kompenserede baner i trin 3)')}</>
               ) : null}
               .
               {borders.length > 0 && (
@@ -779,7 +783,7 @@ export const CamStudioDialog: React.FC<CamStudioDialogProps> = ({
                     borderInfo.map((b, i) =>
                       b.locked ? null : (
                         <button key={b.id} type="button" className="mini-btn" data-testid={`cam-border-move-${i}`} onClick={() => moveBordersToDefpoints([b.id])}>
-                          Move {b.size} {b.at}
+                          {tr('Move', 'Flyt')} {b.size} {b.at}
                         </button>
                       ),
                     )}{' '}
@@ -787,9 +791,9 @@ export const CamStudioDialog: React.FC<CamStudioDialogProps> = ({
                     <button type="button" className="mini-btn" data-testid="cam-border-to-defpoints" onClick={() => moveBordersToDefpoints(movableBorders)}>
                       {movableBorders.length === 1
                         ? borderInfo.length === 1
-                          ? 'Move border to DEFPOINTS (never cut)'
-                          : `Move ${firstMovable!.size} ${firstMovable!.at} to DEFPOINTS (never cut)`
-                        : `Move all ${movableBorders.length} to DEFPOINTS (never cut)`}
+                          ? tr('Move border to DEFPOINTS (never cut)', 'Flyt rammen til DEFPOINTS (skæres aldrig)')
+                          : tr(`Move ${firstMovable!.size} ${firstMovable!.at} to DEFPOINTS (never cut)`, `Flyt ${firstMovable!.size} ${firstMovable!.at} til DEFPOINTS (skæres aldrig)`)
+                        : tr(`Move all ${movableBorders.length} to DEFPOINTS (never cut)`, `Flyt alle ${movableBorders.length} til DEFPOINTS (skæres aldrig)`)}
                     </button>
                   )}
                   {borderInfo.some((b) => b.locked) && (
@@ -813,7 +817,7 @@ export const CamStudioDialog: React.FC<CamStudioDialogProps> = ({
                 <>
                   {' '}
                   <button type="button" className="mini-btn" data-testid="cam-show-interference" onClick={() => showOnCanvas(interference)}>
-                    Show the clashing parts on the canvas
+                    {tr('Show the clashing parts on the canvas', 'Vis emner, der støder sammen, på tegningen')}
                   </button>
                 </>
               )}
@@ -842,51 +846,53 @@ export const CamStudioDialog: React.FC<CamStudioDialogProps> = ({
 
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(290px, 1fr))', gap: 10 }}>
             <section style={stepCard} aria-labelledby="cam-step-1">
-              <h4 id="cam-step-1" style={stepHead}><span style={stepNum}>1</span>Clean geometry</h4>
+              <h4 id="cam-step-1" style={stepHead}><span style={stepNum}>1</span>{tr('Clean geometry', 'Reparér geometri')}</h4>
               <p style={hint}>
-                Joins loose lines into closed outlines, closes tiny gaps and removes duplicate and zero-length lines, so every part is one closed
-                outline. You see a preview and confirm before anything changes.
+                {tr('Joins loose lines into closed outlines, closes tiny gaps and removes duplicate and zero-length lines, so every part is one closed outline. You see a preview and confirm before anything changes.',
+                  'Samler løse linjer til lukkede omrids, lukker små gab og fjerner dubletter og linjer med længde nul. Se og godkend ændringerne, før de anvendes.')}
               </p>
               <div style={btnRow}>
                 <button type="button" data-autofocus className="mini-btn" data-testid="cam-run-geomdoctor" onClick={() => runCanvasCommand('GEOMDOCTOR')}>
-                  Run Geometry Doctor…
+                  {tr('Run Geometry Doctor…', 'Reparér geometri…')}
                 </button>
               </div>
             </section>
 
             <section style={stepCard} aria-labelledby="cam-step-2">
               <h4 id="cam-step-2" style={stepHead}>
-                <span style={stepNum}>2</span>Dog-bone corners <span style={{ fontWeight: 400, fontSize: 11, color: 'var(--text-dim)' }}>(router only)</span>
+                <span style={stepNum}>2</span>{tr('Dog-bone corners', 'Fræsehjørner')} <span style={{ fontWeight: 400, fontSize: 11, color: 'var(--text-dim)' }}>{tr('(router only)', '(kun fræser)')}</span>
               </h4>
               <p style={hint}>
-                A round bit cannot cut sharp inside corners. Dog-bones add a small round relief so square tabs and slots fit. Do this before
-                the kerf step. Skip it for laser and plasma.
+                {tr('A round bit cannot cut sharp inside corners. Dog-bones add a small round relief so square tabs and slots fit. Do this before the kerf step. Skip it for laser and plasma.',
+                  'En rund fræser kan ikke skære skarpe indvendige hjørner. Fræs en lille rund frigang, så firkantede tappe passer. Gør det før snitkompensation. Spring trinnet over ved laser og plasma.')}
               </p>
               <div style={btnRow}>
                 <button type="button" className="mini-btn" data-testid="cam-run-dogbone" onClick={() => runCanvasCommand('DOGBONE')}>
-                  Add Dog-bones…
+                  {tr('Add Dog-bones…', 'Tilføj fræsehjørner…')}
                 </button>
               </div>
             </section>
 
             <section style={stepCard} aria-labelledby="cam-step-3">
-              <h4 id="cam-step-3" style={stepHead}><span style={stepNum}>3</span>Kerf toolpaths</h4>
+              <h4 id="cam-step-3" style={stepHead}><span style={stepNum}>3</span>{tr('Kerf toolpaths', 'Snitkompensation')}</h4>
               <p style={hint}>
-                The cutter removes a strip of material (the kerf). Offset toolpaths keep parts true to size: outer outlines +½ kerf, holes −½ kerf.
-                They go on layer {CAM_KERF_LAYER}; your outlines stay unchanged and applying again replaces them.
+                {tr('The cutter removes a strip of material (the kerf). Offset toolpaths keep parts true to size: outer outlines +½ kerf, holes −½ kerf.',
+                  'Værktøjet fjerner en stribe materiale. Kompensér med en halv snitbredde udad på omrids og indad i huller, så målene bevares.')}
+                {' '}{tr(`Toolpaths go on ${CAM_KERF_LAYER}. Reapplying replaces the toolpaths and keeps your outlines.`,
+                  `Banerne lægges på ${CAM_KERF_LAYER}. Genberegning erstatter banerne og bevarer omridsene.`)}
               </p>
               <div style={fieldGrid}>
                 <label style={field}>
-                  Cutter
+                  {tr('Cutter', 'Værktøj')}
                   <select style={control} value={cutter} onChange={(e) => setCutter(e.target.value as CutterChoice)}>
-                    <option value="tool">Router: step 4 bit Ø{toDocUnits(tool.diameterMm)} {units}</option>
+                    <option value="tool">{tr('Router: step 4 bit', 'Fræser fra trin 4')} Ø{toDocUnits(tool.diameterMm)} {units}</option>
                     <option value="laser">Laser ({laserKerf} {units})</option>
                     <option value="plasma">Plasma ({plasmaKerf} {units})</option>
-                    <option value="custom">Custom width</option>
+                    <option value="custom">{tr('Custom width', 'Egen snitbredde')}</option>
                   </select>
                 </label>
                 <label style={field}>
-                  Kerf ({units})
+                  {tr('Kerf', 'Snitbredde')} ({units})
                   <input
                     style={control}
                     type="number"
@@ -894,30 +900,30 @@ export const CamStudioDialog: React.FC<CamStudioDialogProps> = ({
                     min={0}
                     value={kerfW}
                     disabled={cutter !== 'custom'}
-                    title={cutter === 'tool' ? 'For a router the kerf is the bit diameter — change the bit in step 4.' : undefined}
+                    title={cutter === 'tool' ? tr('For a router the kerf is the bit diameter — change the bit in step 4.', 'Ved fræsning er snitbredden værktøjets diameter. Skift værktøj i trin 4.') : undefined}
                     onChange={(e) => setCustomKerf(Number(e.target.value))}
                   />
                 </label>
               </div>
               {fileBlocker !== null && (
                 <p style={{ ...hint, color: 'var(--text-main)' }} data-testid="cam-kerf-mismatch">
-                  ⚠ {fileBlocker} Apply again to update them.
+                  ⚠ {fileBlocker} {tr('Apply again to update them.', 'Beregn banerne igen for at opdatere dem.')}
                 </p>
               )}
               <div style={btnRow}>
                 <button type="button" className="mini-btn" data-testid="cam-apply-kerf" onClick={() => applyKerf()}>
-                  Apply Kerf Offset
+                  {tr('Apply Kerf Offset', 'Beregn kompenserede baner')}
                 </button>
               </div>
             </section>
 
             <section style={{ ...stepCard, gridColumn: '1 / -1' }} aria-labelledby="cam-step-4">
               <h4 id="cam-step-4" style={stepHead}>
-                <span style={stepNum}>4</span>Router G-code <span style={{ fontWeight: 400, fontSize: 11, color: 'var(--text-dim)' }}>({camGcodeUnit === 'in' ? 'G20 inch' : 'G21 mm'})</span>
+                <span style={stepNum}>4</span>{tr('Router G-code', 'G-kode til fræser')} <span style={{ fontWeight: 400, fontSize: 11, color: 'var(--text-dim)' }}>({camGcodeUnit === 'in' ? tr('G20 inch', 'G20 tommer') : 'G21 mm'})</span>
               </h4>
               <div style={fieldGrid}>
                 <label style={field}>
-                  Bit
+                  {tr('Bit', 'Fræseværktøj')}
                   <select
                     style={control}
                     value={camToolId}
@@ -932,7 +938,7 @@ export const CamStudioDialog: React.FC<CamStudioDialogProps> = ({
                   </select>
                 </label>
                 <label style={field}>
-                  Machine (post-processor)
+                  {tr('Machine (post-processor)', 'Maskine (postprocessor)')}
                   <select
                     style={control}
                     value={camPost}
@@ -942,61 +948,62 @@ export const CamStudioDialog: React.FC<CamStudioDialogProps> = ({
                       if (next === 'grbl' || next === 'marlin') setCamComp('none');
                     }}
                   >
-                    <option value="grbl">GRBL (most hobby routers)</option>
+                    <option value="grbl">{tr('GRBL (most hobby routers)', 'GRBL (de fleste hobbyfræsere)')}</option>
                     <option value="linuxcnc">LinuxCNC</option>
                     <option value="mach3">Mach3 / Mach4</option>
                     <option value="fanuc">Fanuc</option>
                     <option value="marlin">Marlin</option>
                   </select>
                 </label>
-                <label style={field} title={`To cut through: material thickness + about ${camGcodeUnit === 'in' ? '0.01 in' : '0.3 mm'}`}>
-                  Cut depth ({camGcodeUnit})
+                <label style={field} title={`${tr('To cut through: material thickness + about', 'Ved gennemskæring: materialetykkelse plus ca.')} ${camGcodeUnit === 'in' ? tr('0.01 in', '0,01 in') : tr('0.3 mm', '0,3 mm')}`}>
+                  {tr('Cut depth', 'Skæredybde')} ({camGcodeUnit})
                   <input style={control} type="number" min={0} step={camGcodeUnit === 'in' ? '0.025' : '0.5'} value={cutDepth} onChange={(e) => setCutDepth(Number(e.target.value))} />
                 </label>
-                <label style={field}>Depth per pass ({camGcodeUnit})<input style={control} type="number" min={0} step={camGcodeUnit === 'in' ? '0.01' : '0.25'} value={stepDown} onChange={(e) => setStepDown(Number(e.target.value))} /></label>
-                <label style={field}>Feed F ({camGcodeUnit}/min)<input style={control} type="number" min={1} step={camGcodeUnit === 'in' ? '5' : '50'} value={feedRate} onChange={(e) => setFeedRate(Number(e.target.value))} /></label>
-                <label style={field}>Spindle S (rpm)<input style={control} type="number" min={0} step={500} value={spindleRpm} data-testid="cam-spindle" onChange={(e) => setSpindleRpm(Math.max(0, Number(e.target.value) || 0))} /></label>
+                <label style={field}>{tr('Depth per pass', 'Dybde pr. gennemløb')} ({camGcodeUnit})<input style={control} type="number" min={0} step={camGcodeUnit === 'in' ? '0.01' : '0.25'} value={stepDown} onChange={(e) => setStepDown(Number(e.target.value))} /></label>
+                <label style={field}>{tr('Feed F', 'Fremføring F')} ({camGcodeUnit}/min)<input style={control} type="number" min={1} step={camGcodeUnit === 'in' ? '5' : '50'} value={feedRate} onChange={(e) => setFeedRate(Number(e.target.value))} /></label>
+                <label style={field}>{tr('Spindle S (rpm)', 'Spindel S (omdr./min.)')}<input style={control} type="number" min={0} step={500} value={spindleRpm} data-testid="cam-spindle" onChange={(e) => setSpindleRpm(Math.max(0, Number(e.target.value) || 0))} /></label>
                 <label style={field}>
-                  Holding tabs per part
+                  {tr('Holding tabs per part', 'Holdetappe pr. emne')}
                   <input style={control} type="number" min={0} max={16} step={1} value={holdingTabs} onChange={(e) => setHoldingTabs(Math.min(16, Math.max(0, Math.floor(Number(e.target.value) || 0))))} />
                 </label>
               </div>
               <p style={hint}>
-                To cut through, set the cut depth to the material thickness + about {camGcodeUnit === 'in' ? '0.01 in' : '0.3 mm'}. Feed and spindle start from
-                the bit's recommended values. Holding tabs keep parts attached to the sheet (0 = off).
+                {tr('To cut through, set the cut depth to the material thickness + about', 'Ved gennemskæring sættes dybden til materialetykkelsen plus ca.')} {camGcodeUnit === 'in' ? tr('0.01 in', '0,01 in') : tr('0.3 mm', '0,3 mm')}.
+                {' '}{tr("Feed and spindle start from the bit's recommended values. Holding tabs keep parts attached to the sheet (0 = off).",
+                  'Fremføring og spindelhastighed starter ved værktøjets anbefalede værdier. Holdetappe holder emnerne fast i pladen (0 = slået fra).')}
               </p>
               <p style={hint}>
-                <strong>Laser or plasma?</strong> After step 3, export only the cut paths as{' '}
-                <button type="button" className="mini-btn" data-testid="cam-export-dxf" onClick={() => exportCutFile('dxf')}>DXF</button>{' '}or{' '}
-                <button type="button" className="mini-btn" data-testid="cam-export-svg" onClick={() => exportCutFile('svg')}>SVG</button> for your
-                cutter's software.
+                <strong>{tr('Laser or plasma?', 'Laser eller plasma?')}</strong> {tr('After step 3, export only the cut paths as', 'Efter trin 3 kan du eksportere selve skærebanerne som')}{' '}
+                <button type="button" className="mini-btn" data-testid="cam-export-dxf" onClick={() => exportCutFile('dxf')}>DXF</button>{' '}{tr('or', 'eller')}{' '}
+                <button type="button" className="mini-btn" data-testid="cam-export-svg" onClick={() => exportCutFile('svg')}>SVG</button> {tr("for your cutter's software.", 'til maskinens program.')}
               </p>
               <details>
-                <summary style={{ fontSize: 12, cursor: 'pointer', color: 'var(--text-main)' }}>Advanced: arcs, open paths, radius compensation &amp; drilling</summary>
+                <summary style={{ fontSize: 12, cursor: 'pointer', color: 'var(--text-main)' }}>{tr('Advanced: arcs, open paths, radius compensation & drilling', 'Avanceret: buer, åbne baner, radiuskompensation og boring')}</summary>
                 <div style={{ display: 'flex', flexDirection: 'column', gap: 6, marginTop: 8 }}>
                   <label className="check-inline" style={{ display: 'flex', flexDirection: 'row', gap: 6, fontSize: 12 }}>
                     <input type="checkbox" checked={arcs} onChange={(e) => setArcs(e.target.checked)} data-testid="cam-arcs" />
-                    Write curves as G2/G3 arcs (smoother, smaller files — recommended)
+                    {tr('Write curves as G2/G3 arcs (smoother, smaller files — recommended)', 'Skriv kurver som G2/G3-buer (jævnere bevægelse og mindre filer)')}
                   </label>
                   <label className="check-inline" style={{ display: 'flex', flexDirection: 'row', gap: 6, fontSize: 12 }}>
                     <input type="checkbox" checked={includeOpen} onChange={(e) => setIncludeOpen(e.target.checked)} data-testid="cam-include-open" />
-                    Also cut open paths on the line in "All parts" (engrave / score — no kerf offset, no tabs; selected open paths are always cut)
+                    {tr('Also cut open paths on the line in "All parts" (engrave / score — no kerf offset, no tabs; selected open paths are always cut)',
+                      'Skær også åbne baner på linjen under alle emner. Brug det til gravering eller ridsning uden kompensation eller holdetappe. Markerede åbne baner medtages altid.')}
                   </label>
                   <div style={fieldGrid}>
                     <label style={field}>
-                      Radius compensation
+                      {tr('Radius compensation', 'Radiuskompensation')}
                       <select style={control} value={camComp} onChange={(e) => setCamComp(e.target.value as CamCutterComp)}>
-                        <option value="none">None — cut on the path (use step 3)</option>
-                        <option value="G41" disabled={!compSupported}>G41 (left){compSupported ? '' : ' — not on GRBL/Marlin'}</option>
-                        <option value="G42" disabled={!compSupported}>G42 (right){compSupported ? '' : ' — not on GRBL/Marlin'}</option>
+                        <option value="none">{tr('None — cut on the path (use step 3)', 'Ingen — skær langs banen (brug trin 3)')}</option>
+                        <option value="G41" disabled={!compSupported}>{tr('G41 (left)', 'G41 (venstre)')}{compSupported ? '' : tr(' — not on GRBL/Marlin', ' — understøttes ikke af GRBL/Marlin')}</option>
+                        <option value="G42" disabled={!compSupported}>{tr('G42 (right)', 'G42 (højre)')}{compSupported ? '' : tr(' — not on GRBL/Marlin', ' — understøttes ikke af GRBL/Marlin')}</option>
                       </select>
                     </label>
                     <label style={field}>
-                      Drill cycle (points + round holes the bit size, ±0.5 %)
+                      {tr('Drill cycle (points + round holes the bit size, ±0.5 %)', 'Borecyklus (punkter og runde huller med borets diameter, ±0,5 %)')}
                       <select style={control} value={camDrill} onChange={(e) => setCamDrill(e.target.value as CamDrillCycle)}>
-                        <option value="none">None</option>
-                        <option value="G81">G81 (standard drill)</option>
-                        <option value="G83">G83 (peck drill)</option>
+                        <option value="none">{tr('None', 'Ingen')}</option>
+                        <option value="G81">{tr('G81 (standard drill)', 'G81 (standardboring)')}</option>
+                        <option value="G83">{tr('G83 (peck drill)', 'G83 (trinvis boring)')}</option>
                       </select>
                     </label>
                   </div>
@@ -1015,11 +1022,11 @@ export const CamStudioDialog: React.FC<CamStudioDialogProps> = ({
                         applyKerf(toolDiaDoc);
                       }}
                     >
-                      Re-apply step 3 for the Ø{toolDiaDoc} {units} bit
+                      {tr(`Re-apply step 3 for the Ø${toolDiaDoc} ${units} bit`, `Beregn trin 3 igen for fræser Ø${toolDiaDoc} ${units}`)}
                     </button>
                   ) : (
                     <button type="button" className="mini-btn" data-testid="cam-comp-off" onClick={() => setCamComp('none')}>
-                      Set radius compensation to None
+                      {tr('Set radius compensation to None', 'Slå radiuskompensation fra')}
                     </button>
                   )}
                 </div>
@@ -1036,16 +1043,16 @@ export const CamStudioDialog: React.FC<CamStudioDialogProps> = ({
                       applyKerf(toolDiaDoc);
                     }}
                   >
-                    Make Ø{toolDiaDoc} {units} kerf toolpaths
+                    {tr(`Make Ø${toolDiaDoc} ${units} kerf toolpaths`, `Beregn baner for Ø${toolDiaDoc} ${units}`)}
                   </button>
                 </div>
               )}
               <div style={btnRow}>
                 <button type="button" className="mini-btn" data-testid="cam-simulate" onClick={simulate}>
-                  Simulate Toolpath
+                  {tr('Simulate Toolpath', 'Simulér værktøjsbane')}
                 </button>
                 <button type="button" className="mini-btn accent" data-testid="cam-export-gcode" onClick={exportGcode}>
-                  Export G-code (.nc)
+                  {tr('Export G-code (.nc)', 'Eksportér G-kode (.nc)')}
                 </button>
               </div>
               {camMsg && (
@@ -1065,24 +1072,25 @@ export const CamStudioDialog: React.FC<CamStudioDialogProps> = ({
               <div ref={previewRef} data-testid="cam-toolpath-preview" style={{ border: '1px solid var(--border-bright)', borderRadius: 8, padding: 8, background: 'var(--bg-panel-alt)' }}>
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap', fontSize: 12, marginBottom: 6, color: 'var(--text-main)' }}>
                   <span>
-                    <strong>Toolpath preview</strong> — <span style={swatch('var(--accent)')} />cut · <span style={swatch('var(--amber)', true)} />rapid move ·{' '}
-                    <span style={{ ...swatch('var(--green)'), width: 8, height: 8, borderTop: 'none', borderRadius: 4, background: 'var(--green)' }} />drill. Scroll to zoom, drag to pan.
+                    <strong>{tr('Toolpath preview', 'Visning af værktøjsbane')}</strong> — <span style={swatch('var(--accent)')} />{tr('cut', 'snit')} · <span style={swatch('var(--amber)', true)} />{tr('rapid move', 'hurtig bevægelse')} ·{' '}
+                    <span style={{ ...swatch('var(--green)'), width: 8, height: 8, borderTop: 'none', borderRadius: 4, background: 'var(--green)' }} />{tr('drill. Scroll to zoom, drag to pan.', 'boring. Rul for at zoome, og træk for at flytte visningen.')}
                   </span>
                   <span style={{ display: 'flex', gap: 6 }}>
-                    <button type="button" className="mini-btn" aria-label="Zoom in" onClick={() => zoomBy(1 / 1.5)}>＋</button>
-                    <button type="button" className="mini-btn" aria-label="Zoom out" onClick={() => zoomBy(1.5)}>－</button>
-                    <button type="button" className="mini-btn" onClick={() => setView(null)}>Fit</button>
+                    <button type="button" className="mini-btn" aria-label={tr('Zoom in', 'Zoom ind')} onClick={() => zoomBy(1 / 1.5)}>＋</button>
+                    <button type="button" className="mini-btn" aria-label={tr('Zoom out', 'Zoom ud')} onClick={() => zoomBy(1.5)}>－</button>
+                    <button type="button" className="mini-btn" onClick={() => setView(null)}>{tr('Fit', 'Vis alt')}</button>
                   </span>
                 </div>
                 {simStale && (
                   <p data-testid="cam-sim-stale" style={{ ...hint, color: 'var(--text-main)', marginBottom: 6 }}>
-                    ⚠ Settings or drawing changed since this preview — press Simulate again (Export always uses the current settings).
+                    {tr('⚠ Settings or drawing changed since this preview — press Simulate again (Export always uses the current settings).',
+                      '⚠ Indstillingerne eller tegningen er ændret. Simulér igen. Eksport bruger altid de aktuelle indstillinger.')}
                   </p>
                 )}
                 <svg
                   ref={svgRef}
                   role="img"
-                  aria-label="Simulated 2D toolpath"
+                  aria-label={tr('Simulated 2D toolpath', 'Simuleret værktøjsbane i 2D')}
                   viewBox={`${curView.cx - halfW} ${-curView.cy - halfH} ${halfW * 2} ${halfH * 2}`}
                   preserveAspectRatio="xMidYMid meet"
                   style={{
@@ -1135,10 +1143,10 @@ export const CamStudioDialog: React.FC<CamStudioDialogProps> = ({
                 </svg>
                 <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: 6, fontSize: 12, color: 'var(--text-main)' }}>
                   <label className="check-inline" style={{ display: 'flex', flexDirection: 'row', alignItems: 'center', gap: 6, flex: 1 }}>
-                    Replay
+                    {tr('Replay', 'Afspilning')}
                     <input
                       type="range"
-                      aria-label="Simulation step"
+                      aria-label={tr('Simulation step', 'Simuleringstrin')}
                       min={1}
                       max={sim.segments.length}
                       value={Math.min(camSimStep, sim.segments.length)}
@@ -1147,12 +1155,13 @@ export const CamStudioDialog: React.FC<CamStudioDialogProps> = ({
                     />
                   </label>
                   <span>
-                    move {Math.min(camSimStep, sim.segments.length)}/{sim.segments.length}
+                    {tr('move', 'bevægelse')} {Math.min(camSimStep, sim.segments.length)}/{sim.segments.length}
                   </span>
                 </div>
                 <p data-testid="cam-time-estimate" style={{ ...hint, marginTop: 6 }}>
-                  Estimated machine time ≈ <strong>{formatMachineTime(sim.estimatedTimeSec)}</strong> — cutting at the feed rate plus rapid moves; it
-                  ignores acceleration, tool changes and spindle start, so the real job usually takes a little longer.
+                  {tr('Estimated machine time', 'Estimeret maskintid')} ≈ <strong>{formatMachineTime(sim.estimatedTimeSec)}</strong>
+                  {tr(' — cutting at the feed rate plus rapid moves; it ignores acceleration, tool changes and spindle start, so the real job usually takes a little longer.',
+                    ' — snittid ved den valgte fremføring plus hurtige bevægelser. Acceleration, værktøjsskift og spindelstart gør normalt arbejdet lidt længere.')}
                 </p>
               </div>
             );
@@ -1160,7 +1169,7 @@ export const CamStudioDialog: React.FC<CamStudioDialogProps> = ({
 
           <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', fontSize: 11.5, color: 'var(--text-dim)' }}>
             <span style={{ display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap' }}>
-              Also: <button type="button" className="mini-btn" onClick={() => runCanvasCommand('CUTLIST')}>Cut List…</button>
+              {tr('Also:', 'Også:')} <button type="button" className="mini-btn" onClick={() => runCanvasCommand('CUTLIST')}>{tr('Cut List…', 'Skæreliste…')}</button>
               {onOpenNesting && (
                 <button
                   type="button"
@@ -1183,7 +1192,7 @@ export const CamStudioDialog: React.FC<CamStudioDialogProps> = ({
                   zoomTo(partIds);
                 }}
               >
-                Close &amp; show parts
+                {tr('Close & show parts', 'Luk og vis emner')}
               </button>
             )}
           </div>

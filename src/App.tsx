@@ -7128,6 +7128,7 @@ export const App: React.FC = () => {
       {dialog === 'camStudio' && (
         <CamStudioDialog
           doc={doc}
+          uiLang={uiLang}
           selectedIds={selectedIds}
           onApplyDoc={(updater, logMsg, nextSel, onOutcome) => {
             commitDocChange(updater, true, {

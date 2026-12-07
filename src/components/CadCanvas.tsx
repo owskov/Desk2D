@@ -602,11 +602,17 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
   useEffect(() => {
     const el = containerRef.current;
     if (!el) return;
+    let windowWidth = window.innerWidth;
+    let windowHeight = window.innerHeight;
     const update = () => {
       const rect = el.getBoundingClientRect();
       const next = { width: Math.max(100, Math.floor(rect.width)), height: Math.max(100, Math.floor(rect.height)) };
       const prev = prevSizeRef.current;
-      if (prev && (Math.abs(next.width - prev.width) > 4 || Math.abs(next.height - prev.height) > 4)) {
+      const windowResized = windowWidth !== window.innerWidth || windowHeight !== window.innerHeight;
+      windowWidth = window.innerWidth;
+      windowHeight = window.innerHeight;
+      // The command bar can grow while options wrap. Keep the zoom when only the dock height changes.
+      if (prev && (Math.abs(next.width - prev.width) > 4 || (windowResized && Math.abs(next.height - prev.height) > 4))) {
         const scale = Math.min(next.width / prev.width, next.height / prev.height);
         if (Number.isFinite(scale) && scale > 0.2 && scale < 5 && Math.abs(scale - 1) > 0.01) {
           const cur = camRef.current;

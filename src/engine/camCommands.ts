@@ -122,7 +122,7 @@ function startGeometryDoctor(
       name: 'GEOMDOCTOR',
       step: 0,
       mode: 'CONFIRM',
-      prompt: `GEOMDOCTOR (${where}) will fix: ${doctorPlan(report)} Highlighted = affected, dashed = result. Apply? [Apply/Cancel] <Apply>:`,
+      prompt: `GEOMDOCTOR (${where}) will fix: ${doctorPlan(report)} Red dashed lines are removed; the preview shows the repaired outlines. Apply? [Apply/Cancel] <Apply>:`,
       options: [
         { label: 'Apply fixes', keyword: 'APPLY' },
         { label: 'Cancel', keyword: 'CANCEL' },
@@ -131,7 +131,6 @@ function startGeometryDoctor(
       entityIds: scopeIds ?? [],
       ...(then ? { pendingText: `${then}|${thenScope ? thenScope.join(',') : '*'}` } : {}),
     },
-    selection: new Set([...report.changedIds.filter((id) => doc.entities.some((e) => e.id === id)), ...report.removedIds]),
     logs: [`GEOMDOCTOR preview (nothing changed yet): ${doctorPlan(report)}`],
   };
 }
@@ -139,7 +138,7 @@ function startGeometryDoctor(
 function handleGeometryDoctorInput(state: ActiveCommandState, up: string, doc: CadDocument): CommandActionResult {
   const scopeIds = scopeOf(state);
   if (up === 'CANCEL' || up === 'C' || up === 'N' || up === 'NO') {
-    return { nextState: null, selection: new Set(scopeIds ?? []), logs: ['GEOMDOCTOR: Cancelled — drawing unchanged.'] };
+    return { nextState: null, logs: ['GEOMDOCTOR: Cancelled — drawing unchanged.'] };
   }
   if (up !== '' && up !== 'APPLY' && up !== 'A' && up !== 'Y' && up !== 'YES') {
     return { nextState: state, logs: ['GEOMDOCTOR: Type Apply (or press Enter) to fix, or Cancel.'] };
