@@ -47,6 +47,7 @@ import {
   cloneEntity,
   createId,
   detectEnclosedLoops,
+  entityBBox,
   entityToPrimitives,
   joinEntities,
   makeBaseProps,
@@ -1093,39 +1094,82 @@ export function updateAssociativeArray(
     return { doc, itemCount: members.length, error: 'The path curve of this array was erased, so it cannot be rebuilt. Nothing was changed — undo the erase, or use Array again on the objects to make a new array.' };
   }
   // Sources are identified by the ids stored when the array was made (draw order can change). Older arrays
-  // without stored ids are only safe when a single object is left (it must be the source).
-  const ids = oldMeta.sourceIds;
+  // without stored ids (single-source arrays from the released app): find the one member whose regenerated
+  // copies land exactly on all the other members; anything else is refused.
+  const ids = oldMeta.sourceIds ?? inferLegacyArraySource(members);
   const byId = new Map(members.map((e) => [e.id, e]));
-  if (ids ? ids.length === 0 || !ids.every((id) => byId.has(id)) : members.length !== 1) {
+  if (!ids || ids.length === 0 || !ids.every((id) => byId.has(id))) {
     return {
       doc,
       itemCount: members.length,
-      error: ids
+      error: oldMeta.sourceIds
         ? 'The original object(s) of this array were erased, so it cannot be rebuilt safely. Nothing was changed — undo the erase, or use Array again on the objects to make a new array.'
-        : 'This array was made by an older version that did not record its original objects, so it cannot be rebuilt safely. Nothing was changed — use Array again on the objects to make a new array.',
+        : 'This array was made by an older version and its original object can no longer be identified (objects were erased, moved or added), so it cannot be rebuilt safely. Nothing was changed — use Array again on the objects to make a new array.',
     };
   }
-  const sources = (ids ? ids.map((id) => byId.get(id)!) : members).map(strip);
+  const sources = ids.map((id) => byId.get(id)!).map(strip);
   const nSrc = sources.length;
-  // Stored layout must still be complete: an erased copy would otherwise be silently restored.
-  if (ids && members.length !== nSrc + (generate(sources, oldMeta)?.length ?? -1)) {
+  // Stored layout must still be complete: an erased (or added) copy would otherwise be silently restored (or deleted).
+  const expected = nSrc + (generate(sources, oldMeta)?.length ?? -1);
+  // (An older array reduced to one object is rebuilt from it, as before.)
+  if ((oldMeta.sourceIds || members.length > 1) && members.length !== expected) {
+    const added = members.length > expected && expected > nSrc;
     return {
       doc,
       itemCount: members.length,
-      error:
-        oldMeta.kind === 'path'
+      error: added
+        ? 'Copies of objects in this array were added (copied or pasted), so it cannot be rebuilt safely. Nothing was changed — erase the extra copies, or use Array again on the objects to make a new array.'
+        : oldMeta.kind === 'path'
           ? 'This array no longer matches its path (objects were erased or the path curve was changed), so it cannot be rebuilt safely. Nothing was changed — undo that change, or use Array again on the objects to make a new array.'
           : 'Some objects of this array were erased, so it cannot be rebuilt safely. Nothing was changed — undo the erase, or use Array again on the objects to make a new array.',
     };
   }
   const copies = generate(sources, meta);
   if (!copies) return { doc, itemCount: members.length, error: 'This array cannot be rebuilt. Nothing was changed.' };
-  const created: CadEntity[] = [...sources, ...copies].map((e) => ({ ...e, arrayMeta: meta }));
+  const finalMeta: AssociativeArrayMeta = { ...meta, sourceIds: ids };
+  const created: CadEntity[] = [...sources, ...copies].map((e) => ({ ...e, arrayMeta: finalMeta }));
 
   return {
     doc: { ...doc, entities: [...remaining, ...created] },
     itemCount: created.length,
   };
+
+  /**
+   * Arrays made before source ids were stored: try each member as the single source. Accept it only if the
+   * stored layout regenerates exactly the other members (same type and extents, each matched once) — so a
+   * draw-order change cannot pick a copy, and an erased/moved/added member refuses. Bounded for big arrays.
+   */
+  function inferLegacyArraySource(all: CadEntity[]): string[] | undefined {
+    if (all.length === 1) return [all[0].id];
+    if (all.length > 400) return undefined;
+    const box = (e: CadEntity) => entityBBox(e, doc, 0, true);
+    const boxes = all.map(box);
+    const ext = boxes.reduce((m, b) => Math.max(m, Math.abs(b.minX), Math.abs(b.minY), Math.abs(b.maxX), Math.abs(b.maxY)), 1);
+    const tol = 1e-6 * ext;
+    const same = (a: BBox, b: BBox) =>
+      Math.abs(a.minX - b.minX) <= tol && Math.abs(a.minY - b.minY) <= tol && Math.abs(a.maxX - b.maxX) <= tol && Math.abs(a.maxY - b.maxY) <= tol;
+    let found: string | undefined;
+    for (let s = 0; s < all.length; s++) {
+      const gen = generate([strip(all[s])], oldMeta);
+      if (!gen || gen.length !== all.length - 1) continue;
+      const used = new Set<number>([s]);
+      const ok = gen.every((g) => {
+        const gb = box(g);
+        for (let k = 0; k < all.length; k++) {
+          if (!used.has(k) && all[k].type === g.type && same(boxes[k], gb)) {
+            used.add(k);
+            return true;
+          }
+        }
+        return false;
+      });
+      if (ok) {
+        if (found) return undefined; // two members fit (e.g. a full-circle polar array) — ambiguous, refuse
+        found = all[s].id;
+      }
+    }
+    return found ? [found] : undefined;
+  }
 }
 
 /**

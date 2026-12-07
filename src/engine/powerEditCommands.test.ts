@@ -559,10 +559,26 @@ describe('Power Edit — council round 2 fixes', () => {
     const same = updateAssociativeArray(moved, 'arr_r', {});
     const xs = same.doc.entities.filter((e) => e.type === 'circle').map((e) => (e.type === 'circle' ? e.center.x : 0)).sort((a, b) => a - b);
     expect(xs).toEqual([0, 50, 100]);
-    // Older multi-object array without recorded originals: refused
-    const old = make('none');
-    for (const e of old.entities) e.arrayMeta = { ...e.arrayMeta!, sourceIds: undefined };
-    expect(updateAssociativeArray(old, 'arr_r', {}).error).toMatch(/older version/);
+    // Older array without recorded originals (made by the released app): the source is found from the layout,
+    // even when a copy is first in draw order, and the rebuilt array records it.
+    const legacy = (skip: string) => {
+      const d = make(skip);
+      for (const e of d.entities) e.arrayMeta = { ...e.arrayMeta!, sourceIds: undefined };
+      d.entities.reverse();
+      return d;
+    };
+    const rebuilt = updateAssociativeArray(legacy('none'), 'arr_r', { cols: 4 });
+    expect(rebuilt.error).toBeUndefined();
+    const cx = rebuilt.doc.entities.map((e) => (e.type === 'circle' ? e.center.x : NaN)).sort((a, b) => a - b);
+    expect(cx).toEqual([0, 50, 100, 150]);
+    expect(rebuilt.doc.entities[0].arrayMeta?.sourceIds).toEqual(['x0']);
+    // ...but an older array that lost a copy cannot be identified safely: refused, nothing changed
+    const lost = legacy('x50');
+    expect(updateAssociativeArray(lost, 'arr_r', {}).error).toMatch(/older version/);
+    // An extra pasted copy is named as such
+    const extra = make('none');
+    extra.entities.push({ ...extra.entities[1], id: 'paste' });
+    expect(updateAssociativeArray(extra, 'arr_r', {}).error).toMatch(/were added/);
   });
 
   it('ARRAYEDIT explains an erased path curve instead of claiming success', () => {
