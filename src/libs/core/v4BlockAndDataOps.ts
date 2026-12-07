@@ -24,8 +24,17 @@ import { createId, entityBBox, getEntityMetrics, makeBaseProps, resolveDimStyle,
 export function resolveDimensionCollisions(
   doc: CadDocument,
   minSpacing?: number,
+  /** Only these dimensions may move; the others stay put and act as obstacles (default: all move). */
+  movable?: (d: DimensionEntity) => boolean,
 ): { doc: CadDocument; adjustedCount: number; unresolvedCount: number } {
-  const dims = doc.entities.filter((e): e is DimensionEntity => e.type === 'dimension');
+  // Dimensions on hidden or frozen layers are neither moved nor obstacles (nothing visible overlaps them).
+  const shown = (layer: string) => {
+    const l = doc.layers.find((x) => x.name === layer);
+    return !l || (l.visible !== false && !l.frozen);
+  };
+  const all = doc.entities.filter((e): e is DimensionEntity => e.type === 'dimension' && e.visible !== false && shown(e.layer));
+  // Fixed dimensions are placed first so the movable ones make room around them.
+  const dims = movable ? [...all.filter((d) => !movable(d)), ...all.filter((d) => movable(d))] : all;
   if (dims.length < 2) return { doc, adjustedCount: 0, unresolvedCount: 0 };
 
   const placed: Array<{ id: string; x: number; y: number; w: number; h: number }> = [];
@@ -48,8 +57,18 @@ export function resolveDimensionCollisions(
       d.linearDir === 'vertical' ||
       (d.linearDir !== 'horizontal' && Math.abs(d.p2.y - d.p1.y) > Math.abs(d.p2.x - d.p1.x) * 1.5);
 
+    // Always move outward, away from the measured geometry: a label below its feature moves further down,
+    // a label left of it moves further left (never into the part — RAPPORT 2.9).
+    const midX = (d.p1.x + d.p2.x) / 2;
+    const midY = (d.p1.y + d.p2.y) / 2;
+    const outward = isVert ? Math.sign(tx - midX) || 1 : Math.sign(ty - midY) || 1;
+
     let moved = false;
     let resolved = false;
+    if (movable && !movable(d)) {
+      placed.push({ id: d.id, x: tx, y: ty, w, h });
+      continue;
+    }
     for (let guard = 0; guard < 32; guard++) {
       const collides = placed.some(
         (p) => Math.abs(tx - p.x) < (w + p.w) * 0.5 && Math.abs(ty - p.y) < (h + p.h) * 0.5,
@@ -59,8 +78,8 @@ export function resolveDimensionCollisions(
         break;
       }
       moved = true;
-      if (isVert) tx += step;
-      else ty += step;
+      if (isVert) tx += step * outward;
+      else ty += step * outward;
     }
     if (!resolved) unresolvedCount++;
 
@@ -180,6 +199,8 @@ export function createLiveWorksheet(
   const columns = options?.columns ?? ['ID', 'Type', 'Layer', 'Label', 'Length', 'Area'];
   const matching = doc.entities.filter((e) => {
     if (e.type === 'table') return false;
+    // Engraving strokes from STROKEFONT (group "stroke_*") are text, not parts — also on Refresh.
+    if (e.groupId?.startsWith('stroke_')) return false;
     if (options?.filterTypes && options.filterTypes.length > 0 && !options.filterTypes.includes(e.type)) return false;
     if (options?.filterLayer && e.layer.toLowerCase() !== options.filterLayer.toLowerCase()) return false;
     return true;
@@ -1119,6 +1140,8 @@ export function computeAutoBlockWipeout(block: BlockDefinition, doc: CadDocument
 export function renameAnonymousBlocks(
   doc: CadDocument,
   prefix = 'BLOCK_',
+  /** Optional user-chosen names (`*U1` -> `REOL`). When given, ONLY these anonymous blocks are renamed. */
+  customNames?: Record<string, string>,
 ): { doc: CadDocument; renamedMap: Record<string, string> } {
   const renamedMap: Record<string, string> = {};
   const nextBlocks: Record<string, BlockDefinition> = {};
@@ -1126,8 +1149,15 @@ export function renameAnonymousBlocks(
   const existingNames = new Set(Object.keys(doc.blocks));
 
   for (const [name, def] of Object.entries(doc.blocks)) {
-    if (name.startsWith('*')) {
-      let candidate = `${prefix}${counter++}`;
+    const wanted = customNames ? customNames[name] : undefined;
+    if (name.startsWith('*') && (!customNames || wanted !== undefined)) {
+      const cleanWanted = (wanted ?? '').trim().toUpperCase().replace(/[<>/\\":;?*|=,]/g, '_');
+      let candidate = cleanWanted || `${prefix}${counter++}`;
+      if (cleanWanted && existingNames.has(candidate)) {
+        let n = 2;
+        while (existingNames.has(`${cleanWanted}_${n}`)) n++;
+        candidate = `${cleanWanted}_${n}`;
+      }
       while (existingNames.has(candidate)) candidate = `${prefix}${counter++}`;
       existingNames.add(candidate);
       renamedMap[name] = candidate;

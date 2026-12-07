@@ -3,7 +3,9 @@ import {
   blendControlPoints,
   booleanLoops2D,
   BooleanOp,
+  closestPointOnArc,
   dist,
+  distPointToSegment,
   generateHelix2D,
   matBlockTransform,
   Point2D,
@@ -18,11 +20,12 @@ import {
 } from '@geom/index';
 import {
   addDimensionBreak,
+  computeDimensionGeometry,
+  type DimensionEntity,
   alignMultileaders,
   ArcTextEntity,
   SplineEntity,
   auditAndRecoverDocument,
-  bindXrefIntoDocument,
   breakEntityAtPoints,
   burstBlockInsert,
   CadDocument,
@@ -79,7 +82,6 @@ import {
   selectSimilarEntities,
   setDimensionInspection,
   spaceDimensionsEvenly,
-  syncBlockAttributes,
   transformEntityByMatrix,
   sampleSplineEntity,
 } from '@core/index';
@@ -97,6 +99,7 @@ import {
   solveConstraintsSafe,
 } from '@parametric/index';
 import type { ActiveCommandState, CommandActionResult, CommandPreview } from './commandRunner';
+import { annotationLayerFor, createDimInspectOptionsState, createQdimPlaceState, createVerbFirstPickState, qdimHasChain, unusableLayerMessage } from './annotatePlacement';
 
 function entityToClosedLoops(ent: CadEntity): Point2D[][] | null {
   if (ent.type === 'polyline' && ent.closed && ent.vertices.length >= 3) {
@@ -936,6 +939,15 @@ function orderedSelectedEntities(doc: CadDocument, selectedIds: ReadonlySet<stri
 /**
  * Start any Free2dCad v3.0 command. Returns `null` if `cmd` is handled by core `commandRunner.ts`.
  */
+// Only types whose size the renderer actually scales with CANNOSCALE (getAnnotativeScaleFactor): never claim more.
+const ANNOTATIVE_TYPES = new Set(['text', 'mtext']);
+
+/** Ids of the selected entities of one type, in pick order (Set insertion order). */
+function pickedOfType(doc: CadDocument, selectedIds: ReadonlySet<string>, type: CadEntity['type']): string[] {
+  const byId = new Map(doc.entities.map((e) => [e.id, e]));
+  return [...selectedIds].filter((id) => byId.get(id)?.type === type);
+}
+
 // ---------------------------------------------------------------------------
 // GRADIENT: shares HATCH's area detection, hover outline and settings dialog
 // ---------------------------------------------------------------------------
@@ -1531,18 +1543,15 @@ export function tryStartV3Command(
     case 'FIELD':
       return { nextState: null, openDialog: 'field', logs: ['FIELD: Opened Dynamic CAD Field Inserter.'] };
     case 'ATTDEF':
-    case 'ATTEDIT':
-      return { nextState: null, openDialog: 'attributes', logs: [`${cmd}: Opened Block Attribute Manager (ATTDEF / BATTMAN / ATTEDIT).`] };
+      return { nextState: null, openDialog: 'attributes', dialogTab: 'define', logs: ['ATTDEF: Opened Block Attributes (fields & values).'] };
 
     // --- SPECIAL APP ACTIONS ---
     case 'PDFIMPORT':
       return { nextState: null, exportAction: 'pdfImport', logs: ['PDFIMPORT: Choose a vector PDF file to import into editable 2D CAD entities...'] };
     case 'XATTACH':
-      return { nextState: null, exportAction: 'xrefAttach', logs: ['XATTACH: Choose a .dwg, .dxf, or .f2d file to attach as External Reference...'] };
+      return { nextState: null, exportAction: 'xrefAttach', logs: ['XATTACH: Choose the drawing to attach (.dwg, .dxf, or Desk2D .f2d/.json), then click where it goes (Enter = 0,0)...'] };
     case 'ETRANSMIT':
       return { nextState: null, exportAction: 'etransmit', logs: ['ETRANSMIT: Packaging DWG + DXF + F2D + assets into ZIP archive...'] };
-    case 'WBLOCK':
-      return { nextState: null, exportAction: 'wblock', logs: ['WBLOCK: Exporting selection/block to standalone .dwg file...'] };
     case 'TEMPLATE':
       return { nextState: null, exportAction: 'saveTemplate', logs: ['TEMPLATE: Saving layers, styles & blocks as .dwt drawing template...'] };
     case 'OOPS':
@@ -1598,13 +1607,24 @@ export function tryStartV3Command(
       };
     }
     case 'CANNOSCALE': {
-      const scales = [1, 10, 20, 50, 100];
+      // Show the scale list instead of silently cycling (RAPPORT §4) and offer to make objects annotative.
       const cur = doc.settings.annotativeScale ?? 1;
-      const next = scales[(scales.indexOf(cur) + 1) % scales.length];
+      const annoCount = doc.entities.filter((e) => e.annotative).length;
+      const selCount = doc.entities.filter((e) => selectedIds.has(e.id) && ANNOTATIVE_TYPES.has(e.type)).length;
       return {
-        nextState: null,
-        docPatch: (d) => ({ ...d, settings: { ...d.settings, annotativeScale: next } }),
-        logs: [`CANNOSCALE: Annotative scale set to 1:${next}.`],
+        nextState: {
+          name: 'CANNOSCALE',
+          step: 0,
+          prompt: `CANNOSCALE: Current 1:${cur}. ${annoCount} annotative object(s) follow this scale${
+            annoCount === 0 ? ' — none yet, so nothing changes size until you make objects annotative' : ''
+          }. Pick a scale or type 1:N:`,
+          options: [
+            ...[1, 2, 5, 10, 20, 50, 100].map((n) => ({ label: `${n === cur ? '● ' : ''}1:${n}`, keyword: `1:${n}` })),
+            ...(selCount > 0 ? [{ label: `Make ${selCount} selected annotative`, keyword: 'MAKEANNO' }] : []),
+          ],
+          points: [],
+          entityIds: [...selectedIds],
+        },
       };
     }
     case 'CETRANSPARENCY':
@@ -1644,17 +1664,6 @@ export function tryStartV3Command(
         docPatch: () => flat,
         pushUndo: true,
         logs: [`FLATTEN: Normalized ${flat.entities.length} objects to clean 2D Z=0 plane.`],
-      };
-    }
-    case 'ATTSYNC': {
-      let nextDoc = doc;
-      const names = Object.keys(doc.blocks);
-      for (const n of names) nextDoc = syncBlockAttributes(nextDoc, n);
-      return {
-        nextState: null,
-        docPatch: () => nextDoc,
-        pushUndo: true,
-        logs: [`ATTSYNC: Synchronized attributes across ${names.length} block definition(s).`],
       };
     }
     case 'LAYTHW':
@@ -1916,15 +1925,24 @@ export function tryStartV3Command(
       };
     }
     case 'ARCTEXT': {
-      const arc = doc.entities.find((e) => selectedIds.has(e.id) && e.type === 'arc');
+      const arc = doc.entities.find((e) => selectedIds.has(e.id) && e.type === 'arc' && isEntityVisible(e, doc));
       if (!arc || arc.type !== 'arc') {
-        return { nextState: null, logs: ['ARCTEXT: Select an Arc first, then run ARCTEXT.'] };
+        return {
+          nextState: {
+            name: 'ARCTEXT',
+            step: 0,
+            prompt: 'ARCTEXT: Click the arc to write along:',
+            options: [],
+            points: [],
+            entityIds: [],
+          },
+        };
       }
       return {
         nextState: {
           name: 'ARCTEXT',
           step: 0,
-          prompt: 'ARCTEXT: Type text to place along the selected arc:',
+          prompt: 'ARCTEXT: Type the text to place along the arc, then press Enter:',
           options: [],
           points: [],
           entityIds: [arc.id],
@@ -1962,61 +1980,95 @@ export function tryStartV3Command(
         logs: [`NCOPY: Copied ${worldChildren.length} nested object(s) in world coordinates into main drawing.`],
       };
     }
-    case 'XBIND': {
-      const xr = doc.entities.find((e) => selectedIds.has(e.id) && e.type === 'xref');
-      if (!xr) return { nextState: null, logs: ['XBIND: Select an Xref object first.'] };
-      return {
-        nextState: null,
-        docPatch: (d) => bindXrefIntoDocument(d, xr.id, 'bind'),
-        pushUndo: true,
-        selection: new Set(),
-        logs: [`XBIND: Bound Xref "${xr.type === 'xref' ? xr.name : ''}" permanently as a Block (clipping preserved).`],
-      };
-    }
     case 'QDIM': {
-      if (selectedIds.size === 0) return { nextState: null, logs: ['QDIM: Select geometry objects first.'] };
-      const dims = createQuickDimensions(doc, [...selectedIds], doc.dimStyle.textHeight * 3, 'horizontal').map((dim) =>
-        bindDimensionAssociations({ ...dim, ...(doc.dimStyle.name ? { styleName: doc.dimStyle.name } : {}) }, doc, 1e-2),
-      );
-      if (dims.length === 0) return { nextState: null, logs: ['QDIM: Need at least 2 distinct X positions in selection.'] };
-      return {
-        nextState: null,
-        docPatch: (d) => ({ ...d, entities: [...d.entities, ...dims] }),
-        pushUndo: true,
-        logs: [`QDIM: Created ${dims.length} chained associative horizontal dimension(s).`],
-      };
+      const ids = [...selectedIds].filter((id) => doc.entities.some((e) => e.id === id && e.type !== 'dimension'));
+      if (ids.length === 0) {
+        return createVerbFirstPickState(
+          'QDIM',
+          'the objects to dimension (holes, lines, edges)',
+          selectedIds.size > 0 ? 'QDIM: The selection holds only dimensions — pick the geometry to dimension.' : undefined,
+        );
+      }
+      if (!qdimHasChain(doc, ids)) {
+        // e.g. one circle selected: keep it and ask for more instead of a placement that cannot succeed.
+        return createVerbFirstPickState(
+          'QDIM',
+          'more objects to chain (holes, lines, edges)',
+          `QDIM: ${ids.length} object(s) give fewer than 2 positions to dimension between — pick more, then press Enter.`,
+          ids,
+        );
+      }
+      return { nextState: createQdimPlaceState(ids, doc), logs: ['QDIM: Move the cursor to place the chained dimensions (ghost preview), then click.'] };
     }
     case 'DIMSPACE': {
-      const dims = doc.entities.filter((e) => selectedIds.has(e.id) && e.type === 'dimension').map((e) => e.id);
-      if (dims.length < 2) return { nextState: null, logs: ['DIMSPACE: Select 2 or more dimensions first.'] };
+      // Pick order matters: the first picked dimension stays put.
+      const dims = pickedOfType(doc, selectedIds, 'dimension');
+      if (dims.length < 2) {
+        return createVerbFirstPickState(
+          'DIMSPACE',
+          '2 or more parallel dimensions (the first one stays put)',
+          selectedIds.size > 0 ? `DIMSPACE: ${dims.length} dimension(s) in the selection — pick at least 2.` : undefined,
+          dims,
+        );
+      }
+      const spacing = doc.dimStyle.textHeight * 2.5;
+      const spaced = spaceDimensionsEvenly(doc, dims, spacing);
+      const moved = dims.filter((id) => spaced.entities.find((e) => e.id === id) !== doc.entities.find((e) => e.id === id)).length;
+      if (moved === 0) {
+        return createVerbFirstPickState(
+          'DIMSPACE',
+          '2 or more parallel dimensions (the first one stays put)',
+          'DIMSPACE: Nothing moved — the picked dimensions are not parallel to the first one, or are already evenly spaced. Pick parallel dimensions.',
+          dims.slice(0, 1),
+        );
+      }
       return {
         nextState: null,
         docPatch: (d) => spaceDimensionsEvenly(d, dims, d.dimStyle.textHeight * 2.5),
         pushUndo: true,
-        logs: [`DIMSPACE: Evenly spaced ${dims.length} dimensions.`],
+        selection: new Set(dims),
+        logs: [
+          `DIMSPACE: Moved ${moved} dimension(s) to ${spacing.toFixed(doc.settings.precision)} apart from the first one${
+            moved < dims.length - 1 ? ` (${dims.length - 1 - moved} not parallel or already in place)` : ''
+          }.`,
+        ],
       };
     }
     case 'DIMINSPECT': {
-      const dim = doc.entities.find((e) => selectedIds.has(e.id) && e.type === 'dimension');
-      if (!dim) return { nextState: null, logs: ['DIMINSPECT: Select a dimension first.'] };
-      return {
-        nextState: null,
-        docPatch: (d) => setDimensionInspection(d, dim.id, { shape: 'round', label: 'INSP', rate: '100%' }),
-        pushUndo: true,
-        logs: ['DIMINSPECT: Added 100% inspection capsule to dimension.'],
-      };
+      const dims = pickedOfType(doc, selectedIds, 'dimension');
+      if (dims.length === 0) {
+        return createVerbFirstPickState(
+          'DIMINSPECT',
+          'the dimension(s) the workshop must inspect',
+          selectedIds.size > 0 ? 'DIMINSPECT: The selection has no dimension — pick the dimensions to mark.' : undefined,
+        );
+      }
+      return { nextState: createDimInspectOptionsState(dims) };
     }
     case 'MLEADERALIGN': {
-      const leaders = doc.entities.filter((e): e is Extract<CadEntity, { type: 'leader' }> => selectedIds.has(e.id) && e.type === 'leader');
-      if (leaders.length < 2) return { nextState: null, logs: ['MLEADERALIGN: Select 2 or more Leaders first.'] };
+      const leaders = pickedOfType(doc, selectedIds, 'leader')
+        .map((id) => doc.entities.find((e) => e.id === id))
+        .filter((e): e is Extract<CadEntity, { type: 'leader' }> => e?.type === 'leader');
+      if (leaders.length < 2) {
+        return createVerbFirstPickState(
+          'MLEADERALIGN',
+          '2 or more leaders (balloon arrows)',
+          selectedIds.size > 0 ? `MLEADERALIGN: ${leaders.length} leader(s) in the selection — pick at least 2.` : undefined,
+          leaders.map((e) => e.id),
+        );
+      }
       const firstPts = leaders[0].points;
-      const alignX = firstPts.length > 0 ? firstPts[firstPts.length - 1].x : 0;
-      const leaderIds = leaders.map((e) => e.id);
+      const firstX = firstPts.length > 0 ? firstPts[firstPts.length - 1].x : 0;
       return {
-        nextState: null,
-        docPatch: (d) => alignMultileaders(d, leaderIds, alignX),
-        pushUndo: true,
-        logs: [`MLEADERALIGN: Aligned ${leaderIds.length} leaders cleanly to X=${alignX.toFixed(1)}.`],
+        nextState: {
+          name: 'MLEADERALIGN',
+          step: 1,
+          mode: 'ALIGNX',
+          prompt: `MLEADERALIGN (${leaders.length} leaders): Click the vertical line to align the text ends to, or press Enter to use the first leader (X=${firstX.toFixed(doc.settings.precision)}):`,
+          options: [{ label: `First leader (X=${firstX.toFixed(doc.settings.precision)})`, keyword: 'FIRST' }],
+          points: [],
+          entityIds: leaders.map((e) => e.id),
+        },
       };
     }
     case 'GOTOURL': {
@@ -2107,43 +2159,36 @@ export function tryStartV3Command(
           points: [],
         },
       };
-    case 'DIMJOGGED':
+    case 'DIMJOGGED': {
+      // Noun-first: a preselected circle/arc is the one dimensioned; the click only marks the rim point.
+      const pre = [...selectedIds]
+        .map((id) => doc.entities.find((e) => e.id === id))
+        .find((e) => (e?.type === 'circle' || e?.type === 'arc') && isEntityVisible(e, doc));
       return {
         nextState: {
           name: 'DIMJOGGED',
           step: 0,
-          prompt: 'DIMJOGGED: Pick a Circle or Arc:',
+          prompt: pre ? `DIMJOGGED: Click a point on the selected ${pre.type}'s rim:` : 'DIMJOGGED: Pick a Circle or Arc:',
           options: [],
           points: [],
-          entityIds: [],
+          entityIds: pre ? [pre.id] : [],
         },
       };
-    case 'DIMBREAK':
+    }
+    case 'DIMBREAK': {
+      // Noun-first: a preselected dimension is the one that gets the gap, even at a crossing.
+      const preAll = pickedOfType(doc, selectedIds, 'dimension');
+      const pre = preAll[0];
       return {
         nextState: {
           name: 'DIMBREAK',
           step: 0,
-          prompt: 'DIMBREAK: Click on a dimension line where you want a visual break gap:',
+          prompt: pre
+            ? `DIMBREAK: Click on the selected dimension line where the break gap goes${preAll.length > 1 ? ` (first of ${preAll.length} selected)` : ''}:`
+            : 'DIMBREAK: Click on a dimension line where you want a visual break gap:',
           options: [],
           points: [],
-        },
-      };
-    case 'XCLIP':
-    case 'IMAGECLIP': {
-      const target = doc.entities.find(
-        (e) => selectedIds.has(e.id) && (e.type === 'xref' || e.type === 'image'),
-      );
-      if (!target) {
-        return { nextState: null, logs: [`${cmd}: Select an Xref or Image first.`] };
-      }
-      return {
-        nextState: {
-          name: cmd,
-          step: 0,
-          prompt: `${cmd}: Pick first corner of clip boundary (or [Off] to remove clip):`,
-          options: [{ label: 'Off (Unclip)', keyword: 'OFF' }],
-          points: [],
-          entityIds: [target.id],
+          ...(pre ? { entityIds: [pre] } : {}),
         },
       };
     }
@@ -2341,12 +2386,16 @@ export function tryHandleV3CommandPoint(
 
     case 'DIMJOGGED': {
       if (state.step === 0) {
+        const preId = state.entityIds?.[0];
         const hit = doc.entities
-          .filter((e) => isEntityVisible(e, doc) && (e.type === 'circle' || e.type === 'arc'))
+          .filter((e) => isEntityVisible(e, doc) && (e.type === 'circle' || e.type === 'arc') && (!preId || e.id === preId))
           .map((e) => ({ e, d: entityDistanceToPoint(e, pt, doc) }))
           .sort((a, b) => a.d - b.d)[0];
         if (!hit || hit.d > pickTol * 2.5 || (hit.e.type !== 'circle' && hit.e.type !== 'arc')) {
-          return { nextState: state, logs: ['DIMJOGGED: Pick a Circle or Arc.'] };
+          return {
+            nextState: state,
+            logs: [preId ? 'DIMJOGGED: Click on the rim of the selected circle/arc (Esc to start over and pick another).' : 'DIMJOGGED: Pick a Circle or Arc.'],
+          };
         }
         return {
           nextState: {
@@ -2371,11 +2420,13 @@ export function tryHandleV3CommandPoint(
       const [center, rim, jogCenter] = state.points;
       const rawDim = createJoggedRadiusDim(doc, center, rim, jogCenter, pt);
       const dim = bindDimensionAssociations(
-        { ...rawDim, ...(doc.dimStyle.name ? { styleName: doc.dimStyle.name } : {}) },
+        { ...rawDim, layer: annotationLayerFor(doc, 'dim'), ...(doc.dimStyle.name ? { styleName: doc.dimStyle.name } : {}) },
         doc,
         1e-2,
         state.entityIds?.[0],
       );
+      const blocked = unusableLayerMessage(doc, [dim.layer], 'DIMJOGGED');
+      if (blocked) return { nextState: state, logs: [blocked] };
       return {
         nextState: null,
         docPatch: (d) => ({ ...d, entities: [...d.entities, dim] }),
@@ -2385,11 +2436,22 @@ export function tryHandleV3CommandPoint(
     }
 
     case 'DIMBREAK': {
-      const hit = doc.entities
-        .filter((e) => isEntityVisible(e, doc) && e.type === 'dimension')
-        .map((e) => ({ e, d: entityDistanceToPoint(e, pt, doc) }))
-        .sort((a, b) => a.d - b.d)[0];
-      if (!hit || hit.d > pickTol * 3) return { nextState: state, logs: ['DIMBREAK: Click closer to a dimension line.'] };
+      // Prefer the dimension whose *dimension line* is nearest: at a crossing, another dimension's extension
+      // line is often just as close and used to steal the break (RAPPORT 2.3 / §4).
+      const onlyId = state.entityIds?.[0];
+      const dims = doc.entities.filter(
+        (e): e is DimensionEntity => isEntityVisible(e, doc) && e.type === 'dimension' && (!onlyId || e.id === onlyId),
+      );
+      const lineDist = (e: DimensionEntity) => {
+        const g = computeDimensionGeometry(e, doc);
+        return g.arc ? closestPointOnArc(pt, g.arc).dist : distPointToSegment(pt, g.dimLineStart, g.dimLineEnd);
+      };
+      const byLine = dims.map((e) => ({ e, d: lineDist(e) })).sort((a, b) => a.d - b.d)[0];
+      const hit =
+        byLine && byLine.d <= pickTol * 3
+          ? byLine
+          : dims.map((e) => ({ e, d: entityDistanceToPoint(e, pt, doc) })).sort((a, b) => a.d - b.d)[0];
+      if (!hit || hit.d > pickTol * 3) return { nextState: state, logs: ['DIMBREAK: Click on the dimension line where the gap should go.'] };
       return {
         nextState: null,
         docPatch: (d) => addDimensionBreak(d, hit.e.id, pt),
@@ -2811,6 +2873,31 @@ export function tryHandleV3CommandInput(
         pushUndo: true,
         selection: new Set([ent.id]),
         logs: [`ARCTEXT: Placed "${text}" along arc.`],
+      };
+    }
+
+    case 'CANNOSCALE': {
+      const raw = rawInput.trim().toUpperCase();
+      if (!raw) return { nextState: null, logs: [`CANNOSCALE: Kept 1:${doc.settings.annotativeScale ?? 1}.`] };
+      if (raw === 'MAKEANNO') {
+        const ids = new Set((state.entityIds ?? []).filter((id) => doc.entities.some((e) => e.id === id && ANNOTATIVE_TYPES.has(e.type))));
+        return {
+          nextState: null,
+          docPatch: (d) => ({ ...d, entities: d.entities.map((e) => (ids.has(e.id) ? { ...e, annotative: true } : e)) }),
+          pushUndo: true,
+          selection: ids,
+          logs: [`CANNOSCALE: ${ids.size} object(s) are now annotative and follow 1:${doc.settings.annotativeScale ?? 1}.`],
+        };
+      }
+      const m = /^(?:1\s*:\s*)?(\d+(?:[.,]\d+)?)$/.exec(raw);
+      const n = m ? Number(m[1].replace(',', '.')) : NaN;
+      if (!(n > 0)) return { nextState: state, logs: ['CANNOSCALE: Type a scale such as 1:50, or pick one of the options.'] };
+      // Same limit as the project file loader, so a saved drawing always opens again.
+      if (n > 1e6) return { nextState: state, logs: ['CANNOSCALE: The largest scale is 1:1000000 — type a smaller one.'] };
+      return {
+        nextState: null,
+        docPatch: (d) => ({ ...d, settings: { ...d.settings, annotativeScale: n } }),
+        logs: [`CANNOSCALE: Annotative scale set to 1:${n}.`],
       };
     }
 

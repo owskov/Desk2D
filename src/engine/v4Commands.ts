@@ -21,10 +21,8 @@ import {
   parseNumberExpr,
   pickBestEntity,
   refreshLiveWorksheet,
-  renameAnonymousBlocks,
   resolveDimensionCollisions,
   restoreFilletOrChamferCorner,
-  runGeometryDoctor,
   selectByLayer,
   selectClosedCurves,
   selectDuplicateEntities,
@@ -43,24 +41,19 @@ import {
 } from '@parametric/index';
 import { calibrateEntitiesBy2Points, simplifyImportedMicroSegments } from '@export/index';
 import {
-  applyDogBoneFillets,
-  applyKerfCompensation,
-  generateFingerJointPanel,
-  generateTabAndSlotPair,
-  getDefaultCamParamsForUnits,
   nestParts2D,
 } from '@cam/index';
+import { handleWorksheetPoint, startDimAutoSpace, startStrokeFont, startTcount, startWorksheet } from './annotateDataFlows';
 import {
   autoNumberWireNets,
   connectBlockPinsWithWire,
   createRoomAreaTag,
-  cutListToTableEntity,
   findNearestBlockPin,
   generateElectricalCrossRefReport,
-  generateWoodworkingCutList,
   insertSmartWallOpening,
 } from '@niche/index';
 import type { ActiveCommandState, CommandActionResult, CommandPreview } from './commandRunner';
+import { tryComputeCamPreview, tryHandleCamCommandInput, tryHandleCamCommandPoint, tryStartCamCommand } from './camCommands';
 
 /**
  * Start any Desk2D v4.0 command (FR-001 – FR-046). Returns `null` if handled by core/v3 runners.
@@ -70,6 +63,8 @@ export function tryStartV4Command(
   doc: CadDocument,
   selectedIds: ReadonlySet<string>,
 ): CommandActionResult | null {
+  const cam = tryStartCamCommand(cmd, doc, selectedIds);
+  if (cam) return cam;
   switch (cmd) {
     // --- FR-001: Symmetric Offset ---
     case 'SYMOFFSET':
@@ -333,17 +328,6 @@ export function tryStartV4Command(
       };
     }
 
-    // --- FR-010: Geometry Doctor ---
-    case 'GEOMDOCTOR': {
-      const report = runGeometryDoctor(doc, { gapTolerance: 0.05, autoFix: true, simplifyTolerance: 0.02, fitArcs: true });
-      return {
-        nextState: null,
-        docPatch: (d) => runGeometryDoctor(d, { gapTolerance: 0.05, autoFix: true, simplifyTolerance: 0.02, fitArcs: true }).doc,
-        pushUndo: true,
-        logs: [report.summary],
-      };
-    }
-
     // --- FR-012: Granular Undo Toggle ---
     case 'GRANULARUNDO': {
       const next = !(doc.settings.granularUndo ?? true);
@@ -387,7 +371,14 @@ export function tryStartV4Command(
 
     // --- FR-015: Section & Graphic Styles ---
     case 'SECTIONSTYLE':
-      return { nextState: null, openDialog: 'v4Studio', dialogTab: 'styles', logs: ['SECTIONSTYLE: Opened Section Styles & .PAT Pattern Manager.'] };
+      // Focused Section Styles tab in Annotate › Styles & CTB (not the shared CNC/Block studio).
+      return {
+        nextState: null,
+        openDialog: 'styles',
+        dialogTab: 'section',
+        ...(selectedIds.size > 0 ? { selection: new Set(selectedIds) } : {}),
+        logs: [`SECTIONSTYLE: Section styles — ${selectedIds.size} object(s) selected for assignment.`],
+      };
 
     // --- FR-019: Parametric DOF Analysis ---
     case 'DOFCHECK': {
@@ -400,104 +391,20 @@ export function tryStartV4Command(
     }
 
     // --- FR-020: Auto-Space Colliding Dimensions ---
-    case 'DIMAUTOSPACE': {
-      const res = resolveDimensionCollisions(doc);
-      return {
-        nextState: null,
-        executed: true,
-        docPatch: res.adjustedCount > 0 ? (d) => resolveDimensionCollisions(d).doc : undefined,
-        pushUndo: res.adjustedCount > 0,
-        logs: [
-          `DIMAUTOSPACE: Resolved ${res.adjustedCount} overlapping dimension label(s)${
-            res.unresolvedCount > 0 ? ` (${res.unresolvedCount} still crowded)` : ''
-          }.`,
-        ],
-      };
-    }
+    case 'DIMAUTOSPACE':
+      return startDimAutoSpace(doc, selectedIds);
 
     // --- FR-021: Auto-Numbering (TCOUNT) ---
-    case 'TCOUNT': {
-      // Require explicit selection so unrelated title-block text is never overwritten by accident
-      const targets = [...selectedIds].filter((id) => {
-        const e = doc.entities.find((x) => x.id === id);
-        return e && (e.type === 'text' || e.type === 'mtext' || e.type === 'leader' || e.type === 'insert');
-      });
-      if (targets.length === 0) {
-        return { nextState: null, logs: ['TCOUNT: Select text, leaders, or blocks first before running TCOUNT.'] };
-      }
-      return {
-        nextState: {
-          name: 'TCOUNT',
-          step: 0,
-          prompt: `TCOUNT (${targets.length} objects): Enter prefix,start,step[,pad,suffix,order] (e.g. "D-,1,1,2,,x"):`,
-          options: [
-            { label: '1,2,3 (X-order)', keyword: ',1,1' },
-            { label: 'D-01,D-02', keyword: 'D-,1,1,2' },
-            { label: 'P-1,P-2 (Y-order)', keyword: 'P-,1,1,0,,y' },
-          ],
-          points: [],
-          entityIds: targets,
-        },
-        expectText: true,
-      };
-    }
+    case 'TCOUNT':
+      return startTcount(doc, selectedIds);
 
     // --- FR-022: Bidirectional Live Worksheet (Insert / Refresh / Edit) ---
-    case 'WORKSHEET': {
-      const selWs = [...selectedIds].find((id) => {
-        const e = doc.entities.find((x) => x.id === id);
-        return e?.type === 'table' && Boolean(e.worksheetBinding);
-      });
-      return {
-        nextState: {
-          name: 'WORKSHEET',
-          step: 0,
-          prompt: selWs
-            ? 'WORKSHEET: Pick insertion point for new worksheet, or choose [Refresh/Edit]:'
-            : 'WORKSHEET: Pick insertion point for bidirectional Live Worksheet table [Refresh]:',
-          options: [
-            { label: 'Refresh All', keyword: 'REFRESH' },
-            ...(selWs ? [{ label: 'Edit Cell (r,c,val)', keyword: 'EDIT' }] : []),
-          ],
-          points: [],
-          entityIds: selWs ? [selWs] : undefined,
-        },
-      };
-    }
+    case 'WORKSHEET':
+      return startWorksheet(doc, selectedIds);
 
     // --- FR-023: Single-Line Stroke Font Explode ---
-    case 'STROKEFONT': {
-      const textIds = [...selectedIds].filter((id) => doc.entities.find((e) => e.id === id)?.type === 'text');
-      if (textIds.length === 0) {
-        return { nextState: null, logs: ['STROKEFONT: Select one or more TEXT entities first.'] };
-      }
-      const idSet = new Set(textIds);
-      const explodeAll = (d: CadDocument): { doc: CadDocument; createdIds: string[] } => {
-        const created: CadEntity[] = [];
-        for (const e of d.entities) {
-          if (idSet.has(e.id) && e.type === 'text') {
-            const style = e.styleName
-              ? d.textStyles?.find((s) => s.name.toLowerCase() === e.styleName!.toLowerCase())
-              : undefined;
-            const fam = style?.strokeFont && style.strokeFont !== 'none' ? style.strokeFont : 'simplex';
-            const resolved = evaluateFieldText(e.fieldExpr || e.text, d, e);
-            created.push(...explodeStrokeTextToPolylines(e, fam, resolved));
-          }
-        }
-        return {
-          doc: { ...d, entities: [...d.entities.filter((e) => !idSet.has(e.id)), ...created] },
-          createdIds: created.map((c) => c.id),
-        };
-      };
-      const preview = explodeAll(doc);
-      return {
-        nextState: null,
-        docPatch: (d) => explodeAll(d).doc,
-        pushUndo: true,
-        selection: new Set(preview.createdIds),
-        logs: [`STROKEFONT: Converted ${textIds.length} text object(s) into ${preview.createdIds.length} CNC single-line stroke polyline(s).`],
-      };
-    }
+    case 'STROKEFONT':
+      return startStrokeFont(doc, selectedIds);
 
     // --- FR-024: Seamless Unit Switcher ---
     case 'UNITSWITCH':
@@ -516,22 +423,6 @@ export function tryStartV4Command(
           points: [],
         },
       };
-
-    // --- FR-025/026: Visual Dynamic Block Editor ---
-    case 'DYNBLOCKEDITOR':
-      return { nextState: null, openDialog: 'v4Studio', dialogTab: 'dynblock', logs: ['DYNBLOCKEDITOR: Opened Visual Dynamic Block Authoring Studio.'] };
-
-    // --- FR-027: Rename Anonymous Blocks ---
-    case 'RENAMEANONBLOCKS': {
-      const res = renameAnonymousBlocks(doc);
-      const count = Object.keys(res.renamedMap).length;
-      return {
-        nextState: null,
-        docPatch: count > 0 ? (d) => renameAnonymousBlocks(d).doc : undefined,
-        pushUndo: count > 0,
-        logs: [count > 0 ? `RENAMEANONBLOCKS: Renamed ${count} anonymous block(s).` : 'RENAMEANONBLOCKS: No anonymous blocks (*U...) found.'],
-      };
-    }
 
     // --- FR-029: Per-Viewport Layer Override ---
     case 'VPLAYER': {
@@ -570,13 +461,13 @@ export function tryStartV4Command(
 
     // --- FR-030/031/033/040/043: Export & Import Actions ---
     case 'DWGOUTMODERN':
-      return { nextState: null, exportAction: 'dwgModern', logs: ['DWGOUTMODERN: Exporting DWG (AC1004 binary + companion AC1015 DXF)...'] };
+      return { nextState: null, exportAction: 'dwgModern', logs: ['DWGOUTMODERN: Exporting DWG (R2000 AC1015 binary + companion AC1015 DXF)...'] };
     case 'SVGIMPORT':
       return { nextState: null, exportAction: 'svgImport', logs: ['SVGIMPORT: Choose a vector .svg file to import into editable 2D CAD geometry...'] };
     case 'SAVEGIT':
       return { nextState: null, exportAction: 'saveCanonicalGit', logs: ['SAVEGIT: Saving deterministic Git-friendly canonical .f2d file...'] };
     case 'GCODEOUT':
-      return { nextState: null, openDialog: 'v4Studio', dialogTab: 'cam', logs: ['GCODEOUT: Opened CNC / Laser CAM & G-Code Studio.'] };
+      return { nextState: null, openDialog: 'camStudio', logs: ['GCODEOUT: Opened CNC / CAM Studio (clean geometry → dog-bones → kerf → G-code).'] };
     case 'SHAREVIEWER':
       return { nextState: null, exportAction: 'shareViewer', logs: ['SHAREVIEWER: Exporting standalone offline HTML redline review viewer...'] };
     case 'IMPORTREDLINES':
@@ -605,103 +496,8 @@ export function tryStartV4Command(
       };
     }
 
-    // --- FR-037/038/039: CNC & Laser Operations ---
-    case 'KERFCOMP': {
-      const ids = selectedIds.size > 0 ? [...selectedIds] : doc.entities.map((e) => e.id);
-      const u = doc.settings.units;
-      const defs = getDefaultCamParamsForUnits(u);
-      const plasmaKerf = Number((defs.kerfW * 8).toPrecision(3));
-      const cncKerf = Number((defs.kerfW * 40).toPrecision(3));
-      return {
-        nextState: {
-          name: 'KERFCOMP',
-          step: 0,
-          prompt: `KERFCOMP: Enter kerf / tool diameter width (${u}):`,
-          options: [
-            { label: `${defs.kerfW} ${u} (Laser)`, keyword: String(defs.kerfW) },
-            { label: `${plasmaKerf} ${u} (Plasma)`, keyword: String(plasmaKerf) },
-            { label: `${cncKerf} ${u} (CNC Bit)`, keyword: String(cncKerf) },
-          ],
-          points: [],
-          entityIds: ids,
-        },
-      };
-    }
     case 'NEST':
       return { nextState: null, openDialog: 'nesting', logs: ['NEST: Opened 2D True-Shape Nesting Studio.'] };
-    case 'DOGBONE': {
-      const ids = [...selectedIds].filter((id) => doc.entities.find((e) => e.id === id)?.type === 'polyline');
-      if (ids.length === 0) {
-        return { nextState: null, logs: ['DOGBONE: Select one or more closed polylines first.'] };
-      }
-      const u = doc.settings.units;
-      const smallBit = u === 'in' ? '0.125' : u === 'cm' ? '0.3175' : u === 'm' ? '0.003175' : u === 'ft' ? '0.0104' : '3.175';
-      const medBit = u === 'in' ? '0.25' : u === 'cm' ? '0.6' : u === 'm' ? '0.006' : u === 'ft' ? '0.02' : '6';
-      return {
-        nextState: {
-          name: 'DOGBONE',
-          step: 0,
-          prompt: `DOGBONE: Enter CNC router bit diameter (${u}) or choose [Dogbone/Tbone/All-corners/Concave-only]:`,
-          options: [
-            { label: `${smallBit} ${u} (1/8")`, keyword: smallBit },
-            { label: `${medBit} ${u} Bit`, keyword: medBit },
-            { label: 'T-Bone Style', keyword: 'TBONE' },
-            { label: 'All Corners (Pocket)', keyword: 'ALL' },
-            { label: 'Concave Only', keyword: 'CONCAVE' },
-          ],
-          points: [],
-          entityIds: ids,
-          mode: 'dogbone:all',
-        },
-      };
-    }
-    case 'FINGERJOINT': {
-      const defs = getDefaultCamParamsForUnits(doc.settings.units);
-      const panel = generateFingerJointPanel(defs.fingerW, defs.fingerH, defs.matThk, 7, defs.kerfW, doc, pt(0, 0));
-      return {
-        nextState: null,
-        docPatch: (d) => ({ ...d, entities: [...d.entities, panel] }),
-        pushUndo: true,
-        selection: new Set([panel.id]),
-        logs: [
-          `FINGERJOINT: Generated ${defs.fingerW}×${defs.fingerH} ${doc.settings.units} parametric finger-joint panel (${defs.matThk} ${doc.settings.units} thickness, ${defs.kerfW} ${doc.settings.units} kerf). Open CAM Studio (NEST) for custom dimensions.`,
-        ],
-      };
-    }
-    case 'TABSLOT': {
-      const defs = getDefaultCamParamsForUnits(doc.settings.units);
-      const defaultTabW = Math.max(defs.matThk * 3, defs.fingerW * 0.12);
-      const pair = generateTabAndSlotPair(defs.fingerW, defs.matThk, defaultTabW, 3, defs.kerfW, doc, pt(0, 0));
-      if (!pair.feasible) {
-        return { nextState: null, logs: [`TABSLOT: ${pair.error ?? 'Infeasible tab-and-slot geometry.'}`] };
-      }
-      return {
-        nextState: null,
-        docPatch: (d) => ({ ...d, entities: [...d.entities, pair.tabEdge, ...pair.slots] }),
-        pushUndo: true,
-        logs: [
-          `TABSLOT: Generated interlocking tab edge + ${pair.slots.length} matching slots (${defs.matThk} ${doc.settings.units} material, ${defs.kerfW} ${doc.settings.units} clearance).`,
-        ],
-      };
-    }
-
-    // --- FR-041: Woodworking Cut List ---
-    case 'CUTLIST': {
-      const ids = selectedIds.size > 0 ? [...selectedIds] : undefined;
-      const report = generateWoodworkingCutList(doc, ids);
-      if (report.rows.length === 0) {
-        return { nextState: null, logs: ['CUTLIST: No closed panel polylines found in drawing.'] };
-      }
-      const tbl = cutListToTableEntity(report, doc, pt(0, -40));
-      return {
-        nextState: null,
-        docPatch: (d) => ({ ...d, entities: [...d.entities, tbl] }),
-        pushUndo: true,
-        selection: new Set([tbl.id]),
-        logs: [`CUTLIST: Inserted Cut List table (${report.totalParts} parts, ${report.totalAreaM2} m² total area).`],
-      };
-    }
-
     // --- FR-042: Smart Wall Opening & Room Area Tag ---
     case 'WALLOPENING': {
       const selWall = [...selectedIds].find((id) => doc.entities.find((e) => e.id === id)?.type === 'mline');
@@ -832,6 +628,8 @@ export function tryHandleV4CommandPoint(
   doc: CadDocument,
   pickTol: number,
 ): CommandActionResult | null {
+  const camPt = tryHandleCamCommandPoint(state, worldPt, doc);
+  if (camPt) return camPt;
   switch (state.name) {
     case 'SYMOFFSET': {
       const ent = pickBestEntity(doc, worldPt, pickTol);
@@ -998,16 +796,8 @@ export function tryHandleV4CommandPoint(
       };
     }
 
-    case 'WORKSHEET': {
-      const tbl = createLiveWorksheet(doc, worldPt);
-      return {
-        nextState: null,
-        docPatch: (d) => ({ ...d, entities: [...d.entities, tbl] }),
-        pushUndo: true,
-        selection: new Set([tbl.id]),
-        logs: [`WORKSHEET: Inserted bidirectional Live Worksheet (${tbl.rows - 1} rows).`],
-      };
-    }
+    case 'WORKSHEET':
+      return handleWorksheetPoint(state, worldPt, doc);
 
     case 'CALIBRATE': {
       if (state.step === 0) {
@@ -1109,6 +899,8 @@ export function tryHandleV4CommandInput(
   rawInput: string,
   doc: CadDocument,
 ): CommandActionResult | null {
+  const camIn = tryHandleCamCommandInput(state, rawInput, doc);
+  if (camIn) return camIn;
   const up = rawInput.trim().toUpperCase();
 
   switch (state.name) {
@@ -1337,7 +1129,7 @@ export function tryHandleV4CommandInput(
           nextState: {
             ...state,
             mode: 'EDIT_CELL',
-            prompt: 'WORKSHEET EDIT: Enter rowIndex,colIndex,newValue (e.g. "1,2,WALLS"):',
+            prompt: 'WORKSHEET EDIT: Enter row,column,new value — column 0 = Type, 1 = Layer (e.g. "1,1,WALLS"):',
           },
           expectText: true,
         };
@@ -1445,68 +1237,6 @@ export function tryHandleV4CommandInput(
       return null;
     }
 
-    case 'KERFCOMP': {
-      const val = Number(rawInput.trim());
-      if (!(val > 0)) return { nextState: state, logs: ['KERFCOMP: Enter positive kerf width.'] };
-      const ids = state.entityIds ?? [];
-      // Compute ONCE and commit those exact created entities so `selection` matches committed IDs 100%!
-      const res = applyKerfCompensation(doc, ids, { kerfWidth: val, keepOriginal: true });
-      const createdEnts = res.createdEntities;
-      return {
-        nextState: null,
-        docPatch:
-          createdEnts.length > 0
-            ? (d) => ({ ...d, entities: [...d.entities, ...createdEnts] })
-            : undefined,
-        pushUndo: createdEnts.length > 0,
-        ...(createdEnts.length > 0 ? { selection: new Set(res.createdIds) } : {}),
-        logs: [
-          `KERFCOMP (${val} ${doc.settings.units}): Compensated ${res.outerCompensated} outer profile(s) & ${res.innerCompensated} inner cutout(s)${
-            res.collapsedIds.length > 0 ? ` (${res.collapsedIds.length} collapsed cutout(s) skipped)` : ''
-          }.`,
-        ],
-      };
-    }
-
-    case 'DOGBONE': {
-      const [curStyle, curCorner] = (state.mode ?? 'dogbone:all').split(':') as ['dogbone' | 'tbone', 'all' | 'concave'];
-      const u = doc.settings.units;
-      if (up === 'TBONE' || up === 'DOGBONE') {
-        const nextStyle = up === 'TBONE' ? 'tbone' : 'dogbone';
-        return {
-          nextState: { ...state, mode: `${nextStyle}:${curCorner}`, prompt: `DOGBONE (${nextStyle}, ${curCorner}): Enter tool diameter (${u}):` },
-        };
-      }
-      if (up === 'ALL' || up === 'CONCAVE') {
-        const nextCorner = up === 'CONCAVE' ? 'concave' : 'all';
-        return {
-          nextState: { ...state, mode: `${curStyle}:${nextCorner}`, prompt: `DOGBONE (${curStyle}, ${nextCorner}): Enter tool diameter (${u}):` },
-        };
-      }
-      const dia = Number(rawInput.trim());
-      if (!(dia > 0)) return { nextState: state, logs: [`DOGBONE: Enter positive tool diameter (${u}).`] };
-      const idSet = new Set(state.entityIds ?? []);
-      const applyToDoc = (d: CadDocument) => {
-        let totalCorners = 0;
-        const entities = d.entities.map((e) => {
-          if (e.type === 'polyline' && idSet.has(e.id)) {
-            const r = applyDogBoneFillets(e, dia, curStyle, curCorner);
-            totalCorners += r.cornersModified;
-            return r.entity;
-          }
-          return e;
-        });
-        return { doc: { ...d, entities }, totalCorners };
-      };
-      const check = applyToDoc(doc);
-      return {
-        nextState: null,
-        docPatch: check.totalCorners > 0 ? (d) => applyToDoc(d).doc : undefined,
-        pushUndo: check.totalCorners > 0,
-        logs: [`DOGBONE: Applied ${check.totalCorners} ${curStyle} corner overcut(s) for Ø${dia} ${u} tool.`],
-      };
-    }
-
     default:
       return null;
   }
@@ -1517,6 +1247,8 @@ export function tryComputeV4Preview(
   cursor: Point2D,
   doc: CadDocument,
 ): CommandPreview | null {
+  const camPrev = tryComputeCamPreview(state, cursor, doc);
+  if (camPrev) return camPrev;
   if (state.name === 'MIDLINE' && state.step === 1 && state.points.length === 1) {
     const line = createMidpointLineEntity(state.points[0], cursor, doc);
     if (!line) return null;

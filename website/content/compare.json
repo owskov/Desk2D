@@ -760,9 +760,9 @@
         {
           "featureGroups": ["cam_nesting"],
           "en": {
-            "cap": "Dog-bones, finger-joints & tab-and-slot (DOGBONE, FINGERJOINT)",
+            "cap": "Router dog-bone corner reliefs (DOGBONE)",
             "cells": [
-              ["auto", "Auto", "Built-in DOGBONE, FINGERJOINT & TABSLOT generators"],
+              ["auto", "Auto", "Built-in DOGBONE (auto pocket vs. outline corners)"],
               ["no", "No", "Not supported"],
               ["no", "No", "Not supported (manual construction)"],
               ["no", "No", "Not supported (manual construction)"],
@@ -770,9 +770,9 @@
             ]
           },
           "da": {
-            "cap": "Dog-bones, fingersamlinger & tap-og-slids (DOGBONE, FINGERJOINT)",
+            "cap": "Dog-bone-hjørner til fræsning (DOGBONE)",
             "cells": [
-              ["auto", "Auto", "Indbygget DOGBONE, FINGERJOINT & TABSLOT"],
+              ["auto", "Auto", "Indbygget DOGBONE (automatisk lomme- og konturhjørner)"],
               ["no", "Nej", "Ikke understøttet"],
               ["no", "Nej", "Ikke understøttet (manuel tegning)"],
               ["no", "Nej", "Ikke understøttet (manuel tegning)"],

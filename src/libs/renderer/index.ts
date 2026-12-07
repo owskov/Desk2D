@@ -6,6 +6,7 @@ export {
   screenToWorld,
   computeWheelZoomFactor,
   computeTiledViewportRects,
+  paperSheetPlacement,
   type RenderOverlayState,
   type SelectionBoxState,
   type TiledPaneRect,

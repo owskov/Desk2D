@@ -41,6 +41,7 @@ import {
   createRectangularArray,
   updateAssociativeArray,
   createWBlockDocument,
+  getWBlockModelSpaceAttDefs,
   createXrefFromDocument,
   DEFAULT_APP_PROMPT_SUPPRESSED_KEY,
   DEFAULT_DRAWING_FORMAT_STORAGE_KEY,
@@ -72,6 +73,7 @@ import {
   hasVisibleRibbonLocation,
   isCommandStartRejected,
   isCommandVisibleInUi,
+  isFeatureEnabled,
   isReservedDashLayerToken,
   Layer,
   LAYER_HANDLE_PREFIX,
@@ -134,7 +136,7 @@ import {
   writeShowPreviewFeatures,
   writeSuppressDefaultAppPrompt,
 } from '@core/index';
-import { exportDocumentToDwgModern, parseDwg, summarizeDwgExportSimplifications, writeDwg } from '@dwg/index';
+import { exportDocumentToDwgModern, parseDwg, summarizeDwgExportSimplifications, writeDwg, writeDwgR2000WithReport, describeLayoutViewportReport, describeBlockMetaDropped } from '@dwg/index';
 import { decodeDxfBytes, parseDxf, parseDxfWithStats, summarizeDxfExportSimplifications, writeDxf } from '@dxf/index';
 import {
   BatchExportFormat,
@@ -190,6 +192,9 @@ import {
   createBlockPickCommandState,
   createConstrainPickCommandState,
   createPlaceBlockCommandState,
+  createPlaceEntitiesCommandState,
+  isCommandTextStep,
+  type PlaceEntitiesRequest,
   DRAFTING_TOGGLE_COMMANDS,
   handleCommandInput,
   handleCommandPoint,
@@ -205,6 +210,9 @@ import {
   DIRECT_GEOM_CONSTRAINT_NAMES,
   refreshGradientState,
 } from './engine/v3Commands';
+import { annotationLayerFor, cancelPlaceEntities, createVerbFirstPickState, PLACE_ENTITIES_CMD } from './engine/annotatePlacement';
+import { clearDialogDraft } from './components/dialogDrafts';
+import { createXrefPlaceState, type WBlockRequest } from './engine/blockXrefCommands';
 import { createPlaceEntitiesState, sheetCommandCancelResult, SHEET_PAPER_SPACE_SAFE_COMMANDS } from './engine/sheetCommands';
 import type { InteractiveConstraintPickSpec } from '@parametric/index';
 import { Ribbon } from './components/Ribbon';
@@ -236,6 +244,7 @@ import {
   triggerCliRibbonSpotlight,
 } from './components/commandLearningStore';
 import { V4StudioDialog, type V4StudioTab } from './components/V4Dialogs';
+import { CamStudioDialog } from './components/CamStudioDialog';
 import { V5StudioDialog, type V5StudioTab } from './components/V5Dialogs';
 import { NestingDialog } from './components/NestingDialog';
 import { SplitPartsDialog } from './components/SplitPartsDialog';
@@ -880,7 +889,12 @@ export const App: React.FC = () => {
 
   const safeIdx = Math.min(activeTabIdx, tabs.length - 1);
   const currentTab = tabs[safeIdx];
+  const currentTabIdRef = useRef(currentTab.tabId);
+  currentTabIdRef.current = currentTab.tabId;
   const doc = currentTab.doc;
+  // Live drawing for async handlers (a file can finish loading after the user switched space or edited).
+  const liveDocRef = useRef(doc);
+  liveDocRef.current = doc;
   // GRADIENT running while the Hatch & Gradient dialog changes colours/style: keep its prompt in step.
   useEffect(() => {
     if (activeCommand?.name !== 'GRADIENT') return;
@@ -1705,6 +1719,34 @@ export const App: React.FC = () => {
     },
     [doc.activeSpace, doc.activeTraceId, doc.blocks, currentTab.beditSession, appendLogs],
   );
+
+  /** Canvas-first annotation placement (TABLE / FIELD / TOLERANCE / DATALINK) with ghost preview + OSNAP. */
+  const handleStartPlaceEntities = useCallback(
+    (req: PlaceEntitiesRequest) => {
+      if (doc.activeTraceId) {
+        appendLogs([`TRACE mode active: exit Trace before placing ${req.noun ?? 'objects'}.`]);
+        return;
+      }
+      if (doc.activeSpace !== 'model') {
+        // The dialog stays open with its values; annotation is placed in Model Space.
+        appendLogs([`${req.label}: Switch to the Model tab to place the ${req.noun ?? 'object'}, then open the dialog again (your values are kept).`]);
+        return;
+      }
+      const next = createPlaceEntitiesCommandState(req);
+      setActiveCommand(next);
+      setDialog(null);
+      appendLogs([next.prompt]);
+    },
+    [doc.activeTraceId, doc.activeSpace, appendLogs],
+  );
+
+  const handleStartSectionStylePick = useCallback(() => {
+    const next = createVerbFirstPickState('SECTIONSTYLE', 'the closed areas to give a section style').nextState;
+    if (!next) return;
+    setActiveCommand(next);
+    setDialog(null);
+    appendLogs([next.prompt]);
+  }, [appendLogs]);
 
   const handleZoomExtents = useCallback(() => {
     setZoomSignal((prev) => ({ id: (prev?.id ?? 0) + 1, kind: 'extents' }));
@@ -2988,19 +3030,83 @@ export const App: React.FC = () => {
     [safeIdx, defaultDrawingFormat, clearAllCommands, appendLogs],
   );
 
-  const handleExportWBlock = useCallback(() => {
+  const [fileNotice, setFileNotice] = useState<string | null>(null);
+  useEffect(() => {
+    if (!fileNotice) return;
+    const t = window.setTimeout(() => setFileNotice(null), 7000);
+    return () => window.clearTimeout(t);
+  }, [fileNotice]);
+
+  const handleExportWBlock = useCallback((req?: WBlockRequest) => {
     try {
+      // Command-line / legacy path without a request: a selected block insert, else the selection at 0,0, else the drawing.
       const selIns = doc.entities.find((e) => selectedIds.has(e.id) && e.type === 'insert');
-      const wdoc =
-        selIns && selIns.type === 'insert'
-          ? createWBlockDocument(doc, { kind: 'block', blockName: selIns.blockName })
+      const request: WBlockRequest =
+        req ??
+        (selIns && selIns.type === 'insert'
+          ? { source: 'block', blockName: selIns.blockName }
           : selectedIds.size > 0
-            ? createWBlockDocument(doc, { kind: 'selection', entityIds: selectedIds, basePoint: cursorWorldRef.current, name: `${doc.name}_wblock` })
-            : doc;
-      const bytes = writeDwg(wdoc);
-      downloadBlob(new Blob([bytes as unknown as BlobPart], { type: 'application/octet-stream' }), `${wdoc.name}.dwg`);
-      appendLogs([`WBLOCK: Exported "${wdoc.name}.dwg" (${wdoc.entities.length} objects, ${bytes.length} bytes).`]);
+            ? { source: 'selection', entityIds: [...selectedIds], basePoint: { x: 0, y: 0 } }
+            : { source: 'drawing' });
+      const base = request.basePoint ?? { x: 0, y: 0 };
+      // A block export never falls back to "the whole drawing": that would share far more than the user picked.
+      if (request.source === 'block' && (!request.blockName || !Object.prototype.hasOwnProperty.call(doc.blocks, request.blockName))) {
+        const msg = `WBLOCK: Block "${request.blockName ?? ''}" has no definition in this drawing — nothing was saved.`;
+        setFileNotice(msg);
+        appendLogs([msg]);
+        return;
+      }
+      let wdoc: CadDocument;
+      let modelSpaceAttDefs: ReturnType<typeof getWBlockModelSpaceAttDefs> = [];
+      if (request.source === 'block' && request.blockName) {
+        wdoc = createWBlockDocument(doc, { kind: 'block', blockName: request.blockName });
+        modelSpaceAttDefs = getWBlockModelSpaceAttDefs(doc, request.blockName);
+      } else if (request.source === 'selection' && request.entityIds && request.entityIds.length > 0) {
+        wdoc = createWBlockDocument(doc, { kind: 'selection', entityIds: new Set(request.entityIds), basePoint: base, name: request.fileName || `${doc.name}_part` });
+      } else if (Math.abs(base.x) > 1e-9 || Math.abs(base.y) > 1e-9) {
+        // Whole drawing moved to the picked base point: only Model Space is shifted — layers, styles, blocks
+        // and layouts (paper space) stay exactly as in the drawing.
+        // Layout viewports look at model coordinates, so their view centres move with the geometry.
+        wdoc = {
+          ...doc,
+          entities: doc.entities.map((e) => translateEntity(e, -base.x, -base.y)),
+          layouts: (doc.layouts ?? []).map((l) =>
+            l.viewports?.length
+              ? { ...l, viewports: l.viewports.map((vp) => ({ ...vp, camera: { ...vp.camera, x: vp.camera.x - base.x, y: vp.camera.y - base.y } })) }
+              : l,
+          ),
+        };
+      } else {
+        wdoc = doc;
+      }
+      // Strip characters that are illegal in file names (e.g. an unnamed block "*U1").
+      const fileBase = (request.fileName || wdoc.name || 'WBlock').replace(/\.dwg$/i, '').replace(/[<>:"/\\|?*]/g, '_').replace(/^_+/, '') || 'WBlock';
+      // R2000 (AC1015): keeps the block definition with its fields + dynamic grips (Desk2D xdata), and loose field definitions.
+      const { bytes, skipped, simplified, layoutViewports, blockMetaDropped } = writeDwgR2000WithReport(wdoc, { modelSpaceAttDefs });
+      downloadBlob(new Blob([bytes as unknown as BlobPart], { type: 'application/octet-stream' }), `${fileBase}.dwg`);
+      const fieldNote = modelSpaceAttDefs.length > 0 ? `, ${modelSpaceAttDefs.length} field(s)` : '';
+      // Count grips only when the writer actually stored them.
+      const gripCount =
+        request.source === 'block' && request.blockName && !blockMetaDropped.includes(request.blockName)
+          ? (doc.blocks[request.blockName]?.dynamicParams?.length ?? 0)
+          : 0;
+      const gripNote = gripCount > 0 ? `, ${gripCount} grip(s)` : '';
+      const simplifiedCount = Object.values(simplified).reduce((a, b) => a + b, 0);
+      const lossNote =
+        simplifiedCount + skipped > 0
+          ? ` — ${simplifiedCount > 0 ? `${simplifiedCount} written as plain geometry (${Object.entries(simplified).map(([t, n]) => `${n} ${t}`).join(', ')})` : ''}${simplifiedCount > 0 && skipped > 0 ? ', ' : ''}${skipped > 0 ? `${skipped} skipped` : ''}`
+          : '';
+      const layoutNote = request.source === 'drawing' && (wdoc.layouts?.length ?? 0) > 0 ? `, ${wdoc.layouts.length} layout(s)` : '';
+      // Layout viewports: exactly what the writer stored (kept for Desk2D / trimmed / dropped).
+      const vpText = describeLayoutViewportReport(layoutViewports);
+      const vpNote = vpText ? `; ${vpText.replace(/\.$/, '')}` : '';
+      const metaText = describeBlockMetaDropped(blockMetaDropped);
+      const metaNote = metaText ? `; ${metaText.replace(/\.$/, '')}` : '';
+      const msg = `Saved "${fileBase}.dwg" (${wdoc.entities.length} objects${fieldNote}${gripNote}${layoutNote}, DWG R2000 format${lossNote}${vpNote}${metaNote}) to your Downloads folder.`;
+      setFileNotice(msg);
+      appendLogs([`WBLOCK: ${msg}`]);
     } catch (err) {
+      setFileNotice(`WBLOCK failed: ${(err as Error).message}`);
       appendLogs([`WBLOCK error: ${(err as Error).message}`]);
     }
   }, [doc, selectedIds, appendLogs]);
@@ -3171,18 +3277,23 @@ export const App: React.FC = () => {
     appendLogs([`BSAVE: Saved ${edited.length} entities back to block "${sess.blockName}". All inserts updated.`]);
   }, [currentTab.beditSession, doc.activeTraceId, doc.blocks, doc.entities, doc.layers, mutateTab, clearAllCommands, appendLogs]);
 
-  const handleCloseBedit = useCallback(() => {
+  const [beditCloseConfirm, setBeditCloseConfirm] = useState(false);
+  useEffect(() => {
+    if (!currentTab.beditSession) setBeditCloseConfirm(false);
+  }, [currentTab.beditSession]);
+  const handleCloseBedit = useCallback((force = false) => {
     const sess = currentTab.beditSession;
     if (!sess) {
       appendLogs(['BCLOSE: Not currently in Block Editor.']);
       return;
     }
-    if (sess.dirty && typeof window.confirm === 'function') {
-      if (!window.confirm(`Discard unsaved changes to block "${sess.blockName}"?`)) {
-        appendLogs([`BCLOSE: Cancelled — kept unsaved edits in block "${sess.blockName}".`]);
-        return;
-      }
+    if (sess.dirty && !force) {
+      // In-app confirmation in the BEDIT bar (visible, keyboard/mouse friendly, no browser dialog).
+      setBeditCloseConfirm(true);
+      appendLogs([`BCLOSE: Block "${sess.blockName}" has unsaved changes — choose Discard, Keep Editing or Save Block in the green Block Editor bar.`]);
+      return;
     }
+    setBeditCloseConfirm(false);
     mutateTab((tab) => ({
       ...tab,
       doc: sess.savedDoc,
@@ -3286,6 +3397,12 @@ export const App: React.FC = () => {
 
   const handleAttachOrReloadXrefFile = useCallback(
     async (file: File) => {
+      // Bind the attach to the drawing (and command state) it was started from: a large DWG can take a moment to parse.
+      const startTabId = currentTabIdRef.current;
+      const startCommand = activeCommandRef.current;
+      // Bind "reload which Xref" to THIS file choice before any await — a second pick must not steal it.
+      const reloadId = reloadXrefTargetIdRef.current;
+      reloadXrefTargetIdRef.current = null;
       try {
         const lower = file.name.toLowerCase();
         let refDoc: CadDocument;
@@ -3297,8 +3414,10 @@ export const App: React.FC = () => {
           refDoc = deserializeProject(await file.text(), file.name);
         }
 
-        const reloadId = reloadXrefTargetIdRef.current;
-        reloadXrefTargetIdRef.current = null;
+        if (currentTabIdRef.current !== startTabId) {
+          appendLogs([`XREF: "${file.name}" finished loading after you switched drawing — nothing was attached. Run XATTACH again in this drawing.`]);
+          return;
+        }
 
         if (reloadId) {
           commitDocChange((d) => reloadXrefEntity(d, reloadId, refDoc), true);
@@ -3306,17 +3425,27 @@ export const App: React.FC = () => {
           return;
         }
 
-        const place = { x: Math.round(doc.camera.x), y: Math.round(doc.camera.y) };
-        const xr = createXrefFromDocument(doc, refDoc, file.name, place);
-        commitDocChange((d) => ({ ...d, entities: [...d.entities, xr] }), true);
-        setSelectedIds(new Set([xr.id]));
-        appendLogs([`XATTACH: Attached Xref "${xr.name}" (${xr.entities.length} objects) at (${place.x}, ${place.y}).`]);
+        const liveDoc = liveDocRef.current;
+        if (liveDoc.activeSpace !== 'model') {
+          appendLogs([`XATTACH: "${file.name}" loaded, but a layout is active now — click the "Model" tab and run XATTACH again.`]);
+          return;
+        }
+        if (activeCommandRef.current !== startCommand) {
+          appendLogs([`XATTACH: "${file.name}" loaded, but another command was started meanwhile — run XATTACH again to place it.`]);
+          return;
+        }
+        // Mouse-first placement with ghost + OSNAP; Enter puts it at 0,0 so drawings sharing coordinates line up.
+        const xr = createXrefFromDocument(liveDoc, refDoc, file.name, { x: 0, y: 0 });
+        const placeState = createXrefPlaceState(xr, file.name);
+        setActiveCommand(placeState);
+        // Move focus off the Ribbon/file picker so a plain Enter means "0,0" and never re-opens the picker.
+        setTimeout(() => cliInputRef.current?.focus(), 0);
+        appendLogs([`XATTACH: Loaded "${file.name}" (${xr.entities.length} objects). ${placeState.prompt}`]);
       } catch (err) {
-        reloadXrefTargetIdRef.current = null;
         appendLogs([`XREF error: ${(err as Error).message}`]);
       }
     },
-    [doc, commitDocChange, setSelectedIds, appendLogs],
+    [commitDocChange, appendLogs],
   );
 
   // Cross-drawing Clipboard operations (preserves referenced blocks, layers, associative links & staggered offset!)
@@ -3638,7 +3767,7 @@ export const App: React.FC = () => {
         reloadXrefTargetIdRef.current = null;
         xrefInputRef.current?.click();
       } else if (res.exportAction === 'etransmit') handleExportETransmit();
-      else if (res.exportAction === 'wblock') handleExportWBlock();
+      else if (res.exportAction === 'wblock') handleExportWBlock(res.wblockRequest);
       else if (res.exportAction === 'saveTemplate') handleSaveTemplate();
       else if (res.exportAction === 'oops') handleOops();
       else if (res.exportAction === 'copyClip') handleCopyClip();
@@ -3686,6 +3815,7 @@ export const App: React.FC = () => {
       else if (res.textScreenAction === 'close') setCliHistoryExpanded(false);
       else if (res.textScreenAction === 'toggle') setCliHistoryExpanded((v) => !v);
 
+      if (res.clearDialogDraft) clearDialogDraft(res.clearDialogDraft);
       if (res.openDialog) {
         if (res.openDialog === 'layers') openLayersPanel();
         else openModal(res.openDialog, res.dialogTab);
@@ -3765,7 +3895,7 @@ export const App: React.FC = () => {
   );
 
   const runCommandByName = useCallback(
-    (rawCmd: string, fromCli = false) => {
+    (rawCmd: string, fromCli = false, selectionOverride?: ReadonlySet<string>) => {
       const upper = rawCmd.trim().toUpperCase();
       if (!upper) return;
 
@@ -3904,6 +4034,10 @@ export const App: React.FC = () => {
         'LIST', 'COUNT', 'DIST', 'ID', 'AREA', 'VIEW', 'REGEN', 'REDRAW',
         'DIMSTYLE', 'STYLE', 'LAYERSTATE', 'PLOTSTYLE', 'CTB', 'ALIASEDIT', 'CUI',
         'COMPARE', 'DWGCOMPARE', 'DATAEXTRACTION', 'DX', ...SHEET_PAPER_SPACE_SAFE_COMMANDS, ...(ENABLE_AI ? ['AICHAT'] : []),
+        // Block fields only change block definitions / attribute values (title blocks usually sit on a layout).
+        'ATTDEF', 'ATTEDIT', 'ATTSYNC',
+        // WBLOCK only reads: on a layout it saves the selected (title) block, or lets you click one on the sheet.
+        'WBLOCK',
       ].includes(resolved);
       recordDiagnosticCommand(resolved);
       if (resolved === 'FEEDBACK') {
@@ -4001,7 +4135,7 @@ export const App: React.FC = () => {
       }
 
       appendLogs([`> ${isTransparent ? "'" : ''}${resolved}`]);
-      const res = startCommand(resolved, doc, selectedIds);
+      const res = startCommand(resolved, doc, selectionOverride ?? selectedIds);
       const rejectedAtStart = isCommandStartRejected(res);
       if (isTransparent && res.nextState !== null) {
         // Multi-step transparent command ('ZOOM, 'ZW, 'PAN, '-LAYER): push onto suspendedStack & resume automatically when done!
@@ -4243,6 +4377,14 @@ export const App: React.FC = () => {
       if (activeCommand.name === 'BLOCK_PICK') {
         setBlockCreateDraft(null);
       }
+      // Esc while placing a dialog's object: back to that dialog with its values (nothing is placed).
+      if (activeCommand.name === PLACE_ENTITIES_CMD && activeCommand.placeReturn) {
+        const back = cancelPlaceEntities(activeCommand);
+        setActiveCommand(null);
+        if (back.openDialog && back.openDialog !== 'layers') openModal(back.openDialog, back.dialogTab);
+        appendLogs(back.logs ?? []);
+        return;
+      }
       if (suspendedStack.length > 0) {
         const resumed = suspendedStack[suspendedStack.length - 1];
         setSuspendedStack((prev) => prev.slice(0, -1));
@@ -4259,10 +4401,15 @@ export const App: React.FC = () => {
     } else if (cliHistoryExpanded) {
       setCliHistoryExpanded(false);
     }
-  }, [closeConfirmState, dialog, activeCommand, suspendedStack, selectedIds.size, cliHistoryExpanded, setSelectedIds, appendLogs, commitDocChange]);
+  }, [closeConfirmState, dialog, activeCommand, suspendedStack, selectedIds.size, cliHistoryExpanded, setSelectedIds, appendLogs, openModal, commitDocChange]);
 
   const handleEraseSelected = useCallback(() => {
-    if (activeCommand || doc.activeSpace !== 'model' || selectedIds.size === 0) return;
+    if (activeCommand || selectedIds.size === 0) return;
+    if (doc.activeSpace !== 'model') {
+      // No silent dead end: objects on a layout sheet are not erased here yet.
+      appendLogs(['ERASE: Erasing objects on a layout sheet is not supported yet — edit the drawing in the Model tab.']);
+      return;
+    }
     if (doc.activeTraceId) {
       appendLogs(['TRACE mode active: base drawing is protected (read-only). Exit Trace to erase base geometry.']);
       return;
@@ -5490,6 +5637,12 @@ export const App: React.FC = () => {
           return;
         }
         // Skip Enter/Space when inside CLI since CommandBar's own onKeyDown submits them directly.
+        // While a command waits for typed text (TEXT / ARCTEXT / GOTOURL), a space belongs to the text:
+        // move focus to the command line and let the space be typed there instead of acting as Enter.
+        if (e.key === ' ' && !onInteractiveControl && !inCli && isCommandTextStep(activeCommandRef.current)) {
+          cliInputRef.current?.focus();
+          return;
+        }
         if ((e.key === ' ' || e.key === 'Enter') && !onInteractiveControl && !inCli) {
           e.preventDefault();
           handleCliSubmit('');
@@ -6138,6 +6291,8 @@ export const App: React.FC = () => {
             onUpdateEntities={(updater) =>
               commitDocChange((d) => ({ ...d, entities: d.entities.map(updater) }), true)
             }
+            onUpdateDoc={(patch) => commitDocChange(patch, true)}
+            onAddBlockField={() => openModal('attributes', 'define')}
             onUpdateCustomProperties={(nextProps) =>
               commitDocChange(
                 (d) => ({
@@ -6149,6 +6304,7 @@ export const App: React.FC = () => {
             }
             onSelectIds={setSelectedIds}
             onClose={() => setShowPropsPanel(false)}
+            showCutListMeta={isFeatureEnabled('cam_nesting', showPreviewFeatures)}
           />
         )}
 
@@ -6166,7 +6322,15 @@ export const App: React.FC = () => {
           zoomSignal={zoomSignal}
           onActiveZoomChange={setActivePaneZoom}
           onSaveBedit={handleSaveBedit}
-          onCloseBedit={handleCloseBedit}
+          onCloseBedit={() => handleCloseBedit()}
+          beditCloseConfirm={beditCloseConfirm}
+          onConfirmCloseBedit={(discard) => {
+            if (discard) handleCloseBedit(true);
+            else {
+              setBeditCloseConfirm(false);
+              appendLogs(['BCLOSE: Kept editing.']);
+            }
+          }}
           onExitTrace={() => {
             commitDocChange((d) => ({ ...d, activeTraceId: null }), false);
             appendLogs(['TRACE: Exited active review trace. New objects now draw on the base model.']);
@@ -6379,7 +6543,8 @@ export const App: React.FC = () => {
         onRunCommand={runCommandByName}
         onSwitchSpace={(space) => {
           clearAllCommands();
-          if (space !== 'model') setSelectedIds(new Set());
+          // A selection belongs to one space (a layout title block is not in Model Space and vice versa).
+          if (space !== doc.activeSpace) setSelectedIds(new Set());
           commitDocChange((d) => ({ ...d, activeSpace: space }), false);
         }}
         onOpenUnits={() => openModal('units')}
@@ -6417,6 +6582,17 @@ export const App: React.FC = () => {
         }}
         onExportPdf={handleExportPdf}
         onEnterBedit={handleEnterBedit}
+        onStartCommandState={(state) => {
+          // Block copies are placed in Model Space (a layout click pans), so "Insert a Copy" from a layout switches first.
+          if (state.name === 'PLACEBLOCK' && doc.activeSpace !== 'model') {
+            setSelectedIds(new Set());
+            commitDocChange((d) => ({ ...d, activeSpace: 'model' }), false);
+            appendLogs(['Switched to Model Space to place the block copy.']);
+          }
+          setActiveCommand(state);
+          appendLogs([state.prompt]);
+        }}
+        onWBlockExport={handleExportWBlock}
         activeBeditBlock={currentTab.beditSession?.blockName ?? null}
         onCommitDoc={commitDocChange}
         onLog={appendLogs}
@@ -6664,6 +6840,8 @@ export const App: React.FC = () => {
           appendLogs([`PLACEBLOCK: Click on canvas to place "${name}" (R90 to rotate +90°, Esc to finish).`]);
         }}
         onStartPlaceSymbol={handleStartPlaceSymbol}
+        onStartPlaceEntities={handleStartPlaceEntities}
+        onStartSectionStylePick={handleStartSectionStylePick}
         onStartSuperHatchFill={(opts, pending) => {
           setDialog(null);
           setDialogTab(undefined);
@@ -6876,13 +7054,17 @@ export const App: React.FC = () => {
         onCreateTable={(tableProps: Omit<TableEntity, 'id' | 'type' | 'layer' | 'color' | 'linetype' | 'lineweight' | 'ltscale'>) => {
           const ent: TableEntity = {
             ...makeBaseProps(doc),
-            layer: doc.layers.some((l) => l.name === 'TEXT') ? 'TEXT' : doc.currentLayer,
+            layer: annotationLayerFor(doc, 'text'),
             type: 'table',
             ...tableProps,
           };
-          commitDocChange((d) => ({ ...d, entities: [...d.entities, ent] }), true);
-          setSelectedIds(new Set([ent.id]));
-          appendLogs([`TABLE placed (${ent.rows}×${ent.cols}).`]);
+          handleStartPlaceEntities({
+            label: 'TABLE',
+            entities: [ent],
+            anchor: ent.position,
+            noun: `table (${ent.rows}×${ent.cols})`,
+            returnTo: { dialog: 'table', draftKey: 'TABLE' },
+          });
         }}
         onFindReplace={(query, replacement, caseSensitive) => {
           if (doc.activeTraceId) {
@@ -6919,7 +7101,7 @@ export const App: React.FC = () => {
         <V4StudioDialog
           doc={doc}
           selectedIds={selectedIds}
-          initialTab={(dialogTab as V4StudioTab | undefined) ?? 'cam'}
+          initialTab={(dialogTab as V4StudioTab | undefined) ?? 'dynblock'}
           onApplyDoc={(updater, logMsg, nextSel, onOutcome) => {
             commitDocChange(updater, true, {
               onOutcome: (applied) => {
@@ -6939,6 +7121,38 @@ export const App: React.FC = () => {
             downloadBlob(new Blob([content], { type: mime }), fileName);
             appendLogs([`Exported "${fileName}".`]);
           }}
+          onOpenNesting={() => openModal('nesting')}
+          onClose={() => setDialog(null)}
+        />
+      )}
+      {dialog === 'camStudio' && (
+        <CamStudioDialog
+          doc={doc}
+          selectedIds={selectedIds}
+          onApplyDoc={(updater, logMsg, nextSel, onOutcome) => {
+            commitDocChange(updater, true, {
+              onOutcome: (applied) => {
+                if (applied) {
+                  if (nextSel) setSelectedIds(nextSel);
+                  appendLogs([logMsg]);
+                }
+                onOutcome?.(applied);
+              },
+            });
+          }}
+          onDownloadText={(fileName, content, mime = 'text/plain') => {
+            downloadBlob(new Blob([content], { type: mime }), fileName);
+            appendLogs([`Exported "${fileName}".`]);
+          }}
+          onRunCommand={(cmd, scopeIds) => {
+            // The Studio's own scope (selection or whole drawing) becomes the canvas command's noun-first scope
+            if (!scopeIds) return runCommandByName(cmd);
+            const scope = new Set(scopeIds);
+            setSelectedIds(scope);
+            runCommandByName(cmd, false, scope);
+          }}
+          onZoomWindow={handleZoomWindow}
+          onSelectEntities={(ids) => setSelectedIds(new Set(ids))}
           onOpenNesting={() => openModal('nesting')}
           onClose={() => setDialog(null)}
         />
@@ -7031,6 +7245,7 @@ export const App: React.FC = () => {
           }
           uiLang={uiLang}
           onStartPlaceSymbol={handleStartPlaceSymbol}
+          onStartPlaceEntities={handleStartPlaceEntities}
           onStartPlaceSheetIndex={(label, entities, anchor, logTemplate) => {
             if (doc.activeTraceId) {
               return 'A review TRACE is active, so the drawing is protected. Exit Trace (View › Review Trace) and try again.';
@@ -7239,6 +7454,16 @@ export const App: React.FC = () => {
         }}
         onConfirm={handleRenameDrawingConfirm}
       />
+      {fileNotice && (
+        <div className="sw-update-banner" role="status" aria-live="polite" data-testid="file-notice">
+          <span className="sw-update-banner__text">{fileNotice}</span>
+          <div className="sw-update-banner__actions">
+            <button type="button" className="sw-update-banner__btn" onClick={() => setFileNotice(null)}>
+              OK
+            </button>
+          </div>
+        </div>
+      )}
       {swUpdate.updateAvailable && !swUpdate.dismissed && (
         <div
           className="sw-update-banner"

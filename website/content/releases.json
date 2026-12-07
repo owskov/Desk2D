@@ -164,7 +164,7 @@
           "tagEn": "CNC & makers",
           "tagDa": "CNC & makers",
           "featureId": "geomdoctor-kerf-nest",
-          "commands": ["GEOMDOCTOR", "KERFCOMP", "NEST", "DOGBONE", "FINGERJOINT", "TABSLOT", "CUTLIST", "GCODEOUT"],
+          "commands": ["GEOMDOCTOR", "KERFCOMP", "NEST", "DOGBONE", "CUTLIST", "GCODEOUT"],
           "en": "Cut-file preparation: duplicate & micro-gap cleanup, open-contour selection, kerf compensation, circular dog-bones, finger-joints, true-shape 2D nesting, grain-aware cut lists and basic 2D GRBL/ISO router G-code.",
           "da": "Klargøring af skærefiler: oprydning af dubletter og små huller, markering af åbne konturer, kerf-kompensation, cirkulære dog-bones, fingersamlinger, 2D nesting, skæreliste med åreretning og enkel 2D GRBL/ISO fræse-G-code."
         },

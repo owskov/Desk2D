@@ -953,6 +953,38 @@ function renderCadInternal(
     if (pass !== 'overlay') {
       renderPaperSpaceLayout(ctx, width, height, doc, activeLayout, overlay.paperView);
     }
+    const hasSelection = overlay.selectedIds.size > 0 && (activeLayout.paperEntities?.length ?? 0) > 0;
+    if (pass !== 'scene' && (overlay.previewEntities.length > 0 || hasSelection)) {
+      const pl = paperSheetPlacement(width, height, activeLayout, overlay.paperView);
+      const paperToScreen = (p: Point2D) => ({ x: pl.sx + p.x * pl.pxPerMm, y: pl.sy + pl.sheetH - p.y * pl.pxPerMm });
+      // Selected objects on the sheet (e.g. a title block clicked before ATTEDIT / WBLOCK) are highlighted.
+      if (hasSelection) {
+        for (const pe of activeLayout.paperEntities!) {
+          if (!overlay.selectedIds.has(pe.id)) continue;
+          drawEntity(ctx, pe, doc, {
+            toScreen: paperToScreen,
+            zoom: pl.pxPerMm,
+            theme: 'light',
+            selected: true,
+            hovered: false,
+            ghost: false,
+            viewDiagWorld: Math.hypot(pl.pw, pl.ph) * 2,
+          });
+        }
+      }
+      // Ghost of a command that places on the sheet (e.g. a block field on a title block), in paper millimetres.
+      for (const ghost of overlay.previewEntities) {
+        drawEntity(ctx, ghost, doc, {
+          toScreen: paperToScreen,
+          zoom: pl.pxPerMm,
+          theme: 'light',
+          selected: false,
+          hovered: false,
+          ghost: true,
+          viewDiagWorld: Math.hypot(pl.pw, pl.ph) * 2,
+        });
+      }
+    }
     return;
   }
 
@@ -2725,6 +2757,21 @@ export function viewportFitBox(doc: CadDocument, frozenLayers: readonly string[]
 /**
  * Paper Space / Plot Layout WYSIWYG Preview Sheet!
  */
+/**
+ * Screen placement of a layout's paper sheet (the same math `renderPaperSpaceLayout` draws with),
+ * so the canvas can map a click on the sheet to paper millimetres.
+ */
+export function paperSheetPlacement(
+  width: number,
+  height: number,
+  layout: LayoutConfig,
+  paperView?: PaperViewTransform,
+): { sx: number; sy: number; sheetW: number; sheetH: number; pxPerMm: number; pw: number; ph: number } {
+  // Same transform as the drawn sheet and MVIEW placement (core/paperSheet), plus the sheet size in pixels.
+  const { pw, ph, pxPerMm, sx, sy } = computePaperSheetTransform(width, height, layout, paperView);
+  return { sx, sy, sheetW: pw * pxPerMm, sheetH: ph * pxPerMm, pxPerMm, pw, ph };
+}
+
 function renderPaperSpaceLayout(
   ctx: CanvasRenderingContext2D,
   width: number,

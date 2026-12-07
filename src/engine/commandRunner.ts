@@ -150,11 +150,21 @@ import {
   tryHandleV4CommandPoint,
   tryStartV4Command,
 } from './v4Commands';
+import { tryComputeCursorFreeCamPreview } from './camCommands';
 import {
   tryHandleV5CommandInput,
   tryHandleV5CommandPoint,
   tryStartV5Command,
 } from './v5Commands';
+import { tryComputeAnnotatePreview, tryComputeCursorFreeAnnotatePreview, tryHandleAnnotateInput, tryHandleAnnotatePoint } from './annotateDispatch';
+import {
+  tryComputeBlockXrefPreview,
+  tryHandleBlockXrefInput,
+  tryHandleBlockXrefPoint,
+  tryStartBlockXrefCommand,
+  type BlockXrefPayload,
+  type WBlockRequest,
+} from './blockXrefCommands';
 import {
   tryComputeSheetPreview,
   tryHandleSheetCommandInput,
@@ -196,8 +206,17 @@ export interface ActiveCommandState {
   pendingText?: string;
   /** Deferred block definition for live PLACEBLOCK ghost preview (registered atomically on first stamp!) */
   pendingBlockDef?: BlockDefinition;
-  /** Ready-made entities for one-shot PLACEENTS canvas placement (e.g. Sheet Set Index Table). */
+  /** Payload for Block Editor / Attributes / XREF canvas flows (blockXrefCommands.ts). */
+  blockXref?: BlockXrefPayload;
+  /** PLACEENTITIES: prepared annotation entities that follow the cursor as a ghost until clicked.
+   *  PLACEENTS (sheets): ready-made entities for one-shot canvas placement (e.g. Sheet Set Index Table). */
   pendingEntities?: CadEntity[];
+  /** PLACEENTITIES: reference point of `pendingEntities` that lands on the picked point. */
+  placeAnchor?: Point2D;
+  /** PLACEENTITIES: what is being placed, for prompts ("table", "GD&T frame"). */
+  placeNoun?: string;
+  /** PLACEENTITIES: dialog to reopen (with its stashed values) when placement is cancelled. */
+  placeReturn?: { dialog: string; tab?: string; draftKey?: string };
   /** Base point for rubber-band / ortho / polar / direct-distance */
   basePoint?: Point2D | null;
   /** Snap metadata captured at command start (for >400 entity coincident/concentric parity) */
@@ -318,6 +337,8 @@ function formatScaleLabel(sx: number, sy: number): string {
   const fy = Number(sy.toPrecision(4)).toString();
   return Math.abs(sx) === Math.abs(sy) && sx > 0 && sy > 0 ? fx : `${fx}×${fy}`;
 }
+
+export { createPlaceEntitiesCommandState, type PlaceEntitiesRequest } from './annotatePlacement';
 
 export function createPlaceBlockCommandState(
   blockName: string,
@@ -715,9 +736,20 @@ function appendEntityWithInferredConstraints(
  * rather than specify a geometric coordinate. In object-pick steps, OSNAP/Polar/Ortho/Grid snap
  * MUST be bypassed so rim clicks on circles/arcs and TRIM/OFFSET/DIMRADIUS picks are never hijacked.
  */
+/** True while a command expects free text, where a space is part of the text and never acts as Enter. */
+export function isCommandTextStep(state: ActiveCommandState | null): boolean {
+  if (!state) return false;
+  if (state.name === 'TEXT' && state.step === 1) return true;
+  if (state.name === 'GOTOURL' || state.mode === 'TEXT') return true;
+  return state.name === 'ARCTEXT' && state.step === 0 && (state.entityIds?.length ?? 0) > 0;
+}
+
+/** Commands whose verb-first SELECT step is finished by their own input parser (see handleCommandInputInner). */
+const SELECT_STEP_OWNERS: ReadonlySet<string> = new Set(['REGION', 'UNION', 'SUBTRACT', 'INTERSECT', 'SUPERHATCH']);
+
 export function isObjectPickStep(state: ActiveCommandState | null): boolean {
   if (!state || state.pointModifier) return false;
-  if (state.mode === 'SELECT') return true;
+  if (state.mode === 'SELECT' || state.mode === 'PICKOBJ') return true;
   const powerPick = powerEditObjectPick(state);
   if (powerPick !== undefined) return powerPick;
   if (DIRECT_GEOM_CONSTRAINT_NAMES.has(state.name) && state.mode === 'PICK') {
@@ -792,6 +824,8 @@ export interface CommandActionResult {
   erasedConstraints?: ParametricConstraint[];
   /** Optional initial sub-tab when opening tabbed dialogs like styles / constraints */
   dialogTab?: string;
+  /** Forget the stashed values of a dialog (its object was placed; see components/dialogDrafts.ts). */
+  clearDialogDraft?: string;
   openDialog?:
     | 'array'
     | 'block'
@@ -829,7 +863,9 @@ export interface CommandActionResult {
     | 'aliases'
     | 'field'
     | 'attributes'
+    | 'wblock'
     | 'v4Studio'
+    | 'camStudio'
     | 'v5Studio'
     | 'nesting'
     | 'superhatch'
@@ -870,6 +906,8 @@ export interface CommandActionResult {
     | 'copyClip'
     | 'cutClip'
     | 'pasteClip';
+  /** What WBLOCK should write (block / selection / whole drawing, base point, file name). */
+  wblockRequest?: WBlockRequest;
   togglePanel?: 'properties' | 'layers';
   textScreenAction?: 'open' | 'close' | 'toggle';
   undoRedo?: 'undo' | 'redo';
@@ -1030,6 +1068,8 @@ export function startCommand(
   selectedIds: ReadonlySet<string>,
 ): CommandActionResult {
   const name = cmdName.toUpperCase();
+  const bxStart = tryStartBlockXrefCommand(name, doc, selectedIds);
+  if (bxStart) return bxStart;
   const sheetStart = tryStartSheetCommand(name, doc, selectedIds);
   if (sheetStart) return sheetStart;
   const powerStart = tryStartPowerEditCommand(name, doc, selectedIds);
@@ -2201,6 +2241,9 @@ export function handleCommandPoint(
   pickTol: number,
   pointMeta?: CommandPointMeta,
 ): CommandActionResult {
+  // Canvas-first annotation placement (TABLE / FIELD / TOLERANCE / DATALINK ghost) and QDIM dimension-line pick
+  const annotatePt = tryHandleAnnotatePoint(state, worldPt, doc, pickTol);
+  if (annotatePt) return annotatePt;
   const sheetPt = tryHandleSheetCommandPoint(state, worldPt, doc);
   if (sheetPt) return sheetPt;
   // Interactive Symbol & Block Canvas Placement (click to stamp, OSNAP + live ghost preview!)
@@ -2440,6 +2483,8 @@ export function handleCommandPoint(
     }
   }
 
+  const bxPt = tryHandleBlockXrefPoint(state, worldPt, doc, pickTol);
+  if (bxPt) return bxPt;
   const v3Pt = tryHandleV3CommandPoint(state, worldPt, doc, pickTol);
   if (v3Pt) return v3Pt;
   const v4Pt = tryHandleV4CommandPoint(state, worldPt, doc, pickTol);
@@ -4652,12 +4697,26 @@ function handleCommandInputInner(
   prevSelectionIds?: Set<string>,
   inputMeta?: CommandPointMeta,
 ): CommandActionResult {
+  const bxIn = tryHandleBlockXrefInput(state, rawInput, doc);
+  if (bxIn) return bxIn;
   const sheetIn = tryHandleSheetCommandInput(state, rawInput, doc);
   if (sheetIn) return sheetIn;
   const powerIn = tryHandlePowerEditInput(state, rawInput, doc, cursorWorld, pickTol);
   if (powerIn) return powerIn;
-  // Power Edit verb-first SELECT steps use the generic Enter / W / C / ALL handling below (never the command's own runner).
-  if (!isPowerEditSelectState(state)) {
+  const annotateIn = tryHandleAnnotateInput(state, rawInput, doc, cursorWorld);
+  if (annotateIn) return annotateIn;
+  // Verb-first object picking (mode SELECT, and Power Edit SELECT steps) is always finished by the shared
+  // selection handler below, never by a command's own text parser (e.g. TCOUNT would read Enter as options).
+  const inGenericObjectPick = state.mode === 'SELECT' || state.mode === 'SELECT_W' || state.mode === 'SELECT_C';
+  // Exception: the region / boolean / SUPERHATCH pick steps own their SELECT step (KEEP toggle, Done builds the result).
+  const ownsSelectStep = SELECT_STEP_OWNERS.has(state.name);
+  const inObjectPick = inGenericObjectPick && !ownsSelectStep;
+  // DOGBONE's verb-first pick offers one keyword of its own: the 1-click Geometry Doctor repair of selected loose lines
+  if (inObjectPick && state.name === 'DOGBONE' && rawInput.trim().toUpperCase() === 'GEOMDOCTOR') {
+    const camIn = tryHandleV4CommandInput(state, rawInput, doc);
+    if (camIn) return camIn;
+  }
+  if (!inObjectPick && !isPowerEditSelectState(state)) {
     const v3In = tryHandleV3CommandInput(state, rawInput, doc);
     if (v3In) return v3In;
     const v4In = tryHandleV4CommandInput(state, rawInput, doc);
@@ -6836,7 +6895,15 @@ export function computeCommandPreview(
   if (!state) return { entities: [], rubberBands: [] };
   const powerPrev = tryComputePowerEditPreview(state, cursor, doc);
   if (powerPrev) return powerPrev;
-  if (!cursor) return { entities: [], rubberBands: [] };
+  // Cursor-independent previews (GEOMDOCTOR "Apply?", ARCTEXT / STROKEFONT / DIMAUTOSPACE options) stay visible while
+  // the mouse is over the Ribbon or the command-line chips.
+  if (!cursor) {
+    return tryComputeCursorFreeCamPreview(state, doc) ?? tryComputeCursorFreeAnnotatePreview(state, doc) ?? { entities: [], rubberBands: [] };
+  }
+  const bxPrev = tryComputeBlockXrefPreview(state, cursor, doc);
+  if (bxPrev) return bxPrev;
+  const annotatePrev = tryComputeAnnotatePreview(state, cursor, doc);
+  if (annotatePrev) return annotatePrev;
   const sheetPrev = tryComputeSheetPreview(state, cursor);
   if (sheetPrev) return sheetPrev;
   const v3Prev = tryComputeV3Preview(state, cursor, doc);
