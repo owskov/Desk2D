@@ -1,0 +1,1628 @@
+/**
+ * BatchFileStudio — Desk2D's one shared batch-file UI (list · free-text note · before/after ·
+ * per-file overrides · Save + report). An *operation* (laser cleanup, engrave filename, …) only
+ * supplies columns, a preview renderer, optional rule toggles and a `buildOutput` function.
+ *
+ * API documentation: `src/components/batch/README.md`. Pure model: `src/libs/batch/batchModel.ts`.
+ */
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { createZipArchive } from '@export/index';
+import {
+  appendBatchSources,
+  baseBatchReportRow,
+  batchItemMatchesFilter,
+  buildBatchCsv,
+  buildBatchOutputFileName,
+  formatBatchBytes,
+  nextBatchIndex,
+  isBatchItemSaveable,
+  sortBatchItems,
+  summarizeBatch,
+  uniquifyBatchFileNames,
+  type BatchItem,
+  type BatchOutputNaming,
+  type BatchSortValue,
+  type BatchSource,
+  type BatchStatusFilter,
+} from '../../libs/batch/batchModel';
+
+export interface BatchColumn<R> {
+  id: string;
+  header: string;
+  title?: string;
+  align?: 'left' | 'right' | 'center';
+  width?: number | string;
+  /** Value used for sorting (and for rendering when `render` is absent). */
+  value: (item: BatchItem<R>) => BatchSortValue;
+  render?: (item: BatchItem<R>) => React.ReactNode;
+  /** Default true. `false` = plain header (e.g. a thumbnail column). */
+  sortable?: boolean;
+}
+
+export interface BatchRuleToggle<R> {
+  id: string;
+  label: string;
+  description?: string;
+  /** Whether the rule is on in the current global profile. */
+  defaultOn: boolean;
+  visibleFor?: (item: BatchItem<R>) => boolean;
+}
+
+export interface BatchProcessResult<R> {
+  result?: R;
+  warnings?: string[];
+  error?: string;
+}
+
+export interface BatchSaveFile {
+  fileName: string;
+  bytes: Uint8Array;
+  mimeType?: string;
+}
+
+export interface BatchOperation<R> {
+  /** Short id, used in report/zip names (e.g. `laser-clean`). */
+  id: string;
+  title: string;
+  subtitle?: string;
+  /** Optional extra line in the empty list (e.g. where the files usually come from). */
+  emptyHint?: React.ReactNode;
+  /** `<input accept>` list, e.g. `.dxf,.dwg`. */
+  accept: string;
+  acceptLabel: string;
+  /** Output extension incl. dot (`.dxf`). */
+  outputExt: string;
+  /** Default file-name suffix (`_laser`). */
+  defaultSuffix: string;
+  /** Use browser downloads for operations whose output must never replace a source file. */
+  downloadOnly?: boolean;
+  /** Optional rules the user may force on/off per file (exceptions). */
+  rules?: readonly BatchRuleToggle<R>[];
+  /** Any change re-processes every item (e.g. a JSON of the active profile). */
+  configKey: string;
+  /**
+   * Optional: settings that only change the WRITTEN output (layer name, colour…), not the result.
+   * A change does not re-process anything, but earlier saves count as outdated ("✓ saved" cleared,
+   * the batch is unsaved again) and a Save in progress / an open overwrite question is cancelled.
+   */
+  outputKey?: string;
+  process: (item: BatchItem<R>) => Promise<BatchProcessResult<R>>;
+  columns: readonly BatchColumn<R>[];
+  renderPreview: (item: BatchItem<R>, side: 'before' | 'after') => React.ReactNode;
+  /** Extra per-item details under the preview (e.g. removed objects per category). */
+  renderDetails?: (item: BatchItem<R>) => React.ReactNode;
+  /**
+   * Output bytes for one processed item. `fileName` is ignored — the studio names the file from
+   * the original name + the user's naming choice. Returning `null` marks the item "not saved".
+   */
+  buildOutput: (item: BatchItem<R>) => BatchSaveFile | null | Promise<BatchSaveFile | null>;
+  /** Optional: whether a processed item produces an output (e.g. false when nothing is left to cut). */
+  canSave?: (item: BatchItem<R>) => boolean;
+  /** Re-run `process` (debounced) when the free-text note changes — for notes that feed the output. */
+  reprocessOnNoteChange?: boolean;
+  /** Called when items leave the list (removed) so the operation can drop per-item caches. */
+  onRemoveItems?: (ids: readonly string[]) => void;
+  /** Past participle used in messages, e.g. "cleaned" → "3 cleaned file(s) are not saved yet". Default "processed". */
+  itemVerb?: string;
+  reportFields?: (item: BatchItem<R>) => Record<string, string | number>;
+  /** Extra metadata in the JSON report (profile, output settings…). */
+  reportMeta?: () => Record<string, unknown>;
+  /** Operation settings (profile picker, output options) shown in a collapsible panel. */
+  settingsPanel?: React.ReactNode;
+  /**
+   * Optional in-drawing action for `custom` sources (e.g. "Apply to drawing" with Undo). `apply`
+   * must NOT close the studio: the studio closes itself afterwards when no other batch work is
+   * open, otherwise it stays open (nothing unsaved is ever discarded by Apply).
+   */
+  applyToDrawing?: {
+    label: string;
+    canApply: (item: BatchItem<R>) => boolean;
+    apply: (item: BatchItem<R>) => void;
+  };
+}
+
+export interface BatchFileStudioProps<R> {
+  operation: BatchOperation<R>;
+  initialSources?: readonly BatchSource[];
+  onClose: () => void;
+  onDownload: (blob: Blob, fileName: string) => void;
+  onLog?: (msg: string) => void;
+}
+
+/** Frozen content of one Save (see `buildSnapshot`). */
+interface SaveSnapshotState {
+  files: BatchSaveFile[];
+  itemIds: string[];
+  failed: string[];
+  reports: { csv: string; json: string } | null;
+  /** Edit revision + operation keys the snapshot was built from (a confirmation checks they still hold). */
+  rev: number;
+  configKey: string;
+  outputKey: string;
+  /** Naming / report / target choice the snapshot was built with. */
+  deps: string;
+  /** Note revision the report (if any) was built from. */
+  noteRev: number;
+}
+
+interface BrowserFileHandle {
+  createWritable(): Promise<{ write(data: Blob | Uint8Array | string): Promise<void>; close(): Promise<void> }>;
+}
+interface BrowserDirHandle {
+  name?: string;
+  getFileHandle(name: string, opts?: { create?: boolean }): Promise<BrowserFileHandle>;
+  removeEntry?(name: string): Promise<void>;
+}
+
+type SaveTarget = 'zip' | 'folder';
+type ViewMode = 'side' | 'slider';
+
+function countLabel(count: number, label: string): string {
+  return `${count} ${label}${count === 1 ? '' : 's'}`;
+}
+
+const STATUS_LABEL: Record<string, string> = {
+  queued: 'Queued',
+  processing: 'Working…',
+  ready: 'OK',
+  warning: 'Check',
+  error: 'Error',
+};
+
+/** Recursively read dropped directories (Chromium/Edge/Firefox `webkitGetAsEntry`). */
+async function collectDroppedSources(dt: DataTransfer): Promise<BatchSource[]> {
+  type Entry = {
+    isFile: boolean;
+    isDirectory: boolean;
+    name: string;
+    fullPath: string;
+    file?: (cb: (f: File) => void, err?: (e: unknown) => void) => void;
+    createReader?: () => { readEntries: (cb: (es: Entry[]) => void, err?: (e: unknown) => void) => void };
+  };
+  const out: BatchSource[] = [];
+  const entries: Entry[] = [];
+  const plainFiles: File[] = [];
+  for (let i = 0; i < dt.items.length; i++) {
+    const it = dt.items[i];
+    if (it.kind !== 'file') continue;
+    const getEntry = (it as unknown as { webkitGetAsEntry?: () => Entry | null }).webkitGetAsEntry;
+    const entry = getEntry ? getEntry.call(it) : null;
+    if (entry) entries.push(entry);
+    else {
+      const f = it.getAsFile();
+      if (f) plainFiles.push(f);
+    }
+  }
+  if (entries.length === 0 && plainFiles.length === 0) {
+    for (const f of Array.from(dt.files)) plainFiles.push(f);
+  }
+  const walk = async (entry: Entry): Promise<void> => {
+    if (entry.isFile && entry.file) {
+      const f = await new Promise<File | null>((res) => entry.file!((ff) => res(ff), () => res(null)));
+      if (f) out.push({ kind: 'file', file: f, relPath: entry.fullPath.replace(/^\//, '') });
+      return;
+    }
+    if (entry.isDirectory && entry.createReader) {
+      const reader = entry.createReader();
+      for (;;) {
+        const batch = await new Promise<Entry[]>((res) => reader.readEntries((es) => res(es), () => res([])));
+        if (batch.length === 0) break;
+        for (const child of batch) await walk(child);
+      }
+    }
+  };
+  for (const e of entries) await walk(e);
+  for (const f of plainFiles) out.push({ kind: 'file', file: f });
+  return out;
+}
+
+function supportsDirectoryPicker(): boolean {
+  return typeof window !== 'undefined' && typeof (window as unknown as { showDirectoryPicker?: unknown }).showDirectoryPicker === 'function';
+}
+
+export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactElement {
+  const { operation, onClose, onDownload, onLog } = props;
+  const [items, setItems] = useState<BatchItem<R>[]>(() =>
+    props.initialSources && props.initialSources.length > 0
+      ? appendBatchSources<R>([], props.initialSources).items
+      : [],
+  );
+  const [selectedId, setSelectedId] = useState<string | null>(() => null);
+  const [search, setSearch] = useState('');
+  const [filter, setFilter] = useState<BatchStatusFilter>('all');
+  const [sortKey, setSortKey] = useState<string>('#');
+  const [sortDir, setSortDir] = useState<'asc' | 'desc'>('asc');
+  const [viewMode, setViewMode] = useState<ViewMode>('side');
+  const [sliderPct, setSliderPct] = useState(50);
+  const [saveTarget, setSaveTarget] = useState<SaveTarget>('zip');
+  const [naming, setNaming] = useState<BatchOutputNaming>({ mode: 'suffix', suffix: operation.defaultSuffix, ext: operation.outputExt });
+  const [includeReport, setIncludeReport] = useState(true);
+  const [banner, setBanner] = useState<{ kind: 'info' | 'ok' | 'warn' | 'error'; text: string } | null>(null);
+  const [confirmClose, setConfirmClose] = useState(false);
+  const [overwritePrompt, setOverwritePrompt] = useState<{
+    dir: BrowserDirHandle;
+    snap: SaveSnapshotState;
+    existing: string[];
+  } | null>(null);
+  const [notesPending, setNotesPending] = useState(0);
+  const [saving, setSaving] = useState(false);
+  const [dragOver, setDragOver] = useState(false);
+  const [showSettings, setShowSettings] = useState(true);
+  const [lastSaveRev, setLastSaveRev] = useState(0);
+  const [editRev, setEditRev] = useState(0);
+  /** Notes live only in the report: their own revision, "saved" only when a report was written/downloaded. */
+  const [noteRev, setNoteRev] = useState(0);
+  const [notesSavedRev, setNotesSavedRev] = useState(0);
+  const noteRevRef = useRef(0);
+  /** Bumped on every explicit pick — clicking the already selected row counts as a new look. */
+  const [pickSeq, setPickSeq] = useState(0);
+  /** Items whose result was applied to the drawing (id → item revision): Apply is one-shot per result. */
+  const [applied, setApplied] = useState<ReadonlyMap<string, number>>(() => new Map());
+
+  const cardRef = useRef<HTMLDivElement>(null);
+  const listRef = useRef<HTMLDivElement>(null);
+  const previewRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (previewRef.current) previewRef.current.scrollTop = 0;
+  }, [selectedId, viewMode]);
+  const fileInputRef = useRef<HTMLInputElement>(null);
+  const folderInputRef = useRef<HTMLInputElement>(null);
+  const itemsRef = useRef(items);
+  itemsRef.current = items;
+  const busyRef = useRef(false);
+  const revRef = useRef(new Map<string, number>());
+  const dragDepth = useRef(0);
+  const opRef = useRef(operation);
+  opRef.current = operation;
+  // Processing order: the row the user is looking at goes first.
+  const selectedIdRef = useRef<string | null>(null);
+  selectedIdRef.current = selectedId;
+  /** Row the user picked explicitly (click, keys, Prev/Next) — only those count as "reviewed". */
+  const userPickRef = useRef<string | null>(null);
+  const noteTimers = useRef(new Map<string, ReturnType<typeof setTimeout>>());
+  const editRevRef = useRef(editRev);
+  editRevRef.current = editRev;
+  noteRevRef.current = noteRev;
+  const savingRef = useRef(false);
+  /** Set when the studio unmounts: a save still running stops before its next write. */
+  const closedRef = useRef(false);
+  useEffect(() => {
+    closedRef.current = false; // (StrictMode re-mount)
+    return () => {
+      closedRef.current = true;
+    };
+  }, []);
+  /** Everything a Save depends on besides the items — compared before anything is written. */
+  const saveDepsRef = useRef('');
+  saveDepsRef.current = JSON.stringify([naming, includeReport, saveTarget]);
+
+  const rules = operation.rules ?? [];
+
+  // ---- processing queue (one item at a time, yields to the UI between items) ----
+  const bumpRev = (id: string) => revRef.current.set(id, (revRef.current.get(id) ?? 0) + 1);
+
+  useEffect(() => {
+    if (busyRef.current) return;
+    const sel = items.find((it) => it.id === selectedIdRef.current && it.status === 'queued');
+    const next = sel ?? items.find((it) => it.status === 'queued');
+    if (!next) return;
+    busyRef.current = true;
+    const rev = revRef.current.get(next.id) ?? 0;
+    setItems((prev) => prev.map((it) => (it.id === next.id ? { ...it, status: 'processing' } : it)));
+    const run = async () => {
+      await new Promise((r) => setTimeout(r, 0));
+      let outcome: BatchProcessResult<R>;
+      try {
+        outcome = await opRef.current.process(next);
+      } catch (err) {
+        outcome = { error: err instanceof Error ? err.message : String(err) };
+      }
+      busyRef.current = false;
+      setItems((prev) =>
+        prev.map((it) => {
+          if (it.id !== next.id) return it;
+          if ((revRef.current.get(it.id) ?? 0) !== rev) return { ...it, status: 'queued' };
+          const warnings = outcome.warnings ?? [];
+          return {
+            ...it,
+            result: outcome.result,
+            warnings,
+            error: outcome.error,
+            status: outcome.error ? 'error' : warnings.length > 0 ? 'warning' : 'ready',
+          };
+        }),
+      );
+    };
+    void run();
+  }, [items]);
+
+  // Re-process everything when the operation config (profile/output options) changes.
+  const firstConfig = useRef(operation.configKey);
+  useEffect(() => {
+    if (firstConfig.current === operation.configKey) return;
+    firstConfig.current = operation.configKey;
+    // New results must be looked at again before they count as reviewed.
+    userPickRef.current = null;
+    // New rules → new result: earlier review marks no longer apply.
+    setItems((prev) =>
+      prev.map((it) => {
+        bumpRev(it.id);
+        return { ...it, status: 'queued', reviewed: false, savedAs: undefined };
+      }),
+    );
+    setEditRev((r) => r + 1);
+  }, [operation.configKey]);
+
+  // Anything that changes what a Save would write cancels an open overwrite question (it must never
+  // write an outdated snapshot).
+  const overwriteOpenRef = useRef(false);
+  overwriteOpenRef.current = overwritePrompt !== null;
+  useEffect(() => {
+    if (!overwriteOpenRef.current) return;
+    setOverwritePrompt(null);
+    setBanner({ kind: 'info', text: 'Something changed while the overwrite question was open — nothing was written. Press Save again.' });
+  }, [editRev, includeReport ? noteRev : -1, naming, includeReport, saveTarget, operation.configKey, operation.outputKey]);
+
+  // Output-only settings changed: nothing to re-process, but earlier saves are outdated.
+  const firstOutputKey = useRef(operation.outputKey ?? '');
+  useEffect(() => {
+    const k = operation.outputKey ?? '';
+    if (firstOutputKey.current === k) return;
+    firstOutputKey.current = k;
+    setItems((prev) => (prev.some((it) => it.savedAs) ? prev.map((it) => (it.savedAs ? { ...it, savedAs: undefined } : it)) : prev));
+    setEditRev((r) => r + 1);
+  }, [operation.outputKey]);
+
+  // ---- derived list ----
+  const columnById = useMemo(() => {
+    const m = new Map<string, BatchColumn<R>>();
+    for (const c of operation.columns) m.set(c.id, c);
+    return m;
+  }, [operation.columns]);
+
+  const orderIndex = useMemo(() => new Map(items.map((it, i) => [it.id, i + 1])), [items]);
+
+  const visible = useMemo(() => {
+    const filtered = items.filter(
+      (it) => batchItemMatchesFilter(it, filter, search) || (filter === 'unreviewed' && it.id === selectedId && batchItemMatchesFilter(it, 'all', search)),
+    );
+    const getValue = (it: BatchItem<R>): BatchSortValue => {
+      switch (sortKey) {
+        case '#':
+          return orderIndex.get(it.id) ?? 0;
+        case 'file':
+          return it.relPath ?? it.fileName;
+        case 'status':
+          return it.status;
+        case 'warnings':
+          return it.warnings.length + (it.error ? 100 : 0);
+        case 'note':
+          return it.note;
+        default: {
+          const col = columnById.get(sortKey);
+          return col ? col.value(it) : null;
+        }
+      }
+    };
+    return sortBatchItems(filtered, getValue, sortDir);
+  }, [items, filter, search, sortKey, sortDir, columnById, orderIndex, selectedId]);
+
+  const selected = useMemo(() => items.find((it) => it.id === selectedId) ?? null, [items, selectedId]);
+  const canSave = operation.canSave;
+  const summary = useMemo(() => summarizeBatch(items, canSave), [items, canSave]);
+  const unreviewedSaveable = useMemo(
+    () => items.filter((it) => !it.reviewed && isBatchItemSaveable(it, canSave)).length,
+    [items, canSave],
+  );
+  const itemVerb = operation.itemVerb ?? 'processed';
+  // Unsaved work = saveable output, or notes typed on rows that are still processing.
+  const notedCount = items.filter((it) => Boolean(it.note?.trim())).length;
+  const outputUnsaved = summary.saveable > 0 && editRev > lastSaveRev;
+  const notesUnsaved = notedCount > 0 && noteRev > notesSavedRev;
+  // Unsaved work = output not saved since the last change, or notes not yet in a written report.
+  const unsaved = outputUnsaved || notesUnsaved;
+
+  // Opened on a source the user chose (e.g. the open drawing): that row is what they look at.
+  useEffect(() => {
+    if (props.initialSources && props.initialSources.length > 0 && itemsRef.current[0]) {
+      userPickRef.current = itemsRef.current[0].id;
+      setSelectedId(itemsRef.current[0].id);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // Auto-select the first visible row; keep selection valid while filtering.
+  useEffect(() => {
+    if (visible.length === 0) return;
+    if (!selectedId || !visible.some((v) => v.id === selectedId)) setSelectedId(visible[0].id);
+  }, [visible, selectedId]);
+
+  // Mark a row reviewed once the user explicitly picked it and its result is visible. Automatic
+  // selection (first row, filter changes) never counts — otherwise the "Not reviewed" filter would
+  // chain through every row by itself.
+  useEffect(() => {
+    if (!selected || selected.reviewed || userPickRef.current !== selected.id) return;
+    if (selected.status !== 'ready' && selected.status !== 'warning') return;
+    setItems((prev) => prev.map((it) => (it.id === selected.id ? { ...it, reviewed: true } : it)));
+  }, [selected, pickSeq]);
+
+  const pick = useCallback((id: string | null) => {
+    userPickRef.current = id;
+    setSelectedId(id);
+    setPickSeq((n) => n + 1);
+  }, []);
+
+  // Keep the selected row scrolled into view.
+  useEffect(() => {
+    if (!selectedId) return;
+    const row = listRef.current?.querySelector<HTMLElement>(`[data-row-id="${selectedId}"]`);
+    row?.scrollIntoView?.({ block: 'nearest' });
+  }, [selectedId]);
+
+  useEffect(() => {
+    cardRef.current?.focus();
+    const timers = noteTimers.current;
+    return () => {
+      for (const t of timers.values()) clearTimeout(t);
+    };
+  }, []);
+
+  // ---- adding files ----
+  const addSources = useCallback(
+    (sources: BatchSource[]) => {
+      if (sources.length === 0) return;
+      const res = appendBatchSources(itemsRef.current, sources, opRef.current.accept);
+      const added = res.added;
+      const addedIds = new Set(added.map((a) => a.id));
+      // Functional update: never overwrite results that the queue wrote since the last render.
+      // The first real files also take the "current drawing" row out of the batch save (it can still
+      // be ticked again) so a ZIP of files never silently contains the open drawing.
+      const firstFiles = added.some((a) => a.source.kind === 'file') && !itemsRef.current.some((it) => it.source.kind === 'file');
+      const autoExcluded = firstFiles ? itemsRef.current.filter((it) => it.source.kind === 'custom' && it.include).length : 0;
+      setItems((prev) => {
+        const known = new Set(prev.map((it) => it.id));
+        const base = autoExcluded > 0 ? prev.map((it) => (it.source.kind === 'custom' ? { ...it, include: false } : it)) : prev;
+        return [...base, ...added.filter((a) => !known.has(a.id) && addedIds.has(a.id))];
+      });
+      // Only a real change makes the batch "unsaved" (a dropped .png or duplicate changes nothing).
+      if (added.length > 0 || autoExcluded > 0) setEditRev((r) => r + 1);
+      const parts: string[] = [];
+      if (res.added.length > 0) parts.push(`Added ${countLabel(res.added.length, 'file')}.`);
+      if (autoExcluded > 0) parts.push('The open drawing is not part of the batch save (tick its row to include it).');
+      if (res.skippedDuplicate.length > 0) parts.push(`${res.skippedDuplicate.length} already in the list.`);
+      if (res.skippedUnsupported.length > 0)
+        parts.push(`${res.skippedUnsupported.length} skipped (not ${opRef.current.acceptLabel}): ${res.skippedUnsupported.slice(0, 3).join(', ')}${res.skippedUnsupported.length > 3 ? '…' : ''}.`);
+      setBanner({ kind: res.added.length > 0 ? 'info' : 'warn', text: parts.join(' ') || 'No files added.' });
+      if (res.added.length > 0) {
+        if (!selectedId || firstFiles) pick(res.added[0].id);
+        // Keyboard browsing works right away (↑/↓ in the list).
+        requestAnimationFrame(() => listRef.current?.focus());
+      }
+    },
+    [selectedId, pick],
+  );
+
+  const onPickFiles = (list: FileList | null, fromFolder: boolean) => {
+    if (!list) return;
+    const sources: BatchSource[] = Array.from(list).map((f) => ({
+      kind: 'file' as const,
+      file: f,
+      relPath: fromFolder ? ((f as File & { webkitRelativePath?: string }).webkitRelativePath || undefined) : undefined,
+    }));
+    addSources(sources);
+  };
+
+  // ---- item mutations ----
+  const patchItem = (id: string, patch: Partial<BatchItem<R>>, reprocess = false) => {
+    if (reprocess) {
+      bumpRev(id);
+      // The new result has not been looked at yet: it needs a fresh pick (click / ↑↓) to count as reviewed.
+      if (userPickRef.current === id) userPickRef.current = null;
+    }
+    setItems((prev) =>
+      prev.map((it) =>
+        it.id === id ? { ...it, ...patch, ...(reprocess ? { status: 'queued' as const, reviewed: false, savedAs: undefined } : {}) } : it,
+      ),
+    );
+    setEditRev((r) => r + 1);
+  };
+
+  const setNote = (id: string, note: string) => {
+    // A note only reaches the output through the report (tracked by noteRev) — unless the operation
+    // re-processes on notes, it does not make the written files outdated.
+    noteRevRef.current += 1;
+    setNoteRev((r) => r + 1);
+    if (!opRef.current.reprocessOnNoteChange) {
+      setItems((prev) => prev.map((it) => (it.id === id ? { ...it, note } : it)));
+      return;
+    }
+    patchItem(id, { note });
+    // The current result no longer matches the note: Save waits until it is re-processed.
+    const timers = noteTimers.current;
+    const prevTimer = timers.get(id);
+    if (prevTimer) clearTimeout(prevTimer);
+    timers.set(
+      id,
+      setTimeout(() => {
+        timers.delete(id);
+        setNotesPending(timers.size);
+        patchItem(id, {}, true);
+      }, 400),
+    );
+    setNotesPending(timers.size);
+  };
+
+  const setOverride = (item: BatchItem<R>, ruleId: string, value: boolean | undefined) => {
+    const next = { ...item.overrides };
+    if (value === undefined) delete next[ruleId];
+    else next[ruleId] = value;
+    patchItem(item.id, { overrides: next }, true);
+  };
+
+  const removeItem = (id: string) => {
+    const idx = visible.findIndex((v) => v.id === id);
+    setItems((prev) => prev.filter((it) => it.id !== id));
+    revRef.current.delete(id);
+    const t = noteTimers.current.get(id);
+    if (t) {
+      clearTimeout(t);
+      noteTimers.current.delete(id);
+      setNotesPending(noteTimers.current.size);
+    }
+    opRef.current.onRemoveItems?.([id]);
+    const nextSel = visible[idx + 1] ?? visible[idx - 1] ?? null;
+    pick(nextSel ? nextSel.id : null);
+    setEditRev((r) => r + 1);
+  };
+
+  const retryErrors = () => {
+    setItems((prev) =>
+      prev.map((it) => {
+        if (it.status !== 'error') return it;
+        bumpRev(it.id);
+        return { ...it, status: 'queued' };
+      }),
+    );
+    // Recovered files are new, unsaved output (Close asks again; an open overwrite prompt is stale).
+    setEditRev((r) => r + 1);
+  };
+
+  // ---- report + save ----
+  const reportBase = `${operation.id}-report`;
+  const buildReports = (list: readonly BatchItem<R>[], op: BatchOperation<R> = opRef.current, notSaved: readonly string[] = []) => {
+    const rows = list.map((it) => ({ ...baseBatchReportRow(it), ...(op.reportFields?.(it) ?? {}) }));
+    const csv = buildBatchCsv(rows);
+    const json = JSON.stringify(
+      {
+        operation: op.id,
+        title: op.title,
+        createdAt: new Date().toISOString(),
+        ...(op.reportMeta?.() ?? {}),
+        summary: summarizeBatch(list, op.canSave),
+        ...(notSaved.length > 0 ? { notSaved } : {}),
+        items: rows,
+      },
+      null,
+      2,
+    );
+    return { csv, json };
+  };
+
+  /**
+   * Everything one Save writes, built once from ONE operation state: output bytes, final names,
+   * report texts and the edit revision. If the settings or any saved item change while the
+   * (possibly async) outputs are being built, the snapshot is rejected — a Save never mixes two
+   * settings. The overwrite prompt confirms exactly this snapshot.
+   */
+  type SaveSnapshot = SaveSnapshotState;
+
+  const buildSnapshot = async (): Promise<SaveSnapshot | 'changed'> => {
+    const op = opRef.current;
+    const configAtStart = op.configKey;
+    const outputAtStart = op.outputKey ?? '';
+    const revAtStart = editRevRef.current;
+    const noteRevAtStart = noteRevRef.current;
+    const depsAtStart = saveDepsRef.current;
+    const list = itemsRef.current;
+    const saveable = list.filter((it) => isBatchItemSaveable(it, op.canSave));
+    const revs = new Map(saveable.map((it) => [it.id, revRef.current.get(it.id) ?? 0]));
+    const names = uniquifyBatchFileNames(saveable.map((it) => buildBatchOutputFileName(it.fileName, naming)));
+    const files: BatchSaveFile[] = [];
+    const itemIds: string[] = [];
+    const failed: string[] = [];
+    for (let i = 0; i < saveable.length; i++) {
+      const it = saveable[i];
+      try {
+        const out = await op.buildOutput(it);
+        if (!out) {
+          failed.push(it.fileName);
+          continue;
+        }
+        files.push({ ...out, fileName: names[i] });
+        itemIds.push(it.id);
+      } catch (err) {
+        failed.push(`${it.fileName} (${err instanceof Error ? err.message : String(err)})`);
+      }
+    }
+    // Any edit (note, include, remove, exception), setting or naming change during an async build → no write.
+    if (
+      opRef.current.configKey !== configAtStart ||
+      (opRef.current.outputKey ?? '') !== outputAtStart ||
+      editRevRef.current !== revAtStart ||
+      (includeReport && noteRevRef.current !== noteRevAtStart) ||
+      saveDepsRef.current !== depsAtStart ||
+      saveable.some((it) => (revRef.current.get(it.id) ?? 0) !== revs.get(it.id))
+    )
+      return 'changed';
+    let reports: SaveSnapshot['reports'] = null;
+    if (includeReport) {
+      // "savedAs" in the report = this Save only (an earlier ZIP name never leaks in).
+      const savedItems = list.map((it) => {
+        const idx = itemIds.indexOf(it.id);
+        return { ...it, savedAs: idx >= 0 ? files[idx].fileName : undefined };
+      });
+      reports = buildReports(savedItems, op, failed);
+    }
+    return { files, itemIds, failed, reports, rev: revAtStart, configKey: configAtStart, outputKey: outputAtStart, deps: depsAtStart, noteRev: noteRevAtStart };
+  };
+
+  /** Does the snapshot still describe what the studio would write now? */
+  const snapshotCurrent = (snap: SaveSnapshot) =>
+    snap.rev === editRevRef.current &&
+    snap.configKey === opRef.current.configKey &&
+    snap.outputKey === (opRef.current.outputKey ?? '') &&
+    snap.deps === saveDepsRef.current &&
+    // Notes reach the files only through the report.
+    (!snap.reports || snap.noteRev === noteRevRef.current);
+  const STALE = 'settings, names or files changed during the save';
+  const CLOSED = 'the studio was closed';
+
+  const markSaved = (snap: SaveSnapshot, onlyNames?: ReadonlySet<string>) => {
+    const byId = new Map(
+      snap.itemIds.map((id, i) => [id, snap.files[i].fileName] as const).filter(([, name]) => !onlyNames || onlyNames.has(name)),
+    );
+    setItems((prev) => prev.map((it) => (byId.has(it.id) ? { ...it, savedAs: byId.get(it.id) } : it)));
+    // Edits made while a prompt was open stay "unsaved"; a partial save (stopped write or files whose
+    // output could not be built) leaves the batch unsaved, so Close still asks.
+    if (!onlyNames && snap.failed.length === 0) setLastSaveRev(snap.rev);
+    // Notes count as saved only when a report holding them was written.
+    if (!onlyNames && snap.reports) setNotesSavedRev((r) => Math.max(r, snap.noteRev));
+  };
+
+  const snapshotTargets = (snap: SaveSnapshot) => [
+    ...snap.files.map((f) => ({ name: f.fileName, data: new Blob([f.bytes as unknown as BlobPart], { type: f.mimeType ?? 'application/octet-stream' }) as Blob | string, report: false })),
+    ...(snap.reports
+      ? [
+          { name: `${reportBase}.csv`, data: snap.reports.csv as Blob | string, report: true },
+          { name: `${reportBase}.json`, data: snap.reports.json as Blob | string, report: true },
+        ]
+      : []),
+  ];
+
+  const existingIn = async (dir: BrowserDirHandle, names: readonly string[]) => {
+    const existing: string[] = [];
+    for (const name of names) {
+      try {
+        await dir.getFileHandle(name);
+        existing.push(name);
+      } catch (err) {
+        const n = (err as { name?: string } | null)?.name;
+        // A folder with that name is a collision too; any other error (permissions…) stops the save.
+        if (n === 'TypeMismatchError') existing.push(name);
+        else if (n !== 'NotFoundError') throw err;
+      }
+    }
+    return existing;
+  };
+
+  /**
+   * Write a snapshot. Only names in `confirmed` may already exist; every other target is re-checked
+   * right before it is written, and a file that appeared since the check stops the save untouched.
+   * A failure part-way reports exactly which files were written.
+   */
+  const writeToFolder = async (dir: BrowserDirHandle, snap: SaveSnapshot, confirmed: ReadonlySet<string>) => {
+    const written: string[] = [];
+    let overwrote = 0;
+    let overwroteReports = 0;
+    try {
+      for (const t of snapshotTargets(snap)) {
+        if (confirmed.has(t.name)) {
+          if (t.report) overwroteReports += 1;
+          else overwrote += 1;
+        } else if ((await existingIn(dir, [t.name])).length > 0) {
+          throw new Error(`“${t.name}” appeared in the folder after the check and was NOT overwritten`);
+        }
+        // Every await can let an edit (or Discard & Close) in: never write a snapshot that no longer
+        // holds — checked again right before the bytes go out.
+        if (closedRef.current) throw new Error(CLOSED);
+        if (!snapshotCurrent(snap)) throw new Error(STALE);
+        const fh = await dir.getFileHandle(t.name, { create: true });
+        // getFileHandle(create) already made an empty file: any failure before the commit removes it
+        // again when the name was free (never touch a confirmed, pre-existing file).
+        const dropNew = async () => {
+          if (!confirmed.has(t.name)) await dir.removeEntry?.(t.name).catch(() => undefined);
+        };
+        let w: Awaited<ReturnType<typeof fh.createWritable>>;
+        try {
+          w = await fh.createWritable();
+        } catch (err) {
+          await dropNew();
+          throw err;
+        }
+        if (closedRef.current || !snapshotCurrent(snap)) {
+          await (w as { abort?: () => Promise<void> }).abort?.();
+          // getFileHandle(create) already made an empty file: remove it again when the name was
+          // checked to be free (never touch a confirmed, pre-existing file).
+          if (!confirmed.has(t.name)) await dir.removeEntry?.(t.name).catch(() => undefined);
+          throw new Error(closedRef.current ? CLOSED : STALE);
+        }
+        try {
+          await w.write(t.data);
+        } catch (err) {
+          // Disk full / I/O error: discard the half-written stream and the empty new file.
+          await (w as { abort?: () => Promise<void> }).abort?.().catch(() => undefined);
+          if (!confirmed.has(t.name)) await dir.removeEntry?.(t.name).catch(() => undefined);
+          throw err;
+        }
+        // Discard & Close / an edit during the write: the bytes are still in the swap file — drop
+        // them instead of committing an outdated (or abandoned) file.
+        if (closedRef.current || !snapshotCurrent(snap)) {
+          await (w as { abort?: () => Promise<void> }).abort?.();
+          if (!confirmed.has(t.name)) await dir.removeEntry?.(t.name).catch(() => undefined);
+          throw new Error(closedRef.current ? CLOSED : STALE);
+        }
+        try {
+          // Chromium commits (and checks quota) in close(): a failure there must not leave a 0-byte file.
+          await w.close();
+        } catch (err) {
+          await (w as { abort?: () => Promise<void> }).abort?.().catch(() => undefined);
+          await dropNew();
+          throw err;
+        }
+        written.push(t.name);
+      }
+      // An edit during the LAST write/close has no next iteration to catch it.
+      if (closedRef.current) throw new Error(CLOSED);
+      if (!snapshotCurrent(snap)) throw new Error(STALE);
+    } catch (err) {
+      const msg0 = err instanceof Error ? err.message : String(err);
+      if (msg0 === CLOSED) {
+        // The studio is gone: leave a trace in the log of what reached the folder.
+        onLog?.(
+          `${opRef.current.title}: save stopped because the studio was closed — ${
+            written.length > 0 ? `${written.length} file(s) were written before the stop (${written.join(', ')})` : 'nothing was written'
+          }.`,
+        );
+        return;
+      }
+      // Files written from a snapshot that is no longer current are NOT marked "✓ saved".
+      if (msg0 !== STALE) markSaved(snap, new Set(written));
+      const shown = written.slice(0, 5).join(', ') + (written.length > 5 ? '…' : '');
+      const text = `Save stopped: ${err instanceof Error ? err.message : String(err)}. ${
+        written.length > 0 ? `Written before the stop: ${written.length} file(s) (${shown}).` : 'Nothing was written.'
+      } Save again to write the rest.`;
+      setBanner({ kind: 'error', text });
+      onLog?.(`${opRef.current.title}: ${text}`);
+      return;
+    }
+    markSaved(snap);
+    const dataFiles = snap.files.length;
+    const tail =
+      overwrote + overwroteReports > 0
+        ? ` Overwrote ${overwrote} existing file(s)${overwroteReports > 0 ? ` and ${overwroteReports} report file(s)` : ''} as confirmed.`
+        : ' No existing file was changed (each name was checked right before it was written).';
+    const msg = `Saved ${dataFiles} file(s) to folder "${dir.name ?? 'selected folder'}"${snap.reports ? ' + report (CSV/JSON)' : ''}.${tail}`;
+    setBanner({ kind: snap.failed.length > 0 ? 'warn' : 'ok', text: snap.failed.length > 0 ? `${msg} Not saved: ${snap.failed.join(', ')}` : msg });
+    onLog?.(`${opRef.current.title}: ${msg}`);
+  };
+
+  const handleSave = async () => {
+    if (savingRef.current || saving || notesPending > 0 || firstConfig.current !== operation.configKey) return;
+    savingRef.current = true;
+    setOverwritePrompt(null);
+    setSaving(true);
+    try {
+      const built = await buildSnapshot();
+      if (closedRef.current) return; // Discard & Close while the outputs were built: nothing happens
+      if (built === 'changed') {
+        setBanner({ kind: 'warn', text: 'Settings or files changed while saving — nothing was written. Wait for processing to finish, then Save again.' });
+        return;
+      }
+      const snap = built;
+      if (snap.files.length === 0) {
+        setBanner({
+          kind: 'warn',
+          text:
+            items.length === 0
+              ? `Nothing to save yet — click “+ Add Files…” or drop ${operation.acceptLabel} files here.`
+              : `Nothing to save — every file is excluded, still processing or has no output${snap.failed.length > 0 ? ` (${snap.failed.join(', ')})` : ''}. Tick “Save” on a row or fix the errors first.`,
+        });
+        return;
+      }
+      if (!operation.downloadOnly && saveTarget === 'folder' && supportsDirectoryPicker()) {
+        let dir: BrowserDirHandle;
+        try {
+          dir = await (window as unknown as { showDirectoryPicker: (o: unknown) => Promise<BrowserDirHandle> }).showDirectoryPicker({ mode: 'readwrite' });
+        } catch {
+          setBanner({ kind: 'info', text: 'Folder selection cancelled — nothing was written.' });
+          return;
+        }
+        const existing = await existingIn(dir, snapshotTargets(snap).map((t) => t.name));
+        if (!snapshotCurrent(snap)) {
+          setBanner({ kind: 'info', text: 'Something changed while the folder was checked — nothing was written. Press Save again.' });
+          return;
+        }
+        if (existing.length > 0) {
+          // "Overwrite" writes exactly this snapshot and only these names — nothing is recomputed.
+          setOverwritePrompt({ dir, snap, existing });
+          return;
+        }
+        await writeToFolder(dir, snap, new Set());
+      } else {
+        const zipEntries: Array<{ name: string; data: Uint8Array | string }> = snap.files.map((f) => ({ name: f.fileName, data: f.bytes }));
+        if (snap.reports) zipEntries.push({ name: `${reportBase}.csv`, data: snap.reports.csv }, { name: `${reportBase}.json`, data: snap.reports.json });
+        const zip = createZipArchive(zipEntries);
+        const zipName = `${operation.id}-${snap.files.length}-files.zip`;
+        onDownload(new Blob([zip as unknown as BlobPart], { type: 'application/zip' }), zipName);
+        markSaved(snap);
+        const msg = `Saved ${countLabel(snap.files.length, 'file')} to ${zipName}${snap.reports ? ' (incl. report CSV/JSON)' : ''}. Extract to a folder separate from the source files.`;
+        setBanner({ kind: snap.failed.length > 0 ? 'warn' : 'ok', text: snap.failed.length > 0 ? `${msg} Not saved: ${snap.failed.join(', ')}` : msg });
+        onLog?.(`${operation.title}: ${msg}`);
+      }
+    } catch (err) {
+      setBanner({ kind: 'error', text: `Save failed: ${err instanceof Error ? err.message : String(err)}.${operation.downloadOnly ? '' : ' Try “ZIP download” instead.'}` });
+    } finally {
+      savingRef.current = false;
+      setSaving(false);
+    }
+  };
+
+  /** Confirmed overwrite: re-check the folder; a NEW collision asks again instead of writing. */
+  const confirmOverwrite = async () => {
+    const p = overwritePrompt;
+    if (!p || savingRef.current) return;
+    savingRef.current = true;
+    setOverwritePrompt(null);
+    setSaving(true);
+    try {
+      if (!snapshotCurrent(p.snap)) {
+        setBanner({ kind: 'info', text: 'Something changed since Save was pressed — nothing was written. Press Save again.' });
+        return;
+      }
+      const now = await existingIn(p.dir, snapshotTargets(p.snap).map((t) => t.name));
+      if (!snapshotCurrent(p.snap)) {
+        setBanner({ kind: 'info', text: 'Something changed while the folder was checked — nothing was written. Press Save again.' });
+        return;
+      }
+      const confirmed = new Set(p.existing);
+      if (now.some((n) => !confirmed.has(n))) {
+        setOverwritePrompt({ ...p, existing: now });
+        setBanner({ kind: 'warn', text: 'More files appeared in the folder since the check — nothing was written. Confirm again.' });
+        return;
+      }
+      await writeToFolder(p.dir, p.snap, confirmed);
+    } catch (err) {
+      setBanner({ kind: 'error', text: `Save failed: ${err instanceof Error ? err.message : String(err)}` });
+    } finally {
+      savingRef.current = false;
+      setSaving(false);
+    }
+  };
+
+  const downloadReport = (kind: 'csv' | 'json') => {
+    const { csv, json } = buildReports(items);
+    setNotesSavedRev(noteRevRef.current); // the downloaded report holds every note
+    onDownload(
+      new Blob([kind === 'csv' ? csv : json], { type: kind === 'csv' ? 'text/csv' : 'application/json' }),
+      `${reportBase}.${kind}`,
+    );
+  };
+
+  // ---- close / keyboard ----
+  const requestClose = useCallback(() => {
+    // A running save also asks first (closing stops it).
+    if ((unsaved || saving) && !confirmClose) {
+      setConfirmClose(true);
+      return;
+    }
+    onClose();
+  }, [unsaved, saving, confirmClose, onClose]);
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return;
+      const t = e.target as HTMLElement | null;
+      if (t && t.tagName === 'INPUT' && (t as HTMLInputElement).type === 'search' && (t as HTMLInputElement).value) return;
+      e.preventDefault();
+      e.stopPropagation();
+      if (overwritePrompt) {
+        setOverwritePrompt(null);
+        return;
+      }
+      // Esc on the "not saved" question means "keep working" — only the button discards.
+      if (confirmClose) {
+        setConfirmClose(false);
+        return;
+      }
+      requestClose();
+    };
+    window.addEventListener('keydown', onKey, true);
+    return () => window.removeEventListener('keydown', onKey, true);
+  }, [requestClose, overwritePrompt, confirmClose]);
+
+  const onListKeyDown = (e: React.KeyboardEvent) => {
+    const target = e.target as HTMLElement;
+    const inNote = target.dataset.testid === 'bfs-note-input';
+    if (['ArrowDown', 'ArrowUp', 'PageDown', 'PageUp', 'Home', 'End'].includes(e.key)) {
+      if (inNote && (e.key === 'Home' || e.key === 'End')) return;
+      e.preventDefault();
+      const cur = visible.findIndex((v) => v.id === selectedId);
+      const ni = nextBatchIndex(cur, visible.length, e.key);
+      if (ni >= 0) {
+        pick(visible[ni].id);
+        if (inNote) {
+          requestAnimationFrame(() => {
+            listRef.current
+              ?.querySelector<HTMLInputElement>(`[data-row-id="${visible[ni].id}"] [data-testid="bfs-note-input"]`)
+              ?.focus();
+          });
+        }
+      }
+      return;
+    }
+    if (inNote) return;
+    // Buttons, checkboxes and selects inside the grid keep their own Space/Enter/Delete behaviour.
+    if (target !== e.currentTarget && ['BUTTON', 'INPUT', 'SELECT', 'TEXTAREA', 'A'].includes(target.tagName)) return;
+    if (e.key === ' ' && selected) {
+      e.preventDefault();
+      patchItem(selected.id, { include: !selected.include });
+    } else if (e.key === 'Delete' && selected) {
+      e.preventDefault();
+      removeItem(selected.id);
+    } else if (e.key === 'Enter' && selected) {
+      e.preventDefault();
+      listRef.current
+        ?.querySelector<HTMLInputElement>(`[data-row-id="${selected.id}"] [data-testid="bfs-note-input"]`)
+        ?.focus();
+    }
+  };
+
+  /** ↑/↓/PgUp/PgDn anywhere in the studio (outside text fields) browse the list. */
+  const onCardKeyDown = (e: React.KeyboardEvent) => {
+    if (e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey) return;
+    if (!['ArrowDown', 'ArrowUp', 'PageDown', 'PageUp'].includes(e.key)) return;
+    const t = e.target as HTMLElement;
+    const textLike = t.tagName === 'INPUT' && !['checkbox', 'radio', 'button', 'submit'].includes((t as HTMLInputElement).type);
+    if (textLike || t.tagName === 'SELECT' || t.tagName === 'TEXTAREA' || t.isContentEditable) return;
+    if (visible.length === 0) return;
+    e.preventDefault();
+    const cur = visible.findIndex((v) => v.id === selectedId);
+    const ni = nextBatchIndex(cur, visible.length, e.key);
+    if (ni >= 0) pick(visible[ni].id);
+  };
+
+  const toggleSort = (key: string) => {
+    if (sortKey === key) setSortDir((d) => (d === 'asc' ? 'desc' : 'asc'));
+    else {
+      setSortKey(key);
+      setSortDir('asc');
+    }
+  };
+
+  // ---- drag & drop ----
+  const onDragEnter = (e: React.DragEvent) => {
+    if (!Array.from(e.dataTransfer.types).includes('Files')) return;
+    e.preventDefault();
+    dragDepth.current += 1;
+    setDragOver(true);
+  };
+  const onDragLeave = (e: React.DragEvent) => {
+    e.preventDefault();
+    dragDepth.current = Math.max(0, dragDepth.current - 1);
+    if (dragDepth.current === 0) setDragOver(false);
+  };
+  const onDrop = async (e: React.DragEvent) => {
+    e.preventDefault();
+    e.stopPropagation();
+    dragDepth.current = 0;
+    setDragOver(false);
+    addSources(await collectDroppedSources(e.dataTransfer));
+  };
+
+  const processingCount = summary.pending;
+  const selIdx = selected ? visible.findIndex((v) => v.id === selected.id) : -1;
+  const applyAction = operation.applyToDrawing;
+  const canApplySelected = Boolean(
+    selected &&
+      applyAction &&
+      selected.source.kind === 'custom' &&
+      (selected.status === 'ready' || selected.status === 'warning') &&
+      notesPending === 0 &&
+      !applied.has(selected.id) &&
+      applyAction.canApply(selected),
+  );
+  /**
+   * Apply to the drawing, then close only when that discards nothing: with other (unsaved) files
+   * in the batch the studio stays open — Apply never throws batch work away.
+   */
+  const applySelected = () => {
+    if (!selected || !applyAction || !canApplySelected) return;
+    applyAction.apply(selected);
+    // One-shot: the row's result was computed from the drawing BEFORE Apply — applying it again (or
+    // after re-processing that old snapshot) would add its joined contours a second time.
+    setApplied((m) => new Map(m).set(selected.id, revRef.current.get(selected.id) ?? 0));
+    // Close only when nothing else is in the studio: any other file (processed or not) or a note
+    // keeps it open, so Apply never throws batch work away.
+    const otherWork = items.some((it) => it.id !== selected.id) || selected.note.trim() !== '';
+    if (!otherWork) {
+      onClose();
+      return;
+    }
+    setBanner({ kind: 'ok', text: `${applyAction.label}: done (Ctrl+Z undoes it). The studio stays open for your other files.` });
+  };
+
+  const headerCell = (key: string, label: string, title?: string, align?: string) => (
+    <th
+      key={key}
+      scope="col"
+      className={`bfs-th ${align ? `bfs-${align}` : ''}`}
+      aria-sort={sortKey === key ? (sortDir === 'asc' ? 'ascending' : 'descending') : 'none'}
+    >
+      <button type="button" className="bfs-sort-btn" data-testid={`bfs-sort-${key}`} title={title ?? `Sort by ${label}`} onClick={() => toggleSort(key)}>
+        {label}
+        {sortKey === key ? (sortDir === 'asc' ? ' ▲' : ' ▼') : ''}
+      </button>
+    </th>
+  );
+
+  const filterChip = (f: BatchStatusFilter, label: string, count?: number) => (
+    <button
+      key={f}
+      type="button"
+      className={`bfs-chip ${filter === f ? 'active' : ''}`}
+      aria-pressed={filter === f}
+      data-testid={`bfs-filter-${f}`}
+      onClick={() => setFilter(f)}
+    >
+      {label}
+      {count !== undefined ? ` (${count})` : ''}
+    </button>
+  );
+
+  return (
+    <div className="modal-backdrop bfs-backdrop" onMouseDown={(e) => e.target === e.currentTarget && requestClose()}>
+      <div
+        ref={cardRef}
+        className={`modal-card bfs-modal ${dragOver ? 'drag-over' : ''}`}
+        role="dialog"
+        aria-modal="true"
+        aria-label={operation.title}
+        data-testid="batch-file-studio"
+        data-operation={operation.id}
+        tabIndex={-1}
+        onKeyDown={onCardKeyDown}
+        onDragEnter={onDragEnter}
+        onDragOver={(e) => e.preventDefault()}
+        onDragLeave={onDragLeave}
+        onDrop={(e) => void onDrop(e)}
+      >
+        <input
+          ref={fileInputRef}
+          type="file"
+          multiple
+          accept={operation.accept}
+          data-testid="bfs-file-input"
+          style={{ display: 'none' }}
+          onChange={(e) => {
+            onPickFiles(e.target.files, false);
+            e.target.value = '';
+          }}
+        />
+        <input
+          ref={(el) => {
+            folderInputRef.current = el;
+            if (el) {
+              el.setAttribute('webkitdirectory', '');
+              el.setAttribute('directory', '');
+            }
+          }}
+          type="file"
+          multiple
+          data-testid="bfs-folder-input"
+          style={{ display: 'none' }}
+          onChange={(e) => {
+            onPickFiles(e.target.files, true);
+            e.target.value = '';
+          }}
+        />
+
+        {dragOver && (
+          <div className="bfs-drop-overlay" aria-live="polite">
+            <div className="bfs-drop-card">Drop {operation.acceptLabel} files or a folder to add them</div>
+          </div>
+        )}
+
+        <div className="modal-header bfs-header">
+          <div className="bfs-title">
+            <h3 style={{ margin: 0 }}>{operation.title}</h3>
+            <span className="bfs-subtitle" data-testid="bfs-summary">
+              {countLabel(summary.total, 'file')} · {summary.ready} OK · {summary.warning} to check · {countLabel(summary.error, 'error')} · {summary.reviewed}/{summary.total} reviewed
+              {processingCount > 0 ? ` · processing ${summary.total - processingCount}/${summary.total}…` : ''}
+            </span>
+          </div>
+          <button type="button" className="mini-btn" aria-label="Close" title="Close (Esc)" onClick={requestClose}>
+            ✕
+          </button>
+        </div>
+
+        <div className="bfs-toolbar">
+          <button type="button" className="mini-btn accent" data-testid="bfs-add-files" onClick={() => fileInputRef.current?.click()}>
+            + Add Files…
+          </button>
+          <button type="button" className="mini-btn" data-testid="bfs-add-folder" onClick={() => folderInputRef.current?.click()}>
+            + Add Folder…
+          </button>
+          <input
+            type="search"
+            className="bfs-search"
+            placeholder="Search file, note, warning…"
+            aria-label="Search files"
+            data-testid="bfs-search"
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+          />
+          <div className="bfs-chips" role="group" aria-label="Filter">
+            {filterChip('all', 'All', summary.total)}
+            {filterChip('warnings', 'To check', summary.warning)}
+            {filterChip('errors', 'Errors', summary.error)}
+            {filterChip('unreviewed', 'Not reviewed', summary.total - summary.reviewed)}
+            {filterChip('noted', `With note (${notedCount})`)}
+            {filterChip('excluded', 'Excluded', summary.total - summary.included)}
+          </div>
+          {operation.settingsPanel && (
+            <button
+              type="button"
+              className={`mini-btn ${showSettings ? 'accent' : ''}`}
+              aria-expanded={showSettings}
+              data-testid="bfs-toggle-settings"
+              onClick={() => setShowSettings((s) => !s)}
+            >
+              Rules & Output {showSettings ? '▴' : '▾'}
+            </button>
+          )}
+        </div>
+
+        {operation.settingsPanel && showSettings && <div className="bfs-settings">{operation.settingsPanel}</div>}
+
+        {banner && (
+          <div className={`bfs-banner bfs-banner-${banner.kind}`} role="status" data-testid="bfs-banner">
+            <span>{banner.text}</span>
+            <button type="button" className="mini-btn" aria-label="Dismiss message" onClick={() => setBanner(null)}>
+              ✕
+            </button>
+          </div>
+        )}
+
+        <div className="bfs-body">
+          <div className="bfs-list-pane">
+            {items.length === 0 ? (
+              <div className="bfs-empty" data-testid="bfs-empty">
+                <div className="bfs-empty-title">No files yet</div>
+                <div>
+                  Drop {operation.acceptLabel} files or a whole folder here, or use the buttons below. 100+ files are fine — nothing is
+                  written until you press <b>Save</b>.
+                </div>
+                {operation.emptyHint && <div className="bfs-dim" data-testid="bfs-empty-hint">{operation.emptyHint}</div>}
+                <div className="bfs-empty-actions">
+                  <button type="button" className="mini-btn accent" onClick={() => fileInputRef.current?.click()}>
+                    + Add Files…
+                  </button>
+                  <button type="button" className="mini-btn" onClick={() => folderInputRef.current?.click()}>
+                    + Add Folder…
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <div
+                ref={listRef}
+                className="bfs-table-wrap"
+                tabIndex={0}
+                role="grid"
+                aria-label="Files"
+                aria-rowcount={visible.length}
+                data-testid="bfs-list"
+                onKeyDown={onListKeyDown}
+              >
+                <table className="bfs-table">
+                  <thead>
+                    <tr>
+                      <th scope="col" className="bfs-th bfs-th-plain bfs-center" title="Include when saving">
+                        Save
+                      </th>
+                      {headerCell('#', '#', 'Original order', 'right')}
+                      {headerCell('file', 'File')}
+                      {headerCell('status', 'Status')}
+                      {headerCell('note', 'Note')}
+                      {headerCell('warnings', 'Warnings')}
+                      {operation.columns.map((c) =>
+                        c.sortable === false ? (
+                          <th key={c.id} scope="col" className={`bfs-th ${c.align ? `bfs-${c.align}` : ''}`} title={c.title}>
+                            {c.header}
+                          </th>
+                        ) : (
+                          headerCell(c.id, c.header, c.title, c.align)
+                        ),
+                      )}
+                      <th scope="col" className="bfs-th" aria-label="Remove" />
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {visible.map((it) => {
+                      const isSel = it.id === selectedId;
+                      return (
+                        <tr
+                          key={it.id}
+                          data-row-id={it.id}
+                          data-testid="bfs-row"
+                          data-file={it.fileName}
+                          data-status={it.status}
+                          aria-selected={isSel}
+                          className={`bfs-row ${isSel ? 'selected' : ''} ${it.include ? '' : 'excluded'} bfs-status-${it.status}`}
+                          onMouseDown={() => pick(it.id)}
+                        >
+                          <td className="bfs-center">
+                            <input
+                              type="checkbox"
+                              aria-label={`Save ${it.fileName}`}
+                              data-testid="bfs-include"
+                              checked={it.include}
+                              onChange={(e) => patchItem(it.id, { include: e.target.checked })}
+                            />
+                          </td>
+                          <td className="bfs-right bfs-dim">{orderIndex.get(it.id)}</td>
+                          <td className="bfs-file" title={it.relPath ?? it.fileName}>
+                            <span className="bfs-file-name">{it.fileName}</span>
+                            {it.sizeBytes !== undefined && <span className="bfs-dim"> · {formatBatchBytes(it.sizeBytes)}</span>}
+                            {it.savedAs && <span className="bfs-saved" title={`Saved as ${it.savedAs}`}> ✓ saved</span>}
+                            {!it.reviewed && (it.status === 'ready' || it.status === 'warning') && (
+                              <span className="bfs-unseen" title="Not reviewed yet" aria-label="Not reviewed yet">
+                                ●
+                              </span>
+                            )}
+                          </td>
+                          <td>
+                            <span className={`bfs-status bfs-status-pill-${it.status}`} title={it.error ?? ''}>
+                              {STATUS_LABEL[it.status] ?? it.status}
+                            </span>
+                          </td>
+                          <td className="bfs-note-cell">
+                            <input
+                              type="text"
+                              className="bfs-note"
+                              data-testid="bfs-note-input"
+                              aria-label={`Note for ${it.fileName}`}
+                              placeholder="Note…"
+                              value={it.note}
+                              onFocus={() => pick(it.id)}
+                              onChange={(e) => setNote(it.id, e.target.value)}
+                            />
+                          </td>
+                          <td className="bfs-warn-cell" title={[...it.warnings, it.error ?? ''].filter(Boolean).join('\n')}>
+                            {it.error ? <span className="bfs-err-text">{it.error}</span> : it.warnings.length > 0 ? `⚠ ${it.warnings.length}` : ''}
+                          </td>
+                          {operation.columns.map((c) => (
+                            <td key={c.id} className={c.align ? `bfs-${c.align}` : ''} data-col={c.id}>
+                              {c.render ? c.render(it) : String(c.value(it) ?? '')}
+                            </td>
+                          ))}
+                          <td>
+                            <button
+                              type="button"
+                              className="bfs-remove"
+                              aria-label={`Remove ${it.fileName} from list`}
+                              title="Remove from list (Del)"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                removeItem(it.id);
+                              }}
+                            >
+                              ✕
+                            </button>
+                          </td>
+                        </tr>
+                      );
+                    })}
+                    {visible.length === 0 && (
+                      <tr>
+                        <td colSpan={8 + operation.columns.length} className="bfs-dim" style={{ padding: 16 }}>
+                          No files match the search/filter.{' '}
+                          <button
+                            type="button"
+                            className="mini-btn"
+                            onClick={() => {
+                              setSearch('');
+                              setFilter('all');
+                            }}
+                          >
+                            Show all
+                          </button>
+                        </td>
+                      </tr>
+                    )}
+                  </tbody>
+                </table>
+              </div>
+            )}
+            <div className="bfs-list-hint bfs-dim">↑/↓ browse · Space = include/exclude · Enter = note · Del = remove · Esc = close</div>
+          </div>
+
+          <div ref={previewRef} className="bfs-preview-pane" data-testid="bfs-preview">
+            <div className="bfs-preview-bar">
+              <button type="button" className="mini-btn" data-testid="bfs-prev" disabled={selIdx <= 0} onClick={() => selIdx > 0 && pick(visible[selIdx - 1].id)}>
+                ◀ Prev
+              </button>
+              <span className="bfs-preview-name" data-testid="bfs-preview-name" title={selected?.fileName}>
+                {selected
+                  ? selIdx >= 0
+                    ? `${selIdx + 1}/${visible.length} · ${selected.fileName}`
+                    : `${selected.fileName} (hidden by search/filter)`
+                  : 'No file selected'}
+              </span>
+              <button
+                type="button"
+                className="mini-btn"
+                data-testid="bfs-next"
+                disabled={selIdx < 0 || selIdx >= visible.length - 1}
+                onClick={() => selIdx >= 0 && selIdx < visible.length - 1 && pick(visible[selIdx + 1].id)}
+              >
+                Next ▶
+              </button>
+              <div className="bfs-seg" role="group" aria-label="Compare mode">
+                <button type="button" className={`bfs-seg-btn ${viewMode === 'side' ? 'active' : ''}`} aria-pressed={viewMode === 'side'} data-testid="bfs-view-side" onClick={() => setViewMode('side')}>
+                  Side by side
+                </button>
+                <button type="button" className={`bfs-seg-btn ${viewMode === 'slider' ? 'active' : ''}`} aria-pressed={viewMode === 'slider'} data-testid="bfs-view-slider" onClick={() => setViewMode('slider')}>
+                  Slider
+                </button>
+              </div>
+            </div>
+
+            {!selected ? (
+              <div className="bfs-preview-empty bfs-dim">Select a file to see before / after.</div>
+            ) : selected.status === 'queued' || selected.status === 'processing' ? (
+              <div className="bfs-preview-empty bfs-dim">Processing {selected.fileName}…</div>
+            ) : selected.status === 'error' ? (
+              <div className="bfs-preview-empty">
+                <div className="bfs-err-text" data-testid="bfs-preview-error">
+                  {selected.error}
+                </div>
+                <div className="bfs-empty-actions">
+                  <button type="button" className="mini-btn accent" onClick={retryErrors}>
+                    Retry failed files
+                  </button>
+                  <button type="button" className="mini-btn" onClick={() => removeItem(selected.id)}>
+                    Remove from list
+                  </button>
+                </div>
+              </div>
+            ) : viewMode === 'side' ? (
+              <div className="bfs-compare-side">
+                <figure className="bfs-fig" data-testid="bfs-before">
+                  <figcaption>Before</figcaption>
+                  <div className="bfs-canvas">{operation.renderPreview(selected, 'before')}</div>
+                </figure>
+                <figure className="bfs-fig" data-testid="bfs-after">
+                  <figcaption>After</figcaption>
+                  <div className="bfs-canvas">{operation.renderPreview(selected, 'after')}</div>
+                </figure>
+              </div>
+            ) : (
+              <div className="bfs-compare-slider">
+                <div className="bfs-canvas bfs-slider-stack">
+                  <div className="bfs-layer" data-testid="bfs-before">
+                    {operation.renderPreview(selected, 'before')}
+                  </div>
+                  <div className="bfs-layer bfs-layer-after" data-testid="bfs-after" style={{ clipPath: `inset(0 0 0 ${sliderPct}%)` }}>
+                    {operation.renderPreview(selected, 'after')}
+                  </div>
+                  <div className="bfs-slider-line" style={{ left: `${sliderPct}%` }} aria-hidden="true" />
+                  <span className="bfs-slider-tag bfs-slider-tag-l">Before</span>
+                  <span className="bfs-slider-tag bfs-slider-tag-r">After</span>
+                </div>
+                <input
+                  type="range"
+                  min={0}
+                  max={100}
+                  value={sliderPct}
+                  aria-label="Before / after split"
+                  data-testid="bfs-slider"
+                  onChange={(e) => setSliderPct(Number(e.target.value))}
+                />
+              </div>
+            )}
+
+            {selected && (selected.status === 'ready' || selected.status === 'warning') && (
+              <div className="bfs-details">
+                {!selected.reviewed && (
+                  <button type="button" className="mini-btn" data-testid="bfs-mark-reviewed" onClick={() => pick(selected.id)}>
+                    Mark preview reviewed
+                  </button>
+                )}
+                {operation.renderDetails?.(selected)}
+                {selected.warnings.length > 0 && (
+                  <ul className="bfs-warn-list" data-testid="bfs-warnings">
+                    {selected.warnings.map((w, i) => (
+                      <li key={i}>⚠ {w}</li>
+                    ))}
+                  </ul>
+                )}
+              </div>
+            )}
+
+            {selected && rules.length > 0 && (
+              <details className="bfs-overrides" open={Object.keys(selected.overrides).length > 0 || undefined}>
+                <summary>
+                  Exceptions for this file{Object.keys(selected.overrides).length > 0 ? ` (${Object.keys(selected.overrides).length})` : ''}
+                </summary>
+                <div className="bfs-override-grid">
+                  {rules.filter((r) => r.visibleFor?.(selected) ?? true).map((r) => {
+                    const ov = selected.overrides[r.id];
+                    const effective = ov ?? r.defaultOn;
+                    return (
+                      <label key={r.id} className={`bfs-override ${ov !== undefined ? 'overridden' : ''}`} title={r.description}>
+                        <input
+                          type="checkbox"
+                          data-testid={`bfs-override-${r.id}`}
+                          checked={effective}
+                          onChange={(e) => setOverride(selected, r.id, e.target.checked === r.defaultOn ? undefined : e.target.checked)}
+                        />
+                        {r.label}
+                        {ov !== undefined && <span className="bfs-dim"> (this file only)</span>}
+                      </label>
+                    );
+                  })}
+                </div>
+              </details>
+            )}
+          </div>
+        </div>
+
+        {overwritePrompt && (
+          <div className="bfs-banner bfs-banner-warn" role="alertdialog" data-testid="bfs-overwrite-prompt">
+            <span>
+              {overwritePrompt.existing.length} file(s) already exist in “{overwritePrompt.dir.name ?? 'folder'}” (e.g. {overwritePrompt.existing.slice(0, 3).join(', ')}
+              ). Overwrite them?
+            </span>
+            <button
+              type="button"
+              className="mini-btn accent"
+              data-testid="bfs-overwrite-confirm"
+              onClick={() => void confirmOverwrite()}
+            >
+              Overwrite {overwritePrompt.existing.length}
+            </button>
+            <button
+              type="button"
+              className="mini-btn"
+              onClick={() => {
+                setOverwritePrompt(null);
+                setNaming((n) => ({ ...n, mode: 'suffix', suffix: n.suffix || operation.defaultSuffix }));
+                setBanner({ kind: 'info', text: 'Nothing written. Use a suffix or pick an empty folder, then Save again.' });
+              }}
+            >
+              Cancel
+            </button>
+          </div>
+        )}
+
+        {confirmClose && (
+          <div className="bfs-banner bfs-banner-warn" role="alertdialog" data-testid="bfs-confirm-close">
+            <span>
+              {saving
+                ? (operation.downloadOnly ? 'Closing cancels the pending download.' : 'A save is still running — closing stops it (files already written stay in the folder).')
+                : outputUnsaved
+                  ? `${countLabel(summary.saveable, `${itemVerb} file`)} ${summary.saveable === 1 ? 'is' : 'are'} not saved yet.`
+                  : `Your notes on ${countLabel(notedCount, 'file')} are not in a saved report yet (Save with “Report”, or CSV/JSON).`}{' '}
+              Close anyway?
+            </span>
+            <button type="button" className="mini-btn" data-testid="bfs-confirm-discard" onClick={onClose}>
+              Discard & Close
+            </button>
+            <button type="button" className="mini-btn accent" onClick={() => setConfirmClose(false)}>
+              Keep working
+            </button>
+          </div>
+        )}
+
+        <div className="modal-footer bfs-footer">
+          <div className="bfs-save-opts">
+            {operation.downloadOnly ? <span>ZIP · Extract to a separate folder</span> : <label>
+              Save to{' '}
+              <select data-testid="bfs-save-target" value={saveTarget} onChange={(e) => setSaveTarget(e.target.value as SaveTarget)}>
+                <option value="zip">ZIP download</option>
+                {supportsDirectoryPicker() && <option value="folder">Folder…</option>}
+              </select>
+            </label>}
+            <label>
+              Name{' '}
+              <select
+                data-testid="bfs-naming-mode"
+                value={naming.mode}
+                onChange={(e) => setNaming((n) => ({ ...n, mode: e.target.value as BatchOutputNaming['mode'] }))}
+              >
+                <option value="suffix">original + suffix</option>
+                <option value="same">same as original</option>
+              </select>
+            </label>
+            {naming.mode === 'suffix' && (
+              <input
+                type="text"
+                className="bfs-suffix"
+                aria-label="File name suffix"
+                data-testid="bfs-suffix"
+                value={naming.suffix}
+                onChange={(e) => setNaming((n) => ({ ...n, suffix: e.target.value }))}
+              />
+            )}
+            <label>
+              <input type="checkbox" data-testid="bfs-include-report" checked={includeReport} onChange={(e) => setIncludeReport(e.target.checked)} /> Report
+            </label>
+            <button type="button" className="mini-btn" data-testid="bfs-report-csv" disabled={items.length === 0} onClick={() => downloadReport('csv')}>
+              CSV
+            </button>
+            <button type="button" className="mini-btn" data-testid="bfs-report-json" disabled={items.length === 0} onClick={() => downloadReport('json')}>
+              JSON
+            </button>
+          </div>
+          <div className="bfs-footer-actions">
+            {unreviewedSaveable > 0 && processingCount === 0 && (
+              <span className="bfs-dim" data-testid="bfs-unreviewed-note" title="Files you have not opened in the preview yet">
+                {unreviewedSaveable} not reviewed
+              </span>
+            )}
+            <button type="button" className="btn-secondary" data-testid="bfs-footer-add" onClick={() => fileInputRef.current?.click()}>
+              + Add Files…
+            </button>
+            {applyAction && selected?.source.kind === 'custom' && (
+              <button
+                type="button"
+                className="btn-secondary"
+                data-testid="bfs-apply-drawing"
+                disabled={!canApplySelected}
+                title={
+                  canApplySelected
+                    ? 'Apply to the open drawing (one Undo step)'
+                    : selected && applied.has(selected.id)
+                      ? 'Already applied to the drawing — reopen the tool to clean the drawing again'
+                      : 'Wait until the drawing is processed — or nothing to change'
+                }
+                onClick={applySelected}
+              >
+                {applyAction.label}
+              </button>
+            )}
+            <button type="button" className="btn-secondary" onClick={requestClose}>
+              Close
+            </button>
+            <button
+              type="button"
+              className="btn-primary"
+              data-testid="bfs-save"
+              disabled={saving || summary.saveable === 0 || processingCount > 0 || notesPending > 0}
+              title={
+                processingCount > 0 || notesPending > 0
+                  ? 'Wait until all files are processed'
+                  : summary.saveable === 0
+                    ? 'No files are ready to save'
+                    : `Write the ${itemVerb} files`
+              }
+              onClick={() => void handleSave()}
+            >
+              {saving ? 'Saving…' : `Save ${countLabel(summary.saveable, 'file')}`}
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
