@@ -387,7 +387,7 @@ export function createDialogPickCommandState(dialog: 'extract' | 'count'): Activ
     step: -1,
     mode: 'SELECT',
     pendingText: `dialog:${dialog}`,
-    prompt: `${name}: Click objects (W = window, C = crossing), then press Enter to continue:`,
+    prompt: `${name}: Click objects or drag a box around them, then press Enter to continue:`,
     options: [
       { label: 'Window', keyword: 'W' },
       { label: 'All', keyword: 'ALL' },
@@ -456,6 +456,9 @@ export interface CommandPointMeta {
   suppressedVertexIndices?: ReadonlySet<number>;
   autoDim?: AutoDimHint | null;
   suppressConstraints?: boolean;
+  /** Object-pick step dragged from an empty spot: select by box from worldPt to this corner (window L→R, crossing R→L). */
+  selectBoxTo?: Point2D;
+  selectBoxCrossing?: boolean;
   /** Explicit RECTANG classification so commit never treats closed 4-vertex PLINE as RECTANG or attaches cut corners. */
   rectangMode?: 'sharp' | 'cut';
   /** Skip center coincidence/tangent fallbacks for circles/arcs whose center is derived from rim picks. */
@@ -728,6 +731,25 @@ function appendEntityWithInferredConstraints(
  * rather than specify a geometric coordinate. In object-pick steps, OSNAP/Polar/Ortho/Grid snap
  * MUST be bypassed so rim clicks on circles/arcs and TRIM/OFFSET/DIMRADIUS picks are never hijacked.
  */
+/** Visible, unlocked objects inside (window) or touching (crossing) the box p1–p2. */
+function boxSelectIds(doc: CadDocument, p1: Point2D, p2: Point2D, crossing: boolean): string[] {
+  const bMinX = Math.min(p1.x, p2.x);
+  const bMaxX = Math.max(p1.x, p2.x);
+  const bMinY = Math.min(p1.y, p2.y);
+  const bMaxY = Math.max(p1.y, p2.y);
+  const ids: string[] = [];
+  for (const ent of doc.entities) {
+    if (!isEntityVisible(ent, doc) || isEntityLocked(ent, doc)) continue;
+    const eb = entityBBox(ent, doc);
+    if (!isBBoxValid(eb)) continue;
+    const match = crossing
+      ? eb.maxX >= bMinX && eb.minX <= bMaxX && eb.maxY >= bMinY && eb.minY <= bMaxY
+      : eb.minX >= bMinX && eb.maxX <= bMaxX && eb.minY >= bMinY && eb.maxY <= bMaxY;
+    if (match) ids.push(ent.id);
+  }
+  return ids;
+}
+
 export function isObjectPickStep(state: ActiveCommandState | null): boolean {
   if (!state || state.pointModifier) return false;
   if (state.mode === 'SELECT') return true;
@@ -2365,6 +2387,16 @@ export function handleCommandPoint(
 
   // Verb-noun object selection step for MOVE/COPY/ROTATE/SCALE/MIRROR/ALIGN/JOIN/ARRAY/BLOCK_PICK!
   if (state.mode === 'SELECT') {
+    if (pointMeta?.selectBoxTo) {
+      const set = new Set(state.entityIds ?? []);
+      for (const id of boxSelectIds(doc, worldPt, pointMeta.selectBoxTo, !!pointMeta.selectBoxCrossing)) set.add(id);
+      const arr = Array.from(set);
+      return {
+        nextState: { ...state, entityIds: arr, prompt: `${state.name} ${arr.length} object(s) selected — click more or press Enter:` },
+        selection: set,
+        logs: [`${state.name}: ${arr.length} object(s) selected.`],
+      };
+    }
     const hit = pickEntityAt(doc, worldPt, pickTol);
     if (!hit) return { nextState: state, logs: [`${state.name}: No object at click point. Click object or press Enter when done.`] };
     if (isEntityLocked(hit, doc)) {
@@ -4977,22 +5009,8 @@ export function handleCommandInput(
           },
         };
       }
-      const p1 = state.points[0];
-      const p2 = boxPt.point;
-      const bMinX = Math.min(p1.x, p2.x);
-      const bMaxX = Math.max(p1.x, p2.x);
-      const bMinY = Math.min(p1.y, p2.y);
-      const bMaxY = Math.max(p1.y, p2.y);
       const set = new Set(state.entityIds ?? []);
-      for (const ent of doc.entities) {
-        if (!isEntityVisible(ent, doc) || isEntityLocked(ent, doc)) continue;
-        const eb = entityBBox(ent, doc);
-        if (!isBBoxValid(eb)) continue;
-        const match = isCrossing
-          ? eb.maxX >= bMinX && eb.minX <= bMaxX && eb.maxY >= bMinY && eb.minY <= bMaxY
-          : eb.minX >= bMinX && eb.maxX <= bMaxX && eb.minY >= bMinY && eb.maxY <= bMaxY;
-        if (match) set.add(ent.id);
-      }
+      for (const id of boxSelectIds(doc, state.points[0], boxPt.point, isCrossing)) set.add(id);
       const arr = Array.from(set);
       return {
         nextState: {

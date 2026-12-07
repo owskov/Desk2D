@@ -1410,6 +1410,11 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
         };
         return;
       }
+      if (activeCommand.mode === 'SELECT' && isObjectPickStep(activeCommand) && !findEntityAtWorld(wp, paneCam.zoom)) {
+        // Empty spot in a "select objects" step: drag = window/crossing box (like plain selection), plain click = normal pick.
+        setSelectionBox({ startWorld: wp, endWorld: wp, crossing: false });
+        return;
+      }
       if (isObjectPickStep(activeCommand)) {
         // Object-pick step: pass raw world click coordinate so OSNAP never hijacks rim picks,
         // while preserving Ctrl suppression for FILLET/CHAMFER corner inference!
@@ -1572,6 +1577,20 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
     if (panState.current) {
       panState.current = null;
       commitLiveCamera();
+      return;
+    }
+    if (selectionBox && e.button === 0 && activeCommand?.mode === 'SELECT') {
+      const sp = getLocalScreenPt(e);
+      const pane = getActivePane();
+      const startSp = paneWorldToScreen(selectionBox.startWorld, pane);
+      const paneCam = getPaneCamera(pane);
+      const pickTol = 10 / Math.max(paneCam.zoom, 1e-6);
+      if (Math.hypot(sp.x - startSp.x, sp.y - startSp.y) > 12) {
+        onCommandPoint(selectionBox.startWorld, pickTol, { selectBoxTo: paneScreenToWorld(sp, pane), selectBoxCrossing: sp.x < startSp.x });
+      } else {
+        onCommandPoint(selectionBox.startWorld, pickTol);
+      }
+      setSelectionBox(null);
       return;
     }
     // Also allow drag-release box selection if dragged > 12px!

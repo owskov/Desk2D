@@ -172,6 +172,8 @@ export const CountDialog: React.FC<CompareDataDialogProps> = ({
 }) => {
   const hasSelection = selectedIds.size > 0;
   const [useSelection, setUseSelection] = useState(hasSelection);
+  // Objects picked on the canvas arrive with (or just after) the dialog: follow a new selection.
+  useEffect(() => { if (selectedIds.size > 0) setUseSelection(true); }, [selectedIds]);
   const scopeIds = useSelection && hasSelection ? selectedIds : undefined;
   const report = useMemo(() => countDrawingObjects(doc, { ids: scopeIds }), [doc, scopeIds]);
   const extraIds = report.duplicates.flatMap((d) => d.extraIds);
@@ -277,6 +279,8 @@ export const BomDialog: React.FC<CompareDataDialogProps> = ({
 }) => {
   const hasSelection = selectedIds.size > 0;
   const [useSelection, setUseSelection] = useState(hasSelection);
+  // Objects picked on the canvas arrive with (or just after) the dialog: follow a new selection.
+  useEffect(() => { if (selectedIds.size > 0) setUseSelection(true); }, [selectedIds]);
   const [groupBy, setGroupBy] = useState<BomGroupBy>('blockAndAttributes');
   const [includeHidden, setIncludeHidden] = useState(false);
   const [blocksOnlyChoice, setBlocksOnlyChoice] = useState<boolean | null>(null);

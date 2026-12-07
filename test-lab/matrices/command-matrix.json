@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-07T16:49:26.153Z",
+  "generatedAt": "2026-12-07T17:30:01.541Z",
   "totals": {
     "declared": 288,
     "v1Active": 287,
@@ -21,8 +21,8 @@
     "byMaturity": {
       "L0": 1,
       "L1": 241,
-      "L2": 23,
-      "L3": 23
+      "L2": 28,
+      "L3": 18
     }
   },
   "commands": [
@@ -5219,10 +5219,10 @@
       ],
       "oracleFamily": "inquiry",
       "maturity": {
-        "level": "L3",
+        "level": "L2",
         "l1Engine": true,
         "l2UiChrome": true,
-        "l3Workflow": true
+        "l3Workflow": false
       }
     },
     {
@@ -5773,10 +5773,10 @@
       ],
       "oracleFamily": "inquiry",
       "maturity": {
-        "level": "L3",
+        "level": "L2",
         "l1Engine": true,
         "l2UiChrome": true,
-        "l3Workflow": true
+        "l3Workflow": false
       }
     },
     {
@@ -5802,10 +5802,10 @@
       ],
       "oracleFamily": "inquiry",
       "maturity": {
-        "level": "L3",
+        "level": "L2",
         "l1Engine": true,
         "l2UiChrome": true,
-        "l3Workflow": true
+        "l3Workflow": false
       }
     },
     {
@@ -5885,10 +5885,10 @@
       ],
       "oracleFamily": "view",
       "maturity": {
-        "level": "L3",
+        "level": "L2",
         "l1Engine": true,
         "l2UiChrome": true,
-        "l3Workflow": true
+        "l3Workflow": false
       }
     },
     {
@@ -7790,10 +7790,10 @@
       ],
       "oracleFamily": "inquiry",
       "maturity": {
-        "level": "L3",
+        "level": "L2",
         "l1Engine": true,
         "l2UiChrome": true,
-        "l3Workflow": true
+        "l3Workflow": false
       }
     },
     {

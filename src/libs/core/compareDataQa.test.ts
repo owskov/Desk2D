@@ -567,3 +567,19 @@ describe('Council round 1 regressions', () => {
     expect(r2.skipped).toBe(2);
   });
 });
+
+describe('Canvas picking for a dialog: dragging a box selects like plain selection', () => {
+  it('window (left→right) takes only enclosed objects, crossing (right→left) also touched ones', () => {
+    const doc = createBlankDocument('pick', 'mm');
+    doc.entities = [line(doc, 'in', 10, 10, 20, 10), line(doc, 'half', 15, 20, 60, 20), line(doc, 'out', 100, 100, 110, 100)];
+    const pick = createDialogPickCommandState('extract');
+    const win = handleCommandPoint(pick, { x: 0, y: 0 }, doc, 1, { selectBoxTo: { x: 30, y: 30 }, selectBoxCrossing: false });
+    expect(win.nextState?.entityIds).toEqual(['in']);
+    expect(win.nextState?.mode).toBe('SELECT');
+    const cross = handleCommandPoint(pick, { x: 30, y: 30 }, doc, 1, { selectBoxTo: { x: 0, y: 0 }, selectBoxCrossing: true });
+    expect([...(cross.nextState?.entityIds ?? [])].sort()).toEqual(['half', 'in']);
+    // A plain click on empty space still just explains, and selects nothing.
+    const miss = handleCommandPoint(pick, { x: 500, y: 500 }, doc, 1);
+    expect(miss.nextState?.entityIds).toEqual([]);
+  });
+});
