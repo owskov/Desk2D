@@ -498,7 +498,7 @@ Section Install
     {{#each resources}}
       Push "$PLUGINSDIR\stage\\{{this.[1]}}"
       Push "$INSTDIR\\{{this.[1]}}"
-      Call Desk2DCopyFileWithRetry
+      Call Desk2DInstallFileAtomically
       Pop $0
       StrCmp $0 "1" +3
         Call Desk2DRollbackAndReleaseLock
@@ -507,7 +507,7 @@ Section Install
     {{#each binaries}}
       Push "$PLUGINSDIR\stage\\{{this}}"
       Push "$INSTDIR\\{{this}}"
-      Call Desk2DCopyFileWithRetry
+      Call Desk2DInstallFileAtomically
       Pop $0
       StrCmp $0 "1" +3
         Call Desk2DRollbackAndReleaseLock
@@ -764,11 +764,14 @@ Section Uninstall
   ${If} $Desk2DUninstLockHandle <> 0
   ${AndIf} $Desk2DUninstLockHandle <> -1
     Delete "$INSTDIR\${MAINBINARYNAME}.exe.preupdate"
-    Delete "$INSTDIR\${MAINBINARYNAME}.exe.preupdate.new"
+    Delete "$INSTDIR\${MAINBINARYNAME}.exe.preupdate.d2dtmp"
+    Delete "$INSTDIR\${MAINBINARYNAME}.exe.d2dtmp"
     Delete "$INSTDIR\${MAINBINARYNAME}.exe.new"
     Delete "$INSTDIR\uninstall.exe.preupdate"
-    Delete "$INSTDIR\uninstall.exe.preupdate.new"
+    Delete "$INSTDIR\uninstall.exe.preupdate.d2dtmp"
+    Delete "$INSTDIR\uninstall.exe.d2dtmp"
     Delete "$INSTDIR\uninstall.exe.new"
+    Delete "$INSTDIR\desk2d.txn"
   ${EndIf}
 
   {{#each resources_ancestors}}

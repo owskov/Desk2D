@@ -567,14 +567,16 @@ fn is_root_rename_or_acl_mask(mask: u32) -> bool {
 }
 
 /// Decides whether startup recovery should restore `uninstall.exe.preupdate` over `uninstall.exe`.
-/// Because NSIS commits the uninstaller swap with atomic `MoveFileExW(uninstall.exe.new -> uninstall.exe)`,
-/// `uninstall.exe.new` disappears iff the swap committed. Thus if `uninstall.exe.new` still exists
-/// alongside a present `uninstall.exe`, the live uninstaller was never replaced and MUST NOT be
-/// overwritten by a potentially stale or partial backup.
+/// NSIS writes the pre-update SemVer to the write-ahead transaction marker `desk2d.txn` ONLY AFTER
+/// atomically publishing and flushing `uninstall.exe.preupdate`, BEFORE replacing `uninstall.exe`,
+/// and removes `desk2d.txn` ONLY AFTER either the final `desk2d.exe` swap commits or NSIS rollback
+/// restores `uninstall.exe`. Restoring iff `uninstall.exe` is missing OR `desk2d.txn` matches the
+/// currently running `desk2d.exe` version prevents manual repairs, pre-swap crashes, or already-
+/// committed updates from ever overwriting a healthy uninstaller while surviving interrupted rollbacks.
 #[cfg_attr(not(windows), allow(dead_code))]
 fn should_restore_uninst_backup(
-    main_new_exists: bool,
-    uninst_new_exists: bool,
+    txn_prev_version: Option<&str>,
+    running_version: &str,
     uninst_exists: bool,
     uninst_pre_exists: bool,
 ) -> bool {
@@ -584,7 +586,11 @@ fn should_restore_uninst_backup(
     if !uninst_exists {
         return true;
     }
-    main_new_exists && !uninst_new_exists
+    txn_prev_version
+        .map(str::trim)
+        .filter(|v| !v.is_empty())
+        .map(|prev| prev == running_version)
+        .unwrap_or(false)
 }
 
 #[cfg(windows)]
@@ -1248,10 +1254,13 @@ mod win_assoc {
         allow_creator_owner && sid_matches_str(sid, "S-1-3-0")
     }
 
-    /// Verifies that an elevated update target directory (and every non-root ancestor directory):
-    /// 1. Has zero reparse points along the entire path.
-    /// 2. Has an admin-only Owner (SYSTEM / BUILTIN\Administrators / TrustedInstaller), a non-null
-    ///    DACL, and zero write/modify/create/delete/DACL/owner permissions granted to non-admin SIDs.
+    /// Verifies that an elevated update target directory (including every ancestor directory AND
+    /// the volume root `X:\`):
+    /// 1. Rejects UNC paths and has zero reparse points along the entire path.
+    /// 2. Every non-root directory has an admin-only Owner (SYSTEM / Administrators / TrustedInstaller),
+    ///    a non-null DACL, and zero write/modify/create/delete/DACL/owner permissions for non-admin SIDs.
+    /// 3. The volume root has an admin-only Owner, a non-null DACL, and zero effective
+    ///    (non-INHERIT_ONLY) rename/delete-child/DACL/owner/write permissions for non-admin SIDs.
     pub fn is_trusted_elevated_install_dir(dir: &std::path::Path) -> bool {
         const SE_FILE_OBJECT: DWORD = 1;
         const OWNER_AND_DACL_SECURITY_INFORMATION: DWORD = 0x0000_0005;
@@ -1464,31 +1473,39 @@ mod win_assoc {
     }
 
     /// Best-effort startup recovery serialized via the shared `desk2d.lck` (only acquires the
-    /// lock when a leftover lock, `.new`, or `.preupdate` file is present; silently skips when
-    /// unelevated in Program Files or when an installer holds `desk2d.lck` with `share_mode(0)`):
-    /// 1. If `desk2d.exe.new` still exists (interrupted before final `desk2d.exe` swap), restores
-    ///    `uninstall.exe.preupdate -> uninstall.exe` AND reconciles matching `DisplayVersion` back
-    ///    to `running_ver` BEFORE discarding `.new`/`.preupdate` files.
-    /// 2. If `desk2d.exe.new` is absent (swap already committed or leftover `.preupdate`), heals
-    ///    missing `uninstall.exe`, reconciles `DisplayVersion` to `running_ver`, and cleans up
-    ///    stale `.new`/`.preupdate` artifacts.
+    /// lock when a leftover lock, WAL marker `desk2d.txn`, `.new`, `.d2dtmp`, or `.preupdate` file
+    /// is present; silently skips when unelevated in Program Files or when an installer holds
+    /// `desk2d.lck` with `share_mode(0)`):
+    /// 1. Uses `should_restore_uninst_backup` against the write-ahead transaction marker
+    ///    `desk2d.txn` (written with the pre-update SemVer) so `uninstall.exe.preupdate` is
+    ///    restored iff `uninstall.exe` is missing OR `desk2d.txn` matches `running_ver`.
+    /// 2. Reconciles the matching Uninstall `DisplayVersion` registry value back to `running_ver`.
+    /// 3. Only after both steps succeed, removes `desk2d.txn`, `.new`, `.preupdate`, and `.d2dtmp`.
     pub fn reconcile_startup_recovery(dir: &std::path::Path, running_ver: &str) {
         use std::os::windows::fs::OpenOptionsExt;
         // FILE_FLAG_DELETE_ON_CLOSE (0x0400_0000) | FILE_FLAG_OPEN_REPARSE_POINT (0x0020_0000) |
         // FILE_ATTRIBUTE_HIDDEN (0x0000_0002)
         const LOCK_FLAGS: u32 = 0x0420_0002;
         let lock_file = dir.join("desk2d.lck");
+        let txn_file = dir.join("desk2d.txn");
+        let txn_tmp = dir.join("desk2d.txn.d2dtmp");
         let uninst = dir.join("uninstall.exe");
         let uninst_pre = dir.join("uninstall.exe.preupdate");
-        let uninst_pre_tmp = dir.join("uninstall.exe.preupdate.new");
+        let uninst_pre_tmp = dir.join("uninstall.exe.preupdate.d2dtmp");
+        let uninst_tmp = dir.join("uninstall.exe.d2dtmp");
         let main_new = dir.join("desk2d.exe.new");
         let main_pre = dir.join("desk2d.exe.preupdate");
-        let main_pre_tmp = dir.join("desk2d.exe.preupdate.new");
+        let main_pre_tmp = dir.join("desk2d.exe.preupdate.d2dtmp");
+        let main_tmp = dir.join("desk2d.exe.d2dtmp");
         let uninst_new = dir.join("uninstall.exe.new");
 
         let needs_cleanup = matches!(lock_file.try_exists(), Ok(true))
+            || txn_file.is_file()
+            || txn_tmp.is_file()
             || main_new.is_file()
+            || main_tmp.is_file()
             || uninst_new.is_file()
+            || uninst_tmp.is_file()
             || uninst_pre.is_file()
             || uninst_pre_tmp.is_file()
             || main_pre.is_file()
@@ -1510,16 +1527,13 @@ mod win_assoc {
             return;
         };
 
-        let main_new_exists = main_new.is_file();
-        let uninst_new_exists = uninst_new.is_file();
+        let txn_prev_ver = std::fs::read_to_string(&txn_file).ok();
         let uninst_exists = !matches!(uninst.try_exists(), Ok(false));
         let uninst_pre_exists = uninst_pre.is_file();
 
-        // Restore uninstall.exe.preupdate ONLY if uninstall.exe is missing OR the uninstaller
-        // swap committed (uninstall.exe.new is absent) before the final desk2d.exe swap.
         let uninst_ok = if super::should_restore_uninst_backup(
-            main_new_exists,
-            uninst_new_exists,
+            txn_prev_ver.as_deref(),
+            running_ver,
             uninst_exists,
             uninst_pre_exists,
         ) {
@@ -1530,8 +1544,12 @@ mod win_assoc {
         let ver_ok = reconcile_display_version_for_dir(dir, running_ver);
         if uninst_ok && ver_ok {
             for stale in [
+                &txn_file,
+                &txn_tmp,
                 &main_new,
+                &main_tmp,
                 &uninst_new,
+                &uninst_tmp,
                 &main_pre,
                 &main_pre_tmp,
                 &uninst_pre,
@@ -2989,18 +3007,17 @@ mod tests {
         assert!(is_root_rename_or_acl_mask(0x4000_0000));  // GENERIC_WRITE
         assert!(is_root_rename_or_acl_mask(0x1000_0000));  // GENERIC_ALL
 
-        // 15. Startup recovery backup-restoration decision matrix:
-        // a) Both .new files present + good uninstall.exe + stale/truncated .preupdate -> DO NOT overwrite live uninstaller!
-        assert!(!should_restore_uninst_backup(true, true, true, true));
-        // b) desk2d.exe.new present + uninstall.exe.new ABSENT (uninstaller swap committed!) + .preupdate -> RESTORE!
-        assert!(should_restore_uninst_backup(true, false, true, true));
-        // c) Final swap already committed (desk2d.exe.new absent) + good uninstall.exe + leftover .preupdate -> DO NOT restore!
-        assert!(!should_restore_uninst_backup(false, false, true, true));
-        // d) Missing uninstall.exe + .preupdate present -> RESTORE regardless of .new files!
-        assert!(should_restore_uninst_backup(false, false, false, true));
-        assert!(should_restore_uninst_backup(true, true, false, true));
+        // 15. Startup recovery WAL (desk2d.txn) backup-restoration decision matrix:
+        // a) Interrupted manual repair or pre-WAL crash (no desk2d.txn) + stale .preupdate -> DO NOT overwrite live uninstaller!
+        assert!(!should_restore_uninst_backup(None, "1.0.0-beta.5", true, true));
+        // b) Interrupted /UPDATE (or failed NSIS rollback) with desk2d.txn == running old version -> RESTORE!
+        assert!(should_restore_uninst_backup(Some("1.0.0-beta.5"), "1.0.0-beta.5", true, true));
+        // c) Power loss right after desk2d.exe swap (before Delete desk2d.txn): running NEW version != txn old version -> DO NOT restore!
+        assert!(!should_restore_uninst_backup(Some("1.0.0-beta.5"), "1.0.0-beta.6", true, true));
+        // d) Missing uninstall.exe + .preupdate present -> RESTORE even without desk2d.txn!
+        assert!(should_restore_uninst_backup(None, "1.0.0-beta.5", false, true));
         // e) No .preupdate present -> cannot restore.
-        assert!(!should_restore_uninst_backup(true, false, false, false));
+        assert!(!should_restore_uninst_backup(Some("1.0.0-beta.5"), "1.0.0-beta.5", false, false));
     }
 
     #[cfg(windows)]
