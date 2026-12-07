@@ -346,8 +346,8 @@ function pickPin(
   pickTol: number,
   only?: readonly string[] | null,
 ): { insertId: string; pinId: string; point: Point2D } | { error: string } | null {
-  const near = findPinNearPoint(doc, worldPt, pickTol * PIN_PICK_FACTOR);
-  if (near && (!only || only.includes(near.insertId))) return near;
+  const near = findPinNearPoint(doc, worldPt, pickTol * PIN_PICK_FACTOR, only);
+  if (near) return near;
   const ins = pickBestEntity(doc, worldPt, pickTol, (e) => e.type === 'insert' && (!only || only.includes(e.id))) as InsertEntity | null;
   if (!ins) return null;
   const blk = doc.blocks[ins.blockName];

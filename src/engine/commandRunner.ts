@@ -2242,7 +2242,8 @@ export function handleCommandPoint(
         e.blockName === blockName &&
         Math.abs(e.position.x - worldPt.x) < dupTol &&
         Math.abs(e.position.y - worldPt.y) < dupTol &&
-        Math.abs((e.rotation ?? 0) - rotRad) < 1e-9 &&
+        // same angle modulo a full turn (0° and 360° stack exactly)
+        Math.abs(Math.atan2(Math.sin((e.rotation ?? 0) - rotRad), Math.cos((e.rotation ?? 0) - rotRad))) < 1e-9 &&
         e.scaleX === sx &&
         e.scaleY === sy;
       if (doc.entities.some(same)) {

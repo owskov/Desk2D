@@ -1360,6 +1360,47 @@ describe('Symbol library & smart domain tools', () => {
     expect(a.nextState?.step).toBe(1);
   });
 
+  it('round 8: 0.35 % closet refused, vertical-wing tag box inside, pair pins never hidden, 360° stamp is identical', () => {
+    // a 16 x 16 m outline with a 1.0 x 0.9 m closet by a T: two rooms, never 255.10 m² as one
+    const c = createBlankDocument('Closet', 'mm');
+    const oc = { ...makeBaseProps(c), id: createId(), type: 'polyline', closed: true, vertices: [{ x: 0, y: 0 }, { x: 16000, y: 0 }, { x: 16000, y: 16000 }, { x: 0, y: 16000 }] } as CadEntity;
+    c.entities.push(oc);
+    lineAt(c, 0, 15100, 1100, 15100);
+    lineAt(c, 1000, 16000, 1000, 15100);
+    expect(handleCommandInput(startCommand('ROOMTAG', c, new Set([oc.id])).nextState!, 'Rum', c, null, 2).docPatch).toBeUndefined();
+    // L room with 500 mm wings: a long name in the vertical wing stays between its walls (whole text box)
+    const l = createBlankDocument('L', 'mm');
+    const v = [{ x: 0, y: 0 }, { x: 12000, y: 0 }, { x: 12000, y: 500 }, { x: 500, y: 500 }, { x: 500, y: 10000 }, { x: 0, y: 10000 }];
+    for (let i = 0; i < v.length; i++) lineAt(l, v[i].x, v[i].y, v[(i + 1) % v.length].x, v[(i + 1) % v.length].y);
+    const res = createRoomAreaTag(l, { x: 250, y: 9000 }, 'Service corridor');
+    const inL = (x: number, y: number) => (x > 0 && x < 12000 && y > 0 && y < 500) || (x > 0 && x < 500 && y > 0 && y < 10000);
+    for (const t of [res.tagEntity!, res.areaEntity!]) {
+      const w = t.text.length * 0.62 * t.height;
+      for (const [dx, dy] of [[-w / 2, 0], [w / 2, 0], [-w / 2, t.height], [w / 2, t.height]]) expect(inL(t.position.x + dx, t.position.y + dy)).toBe(true);
+    }
+    // noun-first pair: a third lamp's pin right next to the second selected lamp's pin never hides it
+    const e = createBlankDocument('Elec', 'mm');
+    const h1 = addInsert(e, 'ELEC-LAMP-PILOT', 0, 0);
+    const h2 = addInsert(e, 'ELEC-LAMP-PILOT', 100, 0);
+    const pin = (id: string, p: string) => resolveBlockPinWorldPosition(e, { insertId: id, pinId: p })!.point;
+    const target = pin(h2.id, 'X1');
+    const h3 = addInsert(e, 'ELEC-LAMP-PILOT', 0, 0);
+    const p3 = pin(h3.id, 'X1');
+    h3.position = { x: h3.position.x + (target.x - p3.x) + 1.4, y: h3.position.y + (target.y - p3.y) };
+    const st = startCommand('WIRECONNECT', e, new Set([h1.id, h2.id])).nextState!;
+    const first = handleCommandPoint(st, pin(h1.id, 'X2'), e, 2);
+    const click = pin(h3.id, 'X1');
+    const r = handleCommandPoint(first.nextState!, click, e, 1);
+    expect(r.docPatch).toBeDefined();
+    expect(r.docPatch!(e).wireNets?.[0]?.to.insertId).toBe(h2.id);
+    // PLACEBLOCK: a stamp at 360° on the same snapped point as one at 0° is identical
+    const d0 = createBlankDocument('Elec', 'mm');
+    const lamp = sym('ELEC-LAMP-PILOT');
+    const d1 = handleCommandPoint(createPlaceBlockCommandState(lamp.block.name, 1, 1, 0, lamp.block), { x: 10, y: 10 }, d0, 2).docPatch!(d0);
+    const snapped = { endSnap: { point: { x: 10, y: 10 }, kind: 'insertion', label: 'Insertion', guides: [] } } as unknown as CommandPointMeta;
+    expect(handleCommandPoint(createPlaceBlockCommandState(lamp.block.name, 1, 1, 360, lamp.block), { x: 10, y: 10 }, d1, 2, snapped).docPatch).toBeUndefined();
+  });
+
   it('MLINE: a door moved off its wall leg reports that its opening was closed', () => {
     const { doc, wall } = mmWallDoc();
     const door = addInsert(doc, 'DOOR-SINGLE-90', 2000, 0, 10);

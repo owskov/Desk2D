@@ -1214,7 +1214,7 @@ export function createOutlineRoomTag(
   const seed = findRoomSeedInOutline(doc, poly, roomDoc);
   // the seed is in the room, not in a wall band whose trace runs along the outline round a smaller room
   const area = polygonArea(poly);
-  if (seed && !inside.rooms.some((l) => polygonArea(l) >= area * 0.25 && !pointInPolygon(seed, l))) {
+  if (seed && inside.count < 2 && !inside.rooms.some((l) => polygonArea(l) >= area * 0.25 && !pointInPolygon(seed, l))) {
     return { ...createRoomAreaTag(doc, seed, roomName, { ...options, roomDoc }), mode: 'room' };
   }
   // Gross outline: refuse when it holds two or more rooms (partition wall-to-wall, MLINE partition, closet)
@@ -1261,7 +1261,8 @@ function roomsInsideOutline(doc: CadDocument, roomDocIn: CadDocument, poly: read
   };
   const objects: Array<{ area: number; minX: number; minY: number; maxX: number; maxY: number }> = [];
   const samples: Point2D[] = [];
-  const N = 9;
+  // a coarse grid (curved walls); rooms are found beside the lines that can bound one (below)
+  const N = 4;
   for (let iy = 1; iy < N; iy++) for (let ix = 1; ix < N; ix++) samples.push(pt(bb.minX + ((bb.maxX - bb.minX) * ix) / N, bb.minY + ((bb.maxY - bb.minY) * iy) / N));
   const besideSeg = (a: Point2D, c: Point2D, off: number): void => {
     const len = Math.hypot(c.x - a.x, c.y - a.y);
@@ -1271,9 +1272,51 @@ function roomsInsideOutline(doc: CadDocument, roomDocIn: CadDocument, poly: read
     if (m.x < bb.minX || m.x > bb.maxX || m.y < bb.minY || m.y > bb.maxY) return;
     samples.push(pt(m.x + nx * off, m.y + ny * off), pt(m.x - nx * off, m.y - ny * off));
   };
+  // straight pieces of linework: only those touching or crossing two or more others (or the outline) can bound
+  // a room — free hatching/detail lines never do, and are not traced (dense drawings stay fast)
+  const segs: Array<{ a: Point2D; c: Point2D }> = [];
+  const nOutline = P.length;
+  for (let i = 0; i < P.length; i++) segs.push({ a: P[i], c: P[(i + 1) % P.length] });
   for (const e of roomDoc.entities) {
-    if (e.type === 'line') besideSeg(e.p1, e.p2, eps);
-    else if (e.type === 'polyline' || e.type === 'mline') {
+    if (e === self) continue;
+    if (e.type === 'line') segs.push({ a: e.p1, c: e.p2 });
+    else if (e.type === 'polyline' && !e.closed) for (let i = 0; i + 1 < e.vertices.length; i++) segs.push({ a: e.vertices[i], c: e.vertices[i + 1] });
+  }
+  const touches = new Array<number>(segs.length).fill(0);
+  {
+    const ptSeg = (q: Point2D, s0: Point2D, s1: Point2D): number => {
+      const dx = s1.x - s0.x, dy = s1.y - s0.y;
+      const l2 = dx * dx + dy * dy;
+      const t = l2 > 0 ? Math.max(0, Math.min(1, ((q.x - s0.x) * dx + (q.y - s0.y) * dy) / l2)) : 0;
+      return Math.hypot(s0.x + t * dx - q.x, s0.y + t * dy - q.y);
+    };
+    const cr = (o: Point2D, a: Point2D, c: Point2D): number => (a.x - o.x) * (c.y - o.y) - (a.y - o.y) * (c.x - o.x);
+    const touch = (s: { a: Point2D; c: Point2D }, u: { a: Point2D; c: Point2D }): boolean => {
+      const d1 = cr(u.a, u.c, s.a), d2 = cr(u.a, u.c, s.c), d3 = cr(s.a, s.c, u.a), d4 = cr(s.a, s.c, u.c);
+      if (((d1 > 0 && d2 < 0) || (d1 < 0 && d2 > 0)) && ((d3 > 0 && d4 < 0) || (d3 < 0 && d4 > 0))) return true;
+      return ptSeg(s.a, u.a, u.c) <= tol || ptSeg(s.c, u.a, u.c) <= tol || ptSeg(u.a, s.a, s.c) <= tol || ptSeg(u.c, s.a, s.c) <= tol;
+    };
+    const order = segs.map((_, i) => i).sort((i, j) => Math.min(segs[i].a.x, segs[i].c.x) - Math.min(segs[j].a.x, segs[j].c.x));
+    for (let oi = 0; oi < order.length; oi++) {
+      const i = order[oi];
+      const s = segs[i];
+      const maxX = Math.max(s.a.x, s.c.x) + tol, minY = Math.min(s.a.y, s.c.y) - tol, maxY = Math.max(s.a.y, s.c.y) + tol;
+      for (let oj = oi + 1; oj < order.length; oj++) {
+        const j = order[oj];
+        const u = segs[j];
+        if (Math.min(u.a.x, u.c.x) > maxX) break;
+        if (Math.max(u.a.y, u.c.y) < minY || Math.min(u.a.y, u.c.y) > maxY || (i < nOutline && j < nOutline)) continue;
+        if (touch(s, u)) {
+          touches[i]++;
+          touches[j]++;
+        }
+      }
+    }
+  }
+  for (let i = nOutline; i < segs.length; i++) if (touches[i] >= 2) besideSeg(segs[i].a, segs[i].c, eps);
+  for (const e of roomDoc.entities) {
+    if (e === self || e.type === 'line' || (e.type === 'polyline' && !e.closed)) continue;
+    if (e.type === 'polyline' || e.type === 'mline') {
       const vs = e.type === 'mline' ? e.points : e.vertices;
       if (e.type === 'polyline' && e.closed && vs.length >= 3) {
         const ob = bboxFromPoints(vs as Point2D[]);
@@ -1287,6 +1330,9 @@ function roomsInsideOutline(doc: CadDocument, roomDocIn: CadDocument, poly: read
       for (let i = 0; i < segs; i++) besideSeg(vs[i], vs[(i + 1) % vs.length], off);
     }
   }
+  // structural columns: their inside (or the triangles of their X lines) is never a room
+  const columnBoxes: Array<{ minX: number; minY: number; maxX: number; maxY: number }> = [];
+  for (const e of doc.entities) if (e.type === 'insert' && roomBoundaryInsert(doc, e) === 'structure') columnBoxes.push(entityBBox(e, doc));
   const inRegion = (q: Point2D, loops: readonly Point2D[][]): boolean =>
     pointInPolygon(q, loops[0] as Point2D[]) && !loops.slice(1).some((h) => pointInPolygon(q, h as Point2D[]));
   const seen: Point2D[][][] = [];
@@ -1297,14 +1343,15 @@ function roomsInsideOutline(doc: CadDocument, roomDocIn: CadDocument, poly: read
     if (!loops || loops.length === 0) continue;
     const L = loops[0];
     const a = polygonArea(L);
-    // the outline itself (or a wall ring around the rooms): never remembered, it would hide the rooms inside
-    if (a >= outlineArea * 0.995) continue;
+    // the outline itself (same boundary, so the same area): never remembered, it would hide the rooms inside
+    if (Math.abs(a - outlineArea) <= outlineArea * 1e-6) continue;
     seen.push(loops);
     const lb = bboxFromPoints(L);
     if (objects.some((o) => Math.abs(o.area - a) <= a * 0.005 && Math.abs(o.minX - lb.minX) <= tol && Math.abs(o.maxX - lb.maxX) <= tol && Math.abs(o.minY - lb.minY) <= tol && Math.abs(o.maxY - lb.maxY) <= tol)) continue;
     // thin: no point of it is more than half a wall thickness from its sides (wall band piece, opening pocket)
     const label = roomLabelPoint(loops, q);
     if (label.clearance <= wallMax / 2) continue;
+    if (columnBoxes.some((c) => lb.minX >= c.minX - tol && lb.maxX <= c.maxX + tol && lb.minY >= c.minY - tol && lb.maxY <= c.maxY + tol)) continue;
     // islands (a table drawn with lines): inside another room's outer loop → not a room; a new room holding
     // earlier ones replaces them. Tested with a point well inside each region (shared walls do not count).
     if (found.some((r) => pointInPolygon(label.point, r.loops[0] as Point2D[]))) continue;
@@ -1425,6 +1472,35 @@ function roomLabelPoint(loops: readonly Point2D[][], seedPt: Point2D): { point: 
   return { point: bestPt, clearance: Math.max(0, bestC) };
 }
 
+/** The box (centre c, half sizes hw × hh) lies inside the room: corners inside, no wall edge through it. */
+function rectInRoom(loops: readonly Point2D[][], c: Point2D, hw: number, hh: number): boolean {
+  const x0 = c.x - hw, x1 = c.x + hw, y0 = c.y - hh, y1 = c.y + hh;
+  const corners = [pt(x0, y0), pt(x1, y0), pt(x1, y1), pt(x0, y1)];
+  const outer = loops[0] as Point2D[];
+  const holes = loops.slice(1) as Point2D[][];
+  if (corners.some((q) => !pointInPolygon(q, outer) || holes.some((h) => pointInPolygon(q, h)))) return false;
+  for (const loop of loops) {
+    for (let i = 0; i < loop.length; i++) {
+      const a = loop[i], d = loop[(i + 1) % loop.length];
+      // Liang–Barsky: does the edge a→d pass through the box?
+      let t0 = 0, t1 = 1;
+      const dx = d.x - a.x, dy = d.y - a.y;
+      let hit = true;
+      for (const [pp, qq] of [[-dx, a.x - x0], [dx, x1 - a.x], [-dy, a.y - y0], [dy, y1 - a.y]] as const) {
+        if (pp === 0) {
+          if (qq < 0) { hit = false; break; }
+        } else {
+          const r = qq / pp;
+          if (pp < 0) { if (r > t1) { hit = false; break; } if (r > t0) t0 = r; }
+          else { if (r < t0) { hit = false; break; } if (r < t1) t1 = r; }
+        }
+      }
+      if (hit && t1 - t0 > 1e-12) return false;
+    }
+  }
+  return true;
+}
+
 function stampRoomTag(
   doc: CadDocument,
   loops: readonly Point2D[][],
@@ -1456,11 +1532,13 @@ function stampRoomTag(
   // The tag (two lines) goes where the room is widest — inside L-shaped rooms too, never across a wall
   const label = roomLabelPoint(loops, seedPt);
   const tagPos = label.point;
-  // both lines (±1.15 h about the point) fit between the walls there, also in narrow wings
-  const h = Math.min(computeRoomTagTextHeight(bb.maxX - bb.minX, bb.maxY - bb.minY, unit), label.clearance > 0 ? label.clearance / 1.3 : Infinity);
+  const name = roomName.trim() || 'ROOM';
+  // both lines (±1.15 h about the point, as wide as the longer one) fit between the walls, also in narrow wings
+  let h = Math.min(computeRoomTagTextHeight(bb.maxX - bb.minX, bb.maxY - bb.minY, unit), label.clearance > 0 ? label.clearance / 1.3 : Infinity);
+  const halfWidth = (hh: number) => Math.max(name.length * 0.62 * hh, formattedArea.length * 0.62 * 0.75 * hh) / 2;
+  for (let k = 0; k < 24 && !rectInRoom(loops, tagPos, halfWidth(h), h * 1.15); k++) h *= 0.85;
   const layers = ensureNamedLayer(doc.layers, ROOM_TAG_LAYER, '#22c55e');
   const layer = resolveLayerName(layers, ROOM_TAG_LAYER);
-  const name = roomName.trim() || 'ROOM';
 
   const tagEntity: TextEntity = {
     ...makeBaseProps(doc),
@@ -1838,11 +1916,13 @@ export function findPinNearPoint(
   doc: CadDocument,
   p: Point2D,
   tol: number,
+  /** only pins of these inserts (a noun-first pair): others never hide them */
+  only?: readonly string[] | null,
 ): { insertId: string; pinId: string; point: Point2D } | null {
   let best: { insertId: string; pinId: string; point: Point2D } | null = null;
   let bestD = tol;
   for (const e of doc.entities) {
-    if (e.type !== 'insert') continue;
+    if (e.type !== 'insert' || (only && !only.includes(e.id))) continue;
     const blk = doc.blocks[e.blockName];
     const pins = blk?.connectionPins;
     if (!pins || pins.length === 0) continue;
