@@ -58,6 +58,9 @@ ${StrLoc}
 
 !define MANUFACTURER "{{manufacturer}}"
 !define PRODUCTNAME "{{product_name}}"
+!if "${PRODUCTNAME}" != "Desk2D"
+  !error "installer-hooks.nsh hardcodes Uninstall\Desk2D before UNINSTKEY is defined; update both if productName changes."
+!endif
 !define VERSION "{{version}}"
 !define VERSIONWITHBUILD "{{version_with_build}}"
 !define HOMEPAGE "{{homepage}}"
@@ -625,16 +628,17 @@ Section Uninstall
   {{/each}}
 
 
-  ; Delete uninstaller and any leftover updater temp/backup files
+  ; Delete uninstaller and (only while holding the directory lock) leftover updater temp/backup files
   Delete "$INSTDIR\uninstall.exe"
-  Delete "$INSTDIR\${MAINBINARYNAME}.exe.preupdate"
-  Delete "$INSTDIR\${MAINBINARYNAME}.exe.new"
-  Delete "$INSTDIR\.desk2d-update.lock"
+  ${If} $Desk2DUninstLockHandle <> 0
+  ${AndIf} $Desk2DUninstLockHandle <> -1
+    Delete "$INSTDIR\${MAINBINARYNAME}.exe.preupdate"
+    Delete "$INSTDIR\${MAINBINARYNAME}.exe.new"
+  ${EndIf}
 
   {{#each resources_ancestors}}
   RMDir /REBOOTOK "$INSTDIR\\{{this}}"
   {{/each}}
-  RMDir "$INSTDIR"
 
   ; Remove shortcuts if not updating
   ${If} $UpdateMode <> 1
@@ -703,6 +707,9 @@ Section Uninstall
   !ifmacrodef NSIS_HOOK_POSTUNINSTALL
     !insertmacro NSIS_HOOK_POSTUNINSTALL
   !endif
+
+  ; Remove the now-empty installation directory after POSTUNINSTALL releases .desk2d-update.lock
+  RMDir "$INSTDIR"
 
   ; Auto close if passive mode or updating
   ${If} $PassiveMode = 1
