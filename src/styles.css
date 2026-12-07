@@ -6338,6 +6338,11 @@ html, body, #root {
 .warning-box { background: rgba(251, 191, 36, 0.12); border: 1px solid #f59e0b; padding: 6px 8px; border-radius: 4px; font-size: 12px; margin-bottom: 8px; }
 .warning-box ul { margin: 2px 0 6px; padding-left: 18px; }
 .warn-chip { color: #f59e0b; }
+.trace-layer-row { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; margin-bottom: 4px; }
+.trace-layer-name { flex: 1 1 10rem; min-width: 0; overflow-wrap: anywhere; }
+.trace-layer-actions { display: flex; gap: 4px; max-width: 100%; }
+.trace-layer-actions .mini-btn { flex: 0 0 auto; white-space: nowrap; }
+.trace-layer-actions .trace-delete-confirm { height: auto; min-height: 20px; padding-block: 2px; }
 .preflight-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; max-height: 52vh; overflow-y: auto; }
 .preflight-list li { border: 1px solid var(--border); border-radius: 4px; padding: 6px 8px; }
 .preflight-confirm-list { max-height: 160px; overflow-y: auto; margin: 2px 0 6px; padding-left: 18px; }

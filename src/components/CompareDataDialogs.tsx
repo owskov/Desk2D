@@ -548,9 +548,9 @@ export const TraceDialog: React.FC<CompareDataDialogProps> = ({ doc, onClose, on
           traces.map((tr) => {
             const isActive = doc.activeTraceId === tr.id;
             return (
-              <div key={tr.id} className="layer-card" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 4 }}>
-                <span><strong>{tr.name}</strong> ({tr.entities.length} {tr.entities.length === 1 ? 'comment' : 'comments'}{tr.author && tr.author !== 'Reviewer' ? ` by ${tr.author}` : ''}){isActive ? ' · DRAWING NOW' : ''}</span>
-                <div style={{ display: 'flex', gap: 4 }}>
+              <div key={tr.id} className="layer-card trace-layer-row">
+                <span className="trace-layer-name"><strong>{tr.name}</strong> ({tr.entities.length} {tr.entities.length === 1 ? 'comment' : 'comments'}{tr.author && tr.author !== 'Reviewer' ? ` by ${tr.author}` : ''}){isActive ? ' · DRAWING NOW' : ''}</span>
+                <div className="trace-layer-actions">
                   <button
                     type="button"
                     className={`mini-btn ${isActive ? 'accent' : ''}`}
@@ -583,7 +583,7 @@ export const TraceDialog: React.FC<CompareDataDialogProps> = ({ doc, onClose, on
                   </button>
                   <button
                     type="button"
-                    className="mini-btn"
+                    className={confirmDeleteId === tr.id ? 'mini-btn trace-delete-confirm' : 'mini-btn'}
                     aria-label={`Delete review trace ${tr.name}`}
                     title="Delete this comment layer (Ctrl+Z to undo)"
                     onClick={() => {

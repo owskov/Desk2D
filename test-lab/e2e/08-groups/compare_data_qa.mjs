@@ -189,12 +189,16 @@ export default {
         const shown = await summary();
         assert(shown.selectionIds.length === 1 && shown.entityCount === before, 'Enter must only show (select) the broken object');
         assert(await canvasInkAt(4200, 600, null, 8, 'overlay') > 0, 'AUDIT Show did not visibly mark the broken line');
+        const status = page.getByTestId('status-sel-badge');
+        assert(await status.innerText() === '1 sel', 'AUDIT Show did not update the status bar');
         await clickRibbonTool(page, /^Audit & Fix$/i);
-        await submitCli(page, 'Delete');
+        await page.locator('.cli-opt-chip', { hasText: /^Delete$/ }).click();
         await waitRaf(page);
         assert((await getActiveDoc(page)).entities.length === before - 1, 'Delete did not remove exactly one object');
+        await capture('05-audit-after-delete');
+        assert(await status.innerText() === `${before - 1} obj`, 'AUDIT Delete left a stale selection in the status bar');
         await undo();
-        assert((await getActiveDoc(page)).entities.length === before, 'Ctrl+Z did not bring the object back');
+        assert((await getActiveDoc(page)).entities.length === before && await status.innerText() === `${before} obj`, 'Ctrl+Z did not restore the object count');
         return 'Asks Show/Delete/Keep; Enter selects only; Delete removes exactly the listed object; undo restores';
       });
 
@@ -392,6 +396,15 @@ export default {
         const del = page.locator(`.modal-card [aria-label^="Delete review trace"]`).first();
         await del.click();
         assert(/Delete 1 comment/.test(await del.innerText()) && (await getActiveDoc(page)).traces.length === 1, 'Deleting a layer with comments did not ask first');
+        const fits = await del.evaluate((button) => {
+          const label = document.createRange();
+          label.selectNodeContents(button);
+          const text = label.getBoundingClientRect();
+          const frame = button.getBoundingClientRect();
+          return text.left >= frame.left && text.right <= frame.right && text.top >= frame.top && text.bottom <= frame.bottom;
+        });
+        await capture('06-trace-delete-confirm');
+        assert(fits, 'Review Trace confirmation text overflows its button');
         await del.click();
         await waitRaf(page);
         assert(((await getActiveDoc(page)).traces ?? []).length === 0, 'Layer not deleted after confirming');

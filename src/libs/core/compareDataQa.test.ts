@@ -301,6 +301,7 @@ describe('AUDIT and PREEXPORTAUDIT: confirmed deletion, locatable findings, DXF 
     expect(enter.selection && [...enter.selection]).toEqual(['zero']);
     const del = handleCommandInput(start.nextState!, 'DELETE', b, null, 1);
     expect(del.pushUndo).toBe(true);
+    expect(del.selection).toEqual(new Set());
     expect(del.docPatch!(b).entities.some((e) => e.id === 'zero')).toBe(false);
     // A clean drawing keeps the old one-line summary.
     const clean = startCommand('AUDIT', revA(), new Set());
@@ -942,6 +943,7 @@ describe('Council round 6 regressions', () => {
     const res = handleCommandInput(start.nextState!, 'DELETE', locked, null, 1);
     expect(res.pushUndo).toBe(false);
     expect(res.docPatch).toBeUndefined();
+    expect(res.selection).toBeUndefined();
     expect(handleCommandInput(start.nextState!, 'DELETE', d, null, 1).pushUndo).toBe(true);
   });
 

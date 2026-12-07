@@ -4820,8 +4820,9 @@ function handleCommandInputInner(
         nextState: null,
         docPatch: count > 0 ? (d) => { const gone = del(d); return { ...d, entities: d.entities.filter((e) => !gone.has(e.id)) }; } : undefined,
         pushUndo: count > 0,
+        selection: count > 0 ? new Set() : undefined,
         executed: true,
-        logs: [count > 0 ? `AUDIT: Deleted ${count} broken object(s). Ctrl+Z brings them back.` : "AUDIT: Nothing deleted — the listed objects are gone or now on locked layers."],
+        logs: [count > 0 ? `AUDIT: Deleted ${count} broken ${count === 1 ? 'object. Ctrl+Z restores it.' : 'objects. Ctrl+Z restores them.'}` : "AUDIT: Nothing deleted — the listed objects are gone or now on locked layers."],
       };
     }
     if (t === '' || t === 'SHOW' || t === 'S' || t === 'SELECT') {
