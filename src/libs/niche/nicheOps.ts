@@ -217,19 +217,32 @@ function blockWallLineEndpoints(ins: InsertEntity, doc: CadDocument): { l: Point
   const lb = computeBlockLocalBounds(blk);
   if (!Number.isFinite(lb.minX) || !Number.isFinite(lb.maxX) || lb.maxX - lb.minX < 1e-9) return null;
   const bx = blk.basePoint?.x ?? 0;
-  const cy = blk.wallCenterY ?? builtInWallCenterY(blk.name) ?? blk.basePoint?.y ?? 0;
+  const cy = blk.wallCenterY ?? builtInWallCenterY(blk.name, lb) ?? blk.basePoint?.y ?? 0;
   return { l: pt(bx + lb.minX, cy), r: pt(bx + lb.maxX, cy) };
 }
 
-let builtInWallCentres: Map<string, number> | null = null;
+let builtInWallCentres: Map<string, { cy: number; minX: number; maxX: number; minY: number; maxY: number }> | null = null;
 
-/** Wall centre line of a built-in door/window by block name (DXF does not keep `wallCenterY`, e.g. WINDOW-120). */
-function builtInWallCenterY(name: string): number | undefined {
+/**
+ * Wall centre line of a built-in door/window by block name (DXF does not keep `wallCenterY`, e.g.
+ * WINDOW-120) — only when the block is really that symbol (same extents), never an unrelated block that
+ * happens to share the name.
+ */
+function builtInWallCenterY(name: string, lb: { minX: number; maxX: number; minY: number; maxY: number }): number | undefined {
   if (!builtInWallCentres) {
     builtInWallCentres = new Map();
-    for (const s of getAllBuiltInSymbols()) if (s.block.wallCenterY !== undefined) builtInWallCentres.set(s.block.name.toUpperCase(), s.block.wallCenterY);
+    for (const s of getAllBuiltInSymbols()) {
+      if (s.block.wallCenterY === undefined) continue;
+      const b = computeBlockLocalBounds(s.block);
+      builtInWallCentres.set(s.block.name.toUpperCase(), { cy: s.block.wallCenterY, minX: b.minX, maxX: b.maxX, minY: b.minY, maxY: b.maxY });
+    }
   }
-  return builtInWallCentres.get(name.replace(/_\d+$/, '').toUpperCase());
+  const ref = builtInWallCentres.get(name.replace(/_\d+$/, '').toUpperCase());
+  if (!ref) return undefined;
+  const tol = 1e-6 * Math.max(1, ref.maxX - ref.minX, ref.maxY - ref.minY);
+  const same =
+    Math.abs(lb.minX - ref.minX) <= tol && Math.abs(lb.maxX - ref.maxX) <= tol && Math.abs(lb.minY - ref.minY) <= tol && Math.abs(lb.maxY - ref.maxY) <= tol;
+  return same ? ref.cy : undefined;
 }
 
 function computeOpeningSpan(ins: InsertEntity, doc: CadDocument, a: Point2D, b: Point2D): OpeningSpan | null {
@@ -428,6 +441,8 @@ export function healSmartWallOpenings(
   blockedCount: number;
   blocked: Array<{ insertId: string; wallId: string }>;
   closedBlocked: number;
+  /** openings closed because their (still existing) door was moved off the wall leg */
+  detachedCount: number;
 } {
   const insertMap = new Map<string, InsertEntity>();
   for (const e of doc.entities) if (e.type === 'insert') insertMap.set(e.id, e);
@@ -435,6 +450,7 @@ export function healSmartWallOpenings(
   let reprojectedCount = 0;
   const blocked: Array<{ insertId: string; wallId: string }> = [];
   let closedBlocked = 0;
+  let detachedCount = 0;
 
   const entities = doc.entities.map((e) => {
     if (e.type !== 'mline' || !e.openings || e.openings.length === 0) return e;
@@ -457,6 +473,7 @@ export function healSmartWallOpenings(
       const proj = pt(a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t);
       if (dist(span.centerPt, proj) > detachTol) {
         healedCount++;
+        detachedCount++;
         changed = true;
         continue;
       }
@@ -488,8 +505,8 @@ export function healSmartWallOpenings(
     return changed ? { ...e, openings: nextOpenings } : e;
   });
   const blockedCount = blocked.length;
-  if (healedCount === 0 && reprojectedCount === 0) return { doc, healedCount, reprojectedCount, blockedCount, blocked, closedBlocked };
-  return { doc: { ...doc, entities }, healedCount, reprojectedCount, blockedCount, blocked, closedBlocked };
+  if (healedCount === 0 && reprojectedCount === 0) return { doc, healedCount, reprojectedCount, blockedCount, blocked, closedBlocked, detachedCount };
+  return { doc: { ...doc, entities }, healedCount, reprojectedCount, blockedCount, blocked, closedBlocked, detachedCount };
 }
 
 interface StraightSeg {
@@ -975,28 +992,38 @@ function splitCrossedOutlines(entities: readonly CadEntity[], doc: CadDocument, 
   return out;
 }
 
-/** Open linework (LINE, open PLINE, MLINE wall) runs through the inside of `poly` (the outline `self`). */
+/**
+ * A partition divides the outline `poly` (the entity `self`): open linework (LINE, open PLINE, MLINE) whose
+ * pieces inside the outline form a chain that touches the outline at two or more points (wall to wall).
+ * Free-standing lines inside (furniture, the inner faces of the outline's own walls, a wall centre line
+ * ring) do not divide it.
+ */
 function outlineIsCrossed(polyIn: readonly Point2D[], self: CadEntity, entities: readonly CadEntity[], doc: CadDocument): boolean {
   if (polyIn.length < 3) return false;
   const poly = polyIn as Point2D[];
-  const p = self;
   const bb = bboxFromPoints(poly);
   const tol = 1e-6 * Math.max(1, bb.maxX - bb.minX, bb.maxY - bb.minY);
-  const strictlyInside = (q: Point2D): boolean => {
-    if (q.x <= bb.minX || q.x >= bb.maxX || q.y <= bb.minY || q.y >= bb.maxY || !pointInPolygon(q, poly)) return false;
+  const distToOutline = (q: Point2D): number => {
+    let best = Infinity;
     for (let i = 0; i < poly.length; i++) {
       const a = poly[i], c = poly[(i + 1) % poly.length];
       const dx = c.x - a.x, dy = c.y - a.y;
       const l2 = dx * dx + dy * dy;
       const t = l2 > 0 ? Math.max(0, Math.min(1, ((q.x - a.x) * dx + (q.y - a.y) * dy) / l2)) : 0;
-      if (Math.hypot(a.x + t * dx - q.x, a.y + t * dy - q.y) <= tol) return false; // on the outline itself
+      best = Math.min(best, Math.hypot(a.x + t * dx - q.x, a.y + t * dy - q.y));
     }
-    return true;
+    return best;
   };
-  // Any part of segment a-b running through the inside (also a line that starts/ends outside the outline)
-  const runsInside = (a: Point2D, c: Point2D): boolean => {
-    if (Math.max(a.x, c.x) <= bb.minX || Math.min(a.x, c.x) >= bb.maxX || Math.max(a.y, c.y) <= bb.minY || Math.min(a.y, c.y) >= bb.maxY) return false;
-    const ts: number[] = [0, 1];
+  const strictlyInside = (q: Point2D): boolean =>
+    q.x > bb.minX && q.x < bb.maxX && q.y > bb.minY && q.y < bb.maxY && pointInPolygon(q, poly) && distToOutline(q) > tol;
+  // Pieces of linework inside the outline; each end is on the outline (b = true) or free inside
+  const pieces: Array<{ p0: Point2D; p1: Point2D; b0: boolean; b1: boolean }> = [];
+  const addPieces = (a: Point2D, c: Point2D): void => {
+    if (Math.max(a.x, c.x) <= bb.minX || Math.min(a.x, c.x) >= bb.maxX || Math.max(a.y, c.y) <= bb.minY || Math.min(a.y, c.y) >= bb.maxY) return;
+    const ts: Array<{ t: number; onOutline: boolean }> = [
+      { t: 0, onOutline: distToOutline(a) <= tol },
+      { t: 1, onOutline: distToOutline(c) <= tol },
+    ];
     const rx = c.x - a.x, ry = c.y - a.y;
     for (let i = 0; i < poly.length; i++) {
       const q0 = poly[i], q1 = poly[(i + 1) % poly.length];
@@ -1005,28 +1032,54 @@ function outlineIsCrossed(polyIn: readonly Point2D[], self: CadEntity, entities:
       if (Math.abs(den) < 1e-12) continue;
       const t = ((q0.x - a.x) * sy - (q0.y - a.y) * sx) / den;
       const u = ((q0.x - a.x) * ry - (q0.y - a.y) * rx) / den;
-      if (t > 0 && t < 1 && u >= -1e-9 && u <= 1 + 1e-9) ts.push(t);
+      if (t > 0 && t < 1 && u >= -1e-9 && u <= 1 + 1e-9) ts.push({ t, onOutline: true });
     }
-    ts.sort((x, y) => x - y);
+    ts.sort((x, y) => x.t - y.t);
     for (let k = 0; k + 1 < ts.length; k++) {
-      if (ts[k + 1] - ts[k] < 1e-9) continue;
-      const m = (ts[k] + ts[k + 1]) / 2;
-      if (strictlyInside(pt(a.x + rx * m, a.y + ry * m))) return true;
+      const t0 = ts[k], t1 = ts[k + 1];
+      if (t1.t - t0.t < 1e-9) continue;
+      const m = (t0.t + t1.t) / 2;
+      if (!strictlyInside(pt(a.x + rx * m, a.y + ry * m))) continue;
+      pieces.push({ p0: pt(a.x + rx * t0.t, a.y + ry * t0.t), p1: pt(a.x + rx * t1.t, a.y + ry * t1.t), b0: t0.onOutline, b1: t1.onOutline });
     }
-    return false;
   };
   for (const e of entities) {
-    if (e === p || !isEntityVisible(e, doc)) continue;
-    if (e.type === 'line') {
-      if (runsInside(e.p1, e.p2)) return true;
-    } else if ((e.type === 'polyline' && !e.closed) || e.type === 'mline') {
+    if (e === self || !isEntityVisible(e, doc)) continue;
+    if (e.type === 'line') addPieces(e.p1, e.p2);
+    else if ((e.type === 'polyline' && !e.closed) || e.type === 'mline') {
       const vs = e.type === 'mline' ? e.points : e.vertices;
       const segs = e.type === 'mline' && e.closed ? vs.length : vs.length - 1;
-      for (let i = 0; i < segs; i++) {
-        if (runsInside(vs[i], vs[(i + 1) % vs.length])) return true;
-      }
+      for (let i = 0; i < segs; i++) addPieces(vs[i], vs[(i + 1) % vs.length]);
     }
   }
+  if (pieces.length === 0) return false;
+  // Chain pieces through their free (inside) ends; a chain touching the outline twice divides the room
+  const parent = pieces.map((_, i) => i);
+  const find = (i: number): number => {
+    while (parent[i] !== i) {
+      parent[i] = parent[parent[i]];
+      i = parent[i];
+    }
+    return i;
+  };
+  const grid = Math.max(tol * 10, 1e-9);
+  const keyOf = (q: Point2D) => `${Math.round(q.x / grid)},${Math.round(q.y / grid)}`;
+  const freeEnds = new Map<string, number>();
+  pieces.forEach((pc, i) => {
+    for (const [q, onOutline] of [[pc.p0, pc.b0], [pc.p1, pc.b1]] as const) {
+      if (onOutline) continue;
+      const key = keyOf(q);
+      const j = freeEnds.get(key);
+      if (j === undefined) freeEnds.set(key, i);
+      else parent[find(i)] = find(j);
+    }
+  });
+  const touches = new Map<number, number>();
+  pieces.forEach((pc, i) => {
+    const n = (pc.b0 ? 1 : 0) + (pc.b1 ? 1 : 0);
+    if (n > 0) touches.set(find(i), (touches.get(find(i)) ?? 0) + n);
+  });
+  for (const n of touches.values()) if (n >= 2) return true;
   return false;
 }
 

@@ -1145,6 +1145,55 @@ describe('Symbol library & smart domain tools', () => {
     expect(res.tagEntity).not.toBeNull();
   });
 
+  it('ROOMTAG noun-first gross outline also works with LINE walls, outer-face outlines and furniture lines inside', () => {
+    const rect = (doc: CadDocument, x0: number, y0: number, x1: number, y1: number) => {
+      lineAt(doc, x0, y0, x1, y0); lineAt(doc, x1, y0, x1, y1); lineAt(doc, x1, y1, x0, y1); lineAt(doc, x0, y1, x0, y0);
+    };
+    const outlineOf = (doc: CadDocument, x0: number, y0: number, x1: number, y1: number) => {
+      const o = { ...makeBaseProps(doc), id: createId(), type: 'polyline', closed: true, vertices: [{ x: x0, y: y0 }, { x: x1, y: y0 }, { x: x1, y: y1 }, { x: x0, y: y1 }] } as CadEntity;
+      doc.entities.push(o);
+      return o;
+    };
+    // walls as two LINE rectangles (±75 mm), outline on the centre line, a sofa line inside
+    const doc = createBlankDocument('Lines', 'mm');
+    rect(doc, 75, 75, 4925, 4925);
+    rect(doc, -75, -75, 5075, 5075);
+    lineAt(doc, 1000, 1000, 2000, 1000);
+    const o = outlineOf(doc, 0, 0, 5000, 5000);
+    const r = handleCommandInput(startCommand('ROOMTAG', doc, new Set([o.id])).nextState!, 'Stue', doc, null, 2);
+    expect(r.logs?.[0]).toContain('25.00 m²');
+    // MLINE walls with the outline on the outer faces
+    const d2 = createBlankDocument('M', 'mm');
+    d2.entities.push({ ...makeBaseProps(d2), id: createId(), type: 'mline', points: [{ x: 0, y: 0 }, { x: 5000, y: 0 }, { x: 5000, y: 5000 }, { x: 0, y: 5000 }], width: 150, justification: 'zero', closed: true, caps: true } as MLineEntity);
+    const o2 = outlineOf(d2, -75, -75, 5075, 5075);
+    const r2 = handleCommandInput(startCommand('ROOMTAG', d2, new Set([o2.id])).nextState!, 'Stue', d2, null, 2);
+    expect(r2.docPatch).toBeDefined();
+    expect(r2.logs?.[0]).toContain('gross');
+  });
+
+  it('MLINE: a door moved off its wall leg reports that its opening was closed', () => {
+    const { doc, wall } = mmWallDoc();
+    const door = addInsert(doc, 'DOOR-SINGLE-90', 2000, 0, 10);
+    const cut = insertSmartWallOpening(doc, wall.id, door.id).doc;
+    const moved = { ...cut, entities: cut.entities.map((e) => (e.id === door.id && e.type === 'insert' ? { ...e, position: { x: 2000, y: 2500 } } : e)) };
+    const h = healSmartWallOpenings(moved);
+    expect(h.detachedCount).toBe(1);
+    // a deleted door is not "moved off"
+    expect(healSmartWallOpenings({ ...cut, entities: cut.entities.filter((e) => e.id !== door.id) }).detachedCount).toBe(0);
+  });
+
+  it('the built-in wall centre line is only used for the real built-in symbol, not a look-alike name', () => {
+    const doc = createBlankDocument('Win', 'mm');
+    doc.blocks['WINDOW-120'] = {
+      name: 'WINDOW-120',
+      basePoint: { x: 0, y: 0 },
+      entities: [{ ...makeBaseProps(doc), type: 'line', p1: { x: 0, y: 0 }, p2: { x: 1000, y: 0 } } as CadEntity, { ...makeBaseProps(doc), type: 'line', p1: { x: 0, y: 50 }, p2: { x: 1000, y: 50 } } as CadEntity],
+    };
+    const ins = { ...makeBaseProps(doc), id: createId(), type: 'insert', blockName: 'WINDOW-120', position: { x: 0, y: 0 }, scaleX: 1, scaleY: 1, rotation: 0 } as InsertEntity;
+    doc.entities.push(ins);
+    expect(currentOpeningCenter(ins, doc)).toEqual({ x: 500, y: 0 });
+  });
+
   it('symbol search matches word starts and lists name/tag hits before description-only hits', () => {
     const ids = searchSymbolLibrary('door').map((s) => s.id);
     expect(ids).not.toContain('FURN-PLANT'); // "Indoor Plant"

@@ -1375,13 +1375,23 @@ export const App: React.FC = () => {
               if (nextDoc.entities.some((e) => e.type === 'mline' && (e.openings?.length ?? 0) > 0)) {
                 const healed = healSmartWallOpenings(nextDoc);
                 nextDoc = healed.doc;
+                if (healed.detachedCount > 0) {
+                  warningSet.add('A door/window was moved off its wall leg — its opening was closed. Run WALLOPENING on it to cut the new opening (or Undo).');
+                }
                 if (healed.closedBlocked > 0) {
                   warningSet.add('A door/window no longer fits on its straight wall piece (corner or wall end) — its opening was closed. Move it back and run WALLOPENING again (or Undo).');
                 }
                 // Warn once, when this edit touched the blocked door or its wall (not on every later edit)
                 const prevEntities = tab.doc.entities;
                 const touched = (id: string) => prevEntities.find((p) => p.id === id) !== nextDoc.entities.find((p) => p.id === id);
-                if (healed.blocked.some((bl) => touched(bl.insertId) || touched(bl.wallId))) {
+                // the wall counts only when its geometry changed (not when another opening in it moved)
+                const wallMoved = (id: string) => {
+                  const a = prevEntities.find((p) => p.id === id);
+                  const w = nextDoc.entities.find((p) => p.id === id);
+                  if (!a || !w || a.type !== 'mline' || w.type !== 'mline') return a !== w;
+                  return a.points !== w.points || a.width !== w.width || a.justification !== w.justification || a.closed !== w.closed;
+                };
+                if (healed.blocked.some((bl) => touched(bl.insertId) || wallMoved(bl.wallId))) {
                   warningSet.add('A door/window now runs into a wall corner or past a wall end — its opening stays where it was. Move it back along the wall.');
                 }
               }
