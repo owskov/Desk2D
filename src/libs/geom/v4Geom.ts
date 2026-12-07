@@ -230,19 +230,37 @@ export function findBoundaryLeakPoints(primitives: readonly CurvePrimitive[], ga
     }
     return Infinity;
   };
+  // Reject distant curves before doing a closest-point calculation. A circle's
+  // full bounds also enclose any arc on it, including arcs that wrap past 0°.
+  const bounds = primitives.map((prim) => {
+    if (prim.kind === 'segment') {
+      return {
+        minX: Math.min(prim.p1.x, prim.p2.x) - eps,
+        minY: Math.min(prim.p1.y, prim.p2.y) - eps,
+        maxX: Math.max(prim.p1.x, prim.p2.x) + eps,
+        maxY: Math.max(prim.p1.y, prim.p2.y) + eps,
+      };
+    }
+    if (prim.kind === 'arc' || prim.kind === 'circle') {
+      const r = Math.abs(prim.radius) + eps;
+      return { minX: prim.center.x - r, minY: prim.center.y - r, maxX: prim.center.x + r, maxY: prim.center.y + r };
+    }
+    return null;
+  });
 
   const leaks: Point2D[] = [];
   for (const ep of endpoints) {
     let connected = false;
     for (let j = 0; j < primitives.length; j++) {
-      if (j === ep.primIdx) continue;
+      const b = bounds[j];
+      if (j === ep.primIdx || !b || ep.p.x < b.minX || ep.p.x > b.maxX || ep.p.y < b.minY || ep.p.y > b.maxY) continue;
       if (distToPrim(ep.p, primitives[j]) <= eps) {
         connected = true;
         break;
       }
     }
     if (!connected) {
-      if (!leaks.some((l) => dist(l, ep.p) <= eps)) {
+      if (!leaks.some((l) => Math.abs(l.x - ep.p.x) <= eps && Math.abs(l.y - ep.p.y) <= eps && dist(l, ep.p) <= eps)) {
         leaks.push({ ...ep.p });
       }
     }
