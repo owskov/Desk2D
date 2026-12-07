@@ -398,7 +398,7 @@ export default {
         await page.waitForFunction((n) => document.querySelectorAll('[data-testid="bfs-row"]').length === n, files.length + 1, { timeout: 10000 });
         await waitIdle();
         const summary = await page.locator('[data-testid="bfs-summary"]').innerText();
-        assert(new RegExp(`${files.length + 1} file\\(s\\)`).test(summary), summary);
+        assert(summary.startsWith(`${files.length + 1} files ·`), summary);
         const tooBig = page.locator(`[data-testid="bfs-row"][data-file="PART-002_ALU.dxf"] [data-testid="eng-fit"]`);
         assert((await tooBig.getAttribute('data-fit')) === 'no-fit', 'tiny part must be flagged Too big');
         return `${files.length} files processed: ${summary}`;
