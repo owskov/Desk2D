@@ -580,6 +580,7 @@ export default {
         await page.locator('[data-testid="sh-search"]').fill('zz-no-such-block');
         await waitRaf(page);
         assert((await cards.count()) === 0, 'Search for a name that does not exist still shows blocks');
+        assert(await page.locator('.sh-grid', { hasText: /No blocks match/ }).isVisible(), 'An empty block search shows no "No blocks match" hint');
         await page.locator('[data-testid="sh-search"]').fill(item.toLowerCase());
         await waitRaf(page);
         assert((await cards.count()) === 1, `Search for ${item} did not show exactly that block (${await cards.count()} cards)`);

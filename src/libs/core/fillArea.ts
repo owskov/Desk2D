@@ -529,7 +529,8 @@ function shapeArea(doc: CadDocument, shape: CadEntity, piece: FillComponent): Po
     if (e.id === shape.id || e.type === 'insert' || e.type === 'hatch' || e.type === 'gradient') return false;
     if (!isEntityVisible(e, doc)) return false;
     const l = entityFillLoops(e);
-    return Boolean(l && l[0] && boxContains(outerBox, loopBox(l[0])) && Math.abs(polygonArea(l[0])) < outerArea && loopInside(l[0], outer));
+    // Any piece inside counts (piece 2 of a multi-piece region can lie inside while piece 1 lies outside).
+    return Boolean(l && l.some((x) => boxContains(outerBox, loopBox(x)) && Math.abs(polygonArea(x)) < outerArea && loopInside(x, outer)));
   });
   // The clicked area plus everything nested in it (islands inside holes are filled again), exactly as a
   // click inside would fill it.

@@ -839,3 +839,16 @@ describe('council round 9 (Sol): concave outlines and library name clashes', () 
   });
 });
 
+describe('council round 9 (Neon): multi-piece region as an island', () => {
+  it('piece 2 of a region lying inside the clicked shape is an island even when piece 1 is outside', () => {
+    const d0 = createBlankDocument('r9n');
+    const plate = { ...makeBaseProps(d0), id: 'p', type: 'polyline', closed: true, vertices: rectLoop(0, 0, 100, 100) } as CadEntity;
+    const reg = { ...makeBaseProps(d0), id: 'reg', type: 'region', loops: [rectLoop(200, 0, 50, 50), rectLoop(40, 40, 20, 20)] } as CadEntity;
+    const doc = { ...d0, entities: [plate, reg] };
+    const loops = fillAreaOfShape(doc, plate, { x: 0, y: 50 });
+    expect(loops).not.toBeNull();
+    expect(pointInLoops({ x: 50, y: 50 }, loops!)).toBe(false);
+    expect(pointInLoops({ x: 10, y: 10 }, loops!)).toBe(true);
+  });
+});
+

@@ -362,8 +362,8 @@ function getEndpointAndTangent(ent: CadEntity, nearPt: Point2D): { point: Point2
   if (ent.type === 'spline' && !ent.closed && ent.points.length >= 2) {
     // Cached per spline: the BLEND preview asks for it on every mouse move.
     let ends = splineEnds.get(ent);
-    if (!ends) {
-      ends = splineEndsOf(ent);
+    if (ends === undefined) {
+      ends = splineEndsOf(ent); // null (all points coincide) is cached too
       splineEnds.set(ent, ends);
     }
     if (!ends) return null;
