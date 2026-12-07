@@ -186,3 +186,23 @@ describe('council round 3 — .scr uses command shortcuts', () => {
     expect(res.doc.entities.length).toBe(before + 1);
   });
 });
+
+describe('council round 4 — shortcuts in .scr and LISP targets', () => {
+  it('a shortcut works right after a single POINT', () => {
+    const before = beslag().entities.length;
+    const res = runCadScript('POINT 1,1\nHUL 20,20 5\n', beslag(), undefined, undefined, undefined, { HUL: 'CIRCLE' });
+    expect(res.error).toBeUndefined();
+    expect(res.doc.entities.length).toBe(before + 2);
+  });
+
+  it('a shortcut to a LISP command named like a built-in never runs the built-in', async () => {
+    const { validateAliasBinding } = await import('@core/index');
+    const v = validateAliasBinding('HUL', 'CIRCLE', { lispCommands: { CIRCLE: 'c:CIRCLE' } });
+    expect(v.ok).toBe(true);
+    expect(v.target).toBe('C:CIRCLE');
+    const before = beslag().entities.length;
+    const res = runCadScript('HUL 20,20 5\n', beslag(), undefined, undefined, undefined, { HUL: 'C:CIRCLE' });
+    expect(res.error).toMatch(/LISP command CIRCLE, which is not loaded/);
+    expect(res.doc.entities.length).toBe(before);
+  });
+});

@@ -344,9 +344,10 @@ export const ScriptConsolePanel: React.FC<ScriptConsolePanelProps> = (props) => 
       // Partial result before the error: show it. On narrow screens the dock steps aside like after a
       // successful run, so the error also goes to the command log where it stays readable.
       const touched = [...diff.created, ...diff.changedIds];
-      if (touched.length) {
+      if (res.doc !== doc) {
+        // Also when the partial run only deleted objects: step aside so the result is visible.
         props.onLog([`Script stopped: ${errText}`]);
-        finishRun(res.doc !== doc, res.doc, touched);
+        finishRun(true, res.doc, touched);
       }
       return;
     }

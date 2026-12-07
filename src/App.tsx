@@ -4298,6 +4298,11 @@ export const App: React.FC = () => {
           };
         });
         appendLogs([`> ${trimmed}`, ...res.output, `=> ${res.formattedValue}`]);
+        if (res.doc !== doc) {
+          const exprDiff = diffDrawing(doc, res.doc);
+          const exprTouched = [...exprDiff.created, ...exprDiff.changedIds];
+          if (exprTouched.length) handleRevealEntities(res.doc, exprTouched);
+        }
         const hostActions =
           res.requestedHostActions ?? (res.requestedActions ?? []).map((a) => ({ action: a, doc: res.doc, keepDirty: false }));
         for (const ha of hostActions) handleRunHostAction(ha.action, ha.doc, ha.keepDirty);
@@ -4330,6 +4335,7 @@ export const App: React.FC = () => {
       handleRunHostAction,
       effectiveAliases,
       selectedIds,
+      handleRevealEntities,
     ],
   );
 

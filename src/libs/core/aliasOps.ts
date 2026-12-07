@@ -105,7 +105,9 @@ export function validateAliasBinding(
       suggestions,
     };
   }
-  const resolvedTarget = isLisp ? target : builtinTarget!;
+  // A LISP command named like a built-in (c:CIRCLE) is saved as C:CIRCLE, so the shortcut never silently
+  // runs the built-in when the LISP file is not loaded.
+  const resolvedTarget = isLisp ? (builtinTarget ? `C:${target}` : target) : builtinTarget!;
   const custom = opts.customAliases ?? {};
   const currentCustom = custom[alias];
   let overrides: AliasValidation['overrides'];

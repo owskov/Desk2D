@@ -146,8 +146,11 @@ export const AliasEditor: React.FC<AliasEditorProps> = ({ doc, userAliases, user
   };
 
   const finishImport = (file: string, add: Record<string, string>, note: string) => {
-    onSetUserAliases({ ...userAliases, ...add });
-    const msg = `Imported ${Object.keys(add).length} shortcut(s) from ${file}${note ? ` — ${note}` : ''}.`;
+    // Import into the scope chosen above (with Preview off only "this drawing" is active).
+    if (scope === 'user') onSetUserAliases({ ...userAliases, ...add });
+    else onCommitDoc((d) => ({ ...d, customAliases: { ...(d.customAliases ?? {}), ...add } }), true);
+    const where = scope === 'user' ? (canSaveUserAliases() ? 'all drawings' : 'all drawings, this session only') : 'this drawing';
+    const msg = `Imported ${Object.keys(add).length} shortcut(s) from ${file} into ${where}${note ? ` — ${note}` : ''}.`;
     setNotice(msg);
     setPendingImport(null);
     onLog([`ALIASEDIT: ${msg}`]);

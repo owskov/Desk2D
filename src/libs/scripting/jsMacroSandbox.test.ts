@@ -458,3 +458,31 @@ describe('council round 3 — fail closed before breakout code', () => {
     expect(Number(m?.[1].replace(/_/g, ''))).toBe(JS_MACRO_MAX_MESSAGE_CHARS + 1024);
   });
 });
+
+describe('council round 4 — live layers and nested work', () => {
+  const lay = (name: string, extra: object = {}) =>
+    ({ name, color: '#fff', linetype: 'CONTINUOUS', lineweight: 0.25, visible: true, frozen: false, locked: false, printable: true, ...extra }) as never;
+
+  it('refuses a destination layer that was deleted, and honours a lock after a case-only rename', () => {
+    const { doc } = docWithHoles();
+    doc.layers.push(lay('Walls'));
+    const res = applyMacroOps(doc, [{ op: 'add', kind: 'line', layer: 'Walls', x1: 0, y1: 0, x2: 1, y2: 1 }]);
+    expect(res.ok).toBe(true);
+    const deleted = { ...doc, layers: doc.layers.filter((l) => l.name !== 'Walls') };
+    expect(tryApplyJsPluginDelta(deleted, res, doc).conflictReason).toMatch(/deleted or renamed/);
+    const renamedLocked = { ...doc, layers: doc.layers.map((l) => (l.name === 'Walls' ? { ...l, name: 'WALLS', locked: true } : l)) };
+    expect(tryApplyJsPluginDelta(renamedLocked, res, doc).conflictReason).toMatch(/locked/);
+    const renamed = { ...doc, layers: doc.layers.map((l) => (l.name === 'Walls' ? { ...l, name: 'WALLS' } : l)) };
+    const ok = tryApplyJsPluginDelta(renamed, res, doc);
+    expect(ok.applied).toBe(true);
+    expect(ok.doc.entities.at(-1)!.layer).toBe('WALLS');
+  });
+
+  it('charges a loaded Xref for all of its children on every transform', () => {
+    const doc = createBlankDocument('Xref', 'mm');
+    const kids = Array.from({ length: 50_000 }, (_, i) => ({ id: `k${i}`, type: 'point', layer: '0', color: 'BYLAYER', linetype: 'BYLAYER', lineweight: -1, ltscale: 1, visible: true, position: { x: i, y: 0 } }));
+    doc.entities.push({ id: 'x1', type: 'xref', loaded: true, entities: kids, position: { x: 0, y: 0 }, rotation: 0, scaleX: 1, scaleY: 1, layer: '0', color: 'BYLAYER', linetype: 'BYLAYER', lineweight: -1, ltscale: 1, visible: true } as never);
+    const moves = Array.from({ length: 60 }, () => ({ op: 'translate', ids: ['x1'], dx: 1, dy: 0 }));
+    expect(applyMacroOps(doc, moves).error).toMatch(/too much geometry/);
+  });
+});

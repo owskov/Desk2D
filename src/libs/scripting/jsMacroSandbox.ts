@@ -622,13 +622,44 @@ export function applyMacroOps(
   // Block extents (relative to the base point), measured once per block and charged to the transform budget.
   // Inserts are checked from their own transformed placement, never from a cached scene index of the old drawing.
   const blockExtent = new Map<string, number>();
+  // Full geometry work of an object incl. nested block contents and loaded Xref children, so a move of one
+  // insert/Xref is charged for everything the bounds check and the transform really walk.
+  const blockCost = new Map<string, number>();
+  const xrefCost = new WeakMap<object, number>();
+  const deepCost = (e: CadEntity, depth: number): number => {
+    let c = transformCostOf(e);
+    if (depth > 16) return c;
+    if (e.type === 'insert') c += blockDeepCost((e as InsertEntity).blockName, depth + 1);
+    else if (e.type === 'xref') {
+      const kids = (e as unknown as { entities?: CadEntity[] }).entities;
+      if (Array.isArray(kids) && kids.length) {
+        const known = xrefCost.get(kids);
+        if (known !== undefined) return c + known;
+        let k = 0;
+        for (const ch of kids) k += deepCost(ch, depth + 1);
+        xrefCost.set(kids, k);
+        c += k;
+      }
+    }
+    return c;
+  };
+  const blockDeepCost = (name: string, depth: number): number => {
+    const known = blockCost.get(name);
+    if (known !== undefined) return known;
+    blockCost.set(name, 1); // cycle guard
+    const def = working.blocks?.[name];
+    let c = 1;
+    if (def) for (const ch of def.entities) c += deepCost(ch, depth);
+    blockCost.set(name, c);
+    return c;
+  };
   const extentOfBlock = (name: string): number => {
     const known = blockExtent.get(name);
     if (known !== undefined) return known;
     const def = working.blocks?.[name];
     let ext = 0;
     if (def) {
-      transformCost += def.entities.length;
+      transformCost += blockDeepCost(name, 0);
       if (transformCost > MAX_TRANSFORM_COST) {
         throw new Error(`The macro moves/rotates/scales too much geometry in total (max ${MAX_TRANSFORM_COST} points per run). Transform once instead of in many small steps.`);
       }
@@ -786,7 +817,10 @@ export function applyMacroOps(
           fn = (e) => scaleEntity(e, c, f);
         }
         for (const id of ids) {
-          transformCost += transformCostOf(byId.get(id)!);
+          // Inserts are checked from a per-block extent that is measured (and charged) once; a loaded Xref's
+          // check walks all its children every time, so it is charged in full.
+          const src = byId.get(id)!;
+          transformCost += src.type === 'xref' ? deepCost(src, 0) : transformCostOf(src);
           if (transformCost > MAX_TRANSFORM_COST) {
             throw new Error(`The macro moves/rotates/scales too much geometry in total (max ${MAX_TRANSFORM_COST} points per run). Transform once instead of in many small steps.`);
           }
@@ -883,39 +917,43 @@ export function tryApplyJsPluginDelta(
       }
     }
   }
-  // Layers may have changed while the macro ran. DXF layer names are case-insensitive, so a layer the macro
-  // creates ("WALLS") that the user meanwhile created as "walls" is the same layer: use the live one.
+  // Layers may have changed while the macro ran (renamed, deleted, locked, frozen, turned off). DXF layer names
+  // are case-insensitive, so every destination is resolved against the LIVE layer table by upper-case name.
   const liveByUpper = new Map(liveDoc.layers.map((l) => [l.name.toUpperCase(), l]));
-  const renamed = new Map<string, string>();
-  for (const l of res.addedLayers ?? []) {
-    const live = liveByUpper.get(l.name.toUpperCase());
-    if (live && live.name !== l.name) renamed.set(l.name, live.name);
-  }
-  const addedEntities = renamed.size
-    ? (res.addedEntities ?? []).map((e) => (renamed.has(e.layer) ? { ...e, layer: renamed.get(e.layer)! } : e))
-    : (res.addedEntities ?? []);
-  // New objects must not land on a layer that was frozen or turned off meanwhile (they would be invisible).
-  for (const e of addedEntities) {
+  const proposedUpper = new Set((res.addedLayers ?? []).map((l) => l.name.toUpperCase()));
+  const resolvedEntities: CadEntity[] = [];
+  for (const e of res.addedEntities ?? []) {
     const live = liveByUpper.get(e.layer.toUpperCase());
-    if (live && (live.frozen || live.visible === false)) {
+    if (!live) {
+      if (proposedUpper.has(e.layer.toUpperCase())) {
+        resolvedEntities.push(e); // a new layer the macro creates itself
+        continue;
+      }
+      return {
+        applied: false,
+        doc: liveDoc,
+        conflictReason: `Macro result discarded: layer "${e.layer}" was deleted or renamed while the macro ran. Run it again.`,
+      };
+    }
+    if (live.frozen || live.visible === false) {
       return {
         applied: false,
         doc: liveDoc,
         conflictReason: `Macro result discarded: layer "${live.name}" was ${live.frozen ? 'frozen' : 'turned off'} while the macro ran, so the new objects would be invisible. ${live.frozen ? 'Thaw' : 'Turn on'} it and run again.`,
       };
     }
+    resolvedEntities.push(live.name === e.layer ? e : { ...e, layer: live.name });
   }
-  // Never write to a layer that is locked now.
-  const lockedNow = new Set(liveDoc.layers.filter((l) => l.locked).map((l) => l.name));
-  if (lockedNow.size) {
-    const liveLayerOf = new Map(liveDoc.entities.map((e) => [e.id, e.layer]));
-    const hitsLocked =
-      externalDeletedIds.some((id) => lockedNow.has(liveLayerOf.get(id) ?? '')) ||
-      externalModified.some((e) => lockedNow.has(liveLayerOf.get(e.id) ?? '') || lockedNow.has(e.layer)) ||
-      addedEntities.some((e) => lockedNow.has(e.layer));
-    if (hitsLocked) {
-      return { applied: false, doc: liveDoc, conflictReason: 'Macro result discarded: it would change a locked layer. Unlock the layer and run again.' };
-    }
+  const addedEntities = resolvedEntities;
+  // Never write to a layer that is locked now (resolved case-insensitively).
+  const isLockedNow = (name: string | undefined) => (name ? liveByUpper.get(name.toUpperCase())?.locked === true : false);
+  const liveLayerOf = new Map(liveDoc.entities.map((e) => [e.id, e.layer]));
+  const hitsLocked =
+    externalDeletedIds.some((id) => isLockedNow(liveLayerOf.get(id))) ||
+    externalModified.some((e) => isLockedNow(liveLayerOf.get(e.id)) || isLockedNow(e.layer)) ||
+    addedEntities.some((e) => isLockedNow(e.layer));
+  if (hitsLocked) {
+    return { applied: false, doc: liveDoc, conflictReason: 'Macro result discarded: it would change a locked layer. Unlock the layer and run again.' };
   }
   const delSet = new Set(externalDeletedIds);
   const modMap = new Map(externalModified.map((e) => [e.id, e]));

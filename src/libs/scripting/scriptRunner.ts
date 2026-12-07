@@ -677,8 +677,16 @@ export function runCadScript(
         continue;
       }
       // A command word may be a user shortcut (e.g. HUL → CIRCLE), exactly as typed on the command line.
-      const aliasHit = aliases?.[token.trim().toUpperCase().replace(/^'?[_.]*/, '')];
-      if (aliasHit && /^[A-Za-z0-9_:\-]+$/.test(aliasHit)) token = aliasHit;
+      const aliasKey = token.trim().toUpperCase().replace(/^'?[_.]*/, '');
+      const aliasHit = aliases?.[aliasKey];
+      if (aliasHit && /^[A-Za-z0-9_:\-]+$/.test(aliasHit)) {
+        // A shortcut to a LISP command (saved as C:NAME) must never fall back to a built-in of the same name.
+        if (/^C:/i.test(aliasHit) && !lispEnv.has(aliasHit.toUpperCase())) {
+          error = `${aliasKey} runs the LISP command ${aliasHit.slice(2).toUpperCase()}, which is not loaded. Load its .lsp file first (Tools → LISP).`;
+          break;
+        }
+        token = aliasHit;
+      }
       const rawUp = token.trim().toUpperCase();
       // Support bare invocation of AutoLISP `c:*` commands defined earlier in the script or session!
       const lispCmdKey = rawUp.startsWith('C:') ? rawUp : `C:${rawUp}`;
@@ -976,7 +984,8 @@ export function runCadScript(
 
     // AutoCAD `.scr` convention: single `POINT x,y` places 1 point and accepts the next command directly (`POINT 1,1\nPOINT 2,2`)!
     if (curState.name === 'POINT' && !tok.quoted && token.trim() !== '') {
-      const maybeCmd = resolveCommandName(token);
+      const lookUp = token.trim().toUpperCase().replace(/^'?[_.]*/, '');
+      const maybeCmd = resolveCommandName(token, aliases) ?? (aliases?.[lookUp] || lispEnv.has(`C:${lookUp}`) ? lookUp : null);
       if (maybeCmd) {
         activeState = null;
         i--;
