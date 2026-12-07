@@ -174,6 +174,7 @@ export const SuperHatchDialog: React.FC<SuperHatchDialogProps> = ({
         type="button"
         key={`${source}:${name}`}
         className={`sh-card${active ? ' active' : ''}`}
+        data-testid="sh-card"
         aria-pressed={active}
         title={`${label} — ${fmt(size.width)} × ${fmt(size.height)} ${units}. Click to use; Ctrl+click to mix with other items.`}
         onClick={(e) => choose(name, source === 'library' ? def : null, e.ctrlKey || e.metaKey || e.shiftKey)}
@@ -204,10 +205,10 @@ export const SuperHatchDialog: React.FC<SuperHatchDialogProps> = ({
             <button type="button" role="tab" aria-selected={source === 'drawing'} className={source === 'drawing' ? 'active' : ''} onClick={() => setSource('drawing')}>
               Blocks in drawing ({drawingBlocks.length})
             </button>
-            <button type="button" role="tab" aria-selected={source === 'library'} className={source === 'library' ? 'active' : ''} onClick={() => setSource('library')}>
+            <button type="button" role="tab" data-testid="sh-tab-library" aria-selected={source === 'library'} className={source === 'library' ? 'active' : ''} onClick={() => setSource('library')}>
               Symbol library
             </button>
-            <button type="button" role="tab" aria-selected={source === 'selection'} className={source === 'selection' ? 'active' : ''} onClick={() => setSource('selection')}>
+            <button type="button" role="tab" data-testid="sh-tab-own" aria-selected={source === 'selection'} className={source === 'selection' ? 'active' : ''} onClick={() => setSource('selection')}>
               Your own geometry
             </button>
           </div>
@@ -215,6 +216,7 @@ export const SuperHatchDialog: React.FC<SuperHatchDialogProps> = ({
             <input
               type="search"
               className="sh-search"
+              data-testid="sh-search"
               placeholder={source === 'library' ? 'Search symbols (e.g. plant, tree, chair)…' : 'Search blocks…'}
               value={query}
               aria-label="Search items"
@@ -280,7 +282,7 @@ export const SuperHatchDialog: React.FC<SuperHatchDialogProps> = ({
             <div className="grid-2">
               <label>
                 {spacingLabel} {linked ? '' : 'along rows'} ({units})
-                <input type="number" min={0} step="any" value={spacingX} onChange={(e) => setSpacingX(Number(e.target.value))} />
+                <input type="number" data-testid="sh-spacing-x" min={0} step="any" value={spacingX} onChange={(e) => setSpacingX(Number(e.target.value))} />
               </label>
               {!linked && (
                 <label>
@@ -348,7 +350,7 @@ export const SuperHatchDialog: React.FC<SuperHatchDialogProps> = ({
           </div>
 
           {selectedAreas.length > 0 && (
-            <div className="sh-result" aria-live="polite">
+            <div className="sh-result" data-testid="sh-result" aria-live="polite">
               <strong>Result for the {selectedAreas.length} selected shape{selectedAreas.length === 1 ? '' : 's'}:</strong>{' '}
               {liveStats?.error ? <span className="sh-error">{liveStats.error}</span> : summary ?? '—'}
               {liveStats && !liveStats.error && (
@@ -380,6 +382,7 @@ export const SuperHatchDialog: React.FC<SuperHatchDialogProps> = ({
           <button
             type="button"
             className="btn-primary"
+            data-testid="sh-fill-selected"
             disabled={!canFill}
             onClick={() => {
               remember();
@@ -392,6 +395,7 @@ export const SuperHatchDialog: React.FC<SuperHatchDialogProps> = ({
         <button
           type="button"
           className={selectedAreas.length > 0 ? 'btn-secondary' : 'btn-primary'}
+          data-testid="sh-fill-canvas"
           disabled={!canFill}
           title={canFill ? 'Close this dialog and click inside areas on the drawing' : 'Choose an item first'}
           onClick={() => {

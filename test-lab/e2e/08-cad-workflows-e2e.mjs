@@ -1469,6 +1469,90 @@ export async function runCadWorkflowsSuite({ recordHistory = false, releaseCandi
       await context.close();
       return { workflowsAudited: scorecard.length };
     });
+
+    // 8.6 REGIONS & SUPERHATCH: verb-first SUBTRACT (base -> hole), SuperHatch from the Symbol Library with holes respected
+    await runner.test('8.6 Regions & SuperHatch workflow: verb-first SUBTRACT base->hole, SuperHatch library item, hole left empty, canvas fill + material count', async () => {
+      const { context, page, guards } = await openWorkflowPage(browser, srv.baseUrl);
+      await startBlankViaRibbon(page);
+      let details = {};
+      await recordStep('Regions & SuperHatch', 'Ribbon Insert -> Subtract / SuperHatch', 'Verb-First + Canvas Fill', async () => {
+        await submitCli(page, 'RECTANG');
+        await submitCli(page, '0,0');
+        await submitCli(page, '400,300');
+        await submitCli(page, 'CIRCLE');
+        await submitCli(page, '200,150');
+        await submitCli(page, '40');
+        await submitCli(page, 'ZOOM');
+        await submitCli(page, 'W');
+        await submitCli(page, '-40,-40');
+        await submitCli(page, '440,340');
+        await page.keyboard.press('Escape');
+        await waitRaf(page);
+
+        // Verb-first SUBTRACT from the Ribbon: no dead end, step 1 base, step 2 hole, Enter.
+        await clickRibbonTab(page, 'Insert');
+        await clickRibbonTool(page, /^Subtract$/i);
+        let active = await page.evaluate(() => window.__DESK2D_TEST__.getStateSummary().activeCommand);
+        assert(active?.name === 'SUBTRACT', `Subtract did not start a pick step (got ${JSON.stringify(active)})`);
+        const edge = await worldToPagePoint(page, 400, 100);
+        await page.mouse.click(edge.x, edge.y);
+        await waitRaf(page);
+        const holeEdge = await worldToPagePoint(page, 240, 150);
+        await page.mouse.click(holeEdge.x, holeEdge.y);
+        await waitRaf(page);
+        await page.keyboard.press('Enter');
+        await page.waitForFunction(
+          () => JSON.parse(window.__DESK2D_TEST__.serializeActiveProject()).document.entities.some((e) => e.type === 'region' && e.loops.length === 2),
+          null,
+          { timeout: 4000 },
+        );
+
+        // SuperHatch with the region selected: pick a library symbol, live material list, fill the selected shape.
+        await clickRibbonTool(page, /^SuperHatch$/i);
+        await page.waitForSelector('[data-testid="sh-tab-library"]', { timeout: 4000 });
+        const modalInfo = await inspectOpenModalForDeadEnd(page);
+        assert(!modalInfo.isDeadEnd, `SuperHatch dialog is a dead end: ${JSON.stringify(modalInfo)}`);
+        await page.locator('[data-testid="sh-tab-library"]').click();
+        await page.locator('[data-testid="sh-search"]').fill('plant');
+        await waitRaf(page);
+        assert((await page.locator('[data-testid="sh-card"]').count()) >= 1, 'Symbol library search found no items for SuperHatch');
+        await page.locator('[data-testid="sh-card"]').first().click();
+        await page.locator('[data-testid="sh-spacing-x"]').fill('20');
+        await waitRaf(page);
+        const resultText = await page.locator('[data-testid="sh-result"]').innerText();
+        assert(/whole \+ \d+ cut/.test(resultText) && /area/.test(resultText), `No live material list: "${resultText}"`);
+        await page.locator('[data-testid="sh-fill-selected"]').click();
+        await page.waitForFunction(() => !document.querySelector('.modal-card'), null, { timeout: 3000 });
+        let doc = await getActiveDoc(page);
+        const filled = doc.entities.filter((e) => e.type === 'insert');
+        assert(filled.length >= 4, `SuperHatch placed only ${filled.length} items`);
+        const centresInHole = filled.filter((e) => !e.clipPolygon && Math.hypot(e.position.x - 200, e.position.y - 150) < 30);
+        assert(centresInHole.length === 0, `SuperHatch put ${centresInHole.length} whole item(s) inside the hole`);
+
+        // Canvas fill path: reopen, "Click Areas on Canvas", hover preview, click inside, Enter.
+        await page.keyboard.press('Escape');
+        await clickRibbonTool(page, /^SuperHatch$/i);
+        await page.waitForSelector('[data-testid="sh-fill-canvas"]', { timeout: 4000 });
+        await page.locator('[data-testid="sh-fill-canvas"]').click();
+        await page.waitForFunction(() => window.__DESK2D_TEST__.getStateSummary().activeCommand?.name === 'SUPERHATCH' && /Click inside an area/.test(window.__DESK2D_TEST__.getStateSummary().activeCommand?.prompt || ''), null, { timeout: 3000 });
+        const inside = await worldToPagePoint(page, 30, 30);
+        await page.mouse.move(inside.x, inside.y);
+        await waitRaf(page);
+        await page.mouse.click(inside.x, inside.y);
+        await waitRaf(page);
+        await page.keyboard.press('Enter');
+        doc = await getActiveDoc(page);
+        const after = doc.entities.filter((e) => e.type === 'insert').length;
+        assert(after > filled.length, 'Canvas fill step did not add items');
+        const groups = Object.values(doc.groups ?? {}).filter((g) => /^SUPERHATCH_/.test(g.name));
+        assert(groups.length === 2, `Expected 2 SuperHatch groups, got ${groups.length}`);
+        details = { firstFill: filled.length, total: after };
+        return `SUBTRACT verb-first (4 clicks) -> region with hole; SuperHatch library item: ${filled.length} items, 0 whole items in the hole; canvas fill -> ${after} items in 2 groups`;
+      });
+      assert(guards.telemetry.pageErrors.length === 0 && guards.telemetry.consoleErrors.length === 0, 'Errors in Regions & SuperHatch workflow');
+      await context.close();
+      return details;
+    });
   } finally {
     await browser.close();
     await srv.close();
