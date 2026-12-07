@@ -553,3 +553,18 @@ describe('council round 7 — stale reads', () => {
     expect(tryApplyJsPluginDelta(panned, res, doc).applied).toBe(true);
   });
 });
+
+describe('council round 7 — layers that were already hidden', () => {
+  it('leaves objects on off/frozen layers out of the macro view and refuses them with an accurate message', () => {
+    const { doc, holeIds } = docWithHoles();
+    doc.layers.push({ name: 'OFF', color: '#fff', linetype: 'CONTINUOUS', lineweight: 0.25, visible: false, frozen: false, locked: false, printable: true } as never);
+    doc.entities[0] = { ...doc.entities[0], layer: 'OFF' } as never;
+    const snap = buildMacroSnapshot(doc);
+    expect(snap.entities.map((e) => e.id)).not.toContain(holeIds[0]);
+    expect(snap.hiddenLayers).toEqual(['OFF']);
+    const bad = applyMacroOps(doc, [{ op: 'translate', ids: [holeIds[0]], dx: 1, dy: 0 }]);
+    expect(bad.error).toMatch(/turned off or frozen/);
+    const ok = applyMacroOps(doc, [{ op: 'translate', ids: [holeIds[1]], dx: 1, dy: 0 }]);
+    expect(tryApplyJsPluginDelta(doc, ok, doc).applied).toBe(true);
+  });
+});

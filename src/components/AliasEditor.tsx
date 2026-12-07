@@ -1,4 +1,4 @@
-import React, { useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   COMMAND_CATALOG,
   MAX_USER_ALIASES,
@@ -39,6 +39,13 @@ export const AliasEditor: React.FC<AliasEditorProps> = ({ doc, userAliases, user
   const [filter, setFilter] = useState('');
   const [pendingImport, setPendingImport] = useState<{ file: string; ok: Record<string, string>; overrides: Array<{ alias: string; target: string; current: string }>; note: string } | null>(null);
   const pgpRef = useRef<HTMLInputElement>(null);
+  const mountedRef = useRef(true);
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
   const drawingAliases = doc.customAliases ?? {};
   // Only shortcuts that are active right now count for warnings and override checks.
   const merged = useMemo(() => (userAliasesActive ? { ...userAliases, ...drawingAliases } : { ...drawingAliases }), [userAliasesActive, userAliases, drawingAliases]);
@@ -130,6 +137,7 @@ export const AliasEditor: React.FC<AliasEditorProps> = ({ doc, userAliases, user
     e.target.value = '';
     if (!f) return;
     void f.text().then((txt) => {
+      if (!mountedRef.current) return; // ALIASEDIT was closed while the file was read: import nothing
       const { aliases, skipped } = parsePgp(txt);
       const ok: Record<string, string> = {};
       const bad: string[] = [];

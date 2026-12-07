@@ -82,7 +82,7 @@ export const SCRIPTING_HELP_ARTICLES: readonly HelpArticle[] = [
     steps: [
       'Draw: cad.addLine(x1, y1, x2, y2), cad.addCircle(cx, cy, r), cad.addArc(cx, cy, r, startDeg, endDeg), cad.addRect(x, y, w, h), cad.addPolyline([[x, y], …], closed), cad.addText(x, y, "text", height). Each returns the new id.',
       'Style: cad.setLayer("NAME") (created if missing), cad.setColor("#ff0000").',
-      'Read: cad.getEntities({ type: "circle", layer: "0", selected: true }) and cad.getSelection() return objects with coordinates (line x1,y1,x2,y2 · circle cx,cy,r · polyline points · text x,y,text) and bbox. cad.getInfo() gives units, layers and counts.',
+      'Read: cad.getEntities({ type: "circle", layer: "0", selected: true }) and cad.getSelection() return objects with coordinates (line x1,y1,x2,y2 · circle cx,cy,r · polyline points · text x,y,text) and bbox. cad.getInfo() gives units, layers and counts. Macros only see and change objects on layers that are on and thawed (getInfo().hiddenLayers lists the others).',
       'Change: cad.move(ids, dx, dy), cad.rotate(ids, cx, cy, deg), cad.scale(ids, cx, cy, factor), cad.deleteEntities(ids).',
       'Output: cad.log(…) or console.log(…).',
       'The whole macro is one undo step. If the drawing changes while it runs, the result is discarded instead of overwriting your edit.',

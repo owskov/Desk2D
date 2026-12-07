@@ -221,19 +221,17 @@ export const ScriptConsolePanel: React.FC<ScriptConsolePanelProps> = (props) => 
   }, [jsBusy]);
 
   // The language can also change from outside (Ribbon button, typed SCRIPT/APPLOAD/JSRUN while open):
-  // each tab keeps its own output; only the LISP command buttons are reset.
+  // each tab keeps its own output, and the LISP tab keeps its "Run NEWCMD" buttons (they belong to its output).
   const prevLangRef = useRef(lang);
   useEffect(() => {
     if (prevLangRef.current === lang) return;
     prevLangRef.current = lang;
     if (jsBusy) return; // a running macro reports into its own result
-    setNewCommands([]);
     taRef.current?.focus({ preventScroll: true });
   }, [lang, jsBusy]);
 
   const switchLang = (l: ScriptLang) => {
     if (l === lang) return;
-    setNewCommands([]);
     props.onLangChange(l);
   };
 
@@ -372,7 +370,6 @@ export const ScriptConsolePanel: React.FC<ScriptConsolePanelProps> = (props) => 
       ...res.logs.slice(-8).map((t) => ({ kind: 'info' as const, text: t })),
     ];
     setOutput(lines);
-    setNewCommands([]);
     props.onLog([lines[0].text]);
     finishRun(res.doc !== doc, res.doc, [...diff.created, ...diff.changedIds]);
   };
@@ -459,9 +456,9 @@ export const ScriptConsolePanel: React.FC<ScriptConsolePanelProps> = (props) => 
     void f.text().then((txt) => {
       if (!mountedRef.current) return; // the console was closed while the file was read
       props.onBufferChange(target, { code: txt, fileName: f.name });
+      if (target === 'lisp') setNewCommands([]); // a new LISP buffer: its commands are not loaded yet
       if (target !== lang) {
-        setNewCommands([]);
-        prevLangRef.current = target; // already reset here; the effect must not refocus/reset again
+        prevLangRef.current = target;
         props.onLangChange(target);
       }
       setOutput([{ kind: 'info', text: `Loaded "${f.name}" (${txt.split('\n').length} lines). Press ${SCRIPT_LANG_INFO[target].run} to run it.` }], target);
@@ -569,6 +566,7 @@ export const ScriptConsolePanel: React.FC<ScriptConsolePanelProps> = (props) => 
               const ex = SCRIPT_EXAMPLES[lang][Number(e.target.value)];
               if (ex) {
                 setCode(ex.code, null);
+                if (lang === 'lisp') setNewCommands([]);
                 setOutput([{ kind: 'info', text: `Example "${ex.label}" inserted. Press ${info.run}.` }]);
               }
             }}
@@ -632,7 +630,7 @@ export const ScriptConsolePanel: React.FC<ScriptConsolePanelProps> = (props) => 
             title="Run (Ctrl+Enter). One Ctrl+Z undoes the whole run."
             onClick={run}
           >
-            {jsBusy ? 'Running…' : info.run}
+            {jsBusy ? (lang === 'js' ? 'Running…' : 'JS macro running… (Esc cancels)') : info.run}
           </button>
           {jsBusy && (
             <button type="button" className="btn-secondary" onClick={cancelJs}>

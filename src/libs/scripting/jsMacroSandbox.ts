@@ -82,6 +82,8 @@ export interface MacroSnapshot {
   units: string;
   currentLayer: string;
   layers: string[];
+  /** Layers that are turned off or frozen: their objects are not in `entities` and cannot be changed. */
+  hiddenLayers: string[];
   entities: MacroEntityData[];
   selectedIds: string[];
 }
@@ -112,11 +114,18 @@ function geometryOf(e: CadEntity): Record<string, unknown> {
   }
 }
 
+function hiddenLayerNames(doc: CadDocument): Set<string> {
+  return new Set(doc.layers.filter((l) => l.frozen || l.visible === false).map((l) => l.name));
+}
+
 /** Build the plain-data view of the drawing that a macro can read (`cad.getEntities()`). */
 export function buildMacroSnapshot(doc: CadDocument, selectedIds: Iterable<string> = []): MacroSnapshot {
   const sel = new Set(selectedIds);
   const entities: MacroEntityData[] = [];
+  // What you see is what a macro reads and changes: objects on layers that are off or frozen are left out.
+  const hidden = hiddenLayerNames(doc);
   for (const e of doc.entities) {
+    if (hidden.has(e.layer)) continue;
     let bbox: MacroEntityData['bbox'] = null;
     try {
       const b = entityBBox(e, doc);
@@ -139,6 +148,7 @@ export function buildMacroSnapshot(doc: CadDocument, selectedIds: Iterable<strin
     units: doc.settings.units,
     currentLayer: doc.currentLayer || '0',
     layers: doc.layers.map((l) => l.name),
+    hiddenLayers: [...hidden],
     entities,
     selectedIds: doc.entities.filter((e) => sel.has(e.id)).map((e) => e.id),
   };
@@ -473,7 +483,7 @@ const __desk2dMacro = (() => {
     getInfo() {
       let selectedCount = 0;
       for (let i = 0; i < snap.entities.length; i++) if (snap.entities[i].selected) selectedCount++;
-      return { name: snap.name, units: snap.units, currentLayer: snap.currentLayer, layers: snap.layers.slice(), entityCount: snap.entities.length, selectedCount };
+      return { name: snap.name, units: snap.units, currentLayer: snap.currentLayer, layers: snap.layers.slice(), hiddenLayers: snap.hiddenLayers ? snap.hiddenLayers.slice() : [], entityCount: snap.entities.length, selectedCount };
     },
   });
   const con = freeze({ log, info: log, warn: (...a) => log('Warning:', ...a), error: (...a) => log('Error:', ...a), debug: log });
@@ -637,6 +647,7 @@ export function applyMacroOps(
   const layerByUpper = new Map(doc.layers.map((l) => [l.name.toUpperCase(), l]));
   const addedLayers: Layer[] = [];
   const lockedLayers = new Set(doc.layers.filter((l) => l.locked).map((l) => l.name));
+  const hiddenLayers = hiddenLayerNames(doc);
   const working = { ...doc, entities: doc.entities };
   let steps = 0;
   let idRefs = 0;
@@ -723,6 +734,9 @@ export function applyMacroOps(
       seen.add(id);
       const ent = byId.get(id)!;
       if (lockedLayers.has(ent.layer)) throw new Error(`Entity ${id} is on locked layer "${ent.layer}"`);
+      if (hiddenLayers.has(ent.layer)) {
+        throw new Error(`Entity ${id} is on layer "${ent.layer}", which is turned off or frozen. Turn it on (and thaw it) to change its objects.`);
+      }
       out.push(id);
     }
     return out;
@@ -742,7 +756,7 @@ export function applyMacroOps(
         if (lockedLayers.has(layerName)) throw new Error(`Layer "${layerName}" is locked. Unlock it or pick another layer.`);
         if (existingLayer && (existingLayer.frozen || existingLayer.visible === false)) {
           throw new Error(
-            `Layer "${layerName}" is ${existingLayer.frozen ? 'frozen' : 'turned off'}, so new objects would be invisible. ${existingLayer.frozen ? 'Thaw' : 'Turn on'} the layer or pick another one.`,
+            `Layer "${layerName}" is ${existingLayer.frozen ? 'frozen' : 'turned off'}, so new objects would be invisible. ${existingLayer.frozen ? 'Thaw the layer' : 'Turn the layer on'} or pick another one.`,
           );
         }
         const color = normalizeMacroColor(op.color);
@@ -973,7 +987,7 @@ export function tryApplyJsPluginDelta(
       return {
         applied: false,
         doc: liveDoc,
-        conflictReason: `Macro result discarded: layer "${live.name}" was ${live.frozen ? 'frozen' : 'turned off'} while the macro ran, so the new objects would be invisible. ${live.frozen ? 'Thaw' : 'Turn on'} it and run again.`,
+        conflictReason: `Macro result discarded: layer "${live.name}" was ${live.frozen ? 'frozen' : 'turned off'} while the macro ran, so the new objects would be invisible. ${live.frozen ? 'Thaw it' : 'Turn it on'} and run again.`,
       };
     }
     resolvedEntities.push(live.name === e.layer ? e : { ...e, layer: live.name });
@@ -990,9 +1004,11 @@ export function tryApplyJsPluginDelta(
     return { applied: false, doc: liveDoc, conflictReason: 'Macro result discarded: it would change a locked layer. Unlock the layer and run again.' };
   }
   // Moving/deleting objects whose layer was hidden or frozen meanwhile would change geometry the user cannot see.
+  const wasHidden = snapshotDoc ? hiddenLayerNames(snapshotDoc) : new Set<string>();
   const hiddenNow = (name: string | undefined) => {
     const l = name ? liveByUpper.get(name.toUpperCase()) : undefined;
-    return l && (l.frozen || l.visible === false) ? l : undefined;
+    // Layers that were already hidden at the start were refused by applyMacroOps with their own message.
+    return l && (l.frozen || l.visible === false) && !wasHidden.has(l.name) ? l : undefined;
   };
   for (const id of [...externalDeletedIds, ...externalModified.map((e) => e.id)]) {
     const l = hiddenNow(liveLayerOf.get(id));
@@ -1000,7 +1016,7 @@ export function tryApplyJsPluginDelta(
       return {
         applied: false,
         doc: liveDoc,
-        conflictReason: `Macro result discarded: layer "${l.name}" was ${l.frozen ? 'frozen' : 'turned off'} while the macro ran, and the macro changes objects on it. ${l.frozen ? 'Thaw' : 'Turn on'} it and run again.`,
+        conflictReason: `Macro result discarded: layer "${l.name}" was ${l.frozen ? 'frozen' : 'turned off'} while the macro ran, and the macro changes objects on it. ${l.frozen ? 'Thaw it' : 'Turn it on'} and run again.`,
       };
     }
   }
@@ -1039,9 +1055,9 @@ cad.addRect(x, y, width, height)      → id
 cad.addPolyline([[x,y], …], closed)   → id
 cad.addText(x, y, "text", height?)    → id
 cad.setLayer("NAME")  cad.setColor("#ff0000" | "BYLAYER")
-cad.getEntities({ type, layer, selected })  → [{ id, type, layer, x1…/cx, cy, r…, bbox }]
+cad.getEntities({ type, layer, selected })  → [{ id, type, layer, x1…/cx, cy, r…, bbox }] (visible layers only)
 cad.getSelection()                    → the objects selected before you pressed Run
-cad.getInfo()                         → { name, units, currentLayer, layers, entityCount, selectedCount }
+cad.getInfo()                         → { name, units, currentLayer, layers, hiddenLayers, entityCount, selectedCount }
 cad.move(ids, dx, dy)   cad.rotate(ids, cx, cy, deg)   cad.scale(ids, cx, cy, factor)
 cad.deleteEntities(ids)               cad.log(...) / console.log(...)
 Timers: the macro ends when its code finishes — await them: await new Promise((r) => setTimeout(r, 100));`;
