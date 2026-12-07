@@ -637,6 +637,22 @@ describe('engrave apply + DXF output', () => {
     expect(boxH(plain)).toBeCloseTo(boxH(planEngraving(doc, { fileName: 'X.dxf', index: 1, textOverride: 'PART 2' }, P({ rotation: 0, output: 'polylines' }))), 6);
   });
 
+  it('keeps "+" centre marks and "T" ticks (they match X / T at some rotation) while X and T in text are replaced', () => {
+    const pl = (id: string, pts: Array<[number, number]>) =>
+      ({ ...base, layer: 'ENGRAVE', id, type: 'polyline', closed: false, vertices: pts.map(([x, y]) => ({ x, y })) }) as CadEntity;
+    const doc = plateDoc(rect(200, 100));
+    doc.entities.push(pl('p1', [[20, 80], [30, 80]]), pl('p2', [[25, 75], [25, 85]]), pl('t1', [[170, 80], [180, 80]]), pl('t2', [[175, 80], [175, 70]]));
+    const plan = planEngraving(doc, { fileName: 'A.dxf', index: 1 }, P());
+    for (const id of ['p1', 'p2', 't1', 't2']) expect(plan.removeIds).not.toContain(id);
+    for (const font of ['simplex', 'iso'] as const) {
+      const prof = P({ output: 'polylines', font });
+      const d2 = plateDoc(rect(200, 100));
+      const first = applyEngravePlan(d2, planEngraving(d2, { fileName: 'X.dxf', index: 1, textOverride: 'PART-X TOP' }, prof), prof).doc;
+      const plan2 = planEngraving(first, { fileName: 'X.dxf', index: 1, textOverride: 'PART-X TOP' }, prof);
+      expect(plan2.removeIds.length, font).toBe(first.entities.filter((e) => e.layer === 'ENGRAVE').length);
+    }
+  });
+
   it('replaces exploded text but keeps a bend line next to it', () => {
     const prof = P({ output: 'polylines' });
     const doc = plateDoc(rect(200, 100));
@@ -652,6 +668,8 @@ describe('engrave apply + DXF output', () => {
     }
     const plan2 = planEngraving(first, { fileName: 'PART-7B.dxf', index: 1 }, prof);
     expect([...plan2.removeIds].sort()).toEqual([...textIds].sort());
+    // Bend/scribe lines longer than a letter are no "old engraving" look-alikes (no false "To check").
+    expect(plan2.warnings.join(' ')).not.toMatch(/look like old engraving/);
   });
 
   it('re-runs exploded output for every letter and digit without a false layer clash', () => {

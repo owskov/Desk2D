@@ -793,22 +793,6 @@ export function engraveViewDoc(doc: CadDocument, layerName: string): CadDocument
   return hit;
 }
 
-/** ≥ 4 points and every turn ≤ 60° — a drawn curve (glyph bowl), not a polygon with corners. */
-function isSmoothStroke(v: readonly Point2D[]): boolean {
-  if (v.length < 4) return false;
-  for (let i = 1; i < v.length - 1; i++) {
-    const ax = v[i].x - v[i - 1].x;
-    const ay = v[i].y - v[i - 1].y;
-    const bx = v[i + 1].x - v[i].x;
-    const by = v[i + 1].y - v[i].y;
-    const la = Math.hypot(ax, ay);
-    const lb = Math.hypot(bx, by);
-    if (la < 1e-12 || lb < 1e-12) continue;
-    if ((ax * bx + ay * by) / (la * lb) < 0.5) return false;
-  }
-  return true;
-}
-
 // ── Proving exploded engraving: a set of polylines is old engraving when it is exactly a glyph of one of the
 // single-line fonts — every stroke of the glyph present at one common scale, rotation and origin. A lone line, a V,
 // a cross or a rectangle drawn as lines is never proven. Punctuation and one-stroke straight glyphs ("-", "1", "/")
@@ -833,7 +817,9 @@ function glyphRefs(n: number): GlyphRef[] {
         // A single self-closing stroke (O, 0, D) is also a plausible cut-out (an octagon): never removed on its own.
         const s0 = strokes[0];
         const oneClosed = strokes.length === 1 && Math.hypot(s0[0].x - s0[s0.length - 1].x, s0[0].y - s0[s0.length - 1].y) < 1e-9;
-        const oneSimple = (strokes.length === 1 && s0.length <= 3) || oneClosed;
+        // Two straight lines (X, T in SIMPLEX/ISO) are also a centre-mark "+" or a "T" tick at some rotation.
+        const twoLines = strokes.length <= 2 && strokes.every((s) => s.length === 2);
+        const oneSimple = (strokes.length === 1 && s0.length <= 3) || oneClosed || twoLines;
         // "%" (two boxes + slash) is distinctive enough on its own; other punctuation (+, =, °) needs a text line.
         const strong = (/[\p{L}\p{N}]/u.test(ch) || ch === '%') && !oneSimple;
         strokes.forEach((s, j) => {
@@ -1129,6 +1115,10 @@ function buildRegion(
   const outer = best ? best.outerPolygon : null;
   const removeIds: string[] = [];
   let keptLookalikes = 0;
+  // A straight piece only looks like a letter stroke when it is about letter size (bend/scribe lines are longer).
+  const letterMax = 2.5 * mmToDocUnits(doc, profile.textHeightMm);
+  const looksLikeText = (v: readonly Point2D[]) =>
+    isFontGlyphStroke(v) && (v.length > 2 || Math.hypot(v[1].x - v[0].x, v[1].y - v[0].y) <= letterMax);
   if (profile.replaceExisting && !layerConflict) {
     const candIds = new Set(cand.map((e) => e.id));
     for (const e of engr) {
@@ -1136,7 +1126,7 @@ function buildRegion(
       const inside = !outer || (a && pointInRing(a.x, a.y, outer));
       if (!replaceable.has(e.id)) {
         // Never delete what is not proven engraving — but tell the user when it looks like old engraving.
-        if (inside && candIds.has(e.id) && isFontGlyphStroke((e as PolylineEntity).vertices)) keptLookalikes++;
+        if (inside && candIds.has(e.id) && looksLikeText((e as PolylineEntity).vertices)) keptLookalikes++;
         continue;
       }
       if (inside) removeIds.push(e.id);

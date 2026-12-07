@@ -936,7 +936,7 @@ export function EngraveDialog(props: EngraveDialogProps): React.ReactElement {
             if (!plan.fits) return live;
             return applyEngravePlan(live, plan, profile).doc;
           },
-          `ENGRAVETEXT: Engraved "${item.result?.plan.text ?? text}" on layer ${profile.layer} (pen ${profile.aci}). Ctrl+Z undoes it.`,
+          `ENGRAVETEXT: Engraved "${now.text || text}" on layer ${profile.layer} (pen ${profile.aci}). Ctrl+Z undoes it.`,
         );
         // Reveal the result on the canvas when only the open drawing is in the studio; keep a batch open.
         if (ctx.itemCount <= 1) props.onClose();
