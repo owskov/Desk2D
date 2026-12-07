@@ -5417,7 +5417,7 @@ html, body, #root {
 .bfs-saved { color: var(--green); font-size: 11px; }
 .bfs-save-cell { white-space: nowrap; }
 .eng-xy { white-space: nowrap; font-size: 12px; }
-.eng-xy-input { width: 64px; }
+.eng-xy-input { width: 72px; padding: 2px 5px; font-size: 12px; background: var(--bg-panel-alt); color: var(--text-main); border: 1px solid var(--border); border-radius: 3px; }
 .bfs-blocked { margin-left: 2px; font-size: 10px; cursor: help; vertical-align: middle; }
 .bfs-inplace { color: var(--text-muted); font-size: 12px; cursor: help; }
 .bfs-unseen { color: var(--accent); margin-left: 4px; font-size: 9px; }

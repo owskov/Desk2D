@@ -332,6 +332,19 @@ describe('engrave placement inside the contour', () => {
     expect(forced.status).toBe('layer-conflict');
   });
 
+  it('replaces its own exploded engraving after Replace is turned on (no stale proof cache)', () => {
+    const doc = plateDoc(rect(140, 60));
+    const off = P({ replaceExisting: false, output: 'polylines' });
+    const plan = planEngraving(doc, { fileName: 'DOOD-0.dxf', index: 1 }, off);
+    const out = applyEngravePlan(doc, plan, off).doc;
+    const before = new Set(doc.entities.map((e) => e.id));
+    const own = out.entities.filter((e) => !before.has(e.id)).map((e) => e.id);
+    expect(planEngraving(out, { fileName: 'DOOD-0.dxf', index: 1, ownIds: own }, off).fits).toBe(true);
+    const on = planEngraving(out, { fileName: 'DOOD-0.dxf', index: 1, ownIds: own }, P({ replaceExisting: true, output: 'polylines' }));
+    expect(on.status).not.toBe('layer-conflict');
+    expect([...on.removeIds].sort()).toEqual([...own].sort());
+  });
+
   it('checks block loops per engraving layer (no stale cache after a layer change)', () => {
     const doc = plateDoc(rect(120, 60));
     const ln = (id: string, layer: string, a: [number, number], b: [number, number]): CadEntity =>
@@ -869,14 +882,33 @@ describe('engrave apply + DXF output', () => {
     const plate = plateDoc(rect(120, 60));
     plate.layers.push({ name: 'HIDDENREF', color: '#ffffff', linetype: 'CONTINUOUS', lineweight: 0.25, visible: false, frozen: false, locked: false, printable: true });
     plate.entities.push({ ...base, layer: 'HIDDENREF', id: 'frame', type: 'polyline', closed: true, vertices: [{ x: 2, y: 2 }, { x: 118, y: 2 }, { x: 118, y: 58 }, { x: 2, y: 58 }] } as CadEntity);
-    // A frame just inside the outline could also be a big cut-out: never auto-saved, but the user can confirm by
-    // placing the text there (manual spot, with a warning naming the layer).
+    // A frame just inside the outline could also be a big cut-out: never saved (auto or a manual spot inside it)
+    // until the row confirms "only a frame" for that layer.
     const plan = planEngraving(plate, { fileName: 'AB.dxf', index: 1 }, P());
     expect(plan.fits).toBe(false);
     expect(plan.warnings.join(' ')).toMatch(/HIDDENREF/);
-    const placed = planEngraving(plate, { fileName: 'AB.dxf', index: 1, manual: { center: plan.center, rotationDeg: plan.rotationDeg } }, P());
-    expect(placed.status).toBe('manual');
-    expect(placed.warnings.join(' ')).toMatch(/HIDDENREF/);
+    const manual = { center: plan.center, rotationDeg: plan.rotationDeg };
+    const placed = planEngraving(plate, { fileName: 'AB.dxf', index: 1, manual }, P());
+    expect(placed.fits).toBe(false);
+    expect(placed.frameLayer).toBe('HIDDENREF');
+    const confirmed = planEngraving(plate, { fileName: 'AB.dxf', index: 1, manual, frameOk: 'HIDDENREF' }, P());
+    expect(confirmed.status).toBe('manual');
+  });
+
+  it('keeps a hidden cut-out that encloses a visible pilot hole a cut-out (never Fits on scrap)', () => {
+    const doc = plateDoc(rect(100, 100), [{ x: 10, y: 10, r: 1.5 }]);
+    doc.layers.push({ name: 'CUT_INNER', color: '#ffffff', linetype: 'CONTINUOUS', lineweight: 0.25, visible: false, frozen: false, locked: false, printable: true });
+    doc.entities.push({ ...base, layer: 'CUT_INNER', id: 'in', type: 'polyline', closed: true, vertices: [{ x: 4, y: 4 }, { x: 96, y: 4 }, { x: 96, y: 96 }, { x: 4, y: 96 }] } as CadEntity);
+    const plan = planEngraving(doc, { fileName: 'AB.dxf', index: 1 }, P());
+    expect(plan.fits).toBe(false);
+    expect(plan.frameLayer).toBe('CUT_INNER');
+    // A smaller hidden cut-out around the pilot hole is a cut-out too: the text goes elsewhere on the plate.
+    const doc2 = plateDoc(rect(100, 100), [{ x: 20, y: 20, r: 1.5 }]);
+    doc2.layers.push({ name: 'CUT_INNER', color: '#ffffff', linetype: 'CONTINUOUS', lineweight: 0.25, visible: false, frozen: false, locked: false, printable: true });
+    doc2.entities.push({ ...base, layer: 'CUT_INNER', id: 'in2', type: 'polyline', closed: true, vertices: [{ x: 5, y: 5 }, { x: 60, y: 5 }, { x: 60, y: 60 }, { x: 5, y: 60 }] } as CadEntity);
+    const p2 = planEngraving(doc2, { fileName: 'AB.dxf', index: 1 }, P());
+    expect(p2.fits).toBe(true);
+    expect(p2.center.x > 60 || p2.center.y > 60).toBe(true);
   });
 
   it('never auto-places text inside a large cut-out on a hidden cutting layer (92x92 in 100x100)', () => {

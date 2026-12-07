@@ -1040,10 +1040,6 @@ function withoutAmbiguous(region: Region): Region {
   return { ...region, holes: region.holes.filter((h) => !amb.has(h)), ambiguous: [] };
 }
 
-function frameWarning(layer: string): string {
-  return `Placed inside a closed shape on layer "${layer}" that covers most of the part. If that shape is a cut-out, the engraving lands on scrap — check the After view, or move the text.`;
-}
-
 function buildRegion(
   doc: CadDocument,
   profile: EngraveProfile,
@@ -1094,10 +1090,13 @@ function buildRegion(
     perDoc = new Map();
     provenCache.set(doc, perDoc);
   }
-  let proven = perDoc.get(profile.layer.toUpperCase());
+  // The cache is per drawing and layer for the FULL candidate set: with the row's own engraving filtered out
+  // (Replace off) the answer differs, so it is neither read nor written then.
+  const cacheable = !(own && own.size > 0);
+  let proven = cacheable ? perDoc.get(profile.layer.toUpperCase()) : undefined;
   if (!proven) {
     proven = provenGlyphStrokes(cand);
-    perDoc.set(profile.layer.toUpperCase(), proven);
+    if (cacheable) perDoc.set(profile.layer.toUpperCase(), proven);
   }
   for (const id of proven) replaceable.add(id);
   // Blocks keep their inner objects' own layers in the DXF: a block on CUT whose hole circle sits on the
@@ -1255,15 +1254,17 @@ function buildRegion(
           if (src) for (const g of entitySegs(src, doc, mmToDocUnits(doc, 0.02))) segs.push(g);
         }
         ringSegs(ring, segs);
-        // Only a plausible cut-out becomes a hole: one that encloses or crosses none of the part's real holes (a
-        // bolt circle / centre line does) and leaves material (a reference frame just inside the outline does not).
-        // Anything else stays an edge the text keeps clear of.
-        const touchesHole = best.holes.some((h) => h.polygon.some((q) => pointInRing(q.x, q.y, ring)));
-        if (touchesHole) continue;
+        // A ring that CROSSES a real hole (a bolt circle / centre line through the hole centres) is only an edge the
+        // text keeps clear of. Every other ring is a cut-out first. One that encloses real holes, or covers most of
+        // the part, may instead be a reference frame: it stays a hole, and the row asks for a one-click "only a
+        // frame" confirmation when the text only fits inside it (auto or manual) — never placed there silently.
+        const crossesHole = best.holes.some(
+          (h) => h.polygon.some((q) => pointInRing(q.x, q.y, ring)) && h.polygon.some((q) => !pointInRing(q.x, q.y, ring)),
+        );
+        if (crossesHole) continue;
+        const enclosesHole = best.holes.some((h) => h.polygon.every((q) => pointInRing(q.x, q.y, ring)));
         holes.push(ring);
-        // A ring covering most of the part may be a big cut-out or just a reference frame: it is a hole first; the
-        // planner only places inside it (with a warning naming the layer) when nothing else fits.
-        if (Math.abs(ringArea(ring)) >= 0.8 * Math.abs(ringArea(best.outerPolygon))) {
+        if (enclosesHole || Math.abs(ringArea(ring)) >= 0.8 * Math.abs(ringArea(best.outerPolygon))) {
           const own = new Set(best.sourceEntityIds);
           const srcId = p.sourceEntityIds.find((id) => !own.has(id)) ?? p.sourceEntityIds[0];
           const src = doc.entities.find((x) => x.id === srcId);
@@ -1749,11 +1750,11 @@ export function planEngraving(
     let { h, layout } = widthLimited(startH);
     wideWarning();
     const rad = (rotDeg * Math.PI) / 180;
-    // A spot inside a large ring that may be only a reference frame is allowed — with a warning naming its layer.
+    // A spot inside a ring that may be a cut-out or only a reference frame is checked as if it were a frame, but
+    // never commits until the row confirms "only a frame" (then the ring is no longer ambiguous).
     const inFrame = region.ambiguous.find((a) => pointInRing(center.x, center.y, a.ring));
     const reg = inFrame ? withoutAmbiguous(region) : region;
     const inside = insideMaterial(reg, center.x, center.y);
-    if (inFrame && inside) warnings.push(frameWarning(inFrame.layer));
     let clr = blockClearance(reg, center.x, center.y, layout.width / 2, layout.height / 2, rad, -Infinity);
     // Shrink at the fixed spot (never below the minimum height) until the margin is respected.
     for (let i = 0; inside && clr < margin - 1e-9 && h > minH + 1e-9 && i < 40; i++) {
@@ -1771,6 +1772,12 @@ export function planEngraving(
       );
     } else if (h < startH - 1e-9) {
       warnings.push(`Text shrunk from ${fmtLen(startH, units)} to ${fmtLen(h, units)} to keep the ${fmtLen(margin, units)} margin at this spot.`);
+    }
+    if (ok && inFrame) {
+      warnings.push(
+        `This spot is inside a closed shape on layer "${inFrame.layer}" that is treated as a cut-out. If it is only a reference frame, confirm “Only a frame — engrave inside” in the details.`,
+      );
+      return { ...finish('no-fit', center.x, center.y, rotDeg, h, layout, clr), frameLayer: inFrame.layer };
     }
     return finish(ok ? 'manual' : 'no-fit', center.x, center.y, rotDeg, h, layout, clr);
   }

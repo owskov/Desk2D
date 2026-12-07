@@ -312,7 +312,7 @@ const EngravePreview: React.FC<{
       <g transform="scale(1,-1)">
         <path d={shape.d} fill="none" stroke="var(--text-main, #e6edf3)" strokeWidth={sw} opacity={side === 'after' ? 0.75 : 1} />
         {side === 'before' && plan.conflictIds.length > 0 && (
-          <path d={docShape(doc, [], plan.conflictIds).d} fill="none" stroke="#ef4444" strokeWidth={sw * 2.2} data-testid="eng-preview-conflict" />
+          <path d={docShape(engraveViewDoc(doc, profile.layer), [], plan.conflictIds).d} fill="none" stroke="#ef4444" strokeWidth={sw * 2.2} data-testid="eng-preview-conflict" />
         )}
         {side === 'after' && plan.strokes.length > 0 && (
           <>
@@ -416,7 +416,9 @@ export function EngraveDialog(props: EngraveDialogProps): React.ReactElement {
             ? `closed shapes on layer ${profile.layer} could be cuts — confirm they are marks in the details, or pick another engraving layer`
             : `cut geometry is on layer ${profile.layer} — pick another engraving layer`;
         default:
-          return 'text does not fit — move or shorten it';
+          return item.result?.plan.frameLayer
+            ? `the text is inside a closed shape on layer ${item.result.plan.frameLayer} (a cut-out?) — confirm “Only a frame” in the details or move it`
+            : 'text does not fit — move or shorten it';
       }
     };
 
@@ -835,7 +837,7 @@ export function EngraveDialog(props: EngraveDialogProps): React.ReactElement {
       const doc = docFor(item);
       const existing = doc ? doc.entities.filter((e) => e.layer.toUpperCase() === profile.layer.toUpperCase()).length : 0;
       return (
-        <div className="eng-details" data-testid="eng-details">
+        <div className="eng-details" data-testid="eng-details" key={item.id}>
           <div className="bfs-dim">
             {FIT_LABEL[p.status]} · height {(p.height * toMm).toFixed(1)} mm · rotation {Number(p.rotationDeg.toFixed(1))}° · clearance{' '}
             {p.clearance === Infinity ? '—' : p.clearance < 0 ? 'overlaps an edge/hole' : `${(p.clearance * toMm).toFixed(1)} mm`} · layer <b>{profile.layer}</b> pen <b>{profile.aci}</b>
@@ -914,7 +916,7 @@ export function EngraveDialog(props: EngraveDialogProps): React.ReactElement {
               another Apply would add a second copy.
             </div>
           )}
-          {isDrawing && existing > 0 && (
+          {isDrawing && existing > 0 && (profile.replaceExisting || liveOwnIds().length === 0) && (
             <div className="bfs-dim" data-testid="eng-already">
               ✓ The drawing already has {existing} object(s) on layer {profile.layer} (shown in Before).{' '}
               {profile.replaceExisting ? 'Apply replaces the engraving inside this part.' : 'Apply adds another engraving (Replace old engraving is off).'}
@@ -961,6 +963,7 @@ export function EngraveDialog(props: EngraveDialogProps): React.ReactElement {
                 disabled={BLOCKED_STATUSES.has(p.status)}
                 value={Number(p.center.x.toFixed(3))}
                 onCommit={(v) => {
+                  if (!v.trim()) return; // a cleared field keeps the position (never jumps to 0)
                   const x = Number(v.replace(',', '.'));
                   if (Number.isFinite(x)) api.setFields(manualField({ x, y: p.center.y, r: p.rotationDeg }));
                 }}
@@ -974,6 +977,7 @@ export function EngraveDialog(props: EngraveDialogProps): React.ReactElement {
                 disabled={BLOCKED_STATUSES.has(p.status)}
                 value={Number(p.center.y.toFixed(3))}
                 onCommit={(v) => {
+                  if (!v.trim()) return;
                   const y = Number(v.replace(',', '.'));
                   if (Number.isFinite(y)) api.setFields(manualField({ x: p.center.x, y, r: p.rotationDeg }));
                 }}

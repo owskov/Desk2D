@@ -86,6 +86,20 @@ describe('ENGRAVEPLACE canvas placement', () => {
     expect(click.logs?.join(' ')).toMatch(/Not placed/);
   });
 
+  it('never commits the first click inside an unconfirmed "cut-out or frame?" ring; the confirmed frame places', () => {
+    const doc = createBlankDocument('frame', 'mm');
+    doc.layers.push({ name: 'REF', color: '#ffffff', linetype: 'CONTINUOUS', lineweight: 0.25, visible: false, frozen: false, locked: false, printable: true });
+    doc.entities = [
+      { ...base, id: 'o', type: 'polyline', closed: true, vertices: [{ x: 0, y: 0 }, { x: 120, y: 0 }, { x: 120, y: 60 }, { x: 0, y: 60 }] } as CadEntity,
+      { ...base, layer: 'REF', id: 'f', type: 'polyline', closed: true, vertices: [{ x: 2, y: 2 }, { x: 118, y: 2 }, { x: 118, y: 58 }, { x: 2, y: 58 }] } as CadEntity,
+    ];
+    const click = handleCommandPoint(createEngravePlaceState(payload), { x: 60, y: 30 }, doc, 1);
+    expect(click.docPatch).toBeUndefined();
+    expect(click.logs?.join(' ')).toMatch(/REF/);
+    const ok = handleCommandPoint(createEngravePlaceState({ ...payload, frameOk: 'REF' }), { x: 60, y: 30 }, doc, 1);
+    expect(ok.docPatch).toBeDefined();
+  });
+
   it('places on the smaller part when clicked there and keeps the studio height', () => {
     const doc = twoPlates();
     const st = createEngravePlaceState({ ...payload, subText: '', height: 4 });
