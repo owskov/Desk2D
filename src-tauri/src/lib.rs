@@ -1684,6 +1684,12 @@ async fn check_desktop_update(
         #[cfg(windows)]
         let verified_target = {
             let Some(target) = win_assoc::resolve_verified_nsis_target_dir() else {
+                if let Ok(mut guard) = state.pending_update.lock() {
+                    *guard = None;
+                }
+                if let Ok(mut target_guard) = state.pending_target_dir.lock() {
+                    *target_guard = None;
+                }
                 return Ok(DesktopUpdateCheckResult {
                     available: false,
                     current_version: state.capabilities.current_version.clone(),

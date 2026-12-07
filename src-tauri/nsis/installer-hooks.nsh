@@ -2,17 +2,19 @@
 ; 1. Guards in-app /UPDATE upgrades in .onInit (covering GUI, /P, AND /S silent) against
 ;    /DESK2D_TARGET directory mismatches, WiX MSI coexistence, and active Windows Installer
 ;    sessions BEFORE PageReinstall or SetOutPath $INSTDIR can run.
-; 2. Serializes ALL install and uninstall paths mutating $INSTDIR via a cross-session
-;    directory lock ($INSTDIR\.desk2d-update.lock), revalidates the verified target directory
-;    and strict SemVer anti-downgrade under the lock, stages resources and desk2d.exe.new
-;    BEFORE swapping desk2d.exe via ReplaceFileW, verifies DisplayVersion writes, retries
-;    POSTINSTALL binary verification against brief AV scans, and runs rollback + DisplayVersion
-;    restore + lock release synchronously BEFORE any modal dialog or Abort (with InstFiles
-;    Leave and .onInstFailed / un.onUninstFailed as idempotent safety nets).
-; 3. Registers Desk2D ProgIDs + Windows Default Apps Capabilities and cleans them up on
-;    uninstall ONLY AFTER CheckIfAppIsRunning succeeds.
+; 2. Extracts all compressed payload files into per-process $PLUGINSDIR\stage BEFORE acquiring
+;    $INSTDIR\.desk2d-update.lock so no NSIS File decompression dialog can ever hold the
+;    directory lock. Under the lock, revalidates the verified target directory and exact Rust
+;    semver::Version anti-downgrade oracle, stages .new files via CopyFileW, verifies
+;    DisplayVersion writes, atomically swaps desk2d.exe and uninstall.exe via ReplaceFileW,
+;    retries POSTINSTALL binary+uninstaller verification, holds the lock across all registry
+;    ProgID/Capabilities writes, and runs rollback + DisplayVersion restore + lock release
+;    BEFORE any modal dialog or Abort.
+; 3. Cleans up Desk2D ProgIDs/Capabilities on uninstall ONLY AFTER CheckIfAppIsRunning succeeds.
 
+Var Desk2DIsUpdateRun
 Var Desk2DPreupdateSwapped
+Var Desk2DUninstSwapped
 Var Desk2DUpdateLockHandle
 Var Desk2DUninstLockHandle
 Var Desk2DPrevDisplayVersion
@@ -73,66 +75,41 @@ desk2d_target_done:
   Pop $0
 FunctionEnd
 
-; Validates that the string on top of the stack begins with strict numeric major.minor.patch
-; (each component 1+ ASCII digits '0'-'9') followed by end-of-string, '-', or '+'.
-; Replaces the top-of-stack input with "1" if valid or "0" if invalid. Preserves all registers.
-Function Desk2DIsValidSemver
-  Exch $0
-  Push $1
-  Push $2
-  Push $3
-  Push $4
-  StrCpy $1 0
-  StrCpy $3 0
-  StrCpy $4 0
-desk2d_sv_loop:
-  StrCpy $2 $0 1 $1
-  StrCmp $2 "" desk2d_sv_end
-  StrCmp $2 "." desk2d_sv_dot
-  StrCmp $2 "-" desk2d_sv_suffix
-  StrCmp $2 "+" desk2d_sv_suffix
-  StrCmp $2 "0" desk2d_sv_digit
-  StrCmp $2 "1" desk2d_sv_digit
-  StrCmp $2 "2" desk2d_sv_digit
-  StrCmp $2 "3" desk2d_sv_digit
-  StrCmp $2 "4" desk2d_sv_digit
-  StrCmp $2 "5" desk2d_sv_digit
-  StrCmp $2 "6" desk2d_sv_digit
-  StrCmp $2 "7" desk2d_sv_digit
-  StrCmp $2 "8" desk2d_sv_digit
-  StrCmp $2 "9" desk2d_sv_digit
-  Goto desk2d_sv_bad
-desk2d_sv_digit:
-  IntOp $3 $3 + 1
-  IntOp $1 $1 + 1
-  Goto desk2d_sv_loop
-desk2d_sv_dot:
-  IntCmp $3 0 desk2d_sv_bad
-  IntCmp $4 2 desk2d_sv_bad
-  IntOp $4 $4 + 1
-  StrCpy $3 0
-  IntOp $1 $1 + 1
-  Goto desk2d_sv_loop
-desk2d_sv_suffix:
-  IntCmp $4 2 0 desk2d_sv_bad desk2d_sv_bad
-  IntCmp $3 0 desk2d_sv_bad
-  IntOp $1 $1 + 1
-  StrCpy $2 $0 1 $1
-  StrCmp $2 "" desk2d_sv_bad desk2d_sv_ok
-desk2d_sv_end:
-  IntCmp $4 2 0 desk2d_sv_bad desk2d_sv_bad
-  IntCmp $3 0 desk2d_sv_bad desk2d_sv_bad desk2d_sv_ok
-desk2d_sv_bad:
-  StrCpy $0 "0"
-  Goto desk2d_sv_done
-desk2d_sv_ok:
+; Copies src -> dst via Win32 CopyFileW (clearing FILE_ATTRIBUTE_READONLY on existing dst),
+; retrying up to 12 attempts (250ms apart) on transient AV/sharing locks. Never displays an
+; NSIS modal dialog while holding the directory lock.
+; Stack in:  Push src; Push dst; Call Desk2DCopyFileWithRetry; Pop $ok
+; Stack out: "1" on success, "0" on failure. Preserves all registers ($0-$3).
+Function Desk2DCopyFileWithRetry
+  Exch $1 ; $1 = dst; stack: [orig_$1, src]
+  Exch    ; stack: [src, orig_$1]
+  Exch $0 ; $0 = src; stack: [orig_$0, orig_$1]
+  Push $2 ; attempt counter
+  Push $3 ; CopyFileW result
+  StrCpy $2 0
+desk2d_copy_retry:
+  IfFileExists "$1" 0 desk2d_copy_do
+  ; Clear FILE_ATTRIBUTE_READONLY (FILE_ATTRIBUTE_NORMAL = 0x80) so read-only targets succeed.
+  System::Call 'kernel32::SetFileAttributesW(w r1, i 0x80)'
+desk2d_copy_do:
+  System::Call 'kernel32::CopyFileW(w r0, w r1, i 0) i .r3'
+  IntCmp $3 0 desk2d_copy_next desk2d_copy_ok desk2d_copy_ok
+desk2d_copy_next:
+  IntOp $2 $2 + 1
+  IntCmp $2 12 desk2d_copy_fail
+  Sleep 250
+  Goto desk2d_copy_retry
+desk2d_copy_ok:
   StrCpy $0 "1"
-desk2d_sv_done:
-  Pop $4
+  Goto desk2d_copy_done
+desk2d_copy_fail:
+  StrCpy $0 "0"
+desk2d_copy_done:
   Pop $3
   Pop $2
-  Pop $1
-  Exch $0
+  Exch $0 ; $0 = orig_$0; stack: [result, orig_$1]
+  Exch    ; stack: [orig_$1, result]
+  Pop $1  ; $1 = orig_$1; stack: [result]
 FunctionEnd
 
 ; Called from .onInit right after MULTIUSER_INIT whenever /UPDATE is passed (runs in GUI, /P,
@@ -244,7 +221,7 @@ desk2d_preguard_quit:
 FunctionEnd
 
 ; Release-only helper for preflight rejections BEFORE this installer has staged or swapped
-; any files: closes $Desk2DUpdateLockHandle without touching any existing .new or .preupdate.
+; any files in $INSTDIR: closes $Desk2DUpdateLockHandle without touching existing files.
 Function Desk2DReleaseUpdateLockOnly
   IntCmp $Desk2DUpdateLockHandle 0 desk2d_relonly_done
   IntCmp $Desk2DUpdateLockHandle -1 desk2d_relonly_done
@@ -254,9 +231,9 @@ desk2d_relonly_done:
 FunctionEnd
 
 ; Idempotent synchronous rollback + DisplayVersion restore + lock release helper.
-; Completes ALL file rollback, DisplayVersion restoration, and lock handle closure BEFORE
-; displaying any modal MessageBox so a waiting dialog never holds .desk2d-update.lock or
-; delays registry restoration.
+; Completes ALL file rollback (desk2d.exe & uninstall.exe), DisplayVersion restoration, and
+; lock handle closure BEFORE displaying any modal MessageBox so a waiting dialog never holds
+; .desk2d-update.lock or delays registry restoration.
 Function Desk2DRollbackAndReleaseLock
   ; Never touch staging/backup files if this installer does not currently own the directory lock.
   IntCmp $Desk2DUpdateLockHandle 0 desk2d_rollback_done
@@ -269,16 +246,50 @@ Function Desk2DRollbackAndReleaseLock
   ; Only delete desk2d.exe.new if desk2d.exe or desk2d.exe.preupdate exists (never destroy the
   ; last binary left in $INSTDIR if an external tool quarantined both desk2d.exe and .preupdate).
   IfFileExists "$INSTDIR\desk2d.exe" desk2d_rollback_del_new
-  IfFileExists "$INSTDIR\desk2d.exe.preupdate" desk2d_rollback_del_new desk2d_rollback_check_restore
+  IfFileExists "$INSTDIR\desk2d.exe.preupdate" desk2d_rollback_del_new desk2d_rollback_del_uninst_new
 desk2d_rollback_del_new:
   Delete "$INSTDIR\desk2d.exe.new"
 
-desk2d_rollback_check_restore:
+desk2d_rollback_del_uninst_new:
+  Delete "$INSTDIR\uninstall.exe.new"
+
+  ; Restore uninstall.exe.preupdate if THIS /UPDATE swapped or removed uninstall.exe.
+  StrCmp $Desk2DIsUpdateRun "1" 0 desk2d_rollback_check_outcome
+  IfFileExists "$INSTDIR\uninstall.exe.preupdate" 0 desk2d_rollback_check_exe
+  StrCmp $Desk2DUninstSwapped "1" desk2d_rollback_do_uninst
+  IfFileExists "$INSTDIR\uninstall.exe" desk2d_rollback_check_exe desk2d_rollback_do_uninst
+
+desk2d_rollback_do_uninst:
+  Push $0
+  Push $1
+  StrCpy $0 0
+desk2d_rollback_uninst_retry:
+  IfFileExists "$INSTDIR\uninstall.exe" desk2d_rollback_uninst_replace
+  ClearErrors
+  Rename "$INSTDIR\uninstall.exe.preupdate" "$INSTDIR\uninstall.exe"
+  IfErrors desk2d_rollback_uninst_next desk2d_rollback_uninst_ok
+desk2d_rollback_uninst_replace:
+  System::Call 'kernel32::ReplaceFileW(w "$INSTDIR\uninstall.exe", w "$INSTDIR\uninstall.exe.preupdate", p 0, i 2, p 0, p 0) i .r1'
+  IntCmp $1 0 desk2d_rollback_uninst_next desk2d_rollback_uninst_ok desk2d_rollback_uninst_ok
+desk2d_rollback_uninst_next:
+  IntOp $0 $0 + 1
+  IntCmp $0 8 desk2d_rollback_uninst_pop
+  Sleep 250
+  Goto desk2d_rollback_uninst_retry
+desk2d_rollback_uninst_ok:
+  StrCpy $Desk2DUninstSwapped ""
+desk2d_rollback_uninst_pop:
+  Pop $1
+  Pop $0
+
+desk2d_rollback_check_exe:
+  ; Only roll back desk2d.exe.preupdate during /UPDATE runs (never overwrite a manual install
+  ; with a stale .preupdate from an older killed update).
   ; Case 1: Swap succeeded ($Desk2DPreupdateSwapped=="1") -> swap .preupdate back over desk2d.exe.
   ; Case 2: ReplaceFileW hit error 1177 or AV removed desk2d.exe while .preupdate exists -> Rename back.
-  IfFileExists "$INSTDIR\desk2d.exe.preupdate" 0 desk2d_rollback_record_outcome
+  IfFileExists "$INSTDIR\desk2d.exe.preupdate" 0 desk2d_rollback_check_outcome
   StrCmp $Desk2DPreupdateSwapped "1" desk2d_rollback_do_restore
-  IfFileExists "$INSTDIR\desk2d.exe" desk2d_rollback_record_outcome desk2d_rollback_do_restore
+  IfFileExists "$INSTDIR\desk2d.exe" desk2d_rollback_check_outcome desk2d_rollback_do_restore
 
 desk2d_rollback_do_restore:
   Push $0
@@ -309,10 +320,11 @@ desk2d_rollback_pop:
   Pop $1
   Pop $0
 
-desk2d_rollback_record_outcome:
+desk2d_rollback_check_outcome:
   ; Capture outcome flags under the lock; show any modal dialog ONLY AFTER DisplayVersion
   ; restoration and lock release complete.
   StrCmp $Desk2DPreupdateSwapped "1" desk2d_rollback_mark_failed
+  StrCmp $Desk2DUninstSwapped "1" desk2d_rollback_mark_failed
   StrCmp $Desk2DMissingExeAbort "1" 0 desk2d_rollback_restore_ver
   StrCpy $Desk2DMissingExeAbort ""
   StrCmp $Desk2DRestoreSucceeded "1" desk2d_rollback_mark_recovered desk2d_rollback_mark_failed
@@ -349,8 +361,8 @@ desk2d_rollback_release_lock:
   System::Call 'kernel32::CloseHandle(p $Desk2DUpdateLockHandle)'
   StrCpy $Desk2DUpdateLockHandle 0
 
-  ; Now that executable rollback, DisplayVersion restoration, and lock release have all
-  ; finished, display any captured recovery guidance to the user.
+  ; Now that executable rollback, uninstaller rollback, DisplayVersion restoration, and lock
+  ; release have all finished, display any captured recovery guidance to the user.
   IfSilent desk2d_rollback_done
   StrCmp $Desk2DRollbackMsgKind "failed" desk2d_rollback_show_failed
   StrCmp $Desk2DRollbackMsgKind "recovered" desk2d_rollback_show_recovered desk2d_rollback_show_ver_err
@@ -373,8 +385,7 @@ desk2d_rollback_done:
 FunctionEnd
 
 ; Runs immediately when MUI_PAGE_INSTFILES completes (before the user clicks Close/Cancel),
-; ensuring even a low-level NSIS File decompression/write EXEC_ERROR triggers immediate
-; rollback and lock release in GUI and /P passive mode.
+; ensuring any section abort triggers immediate rollback and lock release in GUI and /P mode.
 Function Desk2DOnInstFilesLeave
   IfAbort 0 desk2d_instfiles_leave_done
   Call Desk2DRollbackAndReleaseLock
@@ -406,20 +417,26 @@ Function un.onUninstFailed
 FunctionEnd
 
 !macro NSIS_HOOK_PREINSTALL
-  ; For ALL installations (manual, silent, passive, and /UPDATE):
+  ; For ALL installations (manual, silent, passive, and /UPDATE) — invoked AFTER all
+  ; compressed payloads have been extracted into per-process $PLUGINSDIR\stage (so no NSIS
+  ; File decompression modal dialog can ever run while holding .desk2d-update.lock):
   ; 0. Acquire an exclusive cross-session directory lock file ($INSTDIR\.desk2d-update.lock,
   ;    FILE_ATTRIBUTE_HIDDEN | FILE_FLAG_DELETE_ON_CLOSE; a power-loss leftover is reopened
   ;    cleanly via CREATE_ALWAYS on the next run and deleted on close/uninstall).
-  ;    The lock stays held until NSIS_HOOK_POSTINSTALL (commit) or release/rollback before Abort.
   ; 1. During /UPDATE: re-validate under the lock that /DESK2D_TARGET, MANUPRODUCTKEY, and
   ;    Uninstall\Desk2D\InstallLocation all still match $INSTDIR (preflight rejections call
   ;    Desk2DReleaseUpdateLockOnly so existing files are never touched).
-  ; 2. Under the lock, enforce strict SemVer anti-downgrade against SHCTX "${UNINSTKEY}\DisplayVersion"
-  ;    (failing closed on read errors, empty values, or malformed non-SemVer strings).
+  ; 2. Under the lock, enforce exact Rust semver::Version validation via
+  ;    SemverCompare $0 "__INVALID__" == "1" followed by SemverCompare "${VERSION}" $0 in {"0","1"}
+  ;    (failing closed on read errors, empty values, leading-zero or malformed SemVer strings).
   ; 3. During /UPDATE: self-heal if a prior crash left .preupdate without desk2d.exe, require an
-  ;    existing desk2d.exe in $INSTDIR, and poll up to 3s (12x250ms) to confirm no Desk2D window
-  ;    holds desk2d.exe locked while leaving desk2d.exe untouched during staging extraction.
+  ;    existing desk2d.exe in $INSTDIR, and poll up to ~3s (12 attempts, 250ms apart) to confirm
+  ;    no Desk2D window holds desk2d.exe locked.
+  StrCpy $Desk2DIsUpdateRun ""
+  StrCmp $UpdateMode 1 0 +2
+    StrCpy $Desk2DIsUpdateRun "1"
   StrCpy $Desk2DPreupdateSwapped ""
+  StrCpy $Desk2DUninstSwapped ""
   StrCpy $Desk2DUpdateLockHandle 0
   StrCpy $Desk2DPrevDisplayVersion ""
   StrCpy $Desk2DDisplayVersionUpdated ""
@@ -471,27 +488,27 @@ FunctionEnd
   StrCmp $0 "" desk2d_preinstall_target_mismatch
   StrCmp $0 $2 0 desk2d_preinstall_target_mismatch
 
-  ; Fail closed on DisplayVersion read error, empty value, or malformed non-SemVer string
-  ; during /UPDATE so a corrupted registry value can never bypass anti-downgrade.
+  ; Exact Rust semver::Version validation via nsis_tauri_utils::SemverCompare($0, "__INVALID__"):
+  ; returns "1" iff Version::parse($0).is_ok() (rejecting empty, leading zeros, malformed prerelease/build).
   ClearErrors
   ReadRegStr $0 SHCTX "${UNINSTKEY}" "DisplayVersion"
   IfErrors desk2d_preinstall_ver_read_err
   StrCmp $0 "" desk2d_preinstall_ver_read_err
-  Push $0
-  Call Desk2DIsValidSemver
+  nsis_tauri_utils::SemverCompare $0 "__INVALID__"
   Pop $1
   StrCmp $1 "1" 0 desk2d_preinstall_ver_read_err
   StrCpy $Desk2DPrevDisplayVersion $0
   nsis_tauri_utils::SemverCompare "${VERSION}" $0
   Pop $1
-  IntCmp $1 -1 desk2d_preinstall_downgrade_abort
-  Goto desk2d_preinstall_update_checks
+  StrCmp $1 "-1" desk2d_preinstall_downgrade_abort
+  StrCmp $1 "0" desk2d_preinstall_update_checks
+  StrCmp $1 "1" desk2d_preinstall_update_checks desk2d_preinstall_ver_read_err
 
 desk2d_preinstall_non_update_ver:
   ; For non-interactive (/S or /P) non-/UPDATE installs when ALLOWDOWNGRADES is false,
   ; also enforce serialized anti-downgrade under the lock (allowing fresh installs where no
   ; UninstallString is registered yet, but failing closed if an existing install's DisplayVersion
-  ; is missing, unreadable, or malformed).
+  ; is missing, unreadable, or fails exact semver::Version::parse).
   !if "${ALLOWDOWNGRADES}" == "false"
     IfSilent desk2d_preinstall_check_non_update_ver
     StrCmp $PassiveMode 1 desk2d_preinstall_check_non_update_ver
@@ -505,15 +522,15 @@ desk2d_preinstall_check_non_update_ver:
   ReadRegStr $0 SHCTX "${UNINSTKEY}" "DisplayVersion"
   IfErrors desk2d_preinstall_non_update_ver_missing
   StrCmp $0 "" desk2d_preinstall_non_update_ver_missing
-  Push $0
-  Call Desk2DIsValidSemver
+  nsis_tauri_utils::SemverCompare $0 "__INVALID__"
   Pop $2
   StrCmp $2 "1" 0 desk2d_preinstall_ver_read_err
   StrCpy $Desk2DPrevDisplayVersion $0
   nsis_tauri_utils::SemverCompare "${VERSION}" $0
   Pop $1
-  IntCmp $1 -1 desk2d_preinstall_downgrade_abort
-  Goto desk2d_preinstall_pop_done
+  StrCmp $1 "-1" desk2d_preinstall_downgrade_abort
+  StrCmp $1 "0" desk2d_preinstall_pop_done
+  StrCmp $1 "1" desk2d_preinstall_pop_done desk2d_preinstall_ver_read_err
 
 desk2d_preinstall_non_update_ver_missing:
   ; Existing installation registered without readable DisplayVersion -> fail closed.
@@ -558,8 +575,9 @@ desk2d_preinstall_wait_loop:
   IntCmp $0 -1 desk2d_preinstall_locked
   IntCmp $0 0 desk2d_preinstall_locked
   System::Call 'kernel32::CloseHandle(p r0)'
-  ; Clear any leftover staged .new file from an earlier killed run; keep desk2d.exe untouched!
+  ; Clear any leftover staged .new files from an earlier killed run; keep live binaries untouched!
   Delete "$INSTDIR\desk2d.exe.new"
+  Delete "$INSTDIR\uninstall.exe.new"
   Goto desk2d_preinstall_pop_done
 
 desk2d_preinstall_locked:
@@ -616,18 +634,18 @@ desk2d_preinstall_pop_done:
 !macroend
 
 !macro Desk2DAtomicSwapMainBinary
-  ; Swap the fully extracted $INSTDIR\desk2d.exe.new over $INSTDIR\desk2d.exe via
-  ; ReplaceFileW (REPLACEFILE_IGNORE_MERGE_ERRORS = 2), saving the previous working binary
-  ; to $INSTDIR\desk2d.exe.preupdate.
+  ; Atomically swap the staged $INSTDIR\desk2d.exe.new over $INSTDIR\desk2d.exe AND
+  ; $INSTDIR\uninstall.exe.new over $INSTDIR\uninstall.exe via ReplaceFileW
+  ; (REPLACEFILE_IGNORE_MERGE_ERRORS = 2), saving previous working copies to .preupdate.
   ; 1. Poll exclusive CreateFileW on desk2d.exe first so we abort cleanly without killing
-  ;    any Desk2D window that opened during extraction.
+  ;    any Desk2D window that opened during staging.
   ; 2. Pre-record DisplayVersion = ${VERSION} right before ReplaceFileW and check IfErrors
   ;    (aborting BEFORE mutating desk2d.exe if the registry write fails; restored synchronously
   ;    before any modal dialog or Abort on failure).
   ; 3. If ReplaceFileW returns ERROR_UNABLE_TO_MOVE_REPLACEMENT_2 (1177) leaving desk2d.exe
   ;    absent while .preupdate exists, immediately restore desk2d.exe via Rename before retry/abort.
-  ; 4. On any abort, run Desk2DRollbackAndReleaseLock BEFORE displaying any modal MessageBox
-  ;    and BEFORE Abort so no dialog ever holds .desk2d-update.lock or delays registry restore.
+  ; 4. Swap uninstall.exe.new -> uninstall.exe (rolling back BOTH desk2d.exe and DisplayVersion
+  ;    synchronously if replacing uninstall.exe fails).
   Push $0
   Push $1
   Push $2
@@ -661,7 +679,7 @@ desk2d_swap_ver_ready:
   ; REPLACEFILE_IGNORE_MERGE_ERRORS = 0x00000002
   System::Call 'kernel32::ReplaceFileW(w "$INSTDIR\desk2d.exe", w "$INSTDIR\desk2d.exe.new", w "$INSTDIR\desk2d.exe.preupdate", i 2, p 0, p 0) i .r0 ?e'
   Pop $2
-  IntCmp $0 0 desk2d_swap_check_1177 desk2d_swap_ok desk2d_swap_ok
+  IntCmp $0 0 desk2d_swap_check_1177 desk2d_swap_uninst_begin desk2d_swap_uninst_begin
 
 desk2d_swap_check_1177:
   ; If ReplaceFileW moved desk2d.exe to .preupdate and failed to move .new (error 1177),
@@ -677,9 +695,45 @@ desk2d_swap_retry:
   Sleep 250
   Goto desk2d_swap_loop
 
-desk2d_swap_ok:
+desk2d_swap_uninst_begin:
   StrCpy $Desk2DPreupdateSwapped "1"
+  ; Now atomically swap staged uninstall.exe.new over uninstall.exe (backing up old uninstaller
+  ; to uninstall.exe.preupdate). On failure, roll back desk2d.exe, uninstall.exe, and DisplayVersion.
+  StrCpy $1 0
+desk2d_swap_uninst_loop:
+  IfFileExists "$INSTDIR\uninstall.exe" desk2d_swap_uninst_replace
+  ; If uninstall.exe is absent (fresh or error 1177), move staged uninstall.exe.new directly.
+  ClearErrors
+  Rename "$INSTDIR\uninstall.exe.new" "$INSTDIR\uninstall.exe"
+  IfErrors desk2d_swap_uninst_retry desk2d_swap_uninst_ok
+
+desk2d_swap_uninst_replace:
+  System::Call 'kernel32::SetFileAttributesW(w "$INSTDIR\uninstall.exe", i 0x80)'
+  System::Call 'kernel32::ReplaceFileW(w "$INSTDIR\uninstall.exe", w "$INSTDIR\uninstall.exe.new", w "$INSTDIR\uninstall.exe.preupdate", i 2, p 0, p 0) i .r0 ?e'
+  Pop $2
+  IntCmp $0 0 desk2d_swap_uninst_1177 desk2d_swap_uninst_ok desk2d_swap_uninst_ok
+
+desk2d_swap_uninst_1177:
+  IfFileExists "$INSTDIR\uninstall.exe" desk2d_swap_uninst_retry
+  IfFileExists "$INSTDIR\uninstall.exe.preupdate" 0 desk2d_swap_uninst_retry
+  ClearErrors
+  Rename "$INSTDIR\uninstall.exe.preupdate" "$INSTDIR\uninstall.exe"
+
+desk2d_swap_uninst_retry:
+  IntOp $1 $1 + 1
+  IntCmp $1 12 desk2d_swap_uninst_fail
+  Sleep 250
+  Goto desk2d_swap_uninst_loop
+
+desk2d_swap_uninst_ok:
+  StrCpy $Desk2DUninstSwapped "1"
   Goto desk2d_swap_done
+
+desk2d_swap_uninst_fail:
+  ; Roll back BOTH desk2d.exe and DisplayVersion synchronously before Abort!
+  StrCpy $Desk2DMissingExeAbort "1"
+  Call Desk2DRollbackAndReleaseLock
+  Goto desk2d_swap_abort_pop
 
 desk2d_swap_reg_error:
   Call Desk2DRollbackAndReleaseLock
@@ -752,13 +806,14 @@ desk2d_swap_done:
 !macroend
 
 !macro NSIS_HOOK_POSTINSTALL
-  ; Verify the installed $INSTDIR\desk2d.exe opens cleanly (dwShareMode=7: READ|WRITE|DELETE)
-  ; while THIS installer still owns $Desk2DUpdateLockHandle, polling up to 3s (12x250ms) so
-  ; brief antivirus/indexer scans do not trigger false rollbacks.
-  ; If verification still fails (e.g. antivirus quarantined desk2d.exe after swap), roll back
-  ; synchronously under the lock, release the lock, and Abort so .onInstSuccess never runs.
-  IntCmp $Desk2DUpdateLockHandle 0 desk2d_postinstall_no_lock
-  IntCmp $Desk2DUpdateLockHandle -1 desk2d_postinstall_no_lock
+  ; Verify BOTH the installed $INSTDIR\desk2d.exe AND $INSTDIR\uninstall.exe open cleanly
+  ; (dwShareMode=7: READ|WRITE|DELETE) while THIS installer still owns $Desk2DUpdateLockHandle,
+  ; polling up to 12 attempts (250ms apart, ~2.75s backoff) so brief AV scans do not cause
+  ; false rollbacks. Keep $Desk2DUpdateLockHandle held across ALL Capabilities & ProgID
+  ; registry writes below, releasing it only right before the interactive .DWG/.DXF prompt
+  ; (or at the very end for /S, /P, and /UPDATE) so uninstall can never race registration writes.
+  IntCmp $Desk2DUpdateLockHandle 0 desk2d_postinstall_register
+  IntCmp $Desk2DUpdateLockHandle -1 desk2d_postinstall_register
   Push $0
   Push $1
   StrCpy $1 0
@@ -767,15 +822,22 @@ desk2d_postinstall_verify_loop:
   IntCmp $0 -1 desk2d_postinstall_verify_retry
   IntCmp $0 0 desk2d_postinstall_verify_retry
   System::Call 'kernel32::CloseHandle(p r0)'
+
+  System::Call 'kernel32::CreateFileW(w "$INSTDIR\uninstall.exe", i 0x80000000, i 7, p 0, i 3, i 0, p 0) p .r0'
+  IntCmp $0 -1 desk2d_postinstall_verify_retry
+  IntCmp $0 0 desk2d_postinstall_verify_retry
+  System::Call 'kernel32::CloseHandle(p r0)'
+
   StrCpy $Desk2DPreupdateSwapped ""
+  StrCpy $Desk2DUninstSwapped ""
   StrCpy $Desk2DDisplayVersionUpdated ""
   Delete "$INSTDIR\desk2d.exe.preupdate"
   Delete "$INSTDIR\desk2d.exe.new"
+  Delete "$INSTDIR\uninstall.exe.preupdate"
+  Delete "$INSTDIR\uninstall.exe.new"
   Pop $1
   Pop $0
-  System::Call 'kernel32::CloseHandle(p $Desk2DUpdateLockHandle)'
-  StrCpy $Desk2DUpdateLockHandle 0
-  Goto desk2d_postinstall_no_lock
+  Goto desk2d_postinstall_register
 
 desk2d_postinstall_verify_retry:
   IntOp $1 $1 + 1
@@ -788,9 +850,9 @@ desk2d_postinstall_verify_failed:
   Pop $0
   StrCpy $Desk2DMissingExeAbort "1"
   Call Desk2DRollbackAndReleaseLock
-  Abort "Installed executable verification failed"
+  Abort "Installed executable or uninstaller verification failed"
 
-desk2d_postinstall_no_lock:
+desk2d_postinstall_register:
 
   ; 1. Register Desk2D Windows Default Apps Capabilities & ProgIDs under SHCTX
   ;    (HKCU for per-user installs, HKLM for all-users installs).
@@ -841,11 +903,13 @@ desk2d_postinstall_no_lock:
   WriteRegStr SHCTX "Software\Classes\Desk2D.dwt\shell\open\command" "" '"$INSTDIR\desk2d.exe" "%1"'
   WriteRegStr SHCTX "Software\Classes\.dwt\OpenWithProgids" "Desk2D.dwt" ""
 
-  ; 2. Interactively ask the user whether to associate .DWG and .DXF files with Desk2D
-  ;    (skipped cleanly in silent /S, passive /P, and in-place /UPDATE installs).
-  IfSilent desk2d_postinstall_notify
-  StrCmp $PassiveMode 1 desk2d_postinstall_notify
-  StrCmp $UpdateMode 1 desk2d_postinstall_notify
+  ; 2. Release the cross-session directory lock AFTER all Capabilities/ProgID registration
+  ;    writes complete, BEFORE any interactive modal MessageBox (and after SHChangeNotify
+  ;    for /S, /P, and /UPDATE installs).
+  IfSilent desk2d_postinstall_notify_and_unlock
+  StrCmp $PassiveMode 1 desk2d_postinstall_notify_and_unlock
+  StrCmp $UpdateMode 1 desk2d_postinstall_notify_and_unlock
+  Call Desk2DReleaseUpdateLockOnly
   MessageBox MB_YESNO|MB_ICONQUESTION \
     "Do you want to associate .DWG and .DXF drawing files with Desk2D?$\r$\n$\r$\nYes: Set Desk2D as the default app for .dwg and .dxf files.$\r$\nNo: Keep your current default app (Desk2D stays available under 'Open with' and in Settings)." \
     /SD IDNO IDYES desk2d_assoc_yes
@@ -853,7 +917,7 @@ desk2d_postinstall_no_lock:
   ; User declined: record preference so Desk2D does not immediately re-prompt on first launch
   WriteRegStr HKCU "Software\Desk2D" "InstallerDeclinedAssoc" "1"
   WriteRegStr SHCTX "Software\Desk2D" "InstallerDeclinedAssoc" "1"
-  Goto desk2d_postinstall_notify
+  Goto desk2d_postinstall_notify_and_unlock
 
 desk2d_assoc_yes:
   DeleteRegValue HKCU "Software\Desk2D" "InstallerDeclinedAssoc"
@@ -887,9 +951,10 @@ desk2d_dxf_backed_up:
   WriteRegStr SHCTX "Software\Classes\.dxf" "" "Desk2D.dxf"
   WriteRegStr SHCTX "Software\Classes\.dxf" "Content Type" "image/vnd.dxf"
 
-desk2d_postinstall_notify:
+desk2d_postinstall_notify_and_unlock:
   ; SHCNE_ASSOCCHANGED = 0x08000000, SHCNF_IDLIST = 0x0000
   System::Call 'shell32.dll::SHChangeNotify(i 0x08000000, i 0, p 0, p 0)'
+  Call Desk2DReleaseUpdateLockOnly
 !macroend
 
 !macro NSIS_HOOK_PREUNINSTALL

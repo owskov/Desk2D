@@ -236,18 +236,18 @@ VIAddVersionKey "ProductVersion" "${VERSION}"
 
 ; Installer pages, must be ordered as they appear
 ; 1. Welcome Page
-!define MUI_PAGE_CUSTOMFUNCTION_PRE SkipIfPassive
+!define MUI_PAGE_CUSTOMFUNCTION_PRE SkipIfPassiveOrUpdate
 !insertmacro MUI_PAGE_WELCOME
 
 ; 2. License Page (if defined)
 !if "${LICENSE}" != ""
-  !define MUI_PAGE_CUSTOMFUNCTION_PRE SkipIfPassive
+  !define MUI_PAGE_CUSTOMFUNCTION_PRE SkipIfPassiveOrUpdate
   !insertmacro MUI_PAGE_LICENSE "${LICENSE}"
 !endif
 
 ; 3. Install mode (if it is set to `both`)
 !if "${INSTALLMODE}" == "both"
-  !define MUI_PAGE_CUSTOMFUNCTION_PRE SkipIfPassive
+  !define MUI_PAGE_CUSTOMFUNCTION_PRE SkipIfPassiveOrUpdate
   !insertmacro MULTIUSER_PAGE_INSTALLMODE
 !endif
 
@@ -257,8 +257,9 @@ VIAddVersionKey "ProductVersion" "${VERSION}"
 Function Desk2DPageReinstall
   ; During in-app /UPDATE upgrades, never enter PageReinstall/PageLeaveReinstall
   ; (which could invoke msiexec if a WiX MSI entry appeared concurrently).
-  ; Desk2DPreUpdateWixGuard already aborted safely if a WiX MSI or active Windows Installer
-  ; mutex was present, and NSIS_HOOK_PREINSTALL enforces anti-downgrade under the directory lock.
+  ; Desk2DCheckPreUpdateGuards in .onInit already aborted safely if /DESK2D_TARGET mismatched
+  ; or a WiX MSI / active Windows Installer mutex was present, and NSIS_HOOK_PREINSTALL
+  ; re-validates target + strict SemVer anti-downgrade under the directory lock.
   ${If} $UpdateMode = 1
     Abort
   ${EndIf}
@@ -266,13 +267,13 @@ Function Desk2DPageReinstall
 FunctionEnd
 Page custom Desk2DPageReinstall PageLeaveReinstall
 
-; 5. Choose install directory page
-!define MUI_PAGE_CUSTOMFUNCTION_PRE SkipIfPassive
+; 5. Choose install directory page (also skipped on /UPDATE so $INSTDIR stays bound to /DESK2D_TARGET)
+!define MUI_PAGE_CUSTOMFUNCTION_PRE SkipIfPassiveOrUpdate
 !insertmacro MUI_PAGE_DIRECTORY
 
 ; 6. Start menu shortcut page
 !if "${STARTMENUFOLDER}" != ""
-  !define MUI_PAGE_CUSTOMFUNCTION_PRE SkipIfPassive
+  !define MUI_PAGE_CUSTOMFUNCTION_PRE SkipIfPassiveOrUpdate
   !define MUI_STARTMENUPAGE_DEFAULTFOLDER "${STARTMENUFOLDER}"
 !else
   !define MUI_PAGE_CUSTOMFUNCTION_PRE Skip
@@ -431,60 +432,129 @@ Var InstalledFileCount
 Var InstalledDirCount
 
 Section Install
+  ; Phase 1: Stage ALL compressed payloads (main binary, resources, external binaries, and
+  ; uninstall.exe) into per-process $PLUGINSDIR\stage BEFORE touching $INSTDIR or acquiring
+  ; .desk2d-update.lock. If disk fills or decompression fails, NSIS's built-in File error
+  ; dialog runs with ZERO lock held on $INSTDIR and ZERO mutation of $INSTDIR.
+  InitPluginsDir
+  CreateDirectory "$PLUGINSDIR\stage"
+  SetOutPath "$PLUGINSDIR\stage"
+  AllowSkipFiles off
+  ClearErrors
+  {{#each resources_dirs}}
+    CreateDirectory "$PLUGINSDIR\stage\\{{this}}"
+  {{/each}}
+  {{#each resources}}
+    File /a "/oname={{this.[1]}}" "{{no-escape @key}}"
+  {{/each}}
+  {{#each binaries}}
+    File /a "/oname={{this}}" "{{no-escape @key}}"
+  {{/each}}
+  File "/oname=${MAINBINARYNAME}.exe" "${MAINBINARYSRCPATH}"
+  AllowSkipFiles on
+  IfErrors 0 +2
+    Abort "Failed to stage ${MAINBINARYNAME}.exe or bundled resources"
+
+  ClearErrors
+  WriteUninstaller "$PLUGINSDIR\stage\uninstall.exe"
+  IfErrors 0 +2
+    Abort "Failed to stage uninstall.exe"
+
+  ; Phase 2: Switch working directory to $INSTDIR and acquire .desk2d-update.lock (plus
+  ; /UPDATE target revalidation, strict SemVer anti-downgrade, and running-exe check).
   SetOutPath $INSTDIR
 
   !ifmacrodef NSIS_HOOK_PREINSTALL
     !insertmacro NSIS_HOOK_PREINSTALL
   !endif
 
+  ; Phase 3: Copy staged files into $INSTDIR using Win32 CopyFileW (never displays a blocking
+  ; NSIS modal dialog while holding the lock; on any write/disk-full failure, rolls back and
+  ; releases .desk2d-update.lock synchronously BEFORE Abort).
   ${If} $UpdateMode = 1
     ; Under in-app /UPDATE, NEVER call CheckIfAppIsRunning (which invokes RmForceShutdown).
-    ; Extract ALL resources, external binaries, and desk2d.exe.new FIRST (using SetOverwrite try
-    ; so write-open errors set IfErrors for synchronous rollback instead of jumping via Abort/Retry)
-    ; while the working desk2d.exe and previous DisplayVersion remain completely untouched, then
-    ; atomically swap via ReplaceFileW!
-    SetOverwrite try
-    AllowSkipFiles off
-    ClearErrors
+    ; Copy resources, external binaries, uninstall.exe.new, and desk2d.exe.new while live
+    ; desk2d.exe, uninstall.exe, and DisplayVersion remain untouched, then atomically swap!
     {{#each resources_dirs}}
       CreateDirectory "$INSTDIR\\{{this}}"
     {{/each}}
     {{#each resources}}
-      File /a "/oname={{this.[1]}}" "{{no-escape @key}}"
+      Push "$PLUGINSDIR\stage\\{{this.[1]}}"
+      Push "$INSTDIR\\{{this.[1]}}"
+      Call Desk2DCopyFileWithRetry
+      Pop $0
+      StrCmp $0 "1" +3
+        Call Desk2DRollbackAndReleaseLock
+        Abort "Failed to copy bundled resource"
     {{/each}}
     {{#each binaries}}
-      File /a "/oname={{this}}" "{{no-escape @key}}"
+      Push "$PLUGINSDIR\stage\\{{this}}"
+      Push "$INSTDIR\\{{this}}"
+      Call Desk2DCopyFileWithRetry
+      Pop $0
+      StrCmp $0 "1" +3
+        Call Desk2DRollbackAndReleaseLock
+        Abort "Failed to copy external binary"
     {{/each}}
-    File "/oname=${MAINBINARYNAME}.exe.new" "${MAINBINARYSRCPATH}"
-    AllowSkipFiles on
-    SetOverwrite on
-    IfErrors 0 +3
+    Push "$PLUGINSDIR\stage\uninstall.exe"
+    Push "$INSTDIR\uninstall.exe.new"
+    Call Desk2DCopyFileWithRetry
+    Pop $0
+    StrCmp $0 "1" +3
       Call Desk2DRollbackAndReleaseLock
-      Abort "Failed to extract ${MAINBINARYNAME}.exe or bundled resources"
+      Abort "Failed to stage uninstall.exe"
+
+    Push "$PLUGINSDIR\stage\${MAINBINARYNAME}.exe"
+    Push "$INSTDIR\${MAINBINARYNAME}.exe.new"
+    Call Desk2DCopyFileWithRetry
+    Pop $0
+    StrCmp $0 "1" +3
+      Call Desk2DRollbackAndReleaseLock
+      Abort "Failed to stage ${MAINBINARYNAME}.exe"
+
     !insertmacro Desk2DAtomicSwapMainBinary
   ${Else}
     !insertmacro CheckIfAppIsRunning "$INSTDIR\${MAINBINARYNAME}.exe" "${PRODUCTNAME}" Desk2DRollbackAndReleaseLock
 
-    ; Copy main executable, resources, and external binaries (SetOverwrite try ensures IfErrors
-    ; always triggers synchronous rollback + lock release cleanly on write-open errors).
-    SetOverwrite try
-    AllowSkipFiles off
-    ClearErrors
-    File "${MAINBINARYSRCPATH}"
+    ; Copy main executable, resources, external binaries, and uninstaller via CopyFileW with
+    ; read-only clearing and retry (no NSIS modal dialog while holding the lock).
+    Push "$PLUGINSDIR\stage\${MAINBINARYNAME}.exe"
+    Push "$INSTDIR\${MAINBINARYNAME}.exe"
+    Call Desk2DCopyFileWithRetry
+    Pop $0
+    StrCmp $0 "1" +3
+      Call Desk2DRollbackAndReleaseLock
+      Abort "Failed to copy ${MAINBINARYNAME}.exe"
+
     {{#each resources_dirs}}
       CreateDirectory "$INSTDIR\\{{this}}"
     {{/each}}
     {{#each resources}}
-      File /a "/oname={{this.[1]}}" "{{no-escape @key}}"
+      Push "$PLUGINSDIR\stage\\{{this.[1]}}"
+      Push "$INSTDIR\\{{this.[1]}}"
+      Call Desk2DCopyFileWithRetry
+      Pop $0
+      StrCmp $0 "1" +3
+        Call Desk2DRollbackAndReleaseLock
+        Abort "Failed to copy bundled resource"
     {{/each}}
     {{#each binaries}}
-      File /a "/oname={{this}}" "{{no-escape @key}}"
+      Push "$PLUGINSDIR\stage\\{{this}}"
+      Push "$INSTDIR\\{{this}}"
+      Call Desk2DCopyFileWithRetry
+      Pop $0
+      StrCmp $0 "1" +3
+        Call Desk2DRollbackAndReleaseLock
+        Abort "Failed to copy external binary"
     {{/each}}
-    AllowSkipFiles on
-    SetOverwrite on
-    IfErrors 0 +3
+
+    Push "$PLUGINSDIR\stage\uninstall.exe"
+    Push "$INSTDIR\uninstall.exe"
+    Call Desk2DCopyFileWithRetry
+    Pop $0
+    StrCmp $0 "1" +3
       Call Desk2DRollbackAndReleaseLock
-      Abort "Failed to extract ${MAINBINARYNAME}.exe or bundled resources"
+      Abort "Failed to copy uninstall.exe"
   ${EndIf}
 
   ; Create file associations
@@ -502,10 +572,7 @@ Section Install
     WriteRegStr SHCTX "Software\Classes\\{{protocol}}\shell\open\command" "" "$\"$INSTDIR\${MAINBINARYNAME}.exe$\" $\"%1$\""
   {{/each}}
 
-  ; Create uninstaller
-  WriteUninstaller "$INSTDIR\uninstall.exe"
-
-  ; Save $INSTDIR in registry for future installations
+  ; Save $INSTDIR in registry for future installations (uninstall.exe already staged & installed above)
   WriteRegStr SHCTX "${MANUPRODUCTKEY}" "" $INSTDIR
 
   !if "${INSTALLMODE}" == "both"
@@ -675,6 +742,8 @@ Section Uninstall
   ${AndIf} $Desk2DUninstLockHandle <> -1
     Delete "$INSTDIR\${MAINBINARYNAME}.exe.preupdate"
     Delete "$INSTDIR\${MAINBINARYNAME}.exe.new"
+    Delete "$INSTDIR\uninstall.exe.preupdate"
+    Delete "$INSTDIR\uninstall.exe.new"
   ${EndIf}
 
   {{#each resources_ancestors}}
@@ -791,6 +860,12 @@ FunctionEnd
 
 Function SkipIfPassive
   ${IfThen} $PassiveMode = 1  ${|} Abort ${|}
+FunctionEnd
+Function SkipIfPassiveOrUpdate
+  ${If} $PassiveMode = 1
+  ${OrIf} $UpdateMode = 1
+    Abort
+  ${EndIf}
 FunctionEnd
 Function un.SkipIfPassive
   ${IfThen} $PassiveMode = 1  ${|} Abort ${|}
