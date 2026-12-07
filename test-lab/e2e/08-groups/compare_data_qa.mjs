@@ -52,9 +52,9 @@ export default {
       await page.mouse.up();
       await waitRaf(page);
     };
-    const canvasInkAt = async (wx, wy, rgb, radius = 4, layer = 'scene', tolerance = 20) => {
+    const canvasInkAt = async (wx, wy, color, radius = 4, layer = 'scene') => {
       const point = await worldToPagePoint(page, wx, wy);
-      return page.getByTestId(`cad-${layer}-canvas`).evaluate((canvas, { point, rgb, radius, tolerance }) => {
+      return page.getByTestId(`cad-${layer}-canvas`).evaluate((canvas, { point, color, radius }) => {
         const box = canvas.getBoundingClientRect();
         const x = Math.round((point.x - box.left) * canvas.width / box.width);
         const y = Math.round((point.y - box.top) * canvas.height / box.height);
@@ -62,10 +62,17 @@ export default {
         const pixels = canvas.getContext('2d').getImageData(x - radius, y - radius, size, size).data;
         let count = 0;
         for (let i = 0; i < pixels.length; i += 4) {
-          if (pixels[i + 3] > 30 && (!rgb || rgb.every((value, j) => Math.abs(pixels[i + j] - value) < tolerance))) count++;
+          if (pixels[i + 3] <= 30) continue;
+          const r = pixels[i], g = pixels[i + 1], b = pixels[i + 2];
+          // A thin line can split across two pixel rows. Match its hue through
+          // antialiasing while excluding the yellow/magenta revision clouds.
+          if (!color ||
+              (color === 'green' && g - r > 40 && g - b > 30) ||
+              (color === 'red' && r - g > 55 && r - b > 45 && b >= g - 14) ||
+              (color === 'blue' && b - r > 45 && b - g > 35)) count++;
         }
         return count;
-      }, { point, rgb, radius });
+      }, { point, color, radius });
     };
     const sceneSnapshot = () => page.locator('[data-testid="cad-scene-canvas"]').evaluate((canvas) => canvas.toDataURL());
     const zoomExtents = async () => { await submitCli(page, 'ZOOM'); await submitCli(page, 'E'); await waitRaf(page); };
@@ -116,10 +123,10 @@ export default {
         }
         await waitRaf(page);
         await capture('01-dwgcompare');
-        assert(await canvasInkAt(3000, 3830, [34, 197, 94]) > 0, 'New whiteboard block outline is missing its green highlight');
-        assert(await canvasInkAt(4550, 3550, [180, 62, 70], 4, 'scene', 65) > 0, 'Removed cabinet block outline is missing its red highlight');
-        assert(await canvasInkAt(5570, 550, [59, 130, 246]) > 0, 'New plant outline is missing its blue move highlight');
-        assert(await canvasInkAt(2750, 2000, [34, 197, 94]) === 0, 'Hidden guide line is visible in the overlay');
+        assert(await canvasInkAt(3000, 3830, 'green', 8) > 0, 'New whiteboard block outline is missing its green highlight');
+        assert(await canvasInkAt(4550, 3550, 'red') > 0, 'Removed cabinet block outline is missing its red highlight');
+        assert(await canvasInkAt(5570, 550, 'blue') > 0, 'New plant outline is missing its blue move highlight');
+        assert(await canvasInkAt(2750, 2000, 'green') === 0, 'Hidden guide line is visible in the overlay');
         // Filter: Text shows only the title text change; Dimensions shows none.
         const panel = page.locator('[data-testid="compare-results-panel"]');
         await panel.locator('button', { hasText: /^Text$/ }).click();
@@ -222,6 +229,7 @@ export default {
         await page.keyboard.press('Escape');
         await page.keyboard.press('Escape');
         await clickRibbonTool(page, /^Count$/i);
+        assert(await page.getByTestId('count-total').innerText() === '21', 'Whole-drawing count must exclude the hidden guide');
         assert(/stacked|on top of each other/i.test(await page.locator('.modal-card').innerText()), 'COUNT does not warn about the stacked chair');
         await page.locator('[data-testid="count-select-duplicates"]').click();
         await noModal();
@@ -259,7 +267,13 @@ export default {
         await capture('03-dataextraction-picked');
         await page.keyboard.press('Escape');
         await noModal();
-        return 'Pick on canvas → window → Enter reopens the parts list with the 4 picked chairs';
+        await clickRibbonTool(page, /^Parts List/i);
+        assert(await page.getByTestId('bom-scope-selection').isChecked(), 'An existing selection was not used when reopening the parts list');
+        assert((await page.getByTestId('bom-table').innerText()).replace(/\s+/g, ' ') === text,
+          'A preselection produced a different list than picking the same chairs from the dialog');
+        await page.keyboard.press('Escape');
+        await noModal();
+        return 'Pick from the dialog or preselect on the canvas: both show the same 4-chair list';
       });
 
       await recordStep('Parts List (BOM)', 'Ribbon > Parts List > CSV + Place Table (ghost + OSNAP)', 'Canvas placement', async () => {
@@ -351,7 +365,7 @@ export default {
         let d = await getActiveDoc(page);
         assert(d.entities.length === baseCount, 'Drawing on the review layer changed the drawing itself');
         assert(d.traces.find((t) => t.id === traceId)?.entities.length === 1, 'Comment line not stored on the review layer');
-        assert(await canvasInkAt(1000, 700, [244, 63, 94], 8) > 0, 'Review line is missing its visible markup colour');
+        assert(await canvasInkAt(1000, 700, 'red', 8) > 0, 'Review line is missing its visible markup colour');
         await capture('06-trace');
         const exitBtn = page.locator('[data-testid="trace-exit-btn"]');
         const eb = await exitBtn.boundingBox();
@@ -360,7 +374,7 @@ export default {
         await waitRaf(page);
         const st = await page.evaluate(() => window.__DESK2D_TEST__.getStateSummary());
         assert(!(await getActiveDoc(page)).activeTraceId && st.activeCommand === null && st.selectionIds.length === 0, 'Exit Trace clicked through to the drawing');
-        assert(!await exitBtn.isVisible() && await canvasInkAt(1000, 700, [244, 63, 94], 8) > 0, 'Exiting the layer removed the marker or kept the banner');
+        assert(!await exitBtn.isVisible() && await canvasInkAt(1000, 700, 'red', 8) > 0, 'Exiting the layer removed the marker or kept the banner');
         // The unfinished LINE was ended with the trace: the next click must not draw into the drawing itself.
         const p3 = await worldToPagePoint(page, 2500, 1500);
         await page.mouse.click(p3.x, p3.y);
@@ -468,8 +482,7 @@ export default {
           'Imported stroke was shifted from its offline coordinates');
         const midpoint = expected[Math.floor(expected.length / 2)];
         await capture('08-importredlines');
-        // The horizontal 1px line can be antialiased across two rows at 1280px.
-        assert(await canvasInkAt(midpoint.x, midpoint.y, [180, 51, 79], 8, 'scene', 65) > 0, 'Imported stroke did not visibly appear at the exported position');
+        assert(await canvasInkAt(midpoint.x, midpoint.y, 'red', 8) > 0, 'Imported stroke did not visibly appear at the exported position');
         // Another drawing: the native confirm is dismissed by the harness → nothing imported, reason logged.
         await importFile(foreign);
         assert(((await getActiveDoc(page)).traces ?? []).length === tracesBefore + 1, 'Foreign markups imported without confirmation');
