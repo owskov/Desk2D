@@ -452,6 +452,19 @@ describe('Power Edit — council round 5 fixes', () => {
     expect(startCommand('NCOPY', doc3, new Set(['xr'])).nextState?.mode).toBe('BASE');
   });
 
+  it('ARRAYEDIT edits an older full-circle polar array (any member regenerates the same set)', () => {
+    const doc = doc0();
+    const meta = { arrayId: 'arr_pc', kind: 'polar' as const, center: pt(0, 0), count: 6, fillAngleDeg: 360, rotateItems: true };
+    add(doc, { id: 'p0', type: 'line', p1: pt(40, 0), p2: pt(50, 0), arrayMeta: meta } as never);
+    const built = updateAssociativeArray(doc, 'arr_pc', {}).doc;
+    expect(built.entities.length).toBe(6);
+    for (const e of built.entities) e.arrayMeta = { ...e.arrayMeta!, sourceIds: undefined }; // as saved by the released app
+    built.entities.reverse();
+    const out = updateAssociativeArray(built, 'arr_pc', { count: 8 });
+    expect(out.error).toBeUndefined();
+    expect(out.itemCount).toBe(8);
+  });
+
   it('ARRAYEDIT refuses an array on a locked layer before the dialog opens', () => {
     const doc = doc0();
     doc.layers.push({ ...doc.layers[0], name: 'LOCKED', locked: true });

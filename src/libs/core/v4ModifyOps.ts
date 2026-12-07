@@ -1099,7 +1099,8 @@ export function updateAssociativeArray(
   // Sources are identified by the ids stored when the array was made (draw order can change). Older arrays
   // without stored ids (single-source arrays from the released app): find the one member whose regenerated
   // copies land exactly on all the other members; anything else is refused.
-  const ids = oldMeta.sourceIds ?? inferLegacyArraySource(members);
+  const legacy = oldMeta.sourceIds ? undefined : inferLegacyArraySource(members);
+  const ids = oldMeta.sourceIds ?? legacy?.ids;
   const byId = new Map(members.map((e) => [e.id, e]));
   if (!ids || ids.length === 0 || !ids.every((id) => byId.has(id))) {
     return {
@@ -1107,7 +1108,9 @@ export function updateAssociativeArray(
       itemCount: members.length,
       error: oldMeta.sourceIds
         ? 'The original object(s) of this array were erased, so it cannot be rebuilt safely. Nothing was changed — undo the erase, or use Array again on the objects to make a new array.'
-        : 'This array was made by an older version and its original object can no longer be identified (objects were erased, moved or added), so it cannot be rebuilt safely. Nothing was changed — use Array again on the objects to make a new array.',
+        : legacy?.ambiguous
+          ? 'This array was made by an older version and its layout fits more than one of its objects, so its original cannot be identified. Nothing was changed — use Array again on the objects to make a new array.'
+          : 'This array was made by an older version and its original object can no longer be identified (objects were erased, moved, edited or added), so it cannot be rebuilt safely. Nothing was changed — use Array again on the objects to make a new array.',
     };
   }
   const sources = ids.map((id) => byId.get(id)!).map(strip);
@@ -1143,9 +1146,12 @@ export function updateAssociativeArray(
    * a draw-order change cannot pick a copy, and an erased/moved/edited/added member refuses (nothing is ever
    * overwritten). A lone surviving member is kept as is and the copies are re-created from it. Bounded.
    */
-  function inferLegacyArraySource(all: CadEntity[]): string[] | undefined {
-    if (all.length === 1) return [all[0].id];
-    if (all.length > 400) return undefined;
+  function inferLegacyArraySource(all: CadEntity[]): { ids?: string[]; ambiguous?: boolean } {
+    if (all.length === 1) return { ids: [all[0].id] };
+    if (all.length > 400) return {};
+    // A full-circle polar array regenerates itself from ANY member, so every fit rebuilds exactly the existing
+    // set (nothing is overwritten): take the first in draw order. Elsewhere two fits are ambiguous → refuse.
+    const fullCircle = oldMeta.kind === 'polar' && Math.abs(oldMeta.fillAngleDeg ?? 360) >= 359.99;
     const boxes = all.map((e) => entityBBox(e, doc, 0, true));
     const ext = boxes.reduce((m, b) => Math.max(m, Math.abs(b.minX), Math.abs(b.minY), Math.abs(b.maxX), Math.abs(b.maxY)), 1);
     const tol = 1e-6 * ext;
@@ -1174,11 +1180,12 @@ export function updateAssociativeArray(
         return false;
       });
       if (ok) {
-        if (found) return undefined; // two members fit (e.g. a full-circle polar array) — ambiguous, refuse
+        if (fullCircle) return { ids: [all[s].id] };
+        if (found) return { ambiguous: true };
         found = all[s].id;
       }
     }
-    return found ? [found] : undefined;
+    return found ? { ids: [found] } : {};
   }
 }
 

@@ -686,8 +686,9 @@ const ArrayModal: React.FC<{
         </div>
       ) : mode === 'polar' ? (
         <div className="modal-body grid-2">
-          <label>Center X<input type="number" value={cx} onChange={(e) => setCx(Number(e.target.value))} /></label>
-          <label>Center Y<input type="number" value={cy} onChange={(e) => setCy(Number(e.target.value))} /></label>
+          {/* Shown rounded; the exact stored center is kept until the user edits the field. */}
+          <label>Center X<input type="number" value={Number(cx.toFixed(4))} onChange={(e) => setCx(Number(e.target.value))} /></label>
+          <label>Center Y<input type="number" value={Number(cy.toFixed(4))} onChange={(e) => setCy(Number(e.target.value))} /></label>
           <label>Total Items<input type="number" min={2} max={360} value={count} onChange={(e) => setCount(Number(e.target.value))} /></label>
           <label>Fill Angle (°)<input type="number" value={fillDeg} onChange={(e) => setFillDeg(Number(e.target.value))} /></label>
           <label className="check-inline">
