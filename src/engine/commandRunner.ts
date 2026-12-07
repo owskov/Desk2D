@@ -151,6 +151,7 @@ import {
   tryHandleV5CommandPoint,
   tryStartV5Command,
 } from './v5Commands';
+import { tryComputeAnnotatePreview, tryComputeCursorFreeAnnotatePreview, tryHandleAnnotateInput, tryHandleAnnotatePoint } from './annotateDispatch';
 import {
   tryComputeSheetPreview,
   tryHandleSheetCommandInput,
@@ -192,8 +193,15 @@ export interface ActiveCommandState {
   pendingText?: string;
   /** Deferred block definition for live PLACEBLOCK ghost preview (registered atomically on first stamp!) */
   pendingBlockDef?: BlockDefinition;
-  /** Ready-made entities for one-shot PLACEENTS canvas placement (e.g. Sheet Set Index Table). */
+  /** PLACEENTITIES: prepared annotation entities that follow the cursor as a ghost until clicked.
+   *  PLACEENTS (sheets): ready-made entities for one-shot canvas placement (e.g. Sheet Set Index Table). */
   pendingEntities?: CadEntity[];
+  /** PLACEENTITIES: reference point of `pendingEntities` that lands on the picked point. */
+  placeAnchor?: Point2D;
+  /** PLACEENTITIES: what is being placed, for prompts ("table", "GD&T frame"). */
+  placeNoun?: string;
+  /** PLACEENTITIES: dialog to reopen (with its stashed values) when placement is cancelled. */
+  placeReturn?: { dialog: string; tab?: string; draftKey?: string };
   /** Base point for rubber-band / ortho / polar / direct-distance */
   basePoint?: Point2D | null;
   /** Snap metadata captured at command start (for >400 entity coincident/concentric parity) */
@@ -314,6 +322,8 @@ function formatScaleLabel(sx: number, sy: number): string {
   const fy = Number(sy.toPrecision(4)).toString();
   return Math.abs(sx) === Math.abs(sy) && sx > 0 && sy > 0 ? fx : `${fx}×${fy}`;
 }
+
+export { createPlaceEntitiesCommandState, type PlaceEntitiesRequest } from './annotatePlacement';
 
 export function createPlaceBlockCommandState(
   blockName: string,
@@ -711,6 +721,14 @@ function appendEntityWithInferredConstraints(
  * rather than specify a geometric coordinate. In object-pick steps, OSNAP/Polar/Ortho/Grid snap
  * MUST be bypassed so rim clicks on circles/arcs and TRIM/OFFSET/DIMRADIUS picks are never hijacked.
  */
+/** True while a command expects free text, where a space is part of the text and never acts as Enter. */
+export function isCommandTextStep(state: ActiveCommandState | null): boolean {
+  if (!state) return false;
+  if (state.name === 'TEXT' && state.step === 1) return true;
+  if (state.name === 'GOTOURL' || state.mode === 'TEXT') return true;
+  return state.name === 'ARCTEXT' && state.step === 0 && (state.entityIds?.length ?? 0) > 0;
+}
+
 export function isObjectPickStep(state: ActiveCommandState | null): boolean {
   if (!state || state.pointModifier) return false;
   if (state.mode === 'SELECT') return true;
@@ -785,6 +803,8 @@ export interface CommandActionResult {
   erasedConstraints?: ParametricConstraint[];
   /** Optional initial sub-tab when opening tabbed dialogs like styles / constraints */
   dialogTab?: string;
+  /** Forget the stashed values of a dialog (its object was placed; see components/dialogDrafts.ts). */
+  clearDialogDraft?: string;
   openDialog?:
     | 'array'
     | 'block'
@@ -2193,6 +2213,9 @@ export function handleCommandPoint(
   pickTol: number,
   pointMeta?: CommandPointMeta,
 ): CommandActionResult {
+  // Canvas-first annotation placement (TABLE / FIELD / TOLERANCE / DATALINK ghost) and QDIM dimension-line pick
+  const annotatePt = tryHandleAnnotatePoint(state, worldPt, doc, pickTol);
+  if (annotatePt) return annotatePt;
   const sheetPt = tryHandleSheetCommandPoint(state, worldPt, doc);
   if (sheetPt) return sheetPt;
   // Interactive Symbol & Block Canvas Placement (click to stamp, OSNAP + live ghost preview!)
@@ -4641,8 +4664,12 @@ function handleCommandInputInner(
   if (sheetIn) return sheetIn;
   const powerIn = tryHandlePowerEditInput(state, rawInput, doc, cursorWorld, pickTol);
   if (powerIn) return powerIn;
-  // Power Edit verb-first SELECT steps use the generic Enter / W / C / ALL handling below (never the command's own runner).
-  if (!isPowerEditSelectState(state)) {
+  const annotateIn = tryHandleAnnotateInput(state, rawInput, doc, cursorWorld);
+  if (annotateIn) return annotateIn;
+  // Verb-first object picking (mode SELECT, and Power Edit SELECT steps) is always finished by the shared
+  // selection handler below, never by a command's own text parser (e.g. TCOUNT would read Enter as options).
+  const inObjectPick = state.mode === 'SELECT' || state.mode === 'SELECT_W' || state.mode === 'SELECT_C';
+  if (!inObjectPick && !isPowerEditSelectState(state)) {
     const v3In = tryHandleV3CommandInput(state, rawInput, doc);
     if (v3In) return v3In;
     const v4In = tryHandleV4CommandInput(state, rawInput, doc);
@@ -6811,7 +6838,11 @@ export function computeCommandPreview(
   if (!state) return { entities: [], rubberBands: [] };
   const powerPrev = tryComputePowerEditPreview(state, cursor, doc);
   if (powerPrev) return powerPrev;
-  if (!cursor) return { entities: [], rubberBands: [] };
+  // Option steps whose ghost does not follow the cursor (ARCTEXT / STROKEFONT / DIMAUTOSPACE) stay visible while
+  // the mouse is over the command-line chips.
+  if (!cursor) return tryComputeCursorFreeAnnotatePreview(state, doc) ?? { entities: [], rubberBands: [] };
+  const annotatePrev = tryComputeAnnotatePreview(state, cursor, doc);
+  if (annotatePrev) return annotatePrev;
   const sheetPrev = tryComputeSheetPreview(state, cursor);
   if (sheetPrev) return sheetPrev;
   const v3Prev = tryComputeV3Preview(state, cursor, doc);

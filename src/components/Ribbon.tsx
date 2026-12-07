@@ -763,10 +763,34 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
               </div>
               <div className="ribbon-group-title">Dimensions & Centerlines</div>
             </div>
+            {feat('advanced_annotate_gdt') && (
+              <div className="ribbon-group">
+                <div className="ribbon-group-body">
+                  <div className="ribbon-col">
+                    <ToolBtn cmd="DIMBREAK" label="Dim Break" icon="BREAK" />
+                    <ToolBtn cmd="DIMINSPECT" label="Inspect Dim" icon="DIST" />
+                    <ToolBtn cmd="DIMAUTOSPACE" label="Auto Space" icon="MOVE" />
+                  </div>
+                  <div className="ribbon-col">
+                    <ToolBtn cmd="MLEADERALIGN" label="Align Leaders" icon="LEADER" />
+                    <ToolBtn cmd="TCOUNT" label="Number Items" icon="MTEXT" />
+                    <ToolBtn cmd="WORKSHEET" label="Worksheet" icon="ARRAY" />
+                  </div>
+                </div>
+                <div className="ribbon-group-title">Dim, Leader & Data Tools</div>
+              </div>
+            )}
             <div className="ribbon-group">
               <div className="ribbon-group-body">
                 {feat('advanced_annotate_gdt') && (
                   <ToolBtn cmd="STYLE" label="Styles & CTB" icon="UNITS" large onClick={() => props.onOpenDialog('styles')} />
+                )}
+                {feat('advanced_annotate_gdt') && (
+                  <div className="ribbon-col">
+                    <ToolBtn cmd="DIMSTYLE" label="Dim Style" icon="DIMLINEAR" />
+                    <ToolBtn cmd="SECTIONSTYLE" label="Section Style" icon="HATCH" />
+                    <ToolBtn cmd="STROKEFONT" label="Engrave Text" icon="PLINE" />
+                  </div>
                 )}
                 <div className="ribbon-col">
                   <ToolBtn cmd="FIND" label="Find/Repl" icon="TEXT" onClick={() => props.onOpenDialog('find')} />
