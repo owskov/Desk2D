@@ -34,6 +34,18 @@ export interface BatchColumn<R> {
   /** Value used for sorting (and for rendering when `render` is absent). */
   value: (item: BatchItem<R>) => BatchSortValue;
   render?: (item: BatchItem<R>) => React.ReactNode;
+  /**
+   * Makes the cell an inline text input. It shows `item.fields[id]` when the user typed something,
+   * otherwise `value(item)` (e.g. the template result). Typing stores `fields[id]` and re-processes the
+   * item; the ↺ button clears the per-file value again. ↑/↓ move between rows like the note column.
+   */
+  editable?: { placeholder?: string; ariaLabel?: string; maxLength?: number };
+}
+
+/** Callbacks handed to `renderPreview` / `renderDetails` so an operation can edit one item (e.g. drag to place). */
+export interface BatchItemApi {
+  /** Merge per-file fields (`undefined` deletes a key) and re-process the item. */
+  setFields: (patch: Record<string, string | undefined>) => void;
 }
 
 export interface BatchRuleToggle {
@@ -74,9 +86,9 @@ export interface BatchOperation<R> {
   configKey: string;
   process: (item: BatchItem<R>) => Promise<BatchProcessResult<R>>;
   columns: readonly BatchColumn<R>[];
-  renderPreview: (item: BatchItem<R>, side: 'before' | 'after') => React.ReactNode;
+  renderPreview: (item: BatchItem<R>, side: 'before' | 'after', api: BatchItemApi) => React.ReactNode;
   /** Extra per-item details under the preview (e.g. removed objects per category). */
-  renderDetails?: (item: BatchItem<R>) => React.ReactNode;
+  renderDetails?: (item: BatchItem<R>, api: BatchItemApi) => React.ReactNode;
   buildOutput: (item: BatchItem<R>) => BatchSaveFile | null;
   reportFields?: (item: BatchItem<R>) => Record<string, string | number>;
   /** Extra metadata in the JSON report (profile, output settings…). */
@@ -355,6 +367,23 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
     setEditRev((r) => r + 1);
   };
 
+  const setFields = (id: string, patch: Record<string, string | undefined>) => {
+    bumpRev(id);
+    setItems((prev) =>
+      prev.map((it) => {
+        if (it.id !== id) return it;
+        const fields = { ...(it.fields ?? {}) };
+        for (const [k, v] of Object.entries(patch)) {
+          if (v === undefined) delete fields[k];
+          else fields[k] = v;
+        }
+        return { ...it, fields, status: 'queued' as const };
+      }),
+    );
+    setEditRev((r) => r + 1);
+  };
+  const itemApi = (id: string): BatchItemApi => ({ setFields: (patch) => setFields(id, patch) });
+
   const setOverride = (item: BatchItem<R>, ruleId: string, value: boolean | undefined) => {
     const next = { ...item.overrides };
     if (value === undefined) delete next[ruleId];
@@ -560,7 +589,8 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
 
   const onListKeyDown = (e: React.KeyboardEvent) => {
     const target = e.target as HTMLElement;
-    const inNote = target.dataset.testid === 'bfs-note-input';
+    const cellInput = target.dataset.bfsCell;
+    const inNote = Boolean(cellInput);
     if (['ArrowDown', 'ArrowUp', 'PageDown', 'PageUp', 'Home', 'End'].includes(e.key)) {
       if (inNote && (e.key === 'Home' || e.key === 'End')) return;
       e.preventDefault();
@@ -571,7 +601,7 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
         if (inNote) {
           requestAnimationFrame(() => {
             listRef.current
-              ?.querySelector<HTMLInputElement>(`[data-row-id="${visible[ni].id}"] [data-testid="bfs-note-input"]`)
+              ?.querySelector<HTMLInputElement>(`[data-row-id="${visible[ni].id}"] [data-bfs-cell="${cellInput}"]`)
               ?.focus();
           });
         }
@@ -588,7 +618,7 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
     } else if (e.key === 'Enter' && selected) {
       e.preventDefault();
       listRef.current
-        ?.querySelector<HTMLInputElement>(`[data-row-id="${selected.id}"] [data-testid="bfs-note-input"]`)
+        ?.querySelector<HTMLInputElement>(`[data-row-id="${selected.id}"] [data-bfs-cell]`)
         ?.focus();
     }
   };
@@ -850,11 +880,47 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
                               {STATUS_LABEL[it.status] ?? it.status}
                             </span>
                           </td>
-                          {operation.columns.map((c) => (
-                            <td key={c.id} className={c.align ? `bfs-${c.align}` : ''} data-col={c.id}>
-                              {c.render ? c.render(it) : String(c.value(it) ?? '')}
-                            </td>
-                          ))}
+                          {operation.columns.map((c) => {
+                            if (c.editable) {
+                              const own = it.fields?.[c.id];
+                              return (
+                                <td key={c.id} className="bfs-edit-cell" data-col={c.id}>
+                                  <input
+                                    type="text"
+                                    className={`bfs-note bfs-edit ${own !== undefined ? 'bfs-edited' : ''}`}
+                                    data-testid={`bfs-edit-${c.id}`}
+                                    data-bfs-cell={c.id}
+                                    aria-label={`${c.editable.ariaLabel ?? c.header} for ${it.fileName}`}
+                                    placeholder={c.editable.placeholder ?? ''}
+                                    maxLength={c.editable.maxLength}
+                                    value={own ?? String(c.value(it) ?? '')}
+                                    onFocus={() => setSelectedId(it.id)}
+                                    onChange={(e) => setFields(it.id, { [c.id]: e.target.value })}
+                                  />
+                                  {own !== undefined && (
+                                    <button
+                                      type="button"
+                                      className="bfs-remove"
+                                      data-testid={`bfs-reset-${c.id}`}
+                                      aria-label={`Reset ${c.header} for ${it.fileName}`}
+                                      title="Back to the automatic value"
+                                      onClick={(e) => {
+                                        e.stopPropagation();
+                                        setFields(it.id, { [c.id]: undefined });
+                                      }}
+                                    >
+                                      ↺
+                                    </button>
+                                  )}
+                                </td>
+                              );
+                            }
+                            return (
+                              <td key={c.id} className={c.align ? `bfs-${c.align}` : ''} data-col={c.id}>
+                                {c.render ? c.render(it) : String(c.value(it) ?? '')}
+                              </td>
+                            );
+                          })}
                           <td className="bfs-warn-cell" title={[...it.warnings, it.error ?? ''].filter(Boolean).join('\n')}>
                             {it.error ? <span className="bfs-err-text">{it.error}</span> : it.warnings.length > 0 ? `⚠ ${it.warnings.length}` : ''}
                           </td>
@@ -863,6 +929,7 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
                               type="text"
                               className="bfs-note"
                               data-testid="bfs-note-input"
+                              data-bfs-cell="note"
                               aria-label={`Note for ${it.fileName}`}
                               placeholder="Note…"
                               value={it.note}
@@ -908,7 +975,7 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
                 </table>
               </div>
             )}
-            <div className="bfs-list-hint bfs-dim">↑/↓ browse · Space = include/exclude · Enter = note · Del = remove · Esc = close</div>
+            <div className="bfs-list-hint bfs-dim">↑/↓ browse · Space = include/exclude · Enter = edit text / note · Del = remove · Esc = close</div>
           </div>
 
           <div className="bfs-preview-pane" data-testid="bfs-preview">
@@ -960,21 +1027,21 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
               <div className="bfs-compare-side">
                 <figure className="bfs-fig" data-testid="bfs-before">
                   <figcaption>Before</figcaption>
-                  <div className="bfs-canvas">{operation.renderPreview(selected, 'before')}</div>
+                  <div className="bfs-canvas">{operation.renderPreview(selected, 'before', itemApi(selected.id))}</div>
                 </figure>
                 <figure className="bfs-fig" data-testid="bfs-after">
                   <figcaption>After</figcaption>
-                  <div className="bfs-canvas">{operation.renderPreview(selected, 'after')}</div>
+                  <div className="bfs-canvas">{operation.renderPreview(selected, 'after', itemApi(selected.id))}</div>
                 </figure>
               </div>
             ) : (
               <div className="bfs-compare-slider">
                 <div className="bfs-canvas bfs-slider-stack">
                   <div className="bfs-layer" data-testid="bfs-before">
-                    {operation.renderPreview(selected, 'before')}
+                    {operation.renderPreview(selected, 'before', itemApi(selected.id))}
                   </div>
                   <div className="bfs-layer bfs-layer-after" data-testid="bfs-after" style={{ clipPath: `inset(0 0 0 ${sliderPct}%)` }}>
-                    {operation.renderPreview(selected, 'after')}
+                    {operation.renderPreview(selected, 'after', itemApi(selected.id))}
                   </div>
                   <div className="bfs-slider-line" style={{ left: `${sliderPct}%` }} aria-hidden="true" />
                   <span className="bfs-slider-tag bfs-slider-tag-l">Before</span>
@@ -994,7 +1061,7 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
 
             {selected && (selected.status === 'ready' || selected.status === 'warning') && (
               <div className="bfs-details">
-                {operation.renderDetails?.(selected)}
+                {operation.renderDetails?.(selected, itemApi(selected.id))}
                 {selected.warnings.length > 0 && (
                   <ul className="bfs-warn-list" data-testid="bfs-warnings">
                     {selected.warnings.map((w, i) => (
@@ -1074,7 +1141,7 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
 
         {confirmClose && (
           <div className="bfs-banner bfs-banner-warn" role="alertdialog" data-testid="bfs-confirm-close">
-            <span>{summary.saveable} cleaned file(s) are not saved yet. Close anyway?</span>
+            <span>{summary.saveable} processed file(s) are not saved yet. Close anyway?</span>
             <button type="button" className="mini-btn" data-testid="bfs-confirm-discard" onClick={onClose}>
               Discard & Close
             </button>

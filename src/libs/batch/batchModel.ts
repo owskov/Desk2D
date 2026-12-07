@@ -31,6 +31,11 @@ export interface BatchItem<R = unknown> {
   error?: string;
   /** Free-text note column (included in the report). */
   note: string;
+  /**
+   * Per-file values of the operation's editable columns (`BatchColumn.editable`) and other per-file
+   * operation data (e.g. a manual placement). Changing a field re-processes the item.
+   */
+  fields: Record<string, string>;
   /** Per-file rule overrides (rule id → forced on/off). */
   overrides: BatchOverrides;
   /** Included when saving (user can untick individual files). */
@@ -67,6 +72,7 @@ export function createBatchItem<R = unknown>(source: BatchSource): BatchItem<R> 
     status: 'queued',
     warnings: [],
     note: '',
+    fields: {},
     overrides: {},
     include: true,
     reviewed: false,
@@ -133,6 +139,7 @@ export function batchItemMatchesFilter<R>(item: BatchItem<R>, filter: BatchStatu
     item.fileName.toLowerCase().includes(q) ||
     (item.relPath ?? '').toLowerCase().includes(q) ||
     item.note.toLowerCase().includes(q) ||
+    Object.values(item.fields ?? {}).some((v) => v.toLowerCase().includes(q)) ||
     item.warnings.some((w) => w.toLowerCase().includes(q)) ||
     (item.error ?? '').toLowerCase().includes(q)
   );

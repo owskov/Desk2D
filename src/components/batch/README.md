@@ -49,10 +49,19 @@ const op: BatchOperation<MyResult> = {
 (`buildBatchOutputFileName` + `uniquifyBatchFileNames`). Keep `process` pure and fast (it runs one file at a
 time and yields to the UI between files).
 
+## Editable columns and per-file fields (added by the engrave operation)
+
+- A column with `editable: { placeholder?, ariaLabel?, maxLength? }` renders an inline input. It shows
+  `item.fields[col.id]` once the user typed something, otherwise `col.value(item)` (e.g. the template result).
+  Typing stores the value in `item.fields` and re-processes that one item; ↺ clears it again. ↑/↓ move between
+  rows in the same column (like the note). Fields are searched and can go into `reportFields`.
+- `renderPreview(item, side, api)` and `renderDetails(item, api)` receive `api.setFields(patch)` so an operation
+  can store per-file data (e.g. a manual placement dragged in the preview) and re-process the item.
+
 ## Test ids (for Suite 08)
 
 `batch-file-studio` (card, `data-operation`), `bfs-file-input`, `bfs-folder-input`, `bfs-add-files`, `bfs-row`
 (`data-file`, `data-status`), `bfs-note-input`, `bfs-include`, `bfs-search`, `bfs-filter-<id>`, `bfs-sort-<col>`,
 `bfs-prev`/`bfs-next`, `bfs-preview-name`, `bfs-before`/`bfs-after`, `bfs-view-side`/`bfs-view-slider`,
 `bfs-override-<rule>`, `bfs-save-target`, `bfs-naming-mode`, `bfs-suffix`, `bfs-include-report`, `bfs-save`,
-`bfs-banner`, `bfs-confirm-close`, `bfs-apply-drawing`.
+`bfs-banner`, `bfs-confirm-close`, `bfs-apply-drawing`, `bfs-edit-<col>`, `bfs-reset-<col>`.
