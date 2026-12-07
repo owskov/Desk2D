@@ -33,6 +33,7 @@ import {
   makeBaseProps,
   resolveInsertEntities,
   ResolveInsertOptions,
+  stretchParamAxis,
   transformEntityByMatrix,
   translateEntity,
 } from './entityOps';
@@ -460,7 +461,7 @@ export function getDynamicBlockGrips(
     let ly = param.position.y;
 
     if (param.kind === 'stretch') {
-      if (param.axis === 'y') {
+      if (stretchParamAxis(param, bp) === 'y') {
         ly += dyn.stretchY ?? 0;
       } else {
         lx += dyn.stretchX ?? 0;
@@ -545,7 +546,7 @@ export function applyDynamicGripAction(
         const localPos = matApply(inv, newPos);
         if (dyn.flipX) localPos.x = 2 * bp.x - localPos.x;
         if (dyn.flipY) localPos.y = 2 * bp.y - localPos.y;
-        if (param.axis === 'y') {
+        if (stretchParamAxis(param, bp) === 'y') {
           dyn.stretchY = localPos.y - param.position.y;
         } else {
           dyn.stretchX = localPos.x - param.position.x;

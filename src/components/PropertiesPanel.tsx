@@ -22,6 +22,7 @@ import {
   sanitizeCustomProperties,
   STANDARD_LINEWEIGHTS,
   normalizeHyperlinkUrl,
+  stretchParamAxis,
 } from '@core/index';
 import { evaluateTableFormulas, exportTableToCsv } from '@scripting/index';
 import { AttributeValuesEditor } from './BlockXrefPanels';
@@ -529,7 +530,7 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
                       );
                     }
                     if (param.kind === 'stretch') {
-                      const isY = param.axis === 'y';
+                      const isY = stretchParamAxis(param, doc.blocks[single.blockName].basePoint) === 'y';
                       return (
                         <React.Fragment key={param.id}>
                           {numField(

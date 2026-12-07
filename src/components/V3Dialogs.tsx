@@ -8,7 +8,6 @@ import {
   serializeStbFile,
 } from '@export/index';
 import {
-  addAttributeDefToBlock,
   AppLanguage,
   applyTextStyleToDoc,
   bindXrefIntoDocument,

@@ -16,6 +16,8 @@ import {
   updateInsertAttributes,
   XrefEntity,
   createXrefFromDocument,
+  applyDynamicGripAction,
+  resolveInsertEntities,
 } from '@core/index';
 import { handleCommandInput, handleCommandPoint, startCommand, computeCommandPreview, isObjectPickStep } from './commandRunner';
 import { paperSheetPlacement } from '@renderer/index';
@@ -255,6 +257,39 @@ describe('advanced_blocks_xref — dynamic grips placed with the mouse', () => {
     const p = next.blocks.SKRIVEBORD.dynamicParams![0];
     expect(p.position).toEqual({ x: 1600, y: 400 });
     expect(p.axis).toBe('x');
+  });
+
+  it('the clamped grip really moves the edge: +400 makes the 1600 table 2000 wide', () => {
+    const { doc } = makeOffice();
+    const st = createDynGripPlaceState('SKRIVEBORD', 't1', { name: 'Bredde', kind: 'stretch', axis: 'x' });
+    const next = apply(doc, handleCommandPoint(st, { x: 1603, y: 400 }, doc, 5));
+    const t1 = next.entities.find((e) => e.id === 't1') as InsertEntity;
+    const parts = resolveInsertEntities({ ...t1, dynamicValues: { stretchX: 400 } }, next, 0, new Set());
+    const rect = parts.find((e) => e.type === 'polyline');
+    expect(rect && rect.type === 'polyline' ? Math.max(...rect.vertices.map((v) => v.x)) : 0).toBeCloseTo(2000, 6);
+  });
+
+  it('rounding never pushes a grip off an edge that is not on a 0.0001 step', () => {
+    const { doc } = makeOffice();
+    const blk = doc.blocks.SKRIVEBORD;
+    const rect = blk.entities[0];
+    if (rect.type === 'polyline') rect.vertices = rect.vertices.map((v) => (v.x === 1600 ? { ...v, x: 1600.00006 } : v));
+    const st = createDynGripPlaceState('SKRIVEBORD', 't1', { name: 'Bredde', kind: 'stretch', axis: 'x' });
+    const next = apply(doc, handleCommandPoint(st, { x: 1603, y: 400 }, doc, 5));
+    expect(next.blocks.SKRIVEBORD.dynamicParams![0].position.x).toBeLessThanOrEqual(1600.00006);
+    const t1 = next.entities.find((e) => e.id === 't1') as InsertEntity;
+    const parts = resolveInsertEntities({ ...t1, dynamicValues: { stretchX: 400 } }, next, 0, new Set());
+    const r = parts.find((e) => e.type === 'polyline');
+    expect(r && r.type === 'polyline' ? Math.max(...r.vertices.map((v) => v.x)) : 0).toBeCloseTo(2000.00006, 4);
+  });
+
+  it('dragging an older depth grip without an explicit axis changes the depth', () => {
+    const { doc } = makeOffice();
+    doc.blocks.SKRIVEBORD.dynamicParams = [{ id: 'old-y', kind: 'stretch', name: 'Dybde', position: { x: 0, y: 800 } }];
+    const t1 = doc.entities.find((e) => e.id === 't1') as InsertEntity;
+    const dragged = applyDynamicGripAction(t1, 'old-y', { x: 0, y: 1000 }, doc);
+    expect(dragged.dynamicValues?.stretchY).toBeCloseTo(200, 6);
+    expect(dragged.dynamicValues?.stretchX ?? 0).toBe(0);
   });
 
   it('a new width grip never replaces an older depth grip that has no explicit axis', () => {

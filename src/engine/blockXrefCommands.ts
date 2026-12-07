@@ -8,6 +8,7 @@ import {
   CadEntity,
   DynamicBlockParam,
   entityBBox,
+  stretchParamAxis,
   findReferenceInsert,
   inferBlockAttributeTextHeight,
   InsertEntity,
@@ -522,8 +523,7 @@ export function tryHandleBlockXrefPoint(
       const blk = Object.prototype.hasOwnProperty.call(doc.blocks, gripBlockName) ? doc.blocks[gripBlockName] : undefined;
       const ref = clicked;
       if (!blk || !ref) return { nextState: null, logs: ['DYNBLOCKEDITOR: The block (or its copy) no longer exists.'] };
-      const local = gripLocal(doc, blk, ref, payload.param, pt);
-      const position = { x: round4(local.x), y: round4(local.y) };
+      const position = gripLocal(doc, blk, ref, payload.param, pt);
       const prop =
         payload.param.kind === 'rotate'
           ? 'extraRotation'
@@ -549,6 +549,10 @@ export function tryHandleBlockXrefPoint(
         selection: new Set([ref.id]),
         logs: [
           `DYNBLOCKEDITOR: ${replaced.length ? `Replaced the existing ${param.axis === 'y' ? 'vertical' : 'horizontal'} stretch grip with` : 'Added'} ${param.kind} grip "${param.name}" on "${blockName}" at (${position.x}, ${position.y}). Drag the grip on any copy, or set its value in Properties › Dynamic Block.`,
+          ...(param.kind === 'stretch' &&
+          Math.abs((param.axis === 'y' ? position.y - blk.basePoint.y : position.x - blk.basePoint.x)) < 1e-6
+            ? ["DYNBLOCKEDITOR: This grip sits on the block's base point, so it stretches from the middle of the block — place it on the edge that should move."]
+            : []),
         ],
       };
     }
@@ -781,7 +785,13 @@ function computeGripPreview(
   cursor: Point2D,
 ): CommandPreview {
   const local = gripLocal(doc, blk, ref, param, cursor);
-  const trialParam: DynamicBlockParam = { ...param, id: '__preview__', position: local };
+  // Same explicit axis as the committed grip.
+  const trialParam: DynamicBlockParam = {
+    ...param,
+    ...(param.kind === 'stretch' ? { axis: param.axis === 'y' ? ('y' as const) : ('x' as const) } : {}),
+    id: '__preview__',
+    position: local,
+  };
   const replaced = new Set(sameAxisStretch(blk, param));
   const otherParams = (blk.dynamicParams ?? []).filter((p) => !replaced.has(p.id));
   const trialDoc: CadDocument = {
@@ -863,8 +873,7 @@ function sameAxisStretch(blk: NonNullable<CadDocument['blocks'][string]>, param:
  * an explicit axis, else whichever offset from the base point is larger (ties → horizontal).
  */
 function stretchAxisOf(p: Pick<DynamicBlockParam, 'axis' | 'position'>, blk: NonNullable<CadDocument['blocks'][string]>): 'x' | 'y' {
-  if (p.axis === 'x' || p.axis === 'y') return p.axis;
-  return Math.abs(p.position.y - blk.basePoint.y) > Math.abs(p.position.x - blk.basePoint.x) ? 'y' : 'x';
+  return stretchParamAxis(p, blk.basePoint);
 }
 
 /**
@@ -879,7 +888,9 @@ function gripLocal(
   param: Omit<DynamicBlockParam, 'id' | 'position'>,
   world: Point2D,
 ): Point2D {
-  const local = unstretchLocal(worldToBlockLocal(ref, blk, world), blk, ref);
+  const raw = unstretchLocal(worldToBlockLocal(ref, blk, world), blk, ref);
+  // Rounded here (not after clamping), so the stored grip can never be rounded off the block's edge.
+  const local = { x: round4(raw.x), y: round4(raw.y) };
   if (param.kind !== 'stretch') return local;
   const axisY = param.axis === 'y';
   let min = Infinity;

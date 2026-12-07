@@ -15,6 +15,7 @@ import {
   syncAllBlockAttributes,
   syncBlockAttributes,
   updateInsertAttributes,
+  stretchParamAxis,
 } from '@core/index';
 import { createPlaceBlockCommandState, type ActiveCommandState } from '../engine/commandRunner';
 import {
@@ -583,7 +584,7 @@ export const DynamicGripsSection: React.FC<DynamicGripsSectionProps> = ({
   const defaultName = kind === 'stretch' ? (axis === 'x' ? 'Width' : 'Depth') : kind === 'flip' ? 'Flip' : kind === 'rotate' ? 'Rotate' : 'Look';
   const selectedCopy = doc.entities.find((e) => selectedIds.has(e.id) && e.type === 'insert' && e.blockName === blockName);
   const replacesStretch =
-    kind === 'stretch' ? params.find((p) => p.kind === 'stretch' && (p.axis ?? 'x') === axis) : undefined;
+    kind === 'stretch' ? params.find((p) => p.kind === 'stretch' && stretchParamAxis(p, blk.basePoint) === axis) : undefined;
 
   return (
     <section aria-label="Dynamic grips" data-testid="dyngrips-section" style={{ display: 'grid', gap: 6 }}>
@@ -598,7 +599,7 @@ export const DynamicGripsSection: React.FC<DynamicGripsSectionProps> = ({
               <div key={p.id} className="layer-card" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 4 }}>
                 <span>
                   <strong>{p.name}</strong> · {p.kind}
-                  {p.kind === 'stretch' ? ` (${p.axis === 'y' ? 'up/down' : 'left/right'})` : ''}
+                  {p.kind === 'stretch' ? ` (${stretchParamAxis(p, blk.basePoint) === 'y' ? 'up/down' : 'left/right'})` : ''}
                   {link ? ` · shown in field ${link.tag}` : ''}
                 </span>
                 <button
@@ -613,7 +614,7 @@ export const DynamicGripsSection: React.FC<DynamicGripsSectionProps> = ({
                       // Copies stretched by this grip go back to the block's own size (no hidden offsets left behind).
                       const prop =
                         p.kind === 'stretch'
-                          ? p.axis === 'y' ? 'stretchY' : 'stretchX'
+                          ? stretchParamAxis(p, cur.basePoint) === 'y' ? 'stretchY' : 'stretchX'
                           : p.kind === 'rotate'
                             ? 'extraRotation'
                             : p.kind === 'flip'
