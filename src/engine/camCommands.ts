@@ -8,7 +8,7 @@
  * - open outlines are always explained with a 1-click Geometry Doctor remediation.
  */
 import { Point2D, sampleArc, samplePolyline } from '@geom/index';
-import { CadDocument, isEntityVisible, runGeometryDoctor, type GeometryDoctorOptions, type GeometryDoctorReport } from '@core/index';
+import { CadDocument, GEOMETRY_DOCTOR_BRANCH_NOTE, isEntityLocked, isEntityVisible, runGeometryDoctor, type GeometryDoctorOptions, type GeometryDoctorReport } from '@core/index';
 import {
   applyDogBoneFillets,
   applyKerfToolpathPlan,
@@ -96,7 +96,8 @@ function doctorPlan(r: GeometryDoctorReport): string {
   if (r.microGapsHealed > 0) parts.push(`heal ${plural(r.microGapsHealed, 'micro-gap')}`);
   if (r.polylinesSimplified > 0) parts.push(`simplify ${plural(r.polylinesSimplified, 'noisy polyline')}`);
   const open = r.remainingOpenLoops.length;
-  return `${parts.join(', ')}.${open > 0 ? ` ${plural(open, 'open endpoint')} will remain.` : ''}`;
+  const branched = r.outlinesBranched ?? 0;
+  return `${parts.length > 0 ? `${parts.join(', ')}.` : 'nothing to join.'}${open > 0 ? ` ${plural(open, 'open endpoint')} will remain.` : ''}${branched > 0 ? ` ${GEOMETRY_DOCTOR_BRANCH_NOTE(branched)}` : ''}`;
 }
 
 /**
@@ -418,8 +419,21 @@ function dogboneOptions(u: CadDocument['settings']['units'], style: DogboneStyle
   ];
 }
 
+function isLockedId(doc: CadDocument, id: string): boolean {
+  const e = doc.entities.find((x) => x.id === id);
+  return Boolean(e && isEntityLocked(e, doc));
+}
+
 function startDogbone(doc: CadDocument, selectedIds: ReadonlySet<string>): CommandActionResult {
-  const ids = [...selectedIds].filter((id) => isClosedPolyline(doc, id));
+  const closedIds = [...selectedIds].filter((id) => isClosedPolyline(doc, id));
+  // Dog-bones EDIT the outline: a locked layer is protected (it can still be cut as it is)
+  const lockedIds = closedIds.filter((id) => isLockedId(doc, id));
+  const ids = closedIds.filter((id) => !lockedIds.includes(id));
+  const lockedNote =
+    lockedIds.length > 0 ? `${plural(lockedIds.length, 'outline')} on a locked layer ${lockedIds.length === 1 ? 'was' : 'were'} left unchanged — unlock the layer to add dog-bones to ${lockedIds.length === 1 ? 'it' : 'them'}.` : '';
+  if (ids.length === 0 && lockedIds.length > 0) {
+    return { nextState: null, selection: new Set(lockedIds), logs: [`DOGBONE: ${lockedNote}`] };
+  }
   if (ids.length === 0) {
     const openIds = [...selectedIds].filter((id) => {
       const e = doc.entities.find((x) => x.id === id);
@@ -461,6 +475,7 @@ function startDogbone(doc: CadDocument, selectedIds: ReadonlySet<string>): Comma
       mode: 'dogbone:auto',
     },
     selection: new Set(ids),
+    ...(lockedNote ? { logs: [`DOGBONE: ${lockedNote}`] } : {}),
   };
 }
 
@@ -492,7 +507,7 @@ function handleDogboneInput(state: ActiveCommandState, raw: string, up: string, 
   const applyToDoc = (d: CadDocument) => {
     let totalCorners = 0;
     const entities = d.entities.map((e) => {
-      if (e.type === 'polyline' && idSet.has(e.id)) {
+      if (e.type === 'polyline' && idSet.has(e.id) && !isEntityLocked(e, d)) {
         const corners = curCorner === 'auto' ? (holeIds.has(e.id) ? 'convex' : 'concave') : curCorner;
         const r = applyDogBoneFillets(e, dia, curStyle, corners);
         totalCorners += r.cornersModified;
@@ -581,7 +596,7 @@ function handleKerfCompInput(state: ActiveCommandState, raw: string, doc: CadDoc
         ? `KERFCOMP: Nothing offset — ${plural(res.collapsedIds.length, 'outline')} narrower than a ${val} ${doc.settings.units} cutter; removed ${plural(plan.replacedKerfIds.length, 'earlier kerf path')} so they cannot be cut by mistake. Use a smaller cutter (or drill holes that are exactly the bit size).`
         : `KERFCOMP (${val} ${doc.settings.units}): ${plural(res.outerCompensated, 'outer outline')} +${val / 2} and ${plural(res.innerCompensated, 'hole')} −${val / 2} on layer ${CAM_KERF_LAYER}${
         plan.replacedKerfIds.length > 0 ? ` (replaced ${plural(plan.replacedKerfIds.length, 'earlier kerf path')})` : ''
-      }${plan.exactFitIds.length > 0 ? `; ${plural(plan.exactFitIds.length, 'outline')} with a slot, notch or hole exactly the cutter width cut with 0.5 % clearance` : ''}${res.collapsedIds.length > 0 ? `; ${plural(res.collapsedIds.length, 'outline')} narrower than the cutter got no toolpath (use a smaller cutter for them)` : ''}. CNC / CAM Studio cuts these paths instead of the outlines.`,
+      }${plan.exactFitIds.length > 0 ? `; ${plural(plan.exactFitIds.length, 'outline')} with a slot, notch or hole exactly the cutter width cut as an exact fit (0.01 % clearance)` : ''}${res.collapsedIds.length > 0 ? `; ${plural(res.collapsedIds.length, 'outline')} narrower than the cutter got no toolpath (use a smaller cutter for them)` : ''}. CNC / CAM Studio cuts these paths instead of the outlines.`,
     ],
   };
 }

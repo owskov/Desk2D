@@ -6880,6 +6880,7 @@ export const App: React.FC = () => {
             runCommandByName(cmd, false, scope);
           }}
           onZoomWindow={handleZoomWindow}
+          onSelectEntities={(ids) => setSelectedIds(new Set(ids))}
           onOpenNesting={() => openModal('nesting')}
           onClose={() => setDialog(null)}
         />

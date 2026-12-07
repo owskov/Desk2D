@@ -373,8 +373,8 @@ export default {
         });
         assert(fit.sw <= fit.cw + 1 && fit.right <= fit.vw, `Studio overflows at 1920×1080: ${JSON.stringify(fit)}`);
         if (vp0) await page.setViewportSize(vp0);
-        // The drawing has a 6 mm outer kerf path and a 3 mm hole path, while the default bit is Ø3 → the 6 mm
-        // path would cut the part the wrong size, so the export must be blocked with a 1-click fix
+        // The drawing has 6 mm kerf paths (step 8 after Undo) while the default bit is Ø3 → cutting them with the
+        // Ø3 bit makes the parts the wrong size, so the export must be blocked with a 1-click fix
         const blocker = page.locator('[data-testid="cam-gcode-blocker"]');
         await blocker.waitFor({ state: 'visible', timeout: 3000 });
         await page.locator('[data-testid="cam-export-gcode"]').click();
@@ -435,6 +435,19 @@ export default {
         const cutXs = xs.filter((x) => Math.abs(x) > 1e-9);
         assert(cutXs.length > 0 && cutXs.every((x) => x >= 280 && x <= 370), `noun-first export cut something outside the selected part: X ${[...new Set(cutXs)].slice(0, 12).join(', ')}`);
         assert(xs.some((x) => near(x, 300, 0.01)) && xs.some((x) => near(x, 350, 0.01)), 'selected part (no kerf path) not cut on its outline');
+        // …and the user is told the part comes out undersized, with a 1-click fix that makes the Ø3 kerf toolpath
+        assert(/cut ON the line/.test(await page.locator('[data-testid="cam-status"]').innerText()), 'on-the-line export not flagged as undersized');
+        await page.locator('[data-testid="cam-make-kerf-for-bit"]').click();
+        await page.waitForFunction(() => !document.querySelector('[data-testid="cam-online-warning"]'), null, { timeout: 4000 });
+        const [dl2] = await Promise.all([page.waitForEvent('download', { timeout: 6000 }), page.locator('[data-testid="cam-export-gcode"]').click()]);
+        const xs2 = fs
+          .readFileSync(await dl2.path(), 'utf8')
+          .split(String.fromCharCode(10))
+          .filter((l) => /^G[0123] /.test(l))
+          .map((l) => /X(-?[0-9.]+)/.exec(l))
+          .filter(Boolean)
+          .map((m) => Number(m[1]));
+        assert(xs2.some((x) => near(x, 298.5, 0.01)) && xs2.some((x) => near(x, 351.5, 0.01)), `1-click kerf: G-code not on the Ø3 kerf path (X ${[...new Set(xs2)].slice(0, 12).join(', ')})`);
         // Hand-off: step 2 closes the Studio and runs Dog-bones on the same part (straight to the bit prompt)
         await page.locator('[data-testid="cam-run-dogbone"]').click();
         await waitPrompt(page, /router bit diameter/);
@@ -447,7 +460,32 @@ export default {
         await page.waitForFunction(() => /GEOMDOCTOR \(1 selected object\)/.test(window.__DESK2D_TEST__.getStateSummary().lastLogs.join(' ') + (document.querySelector('[data-testid="cli-prompt"]')?.textContent || '')), null, { timeout: 4000 });
         await page.keyboard.press('Escape');
         await waitNoCommand(page).catch(() => {});
-        return 'selected part = Studio scope; G-code only X 300…350; Dog-bones / Geometry Doctor get the same 1-part scope';
+        return 'selected part = Studio scope; G-code only X 300…350 + "cut ON the line" warning → 1-click Ø3 kerf → X 298.5…351.5; Dog-bones / Geometry Doctor get the same 1-part scope';
+      });
+
+      // 9c. GCODEOUT safety: a part drawn edge-to-edge with another would be cut into by the cutter → blocked + shown
+      await recordStep('CNC / CAM Studio', 'Ribbon > Output > CNC / CAM (All parts)', 'Neighbour-gouge blocker + show on canvas', async () => {
+        await rect(200, 10, 260, 40); // touches the 200×100 panel's right edge
+        await zoomExtents();
+        await clearSelection();
+        await clickRibbonTool(page, /^CNC \/ CAM$/i);
+        await page.waitForSelector('[data-testid="cam-apply-kerf"]', { timeout: 4000 });
+        assert(await page.locator('[data-testid="cam-scope-all"]').isChecked(), 'no selection → scope must be All parts');
+        await page.locator('[data-testid="cam-apply-kerf"]').click();
+        const blocker = page.locator('[data-testid="cam-kerf-blocker"]');
+        await page.waitForFunction(() => /closer than the cutter/.test(document.querySelector('[data-testid="cam-kerf-blocker"]')?.textContent || ''), null, { timeout: 4000 });
+        assert(/2 outlines/.test(await blocker.innerText()), `interference count wrong: ${await blocker.innerText()}`);
+        await page.locator('[data-testid="cam-export-gcode"]').click();
+        assert(/G-code export blocked: .*closer than the cutter/.test(await page.locator('[data-testid="cam-status"]').innerText()), 'gouging job was exported');
+        await page.locator('[data-testid="cam-export-dxf"]').click();
+        assert(/Export blocked: .*closer than the cutter/.test(await page.locator('[data-testid="cam-status"]').innerText()), 'gouging laser file was exported');
+        await page.locator('[data-testid="cam-show-interference"]').click();
+        await page.waitForFunction(() => !document.querySelector('.modal-card'), null, { timeout: 3000 });
+        const doc = await getActiveDoc(page);
+        const selIds = await page.evaluate(() => window.__DESK2D_TEST__.getStateSummary().selectionIds);
+        const sel = doc.entities.filter((e) => selIds.includes(e.id)).map(bbox).sort((a, b) => a.minX - b.minX);
+        assert(sel.length === 2 && near(sel[0].minX, 0) && near(sel[1].minX, 200), `wrong parts shown: ${JSON.stringify(sel)}`);
+        return 'edge-to-edge parts → "2 outlines closer than the cutter" blocks G-code and DXF → "Show them" selects exactly those 2';
       });
 
       // 10. GCODEOUT inch drawing → G20 + G2/G3 arcs; empty drawing → actionable message (no blind export)

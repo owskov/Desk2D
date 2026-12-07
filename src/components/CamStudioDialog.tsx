@@ -19,6 +19,7 @@ import {
   getKerfPaths,
   kerfPlanChangesDoc,
   isCamPartCandidate,
+  findCutterInterference,
   planKerfToolpaths,
   simulateGcodeToolpath,
 } from '@cam/index';
@@ -43,6 +44,8 @@ export interface CamStudioDialogProps {
   /** Start a canvas command; `scopeIds` (empty = whole drawing) becomes its noun-first selection. */
   onRunCommand: (cmd: string, scopeIds?: readonly string[]) => void;
   onZoomWindow?: (p1: Point2D, p2: Point2D) => void;
+  /** Select these entities on the canvas (used to show parts that need attention). */
+  onSelectEntities?: (ids: readonly string[]) => void;
   onOpenNesting?: () => void;
   onClose: () => void;
 }
@@ -131,6 +134,7 @@ export const CamStudioDialog: React.FC<CamStudioDialogProps> = ({
   onDownloadText,
   onRunCommand,
   onZoomWindow,
+  onSelectEntities,
   onOpenNesting,
   onClose,
 }) => {
@@ -252,9 +256,11 @@ export const CamStudioDialog: React.FC<CamStudioDialogProps> = ({
     // Parts come from the contour tree (same set the kerf step and G-code use) — this includes outlines on a
     // LOCKED layer: locking protects a drawing from edits, it does not mean "do not cut".
     const depthMap = getContourDepths(doc);
+    // An open polyline whose ends meet IS a closed part (it is in the contour tree) — never cut it a second time as an open path
     const isOpenPath = (e: CadEntity) =>
       isCamPartCandidate(doc, e) &&
-      (e.type === 'line' || e.type === 'arc' || (e.type === 'polyline' && !e.closed) || (e.type === 'spline' && !e.closed));
+      !depthMap.has(e.id) &&
+      (e.type === 'line' || e.type === 'arc' || e.type === 'ellipse' || (e.type === 'polyline' && !e.closed) || (e.type === 'spline' && !e.closed));
     const allParts = doc.entities.filter((e) => depthMap.has(e.id)).map((e) => e.id);
     const allOpen = doc.entities.filter(isOpenPath).map((e) => e.id);
     // Selecting a kerf toolpath counts as selecting the outline it was made from
@@ -289,41 +295,55 @@ export const CamStudioDialog: React.FC<CamStudioDialogProps> = ({
   const kerfCount = freshKerf.length;
   const toolDiaDoc = toDocUnits(tool.diameterMm);
   const kerfMode = kerfCount + staleKerf.length > 0;
+  // Round holes that ARE the bit size are drilled (G81/G83) when a drill cycle is on — also when step 3 made an
+  // exact-fit kerf circle for them. Router only: a laser / plasma file never drills.
+  const drillIds = useMemo(() => {
+    if (camDrill === 'none' || !(toolDiaDoc > 0)) return [] as string[];
+    return partIds.filter((id) => {
+      const e = doc.entities.find((x) => x.id === id);
+      return (depths.get(id) ?? 0) % 2 === 1 && e?.type === 'circle' && Math.abs(e.radius * 2 - toolDiaDoc) <= toolDiaDoc * 0.02;
+    });
+  }, [camDrill, toolDiaDoc, partIds, doc, depths]);
   // Outlines that cannot be cut to size because (part of) them is narrower than the cutter — asked from the kerf
   // planner itself (rotated slots, L-shaped cut-outs, notches…), never guessed from a bounding box. With kerf
-  // toolpaths the step 3 cutter decides (and they are left out of every export); without them the router bit
-  // decides, and they are left out of the G-code only (a laser / plasma file still gets them).
-  const tooSmall = useMemo(() => {
-    const none = { drill: [] as string[], skip: [] as string[], parts: 0, routerOnly: !kerfMode };
+  // toolpaths the step 3 cutter decides (left out of every export); without them the router bit decides (left out
+  // of the G-code only — a laser / plasma file cuts on the line anyway).
+  const collapsedNoKerf = useMemo(() => {
     const widths = partIds.filter((id) => scopeData.kerfInfo.has(id)).map((id) => scopeData.kerfInfo.get(id)!.width);
     const widest = kerfMode ? Math.max(...widths) : toolDiaDoc;
     const candidates = partIds.filter((id) => !scopeData.kerfInfo.has(id));
-    if (candidates.length === 0 || !(widest > 0)) return none;
-    const collapsed = new Set(planKerfToolpaths(doc, candidates, widest).result.collapsedIds);
-    const out = { ...none, drill: [] as string[], skip: [] as string[] };
-    for (const id of candidates) {
-      const e = doc.entities.find((x) => x.id === id);
-      // Only a round hole that IS the bit size can be drilled to size; anything else would come out the wrong size
-      const isHole = (depths.get(id) ?? 0) % 2 === 1;
-      if (camDrill !== 'none' && isHole && e?.type === 'circle' && Math.abs(e.radius * 2 - toolDiaDoc) <= toolDiaDoc * 0.02) out.drill.push(id);
-      else if (!collapsed.has(id)) continue;
-      else {
-        out.skip.push(id);
-        if (!isHole) out.parts++;
-      }
-    }
-    return out;
-  }, [kerfMode, partIds, scopeData, depths, doc, camDrill, toolDiaDoc]);
-  const tooSmallSet = new Set([...tooSmall.drill, ...tooSmall.skip]);
-  const noKerf = kerfMode ? partIds.filter((id) => !scopeData.kerfInfo.has(id) && !tooSmallSet.has(id)) : [];
+    if (candidates.length === 0 || !(widest > 0)) return [] as string[];
+    return planKerfToolpaths(doc, candidates, widest).result.collapsedIds;
+  }, [kerfMode, partIds, scopeData, doc, toolDiaDoc]);
+  const tooSmall = useMemo(() => {
+    const drillSet = new Set(drillIds);
+    const skip = collapsedNoKerf.filter((id) => !drillSet.has(id));
+    return { drill: drillIds, skip, parts: skip.filter((id) => (depths.get(id) ?? 0) % 2 === 0).length, routerOnly: !kerfMode };
+  }, [drillIds, collapsedNoKerf, depths, kerfMode]);
+  /** Laser / plasma: in kerf mode, outlines too narrow for the step 3 cutter are left out of the file (a laser cannot drill). */
+  const fileSkip = useMemo(() => (kerfMode ? collapsedNoKerf : []), [kerfMode, collapsedNoKerf]);
+  const collapsedSet = new Set(collapsedNoKerf);
+  const drillSet = new Set(drillIds);
+  // In kerf mode every other outline must have a toolpath; for the G-code a drilled hole needs none
+  const noKerfFile = kerfMode ? partIds.filter((id) => !scopeData.kerfInfo.has(id) && !collapsedSet.has(id)) : [];
+  const noKerf = noKerfFile.filter((id) => !drillSet.has(id));
   const hiddenKerf = doc.entities.filter((e) => e.camKerf && e.layer.toUpperCase() === CAM_KERF_LAYER && !isEntityVisible(e, doc)).length;
-  /** Why the job cannot be cut as shown (null = OK). */
-  const kerfBlocker =
-    staleKerf.length > 0
-      ? `${staleKerf.length} kerf toolpath(s) are out of date (the outline changed after step 3, e.g. dog-bones added). Apply step 3 again.`
-      : noKerf.length > 0
-        ? `${noKerf.length} outline(s) have no kerf toolpath while the others do (the scope changed after step 3). Apply step 3 again.`
-        : null;
+  // Kerf toolpaths that run closer than the cutter radius to another outline would cut into that neighbour
+  const interference = useMemo(() => findCutterInterference(doc, freshKerf), [doc, freshKerf.join(',')]); // eslint-disable-line react-hooks/exhaustive-deps
+  const interferenceMsg =
+    interference.length > 0
+      ? `${interference.length} outlines are closer than the cutter to a neighbour — the cutter would cut into them. Move the parts at least one cutter width apart (e.g. nest them with that spacing).`
+      : null;
+  const staleMsg = staleKerf.length > 0 ? `${staleKerf.length} kerf toolpath(s) are out of date (the outline changed after step 3, e.g. dog-bones added). Apply step 3 again.` : null;
+  const missingMsg = (n: number) => `${n} outline(s) have no kerf toolpath while the others do (the scope changed after step 3). Apply step 3 again.`;
+  /** Why the job cannot be cut as shown (null = OK): router G-code … */
+  const kerfBlocker = staleMsg ?? (noKerf.length > 0 ? missingMsg(noKerf.length) : null) ?? interferenceMsg;
+  /** … and the laser / plasma file (it cannot drill, so drilled holes need a toolpath too). */
+  const fileKerfBlocker = staleMsg ?? (noKerfFile.length > 0 ? missingMsg(noKerfFile.length) : null) ?? interferenceMsg;
+  const onLineCount = partIds.filter((id) => !scopeData.kerfInfo.get(id)?.fresh && !drillSet.has(id) && !tooSmall.skip.includes(id)).length;
+  /** Router without kerf toolpaths and without G41/G42: the bit runs ON the outline, so parts come out undersized. */
+  const onTheLine = kerfCount === 0 && !kerfMode && (camComp === 'none' || !compSupported) && partIds.length > 0;
+  const onTheLineMsg = `cut ON the line: parts come out ${toolDiaDoc} ${units} smaller and holes ${toolDiaDoc} ${units} bigger — apply step 3 for the Ø${toolDiaDoc} ${units} bit first for true-size parts`;
   const kerfWidthsInScope = freshKerf.map((id) => scopeData.kerfInfo.get(id)!.width);
   const fmtW = (ws: number[]) => [...new Set(ws.map((w) => Number(w.toPrecision(4))))].join(' / ');
   /** Router G-code: kerf toolpaths must be made for exactly the bit that cuts them, and never offset twice by G41/G42. */
@@ -347,7 +367,6 @@ export const CamStudioDialog: React.FC<CamStudioDialogProps> = ({
             .map((e) => e.id),
     [doc, camDrill, effectiveMode, selectedIds],
   );
-  const fileSkip = tooSmall.routerOnly ? [] : tooSmall.skip;
   const fileCutIds = useMemo(
     () => [
       ...partIds
@@ -361,11 +380,11 @@ export const CamStudioDialog: React.FC<CamStudioDialogProps> = ({
     () => [
       ...partIds
         .filter((id) => !tooSmall.skip.includes(id))
-        .map((id) => (scopeData.kerfInfo.get(id)?.fresh ? scopeData.kerfInfo.get(id)!.kerfId : id)),
+        .map((id) => (drillSet.has(id) ? id : scopeData.kerfInfo.get(id)?.fresh ? scopeData.kerfInfo.get(id)!.kerfId : id)),
       ...(cutOpen ? openIds : []),
       ...pointIds,
     ],
-    [partIds, scopeData, cutOpen, openIds, pointIds, tooSmall],
+    [partIds, scopeData, cutOpen, openIds, pointIds, tooSmall, drillIds], // eslint-disable-line react-hooks/exhaustive-deps
   );
   // Part / hole classification of the WHOLE drawing travels with the job, so a hole cut on its own is still a hole
   const depthById = useMemo(() => {
@@ -379,13 +398,43 @@ export const CamStudioDialog: React.FC<CamStudioDialogProps> = ({
     return m;
   }, [partIds, depths, scopeData]);
 
+  const zoomTo = (ids: readonly string[]) => {
+    if (!onZoomWindow) return;
+    let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+    for (const id of ids) {
+      const ent = doc.entities.find((e) => e.id === id);
+      if (!ent) continue;
+      const bb = entityBBox(ent, doc);
+      if (!isBBoxValid(bb)) continue;
+      minX = Math.min(minX, bb.minX);
+      minY = Math.min(minY, bb.minY);
+      maxX = Math.max(maxX, bb.maxX);
+      maxY = Math.max(maxY, bb.maxY);
+    }
+    if (!Number.isFinite(minX)) return;
+    const pad = Math.max(maxX - minX, maxY - minY, 1e-6) * 0.08;
+    onZoomWindow(pt(minX - pad, minY - pad), pt(maxX + pad, maxY + pad));
+  };
+  /** Close the Studio, select these outlines and zoom to them (e.g. parts the cutter would cut into). */
+  const showOnCanvas = (ids: readonly string[]) => {
+    onClose();
+    onSelectEntities?.(ids);
+    zoomTo(ids);
+  };
+
   const runCanvasCommand = (cmd: string) => {
     onClose();
     // Same scope as the Studio: the selection, or the whole drawing when "All parts" is chosen
     // (Dog-bones get the resolved parts incl. their holes; the doctor / cut list also see selected loose lines)
     onRunCommand(
       cmd,
-      effectiveMode === 'selection' ? (cmd === 'DOGBONE' ? [...partIds] : [...new Set([...selectedIds, ...partIds])]) : cmd === 'DOGBONE' ? [...partIds] : [],
+      effectiveMode === 'selection'
+        ? cmd === 'DOGBONE'
+          ? [...partIds, ...scopeData.selOpen]
+          : [...new Set([...selectedIds, ...partIds])]
+        : cmd === 'DOGBONE'
+          ? [...partIds]
+          : [],
     );
   };
 
@@ -442,7 +491,7 @@ export const CamStudioDialog: React.FC<CamStudioDialogProps> = ({
     }
     const sim = runSimulation(res.gcode);
     setCamMsg(
-      `Simulated ${res.pathCount} toolpath(s) in ${res.passCount} pass(es): cut ${sim.totalCutDistance.toFixed(0)} ${sim.units}, rapid moves ${sim.totalRapidDistance.toFixed(0)} ${sim.units}.`,
+      `Simulated ${res.pathCount} toolpath(s) in ${res.passCount} pass(es): cut ${sim.totalCutDistance.toFixed(0)} ${sim.units}, rapid moves ${sim.totalRapidDistance.toFixed(0)} ${sim.units}.${onTheLine ? ` ⚠ Parts are ${onTheLineMsg}.` : ''}`,
     );
     revealResult();
   };
@@ -468,7 +517,7 @@ export const CamStudioDialog: React.FC<CamStudioDialogProps> = ({
     setCamMsg(
       `Exported ${camPost.toUpperCase()} G-code (${camGcodeUnit === 'in' ? 'G20 inch' : 'G21 mm'}): ${res.pathCount} toolpath(s), ${res.passCount} pass(es)${
         arcCount > 0 ? `, ${arcCount} G2/G3 arc move(s)` : ''
-      }${tooSmall.skip.length > 0 ? `. ${tooSmall.skip.length} outline(s) narrower than the cutter are NOT in the file` : ''}. The preview below shows this file. Dry-run it above the sheet before the first real cut.`,
+      }${tooSmall.skip.length > 0 ? `. ${tooSmall.skip.length} outline(s) narrower than the cutter are NOT in the file` : ''}${tooSmall.drill.length > 0 ? `. ${tooSmall.drill.length} round hole(s) the bit size are drilled (${camDrill})` : ''}${onTheLine ? `. ⚠ Parts are ${onTheLineMsg}` : ''}. The preview below shows this file. Dry-run it above the sheet before the first real cut.`,
     );
     revealResult();
   };
@@ -480,8 +529,8 @@ export const CamStudioDialog: React.FC<CamStudioDialogProps> = ({
       setCamMsg(nothingToCut());
       return;
     }
-    if (kerfBlocker || fileBlocker) {
-      setCamMsg(`Export blocked: ${kerfBlocker ?? fileBlocker}`);
+    if (fileKerfBlocker || fileBlocker) {
+      setCamMsg(`Export blocked: ${fileKerfBlocker ?? fileBlocker}`);
       return;
     }
     const cutDoc: CadDocument = { ...doc, entities: doc.entities.filter((e) => ids.has(e.id)) };
@@ -514,6 +563,8 @@ export const CamStudioDialog: React.FC<CamStudioDialogProps> = ({
       );
       return;
     }
+    const exactNote =
+      plan.exactFitIds.length > 0 ? ` ${plan.exactFitIds.length} outline(s) with a slot, notch or hole exactly the cutter width are cut as an exact fit.` : '';
     const smallNote =
       res.collapsedIds.length > 0
         ? ` ${res.collapsedIds.length} outline(s) are narrower than the cutter and get no toolpath — they are left out of the cut. Use a smaller cutter for them${
@@ -532,7 +583,7 @@ export const CamStudioDialog: React.FC<CamStudioDialogProps> = ({
               ? `Removed ${plan.replacedKerfIds.length} earlier kerf path(s) — no outline in scope fits the ${width} ${units} cutter.${smallNote}`
               : `Kerf toolpaths ready on layer ${CAM_KERF_LAYER}: ${res.outerCompensated} outer and ${res.innerCompensated} hole(s)${
                   plan.replacedKerfIds.length > 0 ? `, ${plan.replacedKerfIds.length} earlier path(s) replaced` : ''
-                }. Step 4 now cuts these paths.${smallNote}`
+                }. Step 4 now cuts these paths.${exactNote}${smallNote}`
             : 'Kerf offset blocked (active TRACE protection or drawing unchanged).',
         );
       },
@@ -650,9 +701,7 @@ export const CamStudioDialog: React.FC<CamStudioDialogProps> = ({
               {kerfCount > 0 ? (
                 <>
                   {' '}· <strong>{kerfCount}</strong> cut on their kerf toolpath (layer {CAM_KERF_LAYER})
-                  {kerfCount + tooSmall.drill.length + tooSmall.skip.length < partIds.length ? (
-                    <>, {partIds.length - kerfCount - tooSmall.drill.length - tooSmall.skip.length} on the line</>
-                  ) : null}
+                  {onLineCount > 0 ? <>, {onLineCount} on the line</> : null}
                 </>
               ) : staleKerf.length === 0 && !kerfMode ? (
                 <> · cut on the line (no kerf toolpaths yet — step 3)</>
@@ -663,6 +712,14 @@ export const CamStudioDialog: React.FC<CamStudioDialogProps> = ({
                   {' '}
                   {kerfBlocker}
                 </strong>
+              )}
+              {interference.length > 0 && onSelectEntities && (
+                <>
+                  {' '}
+                  <button type="button" className="mini-btn" data-testid="cam-show-interference" onClick={() => showOnCanvas(interference)}>
+                    Show them on the canvas
+                  </button>
+                </>
               )}
               {tooSmall.drill.length > 0 && <> {tooSmall.drill.length} round hole(s) exactly the bit size are drilled ({camDrill}).</>}
               {tooSmall.skip.length > 0 && (
@@ -871,6 +928,22 @@ export const CamStudioDialog: React.FC<CamStudioDialogProps> = ({
                   )}
                 </div>
               )}
+              {onTheLine && !gcodeBlocker && (
+                <div data-testid="cam-online-warning" style={{ ...hint, color: 'var(--amber)', display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+                  <strong>⚠ No kerf toolpaths: the bit would {onTheLineMsg}.</strong>
+                  <button
+                    type="button"
+                    className="mini-btn"
+                    data-testid="cam-make-kerf-for-bit"
+                    onClick={() => {
+                      setCutter('tool');
+                      applyKerf(toolDiaDoc);
+                    }}
+                  >
+                    Make Ø{toolDiaDoc} {units} kerf toolpaths
+                  </button>
+                </div>
+              )}
               <div style={btnRow}>
                 <button type="button" className="mini-btn" data-testid="cam-simulate" onClick={simulate}>
                   Simulate Toolpath
@@ -1003,21 +1076,8 @@ export const CamStudioDialog: React.FC<CamStudioDialogProps> = ({
                 type="button"
                 className="mini-btn"
                 onClick={() => {
-                  let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
-                  for (const id of partIds) {
-                    const ent = doc.entities.find((e) => e.id === id);
-                    if (!ent) continue;
-                    const bb = entityBBox(ent, doc);
-                    if (!isBBoxValid(bb)) continue;
-                    minX = Math.min(minX, bb.minX);
-                    minY = Math.min(minY, bb.minY);
-                    maxX = Math.max(maxX, bb.maxX);
-                    maxY = Math.max(maxY, bb.maxY);
-                  }
-                  if (!Number.isFinite(minX)) return;
-                  const pad = Math.max(maxX - minX, maxY - minY) * 0.08;
                   onClose();
-                  onZoomWindow(pt(minX - pad, minY - pad), pt(maxX + pad, maxY + pad));
+                  zoomTo(partIds);
                 }}
               >
                 Close &amp; show parts

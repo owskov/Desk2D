@@ -868,6 +868,11 @@ function plural(n: number, one: string, many = `${one}s`): string {
   return `${n} ${n === 1 ? one : many}`;
 }
 
+/** Why loose-line loops were left unjoined (another line ends on them: a shared edge between parts, or a divider). */
+export function GEOMETRY_DOCTOR_BRANCH_NOTE(n: number): string {
+  return `Left ${plural(n, 'loop')} of loose lines unjoined because another line ends on ${n === 1 ? 'it' : 'them'} (a shared edge between two parts, or a divider / score line) – draw each part as its own closed outline (RECTANG or PLINE), or delete the divider, then run Geometry Doctor again.`;
+}
+
 /** Human-readable Geometry Doctor summary that lists only what actually changed. */
 export function formatGeometryDoctorSummary(r: Omit<GeometryDoctorReport, 'doc' | 'summary'>): string {
   const parts: string[] = [];
@@ -884,7 +889,7 @@ export function formatGeometryDoctorSummary(r: Omit<GeometryDoctorReport, 'doc' 
   const branched = r.outlinesBranched ?? 0;
   const branchNote =
     branched > 0
-      ? ` Left ${plural(branched, 'loop')} of loose lines unjoined because parts share a common edge – draw each part as its own closed outline (e.g. with RECTANG or PLINE) so they are cut separately.`
+      ? ` ${GEOMETRY_DOCTOR_BRANCH_NOTE(branched)}`
       : '';
   return `Geometry Doctor: ${fixes}. ${open === 0 ? 'No open endpoints remain.' : `${plural(open, 'open endpoint')} remain (join or close them before cutting).`}${branchNote}`;
 }
@@ -1159,20 +1164,45 @@ export function runGeometryDoctor(doc: CadDocument, opts: GeometryDoctorOptions 
       const jr = joinEntities(joinCandidates, gapTol, true);
       // Endpoint nodes shared by more than two segment ends are branch junctions (e.g. two panels drawn with
       // one common cutting edge). Joining through such a node would merge separate parts into one outline,
-      // so chains touching a junction are left as loose lines and reported instead.
-      const ends: Point2D[] = [];
-      const endsById = new Map<string, Point2D[]>();
-      for (const e of joinCandidates) {
-        let pts: Point2D[] = [];
-        if (e.type === 'line') pts = [e.p1, e.p2];
-        else if (e.type === 'arc') {
+      // so chains touching a junction are left as loose lines and reported instead. EVERY visible loose
+      // segment counts here — also one on a locked layer or outside the selection (it still divides the loop).
+      const endsOf = (e: CadEntity): Point2D[] => {
+        if (e.type === 'line') return [e.p1, e.p2];
+        if (e.type === 'arc') {
           const ae = arcEndpoints(e);
-          pts = [ae.start, ae.end];
-        } else if (e.type === 'polyline' && e.vertices.length >= 2) pts = [e.vertices[0], e.vertices[e.vertices.length - 1]];
+          return [ae.start, ae.end];
+        }
+        if (e.type === 'polyline' && !e.closed && e.vertices.length >= 2) return [e.vertices[0], e.vertices[e.vertices.length - 1]];
+        return [];
+      };
+      const probes = working.entities.filter(
+        (e) => isEntityVisible(e, working) && (e.type === 'line' || e.type === 'arc' || (e.type === 'polyline' && !e.closed)),
+      );
+      const endsById = new Map<string, Point2D[]>();
+      const allEnds: Array<{ p: Point2D; id: string }> = [];
+      // Spatial hash on a gapTol grid: degree lookups stay O(1) on large imports
+      const cell = Math.max(gapTol, 1e-9);
+      const grid = new Map<string, Point2D[]>();
+      const key = (ix: number, iy: number) => `${ix},${iy}`;
+      for (const e of probes) {
+        const pts = endsOf(e);
         endsById.set(e.id, pts);
-        ends.push(...pts);
+        for (const p of pts) {
+          allEnds.push({ p, id: e.id });
+          const k = key(Math.floor(p.x / cell), Math.floor(p.y / cell));
+          const bucket = grid.get(k);
+          if (bucket) bucket.push(p);
+          else grid.set(k, [p]);
+        }
       }
-      const degreeAt = (p: Point2D) => ends.reduce((n, q) => (dist(p, q) <= gapTol ? n + 1 : n), 0);
+      const degreeAt = (p: Point2D) => {
+        const ix = Math.floor(p.x / cell);
+        const iy = Math.floor(p.y / cell);
+        let n = 0;
+        for (let dx = -1; dx <= 1; dx++)
+          for (let dy = -1; dy <= 1; dy++) for (const q of grid.get(key(ix + dx, iy + dy)) ?? []) if (dist(p, q) <= gapTol) n++;
+        return n;
+      };
       const touchesJunction = (ids: Set<string>) =>
         [...ids].some((id) => (endsById.get(id) ?? []).some((p) => degreeAt(p) > 2));
       const closedChains = jr.joined
@@ -1181,12 +1211,16 @@ export function runGeometryDoctor(doc: CadDocument, opts: GeometryDoctorOptions 
       // A divider whose end lands mid-edge (T-junction, e.g. after collinear edges were merged) splits the loop too
       const dividedBy = (c: { pl: PolylineEntity; ids: Set<string> }) => {
         const ring = samplePolyline(c.pl.vertices, true);
-        return joinCandidates.some(
-          (e) =>
-            !c.ids.has(e.id) &&
-            (endsById.get(e.id) ?? []).some((p) =>
-              ring.some((a, k) => distPointToSegment(p, a, ring[(k + 1) % ring.length]) <= gapTol),
-            ),
+        let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+        for (const q of ring) {
+          minX = Math.min(minX, q.x); maxX = Math.max(maxX, q.x);
+          minY = Math.min(minY, q.y); maxY = Math.max(maxY, q.y);
+        }
+        return allEnds.some(
+          ({ p, id }) =>
+            !c.ids.has(id) &&
+            p.x >= minX - gapTol && p.x <= maxX + gapTol && p.y >= minY - gapTol && p.y <= maxY + gapTol &&
+            ring.some((a, k) => distPointToSegment(p, a, ring[(k + 1) % ring.length]) <= gapTol),
         );
       };
       const chains = closedChains.filter((c) => !touchesJunction(c.ids) && !dividedBy(c));

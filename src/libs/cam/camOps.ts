@@ -198,7 +198,8 @@ function ringEdgesIntersect(a: readonly Point2D[], b: readonly Point2D[]): boole
   return false;
 }
 
-function ringStrictlyInside(inner: readonly Point2D[], outer: readonly Point2D[]): boolean {
+/** Strict part-in-part containment (no edge crossings or touching): the ONE rule CAM and the cut list share. */
+export function ringStrictlyInside(inner: readonly Point2D[], outer: readonly Point2D[]): boolean {
   if (inner.length < 3 || outer.length < 3) return false;
   // A contour that crosses or touches the outer boundary is NOT a strict interior hole!
   if (ringEdgesIntersect(inner, outer)) return false;
@@ -374,6 +375,65 @@ export function findKerfPathsFor(doc: CadDocument, sourceIds: readonly string[])
   return out;
 }
 
+/**
+ * Parts whose kerf toolpath runs closer than the cutter radius to ANOTHER outline: the cutter would cut into
+ * that neighbour (e.g. two panels drawn edge to edge, or parts nested with less spacing than the cutter).
+ * Returns the source outline ids of both sides of every clash.
+ */
+export function findCutterInterference(doc: CadDocument, sourceIds: readonly string[]): string[] {
+  const info = getKerfPaths(doc);
+  const depths = getContourDepths(doc);
+  const tol = camChordTol(doc);
+  const byId = new Map(doc.entities.map((e) => [e.id, e]));
+  const rings = new Map<string, { ring: Point2D[]; minX: number; minY: number; maxX: number; maxY: number }>();
+  const ringOf = (id: string) => {
+    if (rings.has(id)) return rings.get(id)!;
+    const e = byId.get(id);
+    const ring = e ? camClosedRing(e, tol) : null;
+    if (!ring) return null;
+    const bb = bboxFromPoints(ring);
+    const r = { ring, minX: bb.minX, minY: bb.minY, maxX: bb.maxX, maxY: bb.maxY };
+    rings.set(id, r);
+    return r;
+  };
+  const ringDist = (a: Point2D[], b: Point2D[], limit: number) => {
+    let best = Infinity;
+    for (let i = 0; i < a.length; i++) {
+      const a1 = a[i], a2 = a[(i + 1) % a.length];
+      for (let j = 0; j < b.length; j++) {
+        const b1 = b[j], b2 = b[(j + 1) % b.length];
+        if (segmentsIntersectInclusive(a1, a2, b1, b2)) return 0;
+        const d = Math.min(distPointToSegment(a1, b1, b2), distPointToSegment(b1, a1, a2));
+        if (d < best) {
+          best = d;
+          if (best < limit) return best;
+        }
+      }
+    }
+    return best;
+  };
+  const clash = new Set<string>();
+  const others = [...depths.keys()];
+  for (const id of sourceIds) {
+    const k = info.get(id);
+    if (!k?.fresh) continue;
+    const path = ringOf(k.kerfId);
+    if (!path) continue;
+    const r = k.width / 2;
+    const limit = r - Math.max(r * 1e-3, 1e-6);
+    for (const other of others) {
+      if (other === id) continue;
+      const o = ringOf(other);
+      if (!o || o.maxX < path.minX - r || o.minX > path.maxX + r || o.maxY < path.minY - r || o.minY > path.maxY + r) continue;
+      if (ringDist(path.ring, o.ring, limit) < limit) {
+        clash.add(id);
+        clash.add(other);
+      }
+    }
+  }
+  return [...clash];
+}
+
 // ============================================================================
 // FR-037: Kerf & Tool Diameter Compensation (KERFCOMP)
 // ============================================================================
@@ -517,6 +577,9 @@ export function applyKerfCompensation(
   };
 }
 
+/** Relative clearance used to toolpath a slot / notch / hole that is exactly the cutter width. */
+export const EXACT_FIT_CLEARANCE = 1e-4;
+
 /** A kerf run that writes toolpaths to {@link CAM_KERF_LAYER} and replaces earlier kerf paths of the same outlines. */
 export interface KerfToolpathPlan {
   result: KerfCompResult;
@@ -524,7 +587,7 @@ export interface KerfToolpathPlan {
   sourceIds: string[];
   /** Earlier kerf toolpaths of these outlines that the run replaces (re-running never stacks offsets). */
   replacedKerfIds: string[];
-  /** Outlines with a slot, notch or hole exactly the cutter width: offset at 99.5 % of the width so the part is still cut. */
+  /** Outlines with a slot, notch or hole exactly the cutter width: offset at 99.99 % of the width so the part is still cut. */
   exactFitIds: string[];
 }
 
@@ -537,10 +600,11 @@ export function planKerfToolpaths(doc: CadDocument, requestedIds: readonly strin
   const replacedKerfIds = doc.entities.filter((e) => e.camKerf && srcSet.has(e.camKerf.sourceId)).map((e) => e.id);
   const result = applyKerfCompensation(doc, sourceIds, { kerfWidth, keepOriginal: true, targetLayer: CAM_KERF_LAYER });
   // A slot, notch or hole exactly the cutter width makes the offset touch itself (zero-width) and the whole
-  // outline would be dropped. The cutter does fit, so retry those outlines a hair narrower (0.5 %).
+  // outline would be dropped. The cutter does fit, so retry those outlines a hair narrower (0.01 %, far below
+  // machine resolution: a 6 mm bit is offset 0.0003 mm less) — a feature even 0.1 % narrower is still rejected.
   const exactFitIds: string[] = [];
   if (result.collapsedIds.length > 0) {
-    const retry = applyKerfCompensation(doc, result.collapsedIds, { kerfWidth: kerfWidth * 0.995, keepOriginal: true, targetLayer: CAM_KERF_LAYER });
+    const retry = applyKerfCompensation(doc, result.collapsedIds, { kerfWidth: kerfWidth * (1 - EXACT_FIT_CLEARANCE), keepOriginal: true, targetLayer: CAM_KERF_LAYER });
     if (retry.createdEntities.length > 0) {
       const fitted = new Set(retry.sourceIdsOfCreated);
       exactFitIds.push(...fitted);
@@ -582,8 +646,9 @@ export function applyKerfToolpathPlan(doc: CadDocument, plan: KerfToolpathPlan):
   const hasLayer = doc.layers.some((l) => l.name.toUpperCase() === CAM_KERF_LAYER);
   return {
     ...doc,
+    // A hidden / frozen CAM_KERF layer would silently ignore the new toolpaths: an explicit kerf run shows it again
     layers: hasLayer
-      ? doc.layers
+      ? doc.layers.map((l) => (l.name.toUpperCase() === CAM_KERF_LAYER && (!l.visible || l.frozen) ? { ...l, visible: true, frozen: false } : l))
       : [
           ...doc.layers,
           {

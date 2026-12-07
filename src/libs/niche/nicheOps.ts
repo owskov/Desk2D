@@ -33,6 +33,7 @@ import {
   WirePinRef,
 } from '@core/index';
 import { exportDocumentToSvg } from '@export/index';
+import { ringStrictlyInside } from '@cam/index';
 
 function csvSafeCell(v: unknown): string {
   let s = String(v ?? '');
@@ -124,8 +125,8 @@ function contourOf(e: CadEntity): CutContour | null {
 function contourInside(inner: CutContour, outer: CutContour): boolean {
   if (inner.area >= outer.area) return false;
   if (inner.minX < outer.minX || inner.maxX > outer.maxX || inner.minY < outer.minY || inner.maxY > outer.maxY) return false;
-  // Every sampled point of the inner ring must lie inside the outer ring
-  return inner.ring.every((p) => pointInPolygon(p, outer.ring));
+  // Same strict rule as the CAM contour tree (no edge crossings), so cut list and G-code agree on part vs hole
+  return ringStrictlyInside(inner.ring, outer.ring);
 }
 
 function isOpenOutline(e: CadEntity): boolean {

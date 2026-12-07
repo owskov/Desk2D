@@ -6,6 +6,7 @@ import {
   CAM_KERF_LAYER,
   expandPartsWithHoles,
   exportDocumentToGcode,
+  findCutterInterference,
   findKerfPathsFor,
   getContourDepths,
   getKerfPaths,
@@ -576,7 +577,7 @@ describe('CNC / CAM council round 5 regressions', () => {
     const rep = runGeometryDoctor({ ...doc, entities: ls }, { gapTolerance: 0.05, autoFix: true });
     expect(rep.outlinesJoined).toBe(0);
     expect(rep.doc.entities.some((e) => e.type === 'polyline' && e.closed)).toBe(false);
-    expect(rep.summary).toContain('share a common edge');
+    expect(rep.summary).toContain('shared edge between two parts');
   });
 
   it('KERFCOMP cuts a part with a notch exactly the bit width instead of dropping the part', () => {
@@ -618,6 +619,73 @@ describe('CNC / CAM council round 5 regressions', () => {
     const d1 = r1.docPatch!(d);
     const s0 = startCommand('DOGBONE', d1, r1.selection as Set<string>);
     expect(s0.nextState?.entityIds).toEqual([plate.id]);
+  });
+});
+
+describe('CNC / CAM council round 6 regressions', () => {
+  const withLockedLayer = (doc: CadDocument): CadDocument => ({ ...doc, layers: [...doc.layers, { ...doc.layers[0], name: 'LOCKED', locked: true }] });
+  const kerf = (d: CadDocument, w: string, sel = new Set<string>()) => handleCommandInput(startCommand('KERFCOMP', d, sel).nextState!, w, d, null, 2);
+
+  it('DOGBONE never edits an outline on a locked layer and says how to proceed', () => {
+    const doc = withLockedLayer(createBlankDocument('d', 'mm'));
+    const plate = rect(doc, 0, 0, 200, 100);
+    const pocket = { ...rect(doc, 50, 30, 60, 40), layer: 'LOCKED' };
+    const d = { ...doc, entities: [plate, pocket] };
+    const only = startCommand('DOGBONE', d, new Set([pocket.id]));
+    expect(only.nextState).toBeNull();
+    expect(only.logs?.[0]).toContain('locked layer');
+    const both = startCommand('DOGBONE', d, new Set([plate.id, pocket.id]));
+    expect(both.nextState?.entityIds).toEqual([plate.id]);
+    expect(both.logs?.[0]).toContain('locked layer');
+  });
+
+  it('an exact-fit notch keeps the part true to size; a notch narrower than the bit is still rejected', () => {
+    const doc = createBlankDocument('d', 'mm');
+    const plate = poly(doc, [[0, 0], [200, 0], [200, 100], [96, 100], [96, 80], [90, 80], [90, 100], [0, 100]]);
+    const d = { ...doc, entities: [plate] };
+    const d1 = kerf(d, '6').docPatch!(d);
+    const path = d1.entities.find((e) => e.camKerf) as PolylineEntity;
+    const xs = path.vertices.map((v) => v.x);
+    expect(Math.max(...xs) - Math.min(...xs)).toBeCloseTo(206, 2); // within 0.005 mm (exact-fit clearance is 0.0006 mm)
+    const narrow = poly(doc, [[0, 0], [200, 0], [200, 100], [95.98, 100], [95.98, 80], [90, 80], [90, 100], [0, 100]]);
+    const r = kerf({ ...doc, entities: [narrow] }, '6');
+    expect(r.logs?.[0]).toContain('narrower than');
+  });
+
+  it('GEOMDOCTOR sees a divider on a locked layer or outside the selection and does not merge across it', () => {
+    const doc = withLockedLayer(createBlankDocument('d', 'mm'));
+    const perim = [line(doc, 0, 0, 200, 0), line(doc, 200, 0, 200, 60), line(doc, 200, 60, 0, 60), line(doc, 0, 60, 0, 0)];
+    const lockedDivider = { ...line(doc, 100, 0, 100, 60), layer: 'LOCKED' };
+    const r1 = runGeometryDoctor({ ...doc, entities: [...perim, lockedDivider] }, { gapTolerance: 0.05, autoFix: true });
+    expect(r1.outlinesJoined).toBe(0);
+    const divider = line(doc, 100, 0, 100, 60);
+    const d2 = { ...doc, entities: [...perim, divider] };
+    const s0 = startCommand('GEOMDOCTOR', d2, new Set(perim.map((l) => l.id)));
+    expect(s0.nextState).toBeNull();
+    expect(s0.logs?.[0]).toContain('shared edge between two parts');
+  });
+
+  it('CUTLIST and CAM agree: a rectangle bridging the opening of a U-shaped panel is a separate panel', () => {
+    const doc = createBlankDocument('d', 'mm');
+    const u = poly(doc, [[0, 0], [100, 0], [100, 100], [70, 100], [70, 30], [30, 30], [30, 100], [0, 100]]);
+    const bridge = rect(doc, 10, 60, 80, 20);
+    const d = { ...doc, entities: [u, bridge] };
+    expect(getContourDepths(d).get(bridge.id)).toBe(0);
+    const rep = generateWoodworkingCutList(d);
+    expect(rep.rows.map((r) => r.entityId).sort()).toEqual([u.id, bridge.id].sort());
+  });
+
+  it('finds kerf toolpaths that would cut into a neighbouring part', () => {
+    const doc = createBlankDocument('d', 'mm');
+    const a = rect(doc, 0, 0, 100, 60);
+    const b = rect(doc, 100, 0, 100, 60);
+    const c = rect(doc, 300, 0, 100, 60);
+    const d = { ...doc, entities: [a, b, c] };
+    const d1 = kerf(d, '6').docPatch!(d);
+    expect(findCutterInterference(d1, [a.id, b.id, c.id]).sort()).toEqual([a.id, b.id].sort());
+    const apart = { ...doc, entities: [a, { ...b, vertices: b.vertices.map((v) => ({ x: v.x + 6, y: v.y })) }] };
+    const d2 = kerf(apart, '6').docPatch!(apart);
+    expect(findCutterInterference(d2, [a.id, b.id])).toEqual([]);
   });
 });
 
