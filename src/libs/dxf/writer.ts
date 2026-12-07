@@ -2076,8 +2076,7 @@ export function writeDxf(doc: CadDocument, options?: { version?: DxfExportVersio
     layoutSpecs.push(spec);
     extraPaperBlocks.push(spec);
   }
-  const primaryLayoutHandle =
-    layoutSpecs.find((s) => s.layoutIdx === primaryLayoutIdx)?.layoutHandle ?? b.nextHandle();
+  const primaryLayoutHandle = layoutSpecs.find((s) => s.layoutIdx === primaryLayoutIdx)?.layoutHandle;
 
   // Deduplicate dimension styles (active doc.dimStyle takes precedence for its name)
   const dimStyleMap = new Map<string, DimStyle>();
@@ -2459,7 +2458,7 @@ export function writeDxf(doc: CadDocument, options?: { version?: DxfExportVersio
     b.pair(100, 'AcDbSymbolTableRecord');
     b.pair(100, 'AcDbBlockTableRecord');
     b.pair(2, specialBlk);
-    b.pair(340, lytH);
+    if (lytH) b.pair(340, lytH);
   }
   for (const ep of extraPaperBlocks) {
     b.pair(0, 'BLOCK_RECORD');

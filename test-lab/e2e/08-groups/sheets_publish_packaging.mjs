@@ -367,11 +367,26 @@ export default {
         assert(combinedText.includes('/OCProperties') && combinedText.includes('Detail A4') && !combinedText.includes('UNTITLED DRAWING'),
           'Sheet Set PDF lost layers or used an unexpected sheet title');
         await projNo.fill('PRJ-007');
-        await page.getByRole('textbox', { name: 'Index print scale (1:N)' }).fill('50');
-        await page.getByRole('textbox', { name: 'Index text on paper (mm)' }).fill('3');
+        const indexScale = page.getByRole('textbox', { name: 'Index print scale (1:N)' });
+        const textHeight = page.getByRole('textbox', { name: 'Index text on paper (mm)' });
+        const placeIndex = page.getByRole('button', { name: /^Place Index Table on Canvas/ });
+        await indexScale.fill('50');
+        await textHeight.fill('1,25.5');
+        assert(await textHeight.getAttribute('aria-invalid') === 'true', 'Malformed text height was not flagged');
+        await placeIndex.click();
+        assert(await textHeight.isVisible() && (await textHeight.evaluate((input) => input === document.activeElement)),
+          'Invalid text height must keep the dialog open and focus the field');
+        await textHeight.fill('1e308');
+        assert(await placeIndex.isDisabled(), 'An out-of-range text height is allowed to start placement');
+        assert(await page.getByRole('alert').getByText(/text height between 0.1 and 100 mm/).isVisible(), 'The text-height range is not visible');
+        await textHeight.fill('3');
+        await indexScale.fill('100001');
+        assert(await placeIndex.isDisabled(), 'An out-of-range print scale is allowed to start placement');
+        assert(await page.getByRole('alert').getByText(/scale between 0.01 and 100,000/).isVisible(), 'The print-scale range is not visible');
+        await indexScale.fill('50');
         await page.getByText('Include colour profile and document details for archiving').click();
         assert(await page.getByText('PDF/A certification requires a separate check.').isVisible(), 'Archive option implies PDF/A certification');
-        await page.locator('.modal-card button', { hasText: /Place Index Table on Canvas/ }).click();
+        await placeIndex.click();
         await page.waitForFunction(() => !document.querySelector('.modal-card'), null, { timeout: 3000 });
         const s = await summary();
         assert(s.activeCommand?.name === 'PLACEENTS' && s.activeSpace === 'model', `Index placement not started in Model: ${JSON.stringify({ c: s.activeCommand?.name, sp: s.activeSpace })}`);
@@ -577,6 +592,24 @@ export default {
         const [corePdf] = await withDownloads(1, () => page.getByRole('button', { name: 'Download Vector PDF' }).click());
         assert(corePdf.bytes.toString('latin1').startsWith('%PDF'), 'Core PLOT did not export a PDF');
         return 'No drawing sheets added; Publish exported one PDF page, Sheet Set shows Model, and core PLOT exported a PDF';
+      });
+
+      await recordStep('A model-only DXF keeps its geometry without a broken paper-space reference', 'Output › DWG + DXF › reopen DXF', 'File content and visible result', async () => {
+        await clickCmd('Output', 'DWGOUTMODERN');
+        const files = await withDownloads(2, () => page.getByTestId('package-run').click());
+        const dxf = files.find((file) => file.name.endsWith('.dxf'));
+        assert(dxf, 'Companion DXF missing');
+        const paperSpace = dxf.bytes.toString('latin1').match(/^2\r?\n\*Paper_Space\r?\n([\s\S]*?)^0\r?$/m)?.[1];
+        assert(paperSpace !== undefined && !/^340\r?$/m.test(paperSpace), 'Model-only DXF has an unexpected paper-space layout pointer');
+        await closeModal();
+        await page.getByTestId('file-open-input').setInputFiles({ name: 'Reopened model detail.dxf', mimeType: 'application/dxf', buffer: dxf.bytes });
+        await page.waitForFunction(() => JSON.parse(window.__DESK2D_TEST__.serializeActiveProject()).document.name === 'Reopened model detail', null, { timeout: 5000 });
+        const reopened = await getActiveDoc(page);
+        assert(reopened.layouts.length === 0 && reopened.entities.some((entity) => entity.type === 'line'), 'DXF round trip changed the model-only drawing');
+        await clickCmd('Output', 'PAGESETUP');
+        assert(await page.getByRole('button', { name: 'Add a sheet →' }).isVisible(), 'Reopening the model-only DXF created a drawing sheet');
+        await closeModal();
+        return 'Downloaded DXF has an unlinked paper-space block and reopens with its line and zero sheets';
       });
 
       await recordStep('Danish labels in the sheet and CAD styles dialogs', 'Danish UI › Sheet commands', 'Visible localization', async () => {

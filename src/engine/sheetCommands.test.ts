@@ -29,6 +29,7 @@ import {
 } from '@core/paperSheet';
 import { parseDwg } from '@dwg/index';
 import { parseDxf } from '@dxf/parser';
+import { writeDxf } from '@dxf/writer';
 import {
   addDocumentToSheetSet,
   createETransmitPackageWithListing,
@@ -673,6 +674,27 @@ describe('RAPPORT 2.7 — DWGOUTMODERN uses the shared DWG writer and reports th
 });
 
 describe('control film round 2 — model-only imports and sheet scales', () => {
+  it('exports model-only DXF without a paper-space layout pointer and retains real layout links', () => {
+    const raw = '0\nSECTION\n2\nENTITIES\n0\nLINE\n8\n0\n10\n0\n20\n0\n11\n10\n21\n10\n0\nENDSEC\n0\nEOF\n';
+    const records = (dxf: string) => dxf.replace(/\r\n/g, '\n').split('\n0\n');
+    const paperSpace = (rows: string[]) => rows.find((row) =>
+      row.startsWith('BLOCK_RECORD\n') && /\n2\n\*Paper_Space(?:\n|$)/.test(row),
+    );
+
+    const exported = writeDxf(parseDxf(raw, 'Model only.dxf'));
+    const modelPaperSpace = paperSpace(records(exported));
+    expect(modelPaperSpace).toBeDefined();
+    expect(modelPaperSpace).not.toMatch(/\n340\n/);
+    const reopened = parseDxf(exported);
+    expect(reopened.layouts).toEqual([]);
+    expect(reopened.entities.map((entity) => entity.type)).toEqual(['line']);
+
+    const withSheets = records(writeDxf(docWithViewports(1)));
+    const handle = /\n340\n([^\n]+)/.exec(paperSpace(withSheets) ?? '')?.[1];
+    expect(handle).toBeDefined();
+    expect(withSheets.some((row) => row.startsWith(`LAYOUT\n5\n${handle}\n`))).toBe(true);
+  });
+
   it('keeps a model-only DXF free of persistent sheets and gives the sheet set one live model page', () => {
     const dxf = '0\nSECTION\n2\nENTITIES\n0\nLINE\n8\n0\n10\n0\n20\n0\n11\n10\n21\n10\n0\nENDSEC\n0\nEOF\n';
     const doc = parseDxf(dxf, 'Detail.dxf');

@@ -156,6 +156,8 @@ const PartSvgPreview: React.FC<{ block: BlockDefinition }> = ({ block }) => {
 
 /** Sheet Set drafts per drawing id (session only) — survives closing/reopening the studio. */
 const SHEET_SET_DRAFTS = new Map<string, { project: SheetSetProject; doc: CadDocument }>();
+const INDEX_SCALE_RANGE = { min: 0.01, max: 100000 };
+const INDEX_TEXT_MM_RANGE = { min: 0.1, max: 100 };
 
 export const V5StudioDialog: React.FC<V5StudioDialogProps> = ({
   doc,
@@ -353,6 +355,8 @@ export const V5StudioDialog: React.FC<V5StudioDialogProps> = ({
     return sheet?.viewports?.find((viewport) => viewport.scale > 0)?.scale || sheet?.scale || 1;
   });
   const [indexTextMm, setIndexTextMm] = useState(2.5);
+  const validIndexScale = indexScale >= INDEX_SCALE_RANGE.min && indexScale <= INDEX_SCALE_RANGE.max;
+  const validIndexText = indexTextMm >= INDEX_TEXT_MM_RANGE.min && indexTextMm <= INDEX_TEXT_MM_RANGE.max;
 
   // --- GAP-11: Data Link state ---
   const existingTables = useMemo(
@@ -834,11 +838,13 @@ export const V5StudioDialog: React.FC<V5StudioDialogProps> = ({
               <div className="grid-2">
                 <label>
                   {tss('Index print scale (1:N)', 'Arkliste: printmålestok (1:N)')}
-                  <NumberInput min={0.01} max={100000} step="any" value={indexScale} onChange={(e) => setIndexScale(Number(e.target.value))} />
+                  <NumberInput {...INDEX_SCALE_RANGE} step="any" value={indexScale} onChange={(e) => setIndexScale(Number(e.target.value))} />
+                  {!validIndexScale && <span role="alert">{tss('Enter a scale between 0.01 and 100,000.', 'Indtast en målestok mellem 0,01 og 100.000.')}</span>}
                 </label>
                 <label>
                   {tss('Index text on paper (mm)', 'Arkliste: teksthøjde på papir (mm)')}
-                  <NumberInput min={0.1} max={100} step={0.1} value={indexTextMm} onChange={(e) => setIndexTextMm(Number(e.target.value))} />
+                  <NumberInput {...INDEX_TEXT_MM_RANGE} step={0.1} value={indexTextMm} onChange={(e) => setIndexTextMm(Number(e.target.value))} />
+                  {!validIndexText && <span role="alert">{tss('Enter a text height between 0.1 and 100 mm.', 'Indtast en teksthøjde mellem 0,1 og 100 mm.')}</span>}
                 </label>
                 <p className="prop-hint span-2" style={{ margin: 0 }}>
                   {tss('Use the print scale of the viewport where the index will appear.', 'Brug printmålestokken for den viewport, hvor arklisten skal vises.')}
@@ -1074,7 +1080,8 @@ export const V5StudioDialog: React.FC<V5StudioDialogProps> = ({
               <button
                 type="button"
                 className="btn-secondary"
-                disabled={sheetSet.sheets.length === 0 || !Number.isFinite(indexScale) || indexScale <= 0 || !Number.isFinite(indexTextMm) || indexTextMm <= 0}
+                data-commit=""
+                disabled={sheetSet.sheets.length === 0 || !validIndexScale || !validIndexText}
                 title={tss('Close this window and click where the sheet list table should go (switches to Model Space). Your sheet set is kept.', 'Luk vinduet og klik, hvor arklisten skal stå (skifter til Model). Dit tegningssæt bliver gemt.')}
                 onClick={() => {
                   const anchor = pt(0, 0);
