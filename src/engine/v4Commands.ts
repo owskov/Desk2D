@@ -21,7 +21,6 @@ import {
   parseNumberExpr,
   pickBestEntity,
   refreshLiveWorksheet,
-  renameAnonymousBlocks,
   resolveDimensionCollisions,
   restoreFilletOrChamferCorner,
   selectByLayer,
@@ -425,22 +424,6 @@ export function tryStartV4Command(
         },
       };
 
-    // --- FR-025/026: Visual Dynamic Block Editor ---
-    case 'DYNBLOCKEDITOR':
-      return { nextState: null, openDialog: 'v4Studio', dialogTab: 'dynblock', logs: ['DYNBLOCKEDITOR: Opened Visual Dynamic Block Authoring Studio.'] };
-
-    // --- FR-027: Rename Anonymous Blocks ---
-    case 'RENAMEANONBLOCKS': {
-      const res = renameAnonymousBlocks(doc);
-      const count = Object.keys(res.renamedMap).length;
-      return {
-        nextState: null,
-        docPatch: count > 0 ? (d) => renameAnonymousBlocks(d).doc : undefined,
-        pushUndo: count > 0,
-        logs: [count > 0 ? `RENAMEANONBLOCKS: Renamed ${count} anonymous block(s).` : 'RENAMEANONBLOCKS: No anonymous blocks (*U...) found.'],
-      };
-    }
-
     // --- FR-029: Per-Viewport Layer Override ---
     case 'VPLAYER': {
       const layout = doc.layouts.find((l) => l.id === doc.activeSpace);
@@ -478,7 +461,7 @@ export function tryStartV4Command(
 
     // --- FR-030/031/033/040/043: Export & Import Actions ---
     case 'DWGOUTMODERN':
-      return { nextState: null, exportAction: 'dwgModern', logs: ['DWGOUTMODERN: Exporting DWG (AC1004 binary + companion AC1015 DXF)...'] };
+      return { nextState: null, exportAction: 'dwgModern', logs: ['DWGOUTMODERN: Exporting DWG (R2000 AC1015 binary + companion AC1015 DXF)...'] };
     case 'SVGIMPORT':
       return { nextState: null, exportAction: 'svgImport', logs: ['SVGIMPORT: Choose a vector .svg file to import into editable 2D CAD geometry...'] };
     case 'SAVEGIT':

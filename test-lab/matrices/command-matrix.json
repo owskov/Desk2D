@@ -5148,7 +5148,7 @@
         "EATTEDIT",
         "BATTMAN"
       ],
-      "label": "Edit Attributes",
+      "label": "Edit Attribute Values",
       "category": "blocks",
       "v1Active": true,
       "v2Active": true,
@@ -7149,7 +7149,7 @@
       "aliases": [
         "DBEDIT"
       ],
-      "label": "Visual Dynamic Block Editor",
+      "label": "Dynamic Block Grips",
       "category": "blocks",
       "v1Active": true,
       "v2Active": true,
@@ -7176,7 +7176,7 @@
       "aliases": [
         "RENANON"
       ],
-      "label": "Rename Anon Blocks",
+      "label": "Name Anonymous Blocks",
       "category": "blocks",
       "v1Active": true,
       "v2Active": true,
