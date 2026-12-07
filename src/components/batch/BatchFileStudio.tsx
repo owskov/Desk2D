@@ -90,6 +90,11 @@ export interface BatchOperation<R> {
   /** Extra per-item details under the preview (e.g. removed objects per category). */
   renderDetails?: (item: BatchItem<R>, api: BatchItemApi) => React.ReactNode;
   buildOutput: (item: BatchItem<R>) => BatchSaveFile | null;
+  /**
+   * Optional: return a short reason when a processed item must NOT be saved (e.g. "text does not fit").
+   * Blocked items are left out of the Save count and named in the banner after Save.
+   */
+  saveBlocker?: (item: BatchItem<R>) => string | null;
   reportFields?: (item: BatchItem<R>) => Record<string, string | number>;
   /** Extra metadata in the JSON report (profile, output settings…). */
   reportMeta?: () => Record<string, unknown>;
@@ -305,7 +310,9 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
   }, [items, filter, search, sortKey, sortDir, columnById, orderIndex]);
 
   const selected = useMemo(() => items.find((it) => it.id === selectedId) ?? null, [items, selectedId]);
-  const summary = useMemo(() => summarizeBatch(items), [items]);
+  const isBlocked = useCallback((it: BatchItem<R>) => Boolean(opRef.current.saveBlocker?.(it)), []);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const summary = useMemo(() => summarizeBatch(items, isBlocked), [items, isBlocked, operation.configKey]);
   const unsaved = summary.saveable > 0 && editRev > lastSaveRev;
 
   // Auto-select the first visible row; keep selection valid while filtering.
@@ -426,7 +433,7 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
         title: operation.title,
         createdAt: new Date().toISOString(),
         ...(operation.reportMeta?.() ?? {}),
-        summary: summarizeBatch(list),
+        summary: summarizeBatch(list, isBlocked),
         items: rows,
       },
       null,
@@ -436,11 +443,16 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
   };
 
   const collectOutputs = (): { files: BatchSaveFile[]; itemIds: string[]; failed: string[] } => {
-    const saveable = items.filter((it) => it.include && (it.status === 'ready' || it.status === 'warning'));
+    const processed = items.filter((it) => it.include && (it.status === 'ready' || it.status === 'warning'));
+    const failed: string[] = [];
+    const saveable = processed.filter((it) => {
+      const reason = operation.saveBlocker?.(it);
+      if (reason) failed.push(`${it.fileName} (${reason})`);
+      return !reason;
+    });
     const names = uniquifyBatchFileNames(saveable.map((it) => buildBatchOutputFileName(it.fileName, naming)));
     const files: BatchSaveFile[] = [];
     const itemIds: string[] = [];
-    const failed: string[] = [];
     saveable.forEach((it, i) => {
       try {
         const out = operation.buildOutput(it);
@@ -500,7 +512,9 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
         text:
           items.length === 0
             ? `Nothing to save yet — click “+ Add Files…” or drop ${operation.acceptLabel} files here.`
-            : 'Nothing to save — every file is excluded, still processing or failed. Tick “Save” on a row or fix the errors first.',
+            : failed.length > 0
+              ? `Nothing to save — ${failed.slice(0, 3).join('; ')}${failed.length > 3 ? ` (+${failed.length - 3} more)` : ''}. Fix those rows (filter “To check”) first.`
+              : 'Nothing to save — every file is excluded, still processing or failed. Tick “Save” on a row or fix the errors first.',
       });
       return;
     }
@@ -1215,7 +1229,15 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
               className="btn-primary"
               data-testid="bfs-save"
               disabled={saving || summary.saveable === 0 || processingCount > 0}
-              title={processingCount > 0 ? 'Wait until all files are processed' : summary.saveable === 0 ? 'Add files first' : 'Write the cleaned files'}
+              title={
+                processingCount > 0
+                  ? 'Wait until all files are processed'
+                  : summary.saveable === 0
+                    ? items.length === 0
+                      ? 'Add files first'
+                      : 'Nothing can be saved yet — check the rows under “To check” / “Errors”'
+                    : 'Write the processed files'
+              }
               onClick={() => void handleSave()}
             >
               {saving ? 'Saving…' : `Save ${summary.saveable} file(s)`}

@@ -248,7 +248,11 @@ export interface BatchSummary {
   saveable: number;
 }
 
-export function summarizeBatch<R>(items: readonly BatchItem<R>[]): BatchSummary {
+/**
+ * @param isBlocked optional operation rule: items it returns `true` for are processed but not saveable
+ *   (e.g. engraving text that does not fit) — they are excluded from `saveable` so the Save count is honest.
+ */
+export function summarizeBatch<R>(items: readonly BatchItem<R>[], isBlocked?: (item: BatchItem<R>) => boolean): BatchSummary {
   const s: BatchSummary = { total: items.length, ready: 0, warning: 0, error: 0, pending: 0, included: 0, reviewed: 0, saveable: 0 };
   for (const it of items) {
     if (it.status === 'ready') s.ready += 1;
@@ -257,7 +261,7 @@ export function summarizeBatch<R>(items: readonly BatchItem<R>[]): BatchSummary 
     else s.pending += 1;
     if (it.include) s.included += 1;
     if (it.reviewed) s.reviewed += 1;
-    if (it.include && (it.status === 'ready' || it.status === 'warning')) s.saveable += 1;
+    if (it.include && (it.status === 'ready' || it.status === 'warning') && !isBlocked?.(it)) s.saveable += 1;
   }
   return s;
 }

@@ -55,6 +55,8 @@ time and yields to the UI between files).
   `item.fields[col.id]` once the user typed something, otherwise `col.value(item)` (e.g. the template result).
   Typing stores the value in `item.fields` and re-processes that one item; ↺ clears it again. ↑/↓ move between
   rows in the same column (like the note). Fields are searched and can go into `reportFields`.
+- `saveBlocker(item)` (optional) returns a short reason when a processed item must not be written (e.g. text does not
+  fit). Blocked items are left out of the Save count and named in the banner after Save.
 - `renderPreview(item, side, api)` and `renderDetails(item, api)` receive `api.setFields(patch)` so an operation
   can store per-file data (e.g. a manual placement dragged in the preview) and re-process the item.
 

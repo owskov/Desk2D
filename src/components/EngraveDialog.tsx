@@ -627,6 +627,11 @@ export function EngraveDialog(props: EngraveDialogProps): React.ReactElement {
         </div>
       );
     },
+    saveBlocker: (item) => {
+      const st = item.result?.plan.status;
+      if (!st || item.result?.plan.fits) return null;
+      return st === 'no-contour' ? 'no closed contour — place it manually' : st === 'empty' ? 'no text' : 'text does not fit — move or shorten it';
+    },
     buildOutput: (item) => {
       const doc = docFor(item);
       const r = item.result;
