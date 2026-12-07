@@ -733,6 +733,9 @@ export function isCommandTextStep(state: ActiveCommandState | null): boolean {
   return state.name === 'ARCTEXT' && state.step === 0 && (state.entityIds?.length ?? 0) > 0;
 }
 
+/** Commands whose verb-first SELECT step is finished by their own input parser (see handleCommandInputInner). */
+const SELECT_STEP_OWNERS: ReadonlySet<string> = new Set(['REGION', 'UNION', 'SUBTRACT', 'INTERSECT', 'SUPERHATCH']);
+
 export function isObjectPickStep(state: ActiveCommandState | null): boolean {
   if (!state || state.pointModifier) return false;
   if (state.mode === 'SELECT') return true;
@@ -4683,7 +4686,10 @@ function handleCommandInputInner(
   if (annotateIn) return annotateIn;
   // Verb-first object picking (mode SELECT, and Power Edit SELECT steps) is always finished by the shared
   // selection handler below, never by a command's own text parser (e.g. TCOUNT would read Enter as options).
-  const inObjectPick = state.mode === 'SELECT' || state.mode === 'SELECT_W' || state.mode === 'SELECT_C';
+  const inGenericObjectPick = state.mode === 'SELECT' || state.mode === 'SELECT_W' || state.mode === 'SELECT_C';
+  // Exception: the region / boolean / SUPERHATCH pick steps own their SELECT step (KEEP toggle, Done builds the result).
+  const ownsSelectStep = SELECT_STEP_OWNERS.has(state.name);
+  const inObjectPick = inGenericObjectPick && !ownsSelectStep;
   if (!inObjectPick && !isPowerEditSelectState(state)) {
     const v3In = tryHandleV3CommandInput(state, rawInput, doc);
     if (v3In) return v3In;
