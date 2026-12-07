@@ -110,18 +110,23 @@ export default {
       await mkdir(dir, { recursive: true });
       await page.screenshot({ path: path.join(dir, `${viewport.width}-${command}.png`) });
     };
-    const assertReadableOutput = async () => {
-      const visible = await page.getByTestId('script-output').evaluate((node) => {
+    const assertReadableOutput = async ({ allLines = false } = {}) => {
+      const { visible, clippedHeight } = await page.getByTestId('script-output').evaluate((node, allLines) => {
         const output = node.getBoundingClientRect();
         const dock = node.closest('.script-dock-body').getBoundingClientRect();
-        const top = Math.max(output.top, dock.top);
-        const bottom = Math.min(output.bottom, dock.bottom);
-        return Array.from(node.children).slice(0, 2).every((line) => {
+        const innerTop = output.top + node.clientTop;
+        const top = Math.max(innerTop, dock.top);
+        const bottom = Math.min(innerTop + node.clientHeight, dock.bottom);
+        const lines = Array.from(node.children);
+        const visible = (allLines ? lines : lines.slice(0, 2)).every((line) => {
           const box = line.getBoundingClientRect();
-          return box.top >= top && box.bottom <= bottom;
+          return box.top >= top - 1 && box.bottom <= bottom + 1;
         });
-      });
-      assert(visible, 'The first two output lines must be visible inside the script dock');
+        return { visible, clippedHeight: node.scrollHeight - node.clientHeight };
+      }, allLines);
+      assert(visible && (!allLines || clippedHeight <= 1), allLines
+        ? `Short output must be visible without scrolling (${clippedHeight}px overflow)`
+        : 'The first two output messages must be visible inside the script dock');
     };
     const selectAt = async (points) => {
       await canvasEsc();
@@ -174,6 +179,8 @@ export default {
         await editor.fill('CIRCLE 10,10 5\nCIRCEL 20,20 5\n');
         await run();
         await waitOut(page, /Line 2: Unknown command "CIRCEL"\. Did you mean CIRCLE/);
+        await assertReadableOutput({ allLines: true });
+        await capture('SCRIPT-error');
         const caret = await editor.evaluate((ta) => ta.value.slice(0, ta.selectionStart).split('\n').length);
         assert(caret === 2, `Cursor must jump to line 2, got ${caret}`);
         await undo(); // the CIRCLE before the error is one undo step
@@ -191,6 +198,8 @@ export default {
         await run();
         await page.waitForSelector('[data-testid="script-run-cmd-NUMMERER"]', { timeout: 3000 });
         assert(/New command ready: NUMMERER — type it in the command line or click Run below/.test(await out(page)), 'LISP must explain the new command');
+        await assertReadableOutput({ allLines: true });
+        await capture('APPLOAD-registered');
         await canvasEsc();
         const before = (await doc(page)).entities.length;
         await page.locator('[data-testid="script-run-cmd-NUMMERER"]').click();

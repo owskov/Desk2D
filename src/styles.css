@@ -6389,12 +6389,12 @@ html, body, #root {
   margin: 0;
 }
 .script-output {
+  flex: 0 0 auto;
   border: 1px solid var(--border);
   border-radius: 4px;
   background: var(--bg-chrome);
   padding: 6px 8px;
-  min-height: 46px;
-  max-height: 140px;
+  max-height: clamp(80px, 13vh, 140px);
   overflow: auto;
   font-family: var(--font-mono);
   font-size: 11.5px;
