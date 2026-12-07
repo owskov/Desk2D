@@ -114,8 +114,14 @@ function geometryOf(e: CadEntity): Record<string, unknown> {
   }
 }
 
-function hiddenLayerNames(doc: CadDocument): Set<string> {
-  return new Set(doc.layers.filter((l) => l.frozen || l.visible === false).map((l) => l.name));
+/** Layers that are off or frozen. Layer names are case-insensitive (DXF), so the set holds UPPER-CASE names. */
+function hiddenLayerNamesUpper(doc: CadDocument): Set<string> {
+  return new Set(doc.layers.filter((l) => l.frozen || l.visible === false).map((l) => l.name.toUpperCase()));
+}
+
+/** Hidden like on the canvas: the object itself is hidden, or its layer (any case) is off or frozen. */
+function isHiddenEntity(e: CadEntity, hiddenUpper: Set<string>): boolean {
+  return e.visible === false || hiddenUpper.has(String(e.layer ?? '').toUpperCase());
 }
 
 /** Build the plain-data view of the drawing that a macro can read (`cad.getEntities()`). */
@@ -123,9 +129,9 @@ export function buildMacroSnapshot(doc: CadDocument, selectedIds: Iterable<strin
   const sel = new Set(selectedIds);
   const entities: MacroEntityData[] = [];
   // What you see is what a macro reads and changes: objects on layers that are off or frozen are left out.
-  const hidden = hiddenLayerNames(doc);
+  const hidden = hiddenLayerNamesUpper(doc);
   for (const e of doc.entities) {
-    if (hidden.has(e.layer)) continue;
+    if (isHiddenEntity(e, hidden)) continue;
     let bbox: MacroEntityData['bbox'] = null;
     try {
       const b = entityBBox(e, doc);
@@ -148,7 +154,7 @@ export function buildMacroSnapshot(doc: CadDocument, selectedIds: Iterable<strin
     units: doc.settings.units,
     currentLayer: doc.currentLayer || '0',
     layers: doc.layers.map((l) => l.name),
-    hiddenLayers: [...hidden],
+    hiddenLayers: doc.layers.filter((l) => l.frozen || l.visible === false).map((l) => l.name),
     entities,
     selectedIds: doc.entities.filter((e) => sel.has(e.id)).map((e) => e.id),
   };
@@ -411,12 +417,12 @@ const __desk2dMacro = (() => {
   const pick = (filter) => {
     const f = filter && typeof filter === 'object' ? filter : {};
     const type = f.type ? apply(strLower, StringC(f.type), []) : null;
-    const lay = f.layer ? StringC(f.layer) : null;
+    const lay = f.layer ? apply(strLower, StringC(f.layer), []) : null; // layer names are case-insensitive
     const sel = f.selected === undefined ? null : BooleanC(f.selected);
     const out = [];
     for (let i = 0; i < snap.entities.length; i++) {
       const e = snap.entities[i];
-      if ((type === null || type === e.type) && (lay === null || lay === e.layer) && (sel === null || sel === e.selected)) out[out.length] = copyEnt(e);
+      if ((type === null || type === e.type) && (lay === null || lay === apply(strLower, StringC(e.layer), [])) && (sel === null || sel === e.selected)) out[out.length] = copyEnt(e);
     }
     return out;
   };
@@ -646,8 +652,8 @@ export function applyMacroOps(
   // DXF layer names are case-insensitive: setLayer("walls") reuses an existing "WALLS".
   const layerByUpper = new Map(doc.layers.map((l) => [l.name.toUpperCase(), l]));
   const addedLayers: Layer[] = [];
-  const lockedLayers = new Set(doc.layers.filter((l) => l.locked).map((l) => l.name));
-  const hiddenLayers = hiddenLayerNames(doc);
+  const lockedUpper = new Set(doc.layers.filter((l) => l.locked).map((l) => l.name.toUpperCase()));
+  const hiddenUpper = hiddenLayerNamesUpper(doc);
   const working = { ...doc, entities: doc.entities };
   let steps = 0;
   let idRefs = 0;
@@ -733,9 +739,13 @@ export function applyMacroOps(
       if (seen.has(id)) continue; // the same object twice in one operation counts once
       seen.add(id);
       const ent = byId.get(id)!;
-      if (lockedLayers.has(ent.layer)) throw new Error(`Entity ${id} is on locked layer "${ent.layer}"`);
-      if (hiddenLayers.has(ent.layer)) {
-        throw new Error(`Entity ${id} is on layer "${ent.layer}", which is turned off or frozen. Turn it on (and thaw it) to change its objects.`);
+      if (lockedUpper.has(String(ent.layer ?? '').toUpperCase())) throw new Error(`Entity ${id} is on locked layer "${ent.layer}"`);
+      if (isHiddenEntity(ent, hiddenUpper)) {
+        throw new Error(
+          ent.visible === false
+            ? `Entity ${id} is hidden, so the macro cannot change it. Show it first.`
+            : `Entity ${id} is on layer "${ent.layer}", which is turned off or frozen. Turn it on (and thaw it) to change its objects.`,
+        );
       }
       out.push(id);
     }
@@ -753,7 +763,7 @@ export function applyMacroOps(
         const existingLayer = layerByUpper.get(wantedLayer.toUpperCase());
         const layerName = existingLayer?.name ?? wantedLayer;
         if (!layerNames.has(layerName) && !isValidMacroLayerName(layerName)) throw new Error(`"${layerName.slice(0, 40)}" is not a valid layer name`);
-        if (lockedLayers.has(layerName)) throw new Error(`Layer "${layerName}" is locked. Unlock it or pick another layer.`);
+        if (lockedUpper.has(layerName.toUpperCase())) throw new Error(`Layer "${layerName}" is locked. Unlock it or pick another layer.`);
         if (existingLayer && (existingLayer.frozen || existingLayer.visible === false)) {
           throw new Error(
             `Layer "${layerName}" is ${existingLayer.frozen ? 'frozen' : 'turned off'}, so new objects would be invisible. ${existingLayer.frozen ? 'Thaw the layer' : 'Turn the layer on'} or pick another one.`,
@@ -1004,11 +1014,11 @@ export function tryApplyJsPluginDelta(
     return { applied: false, doc: liveDoc, conflictReason: 'Macro result discarded: it would change a locked layer. Unlock the layer and run again.' };
   }
   // Moving/deleting objects whose layer was hidden or frozen meanwhile would change geometry the user cannot see.
-  const wasHidden = snapshotDoc ? hiddenLayerNames(snapshotDoc) : new Set<string>();
+  const wasHidden = snapshotDoc ? hiddenLayerNamesUpper(snapshotDoc) : new Set<string>();
   const hiddenNow = (name: string | undefined) => {
     const l = name ? liveByUpper.get(name.toUpperCase()) : undefined;
     // Layers that were already hidden at the start were refused by applyMacroOps with their own message.
-    return l && (l.frozen || l.visible === false) && !wasHidden.has(l.name) ? l : undefined;
+    return l && (l.frozen || l.visible === false) && !wasHidden.has(l.name.toUpperCase()) ? l : undefined;
   };
   for (const id of [...externalDeletedIds, ...externalModified.map((e) => e.id)]) {
     const l = hiddenNow(liveLayerOf.get(id));

@@ -212,6 +212,10 @@ export const ScriptConsolePanel: React.FC<ScriptConsolePanelProps> = (props) => 
     if (!jsBusy) return;
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== 'Escape') return;
+      // Esc in another dialog opened during the run (Help, ALIASEDIT…) closes that dialog, not the macro.
+      const t = e.target instanceof Element ? e.target : null;
+      const dlg = t?.closest('[role="dialog"], .modal-card');
+      if (dlg && !dlg.closest('[data-testid="script-console"]')) return;
       e.preventDefault();
       e.stopImmediatePropagation();
       cancelRef.current();

@@ -568,3 +568,22 @@ describe('council round 7 — layers that were already hidden', () => {
     expect(tryApplyJsPluginDelta(doc, ok, doc).applied).toBe(true);
   });
 });
+
+describe('council round 8 — hidden layers are matched without case', () => {
+  it('a frozen "Walls" layer hides an object on "walls" from the macro, and hidden objects stay out too', async () => {
+    const { doc, holeIds } = docWithHoles();
+    doc.layers.push({ name: 'Walls', color: '#fff', linetype: 'CONTINUOUS', lineweight: 0.25, visible: true, frozen: true, locked: false, printable: true } as never);
+    doc.entities[0] = { ...doc.entities[0], layer: 'walls' } as never;
+    doc.entities[1] = { ...doc.entities[1], visible: false } as never;
+    const snap = buildMacroSnapshot(doc);
+    expect(snap.entities.map((e) => e.id)).toEqual([holeIds[2]]);
+    expect(applyMacroOps(doc, [{ op: 'translate', ids: [holeIds[0]], dx: 1, dy: 0 }]).error).toMatch(/turned off or frozen/);
+    expect(applyMacroOps(doc, [{ op: 'delete', ids: [holeIds[1]] }]).error).toMatch(/is hidden/);
+    // getEntities({ layer }) ignores case
+    const doc2 = docWithHoles().doc;
+    doc2.entities[0] = { ...doc2.entities[0], layer: 'walls' } as never;
+    doc2.layers.push({ name: 'Walls', color: '#fff', linetype: 'CONTINUOUS', lineweight: 0.25, visible: true, frozen: false, locked: false, printable: true } as never);
+    const run = await runInFakeWorker('cad.log(cad.getEntities({ layer: "WALLS" }).length);', doc2);
+    expect(run.messages[0]?.logs).toEqual(['1']);
+  });
+});
