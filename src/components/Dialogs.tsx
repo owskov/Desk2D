@@ -63,6 +63,7 @@ export type ActiveDialog =
   | 'v4Studio'
   | 'v5Studio'
   | 'nesting'
+  | 'splitParts'
   | 'array'
   | 'block'
   | 'insert'
@@ -232,7 +233,7 @@ export const Dialogs: React.FC<DialogsProps> = (props) => {
     return () => card.removeEventListener('keydown', onKeyDown);
   }, [dialog, isOwnedDialog]);
 
-  if (!dialog || dialog === 'v4Studio' || dialog === 'v5Studio' || dialog === 'nesting') return null;
+  if (!dialog || dialog === 'v4Studio' || dialog === 'v5Studio' || dialog === 'nesting' || dialog === 'splitParts') return null;
 
   return (
     <div className="modal-backdrop" onMouseDown={onClose}>

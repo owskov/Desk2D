@@ -454,6 +454,29 @@ export const HELP_ARTICLES: readonly HelpArticle[] = [
     ],
     relatedCommands: ['IMAGETRACE', 'TILEDPLOT', 'TRIM', 'IMPORTPOINTS', 'PDFATTACH', 'PDFCLIP', 'PLOTSTYLE', 'SHEETSET', 'ISOPROJECT', 'DATALINK', 'STDPART', 'GEAR', 'GCODEOUT', 'LANGUAGE'],
   },
+  {
+    id: 'split-parts-to-files',
+    category: 'files-plot',
+    categoryLabel: HELP_CATEGORY_LABELS['files-plot'],
+    title: 'Split Multi-Part Drawings into Individual Files',
+    summary: 'Automatically split customer sheets containing multiple parts into separate DXF/DWG/F2D/SVG files while deleting or moving material & quantity text into free custom property fields.',
+    keywords: [
+      'split', 'splitparts', 'parts', 'multi-part', 'emner', 'opdel', 'material', 'quantity',
+      'antal', 'custom property', 'provenu', 'dwgprops', 'customer profile', 'bom', 'zip', 'laser', 'cnc',
+    ],
+    steps: [
+      'Open a multi-part drawing (or click Output / Tools → Split Parts, or type SPLITPARTS / SPLIT) and optionally drop external customer DXF/DWG/F2D/SVG files straight into the studio.',
+      'Review detected parts and color-coded text links on the interactive visual map. Ctrl-click 2+ parts to merge them, click any text badge to reassign it, or toggle enclosing drawing borders/frames.',
+      'Under Detection & Rules, tune grouping (Auto Contours + Holes, Proximity Clusters, Block Inserts, or By Layer), layer filters, text search direction, and parsing mode (Smart Auto DK/EN/DE, Delimiter, or Custom Regex) — then save reusable Customer Profiles.',
+      'Under Properties & Export, choose whether material & quantity text next to parts should be deleted completely, deleted from cutting geometry and moved into your chosen free custom property field (stored in DXF $CUSTOMPROPERTY and F2D customProperties), or moved onto an engraving layer.',
+      'Customize the filename template (e.g. {part}_{material}_{thickness}_{qty}x), origin alignment (0,0), and export as a ZIP archive with Excel BOM CSV, save directly to a local folder, or open split parts as Desk2D tabs.',
+    ],
+    tips: [
+      'When you open a split DXF or F2D file back in Desk2D with nothing selected, its free custom property fields appear in the Properties Inspector under Custom Properties.',
+      'Use Save as Customer Profile and Export/Import JSON to standardize splitting rules across different customers.',
+    ],
+    relatedCommands: ['SPLITPARTS', 'NEST', 'BATCHEXPORT', 'DXFOUT', 'PROPERTIES'],
+  },
 ];
 
 export const HELP_VIDEO_BASE_URL = 'https://desk2d.com/v';

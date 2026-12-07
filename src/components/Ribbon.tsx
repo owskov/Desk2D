@@ -976,6 +976,14 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
                   {feat('nesting_2d') && (
                     <ToolBtn cmd="NEST" label="2D Nesting" icon="NEST" large onClick={() => props.onOpenDialog('nesting')} title="2D True-Shape Sheet Nesting Studio (NEST)" />
                   )}
+                  <ToolBtn
+                    cmd="SPLITPARTS"
+                    label={props.uiLang === 'da' ? 'Opdel Emner' : 'Split Parts'}
+                    icon="SPLITPARTS"
+                    large
+                    onClick={() => props.onOpenDialog('splitParts')}
+                    title="Split multi-part drawing into individual CAD files with material/qty text cleanup & custom properties (SPLITPARTS)"
+                  />
                   {feat('compare_data_qa') && (
                     <ToolBtn cmd="AUDIT" label="Audit & Fix" icon="UNITS" large />
                   )}
@@ -1096,21 +1104,27 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
               </div>
               <div className="ribbon-group-title">CAD & Vector Export</div>
             </div>
-            {(feat('nesting_2d') || feat('cam_nesting')) && (
-              <div className="ribbon-group">
-                <div className="ribbon-group-body">
-                  {feat('nesting_2d') && (
-                    <ToolBtn cmd="NEST" label="2D Nesting" icon="NEST" large onClick={() => props.onOpenDialog('nesting')} title="2D True-Shape Sheet Nesting Studio (NEST)" />
-                  )}
-                  {feat('cam_nesting') && (
-                    <ToolBtn cmd="GCODEOUT" label="CNC / CAM" icon="UNITS" large onClick={() => props.onOpenDialog('v4Studio')} title="CNC / Laser Kerf, Joinery & G-Code Studio (GCODEOUT)" />
-                  )}
-                </div>
-                <div className="ribbon-group-title">
-                  {feat('cam_nesting') ? 'CNC, Laser & Nesting' : '2D Nesting'}
-                </div>
+            <div className="ribbon-group">
+              <div className="ribbon-group-body">
+                <ToolBtn
+                  cmd="SPLITPARTS"
+                  label={props.uiLang === 'da' ? 'Opdel Emner' : 'Split Parts'}
+                  icon="SPLITPARTS"
+                  large
+                  onClick={() => props.onOpenDialog('splitParts')}
+                  title="Split multi-part drawing into individual CAD files with material/qty text cleanup & custom properties (SPLITPARTS)"
+                />
+                {feat('nesting_2d') && (
+                  <ToolBtn cmd="NEST" label="2D Nesting" icon="NEST" large onClick={() => props.onOpenDialog('nesting')} title="2D True-Shape Sheet Nesting Studio (NEST)" />
+                )}
+                {feat('cam_nesting') && (
+                  <ToolBtn cmd="GCODEOUT" label="CNC / CAM" icon="UNITS" large onClick={() => props.onOpenDialog('v4Studio')} title="CNC / Laser Kerf, Joinery & G-Code Studio (GCODEOUT)" />
+                )}
               </div>
-            )}
+              <div className="ribbon-group-title">
+                {feat('cam_nesting') ? 'Parts, CNC & Nesting' : 'Parts & Nesting'}
+              </div>
+            </div>
             <div className="ribbon-group">
               <div className="ribbon-group-body">
                 <ToolBtn cmd="PURGE" label="Purge" icon="ERASE" large />
@@ -1143,6 +1157,7 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
         onOpenPlot={() => props.onOpenDialog('plot')}
         onOpenBatchPdf={props.onOpenBatchPdf}
         onOpenBatchExport={props.onOpenBatchExport}
+        onOpenSplitParts={() => props.onOpenDialog('splitParts')}
         onExportDwg={props.onExportDwg}
         onExportDxf={props.onExportDxf}
         onExportSvg={props.onExportSvg}

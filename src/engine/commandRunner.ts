@@ -803,7 +803,8 @@ export interface CommandActionResult {
     | 'attributes'
     | 'v4Studio'
     | 'v5Studio'
-    | 'nesting';
+    | 'nesting'
+    | 'splitParts';
   zoomAction?: 'extents' | 'all' | { window: [Point2D, Point2D] } | { factor: number };
   exportAction?:
     | 'new'
@@ -1117,6 +1118,8 @@ export function startCommand(
       return { nextState: null, exportAction: 'batchExportPdf' };
     case 'BATCHEXPORT':
       return { nextState: null, exportAction: 'batchExportCad' };
+    case 'SPLITPARTS':
+      return { nextState: null, openDialog: 'splitParts' };
     case 'RENAMEDWG':
       return { nextState: null, openDialog: 'renameDrawing' };
     case 'DUPLICATETAB':
