@@ -1244,9 +1244,18 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
                     </div>
                   </>
                 )}
+                {feat('dxf_laser_cleanup') && (
+                  <ToolBtn cmd="LASERCLEAN" label="Laser Clean" icon="LASERCLEAN" large title="DXF Laser Cleanup — strip title block, text, dimensions, bend lines… from one drawing or a batch of files (LASERCLEAN)" />
+                )}
               </div>
               <div className="ribbon-group-title">
-                {feat('cam_nesting') ? 'Parts, CNC & Nesting' : 'Parts & Nesting'}
+                {feat('cam_nesting') && feat('dxf_laser_cleanup')
+                  ? 'Parts, CNC, Laser & Nesting'
+                  : feat('cam_nesting')
+                    ? 'Parts, CNC & Nesting'
+                    : feat('dxf_laser_cleanup')
+                      ? 'Parts, Laser & Nesting'
+                      : 'Parts & Nesting'}
               </div>
             </div>
             <div className="ribbon-group">
