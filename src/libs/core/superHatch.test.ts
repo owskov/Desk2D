@@ -17,6 +17,7 @@ import {
   FILL_HOVER_MAX_ENTITIES,
   fillAreaOfShape,
   countSelectedHoles,
+  normalizeFillLoops,
   fillTargetLayer,
   groupSelectedFillAreas,
   hoverFillArea,
@@ -526,5 +527,57 @@ describe('council round 3 regressions', () => {
     expect(detectFillArea(doc, { x: 50, y: 50 }).loops).not.toBeNull();
     resetFillAreaHoverCache();
     expect(hoverFillArea(doc, { x: 50, y: 50 })).not.toBeNull();
+  });
+});
+
+describe('council round 4 regressions', () => {
+  const poly = (doc: CadDocument, vs: Point2D[]) => ({ ...makeBaseProps(doc), type: 'polyline', closed: true, vertices: vs }) as CadEntity;
+
+  it('overlapping selected cutouts are one hole: their overlap is not filled', () => {
+    const doc = docWithBlocks(tileBlock('T', 10, 10));
+    const ents = [poly(doc, rectLoop(0, 0, 100, 100)), poly(doc, rectLoop(10, 10, 40, 40)), poly(doc, rectLoop(30, 10, 40, 40))];
+    const areas = groupSelectedFillAreas(ents);
+    expect(areas).toHaveLength(1);
+    expect(polygonBooleanArea(areas[0])).toBeCloseTo(10000 - 2400, 3);
+    const res = computeSuperHatch(doc, areas[0], { items: ['T'], ...cutOpts, spacingX: 0, spacingY: 0 });
+    // Nothing at the centre of the overlap (40, 30).
+    expect(res.inserts.some((e) => !e.clipPolygon && e.position.x <= 40 && e.position.x + 10 >= 40 && e.position.y <= 30 && e.position.y + 10 >= 30)).toBe(false);
+    expect(res.inserts.some((e) => e.clipPolygon && pointInPolygon({ x: 40, y: 30 }, e.clipPolygon))).toBe(false);
+    expect(res.stats.total).toBe(76);
+  });
+
+  it('two identical cutouts do not cancel each other', () => {
+    const outer = rectLoop(0, 0, 100, 100);
+    const hole = rectLoop(20, 20, 30, 30);
+    const n = normalizeFillLoops([outer, hole, hole.map((p) => ({ ...p }))]);
+    expect(n).toHaveLength(2);
+    expect(polygonBooleanArea(n)).toBeCloseTo(9100, 3);
+    const same = [outer, hole];
+    expect(normalizeFillLoops(same)).toBe(same);
+  });
+
+  it('edge click and inside click fill the same area (island inside a hole is filled again)', () => {
+    const doc0 = createBlankDocument('e');
+    const square = poly(doc0, rectLoop(0, 0, 100, 100));
+    const doc = { ...doc0, entities: [square, poly(doc0, rectLoop(20, 20, 60, 60)), poly(doc0, rectLoop(40, 40, 20, 20))] };
+    const inside = detectFillArea(doc, { x: 10, y: 10 });
+    const edge = fillAreaOfShape(doc, square, { x: 0.5, y: 50 });
+    expect(polygonBooleanArea(inside.loops!)).toBeCloseTo(6800, 3);
+    expect(polygonBooleanArea(edge!)).toBeCloseTo(6800, 3);
+  });
+
+  it('hover is skipped before tracing on dense crossing grids (the click still works)', () => {
+    const doc0 = createBlankDocument('g');
+    const ents: CadEntity[] = [];
+    for (let i = 0; i < 200; i++) {
+      ents.push({ ...makeBaseProps(doc0), type: 'line', p1: { x: 0, y: i * 10 }, p2: { x: 2000, y: i * 10 } } as CadEntity);
+      ents.push({ ...makeBaseProps(doc0), type: 'line', p1: { x: i * 10, y: 0 }, p2: { x: i * 10, y: 2000 } } as CadEntity);
+    }
+    const doc = { ...doc0, entities: ents };
+    resetFillAreaHoverCache();
+    const t = performance.now();
+    expect(hoverFillArea(doc, { x: 15, y: 15 })).toBeNull();
+    expect(performance.now() - t).toBeLessThan(40);
+    expect(detectFillArea(doc, { x: 15, y: 15 }).loops).not.toBeNull();
   });
 });

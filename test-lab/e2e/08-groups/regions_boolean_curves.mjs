@@ -80,7 +80,16 @@ function itemsInHole(doc, inserts, c, r) {
   const tol = 0.5;
   return inserts.filter((e) => {
     if (e.clipPolygon) {
-      return pointInPoly(c, e.clipPolygon) || e.clipPolygon.some((v) => Math.hypot(v.x - c.x, v.y - c.y) < r - tol);
+      // Inside if it covers the centre or any clip EDGE (not only a corner) passes through the circle.
+      const cp = e.clipPolygon;
+      const segDist = (a, b) => {
+        const dx = b.x - a.x;
+        const dy = b.y - a.y;
+        const l2 = dx * dx + dy * dy;
+        const t = l2 > 0 ? Math.max(0, Math.min(1, ((c.x - a.x) * dx + (c.y - a.y) * dy) / l2)) : 0;
+        return Math.hypot(c.x - (a.x + t * dx), c.y - (a.y + t * dy));
+      };
+      return pointInPoly(c, cp) || cp.some((v, i) => segDist(v, cp[(i + 1) % cp.length]) < r - tol);
     }
     const k = blockBox(doc, e.blockName);
     if (!Number.isFinite(k.x0)) return false;
@@ -127,10 +136,10 @@ export default {
       await waitRaf(page);
     };
     /** Non-empty overlay (ghost) pixels inside a world-space box. */
-    const ghostPixels = async (x0, y0, x1, y1) => {
+    const ghostPixels = async (x0, y0, x1, y1, mode = 'count') => {
       const a = await worldToPagePoint(page, x0, y0);
       const b = await worldToPagePoint(page, x1, y1);
-      return page.evaluate(({ a, b, m }) => {
+      return page.evaluate(({ a, b, m, mode }) => {
         const ov = document.querySelector('[data-testid="cad-overlay-canvas"]');
         if (!ov) return 0;
         const r = ov.getBoundingClientRect();
@@ -146,16 +155,23 @@ export default {
         const cy = m ? (m.y - r.top) * k - y : -1e9;
         const band = 4 * k;
         const box = 16 * k;
+        // mode 'snap' remembers the box; 'diff' counts pixels that changed since the snap (e.g. a solid arc
+        // drawn over a reference ellipse changes their colour even where it adds no new pixels).
+        const prev = mode === 'diff' ? window.__ghostSnap : null;
+        if (mode === 'snap') window.__ghostSnap = d;
         let n = 0;
         for (let py = 0; py < h; py++) {
           if (Math.abs(py - cy) <= band) continue;
           for (let px = 0; px < w; px++) {
             if (Math.abs(px - cx) <= band || (Math.abs(px - cx) <= box && Math.abs(py - cy) <= box)) continue;
-            if (d[(py * w + px) * 4 + 3] > 20) n++;
+            const i = (py * w + px) * 4;
+            if (prev) {
+              if (Math.abs(d[i] - prev[i]) + Math.abs(d[i + 1] - prev[i + 1]) + Math.abs(d[i + 2] - prev[i + 2]) + Math.abs(d[i + 3] - prev[i + 3]) > 60) n++;
+            } else if (d[i + 3] > 20) n++;
           }
         }
         return n;
-      }, { a, b, m: mouse });
+      }, { a, b, m: mouse, mode });
     };
     const fresh = async (zoom) => {
       await ctx.startBlankViaRibbon(page);
@@ -488,7 +504,14 @@ export default {
         await hoverW(30, 280);
         await clickW(30, 280);
         await enter();
-        assert((await ents('insert')).some((e) => e.blockName === own), 'Own item was not placed');
+        const ownFill = (await ents('insert')).filter((e) => e.blockName === own);
+        assert(ownFill.length > 0, 'Own item was not placed');
+        {
+          const bad = itemsInHole(await getActiveDoc(page), ownFill, { x: 200, y: 150 }, 40);
+          assert(bad.length === 0, `Own-item fill: ${bad.length} item(s) reach into the tree hole`);
+        }
+        await undo();
+        assert(!(await ents('insert')).some((e) => e.blockName === own), 'One Ctrl+Z did not remove the own-item fill');
         return `material list ${m[1]} × ${m[2]} = placed; hole empty; 1 Undo removes the fill; new library ghost ${ghost} px; own item ${own} placed`;
       });
 
@@ -576,15 +599,22 @@ export default {
         await clickW(0, 0);
         await clickW(100, 0);
         await clickW(0, 50);
+        // Before the start angle only the dashed reference ellipse shows; afterwards the solid arc is drawn
+        // over it, so the same box must gain pixels (the reference ellipse alone cannot pass).
+        await hoverW(0, 50);
+        const refOnly = await ghostPixels(-5, 5, 105, 55, 'snap');
         await clickW(100, 0);
         await hoverW(0, 50);
-        assert((await ghostPixels(-5, 5, 105, 55)) > 20, 'No arc ghost in step 5');
+        const changed = await ghostPixels(-5, 5, 105, 55, 'diff');
+        assert(changed > 40, `No arc ghost over the reference ellipse (${changed} px changed of ${refOnly})`);
         await clickW(0, 50);
         const e = (await ents('ellipse'))[0];
         assert(e && Math.abs(e.rx - 100) < 0.5 && Math.abs(e.ry - 50) < 0.5, `Ellipse arc axes wrong ${JSON.stringify(e && [e.rx, e.ry])}`);
         const sweep = ((e.endAngle - e.startAngle) + 2 * Math.PI) % (2 * Math.PI);
         assert(Math.abs(sweep - Math.PI / 2) < 0.02, `Ellipse arc sweep ${sweep}`);
-        return 'ghost in steps 2/3/5; rx 100 ry 50, quarter arc; Esc leaves nothing';
+        await undo();
+        assert((await ents()).length === 0, 'One Ctrl+Z did not remove the ellipse arc');
+        return 'ghost in steps 2/3/5 (arc over the reference ellipse); rx 100 ry 50, quarter arc; Esc leaves nothing; Ctrl+Z removes it';
       });
 
       // 12. BLEND: ghost before the 2nd click, exact end points, closed/same-end picks explained.

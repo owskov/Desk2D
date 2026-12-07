@@ -883,7 +883,7 @@ export const App: React.FC = () => {
     const next = refreshGradientState(activeCommand, doc);
     if (next !== activeCommand) setActiveCommand(next);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [doc.settings.gradientStyle, doc.settings.gradientColor1, doc.settings.gradientColor2]);
+  }, [currentTab.tabId, doc.settings.gradientStyle, doc.settings.gradientColor1, doc.settings.gradientColor2]);
   const selectedIds = currentTab.selectedIds;
 
   const getTabMutationBlockReason = useCallback((tab: DocTabState): string | null => {

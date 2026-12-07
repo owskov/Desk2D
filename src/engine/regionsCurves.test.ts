@@ -10,6 +10,8 @@ import {
   InsertEntity,
   resetFillAreaHoverCache,
   resolveInsertEntities,
+  sampleSplineEntity,
+  SplineEntity,
 } from '@core/index';
 import {
   computeCommandPreview,
@@ -547,6 +549,18 @@ describe('council round 3: smaller fixes', () => {
     expect(ins.length).toBe(48); // 400 × 300 in 50 × 50 tiles, tree ignored
   });
 
+  it('island mode Ignore still keeps the own hole of a region on an edge click', () => {
+    let doc = gardenDoc();
+    doc = apply(doc, startCommand('SUBTRACT', doc, new Set(['terrace', 'tree'])));
+    doc = { ...doc, settings: { ...doc.settings, hatchIslandMode: 'ignore' as const } };
+    const st = createSuperHatchFillState(doc, { ...DEFAULT_SUPERHATCH_OPTIONS, items: ['FLISE'], spacingX: 0, spacingY: 0 });
+    const res = handleCommandPoint(st, { x: 0.5, y: 150 }, doc, 3);
+    const ins = apply(doc, res).entities.filter((e): e is InsertEntity => e.type === 'insert');
+    expect(ins.length).toBeGreaterThan(30);
+    // No whole tile covers the tree centre (200,150): tiles there are cut around the hole.
+    expect(ins.some((e) => !e.clipPolygon && e.position.x <= 200 && e.position.x + 50 >= 200 && e.position.y <= 150 && e.position.y + 50 >= 150)).toBe(false);
+  });
+
   it('GRADIENT prompt follows colours changed in the dialog while the command runs', () => {
     const doc = gardenDoc();
     const st = startCommand('GRADIENT', doc, new Set()).nextState!;
@@ -554,5 +568,53 @@ describe('council round 3: smaller fixes', () => {
     const next = refreshGradientState(st, changed);
     expect(next.prompt).toMatch(/Radial, #ff0000/);
     expect(refreshGradientState(next, changed)).toBe(next);
+  });
+});
+
+describe('council round 4: honest gradient associativity', () => {
+  it('a boundary traced from separate lines is reported as not following edits', () => {
+    const doc0 = gardenDoc();
+    const L = (id: string, x0: number, y0: number, x1: number, y1: number) => ({ ...base, id, type: 'line', p1: { x: x0, y: y0 }, p2: { x: x1, y: y1 } }) as CadEntity;
+    const doc = { ...doc0, entities: [L('a', 0, 0, 100, 0), L('b', 100, 0, 100, 100), L('c', 100, 100, 0, 100), L('d', 0, 100, 0, 0), circle('hole', 50, 50, 10)] };
+    const res = handleCommandPoint(startCommand('GRADIENT', doc, new Set()).nextState!, { x: 10, y: 10 }, doc, 3);
+    const log = res.logs?.join(' ') ?? '';
+    expect(log).toMatch(/only 1 of 2 boundary loops follow edits/);
+    expect(log).not.toMatch(/follows its boundary when/);
+  });
+});
+
+describe('council round 4: BLEND is tangent at both ends', () => {
+  it('the drawn blend starts and ends exactly on the curve ends, along their directions', () => {
+    const doc: CadDocument = {
+      ...gardenDoc(),
+      entities: [
+        { ...base, id: 'a', type: 'line', p1: { x: 0, y: 0 }, p2: { x: 100, y: 0 } } as CadEntity,
+        { ...base, id: 'b', type: 'line', p1: { x: 200, y: 100 }, p2: { x: 300, y: 100 } } as CadEntity,
+      ],
+    };
+    let st = startCommand('BLEND', doc, new Set()).nextState!;
+    st = handleCommandPoint(st, { x: 99, y: 0 }, doc, 3).nextState!;
+    const sp = apply(doc, handleCommandPoint(st, { x: 201, y: 100 }, doc, 3)).entities.find((e) => e.type === 'spline') as SplineEntity;
+    const pts = sampleSplineEntity(sp, 64);
+    const n = pts.length;
+    expect(Math.hypot(pts[0].x - 100, pts[0].y)).toBeLessThan(1e-6);
+    expect(Math.hypot(pts[n - 1].x - 200, pts[n - 1].y - 100)).toBeLessThan(1e-6);
+    const deg = (a: { x: number; y: number }, b: { x: number; y: number }) => (Math.atan2(b.y - a.y, b.x - a.x) * 180) / Math.PI;
+    // A 4-vertex clamped cubic is a Bézier: its end tangents are exactly the first and last control legs.
+    expect(sp.mode).toBe('cv');
+    expect(sp.points).toHaveLength(4);
+    expect(Math.abs(deg(sp.points[0], sp.points[1]))).toBeLessThan(1e-9);
+    expect(Math.abs(deg(sp.points[2], sp.points[3]))).toBeLessThan(1e-9);
+    expect(Math.abs(deg(pts[0], pts[1]))).toBeLessThan(3); // first sampled chord already bends slightly
+  });
+});
+
+describe('council round 4: SUBTRACT keeps tiny holes', () => {
+  it('a Ø10 bolt hole in a 10 m slab (mm) is cut, not refused as "no overlap"', () => {
+    const doc: CadDocument = { ...gardenDoc(), entities: [rect('slab', 0, 0, 10000, 10000), circle('bolt', 5000, 5000, 5)] };
+    const res = startCommand('SUBTRACT', doc, new Set(['slab', 'bolt']));
+    expect(res.logs?.[0] ?? '').not.toMatch(/do not overlap/);
+    const reg = apply(doc, res).entities.find((e) => e.type === 'region');
+    expect(reg && reg.type === 'region' ? reg.loops.length : 0).toBe(2);
   });
 });

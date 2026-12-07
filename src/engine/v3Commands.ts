@@ -1,6 +1,6 @@
 import {
   angleBetweenPoints,
-  blendCurves,
+  blendControlPoints,
   booleanLoops2D,
   BooleanOp,
   dist,
@@ -242,7 +242,12 @@ function runBoolean(cmd: 'UNION' | 'SUBTRACT' | 'INTERSECT', doc: CadDocument, o
     return { nextState: null, logs: [`${cmd}: The result is empty. Nothing was changed.`], selection: new Set() };
   }
   const resultArea = polygonBooleanArea(resultLoops);
-  if (cmd === 'SUBTRACT' && Math.abs(resultArea - baseArea) <= Math.max(1e-6, baseArea * 1e-6)) {
+  // "Nothing cut away" only when no cutter overlaps the base at all (a relative area test would refuse a
+  // Ø10 mm bolt hole in a 10 m slab).
+  if (
+    cmd === 'SUBTRACT' &&
+    loopEntities.slice(1).every((c) => polygonBooleanArea(booleanLoops2D(loopEntities[0].loops, c.loops, 'intersect')) <= 1e-12 * Math.max(1, baseArea))
+  ) {
     return {
       nextState: null,
       logs: ['SUBTRACT: The shape(s) to remove do not overlap the first shape, so nothing was cut away. Nothing was changed.'],
@@ -888,6 +893,14 @@ export function refreshGradientState(state: ActiveCommandState, doc: CadDocument
   return next.prompt === state.prompt && next.mode === state.mode ? state : { ...state, prompt: next.prompt, options: next.options, mode: next.mode };
 }
 
+/** Honest associativity note: only loops that came from one closed shape follow later edits. */
+function assocNote(ids: readonly (string | null)[]): string {
+  const linked = ids.filter((id) => !!id).length;
+  if (linked === 0) return ids.length ? ' (not linked: its boundary was traced from separate objects — click again after editing them)' : '';
+  if (linked === ids.length) return ' (follows its boundary when the shape is edited)';
+  return ` (only ${linked} of ${ids.length} boundary loops follow edits — the ones made of a single closed shape; loops traced from separate lines stay as they are)`;
+}
+
 function gradientState(doc: CadDocument, style: string): ActiveCommandState {
   const g = gradientSettings(doc);
   return {
@@ -934,7 +947,7 @@ function makeGradient(
     },
     pushUndo: true,
     logs: [
-      `GRADIENT: Filled ${loops.length > 1 ? `an area with ${loops.length - 1} hole(s)` : 'the area'} with a ${style} gradient on layer ${target.layer}${hasAssoc ? ' (follows its boundary when the shape is edited)' : ''}.`,
+      `GRADIENT: Filled ${loops.length > 1 ? `an area with ${loops.length - 1} hole(s)` : 'the area'} with a ${style} gradient on layer ${target.layer}${assocNote(associativeIds)}.`,
     ],
   };
 }
@@ -1105,13 +1118,18 @@ function blendSpline(doc: CadDocument, first: CadEntity, firstClick: Point2D, se
   if (!g1) return null;
   const g2 = second ? getEndpointAndTangent(second, at) : { point: at, tangent: { x: 0, y: 0 } };
   if (!g2) return null;
-  const pts = blendCurves(g1.point, g1.tangent, g2.point, g2.tangent, 24);
+  // The exact cubic Bézier as a degree-3 CV spline (4 control vertices, clamped): it leaves and enters the
+  // curves exactly along their tangents, instead of a fit-point spline that bends away at the ends.
+  const cv = blendControlPoints(g1.point, g1.tangent, g2.point, g2.tangent);
+  if (!cv) return null;
   return {
     ...makeBaseProps(doc),
     layer: first.layer,
     type: 'spline',
-    points: pts.filter((_, i) => i % 4 === 0 || i === pts.length - 1),
+    points: cv,
     closed: false,
+    mode: 'cv',
+    degree: 3,
   };
 }
 
