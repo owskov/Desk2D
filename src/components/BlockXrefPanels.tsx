@@ -207,8 +207,9 @@ export const AttributesPanel: React.FC<AttributesPanelProps> = ({
   onOpenSymbolLibrary,
   onOpenCreateBlock,
 }) => {
-  const blockNames = Object.keys(doc.blocks).filter((n) => !n.startsWith('*'));
   const selectedInsert = doc.entities.find((e): e is InsertEntity => selectedIds.has(e.id) && e.type === 'insert');
+  // Named blocks first; an unnamed (*U…) block is listed only when it is the selected copy's block.
+  const blockNames = Object.keys(doc.blocks).filter((n) => !n.startsWith('*') || n === selectedInsert?.blockName);
   const [blkName, setBlkName] = useState(selectedInsert?.blockName ?? blockNames[0] ?? '');
   const blk: BlockDefinition | undefined = doc.blocks[blkName];
   const autoHeight = inferBlockAttributeTextHeight(blk, doc.settings.textHeight);
