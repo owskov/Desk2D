@@ -69,8 +69,10 @@ import {
   isEntityLocked,
   isEntityVisible,
   isHeavyAutosaveDoc,
-  getVisibleRibbonTabs,
+  getEffectiveRibbonTabs,
+  getRibbonTabLabel,
   hasVisibleRibbonLocation,
+  HIDDEN_RIBBON_TABS_STORAGE_KEY,
   isCommandStartRejected,
   isCommandVisibleInUi,
   isFeatureEnabled,
@@ -95,9 +97,11 @@ import {
   COMMAND_LEARNING_HINTS_STORAGE_KEY,
   readCommandLearningHints,
   readDefaultDrawingFormat,
+  readHiddenRibbonTabs,
   readLiveInstances,
   readShowPreviewFeatures,
   readSuppressDefaultAppPrompt,
+  RibbonTabId,
   reconcileLiveInstancesWithLocks,
   recordDiagnosticCommand,
   recordDiagnosticError,
@@ -131,6 +135,7 @@ import {
   writeAppLanguage,
   writeCommandLearningHints,
   writeDefaultDrawingFormat,
+  writeHiddenRibbonTabs,
   writeInstanceAutosave,
   writeLargeAutosaveIdb,
   writeShowPreviewFeatures,
@@ -719,6 +724,7 @@ export const App: React.FC = () => {
   const [theme, setTheme] = useState<'dark' | 'light'>('dark');
   const [defaultDrawingFormat, setDefaultDrawingFormat] = useState<DefaultDrawingFormat>(() => readDefaultDrawingFormat());
   const [showPreviewFeatures, setShowPreviewFeatures] = useState<boolean>(() => readShowPreviewFeatures());
+  const [hiddenRibbonTabs, setHiddenRibbonTabs] = useState<RibbonTabId[]>(() => readHiddenRibbonTabs());
   const [commandLearningHints, setCommandLearningHints] = useState<boolean>(() => readCommandLearningHints());
   const [suppressDefaultAppPrompt, setSuppressDefaultAppPrompt] = useState<boolean>(() => readSuppressDefaultAppPrompt());
   const [fileAssocStatus, setFileAssocStatus] = useState<FileAssociationStatusResponse | null>(null);
@@ -737,6 +743,8 @@ export const App: React.FC = () => {
         setDefaultDrawingFormat(readDefaultDrawingFormat());
       } else if (e.key === SHOW_PREVIEW_FEATURES_STORAGE_KEY) {
         setShowPreviewFeatures(readShowPreviewFeatures());
+      } else if (e.key === HIDDEN_RIBBON_TABS_STORAGE_KEY) {
+        setHiddenRibbonTabs(readHiddenRibbonTabs());
       } else if (e.key === COMMAND_LEARNING_HINTS_STORAGE_KEY) {
         setCommandLearningHints(readCommandLearningHints());
       } else if (e.key === DEFAULT_APP_PROMPT_SUPPRESSED_KEY) {
@@ -2168,6 +2176,28 @@ export const App: React.FC = () => {
       ]);
     },
     [appendLogs],
+  );
+
+  const handleUpdateHiddenRibbonTabs = useCallback(
+    (nextHidden: RibbonTabId[]) => {
+      const saved = writeHiddenRibbonTabs(nextHidden);
+      setHiddenRibbonTabs(saved);
+      if (saved.length === 0) {
+        appendLogs([
+          uiLang === 'da'
+            ? 'Topmenu: Alle værktøjsfaner vises.'
+            : 'Top Menu: All Ribbon tabs shown.',
+        ]);
+      } else {
+        const names = saved.map((t) => getRibbonTabLabel(t, uiLang)).join(', ');
+        appendLogs([
+          uiLang === 'da'
+            ? `Topmenu: Skjulte faner (${names}). Alle kommandoer virker stadig i kommandolinjen.`
+            : `Top Menu: Hidden tabs (${names}). All commands remain available in the Command Line.`,
+        ]);
+      }
+    },
+    [appendLogs, uiLang],
   );
 
   const handleUpdateCommandLearningHints = useCallback(
@@ -3902,7 +3932,7 @@ export const App: React.FC = () => {
       const emitAcceptedCliSpotlight = (spotlightCmd: string) => {
         if (!fromCli) return;
         const uiCmd = spotlightCmd === 'U' ? 'UNDO' : spotlightCmd;
-        const visibleTabs = getVisibleRibbonTabs(showPreviewFeatures);
+        const visibleTabs = getEffectiveRibbonTabs(showPreviewFeatures, hiddenRibbonTabs);
         if (
           isCommandVisibleInUi(uiCmd, showPreviewFeatures) &&
           hasVisibleRibbonLocation(spotlightCmd, showPreviewFeatures, ENABLE_AI, visibleTabs)
@@ -4177,6 +4207,7 @@ export const App: React.FC = () => {
       handleRunHostAction,
       openModal,
       showPreviewFeatures,
+      hiddenRibbonTabs,
     ],
   );
 
@@ -6118,6 +6149,8 @@ export const App: React.FC = () => {
         showAiPanel={ENABLE_AI && showAiPanel}
         aiEnabled={ENABLE_AI}
         showPreviewFeatures={showPreviewFeatures}
+        hiddenRibbonTabs={hiddenRibbonTabs}
+        onUpdateHiddenRibbonTabs={handleUpdateHiddenRibbonTabs}
         quickMeasureActive={quickMeasureActive}
         onRunCommand={runCommandByName}
         onUndo={() => handleUndo()}
@@ -6521,6 +6554,7 @@ export const App: React.FC = () => {
         lispCommands={currentTab.lispCommands}
         uiLang={uiLang}
         showPreviewFeatures={showPreviewFeatures}
+        hiddenRibbonTabs={hiddenRibbonTabs}
         aiEnabled={ENABLE_AI}
         inputRef={cliInputRef}
         historyExpanded={cliHistoryExpanded}
@@ -7012,6 +7046,8 @@ export const App: React.FC = () => {
         onUpdateDefaultDrawingFormat={handleUpdateDefaultDrawingFormat}
         showPreviewFeatures={showPreviewFeatures}
         onUpdateShowPreviewFeatures={handleUpdateShowPreviewFeatures}
+        hiddenRibbonTabs={hiddenRibbonTabs}
+        onUpdateHiddenRibbonTabs={handleUpdateHiddenRibbonTabs}
         commandLearningHints={commandLearningHints}
         onUpdateCommandLearningHints={handleUpdateCommandLearningHints}
         uiLang={uiLang}

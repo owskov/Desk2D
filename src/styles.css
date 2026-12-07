@@ -75,6 +75,7 @@
 .cad-app[data-theme='light'] .modal-card,
 .cad-app[data-theme='light'] .cad-context-menu,
 .cad-app[data-theme='light'] .cad-file-menu,
+.cad-app[data-theme='light'] .ribbon-tabs-customize-menu,
 .cad-app[data-theme='light'] .cli-autocomplete,
 .cad-app[data-theme='light'] .cli-history-drawer,
 .cad-app[data-theme='light'] .st-popover {
@@ -331,6 +332,198 @@ html, body, #root {
   .cad-topbar:has([data-ribbon-tab='poweredit']) .cad-ribbon-tabs {
     gap: 1px;
   }
+  .cad-topbar:has([data-ribbon-tab='poweredit']) .sample-select {
+    max-width: 108px;
+  }
+  .cad-topbar:has([data-ribbon-tab='poweredit']) .qat-btn {
+    padding: 0 5px;
+  }
+}
+.ribbon-tabs-customize-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  align-self: center;
+  height: 22px;
+  min-width: 22px;
+  padding: 0 4px;
+  margin-left: 2px;
+  border: 1px solid transparent;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--text-dim);
+  font-size: 10px;
+  font-weight: 600;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+.ribbon-tabs-customize-btn:hover,
+.ribbon-tabs-customize-btn:focus-visible {
+  background: var(--bg-hover);
+  border-color: var(--border-bright);
+  color: var(--text-main);
+  outline: none;
+}
+.ribbon-tabs-customize-btn.active {
+  background: var(--bg-active);
+  border-color: var(--accent);
+  color: var(--accent);
+}
+.ribbon-tabs-customize-btn.has-hidden {
+  color: var(--accent);
+  border-color: rgba(91, 164, 245, 0.35);
+  background: rgba(91, 164, 245, 0.1);
+}
+.cad-app[data-theme='light'] .ribbon-tabs-customize-btn.has-hidden {
+  color: var(--accent-strong);
+  border-color: var(--accent-strong);
+  background: var(--bg-panel-alt);
+}
+.ribbon-customize-dot {
+  font-size: 10px;
+  line-height: 1;
+  font-family: var(--font-mono);
+}
+
+.ribbon-tabs-customize-menu {
+  position: fixed;
+  z-index: 1200;
+  width: 286px;
+  max-height: calc(100vh - 52px);
+  overflow-y: auto;
+  background: var(--bg-panel);
+  border: 1px solid var(--border-bright);
+  border-radius: 7px;
+  padding: 8px;
+  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.55);
+  cursor: default;
+}
+.ribbon-customize-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 3px;
+}
+.ribbon-customize-title {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-main);
+}
+.ribbon-customize-count {
+  font-size: 10px;
+  font-family: var(--font-mono);
+  padding: 1px 6px;
+  border-radius: 99px;
+  background: var(--bg-panel-alt);
+  border: 1px solid var(--border);
+  color: var(--text-dim);
+}
+.ribbon-customize-subtitle {
+  margin: 0 0 8px;
+  font-size: 11px;
+  line-height: 1.35;
+  color: var(--text-dim);
+}
+.ribbon-customize-list {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+.ribbon-customize-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 5px 7px;
+  border-radius: 5px;
+  border: 1px solid transparent;
+  cursor: pointer;
+  user-select: none;
+}
+.ribbon-customize-row:hover:not(.is-locked) {
+  background: var(--bg-hover);
+  border-color: var(--border);
+}
+.ribbon-customize-row.is-off {
+  opacity: 0.72;
+}
+.ribbon-customize-row.is-locked {
+  cursor: default;
+}
+.ribbon-customize-row input[type='checkbox'] {
+  margin-top: 2px;
+  accent-color: var(--accent);
+  cursor: pointer;
+}
+.ribbon-customize-row.is-locked input[type='checkbox'] {
+  cursor: not-allowed;
+}
+.ribbon-customize-text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.ribbon-customize-name {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-main);
+  line-height: 1.25;
+}
+.ribbon-customize-desc {
+  font-size: 10.5px;
+  color: var(--text-dim);
+  line-height: 1.25;
+}
+.ribbon-customize-footer {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: 8px;
+  padding-top: 7px;
+  border-top: 1px solid var(--border);
+}
+
+.settings-ribbon-tabs-section {
+  margin-top: 10px;
+  padding-top: 8px;
+  border-top: 1px solid var(--border);
+}
+.settings-ribbon-tabs-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.settings-ribbon-tabs-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(126px, 1fr));
+  gap: 6px;
+}
+.settings-ribbon-tab-chip {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 8px;
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  background: var(--bg-panel);
+  font-size: 12px;
+  color: var(--text-main);
+  cursor: pointer;
+  user-select: none;
+}
+.settings-ribbon-tab-chip:hover:not(.is-locked) {
+  border-color: var(--border-bright);
+  background: var(--bg-hover);
+}
+.settings-ribbon-tab-chip.is-off {
+  opacity: 0.65;
+}
+.settings-ribbon-tab-chip.is-locked {
+  cursor: default;
+}
+.settings-ribbon-tab-chip input[type='checkbox'] {
+  accent-color: var(--accent);
 }
 .ribbon-tab-btn:hover {
   color: var(--text-main);

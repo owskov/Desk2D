@@ -13,21 +13,26 @@ import {
   formatDrawingFileName,
   getTauriInvoke,
   hasFileDragPayload,
+  HIDDEN_RIBBON_TABS_STORAGE_KEY,
   MAX_RECENT_SYMBOLS,
   normalizeDefaultDrawingFormat,
   normalizeFileAssociationStatus,
+  normalizeHiddenRibbonTabs,
   PreferenceStorageLike,
   readCommandLearningHints,
   readDefaultDrawingFormat,
+  readHiddenRibbonTabs,
   readRecentSymbolIds,
   readSuppressDefaultAppPrompt,
   RECENT_SYMBOLS_STORAGE_KEY,
   recordRecentSymbolIds,
   resolveCommandName,
   resolveDrawingFileFormat,
+  setRibbonTabVisibility,
   shouldPromptForDefaultApps,
   writeCommandLearningHints,
   writeDefaultDrawingFormat,
+  writeHiddenRibbonTabs,
   writeSuppressDefaultAppPrompt,
 } from './index';
 import { startCommand } from '../../engine/commandRunner';
@@ -279,5 +284,43 @@ describe('appPreferences & NEW / OPTIONS commands', () => {
     expect(writeCommandLearningHints(true, store)).toBe(true);
     expect(store.getItem(COMMAND_LEARNING_HINTS_STORAGE_KEY)).toBe('1');
     expect(readCommandLearningHints(store)).toBe(true);
+  });
+
+  it('persists, normalizes, and guards hidden top-menu ribbon tabs cleanly', () => {
+    const store = makeMemoryStorage();
+    expect(readHiddenRibbonTabs(null)).toEqual([]);
+    expect(readHiddenRibbonTabs(store)).toEqual([]);
+
+    store.setItem(HIDDEN_RIBBON_TABS_STORAGE_KEY, '{corrupt-json');
+    expect(readHiddenRibbonTabs(store)).toEqual([]);
+
+    // Normalizes order, deduplicates, ignores invalid IDs
+    expect(normalizeHiddenRibbonTabs(['output', 'INSERT', 'bogus', 'insert', 'view'])).toEqual([
+      'insert',
+      'view',
+      'output',
+    ]);
+
+    // Refuses to hide every single tab in RIBBON_TAB_ORDER (keeps 'home' visible)
+    expect(
+      normalizeHiddenRibbonTabs(['home', 'insert', 'annotate', 'parametric', 'view', 'tools', 'poweredit', 'output']),
+    ).not.toContain('home');
+
+    const saved = writeHiddenRibbonTabs(['output', 'annotate', 'insert'], store);
+    expect(saved).toEqual(['insert', 'annotate', 'output']);
+    expect(readHiddenRibbonTabs(store)).toEqual(['insert', 'annotate', 'output']);
+
+    // Toggling visibility refuses to hide the last remaining visible tab in availableTabs
+    const coreTabs = ['home', 'insert', 'annotate', 'view', 'tools', 'output'] as const;
+    let hidden = setRibbonTabVisibility([], 'insert', false, coreTabs);
+    hidden = setRibbonTabVisibility(hidden, 'annotate', false, coreTabs);
+    hidden = setRibbonTabVisibility(hidden, 'view', false, coreTabs);
+    hidden = setRibbonTabVisibility(hidden, 'tools', false, coreTabs);
+    hidden = setRibbonTabVisibility(hidden, 'output', false, coreTabs);
+    expect(hidden).toEqual(['insert', 'annotate', 'view', 'tools', 'output']);
+    // Attempting to hide 'home' (last remaining visible tab) is a no-op
+    expect(setRibbonTabVisibility(hidden, 'home', false, coreTabs)).toEqual(hidden);
+    // Turning 'insert' back on works immediately
+    expect(setRibbonTabVisibility(hidden, 'insert', true, coreTabs)).toEqual(['annotate', 'view', 'tools', 'output']);
   });
 });

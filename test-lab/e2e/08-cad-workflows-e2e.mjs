@@ -1512,6 +1512,83 @@ export async function runCadWorkflowsSuite({
         return 'CLI->Ribbon live preview + arrow-pick + cross-tab dot + submit spotlight + Ribbon->CLI bold-prefix (**L**ine), Explode · X, ZW->ZOOM adopt, QSelect/Plot modal hold, Paper Space guard & truthfulness verified';
       });
 
+      // 8.21 TOP-MENU RIBBON TAB CUSTOMIZATION (SHOW/HIDE, ACTIVE-TAB FALLBACK, PERSISTENCE & SETTINGS SYNC)
+      await recordStep('Top-Menu Ribbon Tab Customization', 'Customize Top Menu Tabs (Toggle On/Off)', 'Top Bar & Settings', async () => {
+        await clickRibbonTab(page, 'Insert');
+        await page.locator('[data-testid="ribbon-tabs-customize-btn"]').click();
+        await page.waitForSelector('[data-testid="ribbon-tabs-customize-menu"]', { timeout: 3000 });
+
+        for (const tid of ['insert', 'annotate', 'view', 'output']) {
+          await page.locator(`[data-testid="ribbon-customize-toggle-${tid}"]`).uncheck();
+        }
+        await waitRaf(page);
+
+        const remainingTabs = (await page.locator('.ribbon-tab-btn').allInnerTexts()).map((t) => t.trim());
+        assert(
+          !remainingTabs.includes('Insert') &&
+            !remainingTabs.includes('Annotate') &&
+            !remainingTabs.includes('View') &&
+            !remainingTabs.includes('Output'),
+          `Hidden tabs should disappear from top menu; got [${remainingTabs.join(', ')}]`,
+        );
+        const activeAfterHide = (await page.locator('.ribbon-tab-btn.active').innerText()).trim();
+        assert(activeAfterHide === 'Home', `Hiding active Insert tab should switch back to Home; got "${activeAfterHide}"`);
+        const hiddenBadge = (await page.locator('[data-testid="ribbon-tabs-hidden-count"]').innerText()).trim();
+        assert(hiddenBadge === '+4', `Expected +4 hidden badge, got "${hiddenBadge}"`);
+
+        await page.keyboard.press('Escape');
+        await page.waitForFunction(() => !document.querySelector('[data-testid="ribbon-tabs-customize-menu"]'), null, { timeout: 2000 });
+
+        // Verify persistence in a fresh page sharing the same browser context + live cross-tab sync
+        const page2 = await context.newPage();
+        try {
+          await page2.goto(srv.baseUrl + '/', { waitUntil: 'load' });
+          await waitForDesk2dReady(page2, { requireTestHooks: true });
+          const persistedTabs = (await page2.locator('.ribbon-tab-btn').allInnerTexts()).map((t) => t.trim());
+          assert(
+            !persistedTabs.includes('Insert') && !persistedTabs.includes('Output'),
+            `Hidden tabs must persist in new session; got [${persistedTabs.join(', ')}]`,
+          );
+        } finally {
+          await page2.close();
+        }
+
+        // Open via right-click context menu on tab bar, verify last-tab guard, then restore all
+        await page.locator('.cad-ribbon-tabs').click({ button: 'right' });
+        await page.waitForSelector('[data-testid="ribbon-tabs-customize-menu"]', { timeout: 3000 });
+        for (const tid of ['parametric', 'tools', 'poweredit']) {
+          const cb = page.locator(`[data-testid="ribbon-customize-toggle-${tid}"]`);
+          if (await cb.count()) await cb.uncheck();
+        }
+        await waitRaf(page);
+        const homeCheckboxDisabled = await page.locator('[data-testid="ribbon-customize-toggle-home"]').isDisabled();
+        assert(homeCheckboxDisabled, 'Last remaining visible tab (Home) must be locked so Ribbon cannot become empty');
+
+        await page.locator('[data-testid="ribbon-customize-show-all"]').click();
+        await waitRaf(page);
+        await page.keyboard.press('Escape');
+
+        const restoredCount = await page.locator('.ribbon-tab-btn').count();
+        assert(restoredCount === 8, `Show all should restore all 8 tabs; got ${restoredCount}`);
+
+        // Verify Settings (OPTIONS) also controls top-menu tabs cleanly
+        await page.locator('[data-testid="ribbon-settings"]').click();
+        await page.waitForSelector('[data-testid="settings-ribbon-tabs-grid"]', { timeout: 3000 });
+        await page.locator('[data-testid="settings-ribbon-tab-output"]').uncheck();
+        await page.locator('.modal-footer .btn-primary').click();
+        await page.waitForFunction(() => !document.querySelector('.modal-card'), null, { timeout: 3000 });
+        const afterSettingsTabs = (await page.locator('.ribbon-tab-btn').allInnerTexts()).map((t) => t.trim());
+        assert(!afterSettingsTabs.includes('Output'), `Settings should hide Output tab; got [${afterSettingsTabs.join(', ')}]`);
+
+        // Restore clean default state
+        await page.locator('[data-testid="ribbon-tabs-customize-btn"]').click();
+        await page.waitForSelector('[data-testid="ribbon-customize-show-all"]', { timeout: 3000 });
+        await page.locator('[data-testid="ribbon-customize-show-all"]').click();
+        await page.keyboard.press('Escape');
+
+        return 'Top-menu customize popover, right-click menu, active-tab fallback, reload persistence, last-tab guard, Show all, and Settings sync verified';
+      });
+
       assert(guards.telemetry.pageErrors.length === 0 && guards.telemetry.consoleErrors.length === 0, 'Errors in All-Feature workflow audit');
       await context.close();
       return { workflowsAudited: scorecard.length };
