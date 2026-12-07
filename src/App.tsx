@@ -4321,12 +4321,22 @@ export const App: React.FC = () => {
   /** Palette Done / close / next tool: ends PLACEBLOCK from any of its prompts (stamping, Angle…, Scale…). */
   const finishPlaceBlock = useCallback(
     (suffix = '') => {
-      if (activeCommand?.name !== 'PLACEBLOCK') return;
+      // A transparent 'ZW/'PAN may be running on top of a suspended PLACEBLOCK: drop that too,
+      // so stamping never resumes behind a closed palette when the zoom ends.
+      const suspendedIdx = suspendedStack.findIndex((s) => s.name === 'PLACEBLOCK');
+      if (activeCommand?.name !== 'PLACEBLOCK') {
+        if (suspendedIdx < 0) return;
+        const placed = suspendedStack[suspendedIdx];
+        setSuspendedStack((st) => st.filter((s) => s.name !== 'PLACEBLOCK'));
+        appendLogs([`PLACEBLOCK: Done (${placed.step} placed)${suffix}.`]);
+        return;
+      }
       appendLogs([`PLACEBLOCK: Done (${activeCommand.step} placed)${suffix}.`]);
       setActiveCommand(null);
+      if (suspendedIdx >= 0) setSuspendedStack((st) => st.filter((s) => s.name !== 'PLACEBLOCK'));
       setSelectedIds(new Set());
     },
-    [activeCommand, appendLogs, setSelectedIds],
+    [activeCommand, suspendedStack, appendLogs, setSelectedIds],
   );
 
   // Freehand drag strokes (SKETCH): world points + world units per screen pixel.

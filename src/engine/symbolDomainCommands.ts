@@ -275,6 +275,9 @@ function roomTagState(name: string, count: number, mode: 'PICK' | 'NAME' = 'PICK
 }
 
 /** A tag/wire layer that is off or frozen: the result would be invisible — say so (AGENTS.md §7.3). */
+/** Most selected symbols the Enter suggestion compares pairwise (n² pin pairs). */
+const WIRE_PAIR_SCAN_LIMIT = 40;
+
 function hiddenLayerNote(doc: CadDocument, layerName: string): string {
   const l = doc.layers.find((x) => x.name.toLowerCase() === layerName.toLowerCase());
   if (!l || (l.visible && !l.frozen)) return '';
@@ -436,21 +439,15 @@ export function startSymbolDomainCommand(
           selectedIds.has(e.id) && e.type === 'insert' && isEntityVisible(e, doc) && (doc.blocks[e.blockName]?.connectionPins?.length ?? 0) > 0,
       );
       if (selInserts.length >= 2) {
-        // Enter = the closest free pin pair among the selected symbols
+        // Enter = the closest FREE pin pair among the selected symbols: fewer already-wired pins first,
+        // then distance, across the whole selection (bounded so a huge selection stays instant).
         let pair: ReturnType<typeof chooseBestPinPair> = null;
-        let best = Infinity;
-        const cand = selInserts.slice(0, 12);
+        const cand = selInserts.slice(0, WIRE_PAIR_SCAN_LIMIT);
         for (let i = 0; i < cand.length; i++) {
           for (let j = i + 1; j < cand.length; j++) {
             const p = chooseBestPinPair(doc, cand[i].id, cand[j].id);
             if (!p) continue;
-            const a = resolveBlockPinWorldPosition(doc, p.from, true);
-            const c = resolveBlockPinWorldPosition(doc, p.to, true);
-            const d = a && c ? dist(a.point, c.point) : Infinity;
-            if (!pair || d < best) {
-              pair = p;
-              best = d;
-            }
+            if (!pair || p.usedPins < pair.usedPins || (p.usedPins === pair.usedPins && p.distance < pair.distance)) pair = p;
           }
         }
         if (!pair) {
@@ -462,6 +459,10 @@ export function startSymbolDomainCommand(
         // Noun-first: ask which pins (they light up under the cursor); Enter takes the closest free pair
         const designators = resolveComponentDesignators(doc);
         const auto = `${componentLabel(doc, pair.from.insertId, designators)}:${pair.from.pinId} → ${componentLabel(doc, pair.to.insertId, designators)}:${pair.to.pinId}`;
+        const busyNote =
+          pair.usedPins > 0 ? ' Note: no free pin pair left — the suggested pins are already wired; click the pins you want instead.' : '';
+        const scanNote =
+          selInserts.length > cand.length ? ` (closest pair searched among the first ${cand.length} of ${selInserts.length} selected)` : '';
         return {
           nextState: wireState(0, {
             mode: 'PAIR',
@@ -472,7 +473,7 @@ export function startSymbolDomainCommand(
             options: [{ label: `Closest pins (${auto})`, keyword: 'AUTO' }, { label: 'Cancel (Esc)', keyword: 'DONE' }],
           }),
           selection: new Set(),
-          logs: [`WIRECONNECT: ${selInserts.length} symbols selected — click the pins to connect, or press Enter for the closest pins (${auto}).`],
+          logs: [`WIRECONNECT: ${selInserts.length} symbols selected — click the pins to connect, or press Enter for the closest pins (${auto})${scanNote}.${busyNote}`],
         };
       }
       return { nextState: wireState(0) };
@@ -684,12 +685,15 @@ export function handleSymbolDomainInput(
       const res = connectBlockPinsWithWire(doc, fromRef, toRef);
       if (!res.wireNet) return { nextState: wireState(count), logs: ['WIRECONNECT: Connection failed.'] };
       const designators = resolveComponentDesignators(doc);
+      const isBusy = (r: { insertId: string; pinId: string }) =>
+        (doc.wireNets ?? []).some((n) => [n.from, n.to].some((x) => x.insertId === r.insertId && x.pinId === r.pinId));
+      const which = isBusy(fromRef) || isBusy(toRef) ? 'closest pins — already wired, no free pair was left' : 'closest free pins';
       return {
         nextState: wireState(count + 1),
         docPatch: (d) => connectBlockPinsWithWire(d, fromRef, toRef).doc,
         pushUndo: true,
         logs: [
-          `WIRECONNECT: ${res.wireNet.wireNumber} ${componentLabel(doc, idA, designators)}:${pinA} → ${componentLabel(doc, idB, designators)}:${pinB} (closest free pins).${hiddenLayerNote(doc, WIRE_LAYER)} Click more pins, or Enter/Esc when done.`,
+          `WIRECONNECT: ${res.wireNet.wireNumber} ${componentLabel(doc, idA, designators)}:${pinA} → ${componentLabel(doc, idB, designators)}:${pinB} (${which}).${hiddenLayerNote(doc, WIRE_LAYER)} Click more pins, or Enter/Esc when done.`,
         ],
       };
     }

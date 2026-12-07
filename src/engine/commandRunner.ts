@@ -382,7 +382,9 @@ export function rescalePlaceBlockState(state: ActiveCommandState, change: { scal
     sx = sx0 * c.ratio;
     sy = sy0 * c.ratio;
   }
-  return { ...state, numbers: [sx, sy, rot], prompt: placeBlockPrompt(state.pendingText ?? '', sx, sy, rot, state.step ?? 0) };
+  // A size change from the palette also leaves an open Angle…/Scale… prompt (the prompt text says "Click to place").
+  const mode = state.mode === 'ROTATE_INPUT' || state.mode === 'SCALE_INPUT' ? 'PLACE' : state.mode;
+  return { ...state, mode, numbers: [sx, sy, rot], prompt: placeBlockPrompt(state.pendingText ?? '', sx, sy, rot, state.step ?? 0) };
 }
 
 function placeBlockPrompt(blockName: string, sx: number, sy: number, rot: number, count: number): string {
@@ -782,6 +784,8 @@ export function isCommandTextStep(state: ActiveCommandState | null): boolean {
   if (!state) return false;
   if (state.name === 'TEXT' && state.step === 1) return true;
   if (state.name === 'GOTOURL' || state.mode === 'TEXT') return true;
+  // Room names may hold spaces ("Living Room"): the NAME prompt is always free text.
+  if (state.name === 'ROOMTAG' && state.mode === 'NAME') return true;
   return state.name === 'ARCTEXT' && state.step === 0 && (state.entityIds?.length ?? 0) > 0;
 }
 
@@ -2565,7 +2569,8 @@ export function handleCommandPoint(
         };
       }
       // A window only a few pixels wide (or both clicks OSNAP'ed onto the same point) used to be ignored silently.
-      const minSide = Math.max(1e-6, pickTol * 0.25);
+      // the canvas ignores windows under 0.001 drawing units (CadCanvas zoomSignal): never log a zoom that did not happen
+      const minSide = Math.max(1e-3, pickTol * 0.25);
       const dxw = Math.abs(worldPt.x - state.points[0].x), dyw = Math.abs(worldPt.y - state.points[0].y);
       // Paper Space zooms only windows over 8 units each way (the canvas ignores smaller ones): same rule here
       const tooSmall = doc.activeSpace !== 'model' ? dxw <= 8 || dyw <= 8 : dxw < minSide || dyw < minSide;
@@ -5223,6 +5228,10 @@ function handleCommandInputInner(
     const rotDeg = state.numbers?.[2] ?? 0;
     const makePrompt = (nsx: number, nsy: number, nrot: number, count: number) => placeBlockPrompt(blockName, nsx, nsy, nrot, count);
 
+    // Palette ⟲ 90° / ⇋ Flip pressed while the Angle…/Scale… prompt is open: leave the prompt and apply them.
+    if ((state.mode === 'ROTATE_INPUT' || state.mode === 'SCALE_INPUT') && /^(R|R90|R-90|R270|F|FLIP)$/.test(upper)) {
+      return handleCommandInputInner({ ...state, mode: 'PLACE' }, rawInput, doc, cursorWorld, pickTol, prevSelectionIds, inputMeta);
+    }
     if (state.mode === 'ROTATE_INPUT') {
       const parsedAng = parseFloat(trimmed);
       if (!Number.isFinite(parsedAng)) {

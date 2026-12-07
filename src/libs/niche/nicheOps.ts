@@ -1129,14 +1129,20 @@ function outlineIsCrossed(polyIn: readonly Point2D[], self: CadEntity, entities:
  * Noun-first ROOMTAG: a point inside a selected closed outline (room boundary polyline) whose detected
  * room is that outline (not a column or inner room in it). Null when the outline is not a closed room.
  */
-export function findRoomSeedInOutline(doc: CadDocument, outline: readonly Point2D[], roomDocIn?: CadDocument): Point2D | null {
+export function findRoomSeedInOutline(
+  doc: CadDocument,
+  outline: readonly Point2D[],
+  roomDocIn?: CadDocument,
+  /** area of fixtures standing against the outline (counter, bed): the traced room is the outline minus them */
+  wallFixtureArea = 0,
+): Point2D | null {
   if (outline.length < 3) return null;
   const target = polygonArea(outline as Point2D[]);
   if (!(target > 1e-12)) return null;
   const roomDoc = roomDocIn ?? roomDetectionDoc(doc);
   const bb = bboxFromPoints(outline as Point2D[]);
   // columns standing against a wall split the outline: the room is the outline minus (part of) them
-  let columns = 0;
+  let columns = Math.max(0, wallFixtureArea);
   for (const e of doc.entities) {
     if (e.type !== 'insert' || roomBoundaryInsert(doc, e) !== 'structure') continue;
     const cb = entityBBox(e, doc);
@@ -1223,7 +1229,7 @@ export function createOutlineRoomTag(
   // only the drawing near the outline: room detection (openings, columns, crossed outlines) stays local
   const roomDoc = roomDetectionDoc(clipToBox(doc, bboxFromPoints(poly), 800 / mmPerUnit(doc.settings.units)));
   const inside = roomsInsideOutline(doc, roomDoc, poly, outlineId);
-  const seed = findRoomSeedInOutline(doc, poly, roomDoc);
+  const seed = findRoomSeedInOutline(doc, poly, roomDoc, inside.wallFixtureArea);
   // the seed is in the room, not in a wall band whose trace runs along the outline round a smaller room
   const area = polygonArea(poly);
   if (seed && inside.count < 2 && !inside.rooms.some((l) => polygonArea(l) >= area * 0.25 && !pointInPolygon(seed, l))) {
@@ -1245,20 +1251,26 @@ export function createOutlineRoomTag(
  * - the inside of a closed object (counter, cupboard) drawn as one closed polyline;
  * - islands: a region lying in a hole of another room (a table drawn with lines).
  */
-function roomsInsideOutline(doc: CadDocument, roomDocIn: CadDocument, poly: readonly Point2D[], outlineId?: string): { count: number; rooms: Point2D[][] } {
+function roomsInsideOutline(
+  doc: CadDocument,
+  roomDocIn: CadDocument,
+  poly: readonly Point2D[],
+  outlineId?: string,
+): { count: number; rooms: Point2D[][]; wallFixtureArea: number } {
   const P = poly as Point2D[];
   // the selected outline as plain edges: tracing then finds the regions inside it, not the outline itself
   const self = outlineId ? roomDocIn.entities.find((e) => e.id === outlineId) : undefined;
   const selfParts = new Set<CadEntity>(self ? (explodeEntity(self, roomDocIn) ?? [self]) : []);
   const roomDoc = self ? { ...roomDocIn, entities: roomDocIn.entities.flatMap((e) => (e === self ? [...selfParts] : [e])) } : roomDocIn;
   const outlineArea = polygonArea(P);
-  if (!(outlineArea > 1e-12)) return { count: 0, rooms: [] };
+  if (!(outlineArea > 1e-12)) return { count: 0, rooms: [], wallFixtureArea: 0 };
   const bb = bboxFromPoints(P);
   const size = Math.max(bb.maxX - bb.minX, bb.maxY - bb.minY);
   const minSide = Math.min(bb.maxX - bb.minX, bb.maxY - bb.minY);
-  const eps = size * 0.002;
   const tol = size * 1e-4;
   const wallMax = Math.min(500 / mmPerUnit(doc.settings.units), minSide * 0.25);
+  // just past half a wall thickness: a strip a little wider than a wall (e.g. 550 mm) keeps its side samples
+  const eps = Math.min(size * 0.002, wallMax * 0.02);
   const distToOutline = (q: Point2D): number => {
     let best = Infinity;
     for (let i = 0; i < P.length; i++) {
@@ -1271,6 +1283,7 @@ function roomsInsideOutline(doc: CadDocument, roomDocIn: CadDocument, poly: read
     return best;
   };
   const objects: Array<{ area: number; minX: number; minY: number; maxX: number; maxY: number }> = [];
+  let wallFixtureArea = 0;
   const samples: Point2D[] = [];
   // a coarse grid (curved walls); rooms are found beside the lines that can bound one (below)
   const N = 4;
@@ -1297,8 +1310,10 @@ function roomsInsideOutline(doc: CadDocument, roomDocIn: CadDocument, poly: read
     if (e === self || selfParts.has(e)) continue; // the outline's own edges are already in (once)
     if (e.type === 'line') segs.push({ a: e.p1, c: e.p2, s: true });
     else if (e.type === 'polyline') {
-      const n = e.closed ? e.vertices.length : e.vertices.length - 1;
-      for (let i = 0; i < n; i++) segs.push({ a: e.vertices[i], c: e.vertices[(i + 1) % e.vertices.length], s: !e.closed });
+      // arc segments (bulges) as their curve, not the chord: a curved partition drawn as a PLINE splits rooms too
+      const vs: readonly Point2D[] = e.vertices.some((v) => v.bulge) ? samplePolyline(e.vertices, e.closed) : e.vertices;
+      const n = e.closed ? vs.length : vs.length - 1;
+      for (let i = 0; i < n; i++) segs.push({ a: vs[i], c: vs[(i + 1) % vs.length], s: !e.closed });
     } else if (e.type === 'mline') {
       const { left, right } = computeMLineOutlines(e.points, e.width, e.justification, e.closed);
       for (const face of [left, right]) {
@@ -1389,6 +1404,7 @@ function roomsInsideOutline(doc: CadDocument, roomDocIn: CadDocument, poly: read
           objects.push({ area: pa, ...ob });
           // a free-standing object never splits the room: only its outside matters
           if (edgesTouched.size === 0) continue;
+          wallFixtureArea += pa;
         }
       }
       const off = e.type === 'mline' ? e.width / 2 + sideOff : sideOff;
@@ -1457,7 +1473,7 @@ function roomsInsideOutline(doc: CadDocument, roomDocIn: CadDocument, poly: read
     for (let k = found.length - 1; k >= 0; k--) if (pointInPolygon(found[k].inner, L as Point2D[])) found.splice(k, 1);
     found.push({ loops, inner: label.point });
   }
-  return { count: found.length, rooms: found.map((r) => r.loops[0]) };
+  return { count: found.length, rooms: found.map((r) => r.loops[0]), wallFixtureArea };
 }
 
 /** Segment a→c passes through or touches the box (Liang–Barsky). */
@@ -2096,7 +2112,7 @@ export function chooseBestPinPair(
   doc: CadDocument,
   insertIdA: string,
   insertIdB: string,
-): { from: WirePinRef; to: WirePinRef } | null {
+): { from: WirePinRef; to: WirePinRef; usedPins: number; distance: number } | null {
   const insA = doc.entities.find((e): e is InsertEntity => e.id === insertIdA && e.type === 'insert');
   const insB = doc.entities.find((e): e is InsertEntity => e.id === insertIdB && e.type === 'insert');
   if (!insA || !insB) return null;
@@ -2108,7 +2124,7 @@ export function chooseBestPinPair(
     used.add(`${n.from.insertId}|${n.from.pinId}`);
     used.add(`${n.to.insertId}|${n.to.pinId}`);
   }
-  let best: { from: WirePinRef; to: WirePinRef } | null = null;
+  let best: { from: WirePinRef; to: WirePinRef; usedPins: number; distance: number } | null = null;
   let bestScore = Infinity;
   for (const pa of pinsA) {
     const ra = resolveBlockPinWorldPosition(doc, { insertId: insA.id, pinId: pa.id }, true);
@@ -2117,10 +2133,11 @@ export function chooseBestPinPair(
       const rb = resolveBlockPinWorldPosition(doc, { insertId: insB.id, pinId: pb.id }, true);
       if (!rb) continue;
       const penalty = (used.has(`${insA.id}|${pa.id}`) ? 1 : 0) + (used.has(`${insB.id}|${pb.id}`) ? 1 : 0);
-      const score = penalty * 1e12 + dist(ra.point, rb.point);
+      const d = dist(ra.point, rb.point);
+      const score = penalty * 1e12 + d;
       if (score < bestScore) {
         bestScore = score;
-        best = { from: { insertId: insA.id, pinId: pa.id }, to: { insertId: insB.id, pinId: pb.id } };
+        best = { from: { insertId: insA.id, pinId: pa.id }, to: { insertId: insB.id, pinId: pb.id }, usedPins: penalty, distance: d };
       }
     }
   }
@@ -2501,10 +2518,12 @@ export function wireReportToTableEntity(
     ['Wire', 'From', 'Pin', 'To', 'Pin', 'Signal'],
     ...report.wires.map((w) => [w.wireNumber, w.fromComponent, w.fromPin, w.toComponent, w.toPin, w.signal]),
   ];
-  const layers = doc.layers;
+  // Never drop the list on a hidden layer: E-WIRE when it is shown, else the current layer.
+  const wireLayer = doc.layers.find((l) => l.name === WIRE_LAYER);
+  const layer = wireLayer && wireLayer.visible && !wireLayer.frozen ? WIRE_LAYER : doc.currentLayer || '0';
   return {
     ...makeBaseProps(doc),
-    layer: layers.some((l) => l.name === WIRE_LAYER) ? WIRE_LAYER : doc.currentLayer || '0',
+    layer,
     type: 'table',
     title: `WIRE LIST (${report.wires.length})`,
     position: { ...position },

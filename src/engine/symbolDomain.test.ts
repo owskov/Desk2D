@@ -33,7 +33,7 @@ import {
   rerouteConnectedWires,
   resolveBlockPinWorldPosition,
 } from '@niche/index';
-import { createPlaceBlockCommandState, handleCommandInput, handleCommandPoint, rescalePlaceBlockState, startCommand, type CommandPointMeta } from './commandRunner';
+import { createPlaceBlockCommandState, handleCommandInput, handleCommandPoint, isCommandTextStep, rescalePlaceBlockState, startCommand, type CommandPointMeta } from './commandRunner';
 import { computeSymbolDomainPreview, createWireTablePlacementState, isOpeningSymbol, resolveInterruptingCommand } from './symbolDomainCommands';
 
 const sym = (id: string) => {
@@ -1552,6 +1552,63 @@ describe('Symbol library & smart domain tools', () => {
     const os = rect(s, 0, 0, 6000, 4000);
     lineAt(s, 3000, 0, 3000, 2000);
     expect(tag(s, os.id).docPatch).toBeDefined();
+  });
+
+  it('round 10: wall fixtures tag net, near-edge and curved PLINE partitions, free pins first, spaced names, palette keys, tiny ZW, visible wire list', () => {
+    const rect = (doc: CadDocument, x0: number, y0: number, x1: number, y1: number) => {
+      const o = { ...makeBaseProps(doc), id: createId(), type: 'polyline', closed: true, vertices: [{ x: x0, y: y0 }, { x: x1, y: y0 }, { x: x1, y: y1 }, { x: x0, y: y1 }] } as CadEntity;
+      doc.entities.push(o);
+      return o;
+    };
+    const tag = (doc: CadDocument, id: string, name = 'Rum') => handleCommandInput(startCommand('ROOMTAG', doc, new Set([id])).nextState!, name, doc, null, 2);
+    // outline on the inner wall faces + a bed against a wall: the same net area as clicking inside the room
+    const b = createBlankDocument('Bed', 'mm');
+    const ob = rect(b, 0, 0, 4000, 3500);
+    rect(b, 1200, 1500, 2800, 3500);
+    const rb = tag(b, ob.id).logs!.join(' ');
+    expect(rb).toContain('10.80 m²');
+    expect(rb).not.toContain('gross');
+    // a through line 550 mm from one edge of a 30 x 10 m outline splits it: refused
+    const s = createBlankDocument('Strip', 'mm');
+    const os = rect(s, 0, 0, 30000, 10000);
+    lineAt(s, 0, 550, 30000, 550);
+    expect(tag(s, os.id).docPatch).toBeUndefined();
+    // a semicircular partition drawn as an open PLINE with a bulge splits it too
+    const c = createBlankDocument('Curve', 'mm');
+    const oc = rect(c, 0, 0, 10000, 6000);
+    c.entities.push({ ...makeBaseProps(c), id: createId(), type: 'polyline', closed: false, vertices: [{ x: 3000, y: 0, bulge: -1 }, { x: 7000, y: 0 }] } as CadEntity);
+    expect(tag(c, oc.id).docPatch).toBeUndefined();
+    // a room name with a space: the NAME prompt is free text
+    const n = createBlankDocument('Name', 'mm');
+    const on = rect(n, 0, 0, 4000, 3000);
+    const nameSt = startCommand('ROOMTAG', n, new Set([on.id])).nextState!;
+    expect(isCommandTextStep(nameSt)).toBe(true);
+    expect(tag(n, on.id, 'Living Room').logs!.join(' ')).toContain('Living Room');
+    // four lamps selected, the two closest fully wired: Enter suggests the free pair
+    let e = createBlankDocument('Elec', 'mm');
+    const l = [0, 100, 1000, 1150].map((x) => addInsert(e, 'ELEC-LAMP-PILOT', x, 0));
+    e = connectBlockPinsWithWire(e, { insertId: l[0].id, pinId: 'X1' }, { insertId: l[1].id, pinId: 'X1' }).doc;
+    e = connectBlockPinsWithWire(e, { insertId: l[0].id, pinId: 'X2' }, { insertId: l[1].id, pinId: 'X2' }).doc;
+    const ws = startCommand('WIRECONNECT', e, new Set(l.map((x) => x.id))).nextState!;
+    expect(new Set(ws.entityIds!.slice(0, 2))).toEqual(new Set([l[2].id, l[3].id]));
+    // palette ⟲ 90° while the Angle… prompt is open rotates at once; a palette size change leaves the prompt
+    const lamp = sym('ELEC-LAMP-PILOT');
+    const pb = createBlankDocument('P', 'mm');
+    const angle = handleCommandInput(createPlaceBlockCommandState(lamp.block.name, 1, 1, 0, lamp.block), 'A', pb, null, 2).nextState!;
+    expect(angle.mode).toBe('ROTATE_INPUT');
+    const rot = handleCommandInput(angle, 'R90', pb, null, 2).nextState!;
+    expect(rot.mode).toBe('PLACE');
+    expect(rot.numbers?.[2]).toBe(90);
+    expect(rescalePlaceBlockState(angle, { scale: 2 }).mode).toBe('PLACE');
+    // Model Space: a window under 0.001 units is refused (the canvas would ignore it)
+    const m = createBlankDocument('M', 'mm');
+    const z = handleCommandPoint(startCommand('ZW', m, new Set()).nextState!, { x: 0, y: 0 }, m, 1e-6);
+    expect(handleCommandPoint(z.nextState!, { x: 0.0006, y: 0.0006 }, m, 1e-6).zoomAction).toBeUndefined();
+    // wire list with E-WIRE switched off: the table goes on a visible layer
+    e = { ...e, layers: e.layers.map((ly) => (ly.name === 'E-WIRE' ? { ...ly, visible: false } : ly)) };
+    expect(e.layers.some((ly) => ly.name === 'E-WIRE')).toBe(true);
+    const placed = handleCommandPoint(createWireTablePlacementState(), { x: 0, y: -500 }, e, 2).docPatch!(e);
+    expect(placed.entities.find((x) => x.type === 'table')?.layer).not.toBe('E-WIRE');
   });
 
   it('MLINE: a door moved off its wall leg reports that its opening was closed', () => {
