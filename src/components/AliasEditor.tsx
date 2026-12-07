@@ -40,8 +40,8 @@ export const AliasEditor: React.FC<AliasEditorProps> = ({ doc, userAliases, user
   const [pendingImport, setPendingImport] = useState<{ file: string; ok: Record<string, string>; overrides: Array<{ alias: string; target: string; current: string }>; note: string } | null>(null);
   const pgpRef = useRef<HTMLInputElement>(null);
   const mountedRef = useRef(true);
-  const scopeRef = useRef<Scope>(scope);
-  scopeRef.current = scope;
+  const importSeqRef = useRef(0);
+  const [loadedPgp, setLoadedPgp] = useState<{ file: string; text: string; scope: Scope } | null>(null);
   useEffect(() => {
     mountedRef.current = true;
     return () => {
@@ -145,13 +145,18 @@ export const AliasEditor: React.FC<AliasEditorProps> = ({ doc, userAliases, user
     e.target.value = '';
     if (!f) return;
     const importScope = scope;
+    const seq = ++importSeqRef.current;
     void f.text().then((txt) => {
       if (!mountedRef.current) return; // ALIASEDIT was closed while the file was read: import nothing
-      if (scopeRef.current !== importScope) {
-        // The scope changed while the file was read: never validate for one scope and save into another.
-        setNotice(`Import of ${f.name} cancelled because "Where to save" changed. Pick the file again.`);
-        return;
-      }
+      if (seq !== importSeqRef.current) return; // a newer file was picked meanwhile: only the last one is imported
+      // Validated and merged in the next render, against the shortcuts as they are THEN (not when the file was picked).
+      setLoadedPgp({ file: f.name, text: txt, scope: importScope });
+    });
+  };
+
+  const processPgp = (fileName: string, txt: string) => {
+    {
+      const f = { name: fileName };
       const { aliases, skipped } = parsePgp(txt);
       const ok: Record<string, string> = {};
       const bad: string[] = [];
@@ -163,9 +168,9 @@ export const AliasEditor: React.FC<AliasEditorProps> = ({ doc, userAliases, user
           bad.push(`${a}→${t}`);
           continue;
         }
-        // "Already set" is judged in the scope being imported into: a user-wide HUL does not put HUL in the .f2d.
-        const scoped = scope === 'user' ? userAliases : drawingAliases;
-        const current = scoped[v.alias] ?? builtinMeaningOf(v.alias);
+        // "Already set": for all drawings, what the user-wide list says; for this drawing, what really runs here
+        // (a user-wide L → CIRCLE means importing L, *LINE into this drawing is a real change).
+        const current = (scope === 'user' ? userAliases[v.alias] : merged[v.alias]) ?? builtinMeaningOf(v.alias);
         if (current && current.toUpperCase() === v.target) {
           same++; // already does exactly this — nothing to import
           continue;
@@ -187,8 +192,20 @@ export const AliasEditor: React.FC<AliasEditorProps> = ({ doc, userAliases, user
         return;
       }
       finishImport(f.name, ok, note);
-    });
+    }
   };
+
+  useEffect(() => {
+    if (!loadedPgp) return;
+    setLoadedPgp(null);
+    if (loadedPgp.scope !== scope) {
+      // The scope changed while the file was read: never validate for one scope and save into another.
+      setNotice(`Import of ${loadedPgp.file} cancelled because "Where to save" changed. Pick the file again.`);
+      return;
+    }
+    processPgp(loadedPgp.file, loadedPgp.text);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- runs once per loaded file with the current lists
+  }, [loadedPgp]);
 
   const finishImport = (file: string, addAll: Record<string, string>, note: string) => {
     // Import into the scope chosen above (with Preview off only "this drawing" is active).

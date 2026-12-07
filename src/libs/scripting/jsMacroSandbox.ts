@@ -962,6 +962,25 @@ export function tryApplyJsPluginDelta(
     }
     // Which objects the macro could see depends on layer visibility too: if that changed, its counts and
     // positions may be stale (e.g. it labelled "1 circle" and that circle's layer was just turned off).
+    // The macro read the current layer and the layer list (cad.getInfo()): if either changed, its result is stale.
+    if ((liveDoc.currentLayer || '0').toUpperCase() !== (snapshotDoc.currentLayer || '0').toUpperCase()) {
+      return {
+        applied: false,
+        doc: liveDoc,
+        conflictReason: `Macro result discarded: the current layer changed to "${liveDoc.currentLayer}" while the macro ran, so its new objects would land on the old one. Run it again.`,
+      };
+    }
+    // A layer the macro creates itself may have been created by the user meanwhile; it is merged below.
+    const ownNew = new Set((res.addedLayers ?? []).map((l) => l.name.toUpperCase()));
+    const layerKey = (d: CadDocument) =>
+      d.layers.map((l) => l.name.toUpperCase()).filter((n) => !ownNew.has(n)).sort().join('|');
+    if (layerKey(liveDoc) !== layerKey(snapshotDoc)) {
+      return {
+        applied: false,
+        doc: liveDoc,
+        conflictReason: 'Macro result discarded: a layer was deleted or renamed (or a new one added) while the macro ran, so the layer list it read is out of date. Run it again.',
+      };
+    }
     const snapLayerByUpper = new Map(snapshotDoc.layers.map((l) => [l.name.toUpperCase(), l]));
     for (const l of liveDoc.layers) {
       const before = snapLayerByUpper.get(l.name.toUpperCase());

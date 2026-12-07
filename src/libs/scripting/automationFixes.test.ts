@@ -270,3 +270,16 @@ describe('council round 8 — .pgp files over 500 lines and LISP env keys', () =
     expect((lsp.env as Map<string, unknown>).has('C:NUMMERER')).toBe(true);
   });
 });
+
+describe('council round 9 — shortcuts after UNDO and transparent shortcuts in .scr', () => {
+  it('UNDO followed by a shortcut runs to the end', () => {
+    const before = beslag().entities.length;
+    const res = runCadScript('CIRCLE 0,0 4\nUNDO\nHUL 10,0 4\n', beslag(), undefined, undefined, undefined, { HUL: 'CIRCLE' });
+    expect(res.error).toBeUndefined();
+    expect(res.doc.entities.length).toBe(before + 1);
+  });
+  it("a transparent 'shortcut works inside LINE", () => {
+    const res = runCadScript("LINE 0,0 'MYZOOM E 10,0\n\n", beslag(), undefined, undefined, undefined, { MYZOOM: 'ZOOM' });
+    expect(res.error).toBeUndefined();
+  });
+});

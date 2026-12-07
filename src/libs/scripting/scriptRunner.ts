@@ -895,7 +895,7 @@ export function runCadScript(
           const nextIsResolvableCmd =
             sub !== 'U' &&
             sub !== 'UNDO' &&
-            (Boolean(resolveCommandName(nextTrim)) || lispEnv.has(nextTrim.toUpperCase().startsWith('C:') ? nextTrim.toUpperCase() : `C:${nextTrim.toUpperCase()}`));
+            (Boolean(resolveCommandName(nextTrim, aliases)) || lispEnv.has(nextTrim.toUpperCase().startsWith('C:') ? nextTrim.toUpperCase() : `C:${nextTrim.toUpperCase()}`));
           if (!nextIsResolvableCmd) {
             error = `UNDO: Unrecognized option "${nextTrim}".`;
             break;
@@ -936,7 +936,8 @@ export function runCadScript(
     if (!isLiteralTextStep && !tok.quoted && token.trim().startsWith("'")) {
       const rawUp = token.trim().toUpperCase();
       const isDashLayer = /^'[_.]*-(LAYER|LA)$/i.test(rawUp);
-      const tCmd = isDashLayer ? '-LAYER' : resolveCommandName(token);
+      // User shortcuts work transparently too ('MYZOOM), exactly as on the command line.
+      const tCmd = isDashLayer ? '-LAYER' : resolveCommandName(token, aliases);
       if (tCmd && TRANSPARENT_SCRIPT_COMMANDS.has(tCmd)) {
         if (DRAFTING_TOGGLE_COMMANDS.has(tCmd)) {
           let arg: string | undefined;

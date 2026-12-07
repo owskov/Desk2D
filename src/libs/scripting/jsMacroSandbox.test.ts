@@ -598,3 +598,16 @@ describe('council round 8 — layer visibility changed during the run', () => {
     expect(tryApplyJsPluginDelta(off, res, doc).conflictReason).toMatch(/layer "Holes" was turned off/);
   });
 });
+
+describe('council round 9 — current layer and layer list read by the macro', () => {
+  it('refuses a result when the current layer changed or a layer was added during the run', () => {
+    const { doc } = docWithHoles();
+    const res = applyMacroOps(doc, [{ op: 'add', kind: 'circle', cx: 0, cy: 0, r: 2 }]);
+    expect(res.ok).toBe(true);
+    const lay = { name: 'Walls', color: '#fff', linetype: 'CONTINUOUS', lineweight: 0.25, visible: true, frozen: false, locked: false, printable: true } as never;
+    const switched = { ...doc, layers: [...doc.layers, lay], currentLayer: 'Walls' };
+    expect(tryApplyJsPluginDelta(switched, res, doc).conflictReason).toMatch(/current layer changed/);
+    const added = { ...doc, layers: [...doc.layers, lay] };
+    expect(tryApplyJsPluginDelta(added, res, doc).conflictReason).toMatch(/layer list it read is out of date/);
+  });
+});
