@@ -771,7 +771,7 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
                   <ToolBtn cmd="ROOMTAG" label="Room Tag" large title="Click inside rooms to tag name + area (type a name like Kitchen first)" />
                   <ToolBtn cmd="WIRECONNECT" label="Connect Wire" large title="Click two pin ends of Electrical symbols to draw a numbered wire" />
                   <div className="ribbon-col">
-                    <ToolBtn cmd="WIREREPORT" label="Wire List" title="Wire list table with CSV download and insert-as-table" />
+                    <ToolBtn cmd="WIREREPORT" label="Wire List" title="Wire list with CSV download — place it as a table on the drawing" />
                     <ToolBtn cmd="AUTOWIRENUM" label="Renumber" title="Renumber all wires W001, W002 … in drawing order" />
                   </div>
                 </div>

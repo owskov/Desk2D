@@ -576,13 +576,47 @@ describe('Symbol library & smart domain tools', () => {
     lineAt(doc, 1700, 0, 1700, 700); // alcove partition
     const before = createRoomAreaTag(doc, { x: 3000, y: 2500 }).area;
     expect(before).toBeCloseTo(12, 6);
-    doc.blocks.BATHTUB = {
-      name: 'BATHTUB',
-      basePoint: { x: 0, y: 0 },
-      entities: [{ ...makeBaseProps(doc), type: 'polyline', closed: true, vertices: [{ x: 0, y: 0 }, { x: 1700, y: 0 }, { x: 1700, y: 700 }, { x: 0, y: 700 }] } as CadEntity],
-    };
-    doc.entities.push({ ...makeBaseProps(doc), id: createId(), type: 'insert', blockName: 'BATHTUB', position: { x: 0, y: 0 }, scaleX: 1, scaleY: 1, rotation: 0 } as InsertEntity);
+    addInsert(doc, 'PLUMB-BATHTUB', 0, 0, 10); // 1700×750 library bathtub in the corner
     expect(createRoomAreaTag(doc, { x: 3000, y: 2500 }).area).toBeCloseTo(before, 6);
+  });
+
+  it('ROOMTAG: a library column still reduces the room area and a user block of walls still bounds the room', () => {
+    const doc = createBlankDocument('Columns', 'mm');
+    lineAt(doc, 0, 0, 4000, 0);
+    lineAt(doc, 4000, 0, 4000, 3000);
+    lineAt(doc, 4000, 3000, 0, 3000);
+    lineAt(doc, 0, 3000, 0, 0);
+    addInsert(doc, 'ARCH-COLUMN-SQ', 2000, 1500, 10); // 300×300 column
+    expect(createRoomAreaTag(doc, { x: 1000, y: 500 }).area).toBeCloseTo(12 - 0.09, 6);
+    // walls imported inside a (non-library) block: the partition splits the room
+    doc.blocks.PARTITION = {
+      name: 'PARTITION',
+      basePoint: { x: 0, y: 0 },
+      entities: [{ ...makeBaseProps(doc), type: 'line', p1: { x: 0, y: 0 }, p2: { x: 0, y: 3000 } } as CadEntity],
+    };
+    doc.entities.push({ ...makeBaseProps(doc), id: createId(), type: 'insert', blockName: 'PARTITION', position: { x: 1000, y: 0 }, scaleX: 1, scaleY: 1, rotation: 0 } as InsertEntity);
+    expect(createRoomAreaTag(doc, { x: 500, y: 500 }).area).toBeCloseTo(3, 6);
+  });
+
+  it('WALLOPENING asks for the other face when the door sits off the picked face and the only partner is on the other side', () => {
+    const doc = createBlankDocument('Lines', 'mm');
+    const f1 = lineAt(doc, 0, 0, 12000, 0);
+    lineAt(doc, 0, 150, 12000, 150);
+    const door = addInsert(doc, 'DOOR-SINGLE-90', 1500, -75, 10); // drawn on the wrong side of the face
+    const res = cutOpeningInLineWall(doc, f1.id, door.id, { x: 1900, y: 0 });
+    expect(res.ambiguous).toBe(true);
+    expect(res.doc).toBe(doc);
+  });
+
+  it('ROOMTAG keeps bridging a LINE-wall opening after a DXF round trip lost the jamb tags', () => {
+    const doc = createBlankDocument('Lines', 'mm');
+    lineAt(doc, 0, 0, 4000, 0); lineAt(doc, 4000, 0, 4000, 3000); lineAt(doc, 4000, 3000, 0, 3000); lineAt(doc, 0, 3000, 0, 0);
+    lineAt(doc, -150, -150, 4150, -150); lineAt(doc, 4150, -150, 4150, 3150); lineAt(doc, 4150, 3150, -150, 3150); lineAt(doc, -150, 3150, -150, -150);
+    const door = addInsert(doc, 'DOOR-SINGLE-90', 1500, -75, 10);
+    const cut = cutOpeningInLineWall(doc, doc.entities[0].id, door.id, { x: 1900, y: 0 });
+    expect(cut.aligned).toBe(true);
+    const untagged = { ...cut.doc, entities: cut.doc.entities.map((e) => (e.type === 'line' && e.wallJamb ? { ...e, wallJamb: undefined } : e)) };
+    expect(createRoomAreaTag(untagged, { x: 2000, y: 1500 }).area).toBeCloseTo(12, 6);
   });
 
   it('WALLOPENING LINE cut uses the face on the door side, never a guide line on the other side', () => {

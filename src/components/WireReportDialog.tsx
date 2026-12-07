@@ -15,7 +15,7 @@ export interface WireReportDialogProps {
 
 /**
  * WIREREPORT: the single place for the electrical wire list — a full table (no truncation) with
- * component designators (F1, S1, H1 …), CSV download and "insert as table on the drawing".
+ * component designators (F1, S1, H1 …), CSV download and "Place Table on Drawing" (click where the table goes).
  */
 export const WireReportDialog: React.FC<WireReportDialogProps> = ({
   doc,

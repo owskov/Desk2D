@@ -443,7 +443,7 @@ const PALETTE_FOLLOW_UP_TOOLS: ReadonlyArray<{ cmd: string; label: string; title
   { cmd: 'WALLOPENING', label: 'Wall Opening', title: 'Click placed doors/windows to cut their opening in the wall (WALLOPENING)' },
   { cmd: 'ROOMTAG', label: 'Room Tag', title: 'Click inside rooms to tag name + area (ROOMTAG)' },
   { cmd: 'WIRECONNECT', label: 'Connect Wire', title: 'Click two pin ends of Electrical symbols to draw a numbered wire (WIRECONNECT)' },
-  { cmd: 'WIREREPORT', label: 'Wire List', title: 'Wire list table, CSV download and insert-as-table (WIREREPORT)' },
+  { cmd: 'WIREREPORT', label: 'Wire List', title: 'Wire list with CSV download — place it as a table on the drawing (WIREREPORT)' },
 ];
 
 /** Docked, non-blocking Symbol Library palette that stays open while you stamp symbols. */

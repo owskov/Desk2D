@@ -37,6 +37,7 @@ import {
   findPinNearPoint,
   generateElectricalCrossRefReport,
   insertSmartWallOpening,
+  isOpeningBlockInsert,
   resolveBlockPinWorldPosition,
   resolveComponentDesignators,
   resolvePinOnInsert,
@@ -149,19 +150,13 @@ function findNearbyLineWall(doc: CadDocument, p: Point2D, excludeIds: ReadonlySe
   return hit?.id ?? null;
 }
 
-/** Whole-word door/window tokens in a block name (DOOR-SINGLE-90, WINDOW_120, Dør …) — never "OUTDOOR-BENCH". */
-const OPENING_NAME_RE = /(^|[^A-ZÆØÅ])(DOORS?|WINDOWS?|OPENING|DØR|DØRE|VINDUE|VINDUER)([^A-ZÆØÅ]|$)/i;
-
 /**
  * Real wall openings only: doors/windows (built-in or a block named like one, or one that defines its
  * wall centre line). Furniture, title blocks, bolts and electrical symbols are never set into a wall.
  */
 export function isOpeningSymbol(doc: CadDocument, e: CadEntity): boolean {
-  if (e.type !== 'insert' || !isEntityVisible(e, doc)) return false;
-  const blk = doc.blocks[e.blockName];
-  if (!blk || blk.connectionPins?.length) return false;
   // Name only: free-text descriptions ("Wardrobe with rod & doors") must not turn furniture into a door
-  return blk.wallCenterY !== undefined || OPENING_NAME_RE.test(e.blockName);
+  return e.type === 'insert' && isEntityVisible(e, doc) && isOpeningBlockInsert(doc, e);
 }
 
 /**
@@ -465,7 +460,7 @@ export function handleSymbolDomainPoint(
       }
       if (state.step === 1 && state.mode === 'PARTNER') {
         const [insId, wallId] = state.entityIds ?? [];
-        const face = pickBestEntity(doc, worldPt, pickTol, (e) => (e.type === 'line' || e.type === 'polyline') && isWallCandidate(e, doc) && e.id !== wallId);
+        const face = pickBestEntity(doc, worldPt, pickTol, (e) => (e.type === 'line' || e.type === 'polyline') && isWallCandidate(e, doc));
         if (!insId || !wallId || !face) return { nextState: state, logs: ['WALLOPENING: Click the other face line of the wall (or Esc).'] };
         return runWallCut(doc, wallId, insId, count, state.points[0], worldPt);
       }

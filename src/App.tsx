@@ -1375,7 +1375,11 @@ export const App: React.FC = () => {
                 nextDoc = healSmartWallOpenings(nextDoc).doc;
               }
               if ((nextDoc.wireNets?.length ?? 0) > 0) {
-                nextDoc = rerouteConnectedWires(nextDoc).doc;
+                const rerouted = rerouteConnectedWires(nextDoc);
+                nextDoc = rerouted.doc;
+                if (rerouted.prunedCount > 0) {
+                  warningSet.add(`${rerouted.prunedCount} wire(s) removed with the deleted component (Undo restores them).`);
+                }
               }
             }
             nextDoc = syncAssociativeHatches(syncAssociativeDimensions(nextDoc));
@@ -5522,7 +5526,8 @@ export const App: React.FC = () => {
         // R/F followed quickly by a letter that continues a command name (RO -> ROTATE, FI -> FILLET):
         // the user was typing — undo the instant rotate/flip and hand both letters to the command line.
         const lastInstant = placeInstantKeyRef.current;
-        placeInstantKeyRef.current = null;
+        // A lone Shift/Ctrl/Alt press (e.g. before Shift+R) does not end the R/F typing window
+        if (e.key !== 'Shift' && e.key !== 'Control' && e.key !== 'Alt' && e.key !== 'Meta') placeInstantKeyRef.current = null;
         if (
           lastInstant &&
           activeCommand?.name === 'PLACEBLOCK' &&
@@ -5532,6 +5537,9 @@ export const App: React.FC = () => {
           !e.metaKey &&
           !e.altKey &&
           /^[a-z]$/i.test(e.key) &&
+          // R R / R F / F R are repeated rotate/flip presses, never typing
+          k !== 'r' &&
+          k !== 'f' &&
           performance.now() - lastInstant.at < 700 &&
           // a stamp placed since then means the letters were not typed together
           (activeCommand.step ?? 0) === lastInstant.step

@@ -20,6 +20,8 @@ import {
   computeBlockLocalBounds,
   createId,
   detectEnclosedLoops,
+  explodeEntity,
+  getAllBuiltInSymbols,
   entityBBox,
   getDesignatorPrefix,
   InsertEntity,
@@ -475,6 +477,7 @@ interface LineWallOpening {
  * and the opening still closes a room after its door was deleted. Copies (COPY/ARRAY) pair up by distance.
  */
 function lineWallOpenings(doc: CadDocument): LineWallOpening[] {
+  const maxSpan = 3000 / mmPerUnit(doc.settings.units);
   let groups: Map<string, LineEntity[]> | null = null;
   for (const e of doc.entities) {
     if (e.type !== 'line' || !e.wallJamb || !isEntityVisible(e, doc)) continue;
@@ -483,9 +486,8 @@ function lineWallOpenings(doc: CadDocument): LineWallOpening[] {
     if (list) list.push(e);
     else groups.set(e.wallJamb, [e]);
   }
-  if (!groups) return [];
   const out: LineWallOpening[] = [];
-  for (const list of groups.values()) {
+  if (groups) for (const list of groups.values()) {
     const used = new Set<number>();
     for (let i = 0; i < list.length; i++) {
       if (used.has(i)) continue;
@@ -500,6 +502,10 @@ function lineWallOpenings(doc: CadDocument): LineWallOpening[] {
         const wx = lk.p2.x - lk.p1.x, wy = lk.p2.y - lk.p1.y;
         const lenK = Math.hypot(wx, wy);
         if (Math.abs(lenK - lenI) > 1e-6 * Math.max(1, lenI) || Math.abs(vx * wy - vy * wx) > 1e-6 * lenI * lenK) continue;
+        // Partner jamb of the same opening: its ends lie on the same two wall faces, at most ~3 m away
+        const q = dist(li.p1, lk.p1) <= dist(li.p1, lk.p2) ? lk.p1 : lk.p2;
+        const along = Math.abs((q.x - li.p1.x) * vx + (q.y - li.p1.y) * vy) / Math.max(lenI, 1e-12);
+        if (along > Math.max(1e-6, lenI * 1e-6) || dist(li.p1, q) > maxSpan) continue;
         const d = Math.min(dist(li.p1, lk.p1) + dist(li.p2, lk.p2), dist(li.p1, lk.p2) + dist(li.p2, lk.p1));
         if (d < bestD) {
           bestD = d;
@@ -514,7 +520,65 @@ function lineWallOpenings(doc: CadDocument): LineWallOpening[] {
       out.push({ a1: li.p1, b1: li.p2, a2: straight ? lk.p1 : lk.p2, b2: straight ? lk.p2 : lk.p1, layer: li.layer });
     }
   }
+  legacyLineWallOpenings(doc, out);
   return out;
+}
+
+/**
+ * Openings whose jamb tags were lost (drawing saved as DXF and re-opened): a door/window whose wall line
+ * runs jamb-midpoint to jamb-midpoint between two short, visible, untagged lines across the wall (≤ 80 cm).
+ * Only real door/window symbols qualify, so furniture can never open a room.
+ */
+function legacyLineWallOpenings(doc: CadDocument, out: LineWallOpening[]): void {
+  const maxThk = 800 / mmPerUnit(doc.settings.units);
+  let candidates: LineEntity[] | null = null;
+  for (const e of doc.entities) {
+    if (e.type !== 'insert' || !isOpeningBlockInsert(doc, e)) continue;
+    const blk = doc.blocks[e.blockName];
+    const ends = blockWallLineEndpoints(e, doc);
+    if (!blk || !ends) continue;
+    const p1 = transformLocalBlockPoint(ends.l, blk, e, doc);
+    const p2 = transformLocalBlockPoint(ends.r, blk, e, doc);
+    const c = pt((p1.x + p2.x) / 2, (p1.y + p2.y) / 2);
+    if (out.some((op) => pointInLineWallOpening(c, op))) continue;
+    if (!candidates) {
+      candidates = [];
+      for (const l of doc.entities) {
+        if (l.type === 'line' && !l.wallJamb && isEntityVisible(l, doc) && dist(l.p1, l.p2) <= maxThk) candidates.push(l);
+      }
+    }
+    const jambAt = (p: Point2D): LineEntity | null => {
+      for (const l of candidates!) {
+        const mid = pt((l.p1.x + l.p2.x) / 2, (l.p1.y + l.p2.y) / 2);
+        const len = dist(l.p1, l.p2);
+        if (dist(mid, p) > len * 0.05 + 1e-6) continue;
+        // runs across the wall (perpendicular to the door's wall line)
+        const dot = (l.p2.x - l.p1.x) * (p2.x - p1.x) + (l.p2.y - l.p1.y) * (p2.y - p1.y);
+        if (Math.abs(dot) > 1e-3 * len * dist(p1, p2)) continue;
+        return l;
+      }
+      return null;
+    };
+    const j1 = jambAt(p1);
+    const j2 = j1 ? jambAt(p2) : null;
+    if (!j1 || !j2) continue;
+    const straight = dist(j1.p1, j2.p1) + dist(j1.p2, j2.p2) <= dist(j1.p1, j2.p2) + dist(j1.p2, j2.p1);
+    out.push({ a1: j1.p1, b1: j1.p2, a2: straight ? j2.p1 : j2.p2, b2: straight ? j2.p2 : j2.p1, layer: j1.layer });
+  }
+}
+
+/** Whole-word door/window tokens in a block name (DOOR-SINGLE-90, WINDOW_120, Dør …) — never "OUTDOOR-BENCH". */
+const OPENING_NAME_RE = /(^|[^A-ZÆØÅ])(DOORS?|WINDOWS?|OPENING|DØR|DØRE|VINDUE|VINDUER)([^A-ZÆØÅ]|$)/i;
+
+/**
+ * Door/window blocks (built-in or named like one, or defining their wall centre line). Electrical
+ * symbols with pins and furniture ("Wardrobe with rod & doors") never qualify.
+ */
+export function isOpeningBlockInsert(doc: CadDocument, e: CadEntity): boolean {
+  if (e.type !== 'insert') return false;
+  const blk = doc.blocks[e.blockName];
+  if (!blk || blk.connectionPins?.length) return false;
+  return blk.wallCenterY !== undefined || OPENING_NAME_RE.test(e.blockName);
 }
 
 function pointInLineWallOpening(p: Point2D, op: LineWallOpening): boolean {
@@ -594,8 +658,8 @@ export function cutOpeningInLineWall(
       const t0 = (s.a.x - face.a.x) * ux + (s.a.y - face.a.y) * uy;
       const t1 = (s.b.x - face.a.x) * ux + (s.b.y - face.a.y) * uy;
       if (sProbe < Math.min(t0, t1) - 1e-6 || sProbe > Math.max(t0, t1) + 1e-6) continue;
-      if (doorSide !== 0 && Math.sign(off) !== doorSide) continue;
       sidesSeen |= off > 0 ? 1 : 2;
+      if (doorSide !== 0 && Math.sign(off) !== doorSide && !partnerHint) continue;
       if (partnerHint) {
         // The user clicked the other face: take the candidate closest to that click
         const tx = Math.max(0, Math.min(sl, (partnerHint.x - s.a.x) * vx + (partnerHint.y - s.a.y) * vy));
@@ -616,7 +680,9 @@ export function cutOpeningInLineWall(
       }
     }
   }
-  if (!partnerHint && doorSide === 0 && sidesSeen === 3) {
+  // Door placed a little off the wall, or parallel lines on both sides: never guess — ask for the other face
+  const otherSideOnly = !partner && doorSide !== 0 && sidesSeen !== 0;
+  if (!partnerHint && ((doorSide === 0 && sidesSeen === 3) || otherSideOnly)) {
     return { doc, aligned: false, partnerFound: false, ambiguous: true, reason: 'There are parallel lines on both sides of this wall line — click the OTHER face of the wall.' };
   }
 
@@ -704,10 +770,32 @@ export function formatDecimal(v: number, decimals: number, decimalComma = false)
   return decimalComma ? s.replace('.', ',') : s;
 }
 
+let libraryFixtureNames: Map<string, boolean> | null = null;
+
+/**
+ * Which block inserts bound rooms: structural symbols (columns) and blocks that are not library symbols
+ * (walls imported inside a block). Doors/windows, electrical symbols and library furniture/fixtures
+ * (sofa, bathtub, WC …) are ignored, so they never change a room's area.
+ */
+function roomBoundaryInsert(doc: CadDocument, e: InsertEntity): 'ignore' | 'keep' | 'structure' {
+  const blk = doc.blocks[e.blockName];
+  if (!blk || blk.connectionPins?.length || isOpeningBlockInsert(doc, e)) return 'ignore';
+  if (!libraryFixtureNames) {
+    libraryFixtureNames = new Map();
+    for (const s of getAllBuiltInSymbols()) {
+      const structural = /COLUMN/i.test(s.id) || s.tags.some((t) => /column|structure|structural/i.test(t));
+      libraryFixtureNames.set(s.block.name.toUpperCase(), !structural);
+    }
+  }
+  const fixture = libraryFixtureNames.get(e.blockName.replace(/_\d+$/, '').toUpperCase());
+  return fixture === true ? 'ignore' : fixture === false ? 'structure' : 'keep';
+}
+
 /**
  * Room areas are measured to the wall faces: wall openings (smart MLINE openings and recorded LINE/PLINE
- * jamb pairs) are bridged as if closed, and symbols (doors, windows, furniture, fixtures, electrical
- * blocks) are ignored — a bathtub against two walls or a swing arc never changes the room area.
+ * jamb pairs) are bridged as if closed, and doors, windows, electrical symbols and library furniture /
+ * fixtures are ignored — a bathtub against two walls or a swing arc never changes the room area. Columns
+ * and the user's own blocks (e.g. walls imported inside a block) still bound the room.
  */
 function roomDetectionDoc(doc: CadDocument): CadDocument {
   const bridges: LineEntity[] = [];
@@ -720,8 +808,20 @@ function roomDetectionDoc(doc: CadDocument): CadDocument {
   const kept: CadEntity[] = [];
   for (const e of doc.entities) {
     if (e.type === 'insert') {
-      changed = true;
-      continue;
+      const role = roomBoundaryInsert(doc, e);
+      if (role === 'ignore') {
+        changed = true;
+        continue;
+      }
+      if (role === 'structure') {
+        // a column's outline becomes its own closed loop, so it is subtracted from the room area
+        const parts = explodeEntity(e, doc);
+        if (parts) {
+          changed = true;
+          kept.push(...parts);
+          continue;
+        }
+      }
     }
     if (e.type === 'mline' && e.openings && e.openings.length > 0) {
       changed = true;
