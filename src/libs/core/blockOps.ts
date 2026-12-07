@@ -319,7 +319,11 @@ export function worldToBlockLocal(insert: InsertEntity, blk: BlockDefinition, wo
   const totalRot = (insert.rotation || 0) + (dyn.extraRotation ?? 0);
   const m = matBlockTransform(insert.position, totalRot, insert.scaleX || 1, insert.scaleY || 1, blk.basePoint);
   const inv = matInvert(m);
-  return inv ? matApply(inv, world) : { x: world.x - insert.position.x + blk.basePoint.x, y: world.y - insert.position.y + blk.basePoint.y };
+  const p = inv ? matApply(inv, world) : { x: world.x - insert.position.x + blk.basePoint.x, y: world.y - insert.position.y + blk.basePoint.y };
+  // Undo the copy's mirror (dynamic flip mirrors about the base point), so grips land where they were clicked.
+  if (dyn.flipX) p.x = 2 * blk.basePoint.x - p.x;
+  if (dyn.flipY) p.y = 2 * blk.basePoint.y - p.y;
+  return p;
 }
 
 /** The insert used as reference when placing fields/grips: the selected one, else the first in model space. */

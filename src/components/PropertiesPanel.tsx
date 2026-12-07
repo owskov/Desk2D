@@ -3,6 +3,7 @@ import { DEG2RAD, HatchPatternName, RAD2DEG } from '@geom/index';
 import {
   ALL_LINETYPES,
   applyInsertAttributeValues,
+  syncBlockAttributes,
   syncInsertAttributes,
   CAD_SWATCH_PALETTE,
   CadDocument,
@@ -84,6 +85,8 @@ interface PropertiesPanelProps {
   doc: CadDocument;
   selectedIds: Set<string>;
   onUpdateEntities: (updater: (e: CadEntity) => CadEntity) => void;
+  /** Whole-document change as one undo step (used by ATTSYNC so layout/paper-space copies are synced too). */
+  onUpdateDoc?: (patch: (d: CadDocument) => CadDocument) => void;
   onSelectIds: (ids: Set<string>) => void;
   onClose: () => void;
 }
@@ -108,6 +111,7 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
   doc,
   selectedIds,
   onUpdateEntities,
+  onUpdateDoc,
   onSelectIds,
   onClose,
 }) => {
@@ -443,7 +447,9 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
                     onSyncBlock={(name) => {
                       const blk = doc.blocks[name];
                       if (!blk) return;
-                      onUpdateEntities((e) => (e.type === 'insert' && e.blockName === name ? syncInsertAttributes(e, blk) : e));
+                      // Same scope as ATTSYNC / the out-of-date count: model space AND layouts.
+                      if (onUpdateDoc) onUpdateDoc((d) => syncBlockAttributes(d, name));
+                      else onUpdateEntities((e) => (e.type === 'insert' && e.blockName === name ? syncInsertAttributes(e, blk) : e));
                     }}
                   />
                 </fieldset>

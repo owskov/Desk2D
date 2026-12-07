@@ -49,7 +49,7 @@ export type BlockXrefPayload =
   | {
       kind: 'dyngrip';
       blockName: string;
-      insertId: string;
+      insertId?: string;
       param: Omit<DynamicBlockParam, 'id' | 'position'>;
       linkTag?: string;
     }
@@ -162,6 +162,20 @@ function wblockBaseState(request: WBlockRequest, count: number): ActiveCommandSt
   };
 }
 
+/** WBLOCK "Selected objects" with nothing selected: pick objects on the canvas, Enter → base point (keeps file name). */
+export function createWBlockSelectState(request: WBlockRequest): ActiveCommandState {
+  return {
+    name: 'WBLOCK',
+    step: 0,
+    mode: 'SELECT',
+    prompt: 'WBLOCK: Click the objects to save (click again to deselect), then press Enter:',
+    options: [{ label: 'All', keyword: 'ALL' }, { label: 'Done', keyword: 'DONE' }],
+    points: [],
+    entityIds: [],
+    blockXref: { kind: 'wblock', request: { ...request, source: 'selection' } },
+  };
+}
+
 /** Start the WBLOCK base-point pick from the WBLOCK dialog (keeps source + file name). */
 export function createWBlockBasePointState(request: WBlockRequest, count: number): ActiveCommandState {
   return wblockBaseState(request, count);
@@ -187,7 +201,7 @@ export function createAttDefPlaceState(
 /** Start canvas placement of a dynamic grip with a live preview of what moves. */
 export function createDynGripPlaceState(
   blockName: string,
-  insertId: string,
+  insertId: string | undefined,
   param: Omit<DynamicBlockParam, 'id' | 'position'>,
   linkTag?: string,
 ): ActiveCommandState {
@@ -202,13 +216,20 @@ export function createDynGripPlaceState(
     prompt: `DYNBLOCKEDITOR: Click on the block to place the ${what} (Esc = cancel):`,
     options: [],
     points: [],
-    blockXref: { kind: 'dyngrip', blockName, insertId, param, ...(linkTag ? { linkTag } : {}) },
+    blockXref: { kind: 'dyngrip', blockName, ...(insertId ? { insertId } : {}), param, ...(linkTag ? { linkTag } : {}) },
   };
 }
 
+const XATTACH_OPTIONS = [
+  { label: 'Origin 0,0', keyword: 'ORIGIN' },
+  { label: 'Scale…', keyword: 'S' },
+  { label: 'Rotate…', keyword: 'R' },
+  { label: 'Rotate +90°', keyword: 'R90' },
+];
+
 function xattachPrompt(xr: XrefEntity): string {
   const rot = Math.round((xr.rotation / DEG2RAD) * 1000) / 1000;
-  return `XATTACH "${xr.name}" (scale ${xr.scaleX}, rot ${rot}°): Click the insertion point, or press Enter for 0,0 [Origin 0,0/Scale/Rotate +90°]:`;
+  return `XATTACH "${xr.name}" (scale ${xr.scaleX}, rot ${rot}°): Click the insertion point, or press Enter for 0,0 [Origin 0,0/Scale/Rotate/Rotate +90°]:`;
 }
 
 /** Start ghost placement of a freshly loaded XREF (Enter = 0,0, so drawings sharing coordinates line up). */
@@ -218,11 +239,7 @@ export function createXrefPlaceState(xref: XrefEntity, fileName: string): Active
     step: 0,
     mode: 'PLACE',
     prompt: xattachPrompt(xref),
-    options: [
-      { label: 'Origin 0,0', keyword: 'ORIGIN' },
-      { label: 'Scale…', keyword: 'S' },
-      { label: 'Rotate +90°', keyword: 'R90' },
-    ],
+    options: XATTACH_OPTIONS,
     points: [],
     basePoint: { x: 0, y: 0 },
     blockXref: { kind: 'xattach', xref, fileName },
@@ -340,13 +357,25 @@ export function tryHandleBlockXrefPoint(
     case 'attdef': {
       const blk = Object.prototype.hasOwnProperty.call(doc.blocks, payload.blockName) ? doc.blocks[payload.blockName] : undefined;
       if (!blk) return { nextState: null, logs: [`ATTDEF: Block "${payload.blockName}" no longer exists.`] };
+      if (state.mode === 'NEXT_TAG') return { nextState: state, logs: ['ATTDEF: Type the next field name, or press Enter when done.'] };
+      if (!payload.insertId && !copyUnder(doc, payload.blockName, pt)) {
+        return { nextState: state, logs: [`ATTDEF: Click on a copy of "${payload.blockName}" — that copy is used to position the field.`] };
+      }
       const ref = resolveRefInsert(doc, payload.blockName, payload.insertId, pt);
       if (!ref) return { nextState: null, logs: [`ATTDEF: "${payload.blockName}" is not placed in the drawing, so there is nothing to click on.`] };
       const local = worldToAttributeLocal(ref, pt);
       const def: BlockAttributeDef = { ...payload.def, position: { x: round4(local.x), y: round4(local.y) } };
       const blockName = payload.blockName;
       return {
-        nextState: null,
+        // Chain: keep the same block/copy/height/justify so a title block's fields can be added one after another.
+        nextState: {
+          ...state,
+          mode: 'NEXT_TAG',
+          prompt: `ATTDEF: Added "${def.tag}". Type the next field name for "${blockName}" (Enter = done):`,
+          options: [{ label: 'Done', keyword: 'DONE' }],
+          blockXref: { ...payload, insertId: ref.id },
+        },
+        expectText: true,
         docPatch: (d) => syncBlockAttributes(addAttributeDefToBlock(d, blockName, def), blockName),
         pushUndo: true,
         selection: new Set([ref.id]),
@@ -355,6 +384,9 @@ export function tryHandleBlockXrefPoint(
     }
     case 'dyngrip': {
       const blk = Object.prototype.hasOwnProperty.call(doc.blocks, payload.blockName) ? doc.blocks[payload.blockName] : undefined;
+      if (blk && !payload.insertId && !copyUnder(doc, payload.blockName, pt)) {
+        return { nextState: state, logs: [`DYNBLOCKEDITOR: Click on a copy of "${payload.blockName}" — that copy is used to position the grip.`] };
+      }
       const ref = resolveRefInsert(doc, payload.blockName, payload.insertId, pt);
       if (!blk || !ref) return { nextState: null, logs: ['DYNBLOCKEDITOR: The block (or its copy) no longer exists.'] };
       const local = worldToBlockLocal(ref, blk, pt);
@@ -375,17 +407,21 @@ export function tryHandleBlockXrefPoint(
           : undefined;
       const blockName = payload.blockName;
       const param = { ...payload.param, position };
+      const replaced = sameAxisStretch(blk.dynamicParams, payload.param);
       return {
         nextState: null,
-        docPatch: (d) => addDynamicBlockParam(d, blockName, param, link),
+        docPatch: (d) => addDynamicBlockParam(removeDynamicParams(d, blockName, replaced), blockName, param, link),
         pushUndo: true,
         selection: new Set([ref.id]),
         logs: [
-          `DYNBLOCKEDITOR: Added ${param.kind} grip "${param.name}" to "${blockName}" at (${position.x}, ${position.y}). Drag the grip on any copy, or set its value in Properties › Dynamic Block.`,
+          `DYNBLOCKEDITOR: ${replaced.length ? `Replaced the existing ${param.axis === 'y' ? 'vertical' : 'horizontal'} stretch grip with` : 'Added'} ${param.kind} grip "${param.name}" on "${blockName}" at (${position.x}, ${position.y}). Drag the grip on any copy, or set its value in Properties › Dynamic Block.`,
         ],
       };
     }
     case 'xattach':
+      if (state.mode === 'SCALE_INPUT' || state.mode === 'ROT_INPUT') {
+        return { nextState: state, logs: [`XATTACH: Type the ${state.mode === 'SCALE_INPUT' ? 'scale factor' : 'angle'} and press Enter first (Enter = keep).`] };
+      }
       return placeXref(payload.xref, pt, payload.fileName);
     case 'wblock':
       return {
@@ -427,20 +463,27 @@ export function tryHandleBlockXrefInput(
     }
     case 'xattach': {
       const xr = payload.xref;
-      if (state.mode === 'SCALE_INPUT') {
+      if (state.mode === 'SCALE_INPUT' || state.mode === 'ROT_INPUT') {
         const v = parseFloat(trimmed);
-        const nextXr = Number.isFinite(v) && v > 0 ? { ...xr, scaleX: v, scaleY: v } : xr;
+        const isScale = state.mode === 'SCALE_INPUT';
+        const ok = Number.isFinite(v) && (!isScale || v > 0);
+        const nextXr = !ok ? xr : isScale ? { ...xr, scaleX: v, scaleY: v } : { ...xr, rotation: normAngle(v * DEG2RAD) };
         return {
-          nextState: { ...state, mode: 'PLACE', prompt: xattachPrompt(nextXr), blockXref: { ...payload, xref: nextXr } },
-          logs: [nextXr === xr ? 'XATTACH: Kept current scale.' : `XATTACH: Scale set to ${v}.`],
+          nextState: { ...state, mode: 'PLACE', prompt: xattachPrompt(nextXr), options: XATTACH_OPTIONS, blockXref: { ...payload, xref: nextXr } },
+          logs: [!ok ? `XATTACH: Kept current ${isScale ? 'scale' : 'rotation'}.` : `XATTACH: ${isScale ? 'Scale' : 'Rotation'} set to ${v}${isScale ? '' : '°'}.`],
         };
       }
       if (!upper || upper === 'ORIGIN' || upper === 'O') return placeXref(xr, { x: 0, y: 0 }, payload.fileName);
       if (upper === 'S' || upper === 'SCALE') {
-        return { nextState: { ...state, mode: 'SCALE_INPUT', prompt: `XATTACH: Enter scale factor <${xr.scaleX}>:` }, expectText: true };
+        return { nextState: { ...state, mode: 'SCALE_INPUT', options: [], prompt: `XATTACH: Enter scale factor <${xr.scaleX}>:` }, expectText: true };
       }
-      if (upper === 'R90' || upper === 'R') {
-        const nextXr = { ...xr, rotation: (xr.rotation + Math.PI / 2) % (Math.PI * 2) };
+      if (upper === 'R' || upper === 'ROTATE') {
+        const cur = Math.round((xr.rotation / DEG2RAD) * 1000) / 1000;
+        return { nextState: { ...state, mode: 'ROT_INPUT', options: [], prompt: `XATTACH: Enter rotation angle in degrees <${cur}>:` }, expectText: true };
+      }
+      const rTyped = /^R\s*(-?\d+(?:\.\d+)?)$/.exec(upper);
+      if (upper === 'R90' || rTyped) {
+        const nextXr = { ...xr, rotation: upper === 'R90' ? normAngle(xr.rotation + Math.PI / 2) : normAngle(parseFloat(rTyped![1]) * DEG2RAD) };
         return { nextState: { ...state, prompt: xattachPrompt(nextXr), blockXref: { ...payload, xref: nextXr } } };
       }
       if (upper === 'DONE' || upper === 'CANCEL') return { nextState: null, logs: ['XATTACH: Cancelled.'] };
@@ -449,6 +492,12 @@ export function tryHandleBlockXrefInput(
       return { nextState: state, logs: ['XATTACH: Click a point, type x,y, or press Enter for 0,0.'] };
     }
     case 'wblock': {
+      if (state.mode === 'SELECT') {
+        if (upper && upper !== 'DONE') return null; // ALL / W / C / typed picks → generic selection handler
+        const ids = state.entityIds ?? [];
+        if (ids.length === 0) return { nextState: state, logs: ['WBLOCK: Click at least one object, then press Enter (Esc = cancel).'] };
+        return { nextState: wblockBaseState({ ...payload.request, source: 'selection', entityIds: ids }, ids.length), selection: new Set(ids) };
+      }
       if (!upper) {
         return { nextState: null, exportAction: 'wblock', wblockRequest: { ...payload.request, basePoint: { x: 0, y: 0 } } };
       }
@@ -460,6 +509,17 @@ export function tryHandleBlockXrefInput(
     }
     case 'attdef':
     case 'dyngrip': {
+      if (payload.kind === 'attdef' && state.mode === 'NEXT_TAG') {
+        if (!upper || upper === 'DONE' || upper === 'CANCEL') return { nextState: null, logs: ['ATTDEF: Done adding fields.'] };
+        const tag = upper.replace(/\s+/g, '_');
+        const blk = Object.prototype.hasOwnProperty.call(doc.blocks, payload.blockName) ? doc.blocks[payload.blockName] : undefined;
+        if (blk?.attDefs?.some((a) => a.tag.toUpperCase() === tag)) {
+          return { nextState: state, logs: [`ATTDEF: "${payload.blockName}" already has a field "${tag}" — type another name.`] };
+        }
+        const def = { ...payload.def, tag, defaultValue: '', prompt: tag };
+        const next = createAttDefPlaceState(payload.blockName, def, payload.insertId);
+        return { nextState: next, logs: [next.prompt] };
+      }
       if (!upper || upper === 'CANCEL') return { nextState: null, logs: [`${state.name}: Cancelled.`] };
       const coord = parseCadInput(trimmed, null, null, doc.ucs);
       if (coord.kind === 'point') return tryHandleBlockXrefPoint(state, coord.point, doc, 0);
@@ -480,7 +540,7 @@ export function tryComputeBlockXrefPreview(
   if (!payload) return null;
   switch (payload.kind) {
     case 'xattach': {
-      if (state.mode === 'SCALE_INPUT') return { entities: [], rubberBands: [] };
+      if (state.mode === 'SCALE_INPUT' || state.mode === 'ROT_INPUT') return { entities: [], rubberBands: [] };
       const ghost: XrefEntity = { ...payload.xref, position: { x: cursor.x, y: cursor.y } };
       return {
         entities: [ghost],
@@ -598,6 +658,44 @@ function computeGripPreview(
     rubberBands.push({ p1: cursor, p2: { x: cursor.x + dir.x * d, y: cursor.y + dir.y * d }, color: '#f59e0b' });
   }
   return { entities, rubberBands };
+}
+
+/** The visible copy of `blockName` whose extents contain `at`, if any. */
+function copyUnder(doc: CadDocument, blockName: string, at: Point2D): boolean {
+  for (const e of doc.entities) {
+    if (e.type !== 'insert' || e.blockName !== blockName || !isEntityVisible(e, doc)) continue;
+    const bb = entityBBox(e, doc);
+    if (isBBoxValid(bb) && at.x >= bb.minX && at.x <= bb.maxX && at.y >= bb.minY && at.y <= bb.maxY) return true;
+  }
+  return false;
+}
+
+/** A block has one stretch per axis: placing a new one replaces the old (the preview shows exactly that). */
+function sameAxisStretch(params: readonly DynamicBlockParam[] | undefined, param: Omit<DynamicBlockParam, 'id' | 'position'>): string[] {
+  if (param.kind !== 'stretch') return [];
+  return (params ?? []).filter((p) => p.kind === 'stretch' && (p.axis ?? 'x') === (param.axis ?? 'x')).map((p) => p.id);
+}
+
+function removeDynamicParams(doc: CadDocument, blockName: string, ids: readonly string[]): CadDocument {
+  const blk = doc.blocks[blockName];
+  if (!blk || ids.length === 0) return doc;
+  const drop = new Set(ids);
+  return {
+    ...doc,
+    blocks: {
+      ...doc.blocks,
+      [blockName]: {
+        ...blk,
+        dynamicParams: (blk.dynamicParams ?? []).filter((p) => !drop.has(p.id)),
+        ...(blk.attrParamLinks ? { attrParamLinks: blk.attrParamLinks.filter((l) => !drop.has(l.paramId)) } : {}),
+      },
+    },
+  };
+}
+
+function normAngle(a: number): number {
+  const t = Math.PI * 2;
+  return ((a % t) + t) % t;
 }
 
 function round4(v: number): number {

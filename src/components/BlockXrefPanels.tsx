@@ -20,6 +20,7 @@ import {
   createAttDefPlaceState,
   createDynGripPlaceState,
   createWBlockBasePointState,
+  createWBlockSelectState,
   type WBlockRequest,
 } from '../engine/blockXrefCommands';
 import { SymbolSvgPreview } from './SymbolPreview';
@@ -43,6 +44,8 @@ export interface AttributeValuesEditorProps {
   /** Optional one-click "sync every copy of this block" (shown only when some copies are out of date). */
   onSyncBlock?: (blockName: string) => void;
   autoFocus?: boolean;
+  /** Save drafts when focus leaves the editor (Properties panel). Off in the ATTEDIT dialog: Save/Enter only. */
+  commitOnBlur?: boolean;
 }
 
 export const AttributeValuesEditor: React.FC<AttributeValuesEditorProps> = ({
@@ -52,6 +55,7 @@ export const AttributeValuesEditor: React.FC<AttributeValuesEditorProps> = ({
   onCommit,
   onSyncBlock,
   autoFocus,
+  commitOnBlur = true,
 }) => {
   const rows = useMemo(() => getInsertAttributeRows(insert, doc), [insert, doc]);
   const [drafts, setDrafts] = useState<Record<string, string>>({});
@@ -75,7 +79,7 @@ export const AttributeValuesEditor: React.FC<AttributeValuesEditorProps> = ({
   if (rows.length === 0) {
     return (
       <p className="prop-hint" data-testid="attr-values-empty">
-        Block "{insert.blockName}" has no fields yet. Add one with <strong>Insert › Attributes › Place Field on Canvas</strong>.
+        Block "{insert.blockName}" has no fields yet. Add one with <strong>Place Field on Canvas</strong> (Insert › Attributes).
       </p>
     );
   }
@@ -117,12 +121,15 @@ export const AttributeValuesEditor: React.FC<AttributeValuesEditorProps> = ({
               const v = e.target.value;
               setDrafts((prev) => ({ ...prev, [r.tag]: v }));
             }}
-            onBlur={() => {
+            onBlur={(e) => {
               if (cancelBlurRef.current) {
                 cancelBlurRef.current = false;
                 return;
               }
-              commit();
+              // Moving between fields (or Tab to Save/Cancel) keeps the drafts → one undo step for the whole edit.
+              const next = e.relatedTarget as Node | null;
+              if (next && e.currentTarget.closest('.attr-values-editor')?.contains(next)) return;
+              if (commitOnBlur) commit();
             }}
             onKeyDown={(e) => {
               if (e.key === 'Enter') {
@@ -227,7 +234,8 @@ export const AttributesPanel: React.FC<AttributesPanelProps> = ({
 
   useEffect(() => {
     if (initialTab === 'sync') syncRef.current?.scrollIntoView({ block: 'nearest' });
-    if (initialTab === 'define' && !selectedInsert) {
+    if (initialTab === 'define') {
+      // Noun-first or verb-first: the cursor is ready in the field name box (saves a click).
       defineRef.current?.scrollIntoView({ block: 'nearest' });
       tagInputRef.current?.focus();
     }
@@ -251,11 +259,14 @@ export const AttributesPanel: React.FC<AttributesPanelProps> = ({
 
   const placeOnCanvas = () => {
     if (!cleanTag || !blk || !refInsert || !onStartCommandState) return;
-    onStartCommandState(createAttDefPlaceState(blkName, buildDef(), refInsert.id));
+    // Selected copy → place relative to it; otherwise the user clicks ON whichever copy they want (strict pick).
+    const anchorId = selectedInsert?.blockName === blkName ? selectedInsert.id : undefined;
+    onStartCommandState(createAttDefPlaceState(blkName, buildDef(), anchorId));
     onClose();
   };
 
-  if (Object.keys(doc.blocks).length === 0) {
+  if (blockNames.length === 0) {
+    const anonCount = Object.keys(doc.blocks).length;
     return (
       <>
         <div className="modal-header">
@@ -263,7 +274,11 @@ export const AttributesPanel: React.FC<AttributesPanelProps> = ({
           <button type="button" onClick={onClose} aria-label="Close dialog" title="Close (Esc)">✕</button>
         </div>
         <div className="modal-body">
-          <p className="prop-hint">No blocks in this drawing yet. Create a block or insert one from the Symbol Library first.</p>
+          <p className="prop-hint">
+            {anonCount > 0
+              ? `This drawing only has ${anonCount} unnamed block(s) (*U…). Select one on the canvas, or give them names with Insert › Name Blocks.`
+              : 'No blocks in this drawing yet. Create a block or insert one from the Symbol Library first.'}
+          </p>
         </div>
         <div className="modal-footer">
           {onOpenCreateBlock && (
@@ -291,8 +306,8 @@ export const AttributesPanel: React.FC<AttributesPanelProps> = ({
       </div>
       <div className="modal-body" style={{ display: 'grid', gap: 10 }}>
         <p className="prop-hint" style={{ margin: 0 }}>
-          A <strong>field</strong> (ATTDEF) is a named text slot on the block, shared by every copy, e.g. PLADS with default "?".
-          A <strong>value</strong> (ATTEDIT) is what one copy shows in that slot, e.g. table 4 → PLADS = 4. Tip: values can also be
+          A <strong>field</strong> (ATTDEF) is a named text slot on the block, shared by every copy, e.g. SEAT with default "?".
+          A <strong>value</strong> (ATTEDIT) is what one copy shows in that slot, e.g. table 4 → SEAT = 4. Tip: values can also be
           typed straight into <strong>Properties</strong>.
         </p>
 
@@ -308,6 +323,7 @@ export const AttributesPanel: React.FC<AttributesPanelProps> = ({
                 doc={doc}
                 insert={selectedInsert}
                 autoFocus={initialTab === 'values'}
+                commitOnBlur={false}
                 onCommit={(attrs) => {
                   onCommitDoc((d) => updateInsertAttributes(d, selectedInsert.id, attrs), true);
                   onLog([`ATTEDIT: ${Object.entries(attrs).map(([k, v]) => `${k} = "${v}"`).join(', ')} on "${selectedInsert.blockName}".`]);
@@ -473,7 +489,7 @@ export const AttributesPanel: React.FC<AttributesPanelProps> = ({
 const GRIP_KIND_HELP: Record<DynamicBlockParam['kind'], string> = {
   stretch: 'Stretch: drag to make the block longer/shorter. Everything on the far side of the grip moves.',
   flip: 'Flip: click to mirror the block about its base point.',
-  rotate: 'Rotate: click to turn the block by 90° steps around its base point.',
+  rotate: 'Rotate: drag the grip to turn the copy freely around its base point.',
   visibility: 'Visibility: switch between named looks (states) of the block.',
 };
 
@@ -501,21 +517,17 @@ export const DynamicGripsSection: React.FC<DynamicGripsSectionProps> = ({
   const [axis, setAxis] = useState<'x' | 'y'>('x');
   const [name, setName] = useState('');
   const [linkTag, setLinkTag] = useState('');
-  const [statesRaw, setStatesRaw] = useState('Standard, Compact');
+  // A field name from another block must never stick when the user switches block.
+  useEffect(() => {
+    setLinkTag('');
+  }, [blockName]);
   if (!blk) return null;
   const ref = findReferenceInsert(doc, blockName, selectedIds);
   const params = blk.dynamicParams ?? [];
   const defaultName = kind === 'stretch' ? (axis === 'x' ? 'Width' : 'Depth') : kind === 'flip' ? 'Flip' : kind === 'rotate' ? 'Rotate' : 'Look';
-  const states =
-    kind === 'visibility'
-      ? Object.fromEntries(
-          statesRaw
-            .split(',')
-            .map((s) => s.trim())
-            .filter(Boolean)
-            .map((s) => [s, blk.entities.map((_, i) => i)]),
-        )
-      : undefined;
+  const selectedCopy = doc.entities.find((e) => selectedIds.has(e.id) && e.type === 'insert' && e.blockName === blockName);
+  const replacesStretch =
+    kind === 'stretch' ? params.find((p) => p.kind === 'stretch' && (p.axis ?? 'x') === axis) : undefined;
 
   return (
     <section aria-label="Dynamic grips" data-testid="dyngrips-section" style={{ display: 'grid', gap: 6 }}>
@@ -571,7 +583,6 @@ export const DynamicGripsSection: React.FC<DynamicGripsSectionProps> = ({
             <option value="stretch">Stretch</option>
             <option value="flip">Flip</option>
             <option value="rotate">Rotate</option>
-            <option value="visibility">Visibility states</option>
           </select>
         </label>
         {kind === 'stretch' || kind === 'flip' ? (
@@ -602,14 +613,13 @@ export const DynamicGripsSection: React.FC<DynamicGripsSectionProps> = ({
         ) : (
           <span />
         )}
-        {kind === 'visibility' && (
-          <label className="span-2">
-            State names (comma-separated)
-            <input type="text" value={statesRaw} onChange={(e) => setStatesRaw(e.target.value)} />
-          </label>
-        )}
       </div>
       <p className="prop-hint" style={{ margin: 0 }}>{GRIP_KIND_HELP[kind]}</p>
+      {replacesStretch && (
+        <p className="prop-hint" style={{ margin: 0 }} data-testid="dyngrip-replace-hint">
+          A block has one {axis === 'y' ? 'up/down' : 'left/right'} stretch grip — placing this one replaces "{replacesStretch.name}".
+        </p>
+      )}
       {!ref && <p className="prop-hint">Insert a copy of {blockName} first so you can click where the grip goes.</p>}
       <button
         type="button"
@@ -621,12 +631,11 @@ export const DynamicGripsSection: React.FC<DynamicGripsSectionProps> = ({
           onStartCommandState(
             createDynGripPlaceState(
               blockName,
-              ref.id,
+              selectedCopy?.id,
               {
                 name: name.trim() || defaultName,
                 kind,
                 ...(kind === 'stretch' || kind === 'flip' ? { axis } : {}),
-                ...(states ? { states } : {}),
               },
               linkTag || undefined,
             ),
@@ -678,6 +687,12 @@ export const AnonBlocksSection: React.FC<AnonBlocksSectionProps> = ({ doc, onCom
   }
   const suggestion = (i: number) => `BLOCK_${i + 1}`;
   const chosen = anon.filter((a) => (include[a.name] ?? a.copies > 0));
+  const custom: Record<string, string> = {};
+  anon.forEach((a, i) => {
+    if (chosen.includes(a)) custom[a.name] = (names[a.name] ?? '').trim() || suggestion(i);
+  });
+  // Exact final names (sanitized, collision suffix like _2) shown BEFORE committing.
+  const finalNames = renameAnonymousBlocks(doc, 'BLOCK_', custom).renamedMap;
   return (
     <section aria-label="Anonymous blocks" data-testid="anon-blocks-section" style={{ display: 'grid', gap: 6 }}>
       <p className="prop-hint" style={{ margin: 0 }}>
@@ -704,6 +719,11 @@ export const AnonBlocksSection: React.FC<AnonBlocksSectionProps> = ({ doc, onCom
               data-testid={`anon-name-${i}`}
               onChange={(e) => setNames((p) => ({ ...p, [a.name]: e.target.value.toUpperCase() }))}
             />
+            {finalNames[a.name] && finalNames[a.name] !== custom[a.name]?.toUpperCase() && (
+              <span className="prop-hint" data-testid={`anon-final-${i}`} style={{ fontSize: 11 }}>
+                → will be named <strong>{finalNames[a.name]}</strong> (name already used)
+              </span>
+            )}
           </label>
         </div>
       ))}
@@ -713,14 +733,9 @@ export const AnonBlocksSection: React.FC<AnonBlocksSectionProps> = ({ doc, onCom
         data-testid="anon-rename-btn"
         disabled={chosen.length === 0}
         onClick={() => {
-          const custom: Record<string, string> = {};
-          anon.forEach((a, i) => {
-            if (chosen.includes(a)) custom[a.name] = (names[a.name] ?? '').trim() || suggestion(i);
-          });
-          const preview = renameAnonymousBlocks(doc, 'BLOCK_', custom);
           onCommitDoc((d) => renameAnonymousBlocks(d, 'BLOCK_', custom).doc, true);
           onLog([
-            `RENAMEANONBLOCKS: ${Object.entries(preview.renamedMap)
+            `RENAMEANONBLOCKS: ${Object.entries(finalNames)
               .map(([from, to]) => `${from} → ${to}`)
               .join(', ')}.`,
           ]);
@@ -762,6 +777,9 @@ export const WBlockPanel: React.FC<WBlockPanelProps> = ({ doc, selectedIds, onCl
     fileName: effectiveFile,
   });
   const canSave = source === 'block' ? Boolean(blockName) : source === 'selection' ? selCount > 0 : true;
+  // Verb-first: "Selected objects" with nothing selected → pick them on the canvas, then the base point (no dead end).
+  const pickObjectsFirst = source === 'selection' && selCount === 0 && Boolean(onStartCommandState);
+  const mouseBase = source !== 'block' && Boolean(onStartCommandState);
   const baseX = parseFloat(bx);
   const baseY = parseFloat(by);
 
@@ -782,19 +800,23 @@ export const WBlockPanel: React.FC<WBlockPanelProps> = ({ doc, selectedIds, onCl
             </select>
           </label>
           <label className="check-inline">
-            <input type="radio" name="wblock-src" checked={source === 'selection'} disabled={selCount === 0} onChange={() => setSource('selection')} />
-            Selected objects ({selCount}){selCount === 0 ? ' — select objects first' : ''}
+            <input type="radio" name="wblock-src" data-testid="wblock-src-selection" checked={source === 'selection'} disabled={selCount === 0 && !onStartCommandState} onChange={() => setSource('selection')} />
+            {selCount > 0 ? `Selected objects (${selCount})` : 'Objects I pick on the canvas'}
           </label>
           <label className="check-inline">
             <input type="radio" name="wblock-src" checked={source === 'drawing'} onChange={() => setSource('drawing')} />
             The whole drawing
           </label>
         </fieldset>
-        {source !== 'block' ? (
+        {pickObjectsFirst ? (
+          <p className="prop-hint" style={{ margin: 0 }}>Click the objects on the canvas, press Enter, then click the base point (it becomes 0,0 in the new file).</p>
+        ) : source !== 'block' ? (
           <div className="grid-2" style={{ gap: 6 }}>
+            <p className="prop-hint span-2" style={{ margin: 0 }}>
+              {mouseBase ? 'Click the base point on the canvas, or type it here.' : 'Base point:'} It becomes 0,0 in the new file.
+            </p>
             <label>Base point X<input type="number" step="any" value={bx} onChange={(e) => setBx(e.target.value)} /></label>
             <label>Base point Y<input type="number" step="any" value={by} onChange={(e) => setBy(e.target.value)} /></label>
-            <p className="prop-hint span-2" style={{ margin: 0 }}>This point becomes 0,0 in the new file.</p>
           </div>
         ) : (
           <p className="prop-hint" style={{ margin: 0 }}>The block's own base point becomes 0,0 in the new file. Its fields and grips are kept.</p>
@@ -809,10 +831,23 @@ export const WBlockPanel: React.FC<WBlockPanelProps> = ({ doc, selectedIds, onCl
       </div>
       <div className="modal-footer">
         <button type="button" className="btn-secondary" onClick={onClose}>Cancel</button>
-        {source !== 'block' && onStartCommandState && (
+        {pickObjectsFirst && onStartCommandState && (
           <button
             type="button"
-            className="btn-secondary"
+            className="btn-primary"
+            data-testid="wblock-pick-objects-btn"
+            onClick={() => {
+              onStartCommandState(createWBlockSelectState({ source: 'selection', fileName: effectiveFile }));
+              onClose();
+            }}
+          >
+            Select Objects on Canvas →
+          </button>
+        )}
+        {mouseBase && !pickObjectsFirst && onStartCommandState && (
+          <button
+            type="button"
+            className="btn-primary"
             disabled={!canSave}
             data-testid="wblock-pick-base-btn"
             onClick={() => {
@@ -824,9 +859,9 @@ export const WBlockPanel: React.FC<WBlockPanelProps> = ({ doc, selectedIds, onCl
             Pick Base Point & Save →
           </button>
         )}
-        <button
+        {!pickObjectsFirst && <button
           type="button"
-          className="btn-primary"
+          className={mouseBase ? 'btn-secondary' : 'btn-primary'}
           data-testid="wblock-save-btn"
           disabled={!canSave}
           onClick={() => {
@@ -837,8 +872,8 @@ export const WBlockPanel: React.FC<WBlockPanelProps> = ({ doc, selectedIds, onCl
             onClose();
           }}
         >
-          Save {effectiveFile}.dwg
-        </button>
+          {mouseBase ? `Save with typed base point` : `Save ${effectiveFile}.dwg`}
+        </button>}
       </div>
     </>
   );

@@ -18,7 +18,7 @@ import {
   createXrefFromDocument,
 } from '@core/index';
 import { handleCommandInput, handleCommandPoint, startCommand, computeCommandPreview, isObjectPickStep } from './commandRunner';
-import { createAttDefPlaceState, createDynGripPlaceState, createXrefPlaceState } from './blockXrefCommands';
+import { createAttDefPlaceState, createDynGripPlaceState, createWBlockSelectState, createXrefPlaceState } from './blockXrefCommands';
 
 /** Synthetic office drawing mirroring the review fixture: SKRIVEBORD with field PLADS, table 4 from an old block version. */
 function makeOffice(): { doc: CadDocument; t1: InsertEntity; t4: InsertEntity } {
@@ -126,7 +126,27 @@ describe('advanced_blocks_xref — attributes without extra clicks', () => {
     }
     expect((next.entities.find((e) => e.id === 't1') as InsertEntity).attributes?.PLADS).toBe('1');
     expect(res.pushUndo).toBe(true);
-    expect(res.nextState).toBeNull();
+    // Chained: the command asks for the next field name and keeps the same copy/height/justify.
+    expect(res.nextState?.mode).toBe('NEXT_TAG');
+    const nextField = handleCommandInput(res.nextState!, 'sheet no', next, null, 1);
+    expect(nextField.nextState?.mode).toBe('PLACE');
+    expect(nextField.nextState?.blockXref).toEqual(
+      expect.objectContaining({ kind: 'attdef', insertId: 't1', def: expect.objectContaining({ tag: 'SHEET_NO', height: 120, align: 'right' }) }),
+    );
+    expect(handleCommandInput(nextField.nextState!, '', next, null, 1).nextState).toBeNull();
+    expect(handleCommandInput(res.nextState!, 'REV', next, null, 1).nextState?.mode).toBe('NEXT_TAG'); // duplicate name refused
+    expect(handleCommandInput(res.nextState!, '', next, null, 1).nextState).toBeNull();
+  });
+
+  it('without a chosen copy, ATTDEF only accepts a click ON a copy of the block (no silent fallback copy)', () => {
+    const { doc } = makeOffice();
+    const st = createAttDefPlaceState('SKRIVEBORD', { tag: 'REV', prompt: 'Rev', defaultValue: 'A', height: 120 });
+    const miss = handleCommandPoint(st, { x: -5000, y: -5000 }, doc, 1);
+    expect(miss.docPatch).toBeUndefined();
+    expect(miss.nextState).toBe(st);
+    // click on the third table (x 4000..5600) → field positioned relative to THAT copy
+    const hit = apply(doc, handleCommandPoint(st, { x: 4100, y: 100 }, doc, 1));
+    expect(hit.blocks.SKRIVEBORD.attDefs!.find((a) => a.tag === 'REV')!.position).toEqual({ x: 100, y: 100 });
   });
 });
 
@@ -145,6 +165,20 @@ describe('advanced_blocks_xref — dynamic grips placed with the mouse', () => {
     const p = next.blocks.SKRIVEBORD.dynamicParams![0];
     expect(p).toEqual(expect.objectContaining({ kind: 'stretch', name: 'Bredde', axis: 'x', position: { x: 1600, y: 400 } }));
     expect(next.blocks.SKRIVEBORD.attrParamLinks![0]).toEqual(expect.objectContaining({ tag: 'BREDDE', prop: 'stretchX', baseValue: 1600, paramId: p.id }));
+  });
+
+  it('a second stretch grip on the same axis replaces the first (preview and result agree); mirrored copies map correctly', () => {
+    const { doc } = makeOffice();
+    doc.blocks.SKRIVEBORD.dynamicParams = [{ id: 'old', kind: 'stretch', name: 'Old', position: { x: 800, y: 400 }, axis: 'x' }];
+    const st = createDynGripPlaceState('SKRIVEBORD', 't1', { name: 'Width', kind: 'stretch', axis: 'x' });
+    const next = apply(doc, handleCommandPoint(st, { x: 1600, y: 400 }, doc, 1));
+    expect(next.blocks.SKRIVEBORD.dynamicParams!.map((p) => p.name)).toEqual(['Width']);
+
+    // flipped copy: clicking its visual right edge (world x = -1600) maps to block-local x = 1600
+    const flipped = { ...doc, entities: doc.entities.map((e) => (e.id === 't1' ? { ...(e as InsertEntity), dynamicValues: { flipX: true } } : e)) };
+    flipped.blocks = { ...flipped.blocks, SKRIVEBORD: { ...flipped.blocks.SKRIVEBORD, dynamicParams: [] } };
+    const f = apply(flipped, handleCommandPoint(createDynGripPlaceState('SKRIVEBORD', 't1', { name: 'W', kind: 'stretch', axis: 'x' }), { x: -1600, y: 400 }, flipped, 1));
+    expect(f.blocks.SKRIVEBORD.dynamicParams![0].position).toEqual({ x: 1600, y: 400 });
   });
 
   it('DYNBLOCKEDITOR opens Block Editor on the Dynamic Grips tab (not Desk2D Studio)', () => {
@@ -180,6 +214,18 @@ describe('advanced_blocks_xref — XREF placement, clip & bind', () => {
     const placed2 = apply(doc, click).entities.find((e) => e.type === 'xref') as XrefEntity;
     expect(placed2.position).toEqual({ x: 300, y: 400 });
     expect(placed2.scaleX).toBe(2);
+
+    // While typing the scale, option chips are hidden and canvas clicks do not drop the Xref unscaled.
+    const typing = handleCommandInput(st, 'S', doc, null, 1).nextState!;
+    expect(typing.options).toEqual([]);
+    const stray = handleCommandPoint(typing, { x: 1, y: 1 }, doc, 1);
+    expect(stray.docPatch).toBeUndefined();
+    expect(stray.nextState?.mode).toBe('SCALE_INPUT');
+    // Typed rotation angle (not only +90° steps)
+    const rotated = handleCommandInput(handleCommandInput(st, 'R', doc, null, 1).nextState!, '45', doc, null, 1).nextState!;
+    expect(rotated.options.length).toBeGreaterThan(0);
+    const placed3 = apply(doc, handleCommandInput(rotated, '', doc, null, 1)).entities.find((e) => e.type === 'xref') as XrefEntity;
+    expect(placed3.rotation).toBeCloseTo(Math.PI / 4, 9);
   });
 
   it('XCLIP and XBIND without a selection ask for the Xref instead of stopping; XBIND can merge layers (Insert)', () => {
@@ -224,6 +270,16 @@ describe('advanced_blocks_xref — WBLOCK & anonymous blocks', () => {
     expect(click.wblockRequest?.basePoint).toEqual({ x: 5, y: 6 });
 
     expect(startCommand('WBLOCK', doc, new Set()).openDialog).toBe('wblock');
+
+    // Dialog "Objects I pick on the canvas": click objects, Enter → base point, keeps the file name.
+    const sel = createWBlockSelectState({ source: 'selection', fileName: 'part' });
+    expect(handleCommandInput(sel, '', doc, null, 1).nextState).toBe(sel); // nothing picked yet
+    const picked = handleCommandPoint(sel, { x: 5, y: 0 }, doc, 1);
+    expect(picked.nextState?.entityIds).toEqual(['L1']);
+    const base = handleCommandInput(picked.nextState!, '', doc, null, 1).nextState!;
+    expect(base.mode).toBe('BASE');
+    const done = handleCommandPoint(base, { x: 1, y: 2 }, doc, 1);
+    expect(done.wblockRequest).toEqual({ source: 'selection', entityIds: ['L1'], fileName: 'part', basePoint: { x: 1, y: 2 } });
   });
 
   it('WBLOCK document keeps the block definition with its attribute definitions and dynamic grips', () => {

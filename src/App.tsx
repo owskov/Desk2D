@@ -3009,7 +3009,8 @@ export const App: React.FC = () => {
       } else {
         wdoc = doc;
       }
-      const fileBase = (request.fileName || wdoc.name || 'WBlock').replace(/\.dwg$/i, '');
+      // Strip characters that are illegal in file names (e.g. an unnamed block "*U1").
+      const fileBase = (request.fileName || wdoc.name || 'WBlock').replace(/\.dwg$/i, '').replace(/[<>:"/\\|?*]/g, '_').replace(/^_+/, '') || 'WBlock';
       const bytes = writeDwg(wdoc); // replaced by the R2000 (AC1015) writer below
       downloadBlob(new Blob([bytes as unknown as BlobPart], { type: 'application/octet-stream' }), `${fileBase}.dwg`);
       const fieldNote = modelSpaceAttDefs.length > 0 ? `, ${modelSpaceAttDefs.length} field(s)` : '';
@@ -3338,6 +3339,8 @@ export const App: React.FC = () => {
         const xr = createXrefFromDocument(doc, refDoc, file.name, { x: 0, y: 0 });
         const placeState = createXrefPlaceState(xr, file.name);
         setActiveCommand(placeState);
+        // Move focus off the Ribbon/file picker so a plain Enter means "0,0" and never re-opens the picker.
+        setTimeout(() => cliInputRef.current?.focus(), 0);
         appendLogs([`XATTACH: Loaded "${file.name}" (${xr.entities.length} objects). ${placeState.prompt}`]);
       } catch (err) {
         reloadXrefTargetIdRef.current = null;
@@ -6151,6 +6154,7 @@ export const App: React.FC = () => {
             onUpdateEntities={(updater) =>
               commitDocChange((d) => ({ ...d, entities: d.entities.map(updater) }), true)
             }
+            onUpdateDoc={(patch) => commitDocChange(patch, true)}
             onSelectIds={setSelectedIds}
             onClose={() => setShowPropsPanel(false)}
           />
