@@ -2147,6 +2147,7 @@ export function dwgDatabaseToCadDocument(
     layerMap.set(layerName.toUpperCase(), {
       name: layerName,
       color: col,
+      colorAci: Math.abs(entry.colorIndex || 7),
       linetype: lt === 'BYLAYER' ? 'CONTINUOUS' : lt,
       lineweight: mapLayerLineweight(entry.lineweight, isPreR2000),
       visible: !entry.off && (entry.colorIndex ?? 7) >= 0,

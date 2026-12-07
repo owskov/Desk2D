@@ -96,7 +96,7 @@ import {
   UcsState,
   XrefEntity,
 } from './types';
-import { getLayer, hexToClosestAci, isEntityVisible, resolveEntityLinetype } from './colors';
+import { getLayer, isEntityVisible, layerColorAci, resolveEntityLinetype } from './colors';
 import { parseRichMText } from './richMtext';
 import {
   CompiledInsert,
@@ -1063,7 +1063,6 @@ export function resolveBlockAttributeTexts(
   const mLocal = matBlockTransform(insert.position, totalRot, effSx, effSy, { x: 0, y: 0 });
   const m = parentMatrix ? matMultiply(parentMatrix, mLocal) : mLocal;
   const absScale = (Math.hypot(m.a, m.b) + Math.hypot(m.c, m.d)) * 0.5 || 1;
-  const flipped = m.a * m.d - m.b * m.c < 0;
 
   const out: TextEntity[] = [];
   for (const def of attDefs) {
@@ -1078,18 +1077,17 @@ export function resolveBlockAttributeTexts(
 
     const isInvisible = ov?.invisible ?? def.invisible ?? false;
     const worldPos = ov?.position ? (parentMatrix ? matApply(parentMatrix, ov.position) : ov.position) : matApply(m, def.position);
-    let textRot: number;
-    let align: 'left' | 'center' | 'right';
-    if (ov?.rotation !== undefined) {
-      textRot = normalizeAngle(ov.rotation);
-      align = ov.align ?? def.align ?? 'left';
-    } else {
-      const localRot = def.rotation ?? 0;
-      const dx = m.a * Math.cos(localRot) + m.c * Math.sin(localRot);
-      const dy = m.b * Math.cos(localRot) + m.d * Math.sin(localRot);
+    const localRot = ov?.rotation ?? def.rotation ?? 0;
+    // ATTRIB overrides are already in the containing block's coordinates, unlike ATTDEF.
+    const rotationMatrix = ov?.rotation === undefined ? m : parentMatrix;
+    let textRot = normalizeAngle(localRot);
+    let align = ov?.align ?? def.align ?? 'left';
+    if (rotationMatrix) {
+      const { a, b, c, d } = rotationMatrix;
+      const dx = a * Math.cos(localRot) + c * Math.sin(localRot);
+      const dy = b * Math.cos(localRot) + d * Math.sin(localRot);
       textRot = normalizeAngle(Math.atan2(dy, dx));
-      align = ov?.align ?? def.align ?? 'left';
-      if (flipped && textRot > Math.PI * 0.5 + 1e-4 && textRot <= Math.PI * 1.5 + 1e-4) {
+      if (a * d - b * c < 0 && textRot > Math.PI * 0.5 + 1e-4 && textRot <= Math.PI * 1.5 + 1e-4) {
         textRot = normalizeAngle(textRot + Math.PI);
         align = align === 'left' ? 'right' : align === 'right' ? 'left' : 'center';
       }
@@ -1445,8 +1443,9 @@ function inheritInsertStyle<E extends CadEntity>(child: E, insert: InsertEntity,
   const styled = { ...child };
   if (child.color === 'BYBLOCK') {
     if (insert.color === 'BYLAYER' || insert.color === 'BYBLOCK') {
-      styled.color = getLayer(doc, layer)?.color ?? '#e6edf3';
-      styled.colorAci = hexToClosestAci(styled.color);
+      const sourceLayer = getLayer(doc, layer);
+      styled.color = sourceLayer?.color ?? '#e6edf3';
+      styled.colorAci = sourceLayer ? layerColorAci(sourceLayer) : 7;
       styled.colorTrueColor = undefined;
     } else {
       styled.color = insert.color;

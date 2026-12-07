@@ -865,7 +865,7 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
         const zipName = `${operation.id}-${snap.files.length}-files.zip`;
         onDownload(new Blob([zip as unknown as BlobPart], { type: 'application/zip' }), zipName);
         markSaved(snap);
-        const msg = `Saved ${countLabel(snap.files.length, 'file')} to ${zipName}${snap.reports ? ' (incl. report CSV/JSON)' : ''}. Extract the ZIP to your output folder.`;
+        const msg = `Saved ${countLabel(snap.files.length, 'file')} to ${zipName}${snap.reports ? ' (incl. report CSV/JSON)' : ''}. Extract to a folder separate from the source files.`;
         setBanner({ kind: snap.failed.length > 0 ? 'warn' : 'ok', text: snap.failed.length > 0 ? `${msg} Not saved: ${snap.failed.join(', ')}` : msg });
         onLog?.(`${operation.title}: ${msg}`);
       }
@@ -1176,7 +1176,7 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
             {filterChip('warnings', 'To check', summary.warning)}
             {filterChip('errors', 'Errors', summary.error)}
             {filterChip('unreviewed', 'Not reviewed', summary.total - summary.reviewed)}
-            {filterChip('noted', 'With note')}
+            {filterChip('noted', `With note (${notedCount})`)}
             {filterChip('excluded', 'Excluded', summary.total - summary.included)}
           </div>
           {operation.settingsPanel && (
@@ -1236,7 +1236,7 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
                 <table className="bfs-table">
                   <thead>
                     <tr>
-                      <th scope="col" className="bfs-th bfs-center" title="Include when saving">
+                      <th scope="col" className="bfs-th bfs-th-plain bfs-center" title="Include when saving">
                         Save
                       </th>
                       {headerCell('#', '#', 'Original order', 'right')}
@@ -1443,6 +1443,11 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
 
             {selected && (selected.status === 'ready' || selected.status === 'warning') && (
               <div className="bfs-details">
+                {!selected.reviewed && (
+                  <button type="button" className="mini-btn" data-testid="bfs-mark-reviewed" onClick={() => pick(selected.id)}>
+                    Mark preview reviewed
+                  </button>
+                )}
                 {operation.renderDetails?.(selected)}
                 {selected.warnings.length > 0 && (
                   <ul className="bfs-warn-list" data-testid="bfs-warnings">
@@ -1531,7 +1536,7 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
 
         <div className="modal-footer bfs-footer">
           <div className="bfs-save-opts">
-            {operation.downloadOnly ? <span>ZIP download</span> : <label>
+            {operation.downloadOnly ? <span>ZIP · Extract to a separate folder</span> : <label>
               Save to{' '}
               <select data-testid="bfs-save-target" value={saveTarget} onChange={(e) => setSaveTarget(e.target.value as SaveTarget)}>
                 <option value="zip">ZIP download</option>

@@ -2993,6 +2993,7 @@ export function parseDxfWithStats(
               layersMap.set(name.toUpperCase(), {
                 name,
                 color: trueColor !== undefined ? dxfTrueColorToHex(trueColor) : aciToHex(Math.abs(aci)),
+                colorAci: Math.abs(aci),
                 linetype: lt,
                 lineweight: lw,
                 visible: aci >= 0,

@@ -5462,6 +5462,7 @@ html, body, #root {
 .bfs-table-wrap { flex: 1; overflow: auto; min-height: 0; scroll-padding-block-start: 28px; }
 .bfs-table { width: 100%; border-collapse: collapse; font-size: 12px; }
 .bfs-th { position: sticky; top: 0; z-index: 1; background: var(--bg-panel); border-bottom: 1px solid var(--border); text-align: left; padding: 0; white-space: nowrap; }
+.bfs-th-plain { padding: 0 6px; }
 .bfs-sort-btn { width: 100%; text-align: inherit; padding: 5px 6px; border: none; background: transparent; color: var(--text-dim); font-weight: 600; font-size: 11.5px; cursor: pointer; }
 .bfs-row td { padding: 3px 6px; border-bottom: 1px solid var(--border-subtle); vertical-align: middle; }
 .bfs-row { cursor: pointer; }

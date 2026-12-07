@@ -23,6 +23,8 @@ export interface Layer {
   /** Optional stable DXF/AutoLISP table-record handle preserved across renames */
   handle?: string;
   color: string; // hex e.g. '#ffffff'
+  /** Original indexed colour, if the imported layer has one. */
+  colorAci?: number;
   linetype: Exclude<LinetypeName, 'BYLAYER'>;
   lineweight: number; // in mm e.g. 0.25
   visible: boolean;
