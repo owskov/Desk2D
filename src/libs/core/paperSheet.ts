@@ -184,8 +184,12 @@ export function autoTileViewportRects(
   count: number,
   gapMm = 6,
 ): Array<{ x: number; y: number; width: number; height: number }> {
+  return tileRect(paperDrawingArea(layout), count, gapMm);
+}
+
+/** Tile `count` cells over `area` (1 = full, 2 = side by side, then a near-square grid). */
+export function tileRect(area: PaperRect, count: number, gapMm = 6): PaperRect[] {
   if (count <= 0) return [];
-  const area = paperDrawingArea(layout);
   const cols = count === 1 ? 1 : count === 2 ? 2 : Math.ceil(Math.sqrt(count));
   const rows = Math.ceil(count / cols);
   const cellW = (area.width - gapMm * (cols - 1)) / cols;
@@ -311,6 +315,30 @@ export function arrangeViewports(layout: LayoutConfig, gapMm = 6): PaperViewport
     if (clear.length >= free.length) {
       rects = clear.slice(0, free.length);
       break;
+    }
+  }
+  if (!rects && locked.length > 0) {
+    // Fallback: the largest clear strip beside/above/below a locked frame (e.g. both sides of a
+    // full-height locked viewport in the middle of the sheet).
+    const area = paperDrawingArea(layout);
+    const candidates: PaperRect[] = [];
+    for (const l of locked) {
+      candidates.push(
+        { x: area.x, y: area.y, width: l.x - gapMm - area.x, height: area.height },
+        { x: l.x + l.width + gapMm, y: area.y, width: area.x + area.width - (l.x + l.width + gapMm), height: area.height },
+        { x: area.x, y: area.y, width: area.width, height: l.y - gapMm - area.y },
+        { x: area.x, y: l.y + l.height + gapMm, width: area.width, height: area.y + area.height - (l.y + l.height + gapMm) },
+      );
+    }
+    const usable = candidates
+      .filter((c) => c.width >= 20 && c.height >= 20 && !locked.some((l) => overlaps(c, l)))
+      .sort((a, b) => b.width * b.height - a.width * a.height);
+    for (const region of usable) {
+      const cells = tileRect(region, free.length, gapMm);
+      if (cells.every((c) => c.width >= 15 && c.height >= 15)) {
+        rects = cells;
+        break;
+      }
     }
   }
   if (!rects) return null;

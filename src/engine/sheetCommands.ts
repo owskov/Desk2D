@@ -444,10 +444,15 @@ export function tryHandleSheetCommandInput(
     let colorRaw = parts[1] ?? '';
     let visRaw = parts[2] ?? '';
     // "LAYER,hide" / "LAYER,show" / "LAYER,reset" (one comma) mean visibility, not a colour.
-    if (!visRaw && /^(HIDE|OFF|SHOW|ON|RESET)$/i.test(colorRaw)) {
+    if (!visRaw && /^(HIDE|OFF|SHOW|ON|RESET|FREEZE|THAW)$/i.test(colorRaw)) {
       visRaw = colorRaw;
       colorRaw = '';
     }
+    if (visRaw && !/^(HIDE|OFF|SHOW|ON|RESET|FREEZE|THAW)$/i.test(visRaw)) {
+      return { nextState: state, logs: [`VPLAYER: "${visRaw}" is not an option — use HIDE, SHOW or RESET (e.g. WALLS,,hide or WALLS,#ef4444,show).`] };
+    }
+    if (/^FREEZE$/i.test(visRaw)) visRaw = 'HIDE';
+    if (/^THAW$/i.test(visRaw)) visRaw = 'SHOW';
     if (colorRaw && !/^#(?:[0-9a-f]{3}|[0-9a-f]{6})$/i.test(colorRaw)) {
       return { nextState: state, logs: [`VPLAYER: "${colorRaw}" is not a colour — use a hex colour like #ef4444 (e.g. WALLS,#ef4444), or HIDE / SHOW / RESET.`] };
     }

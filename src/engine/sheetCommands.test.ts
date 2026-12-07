@@ -297,6 +297,52 @@ describe('Council R2 — locked frames, VPLAYER parsing, live-drawing match, ind
   });
 });
 
+describe('Council R3 — revisions, copies with the same id, free strips, VPLAYER options', () => {
+  it('a revision changed in Page Setup reaches the set; a revision typed in the set is kept', () => {
+    const d0 = createBlankDocument('Anneks', 'mm');
+    const d1: CadDocument = { ...d0, layouts: [{ ...d0.layouts[0], name: 'Plan' }, d0.layouts[1]] };
+    const set = createSheetSetProject('Anneks', [{ fileName: 'Anneks.f2d', doc: d1 }]);
+    const d2: CadDocument = { ...d1, layouts: [{ ...d1.layouts[0], revision: 'B' }, d1.layouts[1]] };
+    refreshSheetSetDocument(set, 'Anneks.f2d', d2, d1);
+    expect(set.sheets[0].revision).toBe('B');
+    set.sheets[0].revision = 'C (set)';
+    const d3: CadDocument = { ...d2, layouts: [{ ...d2.layouts[0], revision: 'D' }, d2.layouts[1]] };
+    refreshSheetSetDocument(set, 'Anneks.f2d', d3, d2);
+    expect(set.sheets[0].revision).toBe('C (set)');
+  });
+
+  it('a separate copy with the same document id is never replaced by the open drawing', () => {
+    const live = createBlankDocument('Plan', 'mm');
+    const copy = { ...live, layouts: live.layouts.map((l) => ({ ...l })) }; // same id, other object
+    const set = createSheetSetProject('P', [{ fileName: 'Plan.f2d', doc: live }]);
+    addDocumentToSheetSet(set, 'Plan.f2d', copy);
+    const edited = { ...live, layouts: [{ ...live.layouts[0], name: 'Ground floor' }, live.layouts[1]] };
+    refreshSheetSetDocument(set, 'Plan.f2d', edited, live);
+    expect(set.sheets.find((s) => s.doc === copy)).toBeTruthy();
+    expect(set.sheets.filter((s) => s.doc === edited)).toHaveLength(1);
+  });
+
+  it('Auto-arrange uses the free strips beside a full-height locked viewport', () => {
+    const layout = createBlankDocument('A', 'mm').layouts[0];
+    const area = paperDrawingArea(layout);
+    const mid = vp('L', { locked: true, x: area.x + area.width / 2 - 100, y: area.y, width: 200, height: area.height });
+    const out = arrangeViewports({ ...layout, viewports: [mid, vp('F')] });
+    expect(out).not.toBeNull();
+    const f = out![1];
+    expect(f.x + f.width <= mid.x || f.x >= mid.x + mid.width).toBe(true);
+  });
+
+  it('VPLAYER rejects an unknown third option instead of a silent no-op', () => {
+    const doc = docWithViewports(1);
+    const start = startCommand('VPLAYER', doc, new Set());
+    const bad = handleCommandInput(start.nextState!, 'WALLS,#ef4444,foo', doc, null, 1);
+    expect(bad.docPatch).toBeUndefined();
+    expect(bad.logs?.[0]).toMatch(/not an option/);
+    const freeze = handleCommandInput(start.nextState!, 'WALLS,,freeze', doc, null, 1);
+    expect(apply(doc, freeze).layouts[0].viewports![0].frozenLayers).toEqual(['WALLS']);
+  });
+});
+
 describe('RAPPORT 2.4 — Output group titles stay visible', () => {
   it('no Output-tab column (Plot, Sheets & Publish, Package) stacks more than 3 buttons (a 4-button column pushed the title below the 120 px strip)', () => {
     const start = ribbonSource.indexOf("activeTab === 'output'");

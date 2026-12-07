@@ -331,6 +331,7 @@ export const V5StudioDialog: React.FC<V5StudioDialogProps> = ({
   const sheetSetPdfBase = `${sheetSet.projectNumber ? `${sheetSet.projectNumber} ` : ''}${sheetSet.name || 'SheetSet'}`.replace(/[\\/<>:"|?*\x00-\x1f]/g, '_').trim() || 'SheetSet';
   const tss = (en: string, dk: string) => (uiLang === 'da' ? dk : en);
   const focusedSheetSet = initialTab === 'sheetset';
+  const [confirmNewSet, setConfirmNewSet] = useState(false);
   const [ssmOcg, setSsmOcg] = useState(true);
   const [ssmPdfA, setSsmPdfA] = useState(false);
 
@@ -698,7 +699,7 @@ export const V5StudioDialog: React.FC<V5StudioDialogProps> = ({
                     <button
                       type="button"
                       className="btn-secondary"
-                      aria-label={`Move ${sh.sheetNumber} up`}
+                      aria-label={tss(`Move ${sh.sheetNumber} up`, `Flyt ${sh.sheetNumber} op`)}
                       disabled={idx === 0}
                       onClick={() => {
                         const next = { ...sheetSet, sheets: [...sheetSet.sheets] };
@@ -712,7 +713,7 @@ export const V5StudioDialog: React.FC<V5StudioDialogProps> = ({
                     <button
                       type="button"
                       className="btn-secondary"
-                      aria-label={`Move ${sh.sheetNumber} down`}
+                      aria-label={tss(`Move ${sh.sheetNumber} down`, `Flyt ${sh.sheetNumber} ned`)}
                       disabled={idx === sheetSet.sheets.length - 1}
                       onClick={() => {
                         const next = { ...sheetSet, sheets: [...sheetSet.sheets] };
@@ -726,7 +727,7 @@ export const V5StudioDialog: React.FC<V5StudioDialogProps> = ({
                     <button
                       type="button"
                       className="btn-secondary"
-                      aria-label={`Remove ${sh.sheetNumber}`}
+                      aria-label={tss(`Remove ${sh.sheetNumber}`, `Fjern ${sh.sheetNumber}`)}
                       onClick={() => {
                         const next = { ...sheetSet, sheets: [...sheetSet.sheets] };
                         removeSheetSetEntry(next, sh.id);
@@ -960,12 +961,19 @@ export const V5StudioDialog: React.FC<V5StudioDialogProps> = ({
                 className="btn-secondary"
                 title={tss('Start over with only the current drawing', 'Start forfra med kun den aktuelle tegning')}
                 onClick={() => {
+                  const hasWork = sheetSet.sheets.some((s) => s.fileName !== currentSheetFileRef.current) || Boolean(sheetSet.projectNumber);
+                  if (hasWork && !confirmNewSet) {
+                    setConfirmNewSet(true);
+                    setStatusMsg(tss('This removes the other drawings and the project number from the set. Click "Really start over?" to continue.', 'Det fjerner de andre tegninger og projektnummeret fra sættet. Klik "Start forfra?" for at fortsætte.'));
+                    return;
+                  }
+                  setConfirmNewSet(false);
                   SHEET_SET_DRAFTS.delete(doc.id);
                   setSheetSet(createSheetSetProject(drawingBaseName(doc.name || 'Project Sheet Set'), [{ fileName: currentSheetFileRef.current, doc }]));
                   setStatusMsg(tss('Started a new sheet set with the current drawing.', 'Startede et nyt tegningssæt med den aktuelle tegning.'));
                 }}
               >
-                {tss('New set', 'Nyt sæt')}
+                {confirmNewSet ? tss('Really start over?', 'Start forfra?') : tss('New set', 'Nyt sæt')}
               </button>
               <button
                 type="button"

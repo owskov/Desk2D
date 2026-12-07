@@ -118,7 +118,9 @@ export function refreshSheetSetDocument(
   const updated: SheetSetEntry[] = [];
   // The live drawing's entries are the ones whose document IS this drawing (same id), so another file
   // with the same name (e.g. Plan.f2d from another folder) is never replaced by the open drawing.
-  const isLive = (s: SheetSetEntry) => s.fileName === fileName && s.doc.id === doc.id;
+  // With `previousDoc`, the live entries are exactly those that hold that document object (survives a
+  // rename and never captures a separate copy that happens to share the id); otherwise name + id.
+  const isLive = (s: SheetSetEntry) => (previousDoc ? s.doc === previousDoc || s.doc === doc : s.fileName === fileName && s.doc.id === doc.id);
   for (const s of project.sheets) {
     if (!isLive(s)) {
       updated.push(s);
@@ -130,9 +132,13 @@ export function refreshSheetSetDocument(
     const prevLay = s.doc.layouts.find((l) => l.id === s.layoutId) ?? lay;
     const autoTitle = resolveSheetTitle(prevLay, drawingName);
     const keepUserTitle = s.sheetTitle !== autoTitle;
+    // Revision follows the sheet unless it was changed in the set itself.
+    const keepUserRevision = s.revision !== (prevLay.revision || 'A');
     updated.push({
       ...s,
+      fileName,
       sheetTitle: keepUserTitle ? s.sheetTitle : resolveSheetTitle(lay, drawingName),
+      revision: keepUserRevision ? s.revision : lay.revision || 'A',
       layoutName: lay.name,
       doc,
     });

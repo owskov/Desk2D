@@ -95,7 +95,21 @@ export const SheetsDialog: React.FC<SheetsDialogProps> = ({
     [publishDoc.layouts.map((l) => `${l.id}:${isPristineDefaultLayout(l) ? 0 : 1}`).join('|')],
   );
   const [publishIds, setPublishIds] = useState<Set<string>>(defaultSelection);
-  useEffect(() => setPublishIds(defaultSelection), [defaultSelection]);
+  const prevDefaultRef = React.useRef(defaultSelection);
+  useEffect(() => {
+    // Only sheets whose default changed are (un)ticked; the user's own choices stay.
+    const before = prevDefaultRef.current;
+    prevDefaultRef.current = defaultSelection;
+    if (before === defaultSelection) return;
+    setPublishIds((prev) => {
+      const next = new Set(prev);
+      for (const id of defaultSelection) if (!before.has(id)) next.add(id);
+      for (const id of before) if (!defaultSelection.has(id)) next.delete(id);
+      for (const id of next) if (!publishDoc.layouts.some((l) => l.id === id)) next.delete(id);
+      return next;
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [defaultSelection]);
   const [publishName, setPublishName] = useState(sanitizeFileBase(drawingBaseName(publishDoc.name)));
   const [publishLayers, setPublishLayers] = useState(true);
   const [publishResult, setPublishResult] = useState<string | null>(null);

@@ -96,8 +96,9 @@ export const PackageExportDialog: React.FC<PackageExportDialogProps> = ({ doc, i
         const namedDoc = { ...doc, name: base };
         const extraFiles: Array<{ name: string; data: Uint8Array }> = [];
         if (includePdf) {
+          // Choose the sheets first (same default as Publish), then give them real titles.
+          const ids = defaultPublishLayouts(namedDoc.layouts).map((l) => l.id);
           const titled = { ...namedDoc, layouts: namedDoc.layouts.map((l) => ({ ...l, title: resolveSheetTitle(l, base) })) };
-          const ids = defaultPublishLayouts(titled.layouts).map((l) => l.id);
           if (ids.length > 0) extraFiles.push({ name: `${base}_sheets.pdf`, data: exportMultiLayoutPdf(titled, ids, { includeLayers: true, title: base }) });
         }
         const pkg = createETransmitPackageWithListing(namedDoc, { includePlotStyles, extraFiles });
