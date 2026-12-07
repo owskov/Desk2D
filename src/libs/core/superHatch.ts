@@ -663,11 +663,20 @@ function structuredCloneBlock(def: BlockDefinition): BlockDefinition {
  * plant is 60 cm in a cm drawing and 0.6 m in a metre drawing — also when picked again later from
  * "Blocks in drawing".
  */
+const libraryUnitCache = new WeakMap<BlockDefinition, Map<string, BlockDefinition>>();
 export function libraryItemForUnits(def: BlockDefinition, units: CadUnit | undefined): BlockDefinition {
   const f = libraryItemScale(units);
   if (f === 1) return def;
+  // Same object for the same symbol + unit, so the dialog's card cache keeps hitting while typing.
+  let perUnit = libraryUnitCache.get(def);
+  if (!perUnit) {
+    perUnit = new Map();
+    libraryUnitCache.set(def, perUnit);
+  }
+  const hit = perUnit.get(String(units));
+  if (hit) return hit;
   const o = { x: 0, y: 0 };
-  return {
+  const scaled: BlockDefinition = {
     ...def,
     // Own name per unit: the normal symbol library keeps "NAME" in mm and scales the insert instead,
     // so the two never overwrite each other's definition.
@@ -675,6 +684,8 @@ export function libraryItemForUnits(def: BlockDefinition, units: CadUnit | undef
     basePoint: { x: (def.basePoint?.x ?? 0) * f, y: (def.basePoint?.y ?? 0) * f },
     entities: def.entities.map((e) => scaleEntity(e, o, f)),
   };
+  perUnit.set(String(units), scaled);
+  return scaled;
 }
 
 /** Next free block name like "SH_ITEM_3" for an item made from selected geometry. */

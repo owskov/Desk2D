@@ -29,6 +29,7 @@ import {
   Point2D,
   pointInPolygon,
   polygonArea,
+  polygonBooleanArea,
   polygonFromEdge,
   PolylineVertex,
   RAD2DEG,
@@ -4230,7 +4231,17 @@ export function handleCommandPoint(
     case 'AREA': {
       if (state.mode === 'O') {
         const hit = pickEntityAt(doc, worldPt, pickTol);
-        if (!hit) return { nextState: state, logs: ['AREA: Click a closed circle, polyline, ellipse, or hatch.'] };
+        if (!hit) return { nextState: state, logs: ['AREA: Click a closed circle, polyline, ellipse, region or hatch.'] };
+        if (hit.type === 'region' && hit.loops.length > 0) {
+          // Net area (holes subtracted, all pieces added); perimeter of every boundary, holes included.
+          const area = polygonBooleanArea(hit.loops);
+          let perim = 0;
+          for (const l of hit.loops) for (let i = 0; i < l.length; i++) perim += dist(l[i], l[(i + 1) % l.length]);
+          return {
+            nextState: null,
+            logs: [`AREA (Region, ${hit.loops.length} boundary loop(s)): Area = ${area.toFixed(prec)} ${doc.settings.units}² | Perimeter = ${perim.toFixed(prec)} ${doc.settings.units}`],
+          };
+        }
         const loop = extractClosedLoop(hit);
         if (!loop) return { nextState: state, logs: ['AREA: Object is not a closed boundary.'] };
         const area = polygonArea(loop);
@@ -6626,7 +6637,7 @@ export function handleCommandInput(
   // AREA options
   if (state.name === 'AREA') {
     if (upper === 'O' || upper === 'OBJECT') {
-      return { nextState: { ...state, mode: 'O', prompt: 'AREA Select closed object (circle, polyline, ellipse, hatch):', options: [] } };
+      return { nextState: { ...state, mode: 'O', prompt: 'AREA Select closed object (circle, polyline, ellipse, region, hatch):', options: [] } };
     }
     if (upper === 'CALC' && state.points.length >= 3) {
       const a = polygonArea(state.points);

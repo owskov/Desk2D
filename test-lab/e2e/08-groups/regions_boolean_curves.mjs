@@ -26,10 +26,75 @@ function polyArea(loop) {
   for (let i = 0, j = loop.length - 1; i < loop.length; j = i++) s += loop[j].x * loop[i].y - loop[i].x * loop[j].y;
   return s / 2;
 }
-/** Region/fill area: outer minus holes (loops are CCW outers + CW holes, or mixed — use even-odd by size). */
+function pointInPoly(p, loop) {
+  let inside = false;
+  for (let i = 0, j = loop.length - 1; i < loop.length; j = i++) {
+    const a = loop[i];
+    const b = loop[j];
+    if (a.y > p.y !== b.y > p.y && p.x < ((b.x - a.x) * (p.y - a.y)) / (b.y - a.y) + a.x) inside = !inside;
+  }
+  return inside;
+}
+/** Nesting depth of each loop (how many other loops contain it): even = filled piece, odd = hole. */
+function loopDepths(loops) {
+  return loops.map((l, i) => loops.filter((o, j) => j !== i && Math.abs(polyArea(o)) > Math.abs(polyArea(l)) && pointInPoly(l[0], o)).length);
+}
+/** Region/fill net area by even-odd nesting (pieces added, holes subtracted). */
 function loopsArea(loops) {
-  const abs = loops.map((l) => Math.abs(polyArea(l))).sort((a, b) => b - a);
-  return abs.length ? abs[0] - abs.slice(1).reduce((a, b) => a + b, 0) : 0;
+  const d = loopDepths(loops);
+  return loops.reduce((sum, l, i) => sum + (d[i] % 2 === 0 ? 1 : -1) * Math.abs(polyArea(l)), 0);
+}
+/** World bounding box of a block (lines, circles, arcs, polylines, ellipses, splines, nested inserts). */
+function blockBox(doc, name, seen = new Set()) {
+  const b = doc.blocks[name];
+  const box = { x0: Infinity, y0: Infinity, x1: -Infinity, y1: -Infinity };
+  if (!b || seen.has(name)) return box;
+  seen.add(name);
+  const add = (x, y) => {
+    box.x0 = Math.min(box.x0, x - b.basePoint.x);
+    box.y0 = Math.min(box.y0, y - b.basePoint.y);
+    box.x1 = Math.max(box.x1, x - b.basePoint.x);
+    box.y1 = Math.max(box.y1, y - b.basePoint.y);
+  };
+  for (const e of b.entities) {
+    if (e.type === 'line') { add(e.p1.x, e.p1.y); add(e.p2.x, e.p2.y); }
+    else if (e.type === 'circle' || e.type === 'arc') { add(e.center.x - e.radius, e.center.y - e.radius); add(e.center.x + e.radius, e.center.y + e.radius); }
+    else if (e.type === 'ellipse') { const r = Math.max(e.rx, e.ry); add(e.center.x - r, e.center.y - r); add(e.center.x + r, e.center.y + r); }
+    else if (e.type === 'polyline') e.vertices.forEach((v) => add(v.x, v.y));
+    else if (e.type === 'spline') (e.points ?? e.controlPoints ?? []).forEach((v) => add(v.x, v.y));
+    else if (e.type === 'insert') {
+      const k = blockBox(doc, e.blockName, seen);
+      if (Number.isFinite(k.x0)) {
+        const r = Math.max(Math.abs(k.x0), Math.abs(k.x1), Math.abs(k.y0), Math.abs(k.y1)) * Math.max(Math.abs(e.scaleX ?? 1), Math.abs(e.scaleY ?? 1));
+        add(e.position.x - r, e.position.y - r); add(e.position.x + r, e.position.y + r);
+      }
+    }
+  }
+  return box;
+}
+/**
+ * SuperHatch items that reach into a circular hole: a whole item whose footprint box overlaps the circle,
+ * or a cut item whose clip outline covers the circle's centre or has a corner inside it.
+ */
+function itemsInHole(doc, inserts, c, r) {
+  const tol = 0.5;
+  return inserts.filter((e) => {
+    if (e.clipPolygon) {
+      return pointInPoly(c, e.clipPolygon) || e.clipPolygon.some((v) => Math.hypot(v.x - c.x, v.y - c.y) < r - tol);
+    }
+    const k = blockBox(doc, e.blockName);
+    if (!Number.isFinite(k.x0)) return false;
+    const sx = Math.abs(e.scaleX ?? 1);
+    const sy = Math.abs(e.scaleY ?? 1);
+    let x0 = e.position.x + k.x0 * sx, x1 = e.position.x + k.x1 * sx, y0 = e.position.y + k.y0 * sy, y1 = e.position.y + k.y1 * sy;
+    if (Math.abs(e.rotation ?? 0) > 1e-9) {
+      const rr = Math.max(Math.hypot(k.x0 * sx, k.y0 * sy), Math.hypot(k.x1 * sx, k.y1 * sy), Math.hypot(k.x0 * sx, k.y1 * sy), Math.hypot(k.x1 * sx, k.y0 * sy));
+      x0 = e.position.x - rr; x1 = e.position.x + rr; y0 = e.position.y - rr; y1 = e.position.y + rr;
+    }
+    const nx = Math.max(x0, Math.min(c.x, x1));
+    const ny = Math.max(y0, Math.min(c.y, y1));
+    return Math.hypot(nx - c.x, ny - c.y) < r - tol;
+  });
 }
 
 export default {
@@ -43,8 +108,11 @@ export default {
     const active = async () => (await summary()).activeCommand;
     const lastLogs = async () => (await summary()).lastLogs.join('\n');
     const ents = async (type) => (await getActiveDoc(page)).entities.filter((e) => !type || e.type === type);
+    /** Last pointer position (page px) — ghost checks ignore the crosshair drawn there. */
+    let mouse = null;
     const clickW = async (x, y) => {
       const p = await worldToPagePoint(page, x, y);
+      mouse = p;
       await page.mouse.click(p.x, p.y);
       await waitRaf(page);
     };
@@ -55,13 +123,14 @@ export default {
       await page.mouse.move(p.x, p.y);
       await page.waitForTimeout(140); // fill-area hover detection is time-throttled (90 ms)
       await page.mouse.move(p.x + 1, p.y + 1);
+      mouse = { x: p.x + 1, y: p.y + 1 };
       await waitRaf(page);
     };
     /** Non-empty overlay (ghost) pixels inside a world-space box. */
     const ghostPixels = async (x0, y0, x1, y1) => {
       const a = await worldToPagePoint(page, x0, y0);
       const b = await worldToPagePoint(page, x1, y1);
-      return page.evaluate(({ a, b }) => {
+      return page.evaluate(({ a, b, m }) => {
         const ov = document.querySelector('[data-testid="cad-overlay-canvas"]');
         if (!ov) return 0;
         const r = ov.getBoundingClientRect();
@@ -71,10 +140,22 @@ export default {
         const w = Math.max(1, Math.round(Math.abs(b.x - a.x) * k));
         const h = Math.max(1, Math.round(Math.abs(b.y - a.y) * k));
         const d = ov.getContext('2d').getImageData(x, y, w, h).data;
+        // The full-width crosshair (and pick box/snap marker) is not a ghost: skip the cursor's row and
+        // column bands and a box around the pointer.
+        const cx = m ? (m.x - r.left) * k - x : -1e9;
+        const cy = m ? (m.y - r.top) * k - y : -1e9;
+        const band = 4 * k;
+        const box = 16 * k;
         let n = 0;
-        for (let i = 3; i < d.length; i += 4) if (d[i] > 20) n++;
+        for (let py = 0; py < h; py++) {
+          if (Math.abs(py - cy) <= band) continue;
+          for (let px = 0; px < w; px++) {
+            if (Math.abs(px - cx) <= band || (Math.abs(px - cx) <= box && Math.abs(py - cy) <= box)) continue;
+            if (d[(py * w + px) * 4 + 3] > 20) n++;
+          }
+        }
         return n;
-      }, { a, b });
+      }, { a, b, m: mouse });
     };
     const fresh = async (zoom) => {
       await ctx.startBlankViaRibbon(page);
@@ -216,7 +297,18 @@ export default {
         await clickW(900, 50);
         await enter();
         assert(/2 separate pieces/.test(await lastLogs()), `UNION of separate shapes not explained: ${await lastLogs()}`);
-        return 'L-terrace 165000 (16.5 m² in cm), originals kept; separate shapes → "2 separate pieces"';
+        {
+          const two = (await ents('region')).at(-1);
+          const depths = loopDepths(two.loops);
+          const pieces = two.loops.filter((_, i) => depths[i] === 0).map((l) => Math.abs(polyArea(l))).sort((x, y) => x - y);
+          assert(
+            pieces.length === 2 && Math.abs(pieces[0] - 10000) < 1 && [120000, 165000].some((a) => Math.abs(pieces[1] - a) < 1),
+            `UNION of separate shapes: expected 2 pieces (10000 + terrace), got ${pieces}`,
+          );
+        }
+        await undo();
+        assert((await ents('region')).length === 1, 'One Ctrl+Z did not remove the separate-shapes UNION');
+        return 'L-terrace 165000 (16.5 m² in cm), originals kept; separate shapes → "2 separate pieces"; Ctrl+Z reverts';
       });
 
       // 4. SUBTRACT: wrong order is explained and changes nothing; base → hole cuts the tree hole; Undo.
@@ -241,7 +333,19 @@ export default {
         assert(reg.length === 1 && reg[0].loops.length === 2 && Math.abs(loopsArea(reg[0].loops) - expected) / expected < 0.002, `SUBTRACT did not cut the tree hole (regions ${reg.length}, loops ${reg[0]?.loops.length}, area ${reg[0] && loopsArea(reg[0].loops)}, all ${(await ents()).map((e) => e.type)}; logs: ${(await summary()).lastLogs.slice(-6).join(' | ')})`);
         await undo();
         assert((await ents('region')).length === 0 && (await ents()).length === 2, 'One Undo did not revert SUBTRACT');
-        return `wrong order explained, nothing changed; terrace − tree = ${expected.toFixed(0)}; Undo restores`;
+        // Noun-first: base first, Shift+click the hole, then the Ribbon button (runs at once, right order).
+        await page.keyboard.press('Escape');
+        await clickW(0, 150);
+        await page.keyboard.down('Shift');
+        await clickW(190, 200);
+        await page.keyboard.up('Shift');
+        assert((await summary()).selectionIds.length === 2, `Noun-first: could not select base + hole (${(await summary()).selectionIds.length})`);
+        await ribbon('insert', 'SUBTRACT');
+        const nf = await ents('region');
+        assert(nf.length === 1 && nf[0].loops.length === 2 && Math.abs(loopsArea(nf[0].loops) - expected) / expected < 0.002, 'Noun-first SUBTRACT did not cut the hole');
+        await undo();
+        assert((await ents('region')).length === 0 && (await ents()).length === 2, 'One Ctrl+Z did not revert the noun-first SUBTRACT');
+        return `wrong order explained, nothing changed; terrace − tree = ${expected.toFixed(0)} verb-first and noun-first; Ctrl+Z restores`;
       });
 
       // 5. INTERSECT: noun-first on bed ∩ sprinkler (two circles here: exact lens area); no overlap explained.
@@ -266,7 +370,9 @@ export default {
         await clickW(380, 0);
         await enter();
         assert(/do not overlap/.test(await lastLogs()) && (await ents('region')).length === 1, `No-overlap INTERSECT not explained (regions ${(await ents('region')).length}; logs: ${(await summary()).lastLogs.slice(-6).join(' | ')})`);
-        return `lens area ${lens.toFixed(0)} ±1%; originals replaced (said so); no overlap explained`;
+        await undo();
+        assert((await ents('region')).length === 0 && (await ents('circle')).length === 3, 'One Ctrl+Z did not restore the intersected circles');
+        return `lens area ${lens.toFixed(0)} ±1%; originals replaced (said so); no overlap explained; Ctrl+Z restores`;
       });
 
       // 6. GRADIENT: area outline + ghost before the click, Radial chip, sensible layer, associative (follows MOVE), Undo.
@@ -286,12 +392,27 @@ export default {
         assert(g.length === 1 && g[0].gradientStyle === 'radial' && g[0].layer !== '0', `Gradient wrong: ${JSON.stringify(g[0] && { s: g[0].gradientStyle, l: g[0].layer })}`);
         assert((g[0].associativeIds ?? []).includes(poolId), 'Gradient is not associative to the pool outline');
         await clickW(300, 70);
+        {
+          const sel = (await summary()).selectionIds;
+          assert(sel.length === 1 && sel[0] === poolId, `The edge click did not select the pool outline (${JSON.stringify(sel)})`);
+        }
         await submitCli(page, 'MOVE');
         await submitCli(page, '0,0');
         await submitCli(page, '50,0');
         const moved = (await ents('gradient'))[0];
         assert(Math.min(...moved.loops[0].map((p) => p.x)) > 49, 'Gradient did not follow the moved outline');
-        return 'outline + ghost before click; Radial; layer ≠ 0; follows MOVE (associative); outside click explained';
+        await undo(); // the MOVE
+        await undo(); // the gradient
+        assert((await ents('gradient')).length === 0 && (await ents('polyline')).length === 1, 'Ctrl+Z did not remove the gradient');
+        // Noun-first: select the pool outline, then the Ribbon button → filled at once, associative.
+        await clickW(300, 70);
+        await ribbon('insert', 'GRADIENT');
+        const nf = await ents('gradient');
+        assert(nf.length === 1 && (nf[0].associativeIds ?? []).includes(poolId), 'Noun-first GRADIENT missing or not associative');
+        await page.keyboard.press('Escape');
+        await undo();
+        assert((await ents('gradient')).length === 0, 'One Ctrl+Z did not remove the noun-first gradient');
+        return 'outline + ghost before click; Radial; layer ≠ 0; follows MOVE (associative); outside click explained; noun-first associative; Ctrl+Z';
       });
 
       // 7. SUPERHATCH: terrace with a tree hole — verb-first SUBTRACT, library item with live material list,
@@ -324,7 +445,11 @@ export default {
         await page.waitForFunction(() => !document.querySelector('.modal-card'), null, { timeout: 3000 });
         const first = (await ents('insert'));
         assert(first.length === Number(m[1]), `Dialog promised ${m[1]} items, the fill placed ${first.length}`);
-        assert(first.every((e) => e.layer !== '0') && first.filter((e) => !e.clipPolygon && Math.hypot(e.position.x - 200, e.position.y - 150) < 30).length === 0, 'Items on layer 0 or inside the tree hole');
+        assert(first.every((e) => e.layer !== '0'), 'SuperHatch items on layer 0');
+        {
+          const bad = itemsInHole(await getActiveDoc(page), first, { x: 200, y: 150 }, 40);
+          assert(bad.length === 0, `${bad.length} item(s) (whole or cut) reach into the tree hole`);
+        }
         // One Undo removes the whole fill, Redo-free re-fill via canvas with a new library symbol.
         await undo();
         assert((await ents('insert')).length === 0, 'One Undo did not remove the whole SuperHatch fill');
@@ -342,7 +467,13 @@ export default {
         await clickW(30, 30);
         await enter();
         const second = await ents('insert');
-        assert(second.length > 10 && second.filter((e) => !e.clipPolygon && Math.hypot(e.position.x - 200, e.position.y - 150) < 30).length === 0, 'Canvas fill put items in the hole');
+        assert(second.length > 10, `Canvas fill placed only ${second.length} items`);
+        {
+          const bad = itemsInHole(await getActiveDoc(page), second, { x: 200, y: 150 }, 40);
+          assert(bad.length === 0, `Canvas fill: ${bad.length} item(s) (whole or cut) reach into the tree hole`);
+        }
+        await undo();
+        assert((await ents('insert')).length === 0, 'One Ctrl+Z did not remove the canvas SuperHatch fill');
         // Own geometry: select the small circle, use it as the item, fill on canvas.
         await page.keyboard.press('Escape');
         await clickW(610, 150);
@@ -386,7 +517,9 @@ export default {
         }
         assert(Math.abs(r0 - 20) < 0.01 && Math.abs(r1 - 100) < 0.01, `Spiral radii ${r0}/${r1}`);
         assert(Math.abs(Math.abs(sweep) - 4 * Math.PI) < 0.05 && sweep < 0, `Spiral sweep ${sweep} (expected 2 clockwise turns)`);
-        return `R 20→100, 2 turns clockwise (sweep ${(sweep / Math.PI).toFixed(2)}π)`;
+        await undo();
+        assert((await ents()).length === 0, 'One Ctrl+Z did not remove the spiral');
+        return `R 20→100, 2 turns clockwise (sweep ${(sweep / Math.PI).toFixed(2)}π); Ctrl+Z removes it`;
       });
 
       // 9. SKETCH: real freehand — drag with the mouse, smoothed into a polyline.
@@ -408,7 +541,9 @@ export default {
         const n = pl[0].vertices.length;
         const end = pl[0].vertices[n - 1];
         assert(n >= 6 && n < 80 && Math.abs(end.x - 400) < 6, `Freehand stroke not smoothed/complete (${n} vertices, end ${end.x})`);
-        return `drag of 80 samples → polyline with ${n} vertices`;
+        await undo();
+        assert((await ents()).length === 0, 'One Ctrl+Z did not remove the freehand stroke');
+        return `drag of 80 samples → polyline with ${n} vertices; Ctrl+Z removes it`;
       });
 
       // 10. SPLINECV: control-point spline from clicks; Undo.
@@ -429,8 +564,8 @@ export default {
         await fresh([-150, -150, 150, 150]);
         await ribbon('draw', 'ELLIPSEARC');
         await clickW(0, 0);
-        await hoverW(100, 0);
-        assert((await ghostPixels(-5, -5, 105, 5)) > 10, 'No axis ghost in step 2');
+        await hoverW(100, 30); // off the axis, so the crosshair band does not cover the ghost
+        assert((await ghostPixels(-5, -5, 105, 35)) > 10, 'No axis ghost in step 2');
         await clickW(100, 0);
         await hoverW(0, 50);
         assert((await ghostPixels(-105, -55, 105, 55)) > 50, 'No ellipse ghost in step 3');
@@ -470,7 +605,9 @@ export default {
         const sp = (await ents('spline'))[0];
         const pts = sp?.points ?? [];
         assert(pts.length >= 2 && Math.hypot(pts[0].x - 100, pts[0].y) < 1e-6 && Math.hypot(pts[pts.length - 1].x - 200, pts[pts.length - 1].y - 100) < 1e-6, 'Blend ends are not the curve ends');
-        return 'ghost before 2nd click; blend (100,0)→(200,100); closed and same-end picks explained';
+        await undo();
+        assert((await ents('spline')).length === 0 && (await ents('line')).length === 2, 'One Ctrl+Z did not remove the blend');
+        return 'ghost before 2nd click; blend (100,0)→(200,100); closed and same-end picks explained; Ctrl+Z removes it';
       });
 
       assert(guards.telemetry.pageErrors.length === 0 && guards.telemetry.consoleErrors.length === 0, `Console/page errors: ${JSON.stringify(guards.telemetry).slice(0, 400)}`);

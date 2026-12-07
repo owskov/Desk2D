@@ -82,10 +82,42 @@ function regionAt(doc: CadDocument, pt: Point2D): { id: string; loops: Point2D[]
   for (const e of doc.entities) {
     if (e.type !== 'region' || e.loops.length === 0 || !isEntityVisible(e, doc)) continue;
     if (!pointInLoops(pt, e.loops)) continue;
-    const area = Math.max(...e.loops.map((l) => Math.abs(polygonArea(l))));
-    if (!best || area < best.area) best = { id: e.id, loops: e.loops, area };
+    // Only the piece under the point (a UNION of separate shapes is one region with several pieces).
+    const comp = regionComponentAt(e.loops, pt);
+    if (!comp) continue;
+    if (!best || comp.area < best.area) best = { id: e.id, loops: [comp.outer, ...comp.holes], area: comp.area };
   }
   return best;
+}
+
+const componentCache = new WeakMap<readonly Point2D[][], FillComponent[]>();
+function cachedComponents(loops: Point2D[][]): FillComponent[] {
+  let c = componentCache.get(loops);
+  if (!c) {
+    c = componentsOf(loops);
+    componentCache.set(loops, c);
+  }
+  return c;
+}
+
+/** The piece (outer + its holes) of a multi-loop shape that contains `pt`, else the one nearest to it. */
+function regionComponentAt(loops: Point2D[][], pt: Point2D): FillComponent | null {
+  const comps = cachedComponents(loops);
+  let inside: FillComponent | null = null;
+  for (const c of comps) {
+    if (pointInLoops(pt, [c.outer, ...c.holes]) && (!inside || c.area < inside.area)) inside = c;
+  }
+  if (inside) return inside;
+  let nearest: FillComponent | null = null;
+  let nd = Infinity;
+  for (const c of comps) {
+    const d = distToLoop(pt, c.outer);
+    if (d < nd) {
+      nd = d;
+      nearest = c;
+    }
+  }
+  return nearest;
 }
 
 /**
@@ -161,7 +193,34 @@ function sameLoop(a: readonly Point2D[], b: readonly Point2D[]): boolean {
   const ba = loopBox(a);
   const bb = loopBox(b);
   const tol = Math.max(1e-6, Math.hypot(ba.x1 - ba.x0, ba.y1 - ba.y0) * 0.005);
-  return Math.abs(ba.x0 - bb.x0) <= tol && Math.abs(ba.y0 - bb.y0) <= tol && Math.abs(ba.x1 - bb.x1) <= tol && Math.abs(ba.y1 - bb.y1) <= tol;
+  if (!(Math.abs(ba.x0 - bb.x0) <= tol && Math.abs(ba.y0 - bb.y0) <= tol && Math.abs(ba.x1 - bb.x1) <= tol && Math.abs(ba.y1 - bb.y1) <= tol)) {
+    return false;
+  }
+  // Equal area + box is not enough (two mirrored triangles share both): every vertex of each outline
+  // must lie on the other one.
+  return verticesOnLoop(a, b, tol) && verticesOnLoop(b, a, tol);
+}
+
+function distToSegment(p: Point2D, a: Point2D, b: Point2D): number {
+  const dx = b.x - a.x;
+  const dy = b.y - a.y;
+  const len2 = dx * dx + dy * dy;
+  const t = len2 > 0 ? Math.max(0, Math.min(1, ((p.x - a.x) * dx + (p.y - a.y) * dy) / len2)) : 0;
+  return Math.hypot(p.x - (a.x + t * dx), p.y - (a.y + t * dy));
+}
+
+function distToLoop(p: Point2D, loop: readonly Point2D[]): number {
+  let best = Infinity;
+  for (let i = 0; i < loop.length; i++) {
+    const d = distToSegment(p, loop[i], loop[(i + 1) % loop.length]);
+    if (d < best) best = d;
+  }
+  return best;
+}
+
+function verticesOnLoop(a: readonly Point2D[], b: readonly Point2D[], tol: number): boolean {
+  for (const p of a) if (distToLoop(p, b) > tol) return false;
+  return true;
 }
 
 function loopInside(inner: readonly Point2D[], outer: readonly Point2D[]): boolean {
@@ -235,12 +294,13 @@ export function groupSelectedFillAreas(ents: readonly CadEntity[]): Point2D[][][
 
 /**
  * The area of a closed shape clicked on its edge, with the closed shapes inside it as holes (the same
- * islands a click inside would find).
+ * islands a click inside would find). `near` (the click) picks the piece of a multi-piece region.
  */
-export function fillAreaOfShape(doc: CadDocument, shape: CadEntity): Point2D[][] | null {
+export function fillAreaOfShape(doc: CadDocument, shape: CadEntity, near?: Point2D): Point2D[][] | null {
   const own = entityFillLoops(shape);
   if (!own) return null;
-  const outer = componentsOf(own)[0]?.outer;
+  // The piece that was clicked (nearest edge), not simply the largest piece of a multi-piece region.
+  const outer = (near ? regionComponentAt(own, near) : componentsOf(own)[0])?.outer;
   if (!outer) return null;
   const inner = doc.entities.filter((e) => {
     if (e.id === shape.id || e.type === 'insert' || e.type === 'hatch' || e.type === 'gradient') return false;
@@ -248,7 +308,20 @@ export function fillAreaOfShape(doc: CadDocument, shape: CadEntity): Point2D[][]
     const l = entityFillLoops(e);
     return Boolean(l && l[0] && Math.abs(polygonArea(l[0])) < Math.abs(polygonArea(outer)) && loopInside(l[0], outer));
   });
+  // Same island setting as a click inside: "Ignore" fills the whole outline.
+  if ((doc.settings.hatchIslandMode ?? 'normal') === 'ignore') return [outer];
   return groupSelectedFillAreas([shape, ...inner]).find((a) => sameLoop(a[0], outer)) ?? null;
+}
+
+/** How many of the selected shapes became holes of the fill areas (for the dialog's note). */
+export function countSelectedHoles(ents: readonly CadEntity[], areas: readonly Point2D[][][]): number {
+  let n = 0;
+  for (const e of ents) {
+    const loops = entityFillLoops(e);
+    const outer = loops ? componentsOf(loops)[0]?.outer : undefined;
+    if (outer && areas.some((a) => a.slice(1).some((h) => sameLoop(h, outer)))) n++;
+  }
+  return n;
 }
 
 // ---------------------------------------------------------------------------
@@ -263,12 +336,15 @@ interface HoverCache {
   at: number;
   /** Duration of the last detection (ms): fast drawings are never throttled. */
   cost: number;
+  /** Entity list on which one detection exceeded HOVER_GIVE_UP_MS (hover off until it changes). */
+  slowEntities: readonly CadEntity[] | null;
 }
-const hoverCache: HoverCache = { doc: null, loops: null, at: -Infinity, cost: 0 };
+const hoverCache: HoverCache = { doc: null, loops: null, at: -Infinity, cost: 0, slowEntities: null };
 /** Above this many entities the hover outline is skipped (a click still detects the area). */
 export const FILL_HOVER_MAX_ENTITIES = 4000;
 const HOVER_THROTTLE_MS = 90;
 const HOVER_SLOW_MS = 6;
+const HOVER_GIVE_UP_MS = 100;
 
 /**
  * Loops of the area under the cursor for the live hover outline, or null — the same area a click fills
@@ -278,20 +354,48 @@ const HOVER_SLOW_MS = 6;
  */
 export function hoverFillArea(doc: CadDocument, cursor: Point2D): Point2D[][] | null {
   if (doc.entities.length > FILL_HOVER_MAX_ENTITIES) return null;
+  // One detection took too long on this geometry (dense crossing lines): hover is switched off until the
+  // drawing changes, so the mouse never freezes; a click still detects the area.
+  if (hoverCache.slowEntities === doc.entities) return null;
   const now = typeof performance !== 'undefined' ? performance.now() : Date.now();
   if (hoverCache.doc === doc && hoverCache.cost > HOVER_SLOW_MS && now - hoverCache.at < HOVER_THROTTLE_MS) {
     return hoverCache.loops && pointInLoops(cursor, hoverCache.loops) ? hoverCache.loops : null;
   }
   const view = boundaryView(doc);
+  const islandMode = doc.settings.hatchIslandMode ?? 'normal';
   const traced = detectEnclosedLoops(view, cursor);
-  const filtered = traced && traced.length > 0 ? filterHatchLoopsByIslandMode(traced, doc.settings.hatchIslandMode ?? 'normal') : null;
-  const loops = withRegion(view, cursor, filtered);
+  let filtered = traced && traced.length > 0 ? filterHatchLoopsByIslandMode(traced, islandMode) : null;
+  const gapTol = doc.settings.hatchGapTolerance ?? 0;
+  if (!filtered && gapTol > 0) {
+    // Same gap bridging as the click (only on a miss, so closed areas stay on the fast path).
+    filtered = detectEnclosedLoopsWithGapTol(view, cursor, gapTol, islandMode).loops;
+  }
+  let loops = withRegion(view, cursor, filtered);
+  // Same area as last time → same array, so per-area caches (SuperHatch layout, outline) keep hitting
+  // while the cursor moves inside it, also across edits that do not touch it.
+  if (loops && hoverCache.loops && sameLoops(loops, hoverCache.loops)) loops = hoverCache.loops;
   const end = typeof performance !== 'undefined' ? performance.now() : Date.now();
   hoverCache.doc = doc;
   hoverCache.loops = loops && loops.length > 0 ? loops : null;
   hoverCache.at = end;
   hoverCache.cost = end - now;
+  if (hoverCache.cost > HOVER_GIVE_UP_MS) {
+    hoverCache.slowEntities = doc.entities;
+    hoverCache.loops = null;
+  }
   return hoverCache.loops;
+}
+
+function sameLoops(a: readonly Point2D[][], b: readonly Point2D[][]): boolean {
+  if (a === b) return true;
+  if (a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i++) {
+    const la = a[i];
+    const lb = b[i];
+    if (la.length !== lb.length) return false;
+    for (let j = 0; j < la.length; j++) if (la[j].x !== lb[j].x || la[j].y !== lb[j].y) return false;
+  }
+  return true;
 }
 
 /** Test helper: forget the cached hover area. */
@@ -300,6 +404,7 @@ export function resetFillAreaHoverCache(): void {
   hoverCache.loops = null;
   hoverCache.at = -Infinity;
   hoverCache.cost = 0;
+  hoverCache.slowEntities = null;
 }
 
 /** Layer for new fills: the current layer, but never layer 0 (fills then go to "HATCH"). */

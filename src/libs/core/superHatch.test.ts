@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { pointInPolygon, Point2D } from '@geom/index';
+import { pointInPolygon, Point2D, polygonBooleanArea } from '@geom/index';
 import { BlockDefinition, CadDocument, CadEntity, createBlankDocument } from './types';
 import { clipEntitiesToPolygon, makeBaseProps, resolveInsertEntities } from './entityOps';
 import {
@@ -15,6 +15,8 @@ import {
 import {
   detectFillArea,
   FILL_HOVER_MAX_ENTITIES,
+  fillAreaOfShape,
+  countSelectedHoles,
   fillTargetLayer,
   groupSelectedFillAreas,
   hoverFillArea,
@@ -456,5 +458,73 @@ describe('council round 2 regressions', () => {
     const res = computeSuperHatch(doc, loops, { items: ['T'], ...cutOpts });
     expect(res.stats.total).toBeGreaterThan(4000);
     expect(performance.now() - t).toBeLessThan(1000);
+  });
+});
+
+describe('council round 3 regressions', () => {
+  it('two different cutouts with the same area and box are both holes (not one duplicate)', () => {
+    const doc = createBlankDocument('t');
+    const poly = (vs: Point2D[]) => ({ ...makeBaseProps(doc), type: 'polyline', closed: true, vertices: vs }) as CadEntity;
+    const square = poly(rectLoop(0, 0, 100, 100));
+    const triA = poly([{ x: 10, y: 10 }, { x: 50, y: 10 }, { x: 10, y: 50 }]);
+    const triB = poly([{ x: 50, y: 10 }, { x: 50, y: 50 }, { x: 10, y: 50 }]);
+    const areas = groupSelectedFillAreas([square, triA, triB]);
+    expect(areas).toHaveLength(1);
+    expect(areas[0]).toHaveLength(3);
+    expect(polygonBooleanArea(areas[0])).toBeCloseTo(8400, 3);
+  });
+
+  it('a two-piece region: click inside or next to the small piece fills only that piece', () => {
+    const doc0 = createBlankDocument('r');
+    const region = { ...makeBaseProps(doc0), type: 'region', loops: [rectLoop(0, 0, 400, 300), rectLoop(800, 0, 100, 100)] } as CadEntity;
+    const doc = { ...doc0, entities: [region] };
+    const inside = detectFillArea(doc, { x: 850, y: 50 });
+    expect(inside.loops).toHaveLength(1);
+    expect(polygonBooleanArea(inside.loops!)).toBeCloseTo(10000, 3);
+    const big = detectFillArea(doc, { x: 50, y: 50 });
+    expect(polygonBooleanArea(big.loops!)).toBeCloseTo(120000, 3);
+    const edge = fillAreaOfShape(doc, region, { x: 901, y: 50 });
+    expect(edge && polygonBooleanArea(edge)).toBeCloseTo(10000, 3);
+    resetFillAreaHoverCache();
+    expect(polygonBooleanArea(hoverFillArea(doc, { x: 850, y: 50 })!)).toBeCloseTo(10000, 3);
+  });
+
+  it('hover returns the same array while the cursor stays in the same area (layout cache keeps hitting)', () => {
+    const doc0 = createBlankDocument('h');
+    const terrace = { ...makeBaseProps(doc0), type: 'polyline', closed: true, vertices: rectLoop(0, 0, 400, 300) } as CadEntity;
+    const tree = { ...makeBaseProps(doc0), type: 'circle', center: { x: 200, y: 150 }, radius: 40 } as CadEntity;
+    const doc = { ...doc0, entities: [terrace, tree] };
+    resetFillAreaHoverCache();
+    const a = hoverFillArea(doc, { x: 30, y: 30 });
+    const b = hoverFillArea({ ...doc }, { x: 350, y: 250 }); // new doc object (pan/zoom), same geometry
+    expect(a).not.toBeNull();
+    expect(b).toBe(a);
+  });
+
+  it('the dialog counts only selected shapes that really became holes (a duplicate outline is not a hole)', () => {
+    const doc = createBlankDocument('c');
+    const poly = (vs: Point2D[]) => ({ ...makeBaseProps(doc), type: 'polyline', closed: true, vertices: vs }) as CadEntity;
+    const terrace = poly(rectLoop(0, 0, 400, 300));
+    const dup = poly(rectLoop(0, 0, 400, 300));
+    const tree = { ...makeBaseProps(doc), type: 'circle', center: { x: 200, y: 150 }, radius: 40 } as CadEntity;
+    const ents = [terrace, dup, tree];
+    expect(countSelectedHoles(ents, groupSelectedFillAreas(ents))).toBe(1);
+  });
+
+  it('a library symbol baked to a unit is the same object on every search (card cache hits)', () => {
+    const def = tileBlock('LIB', 40, 40);
+    expect(libraryItemForUnits(def, 'cm')).toBe(libraryItemForUnits(def, 'cm'));
+  });
+
+  it('hover honours the HATCH gap tolerance like the click', () => {
+    const doc0 = createBlankDocument('g');
+    const line = (x1: number, y1: number, x2: number, y2: number) =>
+      ({ ...makeBaseProps(doc0), type: 'line', p1: { x: x1, y: y1 }, p2: { x: x2, y: y2 } }) as CadEntity;
+    // Square with a 1-unit gap in the top edge.
+    const ents = [line(0, 0, 100, 0), line(100, 0, 100, 100), line(100, 100, 51, 100), line(50, 100, 0, 100), line(0, 100, 0, 0)];
+    const doc = { ...doc0, entities: ents, settings: { ...doc0.settings, hatchGapTolerance: 2 } };
+    expect(detectFillArea(doc, { x: 50, y: 50 }).loops).not.toBeNull();
+    resetFillAreaHoverCache();
+    expect(hoverFillArea(doc, { x: 50, y: 50 })).not.toBeNull();
   });
 });

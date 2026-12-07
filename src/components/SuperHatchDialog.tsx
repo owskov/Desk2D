@@ -3,6 +3,7 @@ import {
   BlockDefinition,
   CadDocument,
   computeSuperHatchAreas,
+  countSelectedHoles,
   DEFAULT_SUPERHATCH_OPTIONS,
   entityFillLoops,
   groupSelectedFillAreas,
@@ -88,7 +89,7 @@ export const SuperHatchDialog: React.FC<SuperHatchDialogProps> = ({
     [doc, selectedIds],
   );
   const selectedAreas = useMemo(() => groupSelectedFillAreas(selectedShapes), [selectedShapes]);
-  const holeCount = selectedShapes.length - selectedAreas.length;
+  const holeCount = useMemo(() => countSelectedHoles(selectedShapes, selectedAreas), [selectedShapes, selectedAreas]);
   const selectedOther = selectedIds.size - selectedShapes.length;
 
   const [pending, setPending] = useState<Record<string, BlockDefinition>>(() => ({ ...lastPending }));

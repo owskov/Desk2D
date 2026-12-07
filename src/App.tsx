@@ -201,6 +201,7 @@ import {
   createSuperHatchItemPickState,
   DIRECT_DIM_CONSTRAINT_NAMES,
   DIRECT_GEOM_CONSTRAINT_NAMES,
+  refreshGradientState,
 } from './engine/v3Commands';
 import type { InteractiveConstraintPickSpec } from '@parametric/index';
 import { Ribbon } from './components/Ribbon';
@@ -876,6 +877,13 @@ export const App: React.FC = () => {
   const safeIdx = Math.min(activeTabIdx, tabs.length - 1);
   const currentTab = tabs[safeIdx];
   const doc = currentTab.doc;
+  // GRADIENT running while the Hatch & Gradient dialog changes colours/style: keep its prompt in step.
+  useEffect(() => {
+    if (activeCommand?.name !== 'GRADIENT') return;
+    const next = refreshGradientState(activeCommand, doc);
+    if (next !== activeCommand) setActiveCommand(next);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [doc.settings.gradientStyle, doc.settings.gradientColor1, doc.settings.gradientColor2]);
   const selectedIds = currentTab.selectedIds;
 
   const getTabMutationBlockReason = useCallback((tab: DocTabState): string | null => {

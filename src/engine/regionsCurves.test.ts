@@ -19,7 +19,7 @@ import {
   isObjectPickStep,
   startCommand,
 } from './commandRunner';
-import { createSuperHatchFillState, createSuperHatchItemPickState } from './v3Commands';
+import { createSuperHatchFillState, createSuperHatchItemPickState, refreshGradientState } from './v3Commands';
 
 const base = { layer: '0', color: 'BYLAYER', linetype: 'BYLAYER' as const, lineweight: -1, ltscale: 1 };
 
@@ -502,5 +502,57 @@ describe('council round 2 regressions', () => {
     const res = handleCommandInput(st, '0.001', doc, null, 3);
     expect(res.logs?.[0]).toMatch(/between 0.25 and 500/);
     expect(res.nextState?.mode).toBe('TURNS');
+  });
+});
+
+describe('council round 3: AREA measures regions', () => {
+  it('AREA › Object on a region reports the net area (hole subtracted) and every boundary', () => {
+    let doc = gardenDoc();
+    doc = apply(doc, startCommand('SUBTRACT', doc, new Set(['terrace', 'tree'])));
+    const reg = doc.entities.find((e) => e.type === 'region')!;
+    let st = startCommand('AREA', doc, new Set()).nextState!;
+    st = handleCommandInput(st, 'O', doc, null, 3).nextState!;
+    const res = handleCommandPoint(st, { x: 0, y: 150 }, doc, 3);
+    expect(reg).toBeDefined();
+    const m = /Area = ([\d.]+)/.exec(res.logs?.[0] ?? '');
+    expect(res.logs?.[0]).toMatch(/AREA \(Region, 2 boundary loop/);
+    const exact = 120000 - Math.PI * 1600; // the tree circle is a polygon inside the region
+    expect(Math.abs(Number(m?.[1]) - exact) / exact).toBeLessThan(1e-3);
+  });
+});
+
+describe('council round 3: smaller fixes', () => {
+  it('BLEND takes the open line end even when a closed shape is a little nearer', () => {
+    const doc: CadDocument = {
+      ...gardenDoc(),
+      entities: [
+        { ...base, id: 'l1', type: 'line', p1: { x: 0, y: 0 }, p2: { x: 100, y: 0 } } as CadEntity,
+        rect('box', 101, -10, 20, 20),
+      ],
+    };
+    const st = startCommand('BLEND', doc, new Set()).nextState!;
+    const res = handleCommandPoint(st, { x: 100.5, y: 0.4 }, doc, 3);
+    expect(res.logs?.join(' ') ?? '').not.toMatch(/closed/);
+    expect(res.nextState?.step).toBe(1);
+    expect(res.nextState?.entityIds?.[0]).toBe('l1');
+  });
+
+  it('SUPERHATCH edge click honours island mode "Ignore" (the whole outline is filled)', () => {
+    const doc0 = gardenDoc();
+    const doc = { ...doc0, settings: { ...doc0.settings, hatchIslandMode: 'ignore' as const } };
+    const st = createSuperHatchFillState(doc, { ...DEFAULT_SUPERHATCH_OPTIONS, items: ['FLISE'], spacingX: 0, spacingY: 0 });
+    const res = handleCommandPoint(st, { x: 0.5, y: 150 }, doc, 3);
+    const after = apply(doc, res);
+    const ins = after.entities.filter((e) => e.type === 'insert');
+    expect(ins.length).toBe(48); // 400 × 300 in 50 × 50 tiles, tree ignored
+  });
+
+  it('GRADIENT prompt follows colours changed in the dialog while the command runs', () => {
+    const doc = gardenDoc();
+    const st = startCommand('GRADIENT', doc, new Set()).nextState!;
+    const changed = { ...doc, settings: { ...doc.settings, gradientColor1: '#ff0000', gradientStyle: 'radial' as const } };
+    const next = refreshGradientState(st, changed);
+    expect(next.prompt).toMatch(/Radial, #ff0000/);
+    expect(refreshGradientState(next, changed)).toBe(next);
   });
 });

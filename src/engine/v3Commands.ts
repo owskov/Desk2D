@@ -877,6 +877,17 @@ function styleLabel(style: string): string {
   return style.charAt(0).toUpperCase() + style.slice(1).toLowerCase();
 }
 
+/**
+ * GRADIENT prompt/chips after the Hatch & Gradient dialog changed the colours or style while the command
+ * runs (the ghost already follows the settings; this keeps the prompt text in step). Same state when
+ * nothing changed.
+ */
+export function refreshGradientState(state: ActiveCommandState, doc: CadDocument): ActiveCommandState {
+  if (state.name !== 'GRADIENT') return state;
+  const next = gradientState(doc, (doc.settings.gradientStyle ?? state.mode ?? 'linear') as string);
+  return next.prompt === state.prompt && next.mode === state.mode ? state : { ...state, prompt: next.prompt, options: next.options, mode: next.mode };
+}
+
 function gradientState(doc: CadDocument, style: string): ActiveCommandState {
   const g = gradientSettings(doc);
   return {
@@ -1072,14 +1083,21 @@ const ELLIPSEARC_PROMPTS = [
 // ---------------------------------------------------------------------------
 
 function nearestOpenCurve(doc: CadDocument, pt: Point2D, tol: number, excludeId?: string) {
+  // An open curve within reach always wins over a closed one that happens to be nearer; a closed shape
+  // is only returned when nothing open is in reach (so the click can explain why it does not blend).
   let best: { e: CadEntity; d: number } | null = null;
+  let closed: { e: CadEntity; d: number } | null = null;
   for (const e of doc.entities) {
     if (e.id === excludeId || !isEntityVisible(e, doc) || isEntityLocked(e, doc)) continue;
     if (e.type !== 'line' && e.type !== 'arc' && e.type !== 'polyline' && e.type !== 'spline') continue;
     const d = entityDistanceToPoint(e, pt, doc);
-    if (d <= tol && (!best || d < best.d)) best = { e, d };
+    if (d > tol) continue;
+    const isClosed = (e.type === 'polyline' || e.type === 'spline') && Boolean(e.closed);
+    if (isClosed) {
+      if (!closed || d < closed.d) closed = { e, d };
+    } else if (!best || d < best.d) best = { e, d };
   }
-  return best;
+  return best ?? closed;
 }
 
 function blendSpline(doc: CadDocument, first: CadEntity, firstClick: Point2D, second: CadEntity | null, at: Point2D): CadEntity | null {
@@ -1204,8 +1222,15 @@ export function applySuperHatchFill(
 
 /** Above this many grid cells the hover preview shows only the outline. */
 const SUPERHATCH_PREVIEW_MAX_CELLS = 6000;
-const shPreviewCache: { key: string; loops: Point2D[][] | null; inserts: CadEntity[]; count: number } = {
-  key: '',
+const shPreviewCache: {
+  payload: SuperHatchStatePayload | null;
+  blocks: CadDocument['blocks'] | null;
+  loops: Point2D[][] | null;
+  inserts: CadEntity[];
+  count: number;
+} = {
+  payload: null,
+  blocks: null,
   loops: null,
   inserts: [],
   count: 0,
@@ -2077,7 +2102,7 @@ export function tryHandleV3CommandPoint(
         // Clicking a closed shape's edge also works.
         const hit = pickBestEntity(doc, pt, pickTol, (e) => entityToClosedLoops(e) !== null && e.type !== 'insert');
         // Same islands as a click inside: closed shapes within the clicked outline stay empty.
-        const loops = hit ? fillAreaOfShape(doc, hit) : null;
+        const loops = hit ? fillAreaOfShape(doc, hit, pt) : null;
         if (!loops) return { nextState: state, logs: ['SUPERHATCH: No closed area around that point — click inside a closed shape.'] };
         const res = applySuperHatchFill(doc, loops, payload.opts, payload.pending);
         return { ...res, nextState: res.docPatch ? createSuperHatchFillState(doc, payload.opts, payload.pending, state.step + 1) : state };
@@ -2990,10 +3015,11 @@ export function tryComputeV3Preview(
     if (state.name === 'SUPERHATCH') {
       const payload = shPayload(state);
       if (!payload) return { entities: outline, rubberBands: [] };
-      const key = `${state.pendingText}|${loops.length}|${loops[0].length}|${loops[0][0].x},${loops[0][0].y}`;
-      if (shPreviewCache.key !== key || shPreviewCache.loops !== loops) {
+      // Identity keys only (no string building per mouse move): parsed payload, area, block table.
+      if (shPreviewCache.payload !== payload || shPreviewCache.loops !== loops || shPreviewCache.blocks !== doc.blocks) {
         const blocks = { ...payload.pending, ...doc.blocks };
-        shPreviewCache.key = key;
+        shPreviewCache.payload = payload;
+        shPreviewCache.blocks = doc.blocks;
         shPreviewCache.loops = loops;
         // Work budget: very fine fills show the outline only while hovering (the click still fills).
         if (superHatchWorkEstimate(doc, loops, payload.opts, blocks) > SUPERHATCH_PREVIEW_MAX_CELLS) {
