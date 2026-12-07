@@ -134,7 +134,7 @@ export const ENGRAVE_TEMPLATE_TOKENS: ReadonlyArray<{ token: string; help: strin
   { token: '{name}', help: 'File name with extension' },
   { token: '{name-without-ext}', help: 'Same as {base}' },
   { token: '{ext}', help: 'Extension without dot (DXF)' },
-  { token: '{n}', help: 'Running number of the added files in the order they were added (the open drawing is 1); {n:3} pads to 001' },
+  { token: '{n}', help: 'Running number: added files are 1…N in the order added (the open drawing is also 1, it is not part of the batch); {n:3} pads to 001' },
   { token: '{date}', help: 'Date YYYY-MM-DD; {date:YYMMDD} custom' },
   { token: '{part:_:1}', help: 'Part 1 of the name split by "_" (-1 = last)' },
   { token: '{re:\\d+}', help: 'First regex match (or first capture group)' },
@@ -429,6 +429,7 @@ function layoutBlock(
   subRatio: number,
   font: StrokeFontFamily,
   align: EngraveAlign,
+  shxPad = false,
 ): BlockLayout {
   const subH = h * subRatio;
   const gap = h * 0.45;
@@ -446,6 +447,17 @@ function layoutBlock(
       if (p.y < minY) minY = p.y;
       if (p.y > maxY) maxY = p.y;
     }
+  }
+  if (shxPad && Number.isFinite(minX)) {
+    // TEXT output is drawn by the reader's real SHX font: brackets, commas, "|" and "_" reach about 0.3 × height
+    // below the baseline (and brackets a little above the caps) there, while the built-in glyphs stay on the line.
+    // Reserve that room so a green "Fits" also holds for the SHX rendering.
+    const DESC = /[(){}[\],;|_]/;
+    if (DESC.test(text)) {
+      minY = Math.min(minY, -0.3 * h);
+      maxY = Math.max(maxY, 1.15 * h);
+    }
+    if (subText && DESC.test(subText)) minY = Math.min(minY, subBase - 0.3 * subH);
   }
   if (!Number.isFinite(minX)) {
     // Nothing drawable: keep a small box so placement still reports something meaningful.
@@ -1068,6 +1080,36 @@ function buildRegion(
       ringSegs(h.polygon, segs);
       holes.push(h.polygon);
     }
+    // A closed cut-out inside the part is a hole whatever its layer is called (CENTER, TEXT, …) and even when its
+    // layer is hidden — CAM importers often read every layer. Only the plate itself is picked by cutting layers.
+    const ringBox = (r: readonly Point2D[]) => {
+      let a = Infinity;
+      let b = Infinity;
+      let c = -Infinity;
+      let d = -Infinity;
+      for (const q of r) {
+        a = Math.min(a, q.x);
+        b = Math.min(b, q.y);
+        c = Math.max(c, q.x);
+        d = Math.max(d, q.y);
+      }
+      return [a, b, c, d];
+    };
+    const sameBox = (r1: readonly Point2D[], r2: readonly Point2D[]) => {
+      const x = ringBox(r1);
+      const y = ringBox(r2);
+      const tolB = 1e-6 * Math.max(1, Math.abs(x[2] - x[0]), Math.abs(x[3] - x[1]));
+      return x.every((v, i) => Math.abs(v - y[i]) <= tolB);
+    };
+    const others = doc.entities.filter((e) => !isEngraveEntity(e, profile.layer) && e.visible !== false).map((e) => e.id);
+    for (const p of safeParts(doc, others, false)) {
+      for (const ring of [p.outerPolygon, ...p.holes.map((h) => h.polygon)]) {
+        if (ring.length < 3 || sameBox(ring, best.outerPolygon) || holes.some((h) => sameBox(h, ring))) continue;
+        if (!ring.every((q) => pointInRing(q.x, q.y, best!.outerPolygon))) continue;
+        ringSegs(ring, segs);
+        holes.push(ring);
+      }
+    }
     let longest = 0;
     const ring = best.outerPolygon;
     for (let i = 0; i < ring.length; i++) {
@@ -1451,7 +1493,7 @@ export function planEngraving(
     };
   };
 
-  const layoutAt = (h: number) => layoutBlock(text, subText, h, profile.subLineRatio, profile.font, profile.align);
+  const layoutAt = (h: number) => layoutBlock(text, subText, h, profile.subLineRatio, profile.font, profile.align, profile.output === 'text');
   /** Largest height ≤ h0 whose block respects the max width (never below the minimum). */
   const widthLimited = (h0: number): { h: number; layout: BlockLayout } => {
     let hh = h0;

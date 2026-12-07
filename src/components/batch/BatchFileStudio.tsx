@@ -475,6 +475,9 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
     return { csv, json };
   };
 
+  const blockedReason = (it: BatchItem<R>): string | null =>
+    it.result && (it.status === 'ready' || it.status === 'warning') ? (operation.saveBlocker?.(it) ?? null) : null;
+
   const collectOutputs = (): { files: BatchSaveFile[]; itemIds: string[]; failed: string[] } => {
     const processed = items.filter((it) => it.include && (it.status === 'ready' || it.status === 'warning') && !isSaveExcluded(it));
     const failed: string[] = [];
@@ -919,13 +922,21 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
                                 ✎
                               </span>
                             ) : (
-                              <input
-                                type="checkbox"
-                                aria-label={`Save ${it.fileName}`}
-                                data-testid="bfs-include"
-                                checked={it.include}
-                                onChange={(e) => patchItem(it.id, { include: e.target.checked })}
-                              />
+                              <>
+                                <input
+                                  type="checkbox"
+                                  aria-label={`Save ${it.fileName}`}
+                                  data-testid="bfs-include"
+                                  checked={it.include}
+                                  onChange={(e) => patchItem(it.id, { include: e.target.checked })}
+                                />
+                                {/* A ticked row that Save will still leave out (operation's saveBlocker) must not look "will be saved". */}
+                                {it.include && blockedReason(it) && (
+                                  <span className="bfs-blocked" data-testid="bfs-blocked" title={`Left out of Save until fixed: ${blockedReason(it)}`} aria-label={`Left out of Save: ${blockedReason(it)}`}>
+                                    ⛔
+                                  </span>
+                                )}
+                              </>
                             )}
                           </td>
                           <td className="bfs-right bfs-dim">{orderIndex.get(it.id)}</td>

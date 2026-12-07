@@ -612,6 +612,31 @@ describe('engrave apply + DXF output', () => {
     expect(plan.removeIds).toHaveLength(0);
   });
 
+  it('treats cut-outs on non-cutting-named or hidden layers as holes (never engraves inside them)', () => {
+    for (const hidden of [false, true]) {
+      const doc = plateDoc(rect(120, 40));
+      const layer = hidden ? 'HOLES' : 'CENTER';
+      if (hidden) doc.layers.push({ name: 'HOLES', color: '#ffffff', linetype: 'CONTINUOUS', lineweight: 0.25, visible: false, frozen: false, locked: false, printable: true });
+      doc.entities.push({ ...base, layer, id: 'cut', type: 'polyline', closed: true, vertices: [{ x: 10, y: 5 }, { x: 110, y: 5 }, { x: 110, y: 35 }, { x: 10, y: 35 }] } as CadEntity);
+      const plan = planEngraving(doc, { fileName: 'AB.dxf', index: 1 }, P());
+      const inCut = plan.center.x > 10 && plan.center.x < 110 && plan.center.y > 5 && plan.center.y < 35;
+      expect(plan.fits && inCut, layer).toBe(false);
+    }
+  });
+
+  it('reserves room below the baseline for SHX brackets/commas in TEXT output', () => {
+    const doc = plateDoc(rect(200, 100));
+    const boxH = (pl: EngravePlan) => {
+      const ys = pl.box.map((q) => q.y);
+      return Math.max(...ys) - Math.min(...ys);
+    };
+    const txt = planEngraving(doc, { fileName: 'X.dxf', index: 1, textOverride: 'PART (2)' }, P({ rotation: 0 }));
+    const exp = planEngraving(doc, { fileName: 'X.dxf', index: 1, textOverride: 'PART (2)' }, P({ rotation: 0, output: 'polylines' }));
+    const plain = planEngraving(doc, { fileName: 'X.dxf', index: 1, textOverride: 'PART 2' }, P({ rotation: 0 }));
+    expect(boxH(txt)).toBeGreaterThan(boxH(exp) + 1);
+    expect(boxH(plain)).toBeCloseTo(boxH(planEngraving(doc, { fileName: 'X.dxf', index: 1, textOverride: 'PART 2' }, P({ rotation: 0, output: 'polylines' }))), 6);
+  });
+
   it('replaces exploded text but keeps a bend line next to it', () => {
     const prof = P({ output: 'polylines' });
     const doc = plateDoc(rect(200, 100));
