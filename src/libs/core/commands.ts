@@ -147,6 +147,7 @@ export const COMMAND_CATALOG: CommandMeta[] = [
   { name: 'SAVEALL', aliases: ['QSAVEALL'], label: 'Save All', category: 'file', description: 'Save all open drawings (single file or .zip bundle)', shortcut: 'Ctrl+Alt+S' },
   { name: 'EXPORTALLPDF', aliases: ['BATCHPDF', 'PDFALL'], label: 'Export All as PDF', category: 'file', description: 'Export all open drawings as one merged multi-page PDF or separate PDFs in a ZIP' },
   { name: 'BATCHEXPORT', aliases: ['EXPORTALL'], label: 'Batch Export All', category: 'file', description: 'Batch export all open drawings as PDF, DWG, DXF, F2D, or SVG' },
+  { name: 'SPLITPARTS', aliases: ['SPLIT', 'PARTSPLIT', 'OPDEL'], label: 'Split Parts to Files', category: 'file', description: 'Split a multi-part drawing into individual CAD files with flexible customer material/quantity text cleanup or custom property mapping' },
   { name: 'RENAMEDWG', aliases: ['RENAMETAB'], label: 'Rename Drawing', category: 'file', description: 'Rename the active drawing tab' },
   { name: 'DUPLICATETAB', aliases: ['SAVECOPY', 'CLONEDWG'], label: 'Duplicate Tab', category: 'file', description: 'Duplicate the active drawing into a new independent tab' },
   { name: 'CLOSE', aliases: ['CLOSETAB'], label: 'Close Tab', category: 'file', description: 'Close the active drawing tab' },

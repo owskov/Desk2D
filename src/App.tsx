@@ -227,6 +227,7 @@ import {
 import { V4StudioDialog, type V4StudioTab } from './components/V4Dialogs';
 import { V5StudioDialog, type V5StudioTab } from './components/V5Dialogs';
 import { NestingDialog } from './components/NestingDialog';
+import { SplitPartsDialog } from './components/SplitPartsDialog';
 
 interface BeditTabSession {
   blockName: string;
@@ -3883,7 +3884,7 @@ export const App: React.FC = () => {
       // and NEVER silently switch to Model Space and run destructive edits (e.g. ERASE ALL / EXPLODE ALL) against Model geometry!
       const paperSpaceSafe = [
         'PLOT', 'PUBLISH', 'TILEDPLOT', 'SHEETSET', 'LANGUAGE', 'LAYOUT', 'MVIEW', 'PSPACE', 'MSPACE', 'PAGESETUP',
-        'DWGOUT', 'DXFOUT', 'SVGOUT', 'SAVE', 'SAVEAS', 'SAVEALL', 'EXPORTALLPDF', 'BATCHEXPORT', 'RENAMEDWG',
+        'DWGOUT', 'DXFOUT', 'SVGOUT', 'SAVE', 'SAVEAS', 'SAVEALL', 'EXPORTALLPDF', 'BATCHEXPORT', 'SPLITPARTS', 'RENAMEDWG',
         'DUPLICATETAB', 'CLOSE', 'CLOSEOTHERS', 'CLOSEALL',
         'HELP', 'TEXTSCR', 'GRAPHSCR', 'FEEDBACK', 'UNITS', 'LAYER', '-LAYER', 'PROPERTIES', 'CAL',
         'UNDO', 'REDO', 'ZE', 'ZA', 'ZW', 'ZOOM', 'PAN', 'ISOPLANE',
@@ -5762,23 +5763,23 @@ export const App: React.FC = () => {
       className="cad-app"
       data-theme={theme}
       onDragEnter={(e) => {
-        if (dialog === 'nesting' || !hasFileDragPayload(e.dataTransfer)) return;
+        if (dialog === 'nesting' || dialog === 'splitParts' || !hasFileDragPayload(e.dataTransfer)) return;
         e.preventDefault();
         fileDragDepthRef.current += 1;
         setIsFileDragActive(true);
       }}
       onDragOver={(e) => {
-        if (dialog === 'nesting' || !hasFileDragPayload(e.dataTransfer)) return;
+        if (dialog === 'nesting' || dialog === 'splitParts' || !hasFileDragPayload(e.dataTransfer)) return;
         e.preventDefault();
         if (e.dataTransfer) e.dataTransfer.dropEffect = 'copy';
       }}
       onDragLeave={(e) => {
-        if (dialog === 'nesting' || !hasFileDragPayload(e.dataTransfer)) return;
+        if (dialog === 'nesting' || dialog === 'splitParts' || !hasFileDragPayload(e.dataTransfer)) return;
         fileDragDepthRef.current = Math.max(0, fileDragDepthRef.current - 1);
         if (fileDragDepthRef.current === 0) setIsFileDragActive(false);
       }}
       onDrop={(e) => {
-        if (dialog === 'nesting') return;
+        if (dialog === 'nesting' || dialog === 'splitParts') return;
         e.preventDefault();
         fileDragDepthRef.current = 0;
         setIsFileDragActive(false);
@@ -6108,8 +6109,18 @@ export const App: React.FC = () => {
           <PropertiesPanel
             doc={doc}
             selectedIds={selectedIds}
+            uiLang={uiLang}
             onUpdateEntities={(updater) =>
               commitDocChange((d) => ({ ...d, entities: d.entities.map(updater) }), true)
+            }
+            onUpdateCustomProperties={(nextProps) =>
+              commitDocChange(
+                (d) => ({
+                  ...d,
+                  customProperties: Object.keys(nextProps).length > 0 ? nextProps : undefined,
+                }),
+                true,
+              )
             }
             onSelectIds={setSelectedIds}
             onClose={() => setShowPropsPanel(false)}
@@ -6871,6 +6882,50 @@ export const App: React.FC = () => {
             downloadBlob(new Blob([content], { type: mime }), fileName);
             appendLogs([`Exported "${fileName}".`]);
           }}
+          onClose={() => setDialog(null)}
+        />
+      )}
+      {dialog === 'splitParts' && (
+        <SplitPartsDialog
+          doc={doc}
+          selectedIds={selectedIds}
+          uiLang={uiLang}
+          onDownloadBinary={(fileName, data, mime = 'application/octet-stream') => {
+            downloadBlob(new Blob([data as BlobPart], { type: mime }), fileName);
+          }}
+          onDownloadText={(fileName, content, mime = 'text/plain') => {
+            downloadBlob(new Blob([content], { type: mime }), fileName);
+          }}
+          onOpenDocsAsTabs={(entries) => {
+            if (entries.length === 0) return;
+            const canvas = canvasRef.current;
+            const w = canvas?.clientWidth || 900;
+            const h = canvas?.clientHeight || 600;
+            const newTabs = entries.map(({ doc: partDoc, fileName }) => {
+              const fitted = { ...partDoc, camera: fitCameraForDoc(partDoc, w, h) };
+              return { ...makeFreshTab(fitted, fileName), dirty: true };
+            });
+            const nextFirstIdx = tabsRef.current.length;
+            const nextTabs = [...tabsRef.current, ...newTabs];
+            tabsRef.current = nextTabs;
+            setTabs(nextTabs);
+            setActiveTabIdx(nextFirstIdx);
+            clearAllCommands();
+          }}
+          onApplyCleanupToActiveDoc={(updater, logMsg, onOutcome) => {
+            if (doc.activeTraceId || doc.activeSpace !== 'model') {
+              appendLogs(['SPLITPARTS: Active drawing cleanup requires Model Space with no active Trace overlay.']);
+              onOutcome?.(false);
+              return;
+            }
+            commitDocChange(updater, true, {
+              onOutcome: (applied) => {
+                if (applied) appendLogs([logMsg]);
+                onOutcome?.(applied);
+              },
+            });
+          }}
+          onLog={(lines) => appendLogs(lines)}
           onClose={() => setDialog(null)}
         />
       )}

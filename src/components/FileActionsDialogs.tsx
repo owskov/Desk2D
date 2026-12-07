@@ -37,6 +37,7 @@ export interface FileMenuActions {
   onOpenPlot: () => void;
   onOpenBatchPdf: () => void;
   onOpenBatchExport: () => void;
+  onOpenSplitParts?: () => void;
   onExportDwg: () => void;
   onExportDxf: () => void;
   onExportSvg: () => void;
@@ -210,6 +211,14 @@ export const FileMenuDropdown: React.FC<FileMenuDropdownProps> = ({
         </span>
         <span className="file-menu-shortcut">ZIP</span>
       </button>
+      {actions.onOpenSplitParts && (
+        <button type="button" role="menuitem" data-testid="file-menu-split-parts" onClick={run(actions.onOpenSplitParts)}>
+          <span className="file-menu-item-label">
+            {da ? 'Opdel emner til individuelle filer…' : 'Split Parts to Individual Files…'}
+          </span>
+          <span className="file-menu-shortcut">SPLIT</span>
+        </button>
+      )}
       <div className="file-menu-inline-row" role="group" aria-label={da ? 'Hurtig eksport af aktiv tegning' : 'Quick export active drawing'}>
         <button type="button" role="menuitem" onClick={run(actions.onExportDwg)} title="Export active drawing as binary .dwg">
           DWG

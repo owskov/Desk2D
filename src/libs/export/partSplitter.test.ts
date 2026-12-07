@@ -1,0 +1,2153 @@
+import { describe, expect, it } from 'vitest';
+import {
+  CadDocument,
+  createBlankDocument,
+  createId,
+  CUSTOM_PROPERTY_MAX_COUNT,
+  CUSTOM_PROPERTY_MAX_VALUE_LEN,
+  entityBBox,
+  makeBaseProps,
+  sanitizeCustomProperties,
+  type PreferenceStorageLike,
+} from '@core/index';
+import { parseDxf, writeDxf } from '@dxf/index';
+import {
+  analyzeSplitParts,
+  applySplitTextCleanupToDocument,
+  buildSplitBomAndManifest,
+  buildSplitPartDocument,
+  buildSplitPartsExportBatch,
+  cleanCadAnnotationText,
+  compileSafeUserRegex,
+  countSplitCleanupTargets,
+  createDefaultSplitProfile,
+  deserializeProject,
+  escapeCsvCell,
+  exportDocumentToSvg,
+  parsePartMetadataFromTexts,
+  readCustomSplitProfiles,
+  readZipArchiveEntries,
+  remapOverridesAfterMerge,
+  renderSplitFileNameStem,
+  renderSplitTemplate,
+  resolveSplitPartsForExport,
+  serializeProject,
+  validateSplitProfile,
+  writeCustomSplitProfiles,
+} from './index';
+
+function addRect(
+  doc: CadDocument,
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+  layer = '0',
+): string {
+  const id = createId();
+  doc.entities.push({
+    ...makeBaseProps(doc),
+    id,
+    layer,
+    type: 'polyline',
+    closed: true,
+    vertices: [
+      { x, y },
+      { x: x + w, y },
+      { x: x + w, y: y + h },
+      { x, y: y + h },
+    ],
+  });
+  return id;
+}
+
+function addCircle(
+  doc: CadDocument,
+  cx: number,
+  cy: number,
+  radius: number,
+  layer = '0',
+): string {
+  const id = createId();
+  doc.entities.push({
+    ...makeBaseProps(doc),
+    id,
+    layer,
+    type: 'circle',
+    center: { x: cx, y: cy },
+    radius,
+  });
+  return id;
+}
+
+function addText(
+  doc: CadDocument,
+  x: number,
+  y: number,
+  text: string,
+  layer = 'TEXT',
+  height = 8,
+): string {
+  const id = createId();
+  doc.entities.push({
+    ...makeBaseProps(doc),
+    id,
+    layer,
+    type: 'text',
+    position: { x, y },
+    text,
+    height,
+    rotation: 0,
+    align: 'left',
+  });
+  return id;
+}
+
+function makeMemoryStorage(): PreferenceStorageLike {
+  const map = new Map<string, string>();
+  return {
+    getItem: (k) => (map.has(k) ? map.get(k)! : null),
+    setItem: (k, v) => {
+      map.set(k, v);
+    },
+  };
+}
+
+describe('Split Parts Studio Engine (SPLITPARTS)', () => {
+  it('splits a multi-part customer sheet with holes, chained lines, and DK/EN/DE material+qty text', () => {
+    const doc = createBlankDocument('CustomerSheet_01', 'mm');
+
+    // Part 1: 120x80 plate with 2 bolt holes + Danish callout below
+    addRect(doc, 0, 0, 120, 80);
+    addCircle(doc, 25, 40, 8);
+    addCircle(doc, 95, 40, 8);
+    addText(doc, 5, -20, 'Pos 101 - S235JR 5mm - 4 stk');
+
+    // Part 2: Circular flange with center bore + stainless callout below
+    addCircle(doc, 260, 40, 45);
+    addCircle(doc, 260, 40, 15);
+    addText(doc, 225, -22, 'Flange_B / AISI 304L t=3mm x12');
+
+    // Part 3: 4 loose LINE segments forming a closed 90x60 rectangle + aluminum MTEXT
+    const p3 = [
+      { x: 400, y: 10 },
+      { x: 490, y: 10 },
+      { x: 490, y: 70 },
+      { x: 400, y: 70 },
+    ];
+    for (let i = 0; i < 4; i++) {
+      doc.entities.push({
+        ...makeBaseProps(doc),
+        id: createId(),
+        type: 'line',
+        p1: p3[i],
+        p2: p3[(i + 1) % 4],
+      });
+    }
+    doc.entities.push({
+      ...makeBaseProps(doc),
+      id: createId(),
+      layer: 'TEXT',
+      type: 'mtext',
+      position: { x: 400, y: -18 },
+      text: 'Bracket_C\\PAlu 5754 2,5mm\\PQty: 6 pcs',
+      height: 7,
+      width: 100,
+      lineSpacing: 1.3,
+      rotation: 0,
+    });
+
+    // Distant global sheet note that must stay unassigned
+    addText(doc, 900, 500, 'ALLE MÅL I MM - TOLERANCE ISO 2768-mK');
+
+    const profile = createDefaultSplitProfile();
+    profile.freeFieldName = 'KundeInfo';
+    const analysis = analyzeSplitParts(doc, profile);
+
+    expect(analysis.parts.length).toBe(3);
+    expect(analysis.unassignedTextIds.length).toBe(1);
+
+    const byName = new Map(analysis.parts.map((p) => [p.parsed.partName, p]));
+    const part1 = byName.get('101');
+    expect(part1).toBeDefined();
+    expect(part1!.holeCount).toBe(2);
+    expect(part1!.parsed.material).toBe('S235JR');
+    expect(part1!.parsed.thickness).toBe('5mm');
+    expect(part1!.parsed.quantity).toBe(4);
+
+    const part2 = byName.get('Flange_B');
+    expect(part2).toBeDefined();
+    expect(part2!.holeCount).toBe(1);
+    expect(part2!.parsed.material).toMatch(/304L/i);
+    expect(part2!.parsed.thickness).toBe('3mm');
+    expect(part2!.parsed.quantity).toBe(12);
+
+    const part3 = byName.get('Bracket_C');
+    expect(part3).toBeDefined();
+    expect(part3!.parsed.material).toMatch(/Alu\s*5754/i);
+    expect(part3!.parsed.thickness).toBe('2.5mm');
+    expect(part3!.parsed.quantity).toBe(6);
+
+    // Build full ZIP export batch and verify every artifact + BOM CSV + manifest JSON
+    const batch = buildSplitPartsExportBatch(doc, analysis, profile);
+    expect(batch.artifacts.length).toBe(3);
+    expect(batch.zip).toBeDefined();
+    expect(batch.bomCsv).toBeDefined();
+    expect(batch.bomCsv!.content.startsWith('\uFEFF')).toBe(true);
+    expect(batch.bomCsv!.content).toContain('KundeInfo');
+    expect(batch.bomCsv!.content).toContain('S235JR');
+
+    const zipMap = readZipArchiveEntries(batch.zip!.bytes);
+    expect(zipMap.size).toBe(5); // 3 DXF files + BOM CSV + manifest JSON
+
+    // Verify exported DXF for Part 1 has NO text entities, AC1024 header, origin moved to (0,0), and round-trips customProperties!
+    const art1 = batch.artifacts.find((a) => a.partName === '101')!;
+    expect(art1.doc.entities.some((e) => e.type === 'text' || e.type === 'mtext')).toBe(false);
+    expect(art1.doc.customProperties?.KundeInfo).toBe('Pos 101 - S235JR 5mm - 4 stk');
+    expect(art1.doc.customProperties?.Material).toBe('S235JR');
+    expect(art1.doc.customProperties?.Quantity).toBe('4');
+
+    const dxfText = new TextDecoder().decode(art1.serialized.bytes);
+    expect(dxfText).toContain('AC1024');
+    expect(dxfText).toContain('$CUSTOMPROPERTYTAG');
+    expect(dxfText).toContain('$CUSTOMPROPERTY');
+    const reparsed = parseDxf(dxfText, art1.serialized.fileName);
+    expect(reparsed.customProperties?.KundeInfo).toBe('Pos 101 - S235JR 5mm - 4 stk');
+    expect(reparsed.customProperties?.Material).toBe('S235JR');
+    expect(reparsed.customProperties?.Quantity).toBe('4');
+
+    const poly = reparsed.entities.find((e) => e.type === 'polyline');
+    expect(poly).toBeDefined();
+    if (poly && poly.type === 'polyline') {
+      const minX = Math.min(...poly.vertices.map((v) => v.x));
+      const minY = Math.min(...poly.vertices.map((v) => v.y));
+      expect(minX).toBeCloseTo(0, 4);
+      expect(minY).toBeCloseTo(0, 4);
+    }
+  });
+
+  it('R1-P0 regression: NEVER classifies a real plate with 2 bolt holes + 2 interior texts as a border frame', () => {
+    const doc = createBlankDocument('LabelledPlateWithHoles', 'mm');
+    // 200x100 plate with 2 Ø10 bolt holes and 2 separate text labels placed INSIDE the plate
+    addRect(doc, 0, 0, 200, 100);
+    addCircle(doc, 30, 50, 5);
+    addCircle(doc, 170, 50, 5);
+    addText(doc, 75, 62, 'Pos 1');
+    addText(doc, 75, 40, 'S235 5mm 2 stk');
+
+    const profile = createDefaultSplitProfile();
+    const analysis = analyzeSplitParts(doc, profile);
+
+    expect(analysis.frames.length).toBe(0);
+    expect(analysis.parts.length).toBe(1);
+    expect(analysis.parts[0].holeCount).toBe(2);
+    expect(analysis.parts[0].parsed.partName).toBe('1');
+    expect(analysis.parts[0].parsed.material).toBe('S235');
+    expect(analysis.parts[0].parsed.thickness).toBe('5mm');
+    expect(analysis.parts[0].parsed.quantity).toBe(2);
+  });
+
+  it('detects both single and concentric double-line enclosing drawing border frames', () => {
+    // Case A: Classic ISO/DIN double-line border on explicit BORDER/FRAME layer -> auto-ignored with 0 clicks
+    const doc = createBlankDocument('DoubleFramedSheet', 'mm');
+    addRect(doc, -60, -60, 520, 320, 'BORDER');
+    addRect(doc, -50, -50, 500, 300, 'BORDER');
+
+    // Part A (plate with 4 bolt holes)
+    addRect(doc, 0, 0, 120, 100);
+    addCircle(doc, 20, 20, 6);
+    addCircle(doc, 100, 20, 6);
+    addCircle(doc, 20, 80, 6);
+    addCircle(doc, 100, 80, 6);
+    addText(doc, 10, -18, 'Plade_A S235 8mm 2 stk');
+
+    // Part B (plate with 1 hole)
+    addRect(doc, 200, 0, 120, 100);
+    addCircle(doc, 260, 50, 15);
+    addText(doc, 210, -18, 'Plade_B 304 4mm 6 stk');
+
+    const profile = createDefaultSplitProfile();
+    const analysis = analyzeSplitParts(doc, profile);
+
+    expect(analysis.frames.length).toBe(2);
+    expect(analysis.frames.every((f) => f.ignored)).toBe(true);
+    expect(analysis.parts.length).toBe(2);
+    expect(analysis.parts.find((p) => p.parsed.partName === 'Plade_A')?.holeCount).toBe(4);
+    expect(analysis.parts.find((p) => p.parsed.partName === 'Plade_B')?.holeCount).toBe(1);
+
+    // Case B: Double-line border drawn on layer 0 -> surfaced as opt-in suggestion (protects thin gaskets!),
+    // and checking the outer frame peels BOTH concentric borders in 1 click!
+    const docLayer0 = createBlankDocument('DoubleFramedLayer0', 'mm');
+    addRect(docLayer0, -60, -60, 520, 320, '0');
+    addRect(docLayer0, -50, -50, 500, 300, '0');
+    addRect(docLayer0, 0, 0, 120, 100);
+    addCircle(docLayer0, 20, 20, 6);
+    addText(docLayer0, 10, -18, 'Plade_A S235 8mm 2 stk');
+    addRect(docLayer0, 200, 0, 120, 100);
+    addCircle(docLayer0, 260, 50, 15);
+    addText(docLayer0, 210, -18, 'Plade_B 304 4mm 6 stk');
+
+    const a0 = analyzeSplitParts(docLayer0, profile);
+    expect(a0.frames.length).toBe(1);
+    expect(a0.frames[0].autoSuggested).toBe(true);
+    expect(a0.frames[0].ignored).toBe(false);
+    const a0Peeled = analyzeSplitParts(docLayer0, profile, {
+      overrides: { frameIgnoreOverrides: { [a0.frames[0].id]: true } },
+    });
+    expect(a0Peeled.frames.length).toBe(2);
+    expect(a0Peeled.frames.every((f) => f.ignored)).toBe(true);
+    expect(a0Peeled.parts.length).toBe(2);
+  });
+
+  it('R1-P0 regression: preserves bend lines, strips internal text, and avoids duplicating geometry in multi-part blocks (polylines & chained LINEs)', () => {
+    const doc = createBlankDocument('BlockMultiParts', 'mm');
+    const mkLine = (x1: number, y1: number, x2: number, y2: number, layer = '0') => ({
+      ...makeBaseProps(doc),
+      id: createId(),
+      layer,
+      type: 'line' as const,
+      p1: { x: x1, y: y1 },
+      p2: { x: x2, y: y2 },
+    });
+
+    // Block containing 2 separate parts made of loose LINEs + an internal bend line on Part 1 + internal TEXT labels
+    doc.blocks.SheetBlock = {
+      name: 'SheetBlock',
+      basePoint: { x: 0, y: 0 },
+      entities: [
+        // Part 1: 100x60 rectangle from 4 LINEs + interior bend line
+        mkLine(0, 0, 100, 0),
+        mkLine(100, 0, 100, 60),
+        mkLine(100, 60, 0, 60),
+        mkLine(0, 60, 0, 0),
+        mkLine(50, 5, 50, 55, 'BEND'),
+        {
+          ...makeBaseProps(doc),
+          id: createId(),
+          layer: 'TEXT',
+          type: 'text',
+          position: { x: 10, y: -15 },
+          text: 'Pos 1 S235 4mm 3 stk',
+          height: 6,
+          rotation: 0,
+          align: 'left',
+        },
+        // Part 2: 80x50 rectangle at x=200 from 4 LINEs
+        mkLine(200, 0, 280, 0),
+        mkLine(280, 0, 280, 50),
+        mkLine(280, 50, 200, 50),
+        mkLine(200, 50, 200, 0),
+        {
+          ...makeBaseProps(doc),
+          id: createId(),
+          layer: 'TEXT',
+          type: 'text',
+          position: { x: 205, y: -15 },
+          text: 'Pos 2 304L 2mm 7x',
+          height: 6,
+          rotation: 0,
+          align: 'left',
+        },
+      ],
+    };
+
+    doc.entities.push({
+      ...makeBaseProps(doc),
+      id: createId(),
+      type: 'insert',
+      blockName: 'SheetBlock',
+      position: { x: 50, y: 50 },
+      scaleX: 1,
+      scaleY: 1,
+      rotation: 0,
+    });
+
+    const profile = createDefaultSplitProfile();
+    const analysis = analyzeSplitParts(doc, profile);
+    expect(analysis.parts.length).toBe(2);
+
+    const resolved = resolveSplitPartsForExport(doc, analysis, profile);
+    const doc1 = buildSplitPartDocument(doc, resolved[0], profile);
+    const doc2 = buildSplitPartDocument(doc, resolved[1], profile);
+
+    // Part 1 MUST retain its 4 outline lines + 1 interior BEND line (5 lines, 0 texts, 0 inserts)
+    expect(doc1.entities.length).toBe(5);
+    expect(doc1.entities.some((e) => e.layer === 'BEND')).toBe(true);
+    expect(doc1.entities.some((e) => e.type === 'text' || e.type === 'insert')).toBe(false);
+    expect(doc1.customProperties?.Material).toBe('S235');
+    expect(doc1.customProperties?.Quantity).toBe('3');
+
+    // Part 2 MUST contain ONLY its own 4 outline lines (NOT Part 1!) AND shifted cleanly to minX = 0 (never negative!)
+    expect(doc2.entities.length).toBe(4);
+    expect(doc2.entities.some((e) => e.type === 'text' || e.type === 'insert')).toBe(false);
+    expect(doc2.customProperties?.Material).toMatch(/304L/i);
+    expect(doc2.customProperties?.Quantity).toBe('7');
+    const doc2Xs = doc2.entities.flatMap((e) => (e.type === 'line' ? [e.p1.x, e.p2.x] : []));
+    expect(Math.min(...doc2Xs)).toBeCloseTo(0, 4);
+    expect(Math.max(...doc2Xs)).toBeCloseTo(80, 4);
+  });
+
+  it('supports by-block mode with ATTRIB extraction and strips attributes & internal text on delete/move-to-property', () => {
+    const doc = createBlankDocument('ByBlockAttrs', 'mm');
+    doc.blocks.PartBlock = {
+      name: 'PartBlock',
+      basePoint: { x: 0, y: 0 },
+      attDefs: [
+        { tag: 'MAT', prompt: 'Material', defaultValue: 'S235', position: { x: 5, y: 5 }, height: 5 },
+      ],
+      entities: [
+        {
+          ...makeBaseProps(doc),
+          id: createId(),
+          type: 'polyline',
+          closed: true,
+          vertices: [
+            { x: 0, y: 0 },
+            { x: 60, y: 0 },
+            { x: 60, y: 40 },
+            { x: 0, y: 40 },
+          ],
+        },
+        {
+          ...makeBaseProps(doc),
+          id: createId(),
+          layer: 'TEXT',
+          type: 'text',
+          position: { x: 10, y: 15 },
+          text: 'Internal Label',
+          height: 5,
+          rotation: 0,
+          align: 'left',
+        },
+      ],
+    };
+
+    doc.entities.push({
+      ...makeBaseProps(doc),
+      id: createId(),
+      type: 'insert',
+      blockName: 'PartBlock',
+      position: { x: 100, y: 50 },
+      scaleX: 1,
+      scaleY: 1,
+      rotation: 0,
+      attributes: { PART: 'B-99', MAT: 'S355 6mm', QTY: '9 stk' },
+    });
+
+    const profile = createDefaultSplitProfile();
+    profile.detectionMode = 'by-block';
+    profile.resolveBlocks = false;
+    profile.textAction = 'move-to-property';
+
+    const analysis = analyzeSplitParts(doc, profile);
+    expect(analysis.parts.length).toBe(1);
+    expect(analysis.parts[0].parsed.material).toBe('S355');
+    expect(analysis.parts[0].parsed.thickness).toBe('6mm');
+    expect(analysis.parts[0].parsed.quantity).toBe(9);
+
+    const resolved = resolveSplitPartsForExport(doc, analysis, profile);
+    const outDoc = buildSplitPartDocument(doc, resolved[0], profile);
+    const ins = outDoc.entities.find((e) => e.type === 'insert');
+    expect(ins).toBeDefined();
+    if (ins && ins.type === 'insert') {
+      expect(ins.attributes).toBeUndefined();
+    }
+    expect(outDoc.blocks.PartBlock.attDefs).toEqual([]);
+    expect(outDoc.blocks.PartBlock.entities.some((e) => e.type === 'text')).toBe(false);
+    expect(outDoc.customProperties?.Material).toBe('S355');
+  });
+
+  it('R1-P1 regressions: excludes TITLEBLOCK texts, supports noun-first geometry selection with adjacent text, and respects locked layers in cleanup', () => {
+    const doc = createBlankDocument('ScopeAndLocks', 'mm');
+    doc.layers.push({
+      name: 'TITLEBLOCK',
+      color: '#94a3b8',
+      linetype: 'CONTINUOUS',
+      lineweight: 0.18,
+      visible: true,
+      frozen: false,
+      locked: false,
+      printable: true,
+    });
+    doc.layers.push({
+      name: 'LOCKED_TXT',
+      color: '#fbbf24',
+      linetype: 'CONTINUOUS',
+      lineweight: 0.18,
+      visible: true,
+      frozen: false,
+      locked: true,
+      printable: true,
+    });
+
+    const p1Id = addRect(doc, 0, 0, 100, 60);
+    const t1Id = addText(doc, 10, -15, 'Pos 10 S235 4mm 3 stk', 'TEXT');
+    const tbId = addText(doc, 10, -5, 'DWG 4711 Rev C', 'TITLEBLOCK');
+    const p2Id = addRect(doc, 220, 0, 100, 60);
+    const t2LockedId = addText(doc, 225, -15, 'Pos 20 304L 3mm 5x', 'LOCKED_TXT');
+
+    const profile = createDefaultSplitProfile();
+
+    // 1. TITLEBLOCK text is excluded from candidate texts
+    const full = analyzeSplitParts(doc, profile);
+    expect(full.texts.some((t) => t.id === tbId)).toBe(false);
+
+    // 2. Noun-first selection of ONLY part 1 geometry still finds adjacent visible text t1Id!
+    const selOnly = analyzeSplitParts(doc, profile, { entityIds: [p1Id] });
+    expect(selOnly.parts.length).toBe(1);
+    expect(selOnly.parts[0].textIds).toContain(t1Id);
+    expect(selOnly.parts[0].parsed.material).toBe('S235');
+    expect(selOnly.parts[0].parsed.quantity).toBe(3);
+
+    // 3. Cleanup respects locked layers (deletes t1Id, keeps t2LockedId and tbId!) and stores multi-part summary props
+    expect(p2Id).toBeTruthy();
+    const cleaned = applySplitTextCleanupToDocument(doc, full, profile);
+    expect(cleaned.affectedTextCount).toBe(1);
+    expect(cleaned.skippedLockedCount).toBe(1);
+    expect(cleaned.doc.entities.some((e) => e.id === t1Id)).toBe(false);
+    expect(cleaned.doc.entities.some((e) => e.id === t2LockedId)).toBe(true);
+    expect(cleaned.doc.entities.some((e) => e.id === tbId)).toBe(true);
+    expect(cleaned.doc.customProperties?.SplitPart_01).toContain('S235');
+  });
+
+  it('R1-P1 parser regressions: handles word boundaries, 100x200 dims, N101, PL 5, Rustfri 1.4301, empty delimiter slots, and ÆØÅ', () => {
+    const profile = createDefaultSplitProfile();
+    const parseSingle = (text: string) => {
+      const doc = createBlankDocument('ParseProbe', 'mm');
+      addRect(doc, 0, 0, 100, 60);
+      addText(doc, 10, -15, text);
+      return analyzeSplitParts(doc, profile).parts[0].parsed;
+    };
+
+    // Word boundary guards (never slice inside "Note", "Position", "Delvis", "Identisk")
+    expect(parseSingle('Note: deburr').partName).not.toBe('te');
+    expect(parseSingle('Position 3').partName).not.toBe('ition');
+    expect(parseSingle('Delvis bukket').partName).not.toBe('vis');
+    expect(parseSingle('Identisk med pos 4').partName).toBe('4');
+
+    // Dimensions never misread as quantity
+    const dimPlate = parseSingle('Plade 100 x 200');
+    expect(dimPlate.quantity).toBe(1);
+    expect(dimPlate.quantityMatched).toBe(false);
+
+    const dim3d = parseSingle('100 x 50 x 5 mm');
+    expect(dim3d.quantity).toBe(1);
+    expect(dim3d.thickness).toBe('5mm');
+
+    // Single-letter N101 never stolen as qty=101
+    const nCode = parseSingle('N101 - S235 5mm - 4 stk');
+    expect(nCode.quantity).toBe(4);
+    expect(nCode.material).toBe('S235');
+
+    // Compound material & finish word not demoted to partName
+    const rustfri = parseSingle('Rustfri 1.4301 3mm 6 stk');
+    expect(rustfri.material).toBe('Rustfri 1.4301');
+    expect(rustfri.partName).toBe('Part_01');
+
+    const galv = parseSingle('S235JR / 5mm / 4 stk / Galvaniseret');
+    expect(galv.material).toBe('S235JR');
+    expect(galv.partName).toBe('Part_01');
+
+    // Nordic PL 5 thickness & ÆØÅ part name
+    const nordic = parseSingle('Emne: Plåde_ÆØÅ - PL 5 - 2 stk');
+    expect(nordic.partName).toBe('Plåde_ÆØÅ');
+    expect(nordic.thickness).toBe('5mm');
+    expect(nordic.quantity).toBe(2);
+
+    // PC-01 part code not misclassified as Polycarbonate
+    const pcCode = parseSingle('PC-01 / S235 / 4mm / 2x');
+    expect(pcCode.material).toBe('S235');
+
+    // Delimiter mode preserves empty positional slots ("P01;;5mm;3")
+    const delimDoc = createBlankDocument('EmptySlots', 'mm');
+    addRect(delimDoc, 0, 0, 80, 50);
+    addText(delimDoc, 5, -15, 'P01;;5mm;3');
+    const delimProfile = createDefaultSplitProfile();
+    delimProfile.parseMode = 'delimiter';
+    delimProfile.delimiter = ';';
+    delimProfile.delimiterSlots = ['partName', 'material', 'thickness', 'quantity'];
+    const parsedDelim = analyzeSplitParts(delimDoc, delimProfile).parts[0].parsed;
+    expect(parsedDelim).toMatchObject({
+      partName: 'P01',
+      material: '',
+      thickness: '5mm',
+      quantity: 3,
+    });
+  });
+
+  it('R1-P1/P2 security & hardening: ReDoS scanner, prototype-safe templates, CSV injection & ; delimiter, DXF/F2D/SVG round-trip, merge text remap, and 2k-entity perf', () => {
+    // ReDoS scanner blocks nested/alternation/backref/lookbehind bypasses
+    expect(compileSafeUserRegex('(a+)+').error).toBeTruthy();
+    expect(compileSafeUserRegex('((a+))+$').error).toBeTruthy();
+    expect(compileSafeUserRegex('(a|a)+$').error).toBeTruthy();
+    expect(compileSafeUserRegex('(a{1,5})+').error).toBeTruthy();
+    expect(compileSafeUserRegex('(\\w+)\\1+').error).toBeTruthy();
+    expect(compileSafeUserRegex('(?<=foo)bar').error).toBeTruthy();
+    expect(compileSafeUserRegex('P-(\\d+)').regex).toBeInstanceOf(RegExp);
+
+    // Prototype-safe template lookup + Windows reserved device names
+    const rendered = renderSplitTemplate('{constructor}_{toString}_{part}', {
+      part: 'CON',
+      index: 1,
+      material: '',
+      thickness: '',
+      qty: 1,
+      raw: '',
+      remainder: '',
+      source: 'S',
+      width: 10,
+      height: 10,
+    });
+    expect(rendered).toBe('__CON');
+    expect(
+      renderSplitFileNameStem('{part}', {
+        part: 'CON',
+        index: 1,
+        material: '',
+        thickness: '',
+        qty: 1,
+        raw: '',
+        remainder: '',
+        source: 'S',
+        width: 10,
+        height: 10,
+      }),
+    ).toBe('_CON');
+
+    // CSV formula injection neutralization & semicolon delimiter
+    expect(escapeCsvCell('=1+1', ';')).toBe("'=1+1");
+    expect(escapeCsvCell('+HYPERLINK("x")', ';')).toBe('"\'+HYPERLINK(""x"")"');
+    expect(escapeCsvCell('-12.5', ',')).toBe('-12.5');
+
+    // Shared custom property limits prevent saving an un-reopenable .f2d
+    const huge = sanitizeCustomProperties({ Note: 'x'.repeat(CUSTOM_PROPERTY_MAX_VALUE_LEN + 500) });
+    expect(huge.Note.length).toBe(CUSTOM_PROPERTY_MAX_VALUE_LEN);
+    const bigDoc = createBlankDocument('HugeProp', 'mm');
+    bigDoc.customProperties = huge;
+    expect(deserializeProject(serializeProject(bigDoc), 'huge.f2d').customProperties?.Note.length).toBe(
+      CUSTOM_PROPERTY_MAX_VALUE_LEN,
+    );
+
+    // DXF custom properties: empty values, multiline, Danish chars, and interleaved header var resilience
+    const dxfDoc = createBlankDocument('DxfProps', 'mm');
+    addRect(dxfDoc, 0, 0, 50, 50);
+    dxfDoc.customProperties = { Provenu: 'Rustfrit stål Ø12\n8 stk — æøå', EmptyField: '' };
+    const dxfStr = writeDxf(dxfDoc);
+    expect(dxfStr).toContain('AC1024');
+    const parsedDxf = parseDxf(dxfStr, 'props.dxf');
+    expect(parsedDxf.customProperties?.Provenu).toBe('Rustfrit stål Ø12\n8 stk — æøå');
+    expect(parsedDxf.customProperties?.EmptyField).toBe('');
+
+    // SVG metadata uses element text content so multiline values survive XML attribute normalization
+    const svg = exportDocumentToSvg(dxfDoc);
+    expect(svg).toContain('<desk2d:property name="Provenu">Rustfrit stål Ø12\n8 stk — æøå</desk2d:property>');
+
+    // Manual text assignment survives part merging & layer names with '+' stay intact
+    const mergeDoc = createBlankDocument('MergePlusLayer', 'mm');
+    addRect(mergeDoc, 0, 0, 50, 50, 'S355J2+N');
+    addRect(mergeDoc, 120, 0, 50, 50, 'S235');
+    const farText = addText(mergeDoc, 400, 400, 'ManualNote 4x');
+    const byLayerProf = createDefaultSplitProfile();
+    byLayerProf.detectionMode = 'by-layer';
+    const initLayer = analyzeSplitParts(mergeDoc, byLayerProf);
+    const remapped = remapOverridesAfterMerge(
+      { textAssignments: { [farText]: initLayer.parts[0].id } },
+      [initLayer.parts[0].id, initLayer.parts[1].id],
+      `merged-${initLayer.parts[0].id}+${initLayer.parts[1].id}`,
+    );
+    const afterMerge = analyzeSplitParts(mergeDoc, byLayerProf, {
+      overrides: {
+        ...remapped,
+        mergedGroups: [[initLayer.parts[0].id, initLayer.parts[1].id]],
+      },
+    });
+    expect(afterMerge.parts.length).toBe(1);
+    expect(afterMerge.parts[0].mergedFromIds).toEqual([initLayer.parts[0].id, initLayer.parts[1].id]);
+    expect(afterMerge.parts[0].textIds).toContain(farText);
+
+    // Performance: 2,000 open lines in proximity-clusters completes swiftly via O(N log N) sweep-and-prune
+    const perfDoc = createBlankDocument('Perf2000', 'mm');
+    for (let i = 0; i < 2000; i++) {
+      const col = i % 50;
+      const row = Math.floor(i / 50);
+      perfDoc.entities.push({
+        ...makeBaseProps(perfDoc),
+        id: `l-${i}`,
+        type: 'line',
+        p1: { x: col * 30, y: row * 30 },
+        p2: { x: col * 30 + 10, y: row * 30 + 10 },
+      });
+    }
+    const perfProf = createDefaultSplitProfile();
+    perfProf.detectionMode = 'proximity-clusters';
+    const t0 = performance.now();
+    const perfRes = analyzeSplitParts(perfDoc, perfProf);
+    const elapsedMs = performance.now() - t0;
+    expect(perfRes.parts.length).toBe(2000);
+    expect(elapsedMs).toBeLessThan(1500);
+  });
+
+  it('cleans MTEXT codes, collapses empty filename tokens, omits disabled parts from dedup, and persists custom profiles', () => {
+    expect(cleanCadAnnotationText('{\\fArial|b1;Pos 1}\\P%%c20 S235\\P4 stk')).toBe('Pos 1\nØ20 S235\n4 stk');
+
+    const doc = createBlankDocument('DedupEnabled', 'mm');
+    addRect(doc, 0, 0, 50, 50);
+    addRect(doc, 100, 0, 50, 50);
+    const profile = createDefaultSplitProfile();
+    profile.fileNameTemplate = 'SameName';
+    const analysis = analyzeSplitParts(doc, profile);
+    const resolved = resolveSplitPartsForExport(doc, analysis, profile, {
+      [analysis.parts[0].id]: { enabled: false },
+      [analysis.parts[1].id]: { enabled: true },
+    });
+    // Disabled part #1 must NOT steal `SameName.dxf` from enabled part #2!
+    expect(resolved[1].fileName).toBe('SameName.dxf');
+
+    const store = makeMemoryStorage();
+    const custom = createDefaultSplitProfile(';');
+    custom.id = 'cust-acme';
+    custom.name = 'Acme Laser';
+    custom.builtIn = false;
+    custom.freeFieldName = 'AcmeNote';
+    writeCustomSplitProfiles([custom], store);
+
+    const loaded = readCustomSplitProfiles(store);
+    expect(loaded.length).toBe(1);
+    expect(loaded[0].name).toBe('Acme Laser');
+    expect(loaded[0].freeFieldName).toBe('AcmeNote');
+    expect(loaded[0].csvDelimiter).toBe(';');
+    expect(validateSplitProfile(null)).toBeNull();
+  });
+
+  // =========================================================================
+  // Round 2 Regression Suite (Border Frames, Blocks, Parser, Origin, Cleanup)
+  // =========================================================================
+
+  it('keeps a plate with 4 concentric countersinks as 1 part with all 8 circles (never a border frame)', () => {
+    const doc = createBlankDocument('CountersinkPlate', 'mm');
+    addRect(doc, 0, 0, 200, 100);
+    // 4 countersunk bolt holes: each has outer countersink circle (r=10) + inner through-hole (r=5)
+    for (const [cx, cy] of [
+      [30, 30],
+      [170, 30],
+      [30, 70],
+      [170, 70],
+    ]) {
+      addCircle(doc, cx, cy, 10);
+      addCircle(doc, cx, cy, 5);
+    }
+    addText(doc, 100, -18, 'Pos 7 - S355 10mm - 2 stk');
+
+    const profile = createDefaultSplitProfile();
+    const analysis = analyzeSplitParts(doc, profile);
+
+    expect(analysis.parts.length).toBe(1);
+    expect(analysis.frames.filter((f) => f.ignored).length).toBe(0);
+    expect(analysis.parts[0].width).toBeCloseTo(200, 1);
+    expect(analysis.parts[0].height).toBeCloseTo(100, 1);
+    // Outer rect + all 8 concentric circles stay inside the single part
+    expect(analysis.parts[0].entities.length).toBe(9);
+  });
+
+  it('never silently drops a plate with 2 rectangular cutouts and interior labels (suggests optional frame for larger cutouts)', () => {
+    // Case A: 200x100 plate with two 41x20 rectangular cutouts + labels -> kept as 1 plate cleanly
+    const docSmall = createBlankDocument('CutoutPlate41x20', 'mm');
+    addRect(docSmall, 0, 0, 200, 100);
+    addRect(docSmall, 25, 40, 41, 20);
+    addRect(docSmall, 130, 40, 41, 20);
+    addText(docSmall, 30, 48, 'VENT A');
+    addText(docSmall, 135, 48, 'VENT B');
+
+    const profile = createDefaultSplitProfile();
+    const analysisSmall = analyzeSplitParts(docSmall, profile);
+    expect(analysisSmall.parts.length).toBe(1);
+    expect(analysisSmall.parts[0].width).toBeCloseTo(200, 1);
+    expect(analysisSmall.parts[0].height).toBeCloseTo(100, 1);
+
+    // Case B: 200x100 plate with two larger 60x30 cutouts + labels -> STILL preserved by default,
+    // AND surfaced as an opt-in suggestion (autoSuggested: true, ignored: false)
+    const docLarge = createBlankDocument('CutoutPlate60x30', 'mm');
+    addRect(docLarge, 0, 0, 200, 100);
+    addRect(docLarge, 20, 35, 60, 30);
+    addRect(docLarge, 120, 35, 60, 30);
+    addText(docLarge, 30, 48, 'VENT A');
+    addText(docLarge, 130, 48, 'VENT B');
+
+    const analysisLarge = analyzeSplitParts(docLarge, profile);
+    expect(analysisLarge.parts.length).toBe(1);
+    expect(analysisLarge.parts[0].width).toBeCloseTo(200, 1);
+    expect(analysisLarge.parts[0].height).toBeCloseTo(100, 1);
+    const suggested = analysisLarge.frames.find((f) => f.autoSuggested);
+    expect(suggested).toBeDefined();
+    expect(suggested?.ignored).toBe(false);
+
+    // If user explicitly checks "Ignore border frame", it peels cleanly into the 2 inner shapes
+    const overridden = analyzeSplitParts(docLarge, profile, {
+      overrides: { frameIgnoreOverrides: { [suggested!.id]: true } },
+    });
+    expect(overridden.parts.length).toBe(2);
+  });
+
+  it('assigns text inside a ring cutout to the nested part inside the hole, not the enclosing ring', () => {
+    const doc = createBlankDocument('PartInHole', 'mm');
+    // Outer ring: 300x300 with a 200x200 central cutout
+    addRect(doc, 0, 0, 300, 300);
+    addRect(doc, 50, 50, 200, 200);
+    addText(doc, 10, 20, 'Pos 01 - OuterRing');
+
+    // Two smaller parts nested inside the 200x200 central cutout (with labels inside each)
+    addRect(doc, 70, 80, 60, 50);
+    addText(doc, 80, 100, 'Pos 02 - InnerA');
+    addRect(doc, 155, 80, 60, 50);
+    addText(doc, 165, 100, 'Pos 03 - InnerB');
+
+    const profile = createDefaultSplitProfile();
+    const analysis = analyzeSplitParts(doc, profile);
+
+    expect(analysis.parts.length).toBe(3);
+    const byName = new Map(analysis.parts.map((p) => [p.parsed.partName, p]));
+    expect(byName.has('01')).toBe(true);
+    expect(byName.has('02')).toBe(true);
+    expect(byName.has('03')).toBe(true);
+    expect(byName.get('01')!.width).toBeCloseTo(300, 1);
+    expect(byName.get('02')!.width).toBeCloseTo(60, 1);
+    expect(byName.get('03')!.width).toBeCloseTo(60, 1);
+  });
+
+  it('excludes hidden/frozen layer entities inside exploded blocks from both geometry and text parsing', () => {
+    const doc = createBlankDocument('HiddenBlockLayer', 'mm');
+    doc.layers.push({
+      name: 'HIDDEN_NOTES',
+      color: '#64748b',
+      linetype: 'CONTINUOUS',
+      lineweight: 0.18,
+      visible: false,
+      frozen: false,
+      locked: false,
+      printable: false,
+    });
+    doc.blocks['BLK_HID'] = {
+      name: 'BLK_HID',
+      basePoint: { x: 0, y: 0 },
+      entities: [
+        {
+          ...makeBaseProps(doc),
+          id: createId(),
+          layer: '0',
+          type: 'polyline',
+          closed: true,
+          vertices: [
+            { x: 0, y: 0 },
+            { x: 100, y: 0 },
+            { x: 100, y: 50 },
+            { x: 0, y: 50 },
+          ],
+        },
+        // Hidden circle and hidden qty text must NOT appear in exported part or metadata
+        {
+          ...makeBaseProps(doc),
+          id: createId(),
+          layer: 'HIDDEN_NOTES',
+          type: 'circle',
+          center: { x: 50, y: 25 },
+          radius: 10,
+        },
+        {
+          ...makeBaseProps(doc),
+          id: createId(),
+          layer: 'HIDDEN_NOTES',
+          type: 'text',
+          position: { x: 10, y: -15 },
+          text: 'Qty: 64',
+          height: 6,
+          rotation: 0,
+          align: 'left',
+        },
+      ],
+    };
+    doc.entities.push({
+      ...makeBaseProps(doc),
+      id: createId(),
+      layer: '0',
+      type: 'insert',
+      blockName: 'BLK_HID',
+      position: { x: 0, y: 0 },
+      scaleX: 1,
+      scaleY: 1,
+      rotation: 0,
+    });
+    addText(doc, 10, -20, 'Pos 5 - S235 4mm - 3 stk');
+
+    const profile = createDefaultSplitProfile();
+    const analysis = analyzeSplitParts(doc, profile);
+
+    expect(analysis.parts.length).toBe(1);
+    expect(analysis.parts[0].holeCount).toBe(0);
+    expect(analysis.parts[0].entities.some((e) => e.type === 'circle')).toBe(false);
+    expect(analysis.parts[0].parsed.quantity).toBe(3);
+  });
+
+  it('aligns by-block origin strictly to cutting geometry when internal block text is stripped and honors includeBlockAttributes=false', () => {
+    const doc = createBlankDocument('BlockOriginTest', 'mm');
+    doc.blocks['BRACKET'] = {
+      name: 'BRACKET',
+      basePoint: { x: 0, y: 0 },
+      attDefs: [
+        {
+          tag: 'MAT',
+          prompt: 'Material',
+          defaultValue: '304L',
+          position: { x: -70, y: -85 },
+          height: 5,
+          rotation: 0,
+        },
+      ],
+      entities: [
+        {
+          ...makeBaseProps(doc),
+          id: createId(),
+          layer: '0',
+          type: 'polyline',
+          closed: true,
+          vertices: [
+            { x: 10, y: 20 },
+            { x: 110, y: 20 },
+            { x: 110, y: 70 },
+            { x: 10, y: 70 },
+          ],
+        },
+        {
+          ...makeBaseProps(doc),
+          id: createId(),
+          layer: '0',
+          type: 'text',
+          position: { x: -70, y: -85 },
+          text: 'Pos 9 - S235 6mm - 2 stk',
+          height: 6,
+          rotation: 0,
+          align: 'left',
+        },
+      ],
+    };
+    doc.entities.push({
+      ...makeBaseProps(doc),
+      id: createId(),
+      layer: '0',
+      type: 'insert',
+      blockName: 'BRACKET',
+      position: { x: 100, y: 200 },
+      scaleX: 1,
+      scaleY: 1,
+      rotation: 0,
+      attributes: { MAT: '316L', QTY: '99 stk' },
+    });
+
+    const profile = createDefaultSplitProfile();
+    profile.detectionMode = 'by-block';
+    profile.includeBlockAttributes = false;
+    profile.textAction = 'move-to-property';
+    profile.originMode = 'origin-bottom-left';
+
+    const analysis = analyzeSplitParts(doc, profile);
+    expect(analysis.parts.length).toBe(1);
+    // Attribute values (316L / 99 stk) MUST be ignored when includeBlockAttributes=false
+    expect(analysis.parts[0].parsed.material).toBe('S235');
+    expect(analysis.parts[0].parsed.quantity).toBe(2);
+
+    const resolved = resolveSplitPartsForExport(doc, analysis, profile);
+    const partDoc = buildSplitPartDocument(doc, resolved[0], profile);
+    // Exported block contour MUST sit at exact origin (0, 0), NOT shifted by the stripped text at (-70, -85)!
+    const bb = entityBBox(partDoc.entities[0], partDoc);
+    expect(bb.minX).toBeCloseTo(0, 2);
+    expect(bb.minY).toBeCloseTo(0, 2);
+    expect(bb.maxX).toBeCloseTo(100, 2);
+    expect(bb.maxY).toBeCloseTo(50, 2);
+  });
+
+  it('parses imperial fraction thickness, 3D dimensions, per-leg dimensions, and newline delimiter empty slots accurately', () => {
+    const profile = createDefaultSplitProfile();
+
+    const makeStub = (text: string) => [
+      {
+        id: 't1',
+        sourceEntityId: 't1',
+        kind: 'mtext' as const,
+        layer: '0',
+        rawText: text,
+        cleanText: cleanCadAnnotationText(text),
+        bbox: { minX: 0, minY: 0, maxX: 10, maxY: 5 },
+        anchor: { x: 5, y: 2.5 },
+        assignedPartId: 'p1',
+        distanceToPart: 1,
+        matchReason: 'nearest' as const,
+      },
+    ];
+
+    // 1. Imperial fractional thickness preserves "in" unit
+    const frac = parsePartMetadataFromTexts(makeStub('P01 - A36 3/16" - 4 pcs'), profile, 1);
+    expect(frac.thickness).toBe('3/16in');
+
+    // 2. Per-leg 2D dimension chain must NOT be misread as thickness
+    const dim2d = parsePartMetadataFromTexts(makeStub('P02 - 100mm x 200mm - S235 - 2 stk'), profile, 2);
+    expect(dim2d.thickness).toBe('');
+
+    // 3. 3D dimension chain picks the smallest number (plate thickness), not the length
+    const dim3d = parsePartMetadataFromTexts(makeStub('P03 - 100 x 200 x 5 mm - S235'), profile, 3);
+    expect(dim3d.thickness).toBe('5mm');
+
+    // 4. Newline delimiter mode preserves blank slot positions ("P01\n\n5mm\n3")
+    const delimProfile = createDefaultSplitProfile();
+    delimProfile.parseMode = 'delimiter';
+    delimProfile.delimiter = '\n';
+    delimProfile.delimiterSlots = ['partName', 'material', 'thickness', 'quantity'];
+    const blankSlotText = makeStub('P01\\P\\P5mm\\P3');
+    const parsedBlank = parsePartMetadataFromTexts(blankSlotText, delimProfile, 1);
+    expect(parsedBlank.partName).toBe('P01');
+    expect(parsedBlank.material).toBe('');
+    expect(parsedBlank.thickness).toBe('5mm');
+    expect(parsedBlank.quantity).toBe(3);
+  });
+
+  it('prevents duplicate DIMENSION entities, aligns origin to cutting geometry, and never deletes dimensions during cleanup', () => {
+    const doc = createBlankDocument('DimSafety', 'mm');
+    addRect(doc, 50, 50, 100, 60);
+    doc.entities.push({
+      ...makeBaseProps(doc),
+      id: 'dim-1',
+      layer: '0',
+      type: 'dimension',
+      dimType: 'linear',
+      p1: { x: 50, y: 50 },
+      p2: { x: 150, y: 50 },
+      textPos: { x: 100, y: 20 },
+      textOverride: 'S235 6mm 2 stk',
+    });
+
+    const profile = createDefaultSplitProfile();
+    profile.keepDimensions = true;
+    profile.includeDimensionsAsText = true;
+    profile.textAction = 'keep';
+    profile.originMode = 'origin-bottom-left';
+
+    const analysis = analyzeSplitParts(doc, profile);
+    const resolved = resolveSplitPartsForExport(doc, analysis, profile);
+    const partDoc = buildSplitPartDocument(doc, resolved[0], profile);
+
+    // Only ONE dimension entity (no duplicate!)
+    const dims = partDoc.entities.filter((e) => e.type === 'dimension');
+    expect(dims.length).toBe(1);
+    // Cutting rectangle shifted to exact (0, 0), NOT offset by the dimension line at y=20!
+    const rect = partDoc.entities.find((e) => e.type === 'polyline');
+    expect(rect && rect.type === 'polyline' && rect.vertices[0].x).toBeCloseTo(0, 2);
+    expect(rect && rect.type === 'polyline' && rect.vertices[0].y).toBeCloseTo(0, 2);
+
+    // Cleanup with delete-only MUST NOT delete the DIMENSION entity
+    profile.textAction = 'delete-only';
+    const cleaned = applySplitTextCleanupToDocument(doc, analysis, profile);
+    expect(cleaned.doc.entities.some((e) => e.id === 'dim-1')).toBe(true);
+    expect(cleaned.affectedTextCount).toBe(0);
+  });
+
+  it('blocks active cleanup at the 256 custom property limit without deleting text, and preserves properties on move-to-layer', () => {
+    const doc = createBlankDocument('PropLimitTest', 'mm');
+    addRect(doc, 0, 0, 100, 50);
+    addText(doc, 10, -15, 'Pos 1 - S235 5mm - 2 stk');
+    doc.customProperties = {};
+    for (let i = 0; i < CUSTOM_PROPERTY_MAX_COUNT; i++) {
+      doc.customProperties[`ExistingKey_${i}`] = `Val_${i}`;
+    }
+
+    const profile = createDefaultSplitProfile();
+    profile.textAction = 'move-to-property';
+    const analysis = analyzeSplitParts(doc, profile);
+    const resolved = resolveSplitPartsForExport(doc, analysis, profile);
+
+    const preview = countSplitCleanupTargets(doc, resolved);
+    expect(preview.blockedByPropertyLimit).toBe(true);
+    expect(preview.affectedTextCount).toBe(0);
+
+    const cleaned = applySplitTextCleanupToDocument(doc, analysis, profile);
+    expect(cleaned.blockedByPropertyLimit).toBe(true);
+    expect(cleaned.affectedTextCount).toBe(0);
+    // Source text entity MUST still be intact (zero data loss!)
+    expect(cleaned.doc.entities.filter((e) => e.type === 'text').length).toBe(1);
+
+    // Under move-to-layer, source customProperties MUST remain untouched
+    const doc2 = createBlankDocument('MoveLayerProps', 'mm');
+    addRect(doc2, 0, 0, 100, 50);
+    addText(doc2, 10, -15, 'Pos 1 - S235 5mm - 2 stk');
+    doc2.customProperties = { CustomerOrder: 'ORD-42' };
+    const moveProf = createDefaultSplitProfile();
+    moveProf.textAction = 'move-to-layer';
+    const a2 = analyzeSplitParts(doc2, moveProf);
+    const c2 = applySplitTextCleanupToDocument(doc2, a2, moveProf);
+    expect(c2.affectedTextCount).toBe(1);
+    expect(c2.doc.customProperties).toEqual({ CustomerOrder: 'ORD-42' });
+  });
+
+  it('guards dotted Windows reserved filenames, explicit AC1015 DXF version, tabs, valueless interleaved header vars, and ReDoS optional quantifiers', () => {
+    // 1. Dotted Windows reserved device names (CON.cut -> _CON.cut)
+    const stem = renderSplitFileNameStem('{part}', {
+      part: 'CON.cut',
+      index: 1,
+      material: '',
+      thickness: '',
+      qty: 1,
+      raw: '',
+      remainder: '',
+      source: 'S',
+      width: 10,
+      height: 10,
+    });
+    expect(stem).toBe('_CON.cut');
+
+    // 2. Explicit AC1015 must NOT emit R2004+ $CUSTOMPROPERTYTAG; default upgrades to AC1024 and round-trips tabs
+    const doc = createBlankDocument('DxfCompat', 'mm');
+    addRect(doc, 0, 0, 50, 50);
+    doc.customProperties = { TabNote: 'Col1\tCol2\nRow2' };
+    const r2000 = writeDxf(doc, { version: 'AC1015' });
+    expect(r2000).toContain('AC1015');
+    expect(r2000).not.toContain('$CUSTOMPROPERTYTAG');
+
+    const defaultDxf = writeDxf(doc);
+    expect(defaultDxf).toContain('AC1024');
+    const parsedDefault = parseDxf(defaultDxf);
+    expect(parsedDefault.customProperties?.TabNote).toBe('Col1\tCol2\nRow2');
+
+    // 3. Valueless interleaved header variable resets pending $CUSTOMPROPERTYTAG
+    const forgedDxf = [
+      '0', 'SECTION', '2', 'HEADER',
+      '9', '$CUSTOMPROPERTYTAG', '1', 'OrphanTag',
+      '9', '$CLAYER', '8', '',
+      '9', '$CUSTOMPROPERTY', '1', 'ShouldNotBind',
+      '0', 'ENDSEC',
+      '0', 'SECTION', '2', 'ENTITIES', '0', 'ENDSEC',
+      '0', 'EOF',
+    ].join('\n');
+    const parsedForged = parseDxf(forgedDxf);
+    expect(parsedForged.customProperties?.OrphanTag).toBeUndefined();
+
+    // 4. Optional-quantifier catastrophic ReDoS pattern rejected, while safe UI placeholder with (...)? is ACCEPTED!
+    const badRegex = compileSafeUserRegex('(a?a?a?a?a?)+b');
+    expect(badRegex.regex).toBeNull();
+    expect(badRegex.error).toBeTruthy();
+
+    const uiPlaceholder = compileSafeUserRegex('(\\d+(?:[.,]\\d+)?\\s*mm)');
+    expect(uiPlaceholder.error).toBeNull();
+    expect(uiPlaceholder.regex?.exec('Plate 2,5 mm')?.[1]).toBe('2,5 mm');
+
+    const optUnit = compileSafeUserRegex('(\\d+(?:mm|cm)?)');
+    expect(optUnit.error).toBeNull();
+    expect(optUnit.regex).not.toBeNull();
+  });
+
+  // =========================================================================
+  // Round 3 Regression Suite
+  // =========================================================================
+
+  it('preserves a plate with 2 large cutouts (1 holding a nested part), surfaces opt-in frames for A3 blanks/flanges, and retains opt-in frames after cleanup', () => {
+    const profile = createDefaultSplitProfile();
+
+    // 1. Plate 200x100 with two 80x80 cutouts, one containing a nested 30x30 blank -> outer plate MUST NOT be silently dropped!
+    const plateDoc = createBlankDocument('PlateWithNestedCutout', 'mm');
+    addRect(plateDoc, 0, 0, 200, 100);
+    addRect(plateDoc, 10, 10, 80, 80);
+    addRect(plateDoc, 110, 10, 80, 80);
+    addRect(plateDoc, 25, 25, 30, 30);
+    const plateRes = analyzeSplitParts(plateDoc, profile);
+    expect(plateRes.parts.some((p) => Math.abs(p.width - 200) < 1 && Math.abs(p.height - 100) < 1)).toBe(true);
+    expect(plateRes.frames.filter((f) => f.ignored).length).toBe(0);
+
+    // 2. A3 sheet border (420x297) on layer 0 around 4 labelled 70x50 blanks -> surfaces opt-in frame (not a dead end!)
+    const a3Doc = createBlankDocument('A3Blanks', 'mm');
+    addRect(a3Doc, 0, 0, 420, 297);
+    const coords = [
+      [30, 30],
+      [140, 30],
+      [30, 140],
+      [140, 140],
+    ];
+    coords.forEach(([x, y], idx) => {
+      addRect(a3Doc, x, y, 70, 50);
+      addText(a3Doc, x + 10, y + 20, `Pos B${idx + 1} - S235 4mm - 2 stk`);
+    });
+    const a3Res = analyzeSplitParts(a3Doc, profile);
+    expect(a3Res.frames.length).toBe(1);
+    expect(a3Res.frames[0].autoSuggested).toBe(true);
+    expect(a3Res.frames[0].ignored).toBe(false);
+
+    // 3. Opt-in ignore -> Clean Active Drawing removes texts -> re-analysis with frozen frameIgnoreOverrides STILL splits into 4 parts!
+    const frozenOverrides = { frameIgnoreOverrides: { [a3Res.frames[0].id]: true } };
+    const optedIn = analyzeSplitParts(a3Doc, profile, { overrides: frozenOverrides });
+    expect(optedIn.parts.length).toBe(4);
+    const cleaned = applySplitTextCleanupToDocument(a3Doc, optedIn, profile);
+    expect(cleaned.affectedTextCount).toBe(4);
+    const afterClean = analyzeSplitParts(cleaned.doc, profile, { overrides: frozenOverrides });
+    expect(afterClean.parts.length).toBe(4);
+    expect(afterClean.frames[0]?.ignored).toBe(true);
+    expect(['manual', 'sparse-layout']).toContain(afterClean.frames[0]?.reasonCode);
+
+    // 4. Concentric circular flanges inside a layer-0 border -> surfaces opt-in frame
+    const flangeSheet = createBlankDocument('FlangeSheet', 'mm');
+    addRect(flangeSheet, 0, 0, 500, 300);
+    addCircle(flangeSheet, 120, 150, 50);
+    addCircle(flangeSheet, 120, 150, 20);
+    addText(flangeSheet, 120, 80, 'Pos F1 - 304L 6mm - 2 stk');
+    addCircle(flangeSheet, 350, 150, 50);
+    addCircle(flangeSheet, 350, 150, 20);
+    addText(flangeSheet, 350, 80, 'Pos F2 - 304L 6mm - 4 stk');
+    const flangeRes = analyzeSplitParts(flangeSheet, profile);
+    expect(flangeRes.frames.length).toBe(1);
+    expect(flangeRes.frames[0].autoSuggested).toBe(true);
+    const flangeSplit = analyzeSplitParts(flangeSheet, profile, {
+      overrides: { frameIgnoreOverrides: { [flangeRes.frames[0].id]: true } },
+    });
+    expect(flangeSplit.parts.length).toBe(2);
+  });
+
+  it('keeps concentric circular part nested inside a ring cutout as a separate part with its own label', () => {
+    const doc = createBlankDocument('ConcentricRingNest', 'mm');
+    // Outer ring R=100 with R=60 cutout (60% of span -> large ring cutout, NOT a countersink!)
+    addCircle(doc, 0, 0, 100);
+    addCircle(doc, 0, 0, 60);
+    addText(doc, 0, 78, 'Pos 1 - S235 8mm');
+    // Concentric circular disc R=30 nested inside the cutout
+    addCircle(doc, 0, 0, 30);
+    addText(doc, 0, 0, 'Pos 2 - S235 8mm');
+
+    const profile = createDefaultSplitProfile();
+    const analysis = analyzeSplitParts(doc, profile);
+
+    expect(analysis.parts.length).toBe(2);
+    const byName = new Map(analysis.parts.map((p) => [p.parsed.partName, p]));
+    expect(byName.get('1')?.width).toBeCloseTo(200, 1);
+    expect(byName.get('2')?.width).toBeCloseTo(60, 1);
+  });
+
+  it('guards 257-part cleanup pre-truncation, empty property targets, Material free-field precedence, stale SplitPart keys, and BOM filename overrides', () => {
+    // 1. 257 parts under move-to-property MUST be blocked BEFORE deleting any of the 257 texts!
+    const bigDoc = createBlankDocument('Parts257', 'mm');
+    for (let i = 0; i < 257; i++) {
+      const col = i % 20;
+      const row = Math.floor(i / 20);
+      addRect(bigDoc, col * 60, row * 60, 30, 30);
+      addText(bigDoc, col * 60 + 2, row * 60 + 12, `P${i + 1}`);
+    }
+    const p257 = createDefaultSplitProfile();
+    p257.textAction = 'move-to-property';
+    const a257 = analyzeSplitParts(bigDoc, p257);
+    expect(a257.parts.length).toBe(257);
+    const c257 = applySplitTextCleanupToDocument(bigDoc, a257, p257);
+    expect(c257.blockedByPropertyLimit).toBe(true);
+    expect(c257.affectedTextCount).toBe(0);
+    expect(c257.doc.entities.filter((e) => e.type === 'text').length).toBe(257);
+
+    // 2. Empty destination property (freeFieldName="" & writeStructuredProperties=false) MUST NOT delete text!
+    const emptyTargetDoc = createBlankDocument('EmptyTarget', 'mm');
+    addRect(emptyTargetDoc, 0, 0, 100, 50);
+    addText(emptyTargetDoc, 10, -15, 'Pos 1 - S235 5mm - 2 stk');
+    const emptyTargetProf = createDefaultSplitProfile();
+    emptyTargetProf.textAction = 'move-to-property';
+    emptyTargetProf.freeFieldName = '';
+    emptyTargetProf.writeStructuredProperties = false;
+    const aEmpty = analyzeSplitParts(emptyTargetDoc, emptyTargetProf);
+    const cEmpty = applySplitTextCleanupToDocument(emptyTargetDoc, aEmpty, emptyTargetProf);
+    expect(cEmpty.affectedTextCount).toBe(0);
+    expect(cEmpty.doc.entities.filter((e) => e.type === 'text').length).toBe(1);
+
+    // 3. Naming freeFieldName="Material" with writeStructuredProperties=true keeps user's free field value AND preserves archived SplitPart_NN keys!
+    emptyTargetDoc.customProperties = { SplitPart_01: 'OldPart1', SplitPart_02: 'OldPart2', Project: 'KeepMe' };
+    const matFreeProf = createDefaultSplitProfile();
+    matFreeProf.freeFieldName = 'Material';
+    matFreeProf.freeFieldTemplate = '{raw}';
+    matFreeProf.writeStructuredProperties = true;
+    const rMat = resolveSplitPartsForExport(emptyTargetDoc, aEmpty, matFreeProf);
+    expect(rMat[0].customProperties.Material).toBe('Pos 1 - S235 5mm - 2 stk');
+    const cSingle = applySplitTextCleanupToDocument(emptyTargetDoc, aEmpty, matFreeProf);
+    expect(cSingle.doc.customProperties?.Project).toBe('KeepMe');
+    expect(cSingle.doc.customProperties?.SplitPart_01).toBe('OldPart1');
+    expect(cSingle.doc.customProperties?.SplitPart_02).toBe('OldPart2');
+    expect(cSingle.doc.customProperties?.SplitPart_03).toContain('S235');
+
+    // 4. buildSplitBomAndManifest honors actual disk filenames after folder auto-rename
+    const batch = buildSplitPartsExportBatch(emptyTargetDoc, aEmpty, matFreeProf, undefined, { skipZip: true });
+    const sidecars = buildSplitBomAndManifest(emptyTargetDoc, matFreeProf, batch.artifacts, rMat, ['Pos1_2.dxf']);
+    expect(sidecars.bomCsv?.content).toContain('Pos1_2.dxf');
+    expect(sidecars.manifestJson?.content).toContain('"fileName": "Pos1_2.dxf"');
+  });
+
+  it('excludes excluded layers in by-block exports, isolates attDefs/nested attributes cleanly, and attaches aluminium tempers like H111 to material', () => {
+    // 1. by-block excluded layer omitted from exported block geometry AND origin alignment
+    const doc = createBlankDocument('ByBlockExcl', 'mm');
+    doc.blocks['INNER_ATTR'] = {
+      name: 'INNER_ATTR',
+      basePoint: { x: 0, y: 0 },
+      attDefs: [
+        { tag: 'QTY', prompt: 'Qty', defaultValue: '6 stk', position: { x: 0, y: 0 }, height: 5, rotation: 0 },
+      ],
+      entities: [],
+    };
+    doc.blocks['PART_BLK'] = {
+      name: 'PART_BLK',
+      basePoint: { x: 0, y: 0 },
+      attDefs: [
+        { tag: 'NOTE', prompt: 'Note', defaultValue: 'DEFAULT_ATTR', position: { x: 0, y: 0 }, height: 5, rotation: 0 },
+      ],
+      entities: [
+        {
+          ...makeBaseProps(doc),
+          id: createId(),
+          layer: 'CUT',
+          type: 'polyline',
+          closed: true,
+          vertices: [
+            { x: 50, y: 40 },
+            { x: 150, y: 40 },
+            { x: 150, y: 90 },
+            { x: 50, y: 90 },
+          ],
+        },
+        {
+          ...makeBaseProps(doc),
+          id: createId(),
+          layer: 'JIG',
+          type: 'polyline',
+          closed: true,
+          vertices: [
+            { x: 0, y: 0 },
+            { x: 200, y: 0 },
+            { x: 200, y: 200 },
+            { x: 0, y: 200 },
+          ],
+        },
+        // Real TEXT inside block whose text matches an outer attribute -> must NOT be dropped when includeBlockAttributes=false!
+        {
+          ...makeBaseProps(doc),
+          id: createId(),
+          layer: '0',
+          type: 'text',
+          position: { x: 60, y: 60 },
+          text: 'S355',
+          height: 5,
+          rotation: 0,
+          align: 'left',
+        },
+        // Nested INSERT with attribute QTY: 6 stk
+        {
+          ...makeBaseProps(doc),
+          id: createId(),
+          layer: '0',
+          type: 'insert',
+          blockName: 'INNER_ATTR',
+          position: { x: 0, y: 0 },
+          scaleX: 1,
+          scaleY: 1,
+          rotation: 0,
+          attributes: { QTY: '6 stk' },
+        },
+      ],
+    };
+    doc.entities.push({
+      ...makeBaseProps(doc),
+      id: createId(),
+      layer: '0',
+      type: 'insert',
+      blockName: 'PART_BLK',
+      position: { x: 0, y: 0 },
+      scaleX: 1,
+      scaleY: 1,
+      rotation: 0,
+      attributes: { MAT: 'S355' },
+    });
+
+    const prof = createDefaultSplitProfile();
+    prof.detectionMode = 'by-block';
+    prof.excludedLayers = ['JIG'];
+    prof.includeBlockAttributes = false;
+    prof.textAction = 'move-to-property';
+    prof.originMode = 'origin-bottom-left';
+
+    const analysis = analyzeSplitParts(doc, prof);
+    expect(analysis.parts.length).toBe(1);
+    // Real block TEXT "S355" survives, while nested QTY="6 stk" and attDef default "DEFAULT_ATTR" are excluded!
+    expect(analysis.parts[0].parsed.material).toBe('S355');
+    expect(analysis.parts[0].parsed.quantity).toBe(1);
+    expect(analysis.parts[0].parsed.rawCombined).not.toContain('DEFAULT_ATTR');
+
+    const resolved = resolveSplitPartsForExport(doc, analysis, prof);
+    const outDoc = buildSplitPartDocument(doc, resolved[0], prof);
+    // Excluded JIG layer MUST NOT exist inside exported block definition, and CUT contour shifts cleanly to (0, 0)!
+    expect(outDoc.blocks['PART_BLK'].entities.some((e) => e.layer === 'JIG')).toBe(false);
+    const outBb = entityBBox(outDoc.entities[0], outDoc);
+    expect(outBb.minX).toBeCloseTo(0, 2);
+    expect(outBb.minY).toBeCloseTo(0, 2);
+    expect(outBb.maxX).toBeCloseTo(100, 2);
+    expect(outBb.maxY).toBeCloseTo(50, 2);
+
+    // When includeBlockAttributes=true, attributes are NOT duplicated in rawCombined
+    const profWithAttrs = createDefaultSplitProfile();
+    profWithAttrs.detectionMode = 'by-block';
+    profWithAttrs.excludedLayers = ['JIG'];
+    profWithAttrs.includeBlockAttributes = true;
+    const analysisWithAttrs = analyzeSplitParts(doc, profWithAttrs);
+    expect(analysisWithAttrs.parts[0].parsed.quantity).toBe(6);
+    const defaultCount = (analysisWithAttrs.parts[0].parsed.rawCombined.match(/DEFAULT_ATTR/g) ?? []).length;
+    expect(defaultCount).toBe(1);
+
+    // 2. Aluminium temper "Alu 5754 H111" attaches to material and never leaks H111 into partName!
+    const temperStub = [
+      {
+        id: 't-alu',
+        sourceEntityId: 't-alu',
+        kind: 'text' as const,
+        layer: '0',
+        rawText: 'Antal: 12 stk Alu 5754 H111 2,0 mm',
+        cleanText: 'Antal: 12 stk Alu 5754 H111 2,0 mm',
+        bbox: { minX: 0, minY: 0, maxX: 10, maxY: 5 },
+        anchor: { x: 5, y: 2.5 },
+        assignedPartId: 'p1',
+        distanceToPart: 1,
+        matchReason: 'nearest' as const,
+      },
+    ];
+    const parsedAlu = parsePartMetadataFromTexts(temperStub, createDefaultSplitProfile(), 1);
+    expect(parsedAlu.material).toBe('Alu 5754 H111');
+    expect(parsedAlu.thickness).toBe('2.0mm');
+    expect(parsedAlu.quantity).toBe(12);
+    expect(parsedAlu.partName).toBe('Part_01');
+  });
+
+  // =========================================================================
+  // Round 4 Regression Suite
+  // =========================================================================
+
+  it('never silently drops a plate with 2 cutouts each holding a nested blank, surfaces unlabelled sparse sheet frames, preserves multi-pass cleanup metadata, skips empty excluded blocks, and blocks polynomial/optional ReDoS', () => {
+    const profile = createDefaultSplitProfile();
+
+    // 1. Sol P0: 200x100 plate with two 50x50 cutouts, EACH holding a 20x20 nested blank -> outer 200x100 plate MUST be preserved by default!
+    const twoNestedDoc = createBlankDocument('PlateTwoNestedBlanks', 'mm');
+    addRect(twoNestedDoc, 0, 0, 200, 100);
+    addRect(twoNestedDoc, 20, 25, 50, 50);
+    addRect(twoNestedDoc, 35, 40, 20, 20);
+    addRect(twoNestedDoc, 130, 25, 50, 50);
+    addRect(twoNestedDoc, 145, 40, 20, 20);
+    const twoNestedRes = analyzeSplitParts(twoNestedDoc, profile);
+    expect(twoNestedRes.frames.filter((f) => f.ignored).length).toBe(0);
+    expect(twoNestedRes.parts.some((p) => Math.abs(p.width - 200) < 1 && Math.abs(p.height - 100) < 1)).toBe(true);
+    expect(twoNestedRes.parts.length).toBe(3); // outer plate (with 2 cutouts) + 2 nested 20x20 blanks!
+
+    // 2. Opus P2-2: Unlabelled A3 sheet border on layer 0 around 2 plain unlabelled 100x60 blanks -> surfaces opt-in chip (zero dead end)
+    const unlabelledSheet = createBlankDocument('UnlabelledA3', 'mm');
+    addRect(unlabelledSheet, 0, 0, 420, 297);
+    addRect(unlabelledSheet, 30, 50, 100, 60);
+    addRect(unlabelledSheet, 200, 50, 100, 60);
+    const unlabelledRes = analyzeSplitParts(unlabelledSheet, profile);
+    expect(unlabelledRes.frames.length).toBe(1);
+    expect(unlabelledRes.frames[0].autoSuggested).toBe(true);
+    expect(unlabelledRes.frames[0].ignored).toBe(false);
+
+    // 3. Sol P1-2: Multi-pass partial cleanup on a 3-part sheet MUST preserve Pass 1 SplitPart_01 & SplitPart_02 when Pass 2 cleans Part 3!
+    const multiDoc = createBlankDocument('ThreePartsMultiPass', 'mm');
+    addRect(multiDoc, 0, 0, 60, 40);
+    addText(multiDoc, 5, -12, 'Pos 1 - S235 5mm - 2 stk');
+    addRect(multiDoc, 120, 0, 60, 40);
+    addText(multiDoc, 125, -12, 'Pos 2 - 304L 3mm - 4 stk');
+    addRect(multiDoc, 240, 0, 60, 40);
+    addText(multiDoc, 245, -12, 'Pos 3 - Alu 5754 2mm - 6 stk');
+
+    const aMulti = analyzeSplitParts(multiDoc, profile);
+    expect(aMulti.parts.length).toBe(3);
+    // Pass 1: clean parts 1 & 2 (part 3 disabled)
+    const pass1 = applySplitTextCleanupToDocument(multiDoc, aMulti, profile, {
+      [aMulti.parts[2].id]: { enabled: false },
+    });
+    expect(pass1.affectedTextCount).toBe(2);
+    expect(pass1.doc.customProperties?.SplitPart_01).toContain('S235');
+    expect(pass1.doc.customProperties?.SplitPart_02).toContain('304L');
+
+    // Pass 2: re-analyze cleaned doc, enable ONLY part 3 and clean -> SplitPart_01 & SplitPart_02 MUST survive alongside SplitPart_03!
+    const aMulti2 = analyzeSplitParts(pass1.doc, profile);
+    const pass2 = applySplitTextCleanupToDocument(pass1.doc, aMulti2, profile, {
+      [aMulti2.parts[0].id]: { enabled: false },
+      [aMulti2.parts[1].id]: { enabled: false },
+      [aMulti2.parts[2].id]: { enabled: true },
+    });
+    expect(pass2.affectedTextCount).toBe(1);
+    expect(pass2.doc.customProperties?.SplitPart_01).toContain('S235');
+    expect(pass2.doc.customProperties?.SplitPart_02).toContain('304L');
+    expect(pass2.doc.customProperties?.SplitPart_03).toContain('Alu 5754');
+
+    // 4. Sol P2: by-block skips blocks with 0 remaining geometry after layer exclusion (no empty INSERT exports!)
+    const emptyBlkDoc = createBlankDocument('AllExcludedBlock', 'mm');
+    emptyBlkDoc.blocks['ONLY_JIG'] = {
+      name: 'ONLY_JIG',
+      basePoint: { x: 0, y: 0 },
+      entities: [
+        {
+          ...makeBaseProps(emptyBlkDoc),
+          id: createId(),
+          layer: 'JIG',
+          type: 'polyline',
+          closed: true,
+          vertices: [
+            { x: 0, y: 0 },
+            { x: 50, y: 0 },
+            { x: 50, y: 50 },
+            { x: 0, y: 50 },
+          ],
+        },
+      ],
+    };
+    emptyBlkDoc.entities.push({
+      ...makeBaseProps(emptyBlkDoc),
+      id: createId(),
+      layer: '0',
+      type: 'insert',
+      blockName: 'ONLY_JIG',
+      position: { x: 0, y: 0 },
+      scaleX: 1,
+      scaleY: 1,
+      rotation: 0,
+    });
+    const exclBlkProf = createDefaultSplitProfile();
+    exclBlkProf.detectionMode = 'by-block';
+    exclBlkProf.excludedLayers = ['JIG'];
+    expect(analyzeSplitParts(emptyBlkDoc, exclBlkProf).parts.length).toBe(0);
+
+    // 5. Opus P2-1 + Neon P2-2: Polynomial & optional-quantifier ReDoS patterns rejected, while all 4 UI placeholders pass!
+    expect(compileSafeUserRegex('\\d*\\d*\\d*\\d*!').regex).toBeNull();
+    expect(compileSafeUserRegex('[\\s\\S]*[\\s\\S]*[\\s\\S]*[\\s\\S]*!').regex).toBeNull();
+    expect(compileSafeUserRegex(`${'a?'.repeat(35)}${'a'.repeat(35)}`).regex).toBeNull();
+    for (const placeholder of [
+      'Pos\\s*(\\d+)',
+      '(S235|304L?|Alu\\s*\\d+)',
+      '(\\d+(?:[.,]\\d+)?\\s*mm)',
+      '(\\d+)\\s*(?:stk|x|pcs)',
+    ]) {
+      const compiled = compileSafeUserRegex(placeholder);
+      expect(compiled.error).toBeNull();
+      expect(compiled.regex).not.toBeNull();
+    }
+  });
+
+  // =========================================================================
+  // Round 5 Regression Suite
+  // =========================================================================
+
+  it('keeps offset-cutout plates & thin gaskets intact, preserves cross-session/scoped SplitPart_NN summaries, blocks cubic ReDoS, filters nested excluded blocks, and suggests frames for small A3 blanks', () => {
+    const profile = createDefaultSplitProfile();
+
+    // 1. Sol P1-1: 220x120 plate with offset 202x97 cutout containing 2 blanks -> plate outline MUST stay kept by default!
+    const offsetPlate = createBlankDocument('OffsetCutoutPlate', 'mm');
+    addRect(offsetPlate, 0, 0, 220, 120);
+    addRect(offsetPlate, 12, 18, 202, 97); // offset cutout (margins: L=12, R=6, B=18, T=5)
+    addRect(offsetPlate, 30, 35, 50, 40);
+    addRect(offsetPlate, 110, 35, 50, 40);
+    const offsetRes = analyzeSplitParts(offsetPlate, profile);
+    expect(offsetRes.frames.filter((f) => f.ignored).length).toBe(0);
+    expect(offsetRes.parts.some((p) => Math.abs(p.width - 220) < 1 && Math.abs(p.height - 120) < 1)).toBe(true);
+
+    // 1b. Opus P2-b: Thin symmetric 200x120 gasket (180x100 cutout, ratio=0.75 < 0.85) with 2 nested blanks -> kept by default!
+    const gasketDoc = createBlankDocument('ThinGasket', 'mm');
+    addRect(gasketDoc, 0, 0, 200, 120);
+    addRect(gasketDoc, 10, 10, 180, 100);
+    addRect(gasketDoc, 30, 30, 50, 40);
+    addRect(gasketDoc, 110, 30, 50, 40);
+    const gasketRes = analyzeSplitParts(gasketDoc, profile);
+    expect(gasketRes.frames.filter((f) => f.ignored).length).toBe(0);
+    expect(gasketRes.parts.some((p) => Math.abs(p.width - 200) < 1 && Math.abs(p.height - 120) < 1)).toBe(true);
+
+    // 2. Sol P1-2 + Opus P2-a + Neon P2-1: Cross-session Pass 2 cleanup (both full-doc AND selection-scoped!) MUST preserve SplitPart_01!
+    const twoPartDoc = createBlankDocument('CrossSessionCleanup', 'mm');
+    const r1 = addRect(twoPartDoc, 0, 0, 60, 40);
+    addText(twoPartDoc, 5, -12, 'Pos 1 - S235 5mm - 2 stk');
+    const r2 = addRect(twoPartDoc, 120, 0, 60, 40);
+    addText(twoPartDoc, 125, -12, 'Pos 2 - 304L 3mm - 4 stk');
+
+    const a1 = analyzeSplitParts(twoPartDoc, profile);
+    // Pass 1: clean ONLY Part 1
+    const p1Clean = applySplitTextCleanupToDocument(twoPartDoc, a1, profile, {
+      [a1.parts[1].id]: { enabled: false },
+    });
+    expect(p1Clean.doc.customProperties?.SplitPart_01).toContain('S235');
+
+    // Pass 2A (reopened dialog, BOTH parts enabled, Part 1 has 0 remaining text): SplitPart_01 MUST NOT be overwritten with "Part_01 · 1x"!
+    const a2Full = analyzeSplitParts(p1Clean.doc, profile);
+    const p2Full = applySplitTextCleanupToDocument(p1Clean.doc, a2Full, profile);
+    expect(p2Full.doc.customProperties?.SplitPart_01).toContain('S235');
+    expect(p2Full.doc.customProperties?.SplitPart_02).toContain('304L');
+
+    // Pass 2B (selection-scoped to ONLY Part 2, so analysis has 1 part): SplitPart_01 MUST survive AND Part 2 gets SplitPart_02!
+    const a2Scoped = analyzeSplitParts(p1Clean.doc, profile, { entityIds: [r2] });
+    expect(a2Scoped.parts.length).toBe(1);
+    const p2Scoped = applySplitTextCleanupToDocument(p1Clean.doc, a2Scoped, profile);
+    expect(p2Scoped.doc.customProperties?.SplitPart_01).toContain('S235');
+    expect(p2Scoped.doc.customProperties?.SplitPart_02).toContain('304L');
+    void r1;
+
+    // 3. Opus P1: All 4 cubic/polynomial overlapping-quantifier ReDoS patterns rejected cleanly
+    for (const evil of [
+      '\\d*[0-9]*\\d*x',
+      '\\d+\\w*\\d+x',
+      '\\d{0,170}\\d{0,170}\\d{0,170}x',
+      '.{0,200}.{0,200}.{0,200}x',
+    ]) {
+      const res = compileSafeUserRegex(evil);
+      expect(res.regex).toBeNull();
+      expect(res.error).toBeTruthy();
+    }
+
+    // 4. Sol P2-1: Nested INSERT on excluded layer JIG whose inner geometry is on CUT -> 0 parts in by-block mode (no empty INSERT!)
+    const nestedExclDoc = createBlankDocument('NestedExcludedBlock', 'mm');
+    nestedExclDoc.blocks['CHILD_CUT'] = {
+      name: 'CHILD_CUT',
+      basePoint: { x: 0, y: 0 },
+      entities: [
+        {
+          ...makeBaseProps(nestedExclDoc),
+          id: createId(),
+          layer: 'CUT',
+          type: 'polyline',
+          closed: true,
+          vertices: [
+            { x: 0, y: 0 },
+            { x: 40, y: 0 },
+            { x: 40, y: 40 },
+            { x: 0, y: 40 },
+          ],
+        },
+      ],
+    };
+    nestedExclDoc.blocks['PARENT_BLK'] = {
+      name: 'PARENT_BLK',
+      basePoint: { x: 0, y: 0 },
+      entities: [
+        {
+          ...makeBaseProps(nestedExclDoc),
+          id: createId(),
+          layer: 'JIG',
+          type: 'insert',
+          blockName: 'CHILD_CUT',
+          position: { x: 0, y: 0 },
+          scaleX: 1,
+          scaleY: 1,
+          rotation: 0,
+        },
+      ],
+    };
+    nestedExclDoc.entities.push({
+      ...makeBaseProps(nestedExclDoc),
+      id: createId(),
+      layer: '0',
+      type: 'insert',
+      blockName: 'PARENT_BLK',
+      position: { x: 0, y: 0 },
+      scaleX: 1,
+      scaleY: 1,
+      rotation: 0,
+    });
+    const nestedExclProf = createDefaultSplitProfile();
+    nestedExclProf.detectionMode = 'by-block';
+    nestedExclProf.excludedLayers = ['JIG'];
+    expect(analyzeSplitParts(nestedExclDoc, nestedExclProf).parts.length).toBe(0);
+
+    // 5. Sol P2-3 + Neon P2-2: A3 outline with two small plain unlabelled 45x45 blanks surfaces opt-in sparse-layout frame
+    const smallBlanksA3 = createBlankDocument('SmallUnlabelledA3', 'mm');
+    addRect(smallBlanksA3, 0, 0, 420, 297);
+    addRect(smallBlanksA3, 40, 60, 45, 45);
+    addRect(smallBlanksA3, 160, 60, 45, 45);
+    const smallA3Res = analyzeSplitParts(smallBlanksA3, profile);
+    expect(smallA3Res.frames.length).toBe(1);
+    expect(smallA3Res.frames[0].autoSuggested).toBe(true);
+    expect(smallA3Res.frames[0].ignored).toBe(false);
+    expect(smallA3Res.frames[0].reasonCode).toBe('sparse-layout');
+  });
+
+  // =========================================================================
+  // Round 6 Regression Suite
+  // =========================================================================
+
+  it('protects thin gaskets & triple wrappers, prevents multi-part scoped cleanup overwrites & neighbour label theft, preserves dynamic block visibilityStates, and eliminates cubic ReDoS while allowing Pos\\s*[:=]?\\s*(\\w+)', () => {
+    const profile = createDefaultSplitProfile();
+
+    // 1. Sol P1-2 + Neon P2-2: Thin 200x120 gasket (190x110 cutout) AND triple-nested offset wrapper stay kept by default!
+    const thinGasket = createBlankDocument('UltraThinGasket', 'mm');
+    addRect(thinGasket, 0, 0, 200, 120);
+    addRect(thinGasket, 5, 5, 190, 110);
+    addRect(thinGasket, 25, 25, 40, 30);
+    addRect(thinGasket, 110, 25, 40, 30);
+    const tgRes = analyzeSplitParts(thinGasket, profile);
+    expect(tgRes.frames.filter((f) => f.ignored).length).toBe(0);
+    expect(tgRes.parts.some((p) => Math.abs(p.width - 200) < 1 && Math.abs(p.height - 120) < 1)).toBe(true);
+
+    const tripleDoc = createBlankDocument('TripleNestedGaskets', 'mm');
+    addRect(tripleDoc, -20, -10, 250, 150);
+    addRect(tripleDoc, 0, 0, 200, 120);
+    addRect(tripleDoc, 5, 5, 190, 110);
+    addRect(tripleDoc, 25, 25, 40, 30);
+    addRect(tripleDoc, 110, 25, 40, 30);
+    const triRes = analyzeSplitParts(tripleDoc, profile);
+    expect(triRes.frames.filter((f) => f.ignored).length).toBe(0);
+
+    // 2. Opus P1-A + Opus P1-B + Sol P1-1: 4-part sheet at 120mm pitch ->
+    //    Pass 1 cleans Parts 1-2, Pass 2 selection-scoped to Parts 3-4 (+ their labels):
+    //    - NEVER steals or deletes unselected Part 2's label (tested on a fresh copy too!)
+    //    - Allocates SplitPart_03 & SplitPart_04 without overwriting SplitPart_01 & SplitPart_02!
+    const sheet4 = createBlankDocument('FourPartSheet', 'mm');
+    const pIds: string[] = [];
+    const tIds: string[] = [];
+    const specs = [
+      'Pos 1 - S235 5mm - 2 stk',
+      'Pos 2 - 304L 3mm - 4 stk',
+      'Pos 3 - Alu 5754 2mm - 6 stk',
+      'Pos 4 - S355 8mm - 1 stk',
+    ];
+    for (let i = 0; i < 4; i++) {
+      pIds.push(addRect(sheet4, i * 120, 0, 60, 40));
+      tIds.push(addText(sheet4, i * 120 + 2, -14, specs[i]));
+    }
+
+    // 2a. Neighbour protection: selecting ONLY Parts 3 & 4 + their labels must NOT steal unselected Part 2's label!
+    const scoped34Only = analyzeSplitParts(sheet4, profile, {
+      entityIds: [pIds[2], pIds[3], tIds[2], tIds[3]],
+    });
+    expect(scoped34Only.parts.length).toBe(2);
+    expect(scoped34Only.parts.every((p) => !p.parsed.rawCombined.includes('304L'))).toBe(true);
+    const cleaned34 = applySplitTextCleanupToDocument(sheet4, scoped34Only, profile);
+    expect(cleaned34.doc.entities.some((e) => e.id === tIds[1])).toBe(true); // Part 2's label survived!
+
+    // 2b. Multi-part selection-scoped Pass 2 preserves Pass 1 SplitPart_01 & SplitPart_02!
+    const full4 = analyzeSplitParts(sheet4, profile);
+    const pass1Of4 = applySplitTextCleanupToDocument(sheet4, full4, profile, {
+      [full4.parts[2].id]: { enabled: false },
+      [full4.parts[3].id]: { enabled: false },
+    });
+    expect(pass1Of4.doc.customProperties?.SplitPart_01).toContain('S235');
+    expect(pass1Of4.doc.customProperties?.SplitPart_02).toContain('304L');
+
+    const scopedPass2 = analyzeSplitParts(pass1Of4.doc, profile, {
+      entityIds: [pIds[2], pIds[3], tIds[2], tIds[3]],
+    });
+    const pass2Of4 = applySplitTextCleanupToDocument(pass1Of4.doc, scopedPass2, profile);
+    expect(pass2Of4.doc.customProperties?.SplitPart_01).toContain('S235');
+    expect(pass2Of4.doc.customProperties?.SplitPart_02).toContain('304L');
+    expect(pass2Of4.doc.customProperties?.SplitPart_03).toContain('Alu 5754');
+    expect(pass2Of4.doc.customProperties?.SplitPart_04).toContain('S355');
+
+    // 2c. Two successive single-part selection-scoped passes preserve BOTH parts!
+    const sc1 = analyzeSplitParts(sheet4, profile, { entityIds: [pIds[0], tIds[0]] });
+    const scClean1 = applySplitTextCleanupToDocument(sheet4, sc1, profile);
+    const sc2 = analyzeSplitParts(scClean1.doc, profile, { entityIds: [pIds[1], tIds[1]] });
+    const scClean2 = applySplitTextCleanupToDocument(scClean1.doc, sc2, profile);
+    expect(scClean2.doc.customProperties?.SplitPart_01).toContain('S235');
+    expect(scClean2.doc.customProperties?.SplitPart_02).toContain('304L');
+
+    // 3. Sol P1-3: Dynamic block visibilityStates keep the ACTIVE 40x40 variant (NOT inactive 70x70!) when index 0 is on excluded JIG layer,
+    //    AND nested INSERT on excluded JIG returns 0 parts in DEFAULT mode too!
+    const dynDoc = createBlankDocument('DynVisBlock', 'mm');
+    dynDoc.blocks['DYN_PART'] = {
+      name: 'DYN_PART',
+      basePoint: { x: 0, y: 0 },
+      dynamicParams: [
+        {
+          id: 'vis1',
+          kind: 'visibility',
+          name: 'Variant',
+          position: { x: 0, y: 0 },
+          states: {
+            Small: [0, 1],
+            Large: [0, 2],
+          },
+        },
+      ],
+      entities: [
+        // idx 0: excluded JIG rectangle
+        {
+          ...makeBaseProps(dynDoc),
+          id: createId(),
+          layer: 'JIG',
+          type: 'polyline',
+          closed: true,
+          vertices: [
+            { x: -10, y: -10 },
+            { x: 100, y: -10 },
+            { x: 100, y: 100 },
+            { x: -10, y: 100 },
+          ],
+        },
+        // idx 1: active Small 40x40 variant
+        {
+          ...makeBaseProps(dynDoc),
+          id: createId(),
+          layer: 'CUT',
+          type: 'polyline',
+          closed: true,
+          vertices: [
+            { x: 0, y: 0 },
+            { x: 40, y: 0 },
+            { x: 40, y: 40 },
+            { x: 0, y: 40 },
+          ],
+        },
+        // idx 2: inactive Large 70x70 variant
+        {
+          ...makeBaseProps(dynDoc),
+          id: createId(),
+          layer: 'CUT',
+          type: 'polyline',
+          closed: true,
+          vertices: [
+            { x: 0, y: 0 },
+            { x: 70, y: 0 },
+            { x: 70, y: 70 },
+            { x: 0, y: 70 },
+          ],
+        },
+      ],
+    };
+    dynDoc.entities.push({
+      ...makeBaseProps(dynDoc),
+      id: createId(),
+      layer: '0',
+      type: 'insert',
+      blockName: 'DYN_PART',
+      position: { x: 0, y: 0 },
+      scaleX: 1,
+      scaleY: 1,
+      rotation: 0,
+      dynamicValues: { visibilityState: 'Small' },
+    });
+
+    for (const mode of ['contours-and-proximity', 'by-block'] as const) {
+      const pDyn = createDefaultSplitProfile();
+      pDyn.detectionMode = mode;
+      pDyn.excludedLayers = ['JIG'];
+      const aDyn = analyzeSplitParts(dynDoc, pDyn);
+      expect(aDyn.parts.length).toBe(1);
+      expect(aDyn.parts[0].width).toBeCloseTo(40, 1);
+      expect(aDyn.parts[0].height).toBeCloseTo(40, 1);
+      const rDyn = resolveSplitPartsForExport(dynDoc, aDyn, pDyn);
+      const outDyn = buildSplitPartDocument(dynDoc, rDyn[0], pDyn);
+      const outBb = entityBBox(outDyn.entities[0], outDyn);
+      expect(outBb.maxX - outBb.minX).toBeCloseTo(40, 1);
+      expect(outBb.maxY - outBb.minY).toBeCloseTo(40, 1);
+    }
+
+    // Default mode (contours-and-proximity) with nested INSERT on excluded layer JIG -> 0 parts (no empty INSERT!)
+    const nestedDefDoc = createBlankDocument('NestedExcludedDefault', 'mm');
+    nestedDefDoc.blocks['C_CUT'] = {
+      name: 'C_CUT',
+      basePoint: { x: 0, y: 0 },
+      entities: [
+        {
+          ...makeBaseProps(nestedDefDoc),
+          id: createId(),
+          layer: 'CUT',
+          type: 'polyline',
+          closed: true,
+          vertices: [
+            { x: 0, y: 0 },
+            { x: 40, y: 0 },
+            { x: 40, y: 40 },
+            { x: 0, y: 40 },
+          ],
+        },
+      ],
+    };
+    nestedDefDoc.blocks['P_BLK'] = {
+      name: 'P_BLK',
+      basePoint: { x: 0, y: 0 },
+      entities: [
+        {
+          ...makeBaseProps(nestedDefDoc),
+          id: createId(),
+          layer: 'JIG',
+          type: 'insert',
+          blockName: 'C_CUT',
+          position: { x: 0, y: 0 },
+          scaleX: 1,
+          scaleY: 1,
+          rotation: 0,
+        },
+      ],
+    };
+    nestedDefDoc.entities.push({
+      ...makeBaseProps(nestedDefDoc),
+      id: createId(),
+      layer: '0',
+      type: 'insert',
+      blockName: 'P_BLK',
+      position: { x: 0, y: 0 },
+      scaleX: 1,
+      scaleY: 1,
+      rotation: 0,
+    });
+    const defExclProf = createDefaultSplitProfile();
+    defExclProf.excludedLayers = ['JIG'];
+    expect(analyzeSplitParts(nestedDefDoc, defExclProf).parts.length).toBe(0);
+
+    // 4. Opus P2-1 + P2-2 + Neon P2-3: All cubic literal-separator bypasses blocked, while Pos\s*[:=]?\s*(\w+) compiles!
+    for (const cubic of [
+      '\\d+1\\d+1\\d+x',
+      '\\d{1,64}1\\d{1,64}1\\d{1,64}x',
+      '.{0,64}a.{0,64}a.{0,64}x',
+      '.*a.*a.{1,64}x',
+      '[a-z]+a[a-z]+a[a-z]+x',
+      '.{0,64}..{0,64}..{0,64}x',
+    ]) {
+      expect(compileSafeUserRegex(cubic).regex).toBeNull();
+    }
+    const commonLabelRegex = compileSafeUserRegex('Pos\\s*[:=]?\\s*(\\w+)');
+    expect(commonLabelRegex.error).toBeNull();
+    expect(commonLabelRegex.regex?.exec('Pos: A12')?.[1]).toBe('A12');
+  });
+
+  // =========================================================================
+  // Round 7 Regression Suite
+  // =========================================================================
+
+  it('never cascades BORDER auto-ignore into a CUT plate, blocks stacked-text neighbour theft, preserves extra properties in SplitPart_NN summaries, supports 1-click double-border opt-in when auto-ignore is off, and keeps noun-first labels inside enclosing frames', () => {
+    const profile = createDefaultSplitProfile();
+
+    // 1. Sol P1-1: Explicit BORDER (220x140) wrapping a CUT plate (200x120) with two 40x40 cutouts ->
+    //    peels ONLY the BORDER and PRESERVES the 200x120 CUT plate as 1 part with 2 holes!
+    const borderPlate = createBlankDocument('BorderAroundCutPlate', 'mm');
+    addRect(borderPlate, -10, -10, 220, 140, 'BORDER');
+    addRect(borderPlate, 0, 0, 200, 120, 'CUT');
+    addRect(borderPlate, 25, 40, 40, 40, 'CUT');
+    addRect(borderPlate, 135, 40, 40, 40, 'CUT');
+    const bpRes = analyzeSplitParts(borderPlate, profile);
+    expect(bpRes.parts.length).toBe(1);
+    expect(bpRes.parts[0].width).toBeCloseTo(200, 1);
+    expect(bpRes.parts[0].height).toBeCloseTo(120, 1);
+    expect(bpRes.parts[0].holeCount).toBe(2);
+
+    // 2. Opus P1-1 + Sol P1-2: Vertically stacked neighbours -> selecting Part 3 + its stacked labels
+    //    MUST NOT steal or delete unselected neighbour Part 2's label via Step 4 stacked propagation!
+    const vertDoc = createBlankDocument('VerticalStackedNeighbours', 'mm');
+    const p3Id = addRect(vertDoc, 0, 0, 60, 40);
+    const p3Lbl1 = addText(vertDoc, 2, 46, 'Pos 3');
+    const p3Lbl2 = addText(vertDoc, 2, 57, 'S235 5mm 2 stk');
+    addRect(vertDoc, 0, 100, 60, 40); // unselected Part 2 above
+    const p2Lbl = addText(vertDoc, 2, 70, 'Pos 2 - 304L 3mm - 4 stk');
+
+    const vScoped = analyzeSplitParts(vertDoc, profile, {
+      entityIds: [p3Id, p3Lbl1, p3Lbl2],
+    });
+    expect(vScoped.parts.length).toBe(1);
+    expect(vScoped.parts[0].parsed.partName).toBe('3');
+    expect(vScoped.parts[0].parsed.material).toBe('S235');
+    expect(vScoped.parts[0].parsed.rawCombined).not.toContain('304L');
+    const vCleaned = applySplitTextCleanupToDocument(vertDoc, vScoped, profile);
+    expect(vCleaned.doc.entities.some((e) => e.id === p2Lbl)).toBe(true); // Part 2 label survived!
+
+    // 3. Sol P1-3: Scoped indexed cleanup preserves extra configured properties (e.g. MachineNotes={raw})!
+    const extraPropDoc = createBlankDocument('ExtraPropArchive', 'mm');
+    const ePart = addRect(extraPropDoc, 0, 0, 100, 50);
+    const eTxt = addText(extraPropDoc, 5, -14, 'Pos A, machine on jig R23');
+    const extraProf = createDefaultSplitProfile();
+    extraProf.freeFieldName = 'PartInfo';
+    extraProf.freeFieldTemplate = '{part}';
+    extraProf.extraProperties = [{ key: 'MachineNotes', value: '{raw}' }];
+    const aExtra = analyzeSplitParts(extraPropDoc, extraProf, { entityIds: [ePart, eTxt] });
+    const cExtra = applySplitTextCleanupToDocument(extraPropDoc, aExtra, extraProf);
+    expect(cExtra.affectedTextCount).toBe(1);
+    expect(cExtra.doc.customProperties?.SplitPart_01).toContain('MachineNotes=Pos A, machine on jig R23');
+
+    // 4. Opus P2-1 + Sol P2-1: Manual double-border opt-in peels BOTH borders in 1 click even when ignoreEnclosingFrames=false!
+    const dblManual = createBlankDocument('ManualDoubleBorderOff', 'mm');
+    addRect(dblManual, 0, 0, 440, 240, '0');
+    addRect(dblManual, 10, 10, 420, 220, '0');
+    addRect(dblManual, 30, 40, 100, 80, '0');
+    addCircle(dblManual, 80, 80, 10, '0');
+    addRect(dblManual, 180, 40, 100, 80, '0');
+    addCircle(dblManual, 230, 80, 10, '0');
+    const offProf = createDefaultSplitProfile();
+    offProf.ignoreEnclosingFrames = false;
+    const dmInitial = analyzeSplitParts(dblManual, offProf);
+    expect(dmInitial.frames.length).toBe(1);
+    const dmOpted = analyzeSplitParts(dblManual, offProf, {
+      overrides: { frameIgnoreOverrides: { [dmInitial.frames[0].id]: true } },
+    });
+    expect(dmOpted.frames.length).toBe(2);
+    expect(dmOpted.frames.every((f) => f.ignored)).toBe(true);
+    expect(dmOpted.parts.length).toBe(2);
+
+    // 5. Neon P2: Noun-first selection of a part inside an enclosing sheet border STILL matches its adjacent label!
+    const framedNoun = createBlankDocument('FramedNounFirst', 'mm');
+    addRect(framedNoun, -50, -50, 500, 300, '0'); // unselected outer border on layer 0
+    const fnPart = addRect(framedNoun, 40, 40, 100, 60, '0');
+    addText(framedNoun, 45, 22, 'Pos 77 - S355 6mm - 3 stk'); // unselected label right under part
+    const fnRes = analyzeSplitParts(framedNoun, profile, { entityIds: [fnPart] });
+    expect(fnRes.parts.length).toBe(1);
+    expect(fnRes.parts[0].parsed.partName).toBe('77');
+    expect(fnRes.parts[0].parsed.material).toBe('S355');
+  });
+
+  // =========================================================================
+  // Round 8 Regression Suite
+  // =========================================================================
+
+  it('handles mixed-layer double borders (BORDER/0 and 0/BORDER), isolates nested part selection from enclosing plate labels, chains 4-LINE borders in noun-first mode, preserves Material={raw} in SplitPart_NN, and blocks >16KB cleanup truncation', () => {
+    const profile = createDefaultSplitProfile();
+
+    // 1. Opus P1: Mixed-layer double borders (0/BORDER auto-peels both; BORDER/0 auto-peels BORDER and offers 1-click opt-in chip for inner 0!)
+    const zeroOverBorder = createBlankDocument('ZeroOverBorder', 'mm');
+    addRect(zeroOverBorder, -60, -60, 520, 320, '0');
+    addRect(zeroOverBorder, -50, -50, 500, 300, 'BORDER');
+    addRect(zeroOverBorder, 0, 0, 120, 100);
+    addCircle(zeroOverBorder, 20, 20, 6);
+    addText(zeroOverBorder, 10, -18, 'Plade_A S235 8mm 2 stk');
+    addRect(zeroOverBorder, 200, 0, 120, 100);
+    addCircle(zeroOverBorder, 260, 50, 15);
+    addText(zeroOverBorder, 210, -18, 'Plade_B 304 4mm 6 stk');
+    const zbRes = analyzeSplitParts(zeroOverBorder, profile);
+    expect(zbRes.frames.length).toBe(2);
+    expect(zbRes.frames.every((f) => f.ignored)).toBe(true);
+    expect(zbRes.parts.length).toBe(2);
+
+    const borderOverZero = createBlankDocument('BorderOverZero', 'mm');
+    addRect(borderOverZero, -60, -60, 520, 320, 'BORDER');
+    addRect(borderOverZero, -50, -50, 500, 300, '0');
+    addRect(borderOverZero, 0, 0, 120, 100);
+    addCircle(borderOverZero, 20, 20, 6);
+    addText(borderOverZero, 10, -18, 'Plade_A S235 8mm 2 stk');
+    addRect(borderOverZero, 200, 0, 120, 100);
+    addCircle(borderOverZero, 260, 50, 15);
+    addText(borderOverZero, 210, -18, 'Plade_B 304 4mm 6 stk');
+    const bzRes = analyzeSplitParts(borderOverZero, profile);
+    expect(bzRes.frames.length).toBe(2);
+    const innerChip = bzRes.frames.find((f) => f.autoSuggested && !f.ignored);
+    expect(innerChip).toBeDefined();
+    const bzOpted = analyzeSplitParts(borderOverZero, profile, {
+      overrides: { frameIgnoreOverrides: { [innerChip!.id]: true } },
+    });
+    expect(bzOpted.parts.length).toBe(2);
+
+    // 2. Sol P1-1: Selecting ONLY a nested 40x40 part inside a 240x240 CUT plate's 80x80 cutout
+    //    MUST NOT steal or delete the outer plate's `Pos O` label!
+    const nestedCutDoc = createBlankDocument('NestedPartInCutPlate', 'mm');
+    addRect(nestedCutDoc, 0, 0, 240, 240, 'CUT');
+    addRect(nestedCutDoc, 80, 80, 80, 80, 'CUT');
+    const outerLbl = addText(nestedCutDoc, 15, 25, 'Pos O - S235 8mm - 1 stk');
+    const innerPartId = addRect(nestedCutDoc, 100, 100, 40, 40, 'CUT');
+    addText(nestedCutDoc, 102, 86, 'Pos I - 304L 3mm - 2 stk');
+
+    const nestedScoped = analyzeSplitParts(nestedCutDoc, profile, { entityIds: [innerPartId] });
+    expect(nestedScoped.parts.length).toBe(1);
+    expect(nestedScoped.parts[0].parsed.partName).toBe('I');
+    expect(nestedScoped.parts[0].parsed.rawCombined).not.toContain('Pos O');
+    const nestedCleaned = applySplitTextCleanupToDocument(nestedCutDoc, nestedScoped, profile);
+    expect(nestedCleaned.doc.entities.some((e) => e.id === outerLbl)).toBe(true); // Outer plate label survived!
+
+    // 3. Opus P2 + Sol P2: A sheet border drawn as 4 separate LINEs on layer 0 chains cleanly and does NOT block noun-first labels!
+    const lineBorderDoc = createBlankDocument('FourLineBorderNounFirst', 'mm');
+    const addLine = (x1: number, y1: number, x2: number, y2: number) =>
+      lineBorderDoc.entities.push({
+        ...makeBaseProps(lineBorderDoc),
+        id: createId(),
+        layer: '0',
+        type: 'line',
+        p1: { x: x1, y: y1 },
+        p2: { x: x2, y: y2 },
+      });
+    addLine(0, 0, 500, 0);
+    addLine(500, 0, 500, 300);
+    addLine(500, 300, 0, 300);
+    addLine(0, 300, 0, 0);
+    const lbPart = addRect(lineBorderDoc, 40, 30, 100, 60);
+    // Label sits 18mm below part (y=4..12) and only 4mm above the bottom border LINE (y=0)!
+    addText(lineBorderDoc, 45, 4, 'Pos 77 - S355 6mm - 3 stk');
+    const lbRes = analyzeSplitParts(lineBorderDoc, profile, { entityIds: [lbPart] });
+    expect(lbRes.parts.length).toBe(1);
+    expect(lbRes.parts[0].parsed.partName).toBe('77');
+
+    // 4. Sol P1-2: Extra property mapped to `Material={raw}` is preserved in SplitPart_01, AND >16KB summary blocks cleanup before deleting text!
+    const matRawDoc = createBlankDocument('ExtraMaterialRaw', 'mm');
+    const mpId = addRect(matRawDoc, 0, 0, 100, 50);
+    const mtId = addText(matRawDoc, 5, -14, 'Pos A, machine on jig R23');
+    const matRawProf = createDefaultSplitProfile();
+    matRawProf.freeFieldName = 'PartInfo';
+    matRawProf.freeFieldTemplate = '{part}';
+    matRawProf.extraProperties = [{ key: 'Material', value: '{raw}' }];
+    const aMatRaw = analyzeSplitParts(matRawDoc, matRawProf, { entityIds: [mpId, mtId] });
+    const cMatRaw = applySplitTextCleanupToDocument(matRawDoc, aMatRaw, matRawProf);
+    expect(cMatRaw.affectedTextCount).toBe(1);
+    expect(cMatRaw.doc.customProperties?.SplitPart_01).toContain('Material=Pos A, machine on jig R23');
+
+    // >16KB summary guard refuses deletion rather than silently truncating!
+    const hugeDoc = createBlankDocument('HugeSummary', 'mm');
+    const hpId = addRect(hugeDoc, 0, 0, 100, 50);
+    const htId = addText(hugeDoc, 5, -14, 'X'.repeat(CUSTOM_PROPERTY_MAX_VALUE_LEN + 50));
+    const aHuge = analyzeSplitParts(hugeDoc, profile, { entityIds: [hpId, htId] });
+    const cHuge = applySplitTextCleanupToDocument(hugeDoc, aHuge, profile);
+    expect(cHuge.blockedByPropertyLimit).toBe(true);
+    expect(cHuge.propertyLimitReason).toBe('length');
+    expect(cHuge.affectedTextCount).toBe(0);
+    expect(cHuge.doc.entities.some((e) => e.id === htId)).toBe(true);
+  });
+
+  it('Round 9: circular cutout polygon barrier, unscoped >16KB guard, PartSize={raw} override & manual single-child safety', () => {
+    const profile = createDefaultSplitProfile();
+
+    // 1. Opus + Sol P1: Circular cutout barrier uses exact polygon check so a plate label in the circle bbox corner is NOT stolen/deleted!
+    const circDoc = createBlankDocument('CircularCutoutBarrier', 'mm');
+    addRect(circDoc, 0, 0, 300, 200, 'CUT'); // Outer unselected plate
+    addCircle(circDoc, 150, 100, 60, 'CUT'); // Circular cutout
+    const innerPartId = addRect(circDoc, 125, 75, 50, 50, 'CUT');
+    const ownLabelId = addText(circDoc, 132, 60, 'Pos 9 - OWN'); // inside circle (150,100) r=60
+    const plateLabelId = addText(circDoc, 92, 44, 'Pos 5 - PLATE'); // inside circle bbox [90..210, 40..160] but OUTSIDE circle!
+    const circRes = analyzeSplitParts(circDoc, profile, { entityIds: [innerPartId] });
+    expect(circRes.parts.length).toBe(1);
+    expect(circRes.parts[0].textIds).toEqual([ownLabelId]);
+    expect(circRes.parts[0].textIds).not.toContain(plateLabelId);
+    const circClean = applySplitTextCleanupToDocument(circDoc, circRes, profile);
+    expect(circClean.affectedTextCount).toBe(1);
+    expect(circClean.doc.entities.some((e) => e.id === ownLabelId)).toBe(false);
+    expect(circClean.doc.entities.some((e) => e.id === plateLabelId)).toBe(true);
+
+    // 2. Neon + Opus + Sol P1: Unscoped single-part >16KB property guard blocks cleanup BEFORE sanitizeCustomProperties truncates!
+    const singleHugeDoc = createBlankDocument('SingleHugeUnscoped', 'mm');
+    addRect(singleHugeDoc, 0, 0, 100, 50);
+    const singleHugeTxtId = addText(singleHugeDoc, 5, -14, 'X'.repeat(CUSTOM_PROPERTY_MAX_VALUE_LEN + 50));
+    const singleHugeRes = analyzeSplitParts(singleHugeDoc, profile);
+    expect(singleHugeRes.parts.length).toBe(1);
+    const singleHugeResolved = resolveSplitPartsForExport(singleHugeDoc, singleHugeRes, profile);
+    expect(singleHugeResolved[0].propertyLimitViolation).toBe('length');
+    const singleHugePreview = countSplitCleanupTargets(singleHugeDoc, singleHugeResolved, false);
+    expect(singleHugePreview.blockedByPropertyLimit).toBe(true);
+    expect(singleHugePreview.propertyLimitReason).toBe('length');
+    expect(singleHugePreview.affectedTextCount).toBe(0);
+    const singleHugeClean = applySplitTextCleanupToDocument(singleHugeDoc, singleHugeRes, profile);
+    expect(singleHugeClean.blockedByPropertyLimit).toBe(true);
+    expect(singleHugeClean.propertyLimitReason).toBe('length');
+    expect(singleHugeClean.affectedTextCount).toBe(0);
+    expect(singleHugeClean.doc.entities.some((e) => e.id === singleHugeTxtId)).toBe(true);
+
+    // 3. Sol P1: Extra property overriding `PartSize={raw}` is preserved in SplitPart_01 summary (not silently dropped)!
+    const sizeRawDoc = createBlankDocument('ExtraPartSizeRaw', 'mm');
+    const spId = addRect(sizeRawDoc, 0, 0, 100, 50);
+    const stId = addText(sizeRawDoc, 5, -14, 'Pos A, machine on jig R23');
+    const sizeRawProf = createDefaultSplitProfile();
+    sizeRawProf.freeFieldName = 'PartInfo';
+    sizeRawProf.freeFieldTemplate = '{part}';
+    sizeRawProf.extraProperties = [{ key: 'PartSize', value: '{raw}' }];
+    const aSizeRaw = analyzeSplitParts(sizeRawDoc, sizeRawProf, { entityIds: [spId, stId] });
+    const cSizeRaw = applySplitTextCleanupToDocument(sizeRawDoc, aSizeRaw, sizeRawProf);
+    expect(cSizeRaw.affectedTextCount).toBe(1);
+    expect(cSizeRaw.doc.customProperties?.SplitPart_01).toContain('PartSize=Pos A, machine on jig R23');
+
+    // 4. Opus P2: Manually ignoring a single-child non-frame wrapper does NOT inherit-peel an inner CUT plate with cutouts!
+    const manualDoc = createBlankDocument('ManualSingleChild', 'mm');
+    const outerWrapId = addRect(manualDoc, 0, 0, 260, 180, 'CUT');
+    const innerPlateId = addRect(manualDoc, 30, 30, 200, 120, 'CUT');
+    addRect(manualDoc, 50, 50, 40, 40, 'CUT');
+    addRect(manualDoc, 130, 50, 40, 40, 'CUT');
+    const manualRes = analyzeSplitParts(manualDoc, profile, {
+      overrides: { frameIgnoreOverrides: { [`frame-${outerWrapId}`]: true } },
+    });
+    expect(manualRes.parts.length).toBe(1);
+    expect(manualRes.parts[0].entityIds).toContain(innerPlateId);
+    expect(manualRes.parts[0].holeCount).toBe(2);
+  });
+});

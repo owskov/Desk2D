@@ -56,6 +56,7 @@ import {
   getPdfUnderlayWorldEntities,
   resolveDynamicInsertEntities,
   sampleSplineEntity,
+  sanitizeCustomProperties,
   testWidePolylineInsidePolygons,
   TextStyle,
   transformEntityByMatrix,
@@ -1806,7 +1807,10 @@ export type DxfExportVersion = 'AC1015' | 'AC1024' | 'AC1032';
  * Serialize a `CadDocument` to clean AC1015/AC1024/AC1032 ASCII DXF (compatible with AutoCAD, GNU LibreDWG, LibreCAD, QCAD, Fusion, Inkscape).
  */
 export function writeDxf(doc: CadDocument, options?: { version?: DxfExportVersion }): string {
-  const acadVer: DxfExportVersion = options?.version ?? 'AC1015';
+  const cleanCustomProps = sanitizeCustomProperties(doc.customProperties);
+  const customPropEntries = Object.entries(cleanCustomProps);
+  // $CUSTOMPROPERTYTAG / $CUSTOMPROPERTY were introduced in DXF R2004 (AC1018+); auto-upgrade default AC1015 -> AC1024 when custom properties are present
+  const acadVer: DxfExportVersion = options?.version ?? (customPropEntries.length > 0 ? 'AC1024' : 'AC1015');
   const reservedHandles = new Set<string>();
   const reserveList = (list?: readonly CadEntity[]) => {
     if (!list) return;
@@ -2125,6 +2129,26 @@ export function writeDxf(doc: CadDocument, options?: { version?: DxfExportVersio
   if (doc.dimStyle.altSuffix) {
     b.pair(9, '$DIMAPOST');
     b.pair(1, `<> ${encodeDxfSpecialChars(doc.dimStyle.altSuffix)}`);
+  }
+  if (customPropEntries.length > 0 && acadVer !== 'AC1015') {
+    const encodeHeaderProp = (raw: string): string =>
+      raw
+        .replace(/\r\n?/g, '\n')
+        .replace(/\\(?=[uUmM]\+[0-9A-Fa-f]{4})/g, '\\U+005C')
+        .replace(/\n/g, '\\U+000A')
+        .replace(/\t/g, '\\U+0009')
+        .replace(/[^\x20-\x7e]/g, (ch) => {
+          const code = ch.charCodeAt(0);
+          return code >= 0x80 && code <= 0xffff
+            ? `\\U+${code.toString(16).toUpperCase().padStart(4, '0')}`
+            : ' ';
+        });
+    for (const [key, val] of customPropEntries) {
+      b.pair(9, '$CUSTOMPROPERTYTAG');
+      b.pair(1, encodeHeaderProp(key));
+      b.pair(9, '$CUSTOMPROPERTY');
+      b.pair(1, encodeHeaderProp(val));
+    }
   }
   b.pair(0, 'ENDSEC');
 
