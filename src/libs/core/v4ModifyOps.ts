@@ -1196,6 +1196,7 @@ export function updateAssociativeArray(
   }
   const sources = ids.map((id) => byId.get(id)!).map(strip);
   const nSrc = sources.length;
+  for (const s of sources) if (s.groupId) foreignGroups.add(s.groupId); // also for inferred (older) originals
   // The stored layout must still regenerate EXACTLY the existing copies — an erased, added, moved or edited copy
   // (or a moved path) would otherwise be silently restored, deleted or overwritten by Update.
   // (An older array reduced to one object is rebuilt from it, as before: nothing is overwritten.)
@@ -1266,8 +1267,9 @@ export function updateAssociativeArray(
         }
       }
       if (movedCenter) {
-        const samePatchCenter = !patch.center || (Math.abs(patch.center.x - oldMeta.center.x) < 1e-9 && Math.abs(patch.center.y - oldMeta.center.y) < 1e-9);
-        meta = { ...meta, center: samePatchCenter ? movedCenter : patch.center! };
+        // The dialog always sends the center the user sees (it starts from the re-fitted one, so typing the old
+        // center back is honoured); callers without a center (CLI) keep the re-fitted one.
+        meta = { ...meta, center: patch.center ?? movedCenter };
       }
     }
     if (problem) {
