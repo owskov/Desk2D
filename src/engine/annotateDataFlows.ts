@@ -17,7 +17,7 @@ import {
 } from '@core/index';
 import { evaluateFieldText } from '@scripting/index';
 import type { ActiveCommandState, CommandActionResult, CommandPreview } from './commandRunner';
-import { annotationLayerFor, createVerbFirstPickState } from './annotatePlacement';
+import { annotationLayerFor, createVerbFirstPickState, unusableLayerMessage } from './annotatePlacement';
 
 // ---------------------------------------------------------------------------------------------
 // TCOUNT
@@ -246,6 +246,8 @@ export function handleWorksheetFilterInput(state: ActiveCommandState, rawInput: 
 
 export function handleWorksheetPoint(state: ActiveCommandState, worldPt: Point2D, doc: CadDocument): CommandActionResult {
   const tbl = buildWorksheetAt(state, doc, worldPt);
+  const blocked = unusableLayerMessage(doc, [tbl.layer], 'WORKSHEET');
+  if (blocked) return { nextState: state, logs: [blocked] };
   return {
     nextState: null,
     docPatch: (d) => ({ ...d, entities: [...d.entities, tbl] }),
@@ -279,7 +281,13 @@ function autoSpaceMovable(doc: CadDocument, onlyIds?: ReadonlySet<string>) {
  */
 export function startDimAutoSpace(doc: CadDocument, selectedIds: ReadonlySet<string> = new Set()): CommandActionResult {
   const picked = new Set([...selectedIds].filter((id) => doc.entities.some((e) => e.id === id && e.type === 'dimension')));
-  if (picked.size > 0) return applyDimAutoSpace(doc, picked);
+  if (picked.size > 0) {
+    const movable = autoSpaceMovable(doc);
+    if (![...picked].some((id) => movable(doc.entities.find((e) => e.id === id)!))) {
+      return { nextState: null, logs: [`DIMAUTOSPACE: The ${picked.size} selected dimension(s) are on locked, hidden or frozen layers — unlock the layer to move them.`] };
+    }
+    return applyDimAutoSpace(doc, picked);
+  }
   const note = selectedIds.size > 0 ? ['DIMAUTOSPACE: The selection has no dimensions — showing the whole drawing instead.'] : [];
   const preview = resolveDimensionCollisions(doc, undefined, autoSpaceMovable(doc));
   if (preview.adjustedCount === 0) {

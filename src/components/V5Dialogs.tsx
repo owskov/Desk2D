@@ -315,19 +315,30 @@ export const V5StudioDialog: React.FC<V5StudioDialogProps> = ({
   const [dlSheetNames, setDlSheetNames] = useState<string[]>(dlDraft.sheets ?? []);
   const [dlSheetName, setDlSheetName] = useState(dlDraft.sheet ?? '');
   const [dlTargetTableId, setDlTargetTableId] = useState('');
+  // Counts files read in this dialog. 0 = nothing uploaded yet (default name / sample rows / pasted text):
+  // then the dialog always starts on "Create New", so it can never overwrite a linked table with sample rows.
+  const [dlUploads, setDlUploads] = useState(0);
+  const [dlLoading, setDlLoading] = useState(false);
   // Re-uploading a linked file updates its table in place — but only when file name AND worksheet identify
   // exactly one table; with several candidates the user picks the target (never overwrite the wrong sheet).
-  const dlLinkMatches = useMemo(
-    () =>
-      existingTables.filter(
-        (t) => t.dataLinkMeta?.sourceName === dlSourceName && (!dlBytes || (t.dataLinkMeta?.sheetName ?? '') === dlSheetName),
-      ),
-    [existingTables, dlSourceName, dlSheetName, dlBytes],
-  );
+  const dlLinkMatches = useMemo(() => {
+    const sameFile = existingTables.filter((t) => t.dataLinkMeta?.sourceName === dlSourceName);
+    return sameFile.filter(
+      (t) =>
+        !dlBytes ||
+        (t.dataLinkMeta?.sheetName ?? '') === dlSheetName ||
+        // Linked before the worksheet was stored: still the table for this file when it is the only one.
+        (!t.dataLinkMeta?.sheetName && sameFile.length === 1),
+    );
+  }, [existingTables, dlSourceName, dlSheetName, dlBytes]);
   useEffect(() => {
-    setDlTargetTableId(dlLinkMatches.length === 1 ? dlLinkMatches[0].id : '');
+    if (dlUploads === 0) return;
+    // Keep a target the user picked if it still matches; otherwise take the single match, or none.
+    setDlTargetTableId((prev) =>
+      dlLinkMatches.some((t) => t.id === prev) ? prev : dlLinkMatches.length === 1 ? dlLinkMatches[0].id : '',
+    );
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [dlSourceName, dlSheetName, dlBytes]);
+  }, [dlUploads, dlSheetName]);
 
   // --- GAP-14: ISO/DIN Standard Parts state ---
   const [partKind, setPartKind] = useState<StandardPartKind>(initialPartKind ?? 'iso4017-bolt');
@@ -410,7 +421,9 @@ export const V5StudioDialog: React.FC<V5StudioDialogProps> = ({
 
   const handleUploadDataLinkFile = async (file: File) => {
     setDlSourceName(file.name);
-    // The target table is matched on file name + worksheet (see the effect below).
+    // The target table is matched on file name + worksheet once the file is read (see the effect above).
+    setDlTargetTableId('');
+    setDlLoading(true);
     try {
       if (file.name.toLowerCase().endsWith('.xlsx')) {
         const buf = new Uint8Array(await file.arrayBuffer());
@@ -423,6 +436,7 @@ export const V5StudioDialog: React.FC<V5StudioDialogProps> = ({
           setStatusMsg(`Excel parse error: ${probe.warnings.join(' ') || 'No readable worksheets found.'}`);
           return;
         }
+        setDlUploads((n) => n + 1);
         setDlBytes(buf);
         setDlSheetNames(sheets);
         setDlSheetName(probe.sheetName ?? sheets[0] ?? '');
@@ -437,11 +451,14 @@ export const V5StudioDialog: React.FC<V5StudioDialogProps> = ({
         setDlSheetNames([]);
         setDlSheetName('');
         setDlText(txt);
+        setDlUploads((n) => n + 1);
         setStatusMsg(`Loaded delimited table ${file.name}.`);
       }
     } catch (err) {
       setDlBytes(null);
       setStatusMsg(`Failed to load ${file.name}: ${err instanceof Error ? err.message : String(err)}`);
+    } finally {
+      setDlLoading(false);
     }
   };
 
@@ -741,7 +758,7 @@ export const V5StudioDialog: React.FC<V5StudioDialogProps> = ({
                       const nextId = e.target.value;
                       setDlTargetTableId(nextId);
                       const tb = existingTables.find((t) => t.id === nextId);
-                      if (tb?.dataLinkMeta?.sheetName && !dlSheetName) {
+                      if (dlBytes && tb?.dataLinkMeta?.sheetName && !dlSheetName) {
                         setDlSheetName(tb.dataLinkMeta.sheetName);
                       }
                     }}
@@ -984,6 +1001,8 @@ export const V5StudioDialog: React.FC<V5StudioDialogProps> = ({
             <button
               type="button"
               className="btn-primary"
+              disabled={dlLoading}
+              title={dlLoading ? 'Reading the file…' : undefined}
               onClick={() => {
                 const res = applyDataLinkToDocument(doc, dlBytes ?? dlText, {
                   sourceName: dlSourceName,

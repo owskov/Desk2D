@@ -89,6 +89,20 @@ export function annotationLayerFor(doc: CadDocument, kind: 'dim' | 'text'): stri
   return doc.layers.find((l) => layerOk(l.name))?.name ?? '0';
 }
 
+/**
+ * Message when new annotation would land on a hidden, frozen or locked layer (only possible when no usable layer
+ * is left: annotationLayerFor falls back to '0'). Callers refuse the commit instead of saving an invisible object.
+ */
+export function unusableLayerMessage(doc: CadDocument, layers: Array<string | undefined>, label: string): string | null {
+  for (const name of layers) {
+    const l = doc.layers.find((x) => x.name === name);
+    if (l && (l.visible === false || l.frozen || l.locked)) {
+      return `${label}: Not placed — layer "${l.name}" is hidden, frozen or locked. Show or unlock a layer (Layers panel), then try again.`;
+    }
+  }
+  return null;
+}
+
 // ---------------------------------------------------------------------------------------------
 // PLACEENTITIES
 // ---------------------------------------------------------------------------------------------
@@ -189,13 +203,10 @@ export function handlePlaceEntitiesPoint(state: ActiveCommandState, worldPt: Poi
   }
   const placed = movedEntities(state, worldPt);
   // Never save an object onto a hidden / frozen / locked layer (e.g. the only layer 0 is hidden).
-  const blocked = placed.map((e) => doc.layers.find((l) => l.name === e.layer)).find((l) => l && (l.visible === false || l.frozen || l.locked));
+  const blocked = unusableLayerMessage(doc, placed.map((e) => e.layer), label);
   if (blocked) {
     const back = cancelPlaceEntities(state);
-    return {
-      ...back,
-      logs: [`${label}: Not placed — layer "${blocked.name}" is hidden, frozen or locked. Show or unlock a layer (Layers panel), then place again.`, ...(back.logs ?? []).slice(1)],
-    };
+    return { ...back, logs: [blocked, ...(back.logs ?? []).slice(1)] };
   }
   const extra: CadEntity[] = [];
   if (leaderMode && state.points[0]) {
@@ -347,6 +358,8 @@ export function handleQdimPoint(state: ActiveCommandState, worldPt: Point2D, doc
   if (dims.length === 0) {
     return { nextState: state, logs: ['QDIM: The picked objects have fewer than 2 distinct positions in this direction — try [Horizontal/Vertical] or pick more objects.'] };
   }
+  const blocked = unusableLayerMessage(doc, [dims[0].layer], 'QDIM');
+  if (blocked) return { nextState: state, logs: [blocked] };
   const orientation = qdimOrientation(state, doc, worldPt);
   return {
     nextState: null,
@@ -608,6 +621,8 @@ export function handleArcTextInput(state: ActiveCommandState, rawInput: string, 
   if (!up || up === 'PLACE') {
     const ent = buildArcText(state, doc);
     if (!ent) return { nextState: null, logs: ['ARCTEXT: The arc no longer exists.'] };
+    const blocked = unusableLayerMessage(doc, [ent.layer], 'ARCTEXT');
+    if (blocked) return { nextState: state, logs: [blocked] };
     return {
       nextState: null,
       docPatch: (d) => ({ ...d, entities: [...d.entities, ent] }),
@@ -633,4 +648,3 @@ export function computeArcTextPreview(state: ActiveCommandState, doc: CadDocumen
   const ent = buildArcText(state, doc);
   return ent ? { entities: [ent], rubberBands: [] } : null;
 }
-

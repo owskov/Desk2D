@@ -509,6 +509,11 @@ async function runWorkflow(ctx, page) {
 
     await clickRibbonTool(page, /^Data Link$/i);
     await page.waitForSelector('.modal-card input[type="file"]', { timeout: 3000 });
+    // Before a file is read, reopening must never target an existing table (sample rows would overwrite it).
+    assert(
+      (await page.locator('.modal-card button.btn-primary', { hasText: /Update Linked Table/i }).count()) === 0,
+      'Data Link reopened on "Update Linked Table" before any file was uploaded',
+    );
     await upload(['ITEM,PART,QTY', '1,BOLT M8,6', '2,NUT M8,6']);
     const updateBtn = page.locator('.modal-card button.btn-primary', { hasText: /Update Linked Table/i });
     await updateBtn.waitFor({ timeout: 3000 });

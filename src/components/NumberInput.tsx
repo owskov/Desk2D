@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useImperativeHandle, useRef, useState } from 'react';
 import {
   acceptNumberKeystroke,
   formatNumberForInput,
@@ -22,9 +22,10 @@ function installInvalidNumberGuard(): void {
     'click',
     (ev) => {
       const target = ev.target as HTMLElement | null;
-      const btn = target?.closest?.('.modal-card .btn-primary, .modal-card [data-commit]');
+      // Primary and secondary action buttons (e.g. INSERT's "Insert Block at X,Y") and anything marked data-commit.
+      const btn = target?.closest?.('.modal-card .btn-primary, .modal-card .btn-secondary, .modal-card [data-commit]');
       // Close / Cancel must always work, even with a malformed field.
-      if (!btn || /^(close|cancel)$/i.test((btn.textContent ?? '').trim())) return;
+      if (!btn || btn.hasAttribute('data-cancel') || /^(close|cancel)\b/i.test((btn.textContent ?? '').trim())) return;
       const bad = btn.closest('.modal-card')?.querySelector<HTMLInputElement>('input[data-number-invalid]');
       if (!bad) return;
       ev.preventDefault();
@@ -79,6 +80,8 @@ export const NumberInput = React.forwardRef<HTMLInputElement, NumberInputProps>(
   // Set when Enter was pressed on an unfinished draft: the stored value is shown again and the field is flagged.
   const [flagged, setFlagged] = useState(false);
   const focusedRef = useRef(false);
+  const inputRef = useRef<HTMLInputElement>(null);
+  useImperativeHandle(ref, () => inputRef.current as HTMLInputElement);
   // Text that can never become a number (not just an unfinished "-" or "0,"): kept visible and flagged.
   const bad = draft.trim() !== '' && parseNumberDraft(draft) === null && !isPartialNumberDraft(draft);
   const invalid = flagged || bad;
@@ -86,6 +89,11 @@ export const NumberInput = React.forwardRef<HTMLInputElement, NumberInputProps>(
   useEffect(() => {
     installInvalidNumberGuard();
   }, []);
+
+  // The guard's "not a number" message must go once the field holds a number again (typing, arrows, parent reset).
+  useEffect(() => {
+    if (!bad) inputRef.current?.setCustomValidity('');
+  }, [bad]);
 
   useEffect(() => {
     // While the user is typing, keep their draft ("-", "0.", "12,", "0" on the way to "0.5") even when the
@@ -103,7 +111,7 @@ export const NumberInput = React.forwardRef<HTMLInputElement, NumberInputProps>(
   return (
     <input
       {...rest}
-      ref={ref}
+      ref={inputRef}
       type="text"
       inputMode="decimal"
       autoComplete="off"
@@ -160,6 +168,7 @@ export const NumberInput = React.forwardRef<HTMLInputElement, NumberInputProps>(
           const base = parseNumberDraft(draft) ?? numeric ?? 0;
           const next = stepNumber(base, toNum(step) ?? 1, e.key === 'ArrowUp' ? 1 : -1, toNum(min), toNum(max));
           setDraft(formatNumberForInput(next));
+          setFlagged(false);
           emit(next);
         }
         onKeyDown?.(e);

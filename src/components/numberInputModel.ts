@@ -51,6 +51,8 @@ export function parseNumberDraft(raw: string): number | null {
 /** True when the draft could still become a number with more typing (keeps "-", "-0.", ",", "1e-" etc.). */
 export function isPartialNumberDraft(raw: string): boolean {
   const s = normalizeNumberDraft(raw);
+  // A complete number that overflows ("1e309") can never become valid by typing more: it is invalid, not unfinished.
+  if (/^[-+]?(\d+\.?\d*|\.\d+)([eE][-+]?\d+)?$/.test(s) && !Number.isFinite(Number(s))) return false;
   return s === '' || /^[-+]?(\d*\.?\d*)([eE][-+]?\d*)?$/.test(s);
 }
 

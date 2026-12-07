@@ -99,3 +99,11 @@ describe('NumberInput model: malformed numbers are not mistaken for unfinished o
     expect(isPartialNumberDraft('0,')).toBe(true);
   });
 });
+
+describe('number overflow (council round 4)', () => {
+  it('"1e309" is invalid, not an unfinished number that silently keeps the old value', () => {
+    expect(parseNumberDraft('1e309')).toBeNull();
+    expect(isPartialNumberDraft('1e309')).toBe(false);
+    expect(isPartialNumberDraft('1e3')).toBe(true);
+  });
+});

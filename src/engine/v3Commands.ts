@@ -79,7 +79,7 @@ import {
   solveConstraintsSafe,
 } from '@parametric/index';
 import type { ActiveCommandState, CommandActionResult, CommandPreview } from './commandRunner';
-import { annotationLayerFor, createDimInspectOptionsState, createQdimPlaceState, createVerbFirstPickState, qdimHasChain } from './annotatePlacement';
+import { annotationLayerFor, createDimInspectOptionsState, createQdimPlaceState, createVerbFirstPickState, qdimHasChain, unusableLayerMessage } from './annotatePlacement';
 
 function entityToClosedLoops(ent: CadEntity): Point2D[][] | null {
   if (ent.type === 'region' || ent.type === 'hatch' || ent.type === 'gradient') {
@@ -1876,6 +1876,8 @@ export function tryHandleV3CommandPoint(
         1e-2,
         state.entityIds?.[0],
       );
+      const blocked = unusableLayerMessage(doc, [dim.layer], 'DIMJOGGED');
+      if (blocked) return { nextState: state, logs: [blocked] };
       return {
         nextState: null,
         docPatch: (d) => ({ ...d, entities: [...d.entities, dim] }),

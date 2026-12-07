@@ -452,3 +452,43 @@ describe('advanced_annotate_gdt council round 3 fixes', () => {
     expect(st.prompt).toMatch(/first of 2 selected/);
   });
 });
+
+describe('advanced_annotate_gdt council round 4 fixes', () => {
+  const hideAll = (doc: CadDocument) => {
+    doc.layers = doc.layers.map((l) => ({ ...l, visible: false }));
+    doc.currentLayer = '0';
+    return doc;
+  };
+
+  it('WORKSHEET, QDIM and DIMJOGGED refuse to save onto a hidden layer when no layer is usable', () => {
+    const ws = hideAll(flangeDoc());
+    const wsState = startCommand('WORKSHEET', ws, new Set()).nextState!;
+    const wsRes = handleCommandPoint(wsState, { x: 300, y: 0 }, ws, 1);
+    expect(wsRes.docPatch).toBeUndefined();
+    expect(wsRes.logs?.[0]).toMatch(/Not placed — layer "0"/);
+
+    const q = hideAll(flangeDoc());
+    const qState = startCommand('QDIM', q, new Set(['c1', 'c2'])).nextState!;
+    const qRes = handleCommandPoint(qState, { x: 80, y: -30 }, q, 1);
+    expect(qRes.docPatch).toBeUndefined();
+    expect(qRes.logs?.[0]).toMatch(/Not placed/);
+
+    // The circle stays visible (on a locked layer) so it can be picked; every usable layer is gone.
+    const j = hideAll(flangeDoc());
+    j.layers = j.layers.map((l) => (l.name === 'KONTUR' ? { ...l, visible: true, locked: true } : l));
+    let st = startCommand('DIMJOGGED', j, new Set()).nextState!;
+    for (const p of [{ x: 100, y: 40 }, { x: 120, y: 60 }, { x: 110, y: 70 }]) st = handleCommandPoint(st, p, j, 1).nextState ?? st;
+    expect(st.step).toBe(2);
+    const jRes = handleCommandPoint(st, { x: 115, y: 75 }, j, 1);
+    expect(jRes.docPatch).toBeUndefined();
+    expect(jRes.logs?.[0]).toMatch(/Not placed/);
+  });
+
+  it('DIMAUTOSPACE explains when every selected dimension is on a locked layer', () => {
+    const doc = flangeDoc();
+    doc.layers = doc.layers.map((l) => (l.name === 'MAAL' ? { ...l, locked: true } : l));
+    const res = startCommand('DIMAUTOSPACE', doc, new Set(['d50']));
+    expect(res.docPatch).toBeUndefined();
+    expect(res.logs?.[0]).toMatch(/locked/);
+  });
+});
