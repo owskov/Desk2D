@@ -3,6 +3,7 @@ import {
   BlockAttributeDef,
   BlockDefinition,
   CadDocument,
+  CadEntity,
   DynamicBlockParam,
   findReferenceInsert,
   getInsertAttributeRows,
@@ -15,7 +16,7 @@ import {
   syncBlockAttributes,
   updateInsertAttributes,
 } from '@core/index';
-import type { ActiveCommandState } from '../engine/commandRunner';
+import { createPlaceBlockCommandState, type ActiveCommandState } from '../engine/commandRunner';
 import {
   createAttDefPlaceState,
   createDynGripPlaceState,
@@ -214,10 +215,13 @@ export const AttributesPanel: React.FC<AttributesPanelProps> = ({
   onOpenSymbolLibrary,
   onOpenCreateBlock,
 }) => {
-  const selectedInsert = doc.entities.find((e): e is InsertEntity => selectedIds.has(e.id) && e.type === 'insert');
+  // Model Space or the active layout (title blocks usually sit on a layout).
+  const spaceEnts = doc.activeSpace === 'model' ? doc.entities : (doc.layouts?.find((l) => l.id === doc.activeSpace)?.paperEntities ?? []);
+  const selectedInsert = spaceEnts.find((e): e is InsertEntity => selectedIds.has(e.id) && e.type === 'insert');
   // Named blocks first; an unnamed (*U…) block is listed only when it is the selected copy's block.
   const blockNames = Object.keys(doc.blocks).filter((n) => !n.startsWith('*') || n === selectedInsert?.blockName);
-  const [blkName, setBlkName] = useState(selectedInsert?.blockName ?? blockNames[0] ?? '');
+  // '' = "the block I click": nothing selected → the user just clicks the block on the canvas (no dropdown detour).
+  const [blkName, setBlkName] = useState(selectedInsert?.blockName ?? '');
   const blk: BlockDefinition | undefined = doc.blocks[blkName];
   const autoHeight = inferBlockAttributeTextHeight(blk, doc.settings.textHeight);
   const [tag, setTag] = useState('');
@@ -247,18 +251,28 @@ export const AttributesPanel: React.FC<AttributesPanelProps> = ({
   const parsedHeight = parseFloat(heightRaw);
   const height = Number.isFinite(parsedHeight) && parsedHeight > 0 ? parsedHeight : autoHeight;
   const refInsert = blk ? findReferenceInsert(doc, blkName, selectedIds) : undefined;
+  const anyCopyPlaced = blkName ? Boolean(refInsert) : spaceEnts.some((e) => e.type === 'insert');
+  const canPlace = Boolean(cleanTag) && anyCopyPlaced && Boolean(onStartCommandState);
 
   const buildDef = (): Omit<BlockAttributeDef, 'position'> => ({
     tag: cleanTag,
     prompt: prompt.trim() || `Enter ${cleanTag}`,
     defaultValue: defVal,
-    height,
+    // 0 = use the text height of whichever block gets clicked.
+    height: blkName || Number.isFinite(parsedHeight) ? height : 0,
     ...(align !== 'left' ? { align } : {}),
     ...(!visible ? { invisible: true } : {}),
   });
 
+  const submitOnEnter = (e: React.KeyboardEvent<HTMLInputElement>) => {
+    if (e.key === 'Enter' && canPlace) {
+      e.preventDefault();
+      placeOnCanvas();
+    }
+  };
+
   const placeOnCanvas = () => {
-    if (!cleanTag || !blk || !refInsert || !onStartCommandState) return;
+    if (!canPlace || !onStartCommandState) return;
     // Selected copy → place relative to it; otherwise the user clicks ON whichever copy they want (strict pick).
     const anchorId = selectedInsert?.blockName === blkName ? selectedInsert.id : undefined;
     onStartCommandState(createAttDefPlaceState(blkName, buildDef(), anchorId));
@@ -327,6 +341,8 @@ export const AttributesPanel: React.FC<AttributesPanelProps> = ({
                 onCommit={(attrs) => {
                   onCommitDoc((d) => updateInsertAttributes(d, selectedInsert.id, attrs), true);
                   onLog([`ATTEDIT: ${Object.entries(attrs).map(([k, v]) => `${k} = "${v}"`).join(', ')} on "${selectedInsert.blockName}".`]);
+                  // Opened for editing values (ATTEDIT): close so the updated block is visible right away.
+                  if (initialTab === 'values') onClose();
                 }}
                 onSyncBlock={(name) => {
                   onCommitDoc((d) => syncBlockAttributes(d, name), true);
@@ -346,7 +362,8 @@ export const AttributesPanel: React.FC<AttributesPanelProps> = ({
           <div className="prop-section-title">Fields on the block (ATTDEF)</div>
           <label style={{ display: 'block' }}>
             Block
-            <select value={blkName} onChange={(e) => setBlkName(e.target.value)}>
+            <select value={blkName} data-testid="attdef-block" onChange={(e) => setBlkName(e.target.value)}>
+              <option value="">— the block I click on the canvas —</option>
               {blockNames.map((n) => (
                 <option key={n} value={n}>
                   {n} ({doc.blocks[n].attDefs?.length ?? 0} fields)
@@ -355,7 +372,7 @@ export const AttributesPanel: React.FC<AttributesPanelProps> = ({
             </select>
           </label>
           <div style={{ margin: '6px 0' }}>
-            {(blk?.attDefs ?? []).length === 0 && <p className="prop-hint" style={{ margin: 0 }}>No fields on this block yet.</p>}
+            {blk && (blk.attDefs ?? []).length === 0 && <p className="prop-hint" style={{ margin: 0 }}>No fields on this block yet.</p>}
             {(blk?.attDefs ?? []).map((ad) => (
               <div key={ad.tag} className="layer-card" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 4 }}>
                 <span>
@@ -382,11 +399,11 @@ export const AttributesPanel: React.FC<AttributesPanelProps> = ({
           <div className="grid-2" style={{ gap: 6 }}>
             <label>
               Field name (tag)
-              <input ref={tagInputRef} type="text" value={tag} placeholder="e.g. REV" data-testid="attdef-tag" onChange={(e) => setTag(e.target.value.toUpperCase())} />
+              <input ref={tagInputRef} type="text" value={tag} placeholder="e.g. REV" data-testid="attdef-tag" onKeyDown={submitOnEnter} onChange={(e) => setTag(e.target.value.toUpperCase())} />
             </label>
             <label>
               Default value
-              <input type="text" value={defVal} placeholder="e.g. A" data-testid="attdef-default" onChange={(e) => setDefVal(e.target.value)} />
+              <input type="text" value={defVal} placeholder="e.g. A" data-testid="attdef-default" onKeyDown={submitOnEnter} onChange={(e) => setDefVal(e.target.value)} />
             </label>
             <label className="span-2">
               Prompt (question shown when filling in)
@@ -415,20 +432,37 @@ export const AttributesPanel: React.FC<AttributesPanelProps> = ({
             </p>
           )}
           {!refInsert && blk && (
-            <p className="prop-hint">"{blkName}" is not placed in the drawing yet — insert a copy first so you can click where the field goes.</p>
+            <>
+              <p className="prop-hint">"{blkName}" is not placed in the drawing yet — insert a copy first, then add its fields.</p>
+              {onStartCommandState && (
+                <button
+                  type="button"
+                  className="btn-secondary"
+                  data-testid="attdef-insert-copy-btn"
+                  style={{ width: '100%' }}
+                  onClick={() => {
+                    onStartCommandState(createPlaceBlockCommandState(blkName));
+                    onClose();
+                  }}
+                >
+                  Insert a Copy of {blkName} →
+                </button>
+              )}
+            </>
           )}
           <button
             type="button"
             className="btn-primary"
             data-testid="attdef-place-btn"
             style={{ width: '100%', marginTop: 6 }}
-            disabled={!cleanTag || !refInsert || !onStartCommandState}
+            disabled={!canPlace}
             onClick={placeOnCanvas}
           >
             Place Field on Canvas →
           </button>
           <p className="prop-hint" style={{ margin: '4px 0 0' }}>
-            The dialog closes; click on the block where the field goes (with snaps). Every copy of {blkName || 'the block'} gets the field.
+            The dialog closes; click on {blkName ? `a copy of ${blkName}` : 'the block'} where the field goes (with snaps), then type the next
+            field name or press Enter. Every copy of the block gets the field.
           </p>
         </section>
 
@@ -554,8 +588,17 @@ export const DynamicGripsSection: React.FC<DynamicGripsSectionProps> = ({
                     onCommitDoc((d) => {
                       const cur = d.blocks[blockName];
                       if (!cur) return d;
+                      // Copies stretched by this grip go back to the block's own size (no hidden offsets left behind).
+                      const prop = p.kind === 'stretch' ? (p.axis === 'y' ? 'stretchY' : 'stretchX') : p.kind === 'rotate' ? 'extraRotation' : null;
+                      const reset = (e: CadEntity): CadEntity => {
+                        if (!prop || e.type !== 'insert' || e.blockName !== blockName || !e.dynamicValues?.[prop]) return e;
+                        const { [prop]: _drop, ...rest } = e.dynamicValues;
+                        return { ...e, dynamicValues: rest };
+                      };
                       return {
                         ...d,
+                        entities: d.entities.map(reset),
+                        layouts: d.layouts?.map((l) => (l.paperEntities ? { ...l, paperEntities: l.paperEntities.map(reset) } : l)),
                         blocks: {
                           ...d.blocks,
                           [blockName]: {

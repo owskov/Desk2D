@@ -3,6 +3,7 @@ import { DEG2RAD, HatchPatternName, RAD2DEG } from '@geom/index';
 import {
   ALL_LINETYPES,
   applyInsertAttributeValues,
+  syncBlockAttrParamLinks,
   syncBlockAttributes,
   syncInsertAttributes,
   CAD_SWATCH_PALETTE,
@@ -87,6 +88,8 @@ interface PropertiesPanelProps {
   onUpdateEntities: (updater: (e: CadEntity) => CadEntity) => void;
   /** Whole-document change as one undo step (used by ATTSYNC so layout/paper-space copies are synced too). */
   onUpdateDoc?: (patch: (d: CadDocument) => CadDocument) => void;
+  /** Open Block Attributes › add field for the selected copy (block without any field yet). */
+  onAddBlockField?: () => void;
   onSelectIds: (ids: Set<string>) => void;
   onClose: () => void;
 }
@@ -112,6 +115,7 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
   selectedIds,
   onUpdateEntities,
   onUpdateDoc,
+  onAddBlockField,
   onSelectIds,
   onClose,
 }) => {
@@ -143,6 +147,14 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
     });
     if (!anyChanged) return;
     onUpdateEntities((ent) => (selectedIds.has(ent.id) && !isEntityLocked(ent, doc) ? updater(ent) : ent));
+  };
+
+  /** Grip value typed here → linked field (e.g. WIDTH) follows, exactly like dragging the grip on the canvas. */
+  const syncLinkedFields = (c: CadEntity) => {
+    if (c.type !== 'insert') return;
+    const blk = doc.blocks[c.blockName];
+    if (!blk?.attrParamLinks?.length) return;
+    c.attributes = syncBlockAttrParamLinks(c, blk, 'paramToAttr').attributes;
   };
 
   const updateSingle = (fn: (copy: CadEntity) => void) => {
@@ -381,6 +393,7 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
                                     ...(c.dynamicValues ?? {}),
                                     ...(isY ? { stretchY: v } : { stretchX: v }),
                                   };
+                                  syncLinkedFields(c);
                                 }
                               }),
                             5,
@@ -398,6 +411,7 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
                               updateSingle((c) => {
                                 if (c.type === 'insert') {
                                   c.dynamicValues = { ...(c.dynamicValues ?? {}), extraRotation: v * DEG2RAD };
+                                  syncLinkedFields(c);
                                 }
                               }),
                             15,
@@ -416,6 +430,7 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
                               updateSingle((c) => {
                                 if (c.type === 'insert') {
                                   c.dynamicValues = { ...(c.dynamicValues ?? {}), visibilityState: e.target.value };
+                                  syncLinkedFields(c);
                                 }
                               })
                             }
@@ -430,6 +445,17 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
                     return null;
                   })}
                 </fieldset>
+              )}
+              {single && single.type === 'insert' && (doc.blocks[single.blockName]?.attDefs?.length ?? 0) === 0 && onAddBlockField && (
+                <div className="prop-section" style={{ marginTop: 6 }}>
+                  <div className="prop-section-title">Block Attributes</div>
+                  <p className="prop-hint" style={{ margin: '2px 0 4px' }}>
+                    "{single.blockName}" has no fields (e.g. a seat number) yet.
+                  </p>
+                  <button type="button" className="mini-btn" data-testid="props-add-field-btn" disabled={singleLocked} onClick={onAddBlockField}>
+                    + Add Field…
+                  </button>
+                </div>
               )}
               {single && single.type === 'insert' && (doc.blocks[single.blockName]?.attDefs?.length ?? 0) > 0 && (
                 <fieldset disabled={singleLocked} className="prop-section" style={{ marginTop: 6, border: 'none', padding: 0 }}>

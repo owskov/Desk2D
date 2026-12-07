@@ -1,4 +1,4 @@
-import { bboxExpand, DEG2RAD, isBBoxValid, Point2D } from '@geom/index';
+import { bboxExpand, DEG2RAD, isBBoxValid, matApply, matBlockTransform, Point2D } from '@geom/index';
 import {
   addAttributeDefToBlock,
   addDynamicBlockParam,
@@ -9,6 +9,7 @@ import {
   DynamicBlockParam,
   entityBBox,
   findReferenceInsert,
+  inferBlockAttributeTextHeight,
   InsertEntity,
   isEntityVisible,
   makeBaseProps,
@@ -106,6 +107,12 @@ function xbindResult(doc: CadDocument, xrefId: string, mode: 'bind' | 'insert'):
   };
 }
 
+/** Entities of the space the user is working in (Model Space or the active layout's paper space). */
+function spaceEntities(doc: CadDocument): readonly CadEntity[] {
+  if (doc.activeSpace === 'model') return doc.entities;
+  return doc.layouts?.find((l) => l.id === doc.activeSpace)?.paperEntities ?? [];
+}
+
 /** Topmost visible entity whose bounding box contains `pt` (so clicking INSIDE a block/xref picks it). */
 function pickContaining(
   doc: CadDocument,
@@ -113,11 +120,13 @@ function pickContaining(
   pickTol: number,
   filter: (e: CadEntity) => boolean,
 ): CadEntity | null {
-  const edgeHit = pickBestEntity(doc, pt, pickTol, (e) => filter(e) && isEntityVisible(e, doc));
-  if (edgeHit) return edgeHit;
+  if (doc.activeSpace === 'model') {
+    const edgeHit = pickBestEntity(doc, pt, pickTol, (e) => filter(e) && isEntityVisible(e, doc));
+    if (edgeHit) return edgeHit;
+  }
   let best: CadEntity | null = null;
   let bestArea = Infinity;
-  for (const e of doc.entities) {
+  for (const e of spaceEntities(doc)) {
     if (!filter(e) || !isEntityVisible(e, doc)) continue;
     const raw = entityBBox(e, doc);
     if (!isBBoxValid(raw)) continue;
@@ -198,6 +207,21 @@ export function createAttDefPlaceState(
   };
 }
 
+const GRIP_PRESETS: Record<'SX' | 'SY' | 'FLIP' | 'ROT', Omit<DynamicBlockParam, 'id' | 'position'>> = {
+  SX: { name: 'Width', kind: 'stretch', axis: 'x' },
+  SY: { name: 'Depth', kind: 'stretch', axis: 'y' },
+  FLIP: { name: 'Flip', kind: 'flip', axis: 'x' },
+  ROT: { name: 'Rotate', kind: 'rotate' },
+};
+
+const GRIP_OPTIONS = [
+  { label: 'Width ↔', keyword: 'SX' },
+  { label: 'Depth ↕', keyword: 'SY' },
+  { label: 'Flip', keyword: 'FLIP' },
+  { label: 'Rotate', keyword: 'ROT' },
+  { label: 'More options…', keyword: 'DIALOG' },
+];
+
 /** Start canvas placement of a dynamic grip with a live preview of what moves. */
 export function createDynGripPlaceState(
   blockName: string,
@@ -214,7 +238,7 @@ export function createDynGripPlaceState(
     step: 0,
     mode: 'PLACE',
     prompt: `DYNBLOCKEDITOR: Click on the block to place the ${what} (Esc = cancel):`,
-    options: [],
+    options: GRIP_OPTIONS,
     points: [],
     blockXref: { kind: 'dyngrip', blockName, ...(insertId ? { insertId } : {}), param, ...(linkTag ? { linkTag } : {}) },
   };
@@ -253,11 +277,11 @@ export function tryStartBlockXrefCommand(
 ): CommandActionResult | null {
   switch (cmd) {
     case 'ATTEDIT': {
-      const ins = doc.entities.find((e) => selectedIds.has(e.id) && e.type === 'insert');
+      const ins = spaceEntities(doc).find((e) => selectedIds.has(e.id) && e.type === 'insert');
       if (ins) {
         return { nextState: null, openDialog: 'attributes', dialogTab: 'values', logs: ['ATTEDIT: Edit the values of the selected block (Enter saves).'] };
       }
-      const anyWithFields = doc.entities.some(
+      const anyWithFields = spaceEntities(doc).some(
         (e) => e.type === 'insert' && (doc.blocks[e.blockName]?.attDefs?.length ?? 0) > 0,
       );
       if (!anyWithFields) {
@@ -308,8 +332,15 @@ export function tryStartBlockXrefCommand(
       }
       return { nextState: null, openDialog: 'wblock', logs: ['WBLOCK: Choose what to save as a new file.'] };
     }
-    case 'DYNBLOCKEDITOR':
+    case 'DYNBLOCKEDITOR': {
+      // Noun-first: one block copy selected → go straight to placing a width grip (chips switch the grip type).
+      const sel = doc.entities.filter((e) => selectedIds.has(e.id));
+      if (sel.length === 1 && sel[0].type === 'insert' && Object.prototype.hasOwnProperty.call(doc.blocks, sel[0].blockName)) {
+        const st = createDynGripPlaceState(sel[0].blockName, sel[0].id, GRIP_PRESETS.SX);
+        return { nextState: st, logs: [st.prompt] };
+      }
       return { nextState: null, openDialog: 'bedit', dialogTab: 'dynamic', logs: ['DYNBLOCKEDITOR: Opened Block Editor › Dynamic Grips.'] };
+    }
     case 'RENAMEANONBLOCKS': {
       const anon = Object.keys(doc.blocks).filter((n) => n.startsWith('*'));
       if (anon.length === 0) {
@@ -348,32 +379,44 @@ export function tryHandleBlockXrefPoint(
         if (!hit || hit.type !== 'xref') return { nextState: state, logs: ['XBIND: No Xref there — click on or inside the Xref.'] };
         return { nextState: xbindChoiceState(hit), selection: new Set([hit.id]) };
       }
-      const hit = pickContaining(doc, pt, pickTol, isXrefOrImage);
+      const preferType = payload.target === 'IMAGECLIP' ? 'image' : 'xref';
+      const hit = pickContaining(doc, pt, pickTol, (e) => e.type === preferType) ?? pickContaining(doc, pt, pickTol, isXrefOrImage);
       if (!hit) return { nextState: state, logs: [`${payload.target}: No Xref or image there — click on or inside it.`] };
       return startClip(payload.target, hit);
     }
     case 'xbind':
       return { nextState: state, logs: ['XBIND: Choose Insert (Enter) or Bind.'] };
     case 'attdef': {
-      const blk = Object.prototype.hasOwnProperty.call(doc.blocks, payload.blockName) ? doc.blocks[payload.blockName] : undefined;
-      if (!blk) return { nextState: null, logs: [`ATTDEF: Block "${payload.blockName}" no longer exists.`] };
       if (state.mode === 'NEXT_TAG') return { nextState: state, logs: ['ATTDEF: Type the next field name, or press Enter when done.'] };
-      if (!payload.insertId && !copyUnder(doc, payload.blockName, pt)) {
-        return { nextState: state, logs: [`ATTDEF: Click on a copy of "${payload.blockName}" — that copy is used to position the field.`] };
+      let blockName = payload.blockName;
+      let ref: InsertEntity | undefined;
+      if (payload.insertId) {
+        ref = resolveRefInsert(doc, blockName, payload.insertId, pt);
+      } else {
+        // No copy chosen yet: the clicked block (or copy of the chosen block) decides where the field goes.
+        const hit = pickContaining(doc, pt, pickTol, (e) => e.type === 'insert' && (!blockName || e.blockName === blockName));
+        if (!hit || hit.type !== 'insert') {
+          return {
+            nextState: state,
+            logs: [blockName ? `ATTDEF: Click on a copy of "${blockName}" — that copy is used to position the field.` : 'ATTDEF: Click on the block that should get the new field.'],
+          };
+        }
+        ref = hit;
+        blockName = hit.blockName;
       }
-      const ref = resolveRefInsert(doc, payload.blockName, payload.insertId, pt);
-      if (!ref) return { nextState: null, logs: [`ATTDEF: "${payload.blockName}" is not placed in the drawing, so there is nothing to click on.`] };
+      const blk = Object.prototype.hasOwnProperty.call(doc.blocks, blockName) ? doc.blocks[blockName] : undefined;
+      if (!blk || !ref) return { nextState: null, logs: [`ATTDEF: Block "${blockName}" no longer exists.`] };
       const local = worldToAttributeLocal(ref, pt);
-      const def: BlockAttributeDef = { ...payload.def, position: { x: round4(local.x), y: round4(local.y) } };
-      const blockName = payload.blockName;
+      const height = payload.def.height > 0 ? payload.def.height : inferBlockAttributeTextHeight(blk, doc.settings.textHeight);
+      const def: BlockAttributeDef = { ...payload.def, height, position: { x: round4(local.x), y: round4(local.y) } };
       return {
         // Chain: keep the same block/copy/height/justify so a title block's fields can be added one after another.
         nextState: {
           ...state,
           mode: 'NEXT_TAG',
-          prompt: `ATTDEF: Added "${def.tag}". Type the next field name for "${blockName}" (Enter = done):`,
+          prompt: `ATTDEF: Added "${def.tag}". Next field for "${blockName}": type NAME or NAME=default (Enter = done):`,
           options: [{ label: 'Done', keyword: 'DONE' }],
-          blockXref: { ...payload, insertId: ref.id },
+          blockXref: { ...payload, blockName, insertId: ref.id, def: { ...payload.def, height } },
         },
         expectText: true,
         docPatch: (d) => syncBlockAttributes(addAttributeDefToBlock(d, blockName, def), blockName),
@@ -389,7 +432,7 @@ export function tryHandleBlockXrefPoint(
       }
       const ref = resolveRefInsert(doc, payload.blockName, payload.insertId, pt);
       if (!blk || !ref) return { nextState: null, logs: ['DYNBLOCKEDITOR: The block (or its copy) no longer exists.'] };
-      const local = worldToBlockLocal(ref, blk, pt);
+      const local = unstretchLocal(worldToBlockLocal(ref, blk, pt), blk, ref);
       const position = { x: round4(local.x), y: round4(local.y) };
       const prop =
         payload.param.kind === 'rotate'
@@ -511,14 +554,26 @@ export function tryHandleBlockXrefInput(
     case 'dyngrip': {
       if (payload.kind === 'attdef' && state.mode === 'NEXT_TAG') {
         if (!upper || upper === 'DONE' || upper === 'CANCEL') return { nextState: null, logs: ['ATTDEF: Done adding fields.'] };
-        const tag = upper.replace(/\s+/g, '_');
+        const eq = trimmed.indexOf('=');
+        const tag = (eq >= 0 ? trimmed.slice(0, eq) : trimmed).trim().toUpperCase().replace(/\s+/g, '_');
+        const defaultValue = eq >= 0 ? trimmed.slice(eq + 1).trim() : '?';
+        if (!tag) return { nextState: state, logs: ['ATTDEF: Type a field name (e.g. DATE or DATE=2026-12-07).'] };
         const blk = Object.prototype.hasOwnProperty.call(doc.blocks, payload.blockName) ? doc.blocks[payload.blockName] : undefined;
         if (blk?.attDefs?.some((a) => a.tag.toUpperCase() === tag)) {
           return { nextState: state, logs: [`ATTDEF: "${payload.blockName}" already has a field "${tag}" — type another name.`] };
         }
-        const def = { ...payload.def, tag, defaultValue: '', prompt: tag };
+        const def = { ...payload.def, tag, defaultValue, prompt: tag };
         const next = createAttDefPlaceState(payload.blockName, def, payload.insertId);
         return { nextState: next, logs: [next.prompt] };
+      }
+      if (payload.kind === 'dyngrip') {
+        if (upper === 'DIALOG') {
+          return { nextState: null, openDialog: 'bedit', dialogTab: 'dynamic', ...(payload.insertId ? { selection: new Set([payload.insertId]) } : {}) };
+        }
+        if (upper === 'SX' || upper === 'SY' || upper === 'FLIP' || upper === 'ROT') {
+          const next = createDynGripPlaceState(payload.blockName, payload.insertId, GRIP_PRESETS[upper], upper === 'FLIP' ? undefined : payload.linkTag);
+          return { nextState: next, logs: [next.prompt] };
+        }
       }
       if (!upper || upper === 'CANCEL') return { nextState: null, logs: [`${state.name}: Cancelled.`] };
       const coord = parseCadInput(trimmed, null, null, doc.ucs);
@@ -548,8 +603,13 @@ export function tryComputeBlockXrefPreview(
       };
     }
     case 'attdef': {
-      const ref = resolveRefInsert(doc, payload.blockName, payload.insertId, cursor);
+      if (state.mode === 'NEXT_TAG') return { entities: [], rubberBands: [] };
+      const ref = payload.blockName
+        ? resolveRefInsert(doc, payload.blockName, payload.insertId, cursor)
+        : insertUnder(doc, cursor);
+      const blk = ref && Object.prototype.hasOwnProperty.call(doc.blocks, ref.blockName) ? doc.blocks[ref.blockName] : undefined;
       const scale = ref ? Math.abs(ref.scaleY || 1) : 1;
+      const h = payload.def.height > 0 ? payload.def.height : inferBlockAttributeTextHeight(blk, doc.settings.textHeight);
       return {
         entities: [
           {
@@ -557,8 +617,8 @@ export function tryComputeBlockXrefPreview(
             type: 'text',
             position: { x: cursor.x, y: cursor.y },
             text: payload.def.defaultValue || payload.def.tag,
-            height: Math.max(1e-4, payload.def.height * scale),
-            rotation: (ref?.rotation ?? 0) + (payload.def.rotation ?? 0),
+            height: Math.max(1e-4, h * scale),
+            rotation: (ref?.rotation ?? 0) + (ref?.dynamicValues?.extraRotation ?? 0) + (payload.def.rotation ?? 0),
             align: payload.def.align ?? 'left',
           },
         ],
@@ -584,7 +644,7 @@ function resolveRefInsert(doc: CadDocument, blockName: string, insertId?: string
   if (at) {
     let best: InsertEntity | undefined;
     let bestArea = Infinity;
-    for (const e of doc.entities) {
+    for (const e of spaceEntities(doc)) {
       if (e.type !== 'insert' || e.blockName !== blockName || !isEntityVisible(e, doc)) continue;
       const bb = entityBBox(e, doc);
       if (!isBBoxValid(bb) || at.x < bb.minX || at.x > bb.maxX || at.y < bb.minY || at.y > bb.maxY) continue;
@@ -597,7 +657,7 @@ function resolveRefInsert(doc: CadDocument, blockName: string, insertId?: string
     if (best) return best;
   }
   if (insertId) {
-    const byId = doc.entities.find((e): e is InsertEntity => e.id === insertId && e.type === 'insert');
+    const byId = spaceEntities(doc).find((e): e is InsertEntity => e.id === insertId && e.type === 'insert');
     if (byId && byId.blockName === blockName) return byId;
   }
   return findReferenceInsert(doc, blockName);
@@ -627,7 +687,7 @@ function computeGripPreview(
   param: Omit<DynamicBlockParam, 'id' | 'position'>,
   cursor: Point2D,
 ): CommandPreview {
-  const local = worldToBlockLocal(ref, blk, cursor);
+  const local = unstretchLocal(worldToBlockLocal(ref, blk, cursor), blk, ref);
   const trialParam: DynamicBlockParam = { ...param, id: '__preview__', position: local };
   const otherParams = (blk.dynamicParams ?? []).filter((p) => !(p.kind === 'stretch' && param.kind === 'stretch' && (p.axis ?? 'x') === (param.axis ?? 'x')));
   const trialDoc: CadDocument = {
@@ -651,23 +711,54 @@ function computeGripPreview(
   const entities = resolveInsertEntities(trialIns, trialDoc, 0, new Set(), undefined, undefined, { applyLayerVisibility: true });
   const rubberBands: CommandPreview['rubberBands'] = [];
   if (param.kind === 'stretch') {
-    const cosR = Math.cos(ref.rotation || 0);
-    const sinR = Math.sin(ref.rotation || 0);
-    const d = delta * (axisY ? Math.abs(ref.scaleY || 1) : Math.abs(ref.scaleX || 1));
-    const dir = axisY ? { x: -sinR, y: cosR } : { x: cosR, y: sinR };
-    rubberBands.push({ p1: cursor, p2: { x: cursor.x + dir.x * d, y: cursor.y + dir.y * d }, color: '#f59e0b' });
+    // Map the grip motion through the copy's real transform (rotation + extra rotation, scale, mirror).
+    const rd = ref.dynamicValues ?? {};
+    const bp = blk.basePoint;
+    const m = matBlockTransform(ref.position, (ref.rotation || 0) + (rd.extraRotation ?? 0), ref.scaleX || 1, ref.scaleY || 1, bp);
+    const toWorld = (p: Point2D) => matApply(m, { x: rd.flipX ? 2 * bp.x - p.x : p.x, y: rd.flipY ? 2 * bp.y - p.y : p.y });
+    const a = toWorld(local);
+    const b = toWorld(axisY ? { x: local.x, y: local.y + delta } : { x: local.x + delta, y: local.y });
+    rubberBands.push({ p1: cursor, p2: { x: cursor.x + (b.x - a.x), y: cursor.y + (b.y - a.y) }, color: '#f59e0b' });
   }
   return { entities, rubberBands };
 }
 
-/** The visible copy of `blockName` whose extents contain `at`, if any. */
+/** Whether a visible copy of `blockName` (in the active space) contains `at`. */
 function copyUnder(doc: CadDocument, blockName: string, at: Point2D): boolean {
-  for (const e of doc.entities) {
-    if (e.type !== 'insert' || e.blockName !== blockName || !isEntityVisible(e, doc)) continue;
+  return Boolean(insertUnder(doc, at, blockName));
+}
+
+/** Smallest visible block copy (optionally of `blockName`) whose extents contain `at`, in the active space. */
+function insertUnder(doc: CadDocument, at: Point2D, blockName?: string): InsertEntity | undefined {
+  let best: InsertEntity | undefined;
+  let bestArea = Infinity;
+  for (const e of spaceEntities(doc)) {
+    if (e.type !== 'insert' || (blockName && e.blockName !== blockName) || !isEntityVisible(e, doc)) continue;
     const bb = entityBBox(e, doc);
-    if (isBBoxValid(bb) && at.x >= bb.minX && at.x <= bb.maxX && at.y >= bb.minY && at.y <= bb.maxY) return true;
+    if (!isBBoxValid(bb) || at.x < bb.minX || at.x > bb.maxX || at.y < bb.minY || at.y > bb.maxY) continue;
+    const area = (bb.maxX - bb.minX) * (bb.maxY - bb.minY);
+    if (area < bestArea) {
+      best = e;
+      bestArea = area;
+    }
   }
-  return false;
+  return best;
+}
+
+/**
+ * A click on a copy that is already stretched lands in stretched space; map it back to the block's own
+ * (unstretched) geometry so a grip placed on the visual edge of a 2000-wide copy of a 1600 table sits at 1600.
+ */
+function unstretchLocal(local: Point2D, blk: NonNullable<CadDocument['blocks'][string]>, ref: InsertEntity): Point2D {
+  const dyn = ref.dynamicValues;
+  if (!dyn || (!dyn.stretchX && !dyn.stretchY)) return local;
+  const out = { x: local.x, y: local.y };
+  for (const p of blk.dynamicParams ?? []) {
+    if (p.kind !== 'stretch') continue;
+    if ((p.axis ?? 'x') === 'x' && dyn.stretchX && out.x > p.position.x) out.x = Math.max(p.position.x, out.x - dyn.stretchX);
+    if (p.axis === 'y' && dyn.stretchY && out.y > p.position.y) out.y = Math.max(p.position.y, out.y - dyn.stretchY);
+  }
+  return out;
 }
 
 /** A block has one stretch per axis: placing a new one replaces the old (the preview shows exactly that). */

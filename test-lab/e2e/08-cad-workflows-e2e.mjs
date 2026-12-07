@@ -1252,7 +1252,7 @@ export async function runCadWorkflowsSuite({ recordHistory = false, releaseCandi
       });
 
       // C2. Block attributes, dynamic grips & Xref — the owner's click-count workflows (advanced_blocks_xref)
-      await recordStep('Block Fields, Grips & Xref Click Paths', 'Insert -> Attributes / Dynamic Grips / Attach Xref / Clip Xref', 'Mouse-First + Verb-First', async () => {
+      await recordStep('Block Fields, Grips & Xref Click Paths', 'Insert -> Attributes / Dynamic Grips / Attach Xref / Clip Xref / WBlock', 'Mouse-First + Verb-First', async () => {
         const clicks = {};
         const os = await import('node:os');
         const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'desk2d-s08-blocks-'));
@@ -1294,30 +1294,42 @@ export async function runCadWorkflowsSuite({ recordHistory = false, releaseCandi
         await page.keyboard.press('Escape');
         await clickRibbonTab(page, 'Insert'); n++;
         await clickRibbonTool(page, /^Attributes$/i); n++;
-        await page.locator('[data-testid="attdef-tag"]').click(); n++;
-        await page.locator('[data-testid="attdef-tag"]').fill('REV');
-        await page.locator('[data-testid="attdef-default"]').click(); n++;
-        await page.locator('[data-testid="attdef-default"]').fill('A');
-        await page.locator('[data-testid="attdef-place-btn"]').click(); n++;
+        // The field name box has focus already and the block defaults to "the block I click" — type, Tab, type, Enter.
+        await page.waitForFunction(() => document.activeElement?.getAttribute('data-testid') === 'attdef-tag', null, { timeout: 3000 });
+        await page.keyboard.type('REV');
+        await page.keyboard.press('Tab');
+        await page.keyboard.type('A');
+        await page.keyboard.press('Enter');
         await page.waitForFunction(() => !document.querySelector('.modal-card'), null, { timeout: 3000 });
         const revPt = await worldToPagePoint(page, 100, 650);
         await page.mouse.move(revPt.x, revPt.y, { steps: 2 });
         await page.mouse.click(revPt.x, revPt.y); n++;
         await waitRaf(page);
+        // Chained: the next field is typed straight away (NAME=default), then Enter finishes.
+        await page.waitForFunction(() => window.__DESK2D_TEST__.getStateSummary().activeCommand?.name === 'ATTDEF', null, { timeout: 3000 });
+        await submitCli(page, 'DATE=?');
+        const datePt = await worldToPagePoint(page, 100, 500);
+        await page.mouse.move(datePt.x, datePt.y, { steps: 2 });
+        await page.mouse.click(datePt.x, datePt.y);
+        await waitRaf(page);
+        await submitCli(page, '');
+        await waitRaf(page);
         doc = await getActiveDoc(page);
         const rev = doc.blocks.SKRIVEBORD?.attDefs?.find((a) => a.tag === 'REV');
         assert(rev && Math.abs(rev.height - 120) < 1e-6, `REV must take the block text height 120 (got ${rev?.height})`);
         assert(rev.position.x >= 0 && rev.position.x <= 1600 && rev.position.y >= 0 && rev.position.y <= 800, `REV must land where clicked inside table 1 (block space), got ${JSON.stringify(rev.position)}`);
+        const date = doc.blocks.SKRIVEBORD?.attDefs?.find((a) => a.tag === 'DATE');
+        assert(date && date.defaultValue === '?' && Math.abs(date.height - 120) < 1e-6, `Chained field DATE must be visible ("?") at the same height (got ${JSON.stringify(date)})`);
         clicks.addField = n;
 
-        // 3. Make the table stretchable: Dynamic Grips -> Place Grip on Block -> click the right edge.
+        // 3. Make the table stretchable: click the table -> Dynamic Grips (noun-first: straight to a width grip) -> click the right edge.
         n = 0;
+        await page.keyboard.press('Escape');
         const t1Edge = await worldToPagePoint(page, 800, 0);
         await page.mouse.click(t1Edge.x, t1Edge.y); n++;
         await clickRibbonTool(page, /^Dynamic Grips$/i); n++;
-        await page.waitForSelector('[data-testid="dyngrip-place-btn"]', { timeout: 3000 });
-        await page.locator('[data-testid="dyngrip-place-btn"]').click(); n++;
-        await page.waitForFunction(() => !document.querySelector('.modal-card'), null, { timeout: 3000 });
+        await page.waitForFunction(() => window.__DESK2D_TEST__.getStateSummary().activeCommand?.name === 'DYNBLOCKEDITOR', null, { timeout: 3000 });
+        assert((await page.locator('.modal-card').count()) === 0, 'Noun-first Dynamic Grips must not open a dialog');
         const gripPt = await worldToPagePoint(page, 1600, 400);
         await page.mouse.move(gripPt.x, gripPt.y, { steps: 2 });
         await page.mouse.click(gripPt.x, gripPt.y); n++;
@@ -1359,8 +1371,24 @@ export async function runCadWorkflowsSuite({ recordHistory = false, releaseCandi
         assert((doc.entities.find((e) => e.type === 'xref')?.clipPolygon?.length ?? 0) === 4, 'XCLIP verb-first did not clip the Xref');
         clicks.clipXref = n;
 
+        // 6. Save the table as its own DWG file: click a table -> WBlock -> file is downloaded (R2000 / AC1015, notice shown).
+        n = 0;
+        await page.keyboard.press('Escape');
+        await page.keyboard.press('Escape');
+        const t2Edge = await worldToPagePoint(page, 2800, 0);
+        await page.mouse.click(t2Edge.x, t2Edge.y); n++;
+        const downloadP = page.waitForEvent('download', { timeout: 8000 });
+        await clickRibbonTool(page, /^WBlock$/i); n++;
+        const download = await downloadP;
+        const dl = await download.path();
+        const head = fs.readFileSync(dl).subarray(0, 6).toString('latin1');
+        assert(head === 'AC1015', `WBLOCK must write a modern DWG (AC1015), got "${head}"`);
+        assert(/\.dwg$/i.test(download.suggestedFilename()), `WBLOCK file name must end in .dwg (got ${download.suggestedFilename()})`);
+        await page.waitForSelector('[data-testid="file-notice"]', { timeout: 3000 });
+        clicks.wblock = n;
+
         assert(guards.telemetry.pageErrors.length === 0, 'Page errors during block/xref workflows');
-        return `Clicks — table seat: ${clicks.tableSeat}, add field: ${clicks.addField}, stretchable: ${clicks.stretchable}, attach at 0,0: ${clicks.attachAtOrigin} (+Enter), clip Xref: ${clicks.clipXref}`;
+        return `Clicks — table seat: ${clicks.tableSeat}, add field: ${clicks.addField}, stretchable: ${clicks.stretchable}, attach at 0,0: ${clicks.attachAtOrigin} (+Enter), clip Xref: ${clicks.clipXref}, save block as file: ${clicks.wblock}`;
       });
 
       // C. Verb-First ARRAY via Mouse Click

@@ -622,20 +622,19 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
                   <ToolBtn cmd="BEDIT" label="Block Editor" icon="BLOCK" large />
                 )}
                 {feat('advanced_blocks_xref') && (
-                  <>
-                    <div className="ribbon-col">
-                      <ToolBtn cmd="ATTDEF" label="Attributes" icon="TEXT" />
-                      <ToolBtn cmd="ATTEDIT" label="Edit Values" icon="TEXT" />
-                      <ToolBtn cmd="ATTSYNC" label="Sync Fields" icon="TEXT" />
-                    </div>
-                    <div className="ribbon-col">
-                      <ToolBtn cmd="DYNBLOCKEDITOR" label="Dynamic Grips" icon="BLOCK" />
-                      <ToolBtn cmd="RENAMEANONBLOCKS" label="Name Blocks" icon="BLOCK" />
-                      <ToolBtn cmd="WBLOCK" label="WBlock" icon="SAVE" />
-                    </div>
-                  </>
+                  <div className="ribbon-col">
+                    <ToolBtn cmd="ATTDEF" label="Attributes" icon="TEXT" />
+                    <ToolBtn cmd="ATTSYNC" label="Sync Fields" icon="TEXT" />
+                    <ToolBtn cmd="DYNBLOCKEDITOR" label="Dynamic Grips" icon="BLOCK" />
+                  </div>
                 )}
                 <div className="ribbon-col">
+                  {feat('advanced_blocks_xref') && (
+                    <>
+                      <ToolBtn cmd="RENAMEANONBLOCKS" label="Name Blocks" icon="BLOCK" />
+                      <ToolBtn cmd="WBLOCK" label="WBlock" icon="SAVE" />
+                    </>
+                  )}
                   <ToolBtn cmd="EXPLODE" label="Explode" />
                 </div>
               </div>
@@ -670,14 +669,11 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
             <div className="ribbon-group">
               <div className="ribbon-group-body">
                 {feat('advanced_blocks_xref') && (
-                  <>
-                    <ToolBtn cmd="XREF" label="Xref Manager" icon="OPEN" large onClick={() => props.onOpenDialog('xref')} />
-                    <div className="ribbon-col">
-                      <ToolBtn cmd="XATTACH" label="Attach Xref" icon="OPEN" />
-                      <ToolBtn cmd="XCLIP" label="Clip Xref" icon="TRIM" />
-                      <ToolBtn cmd="XBIND" label="Bind Xref" icon="BLOCK" />
-                    </div>
-                  </>
+                  <div className="ribbon-col">
+                    <ToolBtn cmd="XREF" label="Xref Manager" icon="OPEN" onClick={() => props.onOpenDialog('xref')} />
+                    <ToolBtn cmd="XATTACH" label="Attach Xref" icon="OPEN" />
+                    <ToolBtn cmd="XCLIP" label="Clip Xref" icon="TRIM" />
+                  </div>
                 )}
                 <ToolBtn cmd="PDFIMPORT" label="PDF Import" icon="PLOT" large onClick={props.onImportPdf} />
                 <ToolBtn cmd="IMAGEATTACH" label="Image" icon="OPEN" large onClick={props.onAttachImage} />

@@ -870,6 +870,8 @@ export const App: React.FC = () => {
 
   const safeIdx = Math.min(activeTabIdx, tabs.length - 1);
   const currentTab = tabs[safeIdx];
+  const currentTabIdRef = useRef(currentTab.tabId);
+  currentTabIdRef.current = currentTab.tabId;
   const doc = currentTab.doc;
   const selectedIds = currentTab.selectedIds;
 
@@ -3312,6 +3314,9 @@ export const App: React.FC = () => {
 
   const handleAttachOrReloadXrefFile = useCallback(
     async (file: File) => {
+      // Bind the attach to the drawing (and command state) it was started from: a large DWG can take a moment to parse.
+      const startTabId = currentTabIdRef.current;
+      const startCommand = activeCommandRef.current;
       try {
         const lower = file.name.toLowerCase();
         let refDoc: CadDocument;
@@ -3325,6 +3330,10 @@ export const App: React.FC = () => {
 
         const reloadId = reloadXrefTargetIdRef.current;
         reloadXrefTargetIdRef.current = null;
+        if (currentTabIdRef.current !== startTabId) {
+          appendLogs([`XREF: "${file.name}" finished loading after you switched drawing — nothing was attached. Run XATTACH again in this drawing.`]);
+          return;
+        }
 
         if (reloadId) {
           commitDocChange((d) => reloadXrefEntity(d, reloadId, refDoc), true);
@@ -3334,6 +3343,10 @@ export const App: React.FC = () => {
 
         if (doc.activeSpace !== 'model') {
           appendLogs(['XATTACH: Switch to Model Space before attaching an Xref.']);
+          return;
+        }
+        if (activeCommandRef.current !== startCommand) {
+          appendLogs([`XATTACH: "${file.name}" loaded, but another command was started meanwhile — run XATTACH again to place it.`]);
           return;
         }
         // Mouse-first placement with ghost + OSNAP; Enter puts it at 0,0 so drawings sharing coordinates line up.
@@ -3935,6 +3948,8 @@ export const App: React.FC = () => {
         'LIST', 'COUNT', 'DIST', 'ID', 'AREA', 'VIEW', 'REGEN', 'REDRAW',
         'DIMSTYLE', 'STYLE', 'LAYERSTATE', 'PLOTSTYLE', 'CTB', 'ALIASEDIT', 'CUI',
         'COMPARE', 'DWGCOMPARE', 'DATAEXTRACTION', 'DX', ...(ENABLE_AI ? ['AICHAT'] : []),
+        // Block fields only change block definitions / attribute values (title blocks usually sit on a layout).
+        'ATTDEF', 'ATTEDIT', 'ATTSYNC',
       ].includes(resolved);
       recordDiagnosticCommand(resolved);
       if (resolved === 'FEEDBACK') {
@@ -6156,6 +6171,7 @@ export const App: React.FC = () => {
               commitDocChange((d) => ({ ...d, entities: d.entities.map(updater) }), true)
             }
             onUpdateDoc={(patch) => commitDocChange(patch, true)}
+            onAddBlockField={() => openModal('attributes', 'define')}
             onSelectIds={setSelectedIds}
             onClose={() => setShowPropsPanel(false)}
           />

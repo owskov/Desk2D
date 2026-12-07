@@ -128,11 +128,14 @@ describe('advanced_blocks_xref — attributes without extra clicks', () => {
     expect(res.pushUndo).toBe(true);
     // Chained: the command asks for the next field name and keeps the same copy/height/justify.
     expect(res.nextState?.mode).toBe('NEXT_TAG');
+    expect(computeCommandPreview(res.nextState!, { x: 0, y: 0 }, next).entities).toEqual([]); // no stale ghost while typing
     const nextField = handleCommandInput(res.nextState!, 'sheet no', next, null, 1);
     expect(nextField.nextState?.mode).toBe('PLACE');
     expect(nextField.nextState?.blockXref).toEqual(
-      expect.objectContaining({ kind: 'attdef', insertId: 't1', def: expect.objectContaining({ tag: 'SHEET_NO', height: 120, align: 'right' }) }),
+      expect.objectContaining({ kind: 'attdef', insertId: 't1', def: expect.objectContaining({ tag: 'SHEET_NO', defaultValue: '?', height: 120, align: 'right' }) }),
     );
+    const withDefault = handleCommandInput(res.nextState!, 'date=2026-12-07', next, null, 1);
+    expect(withDefault.nextState?.blockXref).toEqual(expect.objectContaining({ def: expect.objectContaining({ tag: 'DATE', defaultValue: '2026-12-07' }) }));
     expect(handleCommandInput(nextField.nextState!, '', next, null, 1).nextState).toBeNull();
     expect(handleCommandInput(res.nextState!, 'REV', next, null, 1).nextState?.mode).toBe('NEXT_TAG'); // duplicate name refused
     expect(handleCommandInput(res.nextState!, '', next, null, 1).nextState).toBeNull();
@@ -147,6 +150,30 @@ describe('advanced_blocks_xref — attributes without extra clicks', () => {
     // click on the third table (x 4000..5600) → field positioned relative to THAT copy
     const hit = apply(doc, handleCommandPoint(st, { x: 4100, y: 100 }, doc, 1));
     expect(hit.blocks.SKRIVEBORD.attDefs!.find((a) => a.tag === 'REV')!.position).toEqual({ x: 100, y: 100 });
+  });
+
+  it('"the block I click": no block chosen → the clicked block gets the field at its own text height', () => {
+    const { doc } = makeOffice();
+    const st = createAttDefPlaceState('', { tag: 'REV', prompt: 'Rev', defaultValue: 'A', height: 0 });
+    expect(handleCommandPoint(st, { x: -5000, y: -5000 }, doc, 1).nextState).toBe(st);
+    const prev = computeCommandPreview(st, { x: 2100, y: 100 }, doc);
+    expect(prev.entities[0]).toEqual(expect.objectContaining({ height: 120 }));
+    const res = handleCommandPoint(st, { x: 2100, y: 100 }, doc, 1);
+    const next = apply(doc, res);
+    expect(next.blocks.SKRIVEBORD.attDefs!.find((a) => a.tag === 'REV')).toEqual(expect.objectContaining({ height: 120, position: { x: 100, y: 100 } }));
+    expect(res.nextState?.blockXref).toEqual(expect.objectContaining({ blockName: 'SKRIVEBORD', insertId: 't2' }));
+  });
+
+  it('ATTDEF works on a title block that sits on a layout (paper space)', () => {
+    const { doc } = makeOffice();
+    const layout = doc.layouts[0];
+    const tb = { ...(doc.entities[0] as InsertEntity), id: 'tb', position: { x: 10, y: 10 } };
+    const paperDoc: CadDocument = { ...doc, activeSpace: layout.id, layouts: doc.layouts.map((l) => (l.id === layout.id ? { ...l, paperEntities: [tb] } : l)) };
+    const st = createAttDefPlaceState('', { tag: 'SHEET', prompt: 'Sheet', defaultValue: '1', height: 0 });
+    const res = handleCommandPoint(st, { x: 110, y: 110 }, paperDoc, 1);
+    const next = apply(paperDoc, res);
+    expect(next.blocks.SKRIVEBORD.attDefs!.find((a) => a.tag === 'SHEET')!.position).toEqual({ x: 100, y: 100 });
+    expect(next.layouts.find((l) => l.id === layout.id)!.paperEntities!.find((e) => e.id === 'tb')).toEqual(expect.objectContaining({ attributes: expect.objectContaining({ SHEET: '1' }) }));
   });
 });
 
@@ -181,11 +208,29 @@ describe('advanced_blocks_xref — dynamic grips placed with the mouse', () => {
     expect(f.blocks.SKRIVEBORD.dynamicParams![0].position).toEqual({ x: 1600, y: 400 });
   });
 
-  it('DYNBLOCKEDITOR opens Block Editor on the Dynamic Grips tab (not Desk2D Studio)', () => {
+  it('DYNBLOCKEDITOR opens Block Editor on the Dynamic Grips tab (not Desk2D Studio); with a copy selected it places a width grip right away', () => {
     const { doc } = makeOffice();
     const res = startCommand('DYNBLOCKEDITOR', doc, new Set());
     expect(res.openDialog).toBe('bedit');
     expect(res.dialogTab).toBe('dynamic');
+    const direct = startCommand('DYNBLOCKEDITOR', doc, new Set(['t1']));
+    expect(direct.openDialog).toBeUndefined();
+    expect(direct.nextState?.blockXref).toEqual(expect.objectContaining({ kind: 'dyngrip', insertId: 't1', param: expect.objectContaining({ kind: 'stretch', axis: 'x' }) }));
+    expect(direct.nextState?.options.map((o) => o.keyword)).toEqual(['SX', 'SY', 'FLIP', 'ROT', 'DIALOG']);
+    const depth = handleCommandInput(direct.nextState!, 'SY', doc, null, 1).nextState!;
+    expect(depth.blockXref).toEqual(expect.objectContaining({ param: expect.objectContaining({ kind: 'stretch', axis: 'y' }) }));
+    expect(handleCommandInput(direct.nextState!, 'DIALOG', doc, null, 1).openDialog).toBe('bedit');
+  });
+
+  it('a grip clicked on an already-stretched copy lands on the block’s own (unstretched) edge', () => {
+    const { doc } = makeOffice();
+    doc.blocks.SKRIVEBORD.dynamicParams = [{ id: 'old', kind: 'stretch', name: 'Old', position: { x: 1600, y: 400 }, axis: 'x' }];
+    doc.entities = doc.entities
+      .filter((e) => e.id === 't1')
+      .map((e) => ({ ...(e as InsertEntity), dynamicValues: { stretchX: 400 } }));
+    const st = createDynGripPlaceState('SKRIVEBORD', 't1', { name: 'Width', kind: 'stretch', axis: 'x' });
+    const next = apply(doc, handleCommandPoint(st, { x: 2000, y: 400 }, doc, 1));
+    expect(next.blocks.SKRIVEBORD.dynamicParams![0].position).toEqual({ x: 1600, y: 400 });
   });
 });
 
@@ -232,6 +277,8 @@ describe('advanced_blocks_xref — XREF placement, clip & bind', () => {
     const { doc } = makeOffice();
     const xr = withArchitect(doc);
     doc.entities.push(xr);
+    // An image overlapping the Xref must not steal the XCLIP pick.
+    doc.entities.push({ ...makeBaseProps(doc), id: 'img', type: 'image', position: { x: 2000, y: -200 }, width: 2000, height: 400, rotation: 0, src: '' } as unknown as CadDocument['entities'][number]);
     const clip = startCommand('XCLIP', doc, new Set());
     expect(clip.nextState?.mode).toBe('PICKOBJ');
     const picked = handleCommandPoint(clip.nextState!, { x: 3000, y: 0.5 }, doc, 5);

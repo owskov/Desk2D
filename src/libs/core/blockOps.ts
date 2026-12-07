@@ -333,7 +333,9 @@ export function findReferenceInsert(
   selectedIds?: ReadonlySet<string>,
 ): InsertEntity | undefined {
   let first: InsertEntity | undefined;
-  for (const e of doc.entities) {
+  // Active space first (a title block usually lives on a layout), then Model Space.
+  const active = doc.activeSpace === 'model' ? [] : (doc.layouts?.find((l) => l.id === doc.activeSpace)?.paperEntities ?? []);
+  for (const e of active.length ? [...active, ...doc.entities] : doc.entities) {
     if (e.type !== 'insert' || e.blockName !== blockName) continue;
     if (selectedIds?.has(e.id)) return e;
     if (!first) first = e;
