@@ -130,8 +130,8 @@ function inspectExportedDxf(dxfText) {
 }
 
 // Synthetic shop drawing. The layer-0 variant exercises the same topology without a naming convention.
-function customerSheetDxf(frameLayer, { titleLayer = frameLayer, singlePart = false, interiorNote = false } = {}) {
-  const layers = [...new Set(['0', frameLayer, titleLayer, 'LABELS'])];
+function customerSheetDxf(frameLayer, { titleLayer = frameLayer, titleTextLayer = titleLayer, singlePart = false, interiorNote = false } = {}) {
+  const layers = [...new Set(['0', frameLayer, titleLayer, titleTextLayer, 'LABELS'])];
   const rect = (layer, x1, y1, x2, y2) => [
     0, 'LWPOLYLINE', 8, layer, 90, 4, 70, 1, 10, x1, 20, y1, 10, x2, 20, y1, 10, x2, 20, y2, 10, x1, 20, y2,
   ];
@@ -142,15 +142,15 @@ function customerSheetDxf(frameLayer, { titleLayer = frameLayer, singlePart = fa
     ...layers.flatMap((layer) => [0, 'LAYER', 2, layer, 70, 0, 62, 7, 6, 'CONTINUOUS']),
     0, 'ENDTAB', 0, 'ENDSEC', 0, 'SECTION', 2, 'ENTITIES',
     ...rect(frameLayer, -40, -110, 340, 120),
-    ...rect(titleLayer, 200, -105, 330, -65),
-    0, 'LINE', 8, titleLayer, 10, 200, 20, -86, 11, 330, 21, -86,
-    ...text(210, -80, 'Kunde: Testfirma', titleLayer),
-    ...text(210, -97, 'Skala 1:1', titleLayer),
+    ...rect(titleLayer, 200, -91, 330, -51),
+    0, 'LINE', 8, titleLayer, 10, 200, 20, -71, 11, 330, 21, -71,
+    ...text(210, -62, 'Kunde: Testfirma', titleTextLayer),
+    ...text(210, -83, 'Skala 1:1', titleTextLayer),
     ...text(245, -49, 'ALLE KANTER AFGRATES'),
     ...text(8, -30, 'MATERIALE S235 8 MM'),
     ...rect('0', 0, 0, 120, 80),
     0, 'CIRCLE', 8, '0', 10, 60, 20, 40, 40, 10,
-    ...text(5, -18, singlePart ? 'Pos 101 S355 8mm Bukkes' : 'Pos.101 - Bundplade - S355 8mm - 4 stk - Bukkes'),
+    ...text(5, -18, singlePart ? 'Pos 101 Bundplade S355 2,5mm 1 stk BORES M8' : 'Pos.101 - Bundplade - S355 8mm - 4 stk - Bukkes'),
     ...(interiorNote ? text(10, 15, 'NOTE: DRILL THIS PART ONLY') : []),
     ...(singlePart ? [] : [...rect('0', 220, 0, 300, 60), ...text(225, -18, 'Pos 102 - AISI 304 3mm - 2 pcs')]),
     0, 'ENDSEC', 0, 'EOF',
@@ -428,8 +428,13 @@ export default {
         const source = page.getByRole('button', { name: 'Active Drawing', exact: true });
         const wrapped = await source.evaluate((button) => getComputedStyle(button).whiteSpace !== 'nowrap');
         assert(!wrapped, 'The Active Drawing source label must stay on one line');
+        await page.getByTestId('split-clean-active-btn').click();
+        const selectedChanges = await page.getByTestId('split-clean-preview').locator('li').allTextContents();
+        assert(selectedChanges.length === 1 && selectedChanges[0].includes('Pos 102'),
+          `The nearby unselected RAMME title box must not be cleaned: ${JSON.stringify(selectedChanges)}`);
         await capture('07-selection');
 
+        await page.keyboard.press('Escape');
         await page.keyboard.press('Escape');
         await page.waitForFunction(() => !document.querySelector('[data-testid="split-parts-dialog"]'), null, { timeout: 4000 });
         return 'Mouse-selected Part 2 scoped Split Parts cleanly to 1 part (102, AISI 304) without stealing Part 101';
@@ -513,13 +518,13 @@ export default {
       });
 
       await recordStep('Split Parts Studio', 'Open mixed-layer DXF → filter frame → preview cleanup', 'Protected mixed-layer title block and stacked heading', async () => {
-        await openSheet('Mixed Layer Sheet.dxf', 'RAMME', { titleLayer: '0', interiorNote: true });
+        await openSheet('Mixed Layer Sheet.dxf', 'RAMME', { titleTextLayer: 'LABELS', interiorNote: true });
         await page.getByText('Opened "Mixed Layer Sheet.dxf" (13 entities, 3 layers).', { exact: true }).last().waitFor({ state: 'attached' });
         await submitCli(page, 'SPLITPARTS');
         await page.getByTestId('split-tab-rules').click();
         await page.locator('.split-layer-chip', { hasText: 'RAMME' }).click();
         await page.getByTestId('split-tab-parts').click();
-        assert(/2 parts/.test(await page.getByTestId('split-part-count-pill').innerText()), 'Filtering RAMME must keep the layer-0 title block out of the part count');
+        assert(/2 parts/.test(await page.getByTestId('split-part-count-pill').innerText()), 'Filtering RAMME must keep the title block out of the part count');
         await page.getByTestId('split-clean-active-btn').click();
         const changes = await page.getByTestId('split-clean-preview').locator('li').allTextContents();
         assert(changes.length === 3 && changes.some((row) => row.includes('DRILL THIS PART ONLY')), 'A note physically inside Part 101 must remain part-specific');
@@ -532,7 +537,7 @@ export default {
         await page.getByTestId('split-parts-dialog').waitFor({ state: 'hidden' });
         const savedTexts = (await getActiveDoc(page)).entities.filter((entity) => entity.type === 'text').map((entity) => entity.text);
         assert(savedTexts.length === 4 && savedTexts.some((value) => /Kunde: Testfirma/.test(value)) &&
-          savedTexts.some((value) => /MATERIALE S235/.test(value)), 'Applying the preview must preserve the layer-0 title and sheet material heading');
+          savedTexts.some((value) => /MATERIALE S235/.test(value)), 'Applying the preview must preserve the visible title texts and sheet material heading');
         return 'Part-specific drilling note matched; separate sheet heading and title block survived the frame filter.';
       });
 
@@ -543,7 +548,8 @@ export default {
         assert(/1 part$/.test(await page.getByTestId('split-part-count-pill').innerText()), 'The frame and title block must be excluded even with one cutting part');
         assert(await page.getByText('1/1 part selected', { exact: true }).isVisible(), 'The single-part footer must use the singular label');
         const row = await page.getByTestId('split-part-row-1').innerText();
-        assert(row.includes('101_S355_8mm_1x.dxf') && !row.includes('101_Bukkes'), 'A process annotation after material/size must stay out of the filename');
+        assert(row.includes('101_Bundplade_S355_2.5mm_1x.dxf') && !row.includes('BORES_M8'),
+          'The filename must preserve the complete decimal thickness and keep the drilling instruction out');
         await capture('14-single-part-layer-zero');
 
         await page.getByTestId('split-tab-export').click();
@@ -558,7 +564,7 @@ export default {
         assert(await page.getByText('Unsaved profile changes', { exact: true }).count() === 0, 'Returning to factory defaults must clear the dirty indicator');
         await page.keyboard.press('Escape');
         await page.getByTestId('split-parts-dialog').waitFor({ state: 'hidden' });
-        return 'One cutting plate, two ignored sheet contours, a process note outside the filename and clean profile fallback.';
+        return 'One cutting plate, two ignored sheet contours, correct decimal thickness, a process note outside the filename and clean profile fallback.';
       });
 
       assert(
