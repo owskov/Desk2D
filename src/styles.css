@@ -731,6 +731,7 @@ html, body, #root {
   gap: 6px;
   z-index: 15;
   pointer-events: none;
+  width: max-content;
   max-width: calc(100% - 24px);
 }
 .canvas-banner-stack.split-vports {
