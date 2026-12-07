@@ -425,7 +425,10 @@ export function spellCheckDocument(doc: CadDocument, customWords: readonly strin
             const maxDistance = normalized.length <= 3 ? 1 : 2;
             matches = pool.map((candidate) => ({ candidate, distance: editDistance(normalized, candidate) }))
               .filter(({ distance }) => distance <= maxDistance)
-              .sort((a, b) => a.distance - b.distance || Math.abs(a.candidate.length - normalized.length) - Math.abs(b.candidate.length - normalized.length) || a.candidate.localeCompare(b.candidate))
+              .sort((a, b) =>
+                a.distance - b.distance ||
+                Number(!dictionary.has(a.candidate)) - Number(!dictionary.has(b.candidate)) ||
+                a.candidate.localeCompare(b.candidate))
               .slice(0, 6)
               .map(({ candidate }) => candidate);
             suggestions.set(normalized, matches);

@@ -443,6 +443,7 @@ export const Dialogs: React.FC<DialogsProps> = (props) => {
             onEnterBedit={props.onEnterBedit}
             onStartPlaceSymbol={props.onStartPlaceSymbol}
             onStartPlaceEntities={props.onStartPlaceEntities}
+            onRunCommand={props.onRunCommand}
             onStartConstrainPick={props.onStartConstrainPick}
             onOpenSymbolLibrary={props.onOpenSymbolLibrary}
             onOpenStandardParts={props.onOpenStandardParts}

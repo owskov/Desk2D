@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { NumberInput } from './NumberInput';
+import { SectionStylesPanel } from './SectionStylesPanel';
 import { annotationLayerFor, type PlaceEntitiesRequest } from '../engine/annotatePlacement';
 import { DEG2RAD, Point2D } from '@geom/index';
 import {
@@ -125,6 +126,8 @@ export interface V3DialogsProps {
   onStartPlaceSymbol?: (block: BlockDefinition, displayName: string, scale: number, rotDeg: number) => void;
   /** Canvas-first placement with ghost + OSNAP for annotation objects built in a dialog. */
   onStartPlaceEntities?: (req: PlaceEntitiesRequest) => void;
+  /** Run a command by name (used for "Select Objects on Canvas →" escape hatches). */
+  onRunCommand?: (cmd: string) => void;
   onStartConstrainPick?: (spec: InteractiveConstraintPickSpec, preselectedIds?: readonly string[]) => void;
   onOpenSymbolLibrary?: () => void;
   onOpenStandardParts?: (kind?: StandardPartKind) => void;
@@ -1165,12 +1168,19 @@ const ToleranceModal: React.FC<V3DialogsProps> = ({ doc, onClose, onCommitDoc, o
   );
 };
 
-const StylesModal: React.FC<V3DialogsProps> = ({ initialTab, doc, onClose, onCommitDoc, onLog, onDownloadBlob }) => {
-  const initTab: 'text' | 'dim' | 'layerState' | 'ctb' =
-    initialTab === 'dim' ? 'dim' : initialTab === 'states' ? 'layerState' : initialTab === 'ctb' ? 'ctb' : 'text';
-  const [tab, setTab] = useState<'text' | 'dim' | 'layerState' | 'ctb'>(initTab);
+const StylesModal: React.FC<V3DialogsProps> = ({ initialTab, doc, selectedIds, onClose, onCommitDoc, onLog, onDownloadBlob, onSelectIds, onRunCommand }) => {
+  type StylesTab = 'text' | 'dim' | 'layerState' | 'ctb' | 'section';
+  const initTab: StylesTab =
+    initialTab === 'dim' ? 'dim' : initialTab === 'states' ? 'layerState' : initialTab === 'ctb' ? 'ctb' : initialTab === 'section' ? 'section' : 'text';
+  const [tab, setTab] = useState<StylesTab>(initTab);
   const [tsName, setTsName] = useState('CustomStyle');
   const [tsFont, setTsFont] = useState<'sans' | 'mono' | 'serif'>('mono');
+  const [tsStroke, setTsStroke] = useState<NonNullable<TextStyle['strokeFont']>>('none');
+  // "Apply to existing": selected objects when there is a selection, otherwise every matching object.
+  const selectedEnts = doc.entities.filter((e) => selectedIds.has(e.id));
+  const textTargets = (selectedEnts.length ? selectedEnts : doc.entities).filter((e) => e.type === 'text' || e.type === 'mtext');
+  const dimTargets = (selectedEnts.length ? selectedEnts : doc.entities).filter((e) => e.type === 'dimension');
+  const scopeWord = selectedEnts.length ? 'selected' : 'all';
   const [tsWf, setTsWf] = useState(1);
   const [tsObl, setTsObl] = useState(0);
 
@@ -1215,7 +1225,25 @@ const StylesModal: React.FC<V3DialogsProps> = ({ initialTab, doc, onClose, onCom
           <button type="button" className={`mini-btn ${tab === 'dim' ? 'accent' : ''}`} onClick={() => setTab('dim')}>Dim Styles</button>
           <button type="button" className={`mini-btn ${tab === 'layerState' ? 'accent' : ''}`} onClick={() => setTab('layerState')}>Layer States</button>
           <button type="button" className={`mini-btn ${tab === 'ctb' ? 'accent' : ''}`} onClick={() => setTab('ctb')}>CTB Plot Styles</button>
+          <button type="button" className={`mini-btn ${tab === 'section' ? 'accent' : ''}`} onClick={() => setTab('section')}>Section Styles</button>
         </div>
+
+        {tab === 'section' && (
+          <SectionStylesPanel
+            doc={doc}
+            selectedCount={selectedIds.size}
+            onCommitDoc={onCommitDoc}
+            onLog={onLog}
+            onAssignToSelection={(st) => {
+              const sel = new Set(selectedIds);
+              onCommitDoc((d) => ({ ...d, entities: d.entities.map((e) => (sel.has(e.id) ? { ...e, sectionStyleId: st.id } : e)) }), true);
+              onLog([`SECTIONSTYLE: Assigned "${st.name}" to ${sel.size} object(s).`]);
+              onSelectIds(sel);
+              onClose();
+            }}
+            onPickObjects={onRunCommand ? () => { onClose(); onRunCommand('SECTIONSTYLEPICK'); } : undefined}
+          />
+        )}
 
         {tab === 'text' && (
           <div className="grid-2">
@@ -1227,11 +1255,20 @@ const StylesModal: React.FC<V3DialogsProps> = ({ initialTab, doc, onClose, onCom
             </label>
             <label>Width Factor<NumberInput step={0.05} value={tsWf} onChange={(e) => setTsWf(Number(e.target.value) || 1)} /></label>
             <label>Oblique (°)<NumberInput value={tsObl} onChange={(e) => setTsObl(Number(e.target.value) || 0)} /></label>
+            <label className="span-2">Single-line stroke font (for engraving / STROKEFONT)
+              <select value={tsStroke} onChange={(e) => setTsStroke(e.target.value as NonNullable<TextStyle['strokeFont']>)}>
+                <option value="none">None (normal font)</option>
+                <option value="simplex">Simplex</option>
+                <option value="romans">RomanS</option>
+                <option value="iso">ISO</option>
+                <option value="gothic">Gothic</option>
+              </select>
+            </label>
             <button
               type="button"
               className="btn-primary span-2"
               onClick={() => {
-                const st: TextStyle = { name: tsName.trim() || 'Style1', fontFamily: tsFont, height: 0, widthFactor: tsWf, obliqueDeg: tsObl, bold: false, italic: false };
+                const st: TextStyle = { name: tsName.trim() || 'Style1', fontFamily: tsFont, height: 0, widthFactor: tsWf, obliqueDeg: tsObl, bold: false, italic: false, ...(tsStroke !== 'none' ? { strokeFont: tsStroke } : {}) };
                 onCommitDoc((d) => applyTextStyleToDoc(d, st, true), true);
                 onLog([`STYLE: Saved & activated Text Style "${st.name}".`]);
               }}
@@ -1241,7 +1278,28 @@ const StylesModal: React.FC<V3DialogsProps> = ({ initialTab, doc, onClose, onCom
             <div className="span-2">
               {textStyles.map((s) => (
                 <div key={s.name} className="layer-card" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                  <span><strong>{s.name}</strong> ({s.fontFamily}, W={s.widthFactor}, Obl={s.obliqueDeg}°)</span>
+                  <span><strong>{s.name}</strong> ({s.fontFamily}, W={s.widthFactor}, Obl={s.obliqueDeg}°{s.strokeFont && s.strokeFont !== 'none' ? `, stroke ${s.strokeFont}` : ''})</span>
+                  <button
+                    type="button"
+                    className="mini-btn"
+                    style={{ flex: '0 0 auto', marginLeft: 'auto', marginRight: 4 }}
+                    disabled={textTargets.length === 0}
+                    title={`Give ${scopeWord} existing text (${textTargets.length}) this style`}
+                    onClick={() => {
+                      const ids = new Set(textTargets.map((e) => e.id));
+                      onCommitDoc((d) => ({
+                        ...d,
+                        entities: d.entities.map((e) =>
+                          ids.has(e.id) && (e.type === 'text' || e.type === 'mtext')
+                            ? { ...e, styleName: s.name, fontFamily: s.fontFamily, ...(e.type === 'text' ? { widthFactor: s.widthFactor, obliqueDeg: s.obliqueDeg } : {}) }
+                            : e,
+                        ),
+                      }), true);
+                      onLog([`STYLE: Applied "${s.name}" to ${ids.size} existing text object(s).`]);
+                    }}
+                  >
+                    Apply to {scopeWord} ({textTargets.length})
+                  </button>
                   <button
                     type="button"
                     className={`mini-btn ${doc.currentTextStyle === s.name ? 'accent' : ''}`}
@@ -1315,6 +1373,23 @@ const StylesModal: React.FC<V3DialogsProps> = ({ initialTab, doc, onClose, onCom
               {dimStyles.map((ds: DimStyle) => (
                 <div key={ds.name} className="layer-card" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 4 }}>
                   <span><strong>{ds.name}</strong> · H={ds.textHeight} · {ds.tickStyle} · Prec={ds.precision}{ds.toleranceMode && ds.toleranceMode !== 'none' ? ` · ${ds.toleranceMode}` : ''}</span>
+                  <button
+                    type="button"
+                    className="mini-btn"
+                    style={{ flex: '0 0 auto', marginLeft: 'auto', marginRight: 4 }}
+                    disabled={dimTargets.length === 0}
+                    title={`Give ${scopeWord} existing dimensions (${dimTargets.length}) this style`}
+                    onClick={() => {
+                      const ids = new Set(dimTargets.map((e) => e.id));
+                      onCommitDoc((d) => ({
+                        ...(d.dimStyles?.some((x) => x.name === ds.name) ? d : upsertDimStyle(d, ds, false)),
+                        entities: d.entities.map((e) => (ids.has(e.id) && e.type === 'dimension' ? { ...e, styleName: ds.name } : e)),
+                      }), true);
+                      onLog([`DIMSTYLE: Applied "${ds.name}" to ${ids.size} existing dimension(s).`]);
+                    }}
+                  >
+                    Apply to {scopeWord} ({dimTargets.length})
+                  </button>
                   <button
                     type="button"
                     className={`mini-btn ${doc.dimStyle.name === ds.name ? 'accent' : ''}`}

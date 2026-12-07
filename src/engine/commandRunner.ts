@@ -701,6 +701,14 @@ function appendEntityWithInferredConstraints(
  * rather than specify a geometric coordinate. In object-pick steps, OSNAP/Polar/Ortho/Grid snap
  * MUST be bypassed so rim clicks on circles/arcs and TRIM/OFFSET/DIMRADIUS picks are never hijacked.
  */
+/** True while a command expects free text, where a space is part of the text and never acts as Enter. */
+export function isCommandTextStep(state: ActiveCommandState | null): boolean {
+  if (!state) return false;
+  if (state.name === 'TEXT' && state.step === 1) return true;
+  if (state.name === 'GOTOURL' || state.mode === 'TEXT') return true;
+  return state.name === 'ARCTEXT' && state.step === 0 && (state.entityIds?.length ?? 0) > 0;
+}
+
 export function isObjectPickStep(state: ActiveCommandState | null): boolean {
   if (!state || state.pointModifier) return false;
   if (state.mode === 'SELECT') return true;

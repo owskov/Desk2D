@@ -51,6 +51,7 @@ import {
   nestParts2D,
 } from '@cam/index';
 import { handleWorksheetPoint, startDimAutoSpace, startStrokeFont, startTcount, startWorksheet } from './annotateDataFlows';
+import { createVerbFirstPickState } from './annotatePlacement';
 import {
   autoNumberWireNets,
   connectBlockPinsWithWire,
@@ -388,7 +389,16 @@ export function tryStartV4Command(
 
     // --- FR-015: Section & Graphic Styles ---
     case 'SECTIONSTYLE':
-      return { nextState: null, openDialog: 'v4Studio', dialogTab: 'styles', logs: ['SECTIONSTYLE: Opened Section Styles & .PAT Pattern Manager.'] };
+      // Focused Section Styles tab in Annotate › Styles & CTB (not the shared CNC/Block studio).
+      return {
+        nextState: null,
+        openDialog: 'styles',
+        dialogTab: 'section',
+        ...(selectedIds.size > 0 ? { selection: new Set(selectedIds) } : {}),
+        logs: [`SECTIONSTYLE: Section styles — ${selectedIds.size} object(s) selected for assignment.`],
+      };
+    case 'SECTIONSTYLEPICK':
+      return createVerbFirstPickState('SECTIONSTYLE', 'the closed areas to give a section style');
 
     // --- FR-019: Parametric DOF Analysis ---
     case 'DOFCHECK': {

@@ -688,6 +688,8 @@ function orderedSelectedEntities(doc: CadDocument, selectedIds: ReadonlySet<stri
 /**
  * Start any Free2dCad v3.0 command. Returns `null` if `cmd` is handled by core `commandRunner.ts`.
  */
+const ANNOTATIVE_TYPES = new Set(['text', 'mtext', 'dimension', 'leader', 'tolerance', 'table', 'arctext', 'insert']);
+
 export function tryStartV3Command(
   cmd: string,
   doc: CadDocument,
@@ -935,13 +937,24 @@ export function tryStartV3Command(
       };
     }
     case 'CANNOSCALE': {
-      const scales = [1, 10, 20, 50, 100];
+      // Show the scale list instead of silently cycling (RAPPORT §4) and offer to make objects annotative.
       const cur = doc.settings.annotativeScale ?? 1;
-      const next = scales[(scales.indexOf(cur) + 1) % scales.length];
+      const annoCount = doc.entities.filter((e) => e.annotative).length;
+      const selCount = doc.entities.filter((e) => selectedIds.has(e.id) && ANNOTATIVE_TYPES.has(e.type)).length;
       return {
-        nextState: null,
-        docPatch: (d) => ({ ...d, settings: { ...d.settings, annotativeScale: next } }),
-        logs: [`CANNOSCALE: Annotative scale set to 1:${next}.`],
+        nextState: {
+          name: 'CANNOSCALE',
+          step: 0,
+          prompt: `CANNOSCALE: Current 1:${cur}. ${annoCount} annotative object(s) follow this scale${
+            annoCount === 0 ? ' — none yet, so nothing changes size until you make objects annotative' : ''
+          }. Pick a scale or type 1:N:`,
+          options: [
+            ...[1, 2, 5, 10, 20, 50, 100].map((n) => ({ label: `${n === cur ? '● ' : ''}1:${n}`, keyword: `1:${n}` })),
+            ...(selCount > 0 ? [{ label: `Make ${selCount} selected annotative`, keyword: 'MAKEANNO' }] : []),
+          ],
+          points: [],
+          entityIds: [...selectedIds],
+        },
       };
     }
     case 'CETRANSPARENCY':
@@ -2246,6 +2259,29 @@ export function tryHandleV3CommandInput(
         pushUndo: true,
         selection: new Set([ent.id]),
         logs: [`ARCTEXT: Placed "${text}" along arc.`],
+      };
+    }
+
+    case 'CANNOSCALE': {
+      const raw = rawInput.trim().toUpperCase();
+      if (!raw) return { nextState: null, logs: [`CANNOSCALE: Kept 1:${doc.settings.annotativeScale ?? 1}.`] };
+      if (raw === 'MAKEANNO') {
+        const ids = new Set((state.entityIds ?? []).filter((id) => doc.entities.some((e) => e.id === id && ANNOTATIVE_TYPES.has(e.type))));
+        return {
+          nextState: null,
+          docPatch: (d) => ({ ...d, entities: d.entities.map((e) => (ids.has(e.id) ? { ...e, annotative: true } : e)) }),
+          pushUndo: true,
+          selection: ids,
+          logs: [`CANNOSCALE: ${ids.size} object(s) are now annotative and follow 1:${doc.settings.annotativeScale ?? 1}.`],
+        };
+      }
+      const m = /^(?:1\s*:\s*)?(\d+(?:[.,]\d+)?)$/.exec(raw);
+      const n = m ? Number(m[1].replace(',', '.')) : NaN;
+      if (!(n > 0)) return { nextState: state, logs: ['CANNOSCALE: Type a scale such as 1:50, or pick one of the options.'] };
+      return {
+        nextState: null,
+        docPatch: (d) => ({ ...d, settings: { ...d.settings, annotativeScale: n } }),
+        logs: [`CANNOSCALE: Annotative scale set to 1:${n}.`],
       };
     }
 

@@ -14,7 +14,7 @@ import {
   tUi,
   VerifiedAutocompleteSuggestion,
 } from '@core/index';
-import { ActiveCommandState, CommandPointMeta } from '../engine/commandRunner';
+import { ActiveCommandState, CommandPointMeta, isCommandTextStep } from '../engine/commandRunner';
 import {
   clearCliHint,
   clearRibbonHighlight,
@@ -253,11 +253,7 @@ export const CommandBar: React.FC<CommandBarProps> = ({
       onCancel();
       return;
     }
-    const isTextStep =
-      (activeCommand?.name === 'TEXT' && activeCommand.step === 1) ||
-      activeCommand?.name === 'ARCTEXT' ||
-      activeCommand?.name === 'GOTOURL' ||
-      activeCommand?.mode === 'TEXT';
+    const isTextStep = isCommandTextStep(activeCommand ?? null) || activeCommand?.name === 'ARCTEXT';
     if (e.key === 'Enter' || (e.key === ' ' && !isLispExpr && !isTextStep)) {
       if (e.key === ' ' && isTextStep) return;
       e.preventDefault();

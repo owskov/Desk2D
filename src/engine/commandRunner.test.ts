@@ -292,7 +292,8 @@ describe('Command Engine — Interactive AutoCAD Workflows', () => {
     expect(doc.tiledVports).toBe('2v');
 
     const scRes = startCommand('CANNOSCALE', doc, new Set());
-    doc = scRes.docPatch!(doc);
+    expect(scRes.nextState?.options.some((o) => o.keyword === '1:10')).toBe(true);
+    doc = handleCommandInput(scRes.nextState!, '1:10', doc, null, 5).docPatch!(doc);
     expect(doc.settings.annotativeScale).toBe(10);
 
     const audRes = startCommand('AUDIT', doc, new Set());

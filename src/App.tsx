@@ -189,6 +189,7 @@ import {
   createConstrainPickCommandState,
   createPlaceBlockCommandState,
   createPlaceEntitiesCommandState,
+  isCommandTextStep,
   type PlaceEntitiesRequest,
   DRAFTING_TOGGLE_COMMANDS,
   handleCommandInput,
@@ -5482,6 +5483,12 @@ export const App: React.FC = () => {
           return;
         }
         // Skip Enter/Space when inside CLI since CommandBar's own onKeyDown submits them directly.
+        // While a command waits for typed text (TEXT / ARCTEXT / GOTOURL), a space belongs to the text:
+        // move focus to the command line and let the space be typed there instead of acting as Enter.
+        if (e.key === ' ' && !onInteractiveControl && !inCli && isCommandTextStep(activeCommandRef.current)) {
+          cliInputRef.current?.focus();
+          return;
+        }
         if ((e.key === ' ' || e.key === 'Enter') && !onInteractiveControl && !inCli) {
           e.preventDefault();
           handleCliSubmit('');
