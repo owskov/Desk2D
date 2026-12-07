@@ -785,3 +785,20 @@ describe('council round 8 (Neon): Keep-originals SUBTRACT + island in the cutout
   });
 });
 
+describe('council round 9: a shape inside a selected ring cutter', () => {
+  const d0 = createBlankDocument('r9');
+  it('plate + ring region + bolt in the ring hole: ring empty, ring hole filled, bolt empty (2 holes)', () => {
+    const plate = { ...makeBaseProps(d0), id: 'p', type: 'polyline', closed: true, vertices: rectLoop(0, 0, 100, 100) } as CadEntity;
+    const ring = { ...makeBaseProps(d0), id: 'ring', type: 'region', loops: [circleLoop(50, 50, 30, 96), circleLoop(50, 50, 15, 96).reverse()] } as CadEntity;
+    const bolt = { ...makeBaseProps(d0), id: 'b', type: 'circle', center: { x: 50, y: 50 }, radius: 5 } as CadEntity;
+    const ents = [plate, ring, bolt];
+    const areas = groupSelectedFillAreas(ents);
+    const total = areas.reduce((n, a) => n + polygonBooleanArea(a), 0);
+    const expected = 10000 - polygonBooleanArea([circleLoop(50, 50, 30, 96)]) + polygonBooleanArea([circleLoop(50, 50, 15, 96)]) - Math.PI * 25;
+    expect(Math.abs(total - expected)).toBeLessThan(2);
+    expect(areas.some((a) => pointInLoops({ x: 50, y: 50 }, a))).toBe(false); // bolt empty
+    expect(areas.some((a) => pointInLoops({ x: 50, y: 60 }, a))).toBe(true); // ring hole filled
+    expect(countSelectedHoles(ents, areas)).toBe(2);
+  });
+});
+

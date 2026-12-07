@@ -305,7 +305,7 @@ function splineEndsOf(ent: SplineEntity): { p0: Point2D; t0: Point2D; p1: Point2
     return null;
   };
   const deg = Math.max(1, Math.min(Math.round(ent.degree ?? 3), n - 1));
-  const k = ent.knots;
+  const k = ent.knots?.slice(0, n + deg + 1); // the sampler uses only the first n + p + 1 knots
   const clamped =
     ent.mode !== 'cv' ||
     !k ||

@@ -403,7 +403,9 @@ export function groupSelectedFillAreas(ents: readonly CadEntity[]): Point2D[][][
     if (depth[i] % 2 === 0) return;
     let best: FillComponent | null = null;
     comps.forEach((o, j) => {
-      if (depth[j] % 2 === 0 && depth[j] === depth[i] - 1 && containsPiece(o, c) && (!best || o.area < best.area)) best = o;
+      // The innermost filled piece around it. Usually one level up; a shape inside a selected ring's
+      // hole has the ring's hole (an island, not a piece) in between, so any shallower level counts.
+      if (depth[j] % 2 === 0 && depth[j] < depth[i] && containsPiece(o, c) && (!best || o.area < best.area)) best = o;
     });
     if (!best) return;
     const host: FillComponent = best;
