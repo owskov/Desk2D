@@ -749,7 +749,11 @@ const ArrayModal: React.FC<{
         <button
           type="button"
           className="btn-primary"
-          disabled={(!editing && mode === 'path' && !pathId) || (editing && editPathMissing)}
+          disabled={
+            (!editing && mode === 'path' && !pathId) ||
+            (editing && editPathMissing) ||
+            (mode === 'polar' && !(cxText.trim() !== '' && Number.isFinite(Number(cxText)) && cyText.trim() !== '' && Number.isFinite(Number(cyText))))
+          }
           onClick={() => {
             if (editing && editArrayId && onUpdate) {
               if (mode === 'rect') onUpdate(editArrayId, { rows: Math.max(1, Math.round(rows)), cols: Math.max(1, Math.round(cols)), rowSpacing: rowSp, colSpacing: colSp });

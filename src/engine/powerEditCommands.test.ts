@@ -469,6 +469,19 @@ describe('Power Edit — council round 7 fixes', () => {
     expect(st.logs?.join(' ')).toMatch(/moved after it was made/);
   });
 
+  it('ARRAYEDIT also finds the center of a moved partial polar array (arc)', () => {
+    for (const [fill, count] of [[90, 4], [180, 3], [270, 5], [90, 2]]) {
+      const doc = doc0();
+      const l = { ...makeBaseProps(doc), id: 'pl', type: 'line', p1: pt(40, 0), p2: pt(50, 0) } as CadEntity;
+      build(doc, [l], { kind: 'polar', center: pt(0, 0), count, fillAngleDeg: fill, rotateItems: true }, createPolarArray([l], pt(0, 0), count, fill, true, doc));
+      const moved = { ...doc, entities: doc.entities.map((e) => (e.type === 'line' ? { ...e, p1: pt(e.p1.x + 100, e.p1.y - 30), p2: pt(e.p2.x + 100, e.p2.y - 30) } : e)) };
+      const out = updateAssociativeArray(moved, 'arr_7', { count: count + 1 });
+      expect(out.error, `${fill}°/${count}`).toBeUndefined();
+      expect(out.movedCenter?.x).toBeCloseTo(100, 6);
+      expect(out.movedCenter?.y).toBeCloseTo(-30, 6);
+    }
+  });
+
   it('GOTOURL keeps tel: and mailto: links usable (digits only, spaces, subject)', () => {
     expect(normalizeHyperlinkUrl('tel:12345678').url).toBe('tel:12345678');
     expect(normalizeHyperlinkUrl('tel:+45 12 34 56 78').url).toBe('tel:+4512345678');

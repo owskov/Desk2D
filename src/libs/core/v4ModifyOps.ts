@@ -1213,18 +1213,39 @@ export function updateAssociativeArray(
     // A polar array moved as a whole (MOVE does not update the stored center): find the moved center by
     // matching the extents of the regenerated set to the members, and accept it only if EVERY copy then matches.
     if (problem === 'changed' && oldMeta.kind === 'polar' && oldMeta.center) {
-      let c = oldMeta.center;
-      for (let it = 0; it < 6 && problem; it++) {
-        const gen = generate(sources, { ...oldMeta, center: c });
-        if (!gen) break;
-        const gb = [...sources, ...gen].map((e) => entityBBox(e, doc, 0, true));
-        const g0 = gb.reduce((b, x) => ({ minX: Math.min(b.minX, x.minX), minY: Math.min(b.minY, x.minY), maxX: Math.max(b.maxX, x.maxX), maxY: Math.max(b.maxY, x.maxY) }));
-        const dx = (span.minX + span.maxX) / 2 - (g0.minX + g0.maxX) / 2;
-        const dy = (span.minY + span.maxY) / 2 - (g0.minY + g0.maxY) / 2;
-        c = { x: c.x + dx, y: c.y + dy };
-        if (verify({ ...oldMeta, center: c }) === null) {
-          problem = null;
-          movedCenter = c;
+      // A rotated copy is R·S + (I − R)·c: its position is LINEAR in the center c. Measure that 2×2 map on the
+      // first copy, then for each existing member of the same type solve for the center that puts the copy
+      // there, and keep the first center for which EVERY copy matches exactly (works for full circles and arcs).
+      const c0 = oldMeta.center;
+      const mid = (e: CadEntity) => {
+        const b = entityBBox(e, doc, 0, true);
+        return { x: (b.minX + b.maxX) / 2, y: (b.minY + b.maxY) / 2 };
+      };
+      const h = Math.max(size, 1);
+      const first = (c: Point2D) => generate(sources, { ...oldMeta, center: c })?.[0];
+      const g0 = first(c0);
+      const gx = first({ x: c0.x + h, y: c0.y });
+      const gy = first({ x: c0.x, y: c0.y + h });
+      if (g0 && gx && gy) {
+        const m0 = mid(g0);
+        const ax = mid(gx);
+        const ay = mid(gy);
+        const a11 = (ax.x - m0.x) / h, a12 = (ay.x - m0.x) / h, a21 = (ax.y - m0.y) / h, a22 = (ay.y - m0.y) / h;
+        const det = a11 * a22 - a12 * a21;
+        if (Math.abs(det) > 1e-12) {
+          const srcIds = new Set(ids);
+          for (const m of members) {
+            if (srcIds.has(m.id) || m.type !== g0.type) continue;
+            const t = mid(m);
+            const rx = t.x - m0.x;
+            const ry = t.y - m0.y;
+            const c = { x: c0.x + (a22 * rx - a12 * ry) / det, y: c0.y + (-a21 * rx + a11 * ry) / det };
+            if (verify({ ...oldMeta, center: c }) === null) {
+              problem = null;
+              movedCenter = c;
+              break;
+            }
+          }
         }
       }
       if (movedCenter) {
