@@ -410,7 +410,24 @@ async function runWorkflow(ctx, page) {
     await waitForNoModal(page);
     await waitRaf(page);
     assert((await renderedText()).some((text) => /±0\.05(?!\d)/.test(text.label)), 'Precision 1 changed a visible ±0.05 tolerance');
-    return 'Dim Style applies to one picked dimension and displays both ±0.1 and ±0.05 accurately';
+
+    await clickRibbonTool(page, /^Dim Style$/i);
+    await page.locator('.modal-card label', { hasText: /^Style Name/ }).locator('input').fill('ISO-LIMIT');
+    await page.locator('.modal-card label', { hasText: /^Tolerance Mode/ }).locator('select').selectOption('limits');
+    await up.fill('0.05');
+    await page.locator('.modal-card label', { hasText: /^Lower Tol/ }).locator('input').fill('0.05');
+    await page.locator('.modal-card button.btn-primary', { hasText: /Save & Set Current DimStyle/i }).click();
+    await page.keyboard.press('Escape');
+    await waitForNoModal(page);
+    await cli('DIMALIGNED', '120,20', '220,120', '169,80');
+    await waitForNoCommand(page);
+    await waitRaf(page);
+    assert((await renderedText()).some((text) => text.label === '141.47/141.37'), 'Aligned dimension limits use more decimals than their tolerances require');
+    await screenshot('DIMSTYLE-limits');
+    await page.keyboard.press('Control+Z');
+    await page.keyboard.press('Control+Z');
+    await waitRaf(page);
+    return 'Dim Style displays ±0.1 and ±0.05 accurately and rounds diagonal limits to 141.47/141.37';
   });
 
   // 13. CANNOSCALE: scale list instead of a silent cycle.

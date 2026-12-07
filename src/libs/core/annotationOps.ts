@@ -217,7 +217,12 @@ export function setCurrentDimStyle(doc: CadDocument, style: DimStyle): CadDocume
   const usesFallback = (entity: CadEntity) => entity.type === 'dimension' && !names.has(entity.styleName ?? '');
   const previousKey = previous.name.toLowerCase();
   const sameName = style.name.toLowerCase() === previousKey;
-  if (!doc.entities.some(usesFallback) || (sameName && sameDimStyleDefinition(previous, style))) return upsertDimStyle(doc, style, true);
+  const legacyEntities = doc.entities.some(usesFallback);
+  const legacyLayouts = doc.layouts.filter((layout) => layout.paperEntities?.some(usesFallback));
+  const legacyBlocks = Object.entries(doc.blocks).filter(([, block]) => block.entities.some(usesFallback));
+  if ((!legacyEntities && !legacyLayouts.length && !legacyBlocks.length) || (sameName && sameDimStyleDefinition(previous, style))) {
+    return upsertDimStyle(doc, style, true);
+  }
 
   const savedPrevious = library.find((item) => item.name.toLowerCase() === previousKey);
   let preservedName = savedPrevious?.name ?? previous.name;
@@ -234,11 +239,20 @@ export function setCurrentDimStyle(doc: CadDocument, style: DimStyle): CadDocume
   } else if (!savedPrevious) {
     base = upsertDimStyle(doc, previous);
   }
-  const entities = doc.entities.map((entity) =>
+  const preserveFallback = (entities: CadEntity[]): CadEntity[] => entities.map((entity) =>
     entity.type === 'dimension' && usesFallback(entity)
       ? { ...entity, styleName: preservedName }
       : entity);
-  return upsertDimStyle({ ...base, entities }, style, true);
+  const entities = legacyEntities ? preserveFallback(doc.entities) : doc.entities;
+  const layouts = legacyLayouts.length ? doc.layouts.map((layout) =>
+    layout.paperEntities && legacyLayouts.includes(layout)
+      ? { ...layout, paperEntities: preserveFallback(layout.paperEntities) }
+      : layout) : doc.layouts;
+  const blocks = legacyBlocks.length ? { ...doc.blocks } : doc.blocks;
+  for (const [key, block] of legacyBlocks) {
+    blocks[key] = { ...block, entities: preserveFallback(block.entities) };
+  }
+  return upsertDimStyle({ ...base, entities, layouts, blocks }, style, true);
 }
 
 function sameDimStyleDefinition(first: DimStyle, second: DimStyle): boolean {

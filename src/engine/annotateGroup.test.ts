@@ -17,7 +17,7 @@ import {
   TableEntity,
   spellCheckDocument,
 } from '@core/index';
-import { applyDataLinkToDocument } from '@export/index';
+import { applyDataLinkToDocument, deserializeProject, serializeProject } from '@export/index';
 import { computeCommandPreview, handleCommandInput, handleCommandPoint, startCommand } from './commandRunner';
 import { annotationLayerFor, createPlaceEntitiesCommandState, placementBlockedReason } from './annotatePlacement';
 
@@ -656,6 +656,20 @@ describe('advanced_annotate_gdt control film round 2', () => {
     expect(refreshedTable.colWidths.slice(0, 4)).toEqual(table.colWidths);
   });
 
+  it('reveals labels in a previously saved four-column preview worksheet', () => {
+    const doc = flangeDoc();
+    const table = createLiveWorksheet(doc, { x: 0, y: 0 }, {
+      title: 'LIVE WORKSHEET — GEOMETRY', columns: ['Type', 'Layer', 'Length', 'Area'],
+    });
+    const project = deserializeProject(serializeProject({ ...doc, entities: [...doc.entities, table] }));
+    project.entities = project.entities.map((entity) =>
+      entity.id === 'c1' ? { ...entity, cutListMeta: { partName: 'Flange' } } : entity);
+    const refreshed = refreshLiveWorksheet(project, table.id).entities.find((e) => e.id === table.id);
+    expect(refreshed).toMatchObject({
+      cells: expect.arrayContaining([['Type', 'Layer', 'Length', 'Area', 'Label'], expect.arrayContaining(['Flange'])]),
+    });
+  });
+
   it('checks drawing text and leaves data imported into tables out of SPELL', () => {
     const doc = createBlankDocument();
     doc.entities.push({ ...base, id: 'note', layer: '0', type: 'text', position: { x: 0, y: 0 }, text: 'EGDES', height: 3, rotation: 0, align: 'left' });
@@ -690,6 +704,21 @@ describe('advanced_annotate_gdt control film round 2', () => {
     expect(computeDimensionGeometry(dim, doc).label).toBe('160.05/159.95');
   });
 
+  it('rounds computed limit values at the precision required by the entered tolerance', () => {
+    const doc = createBlankDocument();
+    const dim = {
+      ...base, id: 'limits', layer: '0', type: 'dimension' as const, dimType: 'aligned' as const,
+      p1: { x: 0, y: 0 }, p2: { x: 100, y: 100 }, textPos: { x: 30, y: 70 },
+    };
+    doc.dimStyle = { ...doc.dimStyle, precision: 1, toleranceMode: 'limits', toleranceUpper: 0.05, toleranceLower: 0.05 };
+    expect(computeDimensionGeometry(dim, doc).label).toBe('141.47/141.37');
+    doc.dimStyle.linearFactor = 1 / 25.4;
+    expect(computeDimensionGeometry({ ...dim, p2: { x: 10, y: 0 } }, doc).label).toBe('0.44/0.34');
+    doc.dimStyle.linearFactor = 1;
+    doc.dimStyle.toleranceUpper = doc.dimStyle.toleranceLower = 0.2;
+    expect(computeDimensionGeometry({ ...dim, p2: { x: 0.3, y: 0 } }, doc).label).toBe('0.5/0.1');
+  });
+
   it('keeps new and existing dimensions separate when setting a current style, including unstyled imports', () => {
     const doc = flangeDoc();
     const dim = doc.entities.find((e) => e.type === 'dimension')!;
@@ -717,6 +746,24 @@ describe('advanced_annotate_gdt control film round 2', () => {
     expect(updated.dimStyle.name).toBe('New dimension style');
     expect(updated.dimStyles?.find((style) => style.name === named.name)).toBe(named);
     expect(currentLabels).toEqual(previousLabels);
+  });
+
+  it('keeps fallback dimensions on layouts and in block definitions visually unchanged', () => {
+    const doc = flangeDoc();
+    const dim = doc.entities.find((e) => e.type === 'dimension')!;
+    const named = { ...doc.dimStyle, precision: 2 };
+    doc.dimStyles = [named];
+    doc.dimStyle = { ...named, precision: 1 };
+    doc.entities = [];
+    doc.layouts[0] = { ...doc.layouts[0], paperEntities: [dim] };
+    doc.blocks.Fixture = { name: 'Fixture', basePoint: { x: 0, y: 0 }, entities: [dim] };
+    const before = computeDimensionGeometry(dim, doc).label;
+    const updated = setCurrentDimStyle(doc, { ...named, name: 'New style', precision: 3 });
+    const [paperDim] = updated.layouts[0].paperEntities ?? [];
+    const [blockDim] = updated.blocks.Fixture.entities;
+    if (paperDim?.type !== 'dimension' || blockDim?.type !== 'dimension') throw new Error('Expected both legacy dimensions');
+    expect(computeDimensionGeometry(paperDim, updated).label).toBe(before);
+    expect(computeDimensionGeometry(blockDim, updated).label).toBe(before);
   });
 
   it('keeps linked table position and proportions when refreshing or setting a different text height', () => {

@@ -279,13 +279,18 @@ export function refreshLiveWorksheet(doc: CadDocument, tableId: string): CadDocu
   const tbl = doc.entities.find((e): e is TableEntity => e.id === tableId && e.type === 'table');
   if (!tbl || !tbl.worksheetBinding) return doc;
   const binding = tbl.worksheetBinding;
+  // Early preview worksheets hid Label without recording that it could reappear later.
+  const deferredLabel = binding.deferredLabel ?? (
+    binding.columns.join('|') === 'Type|Layer|Length|Area' &&
+    (tbl.title === 'LIVE WORKSHEET' || tbl.title?.startsWith('LIVE WORKSHEET — '))
+  );
   const rebuilt = createLiveWorksheet(doc, tbl.position, {
     title: tbl.title,
     filterTypes: binding.filterTypes,
     filterLayer: binding.filterLayer,
     // Append the label column when it becomes meaningful so existing column indices stay valid.
-    columns: binding.deferredLabel ? [...binding.columns, 'Label'] : binding.columns,
-    omitEmptyLabel: binding.deferredLabel,
+    columns: deferredLabel ? [...binding.columns, 'Label'] : binding.columns,
+    omitEmptyLabel: deferredLabel,
   });
   // Preserve custom styling, sizing, merges, and formulas on the existing worksheet table
   const preservedColWidths = rebuilt.colWidths.map((width, idx) => tbl.colWidths[idx] ?? width);

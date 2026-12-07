@@ -1714,14 +1714,19 @@ function preservesTolerance(value: number, precision: number): boolean {
   return rounded === value || Math.abs(rounded - value) <= Math.abs(value) * Number.EPSILON;
 }
 
-/** Match the dimension precision unless rounding would change a tolerance or a limit. */
-function formatDimensionTolerances(precision: number, values: readonly number[]): string[] {
+/** Match the dimension precision unless rounding would change an entered tolerance. */
+function dimensionTolerancePrecision(precision: number, values: readonly number[]): number {
   for (const value of values) {
     if (preservesTolerance(value, precision) || !preservesTolerance(value, 15)) continue;
     while (!preservesTolerance(value, precision)) precision++;
   }
+  return precision;
+}
+
+function formatDimensionTolerances(precision: number, values: readonly number[]): string[] {
+  const digits = dimensionTolerancePrecision(precision, values);
   return values.map((value) =>
-    preservesTolerance(value, precision) ? value.toFixed(precision) : value.toExponential());
+    preservesTolerance(value, digits) ? value.toFixed(digits) : value.toExponential());
 }
 
 function formatDimMeasurement(val: number, ds: CadDocument['dimStyle'], prefix = ''): string {
@@ -1742,7 +1747,10 @@ function formatDimMeasurement(val: number, ds: CadDocument['dimStyle'], prefix =
     const [u, l] = formatDimensionTolerances(prec, [upper, lower]);
     main += ` +${u}/-${l}`;
   } else if (ds.toleranceMode === 'limits' && (ds.toleranceUpper != null || ds.toleranceLower != null)) {
-    const [hi, lo] = formatDimensionTolerances(prec, [scaled + upper, scaled - lower, upper, lower]);
+    // The tolerances can require extra digits. A computed measurement is still rounded for display.
+    const digits = dimensionTolerancePrecision(prec, [upper, lower]);
+    const hi = (scaled + upper).toFixed(digits);
+    const lo = (scaled - lower).toFixed(digits);
     main = `${prefix}${hi}/${lo}${suffix}`;
   }
   if (ds.altUnits) {
