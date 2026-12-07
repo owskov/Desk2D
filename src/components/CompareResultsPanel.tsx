@@ -6,6 +6,7 @@ import {
   DwgCompareResult,
   entityBBox,
   importCompareEntitiesSafe,
+  localeCsvSeparator,
 } from '@core/index';
 import { CompareFilterKind, compareResultToCsv, filterCompareResult } from '@export/index';
 
@@ -16,6 +17,8 @@ export interface CompareSession {
   currentName: string;
   comparedName: string;
   comparedDocId: string;
+  /** The tab the compared drawing came from (copies of one drawing share the doc id). */
+  comparedTabId?: string;
   /** The open drawing is the NEWER revision (then objects only in it are "added"). Default: it is the older one. */
   currentIsNewer?: boolean;
   /** Identifies one compare run (the panel zooms to the changes once per run, not on every tab switch). */
@@ -131,6 +134,11 @@ export const CompareResultsPanel: React.FC<CompareResultsPanelProps> = ({
     const live = new Set(comparedDoc.entities);
     return session.raw.onlyInB.some((e) => !live.has(e));
   }, [comparedDoc, session.raw]);
+  // This drawing was edited after the comparison (e.g. a red object deleted): the colours are from before.
+  const currentChanged = useMemo(() => {
+    const live = new Set(doc.entities);
+    return session.raw.onlyInA.some((e) => !live.has(e)) || (session.raw.moved ?? []).some((m) => !live.has(m.from));
+  }, [doc.entities, session.raw]);
   const copyBlockedReason = !comparedDoc
     ? 'The compared drawing is no longer open.'
     : sourceChanged
@@ -204,7 +212,7 @@ export const CompareResultsPanel: React.FC<CompareResultsPanelProps> = ({
           type="button"
           className="mini-btn"
           onClick={() => {
-            const csv = compareResultToCsv(shown, { current: session.currentName, compared: session.comparedName, currentIsNewer: newer });
+            const csv = compareResultToCsv(shown, { current: session.currentName, compared: session.comparedName, currentIsNewer: newer }, localeCsvSeparator());
             onDownloadBlob(new Blob(['﻿' + csv], { type: 'text/csv;charset=utf-8' }), `${doc.name.replace(/\W+/g, '_')}_compare.csv`);
             onLog(['DWGCOMPARE: Exported the list of changes as CSV.']);
           }}
@@ -213,6 +221,9 @@ export const CompareResultsPanel: React.FC<CompareResultsPanelProps> = ({
         </button>
         <button type="button" className="mini-btn" onClick={onReopenCompare}>Compare again…</button>
       </div>
+      {currentChanged && (
+        <p className="compare-copy-note" data-testid="compare-current-changed">This drawing was changed after the comparison — click "Compare again…" to update the colours.</p>
+      )}
       {shown.onlyInB.length > 0 && !importPreview && (
         <button
           type="button"

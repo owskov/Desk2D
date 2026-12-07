@@ -13,6 +13,7 @@ import {
   CadEntity,
   changeCloudsFromBoxes,
   createId,
+  csvFormulaGuard,
   DwgCompareResult,
   friendlyEntityTypeName,
   hexToRgb,
@@ -392,13 +393,14 @@ export function filterCompareResult(
 export function compareResultToCsv(
   res: DwgCompareResult,
   names?: { current?: string; compared?: string; /** The open drawing is the NEWER revision (A-only = added). */ currentIsNewer?: boolean },
+  /** ';' (with decimal commas) for Danish / European Excel. */
+  separator: ',' | ';' = ',',
 ): string {
   const esc = (v: unknown) => {
-    let s = String(v ?? '');
-    if (/^[=+\-@\t\r]/.test(s)) s = `'${s}`; // spreadsheet formula injection guard
-    return /[",\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+    const s = csvFormulaGuard(String(v ?? ''));
+    return s.includes(separator) || /["\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
   };
-  const num = (v: number) => (Number.isFinite(v) ? String(Math.round(v * 100) / 100) : '');
+  const num = (v: number) => (Number.isFinite(v) ? String(Math.round(v * 100) / 100).replace('.', separator === ';' ? ',' : '.') : '');
   const anchor = (e: CadEntity): { x: string; y: string } => {
     const p = 'position' in e && e.position ? e.position as Point2D
       : 'center' in e && e.center ? e.center as Point2D
@@ -429,7 +431,7 @@ export function compareResultToCsv(
     const p = anchor(e);
     rows.push(['UNCHANGED', friendlyEntityTypeName(e.type), nameOf(e), e.layer, p.x, p.y, e.dxfHandle ?? '', '']);
   }
-  return rows.map((r) => r.map(esc).join(',')).join('\r\n');
+  return rows.map((r) => r.map(esc).join(separator)).join('\r\n');
 }
 
 // ============================================================================

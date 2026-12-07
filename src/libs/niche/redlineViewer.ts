@@ -305,7 +305,7 @@ export function importRedlinesToTrace(
     } else skipped++;
   }
   for (const n of rawNotes) {
-    if (!n || typeof n !== 'object') continue;
+    if (!n || typeof n !== 'object') { skipped++; continue; }
     const nr = n as Record<string, unknown>;
     if (typeof nr.x !== 'number' || typeof nr.y !== 'number' || !Number.isFinite(nr.x) || !Number.isFinite(nr.y) || typeof nr.text !== 'string' || !nr.text.trim()) {
       skipped++;

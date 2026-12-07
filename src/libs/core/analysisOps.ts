@@ -116,8 +116,13 @@ export function entitiesEquivalent(a: CadEntity, docA: CadDocument, b: CadEntity
 export function compareDrawings(docA: CadDocument, docB: CadDocument, tol = 1e-6, opts: DwgCompareOptions = {}): DwgCompareResult {
   const used = new Set<number>(), onlyInA: CadEntity[] = [], unchanged: CadEntity[] = [];
   let skippedHidden = 0;
-  const entsA = opts.skipHiddenLayers ? docA.entities.filter((e) => isEntityVisible(e, docA) || (skippedHidden++, false)) : docA.entities;
-  const entsB = opts.skipHiddenLayers ? docB.entities.filter((e) => isEntityVisible(e, docB) || (skippedHidden++, false)) : docB.entities;
+  // A layer that is off in EITHER drawing is skipped on both sides: turning "Furniture" off in one drawing
+  // must not report all furniture of the other drawing as added.
+  const offLayers = new Set<string>();
+  if (opts.skipHiddenLayers) for (const d of [docA, docB]) for (const l of d.layers) if (!l.visible || l.frozen) offLayers.add(l.name.toLowerCase());
+  const shown = (e: CadEntity, d: CadDocument) => isEntityVisible(e, d) && !offLayers.has(String(e.layer).toLowerCase());
+  const entsA = opts.skipHiddenLayers ? docA.entities.filter((e) => shown(e, docA) || (skippedHidden++, false)) : docA.entities;
+  const entsB = opts.skipHiddenLayers ? docB.entities.filter((e) => shown(e, docB) || (skippedHidden++, false)) : docB.entities;
   const sigB = entsB.map((b) => compareSignature(b, docB));
   for (const a of entsA) {
     const sigA = compareSignature(a, docA);

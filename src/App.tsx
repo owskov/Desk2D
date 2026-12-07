@@ -4211,6 +4211,22 @@ export const App: React.FC = () => {
     [activeCommand, doc, applyActionResult],
   );
 
+  // Review Trace switched (banner Exit, Trace dialog Draw On / Exit / hide / delete) in the same tab: an unfinished
+  // drawing command must not carry on into the other target (e.g. a LINE started on the comment layer).
+  const traceKeyRef = useRef(`${currentTab?.tabId}|${doc.activeTraceId ?? ''}`);
+  useEffect(() => {
+    const key = `${currentTab?.tabId}|${doc.activeTraceId ?? ''}`;
+    const prev = traceKeyRef.current;
+    traceKeyRef.current = key;
+    if (prev === key || prev.split('|')[0] !== key.split('|')[0]) return;
+    if (!activeCommand || activeCommand.name === 'TRACE') return;
+    if (activeCommand.name === 'BLOCK_PICK') setBlockCreateDraft(null);
+    setActiveCommand(null);
+    setSuspendedStack([]);
+    appendLogs([`*Cancel* ${activeCommand.name} — the review trace changed, so the unfinished command was ended.`]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [currentTab?.tabId, doc.activeTraceId]);
+
   const handleCancel = useCallback(() => {
     setCancelToken((n) => n + 1);
     clearCliHint();
@@ -6158,6 +6174,8 @@ export const App: React.FC = () => {
                 comparedDoc={(() => {
                   // Another tab (never this one: a "Save As" revision keeps the same id), preferring the same name.
                   const s = currentTab.compareSession;
+                  const byTab = s?.comparedTabId ? tabs.find((t) => t.tabId === s.comparedTabId && t !== currentTab) : undefined;
+                  if (byTab) return byTab.beditSession ? byTab.beditSession.savedDoc : byTab.doc;
                   const docs = tabs.filter((t) => t !== currentTab).map((t) => (t.beditSession ? t.beditSession.savedDoc : t.doc)).filter((d) => d.id === s?.comparedDocId);
                   return docs.find((d) => d.name === s?.comparedName) ?? docs[0] ?? null;
                 })()}
@@ -6183,6 +6201,7 @@ export const App: React.FC = () => {
             // An unfinished drawing command (e.g. LINE after its first point) must not continue into the drawing.
             const unfinished = activeCommand?.name;
             if (unfinished) {
+              if (unfinished === 'BLOCK_PICK') setBlockCreateDraft(null);
               setActiveCommand(null);
               setSuspendedStack([]);
             }
@@ -6425,6 +6444,7 @@ export const App: React.FC = () => {
         dialogTab={dialogTab}
         doc={doc}
         otherDocs={tabs.filter((_, i) => i !== safeIdx).map((t) => (t.beditSession ? t.beditSession.savedDoc : t.doc))}
+        otherTabIds={tabs.filter((_, i) => i !== safeIdx).map((t) => t.tabId)}
         selectedIds={selectedIds}
         cursorWorld={cursorWorldRef.current}
         feedbackInitialDescription={feedbackPrefill}

@@ -94,6 +94,7 @@ interface DialogsProps {
   feedbackInitialDescription?: string;
   doc: CadDocument;
   otherDocs: CadDocument[];
+  otherTabIds?: string[];
   selectedIds: Set<string>;
   cursorWorld: Point2D;
   onClose: () => void;
@@ -423,6 +424,7 @@ export const Dialogs: React.FC<DialogsProps> = (props) => {
             initialTab={props.dialogTab}
             doc={doc}
             otherDocs={props.otherDocs}
+            otherTabIds={props.otherTabIds}
             selectedIds={selectedIds}
             cursorWorld={cursorWorld}
             onClose={onClose}

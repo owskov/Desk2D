@@ -86,6 +86,7 @@ export interface V3DialogsProps {
   initialTab?: string;
   doc: CadDocument;
   otherDocs: CadDocument[];
+  otherTabIds?: string[];
   selectedIds: Set<string>;
   cursorWorld: Point2D;
   onClose: () => void;

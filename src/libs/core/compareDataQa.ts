@@ -12,6 +12,22 @@ import { createId, entityBBox, getEntityMetrics } from './entityOps';
 import { isEntityVisible } from './colors';
 import { enforcePure2DDocument, diagnoseHatchBoundaryLeaks, selectZeroLengthEntities } from './v4ModifyOps';
 import { resolveDimensionCollisions } from './v4BlockAndDataOps';
+import { cloneEntitySetWithRemap } from './modifyOps';
+
+/** Excel CSV separator for this computer: ';' where decimals are written with a comma (da, de, nl, fr…). */
+export function localeCsvSeparator(): ',' | ';' {
+  try {
+    return (1.5).toLocaleString().includes(',') ? ';' : ',';
+  } catch {
+    return ',';
+  }
+}
+
+/** Spreadsheet formula-injection guard that leaves plain numbers (also negative ones) as numbers. */
+export function csvFormulaGuard(s: string): string {
+  if (/^-?\d+([.,]\d+)?$/.test(s)) return s;
+  return /^[=+\-@\t\r]/.test(s) ? `'${s}` : s;
+}
 
 // ---------------------------------------------------------------------------------------------
 // Shared formatting
@@ -476,6 +492,7 @@ export function buildBom(doc: CadDocument, opts: BomOptions = {}): BomResult {
       groups.set(key, g);
     }
     if (groupBy === 'block') {
+      if (e.type === 'insert') for (const def of doc.blocks[e.blockName]?.attDefs ?? []) if (!(def.tag in attrs)) attrs[def.tag] = '';
       for (const [k, v] of Object.entries(attrs)) {
         const set = g.attrValues.get(k) ?? new Set<string>();
         set.add(v);
@@ -492,7 +509,8 @@ export function buildBom(doc: CadDocument, opts: BomOptions = {}): BomResult {
   if (groupBy === 'block') {
     for (const g of groups.values()) {
       for (const [k, set] of g.attrValues) {
-        const vals = [...set].sort();
+        if (set.size === 1 && set.has('')) continue;
+        const vals = [...set].sort().map((v) => (v === '' ? '(blank)' : v));
         g.attrs[k] = vals.length <= 3 ? vals.join(' / ') : `${vals.slice(0, 3).join(' / ')} / … (${vals.length} values)`;
       }
     }
@@ -545,8 +563,7 @@ function bomCell(v: string | number | undefined): string {
 export function bomToCsv(bom: BomResult, columnKeys: readonly string[], separator: ',' | ';' = ','): string {
   const cols = columnKeys.map((k) => bom.columns.find((c) => c.key === k)).filter((c): c is BomColumn => Boolean(c));
   const esc = (raw: string) => {
-    let s = raw;
-    if (/^[=+\-@\t\r]/.test(s)) s = `'${s}`;
+    const s = csvFormulaGuard(raw);
     return s.includes(separator) || /["\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
   };
   const lines = [cols.map((c) => esc(c.label)).join(separator)];
@@ -612,20 +629,25 @@ function commonPrefixLength(a: string, b: string): number {
  * (e.g. `Plan_rev_A` ↔ `Plan_rev_B`), then the most shared layer names; bundled sample drawings come last.
  */
 export function pickDefaultCompareTarget(doc: CadDocument, others: readonly CadDocument[], sampleNames: readonly string[] = []): string {
-  if (others.length === 0) return '';
+  return others[pickDefaultCompareIndex(doc, others, sampleNames)]?.id ?? '';
+}
+
+/** Same as pickDefaultCompareTarget, but the position in `others` (open copies of one drawing share an id). */
+export function pickDefaultCompareIndex(doc: CadDocument, others: readonly CadDocument[], sampleNames: readonly string[] = []): number {
+  if (others.length === 0) return -1;
   const samples = new Set(sampleNames.map((n) => n.toLowerCase()));
   const myLayers = new Set(doc.layers.map((l) => l.name.toLowerCase()));
   const name = doc.name.toLowerCase();
-  let best = others[0];
+  let best = 0;
   let bestScore = -Infinity;
   others.forEach((o, idx) => {
     const isSample = samples.has(o.name.toLowerCase());
     const prefix = commonPrefixLength(name, o.name.toLowerCase());
     const sharedLayers = o.layers.filter((l) => myLayers.has(l.name.toLowerCase())).length;
     const score = (isSample ? -1e6 : 0) + prefix * 1000 + sharedLayers * 10 + idx * 0.001;
-    if (score > bestScore) { bestScore = score; best = o; }
+    if (score > bestScore) { bestScore = score; best = idx; }
   });
-  return best.id;
+  return best;
 }
 
 export interface SafeImportResult {
@@ -668,6 +690,8 @@ export function importCompareEntitiesSafe(target: CadDocument, source: CadDocume
     const a = source.blocks[name], b = target.blocks[name];
     if (!a || !b || a.entities.length !== b.entities.length) return false;
     if (Math.abs(a.basePoint.x - b.basePoint.x) > 1e-9 || Math.abs(a.basePoint.y - b.basePoint.y) > 1e-9) return false;
+    // Attribute definitions (tags, defaults, prompts, placement) are part of the block: a changed default item number is a different block.
+    if (JSON.stringify(a.attDefs ?? []) !== JSON.stringify(b.attDefs ?? [])) return false;
     return a.entities.every((ea, i) => entitiesEquivalent(ea, source, b.entities[i], target));
   };
   // Reserve every name already taken on either side before inventing new ones (NAME_REV2 may itself be a source block).
@@ -698,7 +722,8 @@ export function importCompareEntitiesSafe(target: CadDocument, source: CadDocume
       ...target,
       layers: newLayers.length ? [...target.layers, ...newLayers] : target.layers,
       blocks: Object.keys(newBlocks).length ? { ...target.blocks, ...newBlocks } : target.blocks,
-      entities: [...target.entities, ...accepted.map((e) => ({ ...renamed(structuredClone(e)), id: createId() }))],
+      // Fresh ids, and dimensions/hatches re-linked to the copied objects only (never to an old object with the same id here).
+      entities: [...target.entities, ...cloneEntitySetWithRemap(accepted, (e) => renamed(structuredClone(e)))],
     },
     imported: accepted.length,
     skippedDuplicates,

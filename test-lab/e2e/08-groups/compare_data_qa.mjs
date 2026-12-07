@@ -102,7 +102,10 @@ export default {
         const dlP = page.waitForEvent('download', { timeout: 5000 });
         await panel.locator('button', { hasText: /^Export CSV$/ }).click();
         const csv = await readDownload(await dlP);
-        assert(/MOVED,Block,PLANTE/.test(csv) && /ADDED,Block,TAVLE/.test(csv) && /REMOVED,Text,MEETING ROOM rev A/.test(csv), `Compare CSV content wrong: ${csv.slice(0, 300)}`);
+        // Same separator as Excel on this computer expects (';' where decimals use a comma).
+        const cs = await page.evaluate(() => ((1.5).toLocaleString().includes(',') ? ';' : ','));
+        const row = (...cells) => cells.join(cs);
+        assert(csv.replace(/^﻿/, '').startsWith(row('Status', 'Type')) && csv.includes(row('MOVED', 'Block', 'PLANTE')) && csv.includes(row('ADDED', 'Block', 'TAVLE')) && csv.includes(row('REMOVED', 'Text', 'MEETING ROOM rev A')), `Compare CSV content wrong: ${csv.slice(0, 300)}`);
         // Copy added objects: confirmation is bound to the list (a filter change resets it), duplicates/zero-length skipped.
         await panel.locator('button', { hasText: /^Copy 7 added object/ }).click();
         assert(await panel.locator('[aria-label="Confirm import"]').isVisible(), 'No confirmation before copying');

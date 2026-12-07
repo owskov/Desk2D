@@ -152,7 +152,7 @@ function snapStandardLineweightMm(mm: number): number {
 }
 
 /** Map LibreDWG entity `linewt` enum (`29`=ByLayer, `30`=ByBlock, `31`=Default, `0..23`=standard mm table). */
-/** Largest |Z| on a raw DWG entity's points (start/end/centre/insertion/position, vertices, elevation). */
+/** Largest |Z| on a raw DWG entity's points (start/end/centre/insertion/position, vertices, spline points, elevation). */
 export function dwgRawElevation(ent: unknown): number {
   const e = ent as Record<string, any> | null;
   if (!e || typeof e !== 'object') return 0;
@@ -160,7 +160,7 @@ export function dwgRawElevation(ent: unknown): number {
   const take = (v: unknown) => { const n = Math.abs(Number(v)); if (Number.isFinite(n) && n > z) z = n; };
   for (const k of ['startPoint', 'endPoint', 'center', 'insertionPoint', 'position', 'point', 'textPoint']) take(e[k]?.z);
   take(e.elevation);
-  if (Array.isArray(e.vertices)) for (const v of e.vertices) take(v?.z);
+  for (const list of [e.vertices, e.controlPoints, e.fitPoints]) if (Array.isArray(list)) for (const v of list) take(v?.z);
   return z;
 }
 

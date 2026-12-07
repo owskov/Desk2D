@@ -6897,6 +6897,16 @@ export function computeCommandPreview(
   const entities: CadEntity[] = [];
   const rubberBands: { p1: Point2D; p2: Point2D; color?: string; dashed?: boolean }[] = [];
 
+  // Window / Crossing picked with two clicks: show the box from the first corner to the cursor.
+  if ((state.mode === 'SELECT_W' || state.mode === 'SELECT_C') && state.points.length === 1) {
+    const a = state.points[0];
+    const crossing = state.mode === 'SELECT_C';
+    const color = crossing ? '#22c55e' : '#3b82f6';
+    const c = [a, { x: cursor.x, y: a.y }, cursor, { x: a.x, y: cursor.y }];
+    for (let i = 0; i < 4; i++) rubberBands.push({ p1: c[i], p2: c[(i + 1) % 4], color, dashed: crossing });
+    return { entities, rubberBands };
+  }
+
   switch (state.name) {
     case 'LINE':
       if (state.points.length > 0) {

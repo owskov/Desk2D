@@ -14,10 +14,12 @@ import {
   countDrawingObjects,
   createBlankDocument,
   createCountTableEntity,
+  csvFormulaGuard,
   findZDriftEntityIds,
   importCompareEntitiesSafe,
   InsertEntity,
   makeBaseProps,
+  pickDefaultCompareIndex,
   pickDefaultCompareTarget,
   runPreExportCheck,
 } from '@core/index';
@@ -666,5 +668,75 @@ describe('Council round 2 regressions', () => {
     expect(findZDriftEntityIds(fixed)).toEqual([]);
     expect(dwgRawElevation({ startPoint: { x: 0, y: 0, z: 0 }, endPoint: { x: 1, y: 1, z: -0.4 } })).toBeCloseTo(0.4);
     expect(dwgRawElevation({ vertices: [{ x: 0, y: 0 }], elevation: 0 })).toBe(0);
+  });
+});
+
+describe('Council round 3 regressions', () => {
+  it('compare CSV works in Danish Excel: ";" with decimal commas, negative numbers stay numbers, formulas are still guarded', () => {
+    const a = createBlankDocument('A', 'mm');
+    const b = createBlankDocument('B', 'mm');
+    b.entities = [line(b, 'n', -1500.25, -20, 0, 0)];
+    const text = { ...makeBaseProps(b), id: 't', type: 'text', position: { x: 1, y: 1 }, text: '=SUM(A1)', height: 10, rotation: 0 } as CadEntity;
+    b.entities.push(text);
+    const csv = compareResultToCsv(compareDrawings(a, b), { current: 'A', compared: 'B' }, ';');
+    expect(csv.split('\r\n')[0]).toBe('Status;Type;Block / text;Layer;X;Y;Handle;Details');
+    expect(csv).toContain(';-1500,25;-20;');
+    expect(csv).not.toContain("'-1500");
+    expect(csv).toContain("'=SUM(A1)");
+    expect(csvFormulaGuard('-3')).toBe('-3');
+  });
+
+  it('a layer that is off in only one drawing is ignored on both sides', () => {
+    const a = createBlankDocument('A', 'mm');
+    a.layers = [...a.layers, { ...a.layers[0], name: 'FURNITURE', visible: false }];
+    a.entities = [line(a, 'f', 0, 0, 10, 0, 'FURNITURE'), line(a, 'w', 0, 100, 10, 100)];
+    const b = structuredClone(a);
+    b.layers = b.layers.map((l) => (l.name === 'FURNITURE' ? { ...l, visible: true } : l));
+    b.entities = [line(b, 'f', 0, 0, 10, 0, 'FURNITURE'), line(b, 'f2', 50, 0, 60, 0, 'FURNITURE'), line(b, 'w', 0, 100, 10, 100)];
+    const res = compareDrawings(a, b, 1e-6, { skipHiddenLayers: true });
+    expect(res.onlyInB).toHaveLength(0);
+    expect(res.onlyInA).toHaveLength(0);
+  });
+
+  it('copied dimensions never re-link to an old object with the same id; a changed attribute default is a different block', () => {
+    const target = withBlocks(createBlankDocument('t', 'mm'));
+    target.entities = [line(target, 'L', 0, 0, 20, 0)];
+    const source = withBlocks(createBlankDocument('s', 'mm'));
+    const srcLine = line(source, 'L', 0, 0, 40, 0);
+    const dim = { ...makeBaseProps(source), id: 'D', type: 'dimension', dimType: 'linear', p1: { x: 0, y: 0 }, p2: { x: 40, y: 0 }, textPos: { x: 20, y: 10 }, assocRef1: { entityId: 'L', pointRole: 'p1' }, assocRef2: { entityId: 'L', pointRole: 'p2' } } as CadEntity;
+    source.entities = [srcLine, dim];
+    const res = importCompareEntitiesSafe(target, source, [srcLine, dim]);
+    const newLine = res.doc.entities.find((e) => e.type === 'line' && e.id !== 'L')!;
+    const newDim = res.doc.entities.find((e) => e.type === 'dimension') as Extract<CadEntity, { type: 'dimension' }>;
+    expect(newDim.assocRef1?.entityId).toBe(newLine.id);
+    expect(newDim.assocRef2?.entityId).toBe(newLine.id);
+    // Dimension copied alone: the reference to the old id is dropped, never pointed at the local line 'L'.
+    const alone = importCompareEntitiesSafe(target, source, [dim]).doc.entities.find((e) => e.type === 'dimension') as Extract<CadEntity, { type: 'dimension' }>;
+    expect(alone.assocRef1).toBeUndefined();
+    // Same block geometry, other default item number → copied under a new name.
+    source.blocks.STOL = { ...source.blocks.STOL, attDefs: source.blocks.STOL.attDefs!.map((d) => (d.tag === 'VARENR' ? { ...d, defaultValue: 'B-200' } : d)) };
+    const ch = chair(source, 'c', 0, 0);
+    const blk = importCompareEntitiesSafe(target, source, [ch]);
+    expect(blk.renamedBlocks).toEqual([{ from: 'STOL', to: 'STOL_REV2' }]);
+  });
+
+  it('default compare target is chosen by position when open copies share an id; DWG spline Z is read', () => {
+    const me = createBlankDocument('Plan_rev_B', 'mm');
+    const sample = createBlankDocument('Other', 'mm');
+    const copy1 = createBlankDocument('Zzz', 'mm');
+    const copy2 = { ...createBlankDocument('Plan_rev_A', 'mm'), id: copy1.id };
+    expect(pickDefaultCompareIndex(me, [sample, copy1, copy2])).toBe(2);
+    expect(dwgRawElevation({ controlPoints: [{ x: 0, y: 0, z: 0 }, { x: 1, y: 1, z: 0.4 }] })).toBeCloseTo(0.4);
+    expect(dwgRawElevation({ fitPoints: [{ x: 0, y: 0, z: -2 }] })).toBe(2);
+  });
+
+  it('one row per block name shows a blank value as "(blank)"; Window chip shows a box preview', () => {
+    const d = revA();
+    d.entities.push({ ...chair(d, 'blank', 100, 100), attributes: { VARENR: '', BESKRIVELSE: 'Mødestol' } } as InsertEntity);
+    const row = buildBom(d, { groupBy: 'block' }).rows.find((r) => r.values.name === 'STOL')!;
+    expect(row.values['attr:VARENR']).toBe('(blank) / ST-100');
+    const w = handleCommandInput(createDialogPickCommandState('count'), 'W', d, null, 1).nextState!;
+    const first = handleCommandPoint(w, { x: 0, y: 0 }, d, 1).nextState!;
+    expect(computeCommandPreview(first, { x: 100, y: 50 }, d).rubberBands).toHaveLength(4);
   });
 });

@@ -22,7 +22,7 @@ import {
   createCountTableEntity,
   createId,
   DwgCompareResult,
-  pickDefaultCompareTarget,
+  pickDefaultCompareIndex,
   planAudit,
   PreflightCategory,
   runPreExportCheck,
@@ -37,6 +37,8 @@ export const SAMPLE_DRAWING_NAMES = ['Studio_FloorPlan', 'Mounting_Flange_DN80']
 export interface CompareDataDialogProps {
   doc: CadDocument;
   otherDocs: CadDocument[];
+  /** Tab ids, same order as otherDocs. */
+  otherTabIds?: string[];
   selectedIds: Set<string>;
   onClose: () => void;
   onCommitDoc: (patch: (d: CadDocument) => CadDocument, pushUndo?: boolean, opts?: { preFinalized?: boolean }) => void;
@@ -67,10 +69,10 @@ function useDefaultSeparator(): ',' | ';' {
 // =============================================================================================
 
 export const CompareDialog: React.FC<CompareDataDialogProps> = ({
-  doc, otherDocs, onClose, onLog, onSetCompareOverlay, onSetCompareSession, onZoomWindow, onRunHostAction,
+  doc, otherDocs, otherTabIds, onClose, onLog, onSetCompareOverlay, onSetCompareSession, onZoomWindow, onRunHostAction,
 }) => {
   // By position, not id: a "Save As" copy of a drawing keeps the same id as the original.
-  const [targetIdx, setTargetIdx] = useState(() => Math.max(0, otherDocs.findIndex((d) => d.id === pickDefaultCompareTarget(doc, otherDocs, SAMPLE_DRAWING_NAMES))));
+  const [targetIdx, setTargetIdx] = useState(() => Math.max(0, pickDefaultCompareIndex(doc, otherDocs, SAMPLE_DRAWING_NAMES)));
   const [skipHidden, setSkipHidden] = useState(true);
   const target = otherDocs[targetIdx] ?? null;
   // Which one is older? Guessed from the names (rev A < rev B, v2 < v3), always shown and changeable.
@@ -82,11 +84,14 @@ export const CompareDialog: React.FC<CompareDataDialogProps> = ({
     const raw = compareDrawings(doc, target, 1e-6, { skipHiddenLayers: skipHidden, detectMoves: true });
     const session: CompareSession = {
       raw, filter: 'all', currentName: doc.name, comparedName: target.name, comparedDocId: target.id,
-      currentIsNewer, runId: Date.now() + Math.random(),
+      comparedTabId: otherTabIds?.[targetIdx], currentIsNewer, runId: Date.now() + Math.random(),
     };
     if (onSetCompareSession) onSetCompareSession(session);
     else onSetCompareOverlay(raw);
-    onLog([`DWGCOMPARE: "${doc.name}" compared with "${target.name}": ${raw.summary}.`]);
+    // Counted in the chosen direction (older → newer), like the result card.
+    const added = currentIsNewer ? raw.onlyInA.length : raw.onlyInB.length;
+    const removed = currentIsNewer ? raw.onlyInB.length : raw.onlyInA.length;
+    onLog([`DWGCOMPARE: "${doc.name}" (${currentIsNewer ? 'newer' : 'older'}) compared with "${target.name}": ${removed} removed, ${added} added, ${raw.moved?.length ?? 0} moved, ${raw.unchanged.length} unchanged.`]);
     // §7.3 visible outcome: close the dialog and zoom to the changes; the small result panel stays open.
     // With the result panel, the panel itself zooms (it knows its own size and keeps the changes beside it).
     if (!onSetCompareSession) {
@@ -614,6 +619,7 @@ export const TraceDialog: React.FC<CompareDataDialogProps> = ({ doc, onClose, on
 export const PreflightDialog: React.FC<CompareDataDialogProps> = ({ doc, onClose, onCommitDoc, onLog, onSelectIds, onZoomWindow }) => {
   const cats = useMemo(() => runPreExportCheck(doc), [doc]);
   const [confirmAudit, setConfirmAudit] = useState(false);
+  const traceActive = Boolean(doc.activeTraceId);
   // One plan for both the confirmation text and the repair: exactly the listed objects are deleted.
   const audit = useMemo(() => (confirmAudit ? planAudit(doc) : null), [confirmAudit, doc]);
   const confirmRef = useRef<HTMLDivElement | null>(null);
@@ -651,6 +657,11 @@ export const PreflightDialog: React.FC<CompareDataDialogProps> = ({ doc, onClose
             ? '✓ No problems found. The drawing is ready to send or export.'
             : `${problems.length} thing(s) to look at before you send or export. Nothing is changed until you click a fix button.`}
         </p>
+        {traceActive && (
+          <p className="warning-box" data-testid="preflight-trace-active">
+            A review trace is active. The fix buttons change the drawing itself — exit the trace first (blue banner on the canvas).
+          </p>
+        )}
         <ul className="preflight-list">
           {cats.map((c) => (
             <li key={c.key} className={c.count > 0 && c.key !== 'hidden' ? 'has-issue' : ''} data-testid={`preflight-${c.key}`}>
@@ -664,7 +675,7 @@ export const PreflightDialog: React.FC<CompareDataDialogProps> = ({ doc, onClose
                   {c.key !== 'hidden' && c.entityIds.length > 0 && (
                     <button type="button" className="mini-btn" onClick={() => show(c)}>Select & zoom</button>
                   )}
-                  {c.fix && <button type="button" className="mini-btn accent" onClick={() => fix(c)}>{c.fixLabel}</button>}
+                  {c.fix && <button type="button" className="mini-btn accent" disabled={traceActive} title={traceActive ? 'Exit the review trace first' : undefined} onClick={() => fix(c)}>{c.fixLabel}</button>}
                 </div>
               )}
             </li>
