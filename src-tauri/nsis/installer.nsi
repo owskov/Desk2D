@@ -2,10 +2,12 @@
 ; Derived from Tauri v2.13.0 tauri-bundler installer.nsi
 ; Copyright (c) 2017 - Present Tauri Apps Contributors -- MIT License (full notice in src-tauri/nsis/LICENSE-TAURI-MIT.txt)
 ; Desk2D customizations:
-;   1. Desk2DPageReinstall skips PageReinstall/PageLeaveReinstall during in-app /UPDATE runs so msiexec is unreachable,
-;      and desk2d-reinstall.nsh serializes post-uninstall cleanup of uninstall.exe under the directory lock.
-;   2. Under /UPDATE, skips CheckIfAppIsRunning (no RmForceShutdown), extracts to desk2d.exe.new with AllowSkipFiles off,
-;      revalidates the Rust-verified /DESK2D_TARGET directory, and atomically swaps via ReplaceFileW.
+;   1. Desk2DCheckPreUpdateGuards (.onInit) + SkipIfPassiveOrUpdate + Desk2DPageReinstall enforce
+;      /DESK2D_TARGET binding and WiX/MSI guards across GUI, /P, and /S modes, and desk2d-reinstall.nsh
+;      serializes post-uninstall cleanup of uninstall.exe under the directory lock.
+;   2. Stages all compressed payloads and pre-extracts plugin DLLs into $PLUGINSDIR\stage BEFORE
+;      acquiring .desk2d-update.lock, then copies via Win32 CopyFileW and atomically swaps
+;      uninstall.exe followed by DisplayVersion + desk2d.exe via ReplaceFileW under /UPDATE.
 ;   3. Cleans up updater backup/staging files (.preupdate, .new, .desk2d-update.lock) under lock on uninstall.
 Target {{installer_target}}
 Unicode {{unicode}}
@@ -433,10 +435,14 @@ Var InstalledDirCount
 
 Section Install
   ; Phase 1: Stage ALL compressed payloads (main binary, resources, external binaries, and
-  ; uninstall.exe) into per-process $PLUGINSDIR\stage BEFORE touching $INSTDIR or acquiring
-  ; .desk2d-update.lock. If disk fills or decompression fails, NSIS's built-in File error
-  ; dialog runs with ZERO lock held on $INSTDIR and ZERO mutation of $INSTDIR.
+  ; uninstall.exe) AND pre-extract runtime plugin DLLs (nsis_tauri_utils.dll, System.dll)
+  ; into per-process $PLUGINSDIR BEFORE touching $INSTDIR or acquiring .desk2d-update.lock.
+  ; If disk fills or decompression fails, NSIS's built-in extraction error dialog runs with
+  ; ZERO lock held on $INSTDIR and ZERO mutation of $INSTDIR.
   InitPluginsDir
+  nsis_tauri_utils::SemverCompare "0.0.0" "0.0.0"
+  Pop $0
+  System::Call 'kernel32::GetCurrentProcessId() i .r0'
   CreateDirectory "$PLUGINSDIR\stage"
   SetOutPath "$PLUGINSDIR\stage"
   AllowSkipFiles off

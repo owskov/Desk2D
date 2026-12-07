@@ -1659,6 +1659,14 @@ async fn check_desktop_update(
 ) -> Result<DesktopUpdateCheckResult, String> {
     let probe = probe_running_desk2d_instances();
     if !state.effective_in_app_supported() {
+        #[cfg(desktop)]
+        if let Ok(mut guard) = state.pending_update.lock() {
+            *guard = None;
+        }
+        #[cfg(all(desktop, windows))]
+        if let Ok(mut target_guard) = state.pending_target_dir.lock() {
+            *target_guard = None;
+        }
         return Ok(DesktopUpdateCheckResult {
             available: false,
             current_version: state.capabilities.current_version.clone(),
@@ -2107,17 +2115,26 @@ async fn install_desktop_update(
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    // Best-effort cleanup of any orphaned desk2d.exe.new staging file left by a killed
-    // /UPDATE installer (never touches desk2d.exe.preupdate, which ReplaceFileW overwrites
-    // cleanly on the next successful update, and skips whenever .desk2d-update.lock exists).
+    // Best-effort startup recovery when no installer holds .desk2d-update.lock:
+    // 1. Self-heal uninstall.exe from uninstall.exe.preupdate if a hard kill during an error-1177
+    //    uninstaller swap left uninstall.exe absent.
+    // 2. Clean up any orphaned desk2d.exe.new / uninstall.exe.new staging files (never touches
+    //    desk2d.exe.preupdate, which ReplaceFileW overwrites cleanly on the next update).
     #[cfg(windows)]
     if let Ok(exe_path) = std::env::current_exe() {
         if let Some(dir) = exe_path.parent() {
             let lock_file = dir.join(".desk2d-update.lock");
             if matches!(lock_file.try_exists(), Ok(false)) {
-                let stale_staged = dir.join("desk2d.exe.new");
-                if stale_staged.is_file() {
-                    let _ = std::fs::remove_file(stale_staged);
+                let uninst = dir.join("uninstall.exe");
+                let uninst_pre = dir.join("uninstall.exe.preupdate");
+                if matches!(uninst.try_exists(), Ok(false)) && uninst_pre.is_file() {
+                    let _ = std::fs::rename(&uninst_pre, &uninst);
+                }
+                for stale_name in ["desk2d.exe.new", "uninstall.exe.new"] {
+                    let stale_staged = dir.join(stale_name);
+                    if stale_staged.is_file() {
+                        let _ = std::fs::remove_file(stale_staged);
+                    }
                 }
             }
         }
