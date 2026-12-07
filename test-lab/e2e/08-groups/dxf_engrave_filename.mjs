@@ -190,7 +190,8 @@ export default {
         await waitIdle();
         await page.locator('[data-testid="eng-place-canvas"]').click();
         await page.waitForFunction(() => window.__DESK2D_TEST__.getStateSummary().activeCommand?.name === 'ENGRAVEPLACE', null, { timeout: 3000 });
-        assert((await page.locator('.modal-card').count()) === 0, 'Studio must close so the canvas is free');
+        // The studio is parked (hidden, rows and edits kept) so the canvas is free.
+        assert((await page.locator('.modal-card:visible').count()) === 0, 'Studio must be out of the way so the canvas is free');
         // OSNAP: a click a few pixels off the plate corner lands exactly on (200,100) (endpoint snap), shown in the log.
         const corner = await worldToPagePoint(page, 200, 100);
         await page.mouse.move(corner.x - 60, corner.y + 40);
@@ -297,7 +298,7 @@ export default {
         files.push({ name: `PART-${n}_S235.dxf`, mimeType: 'application/dxf', buffer: Buffer.from(plateDxf(80 + (i % 7) * 10, 40 + (i % 3) * 10, [{ x: 20, y: 20, r: 6 }])) });
       }
       // A frame just inside the outline (cut-out or reference frame?) and a marking dot on the engraving layer.
-      files.push({ name: 'A-FRAME_REF.dxf', mimeType: 'application/dxf', buffer: Buffer.from(plateDxf(120, 60, [{ x: 20, y: 30, r: 4 }], { inset: 2, layer: 'REF' })) });
+      files.push({ name: 'A-FRAME_REF.dxf', mimeType: 'application/dxf', buffer: Buffer.from(plateDxf(120, 60, [{ x: 20, y: 30, r: 4 }], { inset: 2, layer: 'TITLEBLOCK' })) });
       files.push({ name: 'A-MARKDOT.dxf', mimeType: 'application/dxf', buffer: Buffer.from(plateDxf(120, 40, [{ x: 100, y: 30, r: 1.5, layer: LAYER }])) });
 
       await recordStep('Engrave Name', 'Studio > + Add Files (104 DXF)', 'Batch list, fit/status columns', async () => {
