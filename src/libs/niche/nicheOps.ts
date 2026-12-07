@@ -162,7 +162,7 @@ export function generateWoodworkingCutList(
   const metaOnly: CadEntity[] = [];
   const skippedOpenIds: string[] = [];
   for (const e of doc.entities) {
-    if (!isEntityVisible(e, doc) || noPartLayers.has(e.layer.toUpperCase())) continue;
+    if (!isEntityVisible(e, doc) || noPartLayers.has(e.layer.toUpperCase()) || e.camKerf) continue;
     const c = contourOf(e);
     if (c) contours.push(c);
     else if (idSet && !idSet.has(e.id)) continue;
@@ -205,6 +205,8 @@ export function generateWoodworkingCutList(
     ...metaOnly,
   ]);
 
+  // Every closed panel (polyline, circle, ellipse, closed spline) is measured in the grain frame from its outline
+  const ringByEnt = new Map(contours.map((c) => [c.ent, c.ring]));
   const rows: CutListRow[] = [];
   let idx = 1;
   for (const e of doc.entities) {
@@ -215,8 +217,9 @@ export function generateWoodworkingCutList(
 
     let lengthMm: number;
     let widthMm: number;
-    if (e.type === 'polyline' && e.vertices.length >= 3) {
-      const pts = samplePolyline(e.vertices, e.closed);
+    const ring = ringByEnt.get(e) ?? (e.type === 'polyline' && e.vertices.length >= 3 ? samplePolyline(e.vertices, e.closed) : null);
+    if (ring) {
+      const pts = ring;
       const origin = pt(0, 0);
       // Rotate into grain-aligned local frame (-grainRad) so X = along grain, Y = across grain
       const localPts = pts.map((p) => rotatePoint(p, origin, -grainRad));

@@ -106,7 +106,7 @@ function doctorPlan(r: GeometryDoctorReport): string {
 function startGeometryDoctor(
   doc: CadDocument,
   selectedIds: ReadonlySet<string>,
-  then?: 'CUTLIST',
+  then?: 'CUTLIST' | 'DOGBONE',
   thenScope?: readonly string[],
 ): CommandActionResult {
   const scopeIds = selectedIds.size > 0 ? [...selectedIds] : undefined;
@@ -144,18 +144,20 @@ function handleGeometryDoctorInput(state: ActiveCommandState, up: string, doc: C
   }
   const report = doctorReport(doc, scopeIds);
   const logs = [`GEOMDOCTOR: ${report.summary.replace(/^Geometry Doctor: /, '')} (Ctrl+Z to undo)`];
-  if (state.pendingText?.startsWith('CUTLIST|')) {
-    // Continue straight back into the cut list on the repaired drawing, keeping the cut list's own scope
-    // (outlines the doctor joined replace the loose pieces they were made from).
-    const rawScope = state.pendingText.slice('CUTLIST|'.length);
-    let nextScope = new Set<string>();
-    if (rawScope !== '*') {
-      const removed = new Set(report.removedIds);
-      const before = new Set(doc.entities.map((e) => e.id));
-      nextScope = new Set(rawScope.split(',').filter((id) => id && !removed.has(id)));
-      for (const id of report.changedIds) if (!before.has(id)) nextScope.add(id);
-    }
-    const next = startCutList(report.doc, nextScope);
+  const removed = new Set(report.removedIds);
+  const before = new Set(doc.entities.map((e) => e.id));
+  // Outlines the doctor joined replace the loose pieces they were made from — they stay in the user's scope
+  const carryScope = (ids: readonly string[]) => {
+    const out = new Set(ids.filter((id) => id && !removed.has(id)));
+    for (const id of report.changedIds) if (!before.has(id)) out.add(id);
+    return out;
+  };
+  const then = state.pendingText?.startsWith('CUTLIST|') ? 'CUTLIST' : state.pendingText?.startsWith('DOGBONE|') ? 'DOGBONE' : null;
+  if (then) {
+    // Continue straight back into the command that asked for the repair, on the repaired drawing, with its own scope
+    const rawScope = state.pendingText!.slice(then.length + 1);
+    const nextScope = rawScope === '*' ? new Set<string>() : carryScope(rawScope.split(','));
+    const next = then === 'CUTLIST' ? startCutList(report.doc, nextScope) : startDogbone(report.doc, nextScope);
     return {
       ...next,
       // Commit exactly the repaired drawing the cut list was started on (re-running the repair would mint new ids)
@@ -167,11 +169,12 @@ function handleGeometryDoctorInput(state: ActiveCommandState, up: string, doc: C
   }
   return {
     nextState: null,
-    docPatch: (d) => runGeometryDoctor(d, doctorOptions(d, scopeIds)).doc,
+    // Commit exactly the previewed repair, so the restored selection matches the committed ids
+    docPatch: (d) => (d === doc ? report.doc : runGeometryDoctor(d, doctorOptions(d, scopeIds)).doc),
     pushUndo: true,
     // Restore the user's own scope selection (empty for the whole drawing) so the preview highlight never leaks
-    // into the next command's noun-first scope.
-    selection: new Set((scopeIds ?? []).filter((id) => !report.removedIds.includes(id))),
+    // into the next command's noun-first scope — joined outlines replace the loose pieces they were made from.
+    selection: scopeIds ? carryScope(scopeIds) : new Set<string>(),
     logs,
   };
 }
@@ -464,7 +467,8 @@ function startDogbone(doc: CadDocument, selectedIds: ReadonlySet<string>): Comma
 function handleDogboneInput(state: ActiveCommandState, raw: string, up: string, doc: CadDocument): CommandActionResult | null {
   if (state.mode?.startsWith('SELECT') && up === 'GEOMDOCTOR' && state.pendingText) {
     // 1-click remediation: repair the loose outlines the user had selected (preview + Apply as usual)
-    return startGeometryDoctor(doc, new Set(state.pendingText.split(',').filter((id) => doc.entities.some((e) => e.id === id))));
+    const ids = state.pendingText.split(',').filter((id) => doc.entities.some((e) => e.id === id));
+    return startGeometryDoctor(doc, new Set(ids), 'DOGBONE', ids);
   }
   if (state.mode?.startsWith('SELECT')) return null; // generic verb-noun selection handles clicks, W/C, ALL and Enter
   const [curStyle, curCorner] = (state.mode ?? 'dogbone:auto').split(':') as [DogboneStyle, DogboneCorners];
@@ -518,11 +522,23 @@ function handleDogboneInput(state: ActiveCommandState, raw: string, up: string, 
   };
 }
 
+/** A selected kerf toolpath stands for the outline it was generated from (re-running right after KERFCOMP just works). */
+function resolveKerfSelection(doc: CadDocument, ids: ReadonlySet<string>): Set<string> {
+  const byId = new Map(doc.entities.map((e) => [e.id, e]));
+  const out = new Set<string>();
+  for (const id of ids) {
+    const src = byId.get(id)?.camKerf?.sourceId;
+    out.add(src && byId.has(src) ? src : id);
+  }
+  return out;
+}
+
 // ============================================================================
 // KERFCOMP — shared presets, kerf explained
 // ============================================================================
 
-function startKerfComp(doc: CadDocument, selectedIds: ReadonlySet<string>): CommandActionResult {
+function startKerfComp(doc: CadDocument, rawSelectedIds: ReadonlySet<string>): CommandActionResult {
+  const selectedIds = resolveKerfSelection(doc, rawSelectedIds);
   // A selected part always brings its holes along — offsetting a part without its cut-outs is never wanted
   const ids = selectedIds.size > 0 ? expandPartsWithHoles(doc, [...selectedIds]) : [];
   const u = doc.settings.units;
@@ -551,7 +567,7 @@ function handleKerfCompInput(state: ActiveCommandState, raw: string, doc: CadDoc
       logs: [
         plan.sourceIds.length === 0
           ? 'KERFCOMP: No closed part outlines found. Close open outlines with GEOMDOCTOR first.'
-          : `KERFCOMP: Nothing offset — ${plural(res.collapsedIds.length, 'hole')} too small for a ${val} ${doc.settings.units} kerf.`,
+          : `KERFCOMP: Nothing offset — ${plural(res.collapsedIds.length, 'outline')} narrower than a ${val} ${doc.settings.units} cutter (a hole, slot or notch the cutter does not fit). Use a smaller cutter or widen them.`,
       ],
     };
   }
@@ -562,10 +578,10 @@ function handleKerfCompInput(state: ActiveCommandState, raw: string, doc: CadDoc
     selection: new Set(res.createdIds),
     logs: [
       res.createdEntities.length === 0
-        ? `KERFCOMP: Nothing offset — ${plural(res.collapsedIds.length, 'hole')} too small for a ${val} ${doc.settings.units} kerf; removed ${plural(plan.replacedKerfIds.length, 'earlier kerf path')} so they cannot be cut by mistake. Drill these holes or use a smaller cutter.`
+        ? `KERFCOMP: Nothing offset — ${plural(res.collapsedIds.length, 'outline')} narrower than a ${val} ${doc.settings.units} cutter; removed ${plural(plan.replacedKerfIds.length, 'earlier kerf path')} so they cannot be cut by mistake. Use a smaller cutter (or drill holes that are exactly the bit size).`
         : `KERFCOMP (${val} ${doc.settings.units}): ${plural(res.outerCompensated, 'outer outline')} +${val / 2} and ${plural(res.innerCompensated, 'hole')} −${val / 2} on layer ${CAM_KERF_LAYER}${
         plan.replacedKerfIds.length > 0 ? ` (replaced ${plural(plan.replacedKerfIds.length, 'earlier kerf path')})` : ''
-      }${res.collapsedIds.length > 0 ? `; ${plural(res.collapsedIds.length, 'hole')} too small, skipped` : ''}. CNC / CAM Studio cuts these paths instead of the outlines.`,
+      }${res.collapsedIds.length > 0 ? `; ${plural(res.collapsedIds.length, 'outline')} narrower than the cutter got no toolpath (use a smaller cutter for them)` : ''}. CNC / CAM Studio cuts these paths instead of the outlines.`,
     ],
   };
 }
@@ -579,7 +595,7 @@ export function tryStartCamCommand(cmd: string, doc: CadDocument, selectedIds: R
     case 'GEOMDOCTOR':
       return startGeometryDoctor(doc, selectedIds);
     case 'CUTLIST':
-      return startCutList(doc, selectedIds);
+      return startCutList(doc, resolveKerfSelection(doc, selectedIds));
     case 'DOGBONE':
       return startDogbone(doc, selectedIds);
     case 'KERFCOMP':

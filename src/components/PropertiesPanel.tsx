@@ -463,7 +463,11 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
                   ))}
                 </fieldset>
               )}
-              {single && showCutListMeta && !singleIsHole && ((single.type === 'polyline' && single.closed) || single.type === 'circle' || single.type === 'ellipse' || single.cutListMeta) && (
+              {single && showCutListMeta && !singleIsHole && ((single.type === 'polyline' && single.closed) ||
+                single.type === 'circle' ||
+                (single.type === 'ellipse' && (single.startAngle === undefined || single.endAngle === undefined || Math.abs(Math.abs(single.endAngle - single.startAngle) - Math.PI * 2) < 1e-3 || Math.abs(single.endAngle - single.startAngle) < 1e-6)) ||
+                (single.type === 'spline' && single.closed) ||
+                single.cutListMeta) && (
                 <fieldset disabled={singleLocked} className="prop-section" data-testid="cutlist-meta" style={{ marginTop: 6, border: 'none', padding: 0 }}>
                   <div className="prop-section-title" title="Used by CUTLIST (Output › Cut List). Empty fields use the material and thickness you pick when running CUTLIST.">
                     Cut list part

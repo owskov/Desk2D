@@ -469,6 +469,99 @@ describe('CNC / CAM council round 3 regressions', () => {
   });
 });
 
+describe('CNC / CAM council round 4 regressions', () => {
+  const circle = (doc: CadDocument, x: number, y: number, r: number) => ({ ...makeBaseProps(doc), type: 'circle' as const, center: pt(x, y), radius: r });
+  const kerfAll = (d: CadDocument, w: string, sel = new Set<string>()) => {
+    const s0 = startCommand('KERFCOMP', d, sel);
+    return handleCommandInput(s0.nextState!, w, d, null, 2);
+  };
+
+  it('the drill cycle never drills a kerf toolpath circle and only drills holes that are the bit size', () => {
+    const doc = createBlankDocument('d', 'mm');
+    const plate = rect(doc, 0, 0, 200, 100);
+    const big = circle(doc, 50, 50, 5); // Ø10 → milled on its Ø4 kerf path
+    const exact = circle(doc, 100, 50, 3); // Ø6 = the bit → drilled
+    const small = circle(doc, 150, 50, 1.5); // Ø3 → never drilled at Ø6
+    const d = { ...doc, entities: [plate, big, exact, small] };
+    const d1 = kerfAll(d, '6').docPatch!(d);
+    const kerfBig = d1.entities.find((e) => e.camKerf?.sourceId === big.id)!;
+    const depthById = new Map([...getContourDepths(d1), [kerfBig.id, 1]]);
+    const res = exportDocumentToGcode(d1, [kerfBig.id, exact.id, small.id], { cutDepth: 6, stepDown: 6, holdingTabs: 0, units: 'mm', toolDiameter: 6, drillCycle: 'G81', postProcessor: 'linuxcnc', depthById });
+    const drills = res.gcode.split(String.fromCharCode(10)).filter((l) => /G8[13]/.test(l) && /X/.test(l));
+    expect(drills).toHaveLength(1);
+    expect(drills[0]).toContain('X100');
+    expect(res.gcode).toContain('Inner Cutout');
+  });
+
+  it('inch drilling keeps the R plane below the initial Z (no controller alarm)', () => {
+    const doc = createBlankDocument('d', 'in');
+    const hole = circle(doc, 2, 2, 0.125);
+    const res = exportDocumentToGcode({ ...doc, entities: [hole] }, undefined, { cutDepth: 0.75, stepDown: 0.125, toolDiameter: 0.25, drillCycle: 'G83', postProcessor: 'linuxcnc' });
+    const cyc = res.gcode.split(String.fromCharCode(10)).find((l) => l.startsWith('G98 G83'))!;
+    const r = Number(/R(-?[0-9.]+)/.exec(cyc)![1]);
+    expect(r).toBeLessThan(0.25);
+    expect(Number(/Q(-?[0-9.]+)/.exec(cyc)![1])).toBeCloseTo(0.125, 6);
+  });
+
+  it('KERFCOMP right after KERFCOMP works on the selected kerf toolpaths (they stand for their outlines)', () => {
+    const doc = createBlankDocument('d', 'mm');
+    const plate = rect(doc, 0, 0, 200, 100);
+    const d = { ...doc, entities: [plate] };
+    const r1 = kerfAll(d, '3');
+    const d1 = r1.docPatch!(d);
+    const r2 = kerfAll(d1, '6', r1.selection as Set<string>);
+    expect(r2.logs?.[0]).toContain('1 outer outline');
+    const d2 = r2.docPatch!(d1);
+    expect(getKerfPaths(d2).get(plate.id)?.width).toBe(6);
+    expect(d2.entities.filter((e) => e.camKerf)).toHaveLength(1);
+  });
+
+  it('a kerf toolpath moved to a design layer never becomes a part or a hole', () => {
+    const doc = createBlankDocument('d', 'mm');
+    const plate = rect(doc, 0, 0, 200, 100);
+    const d = { ...doc, entities: [plate] };
+    const d1 = kerfAll(d, '6').docPatch!(d);
+    const moved = { ...d1, entities: d1.entities.map((e) => (e.camKerf ? { ...e, layer: '0' } : e)) };
+    expect(getContourDepths(moved).get(plate.id)).toBe(0);
+    expect(getContourDepths(moved).size).toBe(1);
+    expect(generateWoodworkingCutList(moved).totalParts).toBe(1);
+    expect(generateWoodworkingCutList(moved).rows[0].holeCount).toBe(0);
+  });
+
+  it('GEOMDOCTOR Apply keeps the joined outline in the selection (the next step still sees every part)', () => {
+    const doc = createBlankDocument('d', 'mm');
+    const panel = rect(doc, 300, 0, 100, 100);
+    const ls = [line(doc, 0, 0, 100, 0), line(doc, 100, 0, 100, 50), line(doc, 100, 50, 0, 50), line(doc, 0, 50, 0, 0)];
+    const d = { ...doc, entities: [panel, ...ls] };
+    const s0 = startCommand('GEOMDOCTOR', d, new Set([panel.id, ...ls.map((l) => l.id)]));
+    const s1 = handleCommandInput(s0.nextState!, '', d, null, 2);
+    const out = s1.docPatch!(d);
+    const joined = out.entities.find((e) => e.type === 'polyline' && e.id !== panel.id)!;
+    expect([...(s1.selection ?? [])].sort()).toEqual([panel.id, joined.id].sort());
+  });
+
+  it('CUTLIST measures an oval panel along its grain (length follows the grain direction)', () => {
+    const doc = createBlankDocument('d', 'mm');
+    const oval = { ...makeBaseProps(doc), type: 'ellipse' as const, center: pt(0, 0), rx: 20, ry: 40, rotation: 0, cutListMeta: { grainAngleDeg: 90 } };
+    const rep = generateWoodworkingCutList({ ...doc, entities: [oval] as CadDocument['entities'] });
+    expect(rep.rows[0].length).toBeCloseTo(80, 1);
+    expect(rep.rows[0].width).toBeCloseTo(40, 1);
+  });
+
+  it('DOGBONE → repair loose lines → continues straight into DOGBONE on the joined outline', () => {
+    const doc = createBlankDocument('d', 'mm');
+    const ls = [line(doc, 0, 0, 100, 0), line(doc, 100, 0, 100, 50), line(doc, 100, 50, 0, 50), line(doc, 0, 50, 0, 0)];
+    const d = { ...doc, entities: ls };
+    const s0 = startCommand('DOGBONE', d, new Set(ls.map((l) => l.id)));
+    const s1 = handleCommandInput(s0.nextState!, 'GEOMDOCTOR', d, null, 2);
+    const s2 = handleCommandInput(s1.nextState!, '', d, null, 2);
+    expect(s2.pushUndo).toBe(true);
+    expect(s2.nextState?.name).toBe('DOGBONE');
+    expect(s2.nextState?.entityIds).toHaveLength(1);
+    expect(s2.nextState?.prompt).toContain('router bit diameter');
+  });
+});
+
 describe('G-code arcs (G2/G3)', () => {
   const radiusMismatch = (gcode: string) => {
     let x = 0, y = 0, worst = 0, arcs = 0;

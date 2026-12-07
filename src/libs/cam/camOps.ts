@@ -223,6 +223,8 @@ export const CAM_KERF_LAYER = 'CAM_KERF';
 export function isCamPartCandidate(doc: CadDocument, ent: CadEntity): boolean {
   const layer = ent.layer.toUpperCase();
   if (layer === 'DEFPOINTS' || layer === CAM_KERF_LAYER) return false;
+  // A generated kerf toolpath stays a toolpath even when it is moved to another layer
+  if (ent.camKerf) return false;
   if (!isEntityVisible(ent, doc)) return false;
   const lay = doc.layers.find((l) => l.name === ent.layer);
   return !lay || lay.printable !== false;
@@ -927,6 +929,8 @@ export interface CamToolPreset {
 export const CAM_TOOL_LIBRARY: readonly CamToolPreset[] = [
   { id: 'em-3mm', toolNumber: 1, name: '3.0mm 2F Flat Endmill (Wood/Alu)', kind: 'endmill', diameterMm: 3.0, flutes: 2, spindleRpm: 16000, feedRateMmMin: 900, plungeRateMmMin: 300, stepDownMm: 1.5 },
   { id: 'em-6mm', toolNumber: 2, name: '6.0mm 2F Flat Endmill (Plywood/MDF)', kind: 'endmill', diameterMm: 6.0, flutes: 2, spindleRpm: 14000, feedRateMmMin: 1400, plungeRateMmMin: 400, stepDownMm: 3.0 },
+  { id: 'em-1-8in', toolNumber: 7, name: '1/8" (3.175mm) 2F Flat Endmill (Wood)', kind: 'endmill', diameterMm: 3.175, flutes: 2, spindleRpm: 16000, feedRateMmMin: 1000, plungeRateMmMin: 300, stepDownMm: 1.6 },
+  { id: 'em-1-4in', toolNumber: 8, name: '1/4" (6.35mm) 2F Flat Endmill (Plywood/MDF)', kind: 'endmill', diameterMm: 6.35, flutes: 2, spindleRpm: 14000, feedRateMmMin: 1500, plungeRateMmMin: 400, stepDownMm: 3.2 },
   { id: 'em-1.5mm', toolNumber: 3, name: '1.5mm 2F Detail Endmill (PCB/Acrylic)', kind: 'endmill', diameterMm: 1.5, flutes: 2, spindleRpm: 20000, feedRateMmMin: 450, plungeRateMmMin: 150, stepDownMm: 0.6 },
   { id: 'dr-5mm', toolNumber: 4, name: '5.0mm Twist Drill (HSS)', kind: 'drill', diameterMm: 5.0, flutes: 2, spindleRpm: 3000, feedRateMmMin: 200, plungeRateMmMin: 180, stepDownMm: 2.0 },
   { id: 'vb-60', toolNumber: 5, name: '60° V-Bit Engraving Cutter', kind: 'vbit', diameterMm: 6.0, flutes: 2, spindleRpm: 18000, feedRateMmMin: 600, plungeRateMmMin: 200, stepDownMm: 1.0 },
@@ -1254,11 +1258,14 @@ export function exportDocumentToGcode(
       drillHoles.push(scalePt(e.position));
       continue;
     }
+    // Drill only a drawn hole that IS the bit size: a kerf toolpath circle or a bigger / smaller hole is milled
+    // (drilling it would make a hole of the wrong diameter).
     if (
       drillCycle !== 'none' &&
       e.type === 'circle' &&
+      !e.camKerf &&
       toolDia !== undefined &&
-      e.radius * 2 * docToOut <= toolDia * 1.15
+      Math.abs(e.radius * 2 * docToOut - toolDia) <= toolDia * 0.05
     ) {
       drillHoles.push(scalePt(e.center));
       continue;
@@ -1715,8 +1722,9 @@ export function exportDocumentToGcode(
 
   // Optional drilling cycle (native G81/G83 on Fanuc/LinuxCNC/Mach3; expanded portable G0/G1 on Grbl/Marlin)
   if (drillHoles.length > 0 && drillCycle !== 'none') {
-    const retractZ = Math.max(0.5, Math.min(safeZ, options.retractZ ?? safeZ * 0.5));
-    const peckQ = Math.max(0.1, options.peckDepth ?? rawStepDown);
+    // R must stay below the initial Z (safeZ) — inch jobs use inch-sized minimums
+    const retractZ = Math.min(safeZ, Math.max(outUnits === 'in' ? 0.02 : 0.5, options.retractZ ?? safeZ * 0.5));
+    const peckQ = Math.max(outUnits === 'in' ? 0.004 : 0.1, options.peckDepth ?? rawStepDown);
     const drillZ = -cutDepth;
     lines.push(comment(`Drilling Cycle ${drillCycle} (${drillHoles.length} hole(s))`));
     lines.push(`G0 Z${fmt(safeZ)}`);

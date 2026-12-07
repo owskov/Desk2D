@@ -149,7 +149,11 @@ export const CamStudioDialog: React.FC<CamStudioDialogProps> = ({
   const toolUnitK = camGcodeUnit === 'in' ? 1 / 25.4 : 1;
 
   const [camToolId, setCamToolId] = useState<string>(
-    mem && ROUTER_TOOLS.some((t) => t.id === mem.toolId) ? mem.toolId : ROUTER_TOOLS[0].id,
+    memU && ROUTER_TOOLS.some((t) => t.id === memU.toolId)
+      ? memU.toolId
+      : units === 'in' || units === 'ft'
+        ? 'em-1-4in'
+        : ROUTER_TOOLS[0].id,
   );
   const tool = ROUTER_TOOLS.find((t) => t.id === camToolId) ?? ROUTER_TOOLS[0];
   const [cutter, setCutter] = useState<CutterChoice>(mem?.cutter ?? 'tool');
@@ -286,24 +290,33 @@ export const CamStudioDialog: React.FC<CamStudioDialogProps> = ({
   const staleKerf = partIds.filter((id) => scopeData.kerfInfo.has(id) && !scopeData.kerfInfo.get(id)!.fresh);
   const kerfCount = freshKerf.length;
   const toolDiaDoc = toDocUnits(tool.diameterMm);
-  const kerfMode = kerfCount + staleKerf.length > 0;
-  // Holes the kerf step skipped because the cutter does not fit: drilled (round + drill cycle on) or left out with a note
+  // Remember this session's step 3 run, so outlines that got NO toolpath (narrower than the cutter) stay in kerf mode
+  const [lastKerfWidth, setLastKerfWidth] = useState<number | null>(null);
+  const kerfMode = kerfCount + staleKerf.length > 0 || lastKerfWidth !== null;
+  // Outlines the kerf step cannot offset because (part of) them is narrower than the cutter — asked from the kerf
+  // planner itself (rotated slots, L-shaped cut-outs, notches…), never guessed from a bounding box.
   const tooSmall = useMemo(() => {
-    if (!kerfMode) return { drill: [] as string[], skip: [] as string[] };
-    const widest = Math.max(...partIds.filter((id) => scopeData.kerfInfo.has(id)).map((id) => scopeData.kerfInfo.get(id)!.width));
-    const drill: string[] = [];
-    const skip: string[] = [];
-    for (const id of partIds) {
-      if (scopeData.kerfInfo.has(id) || (depths.get(id) ?? 0) % 2 === 0) continue;
+    const none = { drill: [] as string[], skip: [] as string[], parts: 0 };
+    if (!kerfMode) return none;
+    const widths = partIds.filter((id) => scopeData.kerfInfo.has(id)).map((id) => scopeData.kerfInfo.get(id)!.width);
+    if (lastKerfWidth !== null) widths.push(lastKerfWidth);
+    const widest = Math.max(...widths);
+    const candidates = partIds.filter((id) => !scopeData.kerfInfo.has(id));
+    if (candidates.length === 0 || !(widest > 0)) return none;
+    const collapsed = new Set(planKerfToolpaths(doc, candidates, widest).result.collapsedIds);
+    const out = { ...none, drill: [] as string[], skip: [] as string[] };
+    for (const id of candidates) {
+      if (!collapsed.has(id)) continue;
       const e = doc.entities.find((x) => x.id === id);
-      if (!e) continue;
-      const bb = entityBBox(e, doc);
-      if (!isBBoxValid(bb) || Math.min(bb.maxX - bb.minX, bb.maxY - bb.minY) > widest + 1e-9) continue;
-      if (camDrill !== 'none' && e.type === 'circle' && e.radius * 2 <= toolDiaDoc * 1.15) drill.push(id);
-      else skip.push(id);
+      // Only a round hole that IS the bit size can be drilled to size; anything else would come out the wrong size
+      if (camDrill !== 'none' && e?.type === 'circle' && Math.abs(e.radius * 2 - toolDiaDoc) <= toolDiaDoc * 0.05) out.drill.push(id);
+      else {
+        out.skip.push(id);
+        if ((depths.get(id) ?? 0) % 2 === 0) out.parts++;
+      }
     }
-    return { drill, skip };
-  }, [kerfMode, partIds, scopeData, depths, doc, camDrill, toolDiaDoc]);
+    return out;
+  }, [kerfMode, partIds, scopeData, depths, doc, camDrill, toolDiaDoc, lastKerfWidth]);
   const tooSmallSet = new Set([...tooSmall.drill, ...tooSmall.skip]);
   const noKerf = kerfMode ? partIds.filter((id) => !scopeData.kerfInfo.has(id) && !tooSmallSet.has(id)) : [];
   const hiddenKerf = doc.entities.filter((e) => e.camKerf && e.layer.toUpperCase() === CAM_KERF_LAYER && !isEntityVisible(e, doc)).length;
@@ -317,8 +330,9 @@ export const CamStudioDialog: React.FC<CamStudioDialogProps> = ({
   const kerfWidthsInScope = freshKerf.map((id) => scopeData.kerfInfo.get(id)!.width);
   const fmtW = (ws: number[]) => [...new Set(ws.map((w) => Number(w.toPrecision(4))))].join(' / ');
   /** Router G-code: kerf toolpaths must be made for exactly the bit that cuts them, and never offset twice by G41/G42. */
+  const kerfWidthWrong = kerfWidthsInScope.some((w) => Math.abs(w - toolDiaDoc) > Math.max(toolDiaDoc * 0.01, 1e-6));
   const gcodeBlocker =
-    kerfWidthsInScope.some((w) => Math.abs(w - toolDiaDoc) > Math.max(toolDiaDoc * 0.01, 1e-6))
+    kerfWidthWrong
       ? `The kerf toolpaths were made for a ${fmtW(kerfWidthsInScope)} ${units} cutter, but the step 4 bit is Ø${toolDiaDoc} ${units} — the parts would come out the wrong size.`
       : camComp !== 'none' && compSupported && kerfCount > 0
         ? `Radius compensation ${camComp} would offset the kerf toolpaths a second time. Set Radius compensation to None (Advanced), or delete the kerf toolpaths.`
@@ -361,7 +375,11 @@ export const CamStudioDialog: React.FC<CamStudioDialogProps> = ({
   const runCanvasCommand = (cmd: string) => {
     onClose();
     // Same scope as the Studio: the selection, or the whole drawing when "All parts" is chosen
-    onRunCommand(cmd, effectiveMode === 'selection' ? [...selectedIds] : []);
+    // (Dog-bones get the resolved parts incl. their holes; the doctor / cut list also see selected loose lines)
+    onRunCommand(
+      cmd,
+      effectiveMode === 'selection' ? (cmd === 'DOGBONE' ? [...partIds] : [...new Set([...selectedIds, ...partIds])]) : [],
+    );
   };
 
   const gcodeOptions = () => ({
@@ -443,7 +461,7 @@ export const CamStudioDialog: React.FC<CamStudioDialogProps> = ({
     setCamMsg(
       `Exported ${camPost.toUpperCase()} G-code (${camGcodeUnit === 'in' ? 'G20 inch' : 'G21 mm'}): ${res.pathCount} toolpath(s), ${res.passCount} pass(es)${
         arcCount > 0 ? `, ${arcCount} G2/G3 arc move(s)` : ''
-      }${tooSmall.skip.length > 0 ? `. ${tooSmall.skip.length} hole(s) smaller than the bit are NOT in the file` : ''}. The preview below shows this file. Dry-run it above the sheet before the first real cut.`,
+      }${tooSmall.skip.length > 0 ? `. ${tooSmall.skip.length} outline(s) narrower than the cutter are NOT in the file` : ''}. The preview below shows this file. Dry-run it above the sheet before the first real cut.`,
     );
     revealResult();
   };
@@ -464,7 +482,9 @@ export const CamStudioDialog: React.FC<CamStudioDialogProps> = ({
     if (kind === 'dxf') onDownloadText(`${base}.dxf`, writeDxf(cutDoc), 'application/dxf');
     else onDownloadText(`${base}.svg`, exportDocumentToSvg(cutDoc, { theme: 'light', background: false }), 'image/svg+xml');
     setCamMsg(
-      `Exported ${ids.size} cut path(s) as ${kind.toUpperCase()}${kerfCount > 0 ? ' (kerf-compensated toolpaths)' : ' (on the line — apply step 3 first for a true-size cut)'} in ${units}. Load it in your laser / plasma software.`,
+      `Exported ${ids.size} cut path(s) as ${kind.toUpperCase()}${kerfCount > 0 ? ' (kerf-compensated toolpaths)' : ' (on the line — apply step 3 first for a true-size cut)'} in ${units}${
+        tooSmall.skip.length > 0 ? `; ${tooSmall.skip.length} outline(s) narrower than the cutter are NOT in the file` : ''
+      }. Load it in your laser / plasma software.`,
     );
   };
 
@@ -479,14 +499,19 @@ export const CamStudioDialog: React.FC<CamStudioDialogProps> = ({
     }
     const plan = planKerfToolpaths(doc, partIds, width);
     const res = plan.result;
+    setLastKerfWidth(width);
     if (!kerfPlanChangesDoc(plan)) {
-      setCamMsg(`No outlines offset (${res.collapsedIds.length > 0 ? `${res.collapsedIds.length} hole(s) too small for this kerf` : 'no closed outlines in scope'}).`);
+      setCamMsg(
+        res.collapsedIds.length > 0
+          ? `No toolpaths made: ${res.collapsedIds.length} outline(s) are narrower than the ${width} ${units} cutter. Use a smaller cutter, or widen them.`
+          : 'No closed outlines in scope.',
+      );
       return;
     }
     const smallNote =
       res.collapsedIds.length > 0
-        ? ` ${res.collapsedIds.length} hole(s) are smaller than the cutter and get no toolpath — they are left out of the cut${
-            camDrill === 'none' ? ' (round ones can be drilled: Advanced → Drill cycle)' : ' or drilled'
+        ? ` ${res.collapsedIds.length} outline(s) are narrower than the cutter and get no toolpath — they are left out of the cut. Use a smaller cutter for them${
+            camDrill === 'none' ? '' : ' (round holes exactly the bit size are drilled)'
           }.`
         : '';
     onApplyDoc(
@@ -497,9 +522,11 @@ export const CamStudioDialog: React.FC<CamStudioDialogProps> = ({
         if (!mountedRef.current) return;
         setCamMsg(
           applied
-            ? `Kerf toolpaths ready on layer ${CAM_KERF_LAYER}: ${res.outerCompensated} outer and ${res.innerCompensated} hole(s)${
-                plan.replacedKerfIds.length > 0 ? `, ${plan.replacedKerfIds.length} earlier path(s) replaced` : ''
-              }. Step 4 now cuts these paths.${smallNote}`
+            ? res.createdEntities.length === 0
+              ? `Removed ${plan.replacedKerfIds.length} earlier kerf path(s) — no outline in scope fits the ${width} ${units} cutter.${smallNote}`
+              : `Kerf toolpaths ready on layer ${CAM_KERF_LAYER}: ${res.outerCompensated} outer and ${res.innerCompensated} hole(s)${
+                  plan.replacedKerfIds.length > 0 ? `, ${plan.replacedKerfIds.length} earlier path(s) replaced` : ''
+                }. Step 4 now cuts these paths.${smallNote}`
             : 'Kerf offset blocked (active TRACE protection or drawing unchanged).',
         );
       },
@@ -617,9 +644,11 @@ export const CamStudioDialog: React.FC<CamStudioDialogProps> = ({
               {kerfCount > 0 ? (
                 <>
                   {' '}· <strong>{kerfCount}</strong> cut on their kerf toolpath (layer {CAM_KERF_LAYER})
-                  {kerfCount < partIds.length ? <>, {partIds.length - kerfCount} on the line</> : null}
+                  {kerfCount + tooSmall.drill.length + tooSmall.skip.length < partIds.length ? (
+                    <>, {partIds.length - kerfCount - tooSmall.drill.length - tooSmall.skip.length} on the line</>
+                  ) : null}
                 </>
-              ) : staleKerf.length === 0 ? (
+              ) : staleKerf.length === 0 && !kerfMode ? (
                 <> · cut on the line (no kerf toolpaths yet — step 3)</>
               ) : null}
               .
@@ -629,12 +658,13 @@ export const CamStudioDialog: React.FC<CamStudioDialogProps> = ({
                   {kerfBlocker}
                 </strong>
               )}
-              {tooSmall.drill.length > 0 && <> {tooSmall.drill.length} round hole(s) smaller than the bit are drilled ({camDrill}).</>}
+              {tooSmall.drill.length > 0 && <> {tooSmall.drill.length} round hole(s) exactly the bit size are drilled ({camDrill}).</>}
               {tooSmall.skip.length > 0 && (
                 <strong data-testid="cam-small-holes" style={{ color: 'var(--amber)' }}>
                   {' '}
-                  {tooSmall.skip.length} hole(s) are smaller than the cutter and are NOT cut — drill them (Advanced → Drill cycle, round holes) or
-                  use a smaller bit.
+                  {tooSmall.skip.length - tooSmall.parts > 0 ? `${tooSmall.skip.length - tooSmall.parts} hole(s)/slot(s)` : ''}
+                  {tooSmall.parts > 0 ? `${tooSmall.skip.length - tooSmall.parts > 0 ? ' and ' : ''}${tooSmall.parts} part(s) with a narrow notch` : ''} are narrower than
+                  the cutter and are NOT cut — use a smaller bit, or widen them in the drawing.
                 </strong>
               )}
               {hiddenKerf > 0 && <> {hiddenKerf} kerf toolpath(s) are on a hidden {CAM_KERF_LAYER} layer and are ignored — show the layer to use them.</>}
@@ -813,7 +843,7 @@ export const CamStudioDialog: React.FC<CamStudioDialogProps> = ({
               {gcodeBlocker && (
                 <div data-testid="cam-gcode-blocker" style={{ ...hint, color: 'var(--amber)', display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
                   <strong>⚠ {gcodeBlocker}</strong>
-                  {camComp === 'none' || !compSupported ? (
+                  {kerfWidthWrong ? (
                     <button
                       type="button"
                       className="mini-btn"

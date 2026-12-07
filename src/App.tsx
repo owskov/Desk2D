@@ -3754,7 +3754,7 @@ export const App: React.FC = () => {
   );
 
   const runCommandByName = useCallback(
-    (rawCmd: string, fromCli = false) => {
+    (rawCmd: string, fromCli = false, selectionOverride?: ReadonlySet<string>) => {
       const upper = rawCmd.trim().toUpperCase();
       if (!upper) return;
 
@@ -3990,7 +3990,7 @@ export const App: React.FC = () => {
       }
 
       appendLogs([`> ${isTransparent ? "'" : ''}${resolved}`]);
-      const res = startCommand(resolved, doc, selectedIds);
+      const res = startCommand(resolved, doc, selectionOverride ?? selectedIds);
       const rejectedAtStart = isCommandStartRejected(res);
       if (isTransparent && res.nextState !== null) {
         // Multi-step transparent command ('ZOOM, 'ZW, 'PAN, '-LAYER): push onto suspendedStack & resume automatically when done!
@@ -4034,8 +4034,6 @@ export const App: React.FC = () => {
       showPreviewFeatures,
     ],
   );
-  const runCommandByNameRef = useRef(runCommandByName);
-  runCommandByNameRef.current = runCommandByName;
 
   const handleCliSubmit = useCallback(
     (rawInput: string, inputMeta?: CommandPointMeta) => {
@@ -6877,8 +6875,9 @@ export const App: React.FC = () => {
           onRunCommand={(cmd, scopeIds) => {
             // The Studio's own scope (selection or whole drawing) becomes the canvas command's noun-first scope
             if (!scopeIds) return runCommandByName(cmd);
-            setSelectedIds(new Set(scopeIds));
-            setTimeout(() => runCommandByNameRef.current(cmd), 0);
+            const scope = new Set(scopeIds);
+            setSelectedIds(scope);
+            runCommandByName(cmd, false, scope);
           }}
           onZoomWindow={handleZoomWindow}
           onOpenNesting={() => openModal('nesting')}
