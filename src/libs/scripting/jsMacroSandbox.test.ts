@@ -611,3 +611,12 @@ describe('council round 9 — current layer and layer list read by the macro', (
     expect(tryApplyJsPluginDelta(added, res, doc).conflictReason).toMatch(/layer list it read is out of date/);
   });
 });
+
+describe('council round 10 — FIX constraints', () => {
+  it('refuses moving an object anchored by FIX instead of reporting a change that would be undone', () => {
+    const { doc, holeIds } = docWithHoles();
+    doc.constraints = [{ id: 'c1', kind: 'fix', entityIds: [holeIds[0]] } as never];
+    expect(applyMacroOps(doc, [{ op: 'translate', ids: [holeIds[0]], dx: 5, dy: 0 }]).error).toMatch(/FIX constraint/);
+    expect(applyMacroOps(doc, [{ op: 'translate', ids: [holeIds[1]], dx: 5, dy: 0 }]).ok).toBe(true);
+  });
+});

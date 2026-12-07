@@ -654,6 +654,7 @@ export function applyMacroOps(
   const addedLayers: Layer[] = [];
   const lockedUpper = new Set(doc.layers.filter((l) => l.locked).map((l) => l.name.toUpperCase()));
   const hiddenUpper = hiddenLayerNamesUpper(doc);
+  const fixedIds = new Set((doc.constraints ?? []).filter((c) => c.kind === 'fix').flatMap((c) => c.entityIds));
   const working = { ...doc, entities: doc.entities };
   let steps = 0;
   let idRefs = 0;
@@ -848,6 +849,9 @@ export function applyMacroOps(
         createdSet.add(ent.id);
       } else if (op.op === 'translate' || op.op === 'rotate' || op.op === 'scale') {
         const ids = resolveIds(op.ids);
+        // A FIX constraint would silently put the object back: refuse with a remedy instead of a fake success.
+        const fixedHit = ids.find((id) => fixedIds.has(id));
+        if (fixedHit) throw new Error(`Entity ${fixedHit} is anchored by a FIX constraint, so it cannot be moved, rotated or scaled. Remove the constraint first, or leave it out of the macro.`);
         let fn: (e: CadEntity) => CadEntity;
         if (op.op === 'translate') {
           const dx = finite(op.dx, 'dx'), dy = finite(op.dy, 'dy');

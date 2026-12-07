@@ -4190,8 +4190,9 @@ export const App: React.FC = () => {
         'ATTDEF', 'ATTEDIT', 'ATTSYNC',
         // WBLOCK only reads: on a layout it saves the selected (title) block, or lets you click one on the sheet.
         'WBLOCK',
-        // Opening the Script Console is safe; the LISP/.scr engines guard Paper Space per command when they run.
-        'APPLOAD', 'SCRIPT',
+        // Opening the Script Console is safe; the LISP/.scr engines guard Paper Space per command when they run,
+        // and JavaScript refuses at Run with a 1-step remedy (the code can still be read, loaded and edited).
+        'APPLOAD', 'SCRIPT', 'JSRUN',
       ].includes(resolved);
       recordDiagnosticCommand(resolved);
       if (resolved === 'FEEDBACK') {

@@ -895,7 +895,13 @@ export function runCadScript(
           const nextIsResolvableCmd =
             sub !== 'U' &&
             sub !== 'UNDO' &&
-            (Boolean(resolveCommandName(nextTrim, aliases)) || lispEnv.has(nextTrim.toUpperCase().startsWith('C:') ? nextTrim.toUpperCase() : `C:${nextTrim.toUpperCase()}`));
+            (Boolean(resolveCommandName(nextTrim, aliases)) ||
+              // a shortcut to a loaded LISP command (NR → NUMMERER / C:NUMMERER)
+              (() => {
+                const hit = aliases?.[nextTrim.toUpperCase().replace(/^'?[_.]*/, '')]?.toUpperCase();
+                return Boolean(hit && lispEnv.has(hit.startsWith('C:') ? hit : `C:${hit}`));
+              })() ||
+              lispEnv.has(nextTrim.toUpperCase().startsWith('C:') ? nextTrim.toUpperCase() : `C:${nextTrim.toUpperCase()}`));
           if (!nextIsResolvableCmd) {
             error = `UNDO: Unrecognized option "${nextTrim}".`;
             break;

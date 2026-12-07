@@ -283,3 +283,13 @@ describe('council round 9 — shortcuts after UNDO and transparent shortcuts in 
     expect(res.error).toBeUndefined();
   });
 });
+
+describe('council round 10 — UNDO followed by a shortcut to a loaded LISP command', () => {
+  it('CIRCLE, UNDO, NR (→ NUMMERER) runs to the end', () => {
+    const lsp = runAutoLisp('(defun c:NUMMERER () (princ "ok"))', beslag());
+    const before = beslag().entities.length;
+    const res = runCadScript('CIRCLE 0,0 4\nUNDO\nNR\n', beslag(), undefined, lsp.env as never, undefined, { NR: 'NUMMERER' });
+    expect(res.error).toBeUndefined();
+    expect(res.doc.entities.length).toBe(before);
+  });
+});
