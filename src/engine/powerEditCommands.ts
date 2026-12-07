@@ -809,7 +809,7 @@ export function tryHandlePowerEditInput(
       if (!(conv.maxDeviation <= conv.tolerance)) {
         return {
           nextState: null,
-          logs: [`SPLINEDIT: Could not switch to ${label} without changing the shape (deviation ${fmt(conv.maxDeviation, doc)}). The spline was kept as it is.`],
+          logs: [`SPLINEDIT: Could not switch to ${label} without changing the shape (deviation ${fmtUpTo(conv.maxDeviation, doc)}, ${((conv.maxDeviation / conv.tolerance) * 0.01).toPrecision(2)} % of its size; the limit is 0.01 %). The spline was kept as it is.`],
         };
       }
       const next = conv.entity;

@@ -650,6 +650,7 @@ const ArrayModal: React.FC<{
   // Number fields keep what the user typed; a blank or invalid field disables Generate/Update (never a silent 0 or 1).
   const [drafts, setDrafts] = useState<Record<string, string>>({});
   const fieldChecks: boolean[] = [];
+  const centerOk = (t: string) => t.trim() !== '' && Number.isFinite(Number(t));
   const numField = (key: string, value: number, set: (n: number) => void, ok: (n: number) => boolean = () => true) => {
     const raw = drafts[key];
     const valid = raw === undefined || (raw.trim() !== '' && Number.isFinite(Number(raw)) && ok(Number(raw)));
@@ -713,8 +714,8 @@ const ArrayModal: React.FC<{
       ) : mode === 'polar' ? (
         <div className="modal-body grid-2">
           {/* Shown rounded; the exact stored center is kept until the user edits the field. */}
-          <label>Center X<input type="number" step="any" value={cxText} onChange={(e) => { setCxText(e.target.value); setCx(Number(e.target.value)); }} /></label>
-          <label>Center Y<input type="number" step="any" value={cyText} onChange={(e) => { setCyText(e.target.value); setCy(Number(e.target.value)); }} /></label>
+          <label>Center X<input type="number" step="any" aria-invalid={centerOk(cxText) ? undefined : true} value={cxText} onChange={(e) => { setCxText(e.target.value); setCx(Number(e.target.value)); }} /></label>
+          <label>Center Y<input type="number" step="any" aria-invalid={centerOk(cyText) ? undefined : true} value={cyText} onChange={(e) => { setCyText(e.target.value); setCy(Number(e.target.value)); }} /></label>
           <label>Total Items<input type="number" min={2} max={360} {...numField('count', count, setCount, (n) => n >= 2)} /></label>
           <label>Fill Angle (°)<input type="number" step="any" {...numField('fill', fillDeg, setFillDeg, (n) => n !== 0)} /></label>
           <label className="check-inline">
@@ -732,7 +733,7 @@ const ArrayModal: React.FC<{
           )}
           <label>
             {editByDistance ? 'Spacing distance' : 'Items per object (incl. the original)'}
-            <input type="number" min={editByDistance ? 0.001 : 2} step={editByDistance ? 'any' : 1} {...numField('pathVal', pathVal, setPathVal, (n) => n > 0)} />
+            <input type="number" min={editByDistance ? 0.001 : 2} step={editByDistance ? 'any' : 1} {...numField('pathVal', pathVal, setPathVal, (n) => (editByDistance ? n > 0 : n >= 2))} />
           </label>
           <label className="check-inline span-2">
             <input type="checkbox" checked={pathAlign} onChange={(e) => setPathAlign(e.target.checked)} />
@@ -767,9 +768,9 @@ const ArrayModal: React.FC<{
           </label>
         </div>
       )}
-      {fieldChecks.some((v) => !v) && (
+      {(fieldChecks.some((v) => !v) || (mode === 'polar' && !(centerOk(cxText) && centerOk(cyText)))) && (
         <p role="alert" style={{ color: 'var(--danger, #f87171)', margin: '0 16px' }}>
-          Enter a valid number in every field (Rows/Columns at least 1, Total Items at least 2).
+          Enter a valid number in every field: Rows/Columns at least 1, Total Items and items per object at least 2, Center X/Y a number, Fill Angle not 0.
         </p>
       )}
       <div className="modal-footer">
