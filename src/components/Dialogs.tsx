@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { NumberInput } from './NumberInput';
 import { stashDialogDraft, useDialogDraft } from './dialogDrafts';
-import type { PlaceEntitiesRequest } from '../engine/annotatePlacement';
+import { placementBlockedReason, type PlaceEntitiesRequest } from '../engine/annotatePlacement';
 import { HatchPatternName, Point2D } from '@geom/index';
 import {
   AppLanguage,
@@ -372,6 +372,7 @@ export const Dialogs: React.FC<DialogsProps> = (props) => {
           <TableModal
             defaultPos={cursorWorld}
             defaultHeight={doc.settings.textHeight}
+            doc={doc}
             onClose={onClose}
             onCreate={props.onCreateTable}
           />
@@ -2200,12 +2201,14 @@ const HelpModal: React.FC<{
 const TableModal: React.FC<{
   defaultPos: Point2D;
   defaultHeight: number;
+  doc: CadDocument;
   onClose: () => void;
   onCreate: (table: Omit<TableEntity, 'id' | 'type' | 'layer' | 'color' | 'linetype' | 'lineweight' | 'ltscale'>) => void;
-}> = ({ defaultPos, defaultHeight, onClose, onCreate }) => {
+}> = ({ defaultPos, defaultHeight, doc, onClose, onCreate }) => {
   // Start from an empty parts list (header + numbered rows) instead of sample data that must be overwritten.
   const draft = useDialogDraft<{ title: string; rows: number; cols: number; th: number; cells: string[][] }>('TABLE');
   const [title, setTitle] = useState(draft.title ?? '');
+  const [placeBlock, setPlaceBlock] = useState('');
   const [rows, setRows] = useState(draft.rows ?? 4);
   const [cols, setCols] = useState(draft.cols ?? 3);
   const px = Number(defaultPos.x.toFixed(3));
@@ -2292,10 +2295,21 @@ const TableModal: React.FC<{
       </div>
       <div className="modal-footer">
         <button type="button" className="btn-secondary" onClick={onClose}>Cancel</button>
+        {placeBlock && (
+          <p className="prop-hint" role="alert" style={{ margin: 0, color: 'var(--red, #ef4444)' }}>
+            {placeBlock}
+          </p>
+        )}
         <button
           type="button"
           className="btn-primary"
           onClick={() => {
+            // Placement needs the Model tab and no TRACE overlay: say so here and keep the dialog open.
+            const blocked = placementBlockedReason(doc);
+            if (blocked) {
+              setPlaceBlock(blocked);
+              return;
+            }
             const effTh = Math.max(0.001, th);
             const rawTbl = {
               id: 'tmp',

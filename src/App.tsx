@@ -1701,7 +1701,7 @@ export const App: React.FC = () => {
       }
       if (doc.activeSpace !== 'model') {
         // The dialog stays open with its values; annotation is placed in Model Space.
-        appendLogs([`${req.label}: Switch to the Model tab to place the ${req.noun ?? 'object'} — your values stay in the dialog.`]);
+        appendLogs([`${req.label}: Switch to the Model tab to place the ${req.noun ?? 'object'}, then open the dialog again (your values are kept).`]);
         return;
       }
       const next = createPlaceEntitiesCommandState(req);

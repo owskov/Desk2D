@@ -84,7 +84,11 @@ export const NumberInput = React.forwardRef<HTMLInputElement, NumberInputProps>(
   const inputRef = useRef<HTMLInputElement>(null);
   useImperativeHandle(ref, () => inputRef.current as HTMLInputElement);
   // Text that can never become a number (not just an unfinished "-" or "0,"): kept visible and flagged.
-  const bad = draft.trim() !== '' && parseNumberDraft(draft) === null && !isPartialNumberDraft(draft);
+  // Set when the field was left holding an unfinished number ("1e", "-"): it stays visible and blocks saving,
+  // instead of silently falling back to the old value.
+  const [leftUnfinished, setLeftUnfinished] = useState(false);
+  const unparsed = draft.trim() !== '' && parseNumberDraft(draft) === null;
+  const bad = unparsed && (leftUnfinished || !isPartialNumberDraft(draft));
   const invalid = flagged || bad;
 
   useEffect(() => {
@@ -148,16 +152,20 @@ export const NumberInput = React.forwardRef<HTMLInputElement, NumberInputProps>(
           e.currentTarget.setCustomValidity('');
           setDraft(e.target.value);
           setFlagged(false);
+          setLeftUnfinished(false);
           return;
         }
         e.currentTarget.setCustomValidity('');
         setDraft(e.target.value);
         setFlagged(false);
+        setLeftUnfinished(false);
         if (step1.emit !== null) emit(step1.emit);
       }}
       onBlur={(e) => {
         focusedRef.current = false;
-        if (!bad) {
+        if (unparsed) {
+          setLeftUnfinished(true);
+        } else {
           setDraft(shown);
           setFlagged(false);
         }
@@ -176,6 +184,7 @@ export const NumberInput = React.forwardRef<HTMLInputElement, NumberInputProps>(
           const next = stepNumber(base, toNum(step) ?? 1, e.key === 'ArrowUp' ? 1 : -1, toNum(min), toNum(max));
           setDraft(formatNumberForInput(next));
           setFlagged(false);
+          setLeftUnfinished(false);
           emit(next);
         }
         onKeyDown?.(e);

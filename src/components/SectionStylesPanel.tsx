@@ -54,7 +54,14 @@ export const SectionStylesPanel: React.FC<{
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, marginBottom: 6 }}>
           <strong style={{ fontSize: 12 }}>Assign to {selectedCount} selected object(s)</strong>
           {onPickObjects && (
-            <button type="button" className="mini-btn accent" style={{ flex: '0 0 auto' }} onClick={onPickObjects}>
+            <button type="button" className="mini-btn accent" style={{ flex: '0 0 auto' }} onClick={() => {
+                // Picking needs the Model tab (canvas clicks pan in a layout): explain instead of closing.
+                if (doc.activeSpace !== 'model') {
+                  setMsg('Switch to the Model tab to pick objects on the canvas.');
+                  return;
+                }
+                onPickObjects();
+              }}>
               Select Objects on Canvas →
             </button>
           )}

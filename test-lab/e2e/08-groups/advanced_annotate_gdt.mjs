@@ -123,6 +123,10 @@ async function runWorkflow(ctx, page) {
     }
     await rowSp.click();
     assert((await colSp.inputValue()) === '-12.5', `Decimal comma should normalise to -12.5 on blur, got "${await colSp.inputValue()}"`);
+    // An unfinished number left in a field stays visible and flagged (never silently the old value).
+    await typeInto(colSp, '1e');
+    await rowSp.click();
+    assert((await colSp.inputValue()) === '1e' && (await colSp.getAttribute('data-number-invalid')) !== null, 'Unfinished "1e" was dropped on blur instead of being flagged');
     await page.locator('.modal-card .modal-footer button', { hasText: /^Cancel$/i }).click();
     await waitForNoModal(page);
     return 'Typed -88, 0.1, -2.5 and -12,5 into real dialog number fields without losing characters';

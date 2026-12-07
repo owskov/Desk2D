@@ -14,7 +14,7 @@ import {
   spellCheckDocument,
 } from '@core/index';
 import { computeCommandPreview, handleCommandInput, handleCommandPoint, startCommand } from './commandRunner';
-import { annotationLayerFor, createPlaceEntitiesCommandState } from './annotatePlacement';
+import { annotationLayerFor, createPlaceEntitiesCommandState, placementBlockedReason } from './annotatePlacement';
 
 const base = { color: 'BYLAYER', linetype: 'BYLAYER' as const, lineweight: -1, ltscale: 1, visible: true };
 
@@ -571,5 +571,14 @@ describe('advanced_annotate_gdt council round 8 fixes', () => {
     doc.entities.push({ ...base, id: 'mix', layer: '0', type: 'text', position: { x: 0, y: 0 }, text: 'PUMP ©', height: 5, rotation: 0, align: 'left' } as CadEntity);
     const st = startCommand('STROKEFONT', doc, new Set(['mix'])).nextState!;
     expect(computeCommandPreview(st, null, doc).entities.length).toBe(0);
+  });
+});
+
+describe('advanced_annotate_gdt council round 9 fixes', () => {
+  it('dialogs can tell before closing that placement is blocked (layout or TRACE)', () => {
+    const doc = createBlankDocument();
+    expect(placementBlockedReason(doc)).toBeNull();
+    expect(placementBlockedReason({ ...doc, activeSpace: 'layout1' })).toMatch(/Model tab/);
+    expect(placementBlockedReason({ ...doc, activeTraceId: 't1' } as CadDocument)).toMatch(/Trace/);
   });
 });

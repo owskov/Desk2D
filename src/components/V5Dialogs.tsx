@@ -1,6 +1,6 @@
 import React, { useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
 import { NumberInput } from './NumberInput';
-import { annotationLayerFor, type PlaceEntitiesRequest } from '../engine/annotatePlacement';
+import { annotationLayerFor, placementBlockedReason, type PlaceEntitiesRequest } from '../engine/annotatePlacement';
 import { stashDialogDraft, useDialogDraft } from './dialogDrafts';
 import { arcEndpoints, arcSweepCCW, Projection2DMode, pt } from '@geom/index';
 import {
@@ -442,19 +442,30 @@ export const V5StudioDialog: React.FC<V5StudioDialogProps> = ({
         if (stale()) return;
         const probe = parseXlsxWorkbook(buf);
         const sheets = probe.sheetNames ?? (probe.sheetName ? [probe.sheetName] : []);
-        // Validate before switching: a workbook whose sheets cannot be read never replaces the previous file.
-        if (sheets.length === 0 || (probe.rows.length === 0 && (sheets.length === 1 || probe.warnings.length > 0))) {
+        // Validate before switching: use the first worksheet that has rows (a blank "Cover" sheet is fine);
+        // a workbook with no readable rows at all never replaces the previous file.
+        let sheet = probe.rows.length > 0 ? (probe.sheetName ?? sheets[0]) : undefined;
+        let rowCount = probe.rows.length;
+        for (const name of sheets) {
+          if (sheet) break;
+          const p = parseXlsxWorkbook(buf, name);
+          if (p.rows.length > 0) {
+            sheet = name;
+            rowCount = p.rows.length;
+          }
+        }
+        if (!sheet) {
           setStatusMsg(`Excel parse error in ${file.name}: ${probe.warnings.join(' ') || 'No readable rows found.'} Nothing was changed.`);
           return;
         }
         loaded();
         setDlBytes(buf);
         setDlSheetNames(sheets);
-        setDlSheetName(probe.sheetName ?? sheets[0] ?? '');
+        setDlSheetName(sheet);
         setStatusMsg(
-          probe.rows.length === 0 && sheets.length > 1
-            ? `Loaded ${file.name} (${sheets.length} sheets; "${sheets[0]}" is empty — pick another worksheet below).`
-            : `Loaded Excel workbook ${file.name} (${sheets.length} sheet(s), ${probe.rows.length} rows).`,
+          sheet !== (probe.sheetName ?? sheets[0])
+            ? `Loaded ${file.name} (${sheets.length} sheets; showing "${sheet}", the first one with rows — ${rowCount} rows).`
+            : `Loaded Excel workbook ${file.name} (${sheets.length} sheet(s), ${rowCount} rows).`,
         );
       } else {
         const txt = await file.text();
@@ -1041,8 +1052,9 @@ export const V5StudioDialog: React.FC<V5StudioDialogProps> = ({
                 // Same layer rule as TABLE / FIELD / WORKSHEET (the drawing's text layer, never a hidden one).
                 const newTable = found && found.type === 'table' ? { ...found, layer: annotationLayerFor(doc, 'text') } : undefined;
                 if (newTable && onStartPlaceEntities) {
-                  if (doc.activeTraceId) {
-                    setStatusMsg('Drawing is currently protected (e.g. active TRACE overlay).');
+                  const blocked = placementBlockedReason(doc);
+                  if (blocked) {
+                    setStatusMsg(blocked);
                     return;
                   }
                   stashDialogDraft('DATALINK', { name: dlSourceName, text: dlText, bytes: dlBytes, sheets: dlSheetNames, sheet: dlSheetName });

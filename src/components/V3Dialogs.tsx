@@ -2,7 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { NumberInput } from './NumberInput';
 import { stashDialogDraft, useDialogDraft } from './dialogDrafts';
 import { SectionStylesPanel } from './SectionStylesPanel';
-import { annotationLayerFor, type PlaceEntitiesRequest } from '../engine/annotatePlacement';
+import { annotationLayerFor, placementBlockedReason, type PlaceEntitiesRequest } from '../engine/annotatePlacement';
 import { DEG2RAD, Point2D } from '@geom/index';
 import {
   compareResultToCsv,
@@ -1082,6 +1082,7 @@ const ToleranceModal: React.FC<V3DialogsProps> = ({ doc, onClose, onCommitDoc, o
   const defaultTolH = doc.dimStyle.textHeight > 0 ? doc.dimStyle.textHeight : doc.settings.textHeight > 0 ? doc.settings.textHeight : 0.125;
   // Values come back after "‹ Back to dialog" / Esc during placement (see dialogDrafts.ts).
   const draft = useDialogDraft<{ symbol: GdtSymbol; dia: boolean; val: string; mc: '' | 'M' | 'L' | 'S'; d1: string; d2: string; d3: string; h: number; withLeader: boolean }>('TOLERANCE');
+  const [placeBlock, setPlaceBlock] = useState('');
   const [symbol, setSymbol] = useState<GdtSymbol>(draft.symbol ?? 'position');
   const [dia, setDia] = useState(draft.dia ?? true);
   const [val, setVal] = useState(draft.val ?? defaultTolVal);
@@ -1135,10 +1136,21 @@ const ToleranceModal: React.FC<V3DialogsProps> = ({ doc, onClose, onCommitDoc, o
       </div>
       <div className="modal-footer">
         <button type="button" className="btn-secondary" onClick={onClose}>Cancel</button>
+        {placeBlock && (
+          <p className="prop-hint" role="alert" style={{ margin: 0, color: 'var(--red, #ef4444)' }}>
+            {placeBlock}
+          </p>
+        )}
         <button
           type="button"
           className="btn-primary"
           onClick={() => {
+            // Placement needs the Model tab and no TRACE overlay: say so here and keep the dialog open.
+            const blocked = placementBlockedReason(doc);
+            if (blocked) {
+              setPlaceBlock(blocked);
+              return;
+            }
             const anchor = { x: Math.round(doc.camera.x), y: Math.round(doc.camera.y) };
             const ent: ToleranceEntity = {
               ...createToleranceEntity(doc, {
@@ -2415,6 +2427,7 @@ const AliasesModal: React.FC<V3DialogsProps> = ({ doc, onClose, onCommitDoc, onL
 
 const FieldModal: React.FC<V3DialogsProps> = ({ doc, onClose, onCommitDoc, onLog, onStartPlaceEntities }) => {
   const draft = useDialogDraft<{ tpl: string; h: number }>('FIELD');
+  const [placeBlock, setPlaceBlock] = useState('');
   const [tpl, setTpl] = useState(draft.tpl ?? '%<\\AcVar Filename>% — %<\\AcVar Date>%');
   const [h, setH] = useState(draft.h ?? (doc.settings.textHeight || 12));
   const px = Math.round(doc.camera.x);
@@ -2457,10 +2470,21 @@ const FieldModal: React.FC<V3DialogsProps> = ({ doc, onClose, onCommitDoc, onLog
         >
           Refresh All Fields
         </button>
+        {placeBlock && (
+          <p className="prop-hint" role="alert" style={{ margin: 0, color: 'var(--red, #ef4444)' }}>
+            {placeBlock}
+          </p>
+        )}
         <button
           type="button"
           className="btn-primary"
           onClick={() => {
+            // Placement needs the Model tab and no TRACE overlay: say so here and keep the dialog open.
+            const blocked = placementBlockedReason(doc);
+            if (blocked) {
+              setPlaceBlock(blocked);
+              return;
+            }
             const activeStyle = doc.currentTextStyle
               ? doc.textStyles?.find((s) => s.name === doc.currentTextStyle)
               : undefined;
