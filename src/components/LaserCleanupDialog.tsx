@@ -314,6 +314,12 @@ export function LaserCleanupDialog(props: LaserCleanupDialogProps): React.ReactE
     () => ({
       id: 'laser-clean',
       title: 'DXF Laser Cleanup',
+      emptyHint: (
+        <>
+          One drawing with many parts? Split it first with <b>Split Parts</b> (SPLITPARTS), save the parts as DXF files and drop
+          them here.
+        </>
+      ),
       accept: '.dxf,.dwg',
       acceptLabel: '.DXF/.DWG',
       outputExt: '.dxf',

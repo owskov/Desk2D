@@ -1,12 +1,14 @@
 import React, { useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
-import { arcEndpoints, arcSweepCCW, Projection2DMode, pt } from '@geom/index';
+import { NumberInput } from './NumberInput';
+import { annotationLayerFor, placementBlockedReason, type PlaceEntitiesRequest } from '../engine/annotatePlacement';
+import { stashDialogDraft, useDialogDraft } from './dialogDrafts';
+import { arcEndpoints, arcSweepCCW, pt } from '@geom/index';
 import {
   AppLanguage,
   BlockDefinition,
   CadDocument,
   CadEntity,
   ImageEntity,
-  projectEntities2D,
   TableEntity,
   tUi,
 } from '@core/index';
@@ -21,9 +23,15 @@ import {
   generateSheetSetTocTable,
   importAsciiPointsToDocument,
   parseAsciiPoints,
+  parseDelimitedTable,
   parseSheetSet,
   parseXlsxWorkbook,
   publishSheetSetToPdf,
+  refreshSheetSetDocument,
+  attachOpenDrawing,
+  openDrawingMatch,
+  isOpenDrawingDetached,
+  isSheetSetModified,
   removeSheetSetEntry,
   reorderSheetSetEntry,
   serializeSheetSet,
@@ -31,6 +39,7 @@ import {
   traceImageUnderlayEntity,
 } from '@export/index';
 import { parseDxf } from '@dxf/index';
+import { drawingBaseName } from '@core/paperSheet';
 import {
   buildStandardPartBlock,
   insertStandardPartInDocument,
@@ -39,7 +48,7 @@ import {
   StandardPartKind,
 } from '@niche/index';
 
-export type V5StudioTab = 'trace' | 'points' | 'sheetset' | 'datalink' | 'stdpart' | 'isoproject';
+export type V5StudioTab = 'trace' | 'points' | 'sheetset' | 'datalink' | 'stdpart';
 
 interface V5StudioDialogProps {
   doc: CadDocument;
@@ -47,6 +56,9 @@ interface V5StudioDialogProps {
   initialTab?: V5StudioTab;
   initialPartKind?: StandardPartKind;
   uiLang: AppLanguage;
+  /** SHEETSET Index Table: place the table on the canvas with a live ghost + OSNAP (AGENTS.md §7.2). */
+  /** Starts canvas placement; returns false (with the reason) when the drawing is protected, e.g. TRACE. */
+  onStartPlaceSheetIndex?: (label: string, entities: CadEntity[], anchor: { x: number; y: number }, logTemplate: string) => true | string;
   onApplyDoc: (
     updater: (d: CadDocument) => CadDocument,
     logMsg: string,
@@ -55,6 +67,8 @@ interface V5StudioDialogProps {
   onDownloadText: (fileName: string, content: string, mime?: string) => void;
   onDownloadBlob: (fileName: string, bytes: Uint8Array, mime: string) => void;
   onStartPlaceSymbol?: (block: BlockDefinition, displayName: string, scale: number, rotDeg: number) => void;
+  /** Canvas-first placement with ghost + OSNAP for a new linked table (AGENTS.md §7.2). */
+  onStartPlaceEntities?: (req: PlaceEntitiesRequest) => void;
   onAttachImage?: () => void;
   onClose: () => void;
 }
@@ -139,16 +153,22 @@ const PartSvgPreview: React.FC<{ block: BlockDefinition }> = ({ block }) => {
   );
 };
 
+
+/** Sheet Set drafts per drawing id (session only) — survives closing/reopening the studio. */
+const SHEET_SET_DRAFTS = new Map<string, { project: SheetSetProject; doc: CadDocument }>();
+
 export const V5StudioDialog: React.FC<V5StudioDialogProps> = ({
   doc,
   selectedIds,
   initialTab = 'trace',
   initialPartKind,
   uiLang,
+  onStartPlaceSheetIndex,
   onApplyDoc,
   onDownloadText,
   onDownloadBlob,
   onStartPlaceSymbol,
+  onStartPlaceEntities,
   onAttachImage,
   onClose,
 }) => {
@@ -291,9 +311,41 @@ export const V5StudioDialog: React.FC<V5StudioDialogProps> = ({
   const parsedPts = useMemo(() => parseAsciiPoints(ptsText, { format: ptsFormat, scale: ptsScale }), [ptsText, ptsFormat, ptsScale]);
 
   // --- GAP-09: Multi-file Sheet Set Manager state ---
-  const [sheetSet, setSheetSet] = useState<SheetSetProject>(() =>
-    createSheetSetProject(doc.name || 'Project Sheet Set', [{ fileName: `${doc.name || 'Drawing1'}.f2d`, doc }]),
-  );
+  // The current drawing stays LIVE in the set: edits made after the studio opened are re-synced.
+  // The set is kept per drawing while the app runs, so closing the studio (e.g. to place the index
+  // table on the canvas) never throws away added drawings, order, project name or number.
+  const currentSheetFileRef = useRef(`${drawingBaseName(doc.name || 'Drawing1')}.f2d`);
+  const prevSheetDocRef = useRef<CadDocument>(doc);
+  const [sheetSet, setSheetSet] = useState<SheetSetProject>(() => {
+    const cached = SHEET_SET_DRAFTS.get(doc.id);
+    if (cached) {
+      const refreshed = refreshSheetSetDocument(
+        { ...cached.project, sheets: cached.project.sheets.map((s) => ({ ...s })) },
+        currentSheetFileRef.current,
+        doc,
+        cached.doc,
+      );
+      return refreshed;
+    }
+    return createSheetSetProject(drawingBaseName(doc.name || 'Project Sheet Set'), [{ fileName: currentSheetFileRef.current, doc }]);
+  });
+  useEffect(() => {
+    const prevDoc = prevSheetDocRef.current;
+    prevSheetDocRef.current = doc;
+    if (prevDoc === doc) return;
+    setSheetSet((prev) => refreshSheetSetDocument({ ...prev, sheets: prev.sheets.map((s) => ({ ...s })) }, currentSheetFileRef.current, doc, prevDoc));
+  }, [doc]);
+  useEffect(() => {
+    SHEET_SET_DRAFTS.set(doc.id, { project: sheetSet, doc });
+  }, [sheetSet, doc]);
+  const sheetSetPdfBase = `${sheetSet.projectNumber ? `${sheetSet.projectNumber} ` : ''}${sheetSet.name || 'SheetSet'}`.replace(/[\\/<>:"|?*\x00-\x1f]/g, '_').trim() || 'SheetSet';
+  const tss = (en: string, dk: string) => (uiLang === 'da' ? dk : en);
+  const focusedSheetSet = initialTab === 'sheetset';
+  const [confirmNewSet, setConfirmNewSet] = useState(false);
+  // Derived from the set itself, so the choice survives closing and reopening the studio.
+  const offerOpenDrawing = isOpenDrawingDetached(sheetSet, currentSheetFileRef.current, doc);
+  // The "Really start over?" confirmation only applies to the set as it was when it was asked.
+  useEffect(() => setConfirmNewSet(false), [sheetSet]);
   const [ssmOcg, setSsmOcg] = useState(true);
   const [ssmPdfA, setSsmPdfA] = useState(false);
 
@@ -302,12 +354,40 @@ export const V5StudioDialog: React.FC<V5StudioDialogProps> = ({
     () => doc.entities.filter((e): e is TableEntity => e.type === 'table'),
     [doc.entities],
   );
-  const [dlSourceName, setDlSourceName] = useState('Schedule.csv');
-  const [dlText, setDlText] = useState('Item,Material,Width,Height,Qty\nPanel A,Birch 18mm,600,400,2\nPanel B,Birch 18mm,600,250,4');
-  const [dlBytes, setDlBytes] = useState<Uint8Array | null>(null);
-  const [dlSheetNames, setDlSheetNames] = useState<string[]>([]);
-  const [dlSheetName, setDlSheetName] = useState('');
+  const dlDraft = useDialogDraft<{ name: string; text: string; bytes: Uint8Array | null; sheets: string[]; sheet: string }>('DATALINK');
+  const [dlSourceName, setDlSourceName] = useState(dlDraft.name ?? 'Schedule.csv');
+  const [dlText, setDlText] = useState(dlDraft.text ?? 'Item,Material,Width,Height,Qty\nPanel A,Birch 18mm,600,400,2\nPanel B,Birch 18mm,600,250,4');
+  const [dlBytes, setDlBytes] = useState<Uint8Array | null>(dlDraft.bytes ?? null);
+  const [dlSheetNames, setDlSheetNames] = useState<string[]>(dlDraft.sheets ?? []);
+  const [dlSheetName, setDlSheetName] = useState(dlDraft.sheet ?? '');
   const [dlTargetTableId, setDlTargetTableId] = useState('');
+  // Counts files read in this dialog. 0 = nothing uploaded yet (default name / sample rows / pasted text):
+  // then the dialog always starts on "Create New", so it can never overwrite a linked table with sample rows.
+  const [dlUploads, setDlUploads] = useState(0);
+  const [dlLoading, setDlLoading] = useState(false);
+  // Only the latest upload may change the dialog: an older, slower read must never mix its rows with a newer name.
+  const dlUploadSeq = useRef(0);
+  const dlLastUploadOk = useRef(false);
+  // Re-uploading a linked file updates its table in place — but only when file name AND worksheet identify
+  // exactly one table; with several candidates the user picks the target (never overwrite the wrong sheet).
+  const dlLinkMatches = useMemo(() => {
+    const sameFile = existingTables.filter((t) => t.dataLinkMeta?.sourceName === dlSourceName);
+    return sameFile.filter(
+      (t) =>
+        !dlBytes ||
+        (t.dataLinkMeta?.sheetName ?? '') === dlSheetName ||
+        // Linked before the worksheet was stored: still the table for this file when it is the only one.
+        (!t.dataLinkMeta?.sheetName && sameFile.length === 1),
+    );
+  }, [existingTables, dlSourceName, dlSheetName, dlBytes]);
+  useEffect(() => {
+    if (dlUploads === 0 || !dlLastUploadOk.current) return;
+    // Keep a target the user picked if it still matches; otherwise take the single match, or none.
+    setDlTargetTableId((prev) =>
+      dlLinkMatches.some((t) => t.id === prev) ? prev : dlLinkMatches.length === 1 ? dlLinkMatches[0].id : '',
+    );
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [dlUploads, dlSheetName]);
 
   // --- GAP-14: ISO/DIN Standard Parts state ---
   const [partKind, setPartKind] = useState<StandardPartKind>(initialPartKind ?? 'iso4017-bolt');
@@ -339,11 +419,6 @@ export const V5StudioDialog: React.FC<V5StudioDialogProps> = ({
       }),
     [partKind, partSize, partView, partLen, gearMod, gearTeeth, gearBore, gearKeyway],
   );
-
-  // --- GAP-10: 2D Projection state ---
-  const [projMode, setProjMode] = useState<Projection2DMode>('iso-top');
-  const [projCylR, setProjCylR] = useState(100);
-  const [projKeepOrig, setProjKeepOrig] = useState(true);
 
   const handleUploadPointsFile = (file: File) => {
     const reader = new FileReader();
@@ -389,38 +464,73 @@ export const V5StudioDialog: React.FC<V5StudioDialogProps> = ({
   };
 
   const handleUploadDataLinkFile = async (file: File) => {
-    setDlSourceName(file.name);
+    const seq = ++dlUploadSeq.current;
+    const stale = () => seq !== dlUploadSeq.current;
+    // Nothing in the dialog changes until this file has been read and parsed: a failed or outdated read leaves
+    // file name, rows, worksheet and target table exactly as they were. Update is disabled while reading.
+    setDlLoading(true);
+    const loaded = () => {
+      setDlSourceName(file.name);
+      // The target table is re-matched on file name + worksheet (see the effect above).
+      setDlTargetTableId('');
+      dlLastUploadOk.current = true;
+      setDlUploads((n) => n + 1);
+    };
     try {
       if (file.name.toLowerCase().endsWith('.xlsx')) {
         const buf = new Uint8Array(await file.arrayBuffer());
+        if (stale()) return;
         const probe = parseXlsxWorkbook(buf);
         const sheets = probe.sheetNames ?? (probe.sheetName ? [probe.sheetName] : []);
-        if (sheets.length === 0) {
-          setDlBytes(null);
-          setDlSheetNames([]);
-          setDlSheetName('');
-          setStatusMsg(`Excel parse error: ${probe.warnings.join(' ') || 'No readable worksheets found.'}`);
+        // Validate before switching: use the first worksheet that has rows (a blank "Cover" sheet is fine);
+        // a workbook with no readable rows at all never replaces the previous file.
+        // A sheet counts only when a cell holds text (a formatted but empty "Cover" sheet does not).
+        const hasData = (rows: ReadonlyArray<ReadonlyArray<unknown>>) => rows.some((r) => r.some((c) => String(c ?? '').trim() !== ''));
+        const firstName = probe.sheetName ?? sheets[0];
+        let sheet = hasData(probe.rows) ? firstName : undefined;
+        let rowCount = probe.rows.length;
+        for (const name of sheets) {
+          if (sheet) break;
+          if (name === firstName) continue; // already parsed above
+          const p = parseXlsxWorkbook(buf, name);
+          if (hasData(p.rows)) {
+            sheet = name;
+            rowCount = p.rows.length;
+          }
+        }
+        if (!sheet) {
+          setStatusMsg(`Excel parse error in ${file.name}: ${probe.warnings.join(' ') || 'No readable rows found.'} Nothing was changed.`);
           return;
         }
+        loaded();
         setDlBytes(buf);
         setDlSheetNames(sheets);
-        setDlSheetName(probe.sheetName ?? sheets[0] ?? '');
+        setDlSheetName(sheet);
         setStatusMsg(
-          probe.rows.length === 0 && sheets.length > 1
-            ? `Loaded ${file.name} (${sheets.length} sheets; "${sheets[0]}" is empty — pick another worksheet below).`
-            : `Loaded Excel workbook ${file.name} (${sheets.length} sheet(s), ${probe.rows.length} rows). Click Apply Data Link.`,
+          sheet !== firstName
+            ? `Loaded ${file.name} (${sheets.length} sheets; showing "${sheet}", the first one with rows — ${rowCount} rows).`
+            : `Loaded Excel workbook ${file.name} (${sheets.length} sheet(s), ${rowCount} rows).`,
         );
       } else {
         const txt = await file.text();
+        if (stale()) return;
+        const parsed = parseDelimitedTable(txt, file.name.toLowerCase().endsWith('.tsv') ? 'tsv' : undefined);
+        if (parsed.rows.length === 0) {
+          setStatusMsg(`Could not read ${file.name}: ${parsed.warnings.join(' ') || 'No rows found.'} Nothing was changed.`);
+          return;
+        }
+        loaded();
         setDlBytes(null);
         setDlSheetNames([]);
         setDlSheetName('');
         setDlText(txt);
-        setStatusMsg(`Loaded delimited table ${file.name}.`);
+        setStatusMsg(`Loaded delimited table ${file.name} (${parsed.rows.length} rows).`);
       }
     } catch (err) {
-      setDlBytes(null);
-      setStatusMsg(`Failed to load ${file.name}: ${err instanceof Error ? err.message : String(err)}`);
+      if (stale()) return;
+      setStatusMsg(`Failed to load ${file.name}: ${err instanceof Error ? err.message : String(err)} Nothing was changed.`);
+    } finally {
+      if (!stale()) setDlLoading(false);
     }
   };
 
@@ -430,7 +540,6 @@ export const V5StudioDialog: React.FC<V5StudioDialogProps> = ({
     { id: 'sheetset', label: uiLang === 'da' ? 'Tegningssæt' : 'Sheet Set' },
     { id: 'datalink', label: uiLang === 'da' ? 'Data Link (.xlsx/.csv)' : 'Data Link (.xlsx/.csv)' },
     { id: 'stdpart', label: uiLang === 'da' ? 'ISO/DIN Dele & Tandhjul' : 'ISO/DIN Parts & Gears' },
-    { id: 'isoproject', label: uiLang === 'da' ? '2D Projektion' : '2D Projection' },
   ];
 
   return (
@@ -462,6 +571,7 @@ export const V5StudioDialog: React.FC<V5StudioDialogProps> = ({
           <button type="button" onClick={onClose} aria-label={tUi('dialog.close', uiLang)} title="Close (Esc)">✕</button>
         </div>
 
+        {!focusedSheetSet && (
         <div className="modal-tabs" role="tablist" aria-label="Desk2D v5 Studio" style={{ flexWrap: 'wrap' }}>
           {tabItems.map((it) => (
             <button
@@ -476,6 +586,7 @@ export const V5StudioDialog: React.FC<V5StudioDialogProps> = ({
             </button>
           ))}
         </div>
+        )}
 
         <div className="modal-body" style={{ maxHeight: '64vh', overflowY: 'auto' }}>
           {tab === 'trace' && (
@@ -574,7 +685,7 @@ export const V5StudioDialog: React.FC<V5StudioDialogProps> = ({
                 </label>
                 <label>
                   Coordinate Scale Factor
-                  <input type="number" step="any" min={0.0001} value={ptsScale} onChange={(e) => setPtsScale(Math.max(0.0001, Number(e.target.value) || 1))} />
+                  <NumberInput step="any" min={0.0001} value={ptsScale} onChange={(e) => setPtsScale(Math.max(0.0001, Number(e.target.value) || 1))} />
                 </label>
                 <div style={{ alignSelf: 'end', fontSize: 12 }}>
                   Parsed: <strong>{parsedPts.points.length}</strong> point(s) · Format: <code>{parsedPts.detectedFormat}</code>
@@ -593,16 +704,16 @@ export const V5StudioDialog: React.FC<V5StudioDialogProps> = ({
           {tab === 'sheetset' && (
             <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
               <div className="grid-2">
-                <label>Project Name<input type="text" value={sheetSet.name} onChange={(e) => setSheetSet({ ...sheetSet, name: e.target.value })} /></label>
-                <label>Project Number<input type="text" value={sheetSet.projectNumber} onChange={(e) => setSheetSet({ ...sheetSet, projectNumber: e.target.value })} /></label>
-                <label>Author / Studio<input type="text" value={sheetSet.author} onChange={(e) => setSheetSet({ ...sheetSet, author: e.target.value })} /></label>
-                <label>Sheet Prefix<input type="text" value={sheetSet.numberingPrefix} onChange={(e) => {
+                <label>{tss('Project name (also the PDF name)', 'Projektnavn (også PDF-navnet)')}<input type="text" value={sheetSet.name} onChange={(e) => setSheetSet({ ...sheetSet, name: e.target.value })} /></label>
+                <label>{tss('Project number (optional)', 'Projektnummer (valgfrit)')}<input type="text" placeholder={tss('e.g. PRJ-001', 'fx PRJ-001')} value={sheetSet.projectNumber} onChange={(e) => setSheetSet({ ...sheetSet, projectNumber: e.target.value })} /></label>
+                <label>{tss('Author / studio', 'Tegnet af / tegnestue')}<input type="text" value={sheetSet.author} onChange={(e) => setSheetSet({ ...sheetSet, author: e.target.value })} /></label>
+                <label>{tss('Sheet number prefix', 'Præfiks for arknumre')}<input type="text" value={sheetSet.numberingPrefix} onChange={(e) => {
                   const next = { ...sheetSet, sheets: sheetSet.sheets.map((s) => ({ ...s })) };
                   autoNumberSheetSet(next, e.target.value, next.numberingStart, next.numberingPad);
                   setSheetSet(next);
                 }} /></label>
                 <label>
-                  Add Drawing Files (.f2d / .dxf)
+                  {tss('Add more drawings (.f2d / .dxf)', 'Tilføj flere tegninger (.f2d / .dxf)')}
                   <input
                     type="file"
                     multiple
@@ -614,7 +725,7 @@ export const V5StudioDialog: React.FC<V5StudioDialogProps> = ({
                   />
                 </label>
                 <label>
-                  Load Sheet Set (.f2dst)
+                  {tss('Open a saved sheet set (.f2dst)', 'Åbn et gemt tegningssæt (.f2dst)')}
                   <input
                     type="file"
                     accept=".f2dst,.json"
@@ -623,8 +734,17 @@ export const V5StudioDialog: React.FC<V5StudioDialogProps> = ({
                       const f = inputEl.files?.[0];
                       if (!f) return;
                       try {
-                        setSheetSet(parseSheetSet(await f.text()));
-                        setStatusMsg(`Loaded sheet set ${f.name} (embedded drawing snapshots verified).`);
+                        const loadedSet = parseSheetSet(await f.text());
+                        const match = openDrawingMatch(loadedSet, currentSheetFileRef.current, doc);
+                        setSheetSet(attachOpenDrawing(loadedSet, currentSheetFileRef.current, doc));
+                        setStatusMsg(
+                          match === 'differs'
+                            ? tss(
+                                `Loaded ${f.name}. The open drawing differs from the copy saved in the set, so the set keeps its saved copy.`,
+                                `Indlæste ${f.name}. Den åbne tegning er forskellig fra kopien i sættet, så sættet beholder sin gemte kopi.`,
+                              )
+                            : tss(`Loaded sheet set ${f.name}.`, `Indlæste tegningssættet ${f.name}.`),
+                        );
                       } catch (err) {
                         setStatusMsg(err instanceof Error ? err.message : String(err));
                       } finally {
@@ -637,15 +757,26 @@ export const V5StudioDialog: React.FC<V5StudioDialogProps> = ({
               <div className="modal-checks">
                 <label className="check-inline">
                   <input type="checkbox" checked={ssmOcg} onChange={(e) => setSsmOcg(e.target.checked)} />
-                  Include PDF OCG CAD Layers
+                  {tss('PDF layers — CAD layers can be switched on/off in the PDF reader', 'PDF-lag — CAD-lag kan slås til/fra i PDF-læseren')}
                 </label>
                 <label className="check-inline">
                   <input type="checkbox" checked={ssmPdfA} onChange={(e) => setSsmPdfA(e.target.checked)} />
-                  Archival XMP + Embedded sRGB ICC Metadata
+                  {tss('Embed sRGB colour profile + document info (helps archiving; not a certified PDF/A file)', 'Indlejr sRGB-farveprofil + dokumentinfo (hjælper ved arkivering; ikke en certificeret PDF/A-fil)')}
                 </label>
               </div>
               <div style={{ border: '1px solid var(--border-bright)', borderRadius: 6, padding: 8, background: 'var(--bg-elevated)' }}>
-                <strong>Sheets ({sheetSet.sheets.length})</strong>
+                <strong>{tss('Sheets', 'Ark')} ({sheetSet.sheets.length})</strong>
+                <p className="prop-hint" style={{ margin: '4px 0 0' }}>
+                  {offerOpenDrawing
+                    ? tss(
+                        'The set uses the copy of the current drawing saved in the set (it differs from the open drawing). Use the button below to switch to the open drawing. Drawings without sheets of their own add one sheet showing the whole model.',
+                        'Sættet bruger den kopi af den aktuelle tegning, der er gemt i sættet (den er forskellig fra den åbne tegning). Brug knappen nedenfor for at skifte til den åbne tegning. Tegninger uden egne ark giver ét ark med hele modellen.',
+                      )
+                    : tss(
+                        'The current drawing is kept up to date automatically. Drawings without sheets of their own add one sheet showing the whole model.',
+                        'Den aktuelle tegning holdes automatisk opdateret. Tegninger uden egne ark giver ét ark med hele modellen.',
+                      )}
+                </p>
                 {sheetSet.sheets.map((sh, idx) => (
                   <div key={sh.id} style={{ display: 'flex', gap: 8, alignItems: 'center', marginTop: 6, fontSize: 12 }}>
                     <code style={{ minWidth: 56 }}>{sh.sheetNumber}</code>
@@ -653,7 +784,7 @@ export const V5StudioDialog: React.FC<V5StudioDialogProps> = ({
                     <button
                       type="button"
                       className="btn-secondary"
-                      aria-label={`Move ${sh.sheetNumber} up`}
+                      aria-label={tss(`Move ${sh.sheetNumber} up`, `Flyt ${sh.sheetNumber} op`)}
                       disabled={idx === 0}
                       onClick={() => {
                         const next = { ...sheetSet, sheets: [...sheetSet.sheets] };
@@ -667,7 +798,7 @@ export const V5StudioDialog: React.FC<V5StudioDialogProps> = ({
                     <button
                       type="button"
                       className="btn-secondary"
-                      aria-label={`Move ${sh.sheetNumber} down`}
+                      aria-label={tss(`Move ${sh.sheetNumber} down`, `Flyt ${sh.sheetNumber} ned`)}
                       disabled={idx === sheetSet.sheets.length - 1}
                       onClick={() => {
                         const next = { ...sheetSet, sheets: [...sheetSet.sheets] };
@@ -681,7 +812,7 @@ export const V5StudioDialog: React.FC<V5StudioDialogProps> = ({
                     <button
                       type="button"
                       className="btn-secondary"
-                      aria-label={`Remove ${sh.sheetNumber}`}
+                      aria-label={tss(`Remove ${sh.sheetNumber}`, `Fjern ${sh.sheetNumber}`)}
                       onClick={() => {
                         const next = { ...sheetSet, sheets: [...sheetSet.sheets] };
                         removeSheetSetEntry(next, sh.id);
@@ -720,7 +851,7 @@ export const V5StudioDialog: React.FC<V5StudioDialogProps> = ({
                       const nextId = e.target.value;
                       setDlTargetTableId(nextId);
                       const tb = existingTables.find((t) => t.id === nextId);
-                      if (tb?.dataLinkMeta?.sheetName && !dlSheetName) {
+                      if (dlBytes && tb?.dataLinkMeta?.sheetName && !dlSheetName) {
                         setDlSheetName(tb.dataLinkMeta.sheetName);
                       }
                     }}
@@ -744,6 +875,15 @@ export const V5StudioDialog: React.FC<V5StudioDialogProps> = ({
                   </label>
                 )}
               </div>
+              <p className="prop-hint" style={{ margin: 0 }}>
+                The browser cannot watch the file for changes. After editing it, choose the same file again: a file that is
+                already linked updates its table in place.
+              </p>
+              {dlLinkMatches.length > 1 && !dlTargetTableId && (
+                <p className="prop-hint" role="status" style={{ margin: 0, color: 'var(--accent)' }}>
+                  {dlLinkMatches.length} tables are linked to this file and worksheet — choose which one to update under Target Table.
+                </p>
+              )}
               {!dlBytes && (
                 <label>
                   CSV / TSV Content ({dlSourceName})
@@ -790,63 +930,46 @@ export const V5StudioDialog: React.FC<V5StudioDialogProps> = ({
                   {partView === 'side' && (partKind === 'iso4017-bolt' || partKind === 'iso4762-shcs' || partKind === 'iso273-hole') && (
                     <label>
                       Length / Depth (mm)
-                      <input type="number" min={5} max={500} value={partLen} onChange={(e) => setPartLen(Math.max(5, Number(e.target.value) || 25))} />
+                      <NumberInput min={5} max={500} value={partLen} onChange={(e) => setPartLen(Math.max(5, Number(e.target.value) || 25))} />
                     </label>
                   )}
                 </>
               ) : (
                 <>
-                  <label>Module m (mm)<input type="number" step={0.25} min={0.25} max={20} value={gearMod} onChange={(e) => setGearMod(Math.max(0.25, Number(e.target.value) || 2))} /></label>
-                  <label>Teeth z (8–120)<input type="number" min={8} max={120} value={gearTeeth} onChange={(e) => setGearTeeth(Math.max(8, Math.min(120, Number(e.target.value) || 20)))} /></label>
-                  <label>Bore Ø (mm)<input type="number" min={0} max={500} value={gearBore} onChange={(e) => setGearBore(Math.max(0, Number(e.target.value) || 0))} /></label>
+                  <label>Module m (mm)<NumberInput step={0.25} min={0.25} max={20} value={gearMod} onChange={(e) => setGearMod(Math.max(0.25, Number(e.target.value) || 2))} /></label>
+                  <label>Teeth z (8–120)<NumberInput min={8} max={120} value={gearTeeth} onChange={(e) => setGearTeeth(Math.max(8, Math.min(120, Number(e.target.value) || 20)))} /></label>
+                  <label>Bore Ø (mm)<NumberInput min={0} max={500} value={gearBore} onChange={(e) => setGearBore(Math.max(0, Number(e.target.value) || 0))} /></label>
                   <label className="check-inline">
                     <input type="checkbox" checked={gearKeyway} onChange={(e) => setGearKeyway(e.target.checked)} />
                     Include DIN 6885-1 Keyway
                   </label>
                 </>
               )}
-              <label>Insert X<input type="number" step="any" value={partX} onChange={(e) => setPartX(Number(e.target.value) || 0)} /></label>
-              <label>Insert Y<input type="number" step="any" value={partY} onChange={(e) => setPartY(Number(e.target.value) || 0)} /></label>
-            </div>
-          )}
-
-          {tab === 'isoproject' && (
-            <div className="grid-2">
-              <div style={{ gridColumn: '1 / -1', fontSize: 12 }}>
-                Selected objects: <strong>{selectedIds.size}</strong> (if 0, projects all visible unlocked objects). Circles, arcs, ellipses, and splines project analytically with zero polygon faceting.
-              </div>
-              <label>
-                Projection Mode
-                <select value={projMode} onChange={(e) => setProjMode(e.target.value as Projection2DMode)}>
-                  <option value="iso-top">Isometric Top (30° / 150°)</option>
-                  <option value="iso-left">Isometric Left (−30° / Vertical)</option>
-                  <option value="iso-right">Isometric Right (30° / Vertical)</option>
-                  <option value="dimetric">DIN 5 Dimetric (7° / 42°)</option>
-                  <option value="cabinet">Cabinet Oblique (45°, 0.5 depth)</option>
-                  <option value="cavalier">Cavalier Oblique (45°, 1.0 depth)</option>
-                  <option value="cylinder">Cylindrical Surface Wrap</option>
-                </select>
-              </label>
-              {projMode === 'cylinder' && (
-                <label>
-                  Cylinder Radius
-                  <input type="number" min={1} step="any" value={projCylR} onChange={(e) => setProjCylR(Math.max(1, Number(e.target.value) || 100))} />
-                </label>
-              )}
-              <label className="check-inline">
-                <input type="checkbox" checked={projKeepOrig} onChange={(e) => setProjKeepOrig(e.target.checked)} />
-                Keep original 2D geometry
-              </label>
+              <label>Insert X<NumberInput step="any" value={partX} onChange={(e) => setPartX(Number(e.target.value) || 0)} /></label>
+              <label>Insert Y<NumberInput step="any" value={partY} onChange={(e) => setPartY(Number(e.target.value) || 0)} /></label>
             </div>
           )}
 
           {statusMsg && (
             <div style={{ marginTop: 10, fontSize: 12, color: 'var(--accent)' }}>{statusMsg}</div>
           )}
+          {tab === 'sheetset' && offerOpenDrawing && (
+            <button
+              type="button"
+              className="mini-btn"
+              style={{ marginTop: 6 }}
+              onClick={() => {
+                setSheetSet((prev) => attachOpenDrawing({ ...prev, sheets: prev.sheets.map((s) => ({ ...s })) }, currentSheetFileRef.current, doc, true));
+                setStatusMsg(tss('The set now uses the open drawing and follows its edits.', 'Sættet bruger nu den åbne tegning og følger dens ændringer.'));
+              }}
+            >
+              {tss('Use the open drawing instead (replace the saved copy)', 'Brug den åbne tegning i stedet (erstat den gemte kopi)')}
+            </button>
+          )}
         </div>
 
         <div className="modal-footer">
-          <button type="button" className="btn-secondary" onClick={onClose}>{tUi('dialog.cancel', uiLang)}</button>
+          <button type="button" className="btn-secondary" data-cancel="" onClick={onClose}>{tab === 'sheetset' ? tss('Close', 'Luk') : tUi('dialog.cancel', uiLang)}</button>
           {tab === 'trace' && (
             imageEntities.length === 0 && onAttachImage ? (
               <button
@@ -904,18 +1027,50 @@ export const V5StudioDialog: React.FC<V5StudioDialogProps> = ({
                 type="button"
                 className="btn-secondary"
                 onClick={() => {
-                  onDownloadText(`${sheetSet.projectNumber || 'SheetSet'}.f2dst`, serializeSheetSet(sheetSet), 'application/json');
-                  setStatusMsg('Saved .f2dst Sheet Set package.');
+                  onDownloadText(`${sheetSetPdfBase}.f2dst`, serializeSheetSet(sheetSet), 'application/json');
+                  setStatusMsg(tss(`Saved "${sheetSetPdfBase}.f2dst" to your Downloads folder.`, `Gemt "${sheetSetPdfBase}.f2dst" i mappen Overførsler.`));
                 }}
               >
-                Save .f2dst
+                {tss('Save set (.f2dst)', 'Gem sæt (.f2dst)')}
               </button>
               <button
                 type="button"
                 className="btn-secondary"
-                disabled={doc.activeSpace !== 'model'}
-                title={doc.activeSpace !== 'model' ? 'Switch to Model Space to insert a Sheet Index Table' : 'Insert Sheet Index TOC Table into Model Space'}
+                title={tss('Start over with only the current drawing', 'Start forfra med kun den aktuelle tegning')}
                 onClick={() => {
+                  const hasWork = isSheetSetModified(sheetSet, currentSheetFileRef.current, doc, drawingBaseName(doc.name || 'Project Sheet Set'));
+                  if (hasWork && !confirmNewSet) {
+                    setConfirmNewSet(true);
+                    setStatusMsg(tss('This throws away the changes in the set (other drawings, project info, numbering, order). Click "Really start over?" to continue.', 'Det kasserer ændringerne i sættet (andre tegninger, projektoplysninger, nummerering, rækkefølge). Klik "Start forfra?" for at fortsætte.'));
+                    return;
+                  }
+                  setConfirmNewSet(false);
+                  SHEET_SET_DRAFTS.delete(doc.id);
+                  setSheetSet(createSheetSetProject(drawingBaseName(doc.name || 'Project Sheet Set'), [{ fileName: currentSheetFileRef.current, doc }]));
+                  setStatusMsg(tss('Started a new sheet set with the current drawing.', 'Startede et nyt tegningssæt med den aktuelle tegning.'));
+                }}
+              >
+                {confirmNewSet ? tss('Really start over?', 'Start forfra?') : tss('New set', 'Nyt sæt')}
+              </button>
+              <button
+                type="button"
+                className="btn-secondary"
+                disabled={!onStartPlaceSheetIndex && doc.activeSpace !== 'model'}
+                title={tss('Close this window and click where the sheet list table should go (switches to Model Space). Your sheet set is kept.', 'Luk vinduet og klik, hvor arklisten skal stå (skifter til Model). Dit tegningssæt bliver gemt.')}
+                onClick={() => {
+                  if (onStartPlaceSheetIndex) {
+                    const anchor = pt(0, 0);
+                    const tocAt0 = generateSheetSetTocTable(doc, sheetSet, anchor);
+                    const started = onStartPlaceSheetIndex(
+                      'SHEETSET Index Table',
+                      [tocAt0],
+                      anchor,
+                      `SHEETSET: Placed Sheet Index table (${sheetSet.sheets.length} sheet(s)) at (%x, %y). Ctrl+Z removes it. Your sheet set is kept — run SHEETSET to continue.`,
+                    );
+                    if (started === true) onClose();
+                    else setStatusMsg(started);
+                    return;
+                  }
                   if (doc.activeSpace !== 'model') {
                     setStatusMsg('Switch to Model Space before inserting a Sheet Index TOC table.');
                     return;
@@ -930,7 +1085,7 @@ export const V5StudioDialog: React.FC<V5StudioDialogProps> = ({
                   else setStatusMsg('Drawing is currently protected (e.g. active TRACE overlay).');
                 }}
               >
-                Insert Index Table
+                {onStartPlaceSheetIndex ? tss('Place Index Table on Canvas →', 'Placér arkliste på canvas →') : 'Insert Index Table'}
               </button>
               <button
                 type="button"
@@ -939,14 +1094,19 @@ export const V5StudioDialog: React.FC<V5StudioDialogProps> = ({
                 onClick={() => {
                   try {
                     const pdf = publishSheetSetToPdf(sheetSet, { includeLayers: ssmOcg, pdfA: ssmPdfA });
-                    onDownloadBlob(`${sheetSet.projectNumber || 'SheetSet'}.pdf`, pdf, 'application/pdf');
-                    setStatusMsg(`Published combined ${sheetSet.sheets.length}-sheet PDF.`);
+                    onDownloadBlob(`${sheetSetPdfBase}.pdf`, pdf, 'application/pdf');
+                    setStatusMsg(
+                      tss(
+                        `Saved "${sheetSetPdfBase}.pdf" — ${sheetSet.sheets.length} page(s)${ssmOcg ? ' with PDF layers' : ''} — to your Downloads folder.`,
+                        `Gemt "${sheetSetPdfBase}.pdf" — ${sheetSet.sheets.length} side(r)${ssmOcg ? ' med PDF-lag' : ''} — i Overførsler.`,
+                      ),
+                    );
                   } catch (err) {
                     setStatusMsg(`Publish failed: ${err instanceof Error ? err.message : String(err)}`);
                   }
                 }}
               >
-                Publish Combined PDF
+                {tss('Publish combined PDF', 'Publicér samlet PDF')}
               </button>
             </>
           )}
@@ -954,7 +1114,15 @@ export const V5StudioDialog: React.FC<V5StudioDialogProps> = ({
             <button
               type="button"
               className="btn-primary"
+              disabled={dlLoading}
+              title={dlLoading ? 'Reading the file…' : undefined}
               onClick={() => {
+                const target = existingTables.find((t) => t.id === dlTargetTableId);
+                const tLayer = target && doc.layers.find((l) => l.name === target.layer);
+                if (tLayer && (tLayer.locked || tLayer.frozen || tLayer.visible === false)) {
+                  setStatusMsg(`The linked table is on layer "${tLayer.name}", which is locked, frozen or hidden — unlock or show it in the Layers panel, then update.`);
+                  return;
+                }
                 const res = applyDataLinkToDocument(doc, dlBytes ?? dlText, {
                   sourceName: dlSourceName,
                   sheetName: dlSheetName || undefined,
@@ -963,6 +1131,27 @@ export const V5StudioDialog: React.FC<V5StudioDialogProps> = ({
                 });
                 if (!res.tableId) {
                   setStatusMsg(res.warnings.join(' ') || 'No rows found.');
+                  return;
+                }
+                const found = !dlTargetTableId ? res.doc.entities.find((e) => e.id === res.tableId) : undefined;
+                // Same layer rule as TABLE / FIELD / WORKSHEET (the drawing's text layer, never a hidden one).
+                const newTable = found && found.type === 'table' ? { ...found, layer: annotationLayerFor(doc, 'text') } : undefined;
+                if (newTable && onStartPlaceEntities) {
+                  const blocked = placementBlockedReason(doc);
+                  if (blocked) {
+                    stashDialogDraft('DATALINK', { name: dlSourceName, text: dlText, bytes: dlBytes, sheets: dlSheetNames, sheet: dlSheetName });
+                    setStatusMsg(blocked);
+                    return;
+                  }
+                  stashDialogDraft('DATALINK', { name: dlSourceName, text: dlText, bytes: dlBytes, sheets: dlSheetNames, sheet: dlSheetName });
+                  onStartPlaceEntities({
+                    label: 'DATALINK',
+                    entities: [newTable],
+                    anchor: newTable.position,
+                    noun: `linked table (${res.rows}×${res.cols})`,
+                    returnTo: { dialog: 'v5Studio', tab: 'datalink', draftKey: 'DATALINK' },
+                  });
+                  onClose();
                   return;
                 }
                 const applied = onApplyDoc(
@@ -974,7 +1163,7 @@ export const V5StudioDialog: React.FC<V5StudioDialogProps> = ({
                 else setStatusMsg('Drawing is currently protected (e.g. active TRACE overlay).');
               }}
             >
-              Apply Data Link
+              {dlTargetTableId ? 'Update Linked Table' : 'Place Table on Canvas →'}
             </button>
           )}
           {tab === 'stdpart' && (
@@ -1013,6 +1202,7 @@ export const V5StudioDialog: React.FC<V5StudioDialogProps> = ({
               <button
                 type="button"
                 className={onStartPlaceSymbol ? 'btn-secondary' : 'btn-primary'}
+                data-commit=""
                 onClick={() => {
                   const res = insertStandardPartInDocument(
                     doc,
@@ -1040,35 +1230,6 @@ export const V5StudioDialog: React.FC<V5StudioDialogProps> = ({
                 Insert Standard Part
               </button>
             </>
-          )}
-          {tab === 'isoproject' && (
-            <button
-              type="button"
-              className="btn-primary"
-              onClick={() => {
-                const ids = selectedIds.size > 0 ? selectedIds : new Set(doc.entities.map((e) => e.id));
-                const res = projectEntities2D(doc, ids, {
-                  mode: projMode,
-                  cylinderRadius: projCylR,
-                  keepOriginal: projKeepOrig,
-                });
-                if (res.createdIds.length === 0) {
-                  setStatusMsg(
-                    `No projectable entities found${res.skippedTypes.length ? ` (unsupported: ${res.skippedTypes.join(', ')})` : ''}.`,
-                  );
-                  return;
-                }
-                const applied = onApplyDoc(
-                  () => res.doc,
-                  `ISOPROJECT (${projMode}): Projected ${res.projectedCount} entity(ies) -> ${res.createdIds.length} result(s)${res.skippedCount > 0 ? ` (${res.skippedCount} skipped)` : ''}.`,
-                  new Set(res.createdIds),
-                );
-                if (applied) onClose();
-                else setStatusMsg('Drawing is currently protected (e.g. active TRACE overlay).');
-              }}
-            >
-              Project Geometry
-            </button>
           )}
         </div>
       </div>

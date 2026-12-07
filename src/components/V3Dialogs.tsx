@@ -1,16 +1,19 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { NumberInput } from './NumberInput';
+import { stashDialogDraft, useDialogDraft } from './dialogDrafts';
+import { SectionStylesPanel } from './SectionStylesPanel';
+import { annotationLayerFor, placementBlockedReason, type PlaceEntitiesRequest } from '../engine/annotatePlacement';
 import { DEG2RAD, Point2D } from '@geom/index';
 import {
   compareResultToCsv,
-  exportMultiLayoutPdf,
   filterCompareResult,
   parseAutoCadPlotStyleFile,
   serializeCtbFile,
   serializeStbFile,
-  summarizePdfExportSimplifications,
 } from '@export/index';
 import {
   addAttributeDefToBlock,
+  AppLanguage,
   applyTextStyleToDoc,
   bindXrefIntoDocument,
   BlockAttributeDef,
@@ -36,9 +39,6 @@ import {
   isEntityVisible,
   LayoutConfig,
   makeBaseProps,
-  PAPER_SIZES_MM,
-  PaperSizeName,
-  PaperViewport,
   PlotStyleEntry,
   removeAttributeDefFromBlock,
   restoreLayerState,
@@ -67,6 +67,8 @@ import {
 } from '@parametric/index';
 import { evaluateFieldText, HostHistoryState, refreshDocumentFields, runAutoLisp, runCadScript, UndoControlMode } from '@scripting/index';
 import { SymbolLibraryBrowser } from './V4Dialogs';
+import { SheetsDialog } from './SheetsDialog';
+import { PlotStyleHelpRow } from './ColorHexInput';
 import type { StandardPartKind } from '@niche/index';
 
 export type V3DialogName =
@@ -121,12 +123,19 @@ export interface V3DialogsProps {
   onRunHostAction?: (action: string, overrideDoc?: CadDocument, keepDirty?: boolean) => void;
   onEnterBedit?: (blockName: string) => void;
   onStartPlaceSymbol?: (block: BlockDefinition, displayName: string, scale: number, rotDeg: number) => void;
+  /** Canvas-first placement with ghost + OSNAP for annotation objects built in a dialog. */
+  onStartPlaceEntities?: (req: PlaceEntitiesRequest) => void;
+  /** Section Styles: "Select Objects on Canvas →" pick, then the Section tab reopens. */
+  onStartSectionStylePick?: () => void;
+  /** Run a command by name (used for "Select Objects on Canvas →" escape hatches). */
+  onRunCommand?: (cmd: string) => void;
   onStartConstrainPick?: (spec: InteractiveConstraintPickSpec, preselectedIds?: readonly string[]) => void;
   onOpenSymbolLibrary?: () => void;
   onOpenStandardParts?: (kind?: StandardPartKind) => void;
   onOpenCreateBlock?: () => void;
   activeBeditBlock?: string | null;
   exportDoc?: CadDocument;
+  uiLang?: AppLanguage;
 }
 
 const GEOM_KINDS: GeometricConstraintKind[] = [
@@ -150,7 +159,7 @@ export const V3Dialogs: React.FC<V3DialogsProps> = (props) => {
     case 'styles': return <StylesModal {...props} />;
     case 'xref': return <XrefModal {...props} />;
     case 'trace': return <TraceModal {...props} />;
-    case 'layouts': return <LayoutsModal {...props} />;
+    case 'layouts': return <SheetsDialog {...props} />;
     case 'spell': return <SpellModal {...props} />;
     case 'aliases': return <AliasesModal {...props} />;
     case 'field': return <FieldModal {...props} />;
@@ -1067,19 +1076,21 @@ const PalettesModal: React.FC<V3DialogsProps> = ({
   );
 };
 
-const ToleranceModal: React.FC<V3DialogsProps> = ({ doc, onClose, onCommitDoc, onLog, onSelectIds }) => {
+const ToleranceModal: React.FC<V3DialogsProps> = ({ doc, onClose, onCommitDoc, onLog, onSelectIds, onStartPlaceEntities }) => {
   const defaultTolVal = doc.settings.units === 'in' ? '0.002' : doc.settings.units === 'm' ? '0.001' : '0.05';
   const defaultTolH = doc.dimStyle.textHeight > 0 ? doc.dimStyle.textHeight : doc.settings.textHeight > 0 ? doc.settings.textHeight : 0.125;
-  const [symbol, setSymbol] = useState<GdtSymbol>('position');
-  const [dia, setDia] = useState(true);
-  const [val, setVal] = useState(defaultTolVal);
-  const [mc, setMc] = useState<'' | 'M' | 'L' | 'S'>('M');
-  const [d1, setD1] = useState('A');
-  const [d2, setD2] = useState('B');
-  const [d3, setD3] = useState('');
-  const [h, setH] = useState(defaultTolH);
-  const [px, setPx] = useState(Math.round(doc.camera.x));
-  const [py, setPy] = useState(Math.round(doc.camera.y));
+  // Values come back after "‹ Back to dialog" / Esc during placement (see dialogDrafts.ts).
+  const draft = useDialogDraft<{ symbol: GdtSymbol; dia: boolean; val: string; mc: '' | 'M' | 'L' | 'S'; d1: string; d2: string; d3: string; h: number; withLeader: boolean }>('TOLERANCE');
+  const [placeBlock, setPlaceBlock] = useState('');
+  const [symbol, setSymbol] = useState<GdtSymbol>(draft.symbol ?? 'position');
+  const [dia, setDia] = useState(draft.dia ?? true);
+  const [val, setVal] = useState(draft.val ?? defaultTolVal);
+  const [mc, setMc] = useState<'' | 'M' | 'L' | 'S'>(draft.mc ?? 'M');
+  const [d1, setD1] = useState(draft.d1 ?? 'A');
+  const [d2, setD2] = useState(draft.d2 ?? 'B');
+  const [d3, setD3] = useState(draft.d3 ?? '');
+  const [h, setH] = useState(draft.h ?? defaultTolH);
+  const [withLeader, setWithLeader] = useState(draft.withLeader ?? true);
 
   return (
     <>
@@ -1109,12 +1120,14 @@ const ToleranceModal: React.FC<V3DialogsProps> = ({ doc, onClose, onCommitDoc, o
             <option value="S">Ⓢ RFS</option>
           </select>
         </label>
-        <label>Height<input type="number" min={0.001} step="any" value={h} onChange={(e) => setH(Number(e.target.value) || defaultTolH)} /></label>
-        <label>Insert X<input type="number" step="any" value={px} onChange={(e) => setPx(Number(e.target.value) || 0)} /></label>
-        <label>Insert Y<input type="number" step="any" value={py} onChange={(e) => setPy(Number(e.target.value) || 0)} /></label>
-        <label className="check-inline span-2">
+        <label>Height<NumberInput min={0.001} step="any" value={h} onChange={(e) => setH(Number(e.target.value) || defaultTolH)} /></label>
+        <label className="check-inline">
           <input type="checkbox" checked={dia} onChange={(e) => setDia(e.target.checked)} />
           Include Diameter Symbol (Ø)
+        </label>
+        <label className="check-inline span-2">
+          <input type="checkbox" checked={withLeader} onChange={(e) => setWithLeader(e.target.checked)} />
+          Leader arrow to the feature (click the hole/edge first, then where the frame goes)
         </label>
         <label>Primary Datum<input type="text" maxLength={3} value={d1} onChange={(e) => setD1(e.target.value.toUpperCase())} /></label>
         <label>Secondary Datum<input type="text" maxLength={3} value={d2} onChange={(e) => setD2(e.target.value.toUpperCase())} /></label>
@@ -1122,40 +1135,91 @@ const ToleranceModal: React.FC<V3DialogsProps> = ({ doc, onClose, onCommitDoc, o
       </div>
       <div className="modal-footer">
         <button type="button" className="btn-secondary" onClick={onClose}>Cancel</button>
+        {placeBlock && (
+          <p className="prop-hint" role="alert" style={{ margin: 0, color: 'var(--red, #ef4444)' }}>
+            {placeBlock}
+          </p>
+        )}
         <button
           type="button"
           className="btn-primary"
           onClick={() => {
-            const ent: ToleranceEntity = createToleranceEntity(doc, {
-              position: { x: px, y: py },
-              height: h,
-              symbol,
-              diameterSymbol: dia,
-              toleranceValue: val,
-              materialCondition: mc,
-              datum1: d1 || undefined,
-              datum2: d2 || undefined,
-              datum3: d3 || undefined,
-            });
+            // Placement needs the Model tab and no TRACE overlay: say so here and keep the dialog open.
+            const blocked = placementBlockedReason(doc);
+            if (blocked) {
+              // Keep the values for when the dialog is opened again from the Model tab.
+              stashDialogDraft('TOLERANCE', { symbol, dia, val, mc, d1, d2, d3, h, withLeader });
+              setPlaceBlock(blocked);
+              return;
+            }
+            const anchor = { x: Math.round(doc.camera.x), y: Math.round(doc.camera.y) };
+            const ent: ToleranceEntity = {
+              ...createToleranceEntity(doc, {
+                position: anchor,
+                height: h,
+                symbol,
+                diameterSymbol: dia,
+                toleranceValue: val,
+                materialCondition: mc,
+                datum1: d1 || undefined,
+                datum2: d2 || undefined,
+                datum3: d3 || undefined,
+              }),
+              layer: annotationLayerFor(doc, 'dim'),
+            };
+            if (onStartPlaceEntities) {
+              stashDialogDraft('TOLERANCE', { symbol, dia, val, mc, d1, d2, d3, h, withLeader });
+              onStartPlaceEntities({
+                label: 'TOLERANCE',
+                entities: [ent],
+                anchor,
+                noun: 'GD&T frame',
+                allowLeader: true,
+                startWithLeader: withLeader,
+                returnTo: { dialog: 'tolerance', draftKey: 'TOLERANCE' },
+              });
+              onClose();
+              return;
+            }
             onCommitDoc((d) => ({ ...d, entities: [...d.entities, ent] }), true);
             onSelectIds(new Set([ent.id]));
-            onLog([`TOLERANCE: Placed GD&T frame (${GDT_SYMBOL_CHAR[symbol]} ${val}) at (${px}, ${py}).`]);
+            onLog([`TOLERANCE: Placed GD&T frame (${GDT_SYMBOL_CHAR[symbol]} ${val}) at the view centre.`]);
             onClose();
           }}
+          title="Close the dialog and place the frame on the canvas (ghost preview + OSNAP)"
         >
-          Place GD&T Frame
+          Place on Canvas →
         </button>
       </div>
     </>
   );
 };
 
-const StylesModal: React.FC<V3DialogsProps> = ({ initialTab, doc, onClose, onCommitDoc, onLog, onDownloadBlob }) => {
-  const initTab: 'text' | 'dim' | 'layerState' | 'ctb' =
-    initialTab === 'dim' ? 'dim' : initialTab === 'states' ? 'layerState' : initialTab === 'ctb' ? 'ctb' : 'text';
-  const [tab, setTab] = useState<'text' | 'dim' | 'layerState' | 'ctb'>(initTab);
+const StylesModal: React.FC<V3DialogsProps> = ({ initialTab, doc, selectedIds, onClose, onCommitDoc, onLog, onDownloadBlob, onSelectIds, onStartSectionStylePick, uiLang }) => {
+  const da = uiLang === 'da';
+  const tr = (en: string, dk: string) => (da ? dk : en);
+  type StylesTab = 'text' | 'dim' | 'layerState' | 'ctb' | 'section';
+  // LAYERSTATE and PLOTSTYLE open a focused window for their one task (no text/dim style tabs around it).
+  const focusedTask: 'layerState' | 'ctb' | null = initialTab === 'states' ? 'layerState' : initialTab === 'ctb' ? 'ctb' : null;
+  const initTab: StylesTab =
+    initialTab === 'dim' ? 'dim' : initialTab === 'states' ? 'layerState' : initialTab === 'ctb' ? 'ctb' : initialTab === 'section' ? 'section' : 'text';
+  const [tab, setTab] = useState<StylesTab>(initTab);
   const [tsName, setTsName] = useState('CustomStyle');
   const [tsFont, setTsFont] = useState<'sans' | 'mono' | 'serif'>('mono');
+  const [tsStroke, setTsStroke] = useState<NonNullable<TextStyle['strokeFont']>>('none');
+  // "Apply to existing": selected objects when there is a selection, otherwise every matching object.
+  // Objects on locked or frozen layers (e.g. a title block) are never restyled.
+  const editableLayer = (name: string) => {
+    const l = doc.layers.find((x) => x.name === name);
+    return !l || (!l.locked && !l.frozen);
+  };
+  const selectedEnts = doc.entities.filter((e) => selectedIds.has(e.id));
+  const scopeEnts = (selectedEnts.length ? selectedEnts : doc.entities).filter((e) => editableLayer(e.layer));
+  const textTargets = scopeEnts.filter((e) => e.type === 'text' || e.type === 'mtext');
+  const dimTargets = scopeEnts.filter((e) => e.type === 'dimension');
+  const scopeWord = selectedEnts.length ? 'selected' : 'all';
+  const scopeLabel = (n: number) => (selectedEnts.length ? `Apply to ${n} selected` : `Apply to all ${n} in drawing`);
+  const [applyMsg, setApplyMsg] = useState('');
   const [tsWf, setTsWf] = useState(1);
   const [tsObl, setTsObl] = useState(0);
 
@@ -1191,16 +1255,45 @@ const StylesModal: React.FC<V3DialogsProps> = ({ initialTab, doc, onClose, onCom
   return (
     <>
       <div className="modal-header">
-        <h3>CAD Standards: Text/Dim Styles, Layer States & CTB</h3>
+        <h3>
+          {focusedTask === 'layerState'
+            ? tr('Layer States (LAYERSTATE)', 'Lagtilstande (LAYERSTATE)')
+            : focusedTask === 'ctb'
+              ? tr('Plot Styles — pen table (PLOTSTYLE)', 'Plot-stile — pennetabel (PLOTSTYLE)')
+              : 'CAD Standards: Text/Dim Styles, Layer States & CTB'}
+        </h3>
         <button type="button" onClick={onClose} aria-label="Close dialog" title="Close (Esc)">✕</button>
       </div>
       <div className="modal-body">
+        {!focusedTask && (
         <div className="mini-row" style={{ marginBottom: 10 }}>
           <button type="button" className={`mini-btn ${tab === 'text' ? 'accent' : ''}`} onClick={() => setTab('text')}>Text Styles</button>
           <button type="button" className={`mini-btn ${tab === 'dim' ? 'accent' : ''}`} onClick={() => setTab('dim')}>Dim Styles</button>
           <button type="button" className={`mini-btn ${tab === 'layerState' ? 'accent' : ''}`} onClick={() => setTab('layerState')}>Layer States</button>
           <button type="button" className={`mini-btn ${tab === 'ctb' ? 'accent' : ''}`} onClick={() => setTab('ctb')}>CTB Plot Styles</button>
+          <button type="button" className={`mini-btn ${tab === 'section' ? 'accent' : ''}`} onClick={() => setTab('section')}>Section Styles</button>
         </div>
+        )}
+
+        {applyMsg && (tab === 'text' || tab === 'dim') && (
+          <div role="status" style={{ fontSize: 12, color: 'var(--accent)', marginBottom: 8 }}>{applyMsg}</div>
+        )}
+        {tab === 'section' && (
+          <SectionStylesPanel
+            doc={doc}
+            selectedCount={selectedIds.size}
+            onCommitDoc={onCommitDoc}
+            onLog={onLog}
+            onAssignToSelection={(st) => {
+              const sel = new Set(selectedIds);
+              onCommitDoc((d) => ({ ...d, entities: d.entities.map((e) => (sel.has(e.id) ? { ...e, sectionStyleId: st.id } : e)) }), true);
+              onLog([`SECTIONSTYLE: Assigned "${st.name}" to ${sel.size} object(s).`]);
+              onSelectIds(sel);
+              onClose();
+            }}
+            onPickObjects={onStartSectionStylePick}
+          />
+        )}
 
         {tab === 'text' && (
           <div className="grid-2">
@@ -1210,13 +1303,22 @@ const StylesModal: React.FC<V3DialogsProps> = ({ initialTab, doc, onClose, onCom
                 <option value="sans">Sans</option><option value="mono">Technical Mono</option><option value="serif">Serif</option>
               </select>
             </label>
-            <label>Width Factor<input type="number" step={0.05} value={tsWf} onChange={(e) => setTsWf(Number(e.target.value) || 1)} /></label>
-            <label>Oblique (°)<input type="number" value={tsObl} onChange={(e) => setTsObl(Number(e.target.value) || 0)} /></label>
+            <label>Width Factor<NumberInput step={0.05} value={tsWf} onChange={(e) => setTsWf(Number(e.target.value) || 1)} /></label>
+            <label>Oblique (°)<NumberInput value={tsObl} onChange={(e) => setTsObl(Number(e.target.value) || 0)} /></label>
+            <label className="span-2">Single-line stroke font (for engraving / STROKEFONT)
+              <select value={tsStroke} onChange={(e) => setTsStroke(e.target.value as NonNullable<TextStyle['strokeFont']>)}>
+                <option value="none">None (normal font)</option>
+                <option value="simplex">Simplex</option>
+                <option value="romans">RomanS</option>
+                <option value="iso">ISO</option>
+                <option value="gothic">Gothic</option>
+              </select>
+            </label>
             <button
               type="button"
               className="btn-primary span-2"
               onClick={() => {
-                const st: TextStyle = { name: tsName.trim() || 'Style1', fontFamily: tsFont, height: 0, widthFactor: tsWf, obliqueDeg: tsObl, bold: false, italic: false };
+                const st: TextStyle = { name: tsName.trim() || 'Style1', fontFamily: tsFont, height: 0, widthFactor: tsWf, obliqueDeg: tsObl, bold: false, italic: false, ...(tsStroke !== 'none' ? { strokeFont: tsStroke } : {}) };
                 onCommitDoc((d) => applyTextStyleToDoc(d, st, true), true);
                 onLog([`STYLE: Saved & activated Text Style "${st.name}".`]);
               }}
@@ -1226,7 +1328,29 @@ const StylesModal: React.FC<V3DialogsProps> = ({ initialTab, doc, onClose, onCom
             <div className="span-2">
               {textStyles.map((s) => (
                 <div key={s.name} className="layer-card" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                  <span><strong>{s.name}</strong> ({s.fontFamily}, W={s.widthFactor}, Obl={s.obliqueDeg}°)</span>
+                  <span><strong>{s.name}</strong> ({s.fontFamily}, W={s.widthFactor}, Obl={s.obliqueDeg}°{s.strokeFont && s.strokeFont !== 'none' ? `, stroke ${s.strokeFont}` : ''})</span>
+                  <button
+                    type="button"
+                    className="mini-btn"
+                    style={{ flex: '0 0 auto', marginLeft: 'auto', marginRight: 4 }}
+                    disabled={textTargets.length === 0}
+                    title={`Give ${scopeWord} existing text (${textTargets.length}) this style`}
+                    onClick={() => {
+                      const ids = new Set(textTargets.map((e) => e.id));
+                      onCommitDoc((d) => ({
+                        ...d,
+                        entities: d.entities.map((e) =>
+                          ids.has(e.id) && (e.type === 'text' || e.type === 'mtext')
+                            ? { ...e, styleName: s.name, fontFamily: s.fontFamily, ...(e.type === 'text' ? { widthFactor: s.widthFactor, obliqueDeg: s.obliqueDeg } : {}) }
+                            : e,
+                        ),
+                      }), true);
+                      onLog([`STYLE: Applied "${s.name}" to ${ids.size} existing text object(s).`]);
+                      setApplyMsg(`Applied "${s.name}" to ${ids.size} text object(s). Ctrl+Z undoes it.`);
+                    }}
+                  >
+                    {scopeLabel(textTargets.length)}
+                  </button>
                   <button
                     type="button"
                     className={`mini-btn ${doc.currentTextStyle === s.name ? 'accent' : ''}`}
@@ -1251,9 +1375,9 @@ const StylesModal: React.FC<V3DialogsProps> = ({ initialTab, doc, onClose, onCom
                 <option value="dot">Dot</option>
               </select>
             </label>
-            <label>Text Height<input type="number" min={0.001} step="any" value={dsTextH} onChange={(e) => { const v = Number(e.target.value); setDsTextH(Number.isFinite(v) && v > 0 ? Math.max(0.001, Math.min(1e9, v)) : doc.dimStyle.textHeight); }} /></label>
-            <label>Arrow Size<input type="number" min={0} step="any" value={dsArrow} onChange={(e) => { const v = Number(e.target.value); setDsArrow(Number.isFinite(v) && v >= 0 ? Math.min(1e9, v) : doc.dimStyle.arrowSize); }} /></label>
-            <label>Precision<input type="number" min={0} max={8} value={dsPrec} onChange={(e) => { const v = Number(e.target.value); setDsPrec(Number.isFinite(v) ? Math.max(0, Math.min(8, Math.round(v))) : 0); }} /></label>
+            <label>Text Height<NumberInput min={0.001} step="any" value={dsTextH} onChange={(e) => { const v = Number(e.target.value); setDsTextH(Number.isFinite(v) && v > 0 ? Math.max(0.001, Math.min(1e9, v)) : doc.dimStyle.textHeight); }} /></label>
+            <label>Arrow Size<NumberInput min={0} step="any" value={dsArrow} onChange={(e) => { const v = Number(e.target.value); setDsArrow(Number.isFinite(v) && v >= 0 ? Math.min(1e9, v) : doc.dimStyle.arrowSize); }} /></label>
+            <label>Precision<NumberInput min={0} max={8} value={dsPrec} onChange={(e) => { const v = Number(e.target.value); setDsPrec(Number.isFinite(v) ? Math.max(0, Math.min(8, Math.round(v))) : 0); }} /></label>
             <label>Tolerance Mode
               <select value={dsTolMode} onChange={(e) => setDsTolMode(e.target.value as NonNullable<DimStyle['toleranceMode']>)}>
                 <option value="none">None</option>
@@ -1264,8 +1388,8 @@ const StylesModal: React.FC<V3DialogsProps> = ({ initialTab, doc, onClose, onCom
             </label>
             {dsTolMode !== 'none' && (
               <>
-                <label>Upper Tol<input type="number" step={0.01} value={dsTolUp} onChange={(e) => setDsTolUp(Number(e.target.value) || 0)} /></label>
-                <label>Lower Tol<input type="number" step={0.01} value={dsTolLo} onChange={(e) => setDsTolLo(Number(e.target.value) || 0)} /></label>
+                <label>Upper Tol<NumberInput step={0.01} value={dsTolUp} onChange={(e) => setDsTolUp(Number(e.target.value) || 0)} /></label>
+                <label>Lower Tol<NumberInput step={0.01} value={dsTolLo} onChange={(e) => setDsTolLo(Number(e.target.value) || 0)} /></label>
               </>
             )}
             <label className="check-inline span-2">
@@ -1302,6 +1426,24 @@ const StylesModal: React.FC<V3DialogsProps> = ({ initialTab, doc, onClose, onCom
                   <span><strong>{ds.name}</strong> · H={ds.textHeight} · {ds.tickStyle} · Prec={ds.precision}{ds.toleranceMode && ds.toleranceMode !== 'none' ? ` · ${ds.toleranceMode}` : ''}</span>
                   <button
                     type="button"
+                    className="mini-btn"
+                    style={{ flex: '0 0 auto', marginLeft: 'auto', marginRight: 4 }}
+                    disabled={dimTargets.length === 0}
+                    title={`Give ${scopeWord} existing dimensions (${dimTargets.length}) this style`}
+                    onClick={() => {
+                      const ids = new Set(dimTargets.map((e) => e.id));
+                      onCommitDoc((d) => ({
+                        ...(d.dimStyles?.some((x) => x.name === ds.name) ? d : upsertDimStyle(d, ds, false)),
+                        entities: d.entities.map((e) => (ids.has(e.id) && e.type === 'dimension' ? { ...e, styleName: ds.name } : e)),
+                      }), true);
+                      onLog([`DIMSTYLE: Applied "${ds.name}" to ${ids.size} existing dimension(s).`]);
+                      setApplyMsg(`Applied "${ds.name}" to ${ids.size} dimension(s). Ctrl+Z undoes it.`);
+                    }}
+                  >
+                    {scopeLabel(dimTargets.length)}
+                  </button>
+                  <button
+                    type="button"
                     className={`mini-btn ${doc.dimStyle.name === ds.name ? 'accent' : ''}`}
                     style={{ flex: '0 0 auto' }}
                     onClick={() => {
@@ -1319,8 +1461,14 @@ const StylesModal: React.FC<V3DialogsProps> = ({ initialTab, doc, onClose, onCom
 
         {tab === 'layerState' && (
           <div>
+            <p className="prop-hint" style={{ marginTop: 0 }}>
+              {tr(
+                'A layer state is a snapshot of which layers are on, off, frozen or locked. Save one, change layers, then click Restore to get the snapshot back.',
+                'En lagtilstand er et øjebliksbillede af, hvilke lag der er tændt, slukket, frosset eller låst. Gem en, ændr lagene, og klik Gendan for at få øjebliksbilledet tilbage.',
+              )}
+            </p>
             <div style={{ display: 'flex', gap: 6, marginBottom: 8 }}>
-              <input type="text" style={{ flex: 1 }} value={lsName} onChange={(e) => setLsName(e.target.value)} placeholder="Layer state name..." />
+              <input type="text" style={{ flex: 1 }} value={lsName} onChange={(e) => setLsName(e.target.value)} placeholder={tr('Layer state name…', 'Navn på lagtilstand…')} />
               <button
                 type="button"
                 className="btn-primary"
@@ -1330,15 +1478,15 @@ const StylesModal: React.FC<V3DialogsProps> = ({ initialTab, doc, onClose, onCom
                   onLog([`LAYERSTATE: Saved snapshot "${lsName}".`]);
                 }}
               >
-                + Save Snapshot
+                {tr('+ Save snapshot', '+ Gem øjebliksbillede')}
               </button>
             </div>
             {layerStates.length === 0 ? (
-              <p className="prop-hint">No saved layer states yet.</p>
+              <p className="prop-hint">{tr('No saved layer states yet.', 'Ingen gemte lagtilstande endnu.')}</p>
             ) : (
               layerStates.map((ls) => (
                 <div key={ls.id} className="layer-card" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 4 }}>
-                  <span><strong>{ls.name}</strong> ({ls.layers.length} layers)</span>
+                  <span><strong>{ls.name}</strong> ({ls.layers.length} {tr('layers', 'lag')})</span>
                   <button
                     type="button"
                     className="mini-btn accent"
@@ -1348,7 +1496,7 @@ const StylesModal: React.FC<V3DialogsProps> = ({ initialTab, doc, onClose, onCom
                       onLog([`LAYERSTATE: Restored "${ls.name}".`]);
                     }}
                   >
-                    Restore
+                    {tr('Restore', 'Gendan')}
                   </button>
                 </div>
               ))
@@ -1358,15 +1506,23 @@ const StylesModal: React.FC<V3DialogsProps> = ({ initialTab, doc, onClose, onCom
 
         {tab === 'ctb' && (
           <div className="grid-2">
+            <PlotStyleHelpRow
+              uiLang={uiLang}
+              isStbMode={isStbMode}
+              layers={doc.layers}
+              srcColor={isStbMode ? null : ctbSrc}
+              outColor={isStbMode ? stbOut : ctbOut}
+              onSrcColor={setCtbSrc}
+              onOutColor={isStbMode ? setStbOut : setCtbOut}
+            />
             {isStbMode ? (
               <>
-                <label>Named Style<input type="text" value={stbName} onChange={(e) => setStbName(e.target.value)} /></label>
-                <label>Plot Output Color<input type="color" value={stbOut} onChange={(e) => setStbOut(e.target.value)} /></label>
-                <label>Plot Pen Weight (mm)<input type="number" step={0.05} value={stbLw} onChange={(e) => setStbLw(Number(e.target.value) || 0.25)} /></label>
-                <label>Screening (%)<input type="number" min={0} max={100} step={5} value={stbScreen} onChange={(e) => setStbScreen(Math.max(0, Math.min(100, Number(e.target.value))))} /></label>
+                <label>{tr('Style name', 'Stilnavn')}<input type="text" value={stbName} onChange={(e) => setStbName(e.target.value)} /></label>
+                <label>Plot Pen Weight (mm)<NumberInput step={0.05} value={stbLw} onChange={(e) => setStbLw(Number(e.target.value) || 0.25)} /></label>
+                <label>Screening (%)<NumberInput min={0} max={100} step={5} value={stbScreen} onChange={(e) => setStbScreen(Math.max(0, Math.min(100, Number(e.target.value))))} /></label>
                 <label className="check-inline span-2">
                   <input type="checkbox" checked={stbGrayscale} onChange={(e) => setStbGrayscale(e.target.checked)} />
-                  Convert to Grayscale
+                  {tr('Convert to grayscale', 'Konvertér til gråtoner')}
                 </label>
                 <button
                   type="button"
@@ -1391,15 +1547,13 @@ const StylesModal: React.FC<V3DialogsProps> = ({ initialTab, doc, onClose, onCom
                     onLog([`STB: Saved named plot style "${cleanName}" (${stbOut}, ${stbLw} mm, ${stbScreen}% screen).`]);
                   }}
                 >
-                  + Add / Update Named Style (.STB)
+                  {tr('+ Add / update named style (.STB)', '+ Tilføj/opdatér navngiven stil (.STB)')}
                 </button>
               </>
             ) : (
               <>
-                <label>Source Color<input type="color" value={ctbSrc} onChange={(e) => setCtbSrc(e.target.value)} /></label>
-                <label>Plot Output Color<input type="color" value={ctbOut} onChange={(e) => setCtbOut(e.target.value)} /></label>
-                <label>Plot Pen Weight (mm)<input type="number" step={0.05} value={ctbLw} onChange={(e) => setCtbLw(Number(e.target.value) || 0.25)} /></label>
-                <label>Screening (%)<input type="number" min={0} max={100} step={5} value={ctbScreen} onChange={(e) => setCtbScreen(Math.max(0, Math.min(100, Number(e.target.value))))} /></label>
+                <label>Plot Pen Weight (mm)<NumberInput step={0.05} value={ctbLw} onChange={(e) => setCtbLw(Number(e.target.value) || 0.25)} /></label>
+                <label>Screening (%)<NumberInput min={0} max={100} step={5} value={ctbScreen} onChange={(e) => setCtbScreen(Math.max(0, Math.min(100, Number(e.target.value))))} /></label>
                 <button
                   type="button"
                   className="btn-primary span-2"
@@ -1409,13 +1563,13 @@ const StylesModal: React.FC<V3DialogsProps> = ({ initialTab, doc, onClose, onCom
                     onLog([`CTB: Mapped ${ctbSrc} -> ${ctbOut} (${ctbLw} mm, ${ctbScreen}% screen).`]);
                   }}
                 >
-                  + Add Pen Rule (.CTB)
+                  {tr('+ Add pen rule (.CTB)', '+ Tilføj penneregel (.CTB)')}
                 </button>
               </>
             )}
             <div className="span-2" style={{ display: 'flex', flexWrap: 'wrap', gap: 6, alignItems: 'center' }}>
               <label className="mini-btn" style={{ cursor: 'pointer', flex: '0 0 auto' }}>
-                Import .CTB / .STB
+                {tr('Import .CTB / .STB', 'Importér .CTB / .STB')}
                 <input
                   type="file"
                   accept=".ctb,.stb"
@@ -1473,7 +1627,7 @@ const StylesModal: React.FC<V3DialogsProps> = ({ initialTab, doc, onClose, onCom
                   onLog(['PLOTSTYLE: Exported standard .ctb binary plot style table.']);
                 }}
               >
-                Export .CTB
+                {tr('Export .CTB', 'Eksportér .CTB')}
               </button>
               <button
                 type="button"
@@ -1485,30 +1639,38 @@ const StylesModal: React.FC<V3DialogsProps> = ({ initialTab, doc, onClose, onCom
                   onLog(['PLOTSTYLE: Exported standard .stb named plot style table.']);
                 }}
               >
-                Export .STB
+                {tr('Export .STB', 'Eksportér .STB')}
               </button>
-              <button
-                type="button"
-                className="mini-btn"
-                style={{ flex: '0 0 auto' }}
-                onClick={() => {
-                  const nextMode = isStbMode ? 'ctb' : 'stb';
-                  onCommitDoc(
-                    (d) => ({
-                      ...d,
-                      plotStyleMode: nextMode,
-                      stbTable:
-                        nextMode === 'stb' && (!d.stbTable || d.stbTable.length === 0)
-                          ? [{ name: 'Normal', outputColor: 'OBJECT', lineweightMm: -1, screening: 100 }]
-                          : d.stbTable,
-                    }),
-                    true,
-                  );
-                  onLog([`PLOTSTYLE: Switched active plot style mode to ${nextMode.toUpperCase()}.`]);
-                }}
-              >
-                Mode: {(doc.plotStyleMode ?? 'ctb').toUpperCase()}
-              </button>
+              <span role="radiogroup" aria-label={tr('Pen table type', 'Type pennetabel')} style={{ display: 'inline-flex', alignItems: 'center', gap: 4, flex: '0 0 auto' }}>
+                <span style={{ fontSize: 11, color: 'var(--text-dim)' }}>{tr('Pen table type:', 'Type pennetabel:')}</span>
+                {(['ctb', 'stb'] as const).map((mode) => (
+                  <button
+                    key={mode}
+                    type="button"
+                    role="radio"
+                    aria-checked={(doc.plotStyleMode ?? 'ctb') === mode}
+                    className={`mini-btn ${(doc.plotStyleMode ?? 'ctb') === mode ? 'accent' : ''}`}
+                    style={{ flex: '0 0 auto' }}
+                    onClick={() => {
+                      if ((doc.plotStyleMode ?? 'ctb') === mode) return;
+                      onCommitDoc(
+                        (d) => ({
+                          ...d,
+                          plotStyleMode: mode,
+                          stbTable:
+                            mode === 'stb' && (!d.stbTable || d.stbTable.length === 0)
+                              ? [{ name: 'Normal', outputColor: 'OBJECT', lineweightMm: -1, screening: 100 }]
+                              : d.stbTable,
+                        }),
+                        true,
+                      );
+                      onLog([`PLOTSTYLE: Switched active plot style mode to ${mode.toUpperCase()}.`]);
+                    }}
+                  >
+                    {mode === 'ctb' ? tr('CTB · by colour', 'CTB · efter farve') : tr('STB · named styles', 'STB · navngivne stile')}
+                  </button>
+                ))}
+              </span>
             </div>
             <div className="span-2">
               {isStbMode ? (
@@ -1549,7 +1711,7 @@ const StylesModal: React.FC<V3DialogsProps> = ({ initialTab, doc, onClose, onCom
         )}
       </div>
       <div className="modal-footer">
-        <button type="button" className="btn-primary" onClick={onClose}>Close</button>
+        <button type="button" className="btn-primary" onClick={onClose}>{tr('Close', 'Luk')}</button>
       </div>
     </>
   );
@@ -1732,411 +1894,14 @@ const TraceModal: React.FC<V3DialogsProps> = ({ doc, onClose, onCommitDoc, onLog
   );
 };
 
-const VIEWPORT_SCALE_PRESETS = [0, 1, 2, 5, 10, 20, 25, 50, 100, 200, 500];
-
-const formatViewportNumber = (n: number): string => {
-  if (!Number.isFinite(n)) return '0';
-  return Number(n.toFixed(4)).toString();
-};
-
-const ViewportNumberInput: React.FC<{
-  label: string;
-  value: number;
-  min?: number;
-  max?: number;
-  onCommit: (next: number) => void;
-}> = ({ label, value, min, max, onCommit }) => {
-  const [draft, setDraft] = useState(() => formatViewportNumber(value));
-  const cancelOnBlurRef = useRef(false);
-  const skipNextBlurRef = useRef(false);
-
-  useEffect(() => {
-    setDraft(formatViewportNumber(value));
-  }, [value]);
-
-  const commit = () => {
-    if (cancelOnBlurRef.current) {
-      cancelOnBlurRef.current = false;
-      setDraft(formatViewportNumber(value));
-      return;
-    }
-    const trimmed = draft.trim().replace(',', '.');
-    const parsed = Number(trimmed);
-    if (!trimmed || !Number.isFinite(parsed)) {
-      setDraft(formatViewportNumber(value));
-      return;
-    }
-    let next = parsed;
-    if (min !== undefined && next < min) next = min;
-    if (max !== undefined && next > max) next = max;
-    setDraft(formatViewportNumber(next));
-    if (Math.abs(next - value) > 1e-6) {
-      onCommit(next);
-    }
-  };
-
-  return (
-    <label style={{ fontSize: 10, display: 'flex', flexDirection: 'column', gap: 2, minWidth: 0 }}>
-      <span>{label}</span>
-      <input
-        type="text"
-        inputMode="decimal"
-        aria-label={label}
-        style={{ width: '100%', boxSizing: 'border-box', minWidth: 0 }}
-        value={draft}
-        onChange={(e) => setDraft(e.target.value)}
-        onBlur={() => {
-          if (skipNextBlurRef.current) {
-            skipNextBlurRef.current = false;
-            return;
-          }
-          commit();
-        }}
-        onKeyDown={(e) => {
-          if (e.key === 'Enter') {
-            e.preventDefault();
-            cancelOnBlurRef.current = false;
-            commit();
-            skipNextBlurRef.current = true;
-            e.currentTarget.blur();
-          } else if (e.key === 'Escape') {
-            e.stopPropagation();
-            cancelOnBlurRef.current = true;
-            setDraft(formatViewportNumber(value));
-            e.currentTarget.blur();
-          }
-        }}
-      />
-    </label>
-  );
-};
-
-const LayoutsModal: React.FC<V3DialogsProps> = ({ doc, exportDoc, onClose, onCommitDoc, onLog, onDownloadBlob }) => {
-  const initialLayoutId =
-    doc.activeSpace !== 'model' && doc.layouts.some((l) => l.id === doc.activeSpace)
-      ? doc.activeSpace
-      : doc.layouts[0]?.id ?? '';
-  const [selId, setSelId] = useState(initialLayoutId);
-  const defaultSize: PaperSizeName = doc.settings.units === 'in' || doc.settings.units === 'ft' ? 'ArchD' : 'A3';
-  const [newName, setNewName] = useState(`Layout ${doc.layouts.length + 1} (${defaultSize})`);
-  const [newSize, setNewSize] = useState<PaperSizeName>(defaultSize);
-  const [newOrientation, setNewOrientation] = useState<'landscape' | 'portrait'>('landscape');
-  const activeLayout = doc.layouts.find((l) => l.id === selId) ?? doc.layouts[0];
-  const [renameDraft, setRenameDraft] = useState(activeLayout?.name ?? '');
-
-  useEffect(() => {
-    setRenameDraft(activeLayout?.name ?? '');
-  }, [activeLayout?.id, activeLayout?.name]);
-
-  const addViewport = () => {
-    if (!activeLayout) return;
-    const existing = activeLayout.viewports ?? [];
-    const base = PAPER_SIZES_MM[activeLayout.paperSize] ?? PAPER_SIZES_MM.A3;
-    const pw = activeLayout.orientation === 'landscape' ? Math.max(base.width, base.height) : Math.min(base.width, base.height);
-    const ph = activeLayout.orientation === 'landscape' ? Math.min(base.width, base.height) : Math.max(base.width, base.height);
-    const idx = existing.length;
-    const availW = Math.max(80, pw - 34);
-    const availH = Math.max(80, ph - 50);
-    // Tile cleanly in non-overlapping 2-column × 2-row grid!
-    const col = idx % 2;
-    const row = Math.floor(idx / 2) % 2;
-    const cellW = Math.floor((availW - 8) * 0.5);
-    const cellH = Math.floor((availH - 8) * 0.5);
-    const vp: PaperViewport = {
-      id: createId('vp'),
-      x: 15 + col * (cellW + 8),
-      y: 36 + (1 - row) * (cellH + 8),
-      width: cellW,
-      height: cellH,
-      camera: { ...doc.camera },
-      scale: idx === 0 ? 0 : 50,
-      locked: false,
-      frozenLayers: [],
-    };
-    onCommitDoc(
-      (d) => ({
-        ...d,
-        layouts: d.layouts.map((l) => (l.id === activeLayout.id ? { ...l, viewports: [...(l.viewports ?? []), vp] } : l)),
-      }),
-      true,
-    );
-    onLog([`MVIEW: Added viewport #${idx + 1} (${cellW}×${cellH} mm) at (${vp.x}, ${vp.y}) on "${activeLayout.name}".`]);
-  };
-
-  const updateViewport = (vpId: string, updater: (vp: PaperViewport) => PaperViewport) => {
-    if (!activeLayout) return;
-    onCommitDoc(
-      (d) => ({
-        ...d,
-        layouts: d.layouts.map((l) =>
-          l.id === activeLayout.id
-            ? { ...l, viewports: (l.viewports ?? []).map((v) => (v.id === vpId ? updater(v) : v)) }
-            : l,
-        ),
-      }),
-      true,
-    );
-  };
-
-  const commitLayoutRename = () => {
-    if (!activeLayout) return;
-    const trimmed = renameDraft.trim();
-    if (!trimmed) {
-      setRenameDraft(activeLayout.name);
-      return;
-    }
-    if (trimmed === activeLayout.name) return;
-    onCommitDoc(
-      (d) => ({
-        ...d,
-        layouts: d.layouts.map((l) => (l.id === activeLayout.id ? { ...l, name: trimmed } : l)),
-      }),
-      true,
-    );
-    onLog([`LAYOUT: Renamed "${activeLayout.name}" to "${trimmed}".`]);
-  };
-
-  const deleteActiveLayout = () => {
-    if (!activeLayout || doc.layouts.length <= 1) return;
-    const remaining = doc.layouts.filter((l) => l.id !== activeLayout.id);
-    const fallback = remaining[0];
-    onCommitDoc(
-      (d) => {
-        const nextLayouts = d.layouts.filter((l) => l.id !== activeLayout.id);
-        return {
-          ...d,
-          layouts: nextLayouts,
-          activeSpace: d.activeSpace === activeLayout.id ? (nextLayouts[0]?.id ?? 'model') : d.activeSpace,
-        };
-      },
-      true,
-    );
-    if (fallback) setSelId(fallback.id);
-    onLog([`LAYOUT: Deleted paper space sheet "${activeLayout.name}".`]);
-  };
-
-  return (
-    <>
-      <div className="modal-header">
-        <h3>Layouts, MVIEW Viewports & Multi-Sheet Publish (LAYOUT / MV / PUBLISH)</h3>
-        <button type="button" onClick={onClose} aria-label="Close dialog" title="Close (Esc)">✕</button>
-      </div>
-      <div className="modal-body">
-        <div style={{ display: 'flex', gap: 6, marginBottom: 10, flexWrap: 'wrap' }}>
-          <input type="text" style={{ flex: '1 1 140px', minWidth: 0 }} value={newName} onChange={(e) => setNewName(e.target.value)} />
-          <select value={newSize} onChange={(e) => setNewSize(e.target.value as PaperSizeName)}>
-            {(Object.keys(PAPER_SIZES_MM) as PaperSizeName[]).map((s) => <option key={s} value={s}>{s}</option>)}
-          </select>
-          <select value={newOrientation} onChange={(e) => setNewOrientation(e.target.value as 'landscape' | 'portrait')}>
-            <option value="landscape">Landscape</option>
-            <option value="portrait">Portrait</option>
-          </select>
-          <button
-            type="button"
-            className="btn-primary"
-            onClick={() => {
-              const nl: LayoutConfig = {
-                id: createId('layout'),
-                name: newName.trim() || `Layout ${doc.layouts.length + 1}`,
-                paperSize: newSize,
-                orientation: newOrientation,
-                scale: 0,
-                monochrome: false,
-                showTitleBlock: true,
-                title: doc.name,
-                author: 'Desk2D User',
-                drawingNumber: `DWG-00${doc.layouts.length + 1}`,
-                revision: 'A',
-              };
-              onCommitDoc((d) => ({ ...d, layouts: [...d.layouts, nl], activeSpace: nl.id }), true);
-              setSelId(nl.id);
-              setNewName(`Layout ${doc.layouts.length + 2} (${newSize})`);
-              onLog([`LAYOUT: Created paper space sheet "${nl.name}".`]);
-            }}
-          >
-            + Add Layout
-          </button>
-        </div>
-
-        <div className="mini-row" style={{ marginBottom: 8, flexWrap: 'wrap' }}>
-          {doc.layouts.map((l) => (
-            <button
-              key={l.id}
-              type="button"
-              className={`mini-btn ${activeLayout?.id === l.id ? 'accent' : ''}`}
-              onClick={() => {
-                setSelId(l.id);
-                onCommitDoc((d) => ({ ...d, activeSpace: l.id }), false);
-              }}
-            >
-              {l.name} ({l.viewports?.length ?? 1} VP)
-            </button>
-          ))}
-        </div>
-
-        {activeLayout && (
-          <div className="layer-card">
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6, flexWrap: 'wrap', marginBottom: 6 }}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: 6, flex: '1 1 200px', minWidth: 0 }}>
-                <input
-                  type="text"
-                  aria-label="Layout name"
-                  style={{ flex: '1 1 120px', minWidth: 0, fontWeight: 600 }}
-                  value={renameDraft}
-                  onChange={(e) => setRenameDraft(e.target.value)}
-                  onBlur={commitLayoutRename}
-                  onKeyDown={(e) => {
-                    if (e.key === 'Enter') {
-                      e.preventDefault();
-                      commitLayoutRename();
-                      e.currentTarget.blur();
-                    }
-                  }}
-                />
-                <span style={{ fontSize: 11, color: 'var(--text-dim)', whiteSpace: 'nowrap' }}>
-                  {activeLayout.paperSize} ({activeLayout.orientation})
-                </span>
-              </div>
-              <div style={{ display: 'flex', gap: 4, flexShrink: 0 }}>
-                <button
-                  type="button"
-                  className="mini-btn"
-                  style={{ flex: '0 0 auto' }}
-                  onClick={() => {
-                    const nextOrient: 'landscape' | 'portrait' = activeLayout.orientation === 'landscape' ? 'portrait' : 'landscape';
-                    onCommitDoc(
-                      (d) => ({
-                        ...d,
-                        layouts: d.layouts.map((l) => (l.id === activeLayout.id ? { ...l, orientation: nextOrient } : l)),
-                      }),
-                      true,
-                    );
-                  }}
-                  title="Toggle Portrait / Landscape"
-                >
-                  {activeLayout.orientation === 'landscape' ? 'Portrait' : 'Landscape'}
-                </button>
-                {doc.layouts.length > 1 && (
-                  <button
-                    type="button"
-                    className="mini-btn"
-                    style={{ flex: '0 0 auto' }}
-                    onClick={deleteActiveLayout}
-                  >
-                    Delete Sheet
-                  </button>
-                )}
-                <button type="button" className="mini-btn accent" style={{ flex: '0 0 auto' }} onClick={addViewport}>
-                  + Add MVIEW Viewport
-                </button>
-              </div>
-            </div>
-            {(activeLayout.viewports ?? []).length === 0 ? (
-              <p className="prop-hint">Using default single auto-fit sheet viewport. Click "+ Add MVIEW Viewport" for multi-scale detail sheets.</p>
-            ) : (
-              (activeLayout.viewports ?? []).map((vp, idx) => {
-                const scaleOptions = VIEWPORT_SCALE_PRESETS.includes(vp.scale)
-                  ? VIEWPORT_SCALE_PRESETS
-                  : [...VIEWPORT_SCALE_PRESETS, vp.scale].sort((a, b) => a - b);
-                return (
-                  <div key={vp.id} style={{ borderTop: '1px solid var(--border)', paddingTop: 6, marginTop: 6, fontSize: 11 }}>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
-                      <strong>VP #{idx + 1}</strong>
-                      <select
-                        value={vp.scale}
-                        onChange={(e) => updateViewport(vp.id, (v) => ({ ...v, scale: Number(e.target.value) }))}
-                      >
-                        {scaleOptions.map((sc) => (
-                          <option key={sc} value={sc}>
-                            {sc === 0 ? 'Fit' : `1:${formatViewportNumber(sc)}`}
-                          </option>
-                        ))}
-                      </select>
-                      <label style={{ display: 'inline-flex', flexDirection: 'row', alignItems: 'center', gap: 3 }}>
-                        <input type="checkbox" checked={vp.locked} onChange={(e) => updateViewport(vp.id, (v) => ({ ...v, locked: e.target.checked }))} />
-                        Lock
-                      </label>
-                      <button
-                        type="button"
-                        className="mini-btn"
-                        style={{ flex: '0 0 auto', marginLeft: 'auto' }}
-                        onClick={() =>
-                          onCommitDoc((d) => ({
-                            ...d,
-                            layouts: d.layouts.map((l) =>
-                              l.id === activeLayout.id ? { ...l, viewports: (l.viewports ?? []).filter((v) => v.id !== vp.id) } : l,
-                            ),
-                          }), true)
-                        }
-                      >
-                        Remove
-                      </button>
-                    </div>
-                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: 6, marginTop: 6 }}>
-                      <ViewportNumberInput label="X" value={vp.x} min={-5000} max={5000} onCommit={(next) => updateViewport(vp.id, (v) => ({ ...v, x: next }))} />
-                      <ViewportNumberInput label="Y" value={vp.y} min={-5000} max={5000} onCommit={(next) => updateViewport(vp.id, (v) => ({ ...v, y: next }))} />
-                      <ViewportNumberInput label="W" value={vp.width} min={5} max={5000} onCommit={(next) => updateViewport(vp.id, (v) => ({ ...v, width: next }))} />
-                      <ViewportNumberInput label="H" value={vp.height} min={5} max={5000} onCommit={(next) => updateViewport(vp.id, (v) => ({ ...v, height: next }))} />
-                      <ViewportNumberInput label="Cam X" value={vp.camera.x} onCommit={(next) => updateViewport(vp.id, (v) => ({ ...v, camera: { ...v.camera, x: next } }))} />
-                      <ViewportNumberInput label="Cam Y" value={vp.camera.y} onCommit={(next) => updateViewport(vp.id, (v) => ({ ...v, camera: { ...v.camera, y: next } }))} />
-                    </div>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: 4, marginTop: 6, flexWrap: 'wrap' }}>
-                      <span style={{ fontSize: 10, color: 'var(--text-dim)' }}>VP Freeze:</span>
-                      {doc.layers.map((l) => {
-                        const frozen = vp.frozenLayers.includes(l.name);
-                        return (
-                          <button
-                            key={l.name}
-                            type="button"
-                            className={`mini-btn ${frozen ? 'accent' : ''}`}
-                            style={{ flex: '0 0 auto', fontSize: 9.5, height: 18, padding: '0 5px' }}
-                            onClick={() =>
-                              updateViewport(vp.id, (v) => ({
-                                ...v,
-                                frozenLayers: frozen ? v.frozenLayers.filter((n) => n !== l.name) : [...v.frozenLayers, l.name],
-                              }))
-                            }
-                          >
-                            {l.name}
-                          </button>
-                        );
-                      })}
-                    </div>
-                  </div>
-                );
-              })
-            )}
-          </div>
-        )}
-      </div>
-      <div className="modal-footer">
-        <button
-          type="button"
-          className="btn-primary"
-          onClick={() => {
-            const targetDoc = exportDoc ?? doc;
-            const bytes = exportMultiLayoutPdf(targetDoc);
-            const pdfNotices = summarizePdfExportSimplifications(targetDoc);
-            onDownloadBlob(new Blob([bytes as unknown as BlobPart], { type: 'application/pdf' }), `${targetDoc.name}_SheetSet.pdf`);
-            onLog([
-              `PUBLISH: Exported ${targetDoc.layouts.length}-sheet Vector PDF "${targetDoc.name}_SheetSet.pdf".`,
-              ...(pdfNotices.length > 0 ? [`PDF export notice: ${pdfNotices.join('; ')}.`] : []),
-            ]);
-          }}
-        >
-          Publish All {(exportDoc ?? doc).layouts.length} Sheets to PDF
-        </button>
-        <button type="button" className="btn-secondary" onClick={onClose}>Close</button>
-      </div>
-    </>
-  );
-};
+// LAYOUT / PAGESETUP / MVIEW / PUBLISH live in ./SheetsDialog (sheets_publish_packaging preview group).
 
 const SpellModal: React.FC<V3DialogsProps> = ({ doc, onClose, onCommitDoc, onLog }) => {
   const [ignored, setIgnored] = useState<string[]>([]);
   const issues = useMemo(() => spellCheckDocument(doc, ignored), [doc, ignored]);
   const replaceWord = (entityId: string, wrong: string, fixed: string) => {
-    const re = new RegExp(`\\b${wrong.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`, 'g');
+    // Unicode-aware word boundary (JS \b is ASCII-only, so words with Æ/Ø/Å at either end were never replaced).
+    const re = new RegExp(`(?<![\\p{L}\\p{N}_])${wrong.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![\\p{L}\\p{N}_])`, 'gu');
     onCommitDoc(
       (d) => ({
         ...d,
@@ -2194,20 +1959,34 @@ const SpellModal: React.FC<V3DialogsProps> = ({ doc, onClose, onCommitDoc, onLog
                     className="mini-btn"
                     style={{ flex: '0 0 auto' }}
                     onClick={() => setIgnored((prev) => [...prev, iss.word])}
+                    title={`Skip every "${iss.word}" in this drawing until you close the checker (any upper/lower case)`}
                   >
-                    Ignore
+                    Ignore all “{iss.word}”
                   </button>
                 </div>
                 <div style={{ display: 'flex', gap: 4, marginTop: 4, flexWrap: 'wrap' }}>
-                  {iss.suggestions.length === 0 ? (
-                    <span style={{ fontSize: 10, color: 'var(--text-dim)' }}>No suggestions</span>
-                  ) : (
-                    iss.suggestions.map((s) => (
-                      <button key={s} type="button" className="mini-btn accent" style={{ flex: '0 0 auto' }} onClick={() => replaceWord(iss.entityId, iss.word, s)}>
-                        → {s}
-                      </button>
-                    ))
-                  )}
+                  {iss.suggestions.map((s) => (
+                    <button key={s} type="button" className="mini-btn accent" style={{ flex: '0 0 auto' }} onClick={() => replaceWord(iss.entityId, iss.word, s)}>
+                      → {s}
+                    </button>
+                  ))}
+                  <form
+                    style={{ display: 'flex', gap: 4 }}
+                    onSubmit={(e) => {
+                      e.preventDefault();
+                      const v = (new FormData(e.currentTarget).get('fix') as string | null)?.trim();
+                      if (v) replaceWord(iss.entityId, iss.word, v);
+                    }}
+                  >
+                    <input
+                      name="fix"
+                      type="text"
+                      aria-label={`Correct "${iss.word}"`}
+                      placeholder={iss.suggestions.length === 0 ? 'No suggestion — type the fix' : 'or type the fix'}
+                      style={{ width: 150, padding: '2px 5px', fontSize: 11 }}
+                    />
+                    <button type="submit" className="mini-btn" style={{ flex: '0 0 auto' }}>Replace</button>
+                  </form>
                 </div>
               </div>
             ))}
@@ -2281,11 +2060,13 @@ const AliasesModal: React.FC<V3DialogsProps> = ({ doc, onClose, onCommitDoc, onL
   );
 };
 
-const FieldModal: React.FC<V3DialogsProps> = ({ doc, onClose, onCommitDoc, onLog }) => {
-  const [tpl, setTpl] = useState('%<\\AcVar Filename>% — %<\\AcVar Date>%');
-  const [h, setH] = useState(doc.settings.textHeight || 12);
-  const [px, setPx] = useState(Math.round(doc.camera.x));
-  const [py, setPy] = useState(Math.round(doc.camera.y));
+const FieldModal: React.FC<V3DialogsProps> = ({ doc, onClose, onCommitDoc, onLog, onStartPlaceEntities }) => {
+  const draft = useDialogDraft<{ tpl: string; h: number }>('FIELD');
+  const [placeBlock, setPlaceBlock] = useState('');
+  const [tpl, setTpl] = useState(draft.tpl ?? '%<\\AcVar Filename>% — %<\\AcVar Date>%');
+  const [h, setH] = useState(draft.h ?? (doc.settings.textHeight || 12));
+  const px = Math.round(doc.camera.x);
+  const py = Math.round(doc.camera.y);
   const preview = evaluateFieldText(tpl, doc);
 
   return (
@@ -2307,9 +2088,7 @@ const FieldModal: React.FC<V3DialogsProps> = ({ doc, onClose, onCommitDoc, onLog
           ))}
         </div>
         <label className="span-2">Field Expression<input type="text" value={tpl} onChange={(e) => setTpl(e.target.value)} /></label>
-        <label>Insert X<input type="number" step="any" value={px} onChange={(e) => setPx(Number(e.target.value) || 0)} /></label>
-        <label>Insert Y<input type="number" step="any" value={py} onChange={(e) => setPy(Number(e.target.value) || 0)} /></label>
-        <label>Text Height<input type="number" min={0.001} step="any" value={h} onChange={(e) => setH(Number(e.target.value) || doc.settings.textHeight || 0.125)} /></label>
+        <label>Text Height<NumberInput min={0.001} step="any" value={h} onChange={(e) => setH(Number(e.target.value) || doc.settings.textHeight || 0.125)} /></label>
         <div className="prop-kv" style={{ alignSelf: 'end', padding: '6px 8px', background: 'var(--bg-chrome)', border: '1px solid var(--border)', borderRadius: 4 }}>
           <span>Live Value</span>
           <strong style={{ color: 'var(--green)' }}>{preview}</strong>
@@ -2326,16 +2105,29 @@ const FieldModal: React.FC<V3DialogsProps> = ({ doc, onClose, onCommitDoc, onLog
         >
           Refresh All Fields
         </button>
+        {placeBlock && (
+          <p className="prop-hint" role="alert" style={{ margin: 0, color: 'var(--red, #ef4444)' }}>
+            {placeBlock}
+          </p>
+        )}
         <button
           type="button"
           className="btn-primary"
           onClick={() => {
+            // Placement needs the Model tab and no TRACE overlay: say so here and keep the dialog open.
+            const blocked = placementBlockedReason(doc);
+            if (blocked) {
+              // Keep the values for when the dialog is opened again from the Model tab.
+              stashDialogDraft('FIELD', { tpl, h });
+              setPlaceBlock(blocked);
+              return;
+            }
             const activeStyle = doc.currentTextStyle
               ? doc.textStyles?.find((s) => s.name === doc.currentTextStyle)
               : undefined;
             const ent: CadEntity = {
               ...makeBaseProps(doc),
-              layer: doc.layers.some((l) => l.name === 'TEXT') ? 'TEXT' : doc.currentLayer,
+              layer: annotationLayerFor(doc, 'text'),
               type: 'text',
               position: { x: px, y: py },
               text: preview,
@@ -2353,12 +2145,25 @@ const FieldModal: React.FC<V3DialogsProps> = ({ doc, onClose, onCommitDoc, onLog
               ...(activeStyle?.italic ? { italic: true } : {}),
               ...(activeStyle?.annotative ? { annotative: true } : {}),
             };
+            if (onStartPlaceEntities) {
+              stashDialogDraft('FIELD', { tpl, h });
+              onStartPlaceEntities({
+                label: 'FIELD',
+                entities: [ent],
+                anchor: { x: px, y: py },
+                noun: `field "${preview}"`,
+                returnTo: { dialog: 'field', draftKey: 'FIELD' },
+              });
+              onClose();
+              return;
+            }
             onCommitDoc((d) => ({ ...d, entities: [...d.entities, ent] }), true);
-            onLog([`FIELD: Placed dynamic field "${preview}" at (${px}, ${py}).`]);
+            onLog([`FIELD: Placed dynamic field "${preview}" at the view centre.`]);
             onClose();
           }}
+          title="Close the dialog and place the field text on the canvas (ghost preview + OSNAP)"
         >
-          Insert Field
+          Place on Canvas →
         </button>
       </div>
     </>

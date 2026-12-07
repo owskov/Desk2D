@@ -1,4 +1,5 @@
 import { getTauriInvoke } from './appPreferences';
+import { POWER_EDIT_RIBBON_GROUPS, POWER_EDIT_TOOLS } from './powerEditCatalog';
 import type { CommandMeta } from './commands';
 import {
   getVisibleRibbonTabs,
@@ -229,10 +230,36 @@ export const HELP_ARTICLES: readonly HelpArticle[] = [
       'RECTANG (REC), POLYGON (POL), ELLIPSE (EL), and SPLINE create closed profiles and smooth NURBS curves.',
       'SPLINECV draws splines by placing control vertices.',
       'HATCH (H) fills closed boundaries with standard CAD patterns (SOLID, ANSI31, ANSI32, ANSI37, CROSS, AR-BRICK, AR-CONC, HEX, etc.) and stays associative when boundaries move.',
-      'GRADIENT fills closed boundaries with smooth two-color gradients.',
+      'GRADIENT fills the area you click inside with a smooth two-colour gradient (same area detection as HATCH).',
       'Use MLINE for parallel double walls, WIPEOUT to mask underlying geometry, and REVCLOUD for revision markup clouds.',
     ],
     relatedCommands: ['LINE', 'PLINE', 'CIRCLE', 'ARC', 'RECTANG', 'SPLINE', 'HATCH', 'MLINE'],
+  },
+  {
+    id: 'regions-fills-curves',
+    category: 'editing',
+    categoryLabel: HELP_CATEGORY_LABELS['editing'],
+    title: 'Regions, 2D Booleans, SuperHatch, Gradient & Specialty Curves',
+    summary: 'Cut holes and combine shapes, fill areas with tiles, plants or your own items and a material count, and draw freehand, spirals and smooth curves.',
+    keywords: ['region', 'union', 'subtract', 'intersect', 'boolean', 'hole', 'superhatch', 'tiles', 'paving', 'plants', 'material list', 'gradient', 'freehand', 'sketch', 'spiral', 'helix', 'blend', 'ellipse arc', 'cv spline'],
+    steps: [
+      'A region is a filled, closed 2D area (holes allowed). REGION turns closed polylines, circles, ellipses and closed splines into regions; AREA measures them.',
+      'UNION combines shapes, INTERSECT keeps only their overlap. Start the command and click the shapes (or select first), then press Enter.',
+      'SUBTRACT cuts holes: step 1 click the shape to cut FROM, step 2 click the hole(s), Enter. If you pick them in the wrong order you get a message and nothing changes.',
+      'The picked shapes are replaced by the result. Click the "Keep originals" option while picking to keep them (the setting is remembered).',
+      'SUPERHATCH (Insert › Fills & Regions › SuperHatch) fills an area with items: blocks in the drawing, symbols from the library, or your own geometry (Your own geometry › Pick Objects on Canvas — a block is made for you).',
+      'Choose Joint (gap between items) or Centre-to-centre spacing in drawing units, Grid / Running bond / ⅓ bond, rotation, and what happens at the edge: cut items (tiles), only whole items, or every item whose centre is inside (plants). Ctrl+click several items to mix them.',
+      'Click inside areas on the drawing: holes and islands are left empty, the preview shows the result first, and the command line lists the count (whole + cut) and the area — use "Copy material list" in the dialog for a spreadsheet.',
+      'GRADIENT uses the same area detection as HATCH: the dashed outline shows what will be filled, holes are kept, and the fill follows its boundary when the shape is edited. Colours and angle are on the Gradient tab of the Hatch & Gradient settings.',
+      'Home › Draw ▾ (click the Draw panel title to open the curve list): Freehand (SKETCH — hold the mouse button and drag), CV Spline (control-point spline), Ellip Arc (part of an ellipse, with a live preview in every step), Blend (smooth curve between two open curve ends) and Spiral (flat 2D spiral with turns and direction).',
+    ],
+    tips: [
+      'New fills never land on layer 0: they go on the current layer, or on HATCH when layer 0 is current. Blend curves take the layer of the first curve.',
+      'A SuperHatch fill is one group: click one item to select the whole fill. In DXF, whole items stay block references and cut items are exported clipped.',
+      'Aliases: REG, UNI, SU, IN, GD, SHATCH, FREEHAND, SPIRAL, ELA, SPLCV, BLD (change them with ALIASEDIT).',
+    ],
+    relatedCommands: ['REGION', 'UNION', 'SUBTRACT', 'INTERSECT', 'SUPERHATCH', 'GRADIENT', 'SKETCH', 'SPLINECV', 'ELLIPSEARC', 'BLEND', 'HELIX'],
+    requiresFeatures: ['regions_boolean_curves'],
   },
   {
     id: 'editing-modifying',
@@ -303,8 +330,11 @@ export const HELP_ARTICLES: readonly HelpArticle[] = [
       'Place single-line TEXT (DT), wrapped multi-line MTEXT (MT), or callout leaders with LEADER / MLEADER.',
       'Use ARCTEXT to place text along an arc.',
       'Insert BOM schedules with TABLE (supports live formulas such as =SUM(C2:C4) and CSV import via DATALINK) and engineering GD&T feature frames with TOLERANCE.',
+      'TABLE, FIELD, TOLERANCE and DATALINK place on the canvas: after the dialog the object follows the cursor as a ghost with OSNAP, click to place (or type x,y), Esc cancels. A GD&T frame can draw a leader arrow — click the hole or edge first, then where the frame goes.',
+      'QDIM, DIMSPACE, DIMINSPECT, MLEADERALIGN, TCOUNT and STROKEFONT work with or without a selection: with nothing selected they ask you to pick objects on the canvas and press Enter. QDIM then shows the chained dimensions as a ghost until you click where the dimension line goes. ARCTEXT, DIMJOGGED and DIMBREAK need one object: click it (no Enter needed), or select it first.',
+      'Annotate › Dim, Leader & Data Tools: Dim Break (DIMBREAK, click on the dimension line), Inspect Dim (DIMINSPECT, choose label, rate and shape), Auto Space (DIMAUTOSPACE, moves crowded labels outward), Align Leaders (MLEADERALIGN, click the line to align to), Number Items (TCOUNT) and Worksheet (WORKSHEET, geometry only by default). Engrave Text (STROKEFONT, keeps an editable copy on a hidden layer) sits next to Dim Style and Section Style.',
     ],
-    relatedCommands: ['DIMLINEAR', 'DIMALIGNED', 'DIMRADIUS', 'DIMSTYLE', 'MTEXT', 'LEADER', 'TABLE', 'TOLERANCE'],
+    relatedCommands: ['DIMLINEAR', 'DIMALIGNED', 'DIMRADIUS', 'DIMSTYLE', 'MTEXT', 'LEADER', 'TABLE', 'TOLERANCE', 'QDIM', 'DIMBREAK', 'DIMINSPECT', 'TCOUNT'],
   },
   {
     id: 'parametric-constraints',
@@ -339,6 +369,28 @@ export const HELP_ARTICLES: readonly HelpArticle[] = [
       'Use PUBLISH to export multiple layouts together, or ETRANSMIT to bundle DWG, DXF, F2D, raster underlays, and a manifest into one ZIP archive.',
     ],
     relatedCommands: ['LAYOUT', 'MVIEW', 'PLOT', 'PUBLISH', 'SVGOUT', 'PNG', 'ETRANSMIT'],
+  },
+  {
+    id: 'sheets-publish-package',
+    requiresFeatures: ['sheets_publish_packaging'],
+    category: 'files-plot',
+    categoryLabel: HELP_CATEGORY_LABELS['files-plot'],
+    title: 'Sheets, Viewports, Publish & Package (Output › Sheets & Publish)',
+    summary: 'Make print sheets with scaled viewports, hide layers per viewport, publish several sheets to one PDF, and package or exchange the drawing.',
+    keywords: ['sheet', 'layout', 'viewport', 'mview', 'vplayer', 'vp freeze', 'page setup', 'publish', 'sheet set', 'index table', 'plotstyle', 'ctb', 'stb', 'pen table', 'etransmit', 'zip', 'template', 'dwt', 'f2dt', 'dwg', 'git'],
+    steps: [
+      'Output › Sheets & Publish › Sheets (LAYOUT) lists your sheets. Desk2D starts every drawing with two automatic sheets; rename one or add a viewport and it becomes your own.',
+      'MVIEW places a viewport with the mouse: click two corners on the sheet. Corners snap to the sheet edge, margin, title block and other viewports. Type 50 for 1:50 or FIT for automatic scale; ARRANGE fills the sheet with even viewports. Enter or Esc ends.',
+      'VPLAYER hides or shows a layer in one viewport only: type the layer name (e.g. FURNITURE). Type it again to show it. Works from Model Space too — Desk2D switches to the sheet.',
+      'PAGESETUP sets paper size, orientation, scale, title block, sheet title and drawing number. PLOTSTYLE sets the pen table: screen colour → paper colour and pen thickness.',
+      'PUBLISH saves the sheets you tick as one PDF (with PDF layers). SHEETSET does the same across several drawings, numbers the sheets and can place an index table on the canvas.',
+      'Package & Exchange: ETRANSMIT makes a ZIP with the drawing, DXF, pen tables and a file list; TEMPLATE saves a .dwt (DWG template) and optionally a .f2dt; SAVEGIT saves a text format for version control (never commits); DWGOUTMODERN saves DWG + DXF and shows the DWG version written.',
+    ],
+    tips: [
+      'Every export shows what it wrote (files, sizes, DWG version) — nothing downloads silently.',
+      'Open a .dwt or .f2dt with Open to start a new drawing from the template.',
+    ],
+    relatedCommands: ['LAYOUT', 'MVIEW', 'VPLAYER', 'PAGESETUP', 'PLOTSTYLE', 'PUBLISH', 'SHEETSET', 'ETRANSMIT', 'TEMPLATE', 'SAVEGIT', 'DWGOUTMODERN', 'LAYERSTATE'],
   },
   {
     id: 'scripting-automation',
@@ -452,8 +504,9 @@ export const HELP_ARTICLES: readonly HelpArticle[] = [
       'Unsure cases mark the file “Check”: countersink rings or thread arcs without a CSK/M8 callout at that hole, a single line across a hole, closed shapes in a dashed/centre linetype or on a frozen layer. The Conservative profile switches all geometry guessing off and only uses layer/block names, object types and linetypes.',
       'Kept cut geometry is never moved or scaled; loose segments are only joined when their end points are closer than the join tolerance (default 0.001 mm).',
       'If a file ends with “No cut geometry left”, add its part layer to Keep layers or switch the matching rule off for that file.',
+      'One drawing with many parts? Split it first with Split Parts (SPLITPARTS) and save the parts as DXF files, then drop those files into Laser Clean.',
     ],
-    relatedCommands: ['LASERCLEAN', 'NEST', 'DXFOUT', 'OVERKILL', 'JOIN'],
+    relatedCommands: ['LASERCLEAN', 'SPLITPARTS', 'NEST', 'DXFOUT', 'OVERKILL', 'JOIN'],
   },
   {
     id: 'v5-studio-production-tools',
@@ -478,6 +531,46 @@ export const HELP_ARTICLES: readonly HelpArticle[] = [
       'LANGUAGE toggles the core UI between English and Danish while keeping all international CAD commands active.',
     ],
     relatedCommands: ['IMAGETRACE', 'TILEDPLOT', 'TRIM', 'IMPORTPOINTS', 'PDFATTACH', 'PDFCLIP', 'PLOTSTYLE', 'SHEETSET', 'ISOPROJECT', 'DATALINK', 'STDPART', 'GEAR', 'GCODEOUT', 'LANGUAGE'],
+  },
+  {
+    id: 'split-parts-to-files',
+    category: 'files-plot',
+    categoryLabel: HELP_CATEGORY_LABELS['files-plot'],
+    title: 'Split Multi-Part Drawings into Individual Files',
+    summary: 'Automatically split customer sheets containing multiple parts into separate DXF/DWG/F2D/SVG files while deleting or moving material & quantity text into free custom property fields.',
+    keywords: [
+      'split', 'splitparts', 'parts', 'multi-part', 'emner', 'opdel', 'material', 'quantity',
+      'antal', 'custom property', 'provenu', 'dwgprops', 'customer profile', 'bom', 'zip', 'laser', 'cnc',
+    ],
+    steps: [
+      'Open a multi-part drawing (or click Output / Tools → Split Parts, or type SPLITPARTS / SPLIT) and optionally drop external customer DXF/DWG/F2D/SVG files straight into the studio.',
+      'Review detected parts and color-coded text links on the interactive visual map. Ctrl-click 2+ parts to merge them, click any text badge to reassign it, or toggle enclosing drawing borders/frames.',
+      'Under Detection & Rules, tune grouping (Auto Contours + Holes, Proximity Clusters, Block Inserts, or By Layer), layer filters, text search direction, and parsing mode (Smart Auto DK/EN/DE, Delimiter, or Custom Regex) — then save reusable Customer Profiles.',
+      'Under Properties & Export, choose whether material & quantity text next to parts should be deleted completely, deleted from cutting geometry and moved into your chosen free custom property field (stored in DXF $CUSTOMPROPERTY and F2D customProperties), or moved onto an engraving layer.',
+      'Customize the filename template (e.g. {part}_{material}_{thickness}_{qty}x), origin alignment (0,0), and export as a ZIP archive with Excel BOM CSV, save directly to a local folder, or open split parts as Desk2D tabs.',
+    ],
+    tips: [
+      'When you open a split DXF or F2D file back in Desk2D with nothing selected, its free custom property fields appear in the Properties Inspector under Custom Properties.',
+      'Use Save as Customer Profile and Export/Import JSON to standardize splitting rules across different customers.',
+      'For laser cutting, drop the exported part DXF files into Laser Clean (LASERCLEAN) to strip title blocks, dimensions, bend lines and symbols — with a list, notes and before/after review for all parts at once.',
+    ],
+    relatedCommands: ['SPLITPARTS', 'LASERCLEAN', 'NEST', 'BATCHEXPORT', 'DXFOUT', 'PROPERTIES'],
+  },
+  {
+    id: 'power-edit-tools',
+    category: 'editing',
+    categoryLabel: HELP_CATEGORY_LABELS.editing,
+    title: 'Power Edit Tools: When to Use Each One',
+    summary: 'Power Edit tab › Power Select, Power Modify, Power Draw, Text, Blocks & Links and Cleanup & Scale — what each tool does and when it helps.',
+    keywords: ['power edit', 'lasso', 'fence', 'similar', 'duplicates', 'zero', 'reverse', 'direction', 'oops', 'unerase', 'slot', 'calibrate', 'scale pdf', 'simplify', 'flatten', 'z', 'iso', 'projection', 'ncopy', 'nested', 'burst', 'hyperlink', 'url', 'spline', 'fit', 'cv', 'array edit', 'fillet radius'],
+    requiresFeatures: ['power_edit_tools'],
+    steps: POWER_EDIT_RIBBON_GROUPS.flatMap((g) => g.columns.flat().map((t) => `${g.title} › ${t.label} (${t.cmd}): ${t.when}`)),
+    tips: [
+      'Every tool works both ways: select objects first and click the button, or click the button first and pick the objects on the canvas when asked.',
+      'Calibrate Scale never scales the whole drawing silently: choose objects (or Whole drawing explicitly) and confirm the previewed result with Apply.',
+      'Iso Projection and Copy Nested follow the mouse as a ghost — click to place, or press Enter to put the projection beside the original.',
+    ],
+    relatedCommands: POWER_EDIT_TOOLS.map((t) => t.cmd),
   },
 ];
 
@@ -817,6 +910,7 @@ const RIBBON_TAB_LABELS: Record<string, string> = {
   parametric: 'Parametric',
   view: 'View',
   tools: 'Tools',
+  poweredit: 'Power Edit',
   output: 'Output',
 };
 

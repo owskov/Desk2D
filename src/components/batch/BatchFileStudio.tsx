@@ -64,6 +64,8 @@ export interface BatchOperation<R> {
   id: string;
   title: string;
   subtitle?: string;
+  /** Optional extra line in the empty list (e.g. where the files usually come from). */
+  emptyHint?: React.ReactNode;
   /** `<input accept>` list, e.g. `.dxf,.dwg`. */
   accept: string;
   acceptLabel: string;
@@ -1158,6 +1160,7 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
                   Drop {operation.acceptLabel} files or a whole folder here, or use the buttons below. 100+ files are fine — nothing is
                   written until you press <b>Save</b>.
                 </div>
+                {operation.emptyHint && <div className="bfs-dim" data-testid="bfs-empty-hint">{operation.emptyHint}</div>}
                 <div className="bfs-empty-actions">
                   <button type="button" className="mini-btn accent" onClick={() => fileInputRef.current?.click()}>
                     + Add Files…

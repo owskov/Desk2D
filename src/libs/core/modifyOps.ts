@@ -1638,7 +1638,7 @@ export function cloneEntitySetWithRemap(
         assocRef3: remapRef(e.assocRef3),
       };
     }
-    if (e.type === 'hatch' && e.associativeIds?.length) {
+    if ((e.type === 'hatch' || e.type === 'gradient') && e.associativeIds?.length) {
       const mappedIds = e.associativeIds.map((id) => (id ? idMap.get(id) ?? null : null));
       const hasAny = mappedIds.some((id) => Boolean(id));
       return {

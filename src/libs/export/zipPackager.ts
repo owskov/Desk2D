@@ -1,6 +1,7 @@
 import { CadDocument, CadEntity, ImageEntity } from '@core/index';
 import { writeDwg } from '@dwg/writer';
 import { writeDxf } from '@dxf/writer';
+import { serializeCtbFile, serializeStbFile } from './plotStyleIO';
 import { serializeProject } from './projectIO';
 
 /**
@@ -210,7 +211,22 @@ function buildManifest(
   ].join('\r\n');
 }
 
-export function createETransmitPackage(doc: CadDocument): Uint8Array {
+export interface ETransmitOptions {
+  /** Add the drawing's pen tables as standalone `.ctb` / `.stb` files (default: true when present). */
+  includePlotStyles?: boolean;
+  /** Extra ready-made files (e.g. a published sheet PDF) to place in the ZIP root. */
+  extraFiles?: ReadonlyArray<{ name: string; data: Uint8Array | string }>;
+}
+
+export function createETransmitPackage(doc: CadDocument, options: ETransmitOptions = {}): Uint8Array {
+  return createETransmitPackageWithListing(doc, options).zip;
+}
+
+/** Same as `createETransmitPackage`, plus the packaged file list for a visible result summary. */
+export function createETransmitPackageWithListing(
+  doc: CadDocument,
+  options: ETransmitOptions = {},
+): { zip: Uint8Array; files: Array<{ name: string; bytes: number }> } {
   const base = (doc.name || 'Drawing').replace(/\.(dwg|dxf|f2d)$/i, '').replace(/[\\/<>:"|?*\x00-\x1f]/g, '_').trim() || 'Drawing';
 
   const files: Array<{ name: string; data: Uint8Array | string }> = [
@@ -218,9 +234,19 @@ export function createETransmitPackage(doc: CadDocument): Uint8Array {
     { name: `${base}.dxf`, data: writeDxf(doc) },
     { name: `${base}.f2d`, data: serializeProject(doc) },
   ];
+  const used = new Set<string>(files.map((f) => f.name.toLowerCase()));
+  const includePlotStyles = options.includePlotStyles ?? true;
+  if (includePlotStyles && (doc.ctbTable?.length ?? 0) > 0) {
+    files.push({ name: uniqueName(`plotstyles/${base}.ctb`, used), data: serializeCtbFile(doc.ctbTable ?? []) });
+  }
+  if (includePlotStyles && (doc.stbTable?.length ?? 0) > 0) {
+    files.push({ name: uniqueName(`plotstyles/${base}.stb`, used), data: serializeStbFile(doc.stbTable ?? []) });
+  }
+  for (const extra of options.extraFiles ?? []) {
+    files.push({ name: uniqueName(safeZipPath(extra.name), used), data: extra.data });
+  }
 
   const entities = allEntities(doc);
-  const used = new Set<string>();
   const seen = new Map<string, string>(); // dataUrl -> packaged path
   const imageRows: string[] = [];
 
@@ -245,5 +271,9 @@ export function createETransmitPackage(doc: CadDocument): Uint8Array {
   const packaged = [...files.map((f) => f.name), manifestName];
   files.push({ name: manifestName, data: buildManifest(doc, entities, imageRows, packaged) });
 
-  return createZipArchive(files);
+  const enc = new TextEncoder();
+  return {
+    zip: createZipArchive(files),
+    files: files.map((f) => ({ name: f.name, bytes: typeof f.data === 'string' ? enc.encode(f.data).length : f.data.length })),
+  };
 }

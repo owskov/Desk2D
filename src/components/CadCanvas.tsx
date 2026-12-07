@@ -62,6 +62,7 @@ import {
   computeCommandPreview,
   isObjectPickStep,
 } from '../engine/commandRunner';
+import { computePaperSheetTransform, paperMmToScreen, screenToPaperMm, snapPaperPoint } from '@core/paperSheet';
 
 const MIN_CAMERA_ZOOM = 1e-5;
 const MAX_CAMERA_ZOOM = 10000;
@@ -110,6 +111,8 @@ interface CadCanvasProps {
   onSelectChange: (ids: Set<string>) => void;
   onCommandPoint: (worldPt: Point2D, pickTol: number, pointMeta?: CommandPointMeta) => void;
   onPowerTrim?: (strokePts: Point2D[], extendMode: boolean) => void;
+  /** Freehand drag stroke for SKETCH (world points, world units per screen pixel). */
+  onCommandStroke?: (strokePts: Point2D[], pixelSize: number) => void;
   onCommandInput?: (input: string, inputMeta?: CommandPointMeta) => void;
   onFinishOrRepeat: () => void;
   onCancelCommand: () => void;
@@ -159,6 +162,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
   onSelectChange,
   onCommandPoint,
   onPowerTrim,
+  onCommandStroke,
   onCommandInput,
   onFinishOrRepeat,
   onCancelCommand,
@@ -218,8 +222,10 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
     extendMode: boolean;
     moved: boolean;
     paneId: number;
+    /** 'sketch' = SKETCH freehand stroke (same drag plumbing as PowerTrim). */
+    kind?: 'trim' | 'sketch';
   } | null>(null);
-  const [powerTrimTrail, setPowerTrimTrail] = useState<{ screenPts: Point2D[]; extendMode: boolean } | null>(null);
+  const [powerTrimTrail, setPowerTrimTrail] = useState<{ screenPts: Point2D[]; extendMode: boolean; sketch?: boolean } | null>(null);
   const cameraRef = useRef<CameraState>(doc.camera);
   cameraRef.current = doc.camera;
   const onCameraChangeRef = useRef(onCameraChange);
@@ -717,8 +723,10 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
         }
         rubberBands = [{ p1: activeGrip.point, p2: effectiveCursor, color: '#f59e0b' }];
       }
-    } else if (activeCommand && effectiveCursor) {
-      const prev = computeCommandPreview(activeCommand, effectiveCursor, doc);
+    } else if (activeCommand) {
+      // Null cursor (mouse over the command line): static previews stay visible (CALIBRATE's confirm ghost,
+      // ARCTEXT/STROKEFONT/DIMAUTOSPACE options).
+      const prev = computeCommandPreview(activeCommand, effectiveCursor ?? null, doc);
       previewEntities = prev.entities;
       rubberBands = prev.rubberBands;
     }
@@ -1104,6 +1112,42 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
         }
       : baseDoc;
 
+  // ---- MVIEW: viewport placement directly on the Paper Space sheet (AGENTS.md §7.2) ----
+  const mviewLayout =
+    doc.activeSpace !== 'model' && activeCommand?.name === 'MVIEW'
+      ? doc.layouts.find((l) => l.id === doc.activeSpace) ?? null
+      : null;
+  // VPLAYER step 0: click inside a viewport frame to choose it.
+  const vplayerPickLayout =
+    doc.activeSpace !== 'model' && activeCommand?.name === 'VPLAYER' && activeCommand.step === 0
+      ? doc.layouts.find((l) => l.id === doc.activeSpace) ?? null
+      : null;
+  const paperPickAt = (screen: Point2D): { pt: Point2D; kind: string } | null => {
+    if (!mviewLayout) return null;
+    const tr = computePaperSheetTransform(size.width, size.height, mviewLayout, paperView);
+    const raw = screenToPaperMm(screen, tr);
+    const snap = snapPaperPoint(raw, mviewLayout, 8 / tr.pxPerMm);
+    // Clamp to the sheet so the ghost shows exactly the point MVIEW will commit.
+    const pt = { x: Math.min(tr.pw, Math.max(0, snap.point.x)), y: Math.min(tr.ph, Math.max(0, snap.point.y)) };
+    return { pt, kind: snap.kind };
+  };
+  const paperGhost = (() => {
+    if (!mviewLayout || !cursorScreen) return null;
+    const tr = computePaperSheetTransform(size.width, size.height, mviewLayout, paperView);
+    const pick = paperPickAt(cursorScreen);
+    if (!pick) return null;
+    const cur = paperMmToScreen(pick.pt, tr);
+    const first = activeCommand?.points?.[0];
+    let rect: { x: number; y: number; w: number; h: number } | null = null;
+    let label = `${pick.pt.x.toFixed(0)}, ${pick.pt.y.toFixed(0)} mm`;
+    if (first) {
+      const a = paperMmToScreen(first, tr);
+      rect = { x: Math.min(a.x, cur.x), y: Math.min(a.y, cur.y), w: Math.abs(cur.x - a.x), h: Math.abs(cur.y - a.y) };
+      label = `${Math.abs(pick.pt.x - first.x).toFixed(0)} × ${Math.abs(pick.pt.y - first.y).toFixed(0)} mm`;
+    }
+    return { cursor: cur, rect, label, snapKind: pick.kind };
+  })();
+
   const processMouseMoveRef = useRef<(clientX: number, clientY: number) => void>(() => {});
   processMouseMoveRef.current = (clientX: number, clientY: number) => {
     const rect = containerRef.current?.getBoundingClientRect();
@@ -1154,10 +1198,11 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
       if (!st.moved && Math.hypot(sp.x - st.startScreen.x, sp.y - st.startScreen.y) >= 6) {
         st.moved = true;
       }
-      if (st.moved && Math.hypot(sp.x - lastSp.x, sp.y - lastSp.y) >= 3) {
+      const sampleStep = st.kind === 'sketch' ? 1.5 : 3;
+      if (st.moved && Math.hypot(sp.x - lastSp.x, sp.y - lastSp.y) >= sampleStep) {
         st.pts.push(lockedWp);
         st.screenPts.push(sp);
-        setPowerTrimTrail({ screenPts: [...st.screenPts], extendMode: st.extendMode });
+        setPowerTrimTrail({ screenPts: [...st.screenPts], extendMode: st.extendMode, sketch: st.kind === 'sketch' });
       }
       onCursorMove(lockedWp);
       return;
@@ -1322,6 +1367,17 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
         onCommandPoint(sp, 1);
         return;
       }
+      // MVIEW: click two corners directly on the sheet (sheet millimetres, snapped to margins/viewports)
+      const paperPick = e.button === 0 ? paperPickAt(sp) : null;
+      if (paperPick) {
+        onCommandPoint(paperPick.pt, 1);
+        return;
+      }
+      if (e.button === 0 && vplayerPickLayout) {
+        const tr = computePaperSheetTransform(size.width, size.height, vplayerPickLayout, paperView);
+        onCommandPoint(screenToPaperMm(sp, tr), 1);
+        return;
+      }
       if (e.button === 1 || e.button === 0) {
         paperPanState.current = { startScreen: sp, startPanX: paperView.panX, startPanY: paperView.panY };
       }
@@ -1394,6 +1450,20 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
 
     // Active command click
     if (activeCommand) {
+      // SKETCH: hold the left button and drag to draw freehand; a plain click still adds a point.
+      if (activeCommand.name === 'SKETCH' && !activeCommand.mode && onCommandStroke) {
+        powerTrimRef.current = {
+          pts: [wp],
+          screenPts: [sp],
+          startScreen: sp,
+          pickTol,
+          extendMode: false,
+          moved: false,
+          paneId: clickedPane.index,
+          kind: 'sketch',
+        };
+        return;
+      }
       // GAP-03: In TRIM (outside FENCE mode), arm PowerTrim drag so click trims single segment & drag trims continuously!
       if (activeCommand.name === 'TRIM' && activeCommand.mode !== 'FENCE' && onPowerTrim) {
         powerTrimRef.current = {
@@ -1555,7 +1625,10 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
       const allPanes = computeTiledViewportRects(doc.tiledVports, size.width, size.height, doc);
       const pane = allPanes.find((p) => p.index === st.paneId) ?? getActivePane();
       const wp = paneScreenToWorld(sp, pane);
-      if (st.moved && onPowerTrim) {
+      if (st.kind === 'sketch') {
+        if (st.moved && onCommandStroke) onCommandStroke([...st.pts, wp], st.pickTol / 10);
+        else onCommandPoint(st.pts[0], st.pickTol);
+      } else if (st.moved && onPowerTrim) {
         onPowerTrim([...st.pts, wp], st.extendMode || e.shiftKey);
       } else {
         onCommandPoint(st.pts[0], st.pickTol);
@@ -2030,9 +2103,9 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
           <polyline
             points={powerTrimTrail.screenPts.map((p) => `${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(' ')}
             fill="none"
-            stroke={powerTrimTrail.extendMode ? '#22c55e' : '#ef4444'}
+            stroke={powerTrimTrail.sketch ? '#38bdf8' : powerTrimTrail.extendMode ? '#22c55e' : '#ef4444'}
             strokeWidth={2.2}
-            strokeDasharray="6 3"
+            strokeDasharray={powerTrimTrail.sketch ? undefined : '6 3'}
             strokeLinecap="round"
             strokeLinejoin="round"
           />
@@ -2086,16 +2159,52 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
           </div>
         )}
 
+        {paperGhost && (
+          <svg
+            className="paper-mview-ghost"
+            data-testid="mview-ghost"
+            style={{ position: 'absolute', left: 0, top: 0, width: size.width, height: size.height, pointerEvents: 'none' }}
+          >
+            {paperGhost.rect && (
+              <rect
+                x={paperGhost.rect.x}
+                y={paperGhost.rect.y}
+                width={paperGhost.rect.w}
+                height={paperGhost.rect.h}
+                fill="rgba(56,189,248,0.12)"
+                stroke="#38bdf8"
+                strokeWidth={1.5}
+                strokeDasharray="6 4"
+              />
+            )}
+            <circle cx={paperGhost.cursor.x} cy={paperGhost.cursor.y} r={paperGhost.snapKind === 'grid' ? 3 : 5} fill="none" stroke={paperGhost.snapKind === 'grid' ? '#94a3b8' : '#facc15'} strokeWidth={1.5} />
+            <text x={paperGhost.cursor.x + 10} y={paperGhost.cursor.y - 8} fill="#e2e8f0" fontSize={11} style={{ paintOrder: 'stroke', stroke: '#0f172a', strokeWidth: 3 }}>
+              {paperGhost.label}
+            </text>
+          </svg>
+        )}
+
         {doc.activeSpace !== 'model' && (
           <div className="canvas-command-banner paper-banner">
-            <span>Paper Space Layout ({Math.round(paperView.zoom * 100)}%) — Drag to Pan · Scroll to Zoom</span>
+            <span>
+              {mviewLayout
+                ? 'Click two corners on the sheet to place a viewport · Enter/Esc when done · Scroll to Zoom'
+                : vplayerPickLayout
+                  ? 'Click a viewport to choose it · Scroll to Zoom'
+                  : `Paper Space Layout (${Math.round(paperView.zoom * 100)}%) — Drag to Pan · Scroll to Zoom`}
+            </span>
             {(paperView.zoom !== 1 || paperView.panX !== 0 || paperView.panY !== 0) && (
               <button type="button" className="mini-btn" onClick={() => setPaperView({ panX: 0, panY: 0, zoom: 1 })}>
                 Reset Fit
               </button>
             )}
-            <button type="button" className="mini-btn" onClick={() => onRunCommand('MVIEW')}>
-              MVIEW Viewports
+            <button
+              type="button"
+              className="mini-btn"
+              onClick={() => onRunCommand('MVIEW')}
+              title="Click two corners on the sheet to place a viewport (MVIEW)"
+            >
+              + Viewport (MVIEW)
             </button>
             <button type="button" className="mini-btn accent" onClick={() => onRunCommand('PLOT')}>
               Plot / Vector PDF

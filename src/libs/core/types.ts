@@ -226,6 +226,14 @@ export interface DrawingSettings {
   dimAvoidOverlap?: boolean;
   /** Palm rejection: stylus draws while touch fingers pan/zoom only (FR-018) */
   stylusOnlyDraw?: boolean;
+  /** REGION/UNION/SUBTRACT/INTERSECT keep the picked shapes instead of replacing them (like AutoCAD DELOBJ=0). */
+  keepBooleanSources?: boolean;
+  /** GRADIENT defaults (edited in the shared Hatch & Gradient dialog). */
+  gradientStyle?: GradientStyle;
+  gradientColor1?: string;
+  gradientColor2?: string;
+  gradientAngle?: number;
+  gradientOpacity?: number;
 }
 
 export interface UcsState {
@@ -252,6 +260,11 @@ export interface AssociativeArrayMeta {
   fillAngleDeg?: number;
   rotateItems?: boolean;
   pathEntityId?: string;
+  /** Ids of the original (source) objects, so ARRAYEDIT rebuilds from them regardless of draw order. */
+  sourceIds?: string[];
+  /** Path arrays: how items were distributed (Divide by count or Measure by spacing) and the spacing. */
+  pathMode?: 'count' | 'distance';
+  pathSpacing?: number;
 }
 
 export interface BaseEntity {
@@ -451,6 +464,8 @@ export interface GradientEntity extends BaseEntity {
   gradientStyle: GradientStyle;
   angle: number; // degrees
   opacity?: number;
+  /** Associative boundary source entity IDs per loop (null = loop traced from loose segments), shared with HATCH. */
+  associativeIds?: (string | null)[];
 }
 
 export interface RegionEntity extends BaseEntity {
@@ -542,6 +557,12 @@ export interface ArcTextEntity extends BaseEntity {
   height: number;
   side: 'convex' | 'concave';
   offsetFromArc?: number;
+  /**
+   * Letter layout along the arc. `fit` (also when undefined, for older drawings) spreads the letters over the
+   * whole arc; `center` / `left` / `right` use normal letter spacing and fall back to `fit` when the text is
+   * longer than the arc.
+   */
+  align?: 'fit' | 'center' | 'left' | 'right';
 }
 
 export interface LeaderEntity extends BaseEntity {
@@ -992,8 +1013,34 @@ export interface CadDocument {
   wireNets?: WireNet[];
   /** User-synced custom symbol palette folders (FR-028) */
   paletteFolders?: Array<{ id: string; name: string; blocks: Record<string, BlockDefinition> }>;
+  /** Free-form drawing custom properties (DWGPROPS / DXF $CUSTOMPROPERTY / Split Parts metadata) */
+  customProperties?: Record<string, string>;
   createdAt: string;
   modifiedAt: string;
+}
+
+const FORBIDDEN_CUSTOM_PROP_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
+
+export const CUSTOM_PROPERTY_MAX_COUNT = 256;
+export const CUSTOM_PROPERTY_MAX_KEY_LEN = 256;
+export const CUSTOM_PROPERTY_MAX_VALUE_LEN = 16384;
+
+/** Sanitize a free-form custom properties map (rejects prototype keys, trims keys, and enforces shared schema limits). */
+export function sanitizeCustomProperties(
+  raw?: Readonly<Record<string, string>> | null,
+): Record<string, string> {
+  const out: Record<string, string> = {};
+  if (!raw || typeof raw !== 'object') return out;
+  let count = 0;
+  for (const [rawKey, rawVal] of Object.entries(raw)) {
+    if (count >= CUSTOM_PROPERTY_MAX_COUNT) break;
+    const key = rawKey.trim().slice(0, CUSTOM_PROPERTY_MAX_KEY_LEN);
+    if (!key || FORBIDDEN_CUSTOM_PROP_KEYS.has(key) || key in Object.prototype) continue;
+    const valStr = typeof rawVal === 'string' ? rawVal : String(rawVal ?? '');
+    out[key] = valStr.length > CUSTOM_PROPERTY_MAX_VALUE_LEN ? valStr.slice(0, CUSTOM_PROPERTY_MAX_VALUE_LEN) : valStr;
+    count++;
+  }
+  return out;
 }
 
 export const PAPER_SIZES_MM: Record<PaperSizeName, { width: number; height: number }> = {
