@@ -5487,10 +5487,11 @@ html, body, #root {
 .eng-row .mini-btn, .eng-detail-actions .mini-btn, .bfs-banner .mini-btn { flex: 0 0 auto; width: auto; }
 .eng-fit-cell { white-space: nowrap; }
 /* Engrave: the list carries two editable text columns, so it gets more of the width than the preview. */
-.bfs-modal[data-operation="engrave"] .bfs-body { grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr); }
-.bfs-modal[data-operation="engrave"] .bfs-edit-cell[data-col="text"] .bfs-edit { min-width: 136px; }
-.bfs-modal[data-operation="engrave"] .bfs-edit-cell[data-col="sub"] .bfs-edit { min-width: 84px; }
-.bfs-modal[data-operation="engrave"] .bfs-note { min-width: 80px; }
+.bfs-modal[data-operation="engrave"] .bfs-body { grid-template-columns: minmax(0, 2fr) minmax(300px, 1fr); }
+.bfs-modal[data-operation="engrave"] .bfs-edit-cell[data-col="text"] .bfs-edit { min-width: 124px; }
+.bfs-modal[data-operation="engrave"] .bfs-edit-cell[data-col="sub"] .bfs-edit { min-width: 72px; }
+.bfs-modal[data-operation="engrave"] .bfs-file { max-width: 190px; }
+.bfs-modal[data-operation="engrave"] .bfs-note { min-width: 64px; }
 .bfs-table td[data-col="height"], .bfs-table td[data-col="fit"] { white-space: nowrap; }
 @media (max-width: 900px) {
   .bfs-body { grid-template-columns: 1fr; grid-template-rows: minmax(0, 1fr) auto; }

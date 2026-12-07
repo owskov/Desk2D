@@ -45,7 +45,13 @@ export interface BatchColumn<R> {
 /** Callbacks handed to `renderPreview` / `renderDetails` so an operation can edit one item (e.g. drag to place). */
 export interface BatchItemApi {
   /** Merge per-file fields (`undefined` deletes a key) and re-process the item. */
-  setFields: (patch: Record<string, string | undefined>) => void;
+  /**
+   * `opts.quiet`: a refresh that is not a user edit (e.g. the open drawing changed) — the row is re-processed
+   * but the studio is not marked as having unsaved edits.
+   */
+  setFields: (patch: Record<string, string | undefined>, opts?: { quiet?: boolean }) => void;
+  /** Number of rows currently in the studio. */
+  itemCount: number;
 }
 
 export interface BatchRuleToggle {
@@ -401,7 +407,7 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
     setEditRev((r) => r + 1);
   };
 
-  const setFields = (id: string, patch: Record<string, string | undefined>) => {
+  const setFields = (id: string, patch: Record<string, string | undefined>, opts?: { quiet?: boolean }) => {
     bumpRev(id);
     setItems((prev) =>
       prev.map((it) => {
@@ -414,9 +420,9 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
         return { ...it, fields, status: 'queued' as const };
       }),
     );
-    setEditRev((r) => r + 1);
+    if (!opts?.quiet) setEditRev((r) => r + 1);
   };
-  const itemApi = (id: string): BatchItemApi => ({ setFields: (patch) => setFields(id, patch) });
+  const itemApi = (id: string): BatchItemApi => ({ setFields: (patch, opts) => setFields(id, patch, opts), itemCount: items.length });
 
   const setOverride = (item: BatchItem<R>, ruleId: string, value: boolean | undefined) => {
     const next = { ...item.overrides };
@@ -652,7 +658,7 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
       return;
     }
     if (inNote) return;
-    if (e.key === ' ' && selected) {
+    if (e.key === ' ' && selected && !isSaveExcluded(selected)) {
       e.preventDefault();
       patchItem(selected.id, { include: !selected.include });
     } else if (e.key === 'Delete' && selected) {

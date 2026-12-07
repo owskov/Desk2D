@@ -798,6 +798,8 @@ export const App: React.FC = () => {
   const [dialog, setDialog] = useState<ActiveDialog>(null);
   // ENGRAVETEXT batch studio parked (mounted, hidden) while ENGRAVEPLACE runs on the canvas; it comes back afterwards.
   const [engraveParked, setEngraveParked] = useState(false);
+  // Drawing tab the ENGRAVETEXT studio was opened on: its "open drawing" row only acts on that tab.
+  const [engraveTabId, setEngraveTabId] = useState<string | null>(null);
   const [dialogTab, setDialogTab] = useState<string | undefined>(undefined);
   useEffect(() => {
     notifyActiveCommandChanged(activeCommand?.name ?? null);
@@ -878,6 +880,10 @@ export const App: React.FC = () => {
 
   const safeIdx = Math.min(activeTabIdx, tabs.length - 1);
   const currentTab = tabs[safeIdx];
+  useEffect(() => {
+    if (dialog === 'engrave' && engraveTabId === null) setEngraveTabId(currentTab.tabId);
+    else if (dialog !== 'engrave' && !engraveParked && engraveTabId !== null) setEngraveTabId(null);
+  }, [dialog, engraveParked, engraveTabId, currentTab.tabId]);
   const doc = currentTab.doc;
   const selectedIds = currentTab.selectedIds;
 
@@ -6887,6 +6893,7 @@ export const App: React.FC = () => {
       {(dialog === 'engrave' || engraveParked) && (
         <EngraveDialog
           hidden={engraveParked}
+          drawingActive={engraveTabId === null || engraveTabId === currentTab.tabId}
           doc={doc}
           drawingFileName={currentTab.sourceFileName ?? `${doc.name}.dxf`}
           selectionIds={dialogTab === 'selection' ? [...selectedIds] : undefined}
@@ -6917,6 +6924,7 @@ export const App: React.FC = () => {
           onLog={(msg) => appendLogs([msg])}
           onClose={() => {
             setEngraveParked(false);
+            setEngraveTabId(null);
             setDialog(null);
           }}
         />

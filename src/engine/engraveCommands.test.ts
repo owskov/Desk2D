@@ -85,6 +85,11 @@ describe('ENGRAVEPLACE canvas placement', () => {
     expect(t.height).toBeCloseTo(4, 6);
   });
 
+  it('starts the canvas ghost at the rotation shown in the studio', () => {
+    expect(createEngravePlaceState({ ...payload, rotationDeg: 90 }).numbers?.[0]).toBe(90);
+    expect(createEngravePlaceState({ ...payload, rotationDeg: 90 }).prompt).toMatch(/rot 90/);
+  });
+
   it('cancels with C / Enter without changing the drawing', () => {
     const doc = twoPlates();
     const res = handleCommandInput(createEngravePlaceState(payload), 'C', doc, null, 1);

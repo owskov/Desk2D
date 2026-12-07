@@ -96,7 +96,7 @@ describe('engrave templates', () => {
     const p = sanitizeEngraveProfile({ layer: 'EN/GRAVE', aci: 999, textHeightMm: 3, minTextHeightMm: 10, font: 'comic', rotation: 'x', output: 'polylines' });
     expect(p.layer).toBe('EN_GRAVE');
     expect(p.aci).toBe(255);
-    expect(p.minTextHeightMm).toBe(3);
+    expect(p.minTextHeightMm).toBe(10); // independent of the height; planning uses min(height, minHeight)
     expect(p.font).toBe('simplex');
     expect(p.rotation).toBe('auto');
     expect(p.output).toBe('polylines');
@@ -235,6 +235,9 @@ describe('engrave placement inside the contour', () => {
     const kept = planEngraving(doc, { fileName: 'AB.dxf', index: 1, manual: { center: { x: 50, y: 20 }, rotationDeg: 0, height: 4 } }, prof);
     expect(kept.status).toBe('manual');
     expect(kept.height).toBeCloseTo(4, 6);
+    // A moved row never engraves bigger than the current Height setting.
+    const capped = planEngraving(doc, { fileName: 'AB.dxf', index: 1, manual: { center: { x: 50, y: 20 }, rotationDeg: 0, height: 8 } }, prof);
+    expect(capped.height).toBeCloseTo(5, 6);
     // Near the top edge the text shrinks (at that spot) instead of failing.
     const tight = planEngraving(doc, { fileName: 'AB.dxf', index: 1, manual: { center: { x: 50, y: 37 }, rotationDeg: 0 } }, prof);
     expect(tight.status).toBe('manual');
@@ -290,6 +293,56 @@ describe('engrave placement inside the contour', () => {
     const plan = planEngraving(doc, { fileName: 'IMPOSSIBLE-NAME.dxf', index: 1 }, P({ textHeightMm: 5, minTextHeightMm: 3 }));
     expect(plan.status).toBe('no-fit');
     expect(Math.hypot(plan.center.x - 5, plan.center.y - 2)).toBeLessThan(2);
+  });
+
+  it('blocks (and never deletes) a cut hole that sits on the engraving layer', () => {
+    const doc = plateDoc(rect(120, 60), [{ x: 60, y: 30, r: 8 }]);
+    doc.entities = doc.entities.map((e) => (e.id === 'hole0' ? { ...e, layer: 'ENGRAVE' } : e));
+    const plan = planEngraving(doc, { fileName: 'A.dxf', index: 1 }, P());
+    expect(plan.status).toBe('layer-conflict');
+    expect(plan.removeIds).toEqual([]);
+    const out = applyEngravePlan(doc, plan, P()).doc;
+    expect(out.entities.some((e) => e.id === 'hole0')).toBe(true);
+  });
+
+  it('keeps the margin to open lines when the drawing has no closed contour (manual)', () => {
+    const doc = createBlankDocument('open');
+    doc.entities = [{ ...base, id: 'l1', type: 'line', p1: { x: 0, y: 0 }, p2: { x: 100, y: 0 } } as CadEntity];
+    const onLine = planEngraving(doc, { fileName: 'AB.dxf', index: 1, manual: { center: { x: 50, y: 0 }, rotationDeg: 0 } }, P());
+    expect(onLine.status).toBe('no-fit');
+    const clear = planEngraving(doc, { fileName: 'AB.dxf', index: 1, manual: { center: { x: 50, y: 20 }, rotationDeg: 0 } }, P());
+    expect(clear.status).toBe('manual');
+  });
+
+  it('measures the clearance to a round hole against the true circle', () => {
+    const doc = plateDoc(rect(100, 100), [{ x: 50, y: 30, r: 10 }]);
+    const plan = planEngraving(doc, { fileName: 'AB.dxf', index: 1, manual: { center: { x: 50, y: 50 }, rotationDeg: 0, height: 5 } }, P());
+    const boxMinY = Math.min(...plan.box.map((p) => p.y));
+    expect(Math.abs(plan.clearance - (boxMinY - 40))).toBeLessThan(0.03);
+  });
+
+  it('blocks a template with a syntax error instead of saving half a text', () => {
+    const doc = plateDoc(rect(120, 40));
+    const plan = planEngraving(doc, { fileName: 'A.dxf', index: 1 }, P({ template: '{base} {re:[}' }));
+    expect(plan.status).toBe('template-error');
+    expect(plan.fits).toBe(false);
+    // A per-file free text bypasses the broken template.
+    expect(planEngraving(doc, { fileName: 'A.dxf', index: 1, textOverride: 'OK' }, P({ template: '{base} {re:[}' })).fits).toBe(true);
+  });
+
+  it('warns when the engraving layer is turned off or frozen', () => {
+    const doc = plateDoc(rect(120, 40));
+    doc.layers.push({ name: 'ENGRAVE', color: '#0000ff', linetype: 'CONTINUOUS', lineweight: 0.25, visible: false, frozen: false, locked: false, printable: true });
+    const plan = planEngraving(doc, { fileName: 'A.dxf', index: 1 }, P());
+    expect(plan.warnings.join(' ')).toMatch(/turned off.*Layer Properties/);
+  });
+
+  it('treats existing TEXT as an obstacle when the old engraving is kept', () => {
+    const doc = plateDoc(rect(120, 60));
+    doc.entities.push({ ...base, layer: 'NOTES2', id: 'old', type: 'text', position: { x: 60, y: 30 }, text: 'KEEP ME', height: 6, rotation: 0, align: 'center' } as CadEntity);
+    const plan = planEngraving(doc, { fileName: 'AB.dxf', index: 1 }, P({ replaceExisting: false }));
+    expect(plan.fits).toBe(true);
+    expect(Math.abs(plan.center.y - 30)).toBeGreaterThan(5);
   });
 
   it('warns when there is no closed contour', () => {

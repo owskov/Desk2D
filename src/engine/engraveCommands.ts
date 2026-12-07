@@ -23,6 +23,8 @@ export interface EngravePlacePayload {
   entityIds?: string[];
   /** Main-line height (drawing units) shown in the studio; may still shrink to the minimum at the clicked spot. */
   height?: number;
+  /** Rotation shown in the studio (degrees); the canvas ghost starts with it. */
+  rotationDeg?: number;
 }
 
 function readPayload(state: ActiveCommandState): EngravePlacePayload | null {
@@ -35,6 +37,7 @@ function readPayload(state: ActiveCommandState): EngravePlacePayload | null {
       subText: typeof raw.subText === 'string' ? raw.subText : '',
       profile: sanitizeEngraveProfile(raw.profile),
       entityIds: Array.isArray(raw.entityIds) ? raw.entityIds.filter((x): x is string => typeof x === 'string') : undefined,
+      rotationDeg: typeof raw.rotationDeg === 'number' && Number.isFinite(raw.rotationDeg) ? raw.rotationDeg : undefined,
       height: typeof raw.height === 'number' && Number.isFinite(raw.height) && raw.height > 0 ? raw.height : undefined,
     };
   } catch {
@@ -46,7 +49,7 @@ function promptFor(p: EngravePlacePayload, rotDeg: number): string {
   return `ENGRAVE: Click inside the part to place "${p.text}${p.subText ? ` / ${p.subText}` : ''}" (rot ${rotDeg}°) [Rotate +90°/Cancel]:`;
 }
 
-export function createEngravePlaceState(payload: EngravePlacePayload, rotationDeg = 0): ActiveCommandState {
+export function createEngravePlaceState(payload: EngravePlacePayload, rotationDeg = payload.rotationDeg ?? 0): ActiveCommandState {
   return {
     name: ENGRAVE_PLACE_COMMAND,
     step: 0,

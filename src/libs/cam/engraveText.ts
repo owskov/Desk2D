@@ -104,7 +104,8 @@ export function sanitizeEngraveProfile(raw: unknown): EngraveProfile {
     aci: Math.round(num(r.aci, d.aci, 1, 255)),
     font: FONTS.includes(r.font as StrokeFontFamily) ? (r.font as StrokeFontFamily) : d.font,
     textHeightMm,
-    minTextHeightMm: Math.min(textHeightMm, num(r.minTextHeightMm, d.minTextHeightMm, 0.05, 1000)),
+    // Kept independent of the height (planning uses min(height, minHeight)), so editing one never rewrites the other.
+    minTextHeightMm: num(r.minTextHeightMm, d.minTextHeightMm, 0.05, 1000),
     maxWidthMm: num(r.maxWidthMm, d.maxWidthMm, 0, 100000),
     marginMm: num(r.marginMm, d.marginMm, 0, 1000),
     rotation: Number.isFinite(rot as number) || rot === 'auto' ? (rot as 'auto' | number) : d.rotation,
@@ -375,7 +376,11 @@ function distBoxSeg(hw: number, hh: number, ax: number, ay: number, bx: number, 
   );
 }
 
-function primitiveSegs(p: CurvePrimitive, out: Seg[]): void {
+/**
+ * Flatten a primitive into segments. Arcs/circles are sampled so the chord never deviates more than `tol`
+ * from the true curve (clearances to round holes are measured against the real circle, not a coarse polygon).
+ */
+function primitiveSegs(p: CurvePrimitive, out: Seg[], tol = 0): void {
   if (p.kind === 'segment') {
     out.push({ ax: p.p1.x, ay: p.p1.y, bx: p.p2.x, by: p.p2.y });
     return;
@@ -390,7 +395,8 @@ function primitiveSegs(p: CurvePrimitive, out: Seg[]): void {
       sweep = e - s;
       while (sweep <= 0) sweep += Math.PI * 2;
     }
-    const n = Math.max(8, Math.ceil((sweep / (Math.PI * 2)) * 48));
+    const maxStep = tol > 0 && p.radius > tol ? 2 * Math.acos(1 - tol / p.radius) : (Math.PI * 2) / 48;
+    const n = Math.min(1440, Math.max(8, Math.ceil(sweep / maxStep)));
     let px = p.center.x + p.radius * Math.cos(a0);
     let py = p.center.y + p.radius * Math.sin(a0);
     for (let i = 1; i <= n; i++) {
@@ -478,7 +484,9 @@ export type EngraveStatus =
   /** The text has characters the stroke font cannot draw — blocked until the text is fixed. */
   | 'unsupported'
   /** The engraving layer already holds the part's cut contour — blocked until another layer is chosen. */
-  | 'layer-conflict';
+  | 'layer-conflict'
+  /** The template has a syntax error (unknown token, bad regex …) — blocked so no file gets half a text. */
+  | 'template-error';
 
 export interface EngraveFileInput {
   fileName: string;
@@ -557,29 +565,88 @@ function isEngraveEntity(e: CadEntity, layer: string): boolean {
 
 type ExtractedPart = ReturnType<typeof extractNestableParts>['parts'][number];
 
+// Documents and entities are immutable snapshots, so extraction / flattening is memoised per object. The canvas
+// ghost re-plans on every mouse move; without this a full nested sheet would be re-extracted each time.
+const partsCache = new WeakMap<CadDocument, Map<string, ExtractedPart[]>>();
+const segsCache = new WeakMap<CadEntity, { tol: number; doc: CadDocument; segs: Seg[] }>();
+
 function safeParts(doc: CadDocument, ids: string[]): ExtractedPart[] {
   if (ids.length === 0) return [];
-  try {
-    return extractNestableParts(doc, ids, { excludeNonCuttingLayers: true }).parts;
-  } catch {
-    return [];
+  const key = ids.join('');
+  let perDoc = partsCache.get(doc);
+  if (!perDoc) {
+    perDoc = new Map();
+    partsCache.set(doc, perDoc);
   }
+  const hit = perDoc.get(key);
+  if (hit) return hit;
+  let parts: ExtractedPart[];
+  try {
+    parts = extractNestableParts(doc, ids, { excludeNonCuttingLayers: true }).parts;
+  } catch {
+    parts = [];
+  }
+  if (perDoc.size > 8) perDoc.clear();
+  perDoc.set(key, parts);
+  return parts;
 }
 
 function largest(parts: readonly ExtractedPart[]): ExtractedPart | null {
   return parts.reduce<ExtractedPart | null>((acc, p) => (acc === null || p.grossArea > acc.grossArea ? p : acc), null);
 }
 
-function entitySegs(e: CadEntity, doc: CadDocument): Seg[] {
+/**
+ * Single-line strokes of a TEXT / MTEXT entity (curve primitives have none), drawn with its stroke-font style
+ * (simplex otherwise). Used so existing text shows in previews and is avoided as an obstacle.
+ */
+export function textEntityStrokes(e: CadEntity, doc: CadDocument): Point2D[][] {
+  if (e.type !== 'text' && e.type !== 'mtext') return [];
+  const style = e.styleName ? doc.textStyles?.find((st) => st.name.toUpperCase() === e.styleName!.toUpperCase()) : undefined;
+  const font: StrokeFontFamily = style?.strokeFont && style.strokeFont !== 'none' ? style.strokeFont : 'simplex';
+  const lines =
+    e.type === 'mtext'
+      ? e.text
+          .replace(/\\P/g, '\n')
+          .replace(/\\[A-Za-z][^;\\]*;/g, '')
+          .replace(/[{}]/g, '')
+          .split('\n')
+      : [e.text];
+  const out: Point2D[][] = [];
+  const spacing = e.type === 'mtext' ? e.height * 1.6 * (e.lineSpacing || 1) : 0;
+  lines.forEach((line, i) => {
+    if (!line) return;
+    const off = i * spacing;
+    const pos = pt(e.position.x + Math.sin(e.rotation) * off, e.position.y - Math.cos(e.rotation) * off);
+    const align = e.type === 'text' && (e.align === 'center' || e.align === 'right') ? e.align : 'left';
+    const wf = e.type === 'text' && e.widthFactor ? e.widthFactor : 1;
+    for (const st of layoutStrokeTextSegments(line, pos, e.height, e.rotation, font, wf, align)) out.push(st);
+  });
+  return out;
+}
+
+function entitySegs(e: CadEntity, doc: CadDocument, tol = 0): Seg[] {
+  const hit = segsCache.get(e);
+  if (hit && hit.tol === tol && hit.doc === doc) return hit.segs;
   const out: Seg[] = [];
+  if (e.type === 'text' || e.type === 'mtext') {
+    for (const st of textEntityStrokes(e, doc)) for (let i = 1; i < st.length; i++) out.push({ ax: st[i - 1].x, ay: st[i - 1].y, bx: st[i].x, by: st[i].y });
+    segsCache.set(e, { tol, doc, segs: out });
+    return out;
+  }
   let prims: CurvePrimitive[] = [];
   try {
     prims = entityToPrimitives(e, doc);
   } catch {
     prims = [];
   }
-  for (const p of prims) primitiveSegs(p, out);
+  for (const p of prims) primitiveSegs(p, out, tol);
+  segsCache.set(e, { tol, doc, segs: out });
   return out;
+}
+
+/** Objects this tool writes itself (TEXT, or open polylines in exploded mode) — the only ones "replace" may remove. */
+function isEngraveOutputType(e: CadEntity): boolean {
+  return e.type === 'text' || e.type === 'mtext' || (e.type === 'polyline' && !(e as PolylineEntity).closed);
 }
 
 /** A representative point of an entity (text anchor or bbox centre of its geometry). */
@@ -628,13 +695,12 @@ function buildRegion(
     best = under.reduce<ExtractedPart | null>((acc, p) => (acc === null || p.grossArea < acc.grossArea ? p : acc), null) ?? largest(parts);
   } else best = largest(parts);
 
-  // Layer conflict: the biggest closed contour of the drawing lives on the engraving layer.
+  // Layer conflict: any closed cut contour (outer OR hole) uses the engraving layer — the machine would engrave
+  // (or replace would delete) cut geometry. Lines/arcs on that layer that form no closed loop are kept as obstacles.
   let layerConflict = false;
-  if (engr.some((e) => e.type !== 'text' && e.type !== 'mtext')) {
-    const all = largest(safeParts(doc, visible.map((e) => e.id)));
-    if (all && isEngraveEntity({ layer: all.layer } as CadEntity, profile.layer) && (!best || all.grossArea > best.grossArea)) {
-      layerConflict = true;
-    }
+  const engrOther = new Set(engr.filter((e) => !isEngraveOutputType(e)).map((e) => e.id));
+  if (engrOther.size > 0) {
+    layerConflict = safeParts(doc, visible.map((e) => e.id)).some((p) => p.sourceEntityIds.some((id) => engrOther.has(id)));
   }
 
   const segs: Seg[] = [];
@@ -642,7 +708,6 @@ function buildRegion(
   let minY = Infinity;
   let maxX = -Infinity;
   let maxY = -Infinity;
-  const used = new Set<string>();
   const holes: Point2D[][] = [];
   let longEdgeDeg: number | null = null;
   if (best) {
@@ -657,7 +722,6 @@ function buildRegion(
       ringSegs(h.polygon, segs);
       holes.push(h.polygon);
     }
-    for (const id of best.sourceEntityIds) used.add(id);
     let longest = 0;
     const ring = best.outerPolygon;
     for (let i = 0; i < ring.length; i++) {
@@ -678,15 +742,18 @@ function buildRegion(
   const removeIds: string[] = [];
   if (profile.replaceExisting && !layerConflict) {
     for (const e of engr) {
+      if (!isEngraveOutputType(e)) continue; // never delete cut-like geometry
       const a = entityAnchor(e, doc);
       if (!outer || (a && pointInRing(a.x, a.y, outer))) removeIds.push(e.id);
     }
   }
   const removing = new Set(removeIds);
-  // Everything else inside the part (other parts, open lines, bend lines, kept engraving) is an obstacle too.
+  // The part's own curves (sampled to 0.02 mm, so round holes are measured exactly) and everything else
+  // (other parts, open lines, bend lines, kept engraving) are obstacles.
+  const tol = mmToDocUnits(doc, 0.02);
   for (const e of visible) {
-    if (used.has(e.id) || removing.has(e.id)) continue;
-    for (const g of entitySegs(e, doc)) segs.push(g);
+    if (removing.has(e.id)) continue;
+    for (const g of entitySegs(e, doc, tol)) segs.push(g);
   }
   if (!best) {
     for (const g of segs) {
@@ -882,8 +949,17 @@ export function planEngraving(
   const subRes = renderEngraveTemplateDetailed(profile.subTemplate, ctx);
   const text = normalizeEngraveText((input.textOverride ?? mainRes.text).trim(), profile.font);
   const subText = normalizeEngraveText((input.subTextOverride ?? subRes.text).trim(), profile.font);
-  if (input.textOverride === undefined) warnings.push(...mainRes.errors);
-  if (input.subTextOverride === undefined) warnings.push(...subRes.errors);
+  const templateErrors = [
+    ...(input.textOverride === undefined ? mainRes.errors : []),
+    ...(input.subTextOverride === undefined ? subRes.errors : []),
+  ];
+  if (templateErrors.length) warnings.push(`Template error: ${templateErrors.join('; ')} — fix the template or type the text for this file.`);
+  const destLayer = doc.layers.find((l) => l.name.toUpperCase() === profile.layer.toUpperCase());
+  if (destLayer && (!destLayer.visible || destLayer.frozen)) {
+    warnings.push(
+      `Engraving layer "${destLayer.name}" is ${destLayer.frozen ? 'frozen' : 'turned off'} in this drawing, so the text will not show (and may be skipped by the machine). Turn it on in Layer Properties or pick another layer.`,
+    );
+  }
   const bad = findUnsupportedEngraveChars(`${text}${subText}`, profile.font);
 
   const region = buildRegion(doc, profile, input.entityIds, input.manual?.center);
@@ -944,7 +1020,8 @@ export function planEngraving(
     const tf = (p: Point2D) => pt(cx + p.x * c - p.y * s, cy + p.x * s + p.y * c);
     let st = status;
     if ((st === 'ok' || st === 'scaled' || st === 'manual') && tooWide) st = 'no-fit';
-    if (bad.length && st !== 'no-contour') {
+    if (templateErrors.length) st = 'template-error';
+    else if (bad.length) {
       warnings.push(`Font "${profile.font}" cannot draw: ${bad.join(' ')} — edit the text (these characters would be missing on the part).`);
       st = 'unsupported';
     }
@@ -993,19 +1070,20 @@ export function planEngraving(
 
   if (input.manual) {
     const { center, rotationDeg: rotDeg } = input.manual;
-    const startH = input.manual.height && input.manual.height > 0 ? Math.max(minH, Math.min(input.manual.height, prefH * 4)) : prefH;
+    const startH = input.manual.height && input.manual.height > 0 ? Math.max(minH, Math.min(input.manual.height, prefH)) : prefH;
     let { h, layout } = widthLimited(startH);
     wideWarning();
     const rad = (rotDeg * Math.PI) / 180;
     const inside = insideMaterial(region, center.x, center.y);
     let clr = blockClearance(region, center.x, center.y, layout.width / 2, layout.height / 2, rad, -Infinity);
     // Shrink at the fixed spot (never below the minimum height) until the margin is respected.
-    for (let i = 0; inside && region.outer && clr < margin - 1e-9 && h > minH + 1e-9 && i < 40; i++) {
+    for (let i = 0; inside && clr < margin - 1e-9 && h > minH + 1e-9 && i < 40; i++) {
       h = Math.max(minH, h * 0.88);
       layout = layoutAt(h);
       clr = blockClearance(region, center.x, center.y, layout.width / 2, layout.height / 2, rad, -Infinity);
     }
-    const ok = inside && (!region.outer || clr >= margin - 1e-9);
+    // The margin applies to every edge/hole/line, also when the drawing has no closed contour.
+    const ok = inside && clr >= margin - 1e-9;
     if (!ok) {
       warnings.push(
         inside
@@ -1057,7 +1135,7 @@ export function planEngraving(
   }
   const lb = searchLeastBad(region, layout.width / 2, layout.height / 2, rotations);
   warnings.push(
-    `Text does not fit inside the part even at the minimum height ${fmtLen(minH, units)} with a ${fmtLen(margin, units)} margin. Shorten the text, lower the minimum height or margin, or move it on the canvas.`,
+    `Text does not fit inside the part even at the minimum height ${fmtLen(minH, units)} with a ${fmtLen(margin, units)} margin. Shorten the text, lower the minimum height or margin, or drag it to a free spot in the After view.`,
   );
   if (!lb) {
     return finish('no-fit', (region.bbox.minX + region.bbox.maxX) / 2, (region.bbox.minY + region.bbox.maxY) / 2, rotations[0], h, layout, -1);

@@ -67,6 +67,8 @@ time and yields to the UI between files).
   while the user places something on the canvas; the host shows it again afterwards.
 - `renderPreview(item, side, api)` and `renderDetails(item, api)` receive `api.setFields(patch)` so an operation
   can store per-file data (e.g. a manual placement dragged in the preview) and re-process the item.
+  `setFields(patch, { quiet: true })` re-processes without marking unsaved edits (refresh, not a user edit);
+  `api.itemCount` is the current number of rows.
 
 ## Test ids (for Suite 08)
 

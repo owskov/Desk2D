@@ -103,16 +103,18 @@ export default {
       await clickRibbonTool(page, /^Engrave Name$/i);
       await page.waitForSelector(studio, { timeout: 5000 });
     };
+    let placed = 0;
+    const placedCount = () => placed;
     const rowCount = () => page.locator(`${studio} [data-testid="bfs-row"]`).count();
     const engraveEnts = async () => (await getActiveDoc(page)).entities.filter((e) => e.layer === LAYER);
     const waitIdle = () =>
       page.waitForFunction(() => !/processing \d+\/\d+/.test(document.querySelector('[data-testid="bfs-summary"]')?.textContent || 'processing 0/1'), null, { timeout: 60000 });
     const setProfile = async () => {
-      await page.locator('[data-testid="eng-layer"]').fill(LAYER);
-      await page.locator('[data-testid="eng-pen"]').fill(String(PEN));
-      await page.locator('[data-testid="eng-height"]').fill('5');
-      await page.locator('[data-testid="eng-minheight"]').fill('2');
-      await page.locator('[data-testid="eng-margin"]').fill('2');
+      // Settings fields commit on Enter / blur (no re-plan per keystroke).
+      for (const [id, v] of [['eng-layer', LAYER], ['eng-pen', String(PEN)], ['eng-height', '5'], ['eng-minheight', '2'], ['eng-margin', '2']]) {
+        await page.locator(`[data-testid="${id}"]`).fill(v);
+        await page.locator(`[data-testid="${id}"]`).press('Enter');
+      }
       await waitRaf(page);
     };
 
@@ -369,6 +371,25 @@ export default {
         return 'all rows re-processed; per-file override kept';
       });
 
+      await recordStep('Engrave Name', 'Drawing row > Place on Canvas > click (batch kept)', 'Confirmed canvas placement returns to the studio with the row updated', async () => {
+        await page.locator(`${studio} [data-testid="bfs-row"]`).first().click({ position: { x: 40, y: 8 } });
+        await page.locator('[data-testid="eng-place-canvas"]').click();
+        await page.waitForFunction(() => window.__DESK2D_TEST__.getStateSummary().activeCommand?.name === 'ENGRAVEPLACE', null, { timeout: 3000 });
+        const vp = await page.locator('[data-testid="cad-viewport"]').boundingBox();
+        await page.mouse.move(vp.x + vp.width / 2 - 20, vp.y + vp.height / 2);
+        await page.mouse.move(vp.x + vp.width / 2, vp.y + vp.height / 2, { steps: 4 });
+        await page.mouse.click(vp.x + vp.width / 2, vp.y + vp.height / 2);
+        await page.waitForSelector(studio, { state: 'visible', timeout: 4000 });
+        placed = (await engraveEnts()).length;
+        assert(placed >= 1, 'the confirmed click must add the engraving');
+        assert((await rowCount()) === files.length + 1, 'batch rows survive the placement');
+        await page.locator(`${studio} [data-testid="bfs-row"]`).first().click({ position: { x: 40, y: 8 } });
+        await page.waitForSelector('[data-testid="eng-already"]', { timeout: 4000 });
+        const note = await page.locator('[data-testid="eng-already"]').innerText();
+        assert(/already has/.test(note), `drawing row must show the placed engraving: ${note}`);
+        return `placed on the canvas, studio came back with ${files.length + 1} rows; drawing row now shows the existing engraving`;
+      });
+
       await recordStep('Engrave Name', 'Footer > Save (ZIP)', 'Nothing written before Save; DXF verified', async () => {
         const dlPromise = page.waitForEvent('download', { timeout: 30000 });
         await page.locator('[data-testid="bfs-save"]').click();
@@ -431,15 +452,18 @@ export default {
         assert((await rowCount()) === files.length + 1, `batch rows must survive the canvas detour, got ${await rowCount()}`);
         const v1 = await page.locator(`[data-testid="bfs-row"][data-file="PART-001_S235_rev-B.dxf"] [data-testid="bfs-edit-text"]`).inputValue();
         assert(v1 === 'ORDER 4711', 'per-file edits survive the canvas detour');
-        assert((await engraveEnts()).length === 0, 'Esc during placement adds nothing');
+        assert((await engraveEnts()).length === placedCount(), 'Esc during placement adds nothing');
         return `studio hidden during ENGRAVEPLACE, Esc brought it back with ${files.length + 1} rows and the edits intact`;
       });
 
       await recordStep('Engrave Name', 'Esc', 'Close studio', async () => {
         await page.keyboard.press('Escape');
         await page.waitForFunction(() => !document.querySelector('[data-testid="batch-file-studio"]'), null, { timeout: 4000 });
-        assert((await engraveEnts()).length === 0, 'Batch Save must not touch the open drawing');
-        return 'Esc closed the saved studio; open drawing untouched';
+        assert((await engraveEnts()).length === placedCount(), 'Batch Save must not touch the open drawing (only the canvas placement is there)');
+        await page.keyboard.press('Control+z');
+        await waitRaf(page);
+        assert((await engraveEnts()).length === 0, 'one Undo removes the canvas placement');
+        return 'Esc closed the saved studio; open drawing only has the canvas placement, Undo removed it';
       });
 
       ctx.assert(guards.telemetry.pageErrors.length === 0 && guards.telemetry.consoleErrors.length === 0, `Console/page errors: ${JSON.stringify([...guards.telemetry.pageErrors, ...guards.telemetry.consoleErrors]).slice(0, 400)}`);
