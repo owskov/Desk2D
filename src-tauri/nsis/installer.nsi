@@ -9,7 +9,7 @@
 ;      acquiring desk2d.lck, then copies via reparse-safe CreateFileW(CREATE_NEW) + FlushFileBuffers
 ;      and atomically swaps uninstall.exe followed by DisplayVersion + desk2d.exe via single atomic
 ;      NTFS MoveFileExW(MOVEFILE_REPLACE_EXISTING=1) so desk2d.exe can never become absent.
-;   3. Cleans up updater backup/staging files (.preupdate, .new, desk2d.lck) under lock on uninstall.
+;   3. Cleans up updater backup/staging/WAL files (.preupdate, .new, .d2dtmp, desk2d.txn, desk2d.lck) under lock on uninstall.
 Target {{installer_target}}
 Unicode {{unicode}}
 ManifestDPIAware true
@@ -533,7 +533,7 @@ Section Install
   ${Else}
     !insertmacro CheckIfAppIsRunning "$INSTDIR\${MAINBINARYNAME}.exe" "${PRODUCTNAME}" Desk2DRollbackAndReleaseLock
 
-    ; Stage to sibling .new files via reparse-safe CreateFileW(CREATE_NEW) + FlushFileBuffers
+    ; Stage to sibling .d2dtmp files via reparse-safe CreateFileW(CREATE_NEW) + FlushFileBuffers
     ; and commit via atomic MoveFileExW so a failed manual repair never removes the live binary.
     Push "$PLUGINSDIR\stage\${MAINBINARYNAME}.exe"
     Push "$INSTDIR\${MAINBINARYNAME}.exe"
@@ -710,10 +710,12 @@ Var DeepLinkCommand
 {{/if}}
 
 Section Uninstall
-  ; Pre-extract runtime plugin DLLs (nsis_tauri_utils.dll, System.dll) into $PLUGINSDIR BEFORE
-  ; acquiring desk2d.lck so no implicit EW_EXTRACTFILE modal dialog can run under lock.
+  ; Pre-extract runtime plugin DLLs (nsis_tauri_utils.dll, UserInfo.dll, System.dll) into $PLUGINSDIR
+  ; BEFORE acquiring desk2d.lck so no implicit EW_EXTRACTFILE modal dialog can run under lock.
   InitPluginsDir
   nsis_tauri_utils::StrReplace "a" "b" "c"
+  Pop $0
+  UserInfo::GetAccountType
   Pop $0
   System::Call 'kernel32::GetCurrentProcessId() i .r0'
 
@@ -772,6 +774,7 @@ Section Uninstall
     Delete "$INSTDIR\uninstall.exe.d2dtmp"
     Delete "$INSTDIR\uninstall.exe.new"
     Delete "$INSTDIR\desk2d.txn"
+    Delete "$INSTDIR\desk2d.txn.d2dtmp"
   ${EndIf}
 
   {{#each resources_ancestors}}

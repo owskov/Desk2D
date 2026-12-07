@@ -567,16 +567,17 @@ fn is_root_rename_or_acl_mask(mask: u32) -> bool {
 }
 
 /// Decides whether startup recovery should restore `uninstall.exe.preupdate` over `uninstall.exe`.
-/// NSIS writes the pre-update SemVer to the write-ahead transaction marker `desk2d.txn` ONLY AFTER
-/// atomically publishing and flushing `uninstall.exe.preupdate`, BEFORE replacing `uninstall.exe`,
-/// and removes `desk2d.txn` ONLY AFTER either the final `desk2d.exe` swap commits or NSIS rollback
-/// restores `uninstall.exe`. Restoring iff `uninstall.exe` is missing OR `desk2d.txn` matches the
-/// currently running `desk2d.exe` version prevents manual repairs, pre-swap crashes, or already-
-/// committed updates from ever overwriting a healthy uninstaller while surviving interrupted rollbacks.
+/// NSIS writes the staged `desk2d.exe.new` NTFS File ID (`"<VOL>:<HI>:<LO>"`) to the write-ahead
+/// transaction marker `desk2d.txn` ONLY AFTER atomically publishing and flushing
+/// `uninstall.exe.preupdate`, BEFORE replacing `uninstall.exe`, and removes `desk2d.txn` ONLY
+/// AFTER `NSIS_HOOK_POSTINSTALL` byte-for-byte verification succeeds or `uninstall.exe` rollback
+/// completes. Because every newly created `desk2d.exe.new` receives a distinct NTFS File ID,
+/// comparing `live_main_file_id` against `txn_committed_file_id` distinguishes pre-swap / rolled-
+/// back states from committed swaps even on equal-version `/UPDATE` retries or stale `DisplayVersion`.
 #[cfg_attr(not(windows), allow(dead_code))]
 fn should_restore_uninst_backup(
-    txn_prev_version: Option<&str>,
-    running_version: &str,
+    txn_committed_file_id: Option<&str>,
+    live_main_file_id: Option<&str>,
     uninst_exists: bool,
     uninst_pre_exists: bool,
 ) -> bool {
@@ -586,10 +587,10 @@ fn should_restore_uninst_backup(
     if !uninst_exists {
         return true;
     }
-    txn_prev_version
+    txn_committed_file_id
         .map(str::trim)
-        .filter(|v| !v.is_empty())
-        .map(|prev| prev == running_version)
+        .filter(|id| !id.is_empty())
+        .map(|committed| live_main_file_id != Some(committed))
         .unwrap_or(false)
 }
 
@@ -790,6 +791,19 @@ mod win_assoc {
             lp_existing_file_name: *const u16,
             lp_new_file_name: *const u16,
             dw_flags: DWORD,
+        ) -> i32;
+        fn CreateFileW(
+            lp_file_name: *const u16,
+            dw_desired_access: DWORD,
+            dw_share_mode: DWORD,
+            lp_security_attributes: *const core::ffi::c_void,
+            dw_creation_disposition: DWORD,
+            dw_flags_and_attributes: DWORD,
+            h_template_file: isize,
+        ) -> isize;
+        fn GetFileInformationByHandle(
+            h_file: isize,
+            lp_file_information: *mut core::ffi::c_void,
         ) -> i32;
         fn LocalFree(h_mem: *mut core::ffi::c_void) -> *mut core::ffi::c_void;
     }
@@ -1472,15 +1486,90 @@ mod win_assoc {
         all_ok
     }
 
+    /// Reads the canonical NTFS Volume Serial + 64-bit File ID (`"<VOL8HEX>:<HI8HEX>:<LO8HEX>"`)
+    /// matching NSIS `Desk2DGetFileId`.
+    fn get_ntfs_file_id(path: &std::path::Path) -> Option<String> {
+        const FILE_READ_ATTRIBUTES: DWORD = 0x0080;
+        const FILE_SHARE_ALL: DWORD = 7;
+        const OPEN_EXISTING: DWORD = 3;
+        const FILE_FLAG_OPEN_REPARSE_POINT: DWORD = 0x0020_0000;
+        const INVALID_HANDLE_VALUE: isize = -1;
+
+        #[repr(C)]
+        struct ByHandleFileInformation {
+            dw_file_attributes: DWORD,
+            ft_creation_low: DWORD,
+            ft_creation_high: DWORD,
+            ft_last_access_low: DWORD,
+            ft_last_access_high: DWORD,
+            ft_last_write_low: DWORD,
+            ft_last_write_high: DWORD,
+            dw_volume_serial_number: DWORD,
+            n_file_size_high: DWORD,
+            n_file_size_low: DWORD,
+            n_number_of_links: DWORD,
+            n_file_index_high: DWORD,
+            n_file_index_low: DWORD,
+        }
+
+        let path_w = path_to_wide(path);
+        let h = unsafe {
+            CreateFileW(
+                path_w.as_ptr(),
+                FILE_READ_ATTRIBUTES,
+                FILE_SHARE_ALL,
+                ptr::null(),
+                OPEN_EXISTING,
+                FILE_FLAG_OPEN_REPARSE_POINT,
+                0,
+            )
+        };
+        if h == INVALID_HANDLE_VALUE || h == 0 {
+            return None;
+        }
+        let mut info = ByHandleFileInformation {
+            dw_file_attributes: 0,
+            ft_creation_low: 0,
+            ft_creation_high: 0,
+            ft_last_access_low: 0,
+            ft_last_access_high: 0,
+            ft_last_write_low: 0,
+            ft_last_write_high: 0,
+            dw_volume_serial_number: 0,
+            n_file_size_high: 0,
+            n_file_size_low: 0,
+            n_number_of_links: 0,
+            n_file_index_high: 0,
+            n_file_index_low: 0,
+        };
+        let ok = unsafe {
+            GetFileInformationByHandle(
+                h,
+                (&mut info as *mut ByHandleFileInformation) as *mut core::ffi::c_void,
+            )
+        };
+        unsafe {
+            CloseHandle(h);
+        }
+        if ok == 0 {
+            return None;
+        }
+        Some(format!(
+            "{:08X}:{:08X}:{:08X}",
+            info.dw_volume_serial_number, info.n_file_index_high, info.n_file_index_low
+        ))
+    }
+
     /// Best-effort startup recovery serialized via the shared `desk2d.lck` (only acquires the
     /// lock when a leftover lock, WAL marker `desk2d.txn`, `.new`, `.d2dtmp`, or `.preupdate` file
     /// is present; silently skips when unelevated in Program Files or when an installer holds
     /// `desk2d.lck` with `share_mode(0)`):
-    /// 1. Uses `should_restore_uninst_backup` against the write-ahead transaction marker
-    ///    `desk2d.txn` (written with the pre-update SemVer) so `uninstall.exe.preupdate` is
-    ///    restored iff `uninstall.exe` is missing OR `desk2d.txn` matches `running_ver`.
-    /// 2. Reconciles the matching Uninstall `DisplayVersion` registry value back to `running_ver`.
-    /// 3. Only after both steps succeed, removes `desk2d.txn`, `.new`, `.preupdate`, and `.d2dtmp`.
+    /// 1. Reads `desk2d.txn` fail-closed (preserves all artifacts on any non-NotFound read error)
+    ///    and compares its recorded `desk2d.exe.new` NTFS File ID against live `desk2d.exe`.
+    /// 2. Restores `uninstall.exe.preupdate` iff `uninstall.exe` is missing OR `desk2d.txn` is
+    ///    present and live `desk2d.exe` does NOT match the committed File ID.
+    /// 3. Reconciles the matching Uninstall `DisplayVersion` registry value back to `running_ver`.
+    /// 4. Only after both steps succeed, removes `desk2d.txn`, `.new`, `.preupdate`, and `.d2dtmp`.
     pub fn reconcile_startup_recovery(dir: &std::path::Path, running_ver: &str) {
         use std::os::windows::fs::OpenOptionsExt;
         // FILE_FLAG_DELETE_ON_CLOSE (0x0400_0000) | FILE_FLAG_OPEN_REPARSE_POINT (0x0020_0000) |
@@ -1493,6 +1582,7 @@ mod win_assoc {
         let uninst_pre = dir.join("uninstall.exe.preupdate");
         let uninst_pre_tmp = dir.join("uninstall.exe.preupdate.d2dtmp");
         let uninst_tmp = dir.join("uninstall.exe.d2dtmp");
+        let main_exe = dir.join("desk2d.exe");
         let main_new = dir.join("desk2d.exe.new");
         let main_pre = dir.join("desk2d.exe.preupdate");
         let main_pre_tmp = dir.join("desk2d.exe.preupdate.d2dtmp");
@@ -1527,13 +1617,28 @@ mod win_assoc {
             return;
         };
 
-        let txn_prev_ver = std::fs::read_to_string(&txn_file).ok();
-        let uninst_exists = !matches!(uninst.try_exists(), Ok(false));
+        // Fail closed on any non-NotFound read error so transient I/O errors never discard backups.
+        let txn_committed_id = match std::fs::read_to_string(&txn_file) {
+            Ok(s) => Some(s),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
+            Err(_) => return,
+        };
+        let Ok(uninst_exists) = uninst.try_exists() else {
+            return;
+        };
         let uninst_pre_exists = uninst_pre.is_file();
+        let live_main_id = if txn_committed_id.is_some() {
+            match get_ntfs_file_id(&main_exe) {
+                Some(id) => Some(id),
+                None => return,
+            }
+        } else {
+            None
+        };
 
         let uninst_ok = if super::should_restore_uninst_backup(
-            txn_prev_ver.as_deref(),
-            running_ver,
+            txn_committed_id.as_deref(),
+            live_main_id.as_deref(),
             uninst_exists,
             uninst_pre_exists,
         ) {
@@ -3007,17 +3112,39 @@ mod tests {
         assert!(is_root_rename_or_acl_mask(0x4000_0000));  // GENERIC_WRITE
         assert!(is_root_rename_or_acl_mask(0x1000_0000));  // GENERIC_ALL
 
-        // 15. Startup recovery WAL (desk2d.txn) backup-restoration decision matrix:
+        // 15. Startup recovery WAL (desk2d.txn NTFS File ID) backup-restoration decision matrix:
         // a) Interrupted manual repair or pre-WAL crash (no desk2d.txn) + stale .preupdate -> DO NOT overwrite live uninstaller!
-        assert!(!should_restore_uninst_backup(None, "1.0.0-beta.5", true, true));
-        // b) Interrupted /UPDATE (or failed NSIS rollback) with desk2d.txn == running old version -> RESTORE!
-        assert!(should_restore_uninst_backup(Some("1.0.0-beta.5"), "1.0.0-beta.5", true, true));
-        // c) Power loss right after desk2d.exe swap (before Delete desk2d.txn): running NEW version != txn old version -> DO NOT restore!
-        assert!(!should_restore_uninst_backup(Some("1.0.0-beta.5"), "1.0.0-beta.6", true, true));
-        // d) Missing uninstall.exe + .preupdate present -> RESTORE even without desk2d.txn!
-        assert!(should_restore_uninst_backup(None, "1.0.0-beta.5", false, true));
-        // e) No .preupdate present -> cannot restore.
-        assert!(!should_restore_uninst_backup(Some("1.0.0-beta.5"), "1.0.0-beta.5", false, false));
+        assert!(!should_restore_uninst_backup(None, Some("ABCD1234:00000001:00000001"), true, true));
+        // b) Interrupted /UPDATE (before desk2d.exe swap): live File ID (A) != committed File ID (B) -> RESTORE!
+        assert!(should_restore_uninst_backup(
+            Some("ABCD1234:00000001:00000002"),
+            Some("ABCD1234:00000001:00000001"),
+            true,
+            true
+        ));
+        // c) Post-swap verification rollback restored desk2d.exe.preupdate (File ID C != B) while uninst restore failed -> RESTORE!
+        assert!(should_restore_uninst_backup(
+            Some("ABCD1234:00000001:00000002"),
+            Some("ABCD1234:00000001:00000003"),
+            true,
+            true
+        ));
+        // d) Power loss right after desk2d.exe swap (even equal-version retry!): live File ID (B) == committed File ID (B) -> DO NOT restore!
+        assert!(!should_restore_uninst_backup(
+            Some("ABCD1234:00000001:00000002"),
+            Some("ABCD1234:00000001:00000002"),
+            true,
+            true
+        ));
+        // e) Missing uninstall.exe + .preupdate present -> RESTORE even without desk2d.txn!
+        assert!(should_restore_uninst_backup(None, None, false, true));
+        // f) No .preupdate present -> cannot restore.
+        assert!(!should_restore_uninst_backup(
+            Some("ABCD1234:00000001:00000002"),
+            Some("ABCD1234:00000001:00000001"),
+            false,
+            false
+        ));
     }
 
     #[cfg(windows)]
