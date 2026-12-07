@@ -63,6 +63,7 @@ export type ActiveDialog =
   | 'v4Studio'
   | 'v5Studio'
   | 'nesting'
+  | 'laserClean'
   | 'array'
   | 'block'
   | 'insert'

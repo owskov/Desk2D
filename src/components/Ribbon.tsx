@@ -1096,7 +1096,7 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
               </div>
               <div className="ribbon-group-title">CAD & Vector Export</div>
             </div>
-            {(feat('nesting_2d') || feat('cam_nesting')) && (
+            {(feat('nesting_2d') || feat('cam_nesting') || feat('dxf_laser_cleanup')) && (
               <div className="ribbon-group">
                 <div className="ribbon-group-body">
                   {feat('nesting_2d') && (
@@ -1104,6 +1104,9 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
                   )}
                   {feat('cam_nesting') && (
                     <ToolBtn cmd="GCODEOUT" label="CNC / CAM" icon="UNITS" large onClick={() => props.onOpenDialog('v4Studio')} title="CNC / Laser Kerf, Joinery & G-Code Studio (GCODEOUT)" />
+                  )}
+                  {feat('dxf_laser_cleanup') && (
+                    <ToolBtn cmd="LASERCLEAN" label="Laser Clean" icon="LASERCLEAN" large title="DXF Laser Cleanup — strip title block, text, dimensions, bend lines… from one drawing or a batch of files (LASERCLEAN)" />
                   )}
                 </div>
                 <div className="ribbon-group-title">

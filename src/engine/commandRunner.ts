@@ -803,7 +803,8 @@ export interface CommandActionResult {
     | 'attributes'
     | 'v4Studio'
     | 'v5Studio'
-    | 'nesting';
+    | 'nesting'
+    | 'laserClean';
   zoomAction?: 'extents' | 'all' | { window: [Point2D, Point2D] } | { factor: number };
   exportAction?:
     | 'new'

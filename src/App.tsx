@@ -227,6 +227,7 @@ import {
 import { V4StudioDialog, type V4StudioTab } from './components/V4Dialogs';
 import { V5StudioDialog, type V5StudioTab } from './components/V5Dialogs';
 import { NestingDialog } from './components/NestingDialog';
+import { LaserCleanupDialog } from './components/LaserCleanupDialog';
 
 interface BeditTabSession {
   blockName: string;
@@ -5762,23 +5763,23 @@ export const App: React.FC = () => {
       className="cad-app"
       data-theme={theme}
       onDragEnter={(e) => {
-        if (dialog === 'nesting' || !hasFileDragPayload(e.dataTransfer)) return;
+        if ((dialog === 'nesting' || dialog === 'laserClean') || !hasFileDragPayload(e.dataTransfer)) return;
         e.preventDefault();
         fileDragDepthRef.current += 1;
         setIsFileDragActive(true);
       }}
       onDragOver={(e) => {
-        if (dialog === 'nesting' || !hasFileDragPayload(e.dataTransfer)) return;
+        if ((dialog === 'nesting' || dialog === 'laserClean') || !hasFileDragPayload(e.dataTransfer)) return;
         e.preventDefault();
         if (e.dataTransfer) e.dataTransfer.dropEffect = 'copy';
       }}
       onDragLeave={(e) => {
-        if (dialog === 'nesting' || !hasFileDragPayload(e.dataTransfer)) return;
+        if ((dialog === 'nesting' || dialog === 'laserClean') || !hasFileDragPayload(e.dataTransfer)) return;
         fileDragDepthRef.current = Math.max(0, fileDragDepthRef.current - 1);
         if (fileDragDepthRef.current === 0) setIsFileDragActive(false);
       }}
       onDrop={(e) => {
-        if (dialog === 'nesting') return;
+        if ((dialog === 'nesting' || dialog === 'laserClean')) return;
         e.preventDefault();
         fileDragDepthRef.current = 0;
         setIsFileDragActive(false);
@@ -6871,6 +6872,29 @@ export const App: React.FC = () => {
             downloadBlob(new Blob([content], { type: mime }), fileName);
             appendLogs([`Exported "${fileName}".`]);
           }}
+          onClose={() => setDialog(null)}
+        />
+      )}
+      {dialog === 'laserClean' && (
+        <LaserCleanupDialog
+          doc={doc}
+          selectedIds={selectedIds}
+          onApplyDoc={(updater, logMsg) => {
+            commitDocChange(updater, true, {
+              onOutcome: (applied) => {
+                if (applied) {
+                  setSelectedIds(new Set());
+                  appendLogs([logMsg]);
+                  handleZoomExtents();
+                }
+              },
+            });
+          }}
+          onDownload={(blob, fileName) => {
+            downloadBlob(blob, fileName);
+            appendLogs([`Exported "${fileName}".`]);
+          }}
+          onLog={(msg) => appendLogs([msg])}
           onClose={() => setDialog(null)}
         />
       )}
