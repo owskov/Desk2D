@@ -25,7 +25,10 @@ import {
   computePaperSheetTransform,
   screenToPaperMm,
   paperMmToScreen,
+  sheetScaleLabel,
 } from '@core/paperSheet';
+import { parseDwg } from '@dwg/index';
+import { parseDxf } from '@dxf/parser';
 import {
   addDocumentToSheetSet,
   createETransmitPackageWithListing,
@@ -42,10 +45,13 @@ import {
   serializeTemplate,
   serializeTemplateDwt,
   deserializeTemplate,
+  deserializeProject,
+  serializeProject,
 } from '@export/index';
-import { describeDwgVersion, exportDwgExchange, isModernDwgVersion } from '@export/dwgExchange';
+import { describeDwgVersion, exportDwgExchange } from '@export/dwgExchange';
 import { viewportFitBox } from '../libs/renderer/canvasRenderer';
 import { parseDecimalDraft } from '../components/DecimalInput';
+import { parseNumberDraft } from '../components/numberInputModel';
 import { normalizeHexColor } from '../components/ColorHexInput';
 import { resolveSheetsSection } from '../components/SheetsDialog';
 import { resolvePackageMode } from '../components/PackageExportDialog';
@@ -125,6 +131,15 @@ describe('RAPPORT 2.1 / §7.1 — VPLAYER is never a dead end', () => {
     expect(bad.nextState).toBe(start.nextState);
     expect(bad.logs?.[0]).toMatch(/No layer named "NOPE"/);
   });
+
+  it('offers drawing layers before empty defaults and opens the selected viewport panel', () => {
+    const doc = docWithViewports(1);
+    doc.layers = [...doc.layers, { ...doc.layers[0], name: 'FURNITURE' }];
+    doc.entities = [{ id: 'line', type: 'line', layer: 'FURNITURE', color: 'BYLAYER', linetype: 'BYLAYER', lineweight: -1, ltscale: 1, p1: { x: 0, y: 0 }, p2: { x: 10, y: 0 } }];
+    const state = startCommand('VPLAYER', doc, new Set()).nextState!;
+    expect(state.options[0]).toMatchObject({ label: 'Hide FURNITURE' });
+    expect(handleCommandInput(state, 'PANEL', doc, null, 1).dialogTab).toBe('vp-layers:vp1');
+  });
 });
 
 describe('RAPPORT 2.2 / §7.4 — View › Layer States opens the Layer States tab', () => {
@@ -139,18 +154,13 @@ describe('RAPPORT 2.2 / §7.4 — View › Layer States opens the Layer States t
 });
 
 describe('RAPPORT 2.3 — pen weights below 1 mm can be typed', () => {
-  // The CTB/STB pen-weight inputs are migrated to the shared <NumberInput> on `fix/annotate-gdt-preview-ux`
-  // (same lines), so the field itself is not fixed twice here. This test activates once that branch lands.
-  const modelModules = import.meta.glob('../components/numberInputModel.ts', { eager: true }) as Record<string, Record<string, unknown>>;
-  const model = Object.values(modelModules)[0] as { parseNumberDraft?: (s: string) => number | null } | undefined;
-  it.skipIf(!model?.parseNumberDraft)('shared NumberInput keeps "0" → "0." → "0.5" as 0.5 (dependency: fix/annotate-gdt-preview-ux)', () => {
-    const parse = model!.parseNumberDraft!;
-    expect(parse('0.5')).toBe(0.5);
-    expect(parse('0,5')).toBe(0.5);
-    expect(parse('0.')).toBeNull();
+  it('shared NumberInput keeps "0" → "0." → "0.5" as 0.5', () => {
+    expect(parseNumberDraft('0.5')).toBe(0.5);
+    expect(parseNumberDraft('0,5')).toBe(0.5);
+    expect(parseNumberDraft('0.')).toBeNull();
     const v3Source = import.meta.glob('../components/V3Dialogs.tsx', { eager: true, query: '?raw', import: 'default' }) as Record<string, string>;
     const src = Object.values(v3Source)[0] ?? '';
-    const penLines = src.split('\n').filter((l) => l.includes('Plot Pen Weight (mm)'));
+    const penLines = src.split('\n').filter((l) => l.includes('Pen width on paper (mm)'));
     expect(penLines.length).toBe(2);
     for (const l of penLines) expect(l).toContain('<NumberInput');
   });
@@ -605,12 +615,14 @@ describe('Council R4 — Sheet Set load and rename', () => {
 });
 
 describe('RAPPORT 2.6 — TEMPLATE writes a real .dwt', () => {
-  it('.dwt is a binary DWG (AC10xx header) from the shared writer, with no model geometry', () => {
-    const d = createBlankDocument('Anneks', 'mm');
+  it('.dwt is an R2000 binary template with sheets and viewports and no model geometry', async () => {
+    const d = docWithViewports(1);
     d.entities = [{ ...(d.entities[0] ?? {}), id: 'l1', type: 'line', layer: '0', color: 'BYLAYER', linetype: 'BYLAYER', lineweight: -1, p1: { x: 0, y: 0 }, p2: { x: 10, y: 0 } } as never];
     const bytes = serializeTemplateDwt(d);
-    expect(readDwgVersionMagic(bytes)).toMatch(/^AC10\d\d$/);
-    expect(new TextDecoder().decode(bytes.slice(0, 64))).not.toContain('{');
+    expect(readDwgVersionMagic(bytes)).toBe('AC1015');
+    const { doc } = await parseDwg(bytes, 'Template.dwt');
+    expect(doc?.entities).toHaveLength(0);
+    expect(doc?.layouts.find((layout) => layout.name === 'A3 Oversigt')?.viewports?.[0]).toMatchObject({ scale: 50, width: 150 });
   });
 
   it('the Desk2D .f2dt template uses the Desk2D format id and still reads legacy JSON templates', () => {
@@ -624,11 +636,12 @@ describe('RAPPORT 2.6 — TEMPLATE writes a real .dwt', () => {
 });
 
 describe('RAPPORT 2.7 — DWGOUTMODERN uses the shared DWG writer and reports the real version', () => {
-  const d = createBlankDocument('Anneks', 'mm');
+  const d = docWithViewports(1);
   const out = exportDwgExchange(d, { includeDxf: true });
 
   it('reports exactly the version in the written DWG header and adds an AC1015 DXF', () => {
     const header = new TextDecoder().decode(out.dwgBytes.slice(0, 6));
+    expect(out.dwgVersion).toBe('AC1015');
     expect(out.dwgVersion).toBe(header);
     expect(out.dxfVersion).toBe('AC1015');
     expect(out.dxfText).toContain('AC1015');
@@ -642,13 +655,52 @@ describe('RAPPORT 2.7 — DWGOUTMODERN uses the shared DWG writer and reports th
     expect(resolvePackageMode(res.dialogTab)).toBe('dwg');
   });
 
-  // Activates automatically when the shared writer upgrade (fix/blocks-xref-preview-ux) lands.
-  it.skipIf(!isModernDwgVersion(out.dwgVersion))('writes a modern DWG (AC1015 or newer) — dependency: fix/blocks-xref-preview-ux', () => {
-    expect(isModernDwgVersion(out.dwgVersion)).toBe(true);
+  it('writes Desk2D layout metadata in DXF and still reads legacy metadata', () => {
+    expect(out.dxfText).toContain('DESK2D_LAYOUTS_B64:');
+    expect(out.dxfText).not.toContain('FREE2DCAD_LAYOUTS');
+    const legacy = out.dxfText!.replace('DESK2D_LAYOUTS_B64:', 'FREE2DCAD_LAYOUTS_B64:');
+    expect(parseDxf(legacy).layouts[0].viewports?.[0]).toMatchObject({ scale: 50, width: 150 });
+  });
+
+  it('reopens the exchange DWG in Desk2D and writes native viewports in the companion DXF', async () => {
+    const reopenedDwg = await parseDwg(out.dwgBytes, 'Exchange.dwg');
+    expect(reopenedDwg.doc?.layouts.find((layout) => layout.name === 'A3 Oversigt')?.viewports?.[0]).toMatchObject({ scale: 50, width: 150 });
+    const nativeDxf = out.dxfText!.replace(/^\s*999\r?\nDESK2D_LAYOUTS_B64:[^\r\n]*\r?\n/m, '');
+    expect(nativeDxf).not.toContain('DESK2D_LAYOUTS_B64:');
+    expect(parseDxf(nativeDxf).layouts.find((layout) => layout.name === 'A3 Oversigt')?.viewports?.[0]).toMatchObject({ scale: 50, width: 150 });
+  });
+});
+
+describe('control film round 2 — model-only imports and sheet scales', () => {
+  it('keeps a model-only DXF free of persistent sheets and gives the sheet set one live model page', () => {
+    const dxf = '0\nSECTION\n2\nENTITIES\n0\nLINE\n8\n0\n10\n0\n20\n0\n11\n10\n21\n10\n0\nENDSEC\n0\nEOF\n';
+    const doc = parseDxf(dxf, 'Detail.dxf');
+    expect(doc.layouts).toEqual([]);
+    expect(deserializeProject(serializeProject(doc)).layouts).toEqual([]);
+    const set = createSheetSetProject('Plans', [{ fileName: 'Detail.dxf', doc }]);
+    const updated = { ...doc, name: 'Detail new' };
+    refreshSheetSetDocument(set, 'Detail new.dxf', updated, doc);
+    expect(set.sheets).toHaveLength(1);
+    expect(set.sheets[0]).toMatchObject({ layoutName: 'Model', sheetTitle: 'Detail new' });
+  });
+
+  it('uses the same title-block value for fit, a uniform scale and mixed viewports', () => {
+    const [layout] = docWithViewports(2).layouts;
+    expect(sheetScaleLabel({ ...layout, viewports: [] })).toBe('FIT');
+    expect(sheetScaleLabel(layout)).toBe('1:50');
+    expect(sheetScaleLabel({ ...layout, viewports: [vp('fit', { scale: 0 }), vp('fixed')] })).toBe('AS SHOWN');
   });
 });
 
 describe('RAPPORT 2.8 / §7.2 / §7.3 — Index Table is placed on the canvas', () => {
+  it('converts the chosen paper height and scale to model units in mm and inches', () => {
+    const drawing = createBlankDocument('Anneks', 'mm');
+    const imperial = createBlankDocument('Annex', 'in');
+    const set = createSheetSetProject('Plans');
+    const print = { scale: 50, textHeightMm: 2.5 };
+    expect(generateSheetSetTocTable(drawing, set, { x: 0, y: 0 }, print).textHeight).toBe(125);
+    expect(generateSheetSetTocTable(imperial, set, { x: 0, y: 0 }, print).textHeight * 25.4).toBeCloseTo(125);
+  });
   it('follows the cursor as a ghost and lands exactly where the user clicks', () => {
     const doc = createBlankDocument('Anneks', 'mm');
     const table = {

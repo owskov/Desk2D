@@ -44,6 +44,7 @@ import {
   tUi,
   updateAssociativeArray,
 } from '@core/index';
+import { paperLayoutsForPublishing } from '@core/paperSheet';
 import type { AssociativeArrayMeta } from '@core/index';
 import { evaluateTableFormulas, HostHistoryState, parseCsvToTableData, UndoControlMode } from '@scripting/index';
 import type { InteractiveConstraintPickSpec } from '@parametric/index';
@@ -543,7 +544,7 @@ const PlotModal: React.FC<{
   onExportPdf: (l: LayoutConfig) => void;
 }> = ({ doc, initialTiled = false, onClose, onSaveLayout, onExportPdf }) => {
   const initial =
-    doc.layouts.find((l) => l.id === doc.activeSpace) ?? doc.layouts[0];
+    doc.layouts.find((l) => l.id === doc.activeSpace) ?? paperLayoutsForPublishing(doc)[0];
   const [cfg, setCfg] = useState<LayoutConfig>({
     ...initial,
     includeLayers: initial.includeLayers ?? false,
@@ -673,9 +674,9 @@ const PlotModal: React.FC<{
       </div>
       <div className="modal-footer">
         <button type="button" className="btn-secondary" data-commit="" onClick={() => { onSaveLayout(cfg); onClose(); }}>
-          Update Layout Sheet
+          {doc.layouts.length ? 'Update Layout Sheet' : 'Add Layout Sheet'}
         </button>
-        <button type="button" className="btn-primary" onClick={() => { onSaveLayout(cfg); onExportPdf(cfg); onClose(); }}>
+        <button type="button" className="btn-primary" onClick={() => { if (doc.layouts.length) onSaveLayout(cfg); onExportPdf(cfg); onClose(); }}>
           {cfg.tiledPrint ? 'Download Tiled PDF' : 'Download Vector PDF'}
         </button>
       </div>

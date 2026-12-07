@@ -1079,7 +1079,7 @@ export function deserializeProject(jsonText: string, fallbackName = 'Opened_Draw
         ...(rawOsnapModes as Partial<CadDocument['settings']['osnapModes']>),
       },
     },
-    layouts: Array.isArray(src.layouts) && src.layouts.length > 0 ? (src.layouts as CadDocument['layouts']) : createDefaultLayouts(),
+    layouts: Array.isArray(src.layouts) ? (src.layouts as CadDocument['layouts']) : createDefaultLayouts(),
     ucs: rawUcs,
     namedViews: Array.isArray(src.namedViews) ? (src.namedViews as CadDocument['namedViews']) : [],
     customProperties: isPlainObject(src.customProperties)

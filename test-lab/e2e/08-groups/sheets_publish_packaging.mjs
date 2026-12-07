@@ -2,6 +2,7 @@
 // Test cases follow the group's internal review checklist (§6) and AGENTS.md §7 (README.md here).
 // Also covers ISOPLANE / VPORTS, which moved from this group to `view_drafting_aids` on the same branch.
 import fs from 'node:fs';
+import path from 'node:path';
 
 const GROUP_COMMANDS = [
   'LAYOUT', 'MVIEW', 'PAGESETUP', 'PUBLISH', 'SHEETSET', 'PLOTSTYLE', 'ETRANSMIT', 'TEMPLATE',
@@ -14,8 +15,16 @@ export default {
   commands: GROUP_COMMANDS,
   async run(ctx) {
     const { assert, submitCli, recordStep, getActiveDoc, clickRibbonTab, waitRaf, worldToPagePoint } = ctx;
-    const { page, context, guards } = await ctx.openWorkflowPage();
-    const xfails = [];
+    const width = Number(process.env.DESK2D_SHEETS_REVIEW_WIDTH) || 1440;
+    const evidenceDir = process.env.DESK2D_SHEETS_EVIDENCE_DIR;
+    const { page, context, guards } = await ctx.openWorkflowPage({ viewport: { width, height: width === 1280 ? 720 : 900 } });
+    page.setDefaultTimeout(7500);
+    const capture = async (label) => {
+      if (!evidenceDir) return;
+      const directory = path.join(evidenceDir, String(width));
+      fs.mkdirSync(directory, { recursive: true });
+      await page.screenshot({ path: path.join(directory, `${label}.png`) });
+    };
 
     const ribbonBtn = (cmd) => page.locator(`.cad-ribbon-strip [data-ribbon-cmd="${cmd}"]`).first();
     const clickCmd = async (tab, cmd) => {
@@ -24,6 +33,7 @@ export default {
       await btn.waitFor({ state: 'visible', timeout: 4000 });
       await btn.click();
       await waitRaf(page);
+      await capture(cmd);
     };
     const summary = () => page.evaluate(() => window.__DESK2D_TEST__.getStateSummary());
     const activeCmd = async () => (await summary()).activeCommand?.name ?? null;
@@ -55,6 +65,20 @@ export default {
       return Promise.all(got.map(async (d) => ({ name: d.suggestedFilename(), bytes: fs.readFileSync(await d.path()) })));
     };
     const vpCenterScreen = (rect) => ({ x: (rect.a.x + rect.b.x) / 2, y: (rect.a.y + rect.b.y) / 2 });
+    const redViewportPixels = (rects) => page.getByTestId('cad-scene-canvas').evaluate((canvas, bounds) => {
+      const box = canvas.getBoundingClientRect();
+      const sx = canvas.width / box.width;
+      const sy = canvas.height / box.height;
+      const painter = canvas.getContext('2d');
+      return bounds.map(({ a, b }) => {
+        const pixels = painter.getImageData((a.x - box.x) * sx, (a.y - box.y) * sy, (b.x - a.x) * sx, (b.y - a.y) * sy).data;
+        let red = 0;
+        for (let i = 0; i < pixels.length; i += 4) {
+          if (pixels[i] > 170 && pixels[i] - pixels[i + 1] > 75 && pixels[i] - pixels[i + 2] > 75) red++;
+        }
+        return red;
+      });
+    }, rects);
 
     try {
       await ctx.startBlankViaRibbon(page);
@@ -62,31 +86,45 @@ export default {
       await submitCli(page, '-LAYER');
       await submitCli(page, 'M');
       await submitCli(page, 'FURNITURE');
+      await submitCli(page, 'C');
+      await submitCli(page, '#ff3b30');
+      await submitCli(page, 'FURNITURE');
       await submitCli(page, '');
       await submitCli(page, 'RECTANG');
       await submitCli(page, '0,0');
       await submitCli(page, '200,120');
+      await submitCli(page, '-LAYER');
+      await submitCli(page, 'M');
+      await submitCli(page, 'WINDOWS');
+      await submitCli(page, '');
+      await submitCli(page, 'RECTANG');
+      await submitCli(page, '40,30');
+      await submitCli(page, '100,85');
       await waitRaf(page);
 
       // 1. Ribbon reachability + layout
-      await recordStep('Every group command has a Ribbon button; group titles stay inside the strip', 'Ribbon › Output / View', 'L1 Reachability', async () => {
+      await recordStep('Every command in this section and its group title fit the Ribbon', 'Ribbon › Output / View', 'L1 Reachability', async () => {
         const where = { output: ['LAYOUT', 'MVIEW', 'PAGESETUP', 'VPLAYER', 'PUBLISH', 'SHEETSET', 'PLOTSTYLE', 'ETRANSMIT', 'TEMPLATE', 'SAVEGIT', 'DWGOUTMODERN'], view: ['LAYERSTATE', 'ISOPLANE', 'VPORTS'] };
         for (const [tab, cmds] of Object.entries(where)) {
           await clickRibbonTab(page, tab === 'output' ? 'Output' : 'View');
           for (const cmd of cmds) assert((await ribbonBtn(cmd).count()) === 1 && (await ribbonBtn(cmd).isVisible()), `No visible Ribbon button for ${cmd} on ${tab}`);
-          const bad = await page.evaluate(() => {
+          // Suite 07 covers the whole Ribbon, including groups maintained by other features.
+          const bad = await page.evaluate((cmds) => {
             const strip = document.querySelector('.cad-ribbon-strip');
             const sb = strip.getBoundingClientRect();
-            return [...strip.querySelectorAll('.ribbon-group-title')]
+            const buttons = [...strip.querySelectorAll('[data-ribbon-cmd]')].filter((el) => cmds.includes(el.dataset.ribbonCmd));
+            const titles = buttons.map((el) => el.closest('.ribbon-group')?.querySelector('.ribbon-group-title')).filter(Boolean);
+            return [...new Set([...buttons, ...titles])]
               .filter((el) => {
                 const r = el.getBoundingClientRect();
                 return r.height === 0 || r.bottom > sb.bottom + 1 || r.right > window.innerWidth;
               })
               .map((el) => (el.textContent || '').trim());
-          });
-          assert(bad.length === 0, `Group titles clipped on ${tab}: ${bad.join(', ')}`);
+          }, cmds);
+          await capture(`ribbon-${tab}`);
+          assert(bad.length === 0, `Group controls clipped on ${tab}: ${bad.join(', ')}`);
         }
-        return `${GROUP_COMMANDS.length} commands reachable; all group titles visible`;
+        return `${GROUP_COMMANDS.length} commands reachable; this section’s group titles visible`;
       });
 
       // 2. MVIEW: verb-first from Model Space, Esc leaves no trace
@@ -118,6 +156,7 @@ export default {
           const label = (await page.locator('[data-testid="mview-ghost"] text').first().textContent()) || '';
           const m = label.match(/(\d+)\s*×\s*(\d+)\s*mm/);
           assert(m, `Ghost shows no size readout: "${label}"`);
+          await capture('MVIEW-ghost');
           await page.mouse.click(r.b.x, r.b.y);
           await waitRaf(page);
           const { layout } = await activeLayout();
@@ -160,15 +199,28 @@ export default {
         await page.mouse.click(c.x, c.y);
         await waitRaf(page);
         assert((await summary()).activeCommand?.step === 1, 'Clicking viewport 2 did not select it');
+        assert(await page.getByRole('button', { name: 'Hide WINDOWS', exact: true }).isVisible(), 'The populated WINDOWS layer is missing');
+        await capture('VPLAYER-layer-buttons');
         await submitCli(page, 'NOPE');
         const log = await page.evaluate(() => document.body.innerText);
         assert(/No layer named "NOPE"/.test(log), 'Unknown layer gave no guidance');
-        await page.locator('.cli-opt-chip', { hasText: /^Hide FURNITURE$/ }).click();
+        const hideLayer = page.getByRole('button', { name: 'Hide FURNITURE', exact: true });
+        await hideLayer.hover();
+        await waitRaf(page);
+        const pixelsBefore = await redViewportPixels(vpScreen);
+        await hideLayer.click();
         await waitRaf(page);
         const vps = (await activeLayout()).layout.viewports;
         assert(vps[1].frozenLayers.includes('FURNITURE') && !vps[0].frozenLayers.includes('FURNITURE'), `Wrong viewport hidden: ${JSON.stringify(vps.map((v) => v.frozenLayers))}`);
         assert((await page.locator('.cli-opt-chip', { hasText: /^Show FURNITURE$/ }).count()) === 1, 'Chip did not flip to "Show FURNITURE"');
-        await escAll();
+        const pixelsAfter = await redViewportPixels(vpScreen);
+        assert(pixelsBefore[0] > 0 && pixelsBefore[1] > 0 && pixelsAfter[0] > 0 && pixelsAfter[1] === 0,
+          `Red furniture pixels before ${pixelsBefore}, after ${pixelsAfter}`);
+        await page.getByRole('button', { name: 'All layers in Sheets…' }).click();
+        const panel = page.getByRole('group', { name: 'Viewport 2 layers' });
+        assert(await panel.evaluate((element) => element.contains(document.activeElement)), 'All layers did not focus the chosen viewport');
+        assert(await panel.getByRole('button', { name: '⊘ FURNITURE' }).getAttribute('aria-pressed') === 'true', 'Panel does not show the hidden layer');
+        await closeModal();
         await page.keyboard.press('Control+z');
         await waitRaf(page);
         assert(!(await activeLayout()).layout.viewports[1].frozenLayers.includes('FURNITURE'), 'Undo did not show the layer again');
@@ -193,6 +245,7 @@ export default {
         const n0 = (await getActiveDoc(page)).layouts.length;
         await clickCmd('Output', 'LAYOUT');
         await page.waitForSelector('[data-testid="sheets-section-sheets"]', { timeout: 4000 });
+        await page.getByRole('combobox', { name: 'Viewport 2 scale', exact: true }).selectOption('50');
         await page.locator('.modal-card input[aria-label="New sheet name"]').fill('Detail A4');
         await page.locator('.modal-card select[aria-label="Paper size"]').selectOption('A4');
         await page.locator('.modal-card select[aria-label="Orientation"]').selectOption('portrait');
@@ -221,9 +274,20 @@ export default {
         await page.click(`[data-testid="space-tab-${first.name}"]`);
         await clickCmd('Output', 'PAGESETUP');
         await page.waitForSelector('[data-testid="sheets-page-setup"]', { timeout: 4000 });
+        assert(await page.getByRole('combobox', { name: /Scale when the whole model is shown/ }).isVisible(), 'Page Setup scale explanation missing');
+        await page.evaluate(() => {
+          const previousFillText = CanvasRenderingContext2D.prototype.fillText;
+          window.sheetsTestTitleBlock = [];
+          CanvasRenderingContext2D.prototype.fillText = function (text, ...args) {
+            if (this.canvas.dataset.testid === 'cad-scene-canvas' && text === 'AS SHOWN') window.sheetsTestTitleBlock.push(text);
+            return previousFillText.call(this, text, ...args);
+          };
+        });
         await page.locator('[data-testid="sheets-page-setup"] label', { hasText: /^Drawing no\./ }).locator('input').fill('A-101');
         await page.locator('[data-testid="sheets-page-setup"] label', { hasText: /^Title$/ }).locator('input').fill('Ground floor');
         await closeModal();
+        await page.waitForFunction(() => window.sheetsTestTitleBlock.includes('AS SHOWN'), null, { timeout: 4000 });
+        await capture('PAGESETUP-title-block');
         const lay = (await getActiveDoc(page)).layouts.find((l) => l.id === first.id);
         assert(lay.drawingNumber === 'A-101' && lay.title === 'Ground floor', `Page setup not applied: ${lay.drawingNumber}/${lay.title}`);
         return 'Drawing no. A-101 and title written to the sheet';
@@ -237,7 +301,7 @@ export default {
         assert(/Plot Styles/.test(header), `PLOTSTYLE opened "${header}"`);
         await page.locator('input[aria-label="Screen colour (hex)"]').fill('#ff3b30');
         await page.locator('input[aria-label="Colour on paper (hex)"]').fill('#000000');
-        const pen = page.locator('.modal-card label', { hasText: /^Plot Pen Weight/ }).locator('input').first();
+        const pen = page.getByRole('textbox', { name: 'Pen width on paper (mm)' });
         await pen.click();
         await pen.press('Control+a');
         await pen.pressSequentially('0.5');
@@ -245,11 +309,10 @@ export default {
         await waitRaf(page);
         const rule = ((await getActiveDoc(page)).ctbTable ?? []).find((r) => r.sourceColor === '#ff3b30');
         assert(rule && rule.outputColor === '#000000', `CTB rule missing/wrong: ${JSON.stringify(rule)}`);
+        assert(rule.lineweightMm === 0.5, `Typing 0.5 saved ${rule.lineweightMm} mm`);
+        assert(await page.getByText(/0[.,]5\s*mm/).last().isVisible(), 'The saved 0.5 mm pen rule is missing in the dialog');
+        await capture('PLOTSTYLE-pen-rule');
         await closeModal();
-        if (rule.lineweightMm !== 0.5) {
-          xfails.push(`PLOTSTYLE pen weight typed "0.5" became ${rule.lineweightMm} — fixed by the shared NumberInput on fix/annotate-gdt-preview-ux`);
-          return `Rule #ff3b30 → #000000 added; XFAIL pen weight (${rule.lineweightMm} mm, dependency fix/annotate-gdt-preview-ux)`;
-        }
         return 'Rule #ff3b30 → #000000 at 0.5 mm added';
       });
 
@@ -268,7 +331,10 @@ export default {
         const pages = (text.match(/\/Type\s*\/Page[^s]/g) || []).length;
         assert(pages === n, `PDF has ${pages} page(s), expected ${n}`);
         assert(text.includes('/OCProperties'), 'PDF has no layers (OCG)');
+        assert(text.includes('AS SHOWN') && text.includes('Ground floor') && !text.includes('UNTITLED DRAWING'),
+          'PDF title block does not match the title and mixed scale on the sheet');
         await page.waitForSelector('[data-testid="sheets-publish"] [role="status"]', { timeout: 4000 });
+        await capture('PUBLISH-result');
         await closeModal();
         return `"${pdf.name}" with ${pages} page(s) and PDF layers; result shown`;
       });
@@ -277,7 +343,16 @@ export default {
       await recordStep('Sheet Set: place index table on the canvas; the set is kept', 'Output › Sheet Set', 'Canvas placement + Undo', async () => {
         await clickCmd('Output', 'SHEETSET');
         const projNo = page.locator('.modal-card label', { hasText: /Project number/ }).locator('input');
+        assert(await projNo.inputValue() === '', 'Sheet Set assigned a project number automatically');
+        const [combined] = await withDownloads(1, () => page.getByRole('button', { name: 'Publish combined PDF' }).click());
+        const combinedText = combined.bytes.toString('latin1');
+        assert(combinedText.includes('/OCProperties') && combinedText.includes('Detail A4') && !combinedText.includes('UNTITLED DRAWING'),
+          'Sheet Set PDF lost layers or used an unexpected sheet title');
         await projNo.fill('PRJ-007');
+        await page.getByRole('textbox', { name: 'Index print scale (1:N)' }).fill('50');
+        await page.getByRole('textbox', { name: 'Index text on paper (mm)' }).fill('3');
+        await page.getByText('Include colour profile and document details for archiving').click();
+        assert(await page.getByText('PDF/A certification requires a separate check.').isVisible(), 'Archive option implies PDF/A certification');
         await page.locator('.modal-card button', { hasText: /Place Index Table on Canvas/ }).click();
         await page.waitForFunction(() => !document.querySelector('.modal-card'), null, { timeout: 3000 });
         const s = await summary();
@@ -295,7 +370,15 @@ export default {
         const t = tables[tables.length - 1];
         assert(Math.abs(t.position.x - 150) < 3 && Math.abs(t.position.y - 90) < 3, `Table at ${JSON.stringify(t.position)}, clicked (150,90)`);
         assert(t.cells.flat().join(' ').length > 0, 'Index table is empty');
+        assert(t.textHeight / 50 === 3, `Index text height on paper was ${t.textHeight / 50} mm`);
         assert(!(await page.locator('.modal-card').isVisible()), 'A modal covers the placed table');
+        const width = t.colWidths.reduce((sum, column) => sum + column, 0);
+        const height = t.rowHeights.reduce((sum, row) => sum + row, 0) + t.textHeight * 2.2;
+        const topLeft = await worldToPagePoint(page, t.position.x, t.position.y);
+        const bottomRight = await worldToPagePoint(page, t.position.x + width, t.position.y - height);
+        assert(topLeft.x >= vbox.x && topLeft.y >= vbox.y && bottomRight.x <= vbox.x + vbox.width && bottomRight.y <= vbox.y + vbox.height,
+          'The index table is clipped after placement');
+        await capture('SHEETSET-index-on-canvas');
         await clickCmd('Output', 'SHEETSET');
         const kept = await page.locator('.modal-card label', { hasText: /Project number/ }).locator('input').inputValue();
         assert(kept === 'PRJ-007', `Sheet set lost after placing the index (project no. "${kept}")`);
@@ -316,6 +399,8 @@ export default {
         for (const want of ['.f2d', '.dxf', '.dwg', 'plotstyles/', '.ctb']) assert(names.includes(want), `ZIP lacks ${want}`);
         const card = await page.locator('[data-testid="package-result"]').innerText();
         assert(/\.zip/.test(card) && /\.ctb/.test(card), `Result card incomplete: ${card}`);
+        assert(names.includes('PIAFILEVERSION_2.0,CTBVER1'), 'ZIP does not contain a binary pen table');
+        await capture('ETRANSMIT-result');
         return `${zip.name}: f2d + dxf + dwg + .ctb listed in the visible result`;
       });
 
@@ -324,15 +409,26 @@ export default {
         const files = await withDownloads(2, () => page.locator('[data-testid="package-run"]').click());
         const dwt = files.find((f) => f.name.endsWith('.dwt'));
         const f2dt = files.find((f) => f.name.endsWith('.f2dt'));
-        assert(dwt && /^AC10\d\d$/.test(dwt.bytes.subarray(0, 6).toString('latin1')), `.dwt is not a DWG: ${dwt?.bytes.subarray(0, 8).toString('latin1')}`);
+        assert(dwt && dwt.bytes.subarray(0, 6).toString('latin1') === 'AC1015', `.dwt is not R2000: ${dwt?.bytes.subarray(0, 8).toString('latin1')}`);
         assert(f2dt && f2dt.bytes.toString('utf8').includes('"format": "Desk2D-Template"'), '.f2dt missing/wrong format');
+        assert(await page.getByText(/Use \.f2dt in Desk2D/).isVisible(), 'Template choice is not explained');
+        await capture('TEMPLATE-result');
         await closeModal();
         const ourTab = await page.evaluate(() => [...document.querySelectorAll('.doc-tab')].findIndex((el) => el.classList.contains('active')));
         await page.locator('[data-testid="file-open-input"]').setInputFiles({ name: dwt.name, mimeType: 'application/octet-stream', buffer: dwt.bytes });
         await page.waitForFunction(() => {
           const raw = window.__DESK2D_TEST__.serializeActiveProject();
           const d = JSON.parse(raw).document;
-          return d.layers.some((l) => l.name === 'FURNITURE') && d.entities.length === 0;
+          return d.layers.some((l) => l.name === 'FURNITURE') && d.entities.length === 0 &&
+            d.layouts.some((layout) => layout.title === 'Ground floor' || layout.viewports?.some((viewport) => viewport.scale === 50));
+        }, null, { timeout: 8000 });
+        const reopened = await getActiveDoc(page);
+        assert(reopened.layouts.some((layout) => layout.viewports?.some((viewport) => viewport.scale === 50)), 'The reopened .dwt lost the scaled viewport');
+        await page.locator('[data-testid="file-open-input"]').setInputFiles({ name: f2dt.name, mimeType: 'application/json', buffer: f2dt.bytes });
+        await page.waitForFunction(() => {
+          const d = JSON.parse(window.__DESK2D_TEST__.serializeActiveProject()).document;
+          return d.entities.length === 0 && d.ctbTable?.some((rule) => rule.lineweightMm === 0.5) &&
+            d.layouts.some((layout) => layout.title === 'Ground floor' && layout.viewports?.length > 0);
         }, null, { timeout: 8000 });
         await page.locator('.doc-tab').nth(ourTab).click();
         await page.waitForFunction(() => JSON.parse(window.__DESK2D_TEST__.serializeActiveProject()).document.entities.length > 0, null, { timeout: 4000 });
@@ -347,8 +443,34 @@ export default {
         const fp2 = await page.locator('[data-testid="package-result"]').innerText();
         assert(Buffer.compare(a.bytes, b.bytes) === 0, 'Two saves of the same drawing differ');
         assert(fp1 === fp2 && /fingerprint [0-9a-f]{8,}/.test(fp1), `Fingerprint not shown/stable: ${fp1}`);
+        await capture('SAVEGIT-result');
         await closeModal();
-        return 'Two saves byte-identical; same fingerprint shown';
+        await page.evaluate(() => {
+          window.sheetsTestWrites = [];
+          window.showSaveFilePicker = async (options) => ({
+            name: 'Repository copy.f2d',
+            createWritable: async () => {
+              const record = { suggestedName: options.suggestedName, text: '', closed: false };
+              window.sheetsTestWrites.push(record);
+              return {
+                write: async (blob) => { record.text = await blob.text(); },
+                close: async () => { record.closed = true; },
+                abort: async () => {},
+              };
+            },
+          });
+        });
+        await clickCmd('Output', 'SAVEGIT');
+        const saveFile = page.getByRole('button', { name: 'Save to file…' });
+        await saveFile.click();
+        await page.getByText('Saved file', { exact: false }).waitFor({ state: 'visible', timeout: 5000 });
+        await saveFile.click();
+        await page.waitForFunction(() => window.sheetsTestWrites[1]?.closed, null, { timeout: 5000 });
+        const [first, second] = await page.evaluate(() => window.sheetsTestWrites);
+        assert(first.suggestedName === a.name && first.closed && second.closed && first.text === second.text, 'Saving to the same selected file was not stable');
+        assert(JSON.parse(first.text).document.name === 'Repository copy', 'Saved file does not use the chosen name');
+        await closeModal();
+        return 'Downloads byte-identical; selecting one repository file twice writes the same bytes and name';
       });
 
       await recordStep('DWG + DXF reports the DWG version actually written', 'Output › DWG + DXF', 'Correct outcome', async () => {
@@ -358,8 +480,13 @@ export default {
         const dxf = files.find((f) => f.name.endsWith('.dxf'));
         const magic = dwg.bytes.subarray(0, 6).toString('latin1');
         const card = await page.locator('[data-testid="package-result"]').innerText();
-        assert(card.includes(magic), `Result card does not show the written version ${magic}: ${card}`);
-        assert(dxf && dxf.bytes.toString('latin1').includes('AC1015'), 'DXF is not AC1015');
+        assert(magic === 'AC1015' && card.includes(magic), `Expected R2000 DWG and matching report, got ${magic}: ${card}`);
+        assert(/Other CAD programs show the sheets without these viewports/.test(card), 'DWG viewport compatibility is unclear');
+        assert(!/Free2dCad/i.test(card), 'Result uses the old product name');
+        const ascii = dxf?.bytes.toString('latin1') ?? '';
+        assert(ascii.includes('AC1015') && ascii.includes('DESK2D_LAYOUTS_B64:') && !/FREE2DCAD_LAYOUTS/i.test(ascii), 'DXF version or layout metadata incorrect');
+        assert(/\bVIEWPORT\s+5\b/.test(ascii), 'Companion DXF has no native paper-space VIEWPORT records');
+        await capture('DWGOUTMODERN-result');
         await closeModal();
         return `DWG header ${magic} shown in the result; DXF AC1015`;
       });
@@ -404,12 +531,53 @@ export default {
         return 'Iso Top→Right→Left→off; Split 2v→2h→4→single';
       });
 
+      await recordStep('A model-only DXF prints a single model page without creating drawing sheets', 'Open DXF › Output › Publish PDF', 'Import and file content', async () => {
+        const modelDxf = '0\nSECTION\n2\nENTITIES\n0\nLINE\n8\n0\n10\n0\n20\n0\n11\n10\n21\n10\n0\nENDSEC\n0\nEOF\n';
+        await page.getByTestId('file-open-input').setInputFiles({ name: 'Model detail.dxf', mimeType: 'application/dxf', buffer: Buffer.from(modelDxf) });
+        await page.waitForFunction(() => JSON.parse(window.__DESK2D_TEST__.serializeActiveProject()).document.name === 'Model detail', null, { timeout: 5000 });
+        assert((await getActiveDoc(page)).layouts.length === 0, 'Import added sheets to a model-only DXF');
+        await clickCmd('Output', 'PAGESETUP');
+        assert(await page.getByRole('button', { name: 'Add a sheet →' }).isVisible(), 'Page Setup did not offer to create a sheet');
+        await closeModal();
+        await clickCmd('Output', 'PUBLISH');
+        assert(await page.getByRole('checkbox', { name: /^Whole model/ }).isChecked(), 'Publish did not choose the temporary model page');
+        const [pdf] = await withDownloads(1, () => page.getByTestId('sheets-publish-btn').click());
+        assert((pdf.bytes.toString('latin1').match(/\/Type\s*\/Page[^s]/g) || []).length === 1, 'Model-only PDF did not contain exactly one page');
+        assert((await getActiveDoc(page)).layouts.length === 0, 'Publishing permanently added a sheet');
+        await closeModal();
+        await clickCmd('Output', 'SHEETSET');
+        assert(await page.getByText(/Model detail.*\/ Model\)/).isVisible(), 'Sheet set does not show the model-only drawing as one model page');
+        await closeModal();
+        await submitCli(page, 'PLOT');
+        const [corePdf] = await withDownloads(1, () => page.getByRole('button', { name: 'Download Vector PDF' }).click());
+        assert(corePdf.bytes.toString('latin1').startsWith('%PDF'), 'Core PLOT did not export a PDF');
+        return 'No drawing sheets added; Publish exported one PDF page, Sheet Set shows Model, and core PLOT exported a PDF';
+      });
+
+      await recordStep('Danish labels in the sheet and CAD styles dialogs', 'Danish UI › Sheet commands', 'Visible localization', async () => {
+        await page.getByTestId('lang-toggle-btn').click();
+        await page.waitForFunction(() => document.querySelector('[data-testid="lang-toggle-btn"]')?.textContent === 'DA');
+        await submitCli(page, 'PLOTSTYLE');
+        assert(await page.getByText('Pennetykkelse på papir (mm)', { exact: true }).isVisible(), 'Danish pen-width label missing');
+        assert(await page.getByText('Farvestyrke (%)', { exact: true }).isVisible(), 'Danish ink-strength label missing');
+        await capture('PLOTSTYLE-Danish');
+        await closeModal();
+        await submitCli(page, 'STYLE');
+        for (const label of ['Tekststile', 'Målstile']) {
+          assert(await page.getByRole('button', { name: label, exact: true }).isVisible(), `CAD Standards tab not translated: ${label}`);
+        }
+        await closeModal();
+        await submitCli(page, 'TEMPLATE');
+        assert(await page.getByRole('heading', { name: 'Pak og eksportér' }).isVisible(), 'Template dialog not translated');
+        await capture('TEMPLATE-Danish');
+        await closeModal();
+        return 'Danish labels checked in Plot Styles, CAD Standards and Template';
+      });
+
       assert(
         guards.telemetry.pageErrors.length === 0 && guards.telemetry.consoleErrors.length === 0,
         `Console/page errors: ${JSON.stringify(guards.telemetry).slice(0, 400)}`,
       );
-      if (xfails.length > 0) console.log(`  [8.G sheets_publish_packaging] XFAIL (dependency): ${xfails.join(' | ')}`);
-      return { xfails };
     } finally {
       await context.close();
     }

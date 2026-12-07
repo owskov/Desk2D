@@ -183,6 +183,7 @@ import {
 
 export interface CommandOptionChip {
   label: string;
+  labelDa?: string;
   keyword: string;
 }
 
@@ -190,6 +191,7 @@ export interface ActiveCommandState {
   name: string;
   step: number;
   prompt: string;
+  promptDa?: string;
   options: CommandOptionChip[];
   points: Point2D[];
   /** Polyline vertices accumulated so far (with optional bulge) */

@@ -88,7 +88,7 @@ import {
   LassoMode,
   QuickMeasureOverlay,
 } from './advancedDraw';
-import { computePaperSheetTransform, resolveSheetTitle } from '@core/paperSheet';
+import { computePaperSheetTransform, resolveSheetTitle, sheetScaleLabel } from '@core/paperSheet';
 
 export interface SelectionBoxState {
   startWorld: Point2D;
@@ -2813,7 +2813,6 @@ function renderPaperSpaceLayout(
   const ctr = bboxCenter(bb);
 
   let zoom: number;
-  let scaleLabel: string;
   if (layout.scale > 0) {
     const unitToMm =
       doc.settings.units === 'in'
@@ -2826,10 +2825,8 @@ function renderPaperSpaceLayout(
               ? 1000
               : 1;
     zoom = (unitToMm * pxPerMm) / layout.scale;
-    scaleLabel = `1:${layout.scale}`;
   } else {
     zoom = Math.min(drawW / Math.max(1e-3, sz.width), drawH / Math.max(1e-3, sz.height)) * 0.9;
-    scaleLabel = 'FIT';
   }
 
   const drawCx = drawX + drawW * 0.5;
@@ -3056,7 +3053,7 @@ function renderPaperSpaceLayout(
     const w3 = sx + margin + tbW - c3;
     cell(c1, tbY, w1, 'DWG NO.', layout.drawingNumber || 'DWG-001');
     cell(c1, tbY + halfRow, w1, 'AUTHOR', layout.author || 'Desk2D');
-    cell(c2, tbY, w2, 'SCALE', scaleLabel);
+    cell(c2, tbY, w2, 'SCALE', sheetScaleLabel(layout));
     cell(c2, tbY + halfRow, w2, 'UNITS', doc.settings.units.toUpperCase());
     cell(c3, tbY, w3, 'SHEET', `${layout.paperSize} REV ${layout.revision || 'A'}`);
     cell(c3, tbY + halfRow, w3, 'DATE', new Date().toISOString().slice(0, 10));

@@ -1,15 +1,12 @@
 import type { CadDocument } from '@core/index';
-import { summarizeDwgExportSimplifications, writeDwg } from '@dwg/writer';
+import { writeDwgR2000WithReport, type DwgR2000WriteReport } from '@dwg/r2000Writer';
 import { writeDxf, type DxfExportVersion } from '@dxf/writer';
 import { readDwgVersionMagic } from './templateIO';
 
 /**
  * DWG + DXF exchange export (DWGOUTMODERN, preview group `sheets_publish_packaging`).
  *
- * Uses the ONE shared binary DWG writer (`writeDwg`, also used by DWGOUT, WBLOCK, eTransmit and
- * `.dwt` templates) and reports the DWG version it ACTUALLY wrote, read back from the file header —
- * never the version that was merely requested. When the shared writer is upgraded (tracked on the
- * `fix/blocks-xref-preview-ux` branch) this export picks the new version up automatically.
+ * Uses the R2000 binary writer shared with WBLOCK and reads the version from the file header.
  */
 
 const DWG_RELEASE_NAMES: Record<string, string> = {
@@ -31,28 +28,20 @@ export function describeDwgVersion(magic: string | null): string {
   return `${magic} — ${DWG_RELEASE_NAMES[magic] ?? 'AutoCAD'}`;
 }
 
-/** True when the DWG version is AutoCAD 2000 (AC1015) or newer. */
-export function isModernDwgVersion(magic: string | null): boolean {
-  if (!magic) return false;
-  const n = Number(magic.slice(2));
-  return Number.isFinite(n) && n >= 1015;
-}
-
 export interface DwgExchangeResult {
   dwgBytes: Uint8Array;
   /** DWG version read back from the written file header (e.g. "AC1004"). */
   dwgVersion: string | null;
   dxfText?: string;
   dxfVersion?: DxfExportVersion;
-  /** Plain-language notes about what the DWG simplifies (empty when nothing is lost). */
-  notices: string[];
+  report: Omit<DwgR2000WriteReport, 'bytes'>;
 }
 
 export function exportDwgExchange(
   doc: CadDocument,
   options: { includeDxf?: boolean; dxfVersion?: DxfExportVersion } = {},
 ): DwgExchangeResult {
-  const dwgBytes = writeDwg(doc);
+  const { bytes: dwgBytes, ...report } = writeDwgR2000WithReport(doc);
   const dwgVersion = readDwgVersionMagic(dwgBytes);
   const includeDxf = options.includeDxf ?? true;
   const dxfVersion: DxfExportVersion = options.dxfVersion ?? 'AC1015';
@@ -60,6 +49,6 @@ export function exportDwgExchange(
     dwgBytes,
     dwgVersion,
     ...(includeDxf ? { dxfText: writeDxf(doc, { version: dxfVersion }), dxfVersion } : {}),
-    notices: summarizeDwgExportSimplifications(doc),
+    report,
   };
 }

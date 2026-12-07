@@ -410,10 +410,10 @@ export const CommandBar: React.FC<CommandBarProps> = ({
       </div>
 
       {/* Prompt + Clickable Option Chips + Input */}
-      <div className="cli-input-row">
+      <div className={`cli-input-row${activeCommand?.name === 'VPLAYER' || activeCommand?.name === 'MVIEW' ? ' cli-sheet-command' : ''}`}>
         <span className="cli-prompt" data-testid="cli-prompt">
           {activeCommand
-            ? activeCommand.prompt
+            ? (uiLang === 'da' ? activeCommand.promptDa ?? activeCommand.prompt : activeCommand.prompt)
             : uiLang === 'da'
               ? scriptingVisible
                 ? 'Kommando (skriv L, C, PL, TR, F, O, (lisp)...):'
@@ -425,16 +425,22 @@ export const CommandBar: React.FC<CommandBarProps> = ({
 
         {activeCommand && activeCommand.options.length > 0 && (
           <div className="cli-options">
-            {activeCommand.options.map((opt) => (
-              <button
+            {activeCommand.options.map((opt) => {
+              const label = uiLang === 'da' ? opt.labelDa ?? opt.label : opt.label;
+              return <button
                 key={opt.keyword}
                 type="button"
-                className="cli-opt-chip"
+                className={[
+                  'cli-opt-chip',
+                  activeCommand.name === 'MVIEW' && opt.keyword === 'ARRANGE' ? 'cli-opt-start-group' : '',
+                  activeCommand.name === 'VPLAYER' && opt.keyword.includes(',') ? 'cli-opt-layer' : '',
+                ].filter(Boolean).join(' ')}
+                title={label}
                 onClick={() => onOptionClick(opt.keyword)}
               >
-                {opt.label}
-              </button>
-            ))}
+                {label}
+              </button>;
+            })}
           </div>
         )}
 

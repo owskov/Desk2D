@@ -58,7 +58,7 @@ interface V5StudioDialogProps {
   uiLang: AppLanguage;
   /** SHEETSET Index Table: place the table on the canvas with a live ghost + OSNAP (AGENTS.md §7.2). */
   /** Starts canvas placement; returns false (with the reason) when the drawing is protected, e.g. TRACE. */
-  onStartPlaceSheetIndex?: (label: string, entities: CadEntity[], anchor: { x: number; y: number }, logTemplate: string) => true | string;
+  onStartPlaceSheetIndex: (label: string, entities: CadEntity[], anchor: { x: number; y: number }, logTemplate: string) => true | string;
   onApplyDoc: (
     updater: (d: CadDocument) => CadDocument,
     logMsg: string,
@@ -348,6 +348,11 @@ export const V5StudioDialog: React.FC<V5StudioDialogProps> = ({
   useEffect(() => setConfirmNewSet(false), [sheetSet]);
   const [ssmOcg, setSsmOcg] = useState(true);
   const [ssmPdfA, setSsmPdfA] = useState(false);
+  const [indexScale, setIndexScale] = useState(() => {
+    const sheet = doc.layouts.find((layout) => layout.id === doc.activeSpace) ?? doc.layouts[0];
+    return sheet?.viewports?.find((viewport) => viewport.scale > 0)?.scale || sheet?.scale || 1;
+  });
+  const [indexTextMm, setIndexTextMm] = useState(2.5);
 
   // --- GAP-11: Data Link state ---
   const existingTables = useMemo(
@@ -761,8 +766,9 @@ export const V5StudioDialog: React.FC<V5StudioDialogProps> = ({
                 </label>
                 <label className="check-inline">
                   <input type="checkbox" checked={ssmPdfA} onChange={(e) => setSsmPdfA(e.target.checked)} />
-                  {tss('Embed sRGB colour profile + document info (helps archiving; not a certified PDF/A file)', 'Indlejr sRGB-farveprofil + dokumentinfo (hjælper ved arkivering; ikke en certificeret PDF/A-fil)')}
+                  {tss('Include colour profile and document details for archiving', 'Medtag farveprofil og dokumentoplysninger til arkivering')}
                 </label>
+                {ssmPdfA && <p className="prop-hint">{tss('PDF/A certification requires a separate check.', 'PDF/A-certificering kræver en separat kontrol.')}</p>}
               </div>
               <div style={{ border: '1px solid var(--border-bright)', borderRadius: 6, padding: 8, background: 'var(--bg-elevated)' }}>
                 <strong>{tss('Sheets', 'Ark')} ({sheetSet.sheets.length})</strong>
@@ -824,6 +830,19 @@ export const V5StudioDialog: React.FC<V5StudioDialogProps> = ({
                     </button>
                   </div>
                 ))}
+              </div>
+              <div className="grid-2">
+                <label>
+                  {tss('Index print scale (1:N)', 'Arkliste: printmålestok (1:N)')}
+                  <NumberInput min={0.01} max={100000} step="any" value={indexScale} onChange={(e) => setIndexScale(Number(e.target.value))} />
+                </label>
+                <label>
+                  {tss('Index text on paper (mm)', 'Arkliste: teksthøjde på papir (mm)')}
+                  <NumberInput min={0.1} max={100} step={0.1} value={indexTextMm} onChange={(e) => setIndexTextMm(Number(e.target.value))} />
+                </label>
+                <p className="prop-hint span-2" style={{ margin: 0 }}>
+                  {tss('Use the print scale of the viewport where the index will appear.', 'Brug printmålestokken for den viewport, hvor arklisten skal vises.')}
+                </p>
               </div>
             </div>
           )}
@@ -1055,37 +1074,22 @@ export const V5StudioDialog: React.FC<V5StudioDialogProps> = ({
               <button
                 type="button"
                 className="btn-secondary"
-                disabled={!onStartPlaceSheetIndex && doc.activeSpace !== 'model'}
+                disabled={sheetSet.sheets.length === 0 || !Number.isFinite(indexScale) || indexScale <= 0 || !Number.isFinite(indexTextMm) || indexTextMm <= 0}
                 title={tss('Close this window and click where the sheet list table should go (switches to Model Space). Your sheet set is kept.', 'Luk vinduet og klik, hvor arklisten skal stå (skifter til Model). Dit tegningssæt bliver gemt.')}
                 onClick={() => {
-                  if (onStartPlaceSheetIndex) {
-                    const anchor = pt(0, 0);
-                    const tocAt0 = generateSheetSetTocTable(doc, sheetSet, anchor);
-                    const started = onStartPlaceSheetIndex(
-                      'SHEETSET Index Table',
-                      [tocAt0],
-                      anchor,
-                      `SHEETSET: Placed Sheet Index table (${sheetSet.sheets.length} sheet(s)) at (%x, %y). Ctrl+Z removes it. Your sheet set is kept — run SHEETSET to continue.`,
-                    );
-                    if (started === true) onClose();
-                    else setStatusMsg(started);
-                    return;
-                  }
-                  if (doc.activeSpace !== 'model') {
-                    setStatusMsg('Switch to Model Space before inserting a Sheet Index TOC table.');
-                    return;
-                  }
-                  const toc = generateSheetSetTocTable(doc, sheetSet, pt(doc.camera?.x ?? 0, doc.camera?.y ?? 0));
-                  const applied = onApplyDoc(
-                    (d) => ({ ...d, entities: [...d.entities, toc] }),
-                    `SHEETSET: Inserted Sheet Index TOC table (${sheetSet.sheets.length} sheet(s)).`,
-                    new Set([toc.id]),
+                  const anchor = pt(0, 0);
+                  const toc = generateSheetSetTocTable(doc, sheetSet, anchor, { scale: indexScale, textHeightMm: indexTextMm });
+                  const started = onStartPlaceSheetIndex(
+                    tss('SHEETSET Index Table', 'SHEETSET Arkliste'),
+                    [toc],
+                    anchor,
+                    tss('SHEETSET: Placed the index at (%x, %y). Ctrl+Z removes it.', 'SHEETSET: Placerede arklisten ved (%x, %y). Ctrl+Z fjerner den.'),
                   );
-                  if (applied) setStatusMsg(`Inserted Sheet Index TOC table at (${(doc.camera?.x ?? 0).toFixed(1)}, ${(doc.camera?.y ?? 0).toFixed(1)}).`);
-                  else setStatusMsg('Drawing is currently protected (e.g. active TRACE overlay).');
+                  if (started === true) onClose();
+                  else setStatusMsg(started);
                 }}
               >
-                {onStartPlaceSheetIndex ? tss('Place Index Table on Canvas →', 'Placér arkliste på canvas →') : 'Insert Index Table'}
+                {tss('Place Index Table on Canvas →', 'Placér arkliste på tegningen →')}
               </button>
               <button
                 type="button"

@@ -6649,7 +6649,7 @@ export const App: React.FC = () => {
           commitDocChange(
             (d) => ({
               ...d,
-              layouts: d.layouts.map((l) => (l.id === cfg.id ? cfg : l)),
+              layouts: d.layouts.length ? d.layouts.map((l) => (l.id === cfg.id ? cfg : l)) : [cfg],
             }),
             false,
           );
@@ -7254,7 +7254,7 @@ export const App: React.FC = () => {
               setSelectedIds(new Set());
               commitDocChange((d) => ({ ...d, activeSpace: 'model' }), false);
             }
-            setActiveCommand(createPlaceEntitiesState(label, entities, anchor, logTemplate));
+            setActiveCommand(createPlaceEntitiesState(label, entities, anchor, logTemplate, uiLang));
             const sheetName = doc.layouts.find((l) => l.id === doc.activeSpace)?.name;
             appendLogs([
               `${label}: ${sheetName ? `Switched to Model Space (click the "${sheetName}" tab to go back). ` : ''}Click on the canvas where it should go (live preview & OSNAP, Esc to cancel).`,

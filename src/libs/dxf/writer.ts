@@ -2096,7 +2096,7 @@ export function writeDxf(doc: CadDocument, options?: { version?: DxfExportVersio
       paperBlockNames: layoutSpecs.map((s) => s.blockName),
       layouts: layoutsList.map(({ paperEntities: _pe, ...rest }) => rest),
     };
-    b.pair(999, `FREE2DCAD_LAYOUTS_B64:${encodeBase64Utf8(JSON.stringify(layoutMeta))}`);
+    b.pair(999, `DESK2D_LAYOUTS_B64:${encodeBase64Utf8(JSON.stringify(layoutMeta))}`);
   }
 
   // HEADER
@@ -2578,7 +2578,7 @@ export function writeDxf(doc: CadDocument, options?: { version?: DxfExportVersio
   const nativeLayoutNames = layoutSpecs.map((ls) => {
     const lyt = layoutsList[ls.layoutIdx];
     const rawName = (lyt?.name || `Layout ${ls.layoutIdx + 1}`).trim() || `Layout ${ls.layoutIdx + 1}`;
-    // Replace AutoCAD-disallowed symbol characters (<>/":;?*|=,) while preserving exact names in FREE2DCAD_LAYOUTS_B64
+    // Replace AutoCAD-disallowed symbol characters while preserving exact names in the layout metadata.
     const safeBase = rawName.replace(/[<>/"`:;?*|=,]/g, '_').replace(/\\(?![uU]\+[0-9A-Fa-f]{4})/g, '_');
     const decodedBase = decodeDxfUnicodeInSymbol(safeBase);
     let candidate =

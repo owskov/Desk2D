@@ -101,12 +101,12 @@ export const PlotStyleHelpRow: React.FC<{
       <p className="prop-hint" style={{ margin: 0 }}>
         {isStbMode
           ? t(
-              'A named style (STB) gives objects a colour and pen thickness on paper by name. Screening = ink strength: 100 % is full colour, 50 % prints lighter.',
-              'En navngiven stil (STB) giver objekter farve og pennetykkelse på papir efter navn. Screening = farvestyrke: 100 % er fuld farve, 50 % udskrives lysere.',
+              'A named style (STB) gives objects a colour and pen width on paper. At 50% ink strength, the colour prints lighter.',
+              'En navngiven stil (STB) giver objekter en farve og pennetykkelse på papir. Ved 50 % farvestyrke udskrives farven lysere.',
             )
           : t(
-              'A pen rule (CTB) turns a colour on screen into a colour and pen thickness on paper, e.g. red on screen → black 0.5 mm on paper. Screening = ink strength: 100 % is full colour, 50 % prints lighter.',
-              'En penneregel (CTB) gør en farve på skærmen til en farve og pennetykkelse på papir, fx rød på skærmen → sort 0,5 mm på papir. Screening = farvestyrke: 100 % er fuld farve, 50 % udskrives lysere.',
+              'A pen rule (CTB) maps a screen colour to a colour and pen width on paper. At 50% ink strength, the colour prints lighter.',
+              'En penneregel (CTB) giver en skærmfarve en bestemt farve og pennetykkelse på papir. Ved 50 % farvestyrke udskrives farven lysere.',
             )}
       </p>
       <div style={{ display: 'flex', flexWrap: 'wrap', gap: 10, alignItems: 'center', fontSize: 11 }}>

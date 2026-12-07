@@ -1272,6 +1272,23 @@ html, body, #root {
   background: var(--accent);
   color: var(--text-on-accent);
 }
+.cli-sheet-command,
+.cli-sheet-command .cli-options {
+  flex-wrap: wrap;
+}
+.cli-sheet-command .cli-options {
+  flex-shrink: 1;
+  min-width: 0;
+}
+.cli-opt-layer {
+  max-width: 18ch;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.cli-opt-start-group {
+  margin-inline-start: 10px;
+}
 
 .cli-input {
   flex: 1;

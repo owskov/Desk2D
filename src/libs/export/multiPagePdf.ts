@@ -55,7 +55,7 @@ import {
   wrapDimLabel,
 } from '@core/index';
 import { resolvePlotColorSafe } from './v4Export';
-import { resolveSheetTitle } from '@core/paperSheet';
+import { resolveSheetTitle, sheetScaleLabel } from '@core/paperSheet';
 import {
   classifyCjkPdfFont,
   classifyUax9CodePoint,
@@ -2387,7 +2387,7 @@ interface Rect {
   height: number;
 }
 
-function unitToMm(doc: CadDocument): number {
+export function unitToMm(doc: CadDocument): number {
   switch (doc.settings.units) {
     case 'in':
       return 25.4;
@@ -2488,12 +2488,6 @@ function viewportRect(vp: PaperViewport): Rect {
   return { x: vp.x * MM_TO_PT, y: vp.y * MM_TO_PT, width: vp.width * MM_TO_PT, height: vp.height * MM_TO_PT };
 }
 
-function scaleLabelFor(layout: LayoutConfig): string {
-  const scales = layout.viewports?.length ? layout.viewports.map((v) => v.scale) : [layout.scale];
-  if (scales.some((s) => s !== scales[0])) return 'AS SHOWN';
-  return scales[0] > 0 ? `1:${scales[0]}` : 'FIT';
-}
-
 function renderTitleBlock(
   ops: string[],
   doc: CadDocument,
@@ -2534,7 +2528,7 @@ function renderTitleBlock(
   label(col1 + 6, y + 5, layout.author || 'Desk2D', 8);
 
   label(col2 + 6, y + h - 10, 'SCALE', 5.5);
-  label(col2 + 6, y + h * 0.5 + 4, scaleLabelFor(layout), 9, true);
+  label(col2 + 6, y + h * 0.5 + 4, sheetScaleLabel(layout), 9, true);
   label(col2 + 6, y + h * 0.5 - 9, 'UNITS', 5.5);
   label(col2 + 6, y + 5, doc.settings.units.toUpperCase(), 8);
 
