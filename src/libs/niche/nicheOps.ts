@@ -2275,23 +2275,30 @@ export function chooseBestPinPair(
   const pinsB = validPinsOf(doc, insB);
   if (pinsA.length === 0 || pinsB.length === 0) return null;
   const used = new Set<string>();
+  const connected = new Map<string, Set<string>>();
   for (const n of doc.wireNets ?? []) {
     used.add(`${n.from.insertId}|${n.from.pinId}`);
     used.add(`${n.to.insertId}|${n.to.pinId}`);
+    const forward = n.from.insertId === insertIdA;
+    const a = forward ? n.from : n.to;
+    const b = forward ? n.to : n.from;
+    if (a.insertId !== insertIdA || b.insertId !== insertIdB) continue;
+    const targets = connected.get(a.pinId) ?? new Set<string>();
+    targets.add(b.pinId);
+    connected.set(a.pinId, targets);
   }
   let best: { from: WirePinRef; to: WirePinRef; usedPins: number; distance: number } | null = null;
-  let bestScore = Infinity;
   for (const pa of pinsA) {
     const ra = resolveBlockPinWorldPosition(doc, { insertId: insA.id, pinId: pa.id }, true);
     if (!ra) continue;
+    const existingTargets = connected.get(pa.id);
     for (const pb of pinsB) {
+      if (existingTargets?.has(pb.id)) continue;
       const rb = resolveBlockPinWorldPosition(doc, { insertId: insB.id, pinId: pb.id }, true);
       if (!rb) continue;
       const penalty = (used.has(`${insA.id}|${pa.id}`) ? 1 : 0) + (used.has(`${insB.id}|${pb.id}`) ? 1 : 0);
       const d = dist(ra.point, rb.point);
-      const score = penalty * 1e12 + d;
-      if (score < bestScore) {
-        bestScore = score;
+      if (!best || penalty < best.usedPins || (penalty === best.usedPins && d < best.distance)) {
         best = { from: { insertId: insA.id, pinId: pa.id }, to: { insertId: insB.id, pinId: pb.id }, usedPins: penalty, distance: d };
       }
     }
@@ -2351,7 +2358,14 @@ export function connectBlockPinsWithWire(
   from: WirePinRef,
   to: WirePinRef,
   options?: { wireNumber?: string; signalName?: string; gauge?: string },
-): { doc: CadDocument; wireNet: WireNet | null } {
+): { doc: CadDocument; wireNet: WireNet | null; existingWire?: WireNet } {
+  const samePin = (a: WirePinRef, b: WirePinRef) => a.insertId === b.insertId && a.pinId === b.pinId;
+  if (samePin(from, to)) return { doc, wireNet: null };
+  const existingWire = (doc.wireNets ?? []).find((net) =>
+    (samePin(net.from, from) && samePin(net.to, to)) || (samePin(net.from, to) && samePin(net.to, from)),
+  );
+  if (existingWire) return { doc, wireNet: null, existingWire };
+
   const rA = resolveBlockPinWorldPosition(doc, from, true);
   const rB = resolveBlockPinWorldPosition(doc, to, true);
   if (!rA || !rB) return { doc, wireNet: null };

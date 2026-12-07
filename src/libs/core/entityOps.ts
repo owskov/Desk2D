@@ -1131,7 +1131,7 @@ export function resolveBlockAttributeTexts(
 
 /**
  * FR-042: Geometrically split MLINE wall outlines around any smart openings (doors/windows)
- * and generate crisp jamb end-caps. Shared across Canvas2D, SVG, and PDF!
+ * and generate square jambs. Shared by rendering and export.
  */
 export function computeMLineOutlineSegments(
   entity: Pick<MLineEntity, 'points' | 'width' | 'justification' | 'closed' | 'openings'>,
@@ -5433,10 +5433,16 @@ export function explodeEntity(entity: CadEntity, doc: CadDocument): CadEntity[] 
   if (entity.type === 'mline') {
     const { left, right } = computeMLineOutlines(entity.points, entity.width, entity.justification, entity.closed);
     const out: CadEntity[] = [];
-    for (const arr of [left, right]) {
-      const count = entity.closed ? arr.length : arr.length - 1;
-      for (let i = 0; i < count; i++) {
-        out.push({ ...style, id: createId(), type: 'line', p1: arr[i], p2: arr[(i + 1) % arr.length] });
+    if (entity.openings?.length) {
+      for (const [p1, p2] of computeMLineOutlineSegments(entity)) {
+        out.push({ ...style, id: createId(), type: 'line', p1, p2 });
+      }
+    } else {
+      for (const face of [left, right]) {
+        const count = entity.closed ? face.length : face.length - 1;
+        for (let i = 0; i < count; i++) {
+          out.push({ ...style, id: createId(), type: 'line', p1: face[i], p2: face[(i + 1) % face.length] });
+        }
       }
     }
     if (!entity.closed && entity.caps && left.length >= 2 && right.length >= 2) {

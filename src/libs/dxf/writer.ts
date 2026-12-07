@@ -38,6 +38,7 @@ import {
   computeDimensionGeometry,
   computeDimensionTextPos,
   computeDimensionTicks,
+  computeMLineOutlineSegments,
   DimensionEntity,
   DimStyle,
   documentBBox,
@@ -1589,19 +1590,25 @@ function writeEntity(
 
     case 'mline': {
       const { left, right } = computeMLineOutlines(e.points, e.width, e.justification, e.closed);
-      for (const pts of [left, right]) {
-        if (pts.length < 2) continue;
-        if (isClipped) {
-          emitClippedPath(b, e, pts, e.closed, activeClips, ownerHandle, inPaperSpace);
-        } else {
-          b.pair(0, 'LWPOLYLINE');
-          writeCommonProps(b, e, ownerHandle, inPaperSpace);
-          b.pair(100, 'AcDbPolyline');
-          b.pair(90, pts.length);
-          b.pair(70, e.closed ? 1 : 0);
-          for (const p of pts) {
-            b.pair(10, p.x);
-            b.pair(20, p.y);
+      if (e.openings?.length) {
+        for (const [p1, p2] of computeMLineOutlineSegments(e)) {
+          emitDxfLine(b, e, p1, p2, activeClips, ownerHandle, inPaperSpace);
+        }
+      } else {
+        for (const pts of [left, right]) {
+          if (pts.length < 2) continue;
+          if (isClipped) {
+            emitClippedPath(b, e, pts, e.closed, activeClips, ownerHandle, inPaperSpace);
+          } else {
+            b.pair(0, 'LWPOLYLINE');
+            writeCommonProps(b, e, ownerHandle, inPaperSpace);
+            b.pair(100, 'AcDbPolyline');
+            b.pair(90, pts.length);
+            b.pair(70, e.closed ? 1 : 0);
+            for (const p of pts) {
+              b.pair(10, p.x);
+              b.pair(20, p.y);
+            }
           }
         }
       }
@@ -2673,6 +2680,7 @@ export function summarizeDxfExportSimplifications(doc: CadDocument): string[] {
   if (all.some((e) => e.type === 'leader')) notes.push('leaders exported as polyline + solid arrowhead + text');
   if (all.some((e) => e.type === 'table')) notes.push('tables exported as grid lines + text');
   if (all.some((e) => e.type === 'mline')) notes.push('MLINEs exported as parallel lines');
+  if (all.some((e) => e.type === 'mline' && e.openings?.length)) notes.push('MLINE wall openings kept as fixed geometry');
   if (all.some((e) => e.type === 'wipeout')) notes.push('WIPEOUTs exported as boundary polylines');
   if (all.some((e) => e.type === 'image')) notes.push('raster IMAGEs exported as boundary frames');
   if (all.some((e) => e.type === 'gradient' || e.type === 'region')) notes.push('gradients/regions exported as solid hatch + outline');

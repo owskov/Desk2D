@@ -412,6 +412,10 @@ export default {
         await capture('WALLOPENING');
         assert((await activeName()) === 'WALLOPENING', 'Tool did not stay active for the next door');
         await esc();
+        const [cutWallDxf] = await Promise.all([
+          page.waitForEvent('download', { timeout: 12000 }),
+          submitCli(page, 'DXFOUT'),
+        ]);
         // Undo: one step reverts cut + alignment
         await undo();
         doc = await getActiveDoc(page);
@@ -460,7 +464,31 @@ export default {
         assert(/already has its opening/i.test(await lastLogs(2)), 'Second cut on the same door not explained');
         await esc();
         assert(doc.entities.filter((e) => e.type === 'line' && e.wallJamb).length === 2, 'Double cut added jambs');
-        return 'verb-first prompt; empty/sofa clicks explained; MLINE cut centred 980 mm; 1 Undo; noun-first; MOVE follows; delete closes; LINE wall 2 square jambs; no double cut';
+
+        await startBlankViaRibbon(page);
+        await page.setInputFiles('[data-testid="file-open-input"]', {
+          name: 'wall-opening.dxf',
+          mimeType: 'application/dxf',
+          buffer: fs.readFileSync(await cutWallDxf.path()),
+        });
+        await page.waitForFunction(() => window.__DESK2D_TEST__.getStateSummary().entityCount > 0, null, { timeout: 12000 });
+        const exportedLines = (await getActiveDoc(page)).entities.filter((e) => e.type === 'line');
+        const left = op1.offsetAlong - op1.width / 2;
+        const right = op1.offsetAlong + op1.width / 2;
+        const matchesSegment = (p1, p2) => exportedLines.some((e) =>
+          (ptNear(e.p1, p1, 0.001) && ptNear(e.p2, p2, 0.001)) || (ptNear(e.p1, p2, 0.001) && ptNear(e.p2, p1, 0.001)),
+        );
+        for (const x of [left, right]) {
+          assert(matchesSegment({ x, y: -75 }, { x, y: 75 }), `Reopened DXF lost square jamb at x=${x}`);
+        }
+        for (const y of [-75, 75]) {
+          const face = exportedLines.filter((e) => near(e.p1.y, y, 0.001) && near(e.p2.y, y, 0.001));
+          assert(face.some((e) => near(Math.max(e.p1.x, e.p2.x), left, 0.001)), 'Left wall face segment missing');
+          assert(face.some((e) => near(Math.min(e.p1.x, e.p2.x), right, 0.001)), 'Right wall face segment missing');
+          assert(!face.some((e) => Math.min(e.p1.x, e.p2.x) < right - 0.001 && Math.max(e.p1.x, e.p2.x) > left + 0.001), 'Reopened DXF closed the wall opening');
+        }
+        await capture('WALLOPENING-reopened-dxf');
+        return 'verb-first prompt; MLINE cut centred 980 mm; 1 Undo; noun-first; MOVE follows; delete closes; LINE wall 2 square jambs; no double cut; reopened DXF retains both gaps and jambs';
       });
 
       // ------------------------------------------------------------------------------------------
@@ -591,6 +619,13 @@ export default {
           if (beforeWire) {
             assert(await changedScenePixels(beforeWire, { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }, 20) > 12, 'Committed wire was not painted');
             await capture('WIRECONNECT');
+            await clickWorld(b.x, b.y);
+            await clickWorld(a.x, a.y);
+            assert(/already connected by W001/i.test(await lastLogs(2)), 'Repeated pin pair lacks actionable feedback');
+            assert((await getActiveDoc(page)).wireNets.length === 1, 'Repeated pin pair added an overlapping wire');
+            await capture('WIRECONNECT-existing-pair');
+            await esc();
+            await annotateTool(/^Connect Wire$/i);
           }
         }
         // Esc in the middle of a wire leaves nothing behind

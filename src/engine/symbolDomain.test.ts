@@ -33,6 +33,9 @@ import {
   rerouteConnectedWires,
   resolveBlockPinWorldPosition,
 } from '@niche/index';
+import { parseDwg, writeDwg, writeDwgR2000 } from '@dwg/index';
+import { parseDxf } from '@dxf/parser';
+import { summarizeDxfExportSimplifications, writeDxf } from '@dxf/writer';
 import { createPlaceBlockCommandState, handleCommandInput, handleCommandPoint, isCommandTextStep, rescalePlaceBlockState, startCommand, type CommandPointMeta } from './commandRunner';
 import { computeSymbolDomainPreview, createWireTablePlacementState, isOpeningSymbol, resolveInterruptingCommand } from './symbolDomainCommands';
 
@@ -141,6 +144,34 @@ describe('Symbol library & smart domain tools', () => {
     expect((deleted.doc.entities.find((e) => e.id === wall.id) as MLineEntity).openings).toHaveLength(0);
   });
 
+  it('reopens exported MLINE walls with both gaps, square jambs, and outside end caps', async () => {
+    const { doc, wall } = mmWallDoc();
+    wall.closed = false;
+    wall.points = [{ x: 0, y: 0 }, { x: 3000, y: 0 }];
+    const door = addInsert(doc, 'DOOR-SINGLE-90', 1000, 30, 10);
+    const cut = insertSmartWallOpening(doc, wall.id, door.id).doc;
+    const segmentKey = (a: LineEntity['p1'], b: LineEntity['p2']) =>
+      [`${a.x.toFixed(4)},${a.y.toFixed(4)}`, `${b.x.toFixed(4)},${b.y.toFixed(4)}`].sort().join(' to ');
+    const expected = [-75, 75].flatMap((y) => [
+      segmentKey({ x: 0, y }, { x: 960, y }),
+      segmentKey({ x: 1940, y }, { x: 3000, y }),
+    ]).concat([0, 960, 1940, 3000].map((x) => segmentKey({ x, y: -75 }, { x, y: 75 }))).sort();
+
+    // Export only the cut wall so inserts flattened by R12 cannot contribute extra lines.
+    const wallOnly = { ...cut, entities: cut.entities.filter((e) => e.id === wall.id), blocks: {} };
+    expect(summarizeDxfExportSimplifications(wallOnly)).toContain('MLINE wall openings kept as fixed geometry');
+    const reopened = [
+      parseDxf(writeDxf(wallOnly)),
+      (await parseDwg(writeDwg(wallOnly), 'Wall-R12.dwg')).doc,
+      (await parseDwg(writeDwgR2000(wallOnly), 'Wall-R2000.dwg')).doc,
+    ];
+    for (const drawing of reopened) {
+      expect(drawing.entities).toHaveLength(expected.length);
+      const actual = drawing.entities.filter((e): e is LineEntity => e.type === 'line');
+      expect(actual.map((line) => segmentKey(line.p1, line.p2)).sort()).toEqual(expected);
+    }
+  });
+
   it('WALLOPENING verb-first: one click on a door finds the wall automatically and stays active for the next door', () => {
     const { doc } = mmWallDoc();
     const d1 = addInsert(doc, 'DOOR-SINGLE-90', 1000, 30, 10);
@@ -246,6 +277,38 @@ describe('Symbol library & smart domain tools', () => {
     expect(label.layer).toBe('E-WIRE');
     expect(doc.entities.find((e) => e.id === net.entityId)?.layer).toBe('E-WIRE');
     expect(doc.layers.some((l) => l.name === 'E-WIRE')).toBe(true);
+  });
+
+  it('WIRECONNECT rejects the same pair in either direction and leaves distinct connections available', () => {
+    const doc = createBlankDocument('Elec', 'mm');
+    const fuse = addInsert(doc, 'ELEC-FUSE', 0, 0);
+    const lamp = addInsert(doc, 'ELEC-LAMP-PILOT', 100, 0);
+    const a = { insertId: fuse.id, pinId: '2' };
+    const b = { insertId: lamp.id, pinId: 'X1' };
+    const connected = connectBlockPinsWithWire(doc, a, b).doc;
+    for (const [from, to] of [[a, b], [b, a]]) {
+      const state = startCommand('WIRECONNECT', connected, new Set()).nextState!;
+      const firstPoint = resolveBlockPinWorldPosition(connected, from)!.point;
+      const secondPoint = resolveBlockPinWorldPosition(connected, to)!.point;
+      const firstPick = handleCommandPoint(state, firstPoint, connected, 2).nextState!;
+      const repeat = handleCommandPoint(firstPick, secondPoint, connected, 2);
+      expect(repeat.logs?.[0]).toContain('already connected by W001');
+      expect(repeat.docPatch).toBeUndefined();
+      expect(repeat.nextState?.step).toBe(1);
+      expect(connectBlockPinsWithWire(connected, from, to).doc).toBe(connected);
+    }
+
+    const ids = new Set([fuse.id, lamp.id]);
+    const saturated = connectBlockPinsWithWire(connected, { ...a, pinId: '1' }, { ...b, pinId: 'X2' }).doc;
+    const next = startCommand('WIRECONNECT', saturated, ids).nextState!;
+    const third = handleCommandInput(next, '', saturated, null, 2).docPatch!(saturated);
+    expect(third.wireNets).toHaveLength(3);
+    const last = handleCommandInput(startCommand('WIRECONNECT', third, ids).nextState!, '', third, null, 2).docPatch!(third);
+    expect(last.wireNets).toHaveLength(4);
+    expect(new Set(last.wireNets!.map((n) => `${n.from.pinId}/${n.to.pinId}`)).size).toBe(4);
+    const noPair = startCommand('WIRECONNECT', last, ids).nextState!;
+    expect(noPair.prompt).toContain('No new automatic connection found');
+    expect(handleCommandInput(noPair, '', last, null, 2).docPatch).toBeUndefined();
   });
 
   it('noun-first WIRECONNECT asks for the pins; Enter takes the closest free pins, not blindly the first pin', () => {

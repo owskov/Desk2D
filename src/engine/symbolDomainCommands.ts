@@ -458,8 +458,12 @@ export function startSymbolDomainCommand(
         }
         if (!pair) {
           return {
-            nextState: null,
-            logs: ['WIRECONNECT: Selected symbols need connection pins (use the Electrical symbols from the Symbol Library).'],
+            nextState: wireState(0, {
+              mode: 'PAIR',
+              entityIds: selInserts.map((insert) => insert.id),
+              prompt: 'WIRECONNECT: No new automatic connection found. Click a pin on a selected symbol · Enter/Esc = done:',
+            }),
+            selection: new Set(),
           };
         }
         // Noun-first: ask which pins (they light up under the cursor); Enter takes the closest free pair
@@ -617,7 +621,7 @@ export function handleSymbolDomainPoint(
       if (!hit) {
         return {
           nextState: state,
-          logs: [only ? 'WIRECONNECT: Click a pin on the selected symbol' + (only.length > 1 ? 's' : '') + (state.step === 0 ? ' (Enter = closest pins).' : ' (Esc = cancel).') : 'WIRECONNECT: Click near a pin end of an Electrical symbol.'],
+          logs: [only ? 'WIRECONNECT: Click a pin on the selected symbol' + (only.length > 1 ? 's' : '') + (state.step === 0 && state.pendingText ? ' (Enter = closest pins).' : ' (Esc = cancel).') : 'WIRECONNECT: Click near a pin end of an Electrical symbol.'],
         };
       }
       if ('error' in hit) return { nextState: state, logs: [hit.error] };
@@ -644,6 +648,9 @@ export function handleSymbolDomainPoint(
       const fromRef = { insertId: idA, pinId: pinA };
       const toRef = { insertId: hit.insertId, pinId: hit.pinId };
       const check = connectBlockPinsWithWire(doc, fromRef, toRef);
+      if (check.existingWire) {
+        return { nextState: state, logs: [`WIRECONNECT: These pins are already connected by ${check.existingWire.wireNumber}. Pick a different second pin, or press Enter/Esc to finish.`] };
+      }
       if (!check.wireNet) return { nextState: wireState(count), logs: ['WIRECONNECT: Connection failed.'] };
       return {
         nextState: wireState(count + 1),
@@ -695,6 +702,9 @@ export function handleSymbolDomainInput(
       const fromRef = { insertId: idA, pinId: pinA };
       const toRef = { insertId: idB, pinId: pinB };
       const res = connectBlockPinsWithWire(doc, fromRef, toRef);
+      if (res.existingWire) {
+        return { nextState: wireState(count), logs: [`WIRECONNECT: These pins are already connected by ${res.existingWire.wireNumber}. Click the first pin for a new connection.`] };
+      }
       if (!res.wireNet) return { nextState: wireState(count), logs: ['WIRECONNECT: Connection failed.'] };
       const designators = resolveComponentDesignators(doc);
       const isBusy = (r: { insertId: string; pinId: string }) =>
