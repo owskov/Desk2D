@@ -1,0 +1,161 @@
+/**
+ * ENGRAVETEXT (open the Engrave studio) and ENGRAVEPLACE (canvas placement of one engraving text with
+ * ghost preview + OSNAP) — feature group `dxf_engrave_filename`.
+ */
+import type { Point2D } from '@geom/index';
+import { aciToHex, createId, type CadDocument, type CadEntity } from '@core/index';
+import {
+  applyEngravePlan,
+  planEngraving,
+  sanitizeEngraveProfile,
+  type EngraveProfile,
+} from '@cam/engraveText';
+import type { ActiveCommandState, CommandActionResult, CommandPreview } from './commandRunner';
+
+export const ENGRAVE_PLACE_COMMAND = 'ENGRAVEPLACE';
+
+export interface EngravePlacePayload {
+  fileName: string;
+  text: string;
+  subText: string;
+  profile: EngraveProfile;
+  /** Noun-first restriction carried over from the studio. */
+  entityIds?: string[];
+}
+
+function readPayload(state: ActiveCommandState): EngravePlacePayload | null {
+  try {
+    const raw = JSON.parse(state.pendingText ?? '') as Partial<EngravePlacePayload>;
+    if (typeof raw.text !== 'string') return null;
+    return {
+      fileName: typeof raw.fileName === 'string' ? raw.fileName : 'Drawing',
+      text: raw.text,
+      subText: typeof raw.subText === 'string' ? raw.subText : '',
+      profile: sanitizeEngraveProfile(raw.profile),
+      entityIds: Array.isArray(raw.entityIds) ? raw.entityIds.filter((x): x is string => typeof x === 'string') : undefined,
+    };
+  } catch {
+    return null;
+  }
+}
+
+function promptFor(p: EngravePlacePayload, rotDeg: number): string {
+  return `ENGRAVE: Click inside the part to place "${p.text}${p.subText ? ` / ${p.subText}` : ''}" (rot ${rotDeg}°) [Rotate +90°/Cancel]:`;
+}
+
+export function createEngravePlaceState(payload: EngravePlacePayload, rotationDeg = 0): ActiveCommandState {
+  return {
+    name: ENGRAVE_PLACE_COMMAND,
+    step: 0,
+    prompt: promptFor(payload, rotationDeg),
+    options: [
+      { label: 'Rotate +90°', keyword: 'R' },
+      { label: 'Cancel', keyword: 'C' },
+    ],
+    points: [],
+    pendingText: JSON.stringify(payload),
+    numbers: [rotationDeg],
+  };
+}
+
+function planAt(doc: CadDocument, p: EngravePlacePayload, center: Point2D, rotDeg: number) {
+  return planEngraving(
+    doc,
+    {
+      fileName: p.fileName,
+      index: 1,
+      textOverride: p.text,
+      subTextOverride: p.subText,
+      manual: { center, rotationDeg: rotDeg },
+      entityIds: p.entityIds,
+    },
+    p.profile,
+  );
+}
+
+/** `ENGRAVETEXT` / `ENGRAVE`: open the studio (noun-first passes the selection on via `dialogTab`). */
+export function tryStartEngraveCommand(name: string, doc: CadDocument, selectedIds: ReadonlySet<string>): CommandActionResult | null {
+  if (name !== 'ENGRAVETEXT') return null;
+  if (doc.activeSpace !== 'model') {
+    return { nextState: null, rejected: true, logs: ['ENGRAVETEXT: Switch to Model Space first (engraving text is placed on the part in Model Space).'] };
+  }
+  const sel = [...selectedIds].filter((id) => doc.entities.some((e) => e.id === id));
+  return {
+    nextState: null,
+    openDialog: 'engrave',
+    dialogTab: sel.length > 0 ? 'selection' : undefined,
+    logs: [
+      sel.length > 0
+        ? `ENGRAVETEXT: Engrave studio opened for the ${sel.length} selected object(s) — add more files for a batch.`
+        : 'ENGRAVETEXT: Engrave studio opened for the open drawing — add files (or a folder) for a batch.',
+    ],
+  };
+}
+
+export function tryHandleEngravePoint(state: ActiveCommandState, worldPt: Point2D, doc: CadDocument): CommandActionResult | null {
+  if (state.name !== ENGRAVE_PLACE_COMMAND) return null;
+  const p = readPayload(state);
+  if (!p) return { nextState: null, logs: ['ENGRAVE: Placement data lost — open ENGRAVETEXT again.'] };
+  const rotDeg = state.numbers?.[0] ?? 0;
+  const plan = planAt(doc, p, worldPt, rotDeg);
+  const logs = [
+    `ENGRAVE: Placed "${plan.text}${plan.subText ? ` / ${plan.subText}` : ''}" on layer ${p.profile.layer} (pen ${p.profile.aci}) at (${worldPt.x.toFixed(2)}, ${worldPt.y.toFixed(2)}), rot ${rotDeg}°. Ctrl+Z undoes it.`,
+  ];
+  if (!plan.fits) logs.push(`ENGRAVE warning: ${plan.warnings.join(' ')} Press Ctrl+Z and click a free spot, or lower the height/margin.`);
+  return {
+    nextState: null,
+    pushUndo: true,
+    docPatch: (d) => applyEngravePlan(d, planAt(d, p, worldPt, rotDeg), p.profile).doc,
+    logs,
+  };
+}
+
+export function tryHandleEngraveInput(state: ActiveCommandState, rawInput: string): CommandActionResult | null {
+  if (state.name !== ENGRAVE_PLACE_COMMAND) return null;
+  const p = readPayload(state);
+  if (!p) return { nextState: null, logs: ['ENGRAVE: Cancelled.'] };
+  const up = rawInput.trim().toUpperCase();
+  const rotDeg = state.numbers?.[0] ?? 0;
+  if (up === 'R' || up === 'R90' || up === 'ROTATE') {
+    let next = rotDeg + 90;
+    while (next > 180) next -= 360;
+    return { nextState: { ...state, numbers: [next], prompt: promptFor(p, next) }, logs: [`ENGRAVE: Rotation ${next}°.`] };
+  }
+  if (up === 'C' || up === 'CANCEL' || up === '' || up === 'DONE') {
+    return { nextState: null, logs: ['ENGRAVE: Cancelled — nothing was added.'] };
+  }
+  const deg = Number(up.replace(/^R/, ''));
+  if (Number.isFinite(deg) && up.length > 0) {
+    return { nextState: { ...state, numbers: [deg], prompt: promptFor(p, deg) }, logs: [`ENGRAVE: Rotation ${deg}°.`] };
+  }
+  return { nextState: state, logs: ['ENGRAVE: Click inside the part, type R to rotate +90°, a number for the angle, or Esc to cancel.'] };
+}
+
+/** Live ghost of the single-line text in the pen colour, with a red outline when it would hit an edge/hole. */
+export function tryComputeEngravePreview(state: ActiveCommandState, cursor: Point2D, doc: CadDocument): CommandPreview | null {
+  if (state.name !== ENGRAVE_PLACE_COMMAND) return null;
+  const p = readPayload(state);
+  if (!p) return { entities: [], rubberBands: [] };
+  const plan = planAt(doc, p, cursor, state.numbers?.[0] ?? 0);
+  const color = aciToHex(p.profile.aci);
+  const entities: CadEntity[] = plan.strokes
+    .filter((s) => s.length >= 2)
+    .map(
+      (s) =>
+        ({
+          id: createId('ghost'),
+          type: 'polyline',
+          layer: p.profile.layer,
+          color,
+          linetype: 'CONTINUOUS',
+          lineweight: -1,
+          ltscale: 1,
+          visible: true,
+          vertices: s.map((q) => ({ x: q.x, y: q.y })),
+          closed: false,
+        }) as CadEntity,
+    );
+  const boxColor = plan.fits ? '#22c55e' : '#ef4444';
+  const rubberBands = plan.box.map((a, i) => ({ p1: a, p2: plan.box[(i + 1) % plan.box.length], color: boxColor, dashed: true }));
+  return { entities, rubberBands };
+}

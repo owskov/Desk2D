@@ -90,6 +90,7 @@ const COMMAND_DISPLAY_NAMES: Readonly<Record<string, string>> = {
   DXFOUT: 'DXFOut',
   SVGOUT: 'SVGOut',
   GCODEOUT: 'GCodeOut',
+  ENGRAVETEXT: 'EngraveText',
   TILEDPLOT: 'TiledPlot',
   EXPORTALLPDF: 'ExportAllPDF',
   BATCHEXPORT: 'BatchExport',
@@ -381,6 +382,7 @@ export const RIBBON_COMMAND_LOCATIONS: Readonly<Record<string, readonly RibbonCo
   SVGOUT: [{ location: 'output' }],
   TEMPLATE: [{ location: 'output', feature: 'sheets_publish_packaging' }],
   GCODEOUT: [{ location: 'output', feature: 'cam_nesting' }],
+  ENGRAVETEXT: [{ location: 'output', feature: 'dxf_engrave_filename' }],
   PURGE: [{ location: 'output' }],
   UNITS: [{ location: 'output' }],
 };

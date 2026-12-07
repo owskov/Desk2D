@@ -468,6 +468,8 @@ export interface EngraveFileInput {
   subTextOverride?: string;
   /** Manual placement on canvas: centre of the text block (drawing units) and rotation in degrees. */
   manual?: { center: Point2D; rotationDeg: number };
+  /** Noun-first: only these entities define the part (the rest of the drawing is ignored for placement). */
+  entityIds?: readonly string[];
 }
 
 export interface EngravePlan {
@@ -518,9 +520,12 @@ function isEngraveEntity(e: CadEntity, layer: string): boolean {
   return e.layer.toUpperCase() === layer.toUpperCase();
 }
 
-function buildRegion(doc: CadDocument, profile: EngraveProfile): Region {
+function buildRegion(doc: CadDocument, profile: EngraveProfile, entityIds?: readonly string[]): Region {
+  const only = entityIds && entityIds.length > 0 ? new Set(entityIds) : null;
   // Old engraving that will be replaced must not block the new placement; kept engraving is an obstacle.
-  const model = profile.replaceExisting ? doc.entities.filter((e) => !isEngraveEntity(e, profile.layer)) : doc.entities;
+  const model = doc.entities.filter(
+    (e) => (!only || only.has(e.id)) && !(profile.replaceExisting && isEngraveEntity(e, profile.layer)),
+  );
   const ids = model.map((e) => e.id);
   let parts: ReturnType<typeof extractNestableParts>['parts'] = [];
   try {
@@ -770,7 +775,7 @@ export function planEngraving(
   const bad = findUnsupportedEngraveChars(`${text}${subText}`, profile.font);
   if (bad.length) warnings.push(`Font "${profile.font}" cannot draw: ${bad.join(' ')} — these characters will be missing.`);
 
-  const region = buildRegion(doc, profile);
+  const region = buildRegion(doc, profile, input.entityIds);
   const prefH = mmToDocUnits(doc, profile.textHeightMm);
   const minH = Math.min(prefH, mmToDocUnits(doc, profile.minTextHeightMm));
   const margin = mmToDocUnits(doc, profile.marginMm);

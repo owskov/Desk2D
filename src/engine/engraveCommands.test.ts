@@ -1,0 +1,81 @@
+import { describe, expect, it } from 'vitest';
+import { createBlankDocument, resolveCommandName, type CadDocument, type CadEntity } from '@core/index';
+import { DEFAULT_ENGRAVE_PROFILE, planEngraving } from '@cam/engraveText';
+import { startCommand, handleCommandInput, handleCommandPoint, computeCommandPreview } from './commandRunner';
+import { createEngravePlaceState } from './engraveCommands';
+
+const base = { layer: 'CUT', color: 'BYLAYER', linetype: 'BYLAYER' as const, lineweight: -1, ltscale: 1, visible: true };
+
+function twoPlates(): CadDocument {
+  const doc = createBlankDocument('two');
+  const rect = (id: string, x0: number, w: number, h: number) =>
+    ({ ...base, id, type: 'polyline', closed: true, vertices: [{ x: x0, y: 0 }, { x: x0 + w, y: 0 }, { x: x0 + w, y: h }, { x: x0, y: h }] }) as CadEntity;
+  doc.entities = [rect('big', 0, 200, 100), rect('small', 300, 80, 30)];
+  return doc;
+}
+
+describe('ENGRAVETEXT command', () => {
+  it('verb-first opens the studio for the open drawing', () => {
+    const res = startCommand('ENGRAVETEXT', twoPlates(), new Set());
+    expect(res.openDialog).toBe('engrave');
+    expect(res.dialogTab).toBeUndefined();
+    expect(res.logs?.[0]).toMatch(/open drawing/);
+  });
+  it('noun-first passes the selection on', () => {
+    const res = startCommand(resolveCommandName('ENGRAVE') ?? 'ENGRAVE', twoPlates(), new Set(['small']));
+    expect(res.openDialog).toBe('engrave');
+    expect(res.dialogTab).toBe('selection');
+  });
+  it('noun-first restricts placement to the selected part', () => {
+    const doc = twoPlates();
+    const all = planEngraving(doc, { fileName: 'X.dxf', index: 1 }, DEFAULT_ENGRAVE_PROFILE);
+    expect(all.center.x).toBeLessThan(200); // largest part
+    const sel = planEngraving(doc, { fileName: 'X.dxf', index: 1, entityIds: ['small'] }, DEFAULT_ENGRAVE_PROFILE);
+    expect(sel.center.x).toBeGreaterThan(300);
+    expect(sel.fits).toBe(true);
+  });
+});
+
+describe('ENGRAVEPLACE canvas placement', () => {
+  const payload = { fileName: 'P.dxf', text: 'P-17', subText: 'S235', profile: { ...DEFAULT_ENGRAVE_PROFILE } };
+
+  it('shows a ghost in the pen colour and a green/red fit box', () => {
+    const doc = twoPlates();
+    const st = createEngravePlaceState(payload);
+    const ok = computeCommandPreview(st, { x: 100, y: 50 }, doc);
+    expect(ok.entities.length).toBeGreaterThan(3);
+    expect(ok.rubberBands.every((r) => r.color === '#22c55e')).toBe(true);
+    const bad = computeCommandPreview(st, { x: 1, y: 1 }, doc);
+    expect(bad.rubberBands.every((r) => r.color === '#ef4444')).toBe(true);
+  });
+
+  it('rotates with R and places with one click as one undo step', () => {
+    const doc = twoPlates();
+    let st = createEngravePlaceState(payload);
+    const r = handleCommandInput(st, 'R', doc, null, 1);
+    st = r.nextState!;
+    expect(st.numbers?.[0]).toBe(90);
+    const click = handleCommandPoint(st, { x: 100, y: 50 }, doc, 1);
+    expect(click.nextState).toBeNull();
+    expect(click.pushUndo).toBe(true);
+    const out = click.docPatch!(doc);
+    const added = out.entities.filter((e) => e.layer === 'ENGRAVE');
+    expect(added.map((e) => (e as { text: string }).text)).toEqual(['P-17', 'S235']);
+    expect((added[0] as { rotation: number }).rotation).toBeCloseTo(Math.PI / 2, 6);
+    expect(out.layers.some((l) => l.name === 'ENGRAVE')).toBe(true);
+  });
+
+  it('warns but still lets the user undo when placed on an edge', () => {
+    const doc = twoPlates();
+    const click = handleCommandPoint(createEngravePlaceState(payload), { x: 0, y: 0 }, doc, 1);
+    expect(click.logs?.join(' ')).toMatch(/warning/);
+  });
+
+  it('cancels with C / Enter without changing the drawing', () => {
+    const doc = twoPlates();
+    const res = handleCommandInput(createEngravePlaceState(payload), 'C', doc, null, 1);
+    expect(res.nextState).toBeNull();
+    expect(res.docPatch).toBeUndefined();
+    expect(res.logs?.[0]).toMatch(/Cancelled/);
+  });
+});

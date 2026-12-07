@@ -1096,7 +1096,7 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
               </div>
               <div className="ribbon-group-title">CAD & Vector Export</div>
             </div>
-            {(feat('nesting_2d') || feat('cam_nesting')) && (
+            {(feat('nesting_2d') || feat('cam_nesting') || feat('dxf_engrave_filename')) && (
               <div className="ribbon-group">
                 <div className="ribbon-group-body">
                   {feat('nesting_2d') && (
@@ -1105,9 +1105,12 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
                   {feat('cam_nesting') && (
                     <ToolBtn cmd="GCODEOUT" label="CNC / CAM" icon="UNITS" large onClick={() => props.onOpenDialog('v4Studio')} title="CNC / Laser Kerf, Joinery & G-Code Studio (GCODEOUT)" />
                   )}
+                  {feat('dxf_engrave_filename') && (
+                    <ToolBtn cmd="ENGRAVETEXT" label="Engrave Name" icon="TEXT" large title="Engrave the file name / free text inside the part on an engraving layer & pen — open drawing or batch of DXF files (ENGRAVETEXT)" />
+                  )}
                 </div>
                 <div className="ribbon-group-title">
-                  {feat('cam_nesting') ? 'CNC, Laser & Nesting' : '2D Nesting'}
+                  {feat('cam_nesting') || feat('dxf_engrave_filename') ? 'CNC, Laser & Nesting' : '2D Nesting'}
                 </div>
               </div>
             )}

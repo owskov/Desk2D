@@ -329,6 +329,7 @@ export const COMMAND_CATALOG: CommandMeta[] = [
   { name: 'SAVEGIT', aliases: ['F2DGIT'], label: 'Save Canonical .f2d', category: 'file', description: 'Save deterministic sorted .f2d file for minimal Git diffs (FR-033)' },
   { name: 'KERFCOMP', aliases: ['KERF'], label: 'Kerf Compensation', category: 'express', description: 'Auto-classify outer/inner contours and offset for laser/plasma/CNC kerf (FR-037)' },
   { name: 'NEST', aliases: ['NESTING'], label: '2D Sheet Nesting', category: 'express', description: 'True-shape multi-sheet 2D nesting for minimal material waste (FR-038)' },
+  { name: 'ENGRAVETEXT', aliases: ['ENGRAVE', 'ENGRAVENAME'], label: 'Engrave File Name', category: 'express', description: 'Engrave the file name or free text inside the part on an engraving layer / pen — open drawing or a batch of 100+ DXF files with before/after review' },
   { name: 'DOGBONE', aliases: ['TBONE'], label: 'Dog-Bone / T-Bone', category: 'express', description: 'Add CNC dog-bone or T-bone corner overcuts to concave interior corners (FR-039)' },
   { name: 'FINGERJOINT', aliases: ['FJOINT'], label: 'Finger-Joint Panel', category: 'express', description: 'Generate parametric laser/CNC finger-joint panel (FR-039)' },
   { name: 'TABSLOT', aliases: ['TSLOT'], label: 'Tab-and-Slot Pair', category: 'express', description: 'Generate interlocking tab-and-slot joinery pair (FR-039)' },

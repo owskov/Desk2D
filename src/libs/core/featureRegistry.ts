@@ -38,7 +38,8 @@ export type FeatureGroupId =
   | 'automation_scripting'
   | 'compare_data_qa'
   | 'power_edit_tools'
-  | 'sheets_publish_packaging';
+  | 'sheets_publish_packaging'
+  | 'dxf_engrave_filename';
 
 export type RibbonTabId = 'home' | 'insert' | 'annotate' | 'parametric' | 'view' | 'tools' | 'output';
 
@@ -278,6 +279,17 @@ export const FEATURE_REGISTRY: readonly FeatureGroupSpec[] = [
     ],
     primaryCommands: ['LAYOUT', 'PUBLISH', 'SHEETSET', 'ETRANSMIT', 'VPORTS', 'LAYERSTATE'],
     ribbonTabs: ['view', 'output'],
+  },
+  {
+    id: 'dxf_engrave_filename',
+    label: 'Engrave File Name (DXF batch)',
+    summary: 'Engrave the file name / free text inside each part on a dedicated engraving layer & pen with single-line stroke text — batch 100+ DXF files with editable list, before/after review and Save.',
+    tier: 'preview',
+    l3TestLabVerified: false,
+    ownerApproved: false,
+    commands: ['ENGRAVETEXT'],
+    primaryCommands: ['ENGRAVETEXT'],
+    ribbonTabs: ['output'],
   },
 ];
 

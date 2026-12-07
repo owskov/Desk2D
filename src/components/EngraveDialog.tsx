@@ -1,0 +1,691 @@
+/**
+ * ENGRAVETEXT — "Engrave File Name" operation on top of the shared BatchFileStudio.
+ * The open drawing is always the first row; files / folders can be added for a batch of 100+ DXF files.
+ * Engine: `src/libs/cam/engraveText.ts`. Canvas placement: `ENGRAVEPLACE` in `src/engine/engraveCommands.ts`.
+ */
+import React, { useMemo, useRef, useState } from 'react';
+import type { Point2D } from '@geom/index';
+import { aciToHex, entityToPrimitives, type CadDocument } from '@core/index';
+import { writeDxf } from '@dxf/index';
+import {
+  applyEngravePlan,
+  DEFAULT_ENGRAVE_PROFILE,
+  ENGRAVE_TEMPLATE_TOKENS,
+  planEngraving,
+  renderEngraveTemplate,
+  renderEngraveTemplateDetailed,
+  sanitizeEngraveProfile,
+  type EngraveFileInput,
+  type EngravePlan,
+  type EngraveProfile,
+} from '@cam/engraveText';
+import { BatchFileStudio, type BatchItemApi, type BatchOperation } from './batch/BatchFileStudio';
+import type { BatchItem, BatchSource } from '../libs/batch/batchModel';
+import { parseExternalCadFileForNesting } from './nestingFileLoader';
+import type { EngravePlacePayload } from '../engine/engraveCommands';
+
+export interface EngraveResult {
+  plan: EngravePlan;
+  autoText: string;
+  autoSub: string;
+  seq: number;
+  units: CadDocument['settings']['units'];
+}
+
+interface DrawingSourceData {
+  doc: CadDocument;
+  entityIds?: string[];
+}
+
+export interface EngraveDialogProps {
+  doc: CadDocument;
+  /** Display name of the open drawing tab (used as {name} for the open drawing). */
+  drawingFileName: string;
+  /** Noun-first: restrict the open drawing to these objects. */
+  selectionIds?: string[];
+  onApplyDoc: (updater: (doc: CadDocument) => CadDocument, logMsg: string) => void;
+  onStartCanvasPlace: (payload: EngravePlacePayload) => void;
+  onDownload: (blob: Blob, fileName: string) => void;
+  onLog: (msg: string) => void;
+  onClose: () => void;
+}
+
+const PROFILE_KEY = 'desk2d.engrave.profile.v1';
+const PRESETS_KEY = 'desk2d.engrave.presets.v1';
+
+function loadJson<T>(key: string, fallback: T): T {
+  try {
+    const raw = window.localStorage.getItem(key);
+    return raw ? (JSON.parse(raw) as T) : fallback;
+  } catch {
+    return fallback;
+  }
+}
+function saveJson(key: string, value: unknown): void {
+  try {
+    window.localStorage.setItem(key, JSON.stringify(value));
+  } catch {
+    /* storage blocked — presets just are not remembered */
+  }
+}
+
+const FIT_LABEL: Record<EngravePlan['status'], string> = {
+  ok: 'Fits',
+  scaled: 'Shrunk',
+  manual: 'Moved',
+  'no-fit': 'Too big',
+  'no-contour': 'No contour',
+  empty: 'No text',
+};
+
+interface ManualField {
+  x: number;
+  y: number;
+  r: number;
+}
+function readManual(item: BatchItem<EngraveResult>): ManualField | null {
+  const raw = item.fields?.manual;
+  if (!raw) return null;
+  try {
+    const m = JSON.parse(raw) as ManualField;
+    return Number.isFinite(m.x) && Number.isFinite(m.y) && Number.isFinite(m.r) ? m : null;
+  } catch {
+    return null;
+  }
+}
+
+// ───────────────────────────── preview geometry (cached per document) ─────────────────────────────
+
+interface DocShape {
+  d: string;
+  minX: number;
+  minY: number;
+  maxX: number;
+  maxY: number;
+}
+const shapeCache = new WeakMap<CadDocument, DocShape>();
+
+function docShape(doc: CadDocument, engraveLayer: string): DocShape {
+  const hit = shapeCache.get(doc);
+  if (hit) return hit;
+  const parts: string[] = [];
+  let minX = Infinity;
+  let minY = Infinity;
+  let maxX = -Infinity;
+  let maxY = -Infinity;
+  const add = (pts: Point2D[]) => {
+    if (pts.length < 2) return;
+    parts.push(`M${pts[0].x.toFixed(3)} ${pts[0].y.toFixed(3)}${pts.slice(1).map((p) => `L${p.x.toFixed(3)} ${p.y.toFixed(3)}`).join('')}`);
+    for (const p of pts) {
+      if (p.x < minX) minX = p.x;
+      if (p.x > maxX) maxX = p.x;
+      if (p.y < minY) minY = p.y;
+      if (p.y > maxY) maxY = p.y;
+    }
+  };
+  for (const e of doc.entities) {
+    if (e.layer.toUpperCase() === engraveLayer.toUpperCase()) continue;
+    let prims: ReturnType<typeof entityToPrimitives> = [];
+    try {
+      prims = entityToPrimitives(e, doc);
+    } catch {
+      prims = [];
+    }
+    for (const p of prims) {
+      if (p.kind === 'segment') add([p.p1, p.p2]);
+      else if (p.kind === 'circle' || p.kind === 'arc') {
+        let a0 = 0;
+        let sweep = Math.PI * 2;
+        if (p.kind === 'arc') {
+          const s = p.clockwise ? p.endAngle : p.startAngle;
+          const en = p.clockwise ? p.startAngle : p.endAngle;
+          a0 = s;
+          sweep = en - s;
+          while (sweep <= 0) sweep += Math.PI * 2;
+        }
+        const n = Math.max(8, Math.ceil((sweep / (Math.PI * 2)) * 48));
+        const pts: Point2D[] = [];
+        for (let i = 0; i <= n; i++) {
+          const a = a0 + (sweep * i) / n;
+          pts.push({ x: p.center.x + p.radius * Math.cos(a), y: p.center.y + p.radius * Math.sin(a) });
+        }
+        add(pts);
+      }
+    }
+  }
+  const shape: DocShape = Number.isFinite(minX)
+    ? { d: parts.join(''), minX, minY, maxX, maxY }
+    : { d: '', minX: 0, minY: 0, maxX: 100, maxY: 100 };
+  shapeCache.set(doc, shape);
+  return shape;
+}
+
+const docCache = new Map<string, { doc: CadDocument; warnings: string[] }>();
+
+function strokesPath(strokes: Point2D[][], dx = 0, dy = 0): string {
+  return strokes
+    .filter((s) => s.length >= 2)
+    .map((s) => `M${(s[0].x + dx).toFixed(3)} ${(s[0].y + dy).toFixed(3)}${s.slice(1).map((p) => `L${(p.x + dx).toFixed(3)} ${(p.y + dy).toFixed(3)}`).join('')}`)
+    .join('');
+}
+
+const EngravePreview: React.FC<{
+  item: BatchItem<EngraveResult>;
+  side: 'before' | 'after';
+  api: BatchItemApi;
+  doc: CadDocument;
+  profile: EngraveProfile;
+}> = ({ item, side, api, doc, profile }) => {
+  const res = item.result!;
+  const plan = res.plan;
+  const shape = docShape(doc, profile.layer);
+  const svgRef = useRef<SVGSVGElement>(null);
+  const [drag, setDrag] = useState<{ start: Point2D; cur: Point2D } | null>(null);
+  let { minX, minY, maxX, maxY } = shape;
+  for (const p of plan.box) {
+    minX = Math.min(minX, p.x);
+    maxX = Math.max(maxX, p.x);
+    minY = Math.min(minY, p.y);
+    maxY = Math.max(maxY, p.y);
+  }
+  const span = Math.max(maxX - minX, maxY - minY, 1e-6);
+  const pad = span * 0.06;
+  const vb = `${minX - pad} ${-(maxY + pad)} ${maxX - minX + 2 * pad} ${maxY - minY + 2 * pad}`;
+  const sw = span / 400;
+  const toWorld = (e: React.PointerEvent): Point2D | null => {
+    const svg = svgRef.current;
+    const ctm = svg?.getScreenCTM();
+    if (!svg || !ctm) return null;
+    const p = new DOMPoint(e.clientX, e.clientY).matrixTransform(ctm.inverse());
+    return { x: p.x, y: -p.y };
+  };
+  const pen = aciToHex(profile.aci);
+  const dx = drag ? drag.cur.x - drag.start.x : 0;
+  const dy = drag ? drag.cur.y - drag.start.y : 0;
+  const interactive = side === 'after' && plan.status !== 'empty';
+  const boxPts = plan.box.map((p) => `${(p.x + dx).toFixed(3)},${(p.y + dy).toFixed(3)}`).join(' ');
+  return (
+    <svg
+      ref={svgRef}
+      viewBox={vb}
+      preserveAspectRatio="xMidYMid meet"
+      role="img"
+      aria-label={`${side === 'before' ? 'Before' : 'After'}: ${item.fileName}`}
+      data-testid={`eng-preview-${side}`}
+      style={{ cursor: interactive ? (drag ? 'grabbing' : 'grab') : undefined, touchAction: 'none' }}
+      onPointerDown={(e) => {
+        if (!interactive) return;
+        const w = toWorld(e);
+        if (!w) return;
+        (e.currentTarget as Element).setPointerCapture?.(e.pointerId);
+        // Clicking away from the text jumps it there; grabbing the text moves it relative.
+        setDrag({ start: plan.center, cur: w });
+      }}
+      onPointerMove={(e) => {
+        if (!drag) return;
+        const w = toWorld(e);
+        if (w) setDrag({ ...drag, cur: w });
+      }}
+      onPointerUp={() => {
+        if (!drag) return;
+        const c = { x: plan.center.x + dx, y: plan.center.y + dy };
+        setDrag(null);
+        if (Math.hypot(dx, dy) < span * 1e-4) return;
+        api.setFields({ manual: JSON.stringify({ x: Number(c.x.toFixed(4)), y: Number(c.y.toFixed(4)), r: plan.rotationDeg }) });
+      }}
+    >
+      <g transform="scale(1,-1)">
+        <path d={shape.d} fill="none" stroke="var(--text-main, #e6edf3)" strokeWidth={sw} opacity={side === 'after' ? 0.75 : 1} />
+        {side === 'after' && plan.strokes.length > 0 && (
+          <>
+            <polygon points={boxPts} fill="none" stroke={plan.fits ? '#22c55e' : '#ef4444'} strokeWidth={sw * 0.8} strokeDasharray={`${sw * 4} ${sw * 3}`} />
+            <path d={strokesPath(plan.strokes, dx, dy)} fill="none" stroke={pen} strokeWidth={sw * 1.4} strokeLinecap="round" strokeLinejoin="round" data-testid="eng-preview-text" />
+          </>
+        )}
+      </g>
+    </svg>
+  );
+};
+
+export function EngraveDialog(props: EngraveDialogProps): React.ReactElement {
+  const [profile, setProfileState] = useState<EngraveProfile>(() => sanitizeEngraveProfile(loadJson(PROFILE_KEY, DEFAULT_ENGRAVE_PROFILE)));
+  const [presets, setPresets] = useState<EngraveProfile[]>(() => {
+    const raw = loadJson<unknown[]>(PRESETS_KEY, []);
+    return Array.isArray(raw) ? raw.map(sanitizeEngraveProfile) : [];
+  });
+  const [rotationMode, setRotationMode] = useState<'auto' | 'fixed'>(profile.rotation === 'auto' ? 'auto' : 'fixed');
+  const sessionDate = useRef(new Date()).current;
+  const seqRef = useRef(new Map<string, number>());
+  const templateRef = useRef<HTMLInputElement>(null);
+  const [lastFocusedTemplate, setLastFocusedTemplate] = useState<'template' | 'subTemplate'>('template');
+
+  const setProfile = (patch: Partial<EngraveProfile>) => {
+    setProfileState((prev) => {
+      const next = sanitizeEngraveProfile({ ...prev, ...patch });
+      saveJson(PROFILE_KEY, next);
+      return next;
+    });
+  };
+
+  const initialSources = useMemo<BatchSource[]>(
+    () => [
+      {
+        kind: 'custom',
+        label: props.drawingFileName,
+        data: { doc: props.doc, entityIds: props.selectionIds && props.selectionIds.length > 0 ? props.selectionIds : undefined } as DrawingSourceData,
+      },
+    ],
+    // The open drawing is captured once when the studio opens; Apply re-plans against the live drawing.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [],
+  );
+
+  const inputFor = (item: BatchItem<EngraveResult>, seq: number): EngraveFileInput => {
+    const m = readManual(item);
+    const data = item.source.kind === 'custom' ? (item.source.data as DrawingSourceData) : null;
+    return {
+      fileName: item.fileName,
+      index: seq,
+      textOverride: item.fields?.text,
+      subTextOverride: item.fields?.sub,
+      manual: m ? { center: { x: m.x, y: m.y }, rotationDeg: m.r } : undefined,
+      entityIds: data?.entityIds,
+    };
+  };
+
+  const docFor = (item: BatchItem<EngraveResult>): CadDocument | null =>
+    item.source.kind === 'custom' ? (item.source.data as DrawingSourceData).doc : (docCache.get(item.id)?.doc ?? null);
+
+  const selectedTemplateCheck = renderEngraveTemplateDetailed(profile.template, { fileName: props.drawingFileName, index: 1, date: sessionDate });
+
+  const insertToken = (token: string) => {
+    const key = lastFocusedTemplate;
+    setProfile({ [key]: `${profile[key]}${profile[key] && !profile[key].endsWith(' ') ? ' ' : ''}${token}` } as Partial<EngraveProfile>);
+    templateRef.current?.focus();
+  };
+
+  const num = (v: string) => (v.trim() === '' ? NaN : Number(v));
+
+  const settingsPanel = (
+    <div className="eng-settings" data-testid="eng-settings">
+      <div className="eng-row">
+        <label>
+          Preset{' '}
+          <select
+            data-testid="eng-preset-select"
+            value=""
+            onChange={(e) => {
+              const p = presets.find((x) => x.name === e.target.value);
+              if (p) {
+                setProfile(p);
+                setRotationMode(p.rotation === 'auto' ? 'auto' : 'fixed');
+                props.onLog(`ENGRAVETEXT: Loaded preset "${p.name}".`);
+              }
+            }}
+          >
+            <option value="">{presets.length ? 'Load preset…' : 'No saved presets'}</option>
+            {presets.map((p) => (
+              <option key={p.name} value={p.name}>
+                {p.name}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label>
+          Name{' '}
+          <input type="text" className="eng-w-md" data-testid="eng-preset-name" value={profile.name} onChange={(e) => setProfile({ name: e.target.value })} />
+        </label>
+        <button
+          type="button"
+          className="mini-btn"
+          data-testid="eng-preset-save"
+          onClick={() => {
+            const next = [...presets.filter((p) => p.name !== profile.name), profile];
+            setPresets(next);
+            saveJson(PRESETS_KEY, next);
+            props.onLog(`ENGRAVETEXT: Saved preset "${profile.name}".`);
+          }}
+        >
+          Save preset
+        </button>
+        {presets.some((p) => p.name === profile.name) && (
+          <button
+            type="button"
+            className="mini-btn"
+            data-testid="eng-preset-delete"
+            onClick={() => {
+              const next = presets.filter((p) => p.name !== profile.name);
+              setPresets(next);
+              saveJson(PRESETS_KEY, next);
+            }}
+          >
+            Delete preset
+          </button>
+        )}
+      </div>
+      <div className="eng-row">
+        <label>
+          Layer{' '}
+          <input type="text" className="eng-w-md" data-testid="eng-layer" value={profile.layer} onChange={(e) => setProfile({ layer: e.target.value })} />
+        </label>
+        <label title="Pen number = AutoCAD colour index 1–255 written to the layer and each engraving object">
+          Pen / colour{' '}
+          <input type="number" className="eng-w-sm" min={1} max={255} data-testid="eng-pen" value={profile.aci} onChange={(e) => Number.isFinite(num(e.target.value)) && setProfile({ aci: num(e.target.value) })} />
+          <span className="eng-swatch" style={{ background: aciToHex(profile.aci) }} aria-hidden="true" />
+        </label>
+        <label>
+          Font{' '}
+          <select data-testid="eng-font" value={profile.font} onChange={(e) => setProfile({ font: e.target.value as EngraveProfile['font'] })}>
+            <option value="simplex">Simplex (single line)</option>
+            <option value="romans">Romans (single line)</option>
+            <option value="iso">ISO (single line)</option>
+            <option value="gothic">Gothic (double line)</option>
+          </select>
+        </label>
+        <label>
+          Output{' '}
+          <select data-testid="eng-output" value={profile.output} onChange={(e) => setProfile({ output: e.target.value as EngraveProfile['output'] })}>
+            <option value="text">TEXT (SHX single-line font)</option>
+            <option value="polylines">Exploded lines (no TEXT)</option>
+          </select>
+        </label>
+        <label title="Remove what is already on the engraving layer, so running twice does not double the text">
+          <input type="checkbox" data-testid="eng-replace" checked={profile.replaceExisting} onChange={(e) => setProfile({ replaceExisting: e.target.checked })} /> Replace old engraving
+        </label>
+      </div>
+      <div className="eng-row">
+        <label>
+          Height (mm){' '}
+          <input type="number" className="eng-w-sm" min={0.1} step={0.5} data-testid="eng-height" value={profile.textHeightMm} onChange={(e) => Number.isFinite(num(e.target.value)) && setProfile({ textHeightMm: num(e.target.value) })} />
+        </label>
+        <label title="Shrink down to this height when the text does not fit">
+          Min height{' '}
+          <input type="number" className="eng-w-sm" min={0.1} step={0.5} data-testid="eng-minheight" value={profile.minTextHeightMm} onChange={(e) => Number.isFinite(num(e.target.value)) && setProfile({ minTextHeightMm: num(e.target.value) })} />
+        </label>
+        <label title="0 = only limited by the part">
+          Max width{' '}
+          <input type="number" className="eng-w-sm" min={0} step={1} data-testid="eng-maxwidth" value={profile.maxWidthMm} onChange={(e) => Number.isFinite(num(e.target.value)) && setProfile({ maxWidthMm: num(e.target.value) })} />
+        </label>
+        <label title="Clearance from the text to every edge and hole">
+          Margin{' '}
+          <input type="number" className="eng-w-sm" min={0} step={0.5} data-testid="eng-margin" value={profile.marginMm} onChange={(e) => Number.isFinite(num(e.target.value)) && setProfile({ marginMm: num(e.target.value) })} />
+        </label>
+        <label>
+          Rotation{' '}
+          <select
+            data-testid="eng-rotation"
+            value={rotationMode}
+            onChange={(e) => {
+              const mode = e.target.value as 'auto' | 'fixed';
+              setRotationMode(mode);
+              setProfile({ rotation: mode === 'auto' ? 'auto' : typeof profile.rotation === 'number' ? profile.rotation : 0 });
+            }}
+          >
+            <option value="auto">Auto (0° / 90° / long edge)</option>
+            <option value="fixed">Fixed angle</option>
+          </select>
+          {rotationMode === 'fixed' && (
+            <input
+              type="number"
+              className="eng-w-sm"
+              step={15}
+              aria-label="Rotation angle in degrees"
+              data-testid="eng-rotation-deg"
+              value={typeof profile.rotation === 'number' ? profile.rotation : 0}
+              onChange={(e) => Number.isFinite(num(e.target.value)) && setProfile({ rotation: num(e.target.value) })}
+            />
+          )}
+        </label>
+        <label>
+          Align{' '}
+          <select data-testid="eng-align" value={profile.align} onChange={(e) => setProfile({ align: e.target.value as EngraveProfile['align'] })}>
+            <option value="center">Center</option>
+            <option value="left">Left</option>
+            <option value="right">Right</option>
+          </select>
+        </label>
+      </div>
+      <div className="eng-row">
+        <label className="eng-grow">
+          Text template{' '}
+          <input
+            ref={templateRef}
+            type="text"
+            className="eng-template"
+            data-testid="eng-template"
+            value={profile.template}
+            onFocus={() => setLastFocusedTemplate('template')}
+            onChange={(e) => setProfile({ template: e.target.value })}
+          />
+        </label>
+        <label className="eng-grow">
+          Sub line template{' '}
+          <input
+            type="text"
+            className="eng-template"
+            placeholder="empty = no sub line (free text per file in the list)"
+            data-testid="eng-subtemplate"
+            value={profile.subTemplate}
+            onFocus={() => setLastFocusedTemplate('subTemplate')}
+            onChange={(e) => setProfile({ subTemplate: e.target.value })}
+          />
+        </label>
+      </div>
+      <div className="eng-row eng-tokens" role="group" aria-label="Insert template token">
+        {ENGRAVE_TEMPLATE_TOKENS.map((t) => (
+          <button key={t.token} type="button" className="bfs-chip" title={t.help} data-testid={`eng-token-${t.token.replace(/[^a-z0-9]+/gi, '')}`} onClick={() => insertToken(t.token)}>
+            {t.token}
+          </button>
+        ))}
+        <span className="bfs-dim" data-testid="eng-template-example">
+          {selectedTemplateCheck.errors.length > 0 ? (
+            <span className="bfs-err-text">⚠ {selectedTemplateCheck.errors.join(' · ')}</span>
+          ) : (
+            <>
+              e.g. “{props.drawingFileName}” → <b>{selectedTemplateCheck.text || '(empty)'}</b>
+            </>
+          )}
+        </span>
+      </div>
+    </div>
+  );
+
+  const operation: BatchOperation<EngraveResult> = {
+    id: 'engrave',
+    title: 'Engrave File Name / Text',
+    subtitle: 'Single-line text inside each part on its own layer & pen',
+    accept: '.dxf,.dwg',
+    acceptLabel: '.DXF / .DWG',
+    outputExt: '.dxf',
+    defaultSuffix: '_engraved',
+    configKey: JSON.stringify(profile),
+    process: async (item) => {
+      let seq = seqRef.current.get(item.id);
+      if (seq === undefined) {
+        seq = seqRef.current.size + 1;
+        seqRef.current.set(item.id, seq);
+      }
+      let doc: CadDocument | null = docFor(item);
+      const loadWarnings: string[] = [];
+      if (!doc && item.source.kind === 'file') {
+        const parsed = await parseExternalCadFileForNesting(item.source.file as File, props.doc.settings.units);
+        if (!parsed.ok) return { error: `Could not read ${item.fileName}: ${parsed.error}` };
+        if (parsed.unitAssumed) loadWarnings.push(`The file does not declare units — assumed ${parsed.doc.settings.units}.`);
+        docCache.set(item.id, { doc: parsed.doc, warnings: [...parsed.warnings, ...loadWarnings] });
+        doc = parsed.doc;
+      }
+      if (!doc) return { error: `Could not read ${item.fileName}.` };
+      const cached = docCache.get(item.id);
+      const plan = planEngraving(doc, inputFor(item, seq), profile, { date: sessionDate });
+      const ctx = { fileName: item.fileName, index: seq, date: sessionDate };
+      const warnings = [...(cached?.warnings ?? []), ...plan.warnings];
+      return {
+        result: {
+          plan,
+          autoText: renderEngraveTemplate(profile.template, ctx),
+          autoSub: renderEngraveTemplate(profile.subTemplate, ctx),
+          seq,
+          units: doc.settings.units,
+        },
+        warnings,
+      };
+    },
+    columns: [
+      {
+        id: 'text',
+        header: 'Engrave text',
+        title: 'The text that is engraved. Edit it for one file; ↺ goes back to the template.',
+        value: (it) => it.result?.autoText ?? '',
+        editable: { ariaLabel: 'Engrave text', maxLength: 200 },
+      },
+      {
+        id: 'sub',
+        header: 'Sub line (free text)',
+        title: 'Optional second line, e.g. material or order number',
+        value: (it) => it.result?.autoSub ?? '',
+        editable: { ariaLabel: 'Sub line', placeholder: 'free text…', maxLength: 200 },
+      },
+      {
+        id: 'height',
+        header: 'Height',
+        align: 'right',
+        value: (it) => (it.result ? Number(((it.result.plan.height * unitToMm(it.result.units)) || 0).toFixed(2)) : null),
+        render: (it) => (it.result ? `${(it.result.plan.height * unitToMm(it.result.units)).toFixed(1)} mm` : ''),
+      },
+      {
+        id: 'fit',
+        header: 'Fit',
+        value: (it) => (it.result ? FIT_LABEL[it.result.plan.status] : ''),
+        render: (it) =>
+          it.result ? (
+            <span className={`eng-fit eng-fit-${it.result.plan.fits ? 'ok' : 'bad'}`} data-testid="eng-fit" data-fit={it.result.plan.status}>
+              {FIT_LABEL[it.result.plan.status]}
+            </span>
+          ) : (
+            ''
+          ),
+      },
+    ],
+    renderPreview: (item, side, api) => {
+      const doc = docFor(item);
+      if (!doc || !item.result) return null;
+      return <EngravePreview item={item} side={side} api={api} doc={doc} profile={profile} />;
+    },
+    renderDetails: (item, api) => {
+      const r = item.result;
+      if (!r) return null;
+      const p = r.plan;
+      const toMm = unitToMm(r.units);
+      const manual = readManual(item);
+      const isDrawing = item.source.kind === 'custom';
+      return (
+        <div className="eng-details" data-testid="eng-details">
+          <div className="bfs-dim">
+            {FIT_LABEL[p.status]} · height {(p.height * toMm).toFixed(1)} mm · rotation {Number(p.rotationDeg.toFixed(1))}° · clearance{' '}
+            {p.clearance === Infinity ? '—' : `${(p.clearance * toMm).toFixed(1)} mm`} · layer <b>{profile.layer}</b> pen <b>{profile.aci}</b>
+            {p.holeCount > 0 ? ` · ${p.holeCount} hole(s) avoided` : ''}
+          </div>
+          <div className="eng-detail-actions">
+            <span className="bfs-dim">Drag the text in “After” to move it.</span>
+            <button
+              type="button"
+              className="mini-btn"
+              data-testid="eng-rotate"
+              disabled={p.status === 'empty'}
+              onClick={() => {
+                let r2 = p.rotationDeg + 90;
+                while (r2 > 180) r2 -= 360;
+                api.setFields({ manual: JSON.stringify({ x: p.center.x, y: p.center.y, r: r2 }) });
+              }}
+            >
+              Rotate 90°
+            </button>
+            <button type="button" className="mini-btn" data-testid="eng-auto" disabled={!manual} onClick={() => api.setFields({ manual: undefined })}>
+              Auto place
+            </button>
+            {isDrawing && (
+              <button
+                type="button"
+                className="mini-btn accent"
+                data-testid="eng-place-canvas"
+                disabled={p.status === 'empty'}
+                title="Close the studio and click the position on the drawing (ghost preview + object snaps, R = rotate, Esc = cancel)"
+                onClick={() =>
+                  props.onStartCanvasPlace({
+                    fileName: item.fileName,
+                    text: p.text,
+                    subText: p.subText,
+                    profile,
+                    entityIds: item.source.kind === 'custom' ? (item.source.data as DrawingSourceData).entityIds : undefined,
+                  })
+                }
+              >
+                Place on Canvas →
+              </button>
+            )}
+          </div>
+        </div>
+      );
+    },
+    buildOutput: (item) => {
+      const doc = docFor(item);
+      const r = item.result;
+      if (!doc || !r || !r.plan.fits) return null;
+      const out = applyEngravePlan(doc, r.plan, profile).doc;
+      return { fileName: item.fileName, bytes: new TextEncoder().encode(writeDxf(out)), mimeType: 'application/dxf' };
+    },
+    reportFields: (item): Record<string, string | number> => {
+      const r = item.result;
+      if (!r) return {};
+      return {
+        engraved: r.plan.text,
+        subLine: r.plan.subText,
+        fit: FIT_LABEL[r.plan.status],
+        heightMm: Number((r.plan.height * unitToMm(r.units)).toFixed(2)),
+        rotationDeg: Number(r.plan.rotationDeg.toFixed(2)),
+        centerX: Number(r.plan.center.x.toFixed(3)),
+        centerY: Number(r.plan.center.y.toFixed(3)),
+        layer: profile.layer,
+        pen: profile.aci,
+      };
+    },
+    reportMeta: () => ({ profile }),
+    settingsPanel,
+    applyToDrawing: {
+      label: 'Apply to Drawing',
+      canApply: (item) => item.source.kind === 'custom' && Boolean(item.result?.plan.fits),
+      apply: (item) => {
+        const seq = item.result?.seq ?? 1;
+        const input = inputFor(item, seq);
+        let text = '';
+        props.onApplyDoc(
+          (live) => {
+            const plan = planEngraving(live, input, profile, { date: sessionDate });
+            text = plan.text;
+            return applyEngravePlan(live, plan, profile).doc;
+          },
+          `ENGRAVETEXT: Engraved "${item.result?.plan.text ?? text}" on layer ${profile.layer} (pen ${profile.aci}). Ctrl+Z undoes it.`,
+        );
+        // Reveal the result on the canvas when only the open drawing is in the studio; keep a batch open.
+        if (seqRef.current.size <= 1) props.onClose();
+      },
+    },
+  };
+
+  return (
+    <BatchFileStudio
+      operation={operation}
+      initialSources={initialSources}
+      onClose={() => {
+        docCache.clear();
+        props.onClose();
+      }}
+      onDownload={props.onDownload}
+      onLog={props.onLog}
+    />
+  );
+}
+
+function unitToMm(u: CadDocument['settings']['units']): number {
+  return u === 'cm' ? 10 : u === 'm' ? 1000 : u === 'in' ? 25.4 : u === 'ft' ? 304.8 : 1;
+}

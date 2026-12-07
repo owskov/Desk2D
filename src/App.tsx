@@ -227,6 +227,8 @@ import {
 import { V4StudioDialog, type V4StudioTab } from './components/V4Dialogs';
 import { V5StudioDialog, type V5StudioTab } from './components/V5Dialogs';
 import { NestingDialog } from './components/NestingDialog';
+import { EngraveDialog } from './components/EngraveDialog';
+import { createEngravePlaceState } from './engine/engraveCommands';
 
 interface BeditTabSession {
   blockName: string;
@@ -6871,6 +6873,35 @@ export const App: React.FC = () => {
             downloadBlob(new Blob([content], { type: mime }), fileName);
             appendLogs([`Exported "${fileName}".`]);
           }}
+          onClose={() => setDialog(null)}
+        />
+      )}
+      {dialog === 'engrave' && (
+        <EngraveDialog
+          doc={doc}
+          drawingFileName={currentTab.sourceFileName ?? `${doc.name}.dxf`}
+          selectionIds={dialogTab === 'selection' ? [...selectedIds] : undefined}
+          onApplyDoc={(updater, logMsg) => {
+            commitDocChange(updater, true, {
+              onOutcome: (applied) => {
+                if (applied) appendLogs([logMsg]);
+              },
+            });
+          }}
+          onStartCanvasPlace={(payload) => {
+            if (doc.activeSpace !== 'model') {
+              appendLogs(['ENGRAVE: Switch to Model Space before placing engraving text.']);
+              return;
+            }
+            setDialog(null);
+            setActiveCommand(createEngravePlaceState(payload));
+            appendLogs([`ENGRAVE: Click inside the part to place "${payload.text}" (R = rotate +90°, Esc = cancel).`]);
+          }}
+          onDownload={(blob, fileName) => {
+            downloadBlob(blob, fileName);
+            appendLogs([`Exported "${fileName}".`]);
+          }}
+          onLog={(msg) => appendLogs([msg])}
           onClose={() => setDialog(null)}
         />
       )}
