@@ -1145,7 +1145,7 @@ export function runGeometryDoctor(doc: CadDocument, opts: GeometryDoctorOptions 
         (e.type === 'line' || e.type === 'arc' || (e.type === 'polyline' && !e.closed)),
     );
     if (joinCandidates.length >= 2) {
-      const jr = joinEntities(joinCandidates, Math.min(gapTol, 1e-3), true);
+      const jr = joinEntities(joinCandidates, gapTol, true);
       const chains = jr.joined
         .map((pl, k) => ({ pl, ids: jr.consumedIdsByChain[k] ?? new Set<string>() }))
         .filter((c) => c.pl.closed && c.ids.size >= 2);

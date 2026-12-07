@@ -1,6 +1,8 @@
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { isBBoxValid, Point2D, pt } from '@geom/index';
 import { CadDocument, entityBBox } from '@core/index';
+import { writeDxf } from '@dxf/index';
+import { exportDocumentToSvg } from '@export/index';
 import {
   analyzeNestCandidates,
   applyKerfToolpathPlan,
@@ -9,12 +11,13 @@ import {
   CamCutterComp,
   CamDrillCycle,
   CamPostProcessor,
+  expandPartsWithHoles,
   exportDocumentToGcode,
-  findKerfPathsFor,
   GcodeSimulationResult,
   getCamCutterPresets,
   getContourDepths,
   getDefaultCamParamsForUnits,
+  getKerfPaths,
   isCamPartCandidate,
   planKerfToolpaths,
   simulateGcodeToolpath,
@@ -36,7 +39,7 @@ export interface CamStudioDialogProps {
     onOutcome?: (applied: boolean) => void,
   ) => void;
   onDownloadText: (fileName: string, content: string, mime?: string) => void;
-  /** Close the studio and start a command (GEOMDOCTOR, DOGBONE, CUTLIST, DXFOUT, SVGOUT). */
+  /** Close the studio and start a canvas command (GEOMDOCTOR, DOGBONE, CUTLIST). */
   onRunCommand: (cmd: string) => void;
   onZoomWindow?: (p1: Point2D, p2: Point2D) => void;
   onOpenNesting?: () => void;
@@ -62,13 +65,15 @@ interface StudioSettings {
   holdingTabs: number;
   includeOpen: boolean;
   arcs: boolean;
-  gcodeUnit: 'mm' | 'in' | null;
+  /** Drawing units the dimensional values above were entered in (they are dropped when the units differ). */
+  docUnits: CadDocument['settings']['units'];
 }
 
 /** Remembered between openings, so running a canvas step (Geometry Doctor, Dog-bones) never resets the job. */
 let rememberedSettings: StudioSettings | null = null;
 
-const ROUTER_TOOLS = CAM_TOOL_LIBRARY.filter((t) => t.kind !== 'laser');
+/** Profile cutting needs an end mill — drills and V-bits cannot cut a part outline. */
+const ROUTER_TOOLS = CAM_TOOL_LIBRARY.filter((t) => t.kind === 'endmill');
 
 export function formatMachineTime(sec: number): string {
   if (!Number.isFinite(sec) || sec <= 0) return '0 s';
@@ -134,9 +139,11 @@ export const CamStudioDialog: React.FC<CamStudioDialogProps> = ({
   const presets = useMemo(() => getCamCutterPresets(units), [units]);
   const kerfStep = units === 'm' ? 'any' : units === 'ft' ? '0.0001' : units === 'in' ? '0.001' : units === 'cm' ? '0.005' : '0.05';
   const mem = rememberedSettings;
+  // Depths, feeds and widths are only reused for a drawing in the same units
+  const memU = mem && mem.docUnits === units ? mem : null;
 
-  // G-code units follow the drawing: inch drawings → G20 inches, everything else → G21 millimetres
-  const camGcodeUnit: 'mm' | 'in' = mem?.gcodeUnit ?? (units === 'in' ? 'in' : 'mm');
+  // G-code units ALWAYS follow the active drawing: inch drawings → G20 inches, everything else → G21 millimetres
+  const camGcodeUnit: 'mm' | 'in' = units === 'in' ? 'in' : 'mm';
   const toolUnitK = camGcodeUnit === 'in' ? 1 / 25.4 : 1;
 
   const [camToolId, setCamToolId] = useState<string>(
@@ -144,7 +151,7 @@ export const CamStudioDialog: React.FC<CamStudioDialogProps> = ({
   );
   const tool = ROUTER_TOOLS.find((t) => t.id === camToolId) ?? ROUTER_TOOLS[0];
   const [cutter, setCutter] = useState<CutterChoice>(mem?.cutter ?? 'tool');
-  const [customKerf, setCustomKerf] = useState(mem?.customKerf ?? initialCam.kerfW);
+  const [customKerf, setCustomKerf] = useState(memU?.customKerf ?? initialCam.kerfW);
   const laserKerf = presets.find((p) => p.kind === 'laser')?.width ?? initialCam.kerfW;
   const plasmaKerf = presets.find((p) => p.kind === 'plasma')?.width ?? initialCam.kerfW * 8;
   const kerfW =
@@ -153,9 +160,9 @@ export const CamStudioDialog: React.FC<CamStudioDialogProps> = ({
   const [camPost, setCamPost] = useState<CamPostProcessor>(mem?.post ?? 'grbl');
   const [camComp, setCamComp] = useState<CamCutterComp>(mem?.comp ?? 'none');
   const [camDrill, setCamDrill] = useState<CamDrillCycle>(mem?.drill ?? 'none');
-  const [cutDepth, setCutDepth] = useState(mem?.cutDepth ?? initialCam.cutDepth);
-  const [stepDown, setStepDown] = useState(mem?.stepDown ?? Number((tool.stepDownMm * toolUnitK).toFixed(3)));
-  const [feedRate, setFeedRate] = useState(mem?.feedRate ?? Math.round(tool.feedRateMmMin * toolUnitK));
+  const [cutDepth, setCutDepth] = useState(memU?.cutDepth ?? initialCam.cutDepth);
+  const [stepDown, setStepDown] = useState(memU?.stepDown ?? Number((tool.stepDownMm * toolUnitK).toFixed(3)));
+  const [feedRate, setFeedRate] = useState(memU?.feedRate ?? Math.round(tool.feedRateMmMin * toolUnitK));
   const [spindleRpm, setSpindleRpm] = useState(mem?.spindleRpm ?? tool.spindleRpm);
   const [holdingTabs, setHoldingTabs] = useState(mem?.holdingTabs ?? 2);
   const [includeOpen, setIncludeOpen] = useState(mem?.includeOpen ?? false);
@@ -181,7 +188,7 @@ export const CamStudioDialog: React.FC<CamStudioDialogProps> = ({
       holdingTabs,
       includeOpen,
       arcs,
-      gcodeUnit: camGcodeUnit,
+      docUnits: units,
     };
   });
 
@@ -245,9 +252,9 @@ export const CamStudioDialog: React.FC<CamStudioDialogProps> = ({
     const allParts = all.closedIds.filter(isPart);
     const allOpen = all.openIds.filter(isPart);
     // Selecting a kerf toolpath counts as selecting the outline it was made from
-    const kerfOfPart = findKerfPathsFor(doc, allParts);
+    const kerfInfo = getKerfPaths(doc);
     const partOfKerf = new Map<string, string>();
-    for (const [part, kerf] of kerfOfPart) partOfKerf.set(kerf, part);
+    for (const [part, k] of kerfInfo) partOfKerf.set(k.kerfId, part);
     const selParts = new Set<string>();
     const selOpen: string[] = [];
     if (selectedIds.size > 0) {
@@ -258,17 +265,34 @@ export const CamStudioDialog: React.FC<CamStudioDialogProps> = ({
       }
       selOpen.push(...sel.openIds.filter(isPart));
     }
-    return { allParts, allOpen, kerfOfPart, selParts: allParts.filter((id) => selParts.has(id)), selOpen };
+    // A selected part always brings its holes along
+    const withHoles = new Set(expandPartsWithHoles(doc, [...selParts]));
+    return { allParts, allOpen, kerfInfo, selParts: allParts.filter((id) => withHoles.has(id)), selOpen, addedHoles: withHoles.size - selParts.size };
   }, [doc, selectedIds]);
 
-  const selectionUsable = scopeData.selParts.length > 0;
-  const [scopeMode, setScopeMode] = useState<ScopeMode>(selectionUsable ? 'selection' : 'all');
-  const effectiveMode: ScopeMode = scopeMode === 'selection' && selectionUsable ? 'selection' : 'all';
+  // An explicit selection is the scope until the user deliberately switches to "All parts"
+  const hasSelection = selectedIds.size > 0;
+  const [scopeMode, setScopeMode] = useState<ScopeMode>(hasSelection ? 'selection' : 'all');
+  const effectiveMode: ScopeMode = scopeMode === 'selection' && hasSelection ? 'selection' : 'all';
   const partIds = effectiveMode === 'selection' ? scopeData.selParts : scopeData.allParts;
   const openIds = effectiveMode === 'selection' ? scopeData.selOpen : scopeData.allOpen;
+  // Selected open paths are cut on purpose; in "All parts" open paths need the explicit opt-in
+  const cutOpen = effectiveMode === 'selection' || includeOpen;
   const depths = getContourDepths(doc);
   const holeCount = partIds.filter((id) => (depths.get(id) ?? 0) % 2 === 1).length;
-  const kerfCount = partIds.filter((id) => scopeData.kerfOfPart.has(id)).length;
+  const freshKerf = partIds.filter((id) => scopeData.kerfInfo.get(id)?.fresh);
+  const staleKerf = partIds.filter((id) => scopeData.kerfInfo.has(id) && !scopeData.kerfInfo.get(id)!.fresh);
+  const kerfCount = freshKerf.length;
+  const noKerf = kerfCount + staleKerf.length > 0 ? partIds.filter((id) => !scopeData.kerfInfo.has(id)) : [];
+  /** Why the job cannot be cut as shown (null = OK). */
+  const kerfBlocker =
+    staleKerf.length > 0
+      ? `${staleKerf.length} kerf toolpath(s) are out of date (the outline changed after step 3, e.g. dog-bones added). Apply step 3 again.`
+      : noKerf.length > 0
+        ? `${noKerf.length} outline(s) have no kerf toolpath while the others do (changed scope, or a hole smaller than the cutter). Apply step 3 again${
+            noKerf.some((id) => (depths.get(id) ?? 0) % 2 === 1) ? ' — holes smaller than the bit cannot be cut with it' : ''
+          }.`
+        : null;
   const pointIds = useMemo(
     () =>
       camDrill === 'none'
@@ -279,29 +303,28 @@ export const CamStudioDialog: React.FC<CamStudioDialogProps> = ({
     [doc, camDrill, effectiveMode, selectedIds],
   );
   const cutIds = useMemo(
-    () => [...partIds.map((id) => scopeData.kerfOfPart.get(id) ?? id), ...(includeOpen ? openIds : []), ...pointIds],
-    [partIds, scopeData, includeOpen, openIds, pointIds],
+    () => [...partIds.map((id) => (scopeData.kerfInfo.get(id)?.fresh ? scopeData.kerfInfo.get(id)!.kerfId : id)), ...(cutOpen ? openIds : []), ...pointIds],
+    [partIds, scopeData, cutOpen, openIds, pointIds],
   );
-
-  // Kerf paths made for a different cutter than the one selected now?
-  const kerfMismatch = useMemo(() => {
-    if (kerfCount === 0) return null;
-    const offsets: number[] = [];
+  // Part / hole classification of the WHOLE drawing travels with the job, so a hole cut on its own is still a hole
+  const depthById = useMemo(() => {
+    const m = new Map<string, number>();
     for (const id of partIds) {
-      const kid = scopeData.kerfOfPart.get(id);
-      const src = doc.entities.find((e) => e.id === id);
-      const k = kid ? doc.entities.find((e) => e.id === kid) : undefined;
-      if (!src || !k) continue;
-      const a = entityBBox(src, doc);
-      const b = entityBBox(k, doc);
-      if (!isBBoxValid(a) || !isBBoxValid(b)) continue;
-      offsets.push(Math.min(Math.abs(a.minX - b.minX), Math.abs(a.maxX - b.maxX), Math.abs(a.minY - b.minY), Math.abs(a.maxY - b.maxY)));
+      const d = depths.get(id) ?? 0;
+      m.set(id, d);
+      const k = scopeData.kerfInfo.get(id);
+      if (k) m.set(k.kerfId, d);
     }
-    if (offsets.length === 0) return null;
-    offsets.sort((x, y) => x - y);
-    const madeFor = Number((offsets[Math.floor(offsets.length / 2)] * 2).toPrecision(3));
-    return Math.abs(madeFor - kerfW) > Math.max(kerfW * 0.05, 1e-6) ? madeFor : null;
-  }, [kerfCount, partIds, scopeData, doc, kerfW]);
+    return m;
+  }, [partIds, depths, scopeData]);
+
+  // Kerf paths made for a different cutter than the one selected now? (stored width, exact for any rotation)
+  const kerfMismatch = useMemo(() => {
+    const widths = freshKerf.map((id) => scopeData.kerfInfo.get(id)!.width);
+    if (widths.length === 0) return null;
+    const madeFor = widths.sort((a, b) => a - b)[Math.floor(widths.length / 2)];
+    return Math.abs(madeFor - kerfW) > Math.max(kerfW * 0.01, 1e-9) ? Number(madeFor.toPrecision(4)) : null;
+  }, [freshKerf, scopeData, kerfW]);
 
   const runCanvasCommand = (cmd: string) => {
     onClose();
@@ -322,8 +345,11 @@ export const CamStudioDialog: React.FC<CamStudioDialogProps> = ({
     cutterComp: camComp,
     drillCycle: camDrill,
     arcs,
+    depthById,
   });
-  const jobKey = JSON.stringify([cutIds, gcodeOptions(), doc.modifiedAt ?? '', doc.entities.length]);
+  const jobKey = JSON.stringify([cutIds, { ...gcodeOptions(), depthById: [...depthById] }, doc.modifiedAt ?? '', doc.entities.length]);
+  const previewRef = useRef<HTMLDivElement>(null);
+  const revealResult = () => requestAnimationFrame(() => previewRef.current?.scrollIntoView({ block: 'nearest', behavior: 'smooth' }));
   const simStale = Boolean(camSim && camSim.key !== jobKey);
 
   const runSimulation = (gcode: string) => {
@@ -334,10 +360,20 @@ export const CamStudioDialog: React.FC<CamStudioDialogProps> = ({
     return sim;
   };
 
+  const nothingToCut = () =>
+    effectiveMode === 'selection'
+      ? 'The selection has nothing to cut. Select part outlines or open paths, or choose "All parts in the drawing".'
+      : 'Nothing to cut: draw closed part outlines (open paths need "Also cut open paths").';
+
   const simulate = () => {
     if (cutIds.length === 0) {
       setCamSim(null);
-      setCamMsg('Nothing to cut: draw or select closed part outlines (open paths need "Also cut open paths").');
+      setCamMsg(nothingToCut());
+      return;
+    }
+    if (kerfBlocker) {
+      setCamSim(null);
+      setCamMsg(`Not simulated: ${kerfBlocker}`);
       return;
     }
     const res = exportDocumentToGcode(doc, cutIds, gcodeOptions());
@@ -350,11 +386,16 @@ export const CamStudioDialog: React.FC<CamStudioDialogProps> = ({
     setCamMsg(
       `Simulated ${res.pathCount} toolpath(s) in ${res.passCount} pass(es): cut ${sim.totalCutDistance.toFixed(0)} ${sim.units}, rapid moves ${sim.totalRapidDistance.toFixed(0)} ${sim.units}.`,
     );
+    revealResult();
   };
 
   const exportGcode = () => {
     if (cutIds.length === 0) {
-      setCamMsg('Nothing to cut: draw or select closed part outlines first.');
+      setCamMsg(nothingToCut());
+      return;
+    }
+    if (kerfBlocker) {
+      setCamMsg(`G-code export blocked: ${kerfBlocker}`);
       return;
     }
     const res = exportDocumentToGcode(doc, cutIds, gcodeOptions());
@@ -370,6 +411,27 @@ export const CamStudioDialog: React.FC<CamStudioDialogProps> = ({
       `Exported ${camPost.toUpperCase()} G-code (${camGcodeUnit === 'in' ? 'G20 inch' : 'G21 mm'}): ${res.pathCount} toolpath(s), ${res.passCount} pass(es)${
         arcCount > 0 ? `, ${arcCount} G2/G3 arc move(s)` : ''
       }. The preview below shows this file. Dry-run it above the sheet before the first real cut.`,
+    );
+    revealResult();
+  };
+
+  /** Laser / plasma: export exactly the cut scope (kerf toolpaths where present) as DXF or SVG for the cutter's software. */
+  const exportCutFile = (kind: 'dxf' | 'svg') => {
+    const ids = new Set(cutIds.filter((id) => !pointIds.includes(id)));
+    if (ids.size === 0) {
+      setCamMsg(nothingToCut());
+      return;
+    }
+    if (kerfBlocker) {
+      setCamMsg(`Export blocked: ${kerfBlocker}`);
+      return;
+    }
+    const cutDoc: CadDocument = { ...doc, entities: doc.entities.filter((e) => ids.has(e.id)) };
+    const base = `${doc.name.replace(/\W+/g, '_')}_cut`;
+    if (kind === 'dxf') onDownloadText(`${base}.dxf`, writeDxf(cutDoc), 'application/dxf');
+    else onDownloadText(`${base}.svg`, exportDocumentToSvg(cutDoc, { theme: 'light', background: false }), 'image/svg+xml');
+    setCamMsg(
+      `Exported ${ids.size} cut path(s) as ${kind.toUpperCase()}${kerfCount > 0 ? ' (kerf-compensated toolpaths)' : ' (on the line — apply step 3 first for a true-size cut)'} in ${units}. Load it in your laser / plasma software.`,
     );
   };
 
@@ -500,10 +562,10 @@ export const CamStudioDialog: React.FC<CamStudioDialogProps> = ({
                   name="cam-scope"
                   data-testid="cam-scope-selection"
                   checked={effectiveMode === 'selection'}
-                  disabled={!selectionUsable}
+                  disabled={!hasSelection}
                   onChange={() => setScopeMode('selection')}
                 />
-                Selected parts ({scopeData.selParts.length})
+                Selection ({scopeData.selParts.length} outline(s){scopeData.selOpen.length > 0 ? `, ${scopeData.selOpen.length} open path(s)` : ''})
               </label>
               <label className="check-inline" style={{ display: 'inline-flex', flexDirection: 'row', gap: 4, fontSize: 12, color: 'var(--text-main)' }}>
                 <input type="radio" name="cam-scope" data-testid="cam-scope-all" checked={effectiveMode === 'all'} onChange={() => setScopeMode('all')} />
@@ -511,22 +573,31 @@ export const CamStudioDialog: React.FC<CamStudioDialogProps> = ({
               </label>
             </div>
             <div>
-              {selectedIds.size > 0 && !selectionUsable && <>The selection contains no closed part outlines, so it cannot be the cut scope. </>}
+              {effectiveMode === 'selection' && partIds.length === 0 && openIds.length === 0 && (
+                <>The selection contains nothing that can be cut — select part outlines, or choose "All parts in the drawing". </>
+              )}
+              {effectiveMode === 'selection' && scopeData.addedHoles > 0 && <>The {scopeData.addedHoles} hole(s) inside the selected parts are included. </>}
               <strong>{partIds.length - holeCount}</strong> part outline(s){holeCount > 0 ? <> + <strong>{holeCount}</strong> hole(s)</> : null}
               {kerfCount > 0 ? (
                 <>
                   {' '}· <strong>{kerfCount}</strong> cut on their kerf toolpath (layer {CAM_KERF_LAYER})
                   {kerfCount < partIds.length ? <>, {partIds.length - kerfCount} on the line</> : null}
                 </>
-              ) : (
+              ) : staleKerf.length === 0 ? (
                 <> · cut on the line (no kerf toolpaths yet — step 3)</>
-              )}
+              ) : null}
               .
+              {kerfBlocker && (
+                <strong data-testid="cam-kerf-blocker" style={{ color: 'var(--amber)' }}>
+                  {' '}
+                  {kerfBlocker}
+                </strong>
+              )}
               {openIds.length > 0 && (
                 <>
                   {' '}
-                  <strong>{openIds.length} open path(s)</strong> {includeOpen ? 'will be cut on the line (no kerf, no tabs)' : 'are not cut'} — close part outlines in step 1
-                  {includeOpen ? '.' : ', or tick "Also cut open paths" in step 4 to engrave/score them.'}
+                  <strong>{openIds.length} open path(s)</strong> {cutOpen ? 'will be cut on the line (no kerf, no tabs)' : 'are not cut'} — close part outlines in step 1
+                  {cutOpen ? '.' : ', or tick "Also cut open paths" in step 4 to engrave/score them.'}
                 </>
               )}
             </div>
@@ -603,7 +674,7 @@ export const CamStudioDialog: React.FC<CamStudioDialogProps> = ({
               </div>
             </section>
 
-            <section style={stepCard} aria-labelledby="cam-step-4">
+            <section style={{ ...stepCard, gridColumn: '1 / -1' }} aria-labelledby="cam-step-4">
               <h4 id="cam-step-4" style={stepHead}>
                 <span style={stepNum}>4</span>Router G-code <span style={{ fontWeight: 400, fontSize: 11, color: 'var(--text-dim)' }}>({camGcodeUnit === 'in' ? 'G20 inch' : 'G21 mm'})</span>
               </h4>
@@ -625,7 +696,15 @@ export const CamStudioDialog: React.FC<CamStudioDialogProps> = ({
                 </label>
                 <label style={field}>
                   Machine (post-processor)
-                  <select style={control} value={camPost} onChange={(e) => setCamPost(e.target.value as CamPostProcessor)}>
+                  <select
+                    style={control}
+                    value={camPost}
+                    onChange={(e) => {
+                      const next = e.target.value as CamPostProcessor;
+                      setCamPost(next);
+                      if (next === 'grbl' || next === 'marlin') setCamComp('none');
+                    }}
+                  >
                     <option value="grbl">GRBL (most hobby routers)</option>
                     <option value="linuxcnc">LinuxCNC</option>
                     <option value="mach3">Mach3 / Mach4</option>
@@ -633,7 +712,10 @@ export const CamStudioDialog: React.FC<CamStudioDialogProps> = ({
                     <option value="marlin">Marlin</option>
                   </select>
                 </label>
-                <label style={field}>Cut depth ({camGcodeUnit})<input style={control} type="number" min={0} step={camGcodeUnit === 'in' ? '0.025' : '0.5'} value={cutDepth} onChange={(e) => setCutDepth(Number(e.target.value))} /></label>
+                <label style={field} title={`To cut through: material thickness + about ${camGcodeUnit === 'in' ? '0.01 in' : '0.3 mm'}`}>
+                  Cut depth ({camGcodeUnit})
+                  <input style={control} type="number" min={0} step={camGcodeUnit === 'in' ? '0.025' : '0.5'} value={cutDepth} onChange={(e) => setCutDepth(Number(e.target.value))} />
+                </label>
                 <label style={field}>Depth per pass ({camGcodeUnit})<input style={control} type="number" min={0} step={camGcodeUnit === 'in' ? '0.01' : '0.25'} value={stepDown} onChange={(e) => setStepDown(Number(e.target.value))} /></label>
                 <label style={field}>Feed F ({camGcodeUnit}/min)<input style={control} type="number" min={1} step={camGcodeUnit === 'in' ? '5' : '50'} value={feedRate} onChange={(e) => setFeedRate(Number(e.target.value))} /></label>
                 <label style={field}>Spindle S (rpm)<input style={control} type="number" min={0} step={500} value={spindleRpm} data-testid="cam-spindle" onChange={(e) => setSpindleRpm(Math.max(0, Number(e.target.value) || 0))} /></label>
@@ -643,11 +725,14 @@ export const CamStudioDialog: React.FC<CamStudioDialogProps> = ({
                 </label>
               </div>
               <p style={hint}>
-                Feed and spindle start from the bit's recommended values. Holding tabs keep parts attached to the sheet (0 = off).{' '}
-                <strong>Laser or plasma?</strong> After step 3, export the drawing as{' '}
-                <button type="button" className="mini-btn" onClick={() => runCanvasCommand('DXFOUT')}>DXF</button>{' '}or{' '}
-                <button type="button" className="mini-btn" onClick={() => runCanvasCommand('SVGOUT')}>SVG</button> for your cutter's software
-                (the kerf paths are on layer {CAM_KERF_LAYER}).
+                To cut through, set the cut depth to the material thickness + about {camGcodeUnit === 'in' ? '0.01 in' : '0.3 mm'}. Feed and spindle start from
+                the bit's recommended values. Holding tabs keep parts attached to the sheet (0 = off).
+              </p>
+              <p style={hint}>
+                <strong>Laser or plasma?</strong> After step 3, export only the cut paths as{' '}
+                <button type="button" className="mini-btn" data-testid="cam-export-dxf" onClick={() => exportCutFile('dxf')}>DXF</button>{' '}or{' '}
+                <button type="button" className="mini-btn" data-testid="cam-export-svg" onClick={() => exportCutFile('svg')}>SVG</button> for your
+                cutter's software.
               </p>
               <details>
                 <summary style={{ fontSize: 12, cursor: 'pointer', color: 'var(--text-main)' }}>Advanced: arcs, open paths, radius compensation &amp; drilling</summary>
@@ -658,7 +743,7 @@ export const CamStudioDialog: React.FC<CamStudioDialogProps> = ({
                   </label>
                   <label className="check-inline" style={{ display: 'flex', flexDirection: 'row', gap: 6, fontSize: 12 }}>
                     <input type="checkbox" checked={includeOpen} onChange={(e) => setIncludeOpen(e.target.checked)} data-testid="cam-include-open" />
-                    Also cut open paths on the line (engrave / score — no kerf offset, no tabs)
+                    Also cut open paths on the line in "All parts" (engrave / score — no kerf offset, no tabs; selected open paths are always cut)
                   </label>
                   <div style={fieldGrid}>
                     <label style={field}>
@@ -691,6 +776,11 @@ export const CamStudioDialog: React.FC<CamStudioDialogProps> = ({
                   Export G-code (.nc)
                 </button>
               </div>
+              {camMsg && (
+                <div role="status" aria-live="polite" data-testid="cam-status" style={{ fontSize: 12, color: 'var(--accent)' }}>
+                  {camMsg}
+                </div>
+              )}
             </section>
           </div>
 
@@ -700,7 +790,7 @@ export const CamStudioDialog: React.FC<CamStudioDialogProps> = ({
             const halfH = curView.span / 2;
             const halfW = halfH * aspect;
             return (
-              <div data-testid="cam-toolpath-preview" style={{ border: '1px solid var(--border-bright)', borderRadius: 8, padding: 8, background: 'var(--bg-panel-alt)' }}>
+              <div ref={previewRef} data-testid="cam-toolpath-preview" style={{ border: '1px solid var(--border-bright)', borderRadius: 8, padding: 8, background: 'var(--bg-panel-alt)' }}>
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap', fontSize: 12, marginBottom: 6, color: 'var(--text-main)' }}>
                   <span>
                     <strong>Toolpath preview</strong> — <span style={swatch('var(--accent)')} />cut · <span style={swatch('var(--amber)', true)} />rapid move ·{' '}
@@ -795,12 +885,6 @@ export const CamStudioDialog: React.FC<CamStudioDialogProps> = ({
               </div>
             );
           })()}
-
-          {camMsg && (
-            <div role="status" aria-live="polite" data-testid="cam-status" style={{ fontSize: 12, color: 'var(--accent)' }}>
-              {camMsg}
-            </div>
-          )}
 
           <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', fontSize: 11.5, color: 'var(--text-dim)' }}>
             <span style={{ display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap' }}>

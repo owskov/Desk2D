@@ -14,6 +14,7 @@ import {
   STANDARD_LINEWEIGHTS,
 } from '@core/index';
 import { evaluateTableFormulas, exportTableToCsv } from '@scripting/index';
+import { isContourInsideAnother } from '@cam/index';
 
 /** Commit numeric property edits on blur / Enter / spinner step so typing "125" creates 1 undo entry, not 3! */
 const DraftNumberInput: React.FC<{
@@ -154,6 +155,15 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
       return c;
     });
   };
+
+  /** Merge cut-list fields and drop empty ones, so clearing every field removes the metadata entirely. */
+  const setCutMeta = (c: CadEntity, patch: NonNullable<CadEntity['cutListMeta']>) => {
+    const merged: Record<string, unknown> = { ...(c.cutListMeta ?? {}), ...patch };
+    for (const k of Object.keys(merged)) if (merged[k] === undefined) delete merged[k];
+    c.cutListMeta = Object.keys(merged).length > 0 ? (merged as CadEntity['cutListMeta']) : undefined;
+  };
+  // Cut list fields only make sense on a part outline (never on a hole / pocket inside a part)
+  const singleIsHole = useMemo(() => (single && showCutListMeta ? isContourInsideAnother(doc, single) : false), [doc, single, showCutListMeta]);
 
   const numField = (label: string, val: number, onChange: (n: number) => void, step = 1) => (
     <div className="prop-row" key={label}>
@@ -449,7 +459,7 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
                   ))}
                 </fieldset>
               )}
-              {single && showCutListMeta && ((single.type === 'polyline' && single.closed) || single.type === 'circle' || single.cutListMeta) && (
+              {single && showCutListMeta && !singleIsHole && ((single.type === 'polyline' && single.closed) || single.type === 'circle' || single.cutListMeta) && (
                 <fieldset disabled={singleLocked} className="prop-section" data-testid="cutlist-meta" style={{ marginTop: 6, border: 'none', padding: 0 }}>
                   <div className="prop-section-title" title="Used by CUTLIST (Output › Cut List). Empty fields use the material and thickness you pick when running CUTLIST.">
                     Cut list part
@@ -463,7 +473,7 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
                       onChange={(e) =>
                         updateSingle((c) => {
                           const v = e.target.value;
-                          c.cutListMeta = { ...(c.cutListMeta ?? {}), partName: v.trim() ? v : undefined };
+                          setCutMeta(c, { partName: v.trim() ? v : undefined });
                         })
                       }
                     />
@@ -477,7 +487,7 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
                       onCommit={(v) =>
                         updateSingle((c) => {
                           const q = Math.max(1, Math.floor(v));
-                          c.cutListMeta = { ...(c.cutListMeta ?? {}), quantity: q === 1 ? undefined : q };
+                          setCutMeta(c, { quantity: q === 1 ? undefined : q });
                         })
                       }
                     />
@@ -491,7 +501,7 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
                       onCommit={(v) =>
                         updateSingle((c) => {
                           const g = ((v % 360) + 360) % 360;
-                          c.cutListMeta = { ...(c.cutListMeta ?? {}), grainAngleDeg: g === 0 ? undefined : g };
+                          setCutMeta(c, { grainAngleDeg: g === 0 ? undefined : g });
                         })
                       }
                     />
@@ -505,7 +515,7 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
                       onChange={(e) =>
                         updateSingle((c) => {
                           const v = e.target.value;
-                          c.cutListMeta = { ...(c.cutListMeta ?? {}), material: v.trim() ? v : undefined };
+                          setCutMeta(c, { material: v.trim() ? v : undefined });
                         })
                       }
                     />
@@ -518,7 +528,7 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
                       disabled={singleLocked}
                       onCommit={(v) =>
                         updateSingle((c) => {
-                          c.cutListMeta = { ...(c.cutListMeta ?? {}), thickness: v > 0 ? v : undefined };
+                          setCutMeta(c, { thickness: v > 0 ? v : undefined });
                         })
                       }
                     />

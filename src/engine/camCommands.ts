@@ -13,7 +13,9 @@ import {
   applyDogBoneFillets,
   applyKerfToolpathPlan,
   CAM_KERF_LAYER,
+  expandPartsWithHoles,
   getCamCutterPresets,
+  getKerfPaths,
   isCamPartCandidate,
   isContourInsideAnother,
   planKerfToolpaths,
@@ -96,8 +98,16 @@ function doctorPlan(r: GeometryDoctorReport): string {
   return `${parts.join(', ')}.${open > 0 ? ` ${plural(open, 'open endpoint')} will remain.` : ''}`;
 }
 
-/** `then`: command to continue with after Apply (CUTLIST → Fix → Apply → CUTLIST again, no dead end). */
-function startGeometryDoctor(doc: CadDocument, selectedIds: ReadonlySet<string>, then?: 'CUTLIST'): CommandActionResult {
+/**
+ * `then`: continue with CUTLIST after Apply (CUTLIST → Fix → Apply → cut list again, no dead end).
+ * `thenScope`: the cut list's own scope (undefined = whole drawing), carried through the repair.
+ */
+function startGeometryDoctor(
+  doc: CadDocument,
+  selectedIds: ReadonlySet<string>,
+  then?: 'CUTLIST',
+  thenScope?: readonly string[],
+): CommandActionResult {
   const scopeIds = selectedIds.size > 0 ? [...selectedIds] : undefined;
   const report = doctorReport(doc, scopeIds);
   const where = scopeIds ? plural(scopeIds.length, 'selected object') : 'the whole drawing';
@@ -116,7 +126,7 @@ function startGeometryDoctor(doc: CadDocument, selectedIds: ReadonlySet<string>,
       ],
       points: [],
       entityIds: scopeIds ?? [],
-      ...(then ? { pendingText: then } : {}),
+      ...(then ? { pendingText: `${then}|${thenScope ? thenScope.join(',') : '*'}` } : {}),
     },
     selection: new Set([...report.changedIds.filter((id) => doc.entities.some((e) => e.id === id)), ...report.removedIds]),
     logs: [`GEOMDOCTOR preview (nothing changed yet): ${doctorPlan(report)}`],
@@ -133,9 +143,18 @@ function handleGeometryDoctorInput(state: ActiveCommandState, up: string, doc: C
   }
   const report = doctorReport(doc, scopeIds);
   const logs = [`GEOMDOCTOR: ${report.summary.replace(/^Geometry Doctor: /, '')} (Ctrl+Z to undo)`];
-  if (state.pendingText === 'CUTLIST') {
-    // Continue straight back into the cut list on the repaired drawing (whole drawing scope)
-    const next = startCutList(report.doc, new Set());
+  if (state.pendingText?.startsWith('CUTLIST|')) {
+    // Continue straight back into the cut list on the repaired drawing, keeping the cut list's own scope
+    // (outlines the doctor joined replace the loose pieces they were made from).
+    const rawScope = state.pendingText.slice('CUTLIST|'.length);
+    let nextScope = new Set<string>();
+    if (rawScope !== '*') {
+      const removed = new Set(report.removedIds);
+      const before = new Set(doc.entities.map((e) => e.id));
+      nextScope = new Set(rawScope.split(',').filter((id) => id && !removed.has(id)));
+      for (const id of report.changedIds) if (!before.has(id)) nextScope.add(id);
+    }
+    const next = startCutList(report.doc, nextScope);
     return {
       ...next,
       docPatch: (d) => runGeometryDoctor(d, doctorOptions(d, scopeIds)).doc,
@@ -295,7 +314,7 @@ function handleCutListInput(state: ActiveCommandState, raw: string, up: string, 
       return { nextState: null, logs: ['CUTLIST: Cancelled.'] };
     }
     const openIds = cutListReport(doc, scopeIds, material, thickness).skippedOpenIds;
-    const doctor = startGeometryDoctor(doc, new Set(openIds), 'CUTLIST');
+    const doctor = startGeometryDoctor(doc, new Set(openIds), 'CUTLIST', scopeIds);
     if (!doctor.nextState) {
       // Nothing the doctor can repair automatically — explain instead of looping back to the same prompt
       return {
@@ -341,7 +360,7 @@ function handleCutListPoint(state: ActiveCommandState, worldPt: Point2D, doc: Ca
     pushUndo: true,
     selection: new Set([tbl.id]),
     logs: [
-      `CUTLIST: Placed cut list (${plural(report.totalParts, 'panel')}${report.holeCount > 0 ? `, ${plural(report.holeCount, 'hole')}` : ''}, ${report.totalAreaM2} m², ${material} ${report.thicknessMm} mm).${openNote}`,
+      `CUTLIST: Placed cut list (${plural(report.totalParts, 'panel')}${report.holeCount > 0 ? `, ${plural(report.holeCount, 'hole')}` : ''}, ${report.totalAreaM2} m², ${material} ${thickness} ${doc.settings.units}).${openNote}`,
     ],
   };
 }
@@ -385,8 +404,10 @@ function dogboneOptions(u: CadDocument['settings']['units'], style: DogboneStyle
     { label: 'Auto corners (recommended)', keyword: 'AUTO' },
     { label: 'Pocket/hole corners', keyword: 'POCKET' },
     { label: 'Outline inside corners', keyword: 'CONCAVE' },
-    { label: 'Every corner', keyword: 'ALL' },
-    style === 'tbone' ? { label: 'Dog-bone style', keyword: 'DOGBONE' } : { label: 'T-bone style', keyword: 'TBONE' },
+    { label: 'Every corner (also outside — notches the part)', keyword: 'ALL' },
+    style === 'tbone'
+      ? { label: 'Dog-bone style (relief on the corner diagonal)', keyword: 'DOGBONE' }
+      : { label: 'T-bone style (relief along one edge — hidden in a joint)', keyword: 'TBONE' },
   ];
 }
 
@@ -465,6 +486,8 @@ function handleDogboneInput(state: ActiveCommandState, raw: string, up: string, 
     return { doc: { ...d, entities }, totalCorners };
   };
   const check = applyToDoc(doc);
+  const kerf = getKerfPaths(doc);
+  const staleKerf = check.totalCorners > 0 ? ids.filter((id) => kerf.has(id)).length : 0;
   return {
     nextState: null,
     docPatch: check.totalCorners > 0 ? (d) => applyToDoc(d).doc : undefined,
@@ -472,8 +495,12 @@ function handleDogboneInput(state: ActiveCommandState, raw: string, up: string, 
     selection: new Set(ids),
     logs: [
       check.totalCorners > 0
-        ? `DOGBONE: Added ${plural(check.totalCorners, `${curStyle === 'tbone' ? 'T-bone' : 'dog-bone'} relief`)} for a Ø${dia} ${u} bit${curCorner === 'auto' ? ` (${plural(holeIds.size, 'hole/pocket')}, ${plural(ids.length - holeIds.size, 'part outline')})` : ''}. Next: KERFCOMP, then G-code.`
-        : `DOGBONE: No corners needed a relief for a Ø${dia} ${u} bit (${DOGBONE_CORNER_LABEL[curCorner]}). Try "Every corner" or check that the outlines are closed.`,
+        ? `DOGBONE: Added ${plural(check.totalCorners, `${curStyle === 'tbone' ? 'T-bone' : 'dog-bone'} relief`)} for a Ø${dia} ${u} bit${curCorner === 'auto' ? ` (${plural(holeIds.size, 'hole/pocket')}, ${plural(ids.length - holeIds.size, 'part outline')})` : ''}. Next: KERFCOMP, then G-code.${
+            staleKerf > 0 ? ` ${plural(staleKerf, 'kerf toolpath')} of these outlines ${staleKerf === 1 ? 'is' : 'are'} now out of date — run Kerf Offset again.` : ''
+          }`
+        : curCorner === 'auto' || curCorner === 'concave'
+          ? `DOGBONE: Nothing to relieve — these outlines have no inside corners a Ø${dia} ${u} bit cannot reach. Dog-bones are for pockets, slots, notches and holes; a plain part outline needs none.`
+          : `DOGBONE: No corners were relieved for a Ø${dia} ${u} bit (${DOGBONE_CORNER_LABEL[curCorner]}) — the edges may be too short for the bit.`,
     ],
   };
 }
@@ -483,13 +510,14 @@ function handleDogboneInput(state: ActiveCommandState, raw: string, up: string, 
 // ============================================================================
 
 function startKerfComp(doc: CadDocument, selectedIds: ReadonlySet<string>): CommandActionResult {
-  const ids = selectedIds.size > 0 ? [...selectedIds] : [];
+  // A selected part always brings its holes along — offsetting a part without its cut-outs is never wanted
+  const ids = selectedIds.size > 0 ? expandPartsWithHoles(doc, [...selectedIds]) : [];
   const u = doc.settings.units;
   return {
     nextState: {
       name: 'KERFCOMP',
       step: 0,
-      prompt: `KERFCOMP (${selectedIds.size > 0 ? plural(selectedIds.size, 'selected object') : 'every part in the drawing'}): Enter the kerf (${u}) — the width the laser/plasma burns away, or the router bit diameter. Toolpaths go on layer ${CAM_KERF_LAYER} (outer outlines +½ kerf, holes −½ kerf); your outlines stay unchanged:`,
+      prompt: `KERFCOMP (${selectedIds.size > 0 ? `${plural(selectedIds.size, 'selected object')}${ids.length > selectedIds.size ? ` + ${plural(ids.length - selectedIds.size, 'hole')}` : ''}` : 'every part in the drawing'}): Enter the kerf (${u}) — the width the laser/plasma burns away; for a router it is the bit diameter (e.g. 6 = a 6 mm bit). Toolpaths go on layer ${CAM_KERF_LAYER} (outer outlines +½ kerf, holes −½ kerf); your outlines stay unchanged:`,
       options: getCamCutterPresets(u).map((p) => ({ label: p.label, keyword: String(p.width) })),
       points: [],
       entityIds: ids,

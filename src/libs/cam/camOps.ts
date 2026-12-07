@@ -2,6 +2,7 @@ import {
   add,
   angleBetweenPoints,
   bboxFromPoints,
+  decomposePolyline,
   dist,
   distPointToSegment,
   len,
@@ -93,6 +94,58 @@ function entityToClosedPoints(ent: CadEntity): Point2D[] | null {
     return pts.length >= 3 ? pts : null;
   }
   return null;
+}
+
+/** Chord length whose sagitta on radius r equals tol. */
+function chordForSagitta(r: number, tol: number): number {
+  return Math.max(1e-9, 2 * Math.sqrt(Math.max(0, 2 * r * tol - tol * tol)));
+}
+
+/** Points along polyline pieces with arcs sampled finely enough that no chord strays more than `tol` from the true arc. */
+function samplePolylineFine(vertices: readonly PolylineVertex[], closed: boolean, tol: number): Point2D[] {
+  const pieces = decomposePolyline(vertices, closed);
+  if (pieces.length === 0) return vertices.map((v) => pt(v.x, v.y));
+  const pts: Point2D[] = [];
+  for (let i = 0; i < pieces.length; i++) {
+    const pc = pieces[i];
+    if (pc.kind === 'line') {
+      if (i === 0) pts.push(pc.p1);
+      pts.push(pc.p2);
+    } else {
+      const arcPts = sampleArc(pc.arc, chordForSagitta(pc.arc.radius, tol), 4);
+      for (let j = i === 0 ? 0 : 1; j < arcPts.length; j++) pts.push(arcPts[j]);
+    }
+  }
+  return pts;
+}
+
+/**
+ * CAM-grade closed ring: like entityToClosedPoints, but circles and polyline arcs are sampled so every chord stays
+ * within `tol` of the true curve — the G-code exporter can then rebuild exact G2/G3 arcs from them.
+ */
+function camClosedRing(ent: CadEntity, tol: number): Point2D[] | null {
+  if (ent.type === 'circle') {
+    return sampleArc(
+      { center: ent.center, radius: ent.radius, startAngle: 0, endAngle: Math.PI * 2, clockwise: false },
+      chordForSagitta(ent.radius, tol),
+      48,
+    ).slice(0, -1);
+  }
+  if (
+    ent.type === 'polyline' &&
+    ent.vertices.length >= 2 &&
+    ent.vertices.some((v) => Math.abs(v.bulge ?? 0) > 1e-9) &&
+    (ent.closed || dist(ent.vertices[0], ent.vertices[ent.vertices.length - 1]) < 1e-3)
+  ) {
+    const pts = dedupeRing(samplePolylineFine(ent.vertices, true, tol));
+    return pts.length >= 3 ? pts : null;
+  }
+  return entityToClosedPoints(ent);
+}
+
+/** 0.002 mm in document units: the chord tolerance used when sampling curves for CAM. */
+function camChordTol(doc: CadDocument): number {
+  return 0.002 / (UNIT_TO_MM[doc.settings.units] ?? 1);
 }
 
 function segmentsIntersectInclusive(a1: Point2D, a2: Point2D, b1: Point2D, b2: Point2D, eps = 1e-9): boolean {
@@ -192,15 +245,18 @@ function toClassifiedRing(ent: CadEntity): ClassifiedRing | null {
   return { id: ent.id, ring, area: Math.abs(signedPolygonArea(ring)), minX: bb.minX, minY: bb.minY, maxX: bb.maxX, maxY: bb.maxY };
 }
 
-const contourDepthMemo = new WeakMap<CadDocument, Map<string, number>>();
+export interface ContourNode {
+  /** 0 = part outline, 1 = hole / pocket, 2 = island part inside a hole, … */
+  depth: number;
+  /** Smallest closed contour that contains this one (null for top-level parts). */
+  parent: string | null;
+}
 
-/**
- * Even-odd nesting depth of every closed part-candidate contour in the drawing:
- * 0 = part outline, 1 = hole / pocket in a part, 2 = island part inside a hole, …
- * Always computed against the WHOLE drawing, so a selected hole is still recognised as a hole.
- */
-export function getContourDepths(doc: CadDocument): Map<string, number> {
-  const hit = contourDepthMemo.get(doc);
+const contourTreeMemo = new WeakMap<CadDocument, Map<string, ContourNode>>();
+
+/** Even-odd containment tree of every closed part-candidate contour in the WHOLE drawing. */
+export function getContourTree(doc: CadDocument): Map<string, ContourNode> {
+  const hit = contourTreeMemo.get(doc);
   if (hit) return hit;
   const rings: ClassifiedRing[] = [];
   for (const e of doc.entities) {
@@ -210,7 +266,7 @@ export function getContourDepths(doc: CadDocument): Map<string, number> {
   }
   rings.sort((a, b) => b.area - a.area);
   const depthByIdx: number[] = new Array(rings.length).fill(0);
-  const out = new Map<string, number>();
+  const out = new Map<string, ContourNode>();
   for (let i = 0; i < rings.length; i++) {
     const c = rings[i];
     let parent = -1;
@@ -221,56 +277,84 @@ export function getContourDepths(doc: CadDocument): Map<string, number> {
       if (ringStrictlyInside(c.ring, o.ring) && (parent < 0 || o.area < rings[parent].area)) parent = j;
     }
     depthByIdx[i] = parent >= 0 ? depthByIdx[parent] + 1 : 0;
-    out.set(c.id, depthByIdx[i]);
+    out.set(c.id, { depth: depthByIdx[i], parent: parent >= 0 ? rings[parent].id : null });
   }
+  contourTreeMemo.set(doc, out);
+  return out;
+}
+
+const contourDepthMemo = new WeakMap<CadDocument, Map<string, number>>();
+
+/**
+ * Even-odd nesting depth of every closed part-candidate contour in the drawing:
+ * 0 = part outline, 1 = hole / pocket in a part, 2 = island part inside a hole, …
+ * Always computed against the WHOLE drawing, so a selected hole is still recognised as a hole.
+ */
+export function getContourDepths(doc: CadDocument): Map<string, number> {
+  const hit = contourDepthMemo.get(doc);
+  if (hit) return hit;
+  const out = new Map<string, number>();
+  for (const [id, n] of getContourTree(doc)) out.set(id, n.depth);
   contourDepthMemo.set(doc, out);
   return out;
 }
 
-/**
- * Map each closed source outline to the kerf toolpath on {@link CAM_KERF_LAYER} that was generated from it
- * (outer parts: the path surrounds the outline; holes: the path lies inside it, offset by the same amount on all sides).
- */
-export function findKerfPathsFor(doc: CadDocument, sourceIds: readonly string[]): Map<string, string> {
-  const result = new Map<string, string>();
-  const kerfRings: ClassifiedRing[] = [];
+/** Add the holes / pockets of every selected part outline, so "cut this part" always includes its cut-outs. */
+export function expandPartsWithHoles(doc: CadDocument, ids: readonly string[]): string[] {
+  const tree = getContourTree(doc);
+  const chosen = new Set(ids);
+  const out = [...ids];
+  for (const [id, n] of tree) {
+    if (chosen.has(id) || !n.parent || !chosen.has(n.parent)) continue;
+    if ((tree.get(n.parent)?.depth ?? 0) % 2 === 0 && n.depth % 2 === 1) out.push(id);
+  }
+  return out;
+}
+
+/** Geometry-only signature of an outline (ignores id, layer, colour…) so kerf toolpaths can tell when their source changed. */
+export function camGeometrySignature(ent: CadEntity): string {
+  const { id: _id, layer: _l, color: _c, colorAci: _ca, colorTrueColor: _ct, linetype: _lt, lineweight: _lw, ltscale: _ls, visible: _v, transparency: _t, cutListMeta: _m, camKerf: _k, dxfHandle: _h, groupId: _g, url: _u, ...geom } = ent as CadEntity & Record<string, unknown>;
+  const json = JSON.stringify(geom);
+  let h = 5381;
+  for (let i = 0; i < json.length; i++) h = ((h << 5) + h + json.charCodeAt(i)) | 0;
+  return `${json.length}:${(h >>> 0).toString(36)}`;
+}
+
+export interface KerfPathInfo {
+  kerfId: string;
+  /** Cutter width the path was generated for (document units). */
+  width: number;
+  /** False when the source outline changed after the kerf step (e.g. dog-bones added later). */
+  fresh: boolean;
+}
+
+const kerfInfoMemo = new WeakMap<CadDocument, Map<string, KerfPathInfo>>();
+
+/** Kerf toolpaths on {@link CAM_KERF_LAYER}, keyed by the id of the outline they were generated from. */
+export function getKerfPaths(doc: CadDocument): Map<string, KerfPathInfo> {
+  const hit = kerfInfoMemo.get(doc);
+  if (hit) return hit;
+  const byId = new Map(doc.entities.map((e) => [e.id, e]));
+  const out = new Map<string, KerfPathInfo>();
   for (const e of doc.entities) {
-    if (e.layer.toUpperCase() !== CAM_KERF_LAYER || !isEntityVisible(e, doc)) continue;
-    const r = toClassifiedRing(e);
-    if (r) kerfRings.push(r);
-  }
-  if (kerfRings.length === 0) return result;
-  const depths = getContourDepths(doc);
-  const used = new Set<string>();
-  const maxOffset = 25 / (UNIT_TO_MM[doc.settings.units] ?? 1);
-  for (const id of sourceIds) {
-    const ent = doc.entities.find((e) => e.id === id);
-    const src = ent ? toClassifiedRing(ent) : null;
+    if (!e.camKerf || e.layer.toUpperCase() !== CAM_KERF_LAYER || !isEntityVisible(e, doc)) continue;
+    const src = byId.get(e.camKerf.sourceId);
     if (!src) continue;
-    const isHole = (depths.get(id) ?? 0) % 2 === 1;
-    let best: ClassifiedRing | null = null;
-    let bestD = Infinity;
-    for (const k of kerfRings) {
-      if (used.has(k.id)) continue;
-      // Positive d = kerf path lies outside the source on that side
-      const d = [src.minX - k.minX, k.maxX - src.maxX, src.minY - k.minY, k.maxY - src.maxY];
-      const sign = isHole ? -1 : 1;
-      if (!d.every((v) => v * sign > 1e-9)) continue;
-      const worst = Math.max(...d.map(Math.abs));
-      const least = Math.min(...d.map(Math.abs));
-      if (worst > maxOffset || worst > least * 4 + 1e-9) continue;
-      const contained = isHole ? ringStrictlyInside(k.ring, src.ring) : ringStrictlyInside(src.ring, k.ring);
-      if (contained && worst < bestD) {
-        best = k;
-        bestD = worst;
-      }
-    }
-    if (best) {
-      used.add(best.id);
-      result.set(id, best.id);
-    }
+    out.set(e.camKerf.sourceId, { kerfId: e.id, width: e.camKerf.width, fresh: camGeometrySignature(src) === e.camKerf.sourceSig });
   }
-  return result;
+  kerfInfoMemo.set(doc, out);
+  return out;
+}
+
+/** Map each closed source outline to its up-to-date kerf toolpath on {@link CAM_KERF_LAYER} (stale paths are left out). */
+export function findKerfPathsFor(doc: CadDocument, sourceIds: readonly string[]): Map<string, string> {
+  const info = getKerfPaths(doc);
+  const out = new Map<string, string>();
+  for (const id of sourceIds) {
+    const k = info.get(id);
+    if (k && k.fresh) out.set(id, k.kerfId);
+  }
+  return out;
 }
 
 // ============================================================================
@@ -289,6 +373,8 @@ export interface KerfCompResult {
   innerCompensated: number;
   createdIds: string[];
   createdEntities: CadEntity[];
+  /** For each created entity (same index), the id of the outline it was offset from. */
+  sourceIdsOfCreated: string[];
   replacedIds: string[];
   collapsedIds: string[];
 }
@@ -300,7 +386,7 @@ export function applyKerfCompensation(
 ): KerfCompResult {
   const halfKerf = options.kerfWidth / 2;
   if (!(halfKerf > 1e-6)) {
-    return { doc, outerCompensated: 0, innerCompensated: 0, createdIds: [], createdEntities: [], replacedIds: [], collapsedIds: [] };
+    return { doc, outerCompensated: 0, innerCompensated: 0, createdIds: [], createdEntities: [], sourceIdsOfCreated: [], replacedIds: [], collapsedIds: [] };
   }
 
   const idSet = new Set(entityIds);
@@ -311,15 +397,16 @@ export function applyKerfCompensation(
     if (!idSet.has(ent.id)) continue;
     const depth = depths.get(ent.id);
     if (depth === undefined) continue; // hidden, sheet frame, non-printing or an existing kerf toolpath
-    const pts = entityToClosedPoints(ent);
+    const pts = camClosedRing(ent, camChordTol(doc));
     if (pts) items.push({ ent, pts, area: Math.abs(signedPolygonArea(pts)), depth });
   }
   if (items.length === 0) {
-    return { doc, outerCompensated: 0, innerCompensated: 0, createdIds: [], createdEntities: [], replacedIds: [], collapsedIds: [] };
+    return { doc, outerCompensated: 0, innerCompensated: 0, createdIds: [], createdEntities: [], sourceIdsOfCreated: [], replacedIds: [], collapsedIds: [] };
   }
 
   const created: CadEntity[] = [];
   const createdIds: string[] = [];
+  const sourceIdsOfCreated: string[] = [];
   const collapsedIds: string[] = [];
   const replacedIds = new Set<string>();
   let outerCompensated = 0;
@@ -339,6 +426,7 @@ export function applyKerfCompensation(
       if (nextR > 1e-5 * unitScale) {
         const id = createId();
         createdIds.push(id);
+        sourceIdsOfCreated.push(ent.id);
         replacedIds.add(ent.id);
         created.push({ ...ent, id, layer, radius: nextR });
         if (isOuter) outerCompensated++;
@@ -384,6 +472,7 @@ export function applyKerfCompensation(
 
     const id = createId();
     createdIds.push(id);
+    sourceIdsOfCreated.push(ent.id);
     replacedIds.add(ent.id);
     created.push({
       ...base,
@@ -405,6 +494,7 @@ export function applyKerfCompensation(
     innerCompensated,
     createdIds,
     createdEntities: created,
+    sourceIdsOfCreated,
     replacedIds: [...replacedIds],
     collapsedIds,
   };
@@ -422,10 +512,19 @@ export interface KerfToolpathPlan {
 export function planKerfToolpaths(doc: CadDocument, requestedIds: readonly string[] | undefined, kerfWidth: number): KerfToolpathPlan {
   const depths = getContourDepths(doc);
   const sourceIds = (requestedIds ?? doc.entities.map((e) => e.id)).filter((id) => depths.has(id));
-  const previous = findKerfPathsFor(doc, sourceIds);
+  const srcSet = new Set(sourceIds);
+  // Every earlier toolpath of these outlines is replaced — also when the new cutter is too big for a hole,
+  // so an old path can never be cut by mistake.
+  const replacedKerfIds = doc.entities.filter((e) => e.camKerf && srcSet.has(e.camKerf.sourceId)).map((e) => e.id);
   const result = applyKerfCompensation(doc, sourceIds, { kerfWidth, keepOriginal: true, targetLayer: CAM_KERF_LAYER });
-  for (const e of result.createdEntities) e.color = 'BYLAYER';
-  return { result, sourceIds, replacedKerfIds: [...previous.values()] };
+  const byId = new Map(doc.entities.map((e) => [e.id, e]));
+  result.createdEntities.forEach((e, i) => {
+    e.color = 'BYLAYER';
+    const srcId = result.sourceIdsOfCreated[i];
+    const src = byId.get(srcId);
+    if (src) e.camKerf = { sourceId: srcId, width: kerfWidth, sourceSig: camGeometrySignature(src) };
+  });
+  return { result, sourceIds, replacedKerfIds };
 }
 
 /** Commit a {@link planKerfToolpaths} result: ensure the CAM_KERF layer exists, drop replaced paths, add the new ones. */
@@ -877,10 +976,15 @@ export interface GcodeExportOptions {
    * instead of many short G1 lines (default true). Smoother motion and far smaller files.
    */
   arcs?: boolean;
+  /**
+   * Part / hole depth per entity id, classified against the WHOLE drawing (see getContourDepths). Without it the
+   * exporter classifies only the exported subset, so a hole exported on its own would be treated as a part.
+   */
+  depthById?: ReadonlyMap<string, number>;
 }
 
 type ToolMove = { p: Point2D; isTab: boolean };
-type EmitMove = ToolMove & { arc?: { center: Point2D; cw: boolean } };
+type EmitMove = ToolMove & { arc?: { center: Point2D; cw: boolean; via: Point2D[] } };
 
 /**
  * Merge runs of ≥ 4 consecutive moves that lie on one circle (within `tol`, each step ≤ 15° and turning the same way)
@@ -922,9 +1026,9 @@ export function fitArcMoves(start: Point2D, moves: readonly ToolMove[], tol: num
       if (turn !== 0 && sgn !== turn) return null;
       turn = sgn;
       sweep += Math.abs(da);
-      // The chord midpoint must also hug the circle (rejects zig-zags that happen to touch it)
-      const mid = pt((pts[k - 1].x + pts[k].x) / 2, (pts[k - 1].y + pts[k].y) / 2);
-      if (c.r - dist(mid, c.center) > c.r * (1 - Math.cos(maxStep / 2)) + tol) return null;
+      // Every drawn chord must lie within `tol` of the arc that replaces it: a deliberate polygon (whose facets are
+      // the design) never qualifies, only finely sampled true curves do.
+      if (c.r * (1 - Math.cos(Math.abs(da) / 2)) > tol) return null;
     }
     if (sweep > Math.PI * 1.9) return null;
     return { center: c.center, cw: turn < 0 };
@@ -940,7 +1044,7 @@ export function fitArcMoves(start: Point2D, moves: readonly ToolMove[], tol: num
     }
     if (best) {
       const end = moves[best.j - 1];
-      out.push({ p: end.p, isTab: end.isTab, arc: best.arc });
+      out.push({ p: end.p, isTab: end.isTab, arc: { ...best.arc, via: moves.slice(i, best.j - 1).map((m) => m.p) } });
       i = best.j;
     } else {
       out.push(moves[i]);
@@ -1082,7 +1186,8 @@ export function exportDocumentToGcode(
   const noPrintLayers = new Set(doc.layers.filter((l) => !l.printable).map((l) => l.name.toUpperCase()));
   noPrintLayers.add('DEFPOINTS');
 
-  const paths: Array<{ pts: Point2D[]; closed: boolean; area: number; isOuter: boolean; depth: number }> = [];
+  const paths: Array<{ id: string; pts: Point2D[]; closed: boolean; area: number; isOuter: boolean; depth: number }> = [];
+  const chordTol = camChordTol(doc);
   const drillHoles: Point2D[] = [];
   let skippedCount = 0;
 
@@ -1132,24 +1237,21 @@ export function exportDocumentToGcode(
       continue;
     }
 
-    const closedPts = entityToClosedPoints(e);
+    const closedPts = camClosedRing(e, chordTol);
+    const open = (pts: Point2D[]) => ({ id: e.id, pts, closed: false, area: 0, isOuter: false, depth: Number.POSITIVE_INFINITY });
     if (closedPts) {
       const sp = closedPts.map(scalePt);
-      paths.push({ pts: sp, closed: true, area: Math.abs(polygonArea(sp)), isOuter: true, depth: 0 });
+      paths.push({ id: e.id, pts: sp, closed: true, area: Math.abs(polygonArea(sp)), isOuter: true, depth: 0 });
     } else if (e.type === 'line') {
-      paths.push({ pts: [scalePt(e.p1), scalePt(e.p2)], closed: false, area: 0, isOuter: false, depth: Number.POSITIVE_INFINITY });
+      paths.push(open([scalePt(e.p1), scalePt(e.p2)]));
     } else if (e.type === 'arc') {
-      const sp = sampleArc(e, 32).map(scalePt);
-      paths.push({ pts: sp, closed: false, area: 0, isOuter: false, depth: Number.POSITIVE_INFINITY });
+      paths.push(open(sampleArc(e, chordForSagitta(e.radius, chordTol), 8).map(scalePt)));
     } else if (e.type === 'ellipse') {
-      const sp = sampleEllipticalArc(e, 32).map(scalePt);
-      paths.push({ pts: sp, closed: false, area: 0, isOuter: false, depth: Number.POSITIVE_INFINITY });
+      paths.push(open(sampleEllipticalArc(e, 32).map(scalePt)));
     } else if (e.type === 'spline' && e.points.length >= 2) {
-      const sp = sampleSplineEntity(e, 32).map(scalePt);
-      paths.push({ pts: sp, closed: false, area: 0, isOuter: false, depth: Number.POSITIVE_INFINITY });
+      paths.push(open(sampleSplineEntity(e, 32).map(scalePt)));
     } else if (e.type === 'polyline' && e.vertices.length >= 2) {
-      const sp = samplePolyline(e.vertices, false).map(scalePt);
-      paths.push({ pts: sp, closed: false, area: 0, isOuter: false, depth: Number.POSITIVE_INFINITY });
+      paths.push(open(samplePolylineFine(e.vertices, false, chordTol).map(scalePt)));
     } else {
       skippedCount++;
     }
@@ -1171,6 +1273,12 @@ export function exportDocumentToGcode(
   // Cutting strictly deepest-first guarantees parts nested inside a hole are cut BEFORE the enclosing hole detaches them!
   const closedPaths = paths.filter((p) => p.closed);
   for (let i = 0; i < closedPaths.length; i++) {
+    const known = options.depthById?.get(closedPaths[i].id);
+    if (known !== undefined) {
+      closedPaths[i].depth = known;
+      closedPaths[i].isOuter = known % 2 === 0;
+      continue;
+    }
     let depth = 0;
     for (let j = 0; j < closedPaths.length; j++) {
       if (i === j || closedPaths[j].area <= closedPaths[i].area + 1e-6) continue;
@@ -1295,6 +1403,7 @@ export function exportDocumentToGcode(
   }
   if (postProcessor === 'fanuc' || postProcessor === 'linuxcnc' || postProcessor === 'mach3') {
     lines.push('G17 G40 G80 G94');
+    if (options.arcs !== false && postProcessor !== 'fanuc') lines.push(withComment('G91.1', 'Arc centre I/J relative to the arc start'));
   } else if (postProcessor === 'marlin') {
     lines.push(withComment('G17', 'XY plane'));
   } else {
@@ -1617,7 +1726,38 @@ export function exportDocumentToGcode(
     }
   }
 
-  const arcTol = outUnits === 'in' ? 0.0002 : 0.005;
+  const arcTol = outUnits === 'in' ? 0.0004 : 0.01;
+  /**
+   * G2/G3 with I/J measured from the ROUNDED start and the centre moved onto the bisector of the rounded end points,
+   * so start and end radius are identical for the controller (GRBL error 33 safe). Returns null — caller writes G1 —
+   * when rounding collapses the move, the radius vanishes, or the rounded arc would sweep the other way.
+   */
+  const formatArcMove = (from: Point2D, to: Point2D, arc: { center: Point2D; cw: boolean }): string | null => {
+    const qa = qPt(from);
+    const qb = qPt(to);
+    const chord = sub(qb, qa);
+    const cl = len(chord);
+    if (cl <= 2e-3) return null;
+    const mid = pt((qa.x + qb.x) / 2, (qa.y + qb.y) / 2);
+    const nrm = scale(perp(chord), 1 / cl);
+    const toC = sub(arc.center, mid);
+    const c = add(mid, scale(nrm, toC.x * nrm.x + toC.y * nrm.y));
+    const i = Number((c.x - qa.x).toFixed(4));
+    const j = Number((c.y - qa.y).toFixed(4));
+    const r = Math.hypot(i, j);
+    if (!(r > 1e-3) || r < cl / 2 - 1e-4) return null;
+    // Directed sweep of the rounded arc must match the fitted one (same side of the chord)
+    const sweepOf = (center: Point2D, a: Point2D, b: Point2D, cw: boolean) => {
+      let d = Math.atan2(b.y - center.y, b.x - center.x) - Math.atan2(a.y - center.y, a.x - center.x);
+      if (cw) d = -d;
+      while (d <= 0) d += 2 * Math.PI;
+      return d;
+    };
+    const want = sweepOf(arc.center, from, to, arc.cw);
+    const got = sweepOf(pt(qa.x + i, qa.y + j), qa, qb, arc.cw);
+    if (Math.abs(want - got) > 0.05) return null;
+    return `${arc.cw ? 'G2' : 'G3'} X${fmt(qb.x)} Y${fmt(qb.y)} I${fmt4(i)} J${fmt4(j)} F${fmt(feed)}`;
+  };
   for (const { pIdx, path, startPt, leadPt, hasLeadMove, moves } of planned) {
     const emitMoves: EmitMove[] = options.arcs === false ? moves : fitArcMoves(startPt, moves, arcTol);
     lines.push(comment(`Path ${pIdx + 1} (${path.closed ? (path.isOuter ? 'Outer Profile' : 'Inner Cutout') : 'Open'})`));
@@ -1659,17 +1799,13 @@ export function exportDocumentToGcode(
           lines.push(mv.isTab ? withComment(zMove, 'Holding tab') : zMove);
           curMils = targetMils;
         }
-        if (mv.arc) {
-          // Centre projected onto the bisector of the ROUNDED start/end, so the controller sees equal radii
-          const qa = qPt(prevXY);
-          const qb = qPt(mv.p);
-          const mid = pt((qa.x + qb.x) / 2, (qa.y + qb.y) / 2);
-          const chord = sub(qb, qa);
-          const cl = len(chord);
-          const nrm = cl > 1e-12 ? scale(perp(chord), 1 / cl) : pt(0, 0);
-          const toC = sub(mv.arc.center, mid);
-          const c = add(mid, scale(nrm, toC.x * nrm.x + toC.y * nrm.y));
-          lines.push(`${mv.arc.cw ? 'G2' : 'G3'} X${fmt(qb.x)} Y${fmt(qb.y)} I${fmt4(c.x - qa.x)} J${fmt4(c.y - qa.y)} F${fmt(feed)}`);
+        const arcLine = mv.arc ? formatArcMove(prevXY, mv.p, mv.arc) : null;
+        if (arcLine) {
+          lines.push(arcLine);
+        } else if (mv.arc) {
+          // Not safely expressible as G2/G3 after rounding: cut the original points instead
+          for (const v of mv.arc.via) lines.push(`G1 X${fmt(v.x)} Y${fmt(v.y)} F${fmt(feed)}`);
+          lines.push(`G1 X${fmt(mv.p.x)} Y${fmt(mv.p.y)} F${fmt(feed)}`);
         } else {
           lines.push(`G1 X${fmt(mv.p.x)} Y${fmt(mv.p.y)} F${fmt(feed)}`);
         }

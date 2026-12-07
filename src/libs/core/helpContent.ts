@@ -449,7 +449,7 @@ export const HELP_ARTICLES: readonly HelpArticle[] = [
     tips: [
       'Always dry-run new G-code above the sheet (Z raised) before the first real cut, and check zero point, feed and spindle speed for your material.',
       'G-code is written in mm (G21) for metric drawings and in inches (G20) for inch drawings.',
-      'Order matters: clean → dog-bones → kerf → G-code. Dog-bones after the kerf would be offset twice; G-code before the kerf cuts parts half a kerf too small.',
+      'Order matters: clean → dog-bones → kerf → G-code. Dog-bones added after the kerf step make the kerf toolpaths out of date (Studio blocks export until you apply the kerf again); G-code before the kerf cuts parts half a kerf too small.',
     ],
     relatedCommands: ['GEOMDOCTOR', 'DOGBONE', 'KERFCOMP', 'GCODEOUT', 'CUTLIST', 'NEST'],
   },

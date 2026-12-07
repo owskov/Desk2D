@@ -176,7 +176,8 @@ export function generateWoodworkingCutList(
   const holesByPanel = new Map<string, number>();
   let holeCount = 0;
   for (const c of contours) {
-    if ((depth.get(c) ?? 0) % 2 === 1 && !c.ent.cutListMeta) {
+    // Holes stay holes even if they carry cut-list fields — naming a cut-out never turns it into a panel
+    if ((depth.get(c) ?? 0) % 2 === 1) {
       // A hole counts for its panel when that panel is listed (selected or whole drawing)
       if (idSet && !idSet.has(parent.get(c)?.ent.id ?? '')) continue;
       const p = parent.get(c);
@@ -188,7 +189,7 @@ export function generateWoodworkingCutList(
   }
   const panelEntities = new Set<CadEntity>([
     ...contours
-      .filter((c) => (!idSet || idSet.has(c.ent.id)) && ((depth.get(c) ?? 0) % 2 === 0 || c.ent.cutListMeta))
+      .filter((c) => (!idSet || idSet.has(c.ent.id)) && (depth.get(c) ?? 0) % 2 === 0)
       .map((c) => c.ent),
     ...metaOnly,
   ]);
@@ -263,24 +264,33 @@ export function generateWoodworkingCutList(
 
 export function cutListToTableEntity(report: CutListReport, doc: CadDocument, position: Point2D): TableEntity {
   const h = doc.settings.textHeight || 10;
+  // Inch drawings get inch columns; metric drawings mm. Decimal point as everywhere else in the app.
+  const inch = doc.settings.units === 'in' || doc.settings.units === 'ft';
+  const lu = inch ? 'in' : 'mm';
+  const dec = inch ? 3 : Math.max(0, Math.min(2, doc.settings.precision ?? 1));
+  const len = (mm: number) => {
+    const v = inch ? mm / 25.4 : mm;
+    return Number(v.toFixed(dec)).toString();
+  };
   const cells: string[][] = [
-    ['Part', 'Material', 'Thk (mm)', 'Length (mm)', 'Width (mm)', 'Grain', 'Qty', 'Holes', 'm²'],
+    ['Part', 'Material', `Thk (${lu})`, `Length (${lu})`, `Width (${lu})`, 'Grain', 'Qty', 'Holes', inch ? 'ft²' : 'm²'],
     ...report.rows.map((r) => [
       r.partName,
       r.material,
-      String(r.thicknessMm),
-      String(r.length),
-      String(r.width),
+      len(r.thicknessMm),
+      len(r.length),
+      len(r.width),
       `${r.grainAngleDeg}°`,
       String(r.quantity),
       String(r.holeCount),
-      String(r.areaM2),
+      inch ? Number((r.areaM2 * 10.7639).toFixed(2)).toString() : String(r.areaM2),
     ]),
   ];
+  const totalArea = inch ? `${Number((report.totalAreaM2 * 10.7639).toFixed(2))} ft²` : `${report.totalAreaM2} m²`;
   return {
     ...makeBaseProps(doc),
     type: 'table',
-    title: `Cut list — ${report.material} ${report.thicknessMm} mm · ${report.totalParts} ${report.totalParts === 1 ? 'part' : 'parts'} · ${report.totalAreaM2} m²`,
+    title: `Cut list — ${report.material} ${len(report.thicknessMm)} ${lu} · ${report.totalParts} ${report.totalParts === 1 ? 'part' : 'parts'} · ${totalArea}`,
     position: { ...position },
     rows: cells.length,
     cols: 9,
