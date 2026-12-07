@@ -99,6 +99,7 @@ export async function parseExternalCadFileForNesting(
       if (res.recoveredWithError) {
         warnings.push(`DWG recovered with warning/error ${res.recoveredWithError}`);
       }
+      if (res.unknownEntityCount > 0) warnings.push(`${res.unknownEntityCount} unsupported DWG entity(s) skipped`);
       return { ok: true, fileName, doc: res.doc, originalUnits: res.doc.settings.units, warnings };
     }
 
@@ -110,6 +111,7 @@ export async function parseExternalCadFileForNesting(
         if (res.recoveredWithError) {
           warnings.push(`Binary DWG inside .dxf recovered with error ${res.recoveredWithError}`);
         }
+        if (res.unknownEntityCount > 0) warnings.push(`${res.unknownEntityCount} unsupported DWG entity(s) skipped`);
         return { ok: true, fileName, doc: res.doc, originalUnits: res.doc.settings.units, warnings };
       }
       const text = decodeDxfBytes(bytes);

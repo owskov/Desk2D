@@ -334,7 +334,7 @@ describe('engrave placement inside the contour', () => {
     const doc = plateDoc(rect(120, 40));
     doc.layers.push({ name: 'ENGRAVE', color: '#0000ff', linetype: 'CONTINUOUS', lineweight: 0.25, visible: false, frozen: false, locked: false, printable: true });
     const plan = planEngraving(doc, { fileName: 'A.dxf', index: 1 }, P());
-    expect(plan.warnings.join(' ')).toMatch(/turned off.*Layer Properties/);
+    expect(plan.warnings.join(' ')).toMatch(/turned off.*turned on in the result/);
   });
 
   it('treats existing TEXT as an obstacle when the old engraving is kept', () => {
@@ -446,6 +446,54 @@ describe('engrave apply + DXF output', () => {
     const profile = P({ font: 'iso' });
     const out = applyEngravePlan(doc, planEngraving(doc, { fileName: 'A.dxf', index: 1 }, profile), profile).doc;
     expect(out.textStyles?.find((st) => st.name === 'ENGRAVE_ISO')?.obliqueDeg).toBeCloseTo(10.2, 1);
+  });
+
+  it('never deletes a hole drawn as an open polyline whose ends meet on the engraving layer', () => {
+    const doc = plateDoc(rect(120, 60));
+    const ring = Array.from({ length: 25 }, (_, i) => ({ x: 60 + 8 * Math.cos((i / 24) * Math.PI * 2), y: 30 + 8 * Math.sin((i / 24) * Math.PI * 2) }));
+    doc.entities.push({ ...base, layer: 'ENGRAVE', id: 'lwhole', type: 'polyline', closed: false, vertices: ring } as CadEntity);
+    const plan = planEngraving(doc, { fileName: 'A.dxf', index: 1 }, P());
+    expect(plan.status).toBe('layer-conflict');
+    const dxf = writeDxf(applyEngravePlan(doc, plan, P()).doc);
+    expect(parseDxf(dxf, 'A.dxf').entities.some((e) => e.layer === 'ENGRAVE' && e.type === 'polyline')).toBe(true);
+  });
+
+  it('re-runs exploded engraving with closed glyph strokes (O, 0) without a false layer conflict', () => {
+    const doc = plateDoc(rect(160, 60));
+    const prof = P({ output: 'polylines' });
+    const first = applyEngravePlan(doc, planEngraving(doc, { fileName: 'O-80.dxf', index: 1 }, prof), prof).doc;
+    const oldIds = first.entities.filter((e) => e.layer === 'ENGRAVE').map((e) => e.id);
+    expect(oldIds.length).toBeGreaterThan(3);
+    const plan2 = planEngraving(first, { fileName: 'O-80.dxf', index: 1 }, prof);
+    expect(plan2.status).not.toBe('layer-conflict');
+    expect([...plan2.removeIds].sort()).toEqual([...oldIds].sort());
+  });
+
+  it('rewrites its own ENGRAVE_* style so an old width factor cannot widen the saved text', () => {
+    const doc = plateDoc(rect(120, 40));
+    doc.textStyles = [{ name: 'ENGRAVE_SIMPLEX', fontFamily: 'sans', strokeFont: 'simplex', height: 0, widthFactor: 2, obliqueDeg: 0, bold: false, italic: false }];
+    const out = applyEngravePlan(doc, planEngraving(doc, { fileName: 'A.dxf', index: 1 }, P()), P()).doc;
+    expect(out.textStyles!.filter((st) => st.name === 'ENGRAVE_SIMPLEX')).toHaveLength(1);
+    expect(out.textStyles!.find((st) => st.name === 'ENGRAVE_SIMPLEX')!.widthFactor).toBe(1);
+  });
+
+  it('writes the chosen pen number on the layer even when its RGB is shared (255 vs 7)', () => {
+    const doc = plateDoc(rect(120, 40));
+    const prof = P({ aci: 255 });
+    const dxf = writeDxf(applyEngravePlan(doc, planEngraving(doc, { fileName: 'A.dxf', index: 1 }, prof), prof).doc);
+    const layerRec = dxf.split(/\n\s*0\r?\n\s*LAYER\r?\n/).find((blk) => /\n\s*2\r?\n\s*ENGRAVE\r?\n/.test(blk))!;
+    expect(layerRec).toMatch(/\n\s*62\r?\n\s*255\r?\n/);
+    const back = parseDxf(dxf, 'A.dxf');
+    expect(back.layers.find((l) => l.name === 'ENGRAVE')!.colorAci).toBe(255);
+  });
+
+  it('turns a hidden or frozen engraving layer on in the output so After matches the file', () => {
+    const doc = plateDoc(rect(120, 40));
+    doc.layers.push({ name: 'ENGRAVE', color: '#0000ff', linetype: 'CONTINUOUS', lineweight: 0.25, visible: false, frozen: true, locked: false, printable: true });
+    const out = applyEngravePlan(doc, planEngraving(doc, { fileName: 'A.dxf', index: 1 }, P()), P()).doc;
+    const l = out.layers.find((x) => x.name === 'ENGRAVE')!;
+    expect(l.visible && !l.frozen).toBe(true);
+    expect(l.color).toBe('#0000ff');
   });
 
   it('plans 100 files fast enough for the batch studio', () => {

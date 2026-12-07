@@ -644,10 +644,6 @@ function entitySegs(e: CadEntity, doc: CadDocument, tol = 0): Seg[] {
   return out;
 }
 
-/** Objects this tool writes itself (TEXT, or open polylines in exploded mode) — the only ones "replace" may remove. */
-function isEngraveOutputType(e: CadEntity): boolean {
-  return e.type === 'text' || e.type === 'mtext' || (e.type === 'polyline' && !(e as PolylineEntity).closed);
-}
 
 /** A representative point of an entity (text anchor or bbox centre of its geometry). */
 function entityAnchor(e: CadEntity, doc: CadDocument): Point2D | null {
@@ -666,6 +662,57 @@ function entityAnchor(e: CadEntity, doc: CadDocument): Point2D | null {
     maxY = Math.max(maxY, g.ay, g.by);
   }
   return pt((minX + maxX) / 2, (minY + maxY) / 2);
+}
+
+// ── Recognising our own exploded engraving: a polyline is a font stroke when its shape (up to position, rotation and
+// uniform scale) equals a glyph stroke of one of the built-in single-line fonts.
+let glyphSigIndex: Map<number, number[][]> | null = null;
+
+function strokeSignature(pts: readonly Point2D[]): number[] | null {
+  const n = pts.length;
+  if (n < 2) return null;
+  let cx = 0;
+  let cy = 0;
+  for (const p of pts) {
+    cx += p.x;
+    cy += p.y;
+  }
+  cx /= n;
+  cy /= n;
+  const o = pts[0];
+  const len = Math.hypot(cx - o.x, cy - o.y);
+  if (len < 1e-12) return null;
+  const ux = (cx - o.x) / len;
+  const uy = (cy - o.y) / len;
+  const out: number[] = [];
+  for (const p of pts) {
+    const dx = (p.x - o.x) / len;
+    const dy = (p.y - o.y) / len;
+    out.push(dx * ux + dy * uy, -dx * uy + dy * ux);
+  }
+  return out;
+}
+
+function isFontGlyphStroke(pts: readonly Point2D[]): boolean {
+  if (!glyphSigIndex) {
+    glyphSigIndex = new Map();
+    for (const f of FONTS) {
+      for (const g of Object.values(getBuiltInStrokeFont(f).glyphs)) {
+        for (const st of g.strokes) {
+          const sig = strokeSignature(st);
+          if (!sig) continue;
+          const list = glyphSigIndex.get(st.length) ?? [];
+          list.push(sig);
+          glyphSigIndex.set(st.length, list);
+        }
+      }
+    }
+  }
+  const sig = strokeSignature(pts);
+  if (!sig) return false;
+  const cands = glyphSigIndex.get(pts.length);
+  if (!cands) return false;
+  return cands.some((c) => c.every((v, i) => Math.abs(v - sig[i]) < 2e-3));
 }
 
 function buildRegion(
@@ -695,12 +742,21 @@ function buildRegion(
     best = under.reduce<ExtractedPart | null>((acc, p) => (acc === null || p.grossArea < acc.grossArea ? p : acc), null) ?? largest(parts);
   } else best = largest(parts);
 
-  // Layer conflict: any closed cut contour (outer OR hole) uses the engraving layer — the machine would engrave
-  // (or replace would delete) cut geometry. Lines/arcs on that layer that form no closed loop are kept as obstacles.
+  // Classify what is on the engraving layer. Only proven old engraving may be replaced: TEXT / MTEXT, and polylines
+  // whose shape is exactly a stroke of one of the single-line fonts (what exploded mode writes — this also covers the
+  // self-closing strokes of O / 0 / 8). Any other loop on the engraving layer (closed polylines, circles, polylines
+  // whose ends meet, chains of open curves) is cut geometry → layer conflict (blocked); it is never deleted.
   let layerConflict = false;
-  const engrOther = new Set(engr.filter((e) => !isEngraveOutputType(e)).map((e) => e.id));
-  if (engrOther.size > 0) {
-    layerConflict = safeParts(doc, visible.map((e) => e.id)).some((p) => p.sourceEntityIds.some((id) => engrOther.has(id)));
+  const replaceable = new Set<string>();
+  for (const e of engr) {
+    if (e.type === 'text' || e.type === 'mtext') replaceable.add(e.id);
+    else if (e.type === 'polyline' && !(e as PolylineEntity).closed && isFontGlyphStroke((e as PolylineEntity).vertices)) replaceable.add(e.id);
+  }
+  if (engr.some((e) => !replaceable.has(e.id))) {
+    const engrIds = new Set(engr.map((e) => e.id));
+    for (const p of safeParts(doc, visible.map((e) => e.id))) {
+      if (p.sourceEntityIds.some((id) => engrIds.has(id) && !replaceable.has(id))) layerConflict = true;
+    }
   }
 
   const segs: Seg[] = [];
@@ -742,7 +798,7 @@ function buildRegion(
   const removeIds: string[] = [];
   if (profile.replaceExisting && !layerConflict) {
     for (const e of engr) {
-      if (!isEngraveOutputType(e)) continue; // never delete cut-like geometry
+      if (!replaceable.has(e.id)) continue; // never delete cut-like geometry
       const a = entityAnchor(e, doc);
       if (!outer || (a && pointInRing(a.x, a.y, outer))) removeIds.push(e.id);
     }
@@ -957,7 +1013,7 @@ export function planEngraving(
   const destLayer = doc.layers.find((l) => l.name.toUpperCase() === profile.layer.toUpperCase());
   if (destLayer && (!destLayer.visible || destLayer.frozen)) {
     warnings.push(
-      `Engraving layer "${destLayer.name}" is ${destLayer.frozen ? 'frozen' : 'turned off'} in this drawing, so the text will not show (and may be skipped by the machine). Turn it on in Layer Properties or pick another layer.`,
+      `Engraving layer "${destLayer.name}" is ${destLayer.frozen ? 'frozen' : 'turned off'} in this drawing — it is turned on in the result so the engraving shows and is not skipped by the machine. Pick another layer if it must stay off.`,
     );
   }
   const bad = findUnsupportedEngraveChars(`${text}${subText}`, profile.font);
@@ -1155,13 +1211,22 @@ export interface EngraveApplyResult {
 
 function ensureLayer(layers: Layer[], profile: EngraveProfile): Layer[] {
   const hex = aciToHex(profile.aci);
-  // An existing layer is left exactly as the user defined it (each engraving entity carries its own pen colour).
-  if (layers.some((l) => l.name.toUpperCase() === profile.layer.toUpperCase())) return layers;
+  // An existing layer keeps its colour (each engraving entity carries its own pen), but it is turned on and thawed:
+  // engraving on a hidden/frozen layer would not show and is skipped by many CAM programs (the plan warns about it).
+  const idx = layers.findIndex((l) => l.name.toUpperCase() === profile.layer.toUpperCase());
+  if (idx >= 0) {
+    const l = layers[idx];
+    if (l.visible && !l.frozen) return layers;
+    const next = layers.slice();
+    next[idx] = { ...l, visible: true, frozen: false };
+    return next;
+  }
   return [
     ...layers,
     {
       name: profile.layer,
       color: hex,
+      colorAci: profile.aci,
       linetype: 'CONTINUOUS',
       lineweight: 0.25,
       visible: true,
@@ -1179,8 +1244,10 @@ export function engraveTextStyleName(font: StrokeFontFamily): string {
 
 function ensureStyle(styles: TextStyle[] | undefined, font: StrokeFontFamily): TextStyle[] {
   const name = engraveTextStyleName(font);
-  const list = styles ? styles.slice() : [];
-  if (!list.some((s) => s.name.toUpperCase() === name)) {
+  // The ENGRAVE_* style is ours: always (re)write it with the metrics the preview used, so an old style with
+  // another width factor in the input file can never make the saved text wider than the green "Fits".
+  const list = styles ? styles.filter((s) => s.name.toUpperCase() !== name) : [];
+  {
     list.push({
       name,
       fontFamily: 'sans',

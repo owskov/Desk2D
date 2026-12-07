@@ -23,6 +23,8 @@ export interface Layer {
   /** Optional stable DXF/AutoLISP table-record handle preserved across renames */
   handle?: string;
   color: string; // hex e.g. '#ffffff'
+  /** Optional exact AutoCAD Color Index when the hex collides with another ACI (e.g. pen 255 vs 7, both white). */
+  colorAci?: number;
   linetype: Exclude<LinetypeName, 'BYLAYER'>;
   lineweight: number; // in mm e.g. 0.25
   visible: boolean;

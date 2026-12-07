@@ -33,6 +33,7 @@ function createDxfExpansionBudget(): DxfExpansionBudget {
 }
 import {
   aciToHex,
+  hexToClosestAci,
   ALL_LINETYPES,
   BlockDefinition,
   CadDocument,
@@ -2864,9 +2865,15 @@ export function parseDxfWithStats(
             }
             if (name) {
               if (handle) layerHandleToName.set(handle, name);
+              const layerHex = trueColor !== undefined ? dxfTrueColorToHex(trueColor) : aciToHex(Math.abs(aci));
+              const absAci = Math.abs(aci);
               layersMap.set(name.toUpperCase(), {
                 name,
-                color: trueColor !== undefined ? dxfTrueColorToHex(trueColor) : aciToHex(Math.abs(aci)),
+                color: layerHex,
+                // Keep the exact pen number when its RGB is shared with another ACI (e.g. 255 vs 7).
+                ...(absAci >= 1 && absAci <= 255 && aciToHex(absAci).toLowerCase() === layerHex.toLowerCase() && hexToClosestAci(layerHex) !== absAci
+                  ? { colorAci: absAci }
+                  : {}),
                 linetype: lt,
                 lineweight: lw,
                 visible: aci >= 0,

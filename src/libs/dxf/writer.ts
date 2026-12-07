@@ -2245,7 +2245,11 @@ export function writeDxf(doc: CadDocument, options?: { version?: DxfExportVersio
     b.pair(2, encodeDxfSymbolName(l.name));
     const flags = (l.frozen ? 1 : 0) | (l.locked ? 4 : 0);
     b.pair(70, flags);
-    const aci = hexToClosestAci(l.color);
+    // An explicit pen number wins when it matches the colour (several ACI share one RGB, e.g. 7 and 255).
+    const aci =
+      l.colorAci !== undefined && l.colorAci >= 1 && l.colorAci <= 255 && aciToHex(l.colorAci).toLowerCase() === l.color.toLowerCase()
+        ? l.colorAci
+        : hexToClosestAci(l.color);
     b.pair(62, l.visible ? aci : -aci);
     b.pair(420, hexToDxfTrueColor(l.color));
     const safeLayerLt = (ALL_LINETYPES as readonly string[]).includes(l.linetype) ? l.linetype : 'CONTINUOUS';
