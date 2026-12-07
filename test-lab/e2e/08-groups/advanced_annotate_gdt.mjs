@@ -635,7 +635,7 @@ async function runWorkflow(ctx, page) {
       (await page.locator('.modal-card button.btn-primary', { hasText: /Update Linked Table/i }).count()) === 0,
       'Data Link could overwrite the existing table before reading the file',
     );
-    await dialog.getByRole('button', { name: 'Read Changes from Linked File' }).click();
+    await dialog.getByRole('button', { name: 'Read Changes from Linked File' }).click({ timeout: 5000 });
     const updateBtn = page.locator('.modal-card button.btn-primary', { hasText: /Update Linked Table/i });
     await updateBtn.waitFor({ timeout: 3000 });
     await updateBtn.click();
@@ -659,7 +659,7 @@ async function runWorkflow(ctx, page) {
     assert((await byId(tbl.id)).dataLinkMeta.sourceName === 'parts.csv', 'Undo did not restore the original file link');
     await page.evaluate(() => { window.annotateSourceRows = 'ITEM,PART,QTY\n1,BOLT M10,8\n2,ZZPARTTOKEN,6'; });
     await clickRibbonTool(page, /^Data Link$/i);
-    await dialog.getByRole('button', { name: 'Read Changes from Linked File' }).click();
+    await dialog.getByRole('button', { name: 'Read Changes from Linked File' }).click({ timeout: 5000 });
     await dialog.getByRole('status').filter({ hasText: 'Loaded parts.csv' }).waitFor({ timeout: 3000 });
     await updateBtn.click();
     await waitForNoModal(page);
@@ -693,6 +693,8 @@ async function runWorkflow(ctx, page) {
     await waitForNoCommand(page);
     const refreshed = await byId(ws.id);
     assert(refreshed.cells[0].join('|') === 'Type|Layer|Length|Area|Label', 'Refresh did not reveal the new Label column');
+    await cli('ZOOM', 'W', '-80,-150', '470,175');
+    await waitRaf(page);
     await page.waitForFunction(() => window.annotateDrawnText.some((draw) => draw.label === 'Flange plate'), null, { timeout: 3000 });
     await clickRibbonTool(page, /^Spell$/i);
     await page.getByRole('heading', { name: /Drawing Spell Checker/ }).waitFor({ timeout: 3000 });

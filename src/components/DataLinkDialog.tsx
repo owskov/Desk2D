@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { isEntityLocked, isEntityVisible, type CadDocument, type TableEntity } from '@core/index';
+import { createId, isEntityLocked, isEntityVisible, type CadDocument, type TableEntity } from '@core/index';
 import { applyDataLinkToDocument, parseDelimitedTable, parseXlsxWorkbook } from '@export/index';
 import { annotationLayerFor, placementBlockedReason, type PlaceEntitiesRequest } from '../engine/annotatePlacement';
 import { stashDialogDraft, useDialogDraft } from './dialogDrafts';
@@ -15,6 +15,7 @@ interface SourceFile {
   data: string | Uint8Array;
   sheets: string[];
   handle?: SourceHandle;
+  sessionSourceId?: string;
 }
 
 type FilePicker = (options: {
@@ -22,8 +23,8 @@ type FilePicker = (options: {
   types: { description: string; accept: Record<string, string[]> }[];
 }) => Promise<SourceHandle[]>;
 
-// Undo/Redo restores the binding object, including its original file association.
-const sessionHandles = new WeakMap<NonNullable<TableEntity['dataLinkMeta']>, SourceHandle>();
+// The binding's id survives placement clones and Undo/Redo. The file handles stay in this browser session.
+const sessionHandles = new Map<string, SourceHandle>();
 
 interface Props {
   doc: CadDocument;
@@ -57,7 +58,7 @@ export function DataLinkDialog({ doc, selectedIds, onClose, onCommitDoc, onStart
   const fileInput = useRef<HTMLInputElement>(null);
   const picker = (window as Window & { showOpenFilePicker?: FilePicker }).showOpenFilePicker;
   const binding = target?.dataLinkMeta;
-  const handle = binding ? sessionHandles.get(binding) : undefined;
+  const handle = binding?.sessionSourceId ? sessionHandles.get(binding.sessionSourceId) : undefined;
   const defaultHeight = Number((doc.settings.textHeight * 0.8).toFixed(4)) || 2.5;
 
   const matches = (file: SourceFile, sheetName: string) => {
@@ -97,6 +98,7 @@ export function DataLinkDialog({ doc, selectedIds, onClose, onCommitDoc, onStart
       loaded = { name: file.name, data, sheets: [], handle: fileHandle };
     }
     if (!active.current) return;
+    if (fileHandle) loaded.sessionSourceId = refreshTarget?.dataLinkMeta?.sessionSourceId ?? createId('data-source');
     setSource(loaded);
     chooseSheet(loaded, sheetName, refreshTarget?.id ?? targetId);
     if (refreshTarget) setTargetId(refreshTarget.id);
@@ -154,7 +156,10 @@ export function DataLinkDialog({ doc, selectedIds, onClose, onCommitDoc, onStart
       setStatus(result.warnings.join(' ') || 'No readable rows.');
       return;
     }
-    if (source.handle && table.dataLinkMeta) sessionHandles.set(table.dataLinkMeta, source.handle);
+    if (source.handle && source.sessionSourceId && table.dataLinkMeta) {
+      table.dataLinkMeta.sessionSourceId = source.sessionSourceId;
+      sessionHandles.set(source.sessionSourceId, source.handle);
+    }
     if (target) {
       onCommitDoc((drawing) => ({
         ...drawing,

@@ -675,6 +675,8 @@ export interface TableEntity extends BaseEntity {
   /** Optional external CSV / XLSX data link metadata (GAP-11) */
   dataLinkMeta?: {
     sourceName: string;
+    /** Identifies the selected file within the browser session. File handles are never serialized. */
+    sessionSourceId?: string;
     format: 'csv' | 'tsv' | 'xlsx';
     sheetName?: string;
     range?: string;
