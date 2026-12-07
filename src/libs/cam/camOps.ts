@@ -524,6 +524,8 @@ export interface KerfToolpathPlan {
   sourceIds: string[];
   /** Earlier kerf toolpaths of these outlines that the run replaces (re-running never stacks offsets). */
   replacedKerfIds: string[];
+  /** Outlines with a slot, notch or hole exactly the cutter width: offset at 99.5 % of the width so the part is still cut. */
+  exactFitIds: string[];
 }
 
 export function planKerfToolpaths(doc: CadDocument, requestedIds: readonly string[] | undefined, kerfWidth: number): KerfToolpathPlan {
@@ -534,6 +536,24 @@ export function planKerfToolpaths(doc: CadDocument, requestedIds: readonly strin
   // so an old path can never be cut by mistake.
   const replacedKerfIds = doc.entities.filter((e) => e.camKerf && srcSet.has(e.camKerf.sourceId)).map((e) => e.id);
   const result = applyKerfCompensation(doc, sourceIds, { kerfWidth, keepOriginal: true, targetLayer: CAM_KERF_LAYER });
+  // A slot, notch or hole exactly the cutter width makes the offset touch itself (zero-width) and the whole
+  // outline would be dropped. The cutter does fit, so retry those outlines a hair narrower (0.5 %).
+  const exactFitIds: string[] = [];
+  if (result.collapsedIds.length > 0) {
+    const retry = applyKerfCompensation(doc, result.collapsedIds, { kerfWidth: kerfWidth * 0.995, keepOriginal: true, targetLayer: CAM_KERF_LAYER });
+    if (retry.createdEntities.length > 0) {
+      const fitted = new Set(retry.sourceIdsOfCreated);
+      exactFitIds.push(...fitted);
+      result.createdEntities.push(...retry.createdEntities);
+      result.createdIds.push(...retry.createdIds);
+      result.sourceIdsOfCreated.push(...retry.sourceIdsOfCreated);
+      result.replacedIds.push(...retry.replacedIds);
+      result.outerCompensated += retry.outerCompensated;
+      result.innerCompensated += retry.innerCompensated;
+      result.collapsedIds = result.collapsedIds.filter((id) => !fitted.has(id));
+      result.doc = { ...result.doc, entities: [...result.doc.entities, ...retry.createdEntities] };
+    }
+  }
   const byId = new Map(doc.entities.map((e) => [e.id, e]));
   result.createdEntities.forEach((e, i) => {
     e.color = 'BYLAYER';
@@ -548,7 +568,7 @@ export function planKerfToolpaths(doc: CadDocument, requestedIds: readonly strin
         outer: (depths.get(srcId) ?? 0) % 2 === 0,
       };
   });
-  return { result, sourceIds, replacedKerfIds };
+  return { result, sourceIds, replacedKerfIds, exactFitIds };
 }
 
 /** True when a kerf run changes the drawing (new toolpaths, or old ones dropped because their hole is now too small). */
@@ -1258,14 +1278,15 @@ export function exportDocumentToGcode(
       drillHoles.push(scalePt(e.position));
       continue;
     }
-    // Drill only a drawn hole that IS the bit size: a kerf toolpath circle or a bigger / smaller hole is milled
-    // (drilling it would make a hole of the wrong diameter).
+    // Drill only a drawn HOLE (odd depth: inside a part) that IS the bit size: a kerf toolpath circle, a bigger /
+    // smaller hole, or a free-standing round PART of that size is milled (drilling it would ruin the part).
     if (
       drillCycle !== 'none' &&
       e.type === 'circle' &&
       !e.camKerf &&
       toolDia !== undefined &&
-      Math.abs(e.radius * 2 * docToOut - toolDia) <= toolDia * 0.05
+      Math.abs(e.radius * 2 * docToOut - toolDia) <= toolDia * 0.02 &&
+      ((options.depthById?.get(e.id) ?? getContourDepths(doc).get(e.id) ?? 0) % 2 === 1)
     ) {
       drillHoles.push(scalePt(e.center));
       continue;

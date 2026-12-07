@@ -115,7 +115,7 @@ function contourOf(e: CadEntity): CutContour | null {
       Math.abs(Math.abs(e.endAngle - e.startAngle) - Math.PI * 2) < 1e-3)
   )
     ring = sampleEllipse(e, 48);
-  else if (e.type === 'spline' && e.closed && e.points.length >= 3) ring = sampleSplineEntity(e, 48);
+  else if (e.type === 'spline' && e.closed && e.points.length >= 3) ring = sampleSplineEntity(e, 256);
   if (!ring || ring.length < 3) return null;
   const bb = bboxFromPoints(ring);
   return { ent: e, ring, area: Math.abs(polygonArea(ring)), minX: bb.minX, minY: bb.minY, maxX: bb.maxX, maxY: bb.maxY };
@@ -130,6 +130,7 @@ function contourInside(inner: CutContour, outer: CutContour): boolean {
 
 function isOpenOutline(e: CadEntity): boolean {
   if (e.type === 'line' || e.type === 'arc') return true;
+  if (e.type === 'ellipse') return !contourOf(e);
   if (e.type === 'polyline') return !e.closed && e.vertices.length >= 2;
   if (e.type === 'spline') return !e.closed;
   return false;
@@ -218,7 +219,18 @@ export function generateWoodworkingCutList(
     let lengthMm: number;
     let widthMm: number;
     const ring = ringByEnt.get(e) ?? (e.type === 'polyline' && e.vertices.length >= 3 ? samplePolyline(e.vertices, e.closed) : null);
-    if (ring) {
+    if (e.type === 'circle') {
+      // Exact: a circle is 2r in every direction (a sampled ring would undersize it at some grain angles)
+      lengthMm = widthMm = 2 * e.radius * toMm;
+    } else if (e.type === 'ellipse' && ringByEnt.has(e)) {
+      // Exact extent of a (rotated) ellipse along / across the grain
+      const half = (dirRad: number) => {
+        const t = dirRad - (e.rotation ?? 0);
+        return Math.hypot(e.rx * Math.cos(t), e.ry * Math.sin(t));
+      };
+      lengthMm = 2 * half(grainRad) * toMm;
+      widthMm = 2 * half(grainRad + Math.PI / 2) * toMm;
+    } else if (ring) {
       const pts = ring;
       const origin = pt(0, 0);
       // Rotate into grain-aligned local frame (-grainRad) so X = along grain, Y = across grain

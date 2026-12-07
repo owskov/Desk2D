@@ -495,8 +495,9 @@ describe('CNC / CAM council round 4 regressions', () => {
 
   it('inch drilling keeps the R plane below the initial Z (no controller alarm)', () => {
     const doc = createBlankDocument('d', 'in');
+    const plate = rect(doc, 0, 0, 4, 4);
     const hole = circle(doc, 2, 2, 0.125);
-    const res = exportDocumentToGcode({ ...doc, entities: [hole] }, undefined, { cutDepth: 0.75, stepDown: 0.125, toolDiameter: 0.25, drillCycle: 'G83', postProcessor: 'linuxcnc' });
+    const res = exportDocumentToGcode({ ...doc, entities: [plate, hole] }, undefined, { cutDepth: 0.75, stepDown: 0.125, toolDiameter: 0.25, drillCycle: 'G83', postProcessor: 'linuxcnc' });
     const cyc = res.gcode.split(String.fromCharCode(10)).find((l) => l.startsWith('G98 G83'))!;
     const r = Number(/R(-?[0-9.]+)/.exec(cyc)![1]);
     expect(r).toBeLessThan(0.25);
@@ -559,6 +560,64 @@ describe('CNC / CAM council round 4 regressions', () => {
     expect(s2.nextState?.name).toBe('DOGBONE');
     expect(s2.nextState?.entityIds).toHaveLength(1);
     expect(s2.nextState?.prompt).toContain('router bit diameter');
+  });
+});
+
+describe('CNC / CAM council round 5 regressions', () => {
+  const circle = (doc: CadDocument, x: number, y: number, r: number) => ({ ...makeBaseProps(doc), type: 'circle' as const, center: pt(x, y), radius: r });
+
+  it('GEOMDOCTOR never merges two panels that share a common cutting edge', () => {
+    const doc = createBlankDocument('d', 'mm');
+    const ls = [
+      line(doc, 0, 0, 100, 0), line(doc, 100, 0, 200, 0), line(doc, 200, 0, 200, 60),
+      line(doc, 200, 60, 100, 60), line(doc, 100, 60, 0, 60), line(doc, 0, 60, 0, 0),
+      line(doc, 100, 0, 100, 60),
+    ];
+    const rep = runGeometryDoctor({ ...doc, entities: ls }, { gapTolerance: 0.05, autoFix: true });
+    expect(rep.outlinesJoined).toBe(0);
+    expect(rep.doc.entities.some((e) => e.type === 'polyline' && e.closed)).toBe(false);
+    expect(rep.summary).toContain('share a common edge');
+  });
+
+  it('KERFCOMP cuts a part with a notch exactly the bit width instead of dropping the part', () => {
+    const doc = createBlankDocument('d', 'mm');
+    const plate = poly(doc, [[0, 0], [200, 0], [200, 100], [96, 100], [96, 80], [90, 80], [90, 100], [0, 100]]);
+    const d = { ...doc, entities: [plate] };
+    const r = handleCommandInput(startCommand('KERFCOMP', d, new Set()).nextState!, '6', d, null, 2);
+    expect(r.logs?.[0]).toContain('exactly the cutter width');
+    const d1 = r.docPatch!(d);
+    const path = getKerfPaths(d1).get(plate.id);
+    expect(path?.fresh).toBe(true);
+    expect(path?.width).toBe(6);
+  });
+
+  it('the drill cycle never drills a free-standing round part the size of the bit', () => {
+    const doc = createBlankDocument('d', 'mm');
+    const disc = circle(doc, 50, 50, 3);
+    const res = exportDocumentToGcode({ ...doc, entities: [disc] }, undefined, { cutDepth: 6, stepDown: 6, holdingTabs: 0, units: 'mm', toolDiameter: 6, drillCycle: 'G81', postProcessor: 'linuxcnc' });
+    expect(res.gcode.split(String.fromCharCode(10)).some((l) => /^G9[89] G81/.test(l) || /^G81/.test(l))).toBe(false);
+  });
+
+  it('CUTLIST measures circles and rotated ellipses exactly at any grain angle', () => {
+    const doc = createBlankDocument('d', 'mm');
+    const disc = { ...circle(doc, 0, 0, 10), cutListMeta: { grainAngleDeg: 30 } };
+    const oval = { ...makeBaseProps(doc), type: 'ellipse' as const, center: pt(200, 0), rx: 40, ry: 20, rotation: Math.PI / 4 };
+    const rep = generateWoodworkingCutList({ ...doc, entities: [disc, oval] as CadDocument['entities'] });
+    const byId = new Map(rep.rows.map((r) => [r.entityId, r]));
+    expect(byId.get(disc.id)?.length).toBeCloseTo(20, 2);
+    expect(byId.get(disc.id)?.width).toBeCloseTo(20, 2);
+    expect(byId.get(oval.id)?.length).toBeCloseTo(2 * Math.sqrt(1000), 1);
+    expect(byId.get(oval.id)?.width).toBeCloseTo(2 * Math.sqrt(1000), 1);
+  });
+
+  it('DOGBONE on a selected kerf toolpath works on the outline it was made from', () => {
+    const doc = createBlankDocument('d', 'mm');
+    const plate = rect(doc, 0, 0, 200, 100);
+    const d = { ...doc, entities: [plate] };
+    const r1 = handleCommandInput(startCommand('KERFCOMP', d, new Set()).nextState!, '6', d, null, 2);
+    const d1 = r1.docPatch!(d);
+    const s0 = startCommand('DOGBONE', d1, r1.selection as Set<string>);
+    expect(s0.nextState?.entityIds).toEqual([plate.id]);
   });
 });
 

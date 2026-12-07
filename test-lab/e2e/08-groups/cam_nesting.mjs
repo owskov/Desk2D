@@ -11,11 +11,16 @@ async function promptText(page) {
 }
 
 async function waitPrompt(page, re, timeout = 4000) {
-  await page.waitForFunction(
-    (src) => new RegExp(src, 'i').test(document.querySelector('[data-testid="cli-prompt"]')?.textContent || ''),
-    re.source,
-    { timeout },
-  );
+  try {
+    await page.waitForFunction(
+      (src) => new RegExp(src, 'i').test(document.querySelector('[data-testid="cli-prompt"]')?.textContent || ''),
+      re.source,
+      { timeout },
+    );
+  } catch {
+    const s = await page.evaluate(() => window.__DESK2D_TEST__.getStateSummary());
+    throw new Error(`prompt ${re} not shown; prompt="${await promptText(page)}", selection=${s.selectionIds.length}, logs=${s.lastLogs.slice(-2).join(' | ')}`);
+  }
 }
 
 async function waitNoCommand(page, timeout = 4000) {
@@ -26,6 +31,14 @@ async function clickChip(page, re) {
   const chip = page.locator('.cli-opt-chip', { hasText: re }).first();
   await chip.waitFor({ state: 'visible', timeout: 4000 });
   await chip.click();
+}
+
+async function waitLog(page, re, timeout = 4000) {
+  try {
+    await page.waitForFunction((src) => new RegExp(src, 'i').test(window.__DESK2D_TEST__.getStateSummary().lastLogs.join(' ')), re.source, { timeout });
+  } catch {
+    throw new Error(`log ${re} not shown; logs=${(await lastLogs(page)).slice(-300)}`);
+  }
 }
 
 async function lastLogs(page) {
@@ -82,6 +95,16 @@ export default {
       const p = await worldToPagePoint(page, x, y);
       await page.mouse.click(p.x, p.y);
       await waitRaf(page);
+    };
+    // Esc until nothing is selected (a command's result selection can land a frame after the command ends)
+    const clearSelection = async () => {
+      await waitRaf(page);
+      for (let i = 0; i < 3; i++) {
+        await page.keyboard.press('Escape');
+        await waitRaf(page);
+        if ((await page.evaluate(() => window.__DESK2D_TEST__.getStateSummary().selectionIds.length)) === 0) return;
+      }
+      throw new Error('selection could not be cleared with Esc');
     };
     // One click on the toolbar Undo button (mouse-first; a canvas click would start a selection window)
     const undo = async () => {
@@ -187,7 +210,17 @@ export default {
         assert(/1 hole/i.test(p) && /Material and thickness/i.test(p), `Cut list prompt unclear: ${p}`);
         await submitCli(page, 'Birch 18');
         await waitPrompt(page, /Click where to place the table/);
-        const at = await worldToPagePoint(page, 360, 200);
+        // Esc while the ghost follows the mouse places nothing
+        await page.keyboard.press('Escape');
+        await waitNoCommand(page);
+        assert(!(await getActiveDoc(page)).entities.some((e) => e.type === 'table'), 'Esc during placement left a table');
+        await clickRibbonTool(page, /^Cut List$/i);
+        await waitPrompt(page, /1 panel/);
+        await submitCli(page, 'Birch 18');
+        await waitPrompt(page, /Click where to place the table/);
+        // Click a few pixels off the panel corner (300,200): OSNAP endpoint must pull the table exactly onto it
+        const corner = await worldToPagePoint(page, 300, 200);
+        const at = { x: corner.x + 3, y: corner.y - 2 };
         await page.mouse.move(at.x, at.y, { steps: 4 });
         await waitRaf(page);
         const ghost = await overlayPixels(page);
@@ -198,12 +231,23 @@ export default {
         const doc = await getActiveDoc(page);
         const tbl = doc.entities.find((e) => e.type === 'table');
         assert(tbl, 'no table placed');
-        assert(near(tbl.position.x, 360, 1) && near(tbl.position.y, 200, 1), `table not at the click: ${JSON.stringify(tbl.position)}`);
+        assert(near(tbl.position.x, 300, 1e-6) && near(tbl.position.y, 200, 1e-6), `table not snapped to the panel corner (OSNAP): ${JSON.stringify(tbl.position)}`);
         assert(tbl.rows === 2 && tbl.cells[1][1] === 'Birch' && tbl.cells[1][2] === '18' && tbl.cells[1][7] === '1', `table data wrong: ${JSON.stringify(tbl.cells)}`);
         assert(/300/.test(tbl.cells[1][3]) && /200/.test(tbl.cells[1][4]), `panel size wrong: ${JSON.stringify(tbl.cells[1])}`);
         await undo();
         await page.waitForFunction(() => window.__DESK2D_TEST__.getStateSummary().entityCount === 2, null, { timeout: 4000 });
-        return `1 panel 300×200 + 1 hole, Birch 18, ghost ${ghost} px, table at click, Undo removes it`;
+        // Noun-first: with one of two panels selected, the cut list covers only that panel
+        await rect(400, 0, 500, 50);
+        await clearSelection();
+        await clickWorld(450, 0);
+        await clickRibbonTool(page, /^Cut List$/i);
+        await waitPrompt(page, /CUTLIST: /);
+        const np = await promptText(page);
+        assert(/CUTLIST: 1 panel\. Material/.test(np), `noun-first cut list scope wrong (expected only the selected panel): ${np}`);
+        await page.keyboard.press('Escape');
+        await waitNoCommand(page);
+        await undo();
+        return `1 panel 300×200 + 1 hole, Birch 18, Esc during ghost = no table, ghost ${ghost} px, OSNAP onto corner, Undo; noun-first = 1 selected panel`;
       });
 
       // 5. CUTLIST error guidance: only open outlines → explained, 1-click Geometry Doctor, back into the cut list
@@ -253,7 +297,7 @@ export default {
         const [outer, pocket] = [...doc.entities].sort((a, b) => bbox(b).w - bbox(a).w);
         assert(outer.vertices.length === 4, 'outer outline corners were notched in auto mode');
         assert(pocket.vertices.length > 4 && pocket.vertices.some((v) => v.bulge), `pocket got no reliefs (${pocket.vertices.length} vertices)`);
-        assert(/4 dog-bone reliefs/i.test(await lastLogs(page)), 'result not reported');
+        await waitLog(page, /4 dog-bone reliefs/);
         await undo();
         const reverted = await getActiveDoc(page);
         assert(reverted.entities.every((e) => e.vertices.length === 4), 'Undo did not revert the reliefs');
@@ -267,7 +311,7 @@ export default {
         await waitPrompt(page, /router bit diameter/);
         await submitCli(page, '6');
         await waitNoCommand(page);
-        assert(/Nothing to relieve/i.test(await lastLogs(page)), 'plain outline: no actionable explanation');
+        await waitLog(page, /Nothing to relieve/);
         assert((await getActiveDoc(page)).entities.every((e) => e.vertices.length === 4), 'plain outline was modified');
         return 'selected outline goes straight to the bit prompt; no inside corners → explained, nothing changed';
       });
@@ -276,6 +320,11 @@ export default {
       await recordStep('Kerf Offset', 'Ribbon > Output > Kerf Offset', 'Verb-First + exact offsets + re-run + Undo', async () => {
         await page.keyboard.press('Escape');
         await page.keyboard.press('Escape'); // clear the selection → verb-first
+        await clickRibbonTool(page, /^Kerf Offset$/i);
+        await waitPrompt(page, /KERFCOMP \(every part in the drawing\).*bit diameter/);
+        await page.keyboard.press('Escape');
+        await waitNoCommand(page);
+        assert(!(await getActiveDoc(page)).entities.some((e) => e.layer === 'CAM_KERF'), 'Esc at the kerf prompt made toolpaths');
         await clickRibbonTool(page, /^Kerf Offset$/i);
         await waitPrompt(page, /KERFCOMP \(every part in the drawing\).*bit diameter/);
         await submitCli(page, '6');
@@ -288,7 +337,8 @@ export default {
         assert(near(sizes[1].w, 54) && near(sizes[1].h, 34), `hole kerf not −3 mm per side: ${JSON.stringify(sizes[1])}`);
         assert(doc.entities.filter((e) => e.layer !== 'CAM_KERF').length === 2, 'source outlines changed');
         // Noun-first re-run on the hole only replaces its own toolpath (Esc clears the new toolpaths' selection first)
-        await page.keyboard.press('Escape');
+        await page.waitForFunction(() => window.__DESK2D_TEST__.getStateSummary().selectionIds.length === 2, null, { timeout: 3000 });
+        await clearSelection();
         await clickWorld(80, 30);
         await clickRibbonTool(page, /^Kerf Offset$/i);
         await waitPrompt(page, /KERFCOMP \(1 selected object\)/);
@@ -301,7 +351,7 @@ export default {
         await undo();
         doc = await getActiveDoc(page);
         assert(doc.entities.filter((e) => e.layer === 'CAM_KERF').some((k) => near(bbox(k).w, 54)), 'Undo did not restore the 6 mm hole path');
-        return 'outer 206×106, hole 54×34 on CAM_KERF; noun-first re-run replaces (no stacking); Undo';
+        return 'Esc at prompt = no-op; outer 206×106, hole 54×34 on CAM_KERF; noun-first re-run replaces (no stacking); Undo';
       });
 
       // 9. GCODEOUT — CNC / CAM Studio: no dead end, cutter mismatch blocked with 1-click fix, real G-code file
@@ -312,7 +362,19 @@ export default {
         assert(!dead.deadEnd, `CNC / CAM Studio is a dead end: ${JSON.stringify(dead)}`);
         const body = await page.locator('.modal-card').innerText();
         for (const step of [/Clean geometry/i, /Dog-bone corners/i, /Kerf toolpaths/i, /Router G-code/i]) assert(step.test(body), `workflow step ${step} not visible`);
-        // Drawing has 6 mm hole + 3 mm part paths → mixed / wrong widths for the default bit must block the export
+        // 1920×1080: the Studio fits without horizontal overflow
+        const vp0 = page.viewportSize();
+        await page.setViewportSize({ width: 1920, height: 1080 });
+        await waitRaf(page);
+        const fit = await page.evaluate(() => {
+          const m = document.querySelector('.modal-card');
+          const r = m.getBoundingClientRect();
+          return { sw: m.scrollWidth, cw: m.clientWidth, right: r.right, vw: window.innerWidth };
+        });
+        assert(fit.sw <= fit.cw + 1 && fit.right <= fit.vw, `Studio overflows at 1920×1080: ${JSON.stringify(fit)}`);
+        if (vp0) await page.setViewportSize(vp0);
+        // The drawing has a 6 mm outer kerf path and a 3 mm hole path, while the default bit is Ø3 → the 6 mm
+        // path would cut the part the wrong size, so the export must be blocked with a 1-click fix
         const blocker = page.locator('[data-testid="cam-gcode-blocker"]');
         await blocker.waitFor({ state: 'visible', timeout: 3000 });
         await page.locator('[data-testid="cam-export-gcode"]').click();
@@ -320,19 +382,72 @@ export default {
         await page.locator('[data-testid="cam-reapply-kerf-for-bit"]').click();
         await page.waitForFunction(() => !document.querySelector('[data-testid="cam-gcode-blocker"]'), null, { timeout: 4000 });
         await page.locator('[data-testid="cam-spindle"]').fill('18000');
+        await page.locator('label', { hasText: /^Feed F/ }).locator('input').fill('1234');
         const [dl] = await Promise.all([page.waitForEvent('download', { timeout: 6000 }), page.locator('[data-testid="cam-export-gcode"]').click()]);
         const fs = await import('node:fs');
         const gcode = fs.readFileSync(await dl.path(), 'utf8');
-        assert(/^G21/m.test(gcode), 'mm drawing must export G21');
-        assert(/S18000/.test(gcode) && /F\d+/.test(gcode), 'spindle S / feed F missing');
+        assert(/^G21\b/m.test(gcode) && !/^G20\b/m.test(gcode), 'mm drawing must export G21');
+        assert(/S18000/.test(gcode) && /F1234\b/.test(gcode), 'typed spindle S18000 / feed F1234 missing from the file');
+        // The file cuts the Ø3 kerf toolpaths: outer 200×100 → X −1.5 … 201.5, hole 50…110 → X 51.5 … 108.5
+        const xs = gcode
+          .split(String.fromCharCode(10))
+          .filter((l) => /^G[0123] /.test(l))
+          .map((l) => /X(-?[0-9.]+)/.exec(l))
+          .filter(Boolean)
+          .map((m) => Number(m[1]));
+        for (const want of [-1.5, 201.5, 51.5, 108.5]) assert(xs.some((x) => near(x, want, 0.01)), `G-code never reaches kerf X=${want} (got ${[...new Set(xs)].slice(0, 12).join(', ')})`);
         assert(/Outer Profile/.test(gcode) && /Inner Cutout/.test(gcode), 'part / hole classification missing');
         assert(/Holding tab/.test(gcode), 'holding tabs missing');
         const status = await page.locator('[data-testid="cam-status"]').innerText();
         assert(/Exported GRBL G-code \(G21 mm\)/.test(status), `no visible outcome: ${status}`);
         assert(await page.locator('[data-testid="cam-toolpath-preview"]').isVisible(), 'toolpath preview not shown after export');
+        assert(/Estimated machine time ≈ .*[0-9]/.test(await page.locator('[data-testid="cam-time-estimate"]').innerText()), 'no machine time estimate');
+        const vb0 = await page.locator('[data-testid="cam-toolpath-preview"] svg').getAttribute('viewBox');
+        await page.locator('[data-testid="cam-toolpath-preview"] button[aria-label="Zoom in"]').click();
+        await waitRaf(page);
+        const vb1 = await page.locator('[data-testid="cam-toolpath-preview"] svg').getAttribute('viewBox');
+        assert(Number(vb1.split(' ')[2]) < Number(vb0.split(' ')[2]) * 0.8, `preview zoom did nothing (${vb0} → ${vb1})`);
         await page.keyboard.press('Escape');
         await page.waitForFunction(() => !document.querySelector('.modal-card'), null, { timeout: 3000 });
-        return `blocked wrong cutter → 1-click re-apply → G21 file with S18000, F, outer/inner, tabs (${gcode.split('\n').length} lines)`;
+        return `1920×1080 fits; blocked wrong cutter → 1-click re-apply → G21 file with S18000, F1234, kerf-path X −1.5/201.5/51.5/108.5, outer/inner, tabs; time estimate; zoom`;
+      });
+
+      // 9b. GCODEOUT noun-first: a selected part is the whole job; the Studio hands Dog-bones / Geometry Doctor the same scope
+      await recordStep('CNC / CAM Studio', 'Canvas click → Ribbon > CNC / CAM', 'Noun-First scope + hand-off to Dog-bones / Geometry Doctor', async () => {
+        await rect(300, 0, 350, 40);
+        await zoomExtents();
+        await clearSelection();
+        await clickWorld(325, 0);
+        assert((await page.evaluate(() => window.__DESK2D_TEST__.getStateSummary().selectionIds.length)) === 1, 'part not selected');
+        await clickRibbonTool(page, /^CNC \/ CAM$/i);
+        await page.waitForSelector('[data-testid="cam-export-gcode"]', { timeout: 4000 });
+        assert(await page.locator('[data-testid="cam-scope-selection"]').isChecked(), 'selection is not the Studio scope');
+        assert(/Selection \(1 outline/.test(await page.locator('[data-testid="cam-scope-status"]').innerText()), 'scope line does not name the 1 selected outline');
+        const [dl] = await Promise.all([page.waitForEvent('download', { timeout: 6000 }), page.locator('[data-testid="cam-export-gcode"]').click()]);
+        const fs = await import('node:fs');
+        const gcode = fs.readFileSync(await dl.path(), 'utf8');
+        const xs = gcode
+          .split(String.fromCharCode(10))
+          .filter((l) => /^G[0123] /.test(l))
+          .map((l) => /X(-?[0-9.]+)/.exec(l))
+          .filter(Boolean)
+          .map((m) => Number(m[1]));
+        const cutXs = xs.filter((x) => Math.abs(x) > 1e-9);
+        assert(cutXs.length > 0 && cutXs.every((x) => x >= 280 && x <= 370), `noun-first export cut something outside the selected part: X ${[...new Set(cutXs)].slice(0, 12).join(', ')}`);
+        assert(xs.some((x) => near(x, 300, 0.01)) && xs.some((x) => near(x, 350, 0.01)), 'selected part (no kerf path) not cut on its outline');
+        // Hand-off: step 2 closes the Studio and runs Dog-bones on the same part (straight to the bit prompt)
+        await page.locator('[data-testid="cam-run-dogbone"]').click();
+        await waitPrompt(page, /router bit diameter/);
+        assert(!(await page.locator('.modal-card').count()), 'Studio still covers the canvas during Dog-bones');
+        await page.keyboard.press('Escape');
+        await waitNoCommand(page);
+        await clickRibbonTool(page, /^CNC \/ CAM$/i);
+        await page.waitForSelector('[data-testid="cam-run-geomdoctor"]', { timeout: 4000 });
+        await page.locator('[data-testid="cam-run-geomdoctor"]').click();
+        await page.waitForFunction(() => /GEOMDOCTOR \(1 selected object\)/.test(window.__DESK2D_TEST__.getStateSummary().lastLogs.join(' ') + (document.querySelector('[data-testid="cli-prompt"]')?.textContent || '')), null, { timeout: 4000 });
+        await page.keyboard.press('Escape');
+        await waitNoCommand(page).catch(() => {});
+        return 'selected part = Studio scope; G-code only X 300…350; Dog-bones / Geometry Doctor get the same 1-part scope';
       });
 
       // 10. GCODEOUT inch drawing → G20 + G2/G3 arcs; empty drawing → actionable message (no blind export)
@@ -343,10 +458,17 @@ export default {
         await clickRibbonTool(page, /^CNC \/ CAM$/i);
         await page.waitForSelector('[data-testid="cam-simulate"]', { timeout: 4000 });
         assert(/G20 inch|\(in\)/i.test(await page.locator('.modal-card').innerText()), 'inch drawing does not show inch G-code units');
+        assert((await page.locator('select:has(option[value="em-1-4in"])').inputValue()) === 'em-1-4in', 'inch drawing does not default to the 1/4" bit');
         await page.locator('[data-testid="cam-simulate"]').click();
         assert(/Nothing to cut/i.test(await page.locator('[data-testid="cam-status"]').innerText()), 'empty drawing: no actionable message');
         await page.keyboard.press('Escape');
         await page.waitForFunction(() => !document.querySelector('.modal-card'), null, { timeout: 3000 });
+        // KERFCOMP on an empty drawing explains what is missing instead of doing nothing silently
+        await clickRibbonTool(page, /^Kerf Offset$/i);
+        await waitPrompt(page, /KERFCOMP/);
+        await submitCli(page, '0.25');
+        await waitNoCommand(page);
+        await waitLog(page, /No closed part outlines found.*GEOMDOCTOR/);
         await submitCli(page, 'CIRCLE');
         await submitCli(page, '5,5');
         await submitCli(page, '3');
@@ -356,11 +478,11 @@ export default {
         const [dl] = await Promise.all([page.waitForEvent('download', { timeout: 6000 }), page.locator('[data-testid="cam-export-gcode"]').click()]);
         const fs = await import('node:fs');
         const gcode = fs.readFileSync(await dl.path(), 'utf8');
-        assert(/^G20/m.test(gcode), 'inch drawing did not export G20');
+        assert(/^G20\b/m.test(gcode) && !/^G21\b/m.test(gcode), `inch drawing did not export G20 only: ${gcode.split(String.fromCharCode(10)).filter((l) => /^G2[01]/.test(l)).join(' / ')}`);
         assert(/^G[23] /m.test(gcode), 'circle not written as G2/G3 arcs');
         await page.keyboard.press('Escape');
         await page.waitForFunction(() => !document.querySelector('.modal-card'), null, { timeout: 3000 });
-        return 'inch drawing → G20 + G2/G3; empty drawing → "Nothing to cut" guidance';
+        return 'inch drawing → 1/4" bit default, G20 only + G2/G3; empty drawing → "Nothing to cut" + KERFCOMP guidance';
       });
 
       ctx.assert(guards.telemetry.pageErrors.length === 0 && guards.telemetry.consoleErrors.length === 0, `Console/page errors: ${JSON.stringify(guards.telemetry).slice(0, 300)}`);

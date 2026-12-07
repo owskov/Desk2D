@@ -1,6 +1,7 @@
 import {
   angleBetweenPoints,
   angleOf,
+  arcEndpoints,
   BBox,
   buildArcSlotVertices,
   buildStraightSlotVertices,
@@ -850,6 +851,8 @@ export interface GeometryDoctorReport {
   loopsClosed: number;
   /** Closed outlines built by joining touching LINE / ARC / open-polyline chains (e.g. DXF rectangles drawn as 4 lines). */
   outlinesJoined: number;
+  /** Closed loose-line loops left unjoined because they share an edge with another loop (branch junction). */
+  outlinesBranched?: number;
   polylinesSimplified: number;
   /** Repeated / near-repeated polyline vertices removed (e.g. DXF rectangles whose last point repeats the first). */
   verticesCleaned: number;
@@ -878,7 +881,12 @@ export function formatGeometryDoctorSummary(r: Omit<GeometryDoctorReport, 'doc' 
   if (r.polylinesSimplified > 0) parts.push(`simplified ${plural(r.polylinesSimplified, 'noisy polyline')}`);
   const fixes = parts.length > 0 ? parts.join(', ') : 'nothing to fix';
   const open = r.remainingOpenLoops.length;
-  return `Geometry Doctor: ${fixes}. ${open === 0 ? 'No open endpoints remain.' : `${plural(open, 'open endpoint')} remain (join or close them before cutting).`}`;
+  const branched = r.outlinesBranched ?? 0;
+  const branchNote =
+    branched > 0
+      ? ` Left ${plural(branched, 'loop')} of loose lines unjoined because parts share a common edge – draw each part as its own closed outline (e.g. with RECTANG or PLINE) so they are cut separately.`
+      : '';
+  return `Geometry Doctor: ${fixes}. ${open === 0 ? 'No open endpoints remain.' : `${plural(open, 'open endpoint')} remain (join or close them before cutting).`}${branchNote}`;
 }
 
 /** Remove consecutive repeated vertices and a closing vertex that repeats the first one (within `closeTol`). */
@@ -964,6 +972,7 @@ export function runGeometryDoctor(doc: CadDocument, opts: GeometryDoctorOptions 
   let microGapsHealed = 0;
   let loopsClosed = 0;
   let outlinesJoined = 0;
+  let outlinesBranched = 0;
   let polylinesSimplified = 0;
   let verticesCleaned = 0;
 
@@ -1148,9 +1157,40 @@ export function runGeometryDoctor(doc: CadDocument, opts: GeometryDoctorOptions 
     );
     if (joinCandidates.length >= 2) {
       const jr = joinEntities(joinCandidates, gapTol, true);
-      const chains = jr.joined
+      // Endpoint nodes shared by more than two segment ends are branch junctions (e.g. two panels drawn with
+      // one common cutting edge). Joining through such a node would merge separate parts into one outline,
+      // so chains touching a junction are left as loose lines and reported instead.
+      const ends: Point2D[] = [];
+      const endsById = new Map<string, Point2D[]>();
+      for (const e of joinCandidates) {
+        let pts: Point2D[] = [];
+        if (e.type === 'line') pts = [e.p1, e.p2];
+        else if (e.type === 'arc') {
+          const ae = arcEndpoints(e);
+          pts = [ae.start, ae.end];
+        } else if (e.type === 'polyline' && e.vertices.length >= 2) pts = [e.vertices[0], e.vertices[e.vertices.length - 1]];
+        endsById.set(e.id, pts);
+        ends.push(...pts);
+      }
+      const degreeAt = (p: Point2D) => ends.reduce((n, q) => (dist(p, q) <= gapTol ? n + 1 : n), 0);
+      const touchesJunction = (ids: Set<string>) =>
+        [...ids].some((id) => (endsById.get(id) ?? []).some((p) => degreeAt(p) > 2));
+      const closedChains = jr.joined
         .map((pl, k) => ({ pl, ids: jr.consumedIdsByChain[k] ?? new Set<string>() }))
         .filter((c) => c.pl.closed && c.ids.size >= 2);
+      // A divider whose end lands mid-edge (T-junction, e.g. after collinear edges were merged) splits the loop too
+      const dividedBy = (c: { pl: PolylineEntity; ids: Set<string> }) => {
+        const ring = samplePolyline(c.pl.vertices, true);
+        return joinCandidates.some(
+          (e) =>
+            !c.ids.has(e.id) &&
+            (endsById.get(e.id) ?? []).some((p) =>
+              ring.some((a, k) => distPointToSegment(p, a, ring[(k + 1) % ring.length]) <= gapTol),
+            ),
+        );
+      };
+      const chains = closedChains.filter((c) => !touchesJunction(c.ids) && !dividedBy(c));
+      outlinesBranched = closedChains.length - chains.length;
       if (chains.length > 0) {
         outlinesJoined = chains.length;
         if (autoFix) {
@@ -1220,6 +1260,7 @@ export function runGeometryDoctor(doc: CadDocument, opts: GeometryDoctorOptions 
     microGapsHealed,
     loopsClosed,
     outlinesJoined,
+    outlinesBranched,
     polylinesSimplified,
     verticesCleaned,
     changedIds: autoFix ? changedIds : [],

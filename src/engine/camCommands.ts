@@ -581,7 +581,7 @@ function handleKerfCompInput(state: ActiveCommandState, raw: string, doc: CadDoc
         ? `KERFCOMP: Nothing offset — ${plural(res.collapsedIds.length, 'outline')} narrower than a ${val} ${doc.settings.units} cutter; removed ${plural(plan.replacedKerfIds.length, 'earlier kerf path')} so they cannot be cut by mistake. Use a smaller cutter (or drill holes that are exactly the bit size).`
         : `KERFCOMP (${val} ${doc.settings.units}): ${plural(res.outerCompensated, 'outer outline')} +${val / 2} and ${plural(res.innerCompensated, 'hole')} −${val / 2} on layer ${CAM_KERF_LAYER}${
         plan.replacedKerfIds.length > 0 ? ` (replaced ${plural(plan.replacedKerfIds.length, 'earlier kerf path')})` : ''
-      }${res.collapsedIds.length > 0 ? `; ${plural(res.collapsedIds.length, 'outline')} narrower than the cutter got no toolpath (use a smaller cutter for them)` : ''}. CNC / CAM Studio cuts these paths instead of the outlines.`,
+      }${plan.exactFitIds.length > 0 ? `; ${plural(plan.exactFitIds.length, 'outline')} with a slot, notch or hole exactly the cutter width cut with 0.5 % clearance` : ''}${res.collapsedIds.length > 0 ? `; ${plural(res.collapsedIds.length, 'outline')} narrower than the cutter got no toolpath (use a smaller cutter for them)` : ''}. CNC / CAM Studio cuts these paths instead of the outlines.`,
     ],
   };
 }
@@ -597,7 +597,7 @@ export function tryStartCamCommand(cmd: string, doc: CadDocument, selectedIds: R
     case 'CUTLIST':
       return startCutList(doc, resolveKerfSelection(doc, selectedIds));
     case 'DOGBONE':
-      return startDogbone(doc, selectedIds);
+      return startDogbone(doc, resolveKerfSelection(doc, selectedIds));
     case 'KERFCOMP':
       return startKerfComp(doc, selectedIds);
     default:

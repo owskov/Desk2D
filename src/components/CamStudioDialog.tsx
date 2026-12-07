@@ -1,10 +1,9 @@
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { isBBoxValid, Point2D, pt } from '@geom/index';
-import { CadDocument, entityBBox, isEntityVisible } from '@core/index';
+import { CadDocument, CadEntity, entityBBox, isEntityVisible } from '@core/index';
 import { writeDxf } from '@dxf/index';
 import { exportDocumentToSvg } from '@export/index';
 import {
-  analyzeNestCandidates,
   applyKerfToolpathPlan,
   CAM_KERF_LAYER,
   CAM_TOOL_LIBRARY,
@@ -250,26 +249,25 @@ export const CamStudioDialog: React.FC<CamStudioDialogProps> = ({
   // Cut scope: the SAME explicit entity list drives the status line, kerf, simulation and export.
   // ---------------------------------------------------------------------------------------------
   const scopeData = useMemo(() => {
-    const isPart = (id: string) => {
-      const e = doc.entities.find((x) => x.id === id);
-      return Boolean(e && isCamPartCandidate(doc, e));
-    };
-    const all = analyzeNestCandidates(doc, doc.entities.map((e) => e.id), { excludeNestedOutput: false });
-    const allParts = all.closedIds.filter(isPart);
-    const allOpen = all.openIds.filter(isPart);
+    // Parts come from the contour tree (same set the kerf step and G-code use) — this includes outlines on a
+    // LOCKED layer: locking protects a drawing from edits, it does not mean "do not cut".
+    const depthMap = getContourDepths(doc);
+    const isOpenPath = (e: CadEntity) =>
+      isCamPartCandidate(doc, e) &&
+      (e.type === 'line' || e.type === 'arc' || (e.type === 'polyline' && !e.closed) || (e.type === 'spline' && !e.closed));
+    const allParts = doc.entities.filter((e) => depthMap.has(e.id)).map((e) => e.id);
+    const allOpen = doc.entities.filter(isOpenPath).map((e) => e.id);
     // Selecting a kerf toolpath counts as selecting the outline it was made from
     const kerfInfo = getKerfPaths(doc);
     const partOfKerf = new Map<string, string>();
     for (const [part, k] of kerfInfo) partOfKerf.set(k.kerfId, part);
     const selParts = new Set<string>();
     const selOpen: string[] = [];
-    if (selectedIds.size > 0) {
-      const sel = analyzeNestCandidates(doc, [...selectedIds], { excludeNestedOutput: false });
-      for (const id of sel.closedIds) {
-        if (isPart(id)) selParts.add(id);
-        else if (partOfKerf.has(id)) selParts.add(partOfKerf.get(id)!);
-      }
-      selOpen.push(...sel.openIds.filter(isPart));
+    for (const e of doc.entities) {
+      if (!selectedIds.has(e.id)) continue;
+      if (depthMap.has(e.id)) selParts.add(e.id);
+      else if (partOfKerf.has(e.id)) selParts.add(partOfKerf.get(e.id)!);
+      else if (isOpenPath(e)) selOpen.push(e.id);
     }
     // A selected part always brings its holes along
     const withHoles = new Set(expandPartsWithHoles(doc, [...selParts]));
@@ -290,33 +288,32 @@ export const CamStudioDialog: React.FC<CamStudioDialogProps> = ({
   const staleKerf = partIds.filter((id) => scopeData.kerfInfo.has(id) && !scopeData.kerfInfo.get(id)!.fresh);
   const kerfCount = freshKerf.length;
   const toolDiaDoc = toDocUnits(tool.diameterMm);
-  // Remember this session's step 3 run, so outlines that got NO toolpath (narrower than the cutter) stay in kerf mode
-  const [lastKerfWidth, setLastKerfWidth] = useState<number | null>(null);
-  const kerfMode = kerfCount + staleKerf.length > 0 || lastKerfWidth !== null;
-  // Outlines the kerf step cannot offset because (part of) them is narrower than the cutter — asked from the kerf
-  // planner itself (rotated slots, L-shaped cut-outs, notches…), never guessed from a bounding box.
+  const kerfMode = kerfCount + staleKerf.length > 0;
+  // Outlines that cannot be cut to size because (part of) them is narrower than the cutter — asked from the kerf
+  // planner itself (rotated slots, L-shaped cut-outs, notches…), never guessed from a bounding box. With kerf
+  // toolpaths the step 3 cutter decides (and they are left out of every export); without them the router bit
+  // decides, and they are left out of the G-code only (a laser / plasma file still gets them).
   const tooSmall = useMemo(() => {
-    const none = { drill: [] as string[], skip: [] as string[], parts: 0 };
-    if (!kerfMode) return none;
+    const none = { drill: [] as string[], skip: [] as string[], parts: 0, routerOnly: !kerfMode };
     const widths = partIds.filter((id) => scopeData.kerfInfo.has(id)).map((id) => scopeData.kerfInfo.get(id)!.width);
-    if (lastKerfWidth !== null) widths.push(lastKerfWidth);
-    const widest = Math.max(...widths);
+    const widest = kerfMode ? Math.max(...widths) : toolDiaDoc;
     const candidates = partIds.filter((id) => !scopeData.kerfInfo.has(id));
     if (candidates.length === 0 || !(widest > 0)) return none;
     const collapsed = new Set(planKerfToolpaths(doc, candidates, widest).result.collapsedIds);
     const out = { ...none, drill: [] as string[], skip: [] as string[] };
     for (const id of candidates) {
-      if (!collapsed.has(id)) continue;
       const e = doc.entities.find((x) => x.id === id);
       // Only a round hole that IS the bit size can be drilled to size; anything else would come out the wrong size
-      if (camDrill !== 'none' && e?.type === 'circle' && Math.abs(e.radius * 2 - toolDiaDoc) <= toolDiaDoc * 0.05) out.drill.push(id);
+      const isHole = (depths.get(id) ?? 0) % 2 === 1;
+      if (camDrill !== 'none' && isHole && e?.type === 'circle' && Math.abs(e.radius * 2 - toolDiaDoc) <= toolDiaDoc * 0.02) out.drill.push(id);
+      else if (!collapsed.has(id)) continue;
       else {
         out.skip.push(id);
-        if ((depths.get(id) ?? 0) % 2 === 0) out.parts++;
+        if (!isHole) out.parts++;
       }
     }
     return out;
-  }, [kerfMode, partIds, scopeData, depths, doc, camDrill, toolDiaDoc, lastKerfWidth]);
+  }, [kerfMode, partIds, scopeData, depths, doc, camDrill, toolDiaDoc]);
   const tooSmallSet = new Set([...tooSmall.drill, ...tooSmall.skip]);
   const noKerf = kerfMode ? partIds.filter((id) => !scopeData.kerfInfo.has(id) && !tooSmallSet.has(id)) : [];
   const hiddenKerf = doc.entities.filter((e) => e.camKerf && e.layer.toUpperCase() === CAM_KERF_LAYER && !isEntityVisible(e, doc)).length;
@@ -350,6 +347,16 @@ export const CamStudioDialog: React.FC<CamStudioDialogProps> = ({
             .map((e) => e.id),
     [doc, camDrill, effectiveMode, selectedIds],
   );
+  const fileSkip = tooSmall.routerOnly ? [] : tooSmall.skip;
+  const fileCutIds = useMemo(
+    () => [
+      ...partIds
+        .filter((id) => !fileSkip.includes(id))
+        .map((id) => (scopeData.kerfInfo.get(id)?.fresh ? scopeData.kerfInfo.get(id)!.kerfId : id)),
+      ...(cutOpen ? openIds : []),
+    ],
+    [partIds, scopeData, cutOpen, openIds, fileSkip],
+  );
   const cutIds = useMemo(
     () => [
       ...partIds
@@ -378,7 +385,7 @@ export const CamStudioDialog: React.FC<CamStudioDialogProps> = ({
     // (Dog-bones get the resolved parts incl. their holes; the doctor / cut list also see selected loose lines)
     onRunCommand(
       cmd,
-      effectiveMode === 'selection' ? (cmd === 'DOGBONE' ? [...partIds] : [...new Set([...selectedIds, ...partIds])]) : [],
+      effectiveMode === 'selection' ? (cmd === 'DOGBONE' ? [...partIds] : [...new Set([...selectedIds, ...partIds])]) : cmd === 'DOGBONE' ? [...partIds] : [],
     );
   };
 
@@ -468,7 +475,7 @@ export const CamStudioDialog: React.FC<CamStudioDialogProps> = ({
 
   /** Laser / plasma: export exactly the cut scope (kerf toolpaths where present) as DXF or SVG for the cutter's software. */
   const exportCutFile = (kind: 'dxf' | 'svg') => {
-    const ids = new Set(cutIds.filter((id) => !pointIds.includes(id)));
+    const ids = new Set(fileCutIds);
     if (ids.size === 0) {
       setCamMsg(nothingToCut());
       return;
@@ -483,7 +490,7 @@ export const CamStudioDialog: React.FC<CamStudioDialogProps> = ({
     else onDownloadText(`${base}.svg`, exportDocumentToSvg(cutDoc, { theme: 'light', background: false }), 'image/svg+xml');
     setCamMsg(
       `Exported ${ids.size} cut path(s) as ${kind.toUpperCase()}${kerfCount > 0 ? ' (kerf-compensated toolpaths)' : ' (on the line — apply step 3 first for a true-size cut)'} in ${units}${
-        tooSmall.skip.length > 0 ? `; ${tooSmall.skip.length} outline(s) narrower than the cutter are NOT in the file` : ''
+        fileSkip.length > 0 ? `; ${fileSkip.length} outline(s) narrower than the cutter are NOT in the file` : ''
       }. Load it in your laser / plasma software.`,
     );
   };
@@ -499,7 +506,6 @@ export const CamStudioDialog: React.FC<CamStudioDialogProps> = ({
     }
     const plan = planKerfToolpaths(doc, partIds, width);
     const res = plan.result;
-    setLastKerfWidth(width);
     if (!kerfPlanChangesDoc(plan)) {
       setCamMsg(
         res.collapsedIds.length > 0
@@ -664,7 +670,10 @@ export const CamStudioDialog: React.FC<CamStudioDialogProps> = ({
                   {' '}
                   {tooSmall.skip.length - tooSmall.parts > 0 ? `${tooSmall.skip.length - tooSmall.parts} hole(s)/slot(s)` : ''}
                   {tooSmall.parts > 0 ? `${tooSmall.skip.length - tooSmall.parts > 0 ? ' and ' : ''}${tooSmall.parts} part(s) with a narrow notch` : ''} are narrower than
-                  the cutter and are NOT cut — use a smaller bit, or widen them in the drawing.
+                  {tooSmall.routerOnly
+                    ? ` the Ø${toolDiaDoc} ${units} router bit and are left out of the G-code (a laser / plasma file still includes them)`
+                    : ' the cutter and are NOT cut'}{' '}
+                  — use a smaller bit, or widen them in the drawing.
                 </strong>
               )}
               {hiddenKerf > 0 && <> {hiddenKerf} kerf toolpath(s) are on a hidden {CAM_KERF_LAYER} layer and are ignored — show the layer to use them.</>}
@@ -830,7 +839,7 @@ export const CamStudioDialog: React.FC<CamStudioDialogProps> = ({
                       </select>
                     </label>
                     <label style={field}>
-                      Drill cycle (points + round holes up to the bit size)
+                      Drill cycle (points + round holes matching the bit size)
                       <select style={control} value={camDrill} onChange={(e) => setCamDrill(e.target.value as CamDrillCycle)}>
                         <option value="none">None</option>
                         <option value="G81">G81 (standard drill)</option>
