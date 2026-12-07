@@ -5797,7 +5797,8 @@ html, body, #root {
   display: flex;
   gap: 4px;
 }
-.split-quick-action {
+.modal-split-parts .split-quick-action {
+  flex-direction: row;
   display: flex;
   align-items: center;
   gap: 6px;

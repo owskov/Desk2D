@@ -223,6 +223,7 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
   const [expandedPartId, setExpandedPartId] = useState<string | null>(null);
   const [reassigningTextId, setReassigningTextId] = useState<string | null>(null);
   const [showUnassignedDrawer, setShowUnassignedDrawer] = useState(true);
+  const sheetNotesButtonRef = useRef<HTMLButtonElement>(null);
   const [confirmClosePending, setConfirmClosePending] = useState(false);
   const [confirmCleanPending, setConfirmCleanPending] = useState(false);
   const [pendingFolderSave, setPendingFolderSave] = useState<{
@@ -1861,6 +1862,20 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
                           ↺ {da ? 'Nulstil' : 'Reset'}
                         </button>
                       )}
+                      {unassignedTexts.length > 0 && (
+                        <button
+                          type="button"
+                          className="mini-btn"
+                          aria-controls="split-sheet-notes"
+                          onClick={() => {
+                            setShowUnassignedDrawer(true);
+                            sheetNotesButtonRef.current?.scrollIntoView({ block: 'start' });
+                            sheetNotesButtonRef.current?.focus({ preventScroll: true });
+                          }}
+                        >
+                          {da ? `Arknoter (${unassignedTexts.length})` : `Sheet Notes (${unassignedTexts.length})`}
+                        </button>
+                      )}
                     </div>
                     <label className="split-quick-action">
                       <span>{da ? 'Tekst:' : 'Text:'}</span>
@@ -2100,10 +2115,12 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
 
                   {/* Unassigned / Global Texts Drawer with 1-click "Apply to All" */}
                   {unassignedTexts.length > 0 && (
-                    <div className="split-unassigned-box">
+                    <div className="split-unassigned-box" id="split-sheet-notes">
                       <button
+                        ref={sheetNotesButtonRef}
                         type="button"
                         className="split-unassigned-hdr"
+                        aria-expanded={showUnassignedDrawer}
                         onClick={() => setShowUnassignedDrawer((v) => !v)}
                       >
                         <span>

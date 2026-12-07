@@ -25,6 +25,7 @@ import {
   escapeCsvCell,
   exportDocumentToSvg,
   parsePartMetadataFromTexts,
+  previewSplitCleanupTexts,
   readCustomSplitProfiles,
   readZipArchiveEntries,
   remapOverridesAfterMerge,
@@ -114,6 +115,60 @@ function makeMemoryStorage(): PreferenceStorageLike {
 }
 
 describe('Split Parts Studio Engine (SPLITPARTS)', () => {
+  it('protects a bottom-left title block and a detached material heading after filtering the frame layer', () => {
+    const doc = createBlankDocument('Mixed sheet', 'mm');
+    addRect(doc, -40, -110, 380, 230, 'RAMME');
+    addRect(doc, -35, -105, 130, 40);
+    addText(doc, -25, -80, 'Kunde: Testfirma', '0', 4);
+    addText(doc, -25, -97, 'Skala 1:1', '0', 4);
+    const plate = addRect(doc, 0, 0, 120, 80);
+    const labelOnFrameLayer = addText(doc, 5, -18, 'Pos.101 - Bundplade - S355 8mm - 4 stk', 'RAMME', 4);
+    const selectedLabel = addText(doc, 5, -10, '4 stk', 'TEXT', 4);
+    const partNote = addText(doc, 10, 15, 'NOTE: DRILL THIS PART ONLY', 'TEXT', 4);
+    const sheetHeading = addText(doc, 8, -30, 'MATERIALE S235 8 MM', 'TEXT', 4);
+    const profile = createDefaultSplitProfile();
+    const full = analyzeSplitParts(doc, profile);
+    expect(full.parts).toHaveLength(1);
+    expect(full.parts[0].parsed.partName).toBe('101 Bundplade');
+    expect(full.parts[0].textIds).toContain(labelOnFrameLayer);
+    expect(full.parts[0].textIds).toContain(partNote);
+    expect(full.unassignedTextIds).toContain(sheetHeading);
+
+    profile.excludedLayers.push('RAMME');
+    for (const entityIds of [undefined, [plate, selectedLabel, partNote]]) {
+      const selected = analyzeSplitParts(doc, profile, { entityIds });
+      expect(selected.parts).toHaveLength(1);
+      expect(selected.unassignedTextIds).toContain(sheetHeading);
+      const parts = resolveSplitPartsForExport(doc, selected, profile);
+      const preview = previewSplitCleanupTexts(doc, parts, Boolean(entityIds));
+      expect(preview.map(({ id }) => id).sort()).toEqual([partNote, selectedLabel].sort());
+    }
+  });
+
+  it('keeps individual material-only callouts and stacked edge notes with their respective parts', () => {
+    const doc = createBlankDocument('Local material callouts', 'mm');
+    addRect(doc, 0, 0, 120, 80);
+    addRect(doc, 220, 0, 80, 60);
+    addText(doc, 5, -21, 'Materiale: S235 5mm', 'TEXT', 4);
+    addText(doc, 225, -21, 'Materiale: AISI 304 3mm', 'TEXT', 4);
+    const edgeNote = addText(doc, 225, -28, 'Alle kanter afrundes R2', 'TEXT', 4);
+    const analysis = analyzeSplitParts(doc, createDefaultSplitProfile());
+    expect(analysis.parts.map((part) => part.parsed.material)).toEqual(['S235', 'AISI 304']);
+    expect(analysis.parts[1].textIds).toContain(edgeNote);
+  });
+
+  it.each([
+    ['Pos 101 - Bundplade - S355 8mm', '101 Bundplade', ''],
+    ['Pos 101 S355 8mm Bukkes', '101', 'Bukkes'],
+    ['Pos 7 Afgrates', '7', 'Afgrates'],
+    ['Pos 4 Laser cut 2 stk', '4', 'Laser cut'],
+  ])('handles the name and process text in %s', (label, partName, remainder) => {
+    const doc = createBlankDocument('One part', 'mm');
+    addRect(doc, 0, 0, 120, 80);
+    addText(doc, 5, -18, label);
+    expect(analyzeSplitParts(doc, createDefaultSplitProfile()).parts[0].parsed).toMatchObject({ partName, remainder });
+  });
+
   it('splits a multi-part customer sheet with holes, chained lines, and DK/EN/DE material+qty text', () => {
     const doc = createBlankDocument('CustomerSheet_01', 'mm');
 
@@ -806,12 +861,9 @@ describe('Split Parts Studio Engine (SPLITPARTS)', () => {
 
     expect(analysis.parts.length).toBe(3);
     const byName = new Map(analysis.parts.map((p) => [p.parsed.partName, p]));
-    expect(byName.has('01')).toBe(true);
-    expect(byName.has('02')).toBe(true);
-    expect(byName.has('03')).toBe(true);
-    expect(byName.get('01')!.width).toBeCloseTo(300, 1);
-    expect(byName.get('02')!.width).toBeCloseTo(60, 1);
-    expect(byName.get('03')!.width).toBeCloseTo(60, 1);
+    expect(byName.get('01 OuterRing')?.width).toBeCloseTo(300, 1);
+    expect(byName.get('02 InnerA')?.width).toBeCloseTo(60, 1);
+    expect(byName.get('03 InnerB')?.width).toBeCloseTo(60, 1);
   });
 
   it('excludes hidden/frozen layer entities inside exploded blocks from both geometry and text parsing', () => {
@@ -2169,7 +2221,7 @@ describe('Split Parts Studio Engine (SPLITPARTS)', () => {
       expect(res.parts.length).toBe(1);
       expect(res.parts[0].textIds).toEqual([plateLabelId]);
       expect(res.parts[0].textIds).not.toContain(nestedLabelId);
-      expect(res.parts[0].parsed.partName).toBe('5');
+      expect(res.parts[0].parsed.partName).toBe('5 PLATE');
       const cleaned = applySplitTextCleanupToDocument(mirrorDoc, res, profile);
       expect(cleaned.affectedTextCount).toBe(1);
       expect(cleaned.doc.entities.some((e) => e.id === nestedLabelId)).toBe(true);

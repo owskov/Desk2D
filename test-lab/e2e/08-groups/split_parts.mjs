@@ -130,8 +130,8 @@ function inspectExportedDxf(dxfText) {
 }
 
 // Synthetic shop drawing. The layer-0 variant exercises the same topology without a naming convention.
-function customerSheetDxf(frameLayer) {
-  const layers = [...new Set(['0', frameLayer, 'LABELS'])];
+function customerSheetDxf(frameLayer, { titleLayer = frameLayer, singlePart = false, interiorNote = false } = {}) {
+  const layers = [...new Set(['0', frameLayer, titleLayer, 'LABELS'])];
   const rect = (layer, x1, y1, x2, y2) => [
     0, 'LWPOLYLINE', 8, layer, 90, 4, 70, 1, 10, x1, 20, y1, 10, x2, 20, y1, 10, x2, 20, y2, 10, x1, 20, y2,
   ];
@@ -142,17 +142,17 @@ function customerSheetDxf(frameLayer) {
     ...layers.flatMap((layer) => [0, 'LAYER', 2, layer, 70, 0, 62, 7, 6, 'CONTINUOUS']),
     0, 'ENDTAB', 0, 'ENDSEC', 0, 'SECTION', 2, 'ENTITIES',
     ...rect(frameLayer, -40, -110, 340, 120),
-    ...rect(frameLayer, 200, -105, 330, -65),
-    0, 'LINE', 8, frameLayer, 10, 200, 20, -86, 11, 330, 21, -86,
-    ...text(210, -80, 'Kunde: Testfirma', frameLayer),
-    ...text(210, -97, 'Skala 1:1', frameLayer),
+    ...rect(titleLayer, 200, -105, 330, -65),
+    0, 'LINE', 8, titleLayer, 10, 200, 20, -86, 11, 330, 21, -86,
+    ...text(210, -80, 'Kunde: Testfirma', titleLayer),
+    ...text(210, -97, 'Skala 1:1', titleLayer),
     ...text(245, -49, 'ALLE KANTER AFGRATES'),
-    ...text(70, -53, 'MATERIALE S235 8 MM'),
+    ...text(8, -30, 'MATERIALE S235 8 MM'),
     ...rect('0', 0, 0, 120, 80),
     0, 'CIRCLE', 8, '0', 10, 60, 20, 40, 40, 10,
-    ...text(5, -18, 'Pos.101 Bundplade - S355 8mm - 4 stk - Bukkes'),
-    ...rect('0', 220, 0, 300, 60),
-    ...text(225, -18, 'Pos 102 - AISI 304 3mm - 2 pcs'),
+    ...text(5, -18, singlePart ? 'Pos 101 S355 8mm Bukkes' : 'Pos.101 - Bundplade - S355 8mm - 4 stk - Bukkes'),
+    ...(interiorNote ? text(10, 15, 'NOTE: DRILL THIS PART ONLY') : []),
+    ...(singlePart ? [] : [...rect('0', 220, 0, 300, 60), ...text(225, -18, 'Pos 102 - AISI 304 3mm - 2 pcs')]),
     0, 'ENDSEC', 0, 'EOF',
   ];
   return Buffer.from(lines.join('\n') + '\n');
@@ -174,8 +174,8 @@ export default {
       fs.mkdirSync(directory, { recursive: true });
       await page.screenshot({ path: path.join(directory, `${width}-${label}.png`) });
     };
-    const openSheet = (name, frameLayer) => page.getByTestId('file-open-input').setInputFiles({
-      name, mimeType: 'application/dxf', buffer: customerSheetDxf(frameLayer),
+    const openSheet = (name, frameLayer, options) => page.getByTestId('file-open-input').setInputFiles({
+      name, mimeType: 'application/dxf', buffer: customerSheetDxf(frameLayer, options),
     });
     const inspectCheckLayout = async (selector) => {
       const issues = await page.locator(selector).evaluateAll((labels) => labels.flatMap((label) => {
@@ -237,10 +237,18 @@ export default {
           `Parsed part metadata/filenames missing in list: ${listText.slice(0, 240)}`,
         );
         assert(await page.getByRole('checkbox', { name: /Ignore title block/i }).isChecked(), 'Title block must be visibly ignored');
+        const plate = page.locator('.split-svg-part[aria-label="Part #1: 101 Bundplade"]');
+        assert(await plate.isVisible() && await plate.locator('polyline[stroke-opacity="1"]').count() === 2,
+          'The visible map must show the plate contour and hole as separate strokes');
+        assert(await page.locator('.split-svg-frame', { has: page.locator('title', { hasText: /^Title block$/ }) })
+          .locator('rect[stroke-dasharray][fill="none"]').count() === 1, 'The map must outline the title block separately from cutting geometry');
+        await page.getByRole('button', { name: 'Sheet Notes (2)', exact: true }).click();
         const note = page.locator('.split-text-item-unassigned', { hasText: 'ALLE KANTER AFGRATES' });
         const materialNote = page.locator('.split-text-item-unassigned', { hasText: 'MATERIALE S235 8 MM' });
         assert(await note.getByRole('button', { name: 'All', exact: true }).isVisible(), 'Sheet note must appear unassigned with an explicit Apply to All action');
         assert(await materialNote.isVisible(), 'Detached sheet material heading must stay unassigned');
+        assert(await page.locator('.split-unassigned-hdr').evaluate((header) => document.activeElement === header),
+          'Sheet Notes shortcut must take keyboard focus to the drawer');
         assert(!listText.includes('Kunde: Testfirma'), 'Title block text leaked into the part list');
         await inspectCheckLayout('.split-map-toolbar .split-inline-check, .split-frame-chip');
         await capture('02-parts');
@@ -333,6 +341,15 @@ export default {
         assert(bomCsv.includes('101_Bundplade_S355_4x.dxf') && bomCsv.includes('102_AISI_304_2x.dxf') && bomCsv.includes('S355 8mm | 4x | Bukkes'), `BOM CSV missing expected rows/values: ${bomCsv.slice(0, 320)}`);
         assert(!/ALLE KANTER AFGRATES|MATERIALE S235|Testfirma|Skala/.test(bomCsv), 'Title block and unassigned sheet notes must stay out of exported metadata');
         await capture('05-zip-result');
+
+        const delimiter = page.getByLabel(/CSV Delimiter \(Excel\)/);
+        await delimiter.selectOption(',');
+        const [commaDownload] = await Promise.all([
+          page.waitForEvent('download', { timeout: 15000 }),
+          page.getByTestId('split-export-zip-btn').click(),
+        ]);
+        const commaCsv = parseZipBuffer(fs.readFileSync(await commaDownload.path())).get(bomEntryName).toString('utf8');
+        assert(commaCsv.split(/\r?\n/, 1)[0].split(',').length > 5, 'The explicit comma override must change the on-disk CSV delimiter');
 
         return 'Two DXFs on disk with clean contours, descriptive filenames and properties. BOM UTF-8 and semicolon-delimited.';
       });
@@ -476,14 +493,51 @@ export default {
         await page.locator('.split-text-item-unassigned', { hasText: 'ALLE KANTER AFGRATES' })
           .getByRole('button', { name: 'All', exact: true }).click();
         assert(await page.getByText(/Applied .* across all 2 parts/).isVisible(), 'Applying the note must explicitly confirm that both parts received it');
+        await page.keyboard.press('Escape');
+        await page.getByRole('button', { name: 'Discard & Close', exact: true }).click();
         return 'Title block on layer 0 ignored, explicit sheet note applied to both parts and Escape protects unsaved settings.';
+      });
+
+      await recordStep('Split Parts Studio', 'Open mixed-layer DXF → filter frame → preview cleanup', 'Protected mixed-layer title block and stacked heading', async () => {
+        await openSheet('Mixed Layer Sheet.dxf', 'RAMME', { titleLayer: '0', interiorNote: true });
+        await page.getByText('Opened "Mixed Layer Sheet.dxf" (13 entities, 3 layers).', { exact: true }).last().waitFor({ state: 'attached' });
+        await submitCli(page, 'SPLITPARTS');
+        await page.getByTestId('split-tab-rules').click();
+        await page.locator('.split-layer-chip', { hasText: 'RAMME' }).click();
+        await page.getByTestId('split-tab-parts').click();
+        assert(/2 parts/.test(await page.getByTestId('split-part-count-pill').innerText()), 'Filtering RAMME must keep the layer-0 title block out of the part count');
+        await page.getByTestId('split-clean-active-btn').click();
+        const changes = await page.getByTestId('split-clean-preview').locator('li').allTextContents();
+        assert(changes.length === 3 && changes.some((row) => row.includes('DRILL THIS PART ONLY')), 'A note physically inside Part 101 must remain part-specific');
+        assert(!changes.some((row) => /MATERIALE S235|Testfirma|Skala/.test(row)), 'Preview must exclude the stacked sheet heading and title texts after filtering');
+        await capture('13-mixed-layer-cleanup');
+        await page.getByTestId('split-confirm-clean-btn').click();
+        await page.getByText(/^Cleaned 3 text object/).waitFor();
+        await page.keyboard.press('Escape');
+        await page.getByRole('button', { name: 'Discard & Close', exact: true }).click();
+        await page.getByTestId('split-parts-dialog').waitFor({ state: 'hidden' });
+        const savedTexts = (await getActiveDoc(page)).entities.filter((entity) => entity.type === 'text').map((entity) => entity.text);
+        assert(savedTexts.length === 4 && savedTexts.some((value) => /Kunde: Testfirma/.test(value)) &&
+          savedTexts.some((value) => /MATERIALE S235/.test(value)), 'Applying the preview must preserve the layer-0 title and sheet material heading');
+        return 'Part-specific drilling note matched; separate sheet heading and title block survived the frame filter.';
+      });
+
+      await recordStep('Split Parts Studio', 'Open single-part layer-0 sheet → Split Parts', 'Layer-0 frame around one part', async () => {
+        await openSheet('Single Part Sheet.dxf', '0', { singlePart: true });
+        await page.getByText('Opened "Single Part Sheet.dxf" (10 entities, 2 layers).', { exact: true }).last().waitFor({ state: 'attached' });
+        await submitCli(page, 'SPLITPARTS');
+        assert(/1 part$/.test(await page.getByTestId('split-part-count-pill').innerText()), 'The frame and title block must be excluded even with one cutting part');
+        const row = await page.getByTestId('split-part-row-1').innerText();
+        assert(row.includes('101_S355_8mm_1x.dxf') && !row.includes('101_Bukkes'), 'A process annotation after material/size must stay out of the filename');
+        await capture('14-single-part-layer-zero');
+        return 'One outline and its hole available for export; both sheet contours ignored and Bukkes remains a process annotation.';
       });
 
       assert(
         guards.telemetry.pageErrors.length === 0 && guards.telemetry.consoleErrors.length === 0,
         `Page/console errors during Split Parts workflow: ${JSON.stringify(guards.telemetry)}`,
       );
-      return { ok: true, steps: 7, commands: ['SPLITPARTS'] };
+      return { ok: true, steps: 9, commands: ['SPLITPARTS'] };
     } finally {
       await context.close();
     }
