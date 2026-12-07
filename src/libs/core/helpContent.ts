@@ -250,7 +250,7 @@ export const HELP_ARTICLES: readonly HelpArticle[] = [
       'Choose Joint (gap between items) or Centre-to-centre spacing in drawing units, Grid / Running bond / ⅓ bond, rotation, and what happens at the edge: cut items (tiles), only whole items, or every item whose centre is inside (plants). Ctrl+click several items to mix them.',
       'Click inside areas on the drawing: holes and islands are left empty, the preview shows the result first, and the command line lists the count (whole + cut) and the area — use "Copy material list" in the dialog for a spreadsheet.',
       'GRADIENT uses the same area detection as HATCH: the dashed outline shows what will be filled, holes are kept, and the fill follows its boundary when the shape is edited. Colours and angle are on the Gradient tab of the Hatch & Gradient settings.',
-      'Home › Draw & Curves: Freehand (SKETCH — hold the mouse button and drag), CV Spline (control-point spline), Ellip Arc (part of an ellipse, with a live preview in every step), Blend (smooth curve between two open curve ends) and Spiral (flat 2D spiral with turns and direction).',
+      'Home › Draw ▾ (click the Draw panel title to open the curve list): Freehand (SKETCH — hold the mouse button and drag), CV Spline (control-point spline), Ellip Arc (part of an ellipse, with a live preview in every step), Blend (smooth curve between two open curve ends) and Spiral (flat 2D spiral with turns and direction).',
     ],
     tips: [
       'New fills never land on layer 0: they go on the current layer, or on HATCH when layer 0 is current. Blend curves take the layer of the first curve.',
