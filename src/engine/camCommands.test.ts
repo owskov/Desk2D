@@ -10,6 +10,7 @@ import {
   findLikelySheetBorders,
   moveToDefpoints,
   planKerfToolpaths,
+  densifyCurvesForCutFile,
   referenceLayerOutlines,
   findKerfPathsFor,
   getContourDepths,
@@ -756,7 +757,9 @@ describe('CNC / CAM council round 7 regressions', () => {
     const a = rect(doc, 20, 20, 100, 50);
     const b = rect(doc, 10, 10, 9, 20);
     const res = exportDocumentToGcode({ ...doc, entities: [a, b] }, undefined, { cutDepth: 3, stepDown: 3, holdingTabs: 0, units: 'mm', toolDiameter: 6, cutterComp: 'G41', postProcessor: 'linuxcnc' });
-    expect(res.error).toContain('cannot be applied');
+    // refused (since round 10 the start moved to the longest edge, so the neighbour clearance check names the cause)
+    expect(res.gcode).toBe('');
+    expect(res.error).toMatch(/cannot be applied|closer than the/);
   });
 
   it('only holes within ±0.5 % of the bit are drilled; 5.9 / 6.1 mm holes are not', () => {
@@ -1171,13 +1174,83 @@ describe('CNC / CAM council round 9 regressions', () => {
     expect(rep2.outlinesJoined).toBe(1);
   });
 
-  it('a face frame with two openings is not mistaken for a sheet border', () => {
+  it('a small offcut border with panels is still flagged (round 10: a missed border undersizes parts; the UI only asks)', () => {
     const doc = createBlankDocument('d', 'mm');
-    const frame = rect(doc, 0, 0, 800, 720);
-    const o1 = rect(doc, 45, 45, 335, 630);
-    const o2 = rect(doc, 420, 45, 335, 630);
-    const d = { ...doc, entities: [frame, o1, o2] };
-    expect(findLikelySheetBorders(d)).toEqual([]);
-    expect(findLikelySheetBorders(d, [frame.id])).toEqual([]);
+    const offcut = rect(doc, 0, 0, 900, 600);
+    const p1 = rect(doc, 20, 20, 400, 250);
+    const p2 = rect(doc, 450, 20, 400, 250);
+    expect(findLikelySheetBorders({ ...doc, entities: [offcut, p1, p2] })).toEqual([offcut.id]);
+    // a part with small holes is never flagged
+    const side = rect(doc, 0, 0, 600, 400);
+    expect(findLikelySheetBorders({ ...doc, entities: [side, circle(doc, 50, 50, 4), circle(doc, 550, 50, 4)] })).toEqual([]);
+  });
+});
+
+describe('CNC / CAM council round 10 regressions', () => {
+  const circle = (doc: CadDocument, x: number, y: number, r: number) => ({ ...makeBaseProps(doc), type: 'circle' as const, center: pt(x, y), radius: r });
+  const g41 = { cutDepth: 3, stepDown: 3, holdingTabs: 0, units: 'mm' as const, toolDiameter: 6, cutterComp: 'G41' as const, postProcessor: 'linuxcnc' as const };
+
+  it('GEOMDOCTOR never deletes a part that lies on top of a CONSTRUCTION outline', () => {
+    const doc = createBlankDocument('d', 'mm');
+    const d0 = { ...doc, layers: [...doc.layers, { ...doc.layers[0], name: 'CONSTRUCTION' }] };
+    const ref = { ...rect(d0, 0, 0, 100, 40), layer: 'CONSTRUCTION' };
+    const part = poly(d0, [[0, 0], [100, 0], [100, 40], [0, 40], [0, 0]], false);
+    const rep = runGeometryDoctor({ ...d0, entities: [ref, part] }, { gapTolerance: 0.05, autoFix: true });
+    const out = rep.doc!.entities;
+    expect(out.some((e) => e.layer !== 'CONSTRUCTION' && e.type === 'polyline')).toBe(true);
+    expect(out.some((e) => e.layer === 'CONSTRUCTION')).toBe(true);
+  });
+
+  it('a hole close to a big round edge is a hole (CAM-precision contour tree)', () => {
+    const doc = createBlankDocument('d', 'mm');
+    const big = circle(doc, 0, 0, 500);
+    const hole = circle(doc, 496.0018, 24.367, 3);
+    expect(getContourDepths({ ...doc, entities: [big, hole] }).get(hole.id)).toBe(1);
+  });
+
+  it('G41: a rectangular hole gets compensated (start mid-edge), a corner start no longer blocks it', () => {
+    const doc = createBlankDocument('d', 'mm');
+    const plate = rect(doc, 0, 0, 300, 200);
+    const hole = rect(doc, 100, 75, 100, 50);
+    const res = exportDocumentToGcode({ ...doc, entities: [plate, hole] }, undefined, g41);
+    expect(res.error).toBeUndefined();
+    expect(res.gcode).toContain('G41');
+  });
+
+  it('G41: a neighbour outside the selection is still protected', () => {
+    const doc = createBlankDocument('d', 'mm');
+    const a = rect(doc, 0, 0, 100, 40);
+    const b = rect(doc, 104, -20, 100, 40);
+    const res = exportDocumentToGcode({ ...doc, entities: [a, b] }, [a.id], g41);
+    expect(res.error).toMatch(/outside the selection|closer than|cannot be applied/);
+  });
+
+  it('G41 + tabs: the tab check measures where the compensated cutter really runs', () => {
+    const doc = createBlankDocument('d', 'mm');
+    const a = rect(doc, 0, 0, 100, 50);
+    const b = rect(doc, 108, 0, 100, 50);
+    const tabs = { ...g41, cutDepth: 6, stepDown: 6, holdingTabs: 2, tabWidth: 4, tabHeight: 1.5 };
+    // 8 mm apart: the drawn lines clear the bit, but the compensated cutters run only 2 mm apart over the tabs
+    expect(exportDocumentToGcode({ ...doc, entities: [a, b] }, undefined, tabs).error).toContain('Holding tabs');
+    expect(exportDocumentToGcode({ ...doc, entities: [a, b] }, undefined, { ...tabs, cutterComp: 'none' as const }).error).toBeUndefined();
+    // a hole 5 mm inside the wall: the cutters run 11 mm apart → fine
+    const part = rect(doc, 0, 0, 200, 100);
+    const hole = rect(doc, 40, 20, 120, 75);
+    expect(exportDocumentToGcode({ ...doc, entities: [part, hole] }, undefined, tabs).error).toBeUndefined();
+  });
+
+  it('the laser SVG cut file keeps big arcs within the CAM chord tolerance', () => {
+    const doc = createBlankDocument('d', 'mm');
+    const dShape: PolylineEntity = { ...makeBaseProps(doc), type: 'polyline', closed: true, vertices: [{ x: 0, y: 0, bulge: 1 }, { x: 1000, y: 0 }] };
+    const [out] = densifyCurvesForCutFile(doc, [dShape]) as PolylineEntity[];
+    expect(out.vertices.every((v) => !v.bulge)).toBe(true);
+    const vs = out.vertices;
+    let worst = 0;
+    for (let k = 0; k + 1 < vs.length; k++) {
+      const mx = (vs[k].x + vs[k + 1].x) / 2, my = (vs[k].y + vs[k + 1].y) / 2;
+      if (Math.abs(vs[k].y) < 1e-9 && Math.abs(vs[k + 1].y) < 1e-9) continue;
+      worst = Math.max(worst, 500 - Math.hypot(mx - 500, my));
+    }
+    expect(worst).toBeLessThan(0.005);
   });
 });

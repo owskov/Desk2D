@@ -22,6 +22,7 @@ import {
   findCutterInterference,
   findLikelySheetBorders,
   moveToDefpoints,
+  densifyCurvesForCutFile,
   referenceLayerOutlines,
   isDrillableDiameter,
   planKerfToolpaths,
@@ -308,6 +309,7 @@ export const CamStudioDialog: React.FC<CamStudioDialogProps> = ({
     return { id, size, at, locked, layer: e?.layer ?? '' };
   });
   const movableBorders = borderInfo.filter((b) => !b.locked).map((b) => b.id);
+  const firstMovable = borderInfo.find((b) => !b.locked);
   const moveBordersToDefpoints = (ids: string[]) =>
     onApplyDoc(
       (d) => ({ ...moveToDefpoints(d, ids), modifiedAt: new Date().toISOString() }),
@@ -573,7 +575,13 @@ export const CamStudioDialog: React.FC<CamStudioDialogProps> = ({
     };
     const base = `${doc.name.replace(/\W+/g, '_')}_cut`;
     if (kind === 'dxf') onDownloadText(`${base}.dxf`, writeDxf(cutDoc), 'application/dxf');
-    else onDownloadText(`${base}.svg`, exportDocumentToSvg(cutDoc, { theme: 'light', background: false }), 'image/svg+xml');
+    else
+      onDownloadText(
+        `${base}.svg`,
+        // curves within 0.002 mm (the SVG exporter alone flattens big arcs by more than a laser kerf)
+        exportDocumentToSvg({ ...cutDoc, entities: densifyCurvesForCutFile(doc, cutDoc.entities) }, { theme: 'light', background: false }),
+        'image/svg+xml',
+      );
     setCamMsg(
       `Exported ${ids.size} cut path(s) as ${kind.toUpperCase()}${kerfCount > 0 ? ' (kerf-compensated toolpaths)' : ' (on the line — apply step 3 first for a true-size cut)'} in ${units}${
         fileSkip.length > 0 ? `; ${fileSkip.length} outline(s) narrower than the cutter are NOT in the file` : ''
@@ -776,7 +784,7 @@ export const CamStudioDialog: React.FC<CamStudioDialogProps> = ({
                       {movableBorders.length === 1
                         ? borderInfo.length === 1
                           ? 'Move border to DEFPOINTS (never cut)'
-                          : `Move ${borderInfo.find((b) => !b.locked)!.size} ${borderInfo.find((b) => !b.locked)!.at} to DEFPOINTS (never cut)`
+                          : `Move ${firstMovable!.size} ${firstMovable!.at} to DEFPOINTS (never cut)`
                         : `Move all ${movableBorders.length} to DEFPOINTS (never cut)`}
                     </button>
                   )}

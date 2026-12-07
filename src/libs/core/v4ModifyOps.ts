@@ -983,7 +983,8 @@ export function runGeometryDoctor(doc: CadDocument, opts: GeometryDoctorOptions 
   // Reference geometry (non-printing layers, DEFPOINTS, dimension / centre / construction layers…) is never merged
   // with, de-duplicated against, joined into or treated as a divider of part geometry.
   const noPrintLayers = new Set(doc.layers.filter((l) => l.printable === false).map((l) => l.name));
-  const isRef = (e: CadEntity): boolean => noPrintLayers.has(e.layer) || NON_PART_LAYER_RE.test(e.layer);
+  // (generated CAM kerf toolpaths count as reference too: they are never healed, simplified or de-duplicated)
+  const isRef = (e: CadEntity): boolean => noPrintLayers.has(e.layer) || NON_PART_LAYER_RE.test(e.layer) || Boolean(e.camKerf);
   let zeroLengthRemoved = 0;
   let duplicatesRemoved = 0;
   let collinearMerged = 0;
@@ -1045,7 +1046,7 @@ export function runGeometryDoctor(doc: CadDocument, opts: GeometryDoctorOptions 
     // and close open polylines whose start/end are within gapTol — the near-duplicate end point is dropped so the
     // closing segment lands exactly on the start corner instead of leaving a micro-edge.
     working.entities = working.entities.map((e) => {
-      if (!canEdit(e) || e.type !== 'polyline' || e.vertices.length < 2) return e;
+      if (!canEdit(e) || isRef(e) || e.type !== 'polyline' || e.vertices.length < 2) return e;
       let closed = e.closed;
       let verts: PolylineVertex[] = e.vertices;
       let changed = false;
@@ -1278,7 +1279,7 @@ export function runGeometryDoctor(doc: CadDocument, opts: GeometryDoctorOptions 
     // 3c. Healing can turn a near-duplicate into an exact duplicate (e.g. an open copy of a closed panel):
     // remove those too, otherwise the part is cut twice.
     if ((opts.removeDuplicates ?? true) && (loopsClosed > 0 || microGapsHealed > 0 || outlinesJoined > 0 || verticesCleaned > 0)) {
-      const editable = working.entities.filter((e) => canEdit(e));
+      const editable = working.entities.filter((e) => canEdit(e) && !isRef(e));
       const lateDupIds = new Set(selectDuplicateEntities({ ...working, entities: editable }, Math.min(gapTol, 1e-3)));
       if (lateDupIds.size > 0) {
         duplicatesRemoved += lateDupIds.size;
@@ -1290,7 +1291,7 @@ export function runGeometryDoctor(doc: CadDocument, opts: GeometryDoctorOptions 
   // 4. Optional Douglas-Peucker simplification & arc fitting on UNLOCKED noisy polylines
   if (opts.simplifyTolerance && opts.simplifyTolerance > 0) {
     working.entities = working.entities.map((e) => {
-      if (canEdit(e) && e.type === 'polyline' && e.vertices.length >= 5 && e.vertices.every((v) => !v.bulge)) {
+      if (canEdit(e) && !isRef(e) && e.type === 'polyline' && e.vertices.length >= 5 && e.vertices.every((v) => !v.bulge)) {
         const simp = simplifyPolylineDP(e.vertices, opts.simplifyTolerance!);
         const nextVerts = opts.fitArcs ? fitArcsToMicroSegments(simp, opts.simplifyTolerance!) : simp.map((p) => ({ x: p.x, y: p.y }));
         // Never collapse a closed outline into a 2-point "lens"
@@ -1309,7 +1310,7 @@ export function runGeometryDoctor(doc: CadDocument, opts: GeometryDoctorOptions 
   for (const e of working.entities) {
     // With a selection scope, only report open ends of the geometry the user asked to check
     if (scope && originalIds.has(e.id) && !scope.has(e.id)) continue;
-    if (isEntityVisible(e, working)) prims.push(...entityToPrimitives(e, working));
+    if (isEntityVisible(e, working) && !isRef(e)) prims.push(...entityToPrimitives(e, working));
   }
   const remainingOpenLoops = findBoundaryLeakPoints(prims, Math.min(gapTol * 0.25, 1e-3));
 
