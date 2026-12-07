@@ -39,6 +39,7 @@ import {
   createPathArray,
   createPolarArray,
   createRectangularArray,
+  updateAssociativeArray,
   createWBlockDocument,
   createXrefFromDocument,
   DEFAULT_APP_PROMPT_SUPPRESSED_KEY,
@@ -3577,6 +3578,7 @@ export const App: React.FC = () => {
       } else if (res.zoomAction && 'factor' in res.zoomAction) {
         handleZoomFactor(res.zoomAction.factor);
       }
+      if (res.openUrl) window.open(res.openUrl, '_blank', 'noopener,noreferrer');
       if (res.exportAction === 'new') handleNewBlankDrawing();
       else if (res.exportAction === 'dwg') handleExportDwg();
       else if (res.exportAction === 'dwgModern') {
@@ -5706,7 +5708,7 @@ export const App: React.FC = () => {
           entityCountsByLayer,
           selectionIds: Array.from(selectedIds),
           activeCommand: activeCommand
-            ? { name: activeCommand.name, step: activeCommand.step, prompt: activeCommand.prompt }
+            ? { name: activeCommand.name, step: activeCommand.step, prompt: activeCommand.prompt, mode: activeCommand.mode }
             : null,
           openModal: dialog ?? (closeConfirmState ? 'closeConfirm' : null),
           dirty: currentTab.dirty,
@@ -6476,6 +6478,15 @@ export const App: React.FC = () => {
             true,
           );
           appendLogs([`ARRAY (Polar): Created ${created.length} associative copies (${count} total items over ${fillDeg}°). Edit live with ARRAYEDIT (AE).`]);
+        }}
+        onUpdateArray={(arrayId, patch) => {
+          const check = updateAssociativeArray(doc, arrayId, patch);
+          if (check.itemCount === 0) {
+            appendLogs(['ARRAYEDIT: The array no longer exists.']);
+            return;
+          }
+          commitDocChange((d) => updateAssociativeArray(d, arrayId, patch).doc, true);
+          appendLogs([`ARRAYEDIT: Updated the array (${check.itemCount} items).`]);
         }}
         onApplyPathArray={(pathEntityId, mode, value, align) => {
           const pathEnt = doc.entities.find((e) => e.id === pathEntityId);

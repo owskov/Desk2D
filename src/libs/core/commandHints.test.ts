@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import ribbonSource from '../../components/Ribbon.tsx?raw';
+import { POWER_EDIT_TOOLS } from './powerEditCatalog';
 import { startCommand } from '../../engine/commandRunner';
 import {
   COMMAND_CATALOG,
@@ -637,6 +638,13 @@ describe('commandHints — CLI to Ribbon resolution & visibility gating', () => 
         const cmd = cmdMatch[1].toUpperCase();
         if (!actualByCmd.has(cmd)) actualByCmd.set(cmd, new Set());
         actualByCmd.get(cmd)!.add(sec.location);
+      }
+      // Power Edit groups are rendered from the POWER_EDIT_RIBBON_GROUPS catalog (one ToolBtn per tool).
+      if (sec.body.includes('<PowerEditRibbonGroups')) {
+        for (const tool of POWER_EDIT_TOOLS) {
+          if (!actualByCmd.has(tool.cmd)) actualByCmd.set(tool.cmd, new Set());
+          actualByCmd.get(tool.cmd)!.add(sec.location);
+        }
       }
       for (const attrs of extractJsxTagAttrs(sec.body, 'RibbonHintButton')) {
         const cmdMatch = /\bhintCmd="([^"]+)"/.exec(attrs);

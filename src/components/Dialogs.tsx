@@ -39,6 +39,7 @@ import {
   TableEntity,
   tUi,
 } from '@core/index';
+import type { AssociativeArrayMeta } from '@core/index';
 import { evaluateTableFormulas, HostHistoryState, parseCsvToTableData, UndoControlMode } from '@scripting/index';
 import type { InteractiveConstraintPickSpec } from '@parametric/index';
 import { computeTiledPdfGrid } from '@export/index';
@@ -101,6 +102,8 @@ interface DialogsProps {
   onApplyRectArray: (rows: number, cols: number, rowSp: number, colSp: number) => void;
   onApplyPolarArray: (center: Point2D, count: number, fillDeg: number, rotateItems: boolean) => void;
   onApplyPathArray: (pathEntityId: string, mode: 'count' | 'distance', value: number, align: boolean) => void;
+  /** ARRAYEDIT: update an existing associative array from the same Array dialog (dialogTab `edit:<arrayId>`). */
+  onUpdateArray?: (arrayId: string, patch: Partial<AssociativeArrayMeta>) => void;
   onCreateBlock: (name: string, description: string, basePoint: Point2D, convertSelection: boolean, allowRedefine?: boolean) => void;
   onInsertBlock: (name: string, pos: Point2D, scaleX: number, scaleY: number, rotDeg: number) => void;
   onStartPlaceBlock?: (name: string, scaleX: number, scaleY: number, rotDeg: number) => void;
@@ -263,6 +266,8 @@ export const Dialogs: React.FC<DialogsProps> = (props) => {
             onRect={props.onApplyRectArray}
             onPolar={props.onApplyPolarArray}
             onPath={props.onApplyPathArray}
+            editArrayId={props.dialogTab?.startsWith('edit:') ? props.dialogTab.slice(5) : undefined}
+            onUpdate={props.onUpdateArray}
           />
         )}
         {dialog === 'block' && (
@@ -611,7 +616,11 @@ const ArrayModal: React.FC<{
   onRect: (rows: number, cols: number, rowSp: number, colSp: number) => void;
   onPolar: (center: Point2D, count: number, fillDeg: number, rotateItems: boolean) => void;
   onPath: (pathEntityId: string, mode: 'count' | 'distance', value: number, align: boolean) => void;
-}> = ({ doc, selectedIds, selectedCount, defaultCenter, onClose, onRect, onPolar, onPath }) => {
+  editArrayId?: string;
+  onUpdate?: (arrayId: string, patch: Partial<AssociativeArrayMeta>) => void;
+}> = ({ doc, selectedIds, selectedCount, defaultCenter, onClose, onRect, onPolar, onPath, editArrayId, onUpdate }) => {
+  const editMembers = editArrayId ? doc.entities.filter((e) => e.arrayMeta?.arrayId === editArrayId) : [];
+  const editMeta = editMembers[0]?.arrayMeta;
   const defaultArrSp =
     doc.settings.units === 'in'
       ? 2
@@ -622,16 +631,17 @@ const ArrayModal: React.FC<{
           : doc.settings.units === 'cm'
             ? 5
             : 50;
-  const [mode, setMode] = useState<'rect' | 'polar' | 'path'>('rect');
-  const [rows, setRows] = useState(3);
-  const [cols, setCols] = useState(4);
-  const [rowSp, setRowSp] = useState(defaultArrSp);
-  const [colSp, setColSp] = useState(defaultArrSp);
-  const [cx, setCx] = useState(Number(defaultCenter.x.toFixed(2)));
-  const [cy, setCy] = useState(Number(defaultCenter.y.toFixed(2)));
-  const [count, setCount] = useState(6);
-  const [fillDeg, setFillDeg] = useState(360);
-  const [rotateItems, setRotateItems] = useState(true);
+  const [mode, setMode] = useState<'rect' | 'polar' | 'path'>(editMeta?.kind ?? 'rect');
+  const [rows, setRows] = useState(editMeta?.rows ?? 3);
+  const [cols, setCols] = useState(editMeta?.cols ?? 4);
+  const [rowSp, setRowSp] = useState(editMeta?.rowSpacing ?? defaultArrSp);
+  const [colSp, setColSp] = useState(editMeta?.colSpacing ?? defaultArrSp);
+  const [cx, setCx] = useState(Number((editMeta?.center?.x ?? defaultCenter.x).toFixed(2)));
+  const [cy, setCy] = useState(Number((editMeta?.center?.y ?? defaultCenter.y).toFixed(2)));
+  const [count, setCount] = useState(editMeta?.count ?? 6);
+  const [fillDeg, setFillDeg] = useState(editMeta?.fillAngleDeg ?? 360);
+  const [rotateItems, setRotateItems] = useState(editMeta?.rotateItems ?? true);
+  const editing = Boolean(editMeta && editArrayId && onUpdate);
 
   const pathCandidates = doc.entities.filter(
     (e) =>
@@ -640,23 +650,27 @@ const ArrayModal: React.FC<{
   );
   const [pathId, setPathId] = useState(pathCandidates[0]?.id ?? '');
   const [pathMode, setPathMode] = useState<'count' | 'distance'>('count');
-  const [pathVal, setPathVal] = useState(8);
+  const [pathVal, setPathVal] = useState(editMeta?.kind === 'path' ? editMeta.count ?? 8 : 8);
   const [pathAlign, setPathAlign] = useState(true);
 
   return (
     <>
       <div className="modal-header">
-        <h3>Array ({selectedCount} selected object{selectedCount === 1 ? '' : 's'})</h3>
+        <h3>
+          {editing
+            ? `Edit Array (${editMembers.length} items)`
+            : `Array (${selectedCount} selected object${selectedCount === 1 ? '' : 's'})`}
+        </h3>
         <button type="button" onClick={onClose} aria-label="Close dialog" title="Close (Esc)">✕</button>
       </div>
       <div className="modal-tabs">
-        <button type="button" className={mode === 'rect' ? 'active' : ''} onClick={() => setMode('rect')}>
+        <button type="button" className={mode === 'rect' ? 'active' : ''} disabled={editing && mode !== 'rect'} onClick={() => setMode('rect')}>
           Rectangular
         </button>
-        <button type="button" className={mode === 'polar' ? 'active' : ''} onClick={() => setMode('polar')}>
+        <button type="button" className={mode === 'polar' ? 'active' : ''} disabled={editing && mode !== 'polar'} onClick={() => setMode('polar')}>
           Polar
         </button>
-        <button type="button" className={mode === 'path' ? 'active' : ''} onClick={() => setMode('path')}>
+        <button type="button" className={mode === 'path' ? 'active' : ''} disabled={editing && mode !== 'path'} onClick={() => setMode('path')}>
           Path Array
         </button>
       </div>
@@ -711,15 +725,22 @@ const ArrayModal: React.FC<{
         <button
           type="button"
           className="btn-primary"
-          disabled={mode === 'path' && !pathId}
+          disabled={!editing && mode === 'path' && !pathId}
           onClick={() => {
+            if (editing && editArrayId && onUpdate) {
+              if (mode === 'rect') onUpdate(editArrayId, { rows: Math.max(1, Math.round(rows)), cols: Math.max(1, Math.round(cols)), rowSpacing: rowSp, colSpacing: colSp });
+              else if (mode === 'polar') onUpdate(editArrayId, { center: { x: cx, y: cy }, count: Math.max(2, Math.round(count)), fillAngleDeg: fillDeg, rotateItems });
+              else onUpdate(editArrayId, { count: Math.max(1, Math.round(pathVal)) });
+              onClose();
+              return;
+            }
             if (mode === 'rect') onRect(rows, cols, rowSp, colSp);
             else if (mode === 'polar') onPolar({ x: cx, y: cy }, count, fillDeg, rotateItems);
             else if (pathId) onPath(pathId, pathMode, pathVal, pathAlign);
             onClose();
           }}
         >
-          Generate Array
+          {editing ? 'Update Array' : 'Generate Array'}
         </button>
       </div>
     </>

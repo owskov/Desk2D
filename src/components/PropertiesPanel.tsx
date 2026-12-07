@@ -12,6 +12,7 @@ import {
   isEntityLocked,
   LinetypeName,
   STANDARD_LINEWEIGHTS,
+  normalizeHyperlinkUrl,
 } from '@core/index';
 import { evaluateTableFormulas, exportTableToCsv } from '@scripting/index';
 
@@ -458,20 +459,24 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
                       value={single.url ?? ''}
                       onChange={(e) => updateSingle((c) => { c.url = e.target.value.trim() || undefined; })}
                     />
-                    {single.url && (
-                      <button
-                        type="button"
-                        className="mini-btn"
-                        style={{ flex: '0 0 auto' }}
-                        onClick={() => {
-                          const safeUrl = /^https?:\/\//i.test(single.url!) ? single.url! : `https://${single.url!}`;
-                          window.open(safeUrl, '_blank', 'noopener,noreferrer');
-                        }}
-                        title="Open Hyperlink"
-                      >
-                        ↗
-                      </button>
-                    )}
+                    {single.url && (() => {
+                      const link = normalizeHyperlinkUrl(single.url);
+                      return (
+                        <button
+                          type="button"
+                          className="mini-btn"
+                          style={{ flex: '0 0 auto' }}
+                          disabled={!link.url}
+                          onClick={() => {
+                            if (link.url) window.open(link.url, '_blank', 'noopener,noreferrer');
+                          }}
+                          title={link.url ? `Open ${link.url} in a new tab` : link.error ?? 'This link cannot be opened'}
+                          aria-label="Open hyperlink"
+                        >
+                          ↗
+                        </button>
+                      );
+                    })()}
                   </div>
                 </div>
               )}

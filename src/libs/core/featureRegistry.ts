@@ -251,7 +251,7 @@ export const FEATURE_REGISTRY: readonly FeatureGroupSpec[] = [
   {
     id: 'power_edit_tools',
     label: 'Power Edit & CAD Utilities',
-    summary: 'Break-at-point, reverse, oops, lasso/fence selection, text explode/burst/case, slots & curve fitting.',
+    summary: 'Power Select, Modify, Draw, Text & Blocks and Cleanup tools: lasso/fence/similar/by-layer selection, break-at-point, reverse, multi-stretch, slots, iso projection, nested copy, calibrate & simplify.',
     tier: 'preview',
     l3TestLabVerified: false,
     ownerApproved: false,
@@ -262,7 +262,14 @@ export const FEATURE_REGISTRY: readonly FeatureGroupSpec[] = [
       'SYMOFFSET', 'MIDLINE', 'SLOT', 'SLOTEQUAL', 'RESTORECORNER', 'FILLETRAD',
       'MSTRETCH', 'ARRAYEDIT', 'CALIBRATE', 'SIMPLIFYCURVES',
     ],
-    primaryCommands: ['BREAKATPOINT', 'REVERSE', 'OOPS', 'LASSO', 'FLATTEN', 'ISOPROJECT'],
+    // Every Power Edit command has its own Tools-tab button (POWER_EDIT_RIBBON_GROUPS in powerEditCatalog.ts).
+    primaryCommands: [
+      'BREAKATPOINT', 'REVERSE', 'OOPS', 'SPLINEDIT',
+      'LASSO', 'FENCE', 'SELECTSIMILAR', 'SELLAYER', 'SELOPENCRV', 'SELCLOSED', 'SELDUPLICATES', 'SELZERO',
+      'TXTEXP', 'BURST', 'TCASE', 'FLATTEN', 'NCOPY', 'ISOPROJECT', 'GOTOURL', 'PURE2D',
+      'SYMOFFSET', 'MIDLINE', 'SLOT', 'SLOTEQUAL', 'RESTORECORNER', 'FILLETRAD',
+      'MSTRETCH', 'ARRAYEDIT', 'CALIBRATE', 'SIMPLIFYCURVES',
+    ],
     ribbonTabs: ['tools'],
   },
   {

@@ -1,12 +1,11 @@
 import React, { useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
-import { arcEndpoints, arcSweepCCW, Projection2DMode, pt } from '@geom/index';
+import { arcEndpoints, arcSweepCCW, pt } from '@geom/index';
 import {
   AppLanguage,
   BlockDefinition,
   CadDocument,
   CadEntity,
   ImageEntity,
-  projectEntities2D,
   TableEntity,
   tUi,
 } from '@core/index';
@@ -39,7 +38,7 @@ import {
   StandardPartKind,
 } from '@niche/index';
 
-export type V5StudioTab = 'trace' | 'points' | 'sheetset' | 'datalink' | 'stdpart' | 'isoproject';
+export type V5StudioTab = 'trace' | 'points' | 'sheetset' | 'datalink' | 'stdpart';
 
 interface V5StudioDialogProps {
   doc: CadDocument;
@@ -341,9 +340,6 @@ export const V5StudioDialog: React.FC<V5StudioDialogProps> = ({
   );
 
   // --- GAP-10: 2D Projection state ---
-  const [projMode, setProjMode] = useState<Projection2DMode>('iso-top');
-  const [projCylR, setProjCylR] = useState(100);
-  const [projKeepOrig, setProjKeepOrig] = useState(true);
 
   const handleUploadPointsFile = (file: File) => {
     const reader = new FileReader();
@@ -430,7 +426,6 @@ export const V5StudioDialog: React.FC<V5StudioDialogProps> = ({
     { id: 'sheetset', label: uiLang === 'da' ? 'Tegningssæt' : 'Sheet Set' },
     { id: 'datalink', label: uiLang === 'da' ? 'Data Link (.xlsx/.csv)' : 'Data Link (.xlsx/.csv)' },
     { id: 'stdpart', label: uiLang === 'da' ? 'ISO/DIN Dele & Tandhjul' : 'ISO/DIN Parts & Gears' },
-    { id: 'isoproject', label: uiLang === 'da' ? '2D Projektion' : '2D Projection' },
   ];
 
   return (
@@ -810,36 +805,6 @@ export const V5StudioDialog: React.FC<V5StudioDialogProps> = ({
             </div>
           )}
 
-          {tab === 'isoproject' && (
-            <div className="grid-2">
-              <div style={{ gridColumn: '1 / -1', fontSize: 12 }}>
-                Selected objects: <strong>{selectedIds.size}</strong> (if 0, projects all visible unlocked objects). Circles, arcs, ellipses, and splines project analytically with zero polygon faceting.
-              </div>
-              <label>
-                Projection Mode
-                <select value={projMode} onChange={(e) => setProjMode(e.target.value as Projection2DMode)}>
-                  <option value="iso-top">Isometric Top (30° / 150°)</option>
-                  <option value="iso-left">Isometric Left (−30° / Vertical)</option>
-                  <option value="iso-right">Isometric Right (30° / Vertical)</option>
-                  <option value="dimetric">DIN 5 Dimetric (7° / 42°)</option>
-                  <option value="cabinet">Cabinet Oblique (45°, 0.5 depth)</option>
-                  <option value="cavalier">Cavalier Oblique (45°, 1.0 depth)</option>
-                  <option value="cylinder">Cylindrical Surface Wrap</option>
-                </select>
-              </label>
-              {projMode === 'cylinder' && (
-                <label>
-                  Cylinder Radius
-                  <input type="number" min={1} step="any" value={projCylR} onChange={(e) => setProjCylR(Math.max(1, Number(e.target.value) || 100))} />
-                </label>
-              )}
-              <label className="check-inline">
-                <input type="checkbox" checked={projKeepOrig} onChange={(e) => setProjKeepOrig(e.target.checked)} />
-                Keep original 2D geometry
-              </label>
-            </div>
-          )}
-
           {statusMsg && (
             <div style={{ marginTop: 10, fontSize: 12, color: 'var(--accent)' }}>{statusMsg}</div>
           )}
@@ -1040,35 +1005,6 @@ export const V5StudioDialog: React.FC<V5StudioDialogProps> = ({
                 Insert Standard Part
               </button>
             </>
-          )}
-          {tab === 'isoproject' && (
-            <button
-              type="button"
-              className="btn-primary"
-              onClick={() => {
-                const ids = selectedIds.size > 0 ? selectedIds : new Set(doc.entities.map((e) => e.id));
-                const res = projectEntities2D(doc, ids, {
-                  mode: projMode,
-                  cylinderRadius: projCylR,
-                  keepOriginal: projKeepOrig,
-                });
-                if (res.createdIds.length === 0) {
-                  setStatusMsg(
-                    `No projectable entities found${res.skippedTypes.length ? ` (unsupported: ${res.skippedTypes.join(', ')})` : ''}.`,
-                  );
-                  return;
-                }
-                const applied = onApplyDoc(
-                  () => res.doc,
-                  `ISOPROJECT (${projMode}): Projected ${res.projectedCount} entity(ies) -> ${res.createdIds.length} result(s)${res.skippedCount > 0 ? ` (${res.skippedCount} skipped)` : ''}.`,
-                  new Set(res.createdIds),
-                );
-                if (applied) onClose();
-                else setStatusMsg('Drawing is currently protected (e.g. active TRACE overlay).');
-              }}
-            >
-              Project Geometry
-            </button>
           )}
         </div>
       </div>

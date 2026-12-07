@@ -38,6 +38,7 @@ import {
   DimensionalConstraintKind,
   entityDistanceToPoint,
   explodeTextToPolylines,
+  missingStrokeGlyphs,
   flattenDocument2D,
   GeometricConstraintKind,
   GradientEntity,
@@ -1255,7 +1256,15 @@ export function tryStartV3Command(
         docPatch: (d) => ({ ...d, entities: [...d.entities.filter((e) => !rm.has(e.id)), ...strokes] }),
         pushUndo: true,
         selection: new Set(strokes.map((s) => s.id)),
-        logs: [`TXTEXP: Exploded ${targets.length} text object(s) into ${strokes.length} vector polyline strokes.`],
+        logs: [
+          `TXTEXP: Turned ${targets.length} text object(s) into ${strokes.length} single-stroke lines (simple engraving font — the look differs from the original font).`,
+          ...(() => {
+            const missing = missingStrokeGlyphs(targets.map((t) => (t.type === 'text' || t.type === 'mtext' ? t.text : '')).join(''));
+            return missing.length > 0
+              ? [`TXTEXP: No stroke shape for ${missing.map((m) => `"${m}"`).join(', ')} — drawn as a crossed box. Check before engraving.`]
+              : [];
+          })(),
+        ],
       };
     }
     case 'BURST': {

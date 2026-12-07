@@ -151,6 +151,14 @@ import {
   tryHandleV5CommandPoint,
   tryStartV5Command,
 } from './v5Commands';
+import {
+  isPowerEditSelectState,
+  powerEditObjectPick,
+  tryComputePowerEditPreview,
+  tryHandlePowerEditInput,
+  tryHandlePowerEditPoint,
+  tryStartPowerEditCommand,
+} from './powerEditCommands';
 
 export interface CommandOptionChip {
   label: string;
@@ -220,6 +228,8 @@ export interface ActiveCommandState {
     savedPrompt: string;
     savedBasePoint: Point2D | null;
   };
+  /** Power Edit: pre-computed result entities that follow the cursor as a ghost (ISOPROJECT / NCOPY). */
+  ghostEntities?: CadEntity[];
 }
 
 /** Clear an active transparent point modifier (M2P / FROM) and restore the command's saved prompt and basePoint. */
@@ -695,6 +705,8 @@ function appendEntityWithInferredConstraints(
 export function isObjectPickStep(state: ActiveCommandState | null): boolean {
   if (!state || state.pointModifier) return false;
   if (state.mode === 'SELECT') return true;
+  const powerPick = powerEditObjectPick(state);
+  if (powerPick !== undefined) return powerPick;
   if (DIRECT_GEOM_CONSTRAINT_NAMES.has(state.name) && state.mode === 'PICK') {
     return true;
   }
@@ -805,6 +817,8 @@ export interface CommandActionResult {
     | 'v5Studio'
     | 'nesting';
   zoomAction?: 'extents' | 'all' | { window: [Point2D, Point2D] } | { factor: number };
+  /** Open this (already normalized, safe-scheme) hyperlink in a new browser tab (GOTOURL › Open link). */
+  openUrl?: string;
   exportAction?:
     | 'new'
     | 'dwg'
@@ -997,6 +1011,8 @@ export function startCommand(
   selectedIds: ReadonlySet<string>,
 ): CommandActionResult {
   const name = cmdName.toUpperCase();
+  const powerStart = tryStartPowerEditCommand(name, doc, selectedIds);
+  if (powerStart) return powerStart;
   const v3Start = tryStartV3Command(name, doc, selectedIds);
   if (v3Start) return v3Start;
   const v4Start = tryStartV4Command(name, doc, selectedIds);
@@ -2310,6 +2326,9 @@ export function handleCommandPoint(
       ],
     };
   }
+
+  const powerPt = tryHandlePowerEditPoint(state, worldPt, doc, pickTol);
+  if (powerPt) return powerPt;
 
   // Verb-noun object selection step for MOVE/COPY/ROTATE/SCALE/MIRROR/ALIGN/JOIN/ARRAY/BLOCK_PICK!
   if (state.mode === 'SELECT') {
@@ -4584,12 +4603,17 @@ export function handleCommandInput(
   prevSelectionIds?: Set<string>,
   inputMeta?: CommandPointMeta,
 ): CommandActionResult {
-  const v3In = tryHandleV3CommandInput(state, rawInput, doc);
-  if (v3In) return v3In;
-  const v4In = tryHandleV4CommandInput(state, rawInput, doc);
-  if (v4In) return v4In;
-  const v5In = tryHandleV5CommandInput(state, rawInput, doc);
-  if (v5In) return v5In;
+  const powerIn = tryHandlePowerEditInput(state, rawInput, doc, cursorWorld, pickTol);
+  if (powerIn) return powerIn;
+  // Power Edit verb-first SELECT steps use the generic Enter / W / C / ALL handling below (never the command's own runner).
+  if (!isPowerEditSelectState(state)) {
+    const v3In = tryHandleV3CommandInput(state, rawInput, doc);
+    if (v3In) return v3In;
+    const v4In = tryHandleV4CommandInput(state, rawInput, doc);
+    if (v4In) return v4In;
+    const v5In = tryHandleV5CommandInput(state, rawInput, doc);
+    if (v5In) return v5In;
+  }
   const trimmed = rawInput.trim();
   const upper = trimmed.toUpperCase();
   const base = () => makeBaseProps(doc);
@@ -6749,6 +6773,8 @@ export function computeCommandPreview(
   doc: CadDocument,
 ): CommandPreview {
   if (!state || !cursor) return { entities: [], rubberBands: [] };
+  const powerPrev = tryComputePowerEditPreview(state, cursor, doc);
+  if (powerPrev) return powerPrev;
   const v3Prev = tryComputeV3Preview(state, cursor, doc);
   if (v3Prev) return v3Prev;
   const v4Prev = tryComputeV4Preview(state, cursor, doc);
