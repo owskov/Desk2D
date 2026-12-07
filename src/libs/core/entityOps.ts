@@ -950,8 +950,12 @@ export function clipEntitiesToPolygon(
       }
       case 'mline': {
         const { left, right } = computeMLineOutlines(e.points, e.width, e.justification, e.closed);
-        pushClippedPath(e, left, e.closed);
-        pushClippedPath(e, right, e.closed);
+        if (e.openings?.length) {
+          for (const segment of computeMLineOutlineSegments(e)) pushClippedPath(e, segment, false);
+        } else {
+          pushClippedPath(e, left, e.closed);
+          pushClippedPath(e, right, e.closed);
+        }
         if (!e.closed && e.caps && left.length >= 2 && right.length >= 2) {
           pushClippedPath(e, [left[0], right[0]], false);
           pushClippedPath(e, [left[left.length - 1], right[right.length - 1]], false);

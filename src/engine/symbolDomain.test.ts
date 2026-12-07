@@ -13,6 +13,7 @@ import {
   makeBaseProps,
   LineEntity,
   MLineEntity,
+  resolveInsertEntities,
   searchSymbolLibrary,
   symbolUnitScale,
   TextEntity,
@@ -169,6 +170,55 @@ describe('Symbol library & smart domain tools', () => {
       expect(drawing.entities).toHaveLength(expected.length);
       const actual = drawing.entities.filter((e): e is LineEntity => e.type === 'line');
       expect(actual.map((line) => segmentKey(line.p1, line.p2)).sort()).toEqual(expected);
+    }
+  });
+
+  it('preserves MLINE jambs and gaps through export of scaled clipped XREFs and nested clipped blocks', async () => {
+    const { doc, wall } = mmWallDoc();
+    wall.closed = false;
+    wall.points = [{ x: 0, y: 0 }, { x: 3000, y: 0 }];
+    const door = addInsert(doc, 'DOOR-SINGLE-90', 1000, 30, 10);
+    const cut = insertSmartWallOpening(doc, wall.id, door.id).doc.entities.find((e) => e.id === wall.id)!;
+    const rectClip = (scale: number) => [
+      { x: 500 * scale, y: -200 }, { x: 2500 * scale, y: -200 },
+      { x: 2500 * scale, y: 200 }, { x: 500 * scale, y: 200 },
+    ];
+    const transform = (scale: number) => ({ position: { x: 0, y: 0 }, scaleX: scale, scaleY: scale, rotation: 0 });
+    const xref = createBlankDocument('Clipped XREF', 'mm');
+    xref.entities.push({
+      ...makeBaseProps(xref), ...transform(2), id: 'ref', type: 'xref', name: 'Wall',
+      fileName: 'wall.dxf', opacity: 1, loaded: true, entities: [cut], clipPolygon: rectClip(2),
+    });
+    const nested = createBlankDocument('Nested clipped block', 'mm');
+    const base = makeBaseProps(nested);
+    nested.blocks.Wall = { name: 'Wall', basePoint: { x: 0, y: 0 }, entities: [cut] };
+    nested.blocks.Room = {
+      name: 'Room', basePoint: { x: 0, y: 0 }, entities: [{
+        ...base, ...transform(1), id: 'clipped-wall', type: 'insert', blockName: 'Wall', clipPolygon: rectClip(1),
+      }],
+    };
+    nested.entities.push({ ...base, ...transform(1), id: 'room', type: 'insert', blockName: 'Room' });
+
+    const fixtures = [{ doc: xref, scale: 2 }, { doc: nested, scale: 1 }];
+    for (const { doc: fixture, scale } of fixtures) {
+      const reopened = [
+        parseDxf(writeDxf(fixture)),
+        (await parseDwg(writeDwg(fixture), 'Clipped-R12.dwg')).doc,
+        (await parseDwg(writeDwgR2000(fixture), 'Clipped-R2000.dwg')).doc,
+      ];
+      for (const drawing of reopened) {
+        const entities = drawing.entities.flatMap((e) => e.type === 'insert' ? resolveInsertEntities(e, drawing) : [e]);
+        expect(entities).toHaveLength(6);
+        const lines = entities.filter((e): e is LineEntity => e.type === 'line');
+        const near = (a: number, b: number) => Math.abs(a - b) < 1e-4;
+        const jambs = lines.filter(({ p1, p2 }) => near(p1.x, p2.x) && near(Math.abs(p1.y - p2.y), 150 * scale));
+        expect(jambs.map(({ p1 }) => Math.round(p1.x)).sort((a, b) => a - b)).toEqual([960 * scale, 1940 * scale]);
+        for (const y of [-75 * scale, 75 * scale]) {
+          const facePieces = lines.filter(({ p1, p2 }) => near(p1.y, y) && near(p2.y, y))
+            .map(({ p1, p2 }) => [Math.round(Math.min(p1.x, p2.x)), Math.round(Math.max(p1.x, p2.x))]);
+          expect(facePieces.sort((a, b) => a[0] - b[0])).toEqual([[500 * scale, 960 * scale], [1940 * scale, 2500 * scale]]);
+        }
+      }
     }
   });
 

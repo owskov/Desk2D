@@ -1400,6 +1400,7 @@ export function writeDwg(doc: CadDocument): Uint8Array {
 export function summarizeDwgExportSimplifications(doc: CadDocument): string[] {
   const notes: string[] = [];
   const all = [...doc.entities, ...(doc.layouts ?? []).flatMap((l) => l.paperEntities ?? [])];
+  if (all.some((e) => e.type === 'mline' && e.openings?.length)) notes.push('MLINE wall openings kept as fixed geometry');
   if (all.some((e) => e.type === 'insert') || Object.keys(doc.blocks).length > 0) {
     notes.push('blocks/inserts exploded to primitives');
   }
