@@ -187,7 +187,9 @@ import {
   CommandPointMeta,
   createBlockPickCommandState,
   createConstrainPickCommandState,
+  createDialogPickCommandState,
   createPlaceBlockCommandState,
+  createPlaceTableCommandState,
   DRAFTING_TOGGLE_COMMANDS,
   handleCommandInput,
   handleCommandPoint,
@@ -206,6 +208,7 @@ import {
   TabActionMenu,
 } from './components/FileActionsDialogs';
 import { CadCanvas } from './components/CadCanvas';
+import { CompareResultsPanel, compareSessionOverlay, type CompareSession } from './components/CompareResultsPanel';
 import { PropertiesPanel } from './components/PropertiesPanel';
 import { LayerManager } from './components/LayerManager';
 import {
@@ -264,6 +267,8 @@ interface DocTabState {
   lastErasedConstraints: ParametricConstraint[];
   preIsolateLayers: Layer[] | null;
   compareOverlay: DwgCompareResult | null;
+  /** Finished DWG Compare run shown in the non-blocking result panel (overlay = its filtered view). */
+  compareSession?: CompareSession | null;
   lispCommands: Record<string, string>;
   lispEnv: Map<string, unknown>;
   dirty: boolean;
@@ -3614,7 +3619,10 @@ export const App: React.FC = () => {
       else if (res.exportAction === 'shareViewer') {
         const html = exportShareableRedlineHtml(doc, doc.name);
         downloadBlob(new Blob([html], { type: 'text/html' }), `${doc.name}_review.html`);
-        appendLogs([`SHAREVIEWER: Exported standalone offline review viewer "${doc.name}_review.html".`]);
+        appendLogs([
+          `SHAREVIEWER: Saved "${doc.name}_review.html" on this computer (nothing is uploaded).`,
+          'SHAREVIEWER: Send the file to your client. They open it in any browser, draw or add notes, click "Save my comments" and send the .json file back — then use Import Markups (IMPORTREDLINES).',
+        ]);
       }
       else if (res.exportAction === 'importRedlines') redlinesInputRef.current?.click();
       else if (res.exportAction === 'imageAttach') imageInputRef.current?.click();
@@ -3747,6 +3755,7 @@ export const App: React.FC = () => {
       else if (action === 'svg') handleExportSvg(overrideDoc);
       else if (action === 'undo') handleUndo();
       else if (action === 'redo') handleRedo();
+      else if (action === 'open') fileInputRef.current?.click();
     },
     [handleSaveProject, handleExportDxf, handleExportDwg, handleExportSvg, handleUndo, handleRedo],
   );
@@ -5897,16 +5906,31 @@ export const App: React.FC = () => {
           const f = e.target.files?.[0];
           if (f) {
             void f.text().then((jsonText) => {
-              let outcomeMsg = 'IMPORTREDLINES: Invalid redlines JSON file.';
+              const preview = importRedlinesToTrace(doc, jsonText, f.name.replace(/\.json$/i, ''));
+              if (!preview.trace) {
+                appendLogs([`IMPORTREDLINES: Could not import "${f.name}": ${preview.error ?? 'unknown problem'}`]);
+                return;
+              }
+              if (preview.drawingMismatch) {
+                const from = preview.sourceDrawingName ? `"${preview.sourceDrawingName}"` : 'another drawing';
+                const ok = window.confirm(
+                  `This markup file was made for ${from}, not for "${doc.name}". The comments may land in the wrong places.\n\nImport it anyway?`,
+                );
+                if (!ok) {
+                  appendLogs([`IMPORTREDLINES: Not imported — "${f.name}" belongs to ${from}.`]);
+                  return;
+                }
+              }
+              let outcomeMsg = '';
               commitDocChange((d) => {
                 const res = importRedlinesToTrace(d, jsonText, f.name.replace(/\.json$/i, ''));
                 if (res.trace) {
-                  outcomeMsg = `IMPORTREDLINES: Imported ${res.importedCount} markup(s) into TRACE "${res.trace.name}".`;
+                  outcomeMsg = `IMPORTREDLINES: Imported ${res.importedCount} comment(s) from ${res.trace.author} as review layer "${res.trace.name}" (not active — your own drawing is unchanged). Manage it in View › Review Trace.`;
                   return res.doc;
                 }
                 return d;
               }, true);
-              queueMicrotask(() => appendLogs([outcomeMsg]));
+              queueMicrotask(() => appendLogs([outcomeMsg || 'IMPORTREDLINES: Nothing imported.']));
             });
           }
           e.target.value = '';
@@ -6124,6 +6148,23 @@ export const App: React.FC = () => {
           theme={theme}
           quickMeasureActive={quickMeasureActive}
           compareOverlay={currentTab.compareOverlay}
+          overlayPanels={
+            currentTab.compareSession ? (
+              <CompareResultsPanel
+                session={currentTab.compareSession}
+                doc={doc}
+                comparedDoc={tabs.find((t) => t.doc.id === currentTab.compareSession?.comparedDocId)?.doc ?? null}
+                onChangeSession={(session) =>
+                  mutateTab((tab) => ({ ...tab, compareSession: session, compareOverlay: compareSessionOverlay(session) }))
+                }
+                onCommitDoc={commitDocChange}
+                onLog={appendLogs}
+                onZoomWindow={handleZoomWindow}
+                onDownloadBlob={downloadBlob}
+                onReopenCompare={() => openModal('compare')}
+              />
+            ) : null
+          }
           activeBeditBlock={currentTab.beditSession?.blockName ?? null}
           activeTraceName={activeTrace?.name ?? null}
           cancelToken={cancelToken}
@@ -6429,7 +6470,30 @@ export const App: React.FC = () => {
             lispEnv: nextEnv,
           }));
         }}
-        onSetCompareOverlay={(ov) => mutateTab((tab) => ({ ...tab, compareOverlay: ov }))}
+        onSetCompareOverlay={(ov) => mutateTab((tab) => ({ ...tab, compareOverlay: ov, ...(ov ? {} : { compareSession: null }) }))}
+        onSetCompareSession={(session) =>
+          mutateTab((tab) => ({ ...tab, compareSession: session, compareOverlay: compareSessionOverlay(session) }))
+        }
+        onStartPlaceTable={(table, label) => {
+          if (doc.activeSpace !== 'model') {
+            appendLogs(['PLACETABLE: Switch to Model Space before placing a table.']);
+            return;
+          }
+          const nextCmd = createPlaceTableCommandState(table, label);
+          setActiveCommand(nextCmd);
+          appendLogs([nextCmd.prompt]);
+        }}
+        onZoomWindow={handleZoomWindow}
+        onStartDialogPick={(dlg) => {
+          if (doc.activeSpace !== 'model') {
+            appendLogs(['Switch to Model Space before picking objects.']);
+            return;
+          }
+          const nextCmd = createDialogPickCommandState(dlg);
+          setSelectedIds(new Set());
+          setActiveCommand(nextCmd);
+          appendLogs([nextCmd.prompt]);
+        }}
         onDownloadBlob={downloadBlob}
         onRunHostAction={handleRunHostAction}
         onSaveLayout={(cfg) => {

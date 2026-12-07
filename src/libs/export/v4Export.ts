@@ -366,30 +366,50 @@ export function filterCompareResult(
   const onlyInA = res.onlyInA.filter(keep);
   const onlyInB = res.onlyInB.filter(keep);
   const unchanged = res.unchanged.filter(keep);
+  const moved = res.moved?.filter((m) => keep(m.to));
   return {
     ...res,
     onlyInA,
     onlyInB,
     unchanged,
-    summary: `[${filter}] ${onlyInA.length} removed, ${onlyInB.length} added, ${unchanged.length} unchanged`,
+    ...(moved ? { moved } : {}),
+    summary: `[${filter}] ${onlyInA.length} removed, ${onlyInB.length} added${moved ? `, ${moved.length} moved` : ''}, ${unchanged.length} unchanged`,
   };
 }
 
-export function compareResultToCsv(res: DwgCompareResult): string {
+export function compareResultToCsv(res: DwgCompareResult, names?: { current?: string; compared?: string }): string {
   const esc = (v: unknown) => {
     let s = String(v ?? '');
     if (/^[=+\-@\t\r]/.test(s)) s = `'${s}`; // spreadsheet formula injection guard
     return /[",\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
   };
-  const rows: string[][] = [['Status', 'ID', 'Type', 'Layer', 'Details']];
+  const num = (v: number) => (Number.isFinite(v) ? String(Math.round(v * 100) / 100) : '');
+  const anchor = (e: CadEntity): { x: string; y: string } => {
+    const p = 'position' in e && e.position ? e.position as Point2D
+      : 'center' in e && e.center ? e.center as Point2D
+        : 'p1' in e && e.p1 ? e.p1 as Point2D
+          : e.type === 'polyline' && e.vertices.length ? e.vertices[0] : null;
+    return p ? { x: num(p.x), y: num(p.y) } : { x: '', y: '' };
+  };
+  const nameOf = (e: CadEntity) => (e.type === 'insert' ? e.blockName : 'text' in e && typeof e.text === 'string' ? e.text : '');
+  const where = (side: 'current' | 'compared') => (side === 'current' ? names?.current ?? 'current drawing' : names?.compared ?? 'compared drawing');
+  // "Handle" is the object's DXF handle (when the drawing came from DXF/DWG), so rows can be found in other CAD programs.
+  const rows: string[][] = [['Status', 'Type', 'Block / text', 'Layer', 'X', 'Y', 'Handle', 'Details']];
   for (const e of res.onlyInA) {
-    rows.push(['REMOVED', e.id, e.type, e.layer, 'text' in e ? e.text : '']);
+    const p = anchor(e);
+    rows.push(['REMOVED', e.type, nameOf(e), e.layer, p.x, p.y, e.dxfHandle ?? '', `only in ${where('current')}`]);
   }
   for (const e of res.onlyInB) {
-    rows.push(['ADDED', e.id, e.type, e.layer, 'text' in e ? e.text : '']);
+    const p = anchor(e);
+    rows.push(['ADDED', e.type, nameOf(e), e.layer, p.x, p.y, e.dxfHandle ?? '', `only in ${where('compared')}`]);
+  }
+  for (const m of res.moved ?? []) {
+    const p = anchor(m.to);
+    rows.push(['MOVED', m.to.type, nameOf(m.to), m.to.layer, p.x, p.y, m.to.dxfHandle ?? '', `moved by (${num(m.dx)}, ${num(m.dy)})`]);
   }
   for (const e of res.unchanged) {
-    rows.push(['UNCHANGED', e.id, e.type, e.layer, 'text' in e ? e.text : '']);
+    const p = anchor(e);
+    rows.push(['UNCHANGED', e.type, nameOf(e), e.layer, p.x, p.y, e.dxfHandle ?? '', '']);
   }
   return rows.map((r) => r.map(esc).join(',')).join('\r\n');
 }

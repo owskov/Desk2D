@@ -1,0 +1,589 @@
+/**
+ * Compare, BOM extraction & drawing-check helpers for the `compare_data_qa` feature group.
+ *
+ * Pure functions only (no DOM): BOM/parts-list building with grouping, quantities and attribute columns,
+ * plain-language drawing checks (AUDIT / PREEXPORTAUDIT) that point at the affected objects, safe import of
+ * compared objects, and picking the most likely revision to compare against.
+ */
+import type { Point2D } from '@geom/index';
+import type { CadDocument, CadEntity, TableEntity } from './types';
+import { auditAndRecoverDocument, countDrawingObjects, entitiesEquivalent, friendlyEntityTypeName } from './analysisOps';
+import { createId, entityBBox, getEntityMetrics } from './entityOps';
+import { isEntityVisible } from './colors';
+import { enforcePure2DDocument, diagnoseHatchBoundaryLeaks, selectZeroLengthEntities } from './v4ModifyOps';
+import { resolveDimensionCollisions } from './v4BlockAndDataOps';
+
+// ---------------------------------------------------------------------------------------------
+// Shared formatting
+// ---------------------------------------------------------------------------------------------
+
+function round2(v: number): number {
+  return Math.round(v * 100) / 100;
+}
+
+/** Representative point for an object (insertion point, centre or first point). */
+export function entityAnchorPoint(e: CadEntity, doc: CadDocument): Point2D | null {
+  if ('position' in e && e.position && typeof e.position === 'object') return e.position as Point2D;
+  if ('center' in e && e.center && typeof e.center === 'object') return e.center as Point2D;
+  if ('p1' in e && e.p1 && typeof e.p1 === 'object') return e.p1 as Point2D;
+  if (e.type === 'polyline' && e.vertices.length > 0) return e.vertices[0];
+  const b = entityBBox(e, doc);
+  if ([b.minX, b.minY].every(Number.isFinite)) return { x: b.minX, y: b.minY };
+  return null;
+}
+
+/** Human description of an object, e.g. `Line on layer "Walls" at (1200, 300)` or `Block STOL on layer "0" at (…)`. */
+export function describeEntity(e: CadEntity, doc: CadDocument): string {
+  const name = e.type === 'insert' ? `Block ${e.blockName}` : friendlyEntityTypeName(e.type);
+  const p = entityAnchorPoint(e, doc);
+  const at = p && Number.isFinite(p.x) && Number.isFinite(p.y) ? ` at (${round2(p.x)}, ${round2(p.y)})` : '';
+  return `${name} on layer "${e.layer}"${at}`;
+}
+
+/** World-space window around a set of objects/points, padded so the result is easy to see. */
+export function boundsOfEntities(
+  doc: CadDocument,
+  ids: Iterable<string>,
+  extraPoints: readonly Point2D[] = [],
+): [Point2D, Point2D] | null {
+  const want = new Set(ids);
+  let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+  const add = (x: number, y: number) => {
+    if (!Number.isFinite(x) || !Number.isFinite(y)) return;
+    minX = Math.min(minX, x); minY = Math.min(minY, y); maxX = Math.max(maxX, x); maxY = Math.max(maxY, y);
+  };
+  for (const e of doc.entities) {
+    if (!want.has(e.id)) continue;
+    const b = entityBBox(e, doc);
+    add(b.minX, b.minY);
+    add(b.maxX, b.maxY);
+  }
+  for (const p of extraPoints) add(p.x, p.y);
+  if (!Number.isFinite(minX)) return null;
+  const pad = Math.max((maxX - minX + maxY - minY) * 0.15, 10);
+  // Keep some context: never zoom in tighter than about a quarter of the whole drawing.
+  let dMinX = Infinity, dMinY = Infinity, dMaxX = -Infinity, dMaxY = -Infinity;
+  for (const e of doc.entities) {
+    const b = entityBBox(e, doc);
+    if (![b.minX, b.minY, b.maxX, b.maxY].every(Number.isFinite)) continue;
+    dMinX = Math.min(dMinX, b.minX); dMinY = Math.min(dMinY, b.minY); dMaxX = Math.max(dMaxX, b.maxX); dMaxY = Math.max(dMaxY, b.maxY);
+  }
+  const minHalf = Number.isFinite(dMinX) ? Math.max(dMaxX - dMinX, dMaxY - dMinY) * 0.125 : 0;
+  const cx = (minX + maxX) / 2, cy = (minY + maxY) / 2;
+  const hx = Math.max((maxX - minX) / 2 + pad, minHalf), hy = Math.max((maxY - minY) / 2 + pad, minHalf);
+  return [{ x: cx - hx, y: cy - hy }, { x: cx + hx, y: cy + hy }];
+}
+
+// ---------------------------------------------------------------------------------------------
+// AUDIT — plain-language issues, deletions are confirmed by the user
+// ---------------------------------------------------------------------------------------------
+
+export interface AuditIssue {
+  entityId?: string;
+  text: string;
+}
+export interface AuditReport {
+  /** Safe automatic repairs (bad numbers, missing layer, duplicate ids, invalid radius). */
+  repairs: AuditIssue[];
+  /** Objects that AUDIT would delete (empty/zero-length geometry, block inserts without a definition). */
+  deletions: AuditIssue[];
+  checked: number;
+}
+
+function plainAuditText(raw: string, doc: CadDocument): AuditIssue {
+  const m = /^(.*?): (.*)$/.exec(raw);
+  const ent = m ? doc.entities.find((e) => e.id === m[1]) : undefined;
+  if (!m || !ent) {
+    if (/^Missing default layer 0/i.test(raw)) return { text: 'Layer "0" is missing and will be recreated.' };
+    if (/^Duplicate id /i.test(raw)) return { text: 'Two objects share the same internal id; one gets a new id.' };
+    return { text: raw };
+  }
+  const what = describeEntity(ent, doc);
+  const reason = m[2];
+  let text: string;
+  if (/empty or degenerate geometry/i.test(reason)) {
+    text = ent.type === 'line'
+      ? `${what} has zero length (start = end).`
+      : ent.type === 'hatch'
+        ? `${what} has no usable boundary.`
+        : `${what} has too few points to be drawn.`;
+  } else if (/^missing block (.*)$/i.test(reason)) {
+    text = `${what} points to a block definition that does not exist.`;
+  } else if (/^missing layer (.*)$/i.test(reason)) {
+    text = `${what} uses a layer that does not exist — it is moved to layer "0".`;
+  } else if (/^non-finite /i.test(reason)) {
+    text = `${what} has an invalid number (${reason.replace(/^non-finite /i, '')}) — it is set to 0.`;
+  } else if (/invalid radius/i.test(reason)) {
+    text = `${what} has a zero or negative radius — it is made positive.`;
+  } else {
+    text = `${what}: ${reason}`;
+  }
+  return { entityId: ent.id, text };
+}
+
+/** Run AUDIT as a dry run and split the findings into safe repairs and deletions that need confirmation. */
+export function auditDrawing(doc: CadDocument): AuditReport {
+  const res = auditAndRecoverDocument(doc, false);
+  const repairs: AuditIssue[] = [];
+  const deletions: AuditIssue[] = [];
+  for (const raw of res.issues) {
+    const issue = plainAuditText(raw, doc);
+    if (/: (empty or degenerate geometry|missing block )/i.test(raw)) deletions.push(issue);
+    else repairs.push(issue);
+  }
+  return { repairs, deletions, checked: doc.entities.length };
+}
+
+// ---------------------------------------------------------------------------------------------
+// PREEXPORTAUDIT — categorised, locatable and fixable findings
+// ---------------------------------------------------------------------------------------------
+
+export type PreflightCategoryKey = 'database' | 'zeroLength' | 'zDrift' | 'openEnds' | 'dimOverlap' | 'hidden' | 'stackedBlocks';
+export type PreflightFix = 'audit' | 'deleteZeroLength' | 'flattenZ' | 'spaceDims' | 'deleteStackedCopies';
+
+export interface PreflightCategory {
+  key: PreflightCategoryKey;
+  title: string;
+  explanation: string;
+  count: number;
+  entityIds: string[];
+  points: Point2D[];
+  fix?: PreflightFix;
+  fixLabel?: string;
+}
+
+function hasNonZeroZ(obj: unknown, depth = 0): boolean {
+  if (!obj || typeof obj !== 'object' || depth > 6) return false;
+  if (Array.isArray(obj)) return obj.some((v) => hasNonZeroZ(v, depth + 1));
+  const rec = obj as Record<string, unknown>;
+  if (typeof rec.z === 'number' && Math.abs(rec.z) > 1e-9) return true;
+  for (const v of Object.values(rec)) if (v && typeof v === 'object' && hasNonZeroZ(v, depth + 1)) return true;
+  return false;
+}
+
+/** Objects with height (Z) values: still stored in the drawing, or found and flattened by the DXF/DWG import. */
+export function findZDriftEntityIds(doc: CadDocument): string[] {
+  return doc.entities
+    .filter((e) => (typeof e.importedZ === 'number' && Math.abs(e.importedZ) > 1e-9) || hasNonZeroZ(e))
+    .map((e) => e.id);
+}
+
+function entitiesTouchingPoints(doc: CadDocument, points: readonly Point2D[], tol: number): string[] {
+  if (points.length === 0) return [];
+  const ids = new Set<string>();
+  for (const e of doc.entities) {
+    if (!isEntityVisible(e, doc)) continue;
+    const ends: Point2D[] = [];
+    if (e.type === 'line') ends.push(e.p1, e.p2);
+    else if (e.type === 'polyline' && !e.closed && e.vertices.length > 0) ends.push(e.vertices[0], e.vertices[e.vertices.length - 1]);
+    else if (e.type === 'arc') {
+      ends.push(
+        { x: e.center.x + e.radius * Math.cos(e.startAngle), y: e.center.y + e.radius * Math.sin(e.startAngle) },
+        { x: e.center.x + e.radius * Math.cos(e.endAngle), y: e.center.y + e.radius * Math.sin(e.endAngle) },
+      );
+    } else continue;
+    if (ends.some((q) => points.some((p) => Math.hypot(p.x - q.x, p.y - q.y) <= tol))) ids.add(e.id);
+  }
+  return [...ids];
+}
+
+/** PREEXPORTAUDIT: check the drawing before sending/exporting it. Read-only; every finding names its objects. */
+export function runPreExportCheck(doc: CadDocument): PreflightCategory[] {
+  const audit = auditDrawing(doc);
+  const dbIds = [...audit.repairs, ...audit.deletions].map((i) => i.entityId).filter((v): v is string => Boolean(v));
+  const zeros = selectZeroLengthEntities(doc);
+  const zIds = findZDriftEntityIds(doc);
+  const leakPts = diagnoseHatchBoundaryLeaks(doc, 1e-3);
+  const leakIds = entitiesTouchingPoints(doc, leakPts, 1e-3);
+  const dimRes = resolveDimensionCollisions(doc);
+  const dimIds: string[] = [];
+  if (dimRes.adjustedCount > 0) {
+    const before = new Map(doc.entities.map((e) => [e.id, e]));
+    for (const e of dimRes.doc.entities) {
+      const old = before.get(e.id);
+      if (e.type === 'dimension' && old?.type === 'dimension' && (old.textPos.x !== e.textPos.x || old.textPos.y !== e.textPos.y)) dimIds.push(e.id);
+    }
+  }
+  const hiddenLayers = doc.layers.filter((l) => !l.printable || !l.visible || l.frozen).map((l) => l.name);
+  const hiddenSet = new Set(hiddenLayers);
+  const hiddenIds = doc.entities.filter((e) => hiddenSet.has(e.layer) || e.visible === false).map((e) => e.id);
+  const stacked = countDrawingObjects(doc).duplicates;
+  const stackedExtra = stacked.flatMap((d) => d.extraIds);
+  const unit = doc.settings.units ?? 'mm';
+
+  const cats: PreflightCategory[] = [
+    {
+      key: 'database',
+      title: 'Drawing errors',
+      explanation: audit.repairs.length + audit.deletions.length > 0
+        ? [...audit.repairs, ...audit.deletions].slice(0, 3).map((i) => i.text).join(' ')
+        : 'No broken objects, missing layers or invalid numbers.',
+      count: audit.repairs.length + audit.deletions.length,
+      entityIds: dbIds,
+      points: [],
+      fix: 'audit',
+      fixLabel: 'Repair (AUDIT)…',
+    },
+    {
+      key: 'zeroLength',
+      title: 'Zero-length objects',
+      explanation: 'Lines, arcs or polylines with no length. They are invisible but can confuse CNC/laser and other programs.',
+      count: zeros.length,
+      entityIds: zeros,
+      points: [],
+      fix: 'deleteZeroLength',
+      fixLabel: 'Delete them',
+    },
+    {
+      key: 'zDrift',
+      title: 'Height (Z) values',
+      explanation: zIds.some((id) => doc.entities.find((e) => e.id === id)?.importedZ !== undefined)
+        ? 'The imported file had objects that were not flat (Z ≠ 0). Desk2D flattened them on import — check that they still sit where you expect.'
+        : 'Objects with a height (Z) value. Other programs may show them out of place.',
+      count: zIds.length,
+      entityIds: zIds,
+      points: [],
+      fix: 'flattenZ',
+      fixLabel: 'Flatten to Z = 0',
+    },
+    {
+      key: 'openEnds',
+      title: 'Loose line ends',
+      explanation: `Places where an outline is not closed (gap larger than 0.001 ${unit}). Fine for walls and door openings; for laser/CNC parts every outline must be closed.`,
+      count: leakPts.length,
+      entityIds: leakIds,
+      points: leakPts,
+    },
+    {
+      key: 'dimOverlap',
+      title: 'Overlapping dimension texts',
+      explanation: 'Dimension texts that lie on top of each other and are hard to read.',
+      count: dimIds.length,
+      entityIds: dimIds,
+      points: [],
+      fix: 'spaceDims',
+      fixLabel: 'Space them out',
+    },
+    {
+      key: 'stackedBlocks',
+      title: 'Stacked block copies',
+      explanation: stacked.length > 0
+        ? stacked.map((d) => `${d.extraIds.length + 1} × ${d.blockName} at (${round2(d.position.x)}, ${round2(d.position.y)})`).join('; ') + ' — copies on top of each other inflate counts and parts lists.'
+        : 'No blocks lie exactly on top of each other.',
+      count: stackedExtra.length,
+      entityIds: stackedExtra,
+      points: [],
+      fix: 'deleteStackedCopies',
+      fixLabel: 'Delete the extra copies',
+    },
+    {
+      key: 'hidden',
+      title: 'Hidden or non-printing objects',
+      explanation: hiddenLayers.length > 0
+        ? `On layers that are off, frozen or set not to print: ${hiddenLayers.map((n) => `"${n}"`).join(', ')}. They are not exported to PDF/print.`
+        : 'All layers are visible and printable.',
+      count: hiddenIds.length,
+      entityIds: hiddenIds,
+      points: [],
+    },
+  ];
+  return cats;
+}
+
+/** Apply one PREEXPORTAUDIT fix. Returns the new document and a plain-language log line. */
+export function applyPreflightFix(doc: CadDocument, fix: PreflightFix): { doc: CadDocument; log: string; changed: number } {
+  switch (fix) {
+    case 'audit': {
+      const res = auditAndRecoverDocument(doc, true);
+      return { doc: res.doc, changed: res.errorsFixed, log: `Repaired ${res.errorsFixed} drawing error(s).` };
+    }
+    case 'deleteZeroLength': {
+      const ids = new Set(selectZeroLengthEntities(doc));
+      return { doc: { ...doc, entities: doc.entities.filter((e) => !ids.has(e.id)) }, changed: ids.size, log: `Deleted ${ids.size} zero-length object(s).` };
+    }
+    case 'flattenZ': {
+      const ids = new Set(findZDriftEntityIds(doc));
+      const flat = enforcePure2DDocument(doc).doc;
+      const entities = flat.entities.map((e) => {
+        if (e.importedZ === undefined) return e;
+        const { importedZ: _drop, ...rest } = e;
+        return rest as CadEntity;
+      });
+      return { doc: { ...flat, settings: doc.settings, entities }, changed: ids.size, log: `Flattened ${ids.size} object(s) to Z = 0.` };
+    }
+    case 'spaceDims': {
+      const res = resolveDimensionCollisions(doc);
+      return { doc: res.doc, changed: res.adjustedCount, log: `Moved ${res.adjustedCount} overlapping dimension text(s) apart.` };
+    }
+    case 'deleteStackedCopies': {
+      const extra = new Set(countDrawingObjects(doc).duplicates.flatMap((d) => d.extraIds));
+      return { doc: { ...doc, entities: doc.entities.filter((e) => !extra.has(e.id)) }, changed: extra.size, log: `Deleted ${extra.size} stacked block copy/copies.` };
+    }
+  }
+}
+
+// ---------------------------------------------------------------------------------------------
+// BOM / parts list (DATAEXTRACTION)
+// ---------------------------------------------------------------------------------------------
+
+export type BomGroupBy = 'blockAndAttributes' | 'block' | 'none';
+
+export interface BomOptions {
+  /** Only these objects (noun-first selection). */
+  ids?: ReadonlySet<string>;
+  /** Include objects on layers that are off/frozen (default false — same rule as COUNT). */
+  includeHidden?: boolean;
+  /** Only block inserts (default true when the scope contains blocks). */
+  blocksOnly?: boolean;
+  /** Limit to these block names. */
+  blockNames?: ReadonlySet<string>;
+  groupBy?: BomGroupBy;
+}
+
+export interface BomColumn {
+  key: string;
+  label: string;
+  kind: 'standard' | 'attribute';
+}
+
+export interface BomRow {
+  values: Record<string, string | number>;
+  entityIds: string[];
+}
+
+export interface BomResult {
+  columns: BomColumn[];
+  /** Columns ticked by default (item, name, qty, attributes, length/area when relevant). */
+  defaultColumnKeys: string[];
+  rows: BomRow[];
+  /** Objects in scope before filtering. */
+  scopeCount: number;
+  skipped: { hidden: number; empty: number; notBlock: number; otherBlock: number };
+  /** All block names found in scope (for the block filter). */
+  blockNames: string[];
+  hasBlocks: boolean;
+}
+
+const ATTR_PREFIX = 'attr:';
+
+function isEmptyGeometry(e: CadEntity): boolean {
+  if (e.type === 'line') return Math.hypot(e.p2.x - e.p1.x, e.p2.y - e.p1.y) <= 1e-9;
+  if (e.type === 'polyline') return e.vertices.length < 2;
+  if (e.type === 'circle' || e.type === 'arc') return !(e.radius > 0);
+  return false;
+}
+
+/** Build a real parts list: grouped rows with quantities and one column per block attribute. */
+export function buildBom(doc: CadDocument, opts: BomOptions = {}): BomResult {
+  const scope = doc.entities.filter((e) => !opts.ids || opts.ids.has(e.id));
+  const skipped = { hidden: 0, empty: 0, notBlock: 0, otherBlock: 0 };
+  const blockNameSet = new Set<string>();
+  for (const e of scope) if (e.type === 'insert') blockNameSet.add(e.blockName);
+  const hasBlocks = blockNameSet.size > 0;
+  const blocksOnly = opts.blocksOnly ?? hasBlocks;
+  const groupBy = opts.groupBy ?? 'blockAndAttributes';
+
+  const kept: CadEntity[] = [];
+  for (const e of scope) {
+    if (!opts.includeHidden && !isEntityVisible(e, doc)) { skipped.hidden++; continue; }
+    if (isEmptyGeometry(e)) { skipped.empty++; continue; }
+    if (blocksOnly && e.type !== 'insert') { skipped.notBlock++; continue; }
+    if (opts.blockNames && e.type === 'insert' && !opts.blockNames.has(e.blockName)) { skipped.otherBlock++; continue; }
+    kept.push(e);
+  }
+
+  const attrTags: string[] = [];
+  const tagSeen = new Set<string>();
+  const addTag = (t: string) => { if (!tagSeen.has(t)) { tagSeen.add(t); attrTags.push(t); } };
+  for (const e of kept) {
+    if (e.type !== 'insert') continue;
+    for (const def of doc.blocks[e.blockName]?.attDefs ?? []) addTag(def.tag);
+    for (const t of Object.keys(e.attributes ?? {})) addTag(t);
+  }
+
+  interface Group { name: string; attrs: Record<string, string>; layers: Set<string>; length: number; area: number; text: string; ids: string[]; isBlock: boolean }
+  const groups = new Map<string, Group>();
+  for (const e of kept) {
+    const isBlock = e.type === 'insert';
+    const name = isBlock ? e.blockName : friendlyEntityTypeName(e.type);
+    const attrs = isBlock ? { ...(e.attributes ?? {}) } : {};
+    const text = 'text' in e && typeof e.text === 'string' ? e.text : '';
+    let key: string;
+    if (groupBy === 'none') key = e.id;
+    else if (isBlock) key = groupBy === 'block' ? `B|${name}` : `B|${name}|${JSON.stringify(Object.keys(attrs).sort().map((k) => [k, attrs[k]]))}`;
+    else key = `O|${e.type}|${e.layer}|${text}`;
+    const m = getEntityMetrics(e, doc);
+    let g = groups.get(key);
+    if (!g) {
+      g = { name, attrs: groupBy === 'block' ? {} : attrs, layers: new Set(), length: 0, area: 0, text, ids: [], isBlock };
+      groups.set(key, g);
+    }
+    g.layers.add(e.layer);
+    g.length += m.length ?? m.perimeter ?? 0;
+    g.area += m.area ?? 0;
+    g.ids.push(e.id);
+  }
+
+  const sorted = [...groups.values()].sort((a, b) =>
+    a.isBlock !== b.isBlock ? (a.isBlock ? -1 : 1) : a.name.localeCompare(b.name) || JSON.stringify(a.attrs).localeCompare(JSON.stringify(b.attrs)),
+  );
+  const unit = doc.settings.units ?? 'mm';
+  const anyNonBlock = sorted.some((g) => !g.isBlock);
+  const anyText = sorted.some((g) => g.text);
+  const columns: BomColumn[] = [
+    { key: 'item', label: 'Item', kind: 'standard' },
+    { key: 'name', label: hasBlocks && !anyNonBlock ? 'Block' : 'Block / object', kind: 'standard' },
+    { key: 'qty', label: 'Qty', kind: 'standard' },
+    ...attrTags.map((t) => ({ key: ATTR_PREFIX + t, label: t, kind: 'attribute' as const })),
+    { key: 'layer', label: 'Layer', kind: 'standard' },
+    { key: 'length', label: `Total length (${unit})`, kind: 'standard' },
+    { key: 'area', label: `Total area (${unit}²)`, kind: 'standard' },
+    { key: 'text', label: 'Text', kind: 'standard' },
+  ];
+  const rows: BomRow[] = sorted.map((g, i) => {
+    const values: Record<string, string | number> = {
+      item: i + 1,
+      name: g.name,
+      qty: g.ids.length,
+      layer: [...g.layers].join(', '),
+      length: g.length > 0 ? round2(g.length) : '',
+      area: g.area > 0 ? round2(g.area) : '',
+      text: g.text,
+    };
+    for (const t of attrTags) values[ATTR_PREFIX + t] = g.attrs[t] ?? '';
+    return { values, entityIds: g.ids };
+  });
+  const defaultColumnKeys = [
+    'item', 'name', 'qty',
+    ...attrTags.map((t) => ATTR_PREFIX + t),
+    ...(anyNonBlock ? ['length', 'area'] : []),
+    ...(anyText ? ['text'] : []),
+  ];
+  return { columns, defaultColumnKeys, rows, scopeCount: scope.length, skipped, blockNames: [...blockNameSet].sort(), hasBlocks };
+}
+
+function bomCell(v: string | number | undefined): string {
+  return v === undefined ? '' : String(v);
+}
+
+/** Excel-friendly CSV: UTF-8 BOM, chosen columns in order, formula-injection guard. Use `;` for Danish/European Excel. */
+export function bomToCsv(bom: BomResult, columnKeys: readonly string[], separator: ',' | ';' = ','): string {
+  const cols = columnKeys.map((k) => bom.columns.find((c) => c.key === k)).filter((c): c is BomColumn => Boolean(c));
+  const esc = (raw: string) => {
+    let s = raw;
+    if (/^[=+\-@\t\r]/.test(s)) s = `'${s}`;
+    return s.includes(separator) || /["\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+  };
+  const lines = [cols.map((c) => esc(c.label)).join(separator)];
+  for (const r of bom.rows) {
+    lines.push(cols.map((c) => {
+      const v = r.values[c.key];
+      const s = bomCell(v);
+      return esc(separator === ';' && typeof v === 'number' ? s.replace('.', ',') : s);
+    }).join(separator));
+  }
+  return '﻿' + lines.join('\r\n');
+}
+
+/** Insertable drawing table for the chosen columns (no internal ids, colours or coordinates). */
+export function bomToTable(bom: BomResult, columnKeys: readonly string[], doc: CadDocument, position: Point2D, maxRows = 200): TableEntity {
+  const cols = columnKeys.map((k) => bom.columns.find((c) => c.key === k)).filter((c): c is BomColumn => Boolean(c));
+  const cells = [cols.map((c) => c.label), ...bom.rows.slice(0, maxRows).map((r) => cols.map((c) => bomCell(r.values[c.key])))];
+  return makeReportTable(doc, position, cells);
+}
+
+/** Table entity sized to its content (column widths follow the longest cell). */
+export function makeReportTable(doc: CadDocument, position: Point2D, cells: string[][]): TableEntity {
+  const h = doc.settings.textHeight || 1;
+  const cols = cells[0]?.length ?? 0;
+  const colWidths = Array.from({ length: cols }, (_, c) => {
+    const longest = Math.max(1, ...cells.map((row) => (row[c] ?? '').length));
+    return h * Math.min(40, Math.max(4, longest * 0.75 + 1.5));
+  });
+  return {
+    id: createId(),
+    type: 'table',
+    layer: doc.currentLayer,
+    color: 'BYLAYER',
+    linetype: 'BYLAYER',
+    lineweight: -1,
+    ltscale: 1,
+    position: { ...position },
+    rows: cells.length,
+    cols,
+    colWidths,
+    rowHeights: Array(cells.length).fill(h * 2),
+    cells,
+    textHeight: h,
+  };
+}
+
+// ---------------------------------------------------------------------------------------------
+// DWG Compare helpers
+// ---------------------------------------------------------------------------------------------
+
+function commonPrefixLength(a: string, b: string): number {
+  const n = Math.min(a.length, b.length);
+  let i = 0;
+  while (i < n && a[i] === b[i]) i++;
+  return i;
+}
+
+/**
+ * Pick the drawing most likely to be another revision of `doc`: the longest shared name prefix wins
+ * (e.g. `Plan_rev_A` ↔ `Plan_rev_B`), then the most shared layer names; bundled sample drawings come last.
+ */
+export function pickDefaultCompareTarget(doc: CadDocument, others: readonly CadDocument[], sampleNames: readonly string[] = []): string {
+  if (others.length === 0) return '';
+  const samples = new Set(sampleNames.map((n) => n.toLowerCase()));
+  const myLayers = new Set(doc.layers.map((l) => l.name.toLowerCase()));
+  const name = doc.name.toLowerCase();
+  let best = others[0];
+  let bestScore = -Infinity;
+  others.forEach((o, idx) => {
+    const isSample = samples.has(o.name.toLowerCase());
+    const prefix = commonPrefixLength(name, o.name.toLowerCase());
+    const sharedLayers = o.layers.filter((l) => myLayers.has(l.name.toLowerCase())).length;
+    const score = (isSample ? -1e6 : 0) + prefix * 1000 + sharedLayers * 10 + idx * 0.001;
+    if (score > bestScore) { bestScore = score; best = o; }
+  });
+  return best.id;
+}
+
+export interface SafeImportResult {
+  doc: CadDocument;
+  imported: number;
+  skippedDuplicates: number;
+  skippedEmpty: number;
+}
+
+/**
+ * Import added objects from a compared revision, skipping obvious junk: zero-length geometry and exact copies
+ * of objects that already exist in the target (or earlier in the same import).
+ */
+export function importCompareEntitiesSafe(target: CadDocument, source: CadDocument, entities: readonly CadEntity[]): SafeImportResult {
+  let skippedDuplicates = 0;
+  let skippedEmpty = 0;
+  const accepted: CadEntity[] = [];
+  const missingBlocks: Record<string, CadDocument['blocks'][string]> = {};
+  for (const e of entities) {
+    if (isEmptyGeometry(e)) { skippedEmpty++; continue; }
+    const dup = target.entities.some((t) => entitiesEquivalent(e, source, t, target)) || accepted.some((t) => entitiesEquivalent(e, source, t, source));
+    if (dup) { skippedDuplicates++; continue; }
+    accepted.push(e);
+    if (e.type === 'insert' && !target.blocks[e.blockName] && source.blocks[e.blockName]) missingBlocks[e.blockName] = structuredClone(source.blocks[e.blockName]);
+  }
+  const layerNames = new Set(target.layers.map((l) => l.name));
+  const newLayers = source.layers.filter((l) => !layerNames.has(l.name) && accepted.some((e) => e.layer === l.name)).map((l) => ({ ...l }));
+  return {
+    doc: {
+      ...target,
+      layers: newLayers.length ? [...target.layers, ...newLayers] : target.layers,
+      blocks: Object.keys(missingBlocks).length ? { ...target.blocks, ...missingBlocks } : target.blocks,
+      entities: [...target.entities, ...accepted.map((e) => ({ ...structuredClone(e), id: createId() }))],
+    },
+    imported: accepted.length,
+    skippedDuplicates,
+    skippedEmpty,
+  };
+}

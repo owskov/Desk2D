@@ -126,7 +126,7 @@ export interface RenderOverlayState {
   theme: 'dark' | 'light';
   showCrosshair: boolean;
   quickMeasure?: QuickMeasureOverlay | null;
-  compareOverlay?: { onlyInA: CadEntity[]; onlyInB: CadEntity[]; revClouds: Point2D[][] } | null;
+  compareOverlay?: { onlyInA: CadEntity[]; onlyInB: CadEntity[]; revClouds: Point2D[][]; moved?: ReadonlyArray<{ from: CadEntity; to: CadEntity }> } | null;
   lassoOrFence?: { points: Point2D[]; mode: LassoMode } | null;
   activePaneIdx?: number;
   paneCameras?: Record<number, CameraState>;
@@ -1111,6 +1111,7 @@ function renderModelPaneScene(
       ghost: false,
       viewDiagWorld,
       parentColor: overrideColor,
+      forceColor: overrideColor,
     });
   };
 
@@ -1122,6 +1123,7 @@ function renderModelPaneScene(
       overlay.compareOverlay.revClouds,
       toScreen,
       drawSimpleEntity,
+      overlay.compareOverlay.moved ?? [],
     );
   }
 
@@ -1536,6 +1538,8 @@ interface DrawCtx {
   viewDiagWorld: number;
   monochrome?: boolean;
   parentColor?: string;
+  /** Overlay colour forced onto the object and every nested block child (DWG Compare red/green/blue). */
+  forceColor?: string;
   isPaperSpace?: boolean;
 }
 
@@ -1572,9 +1576,11 @@ function drawEntity(
     ? '#38bdf8'
     : dc.selected
       ? '#60a5fa'
-      : dc.monochrome
-        ? '#111827'
-        : dofColor ?? rawColor;
+      : dc.forceColor
+        ? dc.forceColor
+        : dc.monochrome
+          ? '#111827'
+          : dofColor ?? rawColor;
 
   const lt = resolveEntityLinetype(entity, doc);
   const lwMm = secStyle?.lineweight ?? resolveEntityLineweight(entity, doc);

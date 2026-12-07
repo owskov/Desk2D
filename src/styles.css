@@ -5359,3 +5359,51 @@ html, body, #root {
   color: var(--text-main);
   cursor: pointer;
 }
+
+/* ---- compare_data_qa: DWG Compare result card, BOM / Count / Pre-export dialogs ---- */
+.compare-results-panel {
+  position: absolute;
+  top: 56px;
+  right: 12px;
+  z-index: 16;
+  width: min(340px, calc(100% - 24px));
+  max-height: calc(100% - 72px);
+  overflow-y: auto;
+  background: var(--bg-banner);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 10px 12px;
+  color: var(--text-main);
+  font-size: 12px;
+  box-shadow: 0 8px 28px rgba(0, 0, 0, 0.35);
+  cursor: default;
+}
+.compare-results-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 4px; }
+.compare-results-names { display: flex; flex-direction: column; gap: 2px; color: var(--text-muted); margin-bottom: 6px; }
+.compare-results-names span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.compare-legend { list-style: none; margin: 0 0 8px; padding: 0; display: flex; flex-direction: column; gap: 3px; }
+.compare-legend .swatch { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 6px; vertical-align: -1px; }
+.compare-legend .muted { color: var(--text-muted); }
+.compare-filter-row, .compare-action-row { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 6px; }
+.compare-import-btn { width: 100%; margin-top: 2px; }
+.compare-import-confirm { border-top: 1px solid var(--border); margin-top: 6px; padding-top: 6px; }
+.scope-row { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-bottom: 8px; }
+.modal-body .scope-row label, .modal-body .checkbox-row, .modal-body .chip-check, .scope-row label, .checkbox-row, .chip-check { display: inline-flex; flex-direction: row; align-items: center; gap: 5px; cursor: pointer; font-size: 12px; color: var(--text-main); }
+.checkbox-row { margin-top: 6px; }
+.bom-options { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin-bottom: 6px; }
+.bom-fieldset { border: 1px solid var(--border); border-radius: 4px; padding: 4px 8px 6px; margin: 0 0 6px; display: flex; flex-wrap: wrap; gap: 4px 12px; }
+.bom-fieldset legend { font-size: 11px; color: var(--text-muted); padding: 0 4px; }
+.inline-label { display: inline-flex; align-items: center; gap: 6px; margin-right: auto; font-size: 12px; }
+.warning-box { background: rgba(251, 191, 36, 0.12); border: 1px solid #f59e0b; padding: 6px 8px; border-radius: 4px; font-size: 12px; margin-bottom: 8px; }
+.warning-box ul { margin: 2px 0 6px; padding-left: 18px; }
+.warn-chip { color: #f59e0b; }
+.preflight-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; max-height: 52vh; overflow-y: auto; }
+.preflight-list li { border: 1px solid var(--border); border-radius: 4px; padding: 6px 8px; }
+.preflight-list li.has-issue { border-color: #f59e0b; }
+.preflight-head { display: flex; align-items: center; gap: 8px; }
+.preflight-badge { min-width: 22px; text-align: center; border-radius: 10px; padding: 1px 6px; font-weight: 600; background: var(--bg-panel-alt); }
+.preflight-list li.has-issue .preflight-badge { background: #f59e0b; color: #1b1f24; }
+.preflight-text { color: var(--text-muted); font-size: 12px; margin: 3px 0 4px; }
+@media (max-width: 720px) {
+  .compare-results-panel { top: auto; bottom: 12px; right: 12px; max-height: 45%; }
+}

@@ -105,6 +105,7 @@ import {
   trimEntityAtPoint,
   UserParameter,
 } from '@core/index';
+import { auditAndRecoverDocument, auditDrawing, boundsOfEntities, resolveCommandName, type TableEntity } from '@core/index';
 import { healSmartWallOpenings, rerouteConnectedWires } from '@niche/index';
 import {
   AutoDimHint,
@@ -177,6 +178,8 @@ export interface ActiveCommandState {
   pendingText?: string;
   /** Deferred block definition for live PLACEBLOCK ghost preview (registered atomically on first stamp!) */
   pendingBlockDef?: BlockDefinition;
+  /** Template object placed by PLACETABLE (COUNT / BOM table) — shown as ghost at the cursor until clicked. */
+  pendingEntity?: CadEntity;
   /** Base point for rubber-band / ortho / polar / direct-distance */
   basePoint?: Point2D | null;
   /** Snap metadata captured at command start (for >400 entity coincident/concentric parity) */
@@ -359,6 +362,39 @@ export function createConstrainPickCommandState(
           { label: 'Cancel', keyword: 'CANCEL' },
         ]
       : [{ label: 'Cancel', keyword: 'CANCEL' }],
+  };
+}
+
+/** Place a generated table (COUNT / BOM) on the canvas: live ghost at the cursor, OSNAP, typed x,y, Esc cancels. */
+export function createPlaceTableCommandState(table: TableEntity, label = 'Table'): ActiveCommandState {
+  return {
+    name: 'PLACETABLE',
+    step: 0,
+    mode: 'PLACE',
+    pendingText: label,
+    pendingEntity: table,
+    points: [],
+    prompt: `PLACETABLE: Click where the top-left corner of the ${label.toLowerCase()} goes (or type x,y) — Esc cancels:`,
+    options: [{ label: 'Cancel', keyword: 'CANCEL' }],
+  };
+}
+
+/** Verb-first object picking for a dialog (DATAEXTRACTION / COUNT): click or window-select, Enter reopens the dialog. */
+export function createDialogPickCommandState(dialog: 'extract' | 'count'): ActiveCommandState {
+  const name = dialog === 'extract' ? 'DATAEXTRACTION' : 'COUNT';
+  return {
+    name,
+    step: -1,
+    mode: 'SELECT',
+    pendingText: `dialog:${dialog}`,
+    prompt: `${name}: Click objects (W = window, C = crossing), then press Enter to continue:`,
+    options: [
+      { label: 'Window', keyword: 'W' },
+      { label: 'All', keyword: 'ALL' },
+      { label: 'Done', keyword: 'DONE' },
+    ],
+    points: [],
+    entityIds: [],
   };
 }
 
@@ -801,6 +837,7 @@ export interface CommandActionResult {
     | 'aliases'
     | 'field'
     | 'attributes'
+    | 'preflight'
     | 'v4Studio'
     | 'v5Studio'
     | 'nesting';
@@ -2162,6 +2199,21 @@ export function handleCommandPoint(
   pickTol: number,
   pointMeta?: CommandPointMeta,
 ): CommandActionResult {
+  // COUNT / BOM table placement on canvas (AGENTS.md §7.2: ghost preview + OSNAP, never dumped at the view centre)
+  if (state.name === 'PLACETABLE') {
+    const tpl = state.pendingEntity;
+    if (!tpl || tpl.type !== 'table') return { nextState: null, logs: ['PLACETABLE: Nothing to place.'] };
+    const label = state.pendingText ?? 'Table';
+    const ent: TableEntity = { ...structuredClone(tpl), id: createId(), layer: doc.currentLayer || '0', position: { x: worldPt.x, y: worldPt.y } };
+    return {
+      nextState: null,
+      docPatch: (d) => ({ ...d, entities: [...d.entities, ent] }),
+      pushUndo: true,
+      selection: new Set([ent.id]),
+      logs: [`${label} placed at (${worldPt.x.toFixed(2)}, ${worldPt.y.toFixed(2)}) — Ctrl+Z to undo.`],
+    };
+  }
+
   // Interactive Symbol & Block Canvas Placement (click to stamp, OSNAP + live ghost preview!)
   if (state.name === 'PLACEBLOCK') {
     if (doc.activeSpace !== 'model') {
@@ -4584,6 +4636,46 @@ export function handleCommandInput(
   prevSelectionIds?: Set<string>,
   inputMeta?: CommandPointMeta,
 ): CommandActionResult {
+  if (state.name === 'PLACETABLE') {
+    const t = rawInput.trim();
+    if (!t || /^(CANCEL|C|DONE|D)$/i.test(t)) return { nextState: null, logs: ['PLACETABLE: Cancelled — no table placed.'] };
+    const pc = parseCadInput(t, state.basePoint, cursorWorld, doc.ucs);
+    if (pc.kind === 'point') return handleCommandPoint(state, pc.point, doc, pickTol);
+    return { nextState: state, logs: ['PLACETABLE: Click on the canvas or type x,y for the top-left corner (Esc cancels).'] };
+  }
+  if (state.name === 'AUDIT' && state.mode === 'CONFIRM_DELETE') {
+    const t = rawInput.trim().toUpperCase();
+    const ids = new Set(state.entityIds ?? []);
+    if (t === '' || t === 'DELETE' || t === 'Y' || t === 'YES') {
+      return {
+        nextState: null,
+        docPatch: (d) => auditAndRecoverDocument(d, true).doc,
+        pushUndo: true,
+        executed: true,
+        logs: [`AUDIT: Deleted ${ids.size} broken object(s). Ctrl+Z brings them back.`],
+      };
+    }
+    if (t === 'SHOW' || t === 'S' || t === 'SELECT') {
+      const win = boundsOfEntities(doc, ids);
+      return {
+        nextState: null,
+        selection: ids,
+        executed: true,
+        ...(win ? { zoomAction: { window: win } } : {}),
+        logs: [`AUDIT: Selected ${ids.size} broken object(s) — nothing deleted. Press Delete to remove them, or AUDIT again.`],
+      };
+    }
+    if (t === 'KEEP' || t === 'K' || t === 'N' || t === 'NO') {
+      return { nextState: null, executed: true, logs: ['AUDIT: Kept the objects — nothing deleted.'] };
+    }
+    // Anything else (e.g. the next command in a script): keep the objects and run it.
+    const nextCmd = resolveCommandName(rawInput.trim(), doc.customAliases);
+    if (nextCmd) {
+      const res = startCommand(nextCmd, doc, prevSelectionIds ?? new Set());
+      return { ...res, logs: ['AUDIT: Kept the objects — nothing deleted.', ...(res.logs ?? [])] };
+    }
+    return { nextState: state, logs: ['AUDIT: Type Delete, Show or Keep (Enter = Delete).'] };
+  }
   const v3In = tryHandleV3CommandInput(state, rawInput, doc);
   if (v3In) return v3In;
   const v4In = tryHandleV4CommandInput(state, rawInput, doc);
@@ -4979,6 +5071,15 @@ export function handleCommandInput(
           nextState: null,
           selection: chosen,
           logs: [`SELECT: ${chosen.size} object(s) selected.`],
+        };
+      }
+      if (state.pendingText?.startsWith('dialog:')) {
+        const dlg = state.pendingText.slice('dialog:'.length) as 'extract' | 'count';
+        return {
+          nextState: null,
+          selection: chosen,
+          openDialog: dlg,
+          logs: [chosen.size > 0 ? `${state.name}: ${chosen.size} object(s) picked.` : `${state.name}: Nothing picked — using the whole drawing.`],
         };
       }
       if (state.name === 'BLOCK_PICK') {
@@ -7158,6 +7259,12 @@ export function computeCommandPreview(
         });
       }
       break;
+
+    case 'PLACETABLE': {
+      const tpl = state.pendingEntity;
+      if (tpl && tpl.type === 'table') entities.push({ ...tpl, position: { x: cursor.x, y: cursor.y } });
+      break;
+    }
 
     case 'PLACEBLOCK': {
       const blockName = state.pendingText ?? '';

@@ -970,7 +970,7 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
                     <>
                       <ToolBtn cmd="DWGCOMPARE" label="DWG Compare" icon="ZOOM" large onClick={() => props.onOpenDialog('compare')} />
                       <ToolBtn cmd="COUNT" label="Count" icon="ARRAY" large onClick={() => props.onOpenDialog('count')} />
-                      <ToolBtn cmd="DATAEXTRACTION" label="BOM Extract" icon="ARRAY" large onClick={() => props.onOpenDialog('extract')} />
+                      <ToolBtn cmd="DATAEXTRACTION" label="Parts List (BOM)" icon="ARRAY" large onClick={() => props.onOpenDialog('extract')} title="Parts list / BOM with quantities and attribute columns — CSV or table (DATAEXTRACTION)" />
                     </>
                   )}
                   {feat('nesting_2d') && (
@@ -981,6 +981,16 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
                   )}
                 </div>
                 <div className="ribbon-group-title">Automation, Compare & Data</div>
+              </div>
+            )}
+            {feat('compare_data_qa') && (
+              <div className="ribbon-group">
+                <div className="ribbon-group-body">
+                  <ToolBtn cmd="PREEXPORTAUDIT" label="Pre-Export Check" icon="UNITS" title="Check the drawing before you send or export it — every finding can be selected and fixed (PREEXPORTAUDIT)" />
+                  <ToolBtn cmd="SHAREVIEWER" label="Share for Review" icon="SAVE" title="Save an offline HTML page your client can draw and comment on in any browser (SHAREVIEWER)" />
+                  <ToolBtn cmd="IMPORTREDLINES" label="Import Markups" icon="OPEN" title="Bring the client's saved comments back in as a review layer (IMPORTREDLINES)" />
+                </div>
+                <div className="ribbon-group-title">Review & Share</div>
               </div>
             )}
             {(feat('regions_boolean_curves') || feat('power_edit_tools')) && (

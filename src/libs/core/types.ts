@@ -258,6 +258,8 @@ export interface BaseEntity {
   id: string;
   /** Optional preserved DXF object handle (group code 5, uppercase hex) imported from DXF for HANDENT / ENTGET / DXFOUT round-trip. */
   dxfHandle?: string;
+  /** Largest |Z| the DXF/DWG import flattened away for this object (kept so PREEXPORTAUDIT can report Z-drift). */
+  importedZ?: number;
   type: string;
   layer: string;
   color: EntityColor;

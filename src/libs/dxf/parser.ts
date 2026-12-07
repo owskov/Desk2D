@@ -1222,9 +1222,15 @@ function parseEntityRecord(rec: RawEntityBlock, skipPaperSpace = false, ctx?: Pa
   let ltscale = 1;
   let visible = true;
   let transparency: number | undefined;
+  let importedZ = 0;
 
   for (const p of pairs) {
     if (p.code === 67 && skipPaperSpace && parseInt(p.value, 10) === 1) return null;
+    // Desk2D is strictly 2D: remember the largest Z/elevation the import drops so PREEXPORTAUDIT can report it.
+    if ((p.code >= 30 && p.code <= 38) && type !== 'MTEXT') {
+      const z = Math.abs(parseFloat(p.value));
+      if (Number.isFinite(z) && z > importedZ) importedZ = z;
+    }
     if (p.code === 5 && !dxfHandle) {
       const h = p.value.trim().toUpperCase().replace(/^0+(?=[0-9A-F])/, '');
       if (/^[0-9A-F]{1,16}$/.test(h) && h !== '0' && h !== 'FFFFFFFFFFFFFFFF') dxfHandle = h;
@@ -1253,6 +1259,7 @@ function parseEntityRecord(rec: RawEntityBlock, skipPaperSpace = false, ctx?: Pa
   const base = {
     id: createId(),
     ...(dxfHandle ? { dxfHandle } : {}),
+    ...(importedZ > 1e-9 ? { importedZ } : {}),
     layer,
     color: parseColor(aci, trueColor),
     ...(trueColor !== undefined

@@ -919,11 +919,20 @@ describe('drawTraceBannerAndOverlay', () => {
     entities: [line('a', { x: 0, y: 0 }, { x: 1, y: 1 })],
   };
 
-  it('draws trace entities untouched, then border and banner', () => {
-    const fn = vi.fn((_e: CadEntity) => expect(rec.count('strokeRect')).toBe(0));
+  it('draws trace entities (BYLAYER ones in markup red), then border and banner', () => {
+    const fn = vi.fn((_e: CadEntity, _c?: string) => expect(rec.count('strokeRect')).toBe(0));
     run(() => drawTraceBannerAndOverlay(ctx, trace, toScreen, 800, 600, fn));
     expect(fn).toHaveBeenCalledTimes(1);
-    expect(fn.mock.calls[0]).toEqual([trace.entities[0]]);
+    const [drawn, color] = fn.mock.calls[0];
+    const src = trace.entities[0];
+    if (src.color === 'BYLAYER' || src.color === 'BYBLOCK') {
+      // Review comments must never look like base geometry (RAPPORT compare_data_qa §4).
+      expect(color).toBe('#f43f5e');
+      expect(drawn).toEqual({ ...src, color: '#f43f5e' });
+    } else {
+      expect(drawn).toEqual(src);
+      expect(color).toBeUndefined();
+    }
     expect(rec.named('strokeRect')[0].args).toEqual([2, 2, 796, 596]);
     expect(rec.texts()).toEqual(['TRACE: Review 1 — QA']);
     expect(rec.count('fillRect')).toBe(0); // base drawing is never tinted

@@ -19,6 +19,7 @@ import {
   alignMultileaders,
   ArcTextEntity,
   auditAndRecoverDocument,
+  auditDrawing,
   bindXrefIntoDocument,
   breakEntityAtPoints,
   burstBlockInsert,
@@ -834,11 +835,11 @@ export function tryStartV3Command(
     case 'SCRIPT':
       return { nextState: null, openDialog: 'scripting', dialogTab: 'scr', logs: ['SCRIPT: Opened .SCR Batch Script Runner.'] };
     case 'DWGCOMPARE':
-      return { nextState: null, openDialog: 'compare', logs: ['DWGCOMPARE: Opened Visual Revision Compare tool.'] };
+      return { nextState: null, openDialog: 'compare', logs: ['DWGCOMPARE: Opened DWG Compare.'] };
     case 'COUNT':
       return { nextState: null, openDialog: 'count', logs: ['COUNT: Opened Automated Object & Block Counter.'] };
     case 'DATAEXTRACTION':
-      return { nextState: null, openDialog: 'extract', logs: ['DATAEXTRACTION: Opened BOM / CSV Data Extraction Wizard.'] };
+      return { nextState: null, openDialog: 'extract', logs: ['DATAEXTRACTION: Opened Parts List / BOM.'] };
     case 'TOOLPALETTES':
       return { nextState: null, openDialog: 'palettes', logs: ['TOOLPALETTES: Opened 2D CAD Symbol & Dynamic Block Library.'] };
     case 'TOLERANCE':
@@ -854,7 +855,7 @@ export function tryStartV3Command(
     case 'XREF':
       return { nextState: null, openDialog: 'xref', logs: ['XREF: Opened External References Manager.'] };
     case 'TRACE':
-      return { nextState: null, openDialog: 'trace', logs: ['TRACE: Opened Non-Destructive Review Trace Manager.'] };
+      return { nextState: null, openDialog: 'trace', logs: ['TRACE: Opened Review Trace (comment layers on top of the drawing).'] };
     case 'LAYOUT':
     case 'MVIEW':
     case 'PAGESETUP':
@@ -957,16 +958,43 @@ export function tryStartV3Command(
 
     // --- IMMEDIATE ONE-CLICK DOCUMENT / SELECTION OPERATIONS ---
     case 'AUDIT': {
-      const res = auditAndRecoverDocument(doc, true);
+      // Safe repairs (bad numbers, missing layer, duplicate ids) run at once; deleting objects is always confirmed.
+      const report = auditDrawing(doc);
+      const res = auditAndRecoverDocument(doc, true, { keepDegenerate: true });
+      const readable = (items: { text: string }[]) => items.slice(0, 6).map((i) => `  • ${i.text}`);
+      const more = (n: number) => (n > 6 ? [`  … and ${n - 6} more`] : []);
+      const logs = [
+        `AUDIT: Checked ${doc.entities.length} objects — ${res.errorsFound} error(s) found, ${res.errorsFixed} repaired.`,
+        ...readable(report.repairs),
+        ...more(report.repairs.length),
+      ];
+      if (report.deletions.length === 0) {
+        return {
+          nextState: null,
+          executed: true,
+          docPatch: res.errorsFixed > 0 ? () => res.doc : undefined,
+          pushUndo: res.errorsFixed > 0,
+          logs,
+        };
+      }
       return {
-        nextState: null,
+        nextState: {
+          name: 'AUDIT',
+          step: 0,
+          mode: 'CONFIRM_DELETE',
+          entityIds: report.deletions.map((i) => i.entityId).filter((v): v is string => Boolean(v)),
+          prompt: `AUDIT: ${report.deletions.length} object(s) cannot be drawn and should be deleted. Delete them? [Delete/Show/Keep] <Delete>:`,
+          options: [
+            { label: 'Delete', keyword: 'DELETE' },
+            { label: 'Show', keyword: 'SHOW' },
+            { label: 'Keep', keyword: 'KEEP' },
+          ],
+          points: [],
+        },
         executed: true,
         docPatch: res.errorsFixed > 0 ? () => res.doc : undefined,
         pushUndo: res.errorsFixed > 0,
-        logs: [
-          `AUDIT: Checked ${doc.entities.length} objects — ${res.errorsFound} error(s) found, ${res.errorsFixed} repaired.`,
-          ...res.issues.slice(0, 6),
-        ],
+        logs: [...logs, 'AUDIT: These object(s) would be deleted:', ...readable(report.deletions), ...more(report.deletions.length)],
       };
     }
     case 'FLATTEN': {

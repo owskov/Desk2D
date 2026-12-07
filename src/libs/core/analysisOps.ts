@@ -1,16 +1,36 @@
 ﻿import { generateRevCloudVertices, intersectPrimitives, polygonArea, type Point2D } from '@geom/index';
 import { createDefaultLayers, type CadDocument, type CadEntity, type EntityType, type TableEntity } from './types';
-import { createId, detectEnclosedLoops, entityBBox, entityToPrimitives, getEntityMetrics } from './entityOps';
+import { createId, detectEnclosedLoops, entityBBox, entityToPrimitives, getEntityMetrics, translateEntity } from './entityOps';
 import { resolveDynamicInsertEntities } from './blockOps';
 import { isEntityVisible } from './colors';
 
-export interface DwgCompareResult { onlyInA: CadEntity[]; onlyInB: CadEntity[]; unchanged: CadEntity[]; revClouds: Point2D[][]; summary: string }
+export interface DwgCompareMovedPair { from: CadEntity; to: CadEntity; dx: number; dy: number }
+export interface DwgCompareResult {
+  onlyInA: CadEntity[];
+  onlyInB: CadEntity[];
+  unchanged: CadEntity[];
+  revClouds: Point2D[][];
+  summary: string;
+  /** Objects that only changed position (opt-in via `detectMoves`): `from` lives in A, `to` in B. */
+  moved?: DwgCompareMovedPair[];
+  /** Objects skipped because their layer is off/frozen or the object is hidden (opt-in via `skipHiddenLayers`). */
+  skippedHidden?: number;
+}
+export interface DwgCompareOptions {
+  /** Ignore objects on layers that are off or frozen (and hidden objects) in either drawing. */
+  skipHiddenLayers?: boolean;
+  /** Report objects that only moved as one "moved" pair instead of one removed + one added. */
+  detectMoves?: boolean;
+}
+/** Keys that differ between revisions without being a drawing change (internal ids, DXF handles, import diagnostics). */
+const COMPARE_IGNORED_KEYS = new Set(['id', 'dxfHandle', 'importedZ']);
 function equal(a: unknown, b: unknown, tol: number): boolean {
   if (typeof a === 'number' && typeof b === 'number') return Number.isFinite(a) && Number.isFinite(b) && Math.abs(a-b) <= tol;
   if (Array.isArray(a) && Array.isArray(b)) return a.length === b.length && a.every((v,i) => equal(v,b[i],tol));
   if (a && b && typeof a === 'object' && typeof b === 'object') {
     const aa = a as Record<string, unknown>, bb = b as Record<string, unknown>;
-    const keys = new Set([...Object.keys(aa), ...Object.keys(bb)]); keys.delete('id');
+    const keys = new Set([...Object.keys(aa), ...Object.keys(bb)]);
+    for (const k of COMPARE_IGNORED_KEYS) keys.delete(k);
     return [...keys].every(k => equal(aa[k],bb[k],tol));
   }
   return a === b;
@@ -27,39 +47,150 @@ function compareSignature(ent: CadEntity, doc: CadDocument): unknown {
   }
   return { ...ent, __resolvedColor: resolvedColor };
 }
-export function compareDrawings(docA: CadDocument, docB: CadDocument, tol = 1e-6): DwgCompareResult {
+function bboxCenter(e: CadEntity, doc: CadDocument): Point2D | null {
+  const b = entityBBox(e, doc);
+  if (![b.minX, b.maxX, b.minY, b.maxY].every(Number.isFinite)) return null;
+  return { x: (b.minX + b.maxX) / 2, y: (b.minY + b.maxY) / 2 };
+}
+/** Pair removed/added objects that are identical apart from a pure translation. */
+/** Imported ATTRIB overrides carry absolute positions; move them with the insert so a moved block still matches. */
+function shiftAttributeOverrides(e: CadEntity, dx: number, dy: number): CadEntity {
+  if (e.type !== 'insert' || !e.attributeOverrides) return e;
+  const attributeOverrides: NonNullable<typeof e.attributeOverrides> = {};
+  for (const [tag, ov] of Object.entries(e.attributeOverrides)) {
+    attributeOverrides[tag] = ov.position ? { ...ov, position: { x: ov.position.x + dx, y: ov.position.y + dy } } : ov;
+  }
+  return { ...e, attributeOverrides };
+}
+function detectMovedPairs(onlyInA: CadEntity[], onlyInB: CadEntity[], docA: CadDocument, docB: CadDocument, tol: number): DwgCompareMovedPair[] {
+  // Bounded pairing keeps huge change sets responsive (moves are then reported as removed + added).
+  if (onlyInA.length * onlyInB.length > 250_000) return [];
+  const moved: DwgCompareMovedPair[] = [];
+  const usedB = new Set<number>();
+  const sigB = new Map<number, unknown>();
+  for (const a of onlyInA) {
+    const ca = a.type === 'insert' ? a.position : bboxCenter(a, docA);
+    if (!ca) continue;
+    for (let j = 0; j < onlyInB.length; j++) {
+      const b = onlyInB[j];
+      if (usedB.has(j) || b.type !== a.type || b.layer !== a.layer) continue;
+      if (a.type === 'insert' && b.type === 'insert' && a.blockName !== b.blockName) continue;
+      const cb = b.type === 'insert' ? b.position : bboxCenter(b, docB);
+      if (!cb) continue;
+      const dx = cb.x - ca.x, dy = cb.y - ca.y;
+      if (Math.hypot(dx, dy) <= tol) continue;
+      const shifted = shiftAttributeOverrides(translateEntity(a, dx, dy), dx, dy);
+      let sb = sigB.get(j);
+      if (sb === undefined) { sb = compareSignature(b, docB); sigB.set(j, sb); }
+      const scale = Math.max(1, Math.abs(cb.x), Math.abs(cb.y));
+      if (equal(compareSignature(shifted, docA), sb, Math.max(tol, scale * 1e-9))) {
+        usedB.add(j);
+        moved.push({ from: a, to: b, dx, dy });
+        break;
+      }
+    }
+  }
+  return moved;
+}
+/** True when two objects are the same drawing content (ignores internal ids and DXF handles). */
+export function entitiesEquivalent(a: CadEntity, docA: CadDocument, b: CadEntity, docB: CadDocument, tol = 1e-6): boolean {
+  return a.type === b.type && equal(compareSignature(a, docA), compareSignature(b, docB), tol);
+}
+export function compareDrawings(docA: CadDocument, docB: CadDocument, tol = 1e-6, opts: DwgCompareOptions = {}): DwgCompareResult {
   const used = new Set<number>(), onlyInA: CadEntity[] = [], unchanged: CadEntity[] = [];
-  const sigB = docB.entities.map((b) => compareSignature(b, docB));
-  for (const a of docA.entities) {
+  let skippedHidden = 0;
+  const entsA = opts.skipHiddenLayers ? docA.entities.filter((e) => isEntityVisible(e, docA) || (skippedHidden++, false)) : docA.entities;
+  const entsB = opts.skipHiddenLayers ? docB.entities.filter((e) => isEntityVisible(e, docB) || (skippedHidden++, false)) : docB.entities;
+  const sigB = entsB.map((b) => compareSignature(b, docB));
+  for (const a of entsA) {
     const sigA = compareSignature(a, docA);
     const i = sigB.findIndex((sb, j) => !used.has(j) && equal(sigA, sb, Math.max(0, tol)));
     if (i < 0) onlyInA.push(a);
     else { used.add(i); unchanged.push(a); }
   }
-  const onlyInB = docB.entities.filter((_,i) => !used.has(i));
-  const boxes = [...onlyInA.map(e => entityBBox(e,docA)), ...onlyInB.map(e => entityBBox(e,docB))].filter(b => [b.minX,b.maxX,b.minY,b.maxY].every(Number.isFinite)).map(b => ({...b}));
+  let onlyInB = entsB.filter((_,i) => !used.has(i));
+  let removed = onlyInA;
+  let moved: DwgCompareMovedPair[] | undefined;
+  if (opts.detectMoves) {
+    moved = detectMovedPairs(onlyInA, onlyInB, docA, docB, Math.max(tol, 1e-9));
+    const fromIds = new Set(moved.map((m) => m.from)), toIds = new Set(moved.map((m) => m.to));
+    removed = onlyInA.filter((e) => !fromIds.has(e));
+    onlyInB = onlyInB.filter((e) => !toIds.has(e));
+  }
+  const boxes = [
+    ...removed.map(e => entityBBox(e,docA)),
+    ...onlyInB.map(e => entityBBox(e,docB)),
+    ...(moved ?? []).flatMap((m) => [entityBBox(m.from, docA), entityBBox(m.to, docB)]),
+  ].filter(b => [b.minX,b.maxX,b.minY,b.maxY].every(Number.isFinite)).map(b => ({...b}));
   // Merge touching or overlapping change extents, including transitive overlaps.
   for (let i=0; i<boxes.length; i++) for (let j=i+1; j<boxes.length;) { const a=boxes[i], b=boxes[j]; if (a.minX<=b.maxX+tol && a.maxX+tol>=b.minX && a.minY<=b.maxY+tol && a.maxY+tol>=b.minY) { a.minX=Math.min(a.minX,b.minX); a.minY=Math.min(a.minY,b.minY); a.maxX=Math.max(a.maxX,b.maxX); a.maxY=Math.max(a.maxY,b.maxY); boxes.splice(j,1); i=-1; break; } else j++; }
   const revClouds=boxes.map(b => { const pad=Math.max((b.maxX-b.minX+b.maxY-b.minY)*0.05,1); return generateRevCloudVertices([{x:b.minX-pad,y:b.minY-pad},{x:b.maxX+pad,y:b.minY-pad},{x:b.maxX+pad,y:b.maxY+pad},{x:b.minX-pad,y:b.maxY+pad}], Math.max(pad,1)); });
-  return { onlyInA, onlyInB, unchanged, revClouds, summary: `${onlyInA.length} removed, ${onlyInB.length} added, ${unchanged.length} unchanged` };
+  const movedPart = moved ? `, ${moved.length} moved` : '';
+  const hiddenPart = opts.skipHiddenLayers && skippedHidden > 0 ? ` (${skippedHidden} on hidden layers ignored)` : '';
+  return {
+    onlyInA: removed,
+    onlyInB,
+    unchanged,
+    revClouds,
+    summary: `${removed.length} removed, ${onlyInB.length} added${movedPart}, ${unchanged.length} unchanged${hiddenPart}`,
+    ...(moved ? { moved } : {}),
+    ...(opts.skipHiddenLayers ? { skippedHidden } : {}),
+  };
 }
 export function importCompareEntities(targetDoc: CadDocument, entitiesToImport: readonly CadEntity[]): CadDocument { return {...targetDoc, entities:[...targetDoc.entities,...entitiesToImport.map(e=>({...structuredClone(e),id:createId()}))]}; }
-export interface CountItem { key: string; kind: 'block' | 'entityType'; count: number; entityIds: string[]; warning?: string }
-export function countDrawingObjects(doc: CadDocument): { items: CountItem[]; totalObjects: number; warnings: string[] } {
-  const map = new Map<string,CountItem>(), warnings: string[] = [];
-  const visibleEnts = doc.entities.filter((e) => isEntityVisible(e, doc));
-  for (const e of visibleEnts) { const kind=e.type==='insert'?'block':'entityType', key=e.type==='insert'?e.blockName:e.type, mapKey=kind+':'+key; let item=map.get(mapKey); if (!item) { item={key,kind,count:0,entityIds:[]}; map.set(mapKey,item); } item.count++; item.entityIds.push(e.id);
-    if (e.type==='insert') { const reasons:string[]=[]; if (!e.scaleX || !e.scaleY) reasons.push('zero-scale insert'); if (visibleEnts.some(o=>o!==e && o.type==='insert' && o.blockName===e.blockName && Math.hypot(o.position.x-e.position.x,o.position.y-e.position.y)<1e-6)) reasons.push('overlapping inserts'); if (reasons.length) { item.warning=reasons.join(', '); warnings.push(`${e.id}: ${item.warning}`); } }
-  } return {items:[...map.values()],totalObjects:visibleEnts.length,warnings};
+export interface CountItem { key: string; kind: 'block' | 'entityType'; count: number; entityIds: string[]; warning?: string; /** Plain-language name, e.g. "Line" or "Block STOL". */ label?: string }
+/** Inserts of the same block stacked on the exact same spot: `keepId` stays, `extraIds` are the copies on top. */
+export interface CountDuplicateGroup { blockName: string; position: Point2D; keepId: string; extraIds: string[] }
+const FRIENDLY_TYPE_NAMES: Record<string, string> = {
+  line: 'Line', polyline: 'Polyline', circle: 'Circle', arc: 'Arc', ellipse: 'Ellipse', spline: 'Spline', point: 'Point',
+  text: 'Text', mtext: 'Multiline text', arctext: 'Arc text', dimension: 'Dimension', leader: 'Leader', hatch: 'Hatch',
+  gradient: 'Gradient fill', table: 'Table', insert: 'Block', image: 'Image', xref: 'External reference', xline: 'Construction line',
+  ray: 'Ray', donut: 'Donut', solid: 'Solid fill', wipeout: 'Wipeout', region: 'Region', tolerance: 'Tolerance frame',
+};
+/** Plain-language object type name for reports, tables and dialogs ("polyline" → "Polyline"). */
+export function friendlyEntityTypeName(type: string): string {
+  return FRIENDLY_TYPE_NAMES[type] ?? (type ? type.charAt(0).toUpperCase() + type.slice(1) : 'Object');
 }
+export interface CountOptions { /** Count only these objects (noun-first selection). */ ids?: ReadonlySet<string> }
+export function countDrawingObjects(doc: CadDocument, opts: CountOptions = {}): { items: CountItem[]; totalObjects: number; warnings: string[]; duplicates: CountDuplicateGroup[] } {
+  const map = new Map<string,CountItem>(), warnings: string[] = [];
+  const visibleEnts = doc.entities.filter((e) => (!opts.ids || opts.ids.has(e.id)) && isEntityVisible(e, doc));
+  const stacks = new Map<string, CadEntity[]>();
+  for (const e of visibleEnts) {
+    const kind=e.type==='insert'?'block':'entityType', key=e.type==='insert'?e.blockName:e.type, mapKey=kind+':'+key;
+    let item=map.get(mapKey);
+    if (!item) { item={key,kind,count:0,entityIds:[],label:e.type==='insert'?`Block ${e.blockName}`:friendlyEntityTypeName(e.type)}; map.set(mapKey,item); }
+    item.count++; item.entityIds.push(e.id);
+    if (e.type==='insert') {
+      if (!e.scaleX || !e.scaleY) { item.warning = item.warning?.includes('zero scale') ? item.warning : [item.warning, 'zero scale'].filter(Boolean).join(', '); warnings.push(`Block ${e.blockName} at (${fmtNum(e.position.x)}, ${fmtNum(e.position.y)}) has zero scale and is invisible.`); }
+      const stackKey = `${e.blockName}|${Math.round(e.position.x*1e6)}|${Math.round(e.position.y*1e6)}`;
+      const list = stacks.get(stackKey); if (list) list.push(e); else stacks.set(stackKey, [e]);
+    }
+  }
+  const duplicates: CountDuplicateGroup[] = [];
+  for (const list of stacks.values()) {
+    if (list.length < 2) continue;
+    const first = list[0] as Extract<CadEntity, { type: 'insert' }>;
+    duplicates.push({ blockName: first.blockName, position: { ...first.position }, keepId: first.id, extraIds: list.slice(1).map((e) => e.id) });
+    const item = map.get('block:' + first.blockName);
+    if (item) item.warning = item.warning?.includes('stacked copies') ? item.warning : [item.warning, 'stacked copies'].filter(Boolean).join(', ');
+    warnings.push(`${list.length} × block ${first.blockName} lie exactly on top of each other at (${fmtNum(first.position.x)}, ${fmtNum(first.position.y)}) — probably an accidental copy.`);
+  }
+  return {items:[...map.values()],totalObjects:visibleEnts.length,warnings,duplicates};
+}
+function fmtNum(v: number): string { return Number.isFinite(v) ? String(Math.round(v * 100) / 100) : '?'; }
 function table(doc: CadDocument, position: Point2D, cells: string[][]): TableEntity { const cols=cells[0]?.length ?? 0, h=doc.settings.textHeight || 1; return {id:createId(),type:'table',layer:doc.currentLayer,color:'BYLAYER',linetype:'BYLAYER',lineweight:-1,ltscale:1,position:{...position},rows:cells.length,cols,colWidths:Array(cols).fill(h*10),rowHeights:Array(cells.length).fill(h*2),cells,textHeight:h}; }
-export function createCountTableEntity(doc: CadDocument, position: Point2D): TableEntity { return table(doc,position,[['Type','Name','Count'],...countDrawingObjects(doc).items.map(i=>[i.kind,i.key,String(i.count)])]); }
+export function createCountTableEntity(doc: CadDocument, position: Point2D, opts: CountOptions = {}): TableEntity { return table(doc,position,[['Item','Kind','Qty'],...countDrawingObjects(doc, opts).items.map(i=>[i.kind==='block'?i.key:(i.label ?? friendlyEntityTypeName(i.key)),i.kind==='block'?'Block':'Object',String(i.count)])]); }
 export interface DataExtractionRow { id:string; type:string; layer:string; color:string; length:number; area:number; blockName:string; text:string; x:number; y:number; attributes:string }
 const columns: (keyof DataExtractionRow)[]=['id','type','layer','color','length','area','blockName','text','x','y','attributes'];
 export function extractDrawingData(doc: CadDocument, filterTypes?: EntityType[]): DataExtractionRow[] { return doc.entities.filter(e=>!filterTypes || filterTypes.includes(e.type)).map(e=>{ const m=getEntityMetrics(e,doc), b=entityBBox(e,doc), p='position' in e ? e.position : 'center' in e ? e.center : 'p1' in e ? e.p1 : {x:b.minX,y:b.minY}; return {id:e.id,type:e.type,layer:e.layer,color:e.color,length:m.length ?? m.perimeter ?? 0,area:m.area ?? 0,blockName:e.type==='insert'?e.blockName:'',text:'text' in e?e.text:'',x:p.x,y:p.y,attributes:e.type==='insert'?JSON.stringify(e.attributes ?? {}):''}; }); }
 export function dataExtractionToCsv(rows: readonly DataExtractionRow[]): string { const quote=(v:unknown)=>{const s=String(v); return /[",\r\n]/.test(s)?`"${s.replace(/"/g,'""')}"`:s;}; return [columns.join(','),...rows.map(r=>columns.map(k=>quote(r[k])).join(','))].join('\r\n'); }
 export function dataExtractionToTable(rows: readonly DataExtractionRow[], doc: CadDocument, position: Point2D): TableEntity { return table(doc,position,[columns,...rows.map(r=>columns.map(k=>String(r[k])))]); }
-export function auditAndRecoverDocument(doc: CadDocument, fixErrors = false): {doc:CadDocument; errorsFound:number; errorsFixed:number; issues:string[]} {
+/**
+ * Check (and optionally repair) the drawing database. With `keepDegenerate`, objects that would be deleted
+ * (empty/zero-length geometry, inserts of missing blocks) are reported but kept, so the UI can ask first.
+ */
+export function auditAndRecoverDocument(doc: CadDocument, fixErrors = false, opts: { keepDegenerate?: boolean } = {}): {doc:CadDocument; errorsFound:number; errorsFixed:number; issues:string[]} {
   const result=structuredClone(doc), issues:string[]=[], ids=new Set<string>(); let fixed=0;
   const issue=(s:string, repair:()=>void)=>{issues.push(s); if(fixErrors){repair(); fixed++;}};
   if (!result.layers.some(l=>l.name==='0')) issue('Missing default layer 0',()=>result.layers.push(createDefaultLayers()[0]));
@@ -68,8 +199,8 @@ export function auditAndRecoverDocument(doc: CadDocument, fixErrors = false): {d
     if(!result.layers.some(l=>l.name===e.layer)) issue(`${e.id}: missing layer ${e.layer}`,()=>{e.layer='0';});
     const clean=(obj:unknown,path:string):void=>{ if(!obj || typeof obj!=='object') return; for(const [k,v] of Object.entries(obj)) { if(typeof v==='number'&&!Number.isFinite(v)) issue(`${e.id}: non-finite ${path}${k}`,()=>{(obj as Record<string,unknown>)[k]=0;}); else if(typeof v==='object') clean(v,`${path}${k}.`); } }; clean(e,'');
     if ((e.type==='circle'||e.type==='arc'||e.type==='arctext') && !(e.radius>0)) issue(`${e.id}: invalid radius`,()=>{e.radius=Math.max(Math.abs(e.radius),1e-6);});
-    let remove=false; if(e.type==='insert'&&!result.blocks[e.blockName]) issue(`${e.id}: missing block ${e.blockName}`,()=>{remove=true;});
-    if(e.type==='polyline'&&e.vertices.length<2 || e.type==='hatch'&&(!e.loops.length||e.loops.every(l=>l.length<3)) || e.type==='line'&&e.p1.x===e.p2.x&&e.p1.y===e.p2.y) issue(`${e.id}: empty or degenerate geometry`,()=>{remove=true;});
+    let remove=false; const drop=()=>{ if(opts.keepDegenerate) fixed--; else remove=true; }; if(e.type==='insert'&&!result.blocks[e.blockName]) issue(`${e.id}: missing block ${e.blockName}`,drop);
+    if(e.type==='polyline'&&e.vertices.length<2 || e.type==='hatch'&&(!e.loops.length||e.loops.every(l=>l.length<3)) || e.type==='line'&&e.p1.x===e.p2.x&&e.p1.y===e.p2.y) issue(`${e.id}: empty or degenerate geometry`,drop);
     if(!remove) kept.push(e);
   } if(fixErrors) result.entities=kept; return {doc:fixErrors?result:doc,errorsFound:issues.length,errorsFixed:fixed,issues};
 }

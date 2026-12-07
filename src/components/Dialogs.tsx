@@ -43,6 +43,7 @@ import { evaluateTableFormulas, HostHistoryState, parseCsvToTableData, UndoContr
 import type { InteractiveConstraintPickSpec } from '@parametric/index';
 import { computeTiledPdfGrid } from '@export/index';
 import { V3DialogName, V3Dialogs } from './V3Dialogs';
+import type { CompareSession } from './CompareResultsPanel';
 import type { StandardPartKind } from '@niche/index';
 import { FeedbackDialog } from './FeedbackDialog';
 
@@ -83,7 +84,7 @@ export type ActiveDialog =
 const V3_DIALOG_SET = new Set<string>([
   'parameters', 'constraints', 'scripting', 'compare', 'count', 'extract',
   'palettes', 'tolerance', 'styles', 'xref', 'trace', 'layouts',
-  'spell', 'aliases', 'field', 'attributes',
+  'spell', 'aliases', 'field', 'attributes', 'preflight',
 ]);
 
 interface DialogsProps {
@@ -161,6 +162,10 @@ interface DialogsProps {
   onUpdateUndoMeta?: (undoMeta: { undoGroupStarts?: number[]; undoMarks?: number[]; undoControl?: UndoControlMode; undoAuto?: boolean }) => void;
   onRegisterLispCommands: (cmds: Record<string, string>, nextEnv: Map<string, unknown>) => void;
   onSetCompareOverlay: (res: DwgCompareResult | null) => void;
+  onSetCompareSession?: (session: CompareSession | null) => void;
+  onStartPlaceTable?: (table: TableEntity, label: string) => void;
+  onZoomWindow?: (p1: Point2D, p2: Point2D) => void;
+  onStartDialogPick?: (dialog: 'extract' | 'count') => void;
   onDownloadBlob: (blob: Blob, filename: string) => void;
   onRunHostAction?: (action: string, overrideDoc?: CadDocument, keepDirty?: boolean) => void;
   onRunCommand?: (cmd: string) => void;
@@ -434,6 +439,10 @@ export const Dialogs: React.FC<DialogsProps> = (props) => {
             onUpdateUndoMeta={props.onUpdateUndoMeta}
             onRegisterLispCommands={props.onRegisterLispCommands}
             onSetCompareOverlay={props.onSetCompareOverlay}
+            onSetCompareSession={props.onSetCompareSession}
+            onStartPlaceTable={props.onStartPlaceTable}
+            onZoomWindow={props.onZoomWindow}
+            onStartDialogPick={props.onStartDialogPick}
             onDownloadBlob={props.onDownloadBlob}
             onRunHostAction={props.onRunHostAction}
             onEnterBedit={props.onEnterBedit}

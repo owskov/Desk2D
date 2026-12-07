@@ -1,9 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { DEG2RAD, Point2D } from '@geom/index';
 import {
-  compareResultToCsv,
   exportMultiLayoutPdf,
-  filterCompareResult,
   parseAutoCadPlotStyleFile,
   serializeCtbFile,
   serializeStbFile,
@@ -17,21 +15,14 @@ import {
   BlockDefinition,
   CadDocument,
   CadEntity,
-  compareDrawings,
-  countDrawingObjects,
-  createCountTableEntity,
   createId,
   createToleranceEntity,
-  dataExtractionToCsv,
-  dataExtractionToTable,
   DimensionalConstraintKind,
   DimStyle,
   DwgCompareResult,
-  extractDrawingData,
   GDT_SYMBOL_CHAR,
   GdtSymbol,
   GeometricConstraintKind,
-  importCompareEntities,
   isEntityLocked,
   isEntityVisible,
   LayoutConfig,
@@ -45,9 +36,9 @@ import {
   saveLayerState,
   spellCheckDocument,
   syncBlockAttributes,
+  TableEntity,
   TextStyle,
   ToleranceEntity,
-  TraceOverlay,
   updateInsertAttributes,
   upsertDimStyle,
   UserParameter,
@@ -67,6 +58,8 @@ import {
 } from '@parametric/index';
 import { evaluateFieldText, HostHistoryState, refreshDocumentFields, runAutoLisp, runCadScript, UndoControlMode } from '@scripting/index';
 import { SymbolLibraryBrowser } from './V4Dialogs';
+import { BomDialog, CompareDialog, CountDialog, PreflightDialog, TraceDialog } from './CompareDataDialogs';
+import type { CompareSession } from './CompareResultsPanel';
 import type { StandardPartKind } from '@niche/index';
 
 export type V3DialogName =
@@ -85,7 +78,8 @@ export type V3DialogName =
   | 'spell'
   | 'aliases'
   | 'field'
-  | 'attributes';
+  | 'attributes'
+  | 'preflight';
 
 export interface V3DialogsProps {
   dialog: V3DialogName;
@@ -117,6 +111,13 @@ export interface V3DialogsProps {
   onUpdateUndoMeta?: (undoMeta: { undoGroupStarts?: number[]; undoMarks?: number[]; undoControl?: UndoControlMode; undoAuto?: boolean }) => void;
   onRegisterLispCommands?: (cmds: Record<string, string>, nextEnv: Map<string, unknown>) => void;
   onSetCompareOverlay: (res: DwgCompareResult | null) => void;
+  /** Keep the finished DWG Compare run on the tab so its non-blocking result panel can show it. */
+  onSetCompareSession?: (session: CompareSession | null) => void;
+  /** Place a generated table (COUNT / BOM) on the canvas with ghost preview + OSNAP. */
+  onStartPlaceTable?: (table: TableEntity, label: string) => void;
+  onZoomWindow?: (p1: Point2D, p2: Point2D) => void;
+  /** Verb-first escape hatch: close the dialog, pick objects on the canvas, then reopen it. */
+  onStartDialogPick?: (dialog: 'extract' | 'count') => void;
   onDownloadBlob: (blob: Blob, filename: string) => void;
   onRunHostAction?: (action: string, overrideDoc?: CadDocument, keepDirty?: boolean) => void;
   onEnterBedit?: (blockName: string) => void;
@@ -142,14 +143,15 @@ export const V3Dialogs: React.FC<V3DialogsProps> = (props) => {
     case 'parameters': return <ParametersModal {...props} />;
     case 'constraints': return <ConstraintsModal {...props} />;
     case 'scripting': return <ScriptingModal {...props} />;
-    case 'compare': return <CompareModal {...props} />;
-    case 'count': return <CountModal {...props} />;
-    case 'extract': return <ExtractModal {...props} />;
+    case 'compare': return <CompareDialog {...props} />;
+    case 'count': return <CountDialog {...props} />;
+    case 'extract': return <BomDialog {...props} />;
     case 'palettes': return <PalettesModal {...props} />;
     case 'tolerance': return <ToleranceModal {...props} />;
     case 'styles': return <StylesModal {...props} />;
     case 'xref': return <XrefModal {...props} />;
-    case 'trace': return <TraceModal {...props} />;
+    case 'trace': return <TraceDialog {...props} />;
+    case 'preflight': return <PreflightDialog {...props} />;
     case 'layouts': return <LayoutsModal {...props} />;
     case 'spell': return <SpellModal {...props} />;
     case 'aliases': return <AliasesModal {...props} />;
@@ -776,247 +778,6 @@ const ScriptingModal: React.FC<V3DialogsProps> = ({ initialTab, doc, lispEnv, un
   );
 };
 
-const CompareModal: React.FC<V3DialogsProps> = ({ doc, otherDocs, onClose, onCommitDoc, onLog, onSetCompareOverlay }) => {
-  const [targetId, setTargetId] = useState(otherDocs[0]?.id ?? '');
-  const [res, setRes] = useState<DwgCompareResult | null>(null);
-  const [filterCat, setFilterCat] = useState<'all' | 'geometry' | 'dimensions' | 'text'>('all');
-
-  const applyFilter = (raw: DwgCompareResult, cat: 'all' | 'geometry' | 'dimensions' | 'text') => {
-    const filtered = filterCompareResult(raw, cat);
-    onSetCompareOverlay(filtered);
-  };
-
-  const runCompare = () => {
-    const target = otherDocs.find((d) => d.id === targetId);
-    if (!target) return;
-    const cmp = compareDrawings(doc, target);
-    setRes(cmp);
-    applyFilter(cmp, filterCat);
-    onLog([`DWGCOMPARE: ${cmp.summary}`]);
-  };
-
-  const shownRes = res ? filterCompareResult(res, filterCat) : null;
-
-  const downloadCompareCsv = () => {
-    if (!shownRes) return;
-    const csv = compareResultToCsv(shownRes);
-    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `${doc.name.replace(/\W+/g, '_')}_compare.csv`;
-    a.click();
-    URL.revokeObjectURL(url);
-    onLog(['DWGCOMPARE: Exported revision delta report CSV.']);
-  };
-
-  return (
-    <>
-      <div className="modal-header">
-        <h3>DWG Visual Revision Compare (COMPARE)</h3>
-        <button type="button" onClick={onClose} aria-label="Close dialog" title="Close (Esc)">✕</button>
-      </div>
-      <div className="modal-body grid-2">
-        {otherDocs.length === 0 ? (
-          <p className="span-2 prop-hint">Open a second drawing tab (.dwg, .dxf, or .f2d) to compare revisions side-by-side.</p>
-        ) : (
-          <>
-            <label className="span-2">
-              Compare "{doc.name}" against:
-              <select value={targetId} onChange={(e) => setTargetId(e.target.value)}>
-                {otherDocs.map((d) => (
-                  <option key={d.id} value={d.id}>{d.name} ({d.entities.length} objects)</option>
-                ))}
-              </select>
-            </label>
-            <div className="span-2 mini-row">
-              <button type="button" className="mini-btn accent" onClick={runCompare}>Run Visual Compare</button>
-              <button
-                type="button"
-                className="mini-btn"
-                onClick={() => {
-                  setRes(null);
-                  onSetCompareOverlay(null);
-                  onLog(['DWGCOMPARE: Cleared comparison overlay.']);
-                }}
-              >
-                Clear Overlay
-              </button>
-            </div>
-            {shownRes && res && (
-              <div className="span-2" style={{ background: 'var(--bg-chrome)', border: '1px solid var(--border)', padding: 10, borderRadius: 4, fontSize: 12 }}>
-                <div style={{ display: 'flex', gap: 6, marginBottom: 8, flexWrap: 'wrap' }}>
-                  {(['all', 'geometry', 'dimensions', 'text'] as const).map((cat) => (
-                    <button
-                      key={cat}
-                      type="button"
-                      className={`mini-btn ${filterCat === cat ? 'accent' : ''}`}
-                      onClick={() => {
-                        setFilterCat(cat);
-                        applyFilter(res, cat);
-                      }}
-                    >
-                      {cat.toUpperCase()}
-                    </button>
-                  ))}
-                  <button type="button" className="mini-btn" onClick={downloadCompareCsv}>
-                    Export CSV
-                  </button>
-                </div>
-                <div style={{ color: 'var(--red)' }}>Only in Current (Red): <strong>{shownRes.onlyInA.length}</strong></div>
-                <div style={{ color: 'var(--green)' }}>Only in Compared (Green): <strong>{shownRes.onlyInB.length}</strong></div>
-                <div style={{ color: 'var(--text-muted)' }}>Unchanged (Gray): <strong>{shownRes.unchanged.length}</strong> · RevClouds: <strong>{shownRes.revClouds.length}</strong></div>
-                {shownRes.onlyInB.length > 0 && (
-                  <button
-                    type="button"
-                    className="btn-primary"
-                    style={{ marginTop: 8 }}
-                    onClick={() => {
-                      onCommitDoc((d) => importCompareEntities(d, shownRes.onlyInB), true);
-                      onSetCompareOverlay(null);
-                      onLog([`DWGCOMPARE: Imported ${shownRes.onlyInB.length} new object(s) from compared revision.`]);
-                      onClose();
-                    }}
-                  >
-                    Import {shownRes.onlyInB.length} New Object(s)
-                  </button>
-                )}
-              </div>
-            )}
-          </>
-        )}
-      </div>
-      <div className="modal-footer">
-        <button type="button" className="btn-secondary" onClick={onClose}>Close</button>
-      </div>
-    </>
-  );
-};
-
-const CountModal: React.FC<V3DialogsProps> = ({ doc, cursorWorld, onClose, onCommitDoc, onLog, onSelectIds }) => {
-  const report = useMemo(() => countDrawingObjects(doc), [doc]);
-  return (
-    <>
-      <div className="modal-header">
-        <h3>Automated Block & Object Counter (COUNT)</h3>
-        <button type="button" onClick={onClose} aria-label="Close dialog" title="Close (Esc)">✕</button>
-      </div>
-      <div className="modal-body">
-        <p className="prop-hint">Total visible objects: <strong>{report.totalObjects}</strong></p>
-        {report.warnings.length > 0 && (
-          <div style={{ background: 'rgba(251,191,36,0.12)', border: '1px solid #f59e0b', padding: 6, borderRadius: 4, fontSize: 11, marginBottom: 8 }}>
-            {report.warnings.map((w, i) => <div key={i}>⚠ {w}</div>)}
-          </div>
-        )}
-        <div style={{ maxHeight: 240, overflowY: 'auto' }}>
-          <table className="help-table">
-            <thead><tr><th>Name</th><th>Kind</th><th>Count</th><th /></tr></thead>
-            <tbody>
-              {report.items.map((it) => (
-                <tr key={`${it.kind}:${it.key}`}>
-                  <td><strong>{it.key}</strong></td>
-                  <td>{it.kind}</td>
-                  <td>{it.count}</td>
-                  <td>
-                    <button
-                      type="button"
-                      className="mini-btn"
-                      onClick={() => {
-                        onSelectIds(new Set(it.entityIds));
-                        onLog([`COUNT: Selected ${it.count} "${it.key}" object(s).`]);
-                        onClose();
-                      }}
-                    >
-                      Select
-                    </button>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      </div>
-      <div className="modal-footer">
-        <button
-          type="button"
-          className="btn-secondary"
-          onClick={() => {
-            const place = { x: Math.round(doc.camera.x), y: Math.round(doc.camera.y) };
-            const tbl = createCountTableEntity(doc, place);
-            onCommitDoc((d) => ({ ...d, entities: [...d.entities, tbl] }), true);
-            onLog([`COUNT: Inserted Count Summary Table at (${place.x}, ${place.y}).`]);
-            onClose();
-          }}
-        >
-          Insert Count Table
-        </button>
-        <button type="button" className="btn-primary" onClick={onClose}>Close</button>
-      </div>
-    </>
-  );
-};
-
-const ExtractModal: React.FC<V3DialogsProps> = ({ doc, cursorWorld, onClose, onCommitDoc, onLog, onDownloadBlob }) => {
-  const rows = useMemo(() => extractDrawingData(doc), [doc]);
-  return (
-    <>
-      <div className="modal-header">
-        <h3>Data Extraction & BOM Export (DATAEXTRACTION)</h3>
-        <button type="button" onClick={onClose} aria-label="Close dialog" title="Close (Esc)">✕</button>
-      </div>
-      <div className="modal-body">
-        <p className="prop-hint">Extracted <strong>{rows.length}</strong> object rows with length, area, layer, block & attribute properties.</p>
-        <div style={{ maxHeight: 240, overflowY: 'auto' }}>
-          <table className="help-table">
-            <thead><tr><th>Type</th><th>Layer</th><th>Length</th><th>Area</th><th>Block / Text</th></tr></thead>
-            <tbody>
-              {rows.slice(0, 60).map((r) => (
-                <tr key={r.id}>
-                  <td><code>{r.type}</code></td>
-                  <td>{r.layer}</td>
-                  <td>{r.length > 0 ? r.length.toFixed(1) : '—'}</td>
-                  <td>{r.area > 0 ? r.area.toFixed(1) : '—'}</td>
-                  <td>{r.blockName || r.text || '—'}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      </div>
-      <div className="modal-footer">
-        <button
-          type="button"
-          className="btn-secondary"
-          onClick={() => {
-            const csv = dataExtractionToCsv(rows);
-            onDownloadBlob(new Blob([csv], { type: 'text/csv;charset=utf-8' }), `${doc.name}_bom.csv`);
-            onLog([`DATAEXTRACTION: Exported ${rows.length} rows to "${doc.name}_bom.csv".`]);
-          }}
-        >
-          Download CSV
-        </button>
-        <button
-          type="button"
-          className="btn-primary"
-          onClick={() => {
-            const maxRows = 200;
-            const slice = rows.slice(0, maxRows);
-            const place = { x: Math.round(doc.camera.x), y: Math.round(doc.camera.y) };
-            const tbl = dataExtractionToTable(slice, doc, place);
-            onCommitDoc((d) => ({ ...d, entities: [...d.entities, tbl] }), true);
-            onLog([
-              `DATAEXTRACTION: Placed BOM Table (${slice.length} of ${rows.length} rows${rows.length > maxRows ? ` — capped at ${maxRows}, use CSV for full export` : ''}) at (${place.x}, ${place.y}).`,
-            ]);
-            onClose();
-          }}
-        >
-          Insert BOM Table ({Math.min(rows.length, 200)} rows)
-        </button>
-      </div>
-    </>
-  );
-};
-
 const PalettesModal: React.FC<V3DialogsProps> = ({
   doc,
   onClose,
@@ -1624,105 +1385,6 @@ const XrefModal: React.FC<V3DialogsProps> = ({ doc, onClose, onCommitDoc, onLog,
               </div>
             ) : null,
           )
-        )}
-      </div>
-      <div className="modal-footer">
-        <button type="button" className="btn-secondary" onClick={onClose}>Close</button>
-      </div>
-    </>
-  );
-};
-
-const TraceModal: React.FC<V3DialogsProps> = ({ doc, onClose, onCommitDoc, onLog }) => {
-  const [name, setName] = useState(`Review_${(doc.traces?.length ?? 0) + 1}`);
-  const traces = doc.traces ?? [];
-  return (
-    <>
-      <div className="modal-header">
-        <h3>Non-Destructive Review Traces (TRACE)</h3>
-        <button type="button" onClick={onClose} aria-label="Close dialog" title="Close (Esc)">✕</button>
-      </div>
-      <div className="modal-body">
-        <div style={{ display: 'flex', gap: 6, marginBottom: 8 }}>
-          <input type="text" style={{ flex: 1 }} value={name} onChange={(e) => setName(e.target.value)} />
-          <button
-            type="button"
-            className="btn-primary"
-            onClick={() => {
-              // Strictly non-destructive: NEVER remove or move base-drawing entities into a Trace!
-              const tr: TraceOverlay = {
-                id: createId('trace'),
-                name: name.trim() || 'Review Trace',
-                author: 'Reviewer',
-                createdAt: new Date().toISOString(),
-                visible: true,
-                entities: [],
-              };
-              onCommitDoc(
-                (d) => ({
-                  ...d,
-                  traces: [...(d.traces ?? []), tr],
-                  activeTraceId: tr.id,
-                }),
-                true,
-              );
-              setName(`Review_${traces.length + 2}`);
-              onLog([`TRACE: Activated non-destructive review layer "${tr.name}". New drawing objects now route to this Trace without altering the base drawing until you click Exit Trace.`]);
-            }}
-          >
-            + New & Activate
-          </button>
-        </div>
-        {traces.length === 0 ? (
-          <p className="prop-hint">No review traces yet. Create an active Trace to draw non-destructive review markups without altering the base drawing.</p>
-        ) : (
-          traces.map((tr) => {
-            const isActive = doc.activeTraceId === tr.id;
-            return (
-              <div key={tr.id} className="layer-card" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 4 }}>
-                <span><strong>{tr.name}</strong> ({tr.entities.length} markups){isActive ? ' · ACTIVE' : ''}</span>
-                <div style={{ display: 'flex', gap: 4 }}>
-                  <button
-                    type="button"
-                    className={`mini-btn ${isActive ? 'accent' : ''}`}
-                    onClick={() =>
-                      onCommitDoc((d) => ({ ...d, activeTraceId: isActive ? null : tr.id }), false)
-                    }
-                  >
-                    {isActive ? 'Exit Trace' : 'Draw On'}
-                  </button>
-                  <button
-                    type="button"
-                    className={`mini-btn ${tr.visible ? 'accent' : ''}`}
-                    onClick={() =>
-                      onCommitDoc((d) => ({
-                        ...d,
-                        traces: (d.traces ?? []).map((t) => (t.id === tr.id ? { ...t, visible: !t.visible } : t)),
-                      }), false)
-                    }
-                  >
-                    {tr.visible ? 'Visible' : 'Hidden'}
-                  </button>
-                  <button
-                    type="button"
-                    className="mini-btn"
-                    onClick={() =>
-                      onCommitDoc(
-                        (d) => ({
-                          ...d,
-                          activeTraceId: d.activeTraceId === tr.id ? null : d.activeTraceId,
-                          traces: (d.traces ?? []).filter((t) => t.id !== tr.id),
-                        }),
-                        true,
-                      )
-                    }
-                  >
-                    ×
-                  </button>
-                </div>
-              </div>
-            );
-          })
         )}
       </div>
       <div className="modal-footer">

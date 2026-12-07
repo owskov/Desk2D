@@ -100,6 +100,8 @@ interface CadCanvasProps {
   compareOverlay?: DwgCompareResult | null;
   activeBeditBlock?: string | null;
   activeTraceName?: string | null;
+  /** Non-blocking floating panels rendered over the viewport (e.g. the DWG Compare result card). */
+  overlayPanels?: React.ReactNode;
   cancelToken?: number;
   zoomSignal?: { id: number; kind: 'extents' | 'window'; p1?: Point2D; p2?: Point2D } | null;
   onActiveZoomChange?: (zoom: number) => void;
@@ -149,6 +151,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
   compareOverlay,
   activeBeditBlock,
   activeTraceName,
+  overlayPanels,
   cancelToken,
   zoomSignal,
   onActiveZoomChange,
@@ -2041,6 +2044,11 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
 
       {/* Stacked Canvas Banners (BEDIT / TRACE / Active Command / Paper Space) — shifts to bottom-center in split VPORTS so VP1/VP2 badges are never covered! */}
       <div
+        // Banner buttons (Exit Trace, BSAVE, Cancel, Plot…) must never click through to the drawing below:
+        // without this the mousedown reaches the viewport and starts a selection window that follows the mouse.
+        onMouseDown={(e) => e.stopPropagation()}
+        onDoubleClick={(e) => e.stopPropagation()}
+        data-testid="canvas-banner-stack"
         className={`canvas-banner-stack${
           doc.activeSpace === 'model' && doc.tiledVports && doc.tiledVports !== 'single' ? ' split-vports' : ''
         }`}
@@ -2057,8 +2065,8 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
         {activeTraceName && doc.activeSpace === 'model' && (
           <div className="canvas-command-banner paper-banner" style={{ borderColor: '#06b6d4' }}>
             <span className="cmd-badge" style={{ background: '#06b6d4' }}>TRACE</span>
-            <span>Markup Layer "{activeTraceName}" Active (new entities go to Trace)</span>
-            <button type="button" className="mini-btn" onClick={onExitTrace}>Exit Trace</button>
+            <span>Drawing on review layer "{activeTraceName}" — the drawing itself is not changed</span>
+            <button type="button" className="mini-btn" data-testid="trace-exit-btn" onClick={onExitTrace}>Exit Trace</button>
           </div>
         )}
 
@@ -2553,6 +2561,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
           )}
         </div>
       )}
+      {overlayPanels}
     </div>
   );
 };
