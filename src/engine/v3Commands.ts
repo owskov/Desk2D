@@ -1651,15 +1651,17 @@ export function tryStartV3Command(
       const plan = planAudit(doc);
       const readable = (items: { text: string }[]) => items.slice(0, 6).map((i) => `  • ${i.text}`);
       const more = (n: number) => (n > 6 ? [`  … and ${n - 6} more`] : []);
-      const found = plan.repairs.length + plan.deletions.length + (plan.locked?.length ?? 0);
+      const deletionCount = plan.deletions.length;
+      const lockedCount = plan.locked?.length ?? 0;
+      const found = plan.repairs.length + deletionCount + lockedCount;
       const logs = [
-        `AUDIT: Checked ${doc.entities.length} objects — ${found} error(s) found, ${plan.repairsApplied} repaired.`,
+        `AUDIT: Checked ${doc.entities.length} ${doc.entities.length === 1 ? 'object' : 'objects'}. Found ${found} ${found === 1 ? 'error' : 'errors'}, repaired ${plan.repairsApplied}.`,
         ...readable(plan.repairs),
         ...more(plan.repairs.length),
-        ...((plan.locked?.length ?? 0) > 0 ? [`AUDIT: ${plan.locked!.length} broken object(s) are on locked layers and are not deleted — unlock the layer and run AUDIT again.`] : []),
+        ...(lockedCount > 0 ? [`AUDIT: Kept ${lockedCount} broken ${lockedCount === 1 ? 'object' : 'objects'} on locked layers. Unlock the layers and run AUDIT again.`] : []),
       ];
       const repaired = plan.repairsApplied > 0;
-      if (plan.deletions.length === 0) {
+      if (deletionCount === 0) {
         return {
           nextState: null,
           executed: true,
@@ -1674,7 +1676,7 @@ export function tryStartV3Command(
           step: 0,
           mode: 'CONFIRM_DELETE',
           entityIds: plan.deletions.map((i) => i.entityId).filter((v): v is string => Boolean(v)),
-          prompt: `AUDIT: ${plan.deletions.length} object(s) cannot be drawn and should be deleted. [Show/Delete/Keep] <Show>:`,
+          prompt: `AUDIT: ${deletionCount} ${deletionCount === 1 ? 'object cannot' : 'objects cannot'} be drawn. [Show/Delete/Keep] <Show>:`,
           options: [
             { label: 'Show', keyword: 'SHOW' },
             { label: 'Delete', keyword: 'DELETE' },
@@ -1687,7 +1689,7 @@ export function tryStartV3Command(
         pushUndo: repaired,
         logs: [
           ...logs,
-          `AUDIT: These ${plan.deletions.length} object(s) would be deleted:`,
+          `AUDIT: Delete would remove ${deletionCount === 1 ? 'this object' : `these ${deletionCount} objects`}:`,
           ...readable(plan.deletions),
           ...(plan.deletions.length > 6 ? [`  … and ${plan.deletions.length - 6} more — choose Show to select all ${plan.deletions.length} on the canvas before deciding.`] : []),
         ],

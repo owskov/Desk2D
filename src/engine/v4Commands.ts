@@ -471,7 +471,7 @@ export function tryStartV4Command(
     case 'SHAREVIEWER':
       return { nextState: null, exportAction: 'shareViewer', logs: ['SHAREVIEWER: Exporting standalone offline HTML redline review viewer...'] };
     case 'IMPORTREDLINES':
-      return { nextState: null, exportAction: 'importRedlines', logs: ['IMPORTREDLINES: Choose client redlines .json file to import into TRACE overlay...'] };
+      return { nextState: null, exportAction: 'importRedlines', logs: ['IMPORTREDLINES: Choose the .json file your reviewer saved.'] };
 
     // --- FR-032: 2-Point Calibration & Curve Simplification ---
     case 'CALIBRATE':
