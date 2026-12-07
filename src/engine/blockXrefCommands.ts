@@ -114,7 +114,6 @@ function spaceEntities(doc: CadDocument): readonly CadEntity[] {
   return doc.layouts?.find((l) => l.id === doc.activeSpace)?.paperEntities ?? [];
 }
 
-/** Topmost visible entity whose bounding box contains `pt` (so clicking INSIDE a block/xref picks it). */
 /**
  * The block copy a plain click on a layout sheet selects (paper millimetres): the smallest visible block that
  * contains the point, else one just outside its edge. Lets a title block be selected first, then ATTEDIT / WBLOCK.
@@ -125,6 +124,7 @@ export function pickPaperBlockAt(doc: CadDocument, pt: Point2D, pickTol: number)
   return hit && hit.type === 'insert' ? hit : undefined;
 }
 
+/** Topmost visible entity whose bounding box contains `pt` (so clicking INSIDE a block/xref picks it). */
 function pickContaining(
   doc: CadDocument,
   pt: Point2D,
@@ -522,7 +522,7 @@ export function tryHandleBlockXrefPoint(
       const blk = Object.prototype.hasOwnProperty.call(doc.blocks, gripBlockName) ? doc.blocks[gripBlockName] : undefined;
       const ref = clicked;
       if (!blk || !ref) return { nextState: null, logs: ['DYNBLOCKEDITOR: The block (or its copy) no longer exists.'] };
-      const local = unstretchLocal(worldToBlockLocal(ref, blk, pt), blk, ref);
+      const local = gripLocal(doc, blk, ref, payload.param, pt);
       const position = { x: round4(local.x), y: round4(local.y) };
       const prop =
         payload.param.kind === 'rotate'
@@ -539,8 +539,9 @@ export function tryHandleBlockXrefPoint(
           ? { tag: payload.linkTag, prop: prop as 'stretchX' | 'stretchY' | 'extraRotation' | 'visibilityState', ...(baseValue !== undefined ? { baseValue } : {}) }
           : undefined;
       const blockName = gripBlockName;
-      const param = { ...payload.param, position };
-      const replaced = sameAxisStretch(blk.dynamicParams, payload.param);
+      // A stretch grip always records its axis, so it can never be mistaken for the other axis later.
+      const param = { ...payload.param, ...(payload.param.kind === 'stretch' ? { axis: payload.param.axis === 'y' ? ('y' as const) : ('x' as const) } : {}), position };
+      const replaced = sameAxisStretch(blk, payload.param);
       return {
         nextState: null,
         docPatch: (d) => addDynamicBlockParam(removeDynamicParams(d, blockName, replaced), blockName, param, link),
@@ -779,9 +780,10 @@ function computeGripPreview(
   param: Omit<DynamicBlockParam, 'id' | 'position'>,
   cursor: Point2D,
 ): CommandPreview {
-  const local = unstretchLocal(worldToBlockLocal(ref, blk, cursor), blk, ref);
+  const local = gripLocal(doc, blk, ref, param, cursor);
   const trialParam: DynamicBlockParam = { ...param, id: '__preview__', position: local };
-  const otherParams = (blk.dynamicParams ?? []).filter((p) => !(p.kind === 'stretch' && param.kind === 'stretch' && (p.axis ?? 'x') === (param.axis ?? 'x')));
+  const replaced = new Set(sameAxisStretch(blk, param));
+  const otherParams = (blk.dynamicParams ?? []).filter((p) => !replaced.has(p.id));
   const trialDoc: CadDocument = {
     ...doc,
     blocks: { ...doc.blocks, [blk.name]: { ...blk, dynamicParams: [...otherParams, trialParam] } },
@@ -842,16 +844,54 @@ function unstretchLocal(local: Point2D, blk: NonNullable<CadDocument['blocks'][s
   const out = { x: local.x, y: local.y };
   for (const p of blk.dynamicParams ?? []) {
     if (p.kind !== 'stretch') continue;
-    if ((p.axis ?? 'x') === 'x' && dyn.stretchX && out.x > p.position.x) out.x = Math.max(p.position.x, out.x - dyn.stretchX);
-    if (p.axis === 'y' && dyn.stretchY && out.y > p.position.y) out.y = Math.max(p.position.y, out.y - dyn.stretchY);
+    const axis = stretchAxisOf(p, blk);
+    if (axis === 'x' && dyn.stretchX && out.x > p.position.x) out.x = Math.max(p.position.x, out.x - dyn.stretchX);
+    if (axis === 'y' && dyn.stretchY && out.y > p.position.y) out.y = Math.max(p.position.y, out.y - dyn.stretchY);
   }
   return out;
 }
 
 /** A block has one stretch per axis: placing a new one replaces the old (the preview shows exactly that). */
-function sameAxisStretch(params: readonly DynamicBlockParam[] | undefined, param: Omit<DynamicBlockParam, 'id' | 'position'>): string[] {
+function sameAxisStretch(blk: NonNullable<CadDocument['blocks'][string]>, param: Omit<DynamicBlockParam, 'id' | 'position'>): string[] {
   if (param.kind !== 'stretch') return [];
-  return (params ?? []).filter((p) => p.kind === 'stretch' && (p.axis ?? 'x') === (param.axis ?? 'x')).map((p) => p.id);
+  const want = param.axis === 'y' ? 'y' : 'x';
+  return (blk.dynamicParams ?? []).filter((p) => p.kind === 'stretch' && stretchAxisOf(p, blk) === want).map((p) => p.id);
+}
+
+/**
+ * The axis a stretch grip acts on — the same rule the geometry engine uses (entityOps resolveStretchThresholds):
+ * an explicit axis, else whichever offset from the base point is larger (ties → horizontal).
+ */
+function stretchAxisOf(p: Pick<DynamicBlockParam, 'axis' | 'position'>, blk: NonNullable<CadDocument['blocks'][string]>): 'x' | 'y' {
+  if (p.axis === 'x' || p.axis === 'y') return p.axis;
+  return Math.abs(p.position.y - blk.basePoint.y) > Math.abs(p.position.x - blk.basePoint.x) ? 'y' : 'x';
+}
+
+/**
+ * Where a grip goes in the block's own coordinates for a click at `world`. A stretch grip is kept on the
+ * block's geometry along its axis: a click just past the edge (pick tolerance) puts it ON the edge, so the
+ * edge really moves (a grip beyond the geometry would stretch nothing).
+ */
+function gripLocal(
+  doc: CadDocument,
+  blk: NonNullable<CadDocument['blocks'][string]>,
+  ref: InsertEntity,
+  param: Omit<DynamicBlockParam, 'id' | 'position'>,
+  world: Point2D,
+): Point2D {
+  const local = unstretchLocal(worldToBlockLocal(ref, blk, world), blk, ref);
+  if (param.kind !== 'stretch') return local;
+  const axisY = param.axis === 'y';
+  let min = Infinity;
+  let max = -Infinity;
+  for (const e of blk.entities) {
+    const bb = entityBBox(e, doc);
+    if (!isBBoxValid(bb)) continue;
+    min = Math.min(min, axisY ? bb.minY : bb.minX);
+    max = Math.max(max, axisY ? bb.maxY : bb.maxX);
+  }
+  if (!Number.isFinite(min) || !Number.isFinite(max)) return local;
+  return axisY ? { x: local.x, y: Math.min(max, Math.max(min, local.y)) } : { x: Math.min(max, Math.max(min, local.x)), y: local.y };
 }
 
 function removeDynamicParams(doc: CadDocument, blockName: string, ids: readonly string[]): CadDocument {

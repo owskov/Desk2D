@@ -4335,7 +4335,12 @@ export const App: React.FC = () => {
   }, [closeConfirmState, dialog, activeCommand, suspendedStack, selectedIds.size, cliHistoryExpanded, setSelectedIds, appendLogs]);
 
   const handleEraseSelected = useCallback(() => {
-    if (activeCommand || doc.activeSpace !== 'model' || selectedIds.size === 0) return;
+    if (activeCommand || selectedIds.size === 0) return;
+    if (doc.activeSpace !== 'model') {
+      // No silent dead end: objects on a layout sheet are not erased here yet.
+      appendLogs(['ERASE: Erasing objects on a layout sheet is not supported yet — edit the drawing in the Model tab.']);
+      return;
+    }
     if (doc.activeTraceId) {
       appendLogs(['TRACE mode active: base drawing is protected (read-only). Exit Trace to erase base geometry.']);
       return;

@@ -248,6 +248,30 @@ describe('advanced_blocks_xref — attributes without extra clicks', () => {
 });
 
 describe('advanced_blocks_xref — dynamic grips placed with the mouse', () => {
+  it('a stretch grip clicked just past the edge (pick tolerance) lands ON the edge, so the edge really moves', () => {
+    const { doc } = makeOffice();
+    const st = createDynGripPlaceState('SKRIVEBORD', 't1', { name: 'Bredde', kind: 'stretch', axis: 'x' });
+    const next = apply(doc, handleCommandPoint(st, { x: 1603, y: 400 }, doc, 5));
+    const p = next.blocks.SKRIVEBORD.dynamicParams![0];
+    expect(p.position).toEqual({ x: 1600, y: 400 });
+    expect(p.axis).toBe('x');
+  });
+
+  it('a new width grip never replaces an older depth grip that has no explicit axis', () => {
+    const { doc } = makeOffice();
+    // Older file: a stretch grip at (0, 800) with no axis — the geometry engine treats it as vertical.
+    doc.blocks.SKRIVEBORD.dynamicParams = [{ id: 'old-y', kind: 'stretch', name: 'Dybde', position: { x: 0, y: 800 } }];
+    const st = createDynGripPlaceState('SKRIVEBORD', 't1', { name: 'Bredde', kind: 'stretch', axis: 'x' });
+    const next = apply(doc, handleCommandPoint(st, { x: 1600, y: 400 }, doc, 1));
+    const params = next.blocks.SKRIVEBORD.dynamicParams!;
+    expect(params.map((q) => q.id)).toContain('old-y');
+    expect(params).toHaveLength(2);
+    // A new depth grip does replace it (same axis).
+    const stY = createDynGripPlaceState('SKRIVEBORD', 't1', { name: 'Dybde2', kind: 'stretch', axis: 'y' });
+    const next2 = apply(next, handleCommandPoint(stY, { x: 800, y: 800 }, next, 1));
+    expect(next2.blocks.SKRIVEBORD.dynamicParams!.map((q) => q.id)).not.toContain('old-y');
+  });
+
   it('adds a stretch grip at the clicked block point, with a preview of what moves and a linked field', () => {
     const { doc } = makeOffice();
     doc.blocks.SKRIVEBORD.attDefs!.push({ tag: 'BREDDE', prompt: 'Bredde', defaultValue: '1600', position: { x: 0, y: -150 }, height: 120 });

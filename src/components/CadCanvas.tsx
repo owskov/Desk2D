@@ -260,7 +260,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
 
   // Refs for smooth drag interactions & proportional resize scaling
   const panState = useRef<{ paneIdx: number; startScreen: Point2D; startCam: CameraState } | null>(null);
-  const paperPanState = useRef<{ startScreen: Point2D; startPanX: number; startPanY: number; selectOnClick?: boolean } | null>(null);
+  const paperPanState = useRef<{ startScreen: Point2D; startPanX: number; startPanY: number; selectOnClick?: boolean; moved?: boolean } | null>(null);
   const trackedPoints = useRef<Point2D[]>([]);
   const hoveredLineRef = useRef<LineEntity | null>(null);
   const lastMiddleClickTime = useRef<number>(0);
@@ -1124,6 +1124,8 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
 
     if (doc.activeSpace !== 'model') {
       if (paperPanState.current) {
+        // Once the pointer has travelled, this is a pan — even if it comes back to where it started.
+        if (Math.hypot(sp.x - paperPanState.current.startScreen.x, sp.y - paperPanState.current.startScreen.y) >= 4) paperPanState.current.moved = true;
         setPaperView((prev) => ({
           ...prev,
           panX: paperPanState.current!.startPanX + (sp.x - paperPanState.current!.startScreen.x),
@@ -1602,7 +1604,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
       paperPanState.current = null;
       const sp = getLocalScreenPt(e);
       const layout = doc.layouts?.find((l) => l.id === doc.activeSpace);
-      if (st.selectOnClick && e.button === 0 && layout && Math.hypot(sp.x - st.startScreen.x, sp.y - st.startScreen.y) < 4) {
+      if (st.selectOnClick && !st.moved && e.button === 0 && layout && Math.hypot(sp.x - st.startScreen.x, sp.y - st.startScreen.y) < 4) {
         const pl = paperSheetPlacement(size.width, size.height, layout, paperView);
         const mm = { x: (sp.x - pl.sx) / pl.pxPerMm, y: (pl.sy + pl.sheetH - sp.y) / pl.pxPerMm };
         const hit = pickPaperBlockAt(doc, mm, 6 / pl.pxPerMm);

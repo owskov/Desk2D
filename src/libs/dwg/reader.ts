@@ -1853,7 +1853,16 @@ function applyDesk2dBlockMetadata(doc: CadDocument, metaMap: Map<string, Record<
         const ov = v.layerOverrides;
         const ovOk =
           ov !== null && typeof ov === 'object' && !Array.isArray(ov) &&
-          Object.entries(ov).every(([k, o]) => k !== '__proto__' && k !== 'constructor' && k !== 'prototype' && o !== null && typeof o === 'object' && !Array.isArray(o));
+          Object.entries(ov).every(([k, o]) => {
+            if (k === '__proto__' || k === 'constructor' || k === 'prototype' || o === null || typeof o !== 'object' || Array.isArray(o)) return false;
+            const r = o as Record<string, unknown>;
+            return (
+              (r.color === undefined || typeof r.color === 'string') &&
+              (r.linetype === undefined || typeof r.linetype === 'string') &&
+              (r.lineweight === undefined || num(r.lineweight)) &&
+              (r.visible === undefined || typeof r.visible === 'boolean')
+            );
+          });
         const { clipPolygon: _c, layerOverrides: _l, ...rest } = v;
         return {
           ...rest,
