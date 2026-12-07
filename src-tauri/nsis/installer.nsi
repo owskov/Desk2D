@@ -3,7 +3,8 @@
 ; Copyright (c) 2017 - Present Tauri Apps Contributors -- MIT License (full notice in src-tauri/nsis/LICENSE-TAURI-MIT.txt)
 ; Desk2D customizations:
 ;   1. Desk2DPageReinstall skips PageReinstall/PageLeaveReinstall during in-app /UPDATE runs so msiexec is unreachable.
-;   2. Main executable extraction uses AllowSkipFiles off + IfErrors Abort so Ignore can never leave Desk2D without desk2d.exe.
+;   2. Under /UPDATE, skips CheckIfAppIsRunning (no RmForceShutdown), extracts to desk2d.exe.new with AllowSkipFiles off, and atomically swaps via ReplaceFileW.
+;   3. Cleans up updater backup/staging files (.preupdate, .new, .desk2d-update.lock) on uninstall.
 Target {{installer_target}}
 Unicode {{unicode}}
 ManifestDPIAware true
@@ -420,15 +421,28 @@ Section Install
     !insertmacro NSIS_HOOK_PREINSTALL
   !endif
 
-  !insertmacro CheckIfAppIsRunning "$INSTDIR\${MAINBINARYNAME}.exe" "${PRODUCTNAME}"
+  ${If} $UpdateMode = 1
+    ; Under in-app /UPDATE, NEVER call CheckIfAppIsRunning (which invokes RmForceShutdown).
+    ; Instead, extract the complete new binary to desk2d.exe.new while the working desk2d.exe
+    ; stays intact and launchable on disk, then atomically swap via ReplaceFileW!
+    AllowSkipFiles off
+    ClearErrors
+    File "/oname=${MAINBINARYNAME}.exe.new" "${MAINBINARYSRCPATH}"
+    AllowSkipFiles on
+    IfErrors 0 +2
+      Abort "Failed to extract ${MAINBINARYNAME}.exe"
+    !insertmacro Desk2DAtomicSwapMainBinary
+  ${Else}
+    !insertmacro CheckIfAppIsRunning "$INSTDIR\${MAINBINARYNAME}.exe" "${PRODUCTNAME}"
 
-  ; Copy main executable (non-skippable so Ignore can never leave Desk2D without a valid binary)
-  AllowSkipFiles off
-  ClearErrors
-  File "${MAINBINARYSRCPATH}"
-  AllowSkipFiles on
-  IfErrors 0 +2
-    Abort "Failed to extract ${MAINBINARYNAME}.exe"
+    ; Copy main executable (non-skippable so Ignore can never leave Desk2D without a valid binary)
+    AllowSkipFiles off
+    ClearErrors
+    File "${MAINBINARYSRCPATH}"
+    AllowSkipFiles on
+    IfErrors 0 +2
+      Abort "Failed to extract ${MAINBINARYNAME}.exe"
+  ${EndIf}
 
   ; Copy resources
   {{#each resources_dirs}}
@@ -611,8 +625,11 @@ Section Uninstall
   {{/each}}
 
 
-  ; Delete uninstaller
+  ; Delete uninstaller and any leftover updater temp/backup files
   Delete "$INSTDIR\uninstall.exe"
+  Delete "$INSTDIR\${MAINBINARYNAME}.exe.preupdate"
+  Delete "$INSTDIR\${MAINBINARYNAME}.exe.new"
+  Delete "$INSTDIR\.desk2d-update.lock"
 
   {{#each resources_ancestors}}
   RMDir /REBOOTOK "$INSTDIR\\{{this}}"

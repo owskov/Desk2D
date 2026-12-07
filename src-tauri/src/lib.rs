@@ -430,11 +430,12 @@ fn evaluate_nsis_scope_match(
         WinTokenElevation::StandardUser => false,
         WinTokenElevation::Unknown => return false,
     };
-    // Exact mirror of NSIS 3.13 MultiUser.nsh with MULTIUSER_EXECUTIONLEVEL Highest +
-    // MULTIUSER_INSTALLMODE_DEFAULT_REGISTRY_VALUENAME "CurrentUser":
-    // When running elevated, MultiUser checks HKLM\<UNINSTKEY>\CurrentUser first, then HKCU.
-    let current_user_default_flagged = hklm_has_current_user_flag || hkcu_has_current_user_flag;
-    let target_is_all_users = will_elevate && !current_user_default_flagged;
+    // Exact mirror of NSIS 3.13 MultiUser.nsh (lines 274-280) with MULTIUSER_EXECUTIONLEVEL Highest
+    // and MULTIUSER_INSTALLMODE_DEFAULT_REGISTRY_VALUENAME "CurrentUser":
+    // An elevated installer starts in AllUsers and switches to CurrentUser ONLY IF
+    // HKLM\<UNINSTKEY>\CurrentUser is empty AND HKCU\<UNINSTKEY>\CurrentUser is non-empty.
+    let switches_to_current_user = !hklm_has_current_user_flag && hkcu_has_current_user_flag;
+    let target_is_all_users = will_elevate && !switches_to_current_user;
     let (manu_dir, uninst_dir) = if target_is_all_users {
         (hklm_manu_dir_norm, hklm_uninst_dir_norm)
     } else {
@@ -1982,14 +1983,20 @@ async fn install_desktop_update(
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    // Best-effort cleanup of any stale desk2d.exe.preupdate left behind if a previous
-    // successful /UPDATE could not transiently unlink its backup file (e.g. AV scan lock).
+    // Best-effort cleanup of any stale desk2d.exe.preupdate / desk2d.exe.new left behind if a
+    // previous successful /UPDATE could not transiently unlink its backup (e.g. AV lock),
+    // skipping whenever an active .desk2d-update.lock file is present in the install directory.
     #[cfg(windows)]
     if let Ok(exe_path) = std::env::current_exe() {
         if let Some(dir) = exe_path.parent() {
-            let stale_backup = dir.join("desk2d.exe.preupdate");
-            if stale_backup.is_file() {
-                let _ = std::fs::remove_file(stale_backup);
+            let lock_file = dir.join(".desk2d-update.lock");
+            if !lock_file.exists() {
+                for stale_name in ["desk2d.exe.preupdate", "desk2d.exe.new"] {
+                    let stale_path = dir.join(stale_name);
+                    if stale_path.is_file() {
+                        let _ = std::fs::remove_file(stale_path);
+                    }
+                }
             }
         }
     }
@@ -2236,12 +2243,26 @@ mod tests {
             Some(la),
         ));
 
-        // 4. HKLM has CurrentUser flag set while elevated admin runs Program Files -> MultiUser targets HKCU -> MISMATCH
-        assert!(!evaluate_nsis_scope_match(
+        // 4a. HKLM has CurrentUser set (HKCU unset) while elevated admin runs Program Files ->
+        // MultiUser 3.13 sees HKLM non-empty, stays in AllUsers -> MATCH for Program Files!
+        assert!(evaluate_nsis_scope_match(
             WinTokenElevation::AdminCapable,
             true,
             false,
             pf,
+            Some(pf),
+            Some(pf),
+            Some(la),
+            Some(la),
+        ));
+
+        // 4b. BOTH HKLM and HKCU have CurrentUser set while elevated admin runs HKCU copy ->
+        // MultiUser 3.13 sees HKLM non-empty, stays in AllUsers (Program Files) -> MISMATCH for HKCU!
+        assert!(!evaluate_nsis_scope_match(
+            WinTokenElevation::AdminCapable,
+            true,
+            true,
+            la,
             Some(pf),
             Some(pf),
             Some(la),

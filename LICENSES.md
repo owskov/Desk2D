@@ -22,7 +22,7 @@ All core 2D CAD engines — 2D Geometry Kernel, Planar-Graph Boundary Solver, Sn
 | `tauri` / `tauri-build` | MIT OR Apache-2.0 | Native Windows/macOS/Linux WebView shell |
 | `tauri-plugin-updater` | MIT OR Apache-2.0 | Signed in-app desktop updates (Minisign Ed25519) |
 | `serde` / `serde_json` | MIT OR Apache-2.0 | Typed Rust IPC serialization |
-| `src-tauri/nsis/installer.nsi` | MIT (see [`src-tauri/nsis/LICENSE-TAURI-MIT.txt`](./src-tauri/nsis/LICENSE-TAURI-MIT.txt)) | Derived from Tauri v2.13.0 `tauri-bundler` NSIS installer template |
+| `src-tauri/nsis/installer.nsi` | MIT (see `LICENSE-TAURI-MIT.txt` in installed resources or [`src-tauri/nsis/LICENSE-TAURI-MIT.txt`](./src-tauri/nsis/LICENSE-TAURI-MIT.txt)) | Derived from Tauri v2.13.0 `tauri-bundler` NSIS installer template |
 
 ### Development & Build Dependencies
 | Package | License | Purpose |
