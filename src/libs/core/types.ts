@@ -226,6 +226,14 @@ export interface DrawingSettings {
   dimAvoidOverlap?: boolean;
   /** Palm rejection: stylus draws while touch fingers pan/zoom only (FR-018) */
   stylusOnlyDraw?: boolean;
+  /** REGION/UNION/SUBTRACT/INTERSECT keep the picked shapes instead of replacing them (like AutoCAD DELOBJ=0). */
+  keepBooleanSources?: boolean;
+  /** GRADIENT defaults (edited in the shared Hatch & Gradient dialog). */
+  gradientStyle?: GradientStyle;
+  gradientColor1?: string;
+  gradientColor2?: string;
+  gradientAngle?: number;
+  gradientOpacity?: number;
 }
 
 export interface UcsState {
@@ -456,6 +464,8 @@ export interface GradientEntity extends BaseEntity {
   gradientStyle: GradientStyle;
   angle: number; // degrees
   opacity?: number;
+  /** Associative boundary source entity IDs per loop (null = loop traced from loose segments), shared with HATCH. */
+  associativeIds?: (string | null)[];
 }
 
 export interface RegionEntity extends BaseEntity {
@@ -547,6 +557,12 @@ export interface ArcTextEntity extends BaseEntity {
   height: number;
   side: 'convex' | 'concave';
   offsetFromArc?: number;
+  /**
+   * Letter layout along the arc. `fit` (also when undefined, for older drawings) spreads the letters over the
+   * whole arc; `center` / `left` / `right` use normal letter spacing and fall back to `fit` when the text is
+   * longer than the arc.
+   */
+  align?: 'fit' | 'center' | 'left' | 'right';
 }
 
 export interface LeaderEntity extends BaseEntity {

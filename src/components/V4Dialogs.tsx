@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { NumberInput } from './NumberInput';
 import { isBBoxValid, parsePatFile, Point2D, pt } from '@geom/index';
 import {
   addDynamicBlockParam,
@@ -190,8 +191,7 @@ export const SymbolLibraryBrowser: React.FC<{
         </select>
         <label style={{ display: 'flex', alignItems: 'center', gap: 4, fontSize: 11.5 }}>
           Scale
-          <input
-            type="number"
+          <NumberInput
             step="any"
             min={0.0001}
             style={{ width: 66 }}
@@ -207,8 +207,7 @@ export const SymbolLibraryBrowser: React.FC<{
         </label>
         <label style={{ display: 'flex', alignItems: 'center', gap: 4, fontSize: 11.5 }}>
           Rot (°)
-          <input
-            type="number"
+          <NumberInput
             step={15}
             style={{ width: 58 }}
             value={rotDeg}
@@ -280,8 +279,7 @@ export const SymbolLibraryBrowser: React.FC<{
                 {effectiveIsoView === 'side' && (
                   <label style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
                     L (mm)
-                    <input
-                      type="number"
+                    <NumberInput
                       aria-label="ISO Fastener Length mm"
                       min={5}
                       max={500}
@@ -386,6 +384,7 @@ export const SymbolLibraryBrowser: React.FC<{
               <button
                 type="button"
                 data-testid={`symbol-place-${item.id}`}
+                data-commit=""
                 aria-label={`Place ${item.name} on canvas`}
                 className="mini-btn accent"
                 onClick={() => {
@@ -409,6 +408,7 @@ export const SymbolLibraryBrowser: React.FC<{
               <button
                 type="button"
                 data-testid={`symbol-place-${item.id}`}
+                data-commit=""
                 aria-label={`Place ${item.name} on canvas`}
                 className="mini-btn accent"
                 onClick={() => {
@@ -615,7 +615,7 @@ export const V4StudioDialog: React.FC<V4StudioDialogProps> = ({
             [
               ['cam', 'CNC / Laser / Nesting'],
               ['dynblock', 'Dynamic Block Editor'],
-              ['styles', 'Section Styles, .PAT & SHX/LFF'],
+              ['styles', '.PAT & LFF Import'],
               ['symbols', `Symbol Library (${totalSymbolCount})`],
             ] as const
           ).map(([id, label]) => (
@@ -681,6 +681,7 @@ export const V4StudioDialog: React.FC<V4StudioDialogProps> = ({
                   {nestCandidates.openIds.length >= 2 && (
                     <button
                       type="button"
+                      data-commit=""
                       data-testid="nest-auto-join-btn"
                       className="mini-btn"
                       disabled={camBusy}
@@ -734,10 +735,10 @@ export const V4StudioDialog: React.FC<V4StudioDialogProps> = ({
                   )}
                 </div>
                 <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 8 }}>
-                  <label>Sheet Width ({doc.settings.units})<input type="number" step={docStep} value={sheetW} onChange={(e) => setSheetW(Number(e.target.value))} /></label>
-                  <label>Sheet Height ({doc.settings.units})<input type="number" step={docStep} value={sheetH} onChange={(e) => setSheetH(Number(e.target.value))} /></label>
-                  <label>Part Spacing ({doc.settings.units})<input type="number" step={thkStep} value={partSpacing} onChange={(e) => setPartSpacing(Number(e.target.value))} /></label>
-                  <label>Copies / Part<input data-testid="nest-copies-input" type="number" min={1} max={50} step={1} value={nestCopies} onChange={(e) => setNestCopies(Math.max(1, Math.min(50, Math.floor(Number(e.target.value) || 1))))} /></label>
+                  <label>Sheet Width ({doc.settings.units})<NumberInput step={docStep} value={sheetW} onChange={(e) => setSheetW(Number(e.target.value))} /></label>
+                  <label>Sheet Height ({doc.settings.units})<NumberInput step={docStep} value={sheetH} onChange={(e) => setSheetH(Number(e.target.value))} /></label>
+                  <label>Part Spacing ({doc.settings.units})<NumberInput step={thkStep} value={partSpacing} onChange={(e) => setPartSpacing(Number(e.target.value))} /></label>
+                  <label>Copies / Part<NumberInput data-testid="nest-copies-input" min={1} max={50} step={1} value={nestCopies} onChange={(e) => setNestCopies(Math.max(1, Math.min(50, Math.floor(Number(e.target.value) || 1))))} /></label>
                 </div>
               </>
             )}
@@ -746,6 +747,7 @@ export const V4StudioDialog: React.FC<V4StudioDialogProps> = ({
                 <>
               <button
                 type="button"
+                data-commit=""
                 data-testid="nest-run-btn"
                 className="mini-btn accent"
                 disabled={camBusy}
@@ -892,7 +894,7 @@ export const V4StudioDialog: React.FC<V4StudioDialogProps> = ({
                 </>
               )}
               <label style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
-                Kerf ({doc.settings.units}): <input type="number" step={kerfStep} style={{ width: 72 }} value={kerfW} onChange={(e) => setKerfW(Number(e.target.value))} />
+                Kerf ({doc.settings.units}): <NumberInput step={kerfStep} style={{ width: 72 }} value={kerfW} onChange={(e) => setKerfW(Number(e.target.value))} />
               </label>
               <label style={{ display: 'flex', alignItems: 'center', gap: 4, fontSize: 11 }}>
                 <input type="checkbox" checked={keepOrigKerf} onChange={(e) => setKeepOrigKerf(e.target.checked)} />
@@ -900,6 +902,7 @@ export const V4StudioDialog: React.FC<V4StudioDialogProps> = ({
               </label>
               <button
                 type="button"
+                data-commit=""
                 className="mini-btn"
                 disabled={camBusy}
                 onClick={() => {
@@ -940,13 +943,14 @@ export const V4StudioDialog: React.FC<V4StudioDialogProps> = ({
 
             <hr style={{ opacity: 0.2 }} />
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 8 }}>
-              <label>Panel W ({doc.settings.units})<input type="number" step={docStep} value={fingerW} onChange={(e) => setFingerW(Number(e.target.value))} /></label>
-              <label>Panel H ({doc.settings.units})<input type="number" step={docStep} value={fingerH} onChange={(e) => setFingerH(Number(e.target.value))} /></label>
-              <label>Material Thk ({doc.settings.units})<input type="number" step={thkStep} value={matThk} onChange={(e) => setMatThk(Number(e.target.value))} /></label>
+              <label>Panel W ({doc.settings.units})<NumberInput step={docStep} value={fingerW} onChange={(e) => setFingerW(Number(e.target.value))} /></label>
+              <label>Panel H ({doc.settings.units})<NumberInput step={docStep} value={fingerH} onChange={(e) => setFingerH(Number(e.target.value))} /></label>
+              <label>Material Thk ({doc.settings.units})<NumberInput step={thkStep} value={matThk} onChange={(e) => setMatThk(Number(e.target.value))} /></label>
             </div>
             <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
               <button
                 type="button"
+                data-commit=""
                 className="mini-btn"
                 disabled={camBusy}
                 onClick={() => {
@@ -970,6 +974,7 @@ export const V4StudioDialog: React.FC<V4StudioDialogProps> = ({
               </button>
               <button
                 type="button"
+                data-commit=""
                 className="mini-btn"
                 disabled={camBusy}
                 onClick={() => {
@@ -1057,14 +1062,15 @@ export const V4StudioDialog: React.FC<V4StudioDialogProps> = ({
                   <option value="G83">G83 (Peck Drill)</option>
                 </select>
               </label>
-              <label>Cut Depth ({camGcodeUnit})<input type="number" step={camGcodeUnit === 'in' ? '0.025' : '0.5'} value={cutDepth} onChange={(e) => setCutDepth(Number(e.target.value))} /></label>
-              <label>Step Down ({camGcodeUnit})<input type="number" step={camGcodeUnit === 'in' ? '0.01' : '0.25'} value={stepDown} onChange={(e) => setStepDown(Number(e.target.value))} /></label>
-              <label>Feed Rate ({camGcodeUnit}/min)<input type="number" step={camGcodeUnit === 'in' ? '5' : '50'} value={feedRate} onChange={(e) => setFeedRate(Number(e.target.value))} /></label>
-              <label>Holding Tabs (0 = off)<input type="number" min={0} max={16} step={1} value={holdingTabs} onChange={(e) => setHoldingTabs(Math.min(16, Math.max(0, Math.floor(Number(e.target.value) || 0))))} /></label>
+              <label>Cut Depth ({camGcodeUnit})<NumberInput step={camGcodeUnit === 'in' ? '0.025' : '0.5'} value={cutDepth} onChange={(e) => setCutDepth(Number(e.target.value))} /></label>
+              <label>Step Down ({camGcodeUnit})<NumberInput step={camGcodeUnit === 'in' ? '0.01' : '0.25'} value={stepDown} onChange={(e) => setStepDown(Number(e.target.value))} /></label>
+              <label>Feed Rate ({camGcodeUnit}/min)<NumberInput step={camGcodeUnit === 'in' ? '5' : '50'} value={feedRate} onChange={(e) => setFeedRate(Number(e.target.value))} /></label>
+              <label>Holding Tabs (0 = off)<NumberInput min={0} max={16} step={1} value={holdingTabs} onChange={(e) => setHoldingTabs(Math.min(16, Math.max(0, Math.floor(Number(e.target.value) || 0))))} /></label>
             </div>
             <div style={{ display: 'flex', gap: 8 }}>
               <button
                 type="button"
+                data-commit=""
                 className="mini-btn"
                 disabled={camBusy}
                 onClick={() => {
@@ -1100,6 +1106,7 @@ export const V4StudioDialog: React.FC<V4StudioDialogProps> = ({
               </button>
               <button
                 type="button"
+                data-commit=""
                 className="mini-btn accent"
                 disabled={camBusy}
                 onClick={() => {
@@ -1230,8 +1237,8 @@ export const V4StudioDialog: React.FC<V4StudioDialogProps> = ({
                       <input value={linkTag} onChange={(e) => setLinkTag(e.target.value)} placeholder="Linked Attr Tag (opt)" />
                     </div>
                     <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 2fr', gap: 8 }}>
-                      <label>Grip X<input type="number" value={gripX} onChange={(e) => setGripX(Number(e.target.value))} /></label>
-                      <label>Grip Y<input type="number" value={gripY} onChange={(e) => setGripY(Number(e.target.value))} /></label>
+                      <label>Grip X<NumberInput value={gripX} onChange={(e) => setGripX(Number(e.target.value))} /></label>
+                      <label>Grip Y<NumberInput value={gripY} onChange={(e) => setGripY(Number(e.target.value))} /></label>
                       {paramKind === 'visibility' && (
                         <label>
                           States (comma-separated)
@@ -1241,6 +1248,7 @@ export const V4StudioDialog: React.FC<V4StudioDialogProps> = ({
                     </div>
                     <button
                       type="button"
+                      data-commit=""
                       className="mini-btn accent"
                       onClick={() => {
                         const states =
@@ -1300,109 +1308,10 @@ export const V4StudioDialog: React.FC<V4StudioDialogProps> = ({
 
         {tab === 'styles' && (
           <div style={{ display: 'grid', gap: 10 }}>
-            <div style={{ display: 'grid', gridTemplateColumns: '2fr 1fr 1fr 1fr auto', gap: 8, alignItems: 'end' }}>
-              <label>Section Style Name<input value={styleName} onChange={(e) => setStyleName(e.target.value)} /></label>
-              <label>Stroke<input type="color" value={styleStroke} onChange={(e) => setStyleStroke(e.target.value)} /></label>
-              <label>Fill<input type="color" value={styleFill} onChange={(e) => setStyleFill(e.target.value)} /></label>
-              <label>LW (mm)<input type="number" step="0.05" value={styleLw} onChange={(e) => setStyleLw(Number(e.target.value))} /></label>
-              <button
-                type="button"
-                className="mini-btn accent"
-                onClick={() => {
-                  const st: SectionStyle = { id: createId('sec'), name: styleName, strokeColor: styleStroke, lineweight: styleLw, fillColor: styleFill, fillOpacity: 0.3 };
-                  onApplyDoc(
-                    (d) => ({ ...d, sectionStyles: [...(d.sectionStyles ?? []), st] }),
-                    `SECTIONSTYLE: Added "${styleName}".`,
-                    undefined,
-                    (applied) => {
-                      if (!mountedRef.current) return;
-                      setStyleMsg(applied ? `Added section style "${styleName}".` : 'Could not add section style (blocked or unchanged).');
-                    },
-                  );
-                }}
-              >
-                + Save Style
-              </button>
-            </div>
-            {(doc.sectionStyles ?? []).length > 0 && (
-              <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
-                <span style={{ fontSize: 12, opacity: 0.75 }}>Assign to selection ({selectedIds.size}):</span>
-                {(doc.sectionStyles ?? []).map((st) => (
-                  <button
-                    key={st.id}
-                    type="button"
-                    className="mini-btn"
-                    disabled={selectedIds.size === 0}
-                    onClick={() => {
-                      const sel = new Set(selectedIds);
-                      onApplyDoc(
-                        (d) => ({
-                          ...d,
-                          entities: d.entities.map((e) => (sel.has(e.id) ? { ...e, sectionStyleId: st.id } : e)),
-                        }),
-                        `SECTIONSTYLE: Assigned "${st.name}" to ${sel.size} object(s).`,
-                        undefined,
-                        (applied) => {
-                          if (!mountedRef.current) return;
-                          setStyleMsg(
-                            applied
-                              ? `Assigned "${st.name}" to ${sel.size} object(s).`
-                              : 'Section style assignment blocked (active TRACE protection or document unchanged).',
-                          );
-                        },
-                      );
-                    }}
-                  >
-                    <span style={{ display: 'inline-block', width: 8, height: 8, borderRadius: 2, background: st.strokeColor, marginRight: 4 }} />
-                    {st.name}
-                  </button>
-                ))}
-              </div>
-            )}
-
-            <hr style={{ opacity: 0.2 }} />
-            <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
-              <label style={{ fontSize: 12 }}>
-                Active TextStyle Stroke Font (FR-023):{' '}
-                <select
-                  value={activeStrokeFam}
-                  onChange={(e) => setActiveStrokeFam(e.target.value as StrokeFontFamily | 'none')}
-                >
-                  <option value="none">None (TrueType/Sans)</option>
-                  <option value="simplex">Simplex (SHX)</option>
-                  <option value="romans">RomanS (Serif SHX)</option>
-                  <option value="iso">ISO (Italic SHX)</option>
-                  <option value="gothic">Gothic (Bold Stroke)</option>
-                </select>
-              </label>
-              <button
-                type="button"
-                className="mini-btn"
-                onClick={() => {
-                  const fam = activeStrokeFam;
-                  onApplyDoc(
-                    (d) => {
-                      const styleNameCur = d.currentTextStyle || 'Standard';
-                      const existing = d.textStyles ?? [];
-                      const found = existing.some((s) => s.name.toLowerCase() === styleNameCur.toLowerCase());
-                      const nextStyles = found
-                        ? existing.map((s) => (s.name.toLowerCase() === styleNameCur.toLowerCase() ? { ...s, strokeFont: fam } : s))
-                        : [...existing, { name: styleNameCur, fontFamily: 'sans' as const, height: d.settings.textHeight, widthFactor: 1, obliqueDeg: 0, bold: false, italic: false, strokeFont: fam }];
-                      return { ...d, textStyles: nextStyles };
-                    },
-                    `STROKEFONT: Set active text style strokeFont="${fam}".`,
-                    undefined,
-                    (applied) => {
-                      if (!mountedRef.current) return;
-                      setStyleMsg(applied ? `Updated active text style strokeFont to "${fam}".` : 'Could not update text style (blocked or unchanged).');
-                    },
-                  );
-                }}
-              >
-                Apply to Active Text Style
-              </button>
-            </div>
-
+            <p className="prop-hint" style={{ margin: 0 }}>
+              Section styles and text stroke fonts are managed in <strong>Annotate › Styles &amp; CTB</strong> (SECTIONSTYLE / STYLE).
+              This tab only imports custom .PAT hatch patterns and checks .LFF stroke fonts.
+            </p>
             <label>
               Import Custom `.PAT` Hatch Pattern:
               <textarea rows={3} value={patInput} onChange={(e) => setPatInput(e.target.value)} style={{ width: '100%', fontFamily: 'monospace' }} />

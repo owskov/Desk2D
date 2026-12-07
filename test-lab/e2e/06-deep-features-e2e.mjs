@@ -580,7 +580,7 @@ export async function runDeepFeaturesSuite({ recordHistory = false, releaseCandi
 
       await submitCli(page, 'INSERT');
       await page.waitForSelector('.modal-card', { timeout: 4000 });
-      const insertNumInputs = page.locator('.modal-card input[type="number"]');
+      const insertNumInputs = page.locator('.modal-card input[type="number"], .modal-card input[data-number-input]');
       assert((await insertNumInputs.count()) >= 2, 'INSERT modal missing X/Y number inputs');
       await insertNumInputs.nth(0).fill('100');
       await insertNumInputs.nth(1).fill('50');

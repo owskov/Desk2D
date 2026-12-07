@@ -160,13 +160,13 @@ export const COMMAND_CATALOG: CommandMeta[] = [
 
   // --- v3.0 COMPLETE 2D AUTOCAD COMMANDS ---
   // DRAW v3
-  { name: 'GRADIENT', aliases: ['GD'], label: 'Gradient Fill', category: 'draw', description: 'Fill closed boundary with 2-color linear/radial gradient' },
-  { name: 'REGION', aliases: ['REG'], label: 'Region', category: 'draw', description: 'Convert closed polyline/circle into 2D boolean Region' },
+  { name: 'GRADIENT', aliases: ['GD'], label: 'Gradient Fill', category: 'draw', description: 'Click inside an area to fill it with a 2-colour gradient (same area detection as HATCH; associative)' },
+  { name: 'REGION', aliases: ['REG'], label: 'Region', category: 'draw', description: 'Turn closed shapes into regions: filled closed areas (with holes) you can combine with UNION/SUBTRACT/INTERSECT and measure with AREA' },
   { name: 'UNION', aliases: ['UNI'], label: 'Boolean Union', category: 'modify', description: 'Unite two or more 2D Regions or closed shapes' },
-  { name: 'SUBTRACT', aliases: ['SU'], label: 'Boolean Subtract', category: 'modify', description: 'Subtract second Region/shape from first Region' },
+  { name: 'SUBTRACT', aliases: ['SU'], label: 'Boolean Subtract', category: 'modify', description: 'Cut holes: pick the shape to cut FROM first, then the shape(s) to remove' },
   { name: 'INTERSECT', aliases: ['IN'], label: 'Boolean Intersect', category: 'modify', description: 'Intersect two 2D Regions or closed shapes' },
-  { name: 'HELIX', aliases: ['SPIRAL'], label: '2D Helix/Spiral', category: 'draw', description: 'Draw 2D Archimedean spiral polyline' },
-  { name: 'SKETCH', aliases: ['FREEHAND'], label: 'Freehand Sketch', category: 'draw', description: 'Draw freehand multi-segment sketch polyline' },
+  { name: 'HELIX', aliases: ['SPIRAL'], label: 'Spiral (2D)', category: 'draw', description: 'Draw a flat 2D spiral: centre, inner and outer radius, with selectable turns and direction' },
+  { name: 'SKETCH', aliases: ['FREEHAND'], label: 'Freehand Sketch', category: 'draw', description: 'Hold the mouse button and drag to draw freehand; strokes are smoothed into polylines (or splines)' },
   { name: 'ELLIPSEARC', aliases: ['ELA'], label: 'Elliptical Arc', category: 'draw', description: 'Draw partial elliptical arc' },
   { name: 'SPLINECV', aliases: ['SPLCV'], label: 'NURBS CV Spline', category: 'draw', description: 'Draw NURBS Control Vertex (CV) B-spline curve' },
 
@@ -280,7 +280,7 @@ export const COMMAND_CATALOG: CommandMeta[] = [
   { name: 'BURST', aliases: ['BURST'], label: 'Burst Block', category: 'express', description: 'Explode block while keeping attribute values as standalone text' },
   { name: 'TCASE', aliases: ['TC'], label: 'Text Case', category: 'express', description: 'Change case (UPPER/lower/Title) of selected text objects' },
   { name: 'ARCTEXT', aliases: ['ATXT'], label: 'Arc-Aligned Text', category: 'express', description: 'Place text curved along a selected Arc' },
-  { name: 'SUPERHATCH', aliases: ['SHATCH'], label: 'SuperHatch Block', category: 'express', description: 'Tile a named block inside a selected closed boundary' },
+  { name: 'SUPERHATCH', aliases: ['SHATCH'], label: 'SuperHatch', category: 'draw', description: 'Fill an area (holes respected) with items — blocks, library symbols or your own geometry — as grid or bond pattern, with joint or centre spacing and a material count' },
   { name: 'FLATTEN', aliases: ['FLT'], label: 'Flatten Z', category: 'express', description: 'Remove Z heights from all geometry, including inside block definitions' },
   { name: 'NCOPY', aliases: ['NC'], label: 'Copy Nested', category: 'express', description: 'Copy nested geometry out of a selected Block or Xref' },
   { name: 'GOTOURL', aliases: ['HYPERLINK'], label: 'Hyperlink', category: 'express', description: 'Attach a safe web link to an object, or open / remove its link' },
