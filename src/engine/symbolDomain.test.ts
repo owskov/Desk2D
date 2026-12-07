@@ -1469,6 +1469,53 @@ describe('Symbol library & smart domain tools', () => {
     expect(rf.logs?.[0]).toContain('100.00 m²');
   });
 
+  it('round 9 (Sol): MLINE-faced closet, crossing detail groups stay fast, door + lamps selected, wide glyphs, Paper Space ZW', () => {
+    const tag = (doc: CadDocument, id: string) => handleCommandInput(startCommand('ROOMTAG', doc, new Set([id])).nextState!, 'Rum', doc, null, 2);
+    // 16 x 16 m closed MLINE (200 mm), outline on its outer faces, a 1.1 x 1.1 m corner closet of two LINEs on the inner faces
+    const m = createBlankDocument('M', 'mm');
+    m.entities.push({ ...makeBaseProps(m), id: createId(), type: 'mline', points: [{ x: 0, y: 0 }, { x: 16000, y: 0 }, { x: 16000, y: 16000 }, { x: 0, y: 16000 }], width: 200, justification: 'zero', closed: true, caps: true } as MLineEntity);
+    lineAt(m, 100, 14800, 1200, 14800);
+    lineAt(m, 1200, 15900, 1200, 14800);
+    const om = { ...makeBaseProps(m), id: createId(), type: 'polyline', closed: true, vertices: [{ x: -100, y: -100 }, { x: 16100, y: -100 }, { x: 16100, y: 16100 }, { x: -100, y: 16100 }] } as CadEntity;
+    m.entities.push(om);
+    expect(tag(m, om.id).docPatch).toBeUndefined();
+    // 400 groups of three crossing detail lines inside a room outline: quick, one room
+    const d = createBlankDocument('Detail', 'mm');
+    const od = { ...makeBaseProps(d), id: createId(), type: 'polyline', closed: true, vertices: [{ x: 0, y: 0 }, { x: 10000, y: 0 }, { x: 10000, y: 10000 }, { x: 0, y: 10000 }] } as CadEntity;
+    d.entities.push(od);
+    for (let i = 0; i < 400; i++) {
+      const x = 300 + (i % 20) * 480, y = 300 + Math.floor(i / 20) * 480;
+      lineAt(d, x, y, x + 200, y + 200);
+      lineAt(d, x, y + 200, x + 200, y);
+      lineAt(d, x + 100, y - 20, x + 100, y + 220);
+    }
+    const t0 = performance.now();
+    const rd = tag(d, od.id);
+    expect(performance.now() - t0).toBeLessThan(3000);
+    expect(rd.logs?.[0]).toContain('100.00 m²');
+    // a door selected first, then two lamps: the lamps are wired
+    const e = createBlankDocument('Elec', 'mm');
+    const door = addInsert(e, 'DOOR-SINGLE-90', -500, 0, 1);
+    const h1 = addInsert(e, 'ELEC-LAMP-PILOT', 0, 0);
+    const h2 = addInsert(e, 'ELEC-LAMP-PILOT', 100, 0);
+    const st = startCommand('WIRECONNECT', e, new Set([door.id, h1.id, h2.id])).nextState!;
+    expect(st.mode).toBe('PAIR');
+    expect(handleCommandInput(st, '', e, null, 2).docPatch).toBeDefined();
+    // a wide-glyph name in a 500 mm wing is sized so its rendered width fits
+    const l = createBlankDocument('L', 'mm');
+    const v = [{ x: 0, y: 0 }, { x: 12000, y: 0 }, { x: 12000, y: 500 }, { x: 500, y: 500 }, { x: 500, y: 10000 }, { x: 0, y: 10000 }];
+    for (let i = 0; i < v.length; i++) lineAt(l, v[i].x, v[i].y, v[(i + 1) % v.length].x, v[(i + 1) % v.length].y);
+    const res = createRoomAreaTag(l, { x: 250, y: 9000 }, 'WWW Workshop');
+    expect(res.tagEntity!.height).toBeLessThanOrEqual(50);
+    // Paper Space: a window of 8 units or less is refused (the canvas would ignore it)
+    const p = createBlankDocument('Paper', 'mm');
+    p.activeSpace = 'sheet-custom';
+    const z = handleCommandPoint(startCommand('ZW', p, new Set()).nextState!, { x: 0, y: 0 }, p, 1);
+    const small = handleCommandPoint(z.nextState!, { x: 5, y: 5 }, p, 1);
+    expect(small.zoomAction).toBeUndefined();
+    expect(small.nextState?.name).toBe('ZOOM');
+  });
+
   it('MLINE: a door moved off its wall leg reports that its opening was closed', () => {
     const { doc, wall } = mmWallDoc();
     const door = addInsert(doc, 'DOOR-SINGLE-90', 2000, 0, 10);

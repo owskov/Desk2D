@@ -430,9 +430,29 @@ export function startSymbolDomainCommand(
       return { nextState: roomTagState(defaultRoomName(), 0) };
     }
     case 'WIRECONNECT': {
-      const selInserts = doc.entities.filter((e): e is InsertEntity => selectedIds.has(e.id) && e.type === 'insert');
+      // only visible symbols with connection pins take part (a selected door or note is ignored)
+      const selInserts = doc.entities.filter(
+        (e): e is InsertEntity =>
+          selectedIds.has(e.id) && e.type === 'insert' && isEntityVisible(e, doc) && (doc.blocks[e.blockName]?.connectionPins?.length ?? 0) > 0,
+      );
       if (selInserts.length >= 2) {
-        const pair = chooseBestPinPair(doc, selInserts[0].id, selInserts[1].id);
+        // Enter = the closest free pin pair among the selected symbols
+        let pair: ReturnType<typeof chooseBestPinPair> = null;
+        let best = Infinity;
+        const cand = selInserts.slice(0, 12);
+        for (let i = 0; i < cand.length; i++) {
+          for (let j = i + 1; j < cand.length; j++) {
+            const p = chooseBestPinPair(doc, cand[i].id, cand[j].id);
+            if (!p) continue;
+            const a = resolveBlockPinWorldPosition(doc, p.from, true);
+            const c = resolveBlockPinWorldPosition(doc, p.to, true);
+            const d = a && c ? dist(a.point, c.point) : Infinity;
+            if (!pair || d < best) {
+              pair = p;
+              best = d;
+            }
+          }
+        }
         if (!pair) {
           return {
             nextState: null,

@@ -1285,13 +1285,23 @@ function roomsInsideOutline(doc: CadDocument, roomDocIn: CadDocument, poly: read
   };
   // straight pieces of linework: only those touching or crossing two or more others (or the outline) can bound
   // a room — free hatching/detail lines never do, and are not traced (dense drawings stay fast)
-  const segs: Array<{ a: Point2D; c: Point2D }> = [];
+  // (`s`: sampled here; the outline, MLINE wall faces and closed polylines only count as contacts)
+  const segs: Array<{ a: Point2D; c: Point2D; s: boolean }> = [];
   const nOutline = P.length;
-  for (let i = 0; i < P.length; i++) segs.push({ a: P[i], c: P[(i + 1) % P.length] });
+  for (let i = 0; i < P.length; i++) segs.push({ a: P[i], c: P[(i + 1) % P.length], s: false });
   for (const e of roomDoc.entities) {
     if (e === self) continue;
-    if (e.type === 'line') segs.push({ a: e.p1, c: e.p2 });
-    else if (e.type === 'polyline' && !e.closed) for (let i = 0; i + 1 < e.vertices.length; i++) segs.push({ a: e.vertices[i], c: e.vertices[i + 1] });
+    if (e.type === 'line') segs.push({ a: e.p1, c: e.p2, s: true });
+    else if (e.type === 'polyline') {
+      const n = e.closed ? e.vertices.length : e.vertices.length - 1;
+      for (let i = 0; i < n; i++) segs.push({ a: e.vertices[i], c: e.vertices[(i + 1) % e.vertices.length], s: !e.closed });
+    } else if (e.type === 'mline') {
+      const { left, right } = computeMLineOutlines(e.points, e.width, e.justification, e.closed);
+      for (const face of [left, right]) {
+        const n = e.closed ? face.length : face.length - 1;
+        for (let i = 0; i < n; i++) segs.push({ a: face[i], c: face[(i + 1) % face.length], s: false });
+      }
+    }
   }
   const touches = new Array<number>(segs.length).fill(0);
   {
@@ -1324,7 +1334,7 @@ function roomsInsideOutline(doc: CadDocument, roomDocIn: CadDocument, poly: read
       }
     }
   }
-  for (let i = nOutline; i < segs.length; i++) if (touches[i] >= 2) besideSeg(segs[i].a, segs[i].c, eps);
+  for (let i = nOutline; i < segs.length; i++) if (segs[i].s && touches[i] >= 2) besideSeg(segs[i].a, segs[i].c, eps);
   for (const e of roomDoc.entities) {
     if (e === self || e.type === 'line' || (e.type === 'polyline' && !e.closed)) continue;
     if (e.type === 'polyline' || e.type === 'mline') {
@@ -1370,9 +1380,10 @@ function roomsInsideOutline(doc: CadDocument, roomDocIn: CadDocument, poly: read
     if (!loops || loops.length === 0) continue;
     const L = loops[0];
     const a = polygonArea(L);
-    // the outline itself (same boundary, so the same area): never remembered, it would hide the rooms inside
-    if (Math.abs(a - outlineArea) <= outlineArea * 1e-6) continue;
+    // the outline itself (same boundary, so the same area): remembered with its islands (no retracing for
+    // every detail line in it), never counted
     seen.push(loops);
+    if (Math.abs(a - outlineArea) <= outlineArea * 1e-6) continue;
     const lb = bboxFromPoints(L);
     if (objects.some((o) => Math.abs(o.area - a) <= a * 0.005 && Math.abs(o.minX - lb.minX) <= tol && Math.abs(o.maxX - lb.maxX) <= tol && Math.abs(o.minY - lb.minY) <= tol && Math.abs(o.maxY - lb.maxY) <= tol)) continue;
     // thin: no point of it is more than half a wall thickness from its sides (wall band piece, opening pocket)
@@ -1499,6 +1510,19 @@ function roomLabelPoint(loops: readonly Point2D[][], seedPt: Point2D): { point: 
   return { point: bestPt, clearance: Math.max(0, bestC) };
 }
 
+/** Rendered width of a label line (sans-serif, font size 1.15 × height; wide glyphs such as W/M count wider). */
+function labelTextWidth(text: string, height: number, bold: boolean): number {
+  let em = 0;
+  for (const ch of text) {
+    if ('WM@%mw'.includes(ch)) em += 0.95;
+    else if ("il.,:;|!'1Ijtf".includes(ch)) em += 0.32;
+    else if (ch === ' ') em += 0.3;
+    else if (ch >= 'A' && ch <= 'Z') em += 0.72;
+    else em += 0.6;
+  }
+  return em * height * 1.15 * (bold ? 1.06 : 1);
+}
+
 /** The box (centre c, half sizes hw × hh) lies inside the room: corners inside, no wall edge through it. */
 function rectInRoom(loops: readonly Point2D[][], c: Point2D, hw: number, hh: number): boolean {
   const x0 = c.x - hw, x1 = c.x + hw, y0 = c.y - hh, y1 = c.y + hh;
@@ -1562,8 +1586,11 @@ function stampRoomTag(
   const name = roomName.trim() || 'ROOM';
   // both lines (±1.15 h about the point, as wide as the longer one) fit between the walls, also in narrow wings
   let h = Math.min(computeRoomTagTextHeight(bb.maxX - bb.minX, bb.maxY - bb.minY, unit), label.clearance > 0 ? label.clearance / 1.3 : Infinity);
-  const halfWidth = (hh: number) => Math.max(name.length * 0.62 * hh, formattedArea.length * 0.62 * 0.75 * hh) / 2;
-  for (let k = 0; k < 24 && !rectInRoom(loops, tagPos, halfWidth(h), h * 1.15); k++) h *= 0.85;
+  // as drawn by the renderer (font size 1.15 × height, bold name, alphabetic baselines): name baseline at
+  // +0.15 h (cap top ≈ +1.25 h), area baseline at −1.15 h (descenders ≈ −1.4 h)
+  const halfWidth = (hh: number) => Math.max(labelTextWidth(name, hh, true), labelTextWidth(formattedArea, hh * 0.75, false)) / 2;
+  const fits = (hh: number) => rectInRoom(loops, pt(tagPos.x, tagPos.y - 0.075 * hh), halfWidth(hh), hh * 1.33);
+  for (let k = 0; k < 24 && !fits(h); k++) h *= 0.85;
   const layers = ensureNamedLayer(doc.layers, ROOM_TAG_LAYER, '#22c55e');
   const layer = resolveLayerName(layers, ROOM_TAG_LAYER);
 

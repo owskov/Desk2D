@@ -4269,6 +4269,17 @@ export const App: React.FC = () => {
     [activeCommand, doc, applyActionResult],
   );
 
+  /** Palette Done / close / next tool: ends PLACEBLOCK from any of its prompts (stamping, Angle…, Scale…). */
+  const finishPlaceBlock = useCallback(
+    (suffix = '') => {
+      if (activeCommand?.name !== 'PLACEBLOCK') return;
+      appendLogs([`PLACEBLOCK: Done (${activeCommand.step} placed)${suffix}.`]);
+      setActiveCommand(null);
+      setSelectedIds(new Set());
+    },
+    [activeCommand, appendLogs, setSelectedIds],
+  );
+
   const handleCancel = useCallback(() => {
     setCancelToken((n) => n + 1);
     clearCliHint();
@@ -6394,17 +6405,14 @@ export const App: React.FC = () => {
             }}
             onRotate={(delta) => handleCliSubmit(delta < 0 ? 'R-90' : 'R90')}
             onFlip={() => handleCliSubmit('F')}
-            onDone={() => handleCliSubmit('')}
+            onDone={() => finishPlaceBlock()}
             onClose={() => {
-              if (activeCommand?.name === 'PLACEBLOCK') handleCliSubmit('');
+              // an explicit finish (also from the Angle…/Scale… prompt): never a live stamp behind a closed palette
+              finishPlaceBlock();
               setSymbolPaletteOpen(false);
             }}
             onRunCommand={(cmd) => {
-              if (activeCommand?.name === 'PLACEBLOCK') {
-                appendLogs([`PLACEBLOCK: Done (${activeCommand.step} placed) — starting ${cmd}.`]);
-                setActiveCommand(null);
-                setSelectedIds(new Set());
-              }
+              finishPlaceBlock(` — starting ${cmd}`);
               setTimeout(() => runCommandByNameRef.current?.(cmd), 0);
             }}
           />

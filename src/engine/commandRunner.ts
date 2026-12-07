@@ -2523,7 +2523,10 @@ export function handleCommandPoint(
       }
       // A window only a few pixels wide (or both clicks OSNAP'ed onto the same point) used to be ignored silently.
       const minSide = Math.max(1e-6, pickTol * 0.25);
-      if (Math.abs(worldPt.x - state.points[0].x) < minSide || Math.abs(worldPt.y - state.points[0].y) < minSide) {
+      const dxw = Math.abs(worldPt.x - state.points[0].x), dyw = Math.abs(worldPt.y - state.points[0].y);
+      // Paper Space zooms only windows over 8 units each way (the canvas ignores smaller ones): same rule here
+      const tooSmall = doc.activeSpace !== 'model' ? dxw <= 8 || dyw <= 8 : dxw < minSide || dyw < minSide;
+      if (tooSmall) {
         return {
           nextState: { ...state, prompt: 'ZOOM Specify opposite corner (drag the window larger):' },
           logs: ['ZOOM: The window is too small — pick the opposite corner further away (or press F3 if OSNAP pulled both corners to the same point).'],
