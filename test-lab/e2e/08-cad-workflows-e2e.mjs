@@ -245,7 +245,29 @@ function writeFrictionAuditArtifacts(scorecard, runnerSummary) {
   return { jsonPath, mdPath };
 }
 
-export async function runCadWorkflowsSuite({ recordHistory = false, releaseCandidate = false } = {}) {
+/**
+ * Loads every `./08-groups/*.mjs` section. Each module default-exports
+ * `{ id, title, commands: string[], run(ctx) }` — one file per feature group so parallel
+ * branches never edit the same lines of this suite.
+ */
+export async function loadGroupSections() {
+  const dir = path.join(__dirname, '08-groups');
+  if (!fs.existsSync(dir)) return [];
+  const files = fs.readdirSync(dir).filter((f) => f.endsWith('.mjs')).sort();
+  const sections = [];
+  for (const f of files) {
+    const mod = (await import(new URL(`./08-groups/${f}`, import.meta.url).href)).default;
+    assert(mod && typeof mod.id === 'string' && typeof mod.run === 'function', `08-groups/${f} must default-export { id, title, commands, run }`);
+    sections.push(mod);
+  }
+  return sections;
+}
+
+export async function runCadWorkflowsSuite({
+  recordHistory = false,
+  releaseCandidate = false,
+  only = process.env.SUITE08_ONLY || null,
+} = {}) {
   const verifiedBuild = verifyBuildManifestArtifacts(['v1-test'], {
     requireLiveWorktreeMatch: releaseCandidate,
   });
@@ -263,6 +285,17 @@ export async function runCadWorkflowsSuite({ recordHistory = false, releaseCandi
       buildManifestSha256: verifiedBuild.buildManifestSha256,
     },
   });
+
+  // `--only <groupId>` / SUITE08_ONLY=<groupId>: run just that 8.G group section (fast per-branch loop).
+  // `--only core` runs only the built-in 8.1–8.x tests. Default: everything.
+  if (only) {
+    const runTest = runner.test.bind(runner);
+    runner.test = (name, fn, opts) => {
+      const isGroup = name.startsWith('8.G[');
+      const wanted = only === 'core' ? !isGroup : name.startsWith(`8.G[${only}]`);
+      return wanted ? runTest(name, fn, opts) : Promise.resolve();
+    };
+  }
 
   console.log('\n=== Suite 08: Interactive CAD Workflows, Verb-First Ergonomics & UX Friction Gate ===');
   const srv = await startStaticAppServer({ distDir: path.join(BUILDS, 'dist-v1-test') });
@@ -1470,123 +1503,26 @@ export async function runCadWorkflowsSuite({ recordHistory = false, releaseCandi
       return { workflowsAudited: scorecard.length };
     });
 
-    // 8.6 REGIONS & SUPERHATCH: verb-first SUBTRACT (base -> hole), SuperHatch from the Symbol Library with holes respected
-    await runner.test('8.6 Regions & SuperHatch workflow: verb-first SUBTRACT base->hole, SuperHatch library item, hole left empty, canvas fill + material count', async () => {
-      const { context, page, guards } = await openWorkflowPage(browser, srv.baseUrl);
-      await startBlankViaRibbon(page);
-      let details = {};
-      await recordStep('Regions & SuperHatch', 'Ribbon Insert -> Subtract / SuperHatch', 'Verb-First + Canvas Fill', async () => {
-        await submitCli(page, 'RECTANG');
-        await submitCli(page, '0,0');
-        await submitCli(page, '400,300');
-        await submitCli(page, 'CIRCLE');
-        await submitCli(page, '200,150');
-        await submitCli(page, '40');
-        await submitCli(page, 'ZOOM');
-        await submitCli(page, 'W');
-        await submitCli(page, '-40,-40');
-        await submitCli(page, '440,340');
-        await page.keyboard.press('Escape');
-        await waitRaf(page);
-
-        // Verb-first SUBTRACT from the Ribbon: no dead end, step 1 base, step 2 hole, Enter.
-        await clickRibbonTab(page, 'Insert');
-        await clickRibbonTool(page, /^Subtract$/i);
-        let active = await page.evaluate(() => window.__DESK2D_TEST__.getStateSummary().activeCommand);
-        assert(active?.name === 'SUBTRACT', `Subtract did not start a pick step (got ${JSON.stringify(active)})`);
-        const edge = await worldToPagePoint(page, 400, 100);
-        await page.mouse.click(edge.x, edge.y);
-        await waitRaf(page);
-        const holeEdge = await worldToPagePoint(page, 240, 150);
-        await page.mouse.click(holeEdge.x, holeEdge.y);
-        await waitRaf(page);
-        await page.keyboard.press('Enter');
-        await page.waitForFunction(
-          () => JSON.parse(window.__DESK2D_TEST__.serializeActiveProject()).document.entities.some((e) => e.type === 'region' && e.loops.length === 2),
-          null,
-          { timeout: 4000 },
-        );
-
-        // SuperHatch with the region selected: pick a library symbol, live material list, fill the selected shape.
-        await clickRibbonTool(page, /^SuperHatch$/i);
-        await page.waitForSelector('[data-testid="sh-tab-library"]', { timeout: 4000 });
-        const modalInfo = await inspectOpenModalForDeadEnd(page);
-        assert(!modalInfo.isDeadEnd, `SuperHatch dialog is a dead end: ${JSON.stringify(modalInfo)}`);
-        await page.locator('[data-testid="sh-tab-library"]').click();
-        await page.locator('[data-testid="sh-search"]').fill('plant');
-        await waitRaf(page);
-        assert((await page.locator('[data-testid="sh-card"]').count()) >= 1, 'Symbol library search found no items for SuperHatch');
-        await page.locator('[data-testid="sh-card"]').first().click();
-        await page.locator('[data-testid="sh-spacing-x"]').fill('20');
-        await waitRaf(page);
-        const resultText = await page.locator('[data-testid="sh-result"]').innerText();
-        assert(/whole \+ \d+ cut/.test(resultText) && /area/.test(resultText), `No live material list: "${resultText}"`);
-        await page.locator('[data-testid="sh-fill-selected"]').click();
-        await page.waitForFunction(() => !document.querySelector('.modal-card'), null, { timeout: 3000 });
-        let doc = await getActiveDoc(page);
-        const filled = doc.entities.filter((e) => e.type === 'insert');
-        assert(filled.length >= 4, `SuperHatch placed only ${filled.length} items`);
-        const centresInHole = filled.filter((e) => !e.clipPolygon && Math.hypot(e.position.x - 200, e.position.y - 150) < 30);
-        assert(centresInHole.length === 0, `SuperHatch put ${centresInHole.length} whole item(s) inside the hole`);
-
-        // Canvas fill path with a NEW library symbol (not yet a drawing block): reopen, "Click Areas on Canvas",
-        // the ghost items must be visible before the click, click inside the region, Enter.
-        await page.keyboard.press('Escape');
-        await clickRibbonTool(page, /^SuperHatch$/i);
-        await page.waitForSelector('[data-testid="sh-fill-canvas"]', { timeout: 4000 });
-        await page.locator('[data-testid="sh-tab-library"]').click();
-        await page.locator('[data-testid="sh-search"]').fill('column');
-        await waitRaf(page);
-        assert((await page.locator('[data-testid="sh-card"]').count()) >= 1, 'Symbol library search found no column items');
-        await page.locator('[data-testid="sh-card"]').first().click();
-        await page.locator('[data-testid="sh-fill-canvas"]').click();
-        await page.waitForFunction(() => window.__DESK2D_TEST__.getStateSummary().activeCommand?.name === 'SUPERHATCH' && /Click inside an area/.test(window.__DESK2D_TEST__.getStateSummary().activeCommand?.prompt || ''), null, { timeout: 3000 });
-        const blocksBefore = Object.keys((await getActiveDoc(page)).blocks ?? {}).length;
-        const inside = await worldToPagePoint(page, 30, 30);
-        await page.mouse.move(inside.x - 3, inside.y - 3);
-        await waitRaf(page);
-        await page.mouse.move(inside.x, inside.y);
-        await page.waitForTimeout(150); // hover detection is time-throttled
-        await page.mouse.move(inside.x + 1, inside.y + 1);
-        await waitRaf(page);
-        // Ghost pixels well inside the region (away from the dashed outline) = the items themselves.
-        const a = await worldToPagePoint(page, 80, 200);
-        const b = await worldToPagePoint(page, 140, 260);
-        const ghostPixels = await page.evaluate(({ a, b }) => {
-          const ov = document.querySelector('[data-testid="cad-overlay-canvas"]');
-          if (!ov) return 0;
-          const r = ov.getBoundingClientRect();
-          const k = ov.width / r.width;
-          const x0 = Math.round((Math.min(a.x, b.x) - r.left) * k);
-          const y0 = Math.round((Math.min(a.y, b.y) - r.top) * k);
-          const w = Math.max(1, Math.round(Math.abs(b.x - a.x) * k));
-          const h = Math.max(1, Math.round(Math.abs(b.y - a.y) * k));
-          const d = ov.getContext('2d').getImageData(x0, y0, w, h).data;
-          let n = 0;
-          for (let i = 3; i < d.length; i += 4) if (d[i] > 20) n++;
-          return n;
-        }, { a, b });
-        assert(ghostPixels > 20, `No ghost items visible before the click for a new library symbol (${ghostPixels} px)`);
-        await page.mouse.click(inside.x, inside.y);
-        await waitRaf(page);
-        await page.keyboard.press('Enter');
-        doc = await getActiveDoc(page);
-        assert(Object.keys(doc.blocks ?? {}).length === blocksBefore + 1, 'The library symbol was not registered as a block on first fill');
-        const after = doc.entities.filter((e) => e.type === 'insert').length;
-        assert(after > filled.length, 'Canvas fill step did not add items');
-        const groups = Object.values(doc.groups ?? {}).filter((g) => /^SUPERHATCH_/.test(g.name));
-        assert(groups.length === 2, `Expected 2 SuperHatch groups, got ${groups.length}`);
-        const secondId = Object.entries(doc.groups ?? {}).filter(([, g]) => /^SUPERHATCH_/.test(g.name))[1]?.[0];
-        const second = doc.entities.filter((e) => e.type === 'insert' && e.groupId === secondId);
-        const secondInHole = second.filter((e) => !e.clipPolygon && Math.hypot(e.position.x - 200, e.position.y - 150) < 30);
-        assert(second.length > 0 && secondInHole.length === 0, `Canvas fill: ${secondInHole.length} whole item(s) inside the hole`);
-        details = { firstFill: filled.length, total: after, ghostPixels };
-        return `SUBTRACT verb-first (4 clicks) -> region with hole; SuperHatch library item: ${filled.length} items, 0 whole items in the hole; canvas fill with new library symbol (ghost ${ghostPixels} px before click) -> ${after} items in 2 groups, hole empty`;
-      });
-      assert(guards.telemetry.pageErrors.length === 0 && guards.telemetry.consoleErrors.length === 0, 'Errors in Regions & SuperHatch workflow');
-      await context.close();
-      return details;
-    });
+    // 8.G PER-FEATURE-GROUP L3 WORKFLOW SECTIONS (one file per group in ./08-groups/, see README.md there)
+    const groupCtx = {
+      browser,
+      baseUrl: srv.baseUrl,
+      assert,
+      submitCli,
+      recordStep,
+      openWorkflowPage: (opts = {}) => openWorkflowPage(browser, srv.baseUrl, opts.viewport, { enablePreview: opts.enablePreview ?? true }),
+      ensurePreviewFeaturesEnabled,
+      startBlankViaRibbon,
+      getActiveDoc,
+      worldToPagePoint,
+      clickRibbonTab,
+      clickRibbonTool,
+      waitRaf,
+      inspectOpenModalForDeadEnd,
+    };
+    for (const group of await loadGroupSections()) {
+      await runner.test(`8.G[${group.id}] ${group.title}`, () => group.run(groupCtx));
+    }
   } finally {
     await browser.close();
     await srv.close();
@@ -1630,6 +1566,8 @@ export async function runCadWorkflowsSuite({ recordHistory = false, releaseCandi
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const recordHistory = process.argv.includes('--record-history');
   const releaseCandidate = process.argv.includes('--release-candidate');
-  const res = await runCadWorkflowsSuite({ recordHistory, releaseCandidate });
+  const onlyIdx = process.argv.indexOf('--only');
+  const only = onlyIdx > 0 ? process.argv[onlyIdx + 1] : undefined;
+  const res = await runCadWorkflowsSuite({ recordHistory, releaseCandidate, ...(only ? { only } : {}) });
   process.exit(res.ok ? 0 : 1);
 }
