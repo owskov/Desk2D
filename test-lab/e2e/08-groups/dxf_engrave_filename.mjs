@@ -390,6 +390,11 @@ export default {
         await waitIdle();
         const fit = await page.locator('[data-testid="eng-fit"]').first().getAttribute('data-fit');
         assert(fit === 'unsupported-units', `open micrometre DXF must be blocked, got ${fit}`);
+        assert(await page.locator('[data-testid="eng-units-blocked"]').evaluate((notice) => {
+          const viewport = notice.closest('[data-testid="bfs-preview"]').getBoundingClientRect();
+          const bounds = notice.getBoundingClientRect();
+          return bounds.top >= viewport.top && bounds.bottom <= viewport.bottom;
+        }), 'corrective guidance must appear in the visible preview details');
         assert(/micromet.*verified drawing units/i.test(await page.locator('[data-testid="bfs-warnings"]').innerText()), 'expected guidance for opening a corrected file');
         assert(await page.locator('[data-testid="bfs-apply-drawing"]').isDisabled(), 'Apply must stay disabled');
         assert(await page.locator('[data-testid="eng-place-canvas"]').isDisabled(), 'Canvas placement must stay disabled');

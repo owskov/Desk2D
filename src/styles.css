@@ -5533,6 +5533,7 @@ html, body, #root {
 .bfs-drop-overlay { position: absolute; inset: 0; z-index: 5; display: flex; align-items: center; justify-content: center; background: rgba(var(--accent-rgb), 0.12); border: 2px dashed var(--accent); pointer-events: none; }
 .bfs-drop-card { padding: 18px 26px; background: var(--bg-panel); border-radius: 6px; font-weight: 600; }
 /* ENGRAVETEXT operation (settings panel + details) on top of BatchFileStudio */
+.bfs-modal[data-operation="engrave"] .bfs-preview-pane { scrollbar-gutter: stable; scrollbar-color: var(--text-muted) var(--bg-panel-alt); }
 .eng-settings { display: flex; flex-direction: column; gap: 6px; font-size: 12px; }
 .eng-row { display: flex; flex-wrap: wrap; gap: 6px 14px; align-items: center; }
 .eng-row label { display: inline-flex; align-items: center; gap: 4px; }

@@ -860,8 +860,10 @@ export function EngraveDialog(props: EngraveDialogProps): React.ReactElement {
             <span className="eng-fit-cell">
               <span className={`eng-fit eng-fit-${it.result.plan.fits ? 'ok' : 'bad'}`} data-testid="eng-fit" data-fit={it.result.plan.status}>
                 {FIT_LABEL[it.result.plan.status]}
-              </span>{' '}
-              <span className="bfs-dim">{(it.result.plan.height * unitToMm(it.result.units)).toFixed(1)}</span>
+              </span>
+              {it.result.plan.status !== 'unsupported-units' && (
+                <> <span className="bfs-dim">{(it.result.plan.height * unitToMm(it.result.units)).toFixed(1)}</span></>
+              )}
             </span>
           ) : (
             ''
@@ -886,13 +888,20 @@ export function EngraveDialog(props: EngraveDialogProps): React.ReactElement {
       const doc = docFor(item);
       const existing = doc ? doc.entities.filter((e) => e.layer.toUpperCase() === profile.layer.toUpperCase()).length : 0;
       const blockPlacement = placementBlocked(p);
+      const unknownUnits = p.status === 'unsupported-units';
       return (
         <div className="eng-details" data-testid="eng-details" key={item.id}>
-          <div className="bfs-dim">
-            {FIT_LABEL[p.status]} · height {(p.height * toMm).toFixed(1)} mm · rotation {Number(p.rotationDeg.toFixed(1))}° · clearance{' '}
-            {p.clearance === Infinity ? '—' : p.clearance < 0 ? 'overlaps an edge/hole' : `${(p.clearance * toMm).toFixed(1)} mm`} · layer <b>{profile.layer}</b> pen <b>{profile.aci}</b>
-            {p.holeCount > 0 ? ` · ${p.holeCount} hole(s) avoided` : ''}
-          </div>
+          {unknownUnits ? (
+            <div className="bfs-err-text" data-testid="eng-units-blocked">
+              Unsupported drawing units. Open a corrected file with verified units to engrave it.
+            </div>
+          ) : (
+            <div className="bfs-dim">
+              {FIT_LABEL[p.status]} · height {(p.height * toMm).toFixed(1)} mm · rotation {Number(p.rotationDeg.toFixed(1))}° · clearance{' '}
+              {p.clearance === Infinity ? '—' : p.clearance < 0 ? 'overlaps an edge/hole' : `${(p.clearance * toMm).toFixed(1)} mm`} · layer <b>{profile.layer}</b> pen <b>{profile.aci}</b>
+              {p.holeCount > 0 ? ` · ${p.holeCount} hole(s) avoided` : ''}
+            </div>
+          )}
           {(p.status === 'layer-conflict' || p.marksConfirmed) && p.conflictIds.length > 0 && (
             <div className={p.marksConfirmed ? 'bfs-dim' : 'bfs-err-text'} data-testid="eng-marks">
               {p.marksConfirmed
@@ -985,7 +994,7 @@ export function EngraveDialog(props: EngraveDialogProps): React.ReactElement {
               Another drawing tab is active now — close the studio and switch back to “{item.fileName}” to change it in place.
             </div>
           )}
-          {isDrawing && (
+          {isDrawing && !unknownUnits && (
             <div className="bfs-dim" data-testid="eng-inplace-note">
               Open drawing: changed in place with “Apply to Drawing” or “Place on Canvas” (one Undo step) — not part of the batch Save.
             </div>
