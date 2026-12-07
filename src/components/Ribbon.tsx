@@ -1204,8 +1204,10 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
             )}
             <div className="ribbon-group">
               <div className="ribbon-group-body">
-                <ToolBtn cmd="DWGOUT" label="Export DWG" icon="SAVE" large onClick={props.onExportDwg} />
-                <ToolBtn cmd="DXFOUT" label="Export DXF" icon="SAVE" large onClick={props.onExportDxf} />
+                <div className="ribbon-col">
+                  <ToolBtn cmd="DWGOUT" label="Export DWG" icon="SAVE" onClick={props.onExportDwg} />
+                  <ToolBtn cmd="DXFOUT" label="Export DXF" icon="SAVE" onClick={props.onExportDxf} />
+                </div>
                 <div className="ribbon-col">
                   <ToolBtn cmd="SAVE" hintCmd={null} label="Save .f2d" icon="SAVE" onClick={props.onSaveF2d} title="Save native Desk2D .f2d project" />
                   <ToolBtn cmd="SVGOUT" label="Export SVG" icon="SAVE" onClick={props.onExportSvg} />
