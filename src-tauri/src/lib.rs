@@ -1237,7 +1237,7 @@ async fn check_desktop_update(
     {
         let updater = app
             .updater_builder()
-            .timeout(Duration::from_secs(120))
+            .timeout(Duration::from_secs(20))
             .build()
             .map_err(|e| format!("Updater is not initialized: {e}"))?;
         let found = updater
@@ -1245,13 +1245,16 @@ async fn check_desktop_update(
             .await
             .map_err(|e| format!("Could not check for updates: {e}"))?;
 
-        if let Some(update) = found {
+        if let Some(mut update) = found {
             if !is_allowed_update_download_url(update.download_url.as_str()) {
                 return Err(format!(
                     "Refused update artifact from non-allowlisted URL: {}",
                     update.download_url
                 ));
             }
+            // Enforce an explicit 120s download deadline on the returned Update object
+            // (upstream updater_from_release initializes Update.timeout = None).
+            update.timeout = Some(Duration::from_secs(120));
             let version = update.version.clone();
             let current_version = state.capabilities.current_version.clone();
             let date = update.date.map(|d| d.to_string());

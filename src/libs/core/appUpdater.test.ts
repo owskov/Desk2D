@@ -982,4 +982,60 @@ describe('appUpdater coordinator across Web, Tauri & Portable runtimes', () => {
     expect(getAppUpdateState().status).toBe('ready-to-restart');
     expect(getAppUpdateState().updateSource).toBe('sw');
   });
+
+  it('aborts native manual install if drawing becomes dirty during the final post-flush instance probe IPC', async () => {
+    const store = makeMemoryStorage();
+    writeAppUpdateMode('notify', store);
+    let probeCalls = 0;
+
+    const invoke = vi.fn(async (cmd: string) => {
+      if (cmd === 'get_updater_capabilities') {
+        return {
+          configured: true,
+          inAppSupported: true,
+          platform: 'windows',
+          arch: 'x86_64',
+          bundleKind: 'nsis',
+          currentVersion: '1.0.0-beta.5',
+          runningInstanceCount: 1,
+          sameSessionInstanceCount: 1,
+          otherSessionInstanceCount: 0,
+          instanceProbeFailed: false,
+          otherInstancesRunning: false,
+        };
+      }
+      if (cmd === 'get_running_instance_count') {
+        probeCalls += 1;
+        // On the 2nd (post-flush) probe, user makes a CAD edit while IPC is awaiting!
+        if (probeCalls >= 2) {
+          setAppUpdateSafetyContext({ hasUnsavedWork: true, hasUserDrawingOpen: true });
+        }
+        return { totalCount: 1, sameSessionCount: 1, otherSessionCount: 0, probeFailed: false };
+      }
+      if (cmd === 'check_desktop_update') {
+        return { available: true, currentVersion: '1.0.0-beta.5', version: '1.0.0-beta.6' };
+      }
+      if (cmd === 'download_desktop_update') return { ok: true, version: '1.0.0-beta.6', bytes: 512 };
+      if (cmd === 'install_desktop_update') return null;
+      return null;
+    });
+
+    initAppUpdater({
+      currentVersion: '1.0.0-beta.5',
+      runtime: 'tauri',
+      platform: 'windows',
+      storage: store,
+      fetchFn: vi.fn().mockResolvedValue(makeJsonResponse(SAMPLE_MANIFEST)) as unknown as typeof fetch,
+      tauriInvoke: invoke,
+      startupDelayMs: Infinity,
+    });
+
+    setAppUpdateSafetyContext({ hasUnsavedWork: false, hasUserDrawingOpen: false });
+    await checkForAppUpdates({ manual: true });
+
+    const res = await applyAppUpdate();
+    expect(res).toEqual({ ok: false, action: 'blocked-unsaved' });
+    expect(invoke).not.toHaveBeenCalledWith('install_desktop_update', expect.anything());
+    expect(getAppUpdateState().status).toBe('ready-to-restart');
+  });
 });

@@ -21,7 +21,7 @@ export interface UpdateDialogProps {
   onApplyUpdate: (options?: ApplyAppUpdateOptions) => void;
   onSkipVersion: () => void;
   onChangeMode: (mode: AppUpdateMode) => void;
-  onSaveAllDrawings?: () => void;
+  onSaveAllDrawings?: () => boolean;
 }
 
 function formatByteSize(bytes: number): string {
@@ -286,8 +286,9 @@ export const UpdateDialog: React.FC<UpdateDialogProps> = ({
                   className="mini-btn accent"
                   data-testid="update-save-all-btn"
                   onClick={() => {
-                    onSaveAllDrawings();
-                    setBackupTriggered(true);
+                    if (onSaveAllDrawings()) {
+                      setBackupTriggered(true);
+                    }
                   }}
                 >
                   {tUi('update.dialog.saveAllBtn', uiLang)}
@@ -333,6 +334,18 @@ export const UpdateDialog: React.FC<UpdateDialogProps> = ({
                 {tUi('update.dialog.recheckWindowsBtn', uiLang)}
               </button>
             </div>
+            {(updateState.instanceProbeFailed || updateState.otherSessionInstanceCount > 0) && (
+              <a
+                href={notes?.downloadUrl || changelogUrl}
+                className="update-changelog-link"
+                target="_blank"
+                rel="noopener noreferrer"
+                data-testid="update-manual-download-fallback"
+                onClick={(e) => handleOpenExternal(e, notes?.downloadUrl || changelogUrl)}
+              >
+                {tUi('update.dialog.actionDownloadFallback', uiLang)} ↗
+              </a>
+            )}
           </div>
         )}
 

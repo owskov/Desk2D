@@ -6849,9 +6849,7 @@ export const App: React.FC = () => {
           openModal('update');
           void checkForAppUpdates({ manual: true });
         }}
-        onSaveAllDrawings={() => {
-          handleSaveAll({ onlyDirty: true, preserveRecovery: true });
-        }}
+        onSaveAllDrawings={() => handleSaveAll({ onlyDirty: true, preserveRecovery: true })}
         uiLang={uiLang}
         fileAssocStatus={fileAssocStatus}
         fileAssocLoading={fileAssocLoading}

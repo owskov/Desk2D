@@ -1531,7 +1531,7 @@ export function checkForAppUpdates(options?: { manual?: boolean }): Promise<AppU
  * - Flushes autosave synchronously before exiting/reloading.
  */
 export async function applyAppUpdate(options?: ApplyAppUpdateOptions): Promise<ApplyAppUpdateResult> {
-  if (applyInFlight) {
+  if (applyInFlight || state.status === 'downloading' || state.status === 'installing') {
     return { ok: false, action: 'noop', error: 'Update already in progress.' };
   }
   const allowDiscard = Boolean(options?.allowDiscardUnsaved);
@@ -1639,6 +1639,7 @@ export async function applyAppUpdate(options?: ApplyAppUpdateOptions): Promise<A
     if (state.updateSource === 'tauri-native' && invoke && state.nativeUpdaterConfigured && state.nativeInstallSupported) {
       const targetVersion = state.availableVersion;
       const needsDownload = state.status !== 'ready-to-restart';
+      let downloadDone = !needsDownload;
       let pollId: ReturnType<typeof setInterval> | null = null;
       try {
         if (needsDownload) {
@@ -1668,6 +1669,7 @@ export async function applyAppUpdate(options?: ApplyAppUpdateOptions): Promise<A
           await invoke('download_desktop_update', { expectedVersion: targetVersion });
           clearInterval(pollId);
           pollId = null;
+          downloadDone = true;
         }
 
         // CRITICAL: Re-check CAD Save Gate after download completes!
@@ -1729,6 +1731,19 @@ export async function applyAppUpdate(options?: ApplyAppUpdateOptions): Promise<A
           return { ok: false, action: 'blocked-multi-instance' };
         }
 
+        // FINAL synchronous CAD Save Gate check after the last await (zero awaits before install IPC!)
+        if (hasUnsavedWork && !allowDiscard) {
+          patchState({
+            status: 'ready-to-restart',
+            downloadProgress: 100,
+            autoUpdateDeferredReason: 'unsaved-work',
+            error: null,
+            errorPhase: null,
+            errorCode: 'unsaved-work',
+          });
+          return { ok: false, action: 'blocked-unsaved' };
+        }
+
         patchState({
           status: 'installing',
           downloadProgress: 100,
@@ -1767,9 +1782,9 @@ export async function applyAppUpdate(options?: ApplyAppUpdateOptions): Promise<A
           });
           return { ok: false, action: 'blocked-multi-instance' };
         }
-        const phase: AppUpdateErrorPhase = needsDownload && state.status === 'downloading' ? 'download' : 'install';
+        const phase: AppUpdateErrorPhase = !downloadDone ? 'download' : 'install';
         patchState({
-          status: needsDownload && phase === 'download' ? 'available' : 'ready-to-restart',
+          status: !downloadDone ? 'available' : 'ready-to-restart',
           downloadProgress: phase === 'download' ? null : 100,
           error: msg,
           errorPhase: phase,

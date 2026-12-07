@@ -135,8 +135,8 @@ export function parseMinisignPublicKey(rawPubkey) {
   if (lines.length < 2 || !lines[0].startsWith('untrusted comment:')) return null;
   try {
     const raw = Buffer.from(lines[1], 'base64');
-    // Minisign Ed25519 public key = 2-byte alg ('RW' 0x52,0x57) + 8-byte key ID + 32-byte pubkey = 42 bytes
-    if (raw.length !== 42 || raw[0] !== 0x52 || raw[1] !== 0x57) return null;
+    // Minisign Ed25519 public key = 2-byte alg ('Ed' 0x45,0x64 — which Base64-encodes to 'RW...') + 8-byte key ID + 32-byte pubkey = 42 bytes
+    if (raw.length !== 42 || raw[0] !== 0x45 || raw[1] !== 0x64) return null;
     const keyId = raw.subarray(2, 10);
     const pubKey32 = raw.subarray(10, 42);
     const publicKey = crypto.createPublicKey({
@@ -151,11 +151,24 @@ export function parseMinisignPublicKey(rawPubkey) {
 }
 
 /**
+ * Extract the `version:<VER>` field from a Tauri minisign trusted comment (tab-separated key:value pairs).
+ */
+export function extractSignedVersionFromTrustedComment(trustedCommentBody) {
+  const fields = String(trustedCommentBody || '').split('\t');
+  for (const field of fields) {
+    if (field.startsWith('version:')) {
+      return field.slice('version:'.length).trim();
+    }
+  }
+  return null;
+}
+
+/**
  * Cryptographically verify a Tauri minisign `.sig` against artifact bytes and the Tauri updater public key.
  * Verifies key ID match, Ed25519 file signature (BLAKE2b-512 prehashed for 'ED', raw for 'Ed'),
- * AND Ed25519 global signature over `(fileSig || trustedCommentBody)`.
+ * Ed25519 global signature over `(fileSig || trustedCommentBody)`, and optional version binding.
  */
-export function verifyMinisignArtifactSignature(artifactBytes, rawSig, rawPubkey) {
+export function verifyMinisignArtifactSignature(artifactBytes, rawSig, rawPubkey, expectedVersion = '') {
   const parsedSig = parseMinisignSignature(rawSig);
   const parsedKey = parseMinisignPublicKey(rawPubkey);
   if (!parsedSig || !parsedKey) return false;
@@ -171,7 +184,17 @@ export function verifyMinisignArtifactSignature(artifactBytes, rawSig, rawPubkey
     parsedSig.fileSig,
     Buffer.from(parsedSig.trustedCommentBody, 'utf8'),
   ]);
-  return crypto.verify(null, globalPayload, parsedKey.publicKey, parsedSig.globalSig);
+  if (!crypto.verify(null, globalPayload, parsedKey.publicKey, parsedSig.globalSig)) {
+    return false;
+  }
+  const expectedClean = String(expectedVersion || '').trim().replace(/^v/i, '');
+  if (expectedClean) {
+    const signedVer = extractSignedVersionFromTrustedComment(parsedSig.trustedCommentBody);
+    if (!signedVer || signedVer.replace(/^v/i, '') !== expectedClean) {
+      return false;
+    }
+  }
+  return true;
 }
 
 export function readReleaseNotesForVersion(releasesJsonPath, version) {
@@ -245,9 +268,9 @@ export function buildTauriUpdaterManifest({
     }
     if (cleanPubkey) {
       const artifactBytes = fs.readFileSync(artifactPath);
-      if (!verifyMinisignArtifactSignature(artifactBytes, sig, cleanPubkey)) {
+      if (!verifyMinisignArtifactSignature(artifactBytes, sig, cleanPubkey, cleanVer)) {
         throw new Error(
-          `Cryptographic Ed25519 verification FAILED for ${cand.fileName} against the configured TAURI_UPDATER_PUBKEY.`,
+          `Cryptographic Ed25519 + signed-version verification FAILED for ${cand.fileName} (expected version ${cleanVer}) against the configured TAURI_UPDATER_PUBKEY.`,
         );
       }
     }
@@ -309,7 +332,11 @@ if (isMain) {
   const outPath = path.resolve(process.cwd(), getArg(args, '--out') || path.join(stageDir, 'latest.json'));
   const reqRaw = getArg(args, '--require-platforms');
   const requiredPlatforms = reqRaw ? reqRaw.split(',').map((s) => s.trim()).filter(Boolean) : [];
-  const pubkey = getArg(args, '--pubkey') || (args.includes('--verify-env-pubkey') ? String(process.env.TAURI_UPDATER_PUBKEY || '').trim() : '');
+  const verifyEnvPubkey = args.includes('--verify-env-pubkey');
+  const pubkey = getArg(args, '--pubkey') || (verifyEnvPubkey ? String(process.env.TAURI_UPDATER_PUBKEY || '').trim() : '');
+  if (verifyEnvPubkey && !pubkey) {
+    throw new Error('--verify-env-pubkey was passed, but TAURI_UPDATER_PUBKEY is missing or empty.');
+  }
   const releasesJsonPath = path.join(root, 'website', 'content', 'releases.json');
 
   const manifest = buildTauriUpdaterManifest({

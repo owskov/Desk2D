@@ -134,7 +134,7 @@ interface DialogsProps {
   onApplyAppUpdate?: (options?: ApplyAppUpdateOptions) => void;
   onSkipAppUpdate?: () => void;
   onOpenUpdateDialog?: () => void;
-  onSaveAllDrawings?: () => void;
+  onSaveAllDrawings?: () => boolean;
   uiLang?: AppLanguage;
   fileAssocStatus: FileAssociationStatusResponse | null;
   fileAssocLoading: boolean;

@@ -396,6 +396,15 @@ function Initialize-LoopbackTcpHelper {
       }
       return -1;
     }
+
+    public static System.Threading.Timer StartWebRequestAbortTimer(System.Net.WebRequest req, int timeoutMs) {
+      return new System.Threading.Timer(delegate (object state) {
+        try {
+          var r = state as System.Net.WebRequest;
+          if (r != null) r.Abort();
+        } catch {}
+      }, req, timeoutMs, System.Threading.Timeout.Infinite);
+    }
 '@ -ErrorAction Stop
   return $true
 }
@@ -851,12 +860,11 @@ function Handle-SingleHttpClient(
             $webReq.Accept = 'application/json'
             $webReq.UserAgent = 'Desk2D-Portable-Updater'
             $SharedReqSlot['Req'] = $webReq
-            # Enforce hard 5s total wall-clock deadline even across slow-drip body reads by aborting the HttpWebRequest.
-            $abortCb = [System.Threading.TimerCallback]{
-              param($stateReq)
-              try { if ($null -ne $stateReq) { $stateReq.Abort() } } catch {}
+            # Enforce hard 5s total wall-clock deadline via a compiled C# .NET ThreadPool timer
+            # (never a PowerShell ScriptBlock delegate, which lacks a Runspace on ThreadPool threads!).
+            if ('Desk2DLoopback.TcpOwner' -as [type]) {
+              $abortTimer = [Desk2DLoopback.TcpOwner]::StartWebRequestAbortTimer($webReq, $deadlineMs)
             }
-            $abortTimer = New-Object System.Threading.Timer($abortCb, $webReq, $deadlineMs, [System.Threading.Timeout]::Infinite)
             $webResp = $webReq.GetResponse()
             try {
               if ([int]$webResp.StatusCode -ne 200) {
@@ -1391,6 +1399,30 @@ if ($SmokeTest) {
       } finally {
         $updClient.Close()
       }
+    }
+
+    # Verify compiled C# ThreadPool abort timer cleanly aborts a stalled HttpWebRequest without a PowerShell Runspace crash
+    $stallListener = New-Object System.Net.Sockets.TcpListener([System.Net.IPAddress]::Loopback, 0)
+    $stallListener.Start()
+    try {
+      $stallPort = ([System.Net.IPEndPoint]$stallListener.LocalEndpoint).Port
+      $stallReq = [System.Net.HttpWebRequest]::Create("http://127.0.0.1:$stallPort/stall")
+      $stallReq.Timeout = 5000
+      $stallTimer = [Desk2DLoopback.TcpOwner]::StartWebRequestAbortTimer($stallReq, 80)
+      $abortedCleanly = $false
+      try {
+        $null = $stallReq.GetResponse()
+      } catch [System.Net.WebException] {
+        $abortedCleanly = ($_.Exception.Status -eq [System.Net.WebExceptionStatus]::RequestCanceled)
+      } finally {
+        if ($stallTimer) { $stallTimer.Dispose() }
+      }
+      if (-not $abortedCleanly) {
+        throw 'StartWebRequestAbortTimer failed to abort stalled HttpWebRequest with RequestCanceled.'
+      }
+      Write-Output 'SMOKE PASS: Compiled C# ThreadPool abort timer cleanly aborted stalled request'
+    } finally {
+      $stallListener.Stop()
     }
 
     $modeLabel = if ($Web) { 'WEB' } else { 'APP' }

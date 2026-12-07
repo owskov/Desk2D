@@ -18,6 +18,7 @@ const AUTO_RELOAD_GUARD_KEY = 'desk2d_sw_auto_reloaded_at';
 const AUTO_RELOAD_COOLDOWN_MS = 15_000;
 const VISIBILITY_UPDATE_INTERVAL_MS = 60_000;
 const RELOAD_ABORT_RECOVERY_MS = 2_500;
+const ACTIVATION_WAIT_RECOVERY_MS = 8_000;
 const INSTALL_WAIT_TIMEOUT_MS = 4_000;
 
 export interface SwUpdateState {
@@ -95,7 +96,7 @@ function isSafeForAutoReload(): boolean {
   return updateMode === 'auto' && !hasUnsavedWork && !hasUserDrawingOpen;
 }
 
-function scheduleReloadAbortRecovery(): void {
+function scheduleReloadAbortRecovery(delayMs = RELOAD_ABORT_RECOVERY_MS): void {
   if (reloadAbortTimer) {
     clearTimeout(reloadAbortTimer);
     reloadAbortTimer = null;
@@ -115,7 +116,7 @@ function scheduleReloadAbortRecovery(): void {
         // Ignore callback errors
       }
     }
-  }, RELOAD_ABORT_RECOVERY_MS);
+  }, delayMs);
 }
 
 function triggerReloadOnce(): void {
@@ -295,7 +296,7 @@ export function applyPendingSwUpdate(options?: {
     userRequestedReload = true;
     userReloadAllowedDiscard = allowDiscard;
     reloadRequested = true;
-    scheduleReloadAbortRecovery();
+    scheduleReloadAbortRecovery(ACTIVATION_WAIT_RECOVERY_MS);
     try {
       targetWorker.postMessage(SW_SKIP_WAITING_MESSAGE);
       return true;
