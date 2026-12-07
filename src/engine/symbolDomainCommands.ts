@@ -11,6 +11,8 @@ import {
   CadDocument,
   CadEntity,
   InsertEntity,
+  isEntityLocked,
+  isEntityVisible,
   makeBaseProps,
   mmPerUnit,
   pickBestEntity,
@@ -22,6 +24,7 @@ import {
   chooseBestPinPair,
   connectBlockPinsWithWire,
   createRoomAreaTag,
+  currentOpeningCenter,
   cutOpeningInLineWall,
   isInsertInLineWallOpening,
   findNearestBlockPin,
@@ -58,7 +61,8 @@ export function resolveInterruptingCommand(
   if (!state) return null;
   const keywords = STATE_KEYWORDS[state.name];
   if (!keywords) return null;
-  if (state.name === 'ROOMTAG' && state.mode === 'NAME') return null;
+  // Typed text in ROOMTAG is always a room name ("Area", "Copy" …): finish with Enter/Esc, then type a command
+  if (state.name === 'ROOMTAG') return null;
   if (state.name === 'PLACEBLOCK' && (state.mode === 'ROTATE_INPUT' || state.mode === 'SCALE_INPUT')) return null;
   const up = rawInput.trim().toUpperCase();
   if (!up || keywords.has(up) || /^[-+@\d.(]/.test(up)) return null;
@@ -83,8 +87,9 @@ const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one :
 // WALLOPENING
 // ---------------------------------------------------------------------------------------------
 
-function isWallCandidate(e: CadEntity): boolean {
-  return e.type === 'mline' || e.type === 'line' || e.type === 'polyline';
+function isWallCandidate(e: CadEntity, doc?: CadDocument): boolean {
+  if (e.type !== 'mline' && e.type !== 'line' && e.type !== 'polyline') return false;
+  return !doc || (isEntityVisible(e, doc) && !isEntityLocked(e, doc));
 }
 
 function wallOpeningState(count: number, prompt?: string, extra?: Partial<ActiveCommandState>): ActiveCommandState {
@@ -108,7 +113,7 @@ function findNearbyMlineWall(doc: CadDocument, p: Point2D): string | null {
   let bestD = Infinity;
   const minReach = 300 / mmPerUnit(doc.settings.units);
   for (const e of doc.entities) {
-    if (e.type !== 'mline' || e.points.length < 2) continue;
+    if (e.type !== 'mline' || e.points.length < 2 || !isWallCandidate(e, doc)) continue;
     const reach = Math.max(minReach, e.width * 1.5);
     const segs = e.closed ? e.points.length : e.points.length - 1;
     for (let i = 0; i < segs; i++) {
@@ -131,17 +136,25 @@ function findNearbyMlineWall(doc: CadDocument, p: Point2D): string | null {
 /** Nearest LINE/PLINE wall face to `p` within 80 cm (used when the drawing has no MLINE walls). */
 function findNearbyLineWall(doc: CadDocument, p: Point2D, excludeIds: ReadonlySet<string>): string | null {
   const reach = 800 / mmPerUnit(doc.settings.units);
-  const hit = pickBestEntity(doc, p, reach, (e) => (e.type === 'line' || e.type === 'polyline') && !excludeIds.has(e.id));
+  const hit = pickBestEntity(doc, p, reach, (e) => (e.type === 'line' || e.type === 'polyline') && isWallCandidate(e, doc) && !excludeIds.has(e.id));
   return hit?.id ?? null;
 }
 
-/** Door/window-like symbol: any block insert without electrical connection pins. */
-function isOpeningSymbol(doc: CadDocument, e: CadEntity): boolean {
-  return e.type === 'insert' && !(doc.blocks[e.blockName]?.connectionPins?.length);
+const OPENING_NAME_RE = /(DOOR|WINDOW|OPENING|DØR|VINDUE)/i;
+
+/**
+ * Real wall openings only: doors/windows (built-in or a block named like one, or one that defines its
+ * wall centre line). Furniture, title blocks, bolts and electrical symbols are never set into a wall.
+ */
+export function isOpeningSymbol(doc: CadDocument, e: CadEntity): boolean {
+  if (e.type !== 'insert' || !isEntityVisible(e, doc)) return false;
+  const blk = doc.blocks[e.blockName];
+  if (!blk || blk.connectionPins?.length) return false;
+  return blk.wallCenterY !== undefined || OPENING_NAME_RE.test(e.blockName) || OPENING_NAME_RE.test(blk.description ?? '');
 }
 
-function insertCenter(ins: InsertEntity): Point2D {
-  return ins.position;
+function insertCenter(ins: InsertEntity, doc: CadDocument): Point2D {
+  return currentOpeningCenter(ins, doc);
 }
 
 function runWallCut(
@@ -153,6 +166,7 @@ function runWallCut(
 ): CommandActionResult {
   const wall = doc.entities.find((e) => e.id === wallId);
   if (!wall) return { nextState: wallOpeningState(count), logs: ['WALLOPENING: That wall no longer exists.'] };
+  if (!isWallCandidate(wall, doc)) return { nextState: wallOpeningState(count), logs: ['WALLOPENING: That wall is on a hidden or locked layer.'] };
   if (wall.type === 'mline') {
     const check = insertSmartWallOpening(doc, wallId, insId);
     if (!check.aligned) return { nextState: wallOpeningState(count), logs: ['WALLOPENING: Could not align the door/window to that wall.'] };
@@ -166,7 +180,7 @@ function runWallCut(
   }
   const check = cutOpeningInLineWall(doc, wallId, insId, pickPt);
   if (check.alreadyOpen) return { nextState: wallOpeningState(count), logs: ['WALLOPENING: This door/window already has its opening.'] };
-  if (!check.aligned) return { nextState: wallOpeningState(count), logs: ['WALLOPENING: Could not cut that LINE/PLINE wall.'] };
+  if (!check.aligned) return { nextState: wallOpeningState(count), logs: [`WALLOPENING: ${check.reason ?? 'Could not cut that LINE/PLINE wall.'}`] };
   return {
     nextState: wallOpeningState(count + 1),
     docPatch: (d) => cutOpeningInLineWall(d, wallId, insId, pickPt).doc,
@@ -256,13 +270,13 @@ export function startSymbolDomainCommand(
       const sel = doc.entities.filter((e) => selectedIds.has(e.id));
       // Only door/window-like symbols qualify (never electrical symbols with connection pins).
       const ins = sel.find((e): e is InsertEntity => isOpeningSymbol(doc, e));
-      const wall = sel.find((e) => e.type === 'mline') ?? sel.find((e) => e.type !== 'insert' && isWallCandidate(e));
+      const wall = sel.find((e) => e.type === 'mline' && isWallCandidate(e, doc)) ?? sel.find((e) => e.type !== 'insert' && isWallCandidate(e, doc));
       if (ins && wall) return runWallCut(doc, wall.id, ins.id, 0);
       if (ins && isInsertInLineWallOpening(doc, ins.id)) {
         return { nextState: wallOpeningState(0), logs: ['WALLOPENING: This door/window already has its opening — click another door or window.'] };
       }
       if (ins) {
-        const auto = findNearbyMlineWall(doc, insertCenter(ins)) ?? findNearbyLineWall(doc, insertCenter(ins), new Set([ins.id]));
+        const auto = findNearbyMlineWall(doc, insertCenter(ins, doc)) ?? findNearbyLineWall(doc, insertCenter(ins, doc), new Set([ins.id]));
         if (auto) {
           const res = runWallCut(doc, auto, ins.id, 0);
           // Already cut / not cuttable: start verb-first instead of a dead end
@@ -345,7 +359,7 @@ export function handleSymbolDomainPoint(
       const count = state.numbers?.[0] ?? 0;
       if (state.step === 1 && state.mode === 'WALL') {
         const insId = state.entityIds?.[0];
-        const wall = pickBestEntity(doc, worldPt, pickTol, (e) => isWallCandidate(e) && e.id !== insId);
+        const wall = pickBestEntity(doc, worldPt, pickTol, (e) => isWallCandidate(e, doc) && e.id !== insId);
         if (!wall || !insId) return { nextState: state, logs: ['WALLOPENING: Click a wall (MLINE, LINE or PLINE).'] };
         return runWallCut(doc, wall.id, insId, count, worldPt);
       }
@@ -360,13 +374,17 @@ export function handleSymbolDomainPoint(
         return { nextState: state, logs: ['WALLOPENING: This door/window already has its opening — click another door or window.'] };
       }
       if (ins) {
-        const auto = findNearbyMlineWall(doc, insertCenter(ins)) ?? findNearbyLineWall(doc, insertCenter(ins), new Set([ins.id]));
+        const auto = findNearbyMlineWall(doc, insertCenter(ins, doc)) ?? findNearbyLineWall(doc, insertCenter(ins, doc), new Set([ins.id]));
         if (auto) return runWallCut(doc, auto, ins.id, count);
         return {
           nextState: wallOpeningState(count, 'WALLOPENING: No wall near this door/window — now click the wall to cut:', { step: 1, mode: 'WALL', entityIds: [ins.id] }),
         };
       }
-      const wall = pickBestEntity(doc, worldPt, pickTol, isWallCandidate);
+      const other = pickBestEntity(doc, worldPt, pickTol, (e) => e.type === 'insert');
+      if (other) {
+        return { nextState: state, logs: ['WALLOPENING: That is not a door or window — click a door or window symbol (or a wall).'] };
+      }
+      const wall = pickBestEntity(doc, worldPt, pickTol, (e) => isWallCandidate(e, doc));
       if (wall) {
         return {
           nextState: wallOpeningState(count, 'WALLOPENING: Now click the door/window to set into this wall:', { step: 1, mode: 'DOOR', entityIds: [wall.id], points: [worldPt] }),
@@ -434,6 +452,7 @@ export function handleSymbolDomainPoint(
 export function handleSymbolDomainInput(
   state: ActiveCommandState,
   rawInput: string,
+  doc?: CadDocument,
 ): CommandActionResult | null {
   if (state.name !== 'WALLOPENING' && state.name !== 'ROOMTAG' && state.name !== 'WIRECONNECT') return null;
   const trimmed = rawInput.trim();
@@ -454,6 +473,11 @@ export function handleSymbolDomainInput(
     return { nextState: null, logs: [`${state.name}: Done (${what}).`] };
   }
   if (state.name === 'ROOMTAG') {
+    const xy = /^\s*(-?\d+(?:\.\d+)?)\s*[,;]\s*(-?\d+(?:\.\d+)?)\s*$/.exec(trimmed);
+    if (xy && doc) {
+      // Typed "x,y" is a point inside the room, never a room name
+      return handleSymbolDomainPoint(state, pt(Number(xy[1]), Number(xy[2])), doc, 0);
+    }
     if (up === 'N' || up === 'NAME') {
       return { nextState: roomTagState(state.pendingText || defaultRoomName(), count, 'NAME'), expectText: true };
     }

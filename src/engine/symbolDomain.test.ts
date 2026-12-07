@@ -15,7 +15,10 @@ import {
   TextEntity,
 } from '@core/index';
 import {
+  autoNumberWireNets,
   connectBlockPinsWithWire,
+  findDuplicateDesignators,
+  fixComponentDesignators,
   createRoomAreaTag,
   cutOpeningInLineWall,
   generateElectricalCrossRefReport,
@@ -25,7 +28,7 @@ import {
   rerouteConnectedWires,
   resolveBlockPinWorldPosition,
 } from '@niche/index';
-import { createPlaceBlockCommandState, handleCommandInput, handleCommandPoint, startCommand } from './commandRunner';
+import { createPlaceBlockCommandState, handleCommandInput, handleCommandPoint, startCommand, type CommandPointMeta } from './commandRunner';
 import { resolveInterruptingCommand } from './symbolDomainCommands';
 
 const sym = (id: string) => {
@@ -72,8 +75,8 @@ function mmWallDoc(): { doc: CadDocument; wall: MLineEntity } {
   return { doc, wall };
 }
 
-describe('Symbol library smart tools (REVIEW-symbol_library fixes)', () => {
-  it('2.9 symbol scale follows drawing units: a 90 cm door is 900 mm / 90 cm / 0.9 m', () => {
+describe('Symbol library & smart domain tools', () => {
+  it('symbol scale follows drawing units: a 90 cm door is 900 mm / 90 cm / 0.9 m', () => {
     const door = sym('DOOR-SINGLE-90');
     expect(door.nativeUnit).toBe('cm');
     const cases: Array<[CadUnit, number, string]> = [
@@ -94,7 +97,7 @@ describe('Symbol library smart tools (REVIEW-symbol_library fixes)', () => {
     expect(symbolUnitScale(lamp.nativeUnit, 'cm')).toBeCloseTo(0.1, 10);
   });
 
-  it('2.7 WALLOPENING centres the hole on the door (not the hinge) with square jambs, follows MOVE and closes on delete', () => {
+  it('WALLOPENING centres the hole on the door (not the hinge) with square jambs, follows MOVE and closes on delete', () => {
     const { doc, wall } = mmWallDoc();
     const door = addInsert(doc, 'DOOR-SINGLE-90', 1000, 30, 10); // 90 cm door at scale 10 in a mm drawing
     const res = insertSmartWallOpening(doc, wall.id, door.id);
@@ -208,7 +211,7 @@ describe('Symbol library smart tools (REVIEW-symbol_library fixes)', () => {
     expect(done.selection?.size).toBe(0);
   });
 
-  it('2.8 wire numbers stay unique after deleting a wire and drawing a new one', () => {
+  it('wire numbers stay unique after deleting a wire and drawing a new one', () => {
     let doc = createBlankDocument('Elec', 'mm');
     const f1 = addInsert(doc, 'ELEC-FUSE', 0, 0);
     const h1 = addInsert(doc, 'ELEC-LAMP-PILOT', 100, 0);
@@ -235,7 +238,7 @@ describe('Symbol library smart tools (REVIEW-symbol_library fixes)', () => {
     expect(doc.layers.some((l) => l.name === 'E-WIRE')).toBe(true);
   });
 
-  it('2.10 noun-first WIRECONNECT picks the closest free pins, not blindly the first pin', () => {
+  it('noun-first WIRECONNECT picks the closest free pins, not blindly the first pin', () => {
     const doc = createBlankDocument('Elec', 'mm');
     const f1 = addInsert(doc, 'ELEC-FUSE', 0, 0); // pins 1 (-18,0) and 2 (18,0)
     const h1 = addInsert(doc, 'ELEC-LAMP-PILOT', 100, 0); // pins X1 (82,0) X2 (118,0)
@@ -285,6 +288,9 @@ describe('Symbol library smart tools (REVIEW-symbol_library fixes)', () => {
     expect(resolveInterruptingCommand(wire, 'WIREREPORT')).toBe('WIREREPORT');
     const roomName = { name: 'ROOMTAG', step: 0, mode: 'NAME', prompt: '', options: [], points: [] };
     expect(resolveInterruptingCommand(roomName, 'LINE')).toBeNull(); // literal room name entry
+    // in ROOMTAG typed words are room names, even when they spell a command ("Area", "Copy")
+    const roomPick = { name: 'ROOMTAG', step: 0, mode: 'PICK', prompt: '', options: [], points: [] };
+    expect(resolveInterruptingCommand(roomPick, 'AREA')).toBeNull();
   });
 
   it('PLACEBLOCK: R rotates 90°, electrical symbols get the next free designator (H1, H2)', () => {
@@ -339,22 +345,27 @@ describe('Symbol library smart tools (REVIEW-symbol_library fixes)', () => {
     expect(createRoomAreaTag(small, { x: 600, y: 450 }).tagEntity!.height).toBeCloseTo(100, 6);
   });
 
-  it('2.4 PLACEBLOCK never stacks an identical copy on the same point (OSNAP pulled the click onto the previous stamp)', () => {
+  it('PLACEBLOCK never stacks an identical copy on the same point (OSNAP pulled the click onto the previous stamp)', () => {
     const doc = createBlankDocument('Elec', 'mm');
     const lamp = sym('ELEC-LAMP-PILOT');
     const st = createPlaceBlockCommandState(lamp.block.name, 1, 1, 0, lamp.block);
     const r1 = handleCommandPoint(st, { x: 10, y: 10 }, doc, 2);
     const d1 = r1.docPatch!(doc);
-    const r2 = handleCommandPoint(r1.nextState!, { x: 10, y: 10 }, d1, 2);
+    const snapped = { endSnap: { point: { x: 10, y: 10 }, kind: 'insertion', label: 'Insertion', guides: [] } } as unknown as CommandPointMeta;
+    const r2 = handleCommandPoint(r1.nextState!, { x: 10, y: 10 }, d1, 2, snapped);
     expect(r2.docPatch).toBeUndefined();
     expect(r2.nextState?.name).toBe('PLACEBLOCK');
     expect(r2.logs?.[0]).toContain('Skipped');
-    // a rotated copy at the same point is a deliberate choice and is allowed
+    // an unsnapped (typed / OSNAP off) click on the same point is deliberate and allowed
+    expect(handleCommandPoint(r1.nextState!, { x: 10, y: 10 }, d1, 2).docPatch).toBeDefined();
+    // a rotated or rescaled copy at the same point is a deliberate choice and is allowed
     const rot = handleCommandInput(r1.nextState!, 'R', d1, null, 2).nextState!;
-    expect(handleCommandPoint(rot, { x: 10, y: 10 }, d1, 2).docPatch).toBeDefined();
+    expect(handleCommandPoint(rot, { x: 10, y: 10 }, d1, 2, snapped).docPatch).toBeDefined();
+    const scaled = { ...r1.nextState!, numbers: [2, 2, 0] };
+    expect(handleCommandPoint(scaled, { x: 10, y: 10 }, d1, 2, snapped).docPatch).toBeDefined();
   });
 
-  it('2.1 ZOOM W explains a too-small window instead of silently doing nothing', () => {
+  it('ZOOM W explains a too-small window instead of silently doing nothing', () => {
     const doc = createBlankDocument('Z', 'mm');
     const st = startCommand('ZW', doc, new Set()).nextState!;
     const a = handleCommandPoint(st, { x: 0, y: 0 }, doc, 40);
@@ -386,6 +397,131 @@ describe('Symbol library smart tools (REVIEW-symbol_library fixes)', () => {
     const after = createRoomAreaTag(d, { x: 2500, y: 2500 }, 'Stue', { decimalComma: true });
     expect(after.area).toBeCloseTo(before, 6);
     expect(after.areaEntity?.text).toBe('23,64 m²');
+  });
+
+  const lineWallDoc = (faceLen2 = 12000) => {
+    const doc = createBlankDocument('Lines', 'mm');
+    const line = (x1: number, x2: number, y: number): CadEntity => ({ ...makeBaseProps(doc), id: createId(), type: 'line', p1: { x: x1, y }, p2: { x: x2, y } });
+    const f1 = line(0, 12000, 0);
+    const f2 = line(0, faceLen2, 150);
+    doc.entities.push(f1, f2);
+    return { doc, f1, f2 };
+  };
+
+  it('WALLOPENING never sets furniture into a wall (only doors/windows qualify)', () => {
+    const { doc, wall } = mmWallDoc();
+    const sofa = addInsert(doc, 'SOFA-3SEAT', 3000, 300, 10);
+    const st = startCommand('WALLOPENING', doc, new Set([sofa.id]));
+    expect(st.docPatch).toBeUndefined();
+    const r = handleCommandPoint(st.nextState!, { x: 3180, y: 600 }, doc, 50);
+    expect(r.docPatch).toBeUndefined();
+    expect(r.logs?.[0]).toContain('not a door or window');
+    expect((doc.entities.find((e) => e.id === wall.id) as MLineEntity).openings ?? []).toHaveLength(0);
+  });
+
+  it('WALLOPENING moves a door between MLINE walls without leaving the old opening behind', () => {
+    const { doc, wall } = mmWallDoc();
+    const inner: MLineEntity = { ...(wall as MLineEntity), id: createId(), points: [{ x: 0, y: 1500 }, { x: 8000, y: 1500 }], closed: false, openings: [] };
+    doc.entities.push(inner);
+    const door = addInsert(doc, 'DOOR-SINGLE-90', 1000, 30, 10);
+    let d = insertSmartWallOpening(doc, wall.id, door.id).doc;
+    d = insertSmartWallOpening(d, inner.id, door.id).doc;
+    const outerNow = d.entities.find((e) => e.id === wall.id) as MLineEntity;
+    const innerNow = d.entities.find((e) => e.id === inner.id) as MLineEntity;
+    expect(outerNow.openings ?? []).toHaveLength(0);
+    expect(innerNow.openings).toHaveLength(1);
+  });
+
+  it('WALLOPENING refuses a LINE wall whose other face does not span the whole door (never deletes a short line)', () => {
+    const doc = createBlankDocument('Lines', 'mm');
+    const line = (x1: number, x2: number, y: number): CadEntity => ({ ...makeBaseProps(doc), id: createId(), type: 'line', p1: { x: x1, y }, p2: { x: x2, y } });
+    const f1 = line(0, 12000, 0);
+    const short = line(1700, 2100, 150); // 400 mm piece of the other face
+    doc.entities.push(f1, short);
+    const door = addInsert(doc, 'DOOR-SINGLE-90', 1500, 60, 10);
+    const res = cutOpeningInLineWall(doc, f1.id, door.id, { x: 1900, y: 0 });
+    expect(res.aligned).toBe(false);
+    expect(res.reason).toBeTruthy();
+    expect(res.doc).toBe(doc);
+  });
+
+  it('WALLOPENING ignores walls on hidden or locked layers', () => {
+    const { doc, f1, f2 } = lineWallDoc();
+    doc.layers = [...doc.layers, { ...doc.layers[0], name: 'HIDDEN-WALL', visible: false }];
+    (f2 as { layer: string }).layer = 'HIDDEN-WALL';
+    const door = addInsert(doc, 'DOOR-SINGLE-90', 2000, 60, 10);
+    const res = cutOpeningInLineWall(doc, f1.id, door.id, { x: 2400, y: 0 });
+    // the hidden face is never used as the partner (nor cut)
+    expect(res.partnerFound).toBe(false);
+    if (res.aligned) expect(res.doc.entities.some((e) => e.id === f2.id)).toBe(true);
+  });
+
+  it('ROOMTAG area for LINE walls stays the same after an opening is cut', () => {
+    const doc = createBlankDocument('Lines', 'mm');
+    const L = (a: [number, number], b: [number, number]): CadEntity => ({ ...makeBaseProps(doc), id: createId(), type: 'line', p1: { x: a[0], y: a[1] }, p2: { x: b[0], y: b[1] } });
+    // inner face rectangle 4000 x 3000 inside an outer face 150 mm away
+    doc.entities.push(
+      L([0, 0], [4000, 0]), L([4000, 0], [4000, 3000]), L([4000, 3000], [0, 3000]), L([0, 3000], [0, 0]),
+      L([-150, -150], [4150, -150]), L([4150, -150], [4150, 3150]), L([4150, 3150], [-150, 3150]), L([-150, 3150], [-150, -150]),
+    );
+    const before = createRoomAreaTag(doc, { x: 2000, y: 1500 }).area;
+    expect(before).toBeCloseTo(12, 6);
+    const door = addInsert(doc, 'DOOR-SINGLE-90', 1500, -75, 10);
+    const cut = cutOpeningInLineWall(doc, doc.entities[0].id, door.id, { x: 1900, y: 0 });
+    expect(cut.aligned).toBe(true);
+    expect(cut.partnerFound).toBe(true);
+    const after = createRoomAreaTag(cut.doc, { x: 2000, y: 1500 }).area;
+    expect(after).toBeCloseTo(before, 6);
+  });
+
+  it('ROOMTAG takes typed x,y as a point inside the room, not as a room name', () => {
+    const doc = createBlankDocument('Room', 'mm');
+    doc.entities.push({ ...makeBaseProps(doc), type: 'polyline', closed: true, vertices: [{ x: 0, y: 0 }, { x: 3000, y: 0 }, { x: 3000, y: 3000 }, { x: 0, y: 3000 }] } as CadEntity);
+    const st = startCommand('ROOMTAG', doc, new Set()).nextState!;
+    const r = handleCommandInput(st, '1500,1500', doc, null, 5);
+    expect(r.docPatch).toBeDefined();
+    expect(r.nextState?.pendingText).not.toBe('1500,1500');
+  });
+
+  it('AUTOWIRENUM adds missing wire-number labels (older drawings) and keeps them in sync', () => {
+    let doc = createBlankDocument('Elec', 'mm');
+    const f1 = addInsert(doc, 'ELEC-FUSE', 0, 0);
+    const h1 = addInsert(doc, 'ELEC-LAMP-PILOT', 100, 0);
+    doc = connectBlockPinsWithWire(doc, { insertId: f1.id, pinId: '2' }, { insertId: h1.id, pinId: 'X1' }).doc;
+    const oldLabel = doc.wireNets![0].labelEntityId!;
+    // simulate an older drawing: no label entity, no labelEntityId
+    doc = { ...doc, entities: doc.entities.filter((e) => e.id !== oldLabel), wireNets: doc.wireNets!.map((n) => ({ ...n, labelEntityId: undefined })) };
+    const res = autoNumberWireNets(doc).doc;
+    const net = res.wireNets![0];
+    const label = res.entities.find((e) => e.id === net.labelEntityId) as TextEntity;
+    expect(label?.text).toBe('W001');
+  });
+
+  it('duplicate designators after COPY are detected and fixed', () => {
+    const doc = createBlankDocument('Elec', 'mm');
+    const a = addInsert(doc, 'ELEC-LAMP-PILOT', 0, 0);
+    const b = addInsert(doc, 'ELEC-LAMP-PILOT', 50, 0);
+    const c = addInsert(doc, 'ELEC-LAMP-PILOT', 100, 0);
+    a.attributes = { TAG: 'H1' };
+    b.attributes = { TAG: 'H1' }; // copied
+    c.attributes = { TAG: 'H?' }; // never designated
+    expect(findDuplicateDesignators(doc)).toEqual(['H1']);
+    const fixed = fixComponentDesignators(doc);
+    expect(fixed.changed).toBe(2);
+    const tags = fixed.doc.entities.filter((e): e is InsertEntity => e.type === 'insert').map((e) => e.attributes?.TAG);
+    expect(tags).toEqual(['H1', 'H2', 'H3']);
+    expect(findDuplicateDesignators(fixed.doc)).toEqual([]);
+  });
+
+  it('WIRECONNECT never picks pins of symbols on hidden layers', () => {
+    const doc = createBlankDocument('Elec', 'mm');
+    doc.layers = [...doc.layers, { ...doc.layers[0], name: 'OFF', visible: false }];
+    const h = addInsert(doc, 'ELEC-LAMP-PILOT', 100, 0);
+    (h as { layer: string }).layer = 'OFF';
+    const p = resolveBlockPinWorldPosition(doc, { insertId: h.id, pinId: 'X1' }, true)!.point;
+    const st = startCommand('WIRECONNECT', doc, new Set()).nextState!;
+    const r = handleCommandPoint(st, p, doc, 2);
+    expect(r.nextState?.step ?? 0).toBe(0);
   });
 
   it('ROOMTAG is continuous and accepts a typed room name', () => {

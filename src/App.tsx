@@ -799,7 +799,7 @@ export const App: React.FC = () => {
   const [dialog, setDialog] = useState<ActiveDialog>(null);
   /** Docked Symbol Library palette (TOOLPALETTES) — stays open while stamping symbols */
   const [symbolPaletteOpen, setSymbolPaletteOpen] = useState(false);
-  const [placingSymbolLabel, setPlacingSymbolLabel] = useState<string | null>(null);
+  const [placingSymbol, setPlacingSymbol] = useState<{ key: string; label: string } | null>(null);
   const [dialogTab, setDialogTab] = useState<string | undefined>(undefined);
   useEffect(() => {
     notifyActiveCommandChanged(activeCommand?.name ?? null);
@@ -1694,7 +1694,7 @@ export const App: React.FC = () => {
       // Defer block registration until the first actual stamp so Esc never leaks orphan blocks & Ctrl+Z undoes atomically!
       const pendingDef = doc.blocks[blockKey] ? undefined : candidateDef;
       const cur = activeCommandRef.current;
-      setPlacingSymbolLabel(displayName);
+      setPlacingSymbol({ key: blockKey, label: displayName });
       if (cur?.name === 'PLACEBLOCK') {
         // Palette stays open: switch symbol without leaving placement (rotation/flip carry over)
         setActiveCommand(switchPlaceBlockSymbol(cur, blockKey, scale, pendingDef));
@@ -4012,7 +4012,10 @@ export const App: React.FC = () => {
       }
 
       appendLogs([`> ${isTransparent ? "'" : ''}${resolved}`]);
-      const res = startCommand(resolved, doc, selectedIds);
+      // A command started while stamping symbols must never act on the last stamp as a noun-first selection
+      const replacesPlacement = !isTransparent && activeCommand?.name === 'PLACEBLOCK';
+      if (replacesPlacement && selectedIds.size > 0) setSelectedIds(new Set());
+      const res = startCommand(resolved, doc, replacesPlacement ? new Set<string>() : selectedIds);
       const rejectedAtStart = isCommandStartRejected(res);
       if (isTransparent && res.nextState !== null) {
         // Multi-step transparent command ('ZOOM, 'ZW, 'PAN, '-LAYER): push onto suspendedStack & resume automatically when done!
@@ -4131,12 +4134,6 @@ export const App: React.FC = () => {
           if (!TRANSPARENT_COMMANDS.has(interruptCmd)) {
             appendLogs([`${activeCommand.name}: Finished — starting ${interruptCmd}.`]);
             setActiveCommand(null);
-            if (activeCommand.name === 'PLACEBLOCK') {
-              // Never hand the last stamped symbol to the next tool as a noun-first selection
-              setSelectedIds(new Set());
-              setTimeout(() => runCommandByNameRef.current?.(trimmed), 0);
-              return;
-            }
           }
           runCommandByName(trimmed, true);
           return;
@@ -5521,7 +5518,8 @@ export const App: React.FC = () => {
           !e.ctrlKey &&
           !e.metaKey &&
           !e.altKey &&
-          (!inCli || cliEmpty) &&
+          !inCli &&
+          !isTextInput &&
           (k === 'r' || k === 'f')
         ) {
           e.preventDefault();
@@ -6274,7 +6272,11 @@ export const App: React.FC = () => {
             placing={
               activeCommand?.name === 'PLACEBLOCK'
                 ? {
-                    blockName: placingSymbolLabel ?? activeCommand.pendingText ?? '',
+                    blockName:
+                      placingSymbol && placingSymbol.key === activeCommand.pendingText
+                        ? placingSymbol.label
+                        : (activeCommand.pendingText ?? ''),
+                    blockKey: activeCommand.pendingText ?? '',
                     count: activeCommand.step ?? 0,
                     rotDeg: activeCommand.numbers?.[2] ?? 0,
                     flipped: (activeCommand.numbers?.[0] ?? 1) < 0,

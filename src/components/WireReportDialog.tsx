@@ -1,6 +1,6 @@
 import React, { useMemo } from 'react';
 import type { CadDocument } from '@core/index';
-import { autoNumberWireNets, generateElectricalCrossRefReport, wireReportToTableEntity } from '@niche/index';
+import { autoNumberWireNets, findDuplicateDesignators, fixComponentDesignators, generateElectricalCrossRefReport, wireReportToTableEntity } from '@niche/index';
 
 export interface WireReportDialogProps {
   doc: CadDocument;
@@ -28,6 +28,7 @@ export const WireReportDialog: React.FC<WireReportDialogProps> = ({
   onRunHostAction,
 }) => {
   const report = useMemo(() => generateElectricalCrossRefReport(doc), [doc]);
+  const duplicates = useMemo(() => findDuplicateDesignators(doc), [doc]);
   const rows = report.wires;
   const fileBase = (doc.name || 'drawing').replace(/[\\/:*?"<>|]+/g, '_');
   const needsRenumber = rows.some((w, i) => w.wireNumber !== `W${String(i + 1).padStart(3, '0')}`);
@@ -78,6 +79,25 @@ export const WireReportDialog: React.FC<WireReportDialogProps> = ({
               {rows.length} wire{rows.length === 1 ? '' : 's'}. Components are named by their designation (F1, S1, H1 …) —
               edit it in Properties (attribute TAG).
             </p>
+            {duplicates.length > 0 && (
+              <div className="prop-hint" data-testid="wire-report-duplicates" style={{ margin: '0 0 8px', display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+                <span>
+                  ⚠ Same designation on several components: <strong>{duplicates.join(', ')}</strong> (copied symbols?).
+                </span>
+                <button
+                  type="button"
+                  className="mini-btn"
+                  data-testid="wire-report-fix-designators"
+                  onClick={() => {
+                    const res = fixComponentDesignators(doc);
+                    onCommitDoc((d) => fixComponentDesignators(d).doc, true);
+                    onLog([`WIREREPORT: Gave ${res.changed} component(s) a unique designation.`]);
+                  }}
+                >
+                  Fix designations
+                </button>
+              </div>
+            )}
             <div style={{ maxHeight: 340, overflow: 'auto', border: '1px solid var(--border)', borderRadius: 4 }}>
               <table data-testid="wire-report-table" style={{ width: '100%', borderCollapse: 'collapse', fontSize: 12 }}>
                 <thead>

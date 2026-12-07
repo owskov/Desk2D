@@ -959,7 +959,7 @@ export function tryHandleV4CommandInput(
   rawInput: string,
   doc: CadDocument,
 ): CommandActionResult | null {
-  const domainIn = handleSymbolDomainInput(state, rawInput);
+  const domainIn = handleSymbolDomainInput(state, rawInput, doc);
   if (domainIn) return domainIn;
   const up = rawInput.trim().toUpperCase();
 

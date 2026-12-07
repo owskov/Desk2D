@@ -2206,19 +2206,24 @@ export function handleCommandPoint(
     const sx = state.numbers?.[0] ?? 1;
     const sy = state.numbers?.[1] ?? sx;
     const rotDeg = state.numbers?.[2] ?? 0;
-    // Zoomed far out, OSNAP can pull a click onto the previous stamp's insertion point — never stack an identical copy.
-    const dupTol = Math.max(1e-9, pickTol * 1e-3);
-    for (const e of doc.entities) {
-      if (
+    // Zoomed far out, OSNAP can pull the next click back onto the stamp just placed — never stack an identical copy
+    // there. Only the previous stamp of this session counts: deliberate overlaps with other blocks stay possible.
+    const prevPt = (state.step ?? 0) > 0 ? state.basePoint : undefined;
+    if (prevPt && pointMeta?.endSnap?.kind) {
+      const dupTol = Math.max(1e-9, pickTol * 1e-3);
+      const rotRad = rotDeg * DEG2RAD;
+      const same = (e: CadEntity) =>
         e.type === 'insert' &&
         e.blockName === blockName &&
         Math.abs(e.position.x - worldPt.x) < dupTol &&
         Math.abs(e.position.y - worldPt.y) < dupTol &&
-        Math.abs((e.rotation ?? 0) - rotDeg * DEG2RAD) < 1e-6
-      ) {
+        Math.abs((e.rotation ?? 0) - rotRad) < 1e-9 &&
+        e.scaleX === sx &&
+        e.scaleY === sy;
+      if (Math.abs(prevPt.x - worldPt.x) < dupTol && Math.abs(prevPt.y - worldPt.y) < dupTol && doc.entities.some(same)) {
         return {
           nextState: state,
-          logs: [`PLACEBLOCK: Skipped — an identical "${blockName}" is already at this point (OSNAP). Zoom in or press F3 to turn OSNAP off.`],
+          logs: [`PLACEBLOCK: Skipped — OSNAP pulled this click onto the symbol you just placed. Zoom in, or press F3 to turn OSNAP off.`],
         };
       }
     }

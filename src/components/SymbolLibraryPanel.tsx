@@ -172,6 +172,33 @@ export const SymbolLibraryBrowser: React.FC<SymbolLibraryBrowserProps> = ({
     c.Favorites = favorites.filter((id) => byId.has(id)).length;
     return c;
   }, [allStatic, staticTiles, isoTiles, recent, favorites]);
+  // Stored recent IDs that no longer resolve (other drawing, older version) must not open an empty "Recent" tab
+  const recentFallbackDone = useRef(false);
+  useEffect(() => {
+    if (recentFallbackDone.current) return;
+    recentFallbackDone.current = true;
+    if (cat === 'Recent' && counts.Recent === 0) setCat('All');
+  }, [cat, counts.Recent]);
+
+  // Picking an ISO size/view in the bar wins over a size/view word typed in the search ("m12 bolt")
+  const handleIsoSizeChange = (nextSize: MetricSize) => {
+    setIsoSize(nextSize);
+    if (isoSearch.matchedSize) {
+      const drop = isoSearch.matchedSize.toUpperCase();
+      setQuery((prev) => prev.split(/\s+/).filter((tok) => tok.toUpperCase() !== drop).join(' '));
+    }
+  };
+  const handleIsoViewChange = (nextView: 'top' | 'side') => {
+    setIsoView(nextView);
+    if (isoSearch.matchedView) {
+      setQuery((prev) =>
+        prev
+          .split(/\s+/)
+          .filter((tok) => !['top', 'plan', 'side', 'elevation', 'section'].includes(tok.toLowerCase()))
+          .join(' '),
+      );
+    }
+  };
 
   const shown: Tile[] = useMemo(() => {
     const byId = new Map<string, Tile>();
@@ -270,7 +297,7 @@ export const SymbolLibraryBrowser: React.FC<SymbolLibraryBrowserProps> = ({
                   aria-label="ISO Fastener Size"
                   data-testid="symbol-iso-size-select"
                   value={isoSearch.effectiveSize}
-                  onChange={(e) => setIsoSize(e.target.value as MetricSize)}
+                  onChange={(e) => handleIsoSizeChange(e.target.value as MetricSize)}
                 >
                   {METRIC_SIZES.map((sz) => (
                     <option key={sz} value={sz}>
@@ -285,7 +312,7 @@ export const SymbolLibraryBrowser: React.FC<SymbolLibraryBrowserProps> = ({
                   aria-label="ISO Part View"
                   data-testid="symbol-iso-view-select"
                   value={isoSearch.effectiveView}
-                  onChange={(e) => setIsoView(e.target.value as 'top' | 'side')}
+                  onChange={(e) => handleIsoViewChange(e.target.value as 'top' | 'side')}
                 >
                   <option value="top">Top</option>
                   <option value="side">Side</option>
@@ -399,7 +426,7 @@ export const SymbolLibraryBrowser: React.FC<SymbolLibraryBrowserProps> = ({
 export interface SymbolPalettePanelProps {
   doc: CadDocument;
   /** Active PLACEBLOCK info (null when not placing) */
-  placing: { blockName: string; count: number; rotDeg: number; flipped: boolean } | null;
+  placing: { blockName: string; blockKey?: string; count: number; rotDeg: number; flipped: boolean } | null;
   onPlaceSymbol: SymbolLibraryBrowserProps['onPlaceSymbol'];
   onOpenStandardParts?: (kind?: StandardPartKind) => void;
   onSaveFolder?: (folderName: string) => void;
@@ -469,7 +496,7 @@ export const SymbolPalettePanel: React.FC<SymbolPalettePanelProps> = ({
         doc={doc}
         docked
         autoFocusSearch
-        activeBlockName={placing?.blockName ?? null}
+        activeBlockName={placing ? (placing.blockKey ?? placing.blockName).replace(/_\d+$/, '') : null}
         previewRotationDeg={0}
         onPlaceSymbol={onPlaceSymbol}
         onOpenStandardParts={onOpenStandardParts}

@@ -22,6 +22,8 @@ import {
   entityBBox,
   getDesignatorPrefix,
   InsertEntity,
+  isEntityLocked,
+  isEntityVisible,
   Layer,
   LineEntity,
   makeBaseProps,
@@ -272,7 +274,8 @@ function alignInsertOnLine(ins: InsertEntity, doc: CadDocument, a: Point2D, b: P
   return { ...ins, rotation, position: pt(target.x - off.x, target.y - off.y) };
 }
 
-function currentOpeningCenter(ins: InsertEntity, doc: CadDocument): Point2D {
+/** Centre of a door/window's own wall line (jamb to jamb) — not its insertion (hinge) point. */
+export function currentOpeningCenter(ins: InsertEntity, doc: CadDocument): Point2D {
   const blk = doc.blocks[ins.blockName];
   const ends = blockWallLineEndpoints(ins, doc);
   if (!blk || !ends) return { ...ins.position };
@@ -329,6 +332,10 @@ export function insertSmartWallOpening(
     if (e.id === wall.id && e.type === 'mline') {
       const filtered = (e.openings ?? []).filter((o) => o.insertId !== ins.id);
       return { ...e, openings: [...filtered, opening] };
+    }
+    // A door/window belongs to one wall: drop its opening from any other MLINE it was set into before
+    if (e.type === 'mline' && e.openings?.some((o) => o.insertId === ins.id)) {
+      return { ...e, openings: e.openings.filter((o) => o.insertId !== ins.id) };
     }
     return e;
   });
@@ -430,21 +437,20 @@ function nearestStraightSeg(e: CadEntity, p: Point2D): StraightSeg | null {
  * the hole does not follow the door when it is moved later.
  */
 /**
- * True when a door/window already sits in a LINE/PLINE wall opening cut by WALLOPENING:
- * both ends of its wall line (jamb to jamb) lie on existing jamb lines.
+ * The two jamb segments of a LINE/PLINE wall opening a door/window sits in (both ends of its wall
+ * line — jamb to jamb — lie on lines running across the wall), or null when it is not in such an opening.
  */
-export function isInsertInLineWallOpening(doc: CadDocument, insertId: string): boolean {
-  const ins = doc.entities.find((e): e is InsertEntity => e.id === insertId && e.type === 'insert');
-  if (!ins) return false;
+function findLineWallOpeningJambs(doc: CadDocument, ins: InsertEntity): { p1: Point2D; p2: Point2D; j1: StraightSeg; j2: StraightSeg } | null {
   const blk = doc.blocks[ins.blockName];
+  if (!blk || blk.connectionPins?.length) return null;
   const ends = blockWallLineEndpoints(ins, doc);
-  if (!blk || !ends) return false;
+  if (!ends) return null;
   const p1 = transformLocalBlockPoint(ends.l, blk, ins, doc);
   const p2 = transformLocalBlockPoint(ends.r, blk, ins, doc);
   const span = dist(p1, p2);
-  if (span < 1e-9) return false;
+  if (span < 1e-9) return null;
   const tol = span * 1e-6;
-  const onSomeJamb = (p: Point2D): boolean => {
+  const jambAt = (p: Point2D): StraightSeg | null => {
     for (const e of doc.entities) {
       if (e.type !== 'line' && e.type !== 'polyline') continue;
       for (const sg of straightSegmentsOf(e)) {
@@ -455,12 +461,21 @@ export function isInsertInLineWallOpening(doc: CadDocument, insertId: string): b
         if (Math.abs(dx * (p2.x - p1.x) + dy * (p2.y - p1.y)) > 1e-6 * Math.sqrt(l2) * span) continue;
         const t = ((p.x - sg.a.x) * dx + (p.y - sg.a.y) * dy) / l2;
         if (t < -1e-9 || t > 1 + 1e-9) continue;
-        if (Math.hypot(sg.a.x + t * dx - p.x, sg.a.y + t * dy - p.y) <= tol) return true;
+        if (Math.hypot(sg.a.x + t * dx - p.x, sg.a.y + t * dy - p.y) <= tol) return sg;
       }
     }
-    return false;
+    return null;
   };
-  return onSomeJamb(p1) && onSomeJamb(p2);
+  const j1 = jambAt(p1);
+  if (!j1) return null;
+  const j2 = jambAt(p2);
+  return j2 ? { p1, p2, j1, j2 } : null;
+}
+
+/** True when a door/window already sits in a LINE/PLINE wall opening cut by WALLOPENING. */
+export function isInsertInLineWallOpening(doc: CadDocument, insertId: string): boolean {
+  const ins = doc.entities.find((e): e is InsertEntity => e.id === insertId && e.type === 'insert');
+  return Boolean(ins && findLineWallOpeningJambs(doc, ins));
 }
 
 export function cutOpeningInLineWall(
@@ -468,10 +483,13 @@ export function cutOpeningInLineWall(
   wallEntityId: string,
   insertId: string,
   pickPt?: Point2D,
-): { doc: CadDocument; aligned: boolean; partnerFound: boolean; alreadyOpen?: boolean } {
+): { doc: CadDocument; aligned: boolean; partnerFound: boolean; alreadyOpen?: boolean; reason?: string } {
   const wallEnt = doc.entities.find((e) => e.id === wallEntityId && (e.type === 'line' || e.type === 'polyline'));
   const ins = doc.entities.find((e): e is InsertEntity => e.id === insertId && e.type === 'insert');
   if (!wallEnt || !ins) return { doc, aligned: false, partnerFound: false };
+  if (!isEntityVisible(wallEnt, doc) || isEntityLocked(wallEnt, doc)) {
+    return { doc, aligned: false, partnerFound: false, reason: 'That wall is on a hidden or locked layer.' };
+  }
   if (isInsertInLineWallOpening(doc, insertId)) return { doc, aligned: false, partnerFound: false, alreadyOpen: true };
   const probe = currentOpeningCenter(ins, doc);
   const face = nearestStraightSeg(wallEnt, pickPt ?? probe);
@@ -489,6 +507,7 @@ export function cutOpeningInLineWall(
   let partnerOff = 0;
   for (const e of doc.entities) {
     if (e.type !== 'line' && e.type !== 'polyline') continue;
+    if (!isEntityVisible(e, doc) || isEntityLocked(e, doc)) continue;
     for (const s of straightSegmentsOf(e)) {
       if (s.entityId === face.entityId && s.index === face.index) continue;
       const sl = dist(s.a, s.b);
@@ -519,6 +538,16 @@ export function cutOpeningInLineWall(
   // The door already sits in a gap of this face (opening cut before): never cut twice or add duplicate jambs.
   const eps = 1e-6 * Math.max(1, len);
   if (s1 >= len - eps || s2 <= eps) return { doc, aligned: false, partnerFound: false, alreadyOpen: true };
+  if (s1 < -eps || s2 > len + eps) {
+    return { doc, aligned: false, partnerFound: false, reason: 'The door/window is wider than the straight wall piece here (corner or wall end) — move it along the wall first.' };
+  }
+  if (partner) {
+    const t0 = (partner.a.x - face.a.x) * ux + (partner.a.y - face.a.y) * uy;
+    const t1 = (partner.b.x - face.a.x) * ux + (partner.b.y - face.a.y) * uy;
+    if (s1 < Math.min(t0, t1) - eps || s2 > Math.max(t0, t1) + eps) {
+      return { doc, aligned: false, partnerFound: false, reason: 'The other wall line does not run past the whole door/window here — check the wall at this spot.' };
+    }
+  }
   const onFace = (s: number, off: number) => pt(face.a.x + ux * s + nx * off, face.a.y + uy * s + ny * off);
 
   let entities = doc.entities.map((e) => (e.id === ins.id ? alignedIns : e));
@@ -585,21 +614,35 @@ export function formatDecimal(v: number, decimals: number, decimalComma = false)
  * doors/windows sitting in them are ignored, so swing arcs and jambs never distort the room boundary.
  */
 function roomDetectionDoc(doc: CadDocument): CadDocument {
-  let hasOpenings = false;
-  const openingInserts = new Set<string>();
+  const skip = new Set<string>();
+  const bridges: LineEntity[] = [];
+  let mlineOpenings = false;
   for (const e of doc.entities) {
     if (e.type === 'mline' && e.openings && e.openings.length > 0) {
-      hasOpenings = true;
-      for (const o of e.openings) openingInserts.add(o.insertId);
+      mlineOpenings = true;
+      for (const o of e.openings) skip.add(o.insertId);
     }
   }
-  if (!hasOpenings) return doc;
-  return {
-    ...doc,
-    entities: doc.entities
-      .filter((e) => !openingInserts.has(e.id))
-      .map((e) => (e.type === 'mline' && e.openings && e.openings.length > 0 ? { ...e, openings: [] } : e)),
-  };
+  // LINE/PLINE walls: close each cut opening along both wall faces (jamb end to jamb end)
+  for (const e of doc.entities) {
+    if (e.type !== 'insert' || skip.has(e.id)) continue;
+    const jambs = findLineWallOpeningJambs(doc, e);
+    if (!jambs) continue;
+    skip.add(e.id);
+    const { p1, p2, j1, j2 } = jambs;
+    const ux = p2.x - p1.x, uy = p2.y - p1.y;
+    const side = (q: Point2D) => (q.x - p1.x) * -uy + (q.y - p1.y) * ux;
+    const [a1, b1] = side(j1.a) <= side(j1.b) ? [j1.a, j1.b] : [j1.b, j1.a];
+    const [a2, b2] = side(j2.a) <= side(j2.b) ? [j2.a, j2.b] : [j2.b, j2.a];
+    for (const [q1, q2] of [[a1, a2], [b1, b2]] as const) {
+      bridges.push({ ...makeBaseProps(doc), type: 'line', p1: { ...q1 }, p2: { ...q2 } });
+    }
+  }
+  if (skip.size === 0 && !mlineOpenings) return doc;
+  const kept = doc.entities
+    .filter((e) => !skip.has(e.id))
+    .map((e) => (e.type === 'mline' && e.openings && e.openings.length > 0 ? { ...e, openings: [] } : e));
+  return { ...doc, entities: bridges.length > 0 ? [...kept, ...bridges] : kept };
 }
 
 /**
@@ -905,11 +948,18 @@ export function resolvePinOnInsert(
   const ref = { insertId: ins.id, pinId };
   const blk = doc.blocks[ins.blockName];
   if (!blk) return null;
-  const validPins = (blk.connectionPins ?? []).filter(
-    (p): p is NonNullable<typeof p> => Boolean(p && typeof p === 'object' && typeof p.id === 'string' && p.position && Number.isFinite(p.position.x) && Number.isFinite(p.position.y)),
-  );
-  const pin = validPins.find((p) => p.id === ref.pinId || p.name === ref.pinId);
-  if (!pin && strictPinLookup && validPins.length > 0) {
+  // No array allocation: this runs on every mouse move during the WIRECONNECT pin-hover preview
+  const allPins = blk.connectionPins;
+  let pin: NonNullable<NonNullable<typeof allPins>[number]> | undefined;
+  let validCount = 0;
+  if (allPins) {
+    for (const p of allPins) {
+      if (!(p && typeof p === 'object' && typeof p.id === 'string' && p.position && Number.isFinite(p.position.x) && Number.isFinite(p.position.y))) continue;
+      validCount++;
+      if (!pin && (p.id === ref.pinId || p.name === ref.pinId)) pin = p;
+    }
+  }
+  if (!pin && strictPinLookup && validCount > 0) {
     return null;
   }
   const dyn = ins.dynamicValues ?? {};
@@ -1012,18 +1062,23 @@ export function findPinNearPoint(
   let bestD = tol;
   for (const e of doc.entities) {
     if (e.type !== 'insert') continue;
-    const pins = validPinsOf(doc, e);
-    if (pins.length === 0) continue;
-    // Cheap reject: pins can never be farther from the insertion point than their block-space radius
     const blk = doc.blocks[e.blockName];
-    const bp = blk?.basePoint ?? pt(0, 0);
+    const pins = blk?.connectionPins;
+    if (!pins || pins.length === 0) continue;
+    if (!isEntityVisible(e, doc)) continue;
+    // Cheap reject: pins can never be farther from the insertion point than their block-space radius
+    const bpx = blk.basePoint?.x ?? 0;
+    const bpy = blk.basePoint?.y ?? 0;
     let rMax = 0;
-    for (const pinDef of pins) rMax = Math.max(rMax, Math.hypot(pinDef.position.x - bp.x, pinDef.position.y - bp.y));
+    for (const pinDef of pins) {
+      if (pinDef?.position) rMax = Math.max(rMax, Math.hypot(pinDef.position.x - bpx, pinDef.position.y - bpy));
+    }
     const dyn = e.dynamicValues;
     const reach =
       (rMax + Math.abs(dyn?.stretchX ?? 0) + Math.abs(dyn?.stretchY ?? 0)) * Math.max(Math.abs(e.scaleX || 1), Math.abs(e.scaleY || 1));
     if (Math.hypot(e.position.x - p.x, e.position.y - p.y) > reach + bestD) continue;
     for (const pinDef of pins) {
+      if (!pinDef || typeof pinDef.id !== 'string') continue;
       const r = resolvePinOnInsert(doc, e, pinDef.id, true);
       if (!r) continue;
       const d = dist(r.point, p);
@@ -1252,16 +1307,85 @@ export function autoNumberWireNets(
 ): { doc: CadDocument; count: number } {
   const nets = doc.wireNets ?? [];
   const labelText = new Map<string, string>();
+  const textIds = new Set<string>();
+  for (const e of doc.entities) if (e.type === 'text') textIds.add(e.id);
+  const newLabels: TextEntity[] = [];
+  let layers = doc.layers;
   const updated = nets.map((n, i) => {
     const wireNumber = `${prefix}${String(start + i).padStart(pad, '0')}`;
-    if (n.labelEntityId) labelText.set(n.labelEntityId, wireNumber);
-    return { ...n, wireNumber };
+    if (n.labelEntityId && textIds.has(n.labelEntityId)) {
+      labelText.set(n.labelEntityId, wireNumber);
+      return { ...n, wireNumber };
+    }
+    // Wire from an older drawing without a visible number: add the label now
+    const wire = doc.entities.find((e) => e.id === n.entityId);
+    if (!wire || wire.type !== 'polyline' || wire.vertices.length < 2) return { ...n, wireNumber };
+    layers = ensureNamedLayer(layers, WIRE_LAYER, '#38bdf8');
+    const h = wireLabelHeight(doc, n.from);
+    const place = wireLabelPlacement(wire.vertices, h);
+    const label: TextEntity = {
+      ...makeBaseProps(doc),
+      layer: wire.layer,
+      type: 'text',
+      position: place.position,
+      text: wireNumber,
+      height: h,
+      rotation: 0,
+      align: place.align,
+    };
+    newLabels.push(label);
+    return { ...n, wireNumber, labelEntityId: label.id };
   });
-  const entities =
+  const relabeled =
     labelText.size > 0
       ? doc.entities.map((e) => (e.type === 'text' && labelText.has(e.id) ? { ...e, text: labelText.get(e.id)! } : e))
       : doc.entities;
-  return { doc: { ...doc, entities, wireNets: updated }, count: updated.length };
+  const entities = newLabels.length > 0 ? [...relabeled, ...newLabels] : relabeled;
+  return { doc: { ...doc, layers, entities, wireNets: updated }, count: updated.length };
+}
+
+/** Designators used by more than one component (e.g. after COPY/ARRAY/MIRROR of a tagged symbol). */
+export function findDuplicateDesignators(doc: CadDocument): string[] {
+  const seen = new Map<string, number>();
+  for (const e of doc.entities) {
+    if (e.type !== 'insert') continue;
+    const tag = e.attributes?.TAG?.trim().toUpperCase();
+    if (!tag || tag.endsWith('?') || !getDesignatorPrefix(doc.blocks[e.blockName])) continue;
+    seen.set(tag, (seen.get(tag) ?? 0) + 1);
+  }
+  return [...seen].filter(([, n]) => n > 1).map(([t]) => t).sort();
+}
+
+/**
+ * Give every electrical component a unique, explicit designator: the first component keeps its tag,
+ * later duplicates and unset ("H?") ones get the next free number of their letter (H3, H4 …).
+ */
+export function fixComponentDesignators(doc: CadDocument): { doc: CadDocument; changed: number } {
+  const used = new Set<string>();
+  const keep = new Set<string>();
+  for (const e of doc.entities) {
+    if (e.type !== 'insert' || !getDesignatorPrefix(doc.blocks[e.blockName])) continue;
+    const tag = e.attributes?.TAG?.trim().toUpperCase();
+    if (tag && !tag.endsWith('?') && !used.has(tag)) {
+      used.add(tag);
+      keep.add(e.id);
+    }
+  }
+  const next = new Map<string, number>();
+  let changed = 0;
+  const entities = doc.entities.map((e) => {
+    if (e.type !== 'insert' || keep.has(e.id)) return e;
+    const prefix = getDesignatorPrefix(doc.blocks[e.blockName]);
+    if (!prefix) return e;
+    let n = next.get(prefix) ?? 1;
+    while (used.has(`${prefix}${n}`.toUpperCase())) n++;
+    const tag = `${prefix}${n}`;
+    used.add(tag.toUpperCase());
+    next.set(prefix, n + 1);
+    changed++;
+    return { ...e, attributes: { ...(e.attributes ?? {}), TAG: tag } };
+  });
+  return changed > 0 ? { doc: { ...doc, entities }, changed } : { doc, changed: 0 };
 }
 
 /**

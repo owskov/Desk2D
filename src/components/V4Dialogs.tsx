@@ -285,7 +285,6 @@ export const V4StudioDialog: React.FC<V4StudioDialogProps> = ({
               ['cam', 'CNC / Laser / Nesting'],
               ['dynblock', 'Dynamic Block Editor'],
               ['styles', 'Section Styles, .PAT & SHX/LFF'],
-              ['symbols', `Symbol Library (${totalSymbolCount})`],
               ['js', 'JS Plugin Console'],
             ] as const
           ).map(([id, label]) => (
@@ -1122,32 +1121,6 @@ export const V4StudioDialog: React.FC<V4StudioDialogProps> = ({
             <textarea rows={3} value={lffInput} onChange={(e) => setLffInput(e.target.value)} style={{ width: '100%', fontFamily: 'monospace', fontSize: 11 }} />
             {styleMsg && <div style={{ fontSize: 12, color: 'var(--accent)' }}>{styleMsg}</div>}
           </div>
-        )}
-
-        {tab === 'symbols' && (
-          <SymbolLibraryBrowser
-            doc={doc}
-            showPreviewZoomSlider
-            onOpenStandardParts={onOpenStandardParts}
-            onSaveFolder={(name) => {
-              onApplyDoc(
-                (d) => ({
-                  ...d,
-                  paletteFolders: [
-                    ...(d.paletteFolders ?? []),
-                    { id: createId('pal'), name, blocks: structuredClone(d.blocks) },
-                  ],
-                }),
-                `SYMBOLS: Saved ${Object.keys(doc.blocks).length} drawing block(s) into custom palette folder "${name}".`,
-              );
-            }}
-            onPlaceSymbol={(block, displayName, scale, rotDeg) => {
-              if (onStartPlaceSymbol) {
-                onStartPlaceSymbol(block, displayName, scale, rotDeg);
-                onClose();
-              }
-            }}
-          />
         )}
 
         {tab === 'js' && (
