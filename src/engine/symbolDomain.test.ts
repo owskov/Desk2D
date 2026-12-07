@@ -1219,6 +1219,50 @@ describe('Symbol library & smart domain tools', () => {
     expect(createRoomAreaTag(doc, { x: 2000, y: 500 }).area).toBeCloseTo(12, 6);
   });
 
+  it('WALLOPENING never cuts an electrical wire running along the wall', () => {
+    let doc = createBlankDocument('Lines', 'mm');
+    const wall = lineAt(doc, 0, 0, 12000, 0);
+    const f1 = addInsert(doc, 'ELEC-FUSE', 1000, 60, 10);
+    const h1 = addInsert(doc, 'ELEC-LAMP-PILOT', 8000, 60, 10);
+    doc = connectBlockPinsWithWire(doc, { insertId: f1.id, pinId: '2' }, { insertId: h1.id, pinId: 'X1' }).doc;
+    const wireId = doc.wireNets![0].entityId;
+    const door = addInsert(doc, 'DOOR-SINGLE-90', 4000, 0, 10);
+    const st = startCommand('WALLOPENING', doc, new Set()).nextState!;
+    const w = handleCommandPoint(st, { x: 6000, y: 0 }, doc, 10);
+    const r = handleCommandPoint(w.nextState!, currentOpeningCenter(door, doc), doc, 1);
+    const after = r.docPatch ? r.docPatch(doc) : doc;
+    expect(after.entities.some((e) => e.id === wireId)).toBe(true);
+    expect(after.wireNets).toHaveLength(1);
+    expect(after.entities.some((e) => e.id === wall.id)).toBe(!r.docPatch);
+  });
+
+  it('ROOMTAG noun-first refuses an outline split by a T-junction partition', () => {
+    const doc = createBlankDocument('T', 'mm');
+    const outline = { ...makeBaseProps(doc), id: createId(), type: 'polyline', closed: true, vertices: [{ x: 0, y: 0 }, { x: 10000, y: 0 }, { x: 10000, y: 4000 }, { x: 0, y: 4000 }] } as CadEntity;
+    doc.entities.push(outline);
+    lineAt(doc, 7500, 0, 7500, 4000); // wall to wall
+    lineAt(doc, 7500, 2000, 10000, 2000); // ends on the other partition (T)
+    const st = startCommand('ROOMTAG', doc, new Set([outline.id])).nextState!;
+    expect(handleCommandInput(st, 'Hall', doc, null, 2).docPatch).toBeUndefined();
+    // a free-standing T (not reaching the outline twice) does not split
+    const d2 = createBlankDocument('T2', 'mm');
+    const o2 = { ...makeBaseProps(d2), id: createId(), type: 'polyline', closed: true, vertices: [{ x: 0, y: 0 }, { x: 10000, y: 0 }, { x: 10000, y: 4000 }, { x: 0, y: 4000 }] } as CadEntity;
+    d2.entities.push(o2);
+    lineAt(d2, 7500, 0, 7500, 3000);
+    expect(handleCommandInput(startCommand('ROOMTAG', d2, new Set([o2.id])).nextState!, 'Hall', d2, null, 2).docPatch).toBeDefined();
+  });
+
+  it('ROOMTAG puts both tag lines inside an L-shaped room, also when clicked next to a wall', () => {
+    const doc = createBlankDocument('L', 'mm');
+    const v = [{ x: 0, y: 0 }, { x: 4000, y: 0 }, { x: 4000, y: 1000 }, { x: 1000, y: 1000 }, { x: 1000, y: 4000 }, { x: 0, y: 4000 }];
+    for (let i = 0; i < v.length; i++) lineAt(doc, v[i].x, v[i].y, v[(i + 1) % v.length].x, v[(i + 1) % v.length].y);
+    const res = createRoomAreaTag(doc, { x: 3990, y: 500 });
+    expect(res.area).toBeCloseTo(7, 6);
+    const inL = (p: { x: number; y: number }) => (p.x > 0 && p.x < 4000 && p.y > 0 && p.y < 1000) || (p.x > 0 && p.x < 1000 && p.y > 0 && p.y < 4000);
+    expect(inL(res.tagEntity!.position)).toBe(true);
+    expect(inL(res.areaEntity!.position)).toBe(true);
+  });
+
   it('symbol search matches word starts and lists name/tag hits before description-only hits', () => {
     const ids = searchSymbolLibrary('door').map((s) => s.id);
     expect(ids).not.toContain('FURN-PLANT'); // "Indoor Plant"

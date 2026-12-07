@@ -1157,8 +1157,14 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
     const pane = activeGrip || selectionBox ? getActivePane() : getPaneAtScreen(sp);
     const paneCam = getPaneCamera(pane);
     const wp = paneScreenToWorld(sp, pane);
-    // the view under the cursor: hover previews (pin highlight) use its zoom, exactly like a click there
-    hoverPaneRef.current = { index: pane.index, zoom: paneCam.zoom };
+    // the view under the cursor: the pin highlight (WIRECONNECT) uses its zoom, exactly like a click there
+    if (activeCommand?.name === 'WIRECONNECT') {
+      const hp = hoverPaneRef.current;
+      if (hp) {
+        hp.index = pane.index;
+        hp.zoom = paneCam.zoom;
+      } else hoverPaneRef.current = { index: pane.index, zoom: paneCam.zoom };
+    }
     setCursorWorld(wp);
 
     // GAP-03: PowerTrim freehand drag stroke update during TRIM (locked to initial viewport pane)

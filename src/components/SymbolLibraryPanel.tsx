@@ -219,7 +219,21 @@ export const SymbolLibraryBrowser: React.FC<SymbolLibraryBrowserProps> = ({
     return cat === 'Mechanical' ? [...list, ...isoTiles] : list;
   }, [cat, staticTiles, isoTiles, allStatic, recent, favorites]);
 
+  /** Unit scale of the symbol last picked here (kept while a search filter hides its tile) */
+  const placedUnitScaleRef = useRef<{ blockName: string; unitScale: number } | null>(null);
+  const unitScaleOfActive = (): number | null => {
+    if (!activeBlockName) return null;
+    const rec = placedUnitScaleRef.current;
+    if (rec && rec.blockName === activeBlockName) return rec.unitScale;
+    // not picked in this palette instance: look it up in the whole library (ignoring the search filter)
+    const item = searchSymbolLibrary('', 'All', doc.paletteFolders).find((it) => it.block.name === activeBlockName);
+    if (item) return symbolUnitScale(item.nativeUnit, units);
+    const iso = isoTiles.find((t) => t.block.name === activeBlockName);
+    return iso ? symbolUnitScale(iso.nativeUnit, units) : null;
+  };
+
   const place = (t: Tile) => {
+    placedUnitScaleRef.current = { blockName: t.block.name, unitScale: symbolUnitScale(t.nativeUnit, units) };
     const scale = Number((symbolUnitScale(t.nativeUnit, units) * sizeFactor).toPrecision(10));
     try {
       setRecent(recordRecentSymbolIds([t.id]));
@@ -284,8 +298,8 @@ export const SymbolLibraryBrowser: React.FC<SymbolLibraryBrowserProps> = ({
               const next = Number(e.target.value) || 100;
               // the symbol already on the cursor gets exactly the new size right away (no re-click on its tile)
               if (activeBlockName && onActiveSizeChange && next !== sizePct) {
-                const tile = staticTiles.find((t) => t.block.name === activeBlockName) ?? isoTiles.find((t) => t.block.name === activeBlockName);
-                if (tile) onActiveSizeChange({ scale: Number((symbolUnitScale(tile.nativeUnit, units) * (next / 100)).toPrecision(10)) });
+                const unitScale = unitScaleOfActive();
+                if (unitScale !== null) onActiveSizeChange({ scale: Number((unitScale * (next / 100)).toPrecision(10)) });
                 else if (sizePct > 0) onActiveSizeChange({ ratio: next / sizePct });
               }
               setSizePct(next);

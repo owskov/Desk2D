@@ -739,6 +739,7 @@ export function cutOpeningInLineWall(
   let sidesSeen = 0; // bit 1 = +side candidate, bit 2 = -side candidate
   let hintBest = Infinity;
   const partnerHint = partnerPick?.point;
+  const wireIds = doc.wireNets && doc.wireNets.length > 0 ? new Set(doc.wireNets.map((n) => n.entityId)) : null;
   // In the "other face" step only the clicked segment of the clicked line counts (an L-shaped PLINE has more)
   const pickedPartnerSeg = partnerPick
     ? (() => {
@@ -754,6 +755,7 @@ export function cutOpeningInLineWall(
   for (const e of doc.entities) {
     if (e.type !== 'line' && e.type !== 'polyline') continue;
     if (partnerPick && e.id !== partnerPick.entityId) continue;
+    if (wireIds?.has(e.id)) continue; // electrical wires are never the other wall face
     if (!isEntityVisible(e, doc) || isEntityLocked(e, doc)) continue;
     for (const s of straightSegmentsOf(e)) {
       if (s.entityId === face.entityId && s.index === face.index) continue;
@@ -1083,6 +1085,22 @@ function outlineIsCrossed(polyIn: readonly Point2D[], self: CadEntity, entities:
       else parent[find(i)] = find(j);
     }
   });
+  // T-junctions: a free end lying on another piece (partition ending on another partition) joins that chain
+  const segTol = Math.max(tol * 10, 1e-9);
+  pieces.forEach((pc, i) => {
+    for (const [q, onOutline] of [[pc.p0, pc.b0], [pc.p1, pc.b1]] as const) {
+      if (onOutline) continue;
+      for (let j = 0; j < pieces.length; j++) {
+        if (j === i || find(j) === find(i)) continue;
+        const o = pieces[j];
+        const dx = o.p1.x - o.p0.x, dy = o.p1.y - o.p0.y;
+        const l2 = dx * dx + dy * dy;
+        if (l2 <= 0) continue;
+        const t = Math.max(0, Math.min(1, ((q.x - o.p0.x) * dx + (q.y - o.p0.y) * dy) / l2));
+        if (Math.hypot(o.p0.x + t * dx - q.x, o.p0.y + t * dy - q.y) <= segTol) parent[find(i)] = find(j);
+      }
+    }
+  });
   const touches = new Map<number, number>();
   pieces.forEach((pc, i) => {
     const n = (pc.b0 ? 1 : 0) + (pc.b1 ? 1 : 0);
@@ -1210,6 +1228,50 @@ function roomAlreadyTagged(doc: CadDocument, loops: readonly Point2D[][]): boole
   return false;
 }
 
+/** Point inside the room (outer loop minus islands) with the most clearance to its walls. */
+function roomLabelPoint(loops: readonly Point2D[][], seedPt: Point2D): Point2D {
+  const outer = loops[0] as Point2D[];
+  const holes = loops.slice(1) as Point2D[][];
+  const bb = bboxFromPoints(outer);
+  const clearance = (q: Point2D): number => {
+    if (!pointInPolygon(q, outer) || holes.some((h) => pointInPolygon(q, h))) return -1;
+    let best = Infinity;
+    for (const loop of loops) {
+      for (let i = 0; i < loop.length; i++) {
+        const a = loop[i], c = loop[(i + 1) % loop.length];
+        const dx = c.x - a.x, dy = c.y - a.y;
+        const l2 = dx * dx + dy * dy;
+        const t = l2 > 0 ? Math.max(0, Math.min(1, ((q.x - a.x) * dx + (q.y - a.y) * dy) / l2)) : 0;
+        best = Math.min(best, Math.hypot(a.x + t * dx - q.x, a.y + t * dy - q.y));
+      }
+    }
+    return best;
+  };
+  let bestPt: Point2D = { ...seedPt };
+  let bestC = clearance(seedPt);
+  const consider = (q: Point2D) => {
+    const c = clearance(q);
+    if (c > bestC) {
+      bestC = c;
+      bestPt = q;
+    }
+  };
+  consider(pt((bb.minX + bb.maxX) / 2, (bb.minY + bb.maxY) / 2));
+  for (let k = 1; k < 10; k++) {
+    const y = bb.minY + ((bb.maxY - bb.minY) * k) / 10;
+    const xs: number[] = [];
+    for (const loop of loops) {
+      for (let i = 0; i < loop.length; i++) {
+        const a = loop[i], c = loop[(i + 1) % loop.length];
+        if ((a.y <= y && c.y > y) || (c.y <= y && a.y > y)) xs.push(a.x + ((y - a.y) / (c.y - a.y)) * (c.x - a.x));
+      }
+    }
+    xs.sort((u, v) => u - v);
+    for (let i = 0; i + 1 < xs.length; i += 2) consider(pt((xs[i] + xs[i + 1]) / 2, y));
+  }
+  return bestPt;
+}
+
 function stampRoomTag(
   doc: CadDocument,
   loops: readonly Point2D[][],
@@ -1238,11 +1300,8 @@ function stampRoomTag(
   const formattedArea = `${formatDecimal(displayVal, 2, Boolean(options?.decimalComma))} ${unitLbl}`;
 
   const bb = bboxFromPoints(loops[0] as Point2D[]);
-  const aabbCenter = pt((bb.minX + bb.maxX) / 2, (bb.minY + bb.maxY) / 2);
-  // Guarantee tag lands INSIDE concave / L-shaped rooms by checking pointInPolygon!
-  const insideOuter = pointInPolygon(aabbCenter, loops[0] as Point2D[]);
-  const insideHole = loops.slice(1).some((h) => pointInPolygon(aabbCenter, h as Point2D[]));
-  const tagPos = insideOuter && !insideHole ? aabbCenter : { ...seedPt };
+  // The tag (two lines) goes where the room is widest — inside L-shaped rooms too, never across a wall
+  const tagPos = roomLabelPoint(loops, seedPt);
   const h = computeRoomTagTextHeight(bb.maxX - bb.minX, bb.maxY - bb.minY, unit);
   const layers = ensureNamedLayer(doc.layers, ROOM_TAG_LAYER, '#22c55e');
   const layer = resolveLayerName(layers, ROOM_TAG_LAYER);

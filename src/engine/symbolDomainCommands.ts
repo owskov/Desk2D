@@ -101,7 +101,10 @@ const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one :
 
 function isWallCandidate(e: CadEntity, doc?: CadDocument): boolean {
   if (e.type !== 'mline' && e.type !== 'line' && e.type !== 'polyline') return false;
-  return !doc || (isEntityVisible(e, doc) && !isEntityLocked(e, doc));
+  if (!doc) return true;
+  // an electrical wire (WIRECONNECT polyline) is never a wall face
+  if (e.type === 'polyline' && doc.wireNets?.some((n) => n.entityId === e.id)) return false;
+  return isEntityVisible(e, doc) && !isEntityLocked(e, doc);
 }
 
 function wallOpeningState(count: number, prompt?: string, extra?: Partial<ActiveCommandState>): ActiveCommandState {
