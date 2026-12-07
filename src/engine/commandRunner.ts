@@ -870,6 +870,7 @@ export interface CommandActionResult {
     | 'v5Studio'
     | 'dataLink'
     | 'nesting'
+    | 'laserClean'
     | 'superhatch'
     | 'splitParts'
     | 'package';

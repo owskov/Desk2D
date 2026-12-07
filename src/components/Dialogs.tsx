@@ -78,6 +78,7 @@ export type ActiveDialog =
   | 'v5Studio'
   | 'dataLink'
   | 'nesting'
+  | 'laserClean'
   | 'splitParts'
   | 'array'
   | 'block'

@@ -77,6 +77,7 @@ import {
   parseDxf,
   parseGdtControlFrameText,
   unwrapPeriodicSpline,
+  unsupportedInsunitsReason,
 } from '@dxf/index';
 
 let libreDwgPromise: Promise<LibreDwg> | null = null;
@@ -1969,6 +1970,19 @@ export function dwgDatabaseToCadDocument(
     ...hdrSettings,
     units: detectedUnits,
   };
+  // Units provenance (set AFTER the settings are rebuilt above). A declared code Desk2D cannot
+  // represent is flagged and kept for save; units that were only inferred / assumed get a note.
+  const insCode = typeof hdr?.INSUNITS === 'number' && hdr.INSUNITS !== 0 ? hdr.INSUNITS : hdr?.USERI4 === 0x4632 && typeof hdr?.USERI5 === 'number' ? hdr.USERI5 : null;
+  const badUnits = unsupportedInsunitsReason(insCode, 'DWG');
+  if (badUnits) {
+    doc.settings.unsupportedSourceUnits = badUnits;
+    doc.settings.unsupportedSourceUnitsCode = insCode ?? undefined;
+  } else if (!unitFromDwgCode(hdr?.INSUNITS) && !(hdr?.USERI4 === 0x4632 && unitFromDwgCode(hdr?.USERI5))) {
+    doc.settings.importUnitsNote =
+      hdr?.LUNITS === 3 || hdr?.LUNITS === 4
+        ? 'Units not declared by INSUNITS — read as inches from LUNITS; check the size before cutting.'
+        : 'The DWG does not declare units — read as millimetres; check the size before cutting.';
+  }
 
   // Parse DIMSTYLE table entries (named styles, tolerances, limits, alt units, unitSuffix, ticks, scale/unit/rounding)
   const dimStylesMap = new Map<string, DimStyle>();
@@ -2133,6 +2147,7 @@ export function dwgDatabaseToCadDocument(
     layerMap.set(layerName.toUpperCase(), {
       name: layerName,
       color: col,
+      colorAci: Math.abs(entry.colorIndex || 7),
       linetype: lt === 'BYLAYER' ? 'CONTINUOUS' : lt,
       lineweight: mapLayerLineweight(entry.lineweight, isPreR2000),
       visible: !entry.off && (entry.colorIndex ?? 7) >= 0,
