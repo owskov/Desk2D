@@ -126,6 +126,8 @@ export interface V3DialogsProps {
   onStartPlaceSymbol?: (block: BlockDefinition, displayName: string, scale: number, rotDeg: number) => void;
   /** Canvas-first placement with ghost + OSNAP for annotation objects built in a dialog. */
   onStartPlaceEntities?: (req: PlaceEntitiesRequest) => void;
+  /** Section Styles: "Select Objects on Canvas →" pick, then the Section tab reopens. */
+  onStartSectionStylePick?: () => void;
   /** Run a command by name (used for "Select Objects on Canvas →" escape hatches). */
   onRunCommand?: (cmd: string) => void;
   onStartConstrainPick?: (spec: InteractiveConstraintPickSpec, preselectedIds?: readonly string[]) => void;
@@ -1168,7 +1170,7 @@ const ToleranceModal: React.FC<V3DialogsProps> = ({ doc, onClose, onCommitDoc, o
   );
 };
 
-const StylesModal: React.FC<V3DialogsProps> = ({ initialTab, doc, selectedIds, onClose, onCommitDoc, onLog, onDownloadBlob, onSelectIds, onRunCommand }) => {
+const StylesModal: React.FC<V3DialogsProps> = ({ initialTab, doc, selectedIds, onClose, onCommitDoc, onLog, onDownloadBlob, onSelectIds, onStartSectionStylePick }) => {
   type StylesTab = 'text' | 'dim' | 'layerState' | 'ctb' | 'section';
   const initTab: StylesTab =
     initialTab === 'dim' ? 'dim' : initialTab === 'states' ? 'layerState' : initialTab === 'ctb' ? 'ctb' : initialTab === 'section' ? 'section' : 'text';
@@ -1241,7 +1243,7 @@ const StylesModal: React.FC<V3DialogsProps> = ({ initialTab, doc, selectedIds, o
               onSelectIds(sel);
               onClose();
             }}
-            onPickObjects={onRunCommand ? () => { onClose(); onRunCommand('SECTIONSTYLEPICK'); } : undefined}
+            onPickObjects={onStartSectionStylePick}
           />
         )}
 

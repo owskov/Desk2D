@@ -756,9 +756,6 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
                   <div className="ribbon-col">
                     <ToolBtn cmd="MLEADERALIGN" label="Align Leaders" icon="LEADER" />
                     <ToolBtn cmd="TCOUNT" label="Number Items" icon="TEXT" />
-                    <ToolBtn cmd="STROKEFONT" label="Engrave Text" icon="TEXT" />
-                  </div>
-                  <div className="ribbon-col">
                     <ToolBtn cmd="WORKSHEET" label="Worksheet" icon="ARRAY" />
                   </div>
                 </div>
@@ -774,6 +771,7 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
                   <div className="ribbon-col">
                     <ToolBtn cmd="DIMSTYLE" label="Dim Style" icon="DIMLINEAR" />
                     <ToolBtn cmd="SECTIONSTYLE" label="Section Style" icon="HATCH" />
+                    <ToolBtn cmd="STROKEFONT" label="Engrave Text" icon="TEXT" />
                   </div>
                 )}
                 <div className="ribbon-col">

@@ -51,7 +51,6 @@ import {
   nestParts2D,
 } from '@cam/index';
 import { handleWorksheetPoint, startDimAutoSpace, startStrokeFont, startTcount, startWorksheet } from './annotateDataFlows';
-import { createVerbFirstPickState } from './annotatePlacement';
 import {
   autoNumberWireNets,
   connectBlockPinsWithWire,
@@ -397,8 +396,6 @@ export function tryStartV4Command(
         ...(selectedIds.size > 0 ? { selection: new Set(selectedIds) } : {}),
         logs: [`SECTIONSTYLE: Section styles — ${selectedIds.size} object(s) selected for assignment.`],
       };
-    case 'SECTIONSTYLEPICK':
-      return createVerbFirstPickState('SECTIONSTYLE', 'the closed areas to give a section style');
 
     // --- FR-019: Parametric DOF Analysis ---
     case 'DOFCHECK': {

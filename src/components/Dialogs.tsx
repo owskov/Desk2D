@@ -109,6 +109,8 @@ interface DialogsProps {
   onStartPlaceSymbol?: (block: BlockDefinition, displayName: string, scale: number, rotDeg: number) => void;
   /** Canvas-first placement with ghost + OSNAP for annotation objects built in a dialog. */
   onStartPlaceEntities?: (req: PlaceEntitiesRequest) => void;
+  /** Section Styles: "Select Objects on Canvas →" pick, then the Section tab reopens. */
+  onStartSectionStylePick?: () => void;
   onStartConstrainPick?: (spec: InteractiveConstraintPickSpec, preselectedIds?: readonly string[]) => void;
   onStartBlockPick?: (draft?: BlockCreateDraft) => void;
   blockCreateDraft?: BlockCreateDraft | null;
@@ -443,6 +445,7 @@ export const Dialogs: React.FC<DialogsProps> = (props) => {
             onEnterBedit={props.onEnterBedit}
             onStartPlaceSymbol={props.onStartPlaceSymbol}
             onStartPlaceEntities={props.onStartPlaceEntities}
+            onStartSectionStylePick={props.onStartSectionStylePick}
             onRunCommand={props.onRunCommand}
             onStartConstrainPick={props.onStartConstrainPick}
             onOpenSymbolLibrary={props.onOpenSymbolLibrary}

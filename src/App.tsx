@@ -198,7 +198,7 @@ import {
   syncCommandStateWithDoc,
 } from './engine/commandRunner';
 import { DIRECT_DIM_CONSTRAINT_NAMES, DIRECT_GEOM_CONSTRAINT_NAMES } from './engine/v3Commands';
-import { annotationLayerFor } from './engine/annotatePlacement';
+import { annotationLayerFor, createVerbFirstPickState } from './engine/annotatePlacement';
 import type { InteractiveConstraintPickSpec } from '@parametric/index';
 import { Ribbon } from './components/Ribbon';
 import {
@@ -1705,6 +1705,14 @@ export const App: React.FC = () => {
     },
     [doc.activeTraceId, appendLogs],
   );
+
+  const handleStartSectionStylePick = useCallback(() => {
+    const next = createVerbFirstPickState('SECTIONSTYLE', 'the closed areas to give a section style').nextState;
+    if (!next) return;
+    setActiveCommand(next);
+    setDialog(null);
+    appendLogs([next.prompt]);
+  }, [appendLogs]);
 
   const handleZoomExtents = useCallback(() => {
     setZoomSignal((prev) => ({ id: (prev?.id ?? 0) + 1, kind: 'extents' }));
@@ -6630,6 +6638,7 @@ export const App: React.FC = () => {
         }}
         onStartPlaceSymbol={handleStartPlaceSymbol}
         onStartPlaceEntities={handleStartPlaceEntities}
+        onStartSectionStylePick={handleStartSectionStylePick}
         onStartConstrainPick={(spec: InteractiveConstraintPickSpec, preselectedIds?: readonly string[]) => {
           if (doc.activeSpace !== 'model') {
             appendLogs(['CONSTRAINT: Switch to Model Space before applying 2D constraints.']);
