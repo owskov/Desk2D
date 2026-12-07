@@ -683,13 +683,15 @@ export function runCadScript(
       const forcedBuiltin = /^'?_?\./.test(token.trim());
       const aliasHit = forcedBuiltin || lispEnv.has(`C:${aliasKey}`) ? undefined : aliases?.[aliasKey];
       if (aliasHit && /^[A-Za-z0-9_:\-]+$/.test(aliasHit)) {
-        // A shortcut to a LISP command (saved as C:NAME) must never fall back to a built-in of the same name.
-        if (/^C:/i.test(aliasHit) && !lispEnv.has(aliasHit.toUpperCase())) {
-          error = `${aliasKey} runs the LISP command ${aliasHit.slice(2).toUpperCase()}, which is not loaded. Load its .lsp file first (Tools → LISP).`;
+        const builtinTarget = !/^C:/i.test(aliasHit) && Boolean(resolveCommandName(aliasHit));
+        const lispTarget = aliasHit.toUpperCase().replace(/^C:/, '');
+        // The user may have saved the LISP shortcut in a drawing that already had its file loaded.
+        if (!builtinTarget && !lispEnv.has(`C:${lispTarget}`)) {
+          error = `${aliasKey} runs the LISP command ${lispTarget}, which is not loaded. Load its .lsp file first (Tools → LISP).`;
           break;
         }
         // A plain built-in target stays the built-in even if a LISP command of that name is loaded.
-        token = !/^C:/i.test(aliasHit) && resolveCommandName(aliasHit) ? `.${aliasHit}` : aliasHit;
+        token = builtinTarget ? `.${aliasHit}` : aliasHit;
       }
       const rawUp = token.trim().toUpperCase();
       // Support bare invocation of AutoLISP `c:*` commands defined earlier in the script or session!

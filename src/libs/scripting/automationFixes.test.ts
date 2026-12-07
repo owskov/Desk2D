@@ -114,6 +114,12 @@ describe('§2.6 / §4 ALIASEDIT validates the target', () => {
     expect(validateAliasBinding('A B', 'LINE').ok).toBe(false);
     expect(validateAliasBinding('', 'LINE').ok).toBe(false);
   });
+  it('rejects an oversized LISP target before reporting that the shortcut was saved', () => {
+    const target = 'A'.repeat(65);
+    const binding = validateAliasBinding('NR', target, { lispCommands: { [target]: target } });
+    expect(binding).toMatchObject({ ok: false, error: expect.stringContaining('64 characters') });
+    expect(parsePgp(`NR, *${target}\nHUL, *CIRCLE`)).toEqual({ aliases: { HUL: 'CIRCLE' }, skipped: 1 });
+  });
 });
 
 describe('§2.8 aliases for every drawing + .pgp', () => {
@@ -134,6 +140,16 @@ describe('§2.8 aliases for every drawing + .pgp', () => {
 });
 
 describe('§4 LISP commands survive new drawings (startup suite)', () => {
+  it('reads, replaces and removes a startup file by its full name', () => {
+    const st = memStorage();
+    const name = `${'a'.repeat(122)}.lsp`;
+    expect(upsertStartupLisp(name, NUMMERER_I, st).ok).toBe(true);
+    expect(readStartupLisp(st)).toEqual([{ name, code: NUMMERER_I }]);
+    expect(upsertStartupLisp(name, '(princ)', st).ok).toBe(true);
+    expect(readStartupLisp(st)).toEqual([{ name, code: '(princ)' }]);
+    expect(removeStartupLisp(name, st).ok).toBe(true);
+    expect(readStartupLisp(st)).toEqual([]);
+  });
   it('loads definitions without changing the drawing', () => {
     const st = memStorage();
     upsertStartupLisp('nummerer.lsp', `${NUMMERER_I}\n(command "CIRCLE" '(0 0) 5)`, st);
@@ -179,6 +195,12 @@ describe('council round 2 — startup files without browser storage', () => {
 });
 
 describe('council round 3 — .scr uses command shortcuts', () => {
+  it('explains why a shortcut to an unloaded LISP command cannot run', () => {
+    for (const target of ['NUMMERER', 'C:NUMMERER']) {
+      const res = runCadScript('NR\n', beslag(), undefined, undefined, undefined, { NR: target });
+      expect(res.error).toMatch(/^Line 1: NR runs the LISP command NUMMERER, which is not loaded/);
+    }
+  });
   it('runs a user alias like the command line does', () => {
     const before = beslag().entities.length;
     const res = runCadScript('HUL 20,20 5\n', beslag(), undefined, undefined, undefined, { HUL: 'CIRCLE' });

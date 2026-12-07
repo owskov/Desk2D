@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { createBlankDocument, type CadDocument } from '@core/index';
+import { createBlankDocument, makeBaseProps, MAX_BLOCK_RECURSION_DEPTH, type CadDocument, type InsertEntity } from '@core/index';
 import {
   JS_MACRO_ALLOWED_GLOBALS,
   JS_MACRO_FORBIDDEN_PROBES,
@@ -553,6 +553,19 @@ describe('council round 6 — only the native sender is used', () => {
 });
 
 describe('council round 7 — stale reads', () => {
+  it('refuses a result when a block definition changes without replacing its references', () => {
+    const { doc } = docWithHoles();
+    const block = { name: 'Bracket', basePoint: { x: 0, y: 0 }, entities: [doc.entities[0]] };
+    const insert: InsertEntity = {
+      ...makeBaseProps(doc), type: 'insert', blockName: block.name, position: { x: 0, y: 0 }, scaleX: 1, scaleY: 1, rotation: 0,
+    };
+    const original = { ...doc, blocks: { Bracket: block }, entities: [insert] };
+    const res = applyMacroOps(original, [{ op: 'add', kind: 'text', x: 35, y: 60, text: 'H1', height: 3 }]);
+    expect(res.ok).toBe(true);
+    expect(tryApplyJsPluginDelta({ ...original, blocks: { ...original.blocks } }, res, original).applied).toBe(true);
+    const live = { ...original, blocks: { Bracket: { ...block, basePoint: { x: 5, y: 0 } } } };
+    expect(tryApplyJsPluginDelta(live, res, original)).toMatchObject({ applied: false, doc: live, conflictReason: expect.stringMatching(/block definitions changed/) });
+  });
   it('refuses a result when any object was edited while the macro ran; camera changes are fine', () => {
     const { doc, holeIds } = docWithHoles();
     const res = applyMacroOps(doc, [{ op: 'add', kind: 'text', x: 35, y: 60, text: 'H1', height: 3 }]);
@@ -561,6 +574,26 @@ describe('council round 7 — stale reads', () => {
     expect(tryApplyJsPluginDelta(moved, res, doc).conflictReason).toMatch(/edited while the macro was running/);
     const panned = { ...doc, camera: { ...doc.camera, x: doc.camera.x + 10 } };
     expect(tryApplyJsPluginDelta(panned, res, doc).applied).toBe(true);
+  });
+});
+
+describe('macro transform geometry limits', () => {
+  it('checks nested block references against the CAD engine depth limit', () => {
+    const { doc } = docWithHoles();
+    const insert = (blockName: string): InsertEntity => ({
+      ...makeBaseProps(doc), type: 'insert', blockName, position: { x: 0, y: 0 }, scaleX: 1, scaleY: 1, rotation: 0,
+    });
+    const basePoint = { x: 0, y: 0 };
+    doc.blocks.Part = { name: 'Part', entities: [doc.entities[0]], basePoint };
+    let nested = insert('Part');
+    for (let i = 0; i <= MAX_BLOCK_RECURSION_DEPTH + 1; i++) {
+      const name = `Assembly${i}`;
+      doc.blocks[name] = { name, entities: [nested], basePoint };
+      nested = insert(name);
+    }
+    doc.entities = [insert('Assembly20'), nested];
+    expect(applyMacroOps(doc, [{ op: 'translate', ids: [doc.entities[0].id], dx: 1, dy: 0 }]).ok).toBe(true);
+    expect(applyMacroOps(doc, [{ op: 'translate', ids: [nested.id], dx: 1, dy: 0 }]).error).toMatch(/geometry nested more than/);
   });
 });
 
@@ -623,6 +656,13 @@ describe('council round 9 — current layer and layer list read by the macro', (
 });
 
 describe('council round 10 — FIX constraints', () => {
+  it('refuses an in-flight transform when its target gains a live FIX constraint', () => {
+    const { doc, holeIds } = docWithHoles();
+    const res = applyMacroOps(doc, [{ op: 'translate', ids: [holeIds[0]], dx: 5, dy: 0 }]);
+    expect(res.ok).toBe(true);
+    const live = { ...doc, constraints: [{ id: 'c1', kind: 'fix', entityIds: [holeIds[0]] } as never] };
+    expect(tryApplyJsPluginDelta(live, res, doc)).toMatchObject({ applied: false, doc: live, conflictReason: expect.stringMatching(/anchored by a FIX constraint/) });
+  });
   it('refuses moving an object anchored by FIX instead of reporting a change that would be undone', () => {
     const { doc, holeIds } = docWithHoles();
     doc.constraints = [{ id: 'c1', kind: 'fix', entityIds: [holeIds[0]] } as never];

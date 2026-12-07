@@ -1963,13 +1963,14 @@ const HelpModal: React.FC<{
           : 'all'
     : activeTab;
 
-  const visibleArticles = useMemo(
-    () =>
-      guideCategory === 'all' || isSearching
-        ? results.articles
-        : results.articles.filter((a) => a.category === guideCategory),
-    [results.articles, guideCategory, isSearching],
-  );
+  const visibleArticles = useMemo(() => {
+    const listed = guideCategory === 'all' || isSearching
+      ? results.articles
+      : results.articles.filter((a) => a.category === guideCategory);
+    if (isSearching || !initialArticleId || listed.some((a) => a.id === initialArticleId)) return listed;
+    const direct = HELP_ARTICLES.find((a) => a.id === initialArticleId);
+    return direct && (guideCategory === 'all' || direct.category === guideCategory) ? [direct, ...listed] : listed;
+  }, [results.articles, guideCategory, isSearching, initialArticleId]);
 
   const videoCategories = useMemo(() => {
     const present = new Set<HelpArticleCategory>(results.videos.map((v) => v.category));

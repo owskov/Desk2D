@@ -474,6 +474,13 @@ export default {
       });
 
       await recordStep('ALIASEDIT', 'Import .pgp', 'Import never silently overrides built-ins', async () => {
+        await page.locator('.modal-card summary', { hasText: 'Built-in shortcuts' }).click();
+        const searchMatchesTheme = await page.locator('.modal-card input[type="search"]').evaluate((filter) => {
+          const alias = filter.closest('.modal-card').querySelector('[data-testid="alias-input"]');
+          return getComputedStyle(filter).backgroundColor === getComputedStyle(alias).backgroundColor;
+        });
+        assert(searchMatchesTheme, 'Built-in shortcut filter must use the same theme as other alias fields');
+        await page.locator('.modal-card summary', { hasText: 'Built-in shortcuts' }).click();
         const [chooser] = await Promise.all([page.waitForEvent('filechooser'), page.locator('.modal-card button', { hasText: 'Import .pgp…' }).click()]);
         await chooser.setFiles({ name: 'acad.pgp', mimeType: 'text/plain', buffer: Buffer.from('; test\nL, *CIRCLE\nRR, *RECTANG\nC, *CIRCLE\nZZ, *NOPE\n') });
         await page.waitForSelector('[data-testid="alias-import-confirm"]', { timeout: 3000 });
@@ -545,6 +552,27 @@ export default {
         assert(help.includes('cad.getSelection()') && help.includes('Example – number the selected holes'), 'F1 Help must show the JavaScript API and a usable example');
         await page.keyboard.press('Escape');
         return 'F1 → JSRUN → API, syntax and selection example';
+      });
+
+      await recordStep('APPLOAD (LISP)', 'Command line with Preview off', 'Direct Help and truthful startup availability', async () => {
+        const { page: corePage, context: coreContext } = await ctx.openWorkflowPage({ viewport, enablePreview: false });
+        try {
+          await submitCli(corePage, 'APPLOAD');
+          const consolePanel = corePage.getByTestId('script-console');
+          await consolePanel.getByTestId('script-editor').fill(FIX.numberLsp);
+          await consolePanel.getByTestId('script-run').click();
+          const startup = consolePanel.getByTestId('script-startup-toggle');
+          await startup.waitFor({ timeout: 3000 });
+          assert(await startup.isDisabled(), 'Startup must be disabled when Preview features are off');
+          assert(/enable Preview features in Settings first/i.test(await startup.locator('..').innerText()), 'Startup must explain how to enable it');
+          await consolePanel.getByRole('button', { name: 'Help' }).click();
+          const help = corePage.locator('.modal-card');
+          await help.getByText('CAD LISP (.lsp): syntax and examples', { exact: true }).waitFor({ timeout: 3000 });
+          assert((await help.innerText()).includes('New command: (defun c:HULLER'), 'Direct Help must open the LISP guide when Preview is off');
+          return 'APPLOAD remains usable, startup explains Preview, and direct Help opens the LISP guide';
+        } finally {
+          await coreContext.close();
+        }
       });
 
       await recordStep('Scripts & Macros', 'All commands', 'Canvas placement (README point 4)', async () => {

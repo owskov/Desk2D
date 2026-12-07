@@ -33,6 +33,7 @@ export interface ScriptConsolePanelProps {
   selectedIds: ReadonlySet<string>;
   /** Command shortcuts in effect, so a .scr can use them like the command line. */
   aliases?: Record<string, string>;
+  startupActive: boolean;
   lispEnv: Map<string, unknown>;
   hostHistory: HostHistoryState;
   onApplyScriptHistory: (doc: CadDocument, undoStack: CadDocument[], redoStack: CadDocument[], undoMeta?: UndoMeta) => void;
@@ -335,7 +336,7 @@ export const ScriptConsolePanel: React.FC<ScriptConsolePanelProps> = (props) => 
       });
       // Keep a startup copy in sync with the code that just ran.
       const name = startupNameFor(registered);
-      if (!codeOverride && isInStartup(name)) {
+      if (props.startupActive && !codeOverride && isInStartup(name)) {
         const r = upsertStartupLisp(name, code);
         if (r.ok) lines.push({ kind: 'info', text: `Startup copy "${name}" updated.` });
       }
@@ -491,7 +492,10 @@ export const ScriptConsolePanel: React.FC<ScriptConsolePanelProps> = (props) => 
     void f.text().then((txt) => {
       if (!mountedRef.current) return; // the console was closed while the file was read
       props.onBufferChange(target, { code: txt, fileName: f.name });
-      if (target === 'lisp') setNewCommands([]); // a new LISP buffer: its commands are not loaded yet
+      if (target === 'lisp') {
+        setNewCommands([]);
+        setStartupMsg(null);
+      }
       if (target !== lang) {
         prevLangRef.current = target;
         props.onLangChange(target);
@@ -522,6 +526,7 @@ export const ScriptConsolePanel: React.FC<ScriptConsolePanelProps> = (props) => 
   };
 
   const toggleStartup = (on: boolean) => {
+    if (!props.startupActive) return;
     if (on && ranCode !== buf.code) {
       setStartupMsg('The code changed since it last ran — run it again (Ctrl+Enter) before adding it to startup.');
       return;
@@ -605,7 +610,10 @@ export const ScriptConsolePanel: React.FC<ScriptConsolePanelProps> = (props) => 
               const ex = SCRIPT_EXAMPLES[lang][Number(e.target.value)];
               if (ex) {
                 setCode(ex.code, null);
-                if (lang === 'lisp') setNewCommands([]);
+                if (lang === 'lisp') {
+                  setNewCommands([]);
+                  setStartupMsg(null);
+                }
                 setOutput([{ kind: 'info', text: `Example "${ex.label}" inserted. Press ${info.run}.` }]);
               }
             }}
@@ -666,7 +674,9 @@ export const ScriptConsolePanel: React.FC<ScriptConsolePanelProps> = (props) => 
             className="btn-primary"
             data-testid="script-run"
             disabled={jsBusy || (lang === 'js' && !isJsMacroSupported())}
-            title="Run (Ctrl+Enter). One Ctrl+Z undoes the whole run."
+            title={lang === 'js'
+              ? 'Run (Ctrl+Enter). One Ctrl+Z undoes the whole run.'
+              : 'Run (Ctrl+Enter). One Ctrl+Z normally undoes the run. Code or drawing UNDO settings can change this.'}
             onClick={run}
           >
             {jsBusy ? (lang === 'js' ? 'Running…' : 'JS macro running… (Esc cancels)') : info.run}
@@ -708,22 +718,26 @@ export const ScriptConsolePanel: React.FC<ScriptConsolePanelProps> = (props) => 
               <input
                 type="checkbox"
                 checked={inStartup}
-                disabled={!inStartup && ranCode !== buf.code}
+                disabled={!props.startupActive || (!inStartup && ranCode !== buf.code)}
                 onChange={(e) => toggleStartup(e.target.checked)}
                 data-testid="script-startup-toggle"
               />
-              Load {startupName} in every drawing
-              {!inStartup && ranCode !== buf.code && <span className="prop-hint"> (run the edited code first)</span>}
+              <span className="script-startup-name">
+                Load {startupName} in every drawing
+                {!props.startupActive
+                  ? <span className="prop-hint"> (enable Preview features in Settings first)</span>
+                  : !inStartup && ranCode !== buf.code && <span className="prop-hint"> (run the edited code first)</span>}
+              </span>
             </label>
           </div>
         )}
         {startupMsg && lang === 'lisp' && <div className="prop-hint">{startupMsg}</div>}
         {lang === 'lisp' && startupNames.length > 0 && (
           <details className="script-details">
-            <summary>Loaded in every drawing ({startupNames.length})</summary>
+            <summary>{props.startupActive ? 'Loaded in every drawing' : 'Startup files (Preview features off)'} ({startupNames.length})</summary>
             {startupNames.map((n) => (
               <div key={n} className="mini-row" style={{ justifyContent: 'space-between' }}>
-                <span>{n}</span>
+                <span className="script-startup-name">{n}</span>
                 <button type="button" className="mini-btn" aria-label={`Stop loading ${n}`} onClick={() => removeStartup(n)}>
                   ×
                 </button>

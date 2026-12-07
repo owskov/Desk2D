@@ -4,6 +4,7 @@ import {
   CadEntity,
   InsertEntity,
   Layer,
+  MAX_BLOCK_RECURSION_DEPTH,
   createId,
   entityBBox,
   makeBaseProps,
@@ -659,39 +660,32 @@ export function applyMacroOps(
   let steps = 0;
   let idRefs = 0;
   let transformCost = 0;
+  const chargeTransform = (cost: number) => {
+    transformCost += cost;
+    if (transformCost > MAX_TRANSFORM_COST) {
+      throw new Error(`The macro moves/rotates/scales too much geometry in total (max ${MAX_TRANSFORM_COST} points per run). Transform once instead of in many small steps.`);
+    }
+  };
   // Block extents (relative to the base point), measured once per block and charged to the transform budget.
   // Inserts are checked from their own transformed placement, never from a cached scene index of the old drawing.
   const blockExtent = new Map<string, number>();
-  // Full geometry work of an object incl. nested block contents and loaded Xref children, so a move of one
-  // insert/Xref is charged for everything the bounds check and the transform really walk.
-  const blockCost = new Map<string, number>();
-  const xrefCost = new WeakMap<object, number>();
-  const deepCost = (e: CadEntity, depth: number): number => {
-    let c = transformCostOf(e);
-    if (depth > 16) return c;
-    if (e.type === 'insert') c += blockDeepCost((e as InsertEntity).blockName, depth + 1);
-    else if (e.type === 'xref') {
-      const kids = (e as unknown as { entities?: CadEntity[] }).entities;
-      if (Array.isArray(kids) && kids.length) {
-        const known = xrefCost.get(kids);
-        if (known !== undefined) return c + known;
-        let k = 0;
-        for (const ch of kids) k += deepCost(ch, depth + 1);
-        xrefCost.set(kids, k);
-        c += k;
-      }
+  const activeBlocks = new Set<string>();
+  const xrefCost = new WeakMap<CadEntity[], number>();
+  // Charge the geometry before calculating its bounds, stopping at the same nesting limit as the geometry engine.
+  const chargeNestedGeometry = (e: CadEntity, depth: number): void => {
+    if (depth > MAX_BLOCK_RECURSION_DEPTH) {
+      throw new Error(`The macro cannot transform geometry nested more than ${MAX_BLOCK_RECURSION_DEPTH} levels deep.`);
     }
-    return c;
-  };
-  const blockDeepCost = (name: string, depth: number): number => {
-    const known = blockCost.get(name);
-    if (known !== undefined) return known;
-    blockCost.set(name, 1); // cycle guard
-    const def = working.blocks?.[name];
-    let c = 1;
-    if (def) for (const ch of def.entities) c += deepCost(ch, depth);
-    blockCost.set(name, c);
-    return c;
+    chargeTransform(transformCostOf(e));
+    if (e.type === 'insert') {
+      const def = working.blocks[e.blockName];
+      if (!Array.isArray(def?.entities) || activeBlocks.has(e.blockName)) return;
+      activeBlocks.add(e.blockName);
+      for (const child of def.entities) chargeNestedGeometry(child, depth + 1);
+      activeBlocks.delete(e.blockName);
+    } else if (e.type === 'xref') {
+      for (const child of e.entities) chargeNestedGeometry(child, depth + 1);
+    }
   };
   const extentOfBlock = (name: string): number => {
     const known = blockExtent.get(name);
@@ -699,10 +693,7 @@ export function applyMacroOps(
     const def = working.blocks?.[name];
     let ext = 0;
     if (def) {
-      transformCost += blockDeepCost(name, 0);
-      if (transformCost > MAX_TRANSFORM_COST) {
-        throw new Error(`The macro moves/rotates/scales too much geometry in total (max ${MAX_TRANSFORM_COST} points per run). Transform once instead of in many small steps.`);
-      }
+      for (const child of def.entities) chargeNestedGeometry(child, 0);
       for (const c of def.entities) {
         const b = entityBBox(c, working, 1, true);
         for (const v of [b.minX - def.basePoint.x, b.maxX - def.basePoint.x, b.minY - def.basePoint.y, b.maxY - def.basePoint.y]) {
@@ -870,9 +861,16 @@ export function applyMacroOps(
           // Inserts are checked from a per-block extent that is measured (and charged) once; a loaded Xref's
           // check walks all its children every time, so it is charged in full.
           const src = byId.get(id)!;
-          transformCost += src.type === 'xref' ? deepCost(src, 0) : transformCostOf(src);
-          if (transformCost > MAX_TRANSFORM_COST) {
-            throw new Error(`The macro moves/rotates/scales too much geometry in total (max ${MAX_TRANSFORM_COST} points per run). Transform once instead of in many small steps.`);
+          chargeTransform(transformCostOf(src));
+          if (src.type === 'xref') {
+            const cached = xrefCost.get(src.entities);
+            if (cached !== undefined) {
+              chargeTransform(cached);
+            } else {
+              const before = transformCost;
+              for (const child of src.entities) chargeNestedGeometry(child, 1);
+              xrefCost.set(src.entities, transformCost - before);
+            }
           }
           const next = fn(byId.get(id)!);
           if (resultTooFar(next)) {
@@ -964,6 +962,18 @@ export function tryApplyJsPluginDelta(
         conflictReason: 'Macro result discarded: the drawing was edited while the macro was running, so its result may be out of date. Run it again.',
       };
     }
+    // INSERT bounds in the worker also depend on the block definitions, even if the INSERT itself is untouched.
+    const blocksChanged = liveDoc.blocks !== snapshotDoc.blocks && (
+      Object.keys(liveDoc.blocks).length !== Object.keys(snapshotDoc.blocks).length ||
+      Object.entries(liveDoc.blocks).some(([name, block]) => snapshotDoc.blocks[name] !== block)
+    );
+    if (blocksChanged) {
+      return {
+        applied: false,
+        doc: liveDoc,
+        conflictReason: 'Macro result discarded: block definitions changed while the macro was running. Run it again.',
+      };
+    }
     // Which objects the macro could see depends on layer visibility too: if that changed, its counts and
     // positions may be stale (e.g. it labelled "1 circle" and that circle's layer was just turned off).
     // The macro read the current layer and the layer list (cad.getInfo()): if either changed, its result is stale.
@@ -1013,6 +1023,16 @@ export function tryApplyJsPluginDelta(
           conflictReason: 'Macro result discarded: an object it changed was edited while the macro was running.',
         };
       }
+    }
+  }
+  if (externalModified.length) {
+    const fixedIds = new Set((liveDoc.constraints ?? []).filter((c) => c.kind === 'fix').flatMap((c) => c.entityIds));
+    if (externalModified.some((e) => fixedIds.has(e.id))) {
+      return {
+        applied: false,
+        doc: liveDoc,
+        conflictReason: 'Macro result discarded: an object it would transform is anchored by a FIX constraint. Remove the constraint or leave the object out of the macro.',
+      };
     }
   }
   // Layers may have changed while the macro ran (renamed, deleted, locked, frozen, turned off). DXF layer names

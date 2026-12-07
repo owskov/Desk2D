@@ -319,7 +319,7 @@ export const AliasEditor: React.FC<AliasEditorProps> = ({ doc, userAliases, user
           <div role="alert" data-testid="alias-error" style={{ color: 'var(--red)', fontSize: 12 }}>
             {problem.error}{' '}
             {(problem.suggestions ?? []).map((s) => (
-              <button key={s} type="button" className="mini-btn" onClick={() => setTarget(s)}>
+              <button key={s} type="button" className="mini-btn" onClick={() => { setTarget(s); setProblem(null); setPendingOverride(null); }}>
                 Use {s}
               </button>
             ))}
@@ -428,7 +428,7 @@ export const AliasEditor: React.FC<AliasEditorProps> = ({ doc, userAliases, user
         </div>
         <details>
           <summary style={{ cursor: 'pointer' }}>Built-in shortcuts ({builtins.length})</summary>
-          <input type="search" placeholder="Filter, e.g. L or CIRCLE" value={filter} onChange={(e) => setFilter(e.target.value)} style={{ margin: '6px 0', width: '100%' }} />
+          <input type="search" className="alias-shortcut-filter" placeholder="Filter, e.g. L or CIRCLE" value={filter} onChange={(e) => setFilter(e.target.value)} />
           <div style={{ maxHeight: 180, overflow: 'auto', fontSize: 12, display: 'grid', gridTemplateColumns: '70px 1fr', gap: '2px 8px' }}>
             {shownBuiltins.map((b) => (
               <React.Fragment key={`${b.alias}-${b.command}`}>

@@ -6681,6 +6681,7 @@ export const App: React.FC = () => {
             doc={doc}
             selectedIds={selectedIds}
             aliases={effectiveAliases}
+            startupActive={scriptingEnabled}
             onBeforeJsRun={() => {
               // A runaway macro can exhaust memory and take the tab down: autosave unsaved edits first.
               if (anyDirtyRef.current) writeAutosaveIfNewer(undefined, true);

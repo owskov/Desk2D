@@ -8,6 +8,7 @@ import type { PreferenceStorageLike } from './appPreferences';
 
 export const USER_ALIASES_STORAGE_KEY = 'desk2d_user_aliases_v1';
 const MAX_ALIASES = 500;
+const MAX_ALIAS_TARGET_LENGTH = 64;
 /** Most shortcuts kept for all drawings (extra ones would be dropped when saved). */
 export const MAX_USER_ALIASES = MAX_ALIASES;
 /** Upper bound for one .pgp file (a real acad.pgp has a few hundred lines). */
@@ -98,6 +99,7 @@ export function validateAliasBinding(
   const base: AliasValidation = { ok: false, alias, target };
   if (!alias) return { ...base, error: 'Type the shortcut you want (for example HUL).' };
   if (!ALIAS_RE.test(alias)) return { ...base, error: 'A shortcut may only use letters, digits, "-" and "_" (max 32 characters, no spaces).' };
+  if (alias === 'CONSTRUCTOR') return { ...base, error: '"CONSTRUCTOR" is reserved. Choose another shortcut.' };
   if (!target) return { ...base, error: 'Choose the command the shortcut should run.' };
   if (alias === target) return { ...base, error: 'The shortcut and the command are the same.' };
   const lisp = opts.lispCommands ?? {};
@@ -118,6 +120,9 @@ export function validateAliasBinding(
   // A LISP command named like a built-in (c:CIRCLE) is saved as C:CIRCLE, so the shortcut never silently
   // runs the built-in when the LISP file is not loaded — and a plain built-in target never turns into LISP.
   const resolvedTarget = isLisp ? (builtinTarget ? `C:${target}` : target) : builtinTarget!;
+  if (resolvedTarget.length > MAX_ALIAS_TARGET_LENGTH) {
+    return { ...base, error: `A shortcut target may use at most ${MAX_ALIAS_TARGET_LENGTH} characters.` };
+  }
   const custom = opts.customAliases ?? {};
   const currentCustom = custom[alias];
   let overrides: AliasValidation['overrides'];
@@ -149,7 +154,7 @@ function cleanAliasMap(raw: unknown, max = MAX_ALIASES): Record<string, string> 
     if (n >= max) break;
     const a = String(k).trim().toUpperCase();
     const t = typeof v === 'string' ? v.trim().toUpperCase() : '';
-    if (!ALIAS_RE.test(a) || !t || t.length > 64 || a === '__PROTO__' || a === 'CONSTRUCTOR') continue;
+    if (!ALIAS_RE.test(a) || !t || t.length > MAX_ALIAS_TARGET_LENGTH || a === '__PROTO__' || a === 'CONSTRUCTOR') continue;
     out[a] = t;
     n++;
   }
@@ -220,7 +225,7 @@ export function parsePgp(text: string): { aliases: Record<string, string>; skipp
   // Not capped at the all-drawings limit here: the importer applies that limit per scope and reports it.
   const all = Object.keys(aliases).length;
   const clean = cleanAliasMap(aliases, MAX_PGP_ENTRIES);
-  if (all > MAX_PGP_ENTRIES) skipped += all - MAX_PGP_ENTRIES;
+  skipped += all - Object.keys(clean).length;
   return { aliases: clean, skipped };
 }
 

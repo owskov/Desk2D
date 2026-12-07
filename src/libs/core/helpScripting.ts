@@ -19,7 +19,7 @@ export const SCRIPTING_HELP_ARTICLES: readonly HelpArticle[] = [
       'Pick the language tab at the top of the panel. Each tab keeps its own text, so switching never mixes LISP and script code.',
       'Use Load… to open a file, Example for a working sample, and Save… to download your code.',
       'Select objects first if the code should work on them: LISP (ssget) / (ssget "I") and JavaScript cad.getSelection() get the current selection.',
-      'Press Run (or Ctrl+Enter). New objects go on the layer shown in the panel. One Ctrl+Z undoes the whole run.',
+      'Press Run (or Ctrl+Enter). New objects go on the layer shown in the panel. One Ctrl+Z normally undoes the run. For command scripts and LISP, explicit UNDO steps or the drawing’s UNDO settings can change this.',
       'Errors show the line number and put the cursor on that line.',
     ],
     tips: [
@@ -62,7 +62,7 @@ export const SCRIPTING_HELP_ARTICLES: readonly HelpArticle[] = [
       'Selections: (ssget) or (ssget "I") = objects selected before the command ran; (ssget "X" \'((0 . "CIRCLE"))) = all circles; (sslength ss), (ssname ss 0).',
       'Read and create objects: (entget e) gives a list of (code . value); (entmake (list \'(0 . "TEXT") …)) creates one on the current layer.',
       'New command: (defun c:HULLER () … (princ)) — afterwards type HULLER in the command line.',
-      'Tick "Load in every drawing" after running a file to keep its commands for new drawings and the next session.',
+      'With Preview features enabled, tick "Load in every drawing" after running a file to keep its commands for new drawings and the next session.',
     ],
     tips: [
       'Example – number the selected circles: (setq ss (ssget "I" \'((0 . "CIRCLE")))) (setq i 0) (repeat (sslength ss) (setq pt (cdr (assoc 10 (entget (ssname ss i))))) (entmake (list \'(0 . "TEXT") (cons 10 pt) \'(40 . 8) (cons 1 (itoa (1+ i))))) (setq i (1+ i)))',
@@ -104,6 +104,7 @@ export const SCRIPTING_HELP_ARTICLES: readonly HelpArticle[] = [
     steps: [
       'On the Tools tab, in the group “Power Tools & Aliases”, click Aliases (or type ALIASEDIT). Type the shortcut and pick the command from the list.',
       'Desk2D checks the command exists. A LISP command must be loaded first.',
+      'To call a built-in command from LISP, use its command name in (command ...). Shortcuts work at the command line and as command words in .scr files.',
       'If the shortcut already means something (for example L = LINE), you are asked before it is changed.',
       'Choose "All drawings" to keep the shortcut on this computer for every drawing, or "This drawing" to save it in the .f2d file only.',
       'Import/Export .pgp reads and writes AutoCAD-style alias files (HUL, *CIRCLE).',

@@ -40,7 +40,7 @@ export function readStartupLisp(storage: StorageLike | null = defaultStorage()):
     let total = 0;
     for (const f of parsed) {
       if (!f || typeof f !== 'object') continue;
-      const name = typeof (f as StartupLispFile).name === 'string' ? (f as StartupLispFile).name.slice(0, 120) : '';
+      const name = typeof (f as StartupLispFile).name === 'string' ? (f as StartupLispFile).name : '';
       const code = typeof (f as StartupLispFile).code === 'string' ? (f as StartupLispFile).code : '';
       if (!name || !code || total + code.length > MAX_TOTAL_CHARS || out.length >= MAX_FILES) continue;
       total += code.length;
