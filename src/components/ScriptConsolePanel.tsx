@@ -401,11 +401,6 @@ export const ScriptConsolePanel: React.FC<ScriptConsolePanelProps> = (props) => 
           reportError(res.error ?? 'Macro failed.', res.logs, 'js');
           return;
         }
-        const check = tryApplyJsPluginDelta(liveDocRef.current, res, snapDoc);
-        if (!check.applied) {
-          reportError(check.conflictReason ?? 'Macro result discarded because the drawing changed.', res.logs, 'js');
-          return;
-        }
         const counts = {
           created: res.createdIds.length,
           changed: res.modifiedEntities?.length ?? 0,
@@ -413,6 +408,18 @@ export const ScriptConsolePanel: React.FC<ScriptConsolePanelProps> = (props) => 
           layers: res.addedLayers?.length ?? 0,
         };
         const changedDrawing = counts.created + counts.changed + counts.deleted + counts.layers > 0;
+        const check = tryApplyJsPluginDelta(liveDocRef.current, res, snapDoc);
+        if (!check.applied) {
+          const why = check.conflictReason ?? 'Macro result discarded because the drawing changed.';
+          if (!changedDrawing) {
+            // A read-only macro changed nothing: show its output, with a note that the values may be out of date.
+            const note = why.replace(/^Macro result discarded: /, '').replace(/ Run it again\.$/, '').replace(/\.$/, '');
+            setOutput([...res.logs.map((t) => ({ kind: 'info' as const, text: t })), { kind: 'info', text: `Note: ${note} — these values may be out of date. Run it again to refresh them.` }], 'js');
+            return;
+          }
+          reportError(why, res.logs, 'js');
+          return;
+        }
         const summary = `JavaScript finished: ${describeDrawingDiff(counts)}.`;
         const succeed = (resultDoc: CadDocument) => {
           if (mountedRef.current) setOutput([...res.logs.map((t) => ({ kind: 'info' as const, text: t })), { kind: 'ok', text: summary }], 'js');
@@ -429,7 +436,14 @@ export const ScriptConsolePanel: React.FC<ScriptConsolePanelProps> = (props) => 
         props.onCommitDoc((d) => applyJsPluginDelta(d, res, snapDoc), true, {
           onOutcome: (applied, _rejected, finalDoc) => {
             if (applied) succeed(finalDoc ?? check.doc);
-            else reportError('Macro result discarded: the drawing changed (or is protected) while it ran. Nothing was changed.', res.logs, 'js');
+            else
+              reportError(
+                liveDocRef.current.activeTraceId
+                  ? 'TRACE is active: the base drawing is protected, so the macro could not move, delete or restyle it. Nothing was changed. Click "Exit Trace" (or run a macro that only adds new objects) and run it again.'
+                  : 'Macro result was not applied: the drawing is protected or changed while it ran. Nothing was changed. Run it again.',
+                res.logs,
+                'js',
+              );
           },
         });
       })
@@ -656,6 +670,12 @@ export const ScriptConsolePanel: React.FC<ScriptConsolePanelProps> = (props) => 
                 {o.text}
               </div>
             ))}
+          </div>
+        )}
+        {lang === 'lisp' && loadedNewCommands.length < newCommands.length && (
+          <div className="prop-hint" data-testid="script-cmds-other-drawing">
+            {newCommands.filter((c) => !loadedNewCommands.includes(c)).join(', ')} {newCommands.length - loadedNewCommands.length === 1 ? 'is' : 'are'} loaded in
+            another drawing only — run the file again here to use {newCommands.length - loadedNewCommands.length === 1 ? 'it' : 'them'} in this drawing.
           </div>
         )}
         {lang === 'lisp' && loadedNewCommands.length > 0 && (

@@ -61,7 +61,9 @@ export const AliasEditor: React.FC<AliasEditorProps> = ({ doc, userAliases, user
   const aliasUp = alias.trim().toUpperCase();
   const liveMeaning = aliasUp ? (merged[aliasUp] ? { current: merged[aliasUp], builtin: false } : builtinMeaningOf(aliasUp) ? { current: builtinMeaningOf(aliasUp)!, builtin: true } : null) : null;
 
-  const userFull = (a: string) => scope === 'user' && !(a in userAliases) && Object.keys(userAliases).length >= MAX_USER_ALIASES;
+  // Same cap in both scopes: thousands of shortcuts would slow down every Ribbon tooltip.
+  const scopeAliases = scope === 'user' ? userAliases : drawingAliases;
+  const userFull = (a: string) => !(a in scopeAliases) && Object.keys(scopeAliases).length >= MAX_USER_ALIASES;
 
   // A pending confirmation belongs to the scope it was checked in: changing scope cancels it.
   const changeScope = (s: Scope) => {
@@ -73,7 +75,11 @@ export const AliasEditor: React.FC<AliasEditorProps> = ({ doc, userAliases, user
 
   const save = (v: AliasValidation) => {
     if (userFull(v.alias)) {
-      setNotice(`Not saved: all drawings already have ${MAX_USER_ALIASES} shortcuts. Remove one below, or choose "This drawing only".`);
+      setNotice(
+        scope === 'user'
+          ? `Not saved: all drawings already have ${MAX_USER_ALIASES} shortcuts. Remove one below, or choose "This drawing only".`
+          : `Not saved: this drawing already has ${MAX_USER_ALIASES} shortcuts. Remove one below first.`,
+      );
       setPendingOverride(null);
       return;
     }
@@ -188,18 +194,18 @@ export const AliasEditor: React.FC<AliasEditorProps> = ({ doc, userAliases, user
     // Import into the scope chosen above (with Preview off only "this drawing" is active).
     // All-drawings shortcuts are capped: only what fits is imported, and the rest is reported.
     let add = addAll;
-    if (scope === 'user') {
-      let room = MAX_USER_ALIASES - Object.keys(userAliases).length;
+    {
+      let room = MAX_USER_ALIASES - Object.keys(scopeAliases).length;
       add = {};
       let dropped = 0;
       for (const [a, t] of Object.entries(addAll)) {
-        if (a in userAliases) add[a] = t;
+        if (a in scopeAliases) add[a] = t;
         else if (room > 0) {
           add[a] = t;
           room--;
         } else dropped++;
       }
-      if (dropped) note = [note, `${dropped} not imported: all drawings are limited to ${MAX_USER_ALIASES} shortcuts`].filter(Boolean).join('; ');
+      if (dropped) note = [note, `${dropped} not imported: ${scope === 'user' ? 'all drawings are' : 'a drawing is'} limited to ${MAX_USER_ALIASES} shortcuts`].filter(Boolean).join('; ');
     }
     if (Object.keys(add).length === 0) {
       // Nothing new: no undo step, no dirty drawing.
