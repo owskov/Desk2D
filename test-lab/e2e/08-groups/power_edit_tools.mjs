@@ -430,9 +430,17 @@ export default {
         await chip(/^Straight$/);
         await clickWorld(200, 0);
         assert(/SLOT \(width 16\).*second/.test(await prompt.innerText()), 'N5: width remains visible on the second pick');
+        await chip(/^Width$/);
+        const beforeWidth = (await summary()).docRevision;
+        await clickWorld(240, 0);
+        assert((await summary()).docRevision === beforeWidth && /before picking the next point/.test(await logLines()),
+          'SLOT waits for width and tells the user what to enter when the canvas is clicked');
+        await submitCli(page, '18');
+        assert(/SLOT \(width 18\).*second/.test(await prompt.innerText()), 'SLOT preserves the first pick and updates the current prompt');
         await clickWorld(240, 0);
         const slot = (await ents()).find((e) => e.type === 'polyline' && e.slotMeta);
-        assert(slot?.slotMeta.width === 16 && /width 16/.test(await logLines()), 'Slot created at the displayed width');
+        assert(slot?.slotMeta.width === 18 && /width 18/.test(await logLines()), 'Slot created at the displayed width');
+        await capture('SLOT-width-after-first-pick');
         await esc();
         await tool('SLOTEQUAL');
         await clickWorld(220, (slot.slotMeta.width ?? 10) / 2);
@@ -493,9 +501,9 @@ export default {
         await submitCli(page, 'example.com');
         assert((await ents()).find((e) => e.id === L1)?.url === 'https://example.com', 'link normalized to https://example.com');
         await esc();
-        await cli('TEXT', '0,-64', 'æøå ÆØÅ ×²³µ');
+        await cli('TEXT', '0,-64', 'blåbær kør ×²³µμ⌀');
         await cli('TEXT', '0,-52', 'A©B');
-        const supported = (await ents()).find((e) => e.type === 'text' && e.text.startsWith('æøå'));
+        const supported = (await ents()).find((e) => e.type === 'text' && e.text.startsWith('blåbær'));
         const unsupported = (await ents()).find((e) => e.type === 'text' && e.text === 'A©B');
         assert(supported && unsupported, 'Danish and unsupported text fixtures');
         const originalStrokes = await boxPixels('cad-scene-canvas', 7, -61, 10);
@@ -504,6 +512,13 @@ export default {
         await clickWorld(6, -48);
         await enter();
         const t = await ents();
+        const engraving = t.filter((e) => e.type === 'polyline' && e.vertices.every((p) => p.y >= -64 && p.y <= -64 + supported.height));
+        for (let i = 0; i < 'blåbær'.length; i++) {
+          const x = i * supported.height * 0.8;
+          const ys = engraving.flatMap((e) => e.vertices.filter((p) => p.x >= x - 1e-6 && p.x < x + supported.height * 0.7).map((p) => p.y));
+          assert(ys.length > 0 && near(Math.max(...ys) - Math.min(...ys), supported.height),
+            `TXTEXP draws the engraving letter "${'blåbær'[i]}" at full height`);
+        }
         assert(!t.some((e) => e.id === supported.id) && t.some((e) => e.id === unsupported.id),
           'TXTEXP converts Danish text and retains the complete unsupported text');
         assert(t.filter((e) => e.type === 'polyline').length > 15 && /Kept text with unsupported characters \("©"\).*retry/.test(await logLines()),
@@ -580,6 +595,24 @@ export default {
         await chip(/^Turn Off$/);
         assert(/now OFF/.test((await summary()).lastLogs.at(-1) ?? ''), 'Keep 2D can be turned off');
         return 'Simplify Curves, Flatten Z message, Keep 2D on/off';
+      });
+
+      await recordStep('Calibrate explains protected picks', 'Ribbon › Cleanup & Scale › Calibrate Scale', 'Verb-first rejection guidance', async () => {
+        await esc();
+        await cli('GCFIX');
+        await clickWorld(70, 0);
+        const fixed = (await getActiveDoc(page)).constraints?.some((c) => c.kind === 'fix' && c.entityIds.includes(L1));
+        assert(fixed, 'fixture line is held by a Fix constraint');
+        await esc();
+        const rev = (await summary()).docRevision;
+        await tool('CALIBRATE');
+        await clickWorld(70, 0);
+        assert(/held by a Fix constraint/.test(await logLines()) && /Select objects to scale/.test(await prompt.innerText()),
+          'CALIBRATE explains a protected canvas pick and keeps asking for eligible objects');
+        assert((await summary()).docRevision === rev, 'CALIBRATE did not change the protected line');
+        await capture('CALIBRATE-fix-guidance');
+        await esc();
+        return 'Fix constraint explained in the visible log and selection step stays open';
       });
 
       assert(guards.telemetry.pageErrors.length === 0 && guards.telemetry.consoleErrors.length === 0, 'Console/page errors');

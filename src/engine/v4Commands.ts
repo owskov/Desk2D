@@ -104,7 +104,7 @@ export function tryStartV4Command(
         nextState: {
           name: 'SLOT',
           step: 0,
-          prompt: slotStartPrompt('STRAIGHT', doc.settings.mlineWidth || 10),
+          prompt: slotPrompt('STRAIGHT', doc.settings.mlineWidth || 10, 0),
           options: [
             { label: 'Straight', keyword: 'S' },
             { label: 'Arc Slot', keyword: 'A' },
@@ -663,19 +663,22 @@ export function tryHandleV4CommandPoint(
     }
 
     case 'SLOT': {
+      if (state.mode === 'WAIT_W' || state.mode === 'WAIT_W_ARC') {
+        return { nextState: state, logs: ['SLOT: Enter a positive width before picking the next point.'] };
+      }
       const width = state.numbers?.[0] ?? 10;
       if (state.mode === 'ARC') {
         if (state.step === 0) {
           return {
-            nextState: { ...state, step: 1, points: [worldPt], basePoint: worldPt, prompt: `SLOT (Arc, width ${width}): Specify arc slot start center:` },
+            nextState: { ...state, step: 1, points: [worldPt], basePoint: worldPt, prompt: slotPrompt('ARC', width, 1) },
           };
         }
         if (state.step === 1) {
-          if (dist(state.points[0], worldPt) <= width * 0.5 + 1e-4) {
+          if (!validSlotRadius(dist(state.points[0], worldPt), width)) {
             return { nextState: state, logs: [`SLOT (Arc): Radius must exceed half slot width (${(width * 0.5).toFixed(2)}).`] };
           }
           return {
-            nextState: { ...state, step: 2, points: [...state.points, worldPt], basePoint: state.points[0], prompt: `SLOT (Arc, width ${width}): Specify arc slot end:` },
+            nextState: { ...state, step: 2, points: [...state.points, worldPt], basePoint: state.points[0], prompt: slotPrompt('ARC', width, 2) },
           };
         }
         const arcCenter = state.points[0];
@@ -693,7 +696,7 @@ export function tryHandleV4CommandPoint(
       }
       if (state.step === 0) {
         return {
-          nextState: { ...state, step: 1, points: [worldPt], basePoint: worldPt, prompt: `SLOT (width ${width}): Specify second slot center:` },
+          nextState: { ...state, step: 1, points: [worldPt], basePoint: worldPt, prompt: slotPrompt('STRAIGHT', width, 1) },
         };
       }
       const slot = createSlotEntity({ kind: 'straight', center1: state.points[0], center2: worldPt, width }, doc);
@@ -931,8 +934,12 @@ export function tryHandleV4CommandInput(
       if (up === 'S' || up === 'STRAIGHT') return { nextState: restartSlot(state, 'STRAIGHT') };
       if (state.mode === 'WAIT_W' || state.mode === 'WAIT_W_ARC') {
         const w = Number(rawInput.trim());
-        if (Number.isFinite(w) && w > 0) return { nextState: restartSlot(state, state.mode === 'WAIT_W_ARC' ? 'ARC' : 'STRAIGHT', w) };
-        return { nextState: state, logs: ['SLOT: Enter a positive width.'] };
+        if (!Number.isFinite(w) || w <= 0) return { nextState: state, logs: ['SLOT: Enter a positive width.'] };
+        const mode = state.mode === 'WAIT_W_ARC' ? 'ARC' : 'STRAIGHT';
+        if (mode === 'ARC' && state.points.length >= 2 && !validSlotRadius(dist(state.points[0], state.points[1]), w)) {
+          return { nextState: state, logs: ['SLOT: Enter a smaller width so half the width fits inside the picked radius.'] };
+        }
+        return { nextState: { ...state, mode, numbers: [w], prompt: slotPrompt(mode, w, state.step) } };
       }
       return null;
     }
@@ -1248,7 +1255,7 @@ export function tryComputeV4Preview(
       rubberBands: [{ p1: c, p2: cursor, color: '#38bdf8', dashed: true }],
     };
   }
-  if (state.name === 'SLOT' && state.step === 1 && state.points.length === 1 && state.mode !== 'ARC') {
+  if (state.name === 'SLOT' && state.mode === 'STRAIGHT' && state.step === 1 && state.points.length === 1) {
     const slot = createSlotEntity({ kind: 'straight', center1: state.points[0], center2: cursor, width: state.numbers?.[0] ?? 10 }, doc);
     if (!slot) return null;
     return {
@@ -1296,14 +1303,20 @@ export function tryComputeV4Preview(
 export { nestParts2D };
 
 /** SYMOFFSET prompt that always shows the CURRENT distance and end style. */
-function slotStartPrompt(mode: 'ARC' | 'STRAIGHT', width: number): string {
-  return mode === 'ARC'
-    ? `SLOT (Arc, width ${width}): Specify arc center:`
-    : `SLOT (width ${width}): Specify first slot center:`;
+function slotPrompt(mode: 'ARC' | 'STRAIGHT', width: number, step: number): string {
+  if (mode === 'ARC') {
+    const point = ['arc center', 'arc slot start center', 'arc slot end'][step];
+    return `SLOT (Arc, width ${width}): Specify ${point}:`;
+  }
+  return `SLOT (width ${width}): Specify ${step === 0 ? 'first' : 'second'} slot center:`;
 }
 
 function restartSlot(state: ActiveCommandState, mode: 'ARC' | 'STRAIGHT', width = state.numbers?.[0] ?? 10): ActiveCommandState {
-  return { ...state, mode, step: 0, points: [], basePoint: undefined, numbers: [width], prompt: slotStartPrompt(mode, width) };
+  return { ...state, mode, step: 0, points: [], basePoint: undefined, numbers: [width], prompt: slotPrompt(mode, width, 0) };
+}
+
+function validSlotRadius(radius: number, width: number): boolean {
+  return radius > width * 0.5 + 1e-4;
 }
 
 function symOffsetPrompt(distVal: number, mode: string | undefined, afterOffset: boolean): string {

@@ -652,6 +652,10 @@ export function tryHandlePowerEditPoint(
     const hit = pickBestEntity(doc, worldPt, pickTol, (e) => spec.filter(e, doc));
     if (!hit) {
       const any = pickBestEntity(doc, worldPt, pickTol);
+      if (any && state.name === 'CALIBRATE') {
+        const reason = isEntityLocked(any, doc) ? 'is on a locked layer' : 'is held by a Fix constraint';
+        return { nextState: state, logs: [`CALIBRATE: That ${any.type} ${reason}. Pick an unlocked object without a Fix constraint.`] };
+      }
       return {
         nextState: state,
         logs: [

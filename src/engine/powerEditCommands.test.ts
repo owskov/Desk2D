@@ -15,6 +15,7 @@ import {
   createBlankDocument,
   curveDeviation,
   entityBBox,
+  explodeTextToPolylines,
   getFeatureSpec,
   makeBaseProps,
   missingStrokeGlyphs,
@@ -415,6 +416,31 @@ describe('Power Edit — clear texts (RAPPORT §4)', () => {
     expect(st.logs?.[0]).toContain(`Width is ${w}`);
   });
 
+  it('SLOT width changes preserve straight and arc picks and block drawing until a valid width is entered', () => {
+    const doc = doc0();
+    const start = () => startCommand('SLOT', doc, new Set());
+    const point = (res: CommandActionResult, x: number, y: number) => handleCommandPoint(res.nextState!, pt(x, y), doc, 1);
+    const straight = input(point(start(), 0, 0), 'W', doc);
+    expect(point(straight, 40, 0).docPatch).toBeUndefined();
+    expect(computeCommandPreview(straight.nextState!, pt(40, 0), doc).entities).toHaveLength(0);
+    const resized = input(straight, '16', doc);
+    expect(resized.nextState?.prompt).toMatch(/width 16.*second slot center/);
+    const straightSlot = point(resized, 40, 0).docPatch!(doc).entities[0];
+    expect(straightSlot.type === 'polyline' && straightSlot.slotMeta?.width).toBe(16);
+
+    const picking = point(point(input(start(), 'A', doc), 0, 0), 30, 0);
+    const arc = input(picking, 'W', doc);
+    expect(point(arc, 0, 30).nextState).toBe(arc.nextState);
+    expect(input(arc, '80', doc).logs?.join(' ')).toMatch(/smaller width.*picked radius/);
+    const resizedArc = input(arc, '12', doc);
+    expect(resizedArc.nextState?.prompt).toMatch(/Arc, width 12.*arc slot end/);
+    expect(resizedArc.nextState?.points).toEqual(picking.nextState?.points);
+    const arcSlot = point(resizedArc, 0, 30).docPatch!(doc).entities[0];
+    expect(arcSlot.type === 'polyline' && arcSlot.slotMeta).toMatchObject({
+      kind: 'arc', width: 12, arcCenter: pt(0, 0), center1: pt(30, 0),
+    });
+  });
+
   it('ARRAYEDIT opens the Array dialog in edit mode instead of a comma-only prompt', () => {
     const doc = plate();
     (doc.entities[0] as CadEntity).arrayMeta = { arrayId: 'arr_x', kind: 'rect', rows: 2, cols: 3, rowSpacing: 10, colSpacing: 10 };
@@ -425,7 +451,7 @@ describe('Power Edit — clear texts (RAPPORT §4)', () => {
   });
 
   it('TXTEXP has Danish letters and warns about characters it cannot draw', () => {
-    expect(missingStrokeGlyphs('æøa\u030a ÆØÅ ×²³µ')).toEqual([]);
+    expect(missingStrokeGlyphs('æøa\u030a ÆØÅ ×²³µμ⌀')).toEqual([]);
     expect(missingStrokeGlyphs('A©B')).toEqual(['©']);
     const doc = doc0();
     const style = { type: 'text', position: pt(0, 0), height: 5, rotation: 0, align: 'left' } as const;
@@ -438,6 +464,20 @@ describe('Power Edit — clear texts (RAPPORT §4)', () => {
     expect(after.entities.filter((e) => e.type === 'text').map((e) => e.id)).toEqual(['unsupported', 'blank']);
     expect(after.entities.filter((e) => e.type === 'polyline').length).toBeGreaterThan(15);
     expect(startCommand('TXTEXP', doc, new Set(['unsupported'])).docPatch).toBeUndefined();
+  });
+
+  it('TXTEXP uses consistent capitals for Danish words and recognises both micro symbols', () => {
+    const doc = doc0();
+    const strokes = (text: string) => explodeTextToPolylines({
+      ...makeBaseProps(doc), id: 'to-engrave', type: 'text', text,
+      position: pt(0, 0), height: 10, rotation: 0, align: 'left',
+    }).map((stroke) => stroke.vertices);
+    expect(strokes('blåbær kør')).toEqual(strokes('BLÅBÆR KØR'));
+    for (const letter of 'blåbær') {
+      const ys = strokes(letter).flat().map((p) => p.y);
+      expect(Math.max(...ys) - Math.min(...ys)).toBe(10);
+    }
+    expect(strokes('25 μm')).toEqual(strokes('25 µm'));
   });
 });
 
@@ -468,6 +508,15 @@ describe('Power Edit — council round 10 fixes', () => {
     const all = input(startCommand('CALIBRATE', doc, new Set()), 'ALL', doc);
     expect(all.nextState?.entityIds).not.toContain(doc.entities[0].id);
     expect(all.logs?.join(' ')).toMatch(/1 held by a Fix constraint skipped/);
+    doc.layers.push({ ...doc.layers[0], name: 'LOCKED', locked: true });
+    add(doc, { id: 'locked', layer: 'LOCKED', type: 'line', p1: pt(0, -20), p2: pt(100, -20) });
+    const select = startCommand('CALIBRATE', doc, new Set()).nextState!;
+    const fixedPick = handleCommandPoint(select, pt(35, 0), doc, 1);
+    const lockedPick = handleCommandPoint(select, pt(35, -20), doc, 1);
+    expect(fixedPick.logs?.join(' ')).toMatch(/held by a Fix constraint/);
+    expect(lockedPick.logs?.join(' ')).toMatch(/on a locked layer/);
+    expect(fixedPick.nextState?.entityIds).toEqual([]);
+    expect(lockedPick.nextState?.entityIds).toEqual([]);
   });
 
   it('ARRAYEDIT clears paper-space dimension links to removed copies and counts them', () => {
