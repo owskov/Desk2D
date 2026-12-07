@@ -885,6 +885,13 @@ describe('engrave apply + DXF output', () => {
     doc.entities.push({ ...base, layer: 'CUT_INNER', id: 'in', type: 'polyline', closed: true, vertices: [{ x: 4, y: 4 }, { x: 96, y: 4 }, { x: 96, y: 96 }, { x: 4, y: 96 }] } as CadEntity);
     const plan = planEngraving(doc, { fileName: 'AB.dxf', index: 1 }, P());
     expect(plan.fits).toBe(false);
+    expect(plan.frameLayer).toBe('CUT_INNER');
+    // One click per row confirms it is only a frame; a confirmation for another layer does nothing.
+    expect(planEngraving(doc, { fileName: 'AB.dxf', index: 1, frameOk: 'OTHER' }, P()).fits).toBe(false);
+    const ok = planEngraving(doc, { fileName: 'AB.dxf', index: 1, frameOk: 'cut_inner' }, P());
+    expect(ok.fits).toBe(true);
+    expect(ok.frameLayer).toBeUndefined();
+    expect(ok.warnings.join(' ')).toMatch(/reference frame/);
   });
 
   it('blocks when a block has a square hole of four lines on the engraving layer', () => {

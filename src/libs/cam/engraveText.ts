@@ -523,6 +523,8 @@ export interface EngraveFileInput {
    * not cut geometry: keep them (the text avoids them) and engrave instead of blocking with a layer clash.
    */
   marksOk?: EngraveMarksConfirmation;
+  /** The user confirmed that the large closed shapes on this layer are only reference frames (not cut-outs). */
+  frameOk?: string;
   /** Engraving just added to this drawing by this row (Replace off): not an obstacle for the row's own re-check. */
   ownIds?: readonly string[];
 }
@@ -568,6 +570,8 @@ export interface EngravePlan {
   conflictConfirmable: boolean;
   /** A valid marks confirmation is in effect for this row. */
   marksConfirmed: boolean;
+  /** Set when the text only fits inside a large closed shape on this layer (confirm it is only a frame). */
+  frameLayer?: string;
 }
 
 export interface EngravePlanOptions {
@@ -1602,11 +1606,18 @@ export function planEngraving(
   // The result turns the engraving layer on: plan against what will be visible in the saved file.
   doc = engraveViewDoc(doc, profile.layer);
 
-  const region = buildRegion(doc, profile, input.entityIds, input.manual?.center, {
+  let region = buildRegion(doc, profile, input.entityIds, input.manual?.center, {
     marksOk: input.marksOk,
     // Only with Replace off: with Replace on, the row's own earlier engraving is replaced like any old one.
     ownIds: !profile.replaceExisting && input.ownIds?.length ? new Set(input.ownIds) : undefined,
   });
+  // Confirmed reference frames on that layer are not cut-outs (still edges for the margin).
+  const frameOk = input.frameOk?.toUpperCase();
+  if (frameOk && region.ambiguous.some((a) => a.layer.toUpperCase() === frameOk)) {
+    const drop = new Set(region.ambiguous.filter((a) => a.layer.toUpperCase() === frameOk).map((a) => a.ring));
+    region = { ...region, holes: region.holes.filter((h) => !drop.has(h)), ambiguous: region.ambiguous.filter((a) => !drop.has(a.ring)) };
+    warnings.push(`Closed shape(s) on layer "${input.frameOk}" confirmed as reference frame(s) — the text may sit inside them.`);
+  }
   const prefH = mmToDocUnits(doc, profile.textHeightMm);
   const minH = Math.min(prefH, mmToDocUnits(doc, profile.minTextHeightMm));
   const margin = mmToDocUnits(doc, profile.marginMm);
@@ -1805,10 +1816,11 @@ export function planEngraving(
     const inner = autoSearch(withoutAmbiguous(region), h, layout);
     if (inner) {
       const inFrame = region.ambiguous.find((a) => pointInRing(inner.cand.x, inner.cand.y, a.ring));
+      const fl = inFrame?.layer ?? region.ambiguous[0].layer;
       warnings.push(
-        `Text only fits inside a closed shape on layer "${inFrame?.layer ?? region.ambiguous[0].layer}" that covers most of the part — it is treated as a cut-out. If it is only a reference frame, drag the text into it in the After view to confirm.`,
+        `Text only fits inside a closed shape on layer "${fl}" that covers most of the part — it is treated as a cut-out. If it is only a reference frame, confirm “Only a frame — engrave inside” in the details.`,
       );
-      return finish('no-fit', inner.cand.x, inner.cand.y, inner.cand.rotDeg, inner.h, inner.layout, inner.cand.clearance);
+      return { ...finish('no-fit', inner.cand.x, inner.cand.y, inner.cand.rotDeg, inner.h, inner.layout, inner.cand.clearance), frameLayer: fl };
     }
   }
   if (found) {

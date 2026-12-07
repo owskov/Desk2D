@@ -28,6 +28,8 @@ export interface EngravePlacePayload {
   rotationDeg?: number;
   /** The user confirmed the closed shapes on the engraving layer are marks, not cuts (studio row). */
   marksOk?: EngraveMarksConfirmation;
+  /** Layer whose large closed shapes the user confirmed as reference frames. */
+  frameOk?: string;
   /** Engraving this row already added (Replace off): not an obstacle. */
   ownIds?: string[];
 }
@@ -48,6 +50,7 @@ function readPayload(state: ActiveCommandState): EngravePlacePayload | null {
         raw.marksOk && typeof raw.marksOk.layer === 'string' && Array.isArray(raw.marksOk.ids)
           ? { layer: raw.marksOk.layer, ids: raw.marksOk.ids.filter((x): x is string => typeof x === 'string') }
           : undefined,
+      frameOk: typeof raw.frameOk === 'string' ? raw.frameOk : undefined,
       ownIds: Array.isArray(raw.ownIds) ? raw.ownIds.filter((x): x is string => typeof x === 'string') : undefined,
     };
   } catch {
@@ -85,6 +88,7 @@ function planAt(doc: CadDocument, p: EngravePlacePayload, center: Point2D, rotDe
       manual: { center, rotationDeg: rotDeg, height: p.height },
       entityIds: p.entityIds,
       marksOk: p.marksOk,
+      frameOk: p.frameOk,
       ownIds: p.ownIds,
     },
     p.profile,

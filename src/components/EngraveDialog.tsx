@@ -101,6 +101,8 @@ const MANUAL_KEY = '_manual';
 const LOSSY_OK_KEY = '_lossyOk';
 /** Row confirmation: the closed shapes on the engraving layer are marks / old engraving, not cuts. */
 const MARKS_OK_KEY = '_marksOk';
+/** Row confirmation: large closed shapes on this layer are only reference frames. */
+const FRAME_OK_KEY = '_frameOk';
 /** Internal per-file field bumped to re-plan the open-drawing row when the live drawing changed. */
 const REV_KEY = '_rev';
 
@@ -429,6 +431,7 @@ export function EngraveDialog(props: EngraveDialogProps): React.ReactElement {
       manual: m ? { center: { x: m.x, y: m.y }, rotationDeg: m.r, height: m.h } : undefined,
       entityIds: data?.entityIds,
       marksOk: readMarks(item),
+      frameOk: item.fields?.[FRAME_OK_KEY] || undefined,
       ownIds: data ? liveOwnIds() : undefined,
     };
   };
@@ -868,6 +871,28 @@ export function EngraveDialog(props: EngraveDialogProps): React.ReactElement {
               )}
             </div>
           )}
+          {(p.frameLayer || item.fields?.[FRAME_OK_KEY]) && (
+            <div className={p.frameLayer ? 'bfs-err-text' : 'bfs-dim'} data-testid="eng-frame">
+              {p.frameLayer
+                ? `The text only fits inside a large closed shape on layer ${p.frameLayer} (treated as a cut-out). `
+                : `✓ Closed shapes on layer ${item.fields?.[FRAME_OK_KEY]} treated as reference frames. `}
+              {p.frameLayer ? (
+                <button
+                  type="button"
+                  className="mini-btn"
+                  data-testid="eng-frame-ok"
+                  title="Only if that shape is a drawing/reference frame — if it is a cut-out, the engraving would land on scrap."
+                  onClick={() => api.setFields({ [FRAME_OK_KEY]: p.frameLayer! })}
+                >
+                  Only a frame — engrave inside
+                </button>
+              ) : (
+                <button type="button" className="mini-btn" data-testid="eng-frame-undo" onClick={() => api.setFields({ [FRAME_OK_KEY]: '' })}>
+                  Undo confirmation
+                </button>
+              )}
+            </div>
+          )}
           {!isDrawing && blockReason(item) && (
             <div className="bfs-err-text" data-testid="eng-blocked">
               Not included in Save until fixed: {blockReason(item)}.
@@ -981,6 +1006,7 @@ export function EngraveDialog(props: EngraveDialogProps): React.ReactElement {
                       height: p.height,
                       rotationDeg: p.rotationDeg,
                       marksOk: readMarks(item),
+                      frameOk: item.fields?.[FRAME_OK_KEY] || undefined,
                       ownIds: liveOwnIds(),
                     },
                     api.itemCount > 1,
