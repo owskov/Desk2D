@@ -121,7 +121,7 @@ describe('GEOMDOCTOR command', () => {
     const s0 = startCommand('GEOMDOCTOR', doc, new Set());
     expect(s0.docPatch).toBeUndefined();
     expect(s0.nextState?.mode).toBe('CONFIRM');
-    expect(new Set(s0.selection)).toEqual(new Set([lid.id, dup.id, zero.id]));
+    expect(s0.selection).toBeUndefined();
     const ghost = computeCommandPreview(s0.nextState!, pt(0, 0), doc);
     expect(ghost.entities.map((e) => e.id)).toEqual([lid.id]);
     expect(ghost.rubberBands.length).toBeGreaterThanOrEqual(1);
@@ -129,6 +129,7 @@ describe('GEOMDOCTOR command', () => {
     const cancel = handleCommandInput(s0.nextState!, 'CANCEL', doc, null, 2);
     expect(cancel.nextState).toBeNull();
     expect(cancel.docPatch).toBeUndefined();
+    expect(cancel.selection).toBeUndefined();
 
     const apply = handleCommandInput(s0.nextState!, '', doc, null, 2);
     expect(apply.pushUndo).toBe(true);
