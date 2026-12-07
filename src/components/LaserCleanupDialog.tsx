@@ -317,12 +317,14 @@ export function LaserCleanupDialog(props: LaserCleanupDialogProps): React.ReactE
       outputExt: '.dxf',
       defaultSuffix: '_laser',
       configKey,
+      // Layer name / colour only change the written file: no re-processing, but earlier saves are outdated.
+      outputKey: JSON.stringify(profile.output),
       rules: LASER_RULES.map((r) => ({ id: r.id, label: r.label, description: `${r.labelDa} — ${r.description}`, defaultOn: profile.rules[r.id] })),
       process,
       columns,
       itemVerb: 'cleaned',
       // Only when the chosen DXF version can hold at least one kept object.
-      canSave: (item) => Boolean(item.result && item.result.res.kept.some((e) => laserWritable(e, profileRef.current.output.format))),
+      canSave: (item) => Boolean(item.result && item.result.res.kept.some((e) => laserWritable(e, profile.output.format))),
       onRemoveItems: (ids) => {
         for (const id of ids) parsedCache.current.delete(id);
       },
@@ -373,7 +375,7 @@ export function LaserCleanupDialog(props: LaserCleanupDialogProps): React.ReactE
       buildOutput: (item) => {
         if (!item.result) return null;
         if (item.result.res.kept.length === 0) return null;
-        const { text } = writeLaserDxf(item.result.res, profileRef.current.output, item.fileName.replace(/\.[^.]+$/, ''));
+        const { text } = writeLaserDxf(item.result.res, profile.output, item.fileName.replace(/\.[^.]+$/, ''));
         return { fileName: item.fileName, bytes: new TextEncoder().encode(text), mimeType: 'application/dxf' };
       },
       reportFields: (item) => {
@@ -388,7 +390,8 @@ export function LaserCleanupDialog(props: LaserCleanupDialogProps): React.ReactE
           overlaps: r.overlaps,
         };
       },
-      reportMeta: () => ({ profile: profileRef.current }),
+      // Closes over THIS profile: one Save = one operation object = one set of settings.
+      reportMeta: () => ({ profile }),
       applyToDrawing: {
         label: 'Apply to Drawing',
         canApply: (item) =>

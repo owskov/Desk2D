@@ -29,12 +29,17 @@ engrave filename/text, …). Do **not** build a second list/preview/save UI — 
 - **Save** writes nothing until pressed: ZIP download (always) or a folder (File System Access API, asks
   before overwriting existing output or report files; "Overwrite" writes exactly the confirmed snapshot and
   only the confirmed names — a file that appears in the folder after the check stops the save untouched, and a
-  save that stops part-way lists the files it wrote).
+  save that stops part-way lists the files it wrote and keeps the rest "not saved"). An open overwrite prompt is
+  cancelled (with a banner) as soon as an edit, the naming/report/target choice, `configKey` or `outputKey`
+  changes. Each target name is re-checked right before it is written; the File System Access API has no atomic
+  create-only write, so a file created by another program in that last instant can still be replaced — the
+  re-check narrows, but cannot close, that window. A folder-read error other than "not found" stops the save.
   Output names = original + suffix (default) or same name.
   Optional report (`<id>-report.csv` + `.json`) with the generic columns + your `reportFields`.
 - Optional `applyToDrawing` action for `custom` sources (e.g. the open drawing → one Undo step). `apply` must
   not close the studio: the studio closes itself when nothing else is open, otherwise it stays open with a
-  banner (Apply never discards unsaved batch work). Apply waits for pending note edits.
+  banner (Apply never discards unsaved batch work). Apply waits for pending note edits and is **one-shot** per
+  item: after Apply the button is disabled ("Already applied") until the item is re-processed.
 
 ## Operation contract
 
@@ -46,6 +51,7 @@ const op: BatchOperation<MyResult> = {
   outputExt: '.dxf', defaultSuffix: '_engraved',
   rules: [{ id: 'addName', label: 'Engrave name', defaultOn: true }], // optional per-file exceptions
   configKey: JSON.stringify(settings), // change ⇒ every item is re-processed
+  outputKey: JSON.stringify(output),   // optional: output-only settings (no re-process; clears "saved", stales Save)
   process: async (item) => ({ result, warnings: [] }),  // item.source.file / item.overrides / item.note
   columns: [{ id: 'text', header: 'Text', value: (it) => it.result?.text ?? '' }], // sortable: false = plain header
   renderPreview: (item, side) => <svg …/>,              // 'before' | 'after', same viewBox for both
@@ -69,7 +75,7 @@ re-queues errors and expects a fresh attempt. Save builds one snapshot (files, n
 folder overwrite prompt writes exactly that snapshot. The snapshot is built from ONE operation object
 (`buildOutput`, `reportFields`, `reportMeta` of the moment Save was pressed); if `configKey` or any saved item
 changes while an async `buildOutput` runs, nothing is written and the user is asked to save again — so
-anything an async `buildOutput` reads must be part of `configKey`. The report's `savedAs` is this save only. The report has a `reviewed` column and the JSON summary honours `canSave`. All additions after the first commit are optional fields, so
+anything an async `buildOutput` reads must be part of `configKey`. The same holds for `outputKey` — put output-only settings (format, layer, colour) there. The report's `savedAs` is this save only; the JSON report lists `notSaved` (files that produced no output or failed to build). The report has a `reviewed` column and the JSON summary honours `canSave`. All additions after the first commit are optional fields, so
 existing operations keep compiling.
 
 ## Test ids (for Suite 08)

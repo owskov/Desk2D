@@ -710,12 +710,48 @@ describe('council round 3 regressions', () => {
   };
   const degenerate = (ents: CadEntity[]) => polysOf(ents).filter((p) => p.closed && (p.vertices.length < 2 || (p.vertices.length === 2 && !p.vertices.some((v) => v.bulge))));
 
-  it('a nearly closed single arc becomes its circle — never a 1-vertex polyline', () => {
+  it('a nearly closed single arc closes with a bridge — exact arc kept, never a 1-vertex polyline', () => {
     const { res } = clean(buildDxf({ entities: [{ t: 'ARC', layer: '0', c: [0, 0], r: 10, s: 0, e: 359.9999 }] }));
     expect(degenerate(res.kept)).toEqual([]);
-    expect(circlesOf(res.kept)).toHaveLength(1);
     expect(res.closedContours).toBe(1);
     expect(res.openContours).toBe(0);
+    const poly = polysOf(res.kept)[0];
+    expect(poly.closed).toBe(true);
+    expect(poly.vertices).toHaveLength(2);
+    expect(poly.vertices[0]).toMatchObject({ x: 10, y: 0 });
+    // The arc keeps its exact radius (bulge of the original 359.9999° sweep).
+    expect(poly.vertices[0].bulge).toBeCloseTo(Math.tan((359.9999 * Math.PI) / 180 / 4), 9);
+    // A lone 210° arc whose ends happen to be close (tolerance 1 mm) stays an open arc.
+    const p = getDefaultLaserProfile();
+    p.joinToleranceMm = 1;
+    const lone = clean(buildDxf({ entities: [{ t: 'ARC', layer: '0', c: [0, 0], r: 0.5, s: 0, e: 210 }] }), p).res;
+    expect(lone.kept.map((e) => e.type)).toEqual(['arc']);
+    expect(lone.openContours).toBe(1);
+  });
+
+  it('closing a gap never moves an endpoint or changes an arc radius (bridge segment)', () => {
+    const ents = [
+      { t: 'LINE', layer: '0', a: [0, 0], b: [20, 0] },
+      { t: 'ARC', layer: '0', c: [20, 10], r: 10, s: 270, e: 90 },
+      { t: 'LINE', layer: '0', a: [20.0008, 20], b: [0, 20] },
+      { t: 'LINE', layer: '0', a: [0, 20], b: [0, 0] },
+    ];
+    for (const order of [ents, [...ents].reverse()]) {
+      const { res } = clean(buildDxf({ entities: order }));
+      const poly = polysOf(res.kept).find((q) => q.closed)!;
+      expect(poly).toBeDefined();
+      const keys = poly.vertices.map((v) => `${Math.round(v.x * 1e6) / 1e6},${Math.round(v.y * 1e6) / 1e6}`);
+      // Both the arc end (20,20) and the line start (20.0008,20) are still there.
+      expect(keys).toContain('20,20');
+      expect(keys).toContain('20.0008,20');
+      const arcV = poly.vertices.find((v) => Math.abs(Math.abs(v.bulge ?? 0) - 1) < 1e-9);
+      expect(arcV).toBeDefined();
+      for (const format of ['R12', 'R2000'] as const) {
+        const back = parseDxf(writeLaserDxf(res, { format, layerName: 'CUT', colorAci: 7 }).text, 'o.dxf');
+        const bp = back.entities.find((e) => e.type === 'polyline') as PolylineEntity;
+        expect(bp.vertices.some((v) => Math.abs(Math.abs(v.bulge ?? 0) - 1) < 1e-9), format).toBe(true);
+      }
+    }
   });
 
   it('a short chamfer inside the join tolerance stays exact (no vertex dropped, no edge tilted)', () => {
@@ -907,3 +943,182 @@ function cloneConservative(): LaserCleanupProfile {
   p.useGeometry = false;
   return p;
 }
+
+describe('council round 4 regressions', () => {
+  const rect = (x0: number, y0: number, x1: number, y1: number, layer = '0') => ({
+    t: 'LWPOLYLINE', layer, closed: true, pts: [[x0, y0], [x1, y0], [x1, y1], [x0, y1]],
+  });
+  const tol = (mm: number) => {
+    const p = getDefaultLaserProfile();
+    p.joinToleranceMm = mm;
+    return p;
+  };
+
+  it('a narrow slot drawn as an open polyline + closing line is never collapsed by the tolerance', () => {
+    const dxf = buildDxf({
+      entities: [
+        { t: 'LWPOLYLINE', layer: '0', closed: false, pts: [[0, 0], [10, 0], [10, 0.8], [0, 0.8]] },
+        { t: 'LINE', layer: '0', a: [0, 0.8], b: [0, 0] },
+      ],
+    });
+    const { res } = clean(dxf, tol(1));
+    expect(res.closedContours).toBe(1);
+    expect(res.openContours).toBe(0);
+    const poly = polysOf(res.kept).find((p) => p.closed)!;
+    expect(poly.vertices.map((v) => `${v.x},${v.y}`).sort()).toEqual(['0,0', '0,0.8', '10,0', '10,0.8'].sort());
+  });
+
+  it('a nearly closed polyline does not close onto itself when another end competes', () => {
+    const dxf = buildDxf({
+      entities: [
+        { t: 'LWPOLYLINE', layer: '0', closed: false, pts: [[0, 0], [10, 0], [10, 10], [0.0007, 0]] },
+        { t: 'LINE', layer: '0', a: [0.0008, 0], b: [0.0008, -5] },
+      ],
+    });
+    const { res } = clean(dxf);
+    expect(res.joinedSegments).toBe(0);
+    expect(res.closedContours).toBe(0);
+  });
+
+  it('a CSK callout only vouches for its own hole, not for a washer next door', () => {
+    const dxf = buildDxf({
+      entities: [
+        rect(0, 0, 200, 100),
+        { t: 'CIRCLE', layer: '0', c: [50, 50], r: 10 },
+        { t: 'CIRCLE', layer: '0', c: [50, 50], r: 5 },
+        { t: 'CIRCLE', layer: '0', c: [80, 50], r: 10 },
+        { t: 'CIRCLE', layer: '0', c: [80, 50], r: 5 },
+        { t: 'TEXT', layer: '0', p: [58, 60], text: 'CSK 90°' },
+      ],
+    });
+    const { res } = clean(dxf);
+    expect(res.counts.countersink).toBe(2);
+    expect(res.warnings.some((w) => w.startsWith('1 countersink ring(s)'))).toBe(true);
+  });
+
+  it('a free ¾ arc without a thread callout is flagged; with "M20" at that hole it is not', () => {
+    const base = [rect(-50, -50, 50, 50), { t: 'CIRCLE', layer: '0', c: [0, 0], r: 9 }, { t: 'ARC', layer: '0', c: [0, 0], r: 10.5, s: 0, e: 270 }];
+    const bare = clean(buildDxf({ entities: base })).res;
+    expect(bare.counts.thread).toBe(1);
+    expect(bare.warnings.some((w) => w.includes('thread callout'))).toBe(true);
+    const named = clean(buildDxf({ entities: [...base, { t: 'TEXT', layer: '0', p: [12, 12], text: 'M20' }] })).res;
+    expect(named.warnings.some((w) => w.includes('thread callout'))).toBe(false);
+  });
+
+  it('a single line across a hole is removed but flagged; a "+" is confident', () => {
+    const single = clean(buildDxf({ entities: [rect(-50, -50, 50, 50), { t: 'CIRCLE', layer: '0', c: [0, 0], r: 5 }, { t: 'LINE', layer: '0', a: [-7, 0], b: [7, 0] }] })).res;
+    expect(single.counts.centerline).toBe(1);
+    expect(single.warnings.some((w) => w.includes('single line'))).toBe(true);
+    const plus = clean(
+      buildDxf({
+        entities: [rect(-50, -50, 50, 50), { t: 'CIRCLE', layer: '0', c: [0, 0], r: 5 }, { t: 'LINE', layer: '0', a: [-7, 0], b: [7, 0] }, { t: 'LINE', layer: '0', a: [0, -7], b: [0, 7] }],
+      }),
+    ).res;
+    expect(plus.counts.centerline).toBe(2);
+    expect(plus.warnings).toEqual([]);
+  });
+
+  it('a lone circle on a CENTER linetype is flagged; a pitch circle through hole centres is not', () => {
+    const lone = clean(buildDxf({ entities: [rect(0, 0, 100, 100), { t: 'CIRCLE', layer: '0', ltype: 'CENTER', c: [50, 50], r: 20 }] })).res;
+    expect(lone.warnings.some((w) => w.includes('dashed/centre linetype'))).toBe(true);
+    const pcd = clean(
+      buildDxf({
+        entities: [
+          rect(0, 0, 100, 100),
+          { t: 'CIRCLE', layer: '0', ltype: 'CENTER', c: [50, 50], r: 20 },
+          { t: 'CIRCLE', layer: '0', c: [70, 50], r: 3 },
+          { t: 'CIRCLE', layer: '0', c: [30, 50], r: 3 },
+        ],
+      }),
+    ).res;
+    expect(pcd.warnings).toEqual([]);
+  });
+
+  it('four panel labels are still not a title block', () => {
+    const dxf = buildDxf({
+      entities: [
+        rect(0, 0, 420, 297),
+        rect(20, 10, 410, 287),
+        { t: 'LINE', layer: '0', a: [230, 10], b: [230, 50] },
+        { t: 'LINE', layer: '0', a: [230, 50], b: [410, 50] },
+        { t: 'LINE', layer: '0', a: [320, 10], b: [320, 50] },
+        { t: 'TEXT', layer: '0', p: [240, 30], text: 'START' },
+        { t: 'TEXT', layer: '0', p: [330, 30], text: 'STOP' },
+        { t: 'TEXT', layer: '0', p: [240, 15], text: 'RESET' },
+        { t: 'TEXT', layer: '0', p: [330, 15], text: 'STATUS' },
+      ],
+    });
+    expect(clean(dxf).res.counts.titleblock).toBe(0);
+  });
+
+  it('hole protection on thread/CSK layers is exact and knows polyline holes', () => {
+    const m6 = clean(
+      buildDxf({
+        layers: [{ name: 'GEVIND', color: 7 }],
+        entities: [rect(0, 0, 50, 50), { t: 'CIRCLE', layer: 'GEVIND', c: [25, 25], r: 2.5 }, { t: 'CIRCLE', layer: 'GEVIND', c: [25, 25], r: 3 }],
+      }),
+      tol(0.5),
+    ).res;
+    expect(circlesOf(m6.kept).map((c) => c.radius)).toEqual([2.5]);
+    const polyHole = clean(
+      buildDxf({
+        layers: [{ name: 'CSK', color: 7 }],
+        entities: [rect(0, 0, 50, 50), { t: 'LWPOLYLINE', layer: '0', closed: true, pts: [[20, 25, 1], [30, 25, 1]] }, { t: 'CIRCLE', layer: 'CSK', c: [25, 25], r: 9 }],
+      }),
+    ).res;
+    expect(circlesOf(polyHole.kept)).toHaveLength(0);
+  });
+
+  it('closed shapes on a frozen layer are removed with a warning', () => {
+    const dxf = buildDxf({
+      layers: [{ name: 'HOLES', color: -7 }],
+      entities: [rect(0, 0, 50, 50), { t: 'CIRCLE', layer: 'HOLES', c: [25, 25], r: 5 }],
+    });
+    const { res } = clean(dxf);
+    expect(res.counts.construction).toBe(1);
+    expect(res.warnings.some((w) => w.includes('switched-off/frozen'))).toBe(true);
+  });
+
+  it('an open ellipse closing a contour counts as closed (no false open ends)', () => {
+    const { doc } = parseDxfForLaser(buildDxf({ entities: [{ t: 'LINE', layer: '0', a: [-10, 0], b: [10, 0] }] }), 't.dxf');
+    doc.entities.push({ ...doc.entities[0], id: 'ell', type: 'ellipse', center: { x: 0, y: 0 }, rx: 10, ry: 5, rotation: 0, startAngle: 0, endAngle: Math.PI } as unknown as CadEntity);
+    const res = cleanDocumentForLaser(doc, getDefaultLaserProfile());
+    expect(res.openContours).toBe(0);
+    expect(res.closedContours).toBe(1);
+    expect(res.kept.some((e) => e.type === 'ellipse')).toBe(true);
+  });
+
+  it('parallel cuts closer than the join tolerance are not "cut twice"', () => {
+    const dxf = buildDxf({ entities: [{ t: 'LINE', layer: '0', a: [0, 0], b: [50, 0] }, { t: 'LINE', layer: '0', a: [0, 0.2], b: [50, 0.2] }] });
+    expect(clean(dxf, tol(0.5)).res.overlaps).toBe(0);
+  });
+
+  it('applying the same result twice adds nothing the second time', () => {
+    const dxf = buildDxf({
+      entities: [
+        { t: 'LINE', layer: '0', a: [0, 0], b: [50, 0] },
+        { t: 'LINE', layer: '0', a: [50, 0], b: [50, 30] },
+        { t: 'LINE', layer: '0', a: [50, 30], b: [0, 30] },
+        { t: 'LINE', layer: '0', a: [0, 30], b: [0, 0] },
+        { t: 'TEXT', layer: '0', p: [5, 5], text: 'X' },
+      ],
+    });
+    const { doc, res } = clean(dxf);
+    const once = applyLaserCleanupToDocument(doc, res);
+    const twice = applyLaserCleanupToDocument(once, res);
+    expect(once.entities.map((e) => e.type)).toEqual(['polyline']);
+    expect(twice.entities.map((e) => e.type)).toEqual(['polyline']);
+  });
+
+  it('writers: polyline width is reported, ACI 255 survives R2000', () => {
+    const { doc } = parseDxfForLaser(buildDxf({ entities: [rect(0, 0, 50, 20)] }), 't.dxf');
+    (doc.entities[0] as PolylineEntity).width = 2;
+    const res = cleanDocumentForLaser(doc, getDefaultLaserProfile());
+    expect(res.warnings.some((w) => w.includes('line width'))).toBe(true);
+    const r2000 = writeLaserDxf(res, { format: 'R2000', layerName: 'CUT', colorAci: 255 }).text;
+    const back = parseDxf(r2000, 'o.dxf');
+    const poly = back.entities.find((e) => e.type === 'polyline') as PolylineEntity & { colorAci?: number };
+    expect(poly.width ?? 0).toBe(0);
+    expect(/\n\s*62\r?\n\s*255\r?\n/.test(r2000)).toBe(true);
+  });
+});

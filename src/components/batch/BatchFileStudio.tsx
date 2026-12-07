@@ -75,6 +75,12 @@ export interface BatchOperation<R> {
   rules?: readonly BatchRuleToggle[];
   /** Any change re-processes every item (e.g. a JSON of the active profile). */
   configKey: string;
+  /**
+   * Optional: settings that only change the WRITTEN output (layer name, colour…), not the result.
+   * A change does not re-process anything, but earlier saves count as outdated ("✓ saved" cleared,
+   * the batch is unsaved again) and a Save in progress / an open overwrite question is cancelled.
+   */
+  outputKey?: string;
   process: (item: BatchItem<R>) => Promise<BatchProcessResult<R>>;
   columns: readonly BatchColumn<R>[];
   renderPreview: (item: BatchItem<R>, side: 'before' | 'after') => React.ReactNode;
@@ -124,7 +130,10 @@ interface SaveSnapshotState {
   itemIds: string[];
   failed: string[];
   reports: { csv: string; json: string } | null;
+  /** Edit revision + operation keys the snapshot was built from (a confirmation checks they still hold). */
   rev: number;
+  configKey: string;
+  outputKey: string;
 }
 
 interface BrowserFileHandle {
@@ -229,6 +238,8 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
   const [editRev, setEditRev] = useState(0);
   /** Bumped on every explicit pick — clicking the already selected row counts as a new look. */
   const [pickSeq, setPickSeq] = useState(0);
+  /** Items whose result was applied to the drawing (id → item revision): Apply is one-shot per result. */
+  const [applied, setApplied] = useState<ReadonlyMap<string, number>>(() => new Map());
 
   const cardRef = useRef<HTMLDivElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
@@ -247,6 +258,12 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
   /** Row the user picked explicitly (click, keys, Prev/Next) — only those count as "reviewed". */
   const userPickRef = useRef<string | null>(null);
   const noteTimers = useRef(new Map<string, ReturnType<typeof setTimeout>>());
+  const editRevRef = useRef(editRev);
+  editRevRef.current = editRev;
+  const savingRef = useRef(false);
+  /** Everything a Save depends on besides the items — compared before anything is written. */
+  const saveDepsRef = useRef('');
+  saveDepsRef.current = JSON.stringify([naming, includeReport, saveTarget]);
 
   const rules = operation.rules ?? [];
 
@@ -304,6 +321,26 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
     );
     setEditRev((r) => r + 1);
   }, [operation.configKey]);
+
+  // Anything that changes what a Save would write cancels an open overwrite question (it must never
+  // write an outdated snapshot).
+  const overwriteOpenRef = useRef(false);
+  overwriteOpenRef.current = overwritePrompt !== null;
+  useEffect(() => {
+    if (!overwriteOpenRef.current) return;
+    setOverwritePrompt(null);
+    setBanner({ kind: 'info', text: 'Something changed while the overwrite question was open — nothing was written. Press Save again.' });
+  }, [editRev, naming, includeReport, saveTarget, operation.configKey, operation.outputKey]);
+
+  // Output-only settings changed: nothing to re-process, but earlier saves are outdated.
+  const firstOutputKey = useRef(operation.outputKey ?? '');
+  useEffect(() => {
+    const k = operation.outputKey ?? '';
+    if (firstOutputKey.current === k) return;
+    firstOutputKey.current = k;
+    setItems((prev) => (prev.some((it) => it.savedAs) ? prev.map((it) => (it.savedAs ? { ...it, savedAs: undefined } : it)) : prev));
+    setEditRev((r) => r + 1);
+  }, [operation.outputKey]);
 
   // ---- derived list ----
   const columnById = useMemo(() => {
@@ -506,7 +543,7 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
 
   // ---- report + save ----
   const reportBase = `${operation.id}-report`;
-  const buildReports = (list: readonly BatchItem<R>[], op: BatchOperation<R> = opRef.current) => {
+  const buildReports = (list: readonly BatchItem<R>[], op: BatchOperation<R> = opRef.current, notSaved: readonly string[] = []) => {
     const rows = list.map((it) => ({ ...baseBatchReportRow(it), ...(op.reportFields?.(it) ?? {}) }));
     const csv = buildBatchCsv(rows);
     const json = JSON.stringify(
@@ -516,6 +553,7 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
         createdAt: new Date().toISOString(),
         ...(op.reportMeta?.() ?? {}),
         summary: summarizeBatch(list, op.canSave),
+        ...(notSaved.length > 0 ? { notSaved } : {}),
         items: rows,
       },
       null,
@@ -535,6 +573,9 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
   const buildSnapshot = async (): Promise<SaveSnapshot | 'changed'> => {
     const op = opRef.current;
     const configAtStart = op.configKey;
+    const outputAtStart = op.outputKey ?? '';
+    const revAtStart = editRevRef.current;
+    const depsAtStart = saveDepsRef.current;
     const list = itemsRef.current;
     const saveable = list.filter((it) => isBatchItemSaveable(it, op.canSave));
     const revs = new Map(saveable.map((it) => [it.id, revRef.current.get(it.id) ?? 0]));
@@ -556,7 +597,15 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
         failed.push(`${it.fileName} (${err instanceof Error ? err.message : String(err)})`);
       }
     }
-    if (opRef.current.configKey !== configAtStart || saveable.some((it) => (revRef.current.get(it.id) ?? 0) !== revs.get(it.id))) return 'changed';
+    // Any edit (note, include, remove, exception), setting or naming change during an async build → no write.
+    if (
+      opRef.current.configKey !== configAtStart ||
+      (opRef.current.outputKey ?? '') !== outputAtStart ||
+      editRevRef.current !== revAtStart ||
+      saveDepsRef.current !== depsAtStart ||
+      saveable.some((it) => (revRef.current.get(it.id) ?? 0) !== revs.get(it.id))
+    )
+      return 'changed';
     let reports: SaveSnapshot['reports'] = null;
     if (includeReport) {
       // "savedAs" in the report = this Save only (an earlier ZIP name never leaks in).
@@ -564,18 +613,23 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
         const idx = itemIds.indexOf(it.id);
         return { ...it, savedAs: idx >= 0 ? files[idx].fileName : undefined };
       });
-      reports = buildReports(savedItems, op);
+      reports = buildReports(savedItems, op, failed);
     }
-    return { files, itemIds, failed, reports, rev: editRev };
+    return { files, itemIds, failed, reports, rev: revAtStart, configKey: configAtStart, outputKey: outputAtStart };
   };
+
+  /** Does the snapshot still describe what the studio would write now? */
+  const snapshotCurrent = (snap: SaveSnapshot) =>
+    snap.rev === editRevRef.current && snap.configKey === opRef.current.configKey && snap.outputKey === (opRef.current.outputKey ?? '');
 
   const markSaved = (snap: SaveSnapshot, onlyNames?: ReadonlySet<string>) => {
     const byId = new Map(
       snap.itemIds.map((id, i) => [id, snap.files[i].fileName] as const).filter(([, name]) => !onlyNames || onlyNames.has(name)),
     );
     setItems((prev) => prev.map((it) => (byId.has(it.id) ? { ...it, savedAs: byId.get(it.id) } : it)));
-    // Edits made while a prompt was open stay "unsaved"; a partial save leaves the batch unsaved.
-    if (!onlyNames) setLastSaveRev(snap.rev);
+    // Edits made while a prompt was open stay "unsaved"; a partial save (stopped write or files whose
+    // output could not be built) leaves the batch unsaved, so Close still asks.
+    if (!onlyNames && snap.failed.length === 0) setLastSaveRev(snap.rev);
   };
 
   const snapshotTargets = (snap: SaveSnapshot) => [
@@ -594,8 +648,11 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
       try {
         await dir.getFileHandle(name);
         existing.push(name);
-      } catch {
-        /* does not exist */
+      } catch (err) {
+        const n = (err as { name?: string } | null)?.name;
+        // A folder with that name is a collision too; any other error (permissions…) stops the save.
+        if (n === 'TypeMismatchError') existing.push(name);
+        else if (n !== 'NotFoundError') throw err;
       }
     }
     return existing;
@@ -639,14 +696,15 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
     const tail =
       overwrote + overwroteReports > 0
         ? ` Overwrote ${overwrote} existing file(s)${overwroteReports > 0 ? ` and ${overwroteReports} report file(s)` : ''} as confirmed.`
-        : ' No existing file was changed.';
+        : ' No existing file was changed (each name was checked right before it was written).';
     const msg = `Saved ${dataFiles} file(s) to folder "${dir.name ?? 'selected folder'}"${snap.reports ? ' + report (CSV/JSON)' : ''}.${tail}`;
     setBanner({ kind: snap.failed.length > 0 ? 'warn' : 'ok', text: snap.failed.length > 0 ? `${msg} Not saved: ${snap.failed.join(', ')}` : msg });
     onLog?.(`${opRef.current.title}: ${msg}`);
   };
 
   const handleSave = async () => {
-    if (saving || notesPending > 0 || firstConfig.current !== operation.configKey) return;
+    if (savingRef.current || saving || notesPending > 0 || firstConfig.current !== operation.configKey) return;
+    savingRef.current = true;
     setOverwritePrompt(null);
     setSaving(true);
     try {
@@ -695,6 +753,7 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
     } catch (err) {
       setBanner({ kind: 'error', text: `Save failed: ${err instanceof Error ? err.message : String(err)}. Try “ZIP download” instead.` });
     } finally {
+      savingRef.current = false;
       setSaving(false);
     }
   };
@@ -702,10 +761,15 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
   /** Confirmed overwrite: re-check the folder; a NEW collision asks again instead of writing. */
   const confirmOverwrite = async () => {
     const p = overwritePrompt;
-    if (!p) return;
+    if (!p || savingRef.current) return;
+    savingRef.current = true;
     setOverwritePrompt(null);
     setSaving(true);
     try {
+      if (!snapshotCurrent(p.snap)) {
+        setBanner({ kind: 'info', text: 'Something changed since Save was pressed — nothing was written. Press Save again.' });
+        return;
+      }
       const now = await existingIn(p.dir, snapshotTargets(p.snap).map((t) => t.name));
       const confirmed = new Set(p.existing);
       if (now.some((n) => !confirmed.has(n))) {
@@ -717,6 +781,7 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
     } catch (err) {
       setBanner({ kind: 'error', text: `Save failed: ${err instanceof Error ? err.message : String(err)}` });
     } finally {
+      savingRef.current = false;
       setSaving(false);
     }
   };
@@ -848,6 +913,7 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
       selected.source.kind === 'custom' &&
       (selected.status === 'ready' || selected.status === 'warning') &&
       notesPending === 0 &&
+      !applied.has(selected.id) &&
       applyAction.canApply(selected),
   );
   /**
@@ -857,12 +923,17 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
   const applySelected = () => {
     if (!selected || !applyAction || !canApplySelected) return;
     applyAction.apply(selected);
-    const otherWork = items.some((it) => it.id !== selected.id && (it.source.kind === 'file' || it.note.trim() !== ''));
-    if (!otherWork || !unsaved) {
+    // One-shot: the row's result was computed from the drawing BEFORE Apply — applying it again (or
+    // after re-processing that old snapshot) would add its joined contours a second time.
+    setApplied((m) => new Map(m).set(selected.id, revRef.current.get(selected.id) ?? 0));
+    // Close only when nothing else is in the studio: any other file (processed or not) or a note
+    // keeps it open, so Apply never throws batch work away.
+    const otherWork = items.some((it) => it.id !== selected.id) || selected.note.trim() !== '';
+    if (!otherWork) {
       onClose();
       return;
     }
-    setBanner({ kind: 'ok', text: `${applyAction.label}: done (Ctrl+Z undoes it). The batch stays open — your other files are not saved yet.` });
+    setBanner({ kind: 'ok', text: `${applyAction.label}: done (Ctrl+Z undoes it). The studio stays open for your other files.` });
   };
 
   const headerCell = (key: string, label: string, title?: string, align?: string) => (
@@ -1385,7 +1456,9 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
                 title={
                   canApplySelected
                     ? 'Apply to the open drawing (one Undo step)'
-                    : selected?.source.kind === 'custom'
+                    : selected && applied.has(selected.id)
+                      ? 'Already applied to the drawing — reopen the tool to clean the drawing again'
+                      : selected?.source.kind === 'custom'
                       ? 'Wait until the drawing is processed — or nothing to change'
                       : 'Select the “current drawing” row to apply in place'
                 }
