@@ -706,8 +706,8 @@ const ArrayModal: React.FC<{
       </div>
       {mode === 'rect' ? (
         <div className="modal-body grid-2">
-          <label>Rows<input type="number" min={1} max={100} {...numField('rows', rows, setRows, (n) => n >= 1)} /></label>
-          <label>Columns<input type="number" min={1} max={100} {...numField('cols', cols, setCols, (n) => n >= 1)} /></label>
+          <label>Rows<input type="number" min={1} max={100} {...numField('rows', rows, setRows, (n) => Number.isInteger(n) && n >= 1 && n <= 100)} /></label>
+          <label>Columns<input type="number" min={1} max={100} {...numField('cols', cols, setCols, (n) => Number.isInteger(n) && n >= 1 && n <= 100)} /></label>
           <label>Row Spacing (ΔY)<input type="number" step="any" {...numField('rowSp', rowSp, setRowSp)} /></label>
           <label>Column Spacing (ΔX)<input type="number" step="any" {...numField('colSp', colSp, setColSp)} /></label>
         </div>
@@ -716,7 +716,7 @@ const ArrayModal: React.FC<{
           {/* Shown rounded; the exact stored center is kept until the user edits the field. */}
           <label>Center X<input type="number" step="any" aria-invalid={centerOk(cxText) ? undefined : true} value={cxText} onChange={(e) => { setCxText(e.target.value); setCx(Number(e.target.value)); }} /></label>
           <label>Center Y<input type="number" step="any" aria-invalid={centerOk(cyText) ? undefined : true} value={cyText} onChange={(e) => { setCyText(e.target.value); setCy(Number(e.target.value)); }} /></label>
-          <label>Total Items<input type="number" min={2} max={360} {...numField('count', count, setCount, (n) => n >= 2)} /></label>
+          <label>Total Items<input type="number" min={2} max={360} {...numField('count', count, setCount, (n) => Number.isInteger(n) && n >= 2 && n <= 360)} /></label>
           <label>Fill Angle (°)<input type="number" step="any" {...numField('fill', fillDeg, setFillDeg, (n) => n !== 0)} /></label>
           <label className="check-inline">
             <input type="checkbox" checked={rotateItems} onChange={(e) => setRotateItems(e.target.checked)} />
@@ -733,7 +733,7 @@ const ArrayModal: React.FC<{
           )}
           <label>
             {editByDistance ? 'Spacing distance' : 'Items per object (incl. the original)'}
-            <input type="number" min={editByDistance ? 0.001 : 2} step={editByDistance ? 'any' : 1} {...numField('pathVal', pathVal, setPathVal, (n) => (editByDistance ? n > 0 : n >= 2))} />
+            <input type="number" min={editByDistance ? undefined : 2} step={editByDistance ? 'any' : 1} {...numField('pathVal', pathVal, setPathVal, (n) => (editByDistance ? n > 0 : Number.isInteger(n) && n >= 2))} />
           </label>
           <label className="check-inline span-2">
             <input type="checkbox" checked={pathAlign} onChange={(e) => setPathAlign(e.target.checked)} />
@@ -770,7 +770,7 @@ const ArrayModal: React.FC<{
       )}
       {(fieldChecks.some((v) => !v) || (mode === 'polar' && !(centerOk(cxText) && centerOk(cyText)))) && (
         <p role="alert" style={{ color: 'var(--danger, #f87171)', margin: '0 16px' }}>
-          Enter a valid number in every field: Rows/Columns at least 1, Total Items and items per object at least 2, Center X/Y a number, Fill Angle not 0.
+          Enter a valid number in every field: Rows/Columns a whole number 1–100, Total Items a whole number 2–360, items per object a whole number of at least 2, spacing above 0, Center X/Y a number, Fill Angle not 0.
         </p>
       )}
       <div className="modal-footer">
@@ -788,7 +788,7 @@ const ArrayModal: React.FC<{
             if (editing && editArrayId && onUpdate) {
               if (mode === 'rect') onUpdate(editArrayId, { rows: Math.max(1, Math.round(rows)), cols: Math.max(1, Math.round(cols)), rowSpacing: rowSp, colSpacing: colSp });
               else if (mode === 'polar') onUpdate(editArrayId, { center: { x: cx, y: cy }, count: Math.max(2, Math.round(count)), fillAngleDeg: fillDeg, rotateItems });
-              else if (editByDistance) onUpdate(editArrayId, { pathSpacing: Math.max(0.001, pathVal), rotateItems: pathAlign });
+              else if (editByDistance) onUpdate(editArrayId, { pathSpacing: pathVal, rotateItems: pathAlign }); // exactly as shown (validated > 0)
               else onUpdate(editArrayId, { count: Math.max(2, Math.round(pathVal)), rotateItems: pathAlign });
               onClose();
               return;

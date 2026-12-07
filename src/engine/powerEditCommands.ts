@@ -90,7 +90,8 @@ export const POWER_EDIT_PICK_SPECS: Readonly<Record<string, PickSpec>> = {
   GOTOURL: { noun: 'objects to link', one: 'the object to link', filter: unlocked, single: true },
   SPLINEDIT: { noun: 'splines', one: 'a spline', filter: ofTypes('spline'), single: true },
   SLOTEQUAL: { noun: 'slots (made with Slot)', filter: (e, d) => e.type === 'polyline' && Boolean(e.slotMeta) && unlocked(e, d) },
-  CALIBRATE: { noun: 'objects to scale (e.g. the imported PDF/image)', filter: unlocked, allowAll: true },
+  // Objects pinned by a Fix constraint are never scaled (the app restores them), so they are not offered either.
+  CALIBRATE: { noun: 'objects to scale (unlocked, not held by a Fix constraint)', filter: (e, d) => unlocked(e, d) && !isFixConstrained(e, d), allowAll: true },
   ISOPROJECT: { noun: 'objects to project', filter: (e, d) => isEntityVisible(e, d) },
   SIMPLIFYCURVES: {
     noun: 'imported polylines to clean up',
@@ -103,6 +104,10 @@ export const POWER_EDIT_PICK_SPECS: Readonly<Record<string, PickSpec>> = {
  * "Whole drawing" for an allowAll command: every eligible object. For CALIBRATE that includes objects on
  * hidden layers (so the drawing never ends up at two scales); locked layers are skipped like in every modify command.
  */
+function isFixConstrained(e: CadEntity, doc: CadDocument): boolean {
+  return (doc.constraints ?? []).some((c) => c.kind === 'fix' && c.entityIds.includes(e.id));
+}
+
 function wholeDrawingIds(name: string, doc: CadDocument): string[] {
   const spec = POWER_EDIT_PICK_SPECS[name];
   return doc.entities.filter((e) => spec.filter(e, doc)).map((e) => e.id);
@@ -123,7 +128,12 @@ function calibrateScope(state: ActiveCommandState, doc: CadDocument): string {
   if (state.mode !== 'ALL') return `${n} selected object${n === 1 ? '' : 's'}`;
   const hidden = doc.entities.filter((e) => ids.has(e.id) && !isEntityVisible(e, doc)).length;
   const locked = doc.entities.filter((e) => isEntityLocked(e, doc)).length;
-  const extras = [hidden ? `incl. ${hidden} on hidden layers` : '', locked ? `${locked} on locked layers skipped` : ''].filter(Boolean);
+  const fixed = doc.entities.filter((e) => !isEntityLocked(e, doc) && isFixConstrained(e, doc)).length;
+  const extras = [
+    hidden ? `incl. ${hidden} on hidden layers` : '',
+    locked ? `${locked} on locked layers skipped` : '',
+    fixed ? `${fixed} held by a Fix constraint skipped` : '',
+  ].filter(Boolean);
   return `WHOLE drawing, ${n} object${n === 1 ? '' : 's'}${extras.length ? `, ${extras.join(', ')}` : ''}`;
 }
 
@@ -220,6 +230,11 @@ function bboxOf(entities: readonly CadEntity[], doc: CadDocument): BBox {
 
 function fmt(v: number, doc: CadDocument): string {
   return v.toFixed(Math.max(0, Math.min(6, doc.settings.precision ?? 3)));
+}
+
+/** Deviation as % of the curve size (tolerance = 0.01 % of size); empty for a zero-size curve. */
+function pctOfSize(dev: number, tolerance: number): string {
+  return tolerance > 0 ? `${((dev / tolerance) * 0.01).toPrecision(2)} %` : 'n/a';
 }
 
 /** An upper bound that never rounds a small non-zero value down to "0.000" (then: "less than 0.001"). */
@@ -809,7 +824,7 @@ export function tryHandlePowerEditInput(
       if (!(conv.maxDeviation <= conv.tolerance)) {
         return {
           nextState: null,
-          logs: [`SPLINEDIT: Could not switch to ${label} without changing the shape (deviation ${fmtUpTo(conv.maxDeviation, doc)}, ${((conv.maxDeviation / conv.tolerance) * 0.01).toPrecision(2)} % of its size; the limit is 0.01 %). The spline was kept as it is.`],
+          logs: [`SPLINEDIT: Could not switch to ${label} without changing the shape (deviation ${fmtUpTo(conv.maxDeviation, doc)}, ${pctOfSize(conv.maxDeviation, conv.tolerance)} of its size; the limit is 0.01 %). The spline was kept as it is.`],
         };
       }
       const next = conv.entity;
@@ -821,7 +836,7 @@ export function tryHandlePowerEditInput(
         logs: [
           conv.maxDeviation <= conv.tolerance * 1e-6
             ? `SPLINEDIT: Now edited as ${label} (${next.points.length} points). The shape is exactly the same.`
-            : `SPLINEDIT: Now edited as ${label} (${next.points.length} points). Fit points can only approximate this curve: it stays within ${fmtUpTo(conv.maxDeviation, doc)} of the original (${((conv.maxDeviation / conv.tolerance) * 0.01).toPrecision(2)} % of its size; the limit is 0.01 %). Undo (Ctrl+Z) restores the exact curve.`,
+            : `SPLINEDIT: Now edited as ${label} (${next.points.length} points). Fit points can only approximate this curve: it stays within ${fmtUpTo(conv.maxDeviation, doc)} of the original (${pctOfSize(conv.maxDeviation, conv.tolerance)} of its size; the limit is 0.01 %). Undo (Ctrl+Z) restores the exact curve.`,
         ],
       };
     }

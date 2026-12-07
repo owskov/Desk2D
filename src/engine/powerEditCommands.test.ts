@@ -428,6 +428,30 @@ describe('Power Edit — Ribbon catalog (RAPPORT §3 7.4 / 2.11)', () => {
   });
 });
 
+describe('Power Edit — council round 10 fixes', () => {
+  it('CALIBRATE never offers or counts objects held by a Fix constraint', () => {
+    const doc = plate();
+    doc.constraints = [{ id: 'fx', kind: 'fix', entityIds: [doc.entities[0].id] } as never];
+    const res = startCommand('CALIBRATE', doc, new Set(doc.entities.map((e) => e.id)));
+    expect(res.nextState?.entityIds).not.toContain(doc.entities[0].id);
+    const all = input(startCommand('CALIBRATE', doc, new Set()), 'ALL', doc);
+    expect(all.nextState?.entityIds).not.toContain(doc.entities[0].id);
+    expect(all.logs?.join(' ')).toMatch(/1 held by a Fix constraint skipped/);
+  });
+
+  it('ARRAYEDIT clears paper-space dimension links to removed copies and counts them', () => {
+    const doc = doc0();
+    const meta = { arrayId: 'arr_l', kind: 'rect' as const, rows: 1, cols: 3, rowSpacing: 10, colSpacing: 20, sourceIds: ['q0'] };
+    for (let i = 0; i < 3; i++) add(doc, { id: `q${i}`, type: 'circle', center: pt(i * 20, 0), radius: 2, arrayMeta: meta } as never);
+    const paperDim = { ...makeBaseProps(doc), id: 'pd', type: 'dimension', dimType: 'radius', p1: pt(40, 0), p2: pt(42, 0), textPos: pt(45, 5), assocRef1: { entityId: 'q2', pointRole: 'center' } } as unknown as CadEntity;
+    doc.layouts = [{ ...(doc.layouts[0] ?? {}), paperEntities: [paperDim] } as never, ...doc.layouts.slice(1)];
+    const out = updateAssociativeArray(doc, 'arr_l', { cols: 2 });
+    expect(out.warning).toMatch(/1 dimension/);
+    const pd = out.doc.layouts[0].paperEntities?.[0];
+    expect(pd && pd.type === 'dimension' ? pd.assocRef1 : 'x').toBeUndefined();
+  });
+});
+
 describe('Power Edit — council round 7 fixes', () => {
   const build = (doc: CadDocument, src: CadEntity[], meta: Record<string, unknown>, copies: CadEntity[]) => {
     const m = { arrayId: 'arr_7', ...meta, sourceIds: src.map((e) => e.id) } as never;

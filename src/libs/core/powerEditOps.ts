@@ -150,7 +150,7 @@ export function convertSplineMode(sp: SplineEntity, target: 'fit' | 'cv'): Splin
   // the tolerance, so a real shape change (e.g. a rational arc approximated by fit points) cannot hide in it.
   const truth = splineSamples(sp, 256);
   // Purely relative (0.01 % of the curve size), so the promise in the UI holds for tiny curves too.
-  const tolerance = Math.max(1e-12, bboxDiagonal(truth) * 1e-4);
+  const tolerance = bboxDiagonal(truth) * 1e-4; // no floor: the reported % is always deviation / size
   if (current === target) return { entity: sp, maxDeviation: 0, tolerance };
 
   if (target === 'cv') {

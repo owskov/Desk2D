@@ -1310,21 +1310,28 @@ export function updateAssociativeArray(
   const removed = new Set(members.filter((_, i) => !kept.has(i)).map((e) => e.id));
   // Dimensions/hatches attached to removed copies keep their shape; their links to the removed copies are cleared.
   let dependents = 0;
-  const keptRemaining = removed.size
-    ? remaining.map((e): CadEntity => {
-        if (e.type === 'dimension' && [e.assocRef1, e.assocRef2, e.assocRef3].some((r) => r && removed.has(r.entityId))) {
-          dependents++;
-          const r = (ref: typeof e.assocRef1) => (ref && removed.has(ref.entityId) ? undefined : ref);
-          return { ...e, assocRef1: r(e.assocRef1), assocRef2: r(e.assocRef2), assocRef3: r(e.assocRef3) };
-        }
-        if (e.type === 'hatch' && (e.associativeIds ?? []).some((id) => id && removed.has(id))) {
-          dependents++;
-          const ids2 = (e.associativeIds ?? []).map((id) => (id && removed.has(id) ? null : id));
-          return { ...e, associativeIds: ids2.some(Boolean) ? ids2 : undefined };
-        }
-        return e;
+  const unlink = (e: CadEntity): CadEntity => {
+    if (e.type === 'dimension' && [e.assocRef1, e.assocRef2, e.assocRef3].some((r) => r && removed.has(r.entityId))) {
+      dependents++;
+      const r = (ref: typeof e.assocRef1) => (ref && removed.has(ref.entityId) ? undefined : ref);
+      return { ...e, assocRef1: r(e.assocRef1), assocRef2: r(e.assocRef2), assocRef3: r(e.assocRef3) };
+    }
+    if (e.type === 'hatch' && (e.associativeIds ?? []).some((id) => id && removed.has(id))) {
+      dependents++;
+      const ids2 = (e.associativeIds ?? []).map((id) => (id && removed.has(id) ? null : id));
+      return { ...e, associativeIds: ids2.some(Boolean) ? ids2 : undefined };
+    }
+    return e;
+  };
+  const keptRemaining = removed.size ? remaining.map(unlink) : remaining;
+  // Paper-space (layout) dimensions can point at model objects too — same rule there.
+  const layouts = removed.size
+    ? (doc.layouts ?? []).map((l) => {
+        if (!l.paperEntities?.length) return l;
+        const next = l.paperEntities.map(unlink);
+        return next.some((e, i) => e !== l.paperEntities![i]) ? { ...l, paperEntities: next } : l;
       })
-    : remaining;
+    : doc.layouts;
   const finalMeta: AssociativeArrayMeta = { ...meta, sourceIds: ids };
   const created: CadEntity[] = [...sources, ...copies].map((e) => ({ ...e, arrayMeta: finalMeta }));
 
@@ -1353,7 +1360,7 @@ export function updateAssociativeArray(
   });
 
   return {
-    doc: { ...doc, entities: ordered },
+    doc: { ...doc, entities: ordered, ...(layouts !== doc.layouts && layouts.some((l, i) => l !== doc.layouts[i]) ? { layouts } : {}) },
     itemCount: created.length,
     ...(dependents
       ? { warning: `${dependents} dimension(s) or hatch(es) were attached to copies that this update removes; they keep their shape, and their link to those copies was removed.` }
