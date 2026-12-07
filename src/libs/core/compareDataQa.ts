@@ -9,7 +9,7 @@ import type { Point2D } from '@geom/index';
 import type { CadDocument, CadEntity, TableEntity } from './types';
 import { auditAndRecoverDocument, countDrawingObjects, entitiesEquivalent, friendlyEntityTypeName } from './analysisOps';
 import { createId, entityBBox, getEntityMetrics } from './entityOps';
-import { isEntityVisible } from './colors';
+import { isEntityLocked, isEntityVisible } from './colors';
 import { enforcePure2DDocument, diagnoseHatchBoundaryLeaks, selectZeroLengthEntities } from './v4ModifyOps';
 import { resolveDimensionCollisions } from './v4BlockAndDataOps';
 import { cloneEntitySetWithRemap } from './modifyOps';
@@ -234,6 +234,21 @@ function entitiesTouchingPoints(doc: CadDocument, points: readonly Point2D[], to
     } else continue;
     if (ends.some((q) => points.some((p) => Math.hypot(p.x - q.x, p.y - q.y) <= tol))) ids.add(e.id);
   }
+  // Ends inside a block: point at the block insert that contains them, so "Select & zoom" can find it.
+  const covered = (p: Point2D) => [...ids].some((id) => {
+    const e = doc.entities.find((x) => x.id === id);
+    const b = e ? entityBBox(e, doc) : null;
+    return Boolean(b) && p.x >= b!.minX - tol && p.x <= b!.maxX + tol && p.y >= b!.minY - tol && p.y <= b!.maxY + tol;
+  });
+  for (const p of points) {
+    if (covered(p)) continue;
+    const host = doc.entities.find((e) => {
+      if (e.type !== 'insert' || !isEntityVisible(e, doc)) return false;
+      const b = entityBBox(e, doc);
+      return p.x >= b.minX - tol && p.x <= b.maxX + tol && p.y >= b.minY - tol && p.y <= b.maxY + tol;
+    });
+    if (host) ids.add(host.id);
+  }
   return [...ids];
 }
 
@@ -262,6 +277,12 @@ export function runPreExportCheck(doc: CadDocument): PreflightCategory[] {
   const hiddenIds = doc.entities.filter((e) => hiddenSet.has(e.layer) || e.visible === false).map((e) => e.id);
   const stacked = countDrawingObjects(doc).duplicates;
   const stackedExtra = stacked.flatMap((d) => d.extraIds);
+  // Fix buttons never delete objects on locked layers (same rule as Delete); say how many are left alone.
+  const lockedIds = new Set(doc.entities.filter((e) => isEntityLocked(e, doc)).map((e) => e.id));
+  const lockedNote = (ids: readonly string[]) => {
+    const n = ids.filter((id) => lockedIds.has(id)).length;
+    return n > 0 ? ` ${n} of them are on locked layers and are not deleted — unlock the layer first.` : '';
+  };
   const unit = doc.settings.units ?? 'mm';
 
   const cats: PreflightCategory[] = [
@@ -280,7 +301,7 @@ export function runPreExportCheck(doc: CadDocument): PreflightCategory[] {
     {
       key: 'zeroLength',
       title: 'Zero-length objects',
-      explanation: 'Lines, arcs or polylines with no length. They are invisible but can confuse CNC/laser and other programs.',
+      explanation: 'Lines, arcs or polylines with no length. They are invisible but can confuse CNC/laser and other programs.' + lockedNote(zeros),
       count: zeros.length,
       entityIds: zeros,
       points: [],
@@ -322,7 +343,7 @@ export function runPreExportCheck(doc: CadDocument): PreflightCategory[] {
       key: 'stackedBlocks',
       title: 'Stacked block copies',
       explanation: stacked.length > 0
-        ? stacked.map((d) => `${d.extraIds.length + 1} × ${d.blockName} at (${round2(d.position.x)}, ${round2(d.position.y)})`).join('; ') + ' — copies on top of each other inflate counts and parts lists.'
+        ? stacked.map((d) => `${d.extraIds.length + 1} × ${d.blockName} at (${round2(d.position.x)}, ${round2(d.position.y)})`).join('; ') + ' — copies on top of each other inflate counts and parts lists.' + lockedNote(stackedExtra)
         : 'No blocks lie exactly on top of each other.',
       count: stackedExtra.length,
       entityIds: stackedExtra,
@@ -335,7 +356,9 @@ export function runPreExportCheck(doc: CadDocument): PreflightCategory[] {
       title: 'Hidden or non-printing objects',
       explanation: hiddenLayers.length > 0
         ? `On layers that are off, frozen or set not to print: ${hiddenLayers.map((n) => `"${n}"`).join(', ')}. They are not exported to PDF/print.`
-        : 'All layers are visible and printable.',
+        : hiddenIds.length > 0
+          ? 'Objects that are hidden one by one (their layer is visible). They are not exported to PDF/print.'
+          : 'All layers are visible and printable.',
       count: hiddenIds.length,
       entityIds: hiddenIds,
       points: [],
@@ -352,7 +375,7 @@ export function applyPreflightFix(doc: CadDocument, fix: PreflightFix, plan?: Au
       return { doc: res.doc, changed: res.repaired + res.deleted, log: `Repaired ${res.repaired} drawing error(s) and deleted ${res.deleted} broken object(s).` };
     }
     case 'deleteZeroLength': {
-      const ids = new Set(selectZeroLengthEntities(doc));
+      const ids = new Set(selectZeroLengthEntities(doc).filter((id) => { const e = doc.entities.find((x) => x.id === id); return !e || !isEntityLocked(e, doc); }));
       return { doc: { ...doc, entities: doc.entities.filter((e) => !ids.has(e.id)) }, changed: ids.size, log: `Deleted ${ids.size} zero-length object(s).` };
     }
     case 'flattenZ': {
@@ -364,7 +387,12 @@ export function applyPreflightFix(doc: CadDocument, fix: PreflightFix, plan?: Au
         return rest as CadEntity;
       };
       const entities = flat.entities.map(strip);
-      const blocks = Object.fromEntries(Object.entries(flat.blocks).map(([k, b]) => [k, b.entities.some((c) => c.importedZ !== undefined) ? { ...b, entities: b.entities.map(strip) } : b]));
+      // Block geometry too: stored Z is flattened and the imported-height note cleared.
+      const blocks = Object.fromEntries(Object.entries(flat.blocks).map(([k, b]) => {
+        if (!b.entities.some((c) => c.importedZ !== undefined || hasNonZeroZ(c))) return [k, b];
+        const flatChildren = enforcePure2DDocument({ ...doc, entities: b.entities }).doc.entities.map(strip);
+        return [k, { ...b, entities: flatChildren }];
+      }));
       const anyLiveZ = doc.entities.some((e) => ids.has(e.id) && hasNonZeroZ(e));
       return {
         doc: { ...flat, settings: doc.settings, entities, blocks },
@@ -377,7 +405,7 @@ export function applyPreflightFix(doc: CadDocument, fix: PreflightFix, plan?: Au
       return { doc: res.doc, changed: res.adjustedCount, log: `Moved ${res.adjustedCount} overlapping dimension text(s) apart.` };
     }
     case 'deleteStackedCopies': {
-      const extra = new Set(countDrawingObjects(doc).duplicates.flatMap((d) => d.extraIds));
+      const extra = new Set(countDrawingObjects(doc).duplicates.flatMap((d) => d.extraIds).filter((id) => { const e = doc.entities.find((x) => x.id === id); return !e || !isEntityLocked(e, doc); }));
       return { doc: { ...doc, entities: doc.entities.filter((e) => !extra.has(e.id)) }, changed: extra.size, log: `Deleted ${extra.size} stacked block copy/copies.` };
     }
   }

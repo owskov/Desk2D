@@ -753,7 +753,8 @@ function boxSelectIds(doc: CadDocument, p1: Point2D, p2: Point2D, crossing: bool
 
 export function isObjectPickStep(state: ActiveCommandState | null): boolean {
   if (!state || state.pointModifier) return false;
-  if (state.mode === 'SELECT') return true;
+  // Window / Crossing corners are raw canvas points: no OSNAP, no ORTHO squashing the box into a line.
+  if (state.mode === 'SELECT' || state.mode === 'SELECT_W' || state.mode === 'SELECT_C') return true;
   if (DIRECT_GEOM_CONSTRAINT_NAMES.has(state.name) && state.mode === 'PICK') {
     return true;
   }
@@ -2391,7 +2392,7 @@ export function handleCommandPoint(
     const isCrossing = state.mode === 'SELECT_C';
     if (state.points.length === 0) {
       return {
-        nextState: { ...state, points: [worldPt], basePoint: worldPt, prompt: `${state.name} (${isCrossing ? 'Crossing' : 'Window'}) Specify opposite corner:` },
+        nextState: { ...state, points: [worldPt], prompt: `${state.name} (${isCrossing ? 'Crossing' : 'Window'}) Specify opposite corner:` },
       };
     }
     const set = new Set(state.entityIds ?? []);

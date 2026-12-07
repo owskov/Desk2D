@@ -35,6 +35,7 @@ import {
   computeCommandPreview,
   handleCommandInput,
   handleCommandPoint,
+  isObjectPickStep,
   startCommand,
 } from '../../engine/commandRunner';
 
@@ -738,5 +739,57 @@ describe('Council round 3 regressions', () => {
     const w = handleCommandInput(createDialogPickCommandState('count'), 'W', d, null, 1).nextState!;
     const first = handleCommandPoint(w, { x: 0, y: 0 }, d, 1).nextState!;
     expect(computeCommandPreview(first, { x: 100, y: 50 }, d).rubberBands).toHaveLength(4);
+  });
+});
+
+describe('Council round 4 regressions', () => {
+  it('blocks compare by what they show: a changed layer colour of a child counts, a child on a hidden layer does not', () => {
+    const mk = (name: string) => {
+      const d = createBlankDocument(name, 'mm');
+      d.layers = [...d.layers, { ...d.layers[0], name: 'DETAIL', color: '#ff0000' }];
+      d.blocks.B = { name: 'B', basePoint: { x: 0, y: 0 }, entities: [{ ...line(d, 'k', 0, 0, 10, 0, 'DETAIL'), color: 'BYLAYER' } as CadEntity] };
+      d.entities = [{ ...makeBaseProps(d), id: 'i', type: 'insert', blockName: 'B', position: { x: 0, y: 0 }, scaleX: 1, scaleY: 1, rotation: 0 } as CadEntity];
+      return d;
+    };
+    const a = mk('A');
+    const b = mk('B');
+    b.layers = b.layers.map((l) => (l.name === 'DETAIL' ? { ...l, color: '#00ff00' } : l));
+    expect(compareDrawings(a, b).unchanged).toHaveLength(0);
+    // Child geometry changed, but its layer is off in one drawing and hidden layers are ignored → no change.
+    const c = mk('C');
+    c.blocks.B = { ...c.blocks.B, entities: [{ ...line(c, 'k', 0, 0, 99, 0, 'DETAIL'), color: 'BYLAYER' } as CadEntity] };
+    c.layers = c.layers.map((l) => (l.name === 'DETAIL' ? { ...l, visible: false } : l));
+    expect(compareDrawings(a, c, 1e-6, { skipHiddenLayers: true }).unchanged).toHaveLength(1);
+  });
+
+  it('pre-export fixes leave locked layers alone; loose ends inside a block point at the block; block Z is flattened', () => {
+    const d = revB();
+    d.layers = d.layers.map((l) => ({ ...l, locked: true }));
+    const cats = runPreExportCheck(d);
+    expect(cats.find((c) => c.key === 'stackedBlocks')!.explanation).toMatch(/locked layers/);
+    const res = applyPreflightFix(d, 'deleteStackedCopies');
+    expect(res.doc.entities.length).toBe(d.entities.length);
+    // An open line inside a block: the finding names the insert.
+    const e = withBlocks(createBlankDocument('ends', 'mm'));
+    e.blocks.OPEN = { name: 'OPEN', basePoint: { x: 0, y: 0 }, entities: [line(e, 'o', 0, 0, 100, 0)] };
+    e.entities = [{ ...makeBaseProps(e), id: 'ins', type: 'insert', blockName: 'OPEN', position: { x: 500, y: 500 }, scaleX: 1, scaleY: 1, rotation: 0 } as CadEntity];
+    const ends = runPreExportCheck(e).find((c) => c.key === 'openEnds')!;
+    expect(ends.count).toBeGreaterThan(0);
+    expect(ends.entityIds).toContain('ins');
+    // Stored Z inside a block is flattened by the fix.
+    const z = withBlocks(createBlankDocument('z2', 'mm'));
+    z.blocks.ZB = { name: 'ZB', basePoint: { x: 0, y: 0 }, entities: [{ ...line(z, 'zl', 0, 0, 10, 0), p1: { x: 0, y: 0, z: 5 } } as unknown as CadEntity] };
+    z.entities = [{ ...makeBaseProps(z), id: 'zi', type: 'insert', blockName: 'ZB', position: { x: 0, y: 0 }, scaleX: 1, scaleY: 1, rotation: 0 } as CadEntity];
+    expect(findZDriftEntityIds(z)).toEqual(['zi']);
+    expect(findZDriftEntityIds(applyPreflightFix(z, 'flattenZ').doc)).toEqual([]);
+    expect(dwgRawElevation({ corner1: { x: 0, y: 0, z: 20 }, corner2: { x: 1, y: 0, z: 20 }, corner3: { x: 1, y: 1, z: 20 } })).toBe(20);
+  });
+
+  it('Window/Crossing corners are raw picks (no ORTHO / OSNAP squashing the box)', () => {
+    const d = createBlankDocument('w', 'mm');
+    const w = handleCommandInput(createDialogPickCommandState('count'), 'W', d, null, 1).nextState!;
+    expect(isObjectPickStep(w)).toBe(true);
+    const first = handleCommandPoint(w, { x: 0, y: 0 }, d, 1).nextState!;
+    expect(first.basePoint ?? null).toBeNull();
   });
 });

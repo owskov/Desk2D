@@ -425,7 +425,7 @@ export function compareResultToCsv(
     const newer = names?.currentIsNewer ? m.from : m.to;
     const sign = names?.currentIsNewer ? -1 : 1;
     const p = anchor(newer);
-    rows.push(['MOVED', friendlyEntityTypeName(newer.type), nameOf(newer), newer.layer, p.x, p.y, newer.dxfHandle ?? '', `moved by (${num(sign * m.dx)}, ${num(sign * m.dy)})`]);
+    rows.push(['MOVED', friendlyEntityTypeName(newer.type), nameOf(newer), newer.layer, p.x, p.y, newer.dxfHandle ?? '', `moved by X ${num(sign * m.dx)} / Y ${num(sign * m.dy)}`]);
   }
   for (const e of res.unchanged) {
     const p = anchor(e);

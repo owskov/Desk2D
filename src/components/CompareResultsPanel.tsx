@@ -131,6 +131,7 @@ export const CompareResultsPanel: React.FC<CompareResultsPanelProps> = ({
   const sourceChanged = useMemo(() => {
     if (!comparedDoc) return false;
     if (session.raw.comparedBlocks && session.raw.comparedBlocks !== comparedDoc.blocks) return true;
+    if (session.raw.comparedLayers && session.raw.comparedLayers !== comparedDoc.layers) return true;
     const live = new Set(comparedDoc.entities);
     return session.raw.onlyInB.some((e) => !live.has(e));
   }, [comparedDoc, session.raw]);
@@ -213,7 +214,7 @@ export const CompareResultsPanel: React.FC<CompareResultsPanelProps> = ({
           className="mini-btn"
           onClick={() => {
             const csv = compareResultToCsv(shown, { current: session.currentName, compared: session.comparedName, currentIsNewer: newer }, localeCsvSeparator());
-            onDownloadBlob(new Blob(['﻿' + csv], { type: 'text/csv;charset=utf-8' }), `${doc.name.replace(/\W+/g, '_')}_compare.csv`);
+            onDownloadBlob(new Blob(['﻿' + csv], { type: 'text/csv;charset=utf-8' }), `${doc.name.replace(/[\\/:*?"<>|\s]+/g, '_')}_compare.csv`);
             onLog(['DWGCOMPARE: Exported the list of changes as CSV.']);
           }}
         >
@@ -251,6 +252,12 @@ export const CompareResultsPanel: React.FC<CompareResultsPanelProps> = ({
               <> Blocks that look different here are copied under a new name: {importPreview.res.renamedBlocks.map((r) => `${r.from} → ${r.to}`).join(', ')}.</>
             )}
             {moved.length > 0 && <> Moved objects are not changed — only the {newer ? 'removed' : 'added'} ones are copied.</>}
+            {(() => {
+              // Objects landing on a layer that is off/frozen here would be invisible after copying: say so first.
+              const off = new Set(doc.layers.filter((l) => !l.visible || l.frozen).map((l) => l.name));
+              const hit = [...new Set(importPreview.list.map((e) => e.layer).filter((n) => off.has(n)))];
+              return hit.length > 0 ? <strong data-testid="compare-copy-offlayer"> Some go on layers that are off in this drawing ({hit.join(', ')}) — turn them on to see the copies.</strong> : null;
+            })()}
             {' '}Undo with Ctrl+Z.
           </p>
           <div className="compare-action-row">

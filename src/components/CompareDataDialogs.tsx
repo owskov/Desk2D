@@ -131,10 +131,10 @@ export const CompareDialog: React.FC<CompareDataDialogProps> = ({
             <div className="scope-row" role="radiogroup" aria-label="Which drawing is older">
               <span>This drawing is the</span>
               <label>
-                <input type="radio" data-testid="compare-current-older" checked={!currentIsNewer} onChange={() => setNewerChoice(false)} /> older revision
+                <input type="radio" name="compare-direction" data-testid="compare-current-older" checked={!currentIsNewer} onChange={() => setNewerChoice(false)} /> older revision
               </label>
               <label>
-                <input type="radio" data-testid="compare-current-newer" checked={currentIsNewer} onChange={() => setNewerChoice(true)} /> newer revision
+                <input type="radio" name="compare-direction" data-testid="compare-current-newer" checked={currentIsNewer} onChange={() => setNewerChoice(true)} /> newer revision
               </label>
             </div>
             <label className="checkbox-row">
@@ -672,7 +672,7 @@ export const PreflightDialog: React.FC<CompareDataDialogProps> = ({ doc, onClose
               <div className="preflight-text">{c.explanation}</div>
               {c.count > 0 && (
                 <div className="mini-row">
-                  {c.key !== 'hidden' && c.entityIds.length > 0 && (
+                  {c.key !== 'hidden' && (c.entityIds.length > 0 || c.points.length > 0) && (
                     <button type="button" className="mini-btn" onClick={() => show(c)}>Select & zoom</button>
                   )}
                   {c.fix && <button type="button" className="mini-btn accent" disabled={traceActive} title={traceActive ? 'Exit the review trace first' : undefined} onClick={() => fix(c)}>{c.fixLabel}</button>}

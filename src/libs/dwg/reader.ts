@@ -158,7 +158,7 @@ export function dwgRawElevation(ent: unknown): number {
   if (!e || typeof e !== 'object') return 0;
   let z = 0;
   const take = (v: unknown) => { const n = Math.abs(Number(v)); if (Number.isFinite(n) && n > z) z = n; };
-  for (const k of ['startPoint', 'endPoint', 'center', 'insertionPoint', 'position', 'point', 'textPoint']) take(e[k]?.z);
+  for (const k of ['startPoint', 'endPoint', 'center', 'insertionPoint', 'position', 'point', 'textPoint', 'corner1', 'corner2', 'corner3', 'corner4']) take(e[k]?.z);
   take(e.elevation);
   for (const list of [e.vertices, e.controlPoints, e.fitPoints]) if (Array.isArray(list)) for (const v of list) take(v?.z);
   return z;

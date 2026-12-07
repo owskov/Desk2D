@@ -52,17 +52,17 @@ function equal(a: unknown, b: unknown, tol: number): boolean {
   }
   return a === b;
 }
-function compareSignature(ent: CadEntity, doc: CadDocument): unknown {
-  const layer = doc.layers.find((l) => l.name === ent.layer);
-  const resolvedColor = ent.color === 'BYLAYER' ? (layer?.color ?? '#e6edf3') : ent.color;
+function compareSignature(ent: CadEntity, doc: CadDocument, offLayers?: ReadonlySet<string>): unknown {
+  const colorOf = (e: CadEntity) => (e.color === 'BYLAYER' ? (doc.layers.find((l) => l.name === e.layer)?.color ?? '#e6edf3') : e.color);
   if (ent.type === 'insert') {
-    return {
-      ...ent,
-      __resolvedColor: resolvedColor,
-      __resolvedChildren: resolveDynamicInsertEntities(ent, doc, { applyLayerVisibility: false }),
-    };
+    // A block is compared by what it shows: its children with their effective (layer) colour, minus
+    // children on layers that are off when "ignore hidden layers" is on.
+    const children = resolveDynamicInsertEntities(ent, doc, { applyLayerVisibility: false })
+      .filter((c) => !offLayers || !offLayers.has(String(c.layer).toLowerCase()))
+      .map((c) => ({ ...c, __resolvedColor: colorOf(c) }));
+    return { ...ent, __resolvedColor: colorOf(ent), __resolvedChildren: children };
   }
-  return { ...ent, __resolvedColor: resolvedColor };
+  return { ...ent, __resolvedColor: colorOf(ent) };
 }
 function bboxCenter(e: CadEntity, doc: CadDocument): Point2D | null {
   const b = entityBBox(e, doc);
@@ -123,9 +123,10 @@ export function compareDrawings(docA: CadDocument, docB: CadDocument, tol = 1e-6
   const shown = (e: CadEntity, d: CadDocument) => isEntityVisible(e, d) && !offLayers.has(String(e.layer).toLowerCase());
   const entsA = opts.skipHiddenLayers ? docA.entities.filter((e) => shown(e, docA) || (skippedHidden++, false)) : docA.entities;
   const entsB = opts.skipHiddenLayers ? docB.entities.filter((e) => shown(e, docB) || (skippedHidden++, false)) : docB.entities;
-  const sigB = entsB.map((b) => compareSignature(b, docB));
+  const offOrNone = opts.skipHiddenLayers ? offLayers : undefined;
+  const sigB = entsB.map((b) => compareSignature(b, docB, offOrNone));
   for (const a of entsA) {
-    const sigA = compareSignature(a, docA);
+    const sigA = compareSignature(a, docA, offOrNone);
     const i = sigB.findIndex((sb, j) => !used.has(j) && equal(sigA, sb, Math.max(0, tol)));
     if (i < 0) onlyInA.push(a);
     else { used.add(i); unchanged.push(a); }
