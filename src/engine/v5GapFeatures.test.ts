@@ -528,16 +528,49 @@ describe('Desk2D v4.1 / v5.0 Competitor-Gap Suite (GAP-01 – GAP-15)', () => {
     // Standard DXF $DWGCODEPAGE for R2007+ is ANSI_1252 while file bytes are UTF-8
     expect(dxf2018).toContain('ANSI_1252');
 
-    // Without native encoder: honest AC1004 fallback + AC1015 default / explicit AC1032 companion DXF
+    // Without native encoder: honest R2000 (AC1015) fallback + AC1015 default / explicit AC1032 companion DXF
     const fallbackRes = await exportDocumentToDwgModern(doc, {
       version: 'AC1032',
       includeCompanionDxf: true,
       companionDxfVersion: 'AC1032',
     });
-    expect(fallbackRes.actualVersion).toBe('AC1004');
-    expect(fallbackRes.encoderBackend).toBe('pure-ts-ac1004');
+    expect(fallbackRes.actualVersion).toBe('AC1015');
+    expect(fallbackRes.encoderBackend).toBe('pure-ts-ac1015');
     expect(fallbackRes.companionDxfVersion).toBe('AC1032');
     expect(fallbackRes.warnings.length).toBeGreaterThan(0);
+
+    // Layout viewports (MVIEW): kept as Desk2D data in the R2000 file (restored on reopen), with a specific warning.
+    const withVp = {
+      ...doc,
+      layouts: doc.layouts.map((l, i) =>
+        i === 0 ? { ...l, viewports: [{ id: 'vp1', x: 20, y: 20, width: 200, height: 150, camera: doc.camera, scale: 0, locked: false, frozenLayers: [] }] } : l,
+      ),
+    };
+    const vpRes = await exportDocumentToDwgModern(withVp, { version: 'AC1032' });
+    expect(vpRes.actualVersion).toBe('AC1015');
+    expect(vpRes.encoderBackend).toBe('pure-ts-ac1015');
+    expect(vpRes.warnings.join(' ')).toMatch(/1 layout viewport\(s\) are kept for reopening in Desk2D/);
+    const vpBack = await parseDwg(vpRes.bytes, 'vp.dwg');
+    expect(vpBack.doc.layouts.find((l) => l.name === withVp.layouts[0].name)?.viewports).toEqual([
+      expect.objectContaining({ id: 'vp1', x: 20, y: 20, width: 200, height: 150 }),
+    ]);
+
+    // Danish layout name (stored escaped in the file) + a viewport whose frozen-layer list is too big for XDATA.
+    const vpBase = withVp.layouts[0].viewports![0];
+    const danish = {
+      ...withVp,
+      layouts: withVp.layouts.map((l, i) =>
+        i === 0
+          ? { ...l, name: 'Plan Øst', viewports: [{ ...vpBase, id: 'big', frozenLayers: Array.from({ length: 900 }, (_, k) => `LAYER_WITH_A_LONG_NAME_${k}`) }] }
+          : l,
+      ),
+    };
+    const dRes = await exportDocumentToDwgModern(danish, { version: 'AC1032' });
+    expect(dRes.warnings.join(' ')).toMatch(/1 layout viewport\(s\) are kept .*1 without their frozen-layer lists/);
+    const dBack = await parseDwg(dRes.bytes, 'dk.dwg');
+    expect(dBack.doc.layouts.find((l) => l.name === 'Plan Øst')?.viewports).toEqual([
+      expect.objectContaining({ id: 'big', frozenLayers: [] }),
+    ]);
 
     // With native encoder bridge: requires REAL GNU LibreDWG WASM readback + geometry/extents verification (using real public corpus DWGs!)
     const fsModName = 'node:fs';
@@ -566,8 +599,8 @@ describe('Desk2D v4.1 / v5.0 Competitor-Gap Suite (GAP-01 – GAP-15)', () => {
       version: 'AC1024',
       nativeEncoder: async () => realAc1024,
     });
-    expect(wrongDrawingRes.actualVersion).toBe('AC1004');
-    expect(wrongDrawingRes.encoderBackend).toBe('pure-ts-ac1004');
+    expect(wrongDrawingRes.actualVersion).toBe('AC1015');
+    expect(wrongDrawingRes.encoderBackend).toBe('pure-ts-ac1015');
     expect(wrongDrawingRes.warnings.some((w) => /mismatch|verification/i.test(w))).toBe(true);
 
     // Sol R7 P1: Shortening ONE interior line (keeping identical entity count & outer document bbox!) MUST reject returning stale unmodified realAc1024!
@@ -588,8 +621,8 @@ describe('Desk2D v4.1 / v5.0 Competitor-Gap Suite (GAP-01 – GAP-15)', () => {
       version: 'AC1024',
       nativeEncoder: async () => realAc1024,
     });
-    expect(staleLineRes.actualVersion).toBe('AC1004');
-    expect(staleLineRes.encoderBackend).toBe('pure-ts-ac1004');
+    expect(staleLineRes.actualVersion).toBe('AC1015');
+    expect(staleLineRes.encoderBackend).toBe('pure-ts-ac1015');
     expect(staleLineRes.warnings.some((w) => /per-entity geometry mismatch/i.test(w))).toBe(true);
 
     // Sol R7 P1: Missing paper-space entities when model-space entities ALSO exist MUST reject returning realAc1024!
@@ -617,8 +650,8 @@ describe('Desk2D v4.1 / v5.0 Competitor-Gap Suite (GAP-01 – GAP-15)', () => {
       version: 'AC1024',
       nativeEncoder: async () => realAc1024,
     });
-    expect(missingPaperRes.actualVersion).toBe('AC1004');
-    expect(missingPaperRes.encoderBackend).toBe('pure-ts-ac1004');
+    expect(missingPaperRes.actualVersion).toBe('AC1015');
+    expect(missingPaperRes.encoderBackend).toBe('pure-ts-ac1015');
     expect(missingPaperRes.warnings.some((w) => /paper-space/i.test(w))).toBe(true);
 
     // Sol R8 P1: Toggling a polyline's open/closed topology (same bounding box!) MUST reject returning stale unmodified realAc1024!
@@ -634,8 +667,8 @@ describe('Desk2D v4.1 / v5.0 Competitor-Gap Suite (GAP-01 – GAP-15)', () => {
       version: 'AC1024',
       nativeEncoder: async () => realAc1024,
     });
-    expect(stalePolyRes.actualVersion).toBe('AC1004');
-    expect(stalePolyRes.encoderBackend).toBe('pure-ts-ac1004');
+    expect(stalePolyRes.actualVersion).toBe('AC1015');
+    expect(stalePolyRes.encoderBackend).toBe('pure-ts-ac1015');
 
     // Sol R8 P1: Removing ONE source line (99 expected vs 100 decoded extra entity!) MUST reject returning stale unmodified realAc1024!
     const firstLineIdx2 = parsedReal.doc.entities.findIndex((e) => e.type === 'line');
@@ -647,8 +680,8 @@ describe('Desk2D v4.1 / v5.0 Competitor-Gap Suite (GAP-01 – GAP-15)', () => {
       version: 'AC1024',
       nativeEncoder: async () => realAc1024,
     });
-    expect(extraEntityRes.actualVersion).toBe('AC1004');
-    expect(extraEntityRes.encoderBackend).toBe('pure-ts-ac1004');
+    expect(extraEntityRes.actualVersion).toBe('AC1015');
+    expect(extraEntityRes.encoderBackend).toBe('pure-ts-ac1015');
     expect(extraEntityRes.warnings.some((w) => /count mismatch/i.test(w))).toBe(true);
 
     // Sol R8 P1: Moving a paper-space entity from Layout1 to Layout2 MUST be rejected by per-layout verification!
@@ -684,8 +717,8 @@ describe('Desk2D v4.1 / v5.0 Competitor-Gap Suite (GAP-01 – GAP-15)', () => {
         version: 'AC1024',
         nativeEncoder: async () => realAc1024,
       });
-      expect(wrongSheetRes.actualVersion).toBe('AC1004');
-      expect(wrongSheetRes.encoderBackend).toBe('pure-ts-ac1004');
+      expect(wrongSheetRes.actualVersion).toBe('AC1015');
+      expect(wrongSheetRes.encoderBackend).toBe('pure-ts-ac1015');
       expect(wrongSheetRes.warnings.some((w) => /paper-space layout/i.test(w))).toBe(true);
     } finally {
       spyWrongSheet.mockRestore();
@@ -706,8 +739,8 @@ describe('Desk2D v4.1 / v5.0 Competitor-Gap Suite (GAP-01 – GAP-15)', () => {
       version: 'AC1024',
       nativeEncoder: async () => realAc1024,
     });
-    expect(staleEllRes.actualVersion).toBe('AC1004');
-    expect(staleEllRes.encoderBackend).toBe('pure-ts-ac1004');
+    expect(staleEllRes.actualVersion).toBe('AC1015');
+    expect(staleEllRes.encoderBackend).toBe('pure-ts-ac1015');
 
     // Sol R9 P1-1: Rotating an XLINE 90° around its origin MUST reject returning stale unmodified realAc1024!
     const xlineIdx = parsedReal.doc.entities.findIndex((e) => e.type === 'xline');
@@ -724,8 +757,8 @@ describe('Desk2D v4.1 / v5.0 Competitor-Gap Suite (GAP-01 – GAP-15)', () => {
       version: 'AC1024',
       nativeEncoder: async () => realAc1024,
     });
-    expect(staleXlineRes.actualVersion).toBe('AC1004');
-    expect(staleXlineRes.encoderBackend).toBe('pure-ts-ac1004');
+    expect(staleXlineRes.actualVersion).toBe('AC1015');
+    expect(staleXlineRes.encoderBackend).toBe('pure-ts-ac1015');
 
     // Sol R9 P1-2: Removing an interior entity from a referenced block definition (keeping identical INSERT bboxes!) MUST be caught by block-definition parity!
     const refBlkNames = new Set(
@@ -773,8 +806,8 @@ describe('Desk2D v4.1 / v5.0 Competitor-Gap Suite (GAP-01 – GAP-15)', () => {
         version: 'AC1024',
         nativeEncoder: async () => realAc1024,
       });
-      expect(staleBlkRes.actualVersion).toBe('AC1004');
-      expect(staleBlkRes.encoderBackend).toBe('pure-ts-ac1004');
+      expect(staleBlkRes.actualVersion).toBe('AC1015');
+      expect(staleBlkRes.encoderBackend).toBe('pure-ts-ac1015');
       expect(staleBlkRes.warnings.some((w) => /block/i.test(w))).toBe(true);
     }
 
@@ -787,8 +820,8 @@ describe('Desk2D v4.1 / v5.0 Competitor-Gap Suite (GAP-01 – GAP-15)', () => {
       version: 'AC1032',
       nativeEncoder: async () => fake512,
     });
-    expect(fakeRes.actualVersion).toBe('AC1004');
-    expect(fakeRes.encoderBackend).toBe('pure-ts-ac1004');
+    expect(fakeRes.actualVersion).toBe('AC1015');
+    expect(fakeRes.encoderBackend).toBe('pure-ts-ac1015');
 
     // Native encoder returning truncated (< 64 bytes) buffer must fall back safely!
     const tinyBad = new Uint8Array([0x41, 0x43, 0x31, 0x30, 0x33, 0x32, 0x00, 0x01]);
@@ -796,8 +829,8 @@ describe('Desk2D v4.1 / v5.0 Competitor-Gap Suite (GAP-01 – GAP-15)', () => {
       version: 'AC1032',
       nativeEncoder: async () => tinyBad,
     });
-    expect(truncRes.actualVersion).toBe('AC1004');
-    expect(truncRes.encoderBackend).toBe('pure-ts-ac1004');
+    expect(truncRes.actualVersion).toBe('AC1015');
+    expect(truncRes.encoderBackend).toBe('pure-ts-ac1015');
   });
 
   it('GAP-13: generates Fanuc/LinuxCNC post-processor G-code with G41/G40, G83 peck drilling, and simulates 2D toolpath', () => {
@@ -1695,7 +1728,7 @@ describe('Desk2D v4.1 / v5.0 Competitor-Gap Suite (GAP-01 – GAP-15)', () => {
       version: 'AC1024',
       nativeEncoder: async () => emptyNativeBytes,
     });
-    expect(emptyNativeRes.encoderBackend).toBe('pure-ts-ac1004');
+    expect(emptyNativeRes.encoderBackend).toBe('pure-ts-ac1015');
     expect(emptyNativeRes.warnings.some((w) => /verification|0 model entities/i.test(w))).toBe(true);
 
     // Permanent recoveredWithError regression test (Sol R6 P3)
@@ -1714,8 +1747,8 @@ describe('Desk2D v4.1 / v5.0 Competitor-Gap Suite (GAP-01 – GAP-15)', () => {
         version: 'AC1024',
         nativeEncoder: async () => realAc1024Buf,
       });
-      expect(partialRes.encoderBackend).toBe('pure-ts-ac1004');
-      expect(partialRes.actualVersion).toBe('AC1004');
+      expect(partialRes.encoderBackend).toBe('pure-ts-ac1015');
+      expect(partialRes.actualVersion).toBe('AC1015');
       expect(partialRes.warnings.some((w) => /partially recovered|error 256/i.test(w))).toBe(true);
     } finally {
       spyPartial.mockRestore();

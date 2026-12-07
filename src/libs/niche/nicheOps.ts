@@ -11,6 +11,7 @@ import {
   polygonArea,
   pt,
   rotatePoint,
+  sampleEllipse,
   samplePolyline,
 } from '@geom/index';
 import {
@@ -33,6 +34,7 @@ import {
   mmPerUnit,
   MLineEntity,
   PolylineEntity,
+  sampleSplineEntity,
   TableEntity,
   TextEntity,
   TraceOverlay,
@@ -41,6 +43,7 @@ import {
   WirePinRef,
 } from '@core/index';
 import { exportDocumentToSvg } from '@export/index';
+import { getContourTree, isCamPartCandidate } from '@cam/index';
 
 function csvSafeCell(v: unknown): string {
   let s = String(v ?? '');
@@ -62,6 +65,8 @@ export interface CutListRow {
   grainAngleDeg: number;
   quantity: number;
   areaM2: number;
+  /** Closed contours (cut-outs) found inside this panel; they are listed here, never as separate panels. */
+  holeCount: number;
 }
 
 export interface CutListReport {
@@ -69,35 +74,165 @@ export interface CutListReport {
   totalParts: number;
   totalAreaM2: number;
   csv: string;
+  /** Total cut-outs assigned to panels. */
+  holeCount: number;
+  /** Open outlines (open polylines, lines, arcs, open splines) that could not be measured as panels. */
+  skippedOpenIds: string[];
+  material: string;
+  thicknessMm: number;
+}
+
+export interface CutListOptions {
+  /** Default material for panels without their own cutListMeta.material. */
+  material?: string;
+  /** Default panel thickness in DOCUMENT units for panels without their own cutListMeta.thickness. */
+  thickness?: number;
+}
+
+/** Default cut-list stock: 18 mm (or 3/4") plywood. */
+export function getDefaultCutListStock(units: CadDocument['settings']['units']): { material: string; thickness: number } {
+  const thickness = units === 'in' ? 0.75 : units === 'ft' ? 0.0625 : units === 'cm' ? 1.8 : units === 'm' ? 0.018 : 18;
+  return { material: 'Plywood', thickness };
+}
+
+interface CutContour {
+  ent: CadEntity;
+  ring: Point2D[];
+  area: number;
+  minX: number;
+  minY: number;
+  maxX: number;
+  maxY: number;
+}
+
+function circleRing(cx: number, cy: number, r: number, n = 32): Point2D[] {
+  const out: Point2D[] = [];
+  for (let i = 0; i < n; i++) {
+    const a = (2 * Math.PI * i) / n;
+    out.push(pt(cx + r * Math.cos(a), cy + r * Math.sin(a)));
+  }
+  return out;
+}
+
+function contourOf(e: CadEntity): CutContour | null {
+  let ring: Point2D[] | null = null;
+  // Same rule as the CAM contour tree: closed or touching-ends, 2 bulged vertices (a round disc) count too
+  if (
+    e.type === 'polyline' &&
+    e.vertices.length >= 2 &&
+    (e.closed || Math.hypot(e.vertices[0].x - e.vertices[e.vertices.length - 1].x, e.vertices[0].y - e.vertices[e.vertices.length - 1].y) < 1e-3)
+  )
+    ring = samplePolyline(e.vertices, true);
+  else if (e.type === 'circle' && e.radius > 0) ring = circleRing(e.center.x, e.center.y, e.radius);
+  else if (
+    e.type === 'ellipse' &&
+    (e.startAngle === undefined ||
+      e.endAngle === undefined ||
+      Math.abs(e.endAngle - e.startAngle) < 1e-6 ||
+      Math.abs(Math.abs(e.endAngle - e.startAngle) - Math.PI * 2) < 1e-3)
+  )
+    ring = sampleEllipse(e, 48);
+  else if (e.type === 'spline' && e.closed && e.points.length >= 3) ring = sampleSplineEntity(e, 256);
+  if (!ring || ring.length < 3 || !(Math.abs(polygonArea(ring)) > 0)) return null;
+  const bb = bboxFromPoints(ring);
+  return { ent: e, ring, area: Math.abs(polygonArea(ring)), minX: bb.minX, minY: bb.minY, maxX: bb.maxX, maxY: bb.maxY };
+}
+
+function isOpenOutline(e: CadEntity): boolean {
+  if (e.type === 'line' || e.type === 'arc') return true;
+  if (e.type === 'ellipse') return !contourOf(e);
+  if (e.type === 'polyline') return !e.closed && e.vertices.length >= 2;
+  if (e.type === 'spline') return !e.closed;
+  return false;
 }
 
 /**
  * FR-041: Compute woodworking panel dimensions in the local grain-aligned coordinate frame (OBB)
- * so rotated boards report exact true length (along grain) & width (across grain)!
+ * so rotated boards report exact true length (along grain) & width (across grain).
+ * Closed contours nested inside another closed contour are treated as cut-outs (holes) of that panel,
+ * an island inside a hole is a panel again (even-odd nesting).
  */
 export function generateWoodworkingCutList(
   doc: CadDocument,
   entityIds?: readonly string[],
+  opts: CutListOptions = {},
 ): CutListReport {
   const idSet = entityIds ? new Set(entityIds) : null;
   const toMm =
     doc.settings.units === 'm' ? 1000 : doc.settings.units === 'cm' ? 10 : doc.settings.units === 'in' ? 25.4 : doc.settings.units === 'ft' ? 304.8 : 1;
+  const stock = getDefaultCutListStock(doc.settings.units);
+  const defaultMaterial = (opts.material ?? '').trim() || stock.material;
+  const defaultThickness = opts.thickness !== undefined && Number.isFinite(opts.thickness) && opts.thickness > 0 ? opts.thickness : stock.thickness;
 
+  // Part / hole classification is the CAM contour tree itself (same eligibility, containment and depth as the
+  // kerf step and the G-code), always against the WHOLE drawing, so selecting just a cut-out never lists it as a panel.
+  const tree = getContourTree(doc);
+  const contours: CutContour[] = [];
+  const metaOnly: CadEntity[] = [];
+  const skippedOpenIds: string[] = [];
+  for (const e of doc.entities) {
+    if (tree.has(e.id)) {
+      const c = contourOf(e);
+      contours.push(c ?? { ent: e, ring: [], area: 0, minX: 0, minY: 0, maxX: 0, maxY: 0 });
+      continue;
+    }
+    if (!isCamPartCandidate(doc, e)) continue;
+    if (idSet && !idSet.has(e.id)) continue;
+    if (e.cutListMeta) metaOnly.push(e);
+    else if (isOpenOutline(e)) skippedOpenIds.push(e.id);
+  }
+  const byEntId = new Map(contours.map((c) => [c.ent.id, c]));
+  const depth = new Map<CutContour, number>(contours.map((c) => [c, tree.get(c.ent.id)?.depth ?? 0]));
+  const parent = new Map<CutContour, CutContour | null>(
+    contours.map((c) => [c, byEntId.get(tree.get(c.ent.id)?.parent ?? '') ?? null]),
+  );
+  const holesByPanel = new Map<string, number>();
+  let holeCount = 0;
+  for (const c of contours) {
+    // Holes stay holes even if they carry cut-list fields — naming a cut-out never turns it into a panel
+    if ((depth.get(c) ?? 0) % 2 === 1) {
+      // A hole counts for its panel when that panel is listed (selected or whole drawing)
+      if (idSet && !idSet.has(parent.get(c)?.ent.id ?? '')) continue;
+      const p = parent.get(c);
+      if (p) {
+        holesByPanel.set(p.ent.id, (holesByPanel.get(p.ent.id) ?? 0) + 1);
+        holeCount++;
+      }
+    }
+  }
+  const panelEntities = new Set<CadEntity>([
+    ...contours
+      .filter((c) => (!idSet || idSet.has(c.ent.id)) && (depth.get(c) ?? 0) % 2 === 0)
+      .map((c) => c.ent),
+    ...metaOnly,
+  ]);
+
+  // Every closed panel (polyline, circle, ellipse, closed spline) is measured in the grain frame from its outline
+  const ringByEnt = new Map(contours.filter((c) => c.ring.length >= 3).map((c) => [c.ent, c.ring]));
   const rows: CutListRow[] = [];
   let idx = 1;
   for (const e of doc.entities) {
-    if (idSet && !idSet.has(e.id)) continue;
-    if (!e.cutListMeta && e.type !== 'polyline') continue;
-    if (e.type === 'polyline' && !e.closed && !e.cutListMeta) continue;
-
+    if (!panelEntities.has(e)) continue;
     const meta = e.cutListMeta ?? {};
     const grainDeg = meta.grainAngleDeg ?? 0;
     const grainRad = (grainDeg * Math.PI) / 180;
 
     let lengthMm: number;
     let widthMm: number;
-    if (e.type === 'polyline' && e.vertices.length >= 3) {
-      const pts = samplePolyline(e.vertices, e.closed);
+    const ring = ringByEnt.get(e) ?? (e.type === 'polyline' && e.vertices.length >= 3 ? samplePolyline(e.vertices, e.closed) : null);
+    if (e.type === 'circle') {
+      // Exact: a circle is 2r in every direction (a sampled ring would undersize it at some grain angles)
+      lengthMm = widthMm = 2 * e.radius * toMm;
+    } else if (e.type === 'ellipse' && ringByEnt.has(e)) {
+      // Exact extent of a (rotated) ellipse along / across the grain
+      const half = (dirRad: number) => {
+        const t = dirRad - (e.rotation ?? 0);
+        return Math.hypot(e.rx * Math.cos(t), e.ry * Math.sin(t));
+      };
+      lengthMm = 2 * half(grainRad) * toMm;
+      widthMm = 2 * half(grainRad + Math.PI / 2) * toMm;
+    } else if (ring) {
+      const pts = ring;
       const origin = pt(0, 0);
       // Rotate into grain-aligned local frame (-grainRad) so X = along grain, Y = across grain
       const localPts = pts.map((p) => rotatePoint(p, origin, -grainRad));
@@ -114,28 +249,29 @@ export function generateWoodworkingCutList(
 
     if (lengthMm < 1e-3 && widthMm < 1e-3) continue;
     const qty = Math.max(1, Math.floor(meta.quantity ?? 1));
-    const thicknessMm = Number(((meta.thickness ?? (doc.settings.units === 'in' ? 0.75 : 18)) * (meta.thickness !== undefined ? toMm : (doc.settings.units === 'in' ? 25.4 : 1))).toFixed(2));
+    const thicknessMm = Number(((meta.thickness ?? defaultThickness) * toMm).toFixed(2));
     const length = Number(lengthMm.toFixed(2));
     const width = Number(widthMm.toFixed(2));
     const areaM2 = Number(((length * width * qty) / 1_000_000).toFixed(4));
     rows.push({
       entityId: e.id,
       partName: meta.partName ?? `Panel ${idx++}`,
-      material: meta.material ?? 'Plywood',
+      material: meta.material ?? defaultMaterial,
       thicknessMm,
       length,
       width,
       grainAngleDeg: grainDeg,
       quantity: qty,
       areaM2,
+      holeCount: holesByPanel.get(e.id) ?? 0,
     });
   }
 
-  const header = ['Part', 'Material', 'Thickness (mm)', 'Length Along Grain (mm)', 'Width Across Grain (mm)', 'Grain (deg)', 'Qty', 'Area (m2)'];
+  const header = ['Part', 'Material', 'Thickness (mm)', 'Length Along Grain (mm)', 'Width Across Grain (mm)', 'Grain (deg)', 'Qty', 'Holes', 'Area (m2)'];
   const csvLines = [
     header.join(','),
     ...rows.map((r) =>
-      [r.partName, r.material, r.thicknessMm, r.length, r.width, r.grainAngleDeg, r.quantity, r.areaM2]
+      [r.partName, r.material, r.thicknessMm, r.length, r.width, r.grainAngleDeg, r.quantity, r.holeCount, r.areaM2]
         .map(csvSafeCell)
         .join(','),
     ),
@@ -146,32 +282,46 @@ export function generateWoodworkingCutList(
     totalParts: rows.reduce((s, r) => s + r.quantity, 0),
     totalAreaM2: Number(rows.reduce((s, r) => s + r.areaM2, 0).toFixed(4)),
     csv: csvLines.join('\r\n'),
+    holeCount,
+    skippedOpenIds,
+    material: defaultMaterial,
+    thicknessMm: Number((defaultThickness * toMm).toFixed(2)),
   };
 }
 
 export function cutListToTableEntity(report: CutListReport, doc: CadDocument, position: Point2D): TableEntity {
   const h = doc.settings.textHeight || 10;
+  // Inch drawings get inch columns; metric drawings mm. Decimal point as everywhere else in the app.
+  const inch = doc.settings.units === 'in' || doc.settings.units === 'ft';
+  const lu = inch ? 'in' : 'mm';
+  const dec = inch ? 3 : Math.max(0, Math.min(2, doc.settings.precision ?? 1));
+  const len = (mm: number) => {
+    const v = inch ? mm / 25.4 : mm;
+    return Number(v.toFixed(dec)).toString();
+  };
   const cells: string[][] = [
-    ['Part', 'Material', 'Thk', 'Length', 'Width', 'Grain', 'Qty', 'm²'],
+    ['Part', 'Material', `Thk (${lu})`, `Length (${lu})`, `Width (${lu})`, 'Grain', 'Qty', 'Holes', inch ? 'ft²' : 'm²'],
     ...report.rows.map((r) => [
       r.partName,
       r.material,
-      String(r.thicknessMm),
-      String(r.length),
-      String(r.width),
+      len(r.thicknessMm),
+      len(r.length),
+      len(r.width),
       `${r.grainAngleDeg}°`,
       String(r.quantity),
-      String(r.areaM2),
+      String(r.holeCount),
+      inch ? Number((r.areaM2 * 10.7639).toFixed(2)).toString() : String(r.areaM2),
     ]),
   ];
+  const totalArea = inch ? `${Number((report.totalAreaM2 * 10.7639).toFixed(2))} ft²` : `${report.totalAreaM2} m²`;
   return {
     ...makeBaseProps(doc),
     type: 'table',
-    title: `WOODWORKING CUT LIST (${report.totalParts} pcs, ${report.totalAreaM2} m²)`,
+    title: `Cut list — ${report.material} ${len(report.thicknessMm)} ${lu} · ${report.totalParts} ${report.totalParts === 1 ? 'part' : 'parts'} · ${totalArea}`,
     position: { ...position },
     rows: cells.length,
-    cols: 8,
-    colWidths: [h * 12, h * 10, h * 5, h * 7, h * 7, h * 6, h * 5, h * 7],
+    cols: 9,
+    colWidths: [h * 12, h * 10, h * 6, h * 8, h * 8, h * 6, h * 5, h * 6, h * 7],
     rowHeights: cells.map(() => h * 2),
     cells,
     textHeight: h,

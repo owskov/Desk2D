@@ -2,6 +2,10 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { DEG2RAD, HatchPatternName, RAD2DEG } from '@geom/index';
 import {
   ALL_LINETYPES,
+  applyInsertAttributeValues,
+  syncBlockAttrParamLinks,
+  syncBlockAttributes,
+  syncInsertAttributes,
   AppLanguage,
   CAD_SWATCH_PALETTE,
   CadDocument,
@@ -18,8 +22,11 @@ import {
   sanitizeCustomProperties,
   STANDARD_LINEWEIGHTS,
   normalizeHyperlinkUrl,
+  stretchParamAxis,
 } from '@core/index';
 import { evaluateTableFormulas, exportTableToCsv } from '@scripting/index';
+import { isCamPartCandidate, isContourInsideAnother } from '@cam/index';
+import { AttributeValuesEditor } from './BlockXrefPanels';
 
 /** Commit numeric property edits on blur / Enter / spinner step so typing "125" creates 1 undo entry, not 3! */
 const DraftNumberInput: React.FC<{
@@ -88,9 +95,15 @@ interface PropertiesPanelProps {
   selectedIds: Set<string>;
   uiLang?: AppLanguage;
   onUpdateEntities: (updater: (e: CadEntity) => CadEntity) => void;
+  /** Whole-document change as one undo step (used by ATTSYNC so layout/paper-space copies are synced too). */
+  onUpdateDoc?: (patch: (d: CadDocument) => CadDocument) => void;
+  /** Open Block Attributes › add field for the selected copy (block without any field yet). */
+  onAddBlockField?: () => void;
   onUpdateCustomProperties?: (next: Record<string, string>) => void;
   onSelectIds: (ids: Set<string>) => void;
   onClose: () => void;
+  /** Show the woodworking "Cut list part" fields (CNC / CAM preview group enabled). */
+  showCutListMeta?: boolean;
 }
 
 const HATCH_PATTERNS: HatchPatternName[] = [
@@ -114,9 +127,12 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
   selectedIds,
   uiLang = 'en',
   onUpdateEntities,
+  onUpdateDoc,
+  onAddBlockField,
   onUpdateCustomProperties,
   onSelectIds,
   onClose,
+  showCutListMeta = false,
 }) => {
   const da = uiLang === 'da';
   const [newPropKey, setNewPropKey] = useState('');
@@ -179,6 +195,14 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
     onUpdateEntities((ent) => (selectedIds.has(ent.id) && !isEntityLocked(ent, doc) ? updater(ent) : ent));
   };
 
+  /** Grip value typed here → linked field (e.g. WIDTH) follows, exactly like dragging the grip on the canvas. */
+  const syncLinkedFields = (c: CadEntity) => {
+    if (c.type !== 'insert') return;
+    const blk = doc.blocks[c.blockName];
+    if (!blk?.attrParamLinks?.length) return;
+    c.attributes = syncBlockAttrParamLinks(c, blk, 'paramToAttr').attributes;
+  };
+
   const updateSingle = (fn: (copy: CadEntity) => void) => {
     if (!single || singleLocked) return;
     // Probe mutation first so rejected/no-op values (e.g. Radius <= 0) NEVER push phantom undo entries or dirty the doc!
@@ -192,6 +216,19 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
       return c;
     });
   };
+
+  /** Merge cut-list fields and drop empty ones, so clearing every field removes the metadata entirely. */
+  const setCutMeta = (c: CadEntity, patch: NonNullable<CadEntity['cutListMeta']>) => {
+    const merged: Record<string, unknown> = { ...(c.cutListMeta ?? {}), ...patch };
+    for (const k of Object.keys(merged)) if (merged[k] === undefined) delete merged[k];
+    c.cutListMeta = Object.keys(merged).length > 0 ? (merged as CadEntity['cutListMeta']) : undefined;
+  };
+  // Cut list fields only make sense on a part outline (never on a hole / pocket inside a part)
+  // Holes, sheet frames (DEFPOINTS), kerf toolpaths and non-printing outlines are not cut-list parts
+  const singleIsHole = useMemo(
+    () => (single && showCutListMeta ? !isCamPartCandidate(doc, single) || isContourInsideAnother(doc, single) : false),
+    [doc, single, showCutListMeta],
+  );
 
   const numField = (label: string, val: number, onChange: (n: number) => void, step = 1) => (
     <div className="prop-row" key={label}>
@@ -483,7 +520,7 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
                   />
                 </div>
               )}
-              {single && single.type === 'insert' && doc.blocks[single.blockName]?.dynamicParams && (
+              {single && single.type === 'insert' && (doc.blocks[single.blockName]?.dynamicParams?.length ?? 0) > 0 && (
                 <fieldset disabled={singleLocked} className="prop-section" style={{ marginTop: 6, border: 'none', padding: 0 }}>
                   <div className="prop-section-title">Dynamic Block</div>
                   {doc.blocks[single.blockName].dynamicParams!.map((param) => {
@@ -512,8 +549,8 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
                     if (param.kind === 'stretch') {
                       // Show the real size in drawing units (e.g. "Door Width 900" in a mm drawing), not the raw
                       // block-unit stretch delta: base length (base point -> grip) + stretch, times the insert scale.
-                      const isY = param.axis === 'y';
                       const bp = doc.blocks[single.blockName].basePoint;
+                      const isY = stretchParamAxis(param, bp) === 'y';
                       const baseLen = isY ? param.position.y - bp.y : param.position.x - bp.x;
                       const scale = Math.abs(isY ? single.scaleY : single.scaleX) || 1;
                       const stretch = isY ? (single.dynamicValues?.stretchY ?? 0) : (single.dynamicValues?.stretchX ?? 0);
@@ -531,6 +568,7 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
                                     ...(c.dynamicValues ?? {}),
                                     ...(isY ? { stretchY: next } : { stretchX: next }),
                                   };
+                                  syncLinkedFields(c);
                                 }
                               }),
                             Math.max(1e-6, 5 * scale),
@@ -548,6 +586,7 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
                               updateSingle((c) => {
                                 if (c.type === 'insert') {
                                   c.dynamicValues = { ...(c.dynamicValues ?? {}), extraRotation: v * DEG2RAD };
+                                  syncLinkedFields(c);
                                 }
                               }),
                             15,
@@ -566,6 +605,7 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
                               updateSingle((c) => {
                                 if (c.type === 'insert') {
                                   c.dynamicValues = { ...(c.dynamicValues ?? {}), visibilityState: e.target.value };
+                                  syncLinkedFields(c);
                                 }
                               })
                             }
@@ -581,26 +621,123 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
                   })}
                 </fieldset>
               )}
+              {single && single.type === 'insert' && (doc.blocks[single.blockName]?.attDefs?.length ?? 0) === 0 && onAddBlockField && (
+                <div className="prop-section" style={{ marginTop: 6 }}>
+                  <div className="prop-section-title">Block Attributes</div>
+                  <p className="prop-hint" style={{ margin: '2px 0 4px' }}>
+                    "{single.blockName}" has no fields (e.g. a seat number) yet.
+                  </p>
+                  <button type="button" className="mini-btn" data-testid="props-add-field-btn" disabled={singleLocked} onClick={onAddBlockField}>
+                    + Add Field…
+                  </button>
+                </div>
+              )}
               {single && single.type === 'insert' && (doc.blocks[single.blockName]?.attDefs?.length ?? 0) > 0 && (
                 <fieldset disabled={singleLocked} className="prop-section" style={{ marginTop: 6, border: 'none', padding: 0 }}>
                   <div className="prop-section-title">Block Attributes</div>
-                  {doc.blocks[single.blockName].attDefs!.map((att) => (
-                    <div className="prop-row" key={att.tag}>
-                      <label>{att.tag}</label>
-                      <input
-                        type="text"
-                        disabled={singleLocked}
-                        value={single.attributes?.[att.tag] ?? att.defaultValue}
-                        onChange={(e) =>
-                          updateSingle((c) => {
-                            if (c.type === 'insert') {
-                              c.attributes = { ...(c.attributes ?? {}), [att.tag]: e.target.value };
-                            }
-                          })
-                        }
-                      />
-                    </div>
-                  ))}
+                  <AttributeValuesEditor
+                    doc={doc}
+                    insert={single}
+                    disabled={singleLocked}
+                    onCommit={(attrs) => {
+                      const blk = doc.blocks[single.blockName];
+                      onUpdateEntities((e) =>
+                        e.id === single.id && e.type === 'insert' && !isEntityLocked(e, doc) ? applyInsertAttributeValues(e, blk, attrs) : e,
+                      );
+                    }}
+                    onSyncBlock={(name) => {
+                      const blk = doc.blocks[name];
+                      if (!blk) return;
+                      // Same scope as ATTSYNC / the out-of-date count: model space AND layouts.
+                      if (onUpdateDoc) onUpdateDoc((d) => syncBlockAttributes(d, name));
+                      else onUpdateEntities((e) => (e.type === 'insert' && e.blockName === name ? syncInsertAttributes(e, blk) : e));
+                    }}
+                  />
+                  {onAddBlockField && (
+                    <button type="button" className="mini-btn" data-testid="props-add-another-field-btn" style={{ marginTop: 4 }} onClick={onAddBlockField}>
+                      + Add Field…
+                    </button>
+                  )}
+                </fieldset>
+              )}
+              {single && showCutListMeta && !singleIsHole && ((single.type === 'polyline' && single.closed) ||
+                single.type === 'circle' ||
+                (single.type === 'ellipse' && (single.startAngle === undefined || single.endAngle === undefined || Math.abs(Math.abs(single.endAngle - single.startAngle) - Math.PI * 2) < 1e-3 || Math.abs(single.endAngle - single.startAngle) < 1e-6)) ||
+                (single.type === 'spline' && single.closed) ||
+                single.cutListMeta) && (
+                <fieldset disabled={singleLocked} className="prop-section" data-testid="cutlist-meta" style={{ marginTop: 6, border: 'none', padding: 0 }}>
+                  <div className="prop-section-title" title="Used by CUTLIST (Output › Cut List). Empty fields use the material and thickness you pick when running CUTLIST.">
+                    Cut list part
+                  </div>
+                  <div className="prop-row">
+                    <label>Part name</label>
+                    <input
+                      type="text"
+                      placeholder="Panel 1, 2, …"
+                      value={single.cutListMeta?.partName ?? ''}
+                      onChange={(e) =>
+                        updateSingle((c) => {
+                          const v = e.target.value;
+                          setCutMeta(c, { partName: v.trim() ? v : undefined });
+                        })
+                      }
+                    />
+                  </div>
+                  <div className="prop-row">
+                    <label>Quantity</label>
+                    <DraftNumberInput
+                      value={single.cutListMeta?.quantity ?? 1}
+                      step={1}
+                      disabled={singleLocked}
+                      onCommit={(v) =>
+                        updateSingle((c) => {
+                          const q = Math.max(1, Math.floor(v));
+                          setCutMeta(c, { quantity: q === 1 ? undefined : q });
+                        })
+                      }
+                    />
+                  </div>
+                  <div className="prop-row">
+                    <label title="Direction of the wood grain: 0° = along X, 90° = along Y. Length is measured along the grain.">Grain (°)</label>
+                    <DraftNumberInput
+                      value={single.cutListMeta?.grainAngleDeg ?? 0}
+                      step={90}
+                      disabled={singleLocked}
+                      onCommit={(v) =>
+                        updateSingle((c) => {
+                          const g = ((v % 360) + 360) % 360;
+                          setCutMeta(c, { grainAngleDeg: g === 0 ? undefined : g });
+                        })
+                      }
+                    />
+                  </div>
+                  <div className="prop-row">
+                    <label>Material</label>
+                    <input
+                      type="text"
+                      placeholder="(as chosen in CUTLIST)"
+                      value={single.cutListMeta?.material ?? ''}
+                      onChange={(e) =>
+                        updateSingle((c) => {
+                          const v = e.target.value;
+                          setCutMeta(c, { material: v.trim() ? v : undefined });
+                        })
+                      }
+                    />
+                  </div>
+                  <div className="prop-row">
+                    <label>Thickness ({doc.settings.units})</label>
+                    <DraftNumberInput
+                      value={single.cutListMeta?.thickness ?? 0}
+                      step={doc.settings.units === 'in' ? 0.125 : 1}
+                      disabled={singleLocked}
+                      onCommit={(v) =>
+                        updateSingle((c) => {
+                          setCutMeta(c, { thickness: v > 0 ? v : undefined });
+                        })
+                      }
+                    />
+                  </div>
                 </fieldset>
               )}
               {single && (
