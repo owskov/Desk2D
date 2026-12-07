@@ -295,6 +295,7 @@ export function baseBatchReportRow<R>(item: BatchItem<R>): Record<string, string
     file: item.relPath ?? item.fileName,
     status: item.status,
     included: item.include ? 'yes' : 'no',
+    reviewed: item.reviewed ? 'yes' : 'no',
     savedAs: item.savedAs ?? '',
     warnings: item.warnings.join(' | '),
     error: item.error ?? '',

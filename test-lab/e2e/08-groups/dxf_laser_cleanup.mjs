@@ -288,6 +288,12 @@ export default {
         await page.locator('[data-testid="bfs-confirm-close"]').waitFor({ timeout: 3000 });
         await page.locator('[data-testid="bfs-confirm-close"] button', { hasText: 'Keep working' }).click();
         assert(await studio.isVisible(), 'Keep working leaves the studio open');
+        // A second Esc on the question never discards — it means "keep working".
+        await page.keyboard.press('Escape');
+        await page.locator('[data-testid="bfs-confirm-close"]').waitFor({ timeout: 3000 });
+        await page.keyboard.press('Escape');
+        await page.locator('[data-testid="bfs-confirm-close"]').waitFor({ state: 'detached', timeout: 3000 });
+        assert(await studio.isVisible(), 'Esc on the unsaved-work question keeps the studio (no silent discard)');
         await page.keyboard.press('Escape');
         await page.locator('[data-testid="bfs-confirm-discard"]').click();
         await studio.waitFor({ state: 'detached', timeout: 3000 });

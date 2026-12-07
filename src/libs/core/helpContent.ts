@@ -449,6 +449,7 @@ export const HELP_ARTICLES: readonly HelpArticle[] = [
     ],
     tips: [
       'Rules marked ◆ use geometry heuristics (frame detection, countersink, thread ¾-arc, bend lines, centre marks) — check the after-preview and use Exceptions if one is wrong.',
+      'Unsure cases (e.g. countersink rings on a plate without other features, dashed closed shapes) mark the file “Check”. The Conservative profile switches all geometry guessing off and only uses layer/block names, object types and linetypes.',
       'Kept cut geometry is never moved or scaled; loose segments are only joined when their end points are closer than the join tolerance (default 0.001 mm).',
       'If a file ends with “No cut geometry left”, add its part layer to Keep layers or switch the matching rule off for that file.',
     ],

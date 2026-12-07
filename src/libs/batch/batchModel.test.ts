@@ -77,7 +77,7 @@ describe('batchModel', () => {
     expect(s).toMatchObject({ total: 2, ready: 1, error: 1, saveable: 1, reviewed: 1 });
     const csv = buildBatchCsv([{ ...baseBatchReportRow(a), removedText: 3 }, baseBatchReportRow(b)]);
     const lines = csv.trim().split('\r\n');
-    expect(lines[0]).toBe('file,status,included,savedAs,warnings,error,note,overrides,removedText');
+    expect(lines[0]).toBe('file,status,included,reviewed,savedAs,warnings,error,note,overrides,removedText');
     expect(lines[1].startsWith("'=cmd.dxf,ready,yes")).toBe(true);
     expect(lines[1]).toContain('"has, comma ""quote"""');
     expect(lines[1].endsWith(',3')).toBe(true);

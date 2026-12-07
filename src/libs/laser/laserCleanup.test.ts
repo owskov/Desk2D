@@ -401,12 +401,15 @@ describe('heuristics never delete real cut geometry', () => {
     expect(res.counts.construction).toBe(1);
   });
 
-  it('the conservative profile skips geometry guessing', () => {
+  it('the conservative profile skips geometry guessing but still uses linetypes', () => {
     const { dxf } = makeSheetMetalDrawing({ frame: 'geometry' });
     const p = sanitizeLaserProfile({ id: 'names-only', name: 'x', useGeometry: false })!;
     const { res } = clean(dxf, p);
     expect(res.counts.thread + res.counts.countersink + res.counts.titleblock).toBe(0);
-    expect(res.counts.bend).toBe(1); // only the BUKKELINJER layer, not the dashed line on layer 0
+    // BUKKELINJER layer + the DASHED line on layer 0 (linetype, no edge-to-edge test needed)
+    expect(res.counts.bend).toBe(2);
+    // CENTER layer line is removed; the centre-mark cross (solid, geometry rule) stays
+    expect(res.counts.centerline).toBe(1);
     expect(res.notes.some((n) => n.includes('Geometry rules are off'))).toBe(true);
   });
 });
@@ -459,5 +462,198 @@ describe('joining, overlaps and output details', () => {
       expect(back.layers.find((l) => l.name === '0')?.color.toLowerCase(), format).toBe(aciToHex(1).toLowerCase());
       expect(new Set(back.entities.map((e) => e.layer)), format).toEqual(new Set(['0']));
     }
+  });
+});
+
+describe('council round 2 regressions', () => {
+  const rect = (x0: number, y0: number, x1: number, y1: number, layer = '0') => ({
+    t: 'LWPOLYLINE', layer, closed: true, pts: [[x0, y0], [x1, y0], [x1, y1], [x0, y1]],
+  });
+
+  it('apply keeps an untouched block reference without duplicating its geometry', () => {
+    const dxf = buildDxf({
+      blocks: [{ name: 'BRACKET', entities: [rect(0, 0, 50, 20), { t: 'CIRCLE', layer: '0', c: [10, 10], r: 3 }] }],
+      entities: [{ t: 'INSERT', name: 'BRACKET', layer: '0', p: [0, 0] }, { t: 'TEXT', layer: '0', p: [0, 30], text: 'NOTE' }],
+    });
+    const { doc, res } = clean(dxf);
+    const next = applyLaserCleanupToDocument(doc, res);
+    expect(next.entities.map((e) => e.type)).toEqual(['insert']);
+  });
+
+  it('finds duplicates of closed polylines drawn from another start point / direction, and polyline circles', () => {
+    const dxf = buildDxf({
+      entities: [
+        { t: 'LWPOLYLINE', layer: '0', closed: true, pts: [[0, 0], [10, 0], [10, 10], [0, 10]] },
+        { t: 'LWPOLYLINE', layer: '0', closed: true, pts: [[10, 10], [10, 0], [0, 0], [0, 10]] },
+        { t: 'LWPOLYLINE', layer: '0', closed: true, pts: [[25, 5, 1], [35, 5, 1]] },
+        { t: 'LWPOLYLINE', layer: '0', closed: true, pts: [[35, 5, 1], [25, 5, 1]] },
+        { t: 'CIRCLE', layer: '0', c: [30, 5], r: 5 },
+      ],
+    });
+    const { res } = clean(dxf);
+    expect(res.counts.duplicates).toBe(3);
+    expect(res.kept).toHaveLength(2);
+  });
+
+  it('a front plate with a window and joined bottom lines but no title text is not a frame', () => {
+    const dxf = buildDxf({
+      entities: [
+        rect(0, 0, 420, 297),
+        rect(20, 10, 410, 287),
+        { t: 'LINE', layer: '0', a: [230, 10], b: [230, 50] },
+        { t: 'LINE', layer: '0', a: [230, 50], b: [410, 50] },
+        { t: 'LINE', layer: '0', a: [320, 10], b: [320, 50] },
+      ],
+    });
+    expect(clean(dxf).res.counts.titleblock).toBe(0);
+  });
+
+  it('countersink needs a closed part outline and exactly hole + ring', () => {
+    const dxf = buildDxf({
+      entities: [
+        // open U-shape: no material can be inferred
+        { t: 'LWPOLYLINE', layer: '0', closed: false, pts: [[0, 100], [0, 0], [100, 0], [100, 100]] },
+        { t: 'CIRCLE', layer: '0', c: [50, 50], r: 10 },
+        { t: 'CIRCLE', layer: '0', c: [50, 50], r: 5 },
+        // plate with a Ø50 hole and a washer Ø40/Ø20 cut inside it
+        rect(200, 0, 400, 100),
+        { t: 'CIRCLE', layer: '0', c: [300, 50], r: 25 },
+        { t: 'CIRCLE', layer: '0', c: [300, 50], r: 20 },
+        { t: 'CIRCLE', layer: '0', c: [300, 50], r: 10 },
+      ],
+    });
+    expect(clean(dxf).res.counts.countersink).toBe(0);
+  });
+
+  it('flags countersink rings on a plate without other features (could be washers on a sheet)', () => {
+    const dxf = buildDxf({
+      entities: [rect(0, 0, 200, 100), { t: 'CIRCLE', layer: '0', c: [50, 50], r: 10 }, { t: 'CIRCLE', layer: '0', c: [50, 50], r: 5.25 }],
+    });
+    const { res } = clean(dxf);
+    expect(res.counts.countersink).toBe(1);
+    expect(res.warnings.some((w) => w.includes('washers'))).toBe(true);
+    // The synthetic part with slot/holes is confident → no such warning.
+    expect(clean(makeSheetMetalDrawing({ frame: 'none' }).dxf).res.warnings).toEqual([]);
+  });
+
+  it('a large join tolerance never turns small holes or chamfers into debris/duplicates', () => {
+    const dxf = buildDxf({
+      entities: [
+        { t: 'LINE', layer: '0', a: [0, 0], b: [50, 0] },
+        { t: 'LINE', layer: '0', a: [50, 0], b: [50.5, 0.5] },
+        { t: 'LINE', layer: '0', a: [50.5, 0.5], b: [50.5, 30] },
+        { t: 'LINE', layer: '0', a: [50.5, 30], b: [0, 30] },
+        { t: 'LINE', layer: '0', a: [0, 30], b: [0, 0] },
+        { t: 'CIRCLE', layer: '0', c: [10, 10], r: 0.9 },
+        { t: 'CIRCLE', layer: '0', c: [10, 10.5], r: 0.9 },
+      ],
+    });
+    const p = getDefaultLaserProfile();
+    p.joinToleranceMm = 1;
+    const { res } = clean(dxf, p);
+    expect(res.counts.tiny + res.counts.duplicates).toBe(0);
+    expect(circlesOf(res.kept)).toHaveLength(2);
+  });
+
+  it('keep layers still count as reference outlines for the heuristics', () => {
+    const dxf = buildDxf({
+      layers: [{ name: 'KONTUR', color: 7 }],
+      entities: [
+        rect(0, 0, 200, 100, 'KONTUR'),
+        { t: 'CIRCLE', layer: 'KONTUR', c: [60, 50], r: 30 },
+        // washer cut from the scrap of the Ø60 cut-out, on layer 0
+        { t: 'CIRCLE', layer: '0', c: [60, 50], r: 20 },
+        { t: 'CIRCLE', layer: '0', c: [60, 50], r: 10 },
+        // lug: arc on layer 0 joined to KONTUR lines
+        { t: 'ARC', layer: '0', c: [300, 0], r: 10, s: 0, e: 270 },
+        { t: 'LINE', layer: 'KONTUR', a: [310, 0], b: [330, 0] },
+        { t: 'LINE', layer: 'KONTUR', a: [330, 0], b: [330, -10] },
+        { t: 'LINE', layer: 'KONTUR', a: [330, -10], b: [300, -10] },
+        { t: 'CIRCLE', layer: '0', c: [300, 0], r: 7 },
+      ],
+    });
+    const p = getDefaultLaserProfile();
+    p.keepLayers = 'KONTUR';
+    const { res } = clean(dxf, p);
+    expect(res.counts.countersink + res.counts.thread).toBe(0);
+  });
+
+  it('keeps texts in R12 when the text rule is off, and R2000 has no paper space', () => {
+    const dxf = buildDxf({ entities: [rect(0, 0, 50, 20), { t: 'TEXT', layer: '0', p: [5, 5], h: 3, text: 'P-001' }] });
+    const { res } = clean(dxf, getDefaultLaserProfile(), { text: false });
+    expect(res.warnings).toEqual([]);
+    const r12 = writeLaserDxf(res, { format: 'R12', layerName: 'CUT', colorAci: 7 }).text;
+    expect(parseDxf(r12, 'o.dxf').entities.some((e) => e.type === 'text')).toBe(true);
+    const r2000 = writeLaserDxf(res, { format: 'R2000', layerName: 'CUT', colorAci: 7 }).text;
+    expect(r2000).not.toMatch(/VIEWPORT|FREE2DCAD_LAYOUTS/);
+  });
+
+  it('with joining off nothing is closed or moved', () => {
+    const dxf = buildDxf({ entities: [{ t: 'LWPOLYLINE', layer: '0', closed: false, pts: [[0, 0], [10, 0], [10, 10], [0.0008, 0]] }] });
+    const p = getDefaultLaserProfile();
+    p.joinContours = false;
+    const { res } = clean(dxf, p);
+    expect(res.openContours).toBe(1);
+    expect(res.closedContours).toBe(0);
+  });
+
+  it('a stub drawn first does not decide how the loop is traversed', () => {
+    const dxf = buildDxf({
+      entities: [
+        { t: 'LINE', layer: '0', a: [-5, -5], b: [0, 0] },
+        { t: 'LINE', layer: '0', a: [0, 0], b: [10, 0] },
+        { t: 'LINE', layer: '0', a: [10, 0], b: [10, 10] },
+        { t: 'LINE', layer: '0', a: [10, 10], b: [0, 10] },
+        { t: 'LINE', layer: '0', a: [0, 10], b: [0, 0] },
+      ],
+    });
+    const { res } = clean(dxf);
+    expect(res.closedContours).toBe(1);
+    expect(res.openContours).toBe(1);
+  });
+
+  it('a block reference on a switched-off layer hides its children', () => {
+    const dxf = buildDxf({
+      layers: [{ name: 'OFF', color: -7 }, { name: 'CUT', color: 7 }],
+      blocks: [
+        { name: 'HOLE', entities: [{ t: 'CIRCLE', layer: 'CUT', c: [0, 0], r: 5 }] },
+        { name: 'PART', entities: [rect(0, 0, 50, 50, 'CUT'), { t: 'INSERT', name: 'HOLE', layer: 'OFF', p: [25, 25] }] },
+      ],
+      entities: [{ t: 'INSERT', name: 'PART', layer: '0', p: [0, 0] }],
+    });
+    const { res } = clean(dxf);
+    expect(circlesOf(res.kept)).toHaveLength(0);
+    expect(res.counts.construction).toBe(1);
+  });
+
+  it('warns when curves in a non-uniformly scaled block had to be approximated', () => {
+    const dxf = buildDxf({
+      blocks: [{ name: 'RND', entities: [{ t: 'CIRCLE', layer: '0', c: [0, 0], r: 5 }] }],
+      entities: [{ t: 'INSERT', name: 'RND', layer: '0', p: [0, 0], scale: 1 }],
+    }).replace(/ 41\n1\n 42\n1/, ' 41\n2\n 42\n1');
+    const { res } = clean(dxf.replace('41\n1\n42\n1', '41\n2\n42\n1'));
+    expect(res.warnings.some((w) => w.includes('non-uniformly scaled'))).toBe(true);
+  });
+
+  it('never writes numbers in exponent notation', () => {
+    const dxf = buildDxf({ entities: [{ t: 'ARC', layer: '0', c: [0, 0], r: 5, s: 90, e: 270 }, { t: 'LINE', layer: '0', a: [0, 5], b: [0, -5] }] });
+    const { res } = clean(dxf);
+    const { text } = writeLaserDxf(res, { format: 'R12', layerName: 'CUT', colorAci: 7 });
+    expect(text).not.toMatch(/\d[eE][-+]?\d/);
+  });
+
+  it('cut words win and block names must match as a whole', () => {
+    expect(classifyCadName('CUT_DIMENSIONED_COMPONENT')).toBeNull();
+    expect(classifyCadName('KONTUR_TEKST')).toBeNull();
+    for (const n of ['BOM_ARM', 'TITLE_PLATE', 'DIM_PLATE', 'ConstructionPlate']) expect(classifyCadName(n, true), n).toBeNull();
+    expect(classifyCadName('TITLEBLOCK', true)).toBe('titleblock');
+    expect(classifyCadName('A3_RAMME', true)).toBe('titleblock');
+  });
+
+  it('a short slit through the centre of a large disc is not a centre mark', () => {
+    const dxf = buildDxf({
+      entities: [{ t: 'CIRCLE', layer: '0', c: [0, 0], r: 100 }, { t: 'LINE', layer: '0', a: [-10, 0], b: [10, 0] }],
+    });
+    expect(clean(dxf).res.counts.centerline).toBe(0);
   });
 });

@@ -5487,4 +5487,6 @@ html, body, #root {
 .laser-legend { display: flex; flex-wrap: wrap; gap: 4px 10px; color: var(--text-muted); font-size: 11px; }
 .laser-legend-item { display: inline-flex; align-items: center; gap: 4px; }
 .laser-swatch { width: 10px; height: 3px; border-radius: 1px; display: inline-block; }
+.laser-thumb { display: inline-block; width: 64px; height: 30px; vertical-align: middle; }
+.laser-thumb svg { width: 100%; height: 100%; display: block; }
 .laser-notes { margin: 2px 0 0; padding-left: 0; list-style: none; color: var(--text-muted); font-size: 11.5px; }

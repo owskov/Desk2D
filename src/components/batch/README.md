@@ -16,7 +16,7 @@ engrave filename/text, …). Do **not** build a second list/preview/save UI — 
   (All / To check / Errors / Not reviewed / With note / Excluded).
 - Keyboard: ↑/↓, PgUp/PgDn browse from anywhere in the studio (outside text fields); in the list also
   Home/End, Space include/exclude, Enter edits the note (↑/↓ keep editing notes row by row), Del removes;
-  Esc closes (asks first when results are unsaved). Focus moves to the list after files are added.
+  Esc closes (asks first when results are unsaved; Esc on that question = keep working). Focus moves to the list after files are added.
 - **Reviewed**: a row counts as reviewed only when the user opens it (click, keys, Prev/Next) — never by
   auto-selection. Re-processing (rules/exceptions changed) clears the mark. The footer shows how many
   saveable files were not reviewed.
@@ -45,9 +45,9 @@ const op: BatchOperation<MyResult> = {
   columns: [{ id: 'text', header: 'Text', value: (it) => it.result?.text ?? '' }],
   renderPreview: (item, side) => <svg …/>,              // 'before' | 'after', same viewBox for both
   renderDetails: (item) => <div>…</div>,                // optional
-  buildOutput: (item) => ({ fileName: item.fileName, bytes, mimeType: 'application/dxf' }), // null = not saved
+  buildOutput: async (item) => ({ fileName: item.fileName, bytes, mimeType: 'application/dxf' }), // sync or async; null = not saved
   canSave: (item) => Boolean(item.result?.hasOutput),   // optional: excluded from "Save N" when false
-  reprocessOnNoteChange: true,                          // optional: note feeds the output (debounced 400 ms)
+  reprocessOnNoteChange: true,                          // optional: note feeds the output (debounced 400 ms; Save waits)
   onRemoveItems: (ids) => ids.forEach((id) => cache.delete(id)), // optional: drop per-item caches
   itemVerb: 'engraved',                                 // optional: "3 engraved file(s) are not saved yet"
   reportFields: (item) => ({ engraved: item.result?.text ?? '' }),  // optional
@@ -60,7 +60,8 @@ const op: BatchOperation<MyResult> = {
 `buildOutput` may return any file name — the studio replaces it with the user's naming choice
 (`buildBatchOutputFileName` + `uniquifyBatchFileNames`). Keep `process` pure and fast (it runs one file at a
 time and yields to the UI between files). Do not cache failed reads in `process` — "Retry failed files"
-re-queues errors and expects a fresh attempt. All additions after the first commit are optional fields, so
+re-queues errors and expects a fresh attempt. Save builds one snapshot (files, names, report, edit revision); the
+folder overwrite prompt writes exactly that snapshot. The report has a `reviewed` column and the JSON summary honours `canSave`. All additions after the first commit are optional fields, so
 existing operations keep compiling.
 
 ## Test ids (for Suite 08)

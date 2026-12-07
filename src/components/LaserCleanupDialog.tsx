@@ -13,6 +13,7 @@ import {
   applyLaserCleanupToDocument,
   cleanDocumentForLaser,
   cloneLaserProfile,
+  laserWritable,
   getDefaultLaserProfile,
   sanitizeLaserProfile,
   summarizeLaserCounts,
@@ -263,6 +264,19 @@ export function LaserCleanupDialog(props: LaserCleanupDialogProps): React.ReactE
       },
     });
     return [
+      {
+        id: 'thumb',
+        header: 'After',
+        title: 'Cleaned result (zoomed to the part)',
+        align: 'center',
+        value: () => null,
+        render: (it) =>
+          it.result ? (
+            <span className="laser-thumb" aria-hidden="true">
+              <LaserPreviewSvg result={it.result.res} side="after" fit="part" />
+            </span>
+          ) : null,
+      },
       c('kept', 'Cut', 'Cut objects kept (after joining)', (r) => r.kept.length),
       c('removed', 'Removed', 'Total objects removed', (r) => r.removedTotal),
       OPEN_COLUMN,
@@ -295,7 +309,8 @@ export function LaserCleanupDialog(props: LaserCleanupDialogProps): React.ReactE
       process,
       columns,
       itemVerb: 'cleaned',
-      canSave: (item) => Boolean(item.result && item.result.res.kept.length > 0),
+      // Only when the chosen DXF version can hold at least one kept object.
+      canSave: (item) => Boolean(item.result && item.result.res.kept.some((e) => laserWritable(e, profileRef.current.output.format))),
       onRemoveItems: (ids) => {
         for (const id of ids) parsedCache.current.delete(id);
       },
@@ -325,12 +340,18 @@ export function LaserCleanupDialog(props: LaserCleanupDialogProps): React.ReactE
                   Fit part
                 </button>
               </span>
-              {(['keep', ...LASER_RULES.map((x) => x.id)] as Array<LaserCategory | 'keep'>)
+              {(['keep', ...LASER_RULES.map((x) => x.id), 'custom', 'unsupported'] as Array<LaserCategory | 'keep'>)
                 .filter((cat) => cat === 'keep' || r.counts[cat as LaserCategory] > 0)
                 .map((cat) => (
                   <span key={cat} className="laser-legend-item">
                     <span className="laser-swatch" style={{ background: CAT_COLORS[cat] }} />
-                    {cat === 'keep' ? 'cut' : LASER_RULES.find((x) => x.id === cat)?.label}
+                    {cat === 'keep'
+                      ? 'cut'
+                      : cat === 'custom'
+                        ? 'your layer/colour rules'
+                        : cat === 'unsupported'
+                          ? 'unsupported'
+                          : LASER_RULES.find((x) => x.id === cat)?.label}
                   </span>
                 ))}
             </div>
