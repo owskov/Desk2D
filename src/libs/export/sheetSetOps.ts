@@ -168,20 +168,21 @@ export function refreshSheetSetDocument(
   return project;
 }
 
+/** Content fingerprint of a drawing (sheets, geometry, layers), normalised through the project reader. */
+function drawingContentKey(doc: CadDocument): string {
+  const n = deserializeProject(JSON.stringify(doc), doc.name);
+  return JSON.stringify([n.layouts, n.entities, n.layers]);
+}
+
 /**
- * How the open drawing relates to a loaded set: 'absent' (not in the set), 'older' (the open file
- * lacks sheets the set uses, or is dated before the saved copy — e.g. an older .f2d with the same
- * name), or 'live' (same or newer version, safe to keep in sync).
+ * How the open drawing relates to a loaded set: 'absent' (not in the set), 'same' (its content equals
+ * the copy saved in the set, so it is safe to keep in sync), or 'differs' (an older or newer version —
+ * which one cannot be told reliably, so the set keeps its saved copy until the user chooses).
  */
-export function openDrawingMatch(project: SheetSetProject, fileName: string, doc: CadDocument): 'live' | 'older' | 'absent' {
-  const mine = project.sheets.filter((s) => s.fileName === fileName && s.doc.id === doc.id);
-  if (mine.length === 0) return 'absent';
-  const ids = new Set(doc.layouts.map((l) => l.id));
-  if (mine.some((s) => !ids.has(s.layoutId))) return 'older';
-  const saved = Date.parse(mine[0].doc.modifiedAt);
-  const open = Date.parse(doc.modifiedAt);
-  if (Number.isFinite(saved) && Number.isFinite(open) && open < saved) return 'older';
-  return 'live';
+export function openDrawingMatch(project: SheetSetProject, fileName: string, doc: CadDocument): 'same' | 'differs' | 'absent' {
+  const mine = project.sheets.find((s) => s.fileName === fileName && s.doc.id === doc.id);
+  if (!mine) return 'absent';
+  return drawingContentKey(mine.doc) === drawingContentKey(doc) ? 'same' : 'differs';
 }
 
 /**
@@ -189,10 +190,12 @@ export function openDrawingMatch(project: SheetSetProject, fileName: string, doc
  * entries are re-attached to the live document so later edits keep reaching the set. A set that does
  * not contain the open drawing is returned unchanged (the drawing is not added behind the user's back).
  * The saved snapshot is the baseline, so sheets the user removed from the set stay removed and only
- * sheets added to the drawing since the save are appended.
+ * sheets added to the drawing since the save are appended. A differing drawing is only attached when
+ * the user explicitly chose it (`useOpenDrawing`).
  */
-export function attachOpenDrawing(project: SheetSetProject, fileName: string, doc: CadDocument): SheetSetProject {
-  if (openDrawingMatch(project, fileName, doc) !== 'live') return project;
+export function attachOpenDrawing(project: SheetSetProject, fileName: string, doc: CadDocument, useOpenDrawing = false): SheetSetProject {
+  const match = openDrawingMatch(project, fileName, doc);
+  if (match === 'absent' || (match === 'differs' && !useOpenDrawing)) return project;
   const matches = (s: SheetSetEntry) => s.fileName === fileName && s.doc.id === doc.id;
   const first = project.sheets.find(matches)!;
   const snapshot = first.doc;

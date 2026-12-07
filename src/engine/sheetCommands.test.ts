@@ -484,7 +484,7 @@ describe('Council R4 — Sheet Set load and rename', () => {
     expect(loaded.sheets.map((s) => s.layoutName)).toEqual(['A3 Plan', 'A3 Facade']);
     expect(loaded.sheets.every((s) => s.doc === live)).toBe(true);
     const grown: CadDocument = { ...live, layouts: [...live.layouts, { ...d.layouts[1], id: 'new', name: 'A3 Snit', viewports: [vp('v4')] }] };
-    const again = attachOpenDrawing(parseSheetSet(saved), 'Plan.f2d', grown);
+    const again = attachOpenDrawing(parseSheetSet(saved), 'Plan.f2d', grown, true);
     expect(again.sheets.map((s) => s.layoutName)).toEqual(['A3 Plan', 'A3 Facade', 'A3 Snit']);
   });
 
@@ -500,13 +500,25 @@ describe('Council R4 — Sheet Set load and rename', () => {
     const saved = serializeSheetSet(createSheetSetProject('Projekt', [{ fileName: 'Plan.f2d', doc: newer }]));
     const older: CadDocument = { ...d, layouts: [{ ...d.layouts[0], name: 'A3 Plan', viewports: [vp('v1')] }] };
     const loadedSet = parseSheetSet(saved);
-    expect(openDrawingMatch(loadedSet, 'Plan.f2d', older)).toBe('older');
+    expect(openDrawingMatch(loadedSet, 'Plan.f2d', older)).toBe('differs');
     const loaded = attachOpenDrawing(loadedSet, 'Plan.f2d', older);
     expect(loaded.sheets.map((s) => s.layoutName)).toEqual(['A3 Plan', 'A3 Detalje']);
     expect(loaded.sheets.every((s) => s.doc !== older)).toBe(true);
-    const datedOlder: CadDocument = { ...newer, modifiedAt: '2000-01-01T00:00:00.000Z' };
-    expect(openDrawingMatch(parseSheetSet(saved), 'Plan.f2d', datedOlder)).toBe('older');
-    expect(openDrawingMatch(parseSheetSet(saved), 'Plan.f2d', newer)).toBe('live');
+    expect(openDrawingMatch(parseSheetSet(saved), 'Plan.f2d', newer)).toBe('same');
+  });
+
+  it('R7: an older drawing whose sheet was only re-oriented (same sheets, any timestamp) never overwrites the set', () => {
+    const d = createBlankDocument('Plan', 'mm');
+    const savedVersion: CadDocument = { ...d, layouts: [{ ...d.layouts[0], name: 'A3 Plan', orientation: 'portrait', viewports: [vp('v1')] }] };
+    const saved = serializeSheetSet(createSheetSetProject('Projekt', [{ fileName: 'Plan.f2d', doc: savedVersion }]));
+    const olderFile: CadDocument = { ...savedVersion, layouts: [{ ...savedVersion.layouts[0], orientation: 'landscape' }], modifiedAt: '2099-01-01T00:00:00.000Z' };
+    const set = parseSheetSet(saved);
+    expect(openDrawingMatch(set, 'Plan.f2d', olderFile)).toBe('differs');
+    const kept = attachOpenDrawing(set, 'Plan.f2d', olderFile);
+    expect(kept.sheets[0].doc.layouts[0].orientation).toBe('portrait');
+    // Only an explicit choice replaces the saved copy.
+    const chosen = attachOpenDrawing(parseSheetSet(saved), 'Plan.f2d', olderFile, true);
+    expect(chosen.sheets[0].doc).toBe(olderFile);
   });
 
   it('a loaded .f2dst without the open drawing is left as it is', () => {

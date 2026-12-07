@@ -30,6 +30,51 @@ import { DecimalInput } from './DecimalInput';
 
 export type SheetsSection = 'sheets' | 'page' | 'publish';
 
+/**
+ * Text field that edits a draft and commits once on blur, Enter, Esc or when the dialog closes
+ * (one undo step, marks the drawing as changed) — typing never gets lost.
+ */
+const CommitTextInput: React.FC<{ value: string; onCommit: (v: string) => void; placeholder?: string }> = ({ value, onCommit, placeholder }) => {
+  const [draft, setDraft] = useState(value);
+  const focused = React.useRef(false);
+  const latest = React.useRef({ draft, value, onCommit });
+  latest.current = { draft, value, onCommit };
+  useEffect(() => {
+    if (!focused.current) setDraft(value);
+  }, [value]);
+  const commit = () => {
+    const { draft: d, value: v, onCommit: c } = latest.current;
+    if (d !== v) c(d);
+  };
+  // Closing the dialog while the field still has focus (Esc / ✕) keeps what was typed.
+  useEffect(() => () => {
+    if (focused.current) commit();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  return (
+    <input
+      type="text"
+      value={draft}
+      placeholder={placeholder}
+      onFocus={() => (focused.current = true)}
+      onChange={(e) => setDraft(e.target.value)}
+      onBlur={() => {
+        focused.current = false;
+        commit();
+      }}
+      onKeyDown={(e) => {
+        if (e.key === 'Enter') {
+          e.preventDefault();
+          commit();
+        } else if (e.key === 'Escape') {
+          focused.current = false;
+          commit();
+        }
+      }}
+    />
+  );
+};
+
 export function resolveSheetsSection(initialTab?: string): SheetsSection {
   return initialTab === 'page' || initialTab === 'publish' ? initialTab : 'sheets';
 }
@@ -97,6 +142,7 @@ export const SheetsDialog: React.FC<SheetsDialogProps> = ({
   );
   const [publishIds, setPublishIds] = useState<Set<string>>(defaultSelection);
   const prevDefaultRef = React.useRef(defaultSelection);
+  const userTouchedRef = React.useRef(new Set<string>());
   useEffect(() => {
     // Only sheets whose default changed are (un)ticked; the user's own choices stay.
     const before = prevDefaultRef.current;
@@ -104,8 +150,9 @@ export const SheetsDialog: React.FC<SheetsDialogProps> = ({
     if (before === defaultSelection) return;
     setPublishIds((prev) => {
       const next = new Set(prev);
-      for (const id of defaultSelection) if (!before.has(id)) next.add(id);
-      for (const id of before) if (!defaultSelection.has(id)) next.delete(id);
+      const touched = userTouchedRef.current;
+      for (const id of defaultSelection) if (!before.has(id) && !touched.has(id)) next.add(id);
+      for (const id of before) if (!defaultSelection.has(id) && !touched.has(id)) next.delete(id);
       for (const id of next) if (!publishDoc.layouts.some((l) => l.id === id)) next.delete(id);
       return next;
     });
@@ -530,24 +577,24 @@ export const SheetsDialog: React.FC<SheetsDialogProps> = ({
             <span />
             <label>
               {t('Title', 'Titel')}
-              <input
-                type="text"
+              <CommitTextInput
+                key={`title-${activeLayout.id}`}
                 placeholder={resolveSheetTitle(activeLayout, doc.name)}
                 value={isPristineDefaultLayout(activeLayout) || activeLayout.title === 'UNTITLED DRAWING' ? '' : activeLayout.title}
-                onChange={(e) => updateLayout(activeLayout.id, (l) => ({ ...l, title: e.target.value }), false)}
+                onCommit={(v) => updateLayout(activeLayout.id, (l) => ({ ...l, title: v }))}
               />
             </label>
             <label>
               {t('Drawing no.', 'Tegningsnr.')}
-              <input type="text" value={activeLayout.drawingNumber} onChange={(e) => updateLayout(activeLayout.id, (l) => ({ ...l, drawingNumber: e.target.value }), false)} />
+              <CommitTextInput key={`drawingNumber-${activeLayout.id}`} value={activeLayout.drawingNumber} onCommit={(v) => updateLayout(activeLayout.id, (l) => ({ ...l, drawingNumber: v }))} />
             </label>
             <label>
               {t('Revision', 'Revision')}
-              <input type="text" value={activeLayout.revision} onChange={(e) => updateLayout(activeLayout.id, (l) => ({ ...l, revision: e.target.value }), false)} />
+              <CommitTextInput key={`revision-${activeLayout.id}`} value={activeLayout.revision} onCommit={(v) => updateLayout(activeLayout.id, (l) => ({ ...l, revision: v }))} />
             </label>
             <label>
               {t('Drawn by', 'Tegnet af')}
-              <input type="text" value={activeLayout.author} onChange={(e) => updateLayout(activeLayout.id, (l) => ({ ...l, author: e.target.value }), false)} />
+              <CommitTextInput key={`author-${activeLayout.id}`} value={activeLayout.author} onCommit={(v) => updateLayout(activeLayout.id, (l) => ({ ...l, author: v }))} />
             </label>
             <p className="prop-hint span-2" style={{ margin: 0 }}>
               {t(
@@ -572,14 +619,15 @@ export const SheetsDialog: React.FC<SheetsDialogProps> = ({
                   <input
                     type="checkbox"
                     checked={publishIds.has(l.id)}
-                    onChange={(e) =>
+                    onChange={(e) => {
+                      userTouchedRef.current.add(l.id);
                       setPublishIds((prev) => {
                         const next = new Set(prev);
                         if (e.target.checked) next.add(l.id);
                         else next.delete(l.id);
                         return next;
-                      })
-                    }
+                      });
+                    }}
                   />
                   {l.name} ({l.paperSize})
                   {isPristineDefaultLayout(l) && (

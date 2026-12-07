@@ -335,6 +335,7 @@ export const V5StudioDialog: React.FC<V5StudioDialogProps> = ({
   const tss = (en: string, dk: string) => (uiLang === 'da' ? dk : en);
   const focusedSheetSet = initialTab === 'sheetset';
   const [confirmNewSet, setConfirmNewSet] = useState(false);
+  const [offerOpenDrawing, setOfferOpenDrawing] = useState(false);
   // The "Really start over?" confirmation only applies to the set as it was when it was asked.
   useEffect(() => setConfirmNewSet(false), [sheetSet]);
   const [ssmOcg, setSsmOcg] = useState(true);
@@ -671,11 +672,12 @@ export const V5StudioDialog: React.FC<V5StudioDialogProps> = ({
                         const loadedSet = parseSheetSet(await f.text());
                         const match = openDrawingMatch(loadedSet, currentSheetFileRef.current, doc);
                         setSheetSet(attachOpenDrawing(loadedSet, currentSheetFileRef.current, doc));
+                        setOfferOpenDrawing(match === 'differs');
                         setStatusMsg(
-                          match === 'older'
+                          match === 'differs'
                             ? tss(
-                                `Loaded ${f.name}. The open drawing looks older than the copy saved in the set, so the set keeps its saved copy (not updated live).`,
-                                `Indlæste ${f.name}. Den åbne tegning ser ældre ud end kopien i sættet, så sættet beholder sin gemte kopi (opdateres ikke automatisk).`,
+                                `Loaded ${f.name}. The open drawing differs from the copy saved in the set, so the set keeps its saved copy.`,
+                                `Indlæste ${f.name}. Den åbne tegning er forskellig fra kopien i sættet, så sættet beholder sin gemte kopi.`,
                               )
                             : tss(`Loaded sheet set ${f.name}.`, `Indlæste tegningssættet ${f.name}.`),
                         );
@@ -903,6 +905,20 @@ export const V5StudioDialog: React.FC<V5StudioDialogProps> = ({
           {statusMsg && (
             <div style={{ marginTop: 10, fontSize: 12, color: 'var(--accent)' }}>{statusMsg}</div>
           )}
+          {tab === 'sheetset' && offerOpenDrawing && (
+            <button
+              type="button"
+              className="mini-btn"
+              style={{ marginTop: 6 }}
+              onClick={() => {
+                setSheetSet((prev) => attachOpenDrawing({ ...prev, sheets: prev.sheets.map((s) => ({ ...s })) }, currentSheetFileRef.current, doc, true));
+                setOfferOpenDrawing(false);
+                setStatusMsg(tss('The set now uses the open drawing and follows its edits.', 'Sættet bruger nu den åbne tegning og følger dens ændringer.'));
+              }}
+            >
+              {tss('Use the open drawing instead (replace the saved copy)', 'Brug den åbne tegning i stedet (erstat den gemte kopi)')}
+            </button>
+          )}
         </div>
 
         <div className="modal-footer">
@@ -983,6 +999,7 @@ export const V5StudioDialog: React.FC<V5StudioDialogProps> = ({
                   }
                   setConfirmNewSet(false);
                   SHEET_SET_DRAFTS.delete(doc.id);
+                  setOfferOpenDrawing(false);
                   setSheetSet(createSheetSetProject(drawingBaseName(doc.name || 'Project Sheet Set'), [{ fileName: currentSheetFileRef.current, doc }]));
                   setStatusMsg(tss('Started a new sheet set with the current drawing.', 'Startede et nyt tegningssæt med den aktuelle tegning.'));
                 }}
