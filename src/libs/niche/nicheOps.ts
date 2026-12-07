@@ -1097,7 +1097,7 @@ function roomDetectionDoc(doc: CadDocument): CadDocument {
   // electrical wires and their number labels are annotation, never room boundaries
   const wireIds = doc.wireNets && doc.wireNets.length > 0 ? new Set(doc.wireNets.map((n) => n.entityId)) : null;
   for (const e of doc.entities) {
-    if (wireIds?.has(e.id)) {
+    if (!isEntityVisible(e, doc) || wireIds?.has(e.id)) {
       changed = true;
       continue;
     }
@@ -1368,7 +1368,7 @@ export function createOutlineRoomTag(
   doc: CadDocument,
   outlineId: string,
   roomName: string,
-  options?: { decimalComma?: boolean; skipIfTagged?: boolean },
+  options?: { decimalComma?: boolean; skipIfTagged?: boolean; useOutlineArea?: boolean },
 ): RoomTagResult & { mode: 'room' | 'outline' | 'crossed' | 'invalid' } {
   const e = doc.entities.find((x) => x.id === outlineId);
   if (!e || e.type !== 'polyline' || !e.closed || e.vertices.length < 3) {
@@ -1376,6 +1376,12 @@ export function createOutlineRoomTag(
   }
   // arcs (bulges) are measured along the curve, not the chord
   const poly = samplePolyline(e.vertices, true);
+  const asDrawn = (): RoomTagResult & { mode: 'outline' | 'invalid' } => {
+    const inner = interiorPointOf(poly);
+    if (!inner) return { doc, area: 0, formattedArea: '0', tagEntity: null, areaEntity: null, mode: 'invalid' };
+    return { ...stampRoomTag(doc, [poly], inner, roomName, options), mode: 'outline' };
+  };
+  if (options?.useOutlineArea) return asDrawn();
   // only the drawing near the outline: room detection (openings, columns, crossed outlines) stays local
   const roomDoc = roomDetectionDoc(clipToBox(doc, bboxFromPoints(poly), 800 / mmPerUnit(doc.settings.units)));
   const inside = roomsInsideOutline(doc, roomDoc, poly, outlineId);
@@ -1387,9 +1393,7 @@ export function createOutlineRoomTag(
   }
   // Gross outline: refuse when it holds two or more rooms (partition wall-to-wall, MLINE partition, closet)
   if (inside.count >= 2) return { doc, area: 0, formattedArea: '0', tagEntity: null, areaEntity: null, mode: 'crossed' };
-  const inner = interiorPointOf(poly);
-  if (!inner) return { doc, area: 0, formattedArea: '0', tagEntity: null, areaEntity: null, mode: 'invalid' };
-  return { ...stampRoomTag(doc, [poly], inner, roomName, options), mode: 'outline' };
+  return asDrawn();
 }
 
 /**
@@ -1541,7 +1545,8 @@ function roomsInsideOutline(
             if ((i + 1) % P.length === j || (j + 1) % P.length === i) continue; // adjacent: a corner
             const ux = P[(i + 1) % P.length].x - P[i].x, uy = P[(i + 1) % P.length].y - P[i].y;
             const vx = P[(j + 1) % P.length].x - P[j].x, vy = P[(j + 1) % P.length].y - P[j].y;
-            if (Math.abs(ux * vy - uy * vx) <= 0.1 * Math.hypot(ux, uy) * Math.hypot(vx, vy)) {
+            // Extra vertices along a straight wall create several edges pointing the same way.
+            if (ux * vx + uy * vy < 0 && Math.abs(ux * vy - uy * vx) <= 0.1 * Math.hypot(ux, uy) * Math.hypot(vx, vy)) {
               opposite = true;
               break;
             }
@@ -2312,12 +2317,15 @@ export function nextFreeWireNumber(doc: CadDocument, prefix = 'W', pad = 3): str
   return label;
 }
 
-/** Wire-number label size: 3.5 mm at the symbol's own scale (so it matches the schematic symbols). */
-function wireLabelHeight(doc: CadDocument, ref: WirePinRef): number {
+/** Use the insert's scale so schematic text follows the drawing's units and symbol size. */
+function schematicTextHeight(doc: CadDocument, ref: WirePinRef, baseHeight: number): number {
   const ins = doc.entities.find((e): e is InsertEntity => e.id === ref.insertId && e.type === 'insert');
   const s = ins ? Math.abs(ins.scaleY || ins.scaleX || 1) : 1;
-  return 3.5 * (Number.isFinite(s) && s > 0 ? s : 1);
+  return baseHeight * (Number.isFinite(s) && s > 0 ? s : 1);
 }
+
+// Number labels are read directly on the schematic and need to stay recognizable when zoomed out.
+const WIRE_NUMBER_BASE_HEIGHT = 10;
 
 function wireLabelPlacement(route: readonly Point2D[], h: number): { position: Point2D; align: 'center' | 'left' } {
   let bestI = 0;
@@ -2359,7 +2367,7 @@ export function connectBlockPinsWithWire(
     vertices: route.map((p) => ({ x: p.x, y: p.y })),
   };
   const nextNum = options?.wireNumber ?? nextFreeWireNumber(doc);
-  const h = wireLabelHeight(doc, from);
+  const h = schematicTextHeight(doc, from, WIRE_NUMBER_BASE_HEIGHT);
   const place = wireLabelPlacement(route, h);
   const labelEnt: TextEntity = {
     ...makeBaseProps(doc),
@@ -2404,8 +2412,8 @@ export function rerouteConnectedWires(
   const nets = doc.wireNets ?? [];
   if (nets.length === 0) return { doc, reroutedCount: 0, prunedCount: 0, removedWithComponentCount: 0 };
 
-  const entityIds = new Set<string>();
-  for (const e of doc.entities) entityIds.add(e.id);
+  const entitiesById = new Map<string, CadEntity>();
+  for (const entity of doc.entities) entitiesById.set(entity.id, entity);
   const routeMap = new Map<string, Point2D[]>();
   const labelMap = new Map<string, { position: Point2D; align: 'center' | 'left' }>();
   const removeLabels = new Set<string>();
@@ -2415,7 +2423,7 @@ export function rerouteConnectedWires(
   let removedWithComponentCount = 0; // wires that still existed but lost a component (not erased wires)
 
   for (const net of nets) {
-    const wireExists = entityIds.has(net.entityId);
+    const wireExists = entitiesById.has(net.entityId);
     const rA = wireExists ? resolveBlockPinWorldPosition(doc, net.from, true) : null;
     const rB = wireExists && rA ? resolveBlockPinWorldPosition(doc, net.to, true) : null;
     if (!rA || !rB || !wireExists) {
@@ -2432,8 +2440,9 @@ export function rerouteConnectedWires(
     if (movedInsertIds && !movedInsertIds.has(net.from.insertId) && !movedInsertIds.has(net.to.insertId)) continue;
     const route = buildOrthogonalRoute(rA.point, rB.point, rA.direction, rB.direction, doc.settings.units);
     routeMap.set(net.entityId, route);
-    if (net.labelEntityId && entityIds.has(net.labelEntityId)) {
-      labelMap.set(net.labelEntityId, wireLabelPlacement(route, wireLabelHeight(doc, net.from)));
+    const label = net.labelEntityId ? entitiesById.get(net.labelEntityId) : undefined;
+    if (label?.type === 'text') {
+      labelMap.set(label.id, wireLabelPlacement(route, label.height));
     }
     reroutedCount++;
   }
@@ -2491,7 +2500,7 @@ export function autoNumberWireNets(
     const wire = doc.entities.find((e) => e.id === n.entityId);
     if (!wire || wire.type !== 'polyline' || wire.vertices.length < 2) return { ...n, wireNumber };
     layers = ensureNamedLayer(layers, WIRE_LAYER, '#38bdf8');
-    const h = wireLabelHeight(doc, n.from);
+    const h = schematicTextHeight(doc, n.from, WIRE_NUMBER_BASE_HEIGHT);
     const place = wireLabelPlacement(wire.vertices, h);
     const label: TextEntity = {
       ...makeBaseProps(doc),
@@ -2663,7 +2672,7 @@ export function wireReportToTableEntity(
   position: Point2D,
 ): TableEntity {
   const firstIns = (doc.wireNets ?? [])[0]?.from;
-  const h = firstIns ? wireLabelHeight(doc, firstIns) : doc.settings.textHeight || 3.5;
+  const h = firstIns ? schematicTextHeight(doc, firstIns, 3.5) : doc.settings.textHeight || 3.5;
   const cells: string[][] = [
     ['Wire', 'From', 'Pin', 'To', 'Pin', 'Signal'],
     ...report.wires.map((w) => [w.wireNumber, w.fromComponent, w.fromPin, w.toComponent, w.toPin, w.signal]),

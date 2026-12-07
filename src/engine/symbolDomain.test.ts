@@ -1697,6 +1697,39 @@ describe('Symbol library & smart domain tools', () => {
     expect(handleCommandInput(startCommand('ROOMTAG', d2, new Set([o2.id])).nextState!, 'Hall', d2, null, 2).docPatch).toBeDefined();
   });
 
+  it('ROOMTAG lets the user distinguish a drawn boundary from a double bed or tile grid', () => {
+    const doc = createBlankDocument('Room with details', 'mm');
+    const pt = (x: number, y: number) => ({ x, y });
+    const outline = {
+      ...makeBaseProps(doc), id: createId(), type: 'polyline', closed: true,
+      vertices: [pt(0, 0), pt(4000, 0), pt(4000, 3000), pt(2500, 3000), pt(1500, 3000), pt(0, 3000)],
+    } as CadEntity;
+    doc.entities.push(outline);
+    const bed = {
+      ...makeBaseProps(doc), id: createId(), type: 'polyline', closed: true,
+      vertices: [pt(1000, 1000), pt(2800, 1000), pt(2800, 3000), pt(1000, 3000)],
+    } as CadEntity;
+    doc.entities.push(bed);
+    for (let x = 500; x < 4000; x += 500) lineAt(doc, x, 0, x, 3000);
+    for (let y = 500; y < 3000; y += 500) lineAt(doc, 0, y, 4000, y);
+
+    const selected = startCommand('ROOMTAG', doc, new Set([outline.id])).nextState!;
+    const explicit = handleCommandInput(selected, '_OUTLINE', doc, null, 2);
+    const tag = handleCommandInput(explicit.nextState!, 'Stue', doc, null, 2);
+    expect(tag.logs?.[0]).toContain('12.00 m²');
+    expect(tag.docPatch?.(doc).entities.find((e) => e.type === 'text' && e.text === 'Stue')).toBeDefined();
+
+    const hiddenDetails = { ...doc, entities: doc.entities.map((e) => e.id === outline.id ? e : { ...e, visible: false }) };
+    expect(createRoomAreaTag(hiddenDetails, pt(1750, 1750), 'Stue').area).toBe(12);
+
+    // Collinear vertices on one wall are not opposite walls for a narrow wall fixture.
+    const narrow = { ...bed, vertices: [pt(1000, 1750), pt(2800, 1750), pt(2800, 3000), pt(1000, 3000)] } as CadEntity;
+    const fixture = { ...doc, entities: [outline, narrow] };
+    const auto = handleCommandInput(selected, 'Stue', fixture, null, 2);
+    expect(auto.logs?.[0]).toContain('9.75 m²');
+    expect(auto.logs?.[0]).not.toContain('gross');
+  });
+
   it('ROOMTAG puts both tag lines inside an L-shaped room, also when clicked next to a wall', () => {
     const doc = createBlankDocument('L', 'mm');
     const v = [{ x: 0, y: 0 }, { x: 4000, y: 0 }, { x: 4000, y: 1000 }, { x: 1000, y: 1000 }, { x: 1000, y: 4000 }, { x: 0, y: 4000 }];

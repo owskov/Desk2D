@@ -285,8 +285,8 @@ function hiddenLayerNote(doc: CadDocument, layerName: string): string {
 }
 
 /** Tag each selected closed outline with `name` + its area (one undo step), then keep tagging by click. */
-function tagSelectedOutlines(doc: CadDocument, outlineIds: readonly string[], name: string, count: number): CommandActionResult {
-  const opts = { decimalComma: useDecimalComma(), skipIfTagged: true };
+function tagSelectedOutlines(doc: CadDocument, outlineIds: readonly string[], name: string, count: number, useOutlineArea = false): CommandActionResult {
+  const opts = { decimalComma: useDecimalComma(), skipIfTagged: true, useOutlineArea };
   const tagged: string[] = [];
   const areas: string[] = [];
   let probe = doc;
@@ -304,9 +304,11 @@ function tagSelectedOutlines(doc: CadDocument, outlineIds: readonly string[], na
     probe = res.doc;
   }
   const notes =
-    (crossed > 0 ? ` ${plural(crossed, 'outline', 'outlines')} skipped (it encloses more than one area — a partition, closet or furniture drawn as lines) — click inside the room you mean.` : '') +
+    (crossed > 0 ? ` ${plural(crossed, 'outline', 'outlines')} skipped (more than one area enclosed). Click inside the room, hide detail layers, or select the boundary and choose Use outline area.` : '') +
     (already > 0 ? ` ${plural(already, 'room was', 'rooms were')} already tagged (Undo or erase the tag to re-tag).` : '') +
-    (asDrawn > 0 ? ' Outline not on the inner wall faces: its own (gross) area was used — click inside the room for the net area.' : '');
+    (asDrawn > 0
+      ? useOutlineArea ? ' Used the selected outline area, including everything inside.' : ' Outline not on the inner wall faces: its own (gross) area was used — click inside the room for the detected area.'
+      : '');
   if (tagged.length === 0) {
     return {
       nextState: roomTagState(name, count),
@@ -417,7 +419,11 @@ export function startSymbolDomainCommand(
       if (outlines.length > 0) {
         const n = outlines.length;
         return {
-          nextState: { ...roomTagState(defaultRoomName(), 0, 'NAME'), entityIds: outlines.map((e) => e.id) },
+          nextState: {
+            ...roomTagState(defaultRoomName(), 0, 'NAME'),
+            entityIds: outlines.map((e) => e.id),
+            options: [{ label: 'Use outline area', keyword: '_OUTLINE' }],
+          },
           expectText: true,
           selection: new Set(),
           logs: [`ROOMTAG: ${plural(n, 'room outline', 'room outlines')} selected — type the room name and press Enter.`],
@@ -670,9 +676,15 @@ export function handleSymbolDomainInput(
   const count = state.numbers?.[0] ?? 0;
 
   if (state.name === 'ROOMTAG' && state.mode === 'NAME') {
+    if (up === '_OUTLINE' && state.options.some((option) => option.keyword === '_OUTLINE')) {
+      return {
+        nextState: { ...state, options: [], numbers: [count, 1], prompt: `ROOMTAG: Type the room name for the entire outline <${state.pendingText}>:` },
+        expectText: true,
+      };
+    }
     const name = trimmed || state.pendingText || defaultRoomName();
     if (doc && state.entityIds && state.entityIds.length > 0) {
-      return tagSelectedOutlines(doc, state.entityIds, name, count);
+      return tagSelectedOutlines(doc, state.entityIds, name, count, state.numbers?.[1] === 1);
     }
     return { nextState: roomTagState(name, count), logs: [`ROOMTAG: Room name set to "${name}". Click inside the room.`] };
   }

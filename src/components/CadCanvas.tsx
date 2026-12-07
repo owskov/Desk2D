@@ -2223,7 +2223,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
         {activeCommand && doc.activeSpace === 'model' && (
           <div className="canvas-command-banner">
             <span className="cmd-badge">{activeCommand.name}</span>
-            <span>{stripLeadingCommandName(activeCommand.name, activeCommand.prompt)}</span>
+            <span className="cmd-prompt">{stripLeadingCommandName(activeCommand.name, activeCommand.prompt)}</span>
             {doc.settings.inferConstraints &&
               ['LINE', 'PLINE', 'RECTANG', 'CIRCLE', 'ARC'].includes(activeCommand.name) && (
                 <span
@@ -2272,7 +2272,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
         {paperPickCommand && activeCommand && (
           <div className="canvas-command-banner" data-testid="paper-command-banner">
             <span className="cmd-badge">{activeCommand.name}</span>
-            <span>{stripLeadingCommandName(activeCommand.name, activeCommand.prompt)}</span>
+            <span className="cmd-prompt">{stripLeadingCommandName(activeCommand.name, activeCommand.prompt)}</span>
             <button type="button" className="cmd-cancel-x" onClick={onCancelCommand} title="Cancel (Esc)">
               ✕
             </button>

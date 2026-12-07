@@ -21,7 +21,26 @@ export default {
 
   async run(ctx) {
     const { assert, submitCli, recordStep, startBlankViaRibbon, getActiveDoc, worldToPagePoint, clickRibbonTab, clickRibbonTool, waitRaf } = ctx;
-    const { page, context, guards } = await ctx.openWorkflowPage();
+    const width = Number(process.env.SYMBOL_VIEWPORT_WIDTH);
+    const viewport = width === 1280 ? { width, height: 720 } : width === 1920 ? { width, height: 1080 } : undefined;
+    const { page, context, guards } = await ctx.openWorkflowPage({ viewport });
+    const captureDir = process.env.SYMBOL_CAPTURE_DIR;
+    const capture = async (command) => {
+      const prompt = page.locator('.canvas-command-banner .cmd-prompt:visible').first();
+      if (await prompt.count()) {
+        const fitsCanvas = await prompt.evaluate((node) => {
+          const banner = node.closest('.canvas-command-banner');
+          const canvas = node.closest('[data-testid="cad-viewport"]').getBoundingClientRect();
+          const box = banner.getBoundingClientRect();
+          return box.left >= canvas.left && box.right <= canvas.right && banner.scrollWidth <= banner.clientWidth;
+        });
+        assert(fitsCanvas, `${command}: command prompt is clipped by the canvas`);
+      }
+      if (!captureDir) return;
+      const dir = path.join(captureDir, String(page.viewportSize().width));
+      fs.mkdirSync(dir, { recursive: true });
+      await page.screenshot({ path: path.join(dir, `${command}.png`) });
+    };
 
     const summary = () => page.evaluate(() => window.__DESK2D_TEST__.getStateSummary());
     const activeName = async () => (await summary()).activeCommand?.name ?? null;
@@ -77,6 +96,38 @@ export default {
         for (let i = 3; i < d.length; i += 16) if (d[i] > 20) n++;
         return n;
       });
+    // Sample the painted scene separately from cursor, pin markers and ghost overlays.
+    const scene = page.getByTestId('cad-scene-canvas');
+    const sceneSnapshot = () => scene.evaluateHandle((canvas) => canvas.getContext('2d').getImageData(0, 0, canvas.width, canvas.height));
+    const changedScenePixels = async (before, position, radius = 16) => {
+      const point = position ? await worldToPagePoint(page, position.x, position.y) : null;
+      try {
+        return await scene.evaluate((canvas, { before, point, radius }) => {
+          const box = canvas.getBoundingClientRect();
+          const dx = canvas.width / box.width, dy = canvas.height / box.height;
+          const x = point ? Math.floor((point.x - box.left) * dx) : 0;
+          const y = point ? Math.floor((point.y - box.top) * dy) : 0;
+          const left = point ? Math.max(0, x - Math.round(radius * dx)) : 0;
+          const top = point ? Math.max(0, y - Math.round(radius * dy)) : 0;
+          const right = point ? Math.min(canvas.width, x + Math.round(radius * dx)) : canvas.width;
+          const bottom = point ? Math.min(canvas.height, y + Math.round(radius * dy)) : canvas.height;
+          if (left >= right || top >= bottom || before.width !== canvas.width || before.height !== canvas.height) return 0;
+          const w = right - left;
+          const after = canvas.getContext('2d').getImageData(left, top, w, bottom - top).data;
+          let changed = 0;
+          for (let row = top; row < bottom; row++) {
+            for (let col = left; col < right; col++) {
+              const a = ((row - top) * w + col - left) * 4;
+              const b = (row * before.width + col) * 4;
+              if (Math.abs(after[a] - before.data[b]) + Math.abs(after[a + 1] - before.data[b + 1]) + Math.abs(after[a + 2] - before.data[b + 2]) > 48) changed++;
+            }
+          }
+          return changed;
+        }, { before, point, radius });
+      } finally {
+        await before.dispose();
+      }
+    };
     const openPalette = async () => {
       await clickRibbonTab(page, 'Insert');
       await clickRibbonTool(page, /^Symbol Library$/i);
@@ -89,6 +140,7 @@ export default {
       await page.locator(`[data-testid="symbol-place-${id}"]`).first().click();
       await waitRaf(page);
     };
+    const closePalette = () => page.getByRole('button', { name: 'Close Symbol Library', exact: true }).click();
     const setUnits = async (unit) => {
       await submitCli(page, 'UNITS');
       await page.waitForSelector('.modal-card', { timeout: 3000 });
@@ -98,6 +150,8 @@ export default {
     };
     const annotateTool = async (label) => {
       await clickRibbonTab(page, 'Annotate');
+      const more = page.getByTestId('ribbon-rooms-wiring-more');
+      if (await more.isVisible()) await more.click();
       await clickRibbonTool(page, label);
     };
 
@@ -157,8 +211,10 @@ export default {
         await moveWorld(1500, 800);
         const ghost = await ghostPixels();
         assert(ghost > 25, `No ghost preview under the cursor (${ghost} px)`);
+        await capture('TOOLPALETTES');
 
         // OSNAP: a click 4 px off the line end lands exactly on (3000,0); mm drawing -> 90 cm door scaled x10
+        const beforeStamp = await sceneSnapshot();
         const endPx = await worldToPagePoint(page, 3000, 0);
         await page.mouse.move(endPx.x + 4, endPx.y - 3);
         await waitRaf(page);
@@ -168,6 +224,7 @@ export default {
         let ins = inserts(doc);
         assert(ins.length === 1 && ptNear(ins[0].position, { x: 3000, y: 0 }, 1e-6), `OSNAP endpoint missed: ${JSON.stringify(ins[0]?.position)}`);
         assert(near(Math.abs(ins[0].scaleX), 10) && near(Math.abs(ins[0].scaleY), 10), `Door not real size in mm: scale ${ins[0].scaleX}`);
+        assert(await changedScenePixels(beforeStamp, { x: 3450, y: 780 }, 22) > 10, 'Stamped door swing was not painted');
 
         // R rotates 90°, F flips; continuous stamping
         await moveWorld(1000, -800);
@@ -252,6 +309,7 @@ export default {
         await pickTile('DOOR-SINGLE-90');
         await clickWorld(1500, 40);
         await esc();
+        await closePalette();
         await annotateTool(/^Wall Opening$/i);
         await clickWorld(1950, 120);
         await esc();
@@ -313,7 +371,7 @@ export default {
         await submitCli(page, '0,-2850');
         await submitCli(page, '6000,-2850');
         await submitCli(page, '');
-        await zoomWindow(-500, -3600, 6500, 900);
+        await zoomWindow(-500, -3700, 6500, 2200);
         await esc();
         await openPalette();
         await pickTile('DOOR-SINGLE-90');
@@ -321,8 +379,9 @@ export default {
         await clickWorld(3500, -30); // D2
         await clickWorld(2000, -2925); // D3 in the LINE wall
         await pickTile('SOFA-3SEAT');
-        await clickWorld(4500, 1200);
+        await clickWorld(3800, 450);
         await esc();
+        await closePalette();
         let doc = await getActiveDoc(page);
         const [d1, d2, d3, sofa] = inserts(doc);
         const mline = () => doc.entities.find((e) => e.type === 'mline');
@@ -333,13 +392,14 @@ export default {
         assert(st?.name === 'WALLOPENING' && /door\/window/i.test(st.prompt), `Verb-first prompt wrong: ${st?.prompt}`);
         // Errors: empty space and a sofa give guidance, change nothing
         const n0 = (await getActiveDoc(page)).entities.length;
-        await clickWorld(3000, 2500);
+        await clickWorld(3000, -1500);
         assert(/Click a door\/window/i.test(await lastLogs(2)), `No guidance for an empty click: ${await lastLogs(2)}`);
-        await clickWorld(sofa.position.x + 900, sofa.position.y + 300);
+        await clickWorld(sofa.position.x + 900, sofa.position.y + 670);
         assert(/not a door or window/i.test(await lastLogs(2)), `Sofa click not explained: ${await lastLogs(2)}`);
         assert((await getActiveDoc(page)).entities.length === n0, 'An invalid click changed the drawing');
 
         // One click on D1: wall found, door centred in the wall, opening jamb to jamb
+        const beforeCut = await sceneSnapshot();
         await clickWorld(d1.position.x + 450, 400);
         doc = await getActiveDoc(page);
         assert(mline().openings?.length === 1, 'Door click did not cut an MLINE opening');
@@ -348,6 +408,8 @@ export default {
         const op1 = mline().openings[0];
         assert(near(op1.offsetAlong, d1a.position.x + 450, 1e-6), `Opening not centred on the door: ${op1.offsetAlong} vs ${d1a.position.x + 450}`);
         assert(near(op1.width, 980, 1e-6), `Opening is not jamb to jamb (980 mm): ${op1.width}`);
+        assert(await changedScenePixels(beforeCut, { x: d1a.position.x + 450, y: -75 }, 10) > 8, 'Wall face did not visibly open at the door');
+        await capture('WALLOPENING');
         assert((await activeName()) === 'WALLOPENING', 'Tool did not stay active for the next door');
         await esc();
         // Undo: one step reverts cut + alignment
@@ -385,16 +447,16 @@ export default {
 
         // LINE/PLINE wall: both faces cut, two square jambs (tagged), door centred
         await annotateTool(/^Wall Opening$/i);
-        await clickWorld(d3.position.x + 450, -2700);
+        { const p = onArc(d3); await clickWorld(p.x, p.y); }
         await esc();
         doc = await getActiveDoc(page);
         const jambs = doc.entities.filter((e) => e.type === 'line' && e.wallJamb);
-        assert(jambs.length === 2, `Expected 2 jamb lines in the LINE wall, got ${jambs.length}`);
+        assert(jambs.length === 2, `Expected 2 jamb lines in the LINE wall, got ${jambs.length}: ${await lastLogs(3)}`);
         assert(jambs.every((j) => near(j.p1.x, j.p2.x, 1e-6) && near(Math.abs(j.p1.y - j.p2.y), 150, 1e-6)), 'LINE-wall jambs are not square');
         assert(near(byId(doc, d3.id).position.y, -2925, 1e-6), 'Door not centred in the LINE wall');
         // Clicking it again explains instead of cutting twice
         await annotateTool(/^Wall Opening$/i);
-        await clickWorld(d3.position.x + 450, -2700);
+        { const p = onArc(byId(doc, d3.id)); await clickWorld(p.x, p.y); }
         assert(/already has its opening/i.test(await lastLogs(2)), 'Second cut on the same door not explained');
         await esc();
         assert(doc.entities.filter((e) => e.type === 'line' && e.wallJamb).length === 2, 'Double cut added jambs');
@@ -425,6 +487,7 @@ export default {
         assert(/No closed room found/i.test(await lastLogs(2)), `Outside click not explained: ${await lastLogs(2)}`);
         assert((await getActiveDoc(page)).entities.length === n0, 'Outside click added entities');
         // Inside the L, next to the column (OSNAP must not drag the click onto the column)
+        const beforeTag = await sceneSnapshot();
         await clickWorld(1400, 1150);
         let doc = await getActiveDoc(page);
         const texts = doc.entities.filter((e) => e.type === 'text');
@@ -438,6 +501,8 @@ export default {
         const inL = (p) => (p.x > 0 && p.x < 6000 && p.y > 0 && p.y < 3000) || (p.x > 0 && p.x < 3000 && p.y >= 3000 && p.y < 5000);
         const inCol = (p) => p.x > 1000 && p.x < 1300 && p.y > 1000 && p.y < 1300;
         assert(inL(name.position) && !inCol(name.position), `Tag placed outside the room: ${JSON.stringify(name.position)}`);
+        assert(await changedScenePixels(beforeTag, area.position, 48) > 45, 'Room area and name were not painted');
+        await capture('ROOMTAG');
         assert((await activeName()) === 'ROOMTAG', 'ROOMTAG did not stay active');
         await esc();
         assert((await activeName()) === null, 'Esc did not end ROOMTAG');
@@ -456,7 +521,23 @@ export default {
         doc = await getActiveDoc(page);
         const t2 = doc.entities.filter((e) => e.type === 'text').map((t) => t.text);
         assert(t2.includes('Office') && t2.some((t) => /^23[.,]91 m²$/.test(t)), `Noun-first tag wrong: ${t2.join(' | ')}`);
-        return 'prompt; outside click explained; Kitchen 23.91 m² (L minus column) on A-ROOM, readable, inside; Esc; 1 Undo removes both texts; noun-first outline -> Office 23.91 m²';
+
+        // A floor pattern can use the same LINE geometry as a partition. Use an explicit boundary.
+        await undo();
+        await submitCli(page, 'LINE');
+        await submitCli(page, '1500,0');
+        await submitCli(page, '1500,5000');
+        await submitCli(page, '');
+        await clickWorld(4500, 0);
+        await annotateTool(/^Room Tag$/i);
+        await page.getByRole('button', { name: 'Use outline area', exact: true }).click();
+        const beforeOutline = await sceneSnapshot();
+        await submitCli(page, 'Floor area');
+        await esc();
+        doc = await getActiveDoc(page);
+        const outlineArea = doc.entities.find((e) => e.type === 'text' && /^24[.,]00 m²$/.test(e.text));
+        assert(outlineArea && await changedScenePixels(beforeOutline, outlineArea.position, 48) > 40, 'Explicit outline did not paint the full room area');
+        return 'Kitchen and Office 23.91 m² (L minus column); A-ROOM; visible inside; Esc and Undo; explicit outline 24.00 m² despite crossing linework';
       });
 
       // ------------------------------------------------------------------------------------------
@@ -484,6 +565,7 @@ export default {
         await clickWorld(0, -200); // H8
         await clickWorld(100, -200); // H9
         await esc();
+        await closePalette();
         let doc = await getActiveDoc(page);
         const comps = inserts(doc);
         assert(comps.length === 10, `Expected 10 electrical symbols, got ${comps.length}`);
@@ -500,7 +582,16 @@ export default {
           const a = pinWorld(doc, chain[i], pinsOf(chain[i]).at(-1));
           const b = pinWorld(doc, chain[i + 1], pinsOf(chain[i + 1])[0]);
           await clickWorld(a.x + 0.5, a.y + 0.5);
+          const beforeWire = i === 0 ? await sceneSnapshot() : null;
+          if (beforeWire) {
+            await moveWorld(b.x - 0.5, b.y + 0.5);
+            assert(await ghostPixels() > 25, 'Wire rubber-band and target pin were not painted');
+          }
           await clickWorld(b.x - 0.5, b.y + 0.5);
+          if (beforeWire) {
+            assert(await changedScenePixels(beforeWire, { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }, 20) > 12, 'Committed wire was not painted');
+            await capture('WIRECONNECT');
+          }
         }
         // Esc in the middle of a wire leaves nothing behind
         const nBefore = (await getActiveDoc(page)).entities.length;
@@ -572,10 +663,13 @@ export default {
         doc = await getActiveDoc(page);
         const numbers = doc.wireNets.map((n) => n.wireNumber);
         assert(new Set(numbers).size === numbers.length && numbers.length === 7, `Duplicate wire numbers after redraw: ${numbers}`);
+        const beforeRenumber = await sceneSnapshot();
         await annotateTool(/^Renumber$/i);
         doc = await getActiveDoc(page);
         assert(JSON.stringify(doc.wireNets.map((n) => n.wireNumber)) === JSON.stringify(['W001', 'W002', 'W003', 'W004', 'W005', 'W006', 'W007']), `Renumber: ${doc.wireNets.map((n) => n.wireNumber)}`);
         checkWiresOnPins(doc);
+        assert(await changedScenePixels(beforeRenumber) > 20, 'Renumber did not visibly update the wire labels');
+        await capture('AUTOWIRENUM');
         await undo();
         doc = await getActiveDoc(page);
         assert(JSON.stringify(doc.wireNets.map((n) => n.wireNumber)) === JSON.stringify(numbers), 'One Undo did not revert Renumber');
@@ -602,16 +696,25 @@ export default {
         const rows = await page.locator('[data-testid="wire-report-table"] tbody tr').count();
         const tableText = await page.locator('[data-testid="wire-report-table"]').innerText();
         assert(rows === 8 && /W008/.test(tableText) && /F1/.test(tableText) && /H9/.test(tableText), `Wire list incomplete (${rows} rows)`);
+        await capture('WIREREPORT');
+        const [csvDownload] = await Promise.all([
+          page.waitForEvent('download'),
+          page.getByTestId('wire-report-csv').click(),
+        ]);
+        const csv = fs.readFileSync(await csvDownload.path(), 'utf8').trim().split(/\r?\n/);
+        assert(csv.length === 9 && /W008/.test(csv[8]) && /F1/.test(csv[1]) && /H9/.test(csv[8]), 'CSV does not match the eight visible wire rows');
         // Place the table on the canvas (closes the list, ghost follows, click places)
         await page.locator('[data-testid="wire-report-insert-table"]').click();
         await page.waitForFunction(() => !document.querySelector('.modal-card'), null, { timeout: 3000 });
         assert((await activeName()) === 'WIREREPORT', 'Place Table did not start a canvas pick');
         await moveWorld(500, -150);
         assert((await ghostPixels()) > 25, 'No table ghost under the cursor');
+        const beforeTable = await sceneSnapshot();
         await clickWorld(500, -150);
         doc = await getActiveDoc(page);
         const tbl = doc.entities.find((e) => e.type === 'table');
         assert(tbl && ptNear(tbl.position, { x: 500, y: -150 }, 2), `Table not placed at the click: ${JSON.stringify(tbl?.position)}`);
+        assert(await changedScenePixels(beforeTable, tbl.position, 40) > 25, 'Wire list table was not painted at the placement point');
         await undo();
         assert(!(await getActiveDoc(page)).entities.some((e) => e.type === 'table'), 'Undo did not remove the placed table');
 
@@ -677,6 +780,29 @@ export default {
         assert(beforeNums.every((w) => dxfTexts.includes(w)), `Re-opened DXF lost the wire number texts: ${dxfTexts.slice(0, 10)}`);
         fs.rmSync(tmp, { recursive: true, force: true });
         return '0-wire guidance; 7 wires W001-W007 on pins; Esc mid-wire clean; Undo/Redo; MOVE/ROTATE reroute; delete+redraw unique; Renumber + Undo; noun-first asks pins (Enter = closest); 8-row list; table placed by click + Undo; duplicate TAG fix; delete symbol removes wires; .f2d + DXF keep numbers';
+      });
+
+      await recordStep('Output and CNC layout', 'Ribbon Output -> Units & Scale / CNC Studio', 'Open and inspect dialog', async () => {
+        await clickRibbonTab(page, 'Output');
+        await clickRibbonTool(page, /^Units & Scale$/i);
+        assert(await page.locator('.modal-card select:has(option[value="cm"])').first().isVisible(), 'Units control is not visible');
+        await page.keyboard.press('Escape');
+        await clickRibbonTool(page, /^CNC \/ CAM$/i);
+        const studio = page.getByRole('dialog', { name: 'CNC / CAM Studio' });
+        const kerf = studio.getByText(/^Kerf \([a-z]+\)$/i);
+        const nesting = studio.getByRole('button', { name: 'Nest parts on sheets…' });
+        for (const [control, name] of [[kerf, 'CNC-kerf'], [nesting, 'CNC-nesting-link']]) {
+          await control.scrollIntoViewIfNeeded();
+          const box = await control.boundingBox();
+          const body = await studio.locator('.modal-body').boundingBox();
+          assert(box && body && box.x >= body.x && box.x + box.width <= body.x + body.width, 'CNC Studio control is clipped');
+          await capture(name);
+        }
+        await nesting.click();
+        await page.getByTestId('nest-sheet-w').waitFor({ state: 'visible', timeout: 3000 });
+        await capture('NESTING');
+        await page.keyboard.press('Escape');
+        return 'Units & Scale reachable; Kerf and Nest parts on sheets fit; sheet width visible in Nesting';
       });
 
       assert(guards.telemetry.pageErrors.length === 0 && guards.telemetry.consoleErrors.length === 0, `Console/page errors: ${[...guards.telemetry.pageErrors, ...guards.telemetry.consoleErrors].slice(0, 3).join(' | ')}`);

@@ -740,6 +740,7 @@ html, body, #root {
 
 .canvas-command-banner {
   display: flex;
+  max-width: 100%;
   align-items: center;
   gap: 8px;
   padding: 5px 12px;
@@ -752,6 +753,15 @@ html, body, #root {
   box-shadow: 0 6px 24px rgba(0, 0, 0, 0.35);
   pointer-events: auto;
   cursor: default;
+}
+.canvas-command-banner .cmd-prompt {
+  min-width: 0;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.canvas-command-banner .cmd-badge,
+.canvas-command-banner .cmd-cancel-x {
+  flex: 0 0 auto;
 }
 .paper-banner {
   border-color: var(--amber);
