@@ -554,10 +554,13 @@ export default {
         await page.waitForFunction(() => !document.querySelector('.modal-card'), null, { timeout: 3000 });
         await ribbon('insert', 'SUPERHATCH');
         await page.locator('[role="tab"]', { hasText: /Blocks in drawing/ }).click();
-        await page.locator('[data-testid="sh-search"]').fill(item.slice(0, 7));
-        await waitRaf(page);
         const cards = page.locator('[data-testid="sh-card"]');
-        assert((await cards.count()) >= 1, `Search did not find the drawing block ${item}`);
+        await page.locator('[data-testid="sh-search"]').fill('zz-no-such-block');
+        await waitRaf(page);
+        assert((await cards.count()) === 0, 'Search for a name that does not exist still shows blocks');
+        await page.locator('[data-testid="sh-search"]').fill(item.toLowerCase());
+        await waitRaf(page);
+        assert((await cards.count()) === 1, `Search for ${item} did not show exactly that block (${await cards.count()} cards)`);
         await cards.first().click();
         // Joint 5 → Centre-to-centre shows 25 (5 + 20 item); type 30 c/c; fill; neighbours 30 apart.
         await page.locator('[data-testid="sh-spacing-x"]').fill('5');

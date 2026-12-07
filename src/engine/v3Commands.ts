@@ -319,10 +319,19 @@ function getEndpointAndTangent(ent: CadEntity, nearPt: Point2D): { point: Point2
     if (pts.length < 2) return null;
     const p0 = pts[0];
     const pN = pts[pts.length - 1];
+    // Second-order end direction from three samples (3·p0 − 4·p1 + p2 points outward), so a sharply bent
+    // first span does not tilt the blend by the chord angle; two samples fall back to the chord.
+    const outward = (a: Point2D, b: Point2D, c: Point2D | undefined) => {
+      if (!c) return unitDir(b, a);
+      const v = { x: 3 * a.x - 4 * b.x + c.x, y: 3 * a.y - 4 * b.y + c.y };
+      const len = Math.hypot(v.x, v.y);
+      return len > 1e-12 ? { x: v.x / len, y: v.y / len } : unitDir(b, a);
+    };
     if (dist(nearPt, p0) <= dist(nearPt, pN)) {
-      return { point: { x: p0.x, y: p0.y }, tangent: unitDir(pts[1], p0) };
+      return { point: { x: p0.x, y: p0.y }, tangent: outward(p0, pts[1], pts[2]) };
     }
-    return { point: { x: pN.x, y: pN.y }, tangent: unitDir(pts[pts.length - 2], pN) };
+    const n = pts.length;
+    return { point: { x: pN.x, y: pN.y }, tangent: outward(pN, pts[n - 2], pts[n - 3]) };
   }
   if (ent.type === 'arc') {
     const pStart = {
@@ -933,7 +942,8 @@ function assocNote(ids: readonly (string | null)[], fromRegion = false): string 
   if (linked === 0 && fromRegion) return ' (regions are not linked: fill again after editing the region)';
   if (linked === 0) return ids.length ? ' (not linked: its boundary was traced from separate objects — click again after editing them)' : '';
   if (linked === ids.length) return ' (follows its boundary when the shape is edited)';
-  return ` (only ${linked} of ${ids.length} boundary loops follow edits — the ones made of a single closed shape; loops traced from separate lines stay as they are)`;
+  const rest = fromRegion ? 'loops from a region stay as they are' : 'loops traced from separate lines stay as they are';
+  return ` (only ${linked} of ${ids.length} boundary loops follow edits — the ones made of a single closed shape; ${rest})`;
 }
 
 function gradientState(doc: CadDocument, style: string): ActiveCommandState {

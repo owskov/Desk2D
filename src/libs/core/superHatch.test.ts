@@ -450,6 +450,38 @@ describe('council round 2 regressions', () => {
     expect(pointInLoops({ x: 200, y: 150 }, areas[0])).toBe(false);
   });
 
+  it('round 7: a click inside a large circle drawn on a region fills the circle, not the band around it', () => {
+    const doc = { ...d0, entities: [region('reg', [rectLoop(0, 0, 100, 100)]), circ('c', 50, 50, 45)] };
+    const res = detectFillArea(doc, { x: 50, y: 50 });
+    expect(res.loops).not.toBeNull();
+    expect(pointInLoops({ x: 50, y: 50 }, res.loops!)).toBe(true);
+    expect(Math.abs(polygonBooleanArea(res.loops!) / (Math.PI * 45 * 45) - 1)).toBeLessThan(0.005); // tessellated circle
+    // Next to the circle the region band (with the circle as island) is filled.
+    const band = detectFillArea(doc, { x: 2, y: 2 });
+    expect(pointInLoops({ x: 50, y: 50 }, band.loops!)).toBe(false);
+  });
+
+  it('round 7: shapes selected inside a region cutout are islands, filled once (no double fill)', () => {
+    const reg = region('reg', [rectLoop(0, 0, 100, 100), rectLoop(30, 30, 40, 40).reverse()]);
+    const c = circ('c', 50, 50, 15);
+    const d = circ('d', 50, 50, 5);
+    const areas = groupSelectedFillAreas([reg, c, d]);
+    const total = areas.reduce((n, a) => n + polygonBooleanArea(a), 0);
+    expect(total).toBeCloseTo(8400 + Math.PI * (15 * 15 - 5 * 5), -1);
+    expect(areas.filter((a) => pointInLoops({ x: 50, y: 50 }, a))).toHaveLength(0); // D is a hole of C
+    expect(areas.filter((a) => pointInLoops({ x: 50, y: 60 }, a))).toHaveLength(1); // C filled once
+    expect(countSelectedHoles([reg, c, d], areas)).toBe(1); // only D is a hole
+    const island = groupSelectedFillAreas([reg, c]);
+    expect(countSelectedHoles([reg, c], island)).toBe(0);
+  });
+
+  it('round 7: island mode Outer inside a region does not fill an island in the region cutout', () => {
+    const reg = region('reg', [rectLoop(0, 0, 100, 100), rectLoop(30, 30, 40, 40).reverse()]);
+    const doc = { ...d0, settings: { ...d0.settings, hatchIslandMode: 'outer' as const }, entities: [reg, circ('c', 50, 50, 10)] };
+    const res = detectFillArea(doc, { x: 5, y: 5 });
+    expect(polygonBooleanArea(res.loops!)).toBeCloseTo(8400, 0);
+  });
+
   it('a region and the kept outline under it count once', () => {
     const reg = region('reg', [rectLoop(0, 0, 100, 100)]);
     expect(groupSelectedFillAreas([reg, poly('p', rectLoop(0, 0, 100, 100))])).toHaveLength(1);

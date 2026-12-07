@@ -158,6 +158,8 @@ function withRegion(doc: CadDocument, pt: Point2D, traced: Point2D[][] | null): 
   const ent = doc.entities.find((e) => e.id === region.id);
   const regionLoops = (ent && fillAreaOfShape(doc, ent, pt)) || region.loops;
   if (!traced) return regionLoops;
+  // The click is inside an island of the region (a large circle drawn on it): the traced island wins.
+  if (!pointInLoops(pt, regionLoops)) return traced;
   const tracedNet = polygonBooleanArea(traced);
   const regionNet = polygonBooleanArea(regionLoops);
   return tracedNet <= regionNet * (1 + 1e-6) + 1e-9 ? traced : regionLoops;
@@ -265,18 +267,19 @@ function loopInside(inner: readonly Point2D[], outer: readonly Point2D[]): boole
 function componentsOf(loops: readonly Point2D[][]): FillComponent[] {
   const items = loops
     .filter((l) => l.length >= 3)
-    .map((l) => ({ l, area: Math.abs(polygonArea(l)) }))
+    .map((l) => ({ l, area: Math.abs(polygonArea(l)), box: loopBox(l) }))
     .filter((x) => x.area > 0)
     .sort((a, b) => b.area - a.area);
   const comps: FillComponent[] = [];
-  const depthOf = (i: number) => items.slice(0, i).filter((o) => loopInside(items[i].l, o.l)).length;
+  // Box prefilter before every point-in-polygon walk (a region with hundreds of holes stays fast).
+  const depthOf = (i: number) => items.slice(0, i).filter((o) => boxContains(o.box, items[i].box) && loopInside(items[i].l, o.l)).length;
   items.forEach((it, i) => {
     if (depthOf(i) % 2 === 0) {
-      comps.push({ outer: it.l, holes: [], area: it.area, box: loopBox(it.l) });
+      comps.push({ outer: it.l, holes: [], area: it.area, box: it.box });
     } else {
       // Hole of the smallest piece that contains it.
       let best: FillComponent | null = null;
-      for (const c of comps) if (loopInside(it.l, c.outer) && (!best || c.area < best.area)) best = c;
+      for (const c of comps) if (boxContains(c.box, it.box) && loopInside(it.l, c.outer) && (!best || c.area < best.area)) best = c;
       best?.holes.push(it.l);
     }
   });
@@ -337,7 +340,14 @@ export function groupSelectedFillAreas(ents: readonly CadEntity[]): Point2D[][][
   // 3. Nesting depth among pieces: even = filled area, odd = hole of the nearest even container.
   //    Every containment test is box-prefiltered (a plate with 900 selected holes stays fast).
   const containsPiece = (o: FillComponent, c: FillComponent) => o !== c && o.area > c.area && boxContains(o.box, c.box) && loopInside(c.outer, o.outer);
-  const depth = comps.map((c) => comps.filter((o) => containsPiece(o, c)).length);
+  // The pieces' own holes count too: a shape inside a region's cutout is an island (filled again), not a
+  // second hole. A hole with the same outline as the shape is that shape (a kept cutter), not around it.
+  const pieceHoles = comps.flatMap((o) => o.holes.map((h) => ({ o, h, box: loopBox(h) })));
+  const depth = comps.map(
+    (c) =>
+      comps.filter((o) => containsPiece(o, c)).length +
+      pieceHoles.filter((x) => x.o !== c && boxContains(x.box, c.box) && !sameLoop(x.h, c.outer) && loopInside(c.outer, x.h)).length,
+  );
   const areas = new Map<FillComponent, Point2D[][]>();
   comps.forEach((c, i) => {
     if (depth[i] % 2 === 0) areas.set(c, [c.outer, ...c.holes]);
@@ -402,17 +412,39 @@ export function fillAreaOfShape(doc: CadDocument, shape: CadEntity, near?: Point
   const own = entityFillLoops(shape);
   if (!own) return null;
   // The piece that was clicked (nearest edge), not simply the largest piece of a multi-piece region.
-  const piece = near ? regionComponentAt(own, near) : componentsOf(own)[0];
-  const outer = piece?.outer;
-  if (!outer) return null;
+  const piece = near ? regionComponentAt(own, near) : cachedComponents(own)[0];
+  if (!piece?.outer) return null;
+  // Same drawing, layers, island mode and piece → same answer (hover inside a region repeats this on
+  // every move; the island scan below walks the whole drawing).
+  const mode = doc.settings.hatchIslandMode ?? 'normal';
+  let memo = shapeAreaCache.get(doc.entities);
+  if (!memo || memo.layers !== doc.layers || memo.mode !== mode) {
+    memo = { layers: doc.layers, mode, byPiece: new WeakMap() };
+    shapeAreaCache.set(doc.entities, memo);
+  }
+  if (memo.byPiece.has(piece)) return memo.byPiece.get(piece)!;
+  const result = shapeArea(doc, shape, piece);
+  memo.byPiece.set(piece, result);
+  return result;
+}
+
+const shapeAreaCache = new WeakMap<
+  readonly CadEntity[],
+  { layers: CadDocument['layers']; mode: string; byPiece: WeakMap<FillComponent, Point2D[][] | null> }
+>();
+
+function shapeArea(doc: CadDocument, shape: CadEntity, piece: FillComponent): Point2D[][] | null {
+  const outer = piece.outer;
   // Island mode "Ignore": other shapes inside are filled over, but a region's own holes stay (they are
   // part of the shape, not islands) — same as a click inside.
   if ((doc.settings.hatchIslandMode ?? 'normal') === 'ignore') return [outer, ...piece.holes];
+  const outerBox = piece.box;
+  const outerArea = Math.abs(polygonArea(outer));
   const inner = doc.entities.filter((e) => {
     if (e.id === shape.id || e.type === 'insert' || e.type === 'hatch' || e.type === 'gradient') return false;
     if (!isEntityVisible(e, doc)) return false;
     const l = entityFillLoops(e);
-    return Boolean(l && l[0] && Math.abs(polygonArea(l[0])) < Math.abs(polygonArea(outer)) && loopInside(l[0], outer));
+    return Boolean(l && l[0] && boxContains(outerBox, loopBox(l[0])) && Math.abs(polygonArea(l[0])) < outerArea && loopInside(l[0], outer));
   });
   // The clicked area plus everything nested in it (islands inside holes are filled again), exactly as a
   // click inside would fill it.
