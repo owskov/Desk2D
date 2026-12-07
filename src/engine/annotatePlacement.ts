@@ -107,7 +107,9 @@ export function unusableLayerMessage(doc: CadDocument, layers: Array<string | un
 /** Why canvas placement cannot start now (dialogs show it and stay open), or null when it can. */
 export function placementBlockedReason(doc: CadDocument): string | null {
   if (doc.activeTraceId) return 'Exit Trace first — the drawing is protected while a TRACE overlay is active.';
-  if (doc.activeSpace !== 'model') return 'Switch to the Model tab to place this on the canvas. Your values stay here.';
+  if (doc.activeSpace !== 'model') {
+    return 'Placing needs the Model tab: close this dialog, click the Model tab, then open it again — your values are kept.';
+  }
   return null;
 }
 

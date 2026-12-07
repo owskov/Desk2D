@@ -444,12 +444,16 @@ export const V5StudioDialog: React.FC<V5StudioDialogProps> = ({
         const sheets = probe.sheetNames ?? (probe.sheetName ? [probe.sheetName] : []);
         // Validate before switching: use the first worksheet that has rows (a blank "Cover" sheet is fine);
         // a workbook with no readable rows at all never replaces the previous file.
-        let sheet = probe.rows.length > 0 ? (probe.sheetName ?? sheets[0]) : undefined;
+        // A sheet counts only when a cell holds text (a formatted but empty "Cover" sheet does not).
+        const hasData = (rows: ReadonlyArray<ReadonlyArray<unknown>>) => rows.some((r) => r.some((c) => String(c ?? '').trim() !== ''));
+        const firstName = probe.sheetName ?? sheets[0];
+        let sheet = hasData(probe.rows) ? firstName : undefined;
         let rowCount = probe.rows.length;
         for (const name of sheets) {
           if (sheet) break;
+          if (name === firstName) continue; // already parsed above
           const p = parseXlsxWorkbook(buf, name);
-          if (p.rows.length > 0) {
+          if (hasData(p.rows)) {
             sheet = name;
             rowCount = p.rows.length;
           }
@@ -463,7 +467,7 @@ export const V5StudioDialog: React.FC<V5StudioDialogProps> = ({
         setDlSheetNames(sheets);
         setDlSheetName(sheet);
         setStatusMsg(
-          sheet !== (probe.sheetName ?? sheets[0])
+          sheet !== firstName
             ? `Loaded ${file.name} (${sheets.length} sheets; showing "${sheet}", the first one with rows — ${rowCount} rows).`
             : `Loaded Excel workbook ${file.name} (${sheets.length} sheet(s), ${rowCount} rows).`,
         );
@@ -1054,6 +1058,7 @@ export const V5StudioDialog: React.FC<V5StudioDialogProps> = ({
                 if (newTable && onStartPlaceEntities) {
                   const blocked = placementBlockedReason(doc);
                   if (blocked) {
+                    stashDialogDraft('DATALINK', { name: dlSourceName, text: dlText, bytes: dlBytes, sheets: dlSheetNames, sheet: dlSheetName });
                     setStatusMsg(blocked);
                     return;
                   }

@@ -688,7 +688,8 @@ function orderedSelectedEntities(doc: CadDocument, selectedIds: ReadonlySet<stri
 /**
  * Start any Free2dCad v3.0 command. Returns `null` if `cmd` is handled by core `commandRunner.ts`.
  */
-const ANNOTATIVE_TYPES = new Set(['text', 'mtext', 'dimension', 'leader', 'tolerance', 'table', 'arctext', 'insert']);
+// Only types whose size the renderer actually scales with CANNOSCALE (getAnnotativeScaleFactor): never claim more.
+const ANNOTATIVE_TYPES = new Set(['text', 'mtext']);
 
 /** Ids of the selected entities of one type, in pick order (Set insertion order). */
 function pickedOfType(doc: CadDocument, selectedIds: ReadonlySet<string>, type: CadEntity['type']): string[] {
@@ -2346,6 +2347,8 @@ export function tryHandleV3CommandInput(
       const m = /^(?:1\s*:\s*)?(\d+(?:[.,]\d+)?)$/.exec(raw);
       const n = m ? Number(m[1].replace(',', '.')) : NaN;
       if (!(n > 0)) return { nextState: state, logs: ['CANNOSCALE: Type a scale such as 1:50, or pick one of the options.'] };
+      // Same limit as the project file loader, so a saved drawing always opens again.
+      if (n > 1e6) return { nextState: state, logs: ['CANNOSCALE: The largest scale is 1:1000000 — type a smaller one.'] };
       return {
         nextState: null,
         docPatch: (d) => ({ ...d, settings: { ...d.settings, annotativeScale: n } }),

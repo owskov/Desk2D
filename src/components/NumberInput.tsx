@@ -174,9 +174,14 @@ export const NumberInput = React.forwardRef<HTMLInputElement, NumberInputProps>(
       onKeyDown={(e) => {
         // Malformed text ("1,25.5") stays visible and flagged until it is fixed; only an unfinished draft falls back.
         if (e.key === 'Enter' && parseNumberDraft(draft) === null && !bad) {
-          // Unfinished ("-", "", "0,") on Enter: show the value that will actually be used, and flag the field.
-          setDraft(shown);
-          setFlagged(true);
+          if (unparsed) {
+            // Unfinished ("1e", "-"): keep it visible and block saving, like leaving the field (never the old value).
+            setLeftUnfinished(true);
+          } else {
+            // Empty: show the value that will actually be used, and flag the field.
+            setDraft(shown);
+            setFlagged(true);
+          }
         }
         if ((e.key === 'ArrowUp' || e.key === 'ArrowDown') && !e.altKey && !e.ctrlKey && !e.metaKey) {
           e.preventDefault();

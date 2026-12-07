@@ -127,6 +127,10 @@ async function runWorkflow(ctx, page) {
     await typeInto(colSp, '1e');
     await rowSp.click();
     assert((await colSp.inputValue()) === '1e' && (await colSp.getAttribute('data-number-invalid')) !== null, 'Unfinished "1e" was dropped on blur instead of being flagged');
+    // Enter on an unfinished number must not quietly restore the old value either.
+    await typeInto(rowSp, '1e');
+    await page.keyboard.press('Enter');
+    assert((await rowSp.inputValue()) === '1e' && (await rowSp.getAttribute('data-number-invalid')) !== null, 'Enter on "1e" restored the old value instead of flagging');
     await page.locator('.modal-card .modal-footer button', { hasText: /^Cancel$/i }).click();
     await waitForNoModal(page);
     return 'Typed -88, 0.1, -2.5 and -12,5 into real dialog number fields without losing characters';

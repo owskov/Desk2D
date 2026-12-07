@@ -582,3 +582,18 @@ describe('advanced_annotate_gdt council round 9 fixes', () => {
     expect(placementBlockedReason({ ...doc, activeTraceId: 't1' } as CadDocument)).toMatch(/Trace/);
   });
 });
+
+describe('advanced_annotate_gdt council round 10 fixes', () => {
+  it('CANNOSCALE refuses a scale the project loader would reject; MAKEANNO only offers text', () => {
+    const doc = flangeDoc();
+    const st = startCommand('CANNOSCALE', doc, new Set()).nextState!;
+    const big = handleCommandInput(st, '1:1000001', doc, null, 1);
+    expect(big.docPatch).toBeUndefined();
+    expect(big.logs?.[0]).toMatch(/1:1000000/);
+    expect(apply(doc, handleCommandInput(st, '1:1000000', doc, null, 1)).settings.annotativeScale).toBe(1e6);
+
+    doc.entities.push({ ...base, id: 't1', layer: '0', type: 'text', position: { x: 0, y: 0 }, text: 'A', height: 3, rotation: 0, align: 'left' } as CadEntity);
+    const sel = startCommand('CANNOSCALE', doc, new Set(['t1', 'd160'])).nextState!;
+    expect(sel.options?.find((o) => o.keyword === 'MAKEANNO')?.label).toMatch(/Make 1 selected/);
+  });
+});

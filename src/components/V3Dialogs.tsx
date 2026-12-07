@@ -1148,6 +1148,8 @@ const ToleranceModal: React.FC<V3DialogsProps> = ({ doc, onClose, onCommitDoc, o
             // Placement needs the Model tab and no TRACE overlay: say so here and keep the dialog open.
             const blocked = placementBlockedReason(doc);
             if (blocked) {
+              // Keep the values for when the dialog is opened again from the Model tab.
+              stashDialogDraft('TOLERANCE', { symbol, dia, val, mc, d1, d2, d3, h, withLeader });
               setPlaceBlock(blocked);
               return;
             }
@@ -2482,6 +2484,8 @@ const FieldModal: React.FC<V3DialogsProps> = ({ doc, onClose, onCommitDoc, onLog
             // Placement needs the Model tab and no TRACE overlay: say so here and keep the dialog open.
             const blocked = placementBlockedReason(doc);
             if (blocked) {
+              // Keep the values for when the dialog is opened again from the Model tab.
+              stashDialogDraft('FIELD', { tpl, h });
               setPlaceBlock(blocked);
               return;
             }

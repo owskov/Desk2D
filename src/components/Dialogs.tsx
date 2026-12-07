@@ -2307,6 +2307,8 @@ const TableModal: React.FC<{
             // Placement needs the Model tab and no TRACE overlay: say so here and keep the dialog open.
             const blocked = placementBlockedReason(doc);
             if (blocked) {
+              // Keep the values for when the dialog is opened again from the Model tab.
+              stashDialogDraft('TABLE', { title, rows, cols, th, cells });
               setPlaceBlock(blocked);
               return;
             }
