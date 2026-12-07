@@ -18,7 +18,7 @@ import {
   scale,
   sub,
 } from './vec';
-import { pointOnEllipse } from './curves';
+import { isFullEllipseSweep, pointOnEllipse } from './curves';
 import { arcFromCenterStartAngle, arcFromStartEndAngle } from './advanced';
 
 function isZeroVec(v: Point2D): boolean {
@@ -311,7 +311,8 @@ export function sampleEllipticalArc(
 ): Point2D[] {
   const start = ellipse.startAngle ?? 0;
   const end = ellipse.endAngle ?? TWO_PI;
-  const full = Math.abs(end - start) >= TWO_PI - 1e-9 || Math.abs(end - start) < 1e-12;
+  // Counter-clockwise: a wrapped (2π − 5e-10) → 1e-10 sliver is a tiny arc, not a full ellipse.
+  const full = isFullEllipseSweep(start, end, 1e-9) || Math.abs(end - start) < 1e-12;
   const sweep = full ? TWO_PI : arcSweepCCW(start, end);
   const n = Math.max(full ? 3 : 1, Math.round(segments));
   const pts: Point2D[] = [];

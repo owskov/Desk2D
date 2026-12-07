@@ -1679,7 +1679,7 @@ export async function runCadWorkflowsSuite({
 
   const out = runner.writeReport('suite08-cad-workflows');
   const auditFiles = writeFrictionAuditArtifacts(scorecard, out.summary);
-  const overallOk = out.summary.counts.FAIL === 0 && out.summary.counts.XPASS === 0;
+  const overallOk = out.summary.results.length > 0 && out.summary.counts.FAIL === 0 && out.summary.counts.XPASS === 0;
   appendHistoryEntry(
     {
       executedAt: out.summary.executedAt,

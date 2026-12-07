@@ -544,6 +544,16 @@ export function tryStartV4Command(
 
     case 'NEST':
       return { nextState: null, openDialog: 'nesting', logs: ['NEST: Opened 2D True-Shape Nesting Studio.'] };
+    case 'LASERCLEAN':
+      return {
+        nextState: null,
+        openDialog: 'laserClean',
+        logs: [
+          selectedIds.size > 0
+            ? `LASERCLEAN: Cleaning ${selectedIds.size} selected object(s) — review before/after, then Apply or Save.`
+            : 'LASERCLEAN: Opened DXF Laser Cleanup — add files or review the current drawing, then Save.',
+        ],
+      };
     // --- FR-042: Smart Wall Opening & Room Area Tag ---
     case 'WALLOPENING': {
       const selWall = [...selectedIds].find((id) => doc.entities.find((e) => e.id === id)?.type === 'mline');
