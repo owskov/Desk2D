@@ -46,13 +46,13 @@
 # (including 404s) keeps the strict site policy above.
 /app/
   ! Content-Security-Policy
-  Content-Security-Policy: default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self' data: blob:; media-src 'self' blob:; worker-src 'self' blob:; frame-src 'self' blob:; manifest-src 'self'; object-src 'none'; base-uri 'self'; form-action 'none'; frame-ancestors 'none'; upgrade-insecure-requests
+  Content-Security-Policy: default-src 'self'; script-src 'self' 'wasm-unsafe-eval' 'sha256-V8jeWbKBDe6g5j9ufIwF5Rfv5W0FaUQRy06HvY4/1P4='; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self' data: blob:; media-src 'self' blob:; worker-src 'self' blob:; frame-src 'self' blob:; manifest-src 'self'; object-src 'none'; base-uri 'self'; form-action 'none'; frame-ancestors 'none'; upgrade-insecure-requests
   ! Referrer-Policy
   Referrer-Policy: no-referrer
 
 /app/index.html
   ! Content-Security-Policy
-  Content-Security-Policy: default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self' data: blob:; media-src 'self' blob:; worker-src 'self' blob:; frame-src 'self' blob:; manifest-src 'self'; object-src 'none'; base-uri 'self'; form-action 'none'; frame-ancestors 'none'; upgrade-insecure-requests
+  Content-Security-Policy: default-src 'self'; script-src 'self' 'wasm-unsafe-eval' 'sha256-V8jeWbKBDe6g5j9ufIwF5Rfv5W0FaUQRy06HvY4/1P4='; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self' data: blob:; media-src 'self' blob:; worker-src 'self' blob:; frame-src 'self' blob:; manifest-src 'self'; object-src 'none'; base-uri 'self'; form-action 'none'; frame-ancestors 'none'; upgrade-insecure-requests
   ! Referrer-Policy
   Referrer-Policy: no-referrer
 
@@ -61,14 +61,6 @@
   Content-Security-Policy: default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; connect-src 'self'; object-src 'none'; base-uri 'self'
   Cache-Control: no-cache, no-store, must-revalidate
   CDN-Cache-Control: no-store
-
-# The JSRUN sandbox frame (an opaque-origin <iframe sandbox="allow-scripts">) loads this one static, public
-# GPL script. An opaque origin is "cross-origin" to everything, so this file alone must allow cross-origin
-# loading; it contains no data and is not fingerprinted, so it is revalidated instead of cached forever.
-/app/js-macro-frame.js
-  ! Cross-Origin-Resource-Policy
-  Cross-Origin-Resource-Policy: cross-origin
-  Cache-Control: no-cache
 
 /app/assets/*
   Cache-Control: public, max-age=31536000, immutable

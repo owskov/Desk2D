@@ -2,7 +2,7 @@
  * Desk2D JSRUN sandbox frame (GPL-3.0-or-later).
  *
  * Loaded only inside <iframe sandbox="allow-scripts" srcdoc="…">, i.e. in an OPAQUE origin, with its own
- * Content-Security-Policy (default-src 'none'; script-src <this file>; worker-src blob:; connect-src 'none').
+ * Content-Security-Policy (default-src 'none'; script-src <bootstrap hash>; worker-src blob:; connect-src 'none').
  * That policy and the opaque origin are inherited by the macro Worker, so macro code can never reach the
  * network (fetch, WebSocket, import(), importScripts), Desk2D's storage (IndexedDB, Cache Storage,
  * localStorage, cookies) or the app's DOM — regardless of the hosting server's own headers.
@@ -24,9 +24,7 @@
   var worker = null;
   var url = null;
   /**
-   * Once this file has loaded, no further script may load from ANY URL: CSP source matching ignores the query
-   * string, so `import('<this file>?data')` would otherwise still reach the server. Policies stack (every one
-   * is enforced), so this only tightens the srcdoc policy, and the worker inherits both.
+   * After the pinned bootstrap starts, the worker inherits a policy that allows no script sources.
    */
   function lockScripts() {
     var m = document.createElement('meta');

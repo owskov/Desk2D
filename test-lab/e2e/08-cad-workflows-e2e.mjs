@@ -295,7 +295,7 @@ export async function runCadWorkflowsSuite({
     const runTest = runner.test.bind(runner);
     runner.test = (name, fn, opts) => {
       const isGroup = name.startsWith('8.G[');
-      const wanted = only === 'core' ? !isGroup : name.startsWith(`8.G[${only}]`);
+      const wanted = only === 'core' ? !isGroup : only === 'groups' ? isGroup : name.startsWith(`8.G[${only}]`);
       return wanted ? runTest(name, fn, opts) : Promise.resolve();
     };
   }

@@ -1108,9 +1108,9 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
                   )}
                   {feat('automation_scripting') && (
                     <>
-                      <ToolBtn cmd="SCRIPT" label="Run Script" icon="OPEN" large title="Run a command script (.scr): command-line input, one command per line (SCRIPT)" />
-                      <ToolBtn cmd="APPLOAD" label="LISP" icon="TEXT" large title="Load and run CAD LISP (.lsp) and create your own commands (APPLOAD)" />
-                      <ToolBtn cmd="JSRUN" label="JS Macro" icon="TEXT" large title="Run a JavaScript macro in an isolated sandbox (JSRUN)" />
+                      <ToolBtn cmd="SCRIPT" label="Run Script" icon="SCRIPT" large title="Run a command script (.scr): command-line input, one command per line (SCRIPT)" />
+                      <ToolBtn cmd="APPLOAD" label="LISP" icon="APPLOAD" large title="Load and run CAD LISP (.lsp) and create your own commands (APPLOAD)" />
+                      <ToolBtn cmd="JSRUN" label="JS Macro" icon="JSRUN" large title="Run a JavaScript macro in an isolated sandbox (JSRUN)" />
                     </>
                   )}
                   {feat('compare_data_qa') && (
@@ -1210,11 +1210,15 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
             )}
             <div className="ribbon-group">
               <div className="ribbon-group-body">
-                <ToolBtn cmd="DWGOUT" label="Export DWG" icon="SAVE" large onClick={props.onExportDwg} />
-                <ToolBtn cmd="DXFOUT" label="Export DXF" icon="SAVE" large onClick={props.onExportDxf} />
-                <ToolBtn cmd="SAVE" hintCmd={null} label="Save .f2d" icon="SAVE" large onClick={props.onSaveF2d} title="Save native Desk2D .f2d project" />
-                <ToolBtn cmd="SVGOUT" label="Export SVG" icon="SAVE" large onClick={props.onExportSvg} />
-                <ToolBtn cmd="PNG" hintCmd={null} label="Export PNG" icon="SAVE" large onClick={props.onExportPng} />
+                <div className="ribbon-col">
+                  <ToolBtn cmd="DWGOUT" label="Export DWG" icon="SAVE" onClick={props.onExportDwg} />
+                  <ToolBtn cmd="DXFOUT" label="Export DXF" icon="SAVE" onClick={props.onExportDxf} />
+                  <ToolBtn cmd="SAVE" hintCmd={null} label="Save .f2d" icon="SAVE" onClick={props.onSaveF2d} title="Save native Desk2D .f2d project" />
+                </div>
+                <div className="ribbon-col">
+                  <ToolBtn cmd="SVGOUT" label="Export SVG" icon="SAVE" onClick={props.onExportSvg} />
+                  <ToolBtn cmd="PNG" hintCmd={null} label="Export PNG" icon="SAVE" onClick={props.onExportPng} />
+                </div>
               </div>
               <div className="ribbon-group-title">CAD & Vector Export</div>
             </div>
@@ -1251,9 +1255,11 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
             </div>
             <div className="ribbon-group">
               <div className="ribbon-group-body">
-                <ToolBtn cmd="PURGE" label="Purge" icon="ERASE" large />
-                <ToolBtn cmd="OVERKILL" label="Overkill" icon="TRIM" large />
-                <ToolBtn cmd="UNITS" label="Units & Scale" large onClick={() => props.onOpenDialog('units')} />
+                <div className="ribbon-col">
+                  <ToolBtn cmd="PURGE" label="Purge" icon="ERASE" />
+                  <ToolBtn cmd="OVERKILL" label="Overkill" icon="TRIM" />
+                  <ToolBtn cmd="UNITS" label="Units & Scale" onClick={() => props.onOpenDialog('units')} />
+                </div>
               </div>
               <div className="ribbon-group-title">Cleanup & Setup</div>
             </div>

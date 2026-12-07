@@ -4,12 +4,15 @@
  * Mouse-first L3 workflow for every command of the group against the 7 points in ./README.md, using the
  * internal review's test cases (holes .scr, LISP NUMMERER on a preselection, JS cover plate, aliases):
  *   1 Ribbon reachable · 2 verb-first · 3 noun-first · 4 canvas placement (n/a: code places by coordinates,
- *   results are revealed instead) · 5 visible + correct outcome (asserted on document data) ·
+ *   results are revealed instead) · 5 visible + correct outcome (scene pixels and document data) ·
  *   6 actionable errors · 7 Esc / one Undo.
  * Plus the JS sandbox boundary (opaque origin + strict CSP) and the council round-1 regressions.
  *
  * All fixtures are synthetic and defined inline (no customer drawings).
  */
+
+import { mkdir, readFile } from 'node:fs/promises';
+import path from 'node:path';
 
 const FIX = {
   holesScr: '; 6 holes Ø12, 50 mm apart\nCIRCLE 35,60 6\nCIRCLE 85,60 6\nCIRCLE 135,60 6\nCIRCLE 185,60 6\nCIRCLE 235,60 6\nCIRCLE 285,60 6\n',
@@ -51,7 +54,9 @@ export default {
   commands: ['APPLOAD', 'SCRIPT', 'JSRUN', 'ALIASEDIT'],
   async run(ctx) {
     const { assert, recordStep, clickRibbonTab, clickRibbonTool, startBlankViaRibbon, worldToPagePoint, submitCli } = ctx;
-    const { page, context, guards } = await ctx.openWorkflowPage();
+    const width = Number(process.env.DESK2D_SCRIPT_REVIEW_WIDTH);
+    const viewport = width === 1280 ? { width, height: 720 } : width === 1920 ? { width, height: 1080 } : undefined;
+    const { page, context, guards } = await ctx.openWorkflowPage({ viewport });
     // Real network traffic from the sandbox probes (a CSP-blocked request is attempted but never answered).
     const leakTraffic = { responses: [], failures: [] };
     context.on('response', (r) => { if (/leak/.test(r.url())) leakTraffic.responses.push(r.url()); });
@@ -74,6 +79,40 @@ export default {
       assert(p.x >= vp.x && p.x <= vp.x + vp.width && p.y >= vp.y && p.y <= vp.y + vp.height, `${label} (${wx},${wy}) is outside the visible canvas`);
       const panel = await page.locator('[data-testid="script-console"]').boundingBox().catch(() => null);
       if (panel) assert(!(p.x >= panel.x && p.x <= panel.x + panel.width && p.y >= panel.y && p.y <= panel.y + panel.height), `${label} is covered by the Script Console`);
+      return p;
+    };
+    const scenePixels = async (points, label) => {
+      await raf(page);
+      const positions = await Promise.all(points.map(([x, y]) => visibleAndUncovered(x, y, label)));
+      return page.getByTestId('cad-scene-canvas').evaluate((canvas, positions) => {
+        const bounds = canvas.getBoundingClientRect();
+        const context = canvas.getContext('2d');
+        return positions.map(({ x, y }) => {
+          const cx = Math.round((x - bounds.left) * canvas.width / bounds.width);
+          const cy = Math.round((y - bounds.top) * canvas.height / bounds.height);
+          return Array.from(context.getImageData(cx - 8, cy - 8, 17, 17).data);
+        });
+      }, positions);
+    };
+    const assertVisibleResult = async (points, drawn, label) => {
+      const undone = await scenePixels(points, label);
+      drawn.forEach((patch, i) => {
+        let changed = 0;
+        for (let p = 0; p < patch.length; p += 4) {
+          if (patch.slice(p, p + 3).some((v, k) => Math.abs(v - undone[i][p + k]) > 25)) changed++;
+        }
+        assert(changed >= 3, `${label} at ${points[i]} did not leave visible pixels (${changed} changed after Undo)`);
+      });
+    };
+    const capture = async (command) => {
+      const dir = process.env.DESK2D_SCRIPT_REVIEW_DIR;
+      if (!dir || !viewport) return;
+      await mkdir(dir, { recursive: true });
+      await page.screenshot({ path: path.join(dir, `${viewport.width}-${command}.png`) });
+    };
+    const assertReadableOutput = async () => {
+      const height = await page.getByTestId('script-output').evaluate((node) => node.clientHeight);
+      assert(height >= 44, `Script output clips the status lines (${height}px)`);
     };
     const selectAt = async (points) => {
       await canvasEsc();
@@ -109,11 +148,13 @@ export default {
         const centers = d.entities.filter((e) => e.type === 'circle').map((e) => `${e.center.x},${e.center.y},${e.radius}`);
         assert(centers.join(' ') === '35,60,6 85,60,6 135,60,6 185,60,6 235,60,6 285,60,6', `Wrong holes: ${centers.join(' ')}`);
         assert(/Script finished: 6 command\(s\), 6 new objects/.test(await out(page)), `Unexpected output: ${await out(page)}`);
-        await raf(page);
-        await visibleAndUncovered(285, 60, 'Last hole');
-        await visibleAndUncovered(35, 60, 'First hole');
+        await assertReadableOutput();
+        const points = [35, 85, 135, 185, 235, 285].map((x) => [x + 6, 60]);
+        const pixels = await scenePixels(points, 'Script hole');
+        await capture('SCRIPT');
         await undo();
         await waitEntities(page, (d) => d.entities.length === 0);
+        await assertVisibleResult(points, pixels, 'Script hole');
         await page.keyboard.press('Control+y');
         await waitEntities(page, (d) => d.entities.length === 6);
         clicks.scr = n;
@@ -160,8 +201,13 @@ export default {
         const texts = (await doc(page)).entities.filter((e) => e.type === 'text').map((e) => `${e.text}@${e.position.x},${e.position.y}`).sort();
         assert(texts.join(' ') === '1@32,72 2@132,72', `Wrong numbering: ${texts.join(' ')}`);
         assert(/NUMMERER: 2 holes numbered\./.test(await out(page)) && /NUMMERER finished: 2 new objects/.test(await out(page)), `Console output: ${await out(page)}`);
+        await assertReadableOutput();
+        const points = [[35, 75], [135, 75]];
+        const pixels = await scenePixels(points, 'LISP label');
+        await capture('APPLOAD');
         await undo();
         await waitEntities(page, (d) => d.entities.filter((e) => e.type === 'text').length === 0);
+        await assertVisibleResult(points, pixels, 'LISP label');
         await page.keyboard.press('Control+y');
         await waitEntities(page, (d) => d.entities.filter((e) => e.type === 'text').length === 2);
         clicks.lispOnSelection = n + 4; // + tab, Load, pick file, Run (previous step)
@@ -196,8 +242,11 @@ export default {
         await editor.fill('(command "CIRCLE" \'(400 300) 5)\n');
         await run();
         await waitEntities(page, (d) => d.entities.some((e) => e.type === 'circle' && e.center.x === 400 && e.layer === 'HULLER'));
+        await editor.fill('(entmake (list \'(0 . "TEXT") \'(10 400 312) \'(40 . 8) \'(1 . "Layer check")))');
+        await run();
+        await waitEntities(page, (d) => d.entities.some((e) => e.type === 'text' && e.text === 'Layer check' && e.layer === 'HULLER'));
         await page.locator('[data-testid="script-layer"]').selectOption('0');
-        return 'New object lands on the layer picked in the console';
+        return 'CIRCLE and entmake TEXT land on the layer picked in the console';
       });
 
       // ── JSRUN ────────────────────────────────────────────────────────────────────────────────
@@ -208,8 +257,13 @@ export default {
         await clickRibbonTool(page, /^JS Macro$/); n++;
         await page.waitForFunction(() => document.querySelector('[data-testid="script-lang-js"]')?.getAttribute('aria-selected') === 'true', null, { timeout: 3000 });
         assert((await page.locator('.modal-card').count()) === 0, 'JS Macro must not open Desk2D Studio');
+        await editor.fill((`// ${'Long line '.repeat(20)}\n`).repeat(40));
+        await editor.evaluate((node) => { node.scrollTop = 300; node.scrollLeft = 200; });
         await page.locator('[data-testid="script-file-input"]').setInputFiles({ name: 'cover.js', mimeType: 'text/javascript', buffer: Buffer.from(FIX.coverJs) });
         n += 2;
+        await waitOut(page, /Loaded "cover\.js"/);
+        await raf(page);
+        assert(await editor.evaluate((node) => node.scrollTop === 0 && node.scrollLeft === 0 && node.selectionStart === 0), 'The loaded file must be shown from its first character');
         const before = (await doc(page)).entities.length;
         await run(); n++;
         await waitEntities(page, (d, b) => d.entities.length === b + 17, before, 12000);
@@ -221,16 +275,24 @@ export default {
         assert(vents.length === 15 && vents.every((c) => (c.center.x - 400) % 30 === 0 && [30, 60, 90].includes(c.center.y)), 'Vent holes misplaced');
         assert(d.entities.some((e) => e.type === 'text' && e.text === 'COVER D-12 (15 holes)'), 'Title text missing');
         assert(/JavaScript finished: 17 new objects/.test(await out(page)), `Summary: ${await out(page)}`);
-        await page.waitForTimeout(200);
-        await raf(page);
-        await visibleAndUncovered(560, 120, 'Cover corner');
-        await visibleAndUncovered(35, 60, 'Existing hole');
+        await assertReadableOutput();
+        const points = [[460, 120], [404, 30], [524, 90]];
+        const pixels = await scenePixels(points, 'JavaScript cover');
+        await capture('JSRUN');
         await undo();
         await waitEntities(page, (d2, b) => d2.entities.length === b, before);
+        await assertVisibleResult(points, pixels, 'JavaScript cover');
         await page.keyboard.press('Control+y');
         await waitEntities(page, (d2, b) => d2.entities.length === b + 17, before);
         clicks.js = n;
         return `17 objects with exact geometry, revealed beside the console, in ${n} clicks; one Undo`;
+      });
+
+      await recordStep('JSRUN (JavaScript)', 'Script Console > Save…', 'Save the loaded file without changing it', async () => {
+        const [download] = await Promise.all([page.waitForEvent('download'), page.getByTestId('script-save').click()]);
+        assert(download.suggestedFilename() === 'cover.js', 'JS file must keep its name and extension');
+        assert(await readFile(await download.path(), 'utf8') === FIX.coverJs, 'The downloaded macro must match the editor');
+        return 'Save… downloads the JavaScript source as cover.js';
       });
 
       await recordStep('JSRUN (JavaScript)', 'Script Console', 'Verb-first (no selection) → guidance, no undo step', async () => {
@@ -277,9 +339,6 @@ export default {
 
       await recordStep('JSRUN (JavaScript)', 'Script Console', 'Sandbox boundary: opaque origin + no network/import/eval/storage', async () => {
         const appScript = await page.evaluate(() => document.querySelector('script[type="module"][src]')?.src ?? '');
-        // The frame's own script is the one URL its policy allows; CSP ignores the query string, so the worker's
-        // own script-src 'none' must still stop it (council R2).
-        const frameScript = await page.evaluate(() => new URL('js-macro-frame.js', document.baseURI).href);
         assert(appScript, 'App module script not found');
         const probe = [
           'const r = {};',
@@ -287,7 +346,6 @@ export default {
           'for (const n of ["fetch","XMLHttpRequest","WebSocket","indexedDB","caches","importScripts","localStorage","document","window","postMessage","navigator"]) if (typeof globalThis[n] !== "undefined") r[n] = typeof globalThis[n];',
           `try { await import(${JSON.stringify(appScript + '?leak-same')}); r.same = "LOADED"; } catch (e) { r.same = "blocked"; }`,
           'try { await import("https://example.com/leak.js"); r.cross = "LOADED"; } catch (e) { r.cross = "blocked"; }',
-          `try { await import(${JSON.stringify(frameScript + '?leak-frame')}); r.frame = "LOADED"; } catch (e) { r.frame = "blocked"; }`,
           'try { (function () {}).constructor("return 1")(); r.eval = "ALLOWED"; } catch (e) { r.eval = "blocked"; }',
           'cad.log("PROBE " + JSON.stringify(r));',
         ].join('\n');
@@ -295,7 +353,7 @@ export default {
         await run();
         await waitOut(page, /PROBE \{/, 12000);
         const res = JSON.parse(/PROBE (\{.*?\})/.exec(await out(page))[1]);
-        assert(JSON.stringify(res) === JSON.stringify({ origin: 'opaque', same: 'blocked', cross: 'blocked', frame: 'blocked', eval: 'blocked' }), `Sandbox boundary broken: ${JSON.stringify(res)}`);
+        assert(JSON.stringify(res) === JSON.stringify({ origin: 'opaque', same: 'blocked', cross: 'blocked', eval: 'blocked' }), `Sandbox boundary broken: ${JSON.stringify(res)}`);
         // Breaking out of the wrapper and hoisting a fake built-in (council R1/R2 finding) must not give more
         // power: the prelude never calls it before stripping, so the run is just an empty macro; the drawing
         // stays unchanged and nothing reaches the network.
@@ -311,6 +369,18 @@ export default {
         const notCsp = leakTraffic.failures.filter((f) => !/BLOCKED_BY_CSP|csp/i.test(f));
         assert(notCsp.length === 0, `Sandbox requests failed for a reason other than CSP: ${notCsp.join(', ')}`);
         return 'Opaque origin; same-origin, cross-origin and frame-script import(), eval and all storage/network globals blocked; breakout refused; 0 requests';
+      });
+
+      await recordStep('JSRUN (JavaScript)', 'Script Console', 'Run with the browser offline', async () => {
+        await context.setOffline(true);
+        try {
+          await editor.fill('cad.log("Offline macro ran");');
+          await run();
+          await waitOut(page, /Offline macro ran[\s\S]*JavaScript finished: no drawing changes/);
+        } finally {
+          await context.setOffline(false);
+        }
+        return 'The bundled bootstrap starts an isolated worker without requesting a script';
       });
 
       await recordStep('JSRUN (JavaScript)', 'Script Console', 'Esc cancels a runaway macro; 20 runs in a row', async () => {
@@ -351,6 +421,9 @@ export default {
         await clickRibbonTab(page, 'Tools'); n++;
         await clickRibbonTool(page, /^Aliases$/); n++;
         await page.waitForSelector('[data-testid="alias-input"]', { timeout: 3000 });
+        assert(await page.getByTestId('alias-target').inputValue() === '', 'Alias target must start empty');
+        assert(await page.locator('#alias-command-list option[value="CIRCLE"]').count() === 1, 'Alias command list must offer built-in commands');
+        assert(await page.locator('#alias-command-list option[value="C:NUMMERER"]').count() === 1, 'Alias command list must offer loaded LISP commands');
         await page.locator('[data-testid="alias-input"]').fill('HUL'); n++;
         await page.locator('[data-testid="alias-target"]').fill('CIRCEL'); n++;
         await page.locator('[data-testid="alias-bind"]').click(); n++;
@@ -379,14 +452,32 @@ export default {
         assert(/L \(LINE → CIRCLE\)/.test((await page.locator('[data-testid="alias-import-confirm"]').textContent()) ?? ''), 'Confirmation must name the overridden shortcut');
         await page.locator('[data-testid="alias-import-skip"]').click();
         await page.waitForFunction(() => /Imported 1 shortcut\(s\) from acad\.pgp/.test(document.querySelector('.modal-card')?.textContent ?? ''), null, { timeout: 2000 });
+        const [download] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'Export .pgp…' }).click()]);
+        const pgp = await readFile(await download.path(), 'utf8');
+        assert(/HUL,\s*\*CIRCLE/.test(pgp) && /RR,\s*\*RECTANG/.test(pgp), 'Export must include both user shortcuts');
         await page.keyboard.press('Escape');
         await page.waitForFunction(() => !document.querySelector('.modal-card'), null, { timeout: 3000 });
         return 'L→CIRCLE asked for confirmation and was kept as LINE; RR imported; C (same) and ZZ (unknown) skipped';
       });
 
       await recordStep('ALIASEDIT', 'Command line', 'Aliases work: HUL, L, RR, NR on a preselection', async () => {
+        const before = (await doc(page)).entities.length;
         await submitCli(page, 'HUL');
         await page.waitForFunction(() => window.__DESK2D_TEST__.getStateSummary().activeCommand?.name === 'CIRCLE', null, { timeout: 3000 });
+        const center = await worldToPagePoint(page, 85, 100);
+        const edge = await worldToPagePoint(page, 85, 110);
+        await page.mouse.click(center.x, center.y);
+        await page.mouse.click(edge.x, edge.y);
+        const drawn = await waitEntities(page, (d, n) => d.entities.length === n + 1, before);
+        const hole = drawn.entities.at(-1);
+        assert(hole.type === 'circle' && Math.hypot(hole.center.x - 85, hole.center.y - 100) <= 3 && Math.abs(hole.radius - 10) <= 2, 'HUL must draw a circle at the clicked center and radius');
+        const points = [[hole.center.x, hole.center.y + hole.radius]];
+        await page.mouse.move(1, 1);
+        const pixels = await scenePixels(points, 'Circle drawn by HUL');
+        await capture('ALIASEDIT');
+        await undo();
+        await waitEntities(page, (d, n) => d.entities.length === n, before);
+        await assertVisibleResult(points, pixels, 'Circle drawn by HUL');
         await canvasEsc();
         await submitCli(page, 'L');
         await page.waitForFunction(() => window.__DESK2D_TEST__.getStateSummary().activeCommand?.name === 'LINE', null, { timeout: 3000 });
@@ -412,7 +503,20 @@ export default {
         await startBlankViaRibbon(page);
         await submitCli(page, 'NUMMERER');
         await page.waitForFunction(() => /Select some circles first, then run NUMMERER/.test(document.body.textContent ?? ''), null, { timeout: 4000 });
-        return 'NUMMERER is available in a brand-new drawing without reloading the file';
+        await submitCli(page, 'HUL');
+        await page.waitForFunction(() => window.__DESK2D_TEST__.getStateSummary().activeCommand?.name === 'CIRCLE', null, { timeout: 3000 });
+        await canvasEsc();
+        return 'NUMMERER and the HUL user alias are available in a brand-new drawing';
+      });
+
+      await recordStep('Scripts & Macros', 'F1 Help', 'Syntax, examples and the JSRUN API are discoverable', async () => {
+        await page.keyboard.press('F1');
+        await page.locator('.help-search').fill('JSRUN');
+        await page.getByText('JavaScript macros (JSRUN): the cad API', { exact: true }).click();
+        const help = await page.locator('.modal-card').innerText();
+        assert(help.includes('cad.getSelection()') && help.includes('Example – number the selected holes'), 'F1 Help must show the JavaScript API and a usable example');
+        await page.keyboard.press('Escape');
+        return 'F1 → JSRUN → API, syntax and selection example';
       });
 
       await recordStep('Scripts & Macros', 'All commands', 'Canvas placement (README point 4)', async () => {

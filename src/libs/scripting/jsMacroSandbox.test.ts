@@ -11,7 +11,8 @@ import {
   mapMacroLine,
   tryApplyJsPluginDelta,
 } from './jsMacroSandbox';
-import { macroFrameCsp } from './jsMacroHost';
+import { JS_MACRO_FRAME_HASH, macroFrameCsp } from './jsMacroHost';
+import frameBootstrap from './jsMacroFrame.js?raw';
 
 const BLOB_URL = 'blob:https://desk2d.test/8f1c-macro';
 
@@ -233,15 +234,27 @@ describe('applyMacroOps validates untrusted worker output', () => {
 
 describe('council round 1 — sandbox hardening', () => {
   it('the sandbox frame policy blocks every network path and eval, independent of the host headers', () => {
-    const url = 'https://desk2d.com/app/assets/jsMacroFrame-abc123.js';
-    const csp = macroFrameCsp(url);
+    const csp = macroFrameCsp();
     const dirs = Object.fromEntries(csp.split(';').map((d) => d.trim().split(/\s+/)).map(([k, ...v]) => [k, v.join(' ')]));
     expect(dirs['default-src']).toBe("'none'");
     expect(dirs['connect-src']).toBe("'none'");
-    expect(dirs['script-src']).toBe(url);
+    expect(dirs['script-src']).toBe(JS_MACRO_FRAME_HASH);
     expect(dirs['worker-src']).toBe('blob:');
     expect(csp).not.toMatch(/unsafe-eval|unsafe-inline|\*/);
-    expect(macroFrameCsp("https://x.test/a;b.js")).toContain("script-src 'none'");
+  });
+
+  it('pins the bundled bootstrap to the web and desktop CSPs', async () => {
+    const CRYPTO_ID = 'node:crypto';
+    const FS_ID = 'node:fs';
+    const { createHash } = await import(/* @vite-ignore */ CRYPTO_ID);
+    const { readFileSync } = await import(/* @vite-ignore */ FS_ID);
+    const hash = createHash('sha256').update(frameBootstrap.replace(/\r\n?/g, '\n')).digest('base64');
+    expect(JS_MACRO_FRAME_HASH).toBe(`'sha256-${hash}'`);
+    expect(frameBootstrap).not.toMatch(/<\/script/i);
+    for (const [file, count] of [['public/_headers', 1], ['website/_headers', 2], ['src-tauri/tauri.conf.json', 1]] as const) {
+      const source = readFileSync(new URL(`../../../${file}`, import.meta.url), 'utf8');
+      expect(source.split(JS_MACRO_FRAME_HASH)).toHaveLength(count + 1);
+    }
   });
 
   it('fails closed when a capability survives as a non-configurable accessor on the prototype chain', async () => {
@@ -452,11 +465,8 @@ describe('council round 3 — fail closed before breakout code', () => {
     expect(logs.length).toBeLessThan(40);
   });
 
-  it('the frame forwards exactly the host message size limit', async () => {
-    const FS_ID = 'node:fs';
-    const fs = (await import(/* @vite-ignore */ FS_ID)) as { readFileSync(p: URL): unknown };
-    const src = String(fs.readFileSync(new URL('../../../public/js-macro-frame.js', import.meta.url)));
-    const m = /MAX_CHARS\s*=\s*([\d_]+)/.exec(src);
+  it('the frame forwards exactly the host message size limit', () => {
+    const m = /MAX_CHARS\s*=\s*([\d_]+)/.exec(frameBootstrap);
     expect(Number(m?.[1].replace(/_/g, ''))).toBe(JS_MACRO_MAX_MESSAGE_CHARS + 1024);
   });
 });

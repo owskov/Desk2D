@@ -1,4 +1,5 @@
 import type { CadDocument } from '@core/index';
+import frameBootstrap from './jsMacroFrame.js?raw';
 import {
   JS_MACRO_DEFAULT_TIMEOUT_MS,
   JS_MACRO_MAX_MESSAGE_CHARS,
@@ -17,22 +18,9 @@ export interface RunJsMacroOptions extends JsPluginOptions {
   signal?: AbortSignal;
 }
 
-/** The sandbox frame script (public/js-macro-frame.js). */
-export const JS_MACRO_FRAME_FILE = 'js-macro-frame.js';
-
-// The isolated (opaque-origin) frame cannot use the app's offline cache, so the web version needs a connection.
-const OFFLINE_MESSAGE =
-  'JavaScript macros need a connection in the browser version: their isolated sandbox cannot use the offline cache. You are offline — LISP and .scr scripts still work.';
-
-/** Desktop builds serve the app from the machine itself, so being offline does not matter there. */
-function isLocalAppUrl(url: string): boolean {
-  try {
-    const u = new URL(url);
-    return u.protocol === 'tauri:' || u.hostname === 'tauri.localhost' || u.hostname === 'localhost' || u.hostname === '127.0.0.1' || u.hostname === '[::1]';
-  } catch {
-    return false;
-  }
-}
+// Hash of jsMacroFrame.js with LF line endings. The app-document CSP allows this one inline script.
+export const JS_MACRO_FRAME_HASH = "'sha256-V8jeWbKBDe6g5j9ufIwF5Rfv5W0FaUQRy06HvY4/1P4='";
+const FRAME_BOOTSTRAP = frameBootstrap.replace(/\r\n?/g, '\n');
 
 /** How long the sandbox frame may take to start before we report that it is blocked. */
 const FRAME_READY_TIMEOUT_MS = 5000;
@@ -55,21 +43,14 @@ function friendlySyntax(message: string): string {
 /**
  * The sandbox frame's own Content-Security-Policy. It is enforced IN ADDITION to whatever policy the host
  * page has (srcdoc documents inherit it), so it only ever tightens things:
- *  - no network at all (connect-src 'none'; script-src = exactly the frame script, so no import()/importScripts),
+ *  - no network at all (connect-src 'none'; only the bundled, hashed bootstrap can run),
  *  - no eval / new Function (no 'unsafe-eval'),
  *  - workers only from blob: (the macro worker itself).
  */
-/** A CSP source expression cannot contain whitespace, ';', ',' or quotes. */
-export function isCspSafeUrl(url: string): boolean {
-  return /^[^\s;,'"]+$/.test(url);
-}
-
-export function macroFrameCsp(frameUrl: string): string {
-  // An unusable URL gets 'none' (the frame then cannot start); runJsMacro reports that case clearly up front.
-  const scriptSrc = isCspSafeUrl(frameUrl) ? frameUrl : "'none'";
+export function macroFrameCsp(): string {
   return [
     "default-src 'none'",
-    `script-src ${scriptSrc}`,
+    `script-src ${JS_MACRO_FRAME_HASH}`,
     'worker-src blob:',
     "connect-src 'none'",
     "img-src 'none'",
@@ -108,20 +89,6 @@ export function runJsMacro(code: string, doc: CadDocument, opts: RunJsMacroOptio
 
   const { source, userLineOffset } = composeMacroSource(code);
   const snapshot = buildMacroSnapshot(doc, opts.selectedIds ?? []);
-  // Static file from public/, served next to index.html. Not served from the service-worker cache: browsers never let a
-  // service worker answer requests from an opaque-origin frame, so the web version needs a connection for JSRUN.
-  const frameUrl = new URL(JS_MACRO_FRAME_FILE, document.baseURI).href;
-  if (!isCspSafeUrl(frameUrl)) {
-    return Promise.resolve(
-      fail('JavaScript macros cannot start because Desk2D is served from a web address containing ; , quotes or spaces. LISP and .scr scripts still work.'),
-    );
-  }
-
-  // Known offline up front: say so at once instead of after the 5 s start timeout.
-  if (typeof navigator !== 'undefined' && navigator.onLine === false && !isLocalAppUrl(frameUrl)) {
-    return Promise.resolve(fail(OFFLINE_MESSAGE));
-  }
-
   return new Promise<JsPluginResult>((resolve) => {
     let settled = false;
     let started = false;
@@ -134,8 +101,8 @@ export function runJsMacro(code: string, doc: CadDocument, opts: RunJsMacroOptio
     iframe.style.cssText = 'position:absolute;width:0;height:0;border:0;visibility:hidden;pointer-events:none';
     iframe.srcdoc =
       `<!doctype html><html><head><meta charset="utf-8">` +
-      `<meta http-equiv="Content-Security-Policy" content="${escAttr(macroFrameCsp(frameUrl))}">` +
-      `<script src="${escAttr(frameUrl)}"></script></head><body></body></html>`;
+      `<meta http-equiv="Content-Security-Policy" content="${escAttr(macroFrameCsp())}">` +
+      `<script>${FRAME_BOOTSTRAP}</script></head><body></body></html>`;
 
     const timeoutMs = opts.timeoutMs ?? JS_MACRO_DEFAULT_TIMEOUT_MS;
     const cleanup = () => {
@@ -161,13 +128,7 @@ export function runJsMacro(code: string, doc: CadDocument, opts: RunJsMacroOptio
     const onAbort = () => finish(() => fail('Macro cancelled.'));
     const readyTimer = setTimeout(
       () =>
-        finish(() =>
-          fail(
-            typeof navigator !== 'undefined' && navigator.onLine === false && !isLocalAppUrl(frameUrl)
-              ? OFFLINE_MESSAGE
-              : 'Could not start the JavaScript sandbox: its file (js-macro-frame.js) did not load — the server or this app’s security settings blocked it. LISP and .scr scripts still work.',
-          ),
-        ),
+        finish(() => fail('Could not start the JavaScript sandbox. Check that the app and its security settings are from the same Desk2D build. LISP and .scr scripts still work.')),
       FRAME_READY_TIMEOUT_MS,
     );
     let runTimer: ReturnType<typeof setTimeout> | undefined;

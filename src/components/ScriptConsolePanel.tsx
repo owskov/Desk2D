@@ -498,7 +498,11 @@ export const ScriptConsolePanel: React.FC<ScriptConsolePanelProps> = (props) => 
       }
       setOutput([{ kind: 'info', text: `Loaded "${f.name}" (${txt.split('\n').length} lines). Press ${SCRIPT_LANG_INFO[target].run} to run it.` }], target);
       requestAnimationFrame(() => {
-        if (taRef.current) taRef.current.scrollTop = 0;
+        const editor = taRef.current;
+        if (!editor || langNowRef.current !== target) return;
+        editor.setSelectionRange(0, 0);
+        editor.scrollTop = 0;
+        editor.scrollLeft = 0;
       });
     });
   };
