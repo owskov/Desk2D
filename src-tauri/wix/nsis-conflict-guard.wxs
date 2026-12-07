@@ -1,0 +1,53 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  Desk2D WiX MSI Conflict Guard (GPL-3.0-or-later)
+  Prevents the per-machine Desk2D WiX MSI from installing concurrently into %ProgramFiles%\Desk2D
+  while a per-machine NSIS Desk2D installation or active NSIS update lock (desk2d.lck)
+  is present. Always permits uninstalling (REMOVE) or maintaining an already-installed MSI.
+-->
+<?if $(sys.BUILDARCH)="x86"?>
+    <?define Desk2DProgramFilesFolder = "ProgramFilesFolder" ?>
+    <?define Desk2DIs64Bit = "no" ?>
+<?elseif $(sys.BUILDARCH)="x64"?>
+    <?define Desk2DProgramFilesFolder = "ProgramFiles64Folder" ?>
+    <?define Desk2DIs64Bit = "yes" ?>
+<?elseif $(sys.BUILDARCH)="arm64"?>
+    <?define Desk2DProgramFilesFolder = "ProgramFiles64Folder" ?>
+    <?define Desk2DIs64Bit = "yes" ?>
+<?else?>
+    <?error Unsupported value of sys.BUILDARCH=$(sys.BUILDARCH)?>
+<?endif?>
+
+<Wix xmlns="http://schemas.microsoft.com/wix/2006/wi">
+    <Fragment>
+        <?if $(var.Desk2DIs64Bit) = "yes"?>
+        <Property Id="DESK2D_NSIS_UNINST64" Secure="yes">
+            <RegistrySearch Id="Desk2DNsisUninst64"
+                            Root="HKLM"
+                            Key="Software\Microsoft\Windows\CurrentVersion\Uninstall\Desk2D"
+                            Name="UninstallString"
+                            Type="raw"
+                            Win64="yes" />
+        </Property>
+        <?endif?>
+        <Property Id="DESK2D_NSIS_UNINST32" Secure="yes">
+            <RegistrySearch Id="Desk2DNsisUninst32"
+                            Root="HKLM"
+                            Key="Software\Microsoft\Windows\CurrentVersion\Uninstall\Desk2D"
+                            Name="UninstallString"
+                            Type="raw"
+                            Win64="no" />
+        </Property>
+        <Property Id="DESK2D_UPDATE_LOCK_EXISTS" Secure="yes">
+            <DirectorySearch Id="Desk2DLockDir" Path="[$(var.Desk2DProgramFilesFolder)]Desk2D" Depth="0">
+                <FileSearch Id="Desk2DLockFile" Name="desk2d.lck" />
+            </DirectorySearch>
+        </Property>
+
+        <Condition Message="An existing Desk2D NSIS installation or active Desk2D update was detected on this machine. Please uninstall the NSIS edition of Desk2D (or wait for the running update to finish) before installing the MSI package.">
+            <![CDATA[Installed OR REMOVE OR (NOT DESK2D_NSIS_UNINST64 AND NOT DESK2D_NSIS_UNINST32 AND NOT DESK2D_UPDATE_LOCK_EXISTS)]]>
+        </Condition>
+
+        <ComponentGroup Id="Desk2DNsisConflictGuard" />
+    </Fragment>
+</Wix>

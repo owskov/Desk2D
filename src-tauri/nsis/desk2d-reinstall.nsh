@@ -2,7 +2,7 @@
 ; Derived from Tauri v2.13.0 tauri-bundler pages/reinstall.nsh
 ; Copyright (c) 2017 - Present Tauri Apps Contributors -- MIT License (full notice in src-tauri/nsis/LICENSE-TAURI-MIT.txt)
 ; Desk2D customization:
-;   In PageLeaveReinstall, acquire the cross-session directory lock ($PreviousInstallDir\.desk2d-update.lock)
+;   In PageLeaveReinstall, acquire the cross-session directory lock ($PreviousInstallDir\desk2d.lck)
 ;   and re-verify under the lock that the main executable is still absent before deleting uninstall.exe,
 ;   preventing a race where a concurrent installer's newly written uninstall.exe could be deleted.
 
@@ -286,7 +286,7 @@ Function PageLeaveReinstall
       IfFileExists "$PreviousInstallDir\*.*" 0 desk2d_reinst_cleanup_done
       Push $0
       Push $1
-      System::Call 'kernel32::CreateFileW(w "$PreviousInstallDir\.desk2d-update.lock", i 0x40000000, i 0, p 0, i 2, i 0x04000002, p 0) p .r0 ?e'
+      System::Call 'kernel32::CreateFileW(w "$PreviousInstallDir\desk2d.lck", i 0x40000000, i 0, p 0, i 2, i 0x04000002, p 0) p .r0 ?e'
       Pop $1
       IntCmp $0 -1 desk2d_reinst_cleanup_pop
       IntCmp $0 0 desk2d_reinst_cleanup_pop

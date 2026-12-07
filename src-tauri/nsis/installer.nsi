@@ -6,9 +6,10 @@
 ;      /DESK2D_TARGET binding and WiX/MSI guards across GUI, /P, and /S modes, and desk2d-reinstall.nsh
 ;      serializes post-uninstall cleanup of uninstall.exe under the directory lock.
 ;   2. Stages all compressed payloads and pre-extracts plugin DLLs into $PLUGINSDIR\stage BEFORE
-;      acquiring .desk2d-update.lock, then copies via Win32 CopyFileW and atomically swaps
-;      uninstall.exe followed by DisplayVersion + desk2d.exe via ReplaceFileW under /UPDATE.
-;   3. Cleans up updater backup/staging files (.preupdate, .new, .desk2d-update.lock) under lock on uninstall.
+;      acquiring desk2d.lck, then copies via Win32 CopyFileW and atomically swaps
+;      uninstall.exe followed by DisplayVersion + desk2d.exe via CopyFileW -> .preupdate + single
+;      atomic NTFS MoveFileExW(MOVEFILE_REPLACE_EXISTING=1) so desk2d.exe can never become absent.
+;   3. Cleans up updater backup/staging files (.preupdate, .new, desk2d.lck) under lock on uninstall.
 Target {{installer_target}}
 Unicode {{unicode}}
 ManifestDPIAware true
@@ -436,7 +437,7 @@ Var InstalledDirCount
 Section Install
   ; Phase 1: Stage ALL compressed payloads (main binary, resources, external binaries, and
   ; uninstall.exe) AND pre-extract runtime plugin DLLs (nsis_tauri_utils.dll, System.dll)
-  ; into per-process $PLUGINSDIR BEFORE touching $INSTDIR or acquiring .desk2d-update.lock.
+  ; into per-process $PLUGINSDIR BEFORE touching $INSTDIR or acquiring desk2d.lck.
   ; If disk fills or decompression fails, NSIS's built-in extraction error dialog runs with
   ; ZERO lock held on $INSTDIR and ZERO mutation of $INSTDIR.
   InitPluginsDir
@@ -466,7 +467,7 @@ Section Install
   IfErrors 0 +2
     Abort "Failed to stage uninstall.exe"
 
-  ; Phase 2: Switch working directory to $INSTDIR and acquire .desk2d-update.lock (plus
+  ; Phase 2: Switch working directory to $INSTDIR and acquire desk2d.lck (plus
   ; /UPDATE target revalidation, strict SemVer anti-downgrade, and running-exe check).
   SetOutPath $INSTDIR
 
@@ -476,7 +477,7 @@ Section Install
 
   ; Phase 3: Copy staged files into $INSTDIR using Win32 CopyFileW (never displays a blocking
   ; NSIS modal dialog while holding the lock; on any write/disk-full failure, rolls back and
-  ; releases .desk2d-update.lock synchronously BEFORE Abort).
+  ; releases desk2d.lck synchronously BEFORE Abort).
   ${If} $UpdateMode = 1
     ; Under in-app /UPDATE, NEVER call CheckIfAppIsRunning (which invokes RmForceShutdown).
     ; Copy resources, external binaries, uninstall.exe.new, and desk2d.exe.new while live
@@ -699,6 +700,12 @@ Var DeepLinkCommand
 {{/if}}
 
 Section Uninstall
+  ; Pre-extract runtime plugin DLLs (nsis_tauri_utils.dll, System.dll) into $PLUGINSDIR BEFORE
+  ; acquiring desk2d.lck so no implicit EW_EXTRACTFILE modal dialog can run under lock.
+  InitPluginsDir
+  nsis_tauri_utils::StrReplace "a" "b" "c"
+  Pop $0
+  System::Call 'kernel32::GetCurrentProcessId() i .r0'
 
   !ifmacrodef NSIS_HOOK_PREUNINSTALL
     !insertmacro NSIS_HOOK_PREUNINSTALL
@@ -824,7 +831,7 @@ Section Uninstall
     !insertmacro NSIS_HOOK_POSTUNINSTALL
   !endif
 
-  ; Remove the now-empty installation directory after POSTUNINSTALL releases .desk2d-update.lock
+  ; Remove the now-empty installation directory after POSTUNINSTALL releases desk2d.lck
   RMDir "$INSTDIR"
 
   ; Auto close if passive mode or updating

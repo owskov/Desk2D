@@ -82,7 +82,13 @@
         "installerHooks": "./nsis/installer-hooks.nsh"
       },
       "wix": {
-        "language": "en-US"
+        "language": "en-US",
+        "fragmentPaths": [
+          "./wix/nsis-conflict-guard.wxs"
+        ],
+        "componentGroupRefs": [
+          "Desk2DNsisConflictGuard"
+        ]
       }
     },
     "macOS": {

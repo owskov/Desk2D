@@ -3,7 +3,7 @@
 ; Copyright (c) 2017 - Present Tauri Apps Contributors -- MIT License (full notice in src-tauri/nsis/LICENSE-TAURI-MIT.txt)
 ; Desk2D customization:
 ;   Accepts a releaseLockFn argument and invokes it synchronously BEFORE Abort so passive/GUI
-;   installer and uninstaller pages never pause on InstFiles while still holding .desk2d-update.lock.
+;   installer and uninstaller pages never pause on InstFiles while still holding desk2d.lck.
 
 !define /ifndef ERROR_MORE_DATA 234
 

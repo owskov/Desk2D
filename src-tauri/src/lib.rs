@@ -1658,6 +1658,8 @@ async fn check_desktop_update(
     state: State<'_, DesktopUpdaterState>,
 ) -> Result<DesktopUpdateCheckResult, String> {
     let probe = probe_running_desk2d_instances();
+    let _op = UpdaterOpGuard::try_acquire(&state.op_in_flight)?;
+
     if !state.effective_in_app_supported() {
         #[cfg(desktop)]
         if let Ok(mut guard) = state.pending_update.lock() {
@@ -1680,8 +1682,6 @@ async fn check_desktop_update(
             body: None,
         });
     }
-
-    let _op = UpdaterOpGuard::try_acquire(&state.op_in_flight)?;
 
     #[cfg(desktop)]
     {
@@ -2115,25 +2115,41 @@ async fn install_desktop_update(
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    // Best-effort startup recovery when no installer holds .desk2d-update.lock:
-    // 1. Self-heal uninstall.exe from uninstall.exe.preupdate if a hard kill during an error-1177
-    //    uninstaller swap left uninstall.exe absent.
-    // 2. Clean up any orphaned desk2d.exe.new / uninstall.exe.new staging files (never touches
-    //    desk2d.exe.preupdate, which ReplaceFileW overwrites cleanly on the next update).
+    // Best-effort startup recovery serialized via the shared desk2d.lck (only opens the
+    // lock when a leftover lock or staging/backup file is present; silently skips when unelevated
+    // in Program Files or when an installer holds the lock with share_mode(0)):
+    // 1. Reopening a power-loss orphaned desk2d.lck with FILE_FLAG_DELETE_ON_CLOSE clears it.
+    // 2. Self-heals uninstall.exe from uninstall.exe.preupdate if uninstall.exe is absent.
+    // 3. Cleans up orphaned desk2d.exe.new / uninstall.exe.new staging files.
     #[cfg(windows)]
     if let Ok(exe_path) = std::env::current_exe() {
         if let Some(dir) = exe_path.parent() {
-            let lock_file = dir.join(".desk2d-update.lock");
-            if matches!(lock_file.try_exists(), Ok(false)) {
-                let uninst = dir.join("uninstall.exe");
-                let uninst_pre = dir.join("uninstall.exe.preupdate");
-                if matches!(uninst.try_exists(), Ok(false)) && uninst_pre.is_file() {
-                    let _ = std::fs::rename(&uninst_pre, &uninst);
-                }
-                for stale_name in ["desk2d.exe.new", "uninstall.exe.new"] {
-                    let stale_staged = dir.join(stale_name);
-                    if stale_staged.is_file() {
-                        let _ = std::fs::remove_file(stale_staged);
+            use std::os::windows::fs::OpenOptionsExt;
+            const FILE_ATTRIBUTE_HIDDEN_AND_DELETE_ON_CLOSE: u32 = 0x0400_0002;
+            let lock_file = dir.join("desk2d.lck");
+            let uninst = dir.join("uninstall.exe");
+            let uninst_pre = dir.join("uninstall.exe.preupdate");
+            let main_new = dir.join("desk2d.exe.new");
+            let uninst_new = dir.join("uninstall.exe.new");
+            let needs_cleanup = matches!(lock_file.try_exists(), Ok(true))
+                || (matches!(uninst.try_exists(), Ok(false)) && uninst_pre.is_file())
+                || main_new.is_file()
+                || uninst_new.is_file();
+            if needs_cleanup {
+                if let Ok(_lock_guard) = std::fs::OpenOptions::new()
+                    .write(true)
+                    .create(true)
+                    .share_mode(0)
+                    .custom_flags(FILE_ATTRIBUTE_HIDDEN_AND_DELETE_ON_CLOSE)
+                    .open(&lock_file)
+                {
+                    if matches!(uninst.try_exists(), Ok(false)) && uninst_pre.is_file() {
+                        let _ = std::fs::rename(&uninst_pre, &uninst);
+                    }
+                    for stale_staged in [&main_new, &uninst_new] {
+                        if stale_staged.is_file() {
+                            let _ = std::fs::remove_file(stale_staged);
+                        }
                     }
                 }
             }
