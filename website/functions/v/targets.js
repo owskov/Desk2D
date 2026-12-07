@@ -22,5 +22,10 @@ export const VIDEO_TARGETS = Object.freeze({
   "edit": "https://www.youtube.com/watch?v=_UsK6ieMLTo",
   "markup": "https://www.youtube.com/watch?v=3L2aGrB7vlw",
   "tiles": "https://www.youtube.com/watch?v=O0iTR0WC3MI",
-  "polyline": "https://www.youtube.com/watch?v=fYkc6ybtejE"
+  "polyline": "https://www.youtube.com/watch?v=fYkc6ybtejE",
+  "select": "https://www.youtube.com/watch?v=O05AfnsXMxk",
+  "points": "https://www.youtube.com/watch?v=o3lx-QYJWbY",
+  "units": "https://www.youtube.com/watch?v=WMIkfPW6ykw",
+  "nest": "https://www.youtube.com/watch?v=8DKKBvDAEdM",
+  "deep-nestdeep": "https://www.youtube.com/watch?v=iJOsL-Dpr7o"
 });
