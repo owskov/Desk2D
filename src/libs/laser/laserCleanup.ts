@@ -574,7 +574,7 @@ function entityToSvgPath(e: CadEntity, doc: CadDocument, depth = 0): string {
     }
     case 'arc': {
       const { s, sweep } = arcCcw(e);
-      if (sweep >= TWO_PI - 1e-9) return entityToSvgPath({ ...e, type: 'circle' } as unknown as CircleEntity, doc);
+      if (sweep >= TWO_PI - ELLIPSE_FULL_EPS) return entityToSvgPath({ ...e, type: 'circle' } as unknown as CircleEntity, doc);
       const a = arcPoint(e.center, e.radius, s);
       const b = arcPoint(e.center, e.radius, s + sweep);
       // y-up world → sweep-flag 1 = CCW (renderer flips the whole group).
@@ -733,6 +733,31 @@ function isOnHiddenLayer(e: CadEntity, doc: CadDocument): boolean {
   return Boolean(l && (!l.visible || l.frozen));
 }
 
+/**
+ * A REGION (Desk2D REGION/boolean result, round-tripped through DXF as a tagged HATCH) is a filled
+ * area whose loops ARE the part outline and its holes: each loop becomes a closed polyline.
+ */
+function regionLoopsAsPolylines(r: CadEntity): CadEntity[] {
+  if (r.type !== 'region') return [];
+  return r.loops
+    .filter((l) => l.length >= 3)
+    .map((l) => {
+      const pts = l.length > 3 && dist(l[0], l[l.length - 1]) <= 1e-12 ? l.slice(0, -1) : l;
+      return {
+        id: createId(),
+        type: 'polyline',
+        layer: r.layer,
+        color: r.color,
+        colorAci: r.colorAci,
+        linetype: 'CONTINUOUS',
+        lineweight: r.lineweight,
+        ltscale: 1,
+        closed: true,
+        vertices: pts.map((q) => ({ x: q.x, y: q.y, bulge: 0 })),
+      } as unknown as CadEntity;
+    });
+}
+
 function flattenEntities(doc: CadDocument, scope: ReadonlySet<string> | null, out: FlatItem[]): void {
   // `rootHidden`: the reference itself sits on a switched-off/frozen layer — its contents are
   // exploded anyway (so they can be warned about and rescued), but count as hidden.
@@ -782,6 +807,12 @@ function flattenEntities(doc: CadDocument, scope: ReadonlySet<string> | null, ou
       const { e: c, path, hidden, hiddenVia, layers, scaled } = takePath(raw, chain);
       const via = rootHidden ? { hiddenVia: ins.layer } : hiddenVia ? { hiddenVia } : {};
       if (c.visible === false) continue;
+      if (c.type === 'region') {
+        for (const pl of regionLoopsAsPolylines(c)) {
+          out.push({ e: pl, sourceId, blocks: path, exploded: true, hiddenLayer: rootHidden || hidden || isOnHiddenLayer(c, doc), cat: null, insLayers: [ins.layer, ...layers], ...via });
+        }
+        continue;
+      }
       out.push({ e: c, sourceId, blocks: path, exploded: true, hiddenLayer: rootHidden || hidden || isOnHiddenLayer(c, doc), cat: null, insLayers: [ins.layer, ...layers], ...via, ...(scaled ? { scaled } : {}) });
     }
   };
@@ -791,6 +822,10 @@ function flattenEntities(doc: CadDocument, scope: ReadonlySet<string> | null, ou
     if (e.visible === false) continue;
     if (e.type === 'insert') {
       pushInsert(e, e.id, isOnHiddenLayer(e, doc));
+    } else if (e.type === 'region') {
+      // Exploded like a block: a fully kept region stays a region on apply, a partly removed one is
+      // replaced by its kept loops (partialInserts).
+      for (const pl of regionLoopsAsPolylines(e)) out.push({ e: pl, sourceId: e.id, blocks: [], exploded: true, hiddenLayer: isOnHiddenLayer(e, doc), cat: null });
     } else out.push({ e, sourceId: e.id, blocks: [], exploded: false, hiddenLayer: isOnHiddenLayer(e, doc), cat: null });
   }
 }
@@ -809,6 +844,49 @@ interface ClassifyCtx {
 
 function isKeepLayer(ctx: ClassifyCtx, layer: string): boolean {
   return ctx.profile.keepLayers.trim() !== '' && matchesLayerPatterns(layer, ctx.profile.keepLayers);
+}
+
+/** True when a layer/block name carries an explicit cut word (CUT, KONTUR, LASER…). */
+export function hasCutWord(name: string | undefined): boolean {
+  return !!name && tokenizeCadName(name).some((t) => CUT_WORDS.has(t));
+}
+
+/**
+ * The layers that decide an item's fate: its own layer, then the layers of the block references
+ * it sits in. An explicit cut word on the object's own layer wins — the enclosing insert layers
+ * (and block names) are then ignored.
+ */
+function decisionLayers(item: FlatItem): string[] {
+  if (hasCutWord(item.e.layer)) return [item.e.layer];
+  return [item.e.layer, ...(item.insLayers ?? [])];
+}
+
+/**
+ * Keep / custom / name-dictionary / hidden-layer checks shared by every entity type.
+ * `undefined` = no decision (fall through to the type default).
+ */
+function classifyByNameRules(item: FlatItem, ctx: ClassifyCtx): LaserCategory | null | undefined {
+  const e = item.e;
+  const { rules } = ctx;
+  const layers = decisionLayers(item);
+  if (layers.some((l) => isKeepLayer(ctx, l))) return null;
+  // Custom profile rules first (explicit user intent).
+  if (ctx.profile.removeLayers.trim() && layers.some((l) => matchesLayerPatterns(l, ctx.profile.removeLayers))) return 'custom';
+  if (ctx.profile.removeColors.length > 0 && ctx.profile.removeColors.includes(entityAci(e, ctx.doc))) return 'custom';
+  // Layer + block-name dictionary: own layer, enclosing insert layers, then block names (whole
+  // names only). A cut word on the own layer stops the search (see decisionLayers).
+  const names: Array<[string, boolean]> = layers.map((n): [string, boolean] => [n, false]);
+  if (!hasCutWord(e.layer)) for (const b of item.blocks) names.push([b, true]);
+  for (const [name, wholeOnly] of names) {
+    const cat = classifyCadName(name, wholeOnly);
+    if (!cat) continue;
+    const rule = nameCatToRule(cat);
+    if (rules[rule]) return rule;
+  }
+  // Layer switched off / frozen in the source drawing: not meant to be seen, so not cut. (A named
+  // layer — TITLEBLOCK, DIM… — keeps its own category above, so it never looks like a frozen part.)
+  if (item.hiddenLayer && rules.construction) return 'construction';
+  return undefined;
 }
 
 function entityAci(e: CadEntity, doc: CadDocument): number {
@@ -834,11 +912,11 @@ function classifyByTypeAndName(item: FlatItem, ctx: ClassifyCtx): LaserCategory 
     case 'mtext':
     case 'arctext':
     case 'table':
-      return rules.text ? 'text' : null;
+      return rules.text ? 'text' : (classifyByNameRules(item, ctx) ?? null);
     case 'dimension':
     case 'leader':
     case 'tolerance':
-      return rules.dimension ? 'dimension' : null;
+      return rules.dimension ? 'dimension' : (classifyByNameRules(item, ctx) ?? null);
     case 'hatch':
     case 'gradient':
     case 'wipeout':
@@ -847,11 +925,11 @@ function classifyByTypeAndName(item: FlatItem, ctx: ClassifyCtx): LaserCategory 
       // A wide polyline in a non-uniformly scaled block is exploded to a filled outline — it is
       // not a hatch the user drew, so it is reported (unsupported) instead of silently dropped.
       if (item.scaled === 'wide') return 'unsupported';
-      return rules.hatch ? 'hatch' : null;
+      return rules.hatch ? 'hatch' : (classifyByNameRules(item, ctx) ?? null);
     case 'xline':
     case 'ray':
     case 'point':
-      return rules.construction ? 'construction' : null;
+      return rules.construction ? 'construction' : (classifyByNameRules(item, ctx) ?? null);
     case 'insert':
     case 'xref':
       // Unresolvable block reference / external reference — never cut.
@@ -866,30 +944,8 @@ function classifyByTypeAndName(item: FlatItem, ctx: ClassifyCtx): LaserCategory 
   if (isDashedLinetype(lt)) item.dashed = true;
   if (isCenterLinetype(lt)) item.centerLt = true;
 
-  if (isKeepLayer(ctx, e.layer)) return null;
-
-  // Custom profile rules first (explicit user intent).
-  if (ctx.profile.removeLayers.trim() && matchesLayerPatterns(e.layer, ctx.profile.removeLayers)) return 'custom';
-  if (ctx.profile.removeColors.length > 0 && ctx.profile.removeColors.includes(entityAci(e, ctx.doc))) return 'custom';
-
-  // Layer + block-name dictionary.
-  // Own layer, the layers of the block references it sits in, then block names (whole names only).
-  const names: Array<[string, boolean]> = [[e.layer, false], ...(item.insLayers ?? []).map((n): [string, boolean] => [n, false]), ...item.blocks.map((n): [string, boolean] => [n, true])];
-  for (const [name, wholeOnly] of names) {
-    const cat = classifyCadName(name, wholeOnly);
-    if (!cat) continue;
-    if (cat === 'text' || cat === 'dimension') {
-      // Geometry on a TEXT/DIM layer is annotation (arrowheads, extension lines…).
-      const rule: LaserRuleId = cat;
-      if (rules[rule]) return rule;
-      continue;
-    }
-    const rule = nameCatToRule(cat);
-    if (rules[rule]) return rule;
-  }
-  // Layer switched off / frozen in the source drawing: not meant to be seen, so not cut. (A named
-  // layer — TITLEBLOCK, DIM… — keeps its own category above, so it never looks like a frozen part.)
-  if (item.hiddenLayer && rules.construction) return 'construction';
+  const byName = classifyByNameRules(item, ctx);
+  if (byName !== undefined) return byName;
   // Linetypes are explicit drawing intent — they apply with or without geometry rules. Dashed:
   // bend vs hidden/construction is decided in pass 2.
   if (item.centerLt) return rules.centerline ? 'centerline' : null;
@@ -1361,8 +1417,8 @@ function classifyByGeometry(items: FlatItem[], all: FlatItem[], ctx: ClassifyCtx
         CUT_TYPES.has(it.e.type) &&
         // Removed for another reason (frozen layer has its own warning; a named layer is explicit).
         !it.hiddenLayer &&
-        ![it.e.layer, ...(it.insLayers ?? [])].some((n) => classifyCadName(n, false) !== null) &&
-        !it.blocks.some((n) => classifyCadName(n, true) !== null) &&
+        !decisionLayers(it).some((n) => classifyCadName(n, false) !== null) &&
+        !(!hasCutWord(it.e.layer) && it.blocks.some((n) => classifyCadName(n, true) !== null)) &&
         !(it.centerLt && !it.dashed && isPitchCircle(it.e)),
     );
     if (byLinetype.length > 0) {
@@ -1484,7 +1540,7 @@ function classifyByGeometry(items: FlatItem[], all: FlatItem[], ctx: ClassifyCtx
   if (rules.centerline) {
     const pool = ref();
     const centres = pool
-      .filter((it) => it.e.type === 'circle' || (it.e.type === 'arc' && arcCcw(it.e).sweep >= TWO_PI - 1e-9))
+      .filter((it) => it.e.type === 'circle' || (it.e.type === 'arc' && arcCcw(it.e).sweep >= TWO_PI - ELLIPSE_FULL_EPS))
       .map((it) => ({ c: (it.e as CircleEntity).center, r: (it.e as CircleEntity).radius }));
     const lines = removable().filter((it) => it.e.type === 'line') as Array<FlatItem & { e: LineEntity }>;
     const through = (l: LineEntity, c: Point2D, r: number) => distToEntity(c, l) <= Math.min(r * 0.02, touchTol);
@@ -1675,7 +1731,7 @@ function duplicateKey(e: CadEntity, eps: number): string | null {
   if (e.type === 'arc') {
     const { start, end } = arcEndpoints(e);
     const { sweep } = arcCcw(e);
-    if (sweep >= TWO_PI - 1e-9) return `C${pt(e.center)},${q(e.radius)}`;
+    if (sweep >= TWO_PI - ELLIPSE_FULL_EPS) return `C${pt(e.center)},${q(e.radius)}`;
     return `A${pt(e.center)},${q(e.radius)},${pt(start)},${pt(end)}`;
   }
   if (e.type === 'polyline') {
@@ -1768,7 +1824,7 @@ function toPiece(e: CadEntity): Piece | null {
   if (e.type === 'line') return { kind: 'line', a: e.p1, b: e.p2, src: e };
   if (e.type === 'arc') {
     const { sweep } = arcCcw(e);
-    if (sweep >= TWO_PI - 1e-9) return null;
+    if (sweep >= TWO_PI - ELLIPSE_FULL_EPS) return null;
     const { start, end } = arcEndpoints(e);
     return { kind: 'arc', a: start, b: end, bulge: Math.tan(sweep / 4), sweep, src: e };
   }
@@ -1802,6 +1858,8 @@ interface JoinOutcome {
   joinedSegments: number;
   maxGap: number;
   nanoJoins: number;
+  /** Open chains whose BOTH ends sit on T/X junctions (shared edges, stray lines across a part). */
+  junctionPaths: number;
   /** Input entities replaced in `entities` (merged into a chain or normalised to closed). */
   consumed: CadEntity[];
   /** Entities created here (joined / normalised polylines). */
@@ -1829,7 +1887,7 @@ function splineEnds(e: SplineEntity): Point2D[] {
 
 function isClosedEntity(e: CadEntity, tol: number): boolean {
   if (e.type === 'circle') return true;
-  if (e.type === 'arc') return arcCcw(e).sweep >= TWO_PI - 1e-9;
+  if (e.type === 'arc') return arcCcw(e).sweep >= TWO_PI - ELLIPSE_FULL_EPS;
   if (e.type === 'polyline') return e.closed || (e.vertices.length > 2 && dist(e.vertices[0], e.vertices[e.vertices.length - 1]) <= tol);
   // Same threshold as the DXF writer: only a true full turn is closed; a near-full ellipse with a
   // physical gap is an open curve (joined by the graph, or reported open).
@@ -1884,6 +1942,7 @@ function joinContours(entities: CadEntity[], tol: number, doJoin: boolean, eps =
   let maxGap = 0;
   /** Sub-micron (≤ 1e-4 mm) mismatches joined without a bridge segment. */
   let nanoJoins = 0;
+  let junctionPaths = 0;
   const nonDegenerate = (verts: readonly PolylineVertex[]) => verts.length >= 3 || (verts.length === 2 && verts.some((q) => q.bulge));
   for (const e of entities) {
     if (isClosedEntity(e, exact) && !(e.type === 'polyline' && !e.closed)) {
@@ -2034,6 +2093,9 @@ function joinContours(entities: CadEntity[], tol: number, doJoin: boolean, eps =
       if (freeStart) openEnds.push(start);
       if (freeEnd) openEnds.push(tail);
       if (freeStart || freeEnd) open += 1;
+      // Both ends on junctions: connected, yet not a simple closed contour — reported separately so
+      // a drawing of only T/X-joined paths never reads "0 closed / 0 open" without a word.
+      else if (deg(startNode) >= 3 && deg(endNode) >= 3) junctionPaths += 1;
     }
     // Vertices with explicit bridges wherever consecutive pieces do not meet. Sub-micron mismatches
     // (rounded arc angles) get no bridge vertex: the next piece simply starts there — a shift far
@@ -2138,7 +2200,7 @@ function joinContours(entities: CadEntity[], tol: number, doJoin: boolean, eps =
     const { chain, endNode } = walk(i, false, startNode);
     emit(chain, startNode, endNode, endNode === startNode);
   }
-  return { entities: out, closed, open, openEnds, joinedSegments: doJoin ? joinedSegments : 0, maxGap, nanoJoins: doJoin ? nanoJoins : 0, consumed, created };
+  return { entities: out, closed, open, openEnds, joinedSegments: doJoin ? joinedSegments : 0, maxGap, nanoJoins: doJoin ? nanoJoins : 0, junctionPaths, consumed, created };
 }
 
 /**
@@ -2208,6 +2270,8 @@ function countOverlaps(entities: CadEntity[], tol: number): number {
     let rot = (e.rotation ?? 0) + (swap ? Math.PI / 2 : 0);
     let shift = swap ? -Math.PI / 2 : 0;
     rot = ((rot % TWO_PI) + TWO_PI) % TWO_PI;
+    // A rotation a hair below 2π is the same frame as 0 (a full turn changes nothing).
+    if (rot >= TWO_PI - 1e-9) rot = 0;
     if (rot >= Math.PI - 1e-9) {
       rot -= Math.PI;
       shift += Math.PI;
@@ -2243,7 +2307,7 @@ function countOverlaps(entities: CadEntity[], tol: number): number {
         const a = arr[i];
         const b = arr[j];
         // Overlap when either span starts strictly inside the other, or both are full circles.
-        if ((a.sweep >= TWO_PI - 1e-9 && b.sweep >= TWO_PI - 1e-9) || inside(a, b.s + minAng / 2) || inside(b, a.s + minAng / 2)) {
+        if ((a.sweep >= TWO_PI - ELLIPSE_FULL_EPS && b.sweep >= TWO_PI - ELLIPSE_FULL_EPS) || inside(a, b.s + minAng / 2) || inside(b, a.s + minAng / 2)) {
           overlaps += 1;
           break;
         }
@@ -2330,6 +2394,9 @@ export function cleanDocumentForLaser(
     );
   }
   if (joined.open > 0) warnings.push(`${joined.open} open contour(s) — the laser path will not close (red dots in the preview).`);
+  if (joined.junctionPaths > 0) {
+    warnings.push(`${joined.junctionPaths} path(s) run between T/X junctions (shared edges or lines crossing a part) — not simple closed contours; check the preview.`);
+  }
   if (overlaps > 0) warnings.push(`${overlaps} overlapping line(s)/arc(s) — the laser would cut twice.`);
   if (counts.unsupported > 0) warnings.push(`${counts.unsupported} unsupported object(s) removed (e.g. external references, multilines) — check the preview.`);
   // Rounding gaps (6-decimal exports) are a note; a visible gap the join bridged is worth a check.
@@ -2563,7 +2630,7 @@ export function writeLaserDxfR12(entities: readonly CadEntity[], units: CadUnit,
         break;
       case 'arc': {
         const { s, sweep } = arcCcw(e);
-        if (sweep >= TWO_PI - 1e-9) {
+        if (sweep >= TWO_PI - ELLIPSE_FULL_EPS) {
           head('CIRCLE');
           p(10, e.center.x);
           p(20, e.center.y);
@@ -2649,7 +2716,14 @@ export function writeLaserDxf(result: LaserCleanupResult, out: LaserOutputOption
   // Layer colours are stored as hex; a few ACI numbers (e.g. 250–255 greys) do not map back to the
   // same number — then every entity carries the exact ACI itself.
   const exactAci = hexToClosestAci(color) === out.colorAci;
-  doc.entities = result.kept.map((e) => ({
+  // A near-full arc (sweep within ELLIPSE_FULL_EPS of 2π) is a closed contour everywhere in the
+  // engine — write it as the CIRCLE it is, like the R12 writer does.
+  const asCircle = (e: CadEntity): CadEntity => {
+    if (e.type !== 'arc' || arcCcw(e).sweep < TWO_PI - ELLIPSE_FULL_EPS) return e;
+    const { startAngle: _s, endAngle: _e, clockwise: _c, ...rest } = e;
+    return { ...rest, type: 'circle' } as unknown as CadEntity;
+  };
+  doc.entities = result.kept.map(asCircle).map((e) => ({
     ...e,
     ...(e.type === 'polyline' ? { width: undefined } : {}),
     layer: layerName,

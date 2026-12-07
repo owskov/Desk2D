@@ -76,6 +76,7 @@ import {
   parseDxf,
   parseGdtControlFrameText,
   unwrapPeriodicSpline,
+  unsupportedInsunitsReason,
 } from '@dxf/index';
 
 let libreDwgPromise: Promise<LibreDwg> | null = null;
@@ -1700,6 +1701,8 @@ export function dwgDatabaseToCadDocument(
     (hdr?.USERI4 === 0x4632 ? unitFromDwgCode(hdr?.USERI5) : null) ??
     (hdr?.LUNITS === 3 || hdr?.LUNITS === 4 ? 'in' : 'mm');
   const doc = createBlankDocument(name, detectedUnits);
+  const badUnits = unsupportedInsunitsReason(typeof hdr?.INSUNITS === 'number' ? hdr.INSUNITS : null, 'DWG');
+  if (badUnits) doc.settings.unsupportedSourceUnits = badUnits;
   const hdrSettings: Partial<DrawingSettings> = {};
   if (hdr?.LTSCALE && hdr.LTSCALE > 0) hdrSettings.ltscale = hdr.LTSCALE;
   if (hdr?.TEXTSIZE && hdr.TEXTSIZE > 0) hdrSettings.textHeight = hdr.TEXTSIZE;

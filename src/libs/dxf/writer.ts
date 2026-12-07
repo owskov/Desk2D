@@ -62,6 +62,7 @@ import {
   transformEntityByMatrix,
 } from '@core/index';
 import { evaluateFieldText } from '@scripting/index';
+import { isFullEllipseSweep } from './declaredUnits';
 
 interface HandleSeq {
   next: bigint;
@@ -955,9 +956,9 @@ function writeEntity(
       const isFull =
         e.startAngle === undefined ||
         e.endAngle === undefined ||
-        // Counter-clockwise sweep (a wrapped 3.0 → 2.99 rad ellipse is a 359.4° arc, not a sliver).
-        (((e.endAngle - e.startAngle) % (Math.PI * 2)) + Math.PI * 2) % (Math.PI * 2) >= Math.PI * 2 - 1e-6 ||
-        Math.abs(e.endAngle - e.startAngle) >= Math.PI * 2 - 1e-6;
+        // Counter-clockwise sweep (a wrapped 3.0 → 2.99 rad ellipse is a 359.4° arc, not a sliver;
+        // a wrapped 2π − 5e-7 → 1e-7 one is a sliver, not a full ellipse).
+        isFullEllipseSweep(e.startAngle, e.endAngle);
       let pStart = 0;
       let pEnd = Math.PI * 2;
       if (!isFull) {

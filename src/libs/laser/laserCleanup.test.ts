@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { parseDxf, unsupportedDxfUnitsReason } from '@dxf/index';
+import { isFullEllipseSweep, parseDxf, parseDxfWithStats, unsupportedDxfUnitsReason } from '@dxf/index';
 import { aciToHex, type CadEntity, type CircleEntity, type PolylineEntity } from '@core/index';
 import {
   applyLaserCleanupToDocument,
@@ -1599,5 +1599,107 @@ describe('council round 7 regressions', () => {
   it('a nesting sheet with a slotted part on the margin is not a title block (no title texts)', () => {
     const { res } = clean(sheet([rect(20, 10, 120, 60), { t: 'LINE', layer: '0', a: [70, 10], b: [70, 60] }], false));
     expect(res.counts.titleblock).toBe(0);
+  });
+});
+
+describe('council round 8 regressions', () => {
+  const rect = (x0: number, y0: number, x1: number, y1: number, layer = '0') => ({
+    t: 'LWPOLYLINE', layer, closed: true, pts: [[x0, y0], [x1, y0], [x1, y1], [x0, y1]],
+  });
+  const base = { layer: '0', color: 'BYLAYER', linetype: 'BYLAYER', lineweight: -1, ltscale: 1 };
+  const emptyDoc = () => parseDxfForLaser(buildDxf({ entities: [] }), 't.dxf').doc;
+  const header = (vars: string) =>
+    ['0', 'SECTION', '2', 'HEADER', ...vars.split('|'), '0', 'ENDSEC', '0', 'SECTION', '2', 'ENTITIES', '0', 'LINE', '8', '0', '10', '0', '20', '0', '30', '0', '11', '10', '21', '0', '31', '0', '0', 'ENDSEC', '0', 'EOF', ''].join('\n');
+
+  it('a text whose own rule is off still obeys the name dictionary (TITLEBLOCK layer)', () => {
+    const dxf = buildDxf({ entities: [rect(0, 0, 100, 100), { t: 'TEXT', layer: 'TITLEBLOCK', p: [10, 10], text: 'DRAWN BY' }] });
+    const { res } = clean(dxf, getDefaultLaserProfile(), { text: false });
+    expect(res.counts.titleblock).toBe(1);
+    expect(res.kept.some((e) => e.type === 'text')).toBe(false);
+  });
+
+  it('an explicit cut word on the object layer wins over the insert layer', () => {
+    const dxf = buildDxf({
+      blocks: [{ name: 'SHEET', entities: [rect(0, 0, 100, 100, 'CUT')] }],
+      entities: [{ t: 'INSERT', name: 'SHEET', layer: 'TITLEBLOCK', p: [0, 0] }],
+    });
+    const { res } = clean(dxf);
+    expect(res.counts.titleblock).toBe(0);
+    expect(res.kept).toHaveLength(1);
+  });
+
+  it('Keep and Remove layer patterns also match the layer of the enclosing block reference', () => {
+    const dxf = buildDxf({
+      blocks: [{ name: 'P', entities: [rect(0, 0, 50, 50, 'DIM')] }],
+      entities: [{ t: 'INSERT', name: 'P', layer: 'KEEPME', p: [0, 0] }, { t: 'INSERT', name: 'P', layer: 'JIG1', p: [100, 0] }],
+    });
+    const profile = { ...getDefaultLaserProfile(), keepLayers: 'KEEPME', removeLayers: 'JIG*' };
+    const { res } = clean(dxf, profile);
+    expect(res.kept).toHaveLength(1);
+    expect(res.counts.custom).toBe(1);
+  });
+
+  it('$INSUNITS is read case-insensitively and across 999 comments; inferred units are flagged', () => {
+    expect(unsupportedDxfUnitsReason(header('9|$insunits|999|exported by X|70|10'))).toContain('yards');
+    const parsed = parseDxfWithStats(header('9|$INSUNITS|999|note|70|13'), 't.dxf');
+    expect(parsed.insunitsCode).toBe(13);
+    expect(parsed.doc.settings.unsupportedSourceUnits).toContain('micrometres');
+    expect(parseDxfWithStats(header('9|$MEASUREMENT|70|1'), 't.dxf').unitsInferred).toBe(true);
+    expect(parseDxfWithStats(header('9|$INSUNITS|70|4'), 't.dxf').unitsInferred).toBe(false);
+  });
+
+  it('the full-ellipse test is counter-clockwise: a wrapped sliver is not a full ellipse', () => {
+    expect(isFullEllipseSweep(2 * Math.PI - 5e-7, 1e-7)).toBe(false);
+    expect(isFullEllipseSweep(0, 6.283185)).toBe(true);
+    expect(isFullEllipseSweep(3, 2.99)).toBe(false);
+    expect(isFullEllipseSweep(0, 2 * Math.PI)).toBe(true);
+    const dxf = ['0', 'SECTION', '2', 'ENTITIES', '0', 'ELLIPSE', '8', '0', '10', '0', '20', '0', '30', '0', '11', '100', '21', '0', '31', '0', '40', '0.5', '41', String(2 * Math.PI - 5e-7), '42', '1e-7', '0', 'ENDSEC', '0', 'EOF', ''].join('\n');
+    const e = parseDxf(dxf, 't.dxf').entities[0] as unknown as { startAngle?: number };
+    expect(e.startAngle).toBeDefined();
+  });
+
+  it('a near-full arc (within 1e-6 rad) is a closed contour and is written as a CIRCLE', () => {
+    const doc = emptyDoc();
+    doc.entities.push({ id: 'a', type: 'arc', ...base, center: { x: 0, y: 0 }, radius: 25, startAngle: 0, endAngle: 2 * Math.PI - 5e-7 } as unknown as CadEntity);
+    const res = cleanDocumentForLaser(doc, getDefaultLaserProfile());
+    expect(res.closedContours).toBe(1);
+    expect(res.warnings.some((w) => w.includes('open contour'))).toBe(false);
+    const { text } = writeLaserDxf(res, { ...getDefaultLaserProfile().output, format: 'R2000' });
+    expect(text).toMatch(/\n\s*CIRCLE\r?\n/);
+    expect(text).not.toMatch(/\n\s*ARC\r?\n/);
+  });
+
+  it('a REGION is cut along its loops (outline + hole), and removed with its layer', () => {
+    const doc = emptyDoc();
+    const loops = [
+      [{ x: 0, y: 0 }, { x: 100, y: 0 }, { x: 100, y: 60 }, { x: 0, y: 60 }],
+      [{ x: 40, y: 20 }, { x: 60, y: 20 }, { x: 60, y: 40 }, { x: 40, y: 40 }],
+    ];
+    doc.entities.push({ id: 'r', type: 'region', ...base, loops } as unknown as CadEntity);
+    doc.entities.push({ id: 't', type: 'region', ...base, layer: 'TITLEBLOCK', loops: [loops[0].map((q) => ({ x: q.x + 300, y: q.y }))] } as unknown as CadEntity);
+    const res = cleanDocumentForLaser(doc, getDefaultLaserProfile());
+    expect(res.closedContours).toBe(2);
+    expect(polysOf(res.kept)).toHaveLength(2);
+    expect(res.counts.unsupported).toBe(0);
+    expect(res.removedTopLevelIds).toContain('t');
+    // Fully kept: the region stays a region on apply.
+    expect(applyLaserCleanupToDocument(doc, res).entities.map((e) => e.id)).toEqual(['r']);
+  });
+
+  it('paths that only meet at T/X junctions are reported, never "0 closed / 0 open" in silence', () => {
+    const L = (a: number[], b: number[]) => ({ t: 'LINE', layer: '0', a, b });
+    const dxf = buildDxf({
+      entities: [L([0, 0], [50, 0]), L([50, 0], [100, 0]), L([100, 0], [100, 100]), L([100, 100], [50, 100]), L([50, 100], [0, 100]), L([0, 100], [0, 0]), L([50, 0], [50, 100])],
+    });
+    const { res } = clean(dxf);
+    expect(res.warnings.some((w) => w.includes('T/X junctions'))).toBe(true);
+  });
+
+  it('an ellipse rotated a hair below 2π overlaps the same ellipse at rotation 0', () => {
+    const doc = emptyDoc();
+    const el = (id: string, rotation: number) =>
+      ({ id, type: 'ellipse', ...base, center: { x: 0, y: 0 }, rx: 20, ry: 10, rotation, startAngle: 0, endAngle: Math.PI / 2 }) as unknown as CadEntity;
+    doc.entities.push(el('a', 0), el('b', 2 * Math.PI - 1e-10));
+    expect(cleanDocumentForLaser(doc, getDefaultLaserProfile(), { overrides: { duplicates: false } }).overlaps).toBeGreaterThan(0);
   });
 });

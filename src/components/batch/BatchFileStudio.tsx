@@ -350,7 +350,7 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
     if (!overwriteOpenRef.current) return;
     setOverwritePrompt(null);
     setBanner({ kind: 'info', text: 'Something changed while the overwrite question was open — nothing was written. Press Save again.' });
-  }, [editRev, naming, includeReport, saveTarget, operation.configKey, operation.outputKey]);
+  }, [editRev, includeReport ? noteRev : -1, naming, includeReport, saveTarget, operation.configKey, operation.outputKey]);
 
   // Output-only settings changed: nothing to re-process, but earlier saves are outdated.
   const firstOutputKey = useRef(operation.outputKey ?? '');
@@ -517,9 +517,15 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
   };
 
   const setNote = (id: string, note: string) => {
-    patchItem(id, { note });
+    // A note only reaches the output through the report (tracked by noteRev) — unless the operation
+    // re-processes on notes, it does not make the written files outdated.
+    noteRevRef.current += 1;
     setNoteRev((r) => r + 1);
-    if (!opRef.current.reprocessOnNoteChange) return;
+    if (!opRef.current.reprocessOnNoteChange) {
+      setItems((prev) => prev.map((it) => (it.id === id ? { ...it, note } : it)));
+      return;
+    }
+    patchItem(id, { note });
     // The current result no longer matches the note: Save waits until it is re-processed.
     const timers = noteTimers.current;
     const prevTimer = timers.get(id);
@@ -632,6 +638,7 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
       opRef.current.configKey !== configAtStart ||
       (opRef.current.outputKey ?? '') !== outputAtStart ||
       editRevRef.current !== revAtStart ||
+      (includeReport && noteRevRef.current !== noteRevAtStart) ||
       saveDepsRef.current !== depsAtStart ||
       saveable.some((it) => (revRef.current.get(it.id) ?? 0) !== revs.get(it.id))
     )
@@ -653,7 +660,9 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
     snap.rev === editRevRef.current &&
     snap.configKey === opRef.current.configKey &&
     snap.outputKey === (opRef.current.outputKey ?? '') &&
-    snap.deps === saveDepsRef.current;
+    snap.deps === saveDepsRef.current &&
+    // Notes reach the files only through the report.
+    (!snap.reports || snap.noteRev === noteRevRef.current);
   const STALE = 'settings, names or files changed during the save';
   const CLOSED = 'the studio was closed';
 
@@ -726,6 +735,13 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
           throw new Error(closedRef.current ? CLOSED : STALE);
         }
         await w.write(t.data);
+        // Discard & Close / an edit during the write: the bytes are still in the swap file — drop
+        // them instead of committing an outdated (or abandoned) file.
+        if (closedRef.current || !snapshotCurrent(snap)) {
+          await (w as { abort?: () => Promise<void> }).abort?.();
+          if (!confirmed.has(t.name)) await dir.removeEntry?.(t.name).catch(() => undefined);
+          throw new Error(closedRef.current ? CLOSED : STALE);
+        }
         await w.close();
         written.push(t.name);
       }

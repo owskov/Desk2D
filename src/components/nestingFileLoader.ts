@@ -96,6 +96,8 @@ export async function parseExternalCadFileForNesting(
     if (lower.endsWith('.dwg')) {
       const buf = await file.arrayBuffer();
       const res = await parseDwg(buf, fileName);
+      // Declared units Desk2D cannot represent are refused, never silently relabelled.
+      if (res.doc.settings.unsupportedSourceUnits) return { ok: false, fileName, error: res.doc.settings.unsupportedSourceUnits };
       if (res.recoveredWithError) {
         warnings.push(`DWG recovered with warning/error ${res.recoveredWithError}`);
       }
@@ -107,6 +109,8 @@ export async function parseExternalCadFileForNesting(
       const bytes = new Uint8Array(buf);
       if (looksLikeBinaryDwg(bytes)) {
         const res = await parseDwg(buf, fileName);
+        // Declared units Desk2D cannot represent are refused, never silently relabelled.
+        if (res.doc.settings.unsupportedSourceUnits) return { ok: false, fileName, error: res.doc.settings.unsupportedSourceUnits };
         if (res.recoveredWithError) {
           warnings.push(`Binary DWG inside .dxf recovered with error ${res.recoveredWithError}`);
         }
@@ -117,6 +121,8 @@ export async function parseExternalCadFileForNesting(
       const badUnits = unsupportedDxfUnitsReason(text);
       if (badUnits) return { ok: false, fileName, error: badUnits };
       const res = parseDxfWithStats(text, fileName);
+      if (res.doc.settings.unsupportedSourceUnits) return { ok: false, fileName, error: res.doc.settings.unsupportedSourceUnits };
+      if (res.unitsInferred) warnings.push(`units not declared by $INSUNITS — read as ${res.doc.settings.units} from $MEASUREMENT/$LUNITS; check the size before cutting`);
       if (res.skippedCount > 0) {
         warnings.push(`${res.skippedCount} unsupported DXF entity(s) skipped`);
       }
@@ -141,6 +147,8 @@ export async function parseExternalCadFileForNesting(
       const bytes = new Uint8Array(buf);
       if (looksLikeBinaryDwg(bytes)) {
         const res = await parseDwg(buf, fileName);
+        // Declared units Desk2D cannot represent are refused, never silently relabelled.
+        if (res.doc.settings.unsupportedSourceUnits) return { ok: false, fileName, error: res.doc.settings.unsupportedSourceUnits };
         return { ok: true, fileName, doc: res.doc, originalUnits: res.doc.settings.units, warnings };
       }
       const text = new TextDecoder().decode(bytes);

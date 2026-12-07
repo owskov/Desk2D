@@ -154,6 +154,12 @@ export interface OsnapModes {
 
 export interface DrawingSettings {
   units: CadUnit;
+  /**
+   * Set on import when the source file DECLARED units Desk2D cannot represent (yards, µm…): the
+   * drawing is shown in `units` but its numbers are not real `units`. Tools that write
+   * dimensioned output (laser cleanup) refuse such a drawing. Reason text for the user.
+   */
+  unsupportedSourceUnits?: string;
   precision: number;
   gridVisible: boolean;
   gridSpacing: number;

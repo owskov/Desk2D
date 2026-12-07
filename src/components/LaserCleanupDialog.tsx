@@ -240,7 +240,8 @@ export function LaserCleanupDialog(props: LaserCleanupDialogProps): React.ReactE
     if (!parsed) {
       if (item.source.kind === 'custom') {
         const data = item.source.data as DrawingSourceData;
-        parsed = { doc: data.doc, warnings: [] };
+        // The open drawing came from a file with units Desk2D cannot represent: its numbers are not mm.
+        parsed = data.doc.settings.unsupportedSourceUnits ? { error: data.doc.settings.unsupportedSourceUnits } : { doc: data.doc, warnings: [] };
       } else {
         const file = item.source.file as File;
         const res = await parseExternalCadFileForNesting(file, 'mm');

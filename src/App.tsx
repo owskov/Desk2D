@@ -4669,6 +4669,9 @@ export const App: React.FC = () => {
           const text = await file.text();
           opened = deserializeProject(text, file.name.replace(/\.f2d$/i, ''));
         }
+        if (opened.settings.unsupportedSourceUnits) {
+          appendLogs([`Warning: "${file.name}" — ${opened.settings.unsupportedSourceUnits.replace(' Nothing was changed.', '')} Sizes are shown unconverted; Laser Cleanup refuses this drawing.`]);
+        }
         const canvas = canvasRef.current;
         opened.camera = fitCameraForDoc(opened, canvas?.clientWidth || 900, canvas?.clientHeight || 600);
         setTabs((prev) => {

@@ -40,7 +40,10 @@ engrave filename/text, …). Do **not** build a second list/preview/save UI — 
   the studio stops a running save. Files written before such a stop are listed but not marked "✓ saved".
   "Retry failed files" counts as unsaved output; adding nothing (duplicates, unsupported files) does not.
   Notes have their own revision: they count as saved only once a report holding them was written (Save
-  with "Report", or the CSV/JSON download). An empty file created for a write that is then stopped is
+  with "Report", or the CSV/JSON download). A note edit does not make written output files outdated
+  (unless `reprocessOnNoteChange`); while "Report" is on it stops / cancels a save like any edit, because
+  the report holds the notes. A stop that arrives while bytes are being written aborts that file (the
+  writable stream is discarded, never committed). An empty file created for a write that is then stopped is
   removed again (only when the name was free before). Closing while a save runs asks first; the stop is
   logged with the files already written. An edit during the LAST write also stops "✓ saved".
   Output names = original + suffix (default) or same name.

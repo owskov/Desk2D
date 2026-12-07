@@ -14,4 +14,4 @@ export {
   unwrapPeriodicSpline,
 } from './parser';
 export { writeDxf, summarizeDxfExportSimplifications, encodeDxfSpecialChars, type DxfExportVersion } from './writer';
-export { unsupportedDxfUnitsReason } from './declaredUnits';
+export { unsupportedDxfUnitsReason, unsupportedInsunitsReason, isFullEllipseSweep } from './declaredUnits';
