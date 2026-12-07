@@ -443,6 +443,19 @@ function arcCcw(a: ArcEntity): { s: number; sweep: number } {
   return { s: s0, sweep };
 }
 
+/**
+ * A near-full arc is a closed circle only when its angular AND physical gap are rounding noise:
+ * within 1e-6 rad of a full turn and at most 1e-4 drawing units apart (a 10 m radius arc missing
+ * 8e-7 rad leaves an 8 µm gap — a real gap, left to the Join rules).
+ */
+function isFullArcSweep(sweep: number, radius: number): boolean {
+  if (sweep >= TWO_PI - 1e-12) return true;
+  return sweep >= TWO_PI - 1e-6 && radius * (TWO_PI - sweep) <= 1e-4;
+}
+function isFullArc(a: ArcEntity): boolean {
+  return isFullArcSweep(arcCcw(a).sweep, a.radius);
+}
+
 function arcPoint(c: Point2D, r: number, ang: number): Point2D {
   return { x: c.x + r * Math.cos(ang), y: c.y + r * Math.sin(ang) };
 }
@@ -574,7 +587,7 @@ function entityToSvgPath(e: CadEntity, doc: CadDocument, depth = 0): string {
     }
     case 'arc': {
       const { s, sweep } = arcCcw(e);
-      if (sweep >= TWO_PI - ELLIPSE_FULL_EPS) return entityToSvgPath({ ...e, type: 'circle' } as unknown as CircleEntity, doc);
+      if (isFullArcSweep(sweep, e.radius)) return entityToSvgPath({ ...e, type: 'circle' } as unknown as CircleEntity, doc);
       const a = arcPoint(e.center, e.radius, s);
       const b = arcPoint(e.center, e.radius, s + sweep);
       // y-up world → sweep-flag 1 = CCW (renderer flips the whole group).
@@ -846,6 +859,21 @@ function isKeepLayer(ctx: ClassifyCtx, layer: string): boolean {
   return ctx.profile.keepLayers.trim() !== '' && matchesLayerPatterns(layer, ctx.profile.keepLayers);
 }
 
+/** Own layer + the layers of every enclosing block reference: what the user's Keep / Remove layer patterns see. */
+function patternLayers(item: FlatItem): string[] {
+  return item.insLayers && item.insLayers.length > 0 ? [item.e.layer, ...item.insLayers] : [item.e.layer];
+}
+
+/** Keep layers protect an object on that layer OR inside a block reference on that layer — in every pass. */
+function isItemKeep(ctx: ClassifyCtx, item: FlatItem): boolean {
+  return patternLayers(item).some((l) => isKeepLayer(ctx, l));
+}
+
+/** A block name that is unmistakably a title block (TITLEBLOCK, SCHRIFTFELD…, not the ambiguous FRAME/RAMME). */
+function isStrongTitleBlockName(name: string): boolean {
+  return classifyCadName(name, true) === 'titleblock' && tokenizeCadName(name).some((t) => WORD_SETS.titleblock.has(t));
+}
+
 /** True when a layer/block name carries an explicit cut word (CUT, KONTUR, LASER…). */
 export function hasCutWord(name: string | undefined): boolean {
   return !!name && tokenizeCadName(name).some((t) => CUT_WORDS.has(t));
@@ -868,15 +896,19 @@ function decisionLayers(item: FlatItem): string[] {
 function classifyByNameRules(item: FlatItem, ctx: ClassifyCtx): LaserCategory | null | undefined {
   const e = item.e;
   const { rules } = ctx;
-  const layers = decisionLayers(item);
-  if (layers.some((l) => isKeepLayer(ctx, l))) return null;
+  // The user's explicit Keep / Remove layer patterns see every enclosing layer, always.
+  if (isItemKeep(ctx, item)) return null;
   // Custom profile rules first (explicit user intent).
-  if (ctx.profile.removeLayers.trim() && layers.some((l) => matchesLayerPatterns(l, ctx.profile.removeLayers))) return 'custom';
+  if (ctx.profile.removeLayers.trim() && patternLayers(item).some((l) => matchesLayerPatterns(l, ctx.profile.removeLayers))) return 'custom';
+  const layers = decisionLayers(item);
   if (ctx.profile.removeColors.length > 0 && ctx.profile.removeColors.includes(entityAci(e, ctx.doc))) return 'custom';
   // Layer + block-name dictionary: own layer, enclosing insert layers, then block names (whole
   // names only). A cut word on the own layer stops the search (see decisionLayers).
   const names: Array<[string, boolean]> = layers.map((n): [string, boolean] => [n, false]);
   if (!hasCutWord(e.layer)) for (const b of item.blocks) names.push([b, true]);
+  // Title-block templates often draw on a visible-edge layer called KONTUR/OUTLINE: an unmistakable
+  // title-block BLOCK name (SCHRIFTFELD, TITLEBLOCK…) still wins over that layer's cut word.
+  else if (rules.titleblock && item.blocks.some(isStrongTitleBlockName)) return 'titleblock';
   for (const [name, wholeOnly] of names) {
     const cat = classifyCadName(name, wholeOnly);
     if (!cat) continue;
@@ -1141,7 +1173,7 @@ function findRectangles(items: FlatItem[], tol: number): Rect[] {
  */
 function detectFrame(items: FlatItem[], all: FlatItem[], ctx: ClassifyCtx): FlatItem[] {
   const tol = Math.max(ctx.tol, 1e-6);
-  const kept = items.filter((it) => it.cat === null && !isKeepLayer(ctx, it.e.layer));
+  const kept = items.filter((it) => it.cat === null && !isItemKeep(ctx, it));
   const rects = findRectangles(kept, tol).sort((a, b) => (b.maxX - b.minX) * (b.maxY - b.minY) - (a.maxX - a.minX) * (a.maxY - a.minY));
   if (rects.length === 0) return [];
   const outer = rects[0];
@@ -1329,7 +1361,7 @@ function classifyByGeometry(items: FlatItem[], all: FlatItem[], ctx: ClassifyCtx
   /** Reference geometry: every kept cut object, INCLUDING keep layers (they are real outlines). */
   const ref = () => items.filter((it) => it.cat === null && CUT_TYPES.has(it.e.type));
   /** Objects a heuristic may remove: never on a keep layer. */
-  const removable = () => ref().filter((it) => !isKeepLayer(ctx, it.e.layer));
+  const removable = () => ref().filter((it) => !isItemKeep(ctx, it));
   const setGeo = (it: FlatItem, cat: LaserCategory) => {
     it.cat = cat;
     it.geo = true;
@@ -1363,7 +1395,7 @@ function classifyByGeometry(items: FlatItem[], all: FlatItem[], ctx: ClassifyCtx
       if (g) g.push(it);
       else groups.set(key, [it]);
     }
-    const rank = (it: FlatItem) => (isKeepLayer(ctx, it.e.layer) ? 0 : 2) + (it.dashed || it.centerLt ? 1 : 0);
+    const rank = (it: FlatItem) => (isItemKeep(ctx, it) ? 0 : 2) + (it.dashed || it.centerLt ? 1 : 0);
     for (const g of groups.values()) {
       if (g.length < 2) continue;
       let best = g[0];
@@ -1378,7 +1410,7 @@ function classifyByGeometry(items: FlatItem[], all: FlatItem[], ctx: ClassifyCtx
     const solid = ref().filter((it) => !it.dashed);
     let closedDashed = 0;
     for (const it of items) {
-      if (!it.dashed || it.cat !== null || isKeepLayer(ctx, it.e.layer)) continue;
+      if (!it.dashed || it.cat !== null || isItemKeep(ctx, it)) continue;
       const isLine = it.e.type === 'line';
       let bend = false;
       if (isLine && ctx.profile.useGeometry) {
@@ -1540,7 +1572,7 @@ function classifyByGeometry(items: FlatItem[], all: FlatItem[], ctx: ClassifyCtx
   if (rules.centerline) {
     const pool = ref();
     const centres = pool
-      .filter((it) => it.e.type === 'circle' || (it.e.type === 'arc' && arcCcw(it.e).sweep >= TWO_PI - ELLIPSE_FULL_EPS))
+      .filter((it) => it.e.type === 'circle' || (it.e.type === 'arc' && isFullArc(it.e)))
       .map((it) => ({ c: (it.e as CircleEntity).center, r: (it.e as CircleEntity).radius }));
     const lines = removable().filter((it) => it.e.type === 'line') as Array<FlatItem & { e: LineEntity }>;
     const through = (l: LineEntity, c: Point2D, r: number) => distToEntity(c, l) <= Math.min(r * 0.02, touchTol);
@@ -1628,7 +1660,7 @@ function classifyByGeometry(items: FlatItem[], all: FlatItem[], ctx: ClassifyCtx
       for (const g of group) done.add(g);
       if (group.length !== 2) continue;
       const outer = group.find((g) => g !== inner)!;
-      if (isKeepLayer(ctx, outer.e.layer) || outer.e.radius > maxR) continue;
+      if (isItemKeep(ctx, outer) || outer.e.radius > maxR) continue;
       const ratio = outer.e.radius / inner.e.radius;
       if (ratio < 1.15 || ratio > 3.2) continue;
       const outerArea = Math.PI * outer.e.radius * outer.e.radius;
@@ -1731,7 +1763,7 @@ function duplicateKey(e: CadEntity, eps: number): string | null {
   if (e.type === 'arc') {
     const { start, end } = arcEndpoints(e);
     const { sweep } = arcCcw(e);
-    if (sweep >= TWO_PI - ELLIPSE_FULL_EPS) return `C${pt(e.center)},${q(e.radius)}`;
+    if (isFullArcSweep(sweep, e.radius)) return `C${pt(e.center)},${q(e.radius)}`;
     return `A${pt(e.center)},${q(e.radius)},${pt(start)},${pt(end)}`;
   }
   if (e.type === 'polyline') {
@@ -1824,7 +1856,7 @@ function toPiece(e: CadEntity): Piece | null {
   if (e.type === 'line') return { kind: 'line', a: e.p1, b: e.p2, src: e };
   if (e.type === 'arc') {
     const { sweep } = arcCcw(e);
-    if (sweep >= TWO_PI - ELLIPSE_FULL_EPS) return null;
+    if (isFullArcSweep(sweep, e.radius)) return null;
     const { start, end } = arcEndpoints(e);
     return { kind: 'arc', a: start, b: end, bulge: Math.tan(sweep / 4), sweep, src: e };
   }
@@ -1887,7 +1919,7 @@ function splineEnds(e: SplineEntity): Point2D[] {
 
 function isClosedEntity(e: CadEntity, tol: number): boolean {
   if (e.type === 'circle') return true;
-  if (e.type === 'arc') return arcCcw(e).sweep >= TWO_PI - ELLIPSE_FULL_EPS;
+  if (e.type === 'arc') return isFullArc(e);
   if (e.type === 'polyline') return e.closed || (e.vertices.length > 2 && dist(e.vertices[0], e.vertices[e.vertices.length - 1]) <= tol);
   // Same threshold as the DXF writer: only a true full turn is closed; a near-full ellipse with a
   // physical gap is an open curve (joined by the graph, or reported open).
@@ -2313,6 +2345,16 @@ function countOverlaps(entities: CadEntity[], tol: number): number {
         }
       }
   }
+  // Splines have no span model: identical ones (same duplicate signature, incl. knots / weights) are
+  // reported even when the Duplicates rule is off and both stay in the output.
+  const splineKeys = new Set<string>();
+  for (const e of entities) {
+    if (e.type !== 'spline') continue;
+    const k = duplicateKey(e, tol);
+    if (!k) continue;
+    if (splineKeys.has(k)) overlaps += 1;
+    else splineKeys.add(k);
+  }
   return overlaps;
 }
 
@@ -2434,7 +2476,7 @@ export function cleanDocumentForLaser(
   const unwritable = joined.entities.filter((e) => !laserWritable(e, profile.output.format));
   if (unwritable.length > 0) {
     const types = [...new Set(unwritable.map((e) => e.type))].join(', ');
-    warnings.push(`${unwritable.length} kept object(s) (${types}) cannot be written to ${profile.output.format} and will be left out of the saved file${profile.output.format === 'R12' ? ' — choose R2000 to keep them' : ''}.`);
+    warnings.push(`${unwritable.length} kept object(s) (${types}) cannot be written to ${profile.output.format} and will be left out of the saved file${profile.output.format === 'R12' && unwritable.some((e) => e.type !== 'xline' && e.type !== 'ray') ? ' — choose R2000 to keep them' : ''}.`);
   }
   const geoRemoved = flat.filter((it) => it.geo && it.cat && isClosedEntity(it.e, ctx.tol)).length;
   if (geoRemoved > 0) notes.push(`${geoRemoved} closed shape(s) removed by geometry rules (frame, countersink…) — shown dashed in “Before”.`);
@@ -2500,7 +2542,8 @@ export function parseDxfForLaser(text: string, fileName: string): ParsedLaserSou
   const res = parseDxfWithStats(text, fileName);
   const warnings: string[] = [];
   if (res.skippedCount > 0) warnings.push(`${res.skippedCount} unsupported DXF entity(s) (${res.skippedTypes.slice(0, 4).join(', ')}) were not read.`);
-  if (!res.hasExplicitUnits) warnings.push('The DXF does not declare units — assumed millimetres.');
+  if (res.doc.settings.unsupportedSourceUnits) throw new Error(res.doc.settings.unsupportedSourceUnits);
+  if (res.doc.settings.importUnitsNote) warnings.push(res.doc.settings.importUnitsNote);
   return { doc: res.doc, warnings };
 }
 
@@ -2524,6 +2567,8 @@ function num(n: number): string {
 
 /** Can the laser writer put this kept object into the chosen DXF version? */
 export function laserWritable(e: CadEntity, format: LaserDxfFormat): boolean {
+  // Infinite construction lines can never be cut — not even when the user keeps them (Construction off).
+  if (e.type === 'xline' || e.type === 'ray') return false;
   if (CUT_TYPES.has(e.type) || e.type === 'text' || e.type === 'point') return true;
   return format === 'R2000';
 }
@@ -2630,7 +2675,7 @@ export function writeLaserDxfR12(entities: readonly CadEntity[], units: CadUnit,
         break;
       case 'arc': {
         const { s, sweep } = arcCcw(e);
-        if (sweep >= TWO_PI - ELLIPSE_FULL_EPS) {
+        if (isFullArcSweep(sweep, e.radius)) {
           head('CIRCLE');
           p(10, e.center.x);
           p(20, e.center.y);
@@ -2719,11 +2764,11 @@ export function writeLaserDxf(result: LaserCleanupResult, out: LaserOutputOption
   // A near-full arc (sweep within ELLIPSE_FULL_EPS of 2π) is a closed contour everywhere in the
   // engine — write it as the CIRCLE it is, like the R12 writer does.
   const asCircle = (e: CadEntity): CadEntity => {
-    if (e.type !== 'arc' || arcCcw(e).sweep < TWO_PI - ELLIPSE_FULL_EPS) return e;
+    if (e.type !== 'arc' || !isFullArc(e)) return e;
     const { startAngle: _s, endAngle: _e, clockwise: _c, ...rest } = e;
     return { ...rest, type: 'circle' } as unknown as CadEntity;
   };
-  doc.entities = result.kept.map(asCircle).map((e) => ({
+  doc.entities = result.kept.filter((e) => laserWritable(e, 'R2000')).map(asCircle).map((e) => ({
     ...e,
     ...(e.type === 'polyline' ? { width: undefined } : {}),
     layer: layerName,

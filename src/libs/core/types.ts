@@ -160,6 +160,10 @@ export interface DrawingSettings {
    * dimensioned output (laser cleanup) refuse such a drawing. Reason text for the user.
    */
   unsupportedSourceUnits?: string;
+  /** The original unsupported `$INSUNITS` code — written back on DXF/DWG save so units are never laundered into `units`. */
+  unsupportedSourceUnitsCode?: number;
+  /** Set on import when units were not declared by `$INSUNITS` (assumed or inferred): shown before dimensioned output. */
+  importUnitsNote?: string;
   precision: number;
   gridVisible: boolean;
   gridSpacing: number;

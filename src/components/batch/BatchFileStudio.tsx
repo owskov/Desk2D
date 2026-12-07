@@ -734,7 +734,14 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
           if (!confirmed.has(t.name)) await dir.removeEntry?.(t.name).catch(() => undefined);
           throw new Error(closedRef.current ? CLOSED : STALE);
         }
-        await w.write(t.data);
+        try {
+          await w.write(t.data);
+        } catch (err) {
+          // Disk full / I/O error: discard the half-written stream and the empty new file.
+          await (w as { abort?: () => Promise<void> }).abort?.().catch(() => undefined);
+          if (!confirmed.has(t.name)) await dir.removeEntry?.(t.name).catch(() => undefined);
+          throw err;
+        }
         // Discard & Close / an edit during the write: the bytes are still in the swap file — drop
         // them instead of committing an outdated (or abandoned) file.
         if (closedRef.current || !snapshotCurrent(snap)) {

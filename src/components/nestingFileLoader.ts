@@ -101,6 +101,9 @@ export async function parseExternalCadFileForNesting(
       if (res.recoveredWithError) {
         warnings.push(`DWG recovered with warning/error ${res.recoveredWithError}`);
       }
+      // Objects the DWG reader could not convert (ACIS regions/solids, proxies…) — a part may be incomplete.
+      if (res.unknownEntityCount > 0) warnings.push(`${res.unknownEntityCount} DWG object(s) could not be read (e.g. ACIS regions/solids, proxy objects) — check that no contour is missing`);
+      if (res.doc.settings.importUnitsNote) warnings.push(res.doc.settings.importUnitsNote);
       return { ok: true, fileName, doc: res.doc, originalUnits: res.doc.settings.units, warnings };
     }
 
@@ -114,6 +117,9 @@ export async function parseExternalCadFileForNesting(
         if (res.recoveredWithError) {
           warnings.push(`Binary DWG inside .dxf recovered with error ${res.recoveredWithError}`);
         }
+        // Objects the DWG reader could not convert (ACIS regions/solids, proxies…) — a part may be incomplete.
+        if (res.unknownEntityCount > 0) warnings.push(`${res.unknownEntityCount} DWG object(s) could not be read (e.g. ACIS regions/solids, proxy objects) — check that no contour is missing`);
+        if (res.doc.settings.importUnitsNote) warnings.push(res.doc.settings.importUnitsNote);
         return { ok: true, fileName, doc: res.doc, originalUnits: res.doc.settings.units, warnings };
       }
       const text = decodeDxfBytes(bytes);
@@ -131,7 +137,7 @@ export async function parseExternalCadFileForNesting(
       const outDoc: CadDocument =
         explicitUnits || res.doc.settings.units === targetUnits
           ? res.doc
-          : { ...res.doc, settings: { ...res.doc.settings, units: targetUnits } };
+          : { ...res.doc, settings: { ...res.doc.settings, units: targetUnits, importUnitsNote: `The DXF does not declare units — read as ${targetUnits}; check the size before cutting.` } };
       return {
         ok: true,
         fileName,

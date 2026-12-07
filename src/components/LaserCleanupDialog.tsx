@@ -241,7 +241,9 @@ export function LaserCleanupDialog(props: LaserCleanupDialogProps): React.ReactE
       if (item.source.kind === 'custom') {
         const data = item.source.data as DrawingSourceData;
         // The open drawing came from a file with units Desk2D cannot represent: its numbers are not mm.
-        parsed = data.doc.settings.unsupportedSourceUnits ? { error: data.doc.settings.unsupportedSourceUnits } : { doc: data.doc, warnings: [] };
+        parsed = data.doc.settings.unsupportedSourceUnits
+          ? { error: data.doc.settings.unsupportedSourceUnits }
+          : { doc: data.doc, warnings: data.doc.settings.importUnitsNote ? [data.doc.settings.importUnitsNote] : [] };
       } else {
         const file = item.source.file as File;
         const res = await parseExternalCadFileForNesting(file, 'mm');

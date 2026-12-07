@@ -20,19 +20,13 @@ export function unsupportedInsunitsReason(code: number | null | undefined, forma
  * variable name and its value, like the parser does. Returns a reason or null.
  */
 export function unsupportedDxfUnitsReason(text: string): string | null {
-  const ins = /\$INSUNITS[ \t]*\r?\n(?:[ \t]*999[ \t]*\r?\n[^\r\n]*\r?\n)*[ \t]*70[ \t]*\r?\n[ \t]*(-?\d+)/i.exec(text);
+  // Only the HEADER section, and only a real group-code-9 variable name (a 999 comment that mentions
+  // $INSUNITS before an entity's 70 flag is not a units declaration).
+  const hdr = /(?:^|\n)[ \t]*2[ \t]*\r?\n[ \t]*HEADER[ \t]*\r?\n([\s\S]*?)\n[ \t]*0[ \t]*\r?\n[ \t]*ENDSEC/i.exec(text);
+  if (!hdr) return null;
+  const ins = /(?:^|\n)[ \t]*9[ \t]*\r?\n[ \t]*\$INSUNITS[ \t]*\r?\n(?:[ \t]*999[ \t]*\r?\n[^\r\n]*\r?\n)*[ \t]*70[ \t]*\r?\n[ \t]*(-?\d+)/i.exec(hdr[1]);
   return unsupportedInsunitsReason(ins ? Number(ins[1]) : null);
 }
 
-/**
- * Whether an elliptical arc from `start` to `end` (radians, counter-clockwise) is a full ellipse.
- * Exact full turns (either sign) and CCW sweeps within 1e-6 rad of 2π are full; a wrapped sliver
- * such as (2π − 5e-7) → 1e-7 is a tiny arc. Shared by the DXF parser, writer and laser engine.
- */
-export function isFullEllipseSweep(start: number, end: number, eps = 1e-6): boolean {
-  const TWO_PI = Math.PI * 2;
-  const raw = end - start;
-  if (Math.abs(raw) >= TWO_PI - 1e-12) return true;
-  if (raw >= TWO_PI - eps) return true;
-  return ((raw % TWO_PI) + TWO_PI) % TWO_PI >= TWO_PI - eps;
-}
+
+export { isFullEllipseSweep } from '@geom/index';

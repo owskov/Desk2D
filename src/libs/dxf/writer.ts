@@ -2112,8 +2112,10 @@ export function writeDxf(doc: CadDocument, options?: { version?: DxfExportVersio
   b.pair(3, 'ANSI_1252');
   b.reserveHandseed();
   b.pair(9, '$INSUNITS');
+  // A drawing imported with units Desk2D cannot represent keeps its original code (never relabelled).
   const unitCode =
-    doc.settings.units === 'in'
+    doc.settings.unsupportedSourceUnitsCode ??
+    (doc.settings.units === 'in'
       ? 1
       : doc.settings.units === 'ft'
         ? 2
@@ -2121,7 +2123,7 @@ export function writeDxf(doc: CadDocument, options?: { version?: DxfExportVersio
           ? 5
           : doc.settings.units === 'm'
             ? 6
-            : 4;
+            : 4);
   b.pair(70, unitCode);
   b.pair(9, '$MEASUREMENT');
   b.pair(70, doc.settings.units === 'in' || doc.settings.units === 'ft' ? 0 : 1);

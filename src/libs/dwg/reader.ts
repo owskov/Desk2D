@@ -1701,8 +1701,6 @@ export function dwgDatabaseToCadDocument(
     (hdr?.USERI4 === 0x4632 ? unitFromDwgCode(hdr?.USERI5) : null) ??
     (hdr?.LUNITS === 3 || hdr?.LUNITS === 4 ? 'in' : 'mm');
   const doc = createBlankDocument(name, detectedUnits);
-  const badUnits = unsupportedInsunitsReason(typeof hdr?.INSUNITS === 'number' ? hdr.INSUNITS : null, 'DWG');
-  if (badUnits) doc.settings.unsupportedSourceUnits = badUnits;
   const hdrSettings: Partial<DrawingSettings> = {};
   if (hdr?.LTSCALE && hdr.LTSCALE > 0) hdrSettings.ltscale = hdr.LTSCALE;
   if (hdr?.TEXTSIZE && hdr.TEXTSIZE > 0) hdrSettings.textHeight = hdr.TEXTSIZE;
@@ -1724,6 +1722,19 @@ export function dwgDatabaseToCadDocument(
     ...hdrSettings,
     units: detectedUnits,
   };
+  // Units provenance (set AFTER the settings are rebuilt above). A declared code Desk2D cannot
+  // represent is flagged and kept for save; units that were only inferred / assumed get a note.
+  const insCode = typeof hdr?.INSUNITS === 'number' && hdr.INSUNITS !== 0 ? hdr.INSUNITS : hdr?.USERI4 === 0x4632 && typeof hdr?.USERI5 === 'number' ? hdr.USERI5 : null;
+  const badUnits = unsupportedInsunitsReason(insCode, 'DWG');
+  if (badUnits) {
+    doc.settings.unsupportedSourceUnits = badUnits;
+    doc.settings.unsupportedSourceUnitsCode = insCode ?? undefined;
+  } else if (!unitFromDwgCode(hdr?.INSUNITS) && !(hdr?.USERI4 === 0x4632 && unitFromDwgCode(hdr?.USERI5))) {
+    doc.settings.importUnitsNote =
+      hdr?.LUNITS === 3 || hdr?.LUNITS === 4
+        ? 'Units not declared by INSUNITS — read as inches from LUNITS; check the size before cutting.'
+        : 'The DWG does not declare units — read as millimetres; check the size before cutting.';
+  }
 
   // Parse DIMSTYLE table entries (named styles, tolerances, limits, alt units, unitSuffix, ticks, scale/unit/rounding)
   const dimStylesMap = new Map<string, DimStyle>();

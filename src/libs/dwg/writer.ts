@@ -1308,8 +1308,10 @@ export function writeDwg(doc: CadDocument): Uint8Array {
   const hasTol = doc.dimStyle.toleranceMode === 'symmetrical' || doc.dimStyle.toleranceMode === 'deviation';
   const hasLim = doc.dimStyle.toleranceMode === 'limits';
   const dimPrec = Math.max(0, Math.min(8, Math.round(doc.dimStyle.precision)));
+  // A drawing imported with units Desk2D cannot represent keeps its original code (never relabelled).
   const unitCode =
-    doc.settings.units === 'in'
+    doc.settings.unsupportedSourceUnitsCode ??
+    (doc.settings.units === 'in'
       ? 1
       : doc.settings.units === 'ft'
         ? 2
@@ -1317,7 +1319,7 @@ export function writeDwg(doc: CadDocument): Uint8Array {
           ? 5
           : doc.settings.units === 'm'
             ? 6
-            : 4;
+            : 4);
   w.patchF64(0x132, doc.settings.ltscale > 0 ? doc.settings.ltscale : 1);
   w.patchF64(0x13a, doc.settings.textHeight > 0 ? doc.settings.textHeight : 12); // $TEXTSIZE
   w.patchU16(0x164, 2); // $LUNITS = Decimal

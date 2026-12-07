@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { isFullEllipseSweep, parseDxf, parseDxfWithStats, unsupportedDxfUnitsReason } from '@dxf/index';
+import { isFullEllipseSweep, parseDxf, parseDxfWithStats, unsupportedDxfUnitsReason, writeDxf } from '@dxf/index';
+import { sampleEllipse } from '@geom/index';
 import { aciToHex, type CadEntity, type CircleEntity, type PolylineEntity } from '@core/index';
 import {
   applyLaserCleanupToDocument,
@@ -1701,5 +1702,99 @@ describe('council round 8 regressions', () => {
       ({ id, type: 'ellipse', ...base, center: { x: 0, y: 0 }, rx: 20, ry: 10, rotation, startAngle: 0, endAngle: Math.PI / 2 }) as unknown as CadEntity;
     doc.entities.push(el('a', 0), el('b', 2 * Math.PI - 1e-10));
     expect(cleanDocumentForLaser(doc, getDefaultLaserProfile(), { overrides: { duplicates: false } }).overlaps).toBeGreaterThan(0);
+  });
+});
+
+describe('council round 9 regressions', () => {
+  const rect = (x0: number, y0: number, x1: number, y1: number, layer = '0') => ({
+    t: 'LWPOLYLINE', layer, closed: true, pts: [[x0, y0], [x1, y0], [x1, y1], [x0, y1]],
+  });
+  const base = { layer: '0', color: 'BYLAYER', linetype: 'BYLAYER', lineweight: -1, ltscale: 1 };
+  const emptyDoc = () => parseDxfForLaser(buildDxf({ entities: [] }), 't.dxf').doc;
+
+  it('a SCHRIFTFELD block drawn on a "Kontur" layer is still a title block', () => {
+    const dxf = buildDxf({
+      blocks: [{ name: 'SCHRIFTFELD', entities: [rect(0, 0, 180, 50, 'Kontur'), { t: 'LINE', layer: 'Kontur', a: [90, 0], b: [90, 50] }] }],
+      entities: [{ t: 'INSERT', name: 'SCHRIFTFELD', layer: '0', p: [300, 0] }, rect(0, 0, 100, 100, 'Kontur')],
+    });
+    const { res } = clean(dxf);
+    expect(res.counts.titleblock).toBe(2);
+    expect(res.kept).toHaveLength(1);
+  });
+
+  it('Remove / Keep layer patterns see the insert layer even when the child layer has a cut word', () => {
+    const dxf = buildDxf({
+      blocks: [{ name: 'LOGO', entities: [rect(0, 0, 20, 20, 'LASER')] }],
+      entities: [{ t: 'INSERT', name: 'LOGO', layer: 'GRAVUR', p: [200, 0] }, rect(0, 0, 100, 100, 'LASER')],
+    });
+    const { res } = clean(dxf, { ...getDefaultLaserProfile(), removeLayers: 'GRAVUR' });
+    expect(res.counts.custom).toBe(1);
+    expect(res.kept).toHaveLength(1);
+  });
+
+  it('Keep on the insert layer protects block contents from the geometry / linetype passes', () => {
+    const dxf = buildDxf({
+      blocks: [{ name: 'P', entities: [rect(0, 0, 80, 80, 'DETAIL'), { t: 'CIRCLE', layer: 'DETAIL', c: [40, 40], r: 10, lt: 'DASHED' }] }],
+      entities: [{ t: 'INSERT', name: 'P', layer: 'KEEPME', p: [0, 0] }],
+    });
+    const base0 = clean(dxf).res;
+    const kept = clean(dxf, { ...getDefaultLaserProfile(), keepLayers: 'KEEPME' }).res;
+    expect(kept.kept.length).toBeGreaterThanOrEqual(base0.kept.length);
+    expect(circlesOf(kept.kept).length + kept.kept.filter((e) => e.type === 'arc').length).toBe(1);
+  });
+
+  it('the units probe ignores a 999 comment outside HEADER; units provenance travels with the drawing', () => {
+    const body = ['0', 'SECTION', '2', 'ENTITIES', '0', 'LWPOLYLINE', '8', '0', '999', '$INSUNITS', '70', '129', '90', '0', '0', 'ENDSEC', '0', 'EOF', ''].join('\n');
+    expect(unsupportedDxfUnitsReason(body)).toBeNull();
+    const assumed = parseDxfForLaser(buildDxf({ units: 0, entities: [rect(0, 0, 10, 10)] }), 't.dxf');
+    expect(assumed.doc.settings.importUnitsNote ?? '').toMatch(/does not declare units/);
+  });
+
+  it('a DXF saved from a drawing with unsupported source units keeps the original $INSUNITS code', () => {
+    const doc = emptyDoc();
+    doc.settings = { ...doc.settings, unsupportedSourceUnits: 'yards', unsupportedSourceUnitsCode: 10 };
+    const text = writeDxf(doc, { version: 'AC1015' });
+    expect(unsupportedDxfUnitsReason(text)).toContain('yards');
+  });
+
+  it('a wrapped elliptical sliver is sampled as a sliver, not a full ellipse', () => {
+    const pts = sampleEllipse({ center: { x: 0, y: 0 }, rx: 100, ry: 50, rotation: 0, startAngle: 2 * Math.PI - 5e-7, endAngle: 1e-7 } as never);
+    const span = Math.max(...pts.map((p) => p.y)) - Math.min(...pts.map((p) => p.y));
+    expect(span).toBeLessThan(1e-3);
+  });
+
+  it('a near-full arc with a real (8 µm) gap stays open; rounding noise still closes', () => {
+    const doc = emptyDoc();
+    doc.entities.push({ id: 'big', type: 'arc', ...base, center: { x: 0, y: 0 }, radius: 10000, startAngle: 0, endAngle: 2 * Math.PI - 8e-7 } as unknown as CadEntity);
+    const res = cleanDocumentForLaser(doc, { ...getDefaultLaserProfile(), joinContours: false });
+    expect(res.closedContours).toBe(0);
+    const { text } = writeLaserDxf(res, { ...getDefaultLaserProfile().output, format: 'R2000' });
+    expect(text).not.toMatch(/\n\s*CIRCLE\r?\n/);
+  });
+
+  it('identical splines kept with Duplicates off are reported as overlaps; XLINEs never reach the file', () => {
+    const doc = emptyDoc();
+    const sp = (id: string) =>
+      ({ id, type: 'spline', ...base, mode: 'cv', degree: 3, closed: false, points: [{ x: 0, y: 0 }, { x: 10, y: 10 }, { x: 50, y: 10 }, { x: 60, y: 0 }], knots: [0, 0, 0, 0, 1, 1, 1, 1] }) as unknown as CadEntity;
+    doc.entities.push(sp('a'), sp('b'));
+    doc.entities.push({ id: 'x', type: 'xline', ...base, base: { x: 0, y: 0 }, direction: { x: 1, y: 0 } } as unknown as CadEntity);
+    const res = cleanDocumentForLaser(doc, getDefaultLaserProfile(), { overrides: { duplicates: false, construction: false } });
+    expect(res.overlaps).toBeGreaterThan(0);
+    const { text } = writeLaserDxf(res, { ...getDefaultLaserProfile().output, format: 'R2000' });
+    expect(text).not.toMatch(/\n\s*XLINE\r?\n/);
+  });
+});
+
+describe('DWG units provenance (council R9)', () => {
+  it('flags unsupported DWG units after the settings are rebuilt, and notes inferred units', async () => {
+    const { dwgDatabaseToCadDocument } = await import('../dwg/reader');
+    const db = (header: Record<string, unknown>) => ({ header, tables: {}, entities: [], objects: {} }) as never;
+    const yards = dwgDatabaseToCadDocument(db({ INSUNITS: 10 }), 'y').doc;
+    expect(yards.settings.unsupportedSourceUnits).toContain('yards');
+    expect(yards.settings.unsupportedSourceUnitsCode).toBe(10);
+    const inferred = dwgDatabaseToCadDocument(db({ INSUNITS: 0, LUNITS: 4 }), 'i').doc;
+    expect(inferred.settings.unsupportedSourceUnits).toBeUndefined();
+    expect(inferred.settings.importUnitsNote).toMatch(/inches from LUNITS/);
+    expect(dwgDatabaseToCadDocument(db({ INSUNITS: 4 }), 'm').doc.settings.importUnitsNote).toBeUndefined();
   });
 });

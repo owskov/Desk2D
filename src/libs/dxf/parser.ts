@@ -3645,10 +3645,17 @@ export function parseDxfWithStats(
       headerMeasurement === 0 ||
       headerMeasurement === 1,
   );
-  const badUnits = unsupportedInsunitsReason(rawInsunits);
-  if (badUnits) doc.settings = { ...doc.settings, unsupportedSourceUnits: badUnits };
+  // A Desk2D DWG→DXF round trip may carry the code in $USERI5 ('F2' magic in $USERI4).
+  const declaredCode = rawInsunits ?? (headerUserI4 === 0x4632 && headerUserI5 !== undefined ? headerUserI5 : null);
+  const badUnits = unsupportedInsunitsReason(declaredCode);
+  if (badUnits) doc.settings = { ...doc.settings, unsupportedSourceUnits: badUnits, unsupportedSourceUnitsCode: declaredCode ?? undefined };
   const viaUserI = headerUserI4 === 0x4632 && headerUserI5 !== undefined && !!unitFromInsunitsCode(headerUserI5);
   const unitsInferred = hasExplicitUnits && !detectedUnits && !viaUserI;
+  if (!badUnits && unitsInferred) {
+    doc.settings = { ...doc.settings, importUnitsNote: `Units not declared by $INSUNITS — read as ${doc.settings.units} from $MEASUREMENT/$LUNITS; check the size before cutting.` };
+  } else if (!badUnits && !hasExplicitUnits) {
+    doc.settings = { ...doc.settings, importUnitsNote: `The DXF does not declare units — read as ${doc.settings.units}; check the size before cutting.` };
+  }
   doc.blocks = blocks;
   doc.entities = entities;
   if (Object.keys(headerCustomProperties).length > 0) {
