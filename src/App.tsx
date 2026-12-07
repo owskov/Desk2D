@@ -568,6 +568,17 @@ function layersViewFlagsDiffer(prevLayers: readonly Layer[], nextLayers: readonl
   return false;
 }
 
+/** Source-unit declarations describe drawing data even when Undo preserves current drafting settings. */
+function restoreSourceUnitDeclaration(settings: DrawingSettings, historical: DrawingSettings): DrawingSettings {
+  const { unsupportedSourceUnits, unsupportedSourceUnitsCode, importUnitsNote } = historical;
+  if (
+    settings.unsupportedSourceUnits === unsupportedSourceUnits &&
+    settings.unsupportedSourceUnitsCode === unsupportedSourceUnitsCode &&
+    settings.importUnitsNote === importUnitsNote
+  ) return settings;
+  return { ...settings, unsupportedSourceUnits, unsupportedSourceUnitsCode, importUnitsNote };
+}
+
 /** Shared Undo transition enforcing BEDIT isolation, active TRACE base protection, and view-only layer flag preservation. */
 function applyUndoOnTab(tab: DocTabState): { tab: DocTabState; outcome: 'ok' | 'empty' | 'blocked_trace' } {
   // Inside BEDIT: undo ONLY inside the block editor stack (never revert back into main model!)
@@ -581,7 +592,7 @@ function applyUndoOnTab(tab: DocTabState): { tab: DocTabState; outcome: 'ok' | '
         doc: {
           ...previous,
           camera: tab.doc.camera,
-          settings: tab.doc.settings,
+          settings: restoreSourceUnitDeclaration(tab.doc.settings, previous.settings),
           activeSpace: tab.doc.activeSpace,
           tiledVports: tab.doc.tiledVports,
         },
@@ -667,7 +678,7 @@ function applyUndoOnTab(tab: DocTabState): { tab: DocTabState; outcome: 'ok' | '
         layers: preserveViewFlags ? preserveViewLayerFlags(previous.layers, tab.doc.layers) : previous.layers,
         activeTraceId: tab.doc.activeTraceId ?? null,
         camera: granular ? tab.doc.camera : previous.camera,
-        settings: nextSettings,
+        settings: restoreSourceUnitDeclaration(nextSettings, previous.settings),
         activeSpace: nextActiveSpace,
         tiledVports: tab.doc.tiledVports,
       },
@@ -1556,7 +1567,7 @@ export const App: React.FC = () => {
           doc: {
             ...next,
             camera: tab.doc.camera,
-            settings: tab.doc.settings,
+            settings: restoreSourceUnitDeclaration(tab.doc.settings, next.settings),
             activeSpace: tab.doc.activeSpace,
             tiledVports: tab.doc.tiledVports,
           },
@@ -1643,7 +1654,7 @@ export const App: React.FC = () => {
           layers: preserveViewFlags ? preserveViewLayerFlags(next.layers, tab.doc.layers) : next.layers,
           activeTraceId: tab.doc.activeTraceId ?? null,
           camera: granularRedo ? tab.doc.camera : next.camera,
-          settings: nextSettings,
+          settings: restoreSourceUnitDeclaration(nextSettings, next.settings),
           activeSpace: nextActiveSpace,
           tiledVports: tab.doc.tiledVports,
         },
@@ -4801,7 +4812,7 @@ export const App: React.FC = () => {
           opened = deserializeProject(text, file.name.replace(/\.f2d$/i, ''));
         }
         if (opened.settings.unsupportedSourceUnits) {
-          appendLogs([`Warning: "${file.name}" — ${opened.settings.unsupportedSourceUnits.replace(' Nothing was changed.', '')} Sizes are shown unconverted; Laser Cleanup refuses this drawing.`]);
+          appendLogs([`Warning: "${file.name}" — ${opened.settings.unsupportedSourceUnits.replace(' Nothing was changed.', '')} Laser Cleanup asks you to resolve the unit declaration.`]);
         }
         const canvas = canvasRef.current;
         opened.camera = fitCameraForDoc(opened, canvas?.clientWidth || 900, canvas?.clientHeight || 600);

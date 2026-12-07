@@ -21,6 +21,7 @@ import {
   getCachedSplinePoints,
   getLayer,
   hexToClosestAci,
+  MAX_BLOCK_RECURSION_DEPTH,
   resolveEntityLinetype,
   type ArcEntity,
   type CadDocument,
@@ -28,6 +29,7 @@ import {
   type CadUnit,
   type CircleEntity,
   type EllipseEntity,
+  type InsertEntity,
   type LineEntity,
   type PolylineEntity,
   type SplineEntity,
@@ -666,6 +668,8 @@ interface FlatItem {
   hiddenVia?: string;
   /** Layers of the block references this object came through (outermost first). */
   insLayers?: string[];
+  /** Layer 0 in a block picks up the reference's layer, so a Keep on it is inherited. */
+  inheritedLayer?: boolean;
   /** Came from a non-uniformly scaled block reference: how the explode had to convert it. */
   scaled?: 'bulge' | 'wide' | 'curve';
 }
@@ -677,6 +681,7 @@ const HIDDEN_TAG = '__laserHidden';
 const SCALE_TAG = '__laserScaled';
 /** Layers of the nested block references on the path (a block inserted on TITLEBLOCK is a title block). */
 const LAYERS_TAG = '__laserInsertLayers';
+const INHERITED_LAYER_TAG = '__laserInheritedLayer';
 
 function isNonUniformInsert(e: CadEntity): boolean {
   if (e.type !== 'insert') return false;
@@ -701,44 +706,59 @@ function scaledKind(e: CadEntity): FlatItem['scaled'] | null {
  * world-space child therefore knows which (nested) blocks it came from — so a nested
  * `TITLEBLOCK` only taints its own children, never the sibling part geometry of the parent block.
  */
-function taggedBlockDoc(doc: CadDocument, rootBlock: string, rootScaled = false): { doc: CadDocument; rootKey: string } | null {
+function taggedBlockDoc(doc: CadDocument, root: InsertEntity) {
   const blocks: CadDocument['blocks'] = { ...doc.blocks };
+  const paths = new Map<string, { path: string[]; hidden: string | false; layers: string[] }>();
+  const unresolved = new Map<string, string>();
   let budget = 20_000;
   let counter = 0;
   // `hidden`: the layer of the first block reference on the path that is off/frozen (false: none).
   // `scaled`: the composed transform down to here is non-uniform (curves cannot stay circular).
   // `layers`: layers of the nested block references on the path.
-  const clone = (name: string, path: string[], depth: number, hidden: string | false = false, scaled = rootScaled, layers: string[] = []): string | null => {
-    if (!Object.prototype.hasOwnProperty.call(doc.blocks, name)) return null;
-    const b = doc.blocks[name];
-    if (!b || !Array.isArray(b.entities) || depth > 8 || path.includes(name) || budget <= 0) return null;
+  const clone = (insert: InsertEntity, path: string[], hidden: string | false = false, scaled = isNonUniformInsert(root), layers: string[] = []): string => {
+    const name = insert.blockName;
     const key = `\u0000laser${counter++}:${name}`;
     const p2 = [...path, name];
+    const b = Object.prototype.hasOwnProperty.call(doc.blocks, name) ? doc.blocks[name] : undefined;
+    if (!b || !Array.isArray(b.entities) || path.length > MAX_BLOCK_RECURSION_DEPTH || path.includes(name) || budget <= 0) {
+      unresolved.set(key, p2.join(' → '));
+      return key;
+    }
+    paths.set(key, { path: p2, hidden, layers });
     const entities = b.entities.map((e) => {
       budget -= 1;
       if (e.type === 'insert') {
-        const k = clone(e.blockName, p2, depth + 1, hidden || (isOnHiddenLayer(e, doc) ? e.layer : false), scaled || isNonUniformInsert(e), [...layers, e.layer]);
-        return (k ? { ...e, blockName: k } : ({ ...e, [PATH_TAG]: p2, [HIDDEN_TAG]: hidden, [LAYERS_TAG]: layers } as unknown)) as CadEntity;
+        const k = clone(e, p2, hidden || (isOnHiddenLayer(e, doc) ? e.layer : false), scaled || isNonUniformInsert(e), [...layers, e.layer]);
+        return { ...e, blockName: k };
       }
       const kind = scaled ? scaledKind(e) : null;
-      return { ...e, [PATH_TAG]: p2, [HIDDEN_TAG]: hidden, [LAYERS_TAG]: layers, ...(kind ? { [SCALE_TAG]: kind } : {}) } as unknown as CadEntity;
+      return { ...e, [PATH_TAG]: p2, [HIDDEN_TAG]: hidden, [LAYERS_TAG]: layers, [INHERITED_LAYER_TAG]: e.layer === '0', ...(kind ? { [SCALE_TAG]: kind } : {}) } as unknown as CadEntity;
     });
-    blocks[key] = { ...b, name: key, entities };
+    // ATTRIB records can outlive their ATTDEF. Use their existing overrides for placement and
+    // style, and run every attribute through the shared resolver exactly once.
+    const attDefs = [...(b.attDefs ?? [])];
+    const defined = new Set(attDefs.map((def) => def.tag));
+    for (const [tag, value] of Object.entries(insert.attributes ?? {})) {
+      if (!defined.has(tag) && typeof value === 'string' && value.trim()) {
+        attDefs.push({ tag, prompt: tag, defaultValue: value, position: { x: 0, y: 0 }, height: 2.5 });
+      }
+    }
+    blocks[key] = { ...b, name: key, entities, attDefs };
     return key;
   };
-  const rootKey = clone(rootBlock, [], 0);
-  return rootKey ? { doc: { ...doc, blocks }, rootKey } : null;
+  const rootKey = clone(root, []);
+  return { doc: { ...doc, blocks }, rootKey, paths, unresolved };
 }
 
 function takePath(
   e: CadEntity,
   fallback: string[],
-): { e: CadEntity; path: string[]; hidden: boolean; hiddenVia?: string; layers: string[]; scaled?: FlatItem['scaled'] } {
-  const tagged = e as CadEntity & { [PATH_TAG]?: string[]; [HIDDEN_TAG]?: string | false; [LAYERS_TAG]?: string[]; [SCALE_TAG]?: FlatItem['scaled'] };
+): { e: CadEntity; path: string[]; hidden: boolean; hiddenVia?: string; layers: string[]; inheritedLayer?: boolean; scaled?: FlatItem['scaled'] } {
+  const tagged = e as CadEntity & { [PATH_TAG]?: string[]; [HIDDEN_TAG]?: string | false; [LAYERS_TAG]?: string[]; [SCALE_TAG]?: FlatItem['scaled']; [INHERITED_LAYER_TAG]?: boolean };
   const path = tagged[PATH_TAG];
   if (!path) return { e, path: fallback, hidden: false, layers: [] };
-  const { [PATH_TAG]: _drop, [HIDDEN_TAG]: hidden, [LAYERS_TAG]: layers, [SCALE_TAG]: scaled, ...clean } = tagged;
-  return { e: clean as CadEntity, path, hidden: Boolean(hidden), ...(hidden ? { hiddenVia: hidden } : {}), layers: layers ?? [], scaled };
+  const { [PATH_TAG]: _drop, [HIDDEN_TAG]: hidden, [LAYERS_TAG]: layers, [SCALE_TAG]: scaled, [INHERITED_LAYER_TAG]: inheritedLayer, ...clean } = tagged;
+  return { e: clean as CadEntity, path, hidden: Boolean(hidden), ...(hidden ? { hiddenVia: hidden } : {}), layers: layers ?? [], scaled, inheritedLayer };
 }
 
 function isOnHiddenLayer(e: CadEntity, doc: CadDocument): boolean {
@@ -762,7 +782,7 @@ function regionLoopsAsPolylines(r: CadEntity): CadEntity[] {
         layer: r.layer,
         color: r.color,
         colorAci: r.colorAci,
-        linetype: 'CONTINUOUS',
+        linetype: r.linetype,
         lineweight: r.lineweight,
         ltscale: 1,
         closed: true,
@@ -771,62 +791,41 @@ function regionLoopsAsPolylines(r: CadEntity): CadEntity[] {
     });
 }
 
-function flattenEntities(doc: CadDocument, scope: ReadonlySet<string> | null, out: FlatItem[]): void {
+function flattenEntities(doc: CadDocument, scope: ReadonlySet<string> | null, out: FlatItem[], unresolved: Set<string>): void {
   // `rootHidden`: the reference itself sits on a switched-off/frozen layer — its contents are
   // exploded anyway (so they can be warned about and rescued), but count as hidden.
-  const pushInsert = (ins: CadEntity, sourceId: string, rootHidden = false) => {
-
-    if (ins.type !== 'insert') return;
+  const pushInsert = (ins: InsertEntity, sourceId: string, rootHidden: boolean) => {
     const chain = [ins.blockName];
     let children: CadEntity[] | null = null;
-    const tagged = taggedBlockDoc(doc, ins.blockName, isNonUniformInsert(ins));
-    if (tagged) {
-      try {
-        children = explodeEntity({ ...ins, blockName: tagged.rootKey, attributes: undefined } as CadEntity, tagged.doc);
-      } catch {
-        children = null;
-      }
-    }
-    const attrCount = ins.attributes ? Object.values(ins.attributes).filter((v) => String(v).trim()).length : 0;
-    if (attrCount > 0) {
-      // Attribute values become a synthetic text so the text rule counts them.
-      out.push({
-        e: {
-          id: createId(),
-          type: 'text',
-          layer: ins.layer,
-          color: ins.color,
-          linetype: 'BYLAYER',
-          lineweight: -1,
-          ltscale: 1,
-          position: ins.position,
-          text: Object.values(ins.attributes ?? {}).join(' '),
-          height: 2.5,
-          rotation: 0,
-          align: 'left',
-        } as CadEntity,
-        sourceId,
-        blocks: chain,
-        exploded: true,
-        hiddenLayer: rootHidden,
-        cat: null,
+    const tagged = taggedBlockDoc(doc, ins);
+    try {
+      children = explodeEntity({ ...ins, blockName: tagged.rootKey }, tagged.doc, {
+        onUnresolvedBlock: (ref) => {
+          unresolved.add(tagged.unresolved.get(ref.blockName) ?? ins.blockName);
+        },
+        mapAttributeText: (text, ref) => {
+          const meta = tagged.paths.get(ref.blockName);
+          return meta ? { ...text, [PATH_TAG]: meta.path, [HIDDEN_TAG]: meta.hidden, [LAYERS_TAG]: meta.layers } : text;
+        },
       });
+    } catch {
+      unresolved.add(ins.blockName);
     }
-    if (!children) {
+    if (!children || tagged.unresolved.has(tagged.rootKey)) {
       out.push({ e: ins, sourceId, blocks: [], exploded: false, hiddenLayer: rootHidden, cat: null });
       return;
     }
     for (const raw of children) {
-      const { e: c, path, hidden, hiddenVia, layers, scaled } = takePath(raw, chain);
+      const { e: c, path, hidden, hiddenVia, layers, scaled, inheritedLayer } = takePath(raw, chain);
       const via = rootHidden ? { hiddenVia: ins.layer } : hiddenVia ? { hiddenVia } : {};
       if (c.visible === false) continue;
       if (c.type === 'region') {
         for (const pl of regionLoopsAsPolylines(c)) {
-          out.push({ e: pl, sourceId, blocks: path, exploded: true, hiddenLayer: rootHidden || hidden || isOnHiddenLayer(c, doc), cat: null, insLayers: [ins.layer, ...layers], ...via });
+          out.push({ e: pl, sourceId, blocks: path, exploded: true, hiddenLayer: rootHidden || hidden || isOnHiddenLayer(c, doc), cat: null, insLayers: [ins.layer, ...layers], inheritedLayer, ...via });
         }
         continue;
       }
-      out.push({ e: c, sourceId, blocks: path, exploded: true, hiddenLayer: rootHidden || hidden || isOnHiddenLayer(c, doc), cat: null, insLayers: [ins.layer, ...layers], ...via, ...(scaled ? { scaled } : {}) });
+      out.push({ e: c, sourceId, blocks: path, exploded: true, hiddenLayer: rootHidden || hidden || isOnHiddenLayer(c, doc), cat: null, insLayers: [ins.layer, ...layers], inheritedLayer, ...via, ...(scaled ? { scaled } : {}) });
     }
   };
 
@@ -864,9 +863,11 @@ function patternLayers(item: FlatItem): string[] {
   return item.insLayers && item.insLayers.length > 0 ? [item.e.layer, ...item.insLayers] : [item.e.layer];
 }
 
-/** Keep layers protect an object on that layer OR inside a block reference on that layer — in every pass. */
+/** Enclosing Keep patterns protect solid geometry; styled marks still follow the linetype rules. */
 function isItemKeep(ctx: ClassifyCtx, item: FlatItem): boolean {
-  return patternLayers(item).some((l) => isKeepLayer(ctx, l));
+  if (!item.inheritedLayer && isKeepLayer(ctx, item.e.layer)) return true;
+  if (item.centerLt || item.dashed) return false;
+  return (item.insLayers ?? []).some((l) => isKeepLayer(ctx, l));
 }
 
 /** Compound title-block words that never name a part (TITLE_BLOCK, ISO_TITLEBLOCK, DIN_SCHRIFTFELD…). */
@@ -2395,7 +2396,8 @@ export function cleanDocumentForLaser(
   const ctx: ClassifyCtx = { doc, rules, profile, tol: Math.max(tol, 1e-9), units };
   const notes: string[] = [];
   const flat: FlatItem[] = [];
-  flattenEntities(doc, options.scopeIds ?? null, flat);
+  const unresolved = new Set<string>();
+  flattenEntities(doc, options.scopeIds ?? null, flat, unresolved);
 
   // Pass 1: block-name based title blocks (whole reference), types and names.
   for (const it of flat) it.cat = classifyByTypeAndName(it, ctx);
@@ -2443,6 +2445,10 @@ export function cleanDocumentForLaser(
   const removedTotal = Object.values(counts).reduce((s, n) => s + n, 0);
 
   const warnings: string[] = [];
+  if (unresolved.size > 0) {
+    const names = [...unresolved].slice(0, 5).join(', ');
+    warnings.push(`Could not resolve ${unresolved.size} block reference path(s): ${names}${unresolved.size > 5 ? ', …' : ''}. Cut geometry may be missing. Restore the block definitions in the source drawing and reopen it.`);
+  }
   if (keptRaw.length === 0) {
     warnings.push(
       flat.length === 0

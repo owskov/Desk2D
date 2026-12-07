@@ -26,10 +26,12 @@ engrave filename/text, …). Do **not** build a second list/preview/save UI — 
   batch save (the user can tick it again).
 - **Before / after** of the selected file — side by side or with a slider — plus Prev/Next buttons.
 - Per-file **exceptions**: each rule in `operation.rules` can be forced on/off for one file (re-processes it).
-- **Save** writes nothing until pressed: ZIP download (always) or a folder (File System Access API, asks
-  before overwriting existing output or report files; "Overwrite" writes exactly the confirmed snapshot and
+  An optional `visibleFor(item)` predicate limits a rule to applicable rows.
+- **Save** writes nothing until pressed. An operation can set `downloadOnly` to always use a ZIP download,
+  as Laser Cleanup does to keep DXF writes away from the source paths. Folder saving uses the File System Access API and asks
+  before overwriting existing output or report files. "Overwrite" writes exactly the confirmed snapshot and
   only the confirmed names — a file that appears in the folder after the check stops the save untouched, and a
-  save that stops part-way lists the files it wrote and keeps the rest "not saved"). An open overwrite prompt is
+  save that stops part-way lists the files it wrote and keeps the rest "not saved". An open overwrite prompt is
   cancelled (with a banner) as soon as an edit, the naming/report/target choice, `configKey` or `outputKey`
   changes. Each target name is re-checked right before it is written; the File System Access API has no atomic
   create-only write, so a file created by another program in that last instant can still be replaced — the

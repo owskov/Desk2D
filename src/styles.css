@@ -5459,7 +5459,7 @@ html, body, #root {
 .bfs-banner-error { background: var(--red-strong); color: var(--text-on-strong); }
 .bfs-body { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); }
 .bfs-list-pane { display: flex; flex-direction: column; min-height: 0; border-right: 1px solid var(--border); }
-.bfs-table-wrap { flex: 1; overflow: auto; min-height: 0; }
+.bfs-table-wrap { flex: 1; overflow: auto; min-height: 0; scroll-padding-block-start: 28px; }
 .bfs-table { width: 100%; border-collapse: collapse; font-size: 12px; }
 .bfs-th { position: sticky; top: 0; z-index: 1; background: var(--bg-panel); border-bottom: 1px solid var(--border); text-align: left; padding: 0; white-space: nowrap; }
 .bfs-sort-btn { width: 100%; text-align: inherit; padding: 5px 6px; border: none; background: transparent; color: var(--text-dim); font-weight: 600; font-size: 11.5px; cursor: pointer; }

@@ -55,6 +55,26 @@ function dxfEntityTypes(text) {
   return out;
 }
 
+async function previewPixels(page, side) {
+  const png = await page.locator(`[data-testid="bfs-${side}"] svg`).screenshot();
+  return page.evaluate(async (base64) => {
+    const bitmap = await createImageBitmap(new Blob([Uint8Array.from(atob(base64), (c) => c.charCodeAt(0))], { type: 'image/png' }));
+    const canvas = new OffscreenCanvas(bitmap.width, bitmap.height);
+    const ctx = canvas.getContext('2d');
+    ctx.drawImage(bitmap, 0, 0);
+    const { data } = ctx.getImageData(0, 0, bitmap.width, bitmap.height);
+    bitmap.close();
+    let ink = 0;
+    let colored = 0;
+    for (let i = 0; i < data.length; i += 4) {
+      const rgb = [data[i], data[i + 1], data[i + 2]];
+      if (rgb.some((v, j) => Math.abs(v - data[j]) > 50)) ink++;
+      if (Math.max(...rgb) - Math.min(...rgb) > 60) colored++;
+    }
+    return { ink, colored };
+  }, png.toString('base64'));
+}
+
 export default {
   id: 'dxf_laser_cleanup',
   title: 'DXF Laser Cleanup: Ribbon, verb/noun-first, Apply+Undo, 100-file batch with list/notes/before-after, Save + on-disk verification',
@@ -62,7 +82,15 @@ export default {
   async run(ctx) {
     const { assert, recordStep, waitRaf } = ctx;
     const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'd2d-laser-'));
-    const { page, context, guards } = await ctx.openWorkflowPage();
+    const width = Number(process.env.SUITE08_LASER_WIDTH || 1440);
+    const height = width === 1280 ? 720 : width === 1920 ? 1080 : 900;
+    const { page, context, guards } = await ctx.openWorkflowPage({ viewport: { width, height } });
+    const evidence = process.env.SUITE08_LASER_SCREENSHOTS;
+    const capture = async (name) => {
+      if (!evidence) return;
+      fs.mkdirSync(evidence, { recursive: true });
+      await page.screenshot({ path: path.join(evidence, `${width}-${name}.png`) });
+    };
     const studio = page.locator('[data-testid="batch-file-studio"]');
     const rows = page.locator('[data-testid="bfs-row"]');
     const openStudioViaRibbon = async () => {
@@ -81,6 +109,27 @@ export default {
       );
     const summary = async () => (await page.locator('[data-testid="bfs-summary"]').textContent()) ?? '';
     const cell = (row, col) => row.locator(`td[data-col="${col}"]`);
+    const clickedDownload = async (target) => {
+      const [download] = await Promise.all([
+        page.waitForEvent('download', { timeout: 15000 }),
+        page.locator('[data-testid="bfs-save"]').click(),
+      ]);
+      await download.saveAs(target);
+    };
+    const scenePixelsAt = async (x, y) => {
+      const at = await ctx.worldToPagePoint(page, x, y);
+      return page.locator('[data-testid="cad-scene-canvas"]').evaluate((canvas, { x, y }) => {
+        const bounds = canvas.getBoundingClientRect();
+        const px = Math.round((x - bounds.left) * canvas.width / bounds.width);
+        const py = Math.round((y - bounds.top) * canvas.height / bounds.height);
+        const { data } = canvas.getContext('2d').getImageData(px - 4, py - 4, 9, 9);
+        let lit = 0;
+        for (let i = 0; i < data.length; i += 4) {
+          if (Math.max(data[i], data[i + 1], data[i + 2]) > 128) lit++;
+        }
+        return lit;
+      }, at);
+    };
     const loadDrawing = async (name, dxf) => {
       const p = path.join(tmp, name);
       fs.writeFileSync(p, dxf);
@@ -100,6 +149,7 @@ export default {
         assert(dead.open && !dead.deadEnd, `Laser Clean on blank drawing is a dead-end modal: ${JSON.stringify(dead)}`);
         assert(await page.locator('[data-testid="bfs-save"]').isDisabled(), 'Save must be disabled with 0 files');
         assert(await page.locator('[data-testid="bfs-footer-add"]').isEnabled(), 'Footer "+ Add Files…" escape hatch must be enabled');
+        await capture('empty');
         await page.keyboard.press('Escape');
         await studio.waitFor({ state: 'detached', timeout: 3000 });
         assert((await page.locator('.modal-card').count()) === 0, 'Esc must close the studio without orphans');
@@ -109,6 +159,10 @@ export default {
       // 2 — Verb-first on a populated drawing: whole drawing listed, before/after, Apply = one Undo step.
       const n0 = await loadDrawing('synthetic_bracket.dxf', makeSheetMetalDrawing({ frame: 'block' }).dxf);
       await recordStep('DXF Laser Cleanup', 'Ribbon > Output > Laser Clean', 'Verb-First (open drawing) + Apply to Drawing + Undo', async () => {
+        await ctx.submitCli(page, 'ZE');
+        await waitRaf(page);
+        const bendBefore = await scenePixelsAt(120, 35) + await scenePixelsAt(120, 40) + await scenePixelsAt(120, 45);
+        assert(bendBefore > 0, 'bend is visible in the original drawing');
         await openStudioViaRibbon();
         await waitAllProcessed(1);
         const row = rows.first();
@@ -124,9 +178,17 @@ export default {
         const afterCats = await page.locator('[data-testid="bfs-after"] path').evaluateAll((ps) => ps.map((p) => p.getAttribute('data-cat')));
         assert(beforeCats.includes('dimension') && beforeCats.includes('keep') && beforeCats.includes('titleblock'), `before preview: ${beforeCats}`);
         assert(afterCats.length > 0 && afterCats.every((c) => c === 'keep'), `after preview must only show cut geometry: ${afterCats}`);
+        const beforePixels = await previewPixels(page, 'before');
+        const afterPixels = await previewPixels(page, 'after');
+        assert(beforePixels.colored > 20 && afterPixels.colored < 5 && afterPixels.ink > 20, `preview raster before ${JSON.stringify(beforePixels)}, after ${JSON.stringify(afterPixels)}`);
+        await capture('open-drawing');
         await page.locator('[data-testid="bfs-apply-drawing"]').click();
         await studio.waitFor({ state: 'detached', timeout: 4000 });
+        await waitRaf(page);
         assert((await page.locator('.modal-card').count()) === 0, 'Result must be visible (studio closed) after Apply');
+        const bendAfter = await scenePixelsAt(120, 35) + await scenePixelsAt(120, 40) + await scenePixelsAt(120, 45);
+        assert(bendAfter === 0 && await scenePixelsAt(0, 35) > 0, `Apply canvas: bend ${bendBefore} → ${bendAfter}, outline visible`);
+        await capture('applied');
         const doc = await ctx.getActiveDoc(page);
         const types = doc.entities.map((e) => e.type);
         assert(!types.some((t) => ['text', 'mtext', 'dimension', 'leader', 'insert', 'hatch', 'xline', 'point'].includes(t)), `noise left in drawing: ${types}`);
@@ -178,13 +240,21 @@ export default {
       fs.mkdirSync(batchDir);
       for (const f of batch) fs.writeFileSync(path.join(batchDir, f.name), f.dxf);
       const zipPath = path.join(tmp, 'out.zip');
-      await recordStep('DXF Laser Cleanup', 'Studio > + Add Files… (100 DXF)', 'Batch review: list, ↑/↓, before/after, note, exception, Save ZIP', async () => {
+      let downloads = 0;
+      page.on('download', () => downloads++);
+      await recordStep('DXF Laser Cleanup', 'Studio > + Add Folder…', 'Import and list of 100 drawings', async () => {
         await ctx.startBlankViaRibbon(page);
         await openStudioViaRibbon();
-        await page.setInputFiles('[data-testid="bfs-file-input"]', batch.map((f) => path.join(batchDir, f.name)));
+        await page.setInputFiles('[data-testid="bfs-folder-input"]', batchDir);
         await waitAllProcessed(100);
         const s = await summary();
-        assert(/100 file\(s\)/.test(s) && /6 to check/.test(s), `summary: ${s}`);
+        assert(/100 files/.test(s) && /6 to check/.test(s), `summary: ${s}`);
+        assert(await page.getByRole('columnheader', { name: /Note/ }).isVisible(), 'free-text column is visible');
+        assert(await rows.first().getAttribute('data-file') === batch[0].name, 'actual file name in list');
+        return 'Folder import listed all 100 DXFs with file names, Note and six warnings';
+      });
+
+      await recordStep('DXF Laser Cleanup', 'Studio > Before/After', 'Review every drawing with keyboard and mouse', async () => {
         // Keyboard browsing (list focus) + Prev/Next buttons.
         await rows.nth(0).locator('td').nth(2).click();
         await page.locator('[data-testid="bfs-list"]').focus();
@@ -192,20 +262,51 @@ export default {
         assert(/^4\/100 · plate_004_none\.dxf$/.test((await page.locator('[data-testid="bfs-preview-name"]').innerText()).trim()), 'ArrowDown ×3 → file 4');
         await page.locator('[data-testid="bfs-next"]').click();
         assert((await page.locator('[data-testid="bfs-preview-name"]').innerText()).includes('5/100 · plate_005_geometry.dxf'), 'Next → file 5');
+        await page.locator('[data-testid="bfs-prev"]').click();
+        assert((await page.locator('[data-testid="bfs-preview-name"]').innerText()).includes(batch[3].name), 'Prev → file 4');
+        await page.locator('[data-testid="bfs-list"]').focus();
+        await page.keyboard.press('Home');
+        for (const [i, file] of batch.entries()) {
+          const current = page.locator('[data-testid="bfs-preview-name"]');
+          assert((await current.innerText()).includes(`${i + 1}/100 · ${file.name}`), `preview for ${file.name}`);
+          const cuts = await page.locator('[data-testid="bfs-after"] svg path[data-cat="keep"]').getAttribute('d');
+          assert((cuts.match(/M/g)?.length ?? 0) >= 5, `${file.name}: visible cut contours`);
+          if (i < batch.length - 1) await page.keyboard.press('ArrowDown');
+        }
+        assert(await page.locator('[data-testid="bfs-next"]').isDisabled(), 'Next disabled at final file');
+        assert(await page.locator('[data-testid="bfs-unreviewed-note"]').count() === 0, 'all 100 rows were reviewed');
+        await page.keyboard.press('Home');
+        await page.keyboard.press('ArrowDown');
+        await page.keyboard.press('ArrowDown');
+        await page.keyboard.press('ArrowDown');
+        await page.keyboard.press('ArrowDown');
         // Before/after: removed categories only in "before"; slider mode works.
         const before = await page.locator('[data-testid="bfs-before"] path[data-cat]').count();
         const afterNoise = await page.locator('[data-testid="bfs-after"] path:not([data-cat="keep"])').count();
         assert(before >= 8 && afterNoise === 0, `before ${before} categories, after noise ${afterNoise}`);
+        const beforePixels = await previewPixels(page, 'before');
+        const afterPixels = await previewPixels(page, 'after');
+        assert(beforePixels.colored > 20 && afterPixels.colored < 5 && afterPixels.ink > 20, 'batch previews visibly distinguish annotations from cuts');
+        await capture('batch');
         await page.locator('[data-testid="bfs-view-slider"]').click();
         await page.locator('[data-testid="bfs-slider"]').fill('30');
         const clip = await page.locator('.bfs-layer-after').getAttribute('style');
         assert(/inset\(0(px)? 0(px)? 0(px)? 30%\)/.test(clip ?? ''), `slider clip ${clip}`);
+        await capture('slider');
         await page.locator('[data-testid="bfs-view-side"]').click();
+        const previewY = await page.locator('[data-testid="bfs-preview"]').evaluate((pane) => pane.scrollTop);
+        assert(previewY === 0, 'switching preview modes shows both full previews from the top');
+        return 'Browsed all 100 files individually, saw colored marks disappear in After, and checked slider and Prev/Next';
+      });
+
+      await recordStep('DXF Laser Cleanup', 'Studio > Note and Exceptions', 'Free-text, filter, sort and change one file', async () => {
         // Free-text note on file 2 (Enter edits the note, typed text stays).
         await rows.nth(1).locator('td').nth(2).click();
-        await rows.nth(1).locator('[data-testid="bfs-note-input"]').fill('rev B kunde');
-        await page.locator('[data-testid="bfs-search"]').fill('rev b');
+        await rows.nth(1).locator('[data-testid="bfs-note-input"]').fill('Synthetic revision B');
+        await page.locator('[data-testid="bfs-search"]').fill('revision b');
         assert((await rows.count()) === 1, 'search by note finds 1 file');
+        assert(await rows.first().locator('[data-testid="bfs-note-input"]').inputValue() === 'Synthetic revision B', 'note remains visible on its row');
+        await capture('note');
         await page.locator('[data-testid="bfs-search"]').fill('');
         // Filter "To check": the 6 drawings with an open outline.
         await page.locator('[data-testid="bfs-filter-warnings"]').click();
@@ -222,15 +323,21 @@ export default {
         await page.locator('[data-testid="bfs-override-thread"]').uncheck();
         await page.waitForFunction(() => document.querySelectorAll('[data-testid="bfs-row"]')[2]?.querySelector('td[data-col="thread"]')?.textContent === '0', null, { timeout: 5000 });
         assert((await cell(rows.nth(3), 'thread').innerText()) === '1', 'exception must not touch other files');
+        return 'Free-text survived filtering and one file kept its thread marking';
+      });
+
+      await recordStep('DXF Laser Cleanup', 'Studio > Save', 'Exclude one file and save the reviewed DXFs', async () => {
         // Exclude file 4 from saving.
         await rows.nth(3).locator('[data-testid="bfs-include"]').uncheck();
         assert(/Save 99 file/.test(await page.locator('[data-testid="bfs-save"]').innerText()), 'Save button counts 99');
         // Save → ZIP download.
-        await page.locator('[data-testid="bfs-save-target"]').selectOption('zip');
-        const [dl] = await Promise.all([page.waitForEvent('download', { timeout: 15000 }), page.locator('[data-testid="bfs-save"]').click()]);
-        await dl.saveAs(zipPath);
-        await page.locator('[data-testid="bfs-banner"]').filter({ hasText: 'Saved 99 file(s)' }).waitFor({ timeout: 5000 });
-        return 'ArrowDown/Next, before/after + slider, note+search, To check=6, sort, per-file exception, exclude, Save 99 → ZIP';
+        assert(downloads === 0 && !fs.existsSync(zipPath), 'nothing was downloaded before Save');
+        assert(await page.locator('[data-testid="bfs-save-target"]').count() === 0, 'laser output uses the browser download and cannot write into the source folder');
+        assert(await page.locator('[data-testid="bfs-apply-drawing"]').count() === 0, 'batch files do not show the open drawing Apply action');
+        await clickedDownload(zipPath);
+        await page.locator('[data-testid="bfs-banner"]').filter({ hasText: 'Saved 99 files' }).waitFor({ timeout: 5000 });
+        await capture('saved');
+        return 'Save downloaded 99 selected DXFs and reports in a ZIP';
       });
 
       await recordStep('DXF Laser Cleanup', 'Saved ZIP on disk', 'Visible, correct outcome (file content)', async () => {
@@ -253,9 +360,16 @@ export default {
         const plate3 = dxfEntityTypes(files.get('plate_003_layer_laser.dxf').toString('utf8'));
         assert(plate3.ARC === 1, `exception kept the thread arc in plate_003: ${JSON.stringify(plate3)}`);
         const csv = files.get('laser-clean-report.csv').toString('utf8');
-        assert(csv.includes('rev B kunde') && csv.includes('thread=off') && csv.split(/\r?\n/).filter(Boolean).length === 101, 'CSV report rows/note/exception');
+        assert(csv.includes('Synthetic revision B') && csv.includes('thread=off') && csv.split(/\r?\n/).filter(Boolean).length === 101, 'CSV report rows/note/exception');
         const json = JSON.parse(files.get('laser-clean-report.json').toString('utf8'));
         assert(json.items.length === 100 && json.profile?.output?.format === 'R12', 'JSON report');
+        for (const file of batch) {
+          assert(fs.readFileSync(path.join(batchDir, file.name), 'utf8') === file.dxf, `${file.name} source bytes unchanged`);
+          const saved = files.get(file.name.replace(/\.dxf$/, '_laser.dxf'))?.toString('utf8');
+          if (!saved) continue;
+          const types = dxfEntityTypes(saved);
+          assert(types.CIRCLE === 3 && !types.INSERT && !types.DIMENSION && !types.TEXT && !types.HATCH, `${file.name}: cleaned entity types`);
+        }
         return `99 DXF R12 files on one CUT layer, exact geometry, excluded file absent, CSV/JSON report with note + exception`;
       });
 
@@ -299,6 +413,54 @@ export default {
         await studio.waitFor({ state: 'detached', timeout: 3000 });
         assert((await page.locator('.modal-card').count()) === 0, 'no orphan modal');
         return 'unreadable file → error + Remove/Retry; all-removed file → warning naming Exceptions/Keep layers, 1-click exception fixes it; Esc confirm';
+      });
+
+      await recordStep('DXF Laser Cleanup', 'Studio > Exceptions > Correct source units to mm', 'Explicit correction for one file and for the open drawing', async () => {
+        const mislabeled = makeSheetMetalDrawing({ frame: 'none' }).dxf.replace('$INSUNITS\n70\n4\n', '$INSUNITS\n70\n10\n');
+        const source = path.join(tmp, 'incorrect_units.dxf');
+        fs.writeFileSync(source, mislabeled);
+        await openStudioViaRibbon();
+        await page.setInputFiles('[data-testid="bfs-file-input"]', source);
+        await page.locator('[data-testid="bfs-preview-error"]').filter({ hasText: /yards.*Correct source units to mm/ }).waitFor();
+        const save = page.locator('[data-testid="bfs-save"]');
+        assert(await save.isDisabled(), 'unsupported units block output before the user corrects the declaration');
+        await page.locator('.bfs-overrides').getByText('Exceptions for this file').click();
+        const correction = page.locator('[data-testid="bfs-override-correct-source-units-mm"]');
+        await correction.check();
+        await page.locator('[data-testid="bfs-warnings"]').filter({ hasText: 'Unit declaration corrected to millimetres' }).waitFor();
+        const unitZip = path.join(tmp, 'corrected.zip');
+        await clickedDownload(unitZip);
+        const dxf = readStoredZip(fs.readFileSync(unitZip)).get('incorrect_units_laser.dxf').toString('utf8');
+        assert(/\$INSUNITS\r?\n\s*70\r?\n4\r?\n/.test(dxf) && /\r?\n 40\r?\n3\.4\r?\n/.test(dxf), 'corrected DXF declares mm and retains the original drill size');
+        assert(fs.readFileSync(source, 'utf8') === mislabeled, 'source declaration remains as provided');
+        await page.keyboard.press('Escape');
+        await studio.waitFor({ state: 'detached' });
+
+        await loadDrawing('open_incorrect_units.dxf', mislabeled);
+        assert((await ctx.getActiveDoc(page)).settings.unsupportedSourceUnitsCode === 10, 'open drawing retains the original declaration');
+        await openStudioViaRibbon();
+        await page.locator('[data-testid="bfs-preview-error"]').filter({ hasText: 'yards' }).waitFor();
+        await page.locator('.bfs-overrides').getByText('Exceptions for this file').click();
+        await correction.check();
+        await page.locator('[data-testid="bfs-warnings"]').filter({ hasText: 'Unit declaration corrected to millimetres' }).waitFor();
+        await capture('corrected-units');
+        await page.locator('[data-testid="bfs-apply-drawing"]').click();
+        await studio.waitFor({ state: 'detached' });
+        const corrected = await ctx.getActiveDoc(page);
+        assert(corrected.settings.units === 'mm' && corrected.settings.unsupportedSourceUnitsCode === undefined, 'Apply stores the explicit unit correction');
+        await page.keyboard.press('Control+z');
+        await page.waitForFunction(
+          () => JSON.parse(window.__DESK2D_TEST__.serializeActiveProject()).document.settings.unsupportedSourceUnitsCode === 10,
+          null,
+          { timeout: 5000 },
+        );
+        await page.keyboard.press('Control+y');
+        await page.waitForFunction(
+          () => JSON.parse(window.__DESK2D_TEST__.serializeActiveProject()).document.settings.unsupportedSourceUnitsCode === undefined,
+          null,
+          { timeout: 5000 },
+        );
+        return 'Unsupported units blocked Save and Apply until explicit correction; coordinates unchanged and Undo/Redo restore both declarations';
       });
 
       ctx.assert(guards.telemetry.pageErrors.length === 0 && guards.telemetry.consoleErrors.length === 0, `Console/page errors: ${JSON.stringify(guards.telemetry).slice(0, 400)}`);

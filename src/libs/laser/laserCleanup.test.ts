@@ -1732,15 +1732,65 @@ describe('council round 9 regressions', () => {
     expect(res.kept).toHaveLength(1);
   });
 
-  it('Keep on the insert layer protects block contents from the geometry / linetype passes', () => {
+  it('Keep on the insert layer protects the part while still removing centre and dashed marks', () => {
     const dxf = buildDxf({
-      blocks: [{ name: 'P', entities: [rect(0, 0, 80, 80, 'DETAIL'), { t: 'CIRCLE', layer: 'DETAIL', c: [40, 40], r: 10, lt: 'DASHED' }] }],
+      blocks: [{ name: 'P', entities: [
+        rect(0, 0, 80, 80, 'DETAIL'),
+        { t: 'CIRCLE', layer: 'DETAIL', c: [40, 40], r: 10, ltype: 'DASHED' },
+        { t: 'LINE', layer: '0', a: [20, 40], b: [60, 40], ltype: 'CENTER' },
+      ] }],
       entities: [{ t: 'INSERT', name: 'P', layer: 'KEEPME', p: [0, 0] }],
     });
-    const base0 = clean(dxf).res;
     const kept = clean(dxf, { ...getDefaultLaserProfile(), keepLayers: 'KEEPME' }).res;
-    expect(kept.kept.length).toBeGreaterThanOrEqual(base0.kept.length);
-    expect(circlesOf(kept.kept).length + kept.kept.filter((e) => e.type === 'arc').length).toBe(1);
+    expect(kept.kept.map((e) => e.type)).toEqual(['polyline']);
+    expect(kept.counts.construction).toBe(1);
+    expect(kept.counts.centerline).toBe(1);
+    const explicit = clean(dxf, { ...getDefaultLaserProfile(), keepLayers: 'DETAIL' }).res;
+    expect(circlesOf(explicit.kept)).toHaveLength(1);
+  });
+
+  it('nested BYBLOCK linetypes and ACI come from the reference, including its BYLAYER style', () => {
+    const dxf = buildDxf({
+      layers: [{ name: 'PARENT', color: 1, ltype: 'CENTER' }, { name: 'DETAIL', color: 3 }],
+      blocks: [
+        { name: 'INNER', entities: [
+          { t: 'LINE', layer: 'DETAIL', a: [0, 0], b: [10, 0], ltype: 'BYBLOCK', color: 0 },
+          { t: 'CIRCLE', layer: 'DETAIL', c: [40, 0], r: 5, ltype: 'CONTINUOUS', color: 0 },
+          { t: 'CIRCLE', layer: 'DETAIL', c: [60, 0], r: 5 },
+        ] },
+        { name: 'OUTER', entities: [{ t: 'INSERT', name: 'INNER', layer: 'DETAIL', p: [0, 0], ltype: 'BYBLOCK', color: 0 }] },
+      ],
+      entities: [{ t: 'INSERT', name: 'OUTER', layer: 'PARENT', p: [0, 0] }],
+    });
+    const byStyle = clean(dxf).res;
+    expect(byStyle.counts.centerline).toBe(1);
+    expect(circlesOf(byStyle.kept)).toHaveLength(2);
+    const byColor = clean(dxf, { ...getDefaultLaserProfile(), removeColors: [1] }).res;
+    expect(byColor.counts.custom).toBe(2);
+    expect(circlesOf(byColor.kept).map((e) => e.center.x)).toEqual([60]);
+  });
+
+  it('writes the actual attribute once with its placement and warns by path for a missing nested block', () => {
+    const dxf = buildDxf({
+      blocks: [
+        { name: 'LABEL', entities: [], attdefs: [{ tag: 'PART', p: [1, 2], def: 'DEFAULT' }] },
+        { name: 'OUTER', entities: [
+          rect(0, 0, 80, 80, 'CUT'),
+          { t: 'INSERT', name: 'LABEL', p: [10, 10], attribs: [{ tag: 'PART', p: [12, 14], value: 'ACTUAL' }] },
+          { t: 'INSERT', name: 'MISSING', p: [20, 20] },
+        ] },
+      ],
+      entities: [{ t: 'INSERT', name: 'OUTER', p: [100, 0] }],
+    });
+    expect(clean(dxf).res.counts.text).toBe(1);
+    const profile = getDefaultLaserProfile();
+    profile.rules.text = false;
+    const { res } = clean(dxf, profile);
+    expect(res.warnings).toEqual(expect.arrayContaining([expect.stringMatching(/OUTER → MISSING.*Cut geometry may be missing/)]));
+    const saved = parseDxf(writeLaserDxf(res, profile.output).text, 'out.dxf');
+    expect(saved.entities.filter((e) => e.type === 'text')).toEqual([
+      expect.objectContaining({ text: 'ACTUAL', position: { x: 112, y: 14 } }),
+    ]);
   });
 
   it('the units probe ignores a 999 comment outside HEADER; units provenance travels with the drawing', () => {
