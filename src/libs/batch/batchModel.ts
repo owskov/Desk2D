@@ -1,0 +1,303 @@
+/**
+ * Desk2D shared batch-file model (pure, framework-free).
+ *
+ * Used by the generic `BatchFileStudio` component (`src/components/batch/`) so every batch
+ * operation in Desk2D (DXF laser cleanup, engrave filename, …) shares one list / free-text
+ * note / before-after / Save experience. See `src/components/batch/README.md` for the API.
+ *
+ * Nothing in here touches the DOM or React — everything is unit-testable in Vitest.
+ */
+
+export type BatchItemStatus = 'queued' | 'processing' | 'ready' | 'warning' | 'error';
+
+/** Where an item comes from: a file the user added, or host-provided data (e.g. the open drawing). */
+export type BatchSource =
+  | { kind: 'file'; file: Blob & { name: string }; relPath?: string }
+  | { kind: 'custom'; label: string; data: unknown };
+
+/** Per-item override of one operation rule: `undefined` = follow the global profile. */
+export type BatchOverrides = Record<string, boolean>;
+
+export interface BatchItem<R = unknown> {
+  id: string;
+  fileName: string;
+  /** Folder-relative path when added from a folder picker (display only). */
+  relPath?: string;
+  sizeBytes?: number;
+  source: BatchSource;
+  status: BatchItemStatus;
+  result?: R;
+  warnings: string[];
+  error?: string;
+  /** Free-text note column (included in the report). */
+  note: string;
+  /** Per-file rule overrides (rule id → forced on/off). */
+  overrides: BatchOverrides;
+  /** Included when saving (user can untick individual files). */
+  include: boolean;
+  /** The user has looked at this item's preview. */
+  reviewed: boolean;
+  /** Set after a successful Save. */
+  savedAs?: string;
+}
+
+export type BatchStatusFilter = 'all' | 'warnings' | 'errors' | 'unreviewed' | 'excluded' | 'noted';
+
+let idSeq = 0;
+export function nextBatchItemId(prefix = 'bi'): string {
+  idSeq += 1;
+  return `${prefix}_${Date.now().toString(36)}_${idSeq}`;
+}
+
+/** Stable identity used to ignore the same file being added twice. */
+export function batchSourceKey(source: BatchSource): string {
+  if (source.kind === 'custom') return `custom:${source.label}`;
+  const f = source.file as Blob & { name: string; lastModified?: number };
+  return `file:${source.relPath ?? f.name}:${f.size}:${f.lastModified ?? 0}`;
+}
+
+export function createBatchItem<R = unknown>(source: BatchSource): BatchItem<R> {
+  const fileName = source.kind === 'file' ? source.file.name : source.label;
+  return {
+    id: nextBatchItemId(),
+    fileName,
+    relPath: source.kind === 'file' ? source.relPath : undefined,
+    sizeBytes: source.kind === 'file' ? source.file.size : undefined,
+    source,
+    status: 'queued',
+    warnings: [],
+    note: '',
+    overrides: {},
+    include: true,
+    reviewed: false,
+  };
+}
+
+/**
+ * Append new sources to an item list, skipping duplicates (same name/size/date) and files whose
+ * name does not match `accept` (comma-separated extension list like `.dxf,.dwg`).
+ */
+export function appendBatchSources<R>(
+  items: readonly BatchItem<R>[],
+  sources: readonly BatchSource[],
+  accept?: string,
+): { items: BatchItem<R>[]; added: BatchItem<R>[]; skippedDuplicate: string[]; skippedUnsupported: string[] } {
+  const known = new Set(items.map((it) => batchSourceKey(it.source)));
+  const exts = (accept ?? '')
+    .split(',')
+    .map((s) => s.trim().toLowerCase())
+    .filter((s) => s.startsWith('.'));
+  const added: BatchItem<R>[] = [];
+  const skippedDuplicate: string[] = [];
+  const skippedUnsupported: string[] = [];
+  for (const src of sources) {
+    const name = src.kind === 'file' ? src.file.name : src.label;
+    if (src.kind === 'file' && exts.length > 0 && !exts.some((e) => name.toLowerCase().endsWith(e))) {
+      skippedUnsupported.push(name);
+      continue;
+    }
+    const key = batchSourceKey(src);
+    if (known.has(key)) {
+      skippedDuplicate.push(name);
+      continue;
+    }
+    known.add(key);
+    added.push(createBatchItem<R>(src));
+  }
+  return { items: [...items, ...added], added, skippedDuplicate, skippedUnsupported };
+}
+
+export function batchItemMatchesFilter<R>(item: BatchItem<R>, filter: BatchStatusFilter, search: string): boolean {
+  switch (filter) {
+    case 'warnings':
+      if (item.status !== 'warning' && item.warnings.length === 0) return false;
+      break;
+    case 'errors':
+      if (item.status !== 'error') return false;
+      break;
+    case 'unreviewed':
+      if (item.reviewed) return false;
+      break;
+    case 'excluded':
+      if (item.include) return false;
+      break;
+    case 'noted':
+      if (!item.note.trim()) return false;
+      break;
+    default:
+      break;
+  }
+  const q = search.trim().toLowerCase();
+  if (!q) return true;
+  return (
+    item.fileName.toLowerCase().includes(q) ||
+    (item.relPath ?? '').toLowerCase().includes(q) ||
+    item.note.toLowerCase().includes(q) ||
+    item.warnings.some((w) => w.toLowerCase().includes(q)) ||
+    (item.error ?? '').toLowerCase().includes(q)
+  );
+}
+
+export type BatchSortValue = string | number | null | undefined;
+
+/** Natural, locale-aware compare (so `part2.dxf` sorts before `part10.dxf`). */
+export function compareBatchValues(a: BatchSortValue, b: BatchSortValue): number {
+  const aNil = a === null || a === undefined || a === '';
+  const bNil = b === null || b === undefined || b === '';
+  if (aNil && bNil) return 0;
+  if (aNil) return 1;
+  if (bNil) return -1;
+  if (typeof a === 'number' && typeof b === 'number') return a - b;
+  return String(a).localeCompare(String(b), undefined, { numeric: true, sensitivity: 'base' });
+}
+
+export function sortBatchItems<R>(
+  items: readonly BatchItem<R>[],
+  getValue: (item: BatchItem<R>) => BatchSortValue,
+  dir: 'asc' | 'desc',
+): BatchItem<R>[] {
+  const indexed = items.map((it, i) => ({ it, i }));
+  indexed.sort((x, y) => {
+    const c = compareBatchValues(getValue(x.it), getValue(y.it));
+    if (c !== 0) return dir === 'asc' ? c : -c;
+    return x.i - y.i;
+  });
+  return indexed.map((x) => x.it);
+}
+
+/** Keyboard navigation helper for ArrowUp/Down, PageUp/Down, Home/End. */
+export function nextBatchIndex(current: number, length: number, key: string, pageSize = 10): number {
+  if (length <= 0) return -1;
+  const cur = current < 0 ? -1 : Math.min(current, length - 1);
+  switch (key) {
+    case 'ArrowDown':
+      return Math.min(length - 1, cur + 1);
+    case 'ArrowUp':
+      return Math.max(0, cur < 0 ? 0 : cur - 1);
+    case 'PageDown':
+      return Math.min(length - 1, Math.max(0, cur) + pageSize);
+    case 'PageUp':
+      return Math.max(0, cur - pageSize);
+    case 'Home':
+      return 0;
+    case 'End':
+      return length - 1;
+    default:
+      return cur;
+  }
+}
+
+const INVALID_FILE_CHARS = /[<>:"/\\|?*\u0000-\u001f]/g;
+
+export function sanitizeBatchFileName(name: string): string {
+  const cleaned = name.replace(INVALID_FILE_CHARS, '_').replace(/\s+$/g, '').replace(/^\.+/, '');
+  return cleaned || 'file';
+}
+
+export interface BatchOutputNaming {
+  /** `suffix`: `part.dxf` → `part_laser.dxf`; `same`: keep the original file name. */
+  mode: 'suffix' | 'same';
+  suffix: string;
+  /** Output extension including the dot, e.g. `.dxf`. Defaults to the input extension. */
+  ext?: string;
+}
+
+export function buildBatchOutputFileName(inputName: string, naming: BatchOutputNaming): string {
+  const base = inputName.replace(/^.*[\\/]/, '');
+  const dot = base.lastIndexOf('.');
+  const stem = dot > 0 ? base.slice(0, dot) : base;
+  const inExt = dot > 0 ? base.slice(dot) : '';
+  const ext = naming.ext ?? inExt;
+  const suffix = naming.mode === 'suffix' ? sanitizeBatchFileName(naming.suffix || '_clean') : '';
+  return sanitizeBatchFileName(`${stem}${suffix}${ext}`);
+}
+
+/** Make every output name unique (case-insensitive, Windows-safe) by appending ` (2)`, ` (3)`, … */
+export function uniquifyBatchFileNames(names: readonly string[]): string[] {
+  const used = new Set<string>();
+  return names.map((name) => {
+    let candidate = name;
+    const dot = name.lastIndexOf('.');
+    const stem = dot > 0 ? name.slice(0, dot) : name;
+    const ext = dot > 0 ? name.slice(dot) : '';
+    let n = 2;
+    while (used.has(candidate.toLowerCase())) {
+      candidate = `${stem} (${n})${ext}`;
+      n += 1;
+    }
+    used.add(candidate.toLowerCase());
+    return candidate;
+  });
+}
+
+export interface BatchSummary {
+  total: number;
+  ready: number;
+  warning: number;
+  error: number;
+  pending: number;
+  included: number;
+  reviewed: number;
+  saveable: number;
+}
+
+export function summarizeBatch<R>(items: readonly BatchItem<R>[]): BatchSummary {
+  const s: BatchSummary = { total: items.length, ready: 0, warning: 0, error: 0, pending: 0, included: 0, reviewed: 0, saveable: 0 };
+  for (const it of items) {
+    if (it.status === 'ready') s.ready += 1;
+    else if (it.status === 'warning') s.warning += 1;
+    else if (it.status === 'error') s.error += 1;
+    else s.pending += 1;
+    if (it.include) s.included += 1;
+    if (it.reviewed) s.reviewed += 1;
+    if (it.include && (it.status === 'ready' || it.status === 'warning')) s.saveable += 1;
+  }
+  return s;
+}
+
+function csvCell(v: unknown): string {
+  const s = v === null || v === undefined ? '' : String(v);
+  // Neutralise spreadsheet formula injection from file names / notes.
+  const safe = /^[=+\-@\t\r]/.test(s) ? `'${s}` : s;
+  return /[",\r\n;]/.test(safe) ? `"${safe.replace(/"/g, '""')}"` : safe;
+}
+
+/** RFC 4180 CSV with a header row built from the union of row keys (first-seen order). */
+export function buildBatchCsv(rows: readonly Record<string, unknown>[]): string {
+  const headers: string[] = [];
+  const seen = new Set<string>();
+  for (const r of rows) {
+    for (const k of Object.keys(r)) {
+      if (!seen.has(k)) {
+        seen.add(k);
+        headers.push(k);
+      }
+    }
+  }
+  const lines = [headers.map(csvCell).join(',')];
+  for (const r of rows) lines.push(headers.map((h) => csvCell(r[h])).join(','));
+  return lines.join('\r\n') + '\r\n';
+}
+
+/** Generic report columns every batch report starts with. */
+export function baseBatchReportRow<R>(item: BatchItem<R>): Record<string, string | number> {
+  return {
+    file: item.relPath ?? item.fileName,
+    status: item.status,
+    included: item.include ? 'yes' : 'no',
+    savedAs: item.savedAs ?? '',
+    warnings: item.warnings.join(' | '),
+    error: item.error ?? '',
+    note: item.note,
+    overrides: Object.entries(item.overrides)
+      .map(([k, v]) => `${k}=${v ? 'on' : 'off'}`)
+      .join(' '),
+  };
+}
+
+export function formatBatchBytes(n: number | undefined): string {
+  if (n === undefined || !Number.isFinite(n)) return '';
+  if (n < 1024) return `${n} B`;
+  if (n < 1024 * 1024) return `${(n / 1024).toFixed(1)} kB`;
+  return `${(n / (1024 * 1024)).toFixed(1)} MB`;
+}
