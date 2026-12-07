@@ -98,6 +98,8 @@ const BLOCKED_STATUSES: ReadonlySet<EngravePlan['status']> = new Set(['empty', '
 const MANUAL_KEY = '_manual';
 /** Internal per-file field: the user confirmed saving a file whose reader skipped objects. */
 const LOSSY_OK_KEY = '_lossyOk';
+/** Row confirmation: the closed shapes on the engraving layer are marks / old engraving, not cuts. */
+const MARKS_OK_KEY = '_marksOk';
 /** Internal per-file field bumped to re-plan the open-drawing row when the live drawing changed. */
 const REV_KEY = '_rev';
 
@@ -126,7 +128,7 @@ function readManual(item: BatchItem<EngraveResult>): ManualField | null {
 }
 function manualField(m: ManualField): Record<string, string> {
   const r4 = (v: number) => Number(v.toPrecision(12)); // exact enough that a spot checked on canvas re-checks the same
-  return { [MANUAL_KEY]: JSON.stringify({ x: r4(m.x), y: r4(m.y), r: m.r, ...(m.h ? { h: Number(m.h.toPrecision(6)) } : {}) }) };
+  return { [MANUAL_KEY]: JSON.stringify({ x: r4(m.x), y: r4(m.y), r: m.r, ...(m.h ? { h: r4(m.h) } : {}) }) };
 }
 
 // ───────────────────────────── preview geometry (cached per document) ─────────────────────────────
@@ -141,8 +143,9 @@ interface DocShape {
 const shapeCache = new WeakMap<CadDocument, Map<string, DocShape>>();
 
 /** Outline of the drawing; `hideIds` = old engraving that the "After" view replaces. Cached per doc + hidden set. */
-function docShape(doc: CadDocument, hideIds: readonly string[]): DocShape {
-  const key = hideIds.length ? [...hideIds].sort().join('|') : '';
+function docShape(doc: CadDocument, hideIds: readonly string[], onlyIds?: readonly string[]): DocShape {
+  const key = onlyIds ? `only:${[...onlyIds].sort().join('|')}` : hideIds.length ? [...hideIds].sort().join('|') : '';
+  const only = onlyIds ? new Set(onlyIds) : null;
   let perDoc = shapeCache.get(doc);
   if (!perDoc) {
     perDoc = new Map();
@@ -167,7 +170,7 @@ function docShape(doc: CadDocument, hideIds: readonly string[]): DocShape {
     }
   };
   for (const e of doc.entities) {
-    if (hide.has(e.id) || !isEntityVisible(e, doc)) continue;
+    if (hide.has(e.id) || (only && !only.has(e.id)) || !isEntityVisible(e, doc)) continue;
     if (e.type === 'text' || e.type === 'mtext') {
       // Existing (e.g. earlier engraved) text has no curve primitives: draw it with the stroke font so Before/After show it.
       for (const st of textEntityStrokes(e, doc)) add(st);
@@ -292,6 +295,9 @@ const EngravePreview: React.FC<{
     >
       <g transform="scale(1,-1)">
         <path d={shape.d} fill="none" stroke="var(--text-main, #e6edf3)" strokeWidth={sw} opacity={side === 'after' ? 0.75 : 1} />
+        {side === 'before' && plan.conflictIds.length > 0 && (
+          <path d={docShape(doc, [], plan.conflictIds).d} fill="none" stroke="#ef4444" strokeWidth={sw * 2.2} data-testid="eng-preview-conflict" />
+        )}
         {side === 'after' && plan.strokes.length > 0 && (
           <>
             <polygon points={boxPts} fill="none" stroke={plan.fits ? '#22c55e' : '#ef4444'} strokeWidth={sw * 0.8} strokeDasharray={`${sw * 4} ${sw * 3}`} />
@@ -390,7 +396,7 @@ export function EngraveDialog(props: EngraveDialogProps): React.ReactElement {
         case 'template-error':
           return 'template error — fix the template or type the text';
         case 'layer-conflict':
-          return `cut contour is on layer ${profile.layer} — pick another engraving layer`;
+          return `closed shapes on layer ${profile.layer} could be cuts — confirm they are marks in the details, or pick another engraving layer`;
         default:
           return 'text does not fit — move or shorten it';
       }
@@ -406,9 +412,21 @@ export function EngraveDialog(props: EngraveDialogProps): React.ReactElement {
       subTextOverride: item.fields?.sub,
       manual: m ? { center: { x: m.x, y: m.y }, rotationDeg: m.r, height: m.h } : undefined,
       entityIds: data?.entityIds,
+      marksOk: Boolean(item.fields?.[MARKS_OK_KEY]),
+      ownIds: data ? liveOwnIds() : undefined,
     };
   };
 
+  /**
+   * Engraving this studio added to the open drawing (Apply / Place on Canvas). With Replace off it is not an
+   * obstacle for the row's own re-check, so the row stays green instead of turning red on its own text.
+   */
+  const ownIdsRef = useRef<Set<string>>(new Set());
+  const awaitingApplyRef = useRef(false);
+  const liveOwnIds = (): string[] => {
+    const live = new Set(liveDocRef.current.entities.map((e) => e.id));
+    return [...ownIdsRef.current].filter((id) => live.has(id)); // Undo drops them again
+  };
   // The open-drawing row follows the live drawing (after Apply / Place on Canvas) while its tab is active.
   const liveDocRef = useRef(props.doc);
   liveDocRef.current = props.doc;
@@ -429,6 +447,14 @@ export function EngraveDialog(props: EngraveDialogProps): React.ReactElement {
     lastDocRef.current = props.doc;
     const patch: Record<string, string> = { [REV_KEY]: String(++revRef.current) };
     const placing = awaitingPlaceRef.current;
+    if (placing || awaitingApplyRef.current) {
+      const before = new Set(prev.entities.map((e) => e.id));
+      const added = props.doc.entities.filter((e) => !before.has(e.id) && e.layer.toUpperCase() === profile.layer.toUpperCase());
+      if (added.length > 0) {
+        awaitingApplyRef.current = false;
+        for (const e of added) ownIdsRef.current.add(e.id);
+      }
+    }
     if (placing) {
       const before = new Set(prev.entities.map((e) => e.id));
       const added = props.doc.entities.filter((e) => !before.has(e.id) && e.layer.toUpperCase() === profile.layer.toUpperCase());
@@ -803,6 +829,28 @@ export function EngraveDialog(props: EngraveDialogProps): React.ReactElement {
               draws it with another font can come out wider; choose Output “Exploded lines” for exact geometry.
             </div>
           )}
+          {(p.status === 'layer-conflict' || item.fields?.[MARKS_OK_KEY]) && p.conflictIds.length > 0 && (
+            <div className={p.status === 'layer-conflict' ? 'bfs-err-text' : 'bfs-dim'} data-testid="eng-marks">
+              {p.status === 'layer-conflict'
+                ? `${p.conflictIds.length} closed shape(s) on layer ${profile.layer} (red in Before). `
+                : `✓ ${p.conflictIds.length} closed shape(s) on layer ${profile.layer} kept as marks. `}
+              {item.fields?.[MARKS_OK_KEY] ? (
+                <button type="button" className="mini-btn" data-testid="eng-marks-undo" onClick={() => api.setFields({ [MARKS_OK_KEY]: '' })}>
+                  Undo confirmation
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  className="mini-btn"
+                  data-testid="eng-marks-ok"
+                  title="Only if they are marking dots, logos or old engraving — cut contours must not share the engraving layer."
+                  onClick={() => api.setFields({ [MARKS_OK_KEY]: '1' })}
+                >
+                  These are marks, not cuts — keep them and engrave
+                </button>
+              )}
+            </div>
+          )}
           {!isDrawing && blockReason(item) && (
             <div className="bfs-err-text" data-testid="eng-blocked">
               Not included in Save until fixed: {blockReason(item)}.
@@ -816,6 +864,12 @@ export function EngraveDialog(props: EngraveDialogProps): React.ReactElement {
           {isDrawing && (
             <div className="bfs-dim" data-testid="eng-inplace-note">
               Open drawing: changed in place with “Apply to Drawing” or “Place on Canvas” (one Undo step) — not part of the batch Save.
+            </div>
+          )}
+          {isDrawing && !profile.replaceExisting && liveOwnIds().length > 0 && (
+            <div className="bfs-dim" data-testid="eng-done">
+              ✓ Engraved in this drawing (Ctrl+Z undoes it). To move it, turn on “Replace old engraving” and place it again — with Replace off
+              another Apply would add a second copy.
             </div>
           )}
           {isDrawing && existing > 0 && (
@@ -892,6 +946,7 @@ export function EngraveDialog(props: EngraveDialogProps): React.ReactElement {
                   props.drawingActive === false ||
                   p.status === 'empty' ||
                   p.status === 'layer-conflict' ||
+                  (!profile.replaceExisting && liveOwnIds().length > 0) ||
                   p.status === 'unsupported' ||
                   p.status === 'template-error'
                 }
@@ -908,6 +963,8 @@ export function EngraveDialog(props: EngraveDialogProps): React.ReactElement {
                       entityIds: item.source.kind === 'custom' ? (item.source.data as DrawingSourceData).entityIds : undefined,
                       height: p.height,
                       rotationDeg: p.rotationDeg,
+                      marksOk: Boolean(item.fields?.[MARKS_OK_KEY]),
+                      ownIds: liveOwnIds(),
                     },
                     api.itemCount > 1,
                   );
@@ -947,7 +1004,12 @@ export function EngraveDialog(props: EngraveDialogProps): React.ReactElement {
     settingsPanel,
     applyToDrawing: {
       label: 'Apply to Drawing',
-      canApply: (item) => item.source.kind === 'custom' && props.drawingActive !== false && Boolean(item.result?.plan.fits),
+      // With Replace off, a second Apply would add a duplicate engraving next to the one just made.
+      canApply: (item) =>
+        item.source.kind === 'custom' &&
+        props.drawingActive !== false &&
+        Boolean(item.result?.plan.fits) &&
+        (profile.replaceExisting || liveOwnIds().length === 0),
       apply: (item, ctx) => {
         const seq = item.result?.seq ?? 1;
         const input = inputFor(item, seq);
@@ -958,6 +1020,7 @@ export function EngraveDialog(props: EngraveDialogProps): React.ReactElement {
           drawingApiRef.current?.setFields({ [REV_KEY]: String(++revRef.current) }, { quiet: true });
           return;
         }
+        awaitingApplyRef.current = true;
         props.onApplyDoc(
           (live) => {
             const plan = planEngraving(live, input, profile, { date: sessionDate });

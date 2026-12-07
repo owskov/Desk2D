@@ -25,6 +25,10 @@ export interface EngravePlacePayload {
   height?: number;
   /** Rotation shown in the studio (degrees); the canvas ghost starts with it. */
   rotationDeg?: number;
+  /** The user confirmed the closed shapes on the engraving layer are marks, not cuts (studio row). */
+  marksOk?: boolean;
+  /** Engraving this row already added (Replace off): not an obstacle. */
+  ownIds?: string[];
 }
 
 function readPayload(state: ActiveCommandState): EngravePlacePayload | null {
@@ -39,6 +43,8 @@ function readPayload(state: ActiveCommandState): EngravePlacePayload | null {
       entityIds: Array.isArray(raw.entityIds) ? raw.entityIds.filter((x): x is string => typeof x === 'string') : undefined,
       rotationDeg: typeof raw.rotationDeg === 'number' && Number.isFinite(raw.rotationDeg) ? raw.rotationDeg : undefined,
       height: typeof raw.height === 'number' && Number.isFinite(raw.height) && raw.height > 0 ? raw.height : undefined,
+      marksOk: raw.marksOk === true,
+      ownIds: Array.isArray(raw.ownIds) ? raw.ownIds.filter((x): x is string => typeof x === 'string') : undefined,
     };
   } catch {
     return null;
@@ -74,6 +80,8 @@ function planAt(doc: CadDocument, p: EngravePlacePayload, center: Point2D, rotDe
       subTextOverride: p.subText,
       manual: { center, rotationDeg: rotDeg, height: p.height },
       entityIds: p.entityIds,
+      marksOk: p.marksOk,
+      ownIds: p.ownIds,
     },
     p.profile,
   );

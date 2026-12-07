@@ -298,6 +298,39 @@ describe('engrave placement inside the contour', () => {
     expect(Math.hypot(plan.center.x - 5, plan.center.y - 2)).toBeLessThan(2);
   });
 
+  it('names and frames the clashing shape, and a confirmed mark keeps it and engraves around it', () => {
+    const doc = plateDoc(rect(120, 60), [{ x: 60, y: 30, r: 2 }]);
+    doc.entities = doc.entities.map((e) => (e.id === 'hole0' ? { ...e, layer: 'ENGRAVE' } : e));
+    const plan = planEngraving(doc, { fileName: 'A.dxf', index: 1 }, P());
+    expect(plan.status).toBe('layer-conflict');
+    expect(plan.conflictIds).toEqual(['hole0']);
+    expect(plan.warnings.join(' ')).toMatch(/circle/);
+    const ok = planEngraving(doc, { fileName: 'A.dxf', index: 1, marksOk: true }, P({ replaceExisting: true }));
+    expect(ok.fits).toBe(true);
+    expect(ok.removeIds).not.toContain('hole0');
+    expect(ok.warnings.join(' ')).toMatch(/kept as marks/);
+    // The text keeps clear of the mark (r = 2 at 60,30).
+    for (const s of ok.strokes) for (const q of s) expect(Math.hypot(q.x - 60, q.y - 30)).toBeGreaterThan(2);
+    const out = applyEngravePlan(doc, ok, P({ replaceExisting: true })).doc;
+    expect(out.entities.some((e) => e.id === 'hole0')).toBe(true);
+  });
+
+  it('with Replace off, its own just-added engraving does not turn the row red', () => {
+    const doc = plateDoc(rect(120, 60));
+    const prof = P({ replaceExisting: false, output: 'polylines' });
+    const plan = planEngraving(doc, { fileName: 'OWN-1.dxf', index: 1 }, prof);
+    expect(plan.fits).toBe(true);
+    const out = applyEngravePlan(doc, plan, prof).doc;
+    const before = new Set(doc.entities.map((e) => e.id));
+    const own = out.entities.filter((e) => !before.has(e.id)).map((e) => e.id);
+    expect(own.length).toBeGreaterThan(0);
+    const again = planEngraving(out, { fileName: 'OWN-1.dxf', index: 1, manual: { center: plan.center, rotationDeg: plan.rotationDeg }, ownIds: own }, prof);
+    expect(again.fits).toBe(true);
+    expect(again.status).not.toBe('layer-conflict');
+    const asObstacle = planEngraving(out, { fileName: 'OWN-1.dxf', index: 1, manual: { center: plan.center, rotationDeg: plan.rotationDeg } }, prof);
+    expect(asObstacle.fits).toBe(false);
+  });
+
   it('blocks (and never deletes) a cut hole that sits on the engraving layer', () => {
     const doc = plateDoc(rect(120, 60), [{ x: 60, y: 30, r: 8 }]);
     doc.entities = doc.entities.map((e) => (e.id === 'hole0' ? { ...e, layer: 'ENGRAVE' } : e));

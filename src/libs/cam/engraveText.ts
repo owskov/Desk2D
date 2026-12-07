@@ -518,6 +518,13 @@ export interface EngraveFileInput {
    * to). Holes and other geometry of the drawing are still respected as obstacles.
    */
   entityIds?: readonly string[];
+  /**
+   * The user confirmed that the closed shapes on the engraving layer (marking dots, logos, closed glyphs) are
+   * not cut geometry: keep them (the text avoids them) and engrave instead of blocking with a layer clash.
+   */
+  marksOk?: boolean;
+  /** Engraving just added to this drawing by this row (Replace off): not an obstacle for the row's own re-check. */
+  ownIds?: readonly string[];
 }
 
 export interface EngravePlan {
@@ -549,6 +556,8 @@ export interface EngravePlan {
   subAnchor: Point2D | null;
   /** Old engraving inside this part that `applyEngravePlan` removes (replace mode). */
   removeIds: string[];
+  /** Closed shapes on the engraving layer that cause (or, when confirmed, would cause) a layer clash. */
+  conflictIds: string[];
 }
 
 export interface EngravePlanOptions {
@@ -570,6 +579,9 @@ interface Region {
   keptLookalikes: number;
   /** Large closed rings (in `holes`) that may be a cut-out or only a reference frame. */
   ambiguous: Array<{ ring: Point2D[]; layer: string }>;
+  /** Closed shapes on the engraving layer (or inside blocks) and a short description of each kind. */
+  conflictIds: string[];
+  conflictKinds: string[];
 }
 
 const ENGRAVE_STYLE_PREFIX = 'ENGRAVE_';
@@ -1019,10 +1031,12 @@ function buildRegion(
   profile: EngraveProfile,
   entityIds?: readonly string[],
   atPoint?: Point2D,
+  opts: { marksOk?: boolean; ownIds?: ReadonlySet<string> } = {},
 ): Region {
   const only = entityIds && entityIds.length > 0 ? new Set(entityIds) : null;
-  // Hidden / frozen layers are neither cut nor obstacles.
-  const visible = doc.entities.filter((e) => isEntityVisible(e, doc));
+  // Hidden / frozen layers are neither cut nor obstacles; neither is this row's own just-added engraving.
+  const own = opts.ownIds;
+  const visible = doc.entities.filter((e) => isEntityVisible(e, doc) && !(own && own.has(e.id)));
   const engr = visible.filter((e) => isEngraveEntity(e, profile.layer));
   const cutting = visible.filter((e) => !isEngraveEntity(e, profile.layer));
 
@@ -1091,17 +1105,39 @@ function buildRegion(
     }
     return loops;
   };
+  const conflictIds = new Set<string>();
+  const conflictKinds = new Set<string>();
   for (const e of visible) {
     if (e.type !== 'insert' || isEngraveEntity(e, profile.layer)) continue;
     // Any insert in the drawing (its bbox centre can lie outside a concave part, so no position filter).
-    if (blockHasEngraveCut((e as { blockName: string }).blockName, 0)) layerConflict = true;
+    const bn = (e as { blockName: string }).blockName;
+    if (blockHasEngraveCut(bn, 0)) {
+      conflictIds.add(e.id);
+      conflictKinds.add(`shape inside block ${bn}`);
+    }
   }
   if (engr.some((e) => !replaceable.has(e.id))) {
     const engrIds = new Set(engr.map((e) => e.id));
     for (const p of safeParts(doc, visible.map((e) => e.id), false)) {
-      if (p.sourceEntityIds.some((id) => engrIds.has(id) && !replaceable.has(id))) layerConflict = true;
+      for (const id of p.sourceEntityIds) {
+        if (!engrIds.has(id) || replaceable.has(id)) continue;
+        conflictIds.add(id);
+        const e = engr.find((x) => x.id === id);
+        const v = e?.type === 'polyline' ? (e as PolylineEntity).vertices : null;
+        conflictKinds.add(
+          e?.type === 'circle'
+            ? 'circle (e.g. a marking dot)'
+            : e?.type === 'insert'
+              ? 'block'
+              : v && !(e as PolylineEntity).closed && isFontGlyphStroke(v)
+                ? 'closed letter shape (e.g. old exploded "O")'
+                : `closed ${e?.type ?? 'shape'}`,
+        );
+      }
     }
   }
+  // Confirmed marks stay (as obstacles) and no longer block.
+  if (conflictIds.size > 0 && !opts.marksOk) layerConflict = true;
 
   const segs: Seg[] = [];
   let minX = Infinity;
@@ -1240,6 +1276,8 @@ function buildRegion(
     layerConflict,
     keptLookalikes,
     ambiguous,
+    conflictIds: [...conflictIds],
+    conflictKinds: [...conflictKinds],
   };
 }
 
@@ -1501,7 +1539,11 @@ export function planEngraving(
   // The result turns the engraving layer on: plan against what will be visible in the saved file.
   doc = engraveViewDoc(doc, profile.layer);
 
-  const region = buildRegion(doc, profile, input.entityIds, input.manual?.center);
+  const region = buildRegion(doc, profile, input.entityIds, input.manual?.center, {
+    marksOk: input.marksOk,
+    // Only with Replace off: with Replace on, the row's own earlier engraving is replaced like any old one.
+    ownIds: !profile.replaceExisting && input.ownIds?.length ? new Set(input.ownIds) : undefined,
+  });
   const prefH = mmToDocUnits(doc, profile.textHeightMm);
   const minH = Math.min(prefH, mmToDocUnits(doc, profile.minTextHeightMm));
   const margin = mmToDocUnits(doc, profile.marginMm);
@@ -1527,6 +1569,7 @@ export function planEngraving(
     mainAnchor: pt(0, 0),
     subAnchor: null,
     removeIds: [],
+    conflictIds: region.conflictIds,
   });
 
   if (!text && !subText) {
@@ -1535,10 +1578,14 @@ export function planEngraving(
     return blank('empty');
   }
   if (region.layerConflict) {
+    const n = region.conflictIds.length;
     warnings.push(
-      `The part's cut contour is on layer "${profile.layer}" — engraving there would be cut too. Pick another engraving layer (e.g. ENGRAVE) in the settings. A closed shape that is only old engraving (e.g. a lone exploded "O") is never removed automatically — delete it by hand.`,
+      `${n} closed shape(s) on layer "${profile.layer}" (${region.conflictKinds.join(', ')}) — Desk2D cannot tell if they are cut geometry, and the engraving would share their layer. They are framed in red in Before. If they are marks or old engraving, confirm “Keep them and engrave”; if they are cuts, pick another engraving layer.`,
     );
     return blank('layer-conflict');
+  }
+  if (input.marksOk && region.conflictIds.length > 0) {
+    warnings.push(`${region.conflictIds.length} closed shape(s) on layer "${profile.layer}" kept as marks (confirmed) — the text keeps clear of them.`);
   }
   if (region.keptLookalikes > 0) {
     warnings.push(
@@ -1590,6 +1637,7 @@ export function planEngraving(
       mainAnchor: tf(layout.mainAnchor),
       subAnchor: layout.subAnchor ? tf(layout.subAnchor) : null,
       removeIds: region.removeIds,
+      conflictIds: region.conflictIds,
     };
   };
 
