@@ -368,8 +368,10 @@ html, body, #root {
   background: var(--bg-panel);
   overflow-x: auto;
   overflow-y: hidden;
-  height: 86px;
+  /* Grows by the scrollbar on wide tabs, so a horizontal scrollbar never covers the group titles. */
+  height: auto;
   min-height: 86px;
+  scrollbar-width: thin;
 }
 
 .ribbon-group {

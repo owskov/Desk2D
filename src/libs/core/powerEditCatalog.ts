@@ -117,7 +117,19 @@ export function getPowerEditTool(cmd: string): PowerEditTool | undefined {
   return BY_CMD.get(cmd.toUpperCase());
 }
 
-/** Ribbon tooltip: full name, when to use it, and the exact command to type (no cryptic aliases). */
-export function formatPowerEditTooltip(tool: PowerEditTool): string {
-  return `${tool.label} — ${tool.when} (Type ${tool.cmd})`;
+/**
+ * Ribbon tooltip: full name and when to use it. With command-learning hints on (the default) it adds the
+ * command to type plus the user's own alias(es) for it — never the cryptic built-in short aliases.
+ */
+export function formatPowerEditTooltip(
+  tool: Pick<PowerEditTool, 'label' | 'cmd' | 'when'>,
+  hintsEnabled = true,
+  customAliases?: Readonly<Record<string, string>>,
+): string {
+  const base = `${tool.label} — ${tool.when}`;
+  if (!hintsEnabled) return base;
+  const mine = Object.entries(customAliases ?? {})
+    .filter(([alias, target]) => target.trim().toUpperCase() === tool.cmd && alias.toUpperCase() !== tool.cmd)
+    .map(([alias]) => alias.toUpperCase());
+  return `${base} (Type ${tool.cmd}${mine.length ? ` or ${mine.join(' / ')}` : ''})`;
 }

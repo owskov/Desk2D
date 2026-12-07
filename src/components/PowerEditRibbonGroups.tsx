@@ -1,7 +1,7 @@
 import React from 'react';
-import { POWER_EDIT_RIBBON_GROUPS, formatPowerEditTooltip } from '@core/index';
+import { POWER_EDIT_RIBBON_GROUPS } from '@core/index';
 
-type RibbonButton = React.ComponentType<{ cmd: string; label: string; icon?: string; title?: string }>;
+type RibbonButton = React.ComponentType<{ cmd: string; label: string; icon?: string; describe?: string }>;
 
 /**
  * Tools tab › Power Edit groups (preview group `power_edit_tools`). Rendered from `POWER_EDIT_RIBBON_GROUPS`
@@ -16,7 +16,7 @@ export const PowerEditRibbonGroups: React.FC<{ Btn: RibbonButton }> = ({ Btn }) 
           {group.columns.map((col, i) => (
             <div className="ribbon-col" key={i}>
               {col.map((tool) => (
-                <Btn key={tool.cmd} cmd={tool.cmd} label={tool.label} icon={tool.icon} title={formatPowerEditTooltip(tool)} />
+                <Btn key={tool.cmd} cmd={tool.cmd} label={tool.label} icon={tool.icon} describe={tool.when} />
               ))}
             </div>
           ))}

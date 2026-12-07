@@ -41,6 +41,8 @@ export function flattenDocument2D(doc: CadDocument): CadDocument {
     }
   };
   for (const e of clone.entities) sanitize(e);
+  // Block definitions are part of the drawing too: an insert of a block with Z would otherwise stay 3D.
+  for (const b of Object.values(clone.blocks ?? {})) sanitize(b.entities);
   return clone;
 }
 export function copyNestedBlockEntity(parent: InsertEntity | XrefEntity, childId: string, doc: CadDocument): CadEntity | null { const block=parent.type==='insert'?doc.blocks[parent.blockName]:undefined, children=parent.type==='insert'?block?.entities:parent.entities, child=children?.find(e=>e.id===childId); if(!child) return null; const m=matBlockTransform(parent.position,parent.rotation,parent.scaleX,parent.scaleY,block?.basePoint ?? {x:0,y:0}); return {...transformEntityByMatrix(child,m),id:createId()}; }

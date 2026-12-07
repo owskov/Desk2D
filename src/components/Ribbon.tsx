@@ -7,6 +7,7 @@ import {
   DrawingSettings,
   FeatureGroupId,
   formatRibbonButtonTitle,
+  formatPowerEditTooltip,
   getVisibleRibbonTabs,
   isFeatureEnabled,
   RibbonTabId,
@@ -121,9 +122,11 @@ const ToolBtn: React.FC<{
   large?: boolean;
   onClick?: () => void;
   title?: string;
+  /** Plain-language "when to use" text; the tooltip then follows the learning-hint setting and custom aliases. */
+  describe?: string;
   hintCmd?: string | null;
   suppressHintOnClick?: boolean;
-}> = React.memo(({ cmd, label, icon, large, onClick, title, hintCmd, suppressHintOnClick }) => {
+}> = React.memo(({ cmd, label, icon, large, onClick, title, describe, hintCmd, suppressHintOnClick }) => {
   const { activeCommand, uiLang, customAliases, lispCommands, onRunCommand } = useContext(RibbonToolContext);
   const learningEnabled = useCommandLearningEnabled();
   const effectiveHintCmd = hintCmd === undefined ? cmd : hintCmd;
@@ -135,15 +138,9 @@ const ToolBtn: React.FC<{
       : highlight === 'preview'
         ? 'cli-hint-match'
         : '';
-  const computedTitle = formatRibbonButtonTitle(
-    label,
-    effectiveHintCmd,
-    uiLang,
-    customAliases,
-    title,
-    learningEnabled,
-    lispCommands,
-  );
+  const computedTitle = describe
+    ? formatPowerEditTooltip({ label, cmd, when: describe }, learningEnabled, customAliases)
+    : formatRibbonButtonTitle(label, effectiveHintCmd, uiLang, customAliases, title, learningEnabled, lispCommands);
   return (
     <button
       type="button"

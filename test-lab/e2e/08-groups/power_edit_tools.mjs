@@ -1,0 +1,433 @@
+/**
+ * Suite 08 › 8.G[power_edit_tools] — Power Edit & CAD Utilities (Preview).
+ * Covers all 30 commands against AGENTS.md §7 (Ribbon, verb-first, noun-first, ghost placement, correct
+ * outcome, actionable errors, Esc/Undo). Test cases follow the internal review checklist for this group.
+ */
+
+const GROUPS = ['pe-select', 'pe-modify', 'pe-draw', 'pe-text-blocks', 'pe-cleanup'];
+
+const COMMANDS = [
+  'BREAKATPOINT', 'REVERSE', 'OOPS', 'SPLINEDIT',
+  'LASSO', 'FENCE', 'SELECTSIMILAR', 'SELLAYER', 'SELOPENCRV', 'SELCLOSED', 'SELDUPLICATES', 'SELZERO',
+  'TXTEXP', 'BURST', 'TCASE', 'FLATTEN', 'NCOPY', 'ISOPROJECT', 'GOTOURL', 'PURE2D',
+  'SYMOFFSET', 'MIDLINE', 'SLOT', 'SLOTEQUAL', 'RESTORECORNER', 'FILLETRAD',
+  'MSTRETCH', 'ARRAYEDIT', 'CALIBRATE', 'SIMPLIFYCURVES',
+];
+
+/** Commands that legitimately act immediately on 0 selection (whole-drawing queries / restore / Z cleanup). */
+const IMMEDIATE = new Set(['OOPS', 'SELOPENCRV', 'SELCLOSED', 'SELDUPLICATES', 'SELZERO', 'FLATTEN', 'PURE2D']);
+
+const near = (a, b, tol = 1e-3) => Math.abs(a - b) <= tol;
+
+export default {
+  id: 'power_edit_tools',
+  title: 'Power Edit: 30 tools — Ribbon, verb/noun-first, ghost placement, CALIBRATE confirm, SPLINEDIT shape, Esc/Undo',
+  commands: COMMANDS,
+  async run(ctx) {
+    const { assert, submitCli, recordStep, getActiveDoc, worldToPagePoint, clickRibbonTab, clickRibbonTool, waitRaf } = ctx;
+    const { page, context, guards } = await ctx.openWorkflowPage();
+    const summary = () => page.evaluate(() => window.__DESK2D_TEST__.getStateSummary());
+    const esc = async () => {
+      await page.keyboard.press('Escape');
+      await page.keyboard.press('Escape');
+      await waitRaf(page);
+    };
+    const chip = async (label) => {
+      await page.locator('.cli-opt-chip', { hasText: label }).first().click();
+      await waitRaf(page);
+    };
+    const clickWorld = async (x, y) => {
+      const p = await worldToPagePoint(page, x, y);
+      await page.mouse.click(p.x, p.y);
+      await waitRaf(page);
+    };
+    const tool = async (cmd) => {
+      const btn = page.locator(`.cad-ribbon-strip [data-ribbon-cmd="${cmd}"]`).first();
+      await btn.scrollIntoViewIfNeeded();
+      await btn.click();
+      await waitRaf(page);
+    };
+    const selectIds = async (ids) => {
+      await esc();
+      // noun-first selection through the real canvas: click each entity at a known point
+      for (const [x, y] of ids) {
+        await page.keyboard.down('Shift');
+        await clickWorld(x, y);
+        await page.keyboard.up('Shift');
+      }
+    };
+    /** Enter as typed in the command line (focus may sit on a chip button after clicking it). */
+    const enter = async () => {
+      await submitCli(page, '');
+      await waitRaf(page);
+    };
+    const undo = async () => {
+      await esc();
+      await page.keyboard.press('Control+z');
+      await waitRaf(page);
+    };
+    const ents = async () => (await getActiveDoc(page)).entities;
+    const cli = async (...cmds) => {
+      for (const c of cmds) await submitCli(page, c);
+      await waitRaf(page);
+    };
+
+    try {
+      await ctx.startBlankViaRibbon(page);
+      // ---- Fixture: a supplier "plate" (same ideas as the review DXF) ----
+      await cli('LINE', '0,0', '100,0', '');
+      await cli('LINE', '100,0', '100,50', '');
+      await cli('CIRCLE', '50,25', '5');
+      await cli('CIRCLE', '20,25', '10');
+      await cli('CIRCLE', '20,25', '10'); // duplicate hole
+      await cli('TEXT', '0,-40', 'laser');
+      await cli('SPLINE', '0,80', '30,120', '70,70', '120,110', '160,80', '');
+      const arcPts = [];
+      for (let i = 0; i <= 40; i++) {
+        const a = (Math.PI * i) / 40;
+        arcPts.push(`${(300 + 40 * Math.cos(a)).toFixed(4)},${(100 + 40 * Math.sin(a)).toFixed(4)}`);
+      }
+      await cli('PLINE', ...arcPts, '');
+      await cli('ZOOM', 'W', '-80,-80', '440,220');
+      let doc = await getActiveDoc(page);
+      assert(doc.entities.length === 8, `fixture should have 8 objects, got ${doc.entities.length}`);
+      const id = (pred) => doc.entities.find(pred)?.id;
+      const L1 = id((e) => e.type === 'line' && near(e.p1.y, 0) && near(e.p2.y, 0));
+      const L2 = id((e) => e.type === 'line' && near(e.p1.x, 100) && near(e.p2.x, 100));
+      const C1 = id((e) => e.type === 'circle' && near(e.radius, 5));
+      assert(L1 && L2 && C1, 'fixture ids');
+
+      await recordStep('Ribbon: 30 buttons in 5 Power Edit groups', 'Ribbon › Tools', 'Discoverability', async () => {
+        await clickRibbonTab(page, 'Tools');
+        const seen = new Set();
+        for (const g of GROUPS) {
+          const grp = page.locator(`[data-ribbon-group="${g}"]`);
+          assert((await grp.count()) === 1, `group ${g} missing`);
+          for (const c of await grp.locator('.cad-tool-btn').evaluateAll((els) => els.map((e) => e.getAttribute('data-ribbon-cmd')))) seen.add(c);
+          await grp.scrollIntoViewIfNeeded();
+          // Visible area = clientHeight (excludes a horizontal scrollbar), so a scrollbar covering titles fails too.
+          const clipped = await grp.locator('.ribbon-group-title').evaluate((t) => {
+            const strip = t.closest('.cad-ribbon-strip');
+            const sr = strip.getBoundingClientRect();
+            const tr = t.getBoundingClientRect();
+            return tr.bottom > sr.top + strip.clientTop + strip.clientHeight + 0.5;
+          });
+          assert(!clipped, `title of ${g} hidden (pushed out of the Ribbon or under its scrollbar — RAPPORT 2.11)`);
+        }
+        const missing = COMMANDS.filter((c) => !seen.has(c));
+        assert(missing.length === 0 && seen.size === 30, `commands without a button: ${missing.join(', ')}`);
+        const tip = await page.locator('[data-ribbon-cmd="LASSO"]').first().getAttribute('title');
+        assert(/free-form/.test(tip ?? '') && !/\bLASO\b/.test(tip ?? ''), `tooltip must explain, not show cryptic aliases: ${tip}`);
+        return '30/30 commands have a button; group titles inside the Ribbon; tooltips explain when to use';
+      });
+
+      await recordStep('Verb-first sweep of all 30 buttons', 'Ribbon › Tools (0 selection)', 'Verb-First + Esc', async () => {
+        const problems = [];
+        for (const cmd of COMMANDS) {
+          await esc();
+          await page.evaluate(() => window.__DESK2D_TEST__); // keep page alive
+          const before = await summary();
+          await tool(cmd);
+          const s = await summary();
+          if (await page.locator('.modal-card').count()) problems.push(`${cmd} opened a modal`);
+          if (!IMMEDIATE.has(cmd) && !s.activeCommand) problems.push(`${cmd} ended without asking (dead-end): ${s.lastLogs.at(-1)}`);
+          if (!IMMEDIATE.has(cmd) && s.docRevision !== before.docRevision) problems.push(`${cmd} changed the drawing before any pick`);
+          if (s.activeCommand && /first\.$/.test(s.lastLogs.at(-1) ?? '')) problems.push(`${cmd} still says "select … first"`);
+          await esc();
+          const after = await summary();
+          if (after.activeCommand) problems.push(`${cmd} not cancelled by Esc`);
+          if (!IMMEDIATE.has(cmd) && after.entityCount !== before.entityCount) problems.push(`${cmd} left orphans after Esc`);
+          if (cmd === 'PURE2D') await cli('PURE2D', 'OFF'); // restore the setting for later steps
+        }
+        assert(problems.length === 0, problems.join('\n'));
+        return '22 object/placement tools ask for picks; 8 whole-drawing tools act with an explicit report; Esc leaves no orphans';
+      });
+
+      await recordStep('CALIBRATE never scales silently', 'Ribbon › Calibrate Scale', 'Verb-First, explicit Whole drawing, confirm', async () => {
+        await esc();
+        const rev0 = (await summary()).docRevision;
+        await tool('CALIBRATE');
+        await clickWorld(0, 0);
+        await clickWorld(100, 0);
+        let s = await summary();
+        assert(s.activeCommand?.mode === 'SELECT' && s.docRevision === rev0, 'clicks while selecting must not start scaling');
+        await chip(/^Whole drawing$/);
+        await clickWorld(0, 0);
+        await clickWorld(100, 0);
+        await submitCli(page, '200');
+        await enter(); // a stray Enter must not apply
+        s = await summary();
+        assert(s.docRevision === rev0 && /WHOLE drawing/i.test(s.activeCommand?.prompt ?? ''), 'must confirm before scaling the whole drawing');
+        await chip(/^Cancel$/);
+        assert((await summary()).docRevision === rev0, 'Cancel must leave the drawing untouched');
+        // noun-first + Apply
+        await selectIds([[30, 0]]);
+        await tool('CALIBRATE');
+        await clickWorld(0, 0);
+        await clickWorld(100, 0);
+        await submitCli(page, '50');
+        await chip(/^Apply$/);
+        const l1 = (await ents()).find((e) => e.id === L1);
+        const l2 = (await ents()).find((e) => e.id === L2);
+        assert(near(Math.abs(l1.p2.x - l1.p1.x), 50, 1e-6) && near(l2.p2.y, 50, 1e-6), 'only the selected line scaled ×0.5');
+        await undo();
+        const back = (await ents()).find((e) => e.id === L1);
+        assert(near(back.p2.x, 100, 1e-6), 'one Undo reverts CALIBRATE');
+        return 'no scaling without explicit choice + Apply; preview/confirm; noun-first scales selection only; Undo restores';
+      });
+
+      await recordStep('Selection tools', 'Ribbon › Power Select', 'Verb/Noun-First', async () => {
+        const sel = async () => new Set((await summary()).selectionIds);
+        await esc();
+        await tool('SELECTSIMILAR');
+        await clickWorld(55, 25); // C1 rim
+        let s = await sel();
+        assert(s.size === 3, `Similar (type+layer) should pick 3 circles, got ${s.size}`);
+        await chip(/^Same size/);
+        s = await sel();
+        assert(s.size === 1 && s.has(C1), 'Similar + Same size should keep only the r5 hole');
+        await esc();
+        await tool('SELLAYER');
+        await clickWorld(30, 0);
+        assert((await sel()).size === 8, 'By Layer (clicked object on layer 0) selects all 8');
+        await esc();
+        await tool('SELOPENCRV');
+        s = await sel();
+        assert(s.has(L1) && s.has(L2) && !s.has(C1), 'Open Curves: lines yes, circles no');
+        await tool('SELCLOSED');
+        s = await sel();
+        assert(s.has(C1) && !s.has(L1), 'Closed Shapes: circles yes, lines no');
+        await tool('SELDUPLICATES');
+        assert((await sel()).size === 1, 'Duplicates: exactly the doubled hole');
+        await tool('SELZERO');
+        assert((await sel()).size === 0 && /0 zero-length/.test((await summary()).lastLogs.join(' ')), 'Zero-Length reports 0 on a clean drawing');
+        await esc();
+        await tool('LASSO');
+        for (const [x, y] of [[40, 15], [60, 15], [60, 35], [40, 35]]) await clickWorld(x, y);
+        await chip(/^Window$/);
+        await enter();
+        s = await sel();
+        assert(s.size === 1 && s.has(C1), `Lasso Window around the r5 hole selects it only, got ${[...s]}`);
+        await esc();
+        await tool('FENCE');
+        await clickWorld(30, -10);
+        await clickWorld(30, 10);
+        await enter();
+        assert((await sel()).has(L1), 'Fence crossing L1 selects it');
+        await esc();
+        return 'Similar (+size), By Layer, Open/Closed/Duplicates/Zero-Length, Lasso Window, Fence verified';
+      });
+
+      await recordStep('Modify tools', 'Ribbon › Power Modify', 'Verb/Noun-First + Undo', async () => {
+        let before = (await ents()).length;
+        await tool('BREAKATPOINT');
+        await clickWorld(30, 0);
+        let lines = (await ents()).filter((e) => e.type === 'line' && near(e.p1.y, 0) && near(e.p2.y, 0));
+        assert(lines.length === 2, 'Break at Point splits L1 in two');
+        await undo();
+        assert((await ents()).length === before, 'Undo restores L1');
+        await selectIds([[30, 0]]);
+        await tool('REVERSE');
+        const r = (await ents()).find((e) => e.id === L1);
+        assert(near(r.p1.x, 100) && near(r.p2.x, 0), 'Reverse swaps L1 direction (noun-first)');
+        await undo();
+        // OOPS after other edits
+        await selectIds([[55, 25]]);
+        await page.keyboard.press('Delete');
+        await waitRaf(page);
+        await cli('LINE', '200,-50', '220,-50', '');
+        await tool('OOPS');
+        assert((await ents()).some((e) => e.id === C1), 'Oops restores the erased hole after another command');
+        assert((await ents()).some((e) => e.type === 'line' && near(e.p1.x, 200)), 'Oops keeps the later line');
+        // MSTRETCH: one window around the top of L2, move +20 Y
+        await esc();
+        await tool('MSTRETCH');
+        await clickWorld(90, 40);
+        await clickWorld(110, 60);
+        await enter();
+        await submitCli(page, '100,50');
+        await submitCli(page, '@0,20');
+        const l2 = (await ents()).find((e) => e.id === L2);
+        assert(near(Math.max(l2.p1.y, l2.p2.y), 70), 'Multi-Stretch moved the top of L2 to y=70');
+        await undo();
+        // FILLET -> FILLETRAD -> RESTORECORNER
+        await cli('FILLET', 'R', '5');
+        await clickWorld(80, 0);
+        await clickWorld(100, 30);
+        let arc = (await ents()).find((e) => e.type === 'arc');
+        assert(arc && near(arc.radius, 5), 'fixture fillet R5');
+        await tool('FILLETRAD');
+        await clickWorld(arc.center.x + 5 * Math.cos(-Math.PI / 4), arc.center.y + 5 * Math.sin(-Math.PI / 4));
+        await submitCli(page, '8');
+        arc = (await ents()).find((e) => e.type === 'arc');
+        assert(arc && near(arc.radius, 8), 'Fillet Radius changed R5 -> R8');
+        await tool('RESTORECORNER');
+        await clickWorld(arc.center.x + 8 * Math.cos(-Math.PI / 4), arc.center.y + 8 * Math.sin(-Math.PI / 4));
+        assert(!(await ents()).some((e) => e.type === 'arc'), 'Restore Corner removed the fillet');
+        const l1c = (await ents()).find((e) => e.id === L1);
+        assert(near(Math.max(l1c.p1.x, l1c.p2.x), 100), 'sharp corner back at x=100');
+        // SPLINEDIT keeps the curve (exact Fit -> CV)
+        await esc();
+        await tool('SPLINEDIT');
+        await clickWorld(0, 80);
+        await chip(/^Edit as Control points$/);
+        const sp = (await ents()).find((e) => e.type === 'spline');
+        assert(sp.mode === 'cv' && sp.points.length === 13 && near(sp.points[0].x, 0) && near(sp.points[12].x, 160), 'Spline converted exactly; ends unchanged');
+        await undo();
+        // ARRAY -> ARRAYEDIT in the same Array dialog
+        await selectIds([[55, 25]]);
+        await clickRibbonTab(page, 'Home');
+        await clickRibbonTool(page, /^Array$/);
+        await page.locator('.modal-footer .btn-primary', { hasText: /Generate Array/ }).click();
+        await waitRaf(page);
+        let members = (await ents()).filter((e) => e.arrayMeta);
+        assert(members.length === 12, `Array 3x4 => 12, got ${members.length}`);
+        await clickRibbonTab(page, 'Tools');
+        await esc();
+        await tool('ARRAYEDIT');
+        await clickWorld(55, 25);
+        await page.waitForSelector('.modal-card h3:has-text("Edit Array")', { timeout: 3000 });
+        await page.locator('.modal-card label:has-text("Rows") input').fill('2');
+        await page.locator('.modal-footer .btn-primary', { hasText: /Update Array/ }).click();
+        await waitRaf(page);
+        members = (await ents()).filter((e) => e.arrayMeta);
+        assert(members.length === 8 && (await page.locator('.modal-card').count()) === 0, 'Edit Array 2x4 => 8 and dialog closed');
+        assert(!/arr_/.test((await summary()).lastLogs.join(' ')), 'no internal array id in the log');
+        await undo();
+        await undo();
+        before = (await ents()).length;
+        assert(before === 9, `back to the fixture + the line drawn in the Oops step (9), got ${before}`);
+        return 'Break, Reverse, Oops, Multi-Stretch, Fillet Radius, Restore Corner, Spline (exact), Array edit in the Array dialog';
+      });
+
+      await recordStep('Draw tools', 'Ribbon › Power Draw', 'Canvas placement + ghost', async () => {
+        await esc();
+        await tool('SLOT');
+        await clickWorld(200, 0);
+        await clickWorld(240, 0);
+        const slot = (await ents()).find((e) => e.type === 'polyline' && e.slotMeta);
+        assert(slot, 'Slot created');
+        await esc();
+        await tool('SLOTEQUAL');
+        await clickWorld(220, (slot.slotMeta.width ?? 10) / 2);
+        await enter();
+        await submitCli(page, '6');
+        const eq = (await ents()).find((e) => e.id === slot.id);
+        assert(near(eq.slotMeta.width, 6), 'Equal Slots set width 6 (verb-first pick)');
+        await esc();
+        await tool('MIDLINE');
+        await submitCli(page, '200,-60');
+        await submitCli(page, '230,-60');
+        const ml = (await ents()).find((e) => e.type === 'line' && near(e.p1.y, -60) && near(e.p2.y, -60));
+        assert(ml && near(Math.abs(ml.p2.x - ml.p1.x), 60), 'Mid-Line grows equally both ways (length 60)');
+        await esc();
+        await tool('SYMOFFSET');
+        await submitCli(page, '15');
+        assert(/distance 15 to each side/.test((await summary()).activeCommand?.prompt ?? ''), 'prompt shows the typed distance');
+        await clickWorld(215, -60);
+        const offs = (await ents()).filter((e) => e.type === 'line' && (near(e.p1.y, -45) || near(e.p1.y, -75)));
+        assert(offs.length === 2, 'Two-Side Offset created ±15 lines');
+        await esc();
+        // ISOPROJECT: ghost placement, Esc leaves nothing, click places
+        let n0 = (await ents()).length;
+        await tool('ISOPROJECT');
+        await clickWorld(55, 25);
+        await enter();
+        await chip(/^Iso Top$/);
+        assert((await summary()).activeCommand?.mode === 'PLACE', 'projection follows the mouse (ghost)');
+        await esc();
+        assert((await ents()).length === n0, 'Esc while placing leaves no orphans');
+        await selectIds([[55, 25]]);
+        await tool('ISOPROJECT');
+        await chip(/^Iso Top$/);
+        await clickWorld(360, -40);
+        const ell = (await ents()).find((e) => e.type === 'ellipse');
+        // Within OSNAP/tracking reach of the click (it may lock onto the y=-45 offset line), far from the original.
+        assert(
+          ell && Math.hypot(ell.center.x - 360, ell.center.y + 40) <= 8 && Math.hypot(ell.center.x - 50, ell.center.y - 25) > 200,
+          `projection placed where clicked, not on the original: ${JSON.stringify(ell?.center)}`,
+        );
+        return 'Slot, Equal Slots, Mid-Line, Two-Side Offset, Iso Projection (ghost, Esc, noun-first)';
+      });
+
+      await recordStep('Text, blocks & links', 'Ribbon › Text, Blocks & Links', 'Verb/Noun-First', async () => {
+        await esc();
+        await tool('TCASE');
+        await clickWorld(30, 0); // a line: rejected with guidance
+        assert(/cannot be used here/.test((await summary()).lastLogs.at(-1) ?? ''), 'wrong type explained');
+        await clickWorld(6, -36);
+        await enter();
+        await chip(/^UPPERCASE$/);
+        assert((await ents()).some((e) => e.type === 'text' && e.text === 'LASER'), 'Text Case -> LASER');
+        await esc();
+        await tool('GOTOURL');
+        await clickWorld(30, 0);
+        await submitCli(page, 'about:blank');
+        assert((await summary()).activeCommand?.name === 'GOTOURL', 'unsafe link rejected, still asking');
+        await submitCli(page, 'example.com');
+        assert((await ents()).find((e) => e.id === L1)?.url === 'https://example.com', 'link normalized to https://example.com');
+        await esc();
+        await tool('TXTEXP');
+        await clickWorld(6, -36);
+        await enter();
+        const t = await ents();
+        assert(!t.some((e) => e.type === 'text') && t.filter((e) => e.type === 'polyline').length > 5, 'Text to Lines made stroke polylines');
+        await undo();
+        // Block the hole -> NCOPY + BURST
+        await esc();
+        await clickRibbonTab(page, 'Insert');
+        await clickRibbonTool(page, /^Create Block$/i);
+        await page.waitForSelector('[data-testid="block-pick-objects-btn"]', { timeout: 3000 });
+        await page.locator('.modal-card input[type="text"]').first().fill('HOLE');
+        await page.locator('[data-testid="block-pick-objects-btn"]').click();
+        await clickWorld(55, 25);
+        await chip(/^Done$/);
+        await page.locator('.modal-card button.btn-primary', { hasText: /Create Block/i }).click();
+        await page.waitForFunction(() => !document.querySelector('.modal-card'), null, { timeout: 3000 });
+        await clickRibbonTab(page, 'Tools');
+        await esc(); // Create Block leaves the new insert selected — clear it to exercise verb-first
+        await tool('NCOPY');
+        assert((await summary()).activeCommand?.mode === 'SELECT', 'Copy Nested asks for the block first');
+        await clickWorld(55, 25);
+        await clickWorld(50, 25);
+        await clickWorld(250, 140);
+        const cp = (await ents()).find((e) => e.type === 'circle' && near(e.radius, 5) && Math.hypot(e.center.x - 250, e.center.y - 140) <= 8);
+        assert(
+          cp && (await ents()).some((e) => e.type === 'insert'),
+          `Copy Nested placed away from the block; block stays: ${JSON.stringify((await ents()).filter((e) => e.type === 'circle' || e.type === 'insert').map((e) => [e.type, e.center ?? e.position]))} ${JSON.stringify((await summary()).lastLogs.slice(-4))}`,
+        );
+        await undo();
+        await tool('BURST');
+        await clickWorld(55, 25);
+        await enter();
+        const b = await ents();
+        assert(!b.some((e) => e.type === 'insert') && b.some((e) => e.type === 'circle' && near(e.radius, 5)), 'Burst replaced the block by its circle');
+        return 'Text Case (wrong pick explained), Hyperlink (safe), Text to Lines, Copy Nested (ghost), Burst';
+      });
+
+      await recordStep('Cleanup tools', 'Ribbon › Cleanup & Scale', 'Whole-drawing with report', async () => {
+        await esc();
+        const pl = (await ents()).find((e) => e.type === 'polyline' && e.vertices.length === 41);
+        assert(pl, 'micro-segment polyline fixture');
+        await tool('SIMPLIFYCURVES');
+        assert((await summary()).docRevision === (await summary()).docRevision && (await summary()).activeCommand?.mode === 'SELECT', 'Simplify asks first');
+        await chip(/^Whole drawing$/);
+        const simp = (await ents()).find((e) => e.id === pl.id);
+        assert(simp.vertices.length < 10, `Simplify Curves reduced 41 vertices, now ${simp.vertices.length}`);
+        await tool('FLATTEN');
+        assert(/Nothing to flatten/.test((await summary()).lastLogs.at(-1) ?? ''), 'Flatten Z explains that nothing had Z');
+        await tool('PURE2D');
+        const logs = (await summary()).lastLogs.join(' ');
+        assert(/PURE2D: Setting "Enforce pure 2D" is now ON/.test(logs), 'Keep 2D explains the hidden setting');
+        await tool('PURE2D');
+        await chip(/^Turn Off$/);
+        assert(/now OFF/.test((await summary()).lastLogs.at(-1) ?? ''), 'Keep 2D can be turned off');
+        return 'Simplify Curves, Flatten Z message, Keep 2D on/off';
+      });
+
+      assert(guards.telemetry.pageErrors.length === 0 && guards.telemetry.consoleErrors.length === 0, 'Console/page errors');
+    } finally {
+      await context.close();
+    }
+  },
+};

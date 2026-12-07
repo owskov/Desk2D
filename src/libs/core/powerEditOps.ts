@@ -3,7 +3,7 @@
  * Kept free of UI/engine imports so they can be unit-tested and reused by the CLI, Ribbon and Properties.
  */
 import { dist, sampleNurbsCurve, sampleSpline, type Point2D } from '@geom/index';
-import { isEntityVisible } from './colors';
+import { isEntityVisible, resolveEntityColor } from './colors';
 import type { CadDocument, CadEntity, SplineEntity } from './types';
 
 // ---------------------------------------------------------------------------
@@ -190,6 +190,33 @@ export function normalizeHyperlinkUrl(raw: string): { url: string | null; error?
 // FLATTEN / PURE2D: count the Z values that are actually removed
 // ---------------------------------------------------------------------------
 
+/**
+ * Everything FLATTEN removes, over the same scope it cleans (model objects + block definitions):
+ * non-zero Z values, the objects carrying them (and how many of those live inside blocks), and
+ * non-finite numbers (NaN/Infinity) that the flatten pass also repairs.
+ */
+export function countDocumentZ(doc: CadDocument): { zValues: number; objects: number; inBlocks: number; nonFinite: number } {
+  const model = countZValues(doc.entities);
+  let inBlocks = 0;
+  let blockZ = 0;
+  for (const b of Object.values(doc.blocks ?? {})) {
+    const r = countZValues(b.entities);
+    blockZ += r.zValues;
+    inBlocks += r.objects;
+  }
+  let nonFinite = 0;
+  const scan = (obj: unknown): void => {
+    if (!obj || typeof obj !== 'object') return;
+    for (const v of Object.values(obj as Record<string, unknown>)) {
+      if (typeof v === 'number' && !Number.isFinite(v)) nonFinite++;
+      else if (v && typeof v === 'object') scan(v);
+    }
+  };
+  for (const e of doc.entities) scan(e);
+  for (const b of Object.values(doc.blocks ?? {})) scan(b.entities);
+  return { zValues: model.zValues + blockZ, objects: model.objects + inBlocks, inBlocks, nonFinite };
+}
+
 /** Count non-zero Z coordinates and the objects carrying them. */
 export function countZValues(entities: readonly CadEntity[]): { zValues: number; objects: number } {
   let zValues = 0;
@@ -259,7 +286,8 @@ export function selectSimilarByCriteria(doc: CadDocument, seedIds: ReadonlySet<s
     [
       e.type,
       criteria.layer ? e.layer.toLowerCase() : '',
-      criteria.color ? String(e.color).toLowerCase() : '',
+      // Compare the colour actually drawn (BYLAYER resolved through the layer), not the raw setting.
+      criteria.color ? resolveEntityColor(e, doc).toLowerCase() : '',
       criteria.size ? entitySizeKey(e) ?? '' : '',
     ].join('|');
   const wanted = new Set(doc.entities.filter((e) => seedIds.has(e.id)).map(sig));

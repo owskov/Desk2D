@@ -364,9 +364,7 @@ export const RIBBON_COMMAND_LOCATIONS: Readonly<Record<string, readonly RibbonCo
   BURST: [{ location: 'tools', feature: 'power_edit_tools' }],
   TCASE: [{ location: 'tools', feature: 'power_edit_tools' }],
   SUPERHATCH: [{ location: 'tools', feature: 'regions_boolean_curves' }],
-  FLATTEN: [{ location: 'tools', feature: 'power_edit_tools' }],
-  NCOPY: [{ location: 'tools', feature: 'power_edit_tools' }],
-  ISOPROJECT: [{ location: 'tools', feature: 'power_edit_tools' }],
+  // Power Edit tools (preview group power_edit_tools) — Tools tab › Power Edit groups.
   SPLINEDIT: [{ location: 'tools', feature: 'power_edit_tools' }],
   SELLAYER: [{ location: 'tools', feature: 'power_edit_tools' }],
   SELOPENCRV: [{ location: 'tools', feature: 'power_edit_tools' }],
@@ -385,6 +383,9 @@ export const RIBBON_COMMAND_LOCATIONS: Readonly<Record<string, readonly RibbonCo
   ARRAYEDIT: [{ location: 'tools', feature: 'power_edit_tools' }],
   CALIBRATE: [{ location: 'tools', feature: 'power_edit_tools' }],
   SIMPLIFYCURVES: [{ location: 'tools', feature: 'power_edit_tools' }],
+  FLATTEN: [{ location: 'tools', feature: 'power_edit_tools' }],
+  NCOPY: [{ location: 'tools', feature: 'power_edit_tools' }],
+  ISOPROJECT: [{ location: 'tools', feature: 'power_edit_tools' }],
   ALIASEDIT: [{ location: 'tools', feature: 'automation_scripting' }],
 
   // Output

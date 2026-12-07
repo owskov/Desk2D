@@ -5,7 +5,11 @@ import {
   POWER_EDIT_TOOLS,
   RIBBON_COMMAND_LOCATIONS,
   convertSplineMode,
+  countDocumentZ,
   countZValues,
+  formatPowerEditTooltip,
+  updateAssociativeArray,
+  selectSimilarByCriteria,
   createBlankDocument,
   curveDeviation,
   entityBBox,
@@ -67,11 +71,11 @@ describe('Power Edit — CALIBRATE never scales the whole drawing silently (RAPP
   it('Whole drawing must be chosen explicitly and confirmed with a previewed result; Cancel leaves the drawing untouched', () => {
     const doc = plate();
     let res = startCommand('CALIBRATE', doc, new Set());
-    res = input(res, 'ALL', doc); // explicit "Whole drawing"
-    res = input(res, '', doc); // Enter = done selecting
+    res = input(res, 'ALL', doc); // explicit "Whole drawing" chip goes straight to the first point
     expect(res.nextState?.name).toBe('CALIBRATE');
     expect(res.nextState?.mode).toBe('ALL');
-    expect(res.nextState?.prompt).toMatch(/WHOLE DRAWING/);
+    expect(res.nextState?.step).toBe(0);
+    expect(res.nextState?.prompt).toMatch(/WHOLE drawing, 5 objects/);
     res = handleCommandPoint(res.nextState!, pt(0, 0), doc, 1);
     res = handleCommandPoint(res.nextState!, pt(100, 0), doc, 1);
     expect(res.docPatch).toBeUndefined();
@@ -86,10 +90,34 @@ describe('Power Edit — CALIBRATE never scales the whole drawing silently (RAPP
     const cancelled = input(res, 'CANCEL', doc);
     expect(cancelled.docPatch).toBeUndefined();
     expect(cancelled.nextState).toBeNull();
-    const applied = input(res, '', doc);
+    // A stray Enter never applies — only Apply / Y does.
+    const enter = input(res, '', doc);
+    expect(enter.docPatch).toBeUndefined();
+    expect(enter.nextState?.step).toBe(3);
+    // The confirm ghost stays visible while the mouse is on the Apply chip (cursor off the canvas).
+    expect(computeCommandPreview(res.nextState, null, doc).entities.length).toBe(5);
+    const applied = input(res, 'APPLY', doc);
     const after = applied.docPatch!(doc);
     const l1 = after.entities.find((e) => e.id === 'l1');
     expect(l1?.type === 'line' && l1.p2.x).toBeCloseTo(200, 6);
+  });
+
+  it('Whole drawing really is the whole drawing, incl. hidden and locked layers, and says so', () => {
+    const doc = plate();
+    doc.layers.push({ ...doc.layers[0], name: 'OFFLAYER', visible: false }, { ...doc.layers[0], name: 'LOCKED', locked: true });
+    add(doc, { id: 'h1', type: 'line', layer: 'OFFLAYER', p1: pt(0, 10), p2: pt(10, 10) });
+    add(doc, { id: 'k1', type: 'line', layer: 'LOCKED', p1: pt(0, 20), p2: pt(10, 20) });
+    let res = input(startCommand('CALIBRATE', doc, new Set()), 'ALL', doc);
+    expect(res.nextState?.entityIds).toHaveLength(7);
+    expect(res.nextState?.prompt).toMatch(/7 objects incl\. 2 on hidden\/locked layers/);
+    res = handleCommandPoint(res.nextState!, pt(0, 0), doc, 1);
+    res = handleCommandPoint(res.nextState!, pt(100, 0), doc, 1);
+    res = input(res, '200', doc);
+    const after = input(res, 'Y', doc).docPatch!(doc);
+    const h1 = after.entities.find((e) => e.id === 'h1');
+    const k1 = after.entities.find((e) => e.id === 'k1');
+    expect(h1?.type === 'line' && h1.p2.x).toBeCloseTo(20, 6);
+    expect(k1?.type === 'line' && k1.p2.y).toBeCloseTo(40, 6);
   });
 
   it('noun-first scales only the selected objects', () => {
@@ -382,6 +410,99 @@ describe('Power Edit — Ribbon catalog (RAPPORT §3 7.4 / 2.11)', () => {
       expect(t.label).not.toMatch(/1Pt|TxtExp|SelSimilar|NCopy|IsoProj/);
       expect(t.when.length).toBeGreaterThan(30);
     }
+  });
+});
+
+describe('Power Edit — council round 1 fixes', () => {
+  it('NCOPY: Enter with nothing picked keeps asking; only "All objects" copies the whole block', () => {
+    const doc = doc0();
+    doc.blocks.HOLE = { name: 'HOLE', basePoint: pt(0, 0), entities: [{ ...makeBaseProps(doc), id: 'bc', type: 'circle', center: pt(0, 0), radius: 5 } as CadEntity] } as never;
+    add(doc, { id: 'ins', type: 'insert', blockName: 'HOLE', position: pt(50, 25), scaleX: 1, scaleY: 1, rotation: 0 } as never);
+    let res = startCommand('NCOPY', doc, new Set(['ins']));
+    res = input(res, 'PICK', doc);
+    expect(res.nextState?.mode).toBe('NESTED');
+    const empty = input(res, '', doc);
+    expect(empty.nextState?.mode).toBe('NESTED');
+    expect(empty.logs?.join(' ')).toMatch(/No object chosen yet/);
+    expect(input(res, 'ALL', doc).nextState?.mode).toBe('BASE');
+  });
+
+  it('SIMPLIFYCURVES asks verb-first and only acts on an explicit Whole drawing or a pick', () => {
+    const doc = doc0();
+    const verts = Array.from({ length: 41 }, (_, i) => pt(40 * Math.cos((Math.PI * i) / 40), 40 * Math.sin((Math.PI * i) / 40)));
+    add(doc, { id: 'p1', type: 'polyline', vertices: verts, closed: false } as never);
+    const st = startCommand('SIMPLIFYCURVES', doc, new Set());
+    expect(st.docPatch).toBeUndefined();
+    expect(st.nextState?.mode).toBe('SELECT');
+    const all = input(st, 'ALL', doc);
+    expect(all.nextState).toBeNull();
+    expect(all.logs?.join(' ')).toMatch(/of 1 polyline/);
+  });
+
+  it('Window / Crossing picks keep only objects the command can use; single-pick commands go straight on', () => {
+    const doc = plate();
+    let res = startCommand('REVERSE', doc, new Set());
+    res = input(res, 'C', doc);
+    res = input(res, '-10,-10', doc);
+    res = input(res, '120,60', doc);
+    expect(res.nextState?.entityIds?.sort()).toEqual(['l1', 'l2']);
+    expect(res.logs?.join(' ')).toMatch(/skipped/);
+    // Corner clicks after W work like typed corners
+    let w = startCommand('REVERSE', doc, new Set());
+    w = input(w, 'W', doc);
+    w = handleCommandPoint(w.nextState!, pt(-1, -1), doc, 1);
+    w = handleCommandPoint(w.nextState!, pt(101, 1), doc, 1);
+    expect(w.nextState?.entityIds).toEqual(['l1']);
+    add(doc, { id: 's1', type: 'spline', points: [pt(0, 80), pt(50, 120), pt(100, 80)], closed: false, mode: 'fit' } as never);
+    let sp = startCommand('SPLINEDIT', doc, new Set());
+    sp = input(sp, 'L', doc);
+    expect(sp.nextState?.name).toBe('SPLINEDIT');
+    expect(sp.nextState?.mode).not.toBe('SELECT');
+  });
+
+  it('Same color compares the drawn colour (BYLAYER resolved), not the raw setting', () => {
+    const doc = doc0();
+    doc.layers.push({ ...doc.layers[0], name: 'RED', color: '#ff0000' }, { ...doc.layers[0], name: 'BLUE', color: '#0000ff' });
+    add(doc, { id: 'r', type: 'circle', layer: 'RED', center: pt(0, 0), radius: 1 });
+    add(doc, { id: 'b', type: 'circle', layer: 'BLUE', center: pt(5, 0), radius: 1 });
+    add(doc, { id: 'r2', type: 'circle', layer: 'BLUE', color: '#ff0000', center: pt(9, 0), radius: 1 });
+    const sel = selectSimilarByCriteria(doc, new Set(['r']), { layer: false, color: true, size: false });
+    expect([...sel].sort()).toEqual(['r', 'r2']);
+    // Same size is only offered where the type has a size
+    const pts = startCommand('SELECTSIMILAR', doc, new Set(['r']));
+    expect(pts.nextState?.options.some((o) => o.keyword === 'SIZE')).toBe(true);
+  });
+
+  it('FLATTEN counts and cleans Z inside block definitions too', () => {
+    const doc = doc0();
+    doc.blocks.B = { name: 'B', basePoint: pt(0, 0), entities: [{ ...makeBaseProps(doc), id: 'bl', type: 'line', p1: { x: 0, y: 0, z: 5 }, p2: pt(1, 0) } as never] } as never;
+    expect(countDocumentZ(doc)).toMatchObject({ zValues: 1, inBlocks: 1 });
+    const res = startCommand('FLATTEN', doc, new Set());
+    expect(res.logs?.join(' ')).toMatch(/1 inside block definitions/);
+    const flat = res.docPatch!(doc);
+    expect(countDocumentZ(flat).zValues).toBe(0);
+  });
+
+  it('ARRAYEDIT keeps every source object of a multi-object array', () => {
+    const doc = doc0();
+    const meta = { arrayId: 'arr_x', kind: 'rect' as const, rows: 1, cols: 3, rowSpacing: 10, colSpacing: 20 };
+    add(doc, { id: 'a', type: 'circle', center: pt(0, 0), radius: 1, arrayMeta: meta } as never);
+    add(doc, { id: 'b', type: 'line', p1: pt(0, 0), p2: pt(5, 0), arrayMeta: meta } as never);
+    for (const dx of [20, 40]) {
+      add(doc, { id: `a${dx}`, type: 'circle', center: pt(dx, 0), radius: 1, arrayMeta: meta } as never);
+      add(doc, { id: `b${dx}`, type: 'line', p1: pt(dx, 0), p2: pt(dx + 5, 0), arrayMeta: meta } as never);
+    }
+    const out = updateAssociativeArray(doc, 'arr_x', { rows: 2 });
+    expect(out.itemCount).toBe(12);
+    expect(out.doc.entities.filter((e) => e.type === 'line')).toHaveLength(6);
+    expect(out.doc.entities.filter((e) => e.type === 'circle')).toHaveLength(6);
+  });
+
+  it('tooltips follow the learning-hint setting and show the user\'s own aliases', () => {
+    const t = { label: 'Lasso', cmd: 'LASSO', when: 'Select with a free-form outline.' };
+    expect(formatPowerEditTooltip(t)).toBe('Lasso — Select with a free-form outline. (Type LASSO)');
+    expect(formatPowerEditTooltip(t, false)).toBe('Lasso — Select with a free-form outline.');
+    expect(formatPowerEditTooltip(t, true, { LS: 'lasso' })).toMatch(/Type LASSO or LS\)$/);
   });
 });
 

@@ -293,6 +293,7 @@ export function enforcePure2DDocument(doc: CadDocument): { doc: CadDocument; zVa
     }
   };
   for (const e of doc.entities) scan(e);
+  for (const b of Object.values(doc.blocks ?? {})) scan(b.entities);
   const flatDoc = flattenDocument2D(doc);
   flatDoc.settings = { ...flatDoc.settings, enforcePure2D: true };
   const report =
@@ -1057,41 +1058,35 @@ export function updateAssociativeArray(
 ): { doc: CadDocument; itemCount: number } {
   const members = doc.entities.filter((e) => e.arrayMeta?.arrayId === arrayId);
   if (members.length === 0) return { doc, itemCount: 0 };
-  const seed = members[0];
-  const meta: AssociativeArrayMeta = { ...seed.arrayMeta!, ...patch, arrayId };
+  const oldMeta = members[0].arrayMeta!;
+  const meta: AssociativeArrayMeta = { ...oldMeta, ...patch, arrayId };
   const remaining = doc.entities.filter((e) => e.arrayMeta?.arrayId !== arrayId);
+  const strip = (e: CadEntity): CadEntity => ({ ...cloneEntity(e), arrayMeta: undefined });
 
-  let created: CadEntity[] = [];
-  const cleanSeed = { ...cloneEntity(seed), arrayMeta: undefined };
-
-  if (meta.kind === 'rect') {
-    const rows = Math.max(1, meta.rows ?? 2);
-    const cols = Math.max(1, meta.cols ?? 2);
-    const rowSp = meta.rowSpacing ?? 20;
-    const colSp = meta.colSpacing ?? 20;
-    const copies = createRectangularArray([cleanSeed], rows, cols, rowSp, colSp);
-    created = [cleanSeed, ...copies].map((e) => ({ ...e, arrayMeta: meta }));
-  } else if (meta.kind === 'polar' && meta.center) {
-    const count = Math.max(2, meta.count ?? 6);
-    const fill = meta.fillAngleDeg ?? 360;
-    const copies = createPolarArray([cleanSeed], meta.center, count, fill, meta.rotateItems ?? true);
-    created = [cleanSeed, ...copies].map((e) => ({ ...e, arrayMeta: meta }));
-  } else if (meta.kind === 'path' && meta.pathEntityId) {
-    const pathEnt = remaining.find((e) => e.id === meta.pathEntityId);
-    if (pathEnt) {
-      const copies = createPathArray(
-        [cleanSeed],
-        pathEnt,
-        doc,
-        'count',
-        Math.max(2, meta.count ?? 5),
-        meta.rotateItems ?? true,
-      );
-      created = [cleanSeed, ...copies].map((e) => ({ ...e, arrayMeta: meta }));
-    } else {
-      return { doc, itemCount: members.length };
+  /** Copies (without the sources) for a source set — the same generators the Array dialog used. */
+  const generate = (srcs: CadEntity[], m: AssociativeArrayMeta): CadEntity[] | null => {
+    if (m.kind === 'rect') {
+      return createRectangularArray(srcs, Math.max(1, m.rows ?? 2), Math.max(1, m.cols ?? 2), m.rowSpacing ?? 20, m.colSpacing ?? 20);
     }
-  }
+    if (m.kind === 'polar' && m.center) {
+      return createPolarArray(srcs, m.center, Math.max(2, m.count ?? 6), m.fillAngleDeg ?? 360, m.rotateItems ?? true);
+    }
+    if (m.kind === 'path' && m.pathEntityId) {
+      const pathEnt = remaining.find((e) => e.id === m.pathEntityId);
+      if (!pathEnt) return null;
+      return createPathArray(srcs, pathEnt, doc, 'count', Math.max(2, m.count ?? 5), m.rotateItems ?? true);
+    }
+    return null;
+  };
+
+  // The source set is the first members (they existed before the copies were appended). An array of
+  // N source objects has N × (copies per source + 1) members — keep every source, not just the first.
+  const perSourceCopies = generate([strip(members[0])], oldMeta)?.length ?? 0;
+  const nSrc = members.length % (perSourceCopies + 1) === 0 ? members.length / (perSourceCopies + 1) : 1;
+  const sources = members.slice(0, Math.max(1, nSrc)).map(strip);
+  const copies = generate(sources, meta);
+  if (!copies) return { doc, itemCount: members.length };
+  const created: CadEntity[] = [...sources, ...copies].map((e) => ({ ...e, arrayMeta: meta }));
 
   return {
     doc: { ...doc, entities: [...remaining, ...created] },

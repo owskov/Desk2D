@@ -153,6 +153,7 @@ import {
 } from './v5Commands';
 import {
   isPowerEditSelectState,
+  filterPowerEditSelection,
   powerEditObjectPick,
   tryComputePowerEditPreview,
   tryHandlePowerEditInput,
@@ -2329,6 +2330,10 @@ export function handleCommandPoint(
 
   const powerPt = tryHandlePowerEditPoint(state, worldPt, doc, pickTol);
   if (powerPt) return powerPt;
+  if (isPowerEditSelectState(state) && state.mode !== 'SELECT') {
+    // Window / Crossing corner clicks after W / C: same as typing the corner in world coordinates.
+    return handleCommandInput(state, `#${worldPt.x},${worldPt.y}`, doc, worldPt, pickTol);
+  }
 
   // Verb-noun object selection step for MOVE/COPY/ROTATE/SCALE/MIRROR/ALIGN/JOIN/ARRAY/BLOCK_PICK!
   if (state.mode === 'SELECT') {
@@ -4603,6 +4608,19 @@ export function handleCommandInput(
   prevSelectionIds?: Set<string>,
   inputMeta?: CommandPointMeta,
 ): CommandActionResult {
+  const res = handleCommandInputInner(state, rawInput, doc, cursorWorld, pickTol, prevSelectionIds, inputMeta);
+  return isPowerEditSelectState(state) ? filterPowerEditSelection(state, res, doc) : res;
+}
+
+function handleCommandInputInner(
+  state: ActiveCommandState,
+  rawInput: string,
+  doc: CadDocument,
+  cursorWorld: Point2D | null,
+  pickTol: number,
+  prevSelectionIds?: Set<string>,
+  inputMeta?: CommandPointMeta,
+): CommandActionResult {
   const powerIn = tryHandlePowerEditInput(state, rawInput, doc, cursorWorld, pickTol);
   if (powerIn) return powerIn;
   // Power Edit verb-first SELECT steps use the generic Enter / W / C / ALL handling below (never the command's own runner).
@@ -6772,9 +6790,10 @@ export function computeCommandPreview(
   cursor: Point2D | null,
   doc: CadDocument,
 ): CommandPreview {
-  if (!state || !cursor) return { entities: [], rubberBands: [] };
+  if (!state) return { entities: [], rubberBands: [] };
   const powerPrev = tryComputePowerEditPreview(state, cursor, doc);
   if (powerPrev) return powerPrev;
+  if (!cursor) return { entities: [], rubberBands: [] };
   const v3Prev = tryComputeV3Preview(state, cursor, doc);
   if (v3Prev) return v3Prev;
   const v4Prev = tryComputeV4Preview(state, cursor, doc);

@@ -24,7 +24,7 @@ import {
   clipEntitiesToPolygon,
   cloneEntity,
   convertSplineMode,
-  countZValues,
+  countDocumentZ,
   describeSimilarCriteria,
   entityBBox,
   enforcePure2DDocument,
@@ -41,12 +41,13 @@ import {
   scaleEntity,
   selectByLayer,
   selectSimilarByCriteria,
+  entitySizeKey,
   transformEntityByMatrix,
   translateEntity,
   type CadDocument,
   type CadEntity,
 } from '@core/index';
-import { calibrateEntitiesBy2Points } from '@export/index';
+import { calibrateEntitiesBy2Points, simplifyImportedMicroSegments } from '@export/index';
 import type { ActiveCommandState, CommandActionResult, CommandPreview } from './commandRunner';
 
 // ---------------------------------------------------------------------------
@@ -81,7 +82,36 @@ export const POWER_EDIT_PICK_SPECS: Readonly<Record<string, PickSpec>> = {
   SLOTEQUAL: { noun: 'slots (made with Slot)', filter: (e, d) => e.type === 'polyline' && Boolean(e.slotMeta) && unlocked(e, d) },
   CALIBRATE: { noun: 'the objects to scale (e.g. the imported PDF/image)', filter: unlocked, allowAll: true },
   ISOPROJECT: { noun: 'the objects to project', filter: (e, d) => isEntityVisible(e, d) },
+  SIMPLIFYCURVES: {
+    noun: 'imported polylines to clean up',
+    filter: (e, d) => e.type === 'polyline' && unlocked(e, d),
+    allowAll: true,
+  },
 };
+
+/** "Whole drawing" for an allowAll command: CALIBRATE takes literally every object; others every eligible one. */
+function wholeDrawingIds(name: string, doc: CadDocument): string[] {
+  if (name === 'CALIBRATE') return doc.entities.map((e) => e.id);
+  const spec = POWER_EDIT_PICK_SPECS[name];
+  return doc.entities.filter((e) => spec.filter(e, doc)).map((e) => e.id);
+}
+
+function calibrateStart(doc: CadDocument, ids: string[], mode: 'ALL' | 'SEL'): CommandActionResult {
+  const state: ActiveCommandState = { name: 'CALIBRATE', step: 0, mode, prompt: '', options: [], points: [], entityIds: ids };
+  const scope = calibrateScope(state, doc);
+  return {
+    nextState: { ...state, prompt: `CALIBRATE (${scope}): Pick the first point of a distance you know:` },
+    logs: [`CALIBRATE: ${scope} will be scaled. Click two points whose true distance you know, then type that distance — you confirm with Apply after the preview.`],
+  };
+}
+
+function calibrateScope(state: ActiveCommandState, doc: CadDocument): string {
+  const ids = new Set(state.entityIds ?? []);
+  const n = ids.size;
+  if (state.mode !== 'ALL') return `${n} selected object${n === 1 ? '' : 's'}`;
+  const hidden = doc.entities.filter((e) => ids.has(e.id) && (!isEntityVisible(e, doc) || isEntityLocked(e, doc))).length;
+  return `WHOLE drawing, ${n} object${n === 1 ? '' : 's'}${hidden ? ` incl. ${hidden} on hidden/locked layers` : ''}`;
+}
 
 function eligibleIds(spec: PickSpec, doc: CadDocument, ids: ReadonlySet<string>): string[] {
   if (ids.size === 0) return [];
@@ -121,6 +151,28 @@ export function isPowerEditSelectState(state: ActiveCommandState): boolean {
     (state.mode === 'SELECT' || state.mode === 'SELECT_W' || state.mode === 'SELECT_C') &&
     Object.prototype.hasOwnProperty.call(POWER_EDIT_PICK_SPECS, state.name)
   );
+}
+
+/**
+ * Window / Crossing / ALL in a Power Edit SELECT step: keep only objects the command can use, so the
+ * highlighted set and its count match what will actually be processed.
+ */
+export function filterPowerEditSelection(state: ActiveCommandState, res: CommandActionResult, doc: CadDocument): CommandActionResult {
+  const next = res.nextState;
+  if (!next || !isPowerEditSelectState(next) || next.name !== state.name) return res;
+  const spec = POWER_EDIT_PICK_SPECS[state.name];
+  const raw = next.entityIds ?? [];
+  const kept = eligibleIds(spec, doc, new Set(raw));
+  // Single-object commands: W / C / Last / Previous / ALL take the first usable object and go on.
+  if (spec.single && kept.length > 0) return tryStartPowerEditCommand(state.name, doc, new Set([kept[0]])) ?? res;
+  if (kept.length === raw.length) return res;
+  const skipped = raw.length - kept.length;
+  return {
+    ...res,
+    nextState: { ...next, entityIds: kept, prompt: `${state.name} (${kept.length} selected): Click more ${spec.noun}, or press Enter to continue:` },
+    selection: new Set(kept),
+    logs: [`${state.name}: ${kept.length} object(s) selected (${skipped} skipped — not ${spec.noun}).`],
+  };
 }
 
 /** Object-pick override for `isObjectPickStep` (OSNAP off while picking objects, on while placing). */
@@ -294,20 +346,7 @@ export function tryStartPowerEditCommand(
     }
 
     case 'CALIBRATE': {
-      const visibleUnlocked = doc.entities.filter((e) => isEntityVisible(e, doc) && !isEntityLocked(e, doc)).length;
-      const whole = ids.length >= visibleUnlocked && visibleUnlocked > 1;
-      return {
-        nextState: {
-          name: 'CALIBRATE',
-          step: 0,
-          mode: whole ? 'ALL' : 'SEL',
-          prompt: `CALIBRATE (${whole ? 'WHOLE DRAWING, ' : ''}${ids.length} object${ids.length === 1 ? '' : 's'}): Pick the first point of a distance you know:`,
-          options: [],
-          points: [],
-          entityIds: ids,
-        },
-        logs: [`CALIBRATE: ${ids.length} object(s) will be scaled. Click two points whose true distance you know, then type that distance.`],
-      };
+      return calibrateStart(doc, ids, 'SEL');
     }
 
     case 'ISOPROJECT':
@@ -344,8 +383,8 @@ export function tryStartPowerEditCommand(
     }
 
     case 'FLATTEN': {
-      const z = countZValues(doc.entities);
-      if (z.zValues === 0) {
+      const z = countDocumentZ(doc);
+      if (z.zValues === 0 && z.nonFinite === 0) {
         return {
           nextState: null,
           logs: ['FLATTEN: Nothing to flatten — no object has a Z height (DXF/DWG import already stores 2D only).'],
@@ -356,7 +395,12 @@ export function tryStartPowerEditCommand(
         nextState: null,
         docPatch: () => flat,
         pushUndo: true,
-        logs: [`FLATTEN: Removed ${z.zValues} Z value(s) from ${z.objects} object(s). The drawing is now flat (Z = 0).`],
+        logs: [
+          z.zValues > 0
+            ? `FLATTEN: Removed ${z.zValues} Z value(s) from ${z.objects} object(s)${z.inBlocks ? ` (${z.inBlocks} inside block definitions)` : ''}. The drawing is now flat (Z = 0).`
+            : 'FLATTEN: No Z heights found.',
+          ...(z.nonFinite ? [`FLATTEN: Also repaired ${z.nonFinite} invalid number(s) (NaN/Infinity) to 0.`] : []),
+        ],
       };
     }
 
@@ -376,6 +420,23 @@ export function tryStartPowerEditCommand(
         };
       }
       return applyPure2D(doc);
+    }
+
+    case 'SIMPLIFYCURVES': {
+      const res = simplifyImportedMicroSegments(doc, ids, 0.05);
+      if (res.simplifiedCount === 0) {
+        return {
+          nextState: null,
+          logs: [`SIMPLIFYCURVES: Checked ${ids.length} polyline(s) — none had micro-segments to merge (nothing changed).`],
+        };
+      }
+      return {
+        nextState: null,
+        docPatch: (d) => simplifyImportedMicroSegments(d, ids, 0.05).doc,
+        pushUndo: true,
+        selection: new Set(ids),
+        logs: [`SIMPLIFYCURVES: Simplified ${res.simplifiedCount} of ${ids.length} polyline(s), removed ${res.verticesSaved} tiny vertices (Ctrl+Z to undo).`],
+      };
     }
 
     case 'ARRAYEDIT': {
@@ -440,7 +501,10 @@ function runSelectSimilar(
       mode: 'REFINE',
       prompt: `SELECTSIMILAR: ${sel.size} selected (same ${describeSimilarCriteria(c)}). Refine, or Enter to finish:`,
       options: [
-        { label: `Same size: ${onOff(c.size)}`, keyword: 'SIZE' },
+        // "Same size" only where the object type has a defined size (radius, length, height, scale…).
+        ...(doc.entities.some((e) => seeds.includes(e.id) && entitySizeKey(e) !== null)
+          ? [{ label: `Same size: ${onOff(c.size)}`, keyword: 'SIZE' }]
+          : []),
         { label: `Same color: ${onOff(c.color)}`, keyword: 'COLOR' },
         { label: `Same layer: ${onOff(c.layer)}`, keyword: 'LAYER' },
         { label: 'Done', keyword: 'DONE' },
@@ -499,6 +563,7 @@ export function tryHandlePowerEditPoint(
   doc: CadDocument,
   pickTol: number,
 ): CommandActionResult | null {
+  if (isPowerEditSelectState(state) && state.mode !== 'SELECT') return null; // W / C corner: commandRunner
   if (isPowerEditSelectState(state) && state.mode === 'SELECT') {
     const spec = POWER_EDIT_PICK_SPECS[state.name];
     const hit = pickBestEntity(doc, worldPt, pickTol, (e) => spec.filter(e, doc));
@@ -618,9 +683,19 @@ export function tryHandlePowerEditInput(
   cursorWorld: Point2D | null = null,
   pickTol = 1,
 ): CommandActionResult | null {
-  if (isPowerEditSelectState(state)) return null; // generic SELECT handling (Enter/W/C/ALL) in commandRunner
   const trimmed = rawInput.trim();
   const up = trimmed.toUpperCase();
+  if (isPowerEditSelectState(state)) {
+    // Explicit "Whole drawing" chip: start straight away (no extra Done) with the full, stated scope.
+    const spec = POWER_EDIT_PICK_SPECS[state.name];
+    if (spec.allowAll && state.mode === 'SELECT' && up === 'ALL') {
+      const ids = wholeDrawingIds(state.name, doc);
+      if (ids.length === 0) return { nextState: state, logs: [`${state.name}: The drawing has no ${spec.noun}.`] };
+      if (state.name === 'CALIBRATE') return calibrateStart(doc, ids, 'ALL');
+      return tryStartPowerEditCommand(state.name, doc, new Set(ids));
+    }
+    return null; // generic SELECT handling (Enter/W/C/ALL) in commandRunner, filtered by filterPowerEditSelection
+  }
   /** Typed coordinates (x,y / @dx,dy / polar) on a point step behave exactly like a click. */
   const typedPoint = (): CommandActionResult | null => {
     if (!trimmed) return null;
@@ -717,7 +792,7 @@ export function tryHandlePowerEditInput(
         if (target === null || !(target > 0)) return { nextState: state, logs: ['CALIBRATE: Type a positive distance, e.g. 250.'] };
         const ids = state.entityIds ?? [];
         const factor = target / dist(state.points[0], state.points[1]);
-        const scope = state.mode === 'ALL' ? `the WHOLE drawing (${ids.length} objects)` : `${ids.length} object(s)`;
+        const scope = calibrateScope(state, doc);
         return {
           nextState: {
             ...state,
@@ -735,8 +810,8 @@ export function tryHandlePowerEditInput(
         if (up === 'CANCEL' || up === 'C' || up === 'N' || up === 'NO') {
           return { nextState: null, logs: ['CALIBRATE: Cancelled — nothing was scaled.'] };
         }
-        if (up && up !== 'APPLY' && up !== 'A' && up !== 'Y' && up !== 'YES') {
-          return { nextState: state, logs: ['CALIBRATE: Press Enter / Apply to scale, or Cancel.'] };
+        if (up !== 'APPLY' && up !== 'A' && up !== 'Y' && up !== 'YES') {
+          return { nextState: state, logs: ['CALIBRATE: Nothing scaled yet — click Apply (or type Y) to scale, or Cancel.'] };
         }
         const ids = state.entityIds ?? [];
         const [p1, p2] = state.points;
@@ -826,7 +901,13 @@ export function tryHandlePowerEditInput(
       }
       if (state.mode === 'NESTED') {
         if (up === 'ALL' || up === 'A') return { nextState: ncopyBaseState(label, all, []) };
-        if (!up || up === 'DONE' || up === 'D') return { nextState: ncopyBaseState(label, all, state.entityIds ?? []) };
+        if (!up || up === 'DONE' || up === 'D') {
+          // An empty pick never silently means "whole block" — the user must choose All objects explicitly.
+          if ((state.entityIds?.length ?? 0) === 0) {
+            return { nextState: state, logs: [`NCOPY: No object chosen yet — click objects inside ${label}, or choose All objects.`] };
+          }
+          return { nextState: ncopyBaseState(label, all, state.entityIds ?? []) };
+        }
         return { nextState: state, logs: ['NCOPY: Click objects inside the block, All, or Enter.'] };
       }
       if (state.mode === 'DEST') {
@@ -897,10 +978,14 @@ function isoPlaceState(
 // PREVIEW (ghosts)
 // ---------------------------------------------------------------------------
 
-export function tryComputePowerEditPreview(state: ActiveCommandState, cursor: Point2D, doc: CadDocument): CommandPreview | null {
+/**
+ * `cursor` is null while the mouse is off the canvas (e.g. on the Apply / Cancel chips): the static previews
+ * (CALIBRATE confirm ghost, NCOPY chosen objects) still render; cursor-following ghosts need the cursor.
+ */
+export function tryComputePowerEditPreview(state: ActiveCommandState, cursor: Point2D | null, doc: CadDocument): CommandPreview | null {
   switch (state.name) {
     case 'ISOPROJECT': {
-      if (state.mode !== 'PLACE' || !state.ghostEntities || !state.basePoint) return null;
+      if (!cursor || state.mode !== 'PLACE' || !state.ghostEntities || !state.basePoint) return null;
       return {
         entities: ghostPreview(state.ghostEntities, cursor.x - state.basePoint.x, cursor.y - state.basePoint.y),
         rubberBands: [],
@@ -909,6 +994,7 @@ export function tryComputePowerEditPreview(state: ActiveCommandState, cursor: Po
     case 'NCOPY': {
       if (!state.ghostEntities) return null;
       if (state.mode === 'DEST' && state.points[0]) {
+        if (!cursor) return null;
         const b = state.points[0];
         return {
           entities: ghostPreview(ncopyChosen(state), cursor.x - b.x, cursor.y - b.y),
@@ -922,7 +1008,7 @@ export function tryComputePowerEditPreview(state: ActiveCommandState, cursor: Po
       return null;
     }
     case 'CALIBRATE': {
-      if (state.step === 1 && state.points[0]) return { entities: [], rubberBands: [{ p1: state.points[0], p2: cursor }] };
+      if (state.step === 1 && state.points[0]) return cursor ? { entities: [], rubberBands: [{ p1: state.points[0], p2: cursor }] } : null;
       if (state.step === 2 && state.points.length >= 2) {
         return { entities: [], rubberBands: [{ p1: state.points[0], p2: state.points[1], dashed: true }] };
       }

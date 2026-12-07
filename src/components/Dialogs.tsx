@@ -651,7 +651,7 @@ const ArrayModal: React.FC<{
   const [pathId, setPathId] = useState(pathCandidates[0]?.id ?? '');
   const [pathMode, setPathMode] = useState<'count' | 'distance'>('count');
   const [pathVal, setPathVal] = useState(editMeta?.kind === 'path' ? editMeta.count ?? 8 : 8);
-  const [pathAlign, setPathAlign] = useState(true);
+  const [pathAlign, setPathAlign] = useState(editMeta?.rotateItems ?? true);
 
   return (
     <>
@@ -692,6 +692,18 @@ const ArrayModal: React.FC<{
             Rotate items as copied
           </label>
         </div>
+      ) : editing ? (
+        // Editing a path array: only what Update Array can change (path and spacing mode stay as created).
+        <div className="modal-body grid-2">
+          <label>
+            Items per object (incl. the original)
+            <input type="number" min={2} step={1} value={pathVal} onChange={(e) => setPathVal(Number(e.target.value))} />
+          </label>
+          <label className="check-inline span-2">
+            <input type="checkbox" checked={pathAlign} onChange={(e) => setPathAlign(e.target.checked)} />
+            Align items tangent to path curve
+          </label>
+        </div>
       ) : (
         <div className="modal-body grid-2">
           <label className="span-2">
@@ -730,7 +742,7 @@ const ArrayModal: React.FC<{
             if (editing && editArrayId && onUpdate) {
               if (mode === 'rect') onUpdate(editArrayId, { rows: Math.max(1, Math.round(rows)), cols: Math.max(1, Math.round(cols)), rowSpacing: rowSp, colSpacing: colSp });
               else if (mode === 'polar') onUpdate(editArrayId, { center: { x: cx, y: cy }, count: Math.max(2, Math.round(count)), fillAngleDeg: fillDeg, rotateItems });
-              else onUpdate(editArrayId, { count: Math.max(1, Math.round(pathVal)) });
+              else onUpdate(editArrayId, { count: Math.max(2, Math.round(pathVal)), rotateItems: pathAlign });
               onClose();
               return;
             }

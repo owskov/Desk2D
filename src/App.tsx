@@ -6498,7 +6498,8 @@ export const App: React.FC = () => {
           }
           const arrayId = createId('arr');
           const createdRaw = createPathArray(src, pathEnt, doc, mode, value, align);
-          const meta = { arrayId, kind: 'path' as const, pathEntityId, count: createdRaw.length + 1, rotateItems: align };
+          // count = items per source object (incl. the source), so ARRAYEDIT regenerates the same layout.
+          const meta = { arrayId, kind: 'path' as const, pathEntityId, count: Math.round(createdRaw.length / src.length) + 1, rotateItems: align };
           const created = createdRaw.map((e) => ({ ...e, arrayMeta: meta }));
           commitDocChange(
             (d) => ({
