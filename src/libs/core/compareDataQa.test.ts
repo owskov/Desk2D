@@ -305,7 +305,7 @@ describe('AUDIT and PREEXPORTAUDIT: confirmed deletion, locatable findings, DXF 
     // A clean drawing keeps the old one-line summary.
     const clean = startCommand('AUDIT', revA(), new Set());
     expect(clean.nextState).toBeNull();
-    expect(clean.logs?.[0]).toMatch(/0 error\(s\) found, 0 repaired/);
+    expect(clean.logs?.[0]).toContain('Found 0 errors, repaired 0.');
   });
 
   it('AUDIT confirm prompt hands other typed commands on instead of swallowing them (scripts)', () => {
