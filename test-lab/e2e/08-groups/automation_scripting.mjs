@@ -283,14 +283,16 @@ export default {
         await waitOut(page, /PROBE \{/, 12000);
         const res = JSON.parse(/PROBE (\{.*?\})/.exec(await out(page))[1]);
         assert(JSON.stringify(res) === JSON.stringify({ origin: 'opaque', same: 'blocked', cross: 'blocked', frame: 'blocked', eval: 'blocked' }), `Sandbox boundary broken: ${JSON.stringify(res)}`);
-        // Breaking out of the wrapper (council R1 finding) must not give more power: the prelude refuses or the
-        // frame policy still blocks everything; the drawing stays unchanged.
-        const before = (await doc(page)).entities.length;
-        await editor.fill('});\nfunction Set() { return { has() { return true; } }; }\n(function () {\n');
+        // Breaking out of the wrapper and hoisting a fake built-in (council R1/R2 finding) must not give more
+        // power: the prelude never calls it before stripping, so the run is just an empty macro; the drawing
+        // stays unchanged and nothing reaches the network.
+        const before = await doc(page);
+        await editor.fill('});\nfunction Set() { return { has() { return true; } }; }\nfunction Map() { return {}; }\n(function () {\n');
         await run();
-        await waitOut(page, /Line \d+|TypeError|SyntaxError|could not isolate|Macro/);
-        assert(!/JavaScript finished/.test(await out(page)), `Breakout attempt must not run: ${await out(page)}`);
-        assert((await doc(page)).entities.length === before, 'Breakout attempt changed the drawing');
+        await waitOut(page, /JavaScript finished|Line \d+|Error|could not isolate|Macro/);
+        assert(/JavaScript finished: no drawing changes|Line \d+|Error|could not isolate/.test(await out(page)), `Breakout attempt gave an unexpected result: ${await out(page)}`);
+        const after = await doc(page);
+        assert(after.entities.length === before.entities.length && after.layers.length === before.layers.length, 'Breakout attempt changed the drawing');
         await page.waitForTimeout(300);
         assert(leakTraffic.responses.length === 0, `Sandbox reached the network: ${leakTraffic.responses.join(', ')}`);
         const notCsp = leakTraffic.failures.filter((f) => !/BLOCKED_BY_CSP|csp/i.test(f));

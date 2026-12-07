@@ -978,6 +978,8 @@ export const App: React.FC = () => {
   useEffect(() => {
     const was = prevScriptingEnabled.current;
     prevScriptingEnabled.current = scriptingEnabled;
+    // Turning the group off mid-session closes the console (typed commands like JSRUN still open it on purpose).
+    if (was && !scriptingEnabled) setScriptConsole((c) => (c.open ? { ...c, open: false } : c));
     if (!scriptingEnabled || was) return;
     const loaded = new Map<string, ReturnType<typeof loadStartupLisp>>();
     const errors: string[] = [];
@@ -3891,8 +3893,7 @@ export const App: React.FC = () => {
       const lookupLisp = (k: string) => currentTab.lispCommands[k] ?? currentTab.lispCommands[`C:${k}`];
       // A user alias may point at a LISP command (e.g. NR -> NUMMERER).
       const aliasTarget = fromCli ? effectiveAliases?.[lispCmdKey]?.toUpperCase().replace(/^C:/, '') : undefined;
-      // Preview group off → LISP commands are dormant (they come back when Scripts & Macros is turned on again).
-      const registeredLisp = fromCli && scriptingEnabled ? (lookupLisp(lispCmdKey) ?? (aliasTarget ? lookupLisp(aliasTarget) : undefined)) : undefined;
+      const registeredLisp = fromCli ? (lookupLisp(lispCmdKey) ?? (aliasTarget ? lookupLisp(aliasTarget) : undefined)) : undefined;
       if (registeredLisp) {
         clearRibbonHighlight();
         if (doc.activeSpace !== 'model' && !currentTab.beditSession) {
@@ -6415,7 +6416,7 @@ export const App: React.FC = () => {
           />
         )}
 
-        {scriptingEnabled && scriptConsole.open && (
+        {scriptConsole.open && (
           <ScriptConsolePanel
             lang={scriptConsole.lang}
             onLangChange={(lang) => setScriptConsole((c) => ({ ...c, lang }))}
