@@ -910,6 +910,8 @@ export function EngraveDialog(props: EngraveDialogProps): React.ReactElement {
           (live) => {
             const plan = planEngraving(live, input, profile, { date: sessionDate });
             text = plan.text;
+            // The drawing may have changed since the row was shown: never write a plan that no longer fits.
+            if (!plan.fits) return live;
             return applyEngravePlan(live, plan, profile).doc;
           },
           `ENGRAVETEXT: Engraved "${item.result?.plan.text ?? text}" on layer ${profile.layer} (pen ${profile.aci}). Ctrl+Z undoes it.`,

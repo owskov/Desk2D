@@ -512,6 +512,38 @@ describe('engrave apply + DXF output', () => {
     for (let i = 0; i < 4; i++) expect(out.entities.some((e) => e.id === `h${i}`)).toBe(true);
   });
 
+  it('keeps lone lines, a V and a rectangle drawn as one open polyline on the engraving layer', () => {
+    const pl = (id: string, pts: Array<[number, number]>) =>
+      ({ ...base, layer: 'ENGRAVE', id, type: 'polyline', closed: false, vertices: pts.map(([x, y]) => ({ x, y })) }) as CadEntity;
+    const doc = plateDoc(rect(200, 100));
+    doc.entities.push(pl('bend', [[20, 50], [180, 50]]), pl('v', [[20, 80], [30, 70], [40, 80]]));
+    const plan = planEngraving(doc, { fileName: 'A.dxf', index: 1 }, P());
+    expect(plan.removeIds).not.toContain('bend');
+    expect(plan.removeIds).not.toContain('v');
+    const doc2 = plateDoc(rect(200, 100));
+    doc2.entities.push(pl('r', [[80, 40], [120, 40], [120, 60], [80, 60], [80, 40]]));
+    const plan2 = planEngraving(doc2, { fileName: 'A.dxf', index: 1 }, P());
+    expect(plan2.status).toBe('layer-conflict');
+    expect(plan2.removeIds).not.toContain('r');
+  });
+
+  it('replaces exploded text but keeps a bend line next to it', () => {
+    const prof = P({ output: 'polylines' });
+    const doc = plateDoc(rect(200, 100));
+    const first = applyEngravePlan(doc, planEngraving(doc, { fileName: 'PART-7B.dxf', index: 1 }, prof), prof).doc;
+    const textIds = first.entities.filter((e) => e.layer === 'ENGRAVE').map((e) => e.id);
+    first.entities.push({ ...base, layer: 'ENGRAVE', id: 'bend', type: 'polyline', closed: false, vertices: [{ x: 5, y: 10 }, { x: 195, y: 10 }] } as CadEntity);
+    // Two shorter parallel scribe lines right next to the text are kept too.
+    const tb = first.entities.filter((e) => e.layer === 'ENGRAVE' && e.id !== 'bend').flatMap((e) => (e as { vertices: Array<{ x: number; y: number }> }).vertices);
+    const ty = Math.min(...tb.map((q) => q.y));
+    const tx = Math.min(...tb.map((q) => q.x));
+    for (const [k, dy] of [[1, 1], [2, 3]] as const) {
+      first.entities.push({ ...base, layer: 'ENGRAVE', id: `s${k}`, type: 'polyline', closed: false, vertices: [{ x: tx, y: ty - dy }, { x: tx + 30, y: ty - dy }] } as CadEntity);
+    }
+    const plan2 = planEngraving(first, { fileName: 'PART-7B.dxf', index: 1 }, prof);
+    expect([...plan2.removeIds].sort()).toEqual([...textIds].sort());
+  });
+
   it('re-runs exploded output for every letter and digit without a false layer clash', () => {
     for (const font of ['simplex', 'iso', 'romans', 'gothic'] as const) {
       const prof = P({ output: 'polylines', font });

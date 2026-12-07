@@ -771,15 +771,77 @@ function buildRegion(
     best = under.reduce<ExtractedPart | null>((acc, p) => (acc === null || p.grossArea < acc.grossArea ? p : acc), null) ?? largest(parts);
   } else best = largest(parts);
 
-  // Classify what is on the engraving layer. Only proven old engraving may be replaced: TEXT / MTEXT, and polylines
-  // whose shape is exactly a stroke of one of the single-line fonts (what exploded mode writes — this also covers the
-  // self-closing strokes of O / 0 / 8). Any other loop on the engraving layer (closed polylines, circles, polylines
-  // whose ends meet, chains of open curves) is cut geometry → layer conflict (blocked); it is never deleted.
+  // Classify what is on the engraving layer. Only proven old engraving may be replaced: TEXT / MTEXT, and exploded
+  // text — polylines whose shape is exactly a stroke of one of the single-line fonts AND that sit in a text-like
+  // group (≥ 3 strokes close together with ≥ 2 different stroke shapes). A lone line, a V, a cross, parallel bend
+  // lines or a rectangle drawn as lines is never text: it is kept. Any loop on the engraving layer that is not proven
+  // engraving (closed polylines, circles, short polylines whose ends meet, chains of straight pieces) is cut
+  // geometry → layer conflict (blocked); it is never deleted.
   let layerConflict = false;
   const replaceable = new Set<string>();
+  const cand: PolylineEntity[] = [];
   for (const e of engr) {
     if (e.type === 'text' || e.type === 'mtext') replaceable.add(e.id);
-    else if (e.type === 'polyline' && !(e as PolylineEntity).closed && isFontGlyphStroke((e as PolylineEntity).vertices)) replaceable.add(e.id);
+    else if (e.type === 'polyline' && !(e as PolylineEntity).closed) {
+      const v = (e as PolylineEntity).vertices;
+      if (v.length < 2) continue;
+      const span = Math.hypot(v[0].x - v[v.length - 1].x, v[0].y - v[v.length - 1].y);
+      let ext = 0;
+      for (const q of v) ext = Math.max(ext, Math.hypot(q.x - v[0].x, q.y - v[0].y));
+      // Self-closing glyph strokes (O / 0 / 8) are smooth curves with many points; a short closed run is a cut shape.
+      if (span <= ext * 1e-6 && v.length <= 5) continue;
+      if (isFontGlyphStroke(v)) cand.push(e as PolylineEntity);
+    }
+  }
+  if (cand.length > 0) {
+    const bb = cand.map((e) => {
+      let x0 = Infinity;
+      let y0 = Infinity;
+      let x1 = -Infinity;
+      let y1 = -Infinity;
+      for (const q of e.vertices) {
+        x0 = Math.min(x0, q.x);
+        y0 = Math.min(y0, q.y);
+        x1 = Math.max(x1, q.x);
+        y1 = Math.max(y1, q.y);
+      }
+      return { x0, y0, x1, y1, d: Math.hypot(x1 - x0, y1 - y0) };
+    });
+    const parent = cand.map((_, i) => i);
+    const find = (i: number): number => (parent[i] === i ? i : (parent[i] = find(parent[i])));
+    for (let i = 0; i < cand.length; i++) {
+      for (let j = i + 1; j < cand.length; j++) {
+        const A = bb[i];
+        const B = bb[j];
+        const gap = Math.hypot(Math.max(0, A.x0 - B.x1, B.x0 - A.x1), Math.max(0, A.y0 - B.y1, B.y0 - A.y1));
+        const big = Math.max(A.d, B.d);
+        // Glyph strokes of one text are of similar size; a long line next to the text never links to it.
+        if (big <= 12 * Math.max(Math.min(A.d, B.d), 1e-9) && gap <= 0.75 * big) parent[find(i)] = find(j);
+      }
+    }
+    const groups = new Map<number, number[]>();
+    cand.forEach((_, i) => {
+      const r = find(i);
+      const g = groups.get(r) ?? [];
+      g.push(i);
+      groups.set(r, g);
+    });
+    for (const g0 of groups.values()) {
+      // Drop a line far larger than every other stroke (one that happens to touch the text): glyph strokes of a
+      // text come in several of similar size, a bend/scribe line is a single outlier.
+      const g = g0.slice().sort((x, y) => bb[y].d - bb[x].d);
+      while (g.length > 1 && bb[g[0]].d > 2.5 * bb[g[1]].d) g.shift();
+      // Straight pieces much longer than the text's curved/bent strokes (≈ one cap height) are not glyph strokes.
+      const bent = g.filter((i) => cand[i].vertices.length >= 3).map((i) => bb[i].d);
+      if (bent.length > 0) {
+        const ref = Math.max(...bent);
+        for (let k = g.length - 1; k >= 0; k--) if (cand[g[k]].vertices.length === 2 && bb[g[k]].d > 2 * ref) g.splice(k, 1);
+      }
+      if (g.length < 3) continue;
+      const shapes = new Set(g.map((i) => (strokeSignature(cand[i].vertices) ?? []).map((x) => x.toFixed(2)).join(',')));
+      if (shapes.size < 2) continue;
+      for (const i of g) replaceable.add(cand[i].id);
+    }
   }
   // Single-line glyphs never close a loop out of short straight strokes alone (D, B, P, R close with a curved bowl;
   // O / 0 / 8 are one self-closing stroke). A loop of such straight pieces is a cut hole/contour drawn as lines → keep it.
@@ -788,6 +850,8 @@ function buildRegion(
     const byId = new Map(replPolys.map((e) => [e.id, e as PolylineEntity]));
     for (const lp of safeParts(doc, replPolys.map((e) => e.id))) {
       const src = lp.sourceEntityIds.filter((id) => byId.has(id));
+      // Zero-area "loops" are doubled serif strokes (ROMANS draws some twice), not holes.
+      if (lp.grossArea <= 1e-9) continue;
       if (src.length > 1 && src.every((id) => byId.get(id)!.vertices.length <= 3)) for (const id of src) replaceable.delete(id);
     }
   }
