@@ -35,6 +35,7 @@ import {
   resolveBlockPinWorldPosition,
 } from '@niche/index';
 import { parseDwg, writeDwg, writeDwgR2000 } from '@dwg/index';
+import { bboxIntersects } from '@geom/index';
 import { parseDxf } from '@dxf/parser';
 import { summarizeDxfExportSimplifications, writeDxf } from '@dxf/writer';
 import { createPlaceBlockCommandState, handleCommandInput, handleCommandPoint, isCommandTextStep, rescalePlaceBlockState, startCommand, type CommandPointMeta } from './commandRunner';
@@ -327,6 +328,48 @@ describe('Symbol library & smart domain tools', () => {
     expect(label.layer).toBe('E-WIRE');
     expect(doc.entities.find((e) => e.id === net.entityId)?.layer).toBe('E-WIRE');
     expect(doc.layers.some((l) => l.name === 'E-WIRE')).toBe(true);
+  });
+
+  it('keeps the numbers on adjacent wire branches readable through placement, rerouting and renumbering', () => {
+    let doc = createBlankDocument('Elec', 'mm');
+    const fuse = addInsert(doc, 'ELEC-FUSE', 0, 0);
+    const sw = addInsert(doc, 'ELEC-PUSHBUTTON', 100, 0);
+    const lamp = addInsert(doc, 'ELEC-LAMP-PILOT', 100, -80);
+    const fusePin = { insertId: fuse.id, pinId: '2' };
+    const switchPin = { insertId: sw.id, pinId: '1' };
+    doc = connectBlockPinsWithWire(doc, fusePin, switchPin).doc;
+    doc = connectBlockPinsWithWire(doc, switchPin, { insertId: lamp.id, pinId: 'X1' }).doc;
+    doc = connectBlockPinsWithWire(doc, fusePin, { insertId: lamp.id, pinId: 'X2' }).doc;
+
+    const branchLabels = (drawing: CadDocument) => drawing.wireNets!.slice(1).map((net) =>
+      drawing.entities.find((e) => e.id === net.labelEntityId) as TextEntity,
+    );
+    const branchesOverlap = (drawing: CadDocument) => {
+      const [a, b] = branchLabels(drawing);
+      return bboxIntersects(entityBBoxOf(a, drawing), entityBBoxOf(b, drawing));
+    };
+    expect(branchLabels(doc).map((label) => label.text)).toEqual(['W002', 'W003']);
+    expect(branchesOverlap(doc)).toBe(false);
+    const [first, second] = branchLabels(doc);
+    const previousDrawing = {
+      ...doc,
+      entities: doc.entities.map((entity) => entity.id === second.id
+        ? { ...second, position: { x: second.position.x, y: first.position.y } }
+        : entity),
+    };
+    expect(branchesOverlap(previousDrawing)).toBe(true);
+    expect(branchesOverlap(autoNumberWireNets(previousDrawing).doc)).toBe(false);
+
+    const moved = {
+      ...doc,
+      entities: doc.entities.map((entity) => entity.id === lamp.id
+        ? { ...lamp, position: { x: 100, y: -100 } }
+        : entity),
+    };
+    const rerouted = rerouteConnectedWires(moved, new Set([lamp.id]));
+    expect(rerouted.reroutedCount).toBe(2);
+    expect(branchesOverlap(rerouted.doc)).toBe(false);
+    expect(rerouteConnectedWires(rerouted.doc, new Set([lamp.id])).doc).toBe(rerouted.doc);
   });
 
   it('WIRECONNECT rejects the same pair in either direction and leaves distinct connections available', () => {

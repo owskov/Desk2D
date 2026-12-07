@@ -1,6 +1,8 @@
 import {
   angleBetweenPoints,
+  BBox,
   bboxFromPoints,
+  bboxIntersects,
   bboxSize,
   computeMLineOutlines,
   dist,
@@ -2334,7 +2336,30 @@ function schematicTextHeight(doc: CadDocument, ref: WirePinRef, baseHeight: numb
 // Number labels are read directly on the schematic and need to stay recognizable when zoomed out.
 const WIRE_NUMBER_BASE_HEIGHT = 10;
 
-function wireLabelPlacement(route: readonly Point2D[], h: number): { position: Point2D; align: 'center' | 'left' } {
+function wireLabelBoxes(doc: CadDocument): Map<string, BBox> {
+  const labelIds = new Set((doc.wireNets ?? []).map((net) => net.labelEntityId));
+  const boxes = new Map<string, BBox>();
+  for (const entity of doc.entities) {
+    if (entity.type === 'text' && labelIds.has(entity.id)) {
+      boxes.set(entity.id, entityBBox(entity, doc));
+    }
+  }
+  return boxes;
+}
+
+function wireLabelFits(box: BBox, occupied: ReadonlyMap<string, BBox>): boolean {
+  for (const other of occupied.values()) {
+    if (bboxIntersects(other, box)) return false;
+  }
+  return true;
+}
+
+function placeWireLabel(
+  doc: CadDocument,
+  route: readonly Point2D[],
+  label: Omit<TextEntity, 'align'>,
+  occupied: ReadonlyMap<string, BBox>,
+): TextEntity {
   let bestI = 0;
   let bestLen = -1;
   for (let i = 0; i < route.length - 1; i++) {
@@ -2347,10 +2372,28 @@ function wireLabelPlacement(route: readonly Point2D[], h: number): { position: P
   const a = route[bestI] ?? pt(0, 0);
   const b = route[bestI + 1] ?? a;
   const mid = pt((a.x + b.x) / 2, (a.y + b.y) / 2);
+  const h = label.height;
   const horizontal = Math.abs(b.x - a.x) >= Math.abs(b.y - a.y);
-  return horizontal
-    ? { position: pt(mid.x, mid.y + h * 0.5), align: 'center' }
-    : { position: pt(mid.x + h * 0.5, mid.y - h * 0.5), align: 'left' };
+  const placed: TextEntity = horizontal
+    ? { ...label, position: pt(mid.x, mid.y + h * 0.5), align: 'center' }
+    : { ...label, position: pt(mid.x + h * 0.5, mid.y - h * 0.5), align: 'left' };
+  const box = entityBBox(placed, doc);
+  if (wireLabelFits(box, occupied)) return placed;
+
+  // Stagger nearby labels along their own wire, with a gap between text boxes.
+  const axis = horizontal ? 'x' : 'y';
+  const min = Math.min(a[axis], b[axis]);
+  const max = Math.max(a[axis], b[axis]);
+  const textMin = horizontal ? box.minX : box.minY;
+  const textMax = horizontal ? box.maxX : box.maxY;
+  const spacing = textMax - textMin + h * 0.3;
+  for (const step of [1, -1, 2, -2, 3, -3]) {
+    const shift = spacing * step;
+    if (textMin + shift < min || textMax + shift > max) continue;
+    const shifted = { ...placed, position: { ...placed.position, [axis]: placed.position[axis] + shift } };
+    if (wireLabelFits(entityBBox(shifted, doc), occupied)) return shifted;
+  }
+  return placed;
 }
 
 export function connectBlockPinsWithWire(
@@ -2382,17 +2425,15 @@ export function connectBlockPinsWithWire(
   };
   const nextNum = options?.wireNumber ?? nextFreeWireNumber(doc);
   const h = schematicTextHeight(doc, from, WIRE_NUMBER_BASE_HEIGHT);
-  const place = wireLabelPlacement(route, h);
-  const labelEnt: TextEntity = {
+  const labelEnt = placeWireLabel(doc, route, {
     ...makeBaseProps(doc),
     layer,
     type: 'text',
-    position: place.position,
+    position: route[0],
     text: nextNum,
     height: h,
     rotation: 0,
-    align: place.align,
-  };
+  }, wireLabelBoxes(doc));
   const net: WireNet = {
     id: createId(),
     wireNumber: nextNum,
@@ -2429,7 +2470,7 @@ export function rerouteConnectedWires(
   const entitiesById = new Map<string, CadEntity>();
   for (const entity of doc.entities) entitiesById.set(entity.id, entity);
   const routeMap = new Map<string, Point2D[]>();
-  const labelMap = new Map<string, { position: Point2D; align: 'center' | 'left' }>();
+  const pendingLabels = new Map<TextEntity, Point2D[]>();
   const removeLabels = new Set<string>();
   const keptNets: WireNet[] = [];
   let reroutedCount = 0;
@@ -2456,12 +2497,23 @@ export function rerouteConnectedWires(
     routeMap.set(net.entityId, route);
     const label = net.labelEntityId ? entitiesById.get(net.labelEntityId) : undefined;
     if (label?.type === 'text') {
-      labelMap.set(label.id, wireLabelPlacement(route, label.height));
+      pendingLabels.set(label, route);
     }
     reroutedCount++;
   }
 
   if (reroutedCount === 0 && prunedCount === 0) return { doc, reroutedCount: 0, prunedCount: 0, removedWithComponentCount: 0 };
+  const labelMap = new Map<string, TextEntity>();
+  if (pendingLabels.size > 0) {
+    const occupied = wireLabelBoxes(doc);
+    for (const removed of removeLabels) occupied.delete(removed);
+    for (const label of pendingLabels.keys()) occupied.delete(label.id);
+    for (const [label, route] of pendingLabels) {
+      const placed = placeWireLabel(doc, route, label, occupied);
+      labelMap.set(label.id, placed);
+      occupied.set(placed.id, entityBBox(placed, doc));
+    }
+  }
   const entities: CadEntity[] = [];
   let changed = prunedCount > 0;
   for (const e of doc.entities) {
@@ -2482,7 +2534,7 @@ export function rerouteConnectedWires(
     if (lbl && e.type === 'text') {
       const same = Math.abs(lbl.position.x - e.position.x) < 1e-9 && Math.abs(lbl.position.y - e.position.y) < 1e-9 && lbl.align === e.align;
       if (!same) changed = true;
-      entities.push(same ? e : { ...e, position: lbl.position, align: lbl.align });
+      entities.push(same ? e : lbl);
       continue;
     }
     entities.push(e);
@@ -2499,39 +2551,44 @@ export function autoNumberWireNets(
   pad = 3,
 ): { doc: CadDocument; count: number } {
   const nets = doc.wireNets ?? [];
-  const labelText = new Map<string, string>();
-  const textIds = new Set<string>();
-  for (const e of doc.entities) if (e.type === 'text') textIds.add(e.id);
+  const labels = new Map<string, TextEntity>();
+  const entitiesById = new Map(doc.entities.map((entity) => [entity.id, entity]));
+  const occupied = new Map<string, BBox>();
   const newLabels: TextEntity[] = [];
   let layers = doc.layers;
   const updated = nets.map((n, i) => {
     const wireNumber = `${prefix}${String(start + i).padStart(pad, '0')}`;
-    if (n.labelEntityId && textIds.has(n.labelEntityId)) {
-      labelText.set(n.labelEntityId, wireNumber);
+    const existing = n.labelEntityId ? entitiesById.get(n.labelEntityId) : undefined;
+    const wire = entitiesById.get(n.entityId);
+    if (existing?.type === 'text') {
+      let label = { ...existing, text: wireNumber };
+      if (wire?.type === 'polyline' && !wireLabelFits(entityBBox(label, doc), occupied)) {
+        label = placeWireLabel(doc, wire.vertices, label, occupied);
+      }
+      labels.set(label.id, label);
+      occupied.set(label.id, entityBBox(label, doc));
       return { ...n, wireNumber };
     }
     // Wire from an older drawing without a visible number: add the label now
-    const wire = doc.entities.find((e) => e.id === n.entityId);
-    if (!wire || wire.type !== 'polyline' || wire.vertices.length < 2) return { ...n, wireNumber };
+    if (wire?.type !== 'polyline' || wire.vertices.length < 2) return { ...n, wireNumber };
     layers = ensureNamedLayer(layers, WIRE_LAYER, '#38bdf8');
     const h = schematicTextHeight(doc, n.from, WIRE_NUMBER_BASE_HEIGHT);
-    const place = wireLabelPlacement(wire.vertices, h);
-    const label: TextEntity = {
+    const label = placeWireLabel(doc, wire.vertices, {
       ...makeBaseProps(doc),
       layer: wire.layer,
       type: 'text',
-      position: place.position,
+      position: wire.vertices[0],
       text: wireNumber,
       height: h,
       rotation: 0,
-      align: place.align,
-    };
+    }, occupied);
     newLabels.push(label);
+    occupied.set(label.id, entityBBox(label, doc));
     return { ...n, wireNumber, labelEntityId: label.id };
   });
   const relabeled =
-    labelText.size > 0
-      ? doc.entities.map((e) => (e.type === 'text' && labelText.has(e.id) ? { ...e, text: labelText.get(e.id)! } : e))
+    labels.size > 0
+      ? doc.entities.map((e) => labels.get(e.id) ?? e)
       : doc.entities;
   const entities = newLabels.length > 0 ? [...relabeled, ...newLabels] : relabeled;
   return { doc: { ...doc, layers, entities, wireNets: updated }, count: updated.length };
