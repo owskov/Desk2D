@@ -6496,3 +6496,25 @@ html, body, #root {
 .split-svg-part:focus-visible {
   outline: 2px solid var(--focus);
 }
+
+/* Annotate > Rooms & Wiring: full tools from 1400 px, one slide-out button below (the tab is full at 1280 px) */
+div.ribbon-smart-wide {
+  display: flex;
+  gap: 2px;
+}
+.ribbon-smart-narrow {
+  display: none;
+}
+@media (max-width: 1399px) {
+  .ribbon-smart-wide,
+  div.ribbon-smart-wide {
+    display: none;
+  }
+  .ribbon-smart-narrow {
+    display: inline;
+  }
+  .ribbon-slideout-trigger {
+    max-width: 46px;
+    min-width: 30px;
+  }
+}
