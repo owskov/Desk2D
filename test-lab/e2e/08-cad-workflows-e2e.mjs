@@ -12,6 +12,7 @@ import { LabSuiteRunner, assert } from '../harness/runner.mjs';
 import { verifyBuildManifestArtifacts } from '../scripts/build-profiles.mjs';
 import { appendHistoryEntry, readAppVersionInfo } from '../harness/historyLedger.mjs';
 import { pointDistance } from '../oracle/geomInvariants.mjs';
+import { runScriptingWorkflow } from './08-scripting-workflow.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = path.resolve(__dirname, '../..');
@@ -1468,6 +1469,18 @@ export async function runCadWorkflowsSuite({ recordHistory = false, releaseCandi
       assert(guards.telemetry.pageErrors.length === 0 && guards.telemetry.consoleErrors.length === 0, 'Errors in All-Feature workflow audit');
       await context.close();
       return { workflowsAudited: scorecard.length };
+    });
+
+    await runner.test('8.6 Scripts & Macros: docked console, .scr/LISP/JS from Ribbon, LISP on preselection, JS sandbox isolation, line-numbered errors, aliases', async () => {
+      const { context, page, guards } = await openWorkflowPage(browser, srv.baseUrl);
+      let clicks = null;
+      await recordStep('Scripts & Macros', 'Ribbon Tools', 'Mouse/Ribbon', async () => {
+        clicks = await runScriptingWorkflow(page, { clickRibbonTab, clickRibbonTool, startBlank: startBlankViaRibbon });
+        return `clicks ${JSON.stringify(clicks)}`;
+      });
+      assert(guards.telemetry.pageErrors.length === 0 && guards.telemetry.consoleErrors.length === 0, 'Errors in Scripts & Macros workflow');
+      await context.close();
+      return { clicks };
     });
   } finally {
     await browser.close();

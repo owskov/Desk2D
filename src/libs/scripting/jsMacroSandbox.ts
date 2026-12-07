@@ -187,7 +187,8 @@ const __desk2dMacro = (() => {
       if (typeof k !== 'string' || ALLOW.has(k)) continue;
       let v;
       try { v = obj[k]; } catch (e) { v = undefined; }
-      if (v !== undefined && v !== null) leaked.push(k);
+      // Primitive constants (e.g. TEMPORARY/PERSISTENT = 0/1 in Chromium) are harmless; objects and functions are capabilities.
+      if (v !== null && (typeof v === 'object' || typeof v === 'function')) leaked.push(k);
     }
   }
 

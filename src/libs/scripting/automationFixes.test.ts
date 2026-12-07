@@ -1,0 +1,151 @@
+import { describe, expect, it } from 'vitest';
+import {
+  createBlankDocument,
+  formatPgp,
+  mergeAliases,
+  parsePgp,
+  readUserAliases,
+  suggestCommands,
+  validateAliasBinding,
+  writeUserAliases,
+  type CadDocument,
+} from '@core/index';
+import { loadStartupLisp, readStartupLisp, upsertStartupLisp, removeStartupLisp } from './lispStartupSuite';
+import { runAutoLisp } from './lisp';
+import { runCadScript } from './scriptRunner';
+
+/** Regression tests for the automation_scripting review (RAPPORT §2–4). */
+
+function memStorage() {
+  const m = new Map<string, string>();
+  return { getItem: (k: string) => m.get(k) ?? null, setItem: (k: string, v: string) => void m.set(k, v) };
+}
+
+function beslag(): CadDocument {
+  const doc = createBlankDocument('Beslag', 'mm');
+  for (let i = 0; i < 6; i++) {
+    doc.entities.push({
+      id: `h${i}`, type: 'circle', layer: '0', color: 'BYLAYER', linetype: 'BYLAYER', lineweight: -1, ltscale: 1, visible: true,
+      center: { x: 35 + i * 50, y: 60 }, radius: 6,
+    } as never);
+  }
+  return doc;
+}
+
+const NUMMERER_I = `(defun c:NUMMERER (/ ss i pt)
+  (setq ss (ssget "I" '((0 . "CIRCLE"))))
+  (setq i 0)
+  (repeat (sslength ss)
+    (setq pt (cdr (assoc 10 (entget (ssname ss i)))))
+    (entmake (list '(0 . "TEXT") (cons 10 pt) '(40 . 8) (cons 1 (itoa (1+ i)))))
+    (setq i (1+ i)))
+  (princ))`;
+
+describe('§2.7 / §7.1 LISP sees the current selection (noun-first)', () => {
+  it('(ssget "I") and (ssget) return the objects selected before the run', () => {
+    const doc = beslag();
+    const res = runAutoLisp('(list (sslength (ssget "I")) (sslength (ssget)))', doc, undefined, undefined, { selection: ['h1', 'h4'] });
+    expect(res.error).toBeUndefined();
+    expect(res.lastValue).toEqual([2, 2]);
+  });
+
+  it('a defun c: command started with a preselection only works on that selection', () => {
+    const doc = beslag();
+    const loaded = runAutoLisp(NUMMERER_I, doc);
+    const run = runAutoLisp('(c:NUMMERER)', doc, loaded.env, undefined, { selection: ['h0', 'h2'] });
+    expect(run.error).toBeUndefined();
+    expect(run.doc.entities.filter((e) => e.type === 'text')).toHaveLength(2);
+  });
+
+  it('(ssget) with nothing selected returns nil with guidance instead of the whole drawing', () => {
+    const res = runAutoLisp('(ssget)', beslag());
+    expect(res.lastValue).toBeNull();
+    expect(res.output.join(' ')).toMatch(/Select objects on the canvas first/);
+  });
+
+  it('ignores stale selection ids', () => {
+    const res = runAutoLisp('(sslength (ssget "I"))', beslag(), undefined, undefined, { selection: ['gone', 'h3'] });
+    expect(res.lastValue).toBe(1);
+  });
+
+  it('.scr scripts pass the preselection to LISP and commands', () => {
+    const res = runCadScript('(setq n (sslength (ssget "I")))\n', beslag(), undefined, undefined, ['h0', 'h1', 'h2']);
+    expect(res.error).toBeUndefined();
+    expect(res.lispEnv?.get('N')).toBe(3);
+  });
+});
+
+describe('§7.3 errors carry line numbers and guidance', () => {
+  it('LISP runtime errors name the line of the failing expression', () => {
+    const res = runAutoLisp('(setq a 1)\n\n(car 5)\n', beslag());
+    expect(res.error).toMatch(/^Line 3:/);
+  });
+  it('LISP parse errors name the line', () => {
+    const res = runAutoLisp('(setq a 1)\n(setq b (+ 1 2)\n', beslag());
+    expect(res.error).toMatch(/^Line 2:/);
+  });
+  it('.scr unknown command names the line and suggests the closest command', () => {
+    const res = runCadScript('CIRCLE 10,10 5\nCIRCEL 20,20 5\n', beslag());
+    expect(res.error).toMatch(/^Line 2: Unknown command "CIRCEL"\. Did you mean CIRCLE/);
+    expect(res.commandsExecuted).toBe(1);
+  });
+  it('suggestCommands finds near misses only', () => {
+    expect(suggestCommands('CIRCEL')).toContain('CIRCLE');
+    expect(suggestCommands('XYZZYQ')).toEqual([]);
+  });
+});
+
+describe('§2.6 / §4 ALIASEDIT validates the target', () => {
+  it('rejects unknown targets with suggestions', () => {
+    const v = validateAliasBinding('HUL', 'CIRCEL');
+    expect(v.ok).toBe(false);
+    expect(v.suggestions).toContain('CIRCLE');
+  });
+  it('accepts built-in commands and loaded LISP commands', () => {
+    expect(validateAliasBinding('hul', 'circle')).toMatchObject({ ok: true, alias: 'HUL', target: 'CIRCLE', targetKind: 'command' });
+    expect(validateAliasBinding('NR', 'NUMMERER').ok).toBe(false);
+    expect(validateAliasBinding('NR', 'NUMMERER', { lispCommands: { NUMMERER: 'NUMMERER' } })).toMatchObject({ ok: true, targetKind: 'lisp' });
+  });
+  it('flags overriding a built-in alias so the UI must confirm', () => {
+    expect(validateAliasBinding('L', 'CIRCLE')).toMatchObject({ ok: true, overrides: { kind: 'builtin', current: 'LINE' } });
+    expect(validateAliasBinding('L', 'LINE').overrides).toBeUndefined();
+  });
+  it('rejects malformed shortcuts', () => {
+    expect(validateAliasBinding('A B', 'LINE').ok).toBe(false);
+    expect(validateAliasBinding('', 'LINE').ok).toBe(false);
+  });
+});
+
+describe('§2.8 aliases for every drawing + .pgp', () => {
+  it('stores user aliases and merges them under drawing aliases', () => {
+    const st = memStorage();
+    writeUserAliases({ hul: 'circle', __proto__: 'LINE' } as Record<string, string>, st);
+    expect(readUserAliases(st)).toEqual({ HUL: 'CIRCLE' });
+    expect(mergeAliases({ HUL: 'CIRCLE', X: 'LINE' }, { X: 'EXPLODE' })).toEqual({ HUL: 'CIRCLE', X: 'EXPLODE' });
+    expect(mergeAliases(undefined, undefined)).toBeUndefined();
+  });
+  it('round-trips acad.pgp format', () => {
+    const text = formatPgp({ HUL: 'CIRCLE', NR: 'NUMMERER' });
+    expect(parsePgp(text).aliases).toEqual({ HUL: 'CIRCLE', NR: 'NUMMERER' });
+    const parsed = parsePgp('; comment\nA,   *ARC\nBAD LINE HERE\nC, *CIRCLE ; trailing\n');
+    expect(parsed.aliases).toEqual({ A: 'ARC', C: 'CIRCLE' });
+    expect(parsed.skipped).toBe(1);
+  });
+});
+
+describe('§4 LISP commands survive new drawings (startup suite)', () => {
+  it('loads definitions without changing the drawing', () => {
+    const st = memStorage();
+    upsertStartupLisp('nummerer.lsp', `${NUMMERER_I}\n(command "CIRCLE" '(0 0) 5)`, st);
+    const files = readStartupLisp(st);
+    expect(files.map((f) => f.name)).toEqual(['nummerer.lsp']);
+    const doc = createBlankDocument('Drawing1', 'mm');
+    const loaded = loadStartupLisp(doc, files);
+    expect(loaded.commands).toEqual({ NUMMERER: 'NUMMERER' });
+    expect(doc.entities).toHaveLength(0);
+    const run = runAutoLisp('(c:NUMMERER)', beslag(), loaded.env, undefined, { selection: ['h0'] });
+    expect(run.doc.entities.filter((e) => e.type === 'text')).toHaveLength(1);
+    removeStartupLisp('NUMMERER.LSP', st);
+    expect(readStartupLisp(st)).toEqual([]);
+  });
+});
