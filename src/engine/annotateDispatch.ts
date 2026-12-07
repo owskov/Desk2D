@@ -55,7 +55,7 @@ export function tryHandleAnnotateInput(state: ActiveCommandState, rawInput: stri
 export function tryComputeCursorFreeAnnotatePreview(state: ActiveCommandState, doc: CadDocument): CommandPreview | null {
   if (state.name === 'ARCTEXT') return computeArcTextPreview(state, doc);
   if (state.name === 'STROKEFONT' && state.step === 1) return computeStrokeFontPreview(state, doc);
-  if (state.name === 'DIMAUTOSPACE' && state.step === 0) return computeDimAutoSpacePreview(doc);
+  if (state.name === 'DIMAUTOSPACE' && state.step === 0) return computeDimAutoSpacePreview(state);
   return null;
 }
 
@@ -65,6 +65,6 @@ export function tryComputeAnnotatePreview(state: ActiveCommandState, cursor: Poi
   if (state.name === 'MLEADERALIGN' && state.step === 1) return computeMleaderAlignPreview(state, cursor, doc);
   if (state.name === 'ARCTEXT') return computeArcTextPreview(state, doc);
   if (state.name === 'STROKEFONT' && state.step === 1) return computeStrokeFontPreview(state, doc);
-  if (state.name === 'DIMAUTOSPACE' && state.step === 0) return computeDimAutoSpacePreview(doc);
+  if (state.name === 'DIMAUTOSPACE' && state.step === 0) return computeDimAutoSpacePreview(state);
   return computeWorksheetPreview(state, cursor, doc);
 }

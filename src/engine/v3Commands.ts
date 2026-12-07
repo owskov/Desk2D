@@ -1603,13 +1603,14 @@ export function tryStartV3Command(
       };
     case 'DIMBREAK': {
       // Noun-first: a preselected dimension is the one that gets the gap, even at a crossing.
-      const pre = pickedOfType(doc, selectedIds, 'dimension')[0];
+      const preAll = pickedOfType(doc, selectedIds, 'dimension');
+      const pre = preAll[0];
       return {
         nextState: {
           name: 'DIMBREAK',
           step: 0,
           prompt: pre
-            ? 'DIMBREAK: Click on the selected dimension line where the break gap goes:'
+            ? `DIMBREAK: Click on the selected dimension line where the break gap goes${preAll.length > 1 ? ` (first of ${preAll.length} selected)` : ''}:`
             : 'DIMBREAK: Click on a dimension line where you want a visual break gap:',
           options: [],
           points: [],

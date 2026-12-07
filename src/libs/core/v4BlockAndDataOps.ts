@@ -27,7 +27,12 @@ export function resolveDimensionCollisions(
   /** Only these dimensions may move; the others stay put and act as obstacles (default: all move). */
   movable?: (d: DimensionEntity) => boolean,
 ): { doc: CadDocument; adjustedCount: number; unresolvedCount: number } {
-  const all = doc.entities.filter((e): e is DimensionEntity => e.type === 'dimension');
+  // Dimensions on hidden or frozen layers are neither moved nor obstacles (nothing visible overlaps them).
+  const shown = (layer: string) => {
+    const l = doc.layers.find((x) => x.name === layer);
+    return !l || (l.visible !== false && !l.frozen);
+  };
+  const all = doc.entities.filter((e): e is DimensionEntity => e.type === 'dimension' && e.visible !== false && shown(e.layer));
   // Fixed dimensions are placed first so the movable ones make room around them.
   const dims = movable ? [...all.filter((d) => !movable(d)), ...all.filter((d) => movable(d))] : all;
   if (dims.length < 2) return { doc, adjustedCount: 0, unresolvedCount: 0 };

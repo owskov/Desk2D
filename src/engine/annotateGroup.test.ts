@@ -410,3 +410,45 @@ describe('advanced_annotate_gdt council round 2 fixes', () => {
     expect(ghost.entities.length).toBeGreaterThan(0);
   });
 });
+
+describe('advanced_annotate_gdt council round 3 fixes', () => {
+  it('DIMAUTOSPACE: empty Enter moves nothing; the ghost is computed once and shown without a cursor', () => {
+    const doc = flangeDoc();
+    const st = startCommand('DIMAUTOSPACE', doc, new Set()).nextState!;
+    expect(st.pendingEntities?.length).toBeGreaterThan(0);
+    expect(computeCommandPreview(st, null, doc).entities.length).toBe(st.pendingEntities!.length);
+    const enter = handleCommandInput(st, '', doc, null, 1);
+    expect(enter.docPatch).toBeUndefined();
+    expect(enter.nextState).toBe(st);
+  });
+
+  it('DIMAUTOSPACE: a selection without dimensions says so before offering the whole drawing', () => {
+    const res = startCommand('DIMAUTOSPACE', flangeDoc(), new Set(['c1']));
+    expect(res.logs?.join(' ')).toMatch(/no dimensions/i);
+    expect(res.nextState?.options?.map((o) => o.keyword)).toEqual(['ALL', 'PICK', 'CANCEL']);
+  });
+
+  it('DIMAUTOSPACE: dimensions on hidden layers are neither moved nor obstacles', () => {
+    const doc = flangeDoc();
+    doc.layers.push({ name: 'OLD', color: '#ffffff', linetype: 'CONTINUOUS', lineweight: 0.25, visible: false, frozen: false, locked: false, printable: true });
+    doc.entities = doc.entities.map((e) => (e.id === 'd120' || e.id === 'd50' ? { ...e, layer: 'OLD' } : e));
+    const res = resolveDimensionCollisions(doc);
+    expect(res.adjustedCount).toBe(0);
+  });
+
+  it('placement is refused, not saved, when the target layer is hidden or locked', () => {
+    const doc = createBlankDocument();
+    doc.layers = doc.layers.map((l) => (l.name === '0' ? { ...l, locked: true } : l));
+    const ent = { ...base, id: 'f1', layer: '0', type: 'text', position: { x: 0, y: 0 }, text: 'F', height: 3, rotation: 0, align: 'left' } as CadEntity;
+    const st = createPlaceEntitiesCommandState({ label: 'TABLE', entities: [ent], anchor: { x: 0, y: 0 }, returnTo: { dialog: 'table', draftKey: 'TABLE' } });
+    const res = handleCommandPoint(st, { x: 10, y: 10 }, doc, 1);
+    expect(res.docPatch).toBeUndefined();
+    expect(res.openDialog).toBe('table');
+    expect(res.logs?.[0]).toMatch(/Not placed — layer "0"/);
+  });
+
+  it('DIMBREAK prompt says which of several selected dimensions it breaks', () => {
+    const st = startCommand('DIMBREAK', flangeDoc(), new Set(['d120', 'd160'])).nextState!;
+    expect(st.prompt).toMatch(/first of 2 selected/);
+  });
+});

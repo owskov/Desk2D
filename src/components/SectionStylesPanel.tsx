@@ -37,6 +37,7 @@ export const SectionStylesPanel: React.FC<{
         <button
           type="button"
           className="btn-secondary span-2"
+          data-commit=""
           onClick={() => {
             const st: SectionStyle = { id: createId('sec'), name: name.trim() || 'Section', strokeColor: stroke, lineweight: lw, fillColor: fill, fillOpacity: 0.3 };
             onCommitDoc((d) => ({ ...d, sectionStyles: [...(d.sectionStyles ?? []), st] }), true);

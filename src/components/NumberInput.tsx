@@ -22,14 +22,18 @@ function installInvalidNumberGuard(): void {
     'click',
     (ev) => {
       const target = ev.target as HTMLElement | null;
-      const btn = target?.closest?.('.modal-card .btn-primary');
-      if (!btn) return;
+      const btn = target?.closest?.('.modal-card .btn-primary, .modal-card [data-commit]');
+      // Close / Cancel must always work, even with a malformed field.
+      if (!btn || /^(close|cancel)$/i.test((btn.textContent ?? '').trim())) return;
       const bad = btn.closest('.modal-card')?.querySelector<HTMLInputElement>('input[data-number-invalid]');
       if (!bad) return;
       ev.preventDefault();
       ev.stopPropagation();
       bad.focus();
       bad.select();
+      // Say why, visibly (and to screen readers), not only in a tooltip.
+      bad.setCustomValidity(bad.title);
+      bad.reportValidity();
     },
     true,
   );
@@ -126,10 +130,12 @@ export const NumberInput = React.forwardRef<HTMLInputElement, NumberInputProps>(
         if (!step1.accept) {
           // Letters are rejected; a malformed number (e.g. pasted "1,25.5") is kept and flagged instead of vanishing.
           if (!NUMBERISH.test(e.target.value)) return;
+          e.currentTarget.setCustomValidity('');
           setDraft(e.target.value);
           setFlagged(false);
           return;
         }
+        e.currentTarget.setCustomValidity('');
         setDraft(e.target.value);
         setFlagged(false);
         if (step1.emit !== null) emit(step1.emit);
@@ -143,7 +149,8 @@ export const NumberInput = React.forwardRef<HTMLInputElement, NumberInputProps>(
         onBlur?.(e);
       }}
       onKeyDown={(e) => {
-        if (e.key === 'Enter' && parseNumberDraft(draft) === null) {
+        // Malformed text ("1,25.5") stays visible and flagged until it is fixed; only an unfinished draft falls back.
+        if (e.key === 'Enter' && parseNumberDraft(draft) === null && !bad) {
           // Unfinished ("-", "", "0,") on Enter: show the value that will actually be used, and flag the field.
           setDraft(shown);
           setFlagged(true);

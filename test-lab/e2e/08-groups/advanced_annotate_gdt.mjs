@@ -404,6 +404,12 @@ async function runWorkflow(ctx, page) {
     await clickRibbonTool(page, /^Auto Space$/i);
     await waitForCommand(page, 'DIMAUTOSPACE');
     assert(!(await inspectOpenModalForDeadEnd(page)).open, 'DIMAUTOSPACE must not open a modal');
+    // A stray Enter must not move every dimension in the drawing.
+    await page.keyboard.press('Enter');
+    await waitRaf(page);
+    await waitForCommand(page, 'DIMAUTOSPACE');
+    const still = await Promise.all(crowded.map((d) => byId(d.id)));
+    assert(still.every((d, k) => Math.abs(d.textPos.y - crowded[k].textPos.y) < 1e-6), 'Enter alone moved dimension labels');
     await clickChip(page, /^Move all/);
     await waitForNoCommand(page);
     const moved = await Promise.all(crowded.map((d) => byId(d.id)));

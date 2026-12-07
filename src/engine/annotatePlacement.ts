@@ -188,6 +188,15 @@ export function handlePlaceEntitiesPoint(state: ActiveCommandState, worldPt: Poi
     };
   }
   const placed = movedEntities(state, worldPt);
+  // Never save an object onto a hidden / frozen / locked layer (e.g. the only layer 0 is hidden).
+  const blocked = placed.map((e) => doc.layers.find((l) => l.name === e.layer)).find((l) => l && (l.visible === false || l.frozen || l.locked));
+  if (blocked) {
+    const back = cancelPlaceEntities(state);
+    return {
+      ...back,
+      logs: [`${label}: Not placed — layer "${blocked.name}" is hidden, frozen or locked. Show or unlock a layer (Layers panel), then place again.`, ...(back.logs ?? []).slice(1)],
+    };
+  }
   const extra: CadEntity[] = [];
   if (leaderMode && state.points[0]) {
     const layer = placed[0]?.layer ?? doc.currentLayer;

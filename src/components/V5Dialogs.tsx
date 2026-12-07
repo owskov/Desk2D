@@ -315,6 +315,19 @@ export const V5StudioDialog: React.FC<V5StudioDialogProps> = ({
   const [dlSheetNames, setDlSheetNames] = useState<string[]>(dlDraft.sheets ?? []);
   const [dlSheetName, setDlSheetName] = useState(dlDraft.sheet ?? '');
   const [dlTargetTableId, setDlTargetTableId] = useState('');
+  // Re-uploading a linked file updates its table in place — but only when file name AND worksheet identify
+  // exactly one table; with several candidates the user picks the target (never overwrite the wrong sheet).
+  const dlLinkMatches = useMemo(
+    () =>
+      existingTables.filter(
+        (t) => t.dataLinkMeta?.sourceName === dlSourceName && (!dlBytes || (t.dataLinkMeta?.sheetName ?? '') === dlSheetName),
+      ),
+    [existingTables, dlSourceName, dlSheetName, dlBytes],
+  );
+  useEffect(() => {
+    setDlTargetTableId(dlLinkMatches.length === 1 ? dlLinkMatches[0].id : '');
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [dlSourceName, dlSheetName, dlBytes]);
 
   // --- GAP-14: ISO/DIN Standard Parts state ---
   const [partKind, setPartKind] = useState<StandardPartKind>(initialPartKind ?? 'iso4017-bolt');
@@ -397,9 +410,7 @@ export const V5StudioDialog: React.FC<V5StudioDialogProps> = ({
 
   const handleUploadDataLinkFile = async (file: File) => {
     setDlSourceName(file.name);
-    // Re-uploading a file that is already linked updates that table in place (no extra "Update:" pick).
-    const linked = existingTables.find((t) => t.dataLinkMeta?.sourceName === file.name);
-    setDlTargetTableId(linked ? linked.id : '');
+    // The target table is matched on file name + worksheet (see the effect below).
     try {
       if (file.name.toLowerCase().endsWith('.xlsx')) {
         const buf = new Uint8Array(await file.arrayBuffer());
@@ -758,6 +769,11 @@ export const V5StudioDialog: React.FC<V5StudioDialogProps> = ({
                 The browser cannot watch the file for changes. After editing it, choose the same file again: a file that is
                 already linked updates its table in place.
               </p>
+              {dlLinkMatches.length > 1 && !dlTargetTableId && (
+                <p className="prop-hint" role="status" style={{ margin: 0, color: 'var(--accent)' }}>
+                  {dlLinkMatches.length} tables are linked to this file and worksheet — choose which one to update under Target Table.
+                </p>
+              )}
               {!dlBytes && (
                 <label>
                   CSV / TSV Content ({dlSourceName})

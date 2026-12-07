@@ -280,10 +280,18 @@ function autoSpaceMovable(doc: CadDocument, onlyIds?: ReadonlySet<string>) {
 export function startDimAutoSpace(doc: CadDocument, selectedIds: ReadonlySet<string> = new Set()): CommandActionResult {
   const picked = new Set([...selectedIds].filter((id) => doc.entities.some((e) => e.id === id && e.type === 'dimension')));
   if (picked.size > 0) return applyDimAutoSpace(doc, picked);
+  const note = selectedIds.size > 0 ? ['DIMAUTOSPACE: The selection has no dimensions — showing the whole drawing instead.'] : [];
   const preview = resolveDimensionCollisions(doc, undefined, autoSpaceMovable(doc));
-  if (preview.adjustedCount === 0) return applyDimAutoSpace(doc, undefined);
+  if (preview.adjustedCount === 0) {
+    const res = applyDimAutoSpace(doc, undefined);
+    return { ...res, logs: [...note, ...(res.logs ?? [])] };
+  }
+  // The ghost is computed once here, not on every mouse move (AGENTS.md §2.3).
+  const ghost = preview.doc.entities.filter((e, i) => e.type === 'dimension' && e !== doc.entities[i]);
   return {
+    ...(note.length ? { logs: note } : {}),
     nextState: {
+      pendingEntities: ghost,
       name: 'DIMAUTOSPACE',
       step: 0,
       prompt: `DIMAUTOSPACE: ${preview.adjustedCount} crowded dimension label(s) in the drawing (ghost shows where they go). Move them all outward, or pick which ones:`,
@@ -302,14 +310,13 @@ export function handleDimAutoSpaceInput(state: ActiveCommandState, rawInput: str
   const up = rawInput.trim().toUpperCase();
   if (up === 'CANCEL') return { nextState: null, logs: ['DIMAUTOSPACE: Cancelled — nothing moved.'] };
   if (up === 'PICK') return createVerbFirstPickState('DIMAUTOSPACE', 'the dimensions to space out');
-  if (!up || up === 'ALL') return applyDimAutoSpace(doc, undefined);
-  return { nextState: state, logs: ['DIMAUTOSPACE: Choose Move all, Pick dimensions or Cancel.'] };
+  if (up === 'ALL') return applyDimAutoSpace(doc, undefined);
+  // No default: an empty Enter / Space must not change the whole drawing.
+  return { nextState: state, logs: ['DIMAUTOSPACE: Click "Move all", "Pick dimensions" or "Cancel" (nothing moved yet).'] };
 }
 
-export function computeDimAutoSpacePreview(doc: CadDocument): CommandPreview {
-  const res = resolveDimensionCollisions(doc, undefined, autoSpaceMovable(doc));
-  const entities = res.doc.entities.filter((e, i) => e.type === 'dimension' && e !== doc.entities[i]);
-  return { entities, rubberBands: [] };
+export function computeDimAutoSpacePreview(state: ActiveCommandState): CommandPreview {
+  return { entities: state.pendingEntities ?? [], rubberBands: [] };
 }
 
 function applyDimAutoSpace(doc: CadDocument, onlyIds: ReadonlySet<string> | undefined): CommandActionResult {
@@ -321,7 +328,13 @@ function applyDimAutoSpace(doc: CadDocument, onlyIds: ReadonlySet<string> | unde
     return {
       nextState: null,
       executed: true,
-      logs: [res.unresolvedCount > 0 ? `DIMAUTOSPACE: ${res.unresolvedCount} dimension label(s) are still crowded — move them with grips.` : 'DIMAUTOSPACE: No overlapping dimension labels found.'],
+      logs: [
+        res.unresolvedCount > 0
+          ? `DIMAUTOSPACE: ${res.unresolvedCount} dimension label(s) are still crowded — move them with grips.`
+          : onlyIds
+            ? `DIMAUTOSPACE: None of the ${onlyIds.size} selected dimension(s) overlap another label.`
+            : 'DIMAUTOSPACE: No overlapping dimension labels found.',
+      ],
     };
   }
   return {
