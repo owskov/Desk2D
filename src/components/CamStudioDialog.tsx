@@ -1,0 +1,1183 @@
+import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { isBBoxValid, Point2D, pt } from '@geom/index';
+import { CadDocument, CadEntity, entityBBox, isEntityVisible } from '@core/index';
+import { writeDxf } from '@dxf/index';
+import { exportDocumentToSvg } from '@export/index';
+import {
+  applyKerfToolpathPlan,
+  CAM_KERF_LAYER,
+  CAM_TOOL_LIBRARY,
+  CamCutterComp,
+  CamDrillCycle,
+  CamPostProcessor,
+  expandPartsWithHoles,
+  exportDocumentToGcode,
+  GcodeSimulationResult,
+  getCamCutterPresets,
+  getContourDepths,
+  getDefaultCamParamsForUnits,
+  getKerfPaths,
+  kerfPlanChangesDoc,
+  isCamPartCandidate,
+  findCutterInterference,
+  findLikelySheetBorders,
+  moveToDefpoints,
+  densifyCurvesForCutFile,
+  referenceLayerOutlines,
+  isDrillableDiameter,
+  planKerfToolpaths,
+  simulateGcodeToolpath,
+} from '@cam/index';
+
+/**
+ * CNC / CAM Studio (GCODEOUT) — one guided workflow:
+ * 1. Clean geometry (GEOMDOCTOR) → 2. Dog-bone corners (DOGBONE) → 3. Kerf toolpaths (layer CAM_KERF) → 4. Router G-code.
+ * Canvas steps close the studio and run the real command so the user sees the result on the canvas;
+ * the studio remembers its settings for the next time it is opened.
+ */
+export interface CamStudioDialogProps {
+  doc: CadDocument;
+  selectedIds: ReadonlySet<string>;
+  onApplyDoc: (
+    updater: (d: CadDocument) => CadDocument,
+    logMsg: string,
+    nextSelection?: Set<string>,
+    onOutcome?: (applied: boolean) => void,
+  ) => void;
+  onDownloadText: (fileName: string, content: string, mime?: string) => void;
+  /** Close the studio and start a canvas command (GEOMDOCTOR, DOGBONE, CUTLIST). */
+  /** Start a canvas command; `scopeIds` (empty = whole drawing) becomes its noun-first selection. */
+  onRunCommand: (cmd: string, scopeIds?: readonly string[]) => void;
+  onZoomWindow?: (p1: Point2D, p2: Point2D) => void;
+  /** Select these entities on the canvas (used to show parts that need attention). */
+  onSelectEntities?: (ids: readonly string[]) => void;
+  onOpenNesting?: () => void;
+  onClose: () => void;
+}
+
+const UNIT_TO_MM: Record<CadDocument['settings']['units'], number> = { mm: 1, cm: 10, m: 1000, in: 25.4, ft: 304.8 };
+
+type CutterChoice = 'tool' | 'laser' | 'plasma' | 'custom';
+type ScopeMode = 'selection' | 'all';
+
+interface StudioSettings {
+  toolId: string;
+  cutter: CutterChoice;
+  customKerf: number | null;
+  post: CamPostProcessor;
+  comp: CamCutterComp;
+  drill: CamDrillCycle;
+  cutDepth: number | null;
+  stepDown: number | null;
+  feedRate: number | null;
+  spindleRpm: number | null;
+  holdingTabs: number;
+  includeOpen: boolean;
+  arcs: boolean;
+  /** Drawing units the dimensional values above were entered in (they are dropped when the units differ). */
+  docUnits: CadDocument['settings']['units'];
+}
+
+/** Remembered between openings, so running a canvas step (Geometry Doctor, Dog-bones) never resets the job. */
+let rememberedSettings: StudioSettings | null = null;
+
+/** Profile cutting needs an end mill — drills and V-bits cannot cut a part outline. */
+const ROUTER_TOOLS = CAM_TOOL_LIBRARY.filter((t) => t.kind === 'endmill');
+
+export function formatMachineTime(sec: number): string {
+  if (!Number.isFinite(sec) || sec <= 0) return '0 s';
+  const total = Math.round(sec);
+  const h = Math.floor(total / 3600);
+  const m = Math.floor((total % 3600) / 60);
+  const s = total % 60;
+  if (h > 0) return `${h} h ${m} min`;
+  if (m > 0) return `${m} min ${s} s`;
+  return `${s} s`;
+}
+
+const stepCard: React.CSSProperties = {
+  border: '1px solid var(--border)',
+  borderRadius: 8,
+  padding: '10px 12px',
+  background: 'var(--bg-panel-alt)',
+  display: 'flex',
+  flexDirection: 'column',
+  gap: 8,
+  minWidth: 0,
+};
+const stepHead: React.CSSProperties = { display: 'flex', alignItems: 'baseline', gap: 8, margin: 0, fontSize: 13, color: 'var(--text-main)' };
+const stepNum: React.CSSProperties = {
+  display: 'inline-flex',
+  alignItems: 'center',
+  justifyContent: 'center',
+  width: 20,
+  height: 20,
+  borderRadius: 10,
+  fontSize: 11,
+  fontWeight: 700,
+  border: '1.5px solid currentColor',
+  flex: '0 0 auto',
+};
+const hint: React.CSSProperties = { fontSize: 11.5, color: 'var(--text-dim)', margin: 0, lineHeight: 1.4 };
+const fieldGrid: React.CSSProperties = { display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: 8 };
+const field: React.CSSProperties = { minWidth: 0 };
+const control: React.CSSProperties = { width: '100%', minWidth: 0, boxSizing: 'border-box' };
+const btnRow: React.CSSProperties = { display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center', marginTop: 'auto' };
+const swatch = (color: string, dashed = false): React.CSSProperties => ({
+  display: 'inline-block',
+  width: 18,
+  height: 0,
+  borderTop: `2px ${dashed ? 'dashed' : 'solid'} ${color}`,
+  verticalAlign: 'middle',
+  marginRight: 4,
+});
+
+export const CamStudioDialog: React.FC<CamStudioDialogProps> = ({
+  doc,
+  selectedIds,
+  onApplyDoc,
+  onDownloadText,
+  onRunCommand,
+  onZoomWindow,
+  onSelectEntities,
+  onOpenNesting,
+  onClose,
+}) => {
+  const units = doc.settings.units;
+  const toDocUnits = (mm: number) => Number((mm / UNIT_TO_MM[units]).toPrecision(4));
+  const initialCam = useMemo(() => getDefaultCamParamsForUnits(units), []); // eslint-disable-line react-hooks/exhaustive-deps
+  const presets = useMemo(() => getCamCutterPresets(units), [units]);
+  const kerfStep = units === 'm' ? 'any' : units === 'ft' ? '0.0001' : units === 'in' ? '0.001' : units === 'cm' ? '0.005' : '0.05';
+  const mem = rememberedSettings;
+  // Depths, feeds and widths are only reused for a drawing in the same units
+  const memU = mem && mem.docUnits === units ? mem : null;
+
+  // G-code units ALWAYS follow the active drawing: inch drawings → G20 inches, everything else → G21 millimetres
+  const camGcodeUnit: 'mm' | 'in' = units === 'in' ? 'in' : 'mm';
+  const toolUnitK = camGcodeUnit === 'in' ? 1 / 25.4 : 1;
+
+  const [camToolId, setCamToolId] = useState<string>(
+    memU && ROUTER_TOOLS.some((t) => t.id === memU.toolId)
+      ? memU.toolId
+      : units === 'in' || units === 'ft'
+        ? 'em-1-4in'
+        : ROUTER_TOOLS[0].id,
+  );
+  const tool = ROUTER_TOOLS.find((t) => t.id === camToolId) ?? ROUTER_TOOLS[0];
+  const [cutter, setCutter] = useState<CutterChoice>(mem?.cutter ?? 'tool');
+  const [customKerf, setCustomKerf] = useState(memU?.customKerf ?? initialCam.kerfW);
+  const laserKerf = presets.find((p) => p.kind === 'laser')?.width ?? initialCam.kerfW;
+  const plasmaKerf = presets.find((p) => p.kind === 'plasma')?.width ?? initialCam.kerfW * 8;
+  const kerfW =
+    cutter === 'tool' ? toDocUnits(tool.diameterMm) : cutter === 'laser' ? laserKerf : cutter === 'plasma' ? plasmaKerf : customKerf;
+
+  const [camPost, setCamPost] = useState<CamPostProcessor>(mem?.post ?? 'grbl');
+  const [camComp, setCamComp] = useState<CamCutterComp>(mem?.comp ?? 'none');
+  const [camDrill, setCamDrill] = useState<CamDrillCycle>(mem?.drill ?? 'none');
+  const [cutDepth, setCutDepth] = useState(memU?.cutDepth ?? initialCam.cutDepth);
+  const [stepDown, setStepDown] = useState(memU?.stepDown ?? Number((tool.stepDownMm * toolUnitK).toFixed(3)));
+  const [feedRate, setFeedRate] = useState(memU?.feedRate ?? Math.round(tool.feedRateMmMin * toolUnitK));
+  const [spindleRpm, setSpindleRpm] = useState(mem?.spindleRpm ?? tool.spindleRpm);
+  const [holdingTabs, setHoldingTabs] = useState(mem?.holdingTabs ?? 2);
+  const [includeOpen, setIncludeOpen] = useState(mem?.includeOpen ?? false);
+  const [arcs, setArcs] = useState(mem?.arcs ?? true);
+  const [camSim, setCamSim] = useState<{ sim: GcodeSimulationResult; key: string } | null>(null);
+  const [camSimStep, setCamSimStep] = useState(0);
+  const [camMsg, setCamMsg] = useState('');
+  const mountedRef = useRef(true);
+  const compSupported = camPost !== 'grbl' && camPost !== 'marlin';
+
+  useEffect(() => {
+    rememberedSettings = {
+      toolId: camToolId,
+      cutter,
+      customKerf,
+      post: camPost,
+      comp: camComp,
+      drill: camDrill,
+      cutDepth,
+      stepDown,
+      feedRate,
+      spindleRpm,
+      holdingTabs,
+      includeOpen,
+      arcs,
+      docUnits: units,
+    };
+  });
+
+  // Toolpath preview zoom / pan (viewBox in G-code units, Y flipped); height-based span, width follows the box aspect
+  const [view, setView] = useState<{ cx: number; cy: number; span: number } | null>(null);
+  const [dragging, setDragging] = useState(false);
+  const dragRef = useRef<{ x: number; y: number; cx: number; cy: number } | null>(null);
+  const svgRef = useRef<SVGSVGElement>(null);
+  const [aspect, setAspect] = useState(2.4);
+
+  const cardRef = useRef<HTMLDivElement>(null);
+  const openerRef = useRef<HTMLElement | null>(null);
+  useEffect(() => {
+    mountedRef.current = true;
+    openerRef.current = document.activeElement as HTMLElement | null;
+    const card = cardRef.current;
+    const getVisibleFocusable = () =>
+      card
+        ? Array.from(
+            card.querySelectorAll<HTMLElement>(
+              'input:not([type="hidden"]):not([disabled]), select:not([disabled]), textarea:not([disabled]), button:not([disabled]), summary',
+            ),
+          ).filter((el) => {
+            const st = window.getComputedStyle(el);
+            return st.display !== 'none' && st.visibility !== 'hidden' && el.offsetParent !== null;
+          })
+        : [];
+    (card?.querySelector<HTMLElement>('[data-autofocus]') ?? card)?.focus();
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key !== 'Tab' || !card) return;
+      const items = getVisibleFocusable();
+      if (items.length === 0) return;
+      const first = items[0];
+      const last = items[items.length - 1];
+      if (e.shiftKey && document.activeElement === first) {
+        e.preventDefault();
+        last.focus();
+      } else if (!e.shiftKey && document.activeElement === last) {
+        e.preventDefault();
+        first.focus();
+      }
+    };
+    card?.addEventListener('keydown', onKeyDown);
+    return () => {
+      card?.removeEventListener('keydown', onKeyDown);
+      if (openerRef.current && document.contains(openerRef.current)) openerRef.current.focus();
+      openerRef.current = null;
+      mountedRef.current = false;
+    };
+  }, []);
+
+  // ---------------------------------------------------------------------------------------------
+  // Cut scope: the SAME explicit entity list drives the status line, kerf, simulation and export.
+  // ---------------------------------------------------------------------------------------------
+  const scopeData = useMemo(() => {
+    // Parts come from the contour tree (same set the kerf step and G-code use) — this includes outlines on a
+    // LOCKED layer: locking protects a drawing from edits, it does not mean "do not cut".
+    const depthMap = getContourDepths(doc);
+    // An open polyline whose ends meet IS a closed part (it is in the contour tree) — never cut it a second time as an open path
+    const isOpenPath = (e: CadEntity) =>
+      isCamPartCandidate(doc, e) &&
+      !depthMap.has(e.id) &&
+      (e.type === 'line' || e.type === 'arc' || e.type === 'ellipse' || (e.type === 'polyline' && !e.closed) || (e.type === 'spline' && !e.closed));
+    const allParts = doc.entities.filter((e) => depthMap.has(e.id)).map((e) => e.id);
+    const allOpen = doc.entities.filter(isOpenPath).map((e) => e.id);
+    // Selecting a kerf toolpath counts as selecting the outline it was made from
+    const kerfInfo = getKerfPaths(doc);
+    const partOfKerf = new Map<string, string>();
+    for (const [part, k] of kerfInfo) partOfKerf.set(k.kerfId, part);
+    const selParts = new Set<string>();
+    const selOpen: string[] = [];
+    for (const e of doc.entities) {
+      if (!selectedIds.has(e.id)) continue;
+      if (depthMap.has(e.id)) selParts.add(e.id);
+      else if (partOfKerf.has(e.id)) selParts.add(partOfKerf.get(e.id)!);
+      else if (isOpenPath(e)) selOpen.push(e.id);
+    }
+    // A selected part always brings its holes along
+    const withHoles = new Set(expandPartsWithHoles(doc, [...selParts]));
+    return { allParts, allOpen, kerfInfo, selParts: allParts.filter((id) => withHoles.has(id)), selOpen, addedHoles: withHoles.size - selParts.size };
+  }, [doc, selectedIds]);
+
+  // An explicit selection is the scope until the user deliberately switches to "All parts"
+  const hasSelection = selectedIds.size > 0;
+  const [scopeMode, setScopeMode] = useState<ScopeMode>(hasSelection ? 'selection' : 'all');
+  const effectiveMode: ScopeMode = scopeMode === 'selection' && hasSelection ? 'selection' : 'all';
+  const partIds = effectiveMode === 'selection' ? scopeData.selParts : scopeData.allParts;
+  const openIds = effectiveMode === 'selection' ? scopeData.selOpen : scopeData.allOpen;
+  // Selected open paths are cut on purpose; in "All parts" open paths need the explicit opt-in
+  const cutOpen = effectiveMode === 'selection' || includeOpen;
+  const depths = getContourDepths(doc);
+  const holeCount = partIds.filter((id) => (depths.get(id) ?? 0) % 2 === 1).length;
+  // A drawn sheet / stock border makes every part inside it a "hole" (cut smaller, no tabs): say so, 1-click fix
+  const borders = useMemo(
+    () => findLikelySheetBorders(doc, effectiveMode === 'selection' ? partIds : undefined),
+    [doc, effectiveMode, partIds],
+  );
+  const borderInfo = borders.map((id) => {
+    const e = doc.entities.find((x) => x.id === id);
+    const bb = e ? entityBBox(e, doc) : null;
+    const size = bb && isBBoxValid(bb) ? `${Number((bb.maxX - bb.minX).toPrecision(5))} × ${Number((bb.maxY - bb.minY).toPrecision(5))} ${units}` : '';
+    const locked = !!e && !!doc.layers.find((l) => l.name === e.layer)?.locked;
+    const at = bb && isBBoxValid(bb) ? `at ${Number(bb.minX.toPrecision(6))}, ${Number(bb.minY.toPrecision(6))}` : '';
+    return { id, size, at, locked, layer: e?.layer ?? '' };
+  });
+  const movableBorders = borderInfo.filter((b) => !b.locked).map((b) => b.id);
+  const firstMovable = borderInfo.find((b) => !b.locked);
+  const moveBordersToDefpoints = (ids: string[]) =>
+    onApplyDoc(
+      (d) => ({ ...moveToDefpoints(d, ids), modifiedAt: new Date().toISOString() }),
+      `CNC / CAM: moved ${ids.length} sheet border outline(s) to layer DEFPOINTS — the parts inside are cut as parts again.`,
+      undefined,
+      (applied) => {
+        if (mountedRef.current && applied) setCamMsg(`Moved ${ids.length} border outline(s) to layer DEFPOINTS (never cut). The parts inside are now parts.`);
+      },
+    );
+  const referenceLayers = useMemo(() => referenceLayerOutlines(doc), [doc]);
+  const freshKerf = partIds.filter((id) => scopeData.kerfInfo.get(id)?.fresh);
+  const staleKerf = partIds.filter((id) => scopeData.kerfInfo.has(id) && !scopeData.kerfInfo.get(id)!.fresh);
+  const kerfCount = freshKerf.length;
+  const toolDiaDoc = toDocUnits(tool.diameterMm);
+  const kerfMode = kerfCount + staleKerf.length > 0;
+  // Round holes that ARE the bit size are drilled (G81/G83) when a drill cycle is on — also when step 3 made an
+  // exact-fit kerf circle for them. Router only: a laser / plasma file never drills.
+  const drillIds = useMemo(() => {
+    if (camDrill === 'none' || !(toolDiaDoc > 0)) return [] as string[];
+    return partIds.filter((id) => {
+      const e = doc.entities.find((x) => x.id === id);
+      return (depths.get(id) ?? 0) % 2 === 1 && e?.type === 'circle' && isDrillableDiameter(e.radius * 2 * UNIT_TO_MM[units], tool.diameterMm);
+    });
+  }, [camDrill, toolDiaDoc, tool.diameterMm, units, partIds, doc, depths]);
+  // Outlines that cannot be cut to size because (part of) them is narrower than the cutter — asked from the kerf
+  // planner itself (rotated slots, L-shaped cut-outs, notches…), never guessed from a bounding box. With kerf
+  // toolpaths the step 3 cutter decides (left out of every export); without them the router bit decides (left out
+  // of the G-code only — a laser / plasma file cuts on the line anyway).
+  const collapsedNoKerf = useMemo(() => {
+    const widths = partIds.filter((id) => scopeData.kerfInfo.has(id)).map((id) => scopeData.kerfInfo.get(id)!.width);
+    const widest = kerfMode ? Math.max(...widths) : toolDiaDoc;
+    const candidates = partIds.filter((id) => !scopeData.kerfInfo.has(id));
+    if (candidates.length === 0 || !(widest > 0)) return [] as string[];
+    return planKerfToolpaths(doc, candidates, widest).result.collapsedIds;
+  }, [kerfMode, partIds, scopeData, doc, toolDiaDoc]);
+  const tooSmall = useMemo(() => {
+    const drillSet = new Set(drillIds);
+    const skip = collapsedNoKerf.filter((id) => !drillSet.has(id));
+    return { drill: drillIds, skip, parts: skip.filter((id) => (depths.get(id) ?? 0) % 2 === 0).length, routerOnly: !kerfMode };
+  }, [drillIds, collapsedNoKerf, depths, kerfMode]);
+  /** Laser / plasma: in kerf mode, outlines too narrow for the step 3 cutter are left out of the file (a laser cannot drill). */
+  const fileSkip = useMemo(() => (kerfMode ? collapsedNoKerf : []), [kerfMode, collapsedNoKerf]);
+  const collapsedSet = new Set(collapsedNoKerf);
+  const drillSet = new Set(drillIds);
+  // In kerf mode every other outline must have a toolpath; for the G-code a drilled hole needs none
+  const noKerfFile = kerfMode ? partIds.filter((id) => !scopeData.kerfInfo.has(id) && !collapsedSet.has(id)) : [];
+  const noKerf = noKerfFile.filter((id) => !drillSet.has(id));
+  const hiddenKerf = doc.entities.filter((e) => e.camKerf && e.layer.toUpperCase() === CAM_KERF_LAYER && !isEntityVisible(e, doc)).length;
+  // Kerf toolpaths that run closer than the cutter radius to another outline would cut into that neighbour
+  const interference = useMemo(() => findCutterInterference(doc, freshKerf), [doc, freshKerf.join(',')]); // eslint-disable-line react-hooks/exhaustive-deps
+  const interferenceMsg =
+    interference.length > 0
+      ? `${interference.length} outlines are closer than the cutter to a neighbour — the cutter would cut into them. Move the parts at least one cutter width apart (e.g. nest them with that spacing).`
+      : null;
+  const staleMsg = staleKerf.length > 0 ? `${staleKerf.length} kerf toolpath(s) are out of date (the outline changed after step 3, e.g. dog-bones added). Apply step 3 again.` : null;
+  const missingMsg = (n: number) => `${n} outline(s) have no kerf toolpath while the others do (the scope changed after step 3). Apply step 3 again.`;
+  /** Why the job cannot be cut as shown (null = OK): router G-code … */
+  const kerfBlocker = staleMsg ?? (noKerf.length > 0 ? missingMsg(noKerf.length) : null) ?? interferenceMsg;
+  /** … and the laser / plasma file (it cannot drill, so drilled holes need a toolpath too). */
+  const fileKerfBlocker = staleMsg ?? (noKerfFile.length > 0 ? missingMsg(noKerfFile.length) : null) ?? interferenceMsg;
+  const onLineCount = partIds.filter((id) => !scopeData.kerfInfo.get(id)?.fresh && !drillSet.has(id) && !tooSmall.skip.includes(id)).length;
+  /** Router without kerf toolpaths and without G41/G42: the bit runs ON the outline, so parts come out undersized. */
+  const onTheLine = kerfCount === 0 && !kerfMode && (camComp === 'none' || !compSupported) && onLineCount > 0;
+  const onTheLineMsg = `cut ON the line: parts come out ${toolDiaDoc} ${units} smaller and holes ${toolDiaDoc} ${units} bigger — apply step 3 for the Ø${toolDiaDoc} ${units} bit first for true-size parts`;
+  const kerfWidthsInScope = freshKerf.map((id) => scopeData.kerfInfo.get(id)!.width);
+  const fmtW = (ws: number[]) => [...new Set(ws.map((w) => Number(w.toPrecision(4))))].join(' / ');
+  /** Router G-code: kerf toolpaths must be made for exactly the bit that cuts them, and never offset twice by G41/G42. */
+  const kerfWidthWrong = kerfWidthsInScope.some((w) => Math.abs(w - toolDiaDoc) > Math.max(toolDiaDoc * 0.01, 1e-6));
+  const gcodeBlocker =
+    kerfWidthWrong
+      ? `The kerf toolpaths were made for a ${fmtW(kerfWidthsInScope)} ${units} cutter, but the step 4 bit is Ø${toolDiaDoc} ${units} — the parts would come out the wrong size.`
+      : camComp !== 'none' && compSupported && kerfCount > 0
+        ? `Radius compensation ${camComp} would offset the kerf toolpaths a second time. Set Radius compensation to None (Advanced), or delete the kerf toolpaths.`
+        : null;
+  /** Laser / plasma file: every toolpath must be made for the step 3 cutter. */
+  const fileBlocker = kerfWidthsInScope.some((w) => Math.abs(w - kerfW) > Math.max(kerfW * 0.01, 1e-9))
+    ? `The kerf toolpaths were made for a ${fmtW(kerfWidthsInScope)} ${units} kerf, but the step 3 cutter is ${kerfW} ${units}.`
+    : null;
+  const pointIds = useMemo(
+    () =>
+      camDrill === 'none'
+        ? []
+        : doc.entities
+            .filter((e) => e.type === 'point' && isCamPartCandidate(doc, e) && (effectiveMode === 'all' || selectedIds.has(e.id)))
+            .map((e) => e.id),
+    [doc, camDrill, effectiveMode, selectedIds],
+  );
+  const fileCutIds = useMemo(
+    () => [
+      ...partIds
+        .filter((id) => !fileSkip.includes(id))
+        .map((id) => (scopeData.kerfInfo.get(id)?.fresh ? scopeData.kerfInfo.get(id)!.kerfId : id)),
+      ...(cutOpen ? openIds : []),
+    ],
+    [partIds, scopeData, cutOpen, openIds, fileSkip],
+  );
+  const cutIds = useMemo(
+    () => [
+      ...partIds
+        .filter((id) => !tooSmall.skip.includes(id))
+        .map((id) => (drillSet.has(id) ? id : scopeData.kerfInfo.get(id)?.fresh ? scopeData.kerfInfo.get(id)!.kerfId : id)),
+      ...(cutOpen ? openIds : []),
+      ...pointIds,
+    ],
+    [partIds, scopeData, cutOpen, openIds, pointIds, tooSmall, drillIds], // eslint-disable-line react-hooks/exhaustive-deps
+  );
+  // Part / hole classification of the WHOLE drawing travels with the job, so a hole cut on its own is still a hole
+  const depthById = useMemo(() => {
+    const m = new Map<string, number>();
+    for (const id of partIds) {
+      const d = depths.get(id) ?? 0;
+      m.set(id, d);
+      const k = scopeData.kerfInfo.get(id);
+      if (k) m.set(k.kerfId, d);
+    }
+    return m;
+  }, [partIds, depths, scopeData]);
+
+  const zoomTo = (ids: readonly string[]) => {
+    if (!onZoomWindow) return;
+    let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+    for (const id of ids) {
+      const ent = doc.entities.find((e) => e.id === id);
+      if (!ent) continue;
+      const bb = entityBBox(ent, doc);
+      if (!isBBoxValid(bb)) continue;
+      minX = Math.min(minX, bb.minX);
+      minY = Math.min(minY, bb.minY);
+      maxX = Math.max(maxX, bb.maxX);
+      maxY = Math.max(maxY, bb.maxY);
+    }
+    if (!Number.isFinite(minX)) return;
+    const pad = Math.max(maxX - minX, maxY - minY, 1e-6) * 0.08;
+    onZoomWindow(pt(minX - pad, minY - pad), pt(maxX + pad, maxY + pad));
+  };
+  /** Close the Studio, select these outlines and zoom to them (e.g. parts the cutter would cut into). */
+  const showOnCanvas = (ids: readonly string[]) => {
+    onClose();
+    onSelectEntities?.(ids);
+    zoomTo(ids);
+  };
+
+  const runCanvasCommand = (cmd: string) => {
+    onClose();
+    // Same scope as the Studio: the selection, or the whole drawing when "All parts" is chosen
+    // (Dog-bones get the resolved parts incl. their holes; the doctor / cut list also see selected loose lines)
+    onRunCommand(
+      cmd,
+      effectiveMode === 'selection'
+        ? cmd === 'DOGBONE'
+          ? [...partIds, ...scopeData.selOpen]
+          : [...new Set([...selectedIds, ...partIds])]
+        : cmd === 'DOGBONE'
+          ? [...partIds]
+          : [],
+    );
+  };
+
+  const gcodeOptions = () => ({
+    cutDepth,
+    stepDown,
+    feedRate,
+    spindleRpm,
+    holdingTabs,
+    units: camGcodeUnit,
+    postProcessor: camPost,
+    toolNumber: tool.toolNumber,
+    toolDiameter: camGcodeUnit === 'in' ? tool.diameterMm / 25.4 : tool.diameterMm,
+    plungeRate: Math.round(tool.plungeRateMmMin * toolUnitK),
+    cutterComp: camComp,
+    drillCycle: camDrill,
+    arcs,
+    depthById,
+  });
+  const jobKey = JSON.stringify([cutIds, { ...gcodeOptions(), depthById: [...depthById] }, doc.modifiedAt ?? '', doc.entities.length]);
+  const previewRef = useRef<HTMLDivElement>(null);
+  const revealResult = () => requestAnimationFrame(() => previewRef.current?.scrollIntoView({ block: 'nearest', behavior: 'smooth' }));
+  const simStale = Boolean(camSim && camSim.key !== jobKey);
+
+  const runSimulation = (gcode: string) => {
+    const sim = simulateGcodeToolpath(gcode);
+    setCamSim({ sim, key: jobKey });
+    setCamSimStep(sim.segments.length);
+    setView(null);
+    return sim;
+  };
+
+  const selectedDrillPoints = doc.entities.filter((e) => e.type === 'point' && selectedIds.has(e.id) && isCamPartCandidate(doc, e)).length;
+  const nothingToCut = () =>
+    effectiveMode === 'selection' && selectedDrillPoints > 0 && camDrill === 'none'
+      ? `The selection holds ${selectedDrillPoints} drill point(s): choose a Drill cycle (G81 / G83) in step 4 to drill them.`
+      : effectiveMode === 'selection'
+      ? 'The selection has nothing to cut. Select part outlines or open paths, or choose "All parts in the drawing".'
+      : 'Nothing to cut: draw closed part outlines (open paths need "Also cut open paths").';
+
+  const simulate = () => {
+    if (cutIds.length === 0) {
+      setCamSim(null);
+      setCamMsg(nothingToCut());
+      return;
+    }
+    if (kerfBlocker || gcodeBlocker) {
+      setCamSim(null);
+      setCamMsg(`Not simulated: ${kerfBlocker ?? gcodeBlocker}`);
+      return;
+    }
+    const res = exportDocumentToGcode(doc, cutIds, gcodeOptions());
+    if (res.error) {
+      setCamSim(null);
+      setCamMsg(`Simulation blocked: ${res.error}`);
+      return;
+    }
+    const sim = runSimulation(res.gcode);
+    setCamMsg(
+      `Simulated ${res.pathCount} toolpath(s) in ${res.passCount} pass(es): cut ${sim.totalCutDistance.toFixed(0)} ${sim.units}, rapid moves ${sim.totalRapidDistance.toFixed(0)} ${sim.units}.${onTheLine ? ` ⚠ Parts are ${onTheLineMsg}.` : ''}`,
+    );
+    revealResult();
+  };
+
+  const exportGcode = () => {
+    if (cutIds.length === 0) {
+      setCamMsg(nothingToCut());
+      return;
+    }
+    if (kerfBlocker || gcodeBlocker) {
+      setCamMsg(`G-code export blocked: ${kerfBlocker ?? gcodeBlocker}`);
+      return;
+    }
+    const res = exportDocumentToGcode(doc, cutIds, gcodeOptions());
+    if (res.error) {
+      setCamMsg(`G-code export blocked: ${res.error}`);
+      return;
+    }
+    onDownloadText(`${doc.name.replace(/\W+/g, '_')}.nc`, res.gcode, 'text/plain');
+    // The preview always shows exactly the file that was written
+    runSimulation(res.gcode);
+    const arcCount = (res.gcode.match(/^G[23] /gm) ?? []).length;
+    setCamMsg(
+      `Exported ${camPost.toUpperCase()} G-code (${camGcodeUnit === 'in' ? 'G20 inch' : 'G21 mm'}): ${res.pathCount} toolpath(s), ${res.passCount} pass(es)${
+        arcCount > 0 ? `, ${arcCount} G2/G3 arc move(s)` : ''
+      }${tooSmall.skip.length > 0 ? `. ${tooSmall.skip.length} outline(s) narrower than the cutter are NOT in the file` : ''}${tooSmall.drill.length > 0 ? `. ${tooSmall.drill.length} round hole(s) the bit size (±0.5 %) are drilled (${camDrill})` : ''}${onTheLine ? `. ⚠ Parts are ${onTheLineMsg}` : ''}. The preview below shows this file. Dry-run it above the sheet before the first real cut.`,
+    );
+    revealResult();
+  };
+
+  /** Laser / plasma: export exactly the cut scope (kerf toolpaths where present) as DXF or SVG for the cutter's software. */
+  const exportCutFile = (kind: 'dxf' | 'svg') => {
+    const ids = new Set(fileCutIds);
+    if (ids.size === 0) {
+      setCamMsg(nothingToCut());
+      return;
+    }
+    if (fileKerfBlocker || fileBlocker) {
+      setCamMsg(`Export blocked: ${fileKerfBlocker ?? fileBlocker}`);
+      return;
+    }
+    // Only the cut paths: no paper-space layouts (title blocks, viewports) in a laser / plasma file
+    const cutDoc: CadDocument = {
+      ...doc,
+      entities: doc.entities.filter((e) => ids.has(e.id)),
+      layouts: doc.layouts.map((l) => ({ ...l, paperEntities: [], viewports: [] })),
+      activeSpace: 'model',
+    };
+    const base = `${doc.name.replace(/\W+/g, '_')}_cut`;
+    if (kind === 'dxf') onDownloadText(`${base}.dxf`, writeDxf(cutDoc), 'application/dxf');
+    else
+      onDownloadText(
+        `${base}.svg`,
+        // curves within 0.002 mm (the SVG exporter alone flattens big arcs by more than a laser kerf)
+        exportDocumentToSvg({ ...cutDoc, entities: densifyCurvesForCutFile(doc, cutDoc.entities) }, { theme: 'light', background: false }),
+        'image/svg+xml',
+      );
+    setCamMsg(
+      `Exported ${ids.size} cut path(s) as ${kind.toUpperCase()}${kerfCount > 0 ? ' (kerf-compensated toolpaths)' : ' (on the line — apply step 3 first for a true-size cut)'} in ${units}${
+        fileSkip.length > 0 ? `; ${fileSkip.length} outline(s) narrower than the cutter are NOT in the file` : ''
+      }. Load it in your laser / plasma software.`,
+    );
+  };
+
+  const applyKerf = (width: number = kerfW) => {
+    if (!(width > 0)) {
+      setCamMsg('Enter a kerf width greater than 0.');
+      return;
+    }
+    if (partIds.length === 0) {
+      setCamMsg('No closed part outlines to offset — run step 1 first.');
+      return;
+    }
+    const plan = planKerfToolpaths(doc, partIds, width);
+    const res = plan.result;
+    if (!kerfPlanChangesDoc(plan)) {
+      setCamMsg(
+        res.collapsedIds.length > 0
+          ? `No toolpaths made: ${res.collapsedIds.length} outline(s) are narrower than the ${width} ${units} cutter. Use a smaller cutter, or widen them.`
+          : 'No closed outlines in scope.',
+      );
+      return;
+    }
+    const exactNote =
+      plan.exactFitIds.length > 0 ? ` ${plan.exactFitIds.length} outline(s) with a slot, notch or hole exactly the cutter width are cut as an exact fit.` : '';
+    const smallNote =
+      res.collapsedIds.length > 0
+        ? ` ${res.collapsedIds.length} outline(s) are narrower than the cutter and get no toolpath — they are left out of the cut. Use a smaller cutter for them${
+            camDrill === 'none' ? '' : ' (round holes the bit size, ±0.5 %, are drilled)'
+          }.`
+        : '';
+    const roundNote =
+      res.roundedIds.length > 0
+        ? ` ${res.roundedIds.length} outline(s) have an inside corner, step or curve the cutter cannot follow exactly — it comes out at the cutter radius (DOGBONE for square inside corners).`
+        : '';
+    onApplyDoc(
+      (d) => ({ ...applyKerfToolpathPlan(d, plan), modifiedAt: new Date().toISOString() }),
+      `KERFCOMP: ${res.outerCompensated} outer + ${res.innerCompensated} hole toolpath(s) offset by ±${(width / 2).toFixed(3)} ${units} on layer ${CAM_KERF_LAYER}.`,
+      undefined,
+      (applied) => {
+        if (!mountedRef.current) return;
+        setCamMsg(
+          applied
+            ? res.createdEntities.length === 0
+              ? `Removed ${plan.replacedKerfIds.length} earlier kerf path(s) — no outline in scope fits the ${width} ${units} cutter.${smallNote}`
+              : `Kerf toolpaths ready on layer ${CAM_KERF_LAYER}: ${res.outerCompensated} outer and ${res.innerCompensated} hole(s)${
+                  plan.replacedKerfIds.length > 0 ? `, ${plan.replacedKerfIds.length} earlier path(s) replaced` : ''
+                }. Step 4 now cuts these paths.${exactNote}${roundNote}${smallNote}`
+            : 'Kerf offset blocked (active TRACE protection or drawing unchanged).',
+        );
+      },
+    );
+  };
+
+  const fitView = (sim: GcodeSimulationResult) => {
+    const spanX = Math.max(1e-3, sim.bbox.maxX - sim.bbox.minX);
+    const spanY = Math.max(1e-3, sim.bbox.maxY - sim.bbox.minY);
+    return { cx: (sim.bbox.minX + sim.bbox.maxX) / 2, cy: (sim.bbox.minY + sim.bbox.maxY) / 2, span: Math.max(spanY, spanX / aspect) * 1.12 };
+  };
+  const curView = camSim ? (view ?? fitView(camSim.sim)) : null;
+  const camSimRef = useRef(camSim);
+  camSimRef.current = camSim;
+  const aspectRef = useRef(aspect);
+  aspectRef.current = aspect;
+  const zoomBy = (factor: number) => {
+    const s = camSimRef.current;
+    if (!s) return;
+    setView((v) => {
+      const spanX = Math.max(1e-3, s.sim.bbox.maxX - s.sim.bbox.minX);
+      const spanY = Math.max(1e-3, s.sim.bbox.maxY - s.sim.bbox.minY);
+      const base = v ?? {
+        cx: (s.sim.bbox.minX + s.sim.bbox.maxX) / 2,
+        cy: (s.sim.bbox.minY + s.sim.bbox.maxY) / 2,
+        span: Math.max(spanY, spanX / aspectRef.current) * 1.12,
+      };
+      return { ...base, span: Math.max(1e-3, base.span * factor) };
+    });
+  };
+  // Non-passive wheel listener so scrolling over the preview zooms instead of scrolling the dialog
+  useEffect(() => {
+    const el = svgRef.current;
+    if (!el) return;
+    const onWheel = (e: WheelEvent) => {
+      e.preventDefault();
+      zoomBy(e.deltaY < 0 ? 1 / 1.25 : 1.25);
+    };
+    el.addEventListener('wheel', onWheel, { passive: false });
+    return () => el.removeEventListener('wheel', onWheel);
+  }, [camSim]); // eslint-disable-line react-hooks/exhaustive-deps
+  useLayoutEffect(() => {
+    const el = svgRef.current;
+    if (!el) return;
+    const measure = () => {
+      if (el.clientWidth > 0 && el.clientHeight > 0) setAspect(el.clientWidth / el.clientHeight);
+    };
+    measure();
+    if (typeof ResizeObserver === 'undefined') return;
+    const ro = new ResizeObserver(measure);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [camSim]);
+
+  const resetToolDefaults = (toolId: string) => {
+    const next = ROUTER_TOOLS.find((t) => t.id === toolId);
+    if (!next) return;
+    setStepDown(Number((next.stepDownMm * toolUnitK).toFixed(3)));
+    setFeedRate(Math.round(next.feedRateMmMin * toolUnitK));
+    setSpindleRpm(next.spindleRpm);
+  };
+
+  return (
+    <div className="modal-backdrop" onMouseDown={onClose}>
+      <div
+        ref={cardRef}
+        className="modal-card cam-studio"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="cam-studio-title"
+        tabIndex={-1}
+        style={{ width: 980, maxWidth: '96vw', maxHeight: '92vh', boxSizing: 'border-box' }}
+        onMouseDown={(e) => e.stopPropagation()}
+      >
+        <div className="modal-header">
+          <div style={{ minWidth: 0 }}>
+            <h3 id="cam-studio-title" style={{ margin: 0 }}>CNC / CAM Studio</h3>
+            <span style={{ fontSize: 11.5, color: 'var(--text-dim)' }}>
+              Prepare parts for a CNC router, laser or plasma cutter. Work through the steps in order; G-code (step 4) is for routers.
+            </span>
+          </div>
+          <button type="button" className="icon-btn" onClick={onClose} aria-label="Close dialog" title="Close (Esc) — your settings are kept">✕</button>
+        </div>
+
+        <div className="modal-body" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+          <div
+            data-testid="cam-scope-status"
+            role="status"
+            style={{ fontSize: 12, padding: '8px 10px', borderRadius: 6, border: '1px solid var(--border)', display: 'flex', flexDirection: 'column', gap: 6, color: 'var(--text-main)' }}
+          >
+            <div style={{ display: 'flex', gap: 14, flexWrap: 'wrap', alignItems: 'center' }}>
+              <strong>Cut:</strong>
+              <label className="check-inline" style={{ display: 'inline-flex', flexDirection: 'row', gap: 4, fontSize: 12, color: 'var(--text-main)' }}>
+                <input
+                  type="radio"
+                  name="cam-scope"
+                  data-testid="cam-scope-selection"
+                  checked={effectiveMode === 'selection'}
+                  disabled={!hasSelection}
+                  onChange={() => setScopeMode('selection')}
+                />
+                Selection ({scopeData.selParts.length} outline(s){scopeData.selOpen.length > 0 ? `, ${scopeData.selOpen.length} open path(s)` : ''})
+              </label>
+              <label className="check-inline" style={{ display: 'inline-flex', flexDirection: 'row', gap: 4, fontSize: 12, color: 'var(--text-main)' }}>
+                <input type="radio" name="cam-scope" data-testid="cam-scope-all" checked={effectiveMode === 'all'} onChange={() => setScopeMode('all')} />
+                All parts in the drawing ({scopeData.allParts.length})
+              </label>
+            </div>
+            <div>
+              {effectiveMode === 'selection' && partIds.length === 0 && openIds.length === 0 && pointIds.length === 0 && (
+                <>
+                  {selectedDrillPoints > 0
+                    ? `The selection holds ${selectedDrillPoints} drill point(s): choose a Drill cycle (G81 / G83) in step 4 to drill them. `
+                    : 'The selection contains nothing that can be cut — select part outlines, or choose "All parts in the drawing". '}
+                </>
+              )}
+              {effectiveMode === 'selection' && partIds.length === 0 && openIds.length === 0 && pointIds.length > 0 && (
+                <>The selection holds {pointIds.length} drill point(s) — they are drilled with the {camDrill} cycle. </>
+              )}
+              {effectiveMode === 'selection' && scopeData.addedHoles > 0 && <>The {scopeData.addedHoles} hole(s) inside the selected parts are included. </>}
+              <strong>{partIds.length - holeCount}</strong> part outline(s){holeCount > 0 ? <> + <strong>{holeCount}</strong> hole(s)</> : null}
+              {kerfCount > 0 ? (
+                <>
+                  {' '}· <strong>{kerfCount}</strong> cut on their kerf toolpath (layer {CAM_KERF_LAYER})
+                  {onLineCount > 0 ? <>, {onLineCount} on the line</> : null}
+                </>
+              ) : staleKerf.length === 0 && !kerfMode ? (
+                <> · cut on the line (no kerf toolpaths yet — step 3)</>
+              ) : null}
+              .
+              {borders.length > 0 && (
+                <span data-testid="cam-border-warning" style={{ color: 'var(--amber)' }}>
+                  {' '}
+                  <strong>
+                    ⚠ {borderInfo.length === 1 ? `The outline ${borderInfo[0].size} encloses` : `${borderInfo.length} outlines (${borderInfo.map((b) => b.size).join(', ')}) enclose`} your parts, so they
+                    are cut as holes (smaller, no holding tabs). If {borderInfo.length === 1 ? 'it is a sheet border' : 'they are sheet borders'} — not a part
+                    with openings such as a face frame — move {borderInfo.length === 1 ? 'it' : 'them'} out of the cut:
+                  </strong>{' '}
+                  {movableBorders.length > 1 &&
+                    borderInfo.map((b, i) =>
+                      b.locked ? null : (
+                        <button key={b.id} type="button" className="mini-btn" data-testid={`cam-border-move-${i}`} onClick={() => moveBordersToDefpoints([b.id])}>
+                          Move {b.size} {b.at}
+                        </button>
+                      ),
+                    )}{' '}
+                  {movableBorders.length > 0 && (
+                    <button type="button" className="mini-btn" data-testid="cam-border-to-defpoints" onClick={() => moveBordersToDefpoints(movableBorders)}>
+                      {movableBorders.length === 1
+                        ? borderInfo.length === 1
+                          ? 'Move border to DEFPOINTS (never cut)'
+                          : `Move ${firstMovable!.size} ${firstMovable!.at} to DEFPOINTS (never cut)`
+                        : `Move all ${movableBorders.length} to DEFPOINTS (never cut)`}
+                    </button>
+                  )}
+                  {borderInfo.some((b) => b.locked) && (
+                    <> (on a locked layer: {[...new Set(borderInfo.filter((b) => b.locked).map((b) => b.layer))].join(', ')} — unlock it to move the border)</>
+                  )}
+                </span>
+              )}
+              {referenceLayers.length > 0 && (
+                <span data-testid="cam-reference-layers">
+                  {' '}
+                  ({referenceLayers.map((r) => `${r.count} closed outline${r.count === 1 ? '' : 's'} on layer ${r.layer}`).join(', ')} treated as reference, never cut.)
+                </span>
+              )}
+              {kerfBlocker && (
+                <strong data-testid="cam-kerf-blocker" style={{ color: 'var(--amber)' }}>
+                  {' '}
+                  {kerfBlocker}
+                </strong>
+              )}
+              {interference.length > 0 && onSelectEntities && (
+                <>
+                  {' '}
+                  <button type="button" className="mini-btn" data-testid="cam-show-interference" onClick={() => showOnCanvas(interference)}>
+                    Show the clashing parts on the canvas
+                  </button>
+                </>
+              )}
+              {tooSmall.drill.length > 0 && <> {tooSmall.drill.length} round hole(s) the bit size (±0.5 %) are drilled ({camDrill}).</>}
+              {tooSmall.skip.length > 0 && (
+                <strong data-testid="cam-small-holes" style={{ color: 'var(--amber)' }}>
+                  {' '}
+                  {tooSmall.skip.length - tooSmall.parts > 0 ? `${tooSmall.skip.length - tooSmall.parts} hole(s)/slot(s)` : ''}
+                  {tooSmall.parts > 0 ? `${tooSmall.skip.length - tooSmall.parts > 0 ? ' and ' : ''}${tooSmall.parts} part(s) with a narrow notch` : ''} are narrower than
+                  {tooSmall.routerOnly
+                    ? ` the Ø${toolDiaDoc} ${units} router bit and are left out of the G-code (a laser / plasma file still includes them)`
+                    : ' the cutter and are NOT cut'}{' '}
+                  — use a smaller bit, or widen them in the drawing.
+                </strong>
+              )}
+              {hiddenKerf > 0 && <> {hiddenKerf} kerf toolpath(s) are on a hidden {CAM_KERF_LAYER} layer and are ignored — show the layer to use them.</>}
+              {openIds.length > 0 && (
+                <>
+                  {' '}
+                  <strong>{openIds.length} open path(s)</strong> {cutOpen ? 'will be cut on the line (no kerf, no tabs)' : 'are not cut'} — close part outlines in step 1
+                  {cutOpen ? '.' : ', or tick "Also cut open paths" in step 4 to engrave/score them.'}
+                </>
+              )}
+            </div>
+          </div>
+
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(290px, 1fr))', gap: 10 }}>
+            <section style={stepCard} aria-labelledby="cam-step-1">
+              <h4 id="cam-step-1" style={stepHead}><span style={stepNum}>1</span>Clean geometry</h4>
+              <p style={hint}>
+                Joins loose lines into closed outlines, closes tiny gaps and removes duplicate and zero-length lines, so every part is one closed
+                outline. You see a preview and confirm before anything changes.
+              </p>
+              <div style={btnRow}>
+                <button type="button" data-autofocus className="mini-btn" data-testid="cam-run-geomdoctor" onClick={() => runCanvasCommand('GEOMDOCTOR')}>
+                  Run Geometry Doctor…
+                </button>
+              </div>
+            </section>
+
+            <section style={stepCard} aria-labelledby="cam-step-2">
+              <h4 id="cam-step-2" style={stepHead}>
+                <span style={stepNum}>2</span>Dog-bone corners <span style={{ fontWeight: 400, fontSize: 11, color: 'var(--text-dim)' }}>(router only)</span>
+              </h4>
+              <p style={hint}>
+                A round bit cannot cut sharp inside corners. Dog-bones add a small round relief so square tabs and slots fit. Do this before
+                the kerf step. Skip it for laser and plasma.
+              </p>
+              <div style={btnRow}>
+                <button type="button" className="mini-btn" data-testid="cam-run-dogbone" onClick={() => runCanvasCommand('DOGBONE')}>
+                  Add Dog-bones…
+                </button>
+              </div>
+            </section>
+
+            <section style={stepCard} aria-labelledby="cam-step-3">
+              <h4 id="cam-step-3" style={stepHead}><span style={stepNum}>3</span>Kerf toolpaths</h4>
+              <p style={hint}>
+                The cutter removes a strip of material (the kerf). Offset toolpaths keep parts true to size: outer outlines +½ kerf, holes −½ kerf.
+                They go on layer {CAM_KERF_LAYER}; your outlines stay unchanged and applying again replaces them.
+              </p>
+              <div style={fieldGrid}>
+                <label style={field}>
+                  Cutter
+                  <select style={control} value={cutter} onChange={(e) => setCutter(e.target.value as CutterChoice)}>
+                    <option value="tool">Router: step 4 bit Ø{toDocUnits(tool.diameterMm)} {units}</option>
+                    <option value="laser">Laser ({laserKerf} {units})</option>
+                    <option value="plasma">Plasma ({plasmaKerf} {units})</option>
+                    <option value="custom">Custom width</option>
+                  </select>
+                </label>
+                <label style={field}>
+                  Kerf ({units})
+                  <input
+                    style={control}
+                    type="number"
+                    step={kerfStep}
+                    min={0}
+                    value={kerfW}
+                    disabled={cutter !== 'custom'}
+                    title={cutter === 'tool' ? 'For a router the kerf is the bit diameter — change the bit in step 4.' : undefined}
+                    onChange={(e) => setCustomKerf(Number(e.target.value))}
+                  />
+                </label>
+              </div>
+              {fileBlocker !== null && (
+                <p style={{ ...hint, color: 'var(--text-main)' }} data-testid="cam-kerf-mismatch">
+                  ⚠ {fileBlocker} Apply again to update them.
+                </p>
+              )}
+              <div style={btnRow}>
+                <button type="button" className="mini-btn" data-testid="cam-apply-kerf" onClick={() => applyKerf()}>
+                  Apply Kerf Offset
+                </button>
+              </div>
+            </section>
+
+            <section style={{ ...stepCard, gridColumn: '1 / -1' }} aria-labelledby="cam-step-4">
+              <h4 id="cam-step-4" style={stepHead}>
+                <span style={stepNum}>4</span>Router G-code <span style={{ fontWeight: 400, fontSize: 11, color: 'var(--text-dim)' }}>({camGcodeUnit === 'in' ? 'G20 inch' : 'G21 mm'})</span>
+              </h4>
+              <div style={fieldGrid}>
+                <label style={field}>
+                  Bit
+                  <select
+                    style={control}
+                    value={camToolId}
+                    onChange={(e) => {
+                      setCamToolId(e.target.value);
+                      resetToolDefaults(e.target.value);
+                    }}
+                  >
+                    {ROUTER_TOOLS.map((t) => (
+                      <option key={t.id} value={t.id}>T{t.toolNumber}: {t.name}</option>
+                    ))}
+                  </select>
+                </label>
+                <label style={field}>
+                  Machine (post-processor)
+                  <select
+                    style={control}
+                    value={camPost}
+                    onChange={(e) => {
+                      const next = e.target.value as CamPostProcessor;
+                      setCamPost(next);
+                      if (next === 'grbl' || next === 'marlin') setCamComp('none');
+                    }}
+                  >
+                    <option value="grbl">GRBL (most hobby routers)</option>
+                    <option value="linuxcnc">LinuxCNC</option>
+                    <option value="mach3">Mach3 / Mach4</option>
+                    <option value="fanuc">Fanuc</option>
+                    <option value="marlin">Marlin</option>
+                  </select>
+                </label>
+                <label style={field} title={`To cut through: material thickness + about ${camGcodeUnit === 'in' ? '0.01 in' : '0.3 mm'}`}>
+                  Cut depth ({camGcodeUnit})
+                  <input style={control} type="number" min={0} step={camGcodeUnit === 'in' ? '0.025' : '0.5'} value={cutDepth} onChange={(e) => setCutDepth(Number(e.target.value))} />
+                </label>
+                <label style={field}>Depth per pass ({camGcodeUnit})<input style={control} type="number" min={0} step={camGcodeUnit === 'in' ? '0.01' : '0.25'} value={stepDown} onChange={(e) => setStepDown(Number(e.target.value))} /></label>
+                <label style={field}>Feed F ({camGcodeUnit}/min)<input style={control} type="number" min={1} step={camGcodeUnit === 'in' ? '5' : '50'} value={feedRate} onChange={(e) => setFeedRate(Number(e.target.value))} /></label>
+                <label style={field}>Spindle S (rpm)<input style={control} type="number" min={0} step={500} value={spindleRpm} data-testid="cam-spindle" onChange={(e) => setSpindleRpm(Math.max(0, Number(e.target.value) || 0))} /></label>
+                <label style={field}>
+                  Holding tabs per part
+                  <input style={control} type="number" min={0} max={16} step={1} value={holdingTabs} onChange={(e) => setHoldingTabs(Math.min(16, Math.max(0, Math.floor(Number(e.target.value) || 0))))} />
+                </label>
+              </div>
+              <p style={hint}>
+                To cut through, set the cut depth to the material thickness + about {camGcodeUnit === 'in' ? '0.01 in' : '0.3 mm'}. Feed and spindle start from
+                the bit's recommended values. Holding tabs keep parts attached to the sheet (0 = off).
+              </p>
+              <p style={hint}>
+                <strong>Laser or plasma?</strong> After step 3, export only the cut paths as{' '}
+                <button type="button" className="mini-btn" data-testid="cam-export-dxf" onClick={() => exportCutFile('dxf')}>DXF</button>{' '}or{' '}
+                <button type="button" className="mini-btn" data-testid="cam-export-svg" onClick={() => exportCutFile('svg')}>SVG</button> for your
+                cutter's software.
+              </p>
+              <details>
+                <summary style={{ fontSize: 12, cursor: 'pointer', color: 'var(--text-main)' }}>Advanced: arcs, open paths, radius compensation &amp; drilling</summary>
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 6, marginTop: 8 }}>
+                  <label className="check-inline" style={{ display: 'flex', flexDirection: 'row', gap: 6, fontSize: 12 }}>
+                    <input type="checkbox" checked={arcs} onChange={(e) => setArcs(e.target.checked)} data-testid="cam-arcs" />
+                    Write curves as G2/G3 arcs (smoother, smaller files — recommended)
+                  </label>
+                  <label className="check-inline" style={{ display: 'flex', flexDirection: 'row', gap: 6, fontSize: 12 }}>
+                    <input type="checkbox" checked={includeOpen} onChange={(e) => setIncludeOpen(e.target.checked)} data-testid="cam-include-open" />
+                    Also cut open paths on the line in "All parts" (engrave / score — no kerf offset, no tabs; selected open paths are always cut)
+                  </label>
+                  <div style={fieldGrid}>
+                    <label style={field}>
+                      Radius compensation
+                      <select style={control} value={camComp} onChange={(e) => setCamComp(e.target.value as CamCutterComp)}>
+                        <option value="none">None — cut on the path (use step 3)</option>
+                        <option value="G41" disabled={!compSupported}>G41 (left){compSupported ? '' : ' — not on GRBL/Marlin'}</option>
+                        <option value="G42" disabled={!compSupported}>G42 (right){compSupported ? '' : ' — not on GRBL/Marlin'}</option>
+                      </select>
+                    </label>
+                    <label style={field}>
+                      Drill cycle (points + round holes the bit size, ±0.5 %)
+                      <select style={control} value={camDrill} onChange={(e) => setCamDrill(e.target.value as CamDrillCycle)}>
+                        <option value="none">None</option>
+                        <option value="G81">G81 (standard drill)</option>
+                        <option value="G83">G83 (peck drill)</option>
+                      </select>
+                    </label>
+                  </div>
+                </div>
+              </details>
+              {gcodeBlocker && (
+                <div data-testid="cam-gcode-blocker" style={{ ...hint, color: 'var(--amber)', display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+                  <strong>⚠ {gcodeBlocker}</strong>
+                  {kerfWidthWrong ? (
+                    <button
+                      type="button"
+                      className="mini-btn"
+                      data-testid="cam-reapply-kerf-for-bit"
+                      onClick={() => {
+                        setCutter('tool');
+                        applyKerf(toolDiaDoc);
+                      }}
+                    >
+                      Re-apply step 3 for the Ø{toolDiaDoc} {units} bit
+                    </button>
+                  ) : (
+                    <button type="button" className="mini-btn" data-testid="cam-comp-off" onClick={() => setCamComp('none')}>
+                      Set radius compensation to None
+                    </button>
+                  )}
+                </div>
+              )}
+              {onTheLine && !gcodeBlocker && (
+                <div data-testid="cam-online-warning" style={{ ...hint, color: 'var(--amber)', display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+                  <strong>⚠ No kerf toolpaths: the bit would {onTheLineMsg}.</strong>
+                  <button
+                    type="button"
+                    className="mini-btn"
+                    data-testid="cam-make-kerf-for-bit"
+                    onClick={() => {
+                      setCutter('tool');
+                      applyKerf(toolDiaDoc);
+                    }}
+                  >
+                    Make Ø{toolDiaDoc} {units} kerf toolpaths
+                  </button>
+                </div>
+              )}
+              <div style={btnRow}>
+                <button type="button" className="mini-btn" data-testid="cam-simulate" onClick={simulate}>
+                  Simulate Toolpath
+                </button>
+                <button type="button" className="mini-btn accent" data-testid="cam-export-gcode" onClick={exportGcode}>
+                  Export G-code (.nc)
+                </button>
+              </div>
+              {camMsg && (
+                <div role="status" aria-live="polite" data-testid="cam-status" style={{ fontSize: 12, color: 'var(--accent)' }}>
+                  {camMsg}
+                </div>
+              )}
+            </section>
+          </div>
+
+          {camSim && camSim.sim.segments.length > 0 && curView && (() => {
+            const sim = camSim.sim;
+            const sw = curView.span * 0.004;
+            const halfH = curView.span / 2;
+            const halfW = halfH * aspect;
+            return (
+              <div ref={previewRef} data-testid="cam-toolpath-preview" style={{ border: '1px solid var(--border-bright)', borderRadius: 8, padding: 8, background: 'var(--bg-panel-alt)' }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap', fontSize: 12, marginBottom: 6, color: 'var(--text-main)' }}>
+                  <span>
+                    <strong>Toolpath preview</strong> — <span style={swatch('var(--accent)')} />cut · <span style={swatch('var(--amber)', true)} />rapid move ·{' '}
+                    <span style={{ ...swatch('var(--green)'), width: 8, height: 8, borderTop: 'none', borderRadius: 4, background: 'var(--green)' }} />drill. Scroll to zoom, drag to pan.
+                  </span>
+                  <span style={{ display: 'flex', gap: 6 }}>
+                    <button type="button" className="mini-btn" aria-label="Zoom in" onClick={() => zoomBy(1 / 1.5)}>＋</button>
+                    <button type="button" className="mini-btn" aria-label="Zoom out" onClick={() => zoomBy(1.5)}>－</button>
+                    <button type="button" className="mini-btn" onClick={() => setView(null)}>Fit</button>
+                  </span>
+                </div>
+                {simStale && (
+                  <p data-testid="cam-sim-stale" style={{ ...hint, color: 'var(--text-main)', marginBottom: 6 }}>
+                    ⚠ Settings or drawing changed since this preview — press Simulate again (Export always uses the current settings).
+                  </p>
+                )}
+                <svg
+                  ref={svgRef}
+                  role="img"
+                  aria-label="Simulated 2D toolpath"
+                  viewBox={`${curView.cx - halfW} ${-curView.cy - halfH} ${halfW * 2} ${halfH * 2}`}
+                  preserveAspectRatio="xMidYMid meet"
+                  style={{
+                    width: '100%',
+                    height: 'min(380px, 42vh)',
+                    background: 'var(--bg-canvas)',
+                    borderRadius: 4,
+                    border: '1px solid var(--border)',
+                    cursor: dragging ? 'grabbing' : 'grab',
+                    touchAction: 'none',
+                    opacity: simStale ? 0.45 : 1,
+                  }}
+                  onPointerDown={(e) => {
+                    (e.target as Element).setPointerCapture?.(e.pointerId);
+                    dragRef.current = { x: e.clientX, y: e.clientY, cx: curView.cx, cy: curView.cy };
+                    setDragging(true);
+                  }}
+                  onPointerMove={(e) => {
+                    const d = dragRef.current;
+                    const el = svgRef.current;
+                    if (!d || !el) return;
+                    const pxToUnits = curView.span / Math.max(1, el.clientHeight);
+                    setView({ span: curView.span, cx: d.cx - (e.clientX - d.x) * pxToUnits, cy: d.cy + (e.clientY - d.y) * pxToUnits });
+                  }}
+                  onPointerUp={() => {
+                    dragRef.current = null;
+                    setDragging(false);
+                  }}
+                  onPointerCancel={() => {
+                    dragRef.current = null;
+                    setDragging(false);
+                  }}
+                >
+                  {sim.segments.slice(0, camSimStep).map((seg, idx) =>
+                    seg.kind === 'drill' ? (
+                      <circle key={idx} cx={seg.to.x} cy={-seg.to.y} r={sw * 2.5} style={{ fill: 'var(--green)' }} />
+                    ) : (
+                      <line
+                        key={idx}
+                        x1={seg.from.x}
+                        y1={-seg.from.y}
+                        x2={seg.to.x}
+                        y2={-seg.to.y}
+                        style={{ stroke: seg.kind === 'rapid' ? 'var(--amber)' : 'var(--accent)' }}
+                        strokeWidth={sw}
+                        strokeDasharray={seg.kind === 'rapid' ? `${sw * 3} ${sw * 2}` : undefined}
+                      />
+                    ),
+                  )}
+                </svg>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: 6, fontSize: 12, color: 'var(--text-main)' }}>
+                  <label className="check-inline" style={{ display: 'flex', flexDirection: 'row', alignItems: 'center', gap: 6, flex: 1 }}>
+                    Replay
+                    <input
+                      type="range"
+                      aria-label="Simulation step"
+                      min={1}
+                      max={sim.segments.length}
+                      value={Math.min(camSimStep, sim.segments.length)}
+                      onChange={(e) => setCamSimStep(Number(e.target.value))}
+                      style={{ flex: 1 }}
+                    />
+                  </label>
+                  <span>
+                    move {Math.min(camSimStep, sim.segments.length)}/{sim.segments.length}
+                  </span>
+                </div>
+                <p data-testid="cam-time-estimate" style={{ ...hint, marginTop: 6 }}>
+                  Estimated machine time ≈ <strong>{formatMachineTime(sim.estimatedTimeSec)}</strong> — cutting at the feed rate plus rapid moves; it
+                  ignores acceleration, tool changes and spindle start, so the real job usually takes a little longer.
+                </p>
+              </div>
+            );
+          })()}
+
+          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', fontSize: 11.5, color: 'var(--text-dim)' }}>
+            <span style={{ display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap' }}>
+              Also: <button type="button" className="mini-btn" onClick={() => runCanvasCommand('CUTLIST')}>Cut List…</button>
+              {onOpenNesting && (
+                <button type="button" className="mini-btn" data-testid="open-nesting-studio-btn" onClick={onOpenNesting} title="Arrange the parts on sheets before cutting (2D Nesting)">
+                  Nest parts on sheets…
+                </button>
+              )}
+            </span>
+            {onZoomWindow && partIds.length > 0 && (
+              <button
+                type="button"
+                className="mini-btn"
+                onClick={() => {
+                  onClose();
+                  zoomTo(partIds);
+                }}
+              >
+                Close &amp; show parts
+              </button>
+            )}
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+};

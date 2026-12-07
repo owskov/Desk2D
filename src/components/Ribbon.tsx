@@ -713,16 +713,23 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
                 <ToolBtn cmd="INSERT" label="Insert Block" large />
                 <ToolBtn cmd="BLOCK" label="Create Block" large />
                 {feat('advanced_blocks_xref') && (
-                  <ToolBtn cmd="BEDIT" label="Block Editor" icon="BLOCK" large />
+                  <div className="ribbon-col">
+                    <ToolBtn cmd="ATTDEF" label="Add Field" icon="TEXT" />
+                    <ToolBtn cmd="ATTSYNC" label="Sync Fields" icon="TEXT" />
+                    <ToolBtn cmd="DYNBLOCKEDITOR" label="Add Grips" icon="BLOCK" />
+                  </div>
                 )}
+                {/* With the block tools on, Explode lives on Home only (keeps Insert inside the 1280 px ribbon). */}
                 <div className="ribbon-col">
-                  {feat('advanced_blocks_xref') && (
+                  {feat('advanced_blocks_xref') ? (
                     <>
-                      <ToolBtn cmd="ATTDEF" label="Attributes" icon="TEXT" />
+                      <ToolBtn cmd="BEDIT" label="Block Editor" icon="BLOCK" />
+                      <ToolBtn cmd="RENAMEANONBLOCKS" label="Name Blocks" icon="BLOCK" />
                       <ToolBtn cmd="WBLOCK" label="WBlock" icon="SAVE" />
                     </>
+                  ) : (
+                    <ToolBtn cmd="EXPLODE" label="Explode" />
                   )}
-                  <ToolBtn cmd="EXPLODE" label="Explode" />
                 </div>
               </div>
               <div className="ribbon-group-title">
@@ -756,7 +763,11 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
             <div className="ribbon-group">
               <div className="ribbon-group-body">
                 {feat('advanced_blocks_xref') && (
-                  <ToolBtn cmd="XREF" label="Xref Manager" icon="OPEN" large onClick={() => props.onOpenDialog('xref')} />
+                  <div className="ribbon-col">
+                    <ToolBtn cmd="XREF" label="Xrefs" icon="OPEN" onClick={() => props.onOpenDialog('xref')} />
+                    <ToolBtn cmd="XATTACH" label="Attach Xref" icon="OPEN" />
+                    <ToolBtn cmd="XCLIP" label="Clip Xref" icon="TRIM" />
+                  </div>
                 )}
                 <ToolBtn cmd="PDFIMPORT" label="PDF Import" icon="PLOT" large onClick={props.onImportPdf} />
                 <ToolBtn cmd="IMAGEATTACH" label="Image" icon="OPEN" large onClick={props.onAttachImage} />
@@ -1221,7 +1232,17 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
                   <ToolBtn cmd="NEST" label="2D Nesting" icon="NEST" large onClick={() => props.onOpenDialog('nesting')} title="2D True-Shape Sheet Nesting Studio (NEST)" />
                 )}
                 {feat('cam_nesting') && (
-                  <ToolBtn cmd="GCODEOUT" label="CNC / CAM" icon="UNITS" large onClick={() => props.onOpenDialog('v4Studio')} title="CNC / Laser Kerf, Joinery & G-Code Studio (GCODEOUT)" />
+                  <>
+                    <div className="ribbon-col">
+                      <ToolBtn cmd="GEOMDOCTOR" label="Geometry Doctor" title="CNC step 1 — clean duplicates, close tiny gaps (preview before apply)" />
+                      <ToolBtn cmd="DOGBONE" label="Dog-bones" title="CNC step 2 (router) — round corner reliefs so square parts fit" />
+                      <ToolBtn cmd="KERFCOMP" label="Kerf Offset" title="CNC step 3 — offset outlines by half the kerf / bit diameter" />
+                    </div>
+                    <ToolBtn cmd="GCODEOUT" label="CNC / CAM" large onClick={() => props.onOpenDialog('camStudio')} title="CNC step 4 — CNC / CAM Studio: guided workflow, toolpath simulation & G-code export" />
+                    <div className="ribbon-col">
+                      <ToolBtn cmd="CUTLIST" label="Cut List" title="Panel cut list table (holes counted inside their panel)" />
+                    </div>
+                  </>
                 )}
               </div>
               <div className="ribbon-group-title">

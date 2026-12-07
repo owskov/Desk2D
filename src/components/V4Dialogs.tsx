@@ -8,34 +8,15 @@ import {
   createId,
   detectHardwareCapabilities,
   dispatchWorkerOrFallback,
-  entityBBox,
   ExpandedSymbolCategory,
-  joinEntities,
   parseLffFont,
   recordRecentSymbolIds,
   searchSymbolLibrary,
   SectionStyle,
   StrokeFontFamily,
 } from '@core/index';
-import { isMutantActive } from '@core/testHooks';
 import { SymbolSvgPreview } from './SymbolPreview';
 import {
-  analyzeNestCandidates,
-  applyKerfCompensation,
-  CAM_TOOL_LIBRARY,
-  CamCutterComp,
-  CamDrillCycle,
-  CamPostProcessor,
-  exportDocumentToGcode,
-  GcodeSimulationResult,
-  generateFingerJointPanel,
-  generateTabAndSlotPair,
-  getDefaultCamParamsForUnits,
-  nestParts2D,
-  simulateGcodeToolpath,
-} from '@cam/index';
-import {
-  generateElectricalCrossRefReport,
   METRIC_FASTENER_TABLE,
   METRIC_SIZES,
   MetricSize,
@@ -44,7 +25,7 @@ import {
   StandardPartKind,
 } from '@niche/index';
 
-export type V4StudioTab = 'cam' | 'dynblock' | 'styles' | 'symbols';
+export type V4StudioTab = 'dynblock' | 'styles' | 'symbols';
 
 interface V4StudioDialogProps {
   doc: CadDocument;
@@ -429,7 +410,7 @@ export const SymbolLibraryBrowser: React.FC<{
 export const V4StudioDialog: React.FC<V4StudioDialogProps> = ({
   doc,
   selectedIds,
-  initialTab = 'cam',
+  initialTab = 'dynblock',
   onApplyDoc,
   onStartPlaceSymbol,
   onOpenStandardParts,
@@ -441,57 +422,10 @@ export const V4StudioDialog: React.FC<V4StudioDialogProps> = ({
 }) => {
   const [tab, setTab] = useState<V4StudioTab>(initialTab);
 
-  // CAM / Nesting / Joinery state (initialized & synced from document units so inch drawings never get 25.4x mm defaults!)
-  const initialCam = useMemo(() => getDefaultCamParamsForUnits(doc.settings.units), []); // eslint-disable-line react-hooks/exhaustive-deps
-  const camGcodeUnit: 'mm' | 'in' = doc.settings.units === 'in' ? 'in' : 'mm';
-  const docStep = doc.settings.units === 'm' ? 'any' : doc.settings.units === 'ft' ? '0.01' : doc.settings.units === 'in' ? '0.05' : doc.settings.units === 'cm' ? '0.1' : '1';
-  const kerfStep = doc.settings.units === 'm' ? 'any' : doc.settings.units === 'ft' ? '0.0001' : doc.settings.units === 'in' ? '0.001' : doc.settings.units === 'cm' ? '0.005' : '0.05';
-  const thkStep = doc.settings.units === 'm' ? 'any' : doc.settings.units === 'ft' ? '0.005' : doc.settings.units === 'in' ? '0.025' : doc.settings.units === 'cm' ? '0.05' : '0.5';
-  const [sheetW, setSheetW] = useState(initialCam.sheetW);
-  const [sheetH, setSheetH] = useState(initialCam.sheetH);
-  const [partSpacing, setPartSpacing] = useState(initialCam.partSpacing);
-  const [nestCopies, setNestCopies] = useState(1);
-  const [autoCloseNest, setAutoCloseNest] = useState(true);
-  const autoCloseNestRef = useRef(autoCloseNest);
-  autoCloseNestRef.current = autoCloseNest;
-  const [kerfW, setKerfW] = useState(initialCam.kerfW);
-  const [camToolId, setCamToolId] = useState<string>(CAM_TOOL_LIBRARY[0].id);
-  const [camPost, setCamPost] = useState<CamPostProcessor>('grbl');
-  const [camComp, setCamComp] = useState<CamCutterComp>('none');
-  const [camDrill, setCamDrill] = useState<CamDrillCycle>('none');
-  const [camSim, setCamSim] = useState<GcodeSimulationResult | null>(null);
-  const [camSimStep, setCamSimStep] = useState(0);
-  const [cutDepth, setCutDepth] = useState(initialCam.cutDepth);
-  const [stepDown, setStepDown] = useState(initialCam.stepDown);
-  const [feedRate, setFeedRate] = useState(initialCam.feedRate);
-  const [holdingTabs, setHoldingTabs] = useState(2);
-  const [fingerW, setFingerW] = useState(initialCam.fingerW);
-  const [fingerH, setFingerH] = useState(initialCam.fingerH);
-  const [matThk, setMatThk] = useState(initialCam.matThk);
-  const prevDocUnitsRef = useRef(doc.settings.units);
-  useEffect(() => {
-    if (prevDocUnitsRef.current === doc.settings.units) return;
-    prevDocUnitsRef.current = doc.settings.units;
-    const next = getDefaultCamParamsForUnits(doc.settings.units);
-    setSheetW(next.sheetW);
-    setSheetH(next.sheetH);
-    setPartSpacing(next.partSpacing);
-    setKerfW(next.kerfW);
-    setCutDepth(next.cutDepth);
-    setStepDown(next.stepDown);
-    setFeedRate(next.feedRate);
-    setFingerW(next.fingerW);
-    setFingerH(next.fingerH);
-    setMatThk(next.matThk);
-  }, [doc.settings.units]);
-  const [keepOrigKerf, setKeepOrigKerf] = useState(false);
-  const [camBusy, setCamBusy] = useState(false);
-  const [camMsg, setCamMsg] = useState('');
+  const hw = useMemo(() => detectHardwareCapabilities(), []);
   const mountedRef = useRef(true);
   const liveDocRef = useRef(doc);
   liveDocRef.current = doc;
-  const nestJobRef = useRef(0);
-  const nestAbortRef = useRef<AbortController | null>(null);
 
   const cardRef = useRef<HTMLDivElement>(null);
   const openerRef = useRef<HTMLElement | null>(null);
@@ -538,8 +472,6 @@ export const V4StudioDialog: React.FC<V4StudioDialogProps> = ({
       }
       openerRef.current = null;
       mountedRef.current = false;
-      nestJobRef.current++;
-      nestAbortRef.current?.abort();
     };
   }, []);
 
@@ -564,22 +496,6 @@ export const V4StudioDialog: React.FC<V4StudioDialogProps> = ({
   const [activeStrokeFam, setActiveStrokeFam] = useState<StrokeFontFamily | 'none'>('simplex');
   const [styleMsg, setStyleMsg] = useState('');
 
-  const nestCandidateIds = useMemo(
-    () => (tab === 'cam' ? (selectedIds.size > 0 ? [...selectedIds] : doc.entities.map((e) => e.id)) : []),
-    [tab, doc.entities, selectedIds],
-  );
-  const nestCandidates = useMemo(
-    () =>
-      tab === 'cam'
-        ? analyzeNestCandidates(doc, nestCandidateIds, { excludeNestedOutput: selectedIds.size === 0 })
-        : {
-            closedIds: [] as string[],
-            openIds: [] as string[],
-            unsupportedIds: [] as string[],
-            skippedLockedOrHidden: 0,
-          },
-    [tab, doc, nestCandidateIds, selectedIds.size],
-  );
 
   const totalSymbolCount = useMemo(
     () => searchSymbolLibrary('', 'All', doc.paletteFolders).length + PARAMETRIC_STANDARD_PART_COUNT,
@@ -603,9 +519,6 @@ export const V4StudioDialog: React.FC<V4StudioDialogProps> = ({
         <div className="modal-header">
           <div>
             <h3 style={{ margin: 0 }}>Desk2D Studio</h3>
-            <span style={{ fontSize: 11, opacity: 0.72 }}>
-              CNC/laser, nesting, dynamic blocks, styles and symbols
-            </span>
           </div>
           <button type="button" className="icon-btn" onClick={onClose} aria-label="Close dialog" title="Close (Esc)">✕</button>
         </div>
@@ -613,7 +526,6 @@ export const V4StudioDialog: React.FC<V4StudioDialogProps> = ({
         <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginBottom: 12 }}>
           {(
             [
-              ['cam', 'CNC / Laser / Nesting'],
               ['dynblock', 'Dynamic Block Editor'],
               ['styles', '.PAT & LFF Import'],
               ['symbols', `Symbol Library (${totalSymbolCount})`],
@@ -629,565 +541,6 @@ export const V4StudioDialog: React.FC<V4StudioDialogProps> = ({
             </button>
           ))}
         </div>
-
-        {tab === 'cam' && (
-          <div style={{ display: 'grid', gap: 12 }}>
-            {onOpenNesting ? (
-              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10, padding: '10px 12px', borderRadius: 6, border: '1px solid var(--border)', background: 'var(--bg-panel-alt)' }}>
-                <span style={{ fontSize: 12 }}>
-                  <strong>2D True-Shape Nesting Studio</strong> — Interactive sheet preview, presets, part quantities, holes, part-in-hole packing &amp; bed-zeroed DXF/G-code export.
-                </span>
-                <button type="button" data-testid="open-nesting-studio-btn" className="mini-btn accent" onClick={onOpenNesting}>
-                  Open Nesting Studio ↗
-                </button>
-              </div>
-            ) : (
-              <>
-                <div
-                  data-testid="nest-candidate-status"
-                  style={{
-                    fontSize: 12,
-                    padding: '6px 10px',
-                    borderRadius: 6,
-                    border: '1px solid rgba(148,163,184,0.28)',
-                    background: 'rgba(15,23,42,0.12)',
-                    display: 'flex',
-                    justifyContent: 'space-between',
-                    alignItems: 'center',
-                    flexWrap: 'wrap',
-                    gap: 8,
-                  }}
-                >
-                  <span>
-                    {nestCandidates.closedIds.length > 0 ? (
-                      <>
-                        Ready to nest <strong>{nestCandidates.closedIds.length}</strong> closed profile(s)
-                        {selectedIds.size > 0 ? ' (from selection)' : ' (all unlocked visible parts)'}
-                        {nestCandidates.openIds.length > 0 ? ` · ${nestCandidates.openIds.length} open curve(s) will be skipped` : ''}
-                        {nestCandidates.skippedLockedOrHidden > 0 ? ` · ${nestCandidates.skippedLockedOrHidden} locked/hidden skipped` : ''}.
-                      </>
-                    ) : nestCandidates.openIds.length > 0 ? (
-                      <>
-                        0 closed profiles found ({nestCandidates.openIds.length} open line/curve entity(s)
-                        {nestCandidates.skippedLockedOrHidden > 0 ? `, ${nestCandidates.skippedLockedOrHidden} locked/hidden skipped` : ''}). Join open lines into closed polylines first.
-                      </>
-                    ) : (
-                      <>
-                        No unlocked visible closed parts found
-                        {nestCandidates.skippedLockedOrHidden > 0 ? ` (${nestCandidates.skippedLockedOrHidden} locked/hidden entity(s) skipped)` : ''} — draw closed polylines, rectangles, or circles before nesting.
-                      </>
-                    )}
-                  </span>
-                  {nestCandidates.openIds.length >= 2 && (
-                    <button
-                      type="button"
-                      data-commit=""
-                      data-testid="nest-auto-join-btn"
-                      className="mini-btn"
-                      disabled={camBusy}
-                      onClick={() => {
-                        const targetIds = new Set(nestCandidates.openIds);
-                        const src = doc.entities.filter((e) => targetIds.has(e.id));
-                        const { joined, consumedIds } = joinEntities(src, 1e-3, true);
-                        const nestableCheck =
-                          joined.length > 0
-                            ? analyzeNestCandidates(
-                                { ...doc, entities: [...doc.entities, ...joined] },
-                                joined.map((e) => e.id),
-                              )
-                            : null;
-                        if (joined.length === 0 || !nestableCheck || nestableCheck.closedIds.length === 0) {
-                          setCamMsg(
-                            'Auto-Join: No nestable closed loop could be formed from touching open endpoints — no entities were replaced. Close any remaining gaps first.',
-                          );
-                          return;
-                        }
-                        const nextSel =
-                          selectedIds.size > 0
-                            ? new Set([
-                                ...[...selectedIds].filter((id) => !consumedIds.has(id)),
-                                ...joined.map((e) => e.id),
-                              ])
-                            : undefined;
-                        onApplyDoc(
-                          (d) => ({
-                            ...d,
-                            entities: [...d.entities.filter((e) => !consumedIds.has(e.id)), ...joined],
-                            ...(d.constraints && d.constraints.length > 0
-                              ? { constraints: d.constraints.filter((c) => !c.entityIds.some((id) => consumedIds.has(id))) }
-                              : {}),
-                          }),
-                          `NEST Auto-Join: Joined ${consumedIds.size} open curves into ${joined.length} closed polyline(s).`,
-                          nextSel,
-                          (applied) => {
-                            if (!mountedRef.current) return;
-                            setCamMsg(
-                              applied
-                                ? `Joined ${consumedIds.size} open curves into ${joined.length} closed polyline(s) ready to nest.`
-                                : 'Auto-Join blocked (active TRACE protection or document unchanged).',
-                            );
-                          },
-                        );
-                      }}
-                    >
-                      Auto-Join Open Lines ({nestCandidates.openIds.length})
-                    </button>
-                  )}
-                </div>
-                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 8 }}>
-                  <label>Sheet Width ({doc.settings.units})<NumberInput step={docStep} value={sheetW} onChange={(e) => setSheetW(Number(e.target.value))} /></label>
-                  <label>Sheet Height ({doc.settings.units})<NumberInput step={docStep} value={sheetH} onChange={(e) => setSheetH(Number(e.target.value))} /></label>
-                  <label>Part Spacing ({doc.settings.units})<NumberInput step={thkStep} value={partSpacing} onChange={(e) => setPartSpacing(Number(e.target.value))} /></label>
-                  <label>Copies / Part<NumberInput data-testid="nest-copies-input" min={1} max={50} step={1} value={nestCopies} onChange={(e) => setNestCopies(Math.max(1, Math.min(50, Math.floor(Number(e.target.value) || 1))))} /></label>
-                </div>
-              </>
-            )}
-            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
-              {!onOpenNesting && (
-                <>
-              <button
-                type="button"
-                data-commit=""
-                data-testid="nest-run-btn"
-                className="mini-btn accent"
-                disabled={camBusy}
-                onClick={() => {
-                  const ids = nestCandidates.closedIds;
-                  const silentZeroMutant =
-                    typeof __FREE2DCAD_MUTANT_HARNESS__ !== 'undefined' &&
-                    __FREE2DCAD_MUTANT_HARNESS__ &&
-                    isMutantActive('M17_NEST_SILENT_ZERO');
-                  if (ids.length === 0 && !silentZeroMutant) {
-                    setCamMsg(
-                      nestCandidates.openIds.length >= 2
-                        ? `Cannot nest: 0 closed profiles found (${nestCandidates.openIds.length} open curves). Click "Auto-Join Open Lines" above or draw closed rectangles/circles first.`
-                        : 'Cannot nest: 0 closed profiles found. Draw at least one closed polyline, rectangle, or circle first.',
-                    );
-                    return;
-                  }
-                  if (ids.length === 0 && silentZeroMutant) {
-                    setCamMsg('Packed 0 parts on 0 sheet(s) — 0% utilization.');
-                    onClose();
-                    return;
-                  }
-                  const copies = Math.max(1, Math.min(50, Math.floor(Number.isFinite(nestCopies) ? nestCopies : 1)));
-                  const quantities: Record<string, number> = {};
-                  for (const id of ids) quantities[id] = copies;
-                  const safeSheetW = Number.isFinite(sheetW) && sheetW > 0 ? sheetW : initialCam.sheetW;
-                  const safeSheetH = Number.isFinite(sheetH) && sheetH > 0 ? sheetH : initialCam.sheetH;
-                  const safeSpacing = Number.isFinite(partSpacing) && partSpacing >= 0 ? partSpacing : initialCam.partSpacing;
-                  // Place nested sheets cleanly to the right of existing drawing geometry so they never collide with source parts!
-                  let maxX = -Infinity;
-                  let minY = Infinity;
-                  for (const e of doc.entities) {
-                    const bb = entityBBox(e, doc);
-                    if (!isBBoxValid(bb)) continue;
-                    if (bb.maxX > maxX) maxX = bb.maxX;
-                    if (bb.minY < minY) minY = bb.minY;
-                  }
-                  const gapOffset = Math.max(safeSpacing * 4, safeSheetW * 0.12);
-                  const originOffset = Number.isFinite(maxX)
-                    ? pt(Math.ceil(maxX + gapOffset), Number.isFinite(minY) ? Math.floor(minY) : 0)
-                    : pt(0, 0);
-                  const nestOpts = {
-                    sheetWidth: safeSheetW,
-                    sheetHeight: safeSheetH,
-                    spacing: safeSpacing,
-                    quantities,
-                    originOffset,
-                  };
-                  const jobId = ++nestJobRef.current;
-                  const origDocId = doc.id;
-                  const origUnits = doc.settings.units;
-                  const snapById = new Map(doc.entities.filter((e) => ids.includes(e.id)).map((e) => [e.id, JSON.stringify(e)]));
-                  nestAbortRef.current?.abort();
-                  const ctrl = new AbortController();
-                  nestAbortRef.current = ctrl;
-                  setCamBusy(true);
-                  setCamMsg('Running 2D true-shape nesting in background worker...');
-                  void dispatchWorkerOrFallback(
-                    { kind: 'nest', doc, entityIds: ids, options: nestOpts },
-                    () => nestParts2D(doc, ids, nestOpts),
-                    { timeoutMs: 15000, signal: ctrl.signal },
-                  )
-                    .then(({ result: res, usedWorker }) => {
-                      if (!mountedRef.current || nestJobRef.current !== jobId) return;
-                      if (res.placedCount === 0 || res.unplacedIds.length > 0) {
-                        setCamMsg(
-                          res.unplacedIds.length > 0
-                            ? `Nesting stopped: ${res.unplacedIds.length} part(s) exceeded sheet size (${safeSheetW}×${safeSheetH} ${doc.settings.units}) — no partial sheet was added so retry will not duplicate parts. Increase Sheet Width/Height or reduce Part Spacing, then retry.`
-                            : 'Nesting produced 0 placed parts. Ensure selected profiles are closed and fit within the sheet.',
-                        );
-                        return;
-                      }
-                      const delta = res.addedEntities ?? [];
-                      const curLive = liveDocRef.current;
-                      const hasConflict = (d: CadDocument): boolean => {
-                        if (d.id !== origDocId || d.settings.units !== origUnits) return true;
-                        for (const [sid, snapJson] of snapById) {
-                          const liveEnt = d.entities.find((e) => e.id === sid);
-                          if (!liveEnt || JSON.stringify(liveEnt) !== snapJson) return true;
-                        }
-                        return false;
-                      };
-                      if (hasConflict(curLive)) {
-                        setCamMsg('Nesting discarded: drawing units or source parts changed while worker was running.');
-                        return;
-                      }
-                      const placedIds = new Set(res.placements.map((p) => p.placedEntityId));
-                      onApplyDoc(
-                        (d) => {
-                          if (hasConflict(d)) return d;
-                          const existingIds = new Set(d.entities.map((e) => e.id));
-                          const fresh = delta.filter((e) => !existingIds.has(e.id));
-                          return { ...d, entities: [...d.entities, ...fresh], modifiedAt: new Date().toISOString() };
-                        },
-                        `NEST${usedWorker ? ' (Worker)' : ''}: Packed ${res.placedCount} part(s) on ${res.sheetsUsed} sheet(s) (${res.utilizationPct}% utilization).`,
-                        placedIds,
-                        (applied) => {
-                          if (!mountedRef.current || nestJobRef.current !== jobId) return;
-                          if (!applied) {
-                            setCamMsg('Nesting discarded: drawing units or source parts changed while worker was running.');
-                            return;
-                          }
-                          setCamMsg(
-                            `Packed ${res.placedCount} parts on ${res.sheetsUsed} sheet(s) — ${res.utilizationPct}% utilization.`,
-                          );
-                          // Zoom directly to the generated nested sheet bounding box (not the entire drawing!)
-                          if (autoCloseNestRef.current) {
-                            let nMinX = Infinity, nMinY = Infinity, nMaxX = -Infinity, nMaxY = -Infinity;
-                            for (const ent of delta) {
-                              const bb = entityBBox(ent, curLive);
-                              if (!isBBoxValid(bb)) continue;
-                              if (bb.minX < nMinX) nMinX = bb.minX;
-                              if (bb.minY < nMinY) nMinY = bb.minY;
-                              if (bb.maxX > nMaxX) nMaxX = bb.maxX;
-                              if (bb.maxY > nMaxY) nMaxY = bb.maxY;
-                            }
-                            if (onZoomWindow && Number.isFinite(nMinX) && nMaxX > nMinX && nMaxY > nMinY) {
-                              const padX = (nMaxX - nMinX) * 0.12;
-                              const padY = (nMaxY - nMinY) * 0.12;
-                              onZoomWindow(pt(nMinX - padX, nMinY - padY), pt(nMaxX + padX, nMaxY + padY));
-                            } else {
-                              onZoomExtents?.();
-                            }
-                            onClose();
-                          }
-                        },
-                      );
-                    })
-                    .catch((err: unknown) => {
-                      if (!mountedRef.current || nestJobRef.current !== jobId) return;
-                      setCamMsg(`Nesting error: ${err instanceof Error ? err.message : String(err)}`);
-                    })
-                    .finally(() => {
-                      if (mountedRef.current && nestJobRef.current === jobId) setCamBusy(false);
-                    });
-                }}
-              >
-                {camBusy ? 'Nesting...' : 'Run 2D True-Shape Nesting (Worker)'}
-              </button>
-              <label style={{ display: 'flex', alignItems: 'center', gap: 4, fontSize: 11 }}>
-                <input type="checkbox" checked={autoCloseNest} onChange={(e) => setAutoCloseNest(e.target.checked)} />
-                Close & Zoom to Result
-              </label>
-                </>
-              )}
-              <label style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
-                Kerf ({doc.settings.units}): <NumberInput step={kerfStep} style={{ width: 72 }} value={kerfW} onChange={(e) => setKerfW(Number(e.target.value))} />
-              </label>
-              <label style={{ display: 'flex', alignItems: 'center', gap: 4, fontSize: 11 }}>
-                <input type="checkbox" checked={keepOrigKerf} onChange={(e) => setKeepOrigKerf(e.target.checked)} />
-                Keep originals
-              </label>
-              <button
-                type="button"
-                data-commit=""
-                className="mini-btn"
-                disabled={camBusy}
-                onClick={() => {
-                  const ids = selectedIds.size > 0 ? [...selectedIds] : doc.entities.map((e) => e.id);
-                  // Compute ONCE and commit the EXACT createdEntities so nextSelection matches committed IDs 100%!
-                  const res = applyKerfCompensation(doc, ids, { kerfWidth: kerfW, keepOriginal: keepOrigKerf });
-                  const repSet = new Set(res.replacedIds);
-                  const createdEnts = res.createdEntities;
-                  if (createdEnts.length > 0) {
-                    onApplyDoc(
-                      (d) => {
-                        const kept = keepOrigKerf ? d.entities : d.entities.filter((e) => !repSet.has(e.id));
-                        return { ...d, entities: [...kept, ...createdEnts], modifiedAt: new Date().toISOString() };
-                      },
-                      `KERFCOMP: ${res.outerCompensated} outer + ${res.innerCompensated} inner contours offset by ±${(kerfW / 2).toFixed(3)} ${doc.settings.units}.`,
-                      new Set(res.createdIds),
-                      (applied) => {
-                        if (!mountedRef.current) return;
-                        setCamMsg(
-                          applied
-                            ? `Kerf compensated ${res.outerCompensated} outer & ${res.innerCompensated} inner contours${
-                                res.collapsedIds.length > 0 ? ` (${res.collapsedIds.length} collapsed hole(s) skipped)` : ''
-                              }${keepOrigKerf ? ' (new toolpaths selected for G-code export)' : ' (originals replaced)'}.`
-                            : 'Kerf offset blocked (active TRACE protection or document unchanged).',
-                        );
-                      },
-                    );
-                  } else {
-                    setCamMsg(
-                      `No contours offset (${res.collapsedIds.length > 0 ? `${res.collapsedIds.length} collapsed hole(s) skipped` : 'select closed polylines/circles first'}).`,
-                    );
-                  }
-                }}
-              >
-                Apply Kerf Offset
-              </button>
-            </div>
-
-            <hr style={{ opacity: 0.2 }} />
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 8 }}>
-              <label>Panel W ({doc.settings.units})<NumberInput step={docStep} value={fingerW} onChange={(e) => setFingerW(Number(e.target.value))} /></label>
-              <label>Panel H ({doc.settings.units})<NumberInput step={docStep} value={fingerH} onChange={(e) => setFingerH(Number(e.target.value))} /></label>
-              <label>Material Thk ({doc.settings.units})<NumberInput step={thkStep} value={matThk} onChange={(e) => setMatThk(Number(e.target.value))} /></label>
-            </div>
-            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-              <button
-                type="button"
-                data-commit=""
-                className="mini-btn"
-                disabled={camBusy}
-                onClick={() => {
-                  const panel = generateFingerJointPanel(fingerW, fingerH, matThk, 7, kerfW, doc, pt(0, 0));
-                  onApplyDoc(
-                    (d) => ({ ...d, entities: [...d.entities, panel] }),
-                    `FINGERJOINT: Generated ${fingerW}×${fingerH} ${doc.settings.units} panel (thk ${matThk} ${doc.settings.units}).`,
-                    new Set([panel.id]),
-                    (applied) => {
-                      if (!mountedRef.current) return;
-                      setCamMsg(
-                        applied
-                          ? `Inserted parametric finger-joint panel (${fingerW}×${fingerH} ${doc.settings.units}).`
-                          : 'Finger-joint panel blocked (active TRACE protection or document unchanged).',
-                      );
-                    },
-                  );
-                }}
-              >
-                Insert Finger-Joint Panel
-              </button>
-              <button
-                type="button"
-                data-commit=""
-                className="mini-btn"
-                disabled={camBusy}
-                onClick={() => {
-                  const defaultTabW = Math.max(matThk * 3, fingerW * 0.12);
-                  const pair = generateTabAndSlotPair(fingerW, matThk, defaultTabW, 3, kerfW, doc, pt(0, 0));
-                  if (!pair.feasible) {
-                    setCamMsg(pair.error ?? 'Tab-and-slot geometry is infeasible for these dimensions.');
-                    return;
-                  }
-                  onApplyDoc(
-                    (d) => ({ ...d, entities: [...d.entities, pair.tabEdge, ...pair.slots] }),
-                    `TABSLOT: Inserted tab edge + ${pair.slots.length} interlocking slots.`,
-                    undefined,
-                    (applied) => {
-                      if (!mountedRef.current) return;
-                      setCamMsg(
-                        applied
-                          ? `Inserted interlocking tab-and-slot pair (${pair.slots.length} slot(s)).`
-                          : 'Tab-and-slot insertion blocked (active TRACE protection or document unchanged).',
-                      );
-                    },
-                  );
-                }}
-              >
-                Insert Tab-and-Slot Pair
-              </button>
-              <button
-                type="button"
-                className="mini-btn"
-                disabled={camBusy}
-                onClick={() => {
-                  const rep = generateElectricalCrossRefReport(doc);
-                  onDownloadText(`${doc.name.replace(/\W+/g, '_')}_wire_xref.csv`, rep.csv, 'text/csv');
-                  setCamMsg(`Exported electrical wire cross-reference CSV (${rep.wires.length} net(s)).`);
-                }}
-              >
-                Export Electrical Wire CSV
-              </button>
-            </div>
-
-            <hr style={{ opacity: 0.2 }} />
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 8 }}>
-              <label>
-                Tool Library
-                <select
-                  value={camToolId}
-                  onChange={(e) => {
-                    setCamToolId(e.target.value);
-                    const tool = CAM_TOOL_LIBRARY.find((t) => t.id === e.target.value);
-                    if (tool) {
-                      const k = camGcodeUnit === 'in' ? 1 / 25.4 : 1;
-                      setStepDown(Number((tool.stepDownMm * k).toFixed(3)));
-                      setFeedRate(Math.round(tool.feedRateMmMin * k));
-                    }
-                  }}
-                >
-                  {CAM_TOOL_LIBRARY.map((t) => (
-                    <option key={t.id} value={t.id}>T{t.toolNumber}: {t.name}</option>
-                  ))}
-                </select>
-              </label>
-              <label>
-                Post-Processor
-                <select value={camPost} onChange={(e) => setCamPost(e.target.value as CamPostProcessor)}>
-                  <option value="grbl">GRBL (ISO)</option>
-                  <option value="linuxcnc">LinuxCNC</option>
-                  <option value="mach3">Mach3 / Mach4</option>
-                  <option value="fanuc">Fanuc (O-prog)</option>
-                  <option value="marlin">Marlin CNC</option>
-                </select>
-              </label>
-              <label>
-                Radius Comp
-                <select value={camComp} onChange={(e) => setCamComp(e.target.value as CamCutterComp)}>
-                  <option value="none">None (Centerline)</option>
-                  <option value="G41">G41 (Left)</option>
-                  <option value="G42">G42 (Right)</option>
-                </select>
-              </label>
-              <label>
-                Drill Cycle
-                <select value={camDrill} onChange={(e) => setCamDrill(e.target.value as CamDrillCycle)}>
-                  <option value="none">None</option>
-                  <option value="G81">G81 (Standard Drill)</option>
-                  <option value="G83">G83 (Peck Drill)</option>
-                </select>
-              </label>
-              <label>Cut Depth ({camGcodeUnit})<NumberInput step={camGcodeUnit === 'in' ? '0.025' : '0.5'} value={cutDepth} onChange={(e) => setCutDepth(Number(e.target.value))} /></label>
-              <label>Step Down ({camGcodeUnit})<NumberInput step={camGcodeUnit === 'in' ? '0.01' : '0.25'} value={stepDown} onChange={(e) => setStepDown(Number(e.target.value))} /></label>
-              <label>Feed Rate ({camGcodeUnit}/min)<NumberInput step={camGcodeUnit === 'in' ? '5' : '50'} value={feedRate} onChange={(e) => setFeedRate(Number(e.target.value))} /></label>
-              <label>Holding Tabs (0 = off)<NumberInput min={0} max={16} step={1} value={holdingTabs} onChange={(e) => setHoldingTabs(Math.min(16, Math.max(0, Math.floor(Number(e.target.value) || 0))))} /></label>
-            </div>
-            <div style={{ display: 'flex', gap: 8 }}>
-              <button
-                type="button"
-                data-commit=""
-                className="mini-btn"
-                disabled={camBusy}
-                onClick={() => {
-                  const ids = selectedIds.size > 0 ? [...selectedIds] : undefined;
-                  const tool = CAM_TOOL_LIBRARY.find((t) => t.id === camToolId);
-                  const res = exportDocumentToGcode(doc, ids, {
-                    cutDepth,
-                    stepDown,
-                    feedRate,
-                    holdingTabs,
-                    units: camGcodeUnit,
-                    postProcessor: camPost,
-                    toolNumber: tool?.toolNumber ?? 1,
-                    toolDiameter: tool ? (camGcodeUnit === 'in' ? tool.diameterMm / 25.4 : tool.diameterMm) : undefined,
-                    spindleRpm: tool?.spindleRpm ?? 12000,
-                    cutterComp: camComp,
-                    drillCycle: camDrill,
-                  });
-                  if (res.error) {
-                    setCamSim(null);
-                    setCamMsg(`Simulation blocked: ${res.error}`);
-                    return;
-                  }
-                  const sim = simulateGcodeToolpath(res.gcode);
-                  setCamSim(sim);
-                  setCamSimStep(sim.segments.length);
-                  setCamMsg(
-                    `Simulated [${camPost.toUpperCase()}]: ${sim.segments.length} moves, cut ${sim.totalCutDistance.toFixed(1)} ${sim.units}, rapid ${sim.totalRapidDistance.toFixed(1)} ${sim.units}, drills=${sim.drillCount}, est. ${sim.estimatedTimeSec.toFixed(1)}s.`,
-                  );
-                }}
-              >
-                Simulate 2D Toolpath
-              </button>
-              <button
-                type="button"
-                data-commit=""
-                className="mini-btn accent"
-                disabled={camBusy}
-                onClick={() => {
-                  const ids = selectedIds.size > 0 ? [...selectedIds] : undefined;
-                  const tool = CAM_TOOL_LIBRARY.find((t) => t.id === camToolId);
-                  const res = exportDocumentToGcode(doc, ids, {
-                    cutDepth,
-                    stepDown,
-                    feedRate,
-                    holdingTabs,
-                    units: camGcodeUnit,
-                    postProcessor: camPost,
-                    toolNumber: tool?.toolNumber ?? 1,
-                    toolDiameter: tool ? (camGcodeUnit === 'in' ? tool.diameterMm / 25.4 : tool.diameterMm) : undefined,
-                    spindleRpm: tool?.spindleRpm ?? 12000,
-                    cutterComp: camComp,
-                    drillCycle: camDrill,
-                  });
-                  if (res.error) {
-                    setCamMsg(`G-code export blocked: ${res.error}`);
-                    return;
-                  }
-                  onDownloadText(`${doc.name.replace(/\W+/g, '_')}.nc`, res.gcode, 'text/plain');
-                  setCamMsg(
-                    `Exported ${camPost.toUpperCase()} G-code (${res.pathCount} paths, ${res.passCount} passes${
-                      res.skippedCount > 0 ? `, ${res.skippedCount} non-cut entity/entities skipped` : ''
-                    }).`,
-                  );
-                }}
-              >
-                Export 2D CAM G-Code (.nc)
-              </button>
-            </div>
-            {camSim && camSim.segments.length > 0 && (() => {
-              const spanX = Math.max(1e-3, camSim.bbox.maxX - camSim.bbox.minX);
-              const spanY = Math.max(1e-3, camSim.bbox.maxY - camSim.bbox.minY);
-              const span = Math.max(spanX, spanY);
-              const pad = span * 0.08;
-              const sw = span * 0.008;
-              return (
-                <div style={{ border: '1px solid var(--border-bright)', borderRadius: 6, padding: 8, background: 'var(--bg-elevated)' }}>
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: 11, marginBottom: 4 }}>
-                    <span>2D Toolpath Preview (step {camSimStep}/{camSim.segments.length}) — Cyan: Cut · Amber: Rapid · Green: Drill</span>
-                    <input
-                      type="range"
-                      aria-label="Simulation step"
-                      min={1}
-                      max={camSim.segments.length}
-                      value={Math.min(camSimStep, camSim.segments.length)}
-                      onChange={(e) => setCamSimStep(Number(e.target.value))}
-                      style={{ width: 150 }}
-                    />
-                  </div>
-                  <svg
-                    viewBox={`${camSim.bbox.minX - pad} ${-camSim.bbox.maxY - pad} ${spanX + pad * 2} ${spanY + pad * 2}`}
-                    style={{ width: '100%', height: 140, background: 'var(--bg-canvas)', borderRadius: 4, border: '1px solid var(--border)' }}
-                  >
-                    {camSim.segments.slice(0, camSimStep).map((seg, idx) => {
-                      if (seg.kind === 'drill') {
-                        return <circle key={idx} cx={seg.to.x} cy={-seg.to.y} r={sw * 2.5} fill="#22c55e" />;
-                      }
-                      return (
-                        <line
-                          key={idx}
-                          x1={seg.from.x}
-                          y1={-seg.from.y}
-                          x2={seg.to.x}
-                          y2={-seg.to.y}
-                          stroke={seg.kind === 'rapid' ? '#f59e0b' : '#38bdf8'}
-                          strokeWidth={sw}
-                          strokeDasharray={seg.kind === 'rapid' ? `${sw * 3} ${sw * 2}` : undefined}
-                        />
-                      );
-                    })}
-                  </svg>
-                </div>
-              );
-            })()}
-            {camMsg && <div role="status" aria-live="polite" style={{ fontSize: 12, color: 'var(--accent)' }}>{camMsg}</div>}
-          </div>
-        )}
 
         {tab === 'dynblock' && (
           <div style={{ display: 'grid', gap: 10 }}>

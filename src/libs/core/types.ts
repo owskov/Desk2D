@@ -295,6 +295,16 @@ export interface BaseEntity {
   sectionStyleId?: string;
   /** Optional named STB plot style override on this entity (GAP-08) */
   plotStyleName?: string;
+  /** Kerf toolpath bookkeeping (KERFCOMP): which outline it was generated from, for which cutter width, and that outline's geometry signature. */
+  camKerf?: {
+    sourceId: string;
+    width: number;
+    sourceSig: string;
+    /** Geometry signature of the toolpath itself when it was made (a moved, copied or edited path is out of date). */
+    pathSig: string;
+    /** True when the source was an outer outline (offset outwards); a hole that became a part is out of date. */
+    outer: boolean;
+  };
   /** Optional woodworking Cut List / BOM part metadata (FR-041) */
   cutListMeta?: {
     partName?: string;

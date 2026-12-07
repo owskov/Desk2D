@@ -2,6 +2,7 @@ import { documentBBox, entityBBox, type CadDocument, type CadEntity } from '@cor
 import { isBBoxValid } from '@geom/index';
 import { parseDwg } from './reader';
 import { writeDwg } from './writer';
+import { describeBlockMetaDropped, describeLayoutViewportReport, writeDwgR2000WithReport } from './r2000Writer';
 import { parseDxf, writeDxf, type DxfExportVersion } from '@dxf/index';
 
 /**
@@ -10,7 +11,7 @@ import { parseDxf, writeDxf, type DxfExportVersion } from '@dxf/index';
  * When a write-capable native GPL encoder (e.g., GNU LibreDWG `dxf2dwg` via CLI or desktop bridge)
  * is supplied through `options.nativeEncoder`, this module encodes the requested R2010 (`AC1024`)
  * or R2018 (`AC1032`) binary DWG directly. Otherwise it transparently emits our zero-dependency
- * pure-TS verified binary `.dwg` (`AC1004`, readable by AutoCAD/BricsCAD/QCAD/LibreCAD/LibreDWG)
+ * pure-TS verified binary `.dwg` — R2000 (`AC1015`) for modern targets, `AC1004` only when explicitly requested —
  * paired with an optional companion ASCII `.dxf` (`AC1015` / `AC1024` / `AC1032`).
  */
 
@@ -31,7 +32,7 @@ export interface ModernDwgExportResult {
   actualVersion: DwgExportVersion;
   companionDxfVersion?: DxfExportVersion;
   usedWasmEncoder: boolean;
-  encoderBackend: 'native-dxf2dwg' | 'pure-ts-ac1004';
+  encoderBackend: 'native-dxf2dwg' | 'pure-ts-ac1015' | 'pure-ts-ac1004';
   companionDxf?: string;
   warnings: string[];
 }
@@ -458,7 +459,7 @@ export async function exportDocumentToDwgModern(
     } catch (err) {
       encodeFailed = true;
       warnings.push(
-        `Native DWG encoder unavailable (${err instanceof Error ? err.message : String(err)}); falling back to pure-TS AC1004 binary DWG.`,
+        `Native DWG encoder unavailable (${err instanceof Error ? err.message : String(err)}); falling back to the pure-TS binary DWG writer.`,
       );
     }
 
@@ -594,31 +595,44 @@ export async function exportDocumentToDwgModern(
             };
           } catch (verifyErr) {
             warnings.push(
-              `Native DWG output failed LibreDWG verification (${verifyErr instanceof Error ? verifyErr.message : String(verifyErr)}); falling back to pure-TS AC1004 binary DWG.`,
+              `Native DWG output failed LibreDWG verification (${verifyErr instanceof Error ? verifyErr.message : String(verifyErr)}); falling back to the pure-TS binary DWG writer.`,
             );
           }
         } else {
-          warnings.push('Native DWG encoder returned empty, truncated, or structurally invalid output; falling back to pure-TS AC1004 binary DWG.');
+          warnings.push('Native DWG encoder returned empty, truncated, or structurally invalid output; falling back to the pure-TS binary DWG writer.');
         }
       } else {
-        warnings.push('Native DWG encoder returned empty, truncated, or invalid output; falling back to pure-TS AC1004 binary DWG.');
+        warnings.push('Native DWG encoder returned empty, truncated, or invalid output; falling back to the pure-TS binary DWG writer.');
       }
     }
   }
 
-  if (requestedVersion !== 'AC1004') {
+  // Pure-TS fallback: modern targets get the R2000 (AC1015) writer (shared with WBLOCK); AC1004 only on request.
+  const modern = requestedVersion !== 'AC1004';
+  if (modern) {
     warnings.push(
-      `Binary ${requestedVersion} DWG encoding requires a native write-enabled DWG encoder (e.g. GNU LibreDWG dxf2dwg); exported verified universal AC1004 binary .dwg${options.includeCompanionDxf ? ` + ${dxfVersion} companion .dxf (note: v4-only metadata such as section fills/worksheets is simplified in DXF)` : ''}.`,
+      `${requestedVersion === 'AC1015' ? '' : `Binary ${requestedVersion} DWG encoding requires a native write-enabled DWG encoder (e.g. GNU LibreDWG dxf2dwg); `}exported verified R2000 (AC1015) binary .dwg — dimensions, hatches and splines are written as plain geometry${options.includeCompanionDxf ? `; ${dxfVersion} companion .dxf keeps them editable (v4-only metadata such as section fills/worksheets is simplified in DXF)` : ''}.`,
     );
   }
-  const bytes = writeDwg(doc);
+  let bytes: Uint8Array;
+  if (modern) {
+    const report = writeDwgR2000WithReport(doc);
+    bytes = report.bytes;
+    // Say exactly what happened to layout viewports (kept for Desk2D / trimmed / dropped) — never more than was written.
+    const vpNote = describeLayoutViewportReport(report.layoutViewports);
+    if (vpNote) warnings.push(vpNote);
+    const metaNote = describeBlockMetaDropped(report.blockMetaDropped);
+    if (metaNote) warnings.push(metaNote);
+  } else {
+    bytes = writeDwg(doc);
+  }
   return {
     bytes,
     requestedVersion,
-    actualVersion: 'AC1004',
+    actualVersion: modern ? 'AC1015' : 'AC1004',
     companionDxfVersion: options.includeCompanionDxf ? dxfVersion : undefined,
     usedWasmEncoder: false,
-    encoderBackend: 'pure-ts-ac1004',
+    encoderBackend: modern ? 'pure-ts-ac1015' : 'pure-ts-ac1004',
     companionDxf: options.includeCompanionDxf ? writeDxf(doc, { version: dxfVersion }) : undefined,
     warnings,
   };
