@@ -79,7 +79,7 @@ import {
   solveConstraintsSafe,
 } from '@parametric/index';
 import type { ActiveCommandState, CommandActionResult, CommandPreview } from './commandRunner';
-import { annotationLayerFor, createDimInspectOptionsState, createQdimPlaceState, createVerbFirstPickState } from './annotatePlacement';
+import { annotationLayerFor, createDimInspectOptionsState, createQdimPlaceState, createVerbFirstPickState, qdimHasChain } from './annotatePlacement';
 
 function entityToClosedLoops(ent: CadEntity): Point2D[][] | null {
   if (ent.type === 'region' || ent.type === 'hatch' || ent.type === 'gradient') {
@@ -1412,6 +1412,15 @@ export function tryStartV3Command(
           'QDIM',
           'the objects to dimension (holes, lines, edges)',
           selectedIds.size > 0 ? 'QDIM: The selection holds only dimensions — pick the geometry to dimension.' : undefined,
+        );
+      }
+      if (!qdimHasChain(doc, ids)) {
+        // e.g. one circle selected: keep it and ask for more instead of a placement that cannot succeed.
+        return createVerbFirstPickState(
+          'QDIM',
+          'more objects to chain (holes, lines, edges)',
+          `QDIM: ${ids.length} object(s) give fewer than 2 positions to dimension between — pick more, then press Enter.`,
+          ids,
         );
       }
       return { nextState: createQdimPlaceState(ids, doc), logs: ['QDIM: Move the cursor to place the chained dimensions (ghost preview), then click.'] };

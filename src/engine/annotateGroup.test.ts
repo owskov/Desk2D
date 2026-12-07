@@ -343,3 +343,14 @@ describe('advanced_annotate_gdt council round 1 fixes', () => {
     expect(words).not.toContain('FLANGEPLADE');
   });
 });
+
+describe('advanced_annotate_gdt QDIM with nothing to chain', () => {
+  it('one circle selected: keeps it and asks for more instead of a placement that cannot succeed', () => {
+    const doc = flangeDoc();
+    const res = startCommand('QDIM', doc, new Set(['c3']));
+    expect(res.nextState?.mode).toBe('SELECT');
+    expect(res.nextState?.entityIds).toEqual(['c3']);
+    expect(res.logs?.join(' ')).toMatch(/fewer than 2 positions/);
+    expect(startCommand('QDIM', doc, new Set(['c1', 'c2'])).nextState?.step).toBe(1);
+  });
+});

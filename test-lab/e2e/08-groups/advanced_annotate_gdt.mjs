@@ -23,8 +23,21 @@ async function waitForCommand(page, name, mode) {
   );
 }
 
+/** Wait for an active-command condition; on timeout, report the actual command and the last log lines. */
+async function waitForState(page, fn, arg, what) {
+  try {
+    await page.waitForFunction(fn, arg, { timeout: 4000 });
+  } catch {
+    const st = await page.evaluate(() => {
+      const s = window.__DESK2D_TEST__.getStateSummary();
+      return { cmd: s.activeCommand, sel: s.selectionIds.length, logs: s.lastLogs.slice(-3) };
+    });
+    throw new Error(`Timed out waiting for ${what}: ${JSON.stringify(st)}`);
+  }
+}
+
 async function waitForNoCommand(page) {
-  await page.waitForFunction(() => !window.__DESK2D_TEST__.getStateSummary().activeCommand, null, { timeout: 4000 });
+  await waitForState(page, () => !window.__DESK2D_TEST__.getStateSummary().activeCommand, null, 'the command to finish');
 }
 
 async function waitForNoModal(page) {
@@ -269,7 +282,9 @@ async function runWorkflow(ctx, page) {
     await page.waitForSelector('.modal-card', { timeout: 3000 });
     const dead = await inspectOpenModalForDeadEnd(page);
     assert(!dead.deadEnd, `SPELL dialog is a dead end: ${JSON.stringify(dead)}`);
-    await page.locator('.modal-card button', { hasText: /^EDGES$/ }).first().click();
+    const issue = page.locator('.modal-card .layer-card', { hasText: 'EGDES' }).first();
+    await issue.waitFor({ timeout: 3000 });
+    await issue.locator('button', { hasText: /EDGES$/ }).first().click();
     await waitRaf(page);
     assert((await byId(eg.id)).text === 'EDGES', 'SPELL did not replace EGDES with EDGES');
     await page.locator('.modal-card .modal-footer button', { hasText: /^Close$/ }).click();
@@ -339,10 +354,10 @@ async function runWorkflow(ctx, page) {
     await waitForCommand(page, 'QDIM', 'SELECT');
     await clickWorld(50, 60);
     await clickChip(page, /^Done$/i);
-    await page.waitForFunction(() => {
+    await waitForState(page, () => {
       const c = window.__DESK2D_TEST__.getStateSummary().activeCommand;
       return c?.name === 'QDIM' && c.step !== -1;
-    }, null, { timeout: 4000 });
+    }, null, 'QDIM placement step');
     await clickWorld(50, 75);
     await waitForNoCommand(page);
     assert((await ents('dimension')).length > before, 'Verb-first QDIM added no dimensions');
@@ -351,14 +366,19 @@ async function runWorkflow(ctx, page) {
     before = (await ents('dimension')).length;
     await clickWorld(60, 30); // select the circle first (noun-first)
     await clickRibbonTool(page, /^QuickDim$/i);
-    await page.waitForFunction(() => {
+    // One circle has nothing to chain: QDIM keeps it and asks for more instead of a dead placement step.
+    await waitForCommand(page, 'QDIM', 'SELECT');
+    assert(/fewer than 2 positions/.test(await lastLogs()), 'QDIM with one circle gave no explanation');
+    await clickWorld(0, 30); // add the left edge
+    await clickChip(page, /^Done$/i);
+    await waitForState(page, () => {
       const c = window.__DESK2D_TEST__.getStateSummary().activeCommand;
       return c?.name === 'QDIM' && c.step !== -1;
-    }, null, { timeout: 4000 });
+    }, null, 'QDIM placement step');
     await clickWorld(-30, 30);
     await waitForNoCommand(page);
     assert((await ents('dimension')).length > before, 'Noun-first QDIM added no dimensions');
-    return 'QuickDim verb-first (4 clicks) and noun-first (3 clicks), both placed where clicked';
+    return 'QuickDim verb-first (4 clicks) and noun-first (circle selected -> asked for more -> edge -> Done -> place), both placed where clicked';
   });
 
   // 15. DIMAUTOSPACE: one click, crowded labels moved outward, no modal.

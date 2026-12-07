@@ -267,6 +267,12 @@ export function createQdimPlaceState(entityIds: readonly string[], doc: CadDocum
   };
 }
 
+/** True when the objects give at least 2 distinct positions in some direction (something to chain). */
+export function qdimHasChain(doc: CadDocument, ids: readonly string[]): boolean {
+  const d = countDistinctAxisPositions(doc, ids);
+  return d.x > 0 || d.y > 0;
+}
+
 function countDistinctAxisPositions(doc: CadDocument, ids: readonly string[]): { x: number; y: number } {
   const probe = (o: 'horizontal' | 'vertical') => createQuickDimensions(doc, ids, 1, o).length + 1;
   const hx = probe('horizontal');
