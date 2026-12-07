@@ -1148,6 +1148,8 @@ export function computeAutoBlockWipeout(block: BlockDefinition, doc: CadDocument
 export function renameAnonymousBlocks(
   doc: CadDocument,
   prefix = 'BLOCK_',
+  /** Optional user-chosen names (`*U1` -> `REOL`). When given, ONLY these anonymous blocks are renamed. */
+  customNames?: Record<string, string>,
 ): { doc: CadDocument; renamedMap: Record<string, string> } {
   const renamedMap: Record<string, string> = {};
   const nextBlocks: Record<string, BlockDefinition> = {};
@@ -1155,8 +1157,15 @@ export function renameAnonymousBlocks(
   const existingNames = new Set(Object.keys(doc.blocks));
 
   for (const [name, def] of Object.entries(doc.blocks)) {
-    if (name.startsWith('*')) {
-      let candidate = `${prefix}${counter++}`;
+    const wanted = customNames ? customNames[name] : undefined;
+    if (name.startsWith('*') && (!customNames || wanted !== undefined)) {
+      const cleanWanted = (wanted ?? '').trim().toUpperCase().replace(/[<>/\\":;?*|=,]/g, '_');
+      let candidate = cleanWanted || `${prefix}${counter++}`;
+      if (cleanWanted && existingNames.has(candidate)) {
+        let n = 2;
+        while (existingNames.has(`${cleanWanted}_${n}`)) n++;
+        candidate = `${cleanWanted}_${n}`;
+      }
       while (existingNames.has(candidate)) candidate = `${prefix}${counter++}`;
       existingNames.add(candidate);
       renamedMap[name] = candidate;

@@ -56,6 +56,7 @@ import {
   getCachedConstraintBadges,
   LassoMode,
   PaperViewTransform,
+  paperSheetPlacement,
   renderCadOverlay,
   renderCadScene,
   screenToWorld,
@@ -69,6 +70,7 @@ import {
   computeCommandPreview,
   isObjectPickStep,
 } from '../engine/commandRunner';
+import { pickPaperBlockAt } from '../engine/blockXrefCommands';
 import { computePaperSheetTransform, paperMmToScreen, screenToPaperMm, snapPaperPoint } from '@core/paperSheet';
 
 const MIN_CAMERA_ZOOM = 1e-5;
@@ -113,6 +115,9 @@ interface CadCanvasProps {
   onActiveZoomChange?: (zoom: number) => void;
   onSaveBedit?: () => void;
   onCloseBedit?: () => void;
+  /** When set, the BEDIT bar asks "discard unsaved block changes?" in place (no browser dialog). */
+  beditCloseConfirm?: boolean;
+  onConfirmCloseBedit?: (discard: boolean) => void;
   onExitTrace?: () => void;
   onCameraChange: (cam: CameraState) => void;
   onSelectChange: (ids: Set<string>) => void;
@@ -171,6 +176,8 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
   onActiveZoomChange,
   onSaveBedit,
   onCloseBedit,
+  beditCloseConfirm,
+  onConfirmCloseBedit,
   onExitTrace,
   onCameraChange,
   onSelectChange,
@@ -277,7 +284,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
 
   // Refs for smooth drag interactions & proportional resize scaling
   const panState = useRef<{ paneIdx: number; startScreen: Point2D; startCam: CameraState } | null>(null);
-  const paperPanState = useRef<{ startScreen: Point2D; startPanX: number; startPanY: number } | null>(null);
+  const paperPanState = useRef<{ startScreen: Point2D; startPanX: number; startPanY: number; selectOnClick?: boolean; moved?: boolean } | null>(null);
   const trackedPoints = useRef<Point2D[]>([]);
   const hoveredLineRef = useRef<LineEntity | null>(null);
   const lastMiddleClickTime = useRef<number>(0);
@@ -306,6 +313,8 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
   // Reset Paper Space pan/zoom when switching layouts
   useEffect(() => {
     setPaperView({ panX: 0, panY: 0, zoom: 1 });
+    // The last cursor belongs to the other space (model units vs paper mm): drop it until the mouse moves here.
+    setCursorWorld(null);
   }, [doc.id, doc.activeSpace]);
 
   // Keep StatusBar zoom readout synced to the currently active pane (or Paper Space sheet zoom)!
@@ -820,7 +829,8 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
     let previewEntities: typeof doc.entities = [];
     let rubberBands: { p1: Point2D; p2: Point2D; color?: string; dashed?: boolean }[] = [];
 
-    const effectiveCursor = liveInference ? liveInference.point : snap ? snap.point : cursorWorld;
+    // On a layout the cursor is in paper millimetres (model snaps do not apply there).
+    const effectiveCursor = doc.activeSpace !== 'model' ? cursorWorld : liveInference ? liveInference.point : snap ? snap.point : cursorWorld;
     if (activeGrip && effectiveCursor) {
       const target = doc.entities.find((e) => e.id === activeGrip.entityId);
       if (target) {
@@ -833,7 +843,8 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
         }
         rubberBands = [{ p1: activeGrip.point, p2: effectiveCursor, color: '#f59e0b' }];
       }
-    } else if (activeCommand) {
+    } else if (activeCommand && (doc.activeSpace === 'model' || paperPickCommand)) {
+      // On a layout only sheet-placing commands have a ghost (their cursor is in paper mm; ZOOM etc. use pixels).
       // Null cursor (mouse over the command line): static previews stay visible (CALIBRATE's confirm ghost,
       // ARCTEXT/STROKEFONT/DIMAUTOSPACE options).
       const prev = computeCommandPreview(activeCommand, effectiveCursor ?? null, doc);
@@ -1272,11 +1283,20 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
 
     if (doc.activeSpace !== 'model') {
       if (paperPanState.current) {
+        // Once the pointer has travelled, this is a pan — even if it comes back to where it started.
+        if (Math.hypot(sp.x - paperPanState.current.startScreen.x, sp.y - paperPanState.current.startScreen.y) >= 4) paperPanState.current.moved = true;
         setPaperView((prev) => ({
           ...prev,
           panX: paperPanState.current!.startPanX + (sp.x - paperPanState.current!.startScreen.x),
           panY: paperPanState.current!.startPanY + (sp.y - paperPanState.current!.startScreen.y),
         }));
+      } else if (paperPickCommand) {
+        // Live ghost for field placement on a layout: the cursor in paper millimetres.
+        const layout = doc.layouts?.find((l) => l.id === doc.activeSpace);
+        if (layout) {
+          const pl = paperSheetPlacement(size.width, size.height, layout, paperView);
+          setCursorWorld({ x: (sp.x - pl.sx) / pl.pxPerMm, y: (pl.sy + pl.sheetH - sp.y) / pl.pxPerMm });
+        }
       }
       return;
     }
@@ -1467,6 +1487,12 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
     }
   };
 
+  const paperPickCommand =
+    doc.activeSpace !== 'model' &&
+    !!activeCommand &&
+    (((activeCommand.name === 'ATTEDIT' || activeCommand.name === 'WBLOCK') && activeCommand.blockXref?.kind === 'pick') ||
+      activeCommand.blockXref?.kind === 'attdef');
+
   const handleMouseDown = (e: React.MouseEvent) => {
     setContextMenu(null);
     setOsnapMenu(null);
@@ -1493,8 +1519,19 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
         onCommandPoint(screenToPaperMm(sp, tr), 1);
         return;
       }
+      // Block fields on a layout (title blocks live here): ATTEDIT picks and ATTDEF placement get the
+      // click mapped to paper millimetres instead of starting a pan.
+      if (e.button === 0 && paperPickCommand) {
+        const layout = doc.layouts?.find((l) => l.id === doc.activeSpace);
+        if (layout) {
+          const pl = paperSheetPlacement(size.width, size.height, layout, paperView);
+          onCommandPoint({ x: (sp.x - pl.sx) / pl.pxPerMm, y: (pl.sy + pl.sheetH - sp.y) / pl.pxPerMm }, 6 / pl.pxPerMm);
+          return;
+        }
+      }
       if (e.button === 1 || e.button === 0) {
-        paperPanState.current = { startScreen: sp, startPanX: paperView.panX, startPanY: paperView.panY };
+        // Left drag pans the sheet; a left click without a drag selects the block under it (noun-first title block).
+        paperPanState.current = { startScreen: sp, startPanX: paperView.panX, startPanY: paperView.panY, selectOnClick: e.button === 0 && !activeCommand };
       }
       return;
     }
@@ -1760,7 +1797,16 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
       return;
     }
     if (paperPanState.current) {
+      const st = paperPanState.current;
       paperPanState.current = null;
+      const sp = getLocalScreenPt(e);
+      const layout = doc.layouts?.find((l) => l.id === doc.activeSpace);
+      if (st.selectOnClick && !st.moved && e.button === 0 && layout && Math.hypot(sp.x - st.startScreen.x, sp.y - st.startScreen.y) < 4) {
+        const pl = paperSheetPlacement(size.width, size.height, layout, paperView);
+        const mm = { x: (sp.x - pl.sx) / pl.pxPerMm, y: (pl.sy + pl.sheetH - sp.y) / pl.pxPerMm };
+        const hit = pickPaperBlockAt(doc, mm, 6 / pl.pxPerMm);
+        onSelectChange(hit ? new Set([hit.id]) : new Set());
+      }
       return;
     }
     if (panState.current) {
@@ -2262,8 +2308,19 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
           <div className="canvas-command-banner paper-banner" style={{ borderColor: '#22c55e' }}>
             <span className="cmd-badge" style={{ background: '#22c55e' }}>BEDIT</span>
             <span>Editing Block "{activeBeditBlock}" Geometry</span>
-            <button type="button" className="mini-btn accent" onClick={onSaveBedit}>Save Block (BSAVE)</button>
-            <button type="button" className="mini-btn" onClick={onCloseBedit}>Cancel (BCLOSE)</button>
+            {beditCloseConfirm ? (
+              <>
+                <span role="alert" data-testid="bclose-confirm">Discard unsaved changes?</span>
+                <button type="button" className="mini-btn" data-testid="bclose-discard-btn" onClick={() => onConfirmCloseBedit?.(true)}>Discard</button>
+                <button type="button" className="mini-btn" onClick={() => onConfirmCloseBedit?.(false)}>Keep Editing</button>
+                <button type="button" className="mini-btn accent" onClick={onSaveBedit}>Save Block (BSAVE)</button>
+              </>
+            ) : (
+              <>
+                <button type="button" className="mini-btn accent" onClick={onSaveBedit}>Save Block (BSAVE)</button>
+                <button type="button" className="mini-btn" onClick={onCloseBedit}>Cancel (BCLOSE)</button>
+              </>
+            )}
           </div>
         )}
 
@@ -2324,7 +2381,16 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
           </svg>
         )}
 
-        {doc.activeSpace !== 'model' && (
+        {paperPickCommand && activeCommand && (
+          <div className="canvas-command-banner" data-testid="paper-command-banner">
+            <span className="cmd-badge">{activeCommand.name}</span>
+            <span>{stripLeadingCommandName(activeCommand.name, activeCommand.prompt)}</span>
+            <button type="button" className="cmd-cancel-x" onClick={onCancelCommand} title="Cancel (Esc)">
+              ✕
+            </button>
+          </div>
+        )}
+        {doc.activeSpace !== 'model' && !paperPickCommand && (
           <div className="canvas-command-banner paper-banner">
             <span>
               {mviewLayout

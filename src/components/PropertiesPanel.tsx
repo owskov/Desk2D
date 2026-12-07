@@ -2,6 +2,10 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { DEG2RAD, HatchPatternName, RAD2DEG } from '@geom/index';
 import {
   ALL_LINETYPES,
+  applyInsertAttributeValues,
+  syncBlockAttrParamLinks,
+  syncBlockAttributes,
+  syncInsertAttributes,
   AppLanguage,
   CAD_SWATCH_PALETTE,
   CadDocument,
@@ -18,9 +22,11 @@ import {
   sanitizeCustomProperties,
   STANDARD_LINEWEIGHTS,
   normalizeHyperlinkUrl,
+  stretchParamAxis,
 } from '@core/index';
 import { evaluateTableFormulas, exportTableToCsv } from '@scripting/index';
 import { isCamPartCandidate, isContourInsideAnother } from '@cam/index';
+import { AttributeValuesEditor } from './BlockXrefPanels';
 
 /** Commit numeric property edits on blur / Enter / spinner step so typing "125" creates 1 undo entry, not 3! */
 const DraftNumberInput: React.FC<{
@@ -89,6 +95,10 @@ interface PropertiesPanelProps {
   selectedIds: Set<string>;
   uiLang?: AppLanguage;
   onUpdateEntities: (updater: (e: CadEntity) => CadEntity) => void;
+  /** Whole-document change as one undo step (used by ATTSYNC so layout/paper-space copies are synced too). */
+  onUpdateDoc?: (patch: (d: CadDocument) => CadDocument) => void;
+  /** Open Block Attributes › add field for the selected copy (block without any field yet). */
+  onAddBlockField?: () => void;
   onUpdateCustomProperties?: (next: Record<string, string>) => void;
   onSelectIds: (ids: Set<string>) => void;
   onClose: () => void;
@@ -117,6 +127,8 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
   selectedIds,
   uiLang = 'en',
   onUpdateEntities,
+  onUpdateDoc,
+  onAddBlockField,
   onUpdateCustomProperties,
   onSelectIds,
   onClose,
@@ -181,6 +193,14 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
     });
     if (!anyChanged) return;
     onUpdateEntities((ent) => (selectedIds.has(ent.id) && !isEntityLocked(ent, doc) ? updater(ent) : ent));
+  };
+
+  /** Grip value typed here → linked field (e.g. WIDTH) follows, exactly like dragging the grip on the canvas. */
+  const syncLinkedFields = (c: CadEntity) => {
+    if (c.type !== 'insert') return;
+    const blk = doc.blocks[c.blockName];
+    if (!blk?.attrParamLinks?.length) return;
+    c.attributes = syncBlockAttrParamLinks(c, blk, 'paramToAttr').attributes;
   };
 
   const updateSingle = (fn: (copy: CadEntity) => void) => {
@@ -500,7 +520,7 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
                   />
                 </div>
               )}
-              {single && single.type === 'insert' && doc.blocks[single.blockName]?.dynamicParams && (
+              {single && single.type === 'insert' && (doc.blocks[single.blockName]?.dynamicParams?.length ?? 0) > 0 && (
                 <fieldset disabled={singleLocked} className="prop-section" style={{ marginTop: 6, border: 'none', padding: 0 }}>
                   <div className="prop-section-title">Dynamic Block</div>
                   {doc.blocks[single.blockName].dynamicParams!.map((param) => {
@@ -527,7 +547,7 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
                       );
                     }
                     if (param.kind === 'stretch') {
-                      const isY = param.axis === 'y';
+                      const isY = stretchParamAxis(param, doc.blocks[single.blockName].basePoint) === 'y';
                       return (
                         <React.Fragment key={param.id}>
                           {numField(
@@ -540,6 +560,7 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
                                     ...(c.dynamicValues ?? {}),
                                     ...(isY ? { stretchY: v } : { stretchX: v }),
                                   };
+                                  syncLinkedFields(c);
                                 }
                               }),
                             5,
@@ -557,6 +578,7 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
                               updateSingle((c) => {
                                 if (c.type === 'insert') {
                                   c.dynamicValues = { ...(c.dynamicValues ?? {}), extraRotation: v * DEG2RAD };
+                                  syncLinkedFields(c);
                                 }
                               }),
                             15,
@@ -575,6 +597,7 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
                               updateSingle((c) => {
                                 if (c.type === 'insert') {
                                   c.dynamicValues = { ...(c.dynamicValues ?? {}), visibilityState: e.target.value };
+                                  syncLinkedFields(c);
                                 }
                               })
                             }
@@ -590,26 +613,43 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
                   })}
                 </fieldset>
               )}
+              {single && single.type === 'insert' && (doc.blocks[single.blockName]?.attDefs?.length ?? 0) === 0 && onAddBlockField && (
+                <div className="prop-section" style={{ marginTop: 6 }}>
+                  <div className="prop-section-title">Block Attributes</div>
+                  <p className="prop-hint" style={{ margin: '2px 0 4px' }}>
+                    "{single.blockName}" has no fields (e.g. a seat number) yet.
+                  </p>
+                  <button type="button" className="mini-btn" data-testid="props-add-field-btn" disabled={singleLocked} onClick={onAddBlockField}>
+                    + Add Field…
+                  </button>
+                </div>
+              )}
               {single && single.type === 'insert' && (doc.blocks[single.blockName]?.attDefs?.length ?? 0) > 0 && (
                 <fieldset disabled={singleLocked} className="prop-section" style={{ marginTop: 6, border: 'none', padding: 0 }}>
                   <div className="prop-section-title">Block Attributes</div>
-                  {doc.blocks[single.blockName].attDefs!.map((att) => (
-                    <div className="prop-row" key={att.tag}>
-                      <label>{att.tag}</label>
-                      <input
-                        type="text"
-                        disabled={singleLocked}
-                        value={single.attributes?.[att.tag] ?? att.defaultValue}
-                        onChange={(e) =>
-                          updateSingle((c) => {
-                            if (c.type === 'insert') {
-                              c.attributes = { ...(c.attributes ?? {}), [att.tag]: e.target.value };
-                            }
-                          })
-                        }
-                      />
-                    </div>
-                  ))}
+                  <AttributeValuesEditor
+                    doc={doc}
+                    insert={single}
+                    disabled={singleLocked}
+                    onCommit={(attrs) => {
+                      const blk = doc.blocks[single.blockName];
+                      onUpdateEntities((e) =>
+                        e.id === single.id && e.type === 'insert' && !isEntityLocked(e, doc) ? applyInsertAttributeValues(e, blk, attrs) : e,
+                      );
+                    }}
+                    onSyncBlock={(name) => {
+                      const blk = doc.blocks[name];
+                      if (!blk) return;
+                      // Same scope as ATTSYNC / the out-of-date count: model space AND layouts.
+                      if (onUpdateDoc) onUpdateDoc((d) => syncBlockAttributes(d, name));
+                      else onUpdateEntities((e) => (e.type === 'insert' && e.blockName === name ? syncInsertAttributes(e, blk) : e));
+                    }}
+                  />
+                  {onAddBlockField && (
+                    <button type="button" className="mini-btn" data-testid="props-add-another-field-btn" style={{ marginTop: 4 }} onClick={onAddBlockField}>
+                      + Add Field…
+                    </button>
+                  )}
                 </fieldset>
               )}
               {single && showCutListMeta && !singleIsHole && ((single.type === 'polyline' && single.closed) ||

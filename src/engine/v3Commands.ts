@@ -26,7 +26,6 @@ import {
   ArcTextEntity,
   SplineEntity,
   auditAndRecoverDocument,
-  bindXrefIntoDocument,
   breakEntityAtPoints,
   burstBlockInsert,
   CadDocument,
@@ -83,7 +82,6 @@ import {
   selectSimilarEntities,
   setDimensionInspection,
   spaceDimensionsEvenly,
-  syncBlockAttributes,
   transformEntityByMatrix,
   sampleSplineEntity,
 } from '@core/index';
@@ -1707,18 +1705,15 @@ export function tryStartV3Command(
     case 'FIELD':
       return { nextState: null, openDialog: 'field', logs: ['FIELD: Opened Dynamic CAD Field Inserter.'] };
     case 'ATTDEF':
-    case 'ATTEDIT':
-      return { nextState: null, openDialog: 'attributes', logs: [`${cmd}: Opened Block Attribute Manager (ATTDEF / BATTMAN / ATTEDIT).`] };
+      return { nextState: null, openDialog: 'attributes', dialogTab: 'define', logs: ['ATTDEF: Opened Block Attributes (fields & values).'] };
 
     // --- SPECIAL APP ACTIONS ---
     case 'PDFIMPORT':
       return { nextState: null, exportAction: 'pdfImport', logs: ['PDFIMPORT: Choose a vector PDF file to import into editable 2D CAD entities...'] };
     case 'XATTACH':
-      return { nextState: null, exportAction: 'xrefAttach', logs: ['XATTACH: Choose a .dwg, .dxf, or .f2d file to attach as External Reference...'] };
+      return { nextState: null, exportAction: 'xrefAttach', logs: ['XATTACH: Choose the drawing to attach (.dwg, .dxf, or Desk2D .f2d/.json), then click where it goes (Enter = 0,0)...'] };
     case 'ETRANSMIT':
       return { nextState: null, exportAction: 'etransmit', logs: ['ETRANSMIT: Packaging DWG + DXF + F2D + assets into ZIP archive...'] };
-    case 'WBLOCK':
-      return { nextState: null, exportAction: 'wblock', logs: ['WBLOCK: Exporting selection/block to standalone .dwg file...'] };
     case 'TEMPLATE':
       return { nextState: null, exportAction: 'saveTemplate', logs: ['TEMPLATE: Saving layers, styles & blocks as .dwt drawing template...'] };
     case 'OOPS':
@@ -1831,17 +1826,6 @@ export function tryStartV3Command(
         docPatch: () => flat,
         pushUndo: true,
         logs: [`FLATTEN: Normalized ${flat.entities.length} objects to clean 2D Z=0 plane.`],
-      };
-    }
-    case 'ATTSYNC': {
-      let nextDoc = doc;
-      const names = Object.keys(doc.blocks);
-      for (const n of names) nextDoc = syncBlockAttributes(nextDoc, n);
-      return {
-        nextState: null,
-        docPatch: () => nextDoc,
-        pushUndo: true,
-        logs: [`ATTSYNC: Synchronized attributes across ${names.length} block definition(s).`],
       };
     }
     case 'LAYTHW':
@@ -2189,17 +2173,6 @@ export function tryStartV3Command(
         logs: [`NCOPY: Copied ${worldChildren.length} nested object(s) in world coordinates into main drawing.`],
       };
     }
-    case 'XBIND': {
-      const xr = doc.entities.find((e) => selectedIds.has(e.id) && e.type === 'xref');
-      if (!xr) return { nextState: null, logs: ['XBIND: Select an Xref object first.'] };
-      return {
-        nextState: null,
-        docPatch: (d) => bindXrefIntoDocument(d, xr.id, 'bind'),
-        pushUndo: true,
-        selection: new Set(),
-        logs: [`XBIND: Bound Xref "${xr.type === 'xref' ? xr.name : ''}" permanently as a Block (clipping preserved).`],
-      };
-    }
     case 'QDIM': {
       const ids = [...selectedIds].filter((id) => doc.entities.some((e) => e.id === id && e.type !== 'dimension'));
       if (ids.length === 0) {
@@ -2409,25 +2382,6 @@ export function tryStartV3Command(
           options: [],
           points: [],
           ...(pre ? { entityIds: [pre] } : {}),
-        },
-      };
-    }
-    case 'XCLIP':
-    case 'IMAGECLIP': {
-      const target = doc.entities.find(
-        (e) => selectedIds.has(e.id) && (e.type === 'xref' || e.type === 'image'),
-      );
-      if (!target) {
-        return { nextState: null, logs: [`${cmd}: Select an Xref or Image first.`] };
-      }
-      return {
-        nextState: {
-          name: cmd,
-          step: 0,
-          prompt: `${cmd}: Pick first corner of clip boundary (or [Off] to remove clip):`,
-          options: [{ label: 'Off (Unclip)', keyword: 'OFF' }],
-          points: [],
-          entityIds: [target.id],
         },
       };
     }

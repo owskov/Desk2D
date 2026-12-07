@@ -173,6 +173,11 @@ const COMMAND_DISPLAY_NAMES: Readonly<Record<string, string>> = {
   GRAPHSCR: 'GraphScr',
   UNGROUP: 'Ungroup',
   XREF: 'Xref',
+  XATTACH: 'XAttach',
+  XCLIP: 'XClip',
+  XBIND: 'XBind',
+  DYNBLOCKEDITOR: 'DynBlockEditor',
+  RENAMEANONBLOCKS: 'RenameAnonBlocks',
 };
 
 export function formatCommandDisplayName(cmdUpper: string): string {
@@ -269,6 +274,9 @@ export const RIBBON_COMMAND_LOCATIONS: Readonly<Record<string, readonly RibbonCo
   TOOLPALETTES: [{ location: 'insert', feature: 'symbol_library' }],
   BEDIT: [{ location: 'insert', feature: 'advanced_blocks_xref' }],
   ATTDEF: [{ location: 'insert', feature: 'advanced_blocks_xref' }],
+  ATTSYNC: [{ location: 'insert', feature: 'advanced_blocks_xref' }],
+  DYNBLOCKEDITOR: [{ location: 'insert', feature: 'advanced_blocks_xref' }],
+  RENAMEANONBLOCKS: [{ location: 'insert', feature: 'advanced_blocks_xref' }],
   WBLOCK: [{ location: 'insert', feature: 'advanced_blocks_xref' }],
   GRADIENT: [{ location: 'insert', feature: 'regions_boolean_curves' }],
   REGION: [{ location: 'insert', feature: 'regions_boolean_curves' }],
@@ -278,6 +286,8 @@ export const RIBBON_COMMAND_LOCATIONS: Readonly<Record<string, readonly RibbonCo
   SUPERHATCH: [{ location: 'insert', feature: 'regions_boolean_curves' }],
   REVCLOUD: [{ location: 'insert' }],
   XREF: [{ location: 'insert', feature: 'advanced_blocks_xref' }],
+  XATTACH: [{ location: 'insert', feature: 'advanced_blocks_xref' }],
+  XCLIP: [{ location: 'insert', feature: 'advanced_blocks_xref' }],
   PDFIMPORT: [{ location: 'insert' }],
   IMAGEATTACH: [{ location: 'insert' }],
   PDFATTACH: [{ location: 'insert' }],

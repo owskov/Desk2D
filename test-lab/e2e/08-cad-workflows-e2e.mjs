@@ -32,6 +32,9 @@ export const SUITE08_VERIFIED_COMMANDS = [
   'BLOCK',
   'BEDIT',
   'ATTDEF',
+  'DYNBLOCKEDITOR',
+  'XATTACH',
+  'XCLIP',
   'ARRAY',
   'GEOMCONSTRAINT',
   'DIMCONSTRAINT',
@@ -350,7 +353,7 @@ export async function runCadWorkflowsSuite({
       });
 
       await ensurePreviewFeaturesEnabled(page);
-      const SKIP_LABELS = /^(PDF Import|SVG Import|Image|WBlock|eTransmit ZIP|Export DWG|Export DXF|Save \.f2d|Export SVG|Export PNG|Save \.dwt|Delete Constr)$/i;
+      const SKIP_LABELS = /^(PDF Import|SVG Import|Image|WBlock|Attach Xref|eTransmit ZIP|Export DWG|Export DXF|Save \.f2d|Export SVG|Export PNG|Save \.dwt|Delete Constr)$/i;
       let buttonsTested = 0;
       const deadEnds = [];
       const routingChecks = {
@@ -1344,30 +1347,40 @@ export async function runCadWorkflowsSuite({
         await clickRibbonTool(page, /^Block Editor$/i);
         await page.waitForSelector('.modal-card button.btn-primary', { timeout: 4000 });
         await page.locator('.modal-card label', { hasText: /^Description/ }).locator('input').fill('Machined Mounting Bracket');
-        await page.locator('.modal-card button.btn-primary', { hasText: /Save Block Changes/i }).click();
+        assert(
+          (await page.locator('.modal-footer button.btn-primary', { hasText: /Edit Geometry in Canvas/i }).count()) === 1,
+          'BEDIT primary action must be "Edit Geometry in Canvas"',
+        );
+        await page.locator('.modal-card button', { hasText: /Save Block Changes/i }).click();
         await page.waitForFunction(() => !document.querySelector('.modal-card'), null, { timeout: 3000 });
         doc = await getActiveDoc(page);
         assert(doc.blocks['BRACKET_UX']?.description === 'Machined Mounting Bracket', 'BEDIT did not persist updated description');
 
-        // ATTDEF: add BOM attribute PART_CODE = BRK-01 & sync to all BRACKET_UX inserts (ATTSYNC)
-        await clickRibbonTool(page, /^Attributes$/i);
-        await page.waitForSelector('.modal-card button.btn-primary', { timeout: 4000 });
-        await page.locator('.modal-card label', { hasText: /^Attribute Tag/ }).locator('input').fill('PART_CODE');
-        await page.locator('.modal-card label', { hasText: /^Default Value/ }).locator('input').fill('BRK-01');
-        await page.locator('.modal-card button.btn-primary', { hasText: /Add Attribute Definition/i }).click();
+        // ATTDEF: add BOM field PART_CODE = BRK-01, placed with the mouse ON the block; every copy gets it
+        await clickRibbonTool(page, /^Add Field$/i);
+        await page.waitForSelector('[data-testid="attdef-place-btn"]', { timeout: 4000 });
+        await page.locator('[data-testid="attdef-tag"]').fill('PART_CODE');
+        await page.locator('[data-testid="attdef-default"]').fill('BRK-01');
+        await page.locator('[data-testid="attdef-place-btn"]').click();
+        await page.waitForFunction(() => !document.querySelector('.modal-card'), null, { timeout: 3000 });
+        const fieldPt = await worldToPagePoint(page, 150, 10);
+        await page.mouse.move(fieldPt.x, fieldPt.y, { steps: 2 });
+        await page.mouse.click(fieldPt.x, fieldPt.y);
         await waitRaf(page);
-        await page.keyboard.press('Escape');
+        // ATTDEF now offers the next field name right away (chained fields); Enter finishes.
+        await submitCli(page, '');
+        await page.waitForFunction(() => !window.__DESK2D_TEST__.getStateSummary().activeCommand, null, { timeout: 3000 });
         doc = await getActiveDoc(page);
         assert(
           doc.blocks['BRACKET_UX']?.attDefs?.some((a) => a.tag === 'PART_CODE' && a.defaultValue === 'BRK-01'),
-          'ATTDEF did not add PART_CODE attribute definition to BRACKET_UX',
+          `ATTDEF did not add PART_CODE attribute definition to BRACKET_UX (log: ${(await page.evaluate(() => Array.from(document.querySelectorAll('.cli-log-line')).map((n) => n.textContent || '').slice(-8).join(' | ')))})`,
         );
         assert(
           doc.entities.filter((e) => e.type === 'insert' && e.blockName === 'BRACKET_UX').every((e) => e.attributes?.PART_CODE === 'BRK-01'),
           'ATTDEF ATTSYNC did not populate PART_CODE on existing BRACKET_UX inserts',
         );
 
-        return 'Typed name BRACKET_UX persisted across mouse-click BLOCK_PICK; mouse-clicked INSERT + BEDIT save + ATTDEF/ATTSYNC verified';
+        return 'Typed name BRACKET_UX persisted across mouse-click BLOCK_PICK; mouse-clicked INSERT + BEDIT save + ATTDEF placed on canvas + synced verified';
       });
 
       // C. Verb-First ARRAY via Mouse Click
