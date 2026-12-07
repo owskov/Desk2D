@@ -151,6 +151,12 @@ import {
   tryHandleV5CommandPoint,
   tryStartV5Command,
 } from './v5Commands';
+import {
+  tryComputeSheetPreview,
+  tryHandleSheetCommandInput,
+  tryHandleSheetCommandPoint,
+  tryStartSheetCommand,
+} from './sheetCommands';
 
 export interface CommandOptionChip {
   label: string;
@@ -177,6 +183,8 @@ export interface ActiveCommandState {
   pendingText?: string;
   /** Deferred block definition for live PLACEBLOCK ghost preview (registered atomically on first stamp!) */
   pendingBlockDef?: BlockDefinition;
+  /** Ready-made entities for one-shot PLACEENTS canvas placement (e.g. Sheet Set Index Table). */
+  pendingEntities?: CadEntity[];
   /** Base point for rubber-band / ortho / polar / direct-distance */
   basePoint?: Point2D | null;
   /** Snap metadata captured at command start (for >400 entity coincident/concentric parity) */
@@ -804,7 +812,8 @@ export interface CommandActionResult {
     | 'v4Studio'
     | 'v5Studio'
     | 'nesting'
-    | 'splitParts';
+    | 'splitParts'
+    | 'package';
   zoomAction?: 'extents' | 'all' | { window: [Point2D, Point2D] } | { factor: number };
   exportAction?:
     | 'new'
@@ -998,6 +1007,8 @@ export function startCommand(
   selectedIds: ReadonlySet<string>,
 ): CommandActionResult {
   const name = cmdName.toUpperCase();
+  const sheetStart = tryStartSheetCommand(name, doc, selectedIds);
+  if (sheetStart) return sheetStart;
   const v3Start = tryStartV3Command(name, doc, selectedIds);
   if (v3Start) return v3Start;
   const v4Start = tryStartV4Command(name, doc, selectedIds);
@@ -2165,6 +2176,8 @@ export function handleCommandPoint(
   pickTol: number,
   pointMeta?: CommandPointMeta,
 ): CommandActionResult {
+  const sheetPt = tryHandleSheetCommandPoint(state, worldPt, doc);
+  if (sheetPt) return sheetPt;
   // Interactive Symbol & Block Canvas Placement (click to stamp, OSNAP + live ghost preview!)
   if (state.name === 'PLACEBLOCK') {
     if (doc.activeSpace !== 'model') {
@@ -4587,6 +4600,8 @@ export function handleCommandInput(
   prevSelectionIds?: Set<string>,
   inputMeta?: CommandPointMeta,
 ): CommandActionResult {
+  const sheetIn = tryHandleSheetCommandInput(state, rawInput, doc);
+  if (sheetIn) return sheetIn;
   const v3In = tryHandleV3CommandInput(state, rawInput, doc);
   if (v3In) return v3In;
   const v4In = tryHandleV4CommandInput(state, rawInput, doc);
@@ -6752,6 +6767,8 @@ export function computeCommandPreview(
   doc: CadDocument,
 ): CommandPreview {
   if (!state || !cursor) return { entities: [], rubberBands: [] };
+  const sheetPrev = tryComputeSheetPreview(state, cursor);
+  if (sheetPrev) return sheetPrev;
   const v3Prev = tryComputeV3Preview(state, cursor, doc);
   if (v3Prev) return v3Prev;
   const v4Prev = tryComputeV4Preview(state, cursor, doc);

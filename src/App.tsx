@@ -147,6 +147,7 @@ import {
   createETransmitPackage,
   deserializeProject,
   deserializeTemplate,
+  instantiateTemplateDocument,
   exportDocumentToPdf,
   exportDocumentToSvg,
   importPdfToCadDocument,
@@ -195,6 +196,7 @@ import {
   syncCommandStateWithDoc,
 } from './engine/commandRunner';
 import { DIRECT_DIM_CONSTRAINT_NAMES, DIRECT_GEOM_CONSTRAINT_NAMES } from './engine/v3Commands';
+import { createPlaceEntitiesState, sheetCommandCancelResult, SHEET_PAPER_SPACE_SAFE_COMMANDS } from './engine/sheetCommands';
 import type { InteractiveConstraintPickSpec } from '@parametric/index';
 import { Ribbon } from './components/Ribbon';
 import {
@@ -2582,21 +2584,14 @@ export const App: React.FC = () => {
     }, 'image/png');
   }, [doc.name, appendLogs]);
 
+  // eTransmit & templates open Package & Export (visible options + visible result, AGENTS.md §7.3).
   const handleExportETransmit = useCallback(() => {
-    try {
-      const zip = createETransmitPackage(exportableDoc);
-      downloadBlob(new Blob([zip as unknown as BlobPart], { type: 'application/zip' }), `${exportableDoc.name}_eTransmit.zip`);
-      appendLogs([`ETRANSMIT: Packaged DWG + DXF + F2D + manifest into "${exportableDoc.name}_eTransmit.zip" (${zip.length} bytes).`]);
-    } catch (err) {
-      appendLogs([`ETRANSMIT error: ${(err as Error).message}`]);
-    }
-  }, [exportableDoc, appendLogs]);
+    openModal('package', 'etransmit');
+  }, [openModal]);
 
   const handleSaveTemplate = useCallback(() => {
-    const json = serializeTemplate(exportableDoc, exportableDoc.name);
-    downloadBlob(new Blob([json], { type: 'application/json' }), `${exportableDoc.name}.dwt`);
-    appendLogs([`TEMPLATE: Saved reusable drawing template "${exportableDoc.name}.dwt".`]);
-  }, [exportableDoc, appendLogs]);
+    openModal('package', 'template');
+  }, [openModal]);
 
   const fileTabSummaries = useMemo<FileTabSummary[]>(
     () =>
@@ -3891,7 +3886,7 @@ export const App: React.FC = () => {
         'ORTHO', 'GRID', 'POLAR', 'OSNAP', 'OTRACK', 'DYNMODE', 'LWT', 'CONSTRAINTINFER',
         'LIST', 'COUNT', 'DIST', 'ID', 'AREA', 'VIEW', 'REGEN', 'REDRAW',
         'DIMSTYLE', 'STYLE', 'LAYERSTATE', 'PLOTSTYLE', 'CTB', 'ALIASEDIT', 'CUI',
-        'COMPARE', 'DWGCOMPARE', 'DATAEXTRACTION', 'DX', ...(ENABLE_AI ? ['AICHAT'] : []),
+        'COMPARE', 'DWGCOMPARE', 'DATAEXTRACTION', 'DX', ...SHEET_PAPER_SPACE_SAFE_COMMANDS, ...(ENABLE_AI ? ['AICHAT'] : []),
       ].includes(resolved);
       recordDiagnosticCommand(resolved);
       if (resolved === 'FEEDBACK') {
@@ -4228,14 +4223,16 @@ export const App: React.FC = () => {
         appendLogs([`*Cancel transparent ${activeCommand.name}* — Resuming ${resumed.name}: ${resumed.prompt}`]);
       } else {
         setActiveCommand(null);
-        appendLogs(['*Cancel*']);
+        const back = sheetCommandCancelResult(activeCommand);
+        if (back) commitDocChange(back.docPatch, false);
+        appendLogs(back ? ['*Cancel*', back.log] : ['*Cancel*']);
       }
     } else if (selectedIds.size > 0) {
       setSelectedIds(new Set());
     } else if (cliHistoryExpanded) {
       setCliHistoryExpanded(false);
     }
-  }, [closeConfirmState, dialog, activeCommand, suspendedStack, selectedIds.size, cliHistoryExpanded, setSelectedIds, appendLogs]);
+  }, [closeConfirmState, dialog, activeCommand, suspendedStack, selectedIds.size, cliHistoryExpanded, setSelectedIds, appendLogs, commitDocChange]);
 
   const handleEraseSelected = useCallback(() => {
     if (activeCommand || doc.activeSpace !== 'model' || selectedIds.size === 0) return;
@@ -4579,13 +4576,14 @@ export const App: React.FC = () => {
             }
             if (parts.length > 0) extraMsg = ` [${parts.join(', ')}]`;
           }
-        } else if (lower.endsWith('.dwt')) {
+        } else if (lower.endsWith('.dwt') || lower.endsWith('.f2dt')) {
           const buf = await file.arrayBuffer();
           const bytes = new Uint8Array(buf);
-          if (looksLikeBinaryDwg(bytes)) {
+          if (lower.endsWith('.dwt') && looksLikeBinaryDwg(bytes)) {
             appendLogs([`Decoding binary DWT "${file.name}"...`]);
             const result = await parseDwg(buf, file.name);
-            opened = result.doc;
+            // A template opens as a NEW drawing based on it (layers, styles & blocks, no geometry kept from the template file).
+            opened = instantiateTemplateDocument(result.doc, file.name.replace(/\.dwt$/i, ''));
             const blockCount = Object.keys(opened.blocks).length;
             const paperCount = opened.layouts.reduce((acc, l) => acc + (l.paperEntities?.length ?? 0), 0);
             if (result.recoveredWithError) {
@@ -4594,8 +4592,8 @@ export const App: React.FC = () => {
             extraMsg = ` [Binary DWT ${result.version}${blockCount > 0 ? `, ${blockCount} blocks` : ''}${paperCount > 0 ? `, ${paperCount} paper space` : ''}${result.unknownEntityCount > 0 ? `, ${result.unknownEntityCount} skipped non-2D/proxy` : ''}${result.recoveredWithError ? `, partial recovery error ${result.recoveredWithError}` : ''}]`;
           } else {
             const text = new TextDecoder().decode(bytes);
-            opened = deserializeTemplate(text, file.name.replace(/\.dwt$/i, ''));
-            extraMsg = ' [Template .dwt]';
+            opened = deserializeTemplate(text, file.name.replace(/\.(dwt|f2dt)$/i, ''));
+            extraMsg = lower.endsWith('.f2dt') ? ' [Desk2D template .f2dt]' : ' [Template .dwt]';
           }
         } else {
           const text = await file.text();
@@ -5811,7 +5809,7 @@ export const App: React.FC = () => {
         data-testid="file-open-input"
         type="file"
         multiple
-        accept=".dwg,.dxf,.pdf,.dwt,.f2d,.json"
+        accept=".dwg,.dxf,.pdf,.dwt,.f2dt,.f2d,.json"
         style={{ display: 'none' }}
         onChange={(e) => {
           const files = Array.from(e.target.files ?? []);
@@ -6949,6 +6947,21 @@ export const App: React.FC = () => {
           }
           uiLang={uiLang}
           onStartPlaceSymbol={handleStartPlaceSymbol}
+          onStartPlaceSheetIndex={(label, entities, anchor, logTemplate) => {
+            if (doc.activeTraceId) {
+              return 'A review TRACE is active, so the drawing is protected. Exit Trace (View › Review Trace) and try again.';
+            }
+            if (doc.activeSpace !== 'model') {
+              setSelectedIds(new Set());
+              commitDocChange((d) => ({ ...d, activeSpace: 'model' }), false);
+            }
+            setActiveCommand(createPlaceEntitiesState(label, entities, anchor, logTemplate));
+            const sheetName = doc.layouts.find((l) => l.id === doc.activeSpace)?.name;
+            appendLogs([
+              `${label}: ${sheetName ? `Switched to Model Space (click the "${sheetName}" tab to go back). ` : ''}Click on the canvas where it should go (live preview & OSNAP, Esc to cancel).`,
+            ]);
+            return true;
+          }}
           onApplyDoc={(updater, logMsg, nextSel) => {
             if (doc.activeTraceId || doc.activeSpace !== 'model') return false;
             commitDocChange(updater, true, {

@@ -38,7 +38,8 @@ export type FeatureGroupId =
   | 'automation_scripting'
   | 'compare_data_qa'
   | 'power_edit_tools'
-  | 'sheets_publish_packaging';
+  | 'sheets_publish_packaging'
+  | 'view_drafting_aids';
 
 export type RibbonTabId = 'home' | 'insert' | 'annotate' | 'parametric' | 'view' | 'tools' | 'output';
 
@@ -268,16 +269,28 @@ export const FEATURE_REGISTRY: readonly FeatureGroupSpec[] = [
   {
     id: 'sheets_publish_packaging',
     label: 'Sheet Sets, Publish & Packaging',
-    summary: 'Multi-viewport paper space layouts, batch publish, eTransmit ZIP, .dwt templates & layer states.',
+    summary: 'Paper sheets with mouse-placed viewports, page setup, pen tables, PDF publish & sheet sets, eTransmit ZIP, DWG templates & layer states.',
     tier: 'preview',
     l3TestLabVerified: false,
     ownerApproved: false,
     commands: [
       'LAYOUT', 'MVIEW', 'PAGESETUP', 'PUBLISH', 'SHEETSET', 'PLOTSTYLE', 'ETRANSMIT', 'TEMPLATE',
-      'VPLAYER', 'VPORTS', 'ISOPLANE', 'LAYERSTATE', 'SAVEGIT', 'DWGOUTMODERN',
+      'VPLAYER', 'LAYERSTATE', 'SAVEGIT', 'DWGOUTMODERN',
     ],
-    primaryCommands: ['LAYOUT', 'PUBLISH', 'SHEETSET', 'ETRANSMIT', 'VPORTS', 'LAYERSTATE'],
+    primaryCommands: ['LAYOUT', 'MVIEW', 'PUBLISH', 'SHEETSET', 'ETRANSMIT', 'LAYERSTATE'],
     ribbonTabs: ['view', 'output'],
+  },
+  {
+    // Split out of `sheets_publish_packaging`: on-screen drafting aids, unrelated to paper sheets.
+    id: 'view_drafting_aids',
+    label: 'Isometric Grid & Split View',
+    summary: 'Isometric drafting grid (top/right/left planes) and split-screen model views.',
+    tier: 'preview',
+    l3TestLabVerified: false,
+    ownerApproved: false,
+    commands: ['ISOPLANE', 'VPORTS'],
+    primaryCommands: ['ISOPLANE', 'VPORTS'],
+    ribbonTabs: ['view'],
   },
 ];
 

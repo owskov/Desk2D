@@ -14,8 +14,16 @@ export {
   type TiledPdfOptions,
   type TiledPdfGrid,
 } from './multiPagePdf';
-export { createZipArchive, createETransmitPackage, crc32 } from './zipPackager';
-export { serializeTemplate, deserializeTemplate } from './templateIO';
+export { createZipArchive, createETransmitPackage, createETransmitPackageWithListing, crc32, type ETransmitOptions } from './zipPackager';
+export {
+  serializeTemplate,
+  deserializeTemplate,
+  serializeTemplateDwt,
+  buildTemplateDocument,
+  instantiateTemplateDocument,
+  readDwgVersionMagic,
+  DESK2D_TEMPLATE_EXTENSION,
+} from './templateIO';
 export { importSvgToCadDocument, type SvgImportOptions, type SvgImportResult } from './svgImporter';
 export {
   calibrateEntitiesBy2Points,
@@ -64,6 +72,11 @@ export {
 export {
   createSheetSetProject,
   addDocumentToSheetSet,
+  refreshSheetSetDocument,
+  attachOpenDrawing,
+  openDrawingMatch,
+  isOpenDrawingDetached,
+  isSheetSetModified,
   autoNumberSheetSet,
   reorderSheetSetEntry,
   removeSheetSetEntry,

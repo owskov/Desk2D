@@ -341,6 +341,28 @@ export const HELP_ARTICLES: readonly HelpArticle[] = [
     relatedCommands: ['LAYOUT', 'MVIEW', 'PLOT', 'PUBLISH', 'SVGOUT', 'PNG', 'ETRANSMIT'],
   },
   {
+    id: 'sheets-publish-package',
+    requiresFeatures: ['sheets_publish_packaging'],
+    category: 'files-plot',
+    categoryLabel: HELP_CATEGORY_LABELS['files-plot'],
+    title: 'Sheets, Viewports, Publish & Package (Output › Sheets & Publish)',
+    summary: 'Make print sheets with scaled viewports, hide layers per viewport, publish several sheets to one PDF, and package or exchange the drawing.',
+    keywords: ['sheet', 'layout', 'viewport', 'mview', 'vplayer', 'vp freeze', 'page setup', 'publish', 'sheet set', 'index table', 'plotstyle', 'ctb', 'stb', 'pen table', 'etransmit', 'zip', 'template', 'dwt', 'f2dt', 'dwg', 'git'],
+    steps: [
+      'Output › Sheets & Publish › Sheets (LAYOUT) lists your sheets. Desk2D starts every drawing with two automatic sheets; rename one or add a viewport and it becomes your own.',
+      'MVIEW places a viewport with the mouse: click two corners on the sheet. Corners snap to the sheet edge, margin, title block and other viewports. Type 50 for 1:50 or FIT for automatic scale; ARRANGE fills the sheet with even viewports. Enter or Esc ends.',
+      'VPLAYER hides or shows a layer in one viewport only: type the layer name (e.g. FURNITURE). Type it again to show it. Works from Model Space too — Desk2D switches to the sheet.',
+      'PAGESETUP sets paper size, orientation, scale, title block, sheet title and drawing number. PLOTSTYLE sets the pen table: screen colour → paper colour and pen thickness.',
+      'PUBLISH saves the sheets you tick as one PDF (with PDF layers). SHEETSET does the same across several drawings, numbers the sheets and can place an index table on the canvas.',
+      'Package & Exchange: ETRANSMIT makes a ZIP with the drawing, DXF, pen tables and a file list; TEMPLATE saves a .dwt (DWG template) and optionally a .f2dt; SAVEGIT saves a text format for version control (never commits); DWGOUTMODERN saves DWG + DXF and shows the DWG version written.',
+    ],
+    tips: [
+      'Every export shows what it wrote (files, sizes, DWG version) — nothing downloads silently.',
+      'Open a .dwt or .f2dt with Open to start a new drawing from the template.',
+    ],
+    relatedCommands: ['LAYOUT', 'MVIEW', 'VPLAYER', 'PAGESETUP', 'PLOTSTYLE', 'PUBLISH', 'SHEETSET', 'ETRANSMIT', 'TEMPLATE', 'SAVEGIT', 'DWGOUTMODERN', 'LAYERSTATE'],
+  },
+  {
     id: 'scripting-automation',
     requiresFeatures: ['automation_scripting', 'compare_data_qa'],
     category: 'desktop-tips',

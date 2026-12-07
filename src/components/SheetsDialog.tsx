@@ -1,0 +1,678 @@
+import React, { useEffect, useMemo, useState } from 'react';
+import {
+  type AppLanguage,
+  type CadDocument,
+  createId,
+  type LayoutConfig,
+  PAPER_SIZES_MM,
+  type PaperSizeName,
+  type PaperViewport,
+} from '@core/index';
+import {
+  arrangeViewports,
+  isLayerHiddenInViewport,
+  setLayerHiddenInViewport,
+  defaultPublishLayouts,
+  drawingBaseName,
+  isPristineDefaultLayout,
+  resolveSheetTitle,
+  viewportsOffPaper,
+} from '@core/paperSheet';
+import { exportMultiLayoutPdf, summarizePdfExportSimplifications } from '@export/index';
+import { DecimalInput } from './DecimalInput';
+
+/**
+ * Sheets & Viewports dialog (LAYOUT / PAGESETUP / PUBLISH) for preview group `sheets_publish_packaging`.
+ * One window, three focused sections — each command opens its own section:
+ *   LAYOUT → Sheets & viewports · PAGESETUP → Page setup · PUBLISH → Publish to PDF.
+ * Viewports are placed with the mouse on the sheet (MVIEW), not by typing millimetres.
+ */
+
+export type SheetsSection = 'sheets' | 'page' | 'publish';
+
+/**
+ * Text field that edits a draft and commits once on blur, Enter, Esc or when the dialog closes
+ * (one undo step, marks the drawing as changed) — typing never gets lost.
+ */
+const CommitTextInput: React.FC<{ value: string; onCommit: (v: string) => void; placeholder?: string }> = ({ value, onCommit, placeholder }) => {
+  const [draft, setDraft] = useState(value);
+  const focused = React.useRef(false);
+  const latest = React.useRef({ draft, value, onCommit });
+  latest.current = { draft, value, onCommit };
+  useEffect(() => {
+    if (!focused.current) setDraft(value);
+  }, [value]);
+  const commit = () => {
+    const { draft: d, value: v, onCommit: c } = latest.current;
+    if (d !== v) c(d);
+  };
+  // Closing the dialog while the field still has focus (Esc / ✕) keeps what was typed.
+  useEffect(() => () => {
+    if (focused.current) commit();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  return (
+    <input
+      type="text"
+      value={draft}
+      placeholder={placeholder}
+      onFocus={() => (focused.current = true)}
+      onChange={(e) => setDraft(e.target.value)}
+      onBlur={() => {
+        focused.current = false;
+        commit();
+      }}
+      onKeyDown={(e) => {
+        if (e.key === 'Enter') {
+          e.preventDefault();
+          commit();
+        } else if (e.key === 'Escape') {
+          focused.current = false;
+          commit();
+        }
+      }}
+    />
+  );
+};
+
+export function resolveSheetsSection(initialTab?: string): SheetsSection {
+  return initialTab === 'page' || initialTab === 'publish' ? initialTab : 'sheets';
+}
+
+const VIEWPORT_SCALE_PRESETS = [0, 1, 2, 5, 10, 20, 25, 50, 100, 200, 500];
+
+export interface SheetsDialogProps {
+  initialTab?: string;
+  doc: CadDocument;
+  exportDoc?: CadDocument;
+  uiLang?: AppLanguage;
+  onClose: () => void;
+  onCommitDoc: (patch: (d: CadDocument) => CadDocument, pushUndo?: boolean) => void;
+  onLog: (lines: string[]) => void;
+  onDownloadBlob: (blob: Blob, filename: string) => void;
+  onRunCommand?: (cmd: string) => void;
+}
+
+function sanitizeFileBase(name: string): string {
+  return name.replace(/[\\/<>:"|?*\x00-\x1f]/g, '_').trim() || 'Drawing';
+}
+
+export const SheetsDialog: React.FC<SheetsDialogProps> = ({
+  initialTab,
+  doc,
+  exportDoc,
+  uiLang = 'en',
+  onClose,
+  onCommitDoc,
+  onLog,
+  onDownloadBlob,
+  onRunCommand,
+}) => {
+  const da = uiLang === 'da';
+  const t = (en: string, dk: string) => (da ? dk : en);
+  const [section, setSection] = useState<SheetsSection>(resolveSheetsSection(initialTab));
+  useEffect(() => setSection(resolveSheetsSection(initialTab)), [initialTab]);
+
+  const initialLayoutId =
+    doc.activeSpace !== 'model' && doc.layouts.some((l) => l.id === doc.activeSpace)
+      ? doc.activeSpace
+      : doc.layouts[0]?.id ?? '';
+  const [selId, setSelId] = useState(initialLayoutId);
+  const defaultSize: PaperSizeName = doc.settings.units === 'in' || doc.settings.units === 'ft' ? 'ArchD' : 'A3';
+  const [newName, setNewName] = useState('');
+  const [newSize, setNewSize] = useState<PaperSizeName>(defaultSize);
+  const [newOrientation, setNewOrientation] = useState<'landscape' | 'portrait'>('landscape');
+  const activeLayout = doc.layouts.find((l) => l.id === selId) ?? doc.layouts[0];
+  const [renameDraft, setRenameDraft] = useState(activeLayout?.name ?? '');
+  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+  const [openDetails, setOpenDetails] = useState<Record<string, boolean>>({});
+
+  useEffect(() => {
+    setRenameDraft(activeLayout?.name ?? '');
+    setConfirmDeleteId(null);
+  }, [activeLayout?.id, activeLayout?.name]);
+
+  // ---- Publish state ----
+  const publishDoc = exportDoc ?? doc;
+  const defaultSelection = useMemo(
+    () => new Set(defaultPublishLayouts(publishDoc.layouts).map((l) => l.id)),
+    // Recompute only when the sheet list itself changes.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [publishDoc.layouts.map((l) => `${l.id}:${isPristineDefaultLayout(l) ? 0 : 1}`).join('|')],
+  );
+  const [publishIds, setPublishIds] = useState<Set<string>>(defaultSelection);
+  const prevDefaultRef = React.useRef(defaultSelection);
+  const userTouchedRef = React.useRef(new Set<string>());
+  useEffect(() => {
+    // Only sheets whose default changed are (un)ticked; the user's own choices stay.
+    const before = prevDefaultRef.current;
+    prevDefaultRef.current = defaultSelection;
+    if (before === defaultSelection) return;
+    setPublishIds((prev) => {
+      const next = new Set(prev);
+      const touched = userTouchedRef.current;
+      for (const id of defaultSelection) if (!before.has(id) && !touched.has(id)) next.add(id);
+      for (const id of before) if (!defaultSelection.has(id) && !touched.has(id)) next.delete(id);
+      for (const id of next) if (!publishDoc.layouts.some((l) => l.id === id)) next.delete(id);
+      return next;
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [defaultSelection]);
+  const [publishName, setPublishName] = useState(sanitizeFileBase(drawingBaseName(publishDoc.name)));
+  const [publishLayers, setPublishLayers] = useState(true);
+  const [publishResult, setPublishResult] = useState<string | null>(null);
+  // Arrange outcome shown in the dialog itself (the command log is hidden behind the modal).
+  const [arrangeMsg, setArrangeMsg] = useState<string | null>(null);
+  useEffect(() => setArrangeMsg(null), [selId, section]);
+
+  const updateLayout = (layoutId: string, patch: (l: LayoutConfig) => LayoutConfig, pushUndo = true) => {
+    onCommitDoc((d) => ({ ...d, layouts: d.layouts.map((l) => (l.id === layoutId ? patch(l) : l)) }), pushUndo);
+  };
+
+  const updateViewport = (vpId: string, updater: (vp: PaperViewport) => PaperViewport) => {
+    if (!activeLayout) return;
+    updateLayout(activeLayout.id, (l) => ({ ...l, viewports: (l.viewports ?? []).map((v) => (v.id === vpId ? updater(v) : v)) }));
+  };
+
+  const commitLayoutRename = () => {
+    if (!activeLayout) return;
+    const trimmed = renameDraft.trim();
+    if (!trimmed) {
+      setRenameDraft(activeLayout.name);
+      return;
+    }
+    if (trimmed === activeLayout.name) return;
+    updateLayout(activeLayout.id, (l) => ({ ...l, name: trimmed }));
+    onLog([`LAYOUT: Renamed sheet "${activeLayout.name}" to "${trimmed}".`]);
+  };
+
+  const deleteActiveLayout = () => {
+    if (!activeLayout || doc.layouts.length <= 1) return;
+    if (confirmDeleteId !== activeLayout.id) {
+      setConfirmDeleteId(activeLayout.id);
+      return;
+    }
+    const remaining = doc.layouts.filter((l) => l.id !== activeLayout.id);
+    onCommitDoc(
+      (d) => {
+        const nextLayouts = d.layouts.filter((l) => l.id !== activeLayout.id);
+        return {
+          ...d,
+          layouts: nextLayouts,
+          activeSpace: d.activeSpace === activeLayout.id ? (nextLayouts[0]?.id ?? 'model') : d.activeSpace,
+        };
+      },
+      true,
+    );
+    if (remaining[0]) setSelId(remaining[0].id);
+    setConfirmDeleteId(null);
+    onLog([`LAYOUT: Deleted sheet "${activeLayout.name}" (Ctrl+Z restores it).`]);
+  };
+
+  const addLayout = () => {
+    const name = newName.trim() || `${t('Sheet', 'Ark')} ${doc.layouts.length + 1} (${newSize})`;
+    const nl: LayoutConfig = {
+      id: createId('layout'),
+      name,
+      paperSize: newSize,
+      orientation: newOrientation,
+      scale: 0,
+      monochrome: false,
+      showTitleBlock: true,
+      title: drawingBaseName(doc.name),
+      author: 'Desk2D User',
+      drawingNumber: `DWG-${String(doc.layouts.length + 1).padStart(3, '0')}`,
+      revision: 'A',
+    };
+    onCommitDoc((d) => ({ ...d, layouts: [...d.layouts, nl], activeSpace: nl.id }), true);
+    setSelId(nl.id);
+    setNewName('');
+    onLog([`LAYOUT: Created sheet "${nl.name}" (${nl.paperSize} ${nl.orientation}).`]);
+  };
+
+  const startViewportPlacement = () => {
+    if (!activeLayout) return;
+    if (doc.activeSpace !== activeLayout.id) onCommitDoc((d) => ({ ...d, activeSpace: activeLayout.id }), false);
+    onClose();
+    onRunCommand?.('MVIEW');
+  };
+
+  const offPaper = activeLayout ? viewportsOffPaper(activeLayout) : [];
+  const offPaperLocked = offPaper.filter((v) => v.locked).length;
+  const offPaperFree = offPaper.length - offPaperLocked;
+
+  const autoArrange = () => {
+    if (!activeLayout) return;
+    const free = (activeLayout.viewports ?? []).filter((v) => !v.locked).length;
+    if (free === 0) {
+      setArrangeMsg(t('All viewports on this sheet are locked — untick Lock to arrange one.', 'Alle viewports på arket er låst — fjern fluebenet Lås for at arrangere en.'));
+      onLog(['MVIEW: All viewports on this sheet are locked — unlock one to arrange it.']);
+      return;
+    }
+    const arranged = arrangeViewports(activeLayout);
+    if (!arranged) {
+      setArrangeMsg(t('No room to arrange around the locked viewports — unlock or move them first.', 'Der er ikke plads omkring de låste viewports — lås dem op eller flyt dem først.'));
+      onLog(['MVIEW: No room to arrange around the locked viewports — unlock or move them first.']);
+      return;
+    }
+    // Show the result: the arranged sheet becomes the active space (one undo step with the arrange).
+    const layoutId = activeLayout.id;
+    onCommitDoc((d) => ({
+      ...d,
+      activeSpace: layoutId,
+      layouts: d.layouts.map((l) => (l.id === layoutId ? { ...l, viewports: arrangeViewports(l) ?? l.viewports } : l)),
+    }));
+    setArrangeMsg(t(`Arranged ${free} viewport(s) — the sheet is shown when you close this window.`, `Arrangerede ${free} viewport(s) — arket vises, når du lukker vinduet.`));
+    onLog([`MVIEW: Arranged ${free} viewport(s) to fill the drawing area of "${activeLayout.name}" (locked viewports stay in place).`]);
+  };
+
+  const publish = () => {
+    const ids = publishDoc.layouts.filter((l) => publishIds.has(l.id)).map((l) => l.id);
+    if (ids.length === 0) return;
+    // Same title rule as Sheet Set: never print the "UNTITLED DRAWING" placeholder in the title block.
+    const titledDoc: CadDocument = {
+      ...publishDoc,
+      layouts: publishDoc.layouts.map((l) => ({ ...l, title: resolveSheetTitle(l, publishDoc.name) })),
+    };
+    const fileName = `${sanitizeFileBase(publishName)}.pdf`;
+    try {
+      // Same PDF engine as Sheet Set → identical result incl. toggleable PDF layers (OCG).
+      const bytes = exportMultiLayoutPdf(titledDoc, ids, { includeLayers: publishLayers, title: drawingBaseName(publishDoc.name) });
+      const notices = summarizePdfExportSimplifications(publishDoc);
+      onDownloadBlob(new Blob([bytes as unknown as BlobPart], { type: 'application/pdf' }), fileName);
+      const msg = t(
+        `Saved "${fileName}" — ${ids.length} page(s)${publishLayers ? ' with PDF layers' : ''} (${Math.round(bytes.length / 1024)} KB).`,
+        `Gemt "${fileName}" — ${ids.length} side(r)${publishLayers ? ' med PDF-lag' : ''} (${Math.round(bytes.length / 1024)} KB).`,
+      );
+      setPublishResult(msg);
+      onLog([
+        `PUBLISH: Exported ${ids.length}-sheet Vector PDF "${fileName}"${publishLayers ? ' with PDF layers (OCG)' : ''}.`,
+        ...(notices.length > 0 ? [`PDF export notice: ${notices.join('; ')}.`] : []),
+      ]);
+    } catch (err) {
+      const m = err instanceof Error ? err.message : String(err);
+      setPublishResult(`PUBLISH failed: ${m}`);
+      onLog([`PUBLISH failed: ${m}`]);
+    }
+  };
+
+  const sectionBtn = (id: SheetsSection, label: string) => (
+    <button
+      type="button"
+      role="tab"
+      aria-selected={section === id}
+      data-testid={`sheets-section-${id}`}
+      className={`mini-btn ${section === id ? 'accent' : ''}`}
+      onClick={() => setSection(id)}
+    >
+      {label}
+    </button>
+  );
+
+  const vpCount = (l: LayoutConfig) => l.viewports?.length ?? 0;
+  const scaleText = (sc: number) => (sc === 0 ? t('Fit (auto)', 'Tilpas (auto)') : `1:${sc}`);
+
+  return (
+    <>
+      <div className="modal-header">
+        <h3>
+          {t('Sheets & Viewports', 'Ark og viewports')}{' '}
+          <span style={{ fontSize: 11, fontWeight: 400, color: 'var(--text-dim)' }}>LAYOUT · PAGESETUP · MVIEW · PUBLISH</span>
+        </h3>
+        <button type="button" onClick={onClose} aria-label={t('Close dialog', 'Luk vindue')} title={t('Close (Esc)', 'Luk (Esc)')}>✕</button>
+      </div>
+      <div className="modal-body">
+        <div className="mini-row" role="tablist" style={{ marginBottom: 10 }}>
+          {sectionBtn('sheets', t('Sheets & viewports', 'Ark og viewports'))}
+          {sectionBtn('page', t('Page setup', 'Sideopsætning'))}
+          {sectionBtn('publish', t('Publish to PDF', 'Publicér til PDF'))}
+        </div>
+
+        {section !== 'publish' && (
+          <div className="mini-row" style={{ marginBottom: 8, flexWrap: 'wrap' }} aria-label={t('Sheets', 'Ark')}>
+            {doc.layouts.map((l) => (
+              <button
+                key={l.id}
+                type="button"
+                className={`mini-btn ${activeLayout?.id === l.id ? 'accent' : ''}`}
+                onClick={() => {
+                  setSelId(l.id);
+                  onCommitDoc((d) => ({ ...d, activeSpace: l.id }), false);
+                }}
+              >
+                {l.name} · {vpCount(l) === 0 ? t('auto view', 'auto-visning') : `${vpCount(l)} viewport${vpCount(l) === 1 ? '' : 's'}`}
+              </button>
+            ))}
+          </div>
+        )}
+
+        {section === 'sheets' && (
+          <>
+            <div style={{ display: 'flex', gap: 6, marginBottom: 10, flexWrap: 'wrap', alignItems: 'center' }}>
+              <input
+                type="text"
+                aria-label={t('New sheet name', 'Navn på nyt ark')}
+                placeholder={t('New sheet name…', 'Navn på nyt ark…')}
+                style={{ flex: '1 1 140px', minWidth: 0 }}
+                value={newName}
+                onChange={(e) => setNewName(e.target.value)}
+              />
+              <select aria-label={t('Paper size', 'Papirformat')} value={newSize} onChange={(e) => setNewSize(e.target.value as PaperSizeName)}>
+                {(Object.keys(PAPER_SIZES_MM) as PaperSizeName[]).map((s) => <option key={s} value={s}>{s}</option>)}
+              </select>
+              <select aria-label={t('Orientation', 'Retning')} value={newOrientation} onChange={(e) => setNewOrientation(e.target.value as 'landscape' | 'portrait')}>
+                <option value="landscape">{t('Landscape', 'Liggende')}</option>
+                <option value="portrait">{t('Portrait', 'Stående')}</option>
+              </select>
+              <button type="button" className="btn-secondary" onClick={addLayout}>{t('+ Add sheet', '+ Tilføj ark')}</button>
+            </div>
+
+            {activeLayout && (
+              <div className="layer-card">
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6, flexWrap: 'wrap', marginBottom: 6 }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 6, flex: '1 1 200px', minWidth: 0 }}>
+                    <input
+                      type="text"
+                      aria-label={t('Sheet name', 'Arkets navn')}
+                      style={{ flex: '1 1 120px', minWidth: 0, fontWeight: 600 }}
+                      value={renameDraft}
+                      onChange={(e) => setRenameDraft(e.target.value)}
+                      onBlur={commitLayoutRename}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter') {
+                          e.preventDefault();
+                          commitLayoutRename();
+                          e.currentTarget.blur();
+                        }
+                      }}
+                    />
+                    <span style={{ fontSize: 11, color: 'var(--text-dim)', whiteSpace: 'nowrap' }}>
+                      {activeLayout.paperSize} · {activeLayout.orientation === 'landscape' ? t('landscape', 'liggende') : t('portrait', 'stående')}
+                    </span>
+                  </div>
+                  <div style={{ display: 'flex', gap: 4, flexShrink: 0, flexWrap: 'wrap' }}>
+                    {doc.layouts.length > 1 && (
+                      <button
+                        type="button"
+                        className={`mini-btn ${confirmDeleteId === activeLayout.id ? 'danger' : ''}`}
+                        style={{ flex: '0 0 auto' }}
+                        data-testid="sheets-delete-sheet"
+                        onClick={deleteActiveLayout}
+                        title={t('Ctrl+Z restores a deleted sheet', 'Ctrl+Z gendanner et slettet ark')}
+                      >
+                        {confirmDeleteId === activeLayout.id ? t('Click again to delete', 'Klik igen for at slette') : t('Delete sheet…', 'Slet ark…')}
+                      </button>
+                    )}
+                    {vpCount(activeLayout) > 0 && (
+                      <button type="button" className="mini-btn" style={{ flex: '0 0 auto' }} onClick={autoArrange} title={t('Resize all viewports to fill the drawing area', 'Tilpas alle viewports, så de fylder tegningsfeltet')}>
+                        {t('Auto-arrange', 'Fordel automatisk')}
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      className="btn-primary"
+                      style={{ flex: '0 0 auto' }}
+                      data-testid="sheets-place-viewport"
+                      onClick={startViewportPlacement}
+                      title={t('Close this window and click two corners on the sheet (MVIEW)', 'Luk vinduet og klik to hjørner på arket (MVIEW)')}
+                    >
+                      {t('Place viewport on sheet →', 'Placér viewport på arket →')}
+                    </button>
+                  </div>
+                </div>
+                {vpCount(activeLayout) === 0 ? (
+                  <p className="prop-hint">
+                    {t(
+                      'This sheet shows the whole model automatically (no viewport yet). Click "Place viewport on sheet" and click two corners on the paper to show a part of the model at a fixed scale.',
+                      'Arket viser hele modellen automatisk (ingen viewport endnu). Klik "Placér viewport på arket" og klik to hjørner på papiret for at vise et udsnit i fast målestok.',
+                    )}
+                  </p>
+                ) : (
+                  (activeLayout.viewports ?? []).map((vp, idx) => {
+                    const scaleOptions = VIEWPORT_SCALE_PRESETS.includes(vp.scale)
+                      ? VIEWPORT_SCALE_PRESETS
+                      : [...VIEWPORT_SCALE_PRESETS, vp.scale].sort((a, b) => a - b);
+                    const detailsOpen = Boolean(openDetails[vp.id]);
+                    return (
+                      <div key={vp.id} style={{ borderTop: '1px solid var(--border)', paddingTop: 6, marginTop: 6, fontSize: 11 }}>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                          <strong>{t('Viewport', 'Viewport')} {idx + 1}</strong>
+                          <label style={{ display: 'inline-flex', flexDirection: 'row', alignItems: 'center', gap: 3 }}>
+                            {t('Scale', 'Målestok')}
+                            <select
+                              value={vp.scale}
+                              onChange={(e) => updateViewport(vp.id, (v) => ({ ...v, scale: Number(e.target.value) }))}
+                              title={t('Fit = zoom automatically so the whole model fits', 'Tilpas = zoom automatisk, så hele modellen er med')}
+                            >
+                              {scaleOptions.map((sc) => <option key={sc} value={sc}>{scaleText(sc)}</option>)}
+                            </select>
+                          </label>
+                          <label style={{ display: 'inline-flex', flexDirection: 'row', alignItems: 'center', gap: 3 }} title={t('Locked viewports keep their scale and position', 'Låste viewports beholder målestok og placering')}>
+                            <input type="checkbox" checked={vp.locked} onChange={(e) => updateViewport(vp.id, (v) => ({ ...v, locked: e.target.checked }))} />
+                            {t('Lock', 'Lås')}
+                          </label>
+                          <button
+                            type="button"
+                            className="mini-btn"
+                            style={{ flex: '0 0 auto' }}
+                            aria-expanded={detailsOpen}
+                            onClick={() => setOpenDetails((p) => ({ ...p, [vp.id]: !detailsOpen }))}
+                          >
+                            {detailsOpen ? t('Hide position', 'Skjul placering') : t('Position & size…', 'Placering og størrelse…')}
+                          </button>
+                          <button
+                            type="button"
+                            className="mini-btn"
+                            style={{ flex: '0 0 auto', marginLeft: 'auto' }}
+                            onClick={() => updateLayout(activeLayout.id, (l) => ({ ...l, viewports: (l.viewports ?? []).filter((v) => v.id !== vp.id) }))}
+                          >
+                            {t('Remove', 'Fjern')}
+                          </button>
+                        </div>
+                        {detailsOpen && (
+                          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: 6, marginTop: 6 }}>
+                            {([
+                              ['x', t('Left edge X (mm)', 'Venstre kant X (mm)'), vp.x, -5000, 5000],
+                              ['y', t('Bottom edge Y (mm)', 'Nederste kant Y (mm)'), vp.y, -5000, 5000],
+                              ['width', t('Width (mm)', 'Bredde (mm)'), vp.width, 5, 5000],
+                              ['height', t('Height (mm)', 'Højde (mm)'), vp.height, 5, 5000],
+                            ] as const).map(([key, label, val, mn, mx]) => (
+                              <label key={key}>
+                                {label}
+                                <DecimalInput value={val} min={mn} max={mx} step={1} onChange={(n) => updateViewport(vp.id, (v) => ({ ...v, [key]: n }))} />
+                              </label>
+                            ))}
+                            <label title={t('The model point shown in the middle of this viewport', 'Det punkt i modellen, der vises midt i viewporten')}>
+                              {t('Model centre X', 'Modellens midte X')}
+                              <DecimalInput value={vp.camera.x} min={-1e9} max={1e9} step={10} onChange={(n) => updateViewport(vp.id, (v) => ({ ...v, camera: { ...v.camera, x: n } }))} />
+                            </label>
+                            <label title={t('The model point shown in the middle of this viewport', 'Det punkt i modellen, der vises midt i viewporten')}>
+                              {t('Model centre Y', 'Modellens midte Y')}
+                              <DecimalInput value={vp.camera.y} min={-1e9} max={1e9} step={10} onChange={(n) => updateViewport(vp.id, (v) => ({ ...v, camera: { ...v.camera, y: n } }))} />
+                            </label>
+                          </div>
+                        )}
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 4, marginTop: 6, flexWrap: 'wrap' }}>
+                          <span style={{ fontSize: 10, color: 'var(--text-dim)' }}>{t('Hide layers in this viewport only (VP Freeze):', 'Skjul lag kun i denne viewport (VP Freeze):')}</span>
+                          {doc.layers.map((l) => {
+                            const frozen = isLayerHiddenInViewport(vp, l.name);
+                            return (
+                              <button
+                                key={l.name}
+                                type="button"
+                                aria-pressed={frozen}
+                                className={`mini-btn ${frozen ? 'accent' : ''}`}
+                                style={{ flex: '0 0 auto', fontSize: 9.5, height: 18, padding: '0 5px' }}
+                                onClick={() =>
+                                  updateViewport(vp.id, (v) => setLayerHiddenInViewport(v, l.name, !frozen))
+                                }
+                              >
+                                {frozen ? '⊘ ' : ''}{l.name}
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    );
+                  })
+                )}
+              </div>
+            )}
+          </>
+        )}
+
+        {section === 'page' && activeLayout && offPaper.length > 0 && (
+          <div role="status" data-testid="sheets-off-paper" style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap', marginBottom: 8, color: 'var(--warning, #b45309)' }}>
+            {offPaperFree > 0 && (
+              <>
+                <span>
+                  {t(
+                    `${offPaperFree} viewport(s) now reach outside the paper and would be cut off when plotted.`,
+                    `${offPaperFree} viewport(s) går nu ud over papiret og bliver skåret af ved plot.`,
+                  )}
+                </span>
+                <button type="button" className="mini-btn" style={{ flex: '0 0 auto' }} onClick={autoArrange}>
+                  {t('Auto-arrange to fit', 'Auto-arrangér, så de passer')}
+                </button>
+              </>
+            )}
+            {offPaperLocked > 0 && (
+              <span>
+                {t(
+                  `${offPaperLocked} locked viewport(s) reach outside the paper — untick Lock under Sheets & viewports to arrange them.`,
+                  `${offPaperLocked} låst(e) viewport(s) går ud over papiret — fjern fluebenet Lås under Ark og viewports for at arrangere dem.`,
+                )}
+              </span>
+            )}
+          </div>
+        )}
+        {arrangeMsg && (section === 'page' || section === 'sheets') && (
+          <p className="prop-hint" role="status" data-testid="sheets-arrange-msg" style={{ margin: '0 0 8px' }}>{arrangeMsg}</p>
+        )}
+        {section === 'page' && activeLayout && (
+          <div className="grid-2" data-testid="sheets-page-setup">
+            <label>
+              {t('Paper size', 'Papirformat')}
+              <select value={activeLayout.paperSize} onChange={(e) => updateLayout(activeLayout.id, (l) => ({ ...l, paperSize: e.target.value as PaperSizeName }))}>
+                {(Object.keys(PAPER_SIZES_MM) as PaperSizeName[]).map((s) => <option key={s} value={s}>{s}</option>)}
+              </select>
+            </label>
+            <label>
+              {t('Orientation', 'Retning')}
+              <select value={activeLayout.orientation} onChange={(e) => updateLayout(activeLayout.id, (l) => ({ ...l, orientation: e.target.value as 'landscape' | 'portrait' }))}>
+                <option value="landscape">{t('Landscape', 'Liggende')}</option>
+                <option value="portrait">{t('Portrait', 'Stående')}</option>
+              </select>
+            </label>
+            <label title={t('Used when the sheet has no viewports', 'Bruges, når arket ikke har viewports')}>
+              {t('Plot scale (sheet without viewports)', 'Plotmålestok (ark uden viewports)')}
+              <select value={activeLayout.scale} onChange={(e) => updateLayout(activeLayout.id, (l) => ({ ...l, scale: Number(e.target.value) }))}>
+                {(VIEWPORT_SCALE_PRESETS.includes(activeLayout.scale) ? VIEWPORT_SCALE_PRESETS : [...VIEWPORT_SCALE_PRESETS, activeLayout.scale]).map((sc) => (
+                  <option key={sc} value={sc}>{scaleText(sc)}</option>
+                ))}
+              </select>
+            </label>
+            <label className="check-inline">
+              <input type="checkbox" checked={activeLayout.showTitleBlock} onChange={(e) => updateLayout(activeLayout.id, (l) => ({ ...l, showTitleBlock: e.target.checked }))} />
+              {t('Title block', 'Tegningshoved')}
+            </label>
+            <label className="check-inline">
+              <input type="checkbox" checked={activeLayout.monochrome} onChange={(e) => updateLayout(activeLayout.id, (l) => ({ ...l, monochrome: e.target.checked }))} />
+              {t('Black & white', 'Sort/hvid')}
+            </label>
+            <span />
+            <label>
+              {t('Title', 'Titel')}
+              <CommitTextInput
+                key={`title-${activeLayout.id}`}
+                placeholder={resolveSheetTitle(activeLayout, doc.name)}
+                value={isPristineDefaultLayout(activeLayout) || activeLayout.title === 'UNTITLED DRAWING' ? '' : activeLayout.title}
+                onCommit={(v) => updateLayout(activeLayout.id, (l) => ({ ...l, title: v }))}
+              />
+            </label>
+            <label>
+              {t('Drawing no.', 'Tegningsnr.')}
+              <CommitTextInput key={`drawingNumber-${activeLayout.id}`} value={activeLayout.drawingNumber} onCommit={(v) => updateLayout(activeLayout.id, (l) => ({ ...l, drawingNumber: v }))} />
+            </label>
+            <label>
+              {t('Revision', 'Revision')}
+              <CommitTextInput key={`revision-${activeLayout.id}`} value={activeLayout.revision} onCommit={(v) => updateLayout(activeLayout.id, (l) => ({ ...l, revision: v }))} />
+            </label>
+            <label>
+              {t('Drawn by', 'Tegnet af')}
+              <CommitTextInput key={`author-${activeLayout.id}`} value={activeLayout.author} onCommit={(v) => updateLayout(activeLayout.id, (l) => ({ ...l, author: v }))} />
+            </label>
+            <p className="prop-hint span-2" style={{ margin: 0 }}>
+              {t(
+                'Printer and margins are chosen when you print the PDF. Pen colours and line thickness on paper are set in Plot Styles.',
+                'Printer og margener vælges, når du udskriver PDF\'en. Pennefarver og stregtykkelse på papir sættes i Plot-stile.',
+              )}{' '}
+              {onRunCommand && (
+                <button type="button" className="mini-btn" onClick={() => { onClose(); onRunCommand('PLOTSTYLE'); }}>
+                  {t('Plot Styles (pen table) →', 'Plot-stile (pennetabel) →')}
+                </button>
+              )}
+            </p>
+          </div>
+        )}
+
+        {section === 'publish' && (
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }} data-testid="sheets-publish">
+            <div>
+              <strong style={{ fontSize: 12 }}>{t('Sheets to include', 'Ark, der kommer med')}</strong>
+              {publishDoc.layouts.map((l) => (
+                <label key={l.id} className="check-inline" style={{ display: 'flex' }}>
+                  <input
+                    type="checkbox"
+                    checked={publishIds.has(l.id)}
+                    onChange={(e) => {
+                      userTouchedRef.current.add(l.id);
+                      setPublishIds((prev) => {
+                        const next = new Set(prev);
+                        if (e.target.checked) next.add(l.id);
+                        else next.delete(l.id);
+                        return next;
+                      });
+                    }}
+                  />
+                  {l.name} ({l.paperSize})
+                  {isPristineDefaultLayout(l) && (
+                    <span style={{ color: 'var(--text-dim)', marginLeft: 4 }}>{t('— automatic Desk2D sheet', '— automatisk Desk2D-ark')}</span>
+                  )}
+                </label>
+              ))}
+            </div>
+            <label>
+              {t('File name', 'Filnavn')}
+              <span style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
+                <input type="text" style={{ flex: 1 }} value={publishName} onChange={(e) => setPublishName(e.target.value)} data-testid="sheets-publish-name" />
+                .pdf
+              </span>
+            </label>
+            <label className="check-inline">
+              <input type="checkbox" checked={publishLayers} onChange={(e) => setPublishLayers(e.target.checked)} />
+              {t('PDF layers — CAD layers can be switched on/off in the PDF reader', 'PDF-lag — CAD-lag kan slås til/fra i PDF-læseren')}
+            </label>
+            {publishResult && <p className="prop-hint" role="status" style={{ color: 'var(--green)', margin: 0 }}>{publishResult}</p>}
+            {onRunCommand && (
+              <p className="prop-hint" style={{ margin: 0 }}>
+                {t('Several drawings in one PDF?', 'Flere tegninger i én PDF?')}{' '}
+                <button type="button" className="mini-btn" onClick={() => { onClose(); onRunCommand('SHEETSET'); }}>
+                  {t('Sheet Set →', 'Tegningssæt →')}
+                </button>
+              </p>
+            )}
+          </div>
+        )}
+      </div>
+      <div className="modal-footer">
+        {section === 'publish' && (
+          <button type="button" className="btn-primary" data-testid="sheets-publish-btn" disabled={publishIds.size === 0} onClick={publish}>
+            {t(`Publish ${publishIds.size} sheet${publishIds.size === 1 ? '' : 's'} to PDF`, `Publicér ${publishIds.size} ark til PDF`)}
+          </button>
+        )}
+        <button type="button" className="btn-secondary" onClick={onClose}>{t('Close', 'Luk')}</button>
+      </div>
+    </>
+  );
+};

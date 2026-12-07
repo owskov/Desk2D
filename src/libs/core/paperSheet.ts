@@ -1,0 +1,378 @@
+/**
+ * Paper Space sheet helpers shared by the canvas (MVIEW mouse placement), the Layouts dialog
+ * and the sheet/publish exporters. Pure functions only (no DOM, no React).
+ */
+import { createId } from './entityOps';
+import type { Point2D } from '@geom/index';
+import {
+  type CadDocument,
+  type LayoutConfig,
+  PAPER_SIZES_MM,
+  type PaperViewport,
+} from './types';
+
+/** Pan/zoom of the on-screen sheet preview (mirrors `PaperViewTransform` in the renderer). */
+export interface PaperSheetView {
+  panX: number;
+  panY: number;
+  zoom: number;
+}
+
+export interface PaperSheetTransform {
+  /** Sheet width/height in mm (orientation applied). */
+  pw: number;
+  ph: number;
+  /** Screen pixels per sheet millimetre. */
+  pxPerMm: number;
+  /** Screen position of the sheet's top-left corner. */
+  sx: number;
+  sy: number;
+}
+
+/** Layout constants shared with `renderPaperSpaceLayout` so hit-testing matches the drawn sheet 1:1. */
+export const PAPER_SHEET_TOP_PAD = 54;
+export const PAPER_SHEET_SIDE_PAD = 36;
+export const PAPER_SHEET_BOTTOM_PAD = 24;
+/** Default sheet margin (mm) used by the paper renderer & PDF title block. */
+export const PAPER_SHEET_MARGIN_MM = 10;
+
+export function paperSheetSizeMm(layout: Pick<LayoutConfig, 'paperSize' | 'orientation'>): { pw: number; ph: number } {
+  const base = PAPER_SIZES_MM[layout.paperSize] ?? PAPER_SIZES_MM.A3;
+  const long = Math.max(base.width, base.height);
+  const short = Math.min(base.width, base.height);
+  return layout.orientation === 'landscape' ? { pw: long, ph: short } : { pw: short, ph: long };
+}
+
+export function computePaperSheetTransform(
+  width: number,
+  height: number,
+  layout: Pick<LayoutConfig, 'paperSize' | 'orientation'>,
+  view?: PaperSheetView,
+): PaperSheetTransform {
+  const { pw, ph } = paperSheetSizeMm(layout);
+  const basePxPerMm = Math.min(
+    (width - PAPER_SHEET_SIDE_PAD * 2) / pw,
+    (height - PAPER_SHEET_TOP_PAD - PAPER_SHEET_BOTTOM_PAD) / ph,
+  );
+  const pxPerMm = Math.max(0.2, basePxPerMm * (view?.zoom ?? 1));
+  const sheetW = pw * pxPerMm;
+  const sheetH = ph * pxPerMm;
+  const sx = (width - sheetW) * 0.5 + (view?.panX ?? 0);
+  const sy = PAPER_SHEET_TOP_PAD + (height - PAPER_SHEET_TOP_PAD - PAPER_SHEET_BOTTOM_PAD - sheetH) * 0.5 + (view?.panY ?? 0);
+  return { pw, ph, pxPerMm, sx, sy };
+}
+
+/** Screen pixel → sheet millimetres (origin bottom-left of the paper, +Y up). */
+export function screenToPaperMm(screen: Point2D, t: PaperSheetTransform): Point2D {
+  return {
+    x: (screen.x - t.sx) / t.pxPerMm,
+    y: t.ph - (screen.y - t.sy) / t.pxPerMm,
+  };
+}
+
+/** Sheet millimetres → screen pixel. */
+export function paperMmToScreen(mm: Point2D, t: PaperSheetTransform): Point2D {
+  return {
+    x: t.sx + mm.x * t.pxPerMm,
+    y: t.sy + (t.ph - mm.y) * t.pxPerMm,
+  };
+}
+
+export interface PaperSnapResult {
+  point: Point2D;
+  kind: 'corner' | 'edge' | 'grid' | 'none';
+}
+
+/**
+ * Paper-space OSNAP for viewport placement: snaps to sheet corners, the printable margin,
+ * the title-block top edge and existing viewport corners/edges, then falls back to a 1 mm grid.
+ */
+export function snapPaperPoint(
+  raw: Point2D,
+  layout: Pick<LayoutConfig, 'paperSize' | 'orientation' | 'viewports' | 'showTitleBlock'>,
+  tolMm = 3,
+): PaperSnapResult {
+  const { pw, ph } = paperSheetSizeMm(layout);
+  const m = PAPER_SHEET_MARGIN_MM;
+  const xs = [0, m, pw - m, pw];
+  const ys = [0, m, ph - m, ph];
+  if (layout.showTitleBlock) ys.push(m + 22);
+  for (const vp of layout.viewports ?? []) {
+    xs.push(vp.x, vp.x + vp.width);
+    ys.push(vp.y, vp.y + vp.height);
+  }
+  const nearest = (v: number, list: number[]): number | null => {
+    let best: number | null = null;
+    let bestD = tolMm;
+    for (const c of list) {
+      const d = Math.abs(c - v);
+      if (d <= bestD) {
+        bestD = d;
+        best = c;
+      }
+    }
+    return best;
+  };
+  const sxv = nearest(raw.x, xs);
+  const syv = nearest(raw.y, ys);
+  if (sxv !== null && syv !== null) return { point: { x: sxv, y: syv }, kind: 'corner' };
+  if (sxv !== null || syv !== null) {
+    return {
+      point: { x: sxv ?? Math.round(raw.x), y: syv ?? Math.round(raw.y) },
+      kind: 'edge',
+    };
+  }
+  return { point: { x: Math.round(raw.x), y: Math.round(raw.y) }, kind: 'grid' };
+}
+
+/** A rectangle on the sheet in mm (from the bottom-left corner). */
+export type PaperRect = { x: number; y: number; width: number; height: number };
+/** Clamp an arbitrary two-corner rectangle onto the sheet; returns null when it is too small (< 5 mm). */
+export function normalizePaperRect(
+  a: Point2D,
+  b: Point2D,
+  layout: Pick<LayoutConfig, 'paperSize' | 'orientation'>,
+): { x: number; y: number; width: number; height: number } | null {
+  const { pw, ph } = paperSheetSizeMm(layout);
+  const x1 = Math.max(0, Math.min(pw, Math.min(a.x, b.x)));
+  const x2 = Math.max(0, Math.min(pw, Math.max(a.x, b.x)));
+  const y1 = Math.max(0, Math.min(ph, Math.min(a.y, b.y)));
+  const y2 = Math.max(0, Math.min(ph, Math.max(a.y, b.y)));
+  const width = Math.round((x2 - x1) * 10) / 10;
+  const height = Math.round((y2 - y1) * 10) / 10;
+  if (width < 5 || height < 5) return null;
+  return { x: Math.round(x1 * 10) / 10, y: Math.round(y1 * 10) / 10, width, height };
+}
+
+/** Build a new MVIEW viewport for a picked sheet rectangle, centred on the current model view. */
+export function createViewportFromRect(
+  rect: { x: number; y: number; width: number; height: number },
+  doc: Pick<CadDocument, 'camera'>,
+  scale: number,
+): PaperViewport {
+  return {
+    id: createId('vp'),
+    x: rect.x,
+    y: rect.y,
+    width: rect.width,
+    height: rect.height,
+    camera: { ...doc.camera },
+    scale: Number.isFinite(scale) && scale >= 0 ? scale : 0,
+    locked: false,
+    frozenLayers: [],
+  };
+}
+
+/**
+ * Drawing area of a sheet (inside the margin and above the title block) in sheet mm.
+ */
+export function paperDrawingArea(
+  layout: Pick<LayoutConfig, 'paperSize' | 'orientation' | 'showTitleBlock'>,
+): { x: number; y: number; width: number; height: number } {
+  const { pw, ph } = paperSheetSizeMm(layout);
+  const m = PAPER_SHEET_MARGIN_MM;
+  const tb = layout.showTitleBlock ? 22 : 0;
+  return { x: m + 2, y: m + tb + 2, width: pw - 2 * m - 4, height: ph - 2 * m - tb - 4 };
+}
+
+/**
+ * Re-tile `count` viewports so they fill the WHOLE drawing area (1 = full sheet, 2 = side by side,
+ * 3–4 = 2×2, 5–6 = 3×2 …). Fixes the old fixed 2×2 grid that left the lower half of the sheet empty.
+ */
+export function autoTileViewportRects(
+  layout: Pick<LayoutConfig, 'paperSize' | 'orientation' | 'showTitleBlock'>,
+  count: number,
+  gapMm = 6,
+): Array<{ x: number; y: number; width: number; height: number }> {
+  return tileRect(paperDrawingArea(layout), count, gapMm);
+}
+
+/** Tile `count` cells over `area` (1 = full, 2 = side by side, then a near-square grid). */
+export function tileRect(area: PaperRect, count: number, gapMm = 6): PaperRect[] {
+  if (count <= 0) return [];
+  const cols = count === 1 ? 1 : count === 2 ? 2 : Math.ceil(Math.sqrt(count));
+  const rows = Math.ceil(count / cols);
+  const cellW = (area.width - gapMm * (cols - 1)) / cols;
+  const cellH = (area.height - gapMm * (rows - 1)) / rows;
+  const out: Array<{ x: number; y: number; width: number; height: number }> = [];
+  for (let i = 0; i < count; i++) {
+    const col = i % cols;
+    const row = Math.floor(i / cols); // row 0 = top
+    out.push({
+      x: Math.round((area.x + col * (cellW + gapMm)) * 10) / 10,
+      y: Math.round((area.y + (rows - 1 - row) * (cellH + gapMm)) * 10) / 10,
+      width: Math.round(cellW * 10) / 10,
+      height: Math.round(cellH * 10) / 10,
+    });
+  }
+  return out;
+}
+
+export const DEFAULT_LAYOUT_TITLE = 'UNTITLED DRAWING';
+const DEFAULT_LAYOUT_NAME_RE = /^layout\s*\d+(\s*\([^)]*\))?$/i;
+
+/** True when the layout name is one of Desk2D's auto names ("Layout 1 (A3)", "Layout2" …). */
+export function isDefaultLayoutName(name: string): boolean {
+  return DEFAULT_LAYOUT_NAME_RE.test(name.trim());
+}
+
+/**
+ * True for an untouched auto-created sheet (Desk2D adds "Layout 1 (A3)" + "Layout 2 (A4)" to every
+ * new or imported drawing): default name & title, no viewports and nothing drawn on the paper.
+ */
+export function isPristineDefaultLayout(layout: LayoutConfig): boolean {
+  // Page Setup edits (paper size/orientation/scale/drawing no./revision/author/title block) make it "yours".
+  const sizeInName = layout.name.match(/\(([^)]+)\)/)?.[1];
+  return (
+    isDefaultLayoutName(layout.name) &&
+    (!layout.title || layout.title === DEFAULT_LAYOUT_TITLE) &&
+    (layout.viewports?.length ?? 0) === 0 &&
+    (layout.paperEntities?.length ?? 0) === 0 &&
+    (!sizeInName || sizeInName === layout.paperSize) &&
+    layout.orientation === 'landscape' &&
+    (layout.scale ?? 0) === 0 &&
+    layout.showTitleBlock !== false &&
+    (!layout.drawingNumber || layout.drawingNumber === defaultDrawingNumber(layout.id)) &&
+    (!layout.revision || layout.revision === 'A') &&
+    (!layout.author || layout.author === 'Desk2D User') &&
+    !layout.plotStyleName &&
+    // Desk2D's own defaults: "Layout 1" colour, "Layout 2" black & white.
+    (layout.id === 'layout-2' ? layout.monochrome !== false : layout.id === 'layout-1' ? !layout.monochrome : true)
+  );
+}
+
+/** The drawing number Desk2D gives its own auto-created sheets (a renumbered sheet is the user's). */
+function defaultDrawingNumber(layoutId: string): string | null {
+  return layoutId === 'layout-1' ? 'DWG-001' : layoutId === 'layout-2' ? 'DWG-002' : null;
+}
+
+/** Viewports whose frame reaches outside the paper (e.g. after switching to portrait or a smaller size). */
+export function viewportsOffPaper(layout: LayoutConfig): PaperViewport[] {
+  const { pw, ph } = paperSheetSizeMm(layout);
+  const eps = 0.01;
+  return (layout.viewports ?? []).filter((v) => v.x < -eps || v.y < -eps || v.x + v.width > pw + eps || v.y + v.height > ph + eps);
+}
+
+/** Strip a known CAD extension from a file or drawing name. */
+export function drawingBaseName(name: string): string {
+  return name.replace(/\.(dwg|dxf|f2d|dwt|f2dt|json)$/i, '').trim() || 'Drawing';
+}
+
+/**
+ * Human sheet title for title blocks & sheet lists: an explicit title wins, then a user-given
+ * sheet name, then the drawing name (never the placeholder "UNTITLED DRAWING").
+ */
+export function resolveSheetTitle(layout: LayoutConfig, drawingName: string): string {
+  if (layout.title && layout.title !== DEFAULT_LAYOUT_TITLE) return layout.title;
+  if (layout.name && !isDefaultLayoutName(layout.name)) return layout.name;
+  return drawingBaseName(drawingName);
+}
+
+/**
+ * Layouts that should be published by default: every sheet the user created or edited. When ALL
+ * sheets are untouched auto-sheets, only the first is kept (one page showing the model).
+ */
+export function defaultPublishLayouts(layouts: readonly LayoutConfig[]): LayoutConfig[] {
+  const edited = layouts.filter((l) => !isPristineDefaultLayout(l));
+  if (edited.length > 0) return edited;
+  return layouts.length > 0 ? [layouts[0]] : [];
+}
+
+/**
+ * One "hidden in this viewport" state for VPLAYER and the VP Freeze panel: a layer is hidden when it is
+ * VP-frozen or its viewport override says `visible: false`.
+ */
+export function isLayerHiddenInViewport(vp: PaperViewport, layerName: string): boolean {
+  const key = layerName.toLowerCase();
+  if ((vp.frozenLayers ?? []).some((n) => n.toLowerCase() === key)) return true;
+  const ov = Object.entries(vp.layerOverrides ?? {}).find(([n]) => n.toLowerCase() === key)?.[1];
+  return ov?.visible === false;
+}
+
+/**
+ * Hide/show a layer in one viewport. Hiding uses VP Freeze (`frozenLayers`, honoured by the canvas and the
+ * PDF); showing clears the freeze AND any `visible: false` override while keeping colour overrides.
+ */
+export function setLayerHiddenInViewport(vp: PaperViewport, layerName: string, hidden: boolean): PaperViewport {
+  const key = layerName.toLowerCase();
+  const frozen = (vp.frozenLayers ?? []).filter((n) => n.toLowerCase() !== key);
+  let layerOverrides = vp.layerOverrides;
+  if (layerOverrides) {
+    const next: NonNullable<PaperViewport['layerOverrides']> = Object.assign(Object.create(null), layerOverrides);
+    for (const n of Object.keys(next)) {
+      if (n.toLowerCase() !== key) continue;
+      const { visible: _visible, ...rest } = next[n];
+      if (Object.keys(rest).length === 0) delete next[n];
+      else next[n] = rest;
+    }
+    layerOverrides = next;
+  }
+  return { ...vp, frozenLayers: hidden ? [...frozen, layerName] : frozen, ...(layerOverrides ? { layerOverrides } : {}) };
+}
+
+/**
+ * Auto-arrange: tile the UNLOCKED viewports over the drawing area without covering locked ones (which
+ * stay put) and move/scale each viewport's clip polygon together with its frame.
+ */
+export function arrangeViewports(layout: LayoutConfig, gapMm = 6): PaperViewport[] | null {
+  const all = layout.viewports ?? [];
+  const locked = all.filter((v) => v.locked);
+  const free = all.filter((v) => !v.locked);
+  const overlaps = (a: PaperRect, b: PaperRect) => a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height;
+  // Try grids with more and more cells until every unlocked viewport gets a cell that is clear of all
+  // locked frames. Locked viewports never move and are never covered; null = no room (caller explains).
+  let rects: PaperRect[] | null = null;
+  for (let cells = free.length; cells <= Math.max(free.length, 1) + locked.length * 4 + 4; cells++) {
+    const clear = autoTileViewportRects(layout, cells, gapMm).filter((r) => !locked.some((l) => overlaps(r, l)));
+    if (clear.length >= free.length) {
+      rects = clear.slice(0, free.length);
+      break;
+    }
+  }
+  if (!rects && locked.length > 0) {
+    // Fallback: the largest clear strip beside/above/below a locked frame (e.g. both sides of a
+    // full-height locked viewport in the middle of the sheet).
+    const area = paperDrawingArea(layout);
+    const candidates: PaperRect[] = [];
+    for (const l of locked) {
+      candidates.push(
+        { x: area.x, y: area.y, width: l.x - gapMm - area.x, height: area.height },
+        { x: l.x + l.width + gapMm, y: area.y, width: area.x + area.width - (l.x + l.width + gapMm), height: area.height },
+        { x: area.x, y: area.y, width: area.width, height: l.y - gapMm - area.y },
+        { x: area.x, y: l.y + l.height + gapMm, width: area.width, height: area.y + area.height - (l.y + l.height + gapMm) },
+      );
+    }
+    const usable = candidates
+      .filter((c) => c.width >= 20 && c.height >= 20 && !locked.some((l) => overlaps(c, l)))
+      .sort((a, b) => b.width * b.height - a.width * a.height);
+    // In each strip try the normal grid, then one column (stacked), then one row.
+    const strip = (r: PaperRect, n: number, vertical: boolean): PaperRect[] => {
+      const along = vertical ? r.height : r.width;
+      const size = (along - gapMm * (n - 1)) / n;
+      return Array.from({ length: n }, (_, i) =>
+        vertical
+          ? { x: r.x, y: r.y + i * (size + gapMm), width: r.width, height: size }
+          : { x: r.x + i * (size + gapMm), y: r.y, width: size, height: r.height },
+      );
+    };
+    search: for (const region of usable) {
+      for (const cells of [tileRect(region, free.length, gapMm), strip(region, free.length, true), strip(region, free.length, false)]) {
+        if (cells.every((c) => c.width >= 15 && c.height >= 15)) {
+          rects = cells;
+          break search;
+        }
+      }
+    }
+  }
+  if (!rects) return null;
+  let k = 0;
+  return all.map((v) => {
+    if (v.locked) return v;
+    const r = rects![k++];
+    if (!r) return v;
+    const sx = v.width > 0 ? r.width / v.width : 1;
+    const sy = v.height > 0 ? r.height / v.height : 1;
+    const clipPolygon = v.clipPolygon?.map((p) => ({ x: r.x + (p.x - v.x) * sx, y: r.y + (p.y - v.y) * sy }));
+    return { ...v, ...r, ...(clipPolygon ? { clipPolygon } : {}) };
+  });
+}

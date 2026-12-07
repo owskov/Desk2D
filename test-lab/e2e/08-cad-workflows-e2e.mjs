@@ -1292,14 +1292,14 @@ export async function runCadWorkflowsSuite({
         const blocksBeforePaper = Object.keys(docBeforeLayout.blocks).length;
         const entsBeforePaper = docBeforeLayout.entities.length;
 
-        // Exercise real LAYOUT workflow: open Layouts & MVIEW from Ribbon Output, create a new sheet & rename it!
+        // Exercise real LAYOUT workflow: open Sheets from Ribbon Output › Sheets & Publish, create a new sheet & rename it!
         await clickRibbonTab(page, 'Output');
-        await clickRibbonTool(page, /^Layouts & MVIEW$/i);
-        await page.waitForSelector('.modal-card button.btn-primary', { timeout: 4000 });
-        await page.locator('.modal-card input[type="text"]').first().fill('Shop Sheet A3');
-        await page.locator('.modal-card button.btn-primary', { hasText: /\+ Add Layout/i }).click();
+        await clickRibbonTool(page, /^Sheets$/i);
+        await page.waitForSelector('[data-testid="sheets-section-sheets"]', { timeout: 4000 });
+        await page.locator('.modal-card input[aria-label="New sheet name"]').fill('Shop Sheet A3');
+        await page.locator('.modal-card button', { hasText: /\+ Add sheet/i }).click();
         await waitRaf(page);
-        const renameInput = page.locator('.modal-card input[aria-label="Layout name"]');
+        const renameInput = page.locator('.modal-card input[aria-label="Sheet name"]');
         await renameInput.fill('Shop Sheet A3 Rev B');
         await renameInput.press('Enter');
         await waitRaf(page);
