@@ -17,6 +17,8 @@ export interface FillAreaResult {
   /** Closed source entity per loop (null when the loop was traced from loose segments). */
   associativeIds: (string | null)[];
   usedGapBridge: boolean;
+  /** The area is (a piece of) a region, which is never a live boundary source. */
+  fromRegion?: boolean;
 }
 
 export interface FillAreaMiss {
@@ -35,21 +37,36 @@ export function pointInLoops(p: Point2D, loops: readonly (readonly Point2D[])[])
 
 /** Match each detected loop back to the closed source entity it came from (associativity). */
 export function matchLoopsToSources(doc: CadDocument, loops: readonly Point2D[][]): (string | null)[] {
-  const closedSources: { id: string; loop: Point2D[] }[] = [];
+  // Area and box once per source (not once per loop × source): a plate with 900 holes matched in
+  // ~0.7 s before, now in a few ms.
+  const closedSources: { id: string; loop: Point2D[]; area: number; box: ReturnType<typeof loopBox> }[] = [];
   for (const e of doc.entities) {
     if (!isEntityVisible(e, doc) || e.type === 'hatch' || e.type === 'gradient') continue;
     const loop = extractClosedLoop(e);
-    if (loop && loop.length >= 3) closedSources.push({ id: e.id, loop });
+    if (loop && loop.length >= 3) closedSources.push({ id: e.id, loop, area: Math.abs(polygonArea(loop)), box: loopBox(loop) });
   }
+  // Each loop takes the closest-area source whose every vertex coincides with one of the loop's vertices
+  // (tolerance relative to the loop size, capped at 0.25 drawing units, so concentric outlines a few
+  // millimetres apart — or 9 mm apart in a drawing in metres — are never confused). A source links to
+  // at most one loop; ambiguous loops stay unlinked rather than being snapped to the wrong outline.
+  const used = new Set<string>();
   return loops.map((l) => {
     const lArea = Math.abs(polygonArea(l));
-    const match = closedSources.find((src) => {
-      const sArea = Math.abs(polygonArea(src.loop));
-      if (Math.abs(sArea - lArea) > Math.max(1e-2, lArea * 0.02)) return false;
+    const lb = loopBox(l);
+    const tol = Math.min(0.25, Math.max(1e-9, Math.hypot(lb.x1 - lb.x0, lb.y1 - lb.y0) * 1e-4));
+    let best: { id: string; diff: number } | null = null;
+    for (const src of closedSources) {
+      if (used.has(src.id)) continue;
+      const diff = Math.abs(src.area - lArea);
+      if (diff > Math.max(1e-2 * tol, lArea * 0.02)) continue;
+      const b = src.box;
+      if (Math.abs(b.x0 - lb.x0) > tol || Math.abs(b.y0 - lb.y0) > tol || Math.abs(b.x1 - lb.x1) > tol || Math.abs(b.y1 - lb.y1) > tol) continue;
       // All source vertices must lie on this loop (never confuse an outer boundary with an island).
-      return src.loop.every((p) => l.some((q) => dist(p, q) < 0.25));
-    });
-    return match ? match.id : null;
+      if (!src.loop.every((p) => l.some((q) => dist(p, q) < tol))) continue;
+      if (!best || diff < best.diff) best = { id: src.id, diff };
+    }
+    if (best) used.add(best.id);
+    return best ? best.id : null;
   });
 }
 
@@ -61,6 +78,8 @@ function isSuperHatchItem(e: CadEntity, doc: CadDocument): boolean {
 }
 
 const boundaryViewCache = new WeakMap<CadDocument, CadDocument>();
+/** SuperHatch-free entity list per entity list (pan/zoom makes a new doc but keeps its entities). */
+const boundaryEntitiesCache = new WeakMap<readonly CadEntity[], { groups: CadDocument['groups']; entities: CadEntity[] }>();
 /**
  * The drawing as seen by boundary detection: SuperHatch items are left out, so hundreds of tiles never
  * act as boundaries (or slow the trace down). Cached per document version.
@@ -69,8 +88,14 @@ function boundaryView(doc: CadDocument): CadDocument {
   const hit = boundaryViewCache.get(doc);
   if (hit) return hit;
   let view = doc;
-  if (doc.groups && doc.entities.some((e) => isSuperHatchItem(e, doc))) {
-    view = { ...doc, entities: doc.entities.filter((e) => !isSuperHatchItem(e, doc)) };
+  if (doc.groups) {
+    let ents = boundaryEntitiesCache.get(doc.entities);
+    if (!ents || ents.groups !== doc.groups) {
+      const has = doc.entities.some((e) => isSuperHatchItem(e, doc));
+      ents = { groups: doc.groups, entities: has ? doc.entities.filter((e) => !isSuperHatchItem(e, doc)) : (doc.entities as CadEntity[]) };
+      boundaryEntitiesCache.set(doc.entities, ents);
+    }
+    if (ents.entities !== doc.entities) view = { ...doc, entities: ents.entities };
   }
   boundaryViewCache.set(doc, view);
   return view;
@@ -154,6 +179,7 @@ export function detectFillArea(doc: CadDocument, pt: Point2D): FillAreaResult | 
     loops,
     associativeIds: traced ? matchLoopsToSources(view, loops) : loops.map(() => null),
     usedGapBridge: traced && detected.usedGapBridge,
+    fromRegion: !traced,
   };
 }
 
@@ -191,10 +217,12 @@ function loopBox(l: readonly Point2D[]) {
 function sameLoop(a: readonly Point2D[], b: readonly Point2D[]): boolean {
   const aa = Math.abs(polygonArea(a));
   const ab = Math.abs(polygonArea(b));
-  if (Math.abs(aa - ab) > Math.max(1e-6, aa * 0.01)) return false;
+  if (Math.abs(aa - ab) > Math.max(1e-6, aa * 0.005)) return false;
   const ba = loopBox(a);
   const bb = loopBox(b);
-  const tol = Math.max(1e-6, Math.hypot(ba.x1 - ba.x0, ba.y1 - ba.y0) * 0.005);
+  // Copies of one outline (a region over its kept original) match within 0.05 % of their size; a real
+  // island 2 mm inside a 1 m cutout (0.14 %) stays a separate contour.
+  const tol = Math.max(1e-6, Math.hypot(ba.x1 - ba.x0, ba.y1 - ba.y0) * 5e-4);
   if (!(Math.abs(ba.x0 - bb.x0) <= tol && Math.abs(ba.y0 - bb.y0) <= tol && Math.abs(ba.x1 - bb.x1) <= tol && Math.abs(ba.y1 - bb.y1) <= tol)) {
     return false;
   }
@@ -291,7 +319,27 @@ export function groupSelectedFillAreas(ents: readonly CadEntity[]): Point2D[][][
     if ((parent as FillComponent).holes.some((h) => sameLoop(h, c.outer))) return;
     target.push(c.outer);
   });
-  return [...areas.values()].map(normalizeFillLoops);
+  // Selected shapes that overlap each other (not nested) are one area: join them, so the overlap is
+  // filled once (never twice by SuperHatch, never left empty by an even-odd gradient).
+  const list = [...areas.values()];
+  const boxes = list.map((a) => loopBox(a[0]));
+  const parent = list.map((_, i) => i);
+  const find = (i: number): number => (parent[i] === i ? i : (parent[i] = find(parent[i])));
+  for (let i = 0; i < list.length; i++) {
+    for (let j = i + 1; j < list.length; j++) {
+      const a = boxes[i];
+      const b = boxes[j];
+      if (a.x1 <= b.x0 || b.x1 <= a.x0 || a.y1 <= b.y0 || b.y1 <= a.y0) continue;
+      if (loopInside(list[j][0], list[i][0]) || loopInside(list[i][0], list[j][0])) continue; // nested: island areas
+      if (polygonBooleanArea(booleanLoops2D([list[i][0]], [list[j][0]], 'intersect')) > 1e-9) parent[find(j)] = find(i);
+    }
+  }
+  const joined = new Map<number, Point2D[][]>();
+  list.forEach((a, i) => {
+    const r = find(i);
+    joined.set(r, [...(joined.get(r) ?? []), ...a]);
+  });
+  return [...joined.values()].map(normalizeFillLoops);
 }
 
 /**
@@ -319,6 +367,8 @@ export function fillAreaOfShape(doc: CadDocument, shape: CadEntity, near?: Point
   const all = groupSelectedFillAreas([shape, ...inner]);
   const own2 = all.find((a) => sameLoop(a[0], outer));
   if (!own2) return null;
+  // Island mode "Outer" fills only the outer band (like a click inside); "Normal" refills islands in holes.
+  if ((doc.settings.hatchIslandMode ?? 'normal') === 'outer') return own2;
   const nested = all.filter((a) => a !== own2 && loopInside(a[0], outer));
   return nested.length ? normalizeFillLoops([...own2, ...nested.flat()]) : own2;
 }
@@ -330,42 +380,86 @@ export function countSelectedHoles(ents: readonly CadEntity[], areas: readonly P
     const loops = entityFillLoops(e);
     if (!loops) continue;
     // Any piece of the shape (a multi-piece region can have one piece inside another selected shape).
-    if (componentsOf(loops).some((c) => areas.some((a) => a.slice(1).some((h) => sameLoop(h, c.outer))))) n++;
+    // A hole of the area, or part of one (overlapping cutouts are merged into a single hole).
+    const inHole = (outer: Point2D[], h: Point2D[]) =>
+      sameLoop(h, outer) || polygonBooleanArea(booleanLoops2D([outer], [h], 'intersect')) >= 0.99 * Math.abs(polygonArea(outer));
+    // An island inside a hole is its own filled area, not a hole.
+    const isArea = (outer: Point2D[]) => areas.some((a) => sameLoop(a[0], outer));
+    if (componentsOf(loops).some((c) => !isArea(c.outer) && areas.some((a) => a.slice(1).some((h) => inHole(c.outer, h))))) n++;
   }
   return n;
 }
 
 /**
- * Clean up the loops of ONE fill area before filling: identical outlines count once (two copies of a
- * cutout would otherwise cancel each other in even-odd filling) and cutouts that overlap each other are
- * merged into one hole (otherwise their overlap would be filled again). Nested islands stay as they are.
+ * Clean up fill loops before an even-odd fill: identical outlines count once (two copies of a cutout
+ * would otherwise cancel each other), and loops at the same nesting depth that overlap are merged —
+ * overlapping cutouts into one hole, overlapping filled pieces into one piece (otherwise their overlap
+ * would flip to empty or be filled again). Nested islands stay as they are.
  * Returns the same array when nothing needed changing (callers cache by identity).
  */
 export function normalizeFillLoops(loops: Point2D[][]): Point2D[][] {
-  if (loops.length < 3) return loops;
-  const kept: Point2D[][] = [];
-  for (const l of loops) if (!kept.some((k) => sameLoop(k, l))) kept.push(l);
-  const depth = kept.map((l, i) => kept.filter((o, j) => j !== i && Math.abs(polygonArea(o)) > Math.abs(polygonArea(l)) && loopInside(l, o)).length);
-  const boxes = kept.map(loopBox);
-  const parent = kept.map((_, i) => i);
+  const n = loops.length;
+  if (n < 2) return loops;
+  // Area and box once per loop; every pair test below is box-prefiltered, so a plate with hundreds of
+  // separate holes stays near-linear (no pair of hole boxes overlaps → nothing else is computed).
+  const area = loops.map((l) => Math.abs(polygonArea(l)));
+  const box = loops.map(loopBox);
+  const order = loops.map((_, i) => i).sort((i, j) => box[i].x0 - box[j].x0);
+  const pairs: [number, number][] = [];
+  const active: number[] = [];
+  for (const i of order) {
+    let w = 0;
+    for (let k = 0; k < active.length; k++) {
+      const j = active[k];
+      if (box[j].x1 < box[i].x0) continue;
+      active[w++] = j;
+      if (box[j].y0 <= box[i].y1 && box[i].y0 <= box[j].y1) pairs.push([Math.min(i, j), Math.max(i, j)]);
+    }
+    active.length = w;
+    active.push(i);
+  }
+  const contains = (o: number, i: number) =>
+    box[o].x0 <= box[i].x0 && box[o].y0 <= box[i].y0 && box[o].x1 >= box[i].x1 && box[o].y1 >= box[i].y1;
+  // 1. Identical outlines count once.
+  const dropped = new Set<number>();
+  for (const [i, j] of pairs) {
+    if (dropped.has(i) || dropped.has(j)) continue;
+    if (Math.abs(area[i] - area[j]) <= Math.max(1e-6, area[i] * 0.01) && sameLoop(loops[i], loops[j])) dropped.add(j);
+  }
+  // 2. Partly overlapping cutouts at the same nesting depth merge into one hole.
+  const depthCache = new Map<number, number>();
+  const depth = (i: number): number => {
+    let d = depthCache.get(i);
+    if (d === undefined) {
+      d = 0;
+      for (let o = 0; o < n; o++) {
+        if (o !== i && !dropped.has(o) && area[o] > area[i] && contains(o, i) && loopInside(loops[i], loops[o])) d++;
+      }
+      depthCache.set(i, d);
+    }
+    return d;
+  };
+  const parent = loops.map((_, i) => i);
   const find = (i: number): number => (parent[i] === i ? i : (parent[i] = find(parent[i])));
   let merged = false;
-  for (let i = 0; i < kept.length; i++) {
-    for (let j = i + 1; j < kept.length; j++) {
-      if (depth[i] !== depth[j] || depth[i] === 0) continue;
-      const a = boxes[i];
-      const b = boxes[j];
-      if (a.x1 <= b.x0 || b.x1 <= a.x0 || a.y1 <= b.y0 || b.y1 <= a.y0) continue;
-      const overlap = polygonBooleanArea(booleanLoops2D([kept[i]], [kept[j]], 'intersect'));
-      if (overlap > 1e-9 * Math.max(1, Math.abs(polygonArea(kept[i])))) {
-        parent[find(j)] = find(i);
-        merged = true;
-      }
+  for (const [i, j] of pairs) {
+    if (dropped.has(i) || dropped.has(j)) continue;
+    // A loop whose box holds the other's box may simply contain it (outer ↔ hole, hole ↔ island).
+    const big = area[i] >= area[j] ? i : j;
+    const small = big === i ? j : i;
+    if (contains(big, small) && loopInside(loops[small], loops[big])) continue;
+    // Same nesting depth: overlapping holes merge into one hole, overlapping filled pieces into one piece.
+    if (depth(i) !== depth(j)) continue;
+    const overlap = polygonBooleanArea(booleanLoops2D([loops[i]], [loops[j]], 'intersect'));
+    if (overlap > 1e-9 * Math.max(1, Math.min(area[i], area[j]))) {
+      parent[find(j)] = find(i);
+      merged = true;
     }
   }
-  if (!merged) return kept.length === loops.length ? loops : kept;
+  if (!merged) return dropped.size === 0 ? loops : loops.filter((_, i) => !dropped.has(i));
   const groups = new Map<number, Point2D[][]>();
-  kept.forEach((l, i) => {
+  loops.forEach((l, i) => {
+    if (dropped.has(i)) return;
     const r = find(i);
     groups.set(r, [...(groups.get(r) ?? []), l]);
   });
@@ -380,7 +474,7 @@ export function normalizeFillLoops(loops: Point2D[][]): Point2D[][] {
     out.push(...acc);
   }
   // Keep the outer outline first.
-  out.sort((a, b) => Math.abs(polygonArea(b)) - Math.abs(polygonArea(a)));
+  out.sort((x, y) => Math.abs(polygonArea(y)) - Math.abs(polygonArea(x)));
   return out;
 }
 
@@ -400,8 +494,9 @@ interface HoverCache {
   slowEntities: readonly CadEntity[] | null;
   /** Entity list whose last detection was slow (the second slow one in a row switches hover off). */
   slowOnce: readonly CadEntity[] | null;
+  slowLayers: CadDocument['layers'] | null;
 }
-const hoverCache: HoverCache = { doc: null, loops: null, at: -Infinity, cost: 0, slowEntities: null, slowOnce: null };
+const hoverCache: HoverCache = { doc: null, loops: null, at: -Infinity, cost: 0, slowEntities: null, slowOnce: null, slowLayers: null };
 /** Above this many entities the hover outline is skipped (a click still detects the area). */
 export const FILL_HOVER_MAX_ENTITIES = 4000;
 const HOVER_THROTTLE_MS = 90;
@@ -420,7 +515,7 @@ export function hoverFillArea(doc: CadDocument, cursor: Point2D): Point2D[][] | 
   if (doc.entities.length > FILL_HOVER_MAX_ENTITIES) return null;
   // One detection took too long on this geometry (dense crossing lines): hover is switched off until the
   // drawing changes, so the mouse never freezes; a click still detects the area.
-  if (hoverCache.slowEntities === doc.entities) return null;
+  if (hoverCache.slowEntities === doc.entities && hoverCache.slowLayers === doc.layers) return null;
   // Dense crossing geometry: skip before tracing (cheap sweep, cached per drawing version).
   if (boundaryCrossingEstimate(boundaryView(doc)) > HOVER_MAX_CROSSINGS) return null;
   const now = typeof performance !== 'undefined' ? performance.now() : Date.now();
@@ -452,6 +547,7 @@ export function hoverFillArea(doc: CadDocument, cursor: Point2D): Point2D[][] | 
   if (hoverCache.cost > HOVER_GIVE_UP_MS) {
     if (hoverCache.slowOnce === doc.entities) {
       hoverCache.slowEntities = doc.entities;
+      hoverCache.slowLayers = doc.layers;
       hoverCache.loops = null;
     } else {
       hoverCache.slowOnce = doc.entities;
@@ -474,18 +570,30 @@ function sameLoops(a: readonly Point2D[][], b: readonly Point2D[][]): boolean {
   return true;
 }
 
-const crossingCache = new WeakMap<readonly CadEntity[], number>();
+const crossingCache = new WeakMap<readonly CadEntity[], { layers: CadDocument['layers']; pairs: number }>();
 /**
  * Rough cost of tracing: how many pairs of boundary candidates have overlapping bounding boxes (each pair
  * is a possible intersection the trace must resolve). Counting stops at `limit`; cached per entity list.
  */
 export function boundaryCrossingEstimate(doc: CadDocument, limit = HOVER_MAX_CROSSINGS + 1): number {
+  // Keyed by entity list AND layer table: hiding or thawing a dense layer changes the estimate.
   const hit = crossingCache.get(doc.entities);
-  if (hit !== undefined) return hit;
+  if (hit && hit.layers === doc.layers) return hit.pairs;
   const boxes: { x0: number; y0: number; x1: number; y1: number }[] = [];
   for (const e of doc.entities) {
     if (e.type === 'text' || e.type === 'mtext' || e.type === 'hatch' || e.type === 'gradient' || e.type === 'insert') continue;
     if (!isEntityVisible(e, doc)) continue;
+    if (e.type === 'polyline' && e.vertices.length > 2) {
+      // One box per segment: a single polyline zig-zagging across the drawing is many boundaries.
+      const vs = e.vertices;
+      const segs = e.closed ? vs.length : vs.length - 1;
+      for (let i = 0; i < segs; i++) {
+        const a = vs[i];
+        const c = vs[(i + 1) % vs.length];
+        boxes.push({ x0: Math.min(a.x, c.x), y0: Math.min(a.y, c.y), x1: Math.max(a.x, c.x), y1: Math.max(a.y, c.y) });
+      }
+      continue;
+    }
     const b = entityBBox(e, doc);
     if (!Number.isFinite(b.minX)) continue;
     boxes.push({ x0: b.minX, y0: b.minY, x1: b.maxX, y1: b.maxY });
@@ -504,7 +612,7 @@ export function boundaryCrossingEstimate(doc: CadDocument, limit = HOVER_MAX_CRO
     active.length = w;
     active.push(b);
   }
-  crossingCache.set(doc.entities, pairs);
+  crossingCache.set(doc.entities, { layers: doc.layers, pairs });
   return pairs;
 }
 
@@ -516,6 +624,7 @@ export function resetFillAreaHoverCache(): void {
   hoverCache.cost = 0;
   hoverCache.slowEntities = null;
   hoverCache.slowOnce = null;
+  hoverCache.slowLayers = null;
 }
 
 /** Layer for new fills: the current layer, but never layer 0 (fills then go to "HATCH"). */

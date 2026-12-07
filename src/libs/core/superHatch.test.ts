@@ -18,6 +18,7 @@ import {
   fillAreaOfShape,
   countSelectedHoles,
   normalizeFillLoops,
+  boundaryCrossingEstimate,
   fillTargetLayer,
   groupSelectedFillAreas,
   hoverFillArea,
@@ -327,15 +328,41 @@ describe('fill selected shapes = the dialog count', () => {
     expect(Math.abs(multi.stats.fillArea - (400 * 300 - Math.PI * 1600))).toBeLessThan(40); // circle is polygonised
   });
 
-  it('shapes side by side (or overlapping) are separate areas; the sum is reported', () => {
+  it('shapes side by side are separate areas; the sum is reported', () => {
     const a = { ...terrace, id: 'a', vertices: rectLoop(0, 0, 80, 80) } as CadEntity;
-    const b = { ...terrace, id: 'b', vertices: rectLoop(40, 40, 80, 80) } as CadEntity;
+    const b = { ...terrace, id: 'b', vertices: rectLoop(200, 0, 80, 80) } as CadEntity;
     const areas = groupSelectedFillAreas([a, b]);
     expect(areas).toHaveLength(2);
     const doc = docWithBlocks(tileBlock('T', 50, 50));
     const multi = computeSuperHatchAreas(doc, areas, { items: ['T'], ...cutOpts });
     expect(multi.inserts.length).toBeGreaterThanOrEqual(multi.stats.total);
     expect(multi.stats.total).toBe(8);
+  });
+
+  it('overlapping selected shapes are joined into one area: the overlap is tiled once, not twice', () => {
+    const a = { ...terrace, id: 'a', vertices: rectLoop(0, 0, 80, 80) } as CadEntity;
+    const b = { ...terrace, id: 'b', vertices: rectLoop(40, 40, 80, 80) } as CadEntity;
+    const areas = groupSelectedFillAreas([a, b]);
+    expect(areas).toHaveLength(1);
+    expect(polygonBooleanArea(areas[0])).toBeCloseTo(11200, 3);
+    const doc = docWithBlocks(tileBlock('T', 10, 10));
+    const res = computeSuperHatchAreas(doc, areas, { items: ['T'], ...cutOpts, spacingX: 0, spacingY: 0 });
+    const keys = res.inserts.map((e) => `${e.position.x.toFixed(3)},${e.position.y.toFixed(3)}`);
+    expect(new Set(keys).size).toBe(keys.length);
+    expect(res.stats.total).toBe(112);
+  });
+
+  it('core HATCH area detection on a plate with 900 holes stays fast', () => {
+    const d = createBlankDocument('p');
+    const ents: CadEntity[] = [{ ...makeBaseProps(d), type: 'polyline', closed: true, vertices: rectLoop(0, 0, 610, 610) } as CadEntity];
+    for (let i = 0; i < 30; i++) for (let j = 0; j < 30; j++) {
+      ents.push({ ...makeBaseProps(d), type: 'circle', center: { x: 15 + i * 20, y: 15 + j * 20 }, radius: 4 } as CadEntity);
+    }
+    const doc = { ...d, entities: ents };
+    const t = performance.now();
+    const res = detectFillArea(doc, { x: 2, y: 2 });
+    expect(res.loops).toHaveLength(901);
+    expect(performance.now() - t).toBeLessThan(400); // main needed ~700 ms here (source matching)
   });
 
   it('existing hatches in the selection are ignored', () => {
@@ -579,5 +606,46 @@ describe('council round 4 regressions', () => {
     expect(hoverFillArea(doc, { x: 15, y: 15 })).toBeNull();
     expect(performance.now() - t).toBeLessThan(40);
     expect(detectFillArea(doc, { x: 15, y: 15 }).loops).not.toBeNull();
+  });
+});
+
+describe('council round 5: hover estimate and hole count', () => {
+  it('a zig-zag grid drawn as two long polylines counts as dense (one box per segment)', () => {
+    const d = createBlankDocument('z');
+    const h: Point2D[] = [];
+    const v: Point2D[] = [];
+    for (let i = 0; i < 200; i++) {
+      h.push({ x: i % 2 ? 2000 : 0, y: i * 10 }, { x: i % 2 ? 0 : 2000, y: i * 10 });
+      v.push({ x: i * 10, y: i % 2 ? 2000 : 0 }, { x: i * 10, y: i % 2 ? 0 : 2000 });
+    }
+    const doc = {
+      ...d,
+      entities: [
+        { ...makeBaseProps(d), type: 'polyline', closed: false, vertices: h } as CadEntity,
+        { ...makeBaseProps(d), type: 'polyline', closed: false, vertices: v } as CadEntity,
+      ],
+    };
+    expect(boundaryCrossingEstimate(doc)).toBeGreaterThan(12000);
+  });
+
+  it('the estimate follows layer visibility (same entities, new layer table)', () => {
+    const d = createBlankDocument('l');
+    const ents: CadEntity[] = [];
+    for (let i = 0; i < 150; i++) {
+      ents.push({ ...makeBaseProps(d), layer: 'GRID', type: 'line', p1: { x: 0, y: i * 10 }, p2: { x: 1500, y: i * 10 } } as CadEntity);
+      ents.push({ ...makeBaseProps(d), layer: 'GRID', type: 'line', p1: { x: i * 10, y: 0 }, p2: { x: i * 10, y: 1500 } } as CadEntity);
+    }
+    const grid = { ...d.layers[0], name: 'GRID' };
+    const shown = { ...d, layers: [...d.layers, grid], entities: ents };
+    expect(boundaryCrossingEstimate(shown)).toBeGreaterThan(12000);
+    const hidden = { ...shown, layers: [...d.layers, { ...grid, visible: false }] };
+    expect(boundaryCrossingEstimate(hidden)).toBe(0);
+  });
+
+  it('two overlapping selected cutouts merged into one hole are both counted as holes', () => {
+    const d = createBlankDocument('h');
+    const poly = (vs: Point2D[]) => ({ ...makeBaseProps(d), type: 'polyline', closed: true, vertices: vs }) as CadEntity;
+    const ents = [poly(rectLoop(0, 0, 100, 100)), poly(rectLoop(10, 10, 40, 40)), poly(rectLoop(30, 10, 40, 40))];
+    expect(countSelectedHoles(ents, groupSelectedFillAreas(ents))).toBe(2);
   });
 });

@@ -28,12 +28,6 @@ function isZeroVec(v: Point2D): boolean {
 // ---------- BLEND ----------
 
 /**
- * Tangent-continuous cubic Bezier between two open curve ends (BLEND). `t1` / `t2` point OUT of
- * their curves at `p1` / `p2` (any length; a zero tangent falls back to the chord direction).
- * Handle lengths adapt to the turning angle, so a blend across a circular gap follows the circle.
- * Returns `segments + 1` points including both exact endpoints.
- */
-/**
  * The four cubic Bézier control points of the G1 blend between two curve ends (p1 leaving along t1,
  * p2 entered against t2). Null when the ends coincide.
  */
@@ -51,6 +45,12 @@ export function blendControlPoints(p1: Point2D, t1: Point2D, p2: Point2D, t2: Po
   return [clonePt(p1), add(p1, scale(u1, h)), add(p2, scale(u2, h)), clonePt(p2)];
 }
 
+/**
+ * Tangent-continuous cubic Bezier between two open curve ends (BLEND). `t1` / `t2` point OUT of
+ * their curves at `p1` / `p2` (any length; a zero tangent falls back to the chord direction).
+ * Handle lengths adapt to the turning angle, so a blend across a circular gap follows the circle.
+ * Returns `segments + 1` points including both exact endpoints.
+ */
 export function blendCurves(
   p1: Point2D,
   t1: Point2D,

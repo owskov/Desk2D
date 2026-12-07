@@ -40,6 +40,9 @@ import {
   superHatchWorkEstimate,
   detectFillArea,
   fillAreaOfShape,
+  groupSelectedFillAreas,
+  matchLoopsToSources,
+  normalizeFillLoops,
   ensureLayer,
   entityFillLoops,
   fillTargetLayer,
@@ -75,6 +78,7 @@ import {
   spaceDimensionsEvenly,
   syncBlockAttributes,
   transformEntityByMatrix,
+  sampleSplineEntity,
 } from '@core/index';
 import {
   analyzeParametricDof,
@@ -285,20 +289,31 @@ function getEndpointAndTangent(ent: CadEntity, nearPt: Point2D): { point: Point2
     return { point: ent.p2, tangent: unitDir(ent.p1, ent.p2) };
   }
   if (ent.type === 'polyline' && !ent.closed && ent.vertices.length >= 2) {
-    const v0 = ent.vertices[0];
-    const vN = ent.vertices[ent.vertices.length - 1];
+    // The real end direction, also for an arc segment (bulge = tan(θ/4)): the arc leaves its start along
+    // the chord turned by −θ/2 and arrives along the chord turned by +θ/2.
+    const vs = ent.vertices;
+    const turn = (v: Point2D, a: number) => ({ x: v.x * Math.cos(a) - v.y * Math.sin(a), y: v.x * Math.sin(a) + v.y * Math.cos(a) });
+    const v0 = vs[0];
+    const vN = vs[vs.length - 1];
     if (dist(nearPt, v0) <= dist(nearPt, vN)) {
-      return { point: { x: v0.x, y: v0.y }, tangent: unitDir(ent.vertices[1], v0) };
+      const th = 4 * Math.atan(v0.bulge ?? 0);
+      const travel = turn(unitDir(v0, vs[1]), -th / 2);
+      return { point: { x: v0.x, y: v0.y }, tangent: { x: -travel.x, y: -travel.y } };
     }
-    return { point: { x: vN.x, y: vN.y }, tangent: unitDir(ent.vertices[ent.vertices.length - 2], vN) };
+    const prev = vs[vs.length - 2];
+    const th = 4 * Math.atan(prev.bulge ?? 0);
+    return { point: { x: vN.x, y: vN.y }, tangent: turn(unitDir(prev, vN), th / 2) };
   }
   if (ent.type === 'spline' && !ent.closed && ent.points.length >= 2) {
+    // Direction of the drawn curve at its ends (fit-point splines bend away from the first chord).
+    const pts = sampleSplineEntity(ent, 64);
     const p0 = ent.points[0];
     const pN = ent.points[ent.points.length - 1];
-    if (dist(nearPt, p0) <= dist(nearPt, pN)) {
-      return { point: p0, tangent: unitDir(ent.points[1], p0) };
+    if (pts.length >= 2 && dist(nearPt, p0) <= dist(nearPt, pN)) {
+      return { point: p0, tangent: unitDir(pts[1], pts[0]) };
     }
-    return { point: pN, tangent: unitDir(ent.points[ent.points.length - 2], pN) };
+    if (pts.length >= 2) return { point: pN, tangent: unitDir(pts[pts.length - 2], pts[pts.length - 1]) };
+    return null;
   }
   if (ent.type === 'arc') {
     const pStart = {
@@ -309,15 +324,17 @@ function getEndpointAndTangent(ent: CadEntity, nearPt: Point2D): { point: Point2
       x: ent.center.x + ent.radius * Math.cos(ent.endAngle),
       y: ent.center.y + ent.radius * Math.sin(ent.endAngle),
     };
+    // A reversed (clockwise) arc runs the other way round: its outward end directions flip.
+    const k = ent.clockwise ? -1 : 1;
     if (dist(nearPt, pStart) <= dist(nearPt, pEnd)) {
       return {
         point: pStart,
-        tangent: { x: Math.sin(ent.startAngle), y: -Math.cos(ent.startAngle) },
+        tangent: { x: k * Math.sin(ent.startAngle), y: -k * Math.cos(ent.startAngle) },
       };
     }
     return {
       point: pEnd,
-      tangent: { x: -Math.sin(ent.endAngle), y: Math.cos(ent.endAngle) },
+      tangent: { x: -k * Math.sin(ent.endAngle), y: k * Math.cos(ent.endAngle) },
     };
   }
   return null;
@@ -894,8 +911,9 @@ export function refreshGradientState(state: ActiveCommandState, doc: CadDocument
 }
 
 /** Honest associativity note: only loops that came from one closed shape follow later edits. */
-function assocNote(ids: readonly (string | null)[]): string {
+function assocNote(ids: readonly (string | null)[], fromRegion = false): string {
   const linked = ids.filter((id) => !!id).length;
+  if (linked === 0 && fromRegion) return ' (regions are not linked: fill again after editing the region)';
   if (linked === 0) return ids.length ? ' (not linked: its boundary was traced from separate objects — click again after editing them)' : '';
   if (linked === ids.length) return ' (follows its boundary when the shape is edited)';
   return ` (only ${linked} of ${ids.length} boundary loops follow edits — the ones made of a single closed shape; loops traced from separate lines stay as they are)`;
@@ -923,6 +941,7 @@ function makeGradient(
   loops: Point2D[][],
   associativeIds: (string | null)[],
   style: GradientEntity['gradientStyle'],
+  fromRegion = false,
 ): CommandActionResult {
   const g = gradientSettings(doc);
   const target = fillTargetLayer(doc);
@@ -947,7 +966,7 @@ function makeGradient(
     },
     pushUndo: true,
     logs: [
-      `GRADIENT: Filled ${loops.length > 1 ? `an area with ${loops.length - 1} hole(s)` : 'the area'} with a ${style} gradient on layer ${target.layer}${assocNote(associativeIds)}.`,
+      `GRADIENT: Filled ${loops.length > 1 ? `an area with ${loops.length - 1} hole(s)` : 'the area'} with a ${style} gradient on layer ${target.layer}${assocNote(associativeIds, fromRegion)}.`,
     ],
   };
 }
@@ -1934,25 +1953,18 @@ export function tryStartV3Command(
 
     // --- MULTI-STEP INTERACTIVE CANVAS COMMANDS ---
     case 'GRADIENT': {
-      // Noun-first: fill the selected closed shapes at once (associative), like HATCH.
+      // Noun-first: fill the selected closed shapes at once, like HATCH. The same grouping as SuperHatch's
+      // "fill selected": a shape inside another becomes its hole, duplicate outlines (a region over its
+      // kept original) count once and overlapping cutouts merge — so the even-odd fill is never empty.
       const picked = doc.entities.filter(
-        (e) => selectedIds.has(e.id) && e.type !== 'gradient' && e.type !== 'hatch' && !isEntityLocked(e, doc),
+        (e) => selectedIds.has(e.id) && e.type !== 'gradient' && e.type !== 'hatch' && !isEntityLocked(e, doc) && entityToClosedLoops(e) !== null,
       );
-      const loops: Point2D[][] = [];
-      const assoc: string[] = [];
-      for (const e of picked) {
-        const l = entityToClosedLoops(e);
-        if (l && l.length === 1) {
-          loops.push(l[0]);
-          // Regions are not boundary sources for associative sync; only plain closed shapes are.
-          assoc.push(e.type === 'region' ? '' : e.id);
-        } else if (l) {
-          loops.push(...l);
-          for (let i = 0; i < l.length; i++) assoc.push(i === 0 && e.type !== 'region' ? e.id : '');
-        }
-      }
+      const loops = normalizeFillLoops(groupSelectedFillAreas(picked).flat());
       if (loops.length > 0) {
-        const res = makeGradient(doc, loops, assoc.map((id) => id || null), (doc.settings.gradientStyle ?? 'linear') as GradientEntity['gradientStyle']);
+        // Associative only where a loop is exactly one plain closed shape (regions are never sources).
+        const plain = { ...doc, entities: picked.filter((e) => e.type !== 'region') };
+        const assoc = matchLoopsToSources(plain, loops);
+        const res = makeGradient(doc, loops, assoc, (doc.settings.gradientStyle ?? 'linear') as GradientEntity['gradientStyle'], picked.every((e) => e.type === 'region'));
         return { ...res, nextState: null, selection: new Set() };
       }
       return { nextState: gradientState(doc, (doc.settings.gradientStyle ?? 'linear') as string) };
@@ -2097,7 +2109,7 @@ export function tryHandleV3CommandPoint(
       }
       // The shared Hatch & Gradient dialog may have changed the style while the command was running.
       const style = (doc.settings.gradientStyle ?? (state.mode as GradientEntity['gradientStyle'])) || 'linear';
-      const res = makeGradient(doc, area.loops, area.associativeIds, style);
+      const res = makeGradient(doc, area.loops, area.associativeIds, style, area.fromRegion);
       return { ...res, nextState: state };
     }
 

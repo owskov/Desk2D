@@ -428,7 +428,24 @@ export default {
         await page.keyboard.press('Escape');
         await undo();
         assert((await ents('gradient')).length === 0, 'One Ctrl+Z did not remove the noun-first gradient');
-        return 'outline + ghost before click; Radial; layer ≠ 0; follows MOVE (associative); outside click explained; noun-first associative; Ctrl+Z';
+        // Keep originals + select everything (region over its kept outlines) → the gradient is a real area,
+        // not an even-odd cancel-out.
+        await circle(150, 70, 20);
+        await ribbon('insert', 'SUBTRACT');
+        await chip(/Keep originals: Off/);
+        await clickW(300, 70);
+        await clickW(170, 70);
+        await enter();
+        assert((await ents('region')).length === 1 && (await ents('polyline')).length === 1, 'Keep-originals SUBTRACT did not keep the outlines');
+        await page.locator('[data-testid="cad-overlay-canvas"]').focus().catch(() => {});
+        await page.keyboard.press('Control+a');
+        await waitRaf(page);
+        assert((await summary()).selectionIds.length === 3, `Select all did not pick region + 2 outlines (${(await summary()).selectionIds.length})`);
+        await ribbon('insert', 'GRADIENT');
+        const all = await ents('gradient');
+        const expectedPool = 300 * 140 - Math.PI * 400;
+        assert(all.length === 1 && Math.abs(loopsArea(all[0].loops) - expectedPool) / expectedPool < 0.01, `Select-all GRADIENT area ${all[0] && loopsArea(all[0].loops)} ≠ ${expectedPool.toFixed(0)}`);
+        return 'outline + ghost before click; Radial; layer ≠ 0; follows MOVE (associative); outside click explained; noun-first associative; Ctrl+Z; keep-originals select-all gives the real area';
       });
 
       // 7. SUPERHATCH: terrace with a tree hole — verb-first SUBTRACT, library item with live material list,

@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from 'vitest';
-import { Point2D } from '@geom/index';
+import { Point2D, polygonBooleanArea } from '@geom/index';
 import {
   BlockDefinition,
   CadDocument,
@@ -22,6 +22,7 @@ import {
   startCommand,
 } from './commandRunner';
 import { createSuperHatchFillState, createSuperHatchItemPickState, refreshGradientState } from './v3Commands';
+import { syncAssociativeHatches } from '@parametric/index';
 
 const base = { layer: '0', color: 'BYLAYER', linetype: 'BYLAYER' as const, lineweight: -1, ltscale: 1 };
 
@@ -616,5 +617,90 @@ describe('council round 4: SUBTRACT keeps tiny holes', () => {
     expect(res.logs?.[0] ?? '').not.toMatch(/do not overlap/);
     const reg = apply(doc, res).entities.find((e) => e.type === 'region');
     expect(reg && reg.type === 'region' ? reg.loops.length : 0).toBe(2);
+  });
+});
+
+describe('council round 5: noun-first GRADIENT', () => {
+  it('Keep originals → select region + originals → GRADIENT fills a real area (duplicates count once)', () => {
+    let doc = gardenDoc();
+    doc = { ...doc, settings: { ...doc.settings, keepBooleanSources: true } };
+    doc = apply(doc, startCommand('SUBTRACT', doc, new Set(['terrace', 'tree'])));
+    const all = new Set(doc.entities.map((e) => e.id));
+    const res = startCommand('GRADIENT', doc, all);
+    const g = apply(doc, res).entities.find((e) => e.type === 'gradient');
+    expect(g && g.type === 'gradient' ? polygonBooleanArea(g.loops) : 0).toBeGreaterThan(110000);
+    expect(res.logs?.[0]).toMatch(/1 hole/);
+  });
+
+  it('two overlapping selected shapes give one gradient over their union', () => {
+    const doc: CadDocument = { ...gardenDoc(), entities: [rect('a', 0, 0, 100, 100), rect('b', 50, 50, 100, 100)] };
+    const g = apply(doc, startCommand('GRADIENT', doc, new Set(['a', 'b']))).entities.find((e) => e.type === 'gradient');
+    expect(g && g.type === 'gradient' ? polygonBooleanArea(g.loops) : 0).toBeCloseTo(17500, 3);
+  });
+
+  it('a gradient in a region says regions are not linked', () => {
+    let doc = gardenDoc();
+    doc = apply(doc, startCommand('SUBTRACT', doc, new Set(['terrace', 'tree'])));
+    const res = handleCommandPoint(startCommand('GRADIENT', doc, new Set()).nextState!, { x: 30, y: 30 }, doc, 3);
+    expect(res.logs?.join(' ')).toMatch(/regions are not linked/);
+  });
+});
+
+describe('council round 5: close contours, links, island modes, curved BLEND ends', () => {
+  it('core HATCH keeps a real island 2 mm inside a 1 m cutout (not merged as a duplicate)', () => {
+    const doc: CadDocument = {
+      ...gardenDoc(),
+      entities: [rect('plate', 0, 0, 2000, 2000), rect('cut', 500, 500, 1000, 1000), rect('island', 502, 502, 996, 996)],
+    };
+    const res = handleCommandPoint(startCommand('HATCH', doc, new Set()).nextState!, { x: 100, y: 100 }, doc, 3);
+    const h = apply(doc, res).entities.find((e) => e.type === 'hatch');
+    expect(h && h.type === 'hatch' ? h.loops.length : 0).toBe(3);
+    expect(h && h.type === 'hatch' ? polygonBooleanArea(h.loops) : 0).toBeCloseTo(4000000 - 1000000 + 996 * 996, 0);
+  });
+
+  it('a gradient in a narrow band between concentric circles (metres) keeps both loops after the link sync', () => {
+    const doc0 = createBlankDocument('m', 'm');
+    const doc: CadDocument = { ...doc0, currentLayer: '0', entities: [circle('out', 0, 0, 1), circle('in', 0, 0, 0.991)] };
+    const res = handleCommandPoint(startCommand('GRADIENT', doc, new Set()).nextState!, { x: 0.995, y: 0 }, doc, 0.001);
+    let after = apply(doc, res);
+    const g0 = after.entities.find((e) => e.type === 'gradient');
+    expect(g0 && g0.type === 'gradient' ? g0.associativeIds : null).not.toEqual(['out', 'out']);
+    after = syncAssociativeHatches(after);
+    const g = after.entities.find((e) => e.type === 'gradient');
+    const area = g && g.type === 'gradient' ? polygonBooleanArea(g.loops) : 0;
+    expect(area).toBeGreaterThan(Math.PI * (1 - 0.991 * 0.991) * 0.9);
+  });
+
+  for (const [mode, tiles] of [['normal', 68], ['outer', 64], ['ignore', 100]] as const) {
+    it(`SUPERHATCH edge click = inside click in island mode ${mode} (${tiles} tiles)`, () => {
+      const doc0 = gardenDoc();
+      const doc: CadDocument = {
+        ...doc0,
+        blocks: { T: tileBlock('T', 10, 10) },
+        settings: { ...doc0.settings, hatchIslandMode: mode },
+        entities: [rect('a', 0, 0, 100, 100), rect('b', 20, 20, 60, 60), rect('c', 40, 40, 20, 20)],
+      };
+      const st = createSuperHatchFillState(doc, { ...DEFAULT_SUPERHATCH_OPTIONS, items: ['T'], spacingX: 0, spacingY: 0 });
+      const count = (pt: Point2D) => apply(doc, handleCommandPoint(st, pt, doc, 3)).entities.filter((e) => e.type === 'insert').length;
+      expect(count({ x: 5, y: 5 })).toBe(tiles);
+      expect(count({ x: -0.5, y: 50 })).toBe(tiles);
+    });
+  }
+
+  it('BLEND leaves a bulged (arc) polyline end along the arc, not along the chord', () => {
+    const doc: CadDocument = {
+      ...gardenDoc(),
+      entities: [
+        // Semicircle from (0,0) to (100,0), CCW (below the chord): it arrives at (100,0) going straight up.
+        { ...base, id: 'semi', type: 'polyline', closed: false, vertices: [{ x: 0, y: 0, bulge: 1 }, { x: 100, y: 0 }] } as CadEntity,
+        { ...base, id: 'l', type: 'line', p1: { x: 200, y: 200 }, p2: { x: 300, y: 200 } } as CadEntity,
+      ],
+    };
+    let st = startCommand('BLEND', doc, new Set()).nextState!;
+    st = handleCommandPoint(st, { x: 100, y: 0.5 }, doc, 3).nextState!;
+    const sp = apply(doc, handleCommandPoint(st, { x: 201, y: 200 }, doc, 3)).entities.find((e) => e.type === 'spline') as SplineEntity;
+    const leg = { x: sp.points[1].x - sp.points[0].x, y: sp.points[1].y - sp.points[0].y };
+    expect(Math.abs(leg.x)).toBeLessThan(1e-6 * Math.hypot(leg.x, leg.y));
+    expect(leg.y).toBeGreaterThan(0);
   });
 });
