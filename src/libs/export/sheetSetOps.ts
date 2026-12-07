@@ -171,8 +171,8 @@ export function refreshSheetSetDocument(
 /**
  * Content fingerprint of a drawing: everything that can change the published sheets (layouts,
  * geometry, layers, blocks, pen tables, styles, settings …), normalised through the project reader.
- * Timestamps, the display name and view state (pan/zoom, active space/layer, UCS, tiled views — these
- * change just by opening or looking at the drawing) are ignored.
+ * Timestamps, the display name, view state (pan/zoom, active space/layer, UCS, tiled views — these
+ * change just by opening or looking at the drawing) and drafting aids / tool defaults are ignored.
  */
 function drawingContentKey(doc: CadDocument): string {
   const {
@@ -185,9 +185,12 @@ function drawingContentKey(doc: CadDocument): string {
     activeTraceId: _tr,
     tiledVports: _tv,
     ucs: _ucs,
+    settings,
     ...content
   } = deserializeProject(JSON.stringify(doc), doc.name);
-  return JSON.stringify(content);
+  // Of the settings, only those that change printed output count (not OSNAP/grid/ORTHO or tool defaults).
+  const printed = [settings.units, settings.precision, settings.ltscale, settings.pdmode, settings.pdsize, settings.showLineweights, settings.annotativeScale];
+  return JSON.stringify([content, printed]);
 }
 
 /**

@@ -44,6 +44,7 @@ import {
   deserializeTemplate,
 } from '@export/index';
 import { describeDwgVersion, exportDwgExchange, isModernDwgVersion } from '@export/dwgExchange';
+import { viewportFitBox } from '../libs/renderer/canvasRenderer';
 import { parseDecimalDraft } from '../components/DecimalInput';
 import { normalizeHexColor } from '../components/ColorHexInput';
 import { resolveSheetsSection } from '../components/SheetsDialog';
@@ -546,7 +547,28 @@ describe('Council R4 — Sheet Set load and rename', () => {
       currentLayer: live.layers[live.layers.length - 1].name,
     };
     expect(openDrawingMatch(parseSheetSet(saved), 'Plan.f2d', looked)).toBe('same');
+    // Drafting aids (F3/F7/F8) are not content either; a printed setting such as LTSCALE is.
+    const toggled: CadDocument = { ...looked, settings: { ...looked.settings, osnapEnabled: !looked.settings.osnapEnabled, gridVisible: !looked.settings.gridVisible, ortho: !looked.settings.ortho } };
+    expect(openDrawingMatch(parseSheetSet(saved), 'Plan.f2d', toggled)).toBe('same');
+    expect(openDrawingMatch(parseSheetSet(saved), 'Plan.f2d', { ...looked, settings: { ...looked.settings, ltscale: looked.settings.ltscale * 2 } })).toBe('differs');
     expect(attachOpenDrawing(parseSheetSet(saved), 'Plan.f2d', looked).sheets.every((s) => s.doc === looked)).toBe(true);
+  });
+
+  it('R10: a FIT viewport frames only what is visible in it, on screen as in the PDF', () => {
+    const d = createBlankDocument('Plan', 'mm');
+    const line = (id: string, layer: string, x1: number, x2: number) =>
+      ({ id, type: 'line', layer, color: 'BYLAYER', linetype: 'BYLAYER', lineweight: -1, p1: { x: x1, y: 0 }, p2: { x: x2, y: 10 } }) as never;
+    const doc: CadDocument = {
+      ...d,
+      layers: [...d.layers, { ...d.layers[0], name: 'FAR' }],
+      entities: [line('a', '0', 0, 100), line('b', 'FAR', 5000, 5100)],
+    };
+    const all = viewportFitBox(doc, []);
+    const hidden = viewportFitBox(doc, ['FAR']);
+    expect(all.size.width).toBeGreaterThan(5000);
+    expect(hidden.size.width).toBeCloseTo(100, 5);
+    expect(hidden.center.x).toBeCloseTo(50, 5);
+    expect(viewportFitBox(doc, ['far'])).toBe(hidden); // cached, case-insensitive
   });
 
   it('a loaded .f2dst without the open drawing is left as it is', () => {

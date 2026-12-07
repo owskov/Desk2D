@@ -2,9 +2,11 @@ import {
   angleBetweenPoints,
   bboxCenter,
   bboxSize,
+  bboxUnion,
   computeMLineOutlines,
   decomposePolyline,
   dist,
+  emptyBBox,
   generateCustomPatSegments,
   generateHatchSegments,
   isBBoxValid,
@@ -29,6 +31,7 @@ import {
   computeMLineOutlineSegments,
   documentBBox,
   DocumentSceneIndex,
+  entityBBox,
   EntityGrip,
   getAnnotativeScaleFactor,
   getCachedEllipsePoints,
@@ -2690,6 +2693,35 @@ function drawDynamicInputHud(
   ctx.restore();
 }
 
+
+/**
+ * Extents of the model geometry visible in one paper viewport (frozen layers excluded), matching the
+ * PDF plot's FIT rule. Cached per entity list + frozen set so the render loop does not re-measure.
+ */
+const viewportFitCache = new WeakMap<readonly CadEntity[], Map<string, { size: { width: number; height: number }; center: Point2D }>>();
+export function viewportFitBox(doc: CadDocument, frozenLayers: readonly string[]): { size: { width: number; height: number }; center: Point2D } {
+  const key = frozenLayers.map((n) => n.toLowerCase()).sort().join('|');
+  let perDoc = viewportFitCache.get(doc.entities);
+  if (!perDoc) {
+    perDoc = new Map();
+    viewportFitCache.set(doc.entities, perDoc);
+  }
+  const hit = perDoc.get(key);
+  if (hit) return hit;
+  const frozen = new Set(frozenLayers.map((n) => n.toLowerCase()));
+  let bb = emptyBBox();
+  for (const e of doc.entities) {
+    if (!isEntityVisible(e, doc) || frozen.has(e.layer.toLowerCase())) continue;
+    if (e.type === 'xline' || e.type === 'ray') continue;
+    const eb = entityBBox(e, doc);
+    if (isBBoxValid(eb)) bb = bboxUnion(bb, eb);
+  }
+  if (!isBBoxValid(bb)) bb = { minX: -50, minY: -50, maxX: 50, maxY: 50 };
+  const out = { size: bboxSize(bb), center: bboxCenter(bb) };
+  perDoc.set(key, out);
+  return out;
+}
+
 /**
  * Paper Space / Plot Layout WYSIWYG Preview Sheet!
  */
@@ -2773,6 +2805,8 @@ function renderPaperSpaceLayout(
               ? 1000
               : 1;
     for (const vp of layout.viewports) {
+      // FIT viewports frame what is visible in THIS viewport (same rule and factor as the PDF plot).
+      const fit = vp.scale > 0 ? null : viewportFitBox(doc, vp.frozenLayers);
       const vx = sx + vp.x * pxPerMm;
       const vy = sy + sheetH - (vp.y + vp.height) * pxPerMm;
       const vw = vp.width * pxPerMm;
@@ -2780,8 +2814,8 @@ function renderPaperSpaceLayout(
       const vpZoom =
         vp.scale > 0
           ? (unitToMm * pxPerMm) / vp.scale
-          : Math.min(vw / Math.max(1e-3, sz.width), vh / Math.max(1e-3, sz.height)) * 0.88;
-      const vpCenter = vp.scale > 0 ? { x: vp.camera.x, y: vp.camera.y } : ctr;
+          : Math.min(vw / Math.max(1e-3, fit!.size.width), vh / Math.max(1e-3, fit!.size.height)) * 0.9;
+      const vpCenter = vp.scale > 0 ? { x: vp.camera.x, y: vp.camera.y } : fit!.center;
       const vpToScreen = (p: Point2D) => ({
         x: vx + vw * 0.5 + (p.x - vpCenter.x) * vpZoom,
         y: vy + vh * 0.5 - (p.y - vpCenter.y) * vpZoom,
