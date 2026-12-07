@@ -372,6 +372,8 @@ export function EngraveDialog(props: EngraveDialogProps): React.ReactElement {
   const fileRowsRef = useRef(0);
   // Parsed batch files live in a module cache while the studio is mounted; drop them when it unmounts.
   useEffect(() => () => docCache.clear(), []);
+  /** "Save anyway without them" for every lossy file of this session (the batch-wide form of the row button). */
+  const [lossyOkAll, setLossyOkAll] = useState(false);
   const [lastFocusedTemplate, setLastFocusedTemplate] = useState<'template' | 'subTemplate'>('template');
 
   const setProfile = (patch: Partial<EngraveProfile>) => {
@@ -400,7 +402,7 @@ export function EngraveDialog(props: EngraveDialogProps): React.ReactElement {
       const st = item.result?.plan.status;
       // Only the file reader's own warnings mean lost objects (never the placement warnings).
       const lossy = item.source.kind === 'custom' ? null : lossyWarning(docCache.get(item.id)?.warnings ?? []);
-      if (lossy && item.result && !item.fields?.[LOSSY_OK_KEY]) return 'objects could not be read and would be missing — confirm in the details';
+      if (lossy && item.result && !item.fields?.[LOSSY_OK_KEY] && !lossyOkAll) return 'objects could not be read and would be missing — confirm in the details';
       if (!st || item.result?.plan.fits) return null;
       switch (st) {
         case 'no-contour':
@@ -635,6 +637,17 @@ export function EngraveDialog(props: EngraveDialogProps): React.ReactElement {
         <label title="Remove what is already on the engraving layer, so running twice does not double the text">
           <input type="checkbox" data-testid="eng-replace" checked={profile.replaceExisting} onChange={(e) => setProfile({ replaceExisting: e.target.checked })} /> Replace old engraving
         </label>
+        <label title="Layers (comma separated) whose closed shapes are only reference frames, never cut-outs — the text may sit inside them in every file">
+          Frame layers{' '}
+          <DraftInput
+            type="text"
+            className="eng-w-md"
+            data-testid="eng-frame-layers"
+            placeholder="none"
+            value={profile.frameLayers}
+            onCommit={(v) => setProfile({ frameLayers: v })}
+          />
+        </label>
       </div>
       <div className="eng-row">
         <label>
@@ -859,6 +872,7 @@ export function EngraveDialog(props: EngraveDialogProps): React.ReactElement {
                   Undo confirmation
                 </button>
               ) : p.conflictConfirmable ? (
+                <>
                 <button
                   type="button"
                   className="mini-btn"
@@ -868,6 +882,8 @@ export function EngraveDialog(props: EngraveDialogProps): React.ReactElement {
                 >
                   These are marks, not cuts — keep them and engrave
                 </button>
+                <span className="bfs-dim"> (this file only — every file's shapes are checked on their own)</span>
+                </>
               ) : (
                 <span>They include the part outline, a shape outside the part or a block — pick another engraving layer.</span>
               )}
@@ -879,15 +895,30 @@ export function EngraveDialog(props: EngraveDialogProps): React.ReactElement {
                 ? `The text only fits inside a large closed shape on layer ${p.frameLayer} (treated as a cut-out). `
                 : `✓ Closed shapes on layer ${item.fields?.[FRAME_OK_KEY]} treated as reference frames. `}
               {p.frameLayer ? (
-                <button
-                  type="button"
-                  className="mini-btn"
-                  data-testid="eng-frame-ok"
-                  title="Only if that shape is a drawing/reference frame — if it is a cut-out, the engraving would land on scrap."
-                  onClick={() => api.setFields({ [FRAME_OK_KEY]: p.frameLayer! })}
-                >
-                  Only a frame — engrave inside
-                </button>
+                <>
+                  <button
+                    type="button"
+                    className="mini-btn"
+                    data-testid="eng-frame-ok"
+                    title="Only if that shape is a drawing/reference frame — if it is a cut-out, the engraving would land on scrap."
+                    onClick={() => api.setFields({ [FRAME_OK_KEY]: p.frameLayer! })}
+                  >
+                    Only a frame — engrave inside
+                  </button>{' '}
+                  <button
+                    type="button"
+                    className="mini-btn"
+                    data-testid="eng-frame-ok-all"
+                    title="Adds the layer to “Frame layers” in the settings: its closed shapes are reference frames in every file"
+                    onClick={() => {
+                      const cur = profile.frameLayers.split(',').map((s) => s.trim()).filter(Boolean);
+                      setProfile({ frameLayers: [...cur, p.frameLayer!].join(', ') });
+                      props.onLog?.(`ENGRAVETEXT: Layer ${p.frameLayer} treated as reference frames in all files (Settings → Frame layers).`);
+                    }}
+                  >
+                    …in all files
+                  </button>
+                </>
               ) : (
                 <button type="button" className="mini-btn" data-testid="eng-frame-undo" onClick={() => api.setFields({ [FRAME_OK_KEY]: '' })}>
                   Undo confirmation
@@ -925,12 +956,23 @@ export function EngraveDialog(props: EngraveDialogProps): React.ReactElement {
           {lossy && (
             <div className="bfs-err-text eng-lossy" data-testid="eng-lossy">
               {lossy} — those objects cannot be written back and would be MISSING from the saved file.{' '}
-              {item.fields?.[LOSSY_OK_KEY] ? (
-                <span>Confirmed: saved without them.</span>
+              {item.fields?.[LOSSY_OK_KEY] || lossyOkAll ? (
+                <span>Confirmed: saved without them{lossyOkAll ? ' (all files)' : ''}.</span>
               ) : (
-                <button type="button" className="mini-btn" data-testid="eng-lossy-ok" onClick={() => api.setFields({ [LOSSY_OK_KEY]: '1' })}>
-                  Save anyway without them
-                </button>
+                <>
+                  <button type="button" className="mini-btn" data-testid="eng-lossy-ok" onClick={() => api.setFields({ [LOSSY_OK_KEY]: '1' })}>
+                    Save anyway without them
+                  </button>{' '}
+                  <button
+                    type="button"
+                    className="mini-btn"
+                    data-testid="eng-lossy-ok-all"
+                    title="Every file in this list whose objects could not all be read is saved without them"
+                    onClick={() => setLossyOkAll(true)}
+                  >
+                    …for all such files
+                  </button>
+                </>
               )}
             </div>
           )}

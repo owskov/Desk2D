@@ -8,7 +8,7 @@ const PEN = 3;
 const LAYER = 'GRAVUR';
 
 /** Minimal ASCII DXF (mm): a W×H plate drawn as 4 LINEs plus optional circular holes, on layer CUT. */
-function plateDxf(w, h, holes = []) {
+function plateDxf(w, h, holes = [], frame = null) {
   const p = [];
   const pair = (c, v) => p.push(String(c), String(v));
   pair(0, 'SECTION');
@@ -36,9 +36,28 @@ function plateDxf(w, h, holes = []) {
     pair(21, y2);
     pair(31, 0);
   }
+  if (frame) {
+    // A closed frame of four lines just inside the outline on its own layer (cut-out or reference frame?).
+    const f = [
+      [frame.inset, frame.inset],
+      [w - frame.inset, frame.inset],
+      [w - frame.inset, h - frame.inset],
+      [frame.inset, h - frame.inset],
+    ];
+    for (let i = 0; i < 4; i++) {
+      pair(0, 'LINE');
+      pair(8, frame.layer);
+      pair(10, f[i][0]);
+      pair(20, f[i][1]);
+      pair(30, 0);
+      pair(11, f[(i + 1) % 4][0]);
+      pair(21, f[(i + 1) % 4][1]);
+      pair(31, 0);
+    }
+  }
   for (const c of holes) {
     pair(0, 'CIRCLE');
-    pair(8, 'CUT');
+    pair(8, c.layer || 'CUT');
     pair(10, c.x);
     pair(20, c.y);
     pair(30, 0);
@@ -265,13 +284,16 @@ export default {
         const n = String(i).padStart(3, '0');
         files.push({ name: `PART-${n}_S235.dxf`, mimeType: 'application/dxf', buffer: Buffer.from(plateDxf(80 + (i % 7) * 10, 40 + (i % 3) * 10, [{ x: 20, y: 20, r: 6 }])) });
       }
+      // A frame just inside the outline (cut-out or reference frame?) and a marking dot on the engraving layer.
+      files.push({ name: 'A-FRAME_REF.dxf', mimeType: 'application/dxf', buffer: Buffer.from(plateDxf(120, 60, [{ x: 20, y: 30, r: 4 }], { inset: 2, layer: 'REF' })) });
+      files.push({ name: 'A-MARKDOT.dxf', mimeType: 'application/dxf', buffer: Buffer.from(plateDxf(120, 40, [{ x: 100, y: 30, r: 1.5, layer: LAYER }])) });
 
-      await recordStep('Engrave Name', 'Studio > + Add Files (102 DXF)', 'Batch list, fit/status columns', async () => {
+      await recordStep('Engrave Name', 'Studio > + Add Files (104 DXF)', 'Batch list, fit/status columns', async () => {
         await page.locator('[data-testid="bfs-file-input"]').setInputFiles(files);
         await page.waitForFunction((n) => document.querySelectorAll('[data-testid="bfs-row"]').length === n, files.length + 1, { timeout: 10000 });
         await waitIdle();
         const summary = await page.locator('[data-testid="bfs-summary"]').innerText();
-        assert(/103 file\(s\)/.test(summary), summary);
+        assert(new RegExp(`${files.length + 1} file\\(s\\)`).test(summary), summary);
         const tooBig = page.locator(`[data-testid="bfs-row"][data-file="PART-002_ALU.dxf"] [data-testid="eng-fit"]`);
         assert((await tooBig.getAttribute('data-fit')) === 'no-fit', 'tiny part must be flagged Too big');
         return `${files.length} files processed: ${summary}`;
@@ -373,6 +395,45 @@ export default {
         return `dragged (${fit}), rotated, typed X=40 (${typedFit}), Auto place restored the automatic spot`;
       });
 
+      await recordStep('Engrave Name', 'Details: "Only a frame" + "marks, not cuts" (+ Undo)', 'One-click remedies for blocked rows', async () => {
+        const frameRow = page.locator(`[data-testid="bfs-row"][data-file="A-FRAME_REF.dxf"]`);
+        await frameRow.click({ position: { x: 40, y: 8 } });
+        await waitIdle();
+        assert((await frameRow.locator('[data-testid="eng-fit"]').getAttribute('data-fit')) === 'no-fit', 'text only inside the frame → blocked first');
+        assert((await frameRow.locator('[data-testid="bfs-blocked"]').count()) === 1, 'frame row is marked as left out of Save');
+        await page.locator('[data-testid="eng-frame-ok"]').click();
+        await waitIdle();
+        await page.waitForTimeout(150);
+        const frameFit = await frameRow.locator('[data-testid="eng-fit"]').getAttribute('data-fit');
+        assert(frameFit === 'ok' || frameFit === 'scaled', `"Only a frame" must make the row fit, got ${frameFit}`);
+        assert((await frameRow.locator('[data-testid="bfs-blocked"]').count()) === 0, 'confirmed frame row is saved again');
+        await page.locator('[data-testid="eng-frame-undo"]').click();
+        await waitIdle();
+        await page.waitForTimeout(150);
+        assert((await frameRow.locator('[data-testid="eng-fit"]').getAttribute('data-fit')) === 'no-fit', 'Undo confirmation blocks the row again');
+        await page.locator('[data-testid="eng-frame-ok"]').click();
+        await waitIdle();
+
+        const markRow = page.locator(`[data-testid="bfs-row"][data-file="A-MARKDOT.dxf"]`);
+        await markRow.click({ position: { x: 40, y: 8 } });
+        await waitIdle();
+        assert((await markRow.locator('[data-testid="eng-fit"]').getAttribute('data-fit')) === 'layer-conflict', 'a dot on the engraving layer is a layer clash');
+        assert((await page.locator('[data-testid="eng-preview-before"] [data-testid="eng-preview-conflict"]').count()) === 1, 'the clashing dot is framed in Before');
+        const clashText = await page.locator('[data-testid="eng-marks"]').innerText();
+        await page.locator('[data-testid="eng-marks-ok"]').click();
+        await waitIdle();
+        await page.waitForTimeout(150);
+        const markFit = await markRow.locator('[data-testid="eng-fit"]').getAttribute('data-fit');
+        assert(markFit === 'ok' || markFit === 'scaled', `"marks, not cuts" must make the row fit, got ${markFit}`);
+        await page.locator('[data-testid="eng-marks-undo"]').click();
+        await waitIdle();
+        await page.waitForTimeout(150);
+        assert((await markRow.locator('[data-testid="eng-fit"]').getAttribute('data-fit')) === 'layer-conflict', 'Undo confirmation restores the block');
+        await page.locator('[data-testid="eng-marks-ok"]').click();
+        await waitIdle();
+        return `frame row blocked → "Only a frame" fits (${frameFit}), Undo blocks again; dot row clash ("${clashText.slice(0, 60)}…") → confirmed fits (${markFit}), Undo restores`;
+      });
+
       await recordStep('Engrave Name', 'Rules & Output: template {part:_:1} + token chip', 'Template re-processes all files', async () => {
         await page.locator('[data-testid="eng-template"]').fill('{part:_:1}');
         await page.locator('[data-testid="eng-template"]').press('Enter');
@@ -416,7 +477,7 @@ export default {
         const names = Object.keys(zip);
         const dxfNames = names.filter((n) => n.endsWith('.dxf'));
         assert(!dxfNames.includes('PART-002_ALU_engraved.dxf'), 'a part where the text does not fit must not be written');
-        assert(dxfNames.length === 101, `expected 101 engraved DXF (102 files − 1 too small), got ${dxfNames.length}`);
+        assert(dxfNames.length === 103, `expected 103 engraved DXF (104 files − 1 too small; frame + marks rows confirmed), got ${dxfNames.length}`);
         assert(names.includes('engrave-report.csv') && names.includes('engrave-report.json'), 'report missing');
         const csv = zip['engrave-report.csv'].toString('utf8');
         assert(/ORDER 4711/.test(csv) && /S235 4MM/.test(csv) && /rush order/.test(csv), 'report must contain the edited text, sub line and note');

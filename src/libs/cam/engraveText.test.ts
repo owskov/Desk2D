@@ -924,6 +924,10 @@ describe('engrave apply + DXF output', () => {
     expect(ok.fits).toBe(true);
     expect(ok.frameLayer).toBeUndefined();
     expect(ok.warnings.join(' ')).toMatch(/reference frame/);
+    // Batch-wide: the profile's frame layers confirm it for every file.
+    const all = planEngraving(doc, { fileName: 'AB.dxf', index: 1 }, P({ frameLayers: 'REF, cut_inner' }));
+    expect(all.fits).toBe(true);
+    expect(sanitizeEngraveProfile({ frameLayers: ' A ,, B/C ' }).frameLayers).toBe('A, B_C');
   });
 
   it('blocks when a block has a square hole of four lines on the engraving layer', () => {

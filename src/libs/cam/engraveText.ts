@@ -64,6 +64,11 @@ export interface EngraveProfile {
   output: EngraveOutputMode;
   /** Remove existing objects on the engraving layer before adding the new text (re-run safe). */
   replaceExisting: boolean;
+  /**
+   * Layers (comma separated) whose closed shapes are only reference frames, never cut-outs — the batch-wide form
+   * of a row's "Only a frame" confirmation. Empty = every such shape is a cut-out until a row confirms it.
+   */
+  frameLayers: string;
 }
 
 export const DEFAULT_ENGRAVE_PROFILE: Readonly<EngraveProfile> = Object.freeze({
@@ -82,6 +87,7 @@ export const DEFAULT_ENGRAVE_PROFILE: Readonly<EngraveProfile> = Object.freeze({
   subLineRatio: 0.7,
   output: 'text',
   replaceExisting: true,
+  frameLayers: '',
 });
 
 const FONTS: readonly StrokeFontFamily[] = ['simplex', 'romans', 'iso', 'gothic'];
@@ -115,6 +121,15 @@ export function sanitizeEngraveProfile(raw: unknown): EngraveProfile {
     subLineRatio: num(r.subLineRatio, d.subLineRatio, 0.2, 1.5),
     output: r.output === 'polylines' ? 'polylines' : 'text',
     replaceExisting: typeof r.replaceExisting === 'boolean' ? r.replaceExisting : d.replaceExisting,
+    frameLayers:
+      typeof r.frameLayers === 'string'
+        ? r.frameLayers
+            .split(',')
+            .map((s) => s.trim().replace(/[<>/\\":;?*|=`]/g, '_'))
+            .filter(Boolean)
+            .join(', ')
+            .slice(0, 300)
+        : d.frameLayers,
   };
 }
 
@@ -1612,12 +1627,16 @@ export function planEngraving(
     // Only with Replace off: with Replace on, the row's own earlier engraving is replaced like any old one.
     ownIds: !profile.replaceExisting && input.ownIds?.length ? new Set(input.ownIds) : undefined,
   });
-  // Confirmed reference frames on that layer are not cut-outs (still edges for the margin).
-  const frameOk = input.frameOk?.toUpperCase();
-  if (frameOk && region.ambiguous.some((a) => a.layer.toUpperCase() === frameOk)) {
-    const drop = new Set(region.ambiguous.filter((a) => a.layer.toUpperCase() === frameOk).map((a) => a.ring));
+  // Confirmed reference frames (this row, or the batch-wide frame layers) are not cut-outs (still edges for the margin).
+  const frameOk = new Set(
+    [input.frameOk ?? '', ...profile.frameLayers.split(',')].map((s) => s.trim().toUpperCase()).filter(Boolean),
+  );
+  const framed = region.ambiguous.filter((a) => frameOk.has(a.layer.toUpperCase()));
+  if (framed.length > 0) {
+    const drop = new Set(framed.map((a) => a.ring));
     region = { ...region, holes: region.holes.filter((h) => !drop.has(h)), ambiguous: region.ambiguous.filter((a) => !drop.has(a.ring)) };
-    warnings.push(`Closed shape(s) on layer "${input.frameOk}" confirmed as reference frame(s) — the text may sit inside them.`);
+    const names = [...new Set(framed.map((a) => a.layer))].join(', ');
+    warnings.push(`Closed shape(s) on layer ${names} treated as reference frame(s) (confirmed) — the text may sit inside them.`);
   }
   const prefH = mmToDocUnits(doc, profile.textHeightMm);
   const minH = Math.min(prefH, mmToDocUnits(doc, profile.minTextHeightMm));
@@ -1822,10 +1841,15 @@ export function planEngraving(
     // Never auto-saved: the row stays blocked until the user drags the text there (a manual spot) on purpose.
     const inner = autoSearch(withoutAmbiguous(region), h, layout);
     if (inner) {
-      const inFrame = region.ambiguous.find((a) => pointInRing(inner.cand.x, inner.cand.y, a.ring));
+      // The ring that actually holds the found spot (the smallest one when nested): that is the layer to confirm.
+      const holding = region.ambiguous.filter((a) => pointInRing(inner.cand.x, inner.cand.y, a.ring));
+      const inFrame = holding.reduce<(typeof holding)[number] | undefined>(
+        (acc, a) => (!acc || Math.abs(ringArea(a.ring)) < Math.abs(ringArea(acc.ring)) ? a : acc),
+        undefined,
+      );
       const fl = inFrame?.layer ?? region.ambiguous[0].layer;
       warnings.push(
-        `Text only fits inside a closed shape on layer "${fl}" that covers most of the part — it is treated as a cut-out. If it is only a reference frame, confirm “Only a frame — engrave inside” in the details.`,
+        `Text only fits inside a closed shape on layer "${fl}" (large, or around the part's holes) — it is treated as a cut-out. If it is only a reference frame, confirm “Only a frame — engrave inside” in the details.`,
       );
       return { ...finish('no-fit', inner.cand.x, inner.cand.y, inner.cand.rotDeg, inner.h, inner.layout, inner.cand.clearance), frameLayer: fl };
     }
