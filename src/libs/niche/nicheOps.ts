@@ -477,10 +477,13 @@ export function healSmartWallOpenings(
         changed = true;
         continue;
       }
-      if (Math.abs(span.center - op.offsetAlong) > 1e-4 || Math.abs(span.width - op.width) > 1e-4) {
-        outlines ??= computeMLineOutlines(e.points, e.width, e.justification, e.closed);
-        const clear = mlineClearRange(e, outlines, op.segmentIndex);
-        const eps = 1e-6 * Math.max(1, segLen);
+      outlines ??= computeMLineOutlines(e.points, e.width, e.justification, e.closed);
+      const clear = mlineClearRange(e, outlines, op.segmentIndex);
+      const eps = 1e-6 * Math.max(1, segLen);
+      const spanMoved = Math.abs(span.center - op.offsetAlong) > 1e-4 || Math.abs(span.width - op.width) > 1e-4;
+      // The wall itself changed (end/corner vertex dragged, wider wall): the hole must still fit its straight piece
+      const keptOutOfRange = clear !== null && (op.offsetAlong - op.width / 2 < clear.from - eps || op.offsetAlong + op.width / 2 > clear.to + eps);
+      if (spanMoved || keptOutOfRange) {
         if (clear && (span.center - span.width / 2 < clear.from - eps || span.center + span.width / 2 > clear.to + eps)) {
           const keptFits = op.offsetAlong - op.width / 2 >= clear.from - eps && op.offsetAlong + op.width / 2 <= clear.to + eps;
           const keptOnDoor = Math.abs(op.offsetAlong - span.center) < (op.width + span.width) / 2;
@@ -939,7 +942,13 @@ function roomDetectionDoc(doc: CadDocument): CadDocument {
   let changed = bridges.length > 0;
   const kept: CadEntity[] = [];
   let structureParts: Set<CadEntity> | null = null;
+  // electrical wires and their number labels are annotation, never room boundaries
+  const wireIds = doc.wireNets && doc.wireNets.length > 0 ? new Set(doc.wireNets.map((n) => n.entityId)) : null;
   for (const e of doc.entities) {
+    if (wireIds?.has(e.id)) {
+      changed = true;
+      continue;
+    }
     if (e.type === 'insert') {
       const role = roomBoundaryInsert(doc, e);
       if (role === 'ignore') {
@@ -981,7 +990,7 @@ function splitCrossedOutlines(entities: readonly CadEntity[], doc: CadDocument, 
     const p = entities[k];
     // a column's own outline (with its X lines) stays one closed loop, so it is still subtracted
     const parts =
-      p.type === 'polyline' && p.closed && !keep?.has(p) && p.vertices.length >= 3 && isEntityVisible(p, doc) && outlineIsCrossed(p.vertices, p, entities, doc)
+      p.type === 'polyline' && p.closed && !keep?.has(p) && p.vertices.length >= 3 && isEntityVisible(p, doc) && outlineIsCrossed(samplePolyline(p.vertices, true), p, entities, doc)
         ? explodeEntity(p, doc)
         : null;
     if (parts) {

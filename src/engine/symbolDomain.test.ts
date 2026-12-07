@@ -1194,6 +1194,31 @@ describe('Symbol library & smart domain tools', () => {
     expect(currentOpeningCenter(ins, doc)).toEqual({ x: 500, y: 0 });
   });
 
+  it('MLINE: dragging the corner/end vertex or widening the wall closes an opening that no longer fits', () => {
+    const doc = createBlankDocument('L', 'mm');
+    const w = { ...makeBaseProps(doc), id: createId(), type: 'mline', points: [{ x: 0, y: 0 }, { x: 5000, y: 0 }, { x: 5000, y: 4000 }], width: 150, justification: 'zero', closed: false, caps: true } as MLineEntity;
+    doc.entities.push(w);
+    const door = addInsert(doc, 'DOOR-SINGLE-90', 3550, 0, 10);
+    const cut = insertSmartWallOpening(doc, w.id, door.id).doc;
+    const withWall = (patch: Partial<MLineEntity>) => ({ ...cut, entities: cut.entities.map((e) => (e.id === w.id && e.type === 'mline' ? { ...e, ...patch } : e)) });
+    const shortened = healSmartWallOpenings(withWall({ points: [{ x: 0, y: 0 }, { x: 4200, y: 0 }, { x: 4200, y: 4000 }] }));
+    expect(shortened.closedBlocked).toBe(1);
+    expect((shortened.doc.entities.find((e) => e.id === w.id) as MLineEntity).openings ?? []).toHaveLength(0);
+    const widened = healSmartWallOpenings(withWall({ width: 1400 }));
+    expect(widened.closedBlocked).toBe(1);
+    // an unrelated change keeps it
+    expect(healSmartWallOpenings(cut).closedBlocked).toBe(0);
+  });
+
+  it('electrical wires never split or bound a room', () => {
+    let doc = createBlankDocument('Room', 'mm');
+    lineAt(doc, 0, 0, 4000, 0); lineAt(doc, 4000, 0, 4000, 3000); lineAt(doc, 4000, 3000, 0, 3000); lineAt(doc, 0, 3000, 0, 0);
+    const f1 = addInsert(doc, 'ELEC-FUSE', 500, 1500, 10);
+    const h1 = addInsert(doc, 'ELEC-LAMP-PILOT', 3500, 1500, 10);
+    doc = connectBlockPinsWithWire(doc, { insertId: f1.id, pinId: '1' }, { insertId: h1.id, pinId: 'X2' }).doc;
+    expect(createRoomAreaTag(doc, { x: 2000, y: 500 }).area).toBeCloseTo(12, 6);
+  });
+
   it('symbol search matches word starts and lists name/tag hits before description-only hits', () => {
     const ids = searchSymbolLibrary('door').map((s) => s.id);
     expect(ids).not.toContain('FURN-PLANT'); // "Indoor Plant"
