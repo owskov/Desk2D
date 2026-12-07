@@ -111,8 +111,17 @@ export default {
       await page.screenshot({ path: path.join(dir, `${viewport.width}-${command}.png`) });
     };
     const assertReadableOutput = async () => {
-      const height = await page.getByTestId('script-output').evaluate((node) => node.clientHeight);
-      assert(height >= 44, `Script output clips the status lines (${height}px)`);
+      const visible = await page.getByTestId('script-output').evaluate((node) => {
+        const output = node.getBoundingClientRect();
+        const dock = node.closest('.script-dock-body').getBoundingClientRect();
+        const top = Math.max(output.top, dock.top);
+        const bottom = Math.min(output.bottom, dock.bottom);
+        return Array.from(node.children).slice(0, 2).every((line) => {
+          const box = line.getBoundingClientRect();
+          return box.top >= top && box.bottom <= bottom;
+        });
+      });
+      assert(visible, 'The first two output lines must be visible inside the script dock');
     };
     const selectAt = async (points) => {
       await canvasEsc();

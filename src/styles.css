@@ -6343,7 +6343,7 @@ html, body, #root {
   border: 1px solid var(--border);
   border-radius: 4px;
   background: var(--bg-canvas);
-  min-height: 180px;
+  min-height: 108px;
   height: 38vh;
   overflow: hidden;
 }
