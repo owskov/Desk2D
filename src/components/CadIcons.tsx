@@ -15,6 +15,47 @@ export const CadIcon: React.FC<IconProps> = ({ name, size = 18 }) => {
   const warn = '#fbbf24';
 
   switch (name) {
+    // Symbol Library smart domain tools (architecture & electrical)
+    case 'WALLOPENING':
+      return (
+        <svg {...s}>
+          <path d="M2 8h6M2 14h6M16 8h6M16 14h6M8 8v6M16 8v6" />
+          <path d="M8 14a8 8 0 0 1 8-8" stroke={accent} strokeDasharray="2 2" />
+          <line x1="8" y1="14" x2="8" y2="6" stroke={accent} />
+        </svg>
+      );
+    case 'ROOMTAG':
+      return (
+        <svg {...s}>
+          <rect x="3" y="3" width="18" height="18" rx="1" />
+          <rect x="7" y="9" width="10" height="6" rx="1" stroke={accent} />
+          <line x1="9" y1="12" x2="15" y2="12" stroke={accent} />
+        </svg>
+      );
+    case 'WIRECONNECT':
+      return (
+        <svg {...s}>
+          <circle cx="4" cy="6" r="2" fill={accent} stroke={accent} />
+          <circle cx="20" cy="18" r="2" fill={accent} stroke={accent} />
+          <path d="M6 6h6v12h6" />
+        </svg>
+      );
+    case 'WIREREPORT':
+      return (
+        <svg {...s}>
+          <rect x="4" y="3" width="16" height="18" rx="1.5" />
+          <path d="M4 8h16M4 13h16M10 3v18" />
+          <circle cx="7" cy="16.5" r="1" fill={accent} stroke={accent} />
+        </svg>
+      );
+    case 'AUTOWIRENUM':
+      return (
+        <svg {...s}>
+          <path d="M3 16h18" />
+          <path d="M5 6l1.5 6L8 8l1.5 4L11 6" stroke={accent} />
+          <path d="M14 7h2v5M14 12h4" stroke={accent} />
+        </svg>
+      );
     case 'LINE':
       return (
         <svg {...s}>

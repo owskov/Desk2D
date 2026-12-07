@@ -104,6 +104,11 @@ const COMMAND_DISPLAY_NAMES: Readonly<Record<string, string>> = {
   DWGCOMPARE: 'DWGCompare',
   DATAEXTRACTION: 'DataExtraction',
   TOOLPALETTES: 'ToolPalettes',
+  WALLOPENING: 'WallOpening',
+  ROOMTAG: 'RoomTag',
+  WIRECONNECT: 'WireConnect',
+  WIREREPORT: 'WireReport',
+  AUTOWIRENUM: 'AutoWireNum',
   MEASUREGEOM: 'MeasureGeom',
   ISOLATEOBJECTS: 'IsolateObjects',
   HIDEOBJECTS: 'HideObjects',
@@ -275,6 +280,11 @@ export const RIBBON_COMMAND_LOCATIONS: Readonly<Record<string, readonly RibbonCo
   DONUT: [{ location: 'insert' }],
 
   // Annotate
+  WALLOPENING: [{ location: 'annotate', feature: 'symbol_library' }],
+  ROOMTAG: [{ location: 'annotate', feature: 'symbol_library' }],
+  WIRECONNECT: [{ location: 'annotate', feature: 'symbol_library' }],
+  WIREREPORT: [{ location: 'annotate', feature: 'symbol_library' }],
+  AUTOWIRENUM: [{ location: 'annotate', feature: 'symbol_library' }],
   MTEXT: [{ location: 'annotate' }],
   TOLERANCE: [{ location: 'annotate', feature: 'advanced_annotate_gdt' }],
   FIELD: [{ location: 'annotate', feature: 'advanced_annotate_gdt' }],

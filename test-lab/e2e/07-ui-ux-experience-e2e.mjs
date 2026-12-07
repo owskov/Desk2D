@@ -88,7 +88,7 @@ export const SUITE07_MODAL_CLI_COMMANDS = [
   'CAM',
   'NEST',
   'JSRUN',
-  'TOOLPALETTES',
+  'WIREREPORT',
   'GEOMCONSTRAINT',
   'DIMCONSTRAINT',
   'ATTDEF',
@@ -111,6 +111,8 @@ export const SUITE07_UI_VERIFIED_COMMANDS = Array.from(
     'PROPERTIES',
     'FILLET',
     'HELP',
+    // Symbol Library is a docked, non-modal palette (7.2 palette check)
+    'TOOLPALETTES',
     ...SUITE07_MODAL_CLI_COMMANDS.map((cmd) => SUITE07_ALIAS_TO_CANONICAL[cmd] ?? cmd),
   ]),
 );
@@ -521,6 +523,36 @@ export async function runUiUxExperienceSuite({ recordHistory = false, releaseCan
         await page.waitForFunction(() => !document.querySelector('.modal-card'), null, { timeout: 3000 });
         testedModals.push(cmd);
       }
+
+      // Symbol Library is a docked, non-modal palette: labelled landmark, focused search, inside the viewport, Esc closes
+      await submitCli(page, 'TOOLPALETTES');
+      await page.waitForSelector('[data-testid="symbol-palette"]', { timeout: 4000 });
+      await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+      const pal = await page.evaluate(() => {
+        const el = document.querySelector('[data-testid="symbol-palette"]');
+        const r = el.getBoundingClientRect();
+        const close = el.querySelector('.dock-close');
+        return {
+          modalCards: document.querySelectorAll('.modal-card').length,
+          ariaLabel: el.getAttribute('aria-label'),
+          closeLabel: close ? close.getAttribute('aria-label') : null,
+          searchFocused: document.activeElement?.getAttribute('data-testid') === 'symbol-search-input',
+          tiles: el.querySelectorAll('[data-testid^="symbol-place-"]').length,
+          w: Math.round(r.width),
+          right: Math.round(r.right),
+          bottom: Math.round(r.bottom),
+          vw: window.innerWidth,
+          vh: window.innerHeight,
+        };
+      });
+      assert(pal.modalCards === 0, 'Symbol Library palette must not open a blocking modal');
+      assert(pal.ariaLabel === 'Symbol Library' && Boolean(pal.closeLabel), `Symbol Library palette missing accessible labels: ${JSON.stringify(pal)}`);
+      assert(pal.searchFocused, 'Symbol Library palette did not focus its search box');
+      assert(pal.tiles >= 60 && pal.w >= 240 && pal.right <= pal.vw + 2 && pal.bottom <= pal.vh + 2, `Symbol Library palette layout broken: ${JSON.stringify(pal)}`);
+      await page.keyboard.press('Escape'); // 1st Esc leaves the search box
+      await page.keyboard.press('Escape'); // 2nd Esc closes the palette
+      await page.waitForFunction(() => !document.querySelector('[data-testid="symbol-palette"]'), null, { timeout: 3000 });
+      testedModals.push('TOOLPALETTES (palette)');
 
       // Verify LayerManager & Properties side panels toggle cleanly
       await submitCli(page, 'LAYER');

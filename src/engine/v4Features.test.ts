@@ -652,7 +652,8 @@ describe('Desk2D v4.0 Complete 46-Feature Suite (FR-001 – FR-046)', () => {
     roomDoc.entities.push(makeRectPoly(roomDoc, 0, 0, 4000, 3000, true));
     const roomRes = createRoomAreaTag(roomDoc, pt(2000, 1500), 'LIVING');
     expect(roomRes.area).toBeCloseTo(12, 2);
-    expect(roomRes.tagEntity?.text).toContain('12.00 m²');
+    expect(roomRes.tagEntity?.text).toBe('LIVING');
+    expect(roomRes.areaEntity?.text).toContain('12.00 m²');
 
     // FR-043 Offline Shareable Redline HTML + Import back to TRACE
     const html = exportShareableRedlineHtml(roomRes.doc, 'Floor Plan');

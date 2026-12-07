@@ -234,6 +234,8 @@ const window120: SymbolLibraryItem = {
     name: 'WINDOW-120',
     basePoint: { x: 0, y: 0 },
     description: '120-unit double-glazed architectural window',
+    // Frame is drawn 0..20 deep: centre it in the wall when cut with WALLOPENING
+    wallCenterY: 10,
     entities: [
       // Outer sill & wall frame
       {

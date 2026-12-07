@@ -3,6 +3,7 @@ import type {
   BlockConnectionPin,
   BlockDefinition,
   CadDocument,
+  CadUnit,
   CadEntity,
   InsertEntity,
   LinetypeName,
@@ -27,6 +28,92 @@ export interface ExpandedSymbolItem {
   tags: string[];
   description: string;
   block: BlockDefinition;
+  /**
+   * Real-world unit the symbol geometry is drawn in (architectural plan symbols in cm, schematic /
+   * mechanical symbols in mm). `undefined` = drawing units (custom folder blocks are placed 1:1).
+   */
+  nativeUnit?: CadUnit;
+}
+
+const MM_PER_UNIT: Record<CadUnit, number> = { mm: 1, cm: 10, m: 1000, in: 25.4, ft: 304.8 };
+
+/** Millimetres per one drawing unit. */
+export function mmPerUnit(unit: CadUnit | undefined): number {
+  return unit ? MM_PER_UNIT[unit] ?? 1 : 1;
+}
+
+/** Plan symbols that sit in the Electrical / Plumbing category but are drawn at real plan size in cm. */
+const CM_PLAN_SYMBOL_IDS = new Set(['OUTLET-DUPLEX', 'SWITCH-SINGLE', 'LIGHT-CEILING']);
+/** Schematic (P&ID) symbols in the Plumbing category, drawn in mm like electrical schematics. */
+const MM_SCHEMATIC_SYMBOL_IDS = new Set(['PLUMB-VALVE-GATE', 'PLUMB-PUMP']);
+
+/** Resolve the real-world unit a built-in symbol is drawn in. */
+export function resolveSymbolNativeUnit(id: string, category: ExpandedSymbolCategory): CadUnit | undefined {
+  if (CM_PLAN_SYMBOL_IDS.has(id)) return 'cm';
+  if (MM_SCHEMATIC_SYMBOL_IDS.has(id)) return 'mm';
+  switch (category) {
+    case 'Architectural':
+    case 'Interior':
+    case 'Plumbing':
+    case 'HVAC':
+      return 'cm';
+    case 'Mechanical':
+    case 'Electrical':
+    case 'Annotation':
+      return 'mm';
+    default:
+      return undefined;
+  }
+}
+
+/**
+ * Scale factor that places a symbol drawn in `nativeUnit` at true real-world size in a drawing
+ * whose units are `docUnit` (e.g. a 90 cm door in a mm drawing -> scale 10 -> 900 mm).
+ */
+export function symbolUnitScale(nativeUnit: CadUnit | undefined, docUnit: CadUnit | undefined): number {
+  if (!nativeUnit) return 1;
+  const f = mmPerUnit(nativeUnit) / mmPerUnit(docUnit);
+  return Number.isFinite(f) && f > 0 ? Number(f.toPrecision(10)) : 1;
+}
+
+const SIZE_IN_NAME_RE = /\s*\(((?:Ø)?\d+(?:[.,]\d+)?(?:\s*[×x/]\s*(?:Ø)?\d+(?:[.,]\d+)?)*)\)\s*/;
+
+/** Split "Single Swing Door (90)" into a clean display name and its nominal size token ("90"). */
+export function splitSymbolNameAndSize(name: string): { title: string; nominal: string | null } {
+  const m = SIZE_IN_NAME_RE.exec(name);
+  if (!m) return { title: name, nominal: null };
+  const title = `${name.slice(0, m.index)} ${name.slice(m.index + m[0].length)}`.replace(/\s+/g, ' ').trim();
+  return { title: title || name, nominal: m[1].replace(/\s*([×x/])\s*/g, (_, sep: string) => (sep === '/' ? '/' : ' × ')) };
+}
+
+function roundFor(unit: CadUnit, v: number): number {
+  const digits = unit === 'm' || unit === 'ft' ? 3 : unit === 'in' || unit === 'cm' ? 1 : 0;
+  return Number(v.toFixed(digits));
+}
+
+function scaleSizeToken(txt: string, factor: number, unit: CadUnit): string {
+  return txt.replace(/\d+(?:[.,]\d+)?/g, (n) => String(roundFor(unit, Number(n.replace(',', '.')) * factor)));
+}
+
+/**
+ * Human-readable real-world size of a symbol, e.g. `{ real: "90 cm", inDrawing: "900 mm" }` for a
+ * 90 cm door in a mm drawing. `inDrawing` is null when the drawing already uses the symbol's unit.
+ */
+export function describeSymbolSize(
+  item: Pick<ExpandedSymbolItem, 'name' | 'block' | 'nativeUnit'>,
+  docUnit: CadUnit,
+  sizeFactor = 1,
+): { real: string; inDrawing: string | null } {
+  const b = computeBlockLocalBounds(item.block);
+  const native = item.nativeUnit ?? docUnit;
+  const f = Number.isFinite(sizeFactor) && sizeFactor > 0 ? sizeFactor : 1;
+  const nominal =
+    splitSymbolNameAndSize(item.name).nominal ??
+    `${roundFor(native, Number.isFinite(b.width) ? b.width : 0)} × ${roundFor(native, Number.isFinite(b.height) ? b.height : 0)}`;
+  const real = `${scaleSizeToken(nominal, f, native)} ${native}`;
+  const inDrawing =
+    native === docUnit ? null : `${scaleSizeToken(nominal, f * symbolUnitScale(native, docUnit), docUnit)} ${docUnit}`;
+  return { real, inDrawing };
 }
 
 function base(id: string, idx: number, linetype: LinetypeName = 'BYLAYER') {
@@ -413,9 +500,70 @@ export function getAllBuiltInSymbols(): ExpandedSymbolItem[] {
       tags: Array.from(new Set(rawTags)),
       description: s.description,
       block: s.block,
+      nativeUnit: resolveSymbolNativeUnit(s.id, category),
     };
   });
-  return [...baseConverted, ...V4_EXTRA_SYMBOLS];
+  return [
+    ...baseConverted,
+    ...V4_EXTRA_SYMBOLS.map((it) => withDesignatorTag({ ...it, nativeUnit: resolveSymbolNativeUnit(it.id, it.category) })),
+  ];
+}
+
+/** IEC 81346 reference-designator letters for the schematic electrical symbols (F1, S1, H1 …). */
+const ELEC_DESIGNATOR_PREFIX: Readonly<Record<string, string>> = {
+  'ELEC-RESISTOR-IEC': 'R',
+  'ELEC-CAPACITOR': 'C',
+  'ELEC-RELAY-COIL': 'K',
+  'ELEC-CONTACT-NO': 'K',
+  'ELEC-BREAKER-MCB': 'Q',
+  'ELEC-MOTOR-3PH': 'M',
+  'ELEC-TERMINAL': 'X',
+  'ELEC-FUSE': 'F',
+  'ELEC-PLC-MODULE': 'A',
+  'ELEC-PUSHBUTTON': 'S',
+  'ELEC-LAMP-PILOT': 'H',
+};
+
+/** Reference-designator letter for a block (from the block itself or the built-in table), or null. */
+export function getDesignatorPrefix(block: Pick<BlockDefinition, 'name' | 'designatorPrefix'> | undefined): string | null {
+  if (!block) return null;
+  if (block.designatorPrefix) return block.designatorPrefix;
+  const baseName = block.name.replace(/_\d+$/, '');
+  return ELEC_DESIGNATOR_PREFIX[baseName] ?? null;
+}
+
+/** Next free reference designator for `prefix` in the drawing (H1, H2 … — one higher than any existing `TAG`). */
+export function nextFreeDesignator(doc: Pick<CadDocument, 'entities'>, prefix: string): string {
+  const safePrefix = prefix.replace(/[^A-Za-z0-9_-]/g, '');
+  const re = new RegExp(`^${safePrefix}(\\d+)$`, 'i');
+  let max = 0;
+  for (const e of doc.entities) {
+    if (e.type !== 'insert') continue;
+    const m = re.exec(e.attributes?.TAG?.trim() ?? '');
+    if (m) max = Math.max(max, Number(m[1]));
+  }
+  return `${prefix}${max + 1}`;
+}
+
+function withDesignatorTag(item: ExpandedSymbolItem): ExpandedSymbolItem {
+  const prefix = ELEC_DESIGNATOR_PREFIX[item.id];
+  if (!prefix || item.block.attDefs?.some((a) => a.tag === 'TAG')) return item;
+  const b = computeBlockLocalBounds(item.block);
+  const bx = item.block.basePoint?.x ?? 0;
+  const by = item.block.basePoint?.y ?? 0;
+  const tall = b.height > b.width * 1.5;
+  const position = tall ? pt(bx + b.maxX + 2, by) : pt(bx + (b.minX + b.maxX) / 2, by + b.maxY + 2.5);
+  return {
+    ...item,
+    block: {
+      ...item.block,
+      designatorPrefix: prefix,
+      attDefs: [
+        ...(item.block.attDefs ?? []),
+        { tag: 'TAG', prompt: 'Designation', defaultValue: `${prefix}?`, position, height: 3.5, align: tall ? 'left' : 'center' },
+      ],
+    },
+  };
 }
 
 export function searchSymbolLibrary(

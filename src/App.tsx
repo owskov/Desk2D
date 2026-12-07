@@ -192,8 +192,10 @@ import {
   handleCommandInput,
   handleCommandPoint,
   startCommand,
+  switchPlaceBlockSymbol,
   syncCommandStateWithDoc,
 } from './engine/commandRunner';
+import { resolveInterruptingCommand } from './engine/symbolDomainCommands';
 import { DIRECT_DIM_CONSTRAINT_NAMES, DIRECT_GEOM_CONSTRAINT_NAMES } from './engine/v3Commands';
 import type { InteractiveConstraintPickSpec } from '@parametric/index';
 import { Ribbon } from './components/Ribbon';
@@ -208,6 +210,7 @@ import {
 import { CadCanvas } from './components/CadCanvas';
 import { PropertiesPanel } from './components/PropertiesPanel';
 import { LayerManager } from './components/LayerManager';
+import { SymbolPalettePanel } from './components/SymbolLibraryPanel';
 import {
   AiAssistantPanel,
   type ApplyAgentDocumentRequest,
@@ -794,6 +797,9 @@ export const App: React.FC = () => {
     return () => window.removeEventListener('resize', onResize);
   }, []);
   const [dialog, setDialog] = useState<ActiveDialog>(null);
+  /** Docked Symbol Library palette (TOOLPALETTES) — stays open while stamping symbols */
+  const [symbolPaletteOpen, setSymbolPaletteOpen] = useState(false);
+  const [placingSymbolLabel, setPlacingSymbolLabel] = useState<string | null>(null);
   const [dialogTab, setDialogTab] = useState<string | undefined>(undefined);
   useEffect(() => {
     notifyActiveCommandChanged(activeCommand?.name ?? null);
@@ -836,6 +842,8 @@ export const App: React.FC = () => {
   const hasAutosave = bootRecoveryQueue.length > 0;
 
   const cliInputRef = useRef<HTMLInputElement>(null);
+  /** Late-bound command runner for dialogs/host actions created before `runCommandByName`. */
+  const runCommandByNameRef = useRef<((name: string) => void) | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const imageInputRef = useRef<HTMLInputElement>(null);
   const pdfImportInputRef = useRef<HTMLInputElement>(null);
@@ -1115,10 +1123,21 @@ export const App: React.FC = () => {
         appendLogs(['TRACE is not available inside Block Editor (BEDIT). Save or close the block first.']);
         return;
       }
+      if (dlg === 'palettes') {
+        if (doc.activeSpace !== 'model') {
+          clearCliHint();
+          clearRibbonHighlight();
+          appendLogs(['SYMBOLS: Switch to Model Space to place symbols.']);
+          return;
+        }
+        setDialog(null);
+        setSymbolPaletteOpen(true);
+        return;
+      }
       setDialogTab(initialSubTab);
       setDialog(dlg);
     },
-    [currentTab.beditSession, appendLogs],
+    [currentTab.beditSession, appendLogs, doc.activeSpace],
   );
 
   const commitSeqRef = useRef(0);
@@ -1673,16 +1692,17 @@ export const App: React.FC = () => {
         return;
       }
       // Defer block registration until the first actual stamp so Esc never leaks orphan blocks & Ctrl+Z undoes atomically!
-      setActiveCommand(
-        createPlaceBlockCommandState(
-          blockKey,
-          scale,
-          scale,
-          rotDeg,
-          doc.blocks[blockKey] ? undefined : candidateDef,
-        ),
-      );
-      appendLogs([`SYMBOLS: Click on canvas to place "${displayName}" with live preview & OSNAP (R90 to rotate +90°, Esc to finish).`]);
+      const pendingDef = doc.blocks[blockKey] ? undefined : candidateDef;
+      const cur = activeCommandRef.current;
+      setPlacingSymbolLabel(displayName);
+      if (cur?.name === 'PLACEBLOCK') {
+        // Palette stays open: switch symbol without leaving placement (rotation/flip carry over)
+        setActiveCommand(switchPlaceBlockSymbol(cur, blockKey, scale, pendingDef));
+        appendLogs([`SYMBOLS: Now placing "${displayName}" — keep clicking on the canvas (R rotate 90° · F flip · Esc/Enter done).`]);
+        return;
+      }
+      setActiveCommand(createPlaceBlockCommandState(blockKey, scale, scale, rotDeg, pendingDef));
+      appendLogs([`SYMBOLS: Click on the canvas to place "${displayName}" (live preview & OSNAP · R rotate 90° · F flip · Esc/Enter done).`]);
     },
     [doc.activeSpace, doc.activeTraceId, doc.blocks, currentTab.beditSession, appendLogs],
   );
@@ -3747,6 +3767,10 @@ export const App: React.FC = () => {
       else if (action === 'svg') handleExportSvg(overrideDoc);
       else if (action === 'undo') handleUndo();
       else if (action === 'redo') handleRedo();
+      else if (action.startsWith('command:')) {
+        const cmd = action.slice('command:'.length);
+        setTimeout(() => runCommandByNameRef.current?.(cmd), 0);
+      }
     },
     [handleSaveProject, handleExportDxf, handleExportDwg, handleExportSvg, handleUndo, handleRedo],
   );
@@ -4032,6 +4056,7 @@ export const App: React.FC = () => {
       showPreviewFeatures,
     ],
   );
+  runCommandByNameRef.current = runCommandByName;
 
   const handleCliSubmit = useCallback(
     (rawInput: string, inputMeta?: CommandPointMeta) => {
@@ -4099,6 +4124,22 @@ export const App: React.FC = () => {
             runCommandByName(trimmed, true);
             return;
           }
+        }
+        // Typing a command name while a pick tool (WIRECONNECT, ROOMTAG, PLACEBLOCK …) waits ends it cleanly and starts the new one
+        const interruptCmd = resolveInterruptingCommand(activeCommand, trimmed, doc.customAliases);
+        if (interruptCmd) {
+          if (!TRANSPARENT_COMMANDS.has(interruptCmd)) {
+            appendLogs([`${activeCommand.name}: Finished — starting ${interruptCmd}.`]);
+            setActiveCommand(null);
+            if (activeCommand.name === 'PLACEBLOCK') {
+              // Never hand the last stamped symbol to the next tool as a noun-first selection
+              setSelectedIds(new Set());
+              setTimeout(() => runCommandByNameRef.current?.(trimmed), 0);
+              return;
+            }
+          }
+          runCommandByName(trimmed, true);
+          return;
         }
         const pickTol = 10 / Math.max(doc.camera.zoom, 1e-6);
         const res = handleCommandInput(
@@ -4227,14 +4268,18 @@ export const App: React.FC = () => {
         appendLogs([`*Cancel transparent ${activeCommand.name}* — Resuming ${resumed.name}: ${resumed.prompt}`]);
       } else {
         setActiveCommand(null);
-        appendLogs(['*Cancel*']);
+        if (activeCommand.name === 'PLACEBLOCK') setSelectedIds(new Set());
+        appendLogs([activeCommand.name === 'PLACEBLOCK' && activeCommand.step > 0 ? `PLACEBLOCK: Done (${activeCommand.step} placed).` : '*Cancel*']);
       }
+    } else if (symbolPaletteOpen) {
+      // 2nd Esc after stamping closes the Symbol Library palette
+      setSymbolPaletteOpen(false);
     } else if (selectedIds.size > 0) {
       setSelectedIds(new Set());
     } else if (cliHistoryExpanded) {
       setCliHistoryExpanded(false);
     }
-  }, [closeConfirmState, dialog, activeCommand, suspendedStack, selectedIds.size, cliHistoryExpanded, setSelectedIds, appendLogs]);
+  }, [closeConfirmState, dialog, activeCommand, suspendedStack, selectedIds.size, cliHistoryExpanded, setSelectedIds, appendLogs, symbolPaletteOpen]);
 
   const handleEraseSelected = useCallback(() => {
     if (activeCommand || doc.activeSpace !== 'model' || selectedIds.size === 0) return;
@@ -5469,6 +5514,20 @@ export const App: React.FC = () => {
           handleCliSubmit('');
           return;
         }
+        // While stamping symbols: single keys R (rotate 90°, Shift+R = -90°) and F (flip) act immediately
+        if (
+          activeCommand?.name === 'PLACEBLOCK' &&
+          (activeCommand.mode ?? 'PLACE') === 'PLACE' &&
+          !e.ctrlKey &&
+          !e.metaKey &&
+          !e.altKey &&
+          (!inCli || cliEmpty) &&
+          (k === 'r' || k === 'f')
+        ) {
+          e.preventDefault();
+          handleCliSubmit(k === 'f' ? 'F' : e.shiftKey ? 'R-90' : 'R90');
+          return;
+        }
         // Typing any alphanumeric or @ / ( / - symbol focuses the AutoCAD Command Line seamlessly!
         if (!e.ctrlKey && !e.metaKey && !e.altKey && e.key.length === 1 && !inCli && !onInteractiveControl) {
           cliInputRef.current?.focus();
@@ -5502,6 +5561,7 @@ export const App: React.FC = () => {
     handleCliSubmit,
     togglePropsPanel,
     safeIdx,
+    activeCommand,
   ]);
 
   // Tab management
@@ -6208,6 +6268,53 @@ export const App: React.FC = () => {
         />
         </CanvasErrorBoundary>
 
+        {symbolPaletteOpen && doc.activeSpace === 'model' && (
+          <SymbolPalettePanel
+            doc={doc}
+            placing={
+              activeCommand?.name === 'PLACEBLOCK'
+                ? {
+                    blockName: placingSymbolLabel ?? activeCommand.pendingText ?? '',
+                    count: activeCommand.step ?? 0,
+                    rotDeg: activeCommand.numbers?.[2] ?? 0,
+                    flipped: (activeCommand.numbers?.[0] ?? 1) < 0,
+                  }
+                : null
+            }
+            onPlaceSymbol={(block, displayName, scale, rotDeg) => handleStartPlaceSymbol(block, displayName, scale, rotDeg)}
+            onOpenStandardParts={(kind) => openModal('v5Studio', kind ? `stdpart:${kind}` : 'stdpart')}
+            onSaveFolder={(name) => {
+              if (doc.activeTraceId) {
+                appendLogs(['TRACE mode active: exit Trace before saving custom symbol palette folders.']);
+                return;
+              }
+              commitDocChange(
+                (d) => ({
+                  ...d,
+                  paletteFolders: [...(d.paletteFolders ?? []), { id: createId('pal'), name, blocks: structuredClone(d.blocks) }],
+                }),
+                true,
+              );
+              appendLogs([`TOOLPALETTES: Saved ${Object.keys(doc.blocks).length} drawing block(s) to "${name}" (My Blocks).`]);
+            }}
+            onRotate={(delta) => handleCliSubmit(delta < 0 ? 'R-90' : 'R90')}
+            onFlip={() => handleCliSubmit('F')}
+            onDone={() => handleCliSubmit('')}
+            onClose={() => {
+              if (activeCommand?.name === 'PLACEBLOCK') handleCliSubmit('');
+              setSymbolPaletteOpen(false);
+            }}
+            onRunCommand={(cmd) => {
+              if (activeCommand?.name === 'PLACEBLOCK') {
+                appendLogs([`PLACEBLOCK: Done (${activeCommand.step} placed) — starting ${cmd}.`]);
+                setActiveCommand(null);
+                setSelectedIds(new Set());
+              }
+              setTimeout(() => runCommandByNameRef.current?.(cmd), 0);
+            }}
+          />
+        )}
+
         {showLayersPanel && (
           <LayerManager
             doc={doc}
@@ -6601,7 +6708,7 @@ export const App: React.FC = () => {
             return;
           }
           setActiveCommand(createPlaceBlockCommandState(name, scaleX, scaleY, rotDeg));
-          appendLogs([`PLACEBLOCK: Click on canvas to place "${name}" (R90 to rotate +90°, Esc to finish).`]);
+          appendLogs([`PLACEBLOCK: Click on the canvas to place "${name}" (R rotate 90° · F flip · Esc/Enter done).`]);
         }}
         onStartPlaceSymbol={handleStartPlaceSymbol}
         onStartConstrainPick={(spec: InteractiveConstraintPickSpec, preselectedIds?: readonly string[]) => {

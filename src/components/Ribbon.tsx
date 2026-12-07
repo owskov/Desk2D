@@ -764,6 +764,20 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
                 {feat('advanced_annotate_gdt') ? 'Styles & QA' : 'Text Search'}
               </div>
             </div>
+            {feat('symbol_library') && (
+              <div className="ribbon-group" data-testid="ribbon-group-smart-tools">
+                <div className="ribbon-group-body">
+                  <ToolBtn cmd="WALLOPENING" label="Wall Opening" large title="Set a door/window into a wall and cut the opening (click the door; the wall is found automatically)" />
+                  <ToolBtn cmd="ROOMTAG" label="Room Tag" large title="Click inside rooms to tag name + area (type a name like Kitchen first)" />
+                  <ToolBtn cmd="WIRECONNECT" label="Connect Wire" large title="Click two pin ends of Electrical symbols to draw a numbered wire" />
+                  <div className="ribbon-col">
+                    <ToolBtn cmd="WIREREPORT" label="Wire List" title="Wire list table with CSV download and insert-as-table" />
+                    <ToolBtn cmd="AUTOWIRENUM" label="Renumber" title="Renumber all wires W001, W002 … in drawing order" />
+                  </div>
+                </div>
+                <div className="ribbon-group-title">Rooms &amp; Wiring</div>
+              </div>
+            )}
           </>
         )}
 

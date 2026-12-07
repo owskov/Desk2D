@@ -1174,7 +1174,8 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
 
     // Object-pick command steps (TRIM, OFFSET pick, DIMRADIUS, CENTERMARK, verb-noun SELECT, etc.):
     // Bypass OSNAP / Polar / Ortho / Grid so rim clicks on circles/arcs are NEVER hijacked to center!
-    if (activeCommand && isObjectPickStep(activeCommand)) {
+    if (activeCommand && (isObjectPickStep(activeCommand) || activeCommand.name === 'ZOOM')) {
+      // ZOOM window corners are raw screen picks: OSNAP must not pull both corners onto one far-away point.
       setSnap(null);
       onCursorMove(wp);
       setHoveredGrip(null);
@@ -1407,7 +1408,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
         };
         return;
       }
-      if (isObjectPickStep(activeCommand)) {
+      if (isObjectPickStep(activeCommand) || activeCommand.name === 'ZOOM') {
         // Object-pick step: pass raw world click coordinate so OSNAP never hijacks rim picks,
         // while preserving Ctrl suppression for FILLET/CHAMFER corner inference!
         onCommandPoint(wp, pickTol, e.ctrlKey ? { suppressConstraints: true } : undefined);

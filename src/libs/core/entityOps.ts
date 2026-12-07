@@ -1146,14 +1146,26 @@ export function computeMLineOutlineSegments(
     const r1 = right[(i + 1) % right.length];
     if (!l0 || !l1 || !r0 || !r1 || segLen <= 1e-6) continue;
 
+    // Map an opening (centred at `offsetAlong` on the centreline) onto each face by perpendicular
+    // projection, so jambs are square to the wall even when mitred faces have different lengths.
+    const ux = (b.x - a.x) / segLen;
+    const uy = (b.y - a.y) / segLen;
+    const faceT = (p0: Point2D, p1: Point2D, s: number): number => {
+      const fl = (p1.x - p0.x) * ux + (p1.y - p0.y) * uy;
+      if (Math.abs(fl) < 1e-9) return 0;
+      const cx = a.x + ux * s;
+      const cy = a.y + uy * s;
+      return ((cx - p0.x) * ux + (cy - p0.y) * uy) / fl;
+    };
+    const clamp01 = (t: number) => Math.max(0, Math.min(1, t));
     const segOps = openings
       .filter((op) => op.segmentIndex === i && op.width > 1e-6)
       .map((op) => ({
-        start: Math.max(0, Math.min(1, (op.offsetAlong - op.width * 0.5) / segLen)),
-        end: Math.max(0, Math.min(1, (op.offsetAlong + op.width * 0.5) / segLen)),
+        s0: Math.max(0, Math.min(segLen, op.offsetAlong - op.width * 0.5)),
+        s1: Math.max(0, Math.min(segLen, op.offsetAlong + op.width * 0.5)),
       }))
-      .filter((iv) => iv.end - iv.start > 1e-5)
-      .sort((u, v) => u.start - v.start);
+      .filter((iv) => iv.s1 - iv.s0 > 1e-6)
+      .sort((u, v) => u.s0 - v.s0);
 
     if (segOps.length === 0) {
       out.push([l0, l1], [r0, r1]);
@@ -1161,11 +1173,11 @@ export function computeMLineOutlineSegments(
     }
 
     // Merge overlapping intervals
-    const merged: Array<{ start: number; end: number }> = [];
+    const merged: Array<{ s0: number; s1: number }> = [];
     for (const iv of segOps) {
       const prev = merged[merged.length - 1];
-      if (prev && iv.start <= prev.end + 1e-5) {
-        prev.end = Math.max(prev.end, iv.end);
+      if (prev && iv.s0 <= prev.s1 + 1e-6) {
+        prev.s1 = Math.max(prev.s1, iv.s1);
       } else {
         merged.push({ ...iv });
       }
@@ -1176,25 +1188,23 @@ export function computeMLineOutlineSegments(
       y: p.y + (q.y - p.y) * t,
     });
 
-    let cursor = 0;
+    let curL = 0;
+    let curR = 0;
     for (const iv of merged) {
-      if (iv.start > cursor + 1e-5) {
-        out.push([lerp(l0, l1, cursor), lerp(l0, l1, iv.start)]);
-        out.push([lerp(r0, r1, cursor), lerp(r0, r1, iv.start)]);
-      }
-      // Jamb caps at opening start & end
-      if (iv.start > 1e-5 && iv.start < 1 - 1e-5) {
-        out.push([lerp(l0, l1, iv.start), lerp(r0, r1, iv.start)]);
-      }
-      if (iv.end > 1e-5 && iv.end < 1 - 1e-5) {
-        out.push([lerp(l0, l1, iv.end), lerp(r0, r1, iv.end)]);
-      }
-      cursor = Math.max(cursor, iv.end);
+      const lt0 = clamp01(faceT(l0, l1, iv.s0));
+      const lt1 = clamp01(faceT(l0, l1, iv.s1));
+      const rt0 = clamp01(faceT(r0, r1, iv.s0));
+      const rt1 = clamp01(faceT(r0, r1, iv.s1));
+      if (lt0 > curL + 1e-6) out.push([lerp(l0, l1, curL), lerp(l0, l1, lt0)]);
+      if (rt0 > curR + 1e-6) out.push([lerp(r0, r1, curR), lerp(r0, r1, rt0)]);
+      // Square jamb caps at opening start & end
+      if (iv.s0 > 1e-6 && iv.s0 < segLen - 1e-6) out.push([lerp(l0, l1, lt0), lerp(r0, r1, rt0)]);
+      if (iv.s1 > 1e-6 && iv.s1 < segLen - 1e-6) out.push([lerp(l0, l1, lt1), lerp(r0, r1, rt1)]);
+      curL = Math.max(curL, lt1);
+      curR = Math.max(curR, rt1);
     }
-    if (cursor < 1 - 1e-5) {
-      out.push([lerp(l0, l1, cursor), l1]);
-      out.push([lerp(r0, r1, cursor), r1]);
-    }
+    if (curL < 1 - 1e-6) out.push([lerp(l0, l1, curL), l1]);
+    if (curR < 1 - 1e-6) out.push([lerp(r0, r1, curR), r1]);
   }
   return out;
 }

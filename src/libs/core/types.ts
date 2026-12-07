@@ -99,6 +99,8 @@ export interface WireNet {
   to: WirePinRef;
   signalName?: string;
   gauge?: string;
+  /** TEXT entity that shows the wire number on the drawing (kept at the wire midpoint on reroute) */
+  labelEntityId?: string;
 }
 
 export interface DimStyle {
@@ -818,6 +820,10 @@ export interface BlockDefinition {
   attrParamLinks?: BlockAttrParamLink[];
   /** Electrical / schematic connection pins for smart wires (FR-044) */
   connectionPins?: BlockConnectionPin[];
+  /** IEC 81346 reference designator letter auto-numbered on placement into the `TAG` attribute (e.g. 'F' -> F1, F2) */
+  designatorPrefix?: string;
+  /** Local Y of the wall centreline for door/window blocks (WALLOPENING centres this line in the wall). Default 0. */
+  wallCenterY?: number;
 }
 
 export type GeometricConstraintKind =
