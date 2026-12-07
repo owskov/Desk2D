@@ -1,9 +1,9 @@
 {
-  "generatedAt": "2026-12-06T20:27:31.546Z",
+  "generatedAt": "2026-12-07T15:30:24.256Z",
   "totals": {
-    "declared": 288,
-    "v1Active": 287,
-    "v2Active": 288,
+    "declared": 286,
+    "v1Active": 285,
+    "v2Active": 286,
     "families": 11,
     "byFamily": {
       "draw": 28,
@@ -16,11 +16,11 @@
       "layers": 16,
       "file": 32,
       "parametric": 24,
-      "express": 20
+      "express": 18
     },
     "byMaturity": {
       "L0": 1,
-      "L1": 243,
+      "L1": 241,
       "L2": 26,
       "L3": 18
     }
@@ -5148,7 +5148,7 @@
         "EATTEDIT",
         "BATTMAN"
       ],
-      "label": "Edit Attributes",
+      "label": "Edit Attribute Values",
       "category": "blocks",
       "v1Active": true,
       "v2Active": true,
@@ -7149,7 +7149,7 @@
       "aliases": [
         "DBEDIT"
       ],
-      "label": "Visual Dynamic Block Editor",
+      "label": "Dynamic Block Grips",
       "category": "blocks",
       "v1Active": true,
       "v2Active": true,
@@ -7176,7 +7176,7 @@
       "aliases": [
         "RENANON"
       ],
-      "label": "Rename Anon Blocks",
+      "label": "Name Anonymous Blocks",
       "category": "blocks",
       "v1Active": true,
       "v2Active": true,
@@ -7338,7 +7338,7 @@
       "aliases": [
         "KERF"
       ],
-      "label": "Kerf Compensation",
+      "label": "Kerf Offset",
       "category": "express",
       "v1Active": true,
       "v2Active": true,
@@ -7416,66 +7416,12 @@
       }
     },
     {
-      "canonicalName": "FINGERJOINT",
-      "aliases": [
-        "FJOINT"
-      ],
-      "label": "Finger-Joint Panel",
-      "category": "express",
-      "v1Active": true,
-      "v2Active": true,
-      "entryPoints": [
-        "cli"
-      ],
-      "spacePolicy": {
-        "model": "supported",
-        "paper": "pan_no_op"
-      },
-      "inputPaths": [
-        "cli_coords"
-      ],
-      "oracleFamily": "express",
-      "maturity": {
-        "level": "L1",
-        "l1Engine": true,
-        "l2UiChrome": false,
-        "l3Workflow": false
-      }
-    },
-    {
-      "canonicalName": "TABSLOT",
-      "aliases": [
-        "TSLOT"
-      ],
-      "label": "Tab-and-Slot Pair",
-      "category": "express",
-      "v1Active": true,
-      "v2Active": true,
-      "entryPoints": [
-        "cli"
-      ],
-      "spacePolicy": {
-        "model": "supported",
-        "paper": "pan_no_op"
-      },
-      "inputPaths": [
-        "cli_coords"
-      ],
-      "oracleFamily": "express",
-      "maturity": {
-        "level": "L1",
-        "l1Engine": true,
-        "l2UiChrome": false,
-        "l3Workflow": false
-      }
-    },
-    {
       "canonicalName": "GCODEOUT",
       "aliases": [
         "GCODE",
         "CAM"
       ],
-      "label": "Export G-Code",
+      "label": "CNC / CAM Studio",
       "category": "file",
       "v1Active": true,
       "v2Active": true,
@@ -7503,7 +7449,7 @@
       "aliases": [
         "CLIST"
       ],
-      "label": "Woodworking Cut List",
+      "label": "Cut List",
       "category": "inquiry",
       "v1Active": true,
       "v2Active": true,

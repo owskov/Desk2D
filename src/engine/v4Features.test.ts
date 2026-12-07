@@ -100,8 +100,6 @@ import {
   applyDogBoneFillets,
   applyKerfCompensation,
   exportDocumentToGcode,
-  generateFingerJointPanel,
-  generateTabAndSlotPair,
   getDefaultCamParamsForUnits,
   nestParts2D,
 } from '@cam/index';
@@ -586,13 +584,6 @@ describe('Desk2D v4.0 Complete 46-Feature Suite (FR-001 – FR-046)', () => {
     expect(db.cornersModified).toBe(1);
     expect(db.entity.vertices.length).toBeGreaterThan(lShape.vertices.length);
 
-    const finger = generateFingerJointPanel(100, 60, 3, 5, 0.15, doc);
-    expect(finger.closed).toBe(true);
-    expect(finger.vertices.length).toBeGreaterThan(20);
-
-    const ts = generateTabAndSlotPair(100, 6, 12, 3, 0.15, doc);
-    expect(ts.slots).toHaveLength(3);
-
     // FR-040 G-code export
     const gc = exportDocumentToGcode(doc, [outerPlate.id, innerHole.id], { cutDepth: 6, stepDown: 2, holdingTabs: 2 });
     expect(gc.pathCount).toBe(2);
@@ -779,19 +770,11 @@ describe('Desk2D v4.0 Complete 46-Feature Suite (FR-001 – FR-046)', () => {
     const badProtoPalette = `{"format":"Free2dCad","schemaVersion":4,"document":{"id":"d1","name":"X","version":"4.0.0","layers":[{"name":"0","color":"#fff","linetype":"CONTINUOUS","lineweight":0.25,"visible":true,"frozen":false,"locked":false,"printable":true}],"currentLayer":"0","entities":[],"blocks":{},"paletteFolders":[{"id":"p1","name":"Evil","blocks":{"__proto__":{"name":"__proto__","basePoint":{"x":0,"y":0},"entities":[]}}}]}}`;
     expect(() => deserializeProject(badProtoPalette)).toThrow();
 
-    // 3. CAM Math: Dog-bone circular bulge clearance, rectangular pocket mode, Finger-joint clean 90° corners, Kerf collapse rejection, Nesting oversized part
+    // 3. CAM Math: Dog-bone circular bulge clearance, rectangular pocket mode, Kerf collapse rejection, Nesting oversized part
     const pocket = makeRectPoly(doc, 0, 0, 60, 40, true);
     const dbRect = applyDogBoneFillets(pocket, 6, 'dogbone', 'all');
     expect(dbRect.cornersModified).toBe(4);
     expect(dbRect.entity.vertices.some((v) => Math.abs(v.bulge ?? 0) > 0.1)).toBe(true);
-
-    const fingerTabs = generateFingerJointPanel(100, 60, 4, 5, 0.1, doc, pt(0, 0), { bottom: 'tabs', top: 'slots', left: 'flat', right: 'flat' });
-    // Verify zero duplicate consecutive vertices
-    for (let i = 0; i < fingerTabs.vertices.length; i++) {
-      const a = fingerTabs.vertices[i];
-      const b = fingerTabs.vertices[(i + 1) % fingerTabs.vertices.length];
-      expect(dist(a, b)).toBeGreaterThan(1e-5);
-    }
 
     const tinyHole = makeRectPoly(doc, 40, 20, 4, 4, true);
     const bigPlate = makeRectPoly(doc, 0, 0, 100, 60, true);
@@ -941,14 +924,6 @@ describe('Desk2D v4.0 Complete 46-Feature Suite (FR-001 – FR-046)', () => {
       return true;
     };
 
-    // 1. Finger-joint positive-kerf panel: strictly monotonic along bottom edge & zero self-intersections!
-    const fj = generateFingerJointPanel(100, 60, 4, 5, 0.2, doc, pt(0, 0), { bottom: 'tabs', right: 'flat', top: 'slots', left: 'flat' });
-    expect(isSimpleRing(fj.vertices)).toBe(true);
-    const bottomPts = fj.vertices.filter((v) => v.y <= 0.01 && v.x >= -1e-6 && v.x <= 100.01);
-    for (let i = 1; i < bottomPts.length; i++) {
-      expect(bottomPts[i].x).toBeGreaterThanOrEqual(bottomPts[i - 1].x - 1e-6);
-    }
-
     // 2. Dog-bone & T-bone edge budget: narrow 2x2 pocket with Ø2 tool does NOT self-intersect, and large 60x40 T-bone works!
     const narrowPocket = makeRectPoly(doc, 0, 0, 2, 2, true);
     const dbNarrow = applyDogBoneFillets(narrowPocket, 2, 'dogbone', 'all');
@@ -962,14 +937,6 @@ describe('Desk2D v4.0 Complete 46-Feature Suite (FR-001 – FR-046)', () => {
     const sampledDb = samplePolyline(dbWide.entity.vertices, true);
     expect(isSimpleRing(sampledDb)).toBe(true);
     expect(Math.min(...sampledDb.map((p) => dist(p, pt(0, 0))))).toBeLessThan(0.5);
-
-    // 3. Tab-and-slot on short panel never overlaps adjacent slots!
-    const tsShort = generateTabAndSlotPair(10, 3, 15, 5, 0.2, doc, pt(0, 0));
-    for (let i = 1; i < tsShort.slots.length; i++) {
-      const prevMaxX = Math.max(...tsShort.slots[i - 1].vertices.map((v) => v.x));
-      const curMinX = Math.min(...tsShort.slots[i].vertices.map((v) => v.x));
-      expect(curMinX).toBeGreaterThan(prevMaxX + 1e-3);
-    }
 
     // 4. G-code: rejects >200 pass jobs cleanly (no hidden 2mm plunge), honors G20 inch safeZ/tabWidth, skips DEFPOINTS even without layer record, and crossing contour is NOT classified as inner hole!
     const gcDoc = createBlankDocument('GcodeSafety', 'mm');
@@ -1200,7 +1167,7 @@ describe('Desk2D v4.0 Complete 46-Feature Suite (FR-001 – FR-046)', () => {
     expect(dwgRes.companionDxf).toContain('AC1015');
   });
 
-  it('Council R3 Blockers & Invariants: full .f2d v4 round-trip, G-code 0.001 precision step cap, concave holes & neighbor lead-ins, infeasible tab-slot, KERFCOMP IDs, UNITSWITCH (W+10), PAT contract, DOF dedupe, GEOMDOCTOR arc-junction & cyclic dups, visibility-stretched pins, SVG truncation, PDF ExtGState alpha, WorkerAbortError, stale delta conflict, EXPLODE tickExtend', async () => {
+  it('Council R3 Blockers & Invariants: full .f2d v4 round-trip, G-code 0.001 precision step cap, concave holes & neighbor lead-ins, KERFCOMP IDs, UNITSWITCH (W+10), PAT contract, DOF dedupe, GEOMDOCTOR arc-junction & cyclic dups, visibility-stretched pins, SVG truncation, PDF ExtGState alpha, WorkerAbortError, stale delta conflict, EXPLODE tickExtend', async () => {
     // 1. FULL POSITIVE .f2d ROUND-TRIP (all built-in deduplicated symbols with connectionPins, smart FILLET/CHAMFER, straight & arc SLOT, SectionStyle, CustomPat, WireNet, paletteFolders, layerOverrides, 25 paperEntities & 25 trace entities!)
     const rich = createBlankDocument('FullV4RoundTrip', 'mm');
     const builtInSymbols = getAllBuiltInSymbols();
@@ -1277,12 +1244,6 @@ describe('Desk2D v4.0 Complete 46-Feature Suite (FR-001 – FR-046)', () => {
     // p1's lead-in starts at (0,0) going outward in -Y; since p2 is at y=[-22,-2], lead-in MUST stay strictly above y=-2!
     const leadMove = gcNbr.gcode.match(/G0 X0 Y(-?[\d.]+)/);
     if (leadMove) expect(Number(leadMove[1])).toBeGreaterThan(-2);
-
-    // 4. Infeasible Tab-and-Slot returns feasible: false, slots: []
-    const badTs = generateTabAndSlotPair(10, 3, 5, 2, 20, gDoc, pt(0, 0));
-    expect(badTs.feasible).toBe(false);
-    expect(badTs.slots).toHaveLength(0);
-    expect(badTs.error).toBeTruthy();
 
     // 5. KERFCOMP CLI single-computation IDs match committed drawing & export G-code cleanly!
     const kc0 = startCommand('KERFCOMP', gDoc, new Set([sq.id]));
@@ -1507,17 +1468,6 @@ describe('Desk2D v4.0 Complete 46-Feature Suite (FR-001 – FR-046)', () => {
     // Should NOT emit G0 X0 Y-0.001 (which lands right on qb's quantized top edge!)
     expect(gcQNbr.gcode).not.toContain('G0 X0 Y-0.001');
 
-    // 4. Tab-and-slot: 4.2 mm edge + 0.2 mm clearance + tabCount = 3 cleanly downgrades to max feasible count (>= 1) instead of failing!
-    const tsTight = generateTabAndSlotPair(4.2, 3, 2, 3, 0.2, baseDoc, pt(0, 0));
-    expect(tsTight.feasible).toBe(true);
-    expect(tsTight.slots.length).toBeGreaterThanOrEqual(1);
-    for (const s of tsTight.slots) {
-      for (const v of s.vertices) {
-        expect(v.x).toBeGreaterThan(0);
-        expect(v.x).toBeLessThan(4.2);
-      }
-    }
-
     // 5. DOF: bound entity+point keys prevent false conflict between distance(A.p0, B.p1)=10 and distance(B.p0, A.p1)=20,
     // AND parameterName resolves identically to solver!
     const dofDoc = createBlankDocument('DofBound', 'mm');
@@ -1645,7 +1595,7 @@ describe('Desk2D v4.0 Complete 46-Feature Suite (FR-001 – FR-046)', () => {
     }
   });
 
-  it('Council R5 Blockers & Invariants: holding tabs capped <=50% perimeter, rounded lead-in incident edge check, O(N) tab subdivision, single-slot TABSLOT, polyline edge-scoped DOF, UNITSWITCH rounding boundaries (100.5/100/101), SVG Z/polygon budget topology, PDF uppercase mid-luma', () => {
+  it('Council R5 Blockers & Invariants: holding tabs capped <=50% perimeter, rounded lead-in incident edge check, O(N) tab subdivision, polyline edge-scoped DOF, UNITSWITCH rounding boundaries (100.5/100/101), SVG Z/polygon budget topology, PDF uppercase mid-luma', () => {
     // 1. Holding tabs on a 2x2 mm rectangle (8 mm perimeter) with 2 default 4 mm tabs MUST still cut >=50% at full Z-3!
     const smallTabDoc = createBlankDocument('SmallTabs', 'mm');
     const sq2 = makeRectPoly(smallTabDoc, 0, 0, 2, 2, true);
@@ -1720,15 +1670,6 @@ describe('Desk2D v4.0 Complete 46-Feature Suite (FR-001 – FR-046)', () => {
     });
     expect(performance.now() - tCam).toBeLessThan(1000);
     expect(gcBig.error).toBeUndefined();
-
-    // 4. Single-slot TABSLOT on 2 mm edge + 0.2 mm clearance is feasible!
-    const singleSlot = generateTabAndSlotPair(2, 3, 0.5, 1, 0.2, smallTabDoc, pt(0, 0));
-    expect(singleSlot.feasible).toBe(true);
-    expect(singleSlot.slots).toHaveLength(1);
-    for (const v of singleSlot.slots[0].vertices) {
-      expect(v.x).toBeGreaterThanOrEqual(0.5 - 1e-6);
-      expect(v.x).toBeLessThanOrEqual(1.5 + 1e-6);
-    }
 
     // 5. Polyline edge-scoped horizontal/vertical DOF does NOT falsely conflict across distinct edges!
     const polyDofDoc = createBlankDocument('PolyHV', 'mm');
@@ -1967,7 +1908,7 @@ describe('Desk2D v4.0 Complete 46-Feature Suite (FR-001 – FR-046)', () => {
     expect(dist((sharedBSolved.doc.entities[0] as LineEntity).p1, (sharedBSolved.doc.entities[0] as LineEntity).p2)).toBeCloseTo(100 / 25.4, 4);
     expect(dist((sharedBSolved.doc.entities[1] as LineEntity).p1, (sharedBSolved.doc.entities[1] as LineEntity).p2)).toBeCloseTo(101 / 25.4, 4);
 
-    // 2. Unit-scaled CAM clamps: meters nesting does NOT clamp 0.6x0.4m sheet up to 1x1m; inches finger-joint preserves 0.125" thickness; all 5 units TABSLOT succeed!
+    // 2. Unit-scaled CAM clamps: meters nesting does NOT clamp 0.6x0.4m sheet up to 1x1m!
     const mDoc = createBlankDocument('MetersCam', 'm');
     const bigPartM = makeRectPoly(mDoc, 0, 0, 0.8, 0.8, true);
     mDoc.entities.push(bigPartM);
@@ -1979,24 +1920,6 @@ describe('Desk2D v4.0 Complete 46-Feature Suite (FR-001 – FR-046)', () => {
     });
     expect(mNest.placedCount).toBe(0);
     expect(mNest.unplacedIds).toContain(bigPartM.id);
-
-    const inJoinDoc = createBlankDocument('InchJoin', 'in');
-    const inDefs = getDefaultCamParamsForUnits('in');
-    const inPanel = generateFingerJointPanel(inDefs.fingerW, inDefs.fingerH, inDefs.matThk, 7, inDefs.kerfW, inJoinDoc, pt(0, 0));
-    const minY = Math.min(...inPanel.vertices.map((v) => v.y));
-    expect(minY).toBeCloseTo(-0.125, 4); // preserved 0.125 in (NOT clamped to -0.5 in!)
-
-    for (const u of ['mm', 'cm', 'm', 'in', 'ft'] as const) {
-      const uDoc = createBlankDocument(`U_${u}`, u);
-      const uDefs = getDefaultCamParamsForUnits(u);
-      const uPair = generateTabAndSlotPair(uDefs.fingerW, uDefs.matThk, Math.max(uDefs.matThk * 3, uDefs.fingerW * 0.12), 3, uDefs.kerfW, uDoc, pt(0, 0));
-      expect(uPair.feasible).toBe(true);
-      expect(uPair.slots.length).toBeGreaterThanOrEqual(1);
-    }
-    const cliFj = startCommand('FINGERJOINT', inJoinDoc, new Set());
-    const cliFjDoc = cliFj.docPatch!(inJoinDoc);
-    const cliFjPanel = cliFjDoc.entities[0] as PolylineEntity;
-    expect(Math.min(...cliFjPanel.vertices.map((v) => v.y))).toBeCloseTo(-0.125, 4);
 
     // 3. Dense 65-vertex 1 x 0.2 mm contour holding-tab travel MUST stay <= 50% on ACTUAL emitted rounded G-code coordinates!
     const denseDoc = createBlankDocument('DenseTabs', 'mm');

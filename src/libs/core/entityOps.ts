@@ -77,6 +77,7 @@ import {
   ArcEntity,
   ArcTextEntity,
   BlockDefinition,
+  DynamicBlockParam,
   CadDocument,
   CadEntity,
   DimensionEntity,
@@ -1204,28 +1205,26 @@ export function computeMLineOutlineSegments(
   return out;
 }
 
+/**
+ * The axis a stretch grip acts on: its explicit axis, else (older files) whichever offset from the block's base
+ * point is larger — ties count as horizontal. The single rule for geometry, grips, Properties and grip placement.
+ */
+export function stretchParamAxis(
+  p: Pick<DynamicBlockParam, 'axis' | 'position'>,
+  basePoint: Point2D,
+): 'x' | 'y' {
+  if (p.axis === 'x' || p.axis === 'y') return p.axis;
+  return Math.abs(p.position.y - basePoint.y) > Math.abs(p.position.x - basePoint.x) ? 'y' : 'x';
+}
+
 function resolveStretchThresholds(
   block: BlockDefinition,
   entities: CadEntity[],
   doc: CadDocument,
 ): { thresholdX: number; thresholdY: number } {
   const params = block.dynamicParams ?? [];
-  const xParam = params.find(
-    (p) =>
-      p.kind === 'stretch' &&
-      (p.axis === 'x' ||
-        (!p.axis &&
-          Math.abs(p.position.x - block.basePoint.x) >=
-            Math.abs(p.position.y - block.basePoint.y))),
-  );
-  const yParam = params.find(
-    (p) =>
-      p.kind === 'stretch' &&
-      (p.axis === 'y' ||
-        (!p.axis &&
-          Math.abs(p.position.y - block.basePoint.y) >
-            Math.abs(p.position.x - block.basePoint.x))),
-  );
+  const xParam = params.find((p) => p.kind === 'stretch' && stretchParamAxis(p, block.basePoint) === 'x');
+  const yParam = params.find((p) => p.kind === 'stretch' && stretchParamAxis(p, block.basePoint) === 'y');
 
   let minX = block.basePoint.x;
   let maxX = block.basePoint.x;
