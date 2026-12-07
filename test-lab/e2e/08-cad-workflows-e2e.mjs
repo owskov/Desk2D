@@ -1576,7 +1576,8 @@ export async function runCadWorkflowsSuite({ recordHistory = false, releaseCandi
         assert(after > filled.length, 'Canvas fill step did not add items');
         const groups = Object.values(doc.groups ?? {}).filter((g) => /^SUPERHATCH_/.test(g.name));
         assert(groups.length === 2, `Expected 2 SuperHatch groups, got ${groups.length}`);
-        const second = doc.entities.filter((e) => e.type === 'insert' && e.groupId === groups[1].id);
+        const secondId = Object.entries(doc.groups ?? {}).filter(([, g]) => /^SUPERHATCH_/.test(g.name))[1]?.[0];
+        const second = doc.entities.filter((e) => e.type === 'insert' && e.groupId === secondId);
         const secondInHole = second.filter((e) => !e.clipPolygon && Math.hypot(e.position.x - 200, e.position.y - 150) < 30);
         assert(second.length > 0 && secondInHole.length === 0, `Canvas fill: ${secondInHole.length} whole item(s) inside the hole`);
         details = { firstFill: filled.length, total: after, ghostPixels };
