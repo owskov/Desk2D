@@ -316,7 +316,17 @@ async function runWorkflow(ctx, page) {
     await page.locator('.modal-card label', { hasText: /^Style Name/ }).locator('input').fill('ISO-TOL');
     await page.locator('.modal-card label', { hasText: /^Tolerance Mode/ }).locator('select').selectOption('symmetrical');
     const up = page.locator('.modal-card label', { hasText: /^Upper Tol/ }).locator('input');
+    // A pasted malformed number must not be replaced by the old value and saved silently.
+    const styleBefore = (await getActiveDoc(page)).dimStyle.name;
     await up.click();
+    await page.keyboard.press('Control+A');
+    await page.keyboard.insertText('1,25.5');
+    await page.locator('.modal-card label', { hasText: /^Style Name/ }).locator('input').click();
+    assert((await up.inputValue()) === '1,25.5' && (await up.getAttribute('aria-invalid')) === 'true', 'Malformed tolerance was not kept and flagged');
+    await page.locator('.modal-card button.btn-primary', { hasText: /Save & Set Current DimStyle/i }).click();
+    await waitRaf(page);
+    assert((await getActiveDoc(page)).dimStyle.name === styleBefore, 'Save went through with a malformed tolerance');
+    assert(await up.evaluate((el) => el === document.activeElement), 'The malformed field was not focused for correction');
     await page.keyboard.press('Control+A');
     await page.keyboard.type('0.1');
     assert((await up.inputValue()) === '0.1', `Upper Tol lost the decimal point: "${await up.inputValue()}"`);
@@ -329,7 +339,7 @@ async function runWorkflow(ctx, page) {
     assert(dims.every((d) => d.styleName === 'ISO-TOL'), 'Existing dimensions did not get ISO-TOL');
     await page.locator('.modal-card .modal-header button[aria-label="Close dialog"]').click();
     await waitForNoModal(page);
-    return 'Dim Style -> name, Symmetrical, Upper Tol 0.1 -> Save -> Apply to all';
+    return 'Dim Style: pasted 1,25.5 is flagged and blocks Save; Upper Tol 0.1 -> Save -> Apply to all';
   });
 
   // 13. CANNOSCALE: scale list instead of a silent cycle.
