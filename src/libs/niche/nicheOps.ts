@@ -322,7 +322,6 @@ export function insertSmartWallOpening(
   if (isEntityLocked(ins, doc)) return { doc, aligned: false, reason: 'That door/window is on a locked layer — unlock it first.' };
 
   const probe = currentOpeningCenter(ins, doc);
-  const segProbe = pickPt ?? probe;
   let bestSeg = -1, bestDist = Infinity;
   const segCount = wall.closed ? wall.points.length : wall.points.length - 1;
   const { left, right } = computeMLineOutlines(wall.points, wall.width, wall.justification, wall.closed);
@@ -333,15 +332,24 @@ export function insertSmartWallOpening(
     if (!l0 || !r0 || !l1 || !r1) return null;
     return [pt((l0.x + r0.x) / 2, (l0.y + r0.y) / 2), pt((l1.x + r1.x) / 2, (l1.y + r1.y) / 2)];
   };
+  const segDist = (p: Point2D, a: Point2D, b: Point2D) => {
+    const dx = b.x - a.x, dy = b.y - a.y;
+    const l2 = dx * dx + dy * dy;
+    if (l2 < 1e-9) return Infinity;
+    const t = Math.max(0, Math.min(1, ((p.x - a.x) * dx + (p.y - a.y) * dy) / l2));
+    return Math.hypot(a.x + t * dx - p.x, a.y + t * dy - p.y);
+  };
   for (let i = 0; i < segCount; i++) {
     const c = centreOf(i);
     if (!c) continue;
-    const [a, b] = c;
-    const dx = b.x - a.x, dy = b.y - a.y;
-    const l2 = dx * dx + dy * dy;
-    if (l2 < 1e-9) continue;
-    const t = Math.max(0, Math.min(1, ((segProbe.x - a.x) * dx + (segProbe.y - a.y) * dy) / l2));
-    const d = Math.hypot(a.x + t * dx - segProbe.x, a.y + t * dy - segProbe.y);
+    let d: number;
+    if (pickPt) {
+      // The leg whose visible face the user clicked (centre lines share the corner point at a mitre)
+      const j = (i + 1) % wall.points.length;
+      d = Math.min(segDist(pickPt, left[i], left[j]), segDist(pickPt, right[i], right[j]));
+    } else {
+      d = segDist(probe, c[0], c[1]);
+    }
     if (d < bestDist) {
       bestDist = d; bestSeg = i;
     }
@@ -643,7 +651,9 @@ export function cutOpeningInLineWall(
   insertId: string,
   pickPt?: Point2D,
   partnerPick?: { point: Point2D; entityId: string },
-): { doc: CadDocument; aligned: boolean; partnerFound: boolean; alreadyOpen?: boolean; ambiguous?: boolean; reason?: string } {
+  /** The wall line was found automatically near the door (the user clicked neither face) */
+  autoFace?: boolean,
+): { doc: CadDocument; aligned: boolean; partnerFound: boolean; alreadyOpen?: boolean; ambiguous?: boolean; needFace?: boolean; reason?: string } {
   const wallEnt = doc.entities.find((e) => e.id === wallEntityId && (e.type === 'line' || e.type === 'polyline'));
   const ins = doc.entities.find((e): e is InsertEntity => e.id === insertId && e.type === 'insert');
   if (!wallEnt || !ins) return { doc, aligned: false, partnerFound: false };
@@ -674,9 +684,17 @@ export function cutOpeningInLineWall(
   let partnerOff = 0;
   let partnerFull = false;
   let fullCount = 0;
+  let fullAll = 0; // full-length parallel lines on either side of the face
   let sidesSeen = 0; // bit 1 = +side candidate, bit 2 = -side candidate
   let hintBest = Infinity;
   const partnerHint = partnerPick?.point;
+  // In the "other face" step only the clicked segment of the clicked line counts (an L-shaped PLINE has more)
+  const pickedPartnerSeg = partnerPick
+    ? (() => {
+        const ent = doc.entities.find((e) => e.id === partnerPick.entityId);
+        return ent ? nearestStraightSeg(ent, partnerPick.point) : null;
+      })()
+    : null;
   // Half the door/window width (jamb to jamb), to prefer a partner face that runs past the whole opening
   const insEnds = blockWallLineEndpoints(ins, doc);
   const insBlk = doc.blocks[ins.blockName];
@@ -688,6 +706,7 @@ export function cutOpeningInLineWall(
     if (!isEntityVisible(e, doc) || isEntityLocked(e, doc)) continue;
     for (const s of straightSegmentsOf(e)) {
       if (s.entityId === face.entityId && s.index === face.index) continue;
+      if (partnerPick && (!pickedPartnerSeg || s.index !== pickedPartnerSeg.index)) continue;
       const sl = dist(s.a, s.b);
       if (sl < 1e-9) continue;
       const vx = (s.b.x - s.a.x) / sl, vy = (s.b.y - s.a.y) / sl;
@@ -700,6 +719,8 @@ export function cutOpeningInLineWall(
       const off = Math.abs(t1 - t0) > 1e-12 ? o0 + ((o1 - o0) * (sProbe - t0)) / (t1 - t0) : o0;
       if (Math.abs(off) < 1e-6 || Math.abs(off) > maxThk) continue;
       sidesSeen |= off > 0 ? 1 : 2;
+      const full = Math.min(t0, t1) <= sProbe - halfW + 1e-6 && Math.max(t0, t1) >= sProbe + halfW - 1e-6;
+      if (full) fullAll++;
       if (doorSide !== 0 && Math.sign(off) !== doorSide && !partnerHint) continue;
       if (partnerHint) {
         // The user clicked the other face: take the candidate closest to that click
@@ -714,7 +735,6 @@ export function cutOpeningInLineWall(
         continue;
       }
       // A short sill/trim line between the faces must not mask the real face that spans the whole opening
-      const full = Math.min(t0, t1) <= sProbe - halfW + 1e-6 && Math.max(t0, t1) >= sProbe + halfW - 1e-6;
       if (full) fullCount++;
       if (!partner || (full && !partnerFull) || (full === partnerFull && Math.abs(off) < Math.abs(partnerOff))) {
         partner = s;
@@ -729,6 +749,11 @@ export function cutOpeningInLineWall(
   }
   // Never guess the other face: door beside the face with lines only on the far side, lines on both
   // sides, or several full-length parallel lines (guide/hatch lines) — ask the user to click it
+  // Face found automatically, the door is not on it, and more than one other full-length line runs nearby:
+  // the nearest line may be a guide, not a wall face — let the user click the wall face first (nothing is changed yet)
+  if (autoFace && !partnerPick && doorSide !== 0 && fullAll > 1) {
+    return { doc, aligned: false, partnerFound: false, ambiguous: true, needFace: true, reason: 'Several parallel lines run along this door — click the wall face line to cut.' };
+  }
   if (!partnerPick) {
     let reason: string | null = null;
     if (!partner && doorSide !== 0 && sidesSeen !== 0) reason = 'The door/window sits beside this wall line — click the OTHER face of the wall (or move the door onto the wall).';
@@ -862,6 +887,7 @@ function roomDetectionDoc(doc: CadDocument): CadDocument {
   }
   let changed = bridges.length > 0;
   const kept: CadEntity[] = [];
+  let structureParts: Set<CadEntity> | null = null;
   for (const e of doc.entities) {
     if (e.type === 'insert') {
       const role = roomBoundaryInsert(doc, e);
@@ -874,6 +900,8 @@ function roomDetectionDoc(doc: CadDocument): CadDocument {
         const parts = explodeEntity(e, doc);
         if (parts) {
           changed = true;
+          structureParts ??= new Set();
+          for (const part of parts) structureParts.add(part);
           kept.push(...parts);
           continue;
         }
@@ -886,8 +914,57 @@ function roomDetectionDoc(doc: CadDocument): CadDocument {
     }
     kept.push(e);
   }
+  const all = bridges.length > 0 ? [...kept, ...bridges] : kept;
+  // A closed outline crossed by a wall line (partition drawn across a room polyline) is not one room:
+  // break it into its edges so the room is traced up to the partition, not taken as the whole outline.
+  const split = splitCrossedOutlines(all, doc, structureParts);
+  if (split) return { ...doc, entities: split };
   if (!changed) return doc;
-  return { ...doc, entities: bridges.length > 0 ? [...kept, ...bridges] : kept };
+  return { ...doc, entities: all };
+}
+
+/** Closed polylines with open linework running through their inside are exploded into edges (null = none). */
+function splitCrossedOutlines(entities: readonly CadEntity[], doc: CadDocument, keep: ReadonlySet<CadEntity> | null): CadEntity[] | null {
+  let out: CadEntity[] | null = null;
+  for (let k = 0; k < entities.length; k++) {
+    const p = entities[k];
+    // a column's own outline (with its X lines) stays one closed loop, so it is still subtracted
+    const parts = p.type === 'polyline' && p.closed && !keep?.has(p) && outlineIsCrossed(p, entities, doc) ? explodeEntity(p, doc) : null;
+    if (parts) {
+      out ??= entities.slice(0, k);
+      out.push(...parts);
+    } else if (out) out.push(p);
+  }
+  return out;
+}
+
+function outlineIsCrossed(p: PolylineEntity, entities: readonly CadEntity[], doc: CadDocument): boolean {
+  if (p.vertices.length < 3 || !isEntityVisible(p, doc)) return false;
+  const poly = p.vertices as Point2D[];
+  const bb = bboxFromPoints(poly);
+  const tol = 1e-6 * Math.max(1, bb.maxX - bb.minX, bb.maxY - bb.minY);
+  const strictlyInside = (q: Point2D): boolean => {
+    if (q.x <= bb.minX || q.x >= bb.maxX || q.y <= bb.minY || q.y >= bb.maxY || !pointInPolygon(q, poly)) return false;
+    for (let i = 0; i < poly.length; i++) {
+      const a = poly[i], c = poly[(i + 1) % poly.length];
+      const dx = c.x - a.x, dy = c.y - a.y;
+      const l2 = dx * dx + dy * dy;
+      const t = l2 > 0 ? Math.max(0, Math.min(1, ((q.x - a.x) * dx + (q.y - a.y) * dy) / l2)) : 0;
+      if (Math.hypot(a.x + t * dx - q.x, a.y + t * dy - q.y) <= tol) return false; // on the outline itself
+    }
+    return true;
+  };
+  for (const e of entities) {
+    if (e === p || !isEntityVisible(e, doc)) continue;
+    if (e.type === 'line') {
+      if (strictlyInside(pt((e.p1.x + e.p2.x) / 2, (e.p1.y + e.p2.y) / 2))) return true;
+    } else if (e.type === 'polyline' && !e.closed) {
+      for (let i = 0; i + 1 < e.vertices.length; i++) {
+        if (strictlyInside(pt((e.vertices[i].x + e.vertices[i + 1].x) / 2, (e.vertices[i].y + e.vertices[i + 1].y) / 2))) return true;
+      }
+    }
+  }
+  return false;
 }
 
 /**
@@ -914,7 +991,7 @@ export function findRoomSeedInOutline(doc: CadDocument, outline: readonly Point2
         const cand = pt(xs[k] + (xs[k + 1] - xs[k]) * g, y);
         if (!pointInPolygon(cand, outline as Point2D[])) continue;
         const loops = detectEnclosedLoops(roomDoc, cand);
-        if (loops && loops.length > 0 && Math.abs(polygonArea(loops[0]) - target) <= target * 0.02) return cand;
+        if (loops && loops.length > 0 && Math.abs(polygonArea(loops[0]) - target) <= target * 0.005) return cand;
       }
     }
   }

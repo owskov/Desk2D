@@ -718,7 +718,17 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
         rubberBands = [{ p1: activeGrip.point, p2: effectiveCursor, color: '#f59e0b' }];
       }
     } else if (activeCommand && effectiveCursor) {
-      const prev = computeCommandPreview(activeCommand, effectiveCursor, doc);
+      // Pin highlight (WIRECONNECT) uses the same pick box as a click in the active view
+      let viewZoom: number | undefined;
+      if (activeCommand.name === 'WIRECONNECT' && doc.activeSpace === 'model') {
+        if (activePaneIdx === 0) viewZoom = (activeCam ?? doc.camera).zoom;
+        else {
+          const panes = computeTiledViewportRects(doc.tiledVports, size.width, size.height, doc);
+          const active = panes[Math.min(activePaneIdx, panes.length - 1)] ?? panes[0];
+          viewZoom = (active.index === 0 ? (activeCam ?? doc.camera) : (paneCameras[active.index] ?? active.defaultCamera)).zoom;
+        }
+      }
+      const prev = computeCommandPreview(activeCommand, effectiveCursor, doc, viewZoom);
       previewEntities = prev.entities;
       rubberBands = prev.rubberBands;
     }

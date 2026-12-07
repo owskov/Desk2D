@@ -1359,8 +1359,9 @@ export function tryComputeV4Preview(
   state: ActiveCommandState,
   cursor: Point2D,
   doc: CadDocument,
+  viewZoom?: number,
 ): CommandPreview | null {
-  const domainPrev = computeSymbolDomainPreview(state, cursor, doc);
+  const domainPrev = computeSymbolDomainPreview(state, cursor, doc, viewZoom);
   if (domainPrev) return domainPrev;
   if (state.name === 'MIDLINE' && state.step === 1 && state.points.length === 1) {
     const line = createMidpointLineEntity(state.points[0], cursor, doc);

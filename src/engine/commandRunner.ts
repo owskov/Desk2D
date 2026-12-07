@@ -330,6 +330,15 @@ export const PLACEBLOCK_OPTIONS: NonNullable<ActiveCommandState['options']> = [
   { label: 'Done (Enter)', keyword: 'DONE' },
 ];
 
+/** Rescale the symbol on the cursor (palette Size %), keeping rotation, flip, stamps placed and block. */
+export function rescalePlaceBlockState(state: ActiveCommandState, ratio: number): ActiveCommandState {
+  if (state.name !== 'PLACEBLOCK' || !(ratio > 0) || !Number.isFinite(ratio)) return state;
+  const [sx0 = 1, sy0 = sx0, rot = 0] = state.numbers ?? [];
+  const sx = sx0 * ratio;
+  const sy = sy0 * ratio;
+  return { ...state, numbers: [sx, sy, rot], prompt: placeBlockPrompt(state.pendingText ?? '', sx, sy, rot, state.step ?? 0) };
+}
+
 function placeBlockPrompt(blockName: string, sx: number, sy: number, rot: number, count: number): string {
   return `PLACEBLOCK "${blockName}" (${count > 0 ? `${count} placed · ` : ''}scale ${formatScaleLabel(sx, sy)}, rot ${rot}°) — Click to place · R rotate 90° · F flip · Esc/Enter done:`;
 }
@@ -6815,11 +6824,13 @@ export function computeCommandPreview(
   state: ActiveCommandState | null,
   cursor: Point2D | null,
   doc: CadDocument,
+  /** Zoom of the view the cursor is in (split viewports): pick-box sized previews match the click there */
+  viewZoom?: number,
 ): CommandPreview {
   if (!state || !cursor) return { entities: [], rubberBands: [] };
   const v3Prev = tryComputeV3Preview(state, cursor, doc);
   if (v3Prev) return v3Prev;
-  const v4Prev = tryComputeV4Preview(state, cursor, doc);
+  const v4Prev = tryComputeV4Preview(state, cursor, doc, viewZoom);
   if (v4Prev) return v4Prev;
   const base = () => makeBaseProps(doc);
   const entities: CadEntity[] = [];

@@ -68,6 +68,8 @@ export interface SymbolLibraryBrowserProps {
   onSaveFolder?: (folderName: string) => void;
   /** Block name currently on the cursor (highlights its tile) */
   activeBlockName?: string | null;
+  /** Size % changed while a symbol is on the cursor: rescale that stamp by `ratio` (new size / old size) */
+  onActiveSizeChange?: (ratio: number) => void;
   /** Rotation shown in the tile previews (degrees) */
   previewRotationDeg?: number;
   /** Compact single/two-column layout for the docked palette */
@@ -99,6 +101,7 @@ export const SymbolLibraryBrowser: React.FC<SymbolLibraryBrowserProps> = ({
   onOpenStandardParts,
   onSaveFolder,
   activeBlockName,
+  onActiveSizeChange,
   previewRotationDeg = 0,
   docked = false,
   autoFocusSearch = false,
@@ -274,7 +277,12 @@ export const SymbolLibraryBrowser: React.FC<SymbolLibraryBrowserProps> = ({
             aria-label="Symbol size"
             data-testid="symbol-size-select"
             value={String(sizePct)}
-            onChange={(e) => setSizePct(Number(e.target.value) || 100)}
+            onChange={(e) => {
+              const next = Number(e.target.value) || 100;
+              // the symbol already on the cursor follows the new size right away (no re-click on its tile)
+              if (activeBlockName && onActiveSizeChange && sizePct > 0 && next !== sizePct) onActiveSizeChange(next / sizePct);
+              setSizePct(next);
+            }}
           >
             {[50, 75, 100, 125, 150, 200].map((p) => (
               <option key={p} value={p}>
@@ -429,6 +437,7 @@ export interface SymbolPalettePanelProps {
   /** `sourceName` = the library block the stamp came from (the drawing key may carry a `_2` collision suffix). */
   placing: { blockName: string; blockKey?: string; sourceName?: string; count: number; rotDeg: number; flipped: boolean } | null;
   onPlaceSymbol: SymbolLibraryBrowserProps['onPlaceSymbol'];
+  onActiveSizeChange?: SymbolLibraryBrowserProps['onActiveSizeChange'];
   onOpenStandardParts?: (kind?: StandardPartKind) => void;
   onSaveFolder?: (folderName: string) => void;
   onRotate: (deltaDeg: number) => void;
@@ -451,6 +460,7 @@ export const SymbolPalettePanel: React.FC<SymbolPalettePanelProps> = ({
   doc,
   placing,
   onPlaceSymbol,
+  onActiveSizeChange,
   onOpenStandardParts,
   onSaveFolder,
   onRotate,
@@ -500,6 +510,7 @@ export const SymbolPalettePanel: React.FC<SymbolPalettePanelProps> = ({
         activeBlockName={placing ? (placing.sourceName ?? placing.blockKey ?? placing.blockName) : null}
         previewRotationDeg={0}
         onPlaceSymbol={onPlaceSymbol}
+        onActiveSizeChange={onActiveSizeChange}
         onOpenStandardParts={onOpenStandardParts}
         onSaveFolder={onSaveFolder}
       />

@@ -190,6 +190,8 @@ function runWallCut(
   count: number,
   pickPt?: Point2D,
   partnerPick?: { point: Point2D; entityId: string },
+  /** wall found automatically near the door (not clicked) */
+  autoFace = false,
 ): CommandActionResult {
   const wall = doc.entities.find((e) => e.id === wallId);
   if (!wall) return { nextState: wallOpeningState(count), logs: ['WALLOPENING: That wall no longer exists.'] };
@@ -210,8 +212,18 @@ function runWallCut(
       logs: ['WALLOPENING: Door/window centred in the MLINE wall and opening cut (it follows the door on MOVE and closes on delete).'],
     };
   }
-  const check = cutOpeningInLineWall(doc, wallId, insId, pickPt, partnerPick);
+  const check = cutOpeningInLineWall(doc, wallId, insId, pickPt, partnerPick, autoFace);
   if (check.alreadyOpen) return { nextState: wallOpeningState(count), logs: ['WALLOPENING: This door/window already has its opening.'] };
+  if (check.needFace) {
+    return {
+      nextState: wallOpeningState(count, 'WALLOPENING: Click the wall FACE line to cut (several parallel lines here) · Esc = cancel:', {
+        step: 1,
+        mode: 'WALL',
+        entityIds: [insId],
+      }),
+      logs: [`WALLOPENING: ${check.reason}`],
+    };
+  }
   if (check.ambiguous) {
     return {
       nextState: wallOpeningState(count, 'WALLOPENING: Click the OTHER face line of this wall · Esc = cancel:', {
@@ -226,7 +238,7 @@ function runWallCut(
   if (!check.aligned) return { nextState: wallOpeningState(count), logs: [`WALLOPENING: ${check.reason ?? 'Could not cut that LINE/PLINE wall.'}`] };
   return {
     nextState: wallOpeningState(count + 1),
-    docPatch: (d) => cutOpeningInLineWall(d, wallId, insId, pickPt, partnerPick).doc,
+    docPatch: (d) => cutOpeningInLineWall(d, wallId, insId, pickPt, partnerPick, autoFace).doc,
     pushUndo: true,
     selection: new Set([insId]),
     logs: [
@@ -357,10 +369,10 @@ export function startSymbolDomainCommand(
       if (ins) {
         const auto = findNearbyMlineWall(doc, insertCenter(ins, doc)) ?? findNearbyLineWall(doc, insertCenter(ins, doc), new Set([ins.id]));
         if (auto) {
-          const res = runWallCut(doc, auto, ins.id, 0);
+          const res = runWallCut(doc, auto, ins.id, 0, undefined, undefined, true);
           // Other face unclear: keep the "click the other face" step; already cut / not cuttable: start
           // verb-first instead of a dead end
-          return res.docPatch || res.nextState?.mode === 'PARTNER' ? res : { nextState: wallOpeningState(0), logs: res.logs };
+          return res.docPatch || res.nextState?.mode === 'PARTNER' || res.nextState?.mode === 'WALL' ? res : { nextState: wallOpeningState(0), logs: res.logs };
         }
         return {
           nextState: wallOpeningState(0, 'WALLOPENING: No wall near the selected door/window — click the wall to cut:', { step: 1, mode: 'WALL', entityIds: [ins.id] }),
@@ -491,7 +503,7 @@ export function handleSymbolDomainPoint(
       }
       if (ins) {
         const auto = findNearbyMlineWall(doc, insertCenter(ins, doc)) ?? findNearbyLineWall(doc, insertCenter(ins, doc), new Set([ins.id]));
-        if (auto) return runWallCut(doc, auto, ins.id, count);
+        if (auto) return runWallCut(doc, auto, ins.id, count, undefined, undefined, true);
         return {
           nextState: wallOpeningState(count, 'WALLOPENING: No wall near this door/window — now click the wall to cut:', { step: 1, mode: 'WALL', entityIds: [ins.id] }),
         };
@@ -677,7 +689,7 @@ export function createWireTablePlacementState(): ActiveCommandState {
 }
 
 /** Live feedback: WIRECONNECT pin highlight + the real wire route; WIREREPORT table ghost. */
-export function computeSymbolDomainPreview(state: ActiveCommandState, cursor: Point2D, doc: CadDocument): CommandPreview | null {
+export function computeSymbolDomainPreview(state: ActiveCommandState, cursor: Point2D, doc: CadDocument, viewZoom?: number): CommandPreview | null {
   if (state.name === 'WIREREPORT' && state.mode === 'TABLE') {
     let ghost = wireTableGhostCache.get(doc);
     if (ghost === undefined) {
@@ -688,7 +700,8 @@ export function computeSymbolDomainPreview(state: ActiveCommandState, cursor: Po
     return { entities: [{ ...ghost, position: { x: cursor.x, y: cursor.y } }], rubberBands: [] };
   }
   if (state.name !== 'WIRECONNECT') return null;
-  const zoom = Math.max(doc.camera?.zoom ?? 1, 1e-9);
+  // the zoom of the view under the cursor (split viewports), exactly as the click computes its pick box
+  const zoom = Math.max(viewZoom ?? doc.camera?.zoom ?? 1, 1e-6);
   const r = 5 / zoom;
   const entities: CadEntity[] = [];
   const rubberBands: CommandPreview['rubberBands'] = [];

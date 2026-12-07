@@ -33,7 +33,7 @@ import {
   rerouteConnectedWires,
   resolveBlockPinWorldPosition,
 } from '@niche/index';
-import { createPlaceBlockCommandState, handleCommandInput, handleCommandPoint, startCommand, type CommandPointMeta } from './commandRunner';
+import { createPlaceBlockCommandState, handleCommandInput, handleCommandPoint, rescalePlaceBlockState, startCommand, type CommandPointMeta } from './commandRunner';
 import { computeSymbolDomainPreview, createWireTablePlacementState, isOpeningSymbol, resolveInterruptingCommand } from './symbolDomainCommands';
 
 const sym = (id: string) => {
@@ -940,6 +940,87 @@ describe('Symbol library & smart domain tools', () => {
     const r = handleCommandPoint(fresh, { x: 10, y: 10 }, d1, 2, snapped);
     expect(r.docPatch).toBeUndefined();
     expect(r.logs?.[0]).toContain('Skipped');
+  });
+
+  it('WALLOPENING door-first never cuts a guide line: with several parallel lines it asks for the wall face, then the other face', () => {
+    const doc = createBlankDocument('Lines', 'mm');
+    const f1 = lineAt(doc, 0, 0, 12000, 0);
+    const guide = lineAt(doc, 0, 35, 12000, 35);
+    const f2 = lineAt(doc, 0, 150, 12000, 150);
+    const door = addInsert(doc, 'DOOR-SINGLE-90', 1500, 20, 10);
+    const st = startCommand('WALLOPENING', doc, new Set([door.id]));
+    expect(st.docPatch).toBeUndefined();
+    expect(st.nextState?.mode).toBe('WALL');
+    const face = handleCommandPoint(st.nextState!, { x: 4000, y: 0 }, doc, 10);
+    expect(face.docPatch).toBeUndefined();
+    expect(face.nextState?.mode).toBe('PARTNER');
+    const after = handleCommandPoint(face.nextState!, { x: 4000, y: 150 }, doc, 10).docPatch!(doc);
+    expect(after.entities.find((e) => e.id === guide.id)).toEqual(guide);
+    expect(after.entities.some((e) => e.id === f1.id)).toBe(false);
+    expect(after.entities.some((e) => e.id === f2.id)).toBe(false);
+    // the same in the verb-first door click
+    const v = handleCommandPoint(startCommand('WALLOPENING', doc, new Set()).nextState!, currentOpeningCenter(door, doc), doc, 1);
+    expect(v.docPatch).toBeUndefined();
+    expect(v.nextState?.mode).toBe('WALL');
+  });
+
+  it('WALLOPENING other-face step on an L-shaped PLINE uses only the clicked leg', () => {
+    const doc = createBlankDocument('Lines', 'mm');
+    const f1 = lineAt(doc, 0, 0, 12000, 0);
+    lineAt(doc, 0, -30, 12000, -30);
+    const l = { ...makeBaseProps(doc), id: createId(), type: 'polyline', closed: false, vertices: [{ x: 0, y: 150 }, { x: 12000, y: 150 }, { x: 12000, y: 3000 }] } as CadEntity;
+    doc.entities.push(l);
+    const door = addInsert(doc, 'DOOR-SINGLE-90', 1500, 0, 10);
+    const st = startCommand('WALLOPENING', doc, new Set([door.id, f1.id])).nextState!;
+    expect(st.mode).toBe('PARTNER');
+    const perp = handleCommandPoint(st, { x: 12000, y: 1000 }, doc, 10);
+    expect(perp.docPatch).toBeUndefined();
+    expect(perp.nextState?.mode).toBe('PARTNER');
+    expect(handleCommandPoint(st, { x: 5000, y: 150 }, doc, 10).docPatch).toBeDefined();
+  });
+
+  it('MLINE: a click on the outer face of the other leg at a mitred corner picks that leg', () => {
+    const doc = createBlankDocument('L', 'mm');
+    const wall = { ...makeBaseProps(doc), id: createId(), type: 'mline', points: [{ x: 0, y: 0 }, { x: 5000, y: 0 }, { x: 5000, y: 4000 }], width: 150, justification: 'zero', closed: false, caps: true } as MLineEntity;
+    doc.entities.push(wall);
+    const door = addInsert(doc, 'DOOR-SINGLE-90', 3800, 700, 10);
+    const r = insertSmartWallOpening(doc, wall.id, door.id, undefined, { x: 5075, y: -50 });
+    expect(r.aligned).toBe(true);
+    expect((r.doc.entities.find((e) => e.id === wall.id) as MLineEntity).openings![0].segmentIndex).toBe(1);
+  });
+
+  it('ROOMTAG: a partition drawn across a room polyline splits it (click → part area; noun-first → guidance)', () => {
+    const doc = createBlankDocument('Split', 'mm');
+    const outline = { ...makeBaseProps(doc), id: createId(), type: 'polyline', closed: true, vertices: [{ x: 0, y: 0 }, { x: 10000, y: 0 }, { x: 10000, y: 4000 }, { x: 0, y: 4000 }] } as CadEntity;
+    doc.entities.push(outline);
+    lineAt(doc, 9750, 0, 9750, 4000);
+    expect(createRoomAreaTag(doc, { x: 3000, y: 2000 }).area).toBeCloseTo(39, 6);
+    expect(createRoomAreaTag(doc, { x: 9900, y: 2000 }).area).toBeCloseTo(1, 6);
+    const st = startCommand('ROOMTAG', doc, new Set([outline.id])).nextState!;
+    expect(handleCommandInput(st, 'Hall', doc, null, 2).docPatch).toBeUndefined();
+  });
+
+  it('palette Size % rescales the symbol on the cursor, keeping rotation, flip and stamps placed', () => {
+    const lamp = sym('ELEC-LAMP-PILOT');
+    const st = { ...createPlaceBlockCommandState(lamp.block.name, -10, 10, 90, lamp.block), step: 3 };
+    const r = rescalePlaceBlockState(st, 1.5);
+    expect(r.numbers).toEqual([-15, 15, 90]);
+    expect(r.step).toBe(3);
+    expect(r.pendingText).toBe(lamp.block.name);
+  });
+
+  it('WIRECONNECT pin highlight uses the zoom of the view under the cursor (split viewports)', () => {
+    const doc = createBlankDocument('Elec', 'mm');
+    doc.camera = { ...doc.camera, zoom: 1 };
+    const h1 = addInsert(doc, 'ELEC-LAMP-PILOT', 100, 0);
+    const st = startCommand('WIRECONNECT', doc, new Set()).nextState!;
+    const x1 = resolveBlockPinWorldPosition(doc, { insertId: h1.id, pinId: 'X1' })!.point;
+    const cur = { x: x1.x - 60, y: x1.y };
+    const click = handleCommandPoint(st, cur, doc, 10 / 0.1); // pane zoomed out to 0.1
+    expect(click.nextState?.step).toBe(1);
+    const prev = computeSymbolDomainPreview(st, cur, doc, 0.1)!;
+    const marker = prev.entities[0] as CadEntity & { center: { x: number; y: number } };
+    expect(marker.center).toEqual(click.nextState!.points[0]);
   });
 
   it('symbol search matches word starts and lists name/tag hits before description-only hits', () => {
