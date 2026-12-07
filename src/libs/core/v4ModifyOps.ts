@@ -1113,7 +1113,10 @@ export function updateAssociativeArray(
     return {
       doc,
       itemCount: members.length,
-      error: 'Some objects of this array were erased, so it cannot be rebuilt safely. Nothing was changed — undo the erase, or explode it and create a new array.',
+      error:
+        oldMeta.kind === 'path'
+          ? 'This array no longer matches its path (objects were erased or the path curve was changed), so it cannot be rebuilt safely. Nothing was changed — undo that change, or explode it and create a new array.'
+          : 'Some objects of this array were erased, so it cannot be rebuilt safely. Nothing was changed — undo the erase, or explode it and create a new array.',
     };
   }
   const copies = generate(sources, meta);

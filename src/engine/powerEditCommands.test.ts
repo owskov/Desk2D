@@ -453,7 +453,7 @@ describe('Power Edit — council round 3 fixes', () => {
     empty = input(empty, '500,500', doc);
     empty = input(empty, '510,510', doc);
     expect(empty.nextState?.mode).toBe('SELECT');
-    expect(empty.logs?.join(' ')).toMatch(/None of those objects can be used/);
+    expect(empty.logs?.join(' ')).toMatch(/The window caught nothing/);
   });
 
   it('a typo while picking keeps its own message; a broken array is explained before the dialog opens', () => {

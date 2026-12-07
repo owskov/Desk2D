@@ -183,7 +183,8 @@ export function filterPowerEditSelection(state: ActiveCommandState, res: Command
   // Single-object commands: W / C / Last / Previous / ALL take the first usable object and go on.
   if (spec.single && kept.length > 0) return tryStartPowerEditCommand(state.name, doc, new Set([kept[0]])) ?? res;
   if (spec.single) {
-    return { ...res, nextState: selectState(state.name, spec), selection: new Set(), logs: [`${state.name}: None of those objects can be used — click ${spec.one ?? spec.noun}.`] };
+    const why = raw.length === 0 ? 'The window caught nothing' : 'None of those objects can be used';
+    return { ...res, nextState: selectState(state.name, spec), selection: new Set(), logs: [`${state.name}: ${why} — click ${spec.one ?? spec.noun}.`] };
   }
   if (kept.length === raw.length) return res;
   const skipped = raw.length - kept.length;
@@ -873,7 +874,10 @@ export function tryHandlePowerEditInput(
           docPatch: (d) => calibrateEntitiesBy2Points(d, ids, p1, p2, target).doc,
           pushUndo: true,
           // Select what the user can see and edit (hidden-layer objects were scaled too, but stay unselected).
-          selection: new Set(doc.entities.filter((e) => ids.includes(e.id) && isEntityVisible(e, doc) && !isEntityLocked(e, doc)).map((e) => e.id)),
+          selection: (() => {
+            const idSet = new Set(ids); // O(n) even for a 100k-object PDF import
+            return new Set(doc.entities.filter((e) => idSet.has(e.id) && isEntityVisible(e, doc) && !isEntityLocked(e, doc)).map((e) => e.id));
+          })(),
           logs: [`CALIBRATE: Scaled ${check.calibratedCount} object(s) by ×${check.scaleFactor.toPrecision(6)} (Ctrl+Z to undo).`],
         };
       }
