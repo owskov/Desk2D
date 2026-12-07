@@ -72,6 +72,7 @@ import {
   hasVisibleRibbonLocation,
   isCommandStartRejected,
   isCommandVisibleInUi,
+  isFeatureEnabled,
   isReservedDashLayerToken,
   Layer,
   LAYER_HANDLE_PREFIX,
@@ -241,6 +242,7 @@ import {
   triggerCliRibbonSpotlight,
 } from './components/commandLearningStore';
 import { V4StudioDialog, type V4StudioTab } from './components/V4Dialogs';
+import { CamStudioDialog } from './components/CamStudioDialog';
 import { V5StudioDialog, type V5StudioTab } from './components/V5Dialogs';
 import { NestingDialog } from './components/NestingDialog';
 import { SplitPartsDialog } from './components/SplitPartsDialog';
@@ -3799,7 +3801,7 @@ export const App: React.FC = () => {
   );
 
   const runCommandByName = useCallback(
-    (rawCmd: string, fromCli = false) => {
+    (rawCmd: string, fromCli = false, selectionOverride?: ReadonlySet<string>) => {
       const upper = rawCmd.trim().toUpperCase();
       if (!upper) return;
 
@@ -4035,7 +4037,7 @@ export const App: React.FC = () => {
       }
 
       appendLogs([`> ${isTransparent ? "'" : ''}${resolved}`]);
-      const res = startCommand(resolved, doc, selectedIds);
+      const res = startCommand(resolved, doc, selectionOverride ?? selectedIds);
       const rejectedAtStart = isCommandStartRejected(res);
       if (isTransparent && res.nextState !== null) {
         // Multi-step transparent command ('ZOOM, 'ZW, 'PAN, '-LAYER): push onto suspendedStack & resume automatically when done!
@@ -6197,6 +6199,7 @@ export const App: React.FC = () => {
             }
             onSelectIds={setSelectedIds}
             onClose={() => setShowPropsPanel(false)}
+            showCutListMeta={isFeatureEnabled('cam_nesting', showPreviewFeatures)}
           />
         )}
 
@@ -6973,7 +6976,7 @@ export const App: React.FC = () => {
         <V4StudioDialog
           doc={doc}
           selectedIds={selectedIds}
-          initialTab={(dialogTab as V4StudioTab | undefined) ?? 'cam'}
+          initialTab={(dialogTab as V4StudioTab | undefined) ?? 'dynblock'}
           onApplyDoc={(updater, logMsg, nextSel, onOutcome) => {
             commitDocChange(updater, true, {
               onOutcome: (applied) => {
@@ -6993,6 +6996,38 @@ export const App: React.FC = () => {
             downloadBlob(new Blob([content], { type: mime }), fileName);
             appendLogs([`Exported "${fileName}".`]);
           }}
+          onOpenNesting={() => openModal('nesting')}
+          onClose={() => setDialog(null)}
+        />
+      )}
+      {dialog === 'camStudio' && (
+        <CamStudioDialog
+          doc={doc}
+          selectedIds={selectedIds}
+          onApplyDoc={(updater, logMsg, nextSel, onOutcome) => {
+            commitDocChange(updater, true, {
+              onOutcome: (applied) => {
+                if (applied) {
+                  if (nextSel) setSelectedIds(nextSel);
+                  appendLogs([logMsg]);
+                }
+                onOutcome?.(applied);
+              },
+            });
+          }}
+          onDownloadText={(fileName, content, mime = 'text/plain') => {
+            downloadBlob(new Blob([content], { type: mime }), fileName);
+            appendLogs([`Exported "${fileName}".`]);
+          }}
+          onRunCommand={(cmd, scopeIds) => {
+            // The Studio's own scope (selection or whole drawing) becomes the canvas command's noun-first scope
+            if (!scopeIds) return runCommandByName(cmd);
+            const scope = new Set(scopeIds);
+            setSelectedIds(scope);
+            runCommandByName(cmd, false, scope);
+          }}
+          onZoomWindow={handleZoomWindow}
+          onSelectEntities={(ids) => setSelectedIds(new Set(ids))}
           onOpenNesting={() => openModal('nesting')}
           onClose={() => setDialog(null)}
         />

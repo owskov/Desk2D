@@ -20,6 +20,7 @@ import {
   normalizeHyperlinkUrl,
 } from '@core/index';
 import { evaluateTableFormulas, exportTableToCsv } from '@scripting/index';
+import { isCamPartCandidate, isContourInsideAnother } from '@cam/index';
 
 /** Commit numeric property edits on blur / Enter / spinner step so typing "125" creates 1 undo entry, not 3! */
 const DraftNumberInput: React.FC<{
@@ -91,6 +92,8 @@ interface PropertiesPanelProps {
   onUpdateCustomProperties?: (next: Record<string, string>) => void;
   onSelectIds: (ids: Set<string>) => void;
   onClose: () => void;
+  /** Show the woodworking "Cut list part" fields (CNC / CAM preview group enabled). */
+  showCutListMeta?: boolean;
 }
 
 const HATCH_PATTERNS: HatchPatternName[] = [
@@ -117,6 +120,7 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
   onUpdateCustomProperties,
   onSelectIds,
   onClose,
+  showCutListMeta = false,
 }) => {
   const da = uiLang === 'da';
   const [newPropKey, setNewPropKey] = useState('');
@@ -192,6 +196,19 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
       return c;
     });
   };
+
+  /** Merge cut-list fields and drop empty ones, so clearing every field removes the metadata entirely. */
+  const setCutMeta = (c: CadEntity, patch: NonNullable<CadEntity['cutListMeta']>) => {
+    const merged: Record<string, unknown> = { ...(c.cutListMeta ?? {}), ...patch };
+    for (const k of Object.keys(merged)) if (merged[k] === undefined) delete merged[k];
+    c.cutListMeta = Object.keys(merged).length > 0 ? (merged as CadEntity['cutListMeta']) : undefined;
+  };
+  // Cut list fields only make sense on a part outline (never on a hole / pocket inside a part)
+  // Holes, sheet frames (DEFPOINTS), kerf toolpaths and non-printing outlines are not cut-list parts
+  const singleIsHole = useMemo(
+    () => (single && showCutListMeta ? !isCamPartCandidate(doc, single) || isContourInsideAnother(doc, single) : false),
+    [doc, single, showCutListMeta],
+  );
 
   const numField = (label: string, val: number, onChange: (n: number) => void, step = 1) => (
     <div className="prop-row" key={label}>
@@ -593,6 +610,86 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
                       />
                     </div>
                   ))}
+                </fieldset>
+              )}
+              {single && showCutListMeta && !singleIsHole && ((single.type === 'polyline' && single.closed) ||
+                single.type === 'circle' ||
+                (single.type === 'ellipse' && (single.startAngle === undefined || single.endAngle === undefined || Math.abs(Math.abs(single.endAngle - single.startAngle) - Math.PI * 2) < 1e-3 || Math.abs(single.endAngle - single.startAngle) < 1e-6)) ||
+                (single.type === 'spline' && single.closed) ||
+                single.cutListMeta) && (
+                <fieldset disabled={singleLocked} className="prop-section" data-testid="cutlist-meta" style={{ marginTop: 6, border: 'none', padding: 0 }}>
+                  <div className="prop-section-title" title="Used by CUTLIST (Output › Cut List). Empty fields use the material and thickness you pick when running CUTLIST.">
+                    Cut list part
+                  </div>
+                  <div className="prop-row">
+                    <label>Part name</label>
+                    <input
+                      type="text"
+                      placeholder="Panel 1, 2, …"
+                      value={single.cutListMeta?.partName ?? ''}
+                      onChange={(e) =>
+                        updateSingle((c) => {
+                          const v = e.target.value;
+                          setCutMeta(c, { partName: v.trim() ? v : undefined });
+                        })
+                      }
+                    />
+                  </div>
+                  <div className="prop-row">
+                    <label>Quantity</label>
+                    <DraftNumberInput
+                      value={single.cutListMeta?.quantity ?? 1}
+                      step={1}
+                      disabled={singleLocked}
+                      onCommit={(v) =>
+                        updateSingle((c) => {
+                          const q = Math.max(1, Math.floor(v));
+                          setCutMeta(c, { quantity: q === 1 ? undefined : q });
+                        })
+                      }
+                    />
+                  </div>
+                  <div className="prop-row">
+                    <label title="Direction of the wood grain: 0° = along X, 90° = along Y. Length is measured along the grain.">Grain (°)</label>
+                    <DraftNumberInput
+                      value={single.cutListMeta?.grainAngleDeg ?? 0}
+                      step={90}
+                      disabled={singleLocked}
+                      onCommit={(v) =>
+                        updateSingle((c) => {
+                          const g = ((v % 360) + 360) % 360;
+                          setCutMeta(c, { grainAngleDeg: g === 0 ? undefined : g });
+                        })
+                      }
+                    />
+                  </div>
+                  <div className="prop-row">
+                    <label>Material</label>
+                    <input
+                      type="text"
+                      placeholder="(as chosen in CUTLIST)"
+                      value={single.cutListMeta?.material ?? ''}
+                      onChange={(e) =>
+                        updateSingle((c) => {
+                          const v = e.target.value;
+                          setCutMeta(c, { material: v.trim() ? v : undefined });
+                        })
+                      }
+                    />
+                  </div>
+                  <div className="prop-row">
+                    <label>Thickness ({doc.settings.units})</label>
+                    <DraftNumberInput
+                      value={single.cutListMeta?.thickness ?? 0}
+                      step={doc.settings.units === 'in' ? 0.125 : 1}
+                      disabled={singleLocked}
+                      onCommit={(v) =>
+                        updateSingle((c) => {
+                          setCutMeta(c, { thickness: v > 0 ? v : undefined });
+                        })
+                      }
+                    />
+                  </div>
                 </fieldset>
               )}
               {single && (
