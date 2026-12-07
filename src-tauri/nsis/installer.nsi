@@ -53,6 +53,9 @@ ${StrLoc}
 {{#if tauri_dir}}
 !define TAURIDIR "{{tauri_dir}}"
 {{/if}}
+!ifndef TAURIDIR
+  !error "TAURIDIR must be defined by tauri-bundler to include Desk2D NSIS helpers."
+!endif
 
 {{#if installer_hooks}}
 !include "{{installer_hooks}}"
@@ -277,6 +280,7 @@ Page custom Desk2DPageReinstall PageLeaveReinstall
 !insertmacro MUI_PAGE_STARTMENU Application $AppStartMenuFolder
 
 ; 7. Installation page
+!define MUI_PAGE_CUSTOMFUNCTION_LEAVE Desk2DOnInstFilesLeave
 !insertmacro MUI_PAGE_INSTFILES
 
 ; 8. Finish page
@@ -311,6 +315,7 @@ FunctionEnd
 !insertmacro MUI_UNPAGE_CONFIRM
 
 ; 2. Uninstalling Page
+!define MUI_PAGE_CUSTOMFUNCTION_LEAVE un.Desk2DOnUninstFilesLeave
 !insertmacro MUI_UNPAGE_INSTFILES
 
 ;Languages
@@ -381,6 +386,12 @@ Function .onInit
     !insertmacro MULTIUSER_INIT
   !endif
 
+  ; For in-app /UPDATE runs, validate /DESK2D_TARGET and WiX/MSI conflicts in .onInit
+  ; (runs in GUI, /P passive, AND /S silent BEFORE any page or Section Install / SetOutPath).
+  ${If} $UpdateMode = 1
+    Call Desk2DCheckPreUpdateGuards
+  ${EndIf}
+
   ; Abort downgrades if they are disabled, in the modes that skip the reinstall page choice:
   ; silent, passive and update
   !if "${ALLOWDOWNGRADES}" == "false"
@@ -428,41 +439,53 @@ Section Install
 
   ${If} $UpdateMode = 1
     ; Under in-app /UPDATE, NEVER call CheckIfAppIsRunning (which invokes RmForceShutdown).
-    ; Instead, extract the complete new binary to desk2d.exe.new while the working desk2d.exe
-    ; stays intact and launchable on disk, then atomically swap via ReplaceFileW!
+    ; Extract ALL resources, external binaries, and desk2d.exe.new FIRST (using SetOverwrite try
+    ; so write-open errors set IfErrors for synchronous rollback instead of jumping via Abort/Retry)
+    ; while the working desk2d.exe and previous DisplayVersion remain completely untouched, then
+    ; atomically swap via ReplaceFileW!
+    SetOverwrite try
     AllowSkipFiles off
     ClearErrors
+    {{#each resources_dirs}}
+      CreateDirectory "$INSTDIR\\{{this}}"
+    {{/each}}
+    {{#each resources}}
+      File /a "/oname={{this.[1]}}" "{{no-escape @key}}"
+    {{/each}}
+    {{#each binaries}}
+      File /a "/oname={{this}}" "{{no-escape @key}}"
+    {{/each}}
     File "/oname=${MAINBINARYNAME}.exe.new" "${MAINBINARYSRCPATH}"
     AllowSkipFiles on
+    SetOverwrite on
     IfErrors 0 +3
       Call Desk2DRollbackAndReleaseLock
-      Abort "Failed to extract ${MAINBINARYNAME}.exe"
+      Abort "Failed to extract ${MAINBINARYNAME}.exe or bundled resources"
     !insertmacro Desk2DAtomicSwapMainBinary
   ${Else}
     !insertmacro CheckIfAppIsRunning "$INSTDIR\${MAINBINARYNAME}.exe" "${PRODUCTNAME}" Desk2DRollbackAndReleaseLock
 
-    ; Copy main executable (non-skippable so Ignore can never leave Desk2D without a valid binary)
+    ; Copy main executable, resources, and external binaries (SetOverwrite try ensures IfErrors
+    ; always triggers synchronous rollback + lock release cleanly on write-open errors).
+    SetOverwrite try
     AllowSkipFiles off
     ClearErrors
     File "${MAINBINARYSRCPATH}"
+    {{#each resources_dirs}}
+      CreateDirectory "$INSTDIR\\{{this}}"
+    {{/each}}
+    {{#each resources}}
+      File /a "/oname={{this.[1]}}" "{{no-escape @key}}"
+    {{/each}}
+    {{#each binaries}}
+      File /a "/oname={{this}}" "{{no-escape @key}}"
+    {{/each}}
     AllowSkipFiles on
+    SetOverwrite on
     IfErrors 0 +3
       Call Desk2DRollbackAndReleaseLock
-      Abort "Failed to extract ${MAINBINARYNAME}.exe"
+      Abort "Failed to extract ${MAINBINARYNAME}.exe or bundled resources"
   ${EndIf}
-
-  ; Copy resources
-  {{#each resources_dirs}}
-    CreateDirectory "$INSTDIR\\{{this}}"
-  {{/each}}
-  {{#each resources}}
-    File /a "/oname={{this.[1]}}" "{{no-escape @key}}"
-  {{/each}}
-
-  ; Copy external binaries
-  {{#each binaries}}
-    File /a "/oname={{this}}" "{{no-escape @key}}"
-  {{/each}}
 
   ; Create file associations
   {{#each file_associations as |association| ~}}
@@ -556,6 +579,14 @@ Function .onInstSuccess
     ${GetOptions} $CMDLINE "/R" $LaunchArgs
     ${IfNot} ${Errors}
       ${GetOptions} $CMDLINE "/ARGS" $LaunchArgs
+      ; If a forwarded drawing path contained an unquoted apostrophe (e.g. C:\Bob's\plan.dwg),
+      ; FileFunc's GetOptions could swallow our trailing /DESK2D_TARGET="..." into $LaunchArgs.
+      ; Strip any /DESK2D_TARGET= suffix before relaunching Desk2D.
+      Push $0
+      ${StrLoc} $0 $LaunchArgs '/DESK2D_TARGET=' ">"
+      StrCmp $0 "" +2
+        StrCpy $LaunchArgs $LaunchArgs $0
+      Pop $0
       nsis_tauri_utils::RunAsUser "$INSTDIR\${MAINBINARYNAME}.exe" "$LaunchArgs"
     ${EndIf}
   ${EndIf}
@@ -601,6 +632,12 @@ Section Uninstall
   !endif
 
   !insertmacro CheckIfAppIsRunning "$INSTDIR\${MAINBINARYNAME}.exe" "${PRODUCTNAME}" un.Desk2DReleaseUninstLock
+
+  ; Clean up Desk2D file associations ONLY AFTER CheckIfAppIsRunning succeeds (still under lock),
+  ; so cancelling uninstall never leaves a running installation with broken file associations.
+  !ifmacrodef Desk2DCleanupFileAssociations
+    !insertmacro Desk2DCleanupFileAssociations
+  !endif
 
   ; Delete the app directory and its content from disk
   ; Copy main executable

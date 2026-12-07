@@ -169,6 +169,8 @@ struct DesktopUpdaterState {
     progress: Arc<Mutex<DesktopUpdateProgress>>,
     #[cfg(desktop)]
     pending_update: Mutex<Option<tauri_plugin_updater::Update>>,
+    #[cfg(all(desktop, windows))]
+    pending_target_dir: Mutex<Option<String>>,
     #[cfg(desktop)]
     downloaded_bytes: Mutex<Option<(String, Vec<u8>)>>,
 }
@@ -518,6 +520,8 @@ impl DesktopUpdaterState {
             progress: Arc::new(Mutex::new(DesktopUpdateProgress::default())),
             #[cfg(desktop)]
             pending_update: Mutex::new(None),
+            #[cfg(all(desktop, windows))]
+            pending_target_dir: Mutex::new(None),
             #[cfg(desktop)]
             downloaded_bytes: Mutex::new(None),
         }
@@ -1678,8 +1682,8 @@ async fn check_desktop_update(
             .updater_builder()
             .timeout(Duration::from_secs(20));
         #[cfg(windows)]
-        {
-            let Some(verified_target) = win_assoc::resolve_verified_nsis_target_dir() else {
+        let verified_target = {
+            let Some(target) = win_assoc::resolve_verified_nsis_target_dir() else {
                 return Ok(DesktopUpdateCheckResult {
                     available: false,
                     current_version: state.capabilities.current_version.clone(),
@@ -1694,8 +1698,9 @@ async fn check_desktop_update(
                 });
             };
             updater_builder = updater_builder
-                .installer_arg(format!("/DESK2D_TARGET=\"{verified_target}\""));
-        }
+                .installer_arg(format!("/DESK2D_TARGET=\"{target}\""));
+            target
+        };
         let updater = updater_builder
             .build()
             .map_err(|e| format!("Updater is not initialized: {e}"))?;
@@ -1721,6 +1726,10 @@ async fn check_desktop_update(
             if let Ok(mut guard) = state.pending_update.lock() {
                 *guard = Some(update);
             }
+            #[cfg(windows)]
+            if let Ok(mut target_guard) = state.pending_target_dir.lock() {
+                *target_guard = Some(verified_target);
+            }
             if let Ok(mut bytes_guard) = state.downloaded_bytes.lock() {
                 if bytes_guard.as_ref().map(|(v, _)| v != &version).unwrap_or(false) {
                     *bytes_guard = None;
@@ -1742,6 +1751,10 @@ async fn check_desktop_update(
 
         if let Ok(mut guard) = state.pending_update.lock() {
             *guard = None;
+        }
+        #[cfg(windows)]
+        if let Ok(mut target_guard) = state.pending_target_dir.lock() {
+            *target_guard = None;
         }
         return Ok(DesktopUpdateCheckResult {
             available: false,
@@ -2016,7 +2029,26 @@ async fn install_desktop_update(
             }
             return Err("WIX_INSTALL_CONFLICT".to_string());
         }
-        if win_assoc::has_nsis_scope_mismatch() {
+        let scope_mismatch_now = {
+            #[cfg(windows)]
+            {
+                let current_target = win_assoc::resolve_verified_nsis_target_dir();
+                let bound_target = state
+                    .pending_target_dir
+                    .lock()
+                    .ok()
+                    .and_then(|g| g.clone());
+                match (current_target, bound_target) {
+                    (Some(cur), Some(bound)) => !cur.eq_ignore_ascii_case(&bound),
+                    _ => true,
+                }
+            }
+            #[cfg(not(windows))]
+            {
+                win_assoc::has_nsis_scope_mismatch()
+            }
+        };
+        if scope_mismatch_now {
             if let Ok(mut bytes_guard) = state.downloaded_bytes.lock() {
                 *bytes_guard = Some((version, bytes));
             }
