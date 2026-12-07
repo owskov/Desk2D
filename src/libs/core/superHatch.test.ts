@@ -649,3 +649,33 @@ describe('council round 5: hover estimate and hole count', () => {
     expect(countSelectedHoles(ents, groupSelectedFillAreas(ents))).toBe(2);
   });
 });
+
+describe('council round 6: grouping order and speed', () => {
+  it('two overlapping slabs + a cutout in their overlap: one area with one hole, nothing tiled in the cutout', () => {
+    const d = docWithBlocks(tileBlock('T', 10, 10));
+    const poly = (vs: Point2D[]) => ({ ...makeBaseProps(d), type: 'polyline', closed: true, vertices: vs }) as CadEntity;
+    const hole = { ...makeBaseProps(d), type: 'circle', center: { x: 80, y: 25 }, radius: 10 } as CadEntity;
+    const ents = [poly(rectLoop(0, 0, 100, 50)), poly(rectLoop(60, 0, 100, 50)), hole];
+    const areas = groupSelectedFillAreas(ents);
+    expect(areas).toHaveLength(1);
+    expect(areas[0]).toHaveLength(2);
+    expect(Math.abs(polygonBooleanArea(areas[0]) - (8000 - Math.PI * 100))).toBeLessThan(5);
+    expect(countSelectedHoles(ents, areas)).toBe(1);
+    const res = computeSuperHatchAreas(d, areas, { items: ['T'], ...cutOpts, spacingX: 0, spacingY: 0 });
+    expect(res.inserts.some((e) => !e.clipPolygon && Math.hypot(e.position.x + 5 - 80, e.position.y + 5 - 25) < 8)).toBe(false);
+  });
+
+  it('a selected plate with 900 selected holes is grouped and counted quickly (dialog stays responsive)', () => {
+    const d = createBlankDocument('p');
+    const ents: CadEntity[] = [{ ...makeBaseProps(d), type: 'polyline', closed: true, vertices: rectLoop(0, 0, 610, 610) } as CadEntity];
+    for (let i = 0; i < 30; i++) for (let j = 0; j < 30; j++) {
+      ents.push({ ...makeBaseProps(d), type: 'circle', center: { x: 15 + i * 20, y: 15 + j * 20 }, radius: 4 } as CadEntity);
+    }
+    const t = performance.now();
+    const areas = groupSelectedFillAreas(ents);
+    const holes = countSelectedHoles(ents, areas);
+    expect(areas).toHaveLength(1);
+    expect(holes).toBe(900);
+    expect(performance.now() - t).toBeLessThan(600); // ~150 ms; the count alone took ~84 s before
+  });
+});

@@ -153,10 +153,14 @@ function regionComponentAt(loops: Point2D[][], pt: Point2D): FillComponent | nul
 function withRegion(doc: CadDocument, pt: Point2D, traced: Point2D[][] | null): Point2D[][] | null {
   const region = regionAt(doc, pt);
   if (!region) return traced;
-  if (!traced) return region.loops;
+  // The region piece plus the closed shapes drawn inside it as islands (same island rules as an edge
+  // click; the region's own cutouts stay holes).
+  const ent = doc.entities.find((e) => e.id === region.id);
+  const regionLoops = (ent && fillAreaOfShape(doc, ent, pt)) || region.loops;
+  if (!traced) return regionLoops;
   const tracedNet = polygonBooleanArea(traced);
-  const regionNet = polygonBooleanArea(region.loops);
-  return tracedNet <= regionNet * (1 + 1e-6) + 1e-9 ? traced : region.loops;
+  const regionNet = polygonBooleanArea(regionLoops);
+  return tracedNet <= regionNet * (1 + 1e-6) + 1e-9 ? traced : regionLoops;
 }
 
 /**
@@ -220,9 +224,9 @@ function sameLoop(a: readonly Point2D[], b: readonly Point2D[]): boolean {
   if (Math.abs(aa - ab) > Math.max(1e-6, aa * 0.005)) return false;
   const ba = loopBox(a);
   const bb = loopBox(b);
-  // Copies of one outline (a region over its kept original) match within 0.05 % of their size; a real
-  // island 2 mm inside a 1 m cutout (0.14 %) stays a separate contour.
-  const tol = Math.max(1e-6, Math.hypot(ba.x1 - ba.x0, ba.y1 - ba.y0) * 5e-4);
+  // Only coincident outlines (copies of one shape, e.g. a region over its kept original) count as the
+  // same; any real offset — a ring 0.5 mm wide in a 1 m circle — keeps both contours.
+  const tol = Math.max(1e-9, Math.hypot(ba.x1 - ba.x0, ba.y1 - ba.y0) * 1e-6);
   if (!(Math.abs(ba.x0 - bb.x0) <= tol && Math.abs(ba.y0 - bb.y0) <= tol && Math.abs(ba.x1 - bb.x1) <= tol && Math.abs(ba.y1 - bb.y1) <= tol)) {
     return false;
   }
@@ -288,58 +292,106 @@ function componentsOf(loops: readonly Point2D[][]): FillComponent[] {
  * live count and the commit both use this, so they always agree.
  */
 export function groupSelectedFillAreas(ents: readonly CadEntity[]): Point2D[][][] {
-  const comps: FillComponent[] = [];
+  // 1. Pieces (outer + own holes) of every selected shape; duplicate outlines count once.
+  let comps: FillComponent[] = [];
   for (const e of ents) {
     if (e.type === 'hatch' || e.type === 'gradient') continue;
     const loops = entityFillLoops(e);
     if (!loops) continue;
     for (const c of componentsOf(loops)) {
-      const dup = comps.findIndex((o) => sameLoop(o.outer, c.outer));
+      const dup = comps.findIndex((o) => sameBoxAndArea(o, c) && sameLoop(o.outer, c.outer));
       if (dup < 0) comps.push(c);
       else if (c.holes.length > comps[dup].holes.length) comps[dup] = c; // keep the one that knows its holes
     }
   }
-  // Nesting depth among pieces: even = filled area, odd = hole of the nearest even container.
-  const depth = comps.map((c, i) => comps.filter((o, j) => j !== i && o.area > c.area && loopInside(c.outer, o.outer)).length);
+  // 2. Pieces that overlap each other without nesting are one piece: the Boolean union of their complete
+  //    areas (a hole covered by another selected shape is filled). This happens BEFORE nesting is worked
+  //    out, so a cutout inside the overlap of two slabs is a hole of the joined slab.
+  const parent = comps.map((_, i) => i);
+  const find = (i: number): number => (parent[i] === i ? i : (parent[i] = find(parent[i])));
+  let joined = false;
+  for (const [i, j] of overlapPairs(comps.map((c) => c.box))) {
+    const big = comps[i].area >= comps[j].area ? i : j;
+    const small = big === i ? j : i;
+    if (boxContains(comps[big].box, comps[small].box) && loopInside(comps[small].outer, comps[big].outer)) continue;
+    if (polygonBooleanArea(booleanLoops2D([comps[i].outer], [comps[j].outer], 'intersect')) > 1e-9) {
+      parent[find(j)] = find(i);
+      joined = true;
+    }
+  }
+  if (joined) {
+    const clusters = new Map<number, FillComponent[]>();
+    comps.forEach((c, i) => clusters.set(find(i), [...(clusters.get(find(i)) ?? []), c]));
+    const next: FillComponent[] = [];
+    for (const cl of clusters.values()) {
+      if (cl.length === 1) {
+        next.push(cl[0]);
+        continue;
+      }
+      let acc: Point2D[][] = [cl[0].outer, ...cl[0].holes];
+      for (let k = 1; k < cl.length; k++) acc = booleanLoops2D(acc, [cl[k].outer, ...cl[k].holes], 'union');
+      next.push(...componentsOf(acc));
+    }
+    comps = next;
+  }
+  // 3. Nesting depth among pieces: even = filled area, odd = hole of the nearest even container.
+  //    Every containment test is box-prefiltered (a plate with 900 selected holes stays fast).
+  const containsPiece = (o: FillComponent, c: FillComponent) => o !== c && o.area > c.area && boxContains(o.box, c.box) && loopInside(c.outer, o.outer);
+  const depth = comps.map((c) => comps.filter((o) => containsPiece(o, c)).length);
   const areas = new Map<FillComponent, Point2D[][]>();
   comps.forEach((c, i) => {
     if (depth[i] % 2 === 0) areas.set(c, [c.outer, ...c.holes]);
   });
   comps.forEach((c, i) => {
     if (depth[i] % 2 === 0) return;
-    let parent: FillComponent | null = null;
+    let best: FillComponent | null = null;
     comps.forEach((o, j) => {
-      if (depth[j] % 2 === 0 && depth[j] === depth[i] - 1 && o.area > c.area && loopInside(c.outer, o.outer)) {
-        if (!parent || o.area < parent.area) parent = o;
-      }
+      if (depth[j] % 2 === 0 && depth[j] === depth[i] - 1 && containsPiece(o, c) && (!best || o.area < best.area)) best = o;
     });
-    if (!parent) return;
-    const target = areas.get(parent)!;
+    if (!best) return;
+    const host: FillComponent = best;
     // Already a hole of that piece (e.g. the kept cutter circle of a SUBTRACT): nothing to add.
-    if ((parent as FillComponent).holes.some((h) => sameLoop(h, c.outer))) return;
-    target.push(c.outer);
+    if (host.holes.some((h) => sameLoop(h, c.outer))) return;
+    areas.get(host)!.push(c.outer);
   });
-  // Selected shapes that overlap each other (not nested) are one area: join them, so the overlap is
-  // filled once (never twice by SuperHatch, never left empty by an even-odd gradient).
-  const list = [...areas.values()];
-  const boxes = list.map((a) => loopBox(a[0]));
-  const parent = list.map((_, i) => i);
-  const find = (i: number): number => (parent[i] === i ? i : (parent[i] = find(parent[i])));
-  for (let i = 0; i < list.length; i++) {
-    for (let j = i + 1; j < list.length; j++) {
-      const a = boxes[i];
-      const b = boxes[j];
-      if (a.x1 <= b.x0 || b.x1 <= a.x0 || a.y1 <= b.y0 || b.y1 <= a.y0) continue;
-      if (loopInside(list[j][0], list[i][0]) || loopInside(list[i][0], list[j][0])) continue; // nested: island areas
-      if (polygonBooleanArea(booleanLoops2D([list[i][0]], [list[j][0]], 'intersect')) > 1e-9) parent[find(j)] = find(i);
+  return [...areas.values()].map(normalizeFillLoops);
+}
+
+/** Filled pieces and holes of an even-odd loop set (for messages). */
+export function describeFillLoops(loops: readonly Point2D[][]): { pieces: number; holes: number } {
+  const comps = componentsOf(loops);
+  return { pieces: comps.length, holes: comps.reduce((n, c) => n + c.holes.length, 0) };
+}
+
+type LoopBox = { x0: number; y0: number; x1: number; y1: number };
+
+function boxContains(o: LoopBox, i: LoopBox, tol = 0): boolean {
+  return o.x0 <= i.x0 + tol && o.y0 <= i.y0 + tol && o.x1 >= i.x1 - tol && o.y1 >= i.y1 - tol;
+}
+
+function sameBoxAndArea(a: FillComponent, b: FillComponent): boolean {
+  if (Math.abs(a.area - b.area) > Math.max(1e-6, a.area * 0.005)) return false;
+  const tol = Math.max(1e-9, Math.hypot(a.box.x1 - a.box.x0, a.box.y1 - a.box.y0) * 1e-6);
+  return Math.abs(a.box.x0 - b.box.x0) <= tol && Math.abs(a.box.y0 - b.box.y0) <= tol && Math.abs(a.box.x1 - b.box.x1) <= tol && Math.abs(a.box.y1 - b.box.y1) <= tol;
+}
+
+/** Index pairs whose boxes overlap (sweep along x: near-linear when few boxes overlap). */
+function overlapPairs(boxes: readonly LoopBox[]): [number, number][] {
+  const order = boxes.map((_, i) => i).sort((i, j) => boxes[i].x0 - boxes[j].x0);
+  const pairs: [number, number][] = [];
+  const active: number[] = [];
+  for (const i of order) {
+    let w = 0;
+    for (let k = 0; k < active.length; k++) {
+      const j = active[k];
+      if (boxes[j].x1 < boxes[i].x0) continue;
+      active[w++] = j;
+      if (boxes[j].y0 <= boxes[i].y1 && boxes[i].y0 <= boxes[j].y1) pairs.push([Math.min(i, j), Math.max(i, j)]);
     }
+    active.length = w;
+    active.push(i);
   }
-  const joined = new Map<number, Point2D[][]>();
-  list.forEach((a, i) => {
-    const r = find(i);
-    joined.set(r, [...(joined.get(r) ?? []), ...a]);
-  });
-  return [...joined.values()].map(normalizeFillLoops);
+  return pairs;
 }
 
 /**
@@ -375,17 +427,23 @@ export function fillAreaOfShape(doc: CadDocument, shape: CadEntity, near?: Point
 
 /** How many of the selected shapes became holes of the fill areas (for the dialog's note). */
 export function countSelectedHoles(ents: readonly CadEntity[], areas: readonly Point2D[][][]): number {
+  // Boxes once; a selected piece is compared only with holes whose box holds its box, and the Boolean
+  // check runs only when no hole has the same outline (i.e. for cutouts merged into one hole).
+  const holes = areas.flatMap((a) => a.slice(1)).map((h) => ({ h, box: loopBox(h) }));
+  const outers = areas.map((a) => ({ l: a[0], box: loopBox(a[0]) }));
   let n = 0;
   for (const e of ents) {
     const loops = entityFillLoops(e);
     if (!loops) continue;
-    // Any piece of the shape (a multi-piece region can have one piece inside another selected shape).
-    // A hole of the area, or part of one (overlapping cutouts are merged into a single hole).
-    const inHole = (outer: Point2D[], h: Point2D[]) =>
-      sameLoop(h, outer) || polygonBooleanArea(booleanLoops2D([outer], [h], 'intersect')) >= 0.99 * Math.abs(polygonArea(outer));
-    // An island inside a hole is its own filled area, not a hole.
-    const isArea = (outer: Point2D[]) => areas.some((a) => sameLoop(a[0], outer));
-    if (componentsOf(loops).some((c) => !isArea(c.outer) && areas.some((a) => a.slice(1).some((h) => inHole(c.outer, h))))) n++;
+    const hit = componentsOf(loops).some((c) => {
+      const tol = Math.max(1e-9, Math.hypot(c.box.x1 - c.box.x0, c.box.y1 - c.box.y0) * 1e-6);
+      // An island inside a hole is its own filled area, not a hole.
+      if (outers.some((o) => boxContains(o.box, c.box, tol) && boxContains(c.box, o.box, tol) && sameLoop(o.l, c.outer))) return false;
+      const around = holes.filter((x) => boxContains(x.box, c.box, tol));
+      if (around.some((x) => sameLoop(x.h, c.outer))) return true;
+      return around.some((x) => polygonBooleanArea(booleanLoops2D([c.outer], [x.h], 'intersect')) >= 0.99 * c.area);
+    });
+    if (hit) n++;
   }
   return n;
 }

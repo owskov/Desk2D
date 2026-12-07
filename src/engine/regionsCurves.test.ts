@@ -704,3 +704,65 @@ describe('council round 5: close contours, links, island modes, curved BLEND end
     expect(leg.y).toBeGreaterThan(0);
   });
 });
+
+describe('council round 6: rings, islands in regions, covered holes, unclamped splines', () => {
+  it('core HATCH in a 0.5 mm ring between concentric circles fills the ring, not the disk', () => {
+    const doc: CadDocument = { ...gardenDoc(), entities: [circle('o', 0, 0, 500), circle('i', 0, 0, 499.5)] };
+    const res = handleCommandPoint(startCommand('HATCH', doc, new Set()).nextState!, { x: 499.75, y: 0 }, doc, 0.1);
+    const h = apply(doc, res).entities.find((e) => e.type === 'hatch');
+    expect(h && h.type === 'hatch' ? h.loops.length : 0).toBe(2);
+    const area = h && h.type === 'hatch' ? polygonBooleanArea(h.loops) : 0;
+    expect(area).toBeGreaterThan(1000);
+    expect(area).toBeLessThan(2500);
+  });
+
+  it('a circle drawn inside a region stays empty when filling the region (SUPERHATCH, GRADIENT)', () => {
+    let doc: CadDocument = { ...gardenDoc(), blocks: { T: tileBlock('T', 10, 10) }, entities: [rect('sq', 0, 0, 100, 100)] };
+    doc = apply(doc, startCommand('REGION', doc, new Set(['sq'])));
+    doc = { ...doc, entities: [...doc.entities, circle('c', 50, 50, 20)] };
+    const g = apply(doc, handleCommandPoint(startCommand('GRADIENT', doc, new Set()).nextState!, { x: 5, y: 5 }, doc, 1)).entities.find((e) => e.type === 'gradient');
+    const ga = g && g.type === 'gradient' ? polygonBooleanArea(g.loops) : 0;
+    expect(Math.abs(ga - (10000 - Math.PI * 400))).toBeLessThan(20);
+    const st = createSuperHatchFillState(doc, { ...DEFAULT_SUPERHATCH_OPTIONS, items: ['T'], spacingX: 0, spacingY: 0 });
+    const ins = apply(doc, handleCommandPoint(st, { x: 5, y: 5 }, doc, 1)).entities.filter((e): e is InsertEntity => e.type === 'insert');
+    expect(ins.some((e) => !e.clipPolygon && e.position.x === 40 && e.position.y === 40)).toBe(false);
+  });
+
+  it('a region hole covered by another selected shape is filled (union of the complete areas)', () => {
+    let doc: CadDocument = { ...gardenDoc(), entities: [rect('sq', 0, 0, 100, 100), rect('hole', 40, 40, 20, 20)] };
+    doc = apply(doc, startCommand('SUBTRACT', doc, new Set(['sq', 'hole'])));
+    doc = { ...doc, entities: [...doc.entities, rect('cover', 30, 30, 100, 40)] };
+    const ids = new Set(doc.entities.filter((e) => e.type === 'region' || e.id === 'cover').map((e) => e.id));
+    const g = apply(doc, startCommand('GRADIENT', doc, ids)).entities.find((e) => e.type === 'gradient');
+    expect(g && g.type === 'gradient' ? polygonBooleanArea(g.loops) : 0).toBeCloseTo(11200, 3);
+  });
+
+  it('BLEND starts on the drawn end of an unclamped CV spline (not its last control vertex)', () => {
+    const spl = {
+      ...base,
+      id: 's',
+      type: 'spline',
+      mode: 'cv',
+      degree: 3,
+      closed: false,
+      points: [{ x: 0, y: 0 }, { x: 30, y: 40 }, { x: 60, y: 40 }, { x: 80, y: 0 }],
+      knots: [0, 1, 2, 3, 4, 5, 6, 7],
+    } as CadEntity;
+    const doc: CadDocument = { ...gardenDoc(), entities: [spl, { ...base, id: 'l', type: 'line', p1: { x: 200, y: 100 }, p2: { x: 300, y: 100 } } as CadEntity] };
+    const drawn = sampleSplineEntity(spl as SplineEntity, 64);
+    const end = drawn[drawn.length - 1];
+    let st = startCommand('BLEND', doc, new Set()).nextState!;
+    st = handleCommandPoint(st, end, doc, 3).nextState!;
+    const sp = apply(doc, handleCommandPoint(st, { x: 201, y: 100 }, doc, 3)).entities.find((e) => e.type === 'spline' && e.id !== 's') as SplineEntity;
+    expect(Math.hypot(sp.points[0].x - end.x, sp.points[0].y - end.y)).toBeLessThan(1e-6);
+  });
+});
+
+describe('council round 6: gradient message counts pieces and holes', () => {
+  it('two separate selected shapes are "2 separate areas", not "an area with 1 hole"', () => {
+    const doc: CadDocument = { ...gardenDoc(), entities: [rect('a', 0, 0, 100, 100), rect('b', 300, 0, 100, 100)] };
+    const res = startCommand('GRADIENT', doc, new Set(['a', 'b']));
+    expect(res.logs?.[0]).toMatch(/2 separate areas/);
+    expect(res.logs?.[0]).not.toMatch(/hole/);
+  });
+});

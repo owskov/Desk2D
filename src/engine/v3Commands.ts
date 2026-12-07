@@ -43,6 +43,7 @@ import {
   groupSelectedFillAreas,
   matchLoopsToSources,
   normalizeFillLoops,
+  describeFillLoops,
   ensureLayer,
   entityFillLoops,
   fillTargetLayer,
@@ -281,6 +282,8 @@ function runBoolean(cmd: 'UNION' | 'SUBTRACT' | 'INTERSECT', doc: CadDocument, o
   };
 }
 
+const splineEndSamples = new WeakMap<CadEntity, Point2D[]>();
+
 function getEndpointAndTangent(ent: CadEntity, nearPt: Point2D): { point: Point2D; tangent: Point2D } | null {
   if (ent.type === 'line') {
     const d1 = dist(nearPt, ent.p1);
@@ -306,14 +309,20 @@ function getEndpointAndTangent(ent: CadEntity, nearPt: Point2D): { point: Point2
   }
   if (ent.type === 'spline' && !ent.closed && ent.points.length >= 2) {
     // Direction of the drawn curve at its ends (fit-point splines bend away from the first chord).
-    const pts = sampleSplineEntity(ent, 64);
-    const p0 = ent.points[0];
-    const pN = ent.points[ent.points.length - 1];
-    if (pts.length >= 2 && dist(nearPt, p0) <= dist(nearPt, pN)) {
-      return { point: p0, tangent: unitDir(pts[1], pts[0]) };
+    // The evaluated curve ends (an imported unclamped CV spline does not start at its first vertex).
+    // Cached per spline: the BLEND preview asks for it on every mouse move.
+    let pts = splineEndSamples.get(ent);
+    if (!pts) {
+      pts = sampleSplineEntity(ent, 16);
+      splineEndSamples.set(ent, pts);
     }
-    if (pts.length >= 2) return { point: pN, tangent: unitDir(pts[pts.length - 2], pts[pts.length - 1]) };
-    return null;
+    if (pts.length < 2) return null;
+    const p0 = pts[0];
+    const pN = pts[pts.length - 1];
+    if (dist(nearPt, p0) <= dist(nearPt, pN)) {
+      return { point: { x: p0.x, y: p0.y }, tangent: unitDir(pts[1], p0) };
+    }
+    return { point: { x: pN.x, y: pN.y }, tangent: unitDir(pts[pts.length - 2], pN) };
   }
   if (ent.type === 'arc') {
     const pStart = {
@@ -910,6 +919,14 @@ export function refreshGradientState(state: ActiveCommandState, doc: CadDocument
   return next.prompt === state.prompt && next.mode === state.mode ? state : { ...state, prompt: next.prompt, options: next.options, mode: next.mode };
 }
 
+/** "the area" / "an area with 2 hole(s)" / "3 separate areas with 1 hole(s)" for the fill message. */
+function fillWhat(loops: Point2D[][]): string {
+  const { pieces, holes } = describeFillLoops(loops);
+  const h = holes > 0 ? ` with ${holes} hole(s)` : '';
+  if (pieces > 1) return `${pieces} separate areas${h}`;
+  return holes > 0 ? `an area${h}` : 'the area';
+}
+
 /** Honest associativity note: only loops that came from one closed shape follow later edits. */
 function assocNote(ids: readonly (string | null)[], fromRegion = false): string {
   const linked = ids.filter((id) => !!id).length;
@@ -966,7 +983,7 @@ function makeGradient(
     },
     pushUndo: true,
     logs: [
-      `GRADIENT: Filled ${loops.length > 1 ? `an area with ${loops.length - 1} hole(s)` : 'the area'} with a ${style} gradient on layer ${target.layer}${assocNote(associativeIds, fromRegion)}.`,
+      `GRADIENT: Filled ${fillWhat(loops)} with a ${style} gradient on layer ${target.layer}${assocNote(associativeIds, fromRegion)}.`,
     ],
   };
 }
@@ -1964,7 +1981,7 @@ export function tryStartV3Command(
         // Associative only where a loop is exactly one plain closed shape (regions are never sources).
         const plain = { ...doc, entities: picked.filter((e) => e.type !== 'region') };
         const assoc = matchLoopsToSources(plain, loops);
-        const res = makeGradient(doc, loops, assoc, (doc.settings.gradientStyle ?? 'linear') as GradientEntity['gradientStyle'], picked.every((e) => e.type === 'region'));
+        const res = makeGradient(doc, loops, assoc, (doc.settings.gradientStyle ?? 'linear') as GradientEntity['gradientStyle'], picked.some((e) => e.type === 'region'));
         return { ...res, nextState: null, selection: new Set() };
       }
       return { nextState: gradientState(doc, (doc.settings.gradientStyle ?? 'linear') as string) };

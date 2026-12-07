@@ -532,6 +532,72 @@ export default {
         return `material list ${m[1]} × ${m[2]} = placed; hole empty; 1 Undo removes the fill; new library ghost ${ghost} px; own item ${own} placed`;
       });
 
+      // 7b. SUPERHATCH verb-first item pick (nothing selected → Pick Objects on Canvas), the item then found
+      //     under "Blocks in drawing" by search, joint ⇄ centre-to-centre spacing measured on the result.
+      await recordStep('SUPERHATCH', 'Insert › SuperHatch', 'Pick item on canvas + drawing blocks + spacing modes', async () => {
+        await fresh([-40, -40, 700, 340]);
+        await rect(0, 0, 400, 300);
+        await circle(600, 150, 10);
+        await page.keyboard.press('Escape');
+        await ribbon('insert', 'SUPERHATCH');
+        await page.locator('[data-testid="sh-tab-own"]').click();
+        await page.locator('.sh-own button', { hasText: /Pick Objects on Canvas/ }).click();
+        await page.waitForFunction(() => /ONE item/.test(window.__DESK2D_TEST__.getStateSummary().activeCommand?.prompt || ''), null, { timeout: 3000 });
+        await clickW(610, 150);
+        await enter();
+        await page.waitForSelector('[data-testid="sh-fill-canvas"]', { timeout: 3000 });
+        let doc = await getActiveDoc(page);
+        const item = Object.keys(doc.blocks).find((n) => /^SH_ITEM_/.test(n));
+        assert(item && doc.entities.some((e) => e.type === 'circle'), 'Canvas pick did not make an item block (or removed the original)');
+        // Close and reopen: the item is a drawing block now — find it by search.
+        await page.keyboard.press('Escape');
+        await page.waitForFunction(() => !document.querySelector('.modal-card'), null, { timeout: 3000 });
+        await ribbon('insert', 'SUPERHATCH');
+        await page.locator('[role="tab"]', { hasText: /Blocks in drawing/ }).click();
+        await page.locator('[data-testid="sh-search"]').fill(item.slice(0, 7));
+        await waitRaf(page);
+        const cards = page.locator('[data-testid="sh-card"]');
+        assert((await cards.count()) >= 1, `Search did not find the drawing block ${item}`);
+        await cards.first().click();
+        // Joint 5 → Centre-to-centre shows 25 (5 + 20 item); type 30 c/c; fill; neighbours 30 apart.
+        await page.locator('[data-testid="sh-spacing-x"]').fill('5');
+        await page.locator('label', { hasText: /Centre-to-centre/ }).locator('input').check();
+        await waitRaf(page);
+        const cc = Number(await page.locator('[data-testid="sh-spacing-x"]').inputValue());
+        assert(Math.abs(cc - 25) < 0.01, `Joint 5 did not convert to centre-to-centre 25 (got ${cc})`);
+        await page.locator('[data-testid="sh-spacing-x"]').fill('30');
+        await page.locator('[data-testid="sh-fill-canvas"]').click();
+        await hoverW(30, 30);
+        await clickW(30, 30);
+        await enter();
+        doc = await getActiveDoc(page);
+        const xs = [...new Set(doc.entities.filter((e) => e.type === 'insert' && e.blockName === item && !e.clipPolygon).map((e) => Math.round(e.position.x * 1000) / 1000))].sort((a, b) => a - b);
+        const steps = xs.slice(1).map((x, i) => x - xs[i]);
+        assert(xs.length > 5 && steps.every((d) => Math.abs(d - 30) < 0.01), `Centre-to-centre 30 not kept: ${steps.slice(0, 5)}`);
+        await undo();
+        assert(!(await ents('insert')).length, 'One Ctrl+Z did not remove the fill');
+        return `canvas pick → ${item}; found under Blocks in drawing; joint 5 ⇄ c/c 25; fill at c/c 30 (${xs.length} columns)`;
+      });
+
+      // 7c. GRADIENT shares the Hatch & Gradient dialog: colours set there are used by the next fill.
+      await recordStep('GRADIENT', 'Insert › Gradient › Colours & angle…', 'Shared settings dialog', async () => {
+        await fresh([-50, -50, 450, 250]);
+        await rect(0, 0, 300, 140);
+        await ribbon('insert', 'GRADIENT');
+        await chip(/Colours & angle/);
+        await page.waitForSelector('.modal-card', { timeout: 3000 });
+        const color1 = page.locator('.modal-card label', { hasText: /Colour 1/ }).locator('input');
+        await color1.fill('#ff0000');
+        await page.locator('.modal-card button', { hasText: /^Apply$/ }).click();
+        await page.waitForFunction(() => !document.querySelector('.modal-card'), null, { timeout: 3000 });
+        assert((await active())?.name === 'GRADIENT' && /#ff0000/i.test((await active())?.prompt ?? ''), `GRADIENT prompt does not show the new colour: ${(await active())?.prompt}`);
+        await clickW(150, 70);
+        await enter();
+        const g = (await ents('gradient'))[0];
+        assert(g && /^#ff0000$/i.test(g.color1), `The fill did not use the dialog colour (${g && g.color1})`);
+        return 'Colours & angle… opens the shared Hatch & Gradient dialog; colour 1 #ff0000 shown in the prompt and used by the fill';
+      });
+
       // 8. HELIX (2D spiral): turns + direction chips, typed radii, exact geometry.
       await recordStep('HELIX', 'Home › Draw ▾ › Spiral', 'Turns/direction + radii', async () => {
         await fresh([-150, -150, 150, 150]);
