@@ -520,7 +520,12 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
       if (added.length > 0 || autoExcluded > 0) setEditRev((r) => r + 1);
       const parts: string[] = [];
       if (res.added.length > 0) parts.push(`Added ${res.added.length} file(s).`);
-      if (autoExcluded > 0) parts.push('The open drawing is not part of the batch save (tick its row to include it).');
+      if (autoExcluded > 0)
+        parts.push(
+          opRef.current.saveCustomSources === false
+            ? `The open drawing is changed in place with “${opRef.current.applyToDrawing?.label ?? 'Apply'}”, not saved with the batch.`
+            : 'The open drawing is not part of the batch save (tick its row to include it).',
+        );
       if (res.skippedDuplicate.length > 0) parts.push(`${res.skippedDuplicate.length} already in the list.`);
       if (res.skippedUnsupported.length > 0)
         parts.push(`${res.skippedUnsupported.length} skipped (not ${opRef.current.acceptLabel}): ${res.skippedUnsupported.slice(0, 3).join(', ')}${res.skippedUnsupported.length > 3 ? '…' : ''}.`);
