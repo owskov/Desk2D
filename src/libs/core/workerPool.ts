@@ -9,7 +9,7 @@ import type { CadWorkerRequest, CadWorkerResponse } from './cadWorker';
  * Vite module Web Worker (`cadWorker.ts`) in browser runtimes, with automatic fallback in Node/Vitest.
  */
 
-export type CadWorkerTaskKind = 'geomDoctor' | 'compare' | 'nest' | 'plugin' | 'custom';
+export type CadWorkerTaskKind = 'geomDoctor' | 'compare' | 'nest' | 'custom';
 
 /** Typed error for aborted/timed-out worker jobs so callers NEVER rerun them synchronously on the UI thread. */
 export class WorkerAbortError extends Error {

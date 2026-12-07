@@ -42,9 +42,8 @@ import {
   searchParametricStandardParts,
   StandardPartKind,
 } from '@niche/index';
-import { applyJsPluginDelta, runSandboxedJsPlugin, tryApplyJsPluginDelta } from '@scripting/index';
 
-export type V4StudioTab = 'cam' | 'dynblock' | 'styles' | 'js' | 'symbols';
+export type V4StudioTab = 'cam' | 'dynblock' | 'styles' | 'symbols';
 
 interface V4StudioDialogProps {
   doc: CadDocument;
@@ -64,18 +63,6 @@ interface V4StudioDialogProps {
   onOpenNesting?: () => void;
   onClose: () => void;
 }
-
-const DEFAULT_JS_SNIPPET = `// Desk2D Sandboxed JS Macro Example (FR-045)
-// Available: cad.addLine, cad.addCircle, cad.addRect, cad.addPolyline, cad.addText, cad.getEntities, cad.translate, cad.rotate, cad.scale, cad.log
-cad.setLayer("0");
-const r = 40;
-for (let i = 0; i < 6; i++) {
-  const a = (i * Math.PI * 2) / 6;
-  cad.addCircle(Math.cos(a) * r, Math.sin(a) * r, 4);
-}
-cad.addCircle(0, 0, r + 15);
-cad.log("Generated 6-bolt flange pattern!");
-`;
 
 type SymbolBrowserCategory = ExpandedSymbolCategory | 'All' | 'ISOParts';
 
@@ -453,7 +440,6 @@ export const V4StudioDialog: React.FC<V4StudioDialogProps> = ({
   onClose,
 }) => {
   const [tab, setTab] = useState<V4StudioTab>(initialTab);
-  const hw = useMemo(() => detectHardwareCapabilities(), []);
 
   // CAM / Nesting / Joinery state (initialized & synced from document units so inch drawings never get 25.4x mm defaults!)
   const initialCam = useMemo(() => getDefaultCamParamsForUnits(doc.settings.units), []); // eslint-disable-line react-hooks/exhaustive-deps
@@ -505,9 +491,7 @@ export const V4StudioDialog: React.FC<V4StudioDialogProps> = ({
   const liveDocRef = useRef(doc);
   liveDocRef.current = doc;
   const nestJobRef = useRef(0);
-  const jsJobRef = useRef(0);
   const nestAbortRef = useRef<AbortController | null>(null);
-  const jsAbortRef = useRef<AbortController | null>(null);
 
   const cardRef = useRef<HTMLDivElement>(null);
   const openerRef = useRef<HTMLElement | null>(null);
@@ -555,9 +539,7 @@ export const V4StudioDialog: React.FC<V4StudioDialogProps> = ({
       openerRef.current = null;
       mountedRef.current = false;
       nestJobRef.current++;
-      jsJobRef.current++;
       nestAbortRef.current?.abort();
-      jsAbortRef.current?.abort();
     };
   }, []);
 
@@ -581,12 +563,6 @@ export const V4StudioDialog: React.FC<V4StudioDialogProps> = ({
   const [lffInput, setLffInput] = useState('# LetterSpacing: 2\n[0041]\n0,0;3,9;6,0\n1,3;5,3');
   const [activeStrokeFam, setActiveStrokeFam] = useState<StrokeFontFamily | 'none'>('simplex');
   const [styleMsg, setStyleMsg] = useState('');
-
-  // JS Plugin state
-  const [jsCode, setJsCode] = useState(DEFAULT_JS_SNIPPET);
-  const [jsBusy, setJsBusy] = useState(false);
-  const [jsLogs, setJsLogs] = useState<string[]>([]);
-  const [jsError, setJsError] = useState<string | null>(null);
 
   const nestCandidateIds = useMemo(
     () => (tab === 'cam' ? (selectedIds.size > 0 ? [...selectedIds] : doc.entities.map((e) => e.id)) : []),
@@ -628,7 +604,7 @@ export const V4StudioDialog: React.FC<V4StudioDialogProps> = ({
           <div>
             <h3 style={{ margin: 0 }}>Desk2D Studio</h3>
             <span style={{ fontSize: 11, opacity: 0.72 }}>
-              {hw.hardwareConcurrency} cores · {hw.workerSupported ? 'Web Worker Pool Ready' : 'Main-Thread Fallback'}
+              CNC/laser, nesting, dynamic blocks, styles and symbols
             </span>
           </div>
           <button type="button" className="icon-btn" onClick={onClose} aria-label="Close dialog" title="Close (Esc)">✕</button>
@@ -641,7 +617,6 @@ export const V4StudioDialog: React.FC<V4StudioDialogProps> = ({
               ['dynblock', 'Dynamic Block Editor'],
               ['styles', 'Section Styles, .PAT & SHX/LFF'],
               ['symbols', `Symbol Library (${totalSymbolCount})`],
-              ['js', 'JS Plugin Console'],
             ] as const
           ).map(([id, label]) => (
             <button
@@ -1505,98 +1480,6 @@ export const V4StudioDialog: React.FC<V4StudioDialogProps> = ({
           />
         )}
 
-        {tab === 'js' && (
-          <div style={{ display: 'grid', gap: 8 }}>
-            <textarea
-              rows={10}
-              value={jsCode}
-              onChange={(e) => setJsCode(e.target.value)}
-              style={{ width: '100%', fontFamily: 'ui-monospace, Consolas, monospace', fontSize: 12 }}
-            />
-            <div style={{ display: 'flex', gap: 8 }}>
-              <button
-                type="button"
-                className="mini-btn accent"
-                disabled={jsBusy || !hw.workerSupported}
-                title={hw.workerSupported ? undefined : 'Sandboxed JS plugins require Web Worker isolation (unavailable in this browser).'}
-                onClick={() => {
-                  const jobId = ++jsJobRef.current;
-                  const snapDoc = doc;
-                  const codeSnap = jsCode;
-                  jsAbortRef.current?.abort();
-                  const ctrl = new AbortController();
-                  jsAbortRef.current = ctrl;
-                  setJsBusy(true);
-                  setJsError(null);
-                  void dispatchWorkerOrFallback(
-                    { kind: 'plugin', doc: snapDoc, sourceCode: codeSnap },
-                    () => runSandboxedJsPlugin(codeSnap, snapDoc),
-                    { timeoutMs: 10000, signal: ctrl.signal, dedicatedWorker: true, allowFallbackOnError: false },
-                  )
-                    .then(({ result: res, usedWorker }) => {
-                      if (!mountedRef.current || jsJobRef.current !== jobId) return;
-                      setJsLogs(res.logs);
-                      if (!res.ok) {
-                        setJsError(res.error ?? 'Plugin error');
-                      } else {
-                        const check = tryApplyJsPluginDelta(liveDocRef.current, res, snapDoc);
-                        if (!check.applied) {
-                          setJsError(check.conflictReason ?? 'Plugin result discarded due to concurrent drawing edits.');
-                        } else {
-                          onApplyDoc(
-                            (d) => applyJsPluginDelta(d, res, snapDoc),
-                            `JSRUN${usedWorker ? ' (Worker)' : ''}: Executed sandboxed JS plugin (${res.addedEntities?.length ?? res.createdIds.length} objects created, ${res.stepsExecuted} steps).`,
-                            undefined,
-                            (applied) => {
-                              if (!mountedRef.current || jsJobRef.current !== jobId) return;
-                              setJsError(
-                                applied
-                                  ? null
-                                  : 'Plugin result discarded: drawing changed while plugin was running.',
-                              );
-                            },
-                          );
-                        }
-                      }
-                    })
-                    .catch((err: unknown) => {
-                      if (!mountedRef.current || jsJobRef.current !== jobId) return;
-                      setJsError(err instanceof Error ? err.message : String(err));
-                    })
-                    .finally(() => {
-                      if (mountedRef.current && jsJobRef.current === jobId) setJsBusy(false);
-                    });
-                }}
-              >
-                {!hw.workerSupported
-                  ? 'JS Plugins Require Web Worker (Unavailable)'
-                  : jsBusy
-                    ? 'Running Plugin in Worker...'
-                    : 'Run Sandboxed JS Plugin (Worker / CSP-Safe)'}
-              </button>
-              {jsBusy && (
-                <button
-                  type="button"
-                  className="mini-btn"
-                  onClick={() => {
-                    jsJobRef.current++;
-                    jsAbortRef.current?.abort();
-                    setJsBusy(false);
-                    setJsError('Plugin execution cancelled by user.');
-                  }}
-                >
-                  Cancel
-                </button>
-              )}
-            </div>
-            {jsError && <div style={{ color: 'var(--red)', fontSize: 12 }}>{jsError}</div>}
-            {jsLogs.length > 0 && (
-              <pre style={{ background: 'rgba(0,0,0,0.25)', padding: 8, fontSize: 11, margin: 0 }}>
-                {jsLogs.join('\n')}
-              </pre>
-            )}
-          </div>
-        )}
       </div>
     </div>
   );
