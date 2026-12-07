@@ -114,7 +114,8 @@ function vplayerLayerOptions(doc: CadDocument, layout: LayoutConfig, vpId: strin
   const layers = doc.layers.filter((l) => l.name !== 'DEFPOINTS');
   const layerChips = layers.slice(0, VPLAYER_MAX_CHIPS).map((l) => {
     const isHidden = vp ? isLayerHiddenInViewport(vp, l.name) : false;
-    return { label: `${isHidden ? 'Show' : 'Hide'} ${l.name}`, keyword: l.name };
+    // Explicit action, so a layer named DONE or PANEL is hidden/shown instead of running that option.
+    return { label: `${isHidden ? 'Show' : 'Hide'} ${l.name}`, keyword: `${l.name},${isHidden ? 'SHOW' : 'HIDE'}` };
   });
   const more = layers.length > VPLAYER_MAX_CHIPS ? `All ${layers.length} layers…` : 'VP layer panel…';
   return [...layerChips, { label: more, keyword: 'PANEL' }, { label: 'Done', keyword: 'DONE' }];

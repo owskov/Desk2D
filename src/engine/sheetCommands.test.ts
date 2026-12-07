@@ -32,6 +32,10 @@ import {
   generateSheetSetTocTable,
   readDwgVersionMagic,
   refreshSheetSetDocument,
+  attachOpenDrawing,
+  isSheetSetModified,
+  parseSheetSet,
+  serializeSheetSet,
   serializeTemplate,
   serializeTemplateDwt,
   deserializeTemplate,
@@ -332,6 +336,32 @@ describe('Council R3 — revisions, copies with the same id, free strips, VPLAYE
     expect(f.x + f.width <= mid.x || f.x >= mid.x + mid.width).toBe(true);
   });
 
+  it('R4: Auto-arrange stacks viewports in a narrow strip beside a full-height locked one', () => {
+    const layout = createBlankDocument('A', 'mm').layouts[0];
+    const area = paperDrawingArea(layout);
+    const side = 32;
+    const mid = vp('L', { locked: true, x: area.x + side + 6, y: area.y, width: area.width - 2 * (side + 6), height: area.height });
+    const out = arrangeViewports({ ...layout, viewports: [mid, vp('F'), vp('G')] });
+    expect(out).not.toBeNull();
+    for (const f of out!.slice(1)) {
+      expect(f.width).toBeGreaterThanOrEqual(15);
+      expect(f.x + f.width <= mid.x || f.x >= mid.x + mid.width).toBe(true);
+    }
+  });
+
+  it('R4: a layer named DONE or PANEL is hidden by its chip instead of running that option', () => {
+    const base = docWithViewports(1);
+    const doc: CadDocument = { ...base, layers: [{ ...base.layers[0], name: 'DONE' }, { ...base.layers[0], name: 'PANEL' }, ...base.layers] };
+    const start = startCommand('VPLAYER', doc, new Set());
+    for (const name of ['DONE', 'PANEL']) {
+      const chip = start.nextState!.options!.find((o) => o.label === `Hide ${name}`)!;
+      expect(chip).toBeTruthy();
+      const res = handleCommandInput(start.nextState!, chip.keyword, doc, null, 1);
+      expect(res.nextState).not.toBeNull();
+      expect(apply(doc, res).layouts[0].viewports![0].frozenLayers).toContain(name);
+    }
+  });
+
   it('VPLAYER rejects an unknown third option instead of a silent no-op', () => {
     const doc = docWithViewports(1);
     const start = startCommand('VPLAYER', doc, new Set());
@@ -401,6 +431,52 @@ describe('RAPPORT 2.5 + 2.9 — Sheet Set & Publish never invent sheets or "UNTI
     expect(set.sheets.map((s) => s.layoutName)).toEqual(['A3 Oversigt', 'A4 Detalje']);
     expect(set.sheets.map((s) => s.sheetNumber)).toEqual(['A-001', 'A-002']);
     expect(set.sheets[0].doc).toBe(edited);
+  });
+});
+
+describe('Council R4 — Sheet Set load and rename', () => {
+  it('a loaded .f2dst that holds the open drawing stays live (edits reach the set)', () => {
+    const d = createBlankDocument('Plan', 'mm');
+    const live: CadDocument = { ...d, layouts: [{ ...d.layouts[0], name: 'A1 Plan', viewports: [vp('v1')] }, d.layouts[1]] };
+    const saved = serializeSheetSet(createSheetSetProject('Projekt', [{ fileName: 'Plan.f2d', doc: live }]));
+    const loaded = attachOpenDrawing(parseSheetSet(saved), 'Plan.f2d', live);
+    expect(loaded.sheets.every((s) => s.doc === live)).toBe(true);
+    const edited: CadDocument = { ...live, layouts: [{ ...live.layouts[0], revision: 'C' }, live.layouts[1]] };
+    refreshSheetSetDocument(loaded, 'Plan.f2d', edited, live);
+    expect(loaded.sheets[0].revision).toBe('C');
+    expect(loaded.sheets[0].doc).toBe(edited);
+  });
+
+  it('a loaded .f2dst without the open drawing is left as it is', () => {
+    const other = createBlankDocument('Anneks', 'mm');
+    const otherSheets: CadDocument = { ...other, layouts: [{ ...other.layouts[0], name: 'A3 Snit', viewports: [vp('v1')] }] };
+    const saved = serializeSheetSet(createSheetSetProject('Projekt', [{ fileName: 'Anneks.f2d', doc: otherSheets }]));
+    const open = createBlankDocument('Plan', 'mm');
+    const loaded = attachOpenDrawing(parseSheetSet(saved), 'Plan.f2d', open);
+    expect(loaded.sheets.map((s) => s.fileName)).toEqual(['Anneks.f2d']);
+  });
+
+  it('"New set" asks first whenever the set holds any change (name, numbering, order …)', () => {
+    const d = createBlankDocument('Plan', 'mm');
+    const fresh = createSheetSetProject('Plan', [{ fileName: 'Plan.f2d', doc: d }]);
+    expect(isSheetSetModified(fresh, 'Plan.f2d', d, 'Plan')).toBe(false);
+    expect(isSheetSetModified({ ...fresh, name: 'Villa Hansen' }, 'Plan.f2d', d, 'Plan')).toBe(true);
+    expect(isSheetSetModified({ ...fresh, author: 'OBW' }, 'Plan.f2d', d, 'Plan')).toBe(true);
+    expect(isSheetSetModified({ ...fresh, numberingPrefix: 'K-' }, 'Plan.f2d', d, 'Plan')).toBe(true);
+    const copy = { ...fresh.sheets[0], doc: { ...d } };
+    expect(isSheetSetModified({ ...fresh, sheets: [...fresh.sheets, copy] }, 'Plan.f2d', d, 'Plan')).toBe(true);
+  });
+
+  it('renaming the drawing updates an automatic sheet title instead of freezing the old name', () => {
+    const d = createBlankDocument('Plan', 'mm');
+    const set = createSheetSetProject('Projekt', [{ fileName: 'Plan.f2d', doc: d }]);
+    const before = set.sheets[0].sheetTitle;
+    expect(before).toContain('Plan');
+    const renamed: CadDocument = { ...d, name: 'Stueplan' };
+    refreshSheetSetDocument(set, 'Stueplan.f2d', renamed, d);
+    expect(set.sheets[0].fileName).toBe('Stueplan.f2d');
+    expect(set.sheets[0].sheetTitle).not.toContain('Plan ');
+    expect(set.sheets[0].sheetTitle).toContain('Stueplan');
   });
 });
 

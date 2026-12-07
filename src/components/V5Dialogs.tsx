@@ -25,6 +25,8 @@ import {
   parseXlsxWorkbook,
   publishSheetSetToPdf,
   refreshSheetSetDocument,
+  attachOpenDrawing,
+  isSheetSetModified,
   removeSheetSetEntry,
   reorderSheetSetEntry,
   serializeSheetSet,
@@ -332,6 +334,8 @@ export const V5StudioDialog: React.FC<V5StudioDialogProps> = ({
   const tss = (en: string, dk: string) => (uiLang === 'da' ? dk : en);
   const focusedSheetSet = initialTab === 'sheetset';
   const [confirmNewSet, setConfirmNewSet] = useState(false);
+  // The "Really start over?" confirmation only applies to the set as it was when it was asked.
+  useEffect(() => setConfirmNewSet(false), [sheetSet]);
   const [ssmOcg, setSsmOcg] = useState(true);
   const [ssmPdfA, setSsmPdfA] = useState(false);
 
@@ -663,7 +667,7 @@ export const V5StudioDialog: React.FC<V5StudioDialogProps> = ({
                       const f = inputEl.files?.[0];
                       if (!f) return;
                       try {
-                        setSheetSet(parseSheetSet(await f.text()));
+                        setSheetSet(attachOpenDrawing(parseSheetSet(await f.text()), currentSheetFileRef.current, doc));
                         setStatusMsg(`Loaded sheet set ${f.name} (embedded drawing snapshots verified).`);
                       } catch (err) {
                         setStatusMsg(err instanceof Error ? err.message : String(err));
@@ -961,10 +965,10 @@ export const V5StudioDialog: React.FC<V5StudioDialogProps> = ({
                 className="btn-secondary"
                 title={tss('Start over with only the current drawing', 'Start forfra med kun den aktuelle tegning')}
                 onClick={() => {
-                  const hasWork = sheetSet.sheets.some((s) => s.fileName !== currentSheetFileRef.current) || Boolean(sheetSet.projectNumber);
+                  const hasWork = isSheetSetModified(sheetSet, currentSheetFileRef.current, doc, drawingBaseName(doc.name || 'Project Sheet Set'));
                   if (hasWork && !confirmNewSet) {
                     setConfirmNewSet(true);
-                    setStatusMsg(tss('This removes the other drawings and the project number from the set. Click "Really start over?" to continue.', 'Det fjerner de andre tegninger og projektnummeret fra sættet. Klik "Start forfra?" for at fortsætte.'));
+                    setStatusMsg(tss('This throws away the changes in the set (other drawings, project info, numbering, order). Click "Really start over?" to continue.', 'Det kasserer ændringerne i sættet (andre tegninger, projektoplysninger, nummerering, rækkefølge). Klik "Start forfra?" for at fortsætte.'));
                     return;
                   }
                   setConfirmNewSet(false);

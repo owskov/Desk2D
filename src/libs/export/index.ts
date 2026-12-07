@@ -73,6 +73,8 @@ export {
   createSheetSetProject,
   addDocumentToSheetSet,
   refreshSheetSetDocument,
+  attachOpenDrawing,
+  isSheetSetModified,
   autoNumberSheetSet,
   reorderSheetSetEntry,
   removeSheetSetEntry,

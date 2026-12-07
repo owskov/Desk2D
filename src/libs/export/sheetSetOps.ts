@@ -116,8 +116,6 @@ export function refreshSheetSetDocument(
   const wantedNow = new Set(defaultPublishLayouts(doc.layouts).map((l) => l.id));
   let lastIdx = -1;
   const updated: SheetSetEntry[] = [];
-  // The live drawing's entries are the ones whose document IS this drawing (same id), so another file
-  // with the same name (e.g. Plan.f2d from another folder) is never replaced by the open drawing.
   // With `previousDoc`, the live entries are exactly those that hold that document object (survives a
   // rename and never captures a separate copy that happens to share the id); otherwise name + id.
   const isLive = (s: SheetSetEntry) => (previousDoc ? s.doc === previousDoc || s.doc === doc : s.fileName === fileName && s.doc.id === doc.id);
@@ -130,7 +128,8 @@ export function refreshSheetSetDocument(
     if (!lay) continue; // sheet deleted from the drawing
     if (isPristineDefaultLayout(lay) && !wantedNow.has(lay.id)) continue; // untouched auto-sheet, now that real sheets exist
     const prevLay = s.doc.layouts.find((l) => l.id === s.layoutId) ?? lay;
-    const autoTitle = resolveSheetTitle(prevLay, drawingName);
+    // Compare against the title the entry would have had automatically (under its old file name).
+    const autoTitle = resolveSheetTitle(prevLay, drawingBaseName(s.fileName || s.doc.name));
     const keepUserTitle = s.sheetTitle !== autoTitle;
     // Revision follows the sheet unless it was changed in the set itself.
     const keepUserRevision = s.revision !== (prevLay.revision || 'A');
@@ -167,6 +166,29 @@ export function refreshSheetSetDocument(
   project.sheets = updated;
   autoNumberSheetSet(project);
   return project;
+}
+
+/**
+ * After loading a saved set: if it contains the open drawing (same file name + drawing id), its
+ * entries are re-attached to the live document so later edits keep reaching the set. A set that does
+ * not contain the open drawing is returned unchanged (the drawing is not added behind the user's back).
+ */
+export function attachOpenDrawing(project: SheetSetProject, fileName: string, doc: CadDocument): SheetSetProject {
+  const holds = project.sheets.some((s) => s.fileName === fileName && s.doc.id === doc.id);
+  return holds ? refreshSheetSetDocument(project, fileName, doc) : project;
+}
+
+/**
+ * True when starting a new set would throw away anything: other drawings, project info, numbering,
+ * edited titles/numbers/revisions or a changed order, compared to a fresh set seeded from `doc`.
+ */
+export function isSheetSetModified(project: SheetSetProject, fileName: string, doc: CadDocument, freshName: string): boolean {
+  const fresh = createSheetSetProject(freshName, [{ fileName, doc }]);
+  const meta = (p: SheetSetProject) =>
+    JSON.stringify([p.name, p.projectNumber, p.client, p.author, p.numberingPrefix, p.numberingStart, p.numberingPad, p.customFields]);
+  const rows = (p: SheetSetProject) =>
+    JSON.stringify(p.sheets.map((s) => [s.doc === doc, s.fileName, s.layoutId, s.sheetNumber, s.sheetTitle, s.revision]));
+  return meta(project) !== meta(fresh) || rows(project) !== rows(fresh);
 }
 
 export function autoNumberSheetSet(

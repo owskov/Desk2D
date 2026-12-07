@@ -333,11 +333,22 @@ export function arrangeViewports(layout: LayoutConfig, gapMm = 6): PaperViewport
     const usable = candidates
       .filter((c) => c.width >= 20 && c.height >= 20 && !locked.some((l) => overlaps(c, l)))
       .sort((a, b) => b.width * b.height - a.width * a.height);
-    for (const region of usable) {
-      const cells = tileRect(region, free.length, gapMm);
-      if (cells.every((c) => c.width >= 15 && c.height >= 15)) {
-        rects = cells;
-        break;
+    // In each strip try the normal grid, then one column (stacked), then one row.
+    const strip = (r: PaperRect, n: number, vertical: boolean): PaperRect[] => {
+      const along = vertical ? r.height : r.width;
+      const size = (along - gapMm * (n - 1)) / n;
+      return Array.from({ length: n }, (_, i) =>
+        vertical
+          ? { x: r.x, y: r.y + i * (size + gapMm), width: r.width, height: size }
+          : { x: r.x + i * (size + gapMm), y: r.y, width: size, height: r.height },
+      );
+    };
+    search: for (const region of usable) {
+      for (const cells of [tileRect(region, free.length, gapMm), strip(region, free.length, true), strip(region, free.length, false)]) {
+        if (cells.every((c) => c.width >= 15 && c.height >= 15)) {
+          rects = cells;
+          break search;
+        }
       }
     }
   }
