@@ -159,7 +159,13 @@ export const WireReportDialog: React.FC<WireReportDialogProps> = ({
             type="button"
             className="btn-primary"
             data-testid="wire-report-insert-table"
+            title="Close this list and click on the drawing where the table goes (live preview + OSNAP)"
             onClick={() => {
+              if (onRunHostAction) {
+                onClose();
+                onRunHostAction('placeWireTable');
+                return;
+              }
               const place = { x: doc.camera.x, y: doc.camera.y };
               const tbl = wireReportToTableEntity(report, doc, place);
               onCommitDoc((d) => ({ ...d, entities: [...d.entities, tbl] }), true);
@@ -168,7 +174,7 @@ export const WireReportDialog: React.FC<WireReportDialogProps> = ({
               onClose();
             }}
           >
-            Insert Table on Drawing
+            Place Table on Drawing →
           </button>
         )}
       </div>

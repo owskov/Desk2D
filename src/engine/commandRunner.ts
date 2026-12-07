@@ -751,6 +751,9 @@ export function isObjectPickStep(state: ActiveCommandState | null): boolean {
     case 'WALLOPENING':
     case 'WIRECONNECT':
       return true;
+    // A click INSIDE a room must stay where it is (OSNAP would pull it onto a wall and miss the room)
+    case 'ROOMTAG':
+      return state.mode !== 'NAME';
     case 'FILLETRAD':
     case 'ARRAYEDIT':
       return state.step === 0;

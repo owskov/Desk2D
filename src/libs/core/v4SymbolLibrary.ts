@@ -588,20 +588,35 @@ export function searchSymbolLibrary(
       }
     }
   }
-  return all.filter((item) => {
-    if (category && category !== 'All' && item.category !== category) return false;
-    if (tokens.length === 0) return true;
-    const haystack = [
-      item.name,
-      item.id,
-      item.category,
-      item.description,
-      ...item.tags,
-    ]
-      .join(' ')
-      .toLowerCase();
-    return tokens.every((tok) => haystack.includes(tok));
+  // A token matches at the START of a word (so "door" finds doors, not "indoor plant"). Hits in the
+  // name / id / tags rank above hits only in the description ("wardrobe with … doors").
+  const wordStarts = (text: string, tok: string): boolean => {
+    let i = text.indexOf(tok);
+    while (i >= 0) {
+      if (i === 0 || !/[a-z0-9æøå]/.test(text[i - 1])) return true;
+      i = text.indexOf(tok, i + 1);
+    }
+    return false;
+  };
+  const scored: Array<{ item: ExpandedSymbolItem; score: number; order: number }> = [];
+  all.forEach((item, order) => {
+    if (category && category !== 'All' && item.category !== category) return;
+    if (tokens.length === 0) {
+      scored.push({ item, score: 0, order });
+      return;
+    }
+    const primary = [item.name, item.id, ...item.tags].join(' ').toLowerCase();
+    const secondary = `${item.category} ${item.description}`.toLowerCase();
+    let score = 0;
+    for (const tok of tokens) {
+      if (wordStarts(primary, tok)) score += 2;
+      else if (wordStarts(secondary, tok)) score += 1;
+      else return;
+    }
+    scored.push({ item, score, order });
   });
+  scored.sort((a, b) => b.score - a.score || a.order - b.order);
+  return scored.map((s) => s.item);
 }
 
 export interface BlockLocalBounds {

@@ -947,6 +947,7 @@ export function tryHandleV4CommandPoint(
     case 'WALLOPENING':
     case 'ROOMTAG':
     case 'WIRECONNECT':
+    case 'WIREREPORT':
       return handleSymbolDomainPoint(state, worldPt, doc, pickTol);
 
     default:

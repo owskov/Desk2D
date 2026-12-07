@@ -132,6 +132,7 @@ import {
   writeLargeAutosaveIdb,
   writeShowPreviewFeatures,
   writeSuppressDefaultAppPrompt,
+  COMMAND_CATALOG,
 } from '@core/index';
 import { exportDocumentToDwgModern, parseDwg, summarizeDwgExportSimplifications, writeDwg } from '@dwg/index';
 import { decodeDxfBytes, parseDxf, parseDxfWithStats, summarizeDxfExportSimplifications, writeDxf } from '@dxf/index';
@@ -195,7 +196,7 @@ import {
   switchPlaceBlockSymbol,
   syncCommandStateWithDoc,
 } from './engine/commandRunner';
-import { resolveInterruptingCommand } from './engine/symbolDomainCommands';
+import { createWireTablePlacementState, resolveInterruptingCommand } from './engine/symbolDomainCommands';
 import { DIRECT_DIM_CONSTRAINT_NAMES, DIRECT_GEOM_CONSTRAINT_NAMES } from './engine/v3Commands';
 import type { InteractiveConstraintPickSpec } from '@parametric/index';
 import { Ribbon } from './components/Ribbon';
@@ -799,7 +800,7 @@ export const App: React.FC = () => {
   const [dialog, setDialog] = useState<ActiveDialog>(null);
   /** Docked Symbol Library palette (TOOLPALETTES) — stays open while stamping symbols */
   const [symbolPaletteOpen, setSymbolPaletteOpen] = useState(false);
-  const [placingSymbol, setPlacingSymbol] = useState<{ key: string; label: string } | null>(null);
+  const [placingSymbol, setPlacingSymbol] = useState<{ key: string; label: string; sourceName: string } | null>(null);
   const [dialogTab, setDialogTab] = useState<string | undefined>(undefined);
   useEffect(() => {
     notifyActiveCommandChanged(activeCommand?.name ?? null);
@@ -1694,7 +1695,7 @@ export const App: React.FC = () => {
       // Defer block registration until the first actual stamp so Esc never leaks orphan blocks & Ctrl+Z undoes atomically!
       const pendingDef = doc.blocks[blockKey] ? undefined : candidateDef;
       const cur = activeCommandRef.current;
-      setPlacingSymbol({ key: blockKey, label: displayName });
+      setPlacingSymbol({ key: blockKey, label: displayName, sourceName: block.name });
       if (cur?.name === 'PLACEBLOCK') {
         // Palette stays open: switch symbol without leaving placement (rotation/flip carry over)
         setActiveCommand(switchPlaceBlockSymbol(cur, blockKey, scale, pendingDef));
@@ -3767,12 +3768,17 @@ export const App: React.FC = () => {
       else if (action === 'svg') handleExportSvg(overrideDoc);
       else if (action === 'undo') handleUndo();
       else if (action === 'redo') handleRedo();
-      else if (action.startsWith('command:')) {
+      else if (action === 'placeWireTable') {
+        // Wire list -> canvas placement with a table ghost + OSNAP (never dumped at the view centre)
+        setSelectedIds(new Set());
+        setActiveCommand(createWireTablePlacementState());
+        appendLogs(['WIREREPORT: Click where the wire list table goes (top-left corner) · Esc = cancel.']);
+      } else if (action.startsWith('command:')) {
         const cmd = action.slice('command:'.length);
         setTimeout(() => runCommandByNameRef.current?.(cmd), 0);
       }
     },
-    [handleSaveProject, handleExportDxf, handleExportDwg, handleExportSvg, handleUndo, handleRedo],
+    [handleSaveProject, handleExportDxf, handleExportDwg, handleExportSvg, handleUndo, handleRedo, setSelectedIds, appendLogs],
   );
 
   const runCommandByName = useCallback(
@@ -4268,11 +4274,11 @@ export const App: React.FC = () => {
         if (activeCommand.name === 'PLACEBLOCK') setSelectedIds(new Set());
         appendLogs([activeCommand.name === 'PLACEBLOCK' && activeCommand.step > 0 ? `PLACEBLOCK: Done (${activeCommand.step} placed).` : '*Cancel*']);
       }
-    } else if (symbolPaletteOpen) {
-      // 2nd Esc after stamping closes the Symbol Library palette
-      setSymbolPaletteOpen(false);
     } else if (selectedIds.size > 0) {
       setSelectedIds(new Set());
+    } else if (symbolPaletteOpen) {
+      // Next Esc after stamping (nothing selected) closes the Symbol Library palette
+      setSymbolPaletteOpen(false);
     } else if (cliHistoryExpanded) {
       setCliHistoryExpanded(false);
     }
@@ -5328,6 +5334,8 @@ export const App: React.FC = () => {
   );
 
   const closeTabRef = useRef<(idx: number) => void>(() => {});
+  /** Last instant R/F while stamping: undone when the user was actually typing a command (R+O = ROTATE …). */
+  const placeInstantKeyRef = useRef<{ letter: string; undo: string; at: number; step: number } | null>(null);
 
   // Global CAD Keyboard Shortcuts & Seamless CLI Capture!
   useEffect(() => {
@@ -5511,6 +5519,39 @@ export const App: React.FC = () => {
           handleCliSubmit('');
           return;
         }
+        // R/F followed quickly by a letter that continues a command name (RO -> ROTATE, FI -> FILLET):
+        // the user was typing — undo the instant rotate/flip and hand both letters to the command line.
+        const lastInstant = placeInstantKeyRef.current;
+        placeInstantKeyRef.current = null;
+        if (
+          lastInstant &&
+          activeCommand?.name === 'PLACEBLOCK' &&
+          !inCli &&
+          !isTextInput &&
+          !e.ctrlKey &&
+          !e.metaKey &&
+          !e.altKey &&
+          /^[a-z]$/i.test(e.key) &&
+          performance.now() - lastInstant.at < 700 &&
+          // a stamp placed since then means the letters were not typed together
+          (activeCommand.step ?? 0) === lastInstant.step
+        ) {
+          const typed = lastInstant.letter + e.key.toUpperCase();
+          const continuesCommand = COMMAND_CATALOG.some((c) => c.name.startsWith(typed) || c.aliases.some((a) => a.toUpperCase().startsWith(typed)));
+          if (continuesCommand) {
+            e.preventDefault();
+            handleCliSubmit(lastInstant.undo);
+            const input = cliInputRef.current;
+            if (input) {
+              const setValue = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set;
+              setValue?.call(input, typed);
+              input.dispatchEvent(new Event('input', { bubbles: true }));
+              input.focus();
+              input.setSelectionRange(typed.length, typed.length);
+            }
+            return;
+          }
+        }
         // While stamping symbols: single keys R (rotate 90°, Shift+R = -90°) and F (flip) act immediately
         if (
           activeCommand?.name === 'PLACEBLOCK' &&
@@ -5523,7 +5564,9 @@ export const App: React.FC = () => {
           (k === 'r' || k === 'f')
         ) {
           e.preventDefault();
-          handleCliSubmit(k === 'f' ? 'F' : e.shiftKey ? 'R-90' : 'R90');
+          const instant = k === 'f' ? 'F' : e.shiftKey ? 'R-90' : 'R90';
+          handleCliSubmit(instant);
+          placeInstantKeyRef.current = { letter: k.toUpperCase(), undo: instant === 'F' ? 'F' : instant === 'R90' ? 'R-90' : 'R90', at: performance.now(), step: activeCommand.step ?? 0 };
           return;
         }
         // Typing any alphanumeric or @ / ( / - symbol focuses the AutoCAD Command Line seamlessly!
@@ -6277,6 +6320,8 @@ export const App: React.FC = () => {
                         ? placingSymbol.label
                         : (activeCommand.pendingText ?? ''),
                     blockKey: activeCommand.pendingText ?? '',
+                    sourceName:
+                      placingSymbol && placingSymbol.key === activeCommand.pendingText ? placingSymbol.sourceName : (activeCommand.pendingText ?? ''),
                     count: activeCommand.step ?? 0,
                     rotDeg: activeCommand.numbers?.[2] ?? 0,
                     flipped: (activeCommand.numbers?.[0] ?? 1) < 0,

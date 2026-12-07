@@ -361,22 +361,30 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
                       );
                     }
                     if (param.kind === 'stretch') {
+                      // Show the real size in drawing units (e.g. "Door Width 900" in a mm drawing), not the raw
+                      // block-unit stretch delta: base length (base point -> grip) + stretch, times the insert scale.
                       const isY = param.axis === 'y';
+                      const bp = doc.blocks[single.blockName].basePoint;
+                      const baseLen = isY ? param.position.y - bp.y : param.position.x - bp.x;
+                      const scale = Math.abs(isY ? single.scaleY : single.scaleX) || 1;
+                      const stretch = isY ? (single.dynamicValues?.stretchY ?? 0) : (single.dynamicValues?.stretchX ?? 0);
+                      const shown = Number(((baseLen + stretch) * scale).toFixed(6));
                       return (
                         <React.Fragment key={param.id}>
                           {numField(
-                            param.name,
-                            isY ? (single.dynamicValues?.stretchY ?? 0) : (single.dynamicValues?.stretchX ?? 0),
+                            `${param.name} (${doc.settings.units})`,
+                            shown,
                             (v) =>
                               updateSingle((c) => {
-                                if (c.type === 'insert') {
+                                if (c.type === 'insert' && Number.isFinite(v) && v > 0) {
+                                  const next = Number((v / scale - baseLen).toFixed(9));
                                   c.dynamicValues = {
                                     ...(c.dynamicValues ?? {}),
-                                    ...(isY ? { stretchY: v } : { stretchX: v }),
+                                    ...(isY ? { stretchY: next } : { stretchX: next }),
                                   };
                                 }
                               }),
-                            5,
+                            Math.max(1e-6, 5 * scale),
                           )}
                         </React.Fragment>
                       );

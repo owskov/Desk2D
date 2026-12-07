@@ -2,6 +2,7 @@ import {
   angleBetweenPoints,
   bboxFromPoints,
   bboxSize,
+  computeMLineOutlines,
   dist,
   matApply,
   matBlockTransform,
@@ -293,32 +294,60 @@ export function insertSmartWallOpening(
   wallId: string,
   insertId: string,
   openingWidth?: number,
-): { doc: CadDocument; aligned: boolean } {
+): { doc: CadDocument; aligned: boolean; reason?: string } {
   const wall = doc.entities.find((e): e is MLineEntity => e.id === wallId && e.type === 'mline');
   const ins = doc.entities.find((e): e is InsertEntity => e.id === insertId && e.type === 'insert');
   if (!wall || !ins || wall.points.length < 2) return { doc, aligned: false };
+  if (isEntityLocked(ins, doc)) return { doc, aligned: false, reason: 'That door/window is on a locked layer — unlock it first.' };
 
   const probe = currentOpeningCenter(ins, doc);
-  let bestSeg = -1, bestDist = Infinity, bestProj = wall.points[0];
+  let bestSeg = -1, bestDist = Infinity;
   const segCount = wall.closed ? wall.points.length : wall.points.length - 1;
+  const { left, right } = computeMLineOutlines(wall.points, wall.width, wall.justification, wall.closed);
+  // Wall centre line of segment i (midway between the two faces — not the justification reference line)
+  const centreOf = (i: number): [Point2D, Point2D] | null => {
+    const j = (i + 1) % wall.points.length;
+    const l0 = left[i], r0 = right[i], l1 = left[j], r1 = right[j];
+    if (!l0 || !r0 || !l1 || !r1) return null;
+    return [pt((l0.x + r0.x) / 2, (l0.y + r0.y) / 2), pt((l1.x + r1.x) / 2, (l1.y + r1.y) / 2)];
+  };
   for (let i = 0; i < segCount; i++) {
-    const a = wall.points[i], b = wall.points[(i + 1) % wall.points.length];
+    const c = centreOf(i);
+    if (!c) continue;
+    const [a, b] = c;
     const dx = b.x - a.x, dy = b.y - a.y;
     const l2 = dx * dx + dy * dy;
     if (l2 < 1e-9) continue;
     const t = Math.max(0, Math.min(1, ((probe.x - a.x) * dx + (probe.y - a.y) * dy) / l2));
-    const proj = pt(a.x + t * dx, a.y + t * dy);
-    const d = dist(probe, proj);
+    const d = Math.hypot(a.x + t * dx - probe.x, a.y + t * dy - probe.y);
     if (d < bestDist) {
-      bestDist = d; bestSeg = i; bestProj = proj;
+      bestDist = d; bestSeg = i;
     }
   }
   if (bestSeg < 0) return { doc, aligned: false };
+  const centre = centreOf(bestSeg)!;
+  const [ca, cb] = centre;
+  const segLen = dist(ca, cb);
+  const ux = (cb.x - ca.x) / segLen, uy = (cb.y - ca.y) / segLen;
+  const sProbe = (probe.x - ca.x) * ux + (probe.y - ca.y) * uy;
+  const target = pt(ca.x + ux * sProbe, ca.y + uy * sProbe);
+  const alignedIns = alignInsertOnLine(ins, doc, ca, cb, target);
+  // Openings are stored along the reference segment (points[i] -> points[i+1]); same direction, shifted origin
   const a = wall.points[bestSeg];
   const b = wall.points[(bestSeg + 1) % wall.points.length];
-  const alignedIns = alignInsertOnLine(ins, doc, a, b, bestProj);
   const span = computeOpeningSpan(alignedIns, doc, a, b);
   if (!span) return { doc, aligned: false };
+  // Both jambs must fit on the straight part of BOTH faces (never eat a corner or run past a wall end)
+  const j = (bestSeg + 1) % wall.points.length;
+  const along = (p: Point2D) => (p.x - a.x) * ux + (p.y - a.y) * uy;
+  const clearFrom = Math.max(along(left[bestSeg]), along(right[bestSeg]));
+  const clearTo = Math.min(along(left[j]), along(right[j]));
+  const eps = 1e-6 * Math.max(1, segLen);
+  const s1 = span.center - span.width / 2;
+  const s2 = span.center + span.width / 2;
+  if (s1 < clearFrom - eps || s2 > clearTo + eps) {
+    return { doc, aligned: false, reason: 'The door/window is wider than the straight wall piece here (corner or wall end) — move it along the wall first.' };
+  }
   const opening = {
     id: createId(),
     insertId: ins.id,
@@ -430,66 +459,100 @@ function nearestStraightSeg(e: CadEntity, p: Point2D): StraightSeg | null {
   return best;
 }
 
+/** A LINE/PLINE wall opening recorded by its two jamb lines: a1/a2 on one face, b1/b2 on the other. */
+interface LineWallOpening {
+  a1: Point2D;
+  b1: Point2D;
+  a2: Point2D;
+  b2: Point2D;
+  /** Layer of the jambs (visible) — room-detection bridges go there, never on a hidden current layer. */
+  layer: string;
+}
+
 /**
- * FR-042: Cut a door/window opening into a wall drawn with plain LINE / PLINE faces (no MLINE).
- * The picked face and its nearest parallel partner face (≤ 80 cm away) are broken jamb to jamb and
- * closed with jamb lines; the door is centred in the wall. This is a one-time cut: unlike MLINE walls,
- * the hole does not follow the door when it is moved later.
+ * LINE/PLINE wall openings cut by WALLOPENING, found from the jamb lines it tagged (`wallJamb`), never
+ * guessed from geometry — so furniture touching two walls or stray lines can never count as an opening,
+ * and the opening still closes a room after its door was deleted. Copies (COPY/ARRAY) pair up by distance.
  */
-/**
- * The two jamb segments of a LINE/PLINE wall opening a door/window sits in (both ends of its wall
- * line — jamb to jamb — lie on lines running across the wall), or null when it is not in such an opening.
- */
-function findLineWallOpeningJambs(doc: CadDocument, ins: InsertEntity): { p1: Point2D; p2: Point2D; j1: StraightSeg; j2: StraightSeg } | null {
-  const blk = doc.blocks[ins.blockName];
-  if (!blk || blk.connectionPins?.length) return null;
-  const ends = blockWallLineEndpoints(ins, doc);
-  if (!ends) return null;
-  const p1 = transformLocalBlockPoint(ends.l, blk, ins, doc);
-  const p2 = transformLocalBlockPoint(ends.r, blk, ins, doc);
-  const span = dist(p1, p2);
-  if (span < 1e-9) return null;
-  const tol = span * 1e-6;
-  const jambAt = (p: Point2D): StraightSeg | null => {
-    for (const e of doc.entities) {
-      if (e.type !== 'line' && e.type !== 'polyline') continue;
-      for (const sg of straightSegmentsOf(e)) {
-        const dx = sg.b.x - sg.a.x, dy = sg.b.y - sg.a.y;
-        const l2 = dx * dx + dy * dy;
-        if (l2 < 1e-18) continue;
-        // jamb lines run across the wall (perpendicular to the door's wall line)
-        if (Math.abs(dx * (p2.x - p1.x) + dy * (p2.y - p1.y)) > 1e-6 * Math.sqrt(l2) * span) continue;
-        const t = ((p.x - sg.a.x) * dx + (p.y - sg.a.y) * dy) / l2;
-        if (t < -1e-9 || t > 1 + 1e-9) continue;
-        if (Math.hypot(sg.a.x + t * dx - p.x, sg.a.y + t * dy - p.y) <= tol) return sg;
+function lineWallOpenings(doc: CadDocument): LineWallOpening[] {
+  let groups: Map<string, LineEntity[]> | null = null;
+  for (const e of doc.entities) {
+    if (e.type !== 'line' || !e.wallJamb || !isEntityVisible(e, doc)) continue;
+    groups ??= new Map();
+    const list = groups.get(e.wallJamb);
+    if (list) list.push(e);
+    else groups.set(e.wallJamb, [e]);
+  }
+  if (!groups) return [];
+  const out: LineWallOpening[] = [];
+  for (const list of groups.values()) {
+    const used = new Set<number>();
+    for (let i = 0; i < list.length; i++) {
+      if (used.has(i)) continue;
+      const li = list[i];
+      const lenI = dist(li.p1, li.p2);
+      const vx = li.p2.x - li.p1.x, vy = li.p2.y - li.p1.y;
+      let best = -1;
+      let bestD = Infinity;
+      for (let k = i + 1; k < list.length; k++) {
+        if (used.has(k)) continue;
+        const lk = list[k];
+        const wx = lk.p2.x - lk.p1.x, wy = lk.p2.y - lk.p1.y;
+        const lenK = Math.hypot(wx, wy);
+        if (Math.abs(lenK - lenI) > 1e-6 * Math.max(1, lenI) || Math.abs(vx * wy - vy * wx) > 1e-6 * lenI * lenK) continue;
+        const d = Math.min(dist(li.p1, lk.p1) + dist(li.p2, lk.p2), dist(li.p1, lk.p2) + dist(li.p2, lk.p1));
+        if (d < bestD) {
+          bestD = d;
+          best = k;
+        }
       }
+      if (best < 0) continue;
+      used.add(i);
+      used.add(best);
+      const lk = list[best];
+      const straight = dist(li.p1, lk.p1) + dist(li.p2, lk.p2) <= dist(li.p1, lk.p2) + dist(li.p2, lk.p1);
+      out.push({ a1: li.p1, b1: li.p2, a2: straight ? lk.p1 : lk.p2, b2: straight ? lk.p2 : lk.p1, layer: li.layer });
     }
-    return null;
-  };
-  const j1 = jambAt(p1);
-  if (!j1) return null;
-  const j2 = jambAt(p2);
-  return j2 ? { p1, p2, j1, j2 } : null;
+  }
+  return out;
+}
+
+function pointInLineWallOpening(p: Point2D, op: LineWallOpening): boolean {
+  return pointInPolygon(p, [op.a1, op.b1, op.b2, op.a2]);
 }
 
 /** True when a door/window already sits in a LINE/PLINE wall opening cut by WALLOPENING. */
 export function isInsertInLineWallOpening(doc: CadDocument, insertId: string): boolean {
   const ins = doc.entities.find((e): e is InsertEntity => e.id === insertId && e.type === 'insert');
-  return Boolean(ins && findLineWallOpeningJambs(doc, ins));
+  if (!ins) return false;
+  const ops = lineWallOpenings(doc);
+  if (ops.length === 0) return false;
+  const c = currentOpeningCenter(ins, doc);
+  return ops.some((op) => pointInLineWallOpening(c, op));
 }
 
+/**
+ * FR-042: Cut a door/window opening into a wall drawn with plain LINE / PLINE faces (no MLINE).
+ * The picked face and its parallel partner face (≤ 80 cm away, on the door's side) are broken jamb to
+ * jamb and closed with tagged jamb lines; the door is centred in the wall. This is a one-time cut: unlike
+ * MLINE walls, the hole does not follow the door when it is moved later.
+ * When the door sits on the picked face with parallel lines on both sides, the partner is ambiguous:
+ * `ambiguous` is returned and the caller asks for the other face (`partnerHint`).
+ */
 export function cutOpeningInLineWall(
   doc: CadDocument,
   wallEntityId: string,
   insertId: string,
   pickPt?: Point2D,
-): { doc: CadDocument; aligned: boolean; partnerFound: boolean; alreadyOpen?: boolean; reason?: string } {
+  partnerHint?: Point2D,
+): { doc: CadDocument; aligned: boolean; partnerFound: boolean; alreadyOpen?: boolean; ambiguous?: boolean; reason?: string } {
   const wallEnt = doc.entities.find((e) => e.id === wallEntityId && (e.type === 'line' || e.type === 'polyline'));
   const ins = doc.entities.find((e): e is InsertEntity => e.id === insertId && e.type === 'insert');
   if (!wallEnt || !ins) return { doc, aligned: false, partnerFound: false };
   if (!isEntityVisible(wallEnt, doc) || isEntityLocked(wallEnt, doc)) {
     return { doc, aligned: false, partnerFound: false, reason: 'That wall is on a hidden or locked layer.' };
   }
+  if (isEntityLocked(ins, doc)) return { doc, aligned: false, partnerFound: false, reason: 'That door/window is on a locked layer — unlock it first.' };
   if (isInsertInLineWallOpening(doc, insertId)) return { doc, aligned: false, partnerFound: false, alreadyOpen: true };
   const probe = currentOpeningCenter(ins, doc);
   const face = nearestStraightSeg(wallEnt, pickPt ?? probe);
@@ -501,10 +564,22 @@ export function cutOpeningInLineWall(
   const ny = ux;
   const maxThk = 800 / mmPerUnit(doc.settings.units);
   const sProbe = (probe.x - face.a.x) * ux + (probe.y - face.a.y) * uy;
+  // Which side of the picked face the door sits on (0 = on the face itself)
+  const probeOff = (probe.x - face.a.x) * nx + (probe.y - face.a.y) * ny;
+  const onFaceTol = maxThk * 0.01;
+  const doorSide = Math.abs(probeOff) <= onFaceTol ? 0 : Math.sign(probeOff);
 
-  // Nearest parallel partner face that overlaps the door position
+  // Nearest parallel partner face that overlaps the door position, on the door's side of the picked face
   let partner: StraightSeg | null = null;
   let partnerOff = 0;
+  let partnerFull = false;
+  let sidesSeen = 0; // bit 1 = +side candidate, bit 2 = -side candidate
+  let hintBest = Infinity;
+  // Half the door/window width (jamb to jamb), to prefer a partner face that runs past the whole opening
+  const insEnds = blockWallLineEndpoints(ins, doc);
+  const insBlk = doc.blocks[ins.blockName];
+  const halfW =
+    insEnds && insBlk ? dist(transformLocalBlockPoint(insEnds.l, insBlk, ins, doc), transformLocalBlockPoint(insEnds.r, insBlk, ins, doc)) / 2 : 0;
   for (const e of doc.entities) {
     if (e.type !== 'line' && e.type !== 'polyline') continue;
     if (!isEntityVisible(e, doc) || isEntityLocked(e, doc)) continue;
@@ -519,11 +594,30 @@ export function cutOpeningInLineWall(
       const t0 = (s.a.x - face.a.x) * ux + (s.a.y - face.a.y) * uy;
       const t1 = (s.b.x - face.a.x) * ux + (s.b.y - face.a.y) * uy;
       if (sProbe < Math.min(t0, t1) - 1e-6 || sProbe > Math.max(t0, t1) + 1e-6) continue;
-      if (!partner || Math.abs(off) < Math.abs(partnerOff)) {
+      if (doorSide !== 0 && Math.sign(off) !== doorSide) continue;
+      sidesSeen |= off > 0 ? 1 : 2;
+      if (partnerHint) {
+        // The user clicked the other face: take the candidate closest to that click
+        const tx = Math.max(0, Math.min(sl, (partnerHint.x - s.a.x) * vx + (partnerHint.y - s.a.y) * vy));
+        const d = Math.hypot(s.a.x + vx * tx - partnerHint.x, s.a.y + vy * tx - partnerHint.y);
+        if (d < hintBest) {
+          hintBest = d;
+          partner = s;
+          partnerOff = off;
+        }
+        continue;
+      }
+      // A short sill/trim line between the faces must not mask the real face that spans the whole opening
+      const full = Math.min(t0, t1) <= sProbe - halfW + 1e-6 && Math.max(t0, t1) >= sProbe + halfW - 1e-6;
+      if (!partner || (full && !partnerFull) || (full === partnerFull && Math.abs(off) < Math.abs(partnerOff))) {
         partner = s;
         partnerOff = off;
+        partnerFull = full;
       }
     }
+  }
+  if (!partnerHint && doorSide === 0 && sidesSeen === 3) {
+    return { doc, aligned: false, partnerFound: false, ambiguous: true, reason: 'There are parallel lines on both sides of this wall line — click the OTHER face of the wall.' };
   }
 
   const half = partner ? partnerOff / 2 : 0;
@@ -581,8 +675,9 @@ export function cutOpeningInLineWall(
   if (partner) {
     entities = breakNear(entities, partner.entityId, onFace(s1, partnerOff), onFace(s2, partnerOff));
     const style = { layer: wallEnt.layer, color: wallEnt.color, linetype: wallEnt.linetype, lineweight: wallEnt.lineweight, ltscale: wallEnt.ltscale, visible: true };
-    const jamb1: LineEntity = { ...style, id: createId(), type: 'line', p1: onFace(s1, 0), p2: onFace(s1, partnerOff) };
-    const jamb2: LineEntity = { ...style, id: createId(), type: 'line', p1: onFace(s2, 0), p2: onFace(s2, partnerOff) };
+    const wallJamb = createId();
+    const jamb1: LineEntity = { ...style, id: createId(), type: 'line', p1: onFace(s1, 0), p2: onFace(s1, partnerOff), wallJamb };
+    const jamb2: LineEntity = { ...style, id: createId(), type: 'line', p1: onFace(s2, 0), p2: onFace(s2, partnerOff), wallJamb };
     entities = [...entities, jamb1, jamb2];
   }
   // Strip the internal marker
@@ -610,39 +705,66 @@ export function formatDecimal(v: number, decimals: number, decimalComma = false)
 }
 
 /**
- * Room areas are measured to the wall faces: smart MLINE openings are bridged (as if closed) and the
- * doors/windows sitting in them are ignored, so swing arcs and jambs never distort the room boundary.
+ * Room areas are measured to the wall faces: wall openings (smart MLINE openings and recorded LINE/PLINE
+ * jamb pairs) are bridged as if closed, and symbols (doors, windows, furniture, fixtures, electrical
+ * blocks) are ignored — a bathtub against two walls or a swing arc never changes the room area.
  */
 function roomDetectionDoc(doc: CadDocument): CadDocument {
-  const skip = new Set<string>();
   const bridges: LineEntity[] = [];
-  let mlineOpenings = false;
+  for (const op of lineWallOpenings(doc)) {
+    const base = { ...makeBaseProps(doc), layer: op.layer, visible: true };
+    bridges.push({ ...base, id: createId(), type: 'line', p1: { ...op.a1 }, p2: { ...op.a2 } });
+    bridges.push({ ...base, id: createId(), type: 'line', p1: { ...op.b1 }, p2: { ...op.b2 } });
+  }
+  let changed = bridges.length > 0;
+  const kept: CadEntity[] = [];
   for (const e of doc.entities) {
+    if (e.type === 'insert') {
+      changed = true;
+      continue;
+    }
     if (e.type === 'mline' && e.openings && e.openings.length > 0) {
-      mlineOpenings = true;
-      for (const o of e.openings) skip.add(o.insertId);
+      changed = true;
+      kept.push({ ...e, openings: [] });
+      continue;
     }
+    kept.push(e);
   }
-  // LINE/PLINE walls: close each cut opening along both wall faces (jamb end to jamb end)
-  for (const e of doc.entities) {
-    if (e.type !== 'insert' || skip.has(e.id)) continue;
-    const jambs = findLineWallOpeningJambs(doc, e);
-    if (!jambs) continue;
-    skip.add(e.id);
-    const { p1, p2, j1, j2 } = jambs;
-    const ux = p2.x - p1.x, uy = p2.y - p1.y;
-    const side = (q: Point2D) => (q.x - p1.x) * -uy + (q.y - p1.y) * ux;
-    const [a1, b1] = side(j1.a) <= side(j1.b) ? [j1.a, j1.b] : [j1.b, j1.a];
-    const [a2, b2] = side(j2.a) <= side(j2.b) ? [j2.a, j2.b] : [j2.b, j2.a];
-    for (const [q1, q2] of [[a1, a2], [b1, b2]] as const) {
-      bridges.push({ ...makeBaseProps(doc), type: 'line', p1: { ...q1 }, p2: { ...q2 } });
-    }
-  }
-  if (skip.size === 0 && !mlineOpenings) return doc;
-  const kept = doc.entities
-    .filter((e) => !skip.has(e.id))
-    .map((e) => (e.type === 'mline' && e.openings && e.openings.length > 0 ? { ...e, openings: [] } : e));
+  if (!changed) return doc;
   return { ...doc, entities: bridges.length > 0 ? [...kept, ...bridges] : kept };
+}
+
+/**
+ * Noun-first ROOMTAG: a point inside a selected closed outline (room boundary polyline) whose detected
+ * room is that outline (not a column or inner room in it). Null when the outline is not a closed room.
+ */
+export function findRoomSeedInOutline(doc: CadDocument, outline: readonly Point2D[]): Point2D | null {
+  if (outline.length < 3) return null;
+  const target = polygonArea(outline as Point2D[]);
+  if (!(target > 1e-12)) return null;
+  const roomDoc = roomDetectionDoc(doc);
+  const bb = bboxFromPoints(outline as Point2D[]);
+  let firstInside: Point2D | null = null;
+  for (const f of [0.5, 0.37, 0.63, 0.25, 0.75, 0.13, 0.87]) {
+    const y = bb.minY + (bb.maxY - bb.minY) * f;
+    const xs: number[] = [];
+    for (let i = 0; i < outline.length; i++) {
+      const a = outline[i];
+      const b = outline[(i + 1) % outline.length];
+      if ((a.y <= y && b.y > y) || (b.y <= y && a.y > y)) xs.push(a.x + ((y - a.y) / (b.y - a.y)) * (b.x - a.x));
+    }
+    xs.sort((u, v) => u - v);
+    for (let k = 0; k + 1 < xs.length; k += 2) {
+      for (const g of [0.5, 0.25, 0.75, 0.1, 0.9]) {
+        const cand = pt(xs[k] + (xs[k + 1] - xs[k]) * g, y);
+        if (!pointInPolygon(cand, outline as Point2D[])) continue;
+        firstInside ??= cand;
+        const loops = detectEnclosedLoops(roomDoc, cand);
+        if (loops && loops.length > 0 && Math.abs(polygonArea(loops[0]) - target) <= target * 0.02) return cand;
+      }
+    }
+  }
+  return firstInside && detectEnclosedLoops(roomDoc, firstInside) ? firstInside : null;
 }
 
 /**
@@ -1013,13 +1135,19 @@ export function findNearestBlockPin(doc: CadDocument, insertId: string, clickWor
   return bestId;
 }
 
-function buildOrthogonalRoute(
+/**
+ * Orthogonal wire route between two pins: a short stub straight out of each pin (2–12 mm, converted to
+ * drawing units), then one dog-leg. Shared by the WIRECONNECT live preview and the committed wire.
+ */
+export function buildOrthogonalRoute(
   a: Point2D,
   b: Point2D,
   dirA?: 'left' | 'right' | 'up' | 'down',
   dirB?: 'left' | 'right' | 'up' | 'down',
+  units: CadDocument['settings']['units'] = 'mm',
 ): Point2D[] {
-  const stub = Math.min(12, Math.max(2, dist(a, b) * 0.15));
+  const perMm = mmPerUnit(units);
+  const stub = Math.min(12 / perMm, Math.max(2 / perMm, dist(a, b) * 0.15));
   const stepOut = (p: Point2D, d?: 'left' | 'right' | 'up' | 'down'): Point2D | null => {
     if (d === 'left') return pt(p.x - stub, p.y);
     if (d === 'right') return pt(p.x + stub, p.y);
@@ -1186,7 +1314,7 @@ export function connectBlockPinsWithWire(
 
   const layers = ensureNamedLayer(doc.layers, WIRE_LAYER, '#38bdf8');
   const layer = resolveLayerName(layers, WIRE_LAYER);
-  const route = buildOrthogonalRoute(rA.point, rB.point, rA.direction, rB.direction);
+  const route = buildOrthogonalRoute(rA.point, rB.point, rA.direction, rB.direction, doc.settings.units);
   const wireEnt: PolylineEntity = {
     ...makeBaseProps(doc),
     layer,
@@ -1231,7 +1359,7 @@ export function connectBlockPinsWithWire(
 
 /**
  * FR-044: Automatically re-route connected smart wires and prune orphaned nets when endpoints are deleted.
- * Wire-number labels follow their wire; labels of pruned nets are removed.
+ * Wire-number labels follow their wire; the wire polyline and label of a pruned net are removed.
  */
 export function rerouteConnectedWires(
   doc: CadDocument,
@@ -1256,11 +1384,13 @@ export function rerouteConnectedWires(
     if (!rA || !rB || !wireExists) {
       prunedCount++;
       if (net.labelEntityId) removeLabels.add(net.labelEntityId);
+      // A component was deleted: its wire goes too (same undo step), never an orphan polyline off the list
+      if (wireExists) removeLabels.add(net.entityId);
       continue;
     }
     keptNets.push(net);
     if (movedInsertIds && !movedInsertIds.has(net.from.insertId) && !movedInsertIds.has(net.to.insertId)) continue;
-    const route = buildOrthogonalRoute(rA.point, rB.point, rA.direction, rB.direction);
+    const route = buildOrthogonalRoute(rA.point, rB.point, rA.direction, rB.direction, doc.settings.units);
     routeMap.set(net.entityId, route);
     if (net.labelEntityId && entityIds.has(net.labelEntityId)) {
       labelMap.set(net.labelEntityId, wireLabelPlacement(route, wireLabelHeight(doc, net.from)));

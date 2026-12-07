@@ -10,7 +10,9 @@ import {
   getAllBuiltInSymbols,
   InsertEntity,
   makeBaseProps,
+  LineEntity,
   MLineEntity,
+  searchSymbolLibrary,
   symbolUnitScale,
   TextEntity,
 } from '@core/index';
@@ -20,6 +22,7 @@ import {
   findDuplicateDesignators,
   fixComponentDesignators,
   createRoomAreaTag,
+  currentOpeningCenter,
   cutOpeningInLineWall,
   generateElectricalCrossRefReport,
   healSmartWallOpenings,
@@ -29,7 +32,7 @@ import {
   resolveBlockPinWorldPosition,
 } from '@niche/index';
 import { createPlaceBlockCommandState, handleCommandInput, handleCommandPoint, startCommand, type CommandPointMeta } from './commandRunner';
-import { resolveInterruptingCommand } from './symbolDomainCommands';
+import { computeSymbolDomainPreview, createWireTablePlacementState, isOpeningSymbol, resolveInterruptingCommand } from './symbolDomainCommands';
 
 const sym = (id: string) => {
   const s = getAllBuiltInSymbols().find((x) => x.id === id);
@@ -238,18 +241,27 @@ describe('Symbol library & smart domain tools', () => {
     expect(doc.layers.some((l) => l.name === 'E-WIRE')).toBe(true);
   });
 
-  it('noun-first WIRECONNECT picks the closest free pins, not blindly the first pin', () => {
+  it('noun-first WIRECONNECT asks for the pins; Enter takes the closest free pins, not blindly the first pin', () => {
     const doc = createBlankDocument('Elec', 'mm');
     const f1 = addInsert(doc, 'ELEC-FUSE', 0, 0); // pins 1 (-18,0) and 2 (18,0)
     const h1 = addInsert(doc, 'ELEC-LAMP-PILOT', 100, 0); // pins X1 (82,0) X2 (118,0)
     const res = startCommand('WIRECONNECT', doc, new Set([f1.id, h1.id]));
-    expect(res.docPatch).toBeDefined();
-    const after = res.docPatch!(doc);
+    expect(res.docPatch).toBeUndefined(); // nothing is committed before the user confirms
+    expect(res.nextState?.prompt).toContain('Enter = closest pins (F1:2 → H1:X1)');
+    const enter = handleCommandInput(res.nextState!, '', doc, null, 2);
+    const after = enter.docPatch!(doc);
     const net = after.wireNets![0];
     expect(net.from).toEqual({ insertId: f1.id, pinId: '2' });
     expect(net.to).toEqual({ insertId: h1.id, pinId: 'X1' });
     // stays active (continuous) for more wires
-    expect(res.nextState?.name).toBe('WIRECONNECT');
+    expect(enter.nextState?.name).toBe('WIRECONNECT');
+    // ... or the user clicks other pins: F1:1 -> H1:X2
+    const pin = (id: string, p: string) => resolveBlockPinWorldPosition(doc, { insertId: id, pinId: p })!.point;
+    const a = handleCommandPoint(res.nextState!, pin(f1.id, '1'), doc, 2);
+    const bb = handleCommandPoint(a.nextState!, pin(h1.id, 'X2'), doc, 2);
+    const manual = bb.docPatch!(doc).wireNets![0];
+    expect(manual.from).toEqual({ insertId: f1.id, pinId: '1' });
+    expect(manual.to).toEqual({ insertId: h1.id, pinId: 'X2' });
   });
 
   it('WIRECONNECT verb-first: click near pin ends, live rubber band, continuous, report uses designators', () => {
@@ -545,5 +557,212 @@ describe('Symbol library & smart domain tools', () => {
     expect(after.entities.some((e) => e.type === 'text' && e.text === 'Kitchen')).toBe(true);
     expect(r.nextState?.name).toBe('ROOMTAG');
     expect(handleCommandInput(r.nextState!, '', after, null, 5).nextState).toBeNull();
+  });
+
+  // ---- council round 2 regressions ----
+
+  const lineAt = (doc: CadDocument, x1: number, y1: number, x2: number, y2: number): LineEntity => {
+    const l = { ...makeBaseProps(doc), id: createId(), type: 'line', p1: { x: x1, y: y1 }, p2: { x: x2, y: y2 } } as LineEntity;
+    doc.entities.push(l);
+    return l;
+  };
+
+  it('furniture touching two walls never counts as a wall opening (ROOMTAG area unchanged)', () => {
+    const doc = createBlankDocument('Bath', 'mm');
+    lineAt(doc, 0, 0, 4000, 0);
+    lineAt(doc, 4000, 0, 4000, 3000);
+    lineAt(doc, 4000, 3000, 0, 3000);
+    lineAt(doc, 0, 3000, 0, 0);
+    lineAt(doc, 1700, 0, 1700, 700); // alcove partition
+    const before = createRoomAreaTag(doc, { x: 3000, y: 2500 }).area;
+    expect(before).toBeCloseTo(12, 6);
+    doc.blocks.BATHTUB = {
+      name: 'BATHTUB',
+      basePoint: { x: 0, y: 0 },
+      entities: [{ ...makeBaseProps(doc), type: 'polyline', closed: true, vertices: [{ x: 0, y: 0 }, { x: 1700, y: 0 }, { x: 1700, y: 700 }, { x: 0, y: 700 }] } as CadEntity],
+    };
+    doc.entities.push({ ...makeBaseProps(doc), id: createId(), type: 'insert', blockName: 'BATHTUB', position: { x: 0, y: 0 }, scaleX: 1, scaleY: 1, rotation: 0 } as InsertEntity);
+    expect(createRoomAreaTag(doc, { x: 3000, y: 2500 }).area).toBeCloseTo(before, 6);
+  });
+
+  it('WALLOPENING LINE cut uses the face on the door side, never a guide line on the other side', () => {
+    const doc = createBlankDocument('Lines', 'mm');
+    const f1 = lineAt(doc, 0, 0, 12000, 0);
+    const f2 = lineAt(doc, 0, 150, 12000, 150);
+    const guide = lineAt(doc, 0, -30, 12000, -30);
+    const door = addInsert(doc, 'DOOR-SINGLE-90', 1500, 75, 10); // centred in the wall
+    const res = cutOpeningInLineWall(doc, f1.id, door.id, { x: 1900, y: 0 });
+    expect(res.aligned).toBe(true);
+    expect(res.partnerFound).toBe(true);
+    expect(res.doc.entities.find((e) => e.id === guide.id)).toEqual(guide); // untouched
+    expect(res.doc.entities.some((e) => e.id === f2.id)).toBe(false); // the real face was broken
+    const jambs = res.doc.entities.filter((e): e is LineEntity => e.type === 'line' && Boolean(e.wallJamb));
+    expect(jambs).toHaveLength(2);
+    expect(jambs.every((j) => Math.abs(Math.abs(j.p2.y - j.p1.y) - 150) < 1e-6)).toBe(true);
+  });
+
+  it('WALLOPENING asks for the other face when the door sits on a line with parallel lines on both sides', () => {
+    const doc = createBlankDocument('Lines', 'mm');
+    const f1 = lineAt(doc, 0, 0, 12000, 0);
+    const f2 = lineAt(doc, 0, 150, 12000, 150);
+    const guide = lineAt(doc, 0, -30, 12000, -30);
+    const door = addInsert(doc, 'DOOR-SINGLE-90', 1500, 0, 10);
+    const amb = cutOpeningInLineWall(doc, f1.id, door.id, { x: 1900, y: 0 });
+    expect(amb.ambiguous).toBe(true);
+    expect(amb.doc).toBe(doc);
+    // the command turns that into a pick of the other face
+    const st = startCommand('WALLOPENING', doc, new Set([door.id, f1.id]));
+    expect(st.nextState?.mode).toBe('PARTNER');
+    const pick = handleCommandPoint(st.nextState!, { x: 4000, y: 150 }, doc, 20);
+    const after = pick.docPatch!(doc);
+    expect(after.entities.find((e) => e.id === guide.id)).toEqual(guide);
+    expect(after.entities.some((e) => e.id === f2.id)).toBe(false);
+  });
+
+  it('WALLOPENING prefers the wall face that spans the opening over a short sill line in between', () => {
+    const doc = createBlankDocument('Lines', 'mm');
+    const f1 = lineAt(doc, 0, 0, 12000, 0);
+    const f2 = lineAt(doc, 0, 150, 12000, 150);
+    const sill = lineAt(doc, 1800, 40, 2100, 40);
+    const door = addInsert(doc, 'DOOR-SINGLE-90', 1500, 75, 10);
+    const res = cutOpeningInLineWall(doc, f1.id, door.id, { x: 1900, y: 0 });
+    expect(res.aligned).toBe(true);
+    expect(res.doc.entities.find((e) => e.id === sill.id)).toEqual(sill);
+    expect(res.doc.entities.some((e) => e.id === f2.id)).toBe(false);
+  });
+
+  it('ROOMTAG still measures a LINE-wall room after the door of a cut opening is deleted', () => {
+    const doc = createBlankDocument('Lines', 'mm');
+    lineAt(doc, 0, 0, 4000, 0); lineAt(doc, 4000, 0, 4000, 3000); lineAt(doc, 4000, 3000, 0, 3000); lineAt(doc, 0, 3000, 0, 0);
+    lineAt(doc, -150, -150, 4150, -150); lineAt(doc, 4150, -150, 4150, 3150); lineAt(doc, 4150, 3150, -150, 3150); lineAt(doc, -150, 3150, -150, -150);
+    const door = addInsert(doc, 'DOOR-SINGLE-90', 1500, -75, 10);
+    const cut = cutOpeningInLineWall(doc, doc.entities[0].id, door.id, { x: 1900, y: 0 });
+    const noDoor = { ...cut.doc, entities: cut.doc.entities.filter((e) => e.id !== door.id) };
+    expect(createRoomAreaTag(noDoor, { x: 2000, y: 1500 }).area).toBeCloseTo(12, 6);
+  });
+
+  it('MLINE opening: refused when the door is wider than the wall piece; centred on a top-justified wall', () => {
+    const doc = createBlankDocument('Short', 'mm');
+    const short = { ...makeBaseProps(doc), id: createId(), type: 'mline', points: [{ x: 0, y: 0 }, { x: 600, y: 0 }], width: 150, justification: 'zero', closed: false, caps: true } as MLineEntity;
+    doc.entities.push(short);
+    const door = addInsert(doc, 'DOOR-SINGLE-90', 0, 0, 10);
+    const r = insertSmartWallOpening(doc, short.id, door.id);
+    expect(r.aligned).toBe(false);
+    expect(r.reason).toContain('wider');
+
+    const d2 = createBlankDocument('Top', 'mm');
+    const top = { ...makeBaseProps(d2), id: createId(), type: 'mline', points: [{ x: 0, y: 0 }, { x: 5000, y: 0 }], width: 150, justification: 'top', closed: false, caps: true } as MLineEntity;
+    d2.entities.push(top);
+    const door2 = addInsert(d2, 'DOOR-SINGLE-90', 1000, -40, 10);
+    const r2 = insertSmartWallOpening(d2, top.id, door2.id);
+    expect(r2.aligned).toBe(true);
+    const placed = r2.doc.entities.find((e) => e.id === door2.id) as InsertEntity;
+    const segs = computeMLineOutlineSegments(top);
+    const faceYs = [...new Set(segs.flatMap(([a, b]) => (Math.abs(a.y - b.y) < 1e-9 ? [Number(a.y.toFixed(6))] : [])))];
+    const mid = (Math.min(...faceYs) + Math.max(...faceYs)) / 2;
+    expect(currentOpeningCenter(placed, r2.doc).y).toBeCloseTo(mid, 6);
+  });
+
+  it('WALLOPENING never moves a door on a locked layer', () => {
+    const { doc, wall } = mmWallDoc();
+    doc.layers = [...doc.layers, { ...doc.layers[0], name: 'LOCKED', locked: true }];
+    const door = addInsert(doc, 'DOOR-SINGLE-90', 1000, 30, 10);
+    (door as { layer: string }).layer = 'LOCKED';
+    const st = startCommand('WALLOPENING', doc, new Set([door.id, wall.id]));
+    expect(st.docPatch).toBeUndefined();
+    expect(st.logs?.join(' ')).toContain('locked');
+    expect(insertSmartWallOpening(doc, wall.id, door.id).aligned).toBe(false);
+  });
+
+  it('deleting a component removes its wire polyline and label too (nothing orphaned off the wire list)', () => {
+    let doc = createBlankDocument('Elec', 'mm');
+    const f1 = addInsert(doc, 'ELEC-FUSE', 0, 0);
+    const h1 = addInsert(doc, 'ELEC-LAMP-PILOT', 100, 0);
+    doc = connectBlockPinsWithWire(doc, { insertId: f1.id, pinId: '2' }, { insertId: h1.id, pinId: 'X1' }).doc;
+    const net = doc.wireNets![0];
+    const after = rerouteConnectedWires({ ...doc, entities: doc.entities.filter((e) => e.id !== h1.id) }).doc;
+    expect(after.wireNets).toHaveLength(0);
+    expect(after.entities.some((e) => e.id === net.entityId || e.id === net.labelEntityId)).toBe(false);
+  });
+
+  it('wire stubs are 2–12 mm in real size, also in a metre drawing', () => {
+    let doc = createBlankDocument('Elec', 'm');
+    const a = addInsert(doc, 'ELEC-LAMP-PILOT', 0, 0, 0.001);
+    const b = addInsert(doc, 'ELEC-LAMP-PILOT', 0.1, 0.05, 0.001);
+    doc = connectBlockPinsWithWire(doc, { insertId: a.id, pinId: 'X2' }, { insertId: b.id, pinId: 'X1' }).doc;
+    const wire = doc.entities.find((e) => e.id === doc.wireNets![0].entityId) as { vertices: Array<{ x: number; y: number }> };
+    const v = wire.vertices;
+    expect(Math.hypot(v[1].x - v[0].x, v[1].y - v[0].y)).toBeLessThanOrEqual(0.012 + 1e-12);
+    const xs = v.map((p) => p.x);
+    expect(Math.min(...xs)).toBeGreaterThan(-0.02);
+    expect(Math.max(...xs)).toBeLessThan(0.14);
+  });
+
+  it('only real doors/windows count as openings (a wardrobe "with doors" or OUTDOOR-BENCH does not)', () => {
+    const doc = createBlankDocument('Plan', 'mm');
+    const ward = addInsert(doc, 'FURN-WARDROBE', 0, 0, 10);
+    const door = addInsert(doc, 'DOOR-SINGLE-90', 0, 0, 10);
+    const win = addInsert(doc, 'WINDOW-120', 0, 0, 10);
+    const slide = addInsert(doc, 'ARCH-DOOR-SLIDING', 0, 0, 10);
+    doc.blocks['OUTDOOR-BENCH'] = { name: 'OUTDOOR-BENCH', basePoint: { x: 0, y: 0 }, entities: [] };
+    const bench = { ...door, id: createId(), blockName: 'OUTDOOR-BENCH' } as InsertEntity;
+    doc.entities.push(bench);
+    expect(isOpeningSymbol(doc, ward)).toBe(false);
+    expect(isOpeningSymbol(doc, bench)).toBe(false);
+    expect(isOpeningSymbol(doc, door)).toBe(true);
+    expect(isOpeningSymbol(doc, win)).toBe(true);
+    expect(isOpeningSymbol(doc, slide)).toBe(true);
+  });
+
+  it('ROOMTAG noun-first: a selected L-shaped room outline with a column is tagged with its name and net area', () => {
+    const doc = createBlankDocument('Room', 'mm');
+    const outline = { ...makeBaseProps(doc), id: createId(), type: 'polyline', closed: true, vertices: [{ x: 0, y: 0 }, { x: 6000, y: 0 }, { x: 6000, y: 3000 }, { x: 3000, y: 3000 }, { x: 3000, y: 5000 }, { x: 0, y: 5000 }] } as CadEntity;
+    const column = { ...makeBaseProps(doc), id: createId(), type: 'polyline', closed: true, vertices: [{ x: 1000, y: 1000 }, { x: 1300, y: 1000 }, { x: 1300, y: 1300 }, { x: 1000, y: 1300 }] } as CadEntity;
+    doc.entities.push(outline, column);
+    const st = startCommand('ROOMTAG', doc, new Set([outline.id]));
+    expect(st.docPatch).toBeUndefined();
+    expect(st.nextState?.mode).toBe('NAME');
+    const r = handleCommandInput(st.nextState!, 'Kitchen', doc, null, 5);
+    const after = r.docPatch!(doc);
+    const texts = after.entities.filter((e): e is TextEntity => e.type === 'text').map((t) => t.text);
+    expect(texts).toContain('Kitchen');
+    expect(texts).toContain('23.91 m²');
+    expect(r.nextState?.mode).toBe('PICK');
+  });
+
+  it('Wire List table is placed where the user clicks, with a ghost that follows the cursor', () => {
+    let doc = createBlankDocument('Elec', 'mm');
+    const f1 = addInsert(doc, 'ELEC-FUSE', 0, 0);
+    const h1 = addInsert(doc, 'ELEC-LAMP-PILOT', 100, 0);
+    doc = connectBlockPinsWithWire(doc, { insertId: f1.id, pinId: '2' }, { insertId: h1.id, pinId: 'X1' }).doc;
+    const st = createWireTablePlacementState();
+    const ghost = computeSymbolDomainPreview(st, { x: 300, y: -200 }, doc);
+    expect(ghost?.entities[0]).toMatchObject({ type: 'table', position: { x: 300, y: -200 } });
+    const r = handleCommandPoint(st, { x: 500, y: 400 }, doc, 2);
+    const after = r.docPatch!(doc);
+    const tbl = after.entities.find((e) => e.type === 'table') as { position: { x: number; y: number }; cells: string[][] } | undefined;
+    expect(tbl?.position).toEqual({ x: 500, y: 400 });
+    expect(r.nextState).toBeNull();
+    expect(handleCommandInput(st, '', doc, null, 2).nextState).toBeNull(); // Enter/Esc = not placed
+  });
+
+  it('WALLOPENING: clicking a wall right next to a non-door symbol picks the wall', () => {
+    const doc = createBlankDocument('Lines', 'mm');
+    const f1 = lineAt(doc, 0, 0, 12000, 0);
+    lineAt(doc, 0, 150, 12000, 150);
+    addInsert(doc, 'SOFA-3SEAT', 1000, 160, 10);
+    const st = startCommand('WALLOPENING', doc, new Set()).nextState!;
+    const r = handleCommandPoint(st, { x: 1500, y: 2 }, doc, 40);
+    expect(r.nextState?.mode).toBe('DOOR');
+    expect(r.nextState?.entityIds).toEqual([f1.id]);
+  });
+
+  it('symbol search matches word starts and lists name/tag hits before description-only hits', () => {
+    const ids = searchSymbolLibrary('door').map((s) => s.id);
+    expect(ids).not.toContain('FURN-PLANT'); // "Indoor Plant"
+    const firstOther = ids.findIndex((id) => !id.includes('DOOR'));
+    expect(ids.slice(0, firstOther < 0 ? ids.length : firstOther).length).toBeGreaterThanOrEqual(3);
+    expect(ids.slice(firstOther < 0 ? ids.length : firstOther).every((id) => !id.includes('DOOR'))).toBe(true);
+    expect(searchSymbolLibrary('window')[0].id).toContain('WINDOW');
   });
 });

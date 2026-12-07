@@ -367,7 +367,7 @@ export const SymbolLibraryBrowser: React.FC<SymbolLibraryBrowserProps> = ({
       ) : (
         <div className="symlib-grid" data-testid="symbol-grid" role="list" aria-label={`${catLabel} symbols`}>
           {shown.map((t) => {
-            const isActive = Boolean(activeBlockName) && (t.block.name === activeBlockName || activeBlockName === `${t.block.name}`);
+            const isActive = Boolean(activeBlockName) && t.block.name === activeBlockName;
             const starred = favorites.includes(t.id);
             return (
               <div key={t.id} role="listitem" className={`symlib-tile${isActive ? ' active' : ''}`} title={t.description}>
@@ -426,7 +426,8 @@ export const SymbolLibraryBrowser: React.FC<SymbolLibraryBrowserProps> = ({
 export interface SymbolPalettePanelProps {
   doc: CadDocument;
   /** Active PLACEBLOCK info (null when not placing) */
-  placing: { blockName: string; blockKey?: string; count: number; rotDeg: number; flipped: boolean } | null;
+  /** `sourceName` = the library block the stamp came from (the drawing key may carry a `_2` collision suffix). */
+  placing: { blockName: string; blockKey?: string; sourceName?: string; count: number; rotDeg: number; flipped: boolean } | null;
   onPlaceSymbol: SymbolLibraryBrowserProps['onPlaceSymbol'];
   onOpenStandardParts?: (kind?: StandardPartKind) => void;
   onSaveFolder?: (folderName: string) => void;
@@ -496,7 +497,7 @@ export const SymbolPalettePanel: React.FC<SymbolPalettePanelProps> = ({
         doc={doc}
         docked
         autoFocusSearch
-        activeBlockName={placing ? (placing.blockKey ?? placing.blockName).replace(/_\d+$/, '') : null}
+        activeBlockName={placing ? (placing.sourceName ?? placing.blockKey ?? placing.blockName) : null}
         previewRotationDeg={0}
         onPlaceSymbol={onPlaceSymbol}
         onOpenStandardParts={onOpenStandardParts}

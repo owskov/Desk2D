@@ -44,7 +44,7 @@ import {
 } from '@niche/index';
 import { applyJsPluginDelta, runSandboxedJsPlugin, tryApplyJsPluginDelta } from '@scripting/index';
 
-export type V4StudioTab = 'cam' | 'dynblock' | 'styles' | 'js' | 'symbols';
+export type V4StudioTab = 'cam' | 'dynblock' | 'styles' | 'js';
 
 interface V4StudioDialogProps {
   doc: CadDocument;

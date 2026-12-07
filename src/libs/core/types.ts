@@ -312,6 +312,11 @@ export interface LineEntity extends BaseEntity {
   p2: Point2D;
   /** Memory metadata when created by CHAMFER (FR-006) */
   filletMemory?: FilletMemoryMeta;
+  /**
+   * FR-042: jamb line of a LINE/PLINE wall opening cut by WALLOPENING. Both jambs of one opening share
+   * the id; p1 lies on the picked wall face, p2 on the other face. Lets room areas bridge the opening.
+   */
+  wallJamb?: string;
 }
 
 export interface SlotMeta {
