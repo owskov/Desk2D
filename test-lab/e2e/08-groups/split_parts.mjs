@@ -541,7 +541,7 @@ export default {
         await page.getByTestId('split-tab-rules').click();
         await page.getByRole('button', { name: /Save as Customer Profile/ }).click();
         await page.getByTestId('split-profile-name-input').fill('Temporary Comma Profile');
-        await page.getByRole('button', { name: 'Save', exact: true }).click();
+        await page.locator('.split-inline-save').getByRole('button', { name: 'Save', exact: true }).click();
         await page.getByRole('button', { name: 'Delete Profile', exact: true }).click();
         await page.getByTestId('split-tab-export').click();
         assert(await page.getByLabel(/CSV Delimiter \(Excel\)/).inputValue() === ';', 'Deleting a custom profile must restore the built-in semicolon default');
