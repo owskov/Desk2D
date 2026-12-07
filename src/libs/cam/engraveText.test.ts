@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { aciToHex, createBlankDocument, type CadDocument, type CadEntity, type TextEntity } from '@core/index';
 import { parseDxf, writeDxf } from '@dxf/index';
+import { parseDxfWithStats } from '../dxf/parser';
 import {
   applyEngravePlan,
   DEFAULT_ENGRAVE_PROFILE,
@@ -762,6 +763,23 @@ describe('engrave apply + DXF output', () => {
     expect(l.color).toBe('#0000ff');
   });
 
+  it('counts unsupported objects inside blocks as skipped (so Save asks before losing them)', () => {
+    const dxf = [
+      '0', 'SECTION', '2', 'BLOCKS',
+      '0', 'BLOCK', '8', '0', '2', 'B1', '70', '0', '10', '0', '20', '0', '30', '0', '3', 'B1',
+      '0', 'LINE', '8', '0', '10', '0', '20', '0', '30', '0', '11', '5', '21', '0', '31', '0',
+      '0', 'REGION', '8', '0',
+      '0', 'ENDBLK', '8', '0',
+      '0', 'ENDSEC',
+      '0', 'SECTION', '2', 'ENTITIES',
+      '0', 'INSERT', '8', 'CUT', '2', 'B1', '10', '10', '20', '10', '30', '0',
+      '0', 'ENDSEC', '0', 'EOF', '',
+    ].join('\n');
+    const res = parseDxfWithStats(dxf, 'B.dxf');
+    expect(res.skippedCount).toBeGreaterThan(0);
+    expect(res.skippedTypes).toContain('REGION');
+  });
+
   it('plans a hard no-fit plate (400 holes) without a long freeze', () => {
     const holes: Array<{ x: number; y: number; r: number }> = [];
     for (let i = 0; i < 20; i++) for (let j = 0; j < 20; j++) holes.push({ x: 15 + i * 30, y: 15 + j * 30, r: 14 });
@@ -783,8 +801,33 @@ describe('engrave apply + DXF output', () => {
     const plate = plateDoc(rect(120, 60));
     plate.layers.push({ name: 'HIDDENREF', color: '#ffffff', linetype: 'CONTINUOUS', lineweight: 0.25, visible: false, frozen: false, locked: false, printable: true });
     plate.entities.push({ ...base, layer: 'HIDDENREF', id: 'frame', type: 'polyline', closed: true, vertices: [{ x: 2, y: 2 }, { x: 118, y: 2 }, { x: 118, y: 58 }, { x: 2, y: 58 }] } as CadEntity);
+    // A frame just inside the outline could also be a big cut-out: never auto-saved, but the user can confirm by
+    // placing the text there (manual spot, with a warning naming the layer).
     const plan = planEngraving(plate, { fileName: 'AB.dxf', index: 1 }, P());
-    expect(plan.status).toBe('ok');
+    expect(plan.fits).toBe(false);
+    expect(plan.warnings.join(' ')).toMatch(/HIDDENREF/);
+    const placed = planEngraving(plate, { fileName: 'AB.dxf', index: 1, manual: { center: plan.center, rotationDeg: plan.rotationDeg } }, P());
+    expect(placed.status).toBe('manual');
+    expect(placed.warnings.join(' ')).toMatch(/HIDDENREF/);
+  });
+
+  it('never auto-places text inside a large cut-out on a hidden cutting layer (92x92 in 100x100)', () => {
+    const doc = plateDoc(rect(100, 100));
+    doc.layers.push({ name: 'CUT_INNER', color: '#ffffff', linetype: 'CONTINUOUS', lineweight: 0.25, visible: false, frozen: false, locked: false, printable: true });
+    doc.entities.push({ ...base, layer: 'CUT_INNER', id: 'in', type: 'polyline', closed: true, vertices: [{ x: 4, y: 4 }, { x: 96, y: 4 }, { x: 96, y: 96 }, { x: 4, y: 96 }] } as CadEntity);
+    const plan = planEngraving(doc, { fileName: 'AB.dxf', index: 1 }, P());
+    expect(plan.fits).toBe(false);
+  });
+
+  it('blocks when a block has a square hole of four lines on the engraving layer', () => {
+    const doc = plateDoc(rect(120, 40));
+    const ln = (id: string, a: [number, number], b: [number, number]) => ({ ...base, layer: 'ENGRAVE', id, type: 'line', p1: { x: a[0], y: a[1] }, p2: { x: b[0], y: b[1] } }) as CadEntity;
+    doc.blocks = {
+      ...(doc.blocks ?? {}),
+      SQ: { name: 'SQ', basePoint: { x: 0, y: 0 }, entities: [ln('a', [0, 0], [6, 0]), ln('b', [6, 0], [6, 6]), ln('c', [6, 6], [0, 6]), ln('d', [0, 6], [0, 0])] },
+    };
+    doc.entities.push({ ...base, id: 'ins', type: 'insert', blockName: 'SQ', position: { x: 20, y: 15 }, scaleX: 1, scaleY: 1, rotation: 0 } as CadEntity);
+    expect(planEngraving(doc, { fileName: 'A.dxf', index: 1 }, P()).status).toBe('layer-conflict');
   });
 
   it('accepts a logo block with open lines on the engraving layer (only closed shapes block)', () => {

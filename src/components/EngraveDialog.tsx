@@ -837,7 +837,7 @@ export function EngraveDialog(props: EngraveDialogProps): React.ReactElement {
             </div>
           )}
           <div className="eng-detail-actions">
-            <span className="bfs-dim">Drag the text in “After” to move it.</span>
+            <span className="bfs-dim">Drag the text in “After”, or type the exact centre:</span>
             <button
               type="button"
               className="mini-btn"
@@ -854,6 +854,35 @@ export function EngraveDialog(props: EngraveDialogProps): React.ReactElement {
             <button type="button" className="mini-btn" data-testid="eng-auto" disabled={!manual} onClick={() => api.setFields({ [MANUAL_KEY]: undefined })}>
               Auto place
             </button>
+            {/* Exact spot for any file (e.g. measured from a corner or hole): text centre in drawing units. */}
+            <span className="eng-xy" title="Exact text centre in drawing coordinates — type a value and press Enter">
+              X{' '}
+              <DraftInput
+                className="bfs-edit eng-xy-input"
+                data-testid="eng-x"
+                aria-label="Text centre X"
+                inputMode="decimal"
+                disabled={BLOCKED_STATUSES.has(p.status)}
+                value={Number(p.center.x.toFixed(3))}
+                onCommit={(v) => {
+                  const x = Number(v.replace(',', '.'));
+                  if (Number.isFinite(x)) api.setFields(manualField({ x, y: p.center.y, r: p.rotationDeg }));
+                }}
+              />{' '}
+              Y{' '}
+              <DraftInput
+                className="bfs-edit eng-xy-input"
+                data-testid="eng-y"
+                aria-label="Text centre Y"
+                inputMode="decimal"
+                disabled={BLOCKED_STATUSES.has(p.status)}
+                value={Number(p.center.y.toFixed(3))}
+                onCommit={(v) => {
+                  const y = Number(v.replace(',', '.'));
+                  if (Number.isFinite(y)) api.setFields(manualField({ x: p.center.x, y, r: p.rotationDeg }));
+                }}
+              />
+            </span>
             {isDrawing && (
               <button
                 type="button"

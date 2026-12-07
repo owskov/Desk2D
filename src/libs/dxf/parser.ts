@@ -3182,7 +3182,8 @@ export function parseDxfWithStats(
                 }
               }
               if (!RESERVED_OBJECT_KEYS.has(bName)) {
-                const blkEntities = parseEntitySequence(blkSlice, { budget: docBudget });
+                // Count unsupported objects inside blocks too: a re-written file would silently lose them.
+                const blkEntities = parseEntitySequence(blkSlice, { budget: docBudget, skipped });
                 if (blkEntities.length > 0 || attDefs.length > 0 || !upperBlk.startsWith('*')) {
                   blocks[bName] = {
                     name: bName,

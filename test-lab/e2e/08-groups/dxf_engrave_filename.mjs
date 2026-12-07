@@ -329,7 +329,7 @@ export default {
         return `text overridden to "ORDER 4711" + sub line "S235 4MM" + note; fit=${fitEdited}`;
       });
 
-      await recordStep('Engrave Name', 'After preview: drag text / Rotate 90° / Auto place', 'Manual move per file', async () => {
+      await recordStep('Engrave Name', 'After preview: drag text / Rotate 90° / exact X / Auto place', 'Manual move per file', async () => {
         await page.locator(`[data-testid="bfs-row"][data-file="PART-003_S235.dxf"]`).click({ position: { x: 40, y: 8 } });
         await waitIdle();
         const svg = page.locator('[data-testid="eng-preview-after"]');
@@ -357,7 +357,20 @@ export default {
         await waitIdle();
         await page.waitForTimeout(150);
         assert((await row.locator('[data-testid="eng-fit"]').getAttribute('data-fit')) === 'ok', 'Auto place restores the automatic fit');
-        return `dragged (${fit}), rotated, Auto place restored the automatic spot`;
+        // Exact spot by typed coordinates (any batch file, e.g. measured from a corner).
+        const xIn = page.locator('[data-testid="eng-x"]');
+        await xIn.fill('40');
+        await xIn.press('Enter');
+        await waitIdle();
+        await page.waitForTimeout(150);
+        const typedFit = await row.locator('[data-testid="eng-fit"]').getAttribute('data-fit');
+        assert(typedFit === 'manual' || typedFit === 'no-fit', `typed X must set a manual position, got ${typedFit}`);
+        assert(Math.abs(Number(await xIn.inputValue()) - 40) < 1e-6, 'typed X is kept as the text centre');
+        await page.locator('[data-testid="eng-auto"]').click();
+        await waitIdle();
+        await page.waitForTimeout(150);
+        assert((await row.locator('[data-testid="eng-fit"]').getAttribute('data-fit')) === 'ok', 'Auto place restores the automatic fit after typing');
+        return `dragged (${fit}), rotated, typed X=40 (${typedFit}), Auto place restored the automatic spot`;
       });
 
       await recordStep('Engrave Name', 'Rules & Output: template {part:_:1} + token chip', 'Template re-processes all files', async () => {

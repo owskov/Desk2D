@@ -568,6 +568,8 @@ interface Region {
   layerConflict: boolean;
   /** Strokes on the engraving layer inside the part that look like engraving but are not proven text (kept). */
   keptLookalikes: number;
+  /** Large closed rings (in `holes`) that may be a cut-out or only a reference frame. */
+  ambiguous: Array<{ ring: Point2D[]; layer: string }>;
 }
 
 const ENGRAVE_STYLE_PREFIX = 'ENGRAVE_';
@@ -1000,6 +1002,18 @@ function ringArea(r: readonly Point2D[]): number {
   return a / 2;
 }
 
+const blockLoopCache = new WeakMap<object, boolean>();
+
+/** The region with its large "cut-out or reference frame?" rings treated as material (their edges stay obstacles). */
+function withoutAmbiguous(region: Region): Region {
+  const amb = new Set(region.ambiguous.map((a) => a.ring));
+  return { ...region, holes: region.holes.filter((h) => !amb.has(h)), ambiguous: [] };
+}
+
+function frameWarning(layer: string): string {
+  return `Placed inside a closed shape on layer "${layer}" that covers most of the part. If that shape is a cut-out, the engraving lands on scrap — check the After view, or move the text.`;
+}
+
 function buildRegion(
   doc: CadDocument,
   profile: EngraveProfile,
@@ -1060,13 +1074,22 @@ function buildRegion(
   const blockHasEngraveCut = (name: string, depth: number): boolean => {
     const def = doc.blocks?.[name];
     if (!def || depth > 8) return false;
-    return def.entities.some((c) =>
-      c.type === 'insert'
-        ? blockHasEngraveCut((c as { blockName: string }).blockName, depth + 1)
-        : isEngraveEntity(c, profile.layer) &&
-          // Only closed shapes are cut geometry (a logo or exploded text kept in a block is fine).
-          (c.type === 'circle' || c.type === 'ellipse' || ((c.type === 'polyline' || c.type === 'spline') && Boolean((c as { closed?: boolean }).closed))),
-    );
+    if (def.entities.some((c) => c.type === 'insert' && blockHasEngraveCut((c as { blockName: string }).blockName, depth + 1))) return true;
+    const onLayer = def.entities.filter((c) => c.type !== 'insert' && c.type !== 'text' && c.type !== 'mtext' && isEngraveEntity(c, profile.layer));
+    if (onLayer.length === 0) return false;
+    // Closed shapes, or open pieces (lines, arcs, polylines) that chain into a closed loop, are cut geometry;
+    // a logo or exploded text kept in a block is fine.
+    if (onLayer.some((c) => c.type === 'circle' || c.type === 'ellipse' || ((c.type === 'polyline' || c.type === 'spline') && Boolean((c as { closed?: boolean }).closed)))) return true;
+    let loops = blockLoopCache.get(def);
+    if (loops === undefined) {
+      try {
+        loops = extractNestableParts({ ...doc, entities: onLayer }, onLayer.map((c) => c.id), { excludeNonCuttingLayers: false }).parts.length > 0;
+      } catch {
+        loops = false;
+      }
+      blockLoopCache.set(def, loops);
+    }
+    return loops;
   };
   for (const e of visible) {
     if (e.type !== 'insert' || isEngraveEntity(e, profile.layer)) continue;
@@ -1086,6 +1109,7 @@ function buildRegion(
   let maxX = -Infinity;
   let maxY = -Infinity;
   const holes: Point2D[][] = [];
+  const ambiguous: Array<{ ring: Point2D[]; layer: string }> = [];
   let longEdgeDeg: number | null = null;
   if (best) {
     ringSegs(best.outerPolygon, segs);
@@ -1135,8 +1159,16 @@ function buildRegion(
         // bolt circle / centre line does) and leaves material (a reference frame just inside the outline does not).
         // Anything else stays an edge the text keeps clear of.
         const touchesHole = best.holes.some((h) => h.polygon.some((q) => pointInRing(q.x, q.y, ring)));
-        if (touchesHole || Math.abs(ringArea(ring)) >= 0.8 * Math.abs(ringArea(best.outerPolygon))) continue;
+        if (touchesHole) continue;
         holes.push(ring);
+        // A ring covering most of the part may be a big cut-out or just a reference frame: it is a hole first; the
+        // planner only places inside it (with a warning naming the layer) when nothing else fits.
+        if (Math.abs(ringArea(ring)) >= 0.8 * Math.abs(ringArea(best.outerPolygon))) {
+          const own = new Set(best.sourceEntityIds);
+          const srcId = p.sourceEntityIds.find((id) => !own.has(id)) ?? p.sourceEntityIds[0];
+          const src = doc.entities.find((x) => x.id === srcId);
+          ambiguous.push({ ring, layer: src?.layer ?? '?' });
+        }
       }
     }
     let longest = 0;
@@ -1207,6 +1239,7 @@ function buildRegion(
     removeIds,
     layerConflict,
     keptLookalikes,
+    ambiguous,
   };
 }
 
@@ -1586,13 +1619,17 @@ export function planEngraving(
     let { h, layout } = widthLimited(startH);
     wideWarning();
     const rad = (rotDeg * Math.PI) / 180;
-    const inside = insideMaterial(region, center.x, center.y);
-    let clr = blockClearance(region, center.x, center.y, layout.width / 2, layout.height / 2, rad, -Infinity);
+    // A spot inside a large ring that may be only a reference frame is allowed — with a warning naming its layer.
+    const inFrame = region.ambiguous.find((a) => pointInRing(center.x, center.y, a.ring));
+    const reg = inFrame ? withoutAmbiguous(region) : region;
+    const inside = insideMaterial(reg, center.x, center.y);
+    if (inFrame && inside) warnings.push(frameWarning(inFrame.layer));
+    let clr = blockClearance(reg, center.x, center.y, layout.width / 2, layout.height / 2, rad, -Infinity);
     // Shrink at the fixed spot (never below the minimum height) until the margin is respected.
     for (let i = 0; inside && clr < margin - 1e-9 && h > minH + 1e-9 && i < 40; i++) {
       h = Math.max(minH, h * 0.88);
       layout = layoutAt(h);
-      clr = blockClearance(region, center.x, center.y, layout.width / 2, layout.height / 2, rad, -Infinity);
+      clr = blockClearance(reg, center.x, center.y, layout.width / 2, layout.height / 2, rad, -Infinity);
     }
     // The margin applies to every edge/hole/line, also when the drawing has no closed contour.
     const ok = inside && clr >= margin - 1e-9;
@@ -1630,9 +1667,36 @@ export function planEngraving(
     if (!rotations.some((r) => Math.abs(r - 90) < 0.5)) rotations.push(90);
   }
 
-  for (let iter = 0; iter < 40; iter++) {
-    const cand = searchPlacement(region, layout.width / 2, layout.height / 2, rotations, margin);
-    if (cand) {
+  const autoSearch = (reg: Region, h0: number, layout0: BlockLayout) => {
+    let hh = h0;
+    let lay = layout0;
+    for (let iter = 0; iter < 40; iter++) {
+      const c = searchPlacement(reg, lay.width / 2, lay.height / 2, rotations, margin);
+      if (c) return { cand: c, h: hh, layout: lay };
+      if (hh <= minH + 1e-9) break;
+      hh = Math.max(minH, hh * 0.88);
+      lay = layoutAt(hh);
+    }
+    return null;
+  };
+  let found = autoSearch(region, h, layout);
+  if (!found && region.ambiguous.length > 0) {
+    // Nothing fits with the large ring(s) as cut-outs: they may be reference frames — try inside, and say so.
+    // Never auto-saved: the row stays blocked until the user drags the text there (a manual spot) on purpose.
+    const inner = autoSearch(withoutAmbiguous(region), h, layout);
+    if (inner) {
+      const inFrame = region.ambiguous.find((a) => pointInRing(inner.cand.x, inner.cand.y, a.ring));
+      warnings.push(
+        `Text only fits inside a closed shape on layer "${inFrame?.layer ?? region.ambiguous[0].layer}" that covers most of the part — it is treated as a cut-out. If it is only a reference frame, drag the text into it in the After view to confirm.`,
+      );
+      return finish('no-fit', inner.cand.x, inner.cand.y, inner.cand.rotDeg, inner.h, inner.layout, inner.cand.clearance);
+    }
+  }
+  if (found) {
+    h = found.h;
+    layout = found.layout;
+    const cand = found.cand;
+    {
       const scaled = h < prefH - 1e-9;
       if (scaled && !tooWide) {
         warnings.push(
@@ -1641,8 +1705,9 @@ export function planEngraving(
       }
       return finish(scaled ? 'scaled' : 'ok', cand.x, cand.y, cand.rotDeg, h, layout, cand.clearance);
     }
-    if (h <= minH + 1e-9) break;
-    h = Math.max(minH, h * 0.88);
+  }
+  if (!found) {
+    h = minH;
     layout = layoutAt(h);
   }
   const lb = searchLeastBad(region, layout.width / 2, layout.height / 2, rotations);
