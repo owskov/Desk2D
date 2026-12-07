@@ -7,11 +7,13 @@ import {
   DrawingSettings,
   FeatureGroupId,
   formatRibbonButtonTitle,
+  formatPowerEditTooltip,
   getVisibleRibbonTabs,
   isFeatureEnabled,
   RibbonTabId,
 } from '@core/index';
 import { CadIcon } from './CadIcons';
+import { PowerEditRibbonGroups } from './PowerEditRibbonGroups';
 import { ActiveDialog } from './Dialogs';
 import {
   notifyRibbonToolActivated,
@@ -139,9 +141,11 @@ const ToolBtn: React.FC<{
   large?: boolean;
   onClick?: () => void;
   title?: string;
+  /** Plain-language "when to use" text; the tooltip then follows the learning-hint setting and custom aliases. */
+  describe?: string;
   hintCmd?: string | null;
   suppressHintOnClick?: boolean;
-}> = React.memo(({ cmd, label, icon, large, onClick, title, hintCmd, suppressHintOnClick }) => {
+}> = React.memo(({ cmd, label, icon, large, onClick, title, describe, hintCmd, suppressHintOnClick }) => {
   const { activeCommand, uiLang, customAliases, lispCommands, onRunCommand } = useContext(RibbonToolContext);
   const learningEnabled = useCommandLearningEnabled();
   const effectiveHintCmd = hintCmd === undefined ? cmd : hintCmd;
@@ -153,15 +157,9 @@ const ToolBtn: React.FC<{
       : highlight === 'preview'
         ? 'cli-hint-match'
         : '';
-  const computedTitle = formatRibbonButtonTitle(
-    label,
-    effectiveHintCmd,
-    uiLang,
-    customAliases,
-    title,
-    learningEnabled,
-    lispCommands,
-  );
+  const computedTitle = describe
+    ? formatPowerEditTooltip({ label, cmd, when: describe }, learningEnabled, customAliases)
+    : formatRibbonButtonTitle(label, effectiveHintCmd, uiLang, customAliases, title, learningEnabled, lispCommands);
   return (
     <button
       type="button"
@@ -393,9 +391,10 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
               parametric: 'Parametrisk',
               view: 'Visning',
               tools: 'Værktøjer',
+              poweredit: 'Power Edit',
               output: 'Output',
             };
-            const lbl = props.uiLang === 'da' ? daTabLabels[t] : t.charAt(0).toUpperCase() + t.slice(1);
+            const lbl = props.uiLang === 'da' ? daTabLabels[t] : t === 'poweredit' ? 'Power Edit' : t.charAt(0).toUpperCase() + t.slice(1);
             return (
               <RibbonTabButton
                 key={t}
@@ -1024,7 +1023,7 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
                 <div className="ribbon-group-title">Automation, Compare & Data</div>
               </div>
             )}
-            {(feat('regions_boolean_curves') || feat('power_edit_tools')) && (
+            {feat('regions_boolean_curves') && (
               <div className="ribbon-group">
                 <div className="ribbon-group-body">
                   {feat('regions_boolean_curves') && (
@@ -1034,44 +1033,16 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
                       <ToolBtn cmd="ELLIPSEARC" label="Ellip Arc" icon="ELLIPSE" large />
                     </>
                   )}
-                  {feat('power_edit_tools') && (
-                    <>
-                      <div className="ribbon-col">
-                        <ToolBtn cmd="BREAKATPOINT" label="Break1Pt" icon="TRIM" />
-                        <ToolBtn cmd="REVERSE" label="Reverse" icon="MIRROR" />
-                        <ToolBtn cmd="OOPS" label="Oops" icon="UNDO" />
-                      </div>
-                      <div className="ribbon-col">
-                        <ToolBtn cmd="LASSO" label="Lasso" icon="SPLINE" />
-                        <ToolBtn cmd="FENCE" label="Fence" icon="LINE" />
-                        <ToolBtn cmd="SELECTSIMILAR" label="SelSimilar" icon="QSELECT" />
-                      </div>
-                    </>
-                  )}
                 </div>
                 <div className="ribbon-group-title">Advanced Edit & Select</div>
               </div>
             )}
-            {(feat('power_edit_tools') || feat('regions_boolean_curves') || feat('automation_scripting')) && (
+            {(feat('regions_boolean_curves') || feat('automation_scripting')) && (
               <div className="ribbon-group">
                 <div className="ribbon-group-body">
-                  {feat('power_edit_tools') && (
+                  {feat('regions_boolean_curves') && (
                     <div className="ribbon-col">
-                      <ToolBtn cmd="TXTEXP" label="TxtExp" icon="EXPLODE" />
-                      <ToolBtn cmd="BURST" label="Burst" icon="EXPLODE" />
-                      <ToolBtn cmd="TCASE" label="TextCase" icon="TEXT" />
-                    </div>
-                  )}
-                  {(feat('regions_boolean_curves') || feat('power_edit_tools')) && (
-                    <div className="ribbon-col">
-                      {feat('regions_boolean_curves') && <ToolBtn cmd="SUPERHATCH" label="SuperHatch" icon="HATCH" />}
-                      {feat('power_edit_tools') && (
-                        <>
-                          <ToolBtn cmd="FLATTEN" label="Flatten" icon="MOVE" />
-                          <ToolBtn cmd="NCOPY" label="NCopy" icon="COPY" />
-                          <ToolBtn cmd="ISOPROJECT" label="IsoProj" icon="GRID" />
-                        </>
-                      )}
+                      <ToolBtn cmd="SUPERHATCH" label="SuperHatch" icon="HATCH" />
                     </div>
                   )}
                   {feat('automation_scripting') && (
@@ -1083,6 +1054,8 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
             )}
           </>
         )}
+
+        {activeTab === 'poweredit' && feat('power_edit_tools') && <PowerEditRibbonGroups Btn={ToolBtn} />}
 
         {activeTab === 'output' && (
           <>

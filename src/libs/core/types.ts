@@ -252,6 +252,11 @@ export interface AssociativeArrayMeta {
   fillAngleDeg?: number;
   rotateItems?: boolean;
   pathEntityId?: string;
+  /** Ids of the original (source) objects, so ARRAYEDIT rebuilds from them regardless of draw order. */
+  sourceIds?: string[];
+  /** Path arrays: how items were distributed (Divide by count or Measure by spacing) and the spacing. */
+  pathMode?: 'count' | 'distance';
+  pathSpacing?: number;
 }
 
 export interface BaseEntity {

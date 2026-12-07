@@ -718,8 +718,9 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
         }
         rubberBands = [{ p1: activeGrip.point, p2: effectiveCursor, color: '#f59e0b' }];
       }
-    } else if (activeCommand && effectiveCursor) {
-      const prev = computeCommandPreview(activeCommand, effectiveCursor, doc);
+    } else if (activeCommand) {
+      // Static previews (e.g. CALIBRATE's confirm ghost) stay visible while the mouse is on the Apply chip.
+      const prev = computeCommandPreview(activeCommand, effectiveCursor ?? null, doc);
       previewEntities = prev.entities;
       rubberBands = prev.rubberBands;
     }

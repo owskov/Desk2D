@@ -1,4 +1,5 @@
 import { getTauriInvoke } from './appPreferences';
+import { POWER_EDIT_RIBBON_GROUPS, POWER_EDIT_TOOLS } from './powerEditCatalog';
 import type { CommandMeta } from './commands';
 import {
   getVisibleRibbonTabs,
@@ -499,6 +500,22 @@ export const HELP_ARTICLES: readonly HelpArticle[] = [
     ],
     relatedCommands: ['SPLITPARTS', 'NEST', 'BATCHEXPORT', 'DXFOUT', 'PROPERTIES'],
   },
+  {
+    id: 'power-edit-tools',
+    category: 'editing',
+    categoryLabel: HELP_CATEGORY_LABELS.editing,
+    title: 'Power Edit Tools: When to Use Each One',
+    summary: 'Power Edit tab › Power Select, Power Modify, Power Draw, Text, Blocks & Links and Cleanup & Scale — what each tool does and when it helps.',
+    keywords: ['power edit', 'lasso', 'fence', 'similar', 'duplicates', 'zero', 'reverse', 'direction', 'oops', 'unerase', 'slot', 'calibrate', 'scale pdf', 'simplify', 'flatten', 'z', 'iso', 'projection', 'ncopy', 'nested', 'burst', 'hyperlink', 'url', 'spline', 'fit', 'cv', 'array edit', 'fillet radius'],
+    requiresFeatures: ['power_edit_tools'],
+    steps: POWER_EDIT_RIBBON_GROUPS.flatMap((g) => g.columns.flat().map((t) => `${g.title} › ${t.label} (${t.cmd}): ${t.when}`)),
+    tips: [
+      'Every tool works both ways: select objects first and click the button, or click the button first and pick the objects on the canvas when asked.',
+      'Calibrate Scale never scales the whole drawing silently: choose objects (or Whole drawing explicitly) and confirm the previewed result with Apply.',
+      'Iso Projection and Copy Nested follow the mouse as a ghost — click to place, or press Enter to put the projection beside the original.',
+    ],
+    relatedCommands: POWER_EDIT_TOOLS.map((t) => t.cmd),
+  },
 ];
 
 export const HELP_VIDEO_BASE_URL = 'https://desk2d.com/v';
@@ -837,6 +854,7 @@ const RIBBON_TAB_LABELS: Record<string, string> = {
   parametric: 'Parametric',
   view: 'View',
   tools: 'Tools',
+  poweredit: 'Power Edit',
   output: 'Output',
 };
 

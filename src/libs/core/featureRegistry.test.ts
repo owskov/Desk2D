@@ -57,7 +57,7 @@ describe('Feature Maturity & Graduation Registry', () => {
     // `nesting_2d` is graduated and sits on `tools` + `output`, so Tools tab is visible by default while Parametric stays hidden
     expect(getVisibleRibbonTabs(false)).toEqual(['home', 'insert', 'annotate', 'view', 'tools', 'output']);
     expect(getVisibleRibbonTabs(true)).toEqual([
-      'home', 'insert', 'annotate', 'parametric', 'view', 'tools', 'output',
+      'home', 'insert', 'annotate', 'parametric', 'view', 'tools', 'poweredit', 'output',
     ]);
 
     // Core drawing & graduated Nesting commands stay visible by default

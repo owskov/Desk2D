@@ -315,6 +315,23 @@ html, body, #root {
   white-space: nowrap;
   cursor: pointer;
 }
+/* Preview-only Power Edit tab: compact the top bar slightly so it still fits at 1440 px (same rules as ≤1380 px). */
+@media (max-width: 1500px) {
+  .cad-topbar:has([data-ribbon-tab='poweredit']) .cad-license-pill {
+    display: none;
+  }
+  .cad-topbar:has([data-ribbon-tab='poweredit']) .ribbon-tab-btn {
+    padding: 0 6px;
+  }
+}
+@media (max-width: 1380px) {
+  .cad-topbar:has([data-ribbon-tab='poweredit']) .ribbon-tab-btn {
+    padding: 0 4px;
+  }
+  .cad-topbar:has([data-ribbon-tab='poweredit']) .cad-ribbon-tabs {
+    gap: 1px;
+  }
+}
 .ribbon-tab-btn:hover {
   color: var(--text-main);
   background: rgba(255,255,255,0.04);
@@ -370,6 +387,14 @@ html, body, #root {
   overflow-y: hidden;
   height: 86px;
   min-height: 86px;
+  scrollbar-width: thin;
+}
+/* Preview on (Power Edit tab shown): wide Tools / Power Edit tabs may scroll, so every tab reserves room
+   for a thin horizontal scrollbar under the group titles (same height on all tabs, no workspace jump). */
+:root:has([data-ribbon-tab='poweredit']) .cad-ribbon-strip {
+  padding: 4px 8px 1px;
+  height: 92px;
+  min-height: 92px;
 }
 
 .ribbon-group {

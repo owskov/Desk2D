@@ -366,7 +366,8 @@ export async function runCadWorkflowsSuite({
         await waitRaf(page);
         const tabs = page.locator('.ribbon-tab-btn');
         const tabCount = await tabs.count();
-        assert(tabCount === 7, `Expected 7 ribbon tabs, got ${tabCount}`);
+        // 7 core/preview tabs + the preview-only Power Edit tab (test name kept stable for the run ledger).
+        assert(tabCount === 8, `Expected 8 ribbon tabs, got ${tabCount}`);
         for (let t = 0; t < tabCount; t++) {
           await tabs.nth(t).click();
           await waitRaf(page);
