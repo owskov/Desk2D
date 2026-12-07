@@ -311,6 +311,18 @@ export function runPreExportCheck(doc: CadDocument): PreflightCategory[] {
       if (e.type === 'dimension' && old?.type === 'dimension' && (old.textPos.x !== e.textPos.x || old.textPos.y !== e.textPos.y)) dimIds.push(e.id);
     }
   }
+  // Overlaps between dimensions that are ALL on locked layers cannot be fixed here: find them separately
+  // (as if they could move) and tell the user to unlock the layer.
+  const lockedDims = doc.entities.filter((e) => e.type === 'dimension' && isEntityLocked(e, doc));
+  const lockedDimIds: string[] = [];
+  if (lockedDims.length >= 2) {
+    const lockedRes = resolveDimensionCollisions({ ...doc, entities: lockedDims });
+    const before = new Map(lockedDims.map((e) => [e.id, e]));
+    for (const e of lockedRes.doc.entities) {
+      const old = before.get(e.id);
+      if (e.type === 'dimension' && old?.type === 'dimension' && (old.textPos.x !== e.textPos.x || old.textPos.y !== e.textPos.y)) lockedDimIds.push(e.id);
+    }
+  }
   const hiddenLayers = doc.layers.filter((l) => !l.printable || !l.visible || l.frozen).map((l) => l.name);
   const hiddenSet = new Set(hiddenLayers);
   const hiddenIds = doc.entities.filter((e) => hiddenSet.has(e.layer) || e.visible === false).map((e) => e.id);
@@ -372,9 +384,10 @@ export function runPreExportCheck(doc: CadDocument): PreflightCategory[] {
     {
       key: 'dimOverlap',
       title: 'Overlapping dimension texts',
-      explanation: 'Dimension texts that lie on top of each other and are hard to read.',
-      count: dimIds.length,
-      entityIds: dimIds,
+      explanation: 'Dimension texts that lie on top of each other and are hard to read.'
+        + (lockedDimIds.length > 0 ? ` ${lockedDimIds.length} of them are on locked layers and cannot be moved — unlock the layer first.` : ''),
+      count: dimIds.length + lockedDimIds.length,
+      entityIds: [...dimIds, ...lockedDimIds],
       points: [],
       fix: 'spaceDims',
       fixLabel: 'Space them out',
@@ -743,12 +756,14 @@ export function importCompareEntitiesSafe(target: CadDocument, source: CadDocume
   let skippedDuplicates = 0;
   let skippedEmpty = 0;
   const accepted: CadEntity[] = [];
+  // The source as the copies will look HERE: a copy lands on this drawing's layer of the same name and takes
+  // its colour (BYLAYER), also inside blocks. Used for the exact-copy check and for "same block" below, so a
+  // revision that only recoloured a layer never stacks duplicates or invents a NAME_REV2 block.
+  const targetLayerNames = new Set(target.layers.map((l) => l.name));
+  const landed: CadDocument = { ...source, layers: [...target.layers, ...source.layers.filter((l) => !targetLayerNames.has(l.name))] };
   for (const e of entities) {
     if (isEmptyGeometry(e)) { skippedEmpty++; continue; }
-    // A copy lands on this drawing's layer of the same name and takes ITS colour (BYLAYER): check for an
-    // exact copy as it will look here, so a revision that only differed in layer colour never stacks a duplicate.
-    const lands = e.type !== 'insert' && target.layers.some((l) => l.name === e.layer) ? target : source;
-    const dup = target.entities.some((t) => entitiesEquivalent(e, lands, t, target)) || accepted.some((t) => entitiesEquivalent(e, source, t, source));
+    const dup = target.entities.some((t) => entitiesEquivalent(e, landed, t, target)) || accepted.some((t) => entitiesEquivalent(e, source, t, source));
     if (dup) { skippedDuplicates++; continue; }
     accepted.push(e);
   }
@@ -780,7 +795,7 @@ export function importCompareEntitiesSafe(target: CadDocument, source: CadDocume
     if (Math.abs(a.basePoint.x - b.basePoint.x) > 1e-9 || Math.abs(a.basePoint.y - b.basePoint.y) > 1e-9) return false;
     // Attribute definitions (tags, defaults, prompts, placement) are part of the block: a changed default item number is a different block.
     if (stableStringify(a.attDefs ?? []) !== stableStringify(b.attDefs ?? [])) return false;
-    return a.entities.every((ea, i) => entitiesEquivalent(ea, source, b.entities[i], target));
+    return a.entities.every((ea, i) => entitiesEquivalent(ea, landed, b.entities[i], target));
   };
   // Reserve every name already taken on either side before inventing new ones (NAME_REV2 may itself be a source block).
   const usedNames = new Set([...Object.keys(target.blocks), ...needed]);

@@ -16,6 +16,7 @@ import {
   createCountTableEntity,
   csvFormulaGuard,
   findZDriftEntityIds,
+  hideBlockPartsOnLayers,
   importCompareEntitiesSafe,
   InsertEntity,
   makeBaseProps,
@@ -1035,5 +1036,58 @@ describe('Council round 7 regressions', () => {
     expect(res.drawingMismatch).toBe(true);
     expect(res.sameIdOtherName).toBeUndefined();
     expect(res.sameNameOtherId).toBeUndefined();
+  });
+});
+
+describe('Council round 8 regressions', () => {
+  const ins = (d: CadDocument, id: string, blockName: string, x: number, y: number, layer = '0') =>
+    ({ ...makeBaseProps(d), id, layer, type: 'insert', blockName, position: { x, y }, scaleX: 1, scaleY: 1, rotation: 0 }) as CadEntity;
+
+  it('a layer recoloured between revisions never stacks block copies or invents NAME_REV2', () => {
+    for (const partLayer of ['0', 'FURN']) {
+      const mk = (name: string, color: string) => {
+        const d = createBlankDocument(name, 'mm');
+        d.layers = [...d.layers, { ...d.layers[0], name: 'FURN', color }];
+        d.blocks.STOL = { name: 'STOL', basePoint: { x: 0, y: 0 }, entities: [line(d, 's', 0, 0, 5, 0, partLayer)] };
+        d.entities = [ins(d, 'c', 'STOL', 10, 10, 'FURN')];
+        return d;
+      };
+      const target = mk('t', '#ffffff');
+      const source = mk('s', '#00ff00');
+      const res = compareDrawings(target, source);
+      expect(res.onlyInB).toHaveLength(1);
+      const copy = importCompareEntitiesSafe(target, source, res.onlyInB);
+      expect(copy.imported).toBe(0);
+      expect(copy.renamedBlocks ?? []).toEqual([]);
+      expect(Object.keys(copy.doc.blocks)).toEqual(['STOL']);
+    }
+  });
+
+  it('Pre-Export reports overlapping dimensions that are all on locked layers and says to unlock', () => {
+    const d = createBlankDocument('dims', 'mm');
+    d.layers = [...d.layers, { ...d.layers[0], name: 'DIMS', locked: true }];
+    const dim = (id: string) => ({ ...makeBaseProps(d), id, layer: 'DIMS', type: 'dimension', dimType: 'linear', p1: { x: 0, y: 0 }, p2: { x: 20, y: 0 }, textPos: { x: 10, y: 8 } }) as CadEntity;
+    d.entities = [dim('a'), dim('b')];
+    const cat = runPreExportCheck(d).find((c) => c.key === 'dimOverlap')!;
+    expect(cat.count).toBe(1);
+    expect(cat.explanation).toMatch(/locked layers.*unlock/);
+    expect(applyPreflightFix(d, 'spaceDims').changed).toBe(0);
+  });
+
+  it('the overlay hides ignored block parts on this drawing\'s side as well', () => {
+    const mk = (name: string, hidden: boolean) => {
+      const d = createBlankDocument(name, 'mm');
+      d.layers = [...d.layers, { ...d.layers[0], name: 'GUIDE', visible: !hidden }];
+      d.blocks.B = { name: 'B', basePoint: { x: 0, y: 0 }, entities: [line(d, 'v', 0, 0, 10, 0), line(d, 'g', 0, 0, 120, 0, 'GUIDE')] };
+      return d;
+    };
+    const a = mk('A', false);
+    a.entities = [ins(a, 'only', 'B', 0, 0)];
+    const res = compareDrawings(a, mk('B', true), 1e-6, { skipHiddenLayers: true });
+    expect(res.ignoredLayers).toEqual(['guide']);
+    const shownA = hideBlockPartsOnLayers(a, new Set(res.ignoredLayers));
+    expect(shownA.blocks.B.entities.find((c) => c.id === 'g')!.visible).toBe(false);
+    expect(shownA.blocks.B.entities.find((c) => c.id === 'v')!.visible).not.toBe(false);
+    expect(hideBlockPartsOnLayers(a, new Set())).toBe(a);
   });
 });

@@ -21,6 +21,7 @@ import {
   CadDocument,
   CadEntity,
   CameraState,
+  hideBlockPartsOnLayers,
   CompiledInsert,
   computeDimensionArrowheads,
   computeDimensionGeometry,
@@ -136,6 +137,8 @@ export interface RenderOverlayState {
     comparedLayers?: CadDocument['layers'];
     /** B's blocks with parts on ignored (hidden) layers hidden; preferred over comparedBlocks when set. */
     shownBlocks?: CadDocument['blocks'];
+    /** Ignored (hidden) layers, lower case: block parts on them are not highlighted in this drawing either. */
+    ignoredLayers?: string[];
     /** Drawing A is the newer revision: A-only objects are "added" (green), B-only "removed" (red). */
     currentIsNewer?: boolean;
   } | null;
@@ -907,6 +910,7 @@ function drawDocumentEntitiesFast(
 
 /** DWG Compare: the "other drawing" view (its blocks + layers), cached per compare result. */
 const compareDocBCache = new WeakMap<object, { doc: CadDocument; docB: CadDocument }>();
+const compareDocACache = new WeakMap<object, { doc: CadDocument; docA: CadDocument }>();
 
 /**
  * Render ONLY the static scene (background, grid, origin, entities, selection highlight, constraints, compare, traces, UCS, pane chrome).
@@ -1157,7 +1161,30 @@ function renderModelPaneScene(
         forceColor: overrideColor,
       });
     };
-    drawCompareOverlay(ctx, co.onlyInA, co.onlyInB, co.revClouds, toScreen, drawSimpleEntity, co.moved ?? [], {
+    // This drawing's side: block parts on ignored layers are not highlighted (same rule as the comparison).
+    let docA: CadDocument = doc;
+    if (co.ignoredLayers && co.ignoredLayers.length > 0) {
+      const cachedA = compareDocACache.get(co);
+      if (cachedA && cachedA.doc === doc) docA = cachedA.docA;
+      else {
+        docA = hideBlockPartsOnLayers(doc, new Set(co.ignoredLayers));
+        compareDocACache.set(co, { doc, docA });
+      }
+    }
+    const drawEntityA = docA === doc ? drawSimpleEntity : (ent: CadEntity, overrideColor?: string) => {
+      drawEntity(ctx, ent, docA, {
+        toScreen,
+        zoom: camera.zoom,
+        theme: overlay.theme,
+        selected: false,
+        hovered: false,
+        ghost: false,
+        viewDiagWorld,
+        parentColor: overrideColor,
+        forceColor: overrideColor,
+      });
+    };
+    drawCompareOverlay(ctx, co.onlyInA, co.onlyInB, co.revClouds, toScreen, drawEntityA, co.moved ?? [], {
       drawEntityB,
       currentIsNewer: co.currentIsNewer,
     });

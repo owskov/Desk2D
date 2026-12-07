@@ -23,6 +23,8 @@ export interface DwgCompareResult {
   comparedLayers?: Layer[];
   /** With "ignore hidden layers": B's blocks with the ignored parts hidden — what the overlay draws (set only then). */
   shownBlocks?: Record<string, BlockDefinition>;
+  /** With "ignore hidden layers": the ignored layer names (lower case), so the overlay can hide them in this drawing's blocks too. */
+  ignoredLayers?: string[];
   /** World box of every changed object by id, so a filtered view can rebuild its revision clouds. */
   changeBoxes?: Record<string, ChangeBox>;
   /** Display direction chosen by the user: drawing A is the NEWER revision (A-only = added, green). */
@@ -53,6 +55,22 @@ function equal(a: unknown, b: unknown, tol: number): boolean {
     return [...keys].every(k => equal(aa[k],bb[k],tol));
   }
   return a === b;
+}
+/**
+ * Block definitions with their parts on the given (lower-case) layers hidden. Parts on layer "0" inherit the
+ * layer of the insert around them, so they stay (the resolved part carries that layer and is checked then).
+ * Hidden, not removed, so visibility-state indices of dynamic blocks still point at the same parts.
+ */
+export function hideBlockPartsOnLayers(d: CadDocument, layers: ReadonlySet<string>): CadDocument {
+  if (layers.size === 0) return d;
+  const off = (c: CadEntity) => c.layer !== '0' && layers.has(String(c.layer).toLowerCase());
+  let changed = false;
+  const blocks: Record<string, BlockDefinition> = {};
+  for (const [name, def] of Object.entries(d.blocks)) {
+    if (def.entities.some(off)) { changed = true; blocks[name] = { ...def, entities: def.entities.map((c) => (off(c) ? { ...c, visible: false } : c)) }; }
+    else blocks[name] = def;
+  }
+  return changed ? { ...d, blocks } : d;
 }
 function compareSignature(ent: CadEntity, doc: CadDocument, offLayers?: ReadonlySet<string>): unknown {
   const colorOf = (e: CadEntity) => (e.color === 'BYLAYER' ? (doc.layers.find((l) => l.name === e.layer)?.color ?? '#e6edf3') : e.color);
@@ -130,15 +148,7 @@ export function compareDrawings(docA: CadDocument, docB: CadDocument, tol = 1e-6
   // drops out together with its content. Children on layer "0" inherit the layer of the insert around them,
   // so they stay (the resolved child carries that layer and is checked then). Hidden, not removed, so
   // visibility-state indices of dynamic blocks still point at the same children.
-  const withoutOffInBlocks = (d: CadDocument): CadDocument => {
-    if (!offOrNone || offOrNone.size === 0) return d;
-    const blocks: Record<string, BlockDefinition> = {};
-    const off = (c: CadEntity) => c.layer !== '0' && offOrNone.has(String(c.layer).toLowerCase());
-    for (const [name, def] of Object.entries(d.blocks)) {
-      blocks[name] = def.entities.some(off) ? { ...def, entities: def.entities.map((c) => (off(c) ? { ...c, visible: false } : c)) } : def;
-    }
-    return { ...d, blocks };
-  };
+  const withoutOffInBlocks = (d: CadDocument): CadDocument => (offOrNone ? hideBlockPartsOnLayers(d, offOrNone) : d);
   const cmpA = withoutOffInBlocks(docA), cmpB = withoutOffInBlocks(docB);
   const sigB = entsB.map((b) => compareSignature(b, cmpB, offOrNone));
   for (const a of entsA) {
@@ -186,6 +196,7 @@ export function compareDrawings(docA: CadDocument, docB: CadDocument, tol = 1e-6
     ...(opts.skipHiddenLayers ? { skippedHidden } : {}),
     comparedBlocks: docB.blocks,
     ...(cmpB !== docB ? { shownBlocks: cmpB.blocks } : {}),
+    ...(offOrNone && offOrNone.size > 0 ? { ignoredLayers: [...offOrNone] } : {}),
     comparedLayers: docB.layers,
     changeBoxes,
   };
