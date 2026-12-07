@@ -184,6 +184,7 @@ import {
 export interface CommandOptionChip {
   label: string;
   keyword: string;
+  colorSwatches?: readonly string[];
 }
 
 export interface ActiveCommandState {
@@ -198,6 +199,8 @@ export interface ActiveCommandState {
   mode?: string;
   /** Entity IDs captured during command (e.g., first line for fillet, source entity for offset/matchprop) */
   entityIds?: string[];
+  /** Applies only to the current REGION or boolean operation. */
+  keepBooleanSources?: boolean;
   /** Extra click locations (e.g., fillet click1) */
   clickPoints?: Point2D[];
   /** Temporary numeric parameters */
@@ -2431,7 +2434,7 @@ export function handleCommandPoint(
         ...state,
         entityIds: nextIds,
         prompt:
-          v3SelectPrompt(state, nextIds.length, doc) ??
+          v3SelectPrompt(state, nextIds.length) ??
           `${state.name} (${nextIds.length} selected) Click more objects or press Enter to continue:`,
       },
       selection: current,

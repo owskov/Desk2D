@@ -226,7 +226,7 @@ export interface DrawingSettings {
   dimAvoidOverlap?: boolean;
   /** Palm rejection: stylus draws while touch fingers pan/zoom only (FR-018) */
   stylusOnlyDraw?: boolean;
-  /** REGION/UNION/SUBTRACT/INTERSECT keep the picked shapes instead of replacing them (like AutoCAD DELOBJ=0). */
+  /** Legacy drawing setting. The current REGION / boolean command chooses this per operation. */
   keepBooleanSources?: boolean;
   /** GRADIENT defaults (edited in the shared Hatch & Gradient dialog). */
   gradientStyle?: GradientStyle;

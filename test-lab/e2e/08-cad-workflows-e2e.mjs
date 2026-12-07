@@ -290,12 +290,12 @@ export async function runCadWorkflowsSuite({
   });
 
   // `--only <groupId>` / SUITE08_ONLY=<groupId>: run just that 8.G group section (fast per-branch loop).
-  // `--only core` runs only the built-in 8.1–8.x tests. Default: everything.
+  // `--only core` runs the built-in 8.1–8.x tests; `--only groups` runs all 8.G tests. Default: everything.
   if (only) {
     const runTest = runner.test.bind(runner);
     runner.test = (name, fn, opts) => {
       const isGroup = name.startsWith('8.G[');
-      const wanted = only === 'core' ? !isGroup : name.startsWith(`8.G[${only}]`);
+      const wanted = only === 'core' ? !isGroup : only === 'groups' ? isGroup : name.startsWith(`8.G[${only}]`);
       return wanted ? runTest(name, fn, opts) : Promise.resolve();
     };
   }
