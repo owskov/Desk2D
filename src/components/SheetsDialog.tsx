@@ -16,6 +16,7 @@ import {
   drawingBaseName,
   isPristineDefaultLayout,
   resolveSheetTitle,
+  viewportsOffPaper,
 } from '@core/paperSheet';
 import { exportMultiLayoutPdf, summarizePdfExportSimplifications } from '@export/index';
 import { DecimalInput } from './DecimalInput';
@@ -457,6 +458,19 @@ export const SheetsDialog: React.FC<SheetsDialogProps> = ({
           </>
         )}
 
+        {section === 'page' && activeLayout && viewportsOffPaper(activeLayout).length > 0 && (
+          <div role="status" data-testid="sheets-off-paper" style={{ display: 'flex', gap: 8, alignItems: 'center', marginBottom: 8, color: 'var(--warning, #b45309)' }}>
+            <span>
+              {t(
+                `${viewportsOffPaper(activeLayout).length} viewport(s) now reach outside the paper and would be cut off when plotted.`,
+                `${viewportsOffPaper(activeLayout).length} viewport(s) går nu ud over papiret og bliver skåret af ved plot.`,
+              )}
+            </span>
+            <button type="button" className="mini-btn" style={{ flex: '0 0 auto' }} onClick={autoArrange}>
+              {t('Auto-arrange to fit', 'Auto-arrangér, så de passer')}
+            </button>
+          </div>
+        )}
         {section === 'page' && activeLayout && (
           <div className="grid-2" data-testid="sheets-page-setup">
             <label>

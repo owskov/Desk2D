@@ -13,6 +13,7 @@ import {
 } from '@core/index';
 import {
   arrangeViewports,
+  viewportsOffPaper,
   autoTileViewportRects,
   defaultPublishLayouts,
   isLayerHiddenInViewport,
@@ -336,6 +337,23 @@ describe('Council R3 — revisions, copies with the same id, free strips, VPLAYE
     expect(f.x + f.width <= mid.x || f.x >= mid.x + mid.width).toBe(true);
   });
 
+  it('R5: a default sheet given another drawing number counts as a user sheet', () => {
+    const lays = createBlankDocument('A', 'mm').layouts;
+    expect(isPristineDefaultLayout(lays[1])).toBe(true);
+    expect(isPristineDefaultLayout({ ...lays[1], drawingNumber: 'DWG-101' })).toBe(false);
+    expect(isPristineDefaultLayout({ ...lays[0], drawingNumber: 'DWG-002' })).toBe(false);
+  });
+
+  it('R5: switching an arranged A3 sheet to portrait reports the viewports that now fall off the paper', () => {
+    const layout = createBlankDocument('A', 'mm').layouts[0];
+    const arranged = { ...layout, viewports: arrangeViewports({ ...layout, viewports: [vp('F')] })! };
+    expect(viewportsOffPaper(arranged)).toHaveLength(0);
+    const portrait = { ...arranged, orientation: 'portrait' as const };
+    expect(viewportsOffPaper(portrait)).toHaveLength(1);
+    const fixed = { ...portrait, viewports: arrangeViewports(portrait)! };
+    expect(viewportsOffPaper(fixed)).toHaveLength(0);
+  });
+
   it('R4: Auto-arrange stacks viewports in a narrow strip beside a full-height locked one', () => {
     const layout = createBlankDocument('A', 'mm').layouts[0];
     const area = paperDrawingArea(layout);
@@ -445,6 +463,28 @@ describe('Council R4 — Sheet Set load and rename', () => {
     refreshSheetSetDocument(loaded, 'Plan.f2d', edited, live);
     expect(loaded.sheets[0].revision).toBe('C');
     expect(loaded.sheets[0].doc).toBe(edited);
+  });
+
+  it('R5: a sheet removed from the set stays removed after save + load; a sheet added since is appended', () => {
+    const d = createBlankDocument('Plan', 'mm');
+    const live: CadDocument = {
+      ...d,
+      layouts: [
+        { ...d.layouts[0], name: 'A3 Plan', viewports: [vp('v1')] },
+        { ...d.layouts[1], name: 'A3 Facade', viewports: [vp('v2')] },
+        { ...d.layouts[1], id: 'draft', name: 'Draft', viewports: [vp('v3')] },
+      ],
+    };
+    const set = createSheetSetProject('Projekt', [{ fileName: 'Plan.f2d', doc: live }]);
+    expect(set.sheets).toHaveLength(3);
+    set.sheets = set.sheets.filter((s) => s.layoutName !== 'Draft');
+    const saved = serializeSheetSet(set);
+    const loaded = attachOpenDrawing(parseSheetSet(saved), 'Plan.f2d', live);
+    expect(loaded.sheets.map((s) => s.layoutName)).toEqual(['A3 Plan', 'A3 Facade']);
+    expect(loaded.sheets.every((s) => s.doc === live)).toBe(true);
+    const grown: CadDocument = { ...live, layouts: [...live.layouts, { ...d.layouts[1], id: 'new', name: 'A3 Snit', viewports: [vp('v4')] }] };
+    const again = attachOpenDrawing(parseSheetSet(saved), 'Plan.f2d', grown);
+    expect(again.sheets.map((s) => s.layoutName)).toEqual(['A3 Plan', 'A3 Facade', 'A3 Snit']);
   });
 
   it('a loaded .f2dst without the open drawing is left as it is', () => {

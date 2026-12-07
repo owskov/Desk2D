@@ -172,10 +172,16 @@ export function refreshSheetSetDocument(
  * After loading a saved set: if it contains the open drawing (same file name + drawing id), its
  * entries are re-attached to the live document so later edits keep reaching the set. A set that does
  * not contain the open drawing is returned unchanged (the drawing is not added behind the user's back).
+ * The saved snapshot is the baseline, so sheets the user removed from the set stay removed and only
+ * sheets added to the drawing since the save are appended.
  */
 export function attachOpenDrawing(project: SheetSetProject, fileName: string, doc: CadDocument): SheetSetProject {
-  const holds = project.sheets.some((s) => s.fileName === fileName && s.doc.id === doc.id);
-  return holds ? refreshSheetSetDocument(project, fileName, doc) : project;
+  const matches = (s: SheetSetEntry) => s.fileName === fileName && s.doc.id === doc.id;
+  const first = project.sheets.find(matches);
+  if (!first) return project;
+  const snapshot = first.doc;
+  const shared = { ...project, sheets: project.sheets.map((s) => (matches(s) ? { ...s, doc: snapshot } : s)) };
+  return refreshSheetSetDocument(shared, fileName, doc, snapshot);
 }
 
 /**

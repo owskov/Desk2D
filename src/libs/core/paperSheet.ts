@@ -232,13 +232,25 @@ export function isPristineDefaultLayout(layout: LayoutConfig): boolean {
     layout.orientation === 'landscape' &&
     (layout.scale ?? 0) === 0 &&
     layout.showTitleBlock !== false &&
-    (!layout.drawingNumber || /^DWG-\d{3}$/.test(layout.drawingNumber)) &&
+    (!layout.drawingNumber || layout.drawingNumber === defaultDrawingNumber(layout.id)) &&
     (!layout.revision || layout.revision === 'A') &&
     (!layout.author || layout.author === 'Desk2D User') &&
     !layout.plotStyleName &&
     // Desk2D's own defaults: "Layout 1" colour, "Layout 2" black & white.
     (layout.id === 'layout-2' ? layout.monochrome !== false : layout.id === 'layout-1' ? !layout.monochrome : true)
   );
+}
+
+/** The drawing number Desk2D gives its own auto-created sheets (a renumbered sheet is the user's). */
+function defaultDrawingNumber(layoutId: string): string | null {
+  return layoutId === 'layout-1' ? 'DWG-001' : layoutId === 'layout-2' ? 'DWG-002' : null;
+}
+
+/** Viewports whose frame reaches outside the paper (e.g. after switching to portrait or a smaller size). */
+export function viewportsOffPaper(layout: LayoutConfig): PaperViewport[] {
+  const { pw, ph } = paperSheetSizeMm(layout);
+  const eps = 0.01;
+  return (layout.viewports ?? []).filter((v) => v.x < -eps || v.y < -eps || v.x + v.width > pw + eps || v.y + v.height > ph + eps);
 }
 
 /** Strip a known CAD extension from a file or drawing name. */
