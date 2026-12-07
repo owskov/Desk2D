@@ -720,6 +720,30 @@ function isFontGlyphStroke(pts: readonly Point2D[]): boolean {
   return cands.some((c) => c.every((v, i) => Math.abs(v - sig[i]) < 2e-3));
 }
 
+const viewDocCache = new WeakMap<CadDocument, Map<string, CadDocument>>();
+/**
+ * `doc` as the engraved result shows it: the engraving layer turned on and thawed (what `applyEngravePlan` does), so
+ * objects already on a hidden/frozen engraving layer are avoided and drawn in "After" instead of reappearing on Save.
+ */
+export function engraveViewDoc(doc: CadDocument, layerName: string): CadDocument {
+  const key = layerName.toUpperCase();
+  const idx = doc.layers.findIndex((l) => l.name.toUpperCase() === key);
+  if (idx < 0 || (doc.layers[idx].visible && !doc.layers[idx].frozen)) return doc;
+  let per = viewDocCache.get(doc);
+  if (!per) {
+    per = new Map();
+    viewDocCache.set(doc, per);
+  }
+  let hit = per.get(key);
+  if (!hit) {
+    const layers = doc.layers.slice();
+    layers[idx] = { ...layers[idx], visible: true, frozen: false };
+    hit = { ...doc, layers };
+    per.set(key, hit);
+  }
+  return hit;
+}
+
 function buildRegion(
   doc: CadDocument,
   profile: EngraveProfile,
@@ -756,6 +780,16 @@ function buildRegion(
   for (const e of engr) {
     if (e.type === 'text' || e.type === 'mtext') replaceable.add(e.id);
     else if (e.type === 'polyline' && !(e as PolylineEntity).closed && isFontGlyphStroke((e as PolylineEntity).vertices)) replaceable.add(e.id);
+  }
+  // Single-line glyphs never close a loop out of short straight strokes alone (D, B, P, R close with a curved bowl;
+  // O / 0 / 8 are one self-closing stroke). A loop of such straight pieces is a cut hole/contour drawn as lines → keep it.
+  const replPolys = engr.filter((e) => replaceable.has(e.id) && e.type === 'polyline');
+  if (replPolys.length > 1) {
+    const byId = new Map(replPolys.map((e) => [e.id, e as PolylineEntity]));
+    for (const lp of safeParts(doc, replPolys.map((e) => e.id))) {
+      const src = lp.sourceEntityIds.filter((id) => byId.has(id));
+      if (src.length > 1 && src.every((id) => byId.get(id)!.vertices.length <= 3)) for (const id of src) replaceable.delete(id);
+    }
   }
   if (engr.some((e) => !replaceable.has(e.id))) {
     const engrIds = new Set(engr.map((e) => e.id));
@@ -1022,6 +1056,8 @@ export function planEngraving(
     );
   }
   const bad = findUnsupportedEngraveChars(`${text}${subText}`, profile.font);
+  // The result turns the engraving layer on: plan against what will be visible in the saved file.
+  doc = engraveViewDoc(doc, profile.layer);
 
   const region = buildRegion(doc, profile, input.entityIds, input.manual?.center);
   const prefH = mmToDocUnits(doc, profile.textHeightMm);
@@ -1248,25 +1284,42 @@ export function engraveTextStyleName(font: StrokeFontFamily): string {
   return `${ENGRAVE_STYLE_PREFIX}${font.toUpperCase()}`;
 }
 
-function ensureStyle(styles: TextStyle[] | undefined, font: StrokeFontFamily): TextStyle[] {
-  const name = engraveTextStyleName(font);
-  // The ENGRAVE_* style is ours: always (re)write it with the metrics the preview used, so an old style with
-  // another width factor in the input file can never make the saved text wider than the green "Fits".
-  const list = styles ? styles.filter((s) => s.name.toUpperCase() !== name) : [];
-  {
-    list.push({
-      name,
-      fontFamily: 'sans',
-      strokeFont: font,
-      height: 0,
-      widthFactor: 1,
-      // The built-in ISO stroke font is slanted (skew 0.18 ≈ 10.2°); write the same slant so CAD shows it alike.
-      obliqueDeg: font === 'iso' ? 10.2 : 0,
-      bold: false,
-      italic: false,
-    });
+function engraveStyleMatches(s: TextStyle, font: StrokeFontFamily): boolean {
+  return s.strokeFont === font && Math.abs((s.widthFactor ?? 1) - 1) < 1e-9 && Math.abs((s.obliqueDeg ?? 0) - (font === 'iso' ? 10.2 : 0)) < 1e-6 && !s.height;
+}
+
+/**
+ * The text style the engraving uses: `ENGRAVE_<FONT>` with the metrics the preview used. A same-named style with
+ * other metrics in the input file is left alone (other text may use it); the engraving gets `ENGRAVE_<FONT>_2`, … so
+ * the saved text is never wider than the green "Fits" and no other text changes.
+ */
+function pickStyle(styles: TextStyle[] | undefined, font: StrokeFontFamily): { name: string; styles: TextStyle[] } {
+  const list = styles ?? [];
+  const base = engraveTextStyleName(font);
+  for (let i = 1; ; i++) {
+    const name = i === 1 ? base : `${base}_${i}`;
+    const s = list.find((x) => x.name.toUpperCase() === name);
+    if (s && engraveStyleMatches(s, font)) return { name: s.name, styles: list };
+    if (!s) {
+      return {
+        name,
+        styles: [
+          ...list,
+          {
+            name,
+            fontFamily: 'sans',
+            strokeFont: font,
+            height: 0,
+            widthFactor: 1,
+            // The built-in ISO stroke font is slanted (skew 0.18 ≈ 10.2°); write the same slant so CAD shows it alike.
+            obliqueDeg: font === 'iso' ? 10.2 : 0,
+            bold: false,
+            italic: false,
+          },
+        ],
+      };
+    }
   }
-  return list;
 }
 
 /** Add the planned engraving to a copy of `doc` (layer + stroke-font style created as needed). */
@@ -1286,6 +1339,7 @@ export function applyEngravePlan(doc: CadDocument, plan: EngravePlan, profile: E
   const removed = removeSet.size ? doc.entities.filter((e) => removeSet.has(e.id)) : [];
   const kept = removed.length ? doc.entities.filter((e) => !removeSet.has(e.id)) : doc.entities;
   const added: CadEntity[] = [];
+  const style = profile.output === 'text' ? pickStyle(doc.textStyles, profile.font) : null;
   if (plan.status !== 'empty' && plan.status !== 'layer-conflict') {
     if (profile.output === 'polylines') {
       for (const s of plan.strokes) {
@@ -1301,7 +1355,7 @@ export function applyEngravePlan(doc: CadDocument, plan: EngravePlan, profile: E
       }
     } else {
       const rotation = (plan.rotationDeg * Math.PI) / 180;
-      const styleName = engraveTextStyleName(profile.font);
+      const styleName = style!.name;
       const mk = (text: string, anchor: Point2D, height: number): TextEntity => ({
         ...base,
         id: createId(),
@@ -1320,7 +1374,7 @@ export function applyEngravePlan(doc: CadDocument, plan: EngravePlan, profile: E
   const next: CadDocument = {
     ...doc,
     layers: ensureLayer(doc.layers, profile),
-    textStyles: profile.output === 'text' ? ensureStyle(doc.textStyles, profile.font) : doc.textStyles,
+    textStyles: style ? style.styles : doc.textStyles,
     entities: [...kept, ...added],
     modifiedAt: new Date().toISOString(),
   };

@@ -98,6 +98,14 @@ export function tryStartEngraveCommand(name: string, doc: CadDocument, selectedI
   };
 }
 
+/** The last committed canvas placement (read once by the parked studio so exploded lines keep their real rotation). */
+let lastPlacement: { rotationDeg: number } | null = null;
+export function takeLastEngravePlacement(): { rotationDeg: number } | null {
+  const p = lastPlacement;
+  lastPlacement = null;
+  return p;
+}
+
 export function tryHandleEngravePoint(state: ActiveCommandState, worldPt: Point2D, doc: CadDocument): CommandActionResult | null {
   if (state.name !== ENGRAVE_PLACE_COMMAND) return null;
   const p = readPayload(state);
@@ -114,6 +122,7 @@ export function tryHandleEngravePoint(state: ActiveCommandState, worldPt: Point2
       ],
     };
   }
+  lastPlacement = { rotationDeg: plan.rotationDeg };
   const shrunk = p.height !== undefined && plan.height < p.height - 1e-9;
   const logs = [
     `ENGRAVE: Placed "${plan.text}${plan.subText ? ` / ${plan.subText}` : ''}" on layer ${p.profile.layer} (pen ${p.profile.aci}) at ${at}, rot ${rotDeg}°${shrunk ? ' (shrunk to keep the margin)' : ''}. Ctrl+Z undoes it.`,

@@ -21,11 +21,13 @@ import {
   type EngraveFileInput,
   type EngravePlan,
   type EngraveProfile,
+  engraveViewDoc,
 } from '@cam/engraveText';
 import { BatchFileStudio, type BatchItemApi, type BatchOperation } from './batch/BatchFileStudio';
 import type { BatchItem, BatchSource } from '../libs/batch/batchModel';
 import { parseExternalCadFileForNesting } from './nestingFileLoader';
 import type { EngravePlacePayload } from '../engine/engraveCommands';
+import { takeLastEngravePlacement } from '../engine/engraveCommands';
 
 export interface EngraveResult {
   plan: EngravePlan;
@@ -224,7 +226,9 @@ const EngravePreview: React.FC<{
 }> = ({ item, side, api, doc, profile }) => {
   const res = item.result!;
   const plan = res.plan;
-  const shape = docShape(doc, side === 'after' && profile.replaceExisting ? plan.removeIds : []);
+  // "After" shows the file as saved: the engraving layer turned on, old engraving replaced.
+  const shape =
+    side === 'after' ? docShape(engraveViewDoc(doc, profile.layer), profile.replaceExisting ? plan.removeIds : []) : docShape(doc, []);
   const svgRef = useRef<SVGSVGElement>(null);
   const [drag, setDrag] = useState<{ start: Point2D; cur: Point2D; sx: number; sy: number; moved: boolean } | null>(null);
   let { minX, minY, maxX, maxY } = shape;
@@ -407,8 +411,10 @@ export function EngraveDialog(props: EngraveDialogProps): React.ReactElement {
       const added = props.doc.entities.filter((e) => !before.has(e.id) && e.layer.toUpperCase() === profile.layer.toUpperCase());
       if (added.length > 0) {
         awaitingPlaceRef.current = null;
+        // The command records the rotation it committed (R may have turned it); TEXT carries it too, exploded lines do not.
+        const committed = takeLastEngravePlacement();
         const txt = added.find((e) => e.type === 'text');
-        const rotDeg = txt && txt.type === 'text' ? (txt.rotation * 180) / Math.PI : placing.rotationDeg;
+        const rotDeg = committed ? committed.rotationDeg : txt && txt.type === 'text' ? (txt.rotation * 180) / Math.PI : placing.rotationDeg;
         const rad = (rotDeg * Math.PI) / 180;
         const c = Math.cos(rad);
         const sn = Math.sin(rad);
@@ -825,6 +831,7 @@ export function EngraveDialog(props: EngraveDialogProps): React.ReactElement {
                 }
                 title="Hide the studio and click the position on the drawing (ghost preview + object snaps, R = rotate, Esc = cancel). With other files in the list the studio comes back afterwards."
                 onClick={() => {
+                  takeLastEngravePlacement(); // drop any stale record from an earlier placement
                   awaitingPlaceRef.current = { rotationDeg: p.rotationDeg };
                   props.onStartCanvasPlace(
                     {

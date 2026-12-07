@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { aciToHex, createBlankDocument, type CadDocument, type CadEntity } from '@core/index';
+import { aciToHex, createBlankDocument, type CadDocument, type CadEntity, type TextEntity } from '@core/index';
 import { parseDxf, writeDxf } from '@dxf/index';
 import {
   applyEngravePlan,
@@ -13,6 +13,7 @@ import {
   sanitizeEngraveProfile,
   type EngravePlan,
   type EngraveProfile,
+  engraveViewDoc,
 } from './engraveText';
 
 const base = { layer: 'CUT', color: 'BYLAYER', linetype: 'BYLAYER' as const, lineweight: -1, ltscale: 1, visible: true };
@@ -485,12 +486,50 @@ describe('engrave apply + DXF output', () => {
     expect([...plan2.removeIds].sort()).toEqual([...oldIds].sort());
   });
 
-  it('rewrites its own ENGRAVE_* style so an old width factor cannot widen the saved text', () => {
+  it('keeps an existing ENGRAVE_* style with other metrics (other text uses it) and writes its own next to it', () => {
     const doc = plateDoc(rect(120, 40));
     doc.textStyles = [{ name: 'ENGRAVE_SIMPLEX', fontFamily: 'sans', strokeFont: 'simplex', height: 0, widthFactor: 2, obliqueDeg: 0, bold: false, italic: false }];
     const out = applyEngravePlan(doc, planEngraving(doc, { fileName: 'A.dxf', index: 1 }, P()), P()).doc;
-    expect(out.textStyles!.filter((st) => st.name === 'ENGRAVE_SIMPLEX')).toHaveLength(1);
-    expect(out.textStyles!.find((st) => st.name === 'ENGRAVE_SIMPLEX')!.widthFactor).toBe(1);
+    expect(out.textStyles!.find((st) => st.name === 'ENGRAVE_SIMPLEX')!.widthFactor).toBe(2);
+    const txt = out.entities.find((e) => e.layer === 'ENGRAVE' && e.type === 'text') as TextEntity;
+    expect(txt.styleName).toBe('ENGRAVE_SIMPLEX_2');
+    expect(out.textStyles!.find((st) => st.name === 'ENGRAVE_SIMPLEX_2')!.widthFactor).toBe(1);
+    // A second run reuses the matching style instead of adding another one.
+    const again = applyEngravePlan(out, planEngraving(out, { fileName: 'A.dxf', index: 1 }, P()), P()).doc;
+    expect(again.textStyles!.filter((st) => st.name.startsWith('ENGRAVE_SIMPLEX'))).toHaveLength(2);
+  });
+
+  it('never replaces a hole drawn as straight open lines on the engraving layer', () => {
+    const doc = plateDoc(rect(120, 40));
+    const sq: Array<[number, number]> = [[50, 15], [60, 15], [60, 25], [50, 25]];
+    sq.forEach((a, i) => {
+      const b = sq[(i + 1) % 4];
+      doc.entities.push({ ...base, layer: 'ENGRAVE', id: `h${i}`, type: 'polyline', vertices: [{ x: a[0], y: a[1] }, { x: b[0], y: b[1] }], closed: false } as CadEntity);
+    });
+    const plan = planEngraving(doc, { fileName: 'A.dxf', index: 1 }, P());
+    expect(plan.status).toBe('layer-conflict');
+    const out = applyEngravePlan(doc, plan, P()).doc;
+    for (let i = 0; i < 4; i++) expect(out.entities.some((e) => e.id === `h${i}`)).toBe(true);
+  });
+
+  it('re-runs exploded output for every letter and digit without a false layer clash', () => {
+    for (const font of ['simplex', 'iso', 'romans', 'gothic'] as const) {
+      const prof = P({ output: 'polylines', font });
+      const doc = plateDoc(rect(400, 60));
+      const all = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789';
+      const first = applyEngravePlan(doc, planEngraving(doc, { fileName: 'X.dxf', index: 1, textOverride: all }, prof), prof).doc;
+      const plan2 = planEngraving(first, { fileName: 'X.dxf', index: 1, textOverride: all }, prof);
+      expect(plan2.status, font).not.toBe('layer-conflict');
+    }
+  });
+
+  it('plans against objects on a frozen engraving layer, since Save turns that layer on', () => {
+    const doc = plateDoc(rect(120, 40));
+    doc.layers.push({ name: 'ENGRAVE', color: '#0000ff', linetype: 'CONTINUOUS', lineweight: 0.25, visible: true, frozen: true, locked: false, printable: true });
+    doc.entities.push({ ...base, layer: 'ENGRAVE', id: 'fc', type: 'circle', center: { x: 60, y: 20 }, radius: 6 } as CadEntity);
+    const plan = planEngraving(doc, { fileName: 'AB.dxf', index: 1 }, P());
+    expect(plan.status).toBe('layer-conflict');
+    expect(engraveViewDoc(doc, 'ENGRAVE').layers.find((l) => l.name === 'ENGRAVE')!.frozen).toBe(false);
   });
 
   it('writes the chosen pen number on the layer even when its RGB is shared (255 vs 7)', () => {

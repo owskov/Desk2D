@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { createBlankDocument, resolveCommandName, type CadDocument, type CadEntity } from '@core/index';
 import { DEFAULT_ENGRAVE_PROFILE, planEngraving } from '@cam/engraveText';
 import { startCommand, handleCommandInput, handleCommandPoint, computeCommandPreview } from './commandRunner';
-import { createEngravePlaceState } from './engraveCommands';
+import { createEngravePlaceState, takeLastEngravePlacement } from './engraveCommands';
 
 const base = { layer: 'CUT', color: 'BYLAYER', linetype: 'BYLAYER' as const, lineweight: -1, ltscale: 1, visible: true };
 
@@ -63,6 +63,17 @@ describe('ENGRAVEPLACE canvas placement', () => {
     expect(added.map((e) => (e as { text: string }).text)).toEqual(['P-17', 'S235']);
     expect((added[0] as { rotation: number }).rotation).toBeCloseTo(Math.PI / 2, 6);
     expect(out.layers.some((l) => l.name === 'ENGRAVE')).toBe(true);
+  });
+
+  it('records the committed rotation for exploded lines (no TEXT to read it back from)', () => {
+    const doc = twoPlates();
+    const exploded = { ...payload, profile: { ...payload.profile, output: 'polylines' as const } };
+    takeLastEngravePlacement();
+    const st = handleCommandInput(createEngravePlaceState(exploded), 'R', doc, null, 1).nextState!;
+    const click = handleCommandPoint(st, { x: 100, y: 50 }, doc, 1);
+    expect(click.docPatch!(doc).entities.some((e) => e.layer === 'ENGRAVE' && e.type === 'text')).toBe(false);
+    expect(takeLastEngravePlacement()?.rotationDeg).toBe(90);
+    expect(takeLastEngravePlacement()).toBeNull();
   });
 
   it('never commits a red ghost: an edge click keeps the command active', () => {
