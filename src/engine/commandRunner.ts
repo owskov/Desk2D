@@ -330,12 +330,25 @@ export const PLACEBLOCK_OPTIONS: NonNullable<ActiveCommandState['options']> = [
   { label: 'Done (Enter)', keyword: 'DONE' },
 ];
 
-/** Rescale the symbol on the cursor (palette Size %), keeping rotation, flip, stamps placed and block. */
-export function rescalePlaceBlockState(state: ActiveCommandState, ratio: number): ActiveCommandState {
-  if (state.name !== 'PLACEBLOCK' || !(ratio > 0) || !Number.isFinite(ratio)) return state;
+/**
+ * Resize the symbol on the cursor (palette Size %), keeping rotation, flip, stamps placed and block:
+ * `scale` sets the absolute scale (sign of each axis kept, so a flip survives), `ratio` multiplies.
+ */
+export function rescalePlaceBlockState(state: ActiveCommandState, change: { scale: number } | { ratio: number } | number): ActiveCommandState {
+  if (state.name !== 'PLACEBLOCK') return state;
   const [sx0 = 1, sy0 = sx0, rot = 0] = state.numbers ?? [];
-  const sx = sx0 * ratio;
-  const sy = sy0 * ratio;
+  const c = typeof change === 'number' ? { ratio: change } : change;
+  let sx: number;
+  let sy: number;
+  if ('scale' in c) {
+    if (!(c.scale > 0) || !Number.isFinite(c.scale)) return state;
+    sx = Math.sign(sx0 || 1) * c.scale;
+    sy = Math.sign(sy0 || 1) * c.scale;
+  } else {
+    if (!(c.ratio > 0) || !Number.isFinite(c.ratio)) return state;
+    sx = sx0 * c.ratio;
+    sy = sy0 * c.ratio;
+  }
   return { ...state, numbers: [sx, sy, rot], prompt: placeBlockPrompt(state.pendingText ?? '', sx, sy, rot, state.step ?? 0) };
 }
 

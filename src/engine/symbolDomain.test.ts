@@ -855,8 +855,11 @@ describe('Symbol library & smart domain tools', () => {
     lineAt(doc, 0, -30, 12000, -30);
     const door = addInsert(doc, 'DOOR-SINGLE-90', 1500, 0, 10);
     const st = startCommand('WALLOPENING', doc, new Set([door.id]));
-    expect(st.nextState?.mode).toBe('PARTNER');
+    // the wall was found automatically: first the wall face, then (lines on both sides) the other face
+    expect(st.nextState?.mode).toBe('WALL');
     expect(st.nextState?.step).toBe(1);
+    const face = handleCommandPoint(st.nextState!, { x: 4000, y: 0 }, doc, 10);
+    expect(face.nextState?.mode).toBe('PARTNER');
   });
 
   it('WALLOPENING wall-first: a click inside the door swing (not on its lines) picks the door', () => {
@@ -1030,6 +1033,8 @@ describe('Symbol library & smart domain tools', () => {
     expect(r.numbers).toEqual([-15, 15, 90]);
     expect(r.step).toBe(3);
     expect(r.pendingText).toBe(lamp.block.name);
+    // an absolute size from the palette replaces a typed S scale (flip kept)
+    expect(rescalePlaceBlockState({ ...st, numbers: [-20, 20, 90] }, { scale: 15 }).numbers).toEqual([-15, 15, 90]);
   });
 
   it('WIRECONNECT pin highlight uses the zoom of the view under the cursor (split viewports)', () => {
@@ -1102,6 +1107,42 @@ describe('Symbol library & smart domain tools', () => {
     const { wallCenterY: _drop, ...stripped } = doc.blocks[win.blockName];
     doc.blocks[win.blockName] = stripped;
     expect(currentOpeningCenter(win, doc)).toEqual(withCentre);
+  });
+
+  it('WALLOPENING asks for the wall face also when the door sits on a full-length guide line', () => {
+    for (const y of [35, 40]) {
+      const doc = createBlankDocument('Lines', 'mm');
+      lineAt(doc, 0, 0, 12000, 0);
+      lineAt(doc, 0, 35, 12000, 35);
+      lineAt(doc, 0, 150, 12000, 150);
+      const door = addInsert(doc, 'DOOR-SINGLE-90', 1500, y, 10);
+      const st = startCommand('WALLOPENING', doc, new Set([door.id]));
+      expect(st.docPatch).toBeUndefined();
+      expect(st.nextState?.mode).toBe('WALL');
+    }
+  });
+
+  it('ROOMTAG: a partition that runs on beyond the room polyline still splits it', () => {
+    const doc = createBlankDocument('Split', 'mm');
+    const outline = { ...makeBaseProps(doc), id: createId(), type: 'polyline', closed: true, vertices: [{ x: 0, y: 0 }, { x: 10000, y: 0 }, { x: 10000, y: 4000 }, { x: 0, y: 4000 }] } as CadEntity;
+    doc.entities.push(outline);
+    lineAt(doc, 9750, -1000, 9750, 9000);
+    expect(createRoomAreaTag(doc, { x: 3000, y: 2000 }).area).toBeCloseTo(39, 6);
+    const st = startCommand('ROOMTAG', doc, new Set([outline.id])).nextState!;
+    expect(handleCommandInput(st, 'Hall', doc, null, 2).docPatch).toBeUndefined();
+  });
+
+  it('ROOMTAG recognises its own tags (also on a hidden A-ROOM layer), not plain notes on A-ROOM', () => {
+    const doc = createBlankDocument('Room', 'mm');
+    lineAt(doc, 0, 0, 4000, 0); lineAt(doc, 4000, 0, 4000, 3000); lineAt(doc, 4000, 3000, 0, 3000); lineAt(doc, 0, 3000, 0, 0);
+    const tagged = createRoomAreaTag(doc, { x: 1000, y: 1000 }).doc;
+    const hidden = { ...tagged, layers: tagged.layers.map((l) => (l.name === 'A-ROOM' ? { ...l, visible: false } : l)) };
+    expect(createRoomAreaTag(hidden, { x: 1000, y: 1000 }, 'ROOM', { skipIfTagged: true }).alreadyTagged).toBe(true);
+    const noteOnly = createRoomAreaTag(doc, { x: 1000, y: 1000 }).doc;
+    const notes = { ...noteOnly, entities: noteOnly.entities.filter((e) => !(e.type === 'text' && /m²/.test(e.text))) };
+    const res = createRoomAreaTag(notes, { x: 1000, y: 1000 }, 'ROOM', { skipIfTagged: true });
+    expect(res.alreadyTagged).toBeFalsy();
+    expect(res.tagEntity).not.toBeNull();
   });
 
   it('symbol search matches word starts and lists name/tag hits before description-only hits', () => {

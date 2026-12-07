@@ -780,9 +780,9 @@ export function cutOpeningInLineWall(
   }
   // Never guess the other face: door beside the face with lines only on the far side, lines on both
   // sides, or several full-length parallel lines (guide/hatch lines) — ask the user to click it
-  // Face found automatically, the door is not on it, and more than one other full-length line runs nearby:
-  // the nearest line may be a guide, not a wall face — let the user click the wall face first (nothing is changed yet)
-  if (autoFace && !partnerPick && doorSide !== 0 && fullAll > 1) {
+  // Face found automatically and more than one other full-length line runs along the door: the nearest
+  // line (even one the door sits on) may be a guide, not a wall face — let the user click the wall face first (nothing is changed yet)
+  if (autoFace && !partnerPick && fullAll > 1) {
     return { doc, aligned: false, partnerFound: false, ambiguous: true, needFace: true, reason: 'Several parallel lines run along this door — click the wall face line to cut.' };
   }
   if (!partnerPick) {
@@ -993,16 +993,37 @@ function outlineIsCrossed(polyIn: readonly Point2D[], self: CadEntity, entities:
     }
     return true;
   };
+  // Any part of segment a-b running through the inside (also a line that starts/ends outside the outline)
+  const runsInside = (a: Point2D, c: Point2D): boolean => {
+    if (Math.max(a.x, c.x) <= bb.minX || Math.min(a.x, c.x) >= bb.maxX || Math.max(a.y, c.y) <= bb.minY || Math.min(a.y, c.y) >= bb.maxY) return false;
+    const ts: number[] = [0, 1];
+    const rx = c.x - a.x, ry = c.y - a.y;
+    for (let i = 0; i < poly.length; i++) {
+      const q0 = poly[i], q1 = poly[(i + 1) % poly.length];
+      const sx = q1.x - q0.x, sy = q1.y - q0.y;
+      const den = rx * sy - ry * sx;
+      if (Math.abs(den) < 1e-12) continue;
+      const t = ((q0.x - a.x) * sy - (q0.y - a.y) * sx) / den;
+      const u = ((q0.x - a.x) * ry - (q0.y - a.y) * rx) / den;
+      if (t > 0 && t < 1 && u >= -1e-9 && u <= 1 + 1e-9) ts.push(t);
+    }
+    ts.sort((x, y) => x - y);
+    for (let k = 0; k + 1 < ts.length; k++) {
+      if (ts[k + 1] - ts[k] < 1e-9) continue;
+      const m = (ts[k] + ts[k + 1]) / 2;
+      if (strictlyInside(pt(a.x + rx * m, a.y + ry * m))) return true;
+    }
+    return false;
+  };
   for (const e of entities) {
     if (e === p || !isEntityVisible(e, doc)) continue;
     if (e.type === 'line') {
-      if (strictlyInside(pt((e.p1.x + e.p2.x) / 2, (e.p1.y + e.p2.y) / 2))) return true;
+      if (runsInside(e.p1, e.p2)) return true;
     } else if ((e.type === 'polyline' && !e.closed) || e.type === 'mline') {
       const vs = e.type === 'mline' ? e.points : e.vertices;
       const segs = e.type === 'mline' && e.closed ? vs.length : vs.length - 1;
       for (let i = 0; i < segs; i++) {
-        const v = vs[i], w = vs[(i + 1) % vs.length];
-        if (strictlyInside(pt((v.x + w.x) / 2, (v.y + w.y) / 2))) return true;
+        if (runsInside(vs[i], vs[(i + 1) % vs.length])) return true;
       }
     }
   }
@@ -1112,11 +1133,14 @@ export function createRoomAreaTag(
   return stampRoomTag(doc, loops, seedPt, roomName, options);
 }
 
-/** A visible room tag text (layer A-ROOM) already inside the room `loops` (outer minus islands). */
+/** The area line of a room tag ("23.52 m²", "23,52 m²", "120.00 ft²") — plain notes on A-ROOM do not count. */
+const ROOM_TAG_AREA_RE = /^\s*\d+(?:[.,]\d+)?\s*(?:m²|ft²|m2|ft2)\s*$/;
+
+/** A room tag (its area line on layer A-ROOM, even while that layer is off) already inside the room `loops`. */
 function roomAlreadyTagged(doc: CadDocument, loops: readonly Point2D[][]): boolean {
   const bb = bboxFromPoints(loops[0] as Point2D[]);
   for (const e of doc.entities) {
-    if ((e.type !== 'text' && e.type !== 'mtext') || e.layer.toLowerCase() !== ROOM_TAG_LAYER.toLowerCase() || !isEntityVisible(e, doc)) continue;
+    if ((e.type !== 'text' && e.type !== 'mtext') || e.layer.toLowerCase() !== ROOM_TAG_LAYER.toLowerCase() || !ROOM_TAG_AREA_RE.test(e.text)) continue;
     const q = e.position;
     if (q.x < bb.minX || q.x > bb.maxX || q.y < bb.minY || q.y > bb.maxY) continue;
     if (pointInPolygon(q, loops[0] as Point2D[]) && !loops.slice(1).some((h) => pointInPolygon(q, h as Point2D[]))) return true;

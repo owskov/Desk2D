@@ -6348,9 +6348,9 @@ export const App: React.FC = () => {
                 : null
             }
             onPlaceSymbol={(block, displayName, scale, rotDeg) => handleStartPlaceSymbol(block, displayName, scale, rotDeg)}
-            onActiveSizeChange={(ratio) => {
-              setActiveCommand((prev) => (prev ? rescalePlaceBlockState(prev, ratio) : prev));
-              appendLogs([`SYMBOLS: Size ${ratio > 1 ? 'up' : 'down'} — the symbol on the cursor is now ${Math.round(ratio * 100)}% of its previous size.`]);
+            onActiveSizeChange={(change) => {
+              setActiveCommand((prev) => (prev ? rescalePlaceBlockState(prev, change) : prev));
+              appendLogs(['SYMBOLS: The symbol on the cursor now uses the new size (the tile shows its real size).']);
             }}
             onOpenStandardParts={(kind) => openModal('v5Studio', kind ? `stdpart:${kind}` : 'stdpart')}
             onSaveFolder={(name) => {

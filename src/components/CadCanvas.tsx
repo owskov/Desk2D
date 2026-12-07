@@ -688,6 +688,8 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
 
   // Overlay drawing helper — renders ONLY the lightweight interactive overlay canvas (< 0.3 ms!)
   const drawOverlayRef = useRef<(camOverride?: CameraState | null) => void>(() => {});
+  /** Pane under the mouse (index + zoom), updated on every pointer move */
+  const hoverPaneRef = useRef<{ index: number; zoom: number } | null>(null);
   drawOverlayRef.current = (camOverride?: CameraState | null) => {
     const overlayCanvas = overlayCanvasRef.current;
     if (!overlayCanvas) return;
@@ -718,10 +720,13 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
         rubberBands = [{ p1: activeGrip.point, p2: effectiveCursor, color: '#f59e0b' }];
       }
     } else if (activeCommand && effectiveCursor) {
-      // Pin highlight (WIRECONNECT) uses the same pick box as a click in the active view
+      // Pin highlight (WIRECONNECT) uses the same pick box as a click in the view under the cursor
       let viewZoom: number | undefined;
       if (activeCommand.name === 'WIRECONNECT' && doc.activeSpace === 'model') {
-        if (activePaneIdx === 0) viewZoom = (activeCam ?? doc.camera).zoom;
+        const hp = hoverPaneRef.current;
+        // live camera (zoom/pan in progress) for the main view, current pane camera for split views
+        if (hp) viewZoom = hp.index === 0 ? (activeCam ?? doc.camera).zoom : (paneCameras[hp.index]?.zoom ?? hp.zoom);
+        else if (activePaneIdx === 0) viewZoom = (activeCam ?? doc.camera).zoom;
         else {
           const panes = computeTiledViewportRects(doc.tiledVports, size.width, size.height, doc);
           const active = panes[Math.min(activePaneIdx, panes.length - 1)] ?? panes[0];
@@ -1152,6 +1157,8 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
     const pane = activeGrip || selectionBox ? getActivePane() : getPaneAtScreen(sp);
     const paneCam = getPaneCamera(pane);
     const wp = paneScreenToWorld(sp, pane);
+    // the view under the cursor: hover previews (pin highlight) use its zoom, exactly like a click there
+    hoverPaneRef.current = { index: pane.index, zoom: paneCam.zoom };
     setCursorWorld(wp);
 
     // GAP-03: PowerTrim freehand drag stroke update during TRIM (locked to initial viewport pane)

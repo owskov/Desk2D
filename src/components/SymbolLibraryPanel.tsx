@@ -68,8 +68,11 @@ export interface SymbolLibraryBrowserProps {
   onSaveFolder?: (folderName: string) => void;
   /** Block name currently on the cursor (highlights its tile) */
   activeBlockName?: string | null;
-  /** Size % changed while a symbol is on the cursor: rescale that stamp by `ratio` (new size / old size) */
-  onActiveSizeChange?: (ratio: number) => void;
+  /**
+   * Size % changed while a symbol is on the cursor: `scale` = the absolute stamp scale for the new size
+   * (replaces a typed S scale too); `ratio` only when the symbol is not a library tile.
+   */
+  onActiveSizeChange?: (change: { scale: number } | { ratio: number }) => void;
   /** Rotation shown in the tile previews (degrees) */
   previewRotationDeg?: number;
   /** Compact single/two-column layout for the docked palette */
@@ -279,8 +282,12 @@ export const SymbolLibraryBrowser: React.FC<SymbolLibraryBrowserProps> = ({
             value={String(sizePct)}
             onChange={(e) => {
               const next = Number(e.target.value) || 100;
-              // the symbol already on the cursor follows the new size right away (no re-click on its tile)
-              if (activeBlockName && onActiveSizeChange && sizePct > 0 && next !== sizePct) onActiveSizeChange(next / sizePct);
+              // the symbol already on the cursor gets exactly the new size right away (no re-click on its tile)
+              if (activeBlockName && onActiveSizeChange && next !== sizePct) {
+                const tile = staticTiles.find((t) => t.block.name === activeBlockName) ?? isoTiles.find((t) => t.block.name === activeBlockName);
+                if (tile) onActiveSizeChange({ scale: Number((symbolUnitScale(tile.nativeUnit, units) * (next / 100)).toPrecision(10)) });
+                else if (sizePct > 0) onActiveSizeChange({ ratio: next / sizePct });
+              }
               setSizePct(next);
             }}
           >
