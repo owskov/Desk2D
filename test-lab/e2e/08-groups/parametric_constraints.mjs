@@ -553,7 +553,7 @@ export default {
         const pointer = await worldToPagePoint(page, 100, 0.6);
         await page.mouse.move(pointer.x, pointer.y);
         await waitRaf(page);
-        const cli = page.getByTestId('cli-input');
+        const cli = page.locator('.cli-input');
         await cli.fill('50');
         await cli.press('Enter');
         await submitCli(page, '');
