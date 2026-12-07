@@ -6,6 +6,7 @@ import {
   makeBaseProps,
   TableEntity,
 } from '@core/index';
+import { defaultPublishLayouts, drawingBaseName, resolveSheetTitle } from '@core/paperSheet';
 import { exportMultiDocumentPdf, PdfExportOptions } from './multiPagePdf';
 import { deserializeProject } from './projectIO';
 
@@ -50,7 +51,8 @@ export function createSheetSetProject(
     format: 'Desk2DSheetSet',
     version: 1,
     name,
-    projectNumber: 'PRJ-001',
+    // Empty by default: the published PDF is named after the project/drawing, not a placeholder number.
+    projectNumber: '',
     client: '',
     author: 'Desk2D',
     numberingPrefix: 'A-',
@@ -75,14 +77,17 @@ export function addDocumentToSheetSet(
   fileName: string,
   doc: CadDocument,
 ): SheetSetProject {
-  const layouts = doc.layouts.length > 0 ? doc.layouts : [createDefaultLayouts()[0]];
+  // Never invent sheets: a drawing whose sheets are all untouched auto-sheets ("Layout 1 (A3)" +
+  // "Layout 2 (A4)", added to every new/imported drawing) contributes ONE sheet, not two.
+  const layouts = doc.layouts.length > 0 ? defaultPublishLayouts(doc.layouts) : [createDefaultLayouts()[0]];
+  const drawingName = drawingBaseName(fileName || doc.name);
   for (const lay of layouts) {
     const seq = project.numberingStart + project.sheets.length;
     const sheetNumber = `${project.numberingPrefix}${String(seq).padStart(project.numberingPad, '0')}`;
     project.sheets.push({
       id: createId(),
       sheetNumber,
-      sheetTitle: lay.title || doc.name || lay.name,
+      sheetTitle: resolveSheetTitle(lay, drawingName),
       fileName,
       layoutId: lay.id,
       layoutName: lay.name,
@@ -91,6 +96,45 @@ export function addDocumentToSheetSet(
     });
   }
   project.updatedAt = new Date().toISOString();
+  return project;
+}
+
+/**
+ * Re-sync every sheet that came from `fileName` with the latest version of that drawing, so edits
+ * made after the Sheet Set studio was opened (renamed sheets, new viewports, new layouts) are
+ * published — the studio no longer works on a stale snapshot of the current drawing.
+ */
+export function refreshSheetSetDocument(
+  project: SheetSetProject,
+  fileName: string,
+  doc: CadDocument,
+): SheetSetProject {
+  const idx = project.sheets.findIndex((s) => s.fileName === fileName);
+  if (idx < 0) return project;
+  const before = project.sheets.filter((s) => s.fileName === fileName);
+  const wanted = doc.layouts.length > 0 ? defaultPublishLayouts(doc.layouts) : [createDefaultLayouts()[0]];
+  const drawingName = drawingBaseName(fileName || doc.name);
+  const prevByLayout = new Map(before.map((s) => [s.layoutId, s]));
+  const rebuilt: SheetSetEntry[] = wanted.map((lay) => {
+    const prev = prevByLayout.get(lay.id);
+    const autoTitle = prev ? resolveSheetTitle(prev.doc.layouts.find((l) => l.id === lay.id) ?? lay, drawingName) : '';
+    // Keep a title the user typed in the studio; otherwise follow the drawing's sheet name/title.
+    const keepUserTitle = prev && prev.sheetTitle !== autoTitle;
+    return {
+      id: prev?.id ?? createId(),
+      sheetNumber: prev?.sheetNumber ?? '',
+      sheetTitle: keepUserTitle ? prev!.sheetTitle : resolveSheetTitle(lay, drawingName),
+      fileName,
+      layoutId: lay.id,
+      layoutName: lay.name,
+      revision: prev?.revision ?? (lay.revision || 'A'),
+      doc,
+    };
+  });
+  const others = project.sheets.filter((s) => s.fileName !== fileName);
+  const insertAt = project.sheets.slice(0, idx).filter((s) => s.fileName !== fileName).length;
+  project.sheets = [...others.slice(0, insertAt), ...rebuilt, ...others.slice(insertAt)];
+  autoNumberSheetSet(project);
   return project;
 }
 
@@ -204,7 +248,7 @@ export function publishSheetSetToPdf(
     }
     const patchedLayout: LayoutConfig = {
       ...foundLayout,
-      title: expandSheetFields(entry.sheetTitle || foundLayout.title, project, entry, idx),
+      title: expandSheetFields(entry.sheetTitle || resolveSheetTitle(foundLayout, entry.fileName), project, entry, idx),
       drawingNumber: entry.sheetNumber,
       author: project.author || foundLayout.author,
       revision: entry.revision || foundLayout.revision,
@@ -215,7 +259,7 @@ export function publishSheetSetToPdf(
   return exportMultiDocumentPdf(resolved, {
     includeLayers: options?.includeLayers,
     pdfA: options?.pdfA,
-    title: options?.title ?? `${project.projectNumber} - ${project.name}`,
+    title: options?.title ?? (project.projectNumber ? `${project.projectNumber} - ${project.name}` : project.name),
   });
 }
 
@@ -300,7 +344,7 @@ export function parseSheetSet(jsonText: string): SheetSetProject {
     format: 'Desk2DSheetSet',
     version: 1,
     name: typeof parsed.name === 'string' && parsed.name.trim() ? parsed.name : 'Sheet Set',
-    projectNumber: typeof parsed.projectNumber === 'string' ? parsed.projectNumber : 'PRJ-001',
+    projectNumber: typeof parsed.projectNumber === 'string' ? parsed.projectNumber : '',
     client: typeof parsed.client === 'string' ? parsed.client : '',
     author: typeof parsed.author === 'string' ? parsed.author : 'Desk2D',
     numberingPrefix: typeof parsed.numberingPrefix === 'string' ? parsed.numberingPrefix : 'A-',

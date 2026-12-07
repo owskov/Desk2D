@@ -45,6 +45,7 @@ import { computeTiledPdfGrid } from '@export/index';
 import { V3DialogName, V3Dialogs } from './V3Dialogs';
 import type { StandardPartKind } from '@niche/index';
 import { FeedbackDialog } from './FeedbackDialog';
+import { PackageExportDialog } from './PackageExportDialog';
 
 export interface BlockCreateDraft {
   name: string;
@@ -78,6 +79,7 @@ export type ActiveDialog =
   | 'calc'
   | 'help'
   | 'feedback'
+  | 'package'
   | V3DialogName;
 
 const V3_DIALOG_SET = new Set<string>([
@@ -412,6 +414,16 @@ export const Dialogs: React.FC<DialogsProps> = (props) => {
             onClose={onClose}
           />
         )}
+        {dialog === 'package' && (
+          <PackageExportDialog
+            doc={props.exportDoc ?? doc}
+            initialTab={props.dialogTab}
+            uiLang={props.uiLang ?? 'en'}
+            onClose={onClose}
+            onDownloadBlob={props.onDownloadBlob}
+            onLog={props.onLog}
+          />
+        )}
         {V3_DIALOG_SET.has(dialog) && (
           <V3Dialogs
             dialog={dialog as V3DialogName}
@@ -444,6 +456,8 @@ export const Dialogs: React.FC<DialogsProps> = (props) => {
             onOpenCreateBlock={props.onOpenCreateBlock}
             activeBeditBlock={props.activeBeditBlock ?? null}
             exportDoc={props.exportDoc}
+            uiLang={props.uiLang ?? 'en'}
+            onRunCommand={props.onRunCommand}
           />
         )}
       </div>

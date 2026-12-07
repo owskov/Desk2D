@@ -85,6 +85,7 @@ import {
   LassoMode,
   QuickMeasureOverlay,
 } from './advancedDraw';
+import { computePaperSheetTransform } from '@core/paperSheet';
 
 export interface SelectionBoxState {
   startWorld: Point2D;
@@ -169,14 +170,14 @@ export function computeTiledViewportRects(
 
   if (m === '2v') {
     return [
-      { index: 0, x: 0, y: 0, w: halfW, h: height, label: 'VP1 · Model', isPrimary: true, defaultCamera: doc.camera },
+      { index: 0, x: 0, y: 0, w: halfW, h: height, label: 'VP1 · Main', isPrimary: true, defaultCamera: doc.camera },
       {
         index: 1,
         x: halfW,
         y: 0,
         w: width - halfW,
         h: height,
-        label: 'VP2 · Extents',
+        label: 'VP2 · Whole drawing',
         isPrimary: false,
         defaultCamera: fitCam(width - halfW, height),
         showActiveRect: true,
@@ -185,14 +186,14 @@ export function computeTiledViewportRects(
   }
   if (m === '2h') {
     return [
-      { index: 0, x: 0, y: 0, w: width, h: halfH, label: 'VP1 · Model', isPrimary: true, defaultCamera: doc.camera },
+      { index: 0, x: 0, y: 0, w: width, h: halfH, label: 'VP1 · Main', isPrimary: true, defaultCamera: doc.camera },
       {
         index: 1,
         x: 0,
         y: halfH,
         w: width,
         h: height - halfH,
-        label: 'VP2 · Extents',
+        label: 'VP2 · Whole drawing',
         isPrimary: false,
         defaultCamera: fitCam(width, height - halfH),
         showActiveRect: true,
@@ -200,14 +201,14 @@ export function computeTiledViewportRects(
     ];
   }
   return [
-    { index: 0, x: 0, y: 0, w: halfW, h: halfH, label: 'VP1 · Model', isPrimary: true, defaultCamera: doc.camera },
+    { index: 0, x: 0, y: 0, w: halfW, h: halfH, label: 'VP1 · Main', isPrimary: true, defaultCamera: doc.camera },
     {
       index: 1,
       x: halfW,
       y: 0,
       w: width - halfW,
       h: halfH,
-      label: 'VP2 · Extents',
+      label: 'VP2 · Whole drawing',
       isPrimary: false,
       defaultCamera: fitCam(width - halfW, halfH),
       showActiveRect: true,
@@ -218,7 +219,7 @@ export function computeTiledViewportRects(
       y: halfH,
       w: halfW,
       h: height - halfH,
-      label: 'VP3 · Detail 2×',
+      label: 'VP3 · Zoom 2×',
       isPrimary: false,
       defaultCamera: { x: doc.camera.x, y: doc.camera.y, zoom: doc.camera.zoom * 2 },
     },
@@ -228,7 +229,7 @@ export function computeTiledViewportRects(
       y: halfH,
       w: width - halfW,
       h: height - halfH,
-      label: 'VP4 · Origin',
+      label: 'VP4 · Around 0,0',
       isPrimary: false,
       defaultCamera: { x: 0, y: 0, zoom: Math.max(0.5, doc.camera.zoom) },
     },
@@ -2704,21 +2705,10 @@ function renderPaperSpaceLayout(
   ctx.fillStyle = '#242933';
   ctx.fillRect(0, 0, width, height);
 
-  const basePaper = PAPER_SIZES_MM[layout.paperSize] ?? PAPER_SIZES_MM.A3;
-  const pw = layout.orientation === 'landscape' ? Math.max(basePaper.width, basePaper.height) : Math.min(basePaper.width, basePaper.height);
-  const ph = layout.orientation === 'landscape' ? Math.min(basePaper.width, basePaper.height) : Math.max(basePaper.width, basePaper.height);
-
-  // Reserve room at top for Paper Space banner so the sheet's top border is never obscured!
-  const topPad = 54;
-  const sidePad = 36;
-  const bottomPad = 24;
-  const basePxPerMm = Math.min((width - sidePad * 2) / pw, (height - topPad - bottomPad) / ph);
-  const viewZoom = paperView?.zoom ?? 1;
-  const pxPerMm = Math.max(0.2, basePxPerMm * viewZoom);
+  // Shared with MVIEW mouse placement so clicks map 1:1 onto the drawn sheet (top pad keeps the banner clear).
+  const { pw, ph, pxPerMm, sx, sy } = computePaperSheetTransform(width, height, layout, paperView);
   const sheetW = pw * pxPerMm;
   const sheetH = ph * pxPerMm;
-  const sx = (width - sheetW) * 0.5 + (paperView?.panX ?? 0);
-  const sy = topPad + (height - topPad - bottomPad - sheetH) * 0.5 + (paperView?.panY ?? 0);
 
   // Sheet shadow & crisp white paper
   ctx.save();

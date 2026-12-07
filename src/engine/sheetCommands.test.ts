@@ -1,0 +1,409 @@
+/**
+ * Regression tests for the `sheets_publish_packaging` preview review (RAPPORT §2–§4).
+ * One `describe` per app bug so a failure names the report item it reopens.
+ */
+import { describe, expect, it } from 'vitest';
+import ribbonSource from '../components/Ribbon.tsx?raw';
+import {
+  createBlankDocument,
+  getFeatureForCommand,
+  type CadDocument,
+  type LayoutConfig,
+  type PaperViewport,
+} from '@core/index';
+import {
+  autoTileViewportRects,
+  defaultPublishLayouts,
+  isPristineDefaultLayout,
+  paperDrawingArea,
+  resolveSheetTitle,
+  snapPaperPoint,
+  computePaperSheetTransform,
+  screenToPaperMm,
+  paperMmToScreen,
+} from '@core/paperSheet';
+import {
+  addDocumentToSheetSet,
+  createETransmitPackageWithListing,
+  createSheetSetProject,
+  readDwgVersionMagic,
+  refreshSheetSetDocument,
+  serializeTemplate,
+  serializeTemplateDwt,
+  deserializeTemplate,
+} from '@export/index';
+import { describeDwgVersion, exportDwgExchange, isModernDwgVersion } from '@export/dwgExchange';
+import { parseDecimalDraft } from '../components/DecimalInput';
+import { normalizeHexColor } from '../components/ColorHexInput';
+import { resolveSheetsSection } from '../components/SheetsDialog';
+import { resolvePackageMode } from '../components/PackageExportDialog';
+import { computeCommandPreview, handleCommandInput, handleCommandPoint, startCommand, type ActiveCommandState } from './commandRunner';
+import { createPlaceEntitiesState, sheetCommandCancelResult, SHEET_PAPER_SPACE_SAFE_COMMANDS } from './sheetCommands';
+
+function vp(id: string, over: Partial<PaperViewport> = {}): PaperViewport {
+  return {
+    id,
+    x: 20,
+    y: 40,
+    width: 150,
+    height: 100,
+    camera: { x: 0, y: 0, zoom: 1 },
+    scale: 50,
+    locked: false,
+    frozenLayers: [],
+    ...over,
+  };
+}
+
+function docWithViewports(count: number, activeOnSheet = true): CadDocument {
+  const d = createBlankDocument('Anneks', 'mm');
+  const layouts: LayoutConfig[] = d.layouts.map((l, i) =>
+    i === 0 ? { ...l, name: 'A3 Oversigt', viewports: Array.from({ length: count }, (_, k) => vp(`vp${k + 1}`)) } : l,
+  );
+  const layers = d.layers.some((l) => l.name === 'WALLS') ? d.layers : [...d.layers, { ...d.layers[0], name: 'WALLS' }];
+  return { ...d, layers, layouts, activeSpace: activeOnSheet ? layouts[0].id : 'model' };
+}
+
+function apply(doc: CadDocument, res: { docPatch?: (d: CadDocument) => CadDocument }): CadDocument {
+  return res.docPatch ? res.docPatch(doc) : doc;
+}
+
+describe('RAPPORT 2.1 / §7.1 — VPLAYER is never a dead end', () => {
+  it('is allowed while a Paper Space sheet is active', () => {
+    expect(SHEET_PAPER_SPACE_SAFE_COMMANDS).toContain('VPLAYER');
+    expect(SHEET_PAPER_SPACE_SAFE_COMMANDS).toContain('MVIEW');
+  });
+
+  it('on a sheet with one viewport asks for a layer; a bare layer name hides it in that viewport only', () => {
+    let doc = docWithViewports(1);
+    const start = startCommand('VPLAYER', doc, new Set());
+    expect(start.nextState?.name).toBe('VPLAYER');
+    expect(start.nextState?.step).toBe(1);
+    expect(start.nextState?.options.some((o) => o.label.startsWith('Hide '))).toBe(true);
+    const hide = handleCommandInput(start.nextState!, 'walls', doc, null, 1);
+    doc = apply(doc, hide);
+    expect(doc.layouts[0].viewports![0].layerOverrides?.WALLS?.visible).toBe(false);
+    // Same name again toggles it back on
+    const show = handleCommandInput(hide.nextState!, 'WALLS', doc, null, 1);
+    doc = apply(doc, show);
+    expect(doc.layouts[0].viewports![0].layerOverrides?.WALLS?.visible).toBe(true);
+  });
+
+  it('from Model Space switches to the first sheet with viewports instead of refusing', () => {
+    const doc = docWithViewports(2, false);
+    const start = startCommand('VPLAYER', doc, new Set());
+    expect(start.nextState?.name).toBe('VPLAYER');
+    expect(start.nextState?.step).toBe(0);
+    expect(apply(doc, start).activeSpace).toBe(doc.layouts[0].id);
+    const pick = handleCommandInput(start.nextState!, '2', apply(doc, start), null, 1);
+    expect(pick.nextState?.entityIds?.[1]).toBe('vp2');
+  });
+
+  it('without any viewport offers to place one on the sheet (MVIEW) rather than failing', () => {
+    const doc = createBlankDocument('NoVp', 'mm');
+    const start = startCommand('VPLAYER', doc, new Set());
+    expect(start.nextState?.name).toBe('MVIEW');
+    expect(start.logs?.join(' ')).toMatch(/no viewport yet/i);
+  });
+
+  it('rejects an unknown layer with the list of layers', () => {
+    const doc = docWithViewports(1);
+    const start = startCommand('VPLAYER', doc, new Set());
+    const bad = handleCommandInput(start.nextState!, 'NOPE', doc, null, 1);
+    expect(bad.nextState).toBe(start.nextState);
+    expect(bad.logs?.[0]).toMatch(/No layer named "NOPE"/);
+  });
+});
+
+describe('RAPPORT 2.2 / §7.4 — View › Layer States opens the Layer States tab', () => {
+  it('the Ribbon button runs LAYERSTATE instead of opening the styles dialog on Text Styles', () => {
+    const line = ribbonSource.split('\n').find((l) => l.includes('cmd="LAYERSTATE"')) ?? '';
+    expect(line).not.toContain("onOpenDialog('styles')");
+    expect(line).not.toContain('onClick');
+    const res = startCommand('LAYERSTATE', createBlankDocument('L', 'mm'), new Set());
+    expect(res.openDialog).toBe('styles');
+    expect(res.dialogTab).toBe('states');
+  });
+});
+
+describe('RAPPORT 2.3 — pen weights below 1 mm can be typed', () => {
+  // The CTB/STB pen-weight inputs are migrated to the shared <NumberInput> on `fix/annotate-gdt-preview-ux`
+  // (same lines), so the field itself is not fixed twice here. This test activates once that branch lands.
+  const modelModules = import.meta.glob('../components/numberInputModel.ts', { eager: true }) as Record<string, Record<string, unknown>>;
+  const model = Object.values(modelModules)[0] as { parseNumberDraft?: (s: string) => number | null } | undefined;
+  it.skipIf(!model?.parseNumberDraft)('shared NumberInput keeps "0" → "0." → "0.5" as 0.5 (dependency: fix/annotate-gdt-preview-ux)', () => {
+    const parse = model!.parseNumberDraft!;
+    expect(parse('0.5')).toBe(0.5);
+    expect(parse('0,5')).toBe(0.5);
+    expect(parse('0.')).toBeNull();
+    const v3Source = import.meta.glob('../components/V3Dialogs.tsx', { eager: true, query: '?raw', import: 'default' }) as Record<string, string>;
+    const src = Object.values(v3Source)[0] ?? '';
+    const penLines = src.split('\n').filter((l) => l.includes('Plot Pen Weight (mm)'));
+    expect(penLines.length).toBe(2);
+    for (const l of penLines) expect(l).toContain('<NumberInput');
+  });
+
+  it('the decimal draft parser used by the new Sheets dialog fields never snaps mid-typing', () => {
+    expect(parseDecimalDraft('0', 0.01, 5)).toBeNull(); // below min while typing → keep draft, no fallback
+    expect(parseDecimalDraft('0.', 0.01, 5)).toBeNull();
+    expect(parseDecimalDraft('0.5', 0.01, 5)).toBe(0.5);
+    expect(parseDecimalDraft('0,35', 0.01, 5)).toBe(0.35);
+    expect(parseDecimalDraft('abc', 0.01, 5)).toBeNull();
+  });
+});
+
+describe('RAPPORT 2.4 — Output group titles stay visible', () => {
+  it('no Output-tab column (Plot, Sheets & Publish, Package) stacks more than 3 buttons (a 4-button column pushed the title below the 120 px strip)', () => {
+    const start = ribbonSource.indexOf("activeTab === 'output'");
+    expect(start).toBeGreaterThan(-1);
+    const end = ribbonSource.indexOf("activeTab === '", start + 10);
+    const section = ribbonSource.slice(start, end > start ? end : undefined);
+    const cols = section.split('<div className="ribbon-col">').slice(1);
+    expect(cols.length).toBeGreaterThan(0);
+    for (const col of cols) {
+      const body = col.slice(0, col.indexOf('</div>'));
+      const count = (body.match(/<(ToolBtn|RibbonHintButton)\b/g) ?? []).length;
+      expect(count, `ribbon-col with ${count} buttons:\n${body.slice(0, 300)}`).toBeLessThanOrEqual(3);
+    }
+  });
+
+  it('every sheets/package command has its own Ribbon button (§7.4)', () => {
+    for (const cmd of ['LAYOUT', 'MVIEW', 'PAGESETUP', 'VPLAYER', 'PLOTSTYLE', 'PUBLISH', 'SHEETSET', 'ETRANSMIT', 'TEMPLATE', 'SAVEGIT', 'DWGOUTMODERN', 'LAYERSTATE']) {
+      expect(ribbonSource, cmd).toContain(`cmd="${cmd}"`);
+    }
+  });
+});
+
+describe('RAPPORT 2.5 + 2.9 — Sheet Set & Publish never invent sheets or "UNTITLED DRAWING"', () => {
+  it('a drawing with only Desk2D auto-sheets contributes ONE sheet titled after the drawing', () => {
+    const detail = createBlankDocument('Vinduesdetalje', 'mm');
+    expect(detail.layouts.every(isPristineDefaultLayout)).toBe(true);
+    const set = createSheetSetProject('Anneks');
+    addDocumentToSheetSet(set, 'Vinduesdetalje.dxf', detail);
+    expect(set.sheets).toHaveLength(1);
+    expect(set.sheets[0].sheetTitle).toBe('Vinduesdetalje');
+    expect(set.projectNumber).toBe('');
+  });
+
+  it('a renamed sheet keeps its own name as title; untouched auto-sheets are skipped', () => {
+    const d = createBlankDocument('Anneks', 'mm');
+    d.layouts[0] = { ...d.layouts[0], name: 'A3 Oversigt' };
+    expect(resolveSheetTitle(d.layouts[0], 'Anneks.dxf')).toBe('A3 Oversigt');
+    expect(defaultPublishLayouts(d.layouts).map((l) => l.name)).toEqual(['A3 Oversigt']);
+    const set = createSheetSetProject('Anneks');
+    addDocumentToSheetSet(set, 'Anneks.f2d', d);
+    expect(set.sheets.map((s) => s.sheetTitle)).toEqual(['A3 Oversigt']);
+  });
+
+  it('re-syncs the current drawing so edits after opening the studio are published', () => {
+    const d = createBlankDocument('Anneks', 'mm');
+    const set = createSheetSetProject('Anneks', [{ fileName: 'Anneks.f2d', doc: d }]);
+    expect(set.sheets).toHaveLength(1);
+    const edited: CadDocument = {
+      ...d,
+      layouts: [
+        { ...d.layouts[0], name: 'A3 Oversigt', viewports: [vp('v1')] },
+        { ...d.layouts[1], name: 'A4 Detalje' },
+      ],
+    };
+    refreshSheetSetDocument(set, 'Anneks.f2d', edited);
+    expect(set.sheets.map((s) => s.layoutName)).toEqual(['A3 Oversigt', 'A4 Detalje']);
+    expect(set.sheets.map((s) => s.sheetNumber)).toEqual(['A-001', 'A-002']);
+    expect(set.sheets[0].doc).toBe(edited);
+  });
+});
+
+describe('RAPPORT 2.6 — TEMPLATE writes a real .dwt', () => {
+  it('.dwt is a binary DWG (AC10xx header) from the shared writer, with no model geometry', () => {
+    const d = createBlankDocument('Anneks', 'mm');
+    d.entities = [{ ...(d.entities[0] ?? {}), id: 'l1', type: 'line', layer: '0', color: 'BYLAYER', linetype: 'BYLAYER', lineweight: -1, p1: { x: 0, y: 0 }, p2: { x: 10, y: 0 } } as never];
+    const bytes = serializeTemplateDwt(d);
+    expect(readDwgVersionMagic(bytes)).toMatch(/^AC10\d\d$/);
+    expect(new TextDecoder().decode(bytes.slice(0, 64))).not.toContain('{');
+  });
+
+  it('the Desk2D .f2dt template uses the Desk2D format id and still reads legacy JSON templates', () => {
+    const d = createBlankDocument('Anneks', 'mm');
+    const json = serializeTemplate(d, 'Anneks');
+    expect(json).toContain('"format": "Desk2D-Template"');
+    expect(json).not.toContain('Free2dCad');
+    const legacy = json.replace('Desk2D-Template', 'Free2dCad-Template');
+    expect(deserializeTemplate(legacy, 'New').name).toBe('New');
+  });
+});
+
+describe('RAPPORT 2.7 — DWGOUTMODERN uses the shared DWG writer and reports the real version', () => {
+  const d = createBlankDocument('Anneks', 'mm');
+  const out = exportDwgExchange(d, { includeDxf: true });
+
+  it('reports exactly the version in the written DWG header and adds an AC1015 DXF', () => {
+    const header = new TextDecoder().decode(out.dwgBytes.slice(0, 6));
+    expect(out.dwgVersion).toBe(header);
+    expect(out.dxfVersion).toBe('AC1015');
+    expect(out.dxfText).toContain('AC1015');
+    expect(describeDwgVersion(out.dwgVersion)).toContain(header);
+  });
+
+  it('the command opens Package & Export (DWG tab) instead of downloading silently', () => {
+    const res = startCommand('DWGOUTMODERN', d, new Set());
+    expect(res.openDialog).toBe('package');
+    expect(res.dialogTab).toBe('dwg');
+    expect(resolvePackageMode(res.dialogTab)).toBe('dwg');
+  });
+
+  // Activates automatically when the shared writer upgrade (fix/blocks-xref-preview-ux) lands.
+  it.skipIf(!isModernDwgVersion(out.dwgVersion))('writes a modern DWG (AC1015 or newer) — dependency: fix/blocks-xref-preview-ux', () => {
+    expect(isModernDwgVersion(out.dwgVersion)).toBe(true);
+  });
+});
+
+describe('RAPPORT 2.8 / §7.2 / §7.3 — Index Table is placed on the canvas', () => {
+  it('follows the cursor as a ghost and lands exactly where the user clicks', () => {
+    const doc = createBlankDocument('Anneks', 'mm');
+    const table = {
+      id: 'toc',
+      type: 'table',
+      layer: '0',
+      color: 'BYLAYER',
+      linetype: 'BYLAYER',
+      lineweight: -1,
+      position: { x: 0, y: 0 },
+      rows: 1,
+      cols: 1,
+      colWidths: [10],
+      rowHeights: [5],
+      cells: [['A']],
+      textHeight: 2.5,
+    } as never;
+    const state = createPlaceEntitiesState('SHEETSET Index Table', [table], { x: 0, y: 0 }, 'Placed at (%x, %y).');
+    const preview = computeCommandPreview(state, { x: 300, y: -40 }, doc);
+    expect((preview.entities[0] as unknown as { position: { x: number; y: number } }).position).toEqual({ x: 300, y: -40 });
+    const res = handleCommandPoint(state, { x: 7000, y: 500 }, doc, 1);
+    const next = apply(doc, res);
+    const placed = next.entities.find((e) => e.type === 'table') as unknown as { position: { x: number; y: number }; id: string };
+    expect(placed.position).toEqual({ x: 7000, y: 500 });
+    expect(placed.id).not.toBe('toc');
+    expect(res.nextState).toBeNull();
+    expect(res.pushUndo).toBe(true);
+    expect(res.logs?.[0]).toBe('Placed at (7000.0, 500.0).');
+  });
+});
+
+describe('§7.2 — MVIEW viewports are placed with the mouse on the sheet', () => {
+  it('starting from Model Space switches to the sheet and waits for two corners', () => {
+    const doc = createBlankDocument('Anneks', 'mm');
+    const res = startCommand('MVIEW', doc, new Set());
+    expect(res.nextState?.name).toBe('MVIEW');
+    expect(apply(doc, res).activeSpace).toBe(doc.layouts[0].id);
+  });
+
+  it('two clicks add a snapped viewport and the command keeps going until Esc/Enter', () => {
+    let doc = { ...createBlankDocument('Anneks', 'mm') };
+    doc = { ...doc, activeSpace: doc.layouts[0].id };
+    let state = startCommand('MVIEW', doc, new Set()).nextState as ActiveCommandState;
+    const scale50 = handleCommandInput(state, '50', doc, null, 1);
+    state = scale50.nextState!;
+    state = handleCommandPoint(state, { x: 11.2, y: 33.6 }, doc, 1).nextState!; // snaps to margin 10 / title-block top 32
+    const second = handleCommandPoint(state, { x: 200.4, y: 150.2 }, doc, 1);
+    doc = apply(doc, second);
+    const added = doc.layouts[0].viewports![0];
+    expect(added).toMatchObject({ x: 10, y: 32, width: 190, height: 118, scale: 50 });
+    expect(second.nextState?.name).toBe('MVIEW');
+    expect(second.nextState?.step).toBe(0);
+    const done = handleCommandInput(second.nextState!, '', doc, null, 1);
+    expect(done.nextState).toBeNull();
+  });
+
+  it('Esc/Enter with nothing placed returns to Model Space (a cancelled "+ Viewport" leaves no trace)', () => {
+    const doc = createBlankDocument('Anneks', 'mm');
+    const start = startCommand('MVIEW', doc, new Set());
+    const onSheet = apply(doc, start);
+    expect(onSheet.activeSpace).toBe(doc.layouts[0].id);
+    const back = sheetCommandCancelResult(start.nextState!);
+    expect(back && back.docPatch(onSheet).activeSpace).toBe('model');
+    const enter = handleCommandInput(start.nextState!, '', onSheet, null, 1);
+    expect(apply(onSheet, enter).activeSpace).toBe('model');
+    // After placing one viewport the user stays on the sheet
+    let state = handleCommandPoint(start.nextState!, { x: 20, y: 40 }, onSheet, 1).nextState!;
+    state = handleCommandPoint(state, { x: 150, y: 140 }, onSheet, 1).nextState!;
+    expect(sheetCommandCancelResult(state)).toBeNull();
+  });
+
+  it('rejects a rectangle under 5 mm and keeps the user in the command', () => {
+    let doc = createBlankDocument('Anneks', 'mm');
+    doc = { ...doc, activeSpace: doc.layouts[0].id };
+    let state = startCommand('MVIEW', doc, new Set()).nextState as ActiveCommandState;
+    state = handleCommandPoint(state, { x: 100, y: 100 }, doc, 1).nextState!;
+    const tiny = handleCommandPoint(state, { x: 102, y: 101 }, doc, 1);
+    expect(tiny.docPatch).toBeUndefined();
+    expect(tiny.nextState?.step).toBe(0);
+  });
+
+  it('Auto-arrange fills the WHOLE drawing area (no empty lower half)', () => {
+    const layout = createBlankDocument('A', 'mm').layouts[0];
+    const area = paperDrawingArea(layout);
+    const two = autoTileViewportRects(layout, 2);
+    expect(two[0].y).toBeCloseTo(area.y, 0);
+    expect(two[0].height).toBeCloseTo(area.height, 0);
+    const four = autoTileViewportRects(layout, 4);
+    expect(Math.min(...four.map((r) => r.y))).toBeCloseTo(area.y, 0);
+  });
+
+  it('paper snap & screen transform round-trip', () => {
+    const layout = createBlankDocument('A', 'mm').layouts[0];
+    expect(snapPaperPoint({ x: 1.5, y: 1 }, layout).point).toEqual({ x: 0, y: 0 });
+    expect(snapPaperPoint({ x: 123.4, y: 222.2 }, layout).kind).toBe('grid');
+    const t = computePaperSheetTransform(1200, 800, layout, { panX: 30, panY: -10, zoom: 1.5 });
+    const mm = { x: 210, y: 148.5 };
+    const back = screenToPaperMm(paperMmToScreen(mm, t), t);
+    expect(back.x).toBeCloseTo(mm.x, 6);
+    expect(back.y).toBeCloseTo(mm.y, 6);
+  });
+});
+
+describe('§7.4 — one focused UI per task', () => {
+  it('LAYOUT / PAGESETUP / PUBLISH open their own section of the Sheets dialog', () => {
+    const doc = createBlankDocument('A', 'mm');
+    expect(startCommand('LAYOUT', doc, new Set()).dialogTab).toBe('sheets');
+    const page = startCommand('PAGESETUP', doc, new Set());
+    expect(page.dialogTab).toBe('page');
+    expect(page.logs?.[0]).toMatch(/Page Setup/);
+    expect(page.logs?.[0]).not.toMatch(/Multi-Sheet Publish Manager/);
+    expect(startCommand('PUBLISH', doc, new Set()).dialogTab).toBe('publish');
+    expect(resolveSheetsSection('page')).toBe('page');
+    expect(resolveSheetsSection(undefined)).toBe('sheets');
+  });
+
+  it('ETRANSMIT / TEMPLATE / SAVEGIT open Package & Export with visible options (§7.3)', () => {
+    const doc = createBlankDocument('A', 'mm');
+    for (const [cmd, tab] of [['ETRANSMIT', 'etransmit'], ['TEMPLATE', 'template'], ['SAVEGIT', 'git']] as const) {
+      const res = startCommand(cmd, doc, new Set());
+      expect(res.openDialog, cmd).toBe('package');
+      expect(res.dialogTab, cmd).toBe(tab);
+      expect(res.exportAction, cmd).toBeUndefined();
+    }
+  });
+
+  it('ISOPLANE and VPORTS live in their own view group, not in sheets/publish', () => {
+    expect(getFeatureForCommand('ISOPLANE').id).toBe('view_drafting_aids');
+    expect(getFeatureForCommand('VPORTS').id).toBe('view_drafting_aids');
+    expect(getFeatureForCommand('VPLAYER').id).toBe('sheets_publish_packaging');
+  });
+});
+
+describe('RAPPORT §4 — eTransmit ships the pen table and hex colour fields accept typing', () => {
+  it('packages the CTB pen table as a real .ctb file next to the drawing', () => {
+    const d = { ...createBlankDocument('Anneks', 'mm'), ctbTable: [{ sourceColor: '#ff3b30', outputColor: '#000000', lineweightMm: 0.5, screening: 100 }] };
+    const pkg = createETransmitPackageWithListing(d, { extraFiles: [{ name: 'Anneks_sheets.pdf', data: new Uint8Array([37, 80, 68, 70]) }] });
+    const names = pkg.files.map((f) => f.name);
+    expect(names).toContain('plotstyles/Anneks.ctb');
+    expect(names).toContain('Anneks_sheets.pdf');
+    expect(names).toContain('Anneks_manifest.txt');
+  });
+
+  it('normalises typed hex colours', () => {
+    expect(normalizeHexColor('#FF3B30')).toBe('#ff3b30');
+    expect(normalizeHexColor('f00')).toBe('#ff0000');
+    expect(normalizeHexColor('red')).toBeNull();
+  });
+});

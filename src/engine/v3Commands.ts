@@ -914,8 +914,8 @@ export function tryStartV3Command(
         }),
         logs: [
           enable
-            ? `ISOPLANE: Isometric drafting ON (${nextIso.toUpperCase()} plane — 30°/90°/150°).`
-            : 'ISOPLANE: Isometric drafting OFF (standard orthogonal grid).',
+            ? `ISOPLANE: Isometric drafting ON — ${nextIso.toUpperCase()} plane (lines snap to 30°/90°/150°). Turn ORTHO on (F8) to lock lines to this plane; click Iso again to switch plane (Top → Right → Left → off).`
+            : 'ISOPLANE: Isometric drafting OFF (back to the normal square grid).',
         ],
       };
     }
@@ -926,7 +926,11 @@ export function tryStartV3Command(
       return {
         nextState: null,
         docPatch: (d) => ({ ...d, tiledVports: next }),
-        logs: [`VPORTS: Model Space viewport layout set to "${next.toUpperCase()}".`],
+        logs: [
+          next === 'single'
+            ? 'VPORTS: Split view OFF — one view of the drawing.'
+            : `VPORTS: Split view ${next === '4' ? '4 panes' : next === '2v' ? '2 panes side by side' : '2 panes stacked'} — VP1 Main (where you draw), VP2 Whole drawing${next === '4' ? ', VP3 Zoom 2×, VP4 Around 0,0' : ''}. Click a pane to work in it; click Split View again to change layout.`,
+        ],
       };
     }
     case 'CANNOSCALE': {
