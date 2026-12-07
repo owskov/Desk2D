@@ -93,8 +93,11 @@ const CAT_COLORS: Record<LaserCategory | 'keep', string> = {
 
 const OTHER_CATS: LaserCategory[] = ['construction', 'duplicates', 'tiny', 'custom', 'unsupported'];
 
-function LaserPreviewSvg({ result, side }: { result: LaserCleanupResult; side: 'before' | 'after' }) {
-  const bb = result.preview.bbox;
+type PreviewFit = 'sheet' | 'part';
+
+function LaserPreviewSvg({ result, side, fit }: { result: LaserCleanupResult; side: 'before' | 'after'; fit: PreviewFit }) {
+  // Both sides always share one view box so side-by-side and the slider stay aligned.
+  const bb = (fit === 'part' ? result.preview.cutBBox : null) ?? result.preview.bbox;
   if (!bb) return <div className="bfs-preview-empty bfs-dim">Nothing to draw.</div>;
   const w = Math.max(bb.maxX - bb.minX, 1e-6);
   const h = Math.max(bb.maxY - bb.minY, 1e-6);
@@ -126,6 +129,24 @@ function LaserPreviewSvg({ result, side }: { result: LaserCleanupResult; side: '
   );
 }
 
+const OPEN_COLUMN: BatchColumn<LaserItemResult> = {
+  id: 'open',
+  header: 'Open',
+  title: 'Open contours in the result (should be 0)',
+  align: 'right',
+  value: (it) => (it.result ? it.result.res.openContours : null),
+  render: (it) => {
+    if (!it.result) return '';
+    const v = it.result.res.openContours;
+    return v > 0 ? <span className="bfs-err-text">{v}</span> : <span className="bfs-dim">0</span>;
+  },
+};
+
+/** Commit a text/number field on Enter (blur runs the same validation). */
+const blurOnEnter = (e: React.KeyboardEvent<HTMLInputElement>) => {
+  if (e.key === 'Enter') e.currentTarget.blur();
+};
+
 function otherCount(r: LaserCleanupResult): number {
   return OTHER_CATS.reduce((s, c) => s + r.counts[c], 0);
 }
@@ -136,7 +157,9 @@ export function LaserCleanupDialog(props: LaserCleanupDialogProps): React.ReactE
   const [profile, setProfile] = useState<LaserCleanupProfile>(() => loadInitialProfile(customProfiles));
   const [baseProfileId, setBaseProfileId] = useState(profile.id);
   const [newProfileName, setNewProfileName] = useState('');
-  const parsedCache = useRef(new Map<string, { doc: CadDocument; warnings: string[] } | { error: string }>());
+  // Parsed source documents per item. Errors are never cached, so "Retry failed files" re-reads.
+  const parsedCache = useRef(new Map<string, { doc: CadDocument; warnings: string[] }>());
+  const [fit, setFit] = useState<PreviewFit>('sheet');
 
   const allProfiles = useMemo(() => [...BUILTIN_LASER_PROFILES, ...customProfiles], [customProfiles]);
   const baseProfile = allProfiles.find((p) => p.id === baseProfileId);
@@ -201,7 +224,7 @@ export function LaserCleanupDialog(props: LaserCleanupDialogProps): React.ReactE
   profileRef.current = profile;
 
   const process = useCallback(async (item: BatchItem<LaserItemResult>) => {
-    let parsed = parsedCache.current.get(item.id);
+    let parsed: { doc: CadDocument; warnings: string[] } | { error: string } | undefined = parsedCache.current.get(item.id);
     if (!parsed) {
       if (item.source.kind === 'custom') {
         const data = item.source.data as DrawingSourceData;
@@ -215,7 +238,7 @@ export function LaserCleanupDialog(props: LaserCleanupDialogProps): React.ReactE
             ? { error: 'no drawable objects found — is this a valid ASCII/binary DXF or DWG? Re-export it from your CAD program, or remove it from the list.' }
             : { doc: res.doc, warnings: [...res.warnings, ...(res.unitAssumed ? ['No units in file — assumed millimetres.'] : [])] };
       }
-      parsedCache.current.set(item.id, parsed);
+      if (!('error' in parsed)) parsedCache.current.set(item.id, parsed);
     }
     if ('error' in parsed) return { error: `Could not read file: ${parsed.error}` };
     const scopeIds = item.source.kind === 'custom' ? (item.source.data as DrawingSourceData).scopeIds : null;
@@ -242,6 +265,7 @@ export function LaserCleanupDialog(props: LaserCleanupDialogProps): React.ReactE
     return [
       c('kept', 'Cut', 'Cut objects kept (after joining)', (r) => r.kept.length),
       c('removed', 'Removed', 'Total objects removed', (r) => r.removedTotal),
+      OPEN_COLUMN,
       c('titleblock', 'Title', 'Title block & frame', (r) => r.counts.titleblock),
       c('text', 'Text', 'Texts & attributes', (r) => r.counts.text),
       c('dimension', 'Dim', 'Dimensions & leaders', (r) => r.counts.dimension),
@@ -251,22 +275,12 @@ export function LaserCleanupDialog(props: LaserCleanupDialogProps): React.ReactE
       c('centerline', 'CL', 'Centre lines & marks', (r) => r.counts.centerline),
       c('hatch', 'Hatch', 'Hatches, fills & images', (r) => r.counts.hatch),
       c('other', 'Other', 'Construction, duplicates, debris, custom rules, unsupported', otherCount),
-      {
-        id: 'open',
-        header: 'Open',
-        title: 'Open contours in the result (should be 0)',
-        align: 'right',
-        value: num((r) => r.openContours),
-        render: (it) => {
-          if (!it.result) return '';
-          const v = it.result.res.openContours;
-          return v > 0 ? <span className="bfs-err-text">{v}</span> : <span className="bfs-dim">0</span>;
-        },
-      },
     ];
   }, []);
 
-  const configKey = JSON.stringify(profile);
+  // Output layer/colour only affect writing, not the cleanup → no re-processing of 100 files.
+  const profileKey = JSON.stringify(profile);
+  const configKey = JSON.stringify({ ...profile, name: '', output: { format: profile.output.format } });
 
   const operation = useMemo<BatchOperation<LaserItemResult>>(
     () => ({
@@ -280,7 +294,12 @@ export function LaserCleanupDialog(props: LaserCleanupDialogProps): React.ReactE
       rules: LASER_RULES.map((r) => ({ id: r.id, label: r.label, description: `${r.labelDa} — ${r.description}`, defaultOn: profile.rules[r.id] })),
       process,
       columns,
-      renderPreview: (item, side) => (item.result ? <LaserPreviewSvg result={item.result.res} side={side} /> : null),
+      itemVerb: 'cleaned',
+      canSave: (item) => Boolean(item.result && item.result.res.kept.length > 0),
+      onRemoveItems: (ids) => {
+        for (const id of ids) parsedCache.current.delete(id);
+      },
+      renderPreview: (item, side) => (item.result ? <LaserPreviewSvg result={item.result.res} side={side} fit={fit} /> : null),
       renderDetails: (item) => {
         if (!item.result) return null;
         const r = item.result.res;
@@ -290,7 +309,22 @@ export function LaserCleanupDialog(props: LaserCleanupDialogProps): React.ReactE
               <b>{r.kept.length}</b> cut object(s): {r.closedContours} closed{r.openContours > 0 ? <span className="bfs-err-text">, {r.openContours} open</span> : ''}
               {r.joinedSegments > 0 ? ` · ${r.joinedSegments} segments joined` : ''} · removed {r.removedTotal}: {summarizeLaserCounts(r.counts)}
             </div>
+            {r.notes.length > 0 && (
+              <ul className="laser-notes" data-testid="laser-notes">
+                {r.notes.map((n, i) => (
+                  <li key={i}>ℹ {n}</li>
+                ))}
+              </ul>
+            )}
             <div className="laser-legend" aria-label="Legend">
+              <span className="bfs-seg" role="group" aria-label="Preview zoom">
+                <button type="button" className={`bfs-seg-btn ${fit === 'sheet' ? 'active' : ''}`} aria-pressed={fit === 'sheet'} data-testid="laser-fit-sheet" onClick={() => setFit('sheet')}>
+                  Fit sheet
+                </button>
+                <button type="button" className={`bfs-seg-btn ${fit === 'part' ? 'active' : ''}`} aria-pressed={fit === 'part'} data-testid="laser-fit-part" onClick={() => setFit('part')}>
+                  Fit part
+                </button>
+              </span>
               {(['keep', ...LASER_RULES.map((x) => x.id)] as Array<LaserCategory | 'keep'>)
                 .filter((cat) => cat === 'keep' || r.counts[cat as LaserCategory] > 0)
                 .map((cat) => (
@@ -306,7 +340,7 @@ export function LaserCleanupDialog(props: LaserCleanupDialogProps): React.ReactE
       buildOutput: (item) => {
         if (!item.result) return null;
         if (item.result.res.kept.length === 0) return null;
-        const { text } = writeLaserDxf(item.result.res, profile.output, item.fileName.replace(/\.[^.]+$/, ''));
+        const { text } = writeLaserDxf(item.result.res, profileRef.current.output, item.fileName.replace(/\.[^.]+$/, ''));
         return { fileName: item.fileName, bytes: new TextEncoder().encode(text), mimeType: 'application/dxf' };
       },
       reportFields: (item) => {
@@ -321,16 +355,18 @@ export function LaserCleanupDialog(props: LaserCleanupDialogProps): React.ReactE
           overlaps: r.overlaps,
         };
       },
-      reportMeta: () => ({ profile }),
+      reportMeta: () => ({ profile: profileRef.current }),
       applyToDrawing: {
         label: 'Apply to Drawing',
-        canApply: (item) => item.source.kind === 'custom' && Boolean(item.result) && (item.result?.res.removedTotal ?? 0) > 0,
+        canApply: (item) =>
+          item.source.kind === 'custom' && Boolean(item.result) && ((item.result?.res.removedTotal ?? 0) > 0 || (item.result?.res.joinedSources.length ?? 0) > 0),
         apply: (item) => {
           if (!item.result) return;
           const r = item.result.res;
+          const joinedTxt = r.joinedSources.length > 0 ? `, joined ${r.joinedSources.length} segment(s) into contours` : '';
           onApplyDoc(
             (d) => applyLaserCleanupToDocument(d, r),
-            `LASERCLEAN: Removed ${r.removedTotal} object(s) (${summarizeLaserCounts(r.counts)}). Undo with Ctrl+Z.`,
+            `LASERCLEAN: Removed ${r.removedTotal} object(s) (${summarizeLaserCounts(r.counts)})${joinedTxt}. Undo with Ctrl+Z.`,
           );
           onClose();
         },
@@ -380,11 +416,27 @@ export function LaserCleanupDialog(props: LaserCleanupDialogProps): React.ReactE
           <div className="laser-settings-row">
             <label title="Layers that hold cut geometry — never removed by name, linetype, colour or geometry rules. Comma separated, * wildcard.">
               Keep layers{' '}
-              <input type="text" data-testid="laser-keep-layers" placeholder="e.g. CUT, KONTUR*" value={profile.keepLayers} onChange={(e) => patchProfile({ keepLayers: e.target.value })} />
+              <input
+                type="text"
+                data-testid="laser-keep-layers"
+                placeholder="e.g. CUT, KONTUR*"
+                defaultValue={profile.keepLayers}
+                key={`keep-${baseProfileId}`}
+                onKeyDown={blurOnEnter}
+                onBlur={(e) => e.target.value !== profile.keepLayers && patchProfile({ keepLayers: e.target.value })}
+              />
             </label>
             <label title="Extra layers to remove. Comma separated, * wildcard.">
               Also remove layers{' '}
-              <input type="text" data-testid="laser-remove-layers" placeholder="e.g. MARK*, ENGRAVE" value={profile.removeLayers} onChange={(e) => patchProfile({ removeLayers: e.target.value })} />
+              <input
+                type="text"
+                data-testid="laser-remove-layers"
+                placeholder="e.g. MARK*, ENGRAVE"
+                defaultValue={profile.removeLayers}
+                key={`remove-${baseProfileId}`}
+                onKeyDown={blurOnEnter}
+                onBlur={(e) => e.target.value !== profile.removeLayers && patchProfile({ removeLayers: e.target.value })}
+              />
             </label>
             <label title="AutoCAD colour numbers (ACI 1–255) to remove, e.g. 1 = red.">
               Remove colours{' '}
@@ -395,18 +447,24 @@ export function LaserCleanupDialog(props: LaserCleanupDialogProps): React.ReactE
                 placeholder="e.g. 1, 6"
                 defaultValue={profile.removeColors.join(', ')}
                 key={`colors-${baseProfileId}`}
-                onBlur={(e) =>
-                  patchProfile({
-                    removeColors: e.target.value
-                      .split(/[,\s]+/)
-                      .map((s) => Number(s))
-                      .filter((n) => Number.isInteger(n) && n >= 1 && n <= 255),
-                  })
-                }
+                onKeyDown={blurOnEnter}
+                onBlur={(e) => {
+                  const removeColors = e.target.value
+                    .split(/[,\s]+/)
+                    .filter(Boolean)
+                    .map((s) => Number(s))
+                    .filter((n) => Number.isInteger(n) && n >= 1 && n <= 255);
+                  e.target.value = removeColors.join(', ');
+                  patchProfile({ removeColors });
+                }}
               />
             </label>
           </div>
           <div className="laser-settings-row">
+            <label title="Frame detection, ¾ thread arcs, centre marks, countersink rings and dashed bend lines are recognised from the geometry (◆). Off = names, types and linetypes only.">
+              <input type="checkbox" data-testid="laser-geometry" checked={profile.useGeometry} onChange={(e) => patchProfile({ useGeometry: e.target.checked })} /> Geometry
+              rules ◆
+            </label>
             <label>
               <input type="checkbox" data-testid="laser-join" checked={profile.joinContours} onChange={(e) => patchProfile({ joinContours: e.target.checked })} /> Join loose segments
               into contours
@@ -421,9 +479,11 @@ export function LaserCleanupDialog(props: LaserCleanupDialogProps): React.ReactE
                 step={0.001}
                 defaultValue={profile.joinToleranceMm}
                 key={`tol-${baseProfileId}`}
+                onKeyDown={blurOnEnter}
                 onBlur={(e) => {
                   const v = Number(e.target.value);
-                  if (Number.isFinite(v) && v >= 0 && v <= 1) patchProfile({ joinToleranceMm: v });
+                  if (e.target.value.trim() !== '' && Number.isFinite(v) && v >= 0 && v <= 1) patchProfile({ joinToleranceMm: v });
+                  else e.target.value = String(profile.joinToleranceMm);
                 }}
               />{' '}
               mm
@@ -444,7 +504,12 @@ export function LaserCleanupDialog(props: LaserCleanupDialogProps): React.ReactE
                 data-testid="laser-out-layer"
                 defaultValue={profile.output.layerName}
                 key={`layer-${baseProfileId}`}
-                onBlur={(e) => patchProfile({ output: { ...profile.output, layerName: e.target.value.trim() || 'CUT' } })}
+                onKeyDown={blurOnEnter}
+                onBlur={(e) => {
+                  const layerName = e.target.value.replace(/[<>/\\":;?*|=,`]/g, '_').trim().slice(0, 64) || 'CUT';
+                  e.target.value = layerName;
+                  patchProfile({ output: { ...profile.output, layerName } });
+                }}
               />
             </label>
             <label title="AutoCAD colour number of the cut layer (7 = white/black, 1 = red, 3 = green, 5 = blue)">
@@ -457,9 +522,11 @@ export function LaserCleanupDialog(props: LaserCleanupDialogProps): React.ReactE
                 data-testid="laser-out-color"
                 defaultValue={profile.output.colorAci}
                 key={`aci-${baseProfileId}`}
+                onKeyDown={blurOnEnter}
                 onBlur={(e) => {
                   const v = Math.round(Number(e.target.value));
                   if (v >= 1 && v <= 255) patchProfile({ output: { ...profile.output, colorAci: v } });
+                  else e.target.value = String(profile.output.colorAci);
                 }}
               />
             </label>
@@ -468,7 +535,7 @@ export function LaserCleanupDialog(props: LaserCleanupDialogProps): React.ReactE
       ),
     }),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [configKey, columns, process, baseProfileId, allProfiles, modified, newProfileName, customProfiles],
+    [profileKey, configKey, columns, process, baseProfileId, allProfiles, modified, newProfileName, customProfiles, fit],
   );
 
   return (

@@ -1110,7 +1110,7 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
                   )}
                 </div>
                 <div className="ribbon-group-title">
-                  {feat('cam_nesting') ? 'CNC, Laser & Nesting' : '2D Nesting'}
+                  {feat('cam_nesting') || feat('dxf_laser_cleanup') ? 'CNC, Laser & Nesting' : '2D Nesting'}
                 </div>
               </div>
             )}

@@ -115,16 +115,16 @@ describe('cleanDocumentForLaser — synthetic sheet-metal drawing', () => {
 
   it('keep-layers protect cut geometry, custom layer/colour rules remove marking', () => {
     const dxf = buildDxf({
-      layers: [{ name: 'CENTER_PART', color: 7 }, { name: 'MARK', color: 1 }],
+      layers: [{ name: 'CENTER', color: 7 }, { name: 'MARK', color: 1 }],
       entities: [
-        { t: 'LWPOLYLINE', layer: 'CENTER_PART', closed: true, pts: [[0, 0], [50, 0], [50, 50], [0, 50]] },
+        { t: 'LWPOLYLINE', layer: 'CENTER', closed: true, pts: [[0, 0], [50, 0], [50, 50], [0, 50]] },
         { t: 'LINE', layer: 'MARK', a: [10, 10], b: [20, 10] },
         { t: 'CIRCLE', layer: '0', color: 1, c: [25, 25], r: 3 },
       ],
     });
     const p = getDefaultLaserProfile();
     expect(clean(dxf, p).res.kept.length).toBe(2); // centre layer name removes the part!
-    p.keepLayers = 'CENTER_PART';
+    p.keepLayers = 'CENTER';
     p.removeLayers = 'mark*';
     p.removeColors = [1];
     const r = clean(dxf, p).res;
@@ -199,8 +199,18 @@ describe('in-drawing apply and batch', () => {
     const { doc, res } = clean(dxf);
     const next = applyLaserCleanupToDocument(doc, res);
     expect(next.entities.some((e) => e.type === 'dimension' || e.type === 'text' || e.type === 'insert' || e.type === 'hatch')).toBe(false);
-    const keptIds = doc.entities.filter((e) => e.layer === 'KONTUR').map((e) => e.id);
-    for (const id of keptIds.slice(0, 4)) expect(next.entities.some((e) => e.id === id)).toBe(true);
+    // Untouched cut objects keep their ids (circles, slot)…
+    const resultIds = new Set(res.kept.map((e) => e.id));
+    const keptIds = doc.entities.filter((e) => e.layer === 'KONTUR' && resultIds.has(e.id)).map((e) => e.id);
+    expect(keptIds.length).toBeGreaterThanOrEqual(4);
+    for (const id of keptIds) expect(next.entities.some((e) => e.id === id)).toBe(true);
+    // …and the loose outline lines become the same closed polyline as in the "After" preview.
+    expect(next.entities.some((e) => e.type === 'line')).toBe(false);
+    const outline = polysOf(next.entities).find((p) => p.closed && p.vertices.length === 4 && p.vertices.every((v) => !v.bulge));
+    expect(outline).toBeDefined();
+    const again = cleanDocumentForLaser(next, getDefaultLaserProfile());
+    expect(again.removedTotal).toBe(0);
+    expect(again.joinedSegments).toBe(0);
   });
 
   it('noun-first scope only touches the selection', () => {
@@ -231,5 +241,223 @@ describe('in-drawing apply and batch', () => {
     expect(p?.rules.dimension).toBe(true);
     expect(p?.removeColors).toEqual([1]);
     expect(p?.output).toEqual({ format: 'R2000', layerName: 'a_b', colorAci: 3 });
+  });
+});
+
+/** Council probe cases — geometry that LOOKS like markings but is real cut geometry. */
+describe('heuristics never delete real cut geometry', () => {
+  const rect = (x0: number, y0: number, x1: number, y1: number, layer = '0') => ({
+    t: 'LWPOLYLINE', layer, closed: true, pts: [[x0, y0], [x1, y0], [x1, y1], [x0, y1]],
+  });
+
+  it('keeps the diameter edge of a half-round part (not a centre mark)', () => {
+    const dxf = buildDxf({
+      entities: [
+        { t: 'ARC', layer: '0', c: [0, 0], r: 20, s: 0, e: 180 },
+        { t: 'LINE', layer: '0', a: [-20, 0], b: [20, 0] },
+        { t: 'CIRCLE', layer: '0', c: [0, 0], r: 15 },
+      ],
+    });
+    const { res } = clean(dxf);
+    expect(res.counts.centerline).toBe(0);
+    expect(res.closedContours).toBe(2);
+    expect(res.openContours).toBe(0);
+  });
+
+  it('keeps a slot edge passing through a hole centre', () => {
+    const dxf = buildDxf({
+      entities: [
+        { t: 'CIRCLE', layer: '0', c: [0, 0], r: 30 },
+        { t: 'CIRCLE', layer: '0', c: [0, 0], r: 12 },
+        // slot from the centre outwards: two lines + two arcs, one line on the centre axis
+        { t: 'LINE', layer: '0', a: [-5, 0], b: [10, 0] },
+        { t: 'ARC', layer: '0', c: [10, 2], r: 2, s: 270, e: 90 },
+        { t: 'LINE', layer: '0', a: [10, 4], b: [-5, 4] },
+        { t: 'ARC', layer: '0', c: [-5, 2], r: 2, s: 90, e: 270 },
+      ],
+    });
+    const { res } = clean(dxf);
+    expect(res.counts.centerline).toBe(0);
+    expect(res.openContours).toBe(0);
+    expect(res.closedContours).toBe(3);
+  });
+
+  it('keeps a connected 270° lug arc around a bolt hole and a lone C-cut arc', () => {
+    const dxf = buildDxf({
+      entities: [
+        { t: 'ARC', layer: '0', c: [0, 0], r: 10, s: 0, e: 270 },
+        { t: 'LINE', layer: '0', a: [10, 0], b: [30, 0] },
+        { t: 'LINE', layer: '0', a: [30, 0], b: [30, -10] },
+        { t: 'LINE', layer: '0', a: [30, -10], b: [0, -10] },
+        { t: 'CIRCLE', layer: '0', c: [0, 0], r: 7 },
+        // lone C-shaped cut (no concentric circle) → open contour, not "thread"
+        { t: 'ARC', layer: '0', c: [100, 0], r: 8, s: 0, e: 270 },
+      ],
+    });
+    const { res } = clean(dxf);
+    expect(res.counts.thread).toBe(0);
+    expect(res.kept.filter((e) => e.type === 'arc' || e.type === 'polyline')).toHaveLength(2);
+    expect(res.openContours).toBe(1);
+  });
+
+  it('keeps a washer nested in a plate cut-out and a large flange ring (no countersink)', () => {
+    const dxf = buildDxf({
+      entities: [
+        rect(0, 0, 400, 200),
+        // cut-out Ø100 with a washer Ø40/Ø20 cut from the scrap
+        { t: 'CIRCLE', layer: '0', c: [100, 100], r: 50 },
+        { t: 'CIRCLE', layer: '0', c: [100, 100], r: 20 },
+        { t: 'CIRCLE', layer: '0', c: [100, 100], r: 10 },
+        // flange ring Ø150/Ø100 in the plate — too large for a countersink
+        { t: 'CIRCLE', layer: '0', c: [290, 100], r: 75 },
+        { t: 'CIRCLE', layer: '0', c: [290, 100], r: 50 },
+      ],
+    });
+    const { res } = clean(dxf);
+    expect(res.counts.countersink).toBe(0);
+    expect(res.removedTotal).toBe(0);
+  });
+
+  it('does not take a 297×210 bezel with a window and notes for a drawing frame', () => {
+    const dxf = buildDxf({
+      entities: [
+        rect(0, 0, 297, 210),
+        rect(15, 15, 282, 195),
+        { t: 'TEXT', layer: '0', p: [200, 20], h: 3, text: 'NOTE 1' },
+        { t: 'TEXT', layer: '0', p: [200, 30], h: 3, text: 'NOTE 2' },
+        { t: 'TEXT', layer: '0', p: [200, 40], h: 3, text: 'NOTE 3' },
+      ],
+    });
+    const { res } = clean(dxf);
+    expect(res.counts.titleblock).toBe(0);
+    expect(res.closedContours).toBe(2);
+  });
+
+  it('a nested title block only removes its own children, not the parent part', () => {
+    const dxf = buildDxf({
+      blocks: [
+        { name: 'TITLEBLOCK', entities: [rect(0, 0, 420, 297), { t: 'LINE', layer: '0', a: [240, 0], b: [240, 40] }] },
+        {
+          name: 'SHEET_1',
+          entities: [
+            { t: 'INSERT', name: 'TITLEBLOCK', layer: '0', p: [-50, -50] },
+            rect(0, 0, 120, 60),
+            { t: 'CIRCLE', layer: '0', c: [30, 30], r: 5 },
+          ],
+        },
+      ],
+      entities: [{ t: 'INSERT', name: 'SHEET_1', layer: '0', p: [0, 0] }],
+    });
+    const { doc, res } = clean(dxf);
+    expect(res.counts.titleblock).toBe(2);
+    expect(res.kept).toHaveLength(2);
+    // Apply replaces the block reference by its kept children only.
+    const next = applyLaserCleanupToDocument(doc, res);
+    expect(next.entities.map((e) => e.type).sort()).toEqual(['circle', 'polyline']);
+  });
+
+  it('keeps the drill circle on a thread / countersink layer', () => {
+    const dxf = buildDxf({
+      layers: [{ name: 'GEVIND', color: 2 }, { name: 'CSK', color: 3 }],
+      entities: [
+        rect(0, 0, 100, 50),
+        // drill + thread circle both on GEVIND → innermost (the hole) kept
+        { t: 'CIRCLE', layer: 'GEVIND', c: [20, 25], r: 3.4 },
+        { t: 'CIRCLE', layer: 'GEVIND', c: [20, 25], r: 4 },
+        // lone hole on the CSK layer → kept
+        { t: 'CIRCLE', layer: 'CSK', c: [60, 25], r: 5 },
+      ],
+    });
+    const { res } = clean(dxf);
+    expect(circlesOf(res.kept).map((c) => c.radius).sort()).toEqual([3.4, 5]);
+    expect(res.counts.thread).toBe(1);
+    expect(res.notes.some((n) => n.includes('hole circle'))).toBe(true);
+  });
+
+  it('ambiguous part-like names are not treated as markings', () => {
+    for (const n of ['POS1', 'POS_12', 'POSITIONING', 'DOOR_FRAME', 'RAMME_3MM', 'CENTER_PLATE', 'CENTERHOLES', 'GUIDE_BAR', 'REFERENCE_EDGE', 'GEVINDHUL', 'TAPPED_PLATE', 'MASS_PART']) {
+      expect(classifyCadName(n), n).toBeNull();
+    }
+    for (const [n, cat] of [['FRAME', 'titleblock'], ['BORDER', 'titleblock'], ['CENTER', 'centerline'], ['TAP', 'thread'], ['AM_0_DIM', 'dimension']] as const) {
+      expect(classifyCadName(n), n).toBe(cat);
+    }
+  });
+
+  it('keeps a dashed edge-to-edge line when the bend rule is off', () => {
+    const dxf = buildDxf({
+      ltypes: ['DASHED'],
+      entities: [rect(0, 0, 100, 50), { t: 'LINE', layer: '0', ltype: 'DASHED', a: [50, 0], b: [50, 50] }],
+    });
+    expect(clean(dxf).res.counts.bend).toBe(1);
+    const off = clean(dxf, getDefaultLaserProfile(), { bend: false }).res;
+    expect(off.counts.bend + off.counts.construction).toBe(0);
+    expect(off.kept).toHaveLength(2);
+  });
+
+  it('removes objects on switched-off layers', () => {
+    const dxf = buildDxf({ layers: [{ name: 'OLD', color: -7 }], entities: [rect(0, 0, 10, 10), { t: 'LINE', layer: 'OLD', a: [20, 0], b: [30, 0] }] });
+    const { res } = clean(dxf);
+    expect(res.kept).toHaveLength(1);
+    expect(res.counts.construction).toBe(1);
+  });
+
+  it('the conservative profile skips geometry guessing', () => {
+    const { dxf } = makeSheetMetalDrawing({ frame: 'geometry' });
+    const p = sanitizeLaserProfile({ id: 'names-only', name: 'x', useGeometry: false })!;
+    const { res } = clean(dxf, p);
+    expect(res.counts.thread + res.counts.countersink + res.counts.titleblock).toBe(0);
+    expect(res.counts.bend).toBe(1); // only the BUKKELINJER layer, not the dashed line on layer 0
+    expect(res.notes.some((n) => n.includes('Geometry rules are off'))).toBe(true);
+  });
+});
+
+describe('joining, overlaps and output details', () => {
+  it('finds overlaps that end up inside a joined polyline', () => {
+    const dxf = buildDxf({
+      entities: [
+        { t: 'LINE', layer: '0', a: [0, 0], b: [10, 0] },
+        { t: 'LINE', layer: '0', a: [10, 0], b: [20, 0] },
+        { t: 'LINE', layer: '0', a: [5, 0], b: [15, 0] },
+      ],
+    });
+    const { res } = clean(dxf);
+    expect(res.overlaps).toBeGreaterThanOrEqual(1);
+  });
+
+  it('a stub at the start vertex does not break a closed loop open', () => {
+    const dxf = buildDxf({
+      entities: [
+        { t: 'LINE', layer: '0', a: [0, 0], b: [10, 0] },
+        { t: 'LINE', layer: '0', a: [10, 0], b: [10, 10] },
+        { t: 'LINE', layer: '0', a: [10, 10], b: [0, 10] },
+        { t: 'LINE', layer: '0', a: [0, 10], b: [0, 0] },
+        { t: 'LINE', layer: '0', a: [0, 0], b: [-5, -5] },
+      ],
+    });
+    const { res } = clean(dxf);
+    expect(res.closedContours).toBe(1);
+    expect(res.openContours).toBe(1);
+  });
+
+  it('writes an open polyline that returns to its start as a closed polyline', () => {
+    const dxf = buildDxf({ entities: [{ t: 'LWPOLYLINE', layer: '0', closed: false, pts: [[0, 0], [10, 0], [10, 10], [0, 0]] }] });
+    const { res } = clean(dxf);
+    expect(res.closedContours).toBe(1);
+    const back = parseDxf(writeLaserDxf(res, { format: 'R12', layerName: 'CUT', colorAci: 7 }).text, 'o.dxf');
+    const poly = polysOf(back.entities)[0];
+    expect(poly.closed).toBe(true);
+    expect(poly.vertices).toHaveLength(3);
+  });
+
+  it('output layer "0" is written once (R12 and R2000)', () => {
+    const { dxf } = makeSheetMetalDrawing({ frame: 'none' });
+    const { res } = clean(dxf);
+    for (const format of ['R12', 'R2000'] as const) {
+      const { text } = writeLaserDxf(res, { format, layerName: '0', colorAci: 1 });
+      const back = parseDxf(text, 'o.dxf');
+      expect(back.layers.filter((l) => l.name === '0'), format).toHaveLength(1);
+      expect(back.layers.find((l) => l.name === '0')?.color.toLowerCase(), format).toBe(aciToHex(1).toLowerCase());
+      expect(new Set(back.entities.map((e) => e.layer)), format).toEqual(new Set(['0']));
+    }
   });
 });

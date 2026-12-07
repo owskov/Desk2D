@@ -132,6 +132,9 @@ export default {
         assert(!types.some((t) => ['text', 'mtext', 'dimension', 'leader', 'insert', 'hatch', 'xline', 'point'].includes(t)), `noise left in drawing: ${types}`);
         const circles = doc.entities.filter((e) => e.type === 'circle').map((e) => e.radius).sort((a, b) => a - b);
         assert(JSON.stringify(circles) === JSON.stringify([3.4, 5, 6]), `kept circles ${circles}`);
+        // Apply matches the "After" preview: the four loose outline lines became one closed polyline.
+        assert(!types.includes('line'), `loose lines left after Apply (preview showed them joined): ${types}`);
+        assert(doc.entities.some((e) => e.type === 'polyline' && e.closed && e.vertices.length === 4), 'joined closed outline polyline in the drawing');
         const n1 = doc.entities.length;
         await page.keyboard.press('Control+z');
         await page.waitForFunction((n) => window.__DESK2D_TEST__.getStateSummary().entityCount === n, n0, { timeout: 4000 });
