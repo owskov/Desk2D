@@ -134,6 +134,8 @@ export interface RenderOverlayState {
     /** Drawing B's own blocks/layers: B-only objects are drawn with these (new or edited blocks). */
     comparedBlocks?: CadDocument['blocks'];
     comparedLayers?: CadDocument['layers'];
+    /** B's blocks with parts on ignored (hidden) layers hidden; preferred over comparedBlocks when set. */
+    shownBlocks?: CadDocument['blocks'];
     /** Drawing A is the newer revision: A-only objects are "added" (green), B-only "removed" (red). */
     currentIsNewer?: boolean;
   } | null;
@@ -1138,7 +1140,7 @@ function renderModelPaneScene(
       const cached = compareDocBCache.get(co);
       if (cached && cached.doc === doc) docB = cached.docB;
       else {
-        docB = { ...doc, blocks: co.comparedBlocks, layers: co.comparedLayers ?? doc.layers };
+        docB = { ...doc, blocks: co.shownBlocks ?? co.comparedBlocks, layers: co.comparedLayers ?? doc.layers };
         compareDocBCache.set(co, { doc, docB });
       }
     }

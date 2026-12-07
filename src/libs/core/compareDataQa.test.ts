@@ -954,3 +954,86 @@ describe('Council round 6 regressions', () => {
     expect(importRedlinesToTrace(a, file()).drawingMismatch).toBeUndefined();
   });
 });
+
+describe('Council round 7 regressions', () => {
+  const ins = (d: CadDocument, id: string, blockName: string, x: number, y: number, layer = '0') =>
+    ({ ...makeBaseProps(d), id, layer, type: 'insert', blockName, position: { x, y }, scaleX: 1, scaleY: 1, rotation: 0 }) as CadEntity;
+  type Dim = Extract<CadEntity, { type: 'dimension' }>;
+
+  it('block parts on layer "0" follow the insert layer: turning layer 0 off does not hide a visible block edit', () => {
+    const mk = (name: string, len: number, zeroOff: boolean) => {
+      const d = createBlankDocument(name, 'mm');
+      d.layers = [...d.layers.map((l) => (l.name === '0' ? { ...l, visible: !zeroOff } : l)), { ...d.layers[0], name: 'FURN', visible: true }];
+      d.blocks.T = { name: 'T', basePoint: { x: 0, y: 0 }, entities: [line(d, 'x', 0, 0, len, 0)] };
+      d.entities = [ins(d, 't', 'T', 0, 0, 'FURN')];
+      return d;
+    };
+    const res = compareDrawings(mk('A', 10, false), mk('B', 20, true), 1e-6, { skipHiddenLayers: true });
+    expect(res.unchanged).toHaveLength(0);
+    expect(res.onlyInB).toHaveLength(1);
+  });
+
+  it('the overlay draws B blocks without the parts on ignored layers', () => {
+    const mk = (name: string, hidden: boolean) => {
+      const d = createBlankDocument(name, 'mm');
+      d.layers = [...d.layers, { ...d.layers[0], name: 'GUIDE', visible: !hidden }];
+      d.blocks.B = { name: 'B', basePoint: { x: 0, y: 0 }, entities: [line(d, 'v', 0, 0, 10, 0), line(d, 'g', 0, 0, 120, 0, 'GUIDE')] };
+      return d;
+    };
+    const a = mk('A', true);
+    const b = mk('B', false);
+    b.entities = [ins(b, 'new', 'B', 0, 0)];
+    const res = compareDrawings(a, b, 1e-6, { skipHiddenLayers: true });
+    expect(res.comparedBlocks).toBe(b.blocks);
+    const guide = res.shownBlocks!.B.entities.find((c) => c.id === 'g')!;
+    expect(guide.visible).toBe(false);
+    expect(res.shownBlocks!.B.entities).toHaveLength(2); // hidden, not removed: dynamic visibility indices stay valid
+    expect(compareDrawings(a, b).shownBlocks).toBeUndefined();
+  });
+
+  it('copy never stacks an exact duplicate when the revision only differed in layer colour', () => {
+    const target = createBlankDocument('t', 'mm');
+    const source = createBlankDocument('s', 'mm');
+    target.layers = [...target.layers, { ...target.layers[0], name: 'WALL', color: '#ff0000' }];
+    source.layers = [...source.layers, { ...source.layers[0], name: 'WALL', color: '#00ff00' }];
+    target.entities = [line(target, 'w', 0, 0, 100, 0, 'WALL')];
+    const copy = line(source, 'w', 0, 0, 100, 0, 'WALL');
+    source.entities = [copy];
+    expect(compareDrawings(target, source).onlyInB).toHaveLength(1);
+    const res = importCompareEntitiesSafe(target, source, [copy]);
+    expect(res.imported).toBe(0);
+    expect(res.skippedDuplicates).toBe(1);
+  });
+
+  it('spacing dimensions never moves a dimension on a locked layer', () => {
+    const d = createBlankDocument('dims', 'mm');
+    d.layers = [...d.layers, { ...d.layers[0], name: 'LOCKED', locked: true }];
+    const dim = (id: string, layer: string) => ({ ...makeBaseProps(d), id, layer, type: 'dimension', dimType: 'linear', p1: { x: 0, y: 0 }, p2: { x: 20, y: 0 }, textPos: { x: 10, y: 8 } }) as CadEntity;
+    d.entities = [dim('free', '0'), dim('fixed', 'LOCKED')];
+    const res = applyPreflightFix(d, 'spaceDims');
+    const fixed = res.doc.entities.find((e) => e.id === 'fixed') as Dim;
+    const free = res.doc.entities.find((e) => e.id === 'free') as Dim;
+    expect(fixed.textPos).toEqual({ x: 10, y: 8 });
+    expect(free.textPos).not.toEqual({ x: 10, y: 8 });
+    expect(res.changed).toBe(1);
+  });
+
+  it('a shown trace comment is exported even when its CAD layer was turned off', () => {
+    const a = revA();
+    a.layers = [...a.layers, { ...a.layers[0], name: 'NOTES', visible: false }];
+    const mark = { ...line(a, 'mk', -777, -777, -555, -555, 'NOTES') };
+    a.traces = [{ id: 'tr', name: 'Review', author: 'x', createdAt: '', visible: true, entities: [mark] }];
+    const html = exportShareableRedlineHtml(a, a.name);
+    expect(html).toMatch(/-777|777/);
+    a.traces = [{ ...a.traces[0], visible: false }];
+    expect(exportShareableRedlineHtml(a, a.name)).not.toMatch(/777/);
+  });
+
+  it('markups with no drawing id but another drawing name get the generic question', () => {
+    const a = revA();
+    const res = importRedlinesToTrace(a, JSON.stringify({ format: 'Desk2D-Redlines', version: 1, drawingName: 'Other plan', author: 'K', notes: [{ x: 0, y: 0, text: 'ok' }], strokes: [] }));
+    expect(res.drawingMismatch).toBe(true);
+    expect(res.sameIdOtherName).toBeUndefined();
+    expect(res.sameNameOtherId).toBeUndefined();
+  });
+});

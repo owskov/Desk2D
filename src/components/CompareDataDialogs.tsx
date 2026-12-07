@@ -700,8 +700,14 @@ export const PreflightDialog: React.FC<CompareDataDialogProps> = ({ doc, onClose
               <button
                 type="button"
                 className="btn-primary"
+                disabled={audit.repairs.length + audit.deletions.length === 0}
                 onClick={() => {
                   const res = applyPreflightFix(doc, 'audit', audit);
+                  if (res.changed === 0) {
+                    onLog(['AUDIT: Nothing repaired — the remaining objects are on locked layers. Unlock the layer and check again.']);
+                    setConfirmAudit(false);
+                    return;
+                  }
                   onCommitDoc(() => res.doc, true);
                   onLog([`AUDIT: ${res.log} (Ctrl+Z to undo)`]);
                   setConfirmAudit(false);

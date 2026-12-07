@@ -54,14 +54,24 @@ function jsonForScript(value: unknown): string {
   return JSON.stringify(value).replace(/</g, '\\u003c');
 }
 
+/** Layer for shown Trace comments on the review page: always on, so a comment drawn on a layer that was
+ * turned off later is still exported — the canvas keeps showing it too. */
+const REVIEW_MARKUP_LAYER = '__DESK2D_REVIEW_MARKUP__';
+
 /** The drawing plus visible Trace comment layers (in markup red) for the offline review page. */
 function docWithVisibleTraces(doc: CadDocument): CadDocument {
   const extra: CadEntity[] = [];
   for (const tr of doc.traces ?? []) {
     if (!tr.visible) continue;
-    for (const e of tr.entities) extra.push(e.color === 'BYLAYER' || e.color === 'BYBLOCK' ? { ...e, color: MARKUP_RED } : e);
+    for (const e of tr.entities) {
+      if (e.visible === false) continue;
+      extra.push({ ...e, layer: REVIEW_MARKUP_LAYER, ...(e.color === 'BYLAYER' || e.color === 'BYBLOCK' ? { color: MARKUP_RED } : {}) });
+    }
   }
-  return extra.length > 0 ? { ...doc, entities: [...doc.entities, ...extra] } : doc;
+  if (extra.length === 0) return doc;
+  const base = doc.layers.find((l) => l.name === '0') ?? doc.layers[0];
+  const markupLayer = { ...base, name: REVIEW_MARKUP_LAYER, color: MARKUP_RED, visible: true, frozen: false, locked: false, printable: true };
+  return { ...doc, layers: [...doc.layers, markupLayer], entities: [...doc.entities, ...extra] };
 }
 
 /**
@@ -353,8 +363,10 @@ export function importRedlinesToTrace(
   // re-imported (new internal id) or just another drawing with that name — the dialog says which case it is.
   // Same id but another name (a Save As revision keeps the id) is confirmed as well.
   const idDiffers = Boolean(fileDrawingId) && fileDrawingId !== myId;
-  const sameIdOtherName = !idDiffers && Boolean(fileDrawingName) && fileDrawingName !== doc.name;
-  const drawingMismatch = idDiffers || sameIdOtherName;
+  const sameIdOtherName = Boolean(fileDrawingId) && !idDiffers && Boolean(fileDrawingName) && fileDrawingName !== doc.name;
+  // No id at all (old or hand-made file) but another drawing name: the generic "made for another drawing" question.
+  const noIdOtherName = !fileDrawingId && Boolean(fileDrawingName) && fileDrawingName !== doc.name;
+  const drawingMismatch = idDiffers || sameIdOtherName || noIdOtherName;
   const sameNameOtherId = idDiffers && Boolean(fileDrawingName) && fileDrawingName === doc.name;
 
   return {

@@ -21,6 +21,8 @@ export interface DwgCompareResult {
    */
   comparedBlocks?: Record<string, BlockDefinition>;
   comparedLayers?: Layer[];
+  /** With "ignore hidden layers": B's blocks with the ignored parts hidden — what the overlay draws (set only then). */
+  shownBlocks?: Record<string, BlockDefinition>;
   /** World box of every changed object by id, so a filtered view can rebuild its revision clouds. */
   changeBoxes?: Record<string, ChangeBox>;
   /** Display direction chosen by the user: drawing A is the NEWER revision (A-only = added, green). */
@@ -58,7 +60,7 @@ function compareSignature(ent: CadEntity, doc: CadDocument, offLayers?: Readonly
     // A block is compared by what it shows: its children with their effective (layer) colour, minus
     // children on layers that are off when "ignore hidden layers" is on.
     const children = resolveDynamicInsertEntities(ent, doc, { applyLayerVisibility: false })
-      .filter((c) => !offLayers || !offLayers.has(String(c.layer).toLowerCase()))
+      .filter((c) => !offLayers || (c.visible !== false && !offLayers.has(String(c.layer).toLowerCase())))
       .map((c) => ({ ...c, __resolvedColor: colorOf(c) }));
     return { ...ent, __resolvedColor: colorOf(ent), __resolvedChildren: children };
   }
@@ -124,13 +126,16 @@ export function compareDrawings(docA: CadDocument, docB: CadDocument, tol = 1e-6
   const entsA = opts.skipHiddenLayers ? docA.entities.filter((e) => shown(e, docA) || (skippedHidden++, false)) : docA.entities;
   const entsB = opts.skipHiddenLayers ? docB.entities.filter((e) => shown(e, docB) || (skippedHidden++, false)) : docB.entities;
   const offOrNone = opts.skipHiddenLayers ? offLayers : undefined;
-  // Block definitions without their children on off layers: a nested block placed on an off layer then
-  // drops out together with its content (it is not shown either). Used only for comparing and boxes.
+  // Block definitions with their children on off layers hidden: a nested block placed on an off layer then
+  // drops out together with its content. Children on layer "0" inherit the layer of the insert around them,
+  // so they stay (the resolved child carries that layer and is checked then). Hidden, not removed, so
+  // visibility-state indices of dynamic blocks still point at the same children.
   const withoutOffInBlocks = (d: CadDocument): CadDocument => {
     if (!offOrNone || offOrNone.size === 0) return d;
     const blocks: Record<string, BlockDefinition> = {};
+    const off = (c: CadEntity) => c.layer !== '0' && offOrNone.has(String(c.layer).toLowerCase());
     for (const [name, def] of Object.entries(d.blocks)) {
-      blocks[name] = { ...def, entities: def.entities.filter((c) => !offOrNone.has(String(c.layer).toLowerCase())) };
+      blocks[name] = def.entities.some(off) ? { ...def, entities: def.entities.map((c) => (off(c) ? { ...c, visible: false } : c)) } : def;
     }
     return { ...d, blocks };
   };
@@ -156,7 +161,7 @@ export function compareDrawings(docA: CadDocument, docB: CadDocument, tol = 1e-6
   // A block's box covers only what is shown: children on ignored (off) layers do not widen clouds or zoom.
   const shownBBox = (e: CadEntity, d: CadDocument) => {
     if (e.type !== 'insert' || !offOrNone) return entityBBox(e, d);
-    const kids = resolveDynamicInsertEntities(e, d, { applyLayerVisibility: false }).filter((c) => !offOrNone.has(String(c.layer).toLowerCase()));
+    const kids = resolveDynamicInsertEntities(e, d, { applyLayerVisibility: false }).filter((c) => c.visible !== false && !offOrNone.has(String(c.layer).toLowerCase()));
     if (kids.length === 0) return entityBBox(e, d);
     const bb = { minX: Infinity, minY: Infinity, maxX: -Infinity, maxY: -Infinity };
     for (const c of kids) { const k = entityBBox(c, d); bb.minX = Math.min(bb.minX, k.minX); bb.minY = Math.min(bb.minY, k.minY); bb.maxX = Math.max(bb.maxX, k.maxX); bb.maxY = Math.max(bb.maxY, k.maxY); }
@@ -180,6 +185,7 @@ export function compareDrawings(docA: CadDocument, docB: CadDocument, tol = 1e-6
     ...(moved ? { moved } : {}),
     ...(opts.skipHiddenLayers ? { skippedHidden } : {}),
     comparedBlocks: docB.blocks,
+    ...(cmpB !== docB ? { shownBlocks: cmpB.blocks } : {}),
     comparedLayers: docB.layers,
     changeBoxes,
   };

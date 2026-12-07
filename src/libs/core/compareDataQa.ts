@@ -302,7 +302,7 @@ export function runPreExportCheck(doc: CadDocument): PreflightCategory[] {
   const zIds = findZDriftEntityIds(doc);
   const leakPts = diagnoseHatchBoundaryLeaks(doc, 1e-3);
   const leakIds = entitiesTouchingPoints(doc, leakPts, 1e-3);
-  const dimRes = resolveDimensionCollisions(doc);
+  const dimRes = resolveDimensionCollisions(doc, undefined, (d) => isEntityLocked(d, doc));
   const dimIds: string[] = [];
   if (dimRes.adjustedCount > 0) {
     const before = new Map(doc.entities.map((e) => [e.id, e]));
@@ -441,7 +441,8 @@ export function applyPreflightFix(doc: CadDocument, fix: PreflightFix, plan?: Au
       };
     }
     case 'spaceDims': {
-      const res = resolveDimensionCollisions(doc);
+      // Dimensions on locked layers stay where they are; only unlocked ones are moved around them.
+      const res = resolveDimensionCollisions(doc, undefined, (d) => isEntityLocked(d, doc));
       return { doc: res.doc, changed: res.adjustedCount, log: `Moved ${res.adjustedCount} overlapping dimension text(s) apart.` };
     }
     case 'deleteStackedCopies': {
@@ -744,7 +745,10 @@ export function importCompareEntitiesSafe(target: CadDocument, source: CadDocume
   const accepted: CadEntity[] = [];
   for (const e of entities) {
     if (isEmptyGeometry(e)) { skippedEmpty++; continue; }
-    const dup = target.entities.some((t) => entitiesEquivalent(e, source, t, target)) || accepted.some((t) => entitiesEquivalent(e, source, t, source));
+    // A copy lands on this drawing's layer of the same name and takes ITS colour (BYLAYER): check for an
+    // exact copy as it will look here, so a revision that only differed in layer colour never stacks a duplicate.
+    const lands = e.type !== 'insert' && target.layers.some((l) => l.name === e.layer) ? target : source;
+    const dup = target.entities.some((t) => entitiesEquivalent(e, lands, t, target)) || accepted.some((t) => entitiesEquivalent(e, source, t, source));
     if (dup) { skippedDuplicates++; continue; }
     accepted.push(e);
   }
