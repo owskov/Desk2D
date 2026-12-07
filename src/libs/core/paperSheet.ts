@@ -125,6 +125,8 @@ export function snapPaperPoint(
   return { point: { x: Math.round(raw.x), y: Math.round(raw.y) }, kind: 'grid' };
 }
 
+/** A rectangle on the sheet in mm (from the bottom-left corner). */
+export type PaperRect = { x: number; y: number; width: number; height: number };
 /** Clamp an arbitrary two-corner rectangle onto the sheet; returns null when it is too small (< 5 mm). */
 export function normalizePaperRect(
   a: Point2D,
@@ -228,7 +230,10 @@ export function isPristineDefaultLayout(layout: LayoutConfig): boolean {
     layout.showTitleBlock !== false &&
     (!layout.drawingNumber || /^DWG-\d{3}$/.test(layout.drawingNumber)) &&
     (!layout.revision || layout.revision === 'A') &&
-    (!layout.author || layout.author === 'Desk2D User')
+    (!layout.author || layout.author === 'Desk2D User') &&
+    !layout.plotStyleName &&
+    // Desk2D's own defaults: "Layout 1" colour, "Layout 2" black & white.
+    (layout.id === 'layout-2' ? layout.monochrome !== false : layout.id === 'layout-1' ? !layout.monochrome : true)
   );
 }
 
@@ -290,17 +295,29 @@ export function setLayerHiddenInViewport(vp: PaperViewport, layerName: string, h
 }
 
 /**
- * Auto-arrange: tile the UNLOCKED viewports over the drawing area (locked ones stay put) and move/scale
- * each viewport's clip polygon together with its frame.
+ * Auto-arrange: tile the UNLOCKED viewports over the drawing area without covering locked ones (which
+ * stay put) and move/scale each viewport's clip polygon together with its frame.
  */
-export function arrangeViewports(layout: LayoutConfig, gapMm = 6): PaperViewport[] {
+export function arrangeViewports(layout: LayoutConfig, gapMm = 6): PaperViewport[] | null {
   const all = layout.viewports ?? [];
+  const locked = all.filter((v) => v.locked);
   const free = all.filter((v) => !v.locked);
-  const rects = autoTileViewportRects(layout, free.length, gapMm);
+  const overlaps = (a: PaperRect, b: PaperRect) => a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height;
+  // Try grids with more and more cells until every unlocked viewport gets a cell that is clear of all
+  // locked frames. Locked viewports never move and are never covered; null = no room (caller explains).
+  let rects: PaperRect[] | null = null;
+  for (let cells = free.length; cells <= Math.max(free.length, 1) + locked.length * 4 + 4; cells++) {
+    const clear = autoTileViewportRects(layout, cells, gapMm).filter((r) => !locked.some((l) => overlaps(r, l)));
+    if (clear.length >= free.length) {
+      rects = clear.slice(0, free.length);
+      break;
+    }
+  }
+  if (!rects) return null;
   let k = 0;
   return all.map((v) => {
     if (v.locked) return v;
-    const r = rects[k++];
+    const r = rects![k++];
     if (!r) return v;
     const sx = v.width > 0 ? r.width / v.width : 1;
     const sy = v.height > 0 ? r.height / v.height : 1;

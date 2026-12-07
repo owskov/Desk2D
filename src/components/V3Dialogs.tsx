@@ -1338,7 +1338,7 @@ const StylesModal: React.FC<V3DialogsProps> = ({ initialTab, doc, onClose, onCom
               )}
             </p>
             <div style={{ display: 'flex', gap: 6, marginBottom: 8 }}>
-              <input type="text" style={{ flex: 1 }} value={lsName} onChange={(e) => setLsName(e.target.value)} placeholder="Layer state name..." />
+              <input type="text" style={{ flex: 1 }} value={lsName} onChange={(e) => setLsName(e.target.value)} placeholder={tr('Layer state name…', 'Navn på lagtilstand…')} />
               <button
                 type="button"
                 className="btn-primary"
@@ -1392,7 +1392,7 @@ const StylesModal: React.FC<V3DialogsProps> = ({ initialTab, doc, onClose, onCom
                 <label>Screening (%)<input type="number" min={0} max={100} step={5} value={stbScreen} onChange={(e) => setStbScreen(Math.max(0, Math.min(100, Number(e.target.value))))} /></label>
                 <label className="check-inline span-2">
                   <input type="checkbox" checked={stbGrayscale} onChange={(e) => setStbGrayscale(e.target.checked)} />
-                  Convert to Grayscale
+                  {tr('Convert to grayscale', 'Konvertér til gråtoner')}
                 </label>
                 <button
                   type="button"
@@ -1439,7 +1439,7 @@ const StylesModal: React.FC<V3DialogsProps> = ({ initialTab, doc, onClose, onCom
             )}
             <div className="span-2" style={{ display: 'flex', flexWrap: 'wrap', gap: 6, alignItems: 'center' }}>
               <label className="mini-btn" style={{ cursor: 'pointer', flex: '0 0 auto' }}>
-                Import .CTB / .STB
+                {tr('Import .CTB / .STB', 'Importér .CTB / .STB')}
                 <input
                   type="file"
                   accept=".ctb,.stb"
@@ -1497,7 +1497,7 @@ const StylesModal: React.FC<V3DialogsProps> = ({ initialTab, doc, onClose, onCom
                   onLog(['PLOTSTYLE: Exported standard .ctb binary plot style table.']);
                 }}
               >
-                Export .CTB
+                {tr('Export .CTB', 'Eksportér .CTB')}
               </button>
               <button
                 type="button"
@@ -1509,7 +1509,7 @@ const StylesModal: React.FC<V3DialogsProps> = ({ initialTab, doc, onClose, onCom
                   onLog(['PLOTSTYLE: Exported standard .stb named plot style table.']);
                 }}
               >
-                Export .STB
+                {tr('Export .STB', 'Eksportér .STB')}
               </button>
               <span role="radiogroup" aria-label={tr('Pen table type', 'Type pennetabel')} style={{ display: 'inline-flex', alignItems: 'center', gap: 4, flex: '0 0 auto' }}>
                 <span style={{ fontSize: 11, color: 'var(--text-dim)' }}>{tr('Pen table type:', 'Type pennetabel:')}</span>
@@ -1581,7 +1581,7 @@ const StylesModal: React.FC<V3DialogsProps> = ({ initialTab, doc, onClose, onCom
         )}
       </div>
       <div className="modal-footer">
-        <button type="button" className="btn-primary" onClick={onClose}>Close</button>
+        <button type="button" className="btn-primary" onClick={onClose}>{tr('Close', 'Luk')}</button>
       </div>
     </>
   );

@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 
 /** Normalise "#F00", "f00", "#ff0000" → "#ff0000"; returns null when not a hex colour. */
 export function normalizeHexColor(raw: string): string | null {
@@ -19,7 +19,10 @@ export const ColorHexInput: React.FC<{
   swatches?: Array<{ name: string; color: string }>;
 }> = ({ value, onChange, label, swatches }) => {
   const [draft, setDraft] = useState(value);
-  useEffect(() => setDraft(value), [value]);
+  const focusedRef = useRef(false);
+  useEffect(() => {
+    if (!focusedRef.current) setDraft(value);
+  }, [value]);
   const valid = normalizeHexColor(draft) !== null;
   return (
     <span style={{ display: 'flex', alignItems: 'center', gap: 4, flexWrap: 'wrap' }}>
@@ -36,13 +39,25 @@ export const ColorHexInput: React.FC<{
         value={draft}
         spellCheck={false}
         maxLength={7}
+        onFocus={() => {
+          focusedRef.current = true;
+        }}
         style={{ width: 80, flex: '0 0 80px', fontFamily: 'monospace', ...(valid ? {} : { borderColor: 'var(--red, #ef4444)' }) }}
         onChange={(e) => {
           setDraft(e.target.value);
-          const hex = normalizeHexColor(e.target.value);
-          if (hex) onChange(hex);
+          // Commit full 6-digit colours while typing; 3-digit shorthand only on blur/Enter (so typing
+          // "#123456" is never cut short at "#123").
+          if (/^#?[0-9a-f]{6}$/i.test(e.target.value.trim())) onChange(normalizeHexColor(e.target.value)!);
         }}
-        onBlur={() => setDraft(value)}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter') (e.currentTarget as HTMLInputElement).blur();
+        }}
+        onBlur={() => {
+          focusedRef.current = false;
+          const hex = normalizeHexColor(draft);
+          if (hex && hex !== value) onChange(hex);
+          setDraft(hex ?? value);
+        }}
       />
       {swatches && swatches.length > 0 && (
         <select

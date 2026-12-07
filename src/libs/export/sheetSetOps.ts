@@ -116,8 +116,11 @@ export function refreshSheetSetDocument(
   const wantedNow = new Set(defaultPublishLayouts(doc.layouts).map((l) => l.id));
   let lastIdx = -1;
   const updated: SheetSetEntry[] = [];
+  // The live drawing's entries are the ones whose document IS this drawing (same id), so another file
+  // with the same name (e.g. Plan.f2d from another folder) is never replaced by the open drawing.
+  const isLive = (s: SheetSetEntry) => s.fileName === fileName && s.doc.id === doc.id;
   for (const s of project.sheets) {
-    if (s.fileName !== fileName) {
+    if (!isLive(s)) {
       updated.push(s);
       continue;
     }
@@ -135,13 +138,13 @@ export function refreshSheetSetDocument(
     });
     lastIdx = updated.length - 1;
   }
-  const had = new Set(project.sheets.filter((s) => s.fileName === fileName).map((s) => s.layoutId));
+  const had = new Set(project.sheets.filter(isLive).map((s) => s.layoutId));
   const wasWanted = new Set(previousDoc ? defaultPublishLayouts(previousDoc.layouts).map((l) => l.id) : []);
   const wasPresent = new Set(previousDoc ? previousDoc.layouts.map((l) => l.id) : []);
   const fresh = defaultPublishLayouts(doc.layouts).filter(
     (l) => !had.has(l.id) && (!previousDoc || !wasPresent.has(l.id) || !wasWanted.has(l.id)),
   );
-  if (fresh.length > 0 && (lastIdx >= 0 || project.sheets.some((s) => s.fileName === fileName) || !previousDoc)) {
+  if (fresh.length > 0 && (lastIdx >= 0 || project.sheets.some(isLive) || !previousDoc)) {
     const added: SheetSetEntry[] = fresh.map((lay) => ({
       id: createId(),
       sheetNumber: '',
@@ -245,7 +248,7 @@ export function generateSheetSetTocTable(
     rowHeights: Array.from({ length: cells.length }, () => th * 2.5),
     cells,
     textHeight: th,
-    title: `${project.name} — SHEET INDEX (${project.projectNumber})`,
+    title: `${project.name} — SHEET INDEX${project.projectNumber ? ` (${project.projectNumber})` : ''}`,
   };
 }
 

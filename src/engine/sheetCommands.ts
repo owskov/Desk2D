@@ -312,7 +312,7 @@ export function tryHandleSheetCommandPoint(
         step: 0,
         points: [],
         basePoint: null,
-        numbers: [scale, nextPlaced],
+        numbers: [scale, nextPlaced, state.numbers?.[2] ?? 0],
         prompt: mviewPrompt(layout, 0, scale, nextPlaced),
       },
       docPatch: (d) => ({
@@ -377,7 +377,8 @@ export function tryHandleSheetCommandInput(
     if (!trimmed || upper === 'DONE') {
       const back = sheetCommandCancelResult(state);
       if (back) return { nextState: null, docPatch: back.docPatch, logs: [back.log] };
-      return { nextState: null, logs: [`MVIEW: Done (${placed} viewport${placed === 1 ? '' : 's'} placed on "${layout.name}").`] };
+      const arrangedNote = (state.numbers?.[2] ?? 0) > 0 ? ', viewports arranged' : '';
+      return { nextState: null, logs: [`MVIEW: Done (${placed} viewport${placed === 1 ? '' : 's'} placed${arrangedNote} on "${layout.name}").`] };
     }
     if (upper === 'DIALOG') {
       return { nextState: null, openDialog: 'layouts', dialogTab: 'sheets', logs: ['MVIEW: Opened Sheets & Viewports.'] };
@@ -389,9 +390,15 @@ export function tryHandleSheetCommandInput(
       if (all.length === 0) return { nextState: state, logs: ['MVIEW: No viewports to arrange yet — click two corners on the sheet first.'] };
       if (free.length === 0) return { nextState: state, logs: ['MVIEW: All viewports are locked — unlock one in Sheets › Viewports to arrange it.'] };
       const arranged = arrangeViewports(layout);
+      if (!arranged) {
+        return {
+          nextState: state,
+          logs: [`MVIEW: No room to arrange around the ${lockedCount} locked viewport(s) — unlock them in Sheets › Viewports or move them first.`],
+        };
+      }
       return {
         // Arranging counts as a result: Esc/Enter now keeps the sheet visible (§7.3)
-        nextState: { ...state, numbers: [state.numbers?.[0] ?? 0, Math.max(placed, 1)], pendingText: undefined },
+        nextState: { ...state, numbers: [state.numbers?.[0] ?? 0, placed, 1], pendingText: undefined },
         docPatch: (d) => ({ ...d, layouts: d.layouts.map((l) => (l.id === layout.id ? { ...l, viewports: arranged } : l)) }),
         pushUndo: true,
         logs: [
@@ -403,7 +410,7 @@ export function tryHandleSheetCommandInput(
     if (upper === 'FIT' || (Number.isFinite(scaleRaw) && scaleRaw > 0 && !trimmed.includes(','))) {
       const scale = upper === 'FIT' ? 0 : scaleRaw;
       return {
-        nextState: { ...state, numbers: [scale, placed], prompt: mviewPrompt(layout, state.step, scale, placed) },
+        nextState: { ...state, numbers: [scale, placed, state.numbers?.[2] ?? 0], prompt: mviewPrompt(layout, state.step, scale, placed) },
         logs: [`MVIEW: New viewports will use scale ${scaleLabel(scale)}.`],
       };
     }
@@ -432,7 +439,18 @@ export function tryHandleSheetCommandInput(
     const vpIndex = viewports.findIndex((v) => v.id === vpId);
     const vp = viewports[vpIndex];
     if (!vpId || !vp) return { nextState: null, logs: ['VPLAYER: The viewport no longer exists.'] };
-    const [layerRawIn, colorRaw, visRaw] = trimmed.split(',').map((s) => s.trim());
+    const parts = trimmed.split(',').map((s) => s.trim());
+    const layerRawIn = parts[0];
+    let colorRaw = parts[1] ?? '';
+    let visRaw = parts[2] ?? '';
+    // "LAYER,hide" / "LAYER,show" / "LAYER,reset" (one comma) mean visibility, not a colour.
+    if (!visRaw && /^(HIDE|OFF|SHOW|ON|RESET)$/i.test(colorRaw)) {
+      visRaw = colorRaw;
+      colorRaw = '';
+    }
+    if (colorRaw && !/^#(?:[0-9a-f]{3}|[0-9a-f]{6})$/i.test(colorRaw)) {
+      return { nextState: state, logs: [`VPLAYER: "${colorRaw}" is not a colour — use a hex colour like #ef4444 (e.g. WALLS,#ef4444), or HIDE / SHOW / RESET.`] };
+    }
     const layer = doc.layers.find((l) => l.name.toLowerCase() === (layerRawIn ?? '').toLowerCase());
     if (!layer) {
       return {

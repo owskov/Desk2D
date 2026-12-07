@@ -369,7 +369,7 @@ export default {
         await clickCmd('View', 'LAYERSTATE');
         const header = (await page.locator('.modal-card .modal-header').innerText()).trim();
         assert(/Layer States/.test(header), `Layer States button opened "${header}"`);
-        await page.locator('.modal-card input[placeholder="Layer state name..."]').fill('All on');
+        await page.locator('.modal-card input[placeholder^="Layer state name"]').fill('All on');
         await page.locator('.modal-card button', { hasText: /\+ Save snapshot/ }).click();
         await closeModal();
         await submitCli(page, '-LAYER');

@@ -85,7 +85,7 @@ import {
   LassoMode,
   QuickMeasureOverlay,
 } from './advancedDraw';
-import { computePaperSheetTransform } from '@core/paperSheet';
+import { computePaperSheetTransform, resolveSheetTitle } from '@core/paperSheet';
 
 export interface SelectionBoxState {
   startWorld: Point2D;
@@ -2927,7 +2927,7 @@ function renderPaperSpaceLayout(
 
     const titleCellW = Math.max(24, c1 - (sx + margin));
     const titleMaxW = Math.max(16, titleCellW - 14);
-    const titleStr = layout.title || doc.name;
+    const titleStr = resolveSheetTitle(layout, doc.name);
     ctx.save();
     ctx.beginPath();
     ctx.rect(sx + margin + 1, tbY + 1, Math.max(4, titleCellW - 2), Math.max(4, tbH - 2));

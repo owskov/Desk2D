@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import type { AppLanguage, CadDocument } from '@core/index';
 import { defaultPublishLayouts, drawingBaseName, resolveSheetTitle } from '@core/paperSheet';
 import {
@@ -82,6 +82,13 @@ export const PackageExportDialog: React.FC<PackageExportDialogProps> = ({ doc, i
   const hasPlotStyles = (doc.ctbTable?.length ?? 0) > 0 || (doc.stbTable?.length ?? 0) > 0;
   const base = sanitizeBase(baseName);
 
+  // Every written file can be downloaded again from the result card (e.g. if the browser blocked file 2).
+  const savedBlobs = useRef(new Map<string, Blob>());
+  const save = (blob: Blob, name: string) => {
+    savedBlobs.current.set(name, blob);
+    onDownloadBlob(blob, name);
+  };
+
   const run = async () => {
     setError(null);
     try {
@@ -95,7 +102,7 @@ export const PackageExportDialog: React.FC<PackageExportDialogProps> = ({ doc, i
         }
         const pkg = createETransmitPackageWithListing(namedDoc, { includePlotStyles, extraFiles });
         const zipName = `${base}_eTransmit.zip`;
-        onDownloadBlob(new Blob([pkg.zip as unknown as BlobPart], { type: 'application/zip' }), zipName);
+        save(new Blob([pkg.zip as unknown as BlobPart], { type: 'application/zip' }), zipName);
         setResult({
           mode,
           rows: [{ name: zipName, detail: formatBytes(pkg.zip.length) }, ...pkg.files.map((f) => ({ name: `  ${f.name}`, detail: formatBytes(f.bytes) }))],
@@ -106,7 +113,7 @@ export const PackageExportDialog: React.FC<PackageExportDialogProps> = ({ doc, i
         const namedDoc = { ...doc, name: base };
         const dwt = serializeTemplateDwt(namedDoc);
         const version = readDwgVersionMagic(dwt);
-        onDownloadBlob(new Blob([dwt as unknown as BlobPart], { type: 'application/octet-stream' }), `${base}.dwt`);
+        save(new Blob([dwt as unknown as BlobPart], { type: 'application/octet-stream' }), `${base}.dwt`);
         const rows: ResultRow[] = [
           {
             name: `${base}.dwt`,
@@ -115,13 +122,13 @@ export const PackageExportDialog: React.FC<PackageExportDialogProps> = ({ doc, i
                 ? ''
                 : isModernDwgVersion(version)
                   ? `, ${Object.keys(doc.blocks).length} ${t('blocks', 'blokke')}`
-                  : ` · ${t('blocks not included in this DWG version (they are in the .f2dt)', 'blokke er ikke med i denne DWG-version (de er i .f2dt)')}`
+                  : ` · ${includeF2dt ? t('blocks not included in this DWG version (they are in the .f2dt)', 'blokke er ikke med i denne DWG-version (de er i .f2dt)') : t('blocks not included in this DWG version (tick .f2dt to keep them)', 'blokke er ikke med i denne DWG-version (vælg .f2dt for at beholde dem)')}`
             }`,
           },
         ];
         if (includeF2dt) {
           const json = serializeTemplate(namedDoc, base);
-          onDownloadBlob(new Blob([json], { type: 'application/json' }), `${base}.f2dt`);
+          save(new Blob([json], { type: 'application/json' }), `${base}.f2dt`);
           rows.push({
             name: `${base}.f2dt`,
             detail: `${formatBytes(json.length)} · ${doc.layouts.length} ${t('sheets', 'ark')}, ${Object.keys(doc.blocks).length} ${t('blocks', 'blokke')}, ${(doc.ctbTable?.length ?? 0)} ${t('pen rules', 'penneregler')}, ${(doc.layerStates?.length ?? 0)} ${t('layer states', 'lagtilstande')}`,
@@ -138,7 +145,7 @@ export const PackageExportDialog: React.FC<PackageExportDialogProps> = ({ doc, i
         onLog([`TEMPLATE: Saved DWG template "${base}.dwt" (${version ?? 'DWG'})${includeF2dt ? ` + Desk2D template "${base}.f2dt"` : ''}.`]);
       } else if (mode === 'git') {
         const text = serializeProjectCanonical({ ...doc, name: base }, { deterministicTimestamp: true });
-        onDownloadBlob(new Blob([text], { type: 'application/json' }), `${base}.f2d`);
+        save(new Blob([text], { type: 'application/json' }), `${base}.f2d`);
         const hash = await sha256Short(text);
         setResult({
           mode,
@@ -153,11 +160,11 @@ export const PackageExportDialog: React.FC<PackageExportDialogProps> = ({ doc, i
         onLog([`SAVEGIT: Saved stable Git-friendly "${base}.f2d"${hash ? ` (fingerprint ${hash})` : ''}. Nothing was committed or pushed.`]);
       } else {
         const out = exportDwgExchange({ ...doc, name: base }, { includeDxf });
-        onDownloadBlob(new Blob([out.dwgBytes as unknown as BlobPart], { type: 'application/octet-stream' }), `${base}.dwg`);
+        save(new Blob([out.dwgBytes as unknown as BlobPart], { type: 'application/octet-stream' }), `${base}.dwg`);
         const rows: ResultRow[] = [{ name: `${base}.dwg`, detail: `${formatBytes(out.dwgBytes.length)} · ${describeDwgVersion(out.dwgVersion)}` }];
         if (out.dxfText) {
           const dxfName = `${base}_${out.dxfVersion}.dxf`;
-          onDownloadBlob(new Blob([out.dxfText], { type: 'application/dxf' }), dxfName);
+          save(new Blob([out.dxfText], { type: 'application/dxf' }), dxfName);
           rows.push({ name: dxfName, detail: `${formatBytes(out.dxfText.length)} · DXF ${out.dxfVersion} — AutoCAD 2000 ${t('and newer', 'og nyere')}` });
         }
         setResult({
@@ -275,6 +282,18 @@ export const PackageExportDialog: React.FC<PackageExportDialogProps> = ({ doc, i
               <div key={r.name} style={{ display: 'flex', justifyContent: 'space-between', gap: 8, whiteSpace: 'pre' }}>
                 <code>{r.name}</code>
                 <span style={{ color: 'var(--text-dim)', whiteSpace: 'normal', textAlign: 'right' }}>{r.detail}</span>
+                {savedBlobs.current.has(r.name) && (
+                  <button
+                    type="button"
+                    className="mini-btn"
+                    style={{ flex: '0 0 auto' }}
+                    title={t('Download this file again', 'Hent denne fil igen')}
+                    aria-label={`${t('Download again', 'Hent igen')}: ${r.name}`}
+                    onClick={() => onDownloadBlob(savedBlobs.current.get(r.name)!, r.name)}
+                  >
+                    ⤓
+                  </button>
+                )}
               </div>
             ))}
             {result.notes.map((n) => (

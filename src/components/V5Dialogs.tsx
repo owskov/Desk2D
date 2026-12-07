@@ -958,6 +958,18 @@ export const V5StudioDialog: React.FC<V5StudioDialogProps> = ({
               <button
                 type="button"
                 className="btn-secondary"
+                title={tss('Start over with only the current drawing', 'Start forfra med kun den aktuelle tegning')}
+                onClick={() => {
+                  SHEET_SET_DRAFTS.delete(doc.id);
+                  setSheetSet(createSheetSetProject(drawingBaseName(doc.name || 'Project Sheet Set'), [{ fileName: currentSheetFileRef.current, doc }]));
+                  setStatusMsg(tss('Started a new sheet set with the current drawing.', 'Startede et nyt tegningssæt med den aktuelle tegning.'));
+                }}
+              >
+                {tss('New set', 'Nyt sæt')}
+              </button>
+              <button
+                type="button"
+                className="btn-secondary"
                 disabled={!onStartPlaceSheetIndex && doc.activeSpace !== 'model'}
                 title={tss('Close this window and click where the sheet list table should go (switches to Model Space). Your sheet set is kept.', 'Luk vinduet og klik, hvor arklisten skal stå (skifter til Model). Dit tegningssæt bliver gemt.')}
                 onClick={() => {

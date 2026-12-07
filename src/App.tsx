@@ -6901,7 +6901,10 @@ export const App: React.FC = () => {
               commitDocChange((d) => ({ ...d, activeSpace: 'model' }), false);
             }
             setActiveCommand(createPlaceEntitiesState(label, entities, anchor, logTemplate));
-            appendLogs([`${label}: ${doc.activeSpace !== 'model' ? 'Switched to Model Space. ' : ''}Click on the canvas where it should go (live preview & OSNAP, Esc to cancel).`]);
+            const sheetName = doc.layouts.find((l) => l.id === doc.activeSpace)?.name;
+            appendLogs([
+              `${label}: ${sheetName ? `Switched to Model Space (click the "${sheetName}" tab to go back). ` : ''}Click on the canvas where it should go (live preview & OSNAP, Esc to cancel).`,
+            ]);
             return true;
           }}
           onApplyDoc={(updater, logMsg, nextSel) => {

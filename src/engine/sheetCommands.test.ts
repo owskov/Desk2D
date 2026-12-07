@@ -12,6 +12,7 @@ import {
   type PaperViewport,
 } from '@core/index';
 import {
+  arrangeViewports,
   autoTileViewportRects,
   defaultPublishLayouts,
   isLayerHiddenInViewport,
@@ -28,6 +29,7 @@ import {
   addDocumentToSheetSet,
   createETransmitPackageWithListing,
   createSheetSetProject,
+  generateSheetSetTocTable,
   readDwgVersionMagic,
   refreshSheetSetDocument,
   serializeTemplate,
@@ -228,6 +230,70 @@ describe('Council R1 — one hidden-layer state, click-to-pick, arrange & page-s
     const d2: CadDocument = { ...d1, layouts: [...d1.layouts, { ...d1.layouts[0], id: 'layout-3', name: 'Facade' }] };
     refreshSheetSetDocument(set, 'Anneks.f2d', d2, d1);
     expect(set.sheets.map((s) => s.layoutName)).toEqual([other.layouts[0].name, 'Plan', 'Facade']);
+  });
+});
+
+describe('Council R2 — locked frames, VPLAYER parsing, live-drawing match, index title, hex typing', () => {
+  it('Auto-arrange never covers a locked viewport (and says so when there is no room)', () => {
+    const layout = createBlankDocument('A', 'mm').layouts[0];
+    const locked = vp('L', { locked: true, x: 20, y: 40, width: 150, height: 120 });
+    const free = vp('F', { x: 250, y: 60, width: 40, height: 40 });
+    const out = arrangeViewports({ ...layout, viewports: [locked, free] })!;
+    expect(out[0]).toEqual(locked);
+    const f = out[1];
+    const overlap = f.x < locked.x + locked.width && locked.x < f.x + f.width && f.y < locked.y + locked.height && locked.y < f.y + f.height;
+    expect(overlap).toBe(false);
+    const area = paperDrawingArea(layout);
+    const full = vp('X', { locked: true, x: area.x, y: area.y, width: area.width, height: area.height });
+    expect(arrangeViewports({ ...layout, viewports: [full, free] })).toBeNull();
+  });
+
+  it('VPLAYER reads "LAYER,hide" as visibility and rejects a non-colour', () => {
+    let doc = docWithViewports(1);
+    const start = startCommand('VPLAYER', doc, new Set());
+    const hide = handleCommandInput(start.nextState!, 'WALLS,hide', doc, null, 1);
+    doc = apply(doc, hide);
+    expect(doc.layouts[0].viewports![0].frozenLayers).toEqual(['WALLS']);
+    expect(doc.layouts[0].viewports![0].layerOverrides?.WALLS?.color).toBeUndefined();
+    const bad = handleCommandInput(hide.nextState!, 'WALLS,#ff', doc, null, 1);
+    expect(bad.docPatch).toBeUndefined();
+    expect(bad.logs?.[0]).toMatch(/not a colour/);
+    const col = handleCommandInput(hide.nextState!, 'WALLS,#EF4444', doc, null, 1);
+    expect(apply(doc, col).layouts[0].viewports![0].layerOverrides?.WALLS?.color).toBe('#EF4444');
+  });
+
+  it('MVIEW Done after Auto-arrange does not claim a placed viewport', () => {
+    const doc = docWithViewports(2);
+    const start = startCommand('MVIEW', doc, new Set());
+    const arr = handleCommandInput(start.nextState!, 'ARRANGE', doc, null, 1);
+    const done = handleCommandInput(arr.nextState!, '', apply(doc, arr), null, 1);
+    expect(done.logs?.[0]).toMatch(/0 viewports placed, viewports arranged/);
+  });
+
+  it('re-sync only touches entries of the OPEN drawing, not another file with the same name', () => {
+    const live = createBlankDocument('Plan', 'mm');
+    const other = { ...createBlankDocument('Plan', 'mm') };
+    const set = createSheetSetProject('P', [{ fileName: 'Plan.f2d', doc: live }]);
+    addDocumentToSheetSet(set, 'Plan.f2d', other);
+    expect(set.sheets).toHaveLength(2);
+    const edited = { ...live, layouts: [{ ...live.layouts[0], name: 'Ground floor' }, live.layouts[1]] };
+    refreshSheetSetDocument(set, 'Plan.f2d', edited, live);
+    expect(set.sheets[0].doc).toBe(edited);
+    expect(set.sheets[1].doc).toBe(other);
+  });
+
+  it('index table title has no empty "()" without a project number', () => {
+    const d = createBlankDocument('Anneks', 'mm');
+    const set = createSheetSetProject('Anneks', [{ fileName: 'Anneks.f2d', doc: d }]);
+    const toc = generateSheetSetTocTable(d, set, { x: 0, y: 0 }) as unknown as { title: string };
+    expect(toc.title).toBe('Anneks — SHEET INDEX');
+  });
+
+  it('a black & white change on Layout 1 makes it an edited sheet', () => {
+    const d = createBlankDocument('Anneks', 'mm');
+    expect(isPristineDefaultLayout({ ...d.layouts[0], monochrome: true })).toBe(false);
+    expect(isPristineDefaultLayout({ ...d.layouts[1], monochrome: false })).toBe(false);
+    expect(isPristineDefaultLayout({ ...d.layouts[0], plotStyleName: 'mono.ctb' })).toBe(false);
   });
 });
 

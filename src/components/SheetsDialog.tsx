@@ -92,7 +92,7 @@ export const SheetsDialog: React.FC<SheetsDialogProps> = ({
     () => new Set(defaultPublishLayouts(publishDoc.layouts).map((l) => l.id)),
     // Recompute only when the sheet list itself changes.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [publishDoc.layouts.map((l) => `${l.id}:${l.name}:${l.viewports?.length ?? 0}`).join('|')],
+    [publishDoc.layouts.map((l) => `${l.id}:${isPristineDefaultLayout(l) ? 0 : 1}`).join('|')],
   );
   const [publishIds, setPublishIds] = useState<Set<string>>(defaultSelection);
   useEffect(() => setPublishIds(defaultSelection), [defaultSelection]);
@@ -179,7 +179,12 @@ export const SheetsDialog: React.FC<SheetsDialogProps> = ({
       onLog(['MVIEW: All viewports on this sheet are locked — unlock one to arrange it.']);
       return;
     }
-    updateLayout(activeLayout.id, (l) => ({ ...l, viewports: arrangeViewports(l) }));
+    const arranged = arrangeViewports(activeLayout);
+    if (!arranged) {
+      onLog(['MVIEW: No room to arrange around the locked viewports — unlock or move them first.']);
+      return;
+    }
+    updateLayout(activeLayout.id, (l) => ({ ...l, viewports: arrangeViewports(l) ?? l.viewports }));
     onLog([`MVIEW: Arranged ${free} viewport(s) to fill the drawing area of "${activeLayout.name}" (locked viewports stay in place).`]);
   };
 

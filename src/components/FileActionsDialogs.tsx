@@ -951,7 +951,7 @@ export const BatchExportDialog: React.FC<BatchExportDialogProps> = ({
                   </label>
                   <label className="check-row">
                     <input type="checkbox" checked={pdfA} onChange={(e) => setPdfA(e.target.checked)} />
-                    <span>{da ? 'PDF/A arkiv-metadata' : 'PDF/A Archival Metadata'}</span>
+                    <span>{da ? 'sRGB-farveprofil + dokumentinfo (ikke certificeret PDF/A)' : 'sRGB colour profile + document info (not certified PDF/A)'}</span>
                   </label>
                   <label className="check-row">
                     <input
