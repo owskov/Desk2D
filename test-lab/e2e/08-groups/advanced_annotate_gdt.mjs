@@ -1,11 +1,7 @@
 /**
- * Suite 08 L3 workflow for the preview group `advanced_annotate_gdt` (Tables, GD&T, Fields & Styles).
- *
- * Kept in its own module so parallel feature branches only touch one small `runner.test` block in
- * 08-cad-workflows-e2e.mjs. Helpers are passed in from Suite 08 (they are module-local there).
+ * Suite 08 group section (8.G) for the preview group `advanced_annotate_gdt` (Tables, GD&T, Fields & Styles).
+ * Test cases follow the group's internal review checklist; see 08-groups/README.md for the contract.
  */
-import { submitCli } from '../../harness/browser.mjs';
-import { assert } from '../../harness/runner.mjs';
 
 
 const activeCmd = (page) => page.evaluate(() => window.__DESK2D_TEST__.getStateSummary().activeCommand ?? null);
@@ -30,12 +26,8 @@ async function clickDone(page) {
   await page.locator('.cli-opt-chip', { hasText: /^Done$/i }).first().click();
 }
 
-/**
- * @param {object} h Suite 08 helpers: page, recordStep, startBlankViaRibbon, getActiveDoc, worldToPagePoint,
- *   clickRibbonTab, clickRibbonTool, waitRaf, inspectOpenModalForDeadEnd
- */
-export async function runAnnotateGroupWorkflow(h) {
-  const { page, recordStep, startBlankViaRibbon, getActiveDoc, worldToPagePoint, clickRibbonTab, clickRibbonTool, waitRaf, inspectOpenModalForDeadEnd } = h;
+async function runWorkflow(ctx, page) {
+  const { assert, submitCli, recordStep, startBlankViaRibbon, getActiveDoc, worldToPagePoint, clickRibbonTab, clickRibbonTool, waitRaf, inspectOpenModalForDeadEnd } = ctx;
   const clickWorld = async (x, y) => {
     const p = await worldToPagePoint(page, x, y);
     await page.mouse.click(p.x, p.y);
@@ -142,9 +134,23 @@ export async function runAnnotateGroupWorkflow(h) {
     await clickWorld(160, 0);
     await waitForNoCommand(page);
     assert((await countType('table')) === tablesBefore + 1, 'TABLE placement failed');
+
+    // Esc while the ghost is shown places nothing; one Undo removes a placed table.
+    await clickRibbonTool(page, /^Table$/i);
+    await page.waitForSelector('.modal-card', { timeout: 3000 });
+    await page.locator('.modal-card button.btn-primary', { hasText: /Place on Canvas/i }).click();
+    await waitForCommand(page, 'PLACEENTITIES');
+    await page.keyboard.press('Escape');
+    await waitForNoCommand(page);
+    assert((await countType('table')) === tablesBefore + 1, 'Esc during TABLE placement left an orphan table');
+    await page.keyboard.press('Control+Z');
+    await waitRaf(page);
+    assert((await countType('table')) === tablesBefore, 'One Undo did not remove the placed table');
+    await page.keyboard.press('Control+Y');
+    await waitRaf(page);
     clicks.field = 3;
     clicks.table = 3;
-    return 'Field and Table: button -> Place on Canvas -> click (3 clicks each)';
+    return 'Field and Table: button -> Place on Canvas -> click (3 clicks each); Esc leaves no orphan, one Undo reverts';
   });
 
   // D. Verb-first DIMSPACE (0 selection): pick both dims on the canvas, Done.
@@ -217,3 +223,18 @@ export async function runAnnotateGroupWorkflow(h) {
   await page.keyboard.press('Escape');
   return clicks;
 }
+
+export default {
+  id: 'advanced_annotate_gdt',
+  title: 'Number fields, canvas placement of GD&T/Field/Table (Esc + Undo), verb-first DIMSPACE/QDIM, DIMAUTOSPACE, Section Style pick',
+  commands: ['TABLE', 'TOLERANCE', 'FIELD', 'QDIM', 'DIMSPACE', 'DIMAUTOSPACE', 'SECTIONSTYLE'],
+  async run(ctx) {
+    const { page, context, guards } = await ctx.openWorkflowPage();
+    try {
+      await runWorkflow(ctx, page);
+      ctx.assert(guards.telemetry.pageErrors.length === 0 && guards.telemetry.consoleErrors.length === 0, 'Console/page errors');
+    } finally {
+      await context.close();
+    }
+  },
+};
