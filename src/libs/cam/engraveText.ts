@@ -784,7 +784,8 @@ function buildRegion(
     if (e.type === 'text' || e.type === 'mtext') replaceable.add(e.id);
     else if (e.type === 'polyline' && !(e as PolylineEntity).closed) {
       const v = (e as PolylineEntity).vertices;
-      if (v.length < 2) continue;
+      // Engraving strokes are straight pieces only: a bulge (arc) means a drawn slot/arc, never exploded text.
+      if (v.length < 2 || v.some((q) => Math.abs(q.bulge ?? 0) > 1e-9)) continue;
       const span = Math.hypot(v[0].x - v[v.length - 1].x, v[0].y - v[v.length - 1].y);
       let ext = 0;
       for (const q of v) ext = Math.max(ext, Math.hypot(q.x - v[0].x, q.y - v[0].y));

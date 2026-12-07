@@ -373,6 +373,29 @@ export function EngraveDialog(props: EngraveDialogProps): React.ReactElement {
     [],
   );
 
+  /** Why a row is left out of Save (null = it saves). */
+  const blockReason = (item: BatchItem<EngraveResult>): string | null => {
+      const st = item.result?.plan.status;
+      // Only the file reader's own warnings mean lost objects (never the placement warnings).
+      const lossy = item.source.kind === 'custom' ? null : lossyWarning(docCache.get(item.id)?.warnings ?? []);
+      if (lossy && item.result && !item.fields?.[LOSSY_OK_KEY]) return 'objects could not be read and would be missing — confirm in the details';
+      if (!st || item.result?.plan.fits) return null;
+      switch (st) {
+        case 'no-contour':
+          return 'no closed contour — place it manually';
+        case 'empty':
+          return 'no text';
+        case 'unsupported':
+          return 'characters the font cannot draw — edit the text';
+        case 'template-error':
+          return 'template error — fix the template or type the text';
+        case 'layer-conflict':
+          return `cut contour is on layer ${profile.layer} — pick another engraving layer`;
+        default:
+          return 'text does not fit — move or shorten it';
+      }
+    };
+
   const inputFor = (item: BatchItem<EngraveResult>, seq: number): EngraveFileInput => {
     const m = readManual(item);
     const data = item.source.kind === 'custom' ? (item.source.data as DrawingSourceData) : null;
@@ -771,6 +794,11 @@ export function EngraveDialog(props: EngraveDialogProps): React.ReactElement {
             {p.clearance === Infinity ? '—' : p.clearance < 0 ? 'overlaps an edge/hole' : `${(p.clearance * toMm).toFixed(1)} mm`} · layer <b>{profile.layer}</b> pen <b>{profile.aci}</b>
             {p.holeCount > 0 ? ` · ${p.holeCount} hole(s) avoided` : ''}
           </div>
+          {!isDrawing && blockReason(item) && (
+            <div className="bfs-err-text" data-testid="eng-blocked">
+              Not included in Save until fixed: {blockReason(item)}.
+            </div>
+          )}
           {isDrawing && props.drawingActive === false && (
             <div className="bfs-err-text" data-testid="eng-other-tab">
               Another drawing tab is active now — close the studio and switch back to “{item.fileName}” to change it in place.
@@ -854,27 +882,7 @@ export function EngraveDialog(props: EngraveDialogProps): React.ReactElement {
         </div>
       );
     },
-    saveBlocker: (item) => {
-      const st = item.result?.plan.status;
-      // Only the file reader's own warnings mean lost objects (never the placement warnings).
-      const lossy = item.source.kind === 'custom' ? null : lossyWarning(docCache.get(item.id)?.warnings ?? []);
-      if (lossy && item.result && !item.fields?.[LOSSY_OK_KEY]) return 'objects could not be read and would be missing — confirm in the details';
-      if (!st || item.result?.plan.fits) return null;
-      switch (st) {
-        case 'no-contour':
-          return 'no closed contour — place it manually';
-        case 'empty':
-          return 'no text';
-        case 'unsupported':
-          return 'characters the font cannot draw — edit the text';
-        case 'template-error':
-          return 'template error — fix the template or type the text';
-        case 'layer-conflict':
-          return `cut contour is on layer ${profile.layer} — pick another engraving layer`;
-        default:
-          return 'text does not fit — move or shorten it';
-      }
-    },
+    saveBlocker: blockReason,
     buildOutput: (item) => {
       const doc = docFor(item);
       const r = item.result;

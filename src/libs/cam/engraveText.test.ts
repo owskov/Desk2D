@@ -527,6 +527,30 @@ describe('engrave apply + DXF output', () => {
     expect(plan2.removeIds).not.toContain('r');
   });
 
+  it('keeps bulged slots and 5-point squares / 2:1 rectangles on the engraving layer (blocked, never removed)', () => {
+    const shapes: Array<[string, Array<{ x: number; y: number; bulge?: number }>]> = [
+      ['slot', [{ x: 60, y: 50, bulge: 1 }, { x: 80, y: 50, bulge: 1 }]],
+      ['sq', [{ x: 40, y: 70 }, { x: 60, y: 70 }, { x: 60, y: 50 }, { x: 40, y: 50 }, { x: 40, y: 70 }]],
+      ['r21', [{ x: 100, y: 40 }, { x: 140, y: 40 }, { x: 140, y: 60 }, { x: 100, y: 60 }, { x: 100, y: 40 }]],
+    ];
+    for (const [id, vertices] of shapes) {
+      const doc = plateDoc(rect(200, 100));
+      doc.entities.push({ ...base, layer: 'ENGRAVE', id, type: 'polyline', closed: false, vertices } as CadEntity);
+      const plan = planEngraving(doc, { fileName: 'A.dxf', index: 1 }, P());
+      expect(plan.removeIds, id).not.toContain(id);
+    }
+  });
+
+  it('replaces old TEXT on a frozen engraving layer instead of reviving it next to the new text', () => {
+    const doc = plateDoc(rect(120, 40));
+    doc.layers.push({ name: 'ENGRAVE', color: '#0000ff', linetype: 'CONTINUOUS', lineweight: 0.25, visible: false, frozen: true, locked: false, printable: true });
+    doc.entities.push({ ...base, layer: 'ENGRAVE', id: 'old', type: 'text', position: { x: 60, y: 20 }, text: 'OLD-PART', height: 5, rotation: 0, align: 'center' } as CadEntity);
+    const plan = planEngraving(doc, { fileName: 'A.dxf', index: 1 }, P());
+    expect(plan.removeIds).toContain('old');
+    const out = applyEngravePlan(doc, plan, P()).doc;
+    expect(out.entities.some((e) => e.id === 'old')).toBe(false);
+  });
+
   it('replaces exploded text but keeps a bend line next to it', () => {
     const prof = P({ output: 'polylines' });
     const doc = plateDoc(rect(200, 100));
