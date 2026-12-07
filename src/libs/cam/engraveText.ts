@@ -134,7 +134,7 @@ export const ENGRAVE_TEMPLATE_TOKENS: ReadonlyArray<{ token: string; help: strin
   { token: '{name}', help: 'File name with extension' },
   { token: '{name-without-ext}', help: 'Same as {base}' },
   { token: '{ext}', help: 'Extension without dot (DXF)' },
-  { token: '{n}', help: 'Sequence number; {n:3} pads to 001' },
+  { token: '{n}', help: 'Running number of the added files in the order they were added (the open drawing is 1); {n:3} pads to 001' },
   { token: '{date}', help: 'Date YYYY-MM-DD; {date:YYMMDD} custom' },
   { token: '{part:_:1}', help: 'Part 1 of the name split by "_" (-1 = last)' },
   { token: '{re:\\d+}', help: 'First regex match (or first capture group)' },
@@ -555,6 +555,8 @@ interface Region {
   removeIds: string[];
   /** The part's cut contour is on the engraving layer. */
   layerConflict: boolean;
+  /** Strokes on the engraving layer inside the part that look like engraving but are not proven text (kept). */
+  keptLookalikes: number;
 }
 
 const ENGRAVE_STYLE_PREFIX = 'ENGRAVE_';
@@ -795,6 +797,193 @@ function isSmoothStroke(v: readonly Point2D[]): boolean {
   return true;
 }
 
+// ── Proving exploded engraving: a set of polylines is old engraving when it is exactly a glyph of one of the
+// single-line fonts — every stroke of the glyph present at one common scale, rotation and origin. A lone line, a V,
+// a cross or a rectangle drawn as lines is never proven. Punctuation and one-stroke straight glyphs ("-", "1", "/")
+// only count next to a proven glyph on the same baseline at the same size (so "-2" tails go, a bend line stays).
+interface GlyphRef {
+  sig: number[];
+  strokes: Point2D[][];
+  j: number;
+  strong: boolean;
+}
+let glyphRefIndex: Map<number, GlyphRef[]> | null = null;
+
+function glyphRefs(n: number): GlyphRef[] {
+  if (!glyphRefIndex) {
+    glyphRefIndex = new Map();
+    for (const f of FONTS) {
+      for (const ch of Object.keys(getBuiltInStrokeFont(f).glyphs)) {
+        if (ch === ' ') continue;
+        const strokes = layoutStrokeTextSegments(ch, pt(0, 0), 1, 0, f, 1, 'left').filter((s) => s.length >= 2);
+        if (strokes.length === 0) continue;
+        // One stroke of ≤ 3 points ("-", "1", "V", "7", "L") could be any mark: such glyphs only count in a text line.
+        const oneSimple = strokes.length === 1 && strokes[0].length <= 3;
+        const strong = /[\p{L}\p{N}]/u.test(ch) && !oneSimple;
+        strokes.forEach((s, j) => {
+          const sig = strokeSignature(s);
+          if (!sig) return;
+          const list = glyphRefIndex!.get(s.length) ?? [];
+          list.push({ sig, strokes, j, strong });
+          glyphRefIndex!.set(s.length, list);
+        });
+      }
+    }
+  }
+  return glyphRefIndex.get(n) ?? [];
+}
+
+// Per document + engraving layer (the canvas ghost re-plans on every mouse move).
+const provenCache = new WeakMap<CadDocument, Map<string, Set<string>>>();
+
+function provenGlyphStrokes(cand: readonly PolylineEntity[]): Set<string> {
+  const out = new Set<string>();
+  if (cand.length === 0) return out;
+  // Sorted first/last vertex x for exact stroke lookup (either direction).
+  const byFirst = cand.map((e, i) => ({ x: e.vertices[0].x, i })).sort((a, b) => a.x - b.x);
+  const byLast = cand.map((e, i) => ({ x: e.vertices[e.vertices.length - 1].x, i })).sort((a, b) => a.x - b.x);
+  const lower = (arr: Array<{ x: number }>, x: number) => {
+    let lo = 0;
+    let hi = arr.length;
+    while (lo < hi) {
+      const mid = (lo + hi) >> 1;
+      if (arr[mid].x < x) lo = mid + 1;
+      else hi = mid;
+    }
+    return lo;
+  };
+  const same = (a: readonly Point2D[], b: readonly Point2D[], tol: number, rev: boolean) => {
+    if (a.length !== b.length) return false;
+    for (let k = 0; k < a.length; k++) {
+      const q = rev ? b[b.length - 1 - k] : b[k];
+      if (Math.abs(a[k].x - q.x) > tol || Math.abs(a[k].y - q.y) > tol) return false;
+    }
+    return true;
+  };
+  // `skip` = entities already used by this glyph (ROMANS draws some serifs twice: each copy is its own entity).
+  const find = (pts: Point2D[], tol: number, skip: readonly number[]): number => {
+    for (const [arr, rev] of [[byFirst, false], [byLast, true]] as const) {
+      for (let s = lower(arr, pts[0].x - tol); s < arr.length && arr[s].x <= pts[0].x + tol; s++) {
+        if (!skip.includes(arr[s].i) && same(pts, cand[arr[s].i].vertices, tol, rev)) return arr[s].i;
+      }
+    }
+    return -1;
+  };
+  interface Inst {
+    k: number;
+    rot: number;
+    ox: number;
+    oy: number;
+    ids: number[];
+  }
+  const strong: Inst[] = [];
+  const weak: Inst[] = [];
+  const seen = new Set<string>();
+  const taken = new Set<number>();
+  cand.forEach((e, i) => {
+    if (taken.has(i)) return;
+    const v = e.vertices;
+    const sig = strokeSignature(v);
+    if (!sig) return;
+    let cx = 0;
+    let cy = 0;
+    for (const q of v) {
+      cx += q.x;
+      cy += q.y;
+    }
+    cx /= v.length;
+    cy /= v.length;
+    for (const ref of glyphRefs(v.length)) {
+      if (!ref.sig.every((x, n) => Math.abs(x - sig[n]) < 2e-3)) continue;
+      const E = ref.strokes[ref.j];
+      let ex = 0;
+      let ey = 0;
+      for (const q of E) {
+        ex += q.x;
+        ey += q.y;
+      }
+      ex /= E.length;
+      ey /= E.length;
+      const le = Math.hypot(ex - E[0].x, ey - E[0].y);
+      const ls = Math.hypot(cx - v[0].x, cy - v[0].y);
+      if (le < 1e-12 || ls < 1e-12) continue;
+      const k = ls / le;
+      const rot = Math.atan2(cy - v[0].y, cx - v[0].x) - Math.atan2(ey - E[0].y, ex - E[0].x);
+      const c = Math.cos(rot);
+      const s = Math.sin(rot);
+      const ox = v[0].x - k * (E[0].x * c - E[0].y * s);
+      const oy = v[0].y - k * (E[0].x * s + E[0].y * c);
+      const tol = Math.max(1e-7, 2e-3 * k);
+      const ids: number[] = [];
+      let ok = true;
+      for (const st of ref.strokes) {
+        const w = st.map((q) => pt(ox + k * (q.x * c - q.y * s), oy + k * (q.x * s + q.y * c)));
+        const hit = find(w, tol, ids);
+        if (hit < 0) {
+          ok = false;
+          break;
+        }
+        ids.push(hit);
+      }
+      if (!ok) continue;
+      const inst = { k, rot, ox, oy, ids };
+      if (ref.strong) {
+        strong.push(inst);
+        for (const id of ids) taken.add(id);
+        break;
+      }
+      // A one-stroke reading is ambiguous ("-" vs "_" at other sizes): keep every reading, the baseline decides.
+      const key = `${ids.join(',')}@${k.toFixed(9)},${ox.toFixed(9)},${oy.toFixed(9)}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      weak.push(inst);
+    }
+  });
+  // Weak glyphs join a proven line of text: same size and angle, on its baseline, within a few characters.
+  const near = (w: Inst, s: Inst) => {
+    if (Math.abs(w.k - s.k) > 0.02 * s.k) return false;
+    let da = Math.abs(w.rot - s.rot) % (2 * Math.PI);
+    if (da > Math.PI) da = 2 * Math.PI - da;
+    if (da > (0.5 * Math.PI) / 180) return false;
+    const c = Math.cos(s.rot);
+    const sn = Math.sin(s.rot);
+    const dx = w.ox - s.ox;
+    const dy = w.oy - s.oy;
+    return Math.abs(-dx * sn + dy * c) <= 0.05 * s.k && Math.abs(dx * c + dy * sn) <= 3 * s.k;
+  };
+  const accepted = strong.slice();
+  let grew = true;
+  const used = new Set<Inst>();
+  while (grew) {
+    grew = false;
+    for (const w of weak) {
+      if (used.has(w) || !accepted.some((s) => near(w, s))) continue;
+      used.add(w);
+      accepted.push(w);
+      grew = true;
+    }
+  }
+  // A line made only of weak glyphs ("777", "74") counts when ≥ 2 different marks stand like characters.
+  const rest = weak.filter((w) => !used.has(w));
+  for (const w of rest) {
+    if (used.has(w)) continue;
+    const line = [w];
+    for (let n = 0; n < line.length; n++) {
+      for (const o of rest) {
+        if (used.has(o) || line.includes(o) || o.ids.some((i) => line.some((l) => l.ids.includes(i)))) continue;
+        if (near(o, line[n])) line.push(o);
+      }
+    }
+    const bent = line.filter((l) => l.ids.some((i) => cand[i].vertices.length >= 3));
+    if (line.length >= 2 && bent.length >= 2) {
+      for (const l of line) used.add(l);
+      accepted.push(...line);
+    }
+  }
+  for (const inst of accepted) for (const i of inst.ids) out.add(cand[i].id);
+  return out;
+}
+
 function buildRegion(
   doc: CadDocument,
   profile: EngraveProfile,
@@ -823,11 +1012,9 @@ function buildRegion(
   } else best = largest(parts);
 
   // Classify what is on the engraving layer. Only proven old engraving may be replaced: TEXT / MTEXT, and exploded
-  // text — polylines whose shape is exactly a stroke of one of the single-line fonts AND that sit in a text-like
-  // group (≥ 3 strokes close together with ≥ 2 different stroke shapes). A lone line, a V, a cross, parallel bend
-  // lines or a rectangle drawn as lines is never text: it is kept. Any loop on the engraving layer that is not proven
-  // engraving (closed polylines, circles, short polylines whose ends meet, chains of straight pieces) is cut
-  // geometry → layer conflict (blocked); it is never deleted.
+  // text proven glyph by glyph (provenGlyphStrokes). A lone line, a V, a cross, bend lines or a rectangle drawn as
+  // lines is never text: it is kept (and, if it looks like engraving, the row warns). Any loop on the engraving layer
+  // that is not proven engraving is cut geometry → layer conflict (blocked); it is never deleted.
   let layerConflict = false;
   const replaceable = new Set<string>();
   const cand: PolylineEntity[] = [];
@@ -837,83 +1024,20 @@ function buildRegion(
       const v = (e as PolylineEntity).vertices;
       // Engraving strokes are straight pieces only: a bulge (arc) means a drawn slot/arc, never exploded text.
       if (v.length < 2 || v.some((q) => Math.abs(q.bulge ?? 0) > 1e-9)) continue;
-      const span = Math.hypot(v[0].x - v[v.length - 1].x, v[0].y - v[v.length - 1].y);
-      let ext = 0;
-      for (const q of v) ext = Math.max(ext, Math.hypot(q.x - v[0].x, q.y - v[0].y));
-      // Self-closing glyph strokes (O / 0 / 8) are smooth curves with many points; a short closed run is a cut shape.
-      if (span <= ext * 1e-6 && v.length <= 5) continue;
-      if (isFontGlyphStroke(v)) cand.push(e as PolylineEntity);
+      cand.push(e as PolylineEntity);
     }
   }
-  if (cand.length > 0) {
-    const bb = cand.map((e) => {
-      let x0 = Infinity;
-      let y0 = Infinity;
-      let x1 = -Infinity;
-      let y1 = -Infinity;
-      for (const q of e.vertices) {
-        x0 = Math.min(x0, q.x);
-        y0 = Math.min(y0, q.y);
-        x1 = Math.max(x1, q.x);
-        y1 = Math.max(y1, q.y);
-      }
-      return { x0, y0, x1, y1, d: Math.hypot(x1 - x0, y1 - y0) };
-    });
-    const parent = cand.map((_, i) => i);
-    const find = (i: number): number => (parent[i] === i ? i : (parent[i] = find(parent[i])));
-    for (let i = 0; i < cand.length; i++) {
-      for (let j = i + 1; j < cand.length; j++) {
-        const A = bb[i];
-        const B = bb[j];
-        const gap = Math.hypot(Math.max(0, A.x0 - B.x1, B.x0 - A.x1), Math.max(0, A.y0 - B.y1, B.y0 - A.y1));
-        const big = Math.max(A.d, B.d);
-        // Glyph strokes of one text are of similar size; a long line next to the text never links to it.
-        if (big <= 12 * Math.max(Math.min(A.d, B.d), 1e-9) && gap <= 0.75 * big) parent[find(i)] = find(j);
-      }
-    }
-    const groups = new Map<number, number[]>();
-    cand.forEach((_, i) => {
-      const r = find(i);
-      const g = groups.get(r) ?? [];
-      g.push(i);
-      groups.set(r, g);
-    });
-    for (const g0 of groups.values()) {
-      // Drop a line far larger than every other stroke (one that happens to touch the text): glyph strokes of a
-      // text come in several of similar size, a bend/scribe line is a single outlier.
-      const g = g0.slice().sort((x, y) => bb[y].d - bb[x].d);
-      while (g.length > 1 && bb[g[0]].d > 2.5 * bb[g[1]].d) g.shift();
-      // Straight pieces much longer than the text's curved/bent strokes (≈ one cap height) are not glyph strokes.
-      const bent = g.filter((i) => cand[i].vertices.length >= 3).map((i) => bb[i].d);
-      if (bent.length > 0) {
-        const ref = Math.max(...bent);
-        for (let k = g.length - 1; k >= 0; k--) if (cand[g[k]].vertices.length === 2 && bb[g[k]].d > 2 * ref) g.splice(k, 1);
-      }
-      if (g.length < 3) continue;
-      const shapes = new Set(g.map((i) => (strokeSignature(cand[i].vertices) ?? []).map((x) => x.toFixed(2)).join(',')));
-      // An exact self-closing glyph stroke (O, D, 0 … ≥ 6 points) is text by itself; otherwise ask for 2 shapes.
-      const selfClosing = g.some((i) => {
-        const v = cand[i].vertices;
-        return v.length > 5 && Math.hypot(v[0].x - v[v.length - 1].x, v[0].y - v[v.length - 1].y) <= bb[i].d * 1e-6;
-      });
-      if (shapes.size < 2 && !selfClosing) continue;
-      for (const i of g) replaceable.add(cand[i].id);
-    }
+  let perDoc = provenCache.get(doc);
+  if (!perDoc) {
+    perDoc = new Map();
+    provenCache.set(doc, perDoc);
   }
-  // Single-line glyphs never close a loop out of short straight strokes alone (D, B, P, R close with a curved bowl;
-  // O / 0 / 8 are one self-closing stroke). A loop of such straight pieces is a cut hole/contour drawn as lines → keep it.
-  const replPolys = engr.filter((e) => replaceable.has(e.id) && e.type === 'polyline');
-  if (replPolys.length > 1) {
-    const byId = new Map(replPolys.map((e) => [e.id, e as PolylineEntity]));
-    for (const lp of safeParts(doc, replPolys.map((e) => e.id), false)) {
-      const src = lp.sourceEntityIds.filter((id) => byId.has(id));
-      // Zero-area "loops" are doubled serif strokes (ROMANS draws some twice), not holes.
-      if (lp.grossArea <= 1e-9) continue;
-      // A glyph loop (D, B, P, R, ROMANS O) always runs through a smooth bowl; a loop of straight sides and corners
-      // (however the pieces are split) is a hole/contour drawn as lines → keep it (it then blocks the row).
-      if (src.length > 1 && !src.some((id) => isSmoothStroke(byId.get(id)!.vertices))) for (const id of src) replaceable.delete(id);
-    }
+  let proven = perDoc.get(profile.layer.toUpperCase());
+  if (!proven) {
+    proven = provenGlyphStrokes(cand);
+    perDoc.set(profile.layer.toUpperCase(), proven);
   }
+  for (const id of proven) replaceable.add(id);
   if (engr.some((e) => !replaceable.has(e.id))) {
     const engrIds = new Set(engr.map((e) => e.id));
     for (const p of safeParts(doc, visible.map((e) => e.id), false)) {
@@ -958,11 +1082,18 @@ function buildRegion(
   // Old engraving of THIS part is replaced (and so is no obstacle); engraving elsewhere is left alone.
   const outer = best ? best.outerPolygon : null;
   const removeIds: string[] = [];
+  let keptLookalikes = 0;
   if (profile.replaceExisting && !layerConflict) {
+    const candIds = new Set(cand.map((e) => e.id));
     for (const e of engr) {
-      if (!replaceable.has(e.id)) continue; // never delete cut-like geometry
       const a = entityAnchor(e, doc);
-      if (!outer || (a && pointInRing(a.x, a.y, outer))) removeIds.push(e.id);
+      const inside = !outer || (a && pointInRing(a.x, a.y, outer));
+      if (!replaceable.has(e.id)) {
+        // Never delete what is not proven engraving — but tell the user when it looks like old engraving.
+        if (inside && candIds.has(e.id) && isFontGlyphStroke((e as PolylineEntity).vertices)) keptLookalikes++;
+        continue;
+      }
+      if (inside) removeIds.push(e.id);
     }
   }
   const removing = new Set(removeIds);
@@ -996,6 +1127,7 @@ function buildRegion(
     longEdgeDeg,
     removeIds,
     layerConflict,
+    keptLookalikes,
   };
 }
 
@@ -1220,6 +1352,11 @@ export function planEngraving(
       `The part's cut contour is on layer "${profile.layer}" — engraving there would be cut too. Pick another engraving layer (e.g. ENGRAVE) in the settings.`,
     );
     return blank('layer-conflict');
+  }
+  if (region.keptLookalikes > 0) {
+    warnings.push(
+      `${region.keptLookalikes} line(s) on layer "${profile.layer}" in this part look like old engraving but are not a complete text — they are kept. Check the After view; delete them by hand if they are old engraving.`,
+    );
   }
   if (region.partCount > 1 && !input.manual) {
     warnings.push(`${region.partCount} closed parts found — text placed in ${input.entityIds?.length ? 'the selected' : 'the largest'} one.`);

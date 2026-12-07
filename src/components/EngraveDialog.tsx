@@ -462,7 +462,8 @@ export function EngraveDialog(props: EngraveDialogProps): React.ReactElement {
           const u = (minU + maxU) / 2;
           const v = (minV + maxV) / 2;
           // The row now shows (and Apply keeps) exactly the spot the user clicked.
-          Object.assign(patch, manualField({ x: u * c - v * sn, y: u * sn + v * c, r: Number(rotDeg.toFixed(6)) }));
+          // …at the height it was placed with (it may have shrunk to keep the margin there).
+          Object.assign(patch, manualField({ x: u * c - v * sn, y: u * sn + v * c, r: Number(rotDeg.toFixed(6)), h: committed?.height }));
         }
       }
     }
@@ -913,6 +914,13 @@ export function EngraveDialog(props: EngraveDialogProps): React.ReactElement {
       apply: (item, ctx) => {
         const seq = item.result?.seq ?? 1;
         const input = inputFor(item, seq);
+        // Check against the live drawing and the current settings first: a row result can lag a just-typed setting.
+        const now = planEngraving(liveDocRef.current, input, profile, { date: sessionDate });
+        if (!now.fits) {
+          props.onLog?.(`ENGRAVETEXT: Not applied — ${now.warnings.join(' ') || 'the text does not fit with the current settings.'}`);
+          drawingApiRef.current?.setFields({ [REV_KEY]: String(++revRef.current) }, { quiet: true });
+          return;
+        }
         let text = '';
         props.onApplyDoc(
           (live) => {

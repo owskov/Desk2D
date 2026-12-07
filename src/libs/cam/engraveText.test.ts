@@ -578,6 +578,19 @@ describe('engrave apply + DXF output', () => {
     expect(Math.abs(plan.center.y - 20)).toBeGreaterThan(4);
   });
 
+  it('keeps an incomplete old exploded text but warns that look-alike lines stay', () => {
+    const prof = P({ output: 'polylines' });
+    const doc = plateDoc(rect(200, 100));
+    const first = applyEngravePlan(doc, planEngraving(doc, { fileName: 'HH.dxf', index: 1 }, prof), prof).doc;
+    // Remove one stroke of the first old "H": its other two strokes are no longer provably text.
+    const old = first.entities.filter((e) => e.layer === 'ENGRAVE');
+    expect(old).toHaveLength(6);
+    first.entities = first.entities.filter((e) => e.id !== old[0].id);
+    const plan = planEngraving(first, { fileName: 'HH.dxf', index: 1 }, prof);
+    expect(plan.removeIds).toHaveLength(3);
+    expect(plan.warnings.join(' ')).toMatch(/look like old engraving/);
+  });
+
   it('replaces exploded text but keeps a bend line next to it', () => {
     const prof = P({ output: 'polylines' });
     const doc = plateDoc(rect(200, 100));
@@ -599,7 +612,7 @@ describe('engrave apply + DXF output', () => {
     for (const font of ['simplex', 'iso', 'romans', 'gothic'] as const) {
       const prof = P({ output: 'polylines', font });
       const doc = plateDoc(rect(400, 60));
-      for (const all of ['ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789', 'OOO', 'DDD', 'B0B']) {
+      for (const all of ['ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789', 'OOO', 'DDD', 'B0B', 'BRACKET-2', 'PART_1-C', '47', '777', 'OO', 'A', 'R', 'H_CO']) {
         const first = applyEngravePlan(doc, planEngraving(doc, { fileName: 'X.dxf', index: 1, textOverride: all }, prof), prof).doc;
         const plan2 = planEngraving(first, { fileName: 'X.dxf', index: 1, textOverride: all }, prof);
         expect(plan2.status, `${font} ${all}`).not.toBe('layer-conflict');
