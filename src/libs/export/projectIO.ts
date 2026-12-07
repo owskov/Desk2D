@@ -5,6 +5,10 @@ import {
   createDefaultLayers,
   createDefaultLayouts,
   createDefaultSettings,
+  CUSTOM_PROPERTY_MAX_COUNT,
+  CUSTOM_PROPERTY_MAX_KEY_LEN,
+  CUSTOM_PROPERTY_MAX_VALUE_LEN,
+  sanitizeCustomProperties,
 } from '@core/index';
 import { isMutantActive } from '@core/testHooks';
 
@@ -1004,6 +1008,26 @@ export function deserializeProject(jsonText: string, fallbackName = 'Opened_Draw
       }
     }
   }
+  if (src.customProperties !== undefined) {
+    if (!isPlainObject(src.customProperties)) {
+      throw new Error('Invalid Free2dCad (.f2d) customProperties.');
+    }
+    const propEntries = Object.entries(src.customProperties);
+    if (propEntries.length > CUSTOM_PROPERTY_MAX_COUNT) {
+      throw new Error('Invalid Free2dCad (.f2d) customProperties: too many entries.');
+    }
+    for (const [k, v] of propEntries) {
+      if (
+        isForbiddenKey(k) ||
+        typeof v !== 'string' ||
+        k.trim().length === 0 ||
+        k.length > CUSTOM_PROPERTY_MAX_KEY_LEN ||
+        v.length > CUSTOM_PROPERTY_MAX_VALUE_LEN
+      ) {
+        throw new Error('Invalid Free2dCad (.f2d) customProperties entry.');
+      }
+    }
+  }
   if (Array.isArray(src.layouts)) {
     for (const lay of src.layouts) {
       if (isPlainObject(lay) && Array.isArray(lay.viewports)) {
@@ -1058,6 +1082,12 @@ export function deserializeProject(jsonText: string, fallbackName = 'Opened_Draw
     layouts: Array.isArray(src.layouts) && src.layouts.length > 0 ? (src.layouts as CadDocument['layouts']) : createDefaultLayouts(),
     ucs: rawUcs,
     namedViews: Array.isArray(src.namedViews) ? (src.namedViews as CadDocument['namedViews']) : [],
+    customProperties: isPlainObject(src.customProperties)
+      ? (() => {
+          const clean = sanitizeCustomProperties(src.customProperties as Record<string, string>);
+          return Object.keys(clean).length > 0 ? clean : undefined;
+        })()
+      : undefined,
     camera: validCamera,
   };
 }

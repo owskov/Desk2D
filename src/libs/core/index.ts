@@ -30,3 +30,5 @@ export * from './v5Ops';
 export * from './commandHints';
 export * from './fillArea';
 export * from './superHatch';
+export * from './powerEditOps';
+export * from './powerEditCatalog';

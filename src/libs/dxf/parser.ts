@@ -2716,6 +2716,8 @@ export function parseDxfWithStats(
   let headerDimTp: number | undefined;
   let headerDimTm: number | undefined;
   let headerLuprec: number | undefined;
+  const headerCustomProperties: Record<string, string> = {};
+  let pendingCustomPropTag: string | null = null;
   let storedLayoutMeta: StoredLayoutMeta | null = null;
   const blocks: Record<string, BlockDefinition> = {};
   let entities: CadEntity[] = [];
@@ -2769,11 +2771,20 @@ export function parseDxfWithStats(
         for (let k = 0; k < secPairs.length - 1; k++) {
           if (secPairs[k].code !== 9) continue;
           const varName = secPairs[k].value.toUpperCase();
+          if (varName !== '$CUSTOMPROPERTY' && varName !== '$CUSTOMPROPERTYTAG') {
+            pendingCustomPropTag = null;
+          }
           // Skip Autodesk DXF group 999 comment pairs that may legally appear between a variable name and its value
           let valIdx = k + 1;
           while (valIdx < secPairs.length && secPairs[valIdx].code === 999) valIdx++;
-          if (valIdx >= secPairs.length || secPairs[valIdx].code === 9) continue;
+          if (valIdx >= secPairs.length || secPairs[valIdx].code === 9) {
+            if (varName === '$CUSTOMPROPERTYTAG' || varName === '$CUSTOMPROPERTY') {
+              pendingCustomPropTag = null;
+            }
+            continue;
+          }
           const valStr = secPairs[valIdx].value;
+          const valCode = secPairs[valIdx].code;
           if (varName === '$INSUNITS') {
             const u = unitFromInsunitsCode(parseInt(valStr, 10));
             if (u) detectedUnits = u;
@@ -2879,6 +2890,21 @@ export function parseDxfWithStats(
           } else if (varName === '$DIMAPOST') {
             const suf = extractDxfDimPostSuffix(valStr);
             if (suf) headerDimPatch.altSuffix = suf;
+          } else if (varName === '$CUSTOMPROPERTYTAG') {
+            if (valCode === 1 || valCode === 3) {
+              const tag = decodeDxfSymbolName(valStr).trim().slice(0, 256);
+              pendingCustomPropTag =
+                tag && tag !== '__proto__' && tag !== 'constructor' && tag !== 'prototype' && !(tag in Object.prototype)
+                  ? tag
+                  : null;
+            } else {
+              pendingCustomPropTag = null;
+            }
+          } else if (varName === '$CUSTOMPROPERTY') {
+            if (pendingCustomPropTag && (valCode === 1 || valCode === 3) && Object.keys(headerCustomProperties).length < 256) {
+              headerCustomProperties[pendingCustomPropTag] = decodeDxfSymbolName(valStr).slice(0, 16384);
+            }
+            pendingCustomPropTag = null;
           }
         }
         if (headerDimLim === 1) {
@@ -3584,6 +3610,9 @@ export function parseDxfWithStats(
   );
   doc.blocks = blocks;
   doc.entities = entities;
+  if (Object.keys(headerCustomProperties).length > 0) {
+    doc.customProperties = headerCustomProperties;
+  }
   return {
     doc,
     skippedCount: skipped.count,
