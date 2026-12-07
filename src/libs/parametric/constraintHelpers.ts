@@ -9,7 +9,7 @@ import {
   ParametricConstraint,
   UserParameter,
 } from '@core/index';
-import { evalParamExpr, resolveParameters } from './expressions';
+import { evalParamExpr, exactValueText, exprUsesVariable, resolveParameters } from './expressions';
 import { solveConstraintsSafe, type SafeSolveResult } from './dofAnalyzer';
 import { anchorsForConstraints } from './minimalSolver';
 import { extractConstraintComponent } from './solver';
@@ -437,7 +437,7 @@ export function tryApplyConstraintSafely(
     if (!rawVal && !reusesVariable) {
       const m = measureConstraintDefaultValue(spec.kind as DimensionalConstraintKind, targetEntities);
       if (m === null || !Number.isFinite(m)) return { ok: false, doc, warning: paramMsg('needValue', undefined, spec.lang) };
-      rawVal = String(Number(m.toFixed(6)));
+      rawVal = exactValueText(m); // a tiny Ø4e-7 never rounds to 0
     }
     if (paramClean) {
       if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(paramClean)) {
@@ -480,6 +480,14 @@ export function tryApplyConstraintSafely(
         return { ok: false, doc, warning: paramMsg('badFormula', { expr: rawVal, known }, spec.lang) };
       }
     }
+    // A length / radius / distance must be positive: say so now instead of a solver failure after many trial solves.
+    if (spec.kind !== 'angle' && constraintTargetValue !== undefined && constraintTargetValue <= 0) {
+      return {
+        ok: false,
+        doc,
+        warning: paramMsg('mustBePositive', { what: constraintKindName(spec.kind, spec.lang), v: constraintTargetValue }, spec.lang),
+      };
+    }
   }
 
   const constraint: ParametricConstraint = {
@@ -520,7 +528,7 @@ export function tryApplyConstraintSafely(
       grew = false;
       for (const p of nextParams) {
         if (names.has(p.name)) continue;
-        if ([...names].some((n) => new RegExp(`\\b${n}\\b`).test(p.expression))) {
+        if ([...names].some((n) => exprUsesVariable(p.expression, n))) {
           names.add(p.name);
           grew = true;
         }
@@ -529,7 +537,7 @@ export function tryApplyConstraintSafely(
     for (const c of upsertedConstraints) {
       if (c === finalConstraint || c.category !== 'dimensional') continue;
       const ex = c.expression ?? '';
-      if ((c.parameterName && names.has(c.parameterName)) || [...names].some((n) => new RegExp(`\\b${n}\\b`).test(ex))) anchorCons.push(c);
+      if ((c.parameterName && names.has(c.parameterName)) || [...names].some((n) => exprUsesVariable(ex, n))) anchorCons.push(c);
     }
   }
   const solved = solveConstraintsSafe(candidateDoc, {
@@ -537,7 +545,8 @@ export function tryApplyConstraintSafely(
     minimalChange: anchorsForConstraints(anchorCons),
   });
   if (solved.rolledBack || !Number.isFinite(solved.maxError) || (solved.totalCount > 0 && !solved.converged && solved.maxError > 0.5)) {
-    const why = explainConstraintFailure(candidateDoc, [finalConstraint.id], spec.lang);
+    // Search for the blocking rule around EVERY dimension the value drives (an overwritten variable can fail elsewhere).
+    const why = explainConstraintFailure(candidateDoc, anchorCons.map((c) => c.id), spec.lang);
     return {
       ok: false,
       doc,

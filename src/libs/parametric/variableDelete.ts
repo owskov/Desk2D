@@ -6,17 +6,16 @@
  */
 import type { AppLanguage } from '../core/i18n';
 import type { ParametricConstraint, UserParameter } from '../core/types';
-import { evalParamExpr, resolveParameters } from './expressions';
+import { evalParamExpr, exprUsesVariable, replaceVariable, resolveParameters } from './expressions';
 import { paramMsg } from './parametricText';
 
-const wordRe = (name: string, flags?: string) => new RegExp(`\\b${name}\\b`, flags);
 
 /** True when a dimensional constraint is driven by any of the given variable names (label or formula). */
 export function constraintUsesAny(c: ParametricConstraint, names: ReadonlySet<string>): boolean {
   if (c.category !== 'dimensional') return false;
   if (c.parameterName && names.has(c.parameterName)) return true;
   const expr = c.expression ?? '';
-  for (const n of names) if (wordRe(n).test(expr)) return true;
+  for (const n of names) if (exprUsesVariable(expr, n)) return true;
   return false;
 }
 
@@ -34,6 +33,8 @@ export function localizeParamErrors(errors: readonly string[], lang: AppLanguage
     .join(' | ');
 }
 
+const same = (a: number, b: number) => Math.abs(a - b) <= 1e-9 * Math.max(1, Math.abs(a), Math.abs(b));
+
 export type VariableDeletePlan =
   | { ok: true; parameters: UserParameter[]; constraints: ParametricConstraint[] }
   | { ok: false; error: string };
@@ -48,7 +49,7 @@ export function planVariableDelete(
   // Full precision (shortest round-trip text), so tiny values such as 1e-7 never collapse to 0.
   const valueText = Number.isFinite(values[name]) ? String(values[name]) : '0';
   const replacement = Number(valueText) < 0 ? `(${valueText})` : valueText;
-  const substitute = (expr: string): string => (expr.trim() === name ? valueText : expr.replace(wordRe(name, 'g'), replacement));
+  const substitute = (expr: string): string => (expr.trim() === name ? valueText : replaceVariable(expr, name, replacement));
   const refused = (why: string): VariableDeletePlan => ({
     ok: false,
     error: (lang === 'da' ? `"${name}" blev ikke slettet: ` : `"${name}" was not deleted: `) + why,
@@ -57,15 +58,16 @@ export function planVariableDelete(
   const nextParams = params
     .filter((x) => x.name !== name)
     .map((x) => {
-      if (!wordRe(name).test(x.expression)) return x;
+      if (!exprUsesVariable(x.expression, name)) return x;
       const expression = substitute(x.expression);
       const v = evalParamExpr(expression, values);
       return { ...x, expression, value: v !== null && Number.isFinite(v) ? v : x.value };
     });
   const check = resolveParameters(nextParams);
   if (check.errors.length > 0) return refused(localizeParamErrors(check.errors, lang));
-  if (nextParams.some((x) => !Number.isFinite(check.values[x.name]))) {
-    return refused(lang === 'da' ? 'en formel ville blive ugyldig.' : 'a formula would become invalid.');
+  // Every surviving variable must keep exactly the value it had (the promise of the delete dialog).
+  if (nextParams.some((x) => !Number.isFinite(check.values[x.name]) || !same(check.values[x.name], values[x.name]))) {
+    return refused(lang === 'da' ? 'en formel ville skifte værdi eller blive ugyldig.' : 'a formula would change value or become invalid.');
   }
 
   const names = new Set([name]);
@@ -78,7 +80,8 @@ export function planVariableDelete(
     }
     const expression = substitute(raw);
     const v = evalParamExpr(expression, check.values);
-    if (v === null || !Number.isFinite(v) || (c.kind !== 'angle' && v <= 0)) {
+    const before = evalParamExpr(raw, values);
+    if (v === null || !Number.isFinite(v) || (c.kind !== 'angle' && v <= 0) || (before !== null && !same(v, before))) {
       return refused(paramMsg('badFormula', { expr: expression, known: '' }, lang));
     }
     const next: ParametricConstraint = { ...c, expression, targetValue: v };

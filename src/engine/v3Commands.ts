@@ -84,6 +84,9 @@ import {
   closeCornerForCoincident,
   isWholeEntityFix,
   type InteractiveConstraintPickSpec,
+  exactValueText,
+  evalParamExpr,
+  resolveParameters,
 } from '@parametric/index';
 import type { ActiveCommandState, CommandActionResult, CommandPreview } from './commandRunner';
 
@@ -869,13 +872,13 @@ export function tryStartV3Command(
         const res = applyDirectConstraintPatch(doc, added);
         if (res.rolledBack) {
           const resolve = conflictResolveState(cmd, doc, { constraints: added }, res.removableIds);
-          return { nextState: resolve, logs: [`${cmd}: ${res.warning ?? 'Constraint conflict — not applied.'}`] };
+          return { nextState: resolve, logs: [`${cmd}: ${res.warning ?? paramMsg('gcConflictSkipped')}`] };
         }
         return {
           nextState: null,
           docPatch: (d) => applyDirectConstraintPatch(d, added).doc,
           pushUndo: true,
-          logs: [`${cmd}: Applied ${gcSpec.label} to ${compat.length} object(s) and solved.`],
+          logs: [paramMsg('pickApplied', { label: `${cmd}: ${constraintKindName(gcSpec.kind)}`, n: compat.length })],
         };
       }
     }
@@ -889,13 +892,13 @@ export function tryStartV3Command(
         const res = applyDirectConstraintPatch(doc, [c]);
         if (res.rolledBack) {
           const resolve = conflictResolveState(cmd, doc, { constraints: [c] }, res.removableIds);
-          return { nextState: resolve, logs: [`${cmd}: ${res.warning ?? 'Constraint conflict — not applied.'}`] };
+          return { nextState: resolve, logs: [`${cmd}: ${res.warning ?? paramMsg('gcConflictSkipped')}`] };
         }
         return {
           nextState: null,
           docPatch: (d) => applyDirectConstraintPatch(d, [c]).doc,
           pushUndo: true,
-          logs: [`${cmd}: Applied ${gcSpec.label} between 2 objects and solved.`],
+          logs: [paramMsg('pickApplied', { label: `${cmd}: ${constraintKindName(gcSpec.kind)}`, n: 2 })],
         };
       }
     }
@@ -910,13 +913,13 @@ export function tryStartV3Command(
         const res = applyDirectConstraintPatch(doc, [c]);
         if (res.rolledBack) {
           const resolve = conflictResolveState(cmd, doc, { constraints: [c] }, res.removableIds);
-          return { nextState: resolve, logs: [`${cmd}: ${res.warning ?? 'Constraint conflict — not applied.'}`] };
+          return { nextState: resolve, logs: [`${cmd}: ${res.warning ?? paramMsg('gcConflictSkipped')}`] };
         }
         return {
           nextState: null,
           docPatch: (d) => applyDirectConstraintPatch(d, [c]).doc,
           pushUndo: true,
-          logs: [`${cmd}: Applied Symmetric constraint and solved.`],
+          logs: [paramMsg('gcApplied', { cmd, label: constraintKindName('symmetric') })],
         };
       }
     }
@@ -959,7 +962,7 @@ export function tryStartV3Command(
             numbers: [measured],
             points: [],
             prompt: paramMsg('dcValue', { cmd, label: constraintKindName(dcSpec.kind), val: measured.toFixed(prec) }),
-            options: [{ label: paramMsg('lockChip', { val: measured.toFixed(prec) }), keyword: String(Number(measured.toFixed(prec))) }],
+            options: [{ label: paramMsg('lockChip', { val: measured.toFixed(prec) }), keyword: exactValueText(measured) }],
           },
         };
       }
@@ -2069,7 +2072,7 @@ export function tryHandleV3CommandPoint(
         if (!hit) {
           return {
             nextState: state,
-            logs: [`${state.name}: Click a compatible object for ${gcSpec.label} constraint.`],
+            logs: [paramMsg('gcNeedCompatible', { cmd: state.name, label: constraintKindName(gcSpec.kind) })],
           };
         }
         if (gcSpec.arity === 1) {
@@ -2077,13 +2080,13 @@ export function tryHandleV3CommandPoint(
           const res = applyDirectConstraintPatch(doc, [c]);
           if (res.rolledBack) {
             const resolve = conflictResolveState(state.name, doc, { constraints: [c] }, res.removableIds, { next: state });
-            return { nextState: resolve ?? state, logs: [`${state.name}: ${res.warning ?? 'Constraint conflict — skipped.'}`] };
+            return { nextState: resolve ?? state, logs: [`${state.name}: ${res.warning ?? paramMsg('gcConflictSkipped')}`] };
           }
           return {
             nextState: { ...state, step: 0, entityIds: [], clickPoints: [] },
             docPatch: (d) => applyDirectConstraintPatch(d, [c]).doc,
             pushUndo: true,
-            logs: [`${state.name}: Applied ${gcSpec.label} (click next or Esc/Enter to finish).`],
+            logs: [paramMsg('gcAppliedNext', { cmd: state.name, label: constraintKindName(gcSpec.kind) })],
           };
         }
         const ids = [...prevIds, hit.id];
@@ -2100,7 +2103,7 @@ export function tryHandleV3CommandPoint(
           };
         }
         if (ids[0] === ids[1] && gcSpec.arity >= 2) {
-          return { nextState: state, logs: [`${state.name}: Select a second, distinct object.`] };
+          return { nextState: state, logs: [paramMsg('gcDistinct', { cmd: state.name })] };
         }
         if (gcSpec.arity === 3 && ids.length === 2) {
           return {
@@ -2109,8 +2112,8 @@ export function tryHandleV3CommandPoint(
               step: 2,
               entityIds: ids,
               clickPoints: clicks,
-              prompt: `${state.name}: Select symmetry axis line (or press Enter for midpoint axis):`,
-              options: [{ label: 'Midpoint Axis', keyword: 'MID' }],
+              prompt: paramMsg('gcAxis', { cmd: state.name }),
+              options: [{ label: paramMsg('gcMidAxis'), keyword: 'MID' }],
             },
           };
         }
@@ -2124,7 +2127,7 @@ export function tryHandleV3CommandPoint(
           const resolve = conflictResolveState(state.name, doc, { constraints: [c] }, res.removableIds, { next: restart });
           return {
             nextState: resolve ?? restart,
-            logs: [`${state.name}: ${res.warning ?? 'Constraint conflict — skipped.'}`],
+            logs: [`${state.name}: ${res.warning ?? paramMsg('gcConflictSkipped')}`],
           };
         }
         return {
@@ -2138,7 +2141,7 @@ export function tryHandleV3CommandPoint(
           },
           docPatch: (d) => applyDirectConstraintPatch(d, [c]).doc,
           pushUndo: true,
-          logs: [`${state.name}: Applied ${gcSpec.label} constraint and solved.`],
+          logs: [paramMsg('gcApplied', { cmd: state.name, label: constraintKindName(gcSpec.kind) })],
         };
       }
 
@@ -2182,7 +2185,7 @@ export function tryHandleV3CommandPoint(
                 clickPoints: clicks1,
                 numbers: [val],
                 prompt: paramMsg('dcValue', { cmd: state.name, label: constraintKindName(dcSpec.kind), val: val.toFixed(prec) }),
-                options: [{ label: paramMsg('lockChip', { val: val.toFixed(prec) }), keyword: String(Number(val.toFixed(prec))) }],
+                options: [{ label: paramMsg('lockChip', { val: val.toFixed(prec) }), keyword: exactValueText(val) }],
               },
             };
           }
@@ -2196,7 +2199,7 @@ export function tryHandleV3CommandPoint(
                 clickPoints: clicks1,
                 numbers: [measured1],
                 prompt: paramMsg('dcValueOrSecond', { cmd: state.name, label: constraintKindName(dcSpec.kind), val: measured1.toFixed(prec) }),
-                options: [{ label: paramMsg('lockChip', { val: measured1.toFixed(prec) }), keyword: String(Number(measured1.toFixed(prec))) }],
+                options: [{ label: paramMsg('lockChip', { val: measured1.toFixed(prec) }), keyword: exactValueText(measured1) }],
               },
             };
           }
@@ -2213,7 +2216,7 @@ export function tryHandleV3CommandPoint(
         }
         if (prevIds.length === 1 && dcSpec.allowTwo) {
           if (prevIds[0] === hit.id) {
-            return { nextState: state, logs: [`${state.name}: Click a different second object or type a value.`] };
+            return { nextState: state, logs: [paramMsg('dcOtherSecond', { cmd: state.name })] };
           }
           const e1 = doc.entities.find((e) => e.id === prevIds[0]);
           if (!e1) return { nextState: null };
@@ -2229,7 +2232,7 @@ export function tryHandleV3CommandPoint(
               clickPoints: clicks2,
               numbers: [measured2],
               prompt: paramMsg('dcValue', { cmd: state.name, label: constraintKindName(dcSpec.kind), val: measured2.toFixed(prec) }),
-              options: [{ label: paramMsg('lockChip', { val: measured2.toFixed(prec) }), keyword: String(Number(measured2.toFixed(prec))) }],
+              options: [{ label: paramMsg('lockChip', { val: measured2.toFixed(prec) }), keyword: exactValueText(measured2) }],
             },
           };
         }
@@ -2754,17 +2757,17 @@ export function tryHandleV3CommandInput(
           const res = applyDirectConstraintPatch(doc, [c]);
           if (res.rolledBack) {
             const resolve = conflictResolveState(state.name, doc, { constraints: [c] }, res.removableIds);
-            return { nextState: resolve, logs: [`${state.name}: ${res.warning ?? 'Constraint conflict.'}`] };
+            return { nextState: resolve, logs: [`${state.name}: ${res.warning ?? paramMsg('gcConflictSkipped')}`] };
           }
           return {
             nextState: null,
             docPatch: (d) => applyDirectConstraintPatch(d, [c]).doc,
             pushUndo: true,
-            logs: [`${state.name}: Applied Symmetric constraint (midpoint axis) and solved.`],
+            logs: [paramMsg('gcSymMid', { cmd: state.name })],
           };
         }
         if (kw === '') {
-          return { nextState: null, logs: [`${state.name}: Finished.`] };
+          return { nextState: null, logs: [paramMsg('cmdFinished', { cmd: state.name })] };
         }
         return null;
       }
@@ -2773,21 +2776,30 @@ export function tryHandleV3CommandInput(
       if (dcSpec) {
         const ids = state.entityIds ?? [];
         if (ids.length === 0) {
-          return kw === '' ? { nextState: null, logs: [`${state.name}: Cancelled.`] } : null;
+          return kw === '' ? { nextState: null, logs: [paramMsg('cmdCancelled', { cmd: state.name })] } : null;
         }
         // While still waiting for a second object pick (e.g. DCANGLE or circle/point DCDISTANCE), do not accept a value yet
         if (state.mode === 'PICK') {
-          if (kw === '') return { nextState: null, logs: [`${state.name}: Cancelled.`] };
-          return { nextState: state, logs: [`${state.name}: Click the second compatible object first.`] };
+          if (kw === '') return { nextState: null, logs: [paramMsg('cmdCancelled', { cmd: state.name })] };
+          return { nextState: state, logs: [paramMsg('dcSecondFirst', { cmd: state.name })] };
         }
         const defaultVal = state.numbers?.[0];
         const raw = rawInput.trim();
-        const expr = raw === '' ? (defaultVal !== undefined ? String(Number(defaultVal.toFixed(6))) : '') : raw;
+        const expr = raw === '' ? (defaultVal !== undefined ? exactValueText(defaultVal) : '') : raw;
         if (!expr) return { nextState: null };
         const num = Number(expr);
         const isPlainNum = Number.isFinite(num);
-        if (isPlainNum && dcSpec.kind !== 'angle' && num <= 0) {
-          return { nextState: state, logs: [`${state.name}: Enter a positive value or formula.`] };
+        // Check the value before solving: an unknown variable / broken formula or a size <= 0 gets a precise message
+        // (and the prompt stays open for a new value) instead of a generic solver failure.
+        const paramValues = resolveParameters(doc.parameters ?? []).values;
+        const evaluated = isPlainNum ? num : evalParamExpr(expr, paramValues);
+        if (evaluated === null || !Number.isFinite(evaluated)) {
+          const names = Object.keys(paramValues);
+          const known = names.length > 0 ? paramMsg('knownVars', { list: names.join(', ') }) : '';
+          return { nextState: state, logs: [`${state.name}: ${paramMsg('badFormula', { expr, known })}`] };
+        }
+        if (dcSpec.kind !== 'angle' && evaluated <= 0) {
+          return { nextState: state, logs: [paramMsg('dcPositive', { cmd: state.name })] };
         }
         const pickedEnts = ids
           .map((id) => doc.entities.find((e) => e.id === id))
@@ -2807,14 +2819,14 @@ export function tryHandleV3CommandInput(
           const resolve = conflictResolveState(state.name, doc, { constraints: [c] }, res.removableIds, { back: state });
           return {
             nextState: resolve ?? state,
-            logs: [`${state.name}: ${res.warning ?? 'Invalid formula or conflicting constraint.'}`],
+            logs: [`${state.name}: ${res.warning ?? paramMsg('dcBadOrConflict')}`],
           };
         }
         return {
           nextState: null,
           docPatch: (d) => applyDirectConstraintPatch(d, [c]).doc,
           pushUndo: true,
-          logs: [`${state.name}: Applied ${dcSpec.label} = ${expr} and solved.`],
+          logs: [paramMsg('dcApplied', { cmd: state.name, label: constraintKindName(dcSpec.kind), v: expr })],
         };
       }
 

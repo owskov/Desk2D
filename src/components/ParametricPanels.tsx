@@ -30,6 +30,7 @@ import {
   tryApplyConstraintSafely,
   validateConstraintEntities,
   constraintUsesAny,
+  exprUsesVariable,
   localizeParamErrors,
   planVariableDelete,
 } from '@parametric/index';
@@ -50,7 +51,12 @@ export interface ParametricPanelProps {
   uiLang: AppLanguage;
   selectedConstraintId?: string | null;
   onClose: () => void;
-  onCommitDoc: (patch: (d: CadDocument) => CadDocument, pushUndo?: boolean) => void;
+  onCommitDoc: (
+    patch: (d: CadDocument) => CadDocument,
+    pushUndo?: boolean,
+    /** Panels commit an already solved / validated result: the central commit must not re-solve it again. */
+    opts?: { skipConstraintSolve?: boolean },
+  ) => void;
   onLog: (lines: string[]) => void;
   onFocusConstraint?: (constraintId: string) => void;
   onStartConstrainPick?: (spec: InteractiveConstraintPickSpec, preselectedIds?: readonly string[]) => void;
@@ -109,7 +115,8 @@ export const ConstraintBuilderPanel: React.FC<ParametricPanelProps> = ({
   const [exprTouched, setExprTouched] = useState(false);
   const [paramName, setParamName] = useState('');
   const [overwriteExistingParam, setOverwriteExistingParam] = useState(false);
-  const [error, setError] = useState<{ message: string; removableId?: string } | null>(null);
+  /** `basis` = what the message was computed for; a one-click fix is only offered while that is unchanged. */
+  const [error, setError] = useState<{ message: string; removableId?: string; basis?: string } | null>(null);
   useEffect(() => {
     if (initialTab === 'dim') setCat('dimensional');
     else if (initialTab === 'geom') setCat('geometric');
@@ -179,6 +186,19 @@ export const ConstraintBuilderPanel: React.FC<ParametricPanelProps> = ({
     if (!exprTouched) setExpr(measuredText ?? '');
   }, [measuredText, exprTouched]);
 
+  // Objects, rule, value and the drawing's rules the current result refers to. When any of them changes (another
+  // selection, kind or value, or a rule edited elsewhere), an earlier conflict message and its fix no longer apply.
+  const basis = JSON.stringify([
+    cat,
+    activeKind,
+    compatibleIds,
+    cat === 'dimensional' ? [expr, exprTouched, paramName, overwriteExistingParam] : null,
+    (doc.constraints ?? []).map((c) => `${c.id}:${c.expression ?? ''}:${c.targetValue ?? ''}`),
+  ]);
+  useEffect(() => {
+    setError((cur) => (cur?.basis && cur.basis !== basis ? null : cur));
+  }, [basis]);
+
   const canApplyDirect =
     compatibleEntities.length >= bounds.min && validateConstraintEntities(compatibleEntities, cat, activeKind, true).ok;
   const deadEndMutant =
@@ -199,7 +219,7 @@ export const ConstraintBuilderPanel: React.FC<ParametricPanelProps> = ({
       ? {
           // Untouched value: use what the objects measure (picked on the canvas later, if nothing is selected yet),
           // so a verb-first Ø8 hole stays Ø8 instead of jumping to a default.
-          expression: exprTouched ? expr.trim() || measuredText || undefined : measuredText ?? undefined,
+          expression: exprTouched ? expr.trim() || undefined : undefined, // blank → measured at apply time, full precision
           parameterName: paramName.trim() || undefined,
           overwriteExistingParam: Boolean(existingParam && overwriteExistingParam),
         }
@@ -237,13 +257,13 @@ export const ConstraintBuilderPanel: React.FC<ParametricPanelProps> = ({
     });
     if (!outcome.ok) {
       const message = outcome.warning ?? paramMsg('unstable', undefined, uiLang);
-      setError({ message, removableId: outcome.removableIds?.[0] });
+      setError({ message, removableId: outcome.removableIds?.[0], basis });
       onLog([`CONSTRAINT: ${message}`]);
       return;
     }
     setError(null);
     const solvedDoc = outcome.doc;
-    onCommitDoc(() => solvedDoc, true);
+    onCommitDoc(() => solvedDoc, true, { skipConstraintSolve: true });
     onLog([
       `CONSTRAINT: ${t(uiLang, 'Added', 'Tilføjede')} "${constraintKindName(activeKind, uiLang)}" ${t(uiLang, 'and solved', 'og regnede om')}.`,
     ]);
@@ -251,7 +271,8 @@ export const ConstraintBuilderPanel: React.FC<ParametricPanelProps> = ({
   };
 
   const kinds: ReadonlyArray<ParametricConstraint['kind']> = cat === 'geometric' ? GEOM_KINDS : DIM_KINDS;
-  const removable = error?.removableId ? (doc.constraints ?? []).find((c) => c.id === error.removableId) : undefined;
+  const removable =
+    error?.removableId && error.basis === basis ? (doc.constraints ?? []).find((c) => c.id === error.removableId) : undefined;
   const need = Math.max(1, bounds.min - preseedIds.length);
   const countText =
     bounds.min === bounds.max
@@ -452,7 +473,7 @@ function dependentVariables(params: readonly UserParameter[], name: string): Set
     const next: string[] = [];
     for (const p of params) {
       if (out.has(p.name) || p.name === name) continue;
-      if (frontier.some((f) => new RegExp(`\\b${f}\\b`).test(p.expression))) {
+      if (frontier.some((f) => exprUsesVariable(p.expression, f))) {
         out.add(p.name);
         next.push(p.name);
       }
@@ -480,6 +501,9 @@ export const ParametersPanel: React.FC<ParametricPanelProps> = ({
   const [newName, setNewName] = useState('');
   const [newExpr, setNewExpr] = useState('');
   const [formError, setFormError] = useState<string | null>(null);
+  /** One-click fix for a variable value that a rule blocks: valid only while the drawing's rules are unchanged. */
+  const [fixOffer, setFixOffer] = useState<{ name: string; expression: string; removeId: string; stamp: string } | null>(null);
+  const rulesStamp = (doc.constraints ?? []).map((c) => `${c.id}:${c.expression ?? ''}:${c.targetValue ?? ''}`).join('|') + '#' + params.map((p) => `${p.name}=${p.expression}`).join('|');
   const [rowEdits, setRowEdits] = useState<Record<string, string>>({});
   const [rowErrors, setRowErrors] = useState<Record<string, string>>({});
   // "Only constraints on the selected objects" — also switched on when opened from a "+N" badge.
@@ -520,7 +544,8 @@ export const ParametersPanel: React.FC<ParametricPanelProps> = ({
   };
 
   /** Set (add or change) a variable and re-solve with the minimal-change solver; the panel stays open. */
-  const setVariable = (name: string, expression: string, onError: (msg: string) => void): boolean => {
+  const setVariable = (name: string, expression: string, onError: (msg: string) => void, removeIds?: readonly string[]): boolean => {
+    setFixOffer(null);
     const blocked = blockedReason();
     if (blocked) {
       onError(blocked);
@@ -544,23 +569,30 @@ export const ParametersPanel: React.FC<ParametricPanelProps> = ({
     // Every dimension driven by the variable — directly or through variables that use it — keeps its first object
     // in place, and only the objects connected to those dimensions are re-solved (unrelated tangents etc. stay put).
     const names = new Set([clean, ...dependentVariables(candidate, clean)]);
-    const driven = constraints.filter((c) => constraintUsesAny(c, names));
+    const baseConstraints = removeIds ? constraints.filter((c) => !removeIds.includes(c.id)) : constraints;
+    const baseDoc: CadDocument = removeIds ? { ...doc, constraints: baseConstraints } : doc;
+    const driven = baseConstraints.filter((c) => constraintUsesAny(c, names));
     if (driven.length === 0) {
       // Nothing uses it yet: store the variable without re-solving the drawing.
       const resolvedParams = validation.resolved;
-      onCommitDoc((d) => ({ ...d, parameters: resolvedParams }), true);
+      onCommitDoc((d) => ({ ...d, parameters: resolvedParams, ...(removeIds ? { constraints: baseConstraints } : {}) }), true, {
+        skipConstraintSolve: true,
+      });
       onLog([`PARAMETERS: ${clean} = ${exprClean}`]);
       return true;
     }
     const solved = solveConstraintsSafe(
-      { ...doc, parameters: validation.resolved },
+      { ...baseDoc, parameters: validation.resolved },
       driven.length > 0
         ? { minimalChange: anchorsForConstraints(driven), scopeEntityIds: new Set(driven.flatMap((c) => c.entityIds)) }
         : undefined,
     );
     if (solved.rolledBack || !Number.isFinite(solved.maxError) || (solved.totalCount > 0 && !solved.converged && solved.maxError > 0.5)) {
       // Name the rule that blocks the new value (e.g. a Fix or another dimension), like the DC commands do.
-      const explained = explainConstraintFailure({ ...doc, parameters: validation.resolved }, driven.map((c) => c.id), uiLang);
+      const explained = explainConstraintFailure({ ...baseDoc, parameters: validation.resolved }, driven.map((c) => c.id), uiLang);
+      if (!removeIds && explained.removableIds[0]) {
+        setFixOffer({ name: clean, expression: exprClean, removeId: explained.removableIds[0], stamp: rulesStamp });
+      }
       const msg =
         explained.message ||
         solved.warning ||
@@ -570,7 +602,7 @@ export const ParametersPanel: React.FC<ParametricPanelProps> = ({
       return false;
     }
     const solvedDoc = solved.doc;
-    onCommitDoc(() => solvedDoc, true);
+    onCommitDoc(() => solvedDoc, true, { skipConstraintSolve: true });
     onLog([`PARAMETERS: ${clean} = ${exprClean} ${t(uiLang, '— drawing updated.', '— tegningen er opdateret.')}`]);
     return true;
   };
@@ -622,7 +654,10 @@ export const ParametersPanel: React.FC<ParametricPanelProps> = ({
       return;
     }
     setFormError(null);
-    onCommitDoc((d) => ({ ...d, parameters: plan.parameters, constraints: plan.constraints }), true);
+    // Forget any half-typed edit / error of the deleted row (a new variable with the same name starts clean).
+    setRowEdits(({ [name]: _drop, ...rest }) => rest);
+    setRowErrors(({ [name]: _drop, ...rest }) => rest);
+    onCommitDoc((d) => ({ ...d, parameters: plan.parameters, constraints: plan.constraints }), true, { skipConstraintSolve: true });
     onLog([`PARAMETERS: ${t(uiLang, 'Deleted variable', 'Slettede variablen')} ${name}.`]);
   };
 
@@ -700,6 +735,7 @@ export const ParametersPanel: React.FC<ParametricPanelProps> = ({
                       className="mini-btn"
                       title={t(uiLang, `Delete variable ${p.name}`, `Slet variablen ${p.name}`)}
                       aria-label={t(uiLang, `Delete variable ${p.name}`, `Slet variablen ${p.name}`)}
+                      data-testid={`param-var-delete-${p.name}`}
                       onClick={() => deleteVariable(p.name)}
                     >
                       ×
@@ -752,6 +788,29 @@ export const ParametersPanel: React.FC<ParametricPanelProps> = ({
           </button>
         </div>
         {(formError || errors.length > 0) && <div className="param-alert">{[formError, errors.length > 0 ? localizeParamErrors(errors, uiLang) : null].filter(Boolean).join(' | ')}</div>}
+        {(() => {
+          const offerRule = fixOffer && fixOffer.stamp === rulesStamp ? constraints.find((c) => c.id === fixOffer.removeId) : undefined;
+          if (!fixOffer || !offerRule) return null;
+          return (
+            <div role="alert" className="param-alert">
+              <button
+                type="button"
+                className="mini-btn"
+                data-testid="param-remove-conflict-btn"
+                onClick={() => {
+                  if (guard()) return;
+                  if (setVariable(fixOffer.name, fixOffer.expression, (msg) => setFormError(msg), [fixOffer.removeId])) {
+                    setFormError(null);
+                    setRowEdits(({ [fixOffer.name]: _drop, ...rest }) => rest);
+                    setRowErrors(({ [fixOffer.name]: _drop, ...rest }) => rest);
+                  }
+                }}
+              >
+                {t(uiLang, 'Remove', 'Fjern')} "{describeConstraint(offerRule, doc, uiLang)}" {t(uiLang, '& set', 'og sæt')} {fixOffer.name} = {fixOffer.expression}
+              </button>
+            </div>
+          );
+        })()}
 
         <div className="prop-section-title" style={{ marginTop: 10 }}>
           {t(uiLang, 'Constraints', 'Bindinger')} ({constraints.length})
@@ -845,7 +904,7 @@ export const ParametersPanel: React.FC<ParametricPanelProps> = ({
                             onClick={(e) => {
                               e.stopPropagation();
                               if (guard()) return;
-                              onCommitDoc((d) => ({ ...d, constraints: (d.constraints ?? []).filter((x) => x.id !== c.id) }), true);
+                              onCommitDoc((d) => ({ ...d, constraints: (d.constraints ?? []).filter((x) => x.id !== c.id) }), true, { skipConstraintSolve: true });
                               onLog([`CONSTRAINT: ${t(uiLang, 'Removed', 'Fjernede')} "${describeConstraint(c, doc, uiLang)}".`]);
                             }}
                           >
@@ -891,7 +950,7 @@ export const ParametersPanel: React.FC<ParametricPanelProps> = ({
                 return;
               }
               setFormError(null);
-              onCommitDoc(() => res.doc, true);
+              onCommitDoc(() => res.doc, true, { skipConstraintSolve: true });
               onLog([`SOLVER: ${paramMsg('resolveAll', { ok: res.satisfiedCount, total: res.totalCount }, uiLang)}`]);
             }}
           >

@@ -44,6 +44,7 @@ import {
   type ConstraintKind,
   type InferredConstraintPreview,
   type LiveInferenceResult,
+  exactValueText,
 } from '@parametric/index';
 import {
   BADGE_FONT_SANS,
@@ -256,7 +257,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
   const [selectedConstraintHit, setSelectedConstraintHit] = useState<ConstraintBadgeHit | null>(null);
   const [badgeEditExpr, setBadgeEditExpr] = useState('');
   const [badgeEditError, setBadgeEditError] = useState<string | null>(null);
-  const [quickDimPending, setQuickDimPending] = useState<{ kind: ConstraintKind; label: string; value: string; error?: string | null } | null>(null);
+  const [quickDimPending, setQuickDimPending] = useState<{ kind: ConstraintKind; label: string; value: string; error?: string | null; shown?: string; exact?: string } | null>(null);
   const badgeInputRef = useRef<HTMLInputElement>(null);
   const quickDimInputRef = useRef<HTMLInputElement>(null);
 
@@ -566,8 +567,16 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
   // Keep selected constraint hit valid if doc constraints change
   useEffect(() => {
     if (!selectedConstraintHit) return;
-    const exists = doc.constraints?.some((c) => c.id === selectedConstraintHit.constraint.id);
-    if (!exists) {
+    const latest = doc.constraints?.find((c) => c.id === selectedConstraintHit.constraint.id);
+    if (!latest) {
+      setSelectedConstraintHit(null);
+      setBadgeEditError(null);
+    } else if (
+      latest.expression !== selectedConstraintHit.constraint.expression ||
+      latest.targetValue !== selectedConstraintHit.constraint.targetValue ||
+      latest.parameterName !== selectedConstraintHit.constraint.parameterName
+    ) {
+      // Changed elsewhere (the command-line one-click fix, the Parameters panel …): the old error no longer applies.
       setSelectedConstraintHit(null);
       setBadgeEditError(null);
     }
@@ -1932,7 +1941,8 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
 
   const commitQuickDim = () => {
     if (!quickDimPending || !quickConstrainModel || !onQuickApplyConstraint) return;
-    const expr = quickDimPending.value.trim();
+    const typed = quickDimPending.value.trim();
+    const expr = quickDimPending.exact && typed === quickDimPending.shown ? quickDimPending.exact : typed;
     if (!expr) {
       setQuickDimPending({ ...quickDimPending, error: uiLang === 'da' ? 'Skriv en værdi' : 'Enter a value' });
       return;
@@ -2498,7 +2508,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
                     }
                   }}
                 />
-                <button type="button" className="mini-btn accent" onClick={commitBadgeEdit} title="Apply & Solve (Enter)">
+                <button type="button" className="mini-btn accent" onClick={commitBadgeEdit} title={uiLang === 'da' ? 'Anvend og regn om (Enter)' : 'Apply & solve (Enter)'}>
                   OK
                 </button>
                 {onDeleteConstraint && (
@@ -2575,7 +2585,8 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
               <input
                 ref={quickDimInputRef}
                 className="constraint-inline-input"
-                aria-label="Quick constraint value"
+                aria-label={uiLang === 'da' ? 'Værdi for hurtig binding' : 'Quick constraint value'}
+                aria-invalid={quickDimPending.error ? true : undefined}
                 value={quickDimPending.value}
                 style={quickDimPending.error ? { borderColor: '#f87171' } : undefined}
                 title={quickDimPending.error ?? undefined}
@@ -2595,9 +2606,19 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
               <button type="button" className="mini-btn accent" onClick={commitQuickDim}>
                 {uiLang === 'da' ? 'Anvend' : 'Apply'}
               </button>
-              <button type="button" className="mini-btn" onClick={() => setQuickDimPending(null)}>
+              <button
+                type="button"
+                className="mini-btn"
+                onClick={() => setQuickDimPending(null)}
+                aria-label={uiLang === 'da' ? 'Fortryd' : 'Cancel'}
+              >
                 ✕
               </button>
+              {quickDimPending.error && (
+                <span role="alert" data-testid="quick-dim-error" style={{ color: '#f87171', fontSize: 10, marginLeft: 4 }}>
+                  {quickDimPending.error}
+                </span>
+              )}
             </div>
           ) : (
             <>
@@ -2615,13 +2636,15 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
                         opt.kind as Parameters<typeof measureConstraintDefaultValue>[0],
                         quickConstrainModel.entities,
                       );
+                      const ok = measured !== null && Number.isFinite(measured);
+                      // Shown rounded; Enter on the untouched value locks the exact size (nothing moves).
+                      const shown = ok ? String(Number(measured.toFixed(doc.settings.precision))) : '100';
                       setQuickDimPending({
                         kind: opt.kind,
                         label: opt.label,
-                        value:
-                          measured !== null && Number.isFinite(measured)
-                            ? String(Number(measured.toFixed(doc.settings.precision)))
-                            : '100',
+                        value: shown,
+                        shown,
+                        ...(ok ? { exact: exactValueText(measured) } : {}),
                       });
                       window.setTimeout(() => {
                         quickDimInputRef.current?.focus();

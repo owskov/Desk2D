@@ -4297,12 +4297,14 @@ export const App: React.FC = () => {
       patch: { expression?: string; targetValue?: number; parameterName?: string },
     ): boolean | string => {
       if (currentTab.beditSession) {
-        appendLogs(['CONSTRAINT: Parametric constraints are not available inside Block Editor (BEDIT).']);
-        return false;
+        const msg = (uiLang === 'da' ? 'Bindinger er ikke tilgængelige i blok-editoren (BEDIT).' : 'Parametric constraints are not available inside Block Editor (BEDIT).');
+        appendLogs([`CONSTRAINT: ${msg}`]);
+        return msg;
       }
       if (doc.activeTraceId) {
-        appendLogs(['TRACE mode active: exit Trace to edit parametric constraints.']);
-        return false;
+        const msg = paramMsg('pickTrace', undefined, uiLang);
+        appendLogs([`CONSTRAINT: ${msg}`]);
+        return msg;
       }
       const existing = (doc.constraints ?? []).find((c) => c.id === constraintId);
       if (!existing) return false;
@@ -4389,11 +4391,11 @@ export const App: React.FC = () => {
   const handleDeleteConstraint = useCallback(
     (constraintId: string) => {
       if (currentTab.beditSession) {
-        appendLogs(['CONSTRAINT: Parametric constraints are not available inside Block Editor (BEDIT).']);
+        appendLogs([`CONSTRAINT: ${(uiLang === 'da' ? 'Bindinger er ikke tilgængelige i blok-editoren (BEDIT).' : 'Parametric constraints are not available inside Block Editor (BEDIT).')}`]);
         return;
       }
       if (doc.activeTraceId) {
-        appendLogs(['TRACE mode active: exit Trace to delete parametric constraints.']);
+        appendLogs([`CONSTRAINT: ${paramMsg('pickTrace', undefined, uiLang)}`]);
         return;
       }
       const removed = (doc.constraints ?? []).find((c) => c.id === constraintId);

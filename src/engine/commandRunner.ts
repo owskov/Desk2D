@@ -128,6 +128,7 @@ import {
   isWholeEntityFix,
   measureConstraintDefaultValue,
   paramMsg,
+  exactValueText,
 } from '@parametric/index';
 export {
   getConstraintEntityBounds,
@@ -229,7 +230,7 @@ export interface ActiveCommandState {
 }
 
 /**
- * Resolve a blank dimensional value to what the picked objects measure now (exact, 6 decimals), so click-to-finish,
+ * Resolve a blank dimensional value to what the picked objects measure now (full precision), so click-to-finish,
  * Enter/Apply and a later conflict retry all lock the same size instead of falling back to a default.
  */
 function withMeasuredExpression(
@@ -240,7 +241,7 @@ function withMeasuredExpression(
   if (spec.category !== 'dimensional' || spec.expression?.trim()) return spec;
   const picked = ids.map((id) => doc.entities.find((e) => e.id === id)).filter((e): e is CadEntity => Boolean(e));
   const m = measureConstraintDefaultValue(spec.kind as DimensionalConstraintKind, picked);
-  return m !== null && Number.isFinite(m) ? { ...spec, expression: String(Number(m.toFixed(6))) } : spec;
+  return m !== null && Number.isFinite(m) ? { ...spec, expression: exactValueText(m) } : spec;
 }
 
 /** Clear an active transparent point modifier (M2P / FROM) and restore the command's saved prompt and basePoint. */

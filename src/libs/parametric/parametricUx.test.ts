@@ -649,3 +649,103 @@ describe('Council round 4: blank values, scoped remedies, precise variable delet
     expect(shown.size).toBe(24);
   });
 });
+
+describe('Council round 4 (Sol): token-safe variables, exact measured values', () => {
+  it('variable references use the formula tokenizer: 1.e-7 and sin(30) are not variables', async () => {
+    const { exprUsesVariable, replaceVariable } = await import('./expressions');
+    expect(exprUsesVariable('1.e-7+e', 'e')).toBe(true);
+    expect(replaceVariable('1.e-7+e', 'e', '2')).toBe('1.e-7+2');
+    expect(exprUsesVariable('1.e-7', 'e')).toBe(false);
+    expect(exprUsesVariable('sin(30)', 'sin')).toBe(false);
+    expect(replaceVariable('sin(30) + sin', 'sin', '5')).toBe('sin(30) + 5');
+    expect(replaceVariable('width/2 + widthX', 'width', '120')).toBe('120/2 + widthX');
+  });
+
+  it('deleting e = 2 keeps 1.e-7+e at 2.0000001 (no regex rewrite of the number)', async () => {
+    const { planVariableDelete } = await import('./variableDelete');
+    const P = (name: string, expression: string) => ({ name, expression, value: 0 });
+    const plan = planVariableDelete([P('e', '2'), P('x', '1.e-7+e')], [], 'e');
+    expect(plan.ok).toBe(true);
+    if (!plan.ok) return;
+    expect(plan.parameters[0].expression).toBe('1.e-7+2');
+    expect(plan.parameters[0].value).toBeCloseTo(2.0000001, 12);
+  });
+
+  it('a blank Builder value on a tiny hole keeps its exact size (never rounds to 0)', () => {
+    const doc: CadDocument = { ...createBlankDocument(), entities: [C('tiny', [0, 0], 2e-7)] };
+    const r = tryApplyConstraintSafely(doc, { category: 'dimensional', kind: 'diameter', entityIds: ['tiny'] });
+    expect(r.ok).toBe(true);
+    const c = r.doc.constraints!.find((x) => x.kind === 'diameter')!;
+    expect(Number(c.expression)).toBeCloseTo(4e-7, 18);
+    expect((r.doc.entities[0] as CircleEntity).radius).toBeCloseTo(2e-7, 15);
+  });
+
+  it('the "Keep" chip of a DC command locks the exact measured size, not the display rounding', () => {
+    const doc: CadDocument = { ...createBlankDocument(), entities: [L('a', [0, 0], [100.123456789, 0])] };
+    const s = startCommand('DCDISTANCE', doc, new Set(['a']));
+    const chip = s.nextState?.options?.[0];
+    expect(chip).toBeDefined();
+    expect(Number(chip!.keyword)).toBeCloseTo(100.123456789, 9);
+  });
+});
+
+describe('Council round 4 (Sol): "+N" stays visible and never overlaps', () => {
+  it.each([12, 6, 3])('24 holes at the top edge, spacing %s: every badge and pill on screen, no overlaps, all rules reachable', async (gap) => {
+    const { layoutConstraintBadges } = await import('../renderer/advancedDraw');
+    let doc: CadDocument = { ...createBlankDocument(), entities: Array.from({ length: 24 }, (_, i) => C(`c${i}`, [i * gap, 0], Math.min(4, gap / 2.2))) };
+    for (let i = 0; i < 24; i++) {
+      doc = tryApplyConstraintSafely(doc, { category: 'dimensional', kind: 'diameter', entityIds: [`c${i}`] }).doc;
+    }
+    const vp = { width: 800, height: 600 };
+    const hits = layoutConstraintBadges(doc, (p) => ({ x: 40 + p.x * 2.5, y: 6 - p.y * 2.5 }), 2.5, undefined, vp);
+    for (let i = 0; i < hits.length; i++)
+      for (let j = i + 1; j < hits.length; j++) {
+        const a = hits[i], b = hits[j];
+        expect(a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h).toBe(false);
+      }
+    for (const h of hits) {
+      expect(h.x).toBeGreaterThanOrEqual(0);
+      expect(h.y).toBeGreaterThanOrEqual(0);
+      expect(h.x + h.w).toBeLessThanOrEqual(vp.width);
+      expect(h.y + h.h).toBeLessThanOrEqual(vp.height);
+    }
+    const shown = new Set<string>();
+    for (const h of hits) for (const id of h.overflowConstraintIds ?? [h.constraint.id]) shown.add(id);
+    expect(shown.size).toBe(24);
+  });
+});
+
+describe('Council round 4 (Neon): precise value errors, honest "+N" count', () => {
+  it('a Builder value <= 0 is refused with "must be greater than 0" before any solving', () => {
+    const doc: CadDocument = { ...createBlankDocument(), entities: [L('a', [0, 0], [120, 0])] };
+    const r = tryApplyConstraintSafely(doc, { category: 'dimensional', kind: 'distance', entityIds: ['a'], expression: '10 - 20', lang: 'en' });
+    expect(r.ok).toBe(false);
+    expect(r.warning).toMatch(/greater than 0/);
+  });
+
+  it('DCDISTANCE with an unknown variable names the problem and keeps the value prompt open', () => {
+    const doc: CadDocument = { ...createBlankDocument(), entities: [L('a', [0, 0], [120, 0])] };
+    const s = startCommand('DCDISTANCE', doc, new Set(['a']));
+    const r = handleCommandInput(s.nextState!, 'brede', doc, null, 5);
+    expect(r.docPatch).toBeUndefined();
+    expect(r.nextState?.name).toBe('DCDISTANCE');
+    expect((r.logs ?? []).join(' ')).toMatch(/brede/);
+    const neg = handleCommandInput(s.nextState!, '5 - 9', doc, null, 5);
+    expect(neg.docPatch).toBeUndefined();
+    expect(neg.nextState?.name).toBe('DCDISTANCE');
+  });
+
+  it('"+N" counts unique hidden rules (a two-object rule folded at both anchors counts once)', async () => {
+    const { layoutConstraintBadges } = await import('../renderer/advancedDraw');
+    let doc: CadDocument = { ...createBlankDocument(), entities: [L('a', [0, 0], [10, 0]), L('b', [0, 0.5], [10, 0.5])] };
+    for (const k of ['horizontal', 'parallel', 'equal', 'collinear', 'fix'] as const) {
+      const ids = k === 'horizontal' || k === 'fix' ? ['a'] : ['a', 'b'];
+      doc = { ...doc, constraints: [...(doc.constraints ?? []), { id: `c-${k}`, category: 'geometric', kind: k, entityIds: ids }] };
+    }
+    const hits = layoutConstraintBadges(doc, (p) => ({ x: 300 + p.x * 4, y: 300 - p.y * 4 }), 4, undefined, { width: 800, height: 600 });
+    for (const h of hits.filter((x) => x.overflowCount)) {
+      expect(h.overflowCount).toBe(new Set(h.overflowConstraintIds).size);
+      expect(h.text).toBe(`+${h.overflowCount}`);
+    }
+  });
+});

@@ -1375,11 +1375,13 @@ export function layoutConstraintBadges(
     const ax = cl?.x ?? toScreen(o.anchor).x;
     const ay = cl?.y ?? o.sy;
     const ids = [...new Set(o.ids)];
+    // Pills reserve room for "+99" up front, so merging more hidden rules in never widens one into a neighbour.
     const makePill = (count: number) => {
       const text = `+${count}`;
-      return { text, w: Math.max(height, estimateW(text) + height * 0.7) };
+      return { text, w: Math.max(height, estimateW(count > 99 ? text : '+99') + height * 0.7) };
     };
-    const pill = makePill(o.count);
+    // Count unique rules: a two-object rule folded at both of its anchors is still one hidden rule.
+    const pill = makePill(ids.length);
     const spot = findSpot(ax, ay, pill.w, rowEnd.get(key));
     if (!spot) {
       // Even the "+N" pill has no room: merge into the nearest pill so every hidden rule stays reachable.
@@ -1395,8 +1397,8 @@ export function layoutConstraintBadges(
       }
       if (best >= 0) {
         const p = hits[best];
-        p.overflowCount = (p.overflowCount ?? 0) + o.count;
         p.overflowConstraintIds = [...new Set([...(p.overflowConstraintIds ?? []), ...ids])];
+        p.overflowCount = p.overflowConstraintIds.length;
         p.text = `+${p.overflowCount}`;
         p.w = makePill(p.overflowCount).w;
         p.cx = p.x + p.w / 2;
@@ -1404,8 +1406,13 @@ export function layoutConstraintBadges(
         continue;
       }
     }
-    const x = spot ? spot.x : (rowEnd.get(key) ?? ax + 8);
-    const cy = spot ? spot.cy : ay - 13;
+    // Last resort (no free room and no pill nearby): still keep the pill on screen and clickable.
+    let x = spot ? spot.x : (rowEnd.get(key) ?? ax + 8);
+    let cy = spot ? spot.cy : ay - 13;
+    if (!spot && viewport) {
+      x = Math.min(Math.max(0, x), Math.max(0, viewport.width - pill.w));
+      cy = Math.min(Math.max(height / 2, cy), Math.max(height / 2, viewport.height - height / 2));
+    }
     rowEnd.set(key, x + pill.w + 3);
     const hit: ConstraintBadgeHit = {
       constraint: o.first,
@@ -1418,7 +1425,7 @@ export function layoutConstraintBadges(
       w: pill.w,
       h: height,
       anchorWorld: o.anchor,
-      overflowCount: o.count,
+      overflowCount: ids.length,
       overflowConstraintIds: ids,
     };
     hits.push(hit);

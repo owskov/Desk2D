@@ -625,6 +625,89 @@ export default {
         return 'Blank Builder value + Enter kept 120; Ø8→Ø16 on a fixed hole fixed in one click, independent 15 line untouched, Undo reverts';
       });
 
+      // ── 15. Council round 4: panel saves keep the scoped solve; Builder conflict fix follows the selection ─────
+      await recordStep('Builder/Parameters never re-solve an independent sketch with an old unmet rule; a Builder fix is dropped when the selection changes', 'Dim Constraint… / Parameters panel / canvas click', 'Noun-first + docked panels + reopen .f2d', async () => {
+        const ids = await sketch([line('0,0', '120,0'), line('150,0', '165,0')], ['-20,-40', '200,60']);
+        let doc = await pick('DCDISTANCE', [[157.5, 0]], '15');
+        // A drawing saved elsewhere with an old, unmet rule on the separate line B (25 while it measures 15).
+        const project = JSON.parse(await page.evaluate(() => window.__DESK2D_TEST__.serializeActiveProject()));
+        const old = (project.document.constraints ?? []).find((c) => c.kind === 'distance' && c.entityIds.includes(ids[1]));
+        assert(old, 'B has no length rule to age');
+        old.expression = '25';
+        old.targetValue = 25;
+        await page.setInputFiles('[data-testid="file-open-input"]', {
+          name: 'old-rule.f2d',
+          mimeType: 'application/json',
+          buffer: Buffer.from(JSON.stringify(project)),
+        });
+        await page.waitForFunction(
+          (bId) => {
+            const d = window.__DESK2D_TEST__.getStateSummary();
+            return d.entityCount === 2;
+          },
+          ids[1],
+          { timeout: 8000 },
+        );
+        await escapeAll();
+        doc = await getActiveDoc(page);
+        const lenB = () => len(ent(doc, ids[1]));
+        assert(cons(doc).some((c) => c.kind === 'distance' && Number(c.targetValue) === 25), 'Reopened drawing lost the old 25 rule');
+        assert(near(lenB(), 15, 1e-6), `Reopening already solved B: ${lenB()}`);
+        await submitCli(page, 'ZOOM');
+        await submitCli(page, 'W');
+        await submitCli(page, '-20,-40');
+        await submitCli(page, '200,60');
+        await escapeAll();
+
+        // Builder (noun-first): A = 100 saved as a new variable "aLen" → only A changes.
+        await clickWorld(60, 0);
+        await ribbon('DIMCONSTRAINT');
+        await page.locator('[data-testid="constraint-value-input"]').fill('100');
+        await page.locator('[data-testid="constraint-param-name-input"]').fill('aLen');
+        await page.locator('[data-testid="constraint-primary-btn"]').click();
+        await waitRaf(page);
+        await escapeAll();
+        doc = await getActiveDoc(page);
+        assert(near(len(ent(doc, ids[0])), 100, 1e-4), `Builder did not set A = 100: ${len(ent(doc, ids[0]))}`);
+        assert(near(lenB(), 15, 1e-6), `Builder save re-solved the independent line B: ${lenB()}`);
+
+        // Parameters: change aLen to 90 inline, then delete it → A keeps 90, B stays 15 throughout.
+        await ribbon('PARAMETERS');
+        const cell = page.locator('[data-testid="param-var-expr-aLen"]');
+        await cell.fill('90');
+        await cell.press('Enter');
+        await waitRaf(page);
+        doc = await getActiveDoc(page);
+        assert(near(len(ent(doc, ids[0])), 90, 1e-4), `Variable edit did not move A to 90: ${len(ent(doc, ids[0]))}`);
+        assert(near(lenB(), 15, 1e-6), `Variable edit re-solved B: ${lenB()}`);
+        guards.setNextNativeDialogDecision('accept'); // "aLen is used by 1 rule — delete anyway?"
+        await page.locator('[data-testid="param-var-delete-aLen"]').click();
+        await waitRaf(page);
+        doc = await getActiveDoc(page);
+        assert(!(doc.parameters ?? []).some((p) => p.name === 'aLen'), 'Variable aLen not deleted');
+        assert(near(len(ent(doc, ids[0])), 90, 1e-4), `Deleting aLen changed A: ${len(ent(doc, ids[0]))}`);
+        assert(near(lenB(), 15, 1e-6), `Deleting aLen re-solved B: ${lenB()}`);
+        await escapeAll();
+
+        // Builder conflict on the fixed line A, then select B: the "Remove … & apply" fix must disappear.
+        doc = await pick('GCFIX', [[45, 0]]);
+        await clickWorld(45, 0);
+        await ribbon('DIMCONSTRAINT');
+        await page.locator('[data-testid="constraint-value-input"]').fill('50');
+        await page.locator('[data-testid="constraint-primary-btn"]').click();
+        await waitRaf(page);
+        const fixBtn = page.locator('[data-testid="constraint-remove-conflict-btn"]');
+        assert((await fixBtn.count()) === 1, `No one-click fix for 50 on the fixed line: ${(await summary()).lastLogs.slice(-1)}`);
+        await clickWorld(157.5, 0);
+        await waitRaf(page);
+        assert((await fixBtn.count()) === 0, 'The Builder still offers a fix computed for the previous selection');
+        await escapeAll();
+        doc = await getActiveDoc(page);
+        assert(cons(doc).some((c) => c.kind === 'fix' && c.entityIds.includes(ids[0])), "A lost its Fix");
+        assert(near(lenB(), 15, 1e-6), `B changed: ${lenB()}`);
+        return 'Old unmet rule on B left alone by Builder save, variable edit and delete; Builder fix withdrawn on selection change';
+      });
+
       assert(guards.telemetry.pageErrors.length === 0, `Page errors: ${guards.telemetry.pageErrors.slice(0, 3).join(' | ')}`);
       assert(guards.telemetry.consoleErrors.length === 0, `Console errors: ${guards.telemetry.consoleErrors.slice(0, 3).join(' | ')}`);
     } finally {
