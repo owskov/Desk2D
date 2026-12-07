@@ -23,9 +23,9 @@ function splineSamples(e: Pick<SplineEntity, 'points' | 'closed' | 'mode' | 'deg
   return sampleSpline(e.points, e.closed, segs);
 }
 
-function distToPolyline(p: Point2D, poly: readonly Point2D[]): number {
+function distToPolyline(p: Point2D, poly: readonly Point2D[], from = 0, to = poly.length - 1): number {
   let best = Infinity;
-  for (let i = 0; i + 1 < poly.length; i++) {
+  for (let i = Math.max(0, from); i + 1 < poly.length && i < to; i++) {
     const a = poly[i];
     const b = poly[i + 1];
     const dx = b.x - a.x;
@@ -39,12 +39,34 @@ function distToPolyline(p: Point2D, poly: readonly Point2D[]): number {
   return best;
 }
 
-/** Symmetric max deviation between two sampled curves (Hausdorff on dense samples). */
-export function curveDeviation(a: readonly Point2D[], b: readonly Point2D[]): number {
+function cumulativeFractions(pts: readonly Point2D[]): number[] {
+  const out = [0];
+  for (let i = 1; i < pts.length; i++) out.push(out[i - 1] + dist(pts[i - 1], pts[i]));
+  const total = out[out.length - 1] || 1;
+  return out.map((v) => v / total);
+}
+
+/** One direction of the deviation: each point of `a` against the part of `b` at the same arc-length fraction. */
+function directedDeviation(a: readonly Point2D[], b: readonly Point2D[]): number {
+  if (b.length < 2) return a.reduce((m, p) => Math.max(m, b[0] ? dist(p, b[0]) : 0), 0);
+  const fa = cumulativeFractions(a);
+  const fb = cumulativeFractions(b);
+  const window = Math.max(16, Math.ceil(b.length * 0.02));
   let worst = 0;
-  for (const p of a) worst = Math.max(worst, distToPolyline(p, b));
-  for (const p of b) worst = Math.max(worst, distToPolyline(p, a));
+  let j = 0;
+  for (let i = 0; i < a.length; i++) {
+    while (j + 1 < fb.length && fb[j + 1] < fa[i]) j++;
+    worst = Math.max(worst, distToPolyline(a[i], b, j - window, j + window + 1));
+  }
   return worst;
+}
+
+/**
+ * Symmetric max deviation between two sampled curves that run the same way (Hausdorff, windowed by arc length
+ * so it stays O(n) on long splines). A mismatch outside the window can only over-estimate, i.e. refuse — never hide a change.
+ */
+export function curveDeviation(a: readonly Point2D[], b: readonly Point2D[]): number {
+  return Math.max(directedDeviation(a, b), directedDeviation(b, a));
 }
 
 function bboxDiagonal(pts: readonly Point2D[]): number {

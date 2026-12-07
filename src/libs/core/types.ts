@@ -252,8 +252,8 @@ export interface AssociativeArrayMeta {
   fillAngleDeg?: number;
   rotateItems?: boolean;
   pathEntityId?: string;
-  /** Number of source objects (stored since ARRAYEDIT keeps multi-object arrays intact). */
-  sourceCount?: number;
+  /** Ids of the original (source) objects, so ARRAYEDIT rebuilds from them regardless of draw order. */
+  sourceIds?: string[];
   /** Path arrays: how items were distributed (Divide by count or Measure by spacing) and the spacing. */
   pathMode?: 'count' | 'distance';
   pathSpacing?: number;

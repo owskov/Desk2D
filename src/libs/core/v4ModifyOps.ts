@@ -1086,37 +1086,36 @@ export function updateAssociativeArray(
     return {
       doc,
       itemCount: members.length,
-      error: 'This path array was made by an older version that did not record its spacing, so it cannot be rebuilt without moving items. Nothing was changed — explode it and create a new path array.',
+      error: 'This path array was made by an older version that did not record its spacing, so it cannot be rebuilt without moving items. Nothing was changed — use Array again on the objects to make a new path array.',
     };
   }
   if (oldMeta.kind === 'path' && !remaining.some((e) => e.id === oldMeta.pathEntityId)) {
-    return { doc, itemCount: members.length, error: 'The path curve of this array was erased, so it cannot be rebuilt. Undo the erase, or explode the array and create a new one.' };
+    return { doc, itemCount: members.length, error: 'The path curve of this array was erased, so it cannot be rebuilt. Nothing was changed — undo the erase, or use Array again on the objects to make a new array.' };
   }
-  // The source set is the first members (they existed before the copies were appended). Arrays store
-  // how many sources they have; for older arrays it is inferred only when the member count is unambiguous.
-  let nSrc = oldMeta.sourceCount ?? 0;
-  if (!nSrc) {
-    const k = generate([strip(members[0])], oldMeta)?.length ?? 0;
-    if (members.length === 1 || members.length === k + 1) nSrc = 1;
-    else if (k > 0 && members.length % (k + 1) === 0) nSrc = members.length / (k + 1);
-  }
-  if (!nSrc || nSrc > members.length) {
+  // Sources are identified by the ids stored when the array was made (draw order can change). Older arrays
+  // without stored ids are only safe when a single object is left (it must be the source).
+  const ids = oldMeta.sourceIds;
+  const byId = new Map(members.map((e) => [e.id, e]));
+  if (ids ? ids.length === 0 || !ids.every((id) => byId.has(id)) : members.length !== 1) {
     return {
       doc,
       itemCount: members.length,
-      error: 'This array cannot be rebuilt safely (some of its objects were erased, or it was made by an older version). Nothing was changed — explode it and create a new array.',
+      error: ids
+        ? 'The original object(s) of this array were erased, so it cannot be rebuilt safely. Nothing was changed — undo the erase, or use Array again on the objects to make a new array.'
+        : 'This array was made by an older version that did not record its original objects, so it cannot be rebuilt safely. Nothing was changed — use Array again on the objects to make a new array.',
     };
   }
-  const sources = members.slice(0, nSrc).map(strip);
-  // Stored layout must still be complete: an erased source or copy would otherwise shift or silently restore items.
-  if (oldMeta.sourceCount && members.length !== nSrc + (generate(sources, oldMeta)?.length ?? -1)) {
+  const sources = (ids ? ids.map((id) => byId.get(id)!) : members).map(strip);
+  const nSrc = sources.length;
+  // Stored layout must still be complete: an erased copy would otherwise be silently restored.
+  if (ids && members.length !== nSrc + (generate(sources, oldMeta)?.length ?? -1)) {
     return {
       doc,
       itemCount: members.length,
       error:
         oldMeta.kind === 'path'
-          ? 'This array no longer matches its path (objects were erased or the path curve was changed), so it cannot be rebuilt safely. Nothing was changed — undo that change, or explode it and create a new array.'
-          : 'Some objects of this array were erased, so it cannot be rebuilt safely. Nothing was changed — undo the erase, or explode it and create a new array.',
+          ? 'This array no longer matches its path (objects were erased or the path curve was changed), so it cannot be rebuilt safely. Nothing was changed — undo that change, or use Array again on the objects to make a new array.'
+          : 'Some objects of this array were erased, so it cannot be rebuilt safely. Nothing was changed — undo the erase, or use Array again on the objects to make a new array.',
     };
   }
   const copies = generate(sources, meta);

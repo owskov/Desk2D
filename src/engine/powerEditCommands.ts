@@ -229,20 +229,28 @@ function ghostPreview(entities: readonly CadEntity[], dx: number, dy: number): C
   return out;
 }
 
-function nestedWorldChildren(parent: CadEntity, doc: CadDocument): CadEntity[] {
-  let children: CadEntity[];
+/**
+ * World-space children of a block/xref that are VISIBLE in the drawing (same layer rules as the canvas), so the ghost
+ * and the copy match what the user sees. `hidden` counts children left out because their layer is off/frozen.
+ */
+function nestedWorldChildren(parent: CadEntity, doc: CadDocument): { children: CadEntity[]; hidden: number } {
+  let all: CadEntity[];
+  let visible: CadEntity[];
   if (parent.type === 'insert') {
-    children = resolveDynamicInsertEntities(parent, doc, { applyLayerVisibility: false });
+    all = resolveDynamicInsertEntities(parent, doc, { applyLayerVisibility: false });
+    visible = resolveDynamicInsertEntities(parent, doc).filter((c) => isEntityVisible(c, doc));
   } else if (parent.type === 'xref') {
     const m = matBlockTransform(parent.position, parent.rotation, parent.scaleX, parent.scaleY, { x: 0, y: 0 });
-    children = parent.entities.map((c) => transformEntityByMatrix(c, m));
+    all = parent.entities.map((c) => transformEntityByMatrix(c, m));
+    visible = all.filter((c) => isEntityVisible(c, doc));
   } else {
-    return [];
+    return { children: [], hidden: 0 };
   }
-  if ((parent.type === 'insert' || parent.type === 'xref') && parent.clipPolygon && parent.clipPolygon.length >= 3) {
-    children = clipEntitiesToPolygon(children, parent.clipPolygon, doc);
+  const hidden = Math.max(0, all.length - visible.length);
+  if (parent.clipPolygon && parent.clipPolygon.length >= 3) {
+    visible = clipEntitiesToPolygon(visible, parent.clipPolygon, doc);
   }
-  return children.map((c) => cloneEntity(c, true));
+  return { children: visible.map((c) => cloneEntity(c, true)), hidden };
 }
 
 const PROJ_MODES: Record<string, Projection2DMode> = {
@@ -394,12 +402,18 @@ export function tryStartPowerEditCommand(
     case 'NCOPY': {
       const parent = doc.entities.find((e) => e.id === ids[0]);
       if (!parent) return null;
-      const children = nestedWorldChildren(parent, doc);
-      if (children.length === 0) return { nextState: null, logs: ['NCOPY: The block has no geometry to copy.'] };
+      const { children, hidden } = nestedWorldChildren(parent, doc);
+      const hiddenNote = hidden ? ` ${hidden} hidden object(s) (layer off or frozen) are left out.` : '';
+      if (children.length === 0) {
+        return {
+          nextState: null,
+          logs: [hidden ? `NCOPY: Nothing visible to copy — all ${hidden} object(s) in the block are hidden (layer off or frozen). Turn those layers on first.` : 'NCOPY: The block has no geometry to copy.'],
+        };
+      }
       const label = parent.type === 'insert' ? `block "${parent.blockName}"` : 'xref';
       return {
         nextState: ncopyBaseState(label, children, []),
-        logs: [`NCOPY: ${children.length} object(s) in ${label}. Click a base point and then where the copy goes, or choose Pick objects / In place.`],
+        logs: [`NCOPY: ${children.length} visible object(s) in ${label}.${hiddenNote} Click a base point and then where the copy goes, or choose Pick objects / In place.`],
       };
     }
 

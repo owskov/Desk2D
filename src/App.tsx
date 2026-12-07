@@ -6446,7 +6446,7 @@ export const App: React.FC = () => {
         onApplyRectArray={(rows, cols, rowSp, colSp) => {
           const arrayId = createId('arr');
           const srcIds = new Set(selectedIds);
-          const meta = { arrayId, kind: 'rect' as const, rows, cols, rowSpacing: rowSp, colSpacing: colSp, sourceCount: doc.entities.filter((e) => srcIds.has(e.id)).length };
+          const meta = { arrayId, kind: 'rect' as const, rows, cols, rowSpacing: rowSp, colSpacing: colSp, sourceIds: doc.entities.filter((e) => srcIds.has(e.id)).map((e) => e.id) };
           const src = doc.entities.filter((e) => srcIds.has(e.id));
           const created = createRectangularArray(src, rows, cols, rowSp, colSp).map((e) => ({ ...e, arrayMeta: meta }));
           commitDocChange(
@@ -6464,7 +6464,7 @@ export const App: React.FC = () => {
         onApplyPolarArray={(center, count, fillDeg, rotateItems) => {
           const arrayId = createId('arr');
           const srcIds = new Set(selectedIds);
-          const meta = { arrayId, kind: 'polar' as const, center: { ...center }, count, fillAngleDeg: fillDeg, rotateItems, sourceCount: doc.entities.filter((e) => srcIds.has(e.id)).length };
+          const meta = { arrayId, kind: 'polar' as const, center: { ...center }, count, fillAngleDeg: fillDeg, rotateItems, sourceIds: doc.entities.filter((e) => srcIds.has(e.id)).map((e) => e.id) };
           const src = doc.entities.filter((e) => srcIds.has(e.id));
           const created = createPolarArray(src, center, count, fillDeg, rotateItems, doc).map((e) => ({ ...e, arrayMeta: meta }));
           commitDocChange(
@@ -6509,7 +6509,7 @@ export const App: React.FC = () => {
             pathEntityId,
             count: Math.round(createdRaw.length / src.length) + 1,
             rotateItems: align,
-            sourceCount: src.length,
+            sourceIds: src.map((e) => e.id),
             pathMode: mode,
             ...(mode === 'distance' ? { pathSpacing: value } : {}),
           };

@@ -699,7 +699,7 @@ const ArrayModal: React.FC<{
         <div className="modal-body grid-2">
           {editPathMissing && (
             <p className="span-2" role="alert" style={{ color: "var(--danger, #f87171)", margin: 0 }}>
-              The path curve of this array was erased, so it cannot be updated. Undo the erase, or explode the array and create a new one.
+              The path curve of this array was erased, so it cannot be updated. Undo the erase, or use Array again on the objects to make a new array.
             </p>
           )}
           <label>

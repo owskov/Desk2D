@@ -426,6 +426,38 @@ describe('Power Edit — Ribbon catalog (RAPPORT §3 7.4 / 2.11)', () => {
   });
 });
 
+describe('Power Edit — council round 4 fixes', () => {
+  it('NCOPY ghost and copy leave out block children on hidden layers, and say so', () => {
+    const doc = doc0();
+    doc.layers.push({ ...doc.layers[0], name: 'OFFLAYER', visible: false });
+    doc.blocks.HOLE = {
+      name: 'HOLE',
+      basePoint: pt(0, 0),
+      entities: [
+        { ...makeBaseProps(doc), id: 'bc', type: 'circle', center: pt(0, 0), radius: 5 } as CadEntity,
+        { ...makeBaseProps(doc), id: 'bh', type: 'line', layer: 'OFFLAYER', p1: pt(-5, 0), p2: pt(5, 0) } as CadEntity,
+      ],
+    } as never;
+    add(doc, { id: 'ins', type: 'insert', blockName: 'HOLE', position: pt(50, 25), scaleX: 1, scaleY: 1, rotation: 0 } as never);
+    const res = startCommand('NCOPY', doc, new Set(['ins']));
+    expect(res.nextState?.mode).toBe('BASE');
+    expect(res.nextState?.ghostEntities?.map((e) => e.type)).toEqual(['circle']);
+    expect(res.logs?.join(' ')).toMatch(/1 visible object.*1 hidden object\(s\) \(layer off or frozen\) are left out/);
+  });
+
+  it('SPLINEDIT converts a 48-point spline quickly and exactly (Fit -> CV) without a quadratic check', () => {
+    const pts = Array.from({ length: 48 }, (_, i) => pt(i * 10, Math.sin(i * 0.7) * 30));
+    const doc = doc0();
+    add(doc, { id: 'big', type: 'spline', mode: 'fit', closed: false, points: pts } as never);
+    const t0 = performance.now();
+    const cv = convertSplineMode(doc.entities[0] as SplineEntity, 'cv');
+    const back = convertSplineMode(cv.entity, 'fit');
+    expect(performance.now() - t0).toBeLessThan(2000);
+    expect(cv.maxDeviation).toBeLessThan(1e-6);
+    expect(back.maxDeviation).toBeLessThanOrEqual(back.tolerance);
+  });
+});
+
 describe('Power Edit — council round 3 fixes', () => {
   it('SPLINEDIT refuses Fit points for a rational arc it cannot represent within tolerance (measured densely)', () => {
     const w = Math.SQRT1_2;
@@ -460,7 +492,7 @@ describe('Power Edit — council round 3 fixes', () => {
     const doc = plate();
     const typo = input(startCommand('SPLINEDIT', doc, new Set()), 'xyz', doc);
     expect(typo.logs?.join(' ')).not.toMatch(/None of those objects/);
-    const meta = { arrayId: 'arr_b', kind: 'rect' as const, rows: 1, cols: 3, rowSpacing: 10, colSpacing: 50, sourceCount: 1 };
+    const meta = { arrayId: 'arr_b', kind: 'rect' as const, rows: 1, cols: 3, rowSpacing: 10, colSpacing: 50, sourceIds: ['b0'] };
     add(doc, { id: 'b50', type: 'circle', center: pt(250, 0), radius: 1, arrayMeta: meta } as never);
     add(doc, { id: 'b100', type: 'circle', center: pt(300, 0), radius: 1, arrayMeta: meta } as never);
     const res = startCommand('ARRAYEDIT', doc, new Set(['b50']));
@@ -499,7 +531,7 @@ describe('Power Edit — council round 2 fixes', () => {
   it('ARRAYEDIT with a stored source count rebuilds a Measure path array by its spacing', () => {
     const doc = doc0();
     add(doc, { id: 'path', type: 'line', p1: pt(0, 0), p2: pt(90, 0) });
-    const meta = { arrayId: 'arr_d', kind: 'path' as const, pathEntityId: 'path', count: 4, rotateItems: false, sourceCount: 1, pathMode: 'distance' as const, pathSpacing: 30 };
+    const meta = { arrayId: 'arr_d', kind: 'path' as const, pathEntityId: 'path', count: 4, rotateItems: false, sourceIds: ['s0'], pathMode: 'distance' as const, pathSpacing: 30 };
     for (const x of [0, 30, 60, 90]) add(doc, { id: `s${x}`, type: 'circle', center: pt(x, 0), radius: 1, arrayMeta: meta } as never);
     const out = updateAssociativeArray(doc, 'arr_d', { pathSpacing: 45 });
     expect(out.error).toBeUndefined();
@@ -510,7 +542,7 @@ describe('Power Edit — council round 2 fixes', () => {
   it('ARRAYEDIT refuses when the original or a copy of a stored-layout array was erased', () => {
     const make = (skip: string) => {
       const doc = doc0();
-      const meta = { arrayId: 'arr_r', kind: 'rect' as const, rows: 1, cols: 3, rowSpacing: 10, colSpacing: 50, sourceCount: 1 };
+      const meta = { arrayId: 'arr_r', kind: 'rect' as const, rows: 1, cols: 3, rowSpacing: 10, colSpacing: 50, sourceIds: ['x0'] };
       for (const x of [0, 50, 100]) if (`x${x}` !== skip) add(doc, { id: `x${x}`, type: 'circle', center: pt(x, 0), radius: 1, arrayMeta: meta } as never);
       return doc;
     };
@@ -521,11 +553,21 @@ describe('Power Edit — council round 2 fixes', () => {
       expect(out.doc).toBe(doc);
     }
     expect(updateAssociativeArray(make('none'), 'arr_r', { cols: 4 }).itemCount).toBe(4);
+    // Draw order changed (original sent to front / moved last): unchanged fields keep every item in place.
+    const moved = make('none');
+    moved.entities.push(moved.entities.splice(moved.entities.findIndex((e) => e.id === 'x0'), 1)[0]);
+    const same = updateAssociativeArray(moved, 'arr_r', {});
+    const xs = same.doc.entities.filter((e) => e.type === 'circle').map((e) => (e.type === 'circle' ? e.center.x : 0)).sort((a, b) => a - b);
+    expect(xs).toEqual([0, 50, 100]);
+    // Older multi-object array without recorded originals: refused
+    const old = make('none');
+    for (const e of old.entities) e.arrayMeta = { ...e.arrayMeta!, sourceIds: undefined };
+    expect(updateAssociativeArray(old, 'arr_r', {}).error).toMatch(/older version/);
   });
 
   it('ARRAYEDIT explains an erased path curve instead of claiming success', () => {
     const doc = doc0();
-    const meta = { arrayId: 'arr_m', kind: 'path' as const, pathEntityId: 'gone', count: 3, sourceCount: 1, pathMode: 'count' as const };
+    const meta = { arrayId: 'arr_m', kind: 'path' as const, pathEntityId: 'gone', count: 3, sourceIds: ['s'], pathMode: 'count' as const };
     add(doc, { id: 's', type: 'circle', center: pt(0, 0), radius: 1, arrayMeta: meta } as never);
     expect(updateAssociativeArray(doc, 'arr_m', { count: 5 }).error).toMatch(/path curve .* erased/);
   });
@@ -634,7 +676,7 @@ describe('Power Edit — council round 1 fixes', () => {
 
   it('ARRAYEDIT keeps every source object of a multi-object array', () => {
     const doc = doc0();
-    const meta = { arrayId: 'arr_x', kind: 'rect' as const, rows: 1, cols: 3, rowSpacing: 10, colSpacing: 20 };
+    const meta = { arrayId: 'arr_x', kind: 'rect' as const, rows: 1, cols: 3, rowSpacing: 10, colSpacing: 20, sourceIds: ['a', 'b'] };
     add(doc, { id: 'a', type: 'circle', center: pt(0, 0), radius: 1, arrayMeta: meta } as never);
     add(doc, { id: 'b', type: 'line', p1: pt(0, 0), p2: pt(5, 0), arrayMeta: meta } as never);
     for (const dx of [20, 40]) {
