@@ -271,6 +271,10 @@ export async function runCadWorkflowsSuite({
   releaseCandidate = false,
   only = process.env.SUITE08_ONLY || null,
 } = {}) {
+  const groupSections = await loadGroupSections();
+  if (only && only !== 'core' && only !== 'groups' && !groupSections.some((group) => group.id === only)) {
+    throw new Error(`Unknown Suite 08 selection "${only}". Use core, groups, or a feature group ID.`);
+  }
   const verifiedBuild = verifyBuildManifestArtifacts(['v1-test'], {
     requireLiveWorktreeMatch: releaseCandidate,
   });
@@ -290,12 +294,12 @@ export async function runCadWorkflowsSuite({
   });
 
   // `--only <groupId>` / SUITE08_ONLY=<groupId>: run just that 8.G group section (fast per-branch loop).
-  // `--only core` runs only the built-in 8.1–8.x tests. Default: everything.
+  // `--only core` runs the built-in tests; `--only groups` runs every 8.G section.
   if (only) {
     const runTest = runner.test.bind(runner);
     runner.test = (name, fn, opts) => {
       const isGroup = name.startsWith('8.G[');
-      const wanted = only === 'core' ? !isGroup : name.startsWith(`8.G[${only}]`);
+      const wanted = only === 'core' ? !isGroup : only === 'groups' ? isGroup : name.startsWith(`8.G[${only}]`);
       return wanted ? runTest(name, fn, opts) : Promise.resolve();
     };
   }
@@ -1534,7 +1538,7 @@ export async function runCadWorkflowsSuite({
       waitRaf,
       inspectOpenModalForDeadEnd,
     };
-    for (const group of await loadGroupSections()) {
+    for (const group of groupSections) {
       await runner.test(`8.G[${group.id}] ${group.title}`, () => group.run(groupCtx));
     }
   } finally {
@@ -1544,7 +1548,7 @@ export async function runCadWorkflowsSuite({
 
   const out = runner.writeReport('suite08-cad-workflows');
   const auditFiles = writeFrictionAuditArtifacts(scorecard, out.summary);
-  const overallOk = out.summary.counts.FAIL === 0 && out.summary.counts.XPASS === 0;
+  const overallOk = out.summary.results.length > 0 && out.summary.counts.FAIL === 0 && out.summary.counts.XPASS === 0;
   appendHistoryEntry(
     {
       executedAt: out.summary.executedAt,
