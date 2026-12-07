@@ -52,7 +52,8 @@ export interface ScriptConsolePanelProps {
   /** Make sure the given objects are visible on the canvas (zoom out if needed). */
   onRevealEntities: (doc: CadDocument, ids: string[]) => void;
   onOpenHelp: (articleId: string) => void;
-  onClose: () => void;
+  /** `forResult`: closed to show a script result (narrow screens), not by the user. */
+  onClose: (forResult?: boolean) => void;
 }
 
 export const SCRIPT_LANG_INFO: Record<ScriptLang, { tab: string; ext: string; help: string; intro: string; run: string }> = {
@@ -278,7 +279,7 @@ export const ScriptConsolePanel: React.FC<ScriptConsolePanelProps> = (props) => 
     // Phones / narrow windows: the dock overlays the canvas, so step aside to show the result.
     if (changedDrawing && typeof window !== 'undefined' && window.innerWidth <= 720) {
       props.onLog(['Script console closed to show the result — your code is kept (Tools → LISP / Run Script / JS Macro).']);
-      props.onClose();
+      props.onClose(true);
     }
   };
 
@@ -523,7 +524,7 @@ export const ScriptConsolePanel: React.FC<ScriptConsolePanelProps> = (props) => 
           <button type="button" className="dock-close" title="Help for this language (F1)" aria-label="Help" onClick={() => props.onOpenHelp(info.help)}>
             ?
           </button>
-          <button type="button" className="dock-close" title="Close (Esc) — your code is kept" aria-label="Close script console" onClick={props.onClose}>
+          <button type="button" className="dock-close" title="Close (Esc) — your code is kept" aria-label="Close script console" onClick={() => props.onClose()}>
             ✕
           </button>
         </span>

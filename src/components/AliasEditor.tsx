@@ -1,6 +1,7 @@
 import React, { useMemo, useRef, useState } from 'react';
 import {
   COMMAND_CATALOG,
+  MAX_USER_ALIASES,
   builtinMeaningOf,
   canSaveUserAliases,
   formatPgp,
@@ -51,7 +52,22 @@ export const AliasEditor: React.FC<AliasEditorProps> = ({ doc, userAliases, user
   const aliasUp = alias.trim().toUpperCase();
   const liveMeaning = aliasUp ? (merged[aliasUp] ? { current: merged[aliasUp], builtin: false } : builtinMeaningOf(aliasUp) ? { current: builtinMeaningOf(aliasUp)!, builtin: true } : null) : null;
 
+  const userFull = (a: string) => scope === 'user' && !(a in userAliases) && Object.keys(userAliases).length >= MAX_USER_ALIASES;
+
+  // A pending confirmation belongs to the scope it was checked in: changing scope cancels it.
+  const changeScope = (s: Scope) => {
+    setScope(s);
+    setPendingOverride(null);
+    setPendingImport(null);
+    setNotice(null);
+  };
+
   const save = (v: AliasValidation) => {
+    if (userFull(v.alias)) {
+      setNotice(`Not saved: all drawings already have ${MAX_USER_ALIASES} shortcuts. Remove one below, or choose "This drawing only".`);
+      setPendingOverride(null);
+      return;
+    }
     if (scope === 'user') {
       onSetUserAliases({ ...userAliases, [v.alias]: v.target });
     } else {
@@ -152,8 +168,23 @@ export const AliasEditor: React.FC<AliasEditorProps> = ({ doc, userAliases, user
     });
   };
 
-  const finishImport = (file: string, add: Record<string, string>, note: string) => {
+  const finishImport = (file: string, addAll: Record<string, string>, note: string) => {
     // Import into the scope chosen above (with Preview off only "this drawing" is active).
+    // All-drawings shortcuts are capped: only what fits is imported, and the rest is reported.
+    let add = addAll;
+    if (scope === 'user') {
+      let room = MAX_USER_ALIASES - Object.keys(userAliases).length;
+      add = {};
+      let dropped = 0;
+      for (const [a, t] of Object.entries(addAll)) {
+        if (a in userAliases) add[a] = t;
+        else if (room > 0) {
+          add[a] = t;
+          room--;
+        } else dropped++;
+      }
+      if (dropped) note = [note, `${dropped} not imported: all drawings are limited to ${MAX_USER_ALIASES} shortcuts`].filter(Boolean).join('; ');
+    }
     if (Object.keys(add).length === 0) {
       // Nothing new: no undo step, no dirty drawing.
     } else if (scope === 'user') onSetUserAliases({ ...userAliases, ...add });
@@ -228,11 +259,11 @@ export const AliasEditor: React.FC<AliasEditorProps> = ({ doc, userAliases, user
         </div>
         <div className="mini-row" role="radiogroup" aria-label="Where to save">
           <label className="check-inline">
-            <input type="radio" name="alias-scope" data-testid="alias-scope-user" checked={scope === 'user'} disabled={!userAliasesActive} onChange={() => setScope('user')} /> All drawings (this computer)
+            <input type="radio" name="alias-scope" data-testid="alias-scope-user" checked={scope === 'user'} disabled={!userAliasesActive} onChange={() => changeScope('user')} /> All drawings (this computer)
             {!userAliasesActive && <span className="prop-hint"> — needs Scripts &amp; Macros (Settings → Preview features)</span>}
           </label>
           <label className="check-inline">
-            <input type="radio" name="alias-scope" checked={scope === 'drawing'} onChange={() => setScope('drawing')} /> This drawing only (saved in .f2d)
+            <input type="radio" name="alias-scope" checked={scope === 'drawing'} onChange={() => changeScope('drawing')} /> This drawing only (saved in .f2d)
           </label>
         </div>
         {liveMeaning && !pendingOverride && !problem && (

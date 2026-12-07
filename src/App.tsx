@@ -782,11 +782,14 @@ export const App: React.FC = () => {
       setShowAiPanel(false);
     }
   }, []);
-  const closeScriptConsole = useCallback(() => {
+  /** `forResult`: closed to show a script's result. On phone-width screens the Layers drawer would overlay
+   *  that result, so it is not brought back then (Layers stays one click away). */
+  const closeScriptConsole = useCallback((forResult?: boolean) => {
     setScriptConsole((c) => ({ ...c, open: false }));
     if (layersHiddenForScriptsRef.current) {
       layersHiddenForScriptsRef.current = false;
-      setShowLayersPanel(true);
+      const narrow = typeof window !== 'undefined' && window.innerWidth <= 720;
+      if (!(forResult === true && narrow)) setShowLayersPanel(true);
     }
   }, []);
   // ALIASEDIT shortcuts saved for every drawing on this computer (acad.pgp equivalent).
@@ -1037,7 +1040,7 @@ export const App: React.FC = () => {
   // (same as a run from the console itself). The code in the console is kept.
   const stepConsoleAsideForResult = useCallback(() => {
     if (!scriptConsole.open || typeof window === 'undefined' || window.innerWidth > 720) return;
-    closeScriptConsole();
+    closeScriptConsole(true);
     appendLogs(['Script console closed to show the result — your code is kept (Tools → LISP / Run Script / JS Macro).']);
   }, [scriptConsole.open, closeScriptConsole, appendLogs]);
 

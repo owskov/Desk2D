@@ -924,6 +924,18 @@ export function tryApplyJsPluginDelta(
         conflictReason: 'Macro result discarded: drawing or units changed while the macro was running.',
       };
     }
+    // The macro may have READ any object (e.g. placed a label at a circle it measured), so any drawing edit
+    // while it ran makes its result stale. Camera/view changes keep the same entity objects and are fine.
+    const sameContent =
+      liveDoc.entities === snapshotDoc.entities ||
+      (liveDoc.entities.length === snapshotDoc.entities.length && liveDoc.entities.every((e, i) => e === snapshotDoc.entities[i]));
+    if (!sameContent) {
+      return {
+        applied: false,
+        doc: liveDoc,
+        conflictReason: 'Macro result discarded: the drawing was edited while the macro was running, so its result may be out of date. Run it again.',
+      };
+    }
     const snapById = new Map(snapshotDoc.entities.map((e) => [e.id, e]));
     const liveById = new Map(liveDoc.entities.map((e) => [e.id, e]));
     const touchedIds = new Set<string>([...externalDeletedIds, ...externalModified.map((e) => e.id)]);

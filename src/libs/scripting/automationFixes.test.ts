@@ -251,3 +251,11 @@ describe('council round 6 — startup files on a drawing saved on a layout', () 
     expect(loaded.commands).toEqual({ NUMMERER: 'NUMMERER' });
   });
 });
+
+describe('council round 7 — "." also skips shortcuts with inline options', () => {
+  it('.MYZOOM E does not resolve through MYZOOM → ZOOM', async () => {
+    const { resolveCommandName } = await import('@core/index');
+    expect(resolveCommandName('MYZOOM E', { MYZOOM: 'ZOOM' })).not.toBeNull();
+    expect(resolveCommandName('.MYZOOM E', { MYZOOM: 'ZOOM' })).toBeNull();
+  });
+});

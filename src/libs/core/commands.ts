@@ -384,7 +384,7 @@ export function resolveCommandName(input: string, customAliases?: Record<string,
   if (parts.length >= 2 && parts.length <= 3) {
     const first =
       ALIAS_MAP.get(parts[0]) ??
-      (customAliases?.[parts[0]] ? resolveCommandName(customAliases[parts[0]]) : null);
+      (!forcedBuiltin && customAliases?.[parts[0]] ? resolveCommandName(customAliases[parts[0]]) : null);
     // Accept interactive inline `UNDO <option> [suboption]` (e.g. `UNDO 2`, `UNDO BE`, `UNDO M`, `UNDO B`, `UNDO C NONE`, `UNDO XYZ`)
     if (parts[0] === 'UNDO' && first === 'UNDO') {
       return 'UNDO';

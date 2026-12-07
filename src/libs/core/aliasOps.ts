@@ -8,6 +8,8 @@ import type { PreferenceStorageLike } from './appPreferences';
 
 export const USER_ALIASES_STORAGE_KEY = 'desk2d_user_aliases_v1';
 const MAX_ALIASES = 500;
+/** Most shortcuts kept for all drawings (extra ones would be dropped when saved). */
+export const MAX_USER_ALIASES = MAX_ALIASES;
 const ALIAS_RE = /^[A-Z0-9][A-Z0-9_-]{0,31}$/;
 
 export interface BuiltinAliasRow {

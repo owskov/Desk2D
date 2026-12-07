@@ -541,3 +541,15 @@ describe('council round 6 — only the native sender is used', () => {
     expect(run.syntaxError).toBeDefined(); // the prelude threw before anything could run or be sent
   });
 });
+
+describe('council round 7 — stale reads', () => {
+  it('refuses a result when any object was edited while the macro ran; camera changes are fine', () => {
+    const { doc, holeIds } = docWithHoles();
+    const res = applyMacroOps(doc, [{ op: 'add', kind: 'text', x: 35, y: 60, text: 'H1', height: 3 }]);
+    expect(res.ok).toBe(true);
+    const moved = { ...doc, entities: doc.entities.map((e) => (e.id === holeIds[0] ? { ...e, center: { x: 50, y: 50 } } : e)) } as CadDocument;
+    expect(tryApplyJsPluginDelta(moved, res, doc).conflictReason).toMatch(/edited while the macro was running/);
+    const panned = { ...doc, camera: { ...doc.camera, x: doc.camera.x + 10 } };
+    expect(tryApplyJsPluginDelta(panned, res, doc).applied).toBe(true);
+  });
+});
