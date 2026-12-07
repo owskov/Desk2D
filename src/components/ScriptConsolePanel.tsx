@@ -174,9 +174,11 @@ export const ScriptConsolePanel: React.FC<ScriptConsolePanelProps> = (props) => 
   // LISP or .scr tab is kept for the JS tab (and still logged) instead of appearing under the other editor.
   const langNowRef = useRef(lang);
   langNowRef.current = lang;
-  const [outputState, setOutputState] = useState<{ lang: ScriptLang; lines: OutputLine[] }>({ lang, lines: [] });
-  const setOutput = (lines: OutputLine[], forLang: ScriptLang = langNowRef.current) => setOutputState({ lang: forLang, lines });
-  const output = outputState.lang === lang ? outputState.lines : [];
+  // One result per language: a JS macro finishing later never replaces the LISP result, and switching tabs
+  // never shows (or wipes) another language's output.
+  const [outputs, setOutputs] = useState<Record<ScriptLang, OutputLine[]>>({ lisp: [], scr: [], js: [] });
+  const setOutput = (lines: OutputLine[], forLang: ScriptLang = langNowRef.current) => setOutputs((o) => ({ ...o, [forLang]: lines }));
+  const output = outputs[lang];
   const [newCommands, setNewCommands] = useState<string[]>([]);
   // The exact code of the last successful console run: startup only ever stores code that has actually run.
   const [ranCode, setRanCode] = useState<string | null>(null);
@@ -218,20 +220,18 @@ export const ScriptConsolePanel: React.FC<ScriptConsolePanelProps> = (props) => 
   }, [jsBusy]);
 
   // The language can also change from outside (Ribbon button, typed SCRIPT/APPLOAD/JSRUN while open):
-  // never leave the previous tab's output under the new editor.
+  // each tab keeps its own output; only the LISP command buttons are reset.
   const prevLangRef = useRef(lang);
   useEffect(() => {
     if (prevLangRef.current === lang) return;
     prevLangRef.current = lang;
     if (jsBusy) return; // a running macro reports into its own result
-    setOutput([]);
     setNewCommands([]);
     taRef.current?.focus({ preventScroll: true });
   }, [lang, jsBusy]);
 
   const switchLang = (l: ScriptLang) => {
     if (l === lang) return;
-    setOutput([]);
     setNewCommands([]);
     props.onLangChange(l);
   };
@@ -459,10 +459,10 @@ export const ScriptConsolePanel: React.FC<ScriptConsolePanelProps> = (props) => 
       props.onBufferChange(target, { code: txt, fileName: f.name });
       if (target !== lang) {
         setNewCommands([]);
-        prevLangRef.current = target; // keep the "Loaded …" line below when the tab follows the file
+        prevLangRef.current = target; // already reset here; the effect must not refocus/reset again
         props.onLangChange(target);
       }
-      setOutput([{ kind: 'info', text: `Loaded "${f.name}" (${txt.split('\n').length} lines). Press ${SCRIPT_LANG_INFO[target].run} to run it.` }]);
+      setOutput([{ kind: 'info', text: `Loaded "${f.name}" (${txt.split('\n').length} lines). Press ${SCRIPT_LANG_INFO[target].run} to run it.` }], target);
       requestAnimationFrame(() => {
         if (taRef.current) taRef.current.scrollTop = 0;
       });

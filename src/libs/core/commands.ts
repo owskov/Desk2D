@@ -371,7 +371,9 @@ export function resolveCommandName(input: string, customAliases?: Record<string,
   // Strip AutoCAD transparent (`'`), international (`_`), built-in (`.`), and command-line (`-`) prefixes (e.g. `'_.ZOOM`, `-LAYER`)
   const key = raw.replace(/^'+/, '').replace(/^[_.-]+/, '');
   if (!key) return null;
-  if (customAliases) {
+  // A "." prefix (".LINE", "_.LINE") forces the built-in command, so user shortcuts are skipped.
+  const forcedBuiltin = /^'*_?\./.test(raw);
+  if (customAliases && !forcedBuiltin) {
     const mapped = customAliases[raw] ?? customAliases[key];
     if (mapped) return resolveCommandName(mapped);
   }

@@ -74,8 +74,12 @@ export const AliasEditor: React.FC<AliasEditorProps> = ({ doc, userAliases, user
     setPendingOverride(null);
   };
 
+  // Confirm overwriting what the chosen scope would replace: a user-wide save replaces the user-wide binding
+  // (a drawing's own shortcut only shadows it here); a drawing save overrides what runs in this drawing now.
+  const overrideBasis = scope === 'user' ? userAliases : merged;
+
   const bind = () => {
-    const v = validateAliasBinding(alias, target, { customAliases: merged, lispCommands });
+    const v = validateAliasBinding(alias, target, { customAliases: overrideBasis, lispCommands });
     setNotice(null);
     if (!v.ok) {
       setProblem(v);
@@ -116,7 +120,7 @@ export const AliasEditor: React.FC<AliasEditorProps> = ({ doc, userAliases, user
       const overrides: Array<{ alias: string; target: string; current: string }> = [];
       let same = 0;
       for (const [a, t] of Object.entries(aliases)) {
-        const v = validateAliasBinding(a, t, { customAliases: merged, lispCommands });
+        const v = validateAliasBinding(a, t, { customAliases: overrideBasis, lispCommands });
         if (!v.ok) {
           bad.push(`${a}→${t}`);
           continue;
@@ -211,7 +215,7 @@ export const AliasEditor: React.FC<AliasEditorProps> = ({ doc, userAliases, user
             />
             <datalist id="alias-command-list">
               {lispNames.map((n) => (
-                <option key={`lisp-${n}`} value={n}>{`${n} (your LISP command)`}</option>
+                <option key={`lisp-${n}`} value={`C:${n}`}>{`${n} (your LISP command)`}</option>
               ))}
               {COMMAND_CATALOG.map((c) => (
                 <option key={c.name} value={c.name}>{c.label}</option>

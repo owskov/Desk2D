@@ -963,6 +963,21 @@ export function tryApplyJsPluginDelta(
   if (hitsLocked) {
     return { applied: false, doc: liveDoc, conflictReason: 'Macro result discarded: it would change a locked layer. Unlock the layer and run again.' };
   }
+  // Moving/deleting objects whose layer was hidden or frozen meanwhile would change geometry the user cannot see.
+  const hiddenNow = (name: string | undefined) => {
+    const l = name ? liveByUpper.get(name.toUpperCase()) : undefined;
+    return l && (l.frozen || l.visible === false) ? l : undefined;
+  };
+  for (const id of [...externalDeletedIds, ...externalModified.map((e) => e.id)]) {
+    const l = hiddenNow(liveLayerOf.get(id));
+    if (l) {
+      return {
+        applied: false,
+        doc: liveDoc,
+        conflictReason: `Macro result discarded: layer "${l.name}" was ${l.frozen ? 'frozen' : 'turned off'} while the macro ran, and the macro changes objects on it. ${l.frozen ? 'Thaw' : 'Turn on'} it and run again.`,
+      };
+    }
+  }
   const delSet = new Set(externalDeletedIds);
   const modMap = new Map(externalModified.map((e) => [e.id, e]));
   const existingIds = new Set(liveDoc.entities.map((e) => e.id));

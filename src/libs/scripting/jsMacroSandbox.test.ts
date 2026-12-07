@@ -513,3 +513,17 @@ describe('council round 5 — shadowed __proto__', () => {
     expect(['done', 'error']).toContain(run.messages[0]?.type);
   });
 });
+
+describe('council round 6 — hidden layers of changed objects', () => {
+  it('refuses moving or deleting objects whose layer was turned off or frozen meanwhile', () => {
+    const { doc, holeIds } = docWithHoles();
+    const moved = applyMacroOps(doc, [{ op: 'translate', ids: [holeIds[0]], dx: 5, dy: 0 }]);
+    const deleted = applyMacroOps(doc, [{ op: 'delete', ids: [holeIds[1]] }]);
+    expect(moved.ok && deleted.ok).toBe(true);
+    const off = { ...doc, layers: doc.layers.map((l) => (l.name === '0' ? { ...l, visible: false } : l)) };
+    const frozen = { ...doc, layers: doc.layers.map((l) => (l.name === '0' ? { ...l, frozen: true } : l)) };
+    expect(tryApplyJsPluginDelta(off, moved, doc).conflictReason).toMatch(/turned off/);
+    expect(tryApplyJsPluginDelta(frozen, deleted, doc).conflictReason).toMatch(/frozen/);
+    expect(tryApplyJsPluginDelta(doc, moved, doc).applied).toBe(true);
+  });
+});

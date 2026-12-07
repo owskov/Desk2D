@@ -3995,10 +3995,9 @@ export const App: React.FC = () => {
           // Bring new AND changed objects into view (a moved object may have left the screen).
           const lispDiff = diffDrawing(doc, res.doc);
           const touchedIds = [...lispDiff.created, ...lispDiff.changedIds];
-          if (touchedIds.length) {
-            handleRevealEntities(res.doc, touchedIds);
-            stepConsoleAsideForResult();
-          }
+          if (touchedIds.length) handleRevealEntities(res.doc, touchedIds);
+          // Deletions are a visible result too: step the console aside on narrow screens.
+          if (touchedIds.length || lispDiff.deleted > 0) stepConsoleAsideForResult();
           const hostActions =
             res.requestedHostActions ?? (res.requestedActions ?? []).map((a) => ({ action: a, doc: res.doc, keepDirty: false }));
           for (const ha of hostActions) handleRunHostAction(ha.action, ha.doc, ha.keepDirty);
@@ -4362,10 +4361,8 @@ export const App: React.FC = () => {
         if (res.doc !== doc) {
           const exprDiff = diffDrawing(doc, res.doc);
           const exprTouched = [...exprDiff.created, ...exprDiff.changedIds];
-          if (exprTouched.length) {
-            handleRevealEntities(res.doc, exprTouched);
-            stepConsoleAsideForResult();
-          }
+          if (exprTouched.length) handleRevealEntities(res.doc, exprTouched);
+          if (exprTouched.length || exprDiff.deleted > 0) stepConsoleAsideForResult();
         }
         const hostActions =
           res.requestedHostActions ?? (res.requestedActions ?? []).map((a) => ({ action: a, doc: res.doc, keepDirty: false }));

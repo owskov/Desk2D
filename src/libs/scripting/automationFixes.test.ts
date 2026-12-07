@@ -230,3 +230,13 @@ describe('council round 6 — "." forces the built-in in .scr', () => {
     expect(res.doc.entities.length).toBe(before + 1);
   });
 });
+
+describe('council round 6 — "." forces the built-in on the command line too', () => {
+  it('resolveCommandName skips shortcuts for .NAME and _.NAME', async () => {
+    const { resolveCommandName } = await import('@core/index');
+    const aliases = { CIRCLE: 'LINE' };
+    expect(resolveCommandName('CIRCLE', aliases)).toBe('LINE');
+    expect(resolveCommandName('.CIRCLE', aliases)).toBe('CIRCLE');
+    expect(resolveCommandName('_.CIRCLE', aliases)).toBe('CIRCLE');
+  });
+});
