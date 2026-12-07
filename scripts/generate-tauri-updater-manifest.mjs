@@ -87,8 +87,8 @@ export function parseMinisignSignature(rawSig) {
 
   try {
     const rawBlob = Buffer.from(lines[1].trim(), 'base64');
-    // Minisign Ed25519 signature blob = 2-byte alg ('ED' or 'Ed') + 8-byte key ID + 64-byte Ed25519 sig = 74 bytes
-    // (NOTE: 'RW' 0x52,0x57 is the public-key algorithm prefix, NEVER a signature prefix!)
+    // Minisign Ed25519 signature blob = 2-byte alg ('ED' 0x45,0x44 prehashed or 'Ed' 0x45,0x64 legacy) + 8-byte key ID + 64-byte Ed25519 sig = 74 bytes
+    // (NOTE: literal ASCII 'RW' 0x52,0x57 is NEVER valid; 'RW' is the Base64 encoding of public-key prefix 'Ed' 0x45,0x64.)
     if (rawBlob.length !== 74) return null;
     const isPrehashed = rawBlob[0] === 0x45 && rawBlob[1] === 0x44; // 'ED'
     const isLegacy = rawBlob[0] === 0x45 && rawBlob[1] === 0x64; // 'Ed'

@@ -5167,6 +5167,28 @@ html, body, #root {
   min-width: 200px;
 }
 
+.update-installing-shield {
+  position: fixed;
+  inset: 0;
+  z-index: 9999;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(10, 14, 22, 0.62);
+  cursor: wait;
+}
+
+.update-installing-card {
+  padding: 16px 22px;
+  border-radius: 8px;
+  border: 1px solid var(--accent-strong);
+  background: var(--bg-panel);
+  color: var(--text-main);
+  font-size: 13px;
+  font-weight: 600;
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.4);
+}
+
 .update-notes-card {
   padding: 10px 12px;
   border-radius: 6px;

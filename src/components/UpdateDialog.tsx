@@ -6,6 +6,7 @@ import {
   ApplyAppUpdateOptions,
   DESK2D_CHANGELOG_URL_DA,
   DESK2D_CHANGELOG_URL_EN,
+  DESK2D_RELEASES_URL,
   hasActionableAppUpdate,
   openAllowedUpdateUrl,
   refreshAppUpdateSafetyStatus,
@@ -16,6 +17,7 @@ export interface UpdateDialogProps {
   updateState: AppUpdateState;
   uiLang: AppLanguage;
   hasUnsavedWork: boolean;
+  hasActiveBedit?: boolean;
   onClose: () => void;
   onCheckNow: () => void;
   onApplyUpdate: (options?: ApplyAppUpdateOptions) => void;
@@ -35,6 +37,7 @@ export const UpdateDialog: React.FC<UpdateDialogProps> = ({
   updateState,
   uiLang,
   hasUnsavedWork,
+  hasActiveBedit = false,
   onClose,
   onCheckNow,
   onApplyUpdate,
@@ -45,10 +48,11 @@ export const UpdateDialog: React.FC<UpdateDialogProps> = ({
   const isDa = uiLang === 'da';
   const notes = updateState.releaseNotes;
   const actionable = hasActionableAppUpdate(updateState);
+  const installing = updateState.status === 'installing';
   const busy =
     updateState.status === 'checking' ||
     updateState.status === 'downloading' ||
-    updateState.status === 'installing';
+    installing;
 
   const [confirmDiscard, setConfirmDiscard] = useState(false);
   const [backupTriggered, setBackupTriggered] = useState(false);
@@ -165,6 +169,7 @@ export const UpdateDialog: React.FC<UpdateDialogProps> = ({
         <button
           type="button"
           onClick={onClose}
+          disabled={installing}
           aria-label={tUi('dialog.close', uiLang)}
           title={`${tUi('dialog.close', uiLang)} (Esc)`}
         >
@@ -295,6 +300,11 @@ export const UpdateDialog: React.FC<UpdateDialogProps> = ({
                 </button>
               )}
             </div>
+            {hasActiveBedit && (
+              <p className="update-status-sub" data-testid="update-bedit-note">
+                {tUi('update.dialog.beditNote', uiLang)}
+              </p>
+            )}
             {backupTriggered && (
               <p className="update-status-sub" data-testid="update-backup-hint">
                 {tUi('update.dialog.backupHint', uiLang)}
@@ -336,12 +346,12 @@ export const UpdateDialog: React.FC<UpdateDialogProps> = ({
             </div>
             {(updateState.instanceProbeFailed || updateState.otherSessionInstanceCount > 0) && (
               <a
-                href={notes?.downloadUrl || changelogUrl}
+                href={notes?.downloadUrl || DESK2D_RELEASES_URL}
                 className="update-changelog-link"
                 target="_blank"
                 rel="noopener noreferrer"
                 data-testid="update-manual-download-fallback"
-                onClick={(e) => handleOpenExternal(e, notes?.downloadUrl || changelogUrl)}
+                onClick={(e) => handleOpenExternal(e, notes?.downloadUrl || DESK2D_RELEASES_URL)}
               >
                 {tUi('update.dialog.actionDownloadFallback', uiLang)} ↗
               </a>
@@ -431,7 +441,7 @@ export const UpdateDialog: React.FC<UpdateDialogProps> = ({
           )}
         </div>
         <div className="update-footer-right">
-          <button type="button" className="btn-secondary" onClick={onClose}>
+          <button type="button" className="btn-secondary" disabled={installing} onClick={onClose}>
             {tUi('dialog.close', uiLang)}
           </button>
           {actionable && (

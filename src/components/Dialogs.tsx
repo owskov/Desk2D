@@ -129,6 +129,7 @@ interface DialogsProps {
   onUpdateCommandLearningHints: (enabled: boolean) => void;
   appUpdate?: AppUpdateState;
   hasUnsavedWork?: boolean;
+  hasActiveBedit?: boolean;
   onUpdateAppUpdateMode?: (mode: AppUpdateMode) => void;
   onCheckAppUpdates?: () => void;
   onApplyAppUpdate?: (options?: ApplyAppUpdateOptions) => void;
@@ -247,8 +248,10 @@ export const Dialogs: React.FC<DialogsProps> = (props) => {
 
   if (!dialog || dialog === 'v4Studio' || dialog === 'v5Studio' || dialog === 'nesting') return null;
 
+  const updateInstallLocked = dialog === 'update' && props.appUpdate?.status === 'installing';
+
   return (
-    <div className="modal-backdrop" onMouseDown={onClose}>
+    <div className="modal-backdrop" onMouseDown={updateInstallLocked ? undefined : onClose}>
       <div
         ref={cardRef}
         className={`modal-card${dialog === 'help' ? ' modal-help' : ''}${dialog === 'feedback' ? ' modal-feedback' : ''}${dialog === 'palettes' ? ' modal-palettes' : ''}`}
@@ -416,7 +419,8 @@ export const Dialogs: React.FC<DialogsProps> = (props) => {
             updateState={props.appUpdate}
             uiLang={props.uiLang ?? 'en'}
             hasUnsavedWork={Boolean(props.hasUnsavedWork)}
-            onClose={onClose}
+            hasActiveBedit={Boolean(props.hasActiveBedit)}
+            onClose={updateInstallLocked ? () => undefined : onClose}
             onCheckNow={() => props.onCheckAppUpdates?.()}
             onApplyUpdate={(opts) => props.onApplyAppUpdate?.(opts)}
             onSkipVersion={() => props.onSkipAppUpdate?.()}

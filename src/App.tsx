@@ -1096,6 +1096,24 @@ export const App: React.FC = () => {
     syncSwUpdateToAppUpdater(swUpdate);
   }, [swUpdate]);
 
+  // Freeze all CAD keyboard/drawing mutations during the brief handoff while an update is installing
+  // (releases automatically if installation fails or a browser beforeunload prompt is cancelled).
+  useEffect(() => {
+    if (appUpdate.status !== 'installing') return;
+    const blockEvent = (e: Event) => {
+      e.preventDefault();
+      e.stopPropagation();
+    };
+    window.addEventListener('keydown', blockEvent, true);
+    window.addEventListener('keypress', blockEvent, true);
+    window.addEventListener('keyup', blockEvent, true);
+    return () => {
+      window.removeEventListener('keydown', blockEvent, true);
+      window.removeEventListener('keypress', blockEvent, true);
+      window.removeEventListener('keyup', blockEvent, true);
+    };
+  }, [appUpdate.status]);
+
   const handleUpdateAppUpdateMode = useCallback((mode: AppUpdateMode) => {
     setAppUpdateMode(mode);
   }, []);
@@ -6841,6 +6859,7 @@ export const App: React.FC = () => {
         onUpdateCommandLearningHints={handleUpdateCommandLearningHints}
         appUpdate={appUpdate}
         hasUnsavedWork={tabs.some((t) => t.dirty || Boolean(t.beditSession?.dirty))}
+        hasActiveBedit={tabs.some((t) => Boolean(t.beditSession?.dirty))}
         onUpdateAppUpdateMode={handleUpdateAppUpdateMode}
         onCheckAppUpdates={handleCheckAppUpdates}
         onApplyAppUpdate={handleApplyAppUpdate}
@@ -6849,7 +6868,7 @@ export const App: React.FC = () => {
           openModal('update');
           void checkForAppUpdates({ manual: true });
         }}
-        onSaveAllDrawings={() => handleSaveAll({ onlyDirty: true, preserveRecovery: true })}
+        onSaveAllDrawings={() => handleSaveAll({ onlyDirty: false, preserveRecovery: true })}
         uiLang={uiLang}
         fileAssocStatus={fileAssocStatus}
         fileAssocLoading={fileAssocLoading}
@@ -7194,6 +7213,19 @@ export const App: React.FC = () => {
         }}
         onConfirm={handleRenameDrawingConfirm}
       />
+      {appUpdate.status === 'installing' && (
+        <div
+          className="update-installing-shield"
+          role="alertdialog"
+          aria-modal="true"
+          aria-live="assertive"
+          data-testid="update-installing-lock"
+        >
+          <div className="update-installing-card">
+            {tUi('update.dialog.installing', uiLang)}
+          </div>
+        </div>
+      )}
     </div>
   );
 };

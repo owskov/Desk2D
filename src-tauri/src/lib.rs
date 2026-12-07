@@ -1252,9 +1252,9 @@ async fn check_desktop_update(
                     update.download_url
                 ));
             }
-            // Enforce an explicit 120s download deadline on the returned Update object
-            // (upstream updater_from_release initializes Update.timeout = None).
-            update.timeout = Some(Duration::from_secs(120));
+            // Enforce an explicit 300s (5 min) download deadline on the returned Update object
+            // (upstream update_from_release initializes Update.timeout = None; 300s covers ~30 MB on 1 Mbit/s links).
+            update.timeout = Some(Duration::from_secs(300));
             let version = update.version.clone();
             let current_version = state.capabilities.current_version.clone();
             let date = update.date.map(|d| d.to_string());

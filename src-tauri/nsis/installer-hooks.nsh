@@ -2,6 +2,39 @@
 ; Registers Desk2D ProgIDs + Windows Default Apps Capabilities and interactively
 ; asks the user whether to associate .DWG and .DXF drawing files with Desk2D.
 
+!macro NSIS_HOOK_PREINSTALL
+  ; During in-app /UPDATE upgrades, NEVER let Tauri's CheckIfAppIsRunning invoke
+  ; Restart Manager RmForceShutdown on a sibling Desk2D window or RDS session that
+  ; opened after Desk2D's pre-install process snapshot. Wait briefly (up to 3s) for
+  ; the exiting parent desk2d.exe to release its kernel image lock, then ABORT safely
+  ; if $INSTDIR\desk2d.exe is still locked by any running process in any session.
+  StrCmp $UpdateMode 1 0 desk2d_preinstall_done
+  IfFileExists "$INSTDIR\desk2d.exe" 0 desk2d_preinstall_done
+
+  StrCpy $1 0
+desk2d_preinstall_wait_loop:
+  ; GENERIC_WRITE (0x40000000), dwShareMode=0 (exclusive), OPEN_EXISTING (3)
+  System::Call 'kernel32::CreateFileW(w "$INSTDIR\desk2d.exe", i 0x40000000, i 0, p 0, i 3, i 0, p 0) p .r0'
+  IntCmp $0 -1 desk2d_preinstall_locked
+  IntCmp $0 0 desk2d_preinstall_locked
+  System::Call 'kernel32::CloseHandle(p r0)'
+  Goto desk2d_preinstall_done
+
+desk2d_preinstall_locked:
+  IntOp $1 $1 + 1
+  IntCmp $1 12 desk2d_preinstall_abort
+  Sleep 250
+  Goto desk2d_preinstall_wait_loop
+
+desk2d_preinstall_abort:
+  IfSilent +2
+  MessageBox MB_OK|MB_ICONEXCLAMATION \
+    "Another Desk2D window or user session is still running.$\r$\n$\r$\nThe update was cancelled safely so no open CAD drawing is force-closed. Please close all other Desk2D windows and try again."
+  Abort
+
+desk2d_preinstall_done:
+!macroend
+
 !macro NSIS_HOOK_POSTINSTALL
   ; 1. Register Desk2D Windows Default Apps Capabilities & ProgIDs under SHCTX
   ;    (HKCU for per-user installs, HKLM for all-users installs).
