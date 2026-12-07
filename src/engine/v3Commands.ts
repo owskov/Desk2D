@@ -968,6 +968,7 @@ export function tryStartV3Command(
         `AUDIT: Checked ${doc.entities.length} objects — ${found} error(s) found, ${plan.repairsApplied} repaired.`,
         ...readable(plan.repairs),
         ...more(plan.repairs.length),
+        ...((plan.locked?.length ?? 0) > 0 ? [`AUDIT: ${plan.locked!.length} broken object(s) are on locked layers and are not deleted — unlock the layer and run AUDIT again.`] : []),
       ];
       const repaired = plan.repairsApplied > 0;
       if (plan.deletions.length === 0) {

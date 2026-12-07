@@ -4699,11 +4699,12 @@ export function handleCommandInput(
     const t = rawInput.trim().toUpperCase();
     const ids = new Set(state.entityIds ?? []);
     if (t === 'DELETE' || t === 'D' || t === 'Y' || t === 'YES') {
-      // Delete exactly the objects that were listed — nothing else.
-      const count = doc.entities.filter((e) => ids.has(e.id)).length;
+      // Delete exactly the objects that were listed — nothing else, and never on a layer locked in the meantime.
+      const del = (d: CadDocument) => new Set(d.entities.filter((e) => ids.has(e.id) && !isEntityLocked(e, d)).map((e) => e.id));
+      const count = del(doc).size;
       return {
         nextState: null,
-        docPatch: (d) => ({ ...d, entities: d.entities.filter((e) => !ids.has(e.id)) }),
+        docPatch: (d) => { const gone = del(d); return { ...d, entities: d.entities.filter((e) => !gone.has(e.id)) }; },
         pushUndo: true,
         executed: true,
         logs: [`AUDIT: Deleted ${count} broken object(s). Ctrl+Z brings them back.`],
@@ -5015,7 +5016,7 @@ export function handleCommandInput(
   if (state.mode === 'SELECT' || state.mode === 'SELECT_W' || state.mode === 'SELECT_C') {
     if (state.mode === 'SELECT_W' || state.mode === 'SELECT_C') {
       const isCrossing = state.mode === 'SELECT_C';
-      const boxPt = parseCadInput(trimmed, state.basePoint, cursorWorld, doc.ucs);
+      const boxPt = parseCadInput(trimmed, state.points[0] ?? state.basePoint, cursorWorld, doc.ucs);
       if (boxPt.kind !== 'point') {
         return { nextState: state, logs: [`Invalid input "${trimmed}": specify corner coordinate (x,y).`] };
       }

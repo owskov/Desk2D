@@ -79,7 +79,7 @@ function shiftAttributeOverrides(e: CadEntity, dx: number, dy: number): CadEntit
   }
   return { ...e, attributeOverrides };
 }
-function detectMovedPairs(onlyInA: CadEntity[], onlyInB: CadEntity[], docA: CadDocument, docB: CadDocument, tol: number): DwgCompareMovedPair[] {
+function detectMovedPairs(onlyInA: CadEntity[], onlyInB: CadEntity[], docA: CadDocument, docB: CadDocument, tol: number, offLayers?: ReadonlySet<string>): DwgCompareMovedPair[] {
   // Bounded pairing keeps huge change sets responsive (moves are then reported as removed + added).
   if (onlyInA.length * onlyInB.length > 250_000) return [];
   const moved: DwgCompareMovedPair[] = [];
@@ -98,9 +98,9 @@ function detectMovedPairs(onlyInA: CadEntity[], onlyInB: CadEntity[], docA: CadD
       if (Math.hypot(dx, dy) <= tol) continue;
       const shifted = shiftAttributeOverrides(translateEntity(a, dx, dy), dx, dy);
       let sb = sigB.get(j);
-      if (sb === undefined) { sb = compareSignature(b, docB); sigB.set(j, sb); }
+      if (sb === undefined) { sb = compareSignature(b, docB, offLayers); sigB.set(j, sb); }
       const scale = Math.max(1, Math.abs(cb.x), Math.abs(cb.y));
-      if (equal(compareSignature(shifted, docA), sb, Math.max(tol, scale * 1e-9))) {
+      if (equal(compareSignature(shifted, docA, offLayers), sb, Math.max(tol, scale * 1e-9))) {
         usedB.add(j);
         moved.push({ from: a, to: b, dx, dy });
         break;
@@ -135,14 +135,23 @@ export function compareDrawings(docA: CadDocument, docB: CadDocument, tol = 1e-6
   let removed = onlyInA;
   let moved: DwgCompareMovedPair[] | undefined;
   if (opts.detectMoves) {
-    moved = detectMovedPairs(onlyInA, onlyInB, docA, docB, Math.max(tol, 1e-9));
+    moved = detectMovedPairs(onlyInA, onlyInB, docA, docB, Math.max(tol, 1e-9), offOrNone);
     const fromIds = new Set(moved.map((m) => m.from)), toIds = new Set(moved.map((m) => m.to));
     removed = onlyInA.filter((e) => !fromIds.has(e));
     onlyInB = onlyInB.filter((e) => !toIds.has(e));
   }
   const changeBoxes: Record<string, ChangeBox> = {};
   // Keyed per side ("A:id" / "B:id"): revisions saved from the same file share object ids.
-  const box = (e: CadEntity, d: CadDocument, side: 'A' | 'B') => { const b = entityBBox(e, d); const cb = { minX: b.minX, minY: b.minY, maxX: b.maxX, maxY: b.maxY }; changeBoxes[`${side}:${e.id}`] = cb; return cb; };
+  // A block's box covers only what is shown: children on ignored (off) layers do not widen clouds or zoom.
+  const shownBBox = (e: CadEntity, d: CadDocument) => {
+    if (e.type !== 'insert' || !offOrNone) return entityBBox(e, d);
+    const kids = resolveDynamicInsertEntities(e, d, { applyLayerVisibility: false }).filter((c) => !offOrNone.has(String(c.layer).toLowerCase()));
+    if (kids.length === 0) return entityBBox(e, d);
+    const bb = { minX: Infinity, minY: Infinity, maxX: -Infinity, maxY: -Infinity };
+    for (const c of kids) { const k = entityBBox(c, d); bb.minX = Math.min(bb.minX, k.minX); bb.minY = Math.min(bb.minY, k.minY); bb.maxX = Math.max(bb.maxX, k.maxX); bb.maxY = Math.max(bb.maxY, k.maxY); }
+    return [bb.minX, bb.minY, bb.maxX, bb.maxY].every(Number.isFinite) ? bb : entityBBox(e, d);
+  };
+  const box = (e: CadEntity, d: CadDocument, side: 'A' | 'B') => { const b = shownBBox(e, d); const cb = { minX: b.minX, minY: b.minY, maxX: b.maxX, maxY: b.maxY }; changeBoxes[`${side}:${e.id}`] = cb; return cb; };
   const boxes = [
     ...removed.map(e => box(e, docA, 'A')),
     ...onlyInB.map(e => box(e, docB, 'B')),

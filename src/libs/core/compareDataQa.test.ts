@@ -793,3 +793,81 @@ describe('Council round 4 regressions', () => {
     expect(first.basePoint ?? null).toBeNull();
   });
 });
+
+describe('Council round 5 regressions', () => {
+  const ins = (d: CadDocument, id: string, blockName: string, x: number, y: number, layer = '0') =>
+    ({ ...makeBaseProps(d), id, layer, type: 'insert', blockName, position: { x, y }, scaleX: 1, scaleY: 1, rotation: 0 }) as CadEntity;
+
+  it('loose-end check stays fast on big drawings and names the inner block, not the one around it', () => {
+    const big = createBlankDocument('big', 'mm');
+    for (let i = 0; i < 2000; i++) big.entities.push(line(big, `l${i}`, i * 50, 0, i * 50 + 10, 0));
+    const t0 = Date.now();
+    runPreExportCheck(big);
+    expect(Date.now() - t0).toBeLessThan(1500);
+    const d = createBlankDocument('nested', 'mm');
+    d.blocks.RING = { name: 'RING', basePoint: { x: 0, y: 0 }, entities: [{ ...makeBaseProps(d), id: 'c', type: 'circle', center: { x: 0, y: 0 }, radius: 1000 } as CadEntity] };
+    d.blocks.OPEN = { name: 'OPEN', basePoint: { x: 0, y: 0 }, entities: [line(d, 'o', 0, 0, 100, 0)] };
+    d.entities = [ins(d, 'ring', 'RING', 0, 0), ins(d, 'open', 'OPEN', -50, 0)];
+    const ends = runPreExportCheck(d).find((c) => c.key === 'openEnds')!;
+    expect(ends.count).toBeGreaterThan(0);
+    expect(ends.entityIds).toEqual(['open']);
+  });
+
+  it('a moved block whose only other difference is on a hidden layer is "moved"; its cloud ignores the hidden part', () => {
+    const mk = (name: string, x: number, hiddenLen: number, hidden: boolean) => {
+      const d = createBlankDocument(name, 'mm');
+      d.layers = [...d.layers, { ...d.layers[0], name: 'HELP', visible: !hidden }];
+      d.blocks.B = { name: 'B', basePoint: { x: 0, y: 0 }, entities: [line(d, 'v', 0, 0, 10, 0), line(d, 'h', 0, 0, hiddenLen, 0, 'HELP')] };
+      d.entities = [ins(d, 'i', 'B', x, 0)];
+      return d;
+    };
+    const a = mk('A', 0, 5, false);
+    const b = mk('B', 500, 9999, true);
+    const res = compareDrawings(a, b, 1e-6, { skipHiddenLayers: true, detectMoves: true });
+    expect(res.moved).toHaveLength(1);
+    const box = res.changeBoxes!['B:i'];
+    expect(box.maxX - box.minX).toBeLessThan(20);
+  });
+
+  it('copy renames a parent block when a nested block (or its wipeout setting) differs', () => {
+    const target = createBlankDocument('t', 'mm');
+    const source = createBlankDocument('s', 'mm');
+    for (const d of [target, source]) {
+      d.blocks.INNER = { name: 'INNER', basePoint: { x: 0, y: 0 }, entities: [line(d, 'n', 0, 0, 10, 0)] };
+      d.blocks.OUTER = { name: 'OUTER', basePoint: { x: 0, y: 0 }, entities: [ins(d, 'nest', 'INNER', 0, 0)] };
+    }
+    source.blocks.INNER = { ...source.blocks.INNER, entities: [line(source, 'n', 0, 0, 77, 0)] };
+    const o = ins(source, 'o', 'OUTER', 0, 0);
+    source.entities = [o];
+    const res = importCompareEntitiesSafe(target, source, [o]);
+    const names = (res.renamedBlocks ?? []).map((r) => r.from).sort();
+    expect(names).toEqual(['INNER', 'OUTER']);
+    const copied = res.doc.entities.find((e) => e.type === 'insert') as InsertEntity;
+    const outer = res.doc.blocks[copied.blockName];
+    expect((outer.entities[0] as InsertEntity).blockName).toBe('INNER_REV2');
+    // A block that only differs in a non-geometry setting is also a different block.
+    const s2 = createBlankDocument('s2', 'mm');
+    s2.blocks.INNER = { ...target.blocks.INNER, autoWipeout: true } as typeof target.blocks.INNER;
+    const i2 = ins(s2, 'i2', 'INNER', 0, 0);
+    s2.entities = [i2];
+    expect(importCompareEntitiesSafe(target, s2, [i2]).renamedBlocks).toEqual([{ from: 'INNER', to: 'INNER_REV2' }]);
+  });
+
+  it('AUDIT never deletes on locked layers; a typed relative corner follows a clicked first corner', () => {
+    const d = revB();
+    d.layers = d.layers.map((l) => ({ ...l, locked: true }));
+    const plan = planAudit(d);
+    expect(plan.deletions).toHaveLength(0);
+    expect((plan.locked ?? []).length).toBeGreaterThan(0);
+    const start = startCommand('AUDIT', d, new Set());
+    expect((start.logs ?? []).join(' ')).toMatch(/locked layers/);
+    const pick = handleCommandInput(createDialogPickCommandState('count'), 'W', d, null, 1).nextState!;
+    const first = handleCommandPoint(pick, { x: 100, y: 100 }, d, 1).nextState!;
+    const res = handleCommandInput(first, '@8,5', d, null, 1);
+    expect(res.nextState?.mode).toBe('SELECT');
+    const e = createBlankDocument('w', 'mm');
+    e.entities = [line(e, 'in', 102, 101, 106, 103), line(e, 'far', 5, 2, 6, 3)];
+    const pickE = handleCommandPoint(handleCommandInput(createDialogPickCommandState('count'), 'W', e, null, 1).nextState!, { x: 100, y: 100 }, e, 1).nextState!;
+    expect(handleCommandInput(pickE, '@8,5', e, null, 1).nextState?.entityIds).toEqual(['in']);
+  });
+});

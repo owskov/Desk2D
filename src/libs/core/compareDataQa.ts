@@ -103,6 +103,8 @@ export interface AuditReport {
   repairs: AuditIssue[];
   /** Objects that AUDIT would delete (empty/zero-length geometry, block inserts without a definition). */
   deletions: AuditIssue[];
+  /** Same kind of findings on locked layers: never deleted, the user is told to unlock the layer first. */
+  locked?: AuditIssue[];
   checked: number;
 }
 
@@ -156,8 +158,11 @@ export function planAudit(doc: CadDocument): AuditPlan {
   const fixed = auditAndRecoverDocument(doc, true, { keepDegenerate: true });
   const repairedDoc = fixed.errorsFixed > 0 ? fixed.doc : doc;
   const after = auditAndRecoverDocument(repairedDoc, false);
-  const deletions = after.issues.filter(isDeletionIssue).map((raw) => plainAuditText(raw, repairedDoc));
-  return { repairs, deletions, checked: doc.entities.length, repairedDoc, repairsApplied: Math.max(0, fixed.errorsFixed) };
+  const all = after.issues.filter(isDeletionIssue).map((raw) => plainAuditText(raw, repairedDoc));
+  const isLocked = (i: AuditIssue) => { const e = i.entityId ? repairedDoc.entities.find((x) => x.id === i.entityId) : undefined; return Boolean(e && isEntityLocked(e, repairedDoc)); };
+  const deletions = all.filter((i) => !isLocked(i));
+  const locked = all.filter(isLocked);
+  return { repairs, deletions, locked, checked: doc.entities.length, repairedDoc, repairsApplied: Math.max(0, fixed.errorsFixed) };
 }
 
 /** Apply a confirmed plan: the safe repairs plus deletion of exactly the listed objects (`deleteIds` defaults to all of them). */
@@ -170,8 +175,8 @@ export function applyAuditPlan(plan: AuditPlan, deleteIds?: ReadonlySet<string>)
 
 /** Run AUDIT as a dry run and split the findings into safe repairs and deletions that need confirmation. */
 export function auditDrawing(doc: CadDocument): AuditReport {
-  const { repairs, deletions, checked } = planAudit(doc);
-  return { repairs, deletions, checked };
+  const { repairs, deletions, locked, checked } = planAudit(doc);
+  return { repairs, deletions, locked, checked };
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -201,6 +206,18 @@ function hasNonZeroZ(obj: unknown, depth = 0): boolean {
   return false;
 }
 
+/** Stored (not only imported) height on these objects or inside the blocks they insert. */
+function hasLiveZ(doc: CadDocument, ids: readonly string[]): boolean {
+  const seen = new Set<string>();
+  const inBlock = (name: string, depth: number): boolean => {
+    if (seen.has(name) || depth > 16) return false;
+    seen.add(name);
+    return (doc.blocks[name]?.entities ?? []).some((c) => hasNonZeroZ(c) || (c.type === 'insert' && inBlock(c.blockName, depth + 1)));
+  };
+  const set = new Set(ids);
+  return doc.entities.some((e) => set.has(e.id) && (hasNonZeroZ(e) || (e.type === 'insert' && inBlock(e.blockName, 0))));
+}
+
 /** Objects with height (Z) values: still stored in the drawing, or found and flattened by the DXF/DWG import. */
 export function findZDriftEntityIds(doc: CadDocument): string[] {
   const has = (e: CadEntity) => (typeof e.importedZ === 'number' && Math.abs(e.importedZ) > 1e-9) || hasNonZeroZ(e);
@@ -221,6 +238,22 @@ export function findZDriftEntityIds(doc: CadDocument): string[] {
 function entitiesTouchingPoints(doc: CadDocument, points: readonly Point2D[], tol: number): string[] {
   if (points.length === 0) return [];
   const ids = new Set<string>();
+  // Points in a grid of tol-sized cells: each object end only looks at its own and the neighbouring cells.
+  const cell = Math.max(tol, 1e-9);
+  const key = (x: number, y: number) => `${Math.floor(x / cell)}|${Math.floor(y / cell)}`;
+  const grid = new Map<string, number[]>();
+  points.forEach((p, i) => { const k = key(p.x, p.y); const list = grid.get(k); if (list) list.push(i); else grid.set(k, [i]); });
+  const matched = new Array<boolean>(points.length).fill(false);
+  const hits = (q: Point2D): boolean => {
+    let any = false;
+    const cx = Math.floor(q.x / cell), cy = Math.floor(q.y / cell);
+    for (let dx = -1; dx <= 1; dx++) for (let dy = -1; dy <= 1; dy++) {
+      for (const i of grid.get(`${cx + dx}|${cy + dy}`) ?? []) {
+        if (Math.hypot(points[i].x - q.x, points[i].y - q.y) <= tol) { matched[i] = true; any = true; }
+      }
+    }
+    return any;
+  };
   for (const e of doc.entities) {
     if (!isEntityVisible(e, doc)) continue;
     const ends: Point2D[] = [];
@@ -232,22 +265,26 @@ function entitiesTouchingPoints(doc: CadDocument, points: readonly Point2D[], to
         { x: e.center.x + e.radius * Math.cos(e.endAngle), y: e.center.y + e.radius * Math.sin(e.endAngle) },
       );
     } else continue;
-    if (ends.some((q) => points.some((p) => Math.hypot(p.x - q.x, p.y - q.y) <= tol))) ids.add(e.id);
+    let hit = false;
+    for (const q of ends) if (hits(q)) hit = true;
+    if (hit) ids.add(e.id);
   }
-  // Ends inside a block: point at the block insert that contains them, so "Select & zoom" can find it.
-  const covered = (p: Point2D) => [...ids].some((id) => {
-    const e = doc.entities.find((x) => x.id === id);
-    const b = e ? entityBBox(e, doc) : null;
-    return Boolean(b) && p.x >= b!.minX - tol && p.x <= b!.maxX + tol && p.y >= b!.minY - tol && p.y <= b!.maxY + tol;
-  });
-  for (const p of points) {
-    if (covered(p)) continue;
-    const host = doc.entities.find((e) => {
-      if (e.type !== 'insert' || !isEntityVisible(e, doc)) return false;
-      const b = entityBBox(e, doc);
-      return p.x >= b.minX - tol && p.x <= b.maxX + tol && p.y >= b.minY - tol && p.y <= b.maxY + tol;
-    });
-    if (host) ids.add(host.id);
+  // Ends that are no top-level object's end lie inside a block: name the smallest visible insert around
+  // them (the inner block, not a title block or room around it), so "Select & zoom" finds the right one.
+  const unmatched = points.filter((_, i) => !matched[i]);
+  if (unmatched.length > 0) {
+    const inserts = doc.entities
+      .filter((e) => e.type === 'insert' && isEntityVisible(e, doc))
+      .map((e) => { const b = entityBBox(e, doc); return { id: e.id, b, area: (b.maxX - b.minX) * (b.maxY - b.minY) }; })
+      .filter((x) => [x.b.minX, x.b.minY, x.b.maxX, x.b.maxY].every(Number.isFinite));
+    for (const p of unmatched) {
+      let best: { id: string; area: number } | null = null;
+      for (const x of inserts) {
+        if (p.x < x.b.minX - tol || p.x > x.b.maxX + tol || p.y < x.b.minY - tol || p.y > x.b.maxY + tol) continue;
+        if (!best || x.area < best.area) best = x;
+      }
+      if (best) ids.add(best.id);
+    }
   }
   return [...ids];
 }
@@ -319,7 +356,7 @@ export function runPreExportCheck(doc: CadDocument): PreflightCategory[] {
       points: [],
       fix: 'flattenZ',
       // Already flat after import: the button only clears the note, so say that.
-      fixLabel: zIds.some((id) => hasNonZeroZ(doc.entities.find((e) => e.id === id))) ? 'Flatten to Z = 0' : 'Mark as checked',
+      fixLabel: hasLiveZ(doc, zIds) ? 'Flatten to Z = 0' : 'Mark as checked',
     },
     {
       key: 'openEnds',
@@ -393,7 +430,7 @@ export function applyPreflightFix(doc: CadDocument, fix: PreflightFix, plan?: Au
         const flatChildren = enforcePure2DDocument({ ...doc, entities: b.entities }).doc.entities.map(strip);
         return [k, { ...b, entities: flatChildren }];
       }));
-      const anyLiveZ = doc.entities.some((e) => ids.has(e.id) && hasNonZeroZ(e));
+      const anyLiveZ = hasLiveZ(doc, [...ids]);
       return {
         doc: { ...flat, settings: doc.settings, entities, blocks },
         changed: ids.size,
@@ -717,6 +754,12 @@ export function importCompareEntitiesSafe(target: CadDocument, source: CadDocume
   const sameBlock = (name: string): boolean => {
     const a = source.blocks[name], b = target.blocks[name];
     if (!a || !b || a.entities.length !== b.entities.length) return false;
+    // Everything else that makes the block look/behave (wipeout, dynamic parameters, units…) must match too.
+    const { entities: _ea, attDefs: _aa, ...restA } = a;
+    const { entities: _eb, attDefs: _ab, ...restB } = b;
+    if (JSON.stringify(restA) !== JSON.stringify(restB)) return false;
+    // A nested block that had to be renamed makes its parent different as well.
+    if (a.entities.some((c) => c.type === 'insert' && rename.has(c.blockName))) return false;
     if (Math.abs(a.basePoint.x - b.basePoint.x) > 1e-9 || Math.abs(a.basePoint.y - b.basePoint.y) > 1e-9) return false;
     // Attribute definitions (tags, defaults, prompts, placement) are part of the block: a changed default item number is a different block.
     if (JSON.stringify(a.attDefs ?? []) !== JSON.stringify(b.attDefs ?? [])) return false;
@@ -724,7 +767,8 @@ export function importCompareEntitiesSafe(target: CadDocument, source: CadDocume
   };
   // Reserve every name already taken on either side before inventing new ones (NAME_REV2 may itself be a source block).
   const usedNames = new Set([...Object.keys(target.blocks), ...needed]);
-  for (const name of needed) {
+  // Children before parents, so a renamed nested block also renames the blocks that contain it.
+  for (const name of [...needed].reverse()) {
     if (!target.blocks[name]) continue;
     if (sameBlock(name)) continue;
     let n = 2;

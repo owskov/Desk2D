@@ -50,8 +50,11 @@ const zoomedRuns = new Set<number>();
 export function compareChangeWindow(res: DwgCompareResult, current: CadDocument, compared: CadDocument | null): [Point2D, Point2D] | null {
   let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
   const add = (e: CadEntity, d: CadDocument | null) => {
-    if (!d) return;
-    const b = entityBBox(e, d);
+    // Prefer the box the comparison stored (only what is shown); also works when the other drawing was closed.
+    const side = d === current ? 'A' : 'B';
+    const stored = res.changeBoxes?.[`${side}:${e.id}`];
+    if (!d && !stored) return;
+    const b = stored ?? entityBBox(e, d!);
     if (![b.minX, b.minY, b.maxX, b.maxY].every(Number.isFinite)) return;
     minX = Math.min(minX, b.minX); minY = Math.min(minY, b.minY); maxX = Math.max(maxX, b.maxX); maxY = Math.max(maxY, b.maxY);
   };
@@ -126,7 +129,7 @@ export const CompareResultsPanel: React.FC<CompareResultsPanelProps> = ({
   // The confirmation is bound to the exact list it was computed for; any change (filter, run, drawing) resets it.
   const [importPreview, setImportPreview] = useState<{ res: ReturnType<typeof importCompareEntitiesSafe>; list: CadEntity[] } | null>(null);
   // (Not on doc itself: zoom and pan change doc.camera and must not drop the confirmation.)
-  useEffect(() => setImportPreview(null), [session.raw, session.filter, doc.entities, doc.blocks, comparedDoc?.entities, comparedDoc?.blocks]);
+  useEffect(() => setImportPreview(null), [session.raw, session.filter, doc.entities, doc.blocks, doc.layers, comparedDoc?.entities, comparedDoc?.blocks, comparedDoc?.layers]);
   // The compared drawing was edited after this comparison: copying would mix old results with new content.
   const sourceChanged = useMemo(() => {
     if (!comparedDoc) return false;

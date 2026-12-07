@@ -630,7 +630,9 @@ export const PreflightDialog: React.FC<CompareDataDialogProps> = ({ doc, onClose
     onSelectIds(new Set(c.entityIds));
     const win = boundsOfEntities(doc, c.entityIds, c.points);
     if (win && onZoomWindow) onZoomWindow(win[0], win[1]);
-    onLog([`PREEXPORTAUDIT: ${c.title}: selected ${c.entityIds.length} object(s).`]);
+    onLog([c.entityIds.length > 0
+      ? `PREEXPORTAUDIT: ${c.title}: selected ${c.entityIds.length} object(s).`
+      : `PREEXPORTAUDIT: ${c.title}: zoomed to ${c.points.length} place(s).`]);
     onClose();
   };
   const fix = (c: PreflightCategory) => {
@@ -641,6 +643,10 @@ export const PreflightDialog: React.FC<CompareDataDialogProps> = ({ doc, onClose
     }
     if (c.fix === 'audit') { setConfirmAudit(true); return; }
     const res = applyPreflightFix(doc, c.fix);
+    if (res.changed === 0) {
+      onLog([`PREEXPORTAUDIT: Nothing changed — ${c.explanation}`]);
+      return;
+    }
     onCommitDoc(() => res.doc, true);
     onLog([`PREEXPORTAUDIT: ${res.log} (Ctrl+Z to undo)`]);
   };
@@ -687,6 +693,9 @@ export const PreflightDialog: React.FC<CompareDataDialogProps> = ({ doc, onClose
             <ul className="preflight-confirm-list">{audit.repairs.map((i, n) => <li key={`r${n}`}>{i.text}</li>)}</ul>
             {audit.deletions.length > 0 && <p><strong>Will be deleted ({audit.deletions.length}):</strong></p>}
             <ul className="preflight-confirm-list" data-testid="preflight-audit-deletions">{audit.deletions.map((i, n) => <li key={`d${n}`}>{i.text}</li>)}</ul>
+            {(audit.locked?.length ?? 0) > 0 && (
+              <p data-testid="preflight-audit-locked">Not deleted ({audit.locked!.length}): on locked layers — unlock the layer and check again.</p>
+            )}
             <div className="mini-row">
               <button
                 type="button"
