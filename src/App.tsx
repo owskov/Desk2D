@@ -1428,10 +1428,19 @@ export const App: React.FC = () => {
         const pushedMain = pushUndo
           ? pushUndoToStack(tab.undoStack, tab.doc, tab.undoControl, tab.undoGroupStarts, tab.undoMarks)
           : null;
+        let selectedIds = tab.selectedIds;
+        if (selectedIds.size > 0 && nextDoc.entities.length < tab.doc.entities.length &&
+            tab.doc.activeSpace === 'model' && nextDoc.activeSpace === 'model' &&
+            !tab.doc.activeTraceId && !nextDoc.activeTraceId) {
+          // Remove deleted model objects from the selection in the same commit as the geometry.
+          const survivingIds = new Set(nextDoc.entities.map((entity) => entity.id));
+          selectedIds = new Set([...selectedIds].filter((id) => survivingIds.has(id)));
+        }
         recordOutcome(true, Array.from(warningSet), false, nextDoc);
         const nextTab: DocTabState = {
           ...tab,
           doc: nextDoc,
+          selectedIds,
           undoStack: pushedMain ? pushedMain.undoStack : tab.undoStack,
           undoGroupStarts: pushedMain ? pushedMain.undoGroupStarts : tab.undoGroupStarts,
           undoMarks: pushedMain ? pushedMain.undoMarks : tab.undoMarks,

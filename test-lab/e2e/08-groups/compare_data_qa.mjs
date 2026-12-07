@@ -327,22 +327,40 @@ export default {
         assert(await page.locator('[data-testid="preflight-zDrift"]').isVisible(), 'Source DXF Z finding is missing from the check');
         await capture('04-preexportaudit');
         const before = (await getActiveDoc(page)).entities.length;
-        await page.locator('[data-testid="preflight-zeroLength"] .mini-btn.accent').click();
-        await waitRaf(page);
-        assert((await getActiveDoc(page)).entities.length === before - 1 && (await badge('zeroLength')) === '✓', 'Zero-length fix');
+        const status = page.getByTestId('status-sel-badge');
+        for (const [category, evidence] of [['zeroLength', 'zero-length'], ['stackedBlocks', 'stacked-copy']]) {
+          const row = page.getByTestId(`preflight-${category}`);
+          await row.getByRole('button', { name: 'Select & zoom', exact: true }).click();
+          await noModal();
+          await waitRaf(page);
+          assert(await status.innerText() === '1 sel', `Select & zoom did not visibly select the ${evidence} object`);
+          if (category === 'stackedBlocks') {
+            assert(await canvasInkAt(3300, 2800, null, 8, 'overlay') > 0, 'Pre-export Select & zoom did not visibly mark the stacked chair');
+          }
+          await clickRibbonTool(page, /^Pre-Export Check$/i);
+          await row.locator('.mini-btn.accent').click();
+          await waitRaf(page);
+          assert((await badge(category)) === '✓', `The ${evidence} fix did not clear the finding`);
+          assert(await status.innerText() === `${before - 1} obj`, `Pre-Export kept a stale selection after deleting the ${evidence} object`);
+          await page.locator('.modal-footer').getByRole('button', { name: 'Close', exact: true }).click();
+          await noModal();
+          await capture(`04-preexport-${evidence}-deleted`);
+          assert((await getActiveDoc(page)).entities.length === before - 1 && await status.innerText() === `${before - 1} obj`,
+            `The ${evidence} deletion did not leave the correct object count after closing Pre-Export`);
+          await undo();
+          assert((await getActiveDoc(page)).entities.length === before && await status.innerText() === `${before} obj`,
+            `Undo did not restore the ${evidence} object count`);
+          await clickRibbonTool(page, /^Pre-Export Check$/i);
+        }
         const zFix = page.locator('[data-testid="preflight-zDrift"] .mini-btn.accent');
         assert(/Mark as checked/.test(await zFix.innerText()), 'Already-flat imported Z should offer "Mark as checked"');
         await zFix.click();
         await waitRaf(page);
         assert((await badge('zDrift')) === '✓', 'Z note not cleared');
-        await page.locator('[data-testid="preflight-stackedBlocks"] button', { hasText: /Select & zoom/ }).click();
+        await page.locator('.modal-footer').getByRole('button', { name: 'Close', exact: true }).click();
         await noModal();
-        assert((await summary()).selectionIds.length === 1, 'Select & zoom did not select the stacked copy');
-        assert(await canvasInkAt(3300, 2800, null, 8, 'overlay') > 0, 'Pre-export Select & zoom did not visibly mark the stacked chair');
         await undo();
-        await undo();
-        assert((await getActiveDoc(page)).entities.length === before, 'Undo did not restore the deleted zero-length line');
-        return 'Findings counted once; delete zero-length; Mark as checked; Select & zoom closes and selects; undo';
+        return 'Findings counted once; Select & zoom, delete, clear selection and Undo for zero-length and stacked copy; Mark as checked';
       });
 
       // ------------------------------------------------------------------ TRACE
