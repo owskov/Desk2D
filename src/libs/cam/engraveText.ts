@@ -975,7 +975,12 @@ function provenGlyphStrokes(cand: readonly PolylineEntity[]): Set<string> {
         if (near(o, line[n])) line.push(o);
       }
     }
-    const bent = line.filter((l) => l.ids.some((i) => cand[i].vertices.length >= 3));
+    // Closed strokes (O, 0, D) never vouch for each other: two equal octagon cut-outs in a row are no "OO".
+    const isClosed = (i: number) => {
+      const v = cand[i].vertices;
+      return Math.hypot(v[0].x - v[v.length - 1].x, v[0].y - v[v.length - 1].y) <= 1e-9 * Math.max(1, Math.abs(v[0].x), Math.abs(v[0].y));
+    };
+    const bent = line.filter((l) => l.ids.some((i) => cand[i].vertices.length >= 3 && !isClosed(i)));
     if (line.length >= 2 && bent.length >= 2) {
       for (const l of line) used.add(l);
       accepted.push(...line);
@@ -983,6 +988,16 @@ function provenGlyphStrokes(cand: readonly PolylineEntity[]): Set<string> {
   }
   for (const inst of accepted) for (const i of inst.ids) out.add(cand[i].id);
   return out;
+}
+
+function ringArea(r: readonly Point2D[]): number {
+  let a = 0;
+  for (let i = 0; i < r.length; i++) {
+    const p = r[i];
+    const q = r[(i + 1) % r.length];
+    a += p.x * q.y - q.x * p.y;
+  }
+  return a / 2;
 }
 
 function buildRegion(
@@ -1039,6 +1054,26 @@ function buildRegion(
     perDoc.set(profile.layer.toUpperCase(), proven);
   }
   for (const id of proven) replaceable.add(id);
+  // Blocks keep their inner objects' own layers in the DXF: a block on CUT whose hole circle sits on the
+  // engraving layer would put cut geometry on the engraving layer. Inserts in this part are checked for closed
+  // shapes on that layer.
+  const blockHasEngraveCut = (name: string, depth: number): boolean => {
+    const def = doc.blocks?.[name];
+    if (!def || depth > 8) return false;
+    return def.entities.some((c) =>
+      c.type === 'insert'
+        ? blockHasEngraveCut((c as { blockName: string }).blockName, depth + 1)
+        : isEngraveEntity(c, profile.layer) &&
+          // Only closed shapes are cut geometry (a logo or exploded text kept in a block is fine).
+          (c.type === 'circle' || c.type === 'ellipse' || ((c.type === 'polyline' || c.type === 'spline') && Boolean((c as { closed?: boolean }).closed))),
+    );
+  };
+  for (const e of visible) {
+    if (e.type !== 'insert' || isEngraveEntity(e, profile.layer)) continue;
+    const a = entityAnchor(e, doc);
+    if (best && a && !pointInRing(a.x, a.y, best.outerPolygon)) continue;
+    if (blockHasEngraveCut((e as { blockName: string }).blockName, 0)) layerConflict = true;
+  }
   if (engr.some((e) => !replaceable.has(e.id))) {
     const engrIds = new Set(engr.map((e) => e.id));
     for (const p of safeParts(doc, visible.map((e) => e.id), false)) {
@@ -1091,7 +1126,17 @@ function buildRegion(
       for (const ring of [p.outerPolygon, ...p.holes.map((h) => h.polygon)]) {
         if (ring.length < 3 || sameBox(ring, best.outerPolygon) || holes.some((h) => sameBox(h, ring))) continue;
         if (!ring.every((q) => pointInRing(q.x, q.y, best!.outerPolygon))) continue;
+        // Edges from the source curves at 0.02 mm (the polygon is a coarse inscribed one — not conservative).
+        for (const id of p.sourceEntityIds) {
+          const src = doc.entities.find((x) => x.id === id);
+          if (src) for (const g of entitySegs(src, doc, mmToDocUnits(doc, 0.02))) segs.push(g);
+        }
         ringSegs(ring, segs);
+        // Only a plausible cut-out becomes a hole: one that encloses or crosses none of the part's real holes (a
+        // bolt circle / centre line does) and leaves material (a reference frame just inside the outline does not).
+        // Anything else stays an edge the text keeps clear of.
+        const touchesHole = best.holes.some((h) => h.polygon.some((q) => pointInRing(q.x, q.y, ring)));
+        if (touchesHole || Math.abs(ringArea(ring)) >= 0.8 * Math.abs(ringArea(best.outerPolygon))) continue;
         holes.push(ring);
       }
     }
@@ -1230,6 +1275,55 @@ interface Candidate {
   score: number;
 }
 
+// Ridge points of the material (local maxima of point clearance), climbed from the 12 most open seeds of a coarse
+// grid. Cached per region: the shrink loop asks again at every height.
+const peaksCache = new WeakMap<Region, Array<{ x: number; y: number }>>();
+function climbPeaks(region: Region): Array<{ x: number; y: number }> {
+  const hit = peaksCache.get(region);
+  if (hit) return hit;
+  const { minX, minY, maxX, maxY } = region.bbox;
+  const W = maxX - minX;
+  const H = maxY - minY;
+  const pointClr = (x: number, y: number) => (insideMaterial(region, x, y) ? blockClearance(region, x, y, 0, 0, 0, -Infinity) : -Infinity);
+  const M = 10;
+  const seeds: Array<{ x: number; y: number; c: number }> = [];
+  for (let i = 0; i <= M; i++) {
+    for (let j = 0; j <= M; j++) {
+      const x = minX + (W * i) / M;
+      const y = minY + (H * j) / M;
+      const c = pointClr(x, y);
+      if (Number.isFinite(c)) seeds.push({ x, y, c });
+    }
+  }
+  seeds.sort((p, q) => q.c - p.c);
+  const out: Array<{ x: number; y: number }> = [];
+  const seen = new Set<string>();
+  for (const sd of seeds.slice(0, 12)) {
+    let { x, y, c } = sd;
+    let st = Math.max(W, H) / M / 2;
+    for (let iter = 0; iter < 8; iter++, st /= 2) {
+      for (let moved = true, guard = 0; moved && guard < 40; guard++) {
+        moved = false;
+        for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [1, -1], [-1, 1], [-1, -1]] as const) {
+          const c2 = pointClr(x + dx * st, y + dy * st);
+          if (c2 > c + 1e-12) {
+            x += dx * st;
+            y += dy * st;
+            c = c2;
+            moved = true;
+          }
+        }
+      }
+    }
+    const key = `${x.toFixed(3)},${y.toFixed(3)}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push({ x, y });
+  }
+  peaksCache.set(region, out);
+  return out;
+}
+
 /**
  * Search the best centre/rotation for a w×h block inside the region. Maximises clearance (capped so the
  * text does not drift into a far corner) and prefers the part centre on ties. Coarse grid + 2 refinements.
@@ -1271,39 +1365,9 @@ function searchPlacement(
     if (c0 && (!best || c0.score > best.score)) best = c0;
   }
   if (!best) {
-    // Narrow usable strips can fall between grid samples. Climb from every sample towards the middle of the
-    // material (largest point clearance — an overlapping box has no gradient) and test the text box there.
-    const pointClr = (x: number, y: number) => (insideMaterial(region, x, y) ? blockClearance(region, x, y, 0, 0, 0, -Infinity) : -Infinity);
-    const tops: Array<{ x: number; y: number; c: number }> = [];
-    const seen = new Set<string>();
-    const M = 10; // seeds; the climb does the fine work
-    for (let i = 0; i <= M; i++) {
-      for (let j = 0; j <= M; j++) {
-        let x = minX + (W * i) / M;
-        let y = minY + (H * j) / M;
-        let c = pointClr(x, y);
-        if (!Number.isFinite(c)) continue;
-        let st = Math.max(W, H) / M / 2;
-        for (let iter = 0; iter < 8; iter++, st /= 2) {
-          for (let moved = true, guard = 0; moved && guard < 60; guard++) {
-            moved = false;
-            for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [1, -1], [-1, 1], [-1, -1]] as const) {
-              const c2 = pointClr(x + dx * st, y + dy * st);
-              if (c2 > c + 1e-12) {
-                x += dx * st;
-                y += dy * st;
-                c = c2;
-                moved = true;
-              }
-            }
-          }
-        }
-        const key = `${x.toFixed(3)},${y.toFixed(3)}`;
-        if (seen.has(key)) continue;
-        seen.add(key);
-        tops.push({ x, y, c });
-      }
-    }
+    // Narrow usable strips can fall between grid samples: test the text box at the material's "ridge" points
+    // (computed once per region and reused on every shrink step).
+    const tops = climbPeaks(region);
     for (const tp of tops) {
       for (const rot of rotations) {
         const fit = evalAt(tp.x, tp.y, rot, true);

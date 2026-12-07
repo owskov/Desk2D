@@ -125,7 +125,7 @@ function readManual(item: BatchItem<EngraveResult>): ManualField | null {
   }
 }
 function manualField(m: ManualField): Record<string, string> {
-  const r4 = (v: number) => Number(v.toFixed(4));
+  const r4 = (v: number) => Number(v.toPrecision(12)); // exact enough that a spot checked on canvas re-checks the same
   return { [MANUAL_KEY]: JSON.stringify({ x: r4(m.x), y: r4(m.y), r: m.r, ...(m.h ? { h: Number(m.h.toPrecision(6)) } : {}) }) };
 }
 
@@ -463,7 +463,9 @@ export function EngraveDialog(props: EngraveDialogProps): React.ReactElement {
           const v = (minV + maxV) / 2;
           // The row now shows (and Apply keeps) exactly the spot the user clicked.
           // …at the height it was placed with (it may have shrunk to keep the margin there).
-          Object.assign(patch, manualField({ x: u * c - v * sn, y: u * sn + v * c, r: Number(rotDeg.toFixed(6)), h: committed?.height }));
+          // The command's own checked centre when known (the stroke box differs from the fit box with SHX room).
+          const at = committed ? committed.center : { x: u * c - v * sn, y: u * sn + v * c };
+          Object.assign(patch, manualField({ x: at.x, y: at.y, r: Number(rotDeg.toFixed(6)), h: committed?.height }));
         }
       }
     }
@@ -927,16 +929,14 @@ export function EngraveDialog(props: EngraveDialogProps): React.ReactElement {
           drawingApiRef.current?.setFields({ [REV_KEY]: String(++revRef.current) }, { quiet: true });
           return;
         }
-        let text = '';
         props.onApplyDoc(
           (live) => {
             const plan = planEngraving(live, input, profile, { date: sessionDate });
-            text = plan.text;
             // The drawing may have changed since the row was shown: never write a plan that no longer fits.
             if (!plan.fits) return live;
             return applyEngravePlan(live, plan, profile).doc;
           },
-          `ENGRAVETEXT: Engraved "${now.text || text}" on layer ${profile.layer} (pen ${profile.aci}). Ctrl+Z undoes it.`,
+          `ENGRAVETEXT: Engraved "${now.text}" on layer ${profile.layer} (pen ${profile.aci}). Ctrl+Z undoes it.`,
         );
         // Reveal the result on the canvas when only the open drawing is in the studio; keep a batch open.
         if (ctx.itemCount <= 1) props.onClose();

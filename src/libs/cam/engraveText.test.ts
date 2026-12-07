@@ -653,6 +653,38 @@ describe('engrave apply + DXF output', () => {
     }
   });
 
+  it('never removes a row of identical glyph-shaped closed cut-outs ("OO" made of octagons): it blocks', () => {
+    const prof = P({ output: 'polylines' });
+    const doc = plateDoc(rect(200, 100));
+    const first = applyEngravePlan(doc, planEngraving(doc, { fileName: 'OO.dxf', index: 1 }, prof), prof).doc;
+    expect(first.entities.filter((e) => e.layer === 'ENGRAVE')).toHaveLength(2);
+    const plan = planEngraving(first, { fileName: 'OO.dxf', index: 1 }, prof);
+    expect(plan.status).toBe('layer-conflict');
+    expect(plan.removeIds).toHaveLength(0);
+  });
+
+  it('blocks when a block in the part has its hole on the engraving layer', () => {
+    const doc = plateDoc(rect(120, 40));
+    doc.blocks = {
+      ...(doc.blocks ?? {}),
+      HOLE: { name: 'HOLE', basePoint: { x: 0, y: 0 }, entities: [{ ...base, layer: 'ENGRAVE', id: 'bc', type: 'circle', center: { x: 0, y: 0 }, radius: 4 } as CadEntity] },
+    };
+    doc.entities.push({ ...base, id: 'ins', type: 'insert', blockName: 'HOLE', position: { x: 20, y: 20 }, scaleX: 1, scaleY: 1, rotation: 0 } as CadEntity);
+    expect(planEngraving(doc, { fileName: 'A.dxf', index: 1 }, P()).status).toBe('layer-conflict');
+  });
+
+  it('keeps the true margin to a large hidden round hole (not its coarse polygon)', () => {
+    const doc = plateDoc(rect(2400, 2400));
+    doc.layers.push({ name: 'HID', color: '#ffffff', linetype: 'CONTINUOUS', lineweight: 0.25, visible: false, frozen: false, locked: false, printable: true });
+    doc.entities.push({ ...base, layer: 'HID', id: 'big', type: 'circle', center: { x: 1200, y: 1200 }, radius: 1000 } as CadEntity);
+    const plan = planEngraving(doc, { fileName: 'AB.dxf', index: 1 }, P());
+    expect(plan.fits).toBe(true);
+    // every stroke point keeps ≥ margin from the real circle
+    let minD = Infinity;
+    for (const s of plan.strokes) for (const q of s) minD = Math.min(minD, Math.abs(Math.hypot(q.x - 1200, q.y - 1200) - 1000));
+    expect(minD).toBeGreaterThanOrEqual(2 - 1e-6);
+  });
+
   it('replaces exploded text but keeps a bend line next to it', () => {
     const prof = P({ output: 'polylines' });
     const doc = plateDoc(rect(200, 100));
@@ -676,7 +708,7 @@ describe('engrave apply + DXF output', () => {
     for (const font of ['simplex', 'iso', 'romans', 'gothic'] as const) {
       const prof = P({ output: 'polylines', font });
       const doc = plateDoc(rect(400, 60));
-      for (const all of ['ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789', 'OOO', 'DDD', 'B0B', 'BRACKET-2', 'PART_1-C', '47', '777', 'OO', 'A', 'R', 'H_CO', 'BEND 90°', '100%', '%', '2D', 'NO']) {
+      for (const all of ['ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789', '2OO', 'B0B', 'BRACKET-2', 'PART_1-C', '47', '777', 'NOO', 'A', 'R', 'H_CO', 'BEND 90°', '100%', '%', '2D', 'NO']) {
         const first = applyEngravePlan(doc, planEngraving(doc, { fileName: 'X.dxf', index: 1, textOverride: all }, prof), prof).doc;
         const plan2 = planEngraving(first, { fileName: 'X.dxf', index: 1, textOverride: all }, prof);
         expect(plan2.status, `${font} ${all}`).not.toBe('layer-conflict');
@@ -711,6 +743,41 @@ describe('engrave apply + DXF output', () => {
     const l = out.layers.find((x) => x.name === 'ENGRAVE')!;
     expect(l.visible && !l.frozen).toBe(true);
     expect(l.color).toBe('#0000ff');
+  });
+
+  it('plans a hard no-fit plate (400 holes) without a long freeze', () => {
+    const holes: Array<{ x: number; y: number; r: number }> = [];
+    for (let i = 0; i < 20; i++) for (let j = 0; j < 20; j++) holes.push({ x: 15 + i * 30, y: 15 + j * 30, r: 14 });
+    const doc = plateDoc(rect(600, 600), holes);
+    const t0 = performance.now();
+    const plan = planEngraving(doc, { fileName: 'A-VERY-LONG-PART-NAME-THAT-WILL-NOT-FIT.dxf', index: 1 }, P());
+    expect(plan.fits).toBe(false);
+    expect(performance.now() - t0).toBeLessThan(4000);
+  });
+
+  it('does not treat a bolt-circle centre line or a hidden reference frame as a cut-out', () => {
+    // Flange: R80 outer, R25 bore, 6 bolt holes on R55, bolt circle drawn on CENTER.
+    const ring = (r: number, n = 72): Array<[number, number]> => Array.from({ length: n }, (_, k) => [r * Math.cos((2 * Math.PI * k) / n), r * Math.sin((2 * Math.PI * k) / n)] as [number, number]);
+    const bolts = Array.from({ length: 6 }, (_, k) => ({ x: 55 * Math.cos((k * Math.PI) / 3), y: 55 * Math.sin((k * Math.PI) / 3), r: 5 }));
+    const flange = plateDoc(ring(80), [{ x: 0, y: 0, r: 25 }, ...bolts]);
+    flange.entities.push({ ...base, layer: 'CENTER', id: 'bc', type: 'circle', center: { x: 0, y: 0 }, radius: 55 } as CadEntity);
+    const onBand = planEngraving(flange, { fileName: 'F1.dxf', index: 1, manual: { center: { x: 0, y: 38 }, rotationDeg: 0 } }, P({ minTextHeightMm: 1 }));
+    expect(onBand.fits).toBe(true);
+    const plate = plateDoc(rect(120, 60));
+    plate.layers.push({ name: 'HIDDENREF', color: '#ffffff', linetype: 'CONTINUOUS', lineweight: 0.25, visible: false, frozen: false, locked: false, printable: true });
+    plate.entities.push({ ...base, layer: 'HIDDENREF', id: 'frame', type: 'polyline', closed: true, vertices: [{ x: 2, y: 2 }, { x: 118, y: 2 }, { x: 118, y: 58 }, { x: 2, y: 58 }] } as CadEntity);
+    const plan = planEngraving(plate, { fileName: 'AB.dxf', index: 1 }, P());
+    expect(plan.status).toBe('ok');
+  });
+
+  it('accepts a logo block with open lines on the engraving layer (only closed shapes block)', () => {
+    const doc = plateDoc(rect(120, 40));
+    doc.blocks = {
+      ...(doc.blocks ?? {}),
+      LOGO: { name: 'LOGO', basePoint: { x: 0, y: 0 }, entities: [{ ...base, layer: 'ENGRAVE', id: 'l1', type: 'line', p1: { x: 0, y: 0 }, p2: { x: 5, y: 5 } } as CadEntity] },
+    };
+    doc.entities.push({ ...base, id: 'logo', type: 'insert', blockName: 'LOGO', position: { x: 10, y: 10 }, scaleX: 1, scaleY: 1, rotation: 0 } as CadEntity);
+    expect(planEngraving(doc, { fileName: 'A.dxf', index: 1 }, P()).status).not.toBe('layer-conflict');
   });
 
   it('plans 100 files fast enough for the batch studio', () => {
