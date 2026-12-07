@@ -44,6 +44,7 @@ import {
   effectiveLinearRotation,
   getToleranceDisplayRows,
   hexToClosestAci,
+  layerColorAci,
   hexToDxfTrueColor,
   LayoutConfig,
   LINETYPE_DASHES,
@@ -62,6 +63,7 @@ import {
   transformEntityByMatrix,
 } from '@core/index';
 import { evaluateFieldText } from '@scripting/index';
+import { isFullEllipseSweep } from './declaredUnits';
 
 interface HandleSeq {
   next: bigint;
@@ -431,7 +433,7 @@ function emitPaperSpaceViewports(
 }
 
 /** Encode TEXT strings as pure 7-bit ASCII (`\U+XXXX`) while preserving literal `%%`, `%%%`, `\U+XXXX`, `\M+nXXXX`, `^I`/`^J`/`^M`, and `%`-adjacent symbols. */
-function encodeDxfSpecialChars(s: string): string {
+export function encodeDxfSpecialChars(s: string): string {
   return s
     .replace(/\\(?=[uUmM]\+[0-9A-Fa-f]{4})/g, '\\U+005C')
     .replace(/%(?=%)/g, '\\U+0025')
@@ -955,7 +957,9 @@ function writeEntity(
       const isFull =
         e.startAngle === undefined ||
         e.endAngle === undefined ||
-        Math.abs(e.endAngle - e.startAngle) >= Math.PI * 2 - 1e-4;
+        // Counter-clockwise sweep (a wrapped 3.0 → 2.99 rad ellipse is a 359.4° arc, not a sliver;
+        // a wrapped 2π − 5e-7 → 1e-7 one is a sliver, not a full ellipse).
+        isFullEllipseSweep(e.startAngle, e.endAngle);
       let pStart = 0;
       let pEnd = Math.PI * 2;
       if (!isFull) {
@@ -2109,8 +2113,10 @@ export function writeDxf(doc: CadDocument, options?: { version?: DxfExportVersio
   b.pair(3, 'ANSI_1252');
   b.reserveHandseed();
   b.pair(9, '$INSUNITS');
+  // A drawing imported with units Desk2D cannot represent keeps its original code (never relabelled).
   const unitCode =
-    doc.settings.units === 'in'
+    doc.settings.unsupportedSourceUnitsCode ??
+    (doc.settings.units === 'in'
       ? 1
       : doc.settings.units === 'ft'
         ? 2
@@ -2118,7 +2124,7 @@ export function writeDxf(doc: CadDocument, options?: { version?: DxfExportVersio
           ? 5
           : doc.settings.units === 'm'
             ? 6
-            : 4;
+            : 4);
   b.pair(70, unitCode);
   b.pair(9, '$MEASUREMENT');
   b.pair(70, doc.settings.units === 'in' || doc.settings.units === 'ft' ? 0 : 1);
@@ -2329,7 +2335,7 @@ export function writeDxf(doc: CadDocument, options?: { version?: DxfExportVersio
     b.pair(2, encodeDxfSymbolName(l.name));
     const flags = (l.frozen ? 1 : 0) | (l.locked ? 4 : 0);
     b.pair(70, flags);
-    const aci = hexToClosestAci(l.color);
+    const aci = layerColorAci(l);
     b.pair(62, l.visible ? aci : -aci);
     b.pair(420, hexToDxfTrueColor(l.color));
     const safeLayerLt = (ALL_LINETYPES as readonly string[]).includes(l.linetype) ? l.linetype : 'CONTINUOUS';

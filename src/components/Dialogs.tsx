@@ -76,6 +76,7 @@ export type ActiveDialog =
   | 'camStudio'
   | 'v5Studio'
   | 'nesting'
+  | 'laserClean'
   | 'splitParts'
   | 'array'
   | 'block'

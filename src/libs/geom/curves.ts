@@ -176,10 +176,22 @@ export function pointOnEllipse(el: Ellipse2D, t: number): Point2D {
   return { x: el.center.x + rot.x, y: el.center.y + rot.y };
 }
 
+/**
+ * Whether an elliptical arc from `start` to `end` (radians, counter-clockwise) is a full ellipse.
+ * Exact full turns (either sign) and CCW sweeps within `eps` of 2π are full; a wrapped sliver
+ * such as (2π − 5e-7) → 1e-7 is a tiny arc. Shared by sampling, the DXF parser/writer and laser cleanup.
+ */
+export function isFullEllipseSweep(start: number, end: number, eps = 1e-6): boolean {
+  const raw = end - start;
+  if (Math.abs(raw) >= TWO_PI - 1e-12) return true;
+  if (raw >= TWO_PI - eps) return true;
+  return ((raw % TWO_PI) + TWO_PI) % TWO_PI >= TWO_PI - eps;
+}
+
 export function sampleEllipse(el: Ellipse2D, segments = 72): Point2D[] {
   const start = el.startAngle ?? 0;
   const end = el.endAngle ?? TWO_PI;
-  const isFull = Math.abs(end - start) >= TWO_PI - 1e-6 || (el.startAngle === undefined && el.endAngle === undefined);
+  const isFull = (el.startAngle === undefined && el.endAngle === undefined) || isFullEllipseSweep(start, end);
   const sweep = isFull ? TWO_PI : arcSweepCCW(start, end);
   const n = Math.max(16, Math.round((sweep / TWO_PI) * segments));
   const pts: Point2D[] = [];
