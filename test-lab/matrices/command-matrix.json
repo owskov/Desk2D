@@ -3540,7 +3540,7 @@
       "aliases": [
         "HELIX"
       ],
-      "label": "2D Helix/Spiral",
+      "label": "Spiral (2D)",
       "category": "draw",
       "v1Active": true,
       "v2Active": true,

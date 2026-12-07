@@ -825,12 +825,12 @@ export default {
         await clickW(0, 0);
         await clickW(100, 0);
         await clickW(0, 50);
-        // Before the start angle only the dashed reference ellipse shows; afterwards the solid arc is drawn
-        // over it, so the same box must gain pixels (the reference ellipse alone cannot pass).
-        await hoverW(0, 50);
+        // Hover along the final radial direction beyond the ellipse so the dynamic input box
+        // cannot cover the active stroke that this test measures.
+        await hoverW(0, 100);
         const refOnly = await ghostPixels(-5, 5, 105, 55, 'snap');
         await clickW(100, 0);
-        await hoverW(0, 50);
+        await hoverW(0, 100);
         const changed = await ghostPixels(-5, 5, 105, 55, 'diff');
         await still('10-ellipse-arc-ghost');
         assert(changed > 40, `No arc ghost over the reference ellipse (${changed} px changed of ${refOnly})`);
