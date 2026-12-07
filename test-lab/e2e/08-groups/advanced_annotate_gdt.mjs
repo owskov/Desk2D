@@ -419,12 +419,13 @@ async function runWorkflow(ctx, page) {
     const picked = await page.evaluate(() => window.__DESK2D_TEST__.getStateSummary().selectionIds);
     assert(picked.includes(text.id), `CANNOSCALE did not pick the SCALE text: ${JSON.stringify(picked)} / ${JSON.stringify(text)}`);
     await clickChip(page, /^Done$/i);
-    await clickChip(page, /^Make 1 selected annotative/i);
-    await waitForNoCommand(page);
-    assert((await byId(text.id)).annotative, 'CANNOSCALE did not mark the picked text');
+    await waitRaf(page);
+    assert((await byId(text.id)).annotative, 'CANNOSCALE did not mark the picked text on Done');
+    await waitForState(page, () => {
+      const command = window.__DESK2D_TEST__.getStateSummary().activeCommand;
+      return command?.name === 'CANNOSCALE' && /1 annotative object follows/.test(command.prompt);
+    }, null, 'scale list showing one annotative object after Done');
     const before = (await renderedText()).filter((draw) => draw.label === 'SCALE').at(-1)?.font;
-    await clickRibbonTool(page, /^1:1$/);
-    await waitForCommand(page, 'CANNOSCALE');
     await clickChip(page, /^1:10$/);
     await waitForNoCommand(page);
     const doc = await getActiveDoc(page);
@@ -437,8 +438,8 @@ async function runWorkflow(ctx, page) {
     // Reset so later checks can click the original annotations.
     await clickRibbonTool(page, /^1:10$/);
     await clickChip(page, /^1:1$/);
-    clicks.cannoscale = 2;
-    return '1:1 -> 1:10 (2 clicks); button now shows 1:10';
+    clicks.cannoscale = 5;
+    return 'Select Text to Make Annotative → pick → Done applies immediately; choose 1:10 directly and see the text grow (5 clicks total)';
   });
 
   // 14. QDIM verb-first and noun-first, placed with a click.

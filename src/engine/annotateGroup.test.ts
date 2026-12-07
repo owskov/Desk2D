@@ -604,6 +604,25 @@ describe('advanced_annotate_gdt council round 10 fixes', () => {
 });
 
 describe('advanced_annotate_gdt control film round 2', () => {
+  it('CANNOSCALE marks chosen text on Done and immediately offers scales', () => {
+    const doc = flangeDoc();
+    doc.entities.push({ ...base, id: 'note', layer: '0', type: 'text', position: { x: 0, y: 100 }, text: 'Flange', height: 3, rotation: 0, align: 'left' });
+    const command = startCommand('CANNOSCALE', doc, new Set()).nextState!;
+    const pick = handleCommandInput(command, 'MAKEANNO', doc, null, 1).nextState!;
+    const rejected = handleCommandInput({ ...pick, entityIds: ['d160'] }, 'DONE', doc, null, 1);
+    expect(rejected.docPatch).toBeUndefined();
+    expect(rejected.nextState?.mode).toBe('SELECT');
+
+    const done = handleCommandInput({ ...pick, entityIds: ['note', 'd160'] }, 'DONE', doc, null, 1);
+    const marked = apply(doc, done);
+    expect(done.pushUndo).toBe(true);
+    expect(done.selection).toEqual(new Set(['note']));
+    expect(marked.entities.find((e) => e.id === 'note')?.annotative).toBe(true);
+    expect(marked.entities.find((e) => e.id === 'd160')?.annotative).toBeUndefined();
+    expect(done.nextState?.prompt).toContain('1 annotative object follows');
+    expect(apply(marked, handleCommandInput(done.nextState!, '1:2', marked, null, 1)).settings.annotativeScale).toBe(2);
+  });
+
   it('omits empty worksheet labels and retains labels when they describe a part', () => {
     const doc = flangeDoc();
     const options = { columns: ['Type', 'Layer', 'Label', 'Length', 'Area'], omitEmptyLabel: true };

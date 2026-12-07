@@ -137,6 +137,7 @@ export {
 import {
   DIRECT_DIM_CONSTRAINT_NAMES,
   DIRECT_GEOM_CONSTRAINT_NAMES,
+  makeSelectedTextAnnotative,
   tryComputeV3Preview,
   tryHandleV3CommandInput,
   tryHandleV3CommandPoint,
@@ -5109,6 +5110,7 @@ function handleCommandInputInner(
     }
     if (!trimmed || upper === 'DONE' || upper === 'D') {
       const chosen = new Set(state.entityIds ?? []);
+      if (state.name === 'CANNOSCALE') return makeSelectedTextAnnotative(state, doc);
       if (state.name === 'SELECT') {
         return {
           nextState: null,
