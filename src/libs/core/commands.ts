@@ -322,7 +322,7 @@ export const COMMAND_CATALOG: CommandMeta[] = [
   { name: 'UNITSWITCH', aliases: ['USW'], label: 'Switch Metric/Imperial', category: 'settings', description: 'Convert drawing units seamlessly between mm/cm/m/in/ft with optional rescaling (FR-024)' },
   { name: 'DYNBLOCKEDITOR', aliases: ['DBEDIT'], label: 'Dynamic Block Grips', category: 'blocks', description: 'Add stretch, flip, rotate or visibility grips to a block in Block Editor (FR-025/026)' },
   { name: 'RENAMEANONBLOCKS', aliases: ['RENANON'], label: 'Name Anonymous Blocks', category: 'blocks', description: 'Preview *U... anonymous blocks and give them readable names (FR-027)' },
-  { name: 'DWGOUTMODERN', aliases: ['DWG2018'], label: 'Modern DWG Export', category: 'file', description: 'Export DWG targeting R2010/R2018 with AC1004 fallback & companion DXF (FR-030)' },
+  { name: 'DWGOUTMODERN', aliases: ['DWG2018'], label: 'Modern DWG Export', category: 'file', description: 'Export DWG targeting R2010/R2018 with R2000 (AC1015) fallback & companion DXF (FR-030)' },
   { name: 'SVGIMPORT', aliases: ['SVGIN'], label: 'Import SVG', category: 'file', description: 'Import vector .svg files directly into editable CAD geometry (FR-031)' },
   { name: 'CALIBRATE', aliases: ['CAL2P'], label: '2-Point Calibrate', category: 'modify', description: 'Scale imported PDF/image/selection to exact true distance between 2 picked points (FR-032)' },
   { name: 'SIMPLIFYCURVES', aliases: ['FITARCS'], label: 'Simplify & Fit Arcs', category: 'modify', description: 'Simplify micro-segmented curves and fit clean circular arcs (FR-032)' },

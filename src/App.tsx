@@ -134,7 +134,7 @@ import {
   writeShowPreviewFeatures,
   writeSuppressDefaultAppPrompt,
 } from '@core/index';
-import { exportDocumentToDwgModern, parseDwg, summarizeDwgExportSimplifications, writeDwg } from '@dwg/index';
+import { exportDocumentToDwgModern, parseDwg, summarizeDwgExportSimplifications, writeDwg, writeDwgR2000 } from '@dwg/index';
 import { decodeDxfBytes, parseDxf, parseDxfWithStats, summarizeDxfExportSimplifications, writeDxf } from '@dxf/index';
 import {
   BatchExportFormat,
@@ -3011,7 +3011,8 @@ export const App: React.FC = () => {
       }
       // Strip characters that are illegal in file names (e.g. an unnamed block "*U1").
       const fileBase = (request.fileName || wdoc.name || 'WBlock').replace(/\.dwg$/i, '').replace(/[<>:"/\\|?*]/g, '_').replace(/^_+/, '') || 'WBlock';
-      const bytes = writeDwg(wdoc); // replaced by the R2000 (AC1015) writer below
+      // R2000 (AC1015): keeps the block definition with its fields + dynamic grips (Desk2D xdata), and loose field definitions.
+      const bytes = writeDwgR2000(wdoc, { modelSpaceAttDefs });
       downloadBlob(new Blob([bytes as unknown as BlobPart], { type: 'application/octet-stream' }), `${fileBase}.dwg`);
       const fieldNote = modelSpaceAttDefs.length > 0 ? `, ${modelSpaceAttDefs.length} field(s)` : '';
       const gripCount = request.source === 'block' && request.blockName ? (doc.blocks[request.blockName]?.dynamicParams?.length ?? 0) : 0;

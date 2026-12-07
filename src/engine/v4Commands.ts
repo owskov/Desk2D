@@ -553,7 +553,7 @@ export function tryStartV4Command(
 
     // --- FR-030/031/033/040/043: Export & Import Actions ---
     case 'DWGOUTMODERN':
-      return { nextState: null, exportAction: 'dwgModern', logs: ['DWGOUTMODERN: Exporting DWG (AC1004 binary + companion AC1015 DXF)...'] };
+      return { nextState: null, exportAction: 'dwgModern', logs: ['DWGOUTMODERN: Exporting DWG (R2000 AC1015 binary + companion AC1015 DXF)...'] };
     case 'SVGIMPORT':
       return { nextState: null, exportAction: 'svgImport', logs: ['SVGIMPORT: Choose a vector .svg file to import into editable 2D CAD geometry...'] };
     case 'SAVEGIT':

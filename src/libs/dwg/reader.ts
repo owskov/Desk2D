@@ -1667,6 +1667,111 @@ function extractStyleExtrasMap(
   return map;
 }
 
+/**
+ * LibreDWG-web decodes pre-R2007 (8-bit) XDATA application names as UTF-16, so `DESK2D` can surface as
+ * `䕄䭓䐲`. Re-split any wide code units back into their little-endian byte pairs before comparing.
+ */
+function normalizeXdataAppName(raw: unknown): string {
+  const s = String(raw ?? '');
+  if (!/[\u0100-\uffff]/.test(s)) return s.trim().toUpperCase();
+  let out = '';
+  for (let i = 0; i < s.length; i++) {
+    const c = s.charCodeAt(i);
+    out += String.fromCharCode(c & 0xff);
+    if (c > 0xff) out += String.fromCharCode(c >>> 8);
+  }
+  return out.replace(/\0+$/, '').trim().toUpperCase();
+}
+
+/**
+ * Desk2D block metadata (dynamic parameters, attribute links, auto-wipeout, connection pins, description)
+ * written by `writeDwgR2000` as `DESK2D` XDATA (JSON in 1000-group strings). It is stored on the
+ * BLOCK_HEADER record and mirrored on its BLOCK (AcDbBlockBegin) entity; LibreDWG-web only exposes entity
+ * XDATA, so read it from the BLOCK entity. Keyed by upper-case decoded block name.
+ */
+function extractDesk2dBlockMetaMap(libredwg: LibreDwg, dwgPtr: number): Map<string, Record<string, unknown>> {
+  const map = new Map<string, Record<string, unknown>>();
+  try {
+    const ld = libredwg as any;
+    const numObjs = Number(ld.dwg_get_num_objects?.(dwgPtr) ?? 0);
+    for (let i = 0; i < numObjs; i++) {
+      const obj = ld.dwg_get_object(dwgPtr, i);
+      if (!obj || ld.dwg_object_get_fixedtype(obj) !== 49) continue; // DWG_TYPE_BLOCK_HEADER = 49
+      const tio = ld.dwg_object_to_object_tio?.(obj);
+      if (!tio) continue;
+      const name = decodeDxfSymbolName(String(ld.dwg_dynapi_entity_data?.(tio, 'name') ?? '').trim());
+      if (!name || name.startsWith('*')) continue;
+      const ref = ld.dwg_dynapi_entity_data?.(tio, 'block_entity');
+      const blockObj = ref ? ld.dwg_ref_get_object?.(ref) : null;
+      if (!blockObj || ld.dwg_object_get_fixedtype(blockObj) !== 4) continue; // DWG_TYPE_BLOCK = 4
+      const ent = ld.dwg_object_to_entity?.(blockObj);
+      const xdata = ent ? ld.dwg_object_entity_get_xdata?.(ent) : null;
+      if (!Array.isArray(xdata)) continue;
+      for (const app of xdata as Array<{ appName?: unknown; value?: Array<{ code?: number; value?: unknown }> }>) {
+        if (normalizeXdataAppName(app?.appName) !== 'DESK2D') continue;
+        const json = (app.value ?? [])
+          .filter((v) => v?.code === 1000)
+          .map((v) => String(v.value ?? ''))
+          .join('');
+        try {
+          const meta = JSON.parse(json);
+          if (meta && typeof meta === 'object' && !Array.isArray(meta) && meta.v === 1) {
+            map.set(name.toUpperCase(), meta as Record<string, unknown>);
+          }
+        } catch {
+          // Malformed/foreign DESK2D payload: ignore
+        }
+      }
+    }
+  } catch {
+    // Graceful fallback
+  }
+  return map;
+}
+
+function applyDesk2dBlockMetadata(doc: CadDocument, metaMap: Map<string, Record<string, unknown>>): void {
+  if (metaMap.size === 0) return;
+  for (const [key, block] of Object.entries(doc.blocks)) {
+    const meta = metaMap.get(key.toUpperCase());
+    if (!meta) continue;
+    if (Array.isArray(meta.dynamicParams)) block.dynamicParams = meta.dynamicParams as BlockDefinition['dynamicParams'];
+    if (Array.isArray(meta.attrParamLinks)) block.attrParamLinks = meta.attrParamLinks as BlockDefinition['attrParamLinks'];
+    if (typeof meta.autoWipeout === 'boolean') block.autoWipeout = meta.autoWipeout;
+    if (typeof meta.wipeoutPadding === 'number' && Number.isFinite(meta.wipeoutPadding)) {
+      block.wipeoutPadding = meta.wipeoutPadding;
+    }
+    if (Array.isArray(meta.connectionPins)) block.connectionPins = meta.connectionPins as BlockDefinition['connectionPins'];
+    if (typeof meta.description === 'string' && meta.description) block.description = meta.description;
+  }
+}
+
+/**
+ * A layer that is switched OFF stores a negative ACI color index. LibreDWG-web's `convertEx` reports such
+ * layers as color 256 and `off: false`, so read the signed index via dynapi and restore color + visibility.
+ */
+function applyOffLayerColors(doc: CadDocument, libredwg: LibreDwg, dwgPtr: number): void {
+  try {
+    const ld = libredwg as any;
+    const byName = new Map(doc.layers.map((l) => [l.name.toUpperCase(), l]));
+    const numObjs = Number(ld.dwg_get_num_objects?.(dwgPtr) ?? 0);
+    for (let i = 0; i < numObjs; i++) {
+      const obj = ld.dwg_get_object(dwgPtr, i);
+      if (!obj || ld.dwg_object_get_fixedtype(obj) !== 51) continue; // DWG_TYPE_LAYER = 51
+      const tio = ld.dwg_object_to_object_tio?.(obj);
+      if (!tio) continue;
+      const idx = Number(ld.dwg_dynapi_entity_data?.(tio, 'color')?.index);
+      if (!Number.isFinite(idx) || idx >= 0 || idx < -255) continue;
+      const name = decodeDxfSymbolName(String(ld.dwg_dynapi_entity_data?.(tio, 'name') ?? '').trim());
+      const layer = byName.get(name.toUpperCase());
+      if (!layer) continue;
+      layer.visible = false;
+      layer.color = aciToHex(-idx);
+    }
+  } catch {
+    // Graceful fallback
+  }
+}
+
 const DWG_AUX_ENTITY_TYPES = new Set(['VIEWPORT', 'ATTDEF', 'ATTRIB', 'SEQEND', 'VERTEX', 'ENDBLK']);
 
 function unitFromDwgCode(uCode: unknown): CadUnit | null {
@@ -1875,8 +1980,11 @@ export function dwgDatabaseToCadDocument(
     const lHandle = String((entry as any).handle ?? '').toUpperCase();
     if (lHandle) layerHandleToName.set(lHandle, layerName);
     const lt = mapLinetype(entry.lineType);
+    // R13–R2000 LAYER colors are ACI-only (CMC = BS index); LibreDWG-web still reports `color: 0xFFFFFF`
+    // for them, which would turn every layer white. Only trust the true color from R2004 (AC1018) on.
+    const layerHasTrueColor = !/^AC10(0[2-9]|1[0-5])$/.test(verStr) && !/^MC0\./.test(verStr);
     const col =
-      entry.color && entry.color > 0
+      layerHasTrueColor && entry.color && entry.color > 0
         ? dxfTrueColorToHex(entry.color)
         : aciToHex(Math.abs(entry.colorIndex || 7));
     layerMap.set(layerName.toUpperCase(), {
@@ -2448,6 +2556,8 @@ export function convertLibreDwgPtrToCadDocument(
     styleExtrasMap,
     versionHint,
   );
+  applyDesk2dBlockMetadata(doc, extractDesk2dBlockMetaMap(libredwg, dwgPtr));
+  applyOffLayerColors(doc, libredwg, dwgPtr);
   // Count 3D/ACIS/proxy entities (such as HELIX, 3DSOLID, REGION, BODY, SURFACE, MESH, OLE2FRAME) owned directly
   // by *Model_Space or *Paper_Space* that LibreDWG's convertEx omits from both database.entities and stats.unknownEntityCount.
   // Note: LibreDWG's raw POLYLINE_3D converts to POLYLINE3D and IS imported by Desk2D, so it is intentionally excluded here.
