@@ -7,9 +7,17 @@
  * - CUTLIST asks for material/thickness and is placed on the canvas with a live ghost + OSNAP,
  * - open outlines are always explained with a 1-click Geometry Doctor remediation.
  */
-import { Point2D } from '@geom/index';
+import { Point2D, sampleArc, samplePolyline } from '@geom/index';
 import { CadDocument, isEntityVisible, runGeometryDoctor, type GeometryDoctorOptions, type GeometryDoctorReport } from '@core/index';
-import { applyDogBoneFillets, applyKerfCompensation, getCamCutterPresets, isContourInsideAnother } from '@cam/index';
+import {
+  applyDogBoneFillets,
+  applyKerfToolpathPlan,
+  CAM_KERF_LAYER,
+  getCamCutterPresets,
+  isCamPartCandidate,
+  isContourInsideAnother,
+  planKerfToolpaths,
+} from '@cam/index';
 import {
   cutListToTableEntity,
   generateWoodworkingCutList,
@@ -18,15 +26,21 @@ import {
 } from '@niche/index';
 import type { ActiveCommandState, CommandActionResult, CommandPreview } from './commandRunner';
 
-/** Geometry Doctor settings used for CNC / laser cleanup (document units). */
-export const CAM_DOCTOR_OPTIONS: Readonly<GeometryDoctorOptions> = {
-  gapTolerance: 0.05,
-  autoFix: true,
-  simplifyTolerance: 0.02,
-  fitArcs: true,
-};
-
 const UNIT_TO_MM: Record<CadDocument['settings']['units'], number> = { mm: 1, cm: 10, m: 1000, in: 25.4, ft: 304.8 };
+
+/**
+ * Geometry Doctor settings for CNC / laser cleanup: close gaps up to 0.05 mm and simplify within 0.02 mm,
+ * converted to the drawing's units (an inch drawing must not close 1.27 mm gaps).
+ */
+export function getCamDoctorOptions(units: CadDocument['settings']['units']): GeometryDoctorOptions {
+  const k = 1 / (UNIT_TO_MM[units] ?? 1);
+  return { gapTolerance: 0.05 * k, autoFix: true, simplifyTolerance: 0.02 * k, fitArcs: true };
+}
+
+const doctorOptions = (doc: CadDocument, scopeIds: readonly string[] | undefined): GeometryDoctorOptions => ({
+  ...getCamDoctorOptions(doc.settings.units),
+  ...(scopeIds ? { entityIds: scopeIds } : {}),
+});
 
 function plural(n: number, one: string, many = `${one}s`): string {
   return `${n} ${n === 1 ? one : many}`;
@@ -43,7 +57,7 @@ function doctorReport(doc: CadDocument, scopeIds: readonly string[] | undefined)
   }
   let rep = perDoc.get(key);
   if (!rep) {
-    rep = runGeometryDoctor(doc, { ...CAM_DOCTOR_OPTIONS, ...(scopeIds ? { entityIds: scopeIds } : {}) });
+    rep = runGeometryDoctor(doc, doctorOptions(doc, scopeIds));
     perDoc.clear();
     perDoc.set(key, rep);
   }
@@ -71,6 +85,7 @@ const scopeOf = (state: ActiveCommandState): string[] | undefined =>
 function doctorPlan(r: GeometryDoctorReport): string {
   const parts: string[] = [];
   if (r.loopsClosed > 0) parts.push(`close ${plural(r.loopsClosed, 'nearly-closed outline')}`);
+  if (r.outlinesJoined > 0) parts.push(`join loose lines into ${plural(r.outlinesJoined, 'closed outline')}`);
   if (r.zeroLengthRemoved > 0) parts.push(`delete ${plural(r.zeroLengthRemoved, 'zero-length object')}`);
   if (r.duplicatesRemoved > 0) parts.push(`delete ${plural(r.duplicatesRemoved, 'duplicate')}`);
   if (r.collinearMerged > 0) parts.push(`merge ${plural(r.collinearMerged, 'overlapping line')}`);
@@ -81,7 +96,8 @@ function doctorPlan(r: GeometryDoctorReport): string {
   return `${parts.join(', ')}.${open > 0 ? ` ${plural(open, 'open endpoint')} will remain.` : ''}`;
 }
 
-function startGeometryDoctor(doc: CadDocument, selectedIds: ReadonlySet<string>): CommandActionResult {
+/** `then`: command to continue with after Apply (CUTLIST → Fix → Apply → CUTLIST again, no dead end). */
+function startGeometryDoctor(doc: CadDocument, selectedIds: ReadonlySet<string>, then?: 'CUTLIST'): CommandActionResult {
   const scopeIds = selectedIds.size > 0 ? [...selectedIds] : undefined;
   const report = doctorReport(doc, scopeIds);
   const where = scopeIds ? plural(scopeIds.length, 'selected object') : 'the whole drawing';
@@ -100,6 +116,7 @@ function startGeometryDoctor(doc: CadDocument, selectedIds: ReadonlySet<string>)
       ],
       points: [],
       entityIds: scopeIds ?? [],
+      ...(then ? { pendingText: then } : {}),
     },
     selection: new Set([...report.changedIds.filter((id) => doc.entities.some((e) => e.id === id)), ...report.removedIds]),
     logs: [`GEOMDOCTOR preview (nothing changed yet): ${doctorPlan(report)}`],
@@ -115,14 +132,26 @@ function handleGeometryDoctorInput(state: ActiveCommandState, up: string, doc: C
     return { nextState: state, logs: ['GEOMDOCTOR: Type Apply (or press Enter) to fix, or Cancel.'] };
   }
   const report = doctorReport(doc, scopeIds);
+  const logs = [`GEOMDOCTOR: ${report.summary.replace(/^Geometry Doctor: /, '')} (Ctrl+Z to undo)`];
+  if (state.pendingText === 'CUTLIST') {
+    // Continue straight back into the cut list on the repaired drawing (whole drawing scope)
+    const next = startCutList(report.doc, new Set());
+    return {
+      ...next,
+      docPatch: (d) => runGeometryDoctor(d, doctorOptions(d, scopeIds)).doc,
+      pushUndo: true,
+      selection: next.selection ?? new Set(),
+      logs: [...logs, ...(next.logs ?? [])],
+    };
+  }
   return {
     nextState: null,
-    docPatch: (d) => runGeometryDoctor(d, { ...CAM_DOCTOR_OPTIONS, ...(scopeIds ? { entityIds: scopeIds } : {}) }).doc,
+    docPatch: (d) => runGeometryDoctor(d, doctorOptions(d, scopeIds)).doc,
     pushUndo: true,
     // Restore the user's own scope selection (empty for the whole drawing) so the preview highlight never leaks
     // into the next command's noun-first scope.
     selection: new Set((scopeIds ?? []).filter((id) => !report.removedIds.includes(id))),
-    logs: [`GEOMDOCTOR: ${report.summary.replace(/^Geometry Doctor: /, '')} (Ctrl+Z to undo)`],
+    logs,
   };
 }
 
@@ -130,12 +159,19 @@ function geometryDoctorPreview(state: ActiveCommandState, doc: CadDocument): Com
   const report = doctorReport(doc, scopeOf(state));
   const changed = new Set(report.changedIds);
   const entities = report.doc.entities.filter((e) => changed.has(e.id));
-  // Removed lines are drawn as red strike-through bands so the user sees what will disappear
+  // Removed objects are drawn as red dashed outlines so the user sees what will disappear
   const rubberBands: CommandPreview['rubberBands'] = [];
   const removed = new Set(report.removedIds);
+  const red = (pts: readonly Point2D[], closed: boolean) => {
+    for (let i = 0; i + 1 < pts.length; i++) rubberBands.push({ p1: pts[i], p2: pts[i + 1], color: '#ef4444', dashed: true });
+    if (closed && pts.length > 2) rubberBands.push({ p1: pts[pts.length - 1], p2: pts[0], color: '#ef4444', dashed: true });
+  };
   for (const e of doc.entities) {
-    if (!removed.has(e.id)) continue;
-    if (e.type === 'line') rubberBands.push({ p1: e.p1, p2: e.p2, color: '#ef4444', dashed: true });
+    if (!removed.has(e.id) || rubberBands.length > 4000) continue;
+    if (e.type === 'line') red([e.p1, e.p2], false);
+    else if (e.type === 'polyline' && e.vertices.length >= 2) red(samplePolyline(e.vertices, e.closed), false);
+    else if (e.type === 'arc') red(sampleArc(e, 24), false);
+    else if (e.type === 'circle') red(sampleArc({ center: e.center, radius: e.radius, startAngle: 0, endAngle: Math.PI * 2, clockwise: false }, 32), false);
   }
   return { entities, rubberBands };
 }
@@ -218,12 +254,14 @@ function startCutList(doc: CadDocument, selectedIds: ReadonlySet<string>): Comma
 }
 
 function parseStock(raw: string, units: CadDocument['settings']['units']): { material?: string; thickness?: number } | null {
-  const m = /^(.*?)[\s,;]*(\d+(?:[.,]\d+)?)\s*(mm|cm|m|in|"|ft)?\s*$/i.exec(raw.trim());
+  const m = /^(.*?)[\s,;]*((?:\d+\s+)?\d+\/\d+|\d+(?:[.,]\d+)?)\s*(mm|cm|m|in|"|ft)?\s*$/i.exec(raw.trim());
   if (!m) {
     const name = raw.trim();
     return name ? { material: name } : null;
   }
-  let thickness = Number(m[2].replace(',', '.'));
+  const num = m[2].trim();
+  const frac = /^(?:(\d+)\s+)?(\d+)\/(\d+)$/.exec(num);
+  let thickness = frac ? Number(frac[1] ?? 0) + Number(frac[2]) / Number(frac[3]) : Number(num.replace(',', '.'));
   const unit = (m[3] ?? '').toLowerCase();
   if (unit) {
     const fromMm = unit === '"' || unit === 'in' ? 25.4 : UNIT_TO_MM[unit as keyof typeof UNIT_TO_MM] ?? 1;
@@ -257,8 +295,18 @@ function handleCutListInput(state: ActiveCommandState, raw: string, up: string, 
       return { nextState: null, logs: ['CUTLIST: Cancelled.'] };
     }
     const openIds = cutListReport(doc, scopeIds, material, thickness).skippedOpenIds;
-    const doctor = startGeometryDoctor(doc, new Set(openIds));
-    return { ...doctor, logs: ['CUTLIST: Opening Geometry Doctor for the open outlines — run CUTLIST again after applying.', ...(doctor.logs ?? [])] };
+    const doctor = startGeometryDoctor(doc, new Set(openIds), 'CUTLIST');
+    if (!doctor.nextState) {
+      // Nothing the doctor can repair automatically — explain instead of looping back to the same prompt
+      return {
+        nextState: null,
+        selection: new Set(openIds),
+        logs: [
+          `CUTLIST: Geometry Doctor cannot close the ${plural(openIds.length, 'open outline')} automatically (the ends are more than a hair apart). Use JOIN or redraw them as closed polylines (highlighted).`,
+        ],
+      };
+    }
+    return { ...doctor, logs: ['CUTLIST: Geometry Doctor preview for the open outlines — the cut list continues after Apply.', ...(doctor.logs ?? [])] };
   }
   if (state.mode === 'MATERIAL') {
     if (up === '') return { nextState: placeCutListState(state, material, thickness, doc.settings.units) };
@@ -322,14 +370,14 @@ const DOGBONE_CORNER_LABEL: Record<DogboneCorners, string> = {
 
 function isClosedPolyline(doc: CadDocument, id: string): boolean {
   const e = doc.entities.find((x) => x.id === id);
-  return Boolean(e && e.type === 'polyline' && e.vertices.length >= 3 && e.closed && isEntityVisible(e, doc));
+  return Boolean(e && e.type === 'polyline' && e.vertices.length >= 3 && e.closed && isEntityVisible(e, doc) && isCamPartCandidate(doc, e));
 }
 
 function dogbonePrompt(n: number, style: DogboneStyle, corners: DogboneCorners, u: string): string {
   return `DOGBONE (${plural(n, 'outline')}, ${style === 'tbone' ? 'T-bone' : 'dog-bone'}, ${DOGBONE_CORNER_LABEL[corners]}): Enter your router bit diameter (${u}) — a round relief this size is cut into each corner so square parts fit snugly:`;
 }
 
-function dogboneOptions(u: CadDocument['settings']['units']): ActiveCommandState['options'] {
+function dogboneOptions(u: CadDocument['settings']['units'], style: DogboneStyle = 'dogbone'): ActiveCommandState['options'] {
   return [
     ...getCamCutterPresets(u)
       .filter((p) => p.kind === 'bit')
@@ -338,7 +386,7 @@ function dogboneOptions(u: CadDocument['settings']['units']): ActiveCommandState
     { label: 'Pocket/hole corners', keyword: 'POCKET' },
     { label: 'Outline inside corners', keyword: 'CONCAVE' },
     { label: 'Every corner', keyword: 'ALL' },
-    { label: 'T-bone style', keyword: 'TBONE' },
+    style === 'tbone' ? { label: 'Dog-bone style', keyword: 'DOGBONE' } : { label: 'T-bone style', keyword: 'TBONE' },
   ];
 }
 
@@ -389,7 +437,7 @@ function handleDogboneInput(state: ActiveCommandState, raw: string, up: string, 
   const u = doc.settings.units;
   const ids = state.entityIds ?? [];
   const withMode = (style: DogboneStyle, corners: DogboneCorners): CommandActionResult => ({
-    nextState: { ...state, mode: `${style}:${corners}`, prompt: dogbonePrompt(ids.length, style, corners, u) },
+    nextState: { ...state, mode: `${style}:${corners}`, prompt: dogbonePrompt(ids.length, style, corners, u), options: dogboneOptions(u, style) },
   });
   if (up === 'TBONE' || up === 'DOGBONE') return withMode(up === 'TBONE' ? 'tbone' : 'dogbone', curCorner);
   if (up === 'AUTO') return withMode(curStyle, 'auto');
@@ -435,13 +483,13 @@ function handleDogboneInput(state: ActiveCommandState, raw: string, up: string, 
 // ============================================================================
 
 function startKerfComp(doc: CadDocument, selectedIds: ReadonlySet<string>): CommandActionResult {
-  const ids = selectedIds.size > 0 ? [...selectedIds] : doc.entities.map((e) => e.id);
+  const ids = selectedIds.size > 0 ? [...selectedIds] : [];
   const u = doc.settings.units;
   return {
     nextState: {
       name: 'KERFCOMP',
       step: 0,
-      prompt: `KERFCOMP (${selectedIds.size > 0 ? plural(selectedIds.size, 'selected object') : 'whole drawing'}): Enter the kerf (${u}) — the width the laser/plasma burns away, or the router bit diameter. Outer outlines move out and holes move in by half of it:`,
+      prompt: `KERFCOMP (${selectedIds.size > 0 ? plural(selectedIds.size, 'selected object') : 'every part in the drawing'}): Enter the kerf (${u}) — the width the laser/plasma burns away, or the router bit diameter. Toolpaths go on layer ${CAM_KERF_LAYER} (outer outlines +½ kerf, holes −½ kerf); your outlines stay unchanged:`,
       options: getCamCutterPresets(u).map((p) => ({ label: p.label, keyword: String(p.width) })),
       points: [],
       entityIds: ids,
@@ -452,19 +500,30 @@ function startKerfComp(doc: CadDocument, selectedIds: ReadonlySet<string>): Comm
 function handleKerfCompInput(state: ActiveCommandState, raw: string, doc: CadDocument): CommandActionResult {
   const val = Number(raw.trim().replace(',', '.'));
   if (!(val > 0)) return { nextState: state, logs: ['KERFCOMP: Enter a positive kerf width (or pick a preset).'] };
-  const ids = state.entityIds ?? [];
+  const scopeIds = scopeOf(state);
   // Compute ONCE and commit those exact created entities so `selection` matches committed IDs 100%!
-  const res = applyKerfCompensation(doc, ids, { kerfWidth: val, keepOriginal: true });
+  const plan = planKerfToolpaths(doc, scopeIds, val);
+  const res = plan.result;
   const createdEnts = res.createdEntities;
+  if (createdEnts.length === 0) {
+    return {
+      nextState: null,
+      logs: [
+        plan.sourceIds.length === 0
+          ? 'KERFCOMP: No closed part outlines found. Close open outlines with GEOMDOCTOR first.'
+          : `KERFCOMP: Nothing offset — ${plural(res.collapsedIds.length, 'hole')} too small for a ${val} ${doc.settings.units} kerf.`,
+      ],
+    };
+  }
   return {
     nextState: null,
-    docPatch: createdEnts.length > 0 ? (d) => ({ ...d, entities: [...d.entities, ...createdEnts] }) : undefined,
-    pushUndo: createdEnts.length > 0,
-    ...(createdEnts.length > 0 ? { selection: new Set(res.createdIds) } : {}),
+    docPatch: (d) => applyKerfToolpathPlan(d, plan),
+    pushUndo: true,
+    selection: new Set(res.createdIds),
     logs: [
-      `KERFCOMP (${val} ${doc.settings.units}): Compensated ${res.outerCompensated} outer profile(s) & ${res.innerCompensated} inner cutout(s)${
-        res.collapsedIds.length > 0 ? ` (${res.collapsedIds.length} collapsed cutout(s) skipped)` : ''
-      }${createdEnts.length > 0 ? '. The new toolpaths are selected — open CNC / CAM to export G-code.' : '.'}`,
+      `KERFCOMP (${val} ${doc.settings.units}): ${plural(res.outerCompensated, 'outer outline')} +${val / 2} and ${plural(res.innerCompensated, 'hole')} −${val / 2} on layer ${CAM_KERF_LAYER}${
+        plan.replacedKerfIds.length > 0 ? ` (replaced ${plural(plan.replacedKerfIds.length, 'earlier kerf path')})` : ''
+      }${res.collapsedIds.length > 0 ? `; ${plural(res.collapsedIds.length, 'hole')} too small, skipped` : ''}. CNC / CAM Studio cuts these paths instead of the outlines.`,
     ],
   };
 }
@@ -512,5 +571,11 @@ export function tryHandleCamCommandPoint(state: ActiveCommandState, worldPt: Poi
 export function tryComputeCamPreview(state: ActiveCommandState, cursor: Point2D, doc: CadDocument): CommandPreview | null {
   if (state.name === 'GEOMDOCTOR' && state.mode === 'CONFIRM') return geometryDoctorPreview(state, doc);
   if (state.name === 'CUTLIST') return cutListPreview(state, cursor, doc);
+  return null;
+}
+
+/** Previews that do not depend on the cursor position (shown even while the mouse is off the canvas). */
+export function tryComputeCursorFreeCamPreview(state: ActiveCommandState, doc: CadDocument): CommandPreview | null {
+  if (state.name === 'GEOMDOCTOR' && state.mode === 'CONFIRM') return geometryDoctorPreview(state, doc);
   return null;
 }

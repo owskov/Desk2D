@@ -142,14 +142,19 @@ export function generateWoodworkingCutList(
   const defaultMaterial = (opts.material ?? '').trim() || stock.material;
   const defaultThickness = opts.thickness !== undefined && Number.isFinite(opts.thickness) && opts.thickness > 0 ? opts.thickness : stock.thickness;
 
+  // Holes are classified against EVERY visible contour (not only the selection), so selecting just a cut-out
+  // never lists it as a panel. Sheet frames (DEFPOINTS), non-printing layers and kerf toolpaths (CAM_KERF) are no parts.
+  const noPartLayers = new Set(doc.layers.filter((l) => l.printable === false).map((l) => l.name.toUpperCase()));
+  noPartLayers.add('DEFPOINTS');
+  noPartLayers.add('CAM_KERF');
   const contours: CutContour[] = [];
   const metaOnly: CadEntity[] = [];
   const skippedOpenIds: string[] = [];
   for (const e of doc.entities) {
-    if (idSet && !idSet.has(e.id)) continue;
-    if (!isEntityVisible(e, doc)) continue;
+    if (!isEntityVisible(e, doc) || noPartLayers.has(e.layer.toUpperCase())) continue;
     const c = contourOf(e);
     if (c) contours.push(c);
+    else if (idSet && !idSet.has(e.id)) continue;
     else if (e.cutListMeta) metaOnly.push(e);
     else if (isOpenOutline(e)) skippedOpenIds.push(e.id);
   }
@@ -172,6 +177,8 @@ export function generateWoodworkingCutList(
   let holeCount = 0;
   for (const c of contours) {
     if ((depth.get(c) ?? 0) % 2 === 1 && !c.ent.cutListMeta) {
+      // A hole counts for its panel when that panel is listed (selected or whole drawing)
+      if (idSet && !idSet.has(parent.get(c)?.ent.id ?? '')) continue;
       const p = parent.get(c);
       if (p) {
         holesByPanel.set(p.ent.id, (holesByPanel.get(p.ent.id) ?? 0) + 1);
@@ -180,7 +187,9 @@ export function generateWoodworkingCutList(
     }
   }
   const panelEntities = new Set<CadEntity>([
-    ...contours.filter((c) => (depth.get(c) ?? 0) % 2 === 0 || c.ent.cutListMeta).map((c) => c.ent),
+    ...contours
+      .filter((c) => (!idSet || idSet.has(c.ent.id)) && ((depth.get(c) ?? 0) % 2 === 0 || c.ent.cutListMeta))
+      .map((c) => c.ent),
     ...metaOnly,
   ]);
 
@@ -271,7 +280,7 @@ export function cutListToTableEntity(report: CutListReport, doc: CadDocument, po
   return {
     ...makeBaseProps(doc),
     type: 'table',
-    title: `CUT LIST — ${report.material} ${report.thicknessMm} mm (${report.totalParts} pcs, ${report.totalAreaM2} m²)`,
+    title: `Cut list — ${report.material} ${report.thicknessMm} mm · ${report.totalParts} ${report.totalParts === 1 ? 'part' : 'parts'} · ${report.totalAreaM2} m²`,
     position: { ...position },
     rows: cells.length,
     cols: 9,

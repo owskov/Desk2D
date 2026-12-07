@@ -626,8 +626,14 @@ export function simplifyPolylineDP(points: readonly Point2D[], epsilon: number):
   return [{ ...first }, { ...last }];
 }
 
-/** Largest angle (radians) a single segment may subtend on its fitted circle to count as an arc "micro-segment". */
-const MAX_ARC_FIT_SEGMENT_SWEEP = Math.PI / 6;
+/**
+ * Largest angle (radians) a single segment may subtend on its fitted circle to count as an arc "micro-segment".
+ * 10° keeps deliberate polygons (hexagon … 24-gon, every rectangle) as polygons; only tessellated curves
+ * (≥ 36 segments per full circle, typical DXF/SVG export) are turned back into true arcs.
+ */
+const MAX_ARC_FIT_SEGMENT_SWEEP = Math.PI / 18 + 1e-9;
+/** Minimum number of consecutive micro-segments that may be replaced by one arc. */
+const MIN_ARC_FIT_SEGMENTS = 4;
 
 /**
  * FR-032: Fit circular arc bulges to runs of collinear-curvature micro-segments (e.g. from PDFIMPORT).
@@ -666,7 +672,7 @@ export function fitArcsToMicroSegments(points: readonly Point2D[], tolerance = 0
             if (err <= tolerance && isMicroChord(points[end], cand)) end++;
             else break;
           }
-          if (end - i >= 3) {
+          if (end - i >= MIN_ARC_FIT_SEGMENTS) {
             const pStart = points[i];
             const pEnd = points[end];
             const a0 = angleBetweenPoints(pt(ux, uy), pStart);

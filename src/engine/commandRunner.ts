@@ -146,6 +146,7 @@ import {
   tryHandleV4CommandPoint,
   tryStartV4Command,
 } from './v4Commands';
+import { tryComputeCursorFreeCamPreview } from './camCommands';
 import {
   tryHandleV5CommandInput,
   tryHandleV5CommandPoint,
@@ -6749,7 +6750,11 @@ export function computeCommandPreview(
   cursor: Point2D | null,
   doc: CadDocument,
 ): CommandPreview {
-  if (!state || !cursor) return { entities: [], rubberBands: [] };
+  if (!state) return { entities: [], rubberBands: [] };
+  if (!cursor) {
+    // Cursor-independent previews (GEOMDOCTOR "Apply?") must stay visible while the mouse is on the Ribbon or the chips
+    return tryComputeCursorFreeCamPreview(state, doc) ?? { entities: [], rubberBands: [] };
+  }
   const v3Prev = tryComputeV3Preview(state, cursor, doc);
   if (v3Prev) return v3Prev;
   const v4Prev = tryComputeV4Preview(state, cursor, doc);

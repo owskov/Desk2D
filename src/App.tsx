@@ -71,6 +71,7 @@ import {
   hasVisibleRibbonLocation,
   isCommandStartRejected,
   isCommandVisibleInUi,
+  isFeatureEnabled,
   isReservedDashLayerToken,
   Layer,
   LAYER_HANDLE_PREFIX,
@@ -6114,6 +6115,7 @@ export const App: React.FC = () => {
             }
             onSelectIds={setSelectedIds}
             onClose={() => setShowPropsPanel(false)}
+            showCutListMeta={isFeatureEnabled('cam_nesting', showPreviewFeatures)}
           />
         )}
 

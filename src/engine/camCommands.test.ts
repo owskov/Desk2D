@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { pt } from '@geom/index';
 import { createBlankDocument, makeBaseProps, type CadDocument, type LineEntity, type PolylineEntity, type TableEntity } from '@core/index';
 import { generateWoodworkingCutList } from '@niche/index';
+import { CAM_KERF_LAYER, exportDocumentToGcode, findKerfPathsFor, isContourInsideAnother, simulateGcodeToolpath } from '@cam/index';
 import { computeCommandPreview, handleCommandInput, handleCommandPoint, startCommand } from './commandRunner';
 
 function poly(doc: CadDocument, pts: Array<[number, number]>, closed = true, layer = doc.currentLayer): PolylineEntity {
@@ -175,5 +176,155 @@ describe('DOGBONE command', () => {
     const s1 = handleCommandInput(s0.nextState!, '6', d, null, 2);
     expect(s1.docPatch).toBeUndefined();
     expect(s1.logs?.[0]).toContain('No corners needed a relief');
+  });
+});
+
+describe('CNC / CAM council round 1 regressions', () => {
+  it('CUTLIST → Fix → Apply on a 4-line rectangle continues straight into the cut list with 1 panel (no loop)', () => {
+    const doc = createBlankDocument('d', 'mm');
+    const ls = [line(doc, 0, 0, 300, 0), line(doc, 300, 0, 300, 140), line(doc, 300, 140, 0, 140), line(doc, 0, 140, 0, 0)];
+    const d = { ...doc, entities: ls };
+    const s0 = startCommand('CUTLIST', d, new Set());
+    expect(s0.nextState?.mode).toBe('FIXOPEN');
+    const s1 = handleCommandInput(s0.nextState!, 'FIX', d, null, 2);
+    expect(s1.nextState?.name).toBe('GEOMDOCTOR');
+    expect(s1.nextState?.prompt).toContain('join loose lines into 1 closed outline');
+    const s2 = handleCommandInput(s1.nextState!, '', d, null, 2);
+    expect(s2.pushUndo).toBe(true);
+    expect(s2.nextState?.name).toBe('CUTLIST');
+    expect(s2.nextState?.mode).toBe('MATERIAL');
+    expect(s2.nextState?.prompt).toContain('1 panel');
+    const fixed = s2.docPatch!(d);
+    expect(generateWoodworkingCutList(fixed).totalParts).toBe(1);
+  });
+
+  it('GEOMDOCTOR tolerances follow the drawing units (an inch drawing never closes a 0.03 in = 0.76 mm gap)', () => {
+    const doc = createBlankDocument('d', 'in');
+    const lid = poly(doc, [[0, 0], [12, 0], [12, 6], [0, 6], [0, 0.03]], false);
+    const s0 = startCommand('GEOMDOCTOR', { ...doc, entities: [lid] }, new Set());
+    expect(s0.nextState).toBeNull();
+    const tiny = poly(doc, [[0, 0], [12, 0], [12, 6], [0, 6], [0, 0.001]], false);
+    const s1 = startCommand('GEOMDOCTOR', { ...doc, entities: [tiny] }, new Set());
+    expect(s1.nextState?.prompt).toContain('close 1 nearly-closed outline');
+  });
+
+  it('GEOMDOCTOR keeps its preview while the cursor is off the canvas', () => {
+    const { doc, lid } = camKasse();
+    const s0 = startCommand('GEOMDOCTOR', doc, new Set());
+    const prev = computeCommandPreview(s0.nextState!, null, doc);
+    expect(prev.entities.map((e) => e.id)).toEqual([lid.id]);
+    expect(prev.rubberBands.length).toBeGreaterThan(0);
+  });
+
+  it('CUTLIST: a selected hole is never listed as a panel; DEFPOINTS sheet frames and kerf paths are ignored', () => {
+    const { doc, gavl, hole } = camKasse();
+    expect(generateWoodworkingCutList(doc, [hole.id]).rows).toHaveLength(0);
+    const sel = generateWoodworkingCutList(doc, [gavl.id]);
+    expect(sel.rows.map((r) => r.entityId)).toEqual([gavl.id]);
+    expect(sel.rows[0].holeCount).toBe(1);
+    const frame = { ...rect(doc, -100, -100, 2000, 1000), layer: 'DEFPOINTS' };
+    const rep = generateWoodworkingCutList({ ...doc, entities: [frame, ...doc.entities] });
+    expect(rep.rows.map((r) => r.entityId)).not.toContain(frame.id);
+    expect(rep.totalParts).toBe(2);
+  });
+
+  it('KERFCOMP: a selected hole shrinks, toolpaths go on CAM_KERF, and a second run replaces instead of stacking', () => {
+    const doc = createBlankDocument('d', 'mm');
+    const plate = rect(doc, 0, 0, 200, 100);
+    const slot = rect(doc, 50, 30, 20, 20);
+    const d = { ...doc, entities: [plate, slot] };
+    const s0 = startCommand('KERFCOMP', d, new Set([slot.id]));
+    const s1 = handleCommandInput(s0.nextState!, '3', d, null, 2);
+    const d1 = s1.docPatch!(d);
+    const kerf = d1.entities.filter((e) => e.layer === CAM_KERF_LAYER) as PolylineEntity[];
+    expect(kerf).toHaveLength(1);
+    const xs = kerf[0].vertices.map((v) => v.x);
+    expect(Math.max(...xs) - Math.min(...xs)).toBeCloseTo(17, 6); // 20 − 3
+    expect(d1.layers.some((l) => l.name === CAM_KERF_LAYER)).toBe(true);
+    // Whole drawing, run twice with a different kerf: exactly one path per outline remains
+    const w0 = startCommand('KERFCOMP', d1, new Set());
+    const d2 = handleCommandInput(w0.nextState!, '6', d1, null, 2).docPatch!(d1);
+    expect(d2.entities.filter((e) => e.layer === CAM_KERF_LAYER)).toHaveLength(2);
+    // Kerf paths never become panels or holes themselves
+    expect(generateWoodworkingCutList(d2).totalParts).toBe(1);
+    expect(generateWoodworkingCutList(d2).rows[0].holeCount).toBe(1);
+    expect(findKerfPathsFor(d2, [plate.id, slot.id]).size).toBe(2);
+  });
+
+  it('DOGBONE auto treats an island inside a hole as a part (even-odd), and the style chip toggles both ways', () => {
+    const doc = createBlankDocument('d', 'mm');
+    const outer = rect(doc, 0, 0, 400, 400);
+    const window = rect(doc, 100, 100, 200, 200);
+    const island = rect(doc, 150, 150, 100, 100);
+    const d = { ...doc, entities: [outer, window, island] };
+    expect(isContourInsideAnother(d, window)).toBe(true);
+    expect(isContourInsideAnother(d, island)).toBe(false);
+    const s0 = startCommand('DOGBONE', d, new Set([island.id]));
+    const t = handleCommandInput(s0.nextState!, 'TBONE', d, null, 2);
+    expect(t.nextState?.options.some((o) => o.keyword === 'DOGBONE')).toBe(true);
+    const back = handleCommandInput(t.nextState!, 'DOGBONE', d, null, 2);
+    expect(back.nextState?.mode).toBe('dogbone:auto');
+    expect(back.nextState?.options.some((o) => o.keyword === 'TBONE')).toBe(true);
+    const r = handleCommandInput(back.nextState!, '6', d, null, 2);
+    expect(r.logs?.[0]).toContain('No corners needed a relief'); // island = part: square outside corners are left alone
+  });
+
+  it('CUTLIST understands fractional inch stock like Birch 3/4"', () => {
+    const doc = createBlankDocument('d', 'in');
+    const d = { ...doc, entities: [rect(doc, 0, 0, 24, 12)] };
+    const s0 = startCommand('CUTLIST', d, new Set());
+    const s1 = handleCommandInput(s0.nextState!, 'Birch 3/4"', d, null, 2);
+    expect(s1.nextState?.pendingText).toBe('Birch');
+    expect(s1.nextState?.numbers?.[0]).toBeCloseTo(0.75, 6);
+  });
+});
+
+describe('G-code arcs (G2/G3)', () => {
+  const radiusMismatch = (gcode: string) => {
+    let x = 0, y = 0, worst = 0, arcs = 0;
+    for (const raw of gcode.split('\n')) {
+      const ln = raw.replace(/;.*$/, '').trim();
+      const X = /X(-?[\d.]+)/.exec(ln), Y = /Y(-?[\d.]+)/.exec(ln);
+      const nx = X ? Number(X[1]) : x, ny = Y ? Number(Y[1]) : y;
+      if (/^G[23] /.test(ln)) {
+        arcs++;
+        const I = Number(/I(-?[\d.]+)/.exec(ln)![1]), J = Number(/J(-?[\d.]+)/.exec(ln)![1]);
+        const cx = x + I, cy = y + J;
+        worst = Math.max(worst, Math.abs(Math.hypot(x - cx, y - cy) - Math.hypot(nx - cx, ny - cy)));
+      }
+      x = nx; y = ny;
+    }
+    return { arcs, worst };
+  };
+
+  it('writes circles and dog-boned corners as G2/G3 arcs with consistent radii (GRBL-safe)', () => {
+    const doc = createBlankDocument('d', 'mm');
+    const plate = rect(doc, 0, 0, 200, 100);
+    const bolt = { ...makeBaseProps(doc), type: 'circle' as const, center: pt(40, 50), radius: 10 };
+    const d = { ...doc, entities: [plate, bolt] };
+    const res = exportDocumentToGcode(d, undefined, { cutDepth: 3, stepDown: 3, holdingTabs: 0, units: 'mm' });
+    expect(res.error).toBeUndefined();
+    const { arcs, worst } = radiusMismatch(res.gcode);
+    expect(arcs).toBeGreaterThanOrEqual(2);
+    expect(worst).toBeLessThan(0.002);
+    expect(res.gcode.split('\n').filter((l) => l.startsWith('G1 X')).length).toBeLessThan(12);
+    const plain = exportDocumentToGcode(d, undefined, { cutDepth: 3, stepDown: 3, holdingTabs: 0, units: 'mm', arcs: false });
+    expect(radiusMismatch(plain.gcode).arcs).toBe(0);
+    // Simulation of the arc file covers the full circle
+    const sim = simulateGcodeToolpath(res.gcode);
+    expect(sim.bbox.minX).toBeLessThanOrEqual(0.001);
+    expect(sim.totalCutDistance).toBeGreaterThan(2 * (200 + 100) + 2 * Math.PI * 10 - 1);
+  });
+
+  it('keeps arcs exact with holding tabs and in inch output (G20)', () => {
+    const doc = createBlankDocument('d', 'in');
+    const disc = { ...makeBaseProps(doc), type: 'circle' as const, center: pt(5, 5), radius: 3 };
+    const res = exportDocumentToGcode({ ...doc, entities: [disc] }, undefined, { cutDepth: 0.25, stepDown: 0.125, holdingTabs: 2 });
+    expect(res.error).toBeUndefined();
+    expect(res.gcode).toContain('G20');
+    const { arcs, worst } = radiusMismatch(res.gcode);
+    expect(arcs).toBeGreaterThan(0);
+    expect(worst).toBeLessThan(0.0002);
+    expect(res.gcode).toContain('Holding tab');
   });
 });

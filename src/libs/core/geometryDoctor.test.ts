@@ -113,3 +113,53 @@ describe('GEOMDOCTOR rectangle safety (review cam_nesting 2.7/2.8)', () => {
     expect(res.doc.entities.find((e) => e.id === zero.id)).toEqual(zero);
   });
 });
+
+describe('GEOMDOCTOR council round 1 regressions', () => {
+  it('joins a rectangle drawn as 4 loose LINEs (with a 0.03 mm gap) into ONE closed outline', () => {
+    const doc = createBlankDocument('d', 'mm');
+    const l1 = line(doc, 0, 0, 300, 0);
+    const l2 = line(doc, 300, 0, 300, 140);
+    const l3 = line(doc, 300, 140, 0, 140);
+    const l4 = line(doc, 0, 140, 0, 0.03);
+    const res = runGeometryDoctor({ ...doc, entities: [l1, l2, l3, l4] }, CAM_DOCTOR_OPTS);
+    expect(res.outlinesJoined).toBe(1);
+    expect(res.doc.entities).toHaveLength(1);
+    const out = res.doc.entities[0] as PolylineEntity;
+    expect(out.type).toBe('polyline');
+    expect(out.closed).toBe(true);
+    expect(out.vertices.every((v) => !v.bulge)).toBe(true);
+    expect(new Set(res.removedIds)).toEqual(new Set([l1.id, l2.id, l3.id, l4.id]));
+    expect(res.changedIds).toEqual([out.id]);
+    expect(res.summary).toContain('joined loose lines into 1 closed outline');
+  });
+
+  it('keeps regular 12-, 16- and 24-gons as polygons (never a 2-point lens)', () => {
+    for (const n of [12, 16, 24]) {
+      const doc = createBlankDocument('d', 'mm');
+      const pts: Array<[number, number]> = [];
+      for (let i = 0; i < n; i++) pts.push([50 * Math.cos((2 * Math.PI * i) / n), 50 * Math.sin((2 * Math.PI * i) / n)]);
+      const gon = poly(doc, pts, true);
+      const res = runGeometryDoctor({ ...doc, entities: [gon] }, CAM_DOCTOR_OPTS);
+      const out = res.doc.entities.find((e) => e.id === gon.id) as PolylineEntity;
+      expect(out.vertices, `${n}-gon`).toHaveLength(n);
+      expect(out.vertices.every((v) => !v.bulge), `${n}-gon`).toBe(true);
+    }
+  });
+
+  it('removes an open near-copy of a closed panel once healing makes it an exact duplicate (no double cut)', () => {
+    const doc = createBlankDocument('d', 'mm');
+    const panel = poly(doc, [[0, 0], [300, 0], [300, 140], [0, 140]], true);
+    const copy = poly(doc, [[0, 0], [300, 0], [300, 140], [0, 140], [0, 0.03]], false);
+    const res = runGeometryDoctor({ ...doc, entities: [panel, copy] }, CAM_DOCTOR_OPTS);
+    expect(res.doc.entities).toHaveLength(1);
+    expect((res.doc.entities[0] as PolylineEntity).closed).toBe(true);
+  });
+
+  it('only reports open endpoints of the chosen objects when scoped', () => {
+    const doc = createBlankDocument('d', 'mm');
+    const fixable = poly(doc, [[0, 0], [100, 0], [100, 50], [0, 50], [0, 0.03]], false);
+    const strayElsewhere = line(doc, 500, 500, 600, 600);
+    const res = runGeometryDoctor({ ...doc, entities: [fixable, strayElsewhere] }, { ...CAM_DOCTOR_OPTS, entityIds: [fixable.id] });
+    expect(res.remainingOpenLoops).toHaveLength(0);
+  });
+});

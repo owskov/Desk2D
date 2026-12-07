@@ -83,6 +83,8 @@ interface PropertiesPanelProps {
   onUpdateEntities: (updater: (e: CadEntity) => CadEntity) => void;
   onSelectIds: (ids: Set<string>) => void;
   onClose: () => void;
+  /** Show the woodworking "Cut list part" fields (CNC / CAM preview group enabled). */
+  showCutListMeta?: boolean;
 }
 
 const HATCH_PATTERNS: HatchPatternName[] = [
@@ -107,6 +109,7 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
   onUpdateEntities,
   onSelectIds,
   onClose,
+  showCutListMeta = false,
 }) => {
   const selected = useMemo(
     () => (selectedIds.size === 0 ? [] : doc.entities.filter((e) => selectedIds.has(e.id))),
@@ -444,6 +447,82 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
                       />
                     </div>
                   ))}
+                </fieldset>
+              )}
+              {single && showCutListMeta && ((single.type === 'polyline' && single.closed) || single.type === 'circle' || single.cutListMeta) && (
+                <fieldset disabled={singleLocked} className="prop-section" data-testid="cutlist-meta" style={{ marginTop: 6, border: 'none', padding: 0 }}>
+                  <div className="prop-section-title" title="Used by CUTLIST (Output › Cut List). Empty fields use the material and thickness you pick when running CUTLIST.">
+                    Cut list part
+                  </div>
+                  <div className="prop-row">
+                    <label>Part name</label>
+                    <input
+                      type="text"
+                      placeholder="Panel 1, 2, …"
+                      value={single.cutListMeta?.partName ?? ''}
+                      onChange={(e) =>
+                        updateSingle((c) => {
+                          const v = e.target.value;
+                          c.cutListMeta = { ...(c.cutListMeta ?? {}), partName: v.trim() ? v : undefined };
+                        })
+                      }
+                    />
+                  </div>
+                  <div className="prop-row">
+                    <label>Quantity</label>
+                    <DraftNumberInput
+                      value={single.cutListMeta?.quantity ?? 1}
+                      step={1}
+                      disabled={singleLocked}
+                      onCommit={(v) =>
+                        updateSingle((c) => {
+                          const q = Math.max(1, Math.floor(v));
+                          c.cutListMeta = { ...(c.cutListMeta ?? {}), quantity: q === 1 ? undefined : q };
+                        })
+                      }
+                    />
+                  </div>
+                  <div className="prop-row">
+                    <label title="Direction of the wood grain: 0° = along X, 90° = along Y. Length is measured along the grain.">Grain (°)</label>
+                    <DraftNumberInput
+                      value={single.cutListMeta?.grainAngleDeg ?? 0}
+                      step={90}
+                      disabled={singleLocked}
+                      onCommit={(v) =>
+                        updateSingle((c) => {
+                          const g = ((v % 360) + 360) % 360;
+                          c.cutListMeta = { ...(c.cutListMeta ?? {}), grainAngleDeg: g === 0 ? undefined : g };
+                        })
+                      }
+                    />
+                  </div>
+                  <div className="prop-row">
+                    <label>Material</label>
+                    <input
+                      type="text"
+                      placeholder="(as chosen in CUTLIST)"
+                      value={single.cutListMeta?.material ?? ''}
+                      onChange={(e) =>
+                        updateSingle((c) => {
+                          const v = e.target.value;
+                          c.cutListMeta = { ...(c.cutListMeta ?? {}), material: v.trim() ? v : undefined };
+                        })
+                      }
+                    />
+                  </div>
+                  <div className="prop-row">
+                    <label>Thickness ({doc.settings.units})</label>
+                    <DraftNumberInput
+                      value={single.cutListMeta?.thickness ?? 0}
+                      step={doc.settings.units === 'in' ? 0.125 : 1}
+                      disabled={singleLocked}
+                      onCommit={(v) =>
+                        updateSingle((c) => {
+                          c.cutListMeta = { ...(c.cutListMeta ?? {}), thickness: v > 0 ? v : undefined };
+                        })
+                      }
+                    />
+                  </div>
                 </fieldset>
               )}
               {single && (

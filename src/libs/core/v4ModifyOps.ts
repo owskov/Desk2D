@@ -848,6 +848,8 @@ export interface GeometryDoctorReport {
   collinearMerged: number;
   microGapsHealed: number;
   loopsClosed: number;
+  /** Closed outlines built by joining touching LINE / ARC / open-polyline chains (e.g. DXF rectangles drawn as 4 lines). */
+  outlinesJoined: number;
   polylinesSimplified: number;
   /** Repeated / near-repeated polyline vertices removed (e.g. DXF rectangles whose last point repeats the first). */
   verticesCleaned: number;
@@ -872,6 +874,7 @@ export function formatGeometryDoctorSummary(r: Omit<GeometryDoctorReport, 'doc' 
   if (r.verticesCleaned > 0) parts.push(`removed ${plural(r.verticesCleaned, 'repeated corner point')}`);
   if (r.microGapsHealed > 0) parts.push(`healed ${plural(r.microGapsHealed, 'micro-gap')}`);
   if (r.loopsClosed > 0) parts.push(`closed ${plural(r.loopsClosed, 'nearly-closed outline')}`);
+  if (r.outlinesJoined > 0) parts.push(`joined loose lines into ${plural(r.outlinesJoined, 'closed outline')}`);
   if (r.polylinesSimplified > 0) parts.push(`simplified ${plural(r.polylinesSimplified, 'noisy polyline')}`);
   const fixes = parts.length > 0 ? parts.join(', ') : 'nothing to fix';
   const open = r.remainingOpenLoops.length;
@@ -960,6 +963,7 @@ export function runGeometryDoctor(doc: CadDocument, opts: GeometryDoctorOptions 
   let collinearMerged = 0;
   let microGapsHealed = 0;
   let loopsClosed = 0;
+  let outlinesJoined = 0;
   let polylinesSimplified = 0;
   let verticesCleaned = 0;
 
@@ -1131,6 +1135,43 @@ export function runGeometryDoctor(doc: CadDocument, opts: GeometryDoctorOptions 
         working.entities = working.entities.filter((e) => !postZero.has(e.id));
       }
     }
+
+    // 3b. Join touching LINE / ARC / open-polyline chains that form a closed loop into ONE closed polyline,
+    // so outlines imported as loose segments become cuttable parts (CUTLIST / KERFCOMP / DOGBONE need closed outlines).
+    const joinCandidates = working.entities.filter(
+      (e) =>
+        canEdit(e) &&
+        isEntityVisible(e, working) &&
+        (e.type === 'line' || e.type === 'arc' || (e.type === 'polyline' && !e.closed)),
+    );
+    if (joinCandidates.length >= 2) {
+      const jr = joinEntities(joinCandidates, Math.min(gapTol, 1e-3), true);
+      const chains = jr.joined
+        .map((pl, k) => ({ pl, ids: jr.consumedIdsByChain[k] ?? new Set<string>() }))
+        .filter((c) => c.pl.closed && c.ids.size >= 2);
+      if (chains.length > 0) {
+        outlinesJoined = chains.length;
+        if (autoFix) {
+          const consumed = new Set<string>();
+          for (const c of chains) for (const id of c.ids) consumed.add(id);
+          const firstIdx = working.entities.findIndex((e) => consumed.has(e.id));
+          const kept = working.entities.filter((e) => !consumed.has(e.id));
+          const insertAt = Math.max(0, Math.min(firstIdx, kept.length));
+          working.entities = [...kept.slice(0, insertAt), ...chains.map((c) => c.pl), ...kept.slice(insertAt)];
+        }
+      }
+    }
+
+    // 3c. Healing can turn a near-duplicate into an exact duplicate (e.g. an open copy of a closed panel):
+    // remove those too, otherwise the part is cut twice.
+    if ((opts.removeDuplicates ?? true) && (loopsClosed > 0 || microGapsHealed > 0 || outlinesJoined > 0 || verticesCleaned > 0)) {
+      const editable = working.entities.filter((e) => canEdit(e));
+      const lateDupIds = new Set(selectDuplicateEntities({ ...working, entities: editable }, Math.min(gapTol, 1e-3)));
+      if (lateDupIds.size > 0) {
+        duplicatesRemoved += lateDupIds.size;
+        if (autoFix) working.entities = working.entities.filter((e) => !lateDupIds.has(e.id));
+      }
+    }
   }
 
   // 4. Optional Douglas-Peucker simplification & arc fitting on UNLOCKED noisy polylines
@@ -1139,6 +1180,8 @@ export function runGeometryDoctor(doc: CadDocument, opts: GeometryDoctorOptions 
       if (canEdit(e) && e.type === 'polyline' && e.vertices.length >= 5 && e.vertices.every((v) => !v.bulge)) {
         const simp = simplifyPolylineDP(e.vertices, opts.simplifyTolerance!);
         const nextVerts = opts.fitArcs ? fitArcsToMicroSegments(simp, opts.simplifyTolerance!) : simp.map((p) => ({ x: p.x, y: p.y }));
+        // Never collapse a closed outline into a 2-point "lens"
+        if (e.closed && nextVerts.length < 3) return e;
         if (nextVerts.length < e.vertices.length) {
           polylinesSimplified++;
           if (autoFix) return { ...e, vertices: nextVerts };
@@ -1151,6 +1194,8 @@ export function runGeometryDoctor(doc: CadDocument, opts: GeometryDoctorOptions 
   // 5. Report remaining open leak points
   const prims: CurvePrimitive[] = [];
   for (const e of working.entities) {
+    // With a selection scope, only report open ends of the geometry the user asked to check
+    if (scope && originalIds.has(e.id) && !scope.has(e.id)) continue;
     if (isEntityVisible(e, working)) prims.push(...entityToPrimitives(e, working));
   }
   const remainingOpenLoops = findBoundaryLeakPoints(prims, Math.min(gapTol * 0.25, 1e-3));
@@ -1172,6 +1217,7 @@ export function runGeometryDoctor(doc: CadDocument, opts: GeometryDoctorOptions 
     collinearMerged,
     microGapsHealed,
     loopsClosed,
+    outlinesJoined,
     polylinesSimplified,
     verticesCleaned,
     changedIds: autoFix ? changedIds : [],
