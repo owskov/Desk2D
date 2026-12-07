@@ -22,10 +22,11 @@ function installInvalidNumberGuard(): void {
     'click',
     (ev) => {
       const target = ev.target as HTMLElement | null;
-      // Primary and secondary action buttons (e.g. INSERT's "Insert Block at X,Y") and anything marked data-commit.
-      const btn = target?.closest?.('.modal-card .btn-primary, .modal-card .btn-secondary, .modal-card [data-commit]');
-      // Close / Cancel must always work, even with a malformed field.
-      if (!btn || btn.hasAttribute('data-cancel') || /^(close|cancel)\b/i.test((btn.textContent ?? '').trim())) return;
+      // Primary buttons, plus secondary actions that save a value (marked data-commit, e.g. INSERT's
+      // "Insert Block at X,Y"). Other secondary buttons (escape hatches like "Pick on Canvas") stay usable.
+      const btn = target?.closest?.('.modal-card .btn-primary, .modal-card [data-commit]');
+      // Close / Cancel must always work, even with a malformed field (English or Danish label, or data-cancel).
+      if (!btn || btn.hasAttribute('data-cancel') || /^(close|cancel|annuller|luk)\b/i.test((btn.textContent ?? '').trim())) return;
       const bad = btn.closest('.modal-card')?.querySelector<HTMLInputElement>('input[data-number-invalid]');
       if (!bad) return;
       ev.preventDefault();
@@ -136,8 +137,11 @@ export const NumberInput = React.forwardRef<HTMLInputElement, NumberInputProps>(
       onChange={(e) => {
         const step1 = acceptNumberKeystroke(e.target.value);
         if (!step1.accept) {
-          // Letters are rejected; a malformed number (e.g. pasted "1,25.5") is kept and flagged instead of vanishing.
-          if (!NUMBERISH.test(e.target.value)) return;
+          // Typed letters are rejected. A malformed paste ("1,25.5", "12 mm") is kept and flagged instead of
+          // vanishing, so Save cannot silently go on with the old value.
+          const inputType = (e.nativeEvent as InputEvent).inputType ?? '';
+          const pasted = inputType === 'insertFromPaste' || inputType === 'insertFromDrop';
+          if (!NUMBERISH.test(e.target.value) && !pasted) return;
           e.currentTarget.setCustomValidity('');
           setDraft(e.target.value);
           setFlagged(false);

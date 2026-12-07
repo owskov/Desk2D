@@ -319,6 +319,9 @@ export const V5StudioDialog: React.FC<V5StudioDialogProps> = ({
   // then the dialog always starts on "Create New", so it can never overwrite a linked table with sample rows.
   const [dlUploads, setDlUploads] = useState(0);
   const [dlLoading, setDlLoading] = useState(false);
+  // Only the latest upload may change the dialog: an older, slower read must never mix its rows with a newer name.
+  const dlUploadSeq = useRef(0);
+  const dlLastUploadOk = useRef(false);
   // Re-uploading a linked file updates its table in place — but only when file name AND worksheet identify
   // exactly one table; with several candidates the user picks the target (never overwrite the wrong sheet).
   const dlLinkMatches = useMemo(() => {
@@ -332,7 +335,7 @@ export const V5StudioDialog: React.FC<V5StudioDialogProps> = ({
     );
   }, [existingTables, dlSourceName, dlSheetName, dlBytes]);
   useEffect(() => {
-    if (dlUploads === 0) return;
+    if (dlUploads === 0 || !dlLastUploadOk.current) return;
     // Keep a target the user picked if it still matches; otherwise take the single match, or none.
     setDlTargetTableId((prev) =>
       dlLinkMatches.some((t) => t.id === prev) ? prev : dlLinkMatches.length === 1 ? dlLinkMatches[0].id : '',
@@ -420,13 +423,17 @@ export const V5StudioDialog: React.FC<V5StudioDialogProps> = ({
   };
 
   const handleUploadDataLinkFile = async (file: File) => {
+    const seq = ++dlUploadSeq.current;
+    const stale = () => seq !== dlUploadSeq.current;
     setDlSourceName(file.name);
     // The target table is matched on file name + worksheet once the file is read (see the effect above).
     setDlTargetTableId('');
+    dlLastUploadOk.current = false;
     setDlLoading(true);
     try {
       if (file.name.toLowerCase().endsWith('.xlsx')) {
         const buf = new Uint8Array(await file.arrayBuffer());
+        if (stale()) return;
         const probe = parseXlsxWorkbook(buf);
         const sheets = probe.sheetNames ?? (probe.sheetName ? [probe.sheetName] : []);
         if (sheets.length === 0) {
@@ -436,6 +443,7 @@ export const V5StudioDialog: React.FC<V5StudioDialogProps> = ({
           setStatusMsg(`Excel parse error: ${probe.warnings.join(' ') || 'No readable worksheets found.'}`);
           return;
         }
+        dlLastUploadOk.current = true;
         setDlUploads((n) => n + 1);
         setDlBytes(buf);
         setDlSheetNames(sheets);
@@ -447,18 +455,21 @@ export const V5StudioDialog: React.FC<V5StudioDialogProps> = ({
         );
       } else {
         const txt = await file.text();
+        if (stale()) return;
         setDlBytes(null);
         setDlSheetNames([]);
         setDlSheetName('');
         setDlText(txt);
+        dlLastUploadOk.current = true;
         setDlUploads((n) => n + 1);
         setStatusMsg(`Loaded delimited table ${file.name}.`);
       }
     } catch (err) {
+      if (stale()) return;
       setDlBytes(null);
       setStatusMsg(`Failed to load ${file.name}: ${err instanceof Error ? err.message : String(err)}`);
     } finally {
-      setDlLoading(false);
+      if (!stale()) setDlLoading(false);
     }
   };
 
@@ -893,7 +904,7 @@ export const V5StudioDialog: React.FC<V5StudioDialogProps> = ({
         </div>
 
         <div className="modal-footer">
-          <button type="button" className="btn-secondary" onClick={onClose}>{tUi('dialog.cancel', uiLang)}</button>
+          <button type="button" className="btn-secondary" data-cancel="" onClick={onClose}>{tUi('dialog.cancel', uiLang)}</button>
           {tab === 'trace' && (
             imageEntities.length === 0 && onAttachImage ? (
               <button
@@ -1004,6 +1015,12 @@ export const V5StudioDialog: React.FC<V5StudioDialogProps> = ({
               disabled={dlLoading}
               title={dlLoading ? 'Reading the file…' : undefined}
               onClick={() => {
+                const target = existingTables.find((t) => t.id === dlTargetTableId);
+                const tLayer = target && doc.layers.find((l) => l.name === target.layer);
+                if (tLayer && (tLayer.locked || tLayer.frozen || tLayer.visible === false)) {
+                  setStatusMsg(`The linked table is on layer "${tLayer.name}", which is locked, frozen or hidden — unlock or show it in the Layers panel, then update.`);
+                  return;
+                }
                 const res = applyDataLinkToDocument(doc, dlBytes ?? dlText, {
                   sourceName: dlSourceName,
                   sheetName: dlSheetName || undefined,

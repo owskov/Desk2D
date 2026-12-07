@@ -284,7 +284,7 @@ export function startDimAutoSpace(doc: CadDocument, selectedIds: ReadonlySet<str
   if (picked.size > 0) {
     const movable = autoSpaceMovable(doc);
     if (![...picked].some((id) => movable(doc.entities.find((e) => e.id === id)!))) {
-      return { nextState: null, logs: [`DIMAUTOSPACE: The ${picked.size} selected dimension(s) are on locked, hidden or frozen layers — unlock the layer to move them.`] };
+      return { nextState: null, logs: [`DIMAUTOSPACE: The ${picked.size} selected dimension(s) are on locked, hidden or frozen layers — unlock, show or thaw that layer in the Layers panel to move them.`] };
     }
     return applyDimAutoSpace(doc, picked);
   }

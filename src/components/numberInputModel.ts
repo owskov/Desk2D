@@ -53,7 +53,8 @@ export function isPartialNumberDraft(raw: string): boolean {
   const s = normalizeNumberDraft(raw);
   // A complete number that overflows ("1e309") can never become valid by typing more: it is invalid, not unfinished.
   if (/^[-+]?(\d+\.?\d*|\.\d+)([eE][-+]?\d+)?$/.test(s) && !Number.isFinite(Number(s))) return false;
-  return s === '' || /^[-+]?(\d*\.?\d*)([eE][-+]?\d*)?$/.test(s);
+  // An exponent needs a mantissa first: "e3" or "-.e5" can never become a number by typing more.
+  return s === '' || /^[-+]?\d*\.?\d*$/.test(s) || /^[-+]?(\d+\.?\d*|\.\d+)[eE][-+]?\d*$/.test(s);
 }
 
 /** Clamp a parsed number to optional min/max bounds. */

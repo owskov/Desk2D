@@ -1590,17 +1590,20 @@ export function tryStartV3Command(
           points: [],
         },
       };
-    case 'DIMJOGGED':
+    case 'DIMJOGGED': {
+      // Noun-first: a preselected circle/arc is the one dimensioned; the click only marks the rim point.
+      const pre = [...selectedIds].map((id) => doc.entities.find((e) => e.id === id)).find((e) => e?.type === 'circle' || e?.type === 'arc');
       return {
         nextState: {
           name: 'DIMJOGGED',
           step: 0,
-          prompt: 'DIMJOGGED: Pick a Circle or Arc:',
+          prompt: pre ? `DIMJOGGED: Click a point on the selected ${pre.type}'s rim:` : 'DIMJOGGED: Pick a Circle or Arc:',
           options: [],
           points: [],
-          entityIds: [],
+          entityIds: pre ? [pre.id] : [],
         },
       };
+    }
     case 'DIMBREAK': {
       // Noun-first: a preselected dimension is the one that gets the gap, even at a crossing.
       const preAll = pickedOfType(doc, selectedIds, 'dimension');
@@ -1841,8 +1844,9 @@ export function tryHandleV3CommandPoint(
 
     case 'DIMJOGGED': {
       if (state.step === 0) {
+        const preId = state.entityIds?.[0];
         const hit = doc.entities
-          .filter((e) => isEntityVisible(e, doc) && (e.type === 'circle' || e.type === 'arc'))
+          .filter((e) => isEntityVisible(e, doc) && (e.type === 'circle' || e.type === 'arc') && (!preId || e.id === preId))
           .map((e) => ({ e, d: entityDistanceToPoint(e, pt, doc) }))
           .sort((a, b) => a.d - b.d)[0];
         if (!hit || hit.d > pickTol * 2.5 || (hit.e.type !== 'circle' && hit.e.type !== 'arc')) {

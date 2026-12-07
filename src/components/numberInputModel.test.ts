@@ -107,3 +107,12 @@ describe('number overflow (council round 4)', () => {
     expect(isPartialNumberDraft('1e3')).toBe(true);
   });
 });
+
+describe('exponent without a mantissa (council round 5)', () => {
+  it('"e3" can never become a number, "1e" still can', () => {
+    expect(isPartialNumberDraft('e3')).toBe(false);
+    expect(isPartialNumberDraft('-e')).toBe(false);
+    expect(isPartialNumberDraft('1e')).toBe(true);
+    expect(isPartialNumberDraft('-.')).toBe(true);
+  });
+});

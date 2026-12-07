@@ -10,6 +10,7 @@ import { dist, isBBoxValid, Point2D } from '@geom/index';
 import {
   alignMultileaders,
   ArcTextEntity,
+  arctextGlyphs,
   CadDocument,
   CadEntity,
   createArcTextEntity,
@@ -621,6 +622,9 @@ export function handleArcTextInput(state: ActiveCommandState, rawInput: string, 
   if (!up || up === 'PLACE') {
     const ent = buildArcText(state, doc);
     if (!ent) return { nextState: null, logs: ['ARCTEXT: The arc no longer exists.'] };
+    if (arctextGlyphs(ent).length === 0) {
+      return { nextState: state, logs: ['ARCTEXT: The text does not fit on this arc — type a smaller height or choose Outside / Inside.'] };
+    }
     const blocked = unusableLayerMessage(doc, [ent.layer], 'ARCTEXT');
     if (blocked) return { nextState: state, logs: [blocked] };
     return {

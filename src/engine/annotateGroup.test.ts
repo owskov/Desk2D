@@ -492,3 +492,30 @@ describe('advanced_annotate_gdt council round 4 fixes', () => {
     expect(res.logs?.[0]).toMatch(/locked/);
   });
 });
+
+describe('advanced_annotate_gdt council round 5 fixes', () => {
+  it('DIMJOGGED noun-first dimensions the preselected circle, not a closer one', () => {
+    const doc = flangeDoc();
+    const st = startCommand('DIMJOGGED', doc, new Set(['c3'])).nextState!;
+    expect(st.entityIds).toEqual(['c3']);
+    // Click near c1's rim: without the preselection c1 would be hit; with it, the click is too far from c3.
+    expect(handleCommandPoint(st, { x: 25, y: 20 }, doc, 1).nextState?.step).toBe(0);
+    const ok = handleCommandPoint(st, { x: 100, y: 40 }, doc, 1).nextState!;
+    expect(ok.step).toBe(1);
+    expect(ok.entityIds).toEqual(['c3']);
+  });
+
+  it('ARCTEXT keeps the options open when the text cannot fit (inside a tiny arc)', () => {
+    const doc = createBlankDocument();
+    doc.entities.push({ ...base, id: 'a1', layer: '0', type: 'arc', center: { x: 0, y: 0 }, radius: 2, startAngle: 0, endAngle: Math.PI } as CadEntity);
+    let st = startCommand('ARCTEXT', doc, new Set()).nextState!;
+    st = handleCommandPoint(st, { x: 0, y: 2 }, doc, 1).nextState!;
+    st = handleCommandInput(st, 'HELLO', doc, null, 1).nextState!;
+    st = handleCommandInput(st, 'INSIDE', doc, null, 1).nextState!;
+    st = handleCommandInput(st, '10', doc, null, 1).nextState!;
+    const res = handleCommandInput(st, 'PLACE', doc, null, 1);
+    expect(res.docPatch).toBeUndefined();
+    expect(res.nextState).toBe(st);
+    expect(res.logs?.[0]).toMatch(/does not fit/);
+  });
+});

@@ -901,6 +901,7 @@ const BlockInsertModal: React.FC<{
               <button
                 type="button"
                 className="btn-secondary"
+                data-commit=""
                 onClick={() => {
                   onInsert(selected, { x: px, y: py }, sx || 1, sy || 1, rot);
                   onClose();
