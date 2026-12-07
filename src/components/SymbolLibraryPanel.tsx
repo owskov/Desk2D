@@ -219,12 +219,13 @@ export const SymbolLibraryBrowser: React.FC<SymbolLibraryBrowserProps> = ({
     return cat === 'Mechanical' ? [...list, ...isoTiles] : list;
   }, [cat, staticTiles, isoTiles, allStatic, recent, favorites]);
 
-  /** Unit scale of the symbol last picked here (kept while a search filter hides its tile) */
-  const placedUnitScaleRef = useRef<{ blockName: string; unitScale: number } | null>(null);
+  /** Native unit of the symbol last picked here (kept while a search filter hides its tile; the scale is
+   *  worked out for the drawing units at the time of the change, so a units change in between is honoured) */
+  const placedUnitScaleRef = useRef<{ blockName: string; nativeUnit: Tile['nativeUnit'] } | null>(null);
   const unitScaleOfActive = (): number | null => {
     if (!activeBlockName) return null;
     const rec = placedUnitScaleRef.current;
-    if (rec && rec.blockName === activeBlockName) return rec.unitScale;
+    if (rec && rec.blockName === activeBlockName) return symbolUnitScale(rec.nativeUnit, units);
     // not picked in this palette instance: look it up in the whole library (ignoring the search filter)
     const item = searchSymbolLibrary('', 'All', doc.paletteFolders).find((it) => it.block.name === activeBlockName);
     if (item) return symbolUnitScale(item.nativeUnit, units);
@@ -233,7 +234,7 @@ export const SymbolLibraryBrowser: React.FC<SymbolLibraryBrowserProps> = ({
   };
 
   const place = (t: Tile) => {
-    placedUnitScaleRef.current = { blockName: t.block.name, unitScale: symbolUnitScale(t.nativeUnit, units) };
+    placedUnitScaleRef.current = { blockName: t.block.name, nativeUnit: t.nativeUnit };
     const scale = Number((symbolUnitScale(t.nativeUnit, units) * sizeFactor).toPrecision(10));
     try {
       setRecent(recordRecentSymbolIds([t.id]));

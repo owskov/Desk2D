@@ -1101,11 +1101,18 @@ function outlineIsCrossed(polyIn: readonly Point2D[], self: CadEntity, entities:
     if (((d1 > 0 && d2 < 0) || (d1 < 0 && d2 > 0)) && ((d3 > 0 && d4 < 0) || (d3 < 0 && d4 > 0))) return true;
     return ptSeg(a0, c0, c1) <= segTol || ptSeg(a1, c0, c1) <= segTol || ptSeg(c0, a0, a1) <= segTol || ptSeg(c1, a0, a1) <= segTol;
   };
-  for (let i = 0; i < pieces.length; i++) {
+  // sweep along x: only pieces whose x ranges overlap are compared (dense linework stays fast)
+  const order = pieces.map((_, i) => i).sort((i, j) => Math.min(pieces[i].p0.x, pieces[i].p1.x) - Math.min(pieces[j].p0.x, pieces[j].p1.x));
+  for (let oi = 0; oi < order.length; oi++) {
+    const i = order[oi];
     const a = pieces[i];
-    for (let j = i + 1; j < pieces.length; j++) {
-      if (find(i) === find(j)) continue;
+    const aMaxX = Math.max(a.p0.x, a.p1.x) + segTol;
+    const aMinY = Math.min(a.p0.y, a.p1.y) - segTol, aMaxY = Math.max(a.p0.y, a.p1.y) + segTol;
+    for (let oj = oi + 1; oj < order.length; oj++) {
+      const j = order[oj];
       const c = pieces[j];
+      if (Math.min(c.p0.x, c.p1.x) > aMaxX) break;
+      if (Math.max(c.p0.y, c.p1.y) < aMinY || Math.min(c.p0.y, c.p1.y) > aMaxY || find(i) === find(j)) continue;
       if (segsTouch(a.p0, a.p1, c.p0, c.p1)) parent[find(i)] = find(j);
     }
   }
@@ -1128,6 +1135,14 @@ export function findRoomSeedInOutline(doc: CadDocument, outline: readonly Point2
   if (!(target > 1e-12)) return null;
   const roomDoc = roomDocIn ?? roomDetectionDoc(doc);
   const bb = bboxFromPoints(outline as Point2D[]);
+  // columns standing against a wall split the outline: the room is the outline minus (part of) them
+  let columns = 0;
+  for (const e of doc.entities) {
+    if (e.type !== 'insert' || roomBoundaryInsert(doc, e) !== 'structure') continue;
+    const cb = entityBBox(e, doc);
+    if (cb.maxX < bb.minX || cb.minX > bb.maxX || cb.maxY < bb.minY || cb.minY > bb.maxY) continue;
+    columns += (cb.maxX - cb.minX) * (cb.maxY - cb.minY);
+  }
   // a seed exactly on a wall line traces whichever side the tracer picks (e.g. the wall band): never use it
   const lineTol = Math.max(bb.maxX - bb.minX, bb.maxY - bb.minY) * 1e-4;
   const nearSeg = (q: Point2D, a: Point2D, c: Point2D): boolean => {
@@ -1162,7 +1177,8 @@ export function findRoomSeedInOutline(doc: CadDocument, outline: readonly Point2
         const cand = pt(xs[k] + (xs[k + 1] - xs[k]) * g, y);
         if (!pointInPolygon(cand, outline as Point2D[]) || onLinework(cand)) continue;
         const loops = detectEnclosedLoops(roomDoc, cand);
-        if (!loops || loops.length === 0 || Math.abs(polygonArea(loops[0]) - target) > target * 0.005) continue;
+        const la = loops && loops.length > 0 ? polygonArea(loops[0]) : 0;
+        if (!loops || la > target * 1.005 || la < target * 0.995 - columns) continue;
         // the room itself, not the wall band around an inner room (its island would be most of the outline)
         let islands = 0;
         for (let h = 1; h < loops.length; h++) islands += polygonArea(loops[h]);
@@ -1193,8 +1209,8 @@ export function createOutlineRoomTag(
   }
   // arcs (bulges) are measured along the curve, not the chord
   const poly = samplePolyline(e.vertices, true);
-  const roomDoc = roomDetectionDoc(doc);
-  const inside = roomsInsideOutline(doc, roomDoc, poly);
+  const roomDoc = clipToBox(roomDetectionDoc(doc), bboxFromPoints(poly), 800 / mmPerUnit(doc.settings.units));
+  const inside = roomsInsideOutline(doc, roomDoc, poly, outlineId);
   const seed = findRoomSeedInOutline(doc, poly, roomDoc);
   // the seed is in the room, not in a wall band whose trace runs along the outline round a smaller room
   const area = polygonArea(poly);
@@ -1209,14 +1225,21 @@ export function createOutlineRoomTag(
 }
 
 /**
- * Distinct rooms found inside the outline: each over 1% of its area and smaller than the outline itself.
- * Samples a grid plus both sides of every wall line inside (narrow rooms). Not rooms: the wall band between
- * an outer-face (or centre-line) outline and the inner faces, also when door jambs cut it into pieces (thin
- * and hugging the outline); the pocket of a door/window opening; the inside of a closed object (counter,
- * cupboard) drawn as one closed polyline.
+ * Rooms inside the outline (gross-outline check). Samples a grid plus both sides of every line inside, and
+ * traces the region at each sample. Not rooms:
+ * - the outline itself (or a wall ring traced along it);
+ * - thin regions — wall bands, also when door/window jambs cut them into pieces, and opening pockets: no
+ *   point is more than half a wall thickness (max 800 mm, a quarter of the room) from their sides;
+ * - the inside of a closed object (counter, cupboard) drawn as one closed polyline;
+ * - islands: a region lying in a hole of another room (a table drawn with lines).
  */
-function roomsInsideOutline(doc: CadDocument, roomDoc: CadDocument, poly: readonly Point2D[]): { count: number; rooms: Point2D[][] } {
+function roomsInsideOutline(doc: CadDocument, roomDocIn: CadDocument, poly: readonly Point2D[], outlineId?: string): { count: number; rooms: Point2D[][] } {
   const P = poly as Point2D[];
+  // the selected outline as plain edges: tracing then finds the regions inside it, not the outline itself
+  const self = outlineId ? roomDocIn.entities.find((e) => e.id === outlineId) : undefined;
+  const roomDoc = self
+    ? { ...roomDocIn, entities: roomDocIn.entities.flatMap((e) => (e === self ? explodeEntity(e, roomDocIn) ?? [e] : [e])) }
+    : roomDocIn;
   const outlineArea = polygonArea(P);
   if (!(outlineArea > 1e-12)) return { count: 0, rooms: [] };
   const bb = bboxFromPoints(P);
@@ -1224,6 +1247,7 @@ function roomsInsideOutline(doc: CadDocument, roomDoc: CadDocument, poly: readon
   const minSide = Math.min(bb.maxX - bb.minX, bb.maxY - bb.minY);
   const eps = size * 0.002;
   const tol = size * 1e-4;
+  const wallMax = Math.min(800 / mmPerUnit(doc.settings.units), minSide * 0.25);
   const distToOutline = (q: Point2D): number => {
     let best = Infinity;
     for (let i = 0; i < P.length; i++) {
@@ -1235,7 +1259,6 @@ function roomsInsideOutline(doc: CadDocument, roomDoc: CadDocument, poly: readon
     }
     return best;
   };
-  // closed objects inside (their inside is not a room): area + bbox to recognise their loop
   const objects: Array<{ area: number; minX: number; minY: number; maxX: number; maxY: number }> = [];
   const samples: Point2D[] = [];
   const N = 9;
@@ -1264,17 +1287,10 @@ function roomsInsideOutline(doc: CadDocument, roomDoc: CadDocument, poly: readon
       for (let i = 0; i < segs; i++) besideSeg(vs[i], vs[(i + 1) % vs.length], off);
     }
   }
-  const openingCentres: Point2D[] = [];
-  for (const e of doc.entities) if (e.type === 'insert' && isOpeningBlockInsert(doc, e)) openingCentres.push(currentOpeningCenter(e, doc));
   const inRegion = (q: Point2D, loops: readonly Point2D[][]): boolean =>
     pointInPolygon(q, loops[0] as Point2D[]) && !loops.slice(1).some((h) => pointInPolygon(q, h as Point2D[]));
-  let perimeter = 0;
-  for (let i = 0; i < P.length; i++) perimeter += Math.hypot(P[(i + 1) % P.length].x - P[i].x, P[(i + 1) % P.length].y - P[i].y);
   const seen: Point2D[][][] = [];
-  let rooms = 0;
-  let thin = 0;
-  let thinShared = 0;
-  const found: Point2D[][] = [];
+  const found: Array<{ loops: Point2D[][]; inner: Point2D }> = [];
   for (const q of samples) {
     if (!pointInPolygon(q, P) || seen.some((l) => inRegion(q, l))) continue;
     const loops = detectEnclosedLoops(roomDoc, q);
@@ -1284,28 +1300,27 @@ function roomsInsideOutline(doc: CadDocument, roomDoc: CadDocument, poly: readon
     // the outline itself (or a wall ring around the rooms): never remembered, it would hide the rooms inside
     if (a >= outlineArea * 0.995) continue;
     seen.push(loops);
-    if (a < outlineArea * 0.01) continue;
     const lb = bboxFromPoints(L);
     if (objects.some((o) => Math.abs(o.area - a) <= a * 0.005 && Math.abs(o.minX - lb.minX) <= tol && Math.abs(o.maxX - lb.maxX) <= tol && Math.abs(o.minY - lb.minY) <= tol && Math.abs(o.maxY - lb.maxY) <= tol)) continue;
-    if (a < outlineArea * 0.25) {
-      if (openingCentres.some((c) => pointInPolygon(c, L))) continue; // door/window pocket in the wall
-      // thin and hugging the outline: a wall band piece (cut by door jambs) or a narrow strip room
-      let far = 0;
-      for (const v of L) far = Math.max(far, distToOutline(v));
-      if (far <= minSide * 0.12) {
-        thin++;
-        for (let i = 0; i < L.length; i++) {
-          const u = L[i], v = L[(i + 1) % L.length];
-          if (distToOutline(u) <= tol && distToOutline(v) <= tol && distToOutline(pt((u.x + v.x) / 2, (u.y + v.y) / 2)) <= tol) thinShared += Math.hypot(v.x - u.x, v.y - u.y);
-        }
-        continue;
-      }
-    }
-    found.push(L);
-    if (++rooms >= 2) return { count: rooms, rooms: found };
+    // thin: no point of it is more than half a wall thickness from its sides (wall band piece, opening pocket)
+    const label = roomLabelPoint(loops, q);
+    if (label.clearance <= wallMax / 2) continue;
+    // islands (a table drawn with lines): inside another room's outer loop → not a room; a new room holding
+    // earlier ones replaces them. Tested with a point well inside each region (shared walls do not count).
+    if (found.some((r) => pointInPolygon(label.point, r.loops[0] as Point2D[]))) continue;
+    for (let k = found.length - 1; k >= 0; k--) if (pointInPolygon(found[k].inner, L as Point2D[])) found.splice(k, 1);
+    found.push({ loops, inner: label.point });
   }
-  // thin pieces running together along (nearly) the whole outline are its wall band; otherwise they are rooms
-  return { count: thin > 0 && thinShared < perimeter * 0.8 ? rooms + thin : rooms, rooms: found };
+  return { count: found.length, rooms: found.map((r) => r.loops[0]) };
+}
+
+/** Only the entities near the box (room tracing inside an outline never needs the rest of the drawing). */
+function clipToBox(d: CadDocument, box: { minX: number; minY: number; maxX: number; maxY: number }, pad: number): CadDocument {
+  const entities = d.entities.filter((e) => {
+    const b = entityBBox(e, d);
+    return !(b.maxX < box.minX - pad || b.minX > box.maxX + pad || b.maxY < box.minY - pad || b.minY > box.maxY + pad);
+  });
+  return entities.length === d.entities.length ? d : { ...d, entities };
 }
 
 function interiorPointOf(poly: readonly Point2D[]): Point2D | null {
@@ -1367,7 +1382,7 @@ function roomAlreadyTagged(doc: CadDocument, loops: readonly Point2D[][]): boole
 }
 
 /** Point inside the room (outer loop minus islands) with the most clearance to its walls. */
-function roomLabelPoint(loops: readonly Point2D[][], seedPt: Point2D): Point2D {
+function roomLabelPoint(loops: readonly Point2D[][], seedPt: Point2D): { point: Point2D; clearance: number } {
   const outer = loops[0] as Point2D[];
   const holes = loops.slice(1) as Point2D[][];
   const bb = bboxFromPoints(outer);
@@ -1407,7 +1422,7 @@ function roomLabelPoint(loops: readonly Point2D[][], seedPt: Point2D): Point2D {
     xs.sort((u, v) => u - v);
     for (let i = 0; i + 1 < xs.length; i += 2) consider(pt((xs[i] + xs[i + 1]) / 2, y));
   }
-  return bestPt;
+  return { point: bestPt, clearance: Math.max(0, bestC) };
 }
 
 function stampRoomTag(
@@ -1439,8 +1454,10 @@ function stampRoomTag(
 
   const bb = bboxFromPoints(loops[0] as Point2D[]);
   // The tag (two lines) goes where the room is widest — inside L-shaped rooms too, never across a wall
-  const tagPos = roomLabelPoint(loops, seedPt);
-  const h = computeRoomTagTextHeight(bb.maxX - bb.minX, bb.maxY - bb.minY, unit);
+  const label = roomLabelPoint(loops, seedPt);
+  const tagPos = label.point;
+  // both lines (±1.15 h about the point) fit between the walls there, also in narrow wings
+  const h = Math.min(computeRoomTagTextHeight(bb.maxX - bb.minX, bb.maxY - bb.minY, unit), label.clearance > 0 ? label.clearance / 1.3 : Infinity);
   const layers = ensureNamedLayer(doc.layers, ROOM_TAG_LAYER, '#22c55e');
   const layer = resolveLayerName(layers, ROOM_TAG_LAYER);
   const name = roomName.trim() || 'ROOM';
@@ -1449,7 +1466,7 @@ function stampRoomTag(
     ...makeBaseProps(doc),
     layer,
     type: 'text',
-    position: pt(tagPos.x, tagPos.y + h * 0.35),
+    position: pt(tagPos.x, tagPos.y + h * 0.15),
     text: name,
     height: h,
     rotation: 0,

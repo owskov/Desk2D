@@ -1019,11 +1019,18 @@ describe('Symbol library & smart domain tools', () => {
     const doc = createBlankDocument('Split', 'mm');
     const outline = { ...makeBaseProps(doc), id: createId(), type: 'polyline', closed: true, vertices: [{ x: 0, y: 0 }, { x: 10000, y: 0 }, { x: 10000, y: 4000 }, { x: 0, y: 4000 }] } as CadEntity;
     doc.entities.push(outline);
-    lineAt(doc, 9750, 0, 9750, 4000);
-    expect(createRoomAreaTag(doc, { x: 3000, y: 2000 }).area).toBeCloseTo(39, 6);
-    expect(createRoomAreaTag(doc, { x: 9900, y: 2000 }).area).toBeCloseTo(1, 6);
+    lineAt(doc, 9000, 0, 9000, 4000);
+    expect(createRoomAreaTag(doc, { x: 3000, y: 2000 }).area).toBeCloseTo(36, 6);
+    expect(createRoomAreaTag(doc, { x: 9500, y: 2000 }).area).toBeCloseTo(4, 6);
     const st = startCommand('ROOMTAG', doc, new Set([outline.id])).nextState!;
     expect(handleCommandInput(st, 'Hall', doc, null, 2).docPatch).toBeUndefined();
+    // a line 250 mm inside one wall is a wall face (wall thickness), not a room: the outline tags gross
+    const d2 = createBlankDocument('Face', 'mm');
+    const o2 = { ...outline, id: createId() };
+    d2.entities.push(o2);
+    lineAt(d2, 9750, 0, 9750, 4000);
+    const r2 = handleCommandInput(startCommand('ROOMTAG', d2, new Set([o2.id])).nextState!, 'Hall', d2, null, 2);
+    expect(r2.logs?.[0]).toContain('gross');
   });
 
   it('palette Size % rescales the symbol on the cursor, keeping rotation, flip and stamps placed', () => {
@@ -1126,8 +1133,8 @@ describe('Symbol library & smart domain tools', () => {
     const doc = createBlankDocument('Split', 'mm');
     const outline = { ...makeBaseProps(doc), id: createId(), type: 'polyline', closed: true, vertices: [{ x: 0, y: 0 }, { x: 10000, y: 0 }, { x: 10000, y: 4000 }, { x: 0, y: 4000 }] } as CadEntity;
     doc.entities.push(outline);
-    lineAt(doc, 9750, -1000, 9750, 9000);
-    expect(createRoomAreaTag(doc, { x: 3000, y: 2000 }).area).toBeCloseTo(39, 6);
+    lineAt(doc, 9000, -1000, 9000, 9000);
+    expect(createRoomAreaTag(doc, { x: 3000, y: 2000 }).area).toBeCloseTo(36, 6);
     const st = startCommand('ROOMTAG', doc, new Set([outline.id])).nextState!;
     expect(handleCommandInput(st, 'Hall', doc, null, 2).docPatch).toBeUndefined();
   });
@@ -1283,6 +1290,74 @@ describe('Symbol library & smart domain tools', () => {
     c.entities.push({ ...makeBaseProps(c), id: createId(), type: 'polyline', closed: true, vertices: [{ x: 1000, y: 3400 }, { x: 3400, y: 3400 }, { x: 3400, y: 4000 }, { x: 1000, y: 4000 }] } as CadEntity);
     const rc = tagOutline(c, [[0, 0], [5000, 0], [5000, 4000], [0, 4000]]);
     expect(rc.docPatch).toBeDefined();
+  });
+
+  it('ROOMTAG noun-first (round 7): small closet refused; table of lines, wall column and door+window are fine', () => {
+    const outlineOf = (doc: CadDocument, x0: number, y0: number, x1: number, y1: number) => {
+      const o = { ...makeBaseProps(doc), id: createId(), type: 'polyline', closed: true, vertices: [{ x: x0, y: y0 }, { x: x1, y: y0 }, { x: x1, y: y1 }, { x: x0, y: y1 }] } as CadEntity;
+      doc.entities.push(o);
+      return o;
+    };
+    const tag = (doc: CadDocument, id: string) => handleCommandInput(startCommand('ROOMTAG', doc, new Set([id])).nextState!, 'Rum', doc, null, 2);
+    // a 1.0 x 0.9 m closet by a T in a 10 x 10 m room (0.9 % of it) is a second room
+    const c = createBlankDocument('Closet', 'mm');
+    const oc = outlineOf(c, 0, 0, 10000, 10000);
+    lineAt(c, 0, 9100, 1100, 9100);
+    lineAt(c, 1000, 10000, 1000, 9100);
+    expect(tag(c, oc.id).docPatch).toBeUndefined();
+    // a table drawn with four lines in the corner of an MLINE room: still one room (gross outline)
+    const m = createBlankDocument('Table', 'mm');
+    m.entities.push({ ...makeBaseProps(m), id: createId(), type: 'mline', points: [{ x: 0, y: 0 }, { x: 5000, y: 0 }, { x: 5000, y: 4000 }, { x: 0, y: 4000 }], width: 150, justification: 'zero', closed: true, caps: true } as MLineEntity);
+    lineAt(m, 300, 300, 1300, 300); lineAt(m, 1300, 300, 1300, 1300); lineAt(m, 1300, 1300, 300, 1300); lineAt(m, 300, 1300, 300, 300);
+    const om = outlineOf(m, -75, -75, 5075, 4075);
+    const rm = tag(m, om.id);
+    expect(rm.docPatch).toBeDefined();
+    // a column against the wall of a room polyline: the net area (room minus column), as a click inside gives
+    const k = createBlankDocument('Column', 'mm');
+    const ok = outlineOf(k, 0, 0, 4000, 3000);
+    const col = addInsert(k, 'ARCH-COLUMN-SQ', 2000, 0, 10);
+    const cb = entityBBoxOf(col, k);
+    col.position = { x: col.position.x, y: col.position.y - cb.minY };
+    const net = createRoomAreaTag(k, { x: 1000, y: 1500 }).area;
+    expect(net).toBeLessThan(12);
+    const rk = tag(k, ok.id);
+    expect(rk.docPatch).toBeDefined();
+    expect(rk.logs?.[0]).not.toContain('gross');
+    expect(rk.logs?.[0]).toContain(net.toFixed(2));
+  });
+
+  it('ROOMTAG keeps both tag lines inside a narrow L wing (text fitted to the space)', () => {
+    const doc = createBlankDocument('L', 'mm');
+    const v = [{ x: 0, y: 0 }, { x: 12000, y: 0 }, { x: 12000, y: 500 }, { x: 500, y: 500 }, { x: 500, y: 10000 }, { x: 0, y: 10000 }];
+    for (let i = 0; i < v.length; i++) lineAt(doc, v[i].x, v[i].y, v[(i + 1) % v.length].x, v[(i + 1) % v.length].y);
+    const res = createRoomAreaTag(doc, { x: 11000, y: 250 });
+    const inL = (p: { x: number; y: number }) => (p.x > 0 && p.x < 12000 && p.y > 0 && p.y < 500) || (p.x > 0 && p.x < 500 && p.y > 0 && p.y < 10000);
+    expect(inL(res.tagEntity!.position)).toBe(true);
+    expect(inL(res.areaEntity!.position)).toBe(true);
+    // the area line is inside, so a second click finds the tag
+    expect(createRoomAreaTag(res.doc, { x: 11000, y: 250 }, 'ROOM', { skipIfTagged: true }).alreadyTagged).toBe(true);
+  });
+
+  it('WIRECONNECT noun-first pair only picks pins of the two selected symbols until the first wire', () => {
+    const doc = createBlankDocument('Elec', 'mm');
+    const h1 = addInsert(doc, 'ELEC-LAMP-PILOT', 0, 0);
+    const h2 = addInsert(doc, 'ELEC-LAMP-PILOT', 100, 0);
+    const h3 = addInsert(doc, 'ELEC-LAMP-PILOT', 50, -60);
+    const pin = (id: string, p: string) => resolveBlockPinWorldPosition(doc, { insertId: id, pinId: p })!.point;
+    const st = startCommand('WIRECONNECT', doc, new Set([h1.id, h2.id])).nextState!;
+    expect(st.mode).toBe('PAIR');
+    const onH3 = handleCommandPoint(st, pin(h3.id, 'X1'), doc, 2);
+    expect(onH3.nextState?.step).toBe(0);
+    expect(onH3.logs?.[0]).toContain('selected symbols');
+    const first = handleCommandPoint(st, pin(h1.id, 'X2'), doc, 2);
+    expect(first.nextState?.step).toBe(1);
+    expect(handleCommandPoint(first.nextState!, pin(h3.id, 'X1'), doc, 2).docPatch).toBeUndefined();
+    const second = handleCommandPoint(first.nextState!, pin(h2.id, 'X1'), doc, 2);
+    expect(second.docPatch).toBeDefined();
+    // after the first wire, any pin again
+    const after = second.docPatch!(doc);
+    const a = handleCommandPoint(second.nextState!, pin(h3.id, 'X1'), after, 2);
+    expect(a.nextState?.step).toBe(1);
   });
 
   it('MLINE: a door moved off its wall leg reports that its opening was closed', () => {

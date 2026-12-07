@@ -302,17 +302,18 @@ function tagSelectedOutlines(doc: CadDocument, outlineIds: readonly string[], na
   }
   const notes =
     (crossed > 0 ? ` ${plural(crossed, 'outline', 'outlines')} skipped (it holds more than one room — a wall line runs through it) — click inside the room you mean.` : '') +
-    (already > 0 ? ` ${plural(already, 'room was', 'rooms were')} already tagged (Undo or erase the tag to re-tag).${hiddenLayerNote(doc, ROOM_TAG_LAYER)}` : '') +
+    (already > 0 ? ` ${plural(already, 'room was', 'rooms were')} already tagged (Undo or erase the tag to re-tag).` : '') +
     (asDrawn > 0 ? ' Outline not on the inner wall faces: its own (gross) area was used — click inside the room for the net area.' : '');
   if (tagged.length === 0) {
     return {
       nextState: roomTagState(name, count),
-      logs: [`ROOMTAG: Nothing tagged.${notes || ' The selected outline is not a closed room.'}`],
+      logs: [`ROOMTAG: Nothing tagged.${notes || ' The selected outline is not a closed room.'}${already > 0 ? hiddenLayerNote(doc, ROOM_TAG_LAYER) : ''}`],
     };
   }
   return {
     nextState: roomTagState(name, count + tagged.length),
-    docPatch: (d) => tagged.reduce((acc, id) => createOutlineRoomTag(acc, id, name, opts).doc, d),
+    // the probe already holds the tags: reuse it unless the document changed in between
+    docPatch: (d) => (d === doc ? probe : tagged.reduce((acc, id) => createOutlineRoomTag(acc, id, name, opts).doc, d)),
     pushUndo: true,
     logs: [`ROOMTAG: Tagged "${name}" — ${areas.join(', ')}.${notes}${hiddenLayerNote(doc, ROOM_TAG_LAYER)} Type the next room name or click another room.`],
   };
@@ -339,10 +340,15 @@ function wireState(count: number, extra?: Partial<ActiveCommandState>): ActiveCo
 const PIN_PICK_FACTOR = 1.6;
 
 /** Pin under the cursor: a click near a pin end wins, else the nearest pin of the symbol clicked. */
-function pickPin(doc: CadDocument, worldPt: Point2D, pickTol: number): { insertId: string; pinId: string; point: Point2D } | { error: string } | null {
+function pickPin(
+  doc: CadDocument,
+  worldPt: Point2D,
+  pickTol: number,
+  only?: readonly string[] | null,
+): { insertId: string; pinId: string; point: Point2D } | { error: string } | null {
   const near = findPinNearPoint(doc, worldPt, pickTol * PIN_PICK_FACTOR);
-  if (near) return near;
-  const ins = pickBestEntity(doc, worldPt, pickTol, (e) => e.type === 'insert') as InsertEntity | null;
+  if (near && (!only || only.includes(near.insertId))) return near;
+  const ins = pickBestEntity(doc, worldPt, pickTol, (e) => e.type === 'insert' && (!only || only.includes(e.id))) as InsertEntity | null;
   if (!ins) return null;
   const blk = doc.blocks[ins.blockName];
   if (!blk?.connectionPins || blk.connectionPins.length === 0) {
@@ -352,6 +358,13 @@ function pickPin(doc: CadDocument, worldPt: Point2D, pickTol: number): { insertI
   if (!pinId) return null;
   const r = resolvePinOnInsert(doc, ins, pinId, true);
   return r ? { insertId: ins.id, pinId, point: r.point } : null;
+}
+
+/** Noun-first pair: until its first wire is drawn, only pins of the two selected symbols can be picked. */
+function pairOnly(state: ActiveCommandState): readonly string[] | null {
+  if (state.step === 0 && state.mode === 'PAIR' && state.entityIds && state.entityIds.length >= 2) return state.entityIds;
+  if (state.step === 1 && state.entityIds && state.entityIds.length >= 2) return [state.entityIds[1]];
+  return null;
 }
 
 function componentLabel(doc: CadDocument, insertId: string, designators?: Map<string, string>): string {
@@ -571,8 +584,14 @@ export function handleSymbolDomainPoint(
 
     case 'WIRECONNECT': {
       const count = state.numbers?.[0] ?? 0;
-      const hit = pickPin(doc, worldPt, pickTol);
-      if (!hit) return { nextState: state, logs: ['WIRECONNECT: Click near a pin end of an Electrical symbol.'] };
+      const only = pairOnly(state);
+      const hit = pickPin(doc, worldPt, pickTol, only);
+      if (!hit) {
+        return {
+          nextState: state,
+          logs: [only ? 'WIRECONNECT: Click a pin on the selected symbol' + (only.length > 1 ? 's' : '') + (state.step === 0 ? ' (Enter = closest pins).' : ' (Esc = cancel).') : 'WIRECONNECT: Click near a pin end of an Electrical symbol.'],
+        };
+      }
       if ('error' in hit) return { nextState: state, logs: [hit.error] };
       const designators = resolveComponentDesignators(doc);
       const label = `${componentLabel(doc, hit.insertId, designators)}:${hit.pinId}`;
@@ -580,7 +599,8 @@ export function handleSymbolDomainPoint(
         return {
           nextState: wireState(count, {
             step: 1,
-            entityIds: [hit.insertId],
+            // a noun-first pair: the second pin is on the other selected symbol
+            entityIds: only && only.length >= 2 ? [hit.insertId, ...only.filter((id) => id !== hit.insertId).slice(0, 1)] : [hit.insertId],
             mode: hit.pinId,
             points: [hit.point],
             basePoint: hit.point,
@@ -723,7 +743,7 @@ export function computeSymbolDomainPreview(state: ActiveCommandState, cursor: Po
   const rubberBands: CommandPreview['rubberBands'] = [];
   // Same resolver and pick box as the click (10 px), incl. "symbol body → its nearest pin": the lit pin
   // and the ghost route are exactly the wire a click there draws
-  const picked = pickPin(doc, cursor, 10 / zoom);
+  const picked = pickPin(doc, cursor, 10 / zoom, pairOnly(state));
   const hover = picked && !('error' in picked) ? picked : null;
   if (hover) entities.push(pinMarker(doc, hover.point, r));
   if (state.step === 1 && state.points[0]) {
