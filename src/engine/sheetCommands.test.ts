@@ -535,6 +535,20 @@ describe('Council R4 — Sheet Set load and rename', () => {
     expect(isOpenDrawingDetached(attachOpenDrawing(kept, 'Plan.f2d', withSheet, true), 'Plan.f2d', withSheet)).toBe(false);
   });
 
+  it('R9: opening, panning/zooming or switching to a sheet tab keeps the set live (view state is not content)', () => {
+    const d = createBlankDocument('Plan', 'mm');
+    const live: CadDocument = { ...d, layouts: [{ ...d.layouts[0], name: 'A3 Plan', viewports: [vp('v1')] }] };
+    const saved = serializeSheetSet(createSheetSetProject('Projekt', [{ fileName: 'Plan.f2d', doc: live }]));
+    const looked: CadDocument = {
+      ...live,
+      camera: { ...live.camera, x: (live.camera.x ?? 0) + 123, zoom: (live.camera.zoom ?? 1) * 3 },
+      activeSpace: live.layouts[0].id,
+      currentLayer: live.layers[live.layers.length - 1].name,
+    };
+    expect(openDrawingMatch(parseSheetSet(saved), 'Plan.f2d', looked)).toBe('same');
+    expect(attachOpenDrawing(parseSheetSet(saved), 'Plan.f2d', looked).sheets.every((s) => s.doc === looked)).toBe(true);
+  });
+
   it('a loaded .f2dst without the open drawing is left as it is', () => {
     const other = createBlankDocument('Anneks', 'mm');
     const otherSheets: CadDocument = { ...other, layouts: [{ ...other.layouts[0], name: 'A3 Snit', viewports: [vp('v1')] }] };

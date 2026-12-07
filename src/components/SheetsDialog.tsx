@@ -255,8 +255,14 @@ export const SheetsDialog: React.FC<SheetsDialogProps> = ({
       onLog(['MVIEW: No room to arrange around the locked viewports — unlock or move them first.']);
       return;
     }
-    updateLayout(activeLayout.id, (l) => ({ ...l, viewports: arrangeViewports(l) ?? l.viewports }));
-    setArrangeMsg(t(`Arranged ${free} viewport(s).`, `Arrangerede ${free} viewport(s).`));
+    // Show the result: the arranged sheet becomes the active space (one undo step with the arrange).
+    const layoutId = activeLayout.id;
+    onCommitDoc((d) => ({
+      ...d,
+      activeSpace: layoutId,
+      layouts: d.layouts.map((l) => (l.id === layoutId ? { ...l, viewports: arrangeViewports(l) ?? l.viewports } : l)),
+    }));
+    setArrangeMsg(t(`Arranged ${free} viewport(s) — the sheet is shown when you close this window.`, `Arrangerede ${free} viewport(s) — arket vises, når du lukker vinduet.`));
     onLog([`MVIEW: Arranged ${free} viewport(s) to fill the drawing area of "${activeLayout.name}" (locked viewports stay in place).`]);
   };
 

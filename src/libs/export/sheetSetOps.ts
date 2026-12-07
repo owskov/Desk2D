@@ -171,10 +171,22 @@ export function refreshSheetSetDocument(
 /**
  * Content fingerprint of a drawing: everything that can change the published sheets (layouts,
  * geometry, layers, blocks, pen tables, styles, settings …), normalised through the project reader.
- * Only timestamps and the display name are ignored.
+ * Timestamps, the display name and view state (pan/zoom, active space/layer, UCS, tiled views — these
+ * change just by opening or looking at the drawing) are ignored.
  */
 function drawingContentKey(doc: CadDocument): string {
-  const { modifiedAt: _m, createdAt: _c, name: _n, ...content } = deserializeProject(JSON.stringify(doc), doc.name);
+  const {
+    modifiedAt: _m,
+    createdAt: _c,
+    name: _n,
+    camera: _cam,
+    activeSpace: _sp,
+    currentLayer: _cl,
+    activeTraceId: _tr,
+    tiledVports: _tv,
+    ucs: _ucs,
+    ...content
+  } = deserializeProject(JSON.stringify(doc), doc.name);
   return JSON.stringify(content);
 }
 
