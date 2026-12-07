@@ -230,12 +230,17 @@ Function Desk2DIsTrustedElevatedDir
   Push $R2
   Push $R3
   Push $R4
+  Push $R5 ; "0" = non-root directory, "1" = volume root ("X:\")
 
   Push $0
   Call Desk2DNormalizeDir
   Pop $0
   StrLen $1 $0
   IntCmp $1 3 desk2d_tdir_fail desk2d_tdir_fail
+  ; Reject UNC paths ("\\server\share\...") consistently with Rust.
+  StrCpy $1 $0 2
+  StrCmp $1 "\\" desk2d_tdir_fail
+  StrCmp $1 "//" desk2d_tdir_fail
 
   ; 1. Reject any reparse point along the entire path.
   Push $0
@@ -243,11 +248,15 @@ Function Desk2DIsTrustedElevatedDir
   Pop $1
   StrCmp $1 "0" 0 desk2d_tdir_fail
 
-  ; 2. Walk every non-root directory component checking Owner + DACL.
+  ; 2. Walk every directory component from $INSTDIR up to AND including the volume root ("X:\"):
+  ;    - Non-root directories ($R5="0"): Owner must be admin-only, DACL non-null, and ZERO write/
+  ;      create/delete/DACL/owner bits (0x500D0156) for non-admin SIDs (only IO CREATOR OWNER allowed).
+  ;    - Volume root ($R5="1"): Owner must be admin-only, DACL non-null, and ZERO effective
+  ;      (non-INHERIT_ONLY) rename/delete-child/DACL/owner/write bits (0x500D0152, blocking
+  ;      FILE_DELETE_CHILD=0x40 while permitting stock Windows C:\ FILE_APPEND_DATA=0x04) for
+  ;      non-admin SIDs.
+  StrCpy $R5 "0"
 desk2d_tdir_walk:
-  StrLen $1 $0
-  IntCmp $1 3 desk2d_tdir_ok desk2d_tdir_ok
-
   StrCpy $4 0
   ; SE_FILE_OBJECT = 1, OWNER_SECURITY_INFORMATION | DACL_SECURITY_INFORMATION = 5
   System::Call 'advapi32::GetNamedSecurityInfoW(w r0, i 1, i 5, *p .r2, p 0, *p .r3, p 0, *p .r4) i .r5'
@@ -289,10 +298,8 @@ desk2d_tdir_ace_loop:
   ; Only ACCESS_ALLOWED_ACE_TYPE (0) grants permissions.
   IntCmp $9 0 0 desk2d_tdir_ace_next desk2d_tdir_ace_next
 
-  ; Check write/modify/create/delete/DACL/owner bits:
-  ; GENERIC_WRITE(0x40000000) | GENERIC_ALL(0x10000000) | DELETE(0x10000) | WRITE_DAC(0x40000) |
-  ; WRITE_OWNER(0x80000) | FILE_WRITE_DATA(0x2) | FILE_APPEND_DATA(0x4) | FILE_WRITE_EA(0x10) |
-  ; FILE_DELETE_CHILD(0x40) | FILE_WRITE_ATTRIBUTES(0x100) = 0x500D0156
+  StrCmp $R5 "1" desk2d_tdir_ace_root
+  ; Non-root directory write/modify/create/delete/DACL/owner bits: 0x500D0156
   IntOp $R2 $R1 & 0x500D0156
   IntCmp $R2 0 desk2d_tdir_ace_next
 
@@ -308,6 +315,22 @@ desk2d_tdir_ace_loop:
   Push $R4
   Call Desk2DIsTrustedAdminSid
   Pop $R3
+  StrCmp $R3 "1" desk2d_tdir_ace_next desk2d_tdir_free_fail
+
+desk2d_tdir_ace_root:
+  ; Volume root ("X:\"): ignore INHERIT_ONLY_ACE (0x08), which does not apply to X:\ itself.
+  IntOp $R3 $R0 & 0x08
+  IntCmp $R3 0 0 desk2d_tdir_ace_next desk2d_tdir_ace_next
+  ; Check root-rename/delete-child/DACL/owner/write bits: 0x500D0152
+  ; (blocks FILE_DELETE_CHILD=0x40, DELETE, WRITE_DAC, WRITE_OWNER, GENERIC_WRITE/ALL, etc.)
+  IntOp $R2 $R1 & 0x500D0152
+  IntCmp $R2 0 desk2d_tdir_ace_next
+  System::Int64Op $8 + 8
+  Pop $R2
+  Push $R2
+  Push "0"
+  Call Desk2DIsTrustedAdminSid
+  Pop $R3
   StrCmp $R3 "1" 0 desk2d_tdir_free_fail
 
 desk2d_tdir_ace_next:
@@ -316,18 +339,24 @@ desk2d_tdir_ace_next:
 
 desk2d_tdir_ace_done:
   System::Call 'kernel32::LocalFree(p r4)'
+  StrCmp $R5 "1" desk2d_tdir_ok
 
-  ; Move up to parent directory component.
+  ; Move up to parent directory component (and validate volume root "X:\" when len == 2).
   StrLen $1 $0
   StrCpy $2 $1
 desk2d_tdir_parent_scan:
   IntOp $2 $2 - 1
-  IntCmp $2 0 desk2d_tdir_ok desk2d_tdir_ok
+  IntCmp $2 0 desk2d_tdir_fail desk2d_tdir_fail
   StrCpy $5 $0 1 $2
   StrCmp $5 "\" desk2d_tdir_parent_cut
   StrCmp $5 "/" desk2d_tdir_parent_cut desk2d_tdir_parent_scan
 desk2d_tdir_parent_cut:
   StrCpy $0 $0 $2
+  StrLen $1 $0
+  IntCmp $1 2 desk2d_tdir_enter_root desk2d_tdir_fail desk2d_tdir_walk
+desk2d_tdir_enter_root:
+  StrCpy $0 "$0\"
+  StrCpy $R5 "1"
   Goto desk2d_tdir_walk
 
 desk2d_tdir_freebuf_fail:
@@ -342,6 +371,7 @@ desk2d_tdir_fail:
 desk2d_tdir_ok:
   StrCpy $0 "1"
 desk2d_tdir_done:
+  Pop $R5
   Pop $R4
   Pop $R3
   Pop $R2
@@ -488,9 +518,67 @@ desk2d_copy_done:
   Pop $1  ; $1 = orig_$1; stack: [result]
 FunctionEnd
 
+; Installs/publishes src -> dst atomically via a sibling "$dst.new" file:
+;   1. Streams + FlushFileBuffers into "$dst.new" via Desk2DCopyFileWithRetry (live dst stays untouched).
+;   2. Atomically renames "$dst.new" -> dst via MoveFileExW(MOVEFILE_REPLACE_EXISTING=1) with retry.
+;   3. On any failure, deletes "$dst.new" and preserves the existing dst intact.
+; Used for both manual repairs/installs (so a failed repair never removes live desk2d.exe) and
+; atomic .preupdate publication (so crash recovery can never observe a partial .preupdate).
+; Stack in:  Push src; Push dst; Call Desk2DInstallFileAtomically; Pop $ok
+; Stack out: "1" on success, "0" on failure (sets $Desk2DLastCopyErr). Preserves $0-$4.
+Function Desk2DInstallFileAtomically
+  Exch $1 ; $1 = dst
+  Exch
+  Exch $0 ; $0 = src
+  Push $2 ; tmp path = "$1.new"
+  Push $3 ; attempt / attr
+  Push $4 ; MoveFileExW result / scratch
+
+  StrCpy $2 "$1.new"
+  Push $0
+  Push $2
+  Call Desk2DCopyFileWithRetry
+  Pop $4
+  StrCmp $4 "1" 0 desk2d_atom_fail
+
+  StrCpy $3 0
+desk2d_atom_move_retry:
+  System::Call 'kernel32::GetFileAttributesW(w r1) i .r4'
+  IntCmp $4 -1 desk2d_atom_do_move
+  IntOp $4 $4 & 0x0400
+  IntCmp $4 0 0 desk2d_atom_do_move desk2d_atom_do_move
+  System::Call 'kernel32::SetFileAttributesW(w r1, i 0x80)'
+desk2d_atom_do_move:
+  System::Call 'kernel32::MoveFileExW(w r2, w r1, i 1) i .r4 ?e'
+  Pop $Desk2DLastCopyErr
+  IntCmp $4 0 desk2d_atom_move_next desk2d_atom_ok desk2d_atom_ok
+desk2d_atom_move_next:
+  IntOp $3 $3 + 1
+  IntCmp $3 12 desk2d_atom_cleanup_fail
+  Sleep 250
+  Goto desk2d_atom_move_retry
+
+desk2d_atom_ok:
+  StrCpy $Desk2DLastCopyErr 0
+  StrCpy $0 "1"
+  Goto desk2d_atom_done
+
+desk2d_atom_cleanup_fail:
+  System::Call 'kernel32::DeleteFileW(w r2)'
+desk2d_atom_fail:
+  StrCpy $0 "0"
+
+desk2d_atom_done:
+  Pop $4
+  Pop $3
+  Pop $2
+  Exch $0
+  Exch
+  Pop $1
+FunctionEnd
+
 ; Verifies that installedPath is NOT a reparse point, is non-empty, has the exact same 64-bit size
-; as stagePath (from the Ed25519-verified installer payload), and matches byte-for-byte via
-; ntdll::RtlCompareMemory.
+; as stagePath (from $PLUGINSDIR\stage), and matches byte-for-byte via ntdll::RtlCompareMemory.
 ; Stack in:  Push stagePath; Push installedPath; Call Desk2DVerifyFileMatchesStage; Pop $ok
 ; Stack out: "1" on exact match, "0" on mismatch or error. Preserves $0-$9, $R0-$R3.
 Function Desk2DVerifyFileMatchesStage
@@ -706,9 +794,34 @@ Function Desk2DCheckPreUpdateGuards
   StrCmp $0 "1" desk2d_preguard_wix_found
   StrCmp $0 "2" desk2d_preguard_msi_busy
 
+  ; Path-trust check BEFORE SetOutPath $INSTDIR can create or touch the folder:
+  ; reject any reparse point along $INSTDIR, and when running as Admin require admin-only
+  ; Owner + DACL on every directory component including the volume root.
+  Push $INSTDIR
+  Call Desk2DHasReparsePointInPath
+  Pop $0
+  StrCmp $0 "0" 0 desk2d_preguard_untrusted_dir
+
+  UserInfo::GetAccountType
+  Pop $0
+  StrCmp $0 "Admin" 0 desk2d_preguard_ok
+  Push $INSTDIR
+  Call Desk2DIsTrustedElevatedDir
+  Pop $0
+  StrCmp $0 "1" desk2d_preguard_ok desk2d_preguard_untrusted_dir
+
+desk2d_preguard_ok:
   Pop $1
   Pop $0
   Return
+
+desk2d_preguard_untrusted_dir:
+  Pop $1
+  Pop $0
+  IfSilent desk2d_preguard_quit
+  MessageBox MB_OK|MB_ICONEXCLAMATION \
+    "Desk2D refused an elevated automatic update into a directory that is writable by non-administrator accounts or contains a symbolic link/junction.$\r$\n$\r$\nPlease download and run the Desk2D installer manually."
+  Goto desk2d_preguard_quit
 
 desk2d_preguard_target_mismatch:
   Pop $1
@@ -769,6 +882,8 @@ desk2d_rollback_del_new:
 
 desk2d_rollback_del_uninst_new:
   Delete "$INSTDIR\uninstall.exe.new"
+  Delete "$INSTDIR\desk2d.exe.preupdate.new"
+  Delete "$INSTDIR\uninstall.exe.preupdate.new"
 
   ; Restore uninstall.exe.preupdate if THIS /UPDATE swapped or removed uninstall.exe.
   StrCmp $Desk2DIsUpdateRun "1" 0 desk2d_rollback_check_outcome
@@ -1139,8 +1254,9 @@ desk2d_preinstall_has_exe:
   StrCpy $1 0
   StrCpy $2 0
 desk2d_preinstall_wait_loop:
-  ; GENERIC_WRITE (0x40000000), dwShareMode=0 (exclusive), OPEN_EXISTING (3); ?e pushes GetLastError()
-  System::Call 'kernel32::CreateFileW(w "$INSTDIR\desk2d.exe", i 0x40000000, i 0, p 0, i 3, i 0, p 0) p .r0 ?e'
+  ; GENERIC_WRITE (0x40000000), dwShareMode=0 (exclusive), OPEN_EXISTING (3),
+  ; FILE_FLAG_OPEN_REPARSE_POINT (0x00200000); ?e pushes GetLastError()
+  System::Call 'kernel32::CreateFileW(w "$INSTDIR\desk2d.exe", i 0x40000000, i 0, p 0, i 3, i 0x00200000, p 0) p .r0 ?e'
   Pop $2
   IntCmp $0 -1 desk2d_preinstall_locked
   IntCmp $0 0 desk2d_preinstall_locked
@@ -1281,20 +1397,21 @@ desk2d_prechk_done:
   Push $1
   Push $2
 
-  ; Step 1: Backup uninstall.exe -> uninstall.exe.preupdate (flushed), then re-check MSI
-  ; conflict immediately before atomic MoveFileExW(uninstall.exe.new -> uninstall.exe, 1).
+  ; Step 1: Atomically publish uninstall.exe -> uninstall.exe.preupdate (via .preupdate.new +
+  ; FlushFileBuffers + MoveFileExW so a kill during backup NEVER leaves a partial .preupdate),
+  ; then re-check MSI conflict immediately before atomic MoveFileExW(uninstall.exe.new -> uninstall.exe, 1).
 desk2d_swap_uninst_begin:
-  StrCpy $1 0
-  StrCpy $2 0
-desk2d_swap_uninst_loop:
-  IfFileExists "$INSTDIR\uninstall.exe" 0 desk2d_swap_uninst_move_fresh
+  IfFileExists "$INSTDIR\uninstall.exe" 0 desk2d_swap_uninst_fresh_init
   Push "$INSTDIR\uninstall.exe"
   Push "$INSTDIR\uninstall.exe.preupdate"
-  Call Desk2DCopyFileWithRetry
+  Call Desk2DInstallFileAtomically
   Pop $0
   StrCpy $2 $Desk2DLastCopyErr
   StrCmp $0 "1" 0 desk2d_swap_uninst_fail
 
+  StrCpy $1 0
+  StrCpy $2 0
+desk2d_swap_uninst_loop:
   ; Check WiX/MSI + Global\_MSIExecute AFTER backup & FlushFileBuffers, right before MoveFileExW.
   Call Desk2DHasWixOrMsiConflict
   Pop $0
@@ -1306,6 +1423,15 @@ desk2d_swap_uninst_loop:
   Pop $2
   IntCmp $0 0 desk2d_swap_uninst_retry desk2d_swap_uninst_ok desk2d_swap_uninst_ok
 
+desk2d_swap_uninst_retry:
+  IntOp $1 $1 + 1
+  IntCmp $1 12 desk2d_swap_uninst_fail
+  Sleep 250
+  Goto desk2d_swap_uninst_loop
+
+desk2d_swap_uninst_fresh_init:
+  StrCpy $1 0
+  StrCpy $2 0
 desk2d_swap_uninst_move_fresh:
   Call Desk2DHasWixOrMsiConflict
   Pop $0
@@ -1315,25 +1441,25 @@ desk2d_swap_uninst_move_fresh:
   ; No prior uninstall.exe existed: move uninstall.exe.new directly without marking $Desk2DUninstSwapped.
   System::Call 'kernel32::MoveFileExW(w "$INSTDIR\uninstall.exe.new", w "$INSTDIR\uninstall.exe", i 1) i .r0 ?e'
   Pop $2
-  IntCmp $0 0 desk2d_swap_uninst_retry desk2d_swap_main_begin desk2d_swap_main_begin
+  IntCmp $0 0 desk2d_swap_uninst_fresh_retry desk2d_swap_main_begin desk2d_swap_main_begin
 
-desk2d_swap_uninst_retry:
+desk2d_swap_uninst_fresh_retry:
   IntOp $1 $1 + 1
   IntCmp $1 12 desk2d_swap_uninst_fail
   Sleep 250
-  Goto desk2d_swap_uninst_loop
+  Goto desk2d_swap_uninst_move_fresh
 
 desk2d_swap_uninst_ok:
   StrCpy $Desk2DUninstSwapped "1"
 
-  ; Step 2: Backup desk2d.exe -> desk2d.exe.preupdate (reparse-safe + FlushFileBuffers),
-  ; then poll exclusivity + WiX/MSI check AFTER backup, write DisplayVersion, and execute a
-  ; single atomic NTFS MoveFileExW(desk2d.exe.new -> desk2d.exe, MOVEFILE_REPLACE_EXISTING = 1).
+  ; Step 2: Atomically publish desk2d.exe -> desk2d.exe.preupdate (via .preupdate.new +
+  ; FlushFileBuffers + MoveFileExW), then poll exclusivity + WiX/MSI check AFTER backup, write
+  ; DisplayVersion, and execute a single atomic NTFS MoveFileExW(desk2d.exe.new -> desk2d.exe, 1).
 desk2d_swap_main_begin:
   IfFileExists "$INSTDIR\desk2d.exe" 0 desk2d_swap_missing_all
   Push "$INSTDIR\desk2d.exe"
   Push "$INSTDIR\desk2d.exe.preupdate"
-  Call Desk2DCopyFileWithRetry
+  Call Desk2DInstallFileAtomically
   Pop $0
   StrCpy $2 $Desk2DLastCopyErr
   StrCmp $0 "1" 0 desk2d_swap_abort_has_exe
@@ -1493,8 +1619,10 @@ desk2d_postinstall_verify_loop:
   StrCpy $Desk2DUninstSwapped ""
   StrCpy $Desk2DDisplayVersionUpdated ""
   Delete "$INSTDIR\desk2d.exe.preupdate"
+  Delete "$INSTDIR\desk2d.exe.preupdate.new"
   Delete "$INSTDIR\desk2d.exe.new"
   Delete "$INSTDIR\uninstall.exe.preupdate"
+  Delete "$INSTDIR\uninstall.exe.preupdate.new"
   Delete "$INSTDIR\uninstall.exe.new"
   Pop $1
   Pop $0

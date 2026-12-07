@@ -533,11 +533,11 @@ Section Install
   ${Else}
     !insertmacro CheckIfAppIsRunning "$INSTDIR\${MAINBINARYNAME}.exe" "${PRODUCTNAME}" Desk2DRollbackAndReleaseLock
 
-    ; Copy main executable, resources, external binaries, and uninstaller via reparse-safe
-    ; CreateFileW(CREATE_NEW) + FlushFileBuffers with retry (no NSIS modal dialog under lock).
+    ; Stage to sibling .new files via reparse-safe CreateFileW(CREATE_NEW) + FlushFileBuffers
+    ; and commit via atomic MoveFileExW so a failed manual repair never removes the live binary.
     Push "$PLUGINSDIR\stage\${MAINBINARYNAME}.exe"
     Push "$INSTDIR\${MAINBINARYNAME}.exe"
-    Call Desk2DCopyFileWithRetry
+    Call Desk2DInstallFileAtomically
     Pop $0
     StrCmp $0 "1" +3
       Call Desk2DRollbackAndReleaseLock
@@ -549,7 +549,7 @@ Section Install
     {{#each resources}}
       Push "$PLUGINSDIR\stage\\{{this.[1]}}"
       Push "$INSTDIR\\{{this.[1]}}"
-      Call Desk2DCopyFileWithRetry
+      Call Desk2DInstallFileAtomically
       Pop $0
       StrCmp $0 "1" +3
         Call Desk2DRollbackAndReleaseLock
@@ -558,7 +558,7 @@ Section Install
     {{#each binaries}}
       Push "$PLUGINSDIR\stage\\{{this}}"
       Push "$INSTDIR\\{{this}}"
-      Call Desk2DCopyFileWithRetry
+      Call Desk2DInstallFileAtomically
       Pop $0
       StrCmp $0 "1" +3
         Call Desk2DRollbackAndReleaseLock
@@ -567,7 +567,7 @@ Section Install
 
     Push "$PLUGINSDIR\stage\uninstall.exe"
     Push "$INSTDIR\uninstall.exe"
-    Call Desk2DCopyFileWithRetry
+    Call Desk2DInstallFileAtomically
     Pop $0
     StrCmp $0 "1" +3
       Call Desk2DRollbackAndReleaseLock
@@ -764,8 +764,10 @@ Section Uninstall
   ${If} $Desk2DUninstLockHandle <> 0
   ${AndIf} $Desk2DUninstLockHandle <> -1
     Delete "$INSTDIR\${MAINBINARYNAME}.exe.preupdate"
+    Delete "$INSTDIR\${MAINBINARYNAME}.exe.preupdate.new"
     Delete "$INSTDIR\${MAINBINARYNAME}.exe.new"
     Delete "$INSTDIR\uninstall.exe.preupdate"
+    Delete "$INSTDIR\uninstall.exe.preupdate.new"
     Delete "$INSTDIR\uninstall.exe.new"
   ${EndIf}
 

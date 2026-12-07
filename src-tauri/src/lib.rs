@@ -555,6 +555,38 @@ fn is_write_access_mask(mask: u32) -> bool {
     (mask & WRITE_MASK) != 0
 }
 
+/// Returns true if an effective (non-INHERIT_ONLY) ACE on a Windows volume root (e.g. `C:\`)
+/// grants any permission that could delete/rename a protected first-level directory (such as
+/// `C:\Program Files`) or tamper with root security metadata. Stock Windows grants
+/// `Authenticated Users` only `FILE_APPEND_DATA` (0x04, CreateDirectories) on `C:\`, which
+/// cannot delete or rename existing directories and is therefore excluded here.
+#[cfg_attr(not(windows), allow(dead_code))]
+fn is_root_rename_or_acl_mask(mask: u32) -> bool {
+    const ROOT_DANGEROUS_MASK: u32 = 0x500D_0152;
+    (mask & ROOT_DANGEROUS_MASK) != 0
+}
+
+/// Decides whether startup recovery should restore `uninstall.exe.preupdate` over `uninstall.exe`.
+/// Because NSIS commits the uninstaller swap with atomic `MoveFileExW(uninstall.exe.new -> uninstall.exe)`,
+/// `uninstall.exe.new` disappears iff the swap committed. Thus if `uninstall.exe.new` still exists
+/// alongside a present `uninstall.exe`, the live uninstaller was never replaced and MUST NOT be
+/// overwritten by a potentially stale or partial backup.
+#[cfg_attr(not(windows), allow(dead_code))]
+fn should_restore_uninst_backup(
+    main_new_exists: bool,
+    uninst_new_exists: bool,
+    uninst_exists: bool,
+    uninst_pre_exists: bool,
+) -> bool {
+    if !uninst_pre_exists {
+        return false;
+    }
+    if !uninst_exists {
+        return true;
+    }
+    main_new_exists && !uninst_new_exists
+}
+
 #[cfg(windows)]
 mod win_assoc {
     use super::{FileAssociationItem, FileAssociationStatus};
@@ -1245,18 +1277,27 @@ mod win_assoc {
             mask: DWORD,
         }
 
+        // Reject UNC paths (\\server\share\...) consistently with NSIS Desk2DIsTrustedElevatedDir.
+        let dir_str = dir.to_string_lossy();
+        if dir_str.starts_with("\\\\") || dir_str.starts_with("//") {
+            return false;
+        }
         if !has_no_reparse_points_in_path(dir) {
             return false;
         }
 
         let mut checked_any_non_root = false;
+        let mut checked_root = false;
         for anc in dir.ancestors() {
-            // Stop at drive root (e.g. C:\ has no parent). Drive root itself was already checked
-            // for reparse points above; non-root components must have admin-only Owner + DACL.
-            if anc.parent().is_none() || anc.as_os_str().is_empty() {
-                break;
+            if anc.as_os_str().is_empty() {
+                continue;
             }
-            checked_any_non_root = true;
+            let is_root = anc.parent().is_none();
+            if is_root {
+                checked_root = true;
+            } else {
+                checked_any_non_root = true;
+            }
 
             let anc_w = path_to_wide(anc);
             let mut owner_sid: *mut core::ffi::c_void = ptr::null_mut();
@@ -1317,18 +1358,31 @@ mod win_assoc {
                 if hdr.ace_type != ACCESS_ALLOWED_ACE_TYPE {
                     continue;
                 }
-                if !super::is_write_access_mask(hdr.mask) {
-                    continue;
-                }
-                let ace_sid = unsafe { (ace_ptr as *mut u8).add(8) as *mut core::ffi::c_void };
-                let allow_co = (hdr.ace_flags & INHERIT_ONLY_ACE) != 0;
-                if !is_trusted_admin_sid(ace_sid, allow_co) {
-                    return false;
+                let is_inherit_only = (hdr.ace_flags & INHERIT_ONLY_ACE) != 0;
+                if is_root {
+                    // On the volume root (e.g. C:\), ignore INHERIT_ONLY ACEs (which do not apply
+                    // to the root itself) and reject any non-admin SID with FILE_DELETE_CHILD,
+                    // DELETE, WRITE_DAC, WRITE_OWNER, GENERIC_WRITE/ALL, etc.
+                    if is_inherit_only || !super::is_root_rename_or_acl_mask(hdr.mask) {
+                        continue;
+                    }
+                    let ace_sid = unsafe { (ace_ptr as *mut u8).add(8) as *mut core::ffi::c_void };
+                    if !is_trusted_admin_sid(ace_sid, false) {
+                        return false;
+                    }
+                } else {
+                    if !super::is_write_access_mask(hdr.mask) {
+                        continue;
+                    }
+                    let ace_sid = unsafe { (ace_ptr as *mut u8).add(8) as *mut core::ffi::c_void };
+                    if !is_trusted_admin_sid(ace_sid, is_inherit_only) {
+                        return false;
+                    }
                 }
             }
         }
 
-        checked_any_non_root
+        checked_any_non_root && checked_root
     }
 
     fn move_file_replace(src: &std::path::Path, dst: &std::path::Path) -> bool {
@@ -1426,15 +1480,19 @@ mod win_assoc {
         let lock_file = dir.join("desk2d.lck");
         let uninst = dir.join("uninstall.exe");
         let uninst_pre = dir.join("uninstall.exe.preupdate");
+        let uninst_pre_tmp = dir.join("uninstall.exe.preupdate.new");
         let main_new = dir.join("desk2d.exe.new");
         let main_pre = dir.join("desk2d.exe.preupdate");
+        let main_pre_tmp = dir.join("desk2d.exe.preupdate.new");
         let uninst_new = dir.join("uninstall.exe.new");
 
         let needs_cleanup = matches!(lock_file.try_exists(), Ok(true))
             || main_new.is_file()
             || uninst_new.is_file()
             || uninst_pre.is_file()
-            || main_pre.is_file();
+            || uninst_pre_tmp.is_file()
+            || main_pre.is_file()
+            || main_pre_tmp.is_file();
         if !needs_cleanup {
             return;
         }
@@ -1452,37 +1510,35 @@ mod win_assoc {
             return;
         };
 
-        let update_aborted_before_swap = main_new.is_file();
-        if update_aborted_before_swap {
-            // Interrupted before final desk2d.exe swap: reconcile uninstall.exe & DisplayVersion
-            // back to the live running desk2d.exe BEFORE deleting staged/backup files.
-            let uninst_ok = if uninst_pre.is_file() {
-                move_file_replace(&uninst_pre, &uninst)
-            } else {
-                true
-            };
-            let ver_ok = reconcile_display_version_for_dir(dir, running_ver);
-            if uninst_ok && ver_ok {
-                for stale in [&main_new, &uninst_new, &main_pre, &uninst_pre] {
-                    if stale.is_file() {
-                        let _ = std::fs::remove_file(stale);
-                    }
-                }
-            }
+        let main_new_exists = main_new.is_file();
+        let uninst_new_exists = uninst_new.is_file();
+        let uninst_exists = !matches!(uninst.try_exists(), Ok(false));
+        let uninst_pre_exists = uninst_pre.is_file();
+
+        // Restore uninstall.exe.preupdate ONLY if uninstall.exe is missing OR the uninstaller
+        // swap committed (uninstall.exe.new is absent) before the final desk2d.exe swap.
+        let uninst_ok = if super::should_restore_uninst_backup(
+            main_new_exists,
+            uninst_new_exists,
+            uninst_exists,
+            uninst_pre_exists,
+        ) {
+            move_file_replace(&uninst_pre, &uninst)
         } else {
-            // Final desk2d.exe swap already committed (or no staged main binary): heal missing
-            // uninstall.exe, reconcile DisplayVersion to running_ver, and clean up backups.
-            let uninst_ok = if matches!(uninst.try_exists(), Ok(false)) && uninst_pre.is_file() {
-                move_file_replace(&uninst_pre, &uninst)
-            } else {
-                true
-            };
-            let ver_ok = reconcile_display_version_for_dir(dir, running_ver);
-            if uninst_ok && ver_ok {
-                for stale in [&uninst_new, &main_pre, &uninst_pre] {
-                    if stale.is_file() {
-                        let _ = std::fs::remove_file(stale);
-                    }
+            true
+        };
+        let ver_ok = reconcile_display_version_for_dir(dir, running_ver);
+        if uninst_ok && ver_ok {
+            for stale in [
+                &main_new,
+                &uninst_new,
+                &main_pre,
+                &main_pre_tmp,
+                &uninst_pre,
+                &uninst_pre_tmp,
+            ] {
+                if stale.is_file() {
+                    let _ = std::fs::remove_file(stale);
                 }
             }
         }
@@ -2921,6 +2977,30 @@ mod tests {
         assert!(is_write_access_mask(0x0008_0000));  // WRITE_OWNER
         assert!(is_write_access_mask(0x4000_0000));  // GENERIC_WRITE
         assert!(is_write_access_mask(0x1000_0000));  // GENERIC_ALL
+
+        // 14. Volume-root rename/delete/ACL mask: stock C:\ FILE_APPEND_DATA (0x04) is excluded,
+        // while FILE_DELETE_CHILD (0x40), DELETE, WRITE_DAC, WRITE_OWNER, GENERIC_WRITE/ALL MUST trigger.
+        assert!(!is_root_rename_or_acl_mask(0x0000_0004)); // FILE_APPEND_DATA (stock C:\ Authenticated Users)
+        assert!(!is_root_rename_or_acl_mask(0x0012_00A9)); // Read&Execute
+        assert!(is_root_rename_or_acl_mask(0x0000_0040));  // FILE_DELETE_CHILD (could rename Program Files!)
+        assert!(is_root_rename_or_acl_mask(0x0001_0000));  // DELETE
+        assert!(is_root_rename_or_acl_mask(0x0004_0000));  // WRITE_DAC
+        assert!(is_root_rename_or_acl_mask(0x0008_0000));  // WRITE_OWNER
+        assert!(is_root_rename_or_acl_mask(0x4000_0000));  // GENERIC_WRITE
+        assert!(is_root_rename_or_acl_mask(0x1000_0000));  // GENERIC_ALL
+
+        // 15. Startup recovery backup-restoration decision matrix:
+        // a) Both .new files present + good uninstall.exe + stale/truncated .preupdate -> DO NOT overwrite live uninstaller!
+        assert!(!should_restore_uninst_backup(true, true, true, true));
+        // b) desk2d.exe.new present + uninstall.exe.new ABSENT (uninstaller swap committed!) + .preupdate -> RESTORE!
+        assert!(should_restore_uninst_backup(true, false, true, true));
+        // c) Final swap already committed (desk2d.exe.new absent) + good uninstall.exe + leftover .preupdate -> DO NOT restore!
+        assert!(!should_restore_uninst_backup(false, false, true, true));
+        // d) Missing uninstall.exe + .preupdate present -> RESTORE regardless of .new files!
+        assert!(should_restore_uninst_backup(false, false, false, true));
+        assert!(should_restore_uninst_backup(true, true, false, true));
+        // e) No .preupdate present -> cannot restore.
+        assert!(!should_restore_uninst_backup(true, false, false, false));
     }
 
     #[cfg(windows)]
@@ -2929,6 +3009,10 @@ mod tests {
         // %TEMP% is owned/writable by the current user, NOT admin-only -> MUST be rejected.
         let temp_dir = std::env::temp_dir();
         assert!(!win_assoc::is_trusted_elevated_install_dir(&temp_dir));
+        // UNC paths -> MUST be rejected consistently with NSIS.
+        assert!(!win_assoc::is_trusted_elevated_install_dir(
+            std::path::Path::new("\\\\server\\share\\Desk2D")
+        ));
         // %ProgramFiles% is owned by TrustedInstaller and writable only by SYSTEM/Admins -> MUST pass.
         if let Ok(pf) = std::env::var("ProgramFiles") {
             let pf_path = std::path::PathBuf::from(pf);

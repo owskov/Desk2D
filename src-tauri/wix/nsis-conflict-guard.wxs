@@ -5,11 +5,15 @@
      NSIS Desk2D installation (HKLM/HKCU Uninstall\Desk2D\UninstallString) or active NSIS update
      lock (desk2d.lck in Program Files or LocalAppData) is present. Always permits maintaining
      an already-installed MSI (Installed) or full uninstallation (REMOVE="ALL").
-  2. Runs a live deferred InstallExecuteSequence check (Before="RemoveFiles", after
-     InstallInitialize while Windows Installer holds Global\_MSIExecute) against the resolved
-     [INSTALLDIR] (desk2d.lck & uninstall.exe) and HKLM Uninstall\Desk2D\UninstallString,
-     completing bidirectional mutual exclusion with NSIS even if a GUI MSI paused on the UI
-     sequence after AppSearch.
+  2. Runs two live deferred InstallExecuteSequence checks (Before="RemoveFiles", after
+     InstallInitialize while Windows Installer holds Global\_MSIExecute):
+     - Desk2DCheckNsisConflictDeferred (Impersonate="no", SYSTEM): checks resolved [INSTALLDIR]
+       (desk2d.lck & uninstall.exe) and HKLM 64-bit/32-bit Uninstall\Desk2D\UninstallString.
+     - Desk2DCheckNsisUserConflictDeferred (Impersonate="yes", initiating user): re-checks
+       HKCU 64-bit/32-bit Uninstall\Desk2D\UninstallString and %LOCALAPPDATA%\Desk2D
+       (desk2d.lck & uninstall.exe), closing the UI-pause AppSearch gap for per-user NSIS.
+  3. Scripts are stored in private Property rows (length="0", cannot be overridden via msiexec
+     CLI) so every CustomAction.Target stays well under the 255-character ICE03 column limit.
 -->
 <?if $(sys.BUILDARCH)="x86"?>
     <?define Desk2DProgramFilesFolder = "ProgramFilesFolder" ?>
@@ -74,26 +78,38 @@
             </DirectorySearch>
         </Property>
 
+        <!-- Private (mixed-case) properties: unlimited Property.Value width (zero ICE03) and non-overridable via msiexec CLI. -->
+        <Property Id="Desk2dGuardPmPs" Value="$d='';try{$c=[Environment]::CommandLine;$m=[char]35+'D2D:';$i=$c.LastIndexOf($m);if($i -ge 0){$d=$c.Substring($i+$m.Length).Trim().TrimEnd([char]34).TrimEnd('.')}}catch{};if(-not $d){$d=Join-Path $env:ProgramFiles 'Desk2D'};if((Test-Path -LiteralPath (Join-Path $d 'desk2d.lck')) -or (Test-Path -LiteralPath (Join-Path $d 'uninstall.exe'))){exit 1};$k='Software\Microsoft\Windows\CurrentVersion\Uninstall\Desk2D';$k32='Software\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall\Desk2D';foreach($p in ('HKLM:\'+$k),('HKLM:\'+$k32)){if(Test-Path -LiteralPath $p){$v=Get-ItemProperty -LiteralPath $p -Name 'UninstallString' -ErrorAction SilentlyContinue;if($v -and $v.UninstallString){exit 1}}};exit 0" />
+        <Property Id="Desk2dGuardCuPs" Value="$d=if($env:LOCALAPPDATA){Join-Path $env:LOCALAPPDATA 'Desk2D'}else{''};if($d -and ((Test-Path -LiteralPath (Join-Path $d 'desk2d.lck')) -or (Test-Path -LiteralPath (Join-Path $d 'uninstall.exe')))){exit 1};$k='Software\Microsoft\Windows\CurrentVersion\Uninstall\Desk2D';$k32='Software\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall\Desk2D';foreach($p in ('HKCU:\'+$k),('HKCU:\'+$k32)){if(Test-Path -LiteralPath $p){$v=Get-ItemProperty -LiteralPath $p -Name 'UninstallString' -ErrorAction SilentlyContinue;if($v -and $v.UninstallString){exit 1}}};exit 0" />
+
         <Condition Message="An existing Desk2D NSIS installation or active Desk2D update was detected on this machine. Please uninstall the NSIS edition of Desk2D (or wait for the running update to finish) before installing the MSI package.">
             <![CDATA[Installed OR REMOVE="ALL" OR (NOT DESK2D_NSIS_UNINST64 AND NOT DESK2D_NSIS_UNINST32 AND NOT DESK2D_NSIS_UNINST_CU64 AND NOT DESK2D_NSIS_UNINST_CU32 AND NOT DESK2D_UPDATE_LOCK_PM AND NOT DESK2D_UPDATE_LOCK_CU)]]>
         </Condition>
 
         <!--
-          Deferred live check executed AFTER InstallInitialize (while Windows Installer holds
-          Global\_MSIExecute) and BEFORE RemoveFiles/InstallFiles. All literal '[', ']', '{', '}'
-          are escaped per Windows Installer Formatted string rules so only [System(64)Folder] and
-          [INSTALLDIR] expand. [INSTALLDIR] sits strictly after the PowerShell '#' comment marker
-          and is read verbatim via [Environment]::CommandLine so special path characters can never
-          be evaluated as PowerShell syntax.
+          Both deferred checks run AFTER InstallInitialize (while Windows Installer holds
+          Global\_MSIExecute) and BEFORE RemoveFiles/InstallFiles. MsiFormatRecord expands
+          [Desk2dGuard*Ps] in a single pass (so brackets/braces inside Property.Value stay literal),
+          and each CustomAction.Target stays strictly under 255 characters (zero ICE03).
         -->
         <CustomAction Id="Desk2DCheckNsisConflictDeferred"
                       Directory="TARGETDIR"
-                      ExeCommand="&quot;[$(var.Desk2DSystemFolder)]WindowsPowerShell\v1.0\powershell.exe&quot; -NoProfile -NonInteractive -WindowStyle Hidden -Command &quot;$d='';try[\{]$c=[\[]Environment[\]]::CommandLine;$m=[\[]char[\]]35+'D2D:';$i=$c.LastIndexOf($m);if($i -ge 0)[\{]$d=$c.Substring($i+$m.Length).Trim().TrimEnd([\[]char[\]]34).TrimEnd('.')[\}][\}]catch[\{][\}];if(-not $d)[\{]$d=Join-Path $env:ProgramFiles 'Desk2D'[\}];if((Test-Path -LiteralPath (Join-Path $d 'desk2d.lck')) -or (Test-Path -LiteralPath (Join-Path $d 'uninstall.exe')))[\{]exit 1[\}];$k='Software\Microsoft\Windows\CurrentVersion\Uninstall\Desk2D';$k32='Software\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall\Desk2D';foreach($p in ('HKLM:\'+$k),('HKLM:\'+$k32))[\{]if(Test-Path -LiteralPath $p)[\{]$v=Get-ItemProperty -LiteralPath $p -Name 'UninstallString' -ErrorAction SilentlyContinue;if($v -and $v.UninstallString)[\{]exit 1[\}][\}][\}];exit 0 #D2D:[INSTALLDIR].&quot;"
+                      ExeCommand="&quot;[$(var.Desk2DSystemFolder)]WindowsPowerShell\v1.0\powershell.exe&quot; -NoProfile -NonInteractive -WindowStyle Hidden -Command &quot;[Desk2dGuardPmPs] #D2D:[INSTALLDIR].&quot;"
                       Execute="deferred"
                       Impersonate="no"
                       Return="check" />
 
+        <CustomAction Id="Desk2DCheckNsisUserConflictDeferred"
+                      Directory="TARGETDIR"
+                      ExeCommand="&quot;[$(var.Desk2DSystemFolder)]WindowsPowerShell\v1.0\powershell.exe&quot; -NoProfile -NonInteractive -WindowStyle Hidden -Command &quot;[Desk2dGuardCuPs]&quot;"
+                      Execute="deferred"
+                      Impersonate="yes"
+                      Return="check" />
+
         <InstallExecuteSequence>
+            <Custom Action="Desk2DCheckNsisUserConflictDeferred" Before="Desk2DCheckNsisConflictDeferred">
+                <![CDATA[NOT Installed AND NOT REMOVE="ALL"]]>
+            </Custom>
             <Custom Action="Desk2DCheckNsisConflictDeferred" Before="RemoveFiles">
                 <![CDATA[NOT Installed AND NOT REMOVE="ALL"]]>
             </Custom>
