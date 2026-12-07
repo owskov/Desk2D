@@ -313,7 +313,9 @@ function getEndpointAndTangent(ent: CadEntity, nearPt: Point2D): { point: Point2
     // Cached per spline: the BLEND preview asks for it on every mouse move.
     let pts = splineEndSamples.get(ent);
     if (!pts) {
-      pts = sampleSplineEntity(ent, 16);
+      // Dense enough that the second-order end estimate below is exact to a fraction of a degree, also
+      // for a CV spline whose first span bends sharply (sampled once per spline at BLEND pick time).
+      pts = sampleSplineEntity(ent, Math.max(16, Math.min(256, Math.floor(65536 / Math.max(1, ent.points.length)))));
       splineEndSamples.set(ent, pts);
     }
     if (pts.length < 2) return null;

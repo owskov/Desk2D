@@ -758,6 +758,22 @@ describe('council round 6: rings, islands in regions, covered holes, unclamped s
   });
 });
 
+describe('council round 7 (Sol): BLEND on a sharply bent CV spline', () => {
+  it('the blend leaves the spline along its real end tangent (no kink)', () => {
+    const spl = { ...base, id: 's', type: 'spline', mode: 'cv', degree: 3, closed: false, points: [{ x: 0, y: 0 }, { x: 1, y: 0 }, { x: 0, y: 100 }, { x: 100, y: 100 }] } as CadEntity;
+    const doc: CadDocument = { ...gardenDoc(), entities: [spl, { ...base, id: 'l', type: 'line', p1: { x: -100, y: -50 }, p2: { x: -200, y: -50 } } as CadEntity] };
+    let st = startCommand('BLEND', doc, new Set()).nextState!;
+    st = handleCommandPoint(st, { x: 0, y: 0 }, doc, 3).nextState!;
+    const sp = apply(doc, handleCommandPoint(st, { x: -101, y: -50 }, doc, 3)).entities.find((e) => e.type === 'spline' && e.id !== 's') as SplineEntity;
+    // The spline starts heading +x (towards CV 1), so the blend must arrive heading +x too, i.e. its first
+    // leg points along −x from (0,0) (or its last leg, whichever end sits on the spline).
+    const atStart = Math.hypot(sp.points[0].x, sp.points[0].y) < 1e-6;
+    const leg = atStart ? { x: sp.points[1].x - sp.points[0].x, y: sp.points[1].y - sp.points[0].y } : { x: sp.points[2].x - sp.points[3].x, y: sp.points[2].y - sp.points[3].y };
+    const ang = (Math.atan2(leg.y, leg.x) * 180) / Math.PI;
+    expect(Math.abs(Math.abs(ang) - 180)).toBeLessThan(1);
+  });
+});
+
 describe('council round 6: gradient message counts pieces and holes', () => {
   it('two separate selected shapes are "2 separate areas", not "an area with 1 hole"', () => {
     const doc: CadDocument = { ...gardenDoc(), entities: [rect('a', 0, 0, 100, 100), rect('b', 300, 0, 100, 100)] };

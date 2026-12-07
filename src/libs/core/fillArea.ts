@@ -160,9 +160,33 @@ function withRegion(doc: CadDocument, pt: Point2D, traced: Point2D[][] | null): 
   if (!traced) return regionLoops;
   // The click is inside an island of the region (a large circle drawn on it): the traced island wins.
   if (!pointInLoops(pt, regionLoops)) return traced;
+  // The region is only the tighter boundary when it lies inside the traced outline; a region that
+  // merely overlaps the clicked shape (and reaches far outside it) never replaces it.
+  if (!loopNearlyInside(outerOf(regionLoops), outerOf(traced))) return traced;
   const tracedNet = polygonBooleanArea(traced);
   const regionNet = polygonBooleanArea(regionLoops);
   return tracedNet <= regionNet * (1 + 1e-6) + 1e-9 ? traced : regionLoops;
+}
+
+/** The largest loop of an even-odd loop set (its outer boundary). */
+function outerOf(loops: readonly Point2D[][]): Point2D[] {
+  let best = loops[0];
+  let ba = -1;
+  for (const l of loops) {
+    const a = Math.abs(polygonArea(l));
+    if (a > ba) {
+      ba = a;
+      best = l;
+    }
+  }
+  return best;
+}
+
+/** `inner` inside `outer`, allowing points on (or a tessellation step off) the outline. */
+function loopNearlyInside(inner: readonly Point2D[], outer: readonly Point2D[]): boolean {
+  const b = loopBox(outer);
+  const tol = Math.max(1e-9, Math.hypot(b.x1 - b.x0, b.y1 - b.y0) * 1e-3);
+  return inner.every((p) => pointInPolygon(p, outer) || distToLoop(p, outer) <= tol);
 }
 
 /**
@@ -310,13 +334,22 @@ export function groupSelectedFillAreas(ents: readonly CadEntity[]): Point2D[][][
   // 2. Pieces that overlap each other without nesting are one piece: the Boolean union of their complete
   //    areas (a hole covered by another selected shape is filled). This happens BEFORE nesting is worked
   //    out, so a cutout inside the overlap of two slabs is a hole of the joined slab.
+  //    Only pieces with the same containers are joined: a cutout lying inside one slab and crossing the
+  //    seam of the other stays a cutout (it is attached as a hole after the join).
   const parent = comps.map((_, i) => i);
   const find = (i: number): number => (parent[i] === i ? i : (parent[i] = find(parent[i])));
+  const pairs = overlapPairs(comps.map((c) => c.box));
+  const inside = (i: number, o: number) =>
+    comps[o].area > comps[i].area && boxContains(comps[o].box, comps[i].box) && loopInside(comps[i].outer, comps[o].outer);
+  const containers = comps.map(() => [] as number[]);
+  for (const [i, j] of pairs) {
+    if (inside(i, j)) containers[i].push(j);
+    else if (inside(j, i)) containers[j].push(i);
+  }
+  const context = containers.map((c) => c.sort((a, b) => a - b).join(','));
   let joined = false;
-  for (const [i, j] of overlapPairs(comps.map((c) => c.box))) {
-    const big = comps[i].area >= comps[j].area ? i : j;
-    const small = big === i ? j : i;
-    if (boxContains(comps[big].box, comps[small].box) && loopInside(comps[small].outer, comps[big].outer)) continue;
+  for (const [i, j] of pairs) {
+    if (containers[i].includes(j) || containers[j].includes(i) || context[i] !== context[j]) continue;
     if (polygonBooleanArea(booleanLoops2D([comps[i].outer], [comps[j].outer], 'intersect')) > 1e-9) {
       parent[find(j)] = find(i);
       joined = true;

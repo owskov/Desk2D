@@ -711,3 +711,50 @@ describe('council round 6: grouping order and speed', () => {
     expect(performance.now() - t).toBeLessThan(600); // ~150 ms; the count alone took ~84 s before
   });
 });
+
+describe('council round 7 (Sol): seams, partial region overlap, regions with many holes', () => {
+  const d0 = createBlankDocument('r7');
+  const poly = (id: string, l: Point2D[]) => ({ ...makeBaseProps(d0), id, type: 'polyline', closed: true, vertices: l }) as CadEntity;
+  const region = (id: string, loops: Point2D[][]) => ({ ...makeBaseProps(d0), id, type: 'region', loops }) as CadEntity;
+
+  it('a selected cutout inside one slab that crosses the seam of an overlapping slab stays a hole', () => {
+    const a = poly('a', rectLoop(0, 0, 100, 100));
+    const b = poly('b', rectLoop(60, 0, 100, 100));
+    const h = poly('h', rectLoop(50, 40, 20, 20)); // inside a, crosses b's left edge
+    const areas = groupSelectedFillAreas([a, b, h]);
+    expect(areas).toHaveLength(1);
+    expect(polygonBooleanArea(areas[0])).toBeCloseTo(16000 - 400, 3);
+    expect(pointInLoops({ x: 60, y: 50 }, areas[0])).toBe(false);
+    expect(countSelectedHoles([a, b, h], areas)).toBe(1);
+  });
+
+  it('a click in a rectangle that overlaps the frame of a hollow region fills the rectangle, not the region', () => {
+    const frame = region('f', [rectLoop(0, 0, 100, 100), rectLoop(1, 1, 98, 98).reverse()]);
+    const doc = { ...d0, entities: [frame, poly('r', rectLoop(80, 30, 40, 40))] };
+    const res = detectFillArea(doc, { x: 99.5, y: 50 });
+    expect(res.loops).not.toBeNull();
+    expect('fromRegion' in res && res.fromRegion).toBe(false);
+    expect(pointInLoops({ x: 5, y: 50 }, res.loops!)).toBe(false); // the far side of the frame is not filled
+  });
+
+  it('first hover and grouping over one region with 900 existing holes stay fast', () => {
+    const holes: Point2D[][] = [];
+    for (let i = 0; i < 30; i++) for (let j = 0; j < 30; j++) holes.push(circleLoop(15 + i * 20, 15 + j * 20, 4, 24).reverse());
+    const reg = region('plate', [rectLoop(0, 0, 610, 610), ...holes]);
+    const doc = { ...d0, entities: [reg] };
+    resetFillAreaHoverCache();
+    let t = performance.now();
+    const hover = hoverFillArea(doc, { x: 2, y: 2 });
+    const hoverMs = performance.now() - t;
+    expect(hover).toHaveLength(901);
+    t = performance.now();
+    const areas = groupSelectedFillAreas([reg]);
+    const groupMs = performance.now() - t;
+    expect(areas).toHaveLength(1);
+    expect(areas[0]).toHaveLength(901);
+    console.log(`900-hole region: hover ${hoverMs.toFixed(0)} ms, group ${groupMs.toFixed(0)} ms`);
+    expect(hoverMs).toBeLessThan(400);
+    expect(groupMs).toBeLessThan(250);
+  });
+});
+
