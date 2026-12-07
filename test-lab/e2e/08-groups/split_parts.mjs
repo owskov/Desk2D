@@ -1,6 +1,7 @@
 // test-lab/e2e/08-groups/split_parts.mjs
 // Per-feature-group Suite 08 L3 real-user workflow test for Split Parts Studio (SPLITPARTS).
 import fs from 'node:fs';
+import path from 'node:path';
 import zlib from 'node:zlib';
 
 /**
@@ -128,14 +129,66 @@ function inspectExportedDxf(dxfText) {
   return { acadVer, customProperties, entityCounts, lwVertices, circles };
 }
 
+// Synthetic shop drawing. The layer-0 variant exercises the same topology without a naming convention.
+function customerSheetDxf(frameLayer) {
+  const layers = [...new Set(['0', frameLayer, 'LABELS'])];
+  const rect = (layer, x1, y1, x2, y2) => [
+    0, 'LWPOLYLINE', 8, layer, 90, 4, 70, 1, 10, x1, 20, y1, 10, x2, 20, y1, 10, x2, 20, y2, 10, x1, 20, y2,
+  ];
+  const text = (x, y, value, layer = 'LABELS') => [0, 'TEXT', 8, layer, 10, x, 20, y, 40, 4, 1, value];
+  const lines = [
+    0, 'SECTION', 2, 'HEADER', 9, '$ACADVER', 1, 'AC1015', 9, '$INSUNITS', 70, 4, 0, 'ENDSEC',
+    0, 'SECTION', 2, 'TABLES', 0, 'TABLE', 2, 'LAYER', 70, layers.length,
+    ...layers.flatMap((layer) => [0, 'LAYER', 2, layer, 70, 0, 62, 7, 6, 'CONTINUOUS']),
+    0, 'ENDTAB', 0, 'ENDSEC', 0, 'SECTION', 2, 'ENTITIES',
+    ...rect(frameLayer, -40, -110, 340, 120),
+    ...rect(frameLayer, 200, -105, 330, -65),
+    0, 'LINE', 8, frameLayer, 10, 200, 20, -86, 11, 330, 21, -86,
+    ...text(210, -80, 'Kunde: Testfirma', frameLayer),
+    ...text(210, -97, 'Skala 1:1', frameLayer),
+    ...text(245, -49, 'ALLE KANTER AFGRATES'),
+    ...text(70, -53, 'MATERIALE S235 8 MM'),
+    ...rect('0', 0, 0, 120, 80),
+    0, 'CIRCLE', 8, '0', 10, 60, 20, 40, 40, 10,
+    ...text(5, -18, 'Pos.101 Bundplade - S355 8mm - 4 stk - Bukkes'),
+    ...rect('0', 220, 0, 300, 60),
+    ...text(225, -18, 'Pos 102 - AISI 304 3mm - 2 pcs'),
+    0, 'ENDSEC', 0, 'EOF',
+  ];
+  return Buffer.from(lines.join('\n') + '\n');
+}
+
 export default {
   id: 'split_parts',
   title: 'Split Parts Studio: Core Ribbon, Verb/Noun-First, Exact ZIP/DXF/BOM Disk Verification, Open Tabs, DWG Safeguard, Cleanup & Undo',
   commands: ['SPLITPARTS'],
   async run(ctx) {
     // Open in default Core mode (enablePreview: false) to prove Split Parts is graduated and directly reachable in Core Ribbon!
-    const { page, context, guards } = await ctx.openWorkflowPage({ enablePreview: false });
+    const width = Number(process.env.SPLIT_PARTS_VIEWPORT) || 1280;
+    const height = width >= 1920 ? 1080 : 720;
+    const { page, context, guards } = await ctx.openWorkflowPage({ enablePreview: false, viewport: { width, height } });
     const { assert, submitCli, recordStep, startBlankViaRibbon, getActiveDoc, worldToPagePoint, clickRibbonTab, clickRibbonTool, waitRaf, inspectOpenModalForDeadEnd } = ctx;
+    const capture = async (label) => {
+      const directory = process.env.SPLIT_PARTS_EVIDENCE_DIR;
+      if (!directory) return;
+      fs.mkdirSync(directory, { recursive: true });
+      await page.screenshot({ path: path.join(directory, `${width}-${label}.png`) });
+    };
+    const openSheet = (name, frameLayer) => page.getByTestId('file-open-input').setInputFiles({
+      name, mimeType: 'application/dxf', buffer: customerSheetDxf(frameLayer),
+    });
+    const inspectCheckLayout = async (selector) => {
+      const issues = await page.locator(selector).evaluateAll((labels) => labels.flatMap((label) => {
+        const input = label.querySelector('input');
+        const caption = input?.nextElementSibling;
+        if (!input || !caption) return [];
+        const control = input.getBoundingClientRect();
+        const copy = caption.getBoundingClientRect();
+        return control.right <= copy.left + 1 && control.bottom > copy.top && copy.bottom > control.top
+          ? [] : [caption.textContent];
+      }));
+      assert(issues.length === 0, `Controls must align beside their visible labels: ${issues.join(', ')}`);
+    };
 
     try {
       await startBlankViaRibbon(page);
@@ -155,6 +208,8 @@ export default {
         assert(await page.locator('[data-testid="split-empty-state"]').isVisible(), 'Expected empty-state guidance on blank drawing');
         const loadBtn = page.locator('[data-testid="split-load-files-cta"]');
         assert(await loadBtn.isVisible() && !(await loadBtn.isDisabled()), 'Expected enabled Load CAD File(s) escape hatch on blank drawing');
+        assert(await page.getByRole('heading', { name: 'Split Parts', exact: true }).isVisible(), 'Studio title must match the Ribbon command');
+        await capture('01-blank');
 
         // Esc cancels cleanly without leaving any modal behind
         await page.keyboard.press('Escape');
@@ -164,40 +219,8 @@ export default {
 
       // Step 2: Build realistic 2-part customer sheet (with bolt hole, BORDER frame, DK/EN labels) + CLI entry + DWG metadata safeguard
       await recordStep('Split Parts Studio', 'CLI SPLITPARTS + Tab 3 DWG Safeguard', 'Border Peel + Actionable Error Guidance', async () => {
-        // Draw explicit BORDER frame (-40,-40 -> 340,120) on layer BORDER to verify automatic border-frame peeling
-        await submitCli(page, '-LAYER');
-        await submitCli(page, 'M');
-        await submitCli(page, 'BORDER');
-        await submitCli(page, '');
-        await submitCli(page, 'RECTANG');
-        await submitCli(page, '-40,-40');
-        await submitCli(page, '340,120');
-
-        // Switch back to Home tab and layer 0 for cutting parts & labels
-        await clickRibbonTab(page, 'Home');
-        await page.locator('.layer-dropdown').selectOption('0');
-        await waitRaf(page);
-
-        // Part 1: 120x80 plate at (0,0) with central R=10 bolt hole at (60,40) + Danish shop-floor label below
-        await submitCli(page, 'RECTANG');
-        await submitCli(page, '0,0');
-        await submitCli(page, '120,80');
-        await submitCli(page, 'CIRCLE');
-        await submitCli(page, '60,40');
-        await submitCli(page, '10');
-        await submitCli(page, 'TEXT');
-        await submitCli(page, '5,-18');
-        await submitCli(page, 'Pos 101 - S355 8mm - 4 stk - Bukkes');
-
-        // Part 2: 80x60 plate at (220,0) + English label below
-        await submitCli(page, 'RECTANG');
-        await submitCli(page, '220,0');
-        await submitCli(page, '300,60');
-        await submitCli(page, 'TEXT');
-        await submitCli(page, '225,-18');
-        await submitCli(page, 'Pos 102 - AISI 304 3mm - 2 pcs');
-        await page.keyboard.press('Escape');
-        await waitRaf(page);
+        await openSheet('Customer Sheet.dxf', 'RAMME');
+        await page.getByText('Opened "Customer Sheet.dxf" (12 entities, 3 layers).', { exact: true }).last().waitFor({ state: 'attached' });
 
         // Launch via CLI SPLITPARTS command
         await submitCli(page, 'SPLITPARTS');
@@ -210,12 +233,32 @@ export default {
 
         const listText = await page.locator('[data-testid="split-parts-list"]').innerText();
         assert(
-          listText.includes('101_S355_8mm_4x.dxf') && listText.includes('102_AISI_304_3mm_2x.dxf'),
+          listText.includes('101_Bundplade_S355_8mm_4x.dxf') && listText.includes('102_AISI_304_3mm_2x.dxf'),
           `Parsed part metadata/filenames missing in list: ${listText.slice(0, 240)}`,
         );
+        assert(await page.getByRole('checkbox', { name: /Ignore title block/i }).isChecked(), 'Title block must be visibly ignored');
+        const note = page.locator('.split-text-item-unassigned', { hasText: 'ALLE KANTER AFGRATES' });
+        const materialNote = page.locator('.split-text-item-unassigned', { hasText: 'MATERIALE S235 8 MM' });
+        assert(await note.getByRole('button', { name: 'All', exact: true }).isVisible(), 'Sheet note must appear unassigned with an explicit Apply to All action');
+        assert(await materialNote.isVisible(), 'Detached sheet material heading must stay unassigned');
+        assert(!listText.includes('Kunde: Testfirma'), 'Title block text leaked into the part list');
+        await inspectCheckLayout('.split-map-toolbar .split-inline-check, .split-frame-chip');
+        await capture('02-parts');
+
+        await page.getByTestId('split-tab-rules').click();
+        await inspectCheckLayout('.split-settings-panel .split-inline-check');
+        await capture('03-rules');
+        const frameLayer = page.locator('.split-layer-chip', { hasText: 'RAMME' });
+        await frameLayer.click();
+        await page.getByTestId('split-tab-parts').click();
+        assert(await note.isVisible() && await materialNote.isVisible(), 'Excluding the frame layer must not attach either note to a cutting part');
+        await page.getByTestId('split-tab-rules').click();
+        await frameLayer.click();
 
         // Trigger DWG metadata-loss safeguard: switch to Tab 3, pick DWG, disable BOM CSV -> alert must appear across tabs with 1-click fix!
         await page.locator('[data-testid="split-tab-export"]').click();
+        await inspectCheckLayout('.split-radio-card, .split-settings-panel .split-inline-check');
+        await capture('04-export');
         await page.locator('[data-testid="split-export-format"]').selectOption('dwg');
         const bomCheckbox = page.locator('.split-check-grid input[type="checkbox"]').first();
         if (await bomCheckbox.isChecked()) await bomCheckbox.uncheck();
@@ -253,16 +296,17 @@ export default {
         const zipEntries = parseZipBuffer(fs.readFileSync(zipPath));
         const names = Array.from(zipEntries.keys()).sort();
 
-        assert(zipEntries.has('101_S355_4x.dxf'), `Missing 101_S355_4x.dxf in ZIP: ${JSON.stringify(names)}`);
+        assert(zipEntries.has('101_Bundplade_S355_4x.dxf'), `Missing descriptive part filename in ZIP: ${JSON.stringify(names)}`);
         assert(zipEntries.has('102_AISI_304_2x.dxf'), `Missing 102_AISI_304_2x.dxf in ZIP: ${JSON.stringify(names)}`);
+        assert(names.filter((name) => name.endsWith('.dxf')).length === 2, `Unexpected cutting files: ${names.join(', ')}`);
         const bomEntryName = names.find((n) => n === 'parts_bom.csv' || n.endsWith('_parts_bom.csv'));
         assert(bomEntryName, `Missing *_parts_bom.csv in ZIP: ${JSON.stringify(names)}`);
 
         // Inspect Part 101 DXF: AC1024 upgrade, custom properties, LWPOLYLINE + CIRCLE hole at (0,0) origin, zero leaked TEXT entities
-        const dxf101 = inspectExportedDxf(zipEntries.get('101_S355_4x.dxf').toString('utf8'));
+        const dxf101 = inspectExportedDxf(zipEntries.get('101_Bundplade_S355_4x.dxf').toString('utf8'));
         assert(dxf101.acadVer === 'AC1024', `Expected AC1024 upgrade for custom properties in Part 101 DXF, got "${dxf101.acadVer}"`);
         assert(dxf101.customProperties.KundeProvenu === 'S355 8mm | 4x | Bukkes', `Unexpected KundeProvenu in Part 101 DXF: ${JSON.stringify(dxf101.customProperties)}`);
-        assert(dxf101.customProperties.PartName === '101' && dxf101.customProperties.Material === 'S355' && dxf101.customProperties.Quantity === '4', `Structured properties mismatch in Part 101 DXF: ${JSON.stringify(dxf101.customProperties)}`);
+        assert(dxf101.customProperties.PartName === '101 Bundplade' && dxf101.customProperties.Material === 'S355' && dxf101.customProperties.Quantity === '4', `Structured properties mismatch in Part 101 DXF: ${JSON.stringify(dxf101.customProperties)}`);
         assert((dxf101.entityCounts.LWPOLYLINE || 0) === 1 && (dxf101.entityCounts.CIRCLE || 0) === 1, `Expected 1 LWPOLYLINE + 1 CIRCLE in Part 101 DXF, got ${JSON.stringify(dxf101.entityCounts)}`);
         assert((dxf101.entityCounts.TEXT || 0) === 0 && (dxf101.entityCounts.MTEXT || 0) === 0, `Source text should be stripped on move-to-property in Part 101 DXF: ${JSON.stringify(dxf101.entityCounts)}`);
         const minX101 = Math.min(...dxf101.lwVertices.map((v) => v.x));
@@ -285,9 +329,12 @@ export default {
         // Inspect UTF-8 BOM CSV contents
         const bomCsv = zipEntries.get(bomEntryName).toString('utf8');
         assert(bomCsv.startsWith('\uFEFF'), 'parts_bom.csv must start with UTF-8 BOM for Excel');
-        assert(bomCsv.includes('101_S355_4x.dxf') && bomCsv.includes('102_AISI_304_2x.dxf') && bomCsv.includes('S355 8mm | 4x | Bukkes'), `BOM CSV missing expected rows/values: ${bomCsv.slice(0, 320)}`);
+        assert(bomCsv.split(/\r?\n/, 1)[0].split(';').length > 5, 'The English UI must export a semicolon-delimited CSV for Danish Excel by default');
+        assert(bomCsv.includes('101_Bundplade_S355_4x.dxf') && bomCsv.includes('102_AISI_304_2x.dxf') && bomCsv.includes('S355 8mm | 4x | Bukkes'), `BOM CSV missing expected rows/values: ${bomCsv.slice(0, 320)}`);
+        assert(!/ALLE KANTER AFGRATES|MATERIALE S235|Testfirma|Skala/.test(bomCsv), 'Title block and unassigned sheet notes must stay out of exported metadata');
+        await capture('05-zip-result');
 
-        return 'ZIP verified on disk: 101_S355_4x.dxf (AC1024, KundeProvenu, bolt hole (60,40) r=10, origin 0,0), 102_AISI_304_2x.dxf (origin 0,0), UTF-8 BOM parts_bom.csv';
+        return 'Two DXFs on disk with clean contours, descriptive filenames and properties. BOM UTF-8 and semicolon-delimited.';
       });
 
       // Step 4: Open in Tabs -> modal closes (no obscuring overlay) + inspect KundeProvenu in PropertiesPanel
@@ -313,6 +360,7 @@ export default {
         await propsSection.waitFor({ state: 'visible', timeout: 4000 });
         const propsText = await propsSection.innerText();
         assert(/KundeProvenu/i.test(propsText), `PropertiesPanel did not render KundeProvenu custom property: "${propsText.slice(0, 180)}"`);
+        await capture('06-open-part-tab');
 
         // Switch back to the exact original multi-part drawing tab
         await page.locator('.cad-doc-tabs-scroll .doc-tab').nth(origTabIdx).click();
@@ -347,6 +395,12 @@ export default {
           /102/.test(scopedList) && /AISI[\s_]*304/i.test(scopedList) && !/101/.test(scopedList),
           `Noun-first scoped list mismatch (must contain only Part 102, never 101): "${scopedList.slice(0, 220)}"`,
         );
+        const sheetNote = page.locator('.split-text-item-unassigned', { hasText: 'ALLE KANTER AFGRATES' });
+        assert(await sheetNote.isVisible(), 'The unselected sheet note must stay in the sheet notes list');
+        const source = page.getByRole('button', { name: 'Active Drawing', exact: true });
+        const wrapped = await source.evaluate((button) => getComputedStyle(button).whiteSpace !== 'nowrap');
+        assert(!wrapped, 'The Active Drawing source label must stay on one line');
+        await capture('07-selection');
 
         await page.keyboard.press('Escape');
         await page.waitForFunction(() => !document.querySelector('[data-testid="split-parts-dialog"]'), null, { timeout: 4000 });
@@ -364,7 +418,12 @@ export default {
         const cleanBtn = page.locator('[data-testid="split-clean-active-btn"]');
         assert(!(await cleanBtn.isDisabled()), 'Clean Active Drawing button should be enabled for 2 matched texts');
         await cleanBtn.click();
-        await page.waitForSelector('[data-testid="split-confirm-clean-btn"]', { timeout: 4000 });
+        const cleanPreview = page.getByTestId('split-clean-preview');
+        await cleanPreview.waitFor();
+        const changes = await cleanPreview.locator('li').allTextContents();
+        assert(changes.length === 2 && changes.every((line) => /Delete.*LABELS.*Pos/i.test(line)), `Preview must list exactly the two removed labels with actions: ${JSON.stringify(changes)}`);
+        assert(!/Kunde|Skala|ALLE KANTER|MATERIALE S235/.test(changes.join(' ')), 'Cleanup preview includes protected drawing annotations');
+        await capture('08-cleanup-preview');
         await page.locator('[data-testid="split-confirm-clean-btn"]').click();
         await waitRaf(page);
 
@@ -374,31 +433,57 @@ export default {
 
         const docAfterClean = await getActiveDoc(page);
         const textsAfterClean = docAfterClean.entities.filter((e) => e.type === 'text' || e.type === 'mtext');
-        assert(textsAfterClean.length === 0, `Expected 0 source texts after Active Drawing Cleanup, got ${textsAfterClean.length}`);
-        assert(docAfterClean.entities.filter((e) => e.type === 'polyline' && e.closed).length === 3, 'Expected all 3 closed polylines (2 parts + 1 border) preserved after cleanup');
+        assert(textsAfterClean.length === 4 && textsAfterClean.every((e) => /Kunde|Skala|ALLE KANTER|MATERIALE S235/.test(e.text)), 'Cleanup must preserve the actual title block texts and sheet notes');
+        assert(docAfterClean.entities.filter((e) => e.type === 'polyline' && e.closed).length === 4, 'Expected both contours, frame and title block preserved after cleanup');
         assert(docAfterClean.entities.filter((e) => e.type === 'circle').length === 1, 'Expected bolt-hole circle preserved after cleanup');
         assert(
           docAfterClean.customProperties?.SplitPart_01 && /101/.test(docAfterClean.customProperties.SplitPart_01) &&
             docAfterClean.customProperties?.SplitPart_02 && /102/.test(docAfterClean.customProperties.SplitPart_02),
           `Expected SplitPart_01 & SplitPart_02 preserved on source doc, got ${JSON.stringify(docAfterClean.customProperties)}`,
         );
+        await capture('09-cleanup-result');
 
         // Single Ctrl+Z reverts the entire cleanup (restores BOTH text annotations + clears SplitPart_01/02)
         await page.keyboard.press('Control+z');
         await waitRaf(page);
         const docAfterUndo = await getActiveDoc(page);
         const textsAfterUndo = docAfterUndo.entities.filter((e) => e.type === 'text' || e.type === 'mtext');
-        assert(textsAfterUndo.length === 2, `Expected Ctrl+Z to restore 2 text entities, got ${textsAfterUndo.length}`);
+        assert(textsAfterUndo.length === 6 && textsAfterUndo.filter((e) => /^Pos/.test(e.text)).length === 2, 'One Undo must restore both original labels alongside the protected annotations');
         assert(!docAfterUndo.customProperties?.SplitPart_01 && !docAfterUndo.customProperties?.SplitPart_02, `Expected Ctrl+Z to revert SplitPart_NN custom properties, got ${JSON.stringify(docAfterUndo.customProperties)}`);
 
         return 'Cleaned 2 matched texts into SplitPart_01/02 preserving all cutting geometry, then single Ctrl+Z restored both texts & cleared properties';
+      });
+
+      await recordStep('Split Parts Studio', 'Open layer-0 DXF → Split Parts → Detection & Rules', 'Layer-0 title block and unsaved profile', async () => {
+        await openSheet('Layer Zero Sheet.dxf', '0');
+        await page.getByText('Opened "Layer Zero Sheet.dxf" (12 entities, 2 layers).', { exact: true }).last().waitFor({ state: 'attached' });
+        await submitCli(page, 'SPLITPARTS');
+        assert(/2 parts/.test(await page.getByTestId('split-part-count-pill').innerText()), 'The layer-0 sheet must show exactly two exportable parts');
+        assert(await page.getByRole('checkbox', { name: /Ignore title block/i }).isChecked(), 'The layer-0 title block has to be identified and ignored');
+        await page.getByTestId('split-tab-rules').click();
+        await page.locator('.split-layer-chip', { hasText: 'LABELS' }).click();
+        assert(await page.getByText('Unsaved profile changes', { exact: true }).isVisible(), 'Layer filter changes must show a readable unsaved state');
+        await page.keyboard.press('Escape');
+        const discard = page.getByRole('button', { name: 'Discard & Close', exact: true });
+        assert(await discard.isVisible(), 'Escape must show the discard confirmation for edited profile settings');
+        await capture('10-unsaved-profile');
+        await page.keyboard.press('Escape');
+        assert(await page.getByTestId('split-parts-dialog').isVisible() && !(await discard.isVisible()), 'Escape must dismiss the confirmation and preserve edits');
+        await page.keyboard.press('Escape');
+        await discard.click();
+        await page.getByTestId('split-parts-dialog').waitFor({ state: 'hidden' });
+        await submitCli(page, 'SPLITPARTS');
+        await page.locator('.split-text-item-unassigned', { hasText: 'ALLE KANTER AFGRATES' })
+          .getByRole('button', { name: 'All', exact: true }).click();
+        assert(await page.getByText(/Applied .* across all 2 parts/).isVisible(), 'Applying the note must explicitly confirm that both parts received it');
+        return 'Title block on layer 0 ignored, explicit sheet note applied to both parts and Escape protects unsaved settings.';
       });
 
       assert(
         guards.telemetry.pageErrors.length === 0 && guards.telemetry.consoleErrors.length === 0,
         `Page/console errors during Split Parts workflow: ${JSON.stringify(guards.telemetry)}`,
       );
-      return { ok: true, steps: 6, commands: ['SPLITPARTS'] };
+      return { ok: true, steps: 7, commands: ['SPLITPARTS'] };
     } finally {
       await context.close();
     }

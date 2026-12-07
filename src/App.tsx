@@ -4700,6 +4700,7 @@ export const App: React.FC = () => {
           return;
         }
         let opened: CadDocument;
+        let sourceLayerCount: number | undefined;
         let extraMsg = '';
         const looksLikeBinaryDwg = (bytes: Uint8Array): boolean =>
           bytes.length >= 6 &&
@@ -4740,6 +4741,7 @@ export const App: React.FC = () => {
             const text = decodeDxfBytes(bytes);
             const dxfRes = parseDxfWithStats(text, file.name);
             opened = dxfRes.doc;
+            sourceLayerCount = dxfRes.sourceLayerCount;
             const blockCount = Object.keys(opened.blocks).length;
             const paperCount = opened.layouts.reduce((acc, l) => acc + (l.paperEntities?.length ?? 0), 0);
             const parts: string[] = [];
@@ -4783,7 +4785,7 @@ export const App: React.FC = () => {
         clearAllCommands();
         appendLogs([
           ...(dwgRecoveryWarning ? [dwgRecoveryWarning] : []),
-          `Opened "${file.name}" (${opened.entities.length} entities, ${opened.layers.length} layers)${extraMsg}.`,
+          `Opened "${file.name}" (${opened.entities.length} entities, ${sourceLayerCount ?? opened.layers.length} layers)${extraMsg}.`,
         ]);
       } catch (err) {
         const msg = (err as Error).message || String(err);

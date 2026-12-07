@@ -17,6 +17,7 @@ import {
   createDefaultSplitProfile,
   getSplitAnalysisProfileKey,
   parsePartMetadataFromTexts,
+  previewSplitCleanupTexts,
   readCustomSplitProfiles,
   remapOverridesAfterMerge,
   renderSplitTemplate,
@@ -92,7 +93,7 @@ const PART_COLORS_LIGHT = [
 ];
 
 const FREE_FIELD_TOKENS = ['{raw}', '{material}', '{thickness}', '{qty}', '{part}', '{remainder}', '{width}', '{height}'];
-const FILENAME_TOKENS = ['{part}', '{material}', '{thickness}', '{qty}', '{index02}', '{source}', '{free}'];
+const FILENAME_TOKENS = ['{part}', '{material}', '{thickness}', '{qty}', '{index02}', '{source}', '{free}', '{remainder}'];
 
 const SLOT_OPTIONS: Array<{ value: SplitSlotField; labelEn: string; labelDa: string }> = [
   { value: 'partName', labelEn: 'Part Name / Pos', labelDa: 'Emnenavn / Pos' },
@@ -142,6 +143,10 @@ function formatFrameReason(frame: DetectedFrameCandidate, da: boolean): string {
   switch (frame.reasonCode) {
     case 'border-layer':
       return `Rammelag (${frame.reason.replace(/^Border layer\s*\(|\)$/g, '')})`;
+    case 'title-block':
+      return 'Tegningshoved';
+    case 'sheet-with-title-block':
+      return 'Ramme med tegningshoved';
     case 'nested-parts':
       return `Omslutter ${frame.enclosedPartCount} emner med huller`;
     case 'labelled-parts':
@@ -204,7 +209,7 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
 
   // Customer profiles (built-in + localStorage persisted custom profiles)
   const [customProfiles, setCustomProfiles] = useState<SplitCustomerProfile[]>(() => readCustomSplitProfiles());
-  const [profile, setProfile] = useState<SplitCustomerProfile>(() => createDefaultSplitProfile(da ? ';' : ','));
+  const [profile, setProfile] = useState<SplitCustomerProfile>(() => createDefaultSplitProfile());
   const [selectedProfileId, setSelectedProfileId] = useState<string>(BUILTIN_SPLIT_PROFILES[0].id);
   const [saveProfileName, setSaveProfileName] = useState('');
   const [showSaveProfileRow, setShowSaveProfileRow] = useState(false);
@@ -278,14 +283,14 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
   }, [autoFrozenOnly, overrides, partEdits]);
 
   const requestClose = useCallback(
-    (force = false) => {
-      if (!force && hasUnsavedOverrides && !confirmClosePending) {
+    () => {
+      if (hasUnsavedOverrides || isProfileModified) {
         setConfirmClosePending(true);
         return;
       }
       onClose();
     },
-    [confirmClosePending, hasUnsavedOverrides, onClose],
+    [hasUnsavedOverrides, isProfileModified, onClose],
   );
 
   // Reset overrides when switching source document
@@ -395,7 +400,7 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
           setConfirmClosePending(false);
           return;
         }
-        requestClose(false);
+        requestClose();
       }
     };
     window.addEventListener('keydown', onKeyDown, true);
@@ -513,9 +518,7 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
     const found = allProfiles.find((p) => p.id === id);
     if (!found) return;
     setSelectedProfileId(found.id);
-    const cloned = cloneProfile(found);
-    if (found.builtIn && da) cloned.csvDelimiter = ';';
-    setProfile(cloned);
+    setProfile(cloneProfile(found));
     setStatusNotice({
       level: 'info',
       text: da
@@ -980,6 +983,11 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
     return countSplitCleanupTargets(workingDoc, resolvedParts, Boolean(analysis.scopedSelection));
   }, [activeExtDoc, analysis.scopedSelection, enabledParts.length, resolvedParts, workingDoc]);
 
+  const cleanupTexts = useMemo(() => confirmCleanPending && !activeExtDoc
+    ? previewSplitCleanupTexts(workingDoc, resolvedParts, Boolean(analysis.scopedSelection))
+    : [], [activeExtDoc, analysis.scopedSelection, confirmCleanPending, resolvedParts, workingDoc]);
+  const cleanupTargetLayer = profile.targetTextLayer.trim() || 'ETCH';
+
   const handleConfirmCleanActiveDoc = () => {
     if (activeExtDoc) return;
     const res = applySplitTextCleanupToDocument(workingDoc, analysis, profile, partEdits);
@@ -1119,7 +1127,7 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
       className="modal-backdrop"
       data-testid="split-parts-dialog"
       onMouseDown={(e) => {
-        if (e.target === e.currentTarget) requestClose(false);
+        if (e.target === e.currentTarget) requestClose();
       }}
     >
       <div
@@ -1186,7 +1194,7 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
         <div className="modal-header split-header">
           <div className="split-header-left">
             <h3 id="split-parts-dialog-title">
-              {da ? 'Opdel Emner til Filer (SPLITPARTS)' : 'Split Multi-Part Drawing (SPLITPARTS)'}
+              {da ? 'Opdel emner' : 'Split Parts'}
             </h3>
             <div className="split-header-pills">
               <span className="split-pill accent" data-testid="split-part-count-pill">
@@ -1197,7 +1205,7 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
               </span>
               {analysis.frames.length > 0 && (
                 <span className="split-pill warn">
-                  {analysis.frames.length} {da ? (analysis.frames.length === 1 ? 'ramme fundet' : 'rammer fundet') : (analysis.frames.length === 1 ? 'border frame' : 'border frames')}
+                  {analysis.frames.length} {da ? (analysis.frames.length === 1 ? 'arkkontur' : 'arkkonturer') : (analysis.frames.length === 1 ? 'sheet outline' : 'sheet outlines')}
                 </span>
               )}
             </div>
@@ -1207,7 +1215,6 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
             <label className="split-profile-picker" title={da ? 'Vælg kundeprofil' : 'Select customer profile'}>
               <span>
                 {da ? 'Profil:' : 'Profile:'}
-                {isProfileModified ? ' *' : ''}
               </span>
               <select
                 data-testid="split-profile-select"
@@ -1230,6 +1237,11 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
                 )}
               </select>
             </label>
+            {isProfileModified && (
+              <span className="split-profile-modified" role="status">
+                {da ? 'Ugemte profilændringer' : 'Unsaved profile changes'}
+              </span>
+            )}
             <button
               type="button"
               className="mini-btn"
@@ -1238,7 +1250,7 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
             >
               + {da ? 'Indlæs fil…' : 'Load File…'}
             </button>
-            <button type="button" className="dock-close" onClick={() => requestClose(false)} aria-label={da ? 'Luk' : 'Close'}>
+            <button type="button" className="dock-close" onClick={requestClose} aria-label={da ? 'Luk' : 'Close'}>
               ✕
             </button>
           </div>
@@ -1249,8 +1261,8 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
           <div className="split-confirm-bar" role="alert">
             <span>
               {da
-                ? 'Du har ugemte sammenlægninger eller rettelser i Split Parts. Vil du lukke og kassere dem?'
-                : 'You have manual merges, text reassignments, or edits in Split Parts. Discard and close?'}
+                ? 'Du har ugemte ændringer til profil eller emner. Vil du kassere dem og lukke?'
+                : 'You have unsaved changes to this profile or these parts. Discard changes and close?'}
             </span>
             <div style={{ display: 'flex', gap: 6 }}>
               <button type="button" className="mini-btn" onClick={() => setConfirmClosePending(false)}>
@@ -1265,30 +1277,8 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
 
         {/* Active Drawing Cleanup Confirmation Banner */}
         {confirmCleanPending && (
-          <div className="split-confirm-bar" role="alert">
-            <span>
-              {(() => {
-                const hasMove = enabledParts.some((r) => r.textAction === 'move-to-layer');
-                const hasDelete = enabledParts.some(
-                  (r) => r.textAction === 'delete-only' || r.textAction === 'move-to-property',
-                );
-                const verbDa =
-                  hasMove && hasDelete
-                    ? `slettet eller flyttet til "${profile.targetTextLayer}"`
-                    : hasMove
-                      ? `flyttet til "${profile.targetTextLayer}"`
-                      : 'slettet';
-                const verbEn =
-                  hasMove && hasDelete
-                    ? `deleted or moved to "${profile.targetTextLayer}"`
-                    : hasMove
-                      ? `moved to "${profile.targetTextLayer}"`
-                      : 'deleted';
-                return da
-                  ? `Rens aktiv tegning: ${cleanupPreview.affectedTextCount} tekst(er) vil blive ${verbDa}${cleanupPreview.skippedLockedCount > 0 ? ` (${cleanupPreview.skippedLockedCount} på låste lag bevares)` : ''}. Eksport-metadata bevares i studiet, og Ctrl+Z fortryder.`
-                  : `Clean Active Drawing: ${cleanupPreview.affectedTextCount} text(s) will be ${verbEn}${cleanupPreview.skippedLockedCount > 0 ? ` (${cleanupPreview.skippedLockedCount} on locked layers kept)` : ''}. Export metadata stays preserved in the studio, and Ctrl+Z undoes.`;
-              })()}
-            </span>
+          <div className="split-confirm-bar" role="alert" data-testid="split-clean-preview">
+            <span>{da ? 'Disse tekster ændres i tegningen. Ctrl+Z fortryder.' : 'These texts will change in the drawing. Ctrl+Z undoes the cleanup.'}</span>
             <div style={{ display: 'flex', gap: 6 }}>
               <button type="button" className="mini-btn" onClick={() => setConfirmCleanPending(false)}>
                 {da ? 'Annuller' : 'Cancel'}
@@ -1297,11 +1287,23 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
                 type="button"
                 className="btn-primary"
                 data-testid="split-confirm-clean-btn"
+                disabled={cleanupTexts.length === 0}
                 onClick={handleConfirmCleanActiveDoc}
               >
                 {da ? 'Bekræft rensning' : 'Confirm Cleanup'}
               </button>
             </div>
+            <ul className="split-clean-targets" tabIndex={0} aria-label={da ? 'Tekster til rensning' : 'Texts to clean'}>
+              {cleanupTexts.map(({ id, text, layer, action }) => (
+                <li key={id}>
+                  <strong>{action === 'delete' ? (da ? 'Slet' : 'Delete') : (da ? `Flyt til ${cleanupTargetLayer}` : `Move to ${cleanupTargetLayer}`)}</strong>
+                  {' · '}{layer}{' · '}{text}
+                </li>
+              ))}
+            </ul>
+            {cleanupPreview.skippedLockedCount > 0 && (
+              <span>{da ? `Tekster bevaret på låste lag: ${cleanupPreview.skippedLockedCount}` : `Texts kept on locked layers: ${cleanupPreview.skippedLockedCount}`}</span>
+            )}
           </div>
         )}
 
@@ -1355,10 +1357,11 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
             <div className="split-source-chips">
               <button
                 type="button"
-                className={`mini-btn${activeSourceId === 'active-all' ? ' accent' : ''}`}
+                className={`mini-btn split-active-source${activeSourceId === 'active-all' ? ' accent' : ''}`}
+                title={doc.name}
                 onClick={() => switchSource('active-all')}
               >
-                {da ? `Aktiv tegning (${doc.name})` : `Active Drawing (${doc.name})`}
+                {da ? 'Aktiv tegning' : 'Active Drawing'}
               </button>
               {selectedIds.size > 0 && (
                 <button
@@ -1760,8 +1763,10 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
                       <span>
                         {fr.autoSuggested && !fr.ignored
                           ? da ? 'Mulig yderramme (beholdt — afkryds for at ignorere)' : 'Possible border frame (kept — check to ignore)'
-                          : da ? 'Ignorér yderramme' : 'Ignore border frame'}{' '}
-                        ({formatFrameReason(fr, da)})
+                          : fr.reasonCode === 'title-block'
+                            ? da ? 'Ignorér tegningshoved' : 'Ignore title block'
+                            : da ? 'Ignorér yderramme' : 'Ignore border frame'}
+                        {fr.reasonCode !== 'title-block' && ` (${formatFrameReason(fr, da)})`}
                       </span>
                     </label>
                   ))}
@@ -2810,7 +2815,7 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
                         <label>
                           <span>{da ? 'CSV-separator (Excel)' : 'CSV Delimiter (Excel)'}</span>
                           <select
-                            value={profile.csvDelimiter ?? ','}
+                            value={profile.csvDelimiter ?? ';'}
                             onChange={(e) => updateProfile({ csvDelimiter: e.target.value as ',' | ';' })}
                           >
                             <option value=";">{da ? 'Semikolon ( ; ) — Dansk / Europæisk Excel' : 'Semicolon ( ; ) — DK / DE / EU Excel'}</option>
@@ -2870,7 +2875,7 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
           </div>
 
           <div className="split-footer-buttons">
-            <button type="button" className="btn-secondary" onClick={() => requestClose(false)}>
+            <button type="button" className="btn-secondary" onClick={requestClose}>
               {da ? 'Luk' : 'Close'}
             </button>
 

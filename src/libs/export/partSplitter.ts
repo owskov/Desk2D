@@ -208,7 +208,7 @@ export interface DetectedFrameCandidate {
   ignored: boolean;
   /** True when the candidate is ambiguous (e.g. labelled cutouts) and requires explicit user opt-in to ignore. */
   autoSuggested?: boolean;
-  reasonCode: 'border-layer' | 'nested-parts' | 'labelled-parts' | 'sparse-layout' | 'double-border' | 'manual';
+  reasonCode: 'border-layer' | 'title-block' | 'sheet-with-title-block' | 'nested-parts' | 'labelled-parts' | 'sparse-layout' | 'double-border' | 'manual';
   reason: string;
 }
 
@@ -307,6 +307,9 @@ const UNIT_TO_MM: Record<CadUnit, number> = {
 
 const DEFAULT_EXCLUDED_LAYERS = ['DEFPOINTS', 'VIEWPORTS', 'TITLEBLOCK', 'GRID'];
 const FRAME_LAYER_RE = /^(BORDER|FRAME|TITLEBLOCK|SHEET|DRAWINGFRAME|FORMAT|RAMME|TEGNINGSHOVED|A[0-4])$/i;
+const TITLE_FIELD_RE = /^(?:kunde|customer|client|tegn\.?\s*nr\.?|drawing\s*(?:no\.?|number)|skala|scale|målestok|maßstab|revision|revisionstand|sheet\s*no\.?)\s*(?=[:#]|\d|\s)/i;
+const SHEET_NOTE_RE = /^(?:(?:alle|all)\s+(?:kanter|emner|dele|edges|parts|items|kanten|teile)\b|(?:arknote|sheet\s+note|general\s+note|allgemeine\s+hinweise|note|bemærk|hinweis)\s*:)/i;
+const MATERIAL_HEADING_RE = /^(?:materiale|material|werkstoff)\b/i;
 const TEXT_ENTITY_TYPES = new Set<CadEntity['type']>(['text', 'mtext', 'leader']);
 const NON_GEO_TYPES = new Set<CadEntity['type']>([
   'text',
@@ -364,7 +367,7 @@ export const BUILTIN_SPLIT_PROFILES: readonly SplitCustomerProfile[] = [
     originMode: 'origin-bottom-left',
     fileNameTemplate: '{part}_{material}_{thickness}_{qty}x',
     includeBomCsv: true,
-    csvDelimiter: ',',
+    csvDelimiter: ';',
     includeManifestJson: true,
   },
   {
@@ -399,7 +402,7 @@ export const BUILTIN_SPLIT_PROFILES: readonly SplitCustomerProfile[] = [
     originMode: 'origin-bottom-left',
     fileNameTemplate: '{part}_{qty}x',
     includeBomCsv: true,
-    csvDelimiter: ',',
+    csvDelimiter: ';',
     includeManifestJson: false,
   },
   {
@@ -434,7 +437,7 @@ export const BUILTIN_SPLIT_PROFILES: readonly SplitCustomerProfile[] = [
     originMode: 'origin-bottom-left',
     fileNameTemplate: '{part}_{material}_{thickness}_{qty}x',
     includeBomCsv: true,
-    csvDelimiter: ',',
+    csvDelimiter: ';',
     includeManifestJson: false,
   },
   {
@@ -469,7 +472,7 @@ export const BUILTIN_SPLIT_PROFILES: readonly SplitCustomerProfile[] = [
     originMode: 'origin-bottom-left',
     fileNameTemplate: '{part}_{material}_{qty}x',
     includeBomCsv: true,
-    csvDelimiter: ',',
+    csvDelimiter: ';',
     includeManifestJson: true,
   },
   {
@@ -504,12 +507,12 @@ export const BUILTIN_SPLIT_PROFILES: readonly SplitCustomerProfile[] = [
     originMode: 'origin-bottom-left',
     fileNameTemplate: '{part}_{material}_{thickness}_{qty}x',
     includeBomCsv: true,
-    csvDelimiter: ',',
+    csvDelimiter: ';',
     includeManifestJson: true,
   },
 ];
 
-export function createDefaultSplitProfile(csvDelimiter: ',' | ';' = ','): SplitCustomerProfile {
+export function createDefaultSplitProfile(csvDelimiter: ',' | ';' = ';'): SplitCustomerProfile {
   const base = cloneProfile(BUILTIN_SPLIT_PROFILES[0]);
   base.csvDelimiter = csvDelimiter;
   return base;
@@ -662,7 +665,7 @@ export function validateSplitProfile(raw: unknown): SplitCustomerProfile | null 
         ? raw.fileNameTemplate.trim().slice(0, 160)
         : base.fileNameTemplate,
     includeBomCsv: typeof raw.includeBomCsv === 'boolean' ? raw.includeBomCsv : base.includeBomCsv,
-    csvDelimiter: raw.csvDelimiter === ';' ? ';' : ',',
+    csvDelimiter: raw.csvDelimiter === ',' ? ',' : ';',
     includeManifestJson: typeof raw.includeManifestJson === 'boolean' ? raw.includeManifestJson : base.includeManifestJson,
   };
 }
@@ -1130,7 +1133,7 @@ const MATERIAL_PATTERNS: readonly RegExp[] = [
 
 // Word-bounded explicit part-name keywords with Nordic/German character support
 const PART_NAME_PATTERNS: readonly RegExp[] = [
-  /(?:^|[\s,;:|/])(?:pos|item|part|emne|del|nr|no|id|dwg|tegning)\b\.?\s*(?:[:=#]\s*|\s+(?=[A-Za-z0-9ÆØÅæøåÄÖÜäöüß]))([A-Za-z0-9ÆØÅæøåÄÖÜäöüß][A-Za-z0-9ÆØÅæøåÄÖÜäöüß._-]{0,36})/i,
+  /(?:^|[\s,;:|/])(?:pos|item|part|emne|del|nr|no|id|dwg|tegning)\b(?:\.?\s*[:=#]\s*|\.\s*|\s+)([A-Za-z0-9ÆØÅæøåÄÖÜäöüß][A-Za-z0-9ÆØÅæøåÄÖÜäöüß._-]{0,36})/i,
 ];
 
 // Process/finish/material keywords that must NEVER be auto-promoted to fallback partName
@@ -1307,6 +1310,7 @@ export function parsePartMetadataFromTexts(
   let thickness = '';
   let quantity = 1;
   let quantityMatched = false;
+  const nameMarker = '\u0000';
 
   // 3a. Guard dimension chains (e.g. "100 x 200", "100mm x 200mm", "5 x 100 x 200 mm", "100 x 50 x 5 mm")
   // For 3D plate dimensions (L x W x T or T x W x L), pick the SMALLEST dimension as fallback thickness!
@@ -1333,7 +1337,7 @@ export function parsePartMetadataFromTexts(
     const m = re.exec(work);
     if (m && m[1]) {
       partName = m[1].trim();
-      work = stripMatchedSpan(work, m);
+      work = work.slice(0, m.index) + nameMarker + work.slice(m.index + m[0].length);
       break;
     }
   }
@@ -1381,6 +1385,20 @@ export function parsePartMetadataFromTexts(
         work = stripMatchedSpan(work, m);
         break;
       }
+    }
+  }
+
+  // Keep the description immediately following a position, separately from later process notes.
+  const markerIndex = work.indexOf(nameMarker);
+  if (markerIndex >= 0) {
+    const tail = work.slice(markerIndex + 1);
+    const description = /^\s+([\p{L}][\p{L}\p{N} ._-]*?)(?=\s+[-:/]|[|;,]|$)/u.exec(tail);
+    const name = description?.[1].trim();
+    if (description && name && name.length <= 60 && !NON_PARTNAME_WORD_RE.test(name)) {
+      partName += ` ${name}`;
+      work = work.slice(0, markerIndex) + tail.slice(description[0].length);
+    } else {
+      work = work.slice(0, markerIndex) + tail;
     }
   }
 
@@ -1910,7 +1928,7 @@ export function analyzeSplitParts(
   }
 
   // Collect candidate texts (respecting excludedLayers, noun-first geometry selection, and block-internal texts)
-  const texts = collectCandidateTexts(doc, scopeIds, excludedSet, profile, explodedBlockTexts);
+  let texts = collectCandidateTexts(doc, scopeIds, excludedSet, profile, explodedBlockTexts);
 
   // Build flat working document for contour extraction when blocks were exploded
   const workingDoc: CadDocument = shouldPreExplodeBlocks
@@ -2199,13 +2217,44 @@ export function analyzeSplitParts(
       return { isFrame: false, reasonCode: 'labelled-parts', reason: '' };
     };
 
+    const ignoredTitleBlocks: BBox[] = [];
+    const isTitleBlockInSheet = (childIdx: number, sheetIdx: number) => {
+      const { bbox, area, loop } = loops[childIdx];
+      const sheet = loops[sheetIdx];
+      if (area > sheet.area * 0.22) return false;
+      if (FRAME_LAYER_RE.test(loop.layer)) return true;
+      const size = bboxSize(bbox);
+      const sheetSize = bboxSize(sheet.bbox);
+      if (size.width < size.height || area < size.width * size.height * 0.98) return false;
+      if (bbox.minY - sheet.bbox.minY > sheetSize.height * 0.15) return false;
+      if (sheet.bbox.maxX - bbox.maxX > sheetSize.width * 0.15) return false;
+      const titleFields = new Set<string>();
+      for (const t of texts) {
+        if (!pointInBBox(t.origin ?? t.anchor, bbox, 0)) continue;
+        const field = TITLE_FIELD_RE.exec(t.cleanText)?.[0].trim().toLowerCase();
+        if (field) titleFields.add(field);
+      }
+      return titleFields.size >= 2;
+    };
+
     const recordedFrameLoops = new Set<number>();
     const registerFrame = (loopIdx: number, inheritedAutoIgnore = false) => {
       if (recordedFrameLoops.has(loopIdx)) return;
       const node = loops[loopIdx];
       const frameId = `frame-${node.loop.id}`;
       const manualIgnore = overrides.frameIgnoreOverrides?.[frameId];
+      const titleBlocks = node.children.filter((idx) => isTitleBlockInSheet(idx, loopIdx));
       const ev = evaluateFrameCandidate(loopIdx, true);
+      // On an unlabelled layer, a title block with distinct drawing fields identifies a sheet.
+      // Geometry alone still requires the user's opt-in before peeling a possible plate.
+      if (titleBlocks.length > 0 && node.children.length - titleBlocks.length >= 2) {
+        ev.isFrame = true;
+        ev.autoSuggested = false;
+        if (ev.reasonCode !== 'border-layer' || !ev.reason) {
+          ev.reasonCode = 'sheet-with-title-block';
+          ev.reason = 'Sheet border with title block';
+        }
+      }
 
       // Honor explicit user opt-in (`frameIgnoreOverrides[frameId] === true`) even after texts are cleaned
       // from the active drawing and `labelled-parts` heuristics no longer fire!
@@ -2252,6 +2301,30 @@ export function analyzeSplitParts(
       });
       if (ignored) {
         ignoredFrameLoopIdxs.add(loopIdx);
+        for (const titleIdx of titleBlocks) {
+          const title = loops[titleIdx];
+          const titleId = `frame-${title.loop.id}`;
+          const ignoreTitle = overrides.frameIgnoreOverrides?.[titleId] ?? true;
+          recordedFrameLoops.add(titleIdx);
+          frames.push({
+            id: titleId,
+            entityIds: [...title.loop.sourceEntityIds],
+            bbox: title.bbox,
+            enclosedPartCount: 0,
+            ignored: ignoreTitle,
+            reasonCode: 'title-block',
+            reason: 'Title block',
+          });
+          if (ignoreTitle) {
+            ignoredTitleBlocks.push(title.bbox);
+            const pending = [titleIdx];
+            while (pending.length > 0) {
+              const idx = pending.pop()!;
+              ignoredFrameLoopIdxs.add(idx);
+              for (const childIdx of loops[idx].children) pending.push(childIdx);
+            }
+          }
+        }
         if (ev.childWrapperIdx !== undefined) {
           // Peeling an outer double-border (whether auto-ignored on a border layer OR explicitly opted-in by user)
           // also peels its concentric inner margin rectangle in 1 click!
@@ -2269,6 +2342,9 @@ export function analyzeSplitParts(
       if (loops[i].parentIdx === -1) {
         registerFrame(i);
       }
+    }
+    if (ignoredTitleBlocks.length > 0) {
+      texts = texts.filter((t) => !ignoredTitleBlocks.some((bb) => pointInBBox(t.origin ?? t.anchor, bb, 0)));
     }
 
     // Collect top-level parts from the containment tree (keeping concentric countersink inner circles attached to their parent plate!)
@@ -2383,6 +2459,7 @@ export function analyzeSplitParts(
       if (consumedWorkingEntityIds.has(ent.id)) continue;
       const bb = entityBBox(ent, workingDoc);
       if (!isBBoxValid(bb)) continue;
+      if (ignoredTitleBlocks.some((title) => bboxContainsBBox(title, bb, 1e-3))) continue;
       const center = bboxCenter(bb);
       const entSz = bboxSize(bb);
       const entArea = Math.max(1e-9, entSz.width * entSz.height);
@@ -2668,6 +2745,12 @@ export function analyzeSplitParts(
   };
 
   const outOfScopeRejectedTextIds = new Set<string>();
+  const sheetNoteIds = new Set(texts.filter((t) =>
+    (t.kind === 'text' || t.kind === 'mtext') && (
+      SHEET_NOTE_RE.test(t.cleanText) ||
+      (profile.ignoreEnclosingFrames && FRAME_LAYER_RE.test(t.layer))
+    ),
+  ).map((t) => t.id));
 
   // Associate texts to parts
   for (const textItem of texts) {
@@ -2686,6 +2769,8 @@ export function analyzeSplitParts(
       }
       continue;
     }
+
+    if (sheetNoteIds.has(textItem.id)) continue;
 
     // 2. Block attribute or internal block text (in by-block mode) belongs directly to its INSERT's part
     if (textItem.kind === 'attrib') {
@@ -2804,6 +2889,17 @@ export function analyzeSplitParts(
     // an outer plate across a cutout barrier, OR an unselected nested blank sitting inside a selected plate's cutout!
     if (bestPartId) {
       const bestCl = partClusterById.get(bestPartId);
+      // A detached material-only callout could describe the whole sheet. Leave it available
+      // for explicit assignment while allowing adjacent or stacked lines in a part label.
+      if (
+        profile.textSearchDistance === 'auto' &&
+        MATERIAL_HEADING_RE.test(textItem.cleanText) &&
+        !PART_NAME_PATTERNS.some((re) => re.test(textItem.cleanText)) &&
+        !QTY_PATTERNS.some((re) => re.test(textItem.cleanText)) &&
+        bestRawDist > 4 * (textItem.bbox.maxY - textItem.bbox.minY)
+      ) {
+        continue;
+      }
       const isExplicitlySelectedText =
         Boolean(scopeIds?.has(textItem.sourceEntityId)) ||
         Boolean(textItem.sourceInsertId && scopeIds?.has(textItem.sourceInsertId));
@@ -2842,7 +2938,7 @@ export function analyzeSplitParts(
       changed = false;
       passes++;
       for (const un of texts) {
-        if (un.assignedPartId) continue;
+        if (un.assignedPartId || sheetNoteIds.has(un.id)) continue;
         if (outOfScopeRejectedTextIds.has(un.id)) continue;
         if (overrides.textAssignments && Object.prototype.hasOwnProperty.call(overrides.textAssignments, un.id)) {
           continue; // Respect explicit user unassign
@@ -3344,7 +3440,7 @@ export function buildSplitBomAndManifest(
 } {
   const sourceBase = sanitizeDrawingBaseName(sourceDoc.name, 'Drawing');
   const freeColName = profile.freeFieldName.trim() || 'PartInfo';
-  const csvDelim: ',' | ';' = profile.csvDelimiter === ';' ? ';' : ',';
+  const csvDelim = profile.csvDelimiter ?? ';';
   const finalNameAt = (i: number) => fileNameOverrides?.[i] ?? artifacts[i].serialized.fileName;
 
   let bomCsv: { fileName: string; content: string } | undefined;
@@ -3732,6 +3828,32 @@ export function countSplitCleanupTargets(
     blockedByPropertyLimit: plan.blockedByPropertyLimit,
     propertyLimitReason: plan.propertyLimitReason,
   };
+}
+
+/** Details for the confirmation, derived from the same plan and lock checks as Apply. */
+export function previewSplitCleanupTexts(
+  sourceDoc: CadDocument,
+  resolvedParts: readonly ResolvedSplitPartForExport[],
+  isScopedSelection: boolean,
+): Array<{ id: string; text: string; layer: string; action: 'delete' | 'move' }> {
+  const enabled = resolvedParts.filter((r) => r.enabled);
+  const plan = buildCleanupPlan(sourceDoc, enabled, resolvedParts.length, isScopedSelection);
+  if (plan.blockedByPropertyLimit || plan.affectedTextCount === 0) return [];
+  const textById = new Map<string, string>();
+  for (const part of enabled) {
+    for (const text of part.matchedTexts) {
+      if (!text.sourceInsertId && text.kind !== 'attrib' && text.kind !== 'dimension') {
+        textById.set(text.sourceEntityId, text.cleanText);
+      }
+    }
+  }
+  return sourceDoc.entities.flatMap<{ id: string; text: string; layer: string; action: 'delete' | 'move' }>((ent) => {
+    const text = textById.get(ent.id);
+    if (!text || isEntityLocked(ent, sourceDoc)) return [];
+    if (plan.deleteIds.has(ent.id)) return [{ id: ent.id, text, layer: ent.layer, action: 'delete' as const }];
+    if (plan.moveIds.has(ent.id)) return [{ id: ent.id, text, layer: ent.layer, action: 'move' as const }];
+    return [];
+  });
 }
 
 /**
