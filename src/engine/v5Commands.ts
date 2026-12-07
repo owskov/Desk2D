@@ -119,15 +119,8 @@ export function tryStartV5Command(
       };
 
     // GAP-10: Isometric / Dimetric / Cabinet / Cavalier / Cylinder 2D Projection
+    // Verb-first selection, placement ghost and Cylinder radius live in powerEditCommands.ts (one projection UI).
     case 'ISOPROJECT': {
-      if (selectedIds.size === 0) {
-        return {
-          nextState: null,
-          openDialog: 'v5Studio',
-          dialogTab: 'isoproject',
-          logs: ['ISOPROJECT: Opened 2D Projection studio (or select objects first to project directly from CLI).'],
-        };
-      }
       return {
         nextState: {
           name: 'ISOPROJECT',

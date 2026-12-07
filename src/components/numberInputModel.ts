@@ -49,12 +49,23 @@ export function normalizeNumberDraft(raw: string): string {
 /** Parse a complete number from a draft, or return null while the draft is empty or unfinished ("-", "0.", "1e"). */
 export function parseNumberDraft(raw: string): number | null {
   const s = normalizeNumberDraft(raw);
-  if (!/^[-+]?(\d+\.?\d*|\.\d+)([eE][-+]?\d+)?$/.test(s)) return null;
+  if (!/^[-+]?(\d+(\.\d+)?|\.\d+)([eE][-+]?\d+)?$/.test(s)) return null;
   const n = Number(s);
   return Number.isFinite(n) ? n : null;
 }
 
 /** True when the draft could still become a number with more typing (keeps "-", "-0.", ",", "1e-" etc.). */
+/**
+ * Value of a draft when the user leaves the field or presses Enter: like `parseNumberDraft`, but a trailing
+ * decimal mark is finished as typed ("12." / "12," → 12). Still null for "-", "1e" or malformed text.
+ */
+export function commitNumberDraft(raw: string): number | null {
+  const direct = parseNumberDraft(raw);
+  if (direct !== null) return direct;
+  const t = raw.trim();
+  return /\d[.,]$/.test(t) ? parseNumberDraft(t.slice(0, -1)) : null;
+}
+
 export function isPartialNumberDraft(raw: string): boolean {
   const s = normalizeNumberDraft(raw);
   // A complete number that overflows ("1e309") can never become valid by typing more: it is invalid, not unfinished.

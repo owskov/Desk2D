@@ -152,6 +152,21 @@ import {
   tryStartV5Command,
 } from './v5Commands';
 import { tryComputeAnnotatePreview, tryComputeCursorFreeAnnotatePreview, tryHandleAnnotateInput, tryHandleAnnotatePoint } from './annotateDispatch';
+import {
+  tryComputeSheetPreview,
+  tryHandleSheetCommandInput,
+  tryHandleSheetCommandPoint,
+  tryStartSheetCommand,
+} from './sheetCommands';
+import {
+  isPowerEditSelectState,
+  filterPowerEditSelection,
+  powerEditObjectPick,
+  tryComputePowerEditPreview,
+  tryHandlePowerEditInput,
+  tryHandlePowerEditPoint,
+  tryStartPowerEditCommand,
+} from './powerEditCommands';
 
 export interface CommandOptionChip {
   label: string;
@@ -178,7 +193,8 @@ export interface ActiveCommandState {
   pendingText?: string;
   /** Deferred block definition for live PLACEBLOCK ghost preview (registered atomically on first stamp!) */
   pendingBlockDef?: BlockDefinition;
-  /** PLACEENTITIES: prepared annotation entities that follow the cursor as a ghost until clicked. */
+  /** PLACEENTITIES: prepared annotation entities that follow the cursor as a ghost until clicked.
+   *  PLACEENTS (sheets): ready-made entities for one-shot canvas placement (e.g. Sheet Set Index Table). */
   pendingEntities?: CadEntity[];
   /** PLACEENTITIES: reference point of `pendingEntities` that lands on the picked point. */
   placeAnchor?: Point2D;
@@ -229,6 +245,8 @@ export interface ActiveCommandState {
     savedPrompt: string;
     savedBasePoint: Point2D | null;
   };
+  /** Power Edit: pre-computed result entities that follow the cursor as a ghost (ISOPROJECT / NCOPY). */
+  ghostEntities?: CadEntity[];
 }
 
 /** Clear an active transparent point modifier (M2P / FROM) and restore the command's saved prompt and basePoint. */
@@ -714,6 +732,8 @@ export function isCommandTextStep(state: ActiveCommandState | null): boolean {
 export function isObjectPickStep(state: ActiveCommandState | null): boolean {
   if (!state || state.pointModifier) return false;
   if (state.mode === 'SELECT') return true;
+  const powerPick = powerEditObjectPick(state);
+  if (powerPick !== undefined) return powerPick;
   if (DIRECT_GEOM_CONSTRAINT_NAMES.has(state.name) && state.mode === 'PICK') {
     return true;
   }
@@ -824,8 +844,12 @@ export interface CommandActionResult {
     | 'attributes'
     | 'v4Studio'
     | 'v5Studio'
-    | 'nesting';
+    | 'nesting'
+    | 'splitParts'
+    | 'package';
   zoomAction?: 'extents' | 'all' | { window: [Point2D, Point2D] } | { factor: number };
+  /** Open this (already normalized, safe-scheme) hyperlink in a new browser tab (GOTOURL › Open link). */
+  openUrl?: string;
   exportAction?:
     | 'new'
     | 'dwg'
@@ -1018,6 +1042,10 @@ export function startCommand(
   selectedIds: ReadonlySet<string>,
 ): CommandActionResult {
   const name = cmdName.toUpperCase();
+  const sheetStart = tryStartSheetCommand(name, doc, selectedIds);
+  if (sheetStart) return sheetStart;
+  const powerStart = tryStartPowerEditCommand(name, doc, selectedIds);
+  if (powerStart) return powerStart;
   const v3Start = tryStartV3Command(name, doc, selectedIds);
   if (v3Start) return v3Start;
   const v4Start = tryStartV4Command(name, doc, selectedIds);
@@ -1138,6 +1166,8 @@ export function startCommand(
       return { nextState: null, exportAction: 'batchExportPdf' };
     case 'BATCHEXPORT':
       return { nextState: null, exportAction: 'batchExportCad' };
+    case 'SPLITPARTS':
+      return { nextState: null, openDialog: 'splitParts' };
     case 'RENAMEDWG':
       return { nextState: null, openDialog: 'renameDrawing' };
     case 'DUPLICATETAB':
@@ -2186,6 +2216,8 @@ export function handleCommandPoint(
   // Canvas-first annotation placement (TABLE / FIELD / TOLERANCE / DATALINK ghost) and QDIM dimension-line pick
   const annotatePt = tryHandleAnnotatePoint(state, worldPt, doc, pickTol);
   if (annotatePt) return annotatePt;
+  const sheetPt = tryHandleSheetCommandPoint(state, worldPt, doc);
+  if (sheetPt) return sheetPt;
   // Interactive Symbol & Block Canvas Placement (click to stamp, OSNAP + live ghost preview!)
   if (state.name === 'PLACEBLOCK') {
     if (doc.activeSpace !== 'model') {
@@ -2333,6 +2365,13 @@ export function handleCommandPoint(
         `${label}: Applied to ${nextIds.length} object(s) and solved (${outcome.solveResult?.satisfiedCount ?? 0}/${outcome.solveResult?.totalCount ?? 0} satisfied).`,
       ],
     };
+  }
+
+  const powerPt = tryHandlePowerEditPoint(state, worldPt, doc, pickTol);
+  if (powerPt) return powerPt;
+  if (isPowerEditSelectState(state) && state.mode !== 'SELECT') {
+    // Window / Crossing corner clicks after W / C: same as typing the corner in world coordinates.
+    return handleCommandInput(state, `#${worldPt.x},${worldPt.y}`, doc, worldPt, pickTol);
   }
 
   // Verb-noun object selection step for MOVE/COPY/ROTATE/SCALE/MIRROR/ALIGN/JOIN/ARRAY/BLOCK_PICK!
@@ -4608,12 +4647,29 @@ export function handleCommandInput(
   prevSelectionIds?: Set<string>,
   inputMeta?: CommandPointMeta,
 ): CommandActionResult {
+  const res = handleCommandInputInner(state, rawInput, doc, cursorWorld, pickTol, prevSelectionIds, inputMeta);
+  return isPowerEditSelectState(state) ? filterPowerEditSelection(state, res, doc) : res;
+}
+
+function handleCommandInputInner(
+  state: ActiveCommandState,
+  rawInput: string,
+  doc: CadDocument,
+  cursorWorld: Point2D | null,
+  pickTol: number,
+  prevSelectionIds?: Set<string>,
+  inputMeta?: CommandPointMeta,
+): CommandActionResult {
+  const sheetIn = tryHandleSheetCommandInput(state, rawInput, doc);
+  if (sheetIn) return sheetIn;
+  const powerIn = tryHandlePowerEditInput(state, rawInput, doc, cursorWorld, pickTol);
+  if (powerIn) return powerIn;
   const annotateIn = tryHandleAnnotateInput(state, rawInput, doc, cursorWorld);
   if (annotateIn) return annotateIn;
-  // Verb-first object picking (mode SELECT) is always finished by the shared selection handler below,
-  // never by a command's own text parser (e.g. TCOUNT would read Enter as numbering options).
+  // Verb-first object picking (mode SELECT, and Power Edit SELECT steps) is always finished by the shared
+  // selection handler below, never by a command's own text parser (e.g. TCOUNT would read Enter as options).
   const inObjectPick = state.mode === 'SELECT' || state.mode === 'SELECT_W' || state.mode === 'SELECT_C';
-  if (!inObjectPick) {
+  if (!inObjectPick && !isPowerEditSelectState(state)) {
     const v3In = tryHandleV3CommandInput(state, rawInput, doc);
     if (v3In) return v3In;
     const v4In = tryHandleV4CommandInput(state, rawInput, doc);
@@ -6780,11 +6836,15 @@ export function computeCommandPreview(
   doc: CadDocument,
 ): CommandPreview {
   if (!state) return { entities: [], rubberBands: [] };
-  // Option steps whose ghost does not follow the cursor (ARCTEXT / STROKEFONT) stay visible while the
-  // mouse is over the command-line chips.
+  const powerPrev = tryComputePowerEditPreview(state, cursor, doc);
+  if (powerPrev) return powerPrev;
+  // Option steps whose ghost does not follow the cursor (ARCTEXT / STROKEFONT / DIMAUTOSPACE) stay visible while
+  // the mouse is over the command-line chips.
   if (!cursor) return tryComputeCursorFreeAnnotatePreview(state, doc) ?? { entities: [], rubberBands: [] };
   const annotatePrev = tryComputeAnnotatePreview(state, cursor, doc);
   if (annotatePrev) return annotatePrev;
+  const sheetPrev = tryComputeSheetPreview(state, cursor);
+  if (sheetPrev) return sheetPrev;
   const v3Prev = tryComputeV3Preview(state, cursor, doc);
   if (v3Prev) return v3Prev;
   const v4Prev = tryComputeV4Preview(state, cursor, doc);

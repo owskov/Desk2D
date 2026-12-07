@@ -1,6 +1,7 @@
 import React, { useEffect, useImperativeHandle, useRef, useState } from 'react';
 import {
   acceptNumberKeystroke,
+  commitNumberDraft,
   formatNumberForInput,
   isPartialNumberDraft,
   parseNumberDraft,
@@ -163,7 +164,12 @@ export const NumberInput = React.forwardRef<HTMLInputElement, NumberInputProps>(
       }}
       onBlur={(e) => {
         focusedRef.current = false;
-        if (unparsed) {
+        const finished = unparsed ? commitNumberDraft(draft) : null;
+        if (finished !== null) {
+          // "12." / "12,": the trailing decimal mark is finished as typed.
+          emit(finished);
+          setDraft(formatNumberForInput(finished));
+        } else if (unparsed) {
           setLeftUnfinished(true);
         } else {
           setDraft(shown);
@@ -174,7 +180,11 @@ export const NumberInput = React.forwardRef<HTMLInputElement, NumberInputProps>(
       onKeyDown={(e) => {
         // Malformed text ("1,25.5") stays visible and flagged until it is fixed; only an unfinished draft falls back.
         if (e.key === 'Enter' && parseNumberDraft(draft) === null && !bad) {
-          if (unparsed) {
+          const finished = commitNumberDraft(draft);
+          if (finished !== null) {
+            emit(finished);
+            setDraft(formatNumberForInput(finished));
+          } else if (unparsed) {
             // Unfinished ("1e", "-"): keep it visible and block saving, like leaving the field (never the old value).
             setLeftUnfinished(true);
           } else {

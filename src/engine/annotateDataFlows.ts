@@ -11,7 +11,7 @@ import {
   createLiveWorksheet,
   EntityType,
   explodeStrokeTextToPolylines,
-  missingStrokeGlyphs,
+  missingStrokeFontGlyphs,
   Layer,
   resolveDimensionCollisions,
   StrokeFontFamily,
@@ -119,7 +119,7 @@ export function convertTextsToStrokes(
     if (!idSet.has(e.id) || e.type !== 'text') continue;
     const resolved = evaluateFieldText(e.fieldExpr || e.text, d, e);
     const groupId = createId('stroke');
-    const missing = missingStrokeGlyphs(resolved, family);
+    const missing = missingStrokeFontGlyphs(resolved, family);
     const strokes = missing.length > 0 ? [] : explodeStrokeTextToPolylines(e, family, resolved);
     if (strokes.length === 0) {
       // A character the font cannot draw (e.g. "©" in "PUMP ©") would silently vanish: leave the text as it is.
@@ -207,7 +207,7 @@ export function computeStrokeFontPreview(state: ActiveCommandState, doc: CadDocu
     if (!ids.has(e.id) || e.type !== 'text') continue;
     const resolved = evaluateFieldText(e.fieldExpr || e.text, doc, e);
     // Same rule as Convert: a text the font cannot fully draw stays text, so it gets no ghost.
-    if (missingStrokeGlyphs(resolved, family).length > 0) continue;
+    if (missingStrokeFontGlyphs(resolved, family).length > 0) continue;
     entities.push(...explodeStrokeTextToPolylines(e, family, resolved));
   }
   return { entities, rubberBands: [] };

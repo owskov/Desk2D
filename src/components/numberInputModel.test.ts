@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   acceptNumberKeystroke,
+  commitNumberDraft,
   isPartialNumberDraft,
   formatNumberForInput,
   normalizeNumberDraft,
@@ -123,5 +124,16 @@ describe('spaces inside a number (council round 8)', () => {
     expect(isPartialNumberDraft('1 2')).toBe(false);
     expect(parseNumberDraft('1 250,5')).toBe(1250.5);
     expect(parseNumberDraft(' -12,5 ')).toBe(-12.5);
+  });
+});
+
+describe('trailing decimal mark (merge with main)', () => {
+  it('"0." is unfinished while typing but "12." / "12," finish as 12 on blur/Enter', () => {
+    expect(parseNumberDraft('0.')).toBeNull();
+    expect(isPartialNumberDraft('0.')).toBe(true);
+    expect(commitNumberDraft('12.')).toBe(12);
+    expect(commitNumberDraft('-12,')).toBe(-12);
+    expect(commitNumberDraft('1e')).toBeNull();
+    expect(commitNumberDraft('-')).toBeNull();
   });
 });
