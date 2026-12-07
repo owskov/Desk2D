@@ -491,12 +491,12 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
             title="Open Sample Drawing or Blank Template"
           >
             <option value="" disabled>
-              {da ? 'Eksempler og skabeloner…' : 'Samples / Templates...'}
+              {da ? 'Tegning…' : 'Drawings…'}
             </option>
-            <option value="floorplan">Architectural Floor Plan (mm)</option>
-            <option value="flange">Mechanical Mounting Flange (mm)</option>
-            <option value="blank-mm">Blank Metric (mm)</option>
-            <option value="blank-in">Blank Imperial (in)</option>
+            <option value="floorplan">{da ? 'Plantegning (mm)' : 'Architectural Floor Plan (mm)'}</option>
+            <option value="flange">{da ? 'Montageflange (mm)' : 'Mechanical Mounting Flange (mm)'}</option>
+            <option value="blank-mm">{da ? 'Tom tegning (mm)' : 'Blank Metric (mm)'}</option>
+            <option value="blank-in">{da ? 'Tom tegning (tommer)' : 'Blank Imperial (in)'}</option>
           </select>
           <button type="button" className="qat-btn" onClick={props.onToggleTheme} title="Toggle Dark/Light Canvas Theme">
             {props.theme === 'dark' ? '☀ Light' : '☾ Dark'}
