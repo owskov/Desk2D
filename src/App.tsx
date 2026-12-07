@@ -979,7 +979,7 @@ export const App: React.FC = () => {
     const was = prevScriptingEnabled.current;
     prevScriptingEnabled.current = scriptingEnabled;
     // Turning the group off mid-session closes the console (typed commands like JSRUN still open it on purpose).
-    if (was && !scriptingEnabled) setScriptConsole((c) => (c.open ? { ...c, open: false } : c));
+    if (was && !scriptingEnabled && scriptConsole.open) closeScriptConsole(); // also restores a parked Layers panel
     if (!scriptingEnabled || was) return;
     const loaded = new Map<string, ReturnType<typeof loadStartupLisp>>();
     const errors: string[] = [];
@@ -1000,7 +1000,7 @@ export const App: React.FC = () => {
     if (errors.length) {
       appendLogs(errors.map((e) => `Startup LISP not loaded — ${e}. Fix it in Scripts & Macros (Tools → LISP) or untick "Load in every drawing".`));
     }
-  }, [scriptingEnabled, tabs, appendLogs]);
+  }, [scriptingEnabled, tabs, appendLogs, scriptConsole.open, closeScriptConsole]);
 
   useEffect(() => {
     if (pendingStartupLispErrors.length === 0) return;
@@ -3956,7 +3956,14 @@ export const App: React.FC = () => {
       if (!resolved) {
         clearCliHint();
         clearRibbonHighlight();
-        appendLogs([`> ${upper}`, `Unknown command "${rawCmd.trim()}". Type HELP for all 155+ commands.`]);
+        // A shortcut that points at a LISP command which is not loaded (e.g. NR → NUMMERER in a new session).
+        const shortcutTarget = fromCli ? effectiveAliases?.[rawCmd.trim().toUpperCase()] : undefined;
+        appendLogs([
+          `> ${upper}`,
+          shortcutTarget
+            ? `${rawCmd.trim().toUpperCase()} runs ${shortcutTarget.toUpperCase()}, a LISP command that is not loaded in this drawing. Load it in Tools → LISP (or tick "Load in every drawing" there).`
+            : `Unknown command "${rawCmd.trim()}". Type HELP for all 155+ commands.`,
+        ]);
         return;
       }
 
@@ -6426,6 +6433,10 @@ export const App: React.FC = () => {
             doc={doc}
             selectedIds={selectedIds}
             aliases={effectiveAliases}
+            onBeforeJsRun={() => {
+              // A runaway macro can exhaust memory and take the tab down: autosave unsaved edits first.
+              if (anyDirtyRef.current) writeAutosaveIfNewer(undefined, true);
+            }}
             lispEnv={currentTab.lispEnv}
             hostHistory={
               currentTab.beditSession

@@ -254,6 +254,12 @@ const __desk2dMacro = (() => {
     }
     rawPost(s);
   };
+  // Fail closed NOW, not only when the run starts: code placed after a wrapper breakout ("});") runs right after
+  // this prelude, so the whole script must stop here before it can touch a capability that survived stripping.
+  if (leaked.length) {
+    post({ type: 'error', name: 'SecurityError', message: 'Sandbox could not isolate these globals: ' + leaked.join(', ') + '. Macro not run.', logs: [] });
+    throw new Error('Desk2D sandbox isolation failed; macro not run.');
+  }
 
   const MAX_LOGS = 500, MAX_LOG_CHARS = 64000, MAX_OPS = 20000, MAX_PTS = 20000, MAX_IDS = 20000;
   const TOTAL_PTS = 200000, TOTAL_IDS = 200000, MAX_COORD = 1e9;
@@ -265,13 +271,14 @@ const __desk2dMacro = (() => {
     if (typeof v === 'number' || typeof v === 'boolean' || v === null || v === undefined || typeof v === 'bigint') return StringC(v);
     try { const s = JSONs(v); return s === undefined ? StringC(v) : s; } catch (e) { try { return StringC(v); } catch (e2) { return '[object]'; } }
   };
+  let logFull = false;
   const log = (...args) => {
-    if (logs.length >= MAX_LOGS) return;
+    if (logFull || logs.length >= MAX_LOGS) return;
     let line = '';
     for (let i = 0; i < args.length && line.length <= 2000; i++) line += (i ? ' ' : '') + fmt(args[i]);
     if (line.length > 2000) line = slice(line, 0, 2000) + ' …';
     logChars += line.length;
-    if (logChars > MAX_LOG_CHARS) { logs[logs.length] = '… (log truncated)'; logs.length = MAX_LOGS; return; }
+    if (logChars > MAX_LOG_CHARS) { logs[logs.length] = '… (log truncated)'; logFull = true; return; }
     logs[logs.length] = line;
   };
   const num = (v, label) => {

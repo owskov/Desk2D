@@ -2,6 +2,7 @@ import React, { useMemo, useRef, useState } from 'react';
 import {
   COMMAND_CATALOG,
   builtinMeaningOf,
+  canSaveUserAliases,
   formatPgp,
   listBuiltinAliases,
   parsePgp,
@@ -58,10 +59,13 @@ export const AliasEditor: React.FC<AliasEditorProps> = ({ doc, userAliases, user
     const where = scope === 'user' ? 'all drawings' : 'this drawing';
     const shadow = scope === 'user' && drawingAliases[v.alias] && drawingAliases[v.alias] !== v.target ? drawingAliases[v.alias] : null;
     onLog([`ALIASEDIT: ${v.alias} now runs ${v.target}${v.targetKind === 'lisp' ? ' (LISP command)' : ''} in ${where}.`]);
+    const sessionOnly = scope === 'user' && !canSaveUserAliases();
     setNotice(
       shadow
         ? `Saved for all drawings — but this drawing has its own ${v.alias} → ${shadow}, which still wins here. Remove it below to use ${v.target}.`
-        : `Saved: type ${v.alias} to run ${v.target} (${where}).`,
+        : sessionOnly
+          ? `Type ${v.alias} to run ${v.target} — for this session only: this browser does not allow saving settings (private window or blocked site data). Choose "This drawing only" to keep it in the .f2d file.`
+          : `Saved: type ${v.alias} to run ${v.target} (${where}).`,
     );
     setAlias('');
     setTarget('');

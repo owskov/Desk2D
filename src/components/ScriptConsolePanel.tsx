@@ -43,6 +43,8 @@ export interface ScriptConsolePanelProps {
     opts?: { preFinalized?: boolean; onOutcome?: (applied: boolean, rejected?: boolean, finalDoc?: CadDocument) => void },
   ) => void;
   onLog: (lines: string[]) => void;
+  /** Save unsaved work right away (autosave) before running code that could exhaust memory and crash the tab. */
+  onBeforeJsRun?: () => void;
   onRegisterLispCommands: (cmds: Record<string, string>, nextEnv: Map<string, unknown>) => void;
   onRunHostAction: (action: string, overrideDoc?: CadDocument, keepDirty?: boolean) => void;
   onRunCommand: (cmd: string, fromCli?: boolean) => void;
@@ -371,6 +373,7 @@ export const ScriptConsolePanel: React.FC<ScriptConsolePanelProps> = (props) => 
     jsAbortRef.current = ctrl;
     setJsBusy(true);
     setOutput([{ kind: 'info', text: 'Running…' }]);
+    props.onBeforeJsRun?.();
     void runJsMacro(buf.code, snapDoc, { selectedIds, signal: ctrl.signal })
       .then((res) => {
         if (!mountedRef.current || jobRef.current !== jobId) return;
@@ -614,6 +617,11 @@ export const ScriptConsolePanel: React.FC<ScriptConsolePanelProps> = (props) => 
             </button>
           )}
         </div>
+        {lang === 'js' && !isJsMacroSupported() && (
+          <div className="prop-hint" data-testid="script-js-unsupported">
+            This browser cannot run JavaScript macros (it has no Web Workers). Switch to the LISP or .scr tab — they work here.
+          </div>
+        )}
         {output.length > 0 && (
           <div className="script-output" role="status" aria-live="polite" data-testid="script-output">
             {output.map((o, i) => (

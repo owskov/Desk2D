@@ -164,6 +164,19 @@ export function writeUserAliases(aliases: Record<string, string>, storage: Prefe
   return clean;
 }
 
+/** True when user-wide aliases can really be saved (false in private windows or with blocked site data). */
+export function canSaveUserAliases(storage: PreferenceStorageLike | null = defaultStorage()): boolean {
+  if (!storage) return false;
+  try {
+    const probe = `${USER_ALIASES_STORAGE_KEY}__probe`;
+    storage.setItem(probe, '1');
+    (storage as { removeItem?: (k: string) => void }).removeItem?.(probe);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 /** User-wide aliases first, then aliases stored in the drawing (drawing wins). */
 export function mergeAliases(user: Record<string, string> | undefined, drawing: Record<string, string> | undefined): Record<string, string> | undefined {
   const u = user && Object.keys(user).length ? user : undefined;

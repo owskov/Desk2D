@@ -3,6 +3,7 @@ import { createBlankDocument, type CadDocument } from '@core/index';
 import {
   JS_MACRO_ALLOWED_GLOBALS,
   JS_MACRO_FORBIDDEN_PROBES,
+  JS_MACRO_MAX_MESSAGE_CHARS,
   applyMacroOps,
   normalizeMacroColor,
   buildMacroSnapshot,
@@ -426,5 +427,34 @@ describe('council round 3 — fixes', () => {
     expect(merged.applied).toBe(true);
     expect(merged.doc.layers.filter((l) => l.name.toUpperCase() === 'WALLS').length).toBe(1);
     expect(merged.doc.entities.at(-1)!.layer).toBe('walls');
+  });
+});
+
+describe('council round 3 — fail closed before breakout code', () => {
+  it('code after a wrapper breakout never reaches a capability that survived stripping', async () => {
+    const { doc } = docWithHoles();
+    let touched = false;
+    const run = await runInFakeWorker('});\nconst stolen = secretStore;\n(function () {\n', doc, [], (proto) => {
+      Object.defineProperty(proto, 'secretStore', { get: () => { touched = true; return { token: 'x' }; }, configurable: false });
+    });
+    expect(touched).toBe(false);
+    expect(String(run.messages[0]?.message)).toMatch(/could not isolate.*secretStore/);
+  });
+
+  it('a long log is cut once, without empty padding lines', async () => {
+    const { doc } = docWithHoles();
+    const run = await runInFakeWorker('for (let i = 0; i < 40; i++) cad.log("x".repeat(1900));', doc);
+    const logs = run.messages[0].logs as unknown[];
+    expect(logs.at(-1)).toBe('… (log truncated)');
+    expect(logs.every((l) => typeof l === 'string')).toBe(true);
+    expect(logs.length).toBeLessThan(40);
+  });
+
+  it('the frame forwards exactly the host message size limit', async () => {
+    const FS_ID = 'node:fs';
+    const fs = (await import(/* @vite-ignore */ FS_ID)) as { readFileSync(p: URL): unknown };
+    const src = String(fs.readFileSync(new URL('../../../public/js-macro-frame.js', import.meta.url)));
+    const m = /MAX_CHARS\s*=\s*([\d_]+)/.exec(src);
+    expect(Number(m?.[1].replace(/_/g, ''))).toBe(JS_MACRO_MAX_MESSAGE_CHARS + 1024);
   });
 });

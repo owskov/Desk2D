@@ -163,7 +163,7 @@ export function runJsMacro(code: string, doc: CadDocument, opts: RunJsMacroOptio
         started = true;
         clearTimeout(readyTimer);
         runTimer = setTimeout(
-          () => finish(() => fail(`Macro stopped after ${Math.round(timeoutMs / 1000)} s. Is there an endless loop (while/for without an end)?`)),
+          () => finish(() => fail(`Macro stopped after ${Math.round(timeoutMs / 1000)} s. Is there an endless loop (while/for without an end), or does it build up too much data? Your drawing is unchanged.`)),
           timeoutMs,
         );
         iframe.contentWindow?.postMessage({ type: 'desk2d-macro-run', source, snapshot }, '*');
@@ -181,7 +181,11 @@ export function runJsMacro(code: string, doc: CadDocument, opts: RunJsMacroOptio
         const lineno = typeof d.lineno === 'number' ? d.lineno : 0;
         const rawMsg = typeof d.message === 'string' ? d.message : '';
         if (!lineno && !rawMsg) {
-          finish(() => fail('Could not start the JavaScript sandbox: the browser or this app’s security settings blocked its worker. LISP and .scr scripts still work.'));
+          finish(() =>
+            fail(
+              'The macro’s sandbox stopped without an error message: it may have used too much memory, or the browser / this app’s security settings blocked it. Your drawing is unchanged. LISP and .scr scripts still work.',
+            ),
+          );
           return;
         }
         const line = mapMacroLine(lineno, userLineOffset, code);
