@@ -45,7 +45,8 @@ $ErrorActionPreference = 'Stop'
 $script:LauncherScriptPath = $MyInvocation.MyCommand.Path
 $script:LauncherScriptDir = if ($PSScriptRoot) { $PSScriptRoot } else { Split-Path -Parent $script:LauncherScriptPath }
 $script:UpdateCheckCache = @{ Ok = $false; BodyBytes = $null; CachedAt = [DateTime]::MinValue }
-$script:UpdateCheckAsync = @{ Ps = $null; Handle = $null; StartedAt = [DateTime]::MinValue }
+$script:UpdateCheckAsync = @{ Ps = $null; Handle = $null; SharedReq = $null; StartedAt = [DateTime]::MinValue }
+$script:UpdateCheckRetiring = New-Object System.Collections.ArrayList
 $script:FileAssocHelperAvailable = $false
 $assocScriptCandidate = Join-Path $script:LauncherScriptDir 'Register-FileAssociations.ps1'
 if (Test-Path -LiteralPath $assocScriptCandidate -PathType Leaf) {
@@ -771,33 +772,49 @@ function Handle-SingleHttpClient(
         return
       }
 
-      # 1. Harvest any finished (or timed-out) background manifest fetch without blocking the accept loop
+      # 0. Reap any previously aborted background PowerShell instances once they finish unwinding (never blocks!)
+      if ($script:UpdateCheckRetiring.Count -gt 0) {
+        for ($ri = $script:UpdateCheckRetiring.Count - 1; $ri -ge 0; $ri--) {
+          $ret = $script:UpdateCheckRetiring[$ri]
+          if ($null -eq $ret -or $null -eq $ret.Handle -or $ret.Handle.IsCompleted) {
+            try { if ($ret -and $ret.Ps) { $ret.Ps.Dispose() } } catch {}
+            $script:UpdateCheckRetiring.RemoveAt($ri)
+          }
+        }
+      }
+
+      # 1. Harvest any finished (or timed-out) background manifest fetch without ever blocking the accept loop
       if ($null -ne $script:UpdateCheckAsync.Ps -and $null -ne $script:UpdateCheckAsync.Handle) {
         $jobElapsed = ((Get-Date) - $script:UpdateCheckAsync.StartedAt).TotalSeconds
-        if ($script:UpdateCheckAsync.Handle.IsCompleted -or $jobElapsed -ge 6.5) {
+        if ($script:UpdateCheckAsync.Handle.IsCompleted) {
           try {
-            if ($script:UpdateCheckAsync.Handle.IsCompleted) {
-              $res = $script:UpdateCheckAsync.Ps.EndInvoke($script:UpdateCheckAsync.Handle)
-              $firstRes = if ($res -and $res.Count -gt 0) { $res[0] } else { $null }
-              if ($firstRes -and $firstRes.Ok -and $firstRes.JsonText) {
-                $script:UpdateCheckCache = @{
-                  Ok        = $true
-                  BodyBytes = [System.Text.Encoding]::UTF8.GetBytes([string]$firstRes.JsonText)
-                  CachedAt  = Get-Date
-                }
-              } else {
-                $script:UpdateCheckCache = @{ Ok = $false; BodyBytes = $null; CachedAt = Get-Date }
+            $res = $script:UpdateCheckAsync.Ps.EndInvoke($script:UpdateCheckAsync.Handle)
+            $firstRes = if ($res -and $res.Count -gt 0) { $res[0] } else { $null }
+            if ($firstRes -and $firstRes.Ok -and $firstRes.JsonText) {
+              $script:UpdateCheckCache = @{
+                Ok        = $true
+                BodyBytes = [System.Text.Encoding]::UTF8.GetBytes([string]$firstRes.JsonText)
+                CachedAt  = Get-Date
               }
             } else {
-              try { $script:UpdateCheckAsync.Ps.Stop() } catch {}
               $script:UpdateCheckCache = @{ Ok = $false; BodyBytes = $null; CachedAt = Get-Date }
             }
           } catch {
             $script:UpdateCheckCache = @{ Ok = $false; BodyBytes = $null; CachedAt = Get-Date }
           } finally {
             try { $script:UpdateCheckAsync.Ps.Dispose() } catch {}
-            $script:UpdateCheckAsync = @{ Ps = $null; Handle = $null; StartedAt = [DateTime]::MinValue }
+            $script:UpdateCheckAsync = @{ Ps = $null; Handle = $null; SharedReq = $null; StartedAt = [DateTime]::MinValue }
           }
+        } elseif ($jobElapsed -ge 6.5) {
+          # Abort the underlying HTTP request and initiate async BeginStop — NEVER call synchronous Stop()/Dispose() here!
+          try {
+            $reqObj = if ($script:UpdateCheckAsync.SharedReq) { $script:UpdateCheckAsync.SharedReq['Req'] } else { $null }
+            if ($null -ne $reqObj) { $reqObj.Abort() }
+          } catch {}
+          try { [void]$script:UpdateCheckAsync.Ps.BeginStop($null, $null) } catch {}
+          [void]$script:UpdateCheckRetiring.Add(@{ Ps = $script:UpdateCheckAsync.Ps; Handle = $script:UpdateCheckAsync.Handle })
+          $script:UpdateCheckCache = @{ Ok = $false; BodyBytes = $null; CachedAt = Get-Date }
+          $script:UpdateCheckAsync = @{ Ps = $null; Handle = $null; SharedReq = $null; StartedAt = [DateTime]::MinValue }
         }
       }
 
@@ -815,8 +832,11 @@ function Handle-SingleHttpClient(
 
       # 3. Start an async background fetch if none is active, then return 202 Pending without stalling the server
       if ($null -eq $script:UpdateCheckAsync.Ps) {
+        $sharedReq = [hashtable]::Synchronized(@{ Req = $null })
         $bgPs = [powershell]::Create()
         [void]$bgPs.AddScript({
+          param($SharedReqSlot)
+          $abortTimer = $null
           try {
             $proto = [System.Net.ServicePointManager]::SecurityProtocol
             [System.Net.ServicePointManager]::SecurityProtocol = $proto -bor [System.Net.SecurityProtocolType]::Tls12
@@ -830,6 +850,13 @@ function Handle-SingleHttpClient(
             $webReq.CookieContainer = $null
             $webReq.Accept = 'application/json'
             $webReq.UserAgent = 'Desk2D-Portable-Updater'
+            $SharedReqSlot['Req'] = $webReq
+            # Enforce hard 5s total wall-clock deadline even across slow-drip body reads by aborting the HttpWebRequest.
+            $abortCb = [System.Threading.TimerCallback]{
+              param($stateReq)
+              try { if ($null -ne $stateReq) { $stateReq.Abort() } } catch {}
+            }
+            $abortTimer = New-Object System.Threading.Timer($abortCb, $webReq, $deadlineMs, [System.Threading.Timeout]::Infinite)
             $webResp = $webReq.GetResponse()
             try {
               if ([int]$webResp.StatusCode -ne 200) {
@@ -863,11 +890,15 @@ function Handle-SingleHttpClient(
             }
           } catch {
             return @{ Ok = $false; JsonText = '' }
+          } finally {
+            if ($abortTimer) { try { $abortTimer.Dispose() } catch {} }
+            $SharedReqSlot['Req'] = $null
           }
-        })
+        }).AddArgument($sharedReq)
         $script:UpdateCheckAsync = @{
           Ps        = $bgPs
           Handle    = $bgPs.BeginInvoke()
+          SharedReq = $sharedReq
           StartedAt = Get-Date
         }
       }

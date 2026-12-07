@@ -7,6 +7,7 @@ use std::io::Read;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
+#[cfg(desktop)]
 use std::time::Duration;
 use tauri::{AppHandle, Manager, State};
 #[cfg(desktop)]
@@ -52,6 +53,29 @@ pub struct FileAssociationStatus {
 
 struct PendingFilesState(Mutex<Vec<PathBuf>>);
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RunningInstanceProbe {
+    pub total_count: u32,
+    pub same_session_count: u32,
+    pub other_session_count: u32,
+    pub probe_failed: bool,
+}
+
+impl RunningInstanceProbe {
+    fn blocks_in_app_install(&self) -> Option<&'static str> {
+        if self.probe_failed {
+            Some("INSTANCE_PROBE_FAILED")
+        } else if self.other_session_count > 0 {
+            Some("OTHER_SESSIONS_RUNNING")
+        } else if self.total_count > 1 || self.same_session_count > 1 {
+            Some("OTHER_INSTANCES_RUNNING")
+        } else {
+            None
+        }
+    }
+}
+
 #[derive(Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct DesktopUpdaterCapabilities {
@@ -62,6 +86,9 @@ pub struct DesktopUpdaterCapabilities {
     pub bundle_kind: String,
     pub current_version: String,
     pub running_instance_count: u32,
+    pub same_session_instance_count: u32,
+    pub other_session_instance_count: u32,
+    pub instance_probe_failed: bool,
     pub other_instances_running: bool,
 }
 
@@ -71,6 +98,9 @@ pub struct DesktopUpdateCheckResult {
     pub available: bool,
     pub current_version: String,
     pub running_instance_count: u32,
+    pub same_session_instance_count: u32,
+    pub other_session_instance_count: u32,
+    pub instance_probe_failed: bool,
     pub other_instances_running: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub version: Option<String>,
@@ -144,7 +174,7 @@ struct DesktopUpdaterState {
 }
 
 #[cfg(windows)]
-fn count_running_desk2d_instances() -> u32 {
+fn probe_running_desk2d_instances() -> RunningInstanceProbe {
     const TH32CS_SNAPPROCESS: u32 = 0x0000_0002;
     const INVALID_HANDLE_VALUE: isize = -1;
     const MAX_PATH_LEN: usize = 260;
@@ -165,6 +195,8 @@ fn count_running_desk2d_instances() -> u32 {
 
     #[link(name = "kernel32")]
     extern "system" {
+        fn GetCurrentProcessId() -> u32;
+        fn ProcessIdToSessionId(dwProcessId: u32, pSessionId: *mut u32) -> i32;
         fn CreateToolhelp32Snapshot(dwFlags: u32, th32ProcessID: u32) -> isize;
         fn Process32FirstW(hSnapshot: isize, lppe: *mut ProcessEntry32W) -> i32;
         fn Process32NextW(hSnapshot: isize, lppe: *mut ProcessEntry32W) -> i32;
@@ -177,14 +209,26 @@ fn count_running_desk2d_instances() -> u32 {
         .unwrap_or_else(|| "desk2d.exe".to_string());
 
     unsafe {
+        let self_pid = GetCurrentProcessId();
+        let mut self_session: u32 = 0;
+        let has_self_session = ProcessIdToSessionId(self_pid, &mut self_session) != 0;
+
         let snap = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
         if snap == INVALID_HANDLE_VALUE || snap == 0 {
-            return 1;
+            return RunningInstanceProbe {
+                total_count: 0,
+                same_session_count: 0,
+                other_session_count: 0,
+                probe_failed: true,
+            };
         }
         let mut entry: ProcessEntry32W = std::mem::zeroed();
         entry.dw_size = std::mem::size_of::<ProcessEntry32W>() as u32;
-        let mut count: u32 = 0;
-        if Process32FirstW(snap, &mut entry) != 0 {
+        let mut total_count: u32 = 0;
+        let mut same_session_count: u32 = 0;
+        let mut other_session_count: u32 = 0;
+        let first_ok = Process32FirstW(snap, &mut entry) != 0;
+        if first_ok {
             loop {
                 let nul_pos = entry
                     .sz_exe_file
@@ -194,7 +238,22 @@ fn count_running_desk2d_instances() -> u32 {
                 let name = String::from_utf16_lossy(&entry.sz_exe_file[..nul_pos])
                     .to_ascii_lowercase();
                 if name == current_exe_name || name == "desk2d.exe" {
-                    count = count.saturating_add(1);
+                    total_count = total_count.saturating_add(1);
+                    if entry.th32_process_id == self_pid {
+                        same_session_count = same_session_count.saturating_add(1);
+                    } else if has_self_session {
+                        let mut proc_session: u32 = 0;
+                        if ProcessIdToSessionId(entry.th32_process_id, &mut proc_session) != 0
+                            && proc_session == self_session
+                        {
+                            same_session_count = same_session_count.saturating_add(1);
+                        } else {
+                            // Different RDS session or access-denied session query -> fail closed as other session.
+                            other_session_count = other_session_count.saturating_add(1);
+                        }
+                    } else {
+                        other_session_count = other_session_count.saturating_add(1);
+                    }
                 }
                 if Process32NextW(snap, &mut entry) == 0 {
                     break;
@@ -202,13 +261,31 @@ fn count_running_desk2d_instances() -> u32 {
             }
         }
         CloseHandle(snap);
-        count.max(1)
+        if !first_ok || total_count == 0 {
+            return RunningInstanceProbe {
+                total_count: 0,
+                same_session_count: 0,
+                other_session_count: 0,
+                probe_failed: true,
+            };
+        }
+        RunningInstanceProbe {
+            total_count,
+            same_session_count,
+            other_session_count,
+            probe_failed: false,
+        }
     }
 }
 
 #[cfg(not(windows))]
-fn count_running_desk2d_instances() -> u32 {
-    1
+fn probe_running_desk2d_instances() -> RunningInstanceProbe {
+    RunningInstanceProbe {
+        total_count: 1,
+        same_session_count: 1,
+        other_session_count: 0,
+        probe_failed: false,
+    }
 }
 
 fn detect_desktop_bundle_kind() -> (&'static str, bool) {
@@ -324,7 +401,7 @@ fn is_valid_updater_plugin_config(cfg: &serde_json::Value) -> bool {
 impl DesktopUpdaterState {
     fn new(configured: bool, current_version: String) -> Self {
         let (bundle_kind, bundle_supports_in_app) = detect_desktop_bundle_kind();
-        let running_instance_count = count_running_desk2d_instances();
+        let probe = probe_running_desk2d_instances();
         Self {
             capabilities: DesktopUpdaterCapabilities {
                 configured,
@@ -333,8 +410,11 @@ impl DesktopUpdaterState {
                 arch: std::env::consts::ARCH.to_string(),
                 bundle_kind: bundle_kind.to_string(),
                 current_version,
-                running_instance_count,
-                other_instances_running: running_instance_count > 1,
+                running_instance_count: probe.total_count,
+                same_session_instance_count: probe.same_session_count,
+                other_session_instance_count: probe.other_session_count,
+                instance_probe_failed: probe.probe_failed,
+                other_instances_running: probe.blocks_in_app_install().is_some(),
             },
             op_in_flight: AtomicBool::new(false),
             progress: Arc::new(Mutex::new(DesktopUpdateProgress::default())),
@@ -1107,15 +1187,18 @@ fn open_external_url(url: String) -> bool {
 #[tauri::command]
 fn get_updater_capabilities(state: State<'_, DesktopUpdaterState>) -> DesktopUpdaterCapabilities {
     let mut caps = state.capabilities.clone();
-    let count = count_running_desk2d_instances();
-    caps.running_instance_count = count;
-    caps.other_instances_running = count > 1;
+    let probe = probe_running_desk2d_instances();
+    caps.running_instance_count = probe.total_count;
+    caps.same_session_instance_count = probe.same_session_count;
+    caps.other_session_instance_count = probe.other_session_count;
+    caps.instance_probe_failed = probe.probe_failed;
+    caps.other_instances_running = probe.blocks_in_app_install().is_some();
     caps
 }
 
 #[tauri::command]
-fn get_running_instance_count() -> u32 {
-    count_running_desk2d_instances()
+fn get_running_instance_count() -> RunningInstanceProbe {
+    probe_running_desk2d_instances()
 }
 
 #[tauri::command]
@@ -1132,13 +1215,16 @@ async fn check_desktop_update(
     app: AppHandle,
     state: State<'_, DesktopUpdaterState>,
 ) -> Result<DesktopUpdateCheckResult, String> {
-    let count = count_running_desk2d_instances();
+    let probe = probe_running_desk2d_instances();
     if !state.capabilities.configured || !state.capabilities.in_app_supported {
         return Ok(DesktopUpdateCheckResult {
             available: false,
             current_version: state.capabilities.current_version.clone(),
-            running_instance_count: count,
-            other_instances_running: count > 1,
+            running_instance_count: probe.total_count,
+            same_session_instance_count: probe.same_session_count,
+            other_session_instance_count: probe.other_session_count,
+            instance_probe_failed: probe.probe_failed,
+            other_instances_running: probe.blocks_in_app_install().is_some(),
             version: None,
             date: None,
             body: None,
@@ -1150,7 +1236,9 @@ async fn check_desktop_update(
     #[cfg(desktop)]
     {
         let updater = app
-            .updater()
+            .updater_builder()
+            .timeout(Duration::from_secs(120))
+            .build()
             .map_err(|e| format!("Updater is not initialized: {e}"))?;
         let found = updater
             .check()
@@ -1179,8 +1267,11 @@ async fn check_desktop_update(
             return Ok(DesktopUpdateCheckResult {
                 available: true,
                 current_version,
-                running_instance_count: count,
-                other_instances_running: count > 1,
+                running_instance_count: probe.total_count,
+                same_session_instance_count: probe.same_session_count,
+                other_session_instance_count: probe.other_session_count,
+                instance_probe_failed: probe.probe_failed,
+                other_instances_running: probe.blocks_in_app_install().is_some(),
                 version: Some(version),
                 date,
                 body,
@@ -1193,8 +1284,11 @@ async fn check_desktop_update(
         return Ok(DesktopUpdateCheckResult {
             available: false,
             current_version: state.capabilities.current_version.clone(),
-            running_instance_count: count,
-            other_instances_running: count > 1,
+            running_instance_count: probe.total_count,
+            same_session_instance_count: probe.same_session_count,
+            other_session_instance_count: probe.other_session_count,
+            instance_probe_failed: probe.probe_failed,
+            other_instances_running: probe.blocks_in_app_install().is_some(),
             version: None,
             date: None,
             body: None,
@@ -1207,8 +1301,11 @@ async fn check_desktop_update(
         Ok(DesktopUpdateCheckResult {
             available: false,
             current_version: state.capabilities.current_version.clone(),
-            running_instance_count: count,
-            other_instances_running: count > 1,
+            running_instance_count: probe.total_count,
+            same_session_instance_count: probe.same_session_count,
+            other_session_instance_count: probe.other_session_count,
+            instance_probe_failed: probe.probe_failed,
+            other_instances_running: probe.blocks_in_app_install().is_some(),
             version: None,
             date: None,
             body: None,
@@ -1242,12 +1339,13 @@ async fn download_desktop_update(
             let expected_clean = expected.trim().trim_start_matches(['v', 'V']);
             let actual_clean = update.version.trim().trim_start_matches(['v', 'V']);
             if !expected_clean.is_empty() && expected_clean != actual_clean {
+                let err_msg = format!(
+                    "Pending update version mismatch (expected {expected_clean}, found {actual_clean}). Please check for updates again."
+                );
                 if let Ok(mut guard) = state.pending_update.lock() {
                     *guard = Some(update);
                 }
-                return Err(format!(
-                    "Pending update version mismatch (expected {expected_clean}, found {actual_clean}). Please check for updates again."
-                ));
+                return Err(err_msg);
             }
         }
 
@@ -1339,14 +1437,13 @@ async fn install_desktop_update(
     app: AppHandle,
     state: State<'_, DesktopUpdaterState>,
     expected_version: Option<String>,
-    allow_multiple_instances: Option<bool>,
 ) -> Result<(), String> {
     if !state.capabilities.configured || !state.capabilities.in_app_supported {
         return Err("In-app updater is not enabled for this build.".to_string());
     }
 
-    if !allow_multiple_instances.unwrap_or(false) && count_running_desk2d_instances() > 1 {
-        return Err("OTHER_INSTANCES_RUNNING".to_string());
+    if let Some(block_code) = probe_running_desk2d_instances().blocks_in_app_install() {
+        return Err(block_code.to_string());
     }
 
     let _op = UpdaterOpGuard::try_acquire(&state.op_in_flight)?;
@@ -1364,12 +1461,13 @@ async fn install_desktop_update(
             let expected_clean = expected.trim().trim_start_matches(['v', 'V']);
             let actual_clean = update.version.trim().trim_start_matches(['v', 'V']);
             if !expected_clean.is_empty() && expected_clean != actual_clean {
+                let err_msg = format!(
+                    "Pending update version mismatch (expected {expected_clean}, found {actual_clean}). Please check for updates again."
+                );
                 if let Ok(mut guard) = state.pending_update.lock() {
                     *guard = Some(update);
                 }
-                return Err(format!(
-                    "Pending update version mismatch (expected {expected_clean}, found {actual_clean}). Please check for updates again."
-                ));
+                return Err(err_msg);
             }
         }
 
@@ -1437,6 +1535,18 @@ async fn install_desktop_update(
             }
         };
 
+        // Re-check running Desk2D instances RIGHT BEFORE update.install() (fail-closed if another
+        // Desk2D window or RDS session opened during download or if the process snapshot fails).
+        if let Some(block_code) = probe_running_desk2d_instances().blocks_in_app_install() {
+            if let Ok(mut bytes_guard) = state.downloaded_bytes.lock() {
+                *bytes_guard = Some((version, bytes));
+            }
+            if let Ok(mut guard) = state.pending_update.lock() {
+                *guard = Some(update);
+            }
+            return Err(block_code.to_string());
+        }
+
         if let Ok(mut p) = state.progress.lock() {
             p.phase = "installing".to_string();
             p.version = Some(version.clone());
@@ -1464,7 +1574,7 @@ async fn install_desktop_update(
 
     #[cfg(not(desktop))]
     {
-        let _ = (app, expected_version, allow_multiple_instances);
+        let _ = (app, expected_version);
         Err("In-app updater is only available on desktop.".to_string())
     }
 }
@@ -1491,11 +1601,7 @@ pub fn run() {
 
             #[cfg(desktop)]
             if updater_configured {
-                let plugin_res = app.handle().plugin(
-                    tauri_plugin_updater::Builder::new()
-                        .timeout(Duration::from_secs(20))
-                        .build(),
-                );
+                let plugin_res = app.handle().plugin(tauri_plugin_updater::Builder::new().build());
                 if let Err(err) = plugin_res {
                     eprintln!("[desk2d] updater plugin init failed, falling back to download mode: {err}");
                     updater_configured = false;
@@ -1638,5 +1744,40 @@ mod tests {
         let _ = std::fs::remove_file(&good);
         let _ = std::fs::remove_file(&bad);
         let _ = std::fs::remove_dir(&dir);
+    }
+
+    #[test]
+    fn running_instance_probe_fails_closed_for_multi_window_rds_and_probe_error() {
+        let solo = RunningInstanceProbe {
+            total_count: 1,
+            same_session_count: 1,
+            other_session_count: 0,
+            probe_failed: false,
+        };
+        assert_eq!(solo.blocks_in_app_install(), None);
+
+        let same_session_two = RunningInstanceProbe {
+            total_count: 2,
+            same_session_count: 2,
+            other_session_count: 0,
+            probe_failed: false,
+        };
+        assert_eq!(same_session_two.blocks_in_app_install(), Some("OTHER_INSTANCES_RUNNING"));
+
+        let rds_other_session = RunningInstanceProbe {
+            total_count: 2,
+            same_session_count: 1,
+            other_session_count: 1,
+            probe_failed: false,
+        };
+        assert_eq!(rds_other_session.blocks_in_app_install(), Some("OTHER_SESSIONS_RUNNING"));
+
+        let failed = RunningInstanceProbe {
+            total_count: 0,
+            same_session_count: 0,
+            other_session_count: 0,
+            probe_failed: true,
+        };
+        assert_eq!(failed.blocks_in_app_install(), Some("INSTANCE_PROBE_FAILED"));
     }
 }

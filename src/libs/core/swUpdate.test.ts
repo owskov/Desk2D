@@ -128,8 +128,12 @@ describe('swUpdate coordinator', () => {
     dismissSwUpdateBanner();
     expect(getSwUpdateState()).toEqual({ updateAvailable: true, dismissed: true });
 
-    // User clicks "Reload now" -> sends DESK2D_SKIP_WAITING and reloads on controllerchange
-    applyPendingSwUpdate();
+    // Unconfirmed reload while dirty is blocked (CAD Save Gate fail-closed)
+    expect(applyPendingSwUpdate()).toBe(false);
+    expect(env.waitingWorker.postMessage).not.toHaveBeenCalled();
+
+    // User explicitly confirms reload -> sends DESK2D_SKIP_WAITING and reloads on controllerchange
+    expect(applyPendingSwUpdate({ allowDiscardUnsaved: true })).toBe(true);
     expect(env.waitingWorker.postMessage).toHaveBeenCalledWith(SW_SKIP_WAITING_MESSAGE);
     env.containerTarget.dispatch('controllerchange');
     expect(onReload).toHaveBeenCalledTimes(1);

@@ -2806,7 +2806,7 @@ export const App: React.FC = () => {
   );
 
   const handleSaveAll = useCallback(
-    (options?: { onlyDirty?: boolean }): boolean => {
+    (options?: { onlyDirty?: boolean; preserveRecovery?: boolean }): boolean => {
       const currentTabs = tabsRef.current;
       const sources = currentTabs.map((t) => ({
         tabId: t.tabId,
@@ -2822,31 +2822,40 @@ export const App: React.FC = () => {
         appendLogs(['SAVEALL: No open drawings to save.']);
         return false;
       }
+      const keepDirty = Boolean(options?.preserveRecovery);
       try {
         if (artifacts.length === 1) {
           const single = artifacts[0];
           downloadBlob(new Blob([single.bytes as unknown as BlobPart], { type: single.mimeType }), single.fileName);
-          const nextTabs = currentTabs.map((t, i) =>
-            i === single.tabIndex ? { ...t, dirty: false, sourceFileName: single.fileName } : t,
-          );
-          setTabs(nextTabs);
-          reconcileInstanceAutosaveForTabs(nextTabs);
+          if (!keepDirty) {
+            const nextTabs = currentTabs.map((t, i) =>
+              i === single.tabIndex ? { ...t, dirty: false, sourceFileName: single.fileName } : t,
+            );
+            setTabs(nextTabs);
+            reconcileInstanceAutosaveForTabs(nextTabs);
+          }
           appendLogs([
-            `SAVEALL: Saved "${single.fileName}" (${single.bytes.length} bytes).`,
+            keepDirty
+              ? `SAVEALL (Backup): Downloaded "${single.fileName}" (${single.bytes.length} bytes). Recovery state preserved until update confirmation.`
+              : `SAVEALL: Saved "${single.fileName}" (${single.bytes.length} bytes).`,
             ...(single.notices.length > 0 ? [`SAVEALL notice: ${single.notices.join('; ')}.`] : []),
           ]);
         } else {
           const zip = buildSaveAllZip(artifacts);
           downloadBlob(new Blob([zip.bytes as unknown as BlobPart], { type: zip.mimeType }), zip.fileName);
-          const savedMap = new Map(artifacts.map((a) => [a.tabIndex, a.fileName]));
-          const nextTabs = currentTabs.map((t, i) =>
-            savedMap.has(i) ? { ...t, dirty: false, sourceFileName: savedMap.get(i) } : t,
-          );
-          setTabs(nextTabs);
-          reconcileInstanceAutosaveForTabs(nextTabs);
+          if (!keepDirty) {
+            const savedMap = new Map(artifacts.map((a) => [a.tabIndex, a.fileName]));
+            const nextTabs = currentTabs.map((t, i) =>
+              savedMap.has(i) ? { ...t, dirty: false, sourceFileName: savedMap.get(i) } : t,
+            );
+            setTabs(nextTabs);
+            reconcileInstanceAutosaveForTabs(nextTabs);
+          }
           const beditOpenCount = currentTabs.filter((t) => Boolean(t.beditSession)).length;
           appendLogs([
-            `SAVEALL: Saved ${zip.count} drawing(s) into "${zip.fileName}" (${zip.bytes.length} bytes).`,
+            keepDirty
+              ? `SAVEALL (Backup): Downloaded ${zip.count} drawing(s) into "${zip.fileName}" (${zip.bytes.length} bytes). Recovery state preserved until update confirmation.`
+              : `SAVEALL: Saved ${zip.count} drawing(s) into "${zip.fileName}" (${zip.bytes.length} bytes).`,
             ...(beditOpenCount > 0
               ? [`SAVEALL note: ${beditOpenCount} tab(s) have active Block Editor sessions (use BSAVE to commit block edits).`]
               : []),
@@ -6841,7 +6850,7 @@ export const App: React.FC = () => {
           void checkForAppUpdates({ manual: true });
         }}
         onSaveAllDrawings={() => {
-          handleSaveAll();
+          handleSaveAll({ onlyDirty: true, preserveRecovery: true });
         }}
         uiLang={uiLang}
         fileAssocStatus={fileAssocStatus}

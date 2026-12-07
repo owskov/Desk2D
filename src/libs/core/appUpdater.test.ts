@@ -12,6 +12,7 @@ import {
   notifyLoopbackLauncherAvailable,
   parseSemver,
   parseVersionManifest,
+  refreshAppUpdateSafetyStatus,
   selectManifestDownload,
   setAppUpdateMode,
   setAppUpdateSafetyContext,
@@ -277,7 +278,6 @@ describe('appUpdater coordinator across Web, Tauri & Portable runtimes', () => {
     expect(res).toEqual({ ok: true, action: 'installed' });
     expect(invoke).toHaveBeenCalledWith('install_desktop_update', {
       expectedVersion: '1.0.0-beta.6',
-      allowMultipleInstances: false,
     });
   });
 
@@ -329,7 +329,6 @@ describe('appUpdater coordinator across Web, Tauri & Portable runtimes', () => {
     await vi.waitFor(() => {
       expect(invoke).toHaveBeenCalledWith('install_desktop_update', {
         expectedVersion: '1.0.0-beta.6',
-        allowMultipleInstances: false,
       });
     });
   });
@@ -498,13 +497,19 @@ describe('appUpdater coordinator across Web, Tauri & Portable runtimes', () => {
     expect(flushCompleted).toBe(true);
     expect(invoke).toHaveBeenCalledWith('install_desktop_update', {
       expectedVersion: '1.0.0-beta.6',
-      allowMultipleInstances: false,
     });
   });
 
-  it('blocks auto-install and manual install when another Desk2D instance is running unless explicitly confirmed', async () => {
+  it('hard-blocks native install for extra windows, RDS sessions, and failed probes, and unlocks cleanly on refresh', async () => {
     const store = makeMemoryStorage();
     writeAppUpdateMode('auto', store);
+
+    let currentProbe = {
+      totalCount: 2,
+      sameSessionCount: 1,
+      otherSessionCount: 1,
+      probeFailed: false,
+    };
 
     const invoke = vi.fn(async (cmd: string) => {
       if (cmd === 'get_updater_capabilities') {
@@ -515,17 +520,23 @@ describe('appUpdater coordinator across Web, Tauri & Portable runtimes', () => {
           arch: 'x86_64',
           bundleKind: 'nsis',
           currentVersion: '1.0.0-beta.5',
-          runningInstanceCount: 2,
+          runningInstanceCount: currentProbe.totalCount,
+          sameSessionInstanceCount: currentProbe.sameSessionCount,
+          otherSessionInstanceCount: currentProbe.otherSessionCount,
+          instanceProbeFailed: currentProbe.probeFailed,
           otherInstancesRunning: true,
         };
       }
-      if (cmd === 'get_running_instance_count') return 2;
+      if (cmd === 'get_running_instance_count') return currentProbe;
       if (cmd === 'check_desktop_update') {
         return {
           available: true,
           currentVersion: '1.0.0-beta.5',
           version: '1.0.0-beta.6',
-          runningInstanceCount: 2,
+          runningInstanceCount: currentProbe.totalCount,
+          sameSessionInstanceCount: currentProbe.sameSessionCount,
+          otherSessionInstanceCount: currentProbe.otherSessionCount,
+          instanceProbeFailed: currentProbe.probeFailed,
           otherInstancesRunning: true,
         };
       }
@@ -550,21 +561,29 @@ describe('appUpdater coordinator across Web, Tauri & Portable runtimes', () => {
     await vi.waitFor(() => {
       expect(getAppUpdateState().status).toBe('ready-to-restart');
     });
-    expect(getAppUpdateState().autoUpdateDeferredReason).toBe('other-instances');
-    expect(getAppUpdateState().runningInstanceCount).toBe(2);
+    expect(getAppUpdateState().autoUpdateDeferredReason).toBe('other-sessions');
+    expect(getAppUpdateState().otherSessionInstanceCount).toBe(1);
     expect(invoke).not.toHaveBeenCalledWith('install_desktop_update', expect.anything());
 
-    // Manual apply without allowMultipleInstances is blocked
-    const blocked = await applyAppUpdate();
-    expect(blocked).toEqual({ ok: false, action: 'blocked-multi-instance' });
+    // Hard-blocked while another RDS session is running
+    expect(await applyAppUpdate()).toEqual({ ok: false, action: 'blocked-multi-instance' });
+
+    // Failed process snapshot MUST also fail closed
+    currentProbe = { totalCount: 0, sameSessionCount: 0, otherSessionCount: 0, probeFailed: true };
+    expect(await applyAppUpdate()).toEqual({ ok: false, action: 'blocked-multi-instance' });
+    expect(getAppUpdateState().autoUpdateDeferredReason).toBe('instance-probe-failed');
     expect(invoke).not.toHaveBeenCalledWith('install_desktop_update', expect.anything());
 
-    // Explicit multi-instance confirmation proceeds
-    const ok = await applyAppUpdate({ allowMultipleInstances: true });
+    // Once other sessions/windows close, refreshAppUpdateSafetyStatus() (and manual check) unlocks ready-to-restart immediately!
+    currentProbe = { totalCount: 1, sameSessionCount: 1, otherSessionCount: 0, probeFailed: false };
+    await refreshAppUpdateSafetyStatus();
+    expect(getAppUpdateState().otherInstancesRunning).toBe(false);
+    expect(getAppUpdateState().status).toBe('ready-to-restart');
+
+    const ok = await applyAppUpdate();
     expect(ok).toEqual({ ok: true, action: 'installed' });
     expect(invoke).toHaveBeenCalledWith('install_desktop_update', {
       expectedVersion: '1.0.0-beta.6',
-      allowMultipleInstances: true,
     });
   });
 
@@ -700,6 +719,7 @@ describe('appUpdater coordinator across Web, Tauri & Portable runtimes', () => {
     expect(getSwUpdateState().updateAvailable).toBe(true);
 
     // User saves and clicks Reload later -> reloads directly without getting stuck waiting for SKIP_WAITING!
+    setSwUpdateSafetyContext({ hasUnsavedWork: false, hasUserDrawingOpen: false });
     expect(applyPendingSwUpdate({ allowReloadWithoutWaiting: false })).toBe(true);
     expect(onReload).toHaveBeenCalledTimes(1);
 
@@ -733,24 +753,27 @@ describe('appUpdater coordinator across Web, Tauri & Portable runtimes', () => {
     expect(swRes.installing).toBe(false);
   });
 
-  it('recovers from web installing state if beforeunload cancels the page reload', async () => {
+  it('recovers from web installing state if beforeunload cancels the page reload AND succeeds on 2nd click', async () => {
     vi.useFakeTimers();
     try {
       const swListeners = new Map<string, Array<() => void>>();
-      const waitingWorker = {
-        state: 'installed',
-        postMessage: vi.fn(() => {
-          // Simulate browser activating worker and firing controllerchange
-          for (const cb of swListeners.get('controllerchange') ?? []) cb();
-        }),
-        addEventListener: vi.fn(),
-      };
       const reg = {
-        waiting: waitingWorker as unknown as ServiceWorker,
+        waiting: null as unknown as ServiceWorker | null,
         installing: null,
         update: vi.fn().mockResolvedValue(undefined),
         addEventListener: vi.fn(),
       };
+      const waitingWorker = {
+        state: 'installed',
+        postMessage: vi.fn(() => {
+          // Simulate browser activating worker (reg.waiting becomes null) and firing controllerchange
+          waitingWorker.state = 'activated';
+          reg.waiting = null;
+          for (const cb of swListeners.get('controllerchange') ?? []) cb();
+        }),
+        addEventListener: vi.fn(),
+      };
+      reg.waiting = waitingWorker as unknown as ServiceWorker;
       const sw = {
         controller: { state: 'activated' },
         register: vi.fn().mockResolvedValue(reg),
@@ -778,16 +801,185 @@ describe('appUpdater coordinator across Web, Tauri & Portable runtimes', () => {
       setAppUpdateMode('notify');
       syncSwUpdateToAppUpdater({ updateAvailable: true, dismissed: false });
 
-      const res = await applyAppUpdate();
-      expect(res).toEqual({ ok: true, action: 'reloaded' });
+      const res1 = await applyAppUpdate();
+      expect(res1).toEqual({ ok: true, action: 'reloaded' });
       expect(onReload).toHaveBeenCalledTimes(1);
       expect(getAppUpdateState().status).toBe('installing');
 
       // After recovery window passes with page still alive, status MUST recover back to ready-to-restart
       await vi.advanceTimersByTimeAsync(2600);
       expect(getAppUpdateState().status).toBe('ready-to-restart');
+
+      // Second click MUST trigger reload directly (even though reg.waiting is null & worker is already activated!)
+      const res2 = await applyAppUpdate();
+      expect(res2).toEqual({ ok: true, action: 'reloaded' });
+      expect(onReload).toHaveBeenCalledTimes(2);
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  it('aborts native manual/auto install and PWA reload if drawing becomes dirty or mode flips to Off during flush or handoff', async () => {
+    // 1) Native manual install: drawing becomes dirty DURING async onBeforeInstallFlush -> MUST abort!
+    const store = makeMemoryStorage();
+    writeAppUpdateMode('notify', store);
+    const invoke = vi.fn(async (cmd: string) => {
+      if (cmd === 'get_updater_capabilities') {
+        return {
+          configured: true,
+          inAppSupported: true,
+          platform: 'windows',
+          arch: 'x86_64',
+          bundleKind: 'nsis',
+          currentVersion: '1.0.0-beta.5',
+          runningInstanceCount: 1,
+          sameSessionInstanceCount: 1,
+          otherSessionInstanceCount: 0,
+          instanceProbeFailed: false,
+          otherInstancesRunning: false,
+        };
+      }
+      if (cmd === 'get_running_instance_count') {
+        return { totalCount: 1, sameSessionCount: 1, otherSessionCount: 0, probeFailed: false };
+      }
+      if (cmd === 'check_desktop_update') {
+        return { available: true, currentVersion: '1.0.0-beta.5', version: '1.0.0-beta.6' };
+      }
+      if (cmd === 'download_desktop_update') return { ok: true, version: '1.0.0-beta.6', bytes: 512 };
+      if (cmd === 'install_desktop_update') return null;
+      return null;
+    });
+    const fetchMock = vi.fn().mockResolvedValue(makeJsonResponse(SAMPLE_MANIFEST));
+
+    initAppUpdater({
+      currentVersion: '1.0.0-beta.5',
+      runtime: 'tauri',
+      platform: 'windows',
+      storage: store,
+      fetchFn: fetchMock as unknown as typeof fetch,
+      tauriInvoke: invoke,
+      startupDelayMs: Infinity,
+      onBeforeInstallFlush: async () => {
+        await Promise.resolve();
+        // User edits drawing while autosave flush is awaiting!
+        setAppUpdateSafetyContext({ hasUnsavedWork: true, hasUserDrawingOpen: true });
+      },
+    });
+    setAppUpdateSafetyContext({ hasUnsavedWork: false, hasUserDrawingOpen: false });
+    await checkForAppUpdates({ manual: true });
+    const manualRes = await applyAppUpdate();
+    expect(manualRes).toEqual({ ok: false, action: 'blocked-unsaved' });
+    expect(invoke).not.toHaveBeenCalledWith('install_desktop_update', expect.anything());
+    expect(getAppUpdateState().status).toBe('ready-to-restart');
+
+    // 2) Native auto-install: user switches mode to 'off' during onBeforeInstallFlush -> MUST abort!
+    _resetAppUpdaterForTest();
+    invoke.mockClear();
+    const store2 = makeMemoryStorage();
+    writeAppUpdateMode('auto', store2);
+    initAppUpdater({
+      currentVersion: '1.0.0-beta.5',
+      runtime: 'tauri',
+      platform: 'windows',
+      storage: store2,
+      fetchFn: fetchMock as unknown as typeof fetch,
+      tauriInvoke: invoke,
+      startupDelayMs: Infinity,
+      onBeforeInstallFlush: async () => {
+        await Promise.resolve();
+        setAppUpdateMode('off');
+      },
+    });
+    setAppUpdateSafetyContext({ hasUnsavedWork: false, hasUserDrawingOpen: false });
+    await checkForAppUpdates({ manual: false });
+    await vi.waitFor(() => {
+      expect(getAppUpdateState().status).toBe('ready-to-restart');
+    });
+    expect(invoke).not.toHaveBeenCalledWith('install_desktop_update', expect.anything());
+    expect(getAppUpdateState().autoUpdateDeferredReason).toBe('mode-changed');
+
+    // 3) PWA user-requested reload: drawing becomes dirty between SKIP_WAITING and controllerchange -> MUST NOT reload!
+    _resetAppUpdaterForTest();
+    _resetSwUpdateForTest();
+    const swListeners = new Map<string, Array<() => void>>();
+    const waitingWorker = { state: 'installed', postMessage: vi.fn(), addEventListener: vi.fn() };
+    const reg = {
+      waiting: waitingWorker as unknown as ServiceWorker | null,
+      installing: null,
+      update: vi.fn().mockResolvedValue(undefined),
+      addEventListener: vi.fn(),
+    };
+    const sw = {
+      controller: { state: 'activated' },
+      register: vi.fn().mockResolvedValue(reg),
+      addEventListener: vi.fn((evt: string, cb: () => void) => {
+        const list = swListeners.get(evt) ?? [];
+        list.push(cb);
+        swListeners.set(evt, list);
+      }),
+    };
+    const onReload = vi.fn();
+    setSwUpdateMode('notify');
+    initServiceWorkerUpdates({ swContainer: sw as unknown as ServiceWorkerContainer, onReload });
+    await Promise.resolve();
+    await Promise.resolve();
+
+    initAppUpdater({
+      currentVersion: '1.0.0-beta.5',
+      runtime: 'web',
+      storage: makeMemoryStorage(),
+      startupDelayMs: Infinity,
+    });
+    setAppUpdateMode('notify');
+    setAppUpdateSafetyContext({ hasUnsavedWork: false, hasUserDrawingOpen: false });
+    syncSwUpdateToAppUpdater({ updateAvailable: true, dismissed: false });
+
+    const pwaRes = await applyAppUpdate();
+    expect(pwaRes).toEqual({ ok: true, action: 'reloaded' });
+    expect(waitingWorker.postMessage).toHaveBeenCalledWith(SW_SKIP_WAITING_MESSAGE);
+
+    // Drawing becomes dirty BEFORE controllerchange arrives (no discard consent was given!)
+    setAppUpdateSafetyContext({ hasUnsavedWork: true, hasUserDrawingOpen: true });
+    reg.waiting = null;
+    for (const cb of swListeners.get('controllerchange') ?? []) cb();
+    expect(onReload).not.toHaveBeenCalled();
+    expect(getAppUpdateState().status).toBe('ready-to-restart');
+    expect(getAppUpdateState().autoUpdateDeferredReason).toBe('unsaved-work');
+  });
+
+  it('hydrates Web PWA release notes even when SW waiting arrives first, and syncs SW upgrades on Portable ZIP loopback', async () => {
+    // 1) Web PWA: SW waiting arrives BEFORE /version.json -> checkForAppUpdates still hydrates notes & version!
+    const fetchMock = vi.fn().mockResolvedValue(makeJsonResponse(SAMPLE_MANIFEST));
+    initAppUpdater({
+      currentVersion: '1.0.0-beta.5',
+      runtime: 'web',
+      storage: makeMemoryStorage(),
+      fetchFn: fetchMock as unknown as typeof fetch,
+      startupDelayMs: Infinity,
+    });
+    setAppUpdateMode('notify');
+    syncSwUpdateToAppUpdater({ updateAvailable: true, dismissed: false });
+    expect(getAppUpdateState().status).toBe('ready-to-restart');
+    expect(getAppUpdateState().releaseNotes).toBeNull();
+
+    await checkForAppUpdates({ manual: false });
+    expect(getAppUpdateState().status).toBe('ready-to-restart');
+    expect(getAppUpdateState().availableVersion).toBe('1.0.0-beta.6');
+    expect(getAppUpdateState().releaseNotes?.headlineEn).toContain('In-app updater');
+
+    // 2) Portable ZIP (desktop-loopback): unzipping a newer build triggers waiting SW -> MUST surface ready-to-restart!
+    _resetAppUpdaterForTest();
+    initAppUpdater({
+      currentVersion: '1.0.0-beta.5',
+      runtime: 'desktop-loopback',
+      platform: 'windows',
+      storage: makeMemoryStorage(),
+      fetchFn: fetchMock as unknown as typeof fetch,
+      startupDelayMs: Infinity,
+    });
+    setAppUpdateMode('notify');
+    syncSwUpdateToAppUpdater({ updateAvailable: true, dismissed: false });
+    expect(getAppUpdateState().status).toBe('ready-to-restart');
+    expect(getAppUpdateState().updateSource).toBe('sw');
   });
 });

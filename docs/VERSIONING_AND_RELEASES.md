@@ -73,7 +73,7 @@ Desk2D's Tauri 2 desktop app supports Ed25519-verified in-app updates on **Windo
 To activate signed in-app updates on GitHub Releases:
 1. Generate an Ed25519 Tauri signing keypair locally (never commit the private key):
    ```bash
-   npx --yes @tauri-apps/cli@2.5.0 signer generate -w ~/.tauri/desk2d-updater.key
+   npx --yes @tauri-apps/cli@2.13.0 signer generate -w ~/.tauri/desk2d-updater.key
    ```
 2. Add the **private key** content as GitHub Actions Repository Secrets (used ONLY in the isolated signing step of `publish-release`, never exposed to `cargo build`):
    - `TAURI_SIGNING_PRIVATE_KEY` (contents of `desk2d-updater.key`)

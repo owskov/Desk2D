@@ -55,6 +55,8 @@ export type AppUpdateErrorCode =
   | 'busy'
   | 'unsaved-work'
   | 'other-instances'
+  | 'other-sessions'
+  | 'instance-probe-failed'
   | 'sw-not-ready'
   | 'generic'
   | null;
@@ -62,6 +64,8 @@ export type AppUpdateDeferredReason =
   | 'unsaved-work'
   | 'drawing-open'
   | 'other-instances'
+  | 'other-sessions'
+  | 'instance-probe-failed'
   | 'mode-changed'
   | null;
 
@@ -113,6 +117,13 @@ export interface AppUpdateReleaseNotes {
   rawBody?: string;
 }
 
+export interface RunningInstanceProbe {
+  totalCount: number;
+  sameSessionCount: number;
+  otherSessionCount: number;
+  probeFailed: boolean;
+}
+
 export interface TauriUpdaterCapabilities {
   configured: boolean;
   inAppSupported: boolean;
@@ -121,6 +132,9 @@ export interface TauriUpdaterCapabilities {
   bundleKind: string;
   currentVersion: string;
   runningInstanceCount: number;
+  sameSessionInstanceCount: number;
+  otherSessionInstanceCount: number;
+  instanceProbeFailed: boolean;
   otherInstancesRunning: boolean;
 }
 
@@ -128,6 +142,9 @@ export interface TauriUpdateCheckResult {
   available: boolean;
   currentVersion: string;
   runningInstanceCount: number;
+  sameSessionInstanceCount: number;
+  otherSessionInstanceCount: number;
+  instanceProbeFailed: boolean;
   otherInstancesRunning: boolean;
   version?: string;
   date?: string;
@@ -154,6 +171,9 @@ export interface AppUpdateState {
   bundleKind: string;
   platform: DesktopPlatform;
   runningInstanceCount: number;
+  sameSessionInstanceCount: number;
+  otherSessionInstanceCount: number;
+  instanceProbeFailed: boolean;
   otherInstancesRunning: boolean;
   downloadProgress: number | null;
   downloadedBytes: number;
@@ -169,7 +189,6 @@ export interface AppUpdateState {
 
 export interface ApplyAppUpdateOptions {
   allowDiscardUnsaved?: boolean;
-  allowMultipleInstances?: boolean;
 }
 
 export interface ApplyAppUpdateResult {
@@ -498,13 +517,36 @@ export async function openAllowedUpdateUrl(url: string, win?: Window | null): Pr
 // Tauri IPC Normalizers
 // ---------------------------------------------------------------------------
 
+function normalizeInstanceProbeFields(obj: Record<string, unknown>): RunningInstanceProbe {
+  const probeFailed = Boolean(obj.instanceProbeFailed ?? obj.probeFailed);
+  const rawTotal = obj.runningInstanceCount ?? obj.totalCount;
+  const totalCount =
+    typeof rawTotal === 'number' && Number.isFinite(rawTotal) && rawTotal >= 0
+      ? Math.floor(rawTotal)
+      : probeFailed
+        ? 0
+        : 1;
+  const rawSame = obj.sameSessionInstanceCount ?? obj.sameSessionCount;
+  const sameSessionCount =
+    typeof rawSame === 'number' && Number.isFinite(rawSame) && rawSame >= 0
+      ? Math.floor(rawSame)
+      : totalCount;
+  const rawOther = obj.otherSessionInstanceCount ?? obj.otherSessionCount;
+  const otherSessionCount =
+    typeof rawOther === 'number' && Number.isFinite(rawOther) && rawOther >= 0
+      ? Math.floor(rawOther)
+      : 0;
+  return { totalCount, sameSessionCount, otherSessionCount, probeFailed };
+}
+
+function isInstanceProbeBlocking(probe: RunningInstanceProbe): boolean {
+  return probe.probeFailed || probe.otherSessionCount > 0 || probe.sameSessionCount > 1 || probe.totalCount > 1;
+}
+
 function normalizeCapabilities(raw: unknown, fallbackVersion: string): TauriUpdaterCapabilities | null {
   if (!raw || typeof raw !== 'object') return null;
   const obj = raw as Record<string, unknown>;
-  const count =
-    typeof obj.runningInstanceCount === 'number' && Number.isFinite(obj.runningInstanceCount) && obj.runningInstanceCount >= 1
-      ? Math.floor(obj.runningInstanceCount)
-      : 1;
+  const probe = normalizeInstanceProbeFields(obj);
   return {
     configured: Boolean(obj.configured),
     inAppSupported: Boolean(obj.inAppSupported),
@@ -515,8 +557,11 @@ function normalizeCapabilities(raw: unknown, fallbackVersion: string): TauriUpda
       typeof obj.currentVersion === 'string' && obj.currentVersion.trim()
         ? stripLeadingV(obj.currentVersion)
         : stripLeadingV(fallbackVersion),
-    runningInstanceCount: count,
-    otherInstancesRunning: Boolean(obj.otherInstancesRunning) || count > 1,
+    runningInstanceCount: probe.totalCount,
+    sameSessionInstanceCount: probe.sameSessionCount,
+    otherSessionInstanceCount: probe.otherSessionCount,
+    instanceProbeFailed: probe.probeFailed,
+    otherInstancesRunning: Boolean(obj.otherInstancesRunning) || isInstanceProbeBlocking(probe),
   };
 }
 
@@ -525,18 +570,18 @@ function normalizeCheckResult(raw: unknown, fallbackVersion: string): TauriUpdat
   const obj = raw as Record<string, unknown>;
   const available = Boolean(obj.available);
   const version = typeof obj.version === 'string' && obj.version.trim() ? stripLeadingV(obj.version) : undefined;
-  const count =
-    typeof obj.runningInstanceCount === 'number' && Number.isFinite(obj.runningInstanceCount) && obj.runningInstanceCount >= 1
-      ? Math.floor(obj.runningInstanceCount)
-      : 1;
+  const probe = normalizeInstanceProbeFields(obj);
   return {
     available: available && Boolean(version),
     currentVersion:
       typeof obj.currentVersion === 'string' && obj.currentVersion.trim()
         ? stripLeadingV(obj.currentVersion)
         : stripLeadingV(fallbackVersion),
-    runningInstanceCount: count,
-    otherInstancesRunning: Boolean(obj.otherInstancesRunning) || count > 1,
+    runningInstanceCount: probe.totalCount,
+    sameSessionInstanceCount: probe.sameSessionCount,
+    otherSessionInstanceCount: probe.otherSessionCount,
+    instanceProbeFailed: probe.probeFailed,
+    otherInstancesRunning: Boolean(obj.otherInstancesRunning) || isInstanceProbeBlocking(probe),
     ...(version ? { version } : {}),
     ...(typeof obj.date === 'string' && obj.date.trim() ? { date: obj.date.trim() } : {}),
     ...(typeof obj.body === 'string' && obj.body.trim() ? { body: obj.body.trim() } : {}),
@@ -581,7 +626,7 @@ export interface InitAppUpdaterOptions {
   onBeforeInstallFlush?: () => void | Promise<void>;
 }
 
-const FLUSH_BEFORE_INSTALL_TIMEOUT_MS = 1_500;
+const FLUSH_BEFORE_INSTALL_TIMEOUT_MS = 5_000;
 const listeners = new Set<UpdateListener>();
 
 let initialized = false;
@@ -631,6 +676,9 @@ function createInitialState(
     bundleKind: runtime === 'web' ? 'web' : runtime === 'desktop-loopback' ? 'portable' : 'unknown',
     platform,
     runningInstanceCount: 1,
+    sameSessionInstanceCount: 1,
+    otherSessionInstanceCount: 0,
+    instanceProbeFailed: false,
     otherInstancesRunning: false,
     downloadProgress: null,
     downloadedBytes: 0,
@@ -772,26 +820,81 @@ function shouldSuppressForSkipped(version: string | null, manual: boolean): bool
   return Boolean(state.skippedVersion && compareSemver(version, state.skippedVersion) === 0);
 }
 
-function computeDeferredReason(otherInstances: boolean, mode: AppUpdateMode): AppUpdateDeferredReason {
+function currentInstanceProbeFromState(): RunningInstanceProbe {
+  return {
+    totalCount: state.runningInstanceCount,
+    sameSessionCount: state.sameSessionInstanceCount,
+    otherSessionCount: state.otherSessionInstanceCount,
+    probeFailed: state.instanceProbeFailed,
+  };
+}
+
+function computeInstanceDeferredReason(probe: RunningInstanceProbe): AppUpdateDeferredReason {
+  if (probe.probeFailed) return 'instance-probe-failed';
+  if (probe.otherSessionCount > 0) return 'other-sessions';
+  if (probe.sameSessionCount > 1 || probe.totalCount > 1) return 'other-instances';
+  return null;
+}
+
+function computeDeferredReason(probe: RunningInstanceProbe, mode: AppUpdateMode): AppUpdateDeferredReason {
   if (hasUnsavedWork) return 'unsaved-work';
-  if (otherInstances) return 'other-instances';
+  const instReason = computeInstanceDeferredReason(probe);
+  if (instReason) return instReason;
   if (hasUserDrawingOpen) return 'drawing-open';
   if (mode !== 'auto') return 'mode-changed';
   return null;
 }
 
-async function refreshRunningInstanceCount(invoke: TauriInvokeFn): Promise<number> {
+function instanceProbePatch(probe: RunningInstanceProbe): Partial<AppUpdateState> {
+  return {
+    runningInstanceCount: probe.totalCount,
+    sameSessionInstanceCount: probe.sameSessionCount,
+    otherSessionInstanceCount: probe.otherSessionCount,
+    instanceProbeFailed: probe.probeFailed,
+    otherInstancesRunning: isInstanceProbeBlocking(probe),
+  };
+}
+
+async function refreshRunningInstanceProbe(invoke: TauriInvokeFn): Promise<RunningInstanceProbe> {
   try {
     const raw = await invoke('get_running_instance_count');
-    if (typeof raw === 'number' && Number.isFinite(raw) && raw >= 1) {
+    if (typeof raw === 'number' && Number.isFinite(raw) && raw >= 0) {
       const count = Math.floor(raw);
-      patchState({ runningInstanceCount: count, otherInstancesRunning: count > 1 });
-      return count;
+      const probe: RunningInstanceProbe = {
+        totalCount: count,
+        sameSessionCount: count,
+        otherSessionCount: 0,
+        probeFailed: count === 0,
+      };
+      patchState(instanceProbePatch(probe));
+      return probe;
+    }
+    if (raw && typeof raw === 'object') {
+      const probe = normalizeInstanceProbeFields(raw as Record<string, unknown>);
+      patchState(instanceProbePatch(probe));
+      return probe;
     }
   } catch {
-    // Keep existing count if command is unavailable
+    // Keep existing probe if command is unavailable on older host
   }
-  return state.runningInstanceCount;
+  return currentInstanceProbeFromState();
+}
+
+/**
+ * Lightweight safety refresh (called when UpdateDialog opens or window regains focus)
+ * so closing another Desk2D window immediately unlocks a staged update without re-checking the network.
+ */
+export async function refreshAppUpdateSafetyStatus(): Promise<AppUpdateState> {
+  const invoke = getActiveTauriInvoke();
+  if (state.runtime === 'tauri' && invoke) {
+    const probe = await refreshRunningInstanceProbe(invoke);
+    if (state.status === 'ready-to-restart') {
+      patchState({
+        autoUpdateDeferredReason: computeDeferredReason(probe, state.mode),
+      });
+    }
+  }
+  return getAppUpdateState();
 }
 
 async function runNativeAutoDownloadAndMaybeInstall(version: string): Promise<void> {
@@ -829,27 +932,30 @@ async function runNativeAutoDownloadAndMaybeInstall(version: string): Promise<vo
     await invoke('download_desktop_update', { expectedVersion: version });
     clearInterval(pollId);
 
-    const instanceCount = await refreshRunningInstanceCount(invoke);
-    const otherInstances = instanceCount > 1;
-    const deferred = computeDeferredReason(otherInstances, state.mode);
+    const probe = await refreshRunningInstanceProbe(invoke);
+    let deferred = computeDeferredReason(probe, state.mode);
 
     // Safety invariant: ONLY auto-install when mode is STILL 'auto', workspace is completely clean & empty,
-    // AND no other Desk2D windows are running!
+    // AND no other Desk2D windows or RDS sessions are running!
     if (deferred === null && state.mode === 'auto') {
       await runBeforeInstallFlush();
-      patchState({
-        status: 'installing',
-        downloadProgress: 100,
-        autoUpdateDeferredReason: null,
-        error: null,
-        errorPhase: null,
-        errorCode: null,
-      });
-      await invoke('install_desktop_update', {
-        expectedVersion: version,
-        allowMultipleInstances: false,
-      });
-      return;
+      // Re-check CAD safety & update mode AFTER async flush completes (user may have edited or switched to Off!).
+      const postFlushProbe = await refreshRunningInstanceProbe(invoke);
+      deferred = computeDeferredReason(postFlushProbe, state.mode);
+      if (deferred === null && state.mode === 'auto') {
+        patchState({
+          status: 'installing',
+          downloadProgress: 100,
+          autoUpdateDeferredReason: null,
+          error: null,
+          errorPhase: null,
+          errorCode: null,
+        });
+        await invoke('install_desktop_update', {
+          expectedVersion: version,
+        });
+        return;
+      }
     }
 
     patchState({
@@ -865,13 +971,24 @@ async function runNativeAutoDownloadAndMaybeInstall(version: string): Promise<vo
     // Reset guard so manual retry or subsequent auto attempt is never permanently blocked.
     autoDownloadTriggeredVersion = null;
     const rawMsg = err instanceof Error ? err.message : String(err ?? '');
-    if (rawMsg.includes('OTHER_INSTANCES_RUNNING')) {
+    if (
+      rawMsg.includes('OTHER_INSTANCES_RUNNING') ||
+      rawMsg.includes('OTHER_SESSIONS_RUNNING') ||
+      rawMsg.includes('INSTANCE_PROBE_FAILED')
+    ) {
+      const reason: AppUpdateDeferredReason = rawMsg.includes('INSTANCE_PROBE_FAILED')
+        ? 'instance-probe-failed'
+        : rawMsg.includes('OTHER_SESSIONS_RUNNING')
+          ? 'other-sessions'
+          : 'other-instances';
       patchState({
         status: 'ready-to-restart',
         otherInstancesRunning: true,
-        runningInstanceCount: Math.max(2, state.runningInstanceCount),
+        instanceProbeFailed: reason === 'instance-probe-failed',
+        otherSessionInstanceCount: reason === 'other-sessions' ? Math.max(1, state.otherSessionInstanceCount) : state.otherSessionInstanceCount,
+        runningInstanceCount: reason === 'instance-probe-failed' ? 0 : Math.max(2, state.runningInstanceCount),
         downloadProgress: 100,
-        autoUpdateDeferredReason: 'other-instances',
+        autoUpdateDeferredReason: reason,
         error: null,
         errorPhase: null,
         errorCode: null,
@@ -912,7 +1029,7 @@ export function setAppUpdateSafetyContext(ctx: {
   setSwUpdateSafetyContext({ hasUnsavedWork, hasUserDrawingOpen });
 
   if (state.status === 'ready-to-restart') {
-    const nextReason = computeDeferredReason(state.otherInstancesRunning, state.mode);
+    const nextReason = computeDeferredReason(currentInstanceProbeFromState(), state.mode);
     if (nextReason !== state.autoUpdateDeferredReason) {
       patchState({ autoUpdateDeferredReason: nextReason });
     }
@@ -921,7 +1038,8 @@ export function setAppUpdateSafetyContext(ctx: {
 
 export function syncSwUpdateToAppUpdater(swState: SwUpdateState): void {
   swUpdateWaiting = Boolean(swState.updateAvailable);
-  if (state.runtime !== 'web') return;
+  // Allow both online Web PWA and Portable ZIP loopback (whose fixed localhost port caches an SW across upgrades!).
+  if (state.runtime !== 'web' && state.runtime !== 'desktop-loopback') return;
   if (!swUpdateWaiting) return;
   // Honor Off mode for unsolicited background SW notifications (manual checks still update state).
   if (state.mode === 'off' && state.status === 'idle') return;
@@ -932,7 +1050,10 @@ export function syncSwUpdateToAppUpdater(swState: SwUpdateState): void {
   patchState({
     status: 'ready-to-restart',
     updateSource: 'sw',
-    autoUpdateDeferredReason: computeDeferredReason(false, state.mode),
+    autoUpdateDeferredReason: computeDeferredReason(
+      { totalCount: 1, sameSessionCount: 1, otherSessionCount: 0, probeFailed: false },
+      state.mode,
+    ),
     error: null,
     errorPhase: null,
     errorCode: null,
@@ -962,7 +1083,7 @@ export function setAppUpdateMode(mode: AppUpdateMode): AppUpdateMode {
   setSwUpdateMode(normalized);
   const nextDeferred =
     state.status === 'ready-to-restart'
-      ? computeDeferredReason(state.otherInstancesRunning, normalized)
+      ? computeDeferredReason(currentInstanceProbeFromState(), normalized)
       : state.autoUpdateDeferredReason;
   patchState({ mode: normalized, autoUpdateDeferredReason: nextDeferred });
   if (
@@ -1002,16 +1123,50 @@ async function performCheckForAppUpdates(manual: boolean): Promise<AppUpdateStat
     return getAppUpdateState();
   }
 
-  // Never clobber an active download, installation, or already-staged ready-to-restart update!
-  if (state.status === 'downloading' || state.status === 'installing' || state.status === 'ready-to-restart') {
+  // Never clobber an active download or installation!
+  if (state.status === 'downloading' || state.status === 'installing') {
+    return getAppUpdateState();
+  }
+
+  const now = Date.now();
+  const invoke = getActiveTauriInvoke();
+
+  // Keep already-staged 'ready-to-restart' intact, while STILL refreshing stale multi-instance counts (Tauri)
+  // and populating missing release notes / version metadata (Web PWA & Portable ZIP SW upgrade)!
+  if (state.status === 'ready-to-restart') {
+    if (state.runtime === 'tauri' && invoke) {
+      const probe = await refreshRunningInstanceProbe(invoke);
+      patchState({
+        lastCheckedAt: now,
+        autoUpdateDeferredReason: computeDeferredReason(probe, state.mode),
+      });
+      return getAppUpdateState();
+    }
+    if (
+      (state.runtime === 'web' || (state.runtime === 'desktop-loopback' && loopbackLauncherReady)) &&
+      (manual || !state.releaseNotes || !state.availableVersion)
+    ) {
+      const manifestUrl = state.runtime === 'desktop-loopback' ? '/__check-update' : '/version.json';
+      const manifest = await fetchManifestFromUrl(manifestUrl, {
+        loopbackProxy: state.runtime === 'desktop-loopback',
+      });
+      if (manifest) {
+        patchState({
+          availableVersion: state.availableVersion || manifest.version,
+          releaseNotes: buildReleaseNotesFromManifest(
+            manifest,
+            state.platform,
+            state.runtime === 'desktop-loopback' ? 'portable' : 'web',
+          ),
+          lastCheckedAt: now,
+        });
+      }
+    }
     return getAppUpdateState();
   }
 
   const prevStatus = state.status;
   patchState({ status: 'checking', error: null, errorPhase: null, errorCode: null });
-
-  const now = Date.now();
-  const invoke = getActiveTauriInvoke();
 
   // 1) Native Tauri Desktop path
   if (state.runtime === 'tauri' && invoke) {
@@ -1023,6 +1178,9 @@ async function performCheckForAppUpdates(manual: boolean): Promise<AppUpdateStat
       bundleKind: state.bundleKind,
       currentVersion: state.currentVersion,
       runningInstanceCount: state.runningInstanceCount,
+      sameSessionInstanceCount: state.sameSessionInstanceCount,
+      otherSessionInstanceCount: state.otherSessionInstanceCount,
+      instanceProbeFailed: state.instanceProbeFailed,
       otherInstancesRunning: state.otherInstancesRunning,
     };
     try {
@@ -1037,6 +1195,9 @@ async function performCheckForAppUpdates(manual: boolean): Promise<AppUpdateStat
           bundleKind: parsedCaps.bundleKind,
           currentVersion: parsedCaps.currentVersion,
           runningInstanceCount: parsedCaps.runningInstanceCount,
+          sameSessionInstanceCount: parsedCaps.sameSessionInstanceCount,
+          otherSessionInstanceCount: parsedCaps.otherSessionInstanceCount,
+          instanceProbeFailed: parsedCaps.instanceProbeFailed,
           otherInstancesRunning: parsedCaps.otherInstancesRunning,
         });
       }
@@ -1053,15 +1214,19 @@ async function performCheckForAppUpdates(manual: boolean): Promise<AppUpdateStat
         const result = normalizeCheckResult(rawCheck, caps.currentVersion);
         const manifest = await manifestPromise;
 
-        const instanceCount = result?.runningInstanceCount ?? caps.runningInstanceCount;
-        const otherInstances = result?.otherInstancesRunning ?? caps.otherInstancesRunning;
+        const instancePatch: Partial<AppUpdateState> = {
+          runningInstanceCount: result?.runningInstanceCount ?? caps.runningInstanceCount,
+          sameSessionInstanceCount: result?.sameSessionInstanceCount ?? caps.sameSessionInstanceCount,
+          otherSessionInstanceCount: result?.otherSessionInstanceCount ?? caps.otherSessionInstanceCount,
+          instanceProbeFailed: result?.instanceProbeFailed ?? caps.instanceProbeFailed,
+          otherInstancesRunning: result?.otherInstancesRunning ?? caps.otherInstancesRunning,
+        };
 
         if (result?.available && result.version && isNewerVersion(result.version, caps.currentVersion)) {
           if (shouldSuppressForSkipped(result.version, manual)) {
             patchState({
               status: 'up-to-date',
-              runningInstanceCount: instanceCount,
-              otherInstancesRunning: otherInstances,
+              ...instancePatch,
               lastCheckedAt: now,
               error: null,
               errorPhase: null,
@@ -1078,8 +1243,7 @@ async function performCheckForAppUpdates(manual: boolean): Promise<AppUpdateStat
             status: 'available',
             availableVersion: result.version,
             updateSource: 'tauri-native',
-            runningInstanceCount: instanceCount,
-            otherInstancesRunning: otherInstances,
+            ...instancePatch,
             releaseNotes: notes,
             lastCheckedAt: now,
             error: null,
@@ -1102,8 +1266,7 @@ async function performCheckForAppUpdates(manual: boolean): Promise<AppUpdateStat
             status: 'available',
             availableVersion: manifest.version,
             updateSource: 'manifest-download',
-            runningInstanceCount: instanceCount,
-            otherInstancesRunning: otherInstances,
+            ...instancePatch,
             releaseNotes: buildReleaseNotesFromManifest(manifest, caps.platform, caps.bundleKind),
             lastCheckedAt: now,
             error: null,
@@ -1117,8 +1280,7 @@ async function performCheckForAppUpdates(manual: boolean): Promise<AppUpdateStat
           status: 'up-to-date',
           availableVersion: null,
           updateSource: 'none',
-          runningInstanceCount: instanceCount,
-          otherInstancesRunning: otherInstances,
+          ...instancePatch,
           releaseNotes: manifest ? buildReleaseNotesFromManifest(manifest, caps.platform, caps.bundleKind) : null,
           lastCheckedAt: now,
           error: null,
@@ -1265,7 +1427,10 @@ async function performCheckForAppUpdates(manual: boolean): Promise<AppUpdateStat
         updateSource: 'sw',
         releaseNotes: manifest ? buildReleaseNotesFromManifest(manifest, state.platform, 'web') : state.releaseNotes,
         lastCheckedAt: now,
-        autoUpdateDeferredReason: computeDeferredReason(false, state.mode),
+        autoUpdateDeferredReason: computeDeferredReason(
+          { totalCount: 1, sameSessionCount: 1, otherSessionCount: 0, probeFailed: false },
+          state.mode,
+        ),
         error: null,
         errorPhase: null,
         errorCode: null,
@@ -1370,7 +1535,6 @@ export async function applyAppUpdate(options?: ApplyAppUpdateOptions): Promise<A
     return { ok: false, action: 'noop', error: 'Update already in progress.' };
   }
   const allowDiscard = Boolean(options?.allowDiscardUnsaved);
-  const allowMulti = Boolean(options?.allowMultipleInstances);
 
   const requiresRestartOrReload =
     state.runtime === 'web' || state.updateSource === 'sw' || state.updateSource === 'tauri-native';
@@ -1388,7 +1552,7 @@ export async function applyAppUpdate(options?: ApplyAppUpdateOptions): Promise<A
 
   applyInFlight = true;
   try {
-    // 1) Web PWA reload
+    // 1) Web PWA or Portable ZIP Service Worker reload
     if (state.runtime === 'web' || state.updateSource === 'sw') {
       // Ensure a waiting SW is genuinely ready before reloading so we don't reload into the stale cache-first shell!
       if (!hasWaitingSwWorker()) {
@@ -1404,7 +1568,7 @@ export async function applyAppUpdate(options?: ApplyAppUpdateOptions): Promise<A
         }
       }
 
-      // Re-check CAD Save Gate right at handoff (user may have edited during SW check!)
+      // Re-check CAD Save Gate after SW check
       if (hasUnsavedWork && !allowDiscard) {
         patchState({
           status: 'ready-to-restart',
@@ -1418,18 +1582,47 @@ export async function applyAppUpdate(options?: ApplyAppUpdateOptions): Promise<A
 
       await runBeforeInstallFlush();
 
+      // CRITICAL: Re-check CAD Save Gate AFTER async autosave flush completes (last line before handoff!)
+      if (hasUnsavedWork && !allowDiscard) {
+        patchState({
+          status: 'ready-to-restart',
+          autoUpdateDeferredReason: 'unsaved-work',
+          error: null,
+          errorPhase: null,
+          errorCode: 'unsaved-work',
+        });
+        return { ok: false, action: 'blocked-unsaved' };
+      }
+
       setSwReloadAbortedHandler(() => {
         if (state.status === 'installing') {
           patchState({
             status: 'ready-to-restart',
-            autoUpdateDeferredReason: computeDeferredReason(false, state.mode),
+            autoUpdateDeferredReason: computeDeferredReason(
+              { totalCount: 1, sameSessionCount: 1, otherSessionCount: 0, probeFailed: false },
+              state.mode,
+            ),
+            ...(hasUnsavedWork ? { errorCode: 'unsaved-work' as AppUpdateErrorCode } : {}),
           });
         }
       });
 
       patchState({ status: 'installing', error: null, errorPhase: null, errorCode: null });
-      const applied = applyPendingSwUpdate({ allowReloadWithoutWaiting: false });
+      const applied = applyPendingSwUpdate({
+        allowReloadWithoutWaiting: false,
+        allowDiscardUnsaved: allowDiscard,
+      });
       if (!applied) {
+        if (hasUnsavedWork && !allowDiscard) {
+          patchState({
+            status: 'ready-to-restart',
+            autoUpdateDeferredReason: 'unsaved-work',
+            error: null,
+            errorPhase: null,
+            errorCode: 'unsaved-work',
+          });
+          return { ok: false, action: 'blocked-unsaved' };
+        }
         patchState({
           status: 'available',
           error: 'New browser version is not yet ready to activate.',
@@ -1477,7 +1670,7 @@ export async function applyAppUpdate(options?: ApplyAppUpdateOptions): Promise<A
           pollId = null;
         }
 
-        // CRITICAL: Re-check CAD Save Gate RIGHT BEFORE native install handoff (user may have edited during download!)
+        // CRITICAL: Re-check CAD Save Gate after download completes!
         if (hasUnsavedWork && !allowDiscard) {
           patchState({
             status: 'ready-to-restart',
@@ -1490,25 +1683,51 @@ export async function applyAppUpdate(options?: ApplyAppUpdateOptions): Promise<A
           return { ok: false, action: 'blocked-unsaved' };
         }
 
-        // CRITICAL: Re-check multi-instance count right before install (NSIS passive install closes all desk2d.exe!)
-        if (!allowMulti) {
-          const count = await refreshRunningInstanceCount(invoke);
-          if (count > 1) {
-            patchState({
-              status: 'ready-to-restart',
-              downloadProgress: 100,
-              runningInstanceCount: count,
-              otherInstancesRunning: true,
-              autoUpdateDeferredReason: 'other-instances',
-              error: null,
-              errorPhase: null,
-              errorCode: 'other-instances',
-            });
-            return { ok: false, action: 'blocked-multi-instance' };
-          }
+        // CRITICAL: Hard-block if ANY other Desk2D window/RDS session is open or process probe fails!
+        const preFlushProbe = await refreshRunningInstanceProbe(invoke);
+        const preFlushInstBlock = computeInstanceDeferredReason(preFlushProbe);
+        if (preFlushInstBlock) {
+          patchState({
+            status: 'ready-to-restart',
+            downloadProgress: 100,
+            ...instanceProbePatch(preFlushProbe),
+            autoUpdateDeferredReason: preFlushInstBlock,
+            error: null,
+            errorPhase: null,
+            errorCode: preFlushInstBlock as AppUpdateErrorCode,
+          });
+          return { ok: false, action: 'blocked-multi-instance' };
         }
 
         await runBeforeInstallFlush();
+
+        // CRITICAL: Re-check CAD Save Gate AND running instances AFTER async autosave flush completes!
+        if (hasUnsavedWork && !allowDiscard) {
+          patchState({
+            status: 'ready-to-restart',
+            downloadProgress: 100,
+            autoUpdateDeferredReason: 'unsaved-work',
+            error: null,
+            errorPhase: null,
+            errorCode: 'unsaved-work',
+          });
+          return { ok: false, action: 'blocked-unsaved' };
+        }
+
+        const postFlushProbe = await refreshRunningInstanceProbe(invoke);
+        const postFlushInstBlock = computeInstanceDeferredReason(postFlushProbe);
+        if (postFlushInstBlock) {
+          patchState({
+            status: 'ready-to-restart',
+            downloadProgress: 100,
+            ...instanceProbePatch(postFlushProbe),
+            autoUpdateDeferredReason: postFlushInstBlock,
+            error: null,
+            errorPhase: null,
+            errorCode: postFlushInstBlock as AppUpdateErrorCode,
+          });
+          return { ok: false, action: 'blocked-multi-instance' };
+        }
 
         patchState({
           status: 'installing',
@@ -1519,22 +1738,32 @@ export async function applyAppUpdate(options?: ApplyAppUpdateOptions): Promise<A
         });
         await invoke('install_desktop_update', {
           expectedVersion: targetVersion,
-          allowMultipleInstances: allowMulti,
         });
         return { ok: true, action: 'installed' };
       } catch (err) {
         if (pollId) clearInterval(pollId);
         const msg = err instanceof Error ? err.message : String(err ?? 'Update installation failed.');
-        if (msg.includes('OTHER_INSTANCES_RUNNING')) {
+        if (
+          msg.includes('OTHER_INSTANCES_RUNNING') ||
+          msg.includes('OTHER_SESSIONS_RUNNING') ||
+          msg.includes('INSTANCE_PROBE_FAILED')
+        ) {
+          const reason: AppUpdateDeferredReason = msg.includes('INSTANCE_PROBE_FAILED')
+            ? 'instance-probe-failed'
+            : msg.includes('OTHER_SESSIONS_RUNNING')
+              ? 'other-sessions'
+              : 'other-instances';
           patchState({
             status: 'ready-to-restart',
             downloadProgress: 100,
             otherInstancesRunning: true,
-            runningInstanceCount: Math.max(2, state.runningInstanceCount),
-            autoUpdateDeferredReason: 'other-instances',
+            instanceProbeFailed: reason === 'instance-probe-failed',
+            otherSessionInstanceCount: reason === 'other-sessions' ? Math.max(1, state.otherSessionInstanceCount) : state.otherSessionInstanceCount,
+            runningInstanceCount: reason === 'instance-probe-failed' ? 0 : Math.max(2, state.runningInstanceCount),
+            autoUpdateDeferredReason: reason,
             error: null,
             errorPhase: null,
-            errorCode: 'other-instances',
+            errorCode: reason as AppUpdateErrorCode,
           });
           return { ok: false, action: 'blocked-multi-instance' };
         }

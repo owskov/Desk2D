@@ -1319,6 +1319,50 @@ const UnitsModal: React.FC<{
     });
   };
 
+  const commitAllSettings = () => {
+    const safeS = {
+      ...s,
+      precision: Number.isFinite(s.precision) ? Math.max(0, Math.min(6, Math.round(s.precision))) : 2,
+      gridSpacing: Number.isFinite(s.gridSpacing) ? Math.max(0.001, Math.min(1e9, s.gridSpacing)) : 10,
+      snapSpacing: Number.isFinite(s.snapSpacing) ? Math.max(0.001, Math.min(1e9, s.snapSpacing)) : 5,
+      ltscale: Number.isFinite(s.ltscale) ? Math.max(0.001, Math.min(1e6, s.ltscale)) : 1,
+      pdmode: Number.isFinite(s.pdmode) ? Math.max(0, Math.min(100, Math.round(s.pdmode))) : 34,
+    };
+    const dimStyleChanged =
+      ds.textHeight !== dimStyle.textHeight ||
+      ds.arrowSize !== dimStyle.arrowSize ||
+      ds.tickStyle !== dimStyle.tickStyle ||
+      ds.precision !== dimStyle.precision ||
+      ds.unitSuffix !== dimStyle.unitSuffix ||
+      ds.scale !== dimStyle.scale;
+    const safeDs = {
+      ...ds,
+      textHeight: Number.isFinite(ds.textHeight) ? Math.max(0.001, Math.min(1e9, ds.textHeight)) : 10,
+      arrowSize: Number.isFinite(ds.arrowSize) ? Math.max(0, Math.min(1e9, ds.arrowSize)) : 6,
+      precision: Number.isFinite(ds.precision) ? Math.max(0, Math.min(8, Math.round(ds.precision))) : 2,
+      scale: Number.isFinite(ds.scale) ? Math.max(0.001, Math.min(1e6, ds.scale)) : 1,
+    };
+    if (newFileFormat !== defaultDrawingFormat) {
+      onSaveDefaultDrawingFormat(newFileFormat);
+    }
+    if (previewEnabled !== showPreviewFeatures) {
+      onSaveShowPreviewFeatures(previewEnabled);
+    }
+    if (hintsEnabled !== commandLearningHints) {
+      onSaveCommandLearningHints(hintsEnabled);
+    }
+    if (appUpdate && updateMode !== appUpdate.mode) {
+      onSaveAppUpdateMode?.(updateMode);
+    }
+    if (suppressPrompt !== suppressDefaultAppPrompt) {
+      onSaveSuppressDefaultAppPrompt(suppressPrompt);
+    }
+    onSaveSettings(safeS);
+    if (dimStyleChanged) {
+      onSaveDimStyle(safeDs);
+    }
+  };
+
   return (
     <>
       <div className="modal-header">
@@ -1438,12 +1482,7 @@ const UnitsModal: React.FC<{
                 className="mini-btn accent"
                 data-testid="settings-check-updates-btn"
                 onClick={() => {
-                  // Commit pending Settings edits before switching modals so no preferences are silently lost.
-                  if (newFileFormat !== defaultDrawingFormat) onSaveDefaultDrawingFormat(newFileFormat);
-                  if (previewEnabled !== showPreviewFeatures) onSaveShowPreviewFeatures(previewEnabled);
-                  if (hintsEnabled !== commandLearningHints) onSaveCommandLearningHints(hintsEnabled);
-                  if (appUpdate && updateMode !== appUpdate.mode) onSaveAppUpdateMode?.(updateMode);
-                  if (suppressPrompt !== suppressDefaultAppPrompt) onSaveSuppressDefaultAppPrompt(suppressPrompt);
+                  commitAllSettings();
                   onOpenUpdateDialog();
                 }}
               >
@@ -1579,47 +1618,7 @@ const UnitsModal: React.FC<{
           type="button"
           className="btn-primary"
           onClick={() => {
-            const safeS = {
-              ...s,
-              precision: Number.isFinite(s.precision) ? Math.max(0, Math.min(6, Math.round(s.precision))) : 2,
-              gridSpacing: Number.isFinite(s.gridSpacing) ? Math.max(0.001, Math.min(1e9, s.gridSpacing)) : 10,
-              snapSpacing: Number.isFinite(s.snapSpacing) ? Math.max(0.001, Math.min(1e9, s.snapSpacing)) : 5,
-              ltscale: Number.isFinite(s.ltscale) ? Math.max(0.001, Math.min(1e6, s.ltscale)) : 1,
-              pdmode: Number.isFinite(s.pdmode) ? Math.max(0, Math.min(100, Math.round(s.pdmode))) : 34,
-            };
-            const dimStyleChanged =
-              ds.textHeight !== dimStyle.textHeight ||
-              ds.arrowSize !== dimStyle.arrowSize ||
-              ds.tickStyle !== dimStyle.tickStyle ||
-              ds.precision !== dimStyle.precision ||
-              ds.unitSuffix !== dimStyle.unitSuffix ||
-              ds.scale !== dimStyle.scale;
-            const safeDs = {
-              ...ds,
-              textHeight: Number.isFinite(ds.textHeight) ? Math.max(0.001, Math.min(1e9, ds.textHeight)) : 10,
-              arrowSize: Number.isFinite(ds.arrowSize) ? Math.max(0, Math.min(1e9, ds.arrowSize)) : 6,
-              precision: Number.isFinite(ds.precision) ? Math.max(0, Math.min(8, Math.round(ds.precision))) : 2,
-              scale: Number.isFinite(ds.scale) ? Math.max(0.001, Math.min(1e6, ds.scale)) : 1,
-            };
-            if (newFileFormat !== defaultDrawingFormat) {
-              onSaveDefaultDrawingFormat(newFileFormat);
-            }
-            if (previewEnabled !== showPreviewFeatures) {
-              onSaveShowPreviewFeatures(previewEnabled);
-            }
-            if (hintsEnabled !== commandLearningHints) {
-              onSaveCommandLearningHints(hintsEnabled);
-            }
-            if (appUpdate && updateMode !== appUpdate.mode) {
-              onSaveAppUpdateMode?.(updateMode);
-            }
-            if (suppressPrompt !== suppressDefaultAppPrompt) {
-              onSaveSuppressDefaultAppPrompt(suppressPrompt);
-            }
-            onSaveSettings(safeS);
-            if (dimStyleChanged) {
-              onSaveDimStyle(safeDs);
-            }
+            commitAllSettings();
             onClose();
           }}
         >

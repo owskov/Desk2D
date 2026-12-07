@@ -8,6 +8,7 @@ import {
   DESK2D_CHANGELOG_URL_EN,
   hasActionableAppUpdate,
   openAllowedUpdateUrl,
+  refreshAppUpdateSafetyStatus,
   tUi,
 } from '@core/index';
 
@@ -50,28 +51,47 @@ export const UpdateDialog: React.FC<UpdateDialogProps> = ({
     updateState.status === 'installing';
 
   const [confirmDiscard, setConfirmDiscard] = useState(false);
-  const [confirmMultiInstance, setConfirmMultiInstance] = useState(false);
+  const [backupTriggered, setBackupTriggered] = useState(false);
 
   // Reset explicit confirmations whenever unsaved state or target version changes.
   useEffect(() => {
-    if (!hasUnsavedWork) setConfirmDiscard(false);
+    if (!hasUnsavedWork) {
+      setConfirmDiscard(false);
+      setBackupTriggered(false);
+    }
   }, [hasUnsavedWork]);
   useEffect(() => {
     setConfirmDiscard(false);
-    setConfirmMultiInstance(false);
+    setBackupTriggered(false);
   }, [updateState.availableVersion]);
+
+  // Refresh running Desk2D windows/RDS sessions on mount and window focus so closing another
+  // Desk2D window immediately clears a staged multi-instance lock without requiring a network re-check.
+  useEffect(() => {
+    if (updateState.runtime !== 'tauri') return;
+    void refreshAppUpdateSafetyStatus();
+    const onFocus = () => {
+      void refreshAppUpdateSafetyStatus();
+    };
+    window.addEventListener('focus', onFocus);
+    return () => window.removeEventListener('focus', onFocus);
+  }, [updateState.runtime]);
 
   const requiresRestartOrReload =
     updateState.runtime === 'web' ||
     updateState.updateSource === 'sw' ||
     updateState.updateSource === 'tauri-native';
   const needsDiscardConfirmation = actionable && requiresRestartOrReload && hasUnsavedWork;
-  const needsMultiInstanceConfirmation =
-    actionable && updateState.updateSource === 'tauri-native' && updateState.otherInstancesRunning;
+  const blockedByMultiInstance =
+    actionable &&
+    updateState.updateSource === 'tauri-native' &&
+    (updateState.otherInstancesRunning ||
+      updateState.otherSessionInstanceCount > 0 ||
+      updateState.instanceProbeFailed);
   const primaryBlocked =
     busy ||
     (needsDiscardConfirmation && !confirmDiscard) ||
-    (needsMultiInstanceConfirmation && !confirmMultiInstance);
+    blockedByMultiInstance;
 
   const channelLabel =
     updateState.updateSource === 'tauri-native' ||
@@ -121,13 +141,17 @@ export const UpdateDialog: React.FC<UpdateDialogProps> = ({
     if (updateState.errorCode === 'busy') return tUi('update.dialog.errorBusy', uiLang);
     if (updateState.errorCode === 'sw-not-ready') return tUi('update.dialog.errorSwNotReady', uiLang);
     if (updateState.errorCode === 'other-instances') return tUi('update.dialog.errorMultiInstance', uiLang);
+    if (updateState.errorCode === 'other-sessions') return tUi('update.dialog.errorOtherSessions', uiLang);
+    if (updateState.errorCode === 'instance-probe-failed') return tUi('update.dialog.errorInstanceProbe', uiLang);
     return updateState.error;
   })();
 
   const showErrorCard =
     Boolean(localizedErrorMessage) &&
     updateState.errorCode !== 'unsaved-work' &&
-    updateState.errorCode !== 'other-instances';
+    updateState.errorCode !== 'other-instances' &&
+    updateState.errorCode !== 'other-sessions' &&
+    updateState.errorCode !== 'instance-probe-failed';
 
   const handleOpenExternal = (e: React.MouseEvent<HTMLAnchorElement>, url: string) => {
     e.preventDefault();
@@ -240,7 +264,9 @@ export const UpdateDialog: React.FC<UpdateDialogProps> = ({
             {updateState.autoUpdateDeferredReason === 'drawing-open' && (
               <p className="update-status-sub">{tUi('update.dialog.deferredDrawing', uiLang)}</p>
             )}
-            {updateState.autoUpdateDeferredReason === 'other-instances' && (
+            {(updateState.autoUpdateDeferredReason === 'other-instances' ||
+              updateState.autoUpdateDeferredReason === 'other-sessions' ||
+              updateState.autoUpdateDeferredReason === 'instance-probe-failed') && (
               <p className="update-status-sub">{tUi('update.dialog.deferredMultiInstance', uiLang)}</p>
             )}
             {updateState.autoUpdateDeferredReason === 'mode-changed' && (
@@ -259,12 +285,20 @@ export const UpdateDialog: React.FC<UpdateDialogProps> = ({
                   type="button"
                   className="mini-btn accent"
                   data-testid="update-save-all-btn"
-                  onClick={() => onSaveAllDrawings()}
+                  onClick={() => {
+                    onSaveAllDrawings();
+                    setBackupTriggered(true);
+                  }}
                 >
                   {tUi('update.dialog.saveAllBtn', uiLang)}
                 </button>
               )}
             </div>
+            {backupTriggered && (
+              <p className="update-status-sub" data-testid="update-backup-hint">
+                {tUi('update.dialog.backupHint', uiLang)}
+              </p>
+            )}
             <label className="check-inline">
               <input
                 type="checkbox"
@@ -277,21 +311,28 @@ export const UpdateDialog: React.FC<UpdateDialogProps> = ({
           </div>
         )}
 
-        {/* Multi-Instance Windows / RDS Safety Guard */}
-        {needsMultiInstanceConfirmation && (
+        {/* Multi-Instance Windows / RDS Safety Guard (hard-blocked: never kills another window or RDS session!) */}
+        {blockedByMultiInstance && (
           <div className="update-unsaved-box" role="alert" data-testid="update-multi-instance-warning">
-            <p>
-              {tUi('update.dialog.multiInstanceWarn', uiLang)} ({updateState.runningInstanceCount})
-            </p>
-            <label className="check-inline">
-              <input
-                type="checkbox"
-                data-testid="update-confirm-multi-instance"
-                checked={confirmMultiInstance}
-                onChange={(e) => setConfirmMultiInstance(e.target.checked)}
-              />
-              <span>{tUi('update.dialog.confirmMultiInstance', uiLang)}</span>
-            </label>
+            <div className="update-unsaved-head">
+              <p>
+                {updateState.instanceProbeFailed
+                  ? tUi('update.dialog.instanceProbeWarn', uiLang)
+                  : updateState.otherSessionInstanceCount > 0
+                    ? tUi('update.dialog.otherSessionsWarn', uiLang)
+                    : `${tUi('update.dialog.multiInstanceWarn', uiLang)} (${updateState.sameSessionInstanceCount})`}
+              </p>
+              <button
+                type="button"
+                className="mini-btn"
+                data-testid="update-recheck-windows-btn"
+                onClick={() => {
+                  void refreshAppUpdateSafetyStatus();
+                }}
+              >
+                {tUi('update.dialog.recheckWindowsBtn', uiLang)}
+              </button>
+            </div>
           </div>
         )}
 
@@ -389,7 +430,6 @@ export const UpdateDialog: React.FC<UpdateDialogProps> = ({
               onClick={() =>
                 onApplyUpdate({
                   allowDiscardUnsaved: confirmDiscard,
-                  allowMultipleInstances: confirmMultiInstance,
                 })
               }
             >

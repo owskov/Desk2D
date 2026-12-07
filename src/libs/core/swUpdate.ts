@@ -45,6 +45,7 @@ let updateAvailable = false;
 let dismissed = false;
 let reloadRequested = false;
 let userRequestedReload = false;
+let userReloadAllowedDiscard = false;
 let reloading = false;
 let reloadAbortTimer: ReturnType<typeof setTimeout> | null = null;
 let onReloadAbortedCb: (() => void) | null = null;
@@ -106,6 +107,7 @@ function scheduleReloadAbortRecovery(): void {
     reloading = false;
     reloadRequested = false;
     userRequestedReload = false;
+    userReloadAllowedDiscard = false;
     if (onReloadAbortedCb) {
       try {
         onReloadAbortedCb();
@@ -259,19 +261,39 @@ export function subscribeSwUpdate(listener: Listener): () => void {
  * Returns `true` if a waiting worker (or explicit reload) was activated, or `false` if
  * no waiting worker is ready and `allowReloadWithoutWaiting` is false.
  */
-export function applyPendingSwUpdate(options?: { allowReloadWithoutWaiting?: boolean }): boolean {
-  // If a new SW already took control while auto-reload was deferred (e.g. drawing became dirty mid-handoff),
+export function applyPendingSwUpdate(options?: {
+  allowReloadWithoutWaiting?: boolean;
+  allowDiscardUnsaved?: boolean;
+}): boolean {
+  const allowDiscard = Boolean(options?.allowDiscardUnsaved);
+  // Enforce CAD Save Gate right before activation/reload.
+  if (hasUnsavedWork && !allowDiscard) {
+    return false;
+  }
+
+  // If a new SW already took control (either after deferred auto-reload or after a cancelled beforeunload prompt),
   // reload directly rather than posting SKIP_WAITING to an already-active worker.
   if (controllerChangedAwaitingReload) {
     userRequestedReload = true;
+    userReloadAllowedDiscard = allowDiscard;
     reloadRequested = true;
     triggerReloadOnce();
     return true;
   }
   const targetWorker = waitingWorker ?? activeRegistration?.waiting ?? null;
   if (targetWorker) {
+    if (targetWorker.state === 'activating' || targetWorker.state === 'activated') {
+      waitingWorker = null;
+      controllerChangedAwaitingReload = true;
+      userRequestedReload = true;
+      userReloadAllowedDiscard = allowDiscard;
+      reloadRequested = true;
+      triggerReloadOnce();
+      return true;
+    }
     waitingWorker = targetWorker;
     userRequestedReload = true;
+    userReloadAllowedDiscard = allowDiscard;
     reloadRequested = true;
     scheduleReloadAbortRecovery();
     try {
@@ -285,6 +307,7 @@ export function applyPendingSwUpdate(options?: { allowReloadWithoutWaiting?: boo
     return false;
   }
   userRequestedReload = true;
+  userReloadAllowedDiscard = allowDiscard;
   reloadRequested = true;
   triggerReloadOnce();
   return true;
@@ -313,10 +336,37 @@ export function initServiceWorkerUpdates(options?: InitSwUpdateOptions): void {
   const hadControllerAtStart = Boolean(sw.controller);
 
   sw.addEventListener('controllerchange', () => {
+    if (reloadAbortTimer) {
+      clearTimeout(reloadAbortTimer);
+      reloadAbortTimer = null;
+    }
     // Never reload on first-ever SW activation (no previous controller).
     if (!hadControllerAtStart && !userRequestedReload) return;
-    // User explicitly requested reload -> proceed immediately.
+
+    // Record immediately that the new SW now controls the page so any later retry reloads directly
+    // (fixes both cancelled beforeunload prompts and deferred mid-handoff edits!).
+    waitingWorker = null;
+    controllerChangedAwaitingReload = true;
+
+    // User explicitly requested reload -> STILL re-check CAD Save Gate in case the user edited a drawing
+    // between clicking Update (clean) and controllerchange firing!
     if (userRequestedReload) {
+      if (hasUnsavedWork && !userReloadAllowedDiscard) {
+        reloadRequested = false;
+        userRequestedReload = false;
+        userReloadAllowedDiscard = false;
+        updateAvailable = true;
+        dismissed = false;
+        emit();
+        if (onReloadAbortedCb) {
+          try {
+            onReloadAbortedCb();
+          } catch {
+            // Ignore callback errors
+          }
+        }
+        return;
+      }
       triggerReloadOnce();
       return;
     }
@@ -327,8 +377,6 @@ export function initServiceWorkerUpdates(options?: InitSwUpdateOptions): void {
       triggerReloadOnce();
     } else {
       reloadRequested = false;
-      waitingWorker = null;
-      controllerChangedAwaitingReload = true;
       updateAvailable = true;
       dismissed = false;
       emit();
@@ -400,6 +448,7 @@ export function _resetSwUpdateForTest(): void {
   dismissed = false;
   reloadRequested = false;
   userRequestedReload = false;
+  userReloadAllowedDiscard = false;
   reloading = false;
   onReloadAbortedCb = null;
   initialized = false;
