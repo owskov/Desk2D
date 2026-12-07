@@ -19,6 +19,7 @@ import {
   sanitizeEngraveProfile,
   textEntityStrokes,
   type EngraveFileInput,
+  type EngraveMarksConfirmation,
   type EngravePlan,
   type EngraveProfile,
   engraveViewDoc,
@@ -126,6 +127,19 @@ function readManual(item: BatchItem<EngraveResult>): ManualField | null {
     return null;
   }
 }
+/** The row's marks confirmation (layer + the exact shapes confirmed), or undefined. */
+function readMarks(item: BatchItem<EngraveResult>): EngraveMarksConfirmation | undefined {
+  const raw = item.fields?.[MARKS_OK_KEY];
+  if (!raw) return undefined;
+  try {
+    const v = JSON.parse(raw) as { layer?: unknown; ids?: unknown };
+    if (typeof v.layer !== 'string' || !Array.isArray(v.ids)) return undefined;
+    return { layer: v.layer, ids: v.ids.filter((x): x is string => typeof x === 'string') };
+  } catch {
+    return undefined;
+  }
+}
+
 function manualField(m: ManualField): Record<string, string> {
   const r4 = (v: number) => Number(v.toPrecision(12)); // exact enough that a spot checked on canvas re-checks the same
   return { [MANUAL_KEY]: JSON.stringify({ x: r4(m.x), y: r4(m.y), r: m.r, ...(m.h ? { h: r4(m.h) } : {}) }) };
@@ -396,7 +410,9 @@ export function EngraveDialog(props: EngraveDialogProps): React.ReactElement {
         case 'template-error':
           return 'template error — fix the template or type the text';
         case 'layer-conflict':
-          return `closed shapes on layer ${profile.layer} could be cuts — confirm they are marks in the details, or pick another engraving layer`;
+          return item.result?.plan.conflictConfirmable
+            ? `closed shapes on layer ${profile.layer} could be cuts — confirm they are marks in the details, or pick another engraving layer`
+            : `cut geometry is on layer ${profile.layer} — pick another engraving layer`;
         default:
           return 'text does not fit — move or shorten it';
       }
@@ -412,7 +428,7 @@ export function EngraveDialog(props: EngraveDialogProps): React.ReactElement {
       subTextOverride: item.fields?.sub,
       manual: m ? { center: { x: m.x, y: m.y }, rotationDeg: m.r, height: m.h } : undefined,
       entityIds: data?.entityIds,
-      marksOk: Boolean(item.fields?.[MARKS_OK_KEY]),
+      marksOk: readMarks(item),
       ownIds: data ? liveOwnIds() : undefined,
     };
   };
@@ -450,10 +466,9 @@ export function EngraveDialog(props: EngraveDialogProps): React.ReactElement {
     if (placing || awaitingApplyRef.current) {
       const before = new Set(prev.entities.map((e) => e.id));
       const added = props.doc.entities.filter((e) => !before.has(e.id) && e.layer.toUpperCase() === profile.layer.toUpperCase());
-      if (added.length > 0) {
-        awaitingApplyRef.current = false;
-        for (const e of added) ownIdsRef.current.add(e.id);
-      }
+      // The next drawing change is the Apply's own (or nothing was added): the flag never outlives it.
+      awaitingApplyRef.current = false;
+      for (const e of added) ownIdsRef.current.add(e.id);
     }
     if (placing) {
       const before = new Set(prev.entities.map((e) => e.id));
@@ -829,25 +844,27 @@ export function EngraveDialog(props: EngraveDialogProps): React.ReactElement {
               draws it with another font can come out wider; choose Output “Exploded lines” for exact geometry.
             </div>
           )}
-          {(p.status === 'layer-conflict' || item.fields?.[MARKS_OK_KEY]) && p.conflictIds.length > 0 && (
-            <div className={p.status === 'layer-conflict' ? 'bfs-err-text' : 'bfs-dim'} data-testid="eng-marks">
-              {p.status === 'layer-conflict'
-                ? `${p.conflictIds.length} closed shape(s) on layer ${profile.layer} (red in Before). `
-                : `✓ ${p.conflictIds.length} closed shape(s) on layer ${profile.layer} kept as marks. `}
-              {item.fields?.[MARKS_OK_KEY] ? (
+          {(p.status === 'layer-conflict' || p.marksConfirmed) && p.conflictIds.length > 0 && (
+            <div className={p.marksConfirmed ? 'bfs-dim' : 'bfs-err-text'} data-testid="eng-marks">
+              {p.marksConfirmed
+                ? `✓ ${p.conflictIds.length} closed shape(s) on layer ${profile.layer} kept as marks. `
+                : `${p.conflictIds.length} closed shape(s) on layer ${profile.layer} (red in Before). `}
+              {p.marksConfirmed ? (
                 <button type="button" className="mini-btn" data-testid="eng-marks-undo" onClick={() => api.setFields({ [MARKS_OK_KEY]: '' })}>
                   Undo confirmation
                 </button>
-              ) : (
+              ) : p.conflictConfirmable ? (
                 <button
                   type="button"
                   className="mini-btn"
                   data-testid="eng-marks-ok"
-                  title="Only if they are marking dots, logos or old engraving — cut contours must not share the engraving layer."
-                  onClick={() => api.setFields({ [MARKS_OK_KEY]: '1' })}
+                  title="Only if they are marking dots, logos or old engraving — cut holes must not share the engraving layer."
+                  onClick={() => api.setFields({ [MARKS_OK_KEY]: JSON.stringify({ layer: profile.layer, ids: p.conflictIds }) })}
                 >
                   These are marks, not cuts — keep them and engrave
                 </button>
+              ) : (
+                <span>They include the part outline, a shape outside the part or a block — pick another engraving layer.</span>
               )}
             </div>
           )}
@@ -963,7 +980,7 @@ export function EngraveDialog(props: EngraveDialogProps): React.ReactElement {
                       entityIds: item.source.kind === 'custom' ? (item.source.data as DrawingSourceData).entityIds : undefined,
                       height: p.height,
                       rotationDeg: p.rotationDeg,
-                      marksOk: Boolean(item.fields?.[MARKS_OK_KEY]),
+                      marksOk: readMarks(item),
                       ownIds: liveOwnIds(),
                     },
                     api.itemCount > 1,
@@ -1025,7 +1042,10 @@ export function EngraveDialog(props: EngraveDialogProps): React.ReactElement {
           (live) => {
             const plan = planEngraving(live, input, profile, { date: sessionDate });
             // The drawing may have changed since the row was shown: never write a plan that no longer fits.
-            if (!plan.fits) return live;
+            if (!plan.fits) {
+              awaitingApplyRef.current = false;
+              return live;
+            }
             return applyEngravePlan(live, plan, profile).doc;
           },
           `ENGRAVETEXT: Engraved "${now.text}" on layer ${profile.layer} (pen ${profile.aci}). Ctrl+Z undoes it.`,

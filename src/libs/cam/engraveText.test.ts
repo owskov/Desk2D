@@ -304,8 +304,14 @@ describe('engrave placement inside the contour', () => {
     const plan = planEngraving(doc, { fileName: 'A.dxf', index: 1 }, P());
     expect(plan.status).toBe('layer-conflict');
     expect(plan.conflictIds).toEqual(['hole0']);
-    expect(plan.warnings.join(' ')).toMatch(/circle/);
-    const ok = planEngraving(doc, { fileName: 'A.dxf', index: 1, marksOk: true }, P({ replaceExisting: true }));
+    expect(plan.warnings.join(' ')).toMatch(/circle Ø4/);
+    expect(plan.conflictConfirmable).toBe(true);
+    // A confirmation for another layer, or for other shapes, does not count.
+    const wrongLayer = planEngraving(doc, { fileName: 'A.dxf', index: 1, marksOk: { layer: 'MARK', ids: ['hole0'] } }, P());
+    expect(wrongLayer.status).toBe('layer-conflict');
+    expect(wrongLayer.warnings.join(' ')).toMatch(/no longer matches/);
+    expect(planEngraving(doc, { fileName: 'A.dxf', index: 1, marksOk: { layer: 'ENGRAVE', ids: ['x'] } }, P()).status).toBe('layer-conflict');
+    const ok = planEngraving(doc, { fileName: 'A.dxf', index: 1, marksOk: { layer: 'engrave', ids: ['hole0'] } }, P({ replaceExisting: true }));
     expect(ok.fits).toBe(true);
     expect(ok.removeIds).not.toContain('hole0');
     expect(ok.warnings.join(' ')).toMatch(/kept as marks/);
@@ -313,6 +319,35 @@ describe('engrave placement inside the contour', () => {
     for (const s of ok.strokes) for (const q of s) expect(Math.hypot(q.x - 60, q.y - 30)).toBeGreaterThan(2);
     const out = applyEngravePlan(doc, ok, P({ replaceExisting: true })).doc;
     expect(out.entities.some((e) => e.id === 'hole0')).toBe(true);
+  });
+
+  it('never lets the part outline on the engraving layer be confirmed as a mark', () => {
+    const doc = plateDoc(rect(120, 60), [{ x: 60, y: 30, r: 4 }]);
+    doc.entities = doc.entities.map((e) => ({ ...e, layer: 'ENGRAVE' }));
+    const ids = doc.entities.map((e) => e.id);
+    const plan = planEngraving(doc, { fileName: 'A.dxf', index: 1 }, P());
+    expect(plan.status).toBe('layer-conflict');
+    expect(plan.conflictConfirmable).toBe(false);
+    const forced = planEngraving(doc, { fileName: 'A.dxf', index: 1, marksOk: { layer: 'ENGRAVE', ids } }, P());
+    expect(forced.status).toBe('layer-conflict');
+  });
+
+  it('checks block loops per engraving layer (no stale cache after a layer change)', () => {
+    const doc = plateDoc(rect(120, 60));
+    const ln = (id: string, layer: string, a: [number, number], b: [number, number]): CadEntity =>
+      ({ ...base, id, layer, type: 'line', p1: { x: a[0], y: a[1] }, p2: { x: b[0], y: b[1] } }) as CadEntity;
+    const sq: Array<[number, number]> = [[0, 0], [5, 0], [5, 5], [0, 5]];
+    doc.blocks = {
+      ...(doc.blocks ?? {}),
+      B: {
+        name: 'B',
+        basePoint: { x: 0, y: 0 },
+        entities: [ln('l1', 'ENGRAVE', [10, 0], [14, 3]), ...sq.map((p, i) => ln(`s${i}`, 'MARK', p, sq[(i + 1) % 4]))],
+      },
+    } as CadDocument['blocks'];
+    doc.entities.push({ ...base, id: 'ins', type: 'insert', blockName: 'B', position: { x: 50, y: 20 }, scale: { x: 1, y: 1 }, rotation: 0 } as unknown as CadEntity);
+    expect(planEngraving(doc, { fileName: 'A.dxf', index: 1 }, P()).status).not.toBe('layer-conflict');
+    expect(planEngraving(doc, { fileName: 'A.dxf', index: 1 }, P({ layer: 'MARK' })).status).toBe('layer-conflict');
   });
 
   it('with Replace off, its own just-added engraving does not turn the row red', () => {

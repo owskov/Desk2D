@@ -8,6 +8,7 @@ import {
   applyEngravePlan,
   planEngraving,
   sanitizeEngraveProfile,
+  type EngraveMarksConfirmation,
   type EngraveProfile,
 } from '@cam/engraveText';
 import type { ActiveCommandState, CommandActionResult, CommandPreview } from './commandRunner';
@@ -26,7 +27,7 @@ export interface EngravePlacePayload {
   /** Rotation shown in the studio (degrees); the canvas ghost starts with it. */
   rotationDeg?: number;
   /** The user confirmed the closed shapes on the engraving layer are marks, not cuts (studio row). */
-  marksOk?: boolean;
+  marksOk?: EngraveMarksConfirmation;
   /** Engraving this row already added (Replace off): not an obstacle. */
   ownIds?: string[];
 }
@@ -43,7 +44,10 @@ function readPayload(state: ActiveCommandState): EngravePlacePayload | null {
       entityIds: Array.isArray(raw.entityIds) ? raw.entityIds.filter((x): x is string => typeof x === 'string') : undefined,
       rotationDeg: typeof raw.rotationDeg === 'number' && Number.isFinite(raw.rotationDeg) ? raw.rotationDeg : undefined,
       height: typeof raw.height === 'number' && Number.isFinite(raw.height) && raw.height > 0 ? raw.height : undefined,
-      marksOk: raw.marksOk === true,
+      marksOk:
+        raw.marksOk && typeof raw.marksOk.layer === 'string' && Array.isArray(raw.marksOk.ids)
+          ? { layer: raw.marksOk.layer, ids: raw.marksOk.ids.filter((x): x is string => typeof x === 'string') }
+          : undefined,
       ownIds: Array.isArray(raw.ownIds) ? raw.ownIds.filter((x): x is string => typeof x === 'string') : undefined,
     };
   } catch {
