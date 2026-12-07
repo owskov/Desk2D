@@ -1088,7 +1088,7 @@ export interface ConstraintBadgeHit {
   w: number;
   h: number;
   anchorWorld: Point2D;
-  /** Set on the "+N" pill that stands in for N further badges at a crowded anchor (clicking it selects the first). */
+  /** Set on the "+N" pill that stands in for N further badges at a crowded anchor (a click opens their list). */
   overflowCount?: number;
   /** Constraints hidden behind a "+N" pill (clicking it opens Parameters filtered to them). */
   overflowConstraintIds?: string[];
@@ -1526,14 +1526,11 @@ export function drawConstraintBadges(
       // A conflicting rule folded into "+N" keeps the pill red-outlined, so a conflict is never hidden.
       const conflictIds = options?.conflictIds;
       const hidesConflict = Boolean(conflictIds && conflictIds.size > 0 && h.overflowConstraintIds?.some((id) => conflictIds.has(id)));
-      // Active when the selected rule is any of the hidden ones (picked from the "+N" list).
-      const sel = options?.selectedConstraintId;
-      const pillActive = isActive || Boolean(sel && h.overflowConstraintIds?.includes(sel));
       drawPill(ctx, h.text, h.cx, h.cy, {
         font,
         height: h.h,
         fill: 'rgba(51, 65, 85, 0.92)',
-        stroke: pillActive ? '#facc15' : hidesConflict ? '#f87171' : '#94a3b8',
+        stroke: isActive ? '#facc15' : hidesConflict ? '#f87171' : '#94a3b8',
         text: '#e2e8f0',
       });
       continue;

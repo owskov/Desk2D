@@ -40,6 +40,7 @@ import {
   inferLiveDrawingConstraints,
   isConstrainableEntity,
   measureConstraintDefaultValue,
+  paramMsg,
   solveGripPreviewComponent,
   type ConstraintKind,
   type InferredConstraintPreview,
@@ -454,7 +455,6 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
       }
       if (e.type !== 'keydown') return;
       if (e.key === 'Escape' && (selectedConstraintHit || quickDimPending)) {
-        // Escape typed in a panel field belongs to that field, not to the canvas badge.
         const ae0 = document.activeElement as HTMLElement | null;
         // Escape typed inside a docked panel (Parameters / Builder) belongs to the panel: it ends the field's edit or
         // closes the panel; the marked rule stays marked until Escape is pressed on the canvas.
@@ -1995,7 +1995,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
     const isNumericLiteral = Number.isFinite(num);
     const kind = selectedConstraintHit.constraint.kind;
     if (isNumericLiteral && dimensionValueMustBePositive(kind) && num <= 0) {
-      setBadgeEditError(uiLang === 'da' ? 'Værdien skal være > 0' : 'Value must be > 0');
+      setBadgeEditError(paramMsg('mustBePositive', { what: constraintKindName(kind, uiLang), v: num }, uiLang));
       return;
     }
     const prevParam = selectedConstraintHit.constraint.parameterName?.trim();

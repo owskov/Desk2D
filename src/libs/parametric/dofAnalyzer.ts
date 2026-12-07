@@ -200,7 +200,12 @@ function defaultPointIndex(e: CadEntity | undefined): number {
 export function symmetricAxisSupported(c: ParametricConstraint, entityMap: Map<string, CadEntity>): boolean {
   const [ia, ib, iax] = c.entityIds;
   const a = entityMap.get(ia), b = entityMap.get(ib);
-  if (!a || !b || a.type !== b.type || (a.type !== 'point' && a.type !== 'line' && a.type !== 'circle')) return false;
+  if (!a || !b || a.type !== b.type) return false;
+  if (a.type === 'polyline' && b.type === 'polyline') {
+    // Straight-segment polylines pair vertex by vertex (bulges are not solver variables here).
+    if (a.vertices.length !== b.vertices.length || a.vertices.length === 0 || !!a.closed !== !!b.closed) return false;
+    if (a.vertices.some((v) => (v.bulge ?? 0) !== 0) || b.vertices.some((v) => (v.bulge ?? 0) !== 0)) return false;
+  } else if (a.type !== 'point' && a.type !== 'line' && a.type !== 'circle') return false;
   if (!iax) return true; // midpoint axis, inferred like the classic solver
   const ax = entityMap.get(iax);
   return Boolean(ax && (ax.type === 'line' || (ax.type === 'polyline' && ax.vertices.length >= 2)));
@@ -228,17 +233,20 @@ function symmetricEquations(
     if (!p || !q) return null;
     px = p.x; py = p.y; dx = q.x - p.x; dy = q.y - p.y;
   } else {
-    const centre = (id: string, e: CadEntity): { x: number; y: number } | null => {
-      if (e.type !== 'line') return readPtFromVars(id, undefined, layout, vars, entityMap);
-      const p = readPtFromVars(id, 0, layout, vars, entityMap), q = readPtFromVars(id, 1, layout, vars, entityMap);
-      return p && q ? { x: (p.x + q.x) / 2, y: (p.y + q.y) / 2 } : null;
+    // As solver.ts: the axis goes through the midpoint of both centroids (line ends / polyline vertices / centre /
+    // position) of the STORED geometry and stays fixed for this solve; perpendicular to their larger separation.
+    const stored = (e: CadEntity): { x: number; y: number } => {
+      if (e.type === 'line') return { x: (e.p1.x + e.p2.x) / 2, y: (e.p1.y + e.p2.y) / 2 };
+      if (e.type === 'polyline') {
+        let x = 0, y = 0;
+        for (const v of e.vertices) { x += v.x; y += v.y; }
+        return { x: x / e.vertices.length, y: y / e.vertices.length };
+      }
+      return e.type === 'point' ? e.position : e.type === 'circle' ? e.center : { x: 0, y: 0 };
     };
-    const ca = centre(ia, a), cb = centre(ib, b);
-    if (!ca || !cb) return null;
-    const ga = a.type === 'line' ? { x: (a.p1.x + a.p2.x) / 2, y: (a.p1.y + a.p2.y) / 2 } : a.type === 'point' ? a.position : a.type === 'circle' ? a.center : ca;
-    const gb = b.type === 'line' ? { x: (b.p1.x + b.p2.x) / 2, y: (b.p1.y + b.p2.y) / 2 } : b.type === 'point' ? b.position : b.type === 'circle' ? b.center : cb;
+    const ga = stored(a), gb = stored(b);
     const vertical = Math.abs(ga.x - gb.x) >= Math.abs(ga.y - gb.y);
-    px = (ca.x + cb.x) / 2; py = (ca.y + cb.y) / 2; dx = vertical ? 0 : 1; dy = vertical ? 1 : 0;
+    px = (ga.x + gb.x) / 2; py = (ga.y + gb.y) / 2; dx = vertical ? 0 : 1; dy = vertical ? 1 : 0;
   }
   const l2 = dx * dx + dy * dy;
   if (!(l2 > 1e-18)) return null;
@@ -257,6 +265,10 @@ function symmetricEquations(
   };
   if (a.type === 'point') return pair(undefined) ? out : null;
   if (a.type === 'line') return pair(0) && pair(1) ? out : null;
+  if (a.type === 'polyline') {
+    for (let i = 0; i < a.vertices.length; i++) if (!pair(i)) return null;
+    return out;
+  }
   if (!pair(undefined)) return null;
   out.push(radius(ib, b) - radius(ia, a));
   return out;
@@ -1109,8 +1121,19 @@ export function analyzeParametricDof(
         );
         const denom = Math.max(1, freeParticipants.length);
         // A modelled symmetric rule fixes the whole mirrored object (line ends, circle centre + radius …).
-        const mirrored = c.kind === 'symmetric' && symmetricAxisSupported(c, entityMap) ? entityMap.get(c.entityIds[1]) : undefined;
-        const cost = mirrored ? entityBaseDof(mirrored) : constraintDofCost(c, denom === 1 ? ent : undefined);
+        // The classic solver places the whole mirror (b = mirror of a) for every same-type pair (arcs, polylines …).
+        const symA = c.kind === 'symmetric' ? entityMap.get(c.entityIds[0]) : undefined;
+        const symB = c.kind === 'symmetric' ? entityMap.get(c.entityIds[1]) : undefined;
+        const mirrored = symA && symB && symA.type === symB.type ? symB : undefined;
+        // Without an axis object the inferred midpoint axis is re-inferred on every solve, so the mirrored object can
+        // be dragged along the mirror direction: one freedom stays. A free axis line is only pinned as an infinite
+        // line (offset + angle), never in length or position along itself.
+        const onlyAxisFree = freeParticipants.length === 1 && freeParticipants[0] === c.entityIds[2];
+        const cost = mirrored
+          ? onlyAxisFree
+            ? Math.min(2, entityBaseDof(mirrored))
+            : entityBaseDof(mirrored) - (c.entityIds[2] ? 0 : 1)
+          : constraintDofCost(c, denom === 1 ? ent : undefined);
         removed += cost / denom;
       }
       roundedRemoved = Math.round(removed * 100) / 100;
@@ -2163,18 +2186,35 @@ function splitSolveByComponent(
   let iterations = 0;
   let maxError = 0;
   let allConverged = true;
-  // Sub-drawings carry no blocks and no paper-space objects: the solver never reads them, and the associative sync
-  // inside each sub-solve would otherwise walk every block / layout once per sketch. The merge syncs the real drawing.
-  const bareLayouts = doc.layouts.map((l) => (l.paperEntities?.length ? { ...l, paperEntities: [] } : l));
+  // Sub-drawings carry no blocks; each sub-solve skips the associative sync (the merge syncs the real drawing once)
+  // and gets only its own sketch's anchors, so the work per sketch stays proportional to that sketch.
+  const anchorIdsByRoot = new Map<string, string[]>();
+  const anchorPtsByRoot = new Map<string, Array<{ entityId: string; index: number }>>();
+  for (const id of options.minimalChange?.entityIds ?? []) {
+    const r = rootOf(id);
+    const list = anchorIdsByRoot.get(r);
+    if (list) list.push(id);
+    else anchorIdsByRoot.set(r, [id]);
+  }
+  for (const p of options.minimalChange?.points ?? []) {
+    const r = rootOf(p.entityId);
+    const list = anchorPtsByRoot.get(r);
+    if (list) list.push(p);
+    else anchorPtsByRoot.set(r, [p]);
+  }
   for (const [root, group] of seedsByRoot) {
     const sub: CadDocument = {
       ...doc,
       blocks: {},
-      layouts: bareLayouts,
       entities: entsByRoot.get(root) ?? [],
       constraints: consByRoot.get(root) ?? [],
     };
-    const part = solveConstraintsSafe(sub, { ...options, scopeEntityIds: new Set(group) });
+    const part = solveConstraintsSafe(sub, {
+      ...options,
+      scopeEntityIds: new Set(group),
+      minimalChange: { entityIds: anchorIdsByRoot.get(root) ?? [], points: anchorPtsByRoot.get(root) ?? [] },
+      skipAssociativeSync: true,
+    });
     const failed = part.rolledBack || !Number.isFinite(part.maxError) || (part.totalCount > 0 && !part.converged && part.maxError > 0.5);
     if (failed) return { ...part, doc, rolledBack: true, warning: part.warning, dof: analyzeParametricDof(doc) };
     if (part.doc !== sub) for (const e of part.doc.entities) solvedById.set(e.id, e);
@@ -2220,6 +2260,8 @@ export function solveConstraintsSafe(
      * classic Gauss-Seidel solve. Used when the user adds a constraint or changes a driving value.
      */
     minimalChange?: MinimalChangeAnchors;
+    /** Internal (per-sketch sub-solves): leave dimension / hatch sync to the caller, which syncs once after merging. */
+    skipAssociativeSync?: boolean;
   },
 ): SafeSolveResult {
   const priority = options?.priorityEntityIds && options.priorityEntityIds.size > 0 ? options.priorityEntityIds : undefined;
@@ -2306,7 +2348,7 @@ export function solveConstraintsSafe(
           entities: doc.entities.map((e) => solvedById.get(e.id) ?? e),
           parameters: minimalDoc.parameters,
         };
-        const finalMin = syncAssociativeDimensions(syncAssociativeHatches(merged));
+        const finalMin = options?.skipAssociativeSync ? merged : syncAssociativeDimensions(syncAssociativeHatches(merged));
         const total = solveDoc.constraints?.length ?? 0;
         return {
           doc: finalMin,
@@ -2378,15 +2420,10 @@ export function solveConstraintsSafe(
       entities: doc.entities.map((e) => solvedById.get(e.id) ?? e),
       parameters: res.doc.parameters,
     };
-    finalDoc = syncAssociativeDimensions(syncAssociativeHatches(merged));
+    finalDoc = options?.skipAssociativeSync ? merged : syncAssociativeDimensions(syncAssociativeHatches(merged));
   } else if (usedCompaction) {
-    finalDoc = syncAssociativeDimensions(
-      syncAssociativeHatches({
-        ...doc,
-        entities: solvedEntities,
-        parameters: res.doc.parameters,
-      }),
-    );
+    const expanded: CadDocument = { ...doc, entities: solvedEntities, parameters: res.doc.parameters };
+    finalDoc = options?.skipAssociativeSync ? expanded : syncAssociativeDimensions(syncAssociativeHatches(expanded));
   }
 
   return {

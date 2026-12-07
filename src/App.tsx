@@ -4435,7 +4435,9 @@ export const App: React.FC = () => {
           return fail(paramMsg('badFormula', { expr: expression.trim(), known: '' }, uiLang));
         }
         if (dimensionValueMustBePositive(kind) && evalVal <= 0) {
-          return fail(paramMsg('mustBePositive', { what: `${constraintKindName(kind, uiLang)} (${expression.trim()})`, v: Number(evalVal.toFixed(6)) }, uiLang));
+          const exprText = expression.trim();
+          const what = Number.isFinite(Number(exprText)) ? constraintKindName(kind, uiLang) : `${constraintKindName(kind, uiLang)} (${exprText})`;
+          return fail(paramMsg('mustBePositive', { what, v: Number(evalVal.toFixed(6)) }, uiLang));
         }
       }
       const isDupIn = (list: readonly ParametricConstraint[] | undefined) =>
