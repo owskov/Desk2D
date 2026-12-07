@@ -33,7 +33,8 @@ export interface BatchItem<R = unknown> {
   note: string;
   /**
    * Per-file values of the operation's editable columns (`BatchColumn.editable`) and other per-file
-   * operation data (e.g. a manual placement). Changing a field re-processes the item.
+   * operation data (e.g. a manual placement; keys starting with `_` are internal and not searched).
+   * Changing a field re-processes the item.
    */
   fields: Record<string, string>;
   /** Per-file rule overrides (rule id → forced on/off). */
@@ -139,7 +140,8 @@ export function batchItemMatchesFilter<R>(item: BatchItem<R>, filter: BatchStatu
     item.fileName.toLowerCase().includes(q) ||
     (item.relPath ?? '').toLowerCase().includes(q) ||
     item.note.toLowerCase().includes(q) ||
-    Object.values(item.fields ?? {}).some((v) => v.toLowerCase().includes(q)) ||
+    // Keys starting with `_` hold internal per-file data (e.g. a JSON placement) and are not searchable.
+    Object.entries(item.fields ?? {}).some(([k, v]) => !k.startsWith('_') && v.toLowerCase().includes(q)) ||
     item.warnings.some((w) => w.toLowerCase().includes(q)) ||
     (item.error ?? '').toLowerCase().includes(q)
   );

@@ -228,7 +228,7 @@ import { V4StudioDialog, type V4StudioTab } from './components/V4Dialogs';
 import { V5StudioDialog, type V5StudioTab } from './components/V5Dialogs';
 import { NestingDialog } from './components/NestingDialog';
 import { EngraveDialog } from './components/EngraveDialog';
-import { createEngravePlaceState } from './engine/engraveCommands';
+import { createEngravePlaceState, ENGRAVE_PLACE_COMMAND } from './engine/engraveCommands';
 
 interface BeditTabSession {
   blockName: string;
@@ -796,6 +796,8 @@ export const App: React.FC = () => {
     return () => window.removeEventListener('resize', onResize);
   }, []);
   const [dialog, setDialog] = useState<ActiveDialog>(null);
+  // ENGRAVETEXT batch studio parked (mounted, hidden) while ENGRAVEPLACE runs on the canvas; it comes back afterwards.
+  const [engraveParked, setEngraveParked] = useState(false);
   const [dialogTab, setDialogTab] = useState<string | undefined>(undefined);
   useEffect(() => {
     notifyActiveCommandChanged(activeCommand?.name ?? null);
@@ -803,6 +805,12 @@ export const App: React.FC = () => {
   useEffect(() => {
     notifyModalStateChanged(dialog !== null);
   }, [dialog]);
+  useEffect(() => {
+    if (!engraveParked || activeCommand?.name === ENGRAVE_PLACE_COMMAND) return;
+    // Placement finished or cancelled: show the parked batch studio again (unless another dialog took over).
+    setEngraveParked(false);
+    if (dialog === null) setDialog('engrave');
+  }, [engraveParked, activeCommand?.name, dialog]);
   const [blockCreateDraft, setBlockCreateDraft] = useState<BlockCreateDraft | null>(null);
   const [lastOpenedSourceFile, setLastOpenedSourceFile] = useState<CapturedSourceFile | null>(null);
   // Keep live cursor coordinates in a ref + subscriber set so mouse movement triggers ZERO root <App /> re-renders!
@@ -6876,8 +6884,9 @@ export const App: React.FC = () => {
           onClose={() => setDialog(null)}
         />
       )}
-      {dialog === 'engrave' && (
+      {(dialog === 'engrave' || engraveParked) && (
         <EngraveDialog
+          hidden={engraveParked}
           doc={doc}
           drawingFileName={currentTab.sourceFileName ?? `${doc.name}.dxf`}
           selectionIds={dialogTab === 'selection' ? [...selectedIds] : undefined}
@@ -6888,21 +6897,28 @@ export const App: React.FC = () => {
               },
             });
           }}
-          onStartCanvasPlace={(payload) => {
+          onStartCanvasPlace={(payload, keepStudio) => {
             if (doc.activeSpace !== 'model') {
               appendLogs(['ENGRAVE: Switch to Model Space before placing engraving text.']);
               return;
             }
+            // With other files in the studio, park it (rows and edits are kept) and bring it back after placing.
+            if (keepStudio) setEngraveParked(true);
             setDialog(null);
             setActiveCommand(createEngravePlaceState(payload));
-            appendLogs([`ENGRAVE: Click inside the part to place "${payload.text}" (R = rotate +90°, Esc = cancel).`]);
+            appendLogs([
+              `ENGRAVE: Click inside the part to place "${payload.text}" (R = rotate +90°, Esc = cancel)${keepStudio ? ' — the studio comes back afterwards' : ''}.`,
+            ]);
           }}
           onDownload={(blob, fileName) => {
             downloadBlob(blob, fileName);
             appendLogs([`Exported "${fileName}".`]);
           }}
           onLog={(msg) => appendLogs([msg])}
-          onClose={() => setDialog(null)}
+          onClose={() => {
+            setEngraveParked(false);
+            setDialog(null);
+          }}
         />
       )}
       {dialog === 'v5Studio' && (

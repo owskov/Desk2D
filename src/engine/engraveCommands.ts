@@ -21,6 +21,8 @@ export interface EngravePlacePayload {
   profile: EngraveProfile;
   /** Noun-first restriction carried over from the studio. */
   entityIds?: string[];
+  /** Main-line height (drawing units) shown in the studio; may still shrink to the minimum at the clicked spot. */
+  height?: number;
 }
 
 function readPayload(state: ActiveCommandState): EngravePlacePayload | null {
@@ -33,6 +35,7 @@ function readPayload(state: ActiveCommandState): EngravePlacePayload | null {
       subText: typeof raw.subText === 'string' ? raw.subText : '',
       profile: sanitizeEngraveProfile(raw.profile),
       entityIds: Array.isArray(raw.entityIds) ? raw.entityIds.filter((x): x is string => typeof x === 'string') : undefined,
+      height: typeof raw.height === 'number' && Number.isFinite(raw.height) && raw.height > 0 ? raw.height : undefined,
     };
   } catch {
     return null;
@@ -66,7 +69,7 @@ function planAt(doc: CadDocument, p: EngravePlacePayload, center: Point2D, rotDe
       index: 1,
       textOverride: p.text,
       subTextOverride: p.subText,
-      manual: { center, rotationDeg: rotDeg },
+      manual: { center, rotationDeg: rotDeg, height: p.height },
       entityIds: p.entityIds,
     },
     p.profile,
@@ -98,10 +101,20 @@ export function tryHandleEngravePoint(state: ActiveCommandState, worldPt: Point2
   if (!p) return { nextState: null, logs: ['ENGRAVE: Placement data lost — open ENGRAVETEXT again.'] };
   const rotDeg = state.numbers?.[0] ?? 0;
   const plan = planAt(doc, p, worldPt, rotDeg);
+  const at = `(${worldPt.x.toFixed(2)}, ${worldPt.y.toFixed(2)})`;
+  if (!plan.fits) {
+    // A red ghost is never committed: the command stays active so the user can click a free spot.
+    return {
+      nextState: state,
+      logs: [
+        `ENGRAVE: Not placed at ${at} — ${plan.warnings.join(' ')} Click a spot where the box is green, type R to rotate, or Esc to cancel.`,
+      ],
+    };
+  }
+  const shrunk = p.height !== undefined && plan.height < p.height - 1e-9;
   const logs = [
-    `ENGRAVE: Placed "${plan.text}${plan.subText ? ` / ${plan.subText}` : ''}" on layer ${p.profile.layer} (pen ${p.profile.aci}) at (${worldPt.x.toFixed(2)}, ${worldPt.y.toFixed(2)}), rot ${rotDeg}°. Ctrl+Z undoes it.`,
+    `ENGRAVE: Placed "${plan.text}${plan.subText ? ` / ${plan.subText}` : ''}" on layer ${p.profile.layer} (pen ${p.profile.aci}) at ${at}, rot ${rotDeg}°${shrunk ? ' (shrunk to keep the margin)' : ''}. Ctrl+Z undoes it.`,
   ];
-  if (!plan.fits) logs.push(`ENGRAVE warning: ${plan.warnings.join(' ')} Press Ctrl+Z and click a free spot, or lower the height/margin.`);
   return {
     nextState: null,
     pushUndo: true,

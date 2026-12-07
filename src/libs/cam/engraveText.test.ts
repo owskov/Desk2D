@@ -6,6 +6,7 @@ import {
   DEFAULT_ENGRAVE_PROFILE,
   engravedOutputFileName,
   findUnsupportedEngraveChars,
+  normalizeEngraveText,
   planEngraving,
   renderEngraveTemplate,
   renderEngraveTemplateDetailed,
@@ -215,6 +216,82 @@ describe('engrave placement inside the contour', () => {
     expect(bad.warnings.join(' ')).toMatch(/hole|margin/);
   });
 
+  it('a 0 mm margin still rejects text that crosses an edge or hole', () => {
+    const outer = rect(100, 40);
+    const holes = [{ x: 50, y: 20, r: 12 }];
+    const doc = plateDoc(outer, holes);
+    const prof = P({ textHeightMm: 3, minTextHeightMm: 3, marginMm: 0 });
+    const onHole = planEngraving(doc, { fileName: 'M.dxf', index: 1, manual: { center: { x: 50, y: 31 }, rotationDeg: 0 } }, prof);
+    expect(onHole.status).toBe('no-fit');
+    expect(onHole.clearance).toBeLessThan(0);
+    const auto = planEngraving(doc, { fileName: 'LONGER-NAME.dxf', index: 1 }, prof);
+    expect(auto.fits).toBe(true);
+    assertStrokesInside(auto, outer, holes, 0);
+  });
+
+  it('keeps the moved height and shrinks at the fixed spot only when needed', () => {
+    const doc = plateDoc(rect(100, 40));
+    const prof = P({ textHeightMm: 5, minTextHeightMm: 1 });
+    const kept = planEngraving(doc, { fileName: 'AB.dxf', index: 1, manual: { center: { x: 50, y: 20 }, rotationDeg: 0, height: 4 } }, prof);
+    expect(kept.status).toBe('manual');
+    expect(kept.height).toBeCloseTo(4, 6);
+    // Near the top edge the text shrinks (at that spot) instead of failing.
+    const tight = planEngraving(doc, { fileName: 'AB.dxf', index: 1, manual: { center: { x: 50, y: 37 }, rotationDeg: 0 } }, prof);
+    expect(tight.status).toBe('manual');
+    expect(tight.height).toBeLessThan(5);
+    expect(tight.center).toEqual({ x: 50, y: 37 });
+    expect(tight.warnings.join(' ')).toMatch(/shrunk/);
+  });
+
+  it('counts text wider than the max width at the minimum height as not fitting', () => {
+    const doc = plateDoc(rect(400, 100));
+    const plan = planEngraving(doc, { fileName: 'ABCDEFGHIJKLMNOP.dxf', index: 1 }, P({ textHeightMm: 10, minTextHeightMm: 5, maxWidthMm: 20 }));
+    expect(plan.status).toBe('no-fit');
+    expect(plan.warnings.join(' ')).toMatch(/max width/);
+  });
+
+  it('picks the part under a manual click and the part of a noun-first selection (holes kept)', () => {
+    const doc = plateDoc(rect(200, 100));
+    doc.entities.push(
+      { ...base, id: 'small', type: 'polyline', closed: true, vertices: [{ x: 300, y: 0 }, { x: 380, y: 0 }, { x: 380, y: 40 }, { x: 300, y: 40 }] } as CadEntity,
+      { ...base, id: 'smallHole', type: 'circle', center: { x: 340, y: 20 }, radius: 12 } as CadEntity,
+    );
+    const click = planEngraving(doc, { fileName: 'X.dxf', index: 1, textOverride: 'AB', manual: { center: { x: 315, y: 20 }, rotationDeg: 0, height: 3 } }, P());
+    expect(click.status).toBe('manual');
+    expect(click.outer!.some((p) => p.x >= 300)).toBe(true);
+    // Selecting only the outer contour still respects the part's hole.
+    const sel = planEngraving(doc, { fileName: 'X.dxf', index: 1, textOverride: 'AB', entityIds: ['small'] }, P({ textHeightMm: 3 }));
+    expect(sel.holeCount).toBe(1);
+    assertStrokesInside(sel, [[300, 0], [380, 0], [380, 40], [300, 40]], [{ x: 340, y: 20, r: 12 }], 2);
+  });
+
+  it('ignores hidden layers as obstacles', () => {
+    const doc = plateDoc(rect(100, 40));
+    doc.layers.push({ name: 'OFF_LAYER', color: '#ffffff', linetype: 'CONTINUOUS', lineweight: 0.25, visible: false, frozen: false, locked: false, printable: true });
+    doc.entities.push({ ...base, layer: 'OFF_LAYER', id: 'x', type: 'line', p1: { x: 0, y: 20 }, p2: { x: 100, y: 20 } } as CadEntity);
+    const plan = planEngraving(doc, { fileName: 'AB.dxf', index: 1 }, P());
+    expect(plan.status).toBe('ok');
+    expect(plan.center.y).toBeCloseTo(20, 0);
+  });
+
+  it('upper-cases text for capitals-only fonts and blocks characters the font cannot draw', () => {
+    expect(normalizeEngraveText('part-7b', 'simplex')).toBe('PART-7B');
+    const doc = plateDoc(rect(100, 40));
+    const lower = planEngraving(doc, { fileName: 'part-7b.dxf', index: 1 }, P());
+    expect(lower.text).toBe('PART-7B');
+    const bad = planEngraving(doc, { fileName: 'X.dxf', index: 1, textOverride: 'A€B' }, P());
+    expect(bad.status).toBe('unsupported');
+    expect(bad.fits).toBe(false);
+    expect(bad.warnings.join(' ')).toMatch(/cannot draw/);
+  });
+
+  it('puts the least-bad spot near the centre when nothing fits', () => {
+    const doc = plateDoc(rect(10, 4));
+    const plan = planEngraving(doc, { fileName: 'IMPOSSIBLE-NAME.dxf', index: 1 }, P({ textHeightMm: 5, minTextHeightMm: 3 }));
+    expect(plan.status).toBe('no-fit');
+    expect(Math.hypot(plan.center.x - 5, plan.center.y - 2)).toBeLessThan(2);
+  });
+
   it('warns when there is no closed contour', () => {
     const doc = createBlankDocument('open');
     doc.entities = [{ ...base, id: 'l1', type: 'line', p1: { x: 0, y: 0 }, p2: { x: 50, y: 0 } } as CadEntity];
@@ -282,6 +359,40 @@ describe('engrave apply + DXF output', () => {
     const keep = P({ replaceExisting: false });
     const third = applyEngravePlan(first, planEngraving(first, { fileName: 'A.dxf', index: 1 }, keep), keep);
     expect(third.doc.entities.filter((e) => e.layer === 'ENGRAVE')).toHaveLength(2);
+  });
+
+  it('only replaces old engraving inside the chosen part and never recolours an existing layer', () => {
+    const doc = plateDoc(rect(120, 40));
+    doc.layers.push({ name: 'ENGRAVE', color: '#123456', linetype: 'CONTINUOUS', lineweight: 0.25, visible: true, frozen: false, locked: false, printable: true });
+    const txt = (id: string, x: number, y: number) =>
+      ({ ...base, layer: 'ENGRAVE', id, type: 'text', position: { x, y }, text: 'OLD', height: 3, rotation: 0 }) as CadEntity;
+    doc.entities.push(txt('inside', 10, 10), txt('outside', 500, 500));
+    const profile = P();
+    const plan = planEngraving(doc, { fileName: 'A.dxf', index: 1 }, profile);
+    expect(plan.removeIds).toEqual(['inside']);
+    const out = applyEngravePlan(doc, plan, profile).doc;
+    expect(out.entities.some((e) => e.id === 'inside')).toBe(false);
+    expect(out.entities.some((e) => e.id === 'outside')).toBe(true);
+    expect(out.layers.find((l) => l.name === 'ENGRAVE')!.color).toBe('#123456');
+    expect(out.entities.find((e) => (e as { text?: string }).text === 'A')!.colorAci).toBe(5);
+  });
+
+  it('blocks when the cut contour itself is on the engraving layer', () => {
+    const doc = plateDoc(rect(120, 40));
+    doc.entities = doc.entities.map((e) => ({ ...e, layer: 'ENGRAVE' }));
+    const plan = planEngraving(doc, { fileName: 'A.dxf', index: 1 }, P());
+    expect(plan.status).toBe('layer-conflict');
+    expect(plan.fits).toBe(false);
+    expect(plan.warnings.join(' ')).toMatch(/another engraving layer/);
+    const out = applyEngravePlan(doc, plan, P());
+    expect(out.doc.entities).toHaveLength(1); // nothing removed, nothing added
+  });
+
+  it('writes the ISO slant into the text style', () => {
+    const doc = plateDoc(rect(120, 40));
+    const profile = P({ font: 'iso' });
+    const out = applyEngravePlan(doc, planEngraving(doc, { fileName: 'A.dxf', index: 1 }, profile), profile).doc;
+    expect(out.textStyles?.find((st) => st.name === 'ENGRAVE_ISO')?.obliqueDeg).toBeCloseTo(10.2, 1);
   });
 
   it('plans 100 files fast enough for the batch studio', () => {

@@ -3,14 +3,16 @@
  * The open drawing is always the first row; files / folders can be added for a batch of 100+ DXF files.
  * Engine: `src/libs/cam/engraveText.ts`. Canvas placement: `ENGRAVEPLACE` in `src/engine/engraveCommands.ts`.
  */
-import React, { useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import type { Point2D } from '@geom/index';
-import { aciToHex, entityToPrimitives, type CadDocument } from '@core/index';
+import { aciToHex, entityToPrimitives, isEntityVisible, type CadDocument } from '@core/index';
 import { writeDxf } from '@dxf/index';
 import {
   applyEngravePlan,
   DEFAULT_ENGRAVE_PROFILE,
   ENGRAVE_TEMPLATE_TOKENS,
+  engraveFontHasLowercase,
+  normalizeEngraveText,
   planEngraving,
   renderEngraveTemplate,
   renderEngraveTemplateDetailed,
@@ -44,10 +46,13 @@ export interface EngraveDialogProps {
   /** Noun-first: restrict the open drawing to these objects. */
   selectionIds?: string[];
   onApplyDoc: (updater: (doc: CadDocument) => CadDocument, logMsg: string) => void;
-  onStartCanvasPlace: (payload: EngravePlacePayload) => void;
+  /** `keepStudio` = other files are in the studio: park it while placing and bring it back afterwards. */
+  onStartCanvasPlace: (payload: EngravePlacePayload, keepStudio: boolean) => void;
   onDownload: (blob: Blob, fileName: string) => void;
   onLog: (msg: string) => void;
   onClose: () => void;
+  /** Parked while ENGRAVEPLACE runs on the canvas (kept mounted so the batch is not lost). */
+  hidden?: boolean;
 }
 
 const PROFILE_KEY = 'desk2d.engrave.profile.v1';
@@ -76,22 +81,34 @@ const FIT_LABEL: Record<EngravePlan['status'], string> = {
   'no-fit': 'Too big',
   'no-contour': 'No contour',
   empty: 'No text',
+  unsupported: 'Bad chars',
+  'layer-conflict': 'Layer clash',
 };
+
+/** Internal per-file field (not searchable, see BatchItem.fields) holding a manual placement. */
+const MANUAL_KEY = '_manual';
 
 interface ManualField {
   x: number;
   y: number;
   r: number;
+  /** Main-line height in drawing units at the time of the move (kept so a move never resets the size). */
+  h?: number;
 }
 function readManual(item: BatchItem<EngraveResult>): ManualField | null {
-  const raw = item.fields?.manual;
+  const raw = item.fields?.[MANUAL_KEY];
   if (!raw) return null;
   try {
     const m = JSON.parse(raw) as ManualField;
-    return Number.isFinite(m.x) && Number.isFinite(m.y) && Number.isFinite(m.r) ? m : null;
+    if (!(Number.isFinite(m.x) && Number.isFinite(m.y) && Number.isFinite(m.r))) return null;
+    return { x: m.x, y: m.y, r: m.r, h: typeof m.h === 'number' && Number.isFinite(m.h) && m.h > 0 ? m.h : undefined };
   } catch {
     return null;
   }
+}
+function manualField(m: ManualField): Record<string, string> {
+  const r4 = (v: number) => Number(v.toFixed(4));
+  return { [MANUAL_KEY]: JSON.stringify({ x: r4(m.x), y: r4(m.y), r: m.r, ...(m.h ? { h: Number(m.h.toPrecision(6)) } : {}) }) };
 }
 
 // ───────────────────────────── preview geometry (cached per document) ─────────────────────────────
@@ -103,11 +120,19 @@ interface DocShape {
   maxX: number;
   maxY: number;
 }
-const shapeCache = new WeakMap<CadDocument, DocShape>();
+const shapeCache = new WeakMap<CadDocument, Map<string, DocShape>>();
 
-function docShape(doc: CadDocument, engraveLayer: string): DocShape {
-  const hit = shapeCache.get(doc);
+/** Outline of the drawing; `hideIds` = old engraving that the "After" view replaces. Cached per doc + hidden set. */
+function docShape(doc: CadDocument, hideIds: readonly string[]): DocShape {
+  const key = hideIds.length ? [...hideIds].sort().join('|') : '';
+  let perDoc = shapeCache.get(doc);
+  if (!perDoc) {
+    perDoc = new Map();
+    shapeCache.set(doc, perDoc);
+  }
+  const hit = perDoc.get(key);
   if (hit) return hit;
+  const hide = new Set(hideIds);
   const parts: string[] = [];
   let minX = Infinity;
   let minY = Infinity;
@@ -124,7 +149,7 @@ function docShape(doc: CadDocument, engraveLayer: string): DocShape {
     }
   };
   for (const e of doc.entities) {
-    if (e.layer.toUpperCase() === engraveLayer.toUpperCase()) continue;
+    if (hide.has(e.id) || !isEntityVisible(e, doc)) continue;
     let prims: ReturnType<typeof entityToPrimitives> = [];
     try {
       prims = entityToPrimitives(e, doc);
@@ -156,7 +181,7 @@ function docShape(doc: CadDocument, engraveLayer: string): DocShape {
   const shape: DocShape = Number.isFinite(minX)
     ? { d: parts.join(''), minX, minY, maxX, maxY }
     : { d: '', minX: 0, minY: 0, maxX: 100, maxY: 100 };
-  shapeCache.set(doc, shape);
+  perDoc.set(key, shape);
   return shape;
 }
 
@@ -178,9 +203,9 @@ const EngravePreview: React.FC<{
 }> = ({ item, side, api, doc, profile }) => {
   const res = item.result!;
   const plan = res.plan;
-  const shape = docShape(doc, profile.layer);
+  const shape = docShape(doc, side === 'after' && profile.replaceExisting ? plan.removeIds : []);
   const svgRef = useRef<SVGSVGElement>(null);
-  const [drag, setDrag] = useState<{ start: Point2D; cur: Point2D } | null>(null);
+  const [drag, setDrag] = useState<{ start: Point2D; cur: Point2D; sx: number; sy: number; moved: boolean } | null>(null);
   let { minX, minY, maxX, maxY } = shape;
   for (const p of plan.box) {
     minX = Math.min(minX, p.x);
@@ -200,9 +225,9 @@ const EngravePreview: React.FC<{
     return { x: p.x, y: -p.y };
   };
   const pen = aciToHex(profile.aci);
-  const dx = drag ? drag.cur.x - drag.start.x : 0;
-  const dy = drag ? drag.cur.y - drag.start.y : 0;
-  const interactive = side === 'after' && plan.status !== 'empty';
+  const dx = drag?.moved ? drag.cur.x - drag.start.x : 0;
+  const dy = drag?.moved ? drag.cur.y - drag.start.y : 0;
+  const interactive = side === 'after' && plan.status !== 'empty' && plan.status !== 'layer-conflict';
   const boxPts = plan.box.map((p) => `${(p.x + dx).toFixed(3)},${(p.y + dy).toFixed(3)}`).join(' ');
   return (
     <svg
@@ -214,25 +239,30 @@ const EngravePreview: React.FC<{
       data-testid={`eng-preview-${side}`}
       style={{ cursor: interactive ? (drag ? 'grabbing' : 'grab') : undefined, touchAction: 'none' }}
       onPointerDown={(e) => {
-        if (!interactive) return;
+        if (!interactive || e.button !== 0) return;
         const w = toWorld(e);
         if (!w) return;
         (e.currentTarget as Element).setPointerCapture?.(e.pointerId);
-        // Clicking away from the text jumps it there; grabbing the text moves it relative.
-        setDrag({ start: plan.center, cur: w });
+        // The text moves by the pointer delta (no jump on grab); a click without a 3 px move changes nothing.
+        setDrag({ start: w, cur: w, sx: e.clientX, sy: e.clientY, moved: false });
       }}
       onPointerMove={(e) => {
         if (!drag) return;
         const w = toWorld(e);
-        if (w) setDrag({ ...drag, cur: w });
+        if (!w) return;
+        const moved = drag.moved || Math.hypot(e.clientX - drag.sx, e.clientY - drag.sy) >= 3;
+        setDrag({ ...drag, cur: w, moved });
       }}
       onPointerUp={() => {
         if (!drag) return;
+        const wasMoved = drag.moved;
         const c = { x: plan.center.x + dx, y: plan.center.y + dy };
         setDrag(null);
-        if (Math.hypot(dx, dy) < span * 1e-4) return;
-        api.setFields({ manual: JSON.stringify({ x: Number(c.x.toFixed(4)), y: Number(c.y.toFixed(4)), r: plan.rotationDeg }) });
+        if (!wasMoved) return;
+        api.setFields(manualField({ x: c.x, y: c.y, r: plan.rotationDeg, h: plan.height }));
       }}
+      onPointerCancel={() => setDrag(null)}
+      onLostPointerCapture={() => setDrag(null)}
     >
       <g transform="scale(1,-1)">
         <path d={shape.d} fill="none" stroke="var(--text-main, #e6edf3)" strokeWidth={sw} opacity={side === 'after' ? 0.75 : 1} />
@@ -255,8 +285,13 @@ export function EngraveDialog(props: EngraveDialogProps): React.ReactElement {
   });
   const [rotationMode, setRotationMode] = useState<'auto' | 'fixed'>(profile.rotation === 'auto' ? 'auto' : 'fixed');
   const sessionDate = useRef(new Date()).current;
+  /** Sequence numbers for `{n}`: files are numbered 1, 2, 3 … in the order added; the open drawing is always 1. */
   const seqRef = useRef(new Map<string, number>());
   const templateRef = useRef<HTMLInputElement>(null);
+  const subTemplateRef = useRef<HTMLInputElement>(null);
+  const fileRowsRef = useRef(0);
+  // Parsed batch files live in a module cache while the studio is mounted; drop them when it unmounts.
+  useEffect(() => () => docCache.clear(), []);
   const [lastFocusedTemplate, setLastFocusedTemplate] = useState<'template' | 'subTemplate'>('template');
 
   const setProfile = (patch: Partial<EngraveProfile>) => {
@@ -288,7 +323,7 @@ export function EngraveDialog(props: EngraveDialogProps): React.ReactElement {
       index: seq,
       textOverride: item.fields?.text,
       subTextOverride: item.fields?.sub,
-      manual: m ? { center: { x: m.x, y: m.y }, rotationDeg: m.r } : undefined,
+      manual: m ? { center: { x: m.x, y: m.y }, rotationDeg: m.r, height: m.h } : undefined,
       entityIds: data?.entityIds,
     };
   };
@@ -301,7 +336,7 @@ export function EngraveDialog(props: EngraveDialogProps): React.ReactElement {
   const insertToken = (token: string) => {
     const key = lastFocusedTemplate;
     setProfile({ [key]: `${profile[key]}${profile[key] && !profile[key].endsWith(' ') ? ' ' : ''}${token}` } as Partial<EngraveProfile>);
-    templateRef.current?.focus();
+    (key === 'subTemplate' ? subTemplateRef : templateRef).current?.focus();
   };
 
   const num = (v: string) => (v.trim() === '' ? NaN : Number(v));
@@ -381,6 +416,11 @@ export function EngraveDialog(props: EngraveDialogProps): React.ReactElement {
             <option value="iso">ISO (single line)</option>
             <option value="gothic">Gothic (double line)</option>
           </select>
+          {!engraveFontHasLowercase(profile.font) && (
+            <span className="bfs-dim" data-testid="eng-caps-note" title="The built-in single-line fonts have capitals only">
+              capitals only
+            </span>
+          )}
         </label>
         <label>
           Output{' '}
@@ -461,6 +501,7 @@ export function EngraveDialog(props: EngraveDialogProps): React.ReactElement {
         <label className="eng-grow">
           Sub line template{' '}
           <input
+            ref={subTemplateRef}
             type="text"
             className="eng-template"
             placeholder="empty = no sub line (free text per file in the list)"
@@ -499,10 +540,13 @@ export function EngraveDialog(props: EngraveDialogProps): React.ReactElement {
     outputExt: '.dxf',
     defaultSuffix: '_engraved',
     configKey: JSON.stringify(profile),
+    // The open drawing is changed in place (Apply to Drawing / Place on Canvas), never written by batch Save.
+    saveCustomSources: false,
     process: async (item) => {
       let seq = seqRef.current.get(item.id);
       if (seq === undefined) {
-        seq = seqRef.current.size + 1;
+        // {n} counts batch files only; the open drawing (changed in place) is always 1.
+        seq = item.source.kind === 'custom' ? 1 : ++fileRowsRef.current;
         seqRef.current.set(item.id, seq);
       }
       let doc: CadDocument | null = docFor(item);
@@ -522,8 +566,8 @@ export function EngraveDialog(props: EngraveDialogProps): React.ReactElement {
       return {
         result: {
           plan,
-          autoText: renderEngraveTemplate(profile.template, ctx),
-          autoSub: renderEngraveTemplate(profile.subTemplate, ctx),
+          autoText: normalizeEngraveText(renderEngraveTemplate(profile.template, ctx), profile.font),
+          autoSub: normalizeEngraveText(renderEngraveTemplate(profile.subTemplate, ctx), profile.font),
           seq,
           units: doc.settings.units,
         },
@@ -546,20 +590,17 @@ export function EngraveDialog(props: EngraveDialogProps): React.ReactElement {
         editable: { ariaLabel: 'Sub line', placeholder: 'free text…', maxLength: 200 },
       },
       {
-        id: 'height',
-        header: 'Height',
-        align: 'right',
-        value: (it) => (it.result ? Number(((it.result.plan.height * unitToMm(it.result.units)) || 0).toFixed(2)) : null),
-        render: (it) => (it.result ? `${(it.result.plan.height * unitToMm(it.result.units)).toFixed(1)} mm` : ''),
-      },
-      {
         id: 'fit',
-        header: 'Fit',
-        value: (it) => (it.result ? FIT_LABEL[it.result.plan.status] : ''),
+        header: 'Fit · height',
+        title: 'Whether the text fits inside the part, and the engraved cap height',
+        value: (it) => (it.result ? `${FIT_LABEL[it.result.plan.status]} ${(it.result.plan.height * unitToMm(it.result.units)).toFixed(1)}` : ''),
         render: (it) =>
           it.result ? (
-            <span className={`eng-fit eng-fit-${it.result.plan.fits ? 'ok' : 'bad'}`} data-testid="eng-fit" data-fit={it.result.plan.status}>
-              {FIT_LABEL[it.result.plan.status]}
+            <span className="eng-fit-cell">
+              <span className={`eng-fit eng-fit-${it.result.plan.fits ? 'ok' : 'bad'}`} data-testid="eng-fit" data-fit={it.result.plan.status}>
+                {FIT_LABEL[it.result.plan.status]}
+              </span>{' '}
+              <span className="bfs-dim">{(it.result.plan.height * unitToMm(it.result.units)).toFixed(1)}</span>
             </span>
           ) : (
             ''
@@ -582,25 +623,30 @@ export function EngraveDialog(props: EngraveDialogProps): React.ReactElement {
         <div className="eng-details" data-testid="eng-details">
           <div className="bfs-dim">
             {FIT_LABEL[p.status]} · height {(p.height * toMm).toFixed(1)} mm · rotation {Number(p.rotationDeg.toFixed(1))}° · clearance{' '}
-            {p.clearance === Infinity ? '—' : `${(p.clearance * toMm).toFixed(1)} mm`} · layer <b>{profile.layer}</b> pen <b>{profile.aci}</b>
+            {p.clearance === Infinity ? '—' : p.clearance < 0 ? 'overlaps an edge/hole' : `${(p.clearance * toMm).toFixed(1)} mm`} · layer <b>{profile.layer}</b> pen <b>{profile.aci}</b>
             {p.holeCount > 0 ? ` · ${p.holeCount} hole(s) avoided` : ''}
           </div>
+          {isDrawing && (
+            <div className="bfs-dim" data-testid="eng-inplace-note">
+              Open drawing: changed in place with “Apply to Drawing” or “Place on Canvas” (one Undo step) — not part of the batch Save.
+            </div>
+          )}
           <div className="eng-detail-actions">
             <span className="bfs-dim">Drag the text in “After” to move it.</span>
             <button
               type="button"
               className="mini-btn"
               data-testid="eng-rotate"
-              disabled={p.status === 'empty'}
+              disabled={p.status === 'empty' || p.status === 'layer-conflict'}
               onClick={() => {
                 let r2 = p.rotationDeg + 90;
                 while (r2 > 180) r2 -= 360;
-                api.setFields({ manual: JSON.stringify({ x: p.center.x, y: p.center.y, r: r2 }) });
+                api.setFields(manualField({ x: p.center.x, y: p.center.y, r: r2, h: p.height }));
               }}
             >
               Rotate 90°
             </button>
-            <button type="button" className="mini-btn" data-testid="eng-auto" disabled={!manual} onClick={() => api.setFields({ manual: undefined })}>
+            <button type="button" className="mini-btn" data-testid="eng-auto" disabled={!manual} onClick={() => api.setFields({ [MANUAL_KEY]: undefined })}>
               Auto place
             </button>
             {isDrawing && (
@@ -608,16 +654,20 @@ export function EngraveDialog(props: EngraveDialogProps): React.ReactElement {
                 type="button"
                 className="mini-btn accent"
                 data-testid="eng-place-canvas"
-                disabled={p.status === 'empty'}
-                title="Close the studio and click the position on the drawing (ghost preview + object snaps, R = rotate, Esc = cancel)"
+                disabled={p.status === 'empty' || p.status === 'layer-conflict' || p.status === 'unsupported'}
+                title="Hide the studio and click the position on the drawing (ghost preview + object snaps, R = rotate, Esc = cancel). With other files in the list the studio comes back afterwards."
                 onClick={() =>
-                  props.onStartCanvasPlace({
-                    fileName: item.fileName,
-                    text: p.text,
-                    subText: p.subText,
-                    profile,
-                    entityIds: item.source.kind === 'custom' ? (item.source.data as DrawingSourceData).entityIds : undefined,
-                  })
+                  props.onStartCanvasPlace(
+                    {
+                      fileName: item.fileName,
+                      text: p.text,
+                      subText: p.subText,
+                      profile,
+                      entityIds: item.source.kind === 'custom' ? (item.source.data as DrawingSourceData).entityIds : undefined,
+                      height: p.height,
+                    },
+                    fileRowsRef.current > 0,
+                  )
                 }
               >
                 Place on Canvas →
@@ -630,7 +680,18 @@ export function EngraveDialog(props: EngraveDialogProps): React.ReactElement {
     saveBlocker: (item) => {
       const st = item.result?.plan.status;
       if (!st || item.result?.plan.fits) return null;
-      return st === 'no-contour' ? 'no closed contour — place it manually' : st === 'empty' ? 'no text' : 'text does not fit — move or shorten it';
+      switch (st) {
+        case 'no-contour':
+          return 'no closed contour — place it manually';
+        case 'empty':
+          return 'no text';
+        case 'unsupported':
+          return 'characters the font cannot draw — edit the text';
+        case 'layer-conflict':
+          return `cut contour is on layer ${profile.layer} — pick another engraving layer`;
+        default:
+          return 'text does not fit — move or shorten it';
+      }
     },
     buildOutput: (item) => {
       const doc = docFor(item);
@@ -659,7 +720,7 @@ export function EngraveDialog(props: EngraveDialogProps): React.ReactElement {
     applyToDrawing: {
       label: 'Apply to Drawing',
       canApply: (item) => item.source.kind === 'custom' && Boolean(item.result?.plan.fits),
-      apply: (item) => {
+      apply: (item, ctx) => {
         const seq = item.result?.seq ?? 1;
         const input = inputFor(item, seq);
         let text = '';
@@ -672,19 +733,17 @@ export function EngraveDialog(props: EngraveDialogProps): React.ReactElement {
           `ENGRAVETEXT: Engraved "${item.result?.plan.text ?? text}" on layer ${profile.layer} (pen ${profile.aci}). Ctrl+Z undoes it.`,
         );
         // Reveal the result on the canvas when only the open drawing is in the studio; keep a batch open.
-        if (seqRef.current.size <= 1) props.onClose();
+        if (ctx.itemCount <= 1) props.onClose();
       },
     },
   };
 
   return (
     <BatchFileStudio
+      hidden={props.hidden}
       operation={operation}
       initialSources={initialSources}
-      onClose={() => {
-        docCache.clear();
-        props.onClose();
-      }}
+      onClose={props.onClose}
       onDownload={props.onDownload}
       onLog={props.onLog}
     />

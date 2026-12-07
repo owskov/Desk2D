@@ -164,7 +164,7 @@ export default {
         return `TEXT "${t.text}" on ${LAYER} pen ${PEN} inside the plate; Ctrl+Z removed it`;
       });
 
-      await recordStep('Engrave Name', 'Studio > Place on Canvas', 'Canvas placement: ghost + OSNAP (exact corner) + edge warning + R + click, then Esc cancels', async () => {
+      await recordStep('Engrave Name', 'Studio > Place on Canvas', 'Canvas placement: ghost + OSNAP (exact corner) + red spot refused + R + click, then Esc cancels', async () => {
         await openStudio();
         await waitIdle();
         await page.locator('[data-testid="eng-place-canvas"]').click();
@@ -179,15 +179,13 @@ export default {
         await waitRaf(page);
         const logs = (await page.evaluate(() => window.__DESK2D_TEST__.getStateSummary().lastLogs)).join(' | ');
         assert(/at \(200\.00, 100\.00\)/.test(logs), `OSNAP did not snap the placement to the corner: ${logs.slice(-300)}`);
-        assert(/warning/i.test(logs), 'placing on the edge must warn');
-        assert((await engraveEnts()).length > 0, 'snap click placed text');
-        await page.keyboard.press('Control+z');
-        await waitRaf(page);
-        assert((await engraveEnts()).length === 0, 'undo snap test');
-        await openStudio();
-        await waitIdle();
-        await page.locator('[data-testid="eng-place-canvas"]').click();
-        await page.waitForFunction(() => window.__DESK2D_TEST__.getStateSummary().activeCommand?.name === 'ENGRAVEPLACE', null, { timeout: 3000 });
+        // A red ghost (on the edge) is never committed: actionable message, command stays active.
+        assert(/Not placed at \(200\.00, 100\.00\).*(green|Esc)/.test(logs), `edge click must be refused with guidance: ${logs.slice(-300)}`);
+        assert((await engraveEnts()).length === 0, 'a red (no-fit) spot must not add text');
+        assert(
+          (await page.evaluate(() => window.__DESK2D_TEST__.getStateSummary().activeCommand?.name)) === 'ENGRAVEPLACE',
+          'ENGRAVEPLACE must stay active after a refused click',
+        );
         await submitCli(page, 'R');
         await page.waitForFunction(() => /rot 90/.test(window.__DESK2D_TEST__.getStateSummary().activeCommand?.prompt || ''), null, { timeout: 3000 });
         const target = await worldToPagePoint(page, 30, 50);
@@ -212,7 +210,7 @@ export default {
         await page.keyboard.press('Control+z');
         await waitRaf(page);
         assert((await engraveEnts()).length === 0, 'Undo removes the canvas-placed text');
-        return 'ghost placement with OSNAP, R rotated 90°, click committed inside the part; Esc left no orphans; Undo clean';
+        return 'OSNAP corner click refused (red ghost) with guidance, R rotated 90°, green click committed inside the part; Esc left no orphans; Undo clean';
       });
 
       await recordStep('Engrave Name', 'Select part + Ribbon > Engrave Name', 'Noun-First (selected part only)', async () => {
@@ -316,7 +314,8 @@ export default {
         const row = page.locator(`[data-testid="bfs-row"][data-file="PART-001_S235_rev-B.dxf"]`);
         const textInput = row.locator('[data-testid="bfs-edit-text"]');
         const auto = await textInput.inputValue();
-        assert(auto === 'PART-001_S235_rev-B', `template {base} should give the file name, got ${auto}`);
+        // The built-in single-line fonts are capitals-only, so the list shows what the machine engraves.
+        assert(auto === 'PART-001_S235_REV-B', `template {base} should give the file name in capitals, got ${auto}`);
         await textInput.fill('ORDER 4711');
         await row.locator('[data-testid="bfs-edit-sub"]').fill('S235 4MM');
         await waitIdle();
@@ -413,7 +412,27 @@ export default {
         assert(p1.includes('ORDER 4711') && p1.includes('S235 4MM'), `PART-001 text/sub line wrong: ${p1}`);
         const banner = await page.locator('[data-testid="bfs-banner"]').innerText();
         assert(/Not saved:.*PART-002_ALU\.dxf \(text does not fit/.test(banner), `banner must name the file that was not saved: ${banner}`);
+        // The open drawing row is changed in place only — never part of the batch ZIP.
+        const drawingRow = page.locator(`${studio} [data-testid="bfs-row"]`).first();
+        assert((await drawingRow.locator('[data-testid="bfs-inplace"]').count()) === 1, 'drawing row must show the in-place marker');
+        assert((await drawingRow.locator('[data-testid="bfs-include"]').count()) === 0, 'drawing row must not have a Save checkbox');
+        const drawingName = await drawingRow.getAttribute('data-file');
+        assert(!banner.includes(`${drawingName} (`), `the open drawing must not be listed as a failed save: ${banner}`);
         return `ZIP with ${dxfNames.length} DXF + CSV/JSON; ${checked} files checked (layer ${LAYER}, pen ${PEN}, inside plate, clear of holes); too-small part reported`;
+      });
+
+      await recordStep('Engrave Name', 'Drawing row > Place on Canvas (batch kept)', 'Studio parks during canvas placement and comes back', async () => {
+        await page.locator(`${studio} [data-testid="bfs-row"]`).first().click({ position: { x: 40, y: 8 } });
+        await page.locator('[data-testid="eng-place-canvas"]').click();
+        await page.waitForFunction(() => window.__DESK2D_TEST__.getStateSummary().activeCommand?.name === 'ENGRAVEPLACE', null, { timeout: 3000 });
+        assert(!(await page.locator(studio).isVisible()), 'studio must be hidden while placing on the canvas');
+        await page.keyboard.press('Escape');
+        await page.waitForSelector(studio, { state: 'visible', timeout: 4000 });
+        assert((await rowCount()) === files.length + 1, `batch rows must survive the canvas detour, got ${await rowCount()}`);
+        const v1 = await page.locator(`[data-testid="bfs-row"][data-file="PART-001_S235_rev-B.dxf"] [data-testid="bfs-edit-text"]`).inputValue();
+        assert(v1 === 'ORDER 4711', 'per-file edits survive the canvas detour');
+        assert((await engraveEnts()).length === 0, 'Esc during placement adds nothing');
+        return `studio hidden during ENGRAVEPLACE, Esc brought it back with ${files.length + 1} rows and the edits intact`;
       });
 
       await recordStep('Engrave Name', 'Esc', 'Close studio', async () => {

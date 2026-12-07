@@ -95,6 +95,11 @@ export interface BatchOperation<R> {
    * Blocked items are left out of the Save count and named in the banner after Save.
    */
   saveBlocker?: (item: BatchItem<R>) => string | null;
+  /**
+   * `false` keeps `custom` sources (e.g. the open drawing) out of batch Save — they are changed in place
+   * with `applyToDrawing` instead and get a "use Apply" hint. Default `true`.
+   */
+  saveCustomSources?: boolean;
   reportFields?: (item: BatchItem<R>) => Record<string, string | number>;
   /** Extra metadata in the JSON report (profile, output settings…). */
   reportMeta?: () => Record<string, unknown>;
@@ -104,7 +109,8 @@ export interface BatchOperation<R> {
   applyToDrawing?: {
     label: string;
     canApply: (item: BatchItem<R>) => boolean;
-    apply: (item: BatchItem<R>) => void;
+    /** `ctx.itemCount` = rows in the studio (e.g. close the studio when the drawing is the only row). */
+    apply: (item: BatchItem<R>, ctx: { itemCount: number }) => void;
   };
 }
 
@@ -114,6 +120,11 @@ export interface BatchFileStudioProps<R> {
   onClose: () => void;
   onDownload: (blob: Blob, fileName: string) => void;
   onLog?: (msg: string) => void;
+  /**
+   * Park the studio without unmounting it (e.g. while the user places something on the canvas): it is not
+   * shown, keeps all rows/edits and ignores Esc until shown again.
+   */
+  hidden?: boolean;
 }
 
 interface BrowserFileHandle {
@@ -205,7 +216,13 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
   const [includeReport, setIncludeReport] = useState(true);
   const [banner, setBanner] = useState<{ kind: 'info' | 'ok' | 'warn' | 'error'; text: string } | null>(null);
   const [confirmClose, setConfirmClose] = useState(false);
-  const [overwritePrompt, setOverwritePrompt] = useState<{ dir: BrowserDirHandle; files: BatchSaveFile[]; existing: string[] } | null>(null);
+  const [overwritePrompt, setOverwritePrompt] = useState<{
+    dir: BrowserDirHandle;
+    files: BatchSaveFile[];
+    itemIds: string[];
+    failed: string[];
+    existing: string[];
+  } | null>(null);
   const [saving, setSaving] = useState(false);
   const [dragOver, setDragOver] = useState(false);
   const [showSettings, setShowSettings] = useState(true);
@@ -302,7 +319,10 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
           return it.note;
         default: {
           const col = columnById.get(sortKey);
-          return col ? col.value(it) : null;
+          if (!col) return null;
+          // Editable columns sort by what the row shows: the user's text, else the computed value.
+          const own = col.editable ? it.fields?.[col.id] : undefined;
+          return own !== undefined ? own : col.value(it);
         }
       }
     };
@@ -310,7 +330,14 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
   }, [items, filter, search, sortKey, sortDir, columnById, orderIndex]);
 
   const selected = useMemo(() => items.find((it) => it.id === selectedId) ?? null, [items, selectedId]);
-  const isBlocked = useCallback((it: BatchItem<R>) => Boolean(opRef.current.saveBlocker?.(it)), []);
+  const isSaveExcluded = useCallback(
+    (it: BatchItem<R>) => opRef.current.saveCustomSources === false && it.source.kind === 'custom',
+    [],
+  );
+  const isBlocked = useCallback(
+    (it: BatchItem<R>) => isSaveExcluded(it) || Boolean(opRef.current.saveBlocker?.(it)),
+    [isSaveExcluded],
+  );
   // eslint-disable-next-line react-hooks/exhaustive-deps
   const summary = useMemo(() => summarizeBatch(items, isBlocked), [items, isBlocked, operation.configKey]);
   const unsaved = summary.saveable > 0 && editRev > lastSaveRev;
@@ -443,7 +470,7 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
   };
 
   const collectOutputs = (): { files: BatchSaveFile[]; itemIds: string[]; failed: string[] } => {
-    const processed = items.filter((it) => it.include && (it.status === 'ready' || it.status === 'warning'));
+    const processed = items.filter((it) => it.include && (it.status === 'ready' || it.status === 'warning') && !isSaveExcluded(it));
     const failed: string[] = [];
     const saveable = processed.filter((it) => {
       const reason = operation.saveBlocker?.(it);
@@ -475,7 +502,7 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
     setLastSaveRev(editRev);
   };
 
-  const writeToFolder = async (dir: BrowserDirHandle, files: BatchSaveFile[], itemIds: string[]) => {
+  const writeToFolder = async (dir: BrowserDirHandle, files: BatchSaveFile[], itemIds: string[], failed: string[]) => {
     let written = 0;
     for (const f of files) {
       const fh = await dir.getFileHandle(f.fileName, { create: true });
@@ -499,7 +526,7 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
     }
     markSaved(itemIds, files);
     const msg = `Saved ${written} file(s) to folder "${dir.name ?? 'selected folder'}"${includeReport ? ' + report (CSV/JSON)' : ''}.`;
-    setBanner({ kind: 'ok', text: msg });
+    setBanner({ kind: failed.length > 0 ? 'warn' : 'ok', text: failed.length > 0 ? `${msg} Not saved: ${failed.join(', ')}` : msg });
     onLog?.(`${operation.title}: ${msg}`);
   };
 
@@ -512,7 +539,9 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
         text:
           items.length === 0
             ? `Nothing to save yet — click “+ Add Files…” or drop ${operation.acceptLabel} files here.`
-            : failed.length > 0
+            : items.every((it) => isSaveExcluded(it))
+              ? `The open drawing is changed in place with “${operation.applyToDrawing?.label ?? 'Apply'}” (one Undo step). Add ${operation.acceptLabel} files for a batch Save.`
+              : failed.length > 0
               ? `Nothing to save — ${failed.slice(0, 3).join('; ')}${failed.length > 3 ? ` (+${failed.length - 3} more)` : ''}. Fix those rows (filter “To check”) first.`
               : 'Nothing to save — every file is excluded, still processing or failed. Tick “Save” on a row or fix the errors first.',
       });
@@ -538,10 +567,10 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
           }
         }
         if (existing.length > 0) {
-          setOverwritePrompt({ dir, files, existing });
+          setOverwritePrompt({ dir, files, itemIds, failed, existing });
           return;
         }
-        await writeToFolder(dir, files, itemIds);
+        await writeToFolder(dir, files, itemIds, failed);
       } else {
         const savedItems = items.map((it) => {
           const idx = itemIds.indexOf(it.id);
@@ -586,7 +615,7 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.key !== 'Escape') return;
+      if (e.key !== 'Escape' || props.hidden) return;
       const t = e.target as HTMLElement | null;
       if (t && t.tagName === 'INPUT' && (t as HTMLInputElement).type === 'search' && (t as HTMLInputElement).value) return;
       e.preventDefault();
@@ -599,7 +628,7 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
     };
     window.addEventListener('keydown', onKey, true);
     return () => window.removeEventListener('keydown', onKey, true);
-  }, [requestClose, overwritePrompt]);
+  }, [requestClose, overwritePrompt, props.hidden]);
 
   const onListKeyDown = (e: React.KeyboardEvent) => {
     const target = e.target as HTMLElement;
@@ -699,7 +728,11 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
   );
 
   return (
-    <div className="modal-backdrop bfs-backdrop" onMouseDown={(e) => e.target === e.currentTarget && requestClose()}>
+    <div
+      className="modal-backdrop bfs-backdrop"
+      style={props.hidden ? { display: 'none' } : undefined}
+      aria-hidden={props.hidden ? true : undefined}
+      onMouseDown={(e) => e.target === e.currentTarget && requestClose()}>
       <div
         ref={cardRef}
         className={`modal-card bfs-modal ${dragOver ? 'drag-over' : ''}`}
@@ -870,13 +903,24 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
                           onMouseDown={() => setSelectedId(it.id)}
                         >
                           <td className="bfs-center">
-                            <input
-                              type="checkbox"
-                              aria-label={`Save ${it.fileName}`}
-                              data-testid="bfs-include"
-                              checked={it.include}
-                              onChange={(e) => patchItem(it.id, { include: e.target.checked })}
-                            />
+                            {isSaveExcluded(it) ? (
+                              <span
+                                className="bfs-inplace"
+                                data-testid="bfs-inplace"
+                                title={`Not part of the batch Save — use “${applyAction?.label ?? 'Apply'}” to change the open drawing in place`}
+                                aria-label="Changed in place, not saved with the batch"
+                              >
+                                ✎
+                              </span>
+                            ) : (
+                              <input
+                                type="checkbox"
+                                aria-label={`Save ${it.fileName}`}
+                                data-testid="bfs-include"
+                                checked={it.include}
+                                onChange={(e) => patchItem(it.id, { include: e.target.checked })}
+                              />
+                            )}
                           </td>
                           <td className="bfs-right bfs-dim">{orderIndex.get(it.id)}</td>
                           <td className="bfs-file" title={it.relPath ?? it.fileName}>
@@ -1126,10 +1170,9 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
               onClick={async () => {
                 const p = overwritePrompt;
                 setOverwritePrompt(null);
-                const { itemIds } = collectOutputs();
                 setSaving(true);
                 try {
-                  await writeToFolder(p.dir, p.files, itemIds);
+                  await writeToFolder(p.dir, p.files, p.itemIds, p.failed);
                 } catch (err) {
                   setBanner({ kind: 'error', text: `Save failed: ${err instanceof Error ? err.message : String(err)}` });
                 } finally {
@@ -1216,7 +1259,7 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
                 data-testid="bfs-apply-drawing"
                 disabled={!canApplySelected}
                 title={canApplySelected ? 'Apply to the open drawing (one Undo step)' : 'Select the “current drawing” row to apply in place'}
-                onClick={() => selected && applyAction.apply(selected)}
+                onClick={() => selected && applyAction.apply(selected, { itemCount: items.length })}
               >
                 {applyAction.label}
               </button>
@@ -1235,7 +1278,9 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
                   : summary.saveable === 0
                     ? items.length === 0
                       ? 'Add files first'
-                      : 'Nothing can be saved yet — check the rows under “To check” / “Errors”'
+                      : items.every((it) => isSaveExcluded(it))
+                        ? `The open drawing is changed in place with “${applyAction?.label ?? 'Apply'}” — add files for a batch Save`
+                        : 'Nothing can be saved yet — check the rows under “To check” / “Errors”'
                     : 'Write the processed files'
               }
               onClick={() => void handleSave()}

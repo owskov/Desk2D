@@ -54,9 +54,17 @@ time and yields to the UI between files).
 - A column with `editable: { placeholder?, ariaLabel?, maxLength? }` renders an inline input. It shows
   `item.fields[col.id]` once the user typed something, otherwise `col.value(item)` (e.g. the template result).
   Typing stores the value in `item.fields` and re-processes that one item; ↺ clears it again. ↑/↓ move between
-  rows in the same column (like the note). Fields are searched and can go into `reportFields`.
+  rows in the same column (like the note). Editable columns sort by what the row shows (the user's text, else
+  `value`). Fields are searched (except keys starting with `_`, meant for internal per-file data such as a JSON
+  placement) and can go into `reportFields`.
 - `saveBlocker(item)` (optional) returns a short reason when a processed item must not be written (e.g. text does not
-  fit). Blocked items are left out of the Save count and named in the banner after Save.
+  fit). Blocked items are left out of the Save count and named in the banner after Save (ZIP and folder).
+- `saveCustomSources: false` (optional, default `true`) keeps `custom` sources such as the open drawing out of batch
+  Save. The row shows ✎ instead of the Save checkbox; it is changed in place with `applyToDrawing`.
+- `applyToDrawing.apply(item, { itemCount })` gets the number of rows, e.g. to close the studio when the drawing
+  is the only row and keep a batch open otherwise.
+- Prop `hidden` parks the studio without unmounting it (rows, edits and results are kept, Esc is ignored), e.g.
+  while the user places something on the canvas; the host shows it again afterwards.
 - `renderPreview(item, side, api)` and `renderDetails(item, api)` receive `api.setFields(patch)` so an operation
   can store per-file data (e.g. a manual placement dragged in the preview) and re-process the item.
 
@@ -66,4 +74,4 @@ time and yields to the UI between files).
 (`data-file`, `data-status`), `bfs-note-input`, `bfs-include`, `bfs-search`, `bfs-filter-<id>`, `bfs-sort-<col>`,
 `bfs-prev`/`bfs-next`, `bfs-preview-name`, `bfs-before`/`bfs-after`, `bfs-view-side`/`bfs-view-slider`,
 `bfs-override-<rule>`, `bfs-save-target`, `bfs-naming-mode`, `bfs-suffix`, `bfs-include-report`, `bfs-save`,
-`bfs-banner`, `bfs-confirm-close`, `bfs-apply-drawing`, `bfs-edit-<col>`, `bfs-reset-<col>`.
+`bfs-banner`, `bfs-confirm-close`, `bfs-apply-drawing`, `bfs-edit-<col>`, `bfs-reset-<col>`, `bfs-inplace`.

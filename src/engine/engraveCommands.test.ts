@@ -65,10 +65,24 @@ describe('ENGRAVEPLACE canvas placement', () => {
     expect(out.layers.some((l) => l.name === 'ENGRAVE')).toBe(true);
   });
 
-  it('warns but still lets the user undo when placed on an edge', () => {
+  it('never commits a red ghost: an edge click keeps the command active', () => {
     const doc = twoPlates();
-    const click = handleCommandPoint(createEngravePlaceState(payload), { x: 0, y: 0 }, doc, 1);
-    expect(click.logs?.join(' ')).toMatch(/warning/);
+    const st = createEngravePlaceState(payload);
+    const click = handleCommandPoint(st, { x: 0, y: 0 }, doc, 1);
+    expect(click.docPatch).toBeUndefined();
+    expect(click.pushUndo).toBeFalsy();
+    expect(click.nextState?.name).toBe('ENGRAVEPLACE');
+    expect(click.logs?.join(' ')).toMatch(/Not placed/);
+  });
+
+  it('places on the smaller part when clicked there and keeps the studio height', () => {
+    const doc = twoPlates();
+    const st = createEngravePlaceState({ ...payload, subText: '', height: 4 });
+    const click = handleCommandPoint(st, { x: 340, y: 15 }, doc, 1);
+    expect(click.docPatch).toBeDefined();
+    const out = click.docPatch!(doc);
+    const t = out.entities.find((e) => e.layer === 'ENGRAVE') as { height: number };
+    expect(t.height).toBeCloseTo(4, 6);
   });
 
   it('cancels with C / Enter without changing the drawing', () => {
