@@ -564,11 +564,18 @@ function writeCommonProps(b: DxfBuilder, e: CadEntity, ownerHandle: string, inPa
 /** Registered application name for Desk2D XDATA (regions survive a DXF round trip). */
 export const DESK2D_APPID = 'DESK2D';
 
-function emitDesk2dXdata(b: DxfBuilder, tag: string, reals: readonly number[] = []): void {
+function emitDesk2dXdata(b: DxfBuilder, tag: string, reals: readonly number[] = [], strings: readonly string[] = []): void {
   b.pair(1001, DESK2D_APPID);
   b.pair(1000, tag);
+  for (const t of strings) b.pair(1000, t);
   for (const r of reals) b.pair(1040, r);
 }
+
+/**
+ * DXF version of the export in progress. Native gradient HATCH records (450–470) exist from R2004
+ * (AC1018) on; an AC1015 file gets a plain solid fill and Desk2D keeps the gradient in XDATA.
+ */
+let exportVersion: DxfExportVersion = 'AC1015';
 
 const GRADIENT_DXF_NAMES: Record<string, string> = {
   linear: 'LINEAR',
@@ -1706,20 +1713,23 @@ function writeEntity(
       }
       const validLoops = loopsToWrite.filter((l) => l.length >= 3);
       if (e.type === 'gradient') {
-        // Real AutoCAD gradient HATCH (no extra outline: the boundary geometry is separate).
+        // Gradient HATCH (no extra outline: the boundary geometry is separate). Native gradient records
+        // only for R2004+ output; AC1015 gets a solid fill in colour 1. XDATA keeps the exact settings.
         if (validLoops.length > 0) {
           const opacity = e.opacity ?? 1;
+          const color1 = e.color1 || '#0ea5e9';
+          const color2 = e.color2 || '#1e3a8a';
           const fillEnt: CadEntity = {
             ...e,
-            color: e.color1 || e.color,
+            color: color1,
             ...(opacity < 0.999 ? { transparency: Math.min(0.9, 1 - opacity) } : {}),
           };
-          emitDxfSolidHatch(b, fillEnt, validLoops, ownerHandle, inPaperSpace, {
-            color1: e.color1 || '#0ea5e9',
-            color2: e.color2 || '#1e3a8a',
-            style: e.gradientStyle,
-            angleDeg: e.angle ?? 0,
-          });
+          const native =
+            exportVersion !== 'AC1015'
+              ? { color1, color2, style: e.gradientStyle, angleDeg: e.angle ?? 0 }
+              : undefined;
+          emitDxfSolidHatch(b, fillEnt, validLoops, ownerHandle, inPaperSpace, native);
+          emitDesk2dXdata(b, 'GRADIENT', [opacity, e.angle ?? 0], [e.gradientStyle || 'linear', color1, color2]);
         }
         break;
       }
@@ -1867,6 +1877,7 @@ export type DxfExportVersion = 'AC1015' | 'AC1024' | 'AC1032';
  */
 export function writeDxf(doc: CadDocument, options?: { version?: DxfExportVersion }): string {
   const acadVer: DxfExportVersion = options?.version ?? 'AC1015';
+  exportVersion = acadVer;
   const reservedHandles = new Set<string>();
   const reserveList = (list?: readonly CadEntity[]) => {
     if (!list) return;

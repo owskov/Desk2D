@@ -132,7 +132,6 @@ import {
   writeLargeAutosaveIdb,
   writeShowPreviewFeatures,
   writeSuppressDefaultAppPrompt,
-  entityFillLoops,
 } from '@core/index';
 import { exportDocumentToDwgModern, parseDwg, summarizeDwgExportSimplifications, writeDwg } from '@dwg/index';
 import { decodeDxfBytes, parseDxf, parseDxfWithStats, summarizeDxfExportSimplifications, writeDxf } from '@dxf/index';
@@ -6637,16 +6636,14 @@ export const App: React.FC = () => {
           setActiveCommand(st);
           appendLogs([st.prompt]);
         }}
-        onSuperHatchFillSelected={(opts, pending, ids) => {
+        onSuperHatchFillSelected={(opts, pending, areas) => {
           setDialog(null);
           setDialogTab(undefined);
           const patches: ((d: CadDocument) => CadDocument)[] = [];
           const logs: string[] = [];
           let work = doc;
-          for (const id of ids) {
-            const ent = work.entities.find((e) => e.id === id);
-            const loops = ent ? entityFillLoops(ent) : null;
-            if (!loops) continue;
+          // One fill per area (outer shape + the selected shapes inside it as holes), as counted in the dialog.
+          for (const loops of areas) {
             const res = applySuperHatchFill(work, loops, opts, pending);
             logs.push(...(res.logs ?? []));
             if (res.docPatch) {

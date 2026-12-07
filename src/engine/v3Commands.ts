@@ -28,6 +28,7 @@ import {
   CadEntity,
   changeTextCase,
   clipEntitiesToPolygon,
+  resolveInsertEntities,
   clipImageEntity,
   clipXrefEntity,
   cloneEntity,
@@ -53,7 +54,6 @@ import {
   GeometricConstraintKind,
   BlockDefinition,
   GradientEntity,
-  InsertEntity,
   isEntityLocked,
   isEntityVisible,
   layerDeleteForce,
@@ -101,7 +101,9 @@ function entityToClosedLoops(ent: CadEntity): Point2D[][] | null {
       ).slice(0, -1),
     ];
   }
-  // Regions/fills keep their holes; closed splines, full ellipses and wipeouts use the shared sampler.
+  // Existing fills are never operands (a boolean must not consume the hatch instead of its outline).
+  if (ent.type === 'hatch' || ent.type === 'gradient') return null;
+  // Regions keep their holes; closed splines, full ellipses and wipeouts use the shared sampler.
   return entityFillLoops(ent);
 }
 
@@ -996,9 +998,11 @@ export function handleV3CommandStroke(
   pixelSize: number,
 ): CommandActionResult | null {
   if (state.name !== 'SKETCH') return null;
-  if (strokePts.length < 2) return { nextState: state };
+  // A drag after some clicked points continues the same line from the last clicked point.
+  const raw = state.points.length > 0 ? [...state.points, ...strokePts] : strokePts;
+  if (raw.length < 2) return { nextState: state };
   const eps = Math.max(1e-9, sketchPrefs.smooth * Math.max(pixelSize, 1e-9));
-  const simplified = simplifyPolylineDP(strokePts, eps);
+  const simplified = simplifyPolylineDP(raw, eps);
   if (simplified.length < 2) return { nextState: state };
   const ent: CadEntity =
     sketchPrefs.type === 'spline' && simplified.length >= 3
@@ -1009,7 +1013,7 @@ export function handleV3CommandStroke(
     nextState: sketchState(doc, [], strokes),
     docPatch: (d) => ({ ...d, entities: [...d.entities, ent] }),
     pushUndo: true,
-    logs: [`SKETCH: Freehand stroke ${strokes} → ${ent.type} with ${simplified.length} points (from ${strokePts.length} samples).`],
+    logs: [`SKETCH: Freehand stroke ${strokes} → ${ent.type} with ${simplified.length} points (from ${raw.length} samples).`],
   };
 }
 
@@ -1097,12 +1101,19 @@ interface SuperHatchStatePayload {
   pending: Record<string, BlockDefinition>;
 }
 
+const shPayloadCache: { text: string | undefined; value: SuperHatchStatePayload | null } = { text: undefined, value: null };
+/** The fill settings carried by the command state (parsed once per change, never per mouse move). */
 function shPayload(state: ActiveCommandState): SuperHatchStatePayload | null {
+  if (state.pendingText === shPayloadCache.text) return shPayloadCache.value;
+  let value: SuperHatchStatePayload | null = null;
   try {
-    return state.pendingText ? (JSON.parse(state.pendingText) as SuperHatchStatePayload) : null;
+    value = state.pendingText ? (JSON.parse(state.pendingText) as SuperHatchStatePayload) : null;
   } catch {
-    return null;
+    value = null;
   }
+  shPayloadCache.text = state.pendingText;
+  shPayloadCache.value = value;
+  return value;
 }
 
 function shDescribe(opts: SuperHatchOptions, doc: CadDocument): string {
@@ -1186,12 +1197,14 @@ export function applySuperHatchFill(
   };
 }
 
-const shPreviewCache: { key: string; loops: Point2D[][] | null; inserts: InsertEntity[]; count: number } = {
+const shPreviewCache: { key: string; loops: Point2D[][] | null; inserts: CadEntity[]; count: number } = {
   key: '',
   loops: null,
   inserts: [],
   count: 0,
 };
+/** Dashed outline of the hovered fill area, rebuilt only when the area changes. */
+const fillOutlineCache: { loops: Point2D[][] | null; outline: CadEntity[] } = { loops: null, outline: [] };
 
 export function tryStartV3Command(
   cmd: string,
@@ -1872,14 +1885,17 @@ export function tryStartV3Command(
     // --- MULTI-STEP INTERACTIVE CANVAS COMMANDS ---
     case 'GRADIENT': {
       // Noun-first: fill the selected closed shapes at once (associative), like HATCH.
-      const picked = doc.entities.filter((e) => selectedIds.has(e.id) && e.type !== 'gradient' && e.type !== 'hatch');
+      const picked = doc.entities.filter(
+        (e) => selectedIds.has(e.id) && e.type !== 'gradient' && e.type !== 'hatch' && !isEntityLocked(e, doc),
+      );
       const loops: Point2D[][] = [];
       const assoc: string[] = [];
       for (const e of picked) {
         const l = entityToClosedLoops(e);
         if (l && l.length === 1) {
           loops.push(l[0]);
-          assoc.push(e.id);
+          // Regions are not boundary sources for associative sync; only plain closed shapes are.
+          assoc.push(e.type === 'region' ? '' : e.id);
         } else if (l) {
           loops.push(...l);
           for (let i = 0; i < l.length; i++) assoc.push(i === 0 ? e.id : '');
@@ -2063,6 +2079,8 @@ export function tryHandleV3CommandPoint(
     }
 
     case 'HELIX': {
+      // A click while the turns prompt is open leaves that prompt (the click is the next point).
+      if (state.mode === 'TURNS') state = { ...state, mode: undefined, options: spiralOptions() };
       if (state.step === 0) {
         const next = { ...state, step: 1, points: [pt], basePoint: pt };
         return { nextState: { ...next, prompt: spiralStepPrompt(next) } };
@@ -2137,6 +2155,14 @@ export function tryHandleV3CommandPoint(
       }
       const first = doc.entities.find((e) => e.id === state.entityIds?.[0]);
       if (!first) return { nextState: null };
+      const endA = getEndpointAndTangent(first, state.clickPoints?.[0] ?? pt);
+      const endB = getEndpointAndTangent(hit.e, pt);
+      if (endA && endB && dist(endA.point, endB.point) < 1e-9) {
+        return {
+          nextState: state,
+          logs: ['BLEND: That is the same end as the first pick — click near the end of the OTHER curve (or the other end).'],
+        };
+      }
       const ent = blendSpline(doc, first, state.clickPoints?.[0] ?? pt, hit.e, pt);
       if (!ent) return { nextState: null, logs: ['BLEND: Both objects must be open curves (Line, Arc, open Polyline, or Spline).'] };
       return {
@@ -2707,17 +2733,15 @@ export function tryHandleV3CommandInput(
       }
       if (kw === '' || kw === 'DONE') {
         if (state.points.length < 2) return { nextState: null, logs: kw === '' && (state.step ?? 0) === 0 ? ['SKETCH: Nothing drawn.'] : [] };
-        const ent: CadEntity = {
-          ...makeBaseProps(doc),
-          type: 'polyline',
-          vertices: state.points.map((p) => ({ x: p.x, y: p.y })),
-          closed: false,
-        };
+        const ent: CadEntity =
+          sketchPrefs.type === 'spline' && state.points.length >= 3
+            ? { ...makeBaseProps(doc), type: 'spline', points: state.points.map((p) => ({ x: p.x, y: p.y })), closed: false }
+            : { ...makeBaseProps(doc), type: 'polyline', vertices: state.points.map((p) => ({ x: p.x, y: p.y })), closed: false };
         return {
           nextState: sketchState(doc, [], (state.step ?? 0) + 1),
           docPatch: (d) => ({ ...d, entities: [...d.entities, ent] }),
           pushUndo: true,
-          logs: [`SKETCH: Created a polyline from ${state.points.length} clicked points. Keep drawing, or Esc/Enter when done.`],
+          logs: [`SKETCH: Created a ${ent.type} from ${state.points.length} clicked points. Keep drawing, or Esc/Enter when done.`],
         };
       }
       return null;
@@ -2926,16 +2950,20 @@ export function tryComputeV3Preview(
   // Shared fill-area hover outline: HATCH (pick step), GRADIENT, SUPERHATCH fill step.
   const isHatchPick = state.name === 'HATCH' && !state.mode && state.step === 0;
   if (isHatchPick || state.name === 'GRADIENT' || (state.name === 'SUPERHATCH' && state.mode === 'FILL')) {
-    const loops = hoverFillArea(doc, cursor, pickTol * 0.5);
+    const loops = hoverFillArea(doc, cursor);
     if (!loops) return { entities: [], rubberBands: [] };
-    const outline: CadEntity[] = loops.map((l) => ({
-      ...makeBaseProps(doc),
-      type: 'polyline',
-      color: '#f59e0b',
-      linetype: 'DASHED',
-      vertices: l.map((p) => ({ x: p.x, y: p.y })),
-      closed: true,
-    }));
+    if (fillOutlineCache.loops !== loops) {
+      fillOutlineCache.loops = loops;
+      fillOutlineCache.outline = loops.map((l) => ({
+        ...makeBaseProps(doc),
+        type: 'polyline',
+        color: '#f59e0b',
+        linetype: 'DASHED',
+        vertices: l.map((p) => ({ x: p.x, y: p.y })),
+        closed: true,
+      }));
+    }
+    const outline = fillOutlineCache.outline;
     if (state.name === 'GRADIENT') {
       const g = gradientSettings(doc);
       const ghost: GradientEntity = {
@@ -2944,7 +2972,8 @@ export function tryComputeV3Preview(
         loops,
         color1: g.color1,
         color2: g.color2,
-        gradientStyle: (state.mode as GradientEntity['gradientStyle']) || 'linear',
+        // Same style resolution as the click (settings win, so a change in the dialog shows at once).
+        gradientStyle: (doc.settings.gradientStyle ?? (state.mode as GradientEntity['gradientStyle'])) || 'linear',
         angle: g.angle,
         opacity: Math.min(0.5, g.opacity),
       };
@@ -2955,12 +2984,25 @@ export function tryComputeV3Preview(
       if (!payload) return { entities: outline, rubberBands: [] };
       const key = `${state.pendingText}|${loops.length}|${loops[0].length}|${loops[0][0].x},${loops[0][0].y}`;
       if (shPreviewCache.key !== key || shPreviewCache.loops !== loops) {
-        const res = computeSuperHatch(doc, loops, payload.opts, { ...payload.pending, ...doc.blocks });
+        const blocks = { ...payload.pending, ...doc.blocks };
+        const res = computeSuperHatch(doc, loops, payload.opts, blocks);
         shPreviewCache.key = key;
         shPreviewCache.loops = loops;
         shPreviewCache.count = res.stats.total;
-        // Ghost at most 1500 items; larger fills show the outline only (still fast on big areas).
-        shPreviewCache.inserts = res.inserts.length <= 1500 ? res.inserts : [];
+        const usesPending = payload.opts.items.some((n) => !doc.blocks[n]);
+        if (!usesPending) {
+          // Ghost at most 1500 items; larger fills show the outline only (still fast on big areas).
+          shPreviewCache.inserts = res.inserts.length <= 1500 ? res.inserts : [];
+        } else if (res.inserts.length <= 600) {
+          // Library symbols are not in the drawing until the first fill: draw their resolved geometry.
+          const view: CadDocument = { ...doc, blocks };
+          shPreviewCache.inserts = res.inserts.flatMap((ins) => {
+            const kids = resolveInsertEntities(ins, view);
+            return ins.clipPolygon ? clipEntitiesToPolygon(kids, ins.clipPolygon, view) : kids;
+          });
+        } else {
+          shPreviewCache.inserts = [];
+        }
       }
       return { entities: [...shPreviewCache.inserts, ...outline], rubberBands: [] };
     }
@@ -3028,7 +3070,7 @@ export function tryComputeV3Preview(
   }
   if (state.name === 'HELIX' && state.step === 2 && state.points.length >= 1) {
     const r1 = state.numbers?.[0] ?? 10;
-    const r2 = Math.max(1, dist(state.points[0], cursor));
+    const r2 = Math.max(1e-6, dist(state.points[0], cursor));
     const pts = generateHelix2D(state.points[0], r1, r2, spiralPrefs.turns, spiralPrefs.ccw, 24);
     return {
       entities: [{ ...makeBaseProps(doc), type: 'polyline', vertices: pts.map((p) => ({ x: p.x, y: p.y })), closed: false }],

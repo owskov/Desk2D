@@ -1212,19 +1212,21 @@ function parseDxfXdataDstyle(pairs: DxfPair[]): { dimTxt?: number; dimScale?: nu
 }
 
 /** Desk2D XDATA tag (`1001 DESK2D` → first `1000` string), e.g. REGION / REGION_EDGE. */
-function desk2dXdata(pairs: readonly DxfPair[]): { tag: string; reals: number[] } | null {
+function desk2dXdata(pairs: readonly DxfPair[]): { tag: string; reals: number[]; strings: string[] } | null {
   const i = pairs.findIndex((p) => p.code === 1001 && p.value.trim().toUpperCase() === 'DESK2D');
   if (i < 0) return null;
   let tag = '';
   const reals: number[] = [];
+  const strings: string[] = [];
   for (let k = i + 1; k < pairs.length && pairs[k].code !== 1001; k++) {
     if (pairs[k].code === 1000 && !tag) tag = pairs[k].value.trim().toUpperCase();
+    else if (pairs[k].code === 1000) strings.push(pairs[k].value.trim());
     else if (pairs[k].code === 1040) {
       const v = parseFloat(pairs[k].value);
       if (Number.isFinite(v)) reals.push(v);
     }
   }
-  return { tag, reals };
+  return { tag, reals, strings };
 }
 
 const DXF_GRADIENT_STYLES: Record<string, 'linear' | 'radial' | 'cylindrical'> = {
@@ -1734,6 +1736,22 @@ function parseEntityRecord(rec: RawEntityBlock, skipPaperSpace = false, ctx?: Pa
         const { transparency: _t, ...regionBase } = base;
         void _t;
         return { ...regionBase, type: 'region', loops, fillOpacity: xd.reals[0] ?? 0.18 };
+      }
+      if (xd?.tag === 'GRADIENT') {
+        // Desk2D's own gradient settings (exact opacity/angle; also for AC1015 files without native records).
+        const { transparency: _gt, ...gBase } = base;
+        void _gt;
+        const style = (xd.strings[0] ?? 'linear').toLowerCase();
+        return {
+          ...gBase,
+          type: 'gradient',
+          loops,
+          gradientStyle: style === 'radial' || style === 'cylindrical' ? style : 'linear',
+          color1: xd.strings[1] || '#0ea5e9',
+          color2: xd.strings[2] || xd.strings[1] || '#1e3a8a',
+          opacity: xd.reals[0] ?? 1,
+          angle: xd.reals[1] ?? 0,
+        };
       }
       if (num(450, 0) === 1) {
         // Two-colour gradient fill: 463 value, then 63 ACI / 421 true colour per stop.

@@ -2,9 +2,11 @@ import React, { useMemo, useState } from 'react';
 import {
   BlockDefinition,
   CadDocument,
-  computeSuperHatch,
+  computeSuperHatchAreas,
   DEFAULT_SUPERHATCH_OPTIONS,
   entityFillLoops,
+  groupSelectedFillAreas,
+  libraryItemForUnits,
   formatSuperHatchSummary,
   getLastSuperHatchOptions,
   getLastSuperHatchPendingDefs,
@@ -16,6 +18,7 @@ import {
   superHatchMaterialListTsv,
   SuperHatchOptions,
 } from '@core/index';
+import type { Point2D } from '@geom/index';
 import { SymbolSvgPreview } from './SymbolPreview';
 import './SuperHatchDialog.css';
 
@@ -34,8 +37,8 @@ export interface SuperHatchDialogProps {
   onStartFill: (opts: SuperHatchOptions, pending: Record<string, BlockDefinition>) => void;
   /** Continue on canvas: pick the geometry that becomes the item. */
   onStartPickItem: () => void;
-  /** Fill the selected closed shapes now (no canvas step). */
-  onFillSelected: (opts: SuperHatchOptions, pending: Record<string, BlockDefinition>, ids: string[]) => void;
+  /** Fill the selected closed shapes now (no canvas step): one entry per area (outer + holes). */
+  onFillSelected: (opts: SuperHatchOptions, pending: Record<string, BlockDefinition>, areas: Point2D[][][]) => void;
 }
 
 function fmt(n: number): string {
@@ -68,15 +71,24 @@ export const SuperHatchDialog: React.FC<SuperHatchDialogProps> = ({
     [doc.blocks],
   );
 
-  // Closed shapes in the current selection → "Fill the N selected shapes" (noun-first).
-  const selectedAreas = useMemo(
+  // Closed shapes in the current selection → "Fill the N selected areas" (noun-first). A selected shape
+  // inside another selected shape is its hole; the live count and the fill use the same grouping.
+  const selectedShapes = useMemo(
     () =>
       doc.entities.filter(
-        (e) => selectedIds.has(e.id) && e.type !== 'insert' && !isEntityLocked(e, doc) && entityFillLoops(e) !== null,
+        (e) =>
+          selectedIds.has(e.id) &&
+          e.type !== 'insert' &&
+          e.type !== 'hatch' &&
+          e.type !== 'gradient' &&
+          !isEntityLocked(e, doc) &&
+          entityFillLoops(e) !== null,
       ),
     [doc, selectedIds],
   );
-  const selectedOther = selectedIds.size - selectedAreas.length;
+  const selectedAreas = useMemo(() => groupSelectedFillAreas(selectedShapes), [selectedShapes]);
+  const holeCount = selectedShapes.length - selectedAreas.length;
+  const selectedOther = selectedIds.size - selectedShapes.length;
 
   const [pending, setPending] = useState<Record<string, BlockDefinition>>(() => ({ ...lastPending }));
   const allBlocks = useMemo(() => ({ ...pending, ...doc.blocks }), [pending, doc.blocks]);
@@ -124,20 +136,32 @@ export const SuperHatchDialog: React.FC<SuperHatchDialogProps> = ({
     return out;
   }, [items, pending, doc.blocks]);
 
-  const firstSize = items[0] && allBlocks[items[0]] ? superHatchItemSize(allBlocks[items[0]]) : null;
+  const firstSize = useMemo(
+    () => (items[0] && allBlocks[items[0]] ? superHatchItemSize(doc, allBlocks, items[0]) : null),
+    [doc, allBlocks, items],
+  );
+  // Centre-to-centre needs a positive distance; joint spacing is always valid.
+  const spacingError =
+    spacingMode === 'center' && (!(spacingX > 0) || (!linked && !(spacingY > 0)))
+      ? 'Enter a centre-to-centre distance greater than 0.'
+      : null;
 
   // Live material list for the selected shapes (the area the user will most likely fill).
   const liveStats = useMemo(() => {
-    if (items.length === 0 || selectedAreas.length === 0) return null;
-    const loops = selectedAreas.flatMap((e) => entityFillLoops(e) ?? []);
-    const res = computeSuperHatch(doc, loops, opts, allBlocks);
-    return res;
+    if (items.length === 0 || selectedAreas.length === 0 || spacingError) return null;
+    return computeSuperHatchAreas(doc, selectedAreas, opts, allBlocks);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [doc, selectedAreas, allBlocks, JSON.stringify(opts)]);
+  }, [doc, selectedAreas, allBlocks, spacingError, JSON.stringify(opts)]);
 
+  // Library symbols are drawn in millimetres: show and use them at true size in this drawing's units.
   const libraryResults = useMemo(
-    () => (source === 'library' ? searchSymbolLibrary(query).slice(0, 60) : []),
-    [source, query],
+    () =>
+      source === 'library'
+        ? searchSymbolLibrary(query, 'All', doc.paletteFolders)
+            .slice(0, 60)
+            .map((s) => ({ ...s, block: libraryItemForUnits(s.block, units) }))
+        : [],
+    [source, query, doc.paletteFolders, units],
   );
   const filteredDrawing = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -167,7 +191,7 @@ export const SuperHatchDialog: React.FC<SuperHatchDialogProps> = ({
   };
 
   const card = (name: string, def: BlockDefinition, label: string, sub?: string) => {
-    const size = superHatchItemSize(def);
+    const size = superHatchItemSize(doc, doc.blocks[name] === def ? doc.blocks : { ...doc.blocks, [name]: def }, name);
     const active = items.includes(name);
     return (
       <button
@@ -190,7 +214,23 @@ export const SuperHatchDialog: React.FC<SuperHatchDialogProps> = ({
   };
 
   const spacingLabel = spacingMode === 'joint' ? 'Joint (gap between items)' : 'Centre-to-centre distance';
-  const canFill = items.length > 0;
+  const canFill = items.length > 0 && !spacingError;
+  const canFillSelected = canFill && Boolean(liveStats) && !liveStats?.error;
+  const switchSpacingMode = (mode: 'joint' | 'center') => {
+    if (mode === spacingMode) return;
+    // Keep the layout: 50 cm tile + 10 cm joint ⇄ 60 cm centre-to-centre.
+    const w = firstSize?.width ?? 0;
+    const h = firstSize?.height ?? 0;
+    const y = linked ? spacingX : spacingY;
+    if (mode === 'center') {
+      setSpacingX(+(Math.max(0, spacingX || 0) + w).toFixed(6));
+      setSpacingY(+(Math.max(0, y || 0) + h).toFixed(6));
+    } else {
+      setSpacingX(+Math.max(0, (spacingX || 0) - w).toFixed(6));
+      setSpacingY(+Math.max(0, (y || 0) - h).toFixed(6));
+    }
+    setSpacingMode(mode);
+  };
   const summary = liveStats && !liveStats.error ? formatSuperHatchSummary(liveStats.stats, units) : null;
 
   return (
@@ -276,8 +316,8 @@ export const SuperHatchDialog: React.FC<SuperHatchDialogProps> = ({
           <fieldset className="sh-fieldset">
             <legend>Spacing ({units})</legend>
             <div className="sh-radio-row">
-              <label><input type="radio" name="sh-spacing" checked={spacingMode === 'joint'} onChange={() => setSpacingMode('joint')} /> Joint (gap)</label>
-              <label><input type="radio" name="sh-spacing" checked={spacingMode === 'center'} onChange={() => setSpacingMode('center')} /> Centre-to-centre</label>
+              <label><input type="radio" name="sh-spacing" checked={spacingMode === 'joint'} onChange={() => switchSpacingMode('joint')} /> Joint (gap)</label>
+              <label><input type="radio" name="sh-spacing" checked={spacingMode === 'center'} onChange={() => switchSpacingMode('center')} /> Centre-to-centre</label>
             </div>
             <div className="grid-2">
               <label>
@@ -292,9 +332,18 @@ export const SuperHatchDialog: React.FC<SuperHatchDialogProps> = ({
               )}
             </div>
             <label className="sh-check">
-              <input type="checkbox" checked={linked} onChange={(e) => setLinked(e.target.checked)} /> Same both ways
+              <input
+                type="checkbox"
+                checked={linked}
+                onChange={(e) => {
+                  if (!e.target.checked) setSpacingY(spacingX);
+                  setLinked(e.target.checked);
+                }}
+              />{' '}
+              Same both ways
             </label>
-            {firstSize && (
+            {spacingError && <p className="sh-error" role="alert">{spacingError}</p>}
+            {firstSize && !spacingError && (
               <p className="prop-hint">
                 {spacingMode === 'joint'
                   ? `Item ${fmt(firstSize.width)} + joint ${fmt(opts.spacingX)} = ${fmt(firstSize.width + opts.spacingX)} ${units} centre-to-centre.`
@@ -351,8 +400,11 @@ export const SuperHatchDialog: React.FC<SuperHatchDialogProps> = ({
 
           {selectedAreas.length > 0 && (
             <div className="sh-result" data-testid="sh-result" aria-live="polite">
-              <strong>Result for the {selectedAreas.length} selected shape{selectedAreas.length === 1 ? '' : 's'}:</strong>{' '}
-              {liveStats?.error ? <span className="sh-error">{liveStats.error}</span> : summary ?? '—'}
+              <strong>
+                Result for the {selectedAreas.length} selected area{selectedAreas.length === 1 ? '' : 's'}
+                {holeCount > 0 ? ` (${holeCount} selected shape${holeCount === 1 ? '' : 's'} inside used as hole${holeCount === 1 ? '' : 's'})` : ''}:
+              </strong>{' '}
+              {liveStats?.error ? <span className="sh-error">{liveStats.error}</span> : summary ?? (spacingError ? spacingError : '—')}
               {liveStats && !liveStats.error && (
                 <button
                   type="button"
@@ -373,7 +425,7 @@ export const SuperHatchDialog: React.FC<SuperHatchDialogProps> = ({
       </div>
       <div className="modal-footer">
         <button type="button" className="btn-secondary" onClick={onClose}>Cancel</button>
-        {!canFill && (
+        {items.length === 0 && (
           <button type="button" className="btn-secondary" onClick={() => { remember(); onStartPickItem(); }}>
             Pick Objects on Canvas →
           </button>
@@ -383,13 +435,14 @@ export const SuperHatchDialog: React.FC<SuperHatchDialogProps> = ({
             type="button"
             className="btn-primary"
             data-testid="sh-fill-selected"
-            disabled={!canFill}
+            disabled={!canFillSelected}
+            title={canFillSelected ? 'Fill the selected areas now' : liveStats?.error ?? spacingError ?? 'Choose an item first'}
             onClick={() => {
               remember();
-              onFillSelected(opts, usedPending, selectedAreas.map((e) => e.id));
+              onFillSelected(opts, usedPending, selectedAreas);
             }}
           >
-            Fill {selectedAreas.length} selected shape{selectedAreas.length === 1 ? '' : 's'}
+            Fill {selectedAreas.length} selected area{selectedAreas.length === 1 ? '' : 's'}
           </button>
         )}
         <button
@@ -397,7 +450,7 @@ export const SuperHatchDialog: React.FC<SuperHatchDialogProps> = ({
           className={selectedAreas.length > 0 ? 'btn-secondary' : 'btn-primary'}
           data-testid="sh-fill-canvas"
           disabled={!canFill}
-          title={canFill ? 'Close this dialog and click inside areas on the drawing' : 'Choose an item first'}
+          title={canFill ? 'Close this dialog and click inside areas on the drawing (holes inside are found automatically)' : spacingError ?? 'Choose an item first'}
           onClick={() => {
             remember();
             onStartFill(opts, usedPending);

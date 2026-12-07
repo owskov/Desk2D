@@ -1,6 +1,6 @@
 import { booleanLoops2D, Point2D, polygonBooleanArea } from '@geom/index';
-import type { BlockDefinition, CadDocument, CadUnit, InsertEntity } from './types';
-import { cloneEntity, createId, entityBBox } from './entityOps';
+import type { BlockDefinition, CadDocument, CadEntity, CadUnit, InsertEntity } from './types';
+import { cloneEntity, createId, entityBBox, resolveInsertEntities, scaleEntity } from './entityOps';
 import { pointInLoops } from './fillArea';
 import { computeBlockLocalBounds } from './v4SymbolLibrary';
 
@@ -37,6 +37,11 @@ export interface SuperHatchOptions {
   align: SuperHatchAlign;
   /** Uniform item scale (default 1). */
   scale?: number;
+  /**
+   * Extra scale per item name, e.g. library symbols (drawn in mm) shown at true size in a
+   * cm/m/inch drawing. Multiplies `scale`.
+   */
+  itemScales?: Record<string, number>;
   /** Random rotation of each item (plants); ignored for cut edges. */
   randomRotation?: boolean;
   seed?: number;
@@ -89,10 +94,70 @@ export interface SuperHatchResult {
 /** Hard cap so a tiny item in a huge area never freezes the app. */
 export const SUPERHATCH_MAX_ITEMS = 20000;
 
+export interface ItemBounds {
+  minX: number;
+  minY: number;
+  maxX: number;
+  maxY: number;
+  width: number;
+  height: number;
+}
+
+/**
+ * Item footprint relative to its insertion point, in drawing units. Resolves nested blocks and every
+ * entity type (regions, hatches, inserts …) through the normal insert pipeline, so the size shown in
+ * the dialog and used for spacing is the true size.
+ */
+export function superHatchItemBounds(
+  doc: CadDocument,
+  blocks: Readonly<Record<string, BlockDefinition>>,
+  name: string,
+  scale = 1,
+): ItemBounds {
+  const s = Number.isFinite(scale) && scale > 0 ? scale : 1;
+  const block = blocks[name];
+  if (!block) return { minX: 0, minY: 0, maxX: 0, maxY: 0, width: 0, height: 0 };
+  const view: CadDocument = blocks === doc.blocks ? doc : { ...doc, blocks: { ...doc.blocks, ...blocks } };
+  const probe = {
+    id: '__sh_probe__', type: 'insert', layer: '0', color: 'BYLAYER', linetype: 'BYLAYER', lineweight: -1, ltscale: 1,
+    blockName: name, position: { x: 0, y: 0 }, scaleX: s, scaleY: s, rotation: 0,
+  } as InsertEntity;
+  let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+  for (const ch of resolveInsertEntities(probe, view) as CadEntity[]) {
+    const b = entityBBox(ch, view, 0, true);
+    if (!Number.isFinite(b.minX) || !Number.isFinite(b.maxX)) continue;
+    if (b.minX < minX) minX = b.minX;
+    if (b.minY < minY) minY = b.minY;
+    if (b.maxX > maxX) maxX = b.maxX;
+    if (b.maxY > maxY) maxY = b.maxY;
+  }
+  if (!Number.isFinite(minX) || maxX - minX <= 0 || maxY - minY <= 0) {
+    const f = computeBlockLocalBounds(block, 0, s);
+    return { minX: f.minX, minY: f.minY, maxX: f.maxX, maxY: f.maxY, width: f.width, height: f.height };
+  }
+  return { minX, minY, maxX, maxY, width: maxX - minX, height: maxY - minY };
+}
+
 /** Block size (bounding box) in drawing units. */
-export function superHatchItemSize(block: BlockDefinition, scale = 1): { width: number; height: number } {
-  const b = computeBlockLocalBounds(block, 0, scale);
+export function superHatchItemSize(
+  doc: CadDocument,
+  blocks: Readonly<Record<string, BlockDefinition>>,
+  name: string,
+  scale = 1,
+): { width: number; height: number } {
+  const b = superHatchItemBounds(doc, blocks, name, scale);
   return { width: b.width, height: b.height };
+}
+
+/** Scale that shows a library symbol (drawn in millimetres) at true size in a drawing with `units`. */
+export function libraryItemScale(units: CadUnit | undefined): number {
+  switch (units) {
+    case 'cm': return 0.1;
+    case 'm': return 0.001;
+    case 'in': return 1 / 25.4;
+    case 'ft': return 1 / 304.8;
+    default: return 1;
+  }
 }
 
 function signedArea(loop: readonly Point2D[]): number {
@@ -105,12 +170,32 @@ function signedArea(loop: readonly Point2D[]): number {
   return s * 0.5;
 }
 
-function segmentsIntersect(a: Point2D, b: Point2D, c: Point2D, d: Point2D): boolean {
-  const d1 = (d.x - c.x) * (a.y - c.y) - (d.y - c.y) * (a.x - c.x);
-  const d2 = (d.x - c.x) * (b.y - c.y) - (d.y - c.y) * (b.x - c.x);
-  const d3 = (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x);
-  const d4 = (b.x - a.x) * (d.y - a.y) - (b.y - a.y) * (d.x - a.x);
-  return ((d1 > 0 && d2 < 0) || (d1 < 0 && d2 > 0)) && ((d3 > 0 && d4 < 0) || (d3 < 0 && d4 > 0));
+/**
+ * True when segment a→b touches the CLOSED box [x0,x1]×[y0,y1] (Liang–Barsky clip).
+ * Touching a side or a corner counts: such tiles are then measured exactly, never guessed.
+ */
+function segmentTouchesBox(a: Point2D, b: Point2D, x0: number, y0: number, x1: number, y1: number): boolean {
+  let t0 = 0;
+  let t1 = 1;
+  const dx = b.x - a.x;
+  const dy = b.y - a.y;
+  const p = [-dx, dx, -dy, dy];
+  const q = [a.x - x0, x1 - a.x, a.y - y0, y1 - a.y];
+  for (let k = 0; k < 4; k++) {
+    if (Math.abs(p[k]) < 1e-12) {
+      if (q[k] < -1e-9) return false;
+    } else {
+      const r = q[k] / p[k];
+      if (p[k] < 0) {
+        if (r > t1) return false;
+        if (r > t0) t0 = r;
+      } else {
+        if (r < t0) return false;
+        if (r < t1) t1 = r;
+      }
+    }
+  }
+  return t0 <= t1 + 1e-12;
 }
 
 /** Merge an outer loop and its holes into one "keyhole" polygon (zero-width bridges), usable as a single clip polygon. */
@@ -180,8 +265,15 @@ export function computeSuperHatch(
   if (validLoops.length === 0) return { inserts: [], stats: emptyStats, error: 'No closed area to fill.' };
   if (items.length === 0) return { inserts: [], stats: emptyStats, error: 'Choose at least one item to fill with.' };
 
-  // Item footprints (bounding boxes relative to each block's base point).
-  const sizes = items.map((n) => computeBlockLocalBounds(blocks[n], 0, scale));
+  // Item footprints (bounding boxes relative to the insertion point), per item scale.
+  const itemScale = items.map((n) => {
+    const extra = opts.itemScales?.[n];
+    return scale * (extra && extra > 0 && Number.isFinite(extra) ? extra : 1);
+  });
+  const sizes = items.map((n, k) => superHatchItemBounds(doc, blocks, n, itemScale[k]));
+  if (sizes.some((sz) => !(sz.width > 0) || !(sz.height > 0))) {
+    return { inserts: [], stats: emptyStats, error: 'The chosen item has no size (empty block).' };
+  }
   const itemW = Math.max(...sizes.map((s) => s.width));
   const itemH = Math.max(...sizes.map((s) => s.height));
   const sx = Math.max(0, Number.isFinite(opts.spacingX) ? opts.spacingX : 0);
@@ -232,7 +324,7 @@ export function computeSuperHatch(
     };
   }
 
-  // Region edges (local) for fast whole/outside classification.
+  // Region edges (local) for fast whole/outside classification; every tile an edge touches is measured exactly.
   const edges: { a: Point2D; b: Point2D; minX: number; maxX: number; minY: number; maxY: number }[] = [];
   for (const l of local) {
     for (let i = 0; i < l.length; i++) {
@@ -260,7 +352,6 @@ export function computeSuperHatch(
   let covered = 0;
   const halfW = itemW / 2;
   const halfH = itemH / 2;
-  const tileArea = itemW * itemH;
 
   for (let j = jStart; j <= jEnd; j++) {
     const cy = cy0 + j * pitchY;
@@ -282,6 +373,13 @@ export function computeSuperHatch(
             : (((i + j) % items.length) + items.length) % items.length;
       const extraRot = randomRot ? rand() * Math.PI * 2 : 0;
       const centreIn = pointInLoops(centre, local);
+      const sz = sizes[pick];
+      // Classify by the chosen item's own footprint (not the grid cell). A randomly rotated item
+      // is judged by its circumscribed square so it can never stick out.
+      const r = extraRot ? Math.hypot(sz.width, sz.height) / 2 : 0;
+      const hw = extraRot ? r : sz.width / 2;
+      const hh = extraRot ? r : sz.height / 2;
+      const tileArea = sz.width * sz.height;
 
       let kind: 'whole' | 'cut' | 'skip' = 'skip';
       let clipLocal: Point2D[][] = [];
@@ -289,31 +387,21 @@ export function computeSuperHatch(
       if (opts.edge === 'center') {
         kind = centreIn ? 'whole' : 'skip';
       } else {
-        const rx0 = cx - halfW, rx1 = cx + halfW, ry0 = cy - halfH, ry1 = cy + halfH;
-        const rect = [
-          { x: rx0, y: ry0 }, { x: rx1, y: ry0 }, { x: rx1, y: ry1 }, { x: rx0, y: ry1 },
-        ];
-        let crosses = false;
+        const rx0 = cx - hw, rx1 = cx + hw, ry0 = cy - hh, ry1 = cy + hh;
+        let touches = false;
         for (const e of edges) {
           if (e.maxX < rx0 || e.minX > rx1 || e.maxY < ry0 || e.minY > ry1) continue;
-          // An edge endpoint strictly inside the tile, or a proper crossing of a tile side.
-          const inA = e.a.x > rx0 && e.a.x < rx1 && e.a.y > ry0 && e.a.y < ry1;
-          const inB = e.b.x > rx0 && e.b.x < rx1 && e.b.y > ry0 && e.b.y < ry1;
-          if (inA || inB) { crosses = true; break; }
-          for (let k = 0; k < 4; k++) {
-            if (segmentsIntersect(e.a, e.b, rect[k], rect[(k + 1) % 4])) { crosses = true; break; }
-          }
-          if (crosses) break;
+          if (segmentTouchesBox(e.a, e.b, rx0, ry0, rx1, ry1)) { touches = true; break; }
         }
-        if (!crosses) {
+        if (!touches) {
           kind = centreIn ? 'whole' : 'skip';
-        } else if (opts.edge === 'whole') {
-          kind = 'skip';
         } else {
+          const rect = [{ x: rx0, y: ry0 }, { x: rx1, y: ry0 }, { x: rx1, y: ry1 }, { x: rx0, y: ry1 }];
+          const boxArea = (rx1 - rx0) * (ry1 - ry0);
           const inter = booleanLoops2D([rect], local, 'intersect');
-          const area = inter.reduce((s, l) => s + signedArea(l), 0);
-          if (area <= tileArea * 1e-6) kind = 'skip';
-          else if (area >= tileArea * (1 - 1e-6)) kind = 'whole';
+          const area = inter.reduce((acc, l) => acc + signedArea(l), 0);
+          if (area >= boxArea * (1 - 1e-6)) kind = 'whole';
+          else if (opts.edge === 'whole' || area <= boxArea * 1e-6) kind = 'skip';
           else {
             kind = 'cut';
             clipLocal = inter;
@@ -324,7 +412,6 @@ export function computeSuperHatch(
       if (kind === 'skip') continue;
 
       const name = items[pick];
-      const sz = sizes[pick];
       const rotation = theta + extraRot;
       const rc = Math.cos(rotation);
       const rs = Math.sin(rotation);
@@ -345,8 +432,8 @@ export function computeSuperHatch(
         ...(groupId ? { groupId } : {}),
         blockName: name,
         position,
-        scaleX: scale,
-        scaleY: scale,
+        scaleX: itemScale[pick],
+        scaleY: itemScale[pick],
         rotation,
       };
       const stats = perItem.get(name)!;
@@ -386,6 +473,36 @@ export function computeSuperHatch(
       coveredArea: covered,
     },
   };
+}
+
+/** Layout for several separate areas at once (sum of the per-area results). */
+export function computeSuperHatchAreas(
+  doc: CadDocument,
+  areas: readonly Point2D[][][],
+  options: SuperHatchOptions,
+  blocks: Readonly<Record<string, BlockDefinition>> = doc.blocks,
+): SuperHatchResult {
+  let merged: SuperHatchResult | null = null;
+  for (const loops of areas) {
+    const res = computeSuperHatch(doc, loops, options, blocks);
+    if (res.error) return res;
+    if (!merged) {
+      merged = { inserts: [...res.inserts], stats: { ...res.stats, perItem: res.stats.perItem.map((p) => ({ ...p })) } };
+      continue;
+    }
+    const st = merged.stats;
+    merged.inserts.push(...res.inserts);
+    st.total += res.stats.total;
+    st.whole += res.stats.whole;
+    st.cut += res.stats.cut;
+    st.fillArea += res.stats.fillArea;
+    st.coveredArea += res.stats.coveredArea;
+    res.stats.perItem.forEach((p) => {
+      const m = st.perItem.find((q) => q.name === p.name);
+      if (m) { m.whole += p.whole; m.cut += p.cut; } else st.perItem.push({ ...p });
+    });
+  }
+  return merged ?? computeSuperHatch(doc, [], options, blocks);
 }
 
 const AREA_UNITS: Record<CadUnit, { factor: number; label: string }> = {
@@ -456,6 +573,22 @@ export function registerSuperHatchBlocks(
 
 function structuredCloneBlock(def: BlockDefinition): BlockDefinition {
   return typeof structuredClone === 'function' ? structuredClone(def) : (JSON.parse(JSON.stringify(def)) as BlockDefinition);
+}
+
+/**
+ * A library symbol (drawn in millimetres) as a block at true size in this drawing's units, so a 600 mm
+ * plant is 60 cm in a cm drawing and 0.6 m in a metre drawing — also when picked again later from
+ * "Blocks in drawing".
+ */
+export function libraryItemForUnits(def: BlockDefinition, units: CadUnit | undefined): BlockDefinition {
+  const f = libraryItemScale(units);
+  if (f === 1) return def;
+  const o = { x: 0, y: 0 };
+  return {
+    ...def,
+    basePoint: { x: (def.basePoint?.x ?? 0) * f, y: (def.basePoint?.y ?? 0) * f },
+    entities: def.entities.map((e) => scaleEntity(e, o, f)),
+  };
 }
 
 /** Next free block name like "SH_ITEM_3" for an item made from selected geometry. */

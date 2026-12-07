@@ -395,3 +395,76 @@ describe('DXF round trip — regions, gradient, SuperHatch result', () => {
     expect(back.blocks.FLISE).toBeDefined();
   });
 });
+
+describe('council round 1 regressions', () => {
+  it('SUBTRACT step 2: clicking the base again keeps it as the base', () => {
+    const doc: CadDocument = { ...gardenDoc(), entities: [...gardenDoc().entities, circle('tree2', 330, 60, 20)] };
+    let st = startCommand('SUBTRACT', doc, new Set()).nextState!;
+    st = handleCommandPoint(st, { x: 0, y: 150 }, doc, 3).nextState!;
+    st = handleCommandPoint(st, { x: 240, y: 150 }, doc, 3).nextState!;
+    const again = handleCommandPoint(st, { x: 0, y: 150 }, doc, 3);
+    expect(again.nextState!.entityIds).toEqual(['terrace', 'tree']);
+    expect(again.logs?.[0]).toMatch(/shape you cut FROM/);
+    st = handleCommandPoint(again.nextState!, { x: 350, y: 60 }, doc, 3).nextState!;
+    expect(st.entityIds).toEqual(['terrace', 'tree', 'tree2']);
+    const out = apply(doc, handleCommandInput(st, '', doc, null, 3));
+    const reg = out.entities.find((e) => e.type === 'region');
+    expect(reg && reg.type === 'region' ? reg.loops.length : 0).toBe(3);
+  });
+
+  it('BLEND refuses the same end twice and keeps waiting for the second curve', () => {
+    const doc: CadDocument = {
+      ...gardenDoc(),
+      entities: [{ ...base, id: 'l1', type: 'line', p1: { x: 0, y: 0 }, p2: { x: 100, y: 0 } } as CadEntity],
+    };
+    let st = startCommand('BLEND', doc, new Set()).nextState!;
+    st = handleCommandPoint(st, { x: 99, y: 0 }, doc, 2).nextState!;
+    const res = handleCommandPoint(st, { x: 98, y: 0 }, doc, 2);
+    expect(res.docPatch).toBeUndefined();
+    expect(res.nextState?.step).toBe(1);
+    expect(res.logs?.[0]).toMatch(/same end/);
+  });
+
+  it('HATCH, GRADIENT and SUPERHATCH fill a region with a hole by clicking inside it', () => {
+    let doc = gardenDoc();
+    doc = apply(doc, startCommand('SUBTRACT', doc, new Set(['terrace', 'tree'])));
+    const hatch = handleCommandPoint(startCommand('HATCH', doc, new Set()).nextState!, { x: 30, y: 30 }, doc, 3);
+    const h = apply(doc, hatch).entities.find((e) => e.type === 'hatch');
+    expect(h && h.type === 'hatch' ? h.loops.length : 0).toBe(2);
+    const grad = handleCommandPoint(startCommand('GRADIENT', doc, new Set()).nextState!, { x: 30, y: 30 }, doc, 3);
+    expect(apply(doc, grad).entities.some((e) => e.type === 'gradient')).toBe(true);
+    const sh = createSuperHatchFillState(doc, { ...DEFAULT_SUPERHATCH_OPTIONS, items: ['FLISE'] });
+    resetFillAreaHoverCache();
+    expect(computeCommandPreview(sh, { x: 30, y: 30 }, doc).entities.filter((e) => e.type === 'insert').length).toBeGreaterThan(40);
+  });
+
+  it('library item ghost is drawn before the first click (not yet a drawing block)', () => {
+    const doc = gardenDoc();
+    const lib = tileBlock('LIB_STONE', 20, 10);
+    const st = createSuperHatchFillState(doc, { ...DEFAULT_SUPERHATCH_OPTIONS, items: ['LIB_STONE'] }, { LIB_STONE: lib });
+    const prev = computeCommandPreview(st, { x: 20, y: 20 }, doc);
+    expect(prev.entities.filter((e) => e.type === 'polyline').length).toBeGreaterThan(100);
+  });
+
+  it('GRADIENT ghost uses the style saved in the dialog', () => {
+    const doc = gardenDoc();
+    const st = startCommand('GRADIENT', doc, new Set()).nextState!;
+    const withRadial: CadDocument = { ...doc, settings: { ...doc.settings, gradientStyle: 'radial' } };
+    const ghost = computeCommandPreview(st, { x: 20, y: 20 }, withRadial).entities.find((e) => e.type === 'gradient');
+    expect(ghost && ghost.type === 'gradient' ? ghost.gradientStyle : null).toBe('radial');
+  });
+
+  it('DXF: AC1015 gets no native gradient records, R2010 does; Desk2D keeps exact settings either way', async () => {
+    const { writeDxf, parseDxf } = await import('@dxf/index');
+    let doc: CadDocument = { ...gardenDoc(), settings: { ...gardenDoc().settings, gradientOpacity: 0.05, gradientStyle: 'cylindrical' } };
+    doc = apply(doc, handleCommandPoint(startCommand('GRADIENT', doc, new Set()).nextState!, { x: 30, y: 30 }, doc, 3));
+    const r2000 = writeDxf(doc, { version: 'AC1015' });
+    const r2010 = writeDxf(doc, { version: 'AC1024' });
+    expect(/\n\s*450\r?\n\s*1\r?\n/.test(r2000)).toBe(false);
+    expect(/\n\s*450\r?\n\s*1\r?\n/.test(r2010)).toBe(true);
+    for (const text of [r2000, r2010]) {
+      const g = parseDxf(text, 'g.dxf').entities.find((e) => e.type === 'gradient');
+      expect(g && g.type === 'gradient' ? [g.gradientStyle, g.opacity] : null).toEqual(['cylindrical', 0.05]);
+    }
+  });
+});

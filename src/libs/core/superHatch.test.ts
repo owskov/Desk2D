@@ -4,12 +4,23 @@ import { BlockDefinition, CadDocument, CadEntity, createBlankDocument } from './
 import { clipEntitiesToPolygon, makeBaseProps, resolveInsertEntities } from './entityOps';
 import {
   computeSuperHatch,
+  computeSuperHatchAreas,
   formatSuperHatchSummary,
   keyholeMerge,
+  libraryItemForUnits,
   registerSuperHatchBlocks,
+  superHatchItemSize,
   superHatchMaterialListTsv,
 } from './superHatch';
-import { detectFillArea, fillTargetLayer, pointInLoops } from './fillArea';
+import {
+  detectFillArea,
+  FILL_HOVER_MAX_ENTITIES,
+  fillTargetLayer,
+  groupSelectedFillAreas,
+  hoverFillArea,
+  pointInLoops,
+  resetFillAreaHoverCache,
+} from './fillArea';
 
 function rectLoop(x: number, y: number, w: number, h: number): Point2D[] {
   return [
@@ -192,7 +203,177 @@ describe('SUPERHATCH engine', () => {
   });
 });
 
+const cutOpts = {
+  mix: 'alternate' as const, spacingMode: 'joint' as const, spacingX: 0, spacingY: 0,
+  pattern: 'grid' as const, angleDeg: 0, edge: 'cut' as const, align: 'corner' as const,
+};
+
+/** Every placed item, after clipping, stays inside the area (outer minus holes). */
+function expectInside(doc: CadDocument, inserts: ReturnType<typeof computeSuperHatch>['inserts'], loops: Point2D[][]) {
+  for (const ins of inserts) {
+    let kids = resolveInsertEntities(ins, doc);
+    if (ins.clipPolygon) kids = clipEntitiesToPolygon(kids, ins.clipPolygon, doc);
+    for (const k of kids) {
+      const pts: Point2D[] = k.type === 'polyline' ? k.vertices : k.type === 'line' ? [k.p1, k.p2] : [];
+      for (let i = 0; i + 1 < pts.length; i++) {
+        const m = { x: (pts[i].x + pts[i + 1].x) / 2, y: (pts[i].y + pts[i + 1].y) / 2 };
+        // Midpoints on the boundary are fine; nudge towards the item centre-free test with a tolerance.
+        const onEdge = loops.some((l) => l.some((a, j) => {
+          const b = l[(j + 1) % l.length];
+          const t = Math.max(0, Math.min(1, ((m.x - a.x) * (b.x - a.x) + (m.y - a.y) * (b.y - a.y)) / ((b.x - a.x) ** 2 + (b.y - a.y) ** 2 || 1)));
+          return Math.hypot(a.x + t * (b.x - a.x) - m.x, a.y + t * (b.y - a.y) - m.y) < 1e-6;
+        }));
+        if (!onEdge) expect(pointInLoops(m, loops)).toBe(true);
+      }
+    }
+  }
+}
+
+describe('SUPERHATCH edge cases (council round 1)', () => {
+  it('a tile touching the boundary only at a corner or along a side is measured, not guessed', () => {
+    const doc = docWithBlocks(tileBlock('T', 50, 50));
+    const area = [rectLoop(0, 0, 80, 50)];
+    const res = computeSuperHatch(doc, area, { items: ['T'], ...cutOpts });
+    expect(res.stats.whole).toBe(1);
+    expect(res.stats.cut).toBe(1);
+    expect(res.stats.coveredArea).toBeCloseTo(4000, 6);
+    expectInside(doc, res.inserts, area);
+  });
+
+  it('diagonal edge through tile corners cuts the tile (45° triangle)', () => {
+    const doc = docWithBlocks(tileBlock('T', 50, 50));
+    const tri = [[{ x: 0, y: 0 }, { x: 100, y: 0 }, { x: 100, y: 100 }]];
+    const res = computeSuperHatch(doc, tri, { items: ['T'], ...cutOpts });
+    expect(res.stats.coveredArea).toBeCloseTo(5000, 6);
+    expectInside(doc, res.inserts, tri);
+  });
+
+  it('a hole whose corners lie on tile edges is left empty', () => {
+    const doc = docWithBlocks(tileBlock('T', 50, 50));
+    const loops = [rectLoop(0, 0, 100, 100), [{ x: 0, y: 50 }, { x: 50, y: 50 }, { x: 25, y: 0 }]];
+    const res = computeSuperHatch(doc, loops, { items: ['T'], ...cutOpts });
+    expect(res.stats.coveredArea).toBeCloseTo(10000 - 1250, 6);
+    expectInside(doc, res.inserts, loops);
+  });
+
+  it('exact fit with "only whole items" keeps the touching tiles', () => {
+    const doc = docWithBlocks(tileBlock('T', 50, 50));
+    const res = computeSuperHatch(doc, [rectLoop(0, 0, 100, 100)], { items: ['T'], ...cutOpts, edge: 'whole' });
+    expect(res.stats.whole).toBe(4);
+  });
+
+  it('mixed sizes: each item is judged by its own footprint, covered area never exceeds the area', () => {
+    const doc = docWithBlocks(tileBlock('BIG', 50, 50), tileBlock('SMALL', 10, 10));
+    const area = [rectLoop(0, 0, 55, 45)];
+    const res = computeSuperHatch(doc, area, { items: ['BIG', 'SMALL'], ...cutOpts });
+    expect(res.stats.coveredArea).toBeLessThanOrEqual(55 * 45 + 1e-6);
+    for (const ins of res.inserts) {
+      if (!ins.clipPolygon) continue;
+      const kids = clipEntitiesToPolygon(resolveInsertEntities(ins, doc), ins.clipPolygon, doc);
+      expect(kids.length).toBeGreaterThan(0); // never a counted item that is invisible after clipping
+    }
+  });
+
+  it('random rotation with whole items never sticks out', () => {
+    const doc = docWithBlocks(tileBlock('BAR', 100, 20));
+    const res = computeSuperHatch(doc, [rectLoop(0, 0, 100, 20)], {
+      items: ['BAR'], ...cutOpts, edge: 'whole', randomRotation: true,
+    });
+    expect(res.stats.total).toBe(0);
+  });
+
+  it('nested blocks are measured at their true size', () => {
+    const bar = tileBlock('BAR', 100, 20);
+    const outer: BlockDefinition = {
+      name: 'OUTER',
+      basePoint: { x: 0, y: 0 },
+      entities: [{ ...makeBaseProps(createBlankDocument('n')), type: 'insert', blockName: 'BAR', position: { x: 0, y: 0 }, scaleX: 1, scaleY: 1, rotation: 0 } as CadEntity],
+    };
+    const doc = docWithBlocks(bar, outer);
+    const size = superHatchItemSize(doc, doc.blocks, 'OUTER');
+    expect(size.width).toBeCloseTo(100, 6);
+    expect(size.height).toBeCloseTo(20, 6);
+  });
+
+  it('library symbols (mm) are scaled to the drawing units', () => {
+    const plant = tileBlock('PLANT', 600, 600);
+    const inM = libraryItemForUnits(plant, 'm');
+    const doc = { ...createBlankDocument('m'), settings: { ...createBlankDocument('m').settings, units: 'm' as const } };
+    const size = superHatchItemSize(doc, { PLANT: inM }, 'PLANT');
+    expect(size.width).toBeCloseTo(0.6, 9);
+    const res = computeSuperHatch(doc, [rectLoop(0, 0, 3, 2)], { items: ['PLANT'], ...cutOpts, edge: 'center' }, { PLANT: inM });
+    expect(res.error).toBeUndefined();
+    expect(res.stats.total).toBe(15);
+    expect(libraryItemForUnits(plant, 'mm')).toBe(plant);
+  });
+});
+
+describe('fill selected shapes = the dialog count', () => {
+  const d0 = createBlankDocument('g');
+  const terrace = { ...makeBaseProps(d0), type: 'polyline', closed: true, vertices: rectLoop(0, 0, 400, 300) } as CadEntity;
+  const tree = { ...makeBaseProps(d0), type: 'circle', center: { x: 200, y: 150 }, radius: 40 } as CadEntity;
+
+  it('a selected shape inside another selected shape is its hole', () => {
+    const areas = groupSelectedFillAreas([terrace, tree]);
+    expect(areas).toHaveLength(1);
+    expect(areas[0]).toHaveLength(2);
+    const doc = docWithBlocks(tileBlock('FLISE', 50, 50));
+    const multi = computeSuperHatchAreas(doc, areas, { items: ['FLISE'], ...cutOpts });
+    const single = computeSuperHatch(doc, areas[0], { items: ['FLISE'], ...cutOpts });
+    expect(multi.stats.total).toBe(single.stats.total);
+    expect(Math.abs(multi.stats.fillArea - (400 * 300 - Math.PI * 1600))).toBeLessThan(40); // circle is polygonised
+  });
+
+  it('shapes side by side (or overlapping) are separate areas; the sum is reported', () => {
+    const a = { ...terrace, id: 'a', vertices: rectLoop(0, 0, 80, 80) } as CadEntity;
+    const b = { ...terrace, id: 'b', vertices: rectLoop(40, 40, 80, 80) } as CadEntity;
+    const areas = groupSelectedFillAreas([a, b]);
+    expect(areas).toHaveLength(2);
+    const doc = docWithBlocks(tileBlock('T', 50, 50));
+    const multi = computeSuperHatchAreas(doc, areas, { items: ['T'], ...cutOpts });
+    expect(multi.inserts.length).toBeGreaterThanOrEqual(multi.stats.total);
+    expect(multi.stats.total).toBe(8);
+  });
+
+  it('existing hatches in the selection are ignored', () => {
+    const hatch = { ...makeBaseProps(d0), type: 'hatch', loops: [rectLoop(0, 0, 400, 300)], pattern: 'SOLID', scale: 1, angle: 0 } as CadEntity;
+    expect(groupSelectedFillAreas([terrace, hatch])).toHaveLength(1);
+  });
+});
+
 describe('shared fill-area detection', () => {
+  it('a click inside a region with a hole finds the region (HATCH / GRADIENT / SUPERHATCH)', () => {
+    const doc0 = createBlankDocument('r');
+    const region = { ...makeBaseProps(doc0), type: 'region', loops: [rectLoop(0, 0, 400, 300), circleLoop(200, 150, 40).reverse()] } as CadEntity;
+    const doc = { ...doc0, entities: [region] };
+    const res = detectFillArea(doc, { x: 30, y: 30 });
+    expect(res.loops).not.toBeNull();
+    expect(res.loops!.length).toBe(2);
+    expect(detectFillArea(doc, { x: 200, y: 150 }).loops).toBeNull();
+    resetFillAreaHoverCache();
+    expect(hoverFillArea(doc, { x: 30, y: 30 })?.length).toBe(2);
+  });
+
+  it('SuperHatch items never act as boundaries', () => {
+    let doc = docWithBlocks(tileBlock('T', 50, 50));
+    const terrace = { ...makeBaseProps(doc), type: 'polyline', closed: true, vertices: rectLoop(0, 0, 400, 300) } as CadEntity;
+    doc = { ...doc, entities: [terrace] };
+    const fill = computeSuperHatch(doc, [terrace.type === 'polyline' ? terrace.vertices : []], { items: ['T'], ...cutOpts, spacingX: 5, spacingY: 5, groupId: 'g1' });
+    doc = { ...doc, groups: { g1: { id: 'g1', name: 'SUPERHATCH_1', entityIds: fill.inserts.map((i) => i.id) } } as CadDocument['groups'], entities: [terrace, ...fill.inserts] };
+    const res = detectFillArea(doc, { x: 20, y: 20 }); // inside a tile
+    expect(res.loops).not.toBeNull();
+    expect(Math.abs(res.loops![0][0].x) + Math.abs(res.loops![0][0].y)).toBeLessThan(1e6);
+    const xs = res.loops!.flat().map((p) => p.x);
+    expect(Math.max(...xs) - Math.min(...xs)).toBeCloseTo(400, 6); // the terrace, not a tile
+  });
+
+  it('hover outline is skipped on very large drawings', () => {
+    const doc0 = createBlankDocument('big');
+    const many = Array.from({ length: FILL_HOVER_MAX_ENTITIES + 1 }, (_, i) => ({ ...makeBaseProps(doc0), type: 'line', p1: { x: i, y: 0 }, p2: { x: i, y: 1 } }) as CadEntity);
+    resetFillAreaHoverCache();
+    expect(hoverFillArea({ ...doc0, entities: many }, { x: 0.5, y: 0.5 })).toBeNull();
+  });
+
   it('finds outer boundary and island for a click inside a terrace with a tree circle', () => {
     const doc0 = createBlankDocument('fa');
     const terrace: CadEntity = { ...makeBaseProps(doc0), type: 'polyline', closed: true, vertices: rectLoop(0, 0, 400, 300) } as CadEntity;

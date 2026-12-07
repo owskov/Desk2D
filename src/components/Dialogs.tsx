@@ -153,7 +153,7 @@ interface DialogsProps {
   /** SUPERHATCH dialog → canvas steps (fill areas / pick item geometry) and direct fill of selected shapes. */
   onStartSuperHatchFill?: (opts: SuperHatchOptions, pending: Record<string, BlockDefinition>) => void;
   onStartSuperHatchPickItem?: () => void;
-  onSuperHatchFillSelected?: (opts: SuperHatchOptions, pending: Record<string, BlockDefinition>, ids: string[]) => void;
+  onSuperHatchFillSelected?: (opts: SuperHatchOptions, pending: Record<string, BlockDefinition>, areas: Point2D[][][]) => void;
   onAttachXrefFile: () => void;
   onReloadXrefFile: (xrefId: string) => void;
   lispEnv?: Map<string, unknown>;
@@ -327,7 +327,7 @@ export const Dialogs: React.FC<DialogsProps> = (props) => {
             onSelectIds={props.onSelectIds}
             onStartFill={(opts, pending) => props.onStartSuperHatchFill?.(opts, pending)}
             onStartPickItem={() => props.onStartSuperHatchPickItem?.()}
-            onFillSelected={(opts, pending, ids) => props.onSuperHatchFillSelected?.(opts, pending, ids)}
+            onFillSelected={(opts, pending, areas) => props.onSuperHatchFillSelected?.(opts, pending, areas)}
           />
         )}
         {dialog === 'units' && (
@@ -1041,21 +1041,25 @@ const HatchModal: React.FC<{
           type="button"
           className="btn-primary"
           onClick={() => {
-            if (tab === 'pattern') {
-              onSave({ hatchPattern: pattern, hatchScale: Math.max(0.001, scale), hatchAngle: angle });
-            } else {
-              onSave({
-                gradientStyle: gStyle,
-                gradientColor1: gColor1,
-                gradientColor2: gColor2,
-                gradientAngle: Number.isFinite(gAngle) ? gAngle : 45,
-                gradientOpacity: Math.min(1, Math.max(0.05, (Number.isFinite(gOpacity) ? gOpacity : 65) / 100)),
-              });
-            }
+            // Save both tabs: edits on the tab not shown are never lost.
+            onSave({
+              hatchPattern: pattern,
+              hatchScale: Math.max(0.001, scale),
+              hatchAngle: angle,
+              ...(showGradient
+                ? {
+                    gradientStyle: gStyle,
+                    gradientColor1: gColor1,
+                    gradientColor2: gColor2,
+                    gradientAngle: Number.isFinite(gAngle) ? gAngle : 45,
+                    gradientOpacity: Math.min(1, Math.max(0.05, (Number.isFinite(gOpacity) ? gOpacity : 65) / 100)),
+                  }
+                : {}),
+            });
             onClose();
           }}
         >
-          {tab === 'pattern' ? 'Apply Hatch Settings' : 'Apply Gradient Settings'}
+          {showGradient ? 'Apply' : 'Apply Hatch Settings'}
         </button>
       </div>
     </>

@@ -39,7 +39,7 @@ import {
   unitDir,
 } from '@geom/index';
 import {
-  matchLoopsToSources,
+  detectFillArea,
   aciToHex,
   alignEntities2Point,
   allocateUniqueTableHandle,
@@ -2328,6 +2328,13 @@ export function handleCommandPoint(
     const groupIds = hit.groupId
       ? doc.entities.filter((e) => e.groupId === hit.groupId && isEntityVisible(e, doc) && !isEntityLocked(e, doc)).map((e) => e.id)
       : [hit.id];
+    // SUBTRACT step 2: the shape to cut FROM stays fixed; clicking it again must not swap the roles.
+    if (state.name === 'SUBTRACT' && state.entityIds?.[0] && groupIds.includes(state.entityIds[0])) {
+      return {
+        nextState: state,
+        logs: ['SUBTRACT: That is the shape you cut FROM (picked first). Click the hole(s), or Esc to start over.'],
+      };
+    }
     const current = new Set(state.entityIds ?? []);
     const allIn = groupIds.every((id) => current.has(id));
     for (const id of groupIds) {
@@ -3178,9 +3185,10 @@ export function handleCommandPoint(
 
     case 'HATCH': {
       const islandMode = doc.settings.hatchIslandMode ?? 'normal';
-      const detected = detectEnclosedLoopsWithGapTol(doc, worldPt, doc.settings.hatchGapTolerance ?? 0, islandMode);
-      const loops = detected.loops;
-      if (!loops) {
+      // Shared with GRADIENT / SUPERHATCH: gap tolerance + island mode, regions count as areas and
+      // SuperHatch items never act as boundaries.
+      const detected = detectFillArea(doc, worldPt);
+      if (!detected.loops) {
         const leakHint =
           detected.leakPoints.length > 0
             ? ` Found ${detected.leakPoints.length} boundary gap(s) near (${detected.leakPoints[0].x.toFixed(2)}, ${detected.leakPoints[0].y.toFixed(2)}). Try HPGAPTOL.`
@@ -3190,8 +3198,8 @@ export function handleCommandPoint(
           logs: [`HATCH: No closed boundary found around click point.${leakHint}`],
         };
       }
-      // Match outer & island loops back to closed source entities (shared with GRADIENT / SUPERHATCH).
-      const assocIds: (string | null)[] = matchLoopsToSources(doc, loops);
+      const loops = detected.loops;
+      const assocIds: (string | null)[] = detected.associativeIds;
       const hasAnyAssoc = assocIds.some((id) => id !== null);
       const customPatName = state.pendingText;
       const ent: CadEntity = {
