@@ -871,3 +871,86 @@ describe('Council round 5 regressions', () => {
     expect(handleCommandInput(pickE, '@8,5', e, null, 1).nextState?.entityIds).toEqual(['in']);
   });
 });
+
+describe('Council round 6 regressions', () => {
+  const ins = (d: CadDocument, id: string, blockName: string, x: number, y: number, layer = '0') =>
+    ({ ...makeBaseProps(d), id, layer, type: 'insert', blockName, position: { x, y }, scaleX: 1, scaleY: 1, rotation: 0 }) as CadEntity;
+
+  it('a nested block placed on a hidden layer is ignored with all its content', () => {
+    const mk = (name: string, innerLen: number, hidden: boolean) => {
+      const d = createBlankDocument(name, 'mm');
+      d.layers = [...d.layers, { ...d.layers[0], name: 'HELP', visible: !hidden }];
+      d.blocks.INNER = { name: 'INNER', basePoint: { x: 0, y: 0 }, entities: [line(d, 'n', 0, 0, innerLen, 0)] };
+      d.blocks.OUTER = { name: 'OUTER', basePoint: { x: 0, y: 0 }, entities: [line(d, 'v', 0, 0, 10, 0), ins(d, 'nest', 'INNER', 0, 5, 'HELP')] };
+      d.entities = [ins(d, 'o', 'OUTER', 0, 0)];
+      return d;
+    };
+    const res = compareDrawings(mk('A', 5, false), mk('B', 9999, true), 1e-6, { skipHiddenLayers: true });
+    expect(res.onlyInA).toHaveLength(0);
+    expect(res.onlyInB).toHaveLength(0);
+    // Without "ignore hidden layers" the hidden nested change is still found.
+    expect(compareDrawings(mk('A', 5, false), mk('B', 9999, true)).onlyInB).toHaveLength(1);
+  });
+
+  it('copy renames every parent of a changed nested block, whatever order the parent lists them in', () => {
+    const target = createBlankDocument('t', 'mm');
+    const source = createBlankDocument('s', 'mm');
+    for (const d of [target, source]) {
+      d.blocks.LEAF = { name: 'LEAF', basePoint: { x: 0, y: 0 }, entities: [line(d, 'n', 0, 0, 10, 0)] };
+      d.blocks.MID = { name: 'MID', basePoint: { x: 0, y: 0 }, entities: [ins(d, 'm', 'LEAF', 0, 0)] };
+      // LEAF is listed before MID, so a pre-order walk would check MID before LEAF was renamed.
+      d.blocks.TOP = { name: 'TOP', basePoint: { x: 0, y: 0 }, entities: [ins(d, 't1', 'LEAF', 0, 0), ins(d, 't2', 'MID', 50, 0)] };
+    }
+    source.blocks.LEAF = { ...source.blocks.LEAF, entities: [line(source, 'n', 0, 0, 33, 0)] };
+    const top = ins(source, 'top', 'TOP', 0, 0);
+    source.entities = [top];
+    const res = importCompareEntitiesSafe(target, source, [top]);
+    expect((res.renamedBlocks ?? []).map((r) => r.from).sort()).toEqual(['LEAF', 'MID', 'TOP']);
+    expect((res.doc.blocks.MID_REV2.entities[0] as InsertEntity).blockName).toBe('LEAF_REV2');
+  });
+
+  it('a block saved with another key order is still the same block (no _REV copy)', () => {
+    const target = createBlankDocument('t', 'mm');
+    const source = createBlankDocument('s', 'mm');
+    target.blocks.K = { name: 'K', basePoint: { x: 0, y: 0 }, entities: [line(target, 'k', 0, 0, 1, 0)], description: 'Chair', autoWipeout: false } as typeof target.blocks.K;
+    source.blocks.K = { autoWipeout: false, description: 'Chair', entities: [line(source, 'k', 0, 0, 1, 0)], basePoint: { x: 0, y: 0 }, name: 'K' } as typeof source.blocks.K;
+    const k = ins(source, 'ik', 'K', 0, 0);
+    source.entities = [k];
+    expect(importCompareEntitiesSafe(target, source, [k]).renamedBlocks ?? []).toEqual([]);
+  });
+
+  it('Pre-Export counts broken objects on locked layers and says to unlock; AUDIT counts them as found', () => {
+    const d = revB();
+    d.entities.push(ins(d, 'ghost', 'NO_SUCH_BLOCK', 0, 0));
+    const open = runPreExportCheck(d).find((c) => c.key === 'database')!;
+    d.layers = d.layers.map((l) => ({ ...l, locked: true }));
+    const db = runPreExportCheck(d).find((c) => c.key === 'database')!;
+    expect(db.count).toBe(open.count);
+    expect(db.count).toBeGreaterThan(0);
+    expect(db.explanation).toMatch(/locked layers.*unlock/);
+    const logs = (startCommand('AUDIT', d, new Set()).logs ?? []).join(' ');
+    expect(logs).not.toMatch(/ 0 error\(s\) found/);
+  });
+
+  it('AUDIT delete makes no undo step when every listed object got locked meanwhile', () => {
+    const d = revB();
+    const start = startCommand('AUDIT', d, new Set());
+    expect(start.nextState?.mode).toBe('CONFIRM_DELETE');
+    const locked = { ...d, layers: d.layers.map((l) => ({ ...l, locked: true })) };
+    const res = handleCommandInput(start.nextState!, 'DELETE', locked, null, 1);
+    expect(res.pushUndo).toBe(false);
+    expect(res.docPatch).toBeUndefined();
+    expect(handleCommandInput(start.nextState!, 'DELETE', d, null, 1).pushUndo).toBe(true);
+  });
+
+  it('markups from a renamed revision that kept the drawing id ask for confirmation', () => {
+    const a = revA();
+    const ownId = a.id.replace(/[^a-zA-Z0-9_-]/g, '');
+    const file = (drawingName?: string) => JSON.stringify({ format: 'Desk2D-Redlines', version: 1, drawingId: ownId, ...(drawingName ? { drawingName } : {}), author: 'Kunde', notes: [{ x: 0, y: 0, text: 'ok' }], strokes: [] });
+    const other = importRedlinesToTrace(a, file('Meeting room rev C'));
+    expect(other.drawingMismatch).toBe(true);
+    expect(other.sameIdOtherName).toBe(true);
+    expect(importRedlinesToTrace(a, file(a.name)).drawingMismatch).toBeUndefined();
+    expect(importRedlinesToTrace(a, file()).drawingMismatch).toBeUndefined();
+  });
+});

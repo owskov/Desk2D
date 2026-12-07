@@ -124,9 +124,20 @@ export function compareDrawings(docA: CadDocument, docB: CadDocument, tol = 1e-6
   const entsA = opts.skipHiddenLayers ? docA.entities.filter((e) => shown(e, docA) || (skippedHidden++, false)) : docA.entities;
   const entsB = opts.skipHiddenLayers ? docB.entities.filter((e) => shown(e, docB) || (skippedHidden++, false)) : docB.entities;
   const offOrNone = opts.skipHiddenLayers ? offLayers : undefined;
-  const sigB = entsB.map((b) => compareSignature(b, docB, offOrNone));
+  // Block definitions without their children on off layers: a nested block placed on an off layer then
+  // drops out together with its content (it is not shown either). Used only for comparing and boxes.
+  const withoutOffInBlocks = (d: CadDocument): CadDocument => {
+    if (!offOrNone || offOrNone.size === 0) return d;
+    const blocks: Record<string, BlockDefinition> = {};
+    for (const [name, def] of Object.entries(d.blocks)) {
+      blocks[name] = { ...def, entities: def.entities.filter((c) => !offOrNone.has(String(c.layer).toLowerCase())) };
+    }
+    return { ...d, blocks };
+  };
+  const cmpA = withoutOffInBlocks(docA), cmpB = withoutOffInBlocks(docB);
+  const sigB = entsB.map((b) => compareSignature(b, cmpB, offOrNone));
   for (const a of entsA) {
-    const sigA = compareSignature(a, docA, offOrNone);
+    const sigA = compareSignature(a, cmpA, offOrNone);
     const i = sigB.findIndex((sb, j) => !used.has(j) && equal(sigA, sb, Math.max(0, tol)));
     if (i < 0) onlyInA.push(a);
     else { used.add(i); unchanged.push(a); }
@@ -135,7 +146,7 @@ export function compareDrawings(docA: CadDocument, docB: CadDocument, tol = 1e-6
   let removed = onlyInA;
   let moved: DwgCompareMovedPair[] | undefined;
   if (opts.detectMoves) {
-    moved = detectMovedPairs(onlyInA, onlyInB, docA, docB, Math.max(tol, 1e-9), offOrNone);
+    moved = detectMovedPairs(onlyInA, onlyInB, cmpA, cmpB, Math.max(tol, 1e-9), offOrNone);
     const fromIds = new Set(moved.map((m) => m.from)), toIds = new Set(moved.map((m) => m.to));
     removed = onlyInA.filter((e) => !fromIds.has(e));
     onlyInB = onlyInB.filter((e) => !toIds.has(e));
@@ -153,9 +164,9 @@ export function compareDrawings(docA: CadDocument, docB: CadDocument, tol = 1e-6
   };
   const box = (e: CadEntity, d: CadDocument, side: 'A' | 'B') => { const b = shownBBox(e, d); const cb = { minX: b.minX, minY: b.minY, maxX: b.maxX, maxY: b.maxY }; changeBoxes[`${side}:${e.id}`] = cb; return cb; };
   const boxes = [
-    ...removed.map(e => box(e, docA, 'A')),
-    ...onlyInB.map(e => box(e, docB, 'B')),
-    ...(moved ?? []).flatMap((m) => [box(m.from, docA, 'A'), box(m.to, docB, 'B')]),
+    ...removed.map(e => box(e, cmpA, 'A')),
+    ...onlyInB.map(e => box(e, cmpB, 'B')),
+    ...(moved ?? []).flatMap((m) => [box(m.from, cmpA, 'A'), box(m.to, cmpB, 'B')]),
   ];
   const revClouds = changeCloudsFromBoxes(boxes, tol);
   const movedPart = moved ? `, ${moved.length} moved` : '';

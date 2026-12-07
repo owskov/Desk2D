@@ -5930,7 +5930,9 @@ export const App: React.FC = () => {
               if (preview.drawingMismatch) {
                 const from = preview.sourceDrawingName ? `"${preview.sourceDrawingName}"` : 'another drawing';
                 const ok = window.confirm(
-                  preview.sameNameOtherId
+                  preview.sameIdOtherName
+                    ? `This markup file was made for ${from} — a version of this drawing with another name (for example before a Save As). The drawing may have changed since, so check that the comments land in the right places.\n\nImport it?`
+                    : preview.sameNameOtherId
                     ? `This markup file was made for a drawing called "${doc.name}", but maybe another copy or an older version of it. Check that the comments land in the right places.\n\nImport it?`
                     : `This markup file was made for ${from}, not for "${doc.name}". The comments may land in the wrong places.\n\nImport it anyway?`,
                 );

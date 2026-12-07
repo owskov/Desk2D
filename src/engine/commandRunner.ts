@@ -4704,10 +4704,10 @@ export function handleCommandInput(
       const count = del(doc).size;
       return {
         nextState: null,
-        docPatch: (d) => { const gone = del(d); return { ...d, entities: d.entities.filter((e) => !gone.has(e.id)) }; },
-        pushUndo: true,
+        docPatch: count > 0 ? (d) => { const gone = del(d); return { ...d, entities: d.entities.filter((e) => !gone.has(e.id)) }; } : undefined,
+        pushUndo: count > 0,
         executed: true,
-        logs: [`AUDIT: Deleted ${count} broken object(s). Ctrl+Z brings them back.`],
+        logs: [count > 0 ? `AUDIT: Deleted ${count} broken object(s). Ctrl+Z brings them back.` : "AUDIT: Nothing deleted — the listed objects are gone or now on locked layers."],
       };
     }
     if (t === '' || t === 'SHOW' || t === 'S' || t === 'SELECT') {

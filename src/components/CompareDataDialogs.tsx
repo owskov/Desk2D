@@ -205,9 +205,9 @@ export const CountDialog: React.FC<CompareDataDialogProps> = ({
       <div className="modal-body">
         <EmptyDrawingNote doc={doc} />
         <div className="scope-row" role="radiogroup" aria-label="What to count">
-          <label><input type="radio" checked={!useSelection || !hasSelection} onChange={() => setUseSelection(false)} /> Whole drawing</label>
+          <label><input type="radio" name="count-scope" checked={!useSelection || !hasSelection} onChange={() => setUseSelection(false)} /> Whole drawing</label>
           <label title={hasSelection ? undefined : 'Select objects first, or use "Pick objects on canvas"'}>
-            <input type="radio" disabled={!hasSelection} checked={useSelection && hasSelection} onChange={() => setUseSelection(true)} /> Selected objects ({selectedIds.size})
+            <input type="radio" name="count-scope" disabled={!hasSelection} checked={useSelection && hasSelection} onChange={() => setUseSelection(true)} /> Selected objects ({selectedIds.size})
           </label>
           {onStartDialogPick && (
             <button type="button" className="mini-btn" onClick={() => { onClose(); onStartDialogPick('count'); }}>Pick objects on canvas →</button>
@@ -338,9 +338,9 @@ export const BomDialog: React.FC<CompareDataDialogProps> = ({
       <div className="modal-body bom-body">
         <EmptyDrawingNote doc={doc} />
         <div className="scope-row" role="radiogroup" aria-label="Objects to list">
-          <label><input type="radio" checked={!useSelection || !hasSelection} onChange={() => setUseSelection(false)} /> Whole drawing</label>
+          <label><input type="radio" name="bom-scope" checked={!useSelection || !hasSelection} onChange={() => setUseSelection(false)} /> Whole drawing</label>
           <label title={hasSelection ? undefined : 'Select objects first, or use "Pick objects on canvas"'}>
-            <input type="radio" data-testid="bom-scope-selection" disabled={!hasSelection} checked={useSelection && hasSelection} onChange={() => setUseSelection(true)} /> Selected objects ({selectedIds.size})
+            <input type="radio" name="bom-scope" data-testid="bom-scope-selection" disabled={!hasSelection} checked={useSelection && hasSelection} onChange={() => setUseSelection(true)} /> Selected objects ({selectedIds.size})
           </label>
           {onStartDialogPick && (
             <button type="button" className="mini-btn" data-testid="bom-pick-btn" onClick={() => { onClose(); onStartDialogPick('extract'); }}>Pick objects on canvas →</button>

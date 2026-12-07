@@ -963,7 +963,7 @@ export function tryStartV3Command(
       const plan = planAudit(doc);
       const readable = (items: { text: string }[]) => items.slice(0, 6).map((i) => `  • ${i.text}`);
       const more = (n: number) => (n > 6 ? [`  … and ${n - 6} more`] : []);
-      const found = plan.repairs.length + plan.deletions.length;
+      const found = plan.repairs.length + plan.deletions.length + (plan.locked?.length ?? 0);
       const logs = [
         `AUDIT: Checked ${doc.entities.length} objects — ${found} error(s) found, ${plan.repairsApplied} repaired.`,
         ...readable(plan.repairs),

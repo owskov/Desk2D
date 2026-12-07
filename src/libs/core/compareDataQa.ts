@@ -295,7 +295,9 @@ export function runPreExportCheck(doc: CadDocument): PreflightCategory[] {
   const zeros = selectZeroLengthEntities(doc);
   // Zero-length lines have their own category below; do not count them twice as "drawing errors".
   const zeroSet = new Set(zeros);
-  const dbIssues = [...audit.repairs, ...audit.deletions].filter((i) => !i.entityId || !zeroSet.has(i.entityId));
+  // Broken objects on locked layers are reported too (never deleted by the fix — the user is told to unlock).
+  const dbLocked = (audit.locked ?? []).filter((i) => !i.entityId || !zeroSet.has(i.entityId));
+  const dbIssues = [...audit.repairs, ...audit.deletions, ...dbLocked].filter((i) => !i.entityId || !zeroSet.has(i.entityId));
   const dbIds = dbIssues.map((i) => i.entityId).filter((v): v is string => Boolean(v));
   const zIds = findZDriftEntityIds(doc);
   const leakPts = diagnoseHatchBoundaryLeaks(doc, 1e-3);
@@ -328,6 +330,7 @@ export function runPreExportCheck(doc: CadDocument): PreflightCategory[] {
       title: 'Drawing errors',
       explanation: dbIssues.length > 0
         ? dbIssues.slice(0, 3).map((i) => i.text).join(' ')
+          + (dbLocked.length > 0 ? ` ${dbLocked.length} of them are on locked layers and are not deleted — unlock the layer first.` : '')
         : 'No broken objects, missing layers or invalid numbers.',
       count: dbIssues.length,
       entityIds: dbIds,
@@ -724,6 +727,13 @@ export interface SafeImportResult {
   renamedBlocks?: { from: string; to: string }[];
 }
 
+/** JSON with object keys sorted, so two equal definitions saved with another key order still match. */
+function stableStringify(v: unknown): string {
+  return JSON.stringify(v, (_k, val) => (val && typeof val === 'object' && !Array.isArray(val)
+    ? Object.fromEntries(Object.keys(val).sort().map((k) => [k, (val as Record<string, unknown>)[k]]))
+    : val));
+}
+
 /**
  * Import added objects from a compared revision, skipping obvious junk: zero-length geometry and exact copies
  * of objects that already exist in the target (or earlier in the same import).
@@ -739,12 +749,15 @@ export function importCompareEntitiesSafe(target: CadDocument, source: CadDocume
     accepted.push(e);
   }
 
-  // Every block the copied objects need, including blocks nested inside blocks.
+  // Every block the copied objects need, including blocks nested inside blocks — in post-order
+  // (a block's nested blocks always come before the block itself).
   const needed: string[] = [];
+  const seen = new Set<string>();
   const visit = (name: string) => {
-    if (needed.includes(name) || !source.blocks[name]) return;
-    needed.push(name);
+    if (seen.has(name) || !source.blocks[name]) return;
+    seen.add(name);
     for (const child of source.blocks[name].entities) if (child.type === 'insert') visit(child.blockName);
+    needed.push(name);
   };
   for (const e of accepted) if (e.type === 'insert') visit(e.blockName);
 
@@ -757,18 +770,18 @@ export function importCompareEntitiesSafe(target: CadDocument, source: CadDocume
     // Everything else that makes the block look/behave (wipeout, dynamic parameters, units…) must match too.
     const { entities: _ea, attDefs: _aa, ...restA } = a;
     const { entities: _eb, attDefs: _ab, ...restB } = b;
-    if (JSON.stringify(restA) !== JSON.stringify(restB)) return false;
+    if (stableStringify(restA) !== stableStringify(restB)) return false;
     // A nested block that had to be renamed makes its parent different as well.
     if (a.entities.some((c) => c.type === 'insert' && rename.has(c.blockName))) return false;
     if (Math.abs(a.basePoint.x - b.basePoint.x) > 1e-9 || Math.abs(a.basePoint.y - b.basePoint.y) > 1e-9) return false;
     // Attribute definitions (tags, defaults, prompts, placement) are part of the block: a changed default item number is a different block.
-    if (JSON.stringify(a.attDefs ?? []) !== JSON.stringify(b.attDefs ?? [])) return false;
+    if (stableStringify(a.attDefs ?? []) !== stableStringify(b.attDefs ?? [])) return false;
     return a.entities.every((ea, i) => entitiesEquivalent(ea, source, b.entities[i], target));
   };
   // Reserve every name already taken on either side before inventing new ones (NAME_REV2 may itself be a source block).
   const usedNames = new Set([...Object.keys(target.blocks), ...needed]);
   // Children before parents, so a renamed nested block also renames the blocks that contain it.
-  for (const name of [...needed].reverse()) {
+  for (const name of needed) {
     if (!target.blocks[name]) continue;
     if (sameBlock(name)) continue;
     let n = 2;

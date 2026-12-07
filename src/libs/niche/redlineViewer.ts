@@ -245,6 +245,8 @@ export interface RedlineImportResult {
   sourceDrawingName?: string;
   /** The file has another drawing id but the same drawing name (e.g. the drawing was re-imported, or another copy). */
   sameNameOtherId?: boolean;
+  /** Same drawing id but another drawing name — e.g. a "Save As" revision that kept the id of the original. */
+  sameIdOtherName?: boolean;
   /** Strokes/notes in the file that could not be used (damaged or empty) and were left out. */
   skipped?: number;
 }
@@ -349,8 +351,11 @@ export function importRedlinesToTrace(
   const fileDrawingName = typeof rec.drawingName === 'string' ? rec.drawingName : '';
   // A different drawing id is always confirmed by the user. With the same name it may be the same drawing
   // re-imported (new internal id) or just another drawing with that name — the dialog says which case it is.
-  const drawingMismatch = Boolean(fileDrawingId) && fileDrawingId !== myId;
-  const sameNameOtherId = drawingMismatch && Boolean(fileDrawingName) && fileDrawingName === doc.name;
+  // Same id but another name (a Save As revision keeps the id) is confirmed as well.
+  const idDiffers = Boolean(fileDrawingId) && fileDrawingId !== myId;
+  const sameIdOtherName = !idDiffers && Boolean(fileDrawingName) && fileDrawingName !== doc.name;
+  const drawingMismatch = idDiffers || sameIdOtherName;
+  const sameNameOtherId = idDiffers && Boolean(fileDrawingName) && fileDrawingName === doc.name;
 
   return {
     doc: { ...doc, traces: [...(doc.traces ?? []), trace], ...(opts.activate ? { activeTraceId: trace.id } : {}) },
@@ -358,6 +363,7 @@ export function importRedlinesToTrace(
     importedCount: traceEntities.length,
     ...(drawingMismatch ? { drawingMismatch } : {}),
     ...(sameNameOtherId ? { sameNameOtherId } : {}),
+    ...(sameIdOtherName ? { sameIdOtherName } : {}),
     ...(skipped > 0 ? { skipped } : {}),
     ...(typeof rec.drawingName === 'string' ? { sourceDrawingName: rec.drawingName.slice(0, 200) } : {}),
   };
